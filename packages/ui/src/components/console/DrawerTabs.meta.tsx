@@ -28,7 +28,7 @@ export const meta: ComponentMeta<DrawerTabsProps> = {
       await expect(canvas.getByText("Review queue")).toBeTruthy();
       await userEvent.click(review);
       await expect(args.onChooseTab).toHaveBeenCalledWith("ReviewTab");
-      const tall = canvas.getByRole("button", { name: "Expanded drawer height" });
+      const tall = canvas.getByRole("button", { name: "Tall drawer height" });
       await userEvent.click(tall);
       await expect(args.onSizeChange).toHaveBeenCalledWith("expanded");
       const collapse = canvas.getByRole("button", { name: "Collapse" });
@@ -50,7 +50,7 @@ export const meta: ComponentMeta<DrawerTabsProps> = {
     },
     Expanded: async ({ canvasElement }: Context) => {
       const canvas = within(canvasElement);
-      const tall = canvas.getByRole("button", { name: "Expanded drawer height" });
+      const tall = canvas.getByRole("button", { name: "Tall drawer height" });
       await expect(tall.getAttribute("aria-pressed")).toBe("true");
     },
   },

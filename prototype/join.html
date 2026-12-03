@@ -151,6 +151,90 @@
     .stack-xs { display: flex; flex-direction: column; gap: 0.5rem; }
     .row-between { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; }
     .fieldset-clean { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.5rem; }
+    .lanes-work-modes {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.75rem;
+      margin: 0;
+      padding: 0.5rem 0.75rem;
+      border-radius: var(--radius-lg);
+      border: 1px solid var(--border);
+      background: var(--card);
+    }
+    .lanes-work-modes legend {
+      padding: 0 0.25rem;
+      font-size: 0.75rem;
+      font-weight: 500;
+      color: var(--muted-foreground);
+    }
+    .lanes-work-mode-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.5rem;
+      font-size: 0.875rem;
+      color: var(--card-foreground);
+      cursor: pointer;
+    }
+    .lanes-work-mode-item input,
+    .lanes-exchange-row input {
+      width: 1rem;
+      height: 1rem;
+      accent-color: var(--primary);
+      flex-shrink: 0;
+    }
+    .lanes-disclosure {
+      border-radius: var(--radius-lg);
+      border: 1px solid var(--border);
+      background: var(--card);
+      padding: 0.75rem;
+    }
+    .lanes-disclosure summary {
+      cursor: pointer;
+      user-select: none;
+      font-size: 0.875rem;
+      font-weight: 500;
+      color: var(--card-foreground);
+    }
+    .lanes-disclosure-body {
+      margin-top: 0.75rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.75rem;
+    }
+    .tag-chip-group {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+    }
+    .tag-chip {
+      border-radius: var(--radius-md);
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--card-foreground);
+      padding: 0.25rem 0.625rem;
+      font-size: 0.75rem;
+      font-weight: 500;
+      cursor: pointer;
+    }
+    .tag-chip:hover {
+      background: var(--accent);
+    }
+    .tag-chip.pressed {
+      border-color: var(--primary);
+      background: var(--primary);
+      color: var(--primary-foreground);
+    }
+    .lanes-exchange-row {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      border-top: 1px solid var(--border);
+      padding-top: 0.75rem;
+      font-size: 0.875rem;
+      color: var(--card-foreground);
+      cursor: pointer;
+    }
   </style>
 </head>
 <body>
@@ -178,6 +262,22 @@
           <circle cx="156" cy="40" r="14" fill="${hi}" fill-opacity="0.7"/>
         </svg>`;
       }
+
+      const QUICK_TAG_CHIPS = [
+        { id: "interest:hiking", label: "Hiking", teenAllowed: true },
+        { id: "interest:running", label: "Running", teenAllowed: true },
+        { id: "interest:climbing", label: "Climbing", teenAllowed: true },
+        { id: "interest:board_games", label: "Board games", teenAllowed: true },
+        { id: "interest:books", label: "Books", teenAllowed: true },
+        { id: "interest:music", label: "Music", teenAllowed: true },
+        { id: "interest:cooking", label: "Cooking", teenAllowed: true },
+        { id: "interest:coffee", label: "Coffee", teenAllowed: true },
+        { id: "interest:film", label: "Film", teenAllowed: true },
+        { id: "interest:volunteering", label: "Volunteering", teenAllowed: true },
+        { id: "interest:startups", label: "Startups", teenAllowed: false },
+        { id: "skill:software_eng", label: "Software", teenAllowed: false },
+        { id: "skill:design", label: "Design", teenAllowed: false },
+      ];
 
       const CLOUD_RETURN_NOTICES = {
         sign_in_expired: "Your Cloud sign-in expired or did not match. Sign in again.",
@@ -216,10 +316,14 @@
         stepSignInCloudErr: "", // "" | sign_in_expired | sign_in_refused | sign_in_unavailable
 
         // /lanes (spec/lanesPage.md)
-        lanesScreen: "LanesEdit", // LanesLoading | LanesSignIn | LanesChecking | LanesEdit | LanesNotMember | LanesHeld
-        lanesAge: 28, // 28 (adult) or 16 (teen: Friendship only)
+        lanesScreen: "LanesEdit",
+        lanesAge: 28,
         lanesSelected: { Dating: true, Friendship: true, Business: true },
-        lanesSaveOutcome: "SaveOk", // SaveOk | SavePartialBlocked | SaveNotAllowed | SaveFailed | SaveUnreachable
+        lanesWorkModes: { jobs: true, gigs: false, cofounders: true },
+        lanesExchangeEnabled: false,
+        lanesSelectedTags: ["interest:hiking", "interest:coffee"],
+        lanesDisclosureOpen: false,
+        lanesSaveOutcome: "SaveOk",
         lanesSaved: "",
         lanesErr: "",
         lanesNotice: "",
@@ -319,7 +423,7 @@
       function renderLanePicker(selectedMap, age, order, prefix) {
         const isTeen = age !== null && age >= 13 && age < 18;
         const meta = {
-          Business: { title: "Work", desc: "Hiring, roles, and cofounders", adultOnly: true },
+          Business: { title: "Work", desc: "Jobs, gigs, and cofounders", adultOnly: true },
           Friendship: { title: "Friends", desc: "Small groups and 1-on-1 friends", adultOnly: false },
           Dating: { title: "Dating", desc: "1-on-1 dates", adultOnly: true },
         };
@@ -568,12 +672,46 @@
             <div class="alert alert-warn">Your account is currently on hold. Email <a href="mailto:help@ntwrk.party">help@ntwrk.party</a> for help.</div>
           </div>`;
         }
+        const isMinor = state.lanesAge < 18;
+        const showWorkModes = !isMinor && Boolean(state.lanesSelected.Business);
+        const visibleChips = isMinor ? QUICK_TAG_CHIPS.filter((chip) => chip.teenAllowed) : QUICK_TAG_CHIPS;
+        const workModeItems = [
+          { key: "jobs", label: "Jobs", checked: Boolean(state.lanesWorkModes.jobs) },
+          { key: "gigs", label: "Gigs", checked: Boolean(state.lanesWorkModes.gigs) },
+          { key: "cofounders", label: "Cofounders", checked: Boolean(state.lanesWorkModes.cofounders) },
+        ];
+        const workModesHtml = showWorkModes
+          ? `<fieldset data-work-modes class="lanes-work-modes" data-proto-id="lanes-work-modes">
+              <legend>Work types</legend>
+              ${workModeItems.map((item) => `<label class="lanes-work-mode-item">
+                <input type="checkbox" data-work-mode="${item.key}" ${item.checked ? "checked" : ""} />
+                <span>${item.label}</span>
+              </label>`).join("")}
+            </fieldset>`
+          : "";
+        const disclosureHtml = `<details data-lanes-disclosure class="lanes-disclosure" data-proto-id="lanes-disclosure"${state.lanesDisclosureOpen ? " open" : ""}>
+          <summary>${isMinor ? "Interests" : "Interests &amp; local exchange"}</summary>
+          <div class="lanes-disclosure-body">
+            <div class="tag-chip-group" role="group" aria-label="Interests">
+              ${visibleChips.map((chip) => {
+                const pressed = state.lanesSelectedTags.includes(chip.id);
+                return `<button type="button" data-tag-chip="${chip.id}" aria-pressed="${pressed}" class="tag-chip${pressed ? " pressed" : ""}">${chip.label}</button>`;
+              }).join("")}
+            </div>
+            ${!isMinor ? `<label class="lanes-exchange-row">
+              <input type="checkbox" data-exchange-toggle ${state.lanesExchangeEnabled ? "checked" : ""} />
+              <span>Local exchange</span>
+            </label>` : ""}
+          </div>
+        </details>`;
         return `<div class="step-frame" data-proto-id="lanes-edit">
           <h1>Your Network lanes</h1>
           ${state.lanesNotice ? `<div class="alert alert-warn" data-proto-id="lanes-notice">${P.escapeHtml(state.lanesNotice)}</div>` : ""}
           ${state.lanesSaved ? `<div class="alert alert-ok" data-proto-id="lanes-saved-alert">${P.escapeHtml(state.lanesSaved)}</div>` : ""}
           ${state.lanesErr ? `<div class="alert alert-destructive" data-proto-id="lanes-error-alert">${P.escapeHtml(state.lanesErr)}</div>` : ""}
           ${renderLanePicker(state.lanesSelected, state.lanesAge, orderedLanesForCurrentBrand(), "lanes")}
+          ${workModesHtml}
+          ${disclosureHtml}
           <div class="btn-row">
             <button type="button" class="btn btn-primary btn-md" data-lanes-save data-proto-id="lanes-save-btn">Save</button>
           </div>
@@ -1190,8 +1328,42 @@
               state.lanesSaved = "";
               state.lanesErr = "";
               state.lanesNotice = "";
+              render();
             }
           });
+        });
+        root.querySelectorAll("[data-work-mode]").forEach((cb) => {
+          cb.addEventListener("change", () => {
+            const key = cb.getAttribute("data-work-mode");
+            state.lanesWorkModes[key] = cb.checked;
+            state.lanesSaved = "";
+            state.lanesErr = "";
+            state.lanesNotice = "";
+          });
+        });
+        root.querySelector("[data-lanes-disclosure]")?.addEventListener("toggle", (e) => {
+          state.lanesDisclosureOpen = e.target.open;
+        });
+        root.querySelectorAll("[data-tag-chip]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const tagId = btn.getAttribute("data-tag-chip");
+            if (state.lanesSelectedTags.includes(tagId)) {
+              state.lanesSelectedTags = state.lanesSelectedTags.filter((id) => id !== tagId);
+            } else {
+              state.lanesSelectedTags = [...state.lanesSelectedTags, tagId];
+            }
+            state.lanesDisclosureOpen = true;
+            state.lanesSaved = "";
+            state.lanesErr = "";
+            state.lanesNotice = "";
+            render();
+          });
+        });
+        root.querySelector("[data-exchange-toggle]")?.addEventListener("change", (e) => {
+          state.lanesExchangeEnabled = e.target.checked;
+          state.lanesSaved = "";
+          state.lanesErr = "";
+          state.lanesNotice = "";
         });
         root.querySelector("[data-join-consent]")?.addEventListener("change", (e) => { state.joinConsent = e.target.checked; });
         root.querySelector("[data-join-submit]")?.addEventListener("click", () => {

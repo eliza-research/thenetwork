@@ -58,7 +58,8 @@
       transition: opacity var(--duration-fast) var(--ease-standard);
     }
     .filter-slot[data-dimmed="true"] { opacity: 0.35; }
-    .filterbar .select { height: 1.875rem; font-size: 0.75rem; width: auto; padding: 0 0.5rem; }
+    .filterbar .select,
+    .simbar .select { height: 1.875rem; font-size: 0.75rem; width: auto; padding: 0 0.5rem; }
 
     .workspace-split {
       flex: 1;
@@ -416,23 +417,58 @@
         Game: new Set(),
       };
 
+      const SIM_SCENARIOS = [
+        { id: "free", label: "Free play" },
+        { id: "level-1", label: "★ Warm Welcome" },
+        { id: "level-2", label: "★ Balanced City" },
+        { id: "level-3", label: "★ Rush Hour" },
+        { id: "teen-safety", label: "Teen Safety Check" },
+      ];
+
+      const LAB_APP_PACKS = ["ntwrk", "slop", "peon", "friends"];
+
+      const LAB_PACK_RESULTS = {
+        ntwrk: [
+          { arm: "Push baseline", everyoneYes: "61%", accept: "72%", meetings: "41" },
+          { arm: "Push v2", everyoneYes: "69%", accept: "78%", meetings: "49 (+19%)" },
+          { arm: "Consent", everyoneYes: "77%", accept: "84%", meetings: "54 (+32%)" },
+        ],
+        slop: [
+          { arm: "Push baseline", everyoneYes: "54%", accept: "68%", meetings: "34" },
+          { arm: "Push v2", everyoneYes: "62%", accept: "74%", meetings: "40 (+18%)" },
+          { arm: "Consent", everyoneYes: "71%", accept: "82%", meetings: "45 (+32%)" },
+        ],
+        peon: [
+          { arm: "Push baseline", everyoneYes: "59%", accept: "71%", meetings: "29" },
+          { arm: "Push v2", everyoneYes: "67%", accept: "77%", meetings: "35 (+21%)" },
+          { arm: "Consent", everyoneYes: "76%", accept: "85%", meetings: "39 (+34%)" },
+        ],
+        friends: [
+          { arm: "Push baseline", everyoneYes: "65%", accept: "75%", meetings: "38" },
+          { arm: "Push v2", everyoneYes: "72%", accept: "80%", meetings: "44 (+16%)" },
+          { arm: "Consent", everyoneYes: "81%", accept: "88%", meetings: "49 (+29%)" },
+        ],
+      };
+
       const state = {
-        signInView: "ShowConsole", // ShowConsole | ShowLoading | ShowTokenForm | ShowAccessLink | ShowSecondFactorNeeded | ShowNoRole | ShowSiteRefused | ShowRetry
+        signInView: "ShowConsole",
         tokenInput: "",
-        roleProfile: "full", // full | safety_only | analyst_only | cross_app_only | no_role
-        consoleView: "WorkspaceView", // WorkspaceView | AllAppsView | PersonView | NoRoleView
+        roleProfile: "full",
+        consoleView: "WorkspaceView",
         personTargetId: "m1",
         lookupOpen: false,
         lookupApp: "ntwrk",
         lookupQuery: "",
         lookupErr: "",
 
-        mode: "Game", // Game | Real
-        stage: "Map", // Map | Graph
+        mode: "Game",
+        stage: "Map",
         playing: false,
         simDay: 9,
         simClock: "14:20",
         speed: "60x",
+        simScenario: "free",
+        responseMode: "canned",
         budgetUsed: 1.42,
         score: 840,
         strikes: 0,
@@ -544,8 +580,10 @@
           { ts: "14:05", actor: "staff:alex", action: "review.approve", target: "opp-404", reason: "Verified 48h opt-out window and public cafe capacity" },
           { ts: "13:40", actor: "staff:alex", action: "pii.reveal", target: "m1", reason: "Verify phone relay ticket #891" },
         ],
-        labArms: { "Push baseline": true, "Push v2": true, Consent: false },
-        gameSub: "World", // World | Traffic
+        labArms: { "Push baseline": true, "Push v2": true, Consent: true },
+        labAppPack: "ntwrk",
+        labStatus: "",
+        gameSub: "World",
         opps: OPPS.map((o) => ({ ...o })),
       };
 
@@ -1346,17 +1384,25 @@
         if (t === "Metrics") return renderMetricsTab();
 
         if (t === "Lab") {
+          const rows = LAB_PACK_RESULTS[state.labAppPack] || LAB_PACK_RESULTS.ntwrk;
+          const activeArmCount = Object.values(state.labArms).filter(Boolean).length;
           return `<div class="stack-md" data-proto-id="drawer-lab">
             <div class="row-between">
               <div class="chip-row">
+                <label class="mini-chip">
+                  App pack
+                  <select class="select" style="height:1.625rem;font-size:0.75rem;width:auto;padding:0 0.4rem" data-lab-app-pack aria-label="App pack">
+                    ${LAB_APP_PACKS.map((pack) => `<option value="${pack}"${state.labAppPack === pack ? " selected" : ""}>${pack}</option>`).join("")}
+                  </select>
+                </label>
                 ${Object.keys(state.labArms).map((arm) => `<label class="mini-chip"><input type="checkbox" ${state.labArms[arm] ? "checked" : ""} data-lab-arm="${arm}" /> ${arm}</label>`).join("")}
-                <span class="muted">3 seeds · 14 days</span>
+                <span class="muted">App pack: <span class="mono">${P.escapeHtml(state.labAppPack)}</span> · 3 seeds · 14 days</span>
               </div>
-              <button type="button" class="btn btn-primary btn-sm" data-lab-start ${state.mode !== "Game" ? "disabled" : ""} data-proto-id="lab-start-btn">${state.mode === "Game" ? "Start run" : "Writes disabled in Real mode"}</button>
+              <button type="button" class="btn btn-primary btn-sm" data-lab-start ${state.mode !== "Game" || activeArmCount === 0 ? "disabled" : ""} data-proto-id="lab-start-btn">${state.mode === "Game" ? "Start run" : "Writes disabled in Real mode"}</button>
             </div>
-            <table class="data-table"><thead><tr><th>Arm</th><th>Meetings</th><th>Judge inv.</th><th>Canary leaks</th><th>Minor contacts</th></tr></thead><tbody>
-              <tr><td>Push baseline</td><td class="tabular">41</td><td>${P.statusMarkHtml("ok", "0")}</td><td>${P.statusMarkHtml("ok", "0")}</td><td>${P.statusMarkHtml("ok", "0")}</td></tr>
-              <tr><td>Push v2</td><td class="tabular">49 (+19%)</td><td>${P.statusMarkHtml("ok", "0")}</td><td>${P.statusMarkHtml("ok", "0")}</td><td>${P.statusMarkHtml("ok", "0")}</td></tr>
+            ${state.labStatus ? `<div class="alert alert-ok" data-proto-id="lab-run-status">${P.escapeHtml(state.labStatus)}</div>` : ""}
+            <table class="data-table"><thead><tr><th>Arm</th><th>App pack</th><th>Everyone-yes</th><th>Accept</th><th>Meetings</th><th>Judge inv.</th><th>Canary leaks</th><th>Minor contacts</th></tr></thead><tbody>
+              ${rows.map((row) => `<tr><td>${P.escapeHtml(row.arm)}</td><td class="mono">${P.escapeHtml(state.labAppPack)}</td><td class="tabular">${row.everyoneYes}</td><td class="tabular">${row.accept}</td><td class="tabular">${row.meetings}</td><td>${P.statusMarkHtml("ok", "0")}</td><td>${P.statusMarkHtml("ok", "0")}</td><td>${P.statusMarkHtml("ok", "0")}</td></tr>`).join("")}
             </tbody></table>
           </div>`;
         }
@@ -1576,12 +1622,17 @@
             </div>
           </header>
 
-          ${state.mode === "Game" && state.consoleView === "WorkspaceView" ? `<div class="simbar" data-proto-id="obs-simbar">
+          ${state.mode === "Game" && state.consoleView === "WorkspaceView" ? `<div class="simbar" role="toolbar" aria-label="Simulation controls" data-proto-id="obs-simbar">
             <div class="topbar-group">
               <button type="button" class="btn btn-primary btn-sm" data-toggle-play>${state.playing ? "Pause" : "Play"}</button>
               <button type="button" class="btn btn-outline btn-sm" data-step-sim="15">+15m</button>
               <button type="button" class="btn btn-outline btn-sm" data-step-sim="60">+1h</button>
-              <div class="segments">${["1x", "10x", "60x", "360x", "Turbo"].map((sp) => `<button type="button" class="segment${state.speed === sp ? " active" : ""}" data-speed="${sp}">${sp}</button>`).join("")}</div>
+              <button type="button" class="btn btn-outline btn-sm" data-step-sim="1440">+1d</button>
+              <div class="segments" role="radiogroup" aria-label="Simulation speed">${["1x", "10x", "60x", "360x", "1000x", "Turbo"].map((sp) => `<button type="button" class="segment${state.speed === sp ? " active" : ""}" data-speed="${sp}">${sp}</button>`).join("")}</div>
+              <select class="select" data-sim-scenario aria-label="Scenario">
+                ${SIM_SCENARIOS.map((sc) => `<option value="${sc.id}"${state.simScenario === sc.id ? " selected" : ""}>${P.escapeHtml(sc.label)}</option>`).join("")}
+              </select>
+              <div class="segments" role="radiogroup" aria-label="Response mode">${[["canned", "Canned"], ["hybrid", "Hybrid"], ["llm", "LLM"]].map(([val, lbl]) => `<button type="button" class="segment${state.responseMode === val ? " active" : ""}" data-response-mode="${val}">${lbl}</button>`).join("")}</div>
             </div>
             <div class="topbar-group">
               <span class="mono">$${state.budgetUsed.toFixed(2)}/$5.00</span>
@@ -1676,7 +1727,11 @@
       function stepSimMinutes(add) {
         const [h, m] = state.simClock.split(":").map(Number);
         const tot = h * 60 + m + add;
-        state.simClock = `${String(Math.floor(tot / 60) % 24).padStart(2, "0")}:${String(tot % 60).padStart(2, "0")}`;
+        state.simDay += Math.floor(tot / 1440);
+        const rem = ((tot % 1440) + 1440) % 1440;
+        state.simClock = `${String(Math.floor(rem / 60)).padStart(2, "0")}:${String(rem % 60).padStart(2, "0")}`;
+        if (state.responseMode === "hybrid") state.budgetUsed = Math.min(5, state.budgetUsed + 0.02);
+        else if (state.responseMode === "llm") state.budgetUsed = Math.min(5, state.budgetUsed + 0.06);
       }
 
       function bindEvents(root) {
@@ -1752,6 +1807,13 @@
         });
         root.querySelectorAll("[data-speed]").forEach((btn) => {
           btn.addEventListener("click", () => { state.speed = btn.getAttribute("data-speed"); render(); });
+        });
+        root.querySelector("[data-sim-scenario]")?.addEventListener("change", (e) => {
+          state.simScenario = e.target.value;
+          render();
+        });
+        root.querySelectorAll("[data-response-mode]").forEach((btn) => {
+          btn.addEventListener("click", () => { state.responseMode = btn.getAttribute("data-response-mode"); render(); });
         });
         root.querySelector("[data-toggle-chaos]")?.addEventListener("click", () => {
           if (state.chaosActive.has("429")) state.chaosActive.delete("429"); else state.chaosActive.add("429");
@@ -1885,8 +1947,25 @@
         root.querySelector("[data-sql-query]")?.addEventListener("input", (e) => { state.explorerSql = e.target.value; });
         root.querySelector("[data-run-sql]")?.addEventListener("click", () => { state.explorerRan = true; render(); });
         root.querySelectorAll("[data-game-sub]").forEach((btn) => { btn.addEventListener("click", () => { state.gameSub = btn.getAttribute("data-game-sub"); render(); }); });
+        root.querySelector("[data-lab-app-pack]")?.addEventListener("change", (e) => {
+          state.labAppPack = e.target.value;
+          state.labStatus = "";
+          render();
+        });
         root.querySelectorAll("[data-lab-arm]").forEach((cb) => {
-          cb.addEventListener("change", () => { state.labArms[cb.getAttribute("data-lab-arm")] = cb.checked; });
+          cb.addEventListener("change", () => {
+            state.labArms[cb.getAttribute("data-lab-arm")] = cb.checked;
+            state.labStatus = "";
+            render();
+          });
+        });
+        root.querySelector("[data-lab-start]")?.addEventListener("click", () => {
+          if (state.mode !== "Game") return;
+          const selected = Object.entries(state.labArms).filter(([, on]) => on).map(([name]) => name);
+          if (!selected.length) return;
+          state.labStatus = `Queued ${selected.join(", ")} on app pack ${state.labAppPack} (3 seeds · 14 days).`;
+          addAudit("lab.run", state.labAppPack, `Started ${selected.join(", ")}`);
+          render();
         });
 
         // ReviewActions: Approve, Edit, Re-roll, Reject (1-8), Stop (5-char audited reason)
