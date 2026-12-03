@@ -909,9 +909,11 @@ test("landing pages stay minimal (< 45 words) and lanes page hides adult control
   expect(lanesViewSrc).toContain("node.teenAllowed && node.allAgesSafe && node.adultSubstance !== true");
 });
 
-test("turnstileScriptUrl enforces isDevLoopbackAllowed and refuses loopback when NODE_ENV=production", () => {
+test("turnstileScriptUrl enforces isDevLoopbackAllowed and refuses loopback when any environment is deployed", () => {
   const localUrl = "http://127.0.0.1:4900/turnstile/v0/api.js";
   expect(turnstileScriptUrl({ PLATFORM_ENV: "dev", NODE_ENV: "production", TURNSTILE_SCRIPT_URL: localUrl })).toBe("");
+  expect(turnstileScriptUrl({ PLATFORM_ENV: "dev", MARKETING_ENV: "production", TURNSTILE_SCRIPT_URL: localUrl })).toBe("");
+  expect(turnstileScriptUrl({ PLATFORM_ENV: "dev", NETWORK_ENV: "staging", TURNSTILE_SCRIPT_URL: localUrl })).toBe("");
   expect(turnstileScriptUrl({ PLATFORM_ENV: "production", TURNSTILE_SCRIPT_URL: localUrl })).toBe("");
   expect(turnstileScriptUrl({ PLATFORM_ENV: "dev", TURNSTILE_SCRIPT_URL: localUrl })).toBe(localUrl);
   const prodHeaders = securityHeaders("Ntwrk", { PLATFORM_ENV: "dev", NODE_ENV: "production", TURNSTILE_SCRIPT_URL: localUrl });

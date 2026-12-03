@@ -1,7 +1,17 @@
 export type DevLoopbackEnv = Record<string, string | undefined>;
 
 export function isDevLoopbackAllowed(env: DevLoopbackEnv = process.env): boolean {
-  return env.PLATFORM_ENV === "dev" && env.NODE_ENV !== "production";
+  if (env.PLATFORM_ENV !== "dev") return false;
+  // A deployed value anywhere in the stack vetoes loopback, even when the
+  // platform itself runs as dev: a mixed dev/production deployment must fail
+  // closed the same way #1350 did for NODE_ENV=production alone.
+  const deployedValues = [env.PLATFORM_ENV, env.MARKETING_ENV, env.NETWORK_ENV, env.NODE_ENV]
+    .map(value => value?.trim().toLowerCase())
+    .filter((value): value is string => Boolean(value));
+  if (deployedValues.some(value => value === "production" || value === "prod" || value === "staging" || value === "stage")) {
+    return false;
+  }
+  return true;
 }
 
 export function isLoopbackHostname(hostname: string): boolean {
