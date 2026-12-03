@@ -2812,7 +2812,20 @@ export class NetworkService implements RuntimeHost {
     if (route.reportReply === "ambiguous") return "handled";
     if (memberId) {
       const reply = kw === "help" ? app.brand.help : undefined;
-      if (!kw && e164 && /^\s*share\W*$/i.test(ev.text) && (await this.pendingOf(e164, "share", app.id))) return this.share(rt, app, memberId, e164, ev, rowId);
+      if (!kw && e164 && /^\s*share\W*$/i.test(ev.text)) {
+        const offers = (await Promise.all((await this.memberApps(ev.from)).map(async m => ({ m, offer: await this.pendingOf(e164, "share", m.app) })))).filter(x => x.offer);
+        const pick = offers.find(x => x.m.app === app.id) ?? offers.sort((a, b) => b.offer!.at - a.offer!.at)[0];
+        if (pick && pick.m.app === app.id) return this.share(rt, app, memberId, e164, ev, rowId);
+        if (pick) {
+          const trt = await this.runtimeOfMember(pick.m.app, pick.m.memberId);
+          if (trt) {
+            if (trt !== rt) await trt.identities();
+            const tid = trt.memberOf(ev.from) ?? pick.m.memberId;
+            if (turn) { turn.app = pick.m.app; turn.memberId = tid; }
+            return this.share(trt, this.apps[pick.m.app], tid, e164, ev, rowId);
+          }
+        }
+      }
       if (!kw && e164 && /^\s*unshare\W*$/i.test(ev.text)) return this.unshare(rt, app, memberId, e164, ev, rowId);
       // The answer to The Network's "what are you looking for?": enroll in the apps they named.
       if (!intentCommand && !controls && !calendar && !travel && !soloEvents && contributionPage === undefined && shouldReadLookingFor(!!kw, !!profileRead, app.id === "ntwrk") && e164 && (await this.pendingOf(e164, "looking_for"))) {
