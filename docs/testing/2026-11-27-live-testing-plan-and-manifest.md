@@ -343,7 +343,7 @@ Compiled directly from the codebase census (210 prod/script keys across 6 runtim
 | `LT-CORE-11` | `AUTO-LIVE` | 0 | **Age Policy: `<13` Refusal, Purge & Youngest Wins** | `SURPLUS_API_KEY`, PG `platform.people` | `"I'm 11"` or `<13` DOB returns exact `UNDER_MIN_AGE_DECLINE`, purges profile/drafts, keeps only numeric floor; retry `"actually I'm 25"` stays refused; quoted third-party age (`she said "I'm 12"`) does NOT falsely trigger refusal. | Purge test person floor row |
 | `LT-CORE-12` | `AUTO-LIVE` | 0 | **Teen Policy (`13-17`) Guardrails & `POST /teen-intros` Kill Switch** | Seeded ages `14,16,17,18,19,25`, all 4 apps, PG | `16`+`17` match ONLY on `friends` & `ntwrk` Friend lane (daytime 10:00–19:00, all-ages public venue, size 2..6, strict minor rubric); `17`+`19`, `14`+`17`, unready teen = 0 contacts; `POST /teen-intros {on:false}` sets `teenStop`, closes open teen opps/relays, writes audit; `safety` cannot re-enable, `admin` restores. | Restore `{on:true}`; clean test rows |
 | `LT-CORE-13` | `AUTO-LIVE` | 0 | **All 4 Apps & 5 Cities Routing & RLS Isolation** | Multi-app service, 5 cities (`nyc,sf,la,chicago,miami`), PG | Waitlist vs active `nyc` behavior; accurate local TZ (`ET/CT/PT`); city transit barrier penalties (Bay Bridge, 405, East River); strict RLS isolation across all 4 apps. | Clean seeded run members |
-| `LT-CORE-14` | `AUTO-LIVE` | 0 | **1:1 Matching: `parallel` vs `wanter_first` + Counter-Proposal** | Real LLM actors + Review Judge, `ntwrk:nyc` | Symmetric pair uses `parallel`; requester match uses `wanter_first` (candidate probed only after requester accepts); time/area counter-proposal relays via LeakGuard with zero premature identity reveal. | Clean test members & opps |
+| `LT-CORE-14` | `AUTO-LIVE` | 1 | **Sequential NYC pair probes and a private counter time** | Local test Postgres, real LLM actor and Review Judge, `ntwrk:nyc` | Engine and requester pairs both wait for recorded approval and for the first answer before the second probe. The reply needs independent assent to request one new time. Send only the structured time through the leak check and reveal no identities early. Keep the case incomplete if either pair is held. F11 governs probe order. Later venue objections are LT-CORE-15. | Drop synthetic test records and keep redacted receipts |
 | `LT-CORE-15` | `AUTO-LIVE` | 0 | **`silentPartnerVenueSwap` Pre-Reveal & Scheduling Swap** | Booked/scheduling pair in PG | Member A rejects venue for sobriety/dietary red line -> swaps to compliant venue and sends Member B `silentPartnerVenueSwap` without blaming A or exposing private red line. | Clean test opps |
 | `LT-CORE-16` | `AUTO-LIVE` | 1 | **Booked Reveal & Dual `.ics` Calendar Invite Paths** | `NETWORK_CALENDAR_REVEAL_LINKS=1`, booked pair | Reveal appends `${siteOrigin}/cal/${token}.ics` -> `200 text/calendar`, RFC 5545 folded VEVENT, `Cache-Control: private, no-store`, zero partner PII, `POST` -> `405`. Texting `"calendar invite"` returns `/api/calendar/invite?code=<43-char>` -> works before reschedule, `404` after reschedule/expiry. | Clean test booking |
 | `LT-CORE-17` | `AUTO-LIVE` | 0 | **Group Plans: `openTable`, 3→2 Opt-In Pivot & Bare `"yes"`** | 4 members in `friends:nyc`, Review Judge | 1-slot plan accepts bare `"yes"` / `"I'm in"`; 3-person group dropping to 2 offers opt-in 3→2 pivot (`pivotFromGroup`), never silently forces 1:1; `openTable: true` fills seats up to cap. | Clean test group |
@@ -578,6 +578,14 @@ pnpm run live-test -- run --retry-failed
 pnpm run live-test -- reset LT-CORE-05
 pnpm run live-test -- reset all
 ```
+
+Run LT-CORE-14 with a disposable local Postgres and a configured Surplus or OpenAI key. Set `OBSERVATORY_PG_PORT` to the local cluster's port. Leave live delivery disabled.
+
+```bash
+pnpm run live-test -- run --only LT-CORE-14 --budget-usd 0.25 --max-requests 4 --json
+```
+
+The result requires one successful real review and one successful author reply for each origin, plus both signed service journeys. A hold remains incomplete. The runner reopens earlier passes from the generic journey suite and retains their request and cost history. [F11](../../spec/product/stories.md#story-f11--consider-a-one-to-one-introduction) · [Counter consent](../../spec/probeReply.md#a-suggested-alternative-needs-a-separate-yes-before-asking-for-new-times)
 
 ### Underlying Real-LLM & Workers AI Levers (Direct Commands)
 

@@ -96,7 +96,7 @@ Provide credentials phase by phase. Every live send/billing/device switch is **f
 - [ ] `LT-CORE-11` `[AUTO-LIVE]` `[P0]` Age policy `<13` refusal, purge, numeric floor & youngest-reading-wins (no false trigger on quoted age)
 - [ ] `LT-CORE-12` `[AUTO-LIVE]` `[P0]` Teen policy (`13-17`) guardrails across all 4 apps + `POST /teen-intros` kill switch & admin-only restore
 - [ ] `LT-CORE-13` `[AUTO-LIVE]` `[P0]` All 4 apps & 5 cities routing, waitlist vs `nyc` active, TZ, transit barriers & RLS isolation
-- [ ] `LT-CORE-14` `[AUTO-LIVE]` `[P0]` 1:1 matching: `parallel` vs `wanter_first` probe order + LeakGuard counter-proposal relay
+- [ ] `LT-CORE-14` `[AUTO-LIVE]` `[P0]` Engine and requester introductions wait for the first answer and relay one separately accepted counter time without revealing identities.
 - [ ] `LT-CORE-15` `[AUTO-LIVE]` `[P0]` `silentPartnerVenueSwap` pre-reveal & scheduling swap (zero private red-line leak)
 - [ ] `LT-CORE-16` `[AUTO-LIVE]` `[P1]` Booked reveal & dual `.ics` calendar invite paths (`/cal/:token.ics` + `/api/calendar/invite`)
 - [ ] `LT-CORE-17` `[AUTO-LIVE]` `[P0]` Group plans: `openTable: true`, 3→2 opt-in pivot & `friends` 1-slot bare-`"yes"` acceptance

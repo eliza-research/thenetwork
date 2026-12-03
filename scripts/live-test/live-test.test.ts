@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { createHash } from "node:crypto";
@@ -191,6 +191,84 @@ describe("LT-EXT-05 Meetup operator readback", () => {
     } finally {
       capture.mockRestore();
       await receiver.stop(true);
+    }
+  });
+});
+
+describe("LT-CORE-14 dedicated acceptance", () => {
+  const caseDef = getCaseById("LT-CORE-14")!;
+
+  it("reopens an earlier generic pass and refuses manual completion", () => {
+    expect(isMemoizableProbeKey(caseDef.probeKey)).toBe(false);
+    const statePath = join(makeTempDir(), "state.json");
+    const state = createEmptyState();
+    recordCaseResult(state, { ...caseDef, probeKey: "journey_eval_live" }, {
+      status: "passed", memoizedFromCaseId: "LT-CORE-04", logFile: "old-journey.json", requestsDelta: 3,
+    });
+    saveState(statePath, state);
+    const legacy = loadState(statePath);
+    expect(selectRunnableCases([caseDef], legacy).run).toEqual([caseDef]);
+    expect(buildReportSummary([caseDef], legacy, statePath).totals).toMatchObject({ pending: 1, passed: 0 });
+    expect(legacy.cases[caseDef.id]).toMatchObject({ requests: 3, logFile: "old-journey.json" });
+    expect(() => markManualCase(legacy, caseDef, "pass", "Generic journeys passed")).toThrow("dedicated signed service and model evidence");
+  });
+
+  it("counts actual attempts and requires both named journeys and all receipts", async () => {
+    const listener = createServer();
+    await new Promise<void>(resolve => listener.listen(0, "127.0.0.1", resolve));
+    try {
+      const dir = makeTempDir();
+      const childDir = join(dir, "node_modules", "vitest");
+      mkdirSync(childDir, { recursive: true });
+      const env = {
+        OBSERVATORY_PG_PORT: String((listener.address() as AddressInfo).port),
+        SURPLUS_API_KEY: "synthetic-surplus", OPENAI_API_KEY: "must-not-reach-child", NETWORK_CHANNEL: "must-not-reach-child",
+      };
+      for (const budget of [{ remainingBudgetUsd: 0.24, remainingRequests: 4 }, { remainingBudgetUsd: 0.25, remainingRequests: 3 }]) {
+        expect(await PROBE_REGISTRY.nyc_pair_acceptance({ caseDef, env, cwd: dir, ...budget })).toMatchObject({ status: "blocked" });
+      }
+      const origins = ["engine", "request"] as const;
+      const attempts = origins.flatMap(origin => ["review", "actor"].map(purpose => ({
+        origin, purpose, provider: "surplus", model: "gpt-6-luna", status: 200, costMicro: 12, promptTokens: 100, completionTokens: 10,
+      })));
+      const outcomes = origins.map(origin => ({ origin, verdict: "approve", promptVersion: "review-judge-v8", qualified: true }));
+      const passing = origins.map(origin => ({ title: `LT-CORE-14 qualifies the reviewed NYC pair (${origin})`, status: "passed" }));
+      const run = async (records: unknown[], assertions = passing, exitCode = 0) => {
+        const receipt = records.map(record => JSON.stringify(record)).join("\n");
+        writeFileSync(join(childDir, "vitest.mjs"), `
+          import { writeFileSync } from "node:fs";
+          import { resolve } from "node:path";
+          if (process.env.OPENAI_API_KEY || process.env.NETWORK_CHANNEL ||
+            process.env.NETWORK_LT_CORE_14_BUDGET_USD !== "0.25") process.exit(1);
+          const out = process.argv[process.argv.indexOf("--outputFile") + 1];
+          writeFileSync(process.env.NETWORK_LT_CORE_14_RECEIPT, ${JSON.stringify(receipt)});
+          writeFileSync(out, JSON.stringify({ testResults: [{
+            name: resolve("packages/network/test/service.test.ts"), assertionResults: ${JSON.stringify(assertions)},
+          }] }));
+          process.exitCode = ${exitCode};
+        `);
+        return PROBE_REGISTRY.nyc_pair_acceptance({ caseDef, env, cwd: dir, remainingBudgetUsd: 0.25, remainingRequests: 4 });
+      };
+
+      const held = await run([attempts[0], ...attempts.slice(2), {
+        ...outcomes[0], verdict: "flag", qualified: false,
+      }, outcomes[1]], [passing[1]!]);
+      expect(held).toMatchObject({ status: "blocked", telemetry: { requests: 3, costMicro: 36 } });
+
+      const fullReceipt = [...attempts, ...outcomes];
+      for (const failure of [
+        await run(fullReceipt, [{ ...passing[0]!, status: "pending" }, passing[1]!]),
+        await run(fullReceipt, [...passing, { ...passing[0]!, status: "pending" }]),
+        await run(fullReceipt, passing, 1),
+        await run([...fullReceipt, { origin: "other" }]),
+        await run([...attempts.slice(1), attempts[1], ...outcomes]),
+        await run([{ ...attempts[0]!, status: 429 }, ...attempts.slice(1), ...outcomes]),
+      ]) expect(failure).toMatchObject({ status: "failed", telemetry: { requests: 4, costMicro: 48 } });
+      expect(await run(fullReceipt)).toMatchObject({
+        status: "passed", telemetry: { requests: 4, costMicro: 48, promptTokens: 400, completionTokens: 40 },
+      });
+    } finally {
+      await new Promise<void>((resolve, reject) => listener.close(error => error ? reject(error) : resolve()));
     }
   });
 });
@@ -2350,7 +2428,7 @@ describe("live-test per-run shared probeKey memoization", () => {
       argv: [
         "run",
         "--only",
-        "LT-CORE-04,LT-CORE-12,LT-CORE-14",
+        "LT-CORE-04,LT-CORE-12,LT-CORE-15",
         "--budget-usd",
         "0.30",
         "--max-requests",

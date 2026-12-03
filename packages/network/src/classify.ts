@@ -1250,6 +1250,7 @@ const HARMLESS_NO = /\bno (?:problem|prob|probs|worries|worry|rush|pressure|bigg
 const POSITIVE_NO_YEAH = /\b(?:no|nah),?\s+yeah(?!\s*,?\s*(?:no|nah|nope)\b)\b/g;
 const POSITIVE_NO_WAY_MISS = new RegExp(SHARED_NO_WAY_MISS_RE.source, "g");
 const DOUBLE_NEG_MASK = new RegExp(SHARED_DOUBLE_NEGATIVE_RE.source, "g");
+const COUNTER_STANDALONE_INTEREST_RX = /^(?:i'?m |i am )?interested[.!]?\s*$/;
 
 /** A counter is a separate scheduling request. A yes inside that request does not answer the offer. */
 function consentScan(body: string): Consent & { separateYes?: boolean } {
@@ -1318,7 +1319,7 @@ function consentScan(body: string): Consent & { separateYes?: boolean } {
   if (counterAt < Infinity) {
     const lead = t.slice(0, counterAt);
     const boundary = Math.max(lead.lastIndexOf(","), lead.lastIndexOf("."), lead.lastIndexOf("!"), lead.lastIndexOf(";"));
-    const interest = /^(?:i'?m |i am )?interested[.!]?\s*$/.test(lead.slice(0, boundary));
+    const interest = COUNTER_STANDALONE_INTEREST_RX.test(lead.slice(0, boundary));
     return { answer: "counter", why: "counter", separateYes: (affirmAt < boundary || interest) && shared.answer !== "no" };
   }
   // A yes needs the shared reader (core parseReply, AGENTS decision 11) not to read a refusal or a hedge:
@@ -1374,6 +1375,7 @@ const EXCEPT_SPAN_TOKEN = new RegExp(
 const exceptSpanIsOnlyExcludedTimes = (span: string) =>
   span.replace(EXCEPT_SPAN_TOKEN, "").trim() === "";
 const DAY_TOKEN = DAY_NAMES.map(([label, abbreviation]) => `${label.toLowerCase()}s?|${abbreviation}`).join("|");
+export const EXACT_COUNTER_DAY = "sun(?:day)?|mon(?:day)?|tue(?:s|sday)?|wed(?:nesday)?|thu(?:r|rs|rsday)?|fri(?:day)?|sat(?:urday)?";
 const OFFERED_TIME_REJECTION = /\b(neither|none of (those|them|these|the times)|none (of those )?work|no(ne)? of those (times )?work|those (times )?(don'?t|do not|won'?t) work|can'?t do (those|either|any of)|not those times)\b/;
 const SINGULAR_TIME_REJECTION = /\b(?:the|that|this) time (?:is|'s|would be) (?:impossible(?!\s+to\b)|not possible|out(?: of the question)?(?=\s*(?:for (?:me|us)\b|[,;.!?\n]|$|\b(?:but|and|so|though|however)\b))|no good|bad)\b/;
 const BARE_GROUP_REJECTION = /\b(?:both|all) (?:days|times) (?:(?:don'?t|do not|won'?t|will not) work|(?:are|is) (?:out|bad|no good|unavailable))\b/;
@@ -2226,8 +2228,20 @@ interface ProbeReply {
 const OFFERED_TIME_REJECTION_GLOBAL = new RegExp(OFFERED_TIME_REJECTION.source, "g");
 const SINGULAR_TIME_REJECTION_GLOBAL = new RegExp(SINGULAR_TIME_REJECTION.source, "g");
 const FOLLOWED_BY_DAY_TOKEN_RX = new RegExp(`^\\s+(?:(?:and|or)\\s+)?(?:${DAY_TOKEN})\\b`);
+
+function eitherProbeRefusalAt<T extends ProbeSpan>(text: string, mention: T, mentions: readonly T[], isOpenChoice: (other: T) => boolean): number {
+  const clause = clauseAt(text, mention.at, mention.end - mention.at);
+  if (mentions.some(other => other !== mention && clauseAt(text, other.at, other.end - other.at) === clause && isOpenChoice(other))) return -1;
+  const tail = text.slice(mention.end);
+  const trailing = /^\s*,?\s*(?:(?:too|also|as\s+well)\s*,?\s*)?either\b(?!\s+(?:way|one|option|time|or)\b)/.exec(tail);
+  if (trailing) return mention.end + trailing.index + trailing[0].lastIndexOf("either");
+  const leading = /\beither\s*$/.exec(text.slice(0, mention.at));
+  return leading && !FOLLOWED_BY_DAY_TOKEN_RX.test(tail) ? leading.index : -1;
+}
+
 const COUNTER_TIME_INTEREST_RX = /\b(?:interested|down|up for|love to|would like|sounds (?:good|great|fun)|yes|yeah|yep|sure|i'?m in|count me in)\b/i;
 const COUNTER_TIME_ALT_RX = /\b(?:next week|different (?:day|time|evening|weekend)|another (?:day|time|evening|weekend)|how about|what about|could we do|can we do|instead|better for me|works? better|other times?)\b/i;
+const COUNTER_ASSENT_CUES = new RegExp(`${AFFIRM_RX.source}|${COUNTER_TIME_INTEREST_RX.source}`, "g");
 
 /** True when a probe reply expresses interest while proposing an alternative day/time not among the offered slots. */
 export function isProbeCounterTime(body: string, options: readonly TimeOption[] = []): boolean {
@@ -2236,6 +2250,64 @@ export function isProbeCounterTime(body: string, options: readonly TimeOption[] 
   const parsed = parseProbeReply(body, options);
   if (parsed.answer === "yes" && parsed.keys.length > 0) return false;
   return COUNTER_TIME_INTEREST_RX.test(t) || parsed.why === "slot" || parsed.answer === "unclear";
+}
+
+export function probeCounterTimeDecision(body: string, options: readonly TimeOption[], reading: ProbeReply): "unchanged" | "clarify" | "retry" {
+  if (!options.length || reading.answer === "no" || reading.keys.length > 0) return "unchanged";
+  const text = normText(body);
+  const soleSlot = soleSlotCounterOpening(text, options);
+  if (soleSlot !== undefined) return mayRetryCounter(true, SOLE_SLOT_COUNTER_ASSENT.test(soleSlot)) ? "retry" : "clarify";
+  const alternative = COUNTER_TIME_ALT_RX.exec(text);
+  if (!alternative) return "unchanged";
+  if (reading.why === "conditional" || reading.why === "hedged" || reading.why === "mixed"
+    || !authoredAt(text, alternative.index) || inConditionalClause(text, alternative.index)) return "clarify";
+  const lead = text.slice(0, alternative.index);
+  const separateYes = [...lead.matchAll(COUNTER_ASSENT_CUES)].some(cue => {
+    if (!authoredAt(text, cue.index) || inConditionalClause(text, cue.index)) return false;
+    const clause = clauseAt(lead, cue.index, cue[0].length).trim();
+    return COUNTER_STANDALONE_INTEREST_RX.test(clause) || parseProbeReply(clause).answer === "yes";
+  });
+  return mayRetryCounter(options.length > 0, separateYes) ? "retry" : "clarify";
+}
+
+export function counterTimeChoices<T extends ProbeSpan>(text: string, mentions: readonly T[]): T[] {
+  const memberChoiceAt = (at: number) => authoredAt(text, at) && !inConditionalClause(text, at);
+  const authoredClocks = mentions.filter(mention => memberChoiceAt(mention.at));
+  if (!authoredClocks.length) return [];
+  const describedTimes = completeProbeTimeMentions(text, true, memberChoiceAt, directProbeDayLists(text))
+    .filter(time => memberChoiceAt(time.at));
+  const clockScopes = authoredClocks.map(clock => ({
+    clock,
+    scope: describedTimes.find(time => time.at <= clock.at && clock.end <= time.end) ?? clock,
+  }));
+  const otherTimes = describedTimes.filter(time => !authoredClocks.some(clock => clock.at < time.end && time.at < clock.end));
+  const refusalScope = [...new Set<ProbeSpan>([...clockScopes.map(({ scope }) => scope), ...otherTimes])];
+  const joined = joinedProbeRefusals(text, refusalScope, memberChoiceAt);
+  const refused = new Set<ProbeSpan>(refusalScope.filter(({ at, end }) => namedExclusionAt(text, at) || namedExclusionVerbFirstAt(text, at)
+    || probeTimeIsRefused(text, at, end) || refusalAfter(text, at, end)));
+  const open = (mention: ProbeSpan) => !joined.has(mention) && !refused.has(mention);
+  const refusedElsewhere = joined.size > 0 || refused.size > 0;
+  return clockScopes.filter(({ scope }) => open(scope)
+    && (!refusedElsewhere || eitherProbeRefusalAt(text, scope, refusalScope, open) < 0)).map(({ clock }) => clock);
+}
+
+const SOLE_SLOT_COUNTER_ASSENT = /^(?:yes|yes please|yeah|yep|sure|absolutely|definitely|of course|i'm in|i'm interested|i am interested|count me in)$/;
+const COUNTER_DAY_AND_CLOCK = String.raw`(?:${EXACT_COUNTER_DAY}) (?:at )?(?:[1-9]|1[0-2])(?::[0-5]\d)?\s*[ap]m`;
+const THIS_COUNTER_SLOT = /^(?:(?:that|this|the) (?:time|slot)|the offered (?:time|slot))$/;
+const SOLE_SLOT_COUNTER_TEXT = new RegExp(
+  String.raw`^([^.?!;\n]+)[.!]\s+((?:that|this|the) (?:time|slot)|the offered (?:time|slot)|${COUNTER_DAY_AND_CLOCK}) (?:won't|will not|doesn't|does not) work(?: for me)?[.!]\s+would ${COUNTER_DAY_AND_CLOCK} work(?: for you)?\?$`,
+);
+
+function counterSlotLabel(text: string): string {
+  return normText(text).trim().replace(/\s+at\s+/g, " ").replace(/\s+([ap]m)\b/g, "$1");
+}
+
+function soleSlotCounterOpening(text: string, options: readonly TimeOption[]): string | undefined {
+  if (options.length !== 1) return;
+  const match = SOLE_SLOT_COUNTER_TEXT.exec(text.trim());
+  if (!match) return;
+  const refused = match[2]!;
+  if (THIS_COUNTER_SLOT.test(refused) || counterSlotLabel(refused) === counterSlotLabel(options[0]!.label)) return match[1]?.trim();
 }
 
 export function parseProbeReply(
@@ -2247,6 +2319,12 @@ export function parseProbeReply(
   const explicitTimesOnly = mode !== false;
   const clarifiedTimes = mode === "clarified";
   const normalized = normText(body);
+  const soleSlot = soleSlotCounterOpening(normalized, options);
+  if (soleSlot !== undefined) {
+    if (consentScan(soleSlot).answer === "no") return { answer: "no", keys: [], why: "refusal" };
+    const yes = !explicitTimesOnly && mayRetryCounter(true, SOLE_SLOT_COUNTER_ASSENT.test(soleSlot));
+    return { answer: yes ? "yes" : "unclear", keys: [], why: "counter" };
+  }
   const tz = ctx?.tz ?? "America/New_York";
   const resolveRelative = ctx?.now !== undefined && options.some(o => typeof o.start === "number");
   const relativeRewritten = (() => {
@@ -2390,20 +2468,9 @@ export function parseProbeReply(
   // choice between two days, so only an "either" glued to one named day joins the refusal.
   const refusedElsewhere = mentions.some(m => memberChoiceAt(m.at)
     && (probeTimeIsRefused(t, m.at, m.end) || joinedRefusals.has(m)));
-  const eitherRefusalAt = (m: TimeMention) => {
-    if (!refusedElsewhere || !m.day && !m.group) return -1;
-    // The "either" belongs to the whole list when the clause names another day that
-    // was not refused ("sun and sat either but not sunday" keeps Saturday): only a
-    // lone named day in its clause joins the refusal.
-    const clause = clauseAt(t, m.at, m.end - m.at);
-    if (mentions.some(other => other !== m && clauseAt(t, other.at, other.end - other.at) === clause
-      && matchingOffered(other).some(key => !neg.has(key)))) return -1;
-    const trailing = /^\s*,?\s*(?:(?:too|also|as\s+well)\s*,?\s*)?either\b(?!\s+(?:way|one|option|time|or)\b)/.exec(t.slice(m.end));
-    if (trailing) return m.end + trailing.index + trailing[0].lastIndexOf("either");
-    const leading = /\beither\s*$/.exec(t.slice(0, m.at));
-    if (leading && !FOLLOWED_BY_DAY_TOKEN_RX.test(t.slice(m.end))) return leading.index;
-    return -1;
-  };
+  const eitherRefusalAt = (m: TimeMention) => refusedElsewhere && (m.day || m.group)
+    ? eitherProbeRefusalAt(t, m, mentions, other => matchingOffered(other).some(key => !neg.has(key)))
+    : -1;
   let weakOrdinalMissing = false;
   for (const ordinal of ordinals) {
     if (!memberChoiceAt(ordinal.at)) continue;

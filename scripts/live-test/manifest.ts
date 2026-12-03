@@ -234,13 +234,14 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
   def({
     id: "LT-CORE-14",
     suite: "core",
-    title: "1:1 Matching: Symmetric parallel vs wanter_first + Counter-Proposal Relay",
+    title: "Sequential NYC pair probes and a private counter time",
     mode: "AUTO-LIVE",
     phase: 1,
     requiresEnv: [LLM_KEY],
+    requiresPostgres: true,
     estimatedMaxUsd: 0.25,
-    cleanupNote: "Caches LLM traces in runs/journeys-llm-cache.jsonl.",
-    probeKey: "journey_eval_live",
+    cleanupNote: "Uses synthetic adults, an isolated local test database and dry-run delivery. Keeps only redacted evidence.",
+    probeKey: "nyc_pair_acceptance",
   }),
   def({
     id: "LT-CORE-15",

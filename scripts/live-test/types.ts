@@ -20,6 +20,7 @@ export type ProbeKey =
   | "journey_eval_live"
   | "journey_eval_offline"
   | "venue_pivot_acceptance"
+  | "nyc_pair_acceptance"
   | "review_eval_live"
   | "relay_clef_qualification"
   | "photo_rating_checklist"
@@ -47,6 +48,7 @@ export const PROBE_KEYS: readonly ProbeKey[] = [
   "journey_eval_live",
   "journey_eval_offline",
   "venue_pivot_acceptance",
+  "nyc_pair_acceptance",
   "review_eval_live",
   "relay_clef_qualification",
   "photo_rating_checklist",

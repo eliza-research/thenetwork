@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir, userInfo } from "node:os";
 import { join, resolve } from "node:path";
 import { Option, Schema } from "effect";
@@ -23,6 +23,7 @@ import {
 } from "../../packages/core/src/llm.ts";
 import { LAUNCH_CITIES } from "../../packages/core/src/types.ts";
 import { rankVenuesForMatch, rerankTopVenuesWithLLM } from "../../packages/core/src/venues.ts";
+import { REVIEW_JUDGE_PROMPT_VERSION } from "../../packages/engine/src/reviewJudge.ts";
 import { llmUnderstand } from "../../packages/network/src/extract.ts";
 import { stagedCalendarNegativeProbe } from "./calendar.ts";
 import { DAY_OF_COORDINATION_TESTS, hasDayOfCoordinationTests, verifiedDayOfCoordinationTests } from "./day-of-coordination-receipt.ts";
@@ -1513,6 +1514,123 @@ const venueCatalogAudit: ProbeHandler = async ctx => {
   }
 };
 
+const NYC_PAIR_ORIGINS = ["engine", "request"] as const;
+const NYC_PAIR_PURPOSES = ["review", "actor"] as const;
+const NYC_PAIR_TEST = "LT-CORE-14 qualifies the reviewed NYC pair";
+const NYC_PAIR_TEST_FILE = "packages/network/test/service.test.ts";
+const NYC_PAIR_REQUESTS = NYC_PAIR_ORIGINS.length * NYC_PAIR_PURPOSES.length;
+
+const nonnegativeInteger = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
+const nycPairOrigin = Schema.Literals(NYC_PAIR_ORIGINS);
+const decodeNycPairLine = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Union([
+  Schema.Struct({
+    origin: nycPairOrigin,
+    purpose: Schema.Literals(NYC_PAIR_PURPOSES),
+    provider: Schema.Literals(["surplus", "openai"]),
+    model: Schema.String,
+    status: nonnegativeInteger,
+    costMicro: nonnegativeInteger,
+    promptTokens: nonnegativeInteger,
+    completionTokens: nonnegativeInteger,
+  }),
+  Schema.Struct({
+    origin: nycPairOrigin,
+    verdict: Schema.Literals(["approve", "flag", "undecided", "cannot_run"]),
+    promptVersion: Schema.String,
+    qualified: Schema.Boolean,
+  }),
+])));
+const decodeNycPairTestReport = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Struct({
+  testResults: Schema.Array(Schema.Struct({
+    name: Schema.String,
+    assertionResults: Schema.Array(Schema.Struct({ title: Schema.String, status: Schema.String })),
+  })),
+})));
+
+const nycPairAcceptance: ProbeHandler = async ctx => {
+  const budgetUsd = ctx.caseDef.estimatedMaxUsd;
+  if (ctx.remainingBudgetUsd < budgetUsd || ctx.remainingRequests < NYC_PAIR_REQUESTS) {
+    return { status: "blocked", summary: "The NYC pair check needs its full budget and four model requests." };
+  }
+
+  const surplusKey = ctx.env.SURPLUS_API_KEY?.trim();
+  const openaiKey = ctx.env.OPENAI_API_KEY?.trim();
+  if (!surplusKey && !openaiKey) {
+    return { status: "blocked", summary: "The NYC pair check needs a real review and actor provider." };
+  }
+
+  const port = Number(ctx.env.OBSERVATORY_PG_PORT?.trim() || 54339);
+  if (!Number.isInteger(port) || port <= 0 || port > 65535 || port === 54329 || !await checkTcpPort("127.0.0.1", port)) {
+    return { status: "blocked", summary: "The NYC pair check needs an already running local test Postgres." };
+  }
+
+  const dir = mkdtempSync(join(tmpdir(), "network-nyc-pair-"));
+  try {
+    const cwd = realpathSync(ctx.cwd);
+    const reportPath = join(dir, "vitest.json");
+    const receiptPath = join(dir, "receipts.ndjson");
+    const provider = surplusKey ? "surplus" : "openai";
+    const proc = runSubprocess(process.execPath, [
+      "node_modules/vitest/vitest.mjs", "run", "--configLoader", "runner", "--no-cache",
+      "--project", "integration", "--maxWorkers", "1", "--reporter=json", "--outputFile", reportPath,
+      "--testNamePattern", NYC_PAIR_TEST, NYC_PAIR_TEST_FILE,
+    ], cwd, {
+      PATH: ctx.env.PATH,
+      HOME: ctx.env.HOME,
+      USER: ctx.env.USER,
+      TMPDIR: ctx.env.TMPDIR,
+      OBSERVATORY_PG_PORT: String(port),
+      REQUIRE_PG: "1",
+      LLM_MAX_RETRIES: "0",
+      NETWORK_LT_CORE_14_RECEIPT: receiptPath,
+      NETWORK_LT_CORE_14_BUDGET_USD: String(budgetUsd),
+      ...(surplusKey ? { SURPLUS_API_KEY: surplusKey } : { OPENAI_API_KEY: openaiKey }),
+    }, 660_000);
+
+    const lines = existsSync(receiptPath) ? readFileSync(receiptPath, "utf8").trim().split(/\r?\n/) : [];
+    const decoded = lines.map(line => decodeNycPairLine(line));
+    const records = decoded.flatMap(record => Option.isSome(record) ? [record.value] : []);
+    const attempts = records.filter(record => "purpose" in record);
+    const outcomes = records.filter(record => "verdict" in record);
+    const costMicro = attempts.reduce((sum, attempt) => sum + attempt.costMicro, 0);
+    const report = existsSync(reportPath)
+      ? decodeNycPairTestReport(readFileSync(reportPath, "utf8")) : Option.none();
+    const exactFile = Option.getOrUndefined(report)?.testResults.find(test => test.name === resolve(cwd, NYC_PAIR_TEST_FILE));
+
+    const successful = (origin: typeof NYC_PAIR_ORIGINS[number], purpose: typeof NYC_PAIR_PURPOSES[number]) =>
+      attempts.filter(attempt => attempt.origin === origin && attempt.purpose === purpose &&
+        attempt.provider === provider && attempt.model === DEFAULT_MODEL && attempt.status === 200).length === 1;
+    const evidenceComplete = records.length === lines.length && attempts.length === NYC_PAIR_REQUESTS &&
+      outcomes.length === NYC_PAIR_ORIGINS.length && costMicro <= Math.round(budgetUsd * 1_000_000);
+    const passed = proc.exitCode === 0 && evidenceComplete && NYC_PAIR_ORIGINS.every(origin => {
+      const tests = exactFile?.assertionResults.filter(test => test.title === `${NYC_PAIR_TEST} (${origin})`);
+      return tests?.length === 1 && tests[0]?.status === "passed" &&
+        outcomes.some(outcome => outcome.origin === origin && outcome.verdict === "approve" &&
+          outcome.qualified && outcome.promptVersion === REVIEW_JUDGE_PROMPT_VERSION) &&
+        NYC_PAIR_PURPOSES.every(purpose => successful(origin, purpose));
+    });
+    const held = outcomes.filter(outcome => outcome.verdict !== "approve" && !outcome.qualified &&
+      outcome.promptVersion === REVIEW_JUDGE_PROMPT_VERSION && successful(outcome.origin, "review"));
+    return {
+      status: passed ? "passed" : held.length ? "blocked" : "failed",
+      summary: passed ? "Both reviewed NYC pair origins passed the signed order and private counter checks."
+        : held.length ? "A real review held a NYC pair. The live case remains incomplete."
+        : "The NYC pair check did not produce two passing signed journeys and all four model receipts.",
+      command: proc.commandLine,
+      exitCode: proc.exitCode,
+      telemetry: {
+        provider, model: DEFAULT_MODEL, requests: attempts.length, cacheHits: 0, cacheMisses: attempts.length,
+        promptTokens: attempts.reduce((sum, attempt) => sum + attempt.promptTokens, 0),
+        cachedPromptTokens: 0, completionTokens: attempts.reduce((sum, attempt) => sum + attempt.completionTokens, 0),
+        reasoningTokens: 0, costMicro, costUsd: costMicro / 1_000_000, latencyMsAvg: 0, fallbacks: 0,
+      },
+      details: { attempts, outcomes },
+    };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+};
+
 const securitySuiteProbe: ProbeHandler = async ctx => {
   const proc = runSubprocess("pnpm", ["run", "security"], ctx.cwd, ctx.env, 600_000);
   const passed = proc.exitCode === 0;
@@ -1616,6 +1734,7 @@ export const PROBE_REGISTRY: Record<ProbeKey, ProbeHandler> = {
   journey_eval_live: ctx => runJourneyEval(ctx, true),
   journey_eval_offline: ctx => runJourneyEval(ctx, false),
   venue_pivot_acceptance: venuePivotAcceptanceProbe,
+  nyc_pair_acceptance: nycPairAcceptance,
   review_eval_live: reviewEvalLiveProbe,
   relay_clef_qualification: relayClefQualification,
   photo_rating_checklist: manualChecklistProbe,
