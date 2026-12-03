@@ -443,3 +443,7 @@
 {"text":"no way i'd skip class for that","label":"no"}
 {"text":"No way I'm doing that","label":"no"}
 {"text":"no way i'd go to that","label":"no"}
+{"text": "No way I'd miss out", "label": "yes"}
+{"text": "No way I'm missing out", "label": "yes"}
+{"text": "No way I'd miss out on it", "label": "yes"}
+{"text": "No way I can't make it", "label": "no"}
