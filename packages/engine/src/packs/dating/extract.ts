@@ -932,18 +932,21 @@ const TASTE_LEX: RegExp[] = [
 ];
 const TYPE_WANTS_CUE = /\b(?:my type is|i click with|kind of person i|type of person i|looking for someone|someone who'?s|i'?m into (?:\w+ )?(?:people|guys|girls|men|women)|i like (?:\w+ )?(?:people|guys|girls|men|women))\b/;
 const TYPE_SELF_CUE = /\b(?:friends (?:would )?(?:describe me|say i'?m|say i am)|describe myself|describe me as|people describe me)\b/;
+const QUOTED_SPAN = /"[^"]*"|(?<![a-z0-9])'[^']*'(?![a-z0-9])/g;
+const REPORTED_SPEECH = /\b(?:she|he|they|my (?:friend|sister|brother|roommate|mom|mum|dad|ex|coworker|cousin|bff))\s+(?:said|says|told)\b/;
 
 function readTypeTraits(t: string): { typeWants?: Cand<number[]>; typeSelf?: Cand<number[]> } {
   const wantsDims = new Set<number>(), selfDims = new Set<number>();
   let wantsAt: Sentence | undefined, selfAt: Sentence | undefined;
   for (const s of sentences(t)) {
-    if (/\bwhat if\b/.test(s.text)) continue;
-    const self = TYPE_SELF_CUE.test(s.text);
-    const wants = !self && TYPE_WANTS_CUE.test(s.text) && !(THIRD_PARTY.test(s.text) && !/\b(?:my type|i click|i'?m looking|i like|i'?m into)\b/.test(s.text));
+    const text = s.text.replace(QUOTED_SPAN, " ");
+    if (/\bwhat if\b/.test(text)) continue;
+    const self = TYPE_SELF_CUE.test(text) && !REPORTED_SPEECH.test(text);
+    const wants = !self && TYPE_WANTS_CUE.test(text) && !THIRD_PARTY.test(text);
     if (!self && !wants) continue;
     TASTE_LEX.forEach((rx, i) => {
-      for (const m of all(rx, s.text)) {
-        if (negated(s.text, m.index, 4)) continue;
+      for (const m of all(rx, text)) {
+        if (negated(text, m.index, 4)) continue;
         (self ? selfDims : wantsDims).add(i);
       }
     });

@@ -24,6 +24,10 @@ describe("dating type answer", () => {
   it("does not store quoted, third-party, hypothetical, or negated type talk", () => {
     for (const text of [
       "She said her type is adventurous people.",
+      'She said "my type is adventurous".',
+      "She said 'my type is adventurous'.",
+      "My friend says my type is adventurous.",
+      'My friend told me "friends describe me as artsy".',
       "My friend's type is ambitious guys.",
       "What if my type is adventurous?",
       "My type is not adventurous at all.",
