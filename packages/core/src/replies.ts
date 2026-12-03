@@ -233,7 +233,12 @@ const DOUBLE_NEGATIVE_HEDGE_SRC =
   "\\b(?:not not (?:interested|down|in|up for it|opposed)|(?:i )?(?:wouldn't|would not) say no|not opposed|not against it)\\b";
 /** "No way I'd miss it": the "no" refuses the miss, so the reply is a yes. "No way I can miss work" is a refusal. */
 const NO_WAY_MISS_SRC =
-  "no way[^,.!?]*\\b(?:i|we)\\b[^,.!?]*\\b(?:miss(?:ing)?|skip(?:ping)?) (?:it|this|that)";
+  "no way[^,.!?]*\\b(?:i|we)\\b[^,.!?]*\\b(?:(?:miss(?:ing)?|skip(?:ping)?) (?:it|this|that)" +
+  "|miss(?:ing)? out(?: on (?:it|this|that))?" +
+  // "No way I'm not coming (to it/the plan)": the "no" refuses the absence. A destination that is
+  // not the event itself ("to work/class/school/office") stays a refusal.
+  "|not (?:coming|going)(?: to (?:it|this|that|the plan))?(?! to (?:work|class|school|office)\\b)" +
+  "|(?:won't|will not|wouldn't|can't|cannot|can not) (?:be there|make it))";
 const SHARED_STRONG_NO_SRC =
   "\\b(?:no thanks?|no thank you|no ty|no gracias|no way|hard pass|i'll pass|i will pass|i'd pass|ill pass|gonna pass|going to pass|pass on (?:this|that|it)|i pass|count me out|i'm out|not interested|no interest|not for me|not my thing|not my scene|not really|rather not|i'd rather not|prefer not|i don't think so|don't think so|i don't want|don't want to|do not want|not feeling it|not up for|not in the mood|no can do|i can't|can't|cannot|can not|won't|will not|i guess not|doesn't work|does not work|not work(?:ing)? for me|bail|i'm not (?:in|down|interested|up for it|available|free|going|coming)|i'm busy|too busy|i'm swamped|booked up|not available|not free|unavailable|unable(?: to attend)?|i (?:shall|must|have|'ll|will) (?:have to )?decline|i must pass|i shall pass|i cannot attend|cannot attend|i (?:will not|won't) be able to|(?:i'm |i am )?afraid not|i decline|decline|leave me alone|stop texting|unsubscribe|probably not|prob not|likely not|i doubt it|doubt it|para nada|de ninguna manera|ni loco|ni loca|ni hablar|mejor no|no puedo|no me interesa|no quiero|no voy|no creo|esta vez no|no podr(?:e|ia)|imposible|paso)\\b";
 const SHARED_HEDGE_SRC =
