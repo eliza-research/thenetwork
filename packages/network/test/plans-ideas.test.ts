@@ -49,6 +49,38 @@ describe("plans request reading", () => {
     expect(classify("I don't have ideas for dinner but I want to meet new people").kind).toBe("people_request");
   });
 
+  test("reads plans asks for next weekend, tomorrow and this coming weekend", () => {
+    for (const sample of [
+      "any ideas for next weekend?",
+      "any ideas for tomorrow?",
+      "any ideas for this coming weekend?",
+      "any suggestions for next weekend?",
+      "any recommendations for tomorrow?",
+      "any ideas for next weekend in Brooklyn?",
+      "any ideas for next week?",
+      "plans for next weekend?",
+      "plans next weekend?",
+      "plans this coming weekend?",
+      "plans for tomorrow?",
+      "plans tomorrow?",
+      "plans for next week?",
+    ]) {
+      const r = classify(sample);
+      expect(r.kind, sample).toBe("plans_request");
+    }
+  });
+
+  test("keeps a negated ideas statement for the new time words out of plans requests", () => {
+    for (const sample of [
+      "I don't have any ideas for next weekend",
+      "I don't have any ideas for tomorrow",
+      "don't have any ideas for this coming weekend yet",
+      "I'm not looking for any recommendations for next weekend",
+    ]) {
+      expect(classify(sample).kind, sample).not.toBe("plans_request");
+    }
+  });
+
   test("keeps the plans asks it already reads", () => {
     for (const sample of [
       "anything fun this weekend?",
