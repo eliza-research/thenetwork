@@ -81,6 +81,19 @@ describe("plans request reading", () => {
     }
   });
 
+  test("keeps statements about the member's own plans out of plans requests", () => {
+    for (const sample of [
+      "I have plans tomorrow",
+      "I have plans tomorrow night",
+      "no plans next weekend lol",
+      "my plans for next weekend fell through",
+      "my plans for tomorrow got cancelled",
+      "can't meet, I have plans tomorrow",
+    ]) {
+      expect(classify(sample).kind, sample).not.toBe("plans_request");
+    }
+  });
+
   test("keeps the plans asks it already reads", () => {
     for (const sample of [
       "anything fun this weekend?",
