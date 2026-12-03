@@ -4368,7 +4368,7 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
     const provider = await serveHttp({
       hostname: "127.0.0.1", port: 0,
       fetch: async request => {
-        const body: { model?: string; messages?: { role: string; content: string }[] } = await request.json();
+        const body = (await request.json()) as { model?: string; messages?: { role: string; content: string }[] };
         const user = body.messages?.find(message => message.role === "user")?.content ?? "";
         const system = body.messages?.find(message => message.role === "system")?.content ?? "";
         const inbound = /<<<UNTRUSTED contact_message ([a-f0-9]+)>>>\n([^\n]+)\n<<<END UNTRUSTED \1>>>/.exec(user)?.[2];
@@ -4412,7 +4412,7 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
       });
       for (const entry of fixtures) {
         const response = await tick(entry.inbound);
-        const result: AgentTurnResult = await response.json();
+        const result = (await response.json()) as AgentTurnResult;
         if (rejectedLinks.includes(entry)) {
           expect(response.status, entry.inbound).toBe(403);
           expect(result).toMatchObject({ ok: false, blockedReason: "leak_guard_blocked", outputText: null });
@@ -4429,7 +4429,7 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
       }
       const replay = await tick(handoff.inbound);
       expect(replay.status).toBe(200);
-      const cached: AgentTurnResult = await replay.json();
+      const cached = (await replay.json()) as AgentTurnResult;
       expect(cached).toMatchObject({
         ok: true, cached: true, outputText: handoff.draft, leakReasons: [],
         inputTokens: 0, outputTokens: 0, costMicros: 0,
