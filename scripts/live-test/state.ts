@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { isStagedCalendarCase, stagedCalendarReceipt } from "./calendar.ts";
 import { DEFAULT_BUDGET_USD, DEFAULT_MAX_REQUESTS, redactSensitive } from "./safety.ts";
 import type {
   CaseCheckpoint,
@@ -215,6 +216,16 @@ export function markManualCase(
   notes: string,
   now: Date = new Date(),
 ): CaseCheckpoint {
+  let manualNotes = notes.trim();
+  if (isStagedCalendarCase(def.id)) {
+    if (outcome === "pass") {
+      const receipt = verifiedStagedCalendarReceipt(state.cases[def.id], manualNotes);
+      if (!receipt) throw new Error("Run the calendar negative controls and provide the redacted positive staged receipt from the checklist.");
+      manualNotes = receipt;
+    } else if (manualNotes) {
+      throw new Error("Record a failed calendar check without notes. Keep all private evidence outside the checkpoint.");
+    }
+  }
   if (def.probeKey === "chatgpt_connector_checklist" && outcome === "pass" && !notes.trim()) {
     throw new Error("LT-MCP-06 requires evidence notes for the revised ChatGPT connector checklist.");
   }
@@ -227,8 +238,8 @@ export function markManualCase(
     def,
     {
       status,
-      manualNotes: notes.trim(),
-      errorSummary: outcome === "fail" ? notes.trim() || "Marked failed manually" : undefined,
+      manualNotes,
+      errorSummary: outcome === "fail" ? manualNotes || "Marked failed manually" : undefined,
       needsScriptReview: outcome === "fail",
       incrementAttempt: true,
     },
@@ -236,7 +247,22 @@ export function markManualCase(
   );
 }
 
+function verifiedStagedCalendarReceipt(checkpoint: CaseCheckpoint | undefined, notes: string): string | undefined {
+  if (checkpoint?.probeKey !== "staged_calendar_negative_controls" || !checkpoint.logFile || checkpoint.memoizedFromCaseId) return undefined;
+  try {
+    const log = readCaseLog(checkpoint.logFile);
+    if (log?.id !== checkpoint.id || log.phase !== 1 || log.probeKey !== checkpoint.probeKey
+      || log.status !== "manual_pending" || log.memoizedFromCaseId || log.details?.invalidRevealStatus !== 404
+      || log.details?.unsignedRequestStatus !== 404 || log.details?.unsignedPrivateNoStore !== true) return undefined;
+    return stagedCalendarReceipt(checkpoint.id, notes, log.details.app);
+  } catch {
+    return undefined;
+  }
+}
+
 export function effectiveCheckpointStatus(checkpoint: CaseCheckpoint | undefined): CaseStatus | undefined {
+  if (checkpoint && isStagedCalendarCase(checkpoint.id) && (checkpoint.status === "passed" ||
+    (checkpoint.status === "manual_passed" && !verifiedStagedCalendarReceipt(checkpoint, checkpoint.manualNotes ?? "")))) return "pending";
   if (checkpoint?.id === "LT-CORE-10" && checkpoint.probeKey !== "photo_screen_live" &&
     (checkpoint.status === "passed" || checkpoint.status === "manual_passed")) {
     return "pending";

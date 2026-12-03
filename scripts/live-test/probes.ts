@@ -22,6 +22,7 @@ import {
 } from "../../packages/core/src/llm.ts";
 import { rankVenuesForMatch, rerankTopVenuesWithLLM } from "../../packages/core/src/venues.ts";
 import { llmUnderstand } from "../../packages/network/src/extract.ts";
+import { stagedCalendarNegativeProbe } from "./calendar.ts";
 import { mcpProtocolMatrixProbe } from "./mcp-protocol.ts";
 import { photoScreenLiveProbe } from "./photo-screen.ts";
 import { relayClefQualification } from "./relay-clef.ts";
@@ -1274,6 +1275,7 @@ export const PROBE_REGISTRY: Record<ProbeKey, ProbeHandler> = {
   photo_screen_live: photoScreenLiveProbe,
   llm_live_roundtrip: llmLiveRoundtripProbe,
   http_staging_probe: httpStagingProbe,
+  staged_calendar_negative_controls: stagedCalendarNegativeProbe,
   staged_update_handoff_probe: updateHandoffProbe,
   staged_mcp_protocol_matrix: mcpProtocolMatrixProbe,
   chatgpt_connector_checklist: manualChecklistProbe,

@@ -394,7 +394,7 @@ export async function runCli(opts: CliRunOptions): Promise<number> {
       if (asJson) {
         out(JSON.stringify({ checkpoint: cp, statePath }, null, 2));
       } else {
-        out(`Recorded ${def.id} as ${cp.status} (${notes || "no notes"}).`);
+        out(`Recorded ${def.id} as ${cp.status} (${cp.manualNotes || "no notes"}).`);
       }
       return 0;
     }
