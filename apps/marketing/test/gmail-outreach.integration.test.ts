@@ -396,7 +396,13 @@ describe.skipIf(!pgAvailable)("PgMarketingStore Gmail FSM persistence", () => {
           headers: { Authorization: `Bearer ${pollServer!.token}`, "Content-Type": "application/json" },
           body: JSON.stringify({ limit: 10 }),
         });
-        const result = await response.json();
+        const result = (await response.json()) as {
+          ok: boolean;
+          status: string;
+          scanned: number;
+          stops: number;
+          minors: number;
+        };
         expect(result).toMatchObject({ ok: true, status: "polled" });
         return result;
       };
