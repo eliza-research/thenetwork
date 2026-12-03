@@ -40,6 +40,30 @@ test("feedback that asks to meet again still records would-meet-again", async ()
   expect(post?.worthwhile).toBe(true);
 });
 
+test("feedback that says the meeting was good records positive sentiment and worthwhile", async () => {
+  const { feedback, post } = await feedbackWorld("It was good.");
+  expect(feedback?.sentiment).toBe("positive");
+  expect(post?.worthwhile).toBe(true);
+});
+
+test("plain good and fun feedback reads as positive sentiment", () => {
+  for (const reply of [
+    "It was good.",
+    "It was fun.",
+    "Had fun.",
+    "We had a good time.",
+    "I enjoyed it.",
+  ]) expect(feedbackOf(reply).sentiment, reply).toBe("positive");
+  for (const reply of [
+    "It was fine.",
+    "It was okay.",
+    "It was no good.",
+    "It was not good.",
+    "It was not fun.",
+    "I didn't enjoy it.",
+  ]) expect(feedbackOf(reply).sentiment, reply).not.toBe("positive");
+});
+
 test("feedback with a contraction about another clause still records would-meet-again", async () => {
   const { feedback, post } = await feedbackWorld("I can't make Saturday but would meet again");
   expect(feedback?.wouldMeetAgain).toBe(true);
