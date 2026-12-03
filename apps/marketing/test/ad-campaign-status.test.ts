@@ -414,4 +414,43 @@ describe("pause/resume route keeps the stored status on platform failure", () =>
       await server.stop();
     }
   });
+
+  test("a successful resume reaches the account the launch used", async () => {
+    calls = [];
+    pauseStatus = 200;
+    pausePayload = { code: 0, message: "OK", data: {} };
+    const campaignId = await startRouteServer();
+    try {
+      const adId = await launchReddit(campaignId);
+      const pauseRes = await fetch(`${server.url}/api/ads/campaigns/${adId}/pause`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${ROUTE_TOKEN}`, "content-type": "application/json" },
+        body: JSON.stringify({}),
+      });
+      expect(pauseRes.status).toBe(200);
+      const paused = (await pauseRes.json()) as { ok: boolean; campaign: { status: string } };
+      expect(paused.ok).toBe(true);
+      expect(paused.campaign.status).toBe("paused");
+      const resumeRes = await fetch(`${server.url}/api/ads/campaigns/${adId}/resume`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${ROUTE_TOKEN}`, "content-type": "application/json" },
+        body: JSON.stringify({}),
+      });
+      expect(resumeRes.status).toBe(200);
+      const resumed = (await resumeRes.json()) as { ok: boolean; campaign: { status: string } };
+      expect(resumed.ok).toBe(true);
+      expect(resumed.campaign.status).toBe("active");
+      // The pause test cannot catch a resume that drops the account: this
+      // pins the resume call itself, not just the stored status.
+      const resumeCall = calls.find((c) => {
+        const body = c.body as { data?: { configured_status?: unknown } };
+        return c.method === "PATCH" && body.data?.configured_status === "ACTIVE";
+      });
+      expect(resumeCall?.url).toBe(
+        "http://127.0.0.1:4311/ads/reddit/api/v3/ad_accounts/acct_42/campaigns/route_c_1",
+      );
+    } finally {
+      await server.stop();
+    }
+  });
 });
