@@ -28,7 +28,7 @@ describe("consent exclusion conditions", () => {
     expect(consentOf("Yes")).toEqual({ answer: "yes", why: "affirm" });
     expect(consentOf("I'm not with him anymore. Yes!")).toEqual({ answer: "yes", why: "affirm" });
     expect(consentOf("No, not with him")).toEqual({ answer: "no", why: "refusal" });
-    const options = [{ key: "thu", label: "Thursday" }, { key: "fri", label: "Friday" }];
+    const options = [{ key: "thu", label: "Thursday", start: 1, end: 2 }, { key: "fri", label: "Friday", start: 3, end: 4 }];
     const timed = parseProbeReply("Yes, but not Friday", options);
     expect(timed.answer).toBe("yes");
     expect(timed.keys).toEqual(["thu"]);
