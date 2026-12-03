@@ -44,6 +44,8 @@ export interface LLM {
 export type LLMErrorCode =
   | "http" | "network" | "timeout" | "deadline" | "aborted" | "budget" | "bad_response" | "truncated" | "no_json";
 
+export const LLM_TRANSPORT_ERRORS = ["network", "timeout", "aborted"] as const satisfies readonly LLMErrorCode[];
+
 /**
  * Error thrown by the core client and parseJson. The message carries hosts, status codes, codes and
  * lengths only: never prompt text, model output or provider error bodies (core-12).
@@ -95,6 +97,7 @@ export interface ResponseInfo {
   finishReason?: string;
   fallback?: { from: string; to: string };
   headers?: Headers;
+  transportError?: (typeof LLM_TRANSPORT_ERRORS)[number];
   /** Short code and lengths (e.g. "http 503 (body 120 chars)"); for a network failure also the transport's message. */
   error?: string;
   /** First 300 chars of a provider error body. May echo request text: do not log it by default. */
@@ -467,12 +470,13 @@ async function chatCompletions(
       text = await res.text();
     } catch (err) {
       const name = String((err as Error)?.name ?? "Error"), errno = (err as { code?: unknown })?.code;
-      const why = name === "TimeoutError" ? "timeout" : `network error (${name}${typeof errno === "string" ? ` ${errno}` : ""})`;
+      const code = name === "TimeoutError" ? "timeout" : "network";
+      const why = code === "timeout" ? code : `network error (${name}${typeof errno === "string" ? ` ${errno}` : ""})`;
       // The transport's own message (e.g. "socket hang up") goes to observers only, never to thrown errors or logs.
-      failed(0, `${why}: ${String((err as Error)?.message ?? err).slice(0, 200)}`);
+      failed(0, `${why}: ${String((err as Error)?.message ?? err).slice(0, 200)}`, { transportError: signal?.aborted ? "aborted" : code });
       if (signal?.aborted) throw new LLMError("aborted", `${host} call aborted by caller`, { host, retries });
       if (remaining() <= 0) throw deadlineError(host, why);
-      await retry(name === "TimeoutError" ? "timeout" : "network", why);
+      await retry(code, why);
       continue;
     }
     if (!res.ok) {

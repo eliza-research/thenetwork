@@ -10,6 +10,7 @@ import { dropTestDb, pgAvailable, testDb } from "../../apps/observatory/test/pg.
 import { createBackend, jsonLogger, loadConfig } from "../../deploy/backend/backend.ts";
 import { catalogMetrics, createOps, lineMetrics, PgAlertStore, runtimeProbe } from "../../deploy/backend/ops.ts";
 import { SimClock } from "../../packages/core/src/clock.ts";
+import { OpenAILLM, type ResponseInfo } from "../../packages/core/src/llm.ts";
 import { serveHttp, type HttpServer } from "../../packages/core/src/runtime/http.ts";
 import { SQL } from "../../packages/core/src/runtime/postgres.ts";
 import { REVIEW_JUDGE_PROMPT_VERSION } from "../../packages/engine/src/reviewJudge.ts";
@@ -276,6 +277,32 @@ describe("LT-CORE-14 dedicated acceptance", () => {
       expect(await run(fullReceipt)).toMatchObject({
         status: "passed", telemetry: { requests: 4, costMicro: 48, promptTokens: 400, completionTokens: 40 },
       });
+
+      const rawError = "synthetic transport detail stays out of the receipt";
+      for (const [transportError, error] of [["timeout", new DOMException(rawError, "TimeoutError")], ["network", new TypeError(rawError)]] as const) {
+        const responses: ResponseInfo[] = [];
+        const llm = new OpenAILLM("synthetic-key", "gpt-6-luna", "https://provider.invalid/v1", {
+          maxRetries: 0, fallback: false,
+          fetch: async () => { throw error; },
+          onResponse: response => responses.push(response),
+        });
+        await expect(llm.chat([{ role: "user", content: "Synthetic fixture packet" }])).rejects.toMatchObject({ code: transportError });
+        expect(responses).toHaveLength(1);
+        const response = responses[0]!;
+        expect(response).toMatchObject({ status: 0, transportError });
+        const failedAttempt = { ...attempts[0], status: 0, costMicro: 0, promptTokens: 0, completionTokens: 0,
+          latencyMs: Math.round(response.latencyMs), transportError: response.transportError, error: rawError };
+        const failed = await run([failedAttempt, ...attempts.slice(2), { ...outcomes[0], verdict: "cannot_run", qualified: false }, outcomes[1]]);
+        expect(failed).toMatchObject({ status: "failed", telemetry: { requests: 3, costMicro: 24 }, details: {
+          attempts: [{ ...attempts[0], status: 0, costMicro: 0, promptTokens: 0, completionTokens: 0,
+            latencyMs: failedAttempt.latencyMs, transportError }, ...attempts.slice(2)],
+        } });
+        expect(JSON.stringify(failed)).not.toContain(rawError);
+      }
+
+      const unknownDiagnostic = await run([{ ...attempts[0], latencyMs: -1, transportError: rawError }, ...attempts.slice(1), ...outcomes]);
+      expect(unknownDiagnostic).toMatchObject({ status: "passed", telemetry: { requests: 4, costMicro: 48 } });
+      expect(unknownDiagnostic.details?.attempts).toEqual(attempts);
     } finally {
       await new Promise<void>((resolve, reject) => listener.close(error => error ? reject(error) : resolve()));
     }
