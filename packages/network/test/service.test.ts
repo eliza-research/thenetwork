@@ -477,7 +477,8 @@ describe.skipIf(!pgAvailable)("network service (Postgres)", () => {
     const hooks = (purpose: "review" | "actor"): ClientOptions => ({
       budget: core14Budget, fallback: false, maxRetries: 0, timeoutMs: 25_000,
       onResponse: row => record({ purpose, provider: row.baseUrl.includes("surplusintelligence.ai") ? "surplus" : "openai",
-        model: row.model, status: row.status, costMicro: row.costMicro, promptTokens: row.usage.promptTokens, completionTokens: row.usage.completionTokens }),
+        model: row.model, status: row.status, costMicro: row.costMicro, promptTokens: row.usage.promptTokens, completionTokens: row.usage.completionTokens,
+        latencyMs: Math.max(0, Math.round(row.latencyMs)), ...(row.transportError ? { transportError: row.transportError } : {}) }),
     });
     const s = service(clock, `probe-order-${origin}`, {
       reviewJudge: core14Receipt ? modelReviewJudge(judgeLLM(hooks("review")), DEFAULT_MODEL) : simulatedServiceJudge({ exceptions: false }),

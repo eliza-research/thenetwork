@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir, userInfo } from "node:os";
 import { join, resolve } from "node:path";
-import { Option, Schema } from "effect";
+import { Effect, Option, Schema } from "effect";
 import { AgentLifecycleManager } from "../../apps/marketing/src/agent-lifecycle.ts";
 import { marketingLeakAllowlist } from "../../apps/marketing/src/constants.ts";
 import { createMarketingLeakGuard } from "../../apps/marketing/src/policy.ts";
@@ -15,6 +15,7 @@ import { LeakGuard } from "../../packages/core/src/guard.ts";
 import {
   DEFAULT_MODEL,
   LLMBudget,
+  LLM_TRANSPORT_ERRORS,
   OpenAILLM,
   endpointsFor,
   type ClientOptions,
@@ -1529,6 +1530,8 @@ const NYC_PAIR_TEST_FILE = "packages/network/test/service.test.ts";
 const NYC_PAIR_REQUESTS = NYC_PAIR_ORIGINS.length * NYC_PAIR_PURPOSES.length;
 
 const nonnegativeInteger = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
+const optionalDiagnostic = <S extends Schema.Constraint>(schema: S) =>
+  Schema.optionalKey(Schema.catchDecoding<S>(() => Effect.succeed(Option.none()))(schema));
 const nycPairOrigin = Schema.Literals(NYC_PAIR_ORIGINS);
 const decodeNycPairLine = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Union([
   Schema.Struct({
@@ -1540,6 +1543,8 @@ const decodeNycPairLine = Schema.decodeUnknownOption(Schema.fromJsonString(Schem
     costMicro: nonnegativeInteger,
     promptTokens: nonnegativeInteger,
     completionTokens: nonnegativeInteger,
+    latencyMs: optionalDiagnostic(nonnegativeInteger),
+    transportError: optionalDiagnostic(Schema.Literals(LLM_TRANSPORT_ERRORS)),
   }),
   Schema.Struct({
     origin: nycPairOrigin,
