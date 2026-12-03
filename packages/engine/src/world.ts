@@ -350,7 +350,7 @@ export class World {
         const k = pairKey(a, b);
         if (!this.pairInteractions.has(k)) this.pairInteractions.set(k, []);
         this.pairInteractions.get(k)!.push(record);
-        if ((record.outcome === "pending" || record.outcome === "accepted") && now - record.at < cfg.cooldowns.activeProposalDays * DAY * 4) this.activePairs.add(k);
+        if ((record.outcome === "pending" || record.outcome === "accepted") && now - record.at < cfg.cooldowns.activeProposalDays * DAY) this.activePairs.add(k);
       }
       const cooling = new Set(refused);
       if (r.outcome === "declined") {
