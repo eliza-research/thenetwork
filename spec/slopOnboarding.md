@@ -47,6 +47,26 @@ pure def lawSlopRadiusIncludesBoundaries(upper: bool): bool =
   slopRadiusMilesInBounds(if (upper) 200 else 1)
 ```
 
+### Use a clear home area and ask again for an incomplete ZIP
+
+In a reply to the home location question, one omitted letter can identify a neighborhood if the reply names one area, the market is known, and exactly one area in that market fits. A bare area needs at least five stated letters. A direct statement of where the member lives needs at least four. An exact name or alias takes precedence. The normal read-back names the area and requires confirmation.
+
+A direct four-digit postal reply leaves the location unknown. The next eligible location question uses the existing ZIP clarification. Do not save the partial digits as a ZIP or replace a known home with them.
+
+```quint
+pure def slopHomeSpellingAllowed(explicitHome: bool, letters: int, matches: int): bool =
+  matches == 1 and letters >= (if (explicitHome) 4 else 5)
+
+pure def slopHomeZipNeedsClarification(locationRead: bool, recognized: bool): bool =
+  locationRead and not(recognized)
+
+pure def lawAmbiguousHomeSpellingIsRefused(explicitHome: bool, letters: int, matches: int): bool =
+  (matches != 1) implies not(slopHomeSpellingAllowed(explicitHome, letters, matches))
+
+pure def lawKnownHomeNeedsNoZipClarification(locationRead: bool): bool =
+  not(slopHomeZipNeedsClarification(locationRead, true))
+```
+
 ### Age restrictions stop dating onboarding before a prompt
 
 A minor or someone declined at signup receives no dating question or read-back. Otherwise, the router offers a read-back only when the required fields are complete, the profile awaits confirmation, and the read-back is within its ask limit and outside the immediate skip list. In all other cases it searches for a question.

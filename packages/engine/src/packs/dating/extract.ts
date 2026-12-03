@@ -1,6 +1,6 @@
 import type { City, Facet, LLM, ChatMessage } from "@thenetwork/core";
 import { precedingBirthdayAge } from "../../../../core/src/generated/memberAge.ts";
-import { slopRadiusContextAllowed, slopRadiusMilesInBounds, slopSelfShorthandAllowed } from "../../../../core/src/generated/slopOnboarding.ts";
+import { slopHomeSpellingAllowed, slopRadiusContextAllowed, slopRadiusMilesInBounds, slopSelfShorthandAllowed } from "../../../../core/src/generated/slopOnboarding.ts";
 import { AGE_AND_CLAUSE, AGE_BIRTHDAY_AFTER_AGE, AGE_BIRTHDAY_END, AGE_CURRENT_ADVERB, AGE_DISTANT_BIRTHDAY_AFTER_AGE, AGE_LOOSE_TAIL, AGE_NUMBER_END, AGE_PART, AGE_STATED_BIRTHDAY, ARTICLE_AGE_END, CITY_IDS, NOT_DISTANT_BIRTHDAY, UNTRUSTED_NOTE, ageBeforeConjunction, agePartEvidenceOf, canBeMatched, canJoin, fenceUntrusted, maskPii, MIN_MEMBER_AGE, normalizeAgeInitialism, ownYouthCue, tryChatJson, unquotedOwnAgeEvidence } from "@thenetwork/core";
 import { INTERESTS } from "../network/vocabulary.ts";
 import type { Gender, Goal, Slot } from "./profile.ts";
@@ -658,6 +658,26 @@ function nonHomeLocationContext(before: string): boolean {
   return NOT_HOME_CLAUSE.test(clause) && !/\b(?:i live|live in|living in|based in|i'?m in|im in|my place|zip)\b/.test(clause);
 }
 
+function readHomeAreaWithOmission(t: string, market: City): Cand<Location> | undefined {
+  const m = /^\s*(?:(i'?m in|i am in|i live in|live in|i'?m based in|based in)\s+)?([a-z]+(?:\s+[a-z]+)*?)\s*[.!]*\s*$/.exec(t);
+  if (!m) return;
+  const spelled = areaNorm(m[2]!);
+  const letters = spelled.replaceAll(" ", "").length;
+  if (AREA_INDEX.has(spelled) || ALIAS.has(spelled)) return;
+  const matches: AreaEntry[] = [];
+  for (const [name, entries] of AREA_INDEX) {
+    if (name.length !== spelled.length + 1) continue;
+    const entry = entries.find(area => area.market === market);
+    if (!entry) continue;
+    const omitted = [...name].findIndex((letter, index) => letter !== spelled[index]);
+    if (omitted < 0 || !/[a-z]/.test(name[omitted]!) || name.slice(omitted + 1) !== spelled.slice(omitted)) continue;
+    matches.push(entry);
+  }
+  if (!slopHomeSpellingAllowed(!!m[1], letters, matches.length)) return;
+  const match = matches[0]!;
+  return cand({ area: match.label, zip: match.zip, known: true }, { start: 0, text: t }, m, 0.8);
+}
+
 function readLocation(t: string, asked: OnboardField | undefined, market?: City): Cand<Location> | undefined {
   let best: Cand<Location> | undefined;
   for (const s of sentences(t)) {
@@ -685,7 +705,10 @@ function readLocation(t: string, asked: OnboardField | undefined, market?: City)
       best = cand<Location>({ area: pick.label, zip: pick.zip, known: true }, s, m, ALIAS.has(key) ? 0.85 : 0.9);
     }
   }
-  return best;
+  if (best || asked !== "location") return best;
+  const shortZip = /^\s*(?:(?:my\s+)?(?:home\s+)?zip(?:\s+code)?(?:\s+is)?[:\s]+)?\d{4}(?:\s+(?:lol|tbh|haha|ig))?\s*[.!]*\s*$/.exec(t);
+  if (shortZip) return cand({ known: false }, { start: 0, text: t }, shortZip, 0.9);
+  return market ? readHomeAreaWithOmission(t, market) : undefined;
 }
 
 export const coarsePlace = (text: string): boolean => BOROUGH.test(normText(text));

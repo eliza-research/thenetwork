@@ -1781,8 +1781,12 @@ describe.skipIf(!pgAvailable)("network service, several apps (Postgres)", () => 
       zipReply: "I work in 10025 but live in Astoria", expectedLocation: "Astoria", expectedZip: "11102" },
     { variant: "a current neighborhood after a former ZIP", ageReply: "28-38", distanceReply: "5mi",
       zipReply: "I used to live in 10025, now I live in Astoria", expectedLocation: "Astoria", expectedZip: "11102" },
+    { variant: "a missing letter in a direct home neighborhood answer", ageReply: "28-38", distanceReply: "5mi",
+      zipReply: "I live in Astora", expectedLocation: "Astoria", expectedZip: "11102" },
+    { variant: "a complete ZIP after a short ZIP reply", ageReply: "28-38", distanceReply: "5mi",
+      shortZipReply: "1211 lol", zipReply: "11211" },
   ])("slop onboarding is the engine's loop with $variant", async ({
-    ageReply, distanceReply, zipReply, expectedLocation = "11211", expectedZip = "11211",
+    ageReply, distanceReply, zipReply, shortZipReply, expectedLocation = "11211", expectedZip = "11211",
   }) => {
     const clock = new SimClock(START);
     const { s } = service(clock);
@@ -1806,6 +1810,11 @@ describe.skipIf(!pgAvailable)("network service, several apps (Postgres)", () => 
     await text(s, clock, p, distanceReply, { app: "slop" });
     if (zipReply) {
       expect((await last()).body).toBe(SLOP_ONBOARD_QUESTIONS.slop_location!.text);
+      if (shortZipReply) {
+        await text(s, clock, p, shortZipReply, { app: "slop" });
+        expect((await last()).body).toBe(SLOP_ONBOARD_QUESTIONS.slop_zip!.text);
+        expect((await last()).body).not.toContain(shortZipReply);
+      }
       await text(s, clock, p, zipReply, { app: "slop" });
     }
     expect((await last()).body).toBe(`so: you're a woman looking for men and women 28-38 within 5 mi of ${expectedLocation}. right?`);
