@@ -575,13 +575,16 @@ export class AdAdapterRegistry {
       };
     }
     if (platform === "tiktok_ads") {
+      // POST /open_api/v1.3/campaign/status/update/ takes `operation_status`
+      // (ENABLE/DISABLE/DELETE) per TikTok's CampaignStatusUpdateBody model —
+      // not `opt_status` / `CAMPAIGN_STATUS_*`.
       return {
         url: resolved.campaignUrl.replace(/\/campaign\/create\/?$/, "/campaign/status/update/"),
         method: "POST",
         body: {
           advertiser_id: accountId ?? "act_default",
           campaign_ids: [externalCampaignId],
-          opt_status: status === "PAUSED" ? "CAMPAIGN_STATUS_DISABLE" : "CAMPAIGN_STATUS_ENABLE",
+          operation_status: status === "PAUSED" ? "DISABLE" : "ENABLE",
         },
       };
     }
@@ -685,6 +688,21 @@ export class AdAdapterRegistry {
           status: res.status,
           externalRef: null,
           reason: `${input.platform} HTTP ${res.status}`,
+          data: json,
+          executedAt,
+        };
+      }
+      // TikTok reports business errors as HTTP 200 with a non-zero `code`
+      // (e.g. 40002 "No permission to operate campaign"); that is not a
+      // successful pause/resume even though res.ok is true.
+      if (input.platform === "tiktok_ads" && typeof json.code === "number" && json.code !== 0) {
+        return {
+          ok: false,
+          platform: input.platform,
+          mode: resolved.mockMode ? "mock_http" : "live",
+          status: res.status,
+          externalRef: null,
+          reason: `tiktok_ads error code ${json.code}${typeof json.message === "string" ? `: ${json.message}` : ""}`,
           data: json,
           executedAt,
         };
