@@ -673,6 +673,10 @@ test("signed solo concierge offers current public listings without recruiting an
       ["suggested-donation", officialAge + " Suggested donation $25+.", true],
       ["plant-count", officialAge + " Learn about 100+ native plant species.", true],
       ["minimum-to-participate", officialAge + " Must be at least 18 to participate.", false],
+      ["all-ages-welcome-and-admission", "All ages welcome! Admission: $5 per person, all ages.", true],
+      ["qualified-admission", "All ages welcome! Admission: $5 per person, all ages with a guardian.", false],
+      ["ambiguous-age-question", "All ages welcome? Admission: $5 per person, all ages.", false],
+      ["adult-only-welcome", "All ages welcome! This session is adults only.", false],
     ] as const) {
       clock.advance(MINUTE);
       expect(await importPublicEvents(sql, clock, async () => Response.json([{ ...descriptionEvidence, description }]))).toEqual({ published: true, events: 1 });
@@ -681,7 +685,7 @@ test("signed solo concierge offers current public listings without recruiting an
         expect(answer.status).toBe(200);
         const body = await answer.json();
         expect(body).toMatchObject({ reason: "solo_events", delivery: "collected" });
-        expect(body.replies[0].includes(descriptionEvidence.link.url)).toBe(allowed);
+        expect(body.replies[0].includes(descriptionEvidence.link.url), `${scenario} ${ageGroup}`).toBe(allowed);
       }
     }
     expect(escaped).toBe(before);
