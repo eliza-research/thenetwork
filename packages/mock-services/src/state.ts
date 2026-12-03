@@ -477,6 +477,31 @@ export interface CapturedMockRequest {
   bodyJson: unknown;
 }
 
+export interface TwilioVerificationRecord {
+  sid: string;
+  serviceSid: string;
+  accountSid: string;
+  to: string;
+  channel: string;
+  customFriendlyName?: string;
+  code: string;
+  status: "pending" | "approved" | "canceled" | "expired";
+  attempts: number;
+  maxAttempts: number;
+  createdAtMs: number;
+  expiresAtMs: number;
+  updatedAtMs: number;
+}
+
+export interface TwilioVerifyState {
+  accountSid?: string;
+  authToken?: string;
+  serviceSid?: string;
+  rejectCustomFriendlyName: boolean;
+  records: TwilioVerificationRecord[];
+  bySid: Map<string, TwilioVerificationRecord>;
+}
+
 export interface MockSessionState {
   sessionId: string;
   seed: number;
@@ -494,6 +519,7 @@ export interface MockSessionState {
   blooioConversations: Map<string, BlooioConversationState>;
   twilioMessages: Array<Record<string, unknown>>;
   twilioCalls: Array<Record<string, unknown>>;
+  twilioVerify: TwilioVerifyState;
   emailDomains: Map<string, EmailDomainState>;
   emailMessages: Map<string, EmailMessageRecord>;
   emailIdempotency: Map<string, { bodyHash: string; response: Record<string, unknown> }>;
@@ -596,6 +622,11 @@ export function createSessionState(sessionId: string, seed: number, startMs: num
     blooioConversations: new Map(),
     twilioMessages: [],
     twilioCalls: [],
+    twilioVerify: {
+      rejectCustomFriendlyName: false,
+      records: [],
+      bySid: new Map(),
+    },
     emailDomains: new Map(),
     emailMessages: new Map(),
     emailIdempotency: new Map(),

@@ -2735,6 +2735,14 @@ export interface ParsedCreateBounty {
 
 export function parseCreateBounty(raw: unknown): ParsedCreateBounty {
   const b = asRecord(raw);
+  const adultOnly = optBool(b.adultOnly, "adultOnly");
+  if (adultOnly === false) {
+    throw new HttpValidationError(400, "ADULT_ONLY_REQUIRED", "Paid bounties require adultOnly=true.");
+  }
+  const ftcDisclosureRequired = optBool(b.ftcDisclosureRequired, "ftcDisclosureRequired");
+  if (ftcDisclosureRequired === false) {
+    throw new HttpValidationError(400, "FTC_DISCLOSURE_REQUIRED", "Paid bounties require ftcDisclosureRequired=true.");
+  }
   return {
     campaignId: optString(b.campaignId, "campaignId", 128),
     title: reqString(b.title, "title", 200),
@@ -2742,8 +2750,8 @@ export function parseCreateBounty(raw: unknown): ParsedCreateBounty {
     city: b.city !== undefined && b.city !== null ? parseCityParam(b.city, "city") : "nyc",
     locationHint: reqString(b.locationHint, "locationHint", 240),
     budgetCents: reqInt(b.budgetCents, "budgetCents", 500, 10_000_000),
-    adultOnly: optBool(b.adultOnly, "adultOnly"),
-    ftcDisclosureRequired: optBool(b.ftcDisclosureRequired, "ftcDisclosureRequired"),
+    adultOnly: true,
+    ftcDisclosureRequired: true,
     idempotencyKey: optString(b.idempotencyKey, "idempotencyKey", 200),
   };
 }
@@ -2764,12 +2772,27 @@ export interface ParsedCreateLumaEvent {
 
 export function parseCreateLumaEvent(raw: unknown): ParsedCreateLumaEvent {
   const b = asRecord(raw);
+  const startIso = reqString(b.startIso, "startIso", 64);
+  const startMs = Date.parse(startIso);
+  if (!Number.isFinite(startMs)) {
+    throw new HttpValidationError(400, "INVALID_DATE", "startIso must be a valid ISO-8601 timestamp.");
+  }
+  const endIso = optString(b.endIso, "endIso", 64);
+  if (endIso !== undefined) {
+    const endMs = Date.parse(endIso);
+    if (!Number.isFinite(endMs)) {
+      throw new HttpValidationError(400, "INVALID_DATE", "endIso must be a valid ISO-8601 timestamp.");
+    }
+    if (endMs <= startMs) {
+      throw new HttpValidationError(400, "INVALID_DATE_RANGE", "endIso must be after startIso.");
+    }
+  }
   return {
     campaignId: optString(b.campaignId, "campaignId", 128),
     title: reqString(b.title, "title", 200),
     description: reqString(b.description, "description", 4000),
-    startIso: reqString(b.startIso, "startIso", 64),
-    endIso: optString(b.endIso, "endIso", 64),
+    startIso,
+    endIso,
     city: b.city !== undefined && b.city !== null ? parseCityParam(b.city, "city") : "nyc",
     neighborhood: optString(b.neighborhood, "neighborhood", 120),
     venueName: reqString(b.venueName, "venueName", 200),

@@ -373,6 +373,7 @@ export class SocialAdapterRegistry {
           body: JSON.stringify({
             recipient_id: input.recipientId ?? input.recipientHandle ?? "1001",
           }),
+          redirect: "error",
           signal: AbortSignal.timeout(DEFAULT_HTTP_TIMEOUT_MS),
         });
         const openJson = await parseJsonBody(openRes);
@@ -408,6 +409,7 @@ export class SocialAdapterRegistry {
                 "idempotency-key": input.idempotencyKey,
               },
               body: JSON.stringify({ content: input.text }),
+              redirect: "error",
               signal: AbortSignal.timeout(DEFAULT_HTTP_TIMEOUT_MS),
             },
           );
@@ -423,6 +425,7 @@ export class SocialAdapterRegistry {
             "idempotency-key": `${input.idempotencyKey}:container`,
           },
           body: JSON.stringify(this.buildRequestBody(input)),
+          redirect: "error",
           signal: AbortSignal.timeout(DEFAULT_HTTP_TIMEOUT_MS),
         });
         const containerJson = await parseJsonBody(containerRes);
@@ -457,6 +460,7 @@ export class SocialAdapterRegistry {
               "idempotency-key": input.idempotencyKey,
             },
             body: JSON.stringify({ creation_id: creationId }),
+            redirect: "error",
             signal: AbortSignal.timeout(DEFAULT_HTTP_TIMEOUT_MS),
           });
           const pubJson = await parseJsonBody(res);
@@ -471,6 +475,7 @@ export class SocialAdapterRegistry {
             "idempotency-key": input.idempotencyKey,
           },
           body: JSON.stringify(this.buildRequestBody(input)),
+          redirect: "error",
           signal: AbortSignal.timeout(DEFAULT_HTTP_TIMEOUT_MS),
         });
         const initJson = await parseJsonBody(initRes);
@@ -504,6 +509,7 @@ export class SocialAdapterRegistry {
                 "idempotency-key": `${input.idempotencyKey}:status`,
               },
               body: JSON.stringify({ publish_id: publishId }),
+              redirect: "error",
               signal: AbortSignal.timeout(DEFAULT_HTTP_TIMEOUT_MS),
             });
             const statusJson = await parseJsonBody(statusRes);
@@ -526,6 +532,7 @@ export class SocialAdapterRegistry {
             "idempotency-key": input.idempotencyKey,
           },
           body: JSON.stringify(reqBody),
+          redirect: "error",
           signal: AbortSignal.timeout(DEFAULT_HTTP_TIMEOUT_MS),
         });
         json = await parseJsonBody(res);

@@ -64,6 +64,23 @@ describe("backup encryption and the bucket check", () => {
     expect(backupKeyFromEnv({ PLATFORM_ENV: "production", BACKUP_ENCRYPTION_KEY: KEY })!.id).toBe(backupKey(KEY).id);
   });
 
+  test("backup Dockerfile and dockerignore package restore and privacy-replay dependencies", async () => {
+    const dockerfile = await readFile(new URL("./Dockerfile", import.meta.url), "utf8");
+    const dockerignore = await readFile(new URL("./Dockerfile.dockerignore", import.meta.url), "utf8");
+    const unignored = dockerignore
+      .split("\n")
+      .map((line) => line.trim())
+      .filter((line) => line.startsWith("!"))
+      .map((line) => line.slice(1).replace(/\/$/, ""));
+    for (const pkg of ["packages/core", "packages/blooio", "packages/platform", "packages/db"]) {
+      expect(unignored).toContain(pkg);
+      expect(dockerfile).toContain(`COPY ${pkg} ./${pkg}`);
+      expect(dockerfile).toContain(`/app/${pkg} ./${pkg}`);
+    }
+    const migrationFile = new URL("../../packages/db/migrations/0114_outbound_quiet_hold.sql", import.meta.url);
+    expect((await readFile(migrationFile, "utf8")).length).toBeGreaterThan(0);
+  });
+
   test("a file round-trips; a wrong key or one changed byte does not decrypt", async () => {
     const d = await mkdtemp(join(tmpdir(), "backup-enc-"));
     try {

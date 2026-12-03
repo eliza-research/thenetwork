@@ -7,6 +7,9 @@
 !deploy/backup/
 !packages/*/package.json
 !packages/core/
+!packages/blooio/
+!packages/platform/
+!packages/db/
 **/node_modules
 **/.env
 **/.env.*

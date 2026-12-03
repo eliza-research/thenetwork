@@ -6,6 +6,7 @@ import { canAuthorizeSpend } from "../../../../packages/core/src/generated/marke
 import { getCityPack, requireCityPack } from "../city-registry.ts";
 import {
   checkLiveSendAllowlist,
+  isExplicitDevOrTestEnvironment,
   isLoopbackHttpUrl,
   resolveMockBaseUrl,
   type MarketingComplianceRuntime,
@@ -16,6 +17,7 @@ import {
   RENTAHUMAN_MCP_ENDPOINT,
 } from "../constants.ts";
 import type { Campaign, Clock, FetchFn, ImplementationTier } from "../types.ts";
+import { validatePublicHttpsUrl } from "../validation.ts";
 import { GmailLocalAdapter, isGmailMailbox, type GmailLocalMode } from "./gmail-draft.ts";
 
 export type { FetchFn };
@@ -537,7 +539,7 @@ async function requestJson(
       ...headers,
     },
     body: JSON.stringify(body),
-    ...(opts?.redirect ? { redirect: opts.redirect } : {}),
+    redirect: opts?.redirect ?? "error",
     signal: AbortSignal.timeout(DEFAULT_HTTP_TIMEOUT_MS),
   });
   const json = await parseJsonSafe(res);
@@ -1230,14 +1232,18 @@ const EMAIL_DEF: AdapterDefinition<EmailSendInput> = {
       return { externalRef: id, data: res.json };
     }
 
-    const relayUrl = isLoopbackHttpUrl(provider.endpoint)
+    const rawRelayUrl = isLoopbackHttpUrl(provider.endpoint)
       ? provider.endpoint
       : env["SMTP_RELAY_URL"]?.trim();
-    if (!relayUrl || !isValidHttpsUrl(relayUrl)) {
+    if (!rawRelayUrl) {
       throw new Error(
-        "SMTP live dispatch requires SMTP_RELAY_URL (HTTP relay); configure MARKETING_GMAIL_ACCOUNT for local Gmail or RESEND_API_KEY/AGENTMAIL_API_KEY for API fallback.",
+        "SMTP live dispatch requires SMTP_RELAY_URL (HTTPS relay); configure MARKETING_GMAIL_ACCOUNT for local Gmail or RESEND_API_KEY/AGENTMAIL_API_KEY for API fallback.",
       );
     }
+    const relayUrl =
+      isExplicitDevOrTestEnvironment(env) && isLoopbackHttpUrl(rawRelayUrl)
+        ? rawRelayUrl
+        : validatePublicHttpsUrl(rawRelayUrl, "SMTP_RELAY_URL");
     const relayAuth = `Basic ${Buffer.from(`${env["SMTP_USER"] ?? ""}:${env["SMTP_PASS"] ?? ""}`).toString("base64")}`;
     const res = await requestJson(
       fetchFn,
@@ -1359,6 +1365,7 @@ const SMS_VOICE_DEF: AdapterDefinition<SmsVoiceInput> = {
               "content-type": "application/x-www-form-urlencoded",
             },
             body: form.toString(),
+            redirect: "error",
             signal: AbortSignal.timeout(DEFAULT_HTTP_TIMEOUT_MS),
           },
         );
@@ -1382,6 +1389,7 @@ const SMS_VOICE_DEF: AdapterDefinition<SmsVoiceInput> = {
             "content-type": "application/x-www-form-urlencoded",
           },
           body: form.toString(),
+          redirect: "error",
           signal: AbortSignal.timeout(DEFAULT_HTTP_TIMEOUT_MS),
         },
       );
@@ -1979,6 +1987,7 @@ const MEDIA_VIDEO_DEF: AdapterDefinition<MediaVideoInput> = {
           text: input.promptOrScript,
           model_id: input.modelName ?? "eleven_multilingual_v2",
         }),
+        redirect: "error",
         signal: AbortSignal.timeout(DEFAULT_HTTP_TIMEOUT_MS),
       });
       if (!res.ok) throw new Error(`ElevenLabs HTTP ${res.status}`);
@@ -2110,6 +2119,7 @@ const PAYOUTS_DEF: AdapterDefinition<PayoutInput> = {
           "content-type": "application/x-www-form-urlencoded",
         },
         body: form.toString(),
+        redirect: "error",
         signal: AbortSignal.timeout(DEFAULT_HTTP_TIMEOUT_MS),
       });
       const json = await parseJsonSafe(res);

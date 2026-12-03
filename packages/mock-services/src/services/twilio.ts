@@ -1,48 +1,53 @@
 import { jsonResponse, parseFormBody, type ServiceContext, type ServiceResult } from "../http-helpers.ts";
-import type { MockSessionState } from "../state.ts";
+import type { MockSessionState, TwilioVerificationRecord, TwilioVerifyState } from "../state.ts";
+
+export type { TwilioVerificationRecord, TwilioVerifyState };
 
 const TWILIO_RATE_LIMIT = { limit: 100, windowMs: 60_000 };
 const VERIFY_OTP_TTL_MS = 10 * 60_000;
 const VERIFY_DEFAULT_MAX_ATTEMPTS = 5;
 
-export interface TwilioVerificationRecord {
-  sid: string;
-  serviceSid: string;
-  accountSid: string;
-  to: string;
-  channel: string;
-  customFriendlyName?: string;
-  code: string;
-  status: "pending" | "approved" | "canceled" | "expired";
-  attempts: number;
-  maxAttempts: number;
-  createdAtMs: number;
-  expiresAtMs: number;
-  updatedAtMs: number;
-}
-
-interface TwilioVerifyState {
-  records: TwilioVerificationRecord[];
-  bySid: Map<string, TwilioVerificationRecord>;
-}
-
-const verifyStates = new WeakMap<MockSessionState, TwilioVerifyState>();
-
-function getVerifyState(state: MockSessionState): TwilioVerifyState {
-  let vs = verifyStates.get(state);
-  if (!vs) {
-    vs = { records: [], bySid: new Map() };
-    verifyStates.set(state, vs);
+function parseBasicAuth(header: string | null): { accountSid: string; authToken: string } | null {
+  if (!header) return null;
+  const match = /^Basic\s+([A-Za-z0-9+/=]+)$/i.exec(header.trim());
+  if (!match?.[1]) return null;
+  let decoded: string;
+  try {
+    decoded = Buffer.from(match[1], "base64").toString("utf8");
+  } catch {
+    return null;
   }
-  return vs;
+  const sep = decoded.indexOf(":");
+  if (sep <= 0) return null;
+  const accountSid = decoded.slice(0, sep);
+  const authToken = decoded.slice(sep + 1);
+  if (!accountSid || !authToken) return null;
+  return { accountSid, authToken };
+}
+
+export function configureTwilioVerify(
+  state: MockSessionState,
+  opts: {
+    accountSid?: string;
+    authToken?: string;
+    serviceSid?: string;
+    rejectCustomFriendlyName?: boolean;
+  },
+): void {
+  if ("accountSid" in opts) state.twilioVerify.accountSid = opts.accountSid;
+  if ("authToken" in opts) state.twilioVerify.authToken = opts.authToken;
+  if ("serviceSid" in opts) state.twilioVerify.serviceSid = opts.serviceSid;
+  if (opts.rejectCustomFriendlyName !== undefined) {
+    state.twilioVerify.rejectCustomFriendlyName = opts.rejectCustomFriendlyName;
+  }
 }
 
 export function listTwilioVerifications(state: MockSessionState): readonly TwilioVerificationRecord[] {
-  return [...getVerifyState(state).records];
+  return [...state.twilioVerify.records];
 }
 
 export function getLastTwilioOtp(state: MockSessionState, phone?: string): TwilioVerificationRecord | undefined {
-  const { records } = getVerifyState(state);
+  const { records } = state.twilioVerify;
   for (let i = records.length - 1; i >= 0; i--) {
     const rec = records[i]!;
     if (!phone || rec.to === phone) return rec;
@@ -215,9 +220,52 @@ export async function handleTwilioRequest(
   if (req.method === "POST" && verifyMatch) {
     const serviceSid = decodeURIComponent(verifyMatch[1]!);
     const endpoint = verifyMatch[2]!;
+    const vs = ctx.state.twilioVerify;
+    const auth = parseBasicAuth(req.headers.get("authorization"));
+    const authOk =
+      auth !== null &&
+      (vs.accountSid === undefined || auth.accountSid === vs.accountSid) &&
+      (vs.authToken === undefined || auth.authToken === vs.authToken);
+    if (!authOk) {
+      return {
+        service: "twilio",
+        response: jsonResponse(
+          {
+            code: 20003,
+            message: "Authenticate",
+            more_info: "https://www.twilio.com/docs/errors/20003",
+            status: 401,
+          },
+          401,
+          { ...headers, "www-authenticate": 'Basic realm="Twilio API"' },
+        ),
+        rateLimit: rateMeta,
+      };
+    }
+
+    if (!/^VA[A-Za-z0-9_-]+$/.test(serviceSid) || (vs.serviceSid !== undefined && serviceSid !== vs.serviceSid)) {
+      return {
+        service: "twilio",
+        response: jsonResponse({ code: 20404, message: "Service not found", status: 404 }, 404, headers),
+        rateLimit: rateMeta,
+      };
+    }
+
+    const ct = (req.headers.get("content-type") ?? "").toLowerCase();
+    if (!ct.includes("application/x-www-form-urlencoded")) {
+      return {
+        service: "twilio",
+        response: jsonResponse(
+          { code: 20001, message: "Expected application/x-www-form-urlencoded body", status: 400 },
+          400,
+          headers,
+        ),
+        rateLimit: rateMeta,
+      };
+    }
+
     const form = await parseFormBody(req);
-    const vs = getVerifyState(ctx.state);
-    const accountSid = "ACmock";
+    const accountSid = auth.accountSid;
 
     if (endpoint === "Verifications") {
       const to = (form.To ?? "").trim();
@@ -227,6 +275,22 @@ export async function handleTwilioRequest(
         return {
           service: "twilio",
           response: jsonResponse({ code: 60200, message: "Invalid parameter: To and Channel are required", status: 400 }, 400, headers),
+          rateLimit: rateMeta,
+        };
+      }
+      if (customFriendlyName && vs.rejectCustomFriendlyName) {
+        return {
+          service: "twilio",
+          response: jsonResponse(
+            {
+              code: 60204,
+              message: "Custom friendly name is not supported for this Verify Service",
+              more_info: "https://www.twilio.com/docs/errors/60204",
+              status: 403,
+            },
+            403,
+            headers,
+          ),
           rateLimit: rateMeta,
         };
       }

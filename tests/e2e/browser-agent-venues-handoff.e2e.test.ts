@@ -247,9 +247,13 @@ describeBrowser("Browser Agent E2E — Google Places Closure Quarantine, Reserva
       expect(rsvpSnap.ariaTree).toContain("RSVP submitted");
 
       // 2. Twilio Verify v2 phone OTP challenge & verification through verify.twilio.com
+      const twilioAuth = `Basic ${Buffer.from("ACtwin:twin-auth-token").toString("base64")}`;
       const verifyStartRes = await twinFetch(`https://verify.twilio.com/v2/Services/${serviceSid}/Verifications`, {
         method: "POST",
-        headers: { "content-type": "application/x-www-form-urlencoded" },
+        headers: {
+          "content-type": "application/x-www-form-urlencoded",
+          authorization: twilioAuth,
+        },
         body: new URLSearchParams({ To: memberPhone, Channel: "sms" }).toString(),
       });
       expect(verifyStartRes.status).toBe(201);
@@ -266,7 +270,10 @@ describeBrowser("Browser Agent E2E — Google Places Closure Quarantine, Reserva
 
       const verifyCheckRes = await twinFetch(`https://verify.twilio.com/v2/Services/${serviceSid}/VerificationCheck`, {
         method: "POST",
-        headers: { "content-type": "application/x-www-form-urlencoded" },
+        headers: {
+          "content-type": "application/x-www-form-urlencoded",
+          authorization: twilioAuth,
+        },
         body: new URLSearchParams({ To: memberPhone, Code: otpEntry!.otp_code! }).toString(),
       });
       expect(verifyCheckRes.status).toBe(200);

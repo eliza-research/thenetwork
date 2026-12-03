@@ -22,4 +22,6 @@
 **/test-results
 packages/design-system/**/generated
 packages/mcp/src/pages/generated
+packages/mock-services/**
+!packages/mock-services/package.json
 tools/vibestack/vibestack/design/test

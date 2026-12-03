@@ -7,7 +7,9 @@ import {
   rewriteUrlToTwin,
   TwinExternalLeakError,
 } from "../src/twin-fetch.ts";
-import { getLastTwilioOtp } from "../src/services/twilio.ts";
+import { configureTwilioVerify, getLastTwilioOtp } from "../src/services/twilio.ts";
+
+const TWILIO_TEST_BASIC = `Basic ${Buffer.from("AC_PARITY_01:parity-secret-token").toString("base64")}`;
 
 interface RuleProbe {
   readonly url: string;
@@ -62,7 +64,10 @@ const RULE_PROBES: Readonly<Record<string, RuleProbe>> = {
   twilio_verify: {
     url: "https://verify.twilio.com/v2/Services/VA_PARITY_01/Verifications",
     method: "POST",
-    headers: { "content-type": "application/x-www-form-urlencoded" },
+    headers: {
+      authorization: TWILIO_TEST_BASIC,
+      "content-type": "application/x-www-form-urlencoded",
+    },
     body: new URLSearchParams({ To: "+12125550177", Channel: "sms" }).toString(),
   },
   twilio_lookup: {
@@ -428,11 +433,62 @@ describe("BUILTIN_TWIN_REWRITE_RULES exhaustive route-parity contract", () => {
   it("implements Twilio Verify v2 OTP lifecycle (201 create, /_mock/state/twilio OTP read, 5-attempt cap, 10m SimClock TTL)", async () => {
     const serviceSid = "VA_VERIFY_TEST_01";
     const phone = "+12125550188";
+    const verifyHeaders = {
+      authorization: TWILIO_TEST_BASIC,
+      "content-type": "application/x-www-form-urlencoded",
+    };
 
-    // 1. Create verification via verify.twilio.com
-    const startRes = await twinFetch(`https://verify.twilio.com/v2/Services/${serviceSid}/Verifications`, {
+    const unauthRes = await twinFetch(`https://verify.twilio.com/v2/Services/${serviceSid}/Verifications`, {
       method: "POST",
       headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ To: phone, Channel: "sms" }).toString(),
+    });
+    expect(unauthRes.status).toBe(401);
+    expect(await unauthRes.json()).toMatchObject({ code: 20003, status: 401 });
+
+    const badCtRes = await twinFetch(`https://verify.twilio.com/v2/Services/${serviceSid}/Verifications`, {
+      method: "POST",
+      headers: { authorization: TWILIO_TEST_BASIC, "content-type": "application/json" },
+      body: JSON.stringify({ To: phone, Channel: "sms" }),
+    });
+    expect(badCtRes.status).toBe(400);
+    expect(await badCtRes.json()).toMatchObject({ code: 20001, status: 400 });
+
+    const badServiceRes = await twinFetch(`https://verify.twilio.com/v2/Services/INVALID_SID/Verifications`, {
+      method: "POST",
+      headers: verifyHeaders,
+      body: new URLSearchParams({ To: phone, Channel: "sms" }).toString(),
+    });
+    expect(badServiceRes.status).toBe(404);
+    expect(await badServiceRes.json()).toMatchObject({ code: 20404, status: 404 });
+
+    configureTwilioVerify(mock.registry.session("default"), {
+      accountSid: "AC_PARITY_01",
+      authToken: "parity-secret-token",
+      serviceSid,
+      rejectCustomFriendlyName: true,
+    });
+    const wrongServiceRes = await twinFetch(`https://verify.twilio.com/v2/Services/VA_OTHER_99/Verifications`, {
+      method: "POST",
+      headers: verifyHeaders,
+      body: new URLSearchParams({ To: phone, Channel: "sms" }).toString(),
+    });
+    expect(wrongServiceRes.status).toBe(404);
+    expect(await wrongServiceRes.json()).toMatchObject({ code: 20404, status: 404 });
+
+    const customNameRes = await twinFetch(`https://verify.twilio.com/v2/Services/${serviceSid}/Verifications`, {
+      method: "POST",
+      headers: verifyHeaders,
+      body: new URLSearchParams({ To: phone, Channel: "sms", CustomFriendlyName: "ntwrk" }).toString(),
+    });
+    expect(customNameRes.status).toBe(403);
+    expect(await customNameRes.json()).toMatchObject({ code: 60204, status: 403 });
+
+    configureTwilioVerify(mock.registry.session("default"), { rejectCustomFriendlyName: false });
+
+    const startRes = await twinFetch(`https://verify.twilio.com/v2/Services/${serviceSid}/Verifications`, {
+      method: "POST",
+      headers: verifyHeaders,
       body: new URLSearchParams({ To: phone, Channel: "sms" }).toString(),
     });
     expect(startRes.status).toBe(201);
@@ -441,10 +497,10 @@ describe("BUILTIN_TWIN_REWRITE_RULES exhaustive route-parity contract", () => {
     expect(started.status).toBe("pending");
     expect(started.valid).toBe(false);
 
-    // OTP readable via getLastTwilioOtp() AND GET /_mock/state/twilio
     const otpRec = getLastTwilioOtp(mock.registry.session("default"), phone);
     expect(otpRec).toBeDefined();
     expect(otpRec!.code).toMatch(/^\d{6}$/);
+    expect(mock.registry.session("default").twilioVerify.records.length).toBeGreaterThan(0);
 
     const stateRes = await fetch(`${mock.url}/_mock/state/twilio`);
     expect(stateRes.status).toBe(200);
@@ -453,53 +509,49 @@ describe("BUILTIN_TWIN_REWRITE_RULES exhaustive route-parity contract", () => {
     expect(mirrored?.kind).toBe("verify_otp");
     expect(mirrored?.otp_code).toBe(otpRec!.code);
 
-    // 2. Wrong code check increments attempts and stays pending
     const badRes = await twinFetch(`https://verify.twilio.com/v2/Services/${serviceSid}/VerificationCheck`, {
       method: "POST",
-      headers: { "content-type": "application/x-www-form-urlencoded" },
+      headers: verifyHeaders,
       body: new URLSearchParams({ To: phone, Code: "000000" }).toString(),
     });
     expect(badRes.status).toBe(200);
     expect(await badRes.json()).toMatchObject({ status: "pending", valid: false });
 
-    // 3. Valid code approves verification
     const goodRes = await twinFetch(`https://verify.twilio.com/v2/Services/${serviceSid}/VerificationCheck`, {
       method: "POST",
-      headers: { "content-type": "application/x-www-form-urlencoded" },
+      headers: verifyHeaders,
       body: new URLSearchParams({ To: phone, Code: otpRec!.code }).toString(),
     });
     expect(goodRes.status).toBe(200);
     expect(await goodRes.json()).toMatchObject({ status: "approved", valid: true });
 
-    // 4. 5-attempt cap returns HTTP 429 (Twilio error 60202)
     const phoneCap = "+12125550189";
     const capStart = await twinFetch(`https://verify.twilio.com/v2/Services/${serviceSid}/Verifications`, {
       method: "POST",
-      headers: { "content-type": "application/x-www-form-urlencoded" },
+      headers: verifyHeaders,
       body: new URLSearchParams({ To: phoneCap, Channel: "sms" }).toString(),
     });
     expect(capStart.status).toBe(201);
     for (let i = 0; i < 5; i++) {
       const attempt = await twinFetch(`https://verify.twilio.com/v2/Services/${serviceSid}/VerificationCheck`, {
         method: "POST",
-        headers: { "content-type": "application/x-www-form-urlencoded" },
+        headers: verifyHeaders,
         body: new URLSearchParams({ To: phoneCap, Code: "999999" }).toString(),
       });
       expect(attempt.status).toBe(200);
     }
     const sixth = await twinFetch(`https://verify.twilio.com/v2/Services/${serviceSid}/VerificationCheck`, {
       method: "POST",
-      headers: { "content-type": "application/x-www-form-urlencoded" },
+      headers: verifyHeaders,
       body: new URLSearchParams({ To: phoneCap, Code: "999999" }).toString(),
     });
     expect(sixth.status).toBe(429);
     expect(await sixth.json()).toMatchObject({ code: 60202 });
 
-    // 5. 10-minute SimClock TTL expiry returns HTTP 404 (Twilio error 20404)
     const phoneTtl = "+12125550190";
     const ttlStart = await twinFetch(`https://verify.twilio.com/v2/Services/${serviceSid}/Verifications`, {
       method: "POST",
-      headers: { "content-type": "application/x-www-form-urlencoded" },
+      headers: verifyHeaders,
       body: new URLSearchParams({ To: phoneTtl, Channel: "sms" }).toString(),
     });
     expect(ttlStart.status).toBe(201);
@@ -507,7 +559,7 @@ describe("BUILTIN_TWIN_REWRITE_RULES exhaustive route-parity contract", () => {
     clock.advance(11 * 60_000);
     const expiredCheck = await twinFetch(`https://verify.twilio.com/v2/Services/${serviceSid}/VerificationCheck`, {
       method: "POST",
-      headers: { "content-type": "application/x-www-form-urlencoded" },
+      headers: verifyHeaders,
       body: new URLSearchParams({ To: phoneTtl, Code: ttlOtp.code }).toString(),
     });
     expect(expiredCheck.status).toBe(404);

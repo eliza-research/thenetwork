@@ -7,16 +7,19 @@ import {
   type TwinServer,
 } from "../runtime.ts";
 
+const VERIFY_OTP_TTL_MS = 10 * 60_000;
+
 export interface TwilioVerificationRecord {
   sid: string;
   to: string;
   channel: string;
   customFriendlyName?: string;
   code: string;
-  status: "pending" | "approved" | "canceled";
+  status: "pending" | "approved" | "canceled" | "expired";
   attempts: number;
   maxAttempts: number;
   createdAtMs: number;
+  expiresAtMs: number;
 }
 
 export interface TwilioVerifyTwinOptions {
@@ -24,6 +27,7 @@ export interface TwilioVerifyTwinOptions {
   authToken?: string;
   serviceSid?: string;
   maxAttempts?: number;
+  otpTtlMs?: number;
   rejectCustomFriendlyName?: boolean;
   clock?: Clock;
   traffic?: TrafficRecorder;
@@ -55,6 +59,7 @@ export async function createTwilioVerifyTwin(opts: TwilioVerifyTwinOptions = {})
   const authToken = opts.authToken ?? "twin-twilio-auth-token-secret";
   const serviceSid = opts.serviceSid ?? "VA_TWIN_00000000000000000000000001";
   const maxAttempts = opts.maxAttempts ?? 5;
+  const otpTtlMs = opts.otpTtlMs ?? VERIFY_OTP_TTL_MS;
   const expectedBasic = `Basic ${Buffer.from(`${accountSid}:${authToken}`).toString("base64")}`;
 
   let rejectCustomFriendlyName = opts.rejectCustomFriendlyName ?? false;
@@ -132,6 +137,7 @@ export async function createTwilioVerifyTwin(opts: TwilioVerifyTwinOptions = {})
 
         const sid = `VE${String(seq++).padStart(32, "0")}`;
         const code = generateCode();
+        const createdAtMs = clock.now();
         const record: TwilioVerificationRecord = {
           sid,
           to,
@@ -141,7 +147,8 @@ export async function createTwilioVerifyTwin(opts: TwilioVerifyTwinOptions = {})
           status: "pending",
           attempts: 0,
           maxAttempts,
-          createdAtMs: clock.now(),
+          createdAtMs,
+          expiresAtMs: createdAtMs + otpTtlMs,
         };
         records.push(record);
         bySid.set(sid, record);
@@ -181,6 +188,10 @@ export async function createTwilioVerifyTwin(opts: TwilioVerifyTwinOptions = {})
             break;
           }
         }
+      }
+
+      if (record && record.status === "pending" && clock.now() > record.expiresAtMs) {
+        record.status = "expired";
       }
 
       if (!record || record.status !== "pending") {

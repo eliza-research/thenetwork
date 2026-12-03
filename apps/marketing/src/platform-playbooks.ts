@@ -13,7 +13,7 @@ import { craigslistOutboundAllowed } from "../../../packages/core/src/generated/
 import type { LeakGuard } from "../../../packages/core/src/guard.ts";
 import { requireCityPack } from "./city-registry.ts";
 import { marketingLeakAllowlist } from "./constants.ts";
-import type { NetworkCoreBridge } from "./network-bridge.ts";
+import { checkContactEmailFence, type NetworkCoreBridge } from "./network-bridge.ts";
 import {
   createMarketingLeakGuard,
   evaluateContactHygiene,
@@ -794,13 +794,14 @@ export async function dispatchPlatformTouch(
   let bridgeStopped = false;
   let bridgeReason: string | undefined;
   if (input.bridge) {
-    const verdict = await input.bridge.checkContactFence({
-      ...(input.identifierKind === "email"
-        ? { email: input.contactIdentifier }
-        : input.identifierKind === "phone"
-          ? { phone: input.contactIdentifier, phoneHash: contactHash }
-          : { handleHash: contactHash }),
-    });
+    const verdict =
+      input.identifierKind === "email"
+        ? await checkContactEmailFence(input.bridge, input.store, contactHash, input.contactIdentifier)
+        : await input.bridge.checkContactFence(
+            input.identifierKind === "phone"
+              ? { phone: input.contactIdentifier, phoneHash: contactHash }
+              : { handleHash: contactHash },
+          );
     if (!verdict.allowed) {
       bridgeBlocked = true;
       bridgeMinor = verdict.knownMinor;

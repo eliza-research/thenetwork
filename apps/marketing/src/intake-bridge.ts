@@ -19,7 +19,11 @@ import { relayMinorEstimate } from "../../../packages/core/src/policy.ts";
 import { parseOptOut } from "../../../packages/core/src/replies.ts";
 import { getCityConfig } from "./cities.ts";
 import { BRAND_DOMAINS, isDatingIntakeSource, marketingLeakAllowlist } from "./constants.ts";
-import type { NetworkCoreBridge } from "./network-bridge.ts";
+import {
+  checkContactEmailFence,
+  checkLinkedHumanContactFence,
+  type NetworkCoreBridge,
+} from "./network-bridge.ts";
 import {
   createMarketingLeakGuard,
   evaluateOutOfNetworkPromotion,
@@ -298,11 +302,13 @@ export class IntakeBridge {
     if (existingSuppression) {
       fencedStatus = "suppressed";
     } else if (this.bridge) {
-      const fence = await this.bridge.checkContactFence({
-        email: idKind === "email" ? input.contactIdentifier : null,
-        phone: idKind === "phone" ? input.contactIdentifier : null,
-        handleHash: contactHash,
-      });
+      const fence =
+        idKind === "email"
+          ? await checkContactEmailFence(this.bridge, this.store, contactHash, input.contactIdentifier)
+          : await this.bridge.checkContactFence({
+              phone: idKind === "phone" ? input.contactIdentifier : null,
+              handleHash: contactHash,
+            });
       if (!fence.allowed) {
         fencedStatus = "suppressed";
         await this.store.recordContactSuppression({
@@ -386,9 +392,20 @@ export class IntakeBridge {
     let bridgeReason: string | undefined;
 
     if (this.bridge) {
-      const fence = await this.bridge.checkContactFence({
-        contactHash: candidate.contactHash,
-      });
+      const linkedHuman = await this.store.getHumanByHmac(candidate.contactHash);
+      let fence = linkedHuman
+        ? await checkLinkedHumanContactFence(this.bridge, this.store, linkedHuman)
+        : await this.bridge.checkContactFence({
+            contactHash: candidate.contactHash,
+          });
+      if (fence.allowed && linkedHuman?.contactEmail) {
+        fence = await checkContactEmailFence(
+          this.bridge,
+          this.store,
+          candidate.contactHash,
+          linkedHuman.contactEmail,
+        );
+      }
       if (!fence.allowed) {
         bridgeBlocked = true;
         bridgeMinor = fence.knownMinor;

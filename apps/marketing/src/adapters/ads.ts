@@ -85,6 +85,14 @@ async function parseJsonSafe(res: Response): Promise<Record<string, unknown>> {
   }
 }
 
+function isTikTokBusinessError(platform: AdPlatform, json: Record<string, unknown>): boolean {
+  return platform === "tiktok_ads" && typeof json.code === "number" && json.code !== 0;
+}
+
+function tikTokErrorReason(json: Record<string, unknown>): string {
+  return `tiktok_ads error code ${String(json.code)}${typeof json.message === "string" ? `: ${json.message}` : ""}`;
+}
+
 export class AdAdapterRegistry {
   private readonly env: Record<string, string | undefined>;
   private readonly fetchFn: FetchFn;
@@ -366,11 +374,13 @@ export class AdAdapterRegistry {
         method: "POST",
         headers: launchHeaders,
         body: JSON.stringify(body),
+        redirect: "error",
         signal: AbortSignal.timeout(DEFAULT_HTTP_TIMEOUT_MS),
       });
       const json = await parseJsonSafe(res);
+      const tiktokError = isTikTokBusinessError(input.platform, json);
       this.compliance.recordHttpOutcome(scopeKey, {
-        ok: res.ok,
+        ok: res.ok && !tiktokError,
         status: res.status,
         latencyMs: Math.max(0, this.clock.now() - startMs),
         retryAfterHeader: res.headers.get("retry-after"),
@@ -383,6 +393,18 @@ export class AdAdapterRegistry {
           status: res.status,
           externalRef: null,
           reason: `${input.platform} HTTP ${res.status}`,
+          data: json,
+          executedAt,
+        };
+      }
+      if (tiktokError) {
+        return {
+          ok: false,
+          platform: input.platform,
+          mode: resolved.mockMode ? "mock_http" : "live",
+          status: res.status,
+          externalRef: null,
+          reason: tikTokErrorReason(json),
           data: json,
           executedAt,
         };
@@ -436,6 +458,20 @@ export class AdAdapterRegistry {
 
   async sendConversionEvent(input: AdConversionEventInput): Promise<AdAdapterReceipt> {
     const executedAt = new Date(this.clock.now()).toISOString();
+    const gate = this.compliance.evaluateGate("paid_ads_api", { officialApiApproved: true });
+    if (!gate.allowed) {
+      return {
+        ok: false,
+        platform: input.platform,
+        mode: "blocked_policy",
+        status: 403,
+        externalRef: null,
+        reason: `${gate.code}: ${gate.reason}`,
+        data: null,
+        executedAt,
+      };
+    }
+
     const resolved = this.resolveEndpoints(input.platform, input.accountId);
     const liveAllowed =
       resolved.mockMode || (resolved.token !== null && this.env.MARKETING_LIVE_BILLING === "1");
@@ -451,7 +487,58 @@ export class AdAdapterRegistry {
         executedAt,
       };
     }
+
+    const scopeKey = `ads:${input.platform}`;
+    const breakerCheck = this.compliance.getBreaker(scopeKey).canDispatch();
+    if (!breakerCheck.allowed) {
+      return {
+        ok: false,
+        platform: input.platform,
+        mode: "rate_limited",
+        status: 503,
+        externalRef: null,
+        reason: `circuit_open:${breakerCheck.reason ?? "breaker_open"}`,
+        data: null,
+        executedAt,
+      };
+    }
+    const gcra = this.compliance.checkRateBudget({
+      provider: scopeKey,
+      accountId: input.accountId,
+    });
+    if (!gcra.allowed) {
+      return {
+        ok: false,
+        platform: input.platform,
+        mode: "rate_limited",
+        status: 429,
+        externalRef: null,
+        reason: "gcra_rate_limited",
+        data: null,
+        executedAt,
+      };
+    }
+
     const acct = encodeURIComponent(input.accountId ?? "act_default");
+    const eventTimeSec =
+      typeof input.eventTimeSec === "number" && Number.isFinite(input.eventTimeSec)
+        ? Math.floor(input.eventTimeSec)
+        : Math.floor(this.clock.now() / 1000);
+    const eventIso = new Date(eventTimeSec * 1000).toISOString();
+    const googleIdentifiers: Array<Record<string, string>> = [];
+    if (input.hashedEmail ?? input.contactHash) {
+      googleIdentifiers.push({ hashedEmail: (input.hashedEmail ?? input.contactHash)! });
+    }
+    if (input.hashedPhone) {
+      googleIdentifiers.push({ hashedPhoneNumber: input.hashedPhone });
+    }
+    const xIdentifiers: Array<Record<string, string>> = [];
+    if (input.hashedEmail ?? input.contactHash) {
+      xIdentifiers.push({ hashed_email: (input.hashedEmail ?? input.contactHash)! });
+    }
+    if (input.hashedPhone) {
+      xIdentifiers.push({ hashed_phone_number: input.hashedPhone });
+    }
     const payload =
       input.platform === "meta_ads"
         ? {
@@ -459,9 +546,15 @@ export class AdAdapterRegistry {
               {
                 event_name: input.eventName,
                 event_id: input.eventId,
-                event_time: Math.floor(this.clock.now() / 1000),
+                event_time: eventTimeSec,
+                ...(input.eventSourceUrl ? { event_source_url: input.eventSourceUrl } : {}),
                 custom_data: { value: Number((input.valueCents / 100).toFixed(2)), currency: "USD" },
-                user_data: input.contactHash ? { external_id: input.contactHash } : {},
+                user_data: {
+                  ...(input.contactHash ? { external_id: input.contactHash } : {}),
+                  ...(input.hashedEmail ? { em: [input.hashedEmail] } : {}),
+                  ...(input.hashedPhone ? { ph: [input.hashedPhone] } : {}),
+                  ...(input.fbclid ? { fbc: input.fbclid } : {}),
+                },
               },
             ],
           }
@@ -469,12 +562,15 @@ export class AdAdapterRegistry {
           ? {
               conversions: [
                 {
-                  conversionAction: `customers/${acct}/conversionActions/${encodeURIComponent(input.eventName)}`,
-                  conversionDateTime: new Date(this.clock.now()).toISOString(),
+                  conversionAction:
+                    input.conversionAction ??
+                    `customers/${acct}/conversionActions/${encodeURIComponent(input.eventName)}`,
+                  conversionDateTime: eventIso,
                   conversionValue: Number((input.valueCents / 100).toFixed(2)),
                   currencyCode: "USD",
                   orderId: input.eventId,
-                  ...(input.contactHash ? { userIdentifiers: [{ hashedEmail: input.contactHash }] } : {}),
+                  ...(input.gclid ? { gclid: input.gclid } : {}),
+                  ...(googleIdentifiers.length > 0 ? { userIdentifiers: googleIdentifiers } : {}),
                 },
               ],
               partialFailure: true,
@@ -483,14 +579,25 @@ export class AdAdapterRegistry {
             ? {
                 events: [
                   {
-                    event_at: new Date(this.clock.now()).toISOString(),
+                    event_at: eventIso,
                     event_type: { tracking_type: input.eventName },
+                    ...(input.eventSourceUrl ? { event_source_url: input.eventSourceUrl } : {}),
                     event_metadata: {
                       conversion_id: input.eventId,
                       value_decimal: Number((input.valueCents / 100).toFixed(2)),
                       currency: "USD",
                     },
-                    ...(input.contactHash ? { user: { email: input.contactHash } } : {}),
+                    ...(input.hashedEmail || input.contactHash || input.hashedPhone
+                      ? {
+                          user: {
+                            ...(input.hashedEmail || input.contactHash
+                              ? { email: input.hashedEmail ?? input.contactHash }
+                              : {}),
+                            ...(input.hashedPhone ? { phone_number: input.hashedPhone } : {}),
+                            ...(input.contactHash ? { external_id: input.contactHash } : {}),
+                          },
+                        }
+                      : {}),
                   },
                 ],
               }
@@ -498,44 +605,107 @@ export class AdAdapterRegistry {
               ? {
                   conversions: [
                     {
-                      conversion_time: new Date(this.clock.now()).toISOString(),
+                      conversion_time: eventIso,
                       event_id: input.eventId,
-                      conversion_id: input.eventName,
+                      conversion_id: input.conversionAction ?? input.eventName,
                       event_name: input.eventName,
                       value: String((input.valueCents / 100).toFixed(2)),
                       currency: "USD",
-                      ...(input.contactHash ? { identifiers: [{ hashed_email: input.contactHash }] } : {}),
+                      ...(input.eventSourceUrl ? { event_source_url: input.eventSourceUrl } : {}),
+                      ...(xIdentifiers.length > 0 ? { identifiers: xIdentifiers } : {}),
                     },
                   ],
                 }
               : {
                   event: input.eventName,
                   event_id: input.eventId,
+                  timestamp: eventIso,
                   value: Number((input.valueCents / 100).toFixed(2)),
                   currency: "USD",
+                  context: {
+                    ...(input.ttclid ? { ad: { callback: input.ttclid } } : {}),
+                    ...(input.eventSourceUrl ? { page: { url: input.eventSourceUrl } } : {}),
+                    user: {
+                      ...(input.contactHash ? { external_id: input.contactHash } : {}),
+                      ...(input.hashedEmail ? { email: input.hashedEmail } : {}),
+                      ...(input.hashedPhone ? { phone_number: input.hashedPhone } : {}),
+                    },
+                  },
                 };
     const eventHeaders: Record<string, string> = {
       "content-type": "application/json",
       authorization: `Bearer ${resolved.token ?? ""}`,
+      ...(input.idempotencyKey ? { "idempotency-key": input.idempotencyKey } : {}),
       ...(input.platform === "tiktok_ads" ? { "Access-Token": resolved.token ?? "" } : {}),
     };
-    const res = await this.fetchFn(resolved.eventUrl, {
-      method: "POST",
-      headers: eventHeaders,
-      body: JSON.stringify(payload),
-      signal: AbortSignal.timeout(DEFAULT_HTTP_TIMEOUT_MS),
-    });
-    const json = await parseJsonSafe(res);
-    return {
-      ok: res.ok,
-      platform: input.platform,
-      mode: resolved.mockMode ? "mock_http" : "live",
-      status: res.status,
-      externalRef: res.ok ? `capi:${input.eventId}` : null,
-      reason: res.ok ? "Conversion event recorded." : `${input.platform} CAPI HTTP ${res.status}`,
-      data: json,
-      executedAt,
-    };
+    const startMs = this.clock.now();
+    try {
+      const res = await this.fetchFn(resolved.eventUrl, {
+        method: "POST",
+        headers: eventHeaders,
+        body: JSON.stringify(payload),
+        redirect: "error",
+        signal: AbortSignal.timeout(DEFAULT_HTTP_TIMEOUT_MS),
+      });
+      const json = await parseJsonSafe(res);
+      const tiktokError = isTikTokBusinessError(input.platform, json);
+      this.compliance.recordHttpOutcome(scopeKey, {
+        ok: res.ok && !tiktokError,
+        status: res.status,
+        latencyMs: Math.max(0, this.clock.now() - startMs),
+        retryAfterHeader: res.headers.get("retry-after"),
+      });
+      if (!res.ok) {
+        return {
+          ok: false,
+          platform: input.platform,
+          mode: res.status === 429 ? "rate_limited" : resolved.mockMode ? "mock_http" : "live",
+          status: res.status,
+          externalRef: null,
+          reason: `${input.platform} CAPI HTTP ${res.status}`,
+          data: json,
+          executedAt,
+        };
+      }
+      if (tiktokError) {
+        return {
+          ok: false,
+          platform: input.platform,
+          mode: resolved.mockMode ? "mock_http" : "live",
+          status: res.status,
+          externalRef: null,
+          reason: tikTokErrorReason(json),
+          data: json,
+          executedAt,
+        };
+      }
+      return {
+        ok: true,
+        platform: input.platform,
+        mode: resolved.mockMode ? "mock_http" : "live",
+        status: res.status,
+        externalRef: `capi:${input.eventId}`,
+        reason: "Conversion event recorded.",
+        data: json,
+        executedAt,
+      };
+    } catch (err) {
+      this.compliance.recordHttpOutcome(scopeKey, {
+        ok: false,
+        status: 503,
+        latencyMs: Math.max(0, this.clock.now() - startMs),
+      });
+      return {
+        ok: false,
+        platform: input.platform,
+        mode: resolved.mockMode ? "mock_http" : "live",
+        status: 503,
+        externalRef: null,
+        reason: err instanceof Error ? err.message : String(err),
+        data: null,
+        executedAt,
+      };
+    }
   }
 
   private buildStatusUpdateRequest(
@@ -607,8 +777,49 @@ export class AdAdapterRegistry {
     externalCampaignId: string;
     status: "ACTIVE" | "PAUSED";
     accountId?: string;
+    spend?: SpendAuthInput;
   }): Promise<AdAdapterReceipt> {
     const executedAt = new Date(this.clock.now()).toISOString();
+    const gate = this.compliance.evaluateGate("paid_ads_api", { officialApiApproved: true });
+    if (!gate.allowed) {
+      return {
+        ok: false,
+        platform: input.platform,
+        mode: "blocked_policy",
+        status: 403,
+        externalRef: null,
+        reason: `${gate.code}: ${gate.reason}`,
+        data: null,
+        executedAt,
+      };
+    }
+    if (input.status === "ACTIVE" && input.spend) {
+      const spendOk = canAuthorizeSpend(
+        input.spend.tier,
+        input.spend.amountCents,
+        input.spend.perTaskCapCents,
+        input.spend.dailySpentCents,
+        input.spend.dailyCapCents,
+        input.spend.monthlySpentCents,
+        input.spend.monthlyCapCents,
+        input.spend.billingArmed,
+        input.spend.lockdown,
+        input.spend.useSlopCash,
+        input.spend.slopCashEnabled,
+      );
+      if (!spendOk) {
+        return {
+          ok: false,
+          platform: input.platform,
+          mode: "blocked_policy",
+          status: 403,
+          externalRef: null,
+          reason: "spend_not_authorized_by_marketing_policy",
+          data: null,
+          executedAt,
+        };
+      }
+    }
     const resolved = this.resolveEndpoints(input.platform, input.accountId);
     const liveAllowed =
       resolved.mockMode || (resolved.token !== null && this.env.MARKETING_LIVE_BILLING === "1");
@@ -671,11 +882,13 @@ export class AdAdapterRegistry {
           ...(input.platform === "tiktok_ads" ? { "Access-Token": resolved.token ?? "" } : {}),
         },
         body: JSON.stringify(target.body),
+        redirect: "error",
         signal: AbortSignal.timeout(DEFAULT_HTTP_TIMEOUT_MS),
       });
       const json = await parseJsonSafe(res);
+      const tiktokError = isTikTokBusinessError(input.platform, json);
       this.compliance.recordHttpOutcome(scopeKey, {
-        ok: res.ok,
+        ok: res.ok && !tiktokError,
         status: res.status,
         latencyMs: Math.max(0, this.clock.now() - startMs),
         retryAfterHeader: res.headers.get("retry-after"),
@@ -692,17 +905,14 @@ export class AdAdapterRegistry {
           executedAt,
         };
       }
-      // TikTok reports business errors as HTTP 200 with a non-zero `code`
-      // (e.g. 40002 "No permission to operate campaign"); that is not a
-      // successful pause/resume even though res.ok is true.
-      if (input.platform === "tiktok_ads" && typeof json.code === "number" && json.code !== 0) {
+      if (tiktokError) {
         return {
           ok: false,
           platform: input.platform,
           mode: resolved.mockMode ? "mock_http" : "live",
           status: res.status,
           externalRef: null,
-          reason: `tiktok_ads error code ${json.code}${typeof json.message === "string" ? `: ${json.message}` : ""}`,
+          reason: tikTokErrorReason(json),
           data: json,
           executedAt,
         };
@@ -748,6 +958,7 @@ export class AdAdapterRegistry {
     platform: AdPlatform;
     externalCampaignId: string;
     accountId?: string;
+    spend?: SpendAuthInput;
   }): Promise<AdAdapterReceipt> {
     return this.setCampaignStatus({ ...input, status: "ACTIVE" });
   }

@@ -6,9 +6,11 @@ import {
   YelpMcpVenueProvider,
   checkVenueLiveOpenStatus,
 } from "../../platform/src/index.ts";
+import { isAllowedInternalBrowserUrl } from "../src/browser-agent.ts";
 import {
   TwinExternalLeakError,
   createTwinFetch,
+  isDeployedTwinEnv,
   resolveTwinBaseUrl,
   rewriteUrlToTwin,
   startMockServices,
@@ -30,7 +32,20 @@ describe("Layer-2 Digital Twins, 5 HTML5 Web Families, Zero-Egress Guard & Addit
     expect(resolveTwinBaseUrl({ PLATFORM_ENV: "dev" }, "https://evil.example.com")).toBeNull();
     expect(resolveTwinBaseUrl({ PLATFORM_ENV: "production" }, server.url)).toBeNull();
     expect(resolveTwinBaseUrl({ PLATFORM_ENV: "staging" }, server.url)).toBeNull();
+    expect(resolveTwinBaseUrl({}, server.url)).toBeNull();
+    expect(resolveTwinBaseUrl({ PLATFORM_ENV: "prod-us-east" }, server.url)).toBeNull();
+    expect(isDeployedTwinEnv({})).toBe(true);
+    expect(isDeployedTwinEnv({ PLATFORM_ENV: "canary" })).toBe(true);
+    expect(isDeployedTwinEnv({ PLATFORM_ENV: "dev", NODE_ENV: "production" })).toBe(true);
+    expect(isDeployedTwinEnv({ NODE_ENV: "test" })).toBe(false);
+    expect(isDeployedTwinEnv({ PLATFORM_ENV: "local" })).toBe(false);
     expect(resolveTwinBaseUrl({ PLATFORM_ENV: "dev" }, server.url)).toBe(server.url);
+
+    expect(isAllowedInternalBrowserUrl("blob:http://localhost.evil.com/abc")).toBe(false);
+    expect(isAllowedInternalBrowserUrl("blob:http://127.0.0.1.evil.com/abc")).toBe(false);
+    expect(isAllowedInternalBrowserUrl("blob:https://evil.example/abc")).toBe(false);
+    expect(isAllowedInternalBrowserUrl("blob:http://localhost:4900/abc")).toBe(true);
+    expect(isAllowedInternalBrowserUrl("blob:http://127.0.0.1:4900/abc")).toBe(true);
 
     const twinFetch = createTwinFetch({ mockBaseUrl: server.url, strict: true, env: { PLATFORM_ENV: "dev" } });
     await expect(twinFetch("https://unmapped.example.org/secret")).rejects.toBeInstanceOf(TwinExternalLeakError);

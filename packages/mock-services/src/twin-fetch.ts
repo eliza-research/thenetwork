@@ -58,6 +58,13 @@ export function isLoopbackUrl(rawUrl: string): boolean {
   }
 }
 
+const NON_DEPLOYED_TWIN_ENVS: ReadonlySet<string> = new Set([
+  "dev",
+  "development",
+  "local",
+  "test",
+]);
+
 export function isDeployedTwinEnv(
   env: Record<string, string | undefined> = process.env,
 ): boolean {
@@ -66,14 +73,11 @@ export function isDeployedTwinEnv(
     env.PLATFORM_ENV,
     env.NETWORK_ENV,
     env.NODE_ENV,
-  ];
-  for (const raw of candidates) {
-    const norm = raw?.trim().toLowerCase();
-    if (norm === "production" || norm === "prod" || norm === "staging" || norm === "stage") {
-      return true;
-    }
-  }
-  return false;
+  ]
+    .map((raw) => raw?.trim().toLowerCase() ?? "")
+    .filter(Boolean);
+  if (candidates.length === 0) return true;
+  return !candidates.every((norm) => NON_DEPLOYED_TWIN_ENVS.has(norm));
 }
 
 export function resolveTwinBaseUrl(

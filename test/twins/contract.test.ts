@@ -422,6 +422,15 @@ describe("External Service Digital Twin Fleet contract fidelity", () => {
 
     fleet.fault("twilio-verify", { path: `/v2/Services/${fleet.twilioVerify.serviceSid}/Verifications`, status: 429, times: 1 });
     await expect(providerWithCustom.send("+15551002002", APPS.friends)).rejects.toThrow(/429/);
+
+    fleet.twilioVerify.setNextCode("654321");
+    const ttlSent = await providerWithCustom.send("+15551002003", APPS.ntwrk);
+    clock.advance(11 * 60_000);
+    expect(await providerWithCustom.check("+15551002003", "654321", ttlSent.ref)).toBe(false);
+    const expiredTraffic = fleet.traffic("twilio-verify").at(-1);
+    expect(expiredTraffic?.status).toBe(404);
+    expect(JSON.parse(expiredTraffic!.responseBodyText)).toMatchObject({ code: 20404, status: 404 });
+    expect(fleet.twilioVerify.latestVerification("+15551002003")?.status).toBe("expired");
   });
 
   test("Turnstile twin via turnstileFromEnv and CloudflareTurnstile with TURNSTILE_VERIFY_URL", async () => {

@@ -1283,6 +1283,9 @@ describe("deploy/backend/Dockerfile runtime & migration asset coverage", () => {
       expect(coveredBy(rel, copiedSources), `${rel} must be COPY'd in deploy/backend/Dockerfile`).toBe(true);
       expect(coveredBy(rel, unignored), `${rel} must be un-ignored in deploy/backend/Dockerfile.dockerignore`).toBe(true);
     }
+
+    expect(pruned).toContain("packages/mock-services");
+    expect(dockerignore).toContain("packages/mock-services/**");
   });
 
   test("declares every external runtime import in its package's production dependencies (pnpm install --prod)", () => {

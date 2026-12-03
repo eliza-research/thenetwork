@@ -1780,10 +1780,7 @@ export class AgentLifecycleManager {
           }
         }
         if (this.bridge) {
-          const verdict = await this.bridge.checkContactFence({
-            email: human.contactEmail ?? null,
-            phoneHash: human.handleOrEmailHmac,
-          });
+          const verdict = await checkLinkedHumanContactFence(this.bridge, this.store, human);
           if (!verdict.allowed) {
             if (verdict.knownMinor) this.onSafetyEvent?.("teen_violation");
             results.push({

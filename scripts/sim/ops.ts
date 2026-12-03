@@ -332,7 +332,7 @@ export async function opsBlock(b: Block): Promise<void> {
   });
 
   await b.run("image: the backend and the real-only console import nothing from the simulator; the Dockerfile prunes exactly those packages", async () => {
-    const FORBIDDEN = ["packages/sim/", "packages/judge/", "packages/evals/", "packages/worlds/", "packages/plugin-network/", "scripts/", "evals/"];
+    const FORBIDDEN = ["packages/sim/", "packages/judge/", "packages/evals/", "packages/worlds/", "packages/plugin-network/", "packages/mock-services/", "scripts/", "evals/"];
     const backend = await importGraph(`${REPO}/deploy/backend/server.ts`, true);
     // The console: its static graph (game mode and the scenario list are dynamic imports, never taken in real-only mode) and the web bundle.
     const consoleGraph = new Set([...(await importGraph(`${REPO}/apps/observatory/src/server.ts`, false)), ...(await importGraph(`${REPO}/apps/observatory/web/main.tsx`, true))]);

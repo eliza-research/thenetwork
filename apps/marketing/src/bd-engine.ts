@@ -13,6 +13,7 @@ import {
 } from "./constants.ts";
 import {
   buildBdVenueCandidate,
+  checkContactEmailFence,
   closureVenueNameKey,
   type BdVenueCandidateOptions,
   type NetworkCoreBridge,
@@ -32,6 +33,7 @@ import type {
   BdDealStage,
   BdVenueCandidate,
   Clock,
+  ContactFenceVerdict,
   QrBatch,
   QrBatchAssigneeType,
 } from "./types.ts";
@@ -666,12 +668,18 @@ export async function gateBdOutreach(input: BdOutreachGateInput): Promise<BdOutr
   let bridgeMinor = false;
   let bridgeReason: string | undefined;
   if (input.bridge) {
-    const verdict = await input.bridge.checkContactFence({
-      phone: input.deal.businessPhone ?? null,
-      phoneHash,
-      email: input.deal.contactEmail ?? null,
-    });
-    if (!verdict.allowed) {
+    let verdict: ContactFenceVerdict | null =
+      input.deal.contactEmail && emailHash
+        ? await checkContactEmailFence(input.bridge, input.store, emailHash, input.deal.contactEmail)
+        : null;
+    if ((!verdict || verdict.allowed) && (input.deal.businessPhone || phoneHash)) {
+      verdict = await input.bridge.checkContactFence({
+        phone: input.deal.businessPhone ?? null,
+        phoneHash,
+        email: input.deal.contactEmail ?? null,
+      });
+    }
+    if (verdict && !verdict.allowed) {
       bridgeBanned =
         verdict.banned || verdict.recycledHold || (!verdict.globallyStopped && !verdict.knownMinor);
       bridgeStopped = verdict.globallyStopped;

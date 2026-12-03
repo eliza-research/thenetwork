@@ -49,6 +49,7 @@ import type {
 } from "../../../packages/core/src/trajectory/types.ts";
 import { BufferedTrajectoryWriter } from "../../../packages/core/src/trajectory/writer.ts";
 import type { UnifiedFunnelEvent } from "../../../packages/sim/src/unifiedWorld.ts";
+import { supplyDemandCellReportable } from "../../../packages/core/src/generated/marketingPolicy.ts";
 import { isDeployedEnvironment } from "./compliance-runtime.ts";
 import type { NetworkCoreBridge } from "./network-bridge.ts";
 import type { AnalyticsRollupRecord, MarketingStore } from "./store.ts";
@@ -62,7 +63,6 @@ export interface SupplyDemandCell {
 }
 
 const SAFETY_ROLLUP_KEY = "safety:counters";
-const SUPPLY_DEMAND_K_MIN = 5;
 import { outreachTelemetryTime, type AttributionEvent, type BrandAppId, type OutreachMessage } from "./types.ts";
 
 function mapAttributionToFunnelStage(kind: AttributionEvent["eventKind"]): FunnelStage | null {
@@ -962,7 +962,10 @@ export class MarketingAnalyticsRuntime {
     cityFilter?: string,
   ): Promise<SupplyDemandCell[]> {
     const normalizedFilter = cityFilter?.trim().toLowerCase() || undefined;
-    const cellsByKey = new Map<string, { city: string; lane: string; supply: number; demand: number }>();
+    const cellsByKey = new Map<
+      string,
+      { city: string; lane: string; supply: number; demand: number; includesMinor: boolean }
+    >();
 
     if (bridge) {
       const k5Snapshot = await bridge.getSupplyDemandK5(normalizedFilter).catch(() => null);
@@ -970,7 +973,13 @@ export class MarketingAnalyticsRuntime {
         const city = row.city.trim().toLowerCase();
         const lane = row.appId.trim().toLowerCase();
         const key = `${city}:${lane}`;
-        const prev = cellsByKey.get(key) ?? { city, lane, supply: 0, demand: 0 };
+        const prev = cellsByKey.get(key) ?? {
+          city,
+          lane,
+          supply: 0,
+          demand: 0,
+          includesMinor: false,
+        };
         prev.supply += Math.max(0, row.activeAdultBucket);
         prev.demand += Math.max(0, row.activeAdultBucket + row.openReviewCount + row.outboundWaitingCount);
         cellsByKey.set(key, prev);
@@ -988,7 +997,7 @@ export class MarketingAnalyticsRuntime {
       const lane = (c.desireLane ?? c.appId).trim().toLowerCase();
       const key = `${city}:${lane}`;
       if (!cellsByKey.has(key)) {
-        cellsByKey.set(key, { city, lane, supply: 0, demand: 0 });
+        cellsByKey.set(key, { city, lane, supply: 0, demand: 0, includesMinor: false });
       }
     }
     for (const h of humans) {
@@ -996,8 +1005,18 @@ export class MarketingAnalyticsRuntime {
       const city = h.city.trim().toLowerCase();
       const lane = h.role === "creator" || h.role === "street_worker" ? "creators_field" : "ntwrk";
       const key = `${city}:${lane}`;
-      const cell = cellsByKey.get(key) ?? { city, lane, supply: 0, demand: 0 };
-      cell.supply += 1;
+      const cell = cellsByKey.get(key) ?? {
+        city,
+        lane,
+        supply: 0,
+        demand: 0,
+        includesMinor: false,
+      };
+      if (h.lowestAge !== null && h.lowestAge < 18) {
+        cell.includesMinor = true;
+      } else {
+        cell.supply += 1;
+      }
       cellsByKey.set(key, cell);
     }
     for (const v of vips) {
@@ -1005,7 +1024,13 @@ export class MarketingAnalyticsRuntime {
       const city = v.city.trim().toLowerCase();
       const lane = (v.desireLane ?? "vip").trim().toLowerCase();
       const key = `${city}:${lane}`;
-      const cell = cellsByKey.get(key) ?? { city, lane, supply: 0, demand: 0 };
+      const cell = cellsByKey.get(key) ?? {
+        city,
+        lane,
+        supply: 0,
+        demand: 0,
+        includesMinor: false,
+      };
       cell.demand += 1;
       cellsByKey.set(key, cell);
     }
@@ -1013,7 +1038,9 @@ export class MarketingAnalyticsRuntime {
     const out: SupplyDemandCell[] = [...cellsByKey.values()]
       .sort((a, b) => a.city.localeCompare(b.city) || a.lane.localeCompare(b.lane))
       .map((cell) => {
-        const suppressed = cell.supply < SUPPLY_DEMAND_K_MIN || cell.demand < SUPPLY_DEMAND_K_MIN;
+        const suppressed =
+          !supplyDemandCellReportable(cell.supply, cell.includesMinor) ||
+          !supplyDemandCellReportable(cell.demand, cell.includesMinor);
         return {
           city: cell.city,
           lane: cell.lane,

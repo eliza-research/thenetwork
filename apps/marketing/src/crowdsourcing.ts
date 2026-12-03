@@ -671,10 +671,7 @@ export class CrowdsourcingEngine {
     }
 
     if (this.bridge && persistedHuman) {
-      const fence = await this.bridge.checkContactFence({
-        email: persistedHuman.contactEmail ?? null,
-        phoneHash: persistedHuman.handleOrEmailHmac,
-      });
+      const fence = await checkLinkedHumanContactFence(this.bridge, this.store, persistedHuman);
       if (!fence.allowed) {
         if (fence.knownMinor) {
           await this.store.recordContactSuppression({
@@ -1660,7 +1657,7 @@ export class CrowdsourcingEngine {
       taskId: evaluation.task.id,
       vestingTier: 4,
       amountCents: evaluation.task.amountCents,
-      phoneLineType: input.phoneLineType ?? "postpaid",
+      phoneLineType: latestClaim?.phoneLineType ?? input.phoneLineType ?? "unknown",
       priorLifetimeCents: input.priorLifetimeCents ?? 0,
       annualWorkerCents,
       hasW9: input.hasW9 ?? true,

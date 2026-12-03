@@ -271,9 +271,12 @@ export function detectScamSignals(text: string): string[] {
   return hits;
 }
 
-function isAllowedInternalBrowserUrl(rawUrl: string): boolean {
-  if (rawUrl === "about:blank" || rawUrl.startsWith("data:") || rawUrl.startsWith("blob:http://127.0.0.1") || rawUrl.startsWith("blob:http://localhost")) {
+export function isAllowedInternalBrowserUrl(rawUrl: string): boolean {
+  if (rawUrl === "about:blank" || rawUrl.startsWith("data:")) {
     return true;
+  }
+  if (rawUrl.startsWith("blob:")) {
+    return isLoopbackUrl(rawUrl.slice("blob:".length));
   }
   return isLoopbackUrl(rawUrl);
 }

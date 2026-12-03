@@ -147,6 +147,7 @@ import {
   keyedContactHash,
   normalizeE164Phone,
   PolicyViolationError,
+  supplyDemandKFloor,
 } from "./policy.ts";
 import {
   runMarketingSim,
@@ -2042,10 +2043,18 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
             const d = new Date(nowMs);
             let platformSuppression: string | null = null;
             if (isStop && normalizedFrom) {
-              const phoneHash =
-                computeMarketingPhoneHash(normalizedFrom, env.PLATFORM_HASH_KEY) ??
-                keyedContactHash("phone", normalizedFrom, env) ??
-                normalizedFrom;
+              const keyedPhoneHash = keyedContactHash("phone", normalizedFrom, env);
+              const legacyPhoneHash = env.PLATFORM_HASH_KEY
+                ? computeMarketingPhoneHash(normalizedFrom, env.PLATFORM_HASH_KEY)
+                : null;
+              const phoneHash = keyedPhoneHash ?? legacyPhoneHash ?? normalizedFrom;
+              const cancelHashes = Array.from(
+                new Set(
+                  [phoneHash, keyedPhoneHash, legacyPhoneHash, normalizedFrom].filter(
+                    (value): value is string => Boolean(value),
+                  ),
+                ),
+              );
               compliance.suppression.suppress({
                 kind: "phone",
                 value: normalizedFrom,
@@ -2061,14 +2070,17 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
                   isMinor: false,
                 },
                 cancellation: {
-                  contactHash: phoneHash,
+                  contactHashes: cancelHashes,
                   reason: "blooio_stop_webhook",
                 },
                 platform: { phone: normalizedFrom, reason: "blooio_stop_webhook" },
+                aliases: [{ contactHash: legacyPhoneHash }],
                 platformHashKey: env.PLATFORM_HASH_KEY,
               });
               platformSuppression = stopRes.platformSuppression;
               compliance.recordHttpOutcome("paid:sms_voice:blooio", { ok: true, stopped: true });
+              await compliance.persistState(opts.store).catch(() => undefined);
+              analytics.invalidateCache();
             }
             analytics.ingestOutreachTelemetry({
               occurredAt: nowMs,
@@ -2694,7 +2706,11 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
         if (method === "GET" && path === "/api/analytics/supply-demand") {
           const city = url.searchParams.get("city")?.trim().toLowerCase() || undefined;
           const supplyDemandCells = await analytics.getSupplyDemandCells(bridge, city);
-          return jsonResponse({ supplyDemandCells, kMin: 5 });
+          return jsonResponse({
+            supplyDemandCells,
+            kFloor: supplyDemandKFloor,
+            kMin: supplyDemandKFloor,
+          });
         }
         if (method === "GET" && path === "/api/analytics/funnel") {
           const filter = parseAnalyticsFilter(url.searchParams);
@@ -4877,11 +4893,18 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
             typeof raw.interactionKind === "string" && raw.interactionKind.trim()
               ? raw.interactionKind.trim()
               : "outreach_dm";
-          const campaignId =
-            typeof raw.campaignId === "string" && raw.campaignId.trim()
-              ? raw.campaignId.trim()
-              : (await opts.store.listCampaigns({ status: "active", limit: 1 }))[0]?.id ?? null;
-          const campaign = campaignId ? await opts.store.getCampaign(campaignId) : null;
+          const explicitCampaignId =
+            typeof raw.campaignId === "string" && raw.campaignId.trim() ? raw.campaignId.trim() : undefined;
+          let campaign = null;
+          if (explicitCampaignId) {
+            campaign = await opts.store.getCampaign(explicitCampaignId);
+            if (!campaign) {
+              throw new HttpValidationError(404, "NOT_FOUND", `Campaign not found: ${explicitCampaignId}`);
+            }
+          } else {
+            campaign = (await opts.store.listCampaigns({ status: "active", limit: 1 }))[0] ?? null;
+          }
+          const campaignId = campaign?.id ?? null;
           const lockdown = Boolean(raw.lockdown) || campaign?.riskDial === "lockdown";
 
           const isBff = typeof raw.isBff === "boolean" ? raw.isBff : undefined;
@@ -5707,31 +5730,31 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
         }
         if (method === "POST" && path === "/api/ads/campaigns") {
           const body = parseCreateAdCampaign(await readJsonBody(request));
-          const resolvedCampaign =
-            (body.campaignId ? await opts.store.getCampaign(body.campaignId) : null) ??
-            (await opts.store.listCampaigns({ status: "active", limit: 1 }))[0] ??
-            (await opts.store.listCampaigns({ limit: 1 }))[0] ??
-            null;
+          let resolvedCampaign = null;
+          if (body.campaignId) {
+            resolvedCampaign = await opts.store.getCampaign(body.campaignId);
+            if (!resolvedCampaign) {
+              throw new HttpValidationError(404, "NOT_FOUND", `Campaign not found: ${body.campaignId}`);
+            }
+          } else {
+            resolvedCampaign =
+              (await opts.store.listCampaigns({ status: "active", limit: 1 }))[0] ??
+              (await opts.store.listCampaigns({ limit: 1 }))[0] ??
+              null;
+          }
+          if (!resolvedCampaign) {
+            throw new HttpValidationError(
+              400,
+              "NO_CAMPAIGN_AVAILABLE",
+              "Create or seed a campaign before launching ad campaigns.",
+            );
+          }
           const adPlatform = normalizeAdPlatform(body.platform) ?? "meta_ads";
-          const spendInput = resolvedCampaign
-            ? spendAuthFromCampaign(resolvedCampaign, body.dailyBudgetCents, {
-                tier: 4,
-                useSlopCash: false,
-                env,
-              })
-            : {
-                tier: 4 as const,
-                amountCents: body.dailyBudgetCents,
-                perTaskCapCents: body.dailyBudgetCents,
-                dailySpentCents: 0,
-                dailyCapCents: body.dailyBudgetCents,
-                monthlySpentCents: 0,
-                monthlyCapCents: body.dailyBudgetCents * 30,
-                billingArmed: env.MARKETING_LIVE_BILLING === "1",
-                lockdown: false,
-                useSlopCash: false,
-                slopCashEnabled: false,
-              };
+          const spendInput = spendAuthFromCampaign(resolvedCampaign, body.dailyBudgetCents, {
+            tier: 4,
+            useSlopCash: false,
+            env,
+          });
           const result = await adAdapters.launchCampaign({
             platform: adPlatform,
             accountId: body.accountId,
@@ -5750,7 +5773,7 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
               : "active"
             : "failed";
           const campaign = await opts.store.createAdCampaign({
-            campaignId: resolvedCampaign?.id ?? null,
+            campaignId: resolvedCampaign.id,
             platform: body.platform,
             appId: body.appId,
             city: body.city,
@@ -5763,8 +5786,6 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
               adapterMode: result.mode,
               objective: body.objective ?? "OUTCOME_TRAFFIC",
               reason: result.reason,
-              // The ad account the launch used: pause/resume must target the
-              // same account, or the platform update lands on act_default.
               accountId: body.accountId ?? null,
             },
           });
@@ -5784,12 +5805,44 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
           const action = adCampaignActionMatch[2] as "pause" | "resume";
           const existing = await opts.store.getAdCampaign(id);
           if (!existing) throw new HttpValidationError(404, "NOT_FOUND", `Ad campaign not found: ${id}`);
+          if (!existing.externalRef) {
+            throw new HttpValidationError(
+              400,
+              "MISSING_EXTERNAL_REF",
+              `Ad campaign ${existing.id} has no external platform reference and cannot be ${action === "pause" ? "paused" : "resumed"}.`,
+            );
+          }
           const adPlatform = normalizeAdPlatform(existing.platform) ?? "meta_ads";
-          const externalId = existing.externalRef ?? existing.id;
-          // Pause/resume must reach the account the launch used; without it
-          // the update goes to act_default and the platform (or twin) 404s.
+          const externalId = existing.externalRef;
           const storedAccountId =
             typeof existing.metadata?.accountId === "string" ? existing.metadata.accountId : undefined;
+          let resumeSpend = undefined;
+          if (action === "resume") {
+            let parentCampaign = null;
+            if (existing.campaignId) {
+              parentCampaign = await opts.store.getCampaign(existing.campaignId);
+              if (!parentCampaign) {
+                throw new HttpValidationError(404, "NOT_FOUND", `Campaign not found: ${existing.campaignId}`);
+              }
+            } else {
+              parentCampaign =
+                (await opts.store.listCampaigns({ status: "active", limit: 1 }))[0] ??
+                (await opts.store.listCampaigns({ limit: 1 }))[0] ??
+                null;
+            }
+            if (!parentCampaign) {
+              throw new HttpValidationError(
+                400,
+                "NO_CAMPAIGN_AVAILABLE",
+                "Create or seed a campaign before resuming ad campaigns.",
+              );
+            }
+            resumeSpend = spendAuthFromCampaign(parentCampaign, existing.dailyBudgetCents, {
+              tier: 4,
+              useSlopCash: false,
+              env,
+            });
+          }
           const result =
             action === "pause"
               ? await adAdapters.pauseCampaign({
@@ -5801,6 +5854,7 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
                   platform: adPlatform,
                   externalCampaignId: externalId,
                   accountId: storedAccountId,
+                  spend: resumeSpend,
                 });
           if (!result.ok) {
             await opts.store.recordOperatorAudit({
@@ -5815,7 +5869,8 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
               result.status >= 400 ? result.status : 502,
             );
           }
-          const nextStatus = action === "pause" ? "paused" : "active";
+          const nextStatus =
+            action === "pause" ? "paused" : result.mode === "dry_run" ? "dry_run" : "active";
           const campaign = await opts.store.updateAdCampaignStatus(existing.id, {
             status: nextStatus,
             metadata: {
@@ -5885,10 +5940,18 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
         // Wired Paid-Adapter Operational Routes (Print Fliers, RentAHuman Bounties, Luma Events)
         if (method === "POST" && path === "/api/print/fliers") {
           const body = parsePrintFliers(await readJsonBody(request));
-          const campaign =
-            (body.campaignId ? await opts.store.getCampaign(body.campaignId) : null) ??
-            (await opts.store.listCampaigns({ status: "active", limit: 1 }))[0] ??
-            (await opts.store.listCampaigns({ limit: 1 }))[0];
+          let campaign = null;
+          if (body.campaignId) {
+            campaign = await opts.store.getCampaign(body.campaignId);
+            if (!campaign) {
+              throw new HttpValidationError(404, "NOT_FOUND", `Campaign not found: ${body.campaignId}`);
+            }
+          } else {
+            campaign =
+              (await opts.store.listCampaigns({ status: "active", limit: 1 }))[0] ??
+              (await opts.store.listCampaigns({ limit: 1 }))[0] ??
+              null;
+          }
           if (!campaign) {
             throw new HttpValidationError(400, "NO_CAMPAIGN_AVAILABLE", "Create or seed a campaign before ordering print fliers.");
           }
@@ -5941,10 +6004,18 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
 
         if (method === "POST" && path === "/api/bounties") {
           const body = parseCreateBounty(await readJsonBody(request));
-          const campaign =
-            (body.campaignId ? await opts.store.getCampaign(body.campaignId) : null) ??
-            (await opts.store.listCampaigns({ status: "active", limit: 1 }))[0] ??
-            (await opts.store.listCampaigns({ limit: 1 }))[0];
+          let campaign = null;
+          if (body.campaignId) {
+            campaign = await opts.store.getCampaign(body.campaignId);
+            if (!campaign) {
+              throw new HttpValidationError(404, "NOT_FOUND", `Campaign not found: ${body.campaignId}`);
+            }
+          } else {
+            campaign =
+              (await opts.store.listCampaigns({ status: "active", limit: 1 }))[0] ??
+              (await opts.store.listCampaigns({ limit: 1 }))[0] ??
+              null;
+          }
           if (!campaign) {
             throw new HttpValidationError(400, "NO_CAMPAIGN_AVAILABLE", "Create or seed a campaign before posting bounties.");
           }
@@ -5957,7 +6028,7 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
               neighborhood: body.locationHint,
               shiftHours: 2,
               budgetCents: body.budgetCents,
-              requiredProofs: body.ftcDisclosureRequired === false ? ["photo_checkin"] : ["photo_checkin", "ftc_disclosure"],
+              requiredProofs: ["photo_checkin", "ftc_disclosure"],
             },
             {
               spend: spendAuthFromCampaign(campaign, body.budgetCents, {
@@ -5982,10 +6053,18 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
 
         if (method === "POST" && path === "/api/events/luma") {
           const body = parseCreateLumaEvent(await readJsonBody(request));
-          const campaign =
-            (body.campaignId ? await opts.store.getCampaign(body.campaignId) : null) ??
-            (await opts.store.listCampaigns({ status: "active", limit: 1 }))[0] ??
-            (await opts.store.listCampaigns({ limit: 1 }))[0];
+          let campaign = null;
+          if (body.campaignId) {
+            campaign = await opts.store.getCampaign(body.campaignId);
+            if (!campaign) {
+              throw new HttpValidationError(404, "NOT_FOUND", `Campaign not found: ${body.campaignId}`);
+            }
+          } else {
+            campaign =
+              (await opts.store.listCampaigns({ status: "active", limit: 1 }))[0] ??
+              (await opts.store.listCampaigns({ limit: 1 }))[0] ??
+              null;
+          }
           if (!campaign) {
             throw new HttpValidationError(400, "NO_CAMPAIGN_AVAILABLE", "Create or seed a campaign before creating events.");
           }
@@ -6027,10 +6106,18 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
 
         if (method === "POST" && path === "/api/discovery/convert") {
           const body = parseDiscoveryConvert(await readJsonBody(request));
-          const resolvedCampaignId =
-            body.campaignId ??
-            (await opts.store.listCampaigns({ status: "active", limit: 1 }))[0]?.id ??
-            (await opts.store.listCampaigns({ limit: 1 }))[0]?.id;
+          let resolvedCampaignId: string | undefined;
+          if (body.campaignId) {
+            const explicitCampaign = await opts.store.getCampaign(body.campaignId);
+            if (!explicitCampaign) {
+              throw new HttpValidationError(404, "NOT_FOUND", `Campaign not found: ${body.campaignId}`);
+            }
+            resolvedCampaignId = explicitCampaign.id;
+          } else {
+            resolvedCampaignId =
+              (await opts.store.listCampaigns({ status: "active", limit: 1 }))[0]?.id ??
+              (await opts.store.listCampaigns({ limit: 1 }))[0]?.id;
+          }
           if (!resolvedCampaignId) {
             throw new HttpValidationError(
               400,
