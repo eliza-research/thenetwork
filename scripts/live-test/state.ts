@@ -3,6 +3,8 @@ import {
   FRIENDS_SIGNED_PLAN_CASE,
   FRIENDS_SIGNED_PLAN_LIVE_RECEIPT,
   FRIENDS_SIGNED_PLAN_TITLES,
+  TEEN_POLICY_CASE_ID,
+  TEEN_POLICY_TEST_TITLES,
 } from "./manifest.ts";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -20,6 +22,7 @@ import { MARKETING_CACHE_REQUESTS } from "./marketing-cache-receipt.ts";
 import { DEFAULT_BUDGET_USD, DEFAULT_MAX_REQUESTS, redactSensitive } from "./safety.ts";
 import { BACKEND_SHUTDOWN_CASE_ID, stagedBackendShutdownReceipt } from "./staged-backend-shutdown.ts";
 import { isVerifiedStagedOpsMetricsReceipt } from "./staged-ops-metrics.ts";
+import { teenPolicyPromptSha256, verifiedTeenPolicyLiveReceipt } from "./teen-policy-receipt.ts";
 import type {
   CaseCheckpoint,
   CaseDefinition,
@@ -276,6 +279,27 @@ function hasVenueAuditReceipt(checkpoint: CaseCheckpoint): boolean {
   }
 }
 
+function teenPolicyReceiptRevision(checkpoint: CaseCheckpoint): string | undefined {
+  if (checkpoint.probeKey !== "signed_teen_policy_acceptance" || checkpoint.memoizedFromCaseId || !checkpoint.logFile) {
+    return undefined;
+  }
+  try {
+    const log = readCaseLog(checkpoint.logFile);
+    const verified = log?.details?.verifiedTests;
+    const missing = log?.details?.missingTests;
+    const revision = log?.details?.revision;
+    return log?.id === TEEN_POLICY_CASE_ID && log.probeKey === checkpoint.probeKey && log.phase === 0 &&
+      log.status === "manual_pending" && log.exitCode === 0 && !log.memoizedFromCaseId &&
+      typeof revision === "string" && /^[0-9a-f]{40}$/.test(revision) &&
+      log.details?.systemPromptSha256 === teenPolicyPromptSha256() &&
+      Array.isArray(verified) && verified.length === TEEN_POLICY_TEST_TITLES.length &&
+      TEEN_POLICY_TEST_TITLES.every((title, index) => verified[index] === title) &&
+      Array.isArray(missing) && missing.length === 0 ? revision : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 function hasSignedMeetupFeedbackRun(checkpoint: CaseCheckpoint | undefined): boolean {
   if (checkpoint?.probeKey !== "signed_meetup_feedback_acceptance" || !checkpoint.logFile) return false;
   const log = readCaseLog(checkpoint.logFile);
@@ -367,6 +391,18 @@ export function markManualCase(
       throw new Error("LT-CORE-18 requires the named local test receipt and evidence notes for the staged carrier walkthrough and product owner's F54 decision.");
     }
   }
+  if (def.id === TEEN_POLICY_CASE_ID && outcome === "pass") {
+    const checkpoint = state.cases[def.id];
+    const revision = checkpoint && teenPolicyReceiptRevision(checkpoint);
+    if (!checkpoint || !revision || (checkpoint.status !== "manual_pending" && checkpoint.status !== "manual_passed")) {
+      throw new Error("LT-CORE-12 requires its named local teen policy test receipt.");
+    }
+    const receipt = verifiedTeenPolicyLiveReceipt(manualNotes, revision);
+    if (!receipt) {
+      throw new Error("LT-CORE-12 requires current live strict minor review receipts from the signed Friends and ntwrk fixtures.");
+    }
+    manualNotes = receipt;
+  }
   if (def.probeKey === "signed_meetup_feedback_acceptance" && outcome === "pass") {
     const checkpoint = state.cases[def.id];
     if (!(checkpoint?.status === "manual_pending" || checkpoint?.status === "manual_passed") ||
@@ -443,6 +479,16 @@ export function effectiveCheckpointStatus(checkpoint: CaseCheckpoint | undefined
     (checkpoint.status === "passed" || (checkpoint.status === "manual_passed" &&
       (!checkpoint.manualNotes?.trim() || !hasObservatoryCostReceipt(checkpoint))))) {
     return "manual_pending";
+  }
+  if (checkpoint?.id === TEEN_POLICY_CASE_ID) {
+    if (checkpoint.status === "passed") return "pending";
+    if (checkpoint.status === "manual_pending" || checkpoint.status === "manual_passed") {
+      const revision = teenPolicyReceiptRevision(checkpoint);
+      if (!revision) return "pending";
+      if (checkpoint.status === "manual_passed" && !verifiedTeenPolicyLiveReceipt(checkpoint.manualNotes ?? "", revision)) {
+        return "manual_pending";
+      }
+    }
   }
   if (checkpoint?.id === "LT-CORE-14" &&
     (checkpoint.status === "manual_passed" || (checkpoint.status === "passed" &&
@@ -631,6 +677,7 @@ export function selectRunnableCases(
       existing?.status === "manual_pending" && hasSignedMeetupFeedbackRun(existing);
     if (effective === "passed" || effective === "manual_passed" || hasSignedVenueBookingReceipt(existing) ||
       awaitingLiveMeetupEvidence ||
+      (def.id === TEEN_POLICY_CASE_ID && effective === "manual_pending") ||
       (def.id === MARKETING_CACHE_CASE_ID && existing?.status === "manual_pending" && hasMarketingCacheReceipt(existing)) ||
       (existing?.status === "manual_pending" && hasVerifiedMarketingBudgetReceipt(existing)) ||
       (def.probeKey === "marketing_personas_live" && effective === "manual_pending")) {

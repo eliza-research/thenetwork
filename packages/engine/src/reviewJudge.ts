@@ -224,10 +224,14 @@ export function friendsPlanReviewPromptSha256(): string {
   return sha256(reviewJudgeSystemPrompt("adult", SCOPED_REVIEW_TEXT["friends-plan-roster"]));
 }
 
+export function strictMinorReviewSystemText(): string {
+  return reviewJudgeSystemPrompt("minor");
+}
+
 export function reviewJudgePromptSetSha256(): string {
   const systemHashes = Object.fromEntries<string>([
     [reviewJudgePromptKey("adult"), sha256(reviewJudgeSystemPrompt("adult"))],
-    [reviewJudgePromptKey("minor"), sha256(reviewJudgeSystemPrompt("minor"))],
+    [reviewJudgePromptKey("minor"), sha256(strictMinorReviewSystemText())],
     ...Object.entries(SCOPED_REVIEW_TEXT).map(([scope, text]) =>
       [reviewJudgePromptKey("adult", scope), sha256(reviewJudgeSystemPrompt("adult", text))] as const),
   ]);
@@ -235,9 +239,12 @@ export function reviewJudgePromptSetSha256(): string {
 }
 
 function reviewJudgeMessages(packet: ReviewPacket, scope?: keyof typeof SCOPED_REVIEW_TEXT): ChatMessage[] {
+  const system = packet.rubric === "minor"
+    ? strictMinorReviewSystemText()
+    : reviewJudgeSystemPrompt(packet.rubric, scope ? SCOPED_REVIEW_TEXT[scope] : undefined);
   const data = stableStringify({ ...packet, basePacketHash: undefined, packetHash: undefined });
   return [
-    { role: "system", content: reviewJudgeSystemPrompt(packet.rubric, scope ? SCOPED_REVIEW_TEXT[scope] : undefined) },
+    { role: "system", content: system },
     { role: "user", content: fenceUntrusted(data, "review_packet") },
   ];
 }

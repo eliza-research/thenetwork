@@ -94,7 +94,7 @@ Provide credentials phase by phase. Every live send/billing/device switch is **f
 - [ ] `LT-CORE-09` `[AUTO-LIVE]` `[P0]` Workers AI `clefRelayClassifierFromEnv` relay moderation (6 buckets, PII mask, severe auto-block, fail-closed timeout)
 - [ ] `LT-CORE-10` `[AUTO-LIVE]` `[P0]` Workers AI `photo-screen.ts` NSFW & contact-info overlay gate + SHA-256 cache + fail-closed timeout
 - [ ] `LT-CORE-11` `[AUTO-LIVE]` `[P0]` Age policy `<13` refusal, purge, numeric floor & youngest-reading-wins (no false trigger on quoted age)
-- [ ] `LT-CORE-12` `[AUTO-LIVE]` `[P0]` Teen policy (`13-17`) guardrails across all 4 apps + `POST /teen-intros` kill switch & admin-only restore
+- [ ] `LT-CORE-12` `[SEMI-AUTO]` `[P0]` Teen policy (`13-17`) guardrails across all 4 apps, `POST /teen-intros` stop and admin-only restore. Run the named local PostgreSQL checks and record current live strict minor review receipts from signed Friends and ntwrk fixtures.
 - [ ] `LT-CORE-13` `[AUTO-LIVE]` `[P0]` All 4 apps & 5 cities routing, waitlist vs `nyc` active, TZ, transit barriers & RLS isolation
 - [ ] `LT-CORE-14` `[AUTO-LIVE]` `[P0]` Engine and requester introductions wait for the first answer and relay one separately accepted counter time without revealing identities.
 - [ ] `LT-CORE-15` `[AUTO-LIVE]` `[P0]` `silentPartnerVenueSwap` pre-reveal & scheduling swap (zero private red-line leak)

@@ -59,6 +59,29 @@ export const VENUE_AUDIT_TESTS = [
   "serving catalog honors red lines in each launch city",
 ] as const;
 
+export const TEEN_POLICY_CASE_ID = "LT-CORE-12";
+export const TEEN_POLICY_TESTS = {
+  "tests/e2e/teen-friend-intro.e2e.test.ts": [
+    "a fresh ntwrk Friend pair books a public daytime meeting after both signed assents",
+    "signed Friends books after both signed assents and relays only before staff stop",
+    "signed Friends closes on an explicit block before contacting the peer",
+    "a stop by a staff member who lacks the role on a teen network stops nothing, is refused and is audited for each network it cannot reach",
+  ],
+  "packages/engine/test/teen-friend-age.integration.test.ts": [
+    "friends while teen introductions run pairs teen-ready teens born at most 2 years apart and refuses every other pair",
+    "the ntwrk Friend lane pairs teens born at most 2 years apart and refuses a partner aged 19",
+    "a teen table is refused with a person aged 19, at a wine bar, in the evening, or with a 7th member",
+  ],
+  "packages/network/test/unified-domains.test.ts": [
+    "minor multi-lane signup creates zero slop or peon memberships or network.members",
+  ],
+  "packages/network/test/text-join-birthday.integration.test.ts": [
+    "a minor who is already a slop.date member hears once that slop.date makes no dates for them",
+    "a minor member of peon.biz hears in the welcome that peon.biz finds no work for them, and is not told again",
+  ],
+} as const;
+export const TEEN_POLICY_TEST_TITLES = Object.values(TEEN_POLICY_TESTS).flat();
+
 export const FRIENDS_SIGNED_PLAN_CASE = "LT-CORE-17";
 export const FRIENDS_SIGNED_PLAN_TEST = "packages/network/test/booked-group-replacement.integration.test.ts";
 export const FRIENDS_SIGNED_PLAN_TITLES = [
@@ -219,16 +242,19 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     probeKey: "journey_eval_offline",
   }),
   def({
-    id: "LT-CORE-12",
+    id: TEEN_POLICY_CASE_ID,
     suite: "core",
-    title: "Teen Policy (13-17) Full Guardrails & POST /teen-intros Kill Switch",
-    mode: "AUTO-LIVE",
-    phase: 1,
-    requiresEnv: [LLM_KEY],
-    optionalEnv: ["NETWORK_DATABASE_URL"],
-    estimatedMaxUsd: 0.2,
-    cleanupNote: "Restore teen-intros switch to ON after test.",
-    probeKey: "journey_eval_live",
+    title: "Teen Policy (13-17) Guardrails & POST /teen-intros Kill Switch",
+    mode: "SEMI-AUTO",
+    phase: 0,
+    requiresEnv: [],
+    requiresPostgres: true,
+    cleanupNote: "The signed fixtures restore teen introductions and remove their disposable local databases.",
+    probeKey: "signed_teen_policy_acceptance",
+    checklist: [
+      "Record the current live strict minor Review Judge result in both signed Friends and ntwrk Friend service fixtures.",
+      "Pass the two-attempt receipt JSON to mark-manual. The live fixtures and named local checks must use the same revision. Use synthetic members and recording delivery.",
+    ],
   }),
   def({
     id: "LT-CORE-13",
