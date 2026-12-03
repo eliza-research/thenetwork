@@ -40,6 +40,7 @@ import {
   MARKETING_LOCKDOWN_TESTS,
   MARKETING_PLAYBOOK_INTAKE_TESTS,
   LIVE_TEST_MANIFEST,
+  MARKETING_DISCOVERY_TESTS,
   MARKETING_QUEUE_PRESSURE_TEST_NAME,
   MATCHMAKER_ROUTING_CASE_ID,
   MATCHMAKER_ROUTING_TEST,
@@ -542,6 +543,69 @@ it("requires a complete redacted staged shutdown receipt for LT-DEPLOY-04", () =
     status: "manual_passed", manualNotes: JSON.stringify(receipt),
   });
   expect(selectRunnableCases([def], state).run).toEqual([]);
+});
+
+describe("LT-MKT-15 discovery qualification", () => {
+  it("reopens a generic pass and retains only the named local Phase 3 receipt", async () => {
+    const dir = makeTempDir();
+    const statePath = join(dir, "state.json");
+    const def = getCaseById("LT-MKT-15")!;
+    expect(def).toMatchObject({ phase: 3, requiresPostgres: true, requiresEnv: [] });
+    expect(isMemoizableProbeKey(def.probeKey)).toBe(false);
+    const previous = createEmptyState();
+    const generic = recordCaseResult(previous, { ...def, phase: 2, probeKey: "marketing_live_probe" }, {
+      status: "passed", incrementAttempt: true,
+    });
+    expect(effectiveCheckpointStatus(generic)).toBe("pending");
+    expect(effectiveCheckpointStatus({ ...generic, status: "manual_passed" })).toBe("pending");
+    saveState(statePath, previous);
+    expect(selectRunnableCases([def], previous, { phase: 3 }).run).toEqual([def]);
+    const preflight = await runPreflight([def], {
+      env: { NETWORK_DATABASE_URL: "postgres://unused@database.example/staging" },
+      postgresReachableOverride: false,
+    });
+    expect(preflight.cases[0]).toMatchObject({ classification: "blocked", missingEnv: [] });
+
+    const probe = vi.fn(async () => ({
+      status: "manual_pending" as const,
+      summary: "Synthetic fixture receipt",
+      exitCode: 0,
+      details: { verifiedTests: MARKETING_DISCOVERY_TESTS },
+    }));
+    const logDir = join(dir, "logs");
+    const run = (path = statePath) => runCli({
+      argv: ["run", "--phase", "3", "--only", def.id, "--state", path,
+        "--log-dir", logDir, "--skip-network"],
+      cwd: dir, env: {}, probeRegistry: { marketing_discovery_acceptance: probe }, stdout: () => {},
+    });
+    expect(await run()).toBe(0);
+    expect(await run()).toBe(0);
+    expect(probe).toHaveBeenCalledTimes(1);
+    const state = loadState(statePath);
+    const checkpoint = state.cases[def.id]!;
+    expect(checkpoint).toMatchObject({ status: "manual_pending", phase: 3, costUsd: 0, requests: 0 });
+    expect(effectiveCheckpointStatus({ ...checkpoint, status: "manual_passed" })).toBe("manual_pending");
+    expect(() => markManualCase(state, def, "pass", "Generic sign-off")).toThrow(/Reddit requires approved OAuth/);
+    const receiptPath = checkpoint.logFile!;
+    const log = readCaseLog(receiptPath)!;
+    writeFileSync(receiptPath, JSON.stringify({ ...log, details: { verifiedTests: [MARKETING_DISCOVERY_TESTS[0]] } }));
+    expect(effectiveCheckpointStatus(checkpoint)).toBe("pending");
+    expect(selectRunnableCases([def], state).run).toEqual([def]);
+
+    const otherPath = join(dir, "other-state.json");
+    expect(await run(otherPath)).toBe(0);
+    const other = loadState(otherPath);
+    const otherReceipt = other.cases[def.id]!.logFile!;
+    expect(otherReceipt).not.toBe(receiptPath);
+    expect(effectiveCheckpointStatus(other.cases[def.id])).toBe("manual_pending");
+    expect(resetStateCases(state, def.id, logDir)).toEqual([def.id]);
+    expect(existsSync(receiptPath)).toBe(false);
+    expect(effectiveCheckpointStatus(other.cases[def.id])).toBe("manual_pending");
+    expect(await run()).toBe(0);
+    expect(resetStateCases(other, "all", logDir)).toEqual([def.id]);
+    expect(existsSync(otherReceipt)).toBe(false);
+    expect(effectiveCheckpointStatus(loadState(statePath).cases[def.id])).toBe("manual_pending");
+  });
 });
 
 it.skipIf(!pgAvailable)("LT-DEPLOY-05 verifies refused and authorized metrics on the same staging build", async () => {
