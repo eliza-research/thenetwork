@@ -69,6 +69,14 @@ describe("plan probe affirmative idiom", () => {
     "No way I can miss work",
     "No way. I'd miss it.",
     "No way I'm doing that",
+    "no way I'm not going, I'm sick",
+    "no way we're not going, we're out of town",
+    "No way I'm not going back there",
+    "No way I'm not going to that place again",
+    "No way I'm not coming without my partner",
+    "no way I'm not coming this time either",
+    "no way I'm not going with him",
+    "No way I won't be there late, traffic is bad",
   ])("a refusal that opens with \"no way\" (%s) declines the member and books nothing", async phrase => {
     const { w, oppId } = await heldGroupPlan();
     await w.say("c", phrase);
