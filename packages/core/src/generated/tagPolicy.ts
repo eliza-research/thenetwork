@@ -11,6 +11,14 @@ export type TagFilterMode = "FilterHard" | "FilterSoft" | "FilterInfo";
 export type TagProvenance = "ProvenanceExplicit" | "ProvenanceConnected" | "ProvenanceInferred" | "ProvenanceVouched";
 /** Story: Keep tags private when sensitive and firewalled by lane / Sensitive tags always stay in the private scope (spec/tagPolicy.md) */
 export type TagContext = "TagFriend" | "TagDate" | "TagHire" | "TagGig" | "TagCofounder" | "TagIntro" | "TagMentor" | "TagInvest" | "TagExchange" | "TagHousing";
+/** Story: Keep tags private when sensitive and firewalled by lane / Lane firewalls block protected traits in work, housing, and minor matching (spec/tagPolicy.md) */
+export type ProtectedCulturalFacetTagFacet = Extract<TagFacet, "FacetNationality" | "FacetEthnicity">;
+/** Story: Keep tags private when sensitive and firewalled by lane / Lane firewalls block protected traits in work, housing, and minor matching (spec/tagPolicy.md) */
+export type AdultOnlyFacetTagFacet = Extract<TagFacet, "FacetServiceType" | "FacetJobType" | "FacetGigType" | "FacetHousingType" | "FacetRentalCategory" | "FacetDatingPreference">;
+/** Story: Keep tags private when sensitive and firewalled by lane / Lane firewalls block protected traits in work, housing, and minor matching (spec/tagPolicy.md) */
+export type WorkContextTagContext = Extract<TagContext, "TagHire" | "TagGig" | "TagCofounder">;
+/** Story: Keep tags private when sensitive and firewalled by lane / Lane firewalls block protected traits in work, housing, and minor matching (spec/tagPolicy.md) */
+export type HousingContextTagContext = Extract<TagContext, "TagHousing">;
 
 /** Story: Keep tags private when sensitive and firewalled by lane / Sensitive tags always stay in the private scope (spec/tagPolicy.md) */
 export const maxActiveTagsPerMember: number = 50;

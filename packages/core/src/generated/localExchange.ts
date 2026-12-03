@@ -11,6 +11,10 @@ export type ExchangeSubCategory = "SubHousingApt" | "SubHousingRoomShared" | "Su
 export type ExchangeMode = "ExFree" | "ExSwap" | "ExPaidInPerson" | "ExSplitCost" | "ExIso";
 /** Story: Exchange housing, items, rentals, and local services safely among adults / Local exchange is strictly for adults, direct thread commands, and reviewed peer contact (spec/localExchange.md) */
 export type ExchangeSide = "ExOffering" | "ExSeeking";
+/** Story: Exchange housing, items, rentals, and local services safely among adults / Local exchange is strictly for adults, direct thread commands, and reviewed peer contact (spec/localExchange.md) */
+export type ExchangeSubCategoryRefusedExchangeSubCategory = Extract<ExchangeSubCategory, "SubChildcareRefused" | "SubRideshareRefused">;
+/** Story: Exchange housing, items, rentals, and local services safely among adults / Shared-living gender preferences, zero-price free/swap modes, tier limits, and renewals obey strict bounds (spec/localExchange.md) */
+export type ExchangeGenderPrefAllowedExchangeSubCategory = Extract<ExchangeSubCategory, "SubHousingRoomShared" | "SubHousingRoommateSearch">;
 
 /** Story: Exchange housing, items, rentals, and local services safely among adults / Local exchange is strictly for adults, direct thread commands, and reviewed peer contact (spec/localExchange.md) */
 export const exchangeContactRequiresReview: boolean = true;
