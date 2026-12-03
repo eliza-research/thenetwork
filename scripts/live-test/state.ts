@@ -7,6 +7,7 @@ import { MARKETING_CACHE_CASE_ID, MARKETING_CACHE_TEST_NAME } from "./manifest.t
 import { hasMarketingBudgetChecks } from "./marketing-budget-receipt.ts";
 import { MARKETING_CACHE_REQUESTS } from "./marketing-cache-receipt.ts";
 import { DEFAULT_BUDGET_USD, DEFAULT_MAX_REQUESTS, redactSensitive } from "./safety.ts";
+import { isVerifiedStagedOpsMetricsReceipt } from "./staged-ops-metrics.ts";
 import type {
   CaseCheckpoint,
   CaseDefinition,
@@ -272,6 +273,10 @@ export function markManualCase(
     (!notes.trim() || !hasVerifiedMarketingBudgetReceipt(state.cases[def.id]))) {
     throw new Error("LT-MKT-06 requires the authenticated local receipt and notes for the staged cap and real OpenAI fallback.");
   }
+  if (def.probeKey === "staged_ops_metrics" && outcome === "pass" &&
+      (!notes.trim() || !hasStagedOpsMetricsReceipt(state.cases[def.id]))) {
+    throw new Error("LT-DEPLOY-05 requires the verified metrics read receipt and collector evidence notes.");
+  }
   const status: CaseStatus = outcome === "pass" ? "manual_passed" : "failed";
   if (def.probeKey === "marketing_personas_live" && outcome === "pass") {
     const previous = state.cases[def.id];
@@ -353,6 +358,11 @@ export function effectiveCheckpointStatus(checkpoint: CaseCheckpoint | undefined
     (checkpoint.status === "passed" || checkpoint.status === "manual_passed")) {
     return "pending";
   }
+  if (checkpoint?.id === "LT-DEPLOY-05" &&
+    (checkpoint.status === "passed" || (checkpoint.status === "manual_passed" &&
+      (checkpoint.probeKey !== "staged_ops_metrics" || !checkpoint.manualNotes?.trim())))) {
+    return "pending";
+  }
   if (checkpoint?.id === "LT-MCP-06" &&
     (checkpoint.status === "passed" || (checkpoint.status === "manual_passed" &&
       (checkpoint.probeKey !== "chatgpt_connector_checklist" || !checkpoint.manualNotes?.trim())))) {
@@ -388,6 +398,16 @@ function hasVerifiedMarketingBudgetReceipt(checkpoint: CaseCheckpoint | undefine
     return log?.id === "LT-MKT-06" && log.probeKey === "marketing_budget_acceptance" &&
       log.status === "manual_pending" && log.exitCode === 0 && log.details?.loopbackProvidersOnly === true &&
       !log.memoizedFromCaseId && !log.telemetry && hasMarketingBudgetChecks(log.details.authenticatedChecks);
+  } catch {
+    return false;
+  }
+}
+
+function hasStagedOpsMetricsReceipt(checkpoint: CaseCheckpoint | undefined): boolean {
+  if (checkpoint?.probeKey !== "staged_ops_metrics" || !checkpoint.logFile || checkpoint.memoizedFromCaseId ||
+      (checkpoint.status !== "manual_pending" && checkpoint.status !== "manual_passed")) return false;
+  try {
+    return isVerifiedStagedOpsMetricsReceipt(readCaseLog(checkpoint.logFile));
   } catch {
     return false;
   }

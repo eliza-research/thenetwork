@@ -1171,8 +1171,13 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     optionalEnv: ["ALERT_WEBHOOK_URL", "OPS_HEARTBEAT_URL"],
     requiresBaseUrl: true,
     estimatedMaxUsd: 0,
-    cleanupNote: "Read-only GET /ops/metrics check.",
-    probeKey: "http_staging_probe",
+    cleanupNote: "Restore the normal staging alert threshold after the collector exercise.",
+    probeKey: "staged_ops_metrics",
+    checklist: [
+      "Record firing and resolution in the approved staging collector and verify the hourly post cap.",
+      "Record a heartbeat received after a completed staging operations round.",
+      "Restore the normal staging alert threshold and record the collector evidence.",
+    ],
   }),
   def({
     id: "LT-DEPLOY-06",
