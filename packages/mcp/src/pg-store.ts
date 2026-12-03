@@ -9,7 +9,7 @@ import { decideProfileClaim, type ProfileClaim } from "../../core/src/generated/
 import { signupDraftCanPrepare, signupDraftExpired, signupDraftGrantAllowed, signupDraftUnique } from "../../core/src/generated/mcpSignupDraft.ts";
 import { parseState as parseHandoff } from "../../core/src/generated/agentPhoneHandoff.ts";
 import type { McpAppId } from "./apps.ts";
-import { CLIENT_UNUSED_MS, GRANT_KEEP_MS, checkCodeExchange, checkRefreshRotation, samePendingAuthPage, type AssistantGrantCandidate, type AuditRow, type AuthCode, type AuthRequest, type AuthRequestPage, type CodeExchange, type ConsentGrantWrites, type Grant, BrowserGrantRemoval, type OAuthClient, type OAuthStore, type ProfileSubmissionGrant, type RefreshRotation, type SignupDraft, type SignupDraftFields, type SignupPrefillAsk, type Token } from "./store.ts";
+import { CLIENT_UNUSED_MS, FINISH_SIGNUP_REDIRECT_URI, GRANT_KEEP_MS, checkCodeExchange, checkRefreshRotation, samePendingAuthPage, type AssistantGrantCandidate, type AuditRow, type AuthCode, type AuthRequest, type AuthRequestPage, type CodeExchange, type ConsentGrantWrites, type Grant, BrowserGrantRemoval, type OAuthClient, type OAuthStore, type ProfileSubmissionGrant, type RefreshRotation, type SignupDraft, type SignupDraftFields, type SignupPrefillAsk, type Token } from "./store.ts";
 
 export const OAUTH_SQL = join(import.meta.dirname, "..", "db", "oauth.sql");
 
@@ -65,6 +65,20 @@ const insertToken = (sql: SQL, t: Token) => sql`insert into oauth.tokens (hash, 
 
 const expiredCodeExchange = new Error("OAuth code exchange expired during transaction");
 const expiredRefreshRotation = new Error("OAuth refresh expired during transaction");
+
+export async function forgetUnboundPhoneConnectorData(tx: SQL, { e164, phoneKey }: { e164: string; phoneKey: string }): Promise<void> {
+  const [oauth] = await tx<{ present: boolean }[]>`select to_regclass('oauth.grants') is not null as present`;
+  if (!oauth?.present) return;
+
+  await tx`delete from oauth.auth_requests r
+    where r.person_id is null and (r.e164 = ${e164} or (
+      r.e164 is null and r.redirect_uri = ${FINISH_SIGNUP_REDIRECT_URI} and exists (
+        select 1 from oauth.grants g where g.id = r.code_challenge and g.app_id = r.app_id and g.client_id = r.client_id
+          and g.phone_key = ${phoneKey} and g.person_id is null
+      )
+    ))`;
+  await tx`delete from oauth.grants where phone_key = ${phoneKey} and person_id is null`;
+}
 
 type CheckBrowserOwner = (tx: SQL, owner: BrowserGrantRemoval) => Promise<boolean>;
 

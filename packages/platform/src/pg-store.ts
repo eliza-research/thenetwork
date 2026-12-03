@@ -162,7 +162,7 @@ const session = (r: Row): Session => ({
 export class PgPeopleStore implements PeopleStore {
   readonly sql: SQL;
   private readonly owned: boolean;
-  constructor(db: string | SQL) {
+  constructor(db: string | SQL, private readonly forgetUnboundConnectorData?: (tx: SQL, phone: { e164: string; phoneKey: string }) => Promise<void>) {
     this.owned = typeof db === "string";
     this.sql = typeof db === "string" ? new SQL({ url: db, max: 4 }) : db;
   }
@@ -962,6 +962,7 @@ export class PgPeopleStore implements PeopleStore {
         : await tx<{ e164: string; hold: PhoneHold | null }[]>`select e164, hold from platform.phone_identities where e164 = ${e164} for update`;
       const exactHeld = binding?.e164 === e164 && binding.hold !== null;
       if ((!owner || releaseHeldPhone) && !phoneErasureAllowed(!!owner, !!binding, releaseHeldPhone, exactHeld)) return false;
+      if (!personId) await this.forgetUnboundConnectorData?.(tx, { e164, phoneKey: phoneHash });
       const memberRows = personId
         ? await tx<{ app_id: string; member_id: string }[]>`select app_id, member_id from platform.memberships where person_id = ${personId}`
         : [];
