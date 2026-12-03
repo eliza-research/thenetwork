@@ -737,16 +737,23 @@ describe("live sockets are authorized again (OBS-04, OBS-05)", () => {
 
   test("OBS-05: an SSO socket closes when the Access token expires (4401); tokens are refused when SSO is on", async () => {
     const k = await accessKeys();
-    const now = Math.floor(Date.now() / 1000);
-    const jwt = (email: string, exp: number) => k.sign({ aud: [AUD], iss: ISS, email, iat: now - 30, exp, type: "app", amr: ["mfa"] });
     const srv = await createServer({ port: 0, development: false, trustCfAccess: true, tokens: `admin:${long("static-admin")}`, roles: "ana@example.org:admin", cfAccess: { team: "ntwrk", aud: AUD, fetch: k.fetch }, audit: { dir: join(dir, "audit-ws2") }, lab: { dir: join(dir, "lab-ws2") }, game: { seed: 1, pushMs: 50, tickMs: 3_600_000 }, socketCheckMs: 100 });
+    vi.useFakeTimers({ toFake: ["Date"] });
     try {
+      const now = Math.floor(Date.now() / 1000);
+      const exp = now + 2;
       // A static token is refused while single sign-on is on (audit observatory-8).
       expect((await fetch(`${srv.url}/api/me`, { headers: { authorization: `Bearer ${long("static-admin")}` } })).status).toBe(401);
-      const s = openSocket(`${srv.url.replace("http", "ws")}/ws`, { "cf-access-jwt-assertion": await jwt("ana@example.org", now + 2) });
+      const jwt = await k.sign({ aud: [AUD], iss: ISS, email: "ana@example.org", iat: now - 30, exp, type: "app", amr: ["mfa"] });
+      const s = openSocket(`${srv.url.replace("http", "ws")}/ws`, { "cf-access-jwt-assertion": jwt });
       await s.open;
+      expect(s.closed()).toBeUndefined();
+      vi.setSystemTime(exp * 1000);
       expect(await within(s.done, 5000)).toBe(WS_EXPIRED);
-    } finally { await srv.stop(); }
+    } finally {
+      vi.useRealTimers();
+      await srv.stop();
+    }
   }, T);
 
   test("OBS-05: a WS ticket issued before expiry does not open a socket after the sign-in expires", async () => {
