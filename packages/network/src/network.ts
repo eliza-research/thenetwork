@@ -11961,6 +11961,12 @@ export class ConsentNetwork implements NetworkUnderTest {
     return { ok: true };
   }
 
+  /** When this member currently has an open match probe awaiting a reply, return its sent timestamp. */
+  openProbeAt(id: MemberId): number | undefined {
+    const m = this.members.get(id);
+    return m?.awaiting?.kind === "probe" ? m.awaiting.at : undefined;
+  }
+
   /**
    * A gig post by text: deterministic parse, scam refusal, adult-only check, and read-back before saving.
    */
@@ -12019,9 +12025,12 @@ export class ConsentNetwork implements NetworkUnderTest {
     }
 
     const parsed = parseGigPosting(body);
+    const plainTitle = !parsed.title && !waiting?.title && waiting?.asked === "title"
+      ? body.replace(/\s+/g, " ").trim().replace(/[.!?]+$/, "").toLowerCase().slice(0, 60)
+      : undefined;
     const merged: GigPostingDraft = {
       ...(waiting ?? {}),
-      ...(parsed.title ? { title: parsed.title } : {}),
+      ...(parsed.title ? { title: parsed.title } : plainTitle && plainTitle.length >= 2 ? { title: plainTitle } : {}),
       ...(parsed.category ? { category: parsed.category } : {}),
       ...(parsed.rateUnit ? { rateUnit: parsed.rateUnit } : {}),
       ...(parsed.rateMinCents !== undefined ? { rateMinCents: parsed.rateMinCents } : {}),
@@ -12034,38 +12043,43 @@ export class ConsentNetwork implements NetworkUnderTest {
       ...(parsed.turnaround ? { turnaround: parsed.turnaround } : {}),
       ...(parsed.privateHome ? { privateHome: true } : {}),
     };
-    const asks = (waiting?.asks ?? 0) + 1;
+    const isInlineEdit = Boolean(
+      waiting?.ready
+      && (parsed.title || parsed.rateMinCents !== undefined || parsed.area || parsed.mode || parsed.slots !== undefined),
+    );
+    const asks = isInlineEdit ? (waiting?.asks ?? 1) : (waiting?.asks ?? 0) + 1;
     if (asks > 3) {
       clear();
       return reply(POSTING_COPY.dropped);
     }
-    if (!merged.title) {
-      m.gigPosting = { ...merged, asks, asked: "title", ready: false };
+    const missingTitle = !merged.title;
+    const missingRate = !merged.rateMinCents || merged.rateMinCents <= 0;
+    const missingArea = (merged.mode ?? "onsite") !== "remote" && !merged.area;
+    if (missingTitle || missingRate || missingArea) {
+      const asked: GigPostingDraft["asked"] = missingTitle ? "title" : missingRate ? "rate" : "area";
+      m.gigPosting = { ...merged, asks, asked, ready: false };
       m.awaiting = { kind: "gig_posting", at: this.now() };
-      return reply("What is the gig title or task?");
-    }
-    if (!merged.rateMinCents || merged.rateMinCents <= 0) {
-      m.gigPosting = { ...merged, asks, asked: "rate", ready: false };
-      m.awaiting = { kind: "gig_posting", at: this.now() };
-      return reply("What is the pay rate (e.g., $150 fixed or $40/hr)?");
-    }
-    if ((merged.mode ?? "onsite") !== "remote" && !merged.area) {
-      m.gigPosting = { ...merged, asks, asked: "area", ready: false };
-      m.awaiting = { kind: "gig_posting", at: this.now() };
-      return reply("Which neighborhood is this gig in (or say remote)?");
+      const prompts: string[] = [];
+      if (missingTitle) prompts.push("the gig title/task");
+      if (missingRate) prompts.push("pay rate (e.g., $150 fixed or $40/hr)");
+      if (missingArea) prompts.push("neighborhood (or remote)");
+      const question = prompts.length === 1
+        ? (missingTitle ? "What is the gig title or task?" : missingRate ? "What is the pay rate (e.g., $150 fixed or $40/hr)?" : "Which neighborhood is this gig in (or say remote)?")
+        : `Got it — share ${prompts.join(" and ")} in one reply so I can read it back.`;
+      return reply(question);
     }
     const rateLabel = merged.rateMinCents === merged.rateMaxCents || !merged.rateMaxCents
-      ? `$${Math.round(merged.rateMinCents / 100)} ${merged.rateUnit ?? "fixed"}`
-      : `$${Math.round(merged.rateMinCents / 100)}-$${Math.round(merged.rateMaxCents / 100)} ${merged.rateUnit ?? "fixed"}`;
+      ? `$${Math.round(merged.rateMinCents! / 100)} ${merged.rateUnit ?? "fixed"}`
+      : `$${Math.round(merged.rateMinCents! / 100)}-$${Math.round(merged.rateMaxCents / 100)} ${merged.rateUnit ?? "fixed"}`;
     const whereLabel = (merged.mode ?? "onsite") === "remote" ? "remote" : (merged.area ?? "local").replace(/_/g, " ");
     m.gigPosting = { ...merged, asks, ready: true };
     m.awaiting = { kind: "gig_posting", at: this.now() };
-    return reply(`Ready to post gig: ${merged.title} (${rateLabel}, ${whereLabel}). Reply yes to post or no to cancel.`);
+    return reply(`Ready to post gig: ${merged.title} (${rateLabel}, ${whereLabel}). Reply yes to post, edit a detail, or no to cancel.`);
   }
 
   /**
-   * Progressive 3-question Cofounder intake (role -> commitment -> stage & remote).
-   * Skips already-answered questions and stores structured cofounder tags on the member.
+   * Concise multi-slot Cofounder intake (combines missing fields; skips already-answered details)
+   * and unifies persistence onto both m.appTags and network.entity_tags (onStructuredTags).
    */
   private cofounderIntakeTurn(m: MemberState, body: string): boolean {
     if (m.minor || !canBeMatched(this.ageOf(m))) {
@@ -12094,23 +12108,51 @@ export class ConsentNetwork implements NetworkUnderTest {
       m.appTags = [...(m.appTags ?? []).filter(t => !prefixes.some(p => t.tag.startsWith(p))), ...tags];
       this.dirty = true;
     }
+    if (this.opts.onStructuredTags && !this.declinedIds.has(m.id)) {
+      const roleToTag: Record<string, string> = {
+        technical: "job_type:technical_cofounder",
+        gtm: "job_type:gtm_cofounder",
+        product: "job_type:product_cofounder",
+        design: "job_type:design_cofounder",
+        ops: "job_type:operations",
+        business: "job_type:gtm_cofounder",
+      };
+      const structured: StructuredTagRecord[] = [];
+      const pushTag = (tagId: string | undefined, polarity: StructuredTagRecord["polarity"], filterMode: StructuredTagRecord["filterMode"] = "soft") => {
+        if (!tagId) return;
+        const node = TAG_BY_ID.get(tagId);
+        if (!node) return;
+        structured.push({
+          tagId: node.id,
+          facet: node.facet,
+          polarity,
+          filterMode,
+          privacyScope: "matchable",
+          provenance: "explicit_user",
+          confidencePm: 950,
+          confirmedByMember: true,
+        });
+      };
+      pushTag(merged.role ? roleToTag[merged.role] : undefined, "has");
+      pushTag(merged.seekingRole ? roleToTag[merged.seekingRole] : undefined, "seeks");
+      if (merged.commitment === "full_time") pushTag("job_type:full_time", "has");
+      else if (merged.commitment === "nights_and_weekends") pushTag("job_type:part_time", "has");
+      if (merged.remoteOk === true) pushTag("work_mode:remote", "wants");
+      else if (merged.remoteOk === false) pushTag("work_mode:in_person_only", "wants", "hard");
+      if (structured.length) this.opts.onStructuredTags(m.id, structured);
+    }
     const asked = prev.asked + 1;
-    if (asked < 3 && !merged.role && !merged.seekingRole) {
+    const missingRole = !merged.role && !merged.seekingRole;
+    const missingCommitment = !merged.commitment;
+    const missingStageOrRemote = !merged.stage || merged.remoteOk === undefined;
+    if (asked < 2 && (missingRole || missingCommitment || missingStageOrRemote)) {
       m.cofounderIntake = { details: merged, asked };
       m.awaiting = { kind: "cofounder_intake", at: now };
-      this.send(m, "What role do you bring (e.g., technical, product, GTM) and what kind of cofounder are you looking for?", { type: "question" }, "reply");
-      return true;
-    }
-    if (asked < 3 && !merged.commitment) {
-      m.cofounderIntake = { details: merged, asked };
-      m.awaiting = { kind: "cofounder_intake", at: now };
-      this.send(m, "Are you looking for full-time now, nights and weekends, or still exploring?", { type: "question" }, "reply");
-      return true;
-    }
-    if (asked < 3 && (!merged.stage || merged.remoteOk === undefined)) {
-      m.cofounderIntake = { details: merged, asked };
-      m.awaiting = { kind: "cofounder_intake", at: now };
-      this.send(m, "What stage are you at (idea, prototype, launched, revenue), and are you open to remote or local-only?", { type: "question" }, "reply");
+      const parts: string[] = [];
+      if (missingRole) parts.push("your role + cofounder role you want (technical, product, design, GTM)");
+      if (missingCommitment) parts.push("commitment (full-time, nights/weekends, or exploring)");
+      if (missingStageOrRemote) parts.push("stage (idea/prototype/launched/revenue) and remote vs local");
+      this.send(m, `Share ${parts.join("; ")} in one reply and I'll save your cofounder preferences.`, { type: "question" }, "reply");
       return true;
     }
     m.cofounderIntake = undefined;

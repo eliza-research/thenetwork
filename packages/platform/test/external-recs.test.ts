@@ -9,27 +9,30 @@ import {
   type ExternalRecProviderId,
 } from "@thenetwork/core";
 import {
-  ApolloOrgProvider,
   CompositeExternalRecProvider,
   CraigslistProvider,
+  CURATED_STARTUP_ATS_BOARDS,
   EventbriteEventsProvider,
   HnHiringProvider,
-  LinkedInJobsProvider,
+  IndeedMcpJobsProvider,
+  LocalExchangeDeepLinkProvider,
   LumaEventsProvider,
   MeetupEventsProvider,
   MunicipalOpenDataProvider,
   PartifulMemberEventsProvider,
   PublicAtsJobsProvider,
-  SAFE_CRAIGSLIST_CATEGORIES,
   SimulatedExternalProvider,
   SinglesCuratedEventsProvider,
+  TaskRabbitThumbtackGigProvider,
   createCareerExternalProviders,
   filterExcludedEmployers,
   normalizeVerifiedPartifulUrl,
-  parseCraigslistRssOrHtml,
+  parseEventbriteCityJsonLd,
+  parseLumaPublicCityHtml,
   parseMunicipalOpenDataRows,
   singlesEventPassesRedLines,
   type ExternalRecFetchFn,
+  type ExternalRecProvider,
 } from "../src/external-recs/index.ts";
 import {
   canRenewExchangeItem,
@@ -58,12 +61,12 @@ function textResponse(body: string, status = 200, headers: Record<string, string
 }
 
 describe("external-recs: minor safety, screening, and caching", () => {
-  test("minors (age 15) receive ONLY vetted all-ages ExtPublicMunicipalEvent and zero adult/Craigslist/LinkedIn/Dating recs", async () => {
+  test("minors (age 15) receive ONLY vetted all-ages ExtPublicMunicipalEvent and zero adult/Exchange/Career/Dating recs", async () => {
     const clock = new SimClock(START_MS);
     const sim = new SimulatedExternalProvider({ includeAdversarial: true });
     const composite = new CompositeExternalRecProvider({
       clock,
-      providers: [sim, new CraigslistProvider(), ...createCareerExternalProviders()],
+      providers: [sim, new LocalExchangeDeepLinkProvider(), ...createCareerExternalProviders()],
       allowLiveNetwork: false,
     });
 
@@ -151,19 +154,43 @@ describe("external-recs: minor safety, screening, and caching", () => {
     expect(afterQuarantine.items.some((i) => i.id === firstId)).toBe(false);
   });
 
-  test("zero PII egress: excludedEmployers, phone, email, name never leave process; excludedEmployers filtered locally per caller", async () => {
+  test("zero PII egress via IndeedMcpJobsProvider: excludedEmployers, phone, email, name never leave process; excludedEmployers filtered locally per caller", async () => {
     const clock = new SimClock(START_MS);
     const seenUrls: string[] = [];
     const seenBodies: string[] = [];
     const fetchMock: ExternalRecFetchFn = async (input, init) => {
       seenUrls.push(String(input));
       if (typeof init?.body === "string") seenBodies.push(init.body);
-      if (String(input).includes("api.linkedin.com")) {
+      if (String(input).includes("/mcp/jobs")) {
         return jsonResponse({
-          elements: [
-            { id: "101", title: "Staff Engineer", companyName: "Acme Secret Corp", description: "Distributed systems in NYC" },
-            { id: "102", title: "Backend Engineer", companyName: "Harbor Labs", description: "TypeScript and Postgres in NYC" },
-          ],
+          jsonrpc: "2.0",
+          id: "search-1",
+          result: {
+            content: [
+              {
+                type: "text",
+                text: JSON.stringify({
+                  jobs: [
+                    {
+                      id: "job_acme_101",
+                      title: "Staff Engineer",
+                      company: "Acme Secret Corp",
+                      summary: "Distributed systems in NYC",
+                      url: "https://www.indeed.com/viewjob?jk=acme101xyz",
+                    },
+                    {
+                      id: "job_harbor_102",
+                      title: "Backend Engineer",
+                      company: "Harbor Labs",
+                      summary: "TypeScript and Postgres in NYC",
+                      compensation: "$190k - $230k",
+                      url: "https://www.indeed.com/viewjob?jk=harbor102xyz",
+                    },
+                  ],
+                }),
+              },
+            ],
+          },
         });
       }
       return jsonResponse({}, 404);
@@ -171,10 +198,10 @@ describe("external-recs: minor safety, screening, and caching", () => {
 
     const composite = new CompositeExternalRecProvider({
       clock,
-      providers: [new LinkedInJobsProvider()],
+      providers: [new IndeedMcpJobsProvider()],
       fetchImpl: fetchMock,
       allowLiveNetwork: true,
-      env: { LINKEDIN_JOBS_PARTNER_TOKEN: "test-token" },
+      env: { MARKETING_MOCK_BASE_URL: "http://127.0.0.1:4900" },
     });
 
     const callerA = await composite.query({
@@ -303,7 +330,7 @@ describe("external-recs: minor safety, screening, and caching", () => {
   });
 });
 
-describe("external-recs: provider parsers and red-line filters", () => {
+describe("external-recs: Pareto providers (LocalExchangeDeepLink, Luma/Eventbrite JSON-LD, ATS+Comp, Indeed MCP+Adzuna, TaskRabbit/Thumbtack)", () => {
   test("MunicipalOpenDataProvider marks vettedAllAges only on clean all-ages rows", () => {
     const rows = [
       {
@@ -328,51 +355,97 @@ describe("external-recs: provider parsers and red-line filters", () => {
     expect(parsed[1]!.vettedAllAges).toBe(false);
   });
 
-  test("CraigslistProvider parses RSS XML and refuses blocked/adult categories", async () => {
-    const rss = `<?xml version="1.0" encoding="UTF-8"?>
-      <rdf:RDF>
-        <item>
-          <title><![CDATA[Commuter Bike 54cm — $350]]></title>
-          <link>https://newyork.craigslist.org/brk/bik/d/commuter-bike/778899.html</link>
-          <description><![CDATA[Clean aluminum commuter bike in Brooklyn.]]></description>
-        </item>
-      </rdf:RDF>`;
-    const parsed = parseCraigslistRssOrHtml(rss, "nyc", "newyork", SAFE_CRAIGSLIST_CATEGORIES.items_bikes!, [], 10);
-    expect(parsed).toHaveLength(1);
-    expect(parsed[0]!.priceCents).toBe(35_000);
-    expect(parsed[0]!.url).toContain("newyork.craigslist.org");
-
+  test("LocalExchangeDeepLinkProvider generates path-locked Pareto deep-links with zero scraping and refuses blocked/minor queries", async () => {
     const clock = new SimClock(START_MS);
-    const cl = new CraigslistProvider();
-    const blocked = await cl.fetchCandidates(
-      {
-        city: "nyc",
-        domain: "exchange",
-        kind: "ExtClassifiedExchange",
-        publicTags: [],
-        category: "cas",
-        audienceCeiling: "AudienceAdult18",
-        limit: 5,
-      },
-      {
-        clock,
-        allowLiveNetwork: true,
-        fetchImpl: async () => textResponse(rss),
-        timeoutMs: 3000,
-        maxResponseBytes: 64_000,
-        userAgent: "test",
-        env: {},
-      },
+    const provider = new LocalExchangeDeepLinkProvider();
+    expect(CraigslistProvider).toBe(LocalExchangeDeepLinkProvider);
+    const baseCtx = {
+      clock,
+      allowLiveNetwork: false,
+      timeoutMs: 3000,
+      maxResponseBytes: 64_000,
+      userAgent: "test",
+      env: {},
+    };
+
+    // NYC housing -> StreetEasy, Zillow, Listings Project, Craigslist deep-link
+    const nycHousing = await provider.fetchCandidates(
+      { city: "nyc", domain: "exchange", kind: "ExtClassifiedExchange", publicTags: [], category: "housing_apt", audienceCeiling: "AudienceAdult18", limit: 6 },
+      baseCtx,
+    );
+    expect(nycHousing.ok).toBe(true);
+    expect(nycHousing.candidates.map(c => new URL(c.url).hostname)).toContain("streeteasy.com");
+    expect(nycHousing.candidates.map(c => new URL(c.url).hostname)).toContain("www.zillow.com");
+    expect(nycHousing.candidates.every(c => validateExternalUrl(c.url) !== null)).toBe(true);
+
+    // SF housing -> Zillow + HotPads (no StreetEasy outside NYC)
+    const sfHousing = await provider.fetchCandidates(
+      { city: "sf", domain: "exchange", kind: "ExtClassifiedExchange", publicTags: [], category: "housing", audienceCeiling: "AudienceAdult18", limit: 6 },
+      baseCtx,
+    );
+    expect(sfHousing.candidates.map(c => new URL(c.url).hostname)).toContain("www.zillow.com");
+    expect(sfHousing.candidates.map(c => new URL(c.url).hostname)).toContain("hotpads.com");
+    expect(sfHousing.candidates.map(c => new URL(c.url).hostname)).not.toContain("streeteasy.com");
+
+    // Roommates -> SpareRoom; Sublet NYC -> Leasebreak + Furnished Finder
+    const rooms = await provider.fetchCandidates(
+      { city: "la", domain: "exchange", kind: "ExtClassifiedExchange", publicTags: [], category: "housing_roommate_search", audienceCeiling: "AudienceAdult18", limit: 5 },
+      baseCtx,
+    );
+    expect(rooms.candidates.some(c => c.url.startsWith("https://www.spareroom.com/rooms-for-rent/losangeles"))).toBe(true);
+
+    const sublet = await provider.fetchCandidates(
+      { city: "nyc", domain: "exchange", kind: "ExtClassifiedExchange", publicTags: [], category: "housing_sublet", audienceCeiling: "AudienceAdult18", limit: 5 },
+      baseCtx,
+    );
+    expect(sublet.candidates.some(c => c.url.startsWith("https://www.leasebreak.com/listings"))).toBe(true);
+    expect(sublet.candidates.some(c => c.url.startsWith("https://www.furnishedfinder.com/housing/"))).toBe(true);
+
+    // Items -> path-locked FB Marketplace (/marketplace/) + OfferUp + Craigslist deep-link
+    const items = await provider.fetchCandidates(
+      { city: "nyc", domain: "exchange", kind: "ExtClassifiedExchange", publicTags: ["interest:cycling"], category: "items_bikes", audienceCeiling: "AudienceAdult18", limit: 5 },
+      baseCtx,
+    );
+    expect(items.candidates.some(c => c.url.startsWith("https://www.facebook.com/marketplace/nyc/"))).toBe(true);
+    expect(items.candidates.some(c => c.url.startsWith("https://offerup.com/search"))).toBe(true);
+    expect(items.candidates.every(c => validateExternalUrl(c.url) !== null)).toBe(true);
+
+    // Services & Spaces -> TaskRabbit, Thumbtack, Peerspace
+    const services = await provider.fetchCandidates(
+      { city: "la", domain: "exchange", kind: "ExtClassifiedExchange", publicTags: [], category: "services", audienceCeiling: "AudienceAdult18", limit: 5 },
+      baseCtx,
+    );
+    expect(services.candidates.some(c => c.url.includes("taskrabbit.com/services/"))).toBe(true);
+    expect(services.candidates.some(c => c.url.includes("thumbtack.com/k/"))).toBe(true);
+
+    const spaces = await provider.fetchCandidates(
+      { city: "sf", domain: "exchange", kind: "ExtClassifiedExchange", publicTags: [], category: "rentals", audienceCeiling: "AudienceAdult18", limit: 5 },
+      baseCtx,
+    );
+    expect(spaces.candidates.some(c => c.url.startsWith("https://www.peerspace.com/s/"))).toBe(true);
+
+    // Blocked categories & minors refused
+    const blocked = await provider.fetchCandidates(
+      { city: "nyc", domain: "exchange", kind: "ExtClassifiedExchange", publicTags: [], category: "cas", audienceCeiling: "AudienceAdult18", limit: 5 },
+      baseCtx,
     );
     expect(blocked.ok).toBe(false);
-    expect(blocked.errorReason).toBe("craigslist_category_blocked");
-    expect(blocked.candidates).toHaveLength(0);
+    expect(blocked.errorReason).toBe("local_exchange_category_blocked");
+
+    const minorRefused = await provider.fetchCandidates(
+      { city: "nyc", domain: "exchange", kind: "ExtClassifiedExchange", publicTags: [], category: "items", audienceCeiling: "AudienceAllAges", limit: 5 },
+      baseCtx,
+    );
+    expect(minorRefused.ok).toBe(false);
+    expect(minorRefused.errorReason).toBe("local_exchange_adults_only");
   });
 
-  test("Meetup, Luma, Eventbrite, Partiful, SinglesCurated, PublicATS, and ApolloOrg providers work cleanly with mocked fetch", async () => {
+  test("Luma (owned calendar API without ?city= + public JSON-LD), Eventbrite (org API + city JSON-LD, zero /v3/events/search/), Meetup, Partiful, ATS+Comp, Indeed MCP/Adzuna, and TaskRabbit/Thumbtack work cleanly", async () => {
     const clock = new SimClock(START_MS);
+    const seenUrls: string[] = [];
     const fetchMock: ExternalRecFetchFn = async (input) => {
       const url = String(input);
+      seenUrls.push(url);
       if (url.includes("meetup.com")) {
         return jsonResponse({
           data: {
@@ -393,7 +466,8 @@ describe("external-recs: provider parsers and red-line filters", () => {
           },
         });
       }
-      if (url.includes("lu.ma") || url.includes("luma.com")) {
+      if (url.includes("/v1/calendar/list-events")) {
+        expect(url).not.toContain("city=");
         return jsonResponse({
           entries: [{
             event: {
@@ -402,22 +476,46 @@ describe("external-recs: provider parsers and red-line filters", () => {
               description: "Quiet morning tea and demos",
               url: "https://lu.ma/sf-builders-tea",
               start_at: "2026-11-22T16:00:00Z",
-              geo_address_info: { full_address: "Asha Tea House" },
+              geo_address_info: { city: "San Francisco", full_address: "Asha Tea House, San Francisco, CA" },
             },
           }],
         });
       }
-      if (url.includes("eventbrite")) {
+      if (url === "https://lu.ma/nyc") {
+        return textResponse(
+          `<html><script type="application/ld+json">${JSON.stringify({
+            "@type": "Event",
+            name: "NYC Founder Walk & Espresso",
+            description: "Morning West Village walk for builders",
+            url: "https://lu.ma/nyc-founder-walk",
+            startDate: "2026-11-23T14:00:00Z",
+            location: { name: "Washington Square Arch" },
+          })}</script></html>`,
+        );
+      }
+      if (url.includes("/v3/organizations/org-99/events/")) {
         return jsonResponse({
           events: [{
-            id: "eb-12345",
+            id: "eb-org-1",
             name: { text: "Chicago Singles Coffee Social" },
             description: { text: "Daytime coffee chat for local singles" },
             url: "https://www.eventbrite.com/e/chicago-singles-coffee-12345",
             start: { utc: "2026-11-22T17:00:00Z" },
-            venue: { name: "West Loop Cafe" },
+            venue: { name: "West Loop Cafe", address: { city: "Chicago" } },
           }],
         });
+      }
+      if (url.includes("www.eventbrite.com/d/ny--new-york/")) {
+        return textResponse(
+          `<html><script type="application/ld+json">${JSON.stringify({
+            "@type": "Event",
+            name: "Brooklyn Ceramic Wheel Night",
+            description: "Beginner-friendly pottery class in Williamsburg",
+            url: "https://www.eventbrite.com/e/brooklyn-ceramic-night-8844",
+            startDate: "2026-11-24T23:00:00Z",
+            location: { name: "Bedford Clay Studio" },
+          })}</script></html>`,
+        );
       }
       if (url.includes("partiful.com")) {
         return textResponse(
@@ -439,15 +537,54 @@ describe("external-recs: provider parsers and red-line filters", () => {
           ],
         });
       }
-      if (url.includes("api.apollo.io")) {
+      if (url.includes("api.ashbyhq.com/posting-api/job-board/ramp")) {
+        expect(url).toContain("includeCompensation=true");
         return jsonResponse({
-          organizations: [
+          jobs: [
             {
-              id: "org1",
-              name: "Harbor Labs",
-              industry: "Software",
-              short_description: "Developer infrastructure company in NYC",
-              linkedin_url: "https://www.linkedin.com/company/harbor-labs",
+              id: "ash-77",
+              title: "Senior Product Engineer",
+              location: "New York, NY",
+              descriptionPlain: "Build financial automation workflows",
+              compensation: { compensationTierSummary: "$210k - $250k + equity" },
+            },
+          ],
+        });
+      }
+      if (url.includes("api.adzuna.com/v1/api/jobs/us/search/1")) {
+        return jsonResponse({
+          results: [
+            {
+              id: "adz555",
+              title: "Operations Manager",
+              company: { display_name: "Metro Hospitality" },
+              description: "Lead daily cafe and event operations in NYC",
+            },
+          ],
+        });
+      }
+      if (url.includes("/exchange/taskrabbit/v1/taskers")) {
+        return jsonResponse({
+          taskers: [
+            {
+              id: "tr-1",
+              title: "Furniture Assembly & Wall Mounting",
+              summary: "Same-day NYC assembly and mounting with tools included",
+              slug: "furniture-assembly",
+              hourlyRateCents: 6_500,
+            },
+          ],
+        });
+      }
+      if (url.includes("/exchange/thumbtack/v1/pros")) {
+        return jsonResponse({
+          pros: [
+            {
+              id: "tt-1",
+              businessName: "Hudson Valley Licensed Electricians",
+              summary: "Licensed NYC electrical and lighting installation",
+              categorySlug: "electricians",
+              estimateCents: 12_500,
             },
           ],
         });
@@ -465,7 +602,8 @@ describe("external-recs: provider parsers and red-line filters", () => {
       env: {
         MEETUP_OAUTH_ACCESS_TOKEN: "m-tok",
         LUMA_API_KEY: "l-key",
-        APOLLO_API_KEY: "a-key",
+        EVENTBRITE_API_TOKEN: "eb-tok",
+        EVENTBRITE_ORG_ID: "org-99",
       },
     };
 
@@ -476,19 +614,39 @@ describe("external-recs: provider parsers and red-line filters", () => {
     expect(meetupRes.ok).toBe(true);
     expect(meetupRes.candidates).toHaveLength(1);
 
-    const lumaRes = await new LumaEventsProvider().fetchCandidates(
+    // Luma owned calendar API (no ?city= param!)
+    const lumaOwned = await new LumaEventsProvider().fetchCandidates(
       { city: "sf", domain: "friendship", kind: "ExtPublicEvent", publicTags: [], audienceCeiling: "AudienceAdult18", limit: 5 },
       ctx,
     );
-    expect(lumaRes.ok).toBe(true);
-    expect(lumaRes.candidates).toHaveLength(1);
+    expect(lumaOwned.ok).toBe(true);
+    expect(lumaOwned.candidates).toHaveLength(1);
 
-    const ebRes = await new EventbriteEventsProvider().fetchCandidates(
+    // Luma public city JSON-LD discovery (no API key needed)
+    const lumaPublic = await new LumaEventsProvider().fetchCandidates(
+      { city: "nyc", domain: "friendship", kind: "ExtPublicEvent", publicTags: [], audienceCeiling: "AudienceAdult18", limit: 5 },
+      { ...ctx, env: { LUMA_PUBLIC_CITY_DISCOVERY: "1" } },
+    );
+    expect(lumaPublic.ok).toBe(true);
+    expect(lumaPublic.candidates[0]!.url).toBe("https://lu.ma/nyc-founder-walk");
+    expect(parseLumaPublicCityHtml("<html></html>", "nyc", { city: "nyc", domain: "friendship", kind: "ExtPublicEvent", publicTags: [], audienceCeiling: "AudienceAdult18", limit: 5 }, 3600)).toEqual([]);
+
+    // Eventbrite host-owned v3 org API + public city JSON-LD (zero /v3/events/search/)
+    const ebOrg = await new EventbriteEventsProvider().fetchCandidates(
       { city: "chicago", domain: "friendship", kind: "ExtPublicEvent", publicTags: [], audienceCeiling: "AudienceAdult18", limit: 5 },
       ctx,
     );
-    expect(ebRes.ok).toBe(true);
-    expect(ebRes.candidates).toHaveLength(1);
+    expect(ebOrg.ok).toBe(true);
+    expect(ebOrg.candidates).toHaveLength(1);
+
+    const ebCity = await new EventbriteEventsProvider().fetchCandidates(
+      { city: "nyc", domain: "friendship", kind: "ExtPublicEvent", publicTags: [], audienceCeiling: "AudienceAdult18", limit: 5 },
+      { ...ctx, env: { EVENTBRITE_PUBLIC_CITY_DISCOVERY: "1" } },
+    );
+    expect(ebCity.ok).toBe(true);
+    expect(ebCity.candidates[0]!.url).toBe("https://www.eventbrite.com/e/brooklyn-ceramic-night-8844");
+    expect(parseEventbriteCityJsonLd("<html></html>", "nyc", { city: "nyc", domain: "friendship", kind: "ExtPublicEvent", publicTags: [], audienceCeiling: "AudienceAdult18", limit: 5 }, 3600)).toEqual([]);
+    expect(seenUrls.some(u => u.includes("/v3/events/search/"))).toBe(false);
 
     expect(normalizeVerifiedPartifulUrl("https://partiful.com/e/abcDEF1234")).toBe("https://partiful.com/e/abcDEF1234");
     expect(normalizeVerifiedPartifulUrl("https://evil.example/e/abcDEF1234")).toBeNull();
@@ -502,19 +660,37 @@ describe("external-recs: provider parsers and red-line filters", () => {
     );
     expect(partifulRes.candidates).toHaveLength(1);
 
-    const atsRes = await new PublicAtsJobsProvider([{ system: "greenhouse", slug: "harborlabs", companyName: "Harbor Labs" }]).fetchCandidates(
+    // PublicATS with curated startups + Ashby ?includeCompensation=true
+    expect(CURATED_STARTUP_ATS_BOARDS.length).toBeGreaterThanOrEqual(20);
+    const atsRes = await new PublicAtsJobsProvider([
+      { system: "greenhouse", slug: "harborlabs", companyName: "Harbor Labs" },
+      { system: "ashby", slug: "ramp", companyName: "Ramp" },
+    ]).fetchCandidates(
       { city: "nyc", domain: "business", kind: "ExtJobOrGig", publicTags: [], audienceCeiling: "AudienceAdult18", limit: 5 },
       ctx,
     );
-    expect(atsRes.candidates).toHaveLength(1);
+    expect(atsRes.candidates).toHaveLength(2);
     expect(atsRes.candidates[0]!.url).toBe("https://boards.greenhouse.io/harborlabs/jobs/901");
+    expect(atsRes.candidates[1]!.url).toBe("https://jobs.ashbyhq.com/ramp/ash-77");
+    expect(atsRes.candidates[1]!.summary).toContain("$210k - $250k + equity");
 
-    const apolloRes = await new ApolloOrgProvider().fetchCandidates(
-      { city: "nyc", domain: "business", kind: "ExtJobOrGig", publicTags: [], audienceCeiling: "AudienceAdult18", limit: 5 },
-      ctx,
+    // IndeedMcpJobsProvider Adzuna fallback
+    const adzunaRes = await new IndeedMcpJobsProvider().fetchCandidates(
+      { city: "nyc", domain: "business", kind: "ExtJobOrGig", publicTags: ["skill:operations"], audienceCeiling: "AudienceAdult18", limit: 5 },
+      { ...ctx, env: { ADZUNA_APP_ID: "app1", ADZUNA_APP_KEY: "key1" } },
     );
-    expect(apolloRes.candidates).toHaveLength(1);
-    expect(apolloRes.candidates[0]!.url).toBe("https://www.linkedin.com/company/harbor-labs");
+    expect(adzunaRes.ok).toBe(true);
+    expect(adzunaRes.candidates).toHaveLength(1);
+    expect(adzunaRes.candidates[0]!.url).toBe("https://www.adzuna.com/details/adz555");
+
+    // TaskRabbit + Thumbtack twin-configurable local gig provider
+    const localGigs = await new TaskRabbitThumbtackGigProvider().fetchCandidates(
+      { city: "nyc", domain: "business", kind: "ExtJobOrGig", publicTags: [], audienceCeiling: "AudienceAdult18", limit: 5 },
+      { ...ctx, env: { MARKETING_MOCK_BASE_URL: "http://127.0.0.1:4900" } },
+    );
+    expect(localGigs.ok).toBe(true);
+    expect(localGigs.candidates).toHaveLength(2);
+    expect(localGigs.candidates.every(c => validateExternalUrl(c.url) !== null)).toBe(true);
 
     const singlesRes = await new SinglesCuratedEventsProvider({ backingProviders: [new EventbriteEventsProvider()] }).fetchCandidates(
       { city: "chicago", domain: "dating", kind: "ExtDatingSingles", publicTags: [], audienceCeiling: "AudienceAdult18", limit: 5 },
@@ -630,7 +806,7 @@ describe("local exchange parser & marketing supply-gap bridge", () => {
     expect(validateExchangeTierEligibility("Q3HighSignal", { category: "housing", priceCents: 200_000 }, 2).allowed).toBe(true);
   });
 
-  test("marketing city-registry aligns with core externalSlugs and NullNetworkCoreBridge enforces k>=5 supply gap gates", async () => {
+  test("marketing city-registry aligns with core externalSlugs", async () => {
     const cities: City[] = ["nyc", "sf", "la", "chicago", "miami"];
     for (const code of cities) {
       const core = getCity(code);
@@ -642,7 +818,7 @@ describe("local exchange parser & marketing supply-gap bridge", () => {
     }
   });
 
-  test("Wave 5 security regressions: validateExternalUrl, venue contact leak, AMBER HITL fail-closed, redirect error, and streaming cap", async () => {
+  test("Wave 5 security regressions: validateExternalUrl path locking, venue contact leak, AMBER HITL fail-closed, redirect error, and streaming cap", async () => {
     expect(validateExternalUrl("https://evil.com@www.meetup.com/x")).toBeNull();
     expect(validateExternalUrl("https://user:pass@lu.ma/evt")).toBeNull();
     expect(validateExternalUrl("https://bit.ly/abc")).toBeNull();
@@ -651,6 +827,8 @@ describe("local exchange parser & marketing supply-gap bridge", () => {
     expect(validateExternalUrl("https://lu.ma/evt?email=bob@example.com")).toBeNull();
     expect(validateExternalUrl("https://lu.ma/evt?call=212-555-0199")).toBeNull();
     expect(validateExternalUrl("https://lu.ma/evt#2125550199")).toBeNull();
+    expect(validateExternalUrl("https://facebook.com/john.doe")).toBeNull();
+    expect(validateExternalUrl("https://www.facebook.com/marketplace/item/123")).toBe("https://www.facebook.com/marketplace/item/123");
     expect(validateExternalUrl("https://news.ycombinator.com/item?id=42001999")).toBe("https://news.ycombinator.com/item?id=42001999");
     expect(validateExternalUrl("https://newyork.craigslist.org/sub/d/sunny-sublet/900001.html")).toBe("https://newyork.craigslist.org/sub/d/sunny-sublet/900001.html");
 
@@ -672,17 +850,51 @@ describe("local exchange parser & marketing supply-gap bridge", () => {
     expect(venueLeak.ok).toBe(false);
     if (!venueLeak.ok) expect(venueLeak.reason).toBe("raw_contact_in_external_copy");
 
-    const seenInits: Array<RequestInit | undefined> = [];
-    const clRss = `<rdf:RDF><item><title><![CDATA[Commuter Bike $350]]></title><link>https://newyork.craigslist.org/brk/bik/d/bike/778899.html</link><description><![CDATA[Clean bike in Brooklyn.]]></description></item></rdf:RDF>`;
-    const fetchMock: ExternalRecFetchFn = async (_url, init) => {
-      seenInits.push(init);
-      return textResponse(clRss);
+    // AMBER public_syndicated_feed fail-closed without HITL approval
+    let amberCalls = 0;
+    const amberProvider: ExternalRecProvider = {
+      id: "craigslist" as ExternalRecProviderId,
+      supportedDomains: ["exchange"],
+      supportedKinds: ["ExtClassifiedExchange"],
+      allowsMinors: false,
+      pacing: {
+        complianceMode: "public_syndicated_feed",
+        cacheTtlMs: 3_600_000,
+        staleWhileRevalidateMs: 7_200_000,
+        providerLimitPerHour: 30,
+        cityLimitPerHour: 10,
+        burst: 2,
+        maxConcurrency: 1,
+        maxResponseBytes: 64_000,
+        timeoutMs: 3_000,
+      },
+      isConfigured: () => true,
+      fetchCandidates: async () => {
+        amberCalls += 1;
+        return {
+          ok: true,
+          provider: "craigslist",
+          status: 200,
+          candidates: [
+            {
+              id: "amber-bike-1",
+              provider: "craigslist",
+              kind: "ExtClassifiedExchange",
+              domain: "exchange",
+              category: "items",
+              title: "Commuter Bike $350",
+              summary: "Clean bike in Brooklyn.",
+              url: "https://newyork.craigslist.org/brk/bik/d/bike/778899.html",
+              priceCents: 35_000,
+            },
+          ],
+        };
+      },
     };
 
     const failClosedComposite = new CompositeExternalRecProvider({
       clock,
-      providers: [new CraigslistProvider()],
-      fetchImpl: fetchMock,
+      providers: [amberProvider],
       allowLiveNetwork: true,
     });
     const blockedAmber = await failClosedComposite.query({
@@ -696,12 +908,11 @@ describe("local exchange parser & marketing supply-gap bridge", () => {
     });
     expect(blockedAmber.items).toHaveLength(0);
     expect(blockedAmber.blockedReason).toBe("amber_hitl_approval_required");
-    expect(seenInits).toHaveLength(0);
+    expect(amberCalls).toBe(0);
 
     const optInComposite = new CompositeExternalRecProvider({
       clock,
-      providers: [new CraigslistProvider()],
-      fetchImpl: fetchMock,
+      providers: [amberProvider],
       allowLiveNetwork: true,
       env: { NETWORK_EXTERNAL_SYNDICATED_HITL_APPROVED: "1" },
     });
@@ -716,7 +927,7 @@ describe("local exchange parser & marketing supply-gap bridge", () => {
     });
     expect(allowedAmber.ok).toBe(true);
     expect(allowedAmber.items).toHaveLength(1);
-    expect(seenInits[0]?.redirect).toBe("error");
+    expect(amberCalls).toBe(1);
 
     const hnInits: Array<RequestInit | undefined> = [];
     const oversizedHn = await new HnHiringProvider().fetchCandidates(

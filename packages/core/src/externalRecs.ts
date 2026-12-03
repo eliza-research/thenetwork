@@ -54,11 +54,13 @@ export type ExternalRecProviderId =
   | "luma"
   | "eventbrite"
   | "partiful_member"
+  | "local_exchange_deeplink"
   | "craigslist"
-  | "linkedin_jobs"
   | "public_ats"
+  | "indeed_mcp"
+  | "adzuna"
   | "hn_hiring"
-  | "apollo_org"
+  | "taskrabbit_thumbtack"
   | "singles_curated"
   | "simulated";
 
@@ -226,26 +228,140 @@ export type ExternalScreenResult =
   | { readonly ok: true; readonly rec: ExternalRecommendation; readonly simHash: bigint }
   | { readonly ok: false; readonly stage: 1 | 2 | 3 | 4 | 5; readonly reason: string };
 
-const ALLOWED_EXTERNAL_HOSTS: readonly RegExp[] = [
-  /^(?:[a-z0-9-]+\.)?craigslist\.org$/i,
-  /^(?:www\.)?meetup\.com$/i,
-  /^(?:www\.)?lu\.ma$/i,
-  /^(?:www\.)?luma\.com$/i,
-  /^(?:www\.)?eventbrite\.com$/i,
-  /^(?:www\.)?partiful\.com$/i,
-  /^(?:www\.)?linkedin\.com$/i,
-  /^boards\.greenhouse\.io$/i,
-  /^jobs\.lever\.co$/i,
-  /^jobs\.ashbyhq\.com$/i,
-  /^news\.ycombinator\.com$/i,
-  /^data\.cityofnewyork\.us$/i,
-  /^www\.nycgovparks\.org$/i,
-  /^data\.sfgov\.org$/i,
-  /^data\.lacity\.org$/i,
-  /^data\.cityofchicago\.org$/i,
-  /^(?:www\.)?miamidade\.gov$/i,
-  /^example\.test$/i,
+export interface ExternalUrlRule {
+  readonly host: RegExp;
+  readonly pathPrefix?: RegExp;
+}
+
+export const ALLOWED_EXTERNAL_RULES: readonly ExternalUrlRule[] = [
+  // Local Exchange & Pareto Craigslist Alternatives (strictly path-locked)
+  {
+    host: /^(?:(?:www|m)\.)?facebook\.com$/i,
+    pathPrefix: /^\/marketplace(?:\/|$)/i,
+  },
+  {
+    host: /^(?:www\.)?streeteasy\.com$/i,
+    pathPrefix: /^\/(?:for-rent|rental|building|search)(?:\/|$)/i,
+  },
+  {
+    host: /^(?:www\.)?zillow\.com$/i,
+    pathPrefix: /^\/(?:homes|apartments|homedetails|b|rentals|new-york-ny|san-francisco-ca|los-angeles-ca|chicago-il|miami-fl)(?:\/|$)/i,
+  },
+  {
+    host: /^(?:www\.)?hotpads\.com$/i,
+    pathPrefix: /^\/[a-z0-9-]+(?:\/|$)/i,
+  },
+  {
+    host: /^(?:www\.)?spareroom\.com$/i,
+    pathPrefix: /^\/(?:rooms-for-rent|flatshare|roommate|newyork|sanfrancisco|losangeles|chicago|miami)(?:\/|$)/i,
+  },
+  {
+    host: /^(?:www\.)?offerup\.com$/i,
+    pathPrefix: /^\/(?:search|explore|item)(?:\/|$)/i,
+  },
+  {
+    host: /^(?:www\.)?peerspace\.com$/i,
+    pathPrefix: /^\/(?:s|pages\/listings|venues)(?:\/|$)/i,
+  },
+  {
+    host: /^(?:www\.)?taskrabbit\.com$/i,
+    pathPrefix: /^\/(?:services|m|locations)(?:\/|$)/i,
+  },
+  {
+    host: /^(?:www\.)?thumbtack\.com$/i,
+    pathPrefix: /^\/(?:k|ny|ca|il|fl|instant-results)(?:\/|$)/i,
+  },
+  {
+    host: /^(?:www\.)?leasebreak\.com$/i,
+    pathPrefix: /^\/(?:short-term-rental-details|listings|search)(?:\/|$)/i,
+  },
+  {
+    host: /^(?:www\.)?listingsproject\.com$/i,
+    pathPrefix: /^\/(?:real-estate|newsletter|listings)(?:\/|$)/i,
+  },
+  {
+    host: /^(?:www\.)?furnishedfinder\.com$/i,
+    pathPrefix: /^\/(?:housing|property)(?:\/|$)/i,
+  },
+  {
+    host: /^(?:[a-z0-9-]+\.)?craigslist\.org$/i,
+    pathPrefix: /^\/(?:search\/(?:apa|roo|sub|sss|zip|bik|fua|ela|bbb|ggg|cpg|crg|evg|jjj|sof|eve)(?:\/|$)|(?:[a-z]{3}\/)?(?:apa|roo|sub|sss|zip|bik|fua|ela|bbb|ggg|cpg|crg|evg|jjj|sof|eve)\/(?:d\/|[0-9]+\.html))/i,
+  },
+  // Events & Community (no user profile paths)
+  {
+    host: /^(?:www\.)?meetup\.com$/i,
+    pathPrefix: /^\/(?:find(?:\/|$)|(?!(?:members|pro|login|register)(?:\/|$))[a-z0-9_-]+\/events(?:\/|$))/i,
+  },
+  {
+    host: /^(?:www\.)?(?:lu\.ma|luma\.com)$/i,
+    pathPrefix: /^\/(?!(?:u|user|signin|login)(?:\/|$))[a-z0-9][a-z0-9_-]*(?:\/|$)/i,
+  },
+  {
+    host: /^(?:www\.)?eventbrite\.com$/i,
+    pathPrefix: /^\/(?:e|d|o)\/[a-z0-9_-]+/i,
+  },
+  {
+    host: /^(?:www\.)?partiful\.com$/i,
+    pathPrefix: /^\/e\/[a-z0-9_-]+(?:\/|$)/i,
+  },
+  // Jobs, Direct ATS, Agentic Job Boards & Cofounder Matching (no bare personal profiles)
+  {
+    host: /^(?:boards|job-boards)\.greenhouse\.io$/i,
+    pathPrefix: /^\/[a-z0-9_-]+\/jobs\/[a-z0-9_-]+/i,
+  },
+  {
+    host: /^jobs\.lever\.co$/i,
+    pathPrefix: /^\/[a-z0-9_-]+\/[a-z0-9_-]+/i,
+  },
+  {
+    host: /^jobs\.ashbyhq\.com$/i,
+    pathPrefix: /^\/[a-z0-9_-]+\/[a-z0-9_-]+/i,
+  },
+  {
+    host: /^(?:www\.)?indeed\.com$/i,
+    pathPrefix: /^\/(?:viewjob|rc\/clk|jobs|q-)/i,
+  },
+  {
+    host: /^(?:www\.)?adzuna\.com$/i,
+    pathPrefix: /^\/(?:details|land\/ad|jobs)\//i,
+  },
+  {
+    host: /^news\.ycombinator\.com$/i,
+    pathPrefix: /^\/item$/i,
+  },
+  {
+    host: /^(?:www\.)?workatastartup\.com$/i,
+    pathPrefix: /^\/(?:jobs|companies)\//i,
+  },
+  {
+    host: /^(?:www\.)?ycombinator\.com$/i,
+    pathPrefix: /^\/cofounder-matching(?:\/|$)/i,
+  },
+  {
+    host: /^(?:www\.)?linkedin\.com$/i,
+    pathPrefix: /^\/jobs\/view\/[a-z0-9_-]+(?:\/|$)/i,
+  },
+  // Venue Reservation Deep-Links Only (zero scraping)
+  {
+    host: /^(?:www\.)?resy\.com$/i,
+    pathPrefix: /^\/cities\/[a-z0-9-]+\/[a-z0-9_-]+/i,
+  },
+  {
+    host: /^(?:www\.)?opentable\.com$/i,
+    pathPrefix: /^\/(?:r|restaurant\/profile)\/[a-z0-9_-]+/i,
+  },
+  // Municipal Open Data (ONLY minor 13-17 external source)
+  { host: /^data\.cityofnewyork\.us$/i },
+  { host: /^www\.nycgovparks\.org$/i },
+  { host: /^data\.sfgov\.org$/i },
+  { host: /^data\.lacity\.org$/i },
+  { host: /^data\.cityofchicago\.org$/i },
+  { host: /^(?:www\.)?miamidade\.gov$/i },
+  // Hermetic Test Fixture Host
+  { host: /^example\.test$/i },
 ];
+
+export const ALLOWED_EXTERNAL_HOSTS: readonly RegExp[] = ALLOWED_EXTERNAL_RULES.map(r => r.host);
 
 const SHORTENER_HOSTS = new Set([
   "bit.ly", "tinyurl.com", "t.co", "goo.gl", "ow.ly", "rb.gy", "is.gd", "shorturl.at",
@@ -290,7 +406,11 @@ function checkExternalUrl(
   if (/^\d+\.\d+\.\d+\.\d+$/.test(host) || host.includes(":")) return { ok: false, reason: "ip_literal_url" };
   if (SHORTENER_HOSTS.has(host)) return { ok: false, reason: "url_shortener_blocked" };
   if (quarantinedDomains?.has(host)) return { ok: false, reason: "quarantined_domain" };
-  if (!ALLOWED_EXTERNAL_HOSTS.some(rx => rx.test(host))) return { ok: false, reason: "unallowlisted_host" };
+  const hostRules = ALLOWED_EXTERNAL_RULES.filter(rule => rule.host.test(host));
+  if (hostRules.length === 0) return { ok: false, reason: "unallowlisted_host" };
+  if (!hostRules.some(rule => !rule.pathPrefix || rule.pathPrefix.test(parsed.pathname))) {
+    return { ok: false, reason: "unallowlisted_path" };
+  }
 
   const tail = `${parsed.pathname}${parsed.search}${parsed.hash}`;
   if (tail.includes("@") || tail.includes("..")) return { ok: false, reason: "contact_smuggling_url" };

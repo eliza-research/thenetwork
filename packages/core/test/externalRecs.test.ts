@@ -2,11 +2,14 @@ import { describe, expect, test } from "vitest";
 import { SimClock } from "../src/clock.ts";
 import { CITIES } from "../src/cities.ts";
 import {
+  ALLOWED_EXTERNAL_HOSTS,
+  ALLOWED_EXTERNAL_RULES,
   buildSanitizedExternalQuery,
   externalAttributionLabel,
   externalRecAllowedForAge,
   externalRecAllowedInApp,
   screenExternalRecommendation,
+  validateExternalUrl,
   type RawExternalCandidate,
 } from "../src/externalRecs.ts";
 import { complianceTierOf } from "../src/pacing/compliance.ts";
@@ -93,13 +96,63 @@ describe("5-stage deterministic external recommendation safety screener", () => 
     vettedAllAges: true,
   };
 
-  test("Stage 1: rejects non-HTTPS, shorteners, unallowlisted hosts, quarantined IDs/domains, and raw contact info", () => {
+  test("Stage 1: rejects non-HTTPS, shorteners, unallowlisted hosts, bare social profile paths, quarantined IDs/domains, and raw contact info", () => {
     expect(screenExternalRecommendation({ ...baseCandidate, url: "http://www.nycgovparks.org/events/1" }, "nyc", clock)).toMatchObject({ ok: false, stage: 1, reason: "non_https_url" });
     expect(screenExternalRecommendation({ ...baseCandidate, url: "https://bit.ly/free-event" }, "nyc", clock)).toMatchObject({ ok: false, stage: 1, reason: "url_shortener_blocked" });
     expect(screenExternalRecommendation({ ...baseCandidate, url: "https://shady-random-site.biz/deal" }, "nyc", clock)).toMatchObject({ ok: false, stage: 1, reason: "unallowlisted_host" });
     expect(screenExternalRecommendation(baseCandidate, "nyc", clock, { quarantinedIds: new Set(["rec_parks_01"]) })).toMatchObject({ ok: false, stage: 1, reason: "quarantined_id" });
     expect(screenExternalRecommendation(baseCandidate, "nyc", clock, { quarantinedDomains: new Set(["www.nycgovparks.org"]) })).toMatchObject({ ok: false, stage: 1, reason: "quarantined_domain" });
     expect(screenExternalRecommendation({ ...baseCandidate, summary: "Text 212-555-0144 to RSVP now" }, "nyc", clock)).toMatchObject({ ok: false, stage: 1, reason: "raw_contact_in_external_copy" });
+
+    // Path-prefix contact-smuggling protection (bare social profiles MUST be rejected)
+    expect(ALLOWED_EXTERNAL_RULES.length).toBeGreaterThan(20);
+    expect(ALLOWED_EXTERNAL_HOSTS.length).toBe(ALLOWED_EXTERNAL_RULES.length);
+    const rejectedPaths = [
+      "https://facebook.com/john.doe",
+      "https://www.facebook.com/profile.php?id=abc",
+      "https://www.facebook.com/groups/nyc-sublets",
+      "https://www.linkedin.com/in/jane-doe",
+      "https://www.linkedin.com/company/acme-corp",
+      "https://lu.ma/u/someuser",
+      "https://www.meetup.com/members/12345",
+      "https://partiful.com/u/hostprofile",
+      "https://streeteasy.com/agent/broker-name",
+      "https://newyork.craigslist.org/cas/d/blocked/1.html",
+      "https://resy.com/account",
+    ];
+    for (const badUrl of rejectedPaths) {
+      expect(validateExternalUrl(badUrl)).toBeNull();
+      expect(screenExternalRecommendation({ ...baseCandidate, url: badUrl }, "nyc", clock)).toMatchObject({
+        ok: false,
+        stage: 1,
+        reason: "unallowlisted_path",
+      });
+    }
+
+    // Valid path-locked Pareto Tier-1/2 URLs MUST pass
+    const allowedUrls = [
+      "https://www.facebook.com/marketplace/item/123",
+      "https://www.facebook.com/marketplace/nyc/search/?query=bike",
+      "https://streeteasy.com/for-rent/nyc?sort_by=listed_desc",
+      "https://www.zillow.com/san-francisco-ca/rentals/",
+      "https://www.spareroom.com/rooms-for-rent/newyork",
+      "https://offerup.com/search?q=standing+desk",
+      "https://www.peerspace.com/s/?a=meeting&location=new-york-ny",
+      "https://www.taskrabbit.com/services/featured-tasks",
+      "https://www.thumbtack.com/k/handyman/near-me/",
+      "https://www.leasebreak.com/listings",
+      "https://www.listingsproject.com/real-estate/new-york-city",
+      "https://www.furnishedfinder.com/housing/us--ny--new-york",
+      "https://newyork.craigslist.org/search/apa",
+      "https://job-boards.greenhouse.io/anthropic/jobs/42001",
+      "https://jobs.ashbyhq.com/ramp/role-123",
+      "https://www.indeed.com/viewjob?jk=abc123def",
+      "https://resy.com/cities/ny/via-carota",
+      "https://www.opentable.com/r/balthazar-new-york",
+    ];
+    for (const goodUrl of allowedUrls) {
+      expect(validateExternalUrl(goodUrl)).toBe(goodUrl);
+    }
   });
 
   test("Stage 2: rejects prompt injection payloads", () => {

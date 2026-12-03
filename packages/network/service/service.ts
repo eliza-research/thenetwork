@@ -46,7 +46,7 @@ import { soloReplyReplayAllowed } from "../../core/src/generated/soloConcierge.t
 import { readSoloConciergePlan, soloConciergeReply, soloConciergeRequest, soloVenueFallbacks } from "./solo-concierge.ts";
 import { purgeExpiredVenueCache } from "../../platform/src/venue-store.ts";
 import { applyPeonGigSearchCommand, peonGigSearchCommand, purgePeonGigDrafts } from "./peon-gig-search.ts";
-import { canonicalExchangeRef, defaultExchangeTtlMs, EXCHANGE_REF_RE, parseExchangeCommand } from "../src/exchange.ts";
+import { canonicalExchangeRef, defaultExchangeTtlMs, EXCHANGE_REF_RE, parseExchangeCommand, resolveMemberExchangeTarget } from "../src/exchange.ts";
 import { createExchangeItem, getExchangeItemByRef, handleExchangeStaff, listMemberExchangeItems, purgeExpiredExchangeItems, renewExchangeItem, updateExchangeItemStatus, writeExchangeStaffAudit } from "./exchange-store.ts";
 import { ExternalFallbackOrchestrator, parseFallbackSmsCommand, purgeExpiredExternalRecCache } from "./fallback.ts";
 import type { ExternalFeedbackInput, PublicUpdate, SubmitProfileExtras } from "../../mcp/src/hooks.ts";
@@ -203,6 +203,54 @@ const conversationCities = (): readonly CityId[] => getCityIds();
 export { NetworkRuntime } from "./runtime.ts";
 type Row = Record<string, unknown>;
 const MAX_BODY_BYTES = 256 * 1024;
+
+export type MemberTagCommand =
+  | { readonly kind: "list" }
+  | { readonly kind: "cli"; readonly action: "add" | "remove"; readonly phrase: string }
+  | { readonly kind: "natural"; readonly add: readonly string[]; readonly remove: readonly string[] };
+
+const TAG_LIST_RE = /^(?:my|show|list)\s+(?:my\s+)?tags[.!?]*$/i;
+const TAG_CLI_RE = /^(add|remove)\s+tag\s+(.+?)[.!?]*$/i;
+const TAG_NATURAL_REMOVE_RE = /^(?:(?:i(?:'ve|\s+have)?\s+)?(?:stopped|quit|dropped)|(?:i(?:'m|\s+am)?\s+)?(?:no\s+longer\s+into|not\s+into)|drop|remove)\s+([a-z0-9][a-z0-9 '&/+.-]{1,36}?)(?:\s+(?:anymore|now|lately|from\s+my\s+(?:tags|interests|profile)))?$/i;
+const TAG_NATURAL_ADD_RE = /^(?:(?:i(?:'m|\s+am)?\s+)?(?:really\s+|super\s+|mostly\s+|now\s+)?(?:into|loving)|(?:i\s+)?(?:got\s+into|started)|add)\s+([a-z0-9][a-z0-9 '&/+.-]{1,36}?)(?:\s+(?:now|lately|to\s+my\s+(?:tags|interests|profile)))?$/i;
+
+export function parseMemberTagCommand(text: string): MemberTagCommand | undefined {
+  const raw = text.normalize("NFKC").trim().replace(/\s+/g, " ");
+  if (!raw || raw.length > 120) return undefined;
+  if (TAG_LIST_RE.test(raw)) return { kind: "list" };
+  const cli = TAG_CLI_RE.exec(raw);
+  if (cli) {
+    return { kind: "cli", action: cli[1]!.toLowerCase() as "add" | "remove", phrase: cli[2]!.trim() };
+  }
+  if (raw.includes("?")) return undefined;
+  const clauses = raw
+    .replace(/[.!]+$/, "")
+    .split(/\s*(?:,|;|\band\b|\bbut\b)\s*/i)
+    .map(c => c.trim())
+    .filter(Boolean);
+  if (clauses.length === 0 || clauses.length > 3) return undefined;
+  const add: string[] = [];
+  const remove: string[] = [];
+  for (const clause of clauses) {
+    const rem = TAG_NATURAL_REMOVE_RE.exec(clause);
+    if (rem) {
+      const phrase = rem[1]!.trim();
+      if (!canonicalizeTagInput(phrase)) return undefined;
+      remove.push(phrase);
+      continue;
+    }
+    const ins = TAG_NATURAL_ADD_RE.exec(clause);
+    if (ins) {
+      const phrase = ins[1]!.trim();
+      if (!canonicalizeTagInput(phrase)) return undefined;
+      add.push(phrase);
+      continue;
+    }
+    return undefined;
+  }
+  if (add.length === 0 && remove.length === 0) return undefined;
+  return { kind: "natural", add, remove };
+}
 
 export const CONTEXT_UNAVAILABLE_REPLY = "Sorry, I can't help with that right now. Please try again later.";
 const contextUnavailableReply = (id: string): CollectedReply => ({id: `sys:${id}:context`, body: CONTEXT_UNAVAILABLE_REPLY, kind: "reply"});
@@ -3316,6 +3364,12 @@ export class NetworkService implements RuntimeHost {
         };
         return reason;
       }
+      if (commandText && signedDirect) {
+        const probeAt = n.openProbeAt(memberId);
+        if (probeAt !== undefined) {
+          this.fallback.invalidateOnNewerMemberProbe(rt.app.id, memberId, probeAt);
+        }
+      }
       const fallbackCmd = commandText && signedDirect && this.fallback.hasActiveSession(rt.app.id, memberId)
         ? parseFallbackSmsCommand(ev.text)
         : undefined;
@@ -3339,10 +3393,8 @@ export class NetworkService implements RuntimeHost {
         };
         return "external_fallback" as const;
       }
-      const tagCmdMatch = commandText && signedDirect
-        ? /^(?:(my|show|list)\s+(?:my\s+)?tags|(add|remove)\s+tag\s+(.+))[.!?]*$/i.exec(ev.text.trim())
-        : null;
-      if (tagCmdMatch && signedDirect && rt.signedMemberTurn(memberId, rowId)) {
+      const tagCmd = commandText && signedDirect ? parseMemberTagCommand(ev.text) : undefined;
+      if (tagCmd && signedDirect && rt.signedMemberTurn(memberId, rowId)) {
         rt.unit.memberCommand = async tx => {
           const accounts = this.accountsFor(tx);
           const owner = { app: rt.app, memberId, e164: signedDirect.from };
@@ -3353,21 +3405,19 @@ export class NetworkService implements RuntimeHost {
           const lane: TagLaneContext = rt.app.id === "slop" ? "Date" : rt.app.id === "peon" ? "Hire" : "Friend";
           const nowDate = new Date(this.clock.now());
           let body: string;
-          if (tagCmdMatch[1]) {
+          if (tagCmd.kind === "list") {
             const rows = await tx<{ tag_id: string }[]>`select tag_id from network.entity_tags
               where app_id = ${rt.app.id} and member_id = ${memberId} and entity_type = 'member' and privacy_scope <> 'agent_private'
               order by tag_id limit 25`;
             body = rows.length
-              ? `Your tags: ${rows.map(r => TAG_BY_ID.get(r.tag_id)?.label ?? r.tag_id).join(", ")}. Reply "add tag <name>" or "remove tag <name>" to update.`
-              : 'You have no saved tags yet. Reply "add tag <name>" to add one.';
-          } else {
-            const action = tagCmdMatch[2]!.toLowerCase();
-            const phrase = tagCmdMatch[3]!.trim();
-            const resolved = canonicalizeTagInput(phrase);
+              ? `Your tags: ${rows.map(r => TAG_BY_ID.get(r.tag_id)?.label ?? r.tag_id).join(", ")}. Reply naturally (e.g. "stopped climbing, into running") or "add tag <name>" / "remove tag <name>".`
+              : 'You have no saved tags yet. Tell me what you are into or reply "add tag <name>".';
+          } else if (tagCmd.kind === "cli") {
+            const resolved = canonicalizeTagInput(tagCmd.phrase);
             const node = resolved ? TAG_BY_ID.get(resolved.tagId) : undefined;
             if (!node) {
-              body = `I didn't recognize the tag "${phrase.slice(0, 40)}".`;
-            } else if (action === "remove") {
+              body = `I didn't recognize the tag "${tagCmd.phrase.slice(0, 40)}".`;
+            } else if (tagCmd.action === "remove") {
               await tx`delete from network.entity_tags
                 where app_id = ${rt.app.id} and member_id = ${memberId} and entity_type = 'member' and tag_id = ${node.id}`;
               body = `Removed tag: ${node.label}.`;
@@ -3383,6 +3433,41 @@ export class NetworkService implements RuntimeHost {
                   confirmed_by_member = true, provenance = 'explicit_user', confidence_pm = 1000, updated_at = excluded.updated_at`;
               body = `Added tag: ${node.label}.`;
             }
+          } else {
+            const removedLabels: string[] = [];
+            const addedLabels: string[] = [];
+            let blockedMsg: string | undefined;
+            for (const phrase of tagCmd.remove) {
+              const resolved = canonicalizeTagInput(phrase);
+              const node = resolved ? TAG_BY_ID.get(resolved.tagId) : undefined;
+              if (!node) continue;
+              await tx`delete from network.entity_tags
+                where app_id = ${rt.app.id} and member_id = ${memberId} and entity_type = 'member' and tag_id = ${node.id}`;
+              removedLabels.push(node.label);
+            }
+            for (const phrase of tagCmd.add) {
+              const resolved = canonicalizeTagInput(phrase);
+              const node = resolved ? TAG_BY_ID.get(resolved.tagId) : undefined;
+              if (!node) continue;
+              if (!isTagAllowedInContext(node.id, lane, "soft", "explicit_user", minor, false)) {
+                blockedMsg = minor
+                  ? "That tag isn't available for teen accounts."
+                  : "That tag isn't available in this lane.";
+                continue;
+              }
+              await tx`insert into network.entity_tags
+                  (app_id, member_id, entity_type, entity_id, tag_id, facet, polarity, filter_mode, privacy_scope, provenance, confidence_pm, confirmed_by_member, created_at, updated_at)
+                values (${rt.app.id}, ${memberId}, 'member', ${memberId}, ${node.id}, ${node.facet}, 'has', 'soft', ${privacyScopeForTag(node.id)}, 'explicit_user', 1000, true, ${nowDate}, ${nowDate})
+                on conflict (app_id, entity_type, entity_id, tag_id, polarity) do update set
+                  confirmed_by_member = true, provenance = 'explicit_user', confidence_pm = 1000, updated_at = excluded.updated_at`;
+              addedLabels.push(node.label);
+            }
+            const parts: string[] = [];
+            if (removedLabels.length) parts.push(`removed ${removedLabels.join(", ")}`);
+            if (addedLabels.length) parts.push(`added ${addedLabels.join(", ")}`);
+            body = parts.length
+              ? `Updated your tags: ${parts.join("; ")}.${blockedMsg ? ` ${blockedMsg}` : ""}`
+              : blockedMsg ?? "I didn't find a tag to update.";
           }
           rt.unit.inbound = inbound;
           rt.collectedMemberReply(memberId, `sys:${rowId}`, body, "member_tags");
@@ -3557,28 +3642,52 @@ export class NetworkService implements RuntimeHost {
               if (!items.length) {
                 body = "You have no active local exchange listings.";
               } else {
-                const lines = items.slice(0, 10).map(item => {
+                const lines = items.slice(0, 10).map((item, idx) => {
                   publicLinks.push(item.ref);
-                  return `${item.ref} (${item.status}) — ${item.title}`;
+                  return `${idx + 1}. ${item.ref} (${item.status}) — ${item.title}`;
                 });
-                body = `Your local exchange listings:\n${lines.join("\n")}\nReply "pause <REF>", "resume <REF>", "close <REF>", or "keep <REF>".`;
+                body = `Your local exchange listings:\n${lines.join("\n")}\nReply "pause 1", "close <title> listing", or "keep <REF>".`;
               }
-            } else if (cmd.kind === "pause" || cmd.kind === "resume" || cmd.kind === "close") {
-              const nextStatus = cmd.kind === "pause" ? "paused" : cmd.kind === "resume" ? "active" : "closed";
-              const res = await updateExchangeItemStatus(tx, cmd.ref, memberId, nextStatus, now);
-              if (res.ok) {
-                publicLinks.push(res.item.ref);
-                body = `Updated ${res.item.ref} (${res.item.title}) to ${res.item.status}.`;
-              } else {
-                body = `I couldn't update that listing (${res.reason}).`;
+            } else if (cmd.kind === "pause" || cmd.kind === "resume" || cmd.kind === "close" || cmd.kind === "keep") {
+              let targetRef = cmd.ref;
+              if (!targetRef) {
+                const items = await listMemberExchangeItems(tx, memberId, false);
+                const resolved = resolveMemberExchangeTarget(items.slice(0, 10), cmd);
+                if (!resolved.ok) {
+                  if (resolved.reason === "ambiguous" && resolved.matches?.length) {
+                    const opts = resolved.matches.slice(0, 4).map(m => {
+                      publicLinks.push(m.ref);
+                      return `${m.ref} (${m.title})`;
+                    });
+                    body = `Multiple listings match — reply with the ref: ${opts.join(", ")}.`;
+                  } else {
+                    body = items.length
+                      ? 'I couldn\'t match that listing. Reply "my listings" to see your numbered refs.'
+                      : "You have no active local exchange listings.";
+                  }
+                } else {
+                  targetRef = resolved.item.ref;
+                }
               }
-            } else if (cmd.kind === "keep") {
-              const res = await renewExchangeItem(tx, cmd.ref, memberId, now);
-              if (res.ok) {
-                publicLinks.push(res.item.ref);
-                body = `Renewed ${res.item.ref} (${res.item.title}).`;
-              } else {
-                body = `I couldn't renew that listing (${res.reason}).`;
+              if (targetRef) {
+                if (cmd.kind === "keep") {
+                  const res = await renewExchangeItem(tx, targetRef, memberId, now);
+                  if (res.ok) {
+                    publicLinks.push(res.item.ref);
+                    body = `Renewed ${res.item.ref} (${res.item.title}).`;
+                  } else {
+                    body = `I couldn't renew that listing (${res.reason}).`;
+                  }
+                } else {
+                  const nextStatus = cmd.kind === "pause" ? "paused" : cmd.kind === "resume" ? "active" : "closed";
+                  const res = await updateExchangeItemStatus(tx, targetRef, memberId, nextStatus, now);
+                  if (res.ok) {
+                    publicLinks.push(res.item.ref);
+                    body = `Updated ${res.item.ref} (${res.item.title}) to ${res.item.status}.`;
+                  } else {
+                    body = `I couldn't update that listing (${res.reason}).`;
+                  }
+                }
               }
             } else if (cmd.kind === "create") {
               const created = await createExchangeItem(tx, {

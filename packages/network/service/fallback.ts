@@ -8,6 +8,7 @@ import {
   externalFallbackTriggered,
   externalRecAllowedForAge,
   externalRecAllowedInApp,
+  HOUR,
   type AppId,
   type City,
   type Clock,
@@ -132,6 +133,154 @@ export interface SupplyGapPocketSignal {
   readonly observedAt: number;
 }
 
+export const FALLBACK_SMS_SESSION_TTL_MS = 2 * HOUR;
+
+export interface WarmExternalEventPeerGroup {
+  readonly appId: AppId;
+  readonly city: City;
+  readonly recId: string;
+  readonly provider: ExternalRecProviderId;
+  readonly domain: ExternalRecDomain;
+  readonly tags: readonly string[];
+  readonly memberIds: readonly MemberId[];
+  readonly latestAt: number;
+}
+
+export interface ExternalFeedbackPeerRow {
+  readonly appId: AppId;
+  readonly memberId: MemberId;
+  readonly memberAge: number;
+  readonly recId: string;
+  readonly provider: ExternalRecProviderId;
+  readonly domain: ExternalRecDomain;
+  readonly city: City;
+  readonly tags: readonly string[];
+  readonly action: ExternalRecAction;
+  readonly createdAt: number;
+}
+
+const WARM_POSITIVE_ACTIONS = new Set<ExternalRecAction>(["saved", "liked", "went"]);
+
+export function groupWarmSharedExternalEventPeers(
+  rows: readonly ExternalFeedbackPeerRow[],
+  opts: {
+    readonly appId: AppId;
+    readonly city: City;
+    readonly now: number;
+    readonly windowMs?: number;
+    readonly minPeers?: number;
+  },
+): WarmExternalEventPeerGroup[] {
+  const windowMs = opts.windowMs ?? 7 * DAY;
+  const minPeers = Math.max(2, opts.minPeers ?? 2);
+  const cutoff = opts.now - windowMs;
+  const byRec = new Map<string, {
+    provider: ExternalRecProviderId;
+    domain: ExternalRecDomain;
+    tags: Set<string>;
+    members: Set<MemberId>;
+    latestAt: number;
+  }>();
+  for (const r of rows) {
+    if (r.appId !== opts.appId || r.city !== opts.city) continue;
+    if (!canBeMatched(r.memberAge)) continue;
+    if (!WARM_POSITIVE_ACTIONS.has(r.action)) continue;
+    if (r.createdAt < cutoff || r.createdAt > opts.now) continue;
+    let bucket = byRec.get(r.recId);
+    if (!bucket) {
+      bucket = {
+        provider: r.provider,
+        domain: r.domain,
+        tags: new Set<string>(),
+        members: new Set<MemberId>(),
+        latestAt: r.createdAt,
+      };
+      byRec.set(r.recId, bucket);
+    }
+    bucket.members.add(r.memberId);
+    for (const t of r.tags) if (t) bucket.tags.add(t);
+    if (r.createdAt > bucket.latestAt) bucket.latestAt = r.createdAt;
+  }
+  const out: WarmExternalEventPeerGroup[] = [];
+  for (const [recId, b] of byRec) {
+    if (b.members.size < minPeers) continue;
+    out.push({
+      appId: opts.appId,
+      city: opts.city,
+      recId,
+      provider: b.provider,
+      domain: b.domain,
+      tags: [...b.tags].sort(),
+      memberIds: [...b.members].sort(),
+      latestAt: b.latestAt,
+    });
+  }
+  return out.sort((a, b) => b.latestAt - a.latestAt || a.recId.localeCompare(b.recId));
+}
+
+export async function findWarmSharedExternalEventPeers(
+  tx: SQL | null,
+  opts: {
+    readonly appId: AppId;
+    readonly city: City;
+    readonly now: number;
+    readonly windowMs?: number;
+    readonly minPeers?: number;
+  },
+): Promise<WarmExternalEventPeerGroup[]> {
+  if (!tx) return [];
+  const windowMs = opts.windowMs ?? 7 * DAY;
+  const cutoff = new Date(opts.now - windowMs);
+  try {
+    const dbRows = await tx<{
+      member_id: string;
+      age: number | null;
+      rec_id: string;
+      provider: ExternalRecProviderId;
+      domain: ExternalRecDomain;
+      city: City;
+      tags: string[] | null;
+      action: ExternalRecAction;
+      created_at: Date | string;
+    }[]>`
+      select
+        f.member_id,
+        m.age,
+        f.rec_id,
+        f.provider,
+        f.domain,
+        f.city,
+        f.tags,
+        f.action,
+        f.created_at
+      from network.external_rec_feedback f
+      join network.members m on m.app_id = f.app_id and m.id = f.member_id
+      where f.app_id = ${opts.appId}
+        and f.city = ${opts.city}
+        and f.action in ('saved', 'liked', 'went')
+        and f.created_at >= ${cutoff}
+        and m.age >= 18`;
+    const rows: ExternalFeedbackPeerRow[] = dbRows
+      .filter(r => typeof r.age === "number" && canBeMatched(r.age))
+      .map(r => ({
+        appId: opts.appId,
+        memberId: r.member_id as MemberId,
+        memberAge: Number(r.age),
+        recId: r.rec_id,
+        provider: r.provider,
+        domain: r.domain,
+        city: r.city,
+        tags: Array.isArray(r.tags) ? r.tags : [],
+        action: r.action,
+        createdAt: r.created_at instanceof Date ? r.created_at.getTime() : Date.parse(String(r.created_at)),
+      }));
+    return groupWarmSharedExternalEventPeers(rows, opts);
+  } catch (err) {
+    if (isMissingRelation(err)) return [];
+    throw err;
+  }
+}
+
 export type FallbackSmsCommand =
   | { readonly kind: "more" }
   | { readonly kind: "skip" }
@@ -140,7 +289,7 @@ export type FallbackSmsCommand =
 
 const MORE_CMD_RE = /^\s*(?:more|show\s+more|more\s+ideas|next)\s*[.!?]*\s*$/i;
 const SKIP_CMD_RE = /^\s*(?:skip|pass|not\s+interested)\s*[.!?]*\s*$/i;
-const SAVE_CMD_RE = /^\s*(?:save|bookmark|like)\s+#?(\d{1,2})\s*[.!?]*\s*$/i;
+const SAVE_CMD_RE = /^\s*(?:save|bookmark|like|going\s+to|interested\s+in)\s+#?(\d{1,2})\s*[.!?]*\s*$/i;
 const REPORT_CMD_RE = /^\s*(?:report|flag|scam)\s+#?(\d{1,2})\s*[.!?]*\s*$/i;
 
 export function parseFallbackSmsCommand(text: string): FallbackSmsCommand | undefined {
@@ -244,13 +393,40 @@ export class ExternalFallbackOrchestrator {
     return `${appId}:${memberId}`;
   }
 
-  hasActiveSession(appId: AppId, memberId: MemberId, maxAgeMs = 24 * 3_600_000): boolean {
-    const s = this.sessions.get(this.sessionKey(appId, memberId));
-    return !!s && this.clock.now() - s.updatedAt <= maxAgeMs && s.lastShown.length > 0;
+  hasActiveSession(appId: AppId, memberId: MemberId, maxAgeMs = FALLBACK_SMS_SESSION_TTL_MS): boolean {
+    const key = this.sessionKey(appId, memberId);
+    const s = this.sessions.get(key);
+    if (!s || s.lastShown.length === 0) return false;
+    const age = this.clock.now() - s.updatedAt;
+    if (age < 0 || age > maxAgeMs) {
+      this.sessions.delete(key);
+      return false;
+    }
+    return true;
+  }
+
+  invalidateOnNewerMemberProbe(appId: AppId, memberId: MemberId, probeSentAt: number): void {
+    const key = this.sessionKey(appId, memberId);
+    const s = this.sessions.get(key);
+    if (s && probeSentAt >= s.updatedAt) {
+      this.sessions.delete(key);
+    }
   }
 
   clearMemberSession(appId: AppId, memberId: MemberId): void {
     this.sessions.delete(this.sessionKey(appId, memberId));
+  }
+
+  async findWarmSharedExternalEventPeers(
+    tx: SQL | null,
+    opts: {
+      readonly appId: AppId;
+      readonly city: City;
+      readonly windowMs?: number;
+      readonly minPeers?: number;
+    },
+  ): Promise<WarmExternalEventPeerGroup[]> {
+    return findWarmSharedExternalEventPeers(tx, { ...opts, now: this.clock.now() });
   }
 
   shouldTrigger(input: ExternalFallbackTriggerInput): boolean {
@@ -545,6 +721,7 @@ export class ExternalFallbackOrchestrator {
       readonly command: FallbackSmsCommand;
     },
   ): Promise<{ readonly body: string; readonly publicLinks: readonly string[] } | undefined> {
+    if (!this.hasActiveSession(opts.appId, opts.memberId)) return undefined;
     const session = this.sessions.get(this.sessionKey(opts.appId, opts.memberId));
     if (!session || session.lastShown.length === 0) return undefined;
     const now = this.clock.now();

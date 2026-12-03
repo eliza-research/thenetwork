@@ -105,7 +105,21 @@ const CATEGORY_HINTS: readonly [RegExp, GigCategory][] = [
   [/\b(?:illustrat(?:or|ion)|graphic\s+design|mural|music(?:ian)?|band|creative|stylist|floral)\b/i, "creative"],
 ];
 
-const START_GIG = /^\s*(?:post(?:ing)?\s+(?:a\s+)?(?:new\s+)?gig\b|new\s+gig\b|gig\s+post(?:ing)?\s*:|need\s+(?:a|an|\d+)\s+(?:freelance\s+)?(?:photographer|videographer|mover|movers|bartender|tutor|designer|developer|handyman|dj|event\s+staff|assistant)\b|hiring\s+(?:a\s+)?freelance\b)/i;
+const SKILL_HINTS: readonly [RegExp, string][] = [
+  [/\breact\b/i, "react"],
+  [/\btypescript\b/i, "typescript"],
+  [/\bpython\b/i, "python"],
+  [/\bfigma\b/i, "figma"],
+  [/\bshopify\b/i, "shopify"],
+  [/\bphoto(?:graph(?:er|y))?\b/i, "photography"],
+  [/\bvideo(?:graph(?:er|y))?\b/i, "videography"],
+  [/\bbartend(?:er|ing)?\b/i, "bartending"],
+  [/\btutor(?:ing)?\b/i, "tutoring"],
+  [/\bcopywrit(?:er|ing)\b/i, "copywriting"],
+  [/\bdesign(?:er)?\b/i, "design"],
+];
+
+const START_GIG = /^\s*(?:post(?:ing)?\s+(?:a\s+)?(?:new\s+)?gig\b|new\s+gig\b|gig\s+post(?:ing)?\s*:|(?:need|looking\s+for|seeking)\s+(?:a|an|\d+)\s+(?:freelance\s+)?(?:photographer|videographer|mover|movers|bartender|tutor|designer|developer|handyman|dj|event\s+staff|assistant)\b|hiring\s+(?:a\s+)?freelance\b)/i;
 const CLOSE_GIG = /^\s*(?:close|take\s+down|remove|cancel)\s+(?:my|our|the)\s+(.*?)\bgig(?:\s+post(?:ing)?)?\b/i;
 
 export function isGigCommand(body: string): boolean {
@@ -168,7 +182,13 @@ export function parseGigPosting(body: string): GigPostingDraft {
   else if (/\b(?:this\s+week|this\s+weekend|saturday|sunday)\b/i.test(t)) d.turnaround = "this_week";
   else if (/\bflexible\b/i.test(t)) d.turnaround = "flexible";
 
-  const titleHit = /(?:post(?:ing)?\s+(?:a\s+)?(?:new\s+)?gig(?:\s+for)?|gig(?:\s+post(?:ing)?)?\s*:|need\s+(?:a|an|\d+)\s+|hiring\s+(?:a\s+)?freelance\s+)([a-z][a-z0-9 /&+.-]{1,48}?)(?=\s*(?:[,.;(]|$)|\s+(?:in|at|near|on|for|paying|remote|hybrid|on-?site|in[- ]person|today|tomorrow|this)\b|\$)/i.exec(t);
+  const skills: string[] = [];
+  for (const [rx, sk] of SKILL_HINTS) {
+    if (rx.test(t) && !skills.includes(sk)) skills.push(sk);
+  }
+  if (skills.length) d.skills = skills;
+
+  const titleHit = /(?:post(?:ing)?\s+(?:a\s+)?(?:new\s+)?gig(?:\s+for)?|gig(?:\s+post(?:ing)?)?\s*:|(?:need|looking\s+for|seeking)\s+(?:a|an|\d+)\s+|hiring\s+(?:a\s+)?freelance\s+)([a-z][a-z0-9 /&+.-]{1,48}?)(?=\s*(?:[,.;(]|$)|\s+(?:in|at|near|on|for|paying|remote|hybrid|on-?site|in[- ]person|today|tomorrow|this)\b|\$)/i.exec(t);
   if (titleHit) {
     const raw = titleHit[1]!.trim();
     if (raw.length >= 2) d.title = raw.toLowerCase();

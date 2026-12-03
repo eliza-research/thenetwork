@@ -85,6 +85,45 @@ import {
 export const MAX_SUGGESTION_PIVOTS = maxSuggestionPivots;
 export const defaultLocalSufficiencyThreshold = 10;
 
+declare module "./types.ts" {
+  interface VenueRecord {
+    /** Apache 2.0 Foursquare OS Places ID (permanently cacheable with zero ToS restrictions). */
+    fsqPlaceId?: string;
+    /** Validated Resy booking slug (city/venue or venue slug) for deep-links only (never scraped). */
+    resySlug?: string;
+    /** Validated OpenTable restaurant slug for deep-links only (never scraped). */
+    openTableSlug?: string;
+  }
+}
+
+export interface VenueExternalMetadata {
+  fsqPlaceId?: string;
+  googlePlaceId?: string;
+  resySlug?: string;
+  openTableSlug?: string;
+}
+
+/** Read structured external/open-source venue metadata without mutating the record. */
+export function readVenueExternalMetadata(venue: VenueRecord): VenueExternalMetadata {
+  const meta: VenueExternalMetadata = {};
+  if (venue.fsqPlaceId?.trim()) meta.fsqPlaceId = venue.fsqPlaceId.trim();
+  if (venue.googlePlaceId?.trim()) meta.googlePlaceId = venue.googlePlaceId.trim();
+  if (venue.resySlug?.trim()) meta.resySlug = venue.resySlug.trim();
+  if (venue.openTableSlug?.trim()) meta.openTableSlug = venue.openTableSlug.trim();
+  return meta;
+}
+
+/** Attach validated external venue metadata fields onto a venue record copy. */
+export function attachVenueExternalMetadata(venue: VenueRecord, meta: VenueExternalMetadata): VenueRecord {
+  return {
+    ...venue,
+    ...(meta.fsqPlaceId !== undefined ? { fsqPlaceId: meta.fsqPlaceId.trim() || undefined } : {}),
+    ...(meta.googlePlaceId !== undefined ? { googlePlaceId: meta.googlePlaceId.trim() || undefined } : {}),
+    ...(meta.resySlug !== undefined ? { resySlug: meta.resySlug.trim() || undefined } : {}),
+    ...(meta.openTableSlug !== undefined ? { openTableSlug: meta.openTableSlug.trim() || undefined } : {}),
+  };
+}
+
 export interface WorkIntroChannelInput {
   candAge: number;
   mgrAge: number;

@@ -136,10 +136,46 @@ export interface ParsedExchangeDraft {
   readonly ttlMs: number;
 }
 
+export type ExchangeLifecycleAction = "pause" | "resume" | "close" | "keep";
+
 export type ExchangeCommand =
   | { readonly kind: "list_mine" }
-  | { readonly kind: "pause" | "resume" | "close" | "keep"; readonly ref: string }
+  | {
+      readonly kind: ExchangeLifecycleAction;
+      readonly ref?: string;
+      readonly index?: number;
+      readonly query?: string;
+    }
   | { readonly kind: "create"; readonly draft: ParsedExchangeDraft };
+
+export type ExchangeTargetResolution<T extends Pick<ExchangeItem, "ref" | "title" | "subCategory">> =
+  | { readonly ok: true; readonly item: T }
+  | { readonly ok: false; readonly reason: "not_found" | "ambiguous"; readonly matches?: readonly T[] };
+
+export function resolveMemberExchangeTarget<T extends Pick<ExchangeItem, "ref" | "title" | "subCategory">>(
+  items: readonly T[],
+  cmd: { readonly ref?: string; readonly index?: number; readonly query?: string },
+): ExchangeTargetResolution<T> {
+  if (cmd.ref) {
+    const exact = items.find(i => i.ref === cmd.ref);
+    return exact ? { ok: true, item: exact } : { ok: false, reason: "not_found" };
+  }
+  if (cmd.index !== undefined) {
+    const picked = items[cmd.index - 1];
+    return picked ? { ok: true, item: picked } : { ok: false, reason: "not_found" };
+  }
+  const q = cmd.query?.trim().toLowerCase() ?? "";
+  if (!q) return { ok: false, reason: "not_found" };
+  const tokens = q.split(/\s+/).filter(t => t.length >= 2);
+  if (!tokens.length) return { ok: false, reason: "not_found" };
+  const matches = items.filter(item => {
+    const hay = `${item.title} ${item.subCategory.replace(/_/g, " ")}`.toLowerCase();
+    return tokens.every(tok => hay.includes(tok));
+  });
+  if (matches.length === 1) return { ok: true, item: matches[0]! };
+  if (matches.length > 1) return { ok: false, reason: "ambiguous", matches };
+  return { ok: false, reason: "not_found" };
+}
 
 export interface ExchangeSafetyEvent {
   readonly eventType: "safety:discriminatory_request" | "safety:exchange_contraband" | "safety:exchange_boundary_refused";
@@ -286,8 +322,15 @@ export function parseExchangeCommand(text: string, ctx: ExchangeParseContext): E
     return { kind: "command", command: { kind: "list_mine" } };
   }
 
-  const lifecycle = /^(pause|resume|close|keep)\s+(?:listing\s+)?(EX-[A-Pa-p]{12})[.!?]?$/i.exec(raw);
-  if (lifecycle) {
+  const lifecycle = /^(pause|resume|unpause|close|take\s+down|remove|keep|renew)\s+(?:(?:my|the)\s+)?(?:listing\s+)?(EX-[A-Pa-p]{12})[.!?]?$/i.exec(raw);
+  const normalizeAction = (verb: string): ExchangeLifecycleAction => {
+    const v = verb.toLowerCase().replace(/\s+/g, " ");
+    if (v === "unpause") return "resume";
+    if (v === "take down" || v === "remove") return "close";
+    if (v === "renew") return "keep";
+    return v as ExchangeLifecycleAction;
+  };
+  const guardLifecycle = (): ExchangeParseResult | null => {
     if (!exchangeCommandAllowed(ctx.source)) {
       return {
         kind: "refused",
@@ -302,10 +345,35 @@ export function parseExchangeCommand(text: string, ctx: ExchangeParseContext): E
         message: "Local exchange and rentals are for adults 18+. I can still help you find all-ages public events, classes, or group activities.",
       };
     }
-    const action = lifecycle[1]!.toLowerCase() as "pause" | "resume" | "close" | "keep";
+    return null;
+  };
+  if (lifecycle) {
+    const denied = guardLifecycle();
+    if (denied) return denied;
+    const action = normalizeAction(lifecycle[1]!);
     const ref = canonicalExchangeRef(lifecycle[2]!);
     if (!ref) return { kind: "none" };
     return { kind: "command", command: { kind: action, ref } };
+  }
+
+  const indexLifecycle = /^(pause|resume|unpause|close|take\s+down|remove|keep|renew)\s+(?:(?:my|the)\s+)?(?:listing\s+)?#?(\d{1,2})[.!?]?$/i.exec(raw);
+  if (indexLifecycle) {
+    const idx = Number(indexLifecycle[2]);
+    if (Number.isInteger(idx) && idx >= 1 && idx <= 20) {
+      const denied = guardLifecycle();
+      if (denied) return denied;
+      return { kind: "command", command: { kind: normalizeAction(indexLifecycle[1]!), index: idx } };
+    }
+  }
+
+  const naturalLifecycle = /^(pause|resume|unpause|close|take\s+down|remove|keep|renew)\s+(?:(?:my|the)\s+)?([a-z0-9][a-z0-9 '&/-]{1,40}?)\s+(?:listing|post)[.!?]?$/i.exec(raw);
+  if (naturalLifecycle) {
+    const query = naturalLifecycle[2]!.trim();
+    if (query.length >= 2) {
+      const denied = guardLifecycle();
+      if (denied) return denied;
+      return { kind: "command", command: { kind: normalizeAction(naturalLifecycle[1]!), query } };
+    }
   }
 
   const boundary = checkChildcareOrRideshareBoundary(raw, ctx.defaultCity);
