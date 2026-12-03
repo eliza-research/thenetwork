@@ -210,10 +210,11 @@ describe.skipIf(!pgAvailable)("spec/teenIntroSwitch.md and spec/friendIntroAge.m
   beforeAll(startTeenFixture, T);
   afterAll(closeTeenFixture, T);
 
-  test.each([
-    { result: "books after both signed assents and relays only before staff stop", blockPeer: false, firstName: "Tess", peerName: "Uma" },
-    { result: "closes on an explicit block before contacting the peer", blockPeer: true, firstName: "Pia", peerName: "Vera" },
-  ])("two birth-date joins get the strict Friends introduction and it $result", async ({ blockPeer, firstName, peerName }) => {
+  const scenarios = [
+    { title: "signed Friends books after both signed assents and relays only before staff stop", blockPeer: false, firstName: "Tess", peerName: "Uma" },
+    { title: "signed Friends closes on an explicit block before contacting the peer", blockPeer: true, firstName: "Pia", peerName: "Vera" },
+  ];
+  for (const { title, blockPeer, firstName, peerName } of scenarios) test(title, async () => {
     if (blockPeer) {
       st.clock.set(Date.UTC(2026, 9, 9, 13));
       expect((await st.staff("/apps/friends/matching", { on: false })).status).toBe(200);
