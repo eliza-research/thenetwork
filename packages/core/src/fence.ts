@@ -17,8 +17,11 @@ function nonceOf(text: string): string {
   return a.toString(16).padStart(8, "0") + b.toString(16).padStart(8, "0");
 }
 
-/** Break up "<<<" and ">>>" so the text cannot contain a fence marker. */
-const defang = (text: string) => text.replace(/<{3,}/g, m => m.split("").join(" ")).replace(/>{3,}/g, m => m.split("").join(" "));
+/** Break up "<<<" and ">>>" (including fullwidth lookalikes and zero-width-separated runs) so text cannot forge a fence marker. */
+const defang = (text: string) =>
+  text
+    .replace(/(?:[<＜]\p{Cf}*){3,}/gu, m => [...m.replace(/\p{Cf}+/gu, "")].join(" "))
+    .replace(/(?:[>＞]\p{Cf}*){3,}/gu, m => [...m.replace(/\p{Cf}+/gu, "")].join(" "));
 
 /**
  * Wrap untrusted text for a prompt. `label` names the content ("message", "explanation").
