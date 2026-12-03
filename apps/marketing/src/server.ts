@@ -2458,6 +2458,10 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
                 },
                 `vip:${prospect.id}:${body.isFollowup ? "followup" : "initial"}`,
               );
+          const sendResult = { ok: receipt.ok, mode: receipt.mode, receipt, risk };
+          if (receipt.mode === "blocked_policy") {
+            return jsonResponse({ ...sendResult, prospect });
+          }
           if (gate.contactHash) {
             await recordVipOutreachTouch(opts.store, {
               contactHash: gate.contactHash,
@@ -2476,7 +2480,7 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
             id: updated.id,
             mode: receipt.mode,
           });
-          return jsonResponse({ ok: receipt.ok, mode: receipt.mode, receipt, risk, prospect: updated });
+          return jsonResponse({ ...sendResult, prospect: updated });
         }
         const vipInviteMatch = /^\/api\/(?:vip|vips|vip-prospects)\/([^/]+)\/invite$/.exec(path);
         if (method === "POST" && vipInviteMatch?.[1]) {
