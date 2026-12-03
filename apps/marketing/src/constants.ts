@@ -158,7 +158,11 @@ export function resolveMarketingOpsBaseUrl(
 ): string {
   const configured = env.MARKETING_OPS_BASE_URL?.trim();
   if (configured && /^https:\/\//i.test(configured)) {
-    return configured.replace(/\/+$/, "");
+    const url = URL.parse(configured);
+    const hostname = url?.hostname.replace(/^www\./, "").replace(/\.$/, "");
+    if (hostname && !Object.values(BRAND_DOMAINS).some(domain => domain === hostname)) {
+      return configured.replace(/\/+$/, "");
+    }
   }
   return DEFAULT_MARKETING_OPS_BASE_URL;
 }

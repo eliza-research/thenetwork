@@ -4105,6 +4105,41 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
     TEST_TIMEOUT,
   );
 
+  test("LT-MKT-26 keeps the clickwrap links off the four member landing origins", async () => {
+    const defaultOrigin = "https://ops.ntwrk.party";
+    const dedicatedOrigin = "https://ops.staging.example.test";
+    const cases = [
+      { configured: undefined, expected: defaultOrigin },
+      { configured: "https://ntwrk.party", expected: defaultOrigin },
+      { configured: "https://slop.date", expected: defaultOrigin },
+      { configured: "https://peon.biz", expected: defaultOrigin },
+      { configured: "https://friends.help", expected: defaultOrigin },
+      { configured: `${dedicatedOrigin}/forms/`, expected: `${dedicatedOrigin}/forms` },
+    ];
+    for (const { configured, expected } of cases) {
+      const fixture = await createMarketingServer({
+        store, clock, deviceBridge, port: 0, hostname: "127.0.0.1", token,
+        env: { MARKETING_ENV: "dev", MARKETING_OPS_BASE_URL: configured, PLATFORM_HASH_KEY: TEST_PLATFORM_HASH_KEY },
+      });
+      try {
+        const response = await fetch(`${fixture.url}/api/hiring-packet`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+          body: JSON.stringify({ role: "creator_video", city: "nyc", budgetCents: 25_000, qrBatchCode: "FIXTURE-26" }),
+        });
+        expect(response.status).toBe(200);
+        const body = await response.text();
+        const links = [...new Set(body.match(/https:\/\/[^"\s()]+\/(?:contractor-terms|release)\?batch=FIXTURE-26/g))];
+        expect(links.sort()).toEqual([
+          `${expected}/contractor-terms?batch=FIXTURE-26`,
+          `${expected}/release?batch=FIXTURE-26`,
+        ]);
+      } finally {
+        await fixture.stop();
+      }
+    }
+  }, TEST_TIMEOUT);
+
   test(
     "18. Pass-3 P0 Crowdsourcing Fixes: ops.ntwrk.party boundary, contactEmail-only dispatch, and B-07 duplicate media hash",
     async () => {
