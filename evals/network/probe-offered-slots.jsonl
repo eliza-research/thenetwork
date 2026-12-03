@@ -524,3 +524,17 @@
 {"text": "I'm out for Sunday", "answer": "unclear", "keys": []}
 {"text": "All three work. Out for Thursday dinner after!", "answer": "yes", "keys": ["b", "c"]}
 {"text": "Saturday and Sunday both work, I'm going out for Sunday's game after", "answer": "yes", "keys": ["b", "c"]}
+{"text": "Saturday at 11 works, Sunday at 2 doesn't", "answer": "yes", "keys": ["b"]}
+{"text": "Sunday at 2 doesn't, Saturday at 11 works", "answer": "yes", "keys": ["b"]}
+{"text": "Thursday at 7 doesn't, Saturday at 11 works", "answer": "yes", "keys": ["b"]}
+{"text": "Saturday at 11 works, Sunday at 2 is out", "answer": "yes", "keys": ["b"]}
+{"text": "Saturday at 11 works, Sunday at 2 is bad", "answer": "yes", "keys": ["b"]}
+{"text": "Sunday at 2 can't work, Saturday at 11 works", "answer": "yes", "keys": ["b"]}
+{"text": "Saturday at 11 works, Sunday at 2:30 doesn't", "answer": "yes", "keys": ["b"]}
+{"text": "Saturday at 11 works, Thursday at 7 doesn't", "answer": "yes", "keys": ["b"]}
+{"text": "Saturday at 11 works, Sunday at 2 does not work", "answer": "yes", "keys": ["b"]}
+{"text": "Sunday at 2 doesn't work, Saturday at 11 works", "answer": "yes", "keys": ["b"]}
+{"text": "Saturday 11 works, Thursday 7 doesn't work", "answer": "yes", "keys": ["b"]}
+{"text": "Saturday at 11 works, Sunday at 2 works", "answer": "yes", "keys": ["b", "c"]}
+{"text": "Sunday at 2 is great, Saturday at 11 works", "answer": "yes", "keys": ["b", "c"]}
+{"text": "Saturday at 11am works, Sunday at 2 doesn't", "answer": "unclear", "keys": []}
