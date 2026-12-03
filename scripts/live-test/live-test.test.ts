@@ -3679,6 +3679,29 @@ describe("LT-CORE-20 meetup timing and feedback qualification", () => {
     writeFileSync(logFile, "{");
     expect(selectRunnableCases([def], local).run).toEqual([def]);
   });
+
+  it("every signed meetup feedback title names a real test case in its file", () => {
+    // The LT-CORE-20 probe matches manifest titles against vitest titles exactly:
+    // a truncated title can never pass, so the case stays unqualifiable forever.
+    // Rebuild each file's real titles (const title strings, direct test/it titles,
+    // and test.each templates expanded over their scenario names) and require
+    // every manifest title to be one of them.
+    for (const [file, titles] of Object.entries(SIGNED_MEETUP_FEEDBACK_TESTS)) {
+      const src = readFileSync(resolve(file), "utf8");
+      const expected = new Set<string>();
+      for (const m of src.matchAll(/const\s+\w+\s*=\s*"((?:[^"\\]|\\.)*)"/g)) expected.add(m[1]);
+      for (const m of src.matchAll(/(?:^|[^\w$.])(?:test|it)\(\s*"((?:[^"\\]|\\.)*)"/gm)) expected.add(m[1]);
+      const names = [...src.matchAll(/\bname:\s*"((?:[^"\\]|\\.)*)"/g)].map(m => m[1]);
+      for (const m of src.matchAll(/\]\)\(\s*"((?:[^"\\]|\\.)*)"/g)) {
+        const template = m[1];
+        if (template.includes("$name")) for (const name of names) expected.add(template.replaceAll("$name", name));
+        else expected.add(template);
+      }
+      for (const title of titles) {
+        expect([...expected]).toContain(title);
+      }
+    }
+  });
 });
 
 describe("LT-CORE-12 teen policy qualification", () => {

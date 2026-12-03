@@ -120,7 +120,7 @@ export const OBSERVATORY_COST_TESTS = {
 export const SIGNED_MEETUP_FEEDBACK_TESTS = {
   "packages/network/test/meetup-no-show-claim.integration.test.ts": [
     "a booked no-show ping follows the current arrival state (normal escalation timing)",
-    "a booked no-show ping follows the current arrival state (partner remains absent at in-window ret…)",
+    "a booked no-show ping follows the current arrival state (partner remains absent at in-window retry)",
     "a booked no-show ping follows the current arrival state (partner checked in before retry)",
     "a booked no-show ping follows the current arrival state (arrival window ended before retry)",
   ],
