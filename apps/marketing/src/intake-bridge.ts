@@ -18,7 +18,7 @@ import type { LeakGuard } from "../../../packages/core/src/guard.ts";
 import { relayMinorEstimate } from "../../../packages/core/src/policy.ts";
 import { parseOptOut } from "../../../packages/core/src/replies.ts";
 import { getCityConfig } from "./cities.ts";
-import { BRAND_DOMAINS, marketingLeakAllowlist } from "./constants.ts";
+import { BRAND_DOMAINS, isDatingIntakeSource, marketingLeakAllowlist } from "./constants.ts";
 import type { NetworkCoreBridge } from "./network-bridge.ts";
 import {
   createMarketingLeakGuard,
@@ -38,8 +38,6 @@ import type {
   IntakeCandidateStatus,
   IntakeScoreBreakdown,
 } from "./types.ts";
-
-const DATING_SOURCE_PLATFORMS: ReadonlySet<string> = new Set(["tinder", "bumble", "hinge"]);
 
 const MINOR_CUE_RE =
   /\b(high\s*school(?:er)?s?|middle\s*school|under\s*18|1[0-7]\s*(?:y\/?o|yr|year[\s-]old)|teenager|minor|prom\s+date)\b/i;
@@ -369,7 +367,7 @@ export class IntakeBridge {
 
     // Hard brand air-gap: dating external prospects (Tinder/Bumble/Hinge) can NEVER flow into peon.biz.
     if (
-      DATING_SOURCE_PLATFORMS.has(candidate.sourcePlatform.toLowerCase()) &&
+      isDatingIntakeSource(candidate.sourcePlatform) &&
       !isAppAllowedToReadExternalProspects(candidate.targetAppId)
     ) {
       return {
