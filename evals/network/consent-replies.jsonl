@@ -447,3 +447,7 @@
 {"text": "No way I'm missing out", "label": "yes"}
 {"text": "No way I'd miss out on it", "label": "yes"}
 {"text": "No way I can't make it", "label": "no"}
+{"text": "Yes, not with him", "label": "unclear"}
+{"text": "Sure, not with her", "label": "unclear"}
+{"text": "Yes, but not at the park", "label": "unclear"}
+{"text": "Yes, but not at a bar", "label": "unclear"}

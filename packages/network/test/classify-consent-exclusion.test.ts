@@ -13,6 +13,10 @@ describe("consent exclusion conditions", () => {
       "Yes, just not with him",
       "Yes, though not with him",
       "Yes, not with him though",
+      "Yes, not with him",
+      "Sure, not with her",
+      "Yes, but not at the park",
+      "Yes, but not at a bar",
       "Yes, but without him",
       "Yes, but not him",
       "Yes but not w/ him",
@@ -34,5 +38,7 @@ describe("consent exclusion conditions", () => {
     expect(timed.keys).toEqual(["thu"]);
     const person = parseProbeReply("Yes, but not with him", options);
     expect(person).toEqual({ answer: "unclear", keys: [], why: "conditional" });
+    const venue = parseProbeReply("Yes, but not at the park", options);
+    expect(venue).toEqual({ answer: "unclear", keys: [], why: "conditional" });
   });
 });
