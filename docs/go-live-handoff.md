@@ -131,10 +131,13 @@ Network service sends → POST Eliza Cloud /api/internal/network/deliver (signed
 
 | Where | Variable | Value |
 |---|---|---|
-| Gateway | `NETWORK_TAKEOVER` | `1` turns it on. Unset or `0` keeps the gateway's own path |
+| Gateway | `NETWORK_TAKEOVER` | `1` enables Network handling for eligible messages. Unset or `0` keeps the gateway's existing route. |
 | Gateway | `NETWORK_SERVICE_URL` | the service origin (Railway) |
 | Gateway | `SERVICE_TURN_SECRET` | 32+ random bytes; the same value on all three |
-| Gateway | `NETWORK_TAKEOVER_ALLOWLIST` | optional, comma-separated E.164 numbers; set only for the test-number step (section 7, step 2) |
+| Gateway | `NETWORK_SHARED_PROJECT` | The existing Shared webhook project. It must match `ELIZA_APP_WEBHOOK_PROJECT`. |
+| Gateway | `NETWORK_TAKEOVER_ALLOWLIST` | Required for the current Shared-line pilot. Use the approved test number that matches the ingress policy. An empty value keeps Shared messages on the existing route. |
+| Gateway and Cloud API | `NETWORK_OWNED_INGRESS_POLICY` | The approved Shared pilot identity. The incoming phone and connector account must match the policy. Use the same approved identity on both services. |
+| Gateway and Cloud API | `NETWORK_PERSONAL_CONTINUITY_ENABLED` | `true` enables the approved Shared pilot on both services. |
 | Cloud API | `NETWORK_RELAY_ENABLED` | `1` enables the RELAY action on the service-backed store and permits the Shared runtime to admit new approved photo deliveries. Leave it off until the founder approves activation after the service's `/internal/relay` is deployed |
 | Gateway | `NETWORK_RELAY_ENABLED` | The gateway needs its own `1` in `GATEWAY_RUNTIME_CONFIG` for new approved photo deliveries. This setting is part of the same founder-approved release |
 | Cloud API (Workers secret) | `NETWORK_SERVICE_URL`, `SERVICE_TURN_SECRET` | same values. Without them the Cloud ignores the gateway's turn context and its own invite gate applies |
@@ -168,7 +171,7 @@ Network service sends → POST Eliza Cloud /api/internal/network/deliver (signed
 
 **The go-live sequence.** The founder's explicit approval is needed at each starred step.
 
-1. **Staging.** On the staging gateway set `NETWORK_TAKEOVER=1`, `NETWORK_SERVICE_URL` and `SERVICE_TURN_SECRET`, and set the same secret on the staging Cloud API, pointed at the staging service. Then run the scripted conversations:
+1. **Staging.** Configure the staging gateway and Cloud API for the same approved test identity. Verify that the gateway allowlist contains that number and that both services use the same signing secret and staging Network service. Then run the scripted conversations:
    - keyword join for each app;
    - no keyword → "friends, dating or work?";
    - STOP, HELP, START and leave-one-app;
@@ -177,8 +180,8 @@ Network service sends → POST Eliza Cloud /api/internal/network/deliver (signed
    - slop onboarding to a confirmed read-back;
    - a relay that goes through, and a scam that is blocked, with its sender told;
    - a service outage. The webhook should reopen with nothing sent, then succeed on Blooio's retry.
-2. ★ **Production takeover for test numbers.** Set `NETWORK_TAKEOVER=1` and `NETWORK_TAKEOVER_ALLOWLIST=<founder test numbers>` on the production gateway. Everyone else stays on today's path. The backend sends real queued texts for every app from its first deploy (owner decision 2026-11-22, "Live from first deploy"): `deploy/backend/railway.toml` starts it without `--dry-run`, and `NETWORK_CHANNEL=eliza_cloud` with its credentials is the send channel. There is no shadow period.
-3. ★ **Production takeover for everyone.** Remove `NETWORK_TAKEOVER_ALLOWLIST`, then watch for one hour:
+2. ★ **Production takeover for one test number.** Use the single founder-approved number bound to the production Shared ingress policy. Enable takeover for that number and verify that other Shared senders continue on the existing route. The backend sends real queued texts for every app from its first deploy (owner decision 2026-11-22, "Live from first deploy"): `deploy/backend/railway.toml` starts it without `--dry-run`, and `NETWORK_CHANNEL=eliza_cloud` with its credentials is the send channel. There is no shadow period.
+3. ★ **Production takeover for everyone.** First release and certify gateway and Cloud support for all eligible Shared senders. The current v3 gateway requires a nonempty allowlist and one exact owned identity. Clearing the allowlist keeps all Shared senders on the existing route. After the founder approves the broader release, use its documented controls and watch for one hour. [Shared routing gate](https://github.com/elizaOS/eliza/blob/e495d298f215a94323c19cdb27a2d7d278c35821/packages/cloud/services/gateway-webhook/src/network-compliance.ts#L84-L93) · [Owned ingress check](https://github.com/elizaOS/eliza/blob/e495d298f215a94323c19cdb27a2d7d278c35821/packages/cloud/services/gateway-webhook/src/network-service.ts#L85-L102)
    - `/internal/turn` errors and latency (handled turns should take well under 1 s);
    - STOP handled once;
    - webhook reopen rate;
