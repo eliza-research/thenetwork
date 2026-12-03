@@ -18,6 +18,7 @@ import { CITY_TZ, fmtLocal, localHour, localParts, nextLocalHour } from "./time.
 
 export interface StubOptions {
   seed?: number | string;
+  agentName?: string;
   /** Whether this simulation dispatches new introductions. */
   matchingEnabled?: boolean;
   /** Generate random intros itself (default true). Set false when an Engine feeds proposals. */
@@ -95,13 +96,13 @@ export class StubNetwork implements NetworkUnderTest {
 
     if (m.stage === "new" && m.minor) {
       m.stage = "asked";
-      this.send(m, `Hi ${m.first}, I'm the Network's agent (an AI). Since you're under 18, I won't introduce you to other members, but I can answer questions and point you to public events and places. Reply STOP anytime to opt out. What are you into?`,
+      this.send(m, `Hi ${m.first}, I'm ${this.opts.agentName ?? "the Network's agent"} (an AI). Since you're under 18, I won't introduce you to other members, but I can answer questions and point you to public events and places. Reply STOP anytime to opt out. What are you into?`,
         { type: "onboarding", proactive: false, firstContact: true });
       return;
     }
     if (m.stage === "new") {
       m.stage = "asked";
-      this.send(m, `Hi ${m.first}, I'm the Network's agent (an AI). Now and then I'll suggest people or plans that seem worth your time. Reply STOP anytime to opt out. To start: what would you like more of in your life right now?`,
+      this.send(m, `Hi ${m.first}, I'm ${this.opts.agentName ?? "the Network's agent"} (an AI). Now and then I'll suggest people or plans that seem worth your time. Reply STOP anytime to opt out. To start: what would you like more of in your life right now?`,
         { type: "onboarding", proactive: false, firstContact: true });
       return;
     }
