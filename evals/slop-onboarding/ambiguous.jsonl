@@ -29,6 +29,10 @@
 {"text":"doesn't matter","asked":"ageRange","unset":["ageRange"]}
 {"text":"30","asked":"ageRange","unset":["ageRange"]}
 {"text":"5 lol","unset":["distance"]}
+{"text":"5 haha","unset":["distance"]}
+{"text":"201 haha","asked":"distance","unset":["distance"]}
+{"text":"she says 5 haha","asked":"distance","unset":["distance"]}
+{"text":"5 haha. no actually","asked":"distance","unset":["distance"]}
 {"text":"201 tbh","asked":"distance","unset":["distance"]}
 {"text":"my commute is 5 lol","asked":"distance","unset":["distance"]}
 {"text":"anwhere in the city","unset":["distance"]}

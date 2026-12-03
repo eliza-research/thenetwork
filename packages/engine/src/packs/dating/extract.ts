@@ -616,7 +616,7 @@ function readDistance(t: string, asked: OnboardField | undefined): Cand<Distance
     }
     if (asked === "distance" && !best) {
       const directAnswer = s.text.trim() === t.trim().replace(/[.!?]+$/, "").trimEnd();
-      const m = /^\s*(?:within\s+|about\s+|around\s+|up to\s+|like\s+|maybe\s+|prob(?:ably)?\s+|max\s+)?(\d{1,3})\s*(?:ish|max|tops|or so)?(?:\s+(lol|tbh|ig|i guess))?\s*[?!.]*\s*$/.exec(s.text);
+      const m = /^\s*(?:within\s+|about\s+|around\s+|up to\s+|like\s+|maybe\s+|prob(?:ably)?\s+|max\s+)?(\d{1,3})\s*(?:ish|max|tops|or so)?(?:\s+(lol|haha|tbh|ig|i guess))?\s*[?!.]*\s*$/.exec(s.text);
       if (m && (!m[2] || directAnswer) && slopRadiusMilesInBounds(Number(m[1]))) best = cand<Distance>({ mode: "radius", miles: Number(m[1]) }, s, m, 0.9);
       const c = /^\s*(?:the\s+|my\s+|your\s+|just\s+(?:the\s+|my\s+|your\s+)?|only\s+(?:the\s+|my\s+|your\s+)?)?(?:city|nyc|anywhere|(anwhere in (?:the )?city)|the whole city|new york|sf|la|chicago|chi|miami|mia)\s*(?:is fine|works|lol|tbh)?\s*[?!.]*\s*$/.exec(s.text);
       if (c && (!c[1] || directAnswer)) best = cand<Distance>({ mode: "city" }, s, c, 0.9);

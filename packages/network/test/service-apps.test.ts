@@ -1776,6 +1776,7 @@ describe.skipIf(!pgAvailable)("network service, several apps (Postgres)", () => 
   test.each([
     { variant: "a radius and ZIP in one reply", ageReply: "28-38", distanceReply: "within 5 miles of 11211", zipReply: undefined },
     { variant: "short replies with a typo and casual filler", ageReply: "btween 28 and 38", distanceReply: "5 max ig", zipReply: "11211" },
+    { variant: "a short radius reply followed by laughter", ageReply: "28-38", distanceReply: "5 haha", zipReply: "11211" },
   ])("slop onboarding is the engine's loop with $variant", async ({ ageReply, distanceReply, zipReply }) => {
     const clock = new SimClock(START);
     const { s } = service(clock);

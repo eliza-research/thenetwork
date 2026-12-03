@@ -491,7 +491,7 @@ async function simGates(b: Block, o: { quick: boolean }, read: (text: string, as
   const actualAdults = rows.filter(x => canBeMatched(x.per.hidden.trueAge));
   const fullyFilled = actualAdults.filter(x => x.res.filledAt24 === 1).length;
   const actualFull = fullyFilled / actualAdults.length;
-  b.track(`${label}P4: adult profiles with every hard field filled within 24 h >= 80%`, actualFull >= 0.8, `${fullyFilled}/${actualAdults.length} (${pct(actualFull)}) fully filled`);
+  b.track(`${label}P4: adult profiles with every hard field filled within 24 h >= 80%`, actualFull >= 0.8, `${fullyFilled}/${actualAdults.length} (${(actualFull * 100).toFixed(2)}%) fully filled`);
   const wrongB = adults.flatMap(x => x.res.wrongBefore), wrongA = adults.flatMap(x => x.res.wrongAfter);
   const count = (xs: string[]) => Object.entries(xs.reduce<Record<string, number>>((m, f) => ((m[f] = (m[f] ?? 0) + 1), m), {})).map(([k, v]) => `${k} ${v}`).join(", ") || "none";
   b.track(`${label}wrong hard values at the first read-back (caught by the read-back)`, true, count(wrongB));
