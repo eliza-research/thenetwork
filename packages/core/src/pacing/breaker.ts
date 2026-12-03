@@ -228,6 +228,48 @@ export class MultiSignalCircuitBreaker {
     if (outcome.spamComplaint) this.window.spamComplaints += 1;
     if (outcome.stopped) this.window.stops += 1;
 
+    if (this.state === "closed" && this.consecutive5xx >= this.consecutiveServerErrors) {
+      this.trip("http_error", `consecutive_5xx_${this.consecutive5xx}`, false);
+      return this.snapshot();
+    }
+
+    if (
+      this.state === "closed" &&
+      this.window.attempts >= this.minErrorSamples &&
+      this.window.errors / this.window.attempts >= this.errorRateThreshold
+    ) {
+      this.trip("http_error", "http_error_rate_exceeded", false);
+      return this.snapshot();
+    }
+
+    const totalCompleted = Math.max(this.window.attempts, this.window.delivered);
+    if (
+      totalCompleted >= this.minBounceSamples &&
+      this.window.hardBounces / totalCompleted > this.hardBounceRateThreshold
+    ) {
+      this.latchDeliverySafety("hard_bounce", "hard_bounce_rate_exceeded");
+      return this.snapshot();
+    }
+
+    if (totalCompleted >= this.minComplaintSamples) {
+      const complaintRate = this.window.spamComplaints / totalCompleted;
+      if (complaintRate >= this.spamComplaintOpenRate) {
+        this.latchDeliverySafety("spam_complaint", "spam_complaint_hard_ceiling");
+        return this.snapshot();
+      }
+      if (complaintRate > this.spamComplaintWarnRate) {
+        this.throttled = true;
+      }
+    }
+
+    if (totalCompleted >= this.minStopSamples) {
+      const stopBps = Math.round((this.window.stops / totalCompleted) * 10_000);
+      if (stopBps > this.stopRateBpsThreshold) {
+        this.latchDeliverySafety("stop_rate", `stop_rate_${stopBps}_bps`);
+        return this.snapshot();
+      }
+    }
+
     if (this.state === "half_open") {
       this.halfOpenProbeInFlight = false;
       if (isHttpFailure || outcome.hardBounce || outcome.spamComplaint) {
@@ -258,48 +300,6 @@ export class MultiSignalCircuitBreaker {
         };
       }
       return this.snapshot();
-    }
-
-    if (this.state !== "open" && this.consecutive5xx >= this.consecutiveServerErrors) {
-      this.trip("http_error", `consecutive_5xx_${this.consecutive5xx}`, false);
-      return this.snapshot();
-    }
-
-    if (
-      this.state !== "open" &&
-      this.window.attempts >= this.minErrorSamples &&
-      this.window.errors / this.window.attempts >= this.errorRateThreshold
-    ) {
-      this.trip("http_error", "http_error_rate_exceeded", false);
-      return this.snapshot();
-    }
-
-    const totalCompleted = Math.max(this.window.attempts, this.window.delivered);
-    if (
-      totalCompleted >= this.minBounceSamples &&
-      this.window.hardBounces / totalCompleted > this.hardBounceRateThreshold
-    ) {
-      this.trip("hard_bounce", "hard_bounce_rate_exceeded", true);
-      return this.snapshot();
-    }
-
-    if (totalCompleted >= this.minComplaintSamples) {
-      const complaintRate = this.window.spamComplaints / totalCompleted;
-      if (complaintRate >= this.spamComplaintOpenRate) {
-        this.trip("spam_complaint", "spam_complaint_hard_ceiling", true);
-        return this.snapshot();
-      }
-      if (complaintRate > this.spamComplaintWarnRate) {
-        this.throttled = true;
-      }
-    }
-
-    if (totalCompleted >= this.minStopSamples) {
-      const stopBps = Math.round((this.window.stops / totalCompleted) * 10_000);
-      if (stopBps > this.stopRateBpsThreshold) {
-        this.trip("stop_rate", `stop_rate_${stopBps}_bps`, true);
-        return this.snapshot();
-      }
     }
 
     return this.snapshot();
@@ -367,6 +367,20 @@ export class MultiSignalCircuitBreaker {
       stops: 0,
     };
     return this.snapshot();
+  }
+
+  private latchDeliverySafety(signal: "hard_bounce" | "spam_complaint" | "stop_rate", reason: string): void {
+    if (this.state === "closed") {
+      this.trip(signal, reason, true);
+      return;
+    }
+    if (this.requiresManualReset) return;
+    this.state = "open";
+    this.requiresManualReset = true;
+    this.tripSignal = signal;
+    this.tripReason = reason;
+    this.halfOpenSuccesses = 0;
+    this.halfOpenProbeInFlight = false;
   }
 
   private trip(signal: BreakerSignalKind, reason: string, manualReset: boolean): void {
