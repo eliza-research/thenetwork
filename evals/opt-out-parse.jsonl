@@ -170,3 +170,27 @@
 {"text":"saque la basura","match":"none"}
 {"text":"borre el archivo","match":"none"}
 {"text":"como hago para que me saquen de la lista","match":"none"}
+{"text": "deme de baja", "match": "likely"}
+{"text": "déme de baja por favor", "match": "likely"}
+{"text": "dé de baja mi número", "match": "likely"}
+{"text": "quiero que me den de baja", "match": "likely"}
+{"text": "No, deme de baja", "match": "likely"}
+{"text": "elimine mi número", "match": "likely"}
+{"text": "borre mi número", "match": "likely"}
+{"text": "No, borre mi numero", "match": "likely"}
+{"text": "eliminen mi numero", "match": "likely"}
+{"text": "borren mi número", "match": "likely"}
+{"text": "denme de baja por favor", "match": "likely"}
+{"text": "quiero dar de baja", "match": "likely"}
+{"text": "no quiero darme de baja", "match": "none"}
+{"text": "no me quiero dar de baja", "match": "none"}
+{"text": "tampoco quiero darme de baja", "match": "none"}
+{"text": "no me den de baja", "match": "none"}
+{"text": "no quiero que me den de baja", "match": "none"}
+{"text": "no quiero que eliminen mi numero", "match": "none"}
+{"text": "no borre mi numero", "match": "none"}
+{"text": "no borren mi numero", "match": "none"}
+{"text": "no borre mi cuenta", "match": "none"}
+{"text": "como borro mi cuenta?", "match": "none"}
+{"text": "cuando me den de baja", "match": "none"}
+{"text": "borre la cuenta", "match": "none"}
