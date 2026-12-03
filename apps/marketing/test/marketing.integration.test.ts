@@ -2,7 +2,7 @@
 // Proves all 15 Pass-1 & Pass-2 invariants, concurrency locks, security gates,
 // anti-fraud, bandit, BD/QR, VIP, video factory, autopilot daemon + SSE, and live HTTP adapters.
 
-import { createHmac } from "node:crypto";
+import { createHash, createHmac } from "node:crypto";
 import { existsSync } from "node:fs";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
@@ -3762,6 +3762,162 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
     },
     TEST_TIMEOUT,
   );
+
+  test("LT-MKT-07 linked contact decisions reach Marketing ticks, outreach, VIP, and Apollo", async () => {
+    const people = new PlatformPeopleStore(sql);
+    const accounts = new Accounts(people, { hashKey: TEST_PLATFORM_HASH_KEY, now: () => clock.now(), apps: id => APPS[id] });
+    const campaign = await store.createCampaign({
+      slug: "platform-contact-fence", name: "Contact fence fixture", appId: "ntwrk", city: "nyc", status: "active",
+    });
+    const agent = await store.upsertAgent({
+      personaId: "operator", displayName: "Contact fence fixture", appId: "ntwrk", provider: "chatgpt",
+      authMode: "cli", sessionRef: "sub:chatgpt:contact-fence-fixture", sessionHealthy: true,
+      failoverProvider: null, dailyTurnCap: 20, turnsUsedToday: 0, cooldownUntil: null, status: "idle",
+    });
+    const transitions = [
+      ["adult", "+12125550171"], ["stop", "+12125550172"], ["age_floor", "+12125550173"],
+      ["ban", "+12125550174"], ["suppression", "+12125550175"], ["external", "+12125550176"],
+      ["email_stop", "+12125550177"],
+      ["opaque_first", "+12125550178"], ["opaque_last", "+12125550179"],
+    ] as const;
+    let adultOutreachId = "";
+    for (const [transition, phone] of transitions) {
+      const person = await accounts.createPerson(phone, "otp_sms", 31);
+      const digest = accounts.phoneHash(phone);
+      const email = `contact-fence-${transition}@example.test`;
+      const emailHash = keyedHash(TEST_PLATFORM_HASH_KEY, `email:${email}`);
+      const opaque = transition === "opaque_first" || transition === "opaque_last";
+      const addAllowedDuplicate = () => store.upsertHuman({
+        handleOrEmailHmac: emailHash, displayLabel: "Eligible fictional duplicate",
+        phoneE164: transition === "opaque_first" ? "+12125550187" : "+12125550110",
+        contactEmail: email, channel: "linkedin", role: "applicant", city: "nyc", lowestAge: 31,
+      });
+      if (transition === "opaque_last") await addAllowedDuplicate();
+      const registered = await api<{ human: { id: string } }>("POST", "/api/humans", {
+        handleOrEmailHmac: opaque ? `opaque-contact-key-${transition}` : emailHash,
+        displayLabel: "Fictional contact", phoneE164: phone, contactEmail: opaque ? email.toUpperCase() : email,
+        channel: "linkedin", role: "applicant", city: "nyc", lowestAge: 31,
+      });
+      expect(registered.status).toBe(201);
+      const human = registered.data.human;
+      if (transition === "opaque_first") await addAllowedDuplicate();
+      switch (transition) {
+        case "opaque_first":
+        case "opaque_last":
+        case "stop":
+          await accounts.stop(APPS.ntwrk, { e164: phone, personId: person.id }, "contact_fence_fixture");
+          break;
+        case "age_floor":
+          await accounts.recordAge(phone, person, 16);
+          break;
+        case "ban":
+          await people.ban({
+            id: "contact-fence-ban", scope: "person", personId: person.id, phoneHash: digest,
+            reason: "contact_fence_fixture", reportId: null, bannedBy: "fixture-staff", at: clock.now(),
+          });
+          break;
+        case "suppression":
+          await people.suppress(digest, "contact_fence_fixture", clock.now());
+          break;
+        case "external":
+          await sql`
+            insert into platform.external_prospect_suppressions (city, dedupe_hash, phone_hash, reason, permanent)
+            values ('nyc', 'contact-fence-external', ${digest}, 'stopped', true)
+          `;
+          break;
+        case "email_stop":
+          await store.recordContactSuppression({
+            contactHash: emailHash, sourceChannel: "email", reason: "fixture_email_stop", isMinor: false,
+          });
+          break;
+      }
+      const caseStart = cliCalls.length;
+      const tick = await api<AgentTurnResult>("POST", `/api/agents/${agent.id}/tick`, {
+        prompt: `Write a short welcome for the fictional ${transition} fixture.`,
+        campaignId: campaign.id, targetHumanId: human.id, allowFailover: false,
+      });
+      const outreach = await api<{ message: { id: string; status: string } }>("POST", "/api/outreach", {
+        campaignId: campaign.id, agentId: agent.id, humanId: human.id,
+        channel: "linkedin", tier: 2, bodyText: "Welcome to the fictional orientation.",
+      });
+      const permitted = transition === "adult";
+      const stop = opaque || transition === "stop" || transition === "external" || transition === "email_stop";
+      const expectedStatus = permitted ? "queued" : stop ? "blocked_stop" : "blocked_policy";
+      expect.soft(tick.status, `${transition} agent tick`).toBe(permitted ? 200 : 403);
+      expect.soft(tick.data.ok, `${transition} agent result`).toBe(permitted);
+      expect.soft(cliCalls.length - caseStart, `${transition} provider calls`).toBe(permitted ? 1 : 0);
+      expect.soft(outreach.status, `${transition} outreach`).toBe(permitted ? 201 : 403);
+      expect.soft(outreach.data.message.status, `${transition} outreach receipt`).toBe(expectedStatus);
+      expect.soft(await sql`select status, sent_at from marketing.outreach_messages where id = ${outreach.data.message.id}`)
+        .toEqual([{ status: expectedStatus, sent_at: null }]);
+      if (permitted) adultOutreachId = outreach.data.message.id;
+
+      const prospect = await store.createVipProspect({
+        campaignId: campaign.id, city: "nyc", name: "Fictional candidate", archetype: "startup_founder",
+        publicSource: "fictional-fixture", contactEmail: email, status: "drafted",
+        inviteDraft: "Your distributed storage benchmarks stood out. Would you join a small technical discussion? Reply STOP to opt out.",
+      });
+      const vip = await api<unknown>("POST", `/api/vips/${prospect.id}/send`, { forceDryRun: true });
+      const creditsBefore = await sql`select id from marketing.apollo_credit_ledger where campaign_id = ${campaign.id}`;
+      const apollo = await api<{ ok: boolean; person: unknown }>("POST", "/api/apollo/enrich", { campaignId: campaign.id, email, forceDryRun: true });
+      expect.soft(vip.status, `${transition} VIP`).toBe(permitted ? 200 : 403);
+      expect.soft(apollo.status, `${transition} Apollo`).toBe(permitted ? 200 : 403);
+      expect.soft(apollo.data).toMatchObject({ ok: permitted, creditsSpent: 0 });
+      if (!permitted) {
+        expect.soft(vip.data).toMatchObject({ ok: false, blocked: true });
+        if (opaque) {
+          expect.soft(vip.data).toMatchObject({ reason: "contact_fence_blocked" });
+          expect.soft(apollo.data).toMatchObject({ blockedReason: "contact_fence_blocked" });
+          const apolloPersonId = `mkt-contact-fence-${transition}`;
+          const cacheKey = `apollo:match:${createHash("sha256").update(apolloPersonId).digest("hex")}`;
+          const now = clock.now();
+          await store.upsertEnrichmentCache({
+            cacheKey, provider: "apollo", operation: "people_match", contactHash: emailHash,
+            payload: { person: { workEmail: email } }, verifiedEmail: true, creditsSpent: 0,
+            fetchedAt: new Date(now).toISOString(), expiresAt: new Date(now + 3_600_000).toISOString(),
+          });
+          const cached = await api<unknown>("POST", "/api/apollo/enrich", {
+            campaignId: campaign.id, apolloPersonId, forceDryRun: true,
+          });
+          expect.soft(cached.status).toBe(403);
+          expect.soft(cached.data).toMatchObject({
+            cacheHit: true, person: null, creditsSpent: 0, blockedReason: "contact_fence_blocked",
+          });
+          expect.soft(await store.getEnrichmentCache(cacheKey, clock.now())).toBeNull();
+        }
+        expect.soft(apollo.data).toMatchObject({ person: null });
+        expect.soft(await sql`select id from marketing.apollo_credit_ledger where campaign_id = ${campaign.id}`).toEqual(creditsBefore);
+        expect.soft(await sql`select surface from marketing.contact_touchpoints where contact_hash = ${emailHash}`).toEqual([]);
+      } else {
+        const apolloPersonId = "mkt-contact-fence-legacy-cache";
+        const lookupDigest = createHash("sha256").update(apolloPersonId).digest("hex");
+        const cacheKey = `apollo:match:${lookupDigest}`;
+        const now = clock.now();
+        expect(apollo.data.person).not.toBeNull();
+        await store.upsertEnrichmentCache({
+          cacheKey, provider: "apollo", operation: "people_match", contactHash: emailHash,
+          payload: { person: { workEmail: email } }, verifiedEmail: true, creditsSpent: 0,
+          fetchedAt: new Date(now).toISOString(), expiresAt: new Date(now + 3_600_000).toISOString(),
+        });
+        const lookup = { campaignId: campaign.id, apolloPersonId, forceDryRun: true };
+        const cacheControl = await api<unknown>("POST", "/api/apollo/enrich", lookup);
+        expect(cacheControl.status).toBe(200);
+        expect(cacheControl.data).toMatchObject({ cacheHit: true, person: { workEmail: email }, creditsSpent: 0 });
+        await accounts.stop(APPS.ntwrk, { e164: phone, personId: person.id }, "contact_fence_fixture_after_queue");
+        const cachedRefusal = await api<unknown>("POST", "/api/apollo/enrich", lookup);
+        expect(cachedRefusal.status).toBe(403);
+        expect(cachedRefusal.data).toMatchObject({ cacheHit: true, person: null, creditsSpent: 0 });
+        expect(await store.getEnrichmentCache(cacheKey, clock.now())).toBeNull();
+        expect(await store.isContactSuppressed(emailHash)).toBeNull();
+      }
+    }
+    expect(adultOutreachId).toBeTruthy();
+    const dispatch = await api<unknown>("POST", "/api/outreach/dispatch", { campaignId: campaign.id, dryRun: true });
+    expect(dispatch.status).toBe(200);
+    expect(dispatch.data).toMatchObject({ sent: 0, dryRun: 0, blockedStop: 1 });
+    expect(await sql`select status, sent_at from marketing.outreach_messages where id = ${adultOutreachId}`)
+      .toEqual([{ status: "blocked_stop", sent_at: null }]);
+  }, TEST_TIMEOUT);
 
   test("LT-MKT-07 phone intake rechecks Platform contact eligibility before promotion", async () => {
     const hashKey = "synthetic-platform-marketing-intake-fixture";

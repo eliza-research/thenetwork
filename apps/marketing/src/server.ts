@@ -2539,8 +2539,10 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
         if (method === "POST" && path === "/api/apollo/enrich") {
           const body = parseApolloEnrich(await readJsonBody(request));
           const result = await apolloAdapter.enrichPerson(body);
-          const status = result.ok ? 200 : result.blockedReason?.includes("minor") || result.blockedReason?.includes("suppressed") ? 403 : 400;
-          return jsonResponse(result, status);
+          const reason = result.blockedReason ?? "";
+          const forbidden = reason.includes("minor") || reason.includes("suppressed")
+            || reason.startsWith("platform_") || reason === "contact_fence_blocked";
+          return jsonResponse(result, result.ok ? 200 : forbidden ? 403 : 400);
         }
         if (method === "GET" && path === "/api/apollo/credits") {
           const usage = await apolloAdapter.getCreditUsage();

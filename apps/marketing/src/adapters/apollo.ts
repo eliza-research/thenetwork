@@ -25,7 +25,7 @@ import {
   DEFAULT_APOLLO_MONTHLY_CREDIT_CAP,
   detectUnderageText,
 } from "../constants.ts";
-import type { NetworkCoreBridge } from "../network-bridge.ts";
+import { checkContactEmailFence, type NetworkCoreBridge } from "../network-bridge.ts";
 import {
   evaluateApolloCredits,
   keyedContactHash,
@@ -856,6 +856,15 @@ export class ApolloEnrichmentAdapter {
     return org;
   }
 
+  private async bridgeRefusal(contactHash: string, email: string | null): Promise<string | null> {
+    if (!this.bridge) return null;
+    const verdict = await checkContactEmailFence(this.bridge, this.store, contactHash, email);
+    if (verdict.allowed) return null;
+    this.lruPurgeContactHash(contactHash);
+    await this.store.purgeEnrichmentCacheByContactHash(contactHash);
+    return verdict.reason ?? "contact_fence_blocked";
+  }
+
   async enrichPerson(input: ApolloEnrichInput): Promise<ApolloEnrichResult> {
     const nowMs = this.clock.now();
     const live = this.isLiveMode(input.forceDryRun);
@@ -905,30 +914,18 @@ export class ApolloEnrichmentAdapter {
       };
     }
 
-    if (this.bridge) {
-      const preFence = await this.bridge.checkContactFence({
-        email: input.email ?? null,
-        handleHash: preContactHash,
-      });
-      if (!preFence.allowed) {
-        await this.store.recordContactSuppression({
-          contactHash: preContactHash,
-          reason: preFence.reason ?? "contact_fence_blocked",
-          sourceChannel: "apollo",
-          isMinor: preFence.knownMinor,
-        });
-        this.lruPurgeContactHash(preContactHash);
-        return {
-          ok: false,
-          dryRun: !live,
-          cacheHit: false,
-          creditsSpent: 0,
-          costCents: 0,
-          person: null,
-          contactHash: preContactHash,
-          blockedReason: preFence.reason ?? "contact_fence_blocked",
-        };
-      }
+    const preFenceReason = await this.bridgeRefusal(preContactHash, input.email ?? null);
+    if (preFenceReason) {
+      return {
+        ok: false,
+        dryRun: !live,
+        cacheHit: false,
+        creditsSpent: 0,
+        costCents: 0,
+        person: null,
+        contactHash: preContactHash,
+        blockedReason: preFenceReason,
+      };
     }
 
     const cacheKey = `apollo:match:${sha256Hex(lookupIdentifier)}`;
@@ -967,6 +964,19 @@ export class ApolloEnrichmentAdapter {
             blockedReason: "apollo_contact_suppressed",
           };
         }
+      }
+      const cachedFenceReason = await this.bridgeRefusal(cachedHash, person?.workEmail ?? null);
+      if (cachedFenceReason) {
+        return {
+          ok: false,
+          dryRun: !live,
+          cacheHit: true,
+          creditsSpent: 0,
+          costCents: 0,
+          person: null,
+          contactHash: cachedHash,
+          blockedReason: cachedFenceReason,
+        };
       }
       await this.store.recordApolloCredit({
         campaignId: input.campaignId ?? null,
@@ -1147,31 +1157,18 @@ export class ApolloEnrichmentAdapter {
           blockedReason: postSuppressed.isMinor ? "apollo_minor_suppressed" : "apollo_contact_suppressed",
         };
       }
-      if (this.bridge) {
-        const postFence = await this.bridge.checkContactFence({
-          email: workEmail,
-          handleHash: finalContactHash,
-        });
-        if (!postFence.allowed) {
-          await this.store.recordContactSuppression({
-            contactHash: finalContactHash,
-            reason: postFence.reason ?? "contact_fence_blocked",
-            sourceChannel: "apollo",
-            isMinor: postFence.knownMinor,
-          });
-          this.lruPurgeContactHash(finalContactHash);
-          await this.store.purgeEnrichmentCacheByContactHash(finalContactHash);
-          return {
-            ok: false,
-            dryRun: !live,
-            cacheHit: false,
-            creditsSpent,
-            costCents,
-            person: null,
-            contactHash: finalContactHash,
-            blockedReason: postFence.reason ?? "contact_fence_blocked",
-          };
-        }
+      const postFenceReason = await this.bridgeRefusal(finalContactHash, workEmail);
+      if (postFenceReason) {
+        return {
+          ok: false,
+          dryRun: !live,
+          cacheHit: false,
+          creditsSpent,
+          costCents,
+          person: null,
+          contactHash: finalContactHash,
+          blockedReason: postFenceReason,
+        };
       }
     }
 

@@ -803,6 +803,8 @@ export interface MarketingStore {
   getHuman(id: string): Promise<HumanPartner | null>;
   getHumanByHmac(handleOrEmailHmac: string): Promise<HumanPartner | null>;
   getHumanPhoneHash?(id: string): Promise<string | null>;
+  getHumanPlatformPhoneHash(id: string): Promise<string | null>;
+  listPlatformPhoneHashesForEmail(normalizedEmail: string): Promise<readonly string[]>;
   isPhoneHashSuppressed?(phoneHash: string): Promise<boolean>;
   listHumans(
     filter?: { city?: string; role?: HumanRole; stopped?: boolean } & PaginationFilter,
@@ -2006,6 +2008,19 @@ export class MemoryMarketingStore implements MarketingStore {
 
   getHumanPhoneHash(id: string): Promise<string | null> {
     return Promise.resolve(this.humanPhoneHashes.get(id) ?? null);
+  }
+
+  getHumanPlatformPhoneHash(id: string): Promise<string | null> {
+    return Promise.resolve(this.humanPlatformPhoneHashes.get(id) ?? null);
+  }
+
+  listPlatformPhoneHashesForEmail(normalizedEmail: string): Promise<readonly string[]> {
+    const hashes = new Set<string>();
+    for (const human of this.humans.values()) {
+      const hash = this.humanPlatformPhoneHashes.get(human.id);
+      if (hash && human.contactEmail?.trim().toLowerCase() === normalizedEmail) hashes.add(hash);
+    }
+    return Promise.resolve([...hashes]);
   }
 
   async isPhoneHashSuppressed(phoneHash: string): Promise<boolean> {
@@ -5337,6 +5352,22 @@ export class PgMarketingStore implements MarketingStore {
     const rows = await this.sql`select phone_hash from marketing.humans where id = ${id}`;
     const r = firstRow(rows);
     return r ? asOptStr(r.phone_hash) : null;
+  }
+
+  async getHumanPlatformPhoneHash(id: string): Promise<string | null> {
+    const rows = await this.sql`select platform_phone_hash from marketing.humans where id = ${id}`;
+    return asOptStr(firstRow(rows)?.platform_phone_hash);
+  }
+
+  async listPlatformPhoneHashesForEmail(normalizedEmail: string): Promise<readonly string[]> {
+    const rows = await this.sql<{ platform_phone_hash: string }[]>`
+      select distinct platform_phone_hash
+      from marketing.humans
+      where lower(btrim(contact_email)) = ${normalizedEmail}
+        and platform_phone_hash is not null
+      order by platform_phone_hash
+    `;
+    return rows.map(row => row.platform_phone_hash);
   }
 
   async isPhoneHashSuppressed(phoneHash: string): Promise<boolean> {

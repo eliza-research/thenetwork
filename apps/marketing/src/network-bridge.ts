@@ -17,6 +17,7 @@ import type {
   BrandAppId,
   CityAppDemandSignal,
   ContactFenceVerdict,
+  HumanPartner,
   NetworkSupplyDemandSnapshot,
 } from "./types.ts";
 
@@ -90,6 +91,41 @@ export interface NetworkCoreBridge {
   recordOperationalCost(entry: CostLedgerWriteInput): Promise<boolean>;
   recordCostLedgerEntry(entry: CostLedgerWriteInput): Promise<boolean>;
   ping(): Promise<NetworkBridgePing>;
+}
+
+export async function checkLinkedHumanContactFence(
+  bridge: NetworkCoreBridge,
+  store: Pick<MarketingStore, "getHumanPlatformPhoneHash">,
+  human: Pick<HumanPartner, "id" | "handleOrEmailHmac" | "contactEmail">,
+): Promise<ContactFenceVerdict> {
+  const phoneHash = await store.getHumanPlatformPhoneHash(human.id);
+  if (phoneHash && phoneHash !== human.handleOrEmailHmac) {
+    const verdict = await bridge.checkContactFence({ phoneHash });
+    if (!verdict.allowed) return verdict;
+  }
+  return bridge.checkContactFence({ contactHash: human.handleOrEmailHmac, email: human.contactEmail });
+}
+
+export async function checkContactEmailFence(
+  bridge: NetworkCoreBridge,
+  store: Pick<MarketingStore, "getHumanByHmac" | "listPlatformPhoneHashesForEmail">,
+  contactHash: string,
+  email: string | null,
+): Promise<ContactFenceVerdict> {
+  if (email) {
+    const normalizedEmail = email.trim().toLowerCase();
+    const phones = await store.listPlatformPhoneHashesForEmail(normalizedEmail);
+    for (const phoneHash of phones) {
+      const verdict = await bridge.checkContactFence({ phoneHash });
+      if (!verdict.allowed) return { ...verdict, reason: "contact_fence_blocked" };
+    }
+    if (phones.length > 0) return bridge.checkContactFence({ email, contactHash });
+    const human = await store.getHumanByHmac(contactHash);
+    if (human?.contactEmail?.trim().toLowerCase() === normalizedEmail) {
+      return bridge.checkContactFence({ email, contactHash });
+    }
+  }
+  return bridge.checkContactFence({ email, handleHash: contactHash });
 }
 
 class PlatformStopWriteError extends Error {}
