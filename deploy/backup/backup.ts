@@ -20,7 +20,7 @@ import { mkdtemp, mkdir, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SQL } from "../../packages/core/src/runtime/postgres.ts";
-import { assertBucketPrivate, backupBucketFromEnv, backupKeyFromEnv, encryptFile, pgBin, redactUrls, rowCounts, run, type BackupKey, type Manifest } from "./lib.ts";
+import { ADDITIONAL_COUNT_SCHEMAS, assertBucketPrivate, backupBucketFromEnv, backupKeyFromEnv, encryptFile, manifestCountSummary, pgBin, redactUrls, rowCounts, run, type BackupKey, type Manifest } from "./lib.ts";
 
 /** libpq environment for a URL: the password never appears in a process list. */
 export function pgEnv(url: string): Record<string, string> {
@@ -48,13 +48,15 @@ export async function backup(o: { url: string; outDir: string; roles?: boolean; 
     await sql.begin(async tx => {
       await tx`set transaction isolation level repeatable read, read only`;
       const [{ snap }] = await tx`select pg_export_snapshot() as snap` as { snap: string }[];
-      const counts = await rowCounts(tx as unknown as SQL);
+      const snapshot = tx as unknown as SQL;
+      const counts = await rowCounts(snapshot);
+      const additionalRowCounts = await rowCounts(snapshot, ADDITIONAL_COUNT_SCHEMAS);
       const [{ server_version }] = await tx`show server_version` as { server_version: string }[];
       const [{ system_id }] = await tx`select system_identifier::text as system_id from pg_control_system()` as { system_id: string }[];
       const version = (await run([pgBin("pg_dump"), "--version"])).trim();
       // The dump reads the exported snapshot while this transaction stays open.
       await run([pgBin("pg_dump"), "--format=custom", "--no-password", `--snapshot=${snap}`, `--file=${dump}`], { env });
-      manifest = { version: 1, createdAt: new Date().toISOString(), database: env.PGDATABASE!, serverVersion: server_version, pgDump: version, rowCounts: counts, files: { dump: "db.dump" }, source: { host: env.PGHOST!, port: env.PGPORT!, systemId: system_id } };
+      manifest = { version: 1, createdAt: new Date().toISOString(), database: env.PGDATABASE!, serverVersion: server_version, pgDump: version, rowCounts: counts, additionalRowCounts, files: { dump: "db.dump" }, source: { host: env.PGHOST!, port: env.PGPORT!, systemId: system_id } };
     });
   } finally { await sql.close(); }
   if (o.roles !== false) {
@@ -109,8 +111,7 @@ if (import.meta.main) {
   try {
     const t0 = performance.now();
     const r = await backup({ url, outDir: dir, log: (m, f) => line("warn", m, f) });
-    const rows = Object.values(r.manifest.rowCounts).reduce((s, n) => s + n, 0);
-    line("info", "dump", { bytes: r.bytes, tables: Object.keys(r.manifest.rowCounts).length, rows, server: r.manifest.serverVersion, ms: Math.round(performance.now() - t0) });
+    line("info", "dump", { bytes: r.bytes, ...manifestCountSummary(r.manifest), server: r.manifest.serverVersion, ms: Math.round(performance.now() - t0) });
     if (!a.local) {
       const prefix = `${(process.env.BACKUP_PREFIX ?? `postgres/${process.env.PLATFORM_ENV ?? "dev"}`).replace(/\/+$/, "")}/${stamp}`;
       const keys = await upload(dir, r.manifest, prefix, process.env, key);

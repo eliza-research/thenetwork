@@ -8,7 +8,7 @@ import { SQL } from "../../packages/core/src/runtime/postgres.ts";
 import { initial, shouldApplyRoles, step } from "../../packages/core/src/generated/databaseRestore.ts";
 import { pgEnv } from "./backup.ts";
 import { replayPrivacy, settleRestoredWorkWithoutSource, type PrivacyReplayResult, type RestoredTextsResult } from "./privacy-replay.ts";
-import { backupBucketFromEnv, backupKey, compareCounts, decryptFile, pgBin, redactUrls, rowCounts, run, safeDbName, sameServer, withDatabase, type BackupKey, type Manifest } from "./lib.ts";
+import { ADDITIONAL_COUNT_SCHEMAS, backupBucketFromEnv, backupKey, compareCounts, decryptFile, manifestCountSummary, pgBin, redactUrls, rowCounts, run, safeDbName, sameServer, withDatabase, type BackupKey, type Manifest } from "./lib.ts";
 
 interface RestoreResult { db: string; url: string; manifest: Manifest; mismatches: ReturnType<typeof compareCounts>; privacy?: PrivacyReplayResult; texts?: RestoredTextsResult; ms: number }
 
@@ -65,9 +65,13 @@ export async function restore(o: { serverUrl: string; db: string; dir: string; k
     await run([pgBin("pg_restore"), "--no-password", "--exit-on-error", ...privileges, `--dbname=${env.PGDATABASE}`, join(o.dir, manifest.files.dump)], { env });
     state = step(state, { type: "recordDump" });
     const sql = new SQL({ url, max: 1 });
-    let got: Record<string, number>;
-    try { got = await rowCounts(sql); } finally { await sql.close(); }
-    const mismatches = compareCounts(manifest.rowCounts, got);
+    let mismatches: RestoreResult["mismatches"];
+    try {
+      mismatches = compareCounts(manifest.rowCounts, await rowCounts(sql));
+      if (manifest.additionalRowCounts !== undefined) {
+        mismatches.push(...compareCounts(manifest.additionalRowCounts, await rowCounts(sql, ADDITIONAL_COUNT_SCHEMAS)));
+      }
+    } finally { await sql.close(); }
     state = step(state, { type: "recordCounts", countsAgree: mismatches.length === 0 });
     let privacy: PrivacyReplayResult | undefined;
     if (state.phase === "ReplayingPrivacy") {
@@ -138,9 +142,8 @@ if (import.meta.main) {
     if (tmp) { const p = await download(a.r2!, tmp); dir = tmp; line("info", "downloaded", { prefix: p }); }
     const r = await restore({ serverUrl, db: a.db, dir, keepPrivileges: a["keep-privileges"], roles: a.roles, replayFrom, sourceLost: a["source-lost"], log: (m, f) => line("warn", m, f) });
     if (a["source-lost"]) line("warn", "source database stated lost: privacy changes after the backup were not replayed; record the lost window (docs/runbook-privacy.md section 3)", { backupAt: r.manifest.createdAt });
-    const rows = Object.values(r.manifest.rowCounts).reduce((s, n) => s + n, 0);
     line(r.mismatches.length ? "error" : "info", "restore checked", {
-      db: r.db, backupAt: r.manifest.createdAt, tables: Object.keys(r.manifest.rowCounts).length, rows, mismatches: r.mismatches.length, ms: r.ms,
+      db: r.db, backupAt: r.manifest.createdAt, ...manifestCountSummary(r.manifest), mismatches: r.mismatches.length, ms: r.ms,
       ...(r.privacy ? { privacyReplay: r.privacy } : {}),
       ...(r.texts ? { restoredTexts: r.texts } : {}),
       ...(r.mismatches.length ? { first: r.mismatches.slice(0, 10) } : {}),

@@ -428,7 +428,7 @@ The jobs and their variables are in [deploy.md](deploy.md) sections 7 and 8. Thi
 | Railway volume backup | Railway → Postgres → Backups | Daily (Railway's schedule) | Railway's retention |
 | Logical dump (`deploy/backup/backup.ts`) | The private R2 bucket `ntwrk-backups`, `<BACKUP_PREFIX>/<UTC time>/` | Daily at 07:15 UTC (cron service `backup`) | 35 days (bucket lifecycle rule) |
 
-`manifest.json` records the exact row counts for tables in `network`, `platform`, `notify`, `oauth`, and `public`. The row count and dump use the same Postgres snapshot. The dump also contains tables outside those five schemas.
+`manifest.json` records the exact row counts for tables in `network`, `platform`, `notify`, `oauth`, and `public`. New manifests also record counts for `analytics` and `marketing` in `additionalRowCounts`. The counts and dump use the same Postgres snapshot. A restore checks both fields when present. For an older manifest it checks the five original schemas.
 
 ### 8.2 The restore drill (monthly, and before launch) **[CREDENTIALS]**
 
