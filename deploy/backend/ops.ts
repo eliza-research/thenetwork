@@ -431,7 +431,10 @@ export class AlertDispatcher {
 
 export function webhookPoster(url: string, fetchFn: typeof fetch = fetch): (body: Record<string, unknown>) => Promise<boolean> {
   return async body => {
-    const r = await fetchFn(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout(5_000) });
+    const r = await fetchFn(url, {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
+      redirect: "manual", signal: AbortSignal.timeout(5_000),
+    });
     await r.arrayBuffer().catch(() => undefined);
     return r.ok;
   };
