@@ -1745,6 +1745,8 @@ function inConditionalClause(text: string, at: number): boolean {
   if (sentence.open[0] && clauseIndex > 0) return true;
   const clause = sentence.clauses[clauseIndex]!;
   if (CONDITIONAL_CUE.test(clause.slice(offset - sentence.starts[clauseIndex]!))) return true;
+  const beforeMention = clause.slice(0, offset - sentence.starts[clauseIndex]!);
+  if (/\b(?:if|when)\s+(?:(?:on|in|the|a|an)\s+)*$/.test(beforeMention) && !/\beven\s+(?:if|when)\s+(?:(?:on|in|the|a|an)\s+)*$/.test(beforeMention)) return true;
   return sentence.open[clauseIndex + 1] === true;
 }
 
