@@ -96,6 +96,16 @@ test.skipIf(!pgAvailable)("SHARE after the other app writes again still stores t
   } finally { await h.close(); }
 }, T);
 
+test.skipIf(!pgAvailable)("SHARE on another app's dedicated line does not consume a pending share offer", async () => {
+  const h = await harness();
+  try {
+    const { p, sl } = await h.joinWithLinkNotice();
+    expect(await text(h.s, h.clock, p, "SHARE", { app: FR })).toBe("handled");
+    expect(await h.grants()).toEqual([]);
+    expect((await h.outbound(sl.id)).map(x => x.body)).not.toContain(copyFor(brandOf(APPS.slop)).shareDone);
+  } finally { await h.close(); }
+}, T);
+
 test.skipIf(!pgAvailable)("SHARE with no pending offer stores no grant", async () => {
   const h = await harness();
   try {

@@ -2813,16 +2813,18 @@ export class NetworkService implements RuntimeHost {
     if (memberId) {
       const reply = kw === "help" ? app.brand.help : undefined;
       if (!kw && e164 && /^\s*share\W*$/i.test(ev.text)) {
-        const offers = (await Promise.all((await this.memberApps(ev.from)).map(async m => ({ m, offer: await this.pendingOf(e164, "share", m.app) })))).filter(x => x.offer);
-        const pick = offers.find(x => x.m.app === app.id) ?? offers.sort((a, b) => b.offer!.at - a.offer!.at)[0];
-        if (pick && pick.m.app === app.id) return this.share(rt, app, memberId, e164, ev, rowId);
-        if (pick) {
-          const trt = await this.runtimeOfMember(pick.m.app, pick.m.memberId);
-          if (trt) {
-            if (trt !== rt) await trt.identities();
-            const tid = trt.memberOf(ev.from) ?? pick.m.memberId;
-            if (turn) { turn.app = pick.m.app; turn.memberId = tid; }
-            return this.share(trt, this.apps[pick.m.app], tid, e164, ev, rowId);
+        if (await this.pendingOf(e164, "share", app.id)) return this.share(rt, app, memberId, e164, ev, rowId);
+        if (route.shared) {
+          const offers = (await Promise.all((await this.memberApps(ev.from)).map(async m => ({ m, offer: await this.pendingOf(e164, "share", m.app) })))).filter(x => x.offer);
+          const pick = offers.sort((a, b) => b.offer!.at - a.offer!.at)[0];
+          if (pick) {
+            const trt = await this.runtimeOfMember(pick.m.app, pick.m.memberId);
+            if (trt) {
+              if (trt !== rt) await trt.identities();
+              const tid = trt.memberOf(ev.from) ?? pick.m.memberId;
+              if (turn) { turn.app = pick.m.app; turn.memberId = tid; }
+              return this.share(trt, this.apps[pick.m.app], tid, e164, ev, rowId);
+            }
           }
         }
       }
