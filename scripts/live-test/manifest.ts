@@ -1,3 +1,4 @@
+import { PUBLIC_PARKS_CASE_ID } from "./public-parks-receipt.ts";
 import { LAUNCH_CITIES } from "../../packages/core/src/types.ts";
 import { BACKEND_HEALTH_CASE_ID } from "./backend-health-receipt.ts";
 import { MARKETING_PERSONA_BUDGET_USD, MARKETING_PERSONA_MAX_REQUESTS } from "./marketing-personas-contract.ts";
@@ -1514,19 +1515,20 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     ],
   }),
   def({
-    id: "LT-EXT-07",
+    id: PUBLIC_PARKS_CASE_ID,
     suite: "ext",
     title: "Live NYC Parks Public Event Feed Ingest & Solo Concierge",
-    mode: "AUTO-LIVE",
+    mode: "SEMI-AUTO",
     phase: 2,
-    requiresEnv: ["NETWORK_PUBLIC_EVENTS_DATABASE_URL"],
+    requiresEnv: [],
     requiresPostgres: true,
-    estimatedMaxUsd: 0,
-    cleanupNote: "Idempotent public catalog refresh; no member PII touched.",
-    probeKey: "manual_checklist_probe",
+    cleanupNote: "The named fixtures use disposable PostgreSQL. Keep all staged evidence private except the redacted receipt.",
+    probeKey: "public_parks_acceptance",
     checklist: [
-      "Run importPublicEvents against NYC Open Data w3wp-dpdi.json.",
-      "Verify zero youth/online events, nycgovparks.org allowlist, and idempotent second run.",
+      "Run the named local public catalog and signed solo concierge tests on disposable PostgreSQL.",
+      "On authorized staging, verify a full HTTP 200 NYC Parks ingest, official URLs only, zero youth or online listings and zero writes on a same-time replay.",
+      "Verify the signed NYC adult and 15-year-old concierge turns, all-ages teen links only, and the Chicago and Miami curated fallbacks. Confirm no matching or booking.",
+      "Review the private staged evidence and use the redacted LT-EXT-07 JSON receipt from the live testing plan before sign-off.",
     ],
   }),
   def({

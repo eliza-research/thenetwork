@@ -55,6 +55,7 @@ import { MARKETING_BUDGET_CHECKS, verifiedMarketingBudgetChecks } from "./market
 import { isEnvRequirementSatisfied, runPreflight } from "./preflight.ts";
 import { SIGNED_VENUE_LIMIT_TEST } from "./signed-venue-receipt.ts";
 import { PROXY_ROTATION_CASE_ID, PROXY_ROTATION_TEST } from "./proxy-rotation-receipt.ts";
+import { PUBLIC_PARKS_CASE_ID, PUBLIC_PARKS_TESTS } from "./public-parks-receipt.ts";
 import {
   MEMOIZABLE_PROBE_KEYS,
   PROBE_REGISTRY,
@@ -1111,6 +1112,77 @@ describe("LT-EXT-10 matchmaker routing qualification", () => {
     expect(unavailable.cases[0]).toMatchObject({ classification: "blocked", reasons: [expect.stringContaining("Postgres not reachable on 127.0.0.1")] });
     const invalid = await runPreflight([def], { env: { ...env, OBSERVATORY_PG_PORT: "54329" }, skipNetworkChecks: true });
     expect(invalid.cases[0]).toMatchObject({ classification: "blocked", reasons: [expect.stringContaining("54329")] });
+    const ready = await runPreflight([def], { env: {}, postgresReachableOverride: true });
+    expect(ready.cases[0]).toMatchObject({ classification: "ready", missingEnv: [] });
+  });
+});
+
+describe("LT-EXT-07 public Parks acceptance", () => {
+  it("reopens old passes, requires its own local evidence and rejects incomplete staged attestation", async () => {
+    const def = getCaseById(PUBLIC_PARKS_CASE_ID)!;
+    expect(def).toMatchObject({ phase: 2, mode: "SEMI-AUTO", requiresEnv: [], requiresPostgres: true, probeKey: "public_parks_acceptance" });
+    expect(isMemoizableProbeKey(def.probeKey)).toBe(false);
+    const dir = makeTempDir();
+    const statePath = join(dir, "state.json");
+    const state = createEmptyState();
+    const staged = {
+      caseId: PUBLIC_PARKS_CASE_ID, environment: "staging",
+      backendRevision: "ab".repeat(20), privateReceiptSha256: "cd".repeat(32),
+      ingest: {
+        source: "nyc-parks", httpStatus: 200, rawRows: 12, publishedRows: 8,
+        officialLinksOnly: true, youthRows: 0, onlineRows: 0, sameClockReplayPublished: false, sameClockReplayRows: 0,
+      },
+      concierge: {
+        signedTurns: true, nycAdultOfficialLinks: 3, nycTeenAge: 15, nycTeenOfficialLinks: 1, teenLinksAllAgesOnly: true,
+        chicagoCuratedFallback: true, miamiCuratedFallback: true, noMatchingOrBooking: true,
+      },
+    };
+    for (const status of ["passed", "manual_passed"] as const) {
+      recordCaseResult(state, { ...def, probeKey: "manual_checklist_probe" }, { status, manualNotes: "Earlier note" });
+      expect(selectRunnableCases([def], state).run).toEqual([def]);
+      expect(buildReportSummary([def], state, statePath).totals).toMatchObject({ passed: 0, manual_passed: 0, pending: 1 });
+      expect(() => markManualCase(state, def, "pass", JSON.stringify(staged))).toThrow("Run the named local public Parks");
+    }
+    const titles = Object.values(PUBLIC_PARKS_TESTS).flat();
+    const write = (verifiedTests: string[], exitCode = 0, runId = state.runId) => writeCaseLog(dir, {
+      id: def.id, suite: def.suite, phase: def.phase, mode: def.mode, probeKey: def.probeKey,
+      startedAt: "2026-12-03T12:00:00Z", finishedAt: "2026-12-03T12:00:01Z", durationMs: 1000,
+      status: "manual_pending", summary: "Synthetic Parks acceptance receipt", exitCode,
+      safety: { allowlistChecks: 0, canaryLeaks: 0, minorContacts: 0, liveSendBlocked: 0 },
+      details: { verifiedTests },
+    }, caseLogRunId(def.id, runId));
+    for (const control of [{ tests: titles.slice(0, 1), exitCode: 0 }, { tests: titles, exitCode: 1 }]) {
+      recordCaseResult(state, def, { status: "manual_pending", logFile: write(control.tests, control.exitCode) });
+      expect(selectRunnableCases([def], state).run).toEqual([def]);
+    }
+    const logFile = write(titles);
+    const otherRun = write(titles, 0, "other-run");
+    recordCaseResult(state, def, { status: "manual_pending", logFile });
+    expect(selectRunnableCases([def], state).skipped).toEqual([def]);
+    for (const invalid of [
+      "Staging passed", JSON.stringify({ ...staged, caseId: "LT-EXT-17" }), JSON.stringify({ ...staged, rawMember: "private" }),
+      JSON.stringify({ ...staged, ingest: { ...staged.ingest, sameClockReplayRows: 1 } }),
+      JSON.stringify({ ...staged, ingest: { ...staged.ingest, rawRows: 4 } }),
+      JSON.stringify({ ...staged, concierge: { ...staged.concierge, nycTeenOfficialLinks: 0 } }),
+      JSON.stringify({ ...staged, concierge: { ...staged.concierge, miamiCuratedFallback: false } }),
+    ]) expect(() => markManualCase(state, def, "pass", invalid)).toThrow("case-specific redacted staged public Parks");
+    saveState(statePath, state);
+    expect(await runCli({ argv: ["mark-manual", def.id, "--pass", "--notes", JSON.stringify(staged), "--state", statePath], env: {}, stdout: () => {} })).toBe(0);
+    const completed = loadState(statePath);
+    expect(buildReportSummary([def], completed, statePath).totals.manual_passed).toBe(1);
+    expect(resetStateCases(state, def.id, dir)).toEqual([def.id]);
+    expect(existsSync(logFile)).toBe(false);
+    expect(existsSync(otherRun)).toBe(true);
+    expect(buildReportSummary([def], completed, statePath).totals.manual_passed).toBe(0);
+  });
+
+  it("requires loopback PostgreSQL even when a catalog ingest database URL is configured", async () => {
+    const def = getCaseById(PUBLIC_PARKS_CASE_ID)!;
+    const env = { NETWORK_PUBLIC_EVENTS_DATABASE_URL: "postgres://db.example.invalid/catalog", NETWORK_DATABASE_URL: "postgres://db.example.invalid/network" };
+    const invalid = await runPreflight([def], { env: { ...env, OBSERVATORY_PG_PORT: "54329" }, skipNetworkChecks: true });
+    expect(invalid.cases[0]).toMatchObject({ classification: "blocked", reasons: [expect.stringContaining("54329")] });
+    const unavailable = await runPreflight([def], { env, postgresReachableOverride: false });
+    expect(unavailable.cases[0]).toMatchObject({ classification: "blocked", reasons: [expect.stringContaining("Postgres not reachable on 127.0.0.1")] });
     const ready = await runPreflight([def], { env: {}, postgresReachableOverride: true });
     expect(ready.cases[0]).toMatchObject({ classification: "ready", missingEnv: [] });
   });
