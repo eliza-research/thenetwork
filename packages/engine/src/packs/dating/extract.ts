@@ -47,6 +47,8 @@ export interface SlopOnboarding {
   noDealbreakers?: Field<true>;
   interests: Field<string>[];
   activities: Field<DateActivity>[];
+  typeWants?: Field<number[]>;
+  typeSelf?: Field<number[]>;
   free: Field<Slot>[];
   confirmed: boolean;
   matchable: boolean;
@@ -920,6 +922,44 @@ function readFree(t: string, asked: OnboardField | undefined): { add: Cand<Slot>
   return { add: add.filter(c => !remove.includes(c.value)), remove };
 }
 
+export const TASTE_DIMS = ["adventurous", "intellectual", "artsy", "ambitious", "homebody"] as const;
+const TASTE_LEX: RegExp[] = [
+  /\b(?:adventurous|spontaneous|outdoorsy|daredevil|thrill[ -]?seeking)\b/,
+  /\b(?:intellectual|bookish|nerdy|brainy|cerebral|well[ -]?read|curious)\b/,
+  /\b(?:artsy|creative|artistic)\b/,
+  /\b(?:ambitious|driven|motivated|career[ -]?focused|goal[ -]?oriented)\b/,
+  /\b(?:homebody|cozy|cosy|stay[ -]?at[ -]?home)\b/,
+];
+const TYPE_WANTS_CUE = /\b(?:my type is|i click with|kind of person i|type of person i|looking for someone|someone who'?s|i'?m into (?:\w+ )?(?:people|guys|girls|men|women)|i like (?:\w+ )?(?:people|guys|girls|men|women))\b/;
+const TYPE_SELF_CUE = /\b(?:friends (?:would )?(?:describe me|say i'?m|say i am)|describe myself|describe me as|people describe me)\b/;
+const QUOTED_SPAN = /"[^"]*"|(?<![a-z0-9])'[^']*'(?![a-z0-9])/g;
+const REPORTED_SPEECH = /\b(?:she|he|they|my (?:friend|sister|brother|roommate|mom|mum|dad|ex|coworker|cousin|bff))\s+(?:said|says|told)\b/;
+
+function readTypeTraits(t: string): { typeWants?: Cand<number[]>; typeSelf?: Cand<number[]> } {
+  const wantsDims = new Set<number>(), selfDims = new Set<number>();
+  let wantsAt: Sentence | undefined, selfAt: Sentence | undefined;
+  for (const s of sentences(t)) {
+    const text = s.text.replace(QUOTED_SPAN, " ");
+    if (/\bwhat if\b/.test(text)) continue;
+    const self = TYPE_SELF_CUE.test(text) && !REPORTED_SPEECH.test(text);
+    const wants = !self && TYPE_WANTS_CUE.test(text) && !THIRD_PARTY.test(text);
+    if (!self && !wants) continue;
+    TASTE_LEX.forEach((rx, i) => {
+      for (const m of all(rx, text)) {
+        if (negated(text, m.index, 4)) continue;
+        (self ? selfDims : wantsDims).add(i);
+      }
+    });
+    if (self && selfDims.size && !selfAt) selfAt = s;
+    if (wants && wantsDims.size && !wantsAt) wantsAt = s;
+  }
+  const vec = (dims: Set<number>) => TASTE_DIMS.map((_, i) => dims.has(i) ? 1 : 0);
+  return {
+    ...(wantsAt ? { typeWants: cand(vec(wantsDims), wantsAt, { index: 0, 0: wantsAt.text }, 0.85) } : {}),
+    ...(selfAt ? { typeSelf: cand(vec(selfDims), selfAt, { index: 0, 0: selfAt.text }, 0.85) } : {}),
+  };
+}
+
 function readShownTo(t: string): Cand<Gender[]> | undefined {
   const s: Sentence = { start: 0, text: t };
   const both = /^\s*(?:both|either|both of them|women and men|men and women|everyone|anyone)\b/.exec(t);
@@ -952,6 +992,7 @@ export interface Reading {
   distance?: Cand<Distance>; location?: Cand<Location>;
   goal?: Cand<Goal>; values: ValueCands; dealbreakers: DbReading;
   interests: Cand<string>[]; activities: Cand<DateActivity>[]; free: { add: Cand<Slot>[]; remove: Slot[] };
+  typeWants?: Cand<number[]>; typeSelf?: Cand<number[]>;
 }
 
 export function readMessage(text: string, o: ExtractOptions & { selfAge?: number } = {}): Reading {
@@ -968,7 +1009,7 @@ export function readMessage(text: string, o: ExtractOptions & { selfAge?: number
     ageRange: ar.range, ageRel: ar.rel,
     distance: readDistance(t, o.asked), location: readLocation(t, o.asked, o.market),
     goal: readGoal(t, o.asked), values: v, dealbreakers: readDealbreakers(t, o.asked),
-    ...readInterests(t, o.asked), free: readFree(t, o.asked),
+    ...readInterests(t, o.asked), free: readFree(t, o.asked), ...readTypeTraits(t),
   };
 }
 
@@ -1010,6 +1051,8 @@ function mergeReading(p0: SlopOnboarding, r: Reading, text: string): SlopOnboard
   for (const c of r.activities) if (!p.activities.some(x => x.value === c.value)) p.activities.push(field(c, turn, text));
   p.free = p.free.filter(f => !r.free.remove.includes(f.value));
   for (const c of r.free.add) if (!p.free.some(x => x.value === c.value)) p.free.push(field(c, turn, text));
+  if (r.typeWants) p.typeWants = field(r.typeWants, turn, text);
+  if (r.typeSelf) p.typeSelf = field(r.typeSelf, turn, text);
   return finalizeAfter(p, before);
 }
 
@@ -1135,6 +1178,8 @@ export function slopOnboardTags(p: SlopOnboarding): { tags: SlopTag[]; replaces:
   for (const a of p.activities) add(`slop:activity:${a.value}`, "preference", "matchable", a.confidence);
   if (p.free.length) replaces.push("slop:free:");
   for (const f of p.free) add(`slop:free:${f.value}`, "availability_pattern", "agent_private", f.confidence);
+  if (p.typeWants) { TASTE_DIMS.forEach((d, i) => add(`slop:wants:${d}=${p.typeWants!.value[i] ?? 0}`, "preference", "agent_private", p.typeWants!.confidence)); replaces.push("slop:wants:"); }
+  if (p.typeSelf) { TASTE_DIMS.forEach((d, i) => add(`slop:self:${d}=${p.typeSelf!.value[i] ?? 0}`, "fact", "matchable", p.typeSelf!.confidence)); replaces.push("slop:self:"); }
   return { tags, replaces };
 }
 
