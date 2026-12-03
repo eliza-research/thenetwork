@@ -1525,8 +1525,11 @@ export class NetworkService implements RuntimeHost {
     return new Map(items.map(item => {
       const row = facts.get(item.id);
       const stillCurrent = !!row && inboxOpportunityAllowsUpdate(row.bound, row.state !== null, row.state ?? "");
-      const { status, minor } = (row?.opportunity_id ? teen.get(row.opportunity_id) : undefined) ?? { status: "unmarked", minor: false };
-      const readerAgeAllowed = status === "current" || (readerMatchable && (status === "adult" || (status === "unmarked" && !minor)));
+      const { status } = (row?.opportunity_id ? teen.get(row.opportunity_id) : undefined) ?? { status: "unmarked" as const };
+      // spec/connectorTools.md, "A reader who cannot be matched never reads an update about another member":
+      // a teen friendship item allows every reader only while its age rule holds ("current"); any other
+      // item allows a reader who can be matched, whatever a co-participant's recorded age now is.
+      const readerAgeAllowed = status === "current" || (readerMatchable && status !== "failed");
       if (!row?.bound && !readerMatchable) {
         if (isDatingDomain(app)) return [item.id, "InboxUpdateWithheld"];
         if (unsafeUnboundForMinor(item)) return [item.id, "InboxUpdateRetired"];
