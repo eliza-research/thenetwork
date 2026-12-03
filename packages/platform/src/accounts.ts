@@ -17,7 +17,7 @@
 import { randomUUID } from "node:crypto";
 import type { SQL } from "../../core/src/runtime/postgres.ts";
 import { resolveCity } from "../../core/src/cities.ts";
-import { isCity, LAUNCH_CITIES, type City } from "../../core/src/types.ts";
+import { isCity, LAUNCH_CITIES, type City, type MemberWorkModes } from "../../core/src/types.ts";
 import { DAY } from "../../core/src/clock.ts";
 import {
   hasScopedMembership, initial as accountPrivacyInitial, step as stepPrivacy, verifiedPrivacyOwnerMatches,
@@ -398,6 +398,7 @@ export interface UpdateMemberDomainsInput {
   personId: string;
   enable?: readonly DomainId[];
   disable?: readonly DomainId[];
+  workModes?: Partial<MemberWorkModes>;
   originBrand?: AppId;
   source?: string;
   now: number;
@@ -414,6 +415,7 @@ export interface UpdateMemberDomainsResult {
   availableDomains: DomainId[];
   blocked: BlockedDomain[];
   applied: { enabled: DomainId[]; disabled: DomainId[] };
+  workModes?: MemberWorkModes;
 }
 
 export async function updateMemberDomains(input: UpdateMemberDomainsInput): Promise<UpdateMemberDomainsResult> {
@@ -536,8 +538,35 @@ export async function updateMemberDomains(input: UpdateMemberDomainsInput): Prom
       }
     }
   }
+  let updatedWorkModes: MemberWorkModes | undefined;
+  if (input.workModes && Object.keys(input.workModes).length > 0) {
+    const allowed = canEnableDomain(toMemberDomain("business"), age ?? 0, banned, held);
+    if (!allowed) {
+      const reason: DomainBlockReason = banned
+        ? "banned"
+        : held
+          ? "held"
+          : (age === undefined || age < MIN_MEMBER_AGE ? "under_13" : "minor_restricted");
+      if (!blocked.some(b => b.domain === "business")) blocked.push({ domain: "business", reason });
+    } else {
+      const saved = await store.setWorkModes({ personId, modes: input.workModes, at });
+      updatedWorkModes = {
+        jobsSeeking: saved.jobsSeeking,
+        jobsOffering: saved.jobsOffering,
+        gigsSeeking: saved.gigsSeeking,
+        gigsOffering: saved.gigsOffering,
+        cofounderOpen: saved.cofounderOpen,
+      };
+    }
+  }
   const enabledDomains = rows.filter(r => r.enabled && availableDomains.includes(r.domain)).map(r => r.domain);
-  return { enabledDomains, availableDomains, blocked, applied };
+  return {
+    enabledDomains,
+    availableDomains,
+    blocked,
+    applied,
+    ...(updatedWorkModes ? { workModes: updatedWorkModes } : {}),
+  };
 }
 
 export class Accounts {
@@ -970,9 +999,66 @@ export class Accounts {
     } else if (age < adultAge) {
       await this.store.disableMemberDomains(personId, ["dating", "business"], "age_lowered", at);
     }
+    if (age < adultAge) {
+      if (this.sql) {
+        try {
+          await this.sql`delete from platform.member_work_modes where person_id = ${personId}::uuid`;
+        } catch (e) {
+          if (!isMissingRelation(e)) throw e;
+        }
+      } else {
+        const existing = await this.store.getWorkModes(personId);
+        if (existing) {
+          await this.store.setWorkModes({
+            personId,
+            modes: { jobsSeeking: false, jobsOffering: false, gigsSeeking: false, gigsOffering: false, cofounderOpen: false },
+            at,
+          });
+        }
+      }
+    }
   }
 
-  async memberDomains(personId: string, e164?: string): Promise<{ enabledDomains: DomainId[]; availableDomains: DomainId[] }> {
+  async getWorkModes(personId: string): Promise<MemberWorkModes | undefined> {
+    const rec = await this.store.getWorkModes(personId);
+    if (!rec) return undefined;
+    return {
+      jobsSeeking: rec.jobsSeeking,
+      jobsOffering: rec.jobsOffering,
+      gigsSeeking: rec.gigsSeeking,
+      gigsOffering: rec.gigsOffering,
+      cofounderOpen: rec.cofounderOpen,
+    };
+  }
+
+  async setWorkModes(
+    personId: string,
+    modes: Partial<MemberWorkModes>,
+    e164?: string,
+  ): Promise<{ ok: true; workModes: MemberWorkModes } | { ok: false; error: "under_age" | "unauthorized" }> {
+    const person = await this.store.getPerson(personId);
+    if (!person || person.deletedAt !== null) return { ok: false, error: "unauthorized" };
+    const banned = e164 ? await this.banned(e164, person) : await this.store.isBanned("", personId);
+    const held = (e164 ? await this.held(e164) : false) || await this.hasActiveSafetyHoldOrQuarantine(personId);
+    if (banned || held) return { ok: false, error: "unauthorized" };
+    const age = e164
+      ? await this.lowestAge(e164, person)
+      : effectiveAgeAt(await this.store.ageStanding(personId, null), this.now());
+    if (age === undefined || age < adultAge) return { ok: false, error: "under_age" };
+    const saved = await this.store.setWorkModes({ personId, modes, at: this.now() });
+    return {
+      ok: true,
+      workModes: {
+        jobsSeeking: saved.jobsSeeking,
+        jobsOffering: saved.jobsOffering,
+        gigsSeeking: saved.gigsSeeking,
+        gigsOffering: saved.gigsOffering,
+        cofounderOpen: saved.cofounderOpen,
+      },
+    };
+  }
+
+  async memberDomains(personId: string, e164?: string): Promise<{ enabledDomains: DomainId[]; availableDomains: DomainId[]; workModes?: MemberWorkModes }> {
     const person = await this.store.getPerson(personId);
     const age = e164
       ? await this.lowestAge(e164, person)
@@ -980,7 +1066,12 @@ export class Accounts {
     const availableDomains = availableDomainsForAge(age);
     const rows = await this.store.listMemberDomains(personId);
     const enabledDomains = rows.filter(r => r.enabled && availableDomains.includes(r.domain)).map(r => r.domain);
-    return { enabledDomains, availableDomains };
+    const storedWorkModes = availableDomains.includes("business") ? await this.getWorkModes(personId) : undefined;
+    return {
+      enabledDomains,
+      availableDomains,
+      ...(storedWorkModes ? { workModes: storedWorkModes } : {}),
+    };
   }
 
   async updateDomains(input: Omit<UpdateMemberDomainsInput, "store" | "now"> & { e164?: string }): Promise<UpdateMemberDomainsResult> {

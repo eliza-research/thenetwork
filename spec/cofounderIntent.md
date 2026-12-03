@@ -46,25 +46,43 @@ pure def lawClosedCofounderIntentCanBeReplaced(phase: Standing::StandingIntentPh
 
 ### A stated must-have is a hard rule for both cofounders
 
-Each cofounder may state three work facts: a role (technical, business or both), a commitment (full time now, part time, or full time later) and an idea (has an idea, open to an idea, or either). For each fact the member may say it is a must-have, a preference, or that they do not mind; a fact that was not rated is "do not mind". A technical member wants a business or a both member; a business member wants a technical or a both member; a both member wants any stated role. Commitment wants the same stated commitment. A member with an idea wants a member who is open or either; an open member wants a member with an idea or either; an either member wants any stated idea. A must-have is met only by a stated value that the member wants: a value that was not stated never meets it. A pair is admissible only when each member's must-haves are met by the other. Only these work facts enter the Cofounder lane: no age, gender, orientation, trans status or proxy. The lane stays Peers with no standing offset, so neither member is the employer. Preferences raise the pair value through the lane's complement term (the shell lists a wanted value as a seek and the member's own value as an offer); they never refuse a pair. The shell reads the facts from the member's own matchable facets in the lane's app (packages/engine/src/packs/network/cofounderFacts.ts), with the tags cofounder:role:<technical|business|both>, cofounder:commitment:<full_time_now|part_time|full_time_later>, cofounder:idea:<has_idea|open|either>, cofounder:must:<field> and cofounder:prefer:<field>; it skips an inferred, sensitive or private facet by the same readable rule as standing. No conversation step asks for these facts, so in production the rule acts only on facets that already carry the tags. Changed (stated signifiers work, 2026-11-22): this rule is new, because the product owner asked for cofounders as equals and the research found that complementary roles and the same commitment predict a good cofounder pair.
+Each cofounder may state five work facts: a role (technical, business, product/design, go-to-market/ops, or both), a commitment (full time now, part time, nights and weekends, full time later, or exploring), an idea (has an idea, open to an idea, or either), a stage (idea, prototype, launched, or revenue), and a risk profile (bootstrapped, venture scale, or either), plus whether they are open to a remote cofounder (`remoteOk`). For each of the five facts the member may say it is a must-have, a preference, or that they do not mind; a fact that was not rated is "do not mind". A member with a specific role wants any other stated role or a both member; a both member wants any stated role. Commitment and stage want the same stated value. A member with an idea wants a member who is open or either; an open member wants a member with an idea or either; an either member wants any stated idea. A bootstrapped member wants bootstrapped or either; a venture-scale member wants venture scale or either; an either member wants any stated risk profile. A must-have is met only by a stated value that the member wants: a value that was not stated never meets it. A pair is admissible only when each member's must-haves are met by the other. Only these work facts enter the Cofounder lane: no age, gender, orientation, trans status or proxy. The lane stays Peers with no standing offset, so neither member is the employer. Preferences raise the pair value through the lane's complement term (the shell lists a wanted value as a seek and the member's own value as an offer); they never refuse a pair. The shell reads the facts from the member's own matchable facets in the lane's app (`packages/engine/src/packs/network/cofounderFacts.ts`), skipping any inferred, sensitive or private facet by the same readable rule as standing.
 
 ```quint
-type CofounderRole = TechnicalCofounder | BusinessCofounder | BothRoles | RoleUnstated
-type CofounderCommitment = FullTimeNow | PartTimeNow | FullTimeLater | CommitmentUnstated
+type CofounderRole =
+  | TechnicalCofounder
+  | BusinessCofounder
+  | ProductDesignCofounder
+  | GtmOpsCofounder
+  | BothRoles
+  | RoleUnstated
+
+type CofounderCommitment =
+  | FullTimeNow
+  | PartTimeNow
+  | NightsAndWeekends
+  | FullTimeLater
+  | Exploring
+  | CommitmentUnstated
+
 type CofounderIdea = HasIdea | OpenToIdea | IdeaEither | IdeaUnstated
+type CofounderStage = IdeaStage | PrototypeStage | LaunchedStage | RevenueStage | StageUnstated
+type CofounderRisk = BootstrappedRisk | VentureScaleRisk | EitherRisk | RiskUnstated
 type CofounderImportance = MustHave | Preference | DoNotMind
 
 type CofounderFacts = {
   role: CofounderRole, roleImportance: CofounderImportance,
   commitment: CofounderCommitment, commitmentImportance: CofounderImportance,
   idea: CofounderIdea, ideaImportance: CofounderImportance,
+  stage: CofounderStage, stageImportance: CofounderImportance,
+  risk: CofounderRisk, riskImportance: CofounderImportance,
+  remoteOk: bool,
 }
 
 pure def cofounderRoleWanted(mine: CofounderRole, theirs: CofounderRole): bool =
   if (theirs == RoleUnstated) false
-  else if (mine == TechnicalCofounder) theirs != TechnicalCofounder
-  else if (mine == BusinessCofounder) theirs != BusinessCofounder
-  else true
+  else if (mine == BothRoles or mine == RoleUnstated or theirs == BothRoles) true
+  else mine != theirs
 
 pure def cofounderCommitmentWanted(mine: CofounderCommitment, theirs: CofounderCommitment): bool =
   theirs != CommitmentUnstated and (mine == CommitmentUnstated or theirs == mine)
@@ -75,26 +93,42 @@ pure def cofounderIdeaWanted(mine: CofounderIdea, theirs: CofounderIdea): bool =
   else if (mine == OpenToIdea) theirs != OpenToIdea
   else true
 
+pure def cofounderStageWanted(mine: CofounderStage, theirs: CofounderStage): bool =
+  theirs != StageUnstated and (mine == StageUnstated or theirs == mine)
+
+pure def cofounderRiskWanted(mine: CofounderRisk, theirs: CofounderRisk): bool =
+  if (theirs == RiskUnstated) false
+  else if (mine == BootstrappedRisk) theirs != VentureScaleRisk
+  else if (mine == VentureScaleRisk) theirs != BootstrappedRisk
+  else true
+
 pure def cofounderMustsMet(m: CofounderFacts, other: CofounderFacts): bool = and {
   m.roleImportance != MustHave or cofounderRoleWanted(m.role, other.role),
   m.commitmentImportance != MustHave or cofounderCommitmentWanted(m.commitment, other.commitment),
   m.ideaImportance != MustHave or cofounderIdeaWanted(m.idea, other.idea),
+  m.stageImportance != MustHave or cofounderStageWanted(m.stage, other.stage),
+  m.riskImportance != MustHave or cofounderRiskWanted(m.risk, other.risk),
 }
 
 pure def cofounderFactsFit(left: CofounderFacts, right: CofounderFacts): bool =
   cofounderMustsMet(left, right) and cofounderMustsMet(right, left)
 
 pure val unstatedCofounderFacts: CofounderFacts = {
-  role: RoleUnstated, roleImportance: DoNotMind, commitment: CommitmentUnstated, commitmentImportance: DoNotMind,
+  role: RoleUnstated, roleImportance: DoNotMind,
+  commitment: CommitmentUnstated, commitmentImportance: DoNotMind,
   idea: IdeaUnstated, ideaImportance: DoNotMind,
+  stage: StageUnstated, stageImportance: DoNotMind,
+  risk: RiskUnstated, riskImportance: DoNotMind,
+  remoteOk: false,
 }
 
 pure val leftValues = Set(
   unstatedCofounderFacts,
   { ...unstatedCofounderFacts, role: TechnicalCofounder, roleImportance: MustHave },
-  { ...unstatedCofounderFacts, role: TechnicalCofounder, roleImportance: Preference, commitment: FullTimeNow, commitmentImportance: MustHave },
-  { ...unstatedCofounderFacts, role: BusinessCofounder, roleImportance: MustHave, idea: HasIdea, ideaImportance: MustHave },
-  { ...unstatedCofounderFacts, role: BusinessCofounder, commitment: FullTimeNow, idea: OpenToIdea },
+  { ...unstatedCofounderFacts, role: TechnicalCofounder, roleImportance: Preference, commitment: FullTimeNow, commitmentImportance: MustHave, stage: PrototypeStage, stageImportance: MustHave },
+  { ...unstatedCofounderFacts, role: BusinessCofounder, roleImportance: MustHave, idea: HasIdea, ideaImportance: MustHave, risk: VentureScaleRisk, riskImportance: MustHave },
+  { ...unstatedCofounderFacts, role: ProductDesignCofounder, commitment: NightsAndWeekends, idea: OpenToIdea, stage: PrototypeStage, risk: EitherRisk, remoteOk: true },
+  { ...unstatedCofounderFacts, role: GtmOpsCofounder, roleImportance: MustHave, commitment: Exploring, stage: LaunchedStage, risk: BootstrappedRisk, riskImportance: MustHave },
   { ...unstatedCofounderFacts, role: BothRoles, roleImportance: MustHave, commitment: PartTimeNow, commitmentImportance: Preference },
   { ...unstatedCofounderFacts, role: TechnicalCofounder, commitment: FullTimeLater, idea: IdeaEither, ideaImportance: MustHave },
 )
@@ -110,11 +144,15 @@ pure def lawSameRoleFailsARoleMustHave(left: CofounderFacts, right: CofounderFac
 pure def lawUnstatedNeverMeetsAMustHave(left: CofounderFacts, right: CofounderFacts): bool =
   ((left.roleImportance == MustHave and right.role == RoleUnstated)
     or (left.commitmentImportance == MustHave and right.commitment == CommitmentUnstated)
-    or (left.ideaImportance == MustHave and right.idea == IdeaUnstated))
+    or (left.ideaImportance == MustHave and right.idea == IdeaUnstated)
+    or (left.stageImportance == MustHave and right.stage == StageUnstated)
+    or (left.riskImportance == MustHave and right.risk == RiskUnstated))
     implies not(cofounderFactsFit(left, right))
 
 pure def lawPreferencesNeverRefuse(left: CofounderFacts, right: CofounderFacts): bool =
   (left.roleImportance != MustHave and left.commitmentImportance != MustHave and left.ideaImportance != MustHave
-    and right.roleImportance != MustHave and right.commitmentImportance != MustHave and right.ideaImportance != MustHave)
+    and left.stageImportance != MustHave and left.riskImportance != MustHave
+    and right.roleImportance != MustHave and right.commitmentImportance != MustHave and right.ideaImportance != MustHave
+    and right.stageImportance != MustHave and right.riskImportance != MustHave)
     implies cofounderFactsFit(left, right)
 ```

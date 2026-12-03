@@ -134,6 +134,12 @@ phone number.
     Never enable a lane they did not ask for, and never offer work to anyone
     under 18. They can also manage lanes at https://friends.help/lanes or by texting
     `enable friends`, `enable work`, or `my domains` to +18087881821.
+    Pass optional `tags` or `remove_tags` on `submit_profile` for canonical interest
+    or activity tags (or text `my tags`, `add tag <tag>`, or `remove tag <tag>`).
+    When `get_updates` returns external public event or activity suggestions with an
+    external attribution label (strictly vetted all-ages public events for people under 18),
+    keep that label and pass optional `feedback` (`liked`, `saved`, `went`,
+    `dismissed`, `reported_scam`) only when the person asks.
 
 ## Safety, privacy and account controls
 

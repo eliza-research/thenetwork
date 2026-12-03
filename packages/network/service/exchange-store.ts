@@ -1,0 +1,621 @@
+import { createHash, randomUUID } from "node:crypto";
+import {
+  checkChildcareOrRideshareBoundary,
+  checkExchangeContraband,
+  checkFhaCompliance,
+  exchangeAgeAllowed,
+  exchangeGenderPrefAllowed,
+  exchangeListingAllowedForTier,
+  exchangePriceAllowed,
+  exchangeRenewalAllowed,
+  exchangeSidesCompatible,
+  exchangeSubCategoryRefused,
+  toSpecExchangeCategory,
+  toSpecExchangeMode,
+  toSpecExchangeSide,
+  toSpecExchangeSubCategory,
+  type City,
+  type ExchangeCategory,
+  type ExchangeItem,
+  type ExchangeItemStatus,
+  type ExchangeMode,
+  type ExchangeSide,
+  type ExchangeSubCategory,
+  type MemberId,
+} from "@thenetwork/core";
+import type { QualityBand } from "../../core/src/generated/qualityAndLeague.ts";
+import { allowed, rolesFor } from "../../../apps/observatory/src/staff.ts";
+import type { StaffRole, StaffUser } from "../../../apps/observatory/src/types.ts";
+import { standingIntentRecheckDue } from "../../core/src/generated/standingIntent.ts";
+import type { SQL } from "../../core/src/runtime/postgres.ts";
+import type { AppId } from "../../platform/src/apps.ts";
+import { readCapped } from "../../platform/src/body.ts";
+import type { BoundedHomeHelpVenue, HomeHelpVenueActor, HomeHelpVenueVersion } from "../src/bounded-home-help-venue.ts";
+import {
+  defaultExchangeTtlMs,
+  newExchangeRef,
+  requiresPrivateAddressVault,
+  type ParsedExchangeDraft,
+} from "../src/exchange.ts";
+
+interface ExchangeItemRow {
+  id: string;
+  ref: string;
+  app_id: "ntwrk";
+  member_id: string;
+  side: ExchangeSide;
+  category: ExchangeCategory;
+  sub_category: ExchangeSubCategory;
+  mode: ExchangeMode;
+  title: string;
+  summary: string;
+  city: City;
+  neighborhood: string | null;
+  price_cents: number | null;
+  tags: string[];
+  shared_roommate_gender_pref: string | null;
+  status: ExchangeItemStatus;
+  renewal_count: number;
+  expires_at: Date;
+  created_at: Date;
+  updated_at: Date;
+}
+
+function rowToExchangeItem(row: ExchangeItemRow): ExchangeItem {
+  return {
+    id: row.id,
+    ref: row.ref,
+    appId: row.app_id,
+    memberId: row.member_id,
+    side: row.side,
+    category: row.category,
+    subCategory: row.sub_category,
+    mode: row.mode,
+    title: row.title,
+    summary: row.summary,
+    city: row.city,
+    ...(row.neighborhood ? { neighborhood: row.neighborhood } : {}),
+    priceCents: row.price_cents,
+    tags: [...row.tags],
+    sharedRoommateGenderPref: row.shared_roommate_gender_pref,
+    status: row.status,
+    renewalCount: row.renewal_count,
+    expiresAt: row.expires_at.getTime(),
+    createdAt: row.created_at.getTime(),
+    updatedAt: row.updated_at.getTime(),
+  };
+}
+
+export interface CreateExchangeItemInput {
+  readonly id?: string;
+  readonly ref?: string;
+  readonly memberId: MemberId;
+  readonly memberAge: number;
+  readonly qualityBand: QualityBand;
+  readonly draft: ParsedExchangeDraft;
+  readonly status?: "draft" | "active";
+  readonly now: number;
+}
+
+export type CreateExchangeItemResult =
+  | { readonly ok: true; readonly item: ExchangeItem }
+  | { readonly ok: false; readonly reason: string; readonly violations?: readonly string[] };
+
+export async function countActiveExchangeItems(tx: SQL, memberId: MemberId): Promise<number> {
+  const [row] = await tx<{ cnt: number }[]>`
+    select count(*)::int as cnt
+    from network.exchange_items
+    where app_id = 'ntwrk' and member_id = ${memberId} and status = 'active'
+  `;
+  return row?.cnt ?? 0;
+}
+
+const VALID_EXCHANGE_SUB_CATEGORIES = new Set<string>([
+  "housing_apt",
+  "housing_room_shared",
+  "housing_roommate_search",
+  "housing_sublet",
+  "housing_swap",
+  "housing_parking",
+  "items_general",
+  "items_free",
+  "items_tickets",
+  "services_general",
+  "rentals_gear",
+  "rentals_space",
+  "community_adult",
+  "childcare_refused",
+  "rideshare_refused",
+]);
+
+export async function createExchangeItem(
+  tx: SQL,
+  input: CreateExchangeItemInput,
+): Promise<CreateExchangeItemResult> {
+  const { draft } = input;
+  if (!exchangeAgeAllowed(input.memberAge)) {
+    return { ok: false, reason: "adults_only" };
+  }
+  if (!VALID_EXCHANGE_SUB_CATEGORIES.has(draft.subCategory)) {
+    return { ok: false, reason: "invalid_sub_category" };
+  }
+  if (exchangeSubCategoryRefused(toSpecExchangeSubCategory(draft.subCategory))) {
+    return { ok: false, reason: "sub_category_refused" };
+  }
+  const boundary = checkChildcareOrRideshareBoundary(`${draft.title}\n${draft.summary}`, draft.city);
+  if (boundary.blocked) {
+    return { ok: false, reason: boundary.subCategory };
+  }
+  const contraband = checkExchangeContraband(`${draft.title}\n${draft.summary}`);
+  if (!contraband.ok) {
+    return { ok: false, reason: "contraband", violations: contraband.reasons };
+  }
+  if (draft.category === "housing") {
+    const fha = checkFhaCompliance(`${draft.title}\n${draft.summary}`, draft.subCategory);
+    if (!fha.ok) {
+      return { ok: false, reason: "fha_violation", violations: fha.violations };
+    }
+  }
+  if (
+    draft.sharedRoommateGenderPref !== null &&
+    !exchangeGenderPrefAllowed(toSpecExchangeSubCategory(draft.subCategory))
+  ) {
+    return { ok: false, reason: "gender_pref_not_allowed" };
+  }
+  const effectivePrice = draft.priceCents ?? 0;
+  if (!exchangePriceAllowed(toSpecExchangeMode(draft.mode), effectivePrice)) {
+    return { ok: false, reason: "price_invalid" };
+  }
+
+  const activeCount = await countActiveExchangeItems(tx, input.memberId);
+  if (
+    !exchangeListingAllowedForTier(
+      input.qualityBand,
+      effectivePrice,
+      toSpecExchangeCategory(draft.category),
+      activeCount,
+    )
+  ) {
+    return { ok: false, reason: "tier_limit_or_category_blocked" };
+  }
+
+  const id = input.id ?? randomUUID();
+  const ref = input.ref ?? newExchangeRef();
+  const status = input.status ?? "active";
+  const ttlMs = draft.ttlMs > 0 ? draft.ttlMs : defaultExchangeTtlMs(draft.subCategory, draft.mode);
+  const nowDate = new Date(input.now);
+  const expiresAt = new Date(input.now + ttlMs);
+  const tags = [...new Set(draft.tags)].slice(0, 10);
+
+  const [row] = await tx<ExchangeItemRow[]>`
+    insert into network.exchange_items (
+      id, ref, app_id, member_id, side, category, sub_category, mode,
+      title, summary, city, neighborhood, price_cents, tags,
+      shared_roommate_gender_pref, status, renewal_count, expires_at, created_at, updated_at
+    ) values (
+      ${id}::uuid, ${ref}, 'ntwrk', ${input.memberId}, ${draft.side}, ${draft.category},
+      ${draft.subCategory}, ${draft.mode}, ${draft.title}, ${draft.summary}, ${draft.city},
+      ${draft.neighborhood ?? null}, ${draft.priceCents}, ${tx.array(tags, "TEXT")},
+      ${draft.sharedRoommateGenderPref}, ${status}, 0, ${expiresAt}, ${nowDate}, ${nowDate}
+    )
+    returning *
+  `;
+  if (!row) return { ok: false, reason: "insert_failed" };
+  return { ok: true, item: rowToExchangeItem(row) };
+}
+
+export async function getExchangeItem(tx: SQL, id: string): Promise<ExchangeItem | undefined> {
+  const [row] = await tx<ExchangeItemRow[]>`
+    select * from network.exchange_items where app_id = 'ntwrk' and id = ${id}::uuid
+  `;
+  return row ? rowToExchangeItem(row) : undefined;
+}
+
+export async function getExchangeItemByRef(
+  tx: SQL,
+  ref: string,
+  memberId?: MemberId,
+): Promise<ExchangeItem | undefined> {
+  const [row] = memberId
+    ? await tx<ExchangeItemRow[]>`
+        select * from network.exchange_items
+        where app_id = 'ntwrk' and ref = ${ref} and member_id = ${memberId}
+      `
+    : await tx<ExchangeItemRow[]>`
+        select * from network.exchange_items
+        where app_id = 'ntwrk' and ref = ${ref}
+      `;
+  return row ? rowToExchangeItem(row) : undefined;
+}
+
+export async function listMemberExchangeItems(
+  tx: SQL,
+  memberId: MemberId,
+  includeClosed = false,
+): Promise<ExchangeItem[]> {
+  const rows = includeClosed
+    ? await tx<ExchangeItemRow[]>`
+        select * from network.exchange_items
+        where app_id = 'ntwrk' and member_id = ${memberId}
+        order by created_at desc, id asc
+      `
+    : await tx<ExchangeItemRow[]>`
+        select * from network.exchange_items
+        where app_id = 'ntwrk' and member_id = ${memberId}
+          and status in ('draft', 'active', 'paused', 'matched')
+        order by created_at desc, id asc
+      `;
+  return rows.map(rowToExchangeItem);
+}
+
+export async function listActiveExchangeItemsForCity(
+  tx: SQL,
+  city: City,
+  now: number,
+  opts: { category?: ExchangeCategory; side?: ExchangeSide; limit?: number } = {},
+): Promise<ExchangeItem[]> {
+  const limit = Math.max(1, Math.min(500, Math.round(opts.limit ?? 200)));
+  const rows = await tx<ExchangeItemRow[]>`
+    select * from network.exchange_items
+    where app_id = 'ntwrk'
+      and city = ${city}
+      and status = 'active'
+      and expires_at > ${new Date(now)}
+      ${opts.category ? tx`and category = ${opts.category}` : tx``}
+      ${opts.side ? tx`and side = ${opts.side}` : tx``}
+    order by created_at desc, id asc
+    limit ${limit}
+  `;
+  return rows.map(rowToExchangeItem);
+}
+
+export async function updateExchangeItemStatus(
+  tx: SQL,
+  ref: string,
+  memberId: MemberId,
+  nextStatus: Extract<ExchangeItemStatus, "active" | "paused" | "closed" | "fulfilled">,
+  now: number,
+  qualityBand: QualityBand = "Q2Standard",
+): Promise<{ ok: true; item: ExchangeItem } | { ok: false; reason: string }> {
+  const existing = await getExchangeItemByRef(tx, ref, memberId);
+  if (!existing) return { ok: false, reason: "not_found" };
+  if (existing.status === "removed_safety") return { ok: false, reason: "removed_safety" };
+  if (existing.status === nextStatus) return { ok: true, item: existing };
+
+  if (nextStatus === "active") {
+    if (existing.status === "draft") return { ok: false, reason: "draft_requires_thread_publish" };
+    if (existing.status !== "paused") return { ok: false, reason: "invalid_transition" };
+    if (existing.expiresAt <= now) return { ok: false, reason: "expired" };
+    const activeCount = await countActiveExchangeItems(tx, memberId);
+    if (
+      !exchangeListingAllowedForTier(
+        qualityBand,
+        existing.priceCents ?? 0,
+        toSpecExchangeCategory(existing.category),
+        activeCount,
+      )
+    ) {
+      return { ok: false, reason: "tier_limit_or_category_blocked" };
+    }
+  } else if (nextStatus === "paused") {
+    if (existing.status !== "active") return { ok: false, reason: "invalid_transition" };
+  } else if (nextStatus === "fulfilled") {
+    if (existing.status !== "active" && existing.status !== "matched") {
+      return { ok: false, reason: "invalid_transition" };
+    }
+  } else if (nextStatus === "closed") {
+    if (existing.status === "fulfilled") return { ok: false, reason: "invalid_transition" };
+  }
+
+  const [row] = await tx<ExchangeItemRow[]>`
+    update network.exchange_items
+    set status = ${nextStatus}, updated_at = ${new Date(now)}
+    where app_id = 'ntwrk' and id = ${existing.id}::uuid and member_id = ${memberId}
+    returning *
+  `;
+  return row ? { ok: true, item: rowToExchangeItem(row) } : { ok: false, reason: "update_failed" };
+}
+
+export async function renewExchangeItem(
+  tx: SQL,
+  ref: string,
+  memberId: MemberId,
+  now: number,
+): Promise<{ ok: true; item: ExchangeItem } | { ok: false; reason: string }> {
+  const existing = await getExchangeItemByRef(tx, ref, memberId);
+  if (!existing) return { ok: false, reason: "not_found" };
+  const isActiveOrExpired = existing.status === "active" || existing.status === "expired";
+  const safetyRemoved = existing.status === "removed_safety";
+  if (!exchangeRenewalAllowed(existing.renewalCount, isActiveOrExpired, safetyRemoved)) {
+    return { ok: false, reason: safetyRemoved ? "removed_safety" : "renewal_limit_reached" };
+  }
+  const ttlMs = defaultExchangeTtlMs(existing.subCategory, existing.mode);
+  const [row] = await tx<ExchangeItemRow[]>`
+    update network.exchange_items
+    set status = 'active',
+        renewal_count = renewal_count + 1,
+        expires_at = ${new Date(now + ttlMs)},
+        updated_at = ${new Date(now)}
+    where app_id = 'ntwrk' and id = ${existing.id}::uuid and member_id = ${memberId}
+    returning *
+  `;
+  return row ? { ok: true, item: rowToExchangeItem(row) } : { ok: false, reason: "renewal_failed" };
+}
+
+export async function purgeExpiredExchangeItems(tx: SQL, now: number): Promise<number> {
+  const rows = await tx<{ id: string }[]>`
+    update network.exchange_items
+    set status = 'expired', updated_at = ${new Date(now)}
+    where app_id = 'ntwrk' and status = 'active' and expires_at <= ${new Date(now)}
+    returning id::text as id
+  `;
+  return rows.length;
+}
+
+export async function deleteMemberExchangeItems(tx: SQL, memberId: MemberId): Promise<number> {
+  const rows = await tx<{ id: string }[]>`
+    delete from network.exchange_items
+    where app_id = 'ntwrk' and member_id = ${memberId}
+    returning id::text as id
+  `;
+  return rows.length;
+}
+
+export interface IsoWakeupCandidate {
+  readonly seekerItem: ExchangeItem;
+  readonly offerItem: ExchangeItem;
+  readonly evidenceHash: string;
+  readonly recheckDue: boolean;
+}
+
+export function exchangeEvidenceHash(offer: Pick<ExchangeItem, "id" | "city" | "category" | "subCategory" | "tags" | "priceCents">): string {
+  return createHash("sha256")
+    .update(JSON.stringify([offer.id, offer.city, offer.category, offer.subCategory, [...offer.tags].sort(), offer.priceCents]))
+    .digest("hex")
+    .slice(0, 24);
+}
+
+/** Find active seeking ISOs awakened by a newly published offering (using proved standingIntentRecheckDue). */
+export async function findIsoWakeupCandidates(
+  tx: SQL,
+  newOffer: ExchangeItem,
+  now: number,
+  opts: { previousEvidenceByMember?: ReadonlyMap<MemberId, string>; queuedTodayByMember?: ReadonlyMap<MemberId, number>; dailyCap?: number } = {},
+): Promise<IsoWakeupCandidate[]> {
+  if (newOffer.status !== "active") return [];
+  const rows = await tx<ExchangeItemRow[]>`
+    select * from network.exchange_items
+    where app_id = 'ntwrk'
+      and city = ${newOffer.city}
+      and category = ${newOffer.category}
+      and status = 'active'
+      and expires_at > ${new Date(now)}
+      and member_id <> ${newOffer.memberId}
+    order by created_at asc, id asc
+    limit 200
+  `;
+
+  const offerTagSet = new Set(newOffer.tags);
+  const evidence = exchangeEvidenceHash(newOffer);
+  const dailyCap = opts.dailyCap ?? 3;
+  const out: IsoWakeupCandidate[] = [];
+
+  for (const row of rows) {
+    const candidate = rowToExchangeItem(row);
+    const compatible = exchangeSidesCompatible(
+      toSpecExchangeMode(newOffer.mode),
+      toSpecExchangeSide(newOffer.side),
+      toSpecExchangeMode(candidate.mode),
+      toSpecExchangeSide(candidate.side),
+    );
+    if (!compatible) continue;
+    if (
+      candidate.side === "seeking" &&
+      candidate.priceCents !== null &&
+      newOffer.priceCents !== null &&
+      newOffer.priceCents > candidate.priceCents
+    ) {
+      continue;
+    }
+    const overlap = candidate.tags.some(t => offerTagSet.has(t));
+    if (!overlap && candidate.subCategory !== newOffer.subCategory) continue;
+
+    const prevEvidence = opts.previousEvidenceByMember?.get(candidate.memberId) ?? "";
+    const queuedToday = opts.queuedTodayByMember?.get(candidate.memberId) ?? 0;
+    const recheckDue = standingIntentRecheckDue(prevEvidence, evidence, 1, queuedToday, dailyCap);
+    out.push({
+      seekerItem: candidate,
+      offerItem: newOffer,
+      evidenceHash: evidence,
+      recheckDue,
+    });
+  }
+  return out;
+}
+
+/**
+ * AES-256-GCM vault hook for consented adult home tours, pet/house-sitting, or heavy pickup.
+ * Delegates strictly to `BoundedHomeHelpVenue` (`network.bounded_home_help_venue`) so private
+ * street addresses NEVER appear in chat or `network.exchange_items`.
+ */
+export interface ExchangeHomeAddressVaultHook {
+  readonly requiredForItem: (item: Pick<ExchangeItem, "subCategory">) => boolean;
+  submitAddress(
+    tx: SQL,
+    actor: HomeHelpVenueActor,
+    version: HomeHelpVenueVersion & { address: unknown },
+  ): Promise<boolean>;
+  revealAddress(
+    tx: SQL,
+    actor: HomeHelpVenueActor,
+    version: HomeHelpVenueVersion,
+  ): Promise<{ address: string } | undefined>;
+  revokeAddress(
+    tx: SQL,
+    actor: HomeHelpVenueActor,
+    version: HomeHelpVenueVersion,
+  ): Promise<boolean>;
+}
+
+export function createExchangeHomeAddressVaultHook(
+  venueVault: Pick<BoundedHomeHelpVenue, "submit" | "reveal" | "revoke">,
+): ExchangeHomeAddressVaultHook {
+  return {
+    requiredForItem: item => requiresPrivateAddressVault(item.subCategory),
+    submitAddress: (tx, actor, version) => venueVault.submit(tx, actor, version),
+    revealAddress: (tx, actor, version) => venueVault.reveal(tx, actor, version),
+    revokeAddress: (tx, actor, version) => venueVault.revoke(tx, actor, version),
+  };
+}
+
+// ---- /exchange staff moderation routes (two-phase staff_audit) ----
+
+const EXCHANGE_STAFF_PATH = "/exchange";
+const STAFF_BODY_LIMIT = 4096;
+const UUID_RE = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+
+export type ExchangeStaffAudit = {
+  at: number;
+  actor: string;
+  roles: StaffRole[];
+  app: AppId;
+  mode: "real";
+  ok: boolean;
+} & (
+  | { action: "read_exchange_items"; detail?: { city?: string; status?: string } }
+  | {
+      action: "moderate_exchange_item";
+      targetType: "case";
+      targetId: string;
+      reason: string;
+      detail: { decision: "remove_safety" | "restore" };
+    }
+);
+
+export interface ExchangeStaffDeps {
+  transaction<T>(app: AppId, run: (tx: SQL) => Promise<T>): Promise<T>;
+  writeAudit(tx: SQL, entry: ExchangeStaffAudit): Promise<void>;
+  now(): number;
+}
+
+export interface ExchangeStaffRoute {
+  app: AppId;
+  path: string;
+  url: URL;
+  user: StaffUser;
+}
+
+export async function writeExchangeStaffAudit(tx: SQL, entry: ExchangeStaffAudit): Promise<void> {
+  const target = entry.action === "moderate_exchange_item" ? entry : undefined;
+  await tx`
+    insert into network.staff_audit (at, actor, roles, action, target_type, target_id, mode, ok, reason, detail, app_id)
+    values (
+      ${new Date(entry.at)},
+      ${entry.actor},
+      ${tx.array(entry.roles, "TEXT")},
+      ${entry.action},
+      ${target?.targetType ?? null},
+      ${target?.targetId ?? null},
+      ${entry.mode},
+      ${entry.ok},
+      ${target?.reason ?? null},
+      ${(entry.detail ?? {}) as Record<string, unknown>}::jsonb,
+      ${entry.app}
+    )
+  `;
+}
+
+function jsonResponse(status: number, value: unknown, allow?: string): Response {
+  return Response.json(value, {
+    status,
+    headers: { "cache-control": "no-store", ...(allow ? { allow } : {}) },
+  });
+}
+
+export async function handleExchangeStaff(
+  deps: ExchangeStaffDeps,
+  request: Request,
+  route: ExchangeStaffRoute,
+): Promise<Response | undefined> {
+  const { app, path, url, user } = route;
+  if (path !== EXCHANGE_STAFF_PATH && !path.startsWith(`${EXCHANGE_STAFF_PATH}/`)) return;
+  if (app !== "ntwrk") return jsonResponse(403, { ok: false, error: "exchange_ntwrk_only" });
+  if (!user.id || !allowed(user, ["safety", "reviewer", "admin"], app, "real")) {
+    return jsonResponse(403, { ok: false, error: "forbidden" });
+  }
+
+  const baseAudit = { actor: user.id, roles: [...rolesFor(user, app, "real")], app, mode: "real" as const };
+
+  if (path === EXCHANGE_STAFF_PATH) {
+    if (request.method !== "GET") return jsonResponse(405, { ok: false, error: "method_not_allowed" }, "GET");
+    const city = url.searchParams.get("city")?.trim().toLowerCase() || undefined;
+    const status = url.searchParams.get("status")?.trim() || undefined;
+    const items = await deps.transaction(app, async tx => {
+      const rows = await tx<ExchangeItemRow[]>`
+        select * from network.exchange_items
+        where app_id = 'ntwrk'
+          ${city ? tx`and city = ${city}` : tx``}
+          ${status ? tx`and status = ${status}` : tx``}
+        order by updated_at desc, id asc
+        limit 200
+      `;
+      await deps.writeAudit(tx, {
+        ...baseAudit,
+        at: deps.now(),
+        action: "read_exchange_items",
+        ok: true,
+        detail: { ...(city ? { city } : {}), ...(status ? { status } : {}) },
+      });
+      return rows.map(rowToExchangeItem);
+    });
+    return jsonResponse(200, { ok: true, items });
+  }
+
+  const modMatch = /^\/exchange\/([^/]+)\/(remove|restore)$/.exec(path);
+  if (!modMatch) return jsonResponse(404, { ok: false, error: "not_found" });
+  if (request.method !== "POST") return jsonResponse(405, { ok: false, error: "method_not_allowed" }, "POST");
+
+  const id = decodeURIComponent(modMatch[1]!);
+  const action = modMatch[2] as "remove" | "restore";
+  if (!UUID_RE.test(id)) return jsonResponse(400, { ok: false, error: "invalid_id" });
+
+  let reason = "";
+  try {
+    const bytes = await readCapped(request, STAFF_BODY_LIMIT);
+    if (bytes === "too_large") return jsonResponse(413, { ok: false, error: "payload_too_large" });
+    const parsed = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)) as Record<string, unknown>;
+    reason = typeof parsed.reason === "string" ? parsed.reason.trim() : typeof parsed.note === "string" ? parsed.note.trim() : "";
+  } catch {
+    return jsonResponse(400, { ok: false, error: "invalid_json" });
+  }
+  if (reason.length < 5 || reason.length > 500) {
+    return jsonResponse(400, { ok: false, error: "reason_required" });
+  }
+
+  const nextStatus: ExchangeItemStatus = action === "remove" ? "removed_safety" : "active";
+  const decision = action === "remove" ? "remove_safety" : "restore";
+  const now = deps.now();
+
+  const updated = await deps.transaction(app, async tx => {
+    const [row] = await tx<ExchangeItemRow[]>`
+      update network.exchange_items
+      set status = ${nextStatus}, updated_at = ${new Date(now)}
+      where app_id = 'ntwrk' and id = ${id}::uuid
+      returning *
+    `;
+    await deps.writeAudit(tx, {
+      ...baseAudit,
+      at: now,
+      action: "moderate_exchange_item",
+      targetType: "case",
+      targetId: id,
+      reason,
+      ok: Boolean(row),
+      detail: { decision },
+    });
+    return row ? rowToExchangeItem(row) : undefined;
+  });
+
+  if (!updated) return jsonResponse(404, { ok: false, error: "not_found" });
+  return jsonResponse(200, { ok: true, item: updated });
+}

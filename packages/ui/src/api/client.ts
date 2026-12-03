@@ -33,6 +33,7 @@ export const platformErrors: Readonly<Record<string, ApiError>> = {
   invalid_domain: "invalid_domain",
   domain_not_allowed: "invalid_domain",
   invalid: "invalid",
+  invalid_body: "invalid",
   account_changed: "account_changed",
   turnstile: "turnstile",
   under_age: "under_age",

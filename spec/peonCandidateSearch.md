@@ -16,9 +16,9 @@ pure def lawPeonSearchRequiresCurrentAdult(liveAccount: bool, adult: bool, workA
   peonSearchOwner("peon", true, liveAccount, adult, workAllowed) implies (liveAccount and adult and workAllowed)
 ```
 
-### Use the local hiring catalogue and the stated work terms
+### Use the five-city hiring catalogue and the stated work terms
 
-The local pilot uses the occupational families and skills already modeled by Peon. Accept a catalogue role, a stated experience level, a US-dollar yearly minimum, and the types of workplace the candidate accepts. Onsite and hybrid work need an explicitly accepted commute area. Skills are optional and self-claimed. The candidate may state a private company exclusion, sponsorship preference or when they can start. Keep an omitted value unknown. Never turn sensitive data, proxy fields, or free-form profile text into hiring criteria.
+The hiring catalogue covers the occupational families, skills, commute areas across all five launch cities (NYC, SF, LA, Chicago, Miami), workplace modes, and employment job types (`full_time`, `part_time`, `contract`, `internship`). Accept a catalogue role, a stated experience level, a US-dollar yearly minimum, and the types of workplace the candidate accepts. Onsite and hybrid work need an explicitly accepted commute area. Skills and job types are optional and self-claimed. The candidate may state a private company exclusion, sponsorship preference or when they can start. Keep an omitted value unknown. Never turn sensitive data, proxy fields, or free-form profile text into hiring criteria.
 
 ```quint
 pure val peonSearchRoles = Set("software_engineer", "data_analyst", "accountant", "registered_nurse",
@@ -28,9 +28,15 @@ pure val peonSearchSkills = Set("javascript", "python", "system_design", "sql", 
   "patient_care", "medication_admin", "ehr", "triage", "iv_therapy", "care_planning", "communication", "crm",
   "ticketing", "deescalation", "troubleshooting", "prospecting", "negotiation", "closing", "account_management",
   "inventory", "shipping", "safety_compliance", "forklift", "scheduling", "cdl_driving")
-pure val peonSearchAreas = Set("manhattan", "brooklyn", "queens", "bronx", "jersey_city",
-  "san_francisco", "oakland", "east_bay", "peninsula", "south_bay")
+pure val peonSearchAreas = Set(
+  "manhattan", "brooklyn", "queens", "bronx", "jersey_city",
+  "san_francisco", "oakland", "east_bay", "peninsula", "south_bay",
+  "dtla", "santa_monica", "culver_city", "west_hollywood", "venice", "silver_lake", "pasadena", "burbank",
+  "the_loop", "west_loop", "river_north", "lincoln_park", "wicker_park", "logan_square",
+  "brickell", "wynwood", "coral_gables", "miami_beach", "coconut_grove", "downtown_miami"
+)
 pure val peonSearchModes = Set("remote", "hybrid", "onsite")
+pure val peonSearchJobTypes = Set("full_time", "part_time", "contract", "internship")
 
 pure def peonSearchTermsAllowed(roleKnown: bool, level: int, floorCents: int, hasMode: bool,
     needsArea: bool, hasArea: bool): bool =
@@ -41,6 +47,8 @@ pure def peonSearchSkillAllowed(skillKnown: bool, level: int): bool =
   skillKnown and level >= 0 and level <= 5
 
 pure def peonSearchStartAllowed(weeks: int): bool = weeks >= 0 and weeks <= 52
+
+pure def peonSearchJobTypeAllowed(jobType: str): bool = peonSearchJobTypes.contains(jobType)
 ```
 
 ### Read back the whole draft and accept only its exact confirmation

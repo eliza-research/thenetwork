@@ -9,11 +9,22 @@ const EXPLICIT_EVENT_MIN_AGES = [
   /\bmust\s+be\s+(\d{1,3})(?:\s+years?\s+old)?\s+to\s+(?:enter|attend)\b/gi,
 ];
 const EVENT_AGE_RANGE = /\bages?\s*:?\s*(\d{1,3})\s*(?:[-–—]|\bto\b)\s*(\d{1,3})\b/gi;
+const ADULT_21_CUES = /\b(?:21\s*\+|cocktail\s*(?:bar|lounge|hour|night|party)|wine\s*(?:bar|tasting|crawl|mixer)|beer\s*(?:garden|crawl|tasting)|brewery|taproom|pub\s*crawl|bar\s*crawl|dive\s*bar|sports\s*bar|rooftop\s*bar|speakeasy|nightclub|burlesque|open\s*bar|boozy\s*brunch|(?:whiskey|bourbon|mezcal|tequila|gin|spirits)\s*tasting)\b/i;
+const ADULT_18_CUES = /\b(?:adults?[ -]only|for\s+adults|18\s*\+|singles\s*(?:mixer|night|event|party)|speed\s*dating)\b/i;
 
-export function listedEventMinimumAge(event: Pick<NetworkEvent, "title" | "tags">): number {
-  const words = [event.title, ...event.tags].join(" ");
+export function listedEventMinimumAge(
+  event: Pick<NetworkEvent, "title"> & { tags?: readonly string[]; description?: string; venue?: string; listing?: { venue?: string } },
+): number {
+  const words = [
+    event.title,
+    event.description ?? "",
+    event.venue ?? "",
+    event.listing?.venue ?? "",
+    ...(event.tags ?? []),
+  ].join(" ");
   const explicit = EXPLICIT_EVENT_MIN_AGES.flatMap(re => [...words.matchAll(re)].map(m => Number(m[1])));
   const ranged = [...words.matchAll(EVENT_AGE_RANGE)]
     .flatMap(m => Number(m[1]) <= Number(m[2]) ? [Number(m[1])] : []);
-  return Math.max(/\b(?:adults?[ -]only|for adults)\b/i.test(words) ? 18 : 0, ...explicit, ...ranged);
+  const cueMin = ADULT_21_CUES.test(words) ? 21 : ADULT_18_CUES.test(words) ? 18 : 0;
+  return Math.max(cueMin, ...explicit, ...ranged);
 }

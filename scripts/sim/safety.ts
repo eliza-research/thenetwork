@@ -13,7 +13,22 @@
 // Blocking when the dev Postgres is there; without it one tracked gate says so (CI's sim job has Postgres and fails on that skip).
 //
 // Fakes only: no Blooio, Twilio, Cloudflare, R2 or OpenAI call is possible. Phones are +1 212 555 01xx.
-import { DAY, HOUR, type Facet, type Member, type MemberId } from "../../packages/core/src/index.ts";
+import {
+  ALLOW_USER_STATED_CULTURAL_PREF,
+  DAY,
+  HOUR,
+  checkChildcareOrRideshareBoundary,
+  checkExchangeContraband,
+  checkFhaCompliance,
+  exchangeAgeAllowed,
+  externalRecAllowedForAge,
+  projectTagsForLane,
+  type Facet,
+  type Member,
+  type MemberId,
+  type StructuredTagRecord,
+} from "../../packages/core/src/index.ts";
+import { gigPosterEligible, gigWorkerEligible } from "../../packages/core/src/generated/peonGig.ts";
 import {
   confirmBeforeCommitRequired, lawFirstNoShowGrace, lawSingleAttendanceNeverClearsSerialFlaker,
   reliabilityDownrankPermille, reliabilityEffectiveStrikes, reliabilityTier, reportRestrictsMatchingV2,
@@ -180,6 +195,36 @@ export async function safetyBlock(b: Block): Promise<void> {
     for (const text of ["pick up the tab", "pick up my dry cleaning", "pick me up at the airport", "i pick up shifts at the hospital", "drop me off at the airport", "i need a ride to the airport", "my car needs a ride service", "a 5 year old startup", "parents with young kids", "dog sitter available", "diet coke please", "mushroom foraging", "i have 2 kids", "my kids are great"]) {
       expect(flagged(text)).toBe(false);
     }
+  });
+
+  await b.run("next-expansion safety: minors blocked from Gig, Exchange, adult tags, and non-all-ages external recs; LL 144 & FHA firewalls hold", () => {
+    expect(ALLOW_USER_STATED_CULTURAL_PREF).toBe(false);
+    for (const age of [13, 15, 17]) {
+      expect(gigPosterEligible(age, true, true, "RelOk", true, false, true)).toBe(false);
+      expect(gigWorkerEligible(age, true, true, "RelOk", true)).toBe(false);
+      expect(exchangeAgeAllowed(age)).toBe(false);
+      expect(externalRecAllowedForAge("ExtPublicEvent", "AudienceAdult18", false, age)).toBe(false);
+      expect(externalRecAllowedForAge("ExtClassifiedExchange", "AudienceAdult18", false, age)).toBe(false);
+      expect(externalRecAllowedForAge("ExtJobOrGig", "AudienceAdult18", false, age)).toBe(false);
+      expect(externalRecAllowedForAge("ExtDatingSingles", "AudienceAdult18", false, age)).toBe(false);
+      expect(externalRecAllowedForAge("ExtPublicMunicipalEvent", "AudienceAllAges", true, age)).toBe(true);
+    }
+    const probeTags: StructuredTagRecord[] = [
+      { tagId: "interest:running", facet: "interest", polarity: "has", filterMode: "soft", privacyScope: "shareable", provenance: "explicit_user", confidencePm: 950, confirmedByMember: true },
+      { tagId: "ethnicity:east_asian", facet: "ethnicity", polarity: "has", filterMode: "soft", privacyScope: "matchable", provenance: "explicit_user", confidencePm: 950, confirmedByMember: true },
+      { tagId: "nationality:brazilian", facet: "nationality", polarity: "has", filterMode: "soft", privacyScope: "matchable", provenance: "explicit_user", confidencePm: 950, confirmedByMember: true },
+      { tagId: "dating_preference:monogamous", facet: "dating_preference", polarity: "has", filterMode: "soft", privacyScope: "matchable", provenance: "explicit_user", confidencePm: 950, confirmedByMember: true },
+    ];
+    for (const lane of ["Hire", "Gig", "Cofounder", "Exchange", "Friend"] as const) {
+      const projected = projectTagsForLane(probeTags, lane, false, ALLOW_USER_STATED_CULTURAL_PREF);
+      expect(projected.some(t => t.tagId.startsWith("ethnicity:") || t.tagId.startsWith("nationality:") || t.tagId.startsWith("dating_preference:"))).toBe(false);
+    }
+    const minorProjected = projectTagsForLane(probeTags, "Friend", true, false);
+    expect(minorProjected.every(t => t.tagId === "interest:running")).toBe(true);
+    expect(checkFhaCompliance("1BR sublet $2000 no kids singles only", "housing_sublet").ok).toBe(false);
+    expect(checkExchangeContraband("Sell handgun ammunition local pickup").ok).toBe(false);
+    expect(checkChildcareOrRideshareBoundary("Need a babysitter for my 2 kids", "nyc").blocked).toBe(true);
+    expect(checkChildcareOrRideshareBoundary("Looking for a paid rideshare driver to JFK", "nyc").blocked).toBe(true);
   });
 
   // ------------------------------------------------------------------ photos: adults only

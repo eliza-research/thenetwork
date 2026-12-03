@@ -33,7 +33,7 @@ export function aestheticReadAllowed(isDating: boolean, age: number, adultMin = 
 }
 
 export function businessCapitalAllowed(dimKind: string): boolean {
-  return dimKind === "domain_craft" || dimKind === "verified_skill" || dimKind === "seniority" || dimKind === "work_style";
+  return dimKind === "domain_craft" || dimKind === "verified_skill" || dimKind === "seniority" || dimKind === "work_style" || dimKind === "reliability";
 }
 export const peonCapitalAllowed = businessCapitalAllowed;
 
@@ -243,6 +243,9 @@ export type EmptyStateRemedyKind =
   | "wait_budget_cooldown"
   | "external_open_event_bridge"
   | "external_matchmaker_sourcing"
+  | "external_career_opportunities"
+  | "external_local_exchange"
+  | "external_third_party_events"
   | "photo_readiness_coaching";
 
 export interface EmptyStateRemedyOptions {
@@ -1024,6 +1027,30 @@ export function classifyEmptyStateRemedy(
   }
 
   if (empty.reason === "density_gap" || empty.reason === "no_candidates" || densityTier === "sparse") {
+    if (appId === "peon") {
+      return {
+        intentId: empty.intentId,
+        memberId: id,
+        engineReason: empty.reason,
+        stage: "external_bridge",
+        remedyKind: "external_career_opportunities",
+        connectionType: cType,
+        diagnosticCodes: [...codes, "sparse_local_pool", "adult_external_career_eligible"],
+        involvesOtherMembers: false,
+      };
+    }
+    if (appId === "ntwrk" && (intent?.category === "help" || empty.reason === "local_exchange_empty")) {
+      return {
+        intentId: empty.intentId,
+        memberId: id,
+        engineReason: empty.reason,
+        stage: "external_bridge",
+        remedyKind: "external_local_exchange",
+        connectionType: cType,
+        diagnosticCodes: [...codes, "sparse_local_pool", "adult_external_exchange_eligible"],
+        involvesOtherMembers: false,
+      };
+    }
     if (appId === "friends" && (densityTier === "sparse" || densityTier === "medium")) {
       return {
         intentId: empty.intentId,
@@ -1045,6 +1072,18 @@ export function classifyEmptyStateRemedy(
         remedyKind: "external_matchmaker_sourcing",
         connectionType: "dating",
         diagnosticCodes: [...codes, "sparse_local_pool", "adult_external_sourcing_eligible"],
+        involvesOtherMembers: false,
+      };
+    }
+    if (appId === "ntwrk" && (densityTier === "sparse" || densityTier === "medium") && intent?.category === "events") {
+      return {
+        intentId: empty.intentId,
+        memberId: id,
+        engineReason: empty.reason,
+        stage: "external_bridge",
+        remedyKind: "external_third_party_events",
+        connectionType: cType,
+        diagnosticCodes: [...codes, "sparse_local_pool", "adult_external_event_eligible"],
         involvesOtherMembers: false,
       };
     }

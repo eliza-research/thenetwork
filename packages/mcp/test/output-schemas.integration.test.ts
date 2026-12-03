@@ -138,7 +138,8 @@ for (const [host, surface] of [["friends.help", "full"], ["ntwrk.party", "openai
     const prefToken = (await connect(env, host, PHONE_A, { resource: url, scope: "membership:read profile:write" })).token.access_token;
     expect((await invoke("set_availability", { days: ["tue", "thu"], windows: ["after 6pm"], quietHours: { start: "22:00", end: "08:00" } }, prefToken)).saved).toBe(true);
     expect((await invoke("set_red_lines", { redLines: ["halal", "strict_sober"], mode: "merge" }, prefToken)).saved).toBe(true);
-    expect((await invoke("manage_domains", { enable: ["business"] }, prefToken)).updated).toBe(true);
+    expect((await invoke("manage_domains", { enable: ["business"], ...(app === "ntwrk" ? { work_modes: { gigsSeeking: true } } : {}) }, prefToken)).updated).toBe(true);
+    expect((await invoke("get_updates", { feedback: { recId: "rec-demo-1", action: "saved" } }, prefToken)).updates).toBeDefined();
     expect(validators.get("check_status")!({ app: app === "friends" ? "ntwrk" : "friends", status: "active", next_step: "Signed up", manage_url: "https://example.test/settings" })).toBe(false);
   });
 }

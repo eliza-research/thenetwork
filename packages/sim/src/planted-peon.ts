@@ -1,5 +1,5 @@
-import { hash32, type Facet, type Intent } from "@thenetwork/core";
-import { JOB_INTENT, SEARCH_INTENT, T } from "@thenetwork/engine/src/packs/peon/schema.ts";
+import { DAY, HOUR, hash32, type Facet, type Intent } from "@thenetwork/core";
+import { GIG_CATEGORIES, GIG_INTENT, GIG_SEARCH_INTENT, JOB_INTENT, SEARCH_INTENT, T } from "@thenetwork/engine/src/packs/business/schema.ts";
 import { AREAS, FAMILIES, payMid } from "./apps/peon/skills.ts";
 import type { PlantedMember, PlantedSkill } from "./planted.ts";
 
@@ -62,4 +62,41 @@ export function plantedPeonHire(member: PlantedMember, intent: Intent, area: str
   add("fact", "Authorized to work", [`${T.auth}yes`, `${T.needsSponsor}no`], "matchable");
   if (family.cred) add("fact", `Holds ${family.cred.id}`, [`${T.cred}${family.cred.id}`], "matchable");
   return { facets, intent: { ...intent, objective: `Find a ${family.title} role`, details: SEARCH_INTENT } };
+}
+
+/** Project planted Gig offers and requests through Peon's structured Gig seat & worker tags. */
+export function plantedPeonGig(
+  member: PlantedMember,
+  intent: Intent,
+  area: string,
+  now: number,
+): { facets: Facet[]; intent: Intent } {
+  const lane = member.lanes.Gig;
+  if (!member.adult || !lane || lane.side === "Peer") return { facets: [], intent };
+
+  const cohort = member.circle < 0 ? member.id : member.circle;
+  const cat = GIG_CATEGORIES[hash32("planted-gig-cat", member.market, cohort) % GIG_CATEGORIES.length]!;
+  const marketAreas = AREAS[member.market];
+  const site = marketAreas[hash32("planted-gig-site", area) % marketAreas.length]!;
+  const facets: Facet[] = [];
+  const add = (kind: Facet["kind"], value: string, tags: string[], scope: Facet["scope"], provenance: Facet["provenance"] = "said") => {
+    facets.push({ id: `${member.id}-gig-${facets.length}`, memberId: member.id, kind, value, tags, scope, provenance, confidence: 0.9, app: "peon" });
+  };
+  const windowStart = now + 6 * HOUR;
+  const windowEnd = now + 7 * DAY;
+
+  if (lane.side === "Offering") {
+    add("fact", "Gig seat", [`${T.entity}gig`, `${T.gigCategory}${cat}`, `${T.gigRate}hourly:5000-8000`, `${T.mode}onsite`, `${T.market}${member.market}`, `${T.area}${site.id}`, `${T.openings}2`, `${T.gigWindow}${windowStart}-${windowEnd}`, `${T.gigTurnaround}this_week`], "shareable");
+    for (const item of member.seeks) {
+      add("skill", human(item.skill), [`${T.must}${item.skill}:2`, item.skill], "shareable");
+    }
+    return { facets, intent: { ...intent, objective: `Gig: ${human(cat)} support`, details: GIG_INTENT } };
+  }
+
+  add("fact", "Gig worker", [`${T.entity}gig_worker`], "matchable");
+  add("preference", "Gig preferences", [`${T.gigCategory}${cat}`, `${T.mode}onsite`, `${T.mode}remote`, `${T.area}${site.id}`, `${T.gigFloor}hourly:4000`, `${T.gigWindow}${now}-${now + 14 * DAY}`, `${T.gigTurnaround}this_week`, `${T.gigCompleted}${Math.min(5, lane.reviewed)}`], "matchable");
+  for (const item of member.offers) {
+    add("skill", human(item.skill), [`${T.skill}${item.skill}:${Math.max(1, item.level)}`, item.skill], "shareable");
+  }
+  return { facets, intent: { ...intent, objective: `Find ${human(cat)} gig work`, details: GIG_SEARCH_INTENT } };
 }

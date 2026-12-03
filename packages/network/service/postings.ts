@@ -18,7 +18,8 @@
 //                    posting ends its open seat items at once. Each call writes network.staff_audit.
 import type { SQL } from "../../core/src/runtime/postgres.ts";
 import { isBusinessDomain, isCity, listCities, resolveCity, type Facet, type Intent, type MemberId } from "@thenetwork/core";
-import { peonCompanyKey } from "../../engine/src/packs/peon/schema.ts";
+import { GIG_INTENT, peonCompanyKey, type BusinessJobType, type GigCategory, type GigRateUnitSlug, type GigTurnaround } from "../../engine/src/packs/business/schema.ts";
+import { gigFacts, gigFromFacts, gigProblem, type GigPosting } from "../src/gigs.ts";
 import { postingFacts, postingFromFacts, postingProblem, type JobPosting } from "../src/jobs.ts";
 import type { AuditEntry, StaffRole, StaffUser } from "../../../apps/observatory/src/types.ts";
 import { readCappedText } from "../../platform/src/body.ts";
@@ -51,6 +52,32 @@ export async function loadPostings(tx: SQL, app: string, managerId?: MemberId): 
     const intent: Intent = { id: r.id, memberId: r.member_id, objective: r.objective, category: r.category, details: r.details ?? undefined, horizonDays: r.horizon_days, status: r.status, createdAt: new Date(r.created_at).getTime() };
     const fs = (facets as any[]).filter(f => f.member_id === r.member_id).map((f): Facet => ({ id: f.id, memberId: f.member_id, kind: f.kind, value: f.value, tags: f.tags, scope: f.privacy_scope, provenance: f.provenance, confidence: f.confidence }));
     return postingFromFacts(intent, fs);
+  });
+}
+
+export async function saveGigPosting(tx: SQL, app: string, g: GigPosting): Promise<void> {
+  const { intent, facets } = gigFacts(g);
+  await tx`insert into network.intents (app_id, id, member_id, objective, category, details, horizon_days, status, created_at)
+    values (${app}, ${intent.id}, ${intent.memberId}, ${intent.objective}, ${intent.category}, ${intent.details ?? null}, ${intent.horizonDays}, ${intent.status}, ${new Date(intent.createdAt)})
+    on conflict (id) do update set objective = excluded.objective, details = excluded.details, status = excluded.status
+    where network.intents.app_id = excluded.app_id and network.intents.member_id = excluded.member_id`;
+  await tx`delete from network.facets where app_id = ${app} and member_id = ${g.ownerId} and ${`peon:posting:${g.id}`} = any(tags)`;
+  for (const f of facets) {
+    await tx`insert into network.facets (app_id, id, member_id, kind, value, tags, privacy_scope, provenance, source, confidence, status, valid_from)
+      values (${app}, ${f.id}, ${f.memberId}, ${f.kind}, ${f.value}, ${tx.array(f.tags, "TEXT")}, ${f.scope}, ${f.provenance}, ${f.source ?? "chat"}, ${f.confidence}, 'confirmed', ${new Date(f.validFrom ?? g.updatedAt)})`;
+  }
+}
+
+export async function loadGigPostings(tx: SQL, app: string, ownerId?: MemberId): Promise<GigPosting[]> {
+  const intents = ownerId
+    ? await tx`select * from network.intents where app_id = ${app} and member_id = ${ownerId} and details = ${GIG_INTENT} order by created_at desc, id`
+    : await tx`select * from network.intents where app_id = ${app} and details = ${GIG_INTENT} order by created_at desc, id`;
+  if (!intents.length) return [];
+  const facets = await tx`select * from network.facets where app_id = ${app} and exists (select 1 from unnest(tags) t where t like 'peon:posting:%') order by id`;
+  return (intents as any[]).map(r => {
+    const intent: Intent = { id: r.id, memberId: r.member_id, objective: r.objective, category: r.category, details: r.details ?? undefined, horizonDays: r.horizon_days, status: r.status, createdAt: new Date(r.created_at).getTime() };
+    const fs = (facets as any[]).filter(f => f.member_id === r.member_id).map((f): Facet => ({ id: f.id, memberId: f.member_id, kind: f.kind, value: f.value, tags: f.tags, scope: f.privacy_scope, provenance: f.provenance, confidence: f.confidence }));
+    return gigFromFacts(intent, fs);
   });
 }
 
@@ -127,7 +154,8 @@ export function jobPostingRoutes(deps: PostingRouteDeps): (req: Request, path: s
   return async (req, path) => {
     const close = path.match(/^\/postings\/([^/]+)\/close$/);
     const verify = path.match(/^\/employers\/([^/]+)\/verify$/);
-    if (path !== "/postings" && !close && !verify) return undefined;
+    const closeGig = path.match(/^\/gigs\/([^/]+)\/close$/);
+    if (path !== "/postings" && !close && !verify && path !== "/gigs" && !closeGig) return undefined;
     if (!isBusinessDomain(rt.app.id)) return json({ ok: false, error: "not_found" }, 404);
     if (req.method === "GET" && path === "/postings") {
       const no = deps.need(["admin", "reviewer"]); if (no) return no;
@@ -136,10 +164,72 @@ export function jobPostingRoutes(deps: PostingRouteDeps): (req: Request, path: s
       await audit("read_postings", true, managerId);
       return json({ ok: true, network: rt.id, postings: await rt.scoped(tx => loadPostings(tx, rt.app.id, managerId)) });
     }
+    if (req.method === "GET" && path === "/gigs") {
+      const no = deps.need(["admin", "reviewer"]); if (no) return no;
+      const ownerId = new URL(req.url).searchParams.get("ownerId") ?? undefined;
+      if (ownerId !== undefined && !ID.test(ownerId)) return json({ ok: false, error: "invalid_id" }, 400);
+      await audit("read_gigs", true, ownerId);
+      return json({ ok: true, network: rt.id, gigs: await rt.scoped(tx => loadGigPostings(tx, rt.app.id, ownerId)) });
+    }
     if (req.method !== "POST") return json({ ok: false, error: "method_not_allowed" }, 405);
     const no = deps.need(["admin"]); if (no) return no;
     const b = await readJson(req);
     if (!b) return json({ ok: false, error: "invalid_json" }, 400);
+    if (path === "/gigs" || closeGig) {
+      const now = deps.now();
+      const storedGig = async (id: string) => (await rt.scoped(tx => loadGigPostings(tx, rt.app.id))).find(g => g.id === id);
+      let gig: GigPosting;
+      if (closeGig) {
+        let id: string;
+        try { id = decodeURIComponent(closeGig[1]!); } catch { return json({ ok: false, error: "invalid_id" }, 400); }
+        const reason = b.reason === "filled" ? "filled" : "closed";
+        const prev = ID.test(id) ? await storedGig(id) : undefined;
+        if (!prev) return json({ ok: false, error: "unknown_gig" }, 404);
+        gig = { ...prev, status: "closed", closedReason: reason, updatedAt: now };
+      } else {
+        const ownerId = str(b.ownerId, 200);
+        const id = b.id === undefined ? `gig-${crypto.randomUUID().slice(0, 12)}` : str(b.id, 80);
+        const rawSkills = b.skills === undefined ? [] : Array.isArray(b.skills) && b.skills.every((x: unknown) => typeof x === "string") ? b.skills as string[] : undefined;
+        if (!ownerId || !ID.test(ownerId) || !id || !rawSkills) return json({ ok: false, error: "invalid_gig" }, 400);
+        const prev = await storedGig(id);
+        if (prev && prev.ownerId !== ownerId) return json({ ok: false, reason: "not_owner" }, 409);
+        const cityStr = str(b.city, 20)?.toLowerCase();
+        gig = {
+          id,
+          ownerId,
+          title: str(b.title, 80) ?? prev?.title ?? "",
+          category: (str(b.category, 32) ?? prev?.category ?? "general_task") as GigCategory,
+          rateUnit: (str(b.rateUnit, 16) ?? prev?.rateUnit ?? "fixed") as GigRateUnitSlug,
+          rateMinCents: b.rateMinCents ?? prev?.rateMinCents ?? 0,
+          rateMaxCents: b.rateMaxCents ?? b.rateMinCents ?? prev?.rateMaxCents ?? 0,
+          mode: b.mode ?? prev?.mode ?? "onsite",
+          ...(str(b.area, 40) ?? prev?.area ? { area: (str(b.area, 40) ?? prev!.area)!.toLowerCase().replace(/[^a-z0-9]+/g, "_") } : {}),
+          ...(cityStr && isCity(cityStr) ? { city: cityStr } : prev?.city ? { city: prev.city } : {}),
+          skills: b.skills === undefined && prev ? prev.skills : rawSkills.map(s => s.trim().toLowerCase().replace(/[^a-z0-9]+/g, "_")),
+          slots: b.slots ?? prev?.slots ?? 1,
+          ...(Number.isSafeInteger(b.windowStart) ? { windowStart: b.windowStart } : prev?.windowStart !== undefined ? { windowStart: prev.windowStart } : {}),
+          ...(Number.isSafeInteger(b.windowEnd) ? { windowEnd: b.windowEnd } : prev?.windowEnd !== undefined ? { windowEnd: prev.windowEnd } : {}),
+          ...(str(b.turnaround, 20) ? { turnaround: str(b.turnaround, 20) as GigTurnaround } : prev?.turnaround ? { turnaround: prev.turnaround } : {}),
+          ...(typeof b.privateHome === "boolean" ? { privateHome: b.privateHome } : prev?.privateHome ? { privateHome: true } : {}),
+          ...(str(b.credRequired, 40) ? { credRequired: str(b.credRequired, 40) } : prev?.credRequired ? { credRequired: prev.credRequired } : {}),
+          status: "active",
+          createdAt: prev?.createdAt ?? now,
+          updatedAt: now,
+        };
+        const bad = gigProblem(gig, now);
+        if (bad) return json({ ok: false, error: bad }, 400);
+      }
+      const why = await rt.readState(n => n.managerProblem(gig.ownerId));
+      if (why) {
+        await audit(closeGig ? "close_gig" : "save_gig", false, gig.ownerId, { gigId: gig.id, reason: why });
+        return json({ ok: false, reason: why }, 409);
+      }
+      await audited(closeGig ? "close_gig" : "save_gig", gig.ownerId, { gigId: gig.id, status: gig.status }, async () => {
+        await rt.scoped(tx => saveGigPosting(tx, rt.app.id, gig));
+        return { ok: true as const };
+      });
+      return json({ ok: true, gig });
+    }
     if (verify) {
       let memberId: string;
       try { memberId = decodeURIComponent(verify[1]!); } catch { return json({ ok: false, error: "invalid_id" }, 400); }
@@ -172,9 +262,13 @@ export function jobPostingRoutes(deps: PostingRouteDeps): (req: Request, path: s
       if (prev && prev.managerId !== managerId) return json({ ok: false, reason: "not_owner" }, 409);
       const site = str(b.area, 40), siteId = site ? areaId(site) : undefined, areaCity = site ? cityOfArea(site) : undefined;
       const city = !site ? prev?.city : areaCity && isCity(areaCity) ? areaCity : siteId === prev?.area ? prev?.city : undefined;
+      const jobType = str(b.jobType, 32) ?? prev?.jobType;
+      const timezone = str(b.timezone, 40) ?? prev?.timezone;
       posting = {
         id, managerId, title: str(b.title, 80) ?? prev?.title ?? "", family: str(b.family, 48)?.toLowerCase().replace(/[^a-z0-9]+/g, "_") ?? prev?.family ?? (str(b.title, 80) ?? "").toLowerCase().replace(/[^a-z0-9]+/g, "_"),
         ...(Number.isInteger(b.seniority) ? { seniority: b.seniority } : prev?.seniority ? { seniority: prev.seniority } : {}),
+        ...(jobType ? { jobType: jobType as BusinessJobType } : {}),
+        ...(timezone ? { timezone } : {}),
         openings: b.openings ?? prev?.openings ?? 1, payMin: b.payMin ?? prev?.payMin, payMax: b.payMax ?? prev?.payMax,
         mode: b.mode ?? prev?.mode ?? "onsite", ...(str(b.area, 40) ?? prev?.area ? { area: (str(b.area, 40) ?? prev!.area)!.toLowerCase().replace(/[^a-z0-9]+/g, "_") } : {}),
         ...(city ? { city } : {}),

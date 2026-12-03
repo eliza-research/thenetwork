@@ -2,14 +2,16 @@
 //@ backend dafny
 
 
-/** Story: Tell Peon what work to look for / Use the local hiring catalogue and the stated work terms (spec/peonCandidateSearch.md) */
+/** Story: Tell Peon what work to look for / Use the five-city hiring catalogue and the stated work terms (spec/peonCandidateSearch.md) */
 export const peonSearchRoles: string[] = ["software_engineer", "data_analyst", "accountant", "registered_nurse", "customer_support", "sales_rep", "warehouse_logistics"];
-/** Story: Tell Peon what work to look for / Use the local hiring catalogue and the stated work terms (spec/peonCandidateSearch.md) */
+/** Story: Tell Peon what work to look for / Use the five-city hiring catalogue and the stated work terms (spec/peonCandidateSearch.md) */
 export const peonSearchSkills: string[] = ["javascript", "python", "system_design", "sql", "cloud", "testing", "statistics", "excel", "tableau", "machine_learning", "gaap", "reconciliation", "tax", "quickbooks", "audit", "patient_care", "medication_admin", "ehr", "triage", "iv_therapy", "care_planning", "communication", "crm", "ticketing", "deescalation", "troubleshooting", "prospecting", "negotiation", "closing", "account_management", "inventory", "shipping", "safety_compliance", "forklift", "scheduling", "cdl_driving"];
-/** Story: Tell Peon what work to look for / Use the local hiring catalogue and the stated work terms (spec/peonCandidateSearch.md) */
-export const peonSearchAreas: string[] = ["manhattan", "brooklyn", "queens", "bronx", "jersey_city", "san_francisco", "oakland", "east_bay", "peninsula", "south_bay"];
-/** Story: Tell Peon what work to look for / Use the local hiring catalogue and the stated work terms (spec/peonCandidateSearch.md) */
+/** Story: Tell Peon what work to look for / Use the five-city hiring catalogue and the stated work terms (spec/peonCandidateSearch.md) */
+export const peonSearchAreas: string[] = ["manhattan", "brooklyn", "queens", "bronx", "jersey_city", "san_francisco", "oakland", "east_bay", "peninsula", "south_bay", "dtla", "santa_monica", "culver_city", "west_hollywood", "venice", "silver_lake", "pasadena", "burbank", "the_loop", "west_loop", "river_north", "lincoln_park", "wicker_park", "logan_square", "brickell", "wynwood", "coral_gables", "miami_beach", "coconut_grove", "downtown_miami"];
+/** Story: Tell Peon what work to look for / Use the five-city hiring catalogue and the stated work terms (spec/peonCandidateSearch.md) */
 export const peonSearchModes: string[] = ["remote", "hybrid", "onsite"];
+/** Story: Tell Peon what work to look for / Use the five-city hiring catalogue and the stated work terms (spec/peonCandidateSearch.md) */
+export const peonSearchJobTypes: string[] = ["full_time", "part_time", "contract", "internship"];
 /** Story: Tell Peon what work to look for / Read back the whole draft and accept only its exact confirmation (spec/peonCandidateSearch.md) */
 export const peonSearchDraftMs: number = 900000;
 /** Story: Tell Peon what work to look for / Read back the whole draft and accept only its exact confirmation (spec/peonCandidateSearch.md) */
@@ -28,22 +30,28 @@ export function lawPeonSearchRequiresCurrentAdult(liveAccount: boolean, adult: b
   return !peonSearchOwner("peon", true, liveAccount, adult, workAllowed) || (liveAccount && adult && workAllowed);
 }
 
-/** Story: Tell Peon what work to look for / Use the local hiring catalogue and the stated work terms (spec/peonCandidateSearch.md) */
+/** Story: Tell Peon what work to look for / Use the five-city hiring catalogue and the stated work terms (spec/peonCandidateSearch.md) */
 //@ pure
 export function peonSearchTermsAllowed(roleKnown: boolean, level: number, floorCents: number, hasMode: boolean, needsArea: boolean, hasArea: boolean): boolean {
   return roleKnown && level >= 1 && level <= 5 && floorCents >= 0 && floorCents <= 99900000 && hasMode && (!needsArea || hasArea);
 }
 
-/** Story: Tell Peon what work to look for / Use the local hiring catalogue and the stated work terms (spec/peonCandidateSearch.md) */
+/** Story: Tell Peon what work to look for / Use the five-city hiring catalogue and the stated work terms (spec/peonCandidateSearch.md) */
 //@ pure
 export function peonSearchSkillAllowed(skillKnown: boolean, level: number): boolean {
   return skillKnown && level >= 0 && level <= 5;
 }
 
-/** Story: Tell Peon what work to look for / Use the local hiring catalogue and the stated work terms (spec/peonCandidateSearch.md) */
+/** Story: Tell Peon what work to look for / Use the five-city hiring catalogue and the stated work terms (spec/peonCandidateSearch.md) */
 //@ pure
 export function peonSearchStartAllowed(weeks: number): boolean {
   return weeks >= 0 && weeks <= 52;
+}
+
+/** Story: Tell Peon what work to look for / Use the five-city hiring catalogue and the stated work terms (spec/peonCandidateSearch.md) */
+//@ pure
+export function peonSearchJobTypeAllowed(jobType: string): boolean {
+  return peonSearchJobTypes.includes(jobType);
 }
 
 /** Story: Tell Peon what work to look for / Read back the whole draft and accept only its exact confirmation (spec/peonCandidateSearch.md) */

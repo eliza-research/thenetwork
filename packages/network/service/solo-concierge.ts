@@ -18,6 +18,7 @@ import { memberCommandOwner, type MemberCommandOwner } from "./member-command.ts
 import { listVenues } from "./meetup-store.ts";
 import { readPublicEvents } from "./public-events.ts";
 import { automatedFacetPredicate, presenceOf } from "./snapshot.ts";
+import type { ExternalFallbackOrchestrator } from "./fallback.ts";
 
 type Period = "today" | "tonight" | "tomorrow" | "this weekend" | "this week" | "next seven days";
 interface SoloRequest { period: Period; area?: string; mentioned?: boolean; placeText?: string }
@@ -202,14 +203,44 @@ export function soloVenueFallbacks(city: CityId) {
   return city === "nyc" ? [] : seedVenuesForCity(city);
 }
 
-export async function soloConciergeReply(tx: SQL, accounts: Pick<Accounts, "activeMembership" | "lowestAge">, owner: MemberCommandOwner, request: SoloRequest, now: number, receivedAt: number): Promise<SoloReply | undefined> {
+export async function soloConciergeReply(
+  tx: SQL,
+  accounts: Pick<Accounts, "activeMembership" | "lowestAge">,
+  owner: MemberCommandOwner,
+  request: SoloRequest,
+  now: number,
+  receivedAt: number,
+  fallback?: ExternalFallbackOrchestrator,
+): Promise<SoloReply | undefined> {
   const plan = await readSoloConciergePlan(tx, accounts, owner, request, now, receivedAt);
   if (!plan) return;
   if (plan.kind === "reply") return plan.reply;
   const { city } = plan.request;
+  const member = plan.request.members[0]!;
+  const minor = isMinor(member.age);
+  if (fallback && isCity(city)) {
+    const ext = await fallback.fetchRecommendations(tx, {
+      appId: owner.app.id,
+      memberId: owner.memberId,
+      memberAge: member.age,
+      city,
+      domain: "friendship",
+      kind: minor ? "ExtPublicMunicipalEvent" : "ExtPublicEvent",
+      candidateTags: [...(member.hobbies ?? [])],
+      inNetworkCount: 0,
+      hoursWaited: 48,
+      memberRequested: true,
+      limit: 3,
+    }).catch(() => undefined);
+    if (ext && ext.recs.length > 0 && ext.body) {
+      return {
+        body: city === "nyc" ? `${plan.emptyPrefix}\n${ext.body}` : ext.body,
+        publicLinks: [...ext.publicLinks],
+      };
+    }
+  }
   const dbVenues = await listVenues(tx, city);
   const venuePool = currentVenueCatalog(dbVenues.filter(hasFirstPartyVenueMetadata), soloVenueFallbacks(city), now);
-  const minor = isMinor(plan.request.members[0]!.age);
   const linked = venuePool.filter(venue => {
     const ids = venueProviderIds(venue);
     return ids.googlePlaceId || ids.yelpId;

@@ -12,6 +12,7 @@ export type ComplianceMode =
   | "human_copilot_draft"
   | "us_b2b_commercial_email"
   | "creator_sponsored_outreach"
+  | "public_syndicated_feed"
   | "device_farm_social_automation"
   | "unauthenticated_scraping"
   | "cold_sms_without_pewc"
@@ -47,6 +48,7 @@ const MODE_TIERS: Readonly<Record<ComplianceMode, ComplianceTier>> = {
   human_copilot_draft: "GREEN",
   us_b2b_commercial_email: "AMBER",
   creator_sponsored_outreach: "AMBER",
+  public_syndicated_feed: "AMBER",
   device_farm_social_automation: "RED",
   unauthenticated_scraping: "RED",
   cold_sms_without_pewc: "RED",
