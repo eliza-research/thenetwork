@@ -31,6 +31,8 @@ import { DAY_OF_COORDINATION_TESTS, hasDayOfCoordinationTests, verifiedDayOfCoor
 import { hasRecordedFriendsPlanQualification } from "./friends-plan-receipt.ts";
 import {
   ACCOUNT_ERASURE_TESTS,
+  EXTERNAL_EVENT_REVIEW_TESTS,
+  EXTERNAL_EVENT_REVIEW_TEST_TITLES,
   FRIENDS_SIGNED_PLAN_LIVE_RECEIPT,
   FRIENDS_SIGNED_PLAN_TEST,
   FRIENDS_SIGNED_PLAN_TITLES,
@@ -1810,6 +1812,43 @@ const marketingLockdownAcceptance: ProbeHandler = async ctx => {
   }
 };
 
+const externalEventReviewAcceptance: ProbeHandler = async ctx => {
+  const port = localPostgresPort(ctx.env);
+  if (port === undefined || !await checkTcpPort("127.0.0.1", port)) {
+    return { status: "blocked", summary: "External event acceptance requires a running loopback test PostgreSQL." };
+  }
+  const dir = mkdtempSync(join(tmpdir(), "network-external-event-review-"));
+  try {
+    const reportPath = join(dir, "results.json");
+    const files = Object.entries(EXTERNAL_EVENT_REVIEW_TESTS);
+    const titles = EXTERNAL_EVENT_REVIEW_TEST_TITLES.map(title => title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+    const proc = runSubprocess(process.execPath, [
+      "node_modules/vitest/vitest.mjs", "run", "--configLoader", "runner", "--no-cache",
+      "--project", "integration", "--maxWorkers=1", "--reporter=json", "--outputFile", reportPath,
+      "--testNamePattern", "(?:" + titles.join("|") + ")$", ...files.map(([file]) => file),
+    ], ctx.cwd, {
+      PATH: ctx.env.PATH, USER: ctx.env.USER, TMPDIR: ctx.env.TMPDIR,
+      OBSERVATORY_PG_PORT: String(port), LIVE_TEST_EXISTING_POSTGRES_ONLY: "1", REQUIRE_PG: "1",
+    }, 600_000);
+    const reports = existsSync(reportPath) ? readVitestResults(readFileSync(reportPath, "utf8")).testResults : [];
+    const cwd = realpathSync(ctx.cwd);
+    const verifiedTests = files.flatMap(([file, required]) => {
+      const assertions = reports.find(report => report.name === resolve(cwd, file))?.assertionResults;
+      return required.filter(title => assertions?.some(assertion => assertion.title === title && assertion.status === "passed"));
+    });
+    const passed = proc.exitCode === 0 && verifiedTests.length === titles.length;
+    return {
+      status: passed ? "manual_pending" : "failed",
+      summary: passed
+        ? "The local staff publication, quorum sweep and urgent notice checks passed. Staged acceptance is pending."
+        : `${verifiedTests.length} of ${titles.length} required external event tests passed (exit ${proc.exitCode}).`,
+      command: proc.commandLine, exitCode: proc.exitCode, needsScriptReview: !passed, details: { verifiedTests },
+    };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+};
+
 async function observatoryAcceptance(
   ctx: ProbeContext,
   testsByFile: Readonly<Record<string, readonly string[]>>,
@@ -2112,6 +2151,7 @@ export const PROBE_REGISTRY: Record<ProbeKey, ProbeHandler> = {
   e2e_connector_probe: e2eConnectorProbe,
   security_suite_probe: securitySuiteProbe,
   account_erasure_acceptance: accountErasureAcceptance,
+  external_event_review_acceptance: externalEventReviewAcceptance,
   venue_catalog_audit: venueCatalogAudit,
   signed_meetup_feedback_acceptance: signedMeetupFeedbackProbe,
   signed_teen_policy_acceptance: signedTeenPolicyProbe,

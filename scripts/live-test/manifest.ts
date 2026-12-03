@@ -72,6 +72,19 @@ export const MARKETING_LOCKDOWN_TESTS = [
   "12. Autopilot Daemon (UTC day rollover + STOP-spike lockdown breaker) & Live SSE /api/events",
 ] as const;
 
+export const EXTERNAL_EVENT_REVIEW_CASE_ID = "LT-EXT-03";
+export const EXTERNAL_EVENT_REVIEW_TESTS = {
+  "packages/network/test/meetup-external-matchmaking.integration.test.ts": [
+    "staff publish retries preserve active and published events and cannot reopen cancelled events",
+    "T-24h quorum cancellation recovers the urgent anchor notice after failed inbox and outbox writes",
+    "real HTTP staff routes (venues, external-events, matchmakers peon 403, ops/cities), signed POST /webhooks/luma & T-24h quorum sweep",
+  ],
+  "packages/platform/test/meetup-venues-external.pg.test.ts": [
+    "platform.external_events enforces review_approved, external_events_publish_gate_check, sanctioned source, public venue, cap <= 15, and RSVP/arrival checks",
+  ],
+} as const;
+export const EXTERNAL_EVENT_REVIEW_TEST_TITLES = Object.values(EXTERNAL_EVENT_REVIEW_TESTS).flat();
+
 export const OBSERVATORY_COST_CASE_ID = "LT-OBS-06";
 export const OBSERVATORY_COST_TESTS = {
   "apps/observatory/test/cost-total.test.ts": [
@@ -1416,16 +1429,21 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     ],
   }),
   def({
-    id: "LT-EXT-03",
+    id: EXTERNAL_EVENT_REVIEW_CASE_ID,
     suite: "ext",
     title: "External Event Staff Review, Publish Gate & T-24h Quorum Sweep",
     mode: "AUTO-LIVE",
-    phase: 0,
+    phase: 2,
     requiresEnv: [],
     requiresPostgres: true,
     estimatedMaxUsd: 0,
-    cleanupNote: "Covered in packages/platform/test/meetup-venues-external.pg.test.ts.",
-    probeKey: "security_suite_probe",
+    cleanupNote: "Local fixtures remove their own records. Remove the authorized private staging event fixtures after the walkthrough.",
+    probeKey: "external_event_review_acceptance",
+    checklist: [
+      "On authorized staging, use a named reviewer and private fixtures to verify the confirmed anchor, review approval and crowd disclosure publication gates.",
+      "Verify loss of the last anchor, the T-24h low-quorum cancellation and urgent notice, and a quorum control that stays published.",
+      "Verify NETWORK_EXTERNAL_EVENTS=0 disables the sweep in an isolated fixture. Record the staging build and redacted receipts before sign-off.",
+    ],
   }),
   def({
     id: "LT-EXT-04",

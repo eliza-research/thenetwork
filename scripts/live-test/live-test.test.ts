@@ -30,6 +30,7 @@ import {
 import {
   ACCOUNT_ERASURE_CASE_ID,
   ACCOUNT_ERASURE_TESTS,
+  EXTERNAL_EVENT_REVIEW_TEST_TITLES,
   FRIENDS_SIGNED_PLAN_LIVE_RECEIPT,
   CORE_SHARED_LINE_TEST_TITLES,
   TEEN_POLICY_TEST_TITLES,
@@ -887,6 +888,47 @@ describe("LT-CORE-33 account erasure qualification", () => {
     expect(blocked.cases[0]).toMatchObject({ classification: "blocked", reasons: [expect.stringContaining("127.0.0.1")] });
     const invalid = await runPreflight([def], { env: { ...env, OBSERVATORY_PG_PORT: "54329" }, skipNetworkChecks: true });
     expect(invalid.cases[0]).toMatchObject({ classification: "blocked", reasons: [expect.stringContaining("other than 54329")] });
+  });
+});
+
+describe("LT-EXT-03 external event acceptance", () => {
+  it("reopens the generic security pass and requires all named results plus staged notes", () => {
+    const def = getCaseById("LT-EXT-03")!;
+    expect(def).toMatchObject({ phase: 2, probeKey: "external_event_review_acceptance", requiresPostgres: true });
+    expect(isMemoizableProbeKey(def.probeKey)).toBe(false);
+    const dir = makeTempDir();
+    const state = createEmptyState();
+    const notes = "Synthetic sign-off fixture for the authorized staged controls";
+    for (const status of ["passed", "manual_passed"] as const) {
+      recordCaseResult(state, { ...def, phase: 0, probeKey: "security_suite_probe" }, { status, manualNotes: "Generic security suite" });
+      expect(selectRunnableCases([def], state).run).toEqual([def]);
+      expect(buildReportSummary([def], state, "state.json").totals).toMatchObject({ passed: 0, manual_passed: 0 });
+      expect(() => markManualCase(state, def, "pass", notes)).toThrow("requires the named local tests");
+    }
+    const log = (verifiedTests: readonly string[]) => writeCaseLog(dir, {
+      id: def.id, suite: def.suite, phase: def.phase, mode: def.mode, probeKey: def.probeKey,
+      startedAt: "2026-12-01T00:00:00Z", finishedAt: "2026-12-01T00:00:01Z", durationMs: 1000,
+      status: "manual_pending", summary: "Fixture external event acceptance", exitCode: 0,
+      safety: { allowlistChecks: 0, canaryLeaks: 0, minorContacts: 0, liveSendBlocked: 0 },
+      details: { verifiedTests },
+    });
+    recordCaseResult(state, def, { status: "manual_pending", logFile: log(EXTERNAL_EVENT_REVIEW_TEST_TITLES.slice(0, -1)) });
+    expect(selectRunnableCases([def], state).run).toEqual([def]);
+    expect(() => markManualCase(state, def, "pass", notes)).toThrow("requires the named local tests");
+    const path = log(EXTERNAL_EVENT_REVIEW_TEST_TITLES);
+    recordCaseResult(state, def, { status: "manual_pending", logFile: path });
+    expect(selectRunnableCases([def], state).skipped).toEqual([def]);
+    expect(() => markManualCase(state, def, "pass", " ")).toThrow("evidence notes");
+    expect(markManualCase(state, def, "pass", notes)).toMatchObject({ status: "manual_passed" });
+    writeFileSync(path, "invalid receipt");
+    expect(selectRunnableCases([def], state).run).toEqual([def]);
+  });
+
+  it("does not substitute a configured database URL for loopback PostgreSQL", async () => {
+    const def = getCaseById("LT-EXT-03")!;
+    const env = { NETWORK_DATABASE_URL: "postgres://db.example.invalid/example", OBSERVATORY_PG_PORT: "54329" };
+    const result = await runPreflight([def], { env, skipNetworkChecks: true });
+    expect(result.cases[0]?.classification).toBe("blocked");
   });
 });
 
