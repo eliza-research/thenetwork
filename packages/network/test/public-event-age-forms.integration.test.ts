@@ -62,6 +62,8 @@ test("listedEventMinimumAge gates 18-to-20 adults out of ampersand, range, and m
     { title: "Gallery Late Night (21 years and older)", tags: ["art"] },
     { title: "Supper Club", tags: ["food", "Ages 21-35"] },
     { title: "Wine Tasting", tags: ["food", "Age 21 to 35"] },
+    { title: "Rooftop Jazz", tags: ["music", "21 years of age or older"] },
+    { title: "Late Lounge", tags: ["nightlife", "Must be at least 21 to enter"] },
     { title: "Vinyl Listening Room", tags: ["music", "Minimum age: 21"] },
     { title: "Trivia Night", tags: ["games", "Min. age 21"] },
     { title: "Rooftop Jazz — Over 21s only", tags: ["music"] },
@@ -80,6 +82,8 @@ test("listedEventMinimumAge gates 18-to-20 adults out of ampersand, range, and m
     expect(publicEventMemberAllowsMatch(true, 21 >= minimum, true, true)).toBe(true);
   }
   expect(listedEventMinimumAge({ title: "Open Mic (18 & up)", tags: ["comedy"] })).toBe(18);
+  expect(listedEventMinimumAge({ title: "Gallery Late", tags: ["art", "18 years of age and over"] })).toBe(18);
+  expect(listedEventMinimumAge({ title: "Open Mic", tags: ["comedy", "Must be at least 18 years old to attend"] })).toBe(18);
   expect(listedEventMinimumAge({ title: "18-and-over show", tags: ["music"] })).toBe(18);
   expect(listedEventMinimumAge({ title: "Salon For Adults", tags: ["books"] })).toBe(18);
   expect(listedEventMinimumAge({ title: "Mixer", tags: ["Ages 35-21"] })).toBe(0);
