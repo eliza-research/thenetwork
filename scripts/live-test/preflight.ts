@@ -53,6 +53,14 @@ export function localPostgresPort(env: EnvMap, port = Number(env.OBSERVATORY_PG_
   return Number.isInteger(port) && port > 0 && port <= 65535 && port !== 54329 ? port : undefined;
 }
 
+export function configuredPostgresPort(env: EnvMap): number {
+  return Number(env.OBSERVATORY_PG_PORT?.trim() || 54339);
+}
+
+export function validLocalPostgresPort(port: number): boolean {
+  return Number.isInteger(port) && port >= 1 && port <= 65535 && port !== 54329;
+}
+
 const ENV_VAR_FALLBACKS: Readonly<Record<string, readonly string[]>> = {
   CLOUDFLARE_AI_TOKEN: ["CLOUDFLARE_API_TOKEN"],
 };
@@ -94,7 +102,10 @@ export async function runPreflight(
   const hasDatabaseUrl = Boolean(env.NETWORK_DATABASE_URL?.trim());
 
   const needsLocalPostgres = !hasDatabaseUrl ||
-    selected.some(c => c.probeKey === "marketing_cache_acceptance" || c.probeKey === "marketing_budget_acceptance");
+    selected.some(c =>
+      c.probeKey === "marketing_cache_acceptance"
+      || c.probeKey === "marketing_budget_acceptance"
+      || c.probeKey === "observatory_cost_acceptance");
   const localPostgresReachable = options.postgresReachableOverride ??
     (options.skipNetworkChecks || !needsLocalPostgres ? "skipped" :
       postgresPort !== undefined && await checkTcpPort("127.0.0.1", postgresPort));
@@ -184,6 +195,12 @@ export async function runPreflight(
       reasons.push(postgresPort === undefined
         ? "Set OBSERVATORY_PG_PORT to a valid local PostgreSQL port other than 54329."
         : `The Marketing fixture needs loopback PostgreSQL on 127.0.0.1:${postgresPort}.`);
+    } else if (def.probeKey === "observatory_cost_acceptance") {
+      if (postgresPort === undefined) {
+        reasons.push("Set OBSERVATORY_PG_PORT to a valid local test port other than the reserved port 54329.");
+      } else if (localPostgresReachable === false) {
+        reasons.push(`Local acceptance requires Postgres on 127.0.0.1:${postgresPort}.`);
+      }
     } else if (def.requiresPostgres && postgresReachable === false) {
       reasons.push(postgresPort === undefined
         ? "Set OBSERVATORY_PG_PORT to a valid local PostgreSQL port other than 54329."

@@ -2,7 +2,7 @@
 // security keeps that login to its app's rows and the shared ones, so the total must come from the
 // cross-app login, which reads every app's cost rows. The console in real mode on a running server.
 // Skipped without Postgres.
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -57,12 +57,18 @@ describe.skipIf(!pgAvailable)("the cost panel's total budget line (Postgres)", (
     if (dir) await rm(dir, { recursive: true, force: true });
   });
 
-  test("the cost API reports priced attempt latency, OTP, and budget thresholds from the app ledger", async () => {
-    const readCost = async () => {
+  const readCost = async () => {
+    const now = vi.spyOn(Date, "now").mockReturnValue(todayMs);
+    try {
       const response = await fetch(obs.url + "/api/ops/cost?app=slop&days=14", { headers: { authorization: `Bearer ${TOKEN}` } });
       expect(response.status).toBe(200);
       return await response.json() as CostSummary & { ok: boolean };
-    };
+    } finally {
+      now.mockRestore();
+    }
+  };
+
+  test("the cost API reports priced attempt latency, OTP, and budget thresholds from the app ledger", async () => {
     const before = await readCost();
     expect(before.today).toMatchObject({ app: 2, shared: 1 });
     expect(before.budgets.find(b => b.scope === "total")).toMatchObject({ usedUsd: 5, budgetUsd: 10 });
@@ -120,6 +126,33 @@ describe.skipIf(!pgAvailable)("the cost panel's total budget line (Postgres)", (
       });
     } finally {
       await sql.close();
+    }
+  }, T);
+
+  test("the cost API includes both ends of the last 14 UTC days and excludes adjacent days", async () => {
+    const before = await readCost();
+    const day = (offset: number) => new Date(todayMs + offset * 86_400_000).toISOString().slice(0, 10);
+    const entries = [-14, -13, 0, 1].map(offset => ({ id: `cost-window-${offset}`, day: day(offset) }));
+    const sql = new SQL(url);
+    try {
+      for (const entry of entries) {
+        await sql`insert into network.cost_ledger (id, app_id, day, at, kind, provider, cost_usd, estimated, detail)
+          values (${entry.id}, 'slop', ${entry.day}::date, ${`${entry.day}T12:00:00Z`}::timestamptz,
+            'llm', 'surplus', 1, false, ${sql.json({ promptTokens: 100 })})`;
+      }
+      const after = await readCost();
+      expect.soft(after.days.map(row => row.day)).toEqual([day(0), day(-13)]);
+      expect.soft(after.days[1]?.byKind.llm).toBe(1);
+      expect.soft(after.today.app).toBe(before.today.app + 1);
+      expect.soft(after.quantities.llm).toBe((before.quantities.llm ?? 0) + 2);
+      expect.soft(after.llm.calls).toBe(before.llm.calls + 2);
+      expect(after.llm.promptTokens).toBe(before.llm.promptTokens + 200);
+    } finally {
+      try {
+        for (const entry of entries) await sql`delete from network.cost_ledger where id = ${entry.id}`;
+      } finally {
+        await sql.close();
+      }
     }
   }, T);
 });

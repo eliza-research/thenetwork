@@ -601,6 +601,57 @@ describe("LT-CORE-08 photo-rating evidence", () => {
   });
 });
 
+describe("LT-OBS-06 Cost panel acceptance", () => {
+  it("reopens generic receipts and requires all local results before staged sign-off", () => {
+    const dir = makeTempDir();
+    const state = createEmptyState();
+    const def = getCaseById("LT-OBS-06")!;
+    expect(def).toMatchObject({ phase: 1, mode: "AUTO-LIVE", probeKey: "observatory_cost_acceptance", requiresEnv: [], requiresPostgres: true, estimatedMaxUsd: 0 });
+    expect(isMemoizableProbeKey(def.probeKey)).toBe(false);
+    const notes = "Synthetic test of the CLI note gate";
+    for (const status of ["passed", "manual_passed"] as const) {
+      const legacy = recordCaseResult(state, { ...def, probeKey: "llm_live_roundtrip" }, { status, manualNotes: "Old generic roundtrip" });
+      expect(selectRunnableCases([def], state).run).toEqual([def]);
+      expect(buildReportSummary([def], state, "state.json").totals).toMatchObject({ manual_pending: 1, passed: 0, manual_passed: 0 });
+      expect(state.cases[def.id]).toEqual(legacy);
+      expect(() => markManualCase(state, def, "pass", notes)).toThrow("named local cost-dashboard");
+    }
+
+    const titles = [
+      "the cost API reports priced attempt latency, OTP, and budget thresholds from the app ledger",
+      "the cost API includes both ends of the last 14 UTC days and excludes adjacent days",
+      "Real Mode Review Judged + Stop-before-reveal, CityOpsConsole, TeenIntrosSwitch, and CostPanel LLM telemetry use exact API contracts",
+    ];
+    const log = (verifiedTests: string[], unverifiedTests: string[]) => writeCaseLog(dir, {
+      id: def.id, suite: def.suite, phase: def.phase, mode: def.mode, probeKey: def.probeKey,
+      startedAt: "2026-12-01T00:00:00Z", finishedAt: "2026-12-01T00:00:01Z", durationMs: 1000,
+      status: "manual_pending", summary: "Fixture Observatory acceptance receipt", exitCode: 0,
+      safety: { allowlistChecks: 0, canaryLeaks: 0, minorContacts: 0, liveSendBlocked: 0 },
+      details: { verifiedTests, unverifiedTests },
+    });
+    recordCaseResult(state, def, { status: "manual_pending", logFile: log(titles.slice(0, 2), titles.slice(2)) });
+    expect(() => markManualCase(state, def, "pass", notes)).toThrow("named local cost-dashboard");
+    recordCaseResult(state, def, { status: "manual_pending", logFile: log(titles, []) });
+    expect(() => markManualCase(state, def, "pass", " ")).toThrow("requires evidence notes");
+    expect(markManualCase(state, def, "pass", notes)).toMatchObject({ status: "manual_passed", manualNotes: notes });
+    expect(selectRunnableCases([def], state).skipped).toEqual([def]);
+    expect(buildReportSummary([def], state, "state.json").totals).toMatchObject({ manual_pending: 0, manual_passed: 1 });
+    log(titles.slice(0, 2), titles.slice(2));
+    expect(selectRunnableCases([def], state).run).toEqual([def]);
+  });
+
+  it("needs loopback PostgreSQL even when a database URL is present", async () => {
+    const def = getCaseById("LT-OBS-06")!;
+    const env = { NETWORK_DATABASE_URL: "postgres://db.example.invalid/example" };
+    const invalid = await runPreflight([def], { env: { ...env, OBSERVATORY_PG_PORT: "54329" }, skipNetworkChecks: true });
+    expect(invalid.cases[0]).toMatchObject({ classification: "blocked", reasons: [expect.stringContaining("reserved port 54329")] });
+    const absent = await runPreflight([def], { env, postgresReachableOverride: false });
+    expect(absent.cases[0]).toMatchObject({ classification: "blocked", reasons: [expect.stringContaining("requires Postgres on 127.0.0.1")] });
+    const available = await runPreflight([def], { env: {}, postgresReachableOverride: true });
+    expect(available.cases[0]).toMatchObject({ classification: "ready", missingEnv: [] });
+  });
+});
+
 describe("LT-CORE-10 photo-screen qualification", () => {
   it("invalidates legacy clef_features_live checkpoints and passes photo_screen_live with safe, cache, contact, and timeout checks", async () => {
     const dir = makeTempDir();
