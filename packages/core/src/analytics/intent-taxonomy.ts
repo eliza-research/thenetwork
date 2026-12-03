@@ -179,6 +179,20 @@ export function isKnownDesireLane(laneId: string): laneId is AnalyticsDesireLane
   return TAXONOMY_BY_ID.has(laneId);
 }
 
+const KEYWORD_PATTERNS = new Map<string, RegExp>();
+function keywordPattern(keyword: string): RegExp {
+  let pattern = KEYWORD_PATTERNS.get(keyword);
+  if (!pattern) {
+    const escaped = keyword.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const plural = keyword.endsWith("y") ? `${escaped.slice(0, -1)}(?:ies|ied)` : `${escaped}(?:s|es)`;
+    const stem = keyword.endsWith("e") ? escaped.slice(0, -1) : escaped;
+    const doubled = /[^aeiou]$/.test(keyword) ? escaped + keyword.slice(-1) : escaped;
+    pattern = new RegExp(`\\b(?:${escaped}(?:ing|ed|d|er|ers|or|ors|ian|ians|ist|ists)?|${stem}(?:ing|er|ers)|${doubled}(?:ing|ed|er|ers)|${plural})\\b`);
+    KEYWORD_PATTERNS.set(keyword, pattern);
+  }
+  return pattern;
+}
+
 export function resolveDesireLane(input: {
   appId?: AppId;
   category?: Category | string;
@@ -194,7 +208,7 @@ export function resolveDesireLane(input: {
     for (const entry of INTENT_TAXONOMY) {
       let score = 0;
       for (const kw of entry.keywords) {
-        if (text.includes(kw)) score += kw.includes(" ") ? 3 : 2;
+        if (keywordPattern(kw).test(text)) score += kw.includes(" ") ? 3 : 2;
       }
       if (input.appId && entry.compatibleApps.includes(input.appId)) score += 0.5;
       if (score >= 2 && (!best || score > best.score)) {
