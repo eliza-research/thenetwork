@@ -187,7 +187,7 @@ function keywordPattern(keyword: string): RegExp {
     const plural = keyword.endsWith("y") ? `${escaped.slice(0, -1)}(?:ies|ied)` : `${escaped}(?:s|es)`;
     const stem = keyword.endsWith("e") ? escaped.slice(0, -1) : escaped;
     const doubled = /[^aeiou]$/.test(keyword) ? escaped + keyword.slice(-1) : escaped;
-    pattern = new RegExp(`\b(?:${escaped}(?:ing|ed|d|er|ers|or|ors|ian|ians|ist|ists)?|${stem}(?:ing|er|ers)|${doubled}(?:ing|ed|er|ers)|${plural})\b`);
+    pattern = new RegExp(`\\b(?:${escaped}(?:ing|ed|d|er|ers|or|ors|ian|ians|ist|ists)?|${stem}(?:ing|er|ers)|${doubled}(?:ing|ed|er|ers)|${plural})\\b`);
     KEYWORD_PATTERNS.set(keyword, pattern);
   }
   return pattern;
