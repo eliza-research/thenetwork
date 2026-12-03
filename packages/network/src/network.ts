@@ -5912,7 +5912,9 @@ export class ConsentNetwork implements NetworkUnderTest {
     });
     if (answeredPlan && !this.sentThisTurn) {
       if (outcome === "full") this.ack(m, copy.planFull, { direct: true });
-      else this.ack(m, yes ? "Great, thanks. I'll tell you once enough people are in." : "No problem.");
+      else if (!yes || o.stage !== "closed" || !this.quarantinedGroupPlanVenue(o.plan!)) {
+        this.ack(m, yes ? "Great, thanks. I'll tell you once enough people are in." : "No problem.");
+      }
     }
     // A yes that the deadline turned away, here or in an earlier tick, still hears how the plan ended.
     const closedPending = outcome === undefined && o.planRun?.stage === "closed" && o.planRun.answers[m.id] === "pending";
@@ -8404,6 +8406,11 @@ export class ConsentNetwork implements NetworkUnderTest {
       if (fromFallback || keep.length < 2) { for (const id of keep) this.noteFor(id, copy.planNotTogether); tell(left); return this.close(o, "plan did not come together"); }
       return this.planFallback(o);
     }
+    if (this.quarantinedGroupPlanVenue(plan)) {
+      o.planRun = { ...o.planRun!, stage: "closed" };
+      tell([...keep, ...left]);
+      return this.close(o, "plan did not come together");
+    }
     tell(left);
     const city = isCity(plan.city) ? plan.city : this.networkCity();
     const tz = tzForCity(city);
@@ -8446,6 +8453,11 @@ export class ConsentNetwork implements NetworkUnderTest {
       ...(venueRec?.arrivalLandmark ? { arrivalLandmark: venueRec.arrivalLandmark } : {}),
     });
     for (const id of keep) this.planReveal(o, id);
+  }
+
+  private quarantinedGroupPlanVenue(plan: plans.Plan): boolean {
+    return this.app.id === "friends" && !plan.partner && !plan.eventId && plan.venueId !== undefined
+      && this.venueRuntimeCtx.venueCatalog?.get(plan.venueId) === null;
   }
 
   private planReveal(o: Opp, id: MemberId) {

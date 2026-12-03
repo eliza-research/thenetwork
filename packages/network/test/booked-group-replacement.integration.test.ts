@@ -1,5 +1,5 @@
-import { expect, test } from "vitest";
-import { DAY, HOUR, SimClock } from "@thenetwork/core";
+import { expect, test, vi } from "vitest";
+import { DAY, HOUR, seedVenuesForCity, SimClock } from "@thenetwork/core";
 import type { plans } from "@thenetwork/engine";
 import type { SendRequest } from "../../blooio/src/types.ts";
 import { serveHttp, type HttpServer } from "../../core/src/runtime/http.ts";
@@ -7,6 +7,7 @@ import { SQL } from "../../core/src/runtime/postgres.ts";
 import { TURN_PATH, TURN_RECEIPT_PATH, type TurnReceiptRequest, type TurnRequest, type TurnResponse } from "../../core/src/svc/contract.ts";
 import { svcSign } from "../../core/src/svc/svc-auth.ts";
 import { APPS } from "../../platform/src/apps.ts";
+import { recordVenueProviderObservation, upsertVenue } from "../../platform/src/venue-store.ts";
 import { dropDb, migratedDb, pgAvailable } from "../../platform/test/pg.ts";
 import { BlooioAdapter } from "../service/channel.ts";
 import { NetworkService } from "../service/service.ts";
@@ -71,7 +72,8 @@ test("a booked group that continues after a withdrawal records only its active p
 });
 
 const scenes = ["fresh consent", "expired delivery", "withdrawn identity", "deferred booking roster", "changed queued availability", "expired generic invite",
-  "single offered slot", "group to pair opt-in", "open table seat cap"] as const;
+  "single offered slot", "group to pair opt-in", "open table seat cap", "open named venue", "quarantined named venue",
+  "named venue closes after hydration"] as const;
 
 test.runIf(pgAvailable).each(scenes)("a reviewed Friends group keeps current admission (%s)", async scene => {
   // spec/bookedGroupReplacement.md, "An accepted withdrawal can start recovery after the old booking closes"
@@ -203,6 +205,12 @@ test.runIf(pgAvailable).each(scenes)("a reviewed Friends group keeps current adm
       probeDeadline: now + (scene === "expired generic invite" ? 2 * HOUR : 3 * DAY),
       score: 0.6, u: {}, familiar: {}, createdAt: now, category: partner ? "hobby" : "social",
     };
+    const checksNamedVenue = scene === "open named venue" || scene === "quarantined named venue" || scene === "named venue closes after hydration";
+    const venue = checksNamedVenue ? await upsertVenue(sql, {
+      ...seedVenuesForCity("nyc").find(venue => venue.category === "park")!,
+      id: "inwood-hill", name: "Inwood Hill Park", neighborhood: "Inwood",
+      lat: 40.8723, lng: -73.9264, googlePlaceId: "synthetic-inwood-hill", lastVerifiedAt: now,
+    }) : undefined;
     await runtime().unitOfWork(net => {
       const state = net.exportState();
       if (partner) state.interactions.push({ id: "completed-friends-group", kind: "group", category: "social", at: now - DAY, outcome: "completed",
@@ -314,6 +322,53 @@ test.runIf(pgAvailable).each(scenes)("a reviewed Friends group keeps current adm
     const firstOriginalYes = turn("original-ari-yes", people[0].e164, "yes");
     const firstOriginalReply = await answer(firstOriginalYes);
     await answer(turn("original-blair-yes", people[1].e164, "yes"));
+    if (venue) {
+      expect(await booking(original.oppId)).toMatchObject({ stage: "probing" });
+      const closeVenue = () => recordVenueProviderObservation(sql, venue, { status: "closed_temporary" }, "friends", clock.now());
+      const confirmedClosure = { recorded: true, venue: { id: venue.id, status: "closed_temporary" } };
+      const finalAssent = turn("named-venue-final-assent", people[2].e164, "yes");
+      let replyNamedVenue = false;
+      if (scene === "named venue closes after hydration") {
+        const hydrate = runtime().hydrateVenueContext.bind(runtime());
+        let hydratedOpenVenue = false;
+        let closure: Awaited<ReturnType<typeof closeVenue>>;
+        const intercept = vi.spyOn(runtime(), "hydrateVenueContext").mockImplementationOnce(async (...args) => {
+          const context = await hydrate(...args);
+          hydratedOpenVenue = context.venues.some(candidate => candidate.id === venue.id);
+          closure = await closeVenue();
+          return context;
+        });
+        try {
+          const response = await post(TURN_PATH, finalAssent.messageId, finalAssent);
+          expect(intercept).toHaveBeenCalled();
+          expect(hydratedOpenVenue).toBe(true);
+          expect(closure).toMatchObject(confirmedClosure);
+          expect(response.status).toBe(409);
+          expect(await response.json()).toEqual({ error: "turn_unresolved", retryable: false });
+        } finally {
+          intercept.mockRestore();
+        }
+      } else {
+        if (scene === "quarantined named venue") expect(await closeVenue()).toMatchObject(confirmedClosure);
+        const reply = await answer(finalAssent);
+        replyNamedVenue = reply.outcome === "handled" && reply.replies.some(body => body.includes(venue.name));
+      }
+      const state = await runtime().pg.load();
+      const saved = state?.opps.find(opp => opp.id === original.oppId);
+      const open = scene === "open named venue";
+      expect(saved?.plan).toMatchObject({ venueId: venue.id, place: plan.place, window });
+      expect({
+        scheduled: saved?.stage === "scheduled",
+        meetup: state?.meetups?.meetups.some(opp => opp.meetupId === original.oppId) ?? false,
+        proposalMessages: (await messages(original.oppId, "proposal")).length,
+        replyNamedVenue,
+      }).toEqual({ scheduled: open, meetup: open, proposalMessages: open ? 3 : 0, replyNamedVenue: open });
+      expect(saved?.planRun?.answers).toMatchObject({
+        [ari]: "yes", [blair]: "yes", [charlie]: scene === "named venue closes after hydration" ? "pending" : "yes",
+      });
+      if (scene === "quarantined named venue") expect(saved?.planRun?.stage).toBe("closed");
+      return;
+    }
     if (deferBooking) await quietAri();
     if (checksDisclosure) await adapter.lineSafety("review");
     const bookedYes = turn("original-charlie-yes", people[2].e164, "yes");

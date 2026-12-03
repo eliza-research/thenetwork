@@ -947,7 +947,11 @@ export class NetworkRuntime {
       },
       save: async (state: NetworkState) => {
         const u = this.unit;
-        await this.pg.save({ ...state, legacyIntentRowsReconciled: true }, async tx => { await this.writeUnit(tx, u); await this.view.saved(tx); });
+        await this.pg.save({ ...state, legacyIntentRowsReconciled: true }, async tx => {
+          await this.checkGroupPlanVenueBookings(tx, state, u.events);
+          await this.writeUnit(tx, u);
+          await this.view.saved(tx);
+        });
         this.invalidateSnapshotCache();
         if (u.recordedAges) this.recordedAges.push(...u.recordedAges);
         this.committed.push(...u.sends.filter(s => !u.collected.has(s.id)));
@@ -956,6 +960,23 @@ export class NetworkRuntime {
       withTickLock: fn => this.pg.withTickLock(fn),
       withLock: fn => this.pg.withLock(fn),
     };
+  }
+
+  private async checkGroupPlanVenueBookings(tx: SQL, state: NetworkState, events: readonly EventRow[]): Promise<void> {
+    if (this.app.id !== "friends") return;
+    const booked = new Set(events.filter(event => event.type === "meeting_scheduled" && event.payload.previousAt === undefined)
+      .map(event => event.object_id));
+    if (!booked.size) return;
+    const venueIds = state.opps.flatMap(opp => {
+      const plan = opp.plan;
+      return booked.has(opp.id) && opp.stage === "scheduled" && plan && !plan.partner && !plan.eventId && plan.venueId
+        ? [plan.venueId] : [];
+    });
+    if (!venueIds.length) return;
+    const venues = await tx<{ status: string }[]>`
+      select status from platform.venues where id in ${tx(venueIds)} order by id for share
+    `;
+    if (venues.some(venue => venue.status !== "active")) throw new Error("Group plan venue changed before commit");
   }
 
   /** Resolve each current probe or plan invitation from its exact provider record. */
