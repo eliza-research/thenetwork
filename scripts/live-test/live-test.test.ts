@@ -35,6 +35,7 @@ import {
   TEEN_POLICY_TEST_TITLES,
   FRIENDS_SIGNED_PLAN_TITLES,
   LIVE_TEST_MANIFEST,
+  SIGNED_MEETUP_FEEDBACK_TESTS,
   USER_CREDENTIAL_MANIFEST,
   VENUE_AUDIT_TESTS,
   getCaseById,
@@ -2878,7 +2879,7 @@ describe("LT-MKT-02 Marketing persona qualification", () => {
 });
 
 describe("LT-CORE-20 meetup timing and feedback qualification", () => {
-  it("reopens generic passes and requires local and live evidence before completion", async () => {
+  it("reopens generic passes and requires every named check and live evidence before completion", async () => {
     const dir = makeTempDir();
     const statePath = join(dir, "state.json");
     const logDir = join(dir, "logs");
@@ -2895,7 +2896,11 @@ describe("LT-CORE-20 meetup timing and feedback qualification", () => {
     }
     saveState(statePath, previous);
 
-    const signed = vi.fn(async () => ({ status: "manual_pending" as const, summary: "Fixture local tests passed", exitCode: 0 }));
+    const passedTests = Object.values(SIGNED_MEETUP_FEEDBACK_TESTS).flat();
+    const signed = vi.fn(async () => ({
+      status: "manual_pending" as const, summary: "Fixture local tests passed", exitCode: 0,
+      details: { passedTests, missingTests: [] },
+    }));
     expect(await runCli({
       argv: ["run", "--only", def.id, "--skip-network", "--state", statePath, "--log-dir", logDir],
       env: {}, cwd: dir, stdout: () => {}, probeRegistry: { [def.probeKey]: signed },
@@ -2903,10 +2908,19 @@ describe("LT-CORE-20 meetup timing and feedback qualification", () => {
     expect(signed).toHaveBeenCalledOnce();
     const local = loadState(statePath);
     expect(local.cases[def.id]).toMatchObject({ probeKey: def.probeKey, status: "manual_pending" });
+    const logFile = local.cases[def.id]!.logFile!;
+    const log = readCaseLog(logFile)!;
+    writeFileSync(logFile, JSON.stringify({ ...log, details: { passedTests: passedTests.slice(1), missingTests: [] } }));
+    expect(selectRunnableCases([def], local).run).toEqual([def]);
+    expect(() => markManualCase(local, def, "pass", "Fixture live receipt")).toThrow("successful signed PostgreSQL run");
+
+    writeFileSync(logFile, JSON.stringify(log));
     expect(selectRunnableCases([def], local).skipped).toEqual([def]);
     expect(() => markManualCase(local, def, "pass", "  ")).toThrow("live evidence notes");
     expect(markManualCase(local, def, "pass", "Fixture live review and staged delivery receipts").status).toBe("manual_passed");
     expect(selectRunnableCases([def], local).skipped).toEqual([def]);
+    writeFileSync(logFile, "{");
+    expect(selectRunnableCases([def], local).run).toEqual([def]);
   });
 });
 

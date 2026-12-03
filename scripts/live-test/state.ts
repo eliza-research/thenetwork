@@ -21,7 +21,7 @@ import {
   matchesRecordedFriendsPlanPrompts,
 } from "./friends-plan-receipt.ts";
 import { LAUNCH_CITIES } from "../../packages/core/src/types.ts";
-import { MARKETING_CACHE_CASE_ID, MARKETING_CACHE_TEST_NAME, OBSERVATORY_COST_CASE_ID, OBSERVATORY_COST_TESTS, VENUE_AUDIT_TESTS } from "./manifest.ts";
+import { MARKETING_CACHE_CASE_ID, MARKETING_CACHE_TEST_NAME, OBSERVATORY_COST_CASE_ID, OBSERVATORY_COST_TESTS, SIGNED_MEETUP_FEEDBACK_TESTS, VENUE_AUDIT_TESTS } from "./manifest.ts";
 import { hasMarketingBudgetChecks } from "./marketing-budget-receipt.ts";
 import { MARKETING_CACHE_REQUESTS } from "./marketing-cache-receipt.ts";
 import { DEFAULT_BUDGET_USD, DEFAULT_MAX_REQUESTS, redactSensitive } from "./safety.ts";
@@ -321,10 +321,21 @@ function hasSharedLineReceipt(checkpoint: CaseCheckpoint): boolean {
   }
 }
 
+const signedMeetupFeedbackTitles = Object.values(SIGNED_MEETUP_FEEDBACK_TESTS).flat();
+
 function hasSignedMeetupFeedbackRun(checkpoint: CaseCheckpoint | undefined): boolean {
-  if (checkpoint?.probeKey !== "signed_meetup_feedback_acceptance" || !checkpoint.logFile) return false;
-  const log = readCaseLog(checkpoint.logFile);
-  return log?.id === checkpoint.id && log.probeKey === checkpoint.probeKey && log.status === "manual_pending" && log.exitCode === 0;
+  if (checkpoint?.probeKey !== "signed_meetup_feedback_acceptance" || !checkpoint.logFile || checkpoint.memoizedFromCaseId) return false;
+  try {
+    const log = readCaseLog(checkpoint.logFile);
+    const passed = log?.details?.passedTests;
+    const missing = log?.details?.missingTests;
+    return log?.id === checkpoint.id && log.probeKey === checkpoint.probeKey && log.phase === checkpoint.phase &&
+      log.status === "manual_pending" && log.exitCode === 0 && !log.memoizedFromCaseId &&
+      Array.isArray(passed) && passed.length === signedMeetupFeedbackTitles.length &&
+      signedMeetupFeedbackTitles.every(title => passed.includes(title)) && Array.isArray(missing) && missing.length === 0;
+  } catch {
+    return false;
+  }
 }
 
 const accountErasureTitles = Object.values(ACCOUNT_ERASURE_TESTS).flat();
@@ -572,7 +583,7 @@ export function effectiveCheckpointStatus(checkpoint: CaseCheckpoint | undefined
   }
   if (checkpoint?.id === "LT-CORE-20" &&
     (checkpoint.status === "passed" || (checkpoint.status === "manual_passed" &&
-      (checkpoint.probeKey !== "signed_meetup_feedback_acceptance" || !checkpoint.manualNotes?.trim())))) {
+      (!hasSignedMeetupFeedbackRun(checkpoint) || !checkpoint.manualNotes?.trim())))) {
     return "pending";
   }
   if (checkpoint?.id === FRIENDS_SIGNED_PLAN_CASE && (checkpoint.status === "passed" ||

@@ -36,6 +36,7 @@ import {
   FRIENDS_SIGNED_PLAN_TITLES,
   MARKETING_CACHE_TEST_NAME,
   OBSERVATORY_COST_TESTS,
+  SIGNED_MEETUP_FEEDBACK_TESTS,
   CORE_SHARED_LINE_TESTS,
   CORE_SHARED_LINE_TEST_TITLES,
   TEEN_POLICY_TESTS,
@@ -1803,22 +1804,6 @@ const coreSharedLineAcceptance: ProbeHandler = async ctx => {
   }
 };
 
-const requiredMeetupFeedbackTests = {
-  "packages/network/test/meetup-no-show-claim.integration.test.ts": [
-    "a booked no-show ping follows the current arrival state (normal escalation timing)",
-    "a booked no-show ping follows the current arrival state (partner remains absent at in-window ret…)",
-    "a booked no-show ping follows the current arrival state (partner checked in before retry)",
-    "a booked no-show ping follows the current arrival state (arrival window ended before retry)",
-  ],
-  "packages/network/test/calendar-invite.integration.test.ts": [
-    "a signed self-report confirms the same provisional absence without a second strike",
-    "post-meeting feedback waits for a pending signed receipt of booking details",
-    "LT-CORE-20 applies signed negative feedback to a seeded venue prior",
-    "LT-CORE-20 books a distinct venue after bilateral signed feedback and review",
-    "LT-CORE-20 does not queue a repeat from only one signed consent",
-  ],
-};
-
 const signedTeenPolicyProbe: ProbeHandler = async ctx => {
   const port = localPostgresPort(ctx.env);
   if (port === undefined || !await checkTcpPort("127.0.0.1", port)) {
@@ -1880,7 +1865,7 @@ const signedMeetupFeedbackReport = Schema.fromJsonString(Schema.Struct({
 const signedMeetupFeedbackProbe: ProbeHandler = async ctx => {
   const evidenceDir = mkdtempSync(join(tmpdir(), "live-test-meetup-feedback-"));
   const outputPath = join(evidenceDir, "report.json");
-  const required = Object.entries(requiredMeetupFeedbackTests);
+  const required = Object.entries(SIGNED_MEETUP_FEEDBACK_TESTS);
   const titles = required.flatMap(([, names]) => names);
   const testFilter = `^(?:${titles.map(title => title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})$`;
   try {

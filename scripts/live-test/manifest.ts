@@ -74,6 +74,22 @@ export const OBSERVATORY_COST_TESTS = {
   ],
 } as const;
 
+export const SIGNED_MEETUP_FEEDBACK_TESTS = {
+  "packages/network/test/meetup-no-show-claim.integration.test.ts": [
+    "a booked no-show ping follows the current arrival state (normal escalation timing)",
+    "a booked no-show ping follows the current arrival state (partner remains absent at in-window ret…)",
+    "a booked no-show ping follows the current arrival state (partner checked in before retry)",
+    "a booked no-show ping follows the current arrival state (arrival window ended before retry)",
+  ],
+  "packages/network/test/calendar-invite.integration.test.ts": [
+    "a signed self-report confirms the same provisional absence without a second strike",
+    "post-meeting feedback waits for a pending signed receipt of booking details",
+    "LT-CORE-20 applies signed negative feedback to a seeded venue prior",
+    "LT-CORE-20 books a distinct venue after bilateral signed feedback and review",
+    "LT-CORE-20 does not queue a repeat from only one signed consent",
+  ],
+} as const;
+
 export const VENUE_AUDIT_TESTS = [
   "5 cities & 20 networks seeded; all curated venues seed cleanly and idempotently",
   "serving catalog honors red lines in each launch city",
