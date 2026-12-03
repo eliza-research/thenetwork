@@ -3,6 +3,7 @@ import { DAY, UNTRUSTED_NOTE } from "@thenetwork/core";
 import { describe, expect, test } from "vitest";
 import { resolveConfig } from "../src/config.ts";
 import { localEmbed } from "../src/embed.ts";
+import { sha256, stableStringify } from "../src/hash.ts";
 import { buildJudgeMessages, parseVerdict } from "../src/judge.ts";
 import { passMessages } from "../src/judgeCommon.ts";
 import { buildDeepMessages, parseDeepVerdict, RUBRIC_KEYS } from "../src/judgeDeep.ts";
@@ -21,7 +22,7 @@ import {
   relayClefQuestionsFor,
   relayClefState,
 } from "../src/relayClef.ts";
-import { modelReviewJudge, packetSuspect, type ReviewPacket } from "../src/reviewJudge.ts";
+import { modelReviewJudge, packetSuspect, reviewJudgePromptSetSha256, type ReviewPacket } from "../src/reviewJudge.ts";
 import { baseMember, emptyInput, facet } from "../src/testkit.ts";
 import type { Candidate } from "../src/types.ts";
 import { World } from "../src/world.ts";
@@ -195,6 +196,18 @@ test("only an exact adult Friends planner reveal gets the confirmed-roster previ
     expect(strict.system).not.toContain(`"${marker}" is a placeholder in the review preview`);
     expect(strict.cacheKey).not.toBe(scoped.cacheKey);
   }
+});
+
+test("the prompt set fingerprint covers the system messages sent for every review scope", async () => {
+  const fixtures = ["adult-friends-1", "teen-friends-1", "adult-friends-plan-roster-preview", "adult-peon-hire-relay-option"];
+  const observed = await Promise.all(fixtures.map(async id => {
+    const { cacheKey, system } = await reviewRequest(reviewPacketFixture(id));
+    if (!cacheKey) throw new Error(`Missing prompt cache key for ${id}`);
+    return [cacheKey, sha256(system)] as const;
+  }));
+  const systemHashes = Object.fromEntries(observed);
+  expect(Object.keys(systemHashes)).toHaveLength(fixtures.length);
+  expect(reviewJudgePromptSetSha256()).toBe(sha256(stableStringify(systemHashes)));
 });
 
 describe("strict explanation-before-verdict enforcement", () => {
