@@ -71,7 +71,6 @@ export interface ObservatoryServer {
 }
 
 const TOPIC = "obs";
-const appTopic = (app: AppId) => `obs:${app}`;
 const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]", "::1"]);
 const ANY_INTERFACE = new Set(["0.0.0.0", "::", "[::]"]);
 export const REVEAL_MAX_MINUTES = 15;
@@ -211,14 +210,17 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
       }
     }
     if (m !== mode || !server) return;
-    if (!d.reset && !d.members && !d.edges && !d.opportunities && !d.feed && !d.stats && !d.engineRuns && !d.env && !d.removedOpportunities && !d.game && !d.requests && !d.network) {
-      server.publish(appTopic(app), JSON.stringify({ type: "clock", app, clock: d.clock, version: d.version }));
-      return;
-    }
+    const clockOnly = !d.reset && !d.members && !d.edges && !d.opportunities && !d.feed && !d.stats && !d.engineRuns
+      && !d.env && !d.removedOpportunities && !d.game && !d.requests && !d.network;
+    const clock = clockOnly ? JSON.stringify({ type: "clock", app, clock: d.clock, version: d.version }) : undefined;
     const made = new Map<string, string>();
     for (const ws of sockets) {
       const w = ws.data;
-      if (w.app !== app) continue;
+      if (w.app !== app || !recheck(ws, d)) continue;
+      if (clock) {
+        ws.send(clock);
+        continue;
+      }
       const viewKey = `${w.cls}|${w.truth}`;
       let msg = made.get(viewKey);
       if (!msg) { msg = JSON.stringify({ type: "delta", mode: m, app, delta: withAuth(shapeDelta(d, w.cls, w.truth, () => names.values())) }); made.set(viewKey, msg); }
@@ -347,14 +349,22 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
     }
     return a.user;
   }
-  function recheck(ws: ServerWebSocket<WsData>): boolean {
+  function recheck(ws: ServerWebSocket<WsData>, update?: ObsDelta): boolean {
     const w = ws.data;
     if (w.user.expiresAt !== undefined && w.user.expiresAt <= Date.now()) { clearExpiryTimer(ws); ws.close(WS_EXPIRED, "sign-in expired"); sockets.delete(ws); return false; }
     if (w.user.via === "sso") w.user = { ...staffUser(w.user.id, ssoGrants(w.user.id, auth), "sso"), ...(w.user.expiresAt !== undefined ? { expiresAt: w.user.expiresAt } : {}), secondFactor: w.user.secondFactor === true };
     const roles = rolesFor(w.user, w.app, mode);
     if (!roles.size) { clearExpiryTimer(ws); ws.close(WS_FORBIDDEN, `no role for ${w.app}`); sockets.delete(ws); return false; }
-    w.cls = viewClass(roles);
-    w.truth = truthFor(w.user, w.app);
+    const cls = viewClass(roles), truth = truthFor(w.user, w.app);
+    if ((cls !== w.cls || truth !== w.truth) && !update?.reset) {
+      const position = update ?? sources.get(key(mode, w.app))?.state();
+      if (position) {
+        const delta = { reset: true, clock: position.clock, version: position.version };
+        ws.send(JSON.stringify({ type: "delta", mode, app: w.app, delta }));
+      }
+    }
+    w.cls = cls;
+    w.truth = truth;
     return true;
   }
   function appOf(req: Request): AppId | Response {
@@ -1324,7 +1334,7 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
     websocket: {
       open(ws: ServerWebSocket<WsData>) {
         sockets.add(ws);
-        ws.subscribe(TOPIC); ws.subscribe(appTopic(ws.data.app));
+        ws.subscribe(TOPIC);
         ws.send(JSON.stringify({ type: "hello", mode, app: ws.data.app }));
         scheduleExpiry(ws);
       },
@@ -1332,7 +1342,7 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
       close(ws: ServerWebSocket<WsData>) {
         clearExpiryTimer(ws);
         sockets.delete(ws);
-        ws.unsubscribe(TOPIC); ws.unsubscribe(appTopic(ws.data.app));
+        ws.unsubscribe(TOPIC);
       },
     },
   });

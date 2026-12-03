@@ -16,7 +16,7 @@ import { dropTestDb, pgAvailable, testDb } from "./pg.ts";
 import { HIDDEN_MESSAGE } from "../src/sources/real.ts";
 import { GameSource } from "../src/sources/game.ts";
 import { rowsFromGame, writeRows } from "../db/writer.ts";
-import type { AuditEntry, ConfigInfo, LabRun, MemberDetail, MemberTimeline, ObsState, OpportunityDetail, SafetyInfo, StaffUser } from "../src/types.ts";
+import type { AuditEntry, ConfigInfo, LabRun, MemberDetail, MemberTimeline, ObsDelta, ObsState, OpportunityDetail, SafetyInfo, StaffUser } from "../src/types.ts";
 import { webSocketUpgradeStatus } from "./websocket.ts";
 
 const T = 300_000;
@@ -791,6 +791,66 @@ describe("live sockets are authorized again (OBS-04, OBS-05)", () => {
       expect(await upgradeStatus(`${srv.url}/ws?ticket=${ticket}`)).toBe(403);
       expect(await upgradeStatus(`${srv.url}/ws`, { "cf-access-jwt-assertion": jwt })).toBe(403);
     } finally { await srv.stop(); await sql.close(); await dropTestDb(); }
+  }, T);
+
+  test.skipIf(!pgAvailable)("applies refreshed staff grants to the next Observatory socket update", async () => {
+    const url = await testDb();
+    const sql = new SQL(url);
+    const k = await accessKeys();
+    const now = Math.floor(Date.now() / 1000);
+    await sql`insert into platform.staff_roles (email, role, app_id, granted_by) values
+      ('rev@example.org', 'reviewer', 'ntwrk', 'test'), ('rev@example.org', 'analyst', 'ntwrk', 'test')`;
+    const srv = await createServer({
+      port: 0, development: false, trustCfAccess: true, roles: "admin@example.org:admin", cfAccess: { team: "ntwrk", aud: AUD, fetch: k.fetch },
+      staffRolesUrl: url, staffRolesEveryMs: 75, socketCheckMs: 60_000,
+      audit: { dir: join(dir, "audit-ws-current-grants") }, lab: { dir: join(dir, "lab-ws-current-grants") },
+      game: { personas: 12, seed: 1, pushMs: 3_600_000, tickMs: 3_600_000 },
+    });
+    try {
+      const assertion = (email: string) => k.sign({ aud: [AUD], iss: ISS, email, iat: now - 30, exp: now + 3600, amr: ["mfa"] });
+      const [viewer, admin] = await Promise.all([assertion("rev@example.org"), assertion("admin@example.org")]);
+      const identity = () => fetch(srv.url + "/api/me", { headers: { "cf-access-jwt-assertion": viewer } });
+      const ticket = await wsTicket(srv.url, viewer);
+      const s = openSocket(srv.url.replace("http", "ws") + "/ws?ticket=" + ticket, {});
+      await s.open;
+      const command = async (body: { type: "pause" } | { type: "reset"; seed: number; personas: number }) => {
+        const response = await fetch(srv.url + "/api/control", {
+          method: "POST", headers: { "cf-access-jwt-assertion": admin, "content-type": "application/json" },
+          body: JSON.stringify(body),
+        });
+        expect(response.status).toBe(200);
+        await response.body?.cancel();
+      };
+      const reset = (seed: number) => command({ type: "reset", seed, personas: 12 });
+      const memberDelta = async (from: number) => {
+        const get = () => s.msgs.slice(from).map(m => (m as { delta?: ObsDelta }).delta).find(d => d?.members?.length);
+        await expect.poll(() => !!get()).toBe(true);
+        return get()!.members!;
+      };
+      const initial = s.msgs.length;
+      await reset(2);
+      expect((await memberDelta(initial)).some(m => m.age !== undefined)).toBe(true);
+
+      await sql`delete from platform.staff_roles where email = 'rev@example.org' and role = 'reviewer'`;
+      await expect.poll(async () => (await (await identity()).json() as StaffUser).roles).toEqual(["analyst"]);
+      const refreshed = s.msgs.length;
+      await command({ type: "pause" });
+      await expect.poll(() => s.msgs.slice(refreshed).some(m => (m as { delta?: ObsDelta }).delta?.reset === true)).toBe(true);
+      const downgraded = s.msgs.length;
+      await reset(3);
+      expect((await memberDelta(downgraded)).every(m => m.age === undefined && m.name.startsWith("Member "))).toBe(true);
+
+      await sql`delete from platform.staff_roles where email = 'rev@example.org'`;
+      await expect.poll(async () => (await identity()).status).toBe(403);
+      const revoked = s.msgs.length;
+      await reset(4);
+      expect(await within(s.done, 1000)).toBe(WS_FORBIDDEN);
+      expect(s.msgs).toHaveLength(revoked);
+    } finally {
+      await srv.stop();
+      await sql.close();
+      await dropTestDb();
+    }
   }, T);
 
   test.skipIf(!pgAvailable)("OBS-05: an SSO socket closes when its role is taken away in platform.staff_roles (4403)", async () => {
