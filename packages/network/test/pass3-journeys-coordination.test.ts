@@ -543,6 +543,10 @@ describe("Pass 3 Wave 2: MCP red-lines, anti-double-ping, reschedule, survey, an
     expect(participationCommand("take a break for six weeks")).toEqual({ kind: "mode", pause: true, durationDays: 42 });
     expect(participationCommand("pause matching for ten days")).toEqual({ kind: "mode", pause: true, durationDays: 10 });
     expect(participationCommand("pause for twelve weeks")).toEqual({ kind: "mode", pause: true, durationDays: 84 });
+    expect(participationCommand("resume")).toEqual({ kind: "mode", pause: false });
+    expect(participationCommand("resume me")).toEqual({ kind: "mode", pause: false });
+    expect(participationCommand("can you look at my resume?")).toBeUndefined();
+    expect(participationCommand("she said resume")).toBeUndefined();
     expect(participationCommand("pause my texts until Monday")).toEqual({ kind: "mode", pause: true, untilWeekday: 0 });
     expect(participationCommand("pause matching until Friday")).toEqual({ kind: "mode", pause: true, untilWeekday: 4 });
     expect(participationCommand("take a break until tomorrow")).toEqual({ kind: "mode", pause: true, untilTomorrow: true });
