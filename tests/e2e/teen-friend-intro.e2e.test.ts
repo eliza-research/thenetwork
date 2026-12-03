@@ -11,6 +11,8 @@ import { REVIEW_JUDGE_PROMPT_VERSION, SIM_REVIEW_JUDGE, type ReviewPacket } from
 import { VENUES } from "../../packages/network/src/geo.ts";
 import { Browser, newPhone, pgAvailable, signIn, startStack, TURN_SECRET, webJoin, type Stack } from "./harness.ts";
 
+import { teenPolicyReviewFixture } from "./teen-policy-review-fixture.ts";
+
 const T = 240_000;
 
 const ADMIN = "e2e-teen-admin-a-0123456789abcdef0123";
@@ -25,6 +27,9 @@ let staffServer: HttpServer;
 let classifications = 0;
 const carrier: SendRequest[] = [];
 const judgedPackets: ReviewPacket[] = [];
+const liveReceiptPath = process.env.LT_CORE_12_REVIEW_RECEIPT;
+const reviewFixture = liveReceiptPath ? teenPolicyReviewFixture(liveReceiptPath) : undefined;
+const reviewActor = reviewFixture?.judge.reviewer ?? SIM_REVIEW_JUDGE;
 
 async function staffAs(token: string, method: "GET" | "POST", path: string, body?: unknown) {
   const res = await fetch(new URL(path, staffServer.url), {
@@ -95,8 +100,9 @@ async function startTeenFixture() {
         return { providerMessageId: req.idempotencyKey, chatId: req.to, status: "sent", transport: "sim", historyRecorded: true };
       },
     } },
-    reviewJudge: { reviewer: SIM_REVIEW_JUDGE, judge: async packet => {
+    reviewJudge: { reviewer: reviewActor, judge: async (packet, options) => {
       judgedPackets.push(packet);
+      if (reviewFixture) return reviewFixture.judge.judge(packet, options);
       return { verdict: "approve", reason: "none", explanation: "e2e judgment", model: "simulated", promptVersion: REVIEW_JUDGE_PROMPT_VERSION };
     } },
     staffTokens: `admin@friends:${ADMIN},admin@ntwrk:${ADMIN},admin@slop:${ADMIN},safety@friends:${SAFETY},safety@ntwrk:${SAFETY},reviewer@friends:${REVIEWER},safety@slop:${SLOP_SAFETY},safety@friends:${FRIENDS_SAFETY}`,
@@ -156,7 +162,7 @@ describe.skipIf(!pgAvailable)("spec/friendIntroAge.md and spec/teenIntroSwitch.m
     const packet = judgedPackets.find(candidate => candidate.oppId === opp.id);
     expect(packet?.rubric).toBe("minor");
     expect(packet?.roster.map(member => member.teen?.age).toSorted()).toEqual([16, 17]);
-    expect((await stored())?.review).toMatchObject({ decision: "approve", approver: "judge", reviewer: SIM_REVIEW_JUDGE });
+    expect((await stored())?.review).toMatchObject({ decision: "approve", approver: "judge", reviewer: reviewActor });
     st.clock.advance(HOUR);
     await rt.tick();
     expect((await stored())?.stage).toBe("probing");
@@ -203,6 +209,9 @@ describe.skipIf(!pgAvailable)("spec/friendIntroAge.md and spec/teenIntroSwitch.m
     expect(reveals.map(message => message.member_id).toSorted()).toEqual(pair);
     expect(reveals.find(message => message.member_id === firstId)?.body).toMatch(/\bRhea\b/);
     expect(reveals.find(message => message.member_id === secondId)?.body).toMatch(/\bLena\b/);
+    reviewFixture?.complete("ntwrk", {
+      probes: beforeSecondYes.length, signedAssents: booked?.status.filter(([, status]) => status === "yes").length ?? 0, reveals: reveals.length,
+    });
   }, T);
 });
 
@@ -262,7 +271,7 @@ describe.skipIf(!pgAvailable)("spec/teenIntroSwitch.md and spec/friendIntroAge.m
     expect(packet?.rubric).toBe("minor");
     expect(packet?.ageFacts.codeChecks).toEqual(["teen_age_rule", "teen_place_all_ages", "teen_daytime_10_19", "no_adult_session_nearby"]);
     expect(packet?.roster.filter(m => m.teen).map(m => [m.firstName, m.teen!.age, m.teen!.apps?.includes("friends")]).sort()).toEqual([[firstName, 16, true], [peerName, 17, true]]);
-    expect(await runtimeOf("friends").readState(n => n.exportState().opps.find(o => o.id === item!.oppId)?.review)).toMatchObject({ decision: "approve", approver: "judge", reviewer: SIM_REVIEW_JUDGE });
+    expect(await runtimeOf("friends").readState(n => n.exportState().opps.find(o => o.id === item!.oppId)?.review)).toMatchObject({ decision: "approve", approver: "judge", reviewer: reviewActor });
     expect(await runtimeOf("friends").readState(n => n.teenItemCurrent(item!.oppId))).toBe(true);
 
     const rt = runtimeOf("friends");
@@ -394,6 +403,9 @@ describe.skipIf(!pgAvailable)("spec/teenIntroSwitch.md and spec/friendIntroAge.m
     expect(await stored()).toMatchObject({ stage: "closed" });
     await signedTurn("friends", p16, "signed-teen-cleanup-16", "STOP");
     await signedTurn("friends", p17, "signed-teen-cleanup-17", "STOP");
+    reviewFixture?.complete("friends", {
+      probes: (await deliveredProbes()).length, signedAssents: booked?.status.filter(([, status]) => status === "yes").length ?? 0, reveals: (await reveals()).length,
+    });
   }, T);
 
   test("a stop by a staff member who lacks the role on a teen network stops nothing, is refused and is audited for each network it cannot reach", async () => {

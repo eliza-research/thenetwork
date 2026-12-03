@@ -48,6 +48,7 @@ import { checkTcpPort, configuredPostgresPort, localPostgresPort, validLocalPost
 import { relayClefQualification } from "./relay-clef.ts";
 import { assertNotProductionMutation, redactText, selectStagedUpdateHandoffSite } from "./safety.ts";
 import { stagedOpsMetrics } from "./staged-ops-metrics.ts";
+import { teenPolicyPromptSha256 } from "./teen-policy-receipt.ts";
 import type {
   CaseDefinition,
   CaseStatus,
@@ -1735,6 +1736,12 @@ const signedTeenPolicyProbe: ProbeHandler = async ctx => {
     return { status: "blocked", summary: "Use a reachable loopback test Postgres on OBSERVATORY_PG_PORT." };
   }
 
+  const commit = runSubprocess("git", ["rev-parse", "HEAD"], ctx.cwd, { PATH: ctx.env.PATH }, 5_000);
+  const revision = commit.stdout.trim();
+  if (commit.exitCode !== 0 || !/^[0-9a-f]{40}$/.test(revision)) {
+    return { status: "blocked", summary: "Run the signed teen policy checks in a Git checkout to record the tested revision." };
+  }
+
   const dir = mkdtempSync(join(tmpdir(), "network-teen-policy-"));
   try {
     const reportPath = join(dir, "vitest.json");
@@ -1767,7 +1774,7 @@ const signedTeenPolicyProbe: ProbeHandler = async ctx => {
       exitCode: proc.exitCode,
       needsScriptReview: !passed,
       checklist: ctx.caseDef.checklist,
-      details: { verifiedTests, missingTests },
+      details: { verifiedTests, missingTests, revision, systemPromptSha256: teenPolicyPromptSha256() },
     };
   } finally {
     rmSync(dir, { recursive: true, force: true });

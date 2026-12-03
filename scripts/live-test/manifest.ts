@@ -253,7 +253,7 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     probeKey: "signed_teen_policy_acceptance",
     checklist: [
       "Record the current live strict minor Review Judge result in both signed Friends and ntwrk Friend service fixtures.",
-      "Link the build, model, prompt version and redacted receipts for both assents, booking and reveal. Use synthetic members and recording delivery.",
+      "Pass the two-attempt receipt JSON to mark-manual. The live fixtures and named local checks must use the same revision. Use synthetic members and recording delivery.",
     ],
   }),
   def({

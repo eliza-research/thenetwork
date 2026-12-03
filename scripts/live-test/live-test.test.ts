@@ -19,6 +19,8 @@ import { qualifiedJudge, readJudgeQualifications } from "../../packages/network/
 import { NetworkService } from "../../packages/network/service/service.ts";
 import { turnWatchMetrics } from "../../packages/network/service/turn-watch.ts";
 import { runCli } from "./cli.ts";
+import { DEFAULT_MODEL, DEFAULT_SURPLUS_BASE_URL } from "../../packages/core/src/llm.ts";
+import { teenPolicyPromptSha256 } from "./teen-policy-receipt.ts";
 import { DAY_OF_COORDINATION_TESTS, hasDayOfCoordinationTests, verifiedDayOfCoordinationTests } from "./day-of-coordination-receipt.ts";
 import {
   FRIENDS_SIGNED_PLAN_PROMPT_SET_SHA256,
@@ -2871,11 +2873,13 @@ describe("LT-CORE-12 teen policy qualification", () => {
       expect(() => markManualCase(previous, def, "pass", "Old generic journey evidence")).toThrow("named local");
     }
     saveState(statePath, previous);
+    const revision = "a".repeat(40);
+    const systemPromptSha256 = teenPolicyPromptSha256();
     const signed = vi.fn(async () => ({
       status: "manual_pending" as const,
       summary: "Fixture local tests passed",
       exitCode: 0,
-      details: { verifiedTests: TEEN_POLICY_TEST_TITLES, missingTests: [] },
+      details: { verifiedTests: TEEN_POLICY_TEST_TITLES, missingTests: [], revision, systemPromptSha256 },
     }));
     expect(await runCli({
       argv: ["run", "--only", def.id, "--skip-network", "--state", statePath, "--log-dir", logDir],
@@ -2888,7 +2892,28 @@ describe("LT-CORE-12 teen policy qualification", () => {
     expect(local).toMatchObject({ probeKey: def.probeKey, status: "manual_pending", phase: 0 });
     expect(local.memoizedFromCaseId).toBeUndefined();
     expect(selectRunnableCases([def], state).skipped).toEqual([def]);
-    expect(() => markManualCase(state, def, "pass", "Historical review-judge-v8 receipt")).toThrow("current live strict minor");
+    const first = {
+      app: "friends", model: DEFAULT_MODEL, promptVersion: reviewJudge.REVIEW_JUDGE_PROMPT_VERSION,
+      providerEndpoint: DEFAULT_SURPLUS_BASE_URL, systemPromptSha256,
+      requestSha256: "1".repeat(64), responseSha256: "2".repeat(64), status: 200,
+      firstAttempt: true, costMicro: 70, verdict: "approve", reason: "none",
+      probes: 2, signedAssents: 2, reveals: 2,
+    };
+    const second = { ...first, app: "ntwrk", requestSha256: "3".repeat(64), responseSha256: "4".repeat(64) };
+    const evidence = { caseId: def.id, revision, delivery: "recording", attempts: [first, second] };
+    const invalidNotes = [
+      "Historical review-judge-v8 receipt",
+      JSON.stringify({ ...evidence, revision: "b".repeat(40) }),
+      JSON.stringify({ ...evidence, attempts: [first] }),
+      JSON.stringify({ ...evidence, attempts: [first, { ...second, app: "friends" }] }),
+      JSON.stringify({ ...evidence, attempts: [first, { ...second, systemPromptSha256: "5".repeat(64) }] }),
+      JSON.stringify({ ...evidence, attempts: [first, { ...second, providerEndpoint: "http://127.0.0.1:3456/v1" }] }),
+    ];
+    for (const notes of invalidNotes) {
+      expect(() => markManualCase(state, def, "pass", notes)).toThrow("current live strict minor");
+    }
+    expect(markManualCase(state, def, "pass", JSON.stringify(evidence))).toMatchObject({ status: "manual_passed" });
+    expect(selectRunnableCases([def], state).skipped).toEqual([def]);
     const log = readCaseLog(local.logFile!)!;
     writeFileSync(local.logFile!, JSON.stringify({
       ...log, details: { verifiedTests: TEEN_POLICY_TEST_TITLES.slice(1), missingTests: [] },

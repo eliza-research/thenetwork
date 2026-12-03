@@ -22,6 +22,7 @@ import { MARKETING_CACHE_REQUESTS } from "./marketing-cache-receipt.ts";
 import { DEFAULT_BUDGET_USD, DEFAULT_MAX_REQUESTS, redactSensitive } from "./safety.ts";
 import { BACKEND_SHUTDOWN_CASE_ID, stagedBackendShutdownReceipt } from "./staged-backend-shutdown.ts";
 import { isVerifiedStagedOpsMetricsReceipt } from "./staged-ops-metrics.ts";
+import { teenPolicyPromptSha256, verifiedTeenPolicyLiveReceipt } from "./teen-policy-receipt.ts";
 import type {
   CaseCheckpoint,
   CaseDefinition,
@@ -278,21 +279,24 @@ function hasVenueAuditReceipt(checkpoint: CaseCheckpoint): boolean {
   }
 }
 
-function hasTeenPolicyReceipt(checkpoint: CaseCheckpoint): boolean {
+function teenPolicyReceiptRevision(checkpoint: CaseCheckpoint): string | undefined {
   if (checkpoint.probeKey !== "signed_teen_policy_acceptance" || checkpoint.memoizedFromCaseId || !checkpoint.logFile) {
-    return false;
+    return undefined;
   }
   try {
     const log = readCaseLog(checkpoint.logFile);
     const verified = log?.details?.verifiedTests;
     const missing = log?.details?.missingTests;
+    const revision = log?.details?.revision;
     return log?.id === TEEN_POLICY_CASE_ID && log.probeKey === checkpoint.probeKey && log.phase === 0 &&
       log.status === "manual_pending" && log.exitCode === 0 && !log.memoizedFromCaseId &&
+      typeof revision === "string" && /^[0-9a-f]{40}$/.test(revision) &&
+      log.details?.systemPromptSha256 === teenPolicyPromptSha256() &&
       Array.isArray(verified) && verified.length === TEEN_POLICY_TEST_TITLES.length &&
       TEEN_POLICY_TEST_TITLES.every((title, index) => verified[index] === title) &&
-      Array.isArray(missing) && missing.length === 0;
+      Array.isArray(missing) && missing.length === 0 ? revision : undefined;
   } catch {
-    return false;
+    return undefined;
   }
 }
 
@@ -389,10 +393,15 @@ export function markManualCase(
   }
   if (def.id === TEEN_POLICY_CASE_ID && outcome === "pass") {
     const checkpoint = state.cases[def.id];
-    if (checkpoint?.status !== "manual_pending" || !hasTeenPolicyReceipt(checkpoint)) {
+    const revision = checkpoint && teenPolicyReceiptRevision(checkpoint);
+    if (!checkpoint || !revision || (checkpoint.status !== "manual_pending" && checkpoint.status !== "manual_passed")) {
       throw new Error("LT-CORE-12 requires its named local teen policy test receipt.");
     }
-    throw new Error("LT-CORE-12 requires current live strict minor review receipts from the signed Friends and ntwrk fixtures.");
+    const receipt = verifiedTeenPolicyLiveReceipt(manualNotes, revision);
+    if (!receipt) {
+      throw new Error("LT-CORE-12 requires current live strict minor review receipts from the signed Friends and ntwrk fixtures.");
+    }
+    manualNotes = receipt;
   }
   if (def.probeKey === "signed_meetup_feedback_acceptance" && outcome === "pass") {
     const checkpoint = state.cases[def.id];
@@ -471,9 +480,16 @@ export function effectiveCheckpointStatus(checkpoint: CaseCheckpoint | undefined
       (!checkpoint.manualNotes?.trim() || !hasObservatoryCostReceipt(checkpoint))))) {
     return "manual_pending";
   }
-  if (checkpoint?.id === TEEN_POLICY_CASE_ID && (checkpoint.status === "passed" ||
-    checkpoint.status === "manual_passed" ||
-    (checkpoint.status === "manual_pending" && !hasTeenPolicyReceipt(checkpoint)))) return "pending";
+  if (checkpoint?.id === TEEN_POLICY_CASE_ID) {
+    if (checkpoint.status === "passed") return "pending";
+    if (checkpoint.status === "manual_pending" || checkpoint.status === "manual_passed") {
+      const revision = teenPolicyReceiptRevision(checkpoint);
+      if (!revision) return "pending";
+      if (checkpoint.status === "manual_passed" && !verifiedTeenPolicyLiveReceipt(checkpoint.manualNotes ?? "", revision)) {
+        return "manual_pending";
+      }
+    }
+  }
   if (checkpoint?.id === "LT-CORE-14" &&
     (checkpoint.status === "manual_passed" || (checkpoint.status === "passed" &&
       (checkpoint.probeKey !== "nyc_pair_acceptance" || checkpoint.memoizedFromCaseId !== undefined)))) {
