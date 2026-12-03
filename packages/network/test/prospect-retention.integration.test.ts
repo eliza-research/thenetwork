@@ -1,7 +1,8 @@
 import { afterAll, describe, expect, test } from "vitest";
-import { DAY, SimClock, type ExternalProspectConsentState } from "@thenetwork/core";
+import { computeProspectHmacHash, DAY, SimClock, type ExternalProspectConsentState } from "@thenetwork/core";
 import { seedCity } from "../../../scripts/city-seed.ts";
 import { SQL } from "../../core/src/runtime/postgres.ts";
+import { APPS } from "../../platform/src/apps.ts";
 import { dropDb, migratedDb, pgAvailable } from "../../platform/test/pg.ts";
 import { NetworkService } from "../service/service.ts";
 
@@ -133,6 +134,37 @@ describe.skipIf(!pgAvailable)("external prospect retention in the Network servic
     clock.set(start + 90 * DAY);
     await service.purge();
     expect(await tombstones()).toEqual([]);
+
+    const phone = "+12025550143";
+    const person = await service.accounts.createPerson(phone, "otp_sms", 30);
+    await service.accounts.recordConsent({
+      app: "slop", e164: phone, state: "opted_in", source: "web_form",
+      wording: APPS.slop.consent.text, wordingVersion: APPS.slop.consent.version, at: clock.now(),
+    }, person.id);
+    const dedupeHash = await computeProspectHmacHash("synthetic-converted-retention-key", "hinge:converted");
+    expect(await service.meetup.upsertExternalProspect("slop", {
+      id: "converted", city: "nyc", sourcePlatform: "hinge", assignedPersonaId: "nyc-f",
+      dedupeHash, phoneHash: service.accounts.phoneHash(phone), firstName: "Synthetic", statedAge: 30,
+      facets: { interest: "chess" }, expiresAt: clock.now() + 365 * DAY, convertedMemberId: person.id,
+    })).toEqual({ ok: true, id: "converted" });
+    expect(await service.meetup.upsertSourcingTicket("slop", {
+      id: "conversion-ticket", city: "nyc", memberId: "synthetic-sourcing-member",
+      prospectId: "converted", prospectDedupeHash: dedupeHash, assignedPersonaId: "nyc-f", state: "completed",
+    })).toEqual({ ok: true, id: "conversion-ticket" });
+
+    clock.set(start + 104 * DAY - 1);
+    await service.purge();
+    expect(await sql`select first_name from platform.external_prospects where id = 'converted'`)
+      .toEqual([{ first_name: "Synthetic" }]);
+    clock.set(start + 104 * DAY);
+    await service.purge();
+    expect(await active()).toEqual([]);
+    expect(await tombstones()).toEqual([tombstone(dedupeHash, 104)]);
+    expect(await sql`
+      select prospect_id, prospect_dedupe_hash, state from platform.external_sourcing_tickets where id = 'conversion-ticket'
+    `).toEqual([{ prospect_id: null, prospect_dedupe_hash: dedupeHash, state: "completed" }]);
+    expect((await service.accounts.personFor(phone))?.id).toBe(person.id);
+    expect(await service.accounts.optedIn("slop", phone)).toBe(true);
   });
 
   test.each([
