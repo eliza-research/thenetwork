@@ -12,6 +12,7 @@ import type { LLM } from "./llm.ts";
 import { cleanPhrase, formatTopOneVenueSuggestion, styleViolations } from "./smsCopy.ts";
 import { CITY_TZ, cityTimezone, fromLocal, localParts, type LocalParts } from "./time.ts";
 import { ALCOHOL_CENTRIC_CATEGORIES, chooseFairMidpoint, estimateTravelMinutes, getCity } from "./cities.ts";
+import { allAgesMarkValid } from "./generated/friendIntroAge.ts";
 import {
   fairMidpointCostScaled,
   groupVenueRubricScore,
@@ -150,6 +151,7 @@ export interface TopOneSuggestionState {
 }
 
 export interface PivotFilterOptions {
+  bookedVenueId?: string;
   excludeCategories?: VenueCategory[];
   maxTravelMinutes?: number;
   maxPriceTier?: number;
@@ -231,9 +233,9 @@ function isVenueAlcoholCentric(venue: VenueRecord): boolean {
   return venue.isAlcoholCentric ?? (venue.isBarOnly || ALCOHOL_CENTRIC_CATEGORIES.has(venue.category));
 }
 
-function isVenueAllAges(venue: VenueRecord): boolean {
-  if (typeof venue.allAges === "boolean") return venue.allAges;
-  return !venue.isBarOnly && !isVenueAlcoholCentric(venue) && (venue.ageMin ?? 0) <= 13;
+export function isVenueAllAges(venue: VenueRecord): boolean {
+  return venue.allAges === true && venue.public === true && venue.alcoholOptional
+    && allAgesMarkValid(true, venue.ageMin ?? 0, true, venue.isBarOnly || isVenueAlcoholCentric(venue));
 }
 
 function normalizeTag(tag: string): string {
@@ -697,7 +699,9 @@ export function rejectAndPivot(
   reason: VenueRejectionReason,
   opts: PivotFilterOptions = {}
 ): TopOneSuggestionState {
-  if (!state.current || state.action === "ask_user_spot_or_pause") {
+  const currentVenue = state.current?.venue;
+  const rejectedVenueId = opts.bookedVenueId ?? currentVenue?.id;
+  if (!rejectedVenueId || state.action === "ask_user_spot_or_pause") {
     return {
       ...state,
       current: undefined,
@@ -709,8 +713,7 @@ export function rejectAndPivot(
 
   const rejectedSet = new Set(state.rejectedIds);
   const visitedSet = new Set(state.visitedIds);
-  const rejectedVenue = state.current.venue;
-  rejectedSet.add(rejectedVenue.id);
+  rejectedSet.add(rejectedVenueId);
 
   const nextPivots = state.pivotsUsed + 1;
   const eligiblePool = state.candidates.filter(c => {
@@ -726,9 +729,9 @@ export function rejectAndPivot(
   });
 
   let ordered = [...eligiblePool];
-  if (reason === "wrong_vibe") {
-    const orthogonal = ordered.filter(c => c.venue.category !== rejectedVenue.category);
-    const sameCategory = ordered.filter(c => c.venue.category === rejectedVenue.category);
+  if (reason === "wrong_vibe" && currentVenue?.id === rejectedVenueId) {
+    const orthogonal = ordered.filter(c => c.venue.category !== currentVenue.category);
+    const sameCategory = ordered.filter(c => c.venue.category === currentVenue.category);
     ordered = [...orthogonal, ...sameCategory];
   } else if (reason === "too_far") {
     if (opts.preferNeighborhood) {

@@ -1,4 +1,4 @@
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { DAY, HOUR, MINUTE, SimClock, seedVenuesForCity, type VenueRecord } from "@thenetwork/core";
 import type { SendRequest } from "../../blooio/src/types.ts";
 import { serveHttp, type HttpServer } from "../../core/src/runtime/http.ts";
@@ -15,7 +15,12 @@ test.skipIf(!pgAvailable).each([
   { outcome: "changes the booked place and sends only a neutral peer notice", replace: true, text: "Can we go somewhere else? I am strictly sober and only eat halal food." },
   { outcome: "changes the booked place after a direct meeting question", replace: true, text: "Could we meet somewhere else? I am strictly sober and only eat halal food." },
   { outcome: "remembers the rejected venue after asking for a place or pause", replace: false, text: "Can we go somewhere else? This place is too expensive." },
-])("a private venue objection $outcome", async ({ replace, text }) => {
+  { outcome: "swaps an unlisted booking only to a free venue and does not repeat either place", replace: true, recheck: "unlisted", text: "Can we go somewhere else? This place is too expensive." },
+  { outcome: "skips a quarantined candidate on a second signed objection", replace: true, recheck: "quarantine", text: "Could we meet somewhere else? I am strictly sober and only eat halal food." },
+  { outcome: "can retry the second signed objection after a failed catalog read", replace: true, recheck: "outage", text: "Could we meet somewhere else? I am strictly sober and only eat halal food." },
+  { outcome: "uses the current food hall allergy flag for a newly disclosed allergy", replace: true, recheck: "new_allergy", text: "Could we meet somewhere else? I am strictly sober and only eat halal food." },
+  { outcome: "uses the current food hall allergy flag for an already recorded allergy", replace: true, recheck: "existing_allergy", text: "Could we meet somewhere else? I am strictly sober and only eat halal food. I have a severe peanut allergy." },
+])("a private venue objection $outcome", async ({ replace, recheck, text }) => {
   const url = await migratedDb("venue_private_swap");
   const clock = new SimClock(Date.UTC(2026, 10, 16, 19));
   const app = APPS.friends;
@@ -60,18 +65,26 @@ test.skipIf(!pgAvailable).each([
     if (!booking || booking.stage !== "scheduled" || booking.meetingAt === undefined) throw new Error("Fixture pair is not booked");
     const meetingAt = booking.meetingAt;
     clock.set(meetingAt - 30 * MINUTE);
+    const allergyRecheck = recheck === "new_allergy" || recheck === "existing_allergy";
+    const unlisted = recheck === "unlisted";
     const template: VenueRecord = {
       ...seedVenuesForCity("nyc")[0]!, id: "fixture-garden-cafe", name: "Garden Cafe", neighborhood: "Williamsburg",
-      address: "100 Test Avenue", lat: 40.7143, lng: -73.9573, category: "coffee_shop", priceTier: 1, ageMin: 0,
+      address: "100 Test Avenue", lat: 40.7143, lng: -73.9573, category: allergyRecheck ? "food_hall" : "coffee_shop", priceTier: 1, ageMin: 0,
       allAges: true, isBarOnly: false, isAlcoholCentric: false, alcoholOptional: true, halalFriendly: true,
+      severeAllergenSafe: allergyRecheck,
       lastVerifiedAt: clock.now(), hours: Array.from({ length: 7 }, (_, weekday) => ({ weekday, openMin: 0, closeMin: 1440 })),
     };
-    const original = await rt.meetup.upsertVenue(replace
+    const original = unlisted
+      ? { ...template, id: "columbus-park", name: "Columbus Park", neighborhood: "Chinatown" }
+      : await rt.meetup.upsertVenue(replace
       ? { ...template, id: "fixture-cocktail-room", name: "Cocktail Room", category: "cocktail_bar",
         allAges: false, ageMin: 21, isBarOnly: true, isAlcoholCentric: true, alcoholOptional: false, halalFriendly: false }
       : { ...template, id: "fixture-original-cafe", name: "Original Cafe", priceTier: 0 });
     await rt.meetup.upsertVenue({ ...template, id: "fixture-corner-cafe", name: "Corner Cafe", halalFriendly: false });
-    const replacement = await rt.meetup.upsertVenue(template);
+    const replacement = await rt.meetup.upsertVenue(unlisted ? { ...template, priceTier: 0 } : template);
+    const checkLater = recheck && !unlisted;
+    const second = checkLater ? await rt.meetup.upsertVenue({ ...template, id: "fixture-next-cafe", name: "Next Cafe" }) : undefined;
+    const third = checkLater ? await rt.meetup.upsertVenue({ ...template, id: "fixture-spare-cafe", name: "Spare Cafe" }) : undefined;
     booking.venueId = original.id;
     booking.venue = original.name;
     booking.venueArea = original.neighborhood;
@@ -85,13 +98,17 @@ test.skipIf(!pgAvailable).each([
     }).current?.venue.id);
     if (!replace) expect(await futurePick()).toBe(original.id);
 
+    const origin = http.url;
+    async function signedObjection(messageId: string, text: string) {
+      const body = JSON.stringify({ messageId, channel: "blooio", from, to: null, transport: "imessage", receivedAt: clock.now(), app: app.id, text } satisfies TurnRequest);
+      const headers = await svcSign(key, { method: "POST", path: TURN_PATH, body, id: messageId, nowS: Math.floor(clock.now() / 1000) });
+      const response = await fetch(new URL(TURN_PATH, origin), { method: "POST", headers, body });
+      expect(response.status).toBe(200);
+      return response.json();
+    }
     const sentBefore = sends.length;
-    const messageId = "synthetic-private-venue-objection";
-    const body = JSON.stringify({ messageId, channel: "blooio", from, to: null, transport: "imessage", receivedAt: clock.now(), app: app.id, text } satisfies TurnRequest);
-    const headers = await svcSign(key, { method: "POST", path: TURN_PATH, body, id: messageId, nowS: Math.floor(clock.now() / 1000) });
-    const response = await fetch(new URL(TURN_PATH, http.url), { method: "POST", headers, body });
-    expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({
+    const firstReply = await signedObjection("synthetic-private-venue-objection", text);
+    expect(firstReply).toMatchObject({
       outcome: "handled",
       replies: [expect.stringContaining(replace ? replacement.name : "name a public spot you like nearby, or try again next week")],
     });
@@ -106,11 +123,73 @@ test.skipIf(!pgAvailable).each([
     }
     expect(saved?.opps.find(opp => opp.id === oppId)).toMatchObject({ stage: "scheduled", meetingAt, venueId: replacement.id, venue: replacement.name });
     expect(saved?.meetups?.meetups.find(meetup => meetup.meetupId === oppId)?.activeVenueId).toBe(replacement.id);
+    if (unlisted) {
+      expect(saved?.opps.find(opp => opp.id === oppId)?.venueSuggestion?.rejectedIds).toContain(original.id);
+      expect(await signedObjection("synthetic-private-venue-objection", text)).toEqual(firstReply);
+      await rt.deliver();
+      const beforeSecond = sends.length;
+      clock.advance(MINUTE);
+      expect(await signedObjection("synthetic-unlisted-no-alternative", text)).toMatchObject({
+        outcome: "handled",
+        replies: [expect.stringContaining("name a public spot you like nearby, or try again next week")],
+      });
+      await rt.deliver();
+      expect(sends.slice(beforeSecond).filter(send => send.to === peer)).toEqual([]);
+      expect(sends.slice(sentBefore).filter(send => send.to === peer)).toHaveLength(1);
+      expect((await rt.pg.load())?.opps.find(opp => opp.id === oppId)).toMatchObject({
+        stage: "scheduled", meetingAt, venueId: replacement.id,
+        venueSuggestion: { rejectedIds: expect.arrayContaining([original.id, replacement.id]) },
+      });
+      return;
+    }
     expect(saved?.members.find(member => member.id === ids[0])?.learned.redLines).toEqual(expect.arrayContaining(["strict_sober", "halal"]));
     expect(saved?.members.find(member => member.id === ids[1])?.learned.redLines).toBeUndefined();
     expect(sends.slice(sentBefore).filter(send => send.to === peer).map(send => send.text)).toEqual([
       "Quick tweak for Saturday 10 AM: let's do Garden Cafe (Williamsburg) instead. Still works for you?",
     ]);
+    if (second && third) {
+      const suggestion = saved?.opps.find(opp => opp.id === oppId)?.venueSuggestion;
+      expect(suggestion?.backup?.venue.id).toBe(second.id);
+      const followup = recheck === "new_allergy"
+        ? "Can we go somewhere else? I have a severe peanut allergy."
+        : "Can we go somewhere else? It is too crowded there.";
+      if (recheck === "quarantine") {
+        expect((await rt.meetup.updateVenueStatus(second.id, "suspect_closed"))?.venue.status).toBe("suspect_closed");
+      } else if (allergyRecheck) {
+        expect(suggestion?.candidates.find(candidate => candidate.venue.id === second.id)?.venue.severeAllergenSafe).toBe(true);
+        expect(saved?.members.find(member => member.id === ids[0])?.learned.redLines?.includes("severe_allergen"))
+          .toBe(recheck === "existing_allergy");
+        expect(await rt.meetup.upsertVenue({ ...second, severeAllergenSafe: false }))
+          .toMatchObject({ status: "active", severeAllergenSafe: false });
+      } else {
+        const unavailable = vi.spyOn(rt.meetup, "venueCatalogSnapshot").mockRejectedValue(new Error("Synthetic catalog read failure"));
+        clock.advance(MINUTE);
+        const beforeOutage = sends.length;
+        try {
+          expect(await signedObjection("synthetic-private-venue-objection-during-outage", followup)).toMatchObject({
+            outcome: "handled", replies: [expect.stringContaining("name a public spot you like nearby, or try again next week")],
+          });
+        } finally { unavailable.mockRestore(); }
+        expect(sends.slice(beforeOutage).filter(send => send.to === peer)).toEqual([]);
+        const unchanged = await rt.pg.load();
+        expect(unchanged?.opps.find(opp => opp.id === oppId)).toMatchObject({ stage: "scheduled", meetingAt, venueId: replacement.id });
+        expect(unchanged?.opps.find(opp => opp.id === oppId)?.venueSuggestion).toEqual(suggestion);
+        expect(unchanged?.meetups?.meetups.find(meetup => meetup.meetupId === oppId)?.activeVenueId).toBe(replacement.id);
+        expect(unchanged?.venues?.rejected.find(([memberId]) => memberId === ids[0])?.[1]).toContain(replacement.id);
+      }
+      const expected = recheck === "quarantine" || allergyRecheck ? third : second;
+      clock.advance(MINUTE);
+      const beforeSecond = sends.length;
+      expect(await signedObjection("synthetic-private-venue-objection-after-recheck", followup))
+        .toMatchObject({ outcome: "handled", replies: [expect.stringContaining(expected.name)] });
+      await rt.deliver();
+      const rebooked = await rt.pg.load();
+      expect(rebooked?.opps.find(opp => opp.id === oppId)).toMatchObject({ stage: "scheduled", meetingAt, venueId: expected.id });
+      expect(rebooked?.meetups?.meetups.find(meetup => meetup.meetupId === oppId)?.activeVenueId).toBe(expected.id);
+      expect(sends.slice(beforeSecond).filter(send => send.to === peer).map(send => send.text)).toEqual([
+        "Quick tweak for Saturday 10 AM: let's do " + expected.name + " (Williamsburg) instead. Still works for you?",
+      ]);
+    }
   } finally {
     await http?.stop(true);
     await service.close();

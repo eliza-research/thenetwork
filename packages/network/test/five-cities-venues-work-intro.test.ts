@@ -346,6 +346,27 @@ describe("VenueManager intelligence", () => {
     },
   );
 
+  test("teen venue ranking requires the all-ages mark from spec/friendIntroAge.md", () => {
+    const at = Date.UTC(2026, 9, 8, 19);
+    const vm = new VenueManager({ seedVenues: [] });
+    const hours = [0, 1, 2, 3, 4, 5, 6].map(weekday => ({ weekday, openMin: 8 * 60, closeMin: 22 * 60 }));
+    const mentioned = vm.recordOrganicMention("sf", "Fixture Coffee", "Mission");
+    const unmarked: VenueRecord = {
+      ...mentioned, id: "unmarked-fixture-coffee", source: "curated", hours, lastVerifiedAt: at,
+      alcoholOptional: true, walkInGroupCapacity: 6, separateChecks: true, allAges: false,
+    };
+    const verified: VenueRecord = { ...unmarked, id: "verified-fixture-coffee", allAges: true };
+    vm.upsertVenue(unmarked);
+    vm.upsertVenue(verified);
+    const rank = (age: number, teenFriendAllowed: boolean) => vm.pickForMatch({
+      city: "sf", mode: "date", app: "friends", startMs: at, memberAreas: ["Mission"],
+      members: [mPrefs("a", { age, drinksAlcohol: false }), mPrefs("b", { age, drinksAlcohol: false })],
+      teenFriendAllowed,
+    }, at).candidates.map(candidate => candidate.venue.id);
+    expect(rank(29, false)).toEqual(expect.arrayContaining([unmarked.id, verified.id]));
+    expect(rank(16, true)).toEqual([verified.id]);
+  });
+
   test("obeys shouldFetchExternalVenues cutoff and pre-recommendation open check", async () => {
     let discoverCalls = 0;
     let statusCalls = 0;
@@ -433,11 +454,15 @@ describe("feedback extraction and follow-up scheduling", () => {
 });
 
 describe("MeetupCoordinator on-site arrival and safety", () => {
-  function makeHost(parties: Record<string, { firstName: string; lastName?: string; age?: number; optedOut?: boolean }>) {
+  function makeHost(
+    parties: Record<string, { firstName: string; lastName?: string; age?: number; optedOut?: boolean }>,
+    backupVenueForPivot?: MeetupCoordHost["backupVenueForPivot"],
+  ) {
     const vm = new VenueManager();
     const sent: { to: string; body: string; kind: string }[] = [];
     const host: MeetupCoordHost = {
       venues: vm,
+      backupVenueForPivot,
       ratesPhotos: false,
       party: (_meetupId, id) => {
         const p = parties[id];
@@ -451,6 +476,32 @@ describe("MeetupCoordinator on-site arrival and safety", () => {
     };
     return { vm, sent, coord: new MeetupCoordinator(host) };
   }
+
+  test.each([
+    { name: "unmarked venue", allAges: undefined, ageMin: 0, isAlcoholCentric: false, catalog: "local", allowed: false },
+    { name: "audited venue", allAges: true, ageMin: 0, isAlcoholCentric: false, catalog: "local", allowed: true },
+    { name: "audited venue at the teen threshold", allAges: true, ageMin: 13, isAlcoholCentric: false, catalog: "local", allowed: true },
+    { name: "adult venue with a conflicting mark", allAges: true, ageMin: 0, isAlcoholCentric: true, catalog: "local", allowed: false },
+    { name: "withdrawn catalog venue", allAges: true, ageMin: 0, isAlcoholCentric: false, catalog: "withdrawn", allowed: false },
+    { name: "current catalog venue", allAges: true, ageMin: 0, isAlcoholCentric: false, catalog: "present", allowed: true },
+  ])("teen meetup closure checks backup eligibility ($name)", ({ allowed, catalog, allAges, ageMin, isAlcoholCentric }) => {
+    const at = Date.UTC(2026, 9, 8, 19);
+    const primary = ALL_SEED_VENUES.find(venue => venue.city === "nyc" && venue.allAges === true)!;
+    const backup = { ...primary, id: "fixture-teen-backup", allAges, ageMin, isAlcoholCentric };
+    const { vm, sent, coord } = makeHost({
+      a: { firstName: "Ari", age: 16 }, b: { firstName: "Bren", age: 17 },
+    }, catalog === "local" ? undefined : () => catalog === "present" ? backup : undefined);
+    if (catalog !== "present") vm.upsertVenue(backup);
+    coord.registerMeetup({
+      meetupId: "fixture-teen-closure", app: "friends", city: "nyc", startMs: at,
+      participants: ["a", "b"], primaryVenueId: primary.id, backupVenueId: backup.id,
+    });
+    const reply = coord.handleInbound("a", "The cafe is closed today.", at);
+    expect(reply.handled).toBe(true);
+    expect(coord.getMeetup("fixture-teen-closure")?.activeVenueId).toBe(allowed ? backup.id : primary.id);
+    if (allowed) expect(vm.getVenue(backup.id)).toEqual(backup);
+    expect(sent.filter(send => send.kind === "backup_pivot").map(send => send.to)).toEqual(allowed ? ["a", "b"] : []);
+  });
 
   test("strips PII and last names while keeping safe outfit and landmark cues", () => {
     const cleaned = sanitizeArrivalCue(

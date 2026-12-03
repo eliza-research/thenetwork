@@ -24,7 +24,7 @@ import {
   ADULT_AGE, ALCOHOL_CENTRIC_CATEGORIES, ALL_SEED_VENUES, canBeMatched, canJoin, checkExternalEventT24Quorum, checkPublishExternalEvent,
   CITY_TZ, cityTimezone, computeFollowupTimestamp, DAY, directAgreementIdiom, evaluateArrivalRelaySafe, evaluateBackupPivotV2, evaluateContactExternalProspect, evaluateDensityTier,
   evaluateExternalSourcingTrigger, evaluateFollowupSend, evaluateVenueQuarantine, evaluateVenueRedLines, extractMemberRedLines, fromLocal, HOUR, isBusinessDomain, isCity, isDatingDomain, isFriendshipDomain, isLaunchCity, isMinor,
-  isNameOnlyVenueListing, isOwnCalendarIcsUrl, isVenueOpenAt, localParts, LeakGuard, MINUTE, pickPrimaryAndBackupVenue, proposeTopOne, quoteStillOpen, rejectAndPivot, rerankTopVenuesWithLLM,
+  isNameOnlyVenueListing, isOwnCalendarIcsUrl, isVenueAllAges, isVenueOpenAt, localParts, LeakGuard, MINUTE, pickPrimaryAndBackupVenue, proposeTopOne, quoteStillOpen, rejectAndPivot, rerankTopVenuesWithLLM,
   seedVenuesForCity, selectWorkIntroChannel, timeZoneOf, UNDER_MIN_AGE_DECLINE, validAge, venueHardEligible,
   type Category, type City, type CityId, type ContactExternalProspectInput, type DensityTier, type ExternalEventDraft, type ExternalQuorumDecision, type Facet, type Intent,
   type LaunchCity, type LeakOptions, type LLM, type MemberId, type MemberVenuePrefs, type NetworkEvent,
@@ -6168,7 +6168,7 @@ export class ConsentNetwork implements NetworkUnderTest {
           teenFriendAllowed,
         })
         : undefined;
-      const redLinePrimary = redLinePick?.primary && (!teenFriendAllowed || redLinePick.primary.venue.allAges === true)
+      const redLinePrimary = redLinePick?.primary && (!teenFriendAllowed || isVenueAllAges(redLinePick.primary.venue))
         ? redLinePick.primary
         : undefined;
       if (needsRedLinePick && !redLinePrimary) {
@@ -6266,7 +6266,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       if (backup && backup.id !== spot.venue.id) o.backupVenueId = backup.id;
     }
     if (!published?.listing && !o.seat) {
-      o.venueSuggestion = rankedSuggestion ?? this.initTopOneSuggestionForBooked(o, spot.venue, t.at, bookingCity, venuePool, modeForOpp, o.backupVenueId);
+      o.venueSuggestion = rankedSuggestion ?? this.initTopOneSuggestionForBooked(o, spot.venue.id, t.at, bookingCity, venuePool, modeForOpp, o.backupVenueId);
     }
     if (packVenue && "timeZone" in packVenue) o.meetingTimeZone = packVenue.timeZone;
     o.meetingAt = t.at;
@@ -11966,7 +11966,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     const self = this;
     return {
       get venues() { return self.venues; },
-      backupVenueForPivot: id => this.backupVenueForPivot(id),
+      backupVenueForPivot: id => this.venueForPivot(id),
       get ratesPhotos() { return self.ratesPhotos; },
       party: (meetupId, id) => {
         const m = this.members.get(id);
@@ -12230,8 +12230,9 @@ export class ConsentNetwork implements NetworkUnderTest {
       ?? (this.venueRuntimeCtx.venues?.length ? this.venueRuntimeCtx.venues : undefined)
       ?? (liveVenues.length ? liveVenues : ALL_SEED_VENUES);
     const backupId = opp.backupVenueId;
-    const backup = backupId ? this.backupVenueForPivot(backupId, pool.find(v => v.id === backupId)) : undefined;
-    const hasVerifiedBackup = Boolean(backup && backup.status === "active" && !isNameOnlyVenueListing(backup));
+    const backup = backupId ? this.venueForPivot(backupId, pool.find(v => v.id === backupId)) : undefined;
+    const hasVerifiedBackup = Boolean(backup && backup.status === "active" && !isNameOnlyVenueListing(backup)
+      && (opp.teenRuleAt === undefined || isVenueAllAges(backup)));
     const shouldPivot = evaluateBackupPivotV2(
       reportedClosed,
       reportedFull,
@@ -12331,7 +12332,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       });
   }
 
-  private backupVenueForPivot(venueId: string, fallback?: VenueRecord): VenueRecord | undefined {
+  private venueForPivot(venueId: string, fallback?: VenueRecord): VenueRecord | undefined {
     const catalog = this.venueRuntimeCtx.venueCatalog;
     if (catalog === null) return undefined;
     const current = catalog?.get(venueId);
@@ -12394,7 +12395,8 @@ export class ConsentNetwork implements NetworkUnderTest {
     teenFriendAllowed = false,
     opts: { hasReservation?: boolean; openEvent?: boolean; concurrentHeadcount?: number } = {}
   ): boolean {
-    if ((teenFriendAllowed || prefs.some(p => !canBeMatched(p.age))) && venue.allAges !== true) return false;
+    const venueAllAges = isVenueAllAges(venue);
+    if ((teenFriendAllowed || prefs.some(p => !canBeMatched(p.age))) && !venueAllAges) return false;
     const minParticipantAge = prefs.length ? Math.min(...prefs.map(p => p.age)) : 0;
     const groupSize = Math.max(1, prefs.length);
     const hasReservation = opts.hasReservation === true;
@@ -12402,7 +12404,6 @@ export class ConsentNetwork implements NetworkUnderTest {
     const isAfterDark = parts.hour >= 19 || parts.hour < 7;
     const openCheck = isVenueOpenAt(venue, tz, startMs, 30);
     const isAlcoholCentric = venue.isAlcoholCentric ?? (venue.isBarOnly || ALCOHOL_CENTRIC_CATEGORIES.has(venue.category));
-    const venueAllAges = venue.allAges ?? (!venue.isBarOnly && !isAlcoholCentric && (venue.ageMin ?? 0) <= 13);
     const maxBudgetTier = prefs.length ? Math.min(...prefs.map(p => p.maxBudgetTier)) : 2;
     const hardOk = venueHardEligible({
       isPublic: venue.public === true,
@@ -12647,7 +12648,7 @@ export class ConsentNetwork implements NetworkUnderTest {
 
   private initTopOneSuggestionForBooked(
     o: Opp,
-    bookedVenue: Pick<Venue, "id" | "name" | "neighborhood">,
+    bookedVenueId: string,
     startMs: number,
     city: CityId,
     pool: readonly VenueRecord[],
@@ -12661,8 +12662,10 @@ export class ConsentNetwork implements NetworkUnderTest {
       teenFriendAllowed: o.teenRuleAt !== undefined,
       targetHobbies: o.tags,
     });
-    const currentFromCandidates = base.candidates.find(c => c.venue.id === bookedVenue.id || c.venue.name.toLowerCase() === bookedVenue.name.toLowerCase());
-    const currentRecord = currentFromCandidates?.venue ?? this.findVenueRecordInPool(bookedVenue, pool) ?? this.venues.getVenue(bookedVenue.id);
+    const currentFromCandidates = base.candidates.find(c => c.venue.id === bookedVenueId);
+    const currentRecord = this.venueRuntimeCtx.venueCatalog?.get(bookedVenueId)
+      ?? pool.find(v => v.id === bookedVenueId)
+      ?? this.venues.getVenue(bookedVenueId);
     const current = currentFromCandidates ?? (currentRecord ? {
       venue: currentRecord,
       score: 100,
@@ -12672,9 +12675,9 @@ export class ConsentNetwork implements NetworkUnderTest {
       maxTravelMinutes: 0,
       meanTravelMinutes: 0,
       needsOpenCheck: false,
-    } : base.current);
+    } : undefined);
     const backup = (backupVenueId ? base.candidates.find(c => c.venue.id === backupVenueId) : undefined)
-      ?? base.candidates.find(c => c.venue.id !== current?.venue.id)
+      ?? base.candidates.find(c => c.venue.id !== bookedVenueId)
       ?? base.backup;
     return {
       ...base,
@@ -12702,29 +12705,55 @@ export class ConsentNetwork implements NetworkUnderTest {
     }
     const city: CityId = this.opts.city ?? "nyc";
     const tz = o.meetingTimeZone ?? this.cityTz();
-    const pool = this.swapVenuePoolFor(o, city);
-    const mode: "date" | "group" | "solo" | "professional" = isBusinessDomain(this.app.id) ? "professional" : going.length >= 3 ? "group" : "date";
-    const oldVenueId = o.venueId;
-    let state = o.venueSuggestion;
-    if (!state) {
-      state = this.initTopOneSuggestionForBooked(
-        o,
-        { id: o.venueId ?? "", name: o.venue ?? "", neighborhood: o.venueArea ?? "" },
-        o.meetingAt,
-        city,
-        pool,
-        mode,
-        o.backupVenueId,
-      );
+    const when = whenPhrase(o.meetingAt, tz);
+    const askForSpot = () => {
+      this.send(m, this.copy.topOneVenueSuggestion("", "", when, { exhausted: true }), { type: "scheduling", proposalId: o.id }, "reply", { about: going });
+      m.awaiting = { kind: "booked", oppId: o.id, at: now };
+      return true;
+    };
+    const catalog = this.venueRuntimeCtx.venueCatalog;
+    if (catalog === null) {
+      if (o.venueId) this.venues.recordRejection(m.id, o.venueId);
+      return askForSpot();
     }
-    if (newRedLines.length || reason === "red_line") {
+    const pool = this.swapVenuePoolFor(o, city);
+    const oldVenueId = o.venueId ?? (o.venue ? pool.find(v => v.name.toLowerCase() === o.venue!.toLowerCase())?.id : undefined);
+    const rejectedAnchorId = oldVenueId ?? (o.venue ? `unlisted:${o.venue.trim().toLowerCase()}` : undefined);
+    const mode: "date" | "group" | "solo" | "professional" = isBusinessDomain(this.app.id) ? "professional" : going.length >= 3 ? "group" : "date";
+    const initialSuggestion = (startMs: number) => this.initTopOneSuggestionForBooked(
+      o, oldVenueId ?? "",
+      startMs, city, pool, mode, o.backupVenueId,
+    );
+    let state = o.venueSuggestion ?? initialSuggestion(o.meetingAt);
+    const previousVenueId = o.venueSuggestion?.current?.venue.id;
+    const reanchored = oldVenueId !== undefined && previousVenueId !== undefined && previousVenueId !== oldVenueId;
+    if (reanchored) {
+      const booked = state.candidates.find(candidate => candidate.venue.id === oldVenueId)
+        ?? initialSuggestion(o.meetingAt).current;
+      state = {
+        ...state,
+        current: booked?.venue.id === oldVenueId ? booked : undefined,
+        rejectedIds: [...new Set([...state.rejectedIds, previousVenueId, oldVenueId])],
+      };
+    }
+    const teenFriendAllowed = o.teenRuleAt !== undefined;
+    if (catalog || teenFriendAllowed || newRedLines.length || reason === "red_line") {
       const updatedPrefs = this.participantVenuePrefsOf(going).map(p => p.prefs);
-      const teenFriendAllowed = o.teenRuleAt !== undefined;
-      const filteredCandidates = state.candidates.filter(c =>
-        c.venue.id === state!.current?.venue.id
-        || this.venueRecordPassesRedLines(c.venue, updatedPrefs, o.meetingAt!, tz, teenFriendAllowed));
+      const currentId = state.current?.venue.id;
+      const requiresCatalogAllergyEvidence = catalog !== undefined && updatedPrefs.some(p => p.severeAllergen);
+      const hasRequiredAllergyEvidence = (venue: VenueRecord) =>
+        !requiresCatalogAllergyEvidence || catalog?.get(venue.id)?.severeAllergenSafe === true;
+      const filteredCandidates = state.candidates.flatMap(candidate => {
+        if (candidate.venue.id === currentId) return [candidate];
+        const venue = catalog ? this.venueForPivot(candidate.venue.id, candidate.venue) : candidate.venue;
+        return venue && hasRequiredAllergyEvidence(venue)
+          && this.venueRecordPassesRedLines(venue, updatedPrefs, o.meetingAt!, tz, teenFriendAllowed)
+          ? [{ ...candidate, venue }] : [];
+      });
       if (filteredCandidates.length <= 1) {
-        const refreshed = this.proposeTopOneVenueFor(going, o.meetingAt, { city, venues: pool, mode, teenFriendAllowed, targetHobbies: o.tags });
+        const refreshed = this.proposeTopOneVenueFor(going, o.meetingAt, {
+          city, venues: pool.filter(hasRequiredAllergyEvidence), mode, teenFriendAllowed, targetHobbies: o.tags,
+        });
         const seenIds = new Set([...state.rejectedIds, ...state.visitedIds]);
         state = {
           ...state,
@@ -12737,19 +12766,23 @@ export class ConsentNetwork implements NetworkUnderTest {
     const mentionedNeighborhood = findCityNeighborhood(body, this.networkCity())?.neighborhood.name;
     const preferNeighborhood = reason === "too_far" ? (mentionedNeighborhood ?? m.area) : undefined;
     const derivedOpts: PivotFilterOptions = {
-      ...(reason === "price" && state.current ? { maxPriceTier: Math.max(0, state.current.venue.priceTier - 1) } : {}),
+      ...(rejectedAnchorId ? { bookedVenueId: rejectedAnchorId } : {}),
+      ...(reason === "price" ? { maxPriceTier: Math.max(0, (state.current?.venue.priceTier ?? 0) - 1) } : {}),
       ...(preferNeighborhood ? { preferNeighborhood, city } : {}),
     };
-    const pivoted = this.pivotVenueSuggestion(state, body, derivedOpts);
-    o.venueSuggestion = pivoted.state;
+    const candidates = state.candidates.filter(({ venue }) => this.venueForPivot(venue.id, venue)?.status === "active");
+    const pivoted = this.pivotVenueSuggestion({ ...state, candidates }, body, derivedOpts);
+    const nextSuggestion = reanchored && pivoted.state.candidates.length === 0
+      ? { ...pivoted.state, pivotsUsed: state.pivotsUsed }
+      : pivoted.state;
+    o.venueSuggestion = nextSuggestion;
     if (oldVenueId) this.venues.recordRejection(m.id, oldVenueId);
-    const when = whenPhrase(o.meetingAt, tz);
-    if (pivoted.state.action === "propose_next" && pivoted.state.current) {
-      const next = pivoted.state.current.venue;
+    if (nextSuggestion.action === "propose_next" && nextSuggestion.current) {
+      const next = nextSuggestion.current.venue;
       this.syncBookedVenue(o, next);
-      o.backupVenueId = pivoted.state.backup?.venue.id;
+      o.backupVenueId = nextSuggestion.backup?.venue.id;
       if (next.address) this.venues.upsertVenue(next);
-      if (pivoted.state.backup?.venue.address) this.venues.upsertVenue(pivoted.state.backup.venue);
+      if (nextSuggestion.backup?.venue.address) this.venues.upsertVenue(nextSuggestion.backup.venue);
       this.meetups.registerMeetup({
         meetupId: o.id,
         app: this.app.id,
@@ -12763,9 +12796,9 @@ export class ConsentNetwork implements NetworkUnderTest {
         ...(next.address ? { venueAddress: next.address } : {}),
         ...(next.arrivalLandmark ? { arrivalLandmark: next.arrivalLandmark } : {}),
       });
-      this.ctx.log("venue_pivoted", { oppId: o.id, memberId: m.id, reason: pivoted.reason, pivotsUsed: pivoted.state.pivotsUsed, fromVenueId: oldVenueId ?? null, toVenueId: next.id });
+      this.ctx.log("venue_pivoted", { oppId: o.id, memberId: m.id, reason: pivoted.reason, pivotsUsed: nextSuggestion.pivotsUsed, fromVenueId: oldVenueId ?? null, toVenueId: next.id });
       this.ctx.log("venue_swapped", { oppId: o.id, memberId: m.id, fromVenueId: oldVenueId ?? null, toVenueId: next.id, reason: pivoted.reason });
-      this.send(m, this.copy.topOneVenueSuggestion(next.name, next.neighborhood, when, { pivot: pivoted.state.pivotsUsed, mode }), { type: "scheduling", proposalId: o.id }, "reply", { about: going });
+      this.send(m, this.copy.topOneVenueSuggestion(next.name, next.neighborhood, when, { pivot: nextSuggestion.pivotsUsed, mode }), { type: "scheduling", proposalId: o.id }, "reply", { about: going });
       m.awaiting = { kind: "booked", oppId: o.id, at: now };
       for (const peerId of going) {
         if (peerId === m.id) continue;
@@ -12775,10 +12808,8 @@ export class ConsentNetwork implements NetworkUnderTest {
       }
       return true;
     }
-    this.ctx.log("venue_pivot_exhausted", { oppId: o.id, memberId: m.id, reason: pivoted.reason, pivotsUsed: pivoted.state.pivotsUsed });
-    this.send(m, this.copy.topOneVenueSuggestion("", "", when, { exhausted: true }), { type: "scheduling", proposalId: o.id }, "reply", { about: going });
-    m.awaiting = { kind: "booked", oppId: o.id, at: now };
-    return true;
+    this.ctx.log("venue_pivot_exhausted", { oppId: o.id, memberId: m.id, reason: pivoted.reason, pivotsUsed: nextSuggestion.pivotsUsed });
+    return askForSpot();
   }
 
   private handleMeetupVenueDisruption(
