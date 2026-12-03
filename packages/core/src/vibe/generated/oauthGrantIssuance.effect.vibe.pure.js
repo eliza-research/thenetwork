@@ -1,6 +1,6 @@
 // Generated from spec/oauthGrantIssuance.md via Vibestack and VibeLang. Run pnpm run spec:sync.
 import * as M from "./oauthGrantIssuance.js";
-import * as adapter_runtime from "./machine.js";
+import * as adapter_runtime from "./_machine.js";
 /** Story: Connect my agent after I approve access / An expired request cannot begin issuance (spec/oauthGrantIssuance.md) @throws {never} */
 export const initial = M.initial;
 /** Story: Connect my agent after I approve access / Locked approval must still match the owner and both deadlines (spec/oauthGrantIssuance.md) @throws {never} */
@@ -103,6 +103,31 @@ function snapshot_copy_oauthGrantIssuance(value, seen) {
 export function snapshot_in_oauthGrantIssuance(value) {
     if (value === null || typeof value !== "object" || snapshot_frozen_oauthGrantIssuance.has(value))
         return value;
+    if (!Array.isArray(value)) {
+        const keys = Object.keys(value);
+        let flat = true;
+        for (let i = 0; i < keys.length; i++) {
+            const item = value[keys[i]];
+            if (item !== null && typeof item === "object" && !snapshot_frozen_oauthGrantIssuance.has(item)) {
+                flat = false;
+                break;
+            }
+        }
+        if (flat) {
+            const copy = {};
+            for (let i = 0; i < keys.length; i++) {
+                const key = keys[i];
+                const item = value[key];
+                if (key === "__proto__")
+                    Object.defineProperty(copy, key, { value: item, enumerable: true, configurable: true, writable: true });
+                else
+                    copy[key] = item;
+            }
+            Object.freeze(copy);
+            snapshot_frozen_oauthGrantIssuance.add(copy);
+            return copy;
+        }
+    }
     return snapshot_copy_oauthGrantIssuance(value, new WeakMap());
 }
 /** @throws {never} */

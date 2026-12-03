@@ -22,6 +22,8 @@ export type PhotoBatchCheck = "BatchOk" | "BatchCount" | "BatchTooLarge" | "Batc
 export type PhotoAnswerKind = "UploadStored" | "UploadAllRefused" | "UploadLinkClosed" | "UploadTooLarge" | "UploadCount" | "UploadConsentRequired" | "UploadInvalid" | "UploadUnreachable";
 /** Story: Add my photos from the link in my conversation / The server answer decides between saved, refused, closed and a retry (spec/photoUploadPage.md) */
 export interface PhotoAnswer { kind: PhotoAnswerKind; savedCount: number; someRefused: boolean }
+/** Story: Add my photos from the link in my conversation / The server answer decides between saved, refused, closed and a retry (spec/photoUploadPage.md) */
+export type AnswerClosesTheLinkPhotoAnswerKind = Extract<PhotoAnswerKind, "UploadStored" | "UploadAllRefused" | "UploadLinkClosed">;
 
 /** One variant per transition in the spec. */
 export type Event =

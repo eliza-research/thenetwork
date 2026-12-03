@@ -14,6 +14,8 @@ export type CofounderIdea = "HasIdea" | "OpenToIdea" | "IdeaEither" | "IdeaUnsta
 export type CofounderImportance = "MustHave" | "Preference" | "DoNotMind";
 /** Story: Meet a cofounder as an equal / A stated must-have is a hard rule for both cofounders (spec/cofounderIntent.md) */
 export interface CofounderFacts { role: CofounderRole; roleImportance: CofounderImportance; commitment: CofounderCommitment; commitmentImportance: CofounderImportance; idea: CofounderIdea; ideaImportance: CofounderImportance }
+/** Story: Keep looking for a cofounder / A repeated statement preserves a live or paused goal (spec/cofounderIntent.md) */
+export type CofounderIntentBlocksNewStandingIntentPhase = Extract<standingIntent_StandingIntentPhase, "IntentLive" | "IntentPaused">;
 
 /** Story: Keep looking for a cofounder / Save only the current member's own affirmative goal (spec/cofounderIntent.md) */
 export const cofounderIntentObjective: string = "find a cofounder";

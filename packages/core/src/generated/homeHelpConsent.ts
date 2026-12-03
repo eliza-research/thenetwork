@@ -5,6 +5,8 @@
 export type HomeHelpConsentPhase = "Unstaged" | "Pending" | "Sent" | "Accepted" | "Declined" | "Withdrawn" | "Cancelled";
 /** Story: Decide privately about the exact reviewed plan / Only the current approved roster can receive a notice (spec/homeHelpConsent.md) */
 export interface HomeHelpRecipientConsent { phase: HomeHelpConsentPhase }
+/** Story: Decide privately about the exact reviewed plan / Only the current approved roster can receive a notice (spec/homeHelpConsent.md) */
+export type HomeHelpConsentStoppedHomeHelpConsentPhase = Extract<HomeHelpConsentPhase, "Declined" | "Withdrawn" | "Cancelled">;
 
 /** One variant per transition in the spec. */
 export type Event =

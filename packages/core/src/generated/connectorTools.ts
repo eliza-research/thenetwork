@@ -29,6 +29,18 @@ export type ConnectorUpdateOutcome = "InboxUpdateShown" | "InboxUpdateRetired" |
 export type ConnectorLimitKey = "AddressLimitKey" | "GrantLimitKey";
 /** Story: Use my app's connector from my agent / Request limits count each person's grant, and the client address has only a coarse ceiling (spec/connectorTools.md) */
 export type RegisterBucket = "AssistantRegisterBucket" | "AddressRegisterBucket";
+/** Story: Use my app's connector from my agent / Each surface serves every app, and only the slop.date endpoint of the OpenAI surface names slop.date (spec/connectorTools.md) */
+export type PhotoToolToolName = Extract<ToolName, "MyPhotosTool" | "PhotoRequestTool">;
+/** Story: Use my app's connector from my agent / Each surface serves every app, and only the slop.date endpoint of the OpenAI surface names slop.date (spec/connectorTools.md) */
+export type PreferenceToolToolName = Extract<ToolName, "SetAvailabilityTool" | "SetRedLinesTool" | "ManageDomainsTool">;
+/** Story: Use my app's connector from my agent / The member status decides which member tool can act (spec/connectorTools.md) */
+export type LiveMemberMemberStatus = Extract<MemberStatus, "Onboarding" | "Active">;
+/** Story: Use my app's connector from my agent / A grant that no longer belongs to the phone's person ends the connection (spec/connectorTools.md) */
+export type MemberResultToolResult = Extract<ToolResult, "StatusShown" | "ContextShown" | "ProfileAccepted" | "ProfileNotForStatus" | "PreferencesSaved" | "PreferencesNotForStatus" | "DraftSaved" | "DraftRefused" | "UpdatesShown" | "TooManyToday" | "SavedProfileShown" | "SavedProfileUnavailable" | "LookingForUnavailable" | "LookingForShown" | "LookingForChanged" | "LookingForUnchanged" | "PhotoListShown" | "PhotoRequestAnswered" | "PhotoToolUnavailable">;
+/** Story: Use my app's connector from my agent / The agent can list the person's standing things and pause or resume one, but never close one (spec/connectorTools.md) */
+export type LookingForToolToolName = Extract<ToolName, "ListLookingForTool" | "PauseLookingForTool" | "ResumeLookingForTool">;
+/** Story: Use my app's connector from my agent / A withheld update stays unseen (spec/connectorTools.md) */
+export type ConnectorUpdateMarkedSeenConnectorUpdateOutcome = Extract<ConnectorUpdateOutcome, "InboxUpdateShown" | "InboxUpdateRetired">;
 
 /** One variant per transition in the spec. */
 export type Event =

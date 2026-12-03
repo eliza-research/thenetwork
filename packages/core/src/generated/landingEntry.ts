@@ -20,6 +20,10 @@ export type TileKind = "OpensWithPrompt" | "OpensForPaste" | "OpensInstalledApp"
 export type AgentSurface = "FullConnectorSurface" | "OpenAiConnectorSurface";
 /** Story: See only what I need to start / The landing page shows the brand, the prompt, the agents, the Messages entry, the status line and two legal links (spec/landingEntry.md) */
 export type LandingItem = "BrandMarkItem" | "HeadlineItem" | "PromptItem" | "CopyButtonItem" | "AgentRowItem" | "MessagesItem" | "StatusItem" | "PrivacyLinkItem" | "TermsLinkItem" | "SignInItem" | "SettingsItem" | "DashboardItem" | "SafetyNoticeItem" | "ComplianceItem" | "ExplainerItem";
+/** Story: Open my agent from its tile / A desktop-only tile is hidden on a phone, and a copy-only tile needs the page script (spec/landingEntry.md) */
+export type DesktopOnlyAgentAgentId = Extract<AgentId, "Cursor">;
+/** Story: Start in Messages instead / The device decides whether the entry opens Messages or shows the number (spec/landingEntry.md) */
+export type MessagesOpensHereDeviceKind = Extract<DeviceKind, "Phone" | "MacDesktop">;
 
 /** One variant per transition in the spec. */
 export type Event =

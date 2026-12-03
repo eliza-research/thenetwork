@@ -17,6 +17,10 @@ export interface CheckOpenAnswer { kind: CheckOpenAnswerKind; photoCount: number
 export type CheckAnswerKind = "CheckOffered" | "CheckProposed" | "CheckChanged" | "CheckLapsed" | "CheckRefused" | "CheckClosed" | "CheckOtherDevice" | "CheckInvalid" | "CheckUnreachable";
 /** Story: Check my photo before it goes to my match / The answer to "Send" or "Choose these" decides between sent, a new proposal, changed, timed out, refused and closed (spec/photosCheckPage.md) */
 export interface CheckAnswer { kind: CheckAnswerKind; proposedCount: number }
+/** Story: Check my photo before it goes to my match / The page reads the token from the fragment once and opens the link only for a well-formed token (spec/photosCheckPage.md) */
+export type ProposalEndedProposalScreen = Extract<ProposalScreen, "ProposalBadLink" | "ProposalSent" | "ProposalClosed" | "ProposalLapsed" | "ProposalChanged" | "ProposalRefused" | "ProposalOtherDevice">;
+/** Story: Check my photo before it goes to my match / The answer to "Send" or "Choose these" decides between sent, a new proposal, changed, timed out, refused and closed (spec/photosCheckPage.md) */
+export type AnswerEndsTheStepCheckAnswerKind = Extract<CheckAnswerKind, "CheckChanged" | "CheckLapsed" | "CheckRefused" | "CheckClosed" | "CheckOtherDevice">;
 
 /** One variant per transition in the spec. */
 export type Event =
@@ -669,8 +673,15 @@ export function initialHolds(): PhotoCheck {
 
 /** Equality by structure, as Quint and the proof compare records, lists, maps and variants (none holds a set). */
 export function equal_photosCheckPage(a: unknown, b: unknown): boolean {
-  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return a === b;
+  if (a === b) return true;
+  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;
+  if (Array.isArray(a)) {
+    if (!Array.isArray(b) || a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) if (!equal_photosCheckPage(a[i], b[i])) return false;
+    return true;
+  }
+  if (Array.isArray(b)) return false;
   const keys = Object.keys(a);
-  return Array.isArray(a) === Array.isArray(b) && keys.length === Object.keys(b).length
+  return keys.length === Object.keys(b).length
     && keys.every((k) => Object.hasOwn(b, k) && equal_photosCheckPage((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]));
 }

@@ -23,7 +23,6 @@
   },
   "include": [
     "vibestack/alchemy.ts",
-    "vibestack/machine.ts",
     "vibestack/vite.ts",
     "vibestack/spec.ts",
     "vibestack/formal.ts",
@@ -34,7 +33,10 @@
     "vibestack/stories/meta.ts",
     "vibestack/stories/storybook.ts",
     "vibestack/design/eslint.ts",
-    "vibestack/eslint.ts"
+    "vibestack/eslint.ts",
+    "vibestack/gen-fast.ts",
+    "vibestack/lsc-worker.ts",
+    "vibestack/conform-worker.ts"
   ],
   "vibe": {
     "sidecarDir": ".vibe/build"

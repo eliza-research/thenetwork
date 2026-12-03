@@ -2,6 +2,7 @@
 import { Context, Effect, Layer, Stream } from "effect";
 export type * from "./runtimeUnit.ts";
 import type * as T from "./runtimeUnit.ts";
+import type * as adapter_runtime from "./_machine.ts";
 import { initial, maxEngineAttempts, inv, tickMayTryLock, tickMayEnter, lawBusyTickSkips, canRecordLoad, recordLoad, canRecordRestore, recordRestore, canRecordAction, recordAction, canRecordSave, recordSave, stepSaveFollowsAction, sometimesCanSave, tickMayStartBesideEngine, engineAttemptAllowed, lawComputingTickSkips, evidenceOwner, lawMemberEntryIsNeverShared, lawEventEntryIsItsOwnEvidence, preparedRunUsable, preparedItemCommits, lawChangedOwnerNeverCommits, lawUnchangedItemOfUsableRunCommits, lawStaleRunNeverCommits, matchingDisabledByRegistry, startupPlan, tickRepairsProjection, tickRunsFollowup, enabled, step, parseEvent, parseState } from "./runtimeUnit.effect.vibe.pure.js";
 export { initial, maxEngineAttempts, inv, tickMayTryLock, tickMayEnter, lawBusyTickSkips, canRecordLoad, recordLoad, canRecordRestore, recordRestore, canRecordAction, recordAction, canRecordSave, recordSave, stepSaveFollowsAction, sometimesCanSave, tickMayStartBesideEngine, engineAttemptAllowed, lawComputingTickSkips, evidenceOwner, lawMemberEntryIsNeverShared, lawEventEntryIsItsOwnEvidence, preparedRunUsable, preparedItemCommits, lawChangedOwnerNeverCommits, lawUnchangedItemOfUsableRunCommits, lawStaleRunNeverCommits, matchingDisabledByRegistry, startupPlan, tickRepairsProjection, tickRunsFollowup, enabled, step, parseEvent, parseState };
 import * as adapter_codec from "effect/Schema";
@@ -18,7 +19,6 @@ export declare const Schemas: {
     Event: adapter_codec.Codec<T.Event, T.Event, never, never>;
 };
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
-import type * as adapter_runtime from "./machine.ts";
 declare const Rejected_base: new <A extends Record<string, any> = {}>(args: import("effect/Types").VoidIfEmpty<{ readonly [P in keyof A as P extends "_tag" ? never : P]: A[P]; }>) => import("effect/Cause").YieldableError & {
     readonly _tag: "Rejected";
 } & Readonly<A>;

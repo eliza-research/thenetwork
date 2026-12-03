@@ -10,6 +10,8 @@ export interface SignIn { phase: SignInPhase; handoffAccepted: boolean; exchange
 export interface HandoffFacts { bindingValid: boolean; pendingLive: boolean; codeWellFormed: boolean }
 /** Story: Use my Cloud identity to sign in to this app / A failed callback returns to the phone page or the home-help page with an error code (spec/cloudSignIn.md) */
 export type CallbackPage = "JoinReturn" | "PhoneReturn" | "HomeHelpReturn" | "ConnectorReturn" | "NoReturn";
+/** Story: Use my Cloud identity to sign in to this app / A failed callback returns to the phone page or the home-help page with an error code (spec/cloudSignIn.md) */
+export type FailedCallbackReturnsToPageCallbackPage = Extract<CallbackPage, "PhoneReturn" | "HomeHelpReturn">;
 
 /** One variant per transition in the spec. */
 export type Event =

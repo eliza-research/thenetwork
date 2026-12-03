@@ -69,14 +69,8 @@ export function apply(current, event) {
 /** The state, and the one way to change it: an event the rules allow, applied before the next is looked at. */
 export class Machine extends runtime.$service("thenetwork/spec/backendHealth.md#Machine") {
 }
-/**
- * A Machine over a state kept elsewhere: `load` reads it and `keep` writes it. Each event is applied to what `load`
- * reads when it is sent, so that a state another writer kept since is stepped from, never written over, and the state
- * it leads to goes to `keep` before `send` returns. It fails as the first `load` does; where a later `load` fails
- * or `keep` dies, `send` dies and the state stays as it was. It never shares a state with its callers.
- */
-export function machineOver(load, keep) {
-    return Effect_1.gen(function* machineOver() {
+function snapshot_machine_backendHealth(load, keep, peek) {
+    return Effect_1.gen(function* snapshot_machine_backendHealth() {
         const shown = yield* SubscriptionRef.make(snapshot_in_backendHealth(yield* load()));
         function send(event, isCurrent) {
             return Effect_1.gen(function* send() {
@@ -87,7 +81,9 @@ export function machineOver(load, keep) {
                         completion_1 = { kind: "return", value: yield* SubscriptionRef.modifyEffect(shown, () => {
                                 return Effect_1.gen(function* () {
                                     const current = snapshot_in_backendHealth(yield* orDie(load()));
-                                    const next = snapshot_backendHealth(yield* apply(current, input.event));
+                                    if (!enabled(current, input.event))
+                                        return yield* Effect_1.fail(new Rejected({ ...input, state: current }));
+                                    const next = snapshot_backendHealth(step(current, input.event));
                                     const nextState = next;
                                     const save = Effect_1.gen(function* save() {
                                         if (isCurrent && !isCurrent(current))
@@ -95,7 +91,7 @@ export function machineOver(load, keep) {
                                         yield* keep(nextState);
                                     });
                                     yield* (isCurrent ? Effect.provideService(save, PreventSchedulerYield, true) : save);
-                                    return [next, nextState];
+                                    return [snapshot_backendHealth(adapter_prove_backendHealth(next, input.event)), nextState];
                                 });
                             }) };
                         return completion_1.value;
@@ -108,13 +104,24 @@ export function machineOver(load, keep) {
         return {
             changes: SubscriptionRef.changes(shown),
             get() {
-                return Effect_1.gen({ *"get"() { return snapshot_in_backendHealth(yield* orDie(load())); } }["get"]);
+                return Effect_1.gen({ *"get"() { return snapshot_in_backendHealth(yield* orDie(peek())); } }["get"]);
             },
             send,
             receive(input) {
                 return Effect_1.gen(function* receive() { return yield* send(yield* decodeEvent(input)); });
             }
         };
+    });
+}
+/**
+ * A Machine over a state kept elsewhere: `load` reads it and `keep` writes it. Each event is applied to what `load`
+ * reads when it is sent, so that a state another writer kept since is stepped from, never written over, and the state
+ * it leads to goes to `keep` before `send` returns. It fails as the first `load` does; where a later `load` fails
+ * or `keep` dies, `send` dies and the state stays as it was. It never shares a state with its callers.
+ */
+export function machineOver(load, keep) {
+    return Effect_1.gen(function* machineOver() {
+        return yield* snapshot_machine_backendHealth(load, keep, load);
     });
 }
 /** A Machine in memory, from `initial` or a state `decodeState` returned. */
@@ -143,26 +150,34 @@ export function stored(key, start = initial) {
         }
         const cache = entries;
         let loadedRaw = undefined;
-        function load() {
-            return Effect_1.gen(function* load() {
+        function readEntry() {
+            return Effect_1.gen(function* readEntry() {
                 const found = yield* store.get(key);
                 if (found === undefined) {
-                    loadedRaw = undefined;
                     cache.delete(key);
-                    return fallback;
+                    return { raw: undefined, state: fallback };
                 }
                 const cached = cache.get(key);
                 if (cached !== undefined && cached.raw === found) {
-                    loadedRaw = found;
                     snapshot_cache_set_backendHealth(cache, key, found, cached.state);
-                    return cached.state;
+                    return { raw: found, state: cached.state };
                 }
-                loadedRaw = undefined;
                 cache.delete(key);
                 const decoded = yield* decodeState(yield* Effect.try({ try: () => JSON.parse(found), catch: () => new NotAState({ input: found }) }));
-                loadedRaw = found;
                 snapshot_cache_set_backendHealth(cache, key, found, decoded);
-                return decoded;
+                return { raw: found, state: decoded };
+            });
+        }
+        function load() {
+            return Effect_1.gen(function* load() {
+                const entry = yield* readEntry();
+                loadedRaw = entry.raw;
+                return entry.state;
+            });
+        }
+        function peek() {
+            return Effect_1.gen(function* peek() {
+                return (yield* readEntry()).state;
             });
         }
         function keep(next) {
@@ -180,6 +195,6 @@ export function stored(key, start = initial) {
                 snapshot_cache_set_backendHealth(cache, key, raw, next);
             });
         }
-        return yield* machineOver(load, keep);
+        return yield* snapshot_machine_backendHealth(load, keep, peek);
     }));
 }

@@ -51,9 +51,9 @@ as `@repo/app`'s are. `pnpm lint:js` on its own needs what `gen` and `typecheck`
 `pnpm all //#analyze` also runs or restores the application and Studio generators,
 the UI stories and the design theme before analysis reads their outputs.
 
-The hosted VibeStack app build keys its `//#gen` dependency on `template/apps/app/gen/`.
+The `@repo/app#build` task keys its `//#gen` dependency on `template/apps/app/gen/` in `turbo.json`.
 Its other inputs come from `template/apps/app/` and the declared workspace builds. Add any
-new reads outside those inputs to the build profile in `.github/workflows/ci.yml`.
+new reads outside those inputs to `@repo/app#build` in `turbo.json`.
 
 Pull requests go to `main`, the only long-lived branch; what CI runs on them is in
 [CI](#ci).
@@ -72,7 +72,7 @@ Pull requests go to `main`, the only long-lived branch; what CI runs on them is 
 | `packages/vibestack/src/util.ts` | source discovery, package fingerprints and citations |
 | `packages/vibestack/src/testing/check.ts` | the `tests` stage and the rules it holds tests to |
 | `packages/vibestack/src/gen/vibe.ts` | `gen/<name>.effect.vibe`, read off the generated TypeScript |
-| `packages/vibestack/src/machine.ts` | `vibestack/machine`: what generated machines share when the program runs, the proof of an accepted event (`Accepted`, made by `prove`), receipts (`fileReceipt`, `fileDebt`) and senders (`Sender`, made by `authenticated`) |
+| `packages/vibestack/src/machine.ts` | `gen/_machine.ts`, a copy in each package's `gen/`: what its generated machines share when the program runs, the proof of an accepted event (`Accepted`, made by `prove`), receipts (`fileReceipt`, `fileDebt`) and senders (`Sender`, made by `authenticated`) |
 | `packages/vibestack/src/gen/react.ts` | `gen/<name>.react.ts` (`useMachine`), in a package that depends on React |
 | `packages/vibestack/src/scan.ts` | how a spec's lines are read; imports nothing, so Studio's page uses it too |
 | `packages/studio/` | Standalone `vibestack-studio` package with its own spec, checked by `pnpm --filter vibestack-studio check`: change `packages/studio/spec/`, then its shell in `packages/studio/src/`. Builds a prebuilt SPA (`dist/page/`) and a single bundled server (`dist/server.mjs`) with zero runtime dependencies; resolves Vite preview dynamically from the target project and delegates `check`/`accept` to the target project's `spec` |
@@ -93,6 +93,8 @@ Pull requests go to `main`, the only long-lived branch; what CI runs on them is 
 | `packages/vibestack/src/gen/types.ts` | everything decided by a type |
 | `packages/vibestack/src/gen/print.ts` | expressions |
 | `packages/vibestack/src/gen/classify.ts` | which definition is a transition, a guard or a rule |
+| `packages/vibestack/src/gen/admits.ts` | who each transition's guard can admit, read off its conditions on the sender; the subsets a predicate on a sum names |
+| `packages/vibestack/src/gen/kinds.ts`, `packages/vibestack/src/kinds.ts` | kinds and instances: what a kind declares, the Quint that asks its rules of a spec's instances beside `reflected`, and running it (SPEC.md, "Kinds and instances") |
 | `packages/vibestack/src/gen/secrecy.ts` | where a secret may go |
 | `packages/vibestack/src/gen/typescript.ts`, `packages/vibestack/src/gen/harness.ts` | `gen/<name>.ts`, and the Quint module `gen/<name>.run.qnt` that simulation runs |
 | `selftest/selftest.ts`, `selftest/fixtures/` | the tool selftest and the specs it uses besides the order example |
@@ -164,9 +166,9 @@ See [SPEC.md, "One spec tree"](SPEC.md#one-spec-tree).
 | Source | Output | Written by; kept in Git |
 |---|---|---|
 | `spec/**/*.md` | TypeScript core, Quint harness and Dafny under `gen/` | `spec gen`, `spec check`; no |
-| Generated TypeScript | `gen/<name>.effect.vibe`; `gen/<name>.react.ts` (`useMachine`) in a package that depends on React; driver types in `gen/<name>.conformance.ts` over `gen/_conformance.ts` | `spec gen`; no |
+| Generated TypeScript | `gen/<name>.effect.vibe`; `gen/<name>.react.ts` (`useMachine`) in a package that depends on React; driver types in `gen/<name>.conformance.ts` over `gen/_conformance.ts`; the machine runtime `gen/_machine.ts` | `spec gen`; no |
 | A shell importing `apply`, with no driver | `test/drivers/<name>.ts`, a stub to fill in | `spec check`; yes, once filled in |
-| `src/**/*.schema.{ts,vibe}`, `src/**/*.contract.{ts,vibe}`, the `Schemas` of `gen/*.effect.vibe` | `.cache/generated/tests/` | `packages/vibestack/src/testing/generate.ts`, before each package test run on `project()`; no |
+| `src/**/*.schema.{ts,vibe}`, `src/**/*.contract.{ts,vibe}`, the `Schemas` of each `gen/*.effect.vibe` of the package's own areas | `.cache/generated/tests/` | `packages/vibestack/src/testing/generate.ts`, before each package test run on `project()`; no |
 | Component props and `*.meta.tsx` | Stories, catalog and interaction/accessibility tests in `generated/stories/` | `packages/vibestack/src/stories`; no |
 | `template/packages/design-system/tokens.json` | Theme CSS in `template/packages/design-system/generated/` | `packages/vibestack/src/design`; no |
 | `packages/vibestack/src/` | Packaged `vibestack` / `spec` CLI and typed subpath exports in `dist/` | `pnpm build`; no, included in the package |

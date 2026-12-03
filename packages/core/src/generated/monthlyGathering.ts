@@ -15,6 +15,14 @@ export type GatheringReviewOutcome = "GatheringReviewRefused" | "GatheringReview
 export type GatheringWriteFollowUp = "GatheringWriteSaved" | "GatheringWriteRefused" | "GatheringWriteConflict" | "GatheringWriteFailed";
 /** Story: Author and review a public city gathering / The gathering panel offers the draft form and one confirmation at a time (spec/monthlyGathering.md) */
 export type GatheringError = "GatheringInvalid" | "GatheringMonthTaken" | "GatheringNotReviewable" | "GatheringMissing" | "GatheringOtherError";
+/** Story: Author and review a public city gathering / The real staff console authors and reviews the exact gathering (spec/monthlyGathering.md) */
+export type MonthlyGatheringReviewOfferedGatheringPhase = Extract<GatheringPhase, "GatheringDraft">;
+/** Story: Author and review a public city gathering / The gathering panel offers the draft form and one confirmation at a time (spec/monthlyGathering.md) */
+export type GatheringDraftFormShownPanelAnswer = Extract<consoleWorkspace_PanelAnswer, "AnswerRows">;
+/** Story: Author and review a public city gathering / The gathering panel offers the draft form and one confirmation at a time (spec/monthlyGathering.md) */
+export type GatheringConfirmationClosesGatheringWriteFollowUp = Extract<GatheringWriteFollowUp, "GatheringWriteSaved" | "GatheringWriteRefused" | "GatheringWriteConflict">;
+/** Story: Author and review a public city gathering / The gathering panel offers the draft form and one confirmation at a time (spec/monthlyGathering.md) */
+export type GatheringListReadGatheringWriteFollowUp = Extract<GatheringWriteFollowUp, "GatheringWriteConflict">;
 
 /** Story: Author and review a public city gathering / A draft needs a future local month and an eligible public venue with bounded capacity (spec/monthlyGathering.md) */
 export const gatheringMinDurationMs: number = 1800000;

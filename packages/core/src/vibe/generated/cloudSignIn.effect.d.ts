@@ -2,6 +2,7 @@
 import { Context, Effect, Layer, Stream } from "effect";
 export type * from "./cloudSignIn.ts";
 import type * as T from "./cloudSignIn.ts";
+import type * as adapter_runtime from "./_machine.ts";
 import { initial, validHandoff, cloudClockSkewMs, cloudProofLifeMs, inv, liveBeforeDeadline, canCheckHandoff, checkHandoff, lawAnExpiredHandoffIsNeverLive, cloudIssuedAtWithinSkew, cloudProofLifeValid, cloudIdentityTimesValid, lawCloudProofLivesAtMostOneHour, lawOneHourProofIsAcceptedWhenIssued, lawCloudIdentityNeedsFutureExpiry, lawCloudIdentityNeedsPositiveIssueTime, cloudSessionStartedAt, lawSessionStartIsNeverFuture, canRecordExchange, recordExchange, canCheckIdentity, checkIdentity, lawStoredSessionEndsByIdentityExpiry, canCheckPhone, checkPhone, canRecordSession, recordSession, alwaysSessionRequiresAcceptedHandoff, sometimesSignsIn, sometimesRejectsCallback, sometimesDeniesSignIn, sometimesCloudUnavailable, failedCallbackReturnsToPage, callbackFailureCode, lawJoinAndConnectorFailuresStayJson, lawFailureCodeIsOneOfThree, enabled, step, parseEvent, parseState } from "./cloudSignIn.effect.vibe.pure.js";
 export { initial, validHandoff, cloudClockSkewMs, cloudProofLifeMs, inv, liveBeforeDeadline, canCheckHandoff, checkHandoff, lawAnExpiredHandoffIsNeverLive, cloudIssuedAtWithinSkew, cloudProofLifeValid, cloudIdentityTimesValid, lawCloudProofLivesAtMostOneHour, lawOneHourProofIsAcceptedWhenIssued, lawCloudIdentityNeedsFutureExpiry, lawCloudIdentityNeedsPositiveIssueTime, cloudSessionStartedAt, lawSessionStartIsNeverFuture, canRecordExchange, recordExchange, canCheckIdentity, checkIdentity, lawStoredSessionEndsByIdentityExpiry, canCheckPhone, checkPhone, canRecordSession, recordSession, alwaysSessionRequiresAcceptedHandoff, sometimesSignsIn, sometimesRejectsCallback, sometimesDeniesSignIn, sometimesCloudUnavailable, failedCallbackReturnsToPage, callbackFailureCode, lawJoinAndConnectorFailuresStayJson, lawFailureCodeIsOneOfThree, enabled, step, parseEvent, parseState };
 import * as adapter_codec from "effect/Schema";
@@ -15,10 +16,10 @@ export declare const Schemas: {
     SignIn: adapter_codec.Codec<T.SignIn, T.SignIn, never, never>;
     HandoffFacts: adapter_codec.Codec<T.HandoffFacts, T.HandoffFacts, never, never>;
     CallbackPage: adapter_codec.Codec<T.CallbackPage, T.CallbackPage, never, never>;
+    FailedCallbackReturnsToPageCallbackPage: adapter_codec.Codec<T.FailedCallbackReturnsToPageCallbackPage, T.FailedCallbackReturnsToPageCallbackPage, never, never>;
     Event: adapter_codec.Codec<T.Event, T.Event, never, never>;
 };
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
-import type * as adapter_runtime from "./machine.ts";
 declare const Rejected_base: new <A extends Record<string, any> = {}>(args: import("effect/Types").VoidIfEmpty<{ readonly [P in keyof A as P extends "_tag" ? never : P]: A[P]; }>) => import("effect/Cause").YieldableError & {
     readonly _tag: "Rejected";
 } & Readonly<A>;

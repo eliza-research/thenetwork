@@ -38,6 +38,12 @@ export type VerifyResult = "Verified" | "WrongCode" | "VerifyRateLimited" | "Ver
 export interface ProfileForm { nameGiven: boolean; birthday: authorizationPages_CalendarDate; today: authorizationPages_CalendarDate; consentTicked: boolean }
 /** Story: Confirm my details and join / The server answer decides between done, blocked and a new sign-in (spec/browserJoin.md) */
 export type JoinOutcome = "JoinedOk" | "JoinUnderAge" | "JoinInviteOnly" | "JoinReview" | "JoinAccountChanged" | "JoinUnauthorized" | "JoinInvalidInvitation" | "JoinInvalidBirthdate" | "JoinFailed";
+/** Story: See where I stand before I do anything / The page shows the step that the current session allows (spec/browserJoin.md) */
+export type SignedInResultSessionResult = Extract<SessionResult, "MayJoin" | "AlreadyIn" | "MayNotJoin">;
+/** Story: See where I stand before I do anything / Only a signed-out page asks for a phone, and only a signed-in page shows a profile (spec/browserJoin.md) */
+export type ScreenHasNoAccountJoinScreen = Extract<JoinScreen, "Opening" | "Loading" | "Phone" | "Code" | "Checking" | "LeftForCloud">;
+/** Story: Confirm my details and join / A Peon invitation stays in memory until the verified account agrees to join (spec/browserJoin.md) */
+export type BrowserInvitationMayRetryJoinOutcome = Extract<JoinOutcome, "JoinInvalidBirthdate" | "JoinFailed">;
 
 /** One variant per transition in the spec. */
 export type Event =

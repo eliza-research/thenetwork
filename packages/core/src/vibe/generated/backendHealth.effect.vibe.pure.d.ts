@@ -1,5 +1,5 @@
 // Generated from spec/backendHealth.md via Vibestack and VibeLang. Run pnpm run spec:sync.
-import * as adapter_runtime from "./machine.ts";
+import * as adapter_runtime from "./_machine.ts";
 import type { HealthStatus, BackendHealth, Event } from "./backendHealth.ts";
 /** Story: Tell operators when a backend cannot serve / Admit the check before reading the database (spec/backendHealth.md) @throws {never} */
 export declare const initial: BackendHealth;

@@ -15,6 +15,8 @@ export type ReplayOutcome = "ReplayApplied" | "ReplayAlreadyApplied" | "ReplayTa
 export type RestoredText = "KeepRestoredText" | "TakeSourceText" | "EndRestoredText";
 /** Story: Do not send a text again after a restore / A restored text that is not settled takes the source's outcome, or ends (spec/databaseRestore.md) */
 export type RestoredTextStatus = "SettledText" | "WaitingText" | "ParkedText" | "InDoubtText";
+/** Story: Carry privacy changes made after the backup into the restored database / The backend runs the queued replay at start, and each item by one runner until it holds (spec/databaseRestore.md) */
+export type ReplayItemDoneReplayOutcome = Extract<ReplayOutcome, "ReplayApplied" | "ReplayAlreadyApplied">;
 
 /** One variant per transition in the spec. */
 export type Event =

@@ -9,8 +9,8 @@
       "Edit(/gen/**)",
       "Edit(/apps/*/gen/**)",
       "Edit(/packages/*/gen/**)",
-      "Edit(/vibestack/studio/gen/**)",
-      "Edit(/vibestack/examples/*/gen/**)",
+      "Edit(/template/**/gen/**)",
+      "Edit(/examples/*/gen/**)",
       "Edit(/**/spec/lock.json)",
       "Edit(/**/.spec-cache/**)",
       "Edit(/**/.studio/**)",
@@ -19,6 +19,19 @@
     "ask": [
       "Bash(pnpm accept:*)",
       "Bash(pnpm exec spec accept:*)"
+    ]
+  },
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "f=\"$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)/vibestack-hook\"; [ -x \"$f\" ] && \"$f\" worktrees hook session-start --host claude || true",
+            "timeout": 30
+          }
+        ]
+      }
     ]
   }
 }

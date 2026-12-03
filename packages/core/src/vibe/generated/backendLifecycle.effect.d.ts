@@ -2,6 +2,7 @@
 import { Context, Effect, Layer, Stream } from "effect";
 export type * from "./backendLifecycle.ts";
 import type * as T from "./backendLifecycle.ts";
+import type * as adapter_runtime from "./_machine.ts";
 import { initial, inv, backendAcceptsWork, canReserveTick, reserveTick, canReleaseTick, releaseTick, stepNewTicksRequireServing, canStartTimer, startTimer, sometimesTimerStarts, canBeginShutdown, beginShutdown, canRecordListenerDrain, recordListenerDrain, ticksReleased, canSettleWorkDrain, settleWorkDrain, canRecordBackendClose, recordBackendClose, shutdownWasClean, stepDrainNeverReopens, stepCleanDrainWaitsForListeners, stepCleanDrainHasNoTicks, sometimesClosesCleanly, sometimesClosesAfterGrace, enabled, step, parseEvent, parseState } from "./backendLifecycle.effect.vibe.pure.js";
 export { initial, inv, backendAcceptsWork, canReserveTick, reserveTick, canReleaseTick, releaseTick, stepNewTicksRequireServing, canStartTimer, startTimer, sometimesTimerStarts, canBeginShutdown, beginShutdown, canRecordListenerDrain, recordListenerDrain, ticksReleased, canSettleWorkDrain, settleWorkDrain, canRecordBackendClose, recordBackendClose, shutdownWasClean, stepDrainNeverReopens, stepCleanDrainWaitsForListeners, stepCleanDrainHasNoTicks, sometimesClosesCleanly, sometimesClosesAfterGrace, enabled, step, parseEvent, parseState };
 import * as adapter_codec from "effect/Schema";
@@ -16,7 +17,6 @@ export declare const Schemas: {
     Event: adapter_codec.Codec<T.Event, T.Event, never, never>;
 };
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
-import type * as adapter_runtime from "./machine.ts";
 declare const Rejected_base: new <A extends Record<string, any> = {}>(args: import("effect/Types").VoidIfEmpty<{ readonly [P in keyof A as P extends "_tag" ? never : P]: A[P]; }>) => import("effect/Cause").YieldableError & {
     readonly _tag: "Rejected";
 } & Readonly<A>;

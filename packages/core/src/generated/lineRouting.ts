@@ -16,6 +16,12 @@ export type LeaveReply = "LeftAppReply" | "NotInAppReply";
 export type LookingForMention = "MentionAbsent" | "MentionWanted" | "MentionRefused";
 /** Story: Join the apps I asked for from The Network / A refused app is never enrolled, even with "all of them" (spec/lineRouting.md) */
 export interface LookingForReading { friends: LookingForMention; dating: LookingForMention; work: LookingForMention; everything: boolean }
+/** Story: Keep carrier commands, bans and age ahead of every other reading / STOP ends the message before any other check (spec/lineRouting.md) */
+export type LineCommandStopsLineCommand = Extract<LineCommand, "LineStop">;
+/** Story: Keep carrier commands, bans and age ahead of every other reading / A banned number gets only HELP and app leave (spec/lineRouting.md) */
+export type LinePastBanLineGatePhase = Extract<LineGatePhase, "LineAwaitingAge" | "LineAwaitingInviteDecline" | "LineAwaitingNumberHold" | "LineInviteDeclined" | "LineNumberHeld" | "LineContinue">;
+/** Story: Keep carrier commands, bans and age ahead of every other reading / A confirmed age under 13 gets only HELP and app leave (spec/lineRouting.md) */
+export type LinePastAgeLineGatePhase = Extract<LineGatePhase, "LineAwaitingInviteDecline" | "LineAwaitingNumberHold" | "LineInviteDeclined" | "LineNumberHeld" | "LineContinue">;
 
 /** One variant per transition in the spec. */
 export type Event =
@@ -497,8 +503,15 @@ export function initialHolds(): LineGate {
 
 /** Equality by structure, as Quint and the proof compare records, lists, maps and variants (none holds a set). */
 export function equal_lineRouting(a: unknown, b: unknown): boolean {
-  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return a === b;
+  if (a === b) return true;
+  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;
+  if (Array.isArray(a)) {
+    if (!Array.isArray(b) || a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) if (!equal_lineRouting(a[i], b[i])) return false;
+    return true;
+  }
+  if (Array.isArray(b)) return false;
   const keys = Object.keys(a);
-  return Array.isArray(a) === Array.isArray(b) && keys.length === Object.keys(b).length
+  return keys.length === Object.keys(b).length
     && keys.every((k) => Object.hasOwn(b, k) && equal_lineRouting((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]));
 }

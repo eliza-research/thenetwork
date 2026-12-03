@@ -5,6 +5,10 @@
 export type StandingIntentPhase = "IntentLive" | "IntentExpired" | "IntentPaused" | "IntentClosed" | "IntentInactive";
 /** Story: Match only on a current standing intent / Changed matching evidence starts another standing intent search (spec/standingIntent.md) */
 export type StandingPresencePhase = "IgnorePresence" | "FuturePresence" | "CurrentPresence";
+/** Story: Match only on a current standing intent / A standing intent expires at its recorded deadline (spec/standingIntent.md) */
+export type StandingIntentSuppliesEvidenceStandingIntentPhase = Extract<StandingIntentPhase, "IntentLive">;
+/** Story: Match only on a current standing intent / A fresh statement can replace an expired copy (spec/standingIntent.md) */
+export type StandingIntentBlocksLearnedCopyStandingIntentPhase = Extract<StandingIntentPhase, "IntentLive" | "IntentPaused" | "IntentClosed" | "IntentInactive">;
 
 /** Story: Match only on a current standing intent / A fresh statement can replace an expired copy (spec/standingIntent.md) */
 export const learnedIntentDays: number = 60;

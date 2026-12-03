@@ -1,5 +1,5 @@
 // Generated from spec/turnReceipt.md via Vibestack and VibeLang. Run pnpm run spec:sync.
-import * as adapter_runtime from "./machine.ts";
+import * as adapter_runtime from "./_machine.ts";
 import type { TurnReceipt, Event } from "./turnReceipt.ts";
 /** Story: Record the gateway's delivery result once / A receipt belongs to a completed handled turn under current authority (spec/turnReceipt.md) @throws {never} */
 export declare const initial: TurnReceipt;

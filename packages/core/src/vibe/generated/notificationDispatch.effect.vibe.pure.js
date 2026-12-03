@@ -1,6 +1,6 @@
 // Generated from spec/notificationDispatch.md via Vibestack and VibeLang. Run pnpm run spec:sync.
 import * as M from "./notificationDispatch.js";
-import * as adapter_runtime from "./machine.js";
+import * as adapter_runtime from "./_machine.js";
 /** Story: Get a pending inbox update only while it is relevant / Re-read the planned items before recording a digest (spec/notificationDispatch.md) @throws {never} */
 export const initial = M.initial;
 /** Every `always` rule at once. Holds initially and after every transition. @throws {never} */
@@ -119,6 +119,31 @@ function snapshot_copy_notificationDispatch(value, seen) {
 export function snapshot_in_notificationDispatch(value) {
     if (value === null || typeof value !== "object" || snapshot_frozen_notificationDispatch.has(value))
         return value;
+    if (!Array.isArray(value)) {
+        const keys = Object.keys(value);
+        let flat = true;
+        for (let i = 0; i < keys.length; i++) {
+            const item = value[keys[i]];
+            if (item !== null && typeof item === "object" && !snapshot_frozen_notificationDispatch.has(item)) {
+                flat = false;
+                break;
+            }
+        }
+        if (flat) {
+            const copy = {};
+            for (let i = 0; i < keys.length; i++) {
+                const key = keys[i];
+                const item = value[key];
+                if (key === "__proto__")
+                    Object.defineProperty(copy, key, { value: item, enumerable: true, configurable: true, writable: true });
+                else
+                    copy[key] = item;
+            }
+            Object.freeze(copy);
+            snapshot_frozen_notificationDispatch.add(copy);
+            return copy;
+        }
+    }
     return snapshot_copy_notificationDispatch(value, new WeakMap());
 }
 /** @throws {never} */

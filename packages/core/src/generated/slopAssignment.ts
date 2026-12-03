@@ -161,7 +161,7 @@ export function slopScammerContactCounts(revealed: boolean, realRecipient: boole
 //@ pure
 export function slopScammerMedianReachTwice(orderedReach: number[]): number {
   const local_1 = orderedReach.length;
-  return local_1 === 0 ? 0 : exact_slopAssignment((0 <= quotient_slopAssignment(exact_slopAssignment(local_1 - 1), 2) && quotient_slopAssignment(exact_slopAssignment(local_1 - 1), 2) < orderedReach.length ? orderedReach[quotient_slopAssignment(exact_slopAssignment(local_1 - 1), 2)] : 0) + (0 <= quotient_slopAssignment(local_1, 2) && quotient_slopAssignment(local_1, 2) < orderedReach.length ? orderedReach[quotient_slopAssignment(local_1, 2)] : 0));
+  return local_1 === 0 ? 0 : exact_slopAssignment(nthOr0_slopAssignment(orderedReach, quotient_slopAssignment(exact_slopAssignment(local_1 - 1), 2), 0) + nthOr0_slopAssignment(orderedReach, quotient_slopAssignment(local_1, 2), 0));
 }
 
 /** Story: Measure how many Slop members scammers reach / An even cohort averages its two middle reach counts (spec/slopAssignment.md) */
@@ -248,6 +248,12 @@ export function lookup0_slopAssignment(m: Record<string, boolean>, k: string, ot
 export function lookup1_slopAssignment(m: Record<string, number>, k: string, otherwise: number): number {
   const key = "$" + k;
   return key in m ? m[key] : otherwise;
+}
+
+/** The element at index `i`, or `otherwise` if outside the list. */
+//@ pure
+export function nthOr0_slopAssignment(xs: number[], i: number, otherwise: number): number {
+  return 0 <= i && i < xs.length ? xs[i] : otherwise;
 }
 
 /** An integer result, which must be exact: past 2^53 a number is rounded, where Quint's and the proof's integers are not. */
