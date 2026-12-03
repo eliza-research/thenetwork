@@ -2775,7 +2775,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     // Declined and their requests gone first, so closing their opportunities messages and logs nothing about them.
     this.declinedIds.add(id);
     this.venues.forgetMember(id);
-    this.meetups.removeMember(id);
+    this.meetups.forgetMembers(new Set([id]));
     for (let i = this.requests.length - 1; i >= 0; i--) if (this.requests[i]!.memberId === id) this.requests.splice(i, 1);
     this.dropMember(id, "declined");
     for (const [oppId, source] of this.gatheringRepeatSources) if (source.members.includes(id)) this.gatheringRepeatSources.delete(oppId);
@@ -11829,6 +11829,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     this.relayDesk.importState(st.relay, false);
     this.venues.importState(st.venues);
     this.meetups.importState(st.meetups, false);
+    this.meetups.forgetMembers(this.declinedIds);
     this.flagged = new Map((st.flagged ?? []).filter(([key, flag]) => typeof key === "string" && typeof flag?.at === "number" && typeof flag.reason === "string"));
     this.teenStop = parseTeenStop(st);
     this.planWorldCache = undefined;

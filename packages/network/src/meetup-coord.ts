@@ -977,6 +977,13 @@ export class MeetupCoordinator {
     }
   }
 
+  forgetMembers(memberIds: ReadonlySet<MemberId>): void {
+    if (memberIds.size === 0) return;
+    for (const [id, meetup] of this.meetups) {
+      if (meetup.participants.some(memberId => memberIds.has(memberId))) this.meetups.delete(id);
+    }
+  }
+
   exportState(clone = true): MeetupCoordState {
     const state: MeetupCoordState = { meetups: [...this.meetups.values()] };
     return clone ? (JSON.parse(JSON.stringify(state)) as MeetupCoordState) : state;
