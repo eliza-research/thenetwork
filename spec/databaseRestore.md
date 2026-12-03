@@ -170,18 +170,38 @@ pure def lawNoConnectorSchemaNoWait(openForgetItem: bool, connectorHooks: bool):
 
 ### The backend runs the queued replay at start, and each item by one runner until it holds
 
-New rule (F24, after review): a runner takes an item only when it is not done and no other runner holds an unexpired claim on it. An item is done when its change was applied or was already in place. An item that cannot run yet (the phone is on hold, the person has no phone, or the account path refused it) stays open: the start logs an alert, and each later start or staff replay retries it. Before this rule the queue ran only on a staff call, two calls could run one item twice, and a skipped item was marked done for good.
+Rule (F24): a runner takes an item only when it is open, no runner holds an unexpired claim on it, and no earlier item for that person is open. For each person, replay erasure, app leave, STOP, and ban in that order. Replay items of the same kind in queue order. An open item can delay later items for that person across apps. It leaves items for other people eligible. Only the runner that still holds the exact claim for an open item can save its result.
+
+An item is done when its change was applied or was already in place. A phone on hold, a missing phone, or a refusal by the account path leaves the item open for a later start or staff replay. When an operation throws an unexpected error, release its claim and keep the error outcome until the item is done. A later refusal cannot replace that error outcome. The runner still tries independent items.
+
+Before it reports ready, the backend audits the replay and reports the items that stay open. An open unexpected error or an active claim blocks readiness. Other open refusals can stay for a later retry while the backend starts. Before this rule the queue ran only on a staff call, two calls could run one item twice, and a skipped item was marked done for good.
 
 ```quint
-type ReplayOutcome = ReplayApplied | ReplayAlreadyApplied | ReplayTargetHeld | ReplayTargetWithoutPhone | ReplayRefused
+type ReplayOutcome = ReplayApplied | ReplayAlreadyApplied | ReplayTargetHeld | ReplayTargetWithoutPhone | ReplayRefused | ReplayOperationFailed
 
-pure def replayClaims(done: bool, claimedByOther: bool): bool = not(done) and not(claimedByOther)
+pure val replayKindOrder: List[str] = List("erase", "leave", "stop", "ban")
+pure val replayOperationFailureOutcome = "refused:operation_failed"
+
+pure def replayClaims(done: bool, activeClaim: bool, earlierOpen: bool): bool =
+  not(done) and not(activeClaim) and not(earlierOpen)
+pure def replayCanRecordResult(done: bool, exactClaim: bool): bool = not(done) and exactClaim
 pure def replayItemDone(result: ReplayOutcome): bool = result == ReplayApplied or result == ReplayAlreadyApplied
+pure def replayKeepsOperationFailure(previous: str, result: ReplayOutcome): bool =
+  previous == replayOperationFailureOutcome and not(replayItemDone(result))
+pure def replayReadyAfterBatch(unexpectedOpen: bool, activeClaim: bool): bool = not(unexpectedOpen or activeClaim)
 
-pure def lawOneRunnerPerItem(done: bool): bool = not(replayClaims(done, true))
-pure def lawDoneItemRunsOnce(claimedByOther: bool): bool = not(replayClaims(true, claimedByOther))
+pure def lawOneRunnerPerItem(done: bool, earlierOpen: bool): bool = not(replayClaims(done, true, earlierOpen))
+pure def lawDoneItemRunsOnce(activeClaim: bool, earlierOpen: bool): bool = not(replayClaims(true, activeClaim, earlierOpen))
+pure def lawAnEarlierOpenItemPreventsClaim(done: bool, activeClaim: bool): bool = not(replayClaims(done, activeClaim, true))
+pure def lawOldClaimCannotRecord(done: bool): bool = not(replayCanRecordResult(done, false))
 pure def lawSkippedItemStaysOpen(result: ReplayOutcome): bool =
-  (result == ReplayTargetHeld or result == ReplayTargetWithoutPhone or result == ReplayRefused) implies not(replayItemDone(result))
+  (result == ReplayTargetHeld or result == ReplayTargetWithoutPhone or result == ReplayRefused or result == ReplayOperationFailed) implies not(replayItemDone(result))
+pure def lawFailureStaysUntilDone(result: ReplayOutcome): bool =
+  replayKeepsOperationFailure(replayOperationFailureOutcome, result) == not(replayItemDone(result))
+pure def lawAnOpenFailureBlocksReadiness(activeClaim: bool): bool = not(replayReadyAfterBatch(true, activeClaim))
+pure def lawAnActiveClaimBlocksReadiness(unexpectedOpen: bool): bool = not(replayReadyAfterBatch(unexpectedOpen, true))
+pure def lawOrdinaryOpenRefusalsCanStart(result: ReplayOutcome): bool =
+  (result == ReplayTargetHeld or result == ReplayTargetWithoutPhone or result == ReplayRefused) implies replayReadyAfterBatch(false, false)
 ```
 
 ## Story: Do not send a text again after a restore

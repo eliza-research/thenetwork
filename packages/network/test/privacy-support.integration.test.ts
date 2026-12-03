@@ -403,7 +403,7 @@ describe.skipIf(!pgAvailable)("support export and erasure, and the privacy repla
       });
       const audit = await restored.audit.list({ actions: ["privacy_replay"], limit: 10 });
       expect(audit).toContainEqual(expect.objectContaining({
-        actor: "system:restore-replay", ok: false, detail: expect.objectContaining({ phase: "result", open: 2, blocking: 1 }),
+        actor: "system:restore-replay", ok: false, detail: expect.objectContaining({ phase: "result", open: 2, blocking: true }),
       }));
 
       await sql`update platform.phone_identities set hold = 'recycled_number' where e164 = ${erasing}`;
