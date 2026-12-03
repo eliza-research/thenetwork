@@ -93,7 +93,7 @@ export function buildMeetupIcs(input: MeetupIcsInput): string {
   const leaks = checkMeetupIcsLeaks(input);
   if (leaks.length) throw new MeetupIcsLeakError(leaks);
   const startMs = Math.floor(input.startMs);
-  const endMs = input.endMs !== undefined && input.endMs > startMs
+  const endMs = input.endMs !== undefined && Number.isFinite(input.endMs) && input.endMs > startMs
     ? Math.floor(input.endMs)
     : startMs + CALENDAR_DEFAULT_DURATION_MS;
   const dtstampMs = Math.floor(input.dtstampMs);
@@ -130,8 +130,10 @@ export function isOwnCalendarIcsUrl(url: string, domain: string): boolean {
     return false;
   }
   if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return false;
+  if (parsed.username || parsed.password) return false;
   const host = parsed.hostname.toLowerCase();
-  const expected = domain.toLowerCase();
+  const expected = domain.trim().replace(/^\.+|\.+$/g, "").toLowerCase();
+  if (!expected) return false;
   if (host !== expected && !host.endsWith(`.${expected}`)) return false;
   if (parsed.search || parsed.hash) return false;
   return /^\/cal\/[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.ics$/.test(parsed.pathname);
