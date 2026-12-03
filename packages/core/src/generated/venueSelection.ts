@@ -222,12 +222,12 @@ export function fixedVenueHoliday(year: number, month: number, day: number): boo
 
 /** Story: Maintain catalog freshness, closure quarantine, and deterministic venue scores / Verify live opening status after 24 hours on weekdays or 6 hours on weekends and holidays (spec/venueSelection.md) */
 //@ pure
-export function venueShortFreshnessDay(date: VenueCalendarDay): boolean {
+export function venueShortFreshnessDay(date: VenueCalendarDay, federalCalendarApplies: boolean): boolean {
   const local_0 = date.weekday === 0 && ((date.month === 1 && date.day >= 15 && date.day <= 21) || (date.month === 2 && date.day >= 15 && date.day <= 21) || (date.month === 5 && date.day >= 25) || (date.month === 9 && date.day <= 7) || (date.month === 10 && date.day >= 8 && date.day <= 14));
   const local_1 = date.weekday === 3 && date.month === 11 && date.day >= 22 && date.day <= 28;
   const local_2 = date.weekday === 4 && (fixedVenueHoliday(date.year, date.month, exact_venueSelection(date.day + 1)) || (date.month === 12 && date.day === 31));
   const local_3 = date.weekday === 0 && fixedVenueHoliday(date.year, date.month, exact_venueSelection(date.day - 1));
-  return date.weekday >= 5 || fixedVenueHoliday(date.year, date.month, date.day) || local_0 || local_1 || local_2 || local_3;
+  return date.weekday >= 5 || (federalCalendarApplies && (fixedVenueHoliday(date.year, date.month, date.day) || local_0 || local_1 || local_2 || local_3));
 }
 
 /** Story: Maintain catalog freshness, closure quarantine, and deterministic venue scores / Verify live opening status after 24 hours on weekdays or 6 hours on weekends and holidays (spec/venueSelection.md) */

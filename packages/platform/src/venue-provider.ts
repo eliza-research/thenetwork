@@ -1,18 +1,18 @@
 import type { SQL } from "../../core/src/runtime/postgres.ts";
 import { km } from "../../core/src/geo.ts";
 import {
-  CITY_TZ,
-  cityTimezone,
   DAY,
   HOUR,
   MINUTE,
   defaultLocalSufficiencyThreshold,
   findNeighborhood,
   getCity,
+  isCity,
   localParts,
   needsPreRecommendOpenCheck,
   rankVenuesForMatch,
   shouldFetchExternalVenues,
+  timeZoneOf,
   venueOpenCheckFreshHours,
   venueShortFreshnessDay,
   type AppId,
@@ -774,9 +774,10 @@ export class CompositeVenueProvider {
       requireCurrentHours?: boolean; signal?: AbortSignal } = {},
   ): Promise<VerifyOpenResult> {
     const nowMs = this.resolveNow(opts.nowMs);
-    const tz = getCity(venue.city)?.tz ?? cityTimezone(venue.city) ?? "America/New_York";
     const refMs = opts.startMs ?? nowMs;
-    const isWeekendOrHoliday = opts.isWeekendOrHoliday ?? venueShortFreshnessDay(localParts(refMs, tz));
+    const city = venue.city.trim().toLowerCase();
+    const isWeekendOrHoliday = opts.isWeekendOrHoliday
+      ?? venueShortFreshnessDay(localParts(refMs, timeZoneOf(city)), isCity(city));
     const ageHours = Math.floor((nowMs - venue.lastVerifiedAt) / (60 * MINUTE));
 
     if (!opts.requireCurrentHours && !needsPreRecommendOpenCheck(ageHours, isWeekendOrHoliday)) {
@@ -834,8 +835,9 @@ export class CompositeVenueProvider {
     const verifyCap = Math.max(0, opts.maxVerifyCalls ?? this.maxVerifyCalls);
     const discovery = await this.findAndRankVenues(request, nowMs, { ...opts, allowExternalSearch: !opts.requireFresh });
     const candidates = opts.requireFresh ? discovery.candidates.filter(candidate => hasFirstPartyVenueMetadata(candidate.venue)) : discovery.candidates;
-    const tz = getCity(request.city)?.tz ?? cityTimezone(request.city) ?? "America/New_York";
-    const isWeekendOrHoliday = request.isWeekendOrHoliday ?? venueShortFreshnessDay(localParts(request.startMs, tz));
+    const city = request.city.trim().toLowerCase();
+    const isWeekendOrHoliday = request.isWeekendOrHoliday
+      ?? venueShortFreshnessDay(localParts(request.startMs, timeZoneOf(city)), isCity(city));
 
     let externalVerifyCalls = 0;
     const quarantinedIds: string[] = [];

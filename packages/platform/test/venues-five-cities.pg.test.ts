@@ -747,6 +747,20 @@ describe.skipIf(!pgAvailable)("5-city venues, sufficiency cutoff, open checks, f
     }
   }, T);
 
+  test("provider freshness uses the venue city at the same instant and preserves weekdays outside the launch calendar", async () => {
+    const anchor = ALL_SEED_VENUES.find(venue => venue.id === "sf-sightglass-soma");
+    if (!anchor) throw new Error("Missing San Francisco venue fixture");
+    const startMs = Date.UTC(2026, 10, 26, 6);
+    const nowMs = startMs - MINUTE;
+    for (const [city, expectedCalls] of [["sf", 0], ["nyc", 1], ["london", 0]] as const) {
+      const venue = { ...anchor, city, lastVerifiedAt: nowMs - 8 * HOUR };
+      const provider = new SimulatedVenueProvider({ closedStatuses: { [venue.id]: "unknown" } });
+      const composite = new CompositeVenueProvider({ pool: sql, providers: [provider] });
+      const checked = await composite.verifyVenueOpenBeforeRecommend(venue, { startMs, nowMs });
+      expect(checked.providerCallsMade, city).toBe(expectedCalls);
+    }
+  }, T);
+
   test("maxVerifyCalls cap (default 5) and unknown-status cooldown bound external verification calls", async () => {
     await seedCuratedVenues(sql);
     const nowMs = SAT_15_SF;

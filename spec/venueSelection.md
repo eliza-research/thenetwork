@@ -339,13 +339,13 @@ pure def lawNoExternalSearchWhenSufficient(localQualifiedCount: int): bool =
 
 ### Verify live opening status after 24 hours on weekdays or 6 hours on weekends and holidays
 
-Require a pre-recommendation open check whenever the freshness age is negative or reaches the window limit. Classify the requested start in the venue's local time. For the launch cities, weekends and the recurring nationwide U.S. federal holidays use the six-hour window. A fixed holiday on Saturday also counts on Friday. A fixed holiday on Sunday also counts on Monday. [U.S. federal holiday calendar](https://www.opm.gov/policy-data-oversight/pay-leave/federal-holidays/)
+Require a pre-recommendation open check whenever the freshness age is negative or reaches the window limit. Classify the requested start in the venue's local time. For the launch cities, weekends and the recurring nationwide U.S. federal holidays use the six-hour window. A fixed holiday on Saturday also counts on Friday. A fixed holiday on Sunday also counts on Monday. Honor an explicit weekend or holiday flag. [U.S. federal holiday calendar](https://www.opm.gov/policy-data-oversight/pay-leave/federal-holidays/)
 
 Send a Google Place ID only to Google Places and a Yelp business ID only to Yelp. A provider with no ID for the venue uses no request from the open-check budget.
 
 Use current coordinates and observed hours for provider recommendations. Discovery must preserve an existing quarantine. A later closure for the same provider ID can supersede an earlier open check. An open check cannot restore a quarantined venue.
 
-Live search keeps only provider IDs in the search cache. Use provider hours in the current check. Store the result for the requested start, mode, and required opening buffer. The result applies only while the catalog has the same open venue and provider IDs. Keep the catalog's first-party venue fields. Purge expired search and open-check cache entries on the normal retention pass.
+Live search keeps only provider IDs in the search cache. Use provider hours in the current check. Store the result for the requested start, mode, and required opening buffer. The result applies only while the catalog has the same open venue and provider IDs. Keep the catalog's first-party venue fields. Accept a stored observation only while its age satisfies the current freshness window. Purge expired search and open-check cache entries on the normal retention pass.
 
 ```quint
 type VenueCalendarDay = { year: int, month: int, day: int, weekday: int }
@@ -357,7 +357,7 @@ pure def fixedVenueHoliday(year: int, month: int, day: int): bool =
   or (month == 11 and day == 11)
   or (month == 12 and day == 25)
 
-pure def venueShortFreshnessDay(date: VenueCalendarDay): bool =
+pure def venueShortFreshnessDay(date: VenueCalendarDay, federalCalendarApplies: bool): bool =
   val mondayHoliday = date.weekday == 0 and (
     (date.month == 1 and date.day >= 15 and date.day <= 21)
     or (date.month == 2 and date.day >= 15 and date.day <= 21)
@@ -370,8 +370,8 @@ pure def venueShortFreshnessDay(date: VenueCalendarDay): bool =
     fixedVenueHoliday(date.year, date.month, date.day + 1) or (date.month == 12 and date.day == 31)
   )
   val observesSunday = date.weekday == 0 and fixedVenueHoliday(date.year, date.month, date.day - 1)
-  date.weekday >= 5 or fixedVenueHoliday(date.year, date.month, date.day)
-    or mondayHoliday or thanksgiving or observesSaturday or observesSunday
+  date.weekday >= 5 or (federalCalendarApplies and (fixedVenueHoliday(date.year, date.month, date.day)
+    or mondayHoliday or thanksgiving or observesSaturday or observesSunday))
 
 pure def venueOpenCheckFreshHours(isWeekendOrHoliday: bool): int =
   if (isWeekendOrHoliday) 6 else 24

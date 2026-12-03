@@ -3,11 +3,12 @@ import { SQL } from "../../core/src/runtime/postgres.ts";
 import {
   ALL_SEED_VENUES,
   applyVenueFeedback,
-  cityTimezone,
   groupVenueRubricScore,
   HOUR,
+  isCity,
   localParts,
   MINUTE,
+  timeZoneOf,
   venueOpenCheckFreshHours,
   venueShortFreshnessDay,
   type AppId,
@@ -677,8 +678,9 @@ function venueOpenCheckKey(venue: VenueRecord, request: VenueRankRequest): strin
 
 export async function readVenueOpenChecks(pool: SQL, venues: readonly VenueRecord[], request: VenueRankRequest, nowMs: number): Promise<Set<string>> {
   if (!venues.length) return new Set();
-  const tz = cityTimezone(request.city) ?? "America/New_York";
-  const isWeekendOrHoliday = request.isWeekendOrHoliday ?? venueShortFreshnessDay(localParts(request.startMs, tz));
+  const city = request.city.trim().toLowerCase();
+  const isWeekendOrHoliday = request.isWeekendOrHoliday
+    ?? venueShortFreshnessDay(localParts(request.startMs, timeZoneOf(city)), isCity(city));
   const oldestAllowed = nowMs - venueOpenCheckFreshHours(isWeekendOrHoliday) * HOUR;
   const expected = venues.map(venue => {
     const { googlePlaceId, yelpId } = venueProviderIds(venue);

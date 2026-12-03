@@ -60,6 +60,7 @@ import { chooseWorkIntroChannel } from "./generated/workIntroChannel.ts";
 import {
   DOMAIN_TO_APP,
   isBusinessDomain,
+  isCity,
   isDatingDomain,
   isDomainId,
   isFriendshipDomain,
@@ -436,7 +437,7 @@ export function rankVenuesForMatch(
   const startParts = localParts(request.startMs, tz);
   const isNight = startParts.hour >= 19 || startParts.hour < 5;
   const isAfterDark = startParts.hour >= 19 || startParts.hour < 7;
-  const isWeekendOrHoliday = request.isWeekendOrHoliday ?? venueShortFreshnessDay(startParts);
+  const isWeekendOrHoliday = request.isWeekendOrHoliday ?? venueShortFreshnessDay(startParts, isCity(cityKey));
   const badWeatherOrAfterDark = request.badWeatherOrAfterDark ?? isAfterDark;
   const effectiveScope = request.domain ?? request.app;
   const isProfessional = request.mode === "professional" || (effectiveScope !== undefined && isBusinessDomain(effectiveScope));
