@@ -1819,12 +1819,12 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
       role: "creator", city: "nyc", lowestAge: 30,
     });
     const fiatStore = await fixtureFiatStore(worker.id);
-    const dispatch = vi.fn<FiatPayoutTransport["dispatch"]>(async claim => ({
+    const dispatch = vi.fn<FiatPayoutTransport["dispatch"]>(claim => Promise.resolve({
       kind: "no_effect", claim, externalRef: `tr_local_disclosure_${claim.taskId}`,
     }));
     const engine = new CrowdsourcingEngine({
       store: fiatStore, clock, env: { MARKETING_LIVE_BILLING: "1" },
-      fiatPayoutTransport: { dispatch, lookup: async () => ({ kind: "unknown" }) },
+      fiatPayoutTransport: { dispatch, lookup: () => Promise.resolve({ kind: "unknown" }) },
     });
     const createTask = () => fiatStore.createTask({
       campaignId: campaign.id, tier: 4, taskKind: "creator_video", city: "nyc", status: "hired",
