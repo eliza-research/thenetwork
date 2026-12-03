@@ -507,12 +507,15 @@ export class AntiFraudEngine {
       }
     }
 
+    let tripleFtcFailed = false;
     if (input.requireTripleFtc && input.tripleFtc) {
       const ftcCheck = evaluateTripleFtc(input.tripleFtc);
       if (!ftcCheck.passed) {
+        tripleFtcFailed = true;
         reasons.push(...ftcCheck.missingSignals);
       }
     } else if (input.requireTripleFtc && !input.tripleFtc) {
+      tripleFtcFailed = true;
       reasons.push("missing_triple_ftc_check");
     }
 
@@ -552,6 +555,7 @@ export class AntiFraudEngine {
       status = "rejected";
     } else if (
       clusterQuarantined ||
+      tripleFtcFailed ||
       reasons.some((r) => r.startsWith("qr_conversion_anomaly") || r.startsWith("w9_required") || r.includes("ftc"))
     ) {
       status = "quarantined";
