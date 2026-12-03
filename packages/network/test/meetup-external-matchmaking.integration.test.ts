@@ -2069,7 +2069,7 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
     await seedCity(sql, "nyc");
     const clock = new SimClock(WED_14_NYC);
     const svc = makeService(clock, "p0-p1-regressions", {
-      networks: [{ id: "friends:nyc" }, { id: "peon:nyc" }],
+      networks: [{ id: "friends:nyc" }, { id: "peon:nyc" }, { id: "ntwrk:nyc" }],
       env: { PLATFORM_ENV: "dev", NETWORK_EXTERNAL_EVENTS: "1" },
     });
     await svc.start();
@@ -2261,11 +2261,51 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
       meet_url: "https://meet.ntwrk.party/room/persist-1",
     }]);
 
-    // Forget removes network.work_intros cleanly
     await peonRt.unitOfWork(() => {
       peonRt.unit.forget.add("m-wi-cand");
     });
     const afterForgetWi = await peonRt.scoped(tx => tx`select * from network.work_intros where app_id = 'peon' and opportunity_id = ${wiOppId}`);
     expect(afterForgetWi).toHaveLength(0);
+
+    await sql`
+      insert into network.members (app_id, id, name, home_city, account_status, age)
+      values
+        ('friends', 'm-friends-forget', 'Friends Member', 'nyc', 'active', 29),
+        ('ntwrk', 'm-ntwrk-forget', 'Ntwrk Member', 'nyc', 'active', 29)
+      on conflict (app_id, id) do update set account_status = 'active', age = excluded.age
+    `;
+    const friendsTicketId = "tkt-friends-forget-1";
+    const upsertFriendsTicket = await svc.meetup.upsertSourcingTicket("slop", {
+      id: friendsTicketId,
+      appId: "friends",
+      city: "nyc",
+      memberId: "m-friends-forget",
+      assignedPersonaId: "nyc-f",
+      state: "member_sparse",
+      nowMs: clock.now(),
+    });
+    expect(upsertFriendsTicket).toEqual({ ok: true, id: friendsTicketId });
+    const beforeFriendsForget = await sql.begin(async tx => {
+      await tx`select set_config('app.current_app', 'slop', true), set_config('app.app_id', 'slop', true)`;
+      return tx<{ id: string }[]>`select id from platform.external_sourcing_tickets where id = ${friendsTicketId}`;
+    });
+    expect(beforeFriendsForget).toHaveLength(1);
+    await friendsRt.unitOfWork(() => {
+      friendsRt.unit.forget.add("m-friends-forget");
+    });
+    const afterFriendsForget = await sql.begin(async tx => {
+      await tx`select set_config('app.current_app', 'slop', true), set_config('app.app_id', 'slop', true)`;
+      return tx<{ id: string }[]>`select id from platform.external_sourcing_tickets where id = ${friendsTicketId}`;
+    });
+    expect(afterFriendsForget).toHaveLength(0);
+
+    const ntwrkRt = svc.runtimes.get("ntwrk:nyc")!;
+    await ntwrkRt.unitOfWork(() => {
+      ntwrkRt.unit.forget.add("m-ntwrk-forget");
+    });
+    const afterNtwrkForget = await ntwrkRt.scoped(tx => tx<{ id: string; account_status: string; name: string | null }[]>`
+      select id, account_status, name from network.members where app_id = 'ntwrk' and id = 'm-ntwrk-forget'
+    `);
+    expect(afterNtwrkForget).toEqual([{ id: "m-ntwrk-forget", account_status: "removed", name: null }]);
   }, T);
 });

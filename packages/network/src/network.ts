@@ -23,7 +23,7 @@
 import {
   ADULT_AGE, ALCOHOL_CENTRIC_CATEGORIES, ALL_SEED_VENUES, canBeMatched, canJoin, checkExternalEventT24Quorum, checkPublishExternalEvent,
   CITY_TZ, cityTimezone, computeFollowupTimestamp, DAY, directAgreementIdiom, evaluateArrivalRelaySafe, evaluateBackupPivotV2, evaluateContactExternalProspect, evaluateDensityTier,
-  evaluateExternalSourcingTrigger, evaluateFollowupSend, evaluateVenueQuarantine, evaluateVenueRedLines, extractMemberRedLines, fromLocal, HOUR, isBusinessDomain, isCity, isDatingDomain, isFriendshipDomain, isLaunchCity, isMinor,
+  evaluateExternalSourcingTrigger, evaluateFollowupSend, evaluateVenueQuarantine, evaluateVenueRedLines, extractMemberRedLines, fromLocal, HOUR, isBusinessDomain, isCity, isDatingDomain, isDevLoopbackUrl, isFriendshipDomain, isLaunchCity, isLoopbackHostname, isMinor,
   isNameOnlyVenueListing, isOwnCalendarIcsUrl, isVenueAlcoholCentric, isVenueAllAges, isVenueOpenAt, localParts, LeakGuard, MINUTE, pickPrimaryAndBackupVenue, proposeTopOne, quoteStillOpen, rejectAndPivot, rerankTopVenuesWithLLM,
   seedVenuesForCity, selectWorkIntroChannel, TAG_BY_ID, timeZoneOf, UNDER_MIN_AGE_DECLINE, validAge, venueHardEligible,
   type Category, type City, type CityId, type ContactExternalProspectInput, type DensityTier, type ExternalEventDraft, type ExternalQuorumDecision, type Facet, type Intent,
@@ -229,6 +229,19 @@ function safetyReplyConsent(text: string) {
   const normalized = safetyName(text);
   const complete = COMPLETE_SAFETY_CONTROL.test(normalized) || ACK_ONLY.test(normalized) || directAgreementIdiom(text);
   return complete ? consentOf(text).answer : "unclear";
+}
+
+export function isValidWorkVideoLink(raw: string): boolean {
+  if (!raw || /\s/.test(raw)) return false;
+  let parsed: URL;
+  try {
+    parsed = new URL(raw);
+  } catch {
+    return false;
+  }
+  if (parsed.username || parsed.password) return false;
+  if (isLoopbackHostname(parsed.hostname)) return isDevLoopbackUrl(raw);
+  return parsed.protocol === "https:";
 }
 
 function isSafetyAttributionQualifier(text: string): boolean {
@@ -6400,7 +6413,7 @@ export class ConsentNetwork implements NetworkUnderTest {
           title: introSubject,
         });
         const cleanUrl = created?.url?.trim();
-        if (cleanUrl && /^https?:\/\//i.test(cleanUrl)) {
+        if (cleanUrl && isValidWorkVideoLink(cleanUrl)) {
           videoUrl = cleanUrl;
         } else {
           channel = "RelayShare";
@@ -10713,7 +10726,7 @@ export class ConsentNetwork implements NetworkUnderTest {
         && value.includes(o.calendarLink) && !out.includes(o.calendarLink)) {
         out.push(o.calendarLink);
       }
-      if (kind === "reveal" && o.workVideoLink && /^https?:\/\//i.test(o.workVideoLink)
+      if (kind === "reveal" && o.workVideoLink && isValidWorkVideoLink(o.workVideoLink)
         && value.includes(o.workVideoLink) && !out.includes(o.workVideoLink)) {
         out.push(o.workVideoLink);
       }

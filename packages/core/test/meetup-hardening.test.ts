@@ -24,6 +24,7 @@ import {
   effectivePersonaOutboundCap,
   estimateTravelMinutes,
   evaluateContactExternalProspect,
+  executeExternalEventRequest,
   findLeaks,
   findNeighborhood,
   fromLocal,
@@ -896,9 +897,35 @@ describe("Pass 2 Core Meetup Hardening", () => {
     expect(evaluateContactExternalProspect({ ...baseContact, cacheAgeDays: 14 })).toBe(true);
     expect(evaluateContactExternalProspect({ ...baseContact, cacheAgeDays: 15 })).toBe(false);
 
-    // noShowDecision: when tick skips from T+10m to T+20m before ping_late was sent, ping_late runs first
     expect(noShowDecision(20, true, false, false, false)).toBe("ping_late");
     expect(noShowDecision(20, true, false, true, false)).toBe("notify_waiting");
     expect(noShowDecision(20, true, false, true, true)).toBe("none");
+  });
+
+  test("executeExternalEventRequest restricts hosts to canonical Luma/Meetup or dev loopback and disables redirects", async () => {
+    const redirects: Array<RequestRedirect | undefined> = [];
+    const fetchImpl: typeof fetch = async (_input, init) => {
+      redirects.push(init?.redirect);
+      return new Response("{}", { status: 200 });
+    };
+    for (const url of [
+      "https://169.254.169.254/latest/meta-data/",
+      "https://10.0.0.1/v1/events/create",
+      "https://evil.example/v1/events/create",
+      "http://127.0.0.1:45555/v1/events/create",
+    ]) {
+      const res = await executeExternalEventRequest(
+        { url, method: "POST", headers: {}, body: {} },
+        { fetchImpl, env: { PLATFORM_ENV: "production" } },
+      );
+      expect(res).toEqual({ ok: false, status: 0, reason: "invalid_request_url" });
+    }
+    expect(redirects).toEqual([]);
+    const ok = await executeExternalEventRequest(
+      { url: "https://public-api.luma.com/v1/events/create", method: "POST", headers: {}, body: {} },
+      { fetchImpl, env: { PLATFORM_ENV: "production" } },
+    );
+    expect(ok.ok).toBe(true);
+    expect(redirects).toEqual(["error"]);
   });
 });

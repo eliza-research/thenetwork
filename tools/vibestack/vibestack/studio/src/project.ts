@@ -54,12 +54,18 @@ export function specCommand(root: string, args: string[]): [string, string[]] {
 
   const siblingCandidates = BUNDLED
     ? [
+        path.join(TOOLS, "spec.js"),
+        path.join(TOOLS, "spec.ts"),
+        path.join(root, "tools", "vibestack", "vibestack", "spec.ts"),
         path.join(root, "packages", "vibestack", "dist", "spec.js"),
         path.join(root, "packages", "vibestack", "src", "spec.ts"),
         path.resolve(STUDIO_ROOT, "..", "vibestack", "dist", "spec.js"),
         path.resolve(STUDIO_ROOT, "..", "vibestack", "src", "spec.ts"),
       ]
     : [
+        path.join(TOOLS, "spec.ts"),
+        path.join(TOOLS, "spec.js"),
+        path.join(root, "tools", "vibestack", "vibestack", "spec.ts"),
         path.join(root, "packages", "vibestack", "src", "spec.ts"),
         path.join(root, "packages", "vibestack", "dist", "spec.js"),
         path.resolve(STUDIO_ROOT, "..", "vibestack", "src", "spec.ts"),

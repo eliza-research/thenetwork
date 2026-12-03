@@ -17,6 +17,8 @@ async function deferredWaitingNotice() {
   w.net.importState(state);
   w.clock.set(Date.UTC(2026, 9, 6, 13, 22));
   await w.say("a", "I'm here at the front patio");
+  w.clock.set(Date.UTC(2026, 9, 6, 13, 35));
+  await w.net.tick(w.clock.now());
   w.clock.set(Date.UTC(2026, 9, 6, 13, 41));
   await w.net.tick(w.clock.now());
   const deferred = w.net.exportState().deferred.filter(item => item.memberId === "a" && /Still haven't heard back/.test(item.body));

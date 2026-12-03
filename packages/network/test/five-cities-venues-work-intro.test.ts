@@ -23,6 +23,8 @@ import {
 } from "@thenetwork/engine";
 import { extractSlopProfile } from "../../engine/src/packs/slop/extract.ts";
 import { SIM_HOME_ZIPS, ZIPS } from "../../engine/src/packs/slop/zips.ts";
+import { isValidWorkVideoLink } from "../src/network.ts";
+import { fetchMediaCapped } from "../service/photoIntake.ts";
 import {
   MeetupCoordinator,
   VenueManager,
@@ -457,7 +459,7 @@ describe("feedback extraction and follow-up scheduling", () => {
 
 describe("MeetupCoordinator on-site arrival and safety", () => {
   function makeHost(
-    parties: Record<string, { firstName: string; lastName?: string; age?: number; optedOut?: boolean }>,
+    parties: Record<string, { firstName: string; lastName?: string; age?: number; optedOut?: boolean; birthKey?: number; teenReady?: boolean }>,
     backupVenueForPivot?: MeetupCoordHost["backupVenueForPivot"],
   ) {
     const vm = new VenueManager();
@@ -468,7 +470,16 @@ describe("MeetupCoordinator on-site arrival and safety", () => {
       ratesPhotos: false,
       party: (_meetupId, id) => {
         const p = parties[id];
-        return p ? { id, firstName: p.firstName, lastName: p.lastName, age: p.age, optedOut: !!p.optedOut, confirmed: true } : undefined;
+        return p ? {
+          id,
+          firstName: p.firstName,
+          lastName: p.lastName,
+          age: p.age,
+          optedOut: !!p.optedOut,
+          confirmed: true,
+          ...(p.birthKey !== undefined ? { birthKey: p.birthKey } : {}),
+          ...(p.teenReady !== undefined ? { teenReady: p.teenReady } : {}),
+        } : undefined;
       },
       blocked: () => false,
       privateFacts: () => ({ forbidden: [{ text: "SECRET_CANARY", owner: "a" }], canaries: ["SECRET_CANARY"] }),
@@ -480,18 +491,20 @@ describe("MeetupCoordinator on-site arrival and safety", () => {
   }
 
   test.each([
-    { name: "unmarked venue", allAges: undefined, ageMin: 0, isAlcoholCentric: false, catalog: "local", allowed: false },
-    { name: "audited venue", allAges: true, ageMin: 0, isAlcoholCentric: false, catalog: "local", allowed: true },
-    { name: "audited venue at the teen threshold", allAges: true, ageMin: 13, isAlcoholCentric: false, catalog: "local", allowed: true },
-    { name: "adult venue with a conflicting mark", allAges: true, ageMin: 0, isAlcoholCentric: true, catalog: "local", allowed: false },
-    { name: "withdrawn catalog venue", allAges: true, ageMin: 0, isAlcoholCentric: false, catalog: "withdrawn", allowed: false },
-    { name: "current catalog venue", allAges: true, ageMin: 0, isAlcoholCentric: false, catalog: "present", allowed: true },
-  ])("teen meetup closure checks backup eligibility ($name)", ({ allowed, catalog, allAges, ageMin, isAlcoholCentric }) => {
+    { name: "unmarked venue", allAges: undefined, ageMin: 0, isAlcoholCentric: false, catalog: "local", teenReady: true, handled: true, allowed: false },
+    { name: "audited venue", allAges: true, ageMin: 0, isAlcoholCentric: false, catalog: "local", teenReady: true, handled: true, allowed: true },
+    { name: "audited venue at the teen threshold", allAges: true, ageMin: 13, isAlcoholCentric: false, catalog: "local", teenReady: true, handled: true, allowed: true },
+    { name: "adult venue with a conflicting mark", allAges: true, ageMin: 0, isAlcoholCentric: true, catalog: "local", teenReady: true, handled: true, allowed: false },
+    { name: "withdrawn catalog venue", allAges: true, ageMin: 0, isAlcoholCentric: false, catalog: "withdrawn", teenReady: true, handled: true, allowed: false },
+    { name: "current catalog venue", allAges: true, ageMin: 0, isAlcoholCentric: false, catalog: "present", teenReady: true, handled: true, allowed: true },
+    { name: "unready teens rejected", allAges: true, ageMin: 0, isAlcoholCentric: false, catalog: "local", teenReady: false, handled: false, allowed: false },
+  ])("teen meetup closure checks backup eligibility ($name)", ({ allowed, catalog, allAges, ageMin, isAlcoholCentric, teenReady, handled }) => {
     const at = Date.UTC(2026, 9, 8, 19);
     const primary = ALL_SEED_VENUES.find(venue => venue.city === "nyc" && venue.allAges === true)!;
     const backup = { ...primary, id: "fixture-teen-backup", allAges, ageMin, isAlcoholCentric };
     const { vm, sent, coord } = makeHost({
-      a: { firstName: "Ari", age: 16 }, b: { firstName: "Bren", age: 17 },
+      a: { firstName: "Ari", age: 16, ...(teenReady ? { teenReady: true, birthKey: 20100115 } : {}) },
+      b: { firstName: "Bren", age: 17, ...(teenReady ? { teenReady: true, birthKey: 20090115 } : {}) },
     }, catalog === "local" ? undefined : () => catalog === "present" ? backup : undefined);
     if (catalog !== "present") vm.upsertVenue(backup);
     coord.registerMeetup({
@@ -499,7 +512,7 @@ describe("MeetupCoordinator on-site arrival and safety", () => {
       participants: ["a", "b"], primaryVenueId: primary.id, backupVenueId: backup.id,
     });
     const reply = coord.handleInbound("a", "The cafe is closed today.", at);
-    expect(reply.handled).toBe(true);
+    expect(reply.handled).toBe(handled);
     expect(coord.getMeetup("fixture-teen-closure")?.activeVenueId).toBe(allowed ? backup.id : primary.id);
     if (allowed) expect(vm.getVenue(backup.id)).toEqual(backup);
     expect(sent.filter(send => send.kind === "backup_pivot").map(send => send.to)).toEqual(allowed ? ["a", "b"] : []);
@@ -935,5 +948,34 @@ describe("peon work-intro regression (no physical venues or meetings)", () => {
     wAnswered.clock.set(fromLocal(2026, 10, 16, 10, CITY_TZ.nyc));
     await wAnswered.net.tick(wAnswered.clock.now());
     expect(ansOpp.feedbackSent).toBe(true);
+  });
+
+  test("isValidWorkVideoLink and fetchMediaCapped reject SSRF, credentials, non-HTTPS, and whitespace", async () => {
+    expect(isValidWorkVideoLink("https://meet.ntwrk.party/room/123")).toBe(true);
+    expect(isValidWorkVideoLink("http://meet.ntwrk.party/room/123")).toBe(false);
+    expect(isValidWorkVideoLink("https://user:pass@meet.ntwrk.party/room/123")).toBe(false);
+    expect(isValidWorkVideoLink("https://meet.ntwrk.party/room/123 extra")).toBe(false);
+    expect(isValidWorkVideoLink("https://meet.ntwrk.party/room/123\ninjected")).toBe(false);
+    expect(isValidWorkVideoLink("https://127.0.0.1:8080/room/123")).toBe(false);
+
+    let called = 0;
+    const spyFetch: typeof fetch = async () => {
+      called += 1;
+      return new Response(new Uint8Array([1, 2, 3]), { status: 200 });
+    };
+    for (const url of [
+      "https://169.254.169.254/latest/meta-data/",
+      "https://evil.example/photo.jpg",
+      "https://user:pass@media.blooio.com/photo.jpg",
+      "https://media.blooio.com:8443/photo.jpg",
+      "http://127.0.0.1:45555/photo.jpg",
+    ]) {
+      expect(await fetchMediaCapped(url, 1024, { PLATFORM_ENV: "production" }, spyFetch)).toBeUndefined();
+    }
+    expect(called).toBe(0);
+
+    const allowed = await fetchMediaCapped("https://media.blooio.com/photo.jpg", 1024, { PLATFORM_ENV: "production" }, spyFetch);
+    expect(allowed).toEqual(new Uint8Array([1, 2, 3]));
+    expect(called).toBe(1);
   });
 });

@@ -47,7 +47,8 @@ export function deferredNoShowPingKey(meetup: MeetupCoordRecord, memberId: Membe
     || !meetup.arrivedIds.length || !meetup.confirmed.includes(memberId) || meetup.checkedInIds.includes(memberId)
     || evaluateMeetupPhase(nowMs, meetup.startMs, meetup.met) !== "active_arrival") return undefined;
   const arrivedAt = meetup.firstArrivedAtMs ?? meetup.startMs;
-  if (evaluateNoShow(nowMs, arrivedAt, true, false, false, false) !== "ping_late") return undefined;
+  if (evaluateNoShow(nowMs, arrivedAt, true, false, false, false) !== "ping_late"
+    || evaluateNoShow(nowMs, arrivedAt, true, false, true, false) !== "none") return undefined;
   return `${noShowPingDeliveryKey(meetup.meetupId, memberId, revision)}:quiet:${encodeURIComponent(meetup.activeVenueId)}:${arrivedAt}`;
 }
 
@@ -1056,45 +1057,40 @@ export class MeetupCoordinator {
         const missingIds = meetup.confirmed.filter(id => !meetup.checkedInIds.includes(id));
         const partnerCheckedIn = missingIds.length === 0;
         const arrivedAtMs = meetup.firstArrivedAtMs ?? meetup.startMs;
-        for (let step = 0; step < 2; step += 1) {
-          const decision = evaluateNoShow(
-            nowMs,
-            arrivedAtMs,
-            meetup.arrivedIds.length > 0,
-            partnerCheckedIn,
-            meetup.noShowPingSent,
-            meetup.waitingNotified,
-          );
+        const decision = evaluateNoShow(
+          nowMs,
+          arrivedAtMs,
+          meetup.arrivedIds.length > 0,
+          partnerCheckedIn,
+          meetup.noShowPingSent,
+          meetup.waitingNotified,
+        );
 
-          if (decision === "ping_late") {
-            meetup.noShowPingSent = true;
-            for (const id of missingIds) {
-              const rec = this.host.party(meetup.meetupId, id);
-              if (!rec || rec.optedOut || !canBeMatched(rec.age)) continue;
-              if (this.meetupHasPanicFor(meetup, id)) continue;
-              this.host.send(id, noShowPingText, {
-                meetupId: meetup.meetupId,
-                kind: "no_show_ping",
-              });
-            }
-            summary.noShowPings.push(meetup.meetupId);
-          } else if (decision === "notify_waiting") {
-            meetup.waitingNotified = true;
-            for (const id of meetup.arrivedIds) {
-              const rec = this.host.party(meetup.meetupId, id);
-              if (!rec || rec.optedOut || !canBeMatched(rec.age)) continue;
-              if (this.meetupHasPanicFor(meetup, id)) continue;
-              this.host.send(
-                id,
-                "Still haven't heard back from the others. No pressure to keep waiting if you'd rather head out — let me know how it goes.",
-                { meetupId: meetup.meetupId, kind: "waiting_notice" },
-              );
-            }
-            summary.waitingNotices.push(meetup.meetupId);
-            break;
-          } else {
-            break;
+        if (decision === "ping_late") {
+          meetup.noShowPingSent = true;
+          for (const id of missingIds) {
+            const rec = this.host.party(meetup.meetupId, id);
+            if (!rec || rec.optedOut || !canBeMatched(rec.age)) continue;
+            if (this.meetupHasPanicFor(meetup, id)) continue;
+            this.host.send(id, noShowPingText, {
+              meetupId: meetup.meetupId,
+              kind: "no_show_ping",
+            });
           }
+          summary.noShowPings.push(meetup.meetupId);
+        } else if (decision === "notify_waiting") {
+          meetup.waitingNotified = true;
+          for (const id of meetup.arrivedIds) {
+            const rec = this.host.party(meetup.meetupId, id);
+            if (!rec || rec.optedOut || !canBeMatched(rec.age)) continue;
+            if (this.meetupHasPanicFor(meetup, id)) continue;
+            this.host.send(
+              id,
+              "Still haven't heard back from the others. No pressure to keep waiting if you'd rather head out — let me know how it goes.",
+              { meetupId: meetup.meetupId, kind: "waiting_notice" },
+            );
+          }
+          summary.waitingNotices.push(meetup.meetupId);
         }
       }
     }

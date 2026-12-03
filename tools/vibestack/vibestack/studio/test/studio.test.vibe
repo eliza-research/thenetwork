@@ -635,7 +635,7 @@ describe.concurrent("Studio through its server, its files and a browser", () => 
     const external = path.join(outside, "a project")
     const cases: [string, string | undefined, string][] = [
       [repo, undefined, repo], [repo, ".", repo], [repo, "examples/order", example], [repo, example, example],
-      [repo, external, external], [repo, path.relative(repo, external), external], [REPO_ROOT, "packages/studio", STUDIO_ROOT],
+      [repo, external, external], [repo, path.relative(repo, external), external], [REPO_ROOT, "vibestack/studio", STUDIO_ROOT],
     ]
     effect function opensProject([cwd, target, expected]: [string, string | undefined, string]) { try scoped(effect {
       // `spec studio`, as a person starts it: the tools' command, which starts Studio's own program.

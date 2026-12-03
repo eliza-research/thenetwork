@@ -8,7 +8,7 @@ describe("resolveDesireLane keyword matching", () => {
     expect(resolveDesireLane({ objective: "a party for smart people" })).toBe("ideal_friends");
     expect(resolveDesireLane({ objective: "brunch on Sunday" })).toBe("ideal_friends");
     expect(resolveDesireLane({ objective: "skill exchange circle" })).toBe("ideal_friends");
-    expect(resolveDesireLane({ objective: "campaign volunteers" })).toBe("ideal_friends");
+    expect(resolveDesireLane({ objective: "campaign kickoff" })).toBe("ideal_friends");
   });
 
   it("still reads whole keywords and their inflections", () => {
@@ -19,5 +19,6 @@ describe("resolveDesireLane keyword matching", () => {
     expect(resolveDesireLane({ objective: "galleries and museums" })).toBe("bespoke_irl_experience");
     expect(resolveDesireLane({ objective: "fundraising dinner" })).toBe("investors_patrons");
     expect(resolveDesireLane({ objective: "artist designer musician" })).toBe("creative_collab");
+    expect(resolveDesireLane({ objective: "campaign volunteers" })).toBe("community_volunteers");
   });
 });
