@@ -13,6 +13,8 @@ import {
   MARKETING_LOCKDOWN_CASE_ID,
   MARKETING_LOCKDOWN_TESTS,
   MARKETING_PLAYBOOK_INTAKE_TESTS,
+  MARKETING_QUEUE_PRESSURE_CASE_ID,
+  MARKETING_QUEUE_PRESSURE_TEST_NAME,
   MATCHMAKER_ROUTING_CASE_ID,
   MATCHMAKER_ROUTING_TEST,
   TEEN_POLICY_CASE_ID,
@@ -37,6 +39,7 @@ import { hasMarketingBudgetChecks } from "./marketing-budget-receipt.ts";
 import { MARKETING_CACHE_REQUESTS } from "./marketing-cache-receipt.ts";
 import { DEFAULT_BUDGET_USD, DEFAULT_MAX_REQUESTS, redactSensitive } from "./safety.ts";
 import { BACKEND_SHUTDOWN_CASE_ID, stagedBackendShutdownReceipt } from "./staged-backend-shutdown.ts";
+import { stagedMarketingQueuePressureReceipt } from "./staged-marketing-queue-pressure.ts";
 import { isVerifiedStagedOpsMetricsReceipt } from "./staged-ops-metrics.ts";
 import { teenPolicyPromptSha256, verifiedTeenPolicyLiveReceipt } from "./teen-policy-receipt.ts";
 import type {
@@ -592,6 +595,18 @@ export function markManualCase(
     }
     manualNotes = receipt;
   }
+  if (def.id === MARKETING_QUEUE_PRESSURE_CASE_ID) {
+    if (outcome === "pass") {
+      if (!hasMarketingQueuePressureReceipt(state.cases[def.id])) {
+        throw new Error("LT-MKT-10 requires the named local queue pressure receipt.");
+      }
+      const receipt = stagedMarketingQueuePressureReceipt(manualNotes);
+      if (!receipt) throw new Error("LT-MKT-10 requires the redacted staged queue pressure receipt JSON from the checklist.");
+      manualNotes = receipt;
+    } else if (manualNotes) {
+      throw new Error("Record a failed LT-MKT-10 check without notes. Keep private evidence outside the checkpoint.");
+    }
+  }
   if (def.probeKey === "staged_ops_metrics" && outcome === "pass" &&
       (!notes.trim() || !hasStagedOpsMetricsReceipt(state.cases[def.id]))) {
     throw new Error("LT-DEPLOY-05 requires the verified metrics read receipt and collector evidence notes.");
@@ -730,6 +745,15 @@ export function effectiveCheckpointStatus(checkpoint: CaseCheckpoint | undefined
       if (!hasMarketingPlaybookIntakeReceipt(checkpoint)) return "pending";
       if (checkpoint.status === "manual_passed" &&
           !stagedPlaybookIntakeNotes(checkpoint.id, checkpoint.manualNotes ?? "")) return "manual_pending";
+    }
+  }
+  if (checkpoint?.id === MARKETING_QUEUE_PRESSURE_CASE_ID) {
+    if (checkpoint.status === "passed") return "pending";
+    if (checkpoint.status === "manual_pending" || checkpoint.status === "manual_passed") {
+      if (!hasMarketingQueuePressureReceipt(checkpoint)) return "pending";
+      if (checkpoint.status === "manual_passed" && !stagedMarketingQueuePressureReceipt(checkpoint.manualNotes ?? "")) {
+        return "manual_pending";
+      }
     }
   }
   if (checkpoint?.id === OBSERVATORY_COST_CASE_ID &&
@@ -886,6 +910,23 @@ function hasVerifiedMarketingBudgetReceipt(checkpoint: CaseCheckpoint | undefine
   }
 }
 
+function hasMarketingQueuePressureReceipt(checkpoint: CaseCheckpoint | undefined): boolean {
+  if (checkpoint?.probeKey !== "marketing_queue_pressure_acceptance" || !checkpoint.logFile ||
+      checkpoint.memoizedFromCaseId || (checkpoint.status !== "manual_pending" && checkpoint.status !== "manual_passed")) return false;
+  try {
+    const log = readCaseLog(checkpoint.logFile);
+    const verified = log?.details?.verifiedTests;
+    const unverified = log?.details?.unverifiedTests;
+    return log?.id === MARKETING_QUEUE_PRESSURE_CASE_ID && log.probeKey === checkpoint.probeKey &&
+      log.phase === 3 && log.status === "manual_pending" && log.exitCode === 0 &&
+      !log.memoizedFromCaseId && !log.telemetry &&
+      Array.isArray(verified) && verified.length === 1 && verified[0] === MARKETING_QUEUE_PRESSURE_TEST_NAME &&
+      Array.isArray(unverified) && unverified.length === 0;
+  } catch {
+    return false;
+  }
+}
+
 function hasStagedOpsMetricsReceipt(checkpoint: CaseCheckpoint | undefined): boolean {
   if (checkpoint?.probeKey !== "staged_ops_metrics" || !checkpoint.logFile || checkpoint.memoizedFromCaseId ||
       (checkpoint.status !== "manual_pending" && checkpoint.status !== "manual_passed")) return false;
@@ -1011,6 +1052,7 @@ export function selectRunnableCases(
       (def.id === BACKEND_HEALTH_CASE_ID && effective === "manual_pending") ||
       (def.id === MATCHMAKER_ROUTING_CASE_ID && effective === "manual_pending") ||
       (MARKETING_PLAYBOOK_INTAKE_TESTS.has(def.id) && effective === "manual_pending") ||
+      (def.id === MARKETING_QUEUE_PRESSURE_CASE_ID && effective === "manual_pending") ||
       (def.id === MARKETING_CACHE_CASE_ID && existing?.status === "manual_pending" && hasMarketingCacheReceipt(existing)) ||
       (existing?.status === "manual_pending" && hasVerifiedMarketingBudgetReceipt(existing)) ||
       (def.probeKey === "marketing_personas_live" && effective === "manual_pending")) {
