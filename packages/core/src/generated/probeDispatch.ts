@@ -621,23 +621,23 @@ export function step(current: ParticipantProbe, event: Event): ParticipantProbe 
  */
 //@ skip
 export function parseEvent(x: unknown): Event | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    if (typeof x !== "object" || x === null || Array.isArray(x)) return undefined;
+    const raw = x as Record<string, unknown>;
+    const type = Object.hasOwn(raw, "type") ? raw.type : undefined;
+    if (type === "usePriorIntent") { const r0 = Object.hasOwn(raw, "primed") ? raw["primed"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; const r1 = Object.hasOwn(raw, "contacted") ? raw["contacted"] : undefined; const p1 = typeof r1 === "boolean" ? r1 : undefined; if (p1 === undefined) return undefined; const r2 = Object.hasOwn(raw, "needsTimes") ? raw["needsTimes"] : undefined; const p2 = typeof r2 === "boolean" ? r2 : undefined; if (p2 === undefined) return undefined; return { type: "usePriorIntent", primed: p0, contacted: p1, needsTimes: p2 }; }
+    if (type === "openTurn") { const r0 = Object.hasOwn(raw, "first") ? raw["first"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; const r1 = Object.hasOwn(raw, "firstAvailable") ? raw["firstAvailable"] : undefined; const p1 = typeof r1 === "boolean" ? r1 : undefined; if (p1 === undefined) return undefined; return { type: "openTurn", first: p0, firstAvailable: p1 }; }
+    if (type === "recordProbeSent") return { type: "recordProbeSent" };
+    if (type === "markUnavailable") return { type: "markUnavailable" };
+    if (type === "recordReply") { const r0 = Object.hasOwn(raw, "agreed") ? raw["agreed"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "recordReply", agreed: p0 }; }
+    if (type === "offerOtherTimes") { const r0 = Object.hasOwn(raw, "hasFreshTimes") ? raw["hasFreshTimes"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "offerOtherTimes", hasFreshTimes: p0 }; }
+    if (type === "expireProbe") { const r0 = Object.hasOwn(raw, "expired") ? raw["expired"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; const r1 = Object.hasOwn(raw, "timeQuestion") ? raw["timeQuestion"] : undefined; const p1 = typeof r1 === "boolean" ? r1 : undefined; if (p1 === undefined) return undefined; return { type: "expireProbe", expired: p0, timeQuestion: p1 }; }
+    if (type === "changeRoster") { const r0 = Object.hasOwn(raw, "requester") ? raw["requester"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "changeRoster", requester: p0 }; }
+    if (type === "joinRoster") { const r0 = Object.hasOwn(raw, "roster") ? raw["roster"] : undefined; const p0 = typeof r0 === "number" && Number.isSafeInteger(r0) ? r0 + 0 : undefined; if (p0 === undefined) return undefined; return { type: "joinRoster", roster: p0 }; }
+    return undefined;
   } catch {
     return undefined;
   }
-  if (typeof raw !== "object" || raw === null) return undefined;
-  if (raw.type === "usePriorIntent" && typeof raw.primed === "boolean" && typeof raw.contacted === "boolean" && typeof raw.needsTimes === "boolean") return { type: "usePriorIntent", primed: raw.primed, contacted: raw.contacted, needsTimes: raw.needsTimes };
-  if (raw.type === "openTurn" && typeof raw.first === "boolean" && typeof raw.firstAvailable === "boolean") return { type: "openTurn", first: raw.first, firstAvailable: raw.firstAvailable };
-  if (raw.type === "recordProbeSent") return { type: "recordProbeSent" };
-  if (raw.type === "markUnavailable") return { type: "markUnavailable" };
-  if (raw.type === "recordReply" && typeof raw.agreed === "boolean") return { type: "recordReply", agreed: raw.agreed };
-  if (raw.type === "offerOtherTimes" && typeof raw.hasFreshTimes === "boolean") return { type: "offerOtherTimes", hasFreshTimes: raw.hasFreshTimes };
-  if (raw.type === "expireProbe" && typeof raw.expired === "boolean" && typeof raw.timeQuestion === "boolean") return { type: "expireProbe", expired: raw.expired, timeQuestion: raw.timeQuestion };
-  if (raw.type === "changeRoster" && typeof raw.requester === "boolean") return { type: "changeRoster", requester: raw.requester };
-  if (raw.type === "joinRoster" && Number.isSafeInteger(raw.roster)) return { type: "joinRoster", roster: raw.roster };
-  return undefined;
 }
 
 /**
@@ -648,15 +648,12 @@ export function parseEvent(x: unknown): Event | undefined {
  */
 //@ skip
 export function parseState(x: unknown): ParticipantProbe | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    const parsed: ParticipantProbe | undefined = ((v0: unknown): ParticipantProbe | undefined => { if (typeof v0 !== "object" || v0 === null || Array.isArray(v0)) return undefined; const o0 = v0 as Record<string, unknown>; if (Object.keys(o0).length !== 4) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "Queued" || f0_r0 === "AwaitingReply" || f0_r0 === "Available" || f0_r0 === "Unavailable" || f0_r0 === "OutsideProbe") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "roster") ? o0["roster"] : undefined; const f0_v1 = typeof f0_r1 === "number" && Number.isSafeInteger(f0_r1) ? f0_r1 + 0 : undefined; if (f0_v1 === undefined) return undefined; const f0_r2 = Object.hasOwn(o0, "about") ? o0["about"] : undefined; const f0_v2 = typeof f0_r2 === "number" && Number.isSafeInteger(f0_r2) ? f0_r2 + 0 : undefined; if (f0_v2 === undefined) return undefined; const f0_r3 = Object.hasOwn(o0, "told") ? o0["told"] : undefined; const f0_v3 = typeof f0_r3 === "boolean" ? f0_r3 : undefined; if (f0_v3 === undefined) return undefined; return { phase: f0_v0, roster: f0_v1, about: f0_v2, told: f0_v3 }; })(x);
+    return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {
     return undefined;
   }
-  if (!(typeof raw === "object" && raw !== null && !Array.isArray(raw) && (raw.phase === "Queued" || raw.phase === "AwaitingReply" || raw.phase === "Available" || raw.phase === "Unavailable" || raw.phase === "OutsideProbe") && Number.isSafeInteger(raw.roster) && Number.isSafeInteger(raw.about) && typeof raw.told === "boolean" && Object.keys(raw).length === 4)) return undefined;
-  const parsed: ParticipantProbe = ({ phase: raw.phase, roster: raw.roster, about: raw.about, told: raw.told });
-  return inv(parsed) ? parsed : undefined;
 }
 
 /** Proof obligation: the initial state satisfies every `always` rule. */

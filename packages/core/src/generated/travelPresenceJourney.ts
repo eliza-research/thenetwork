@@ -158,18 +158,18 @@ export function step(current: TravelPresenceJourney, event: Event): TravelStep {
  */
 //@ skip
 export function parseEvent(x: unknown): Event | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    if (typeof x !== "object" || x === null || Array.isArray(x)) return undefined;
+    const raw = x as Record<string, unknown>;
+    const type = Object.hasOwn(raw, "type") ? raw.type : undefined;
+    if (type === "declareTrip") { const r0 = Object.hasOwn(raw, "city") ? raw["city"] : undefined; const p0 = (r0 === "SanFrancisco" || r0 === "LosAngeles") ? r0 : undefined; if (p0 === undefined) return undefined; const r1 = Object.hasOwn(raw, "hasDates") ? raw["hasDates"] : undefined; const p1 = typeof r1 === "boolean" ? r1 : undefined; if (p1 === undefined) return undefined; return { type: "declareTrip", city: p0, hasDates: p1 }; }
+    if (type === "reachTripEnd") return { type: "reachTripEnd" };
+    if (type === "retryTripSave") return { type: "retryTripSave" };
+    if (type === "leaveTravelApp") return { type: "leaveTravelApp" };
+    return undefined;
   } catch {
     return undefined;
   }
-  if (typeof raw !== "object" || raw === null) return undefined;
-  if (raw.type === "declareTrip" && (raw.city === "SanFrancisco" || raw.city === "LosAngeles") && typeof raw.hasDates === "boolean") return { type: "declareTrip", city: raw.city, hasDates: raw.hasDates };
-  if (raw.type === "reachTripEnd") return { type: "reachTripEnd" };
-  if (raw.type === "retryTripSave") return { type: "retryTripSave" };
-  if (raw.type === "leaveTravelApp") return { type: "leaveTravelApp" };
-  return undefined;
 }
 
 /**
@@ -180,15 +180,12 @@ export function parseEvent(x: unknown): Event | undefined {
  */
 //@ skip
 export function parseState(x: unknown): TravelPresenceJourney | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    const parsed: TravelPresenceJourney | undefined = ((v0: unknown): TravelPresenceJourney | undefined => { if (typeof v0 !== "object" || v0 === null || Array.isArray(v0)) return undefined; const o0 = v0 as Record<string, unknown>; if (Object.keys(o0).length !== 7) return undefined; const f0_r0 = Object.hasOwn(o0, "activeFriends") ? o0["activeFriends"] : undefined; const f0_v0 = typeof f0_r0 === "boolean" ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "activeSlop") ? o0["activeSlop"] : undefined; const f0_v1 = typeof f0_r1 === "boolean" ? f0_r1 : undefined; if (f0_v1 === undefined) return undefined; const f0_r2 = Object.hasOwn(o0, "reachedEnd") ? o0["reachedEnd"] : undefined; const f0_v2 = typeof f0_r2 === "boolean" ? f0_r2 : undefined; if (f0_v2 === undefined) return undefined; const f0_r3 = Object.hasOwn(o0, "trip") ? o0["trip"] : undefined; const f0_v3 = (f0_r3 === "NoTrip" || f0_r3 === "SanFranciscoTrip" || f0_r3 === "LosAngelesTrip") ? f0_r3 : undefined; if (f0_v3 === undefined) return undefined; const f0_r4 = Object.hasOwn(o0, "hasSaveToRetry") ? o0["hasSaveToRetry"] : undefined; const f0_v4 = typeof f0_r4 === "boolean" ? f0_r4 : undefined; if (f0_v4 === undefined) return undefined; const f0_r5 = Object.hasOwn(o0, "visibleForMatching") ? o0["visibleForMatching"] : undefined; const f0_v5 = typeof f0_r5 === "boolean" ? f0_r5 : undefined; if (f0_v5 === undefined) return undefined; const f0_r6 = Object.hasOwn(o0, "slopTripCount") ? o0["slopTripCount"] : undefined; const f0_v6 = typeof f0_r6 === "number" && Number.isSafeInteger(f0_r6) ? f0_r6 + 0 : undefined; if (f0_v6 === undefined) return undefined; return { activeFriends: f0_v0, activeSlop: f0_v1, reachedEnd: f0_v2, trip: f0_v3, hasSaveToRetry: f0_v4, visibleForMatching: f0_v5, slopTripCount: f0_v6 }; })(x);
+    return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {
     return undefined;
   }
-  if (!(typeof raw === "object" && raw !== null && !Array.isArray(raw) && typeof raw.activeFriends === "boolean" && typeof raw.activeSlop === "boolean" && typeof raw.reachedEnd === "boolean" && (raw.trip === "NoTrip" || raw.trip === "SanFranciscoTrip" || raw.trip === "LosAngelesTrip") && typeof raw.hasSaveToRetry === "boolean" && typeof raw.visibleForMatching === "boolean" && Number.isSafeInteger(raw.slopTripCount) && Object.keys(raw).length === 7)) return undefined;
-  const parsed: TravelPresenceJourney = ({ activeFriends: raw.activeFriends, activeSlop: raw.activeSlop, reachedEnd: raw.reachedEnd, trip: raw.trip, hasSaveToRetry: raw.hasSaveToRetry, visibleForMatching: raw.visibleForMatching, slopTripCount: raw.slopTripCount });
-  return inv(parsed) ? parsed : undefined;
 }
 
 /** Proof obligation: the initial state satisfies every `always` rule. */

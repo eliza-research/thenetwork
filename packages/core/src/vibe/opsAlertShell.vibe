@@ -1,5 +1,5 @@
 import {
-  alertPostWindowMs, apply, batchWasAccepted, batchWasAttempted, batchWasHeld,
+  type AlertDispatch, alertPostWindowMs, apply, batchWasAccepted, batchWasAttempted, batchWasHeld,
   chooseFiringPlan, chooseMissingPlan, initial,
 } from "./generated/opsAlertDispatch.effect.js"
 
@@ -110,7 +110,7 @@ export function dispatchOperationsAlerts(alerts: Alert[], tx: AlertTx, options: 
     let postsLastHour = try tryPromise({
       try: () => tx.postsSince(now - alertPostWindowMs), catch: cause => new AlertStoreFailure({ message: "Could not count recent alert posts", cause }),
     })
-    let batch = try apply(initial, { type: "prepareDispatch", noticeCount: notices.length, postsLastHour, hourlyLimit: maxPostsPerHour })
+    let batch: AlertDispatch = try apply(initial, { type: "prepareDispatch", noticeCount: notices.length, postsLastHour, hourlyLimit: maxPostsPerHour })
     if (batch.phase === "PostingNotices") {
       const accepted = try promise(() => options.post(notices).catch(() => false))
       try tryPromise({

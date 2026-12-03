@@ -1,4 +1,5 @@
 // Generated from spec/cloudSignIn.md via Vibestack and VibeLang. Run pnpm run spec:sync.
+import * as adapter_runtime from "./machine.ts";
 import type { SignIn, HandoffFacts, CallbackPage, Event } from "./cloudSignIn.ts";
 /** Story: Use my Cloud identity to sign in to this app / The callback requires a live handoff for this app (spec/cloudSignIn.md) @throws {never} */
 export declare const initial: SignIn;
@@ -84,3 +85,12 @@ export declare function parseState(x: unknown): SignIn | undefined;
 export declare function snapshot_cloudSignIn<A>(value: A): A;
 /** @throws {never} */
 export declare function snapshot_in_cloudSignIn<A>(value: A): A;
+/** @throws {never} */
+export declare function snapshot_cache_set_cloudSignIn<S>(cache: Map<string, {
+    readonly raw: string;
+    readonly state: S;
+}>, key: string, raw: string, state: S): void;
+/** @throws {never} */
+export declare function adapter_prove_cloudSignIn<A, B extends {
+    readonly type: string;
+}>(state: A, event: B): adapter_runtime.Proven<A, "cloudSignIn", B>;

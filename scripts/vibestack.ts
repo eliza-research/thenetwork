@@ -58,7 +58,12 @@ function writeProjectedSpec(project: string, file: string, contents: string): vo
 export function prepareProject(project: string, files: Map<string, string>, appTypes = false): void {
   mkdirSync(project, { recursive: true });
   const manifest = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
-  writeFileSync(join(project, "package.json"), JSON.stringify({ name: manifest.name, private: true, type: "module" }) + "\n");
+  writeFileSync(join(project, "package.json"), JSON.stringify({
+    name: manifest.name,
+    private: true,
+    type: "module",
+    ...(manifest.vibestack ? { vibestack: manifest.vibestack } : {}),
+  }) + "\n");
   if (appTypes) writeFileSync(join(project, "tsconfig.json"), JSON.stringify({
     extends: join(root, "tsconfig.json"),
     compilerOptions: { typeRoots: [join(root, "node_modules/@types")] },
@@ -292,6 +297,9 @@ async function main([command, ...args]: string[]) {
       if (args[1] === "--nightly") return await checkConformance(project, module, true);
       const { withFormalCache } = await import("../tools/vibestack/vibestack/formal.ts");
       return await withFormalCache(formalCache, () => checkConformance(project, module, false));
+    }
+    if (studio && existsSync(join(root, "prototype"))) {
+      cpSync(join(root, "prototype"), join(project, "prototype"), { recursive: true });
     }
     if (studio) console.log(`Studio is editing a copy at ${join(project, "spec")}. The repository’s spec/ remains authoritative.`);
     let previous = files;

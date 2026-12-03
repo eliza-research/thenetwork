@@ -1,4 +1,5 @@
 // Generated from spec/backendLifecycle.md via Vibestack and VibeLang. Run pnpm run spec:sync.
+import * as adapter_runtime from "./machine.ts";
 import type { BackendLifecycle, Event } from "./backendLifecycle.ts";
 /** Story: Run one tick per worker at a time / Reserve each tick worker before starting its work (spec/backendLifecycle.md) @throws {never} */
 export declare const initial: BackendLifecycle;
@@ -64,3 +65,12 @@ export declare function parseState(x: unknown): BackendLifecycle | undefined;
 export declare function snapshot_backendLifecycle<A>(value: A): A;
 /** @throws {never} */
 export declare function snapshot_in_backendLifecycle<A>(value: A): A;
+/** @throws {never} */
+export declare function snapshot_cache_set_backendLifecycle<S>(cache: Map<string, {
+    readonly raw: string;
+    readonly state: S;
+}>, key: string, raw: string, state: S): void;
+/** @throws {never} */
+export declare function adapter_prove_backendLifecycle<A, B extends {
+    readonly type: string;
+}>(state: A, event: B): adapter_runtime.Proven<A, "backendLifecycle", B>;

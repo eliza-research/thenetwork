@@ -106,15 +106,15 @@ export function step(current: Screening, event: Event): Screening {
  */
 //@ skip
 export function parseEvent(x: unknown): Event | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    if (typeof x !== "object" || x === null || Array.isArray(x)) return undefined;
+    const raw = x as Record<string, unknown>;
+    const type = Object.hasOwn(raw, "type") ? raw.type : undefined;
+    if (type === "recordCheck") { const r0 = Object.hasOwn(raw, "checked") ? raw["checked"] : undefined; const p0 = (r0 === "Duplicates" || r0 === "PackPre" || r0 === "Age" || r0 === "Intermediary" || r0 === "Members" || r0 === "Pairs" || r0 === "PackPost" || r0 === "Presence" || r0 === "Passed" || r0 === "Refused") ? r0 : undefined; if (p0 === undefined) return undefined; const r1 = Object.hasOwn(raw, "reason") ? raw["reason"] : undefined; const p1 = typeof r1 === "string" ? r1 : undefined; if (p1 === undefined) return undefined; return { type: "recordCheck", checked: p0, reason: p1 }; }
+    return undefined;
   } catch {
     return undefined;
   }
-  if (typeof raw !== "object" || raw === null) return undefined;
-  if (raw.type === "recordCheck" && (raw.checked === "Duplicates" || raw.checked === "PackPre" || raw.checked === "Age" || raw.checked === "Intermediary" || raw.checked === "Members" || raw.checked === "Pairs" || raw.checked === "PackPost" || raw.checked === "Presence" || raw.checked === "Passed" || raw.checked === "Refused") && typeof raw.reason === "string") return { type: "recordCheck", checked: raw.checked, reason: raw.reason };
-  return undefined;
 }
 
 /**
@@ -125,15 +125,12 @@ export function parseEvent(x: unknown): Event | undefined {
  */
 //@ skip
 export function parseState(x: unknown): Screening | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    const parsed: Screening | undefined = ((v0: unknown): Screening | undefined => { if (typeof v0 !== "object" || v0 === null || Array.isArray(v0)) return undefined; const o0 = v0 as Record<string, unknown>; if (Object.keys(o0).length !== 2) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "Duplicates" || f0_r0 === "PackPre" || f0_r0 === "Age" || f0_r0 === "Intermediary" || f0_r0 === "Members" || f0_r0 === "Pairs" || f0_r0 === "PackPost" || f0_r0 === "Presence" || f0_r0 === "Passed" || f0_r0 === "Refused") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "refusal") ? o0["refusal"] : undefined; const f0_v1 = typeof f0_r1 === "string" ? f0_r1 : undefined; if (f0_v1 === undefined) return undefined; return { phase: f0_v0, refusal: f0_v1 }; })(x);
+    return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {
     return undefined;
   }
-  if (!(typeof raw === "object" && raw !== null && !Array.isArray(raw) && (raw.phase === "Duplicates" || raw.phase === "PackPre" || raw.phase === "Age" || raw.phase === "Intermediary" || raw.phase === "Members" || raw.phase === "Pairs" || raw.phase === "PackPost" || raw.phase === "Presence" || raw.phase === "Passed" || raw.phase === "Refused") && typeof raw.refusal === "string" && Object.keys(raw).length === 2)) return undefined;
-  const parsed: Screening = ({ phase: raw.phase, refusal: raw.refusal });
-  return inv(parsed) ? parsed : undefined;
 }
 
 /** Proof obligation: the initial state satisfies every `always` rule. */

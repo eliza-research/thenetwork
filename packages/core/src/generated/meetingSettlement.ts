@@ -733,16 +733,16 @@ export function step(current: MeetingSettlement, event: Event): MeetingSettlemen
  */
 //@ skip
 export function parseEvent(x: unknown): Event | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    if (typeof x !== "object" || x === null || Array.isArray(x)) return undefined;
+    const raw = x as Record<string, unknown>;
+    const type = Object.hasOwn(raw, "type") ? raw.type : undefined;
+    if (type === "requestFeedback") { const r0 = Object.hasOwn(raw, "unsent") ? raw["unsent"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; const r1 = Object.hasOwn(raw, "asOf") ? raw["asOf"] : undefined; const p1 = typeof r1 === "number" && Number.isSafeInteger(r1) ? r1 + 0 : undefined; if (p1 === undefined) return undefined; const r2 = Object.hasOwn(raw, "feedbackAt") ? raw["feedbackAt"] : undefined; const p2 = typeof r2 === "number" && Number.isSafeInteger(r2) ? r2 + 0 : undefined; if (p2 === undefined) return undefined; return { type: "requestFeedback", unsent: p0, asOf: p1, feedbackAt: p2 }; }
+    if (type === "resolveAttendance") { const r0 = Object.hasOwn(raw, "timedOut") ? raw["timedOut"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; const r1 = Object.hasOwn(raw, "everyoneResponded") ? raw["everyoneResponded"] : undefined; const p1 = typeof r1 === "boolean" ? r1 : undefined; if (p1 === undefined) return undefined; return { type: "resolveAttendance", timedOut: p0, everyoneResponded: p1 }; }
+    return undefined;
   } catch {
     return undefined;
   }
-  if (typeof raw !== "object" || raw === null) return undefined;
-  if (raw.type === "requestFeedback" && typeof raw.unsent === "boolean" && Number.isSafeInteger(raw.asOf) && Number.isSafeInteger(raw.feedbackAt)) return { type: "requestFeedback", unsent: raw.unsent, asOf: raw.asOf, feedbackAt: raw.feedbackAt };
-  if (raw.type === "resolveAttendance" && typeof raw.timedOut === "boolean" && typeof raw.everyoneResponded === "boolean") return { type: "resolveAttendance", timedOut: raw.timedOut, everyoneResponded: raw.everyoneResponded };
-  return undefined;
 }
 
 /**
@@ -753,15 +753,12 @@ export function parseEvent(x: unknown): Event | undefined {
  */
 //@ skip
 export function parseState(x: unknown): MeetingSettlement | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    const parsed: MeetingSettlement | undefined = ((v0: unknown): MeetingSettlement | undefined => { if (typeof v0 !== "object" || v0 === null || Array.isArray(v0)) return undefined; const o0 = v0 as Record<string, unknown>; if (Object.keys(o0).length !== 1) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "BeforeFeedback" || f0_r0 === "AwaitingAttendance" || f0_r0 === "SettlementComplete") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; return { phase: f0_v0 }; })(x);
+    return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {
     return undefined;
   }
-  if (!(typeof raw === "object" && raw !== null && !Array.isArray(raw) && (raw.phase === "BeforeFeedback" || raw.phase === "AwaitingAttendance" || raw.phase === "SettlementComplete") && Object.keys(raw).length === 1)) return undefined;
-  const parsed: MeetingSettlement = ({ phase: raw.phase });
-  return inv(parsed) ? parsed : undefined;
 }
 
 /** Proof obligation: the initial state satisfies every `always` rule. */

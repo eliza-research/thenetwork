@@ -200,7 +200,14 @@ boundary that owns it before writing code. For novel designs that cross
 function boundaries, use the [architect skill](.agents/skills/architect/SKILL.md)
 to compare independent approaches before implementing. Use the
 [why skill](.agents/skills/why/SKILL.md) to trace ownership and layering
-decisions back to their rationale. Carry out authorized, reversible work.
+decisions back to their rationale. Before building a feature, run the
+[`make-it-secure` skill](.agents/skills/make-it-secure/SKILL.md) (Phase A)
+to model threats and abuse vectors before writing spec transitions or shell
+code. When working on a frontend or terminal UI, follow the
+[`make-a-prototype` skill](.agents/skills/make-a-prototype/SKILL.md) to keep
+interactive HTML prototypes in `prototype/` in sync with stories, specs, and
+`prototype/.notes.json` feedback, and review them in Vibe Studio
+(`pnpm run spec:studio`). Carry out authorized, reversible work.
 
 ## Loading skills
 
@@ -219,8 +226,15 @@ repository skill discovery can read these files directly.
 | [Shell](.agents/skills/shell/SKILL.md) | Designing an effectful boundary, including input decoding, storage, retries, and the Vibestack Machine adapter |
 | [Prove](.agents/skills/prove/SKILL.md) | Writing a proof file or a `//@` contract, or working on a failed proof |
 | [Design](.agents/skills/design/SKILL.md) | Making an approved change to anything a person sees |
+| [Make a prototype](.agents/skills/make-a-prototype/SKILL.md) | Building or updating interactive HTML prototypes in `prototype/`, synced with specs and `prototype/.notes.json` feedback in Vibe Studio |
 | [Alchemy](.agents/skills/alchemy/SKILL.md) | Configuring `alchemy.run.ts`, running local `workerd` dev/tests (`pnpm run dev:cf`, `pnpm run test:deploy`), deploying to Cloudflare, or writing deployment CI workflows |
+| [Worktrees](.agents/skills/worktrees/SKILL.md) | Creating a worktree for parallel work, cleaning up after a PR merges or at session end, or reclaiming disk space |
+| [Remote](.agents/skills/remote/SKILL.md) | Setting up, configuring, or debugging remote boxes (`vibestack-remote`, `vibestack.json` `remote`, `[remote]` output, or cloud containers) |
 | [Bug review](.agents/skills/bug-review/SKILL.md) | Finishing an application, feature, or non-trivial PR: parallel review for bugs, leaks, state/rendering issues, inefficiencies, and code smells past `pnpm run check` |
+| [Make it secure](.agents/skills/make-it-secure/SKILL.md) | Building a feature (Phase A threat and abuse modeling) and finishing it (Phase B security and abuse audit of specs, shells, UI, and deployments) |
+| [Make it faster](.agents/skills/make-it-faster/SKILL.md) | Optimizing after a major feature addition or milestone: measured runtime, React rendering, Worker/DO, bundle size, and build/check/test speedups |
+| [Make it better](.agents/skills/make-it-better/SKILL.md) | Refining working code into its canonical form within [CONTRIBUTING.md](CONTRIBUTING.md) scope rules: pattern unification, approved UI polish and prototype alignment, deduplication, and deleting legacy paths |
+| [Make it complete](.agents/skills/make-it-complete/SKILL.md) | Finalizing a feature for production and merge readiness: requirements, Vibestack tests, existing docs, production env vars, and deploy checks |
 | [Architect](.agents/skills/architect/SKILL.md), [arena](.agents/skills/arena/SKILL.md), and [why](.agents/skills/why/SKILL.md) | Comparing designs or changing existing ownership |
 | [Benchmark checklist](.agents/skills/benchmark-checklist/SKILL.md) | Measuring performance |
 | [TypeScript best practices](.agents/skills/typescript-best-practices/SKILL.md) | Reading or writing TypeScript |
@@ -252,7 +266,10 @@ refers to the standalone template commands, VibeLang, or Vitest.
 the [sync skill](.agents/skills/sync/SKILL.md) to translate between stories,
 rules, Quint, and implementation. Read each rule beside its Quint. Use
 `pnpm run spec:sync` to publish the generated TypeScript for application
-callers. The product owner runs `pnpm run accept` to record review.
+callers. Vibestack defaults `signOff` to `false`, but The Network sets
+`"vibestack": { "signOff": true }` in `package.json`, so `pnpm run check` keeps
+changed rules in `review` until the product owner runs `pnpm run accept` to
+record review.
 
 ## Hard rules
 
@@ -267,9 +284,11 @@ callers. The product owner runs `pnpm run accept` to record review.
   Eliza wire contract and existing product safety guards.
 - Put proof lemmas beside the source spec or contract. Use the
   [prove skill](.agents/skills/prove/SKILL.md) for permitted proof constructs.
-  Run `pnpm run accept` only at the product owner's request after reviewing
-  each listed rule. Simulated-only approval (`pnpm run accept unproved`) also
-  requires that request.
+  Read each rule `review` lists and verify that its prose and Quint say the
+  same thing. Because The Network sets `"signOff": true`, run
+  `pnpm run accept` only at the product owner's request after that reading.
+  Simulated-only approval (`pnpm run accept unproved`) also requires that
+  request.
 - Use the shared instructions and product spec as the home for rules. Keep
   the existing guides and guides' skill references up to date.
 
@@ -447,18 +466,44 @@ indicators. Review the content and layout across two or three passes.
   Bombadil's `explore` stage. Write properties in `test/bombadil.ts` and
   cite their rules. Keep browser exploration on a local fixture with dry-run
   sends. [Exploration reference](SPEC.md#exploring-the-page)
+- Verify Cloudflare Workers and static asset bundles offline inside local
+  `workerd` with `pnpm run test:deploy` (`@alchemy.run/test/Vitest` with
+  `dev: true`), keeping `pnpm run check` offline and fast while catching edge
+  runtime errors before deploying
+  ([alchemy skill](.agents/skills/alchemy/SKILL.md)).
 
 ## Definition of done
 
 Verify the generated snapshots against the source specs. Verify that the
 running application fully implements and integrates the approved stories,
-rules, and models. Before declaring a feature or non-trivial change done, run
-the [`bug-review` skill](.agents/skills/bug-review/SKILL.md) (diff-scoped pass
-for incremental changes, full pass when finishing an app), resolve discovered
-`P0`/`P1` bugs and errors (and any `P2`s worth fixing), and confirm required
-checks are green after the final fix. Every required check must pass. Resolve open proof
+rules, and models. Before declaring an application, feature, or non-trivial
+change done, after normal development reaches a green `pnpm run check`, run
+the post-development quality passes in order:
+
+1. [`bug-review`](.agents/skills/bug-review/SKILL.md) — catch and resolve
+   all `P0`/`P1` defects (and any `P2`s worth fixing), leaks, and
+   state/rendering issues (diff-scoped pass for incremental changes, full
+   pass when finishing an app).
+2. [`make-it-secure`](.agents/skills/make-it-secure/SKILL.md) — audit
+   models, shells, UI, and deployments for security flaws, attack vectors,
+   and abuse (Phase B; Phase A runs before building).
+3. [`make-it-faster`](.agents/skills/make-it-faster/SKILL.md) — after major
+   feature additions or milestones, measure and land high-impact runtime,
+   rendering, bundle, and build/check/test speedups.
+4. [`make-it-better`](.agents/skills/make-it-better/SKILL.md) — within the
+   scope and non-churn rules in [CONTRIBUTING.md](CONTRIBUTING.md), unify
+   into canonical codebase patterns, de-slop approved UI changes and match
+   visual prototypes, consolidate duplicates, and delete legacy or
+   patched-over paths.
+5. [`make-it-complete`](.agents/skills/make-it-complete/SKILL.md) — audit
+   100% of user requirements, Vibestack-compliant tests, existing docs
+   (without adding new ones), missing production env vars, and deployment
+   readiness until merge-ready.
+
+Confirm every required check is green after the final fix. Resolve open proof
 obligations before merge. Meet all [Vibestack requirements](SPEC.md) and
 [TypeScript conventions](#typescript-best-practices). Submit the
-[PR evidence](CONTRIBUTING.md#122-evidence-checklist). The product owner
-records sign-off after reviewing the changed requirements and their formal
+[PR evidence](CONTRIBUTING.md#122-evidence-checklist). Because The Network
+sets `"signOff": true`, the product owner records sign-off with
+`pnpm run accept` after reviewing the changed requirements and their formal
 meaning.

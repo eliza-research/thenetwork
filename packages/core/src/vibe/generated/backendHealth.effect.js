@@ -7,8 +7,19 @@ import { orDie } from "effect/Effect";
 import { $schemaErrorMatcher, TaggedError } from "vibelang-runtime/internal";
 import * as Effect_1 from "effect/Effect";
 import * as runtime from "vibelang-runtime/internal";
-import { initial, inv, reportsStatus, canCheckAdmission, checkAdmission, canCheckDatabase, checkDatabase, canCheckTicks, checkTicks, stepReportIsFinal, sometimesReportsReady, sometimesReportsDraining, sometimesReportsDatabaseDown, sometimesReportsLateTick, enabled, step, parseEvent, parseState, snapshot_backendHealth, snapshot_in_backendHealth } from "./backendHealth.effect.vibe.pure.js";
+import { initial, inv, reportsStatus, canCheckAdmission, checkAdmission, canCheckDatabase, checkDatabase, canCheckTicks, checkTicks, stepReportIsFinal, sometimesReportsReady, sometimesReportsDraining, sometimesReportsDatabaseDown, sometimesReportsLateTick, enabled, step, parseEvent, parseState, snapshot_backendHealth, snapshot_in_backendHealth, snapshot_cache_set_backendHealth, adapter_prove_backendHealth } from "./backendHealth.effect.vibe.pure.js";
 export { initial, inv, reportsStatus, canCheckAdmission, checkAdmission, canCheckDatabase, checkDatabase, canCheckTicks, checkTicks, stepReportIsFinal, sometimesReportsReady, sometimesReportsDraining, sometimesReportsDatabaseDown, sometimesReportsLateTick, enabled, step, parseEvent, parseState };
+import * as adapter_codec from "effect/Schema";
+const adapter_int = adapter_codec.Int.check(adapter_codec.isBetween({ minimum: Number.MIN_SAFE_INTEGER, maximum: Number.MAX_SAFE_INTEGER }));
+const adapter_schema_HealthStatus = adapter_codec.Literals(["Ready", "Draining", "DatabaseDown", "TickLate"]);
+const adapter_schema_BackendHealth = adapter_codec.Union([adapter_codec.Struct({ tag: adapter_codec.Literal("CheckingAdmission") }), adapter_codec.Struct({ tag: adapter_codec.Literal("CheckingDatabase") }), adapter_codec.Struct({ tag: adapter_codec.Literal("CheckingTicks") }), adapter_codec.Struct({ tag: adapter_codec.Literal("Reported"), status: adapter_schema_HealthStatus })]);
+const adapter_schema_Event = adapter_codec.Union([adapter_codec.Struct({ type: adapter_codec.Literal("checkAdmission"), serving: adapter_codec.Boolean }), adapter_codec.Struct({ type: adapter_codec.Literal("checkDatabase"), reachable: adapter_codec.Boolean }), adapter_codec.Struct({ type: adapter_codec.Literal("checkTicks"), late: adapter_codec.Boolean })]);
+/**
+ * A Schema for each type of gen/backendHealth.ts, by the type's name: a value of that type as `parseEvent` and `parseState`
+ * take one (whole numbers held exactly, sets that hold nothing twice), to decode, encode or generate. A state also
+ * satisfies every `always` rule, which only `decodeState` checks.
+ */
+export const Schemas = { HealthStatus: adapter_schema_HealthStatus, BackendHealth: adapter_schema_BackendHealth, Event: adapter_schema_Event };
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import { PreventSchedulerYield } from "effect/References";
 /** The rules do not allow this event in this state. */
@@ -47,12 +58,12 @@ export function decodeState(input) {
         return snapshot_backendHealth(parsed);
     });
 }
-/** `step`, failing where `enabled` refuses the event instead of leaving the state unchanged. */
+/** `step`, failing where `enabled` refuses the event instead of leaving the state unchanged. What it returns proves the event was accepted. */
 export function apply(current, event) {
     return Effect_1.gen(function* apply() {
         if (!enabled(current, event))
             return yield* Effect_1.fail(new Rejected({ event, state: current }));
-        return step(current, event);
+        return adapter_prove_backendHealth(step(current, event), event);
     });
 }
 /** The state, and the one way to change it: an event the rules allow, applied before the next is looked at. */
@@ -131,33 +142,42 @@ export function stored(key, start = initial) {
             snapshot_cache_backendHealth.set(store, entries);
         }
         const cache = entries;
+        let loadedRaw = undefined;
         function load() {
             return Effect_1.gen(function* load() {
                 const found = yield* store.get(key);
                 if (found === undefined) {
+                    loadedRaw = undefined;
                     cache.delete(key);
                     return fallback;
                 }
                 const cached = cache.get(key);
-                if (cached !== undefined && cached.raw === found)
+                if (cached !== undefined && cached.raw === found) {
+                    loadedRaw = found;
+                    snapshot_cache_set_backendHealth(cache, key, found, cached.state);
                     return cached.state;
+                }
+                loadedRaw = undefined;
+                cache.delete(key);
                 const decoded = yield* decodeState(yield* Effect.try({ try: () => JSON.parse(found), catch: () => new NotAState({ input: found }) }));
-                cache.set(key, { raw: found, state: decoded });
+                loadedRaw = found;
+                snapshot_cache_set_backendHealth(cache, key, found, decoded);
                 return decoded;
             });
         }
         function keep(next) {
             return Effect_1.gen(function* keep() {
                 const cached = cache.get(key);
-                if (cached !== undefined && Object.is(cached.state, next))
+                if (loadedRaw !== undefined && cached !== undefined && cached.raw === loadedRaw && Object.is(cached.state, next))
                     return;
                 const raw = JSON.stringify(next);
-                if (cached !== undefined && cached.raw === raw) {
-                    cache.set(key, { raw, state: next });
+                if (loadedRaw !== undefined && loadedRaw === raw) {
+                    snapshot_cache_set_backendHealth(cache, key, raw, next);
                     return;
                 }
                 yield* orDie(store.set(key, raw));
-                cache.set(key, { raw, state: next });
+                loadedRaw = raw;
+                snapshot_cache_set_backendHealth(cache, key, raw, next);
             });
         }
         return yield* machineOver(load, keep);

@@ -1,4 +1,5 @@
 // Generated from spec/runtimeUnit.md via Vibestack and VibeLang. Run pnpm run spec:sync.
+import * as adapter_runtime from "./machine.ts";
 import type { RuntimeUnit, EvidenceOwner, StartupPlan, Event } from "./runtimeUnit.ts";
 /** Story: Work from the latest saved network state / Restore a saved snapshot before running and make one save after success (spec/runtimeUnit.md) @throws {never} */
 export declare const initial: RuntimeUnit;
@@ -74,3 +75,12 @@ export declare function parseState(x: unknown): RuntimeUnit | undefined;
 export declare function snapshot_runtimeUnit<A>(value: A): A;
 /** @throws {never} */
 export declare function snapshot_in_runtimeUnit<A>(value: A): A;
+/** @throws {never} */
+export declare function snapshot_cache_set_runtimeUnit<S>(cache: Map<string, {
+    readonly raw: string;
+    readonly state: S;
+}>, key: string, raw: string, state: S): void;
+/** @throws {never} */
+export declare function adapter_prove_runtimeUnit<A, B extends {
+    readonly type: string;
+}>(state: A, event: B): adapter_runtime.Proven<A, "runtimeUnit", B>;

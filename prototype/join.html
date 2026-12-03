@@ -1,0 +1,1100 @@
+<!doctype html>
+<html lang="en" data-brand="peon">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>peon.biz/join &amp; Member One-Step Pages</title>
+  <link rel="stylesheet" href="tokens.css" />
+  <style>
+    .page-shell {
+      margin: 0 auto;
+      display: flex;
+      min-height: 100dvh;
+      width: 100%;
+      max-width: 48rem;
+      flex-direction: column;
+      padding: 0 1rem;
+    }
+    @media (min-width: 30rem) { .page-shell { padding: 0 1.5rem; } }
+    .page-shell header { padding: 1.5rem 0; }
+    .page-shell main { flex: 1; padding-bottom: 3rem; }
+    .step-frame {
+      max-width: 28rem;
+      display: flex;
+      flex-direction: column;
+      gap: 1rem;
+    }
+    .step-frame h1 {
+      margin: 0;
+      font-size: 1.5rem;
+      line-height: 2rem;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+    }
+    .step-sub { margin: 0; font-size: 0.875rem; color: var(--muted-foreground); line-height: 1.5; }
+    .btn-row { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
+    .turnstile-box {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem;
+      border-radius: var(--radius-md);
+      border: 1px solid var(--border);
+      background: var(--card);
+      padding: 0.625rem 0.875rem;
+      font-size: 0.8125rem;
+    }
+    .consent-row {
+      display: flex;
+      align-items: flex-start;
+      gap: 0.625rem;
+      font-size: 0.8125rem;
+      line-height: 1.45;
+      color: var(--muted-foreground);
+    }
+    .consent-row input { margin-top: 0.2rem; width: 1rem; height: 1rem; accent-color: var(--primary); }
+    .photo-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 0.75rem;
+    }
+    .photo-tile {
+      border-radius: var(--radius-lg);
+      border: 1px solid var(--border);
+      background: var(--card);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+    .photo-tile.selected {
+      box-shadow: 0 0 0 2px var(--primary);
+      border-color: var(--primary);
+    }
+    .photo-tile.shared { opacity: 0.55; }
+    .photo-art {
+      aspect-ratio: 1 / 1;
+      display: grid;
+      place-items: center;
+      background: var(--muted);
+      position: relative;
+      user-select: none;
+      -webkit-touch-callout: none;
+    }
+    .photo-cap {
+      padding: 0.5rem 0.625rem;
+      font-size: 0.75rem;
+      display: flex;
+      justify-content: space-between;
+      gap: 0.5rem;
+    }
+    .holding-row {
+      display: flex;
+      gap: 0.875rem;
+      align-items: flex-start;
+      border-radius: var(--radius-lg);
+      border: 1px solid var(--border);
+      background: var(--card);
+      padding: 0.75rem;
+    }
+    .holding-thumb {
+      width: 6rem;
+      height: 6rem;
+      flex-shrink: 0;
+      border-radius: var(--radius-md);
+      overflow: hidden;
+      background: var(--muted);
+    }
+    .share-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.5rem;
+      padding: 0.375rem 0;
+      border-top: 1px solid var(--border);
+      font-size: 0.8125rem;
+    }
+    .view-photo-frame {
+      border-radius: var(--radius-lg);
+      border: 1px solid var(--border);
+      overflow: hidden;
+      background: var(--muted);
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-touch-callout: none;
+      pointer-events: none;
+    }
+    .center-spinner {
+      padding: 3rem 0;
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+      color: var(--muted-foreground);
+      font-size: 0.875rem;
+    }
+  </style>
+</head>
+<body>
+  <div id="app"></div>
+
+  <script src="shared.js"></script>
+  <script>
+    (function () {
+      "use strict";
+      const P = window.NetworkProto;
+
+      // Synthetic inline SVG portrait artwork (opaque-origin safe, zero external images)
+      function portraitSvg(seed, label) {
+        const palettes = [
+          ["oklch(0.84 0.06 230)", "oklch(0.54 0.11 235)", "oklch(0.32 0.06 230)"],
+          ["oklch(0.86 0.07 65)", "oklch(0.58 0.13 50)", "oklch(0.32 0.06 45)"],
+          ["oklch(0.85 0.06 155)", "oklch(0.54 0.11 155)", "oklch(0.3 0.05 155)"],
+          ["oklch(0.86 0.06 320)", "oklch(0.56 0.12 325)", "oklch(0.32 0.06 320)"],
+        ];
+        const [bg, mid, fg] = palettes[seed % palettes.length];
+        return `<svg viewBox="0 0 200 200" width="100%" height="100%" role="img" aria-label="${P.escapeHtml(label)}">
+          <rect width="200" height="200" fill="${bg}"/>
+          <circle cx="100" cy="76" r="34" fill="${mid}"/>
+          <path d="M40 190c8-40 32-60 60-60s52 20 60 60Z" fill="${fg}"/>
+          <circle cx="156" cy="40" r="14" fill="oklch(0.96 0.03 90 / 0.6)"/>
+        </svg>`;
+      }
+
+      const state = {
+        brand: P.BRANDS.peon,
+        flow: "join", // join | lanes | phone | home-help | photos-add | photos-check | photos-mine | photos-view
+
+        // Browser Join (/join on peon.biz ONLY)
+        joinScreen: "Phone", // Loading | Phone | Code | Checking | Profile | Member | Blocked | Done
+        joinAuthMode: "OtpMode", // OtpMode | CloudMode
+        joinTurnstile: "CheckPassed", // NoCheck | CheckRunning | CheckPassed | CheckBroken
+        joinNotice: "NoNotice", // NoNotice | ApiUnreachable | SessionEnded | AccountChanged
+        joinPhone: "(212) 555-0123",
+        joinCode: "",
+        joinCodeErr: "",
+        joinFirstName: "Maya",
+        joinBirthday: "", // NEVER prefilled from fragment (browserJoin.md)
+        joinLanes: { Business: true, Friendship: false, Dating: false },
+        joinConsent: false, // starts unticked
+        joinViaAgent: true,
+        joinProfileErr: "",
+        joinBlockReason: "UnderAge", // UnderAge | InviteOnly | InReview | NotValid
+
+        // /lanes
+        lanesScreen: "LanesEdit", // LanesSignIn | LanesEdit | LanesNotMember | LanesHeld
+        lanesAge: 28, // 28 (adult) or 16 (teen: Friendship only)
+        lanesSelected: { Dating: true, Friendship: true, Business: true },
+        lanesSaved: "",
+
+        // /phone
+        phoneScreen: "PhoneNewNumber", // PhoneSignIn | PhoneNewNumber | PhoneCode | PhoneDone | PhoneHeld
+        phoneReauthNotice: false,
+        phoneCloudSignedOut: false,
+        phoneNewNumber: "(646) 555-0188",
+        phoneCode: "",
+        phoneErr: "",
+
+        // /home-help (ntwrk.party ONLY)
+        helpScreen: "HelpChoose", // HelpBadLink | HelpSignIn | HelpChoose | HelpAddress | HelpSaved | HelpRevealed | HelpRemoved | HelpClosed | HelpUnavailable
+        helpRole: "Unknown", // Requester | Helper | Unknown
+        helpAddress: "148 Mercer St, Apt 4B, New York, NY 10012 — buzz 4B",
+        helpErr: "",
+
+        // /photos/add (slop.date ONLY, no sign-in, NO preview, NO score)
+        addScreen: "PhotoPick", // PhotoChecking | PhotoPick | PhotoDone | PhotoAllRefused | PhotoLinkClosed
+        addFiles: [
+          { name: "cafe-sunlight.jpg", size: "1.4 MiB" },
+          { name: "prospect-park.webp", size: "920 KiB" },
+        ],
+        addConsentRequired: true,
+        addConsentChecked: false,
+        addErr: "",
+
+        // /photos/check (slop.date ONLY)
+        checkScreen: "ProposalShown", // ProposalShown | ProposalPicking | ProposalSent | ProposalLapsed | ProposalOtherDevice
+        checkTargetName: "Jordan",
+        checkLoaded: true, // Send disabled until all proposed images load (seen guard!)
+        checkProposed: [1, 2],
+        checkPickDraft: [1, 2],
+        storedPhotos: [
+          { id: 1, label: "Coffee in West Village", day: "Sat 21 Nov", shared: false, seed: 0 },
+          { id: 2, label: "Prospect Park walk", day: "Sun 22 Nov", shared: false, seed: 1 },
+          { id: 3, label: "Gallery opening", day: "Tue 24 Nov", shared: true, sharedWith: "Jordan", seed: 2 },
+          { id: 4, label: "Rooftop golden hour", day: "Fri 27 Nov", shared: false, seed: 3 },
+        ],
+
+        // /photos/mine (slop.date ONLY — NEVER shows "opened" read receipt!)
+        mineScreen: "HoldingsList", // HoldingsList | HoldingsEmpty | HoldingsTimedOut | HoldingsOtherPhone
+        mineNotice: "",
+        mineHoldings: [
+          {
+            id: 1, label: "Coffee in West Village", day: "Sat 21 Nov", seed: 0,
+            shares: [
+              { id: "s1", name: "Jordan", status: "ready" }, // WireOpened maps to ready!
+              { id: "s2", name: "Devon", status: "asked" },
+            ],
+          },
+          {
+            id: 2, label: "Prospect Park walk", day: "Sun 22 Nov", seed: 1,
+            shares: [
+              { id: "s3", name: "Alex", status: "shared" },
+              { id: "s4", name: "Sam", status: "taken back" },
+            ],
+          },
+        ],
+
+        // /photos/view (slop.date ONLY — NO countdown clock, explicit ViewTap gate, withdrawn == ViewGone)
+        viewScreen: "ViewTap", // ViewTap | ViewShowing | ViewConfirmReport | ViewReported | ViewGone | ViewOtherDevice | ViewReplaced
+        viewSender: "Maya",
+        viewReportLost: false,
+      };
+
+      function applyFlowBrand() {
+        if (state.flow === "join") state.brand = P.setBrand("peon");
+        else if (state.flow === "home-help") state.brand = P.setBrand("network");
+        else if (state.flow.startsWith("photos-")) state.brand = P.setBrand("slop");
+        else state.brand = P.setBrand(state.brand.id);
+      }
+
+      function renderLanePicker(selectedMap, age, order, prefix) {
+        const isTeen = age !== null && age >= 13 && age < 18;
+        const meta = {
+          Business: { title: "Work", desc: "Hiring, roles, and cofounders", adultOnly: true },
+          Friendship: { title: "Friends", desc: "Small groups and 1-on-1 friends", adultOnly: false },
+          Dating: { title: "Dating", desc: "1-on-1 dates", adultOnly: true },
+        };
+        const items = order.map((key) => {
+          const m = meta[key];
+          const locked = isTeen && m.adultOnly;
+          const checked = locked ? false : Boolean(selectedMap[key]);
+          return `<label class="lane-card${locked ? " disabled" : ""}" data-proto-id="${prefix}-lane-${key.toLowerCase()}">
+            <input type="checkbox" data-lane-key="${key}" ${checked ? "checked" : ""} ${locked ? "disabled" : ""} />
+            <div>
+              <div class="lane-title-row">
+                <span>${m.title}</span>
+                ${locked ? '<span class="lane-lock">18+ only</span>' : ""}
+              </div>
+              <p class="lane-desc">${m.desc}</p>
+            </div>
+          </label>`;
+        }).join("");
+        const teenNote = isTeen
+          ? `<div class="alert alert-info" data-proto-id="${prefix}-teen-note">Under 18: friendship introductions only (ages 13–18, within 2 years of your birthday).</div>`
+          : "";
+        return `<fieldset style="border:0;margin:0;padding:0;display:flex;flex-direction:column;gap:0.5rem">
+          <legend class="field-label" style="margin-bottom:0.25rem">${prefix === "lanes" ? "Choose what The Network introduces you for" : "What you're open to"}</legend>
+          ${items}
+          ${teenNote}
+        </fieldset>`;
+      }
+
+      function renderJoin() {
+        const noticeMap = {
+          ApiUnreachable: "We could not reach The Network. Check your connection and try again.",
+          SessionEnded: "Your sign-in ended. Confirm your phone number again.",
+          AccountChanged: "You signed in with a different number. Check your details before continuing.",
+        };
+        const noticeHtml = state.joinNotice !== "NoNotice"
+          ? `<div class="alert alert-warn" data-proto-id="join-flow-notice">${P.escapeHtml(noticeMap[state.joinNotice])}</div>`
+          : "";
+
+        let body = "";
+        if (state.joinScreen === "Loading" || state.joinScreen === "Checking") {
+          body = `<div class="center-spinner" data-proto-id="join-loading"><span class="spinner"></span><span>${state.joinScreen === "Loading" ? "Loading…" : "Checking your account…"}</span></div>`;
+        } else if (state.joinScreen === "Phone") {
+          if (state.joinAuthMode === "CloudMode") {
+            body = `<div class="step-frame" data-proto-id="join-phone-cloud">
+              <h1>Confirm your phone number</h1>
+              <p class="step-sub">One Network account. Starting with Work.</p>
+              <div><button type="button" class="btn btn-primary btn-lg" data-join-cloud-go data-proto-id="join-cloud-btn">Continue with your phone</button></div>
+            </div>`;
+          } else {
+            const tsLabel = state.joinTurnstile === "CheckPassed"
+              ? P.statusMarkHtml("ok", "Verified")
+              : state.joinTurnstile === "CheckBroken"
+                ? P.statusMarkHtml("destructive", "Security check failed")
+                : P.statusMarkHtml("neutral", "Checking browser…");
+            body = `<div class="step-frame" data-proto-id="join-phone-otp">
+              <h1>Confirm your phone number</h1>
+              <div class="field">
+                <label class="field-label" for="join-phone-input">Mobile number</label>
+                <input id="join-phone-input" class="input input-lg" type="tel" placeholder="(212) 555-0123" value="${P.escapeHtml(state.joinPhone)}" data-join-phone-input data-proto-id="join-phone-input" />
+                ${state.joinCodeErr ? `<p class="field-error">${P.escapeHtml(state.joinCodeErr)}</p>` : ""}
+              </div>
+              ${state.joinTurnstile !== "NoCheck" ? `<div class="turnstile-box" data-proto-id="join-turnstile"><span>Security check</span>${tsLabel}</div>` : ""}
+              <div class="btn-row">
+                <button type="button" class="btn btn-primary btn-md" data-join-send-code ${state.joinTurnstile === "CheckRunning" || state.joinTurnstile === "CheckBroken" ? "disabled" : ""} data-proto-id="join-send-code-btn">Text me a code</button>
+              </div>
+            </div>`;
+          }
+        } else if (state.joinScreen === "Code") {
+          body = `<div class="step-frame" data-proto-id="join-code-step">
+            <h1>Enter the code</h1>
+            <p class="step-sub">Sent to ${P.escapeHtml(state.joinPhone)}.</p>
+            <div class="field">
+              <label class="field-label" for="join-code-input">Code</label>
+              <input id="join-code-input" class="input input-lg mono" inputmode="numeric" maxlength="8" placeholder="123456" value="${P.escapeHtml(state.joinCode)}" data-join-code-input data-proto-id="join-code-input" />
+              ${state.joinCodeErr ? `<p class="field-error">${P.escapeHtml(state.joinCodeErr)}</p>` : ""}
+            </div>
+            <div class="btn-row">
+              <button type="button" class="btn btn-primary btn-md" data-join-verify data-proto-id="join-verify-btn">Continue</button>
+              <button type="button" class="btn btn-ghost btn-md" data-join-resend data-proto-id="join-resend-btn">Resend code</button>
+              <button type="button" class="btn btn-ghost btn-md" data-join-back-phone data-proto-id="join-change-number-btn">Change number</button>
+            </div>
+          </div>`;
+        } else if (state.joinScreen === "Profile") {
+          const age = P.ageFromBirthdate(state.joinBirthday);
+          body = `<div class="step-frame" data-proto-id="join-profile-step">
+            <h1>Join The Network</h1>
+            <p class="step-sub">One Network account. Starting with Work.</p>
+            ${state.joinProfileErr ? `<div class="alert alert-destructive">${P.escapeHtml(state.joinProfileErr)}</div>` : ""}
+            <div class="field">
+              <label class="field-label" for="join-first-name">First name</label>
+              <input id="join-first-name" class="input" maxlength="50" value="${P.escapeHtml(state.joinFirstName)}" data-join-name data-proto-id="join-first-name" />
+            </div>
+            <div class="field">
+              <label class="field-label" for="join-birthday">Birthday</label>
+              <input id="join-birthday" class="input" type="date" value="${P.escapeHtml(state.joinBirthday)}" data-join-bday data-proto-id="join-birthday" />
+              <p class="field-desc">Join at 13+. Matching is 18+ only, except friendship for ages 13–17.</p>
+            </div>
+            ${renderLanePicker(state.joinLanes, age, ["Business", "Friendship", "Dating"], "join")}
+            <label class="consent-row" data-proto-id="join-sms-consent">
+              <input type="checkbox" ${state.joinConsent ? "checked" : ""} data-join-consent />
+              <span>${P.escapeHtml(P.consentTextFor(state.brand))} <a href="index.html#view=terms&brand=peon">SMS Terms</a> · <a href="index.html#view=terms&brand=peon">Terms</a> · <a href="index.html#view=privacy&brand=peon">Privacy</a></span>
+            </label>
+            <div class="btn-row">
+              <button type="button" class="btn btn-primary btn-md" data-join-submit data-proto-id="join-submit-btn">Join</button>
+            </div>
+          </div>`;
+        } else if (state.joinScreen === "Member") {
+          body = `<div class="step-frame" data-proto-id="join-member-step">
+            <h1>You're already in.</h1>
+            <p class="step-sub">Return to your agent.</p>
+            <div class="btn-row"><button type="button" class="btn btn-outline btn-md" data-open-flow="lanes" data-proto-id="member-manage-lanes">Manage your lanes</button></div>
+          </div>`;
+        } else if (state.joinScreen === "Done") {
+          body = `<div class="step-frame" data-proto-id="join-done-step">
+            <h1>You’re in, ${P.escapeHtml(state.joinFirstName || "friend")}.</h1>
+            ${state.joinViaAgent ? '<p class="step-sub">Go back to the same chat to finish setting up your profile.</p>' : ""}
+            <div class="btn-row"><button type="button" class="btn btn-outline btn-md" data-open-flow="lanes" data-proto-id="done-manage-lanes">Manage your lanes</button></div>
+          </div>`;
+        } else {
+          const reasons = {
+            UnderAge: "You must be at least 13 years old to join.",
+            InviteOnly: "This app currently requires an invitation.",
+            InReview: "Your account is currently under review. Contact help@ntwrk.party if you think this is a mistake.",
+            NotValid: "That invitation is no longer valid.",
+          };
+          body = `<div class="step-frame" data-proto-id="join-blocked-step">
+            <h1>We can't add you</h1>
+            <div class="alert alert-destructive">${P.escapeHtml(reasons[state.joinBlockReason])}</div>
+            <div class="btn-row"><a class="btn btn-outline btn-md" href="index.html#view=landing&brand=peon">Back to peon.biz</a></div>
+          </div>`;
+        }
+
+        return `${noticeHtml}${body}`;
+      }
+
+      function renderLanes() {
+        if (state.lanesScreen === "LanesSignIn") {
+          return `<div class="step-frame" data-proto-id="lanes-signin">
+            <h1>Confirm your number</h1>
+            <p class="step-sub">We text a code to verify it's you before showing your Network lanes.</p>
+            <div class="field">
+              <label class="field-label">Mobile number</label>
+              <input class="input input-lg" type="tel" value="(212) 555-0123" />
+            </div>
+            <div><button type="button" class="btn btn-primary btn-md" data-lanes-signin-ok data-proto-id="lanes-signin-btn">Continue</button></div>
+          </div>`;
+        }
+        if (state.lanesScreen === "LanesNotMember") {
+          return `<div class="step-frame" data-proto-id="lanes-not-member">
+            <h1>No account found</h1>
+            <p class="step-sub">That phone number isn't signed up on The Network yet.</p>
+          </div>`;
+        }
+        if (state.lanesScreen === "LanesHeld") {
+          return `<div class="step-frame" data-proto-id="lanes-held">
+            <h1>Account under review</h1>
+            <div class="alert alert-warn">Your account is currently on hold. Email help@ntwrk.party for help.</div>
+          </div>`;
+        }
+        return `<div class="step-frame" data-proto-id="lanes-edit">
+          <h1>Your Network lanes</h1>
+          ${state.lanesSaved ? `<div class="alert alert-ok" data-proto-id="lanes-saved-alert">${P.escapeHtml(state.lanesSaved)}</div>` : ""}
+          ${renderLanePicker(state.lanesSelected, state.lanesAge, ["Dating", "Friendship", "Business"], "lanes")}
+          <div class="btn-row">
+            <button type="button" class="btn btn-primary btn-md" data-lanes-save data-proto-id="lanes-save-btn">Save</button>
+          </div>
+        </div>`;
+      }
+
+      function renderPhone() {
+        if (state.phoneScreen === "PhoneSignIn") {
+          return `<div class="step-frame" data-proto-id="phone-signin">
+            <h1>Confirm your current number</h1>
+            ${state.phoneReauthNotice ? '<div class="alert alert-warn">For your safety, sign in again with your current number.</div>' : ""}
+            <p class="step-sub">Lost access to your old number? Email <a href="mailto:help@ntwrk.party">help@ntwrk.party</a>.</p>
+            <div class="field">
+              <label class="field-label">Current mobile number</label>
+              <input class="input input-lg" type="tel" value="(212) 555-0123" />
+            </div>
+            <div><button type="button" class="btn btn-primary btn-md" data-phone-go-new data-proto-id="phone-signin-btn">Continue</button></div>
+          </div>`;
+        }
+        if (state.phoneScreen === "PhoneNewNumber") {
+          return `<div class="step-frame" data-proto-id="phone-new-number">
+            <h1>Your new number</h1>
+            <p class="step-sub">We text a code to the new number.</p>
+            <div class="field">
+              <label class="field-label">New US mobile number</label>
+              <input class="input input-lg" type="tel" value="${P.escapeHtml(state.phoneNewNumber)}" data-phone-new-input data-proto-id="phone-new-input" />
+              ${state.phoneErr ? `<p class="field-error">${P.escapeHtml(state.phoneErr)}</p>` : ""}
+            </div>
+            <div><button type="button" class="btn btn-primary btn-md" data-phone-send-new data-proto-id="phone-send-code-btn">Send code</button></div>
+          </div>`;
+        }
+        if (state.phoneScreen === "PhoneCode") {
+          return `<div class="step-frame" data-proto-id="phone-code">
+            <h1>Enter the code</h1>
+            <p class="step-sub">We sent a code to ${P.escapeHtml(state.phoneNewNumber)}.</p>
+            <div class="field">
+              <label class="field-label">Code</label>
+              <input class="input input-lg mono" inputmode="numeric" maxlength="10" placeholder="482910" value="${P.escapeHtml(state.phoneCode)}" data-phone-code-input data-proto-id="phone-code-input" />
+              ${state.phoneErr ? `<p class="field-error">${P.escapeHtml(state.phoneErr)}</p>` : ""}
+            </div>
+            <div class="btn-row">
+              <button type="button" class="btn btn-primary btn-md" data-phone-confirm data-proto-id="phone-confirm-btn">Change number</button>
+              <button type="button" class="btn btn-ghost btn-md" data-phone-resend>Send a new code</button>
+              <button type="button" class="btn btn-ghost btn-md" data-phone-back>Use a different number</button>
+            </div>
+          </div>`;
+        }
+        if (state.phoneScreen === "PhoneHeld") {
+          return `<div class="step-frame" data-proto-id="phone-held">
+            <h1>Account under review</h1>
+            <div class="alert alert-warn">We cannot change the number while your account is held. Email help@ntwrk.party.</div>
+          </div>`;
+        }
+        return `<div class="step-frame" data-proto-id="phone-done">
+          <h1>Your number is changed</h1>
+          <div class="alert alert-ok">Future texts will go to ${P.escapeHtml(state.phoneNewNumber)}.</div>
+          ${state.phoneCloudSignedOut ? '<p class="step-sub">You have been signed out of this browser session.</p>' : ""}
+        </div>`;
+      }
+
+      function renderHomeHelp() {
+        if (state.helpScreen === "HelpBadLink") {
+          return `<div class="step-frame" data-proto-id="home-help-bad-link">
+            <h1>This link does not work</h1>
+            <p class="step-sub">Ask in your conversation for a fresh home-help link.</p>
+          </div>`;
+        }
+        if (state.helpScreen === "HelpSignIn") {
+          return `<div class="step-frame" data-proto-id="home-help-signin">
+            <h1>Confirm your number</h1>
+            <p class="step-sub">Sign in to view or update this home-help address.</p>
+            <div><button type="button" class="btn btn-primary btn-md" data-help-to="HelpChoose">Continue</button></div>
+          </div>`;
+        }
+        if (state.helpScreen === "HelpChoose") {
+          const canAdd = state.helpRole === "Requester" || state.helpRole === "Unknown";
+          const canShow = state.helpRole === "Helper" || state.helpRole === "Unknown";
+          return `<div class="step-frame" data-proto-id="home-help-choose">
+            <h1>Home-help address</h1>
+            <p class="step-sub">Addresses stay off SMS logs and are revealed in memory only.</p>
+            <div class="btn-row">
+              ${canAdd ? '<button type="button" class="btn btn-primary btn-md" data-help-to="HelpAddress" data-proto-id="help-add-btn">Add my address</button>' : ""}
+              ${canShow ? '<button type="button" class="btn btn-outline btn-md" data-help-to="HelpRevealed" data-proto-id="help-show-btn">Show the address</button>' : ""}
+              ${canAdd ? '<button type="button" class="btn btn-ghost btn-md" data-help-to="HelpRemoved" data-proto-id="help-remove-btn">Remove my address</button>' : ""}
+            </div>
+          </div>`;
+        }
+        if (state.helpScreen === "HelpAddress") {
+          const bytes = new TextEncoder().encode(state.helpAddress).length;
+          return `<div class="step-frame" data-proto-id="home-help-address">
+            <h1>Add your address</h1>
+            <div class="field">
+              <label class="field-label" for="help-addr">Street address &amp; entry note</label>
+              <textarea id="help-addr" class="textarea" maxlength="300" data-help-addr data-proto-id="help-addr-input">${P.escapeHtml(state.helpAddress)}</textarea>
+              <p class="field-desc tabular">${state.helpAddress.length}/300 chars · ${bytes}/300 UTF-8 bytes</p>
+              ${state.helpErr ? `<p class="field-error">${P.escapeHtml(state.helpErr)}</p>` : ""}
+            </div>
+            <div class="btn-row">
+              <button type="button" class="btn btn-primary btn-md" data-help-save data-proto-id="help-save-btn">Save address</button>
+              <button type="button" class="btn btn-ghost btn-md" data-help-to="HelpChoose">Back</button>
+            </div>
+          </div>`;
+        }
+        if (state.helpScreen === "HelpSaved") {
+          return `<div class="step-frame" data-proto-id="home-help-saved">
+            <h1>Your address is saved</h1>
+            <div class="alert alert-ok">Only the matched helper can view it until the plan closes.</div>
+            <div><button type="button" class="btn btn-outline btn-md" data-help-to="HelpRemoved">Remove my address</button></div>
+          </div>`;
+        }
+        if (state.helpScreen === "HelpRevealed") {
+          return `<div class="step-frame" data-proto-id="home-help-revealed">
+            <h1>The address</h1>
+            <div class="card card-compact" style="font-size:1.0625rem;line-height:1.5;white-space:pre-wrap" data-proto-id="help-revealed-box">${P.escapeHtml(state.helpAddress)}</div>
+            <p class="step-sub">Held in memory for this view only.</p>
+          </div>`;
+        }
+        if (state.helpScreen === "HelpRemoved") {
+          return `<div class="step-frame" data-proto-id="home-help-removed">
+            <h1>Address removed</h1>
+            <p class="step-sub">Your address has been cleared from this plan.</p>
+          </div>`;
+        }
+        return `<div class="step-frame" data-proto-id="home-help-closed">
+          <h1>${state.helpScreen === "HelpClosed" ? "This plan is closed" : "Unavailable"}</h1>
+          <p class="step-sub">This home-help address is no longer available.</p>
+        </div>`;
+      }
+
+      function renderPhotosAdd() {
+        // spec/photoUploadPage.md: NO preview, NO score, 1-4 files <=4MiB each, 15m one-time link
+        if (state.addScreen === "PhotoChecking") {
+          return `<div class="center-spinner" data-proto-id="photos-add-checking"><span class="spinner"></span><span>Checking link…</span></div>`;
+        }
+        if (state.addScreen === "PhotoLinkClosed") {
+          return `<div class="step-frame" data-proto-id="photos-add-expired">
+            <h1>This link has expired</h1>
+            <p class="step-sub">It works once, for 15 minutes. Text <span class="mono">ADD PHOTOS</span> for a new link.</p>
+          </div>`;
+        }
+        if (state.addScreen === "PhotoDone") {
+          return `<div class="step-frame" data-proto-id="photos-add-done">
+            <h1>${state.addFiles.length} photos saved</h1>
+            <div class="alert alert-ok">Your photos are stored privately. No scores are shown.</div>
+            <p class="step-sub">Text <span class="mono">DELETE PHOTOS</span> to remove them.</p>
+          </div>`;
+        }
+        if (state.addScreen === "PhotoAllRefused") {
+          return `<div class="step-frame" data-proto-id="photos-add-refused">
+            <h1>Photos not saved</h1>
+            <div class="alert alert-destructive">None of the selected files passed format and safety checks. Text <span class="mono">ADD PHOTOS</span> for a new link.</div>
+          </div>`;
+        }
+        return `<div class="step-frame" data-proto-id="photos-add-pick">
+          <h1>Add your photos</h1>
+          <p class="step-sub">Choose 1–4 JPEG, PNG, or WebP files (up to 4 MiB each, 8 MiB total). No preview or score is shown here.</p>
+          <div class="card card-compact" style="display:flex;flex-direction:column;gap:0.5rem" data-proto-id="photos-add-filelist">
+            ${state.addFiles.map((f, i) => `<div style="display:flex;justify-content:space-between;align-items:center;font-size:0.875rem">
+              <span class="mono">${P.escapeHtml(f.name)}</span>
+              <span class="muted tabular">${P.escapeHtml(f.size)} <button type="button" class="btn btn-ghost btn-sm" data-remove-file="${i}">Remove</button></span>
+            </div>`).join("") || '<span class="muted" style="font-size:0.875rem">No files selected.</span>'}
+            <div><button type="button" class="btn btn-outline btn-sm" data-add-sample-file ${state.addFiles.length >= 4 ? "disabled" : ""} data-proto-id="photos-add-sample-btn">Select photo file (${state.addFiles.length}/4)</button></div>
+          </div>
+          ${state.addConsentRequired ? `<label class="consent-row" data-proto-id="photos-add-consent">
+            <input type="checkbox" ${state.addConsentChecked ? "checked" : ""} data-add-consent />
+            <span>I confirm these photos are of me and may be reviewed automatically before sharing on slop.date.</span>
+          </label>` : ""}
+          ${state.addErr ? `<p class="field-error">${P.escapeHtml(state.addErr)}</p>` : ""}
+          <div><button type="button" class="btn btn-primary btn-md" data-add-upload data-proto-id="photos-upload-btn">Upload</button></div>
+        </div>`;
+      }
+
+      function renderPhotosCheck() {
+        // spec/photosCheckPage.md: Send disabled until all images load; picking returns to ProposalShown (never sends directly!)
+        if (state.checkScreen === "ProposalSent") {
+          return `<div class="step-frame" data-proto-id="photos-check-sent">
+            <h1>Done</h1>
+            <div class="alert alert-ok">Sent to ${P.escapeHtml(state.checkTargetName)}.</div>
+          </div>`;
+        }
+        if (state.checkScreen === "ProposalLapsed" || state.checkScreen === "ProposalOtherDevice") {
+          const msg = state.checkScreen === "ProposalOtherDevice"
+            ? "This link was already opened on another device."
+            : "This photo check has expired.";
+          return `<div class="step-frame" data-proto-id="photos-check-closed">
+            <h1>No longer available</h1>
+            <p class="step-sub">${msg}</p>
+          </div>`;
+        }
+        if (state.checkScreen === "ProposalPicking") {
+          return `<div class="step-frame" data-proto-id="photos-check-picking">
+            <h1>Choose photos</h1>
+            <p class="step-sub">Pick 1–3 photos to review before sending to ${P.escapeHtml(state.checkTargetName)}.</p>
+            <div class="photo-grid">
+              ${state.storedPhotos.map((ph) => {
+                const picked = state.checkPickDraft.includes(ph.id);
+                return `<button type="button" class="photo-tile${picked ? " selected" : ""}${ph.shared ? " shared" : ""}" style="padding:0;text-align:left;cursor:${ph.shared ? "not-allowed" : "pointer"}" ${ph.shared ? "disabled" : ""} data-pick-photo="${ph.id}" data-proto-id="pick-photo-${ph.id}">
+                  <div class="photo-art">${portraitSvg(ph.seed, ph.label)}</div>
+                  <div class="photo-cap"><span>#${ph.id} “${P.escapeHtml(ph.label)}”</span><span class="muted">${ph.shared ? `${P.escapeHtml(ph.sharedWith)} has it` : P.escapeHtml(ph.day)}</span></div>
+                </button>`;
+              }).join("")}
+            </div>
+            <div class="btn-row">
+              <button type="button" class="btn btn-primary btn-md" data-check-apply-pick ${state.checkPickDraft.length === 0 ? "disabled" : ""} data-proto-id="check-choose-these-btn">Choose these (${state.checkPickDraft.length})</button>
+              <button type="button" class="btn btn-ghost btn-md" data-check-cancel-pick>Back</button>
+            </div>
+          </div>`;
+        }
+        const shown = state.storedPhotos.filter((ph) => state.checkProposed.includes(ph.id));
+        return `<div class="step-frame" data-proto-id="photos-check-shown">
+          <h1>Check before you send</h1>
+          <p class="step-sub">Your assistant proposed ${shown.length} photo${shown.length === 1 ? "" : "s"} for ${P.escapeHtml(state.checkTargetName)}. You confirm every send on your phone.</p>
+          <div class="photo-grid">
+            ${shown.map((ph) => `<div class="photo-tile" data-proto-id="proposed-photo-${ph.id}">
+              <div class="photo-art">${state.checkLoaded ? portraitSvg(ph.seed, ph.label) : '<span class="muted" style="font-size:0.8125rem">Image failed to load</span>'}</div>
+              <div class="photo-cap"><span>#${ph.id} “${P.escapeHtml(ph.label)}”</span><span class="muted">${P.escapeHtml(ph.day)}</span></div>
+            </div>`).join("")}
+          </div>
+          <div class="btn-row">
+            ${state.checkLoaded
+              ? `<button type="button" class="btn btn-primary btn-md" data-check-send data-proto-id="check-send-btn">Send to ${P.escapeHtml(state.checkTargetName)}</button>`
+              : `<button type="button" class="btn btn-outline btn-md" data-check-reload data-proto-id="check-reload-btn">Reload photos</button>`}
+            <button type="button" class="btn btn-outline btn-md" data-check-not-this data-proto-id="check-not-this-btn">Not this one</button>
+          </div>
+        </div>`;
+      }
+
+      function renderPhotosMine() {
+        // spec/photosMinePage.md: status labels ONLY asked|checking|ready|shared|taken back (NEVER opened!)
+        if (state.mineScreen === "HoldingsEmpty") {
+          return `<div class="step-frame" data-proto-id="photos-mine-empty">
+            <h1>Your photos</h1>
+            <p class="step-sub">You have no stored photos. Text <span class="mono">ADD PHOTOS</span> to add up to 6.</p>
+          </div>`;
+        }
+        if (state.mineScreen === "HoldingsTimedOut" || state.mineScreen === "HoldingsOtherPhone") {
+          return `<div class="step-frame" data-proto-id="photos-mine-closed">
+            <h1>${state.mineScreen === "HoldingsOtherPhone" ? "Opened on another phone" : "This link has expired"}</h1>
+            <p class="step-sub">Text <span class="mono">MY PHOTOS</span> for a fresh 15-minute link.</p>
+          </div>`;
+        }
+        return `<div class="step-frame" style="max-width:34rem" data-proto-id="photos-mine-list">
+          <h1>Your photos</h1>
+          <p class="step-sub">Agents only see this list if you allow it, never the photos.</p>
+          ${state.mineNotice ? `<div class="alert alert-ok" data-proto-id="mine-notice">${P.escapeHtml(state.mineNotice)}</div>` : ""}
+          ${state.mineHoldings.map((h) => `<div class="holding-row" data-proto-id="holding-${h.id}">
+            <div class="holding-thumb">${portraitSvg(h.seed, h.label)}</div>
+            <div style="flex:1;min-width:0">
+              <div style="font-weight:600;font-size:0.9375rem">#${h.id} “${P.escapeHtml(h.label)}”</div>
+              <div class="muted" style="font-size:0.75rem;margin-bottom:0.5rem">${P.escapeHtml(h.day)}</div>
+              ${h.shares.map((s) => `<div class="share-row" data-proto-id="share-${s.id}">
+                <span>${P.escapeHtml(s.name)} · <span class="muted">${P.escapeHtml(s.status)}</span></span>
+                ${s.status !== "taken back" ? `<button type="button" class="btn btn-outline btn-sm" data-take-back="${h.id}:${s.id}" data-proto-id="take-back-${s.id}">Take back</button>` : ""}
+              </div>`).join("")}
+            </div>
+          </div>`).join("")}
+        </div>`;
+      }
+
+      function renderPhotosView() {
+        // spec/photosViewPage.md: explicit ViewTap gate, NO countdown clock, anti-save, withdrawn === ViewGone
+        if (state.viewScreen === "ViewTap") {
+          return `<div class="step-frame" data-proto-id="photos-view-tap">
+            <h1>You have a photo</h1>
+            <p class="step-sub">It opens on this phone only.</p>
+            <div><button type="button" class="btn btn-primary btn-lg" data-view-open data-proto-id="view-see-photo-btn">See the photo</button></div>
+          </div>`;
+        }
+        if (state.viewScreen === "ViewShowing") {
+          return `<div class="step-frame" data-proto-id="photos-view-showing">
+            <h1>${P.escapeHtml(state.viewSender)} sent you this</h1>
+            <p class="step-sub">Please don't share it. We cannot prevent screenshots on your device.</p>
+            <div class="view-photo-frame" oncontextmenu="return false" data-proto-id="view-photo-canvas">
+              ${portraitSvg(0, `Photo from ${state.viewSender}`)}
+            </div>
+            <div class="btn-row">
+              <button type="button" class="btn btn-outline btn-md" data-view-report-ask data-proto-id="view-report-btn">Report</button>
+            </div>
+          </div>`;
+        }
+        if (state.viewScreen === "ViewConfirmReport") {
+          // Photos hidden on confirm screen per spec!
+          return `<div class="step-frame" data-proto-id="photos-view-confirm-report">
+            <h1>Report this photo?</h1>
+            <p class="step-sub">Reporting closes this photo immediately and alerts our safety team.</p>
+            <div class="btn-row">
+              <button type="button" class="btn btn-destructive btn-md" data-view-report-confirm data-proto-id="view-report-confirm-btn">Report</button>
+              <button type="button" class="btn btn-ghost btn-md" data-view-report-back>Back</button>
+            </div>
+          </div>`;
+        }
+        if (state.viewScreen === "ViewReported") {
+          return `<div class="step-frame" data-proto-id="photos-view-reported">
+            <h1>Reported</h1>
+            <div class="alert alert-ok">Thanks. We've closed this photo and logged your report.</div>
+            ${state.viewReportLost ? '<p class="step-sub">If this link closed before the report reached us, email <a href="mailto:help@ntwrk.party">help@ntwrk.party</a>.</p>' : ""}
+          </div>`;
+        }
+        if (state.viewScreen === "ViewOtherDevice") {
+          return `<div class="step-frame" data-proto-id="photos-view-other-device">
+            <h1>Opened on another phone</h1>
+            <p class="step-sub">This link only opens on the first phone that taps it.</p>
+          </div>`;
+        }
+        if (state.viewScreen === "ViewReplaced") {
+          return `<div class="step-frame" data-proto-id="photos-view-replaced">
+            <h1>Newer link sent</h1>
+            <p class="step-sub">Open the newer photo link in your messages instead.</p>
+          </div>`;
+        }
+        // ViewGone: withdrawn looks IDENTICAL to expired/ended (never reveals take-back!)
+        return `<div class="step-frame" data-proto-id="photos-view-gone">
+          <h1>No longer available</h1>
+          <p class="step-sub">This photo is no longer available.</p>
+        </div>`;
+      }
+
+      function render() {
+        applyFlowBrand();
+        const b = state.brand;
+        let inner = "";
+        if (state.flow === "join") inner = renderJoin();
+        else if (state.flow === "lanes") inner = renderLanes();
+        else if (state.flow === "phone") inner = renderPhone();
+        else if (state.flow === "home-help") inner = renderHomeHelp();
+        else if (state.flow === "photos-add") inner = renderPhotosAdd();
+        else if (state.flow === "photos-check") inner = renderPhotosCheck();
+        else if (state.flow === "photos-mine") inner = renderPhotosMine();
+        else inner = renderPhotosView();
+
+        const root = document.getElementById("app");
+        root.innerHTML = `<div class="page-shell" data-proto-id="one-step-shell">
+          <a class="skip-link" href="#main">Skip to content</a>
+          <header>
+            <a class="wordmark" href="index.html#view=landing&brand=${b.id}" data-proto-id="one-step-wordmark">
+              ${P.brandMarkSvg(b.logo, 32)}
+              <span>${P.escapeHtml(b.name)}</span>
+            </a>
+          </header>
+          <main id="main">${inner}</main>
+          <footer class="site-footer" data-proto-id="one-step-footer">
+            <a href="index.html#view=privacy&brand=${b.id}">Privacy</a>
+            <a href="index.html#view=terms&brand=${b.id}">Terms</a>
+          </footer>
+        </div>`;
+
+        bindEvents(root);
+      }
+
+      function bindEvents(root) {
+        // Join bindings
+        root.querySelector("[data-join-cloud-go]")?.addEventListener("click", () => {
+          state.joinScreen = "Profile";
+          render(); dock.refresh();
+        });
+        root.querySelector("[data-join-phone-input]")?.addEventListener("input", (e) => {
+          state.joinPhone = e.target.value;
+          state.joinCodeErr = "";
+        });
+        root.querySelector("[data-join-send-code]")?.addEventListener("click", () => {
+          const digits = state.joinPhone.replace(/\D/g, "");
+          if (digits.length !== 10 && !(digits.length === 11 && digits.startsWith("1"))) {
+            state.joinCodeErr = "Enter a 10-digit US mobile number.";
+            render(); return;
+          }
+          state.joinCodeErr = "";
+          state.joinScreen = "Code";
+          render(); dock.refresh();
+        });
+        root.querySelector("[data-join-code-input]")?.addEventListener("input", (e) => {
+          state.joinCode = e.target.value;
+          state.joinCodeErr = "";
+        });
+        root.querySelector("[data-join-verify]")?.addEventListener("click", () => {
+          if (!/^\d{4,8}$/.test(state.joinCode.trim())) {
+            state.joinCodeErr = "Enter the 4–8 digit code we texted you.";
+            render(); return;
+          }
+          state.joinCodeErr = "";
+          state.joinScreen = "Profile";
+          render(); dock.refresh();
+        });
+        root.querySelector("[data-join-resend]")?.addEventListener("click", () => {
+          state.joinCodeErr = "We sent a new code.";
+          render();
+        });
+        root.querySelector("[data-join-back-phone]")?.addEventListener("click", () => {
+          state.joinScreen = "Phone";
+          state.joinCodeErr = "";
+          render(); dock.refresh();
+        });
+        root.querySelector("[data-join-name]")?.addEventListener("input", (e) => { state.joinFirstName = e.target.value; });
+        root.querySelector("[data-join-bday]")?.addEventListener("change", (e) => {
+          state.joinBirthday = e.target.value;
+          state.joinProfileErr = "";
+          render();
+        });
+        root.querySelectorAll("[data-lane-key]").forEach((cb) => {
+          cb.addEventListener("change", () => {
+            const k = cb.getAttribute("data-lane-key");
+            if (state.flow === "join") state.joinLanes[k] = cb.checked;
+            else state.lanesSelected[k] = cb.checked;
+          });
+        });
+        root.querySelector("[data-join-consent]")?.addEventListener("change", (e) => { state.joinConsent = e.target.checked; });
+        root.querySelector("[data-join-submit]")?.addEventListener("click", () => {
+          if (!state.joinFirstName.trim()) { state.joinProfileErr = "Enter your first name."; render(); return; }
+          const age = P.ageFromBirthdate(state.joinBirthday);
+          if (age === null) { state.joinProfileErr = "Enter a valid birthday (yyyy-mm-dd)."; render(); return; }
+          if (age < 13) { state.joinBlockReason = "UnderAge"; state.joinScreen = "Blocked"; render(); dock.refresh(); return; }
+          if (!state.joinConsent) { state.joinProfileErr = "Check the text-message consent box to join."; render(); return; }
+          state.joinProfileErr = "";
+          state.joinScreen = "Done";
+          render(); dock.refresh();
+        });
+        root.querySelectorAll("[data-open-flow]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            state.flow = btn.getAttribute("data-open-flow");
+            render(); dock.refresh();
+          });
+        });
+
+        // Lanes bindings
+        root.querySelector("[data-lanes-signin-ok]")?.addEventListener("click", () => { state.lanesScreen = "LanesEdit"; render(); dock.refresh(); });
+        root.querySelector("[data-lanes-save]")?.addEventListener("click", () => {
+          state.lanesSaved = state.lanesAge < 18
+            ? "Saved. Under-18 accounts keep friendship introductions only."
+            : "Saved.";
+          render();
+        });
+
+        // Phone bindings
+        root.querySelector("[data-phone-go-new]")?.addEventListener("click", () => { state.phoneScreen = "PhoneNewNumber"; state.phoneErr = ""; render(); dock.refresh(); });
+        root.querySelector("[data-phone-new-input]")?.addEventListener("input", (e) => { state.phoneNewNumber = e.target.value; });
+        root.querySelector("[data-phone-send-new]")?.addEventListener("click", () => {
+          const d = state.phoneNewNumber.replace(/\D/g, "");
+          if (d.length !== 10) { state.phoneErr = "Enter a 10-digit US mobile number."; render(); return; }
+          state.phoneErr = ""; state.phoneScreen = "PhoneCode"; render(); dock.refresh();
+        });
+        root.querySelector("[data-phone-code-input]")?.addEventListener("input", (e) => { state.phoneCode = e.target.value; });
+        root.querySelector("[data-phone-confirm]")?.addEventListener("click", () => {
+          if (!/^\d{4,10}$/.test(state.phoneCode.trim())) { state.phoneErr = "Enter the 4–10 digit code."; render(); return; }
+          state.phoneErr = ""; state.phoneScreen = "PhoneDone"; render(); dock.refresh();
+        });
+        root.querySelector("[data-phone-resend]")?.addEventListener("click", () => { state.phoneErr = "We sent a new code."; render(); });
+        root.querySelector("[data-phone-back]")?.addEventListener("click", () => { state.phoneScreen = "PhoneNewNumber"; state.phoneErr = ""; render(); dock.refresh(); });
+
+        // Home-help bindings
+        root.querySelectorAll("[data-help-to]").forEach((btn) => {
+          btn.addEventListener("click", () => { state.helpScreen = btn.getAttribute("data-help-to"); state.helpErr = ""; render(); dock.refresh(); });
+        });
+        root.querySelector("[data-help-addr]")?.addEventListener("input", (e) => { state.helpAddress = e.target.value; render(); });
+        root.querySelector("[data-help-save]")?.addEventListener("click", () => {
+          const bytes = new TextEncoder().encode(state.helpAddress.trim()).length;
+          if (!state.helpAddress.trim() || bytes > 300) {
+            state.helpErr = "Address must be non-empty and at most 300 UTF-8 bytes.";
+            render(); return;
+          }
+          state.helpScreen = "HelpSaved"; render(); dock.refresh();
+        });
+
+        // Photos add bindings
+        root.querySelectorAll("[data-remove-file]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            state.addFiles.splice(Number(btn.getAttribute("data-remove-file")), 1);
+            render();
+          });
+        });
+        root.querySelector("[data-add-sample-file]")?.addEventListener("click", () => {
+          if (state.addFiles.length < 4) {
+            state.addFiles.push({ name: `photo-${state.addFiles.length + 1}.jpg`, size: "1.1 MiB" });
+            render();
+          }
+        });
+        root.querySelector("[data-add-consent]")?.addEventListener("change", (e) => { state.addConsentChecked = e.target.checked; });
+        root.querySelector("[data-add-upload]")?.addEventListener("click", () => {
+          if (state.addFiles.length === 0) { state.addErr = "Select 1–4 photos first."; render(); return; }
+          if (state.addConsentRequired && !state.addConsentChecked) { state.addErr = "Confirm the photo consent box first."; render(); return; }
+          state.addErr = ""; state.addScreen = "PhotoDone"; render(); dock.refresh();
+        });
+
+        // Photos check bindings
+        root.querySelector("[data-check-send]")?.addEventListener("click", () => { state.checkScreen = "ProposalSent"; render(); dock.refresh(); });
+        root.querySelector("[data-check-reload]")?.addEventListener("click", () => { state.checkLoaded = true; render(); dock.refresh(); });
+        root.querySelector("[data-check-not-this]")?.addEventListener("click", () => {
+          state.checkPickDraft = [...state.checkProposed];
+          state.checkScreen = "ProposalPicking";
+          render(); dock.refresh();
+        });
+        root.querySelectorAll("[data-pick-photo]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const id = Number(btn.getAttribute("data-pick-photo"));
+            const idx = state.checkPickDraft.indexOf(id);
+            if (idx >= 0) state.checkPickDraft.splice(idx, 1);
+            else if (state.checkPickDraft.length < 3) state.checkPickDraft.push(id);
+            render();
+          });
+        });
+        root.querySelector("[data-check-apply-pick]")?.addEventListener("click", () => {
+          // Spec rule: picking returns new ProposalShown which MUST be seen and tapped Send!
+          state.checkProposed = [...state.checkPickDraft];
+          state.checkScreen = "ProposalShown";
+          render(); dock.refresh();
+        });
+        root.querySelector("[data-check-cancel-pick]")?.addEventListener("click", () => { state.checkScreen = "ProposalShown"; render(); dock.refresh(); });
+
+        // Photos mine bindings (silent take-back!)
+        root.querySelectorAll("[data-take-back]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const [hid, sid] = btn.getAttribute("data-take-back").split(":");
+            const holding = state.mineHoldings.find((h) => String(h.id) === hid);
+            const share = holding && holding.shares.find((s) => s.id === sid);
+            if (share) {
+              share.status = "taken back";
+              state.mineNotice = `Taken back from ${share.name}. They are not notified.`;
+              render();
+            }
+          });
+        });
+
+        // Photos view bindings
+        root.querySelector("[data-view-open]")?.addEventListener("click", () => { state.viewScreen = "ViewShowing"; render(); dock.refresh(); });
+        root.querySelector("[data-view-report-ask]")?.addEventListener("click", () => { state.viewScreen = "ViewConfirmReport"; render(); dock.refresh(); });
+        root.querySelector("[data-view-report-back]")?.addEventListener("click", () => { state.viewScreen = "ViewShowing"; render(); dock.refresh(); });
+        root.querySelector("[data-view-report-confirm]")?.addEventListener("click", () => { state.viewScreen = "ViewReported"; render(); dock.refresh(); });
+      }
+
+      const dock = P.mountProtoDock({
+        pageId: "join",
+        initialTheme: "light",
+        onBrandChange(b) {
+          state.brand = b;
+          render();
+        },
+        renderExtra() {
+          const flows = [
+            { id: "join", label: "peon.biz/join" },
+            { id: "lanes", label: "/lanes" },
+            { id: "phone", label: "/phone" },
+            { id: "home-help", label: "/home-help" },
+            { id: "photos-add", label: "/photos/add" },
+            { id: "photos-check", label: "/photos/check" },
+            { id: "photos-mine", label: "/photos/mine" },
+            { id: "photos-view", label: "/photos/view" },
+          ];
+          let sub = "";
+          if (state.flow === "join") {
+            const screens = ["Loading", "Phone", "Code", "Profile", "Member", "Done", "Blocked"];
+            sub = `<div class="proto-group">
+              <div class="proto-group-label">Join Screen (browserJoin.md)</div>
+              <div class="proto-pills">
+                ${screens.map((s) => `<button type="button" class="proto-pill${state.joinScreen === s ? " active" : ""}" data-join-scr="${s}">${s}</button>`).join("")}
+              </div>
+            </div>
+            <div class="proto-group">
+              <div class="proto-group-label">Auth / Age / Notice Presets</div>
+              <div class="proto-pills">
+                <button type="button" class="proto-pill${state.joinAuthMode === "OtpMode" ? " active" : ""}" data-authmode="OtpMode">OTP</button>
+                <button type="button" class="proto-pill${state.joinAuthMode === "CloudMode" ? " active" : ""}" data-authmode="CloudMode">Cloud</button>
+                <button type="button" class="proto-pill" data-bday-preset="1997-04-12">Adult (29)</button>
+                <button type="button" class="proto-pill" data-bday-preset="2010-05-10">Teen (16)</button>
+                <button type="button" class="proto-pill${state.joinNotice === "SessionEnded" ? " active" : ""}" data-notice="${state.joinNotice === "SessionEnded" ? "NoNotice" : "SessionEnded"}">Notice: Session</button>
+              </div>
+            </div>`;
+          } else if (state.flow === "lanes") {
+            sub = `<div class="proto-group">
+              <div class="proto-group-label">Lanes State (lanesPage.md)</div>
+              <div class="proto-pills">
+                ${["LanesSignIn", "LanesEdit", "LanesNotMember", "LanesHeld"].map((s) => `<button type="button" class="proto-pill${state.lanesScreen === s ? " active" : ""}" data-lanes-scr="${s}">${s.replace("Lanes", "")}</button>`).join("")}
+                <button type="button" class="proto-pill${state.lanesAge === 28 ? " active" : ""}" data-lanes-age="28">Adult (28)</button>
+                <button type="button" class="proto-pill${state.lanesAge === 16 ? " active" : ""}" data-lanes-age="16">Teen (16)</button>
+              </div>
+            </div>`;
+          } else if (state.flow === "phone") {
+            sub = `<div class="proto-group">
+              <div class="proto-group-label">Phone State (phonePage.md)</div>
+              <div class="proto-pills">
+                ${["PhoneSignIn", "PhoneNewNumber", "PhoneCode", "PhoneDone", "PhoneHeld"].map((s) => `<button type="button" class="proto-pill${state.phoneScreen === s ? " active" : ""}" data-phone-scr="${s}">${s.replace("Phone", "")}</button>`).join("")}
+              </div>
+            </div>`;
+          } else if (state.flow === "home-help") {
+            sub = `<div class="proto-group">
+              <div class="proto-group-label">Home-Help State (homeHelpPage.md)</div>
+              <div class="proto-pills">
+                ${["HelpSignIn", "HelpChoose", "HelpAddress", "HelpSaved", "HelpRevealed", "HelpRemoved", "HelpBadLink", "HelpClosed"].map((s) => `<button type="button" class="proto-pill${state.helpScreen === s ? " active" : ""}" data-help-scr="${s}">${s.replace("Help", "")}</button>`).join("")}
+              </div>
+            </div>`;
+          } else if (state.flow === "photos-add") {
+            sub = `<div class="proto-group">
+              <div class="proto-group-label">Upload State (photoUploadPage.md)</div>
+              <div class="proto-pills">
+                ${["PhotoChecking", "PhotoPick", "PhotoDone", "PhotoAllRefused", "PhotoLinkClosed"].map((s) => `<button type="button" class="proto-pill${state.addScreen === s ? " active" : ""}" data-add-scr="${s}">${s.replace("Photo", "")}</button>`).join("")}
+              </div>
+            </div>`;
+          } else if (state.flow === "photos-check") {
+            sub = `<div class="proto-group">
+              <div class="proto-group-label">Check State (photosCheckPage.md)</div>
+              <div class="proto-pills">
+                ${["ProposalShown", "ProposalPicking", "ProposalSent", "ProposalLapsed", "ProposalOtherDevice"].map((s) => `<button type="button" class="proto-pill${state.checkScreen === s ? " active" : ""}" data-chk-scr="${s}">${s.replace("Proposal", "")}</button>`).join("")}
+                <button type="button" class="proto-pill${!state.checkLoaded ? " active" : ""}" data-chk-load>${state.checkLoaded ? "Simulate broken img" : "Images loaded"}</button>
+              </div>
+            </div>`;
+          } else if (state.flow === "photos-mine") {
+            sub = `<div class="proto-group">
+              <div class="proto-group-label">Holdings State (photosMinePage.md)</div>
+              <div class="proto-pills">
+                ${["HoldingsList", "HoldingsEmpty", "HoldingsTimedOut", "HoldingsOtherPhone"].map((s) => `<button type="button" class="proto-pill${state.mineScreen === s ? " active" : ""}" data-mine-scr="${s}">${s.replace("Holdings", "")}</button>`).join("")}
+              </div>
+            </div>`;
+          } else {
+            sub = `<div class="proto-group">
+              <div class="proto-group-label">View State (photosViewPage.md)</div>
+              <div class="proto-pills">
+                ${["ViewTap", "ViewShowing", "ViewConfirmReport", "ViewReported", "ViewGone", "ViewOtherDevice", "ViewReplaced"].map((s) => `<button type="button" class="proto-pill${state.viewScreen === s ? " active" : ""}" data-view-scr="${s}">${s.replace("View", "")}</button>`).join("")}
+              </div>
+            </div>`;
+          }
+          return `<div class="proto-group">
+            <div class="proto-group-label">Flow</div>
+            <div class="proto-pills">
+              ${flows.map((f) => `<button type="button" class="proto-pill${state.flow === f.id ? " active" : ""}" data-flow="${f.id}">${f.label}</button>`).join("")}
+            </div>
+          </div>${sub}`;
+        },
+        bindExtra(panel, refresh) {
+          panel.querySelectorAll("[data-flow]").forEach((btn) => {
+            btn.addEventListener("click", () => { state.flow = btn.getAttribute("data-flow"); render(); refresh(); });
+          });
+          panel.querySelectorAll("[data-join-scr]").forEach((btn) => {
+            btn.addEventListener("click", () => { state.joinScreen = btn.getAttribute("data-join-scr"); render(); refresh(); });
+          });
+          panel.querySelectorAll("[data-authmode]").forEach((btn) => {
+            btn.addEventListener("click", () => { state.joinAuthMode = btn.getAttribute("data-authmode"); state.joinScreen = "Phone"; render(); refresh(); });
+          });
+          panel.querySelectorAll("[data-bday-preset]").forEach((btn) => {
+            btn.addEventListener("click", () => { state.joinBirthday = btn.getAttribute("data-bday-preset"); state.joinScreen = "Profile"; render(); refresh(); });
+          });
+          panel.querySelectorAll("[data-notice]").forEach((btn) => {
+            btn.addEventListener("click", () => { state.joinNotice = btn.getAttribute("data-notice"); render(); refresh(); });
+          });
+          panel.querySelectorAll("[data-lanes-scr]").forEach((btn) => {
+            btn.addEventListener("click", () => { state.lanesScreen = btn.getAttribute("data-lanes-scr"); render(); refresh(); });
+          });
+          panel.querySelectorAll("[data-lanes-age]").forEach((btn) => {
+            btn.addEventListener("click", () => { state.lanesAge = Number(btn.getAttribute("data-lanes-age")); state.lanesScreen = "LanesEdit"; render(); refresh(); });
+          });
+          panel.querySelectorAll("[data-phone-scr]").forEach((btn) => {
+            btn.addEventListener("click", () => { state.phoneScreen = btn.getAttribute("data-phone-scr"); render(); refresh(); });
+          });
+          panel.querySelectorAll("[data-help-scr]").forEach((btn) => {
+            btn.addEventListener("click", () => { state.helpScreen = btn.getAttribute("data-help-scr"); render(); refresh(); });
+          });
+          panel.querySelectorAll("[data-add-scr]").forEach((btn) => {
+            btn.addEventListener("click", () => { state.addScreen = btn.getAttribute("data-add-scr"); render(); refresh(); });
+          });
+          panel.querySelectorAll("[data-chk-scr]").forEach((btn) => {
+            btn.addEventListener("click", () => { state.checkScreen = btn.getAttribute("data-chk-scr"); render(); refresh(); });
+          });
+          panel.querySelector("[data-chk-load]")?.addEventListener("click", () => { state.checkLoaded = !state.checkLoaded; state.checkScreen = "ProposalShown"; render(); refresh(); });
+          panel.querySelectorAll("[data-mine-scr]").forEach((btn) => {
+            btn.addEventListener("click", () => { state.mineScreen = btn.getAttribute("data-mine-scr"); render(); refresh(); });
+          });
+          panel.querySelectorAll("[data-view-scr]").forEach((btn) => {
+            btn.addEventListener("click", () => { state.viewScreen = btn.getAttribute("data-view-scr"); render(); refresh(); });
+          });
+        },
+      });
+
+      const h = P.parseHashParams();
+      if (h.view) state.flow = h.view;
+      render();
+      dock.refresh();
+    })();
+  </script>
+</body>
+</html>

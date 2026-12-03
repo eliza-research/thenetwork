@@ -236,18 +236,18 @@ export function step(current: RuntimeUnit, event: Event): RuntimeUnit {
  */
 //@ skip
 export function parseEvent(x: unknown): Event | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    if (typeof x !== "object" || x === null || Array.isArray(x)) return undefined;
+    const raw = x as Record<string, unknown>;
+    const type = Object.hasOwn(raw, "type") ? raw.type : undefined;
+    if (type === "recordLoad") { const r0 = Object.hasOwn(raw, "snapshotFound") ? raw["snapshotFound"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "recordLoad", snapshotFound: p0 }; }
+    if (type === "recordRestore") return { type: "recordRestore" };
+    if (type === "recordAction") return { type: "recordAction" };
+    if (type === "recordSave") return { type: "recordSave" };
+    return undefined;
   } catch {
     return undefined;
   }
-  if (typeof raw !== "object" || raw === null) return undefined;
-  if (raw.type === "recordLoad" && typeof raw.snapshotFound === "boolean") return { type: "recordLoad", snapshotFound: raw.snapshotFound };
-  if (raw.type === "recordRestore") return { type: "recordRestore" };
-  if (raw.type === "recordAction") return { type: "recordAction" };
-  if (raw.type === "recordSave") return { type: "recordSave" };
-  return undefined;
 }
 
 /**
@@ -258,15 +258,12 @@ export function parseEvent(x: unknown): Event | undefined {
  */
 //@ skip
 export function parseState(x: unknown): RuntimeUnit | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    const parsed: RuntimeUnit | undefined = ((v0: unknown): RuntimeUnit | undefined => { if (typeof v0 !== "object" || v0 === null || Array.isArray(v0)) return undefined; const o0 = v0 as Record<string, unknown>; if (Object.keys(o0).length !== 1) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "LoadingSnapshot" || f0_r0 === "RestoringSnapshot" || f0_r0 === "RunningAction" || f0_r0 === "SavingState" || f0_r0 === "StateSaved") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; return { phase: f0_v0 }; })(x);
+    return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {
     return undefined;
   }
-  if (!(typeof raw === "object" && raw !== null && !Array.isArray(raw) && (raw.phase === "LoadingSnapshot" || raw.phase === "RestoringSnapshot" || raw.phase === "RunningAction" || raw.phase === "SavingState" || raw.phase === "StateSaved") && Object.keys(raw).length === 1)) return undefined;
-  const parsed: RuntimeUnit = ({ phase: raw.phase });
-  return inv(parsed) ? parsed : undefined;
 }
 
 /** Proof obligation: the initial state satisfies every `always` rule. */

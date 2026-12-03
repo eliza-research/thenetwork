@@ -4,7 +4,7 @@
 /** Story: Run one tick per worker at a time / Reserve each tick worker before starting its work (spec/backendLifecycle.md) */
 export type BackendPhase = "Serving" | "StoppingListeners" | "WaitingForWork" | "ClosingClean" | "ClosingTimedOut" | "ClosedClean" | "ClosedTimedOut";
 /** Story: Run one tick per worker at a time / Reserve each tick worker before starting its work (spec/backendLifecycle.md) */
-export interface BackendLifecycle { phase: BackendPhase; ticking: string[]; timerStarted: boolean; ticksFrom: number }
+export interface BackendLifecycle { phase: BackendPhase; ticking: /* set */ string[]; timerStarted: boolean; ticksFrom: number }
 
 /** One variant per transition in the spec. */
 export type Event =
@@ -232,21 +232,21 @@ export function step(current: BackendLifecycle, event: Event): BackendLifecycle 
  */
 //@ skip
 export function parseEvent(x: unknown): Event | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    if (typeof x !== "object" || x === null || Array.isArray(x)) return undefined;
+    const raw = x as Record<string, unknown>;
+    const type = Object.hasOwn(raw, "type") ? raw.type : undefined;
+    if (type === "reserveTick") { const r0 = Object.hasOwn(raw, "tickKey") ? raw["tickKey"] : undefined; const p0 = typeof r0 === "string" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "reserveTick", tickKey: p0 }; }
+    if (type === "releaseTick") { const r0 = Object.hasOwn(raw, "tickKey") ? raw["tickKey"] : undefined; const p0 = typeof r0 === "string" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "releaseTick", tickKey: p0 }; }
+    if (type === "startTimer") { const r0 = Object.hasOwn(raw, "at") ? raw["at"] : undefined; const p0 = typeof r0 === "number" && Number.isSafeInteger(r0) ? r0 + 0 : undefined; if (p0 === undefined) return undefined; return { type: "startTimer", at: p0 }; }
+    if (type === "beginShutdown") return { type: "beginShutdown" };
+    if (type === "recordListenerDrain") return { type: "recordListenerDrain" };
+    if (type === "settleWorkDrain") { const r0 = Object.hasOwn(raw, "timedOut") ? raw["timedOut"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "settleWorkDrain", timedOut: p0 }; }
+    if (type === "recordBackendClose") return { type: "recordBackendClose" };
+    return undefined;
   } catch {
     return undefined;
   }
-  if (typeof raw !== "object" || raw === null) return undefined;
-  if (raw.type === "reserveTick" && typeof raw.tickKey === "string") return { type: "reserveTick", tickKey: raw.tickKey };
-  if (raw.type === "releaseTick" && typeof raw.tickKey === "string") return { type: "releaseTick", tickKey: raw.tickKey };
-  if (raw.type === "startTimer" && Number.isSafeInteger(raw.at)) return { type: "startTimer", at: raw.at };
-  if (raw.type === "beginShutdown") return { type: "beginShutdown" };
-  if (raw.type === "recordListenerDrain") return { type: "recordListenerDrain" };
-  if (raw.type === "settleWorkDrain" && typeof raw.timedOut === "boolean") return { type: "settleWorkDrain", timedOut: raw.timedOut };
-  if (raw.type === "recordBackendClose") return { type: "recordBackendClose" };
-  return undefined;
 }
 
 /**
@@ -257,15 +257,12 @@ export function parseEvent(x: unknown): Event | undefined {
  */
 //@ skip
 export function parseState(x: unknown): BackendLifecycle | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    const parsed: BackendLifecycle | undefined = ((v0: unknown): BackendLifecycle | undefined => { if (typeof v0 !== "object" || v0 === null || Array.isArray(v0)) return undefined; const o0 = v0 as Record<string, unknown>; if (Object.keys(o0).length !== 4) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "Serving" || f0_r0 === "StoppingListeners" || f0_r0 === "WaitingForWork" || f0_r0 === "ClosingClean" || f0_r0 === "ClosingTimedOut" || f0_r0 === "ClosedClean" || f0_r0 === "ClosedTimedOut") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "ticking") ? o0["ticking"] : undefined; const f0_v1 = ((v1: unknown): string[] | undefined => { if (!Array.isArray(v1)) return undefined; const out1: string[] = new Array(v1.length); const seen1 = new Set<string>(); for (let i1 = 0; i1 < v1.length; i1++) { if (!(i1 in v1)) return undefined; const r1 = v1[i1]; const item1 = typeof r1 === "string" ? r1 : undefined; if (item1 === undefined) return undefined; if (seen1.has(item1)) return undefined; seen1.add(item1); out1[i1] = item1; } return out1; })(f0_r1); if (f0_v1 === undefined) return undefined; const f0_r2 = Object.hasOwn(o0, "timerStarted") ? o0["timerStarted"] : undefined; const f0_v2 = typeof f0_r2 === "boolean" ? f0_r2 : undefined; if (f0_v2 === undefined) return undefined; const f0_r3 = Object.hasOwn(o0, "ticksFrom") ? o0["ticksFrom"] : undefined; const f0_v3 = typeof f0_r3 === "number" && Number.isSafeInteger(f0_r3) ? f0_r3 + 0 : undefined; if (f0_v3 === undefined) return undefined; return { phase: f0_v0, ticking: f0_v1, timerStarted: f0_v2, ticksFrom: f0_v3 }; })(x);
+    return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {
     return undefined;
   }
-  if (!(typeof raw === "object" && raw !== null && !Array.isArray(raw) && (raw.phase === "Serving" || raw.phase === "StoppingListeners" || raw.phase === "WaitingForWork" || raw.phase === "ClosingClean" || raw.phase === "ClosingTimedOut" || raw.phase === "ClosedClean" || raw.phase === "ClosedTimedOut") && Array.isArray(raw.ticking) && raw.ticking.every((x1: any) => typeof x1 === "string") && new Set(raw.ticking).size === raw.ticking.length && typeof raw.timerStarted === "boolean" && Number.isSafeInteger(raw.ticksFrom) && Object.keys(raw).length === 4)) return undefined;
-  const parsed: BackendLifecycle = ({ phase: raw.phase, ticking: raw.ticking.map((x1: any) => x1), timerStarted: raw.timerStarted, ticksFrom: raw.ticksFrom });
-  return inv(parsed) ? parsed : undefined;
 }
 
 /** Proof obligation: the initial state satisfies every `always` rule. */

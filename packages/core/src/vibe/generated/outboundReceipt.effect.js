@@ -7,8 +7,20 @@ import { orDie } from "effect/Effect";
 import { $schemaErrorMatcher, TaggedError } from "vibelang-runtime/internal";
 import * as Effect_1 from "effect/Effect";
 import * as runtime from "vibelang-runtime/internal";
-import { initial, inv, receiptRank, canRecordAcceptance, recordAcceptance, canApplyReceipt, applyReceipt, stepReceiptsDoNotRegress, lawDeliveredIgnoresFailure, keepScrubbedRecipientCount, lawFailedReceiptHasNoScrubbedRecipientCount, lawScrubbedRecipientCountRequiresOpenWindow, canHoldUnrecordedReceipt, holdUnrecordedReceipt, stepUnrecordedReceiptWaits, canConfirmNeverAdmitted, confirmNeverAdmitted, canExpireUnknown, expireUnknown, sometimesCanCheckUnknown, sometimesCanRead, canRecordProviderError, recordProviderError, lawAnUnknownResultDoesNotRetry, returnsPersonSlot, lawUncertainSendKeepsSlot, acceptanceRecordsSend, acceptanceEndsRow, lawFailedAcceptanceRecordsNoSend, lawReceiptOwnerEndsNonMemberRow, keepAcceptedRecipientCount, lawReceiptOwnerAcceptanceKeepsRecipientCount, lawFailedAcceptanceHasNoRecipientCount, gatewayReplyPhase, gatewayReceiptApplies, gatewayReplySendTime, lawExpiredReplySendsAtCollection, lawReplySendTimeNotAfterReceipt, lawLateUnknownReceiptKeepsExpiredReply, lawGatewayReceiptNeverChangesAFinalReply, lawLateFinalReceiptEndsAnExpiredReply, lawExpiredGatewayReplyKeepsSlot, enabled, step, parseEvent, parseState, snapshot_outboundReceipt, snapshot_in_outboundReceipt } from "./outboundReceipt.effect.vibe.pure.js";
+import { initial, inv, receiptRank, canRecordAcceptance, recordAcceptance, canApplyReceipt, applyReceipt, stepReceiptsDoNotRegress, lawDeliveredIgnoresFailure, keepScrubbedRecipientCount, lawFailedReceiptHasNoScrubbedRecipientCount, lawScrubbedRecipientCountRequiresOpenWindow, canHoldUnrecordedReceipt, holdUnrecordedReceipt, stepUnrecordedReceiptWaits, canConfirmNeverAdmitted, confirmNeverAdmitted, canExpireUnknown, expireUnknown, sometimesCanCheckUnknown, sometimesCanRead, canRecordProviderError, recordProviderError, lawAnUnknownResultDoesNotRetry, returnsPersonSlot, lawUncertainSendKeepsSlot, acceptanceRecordsSend, acceptanceEndsRow, lawFailedAcceptanceRecordsNoSend, lawReceiptOwnerEndsNonMemberRow, keepAcceptedRecipientCount, lawReceiptOwnerAcceptanceKeepsRecipientCount, lawFailedAcceptanceHasNoRecipientCount, gatewayReplyPhase, gatewayReceiptApplies, gatewayReplySendTime, lawExpiredReplySendsAtCollection, lawReplySendTimeNotAfterReceipt, lawLateUnknownReceiptKeepsExpiredReply, lawGatewayReceiptNeverChangesAFinalReply, lawLateFinalReceiptEndsAnExpiredReply, lawExpiredGatewayReplyKeepsSlot, enabled, step, parseEvent, parseState, snapshot_outboundReceipt, snapshot_in_outboundReceipt, snapshot_cache_set_outboundReceipt, adapter_prove_outboundReceipt } from "./outboundReceipt.effect.vibe.pure.js";
 export { initial, inv, receiptRank, canRecordAcceptance, recordAcceptance, canApplyReceipt, applyReceipt, stepReceiptsDoNotRegress, lawDeliveredIgnoresFailure, keepScrubbedRecipientCount, lawFailedReceiptHasNoScrubbedRecipientCount, lawScrubbedRecipientCountRequiresOpenWindow, canHoldUnrecordedReceipt, holdUnrecordedReceipt, stepUnrecordedReceiptWaits, canConfirmNeverAdmitted, confirmNeverAdmitted, canExpireUnknown, expireUnknown, sometimesCanCheckUnknown, sometimesCanRead, canRecordProviderError, recordProviderError, lawAnUnknownResultDoesNotRetry, returnsPersonSlot, lawUncertainSendKeepsSlot, acceptanceRecordsSend, acceptanceEndsRow, lawFailedAcceptanceRecordsNoSend, lawReceiptOwnerEndsNonMemberRow, keepAcceptedRecipientCount, lawReceiptOwnerAcceptanceKeepsRecipientCount, lawFailedAcceptanceHasNoRecipientCount, gatewayReplyPhase, gatewayReceiptApplies, gatewayReplySendTime, lawExpiredReplySendsAtCollection, lawReplySendTimeNotAfterReceipt, lawLateUnknownReceiptKeepsExpiredReply, lawGatewayReceiptNeverChangesAFinalReply, lawLateFinalReceiptEndsAnExpiredReply, lawExpiredGatewayReplyKeepsSlot, enabled, step, parseEvent, parseState };
+import * as adapter_codec from "effect/Schema";
+const adapter_int = adapter_codec.Int.check(adapter_codec.isBetween({ minimum: Number.MIN_SAFE_INTEGER, maximum: Number.MAX_SAFE_INTEGER }));
+const adapter_schema_ReceiptPhase = adapter_codec.Literals(["Sending", "QueuedBeforeAcceptance", "ProviderAccepted", "ProviderSent", "ProviderDelivered", "ProviderRead", "ProviderFailed", "AcceptanceUnknown", "AcceptanceExpired", "RetryScheduled", "WaitingForReply", "ProviderBlocked", "OutsideReceipt"]);
+const adapter_schema_ReceiptLifecycle = adapter_codec.Struct({ phase: adapter_schema_ReceiptPhase });
+const adapter_schema_FailureKind = adapter_codec.Literals(["UnknownResult", "Retryable", "NeedReply", "BlockedNumber", "TerminalError"]);
+const adapter_schema_Event = adapter_codec.Union([adapter_codec.Struct({ type: adapter_codec.Literal("recordAcceptance"), providerPhase: adapter_schema_ReceiptPhase }), adapter_codec.Struct({ type: adapter_codec.Literal("applyReceipt"), providerPhase: adapter_schema_ReceiptPhase }), adapter_codec.Struct({ type: adapter_codec.Literal("holdUnrecordedReceipt") }), adapter_codec.Struct({ type: adapter_codec.Literal("confirmNeverAdmitted"), neverAdmitted: adapter_codec.Boolean }), adapter_codec.Struct({ type: adapter_codec.Literal("expireUnknown"), pastLimit: adapter_codec.Boolean }), adapter_codec.Struct({ type: adapter_codec.Literal("recordProviderError"), failure: adapter_schema_FailureKind, hasAttemptsLeft: adapter_codec.Boolean })]);
+/**
+ * A Schema for each type of gen/outboundReceipt.ts, by the type's name: a value of that type as `parseEvent` and `parseState`
+ * take one (whole numbers held exactly, sets that hold nothing twice), to decode, encode or generate. A state also
+ * satisfies every `always` rule, which only `decodeState` checks.
+ */
+export const Schemas = { ReceiptPhase: adapter_schema_ReceiptPhase, ReceiptLifecycle: adapter_schema_ReceiptLifecycle, FailureKind: adapter_schema_FailureKind, Event: adapter_schema_Event };
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import { PreventSchedulerYield } from "effect/References";
 /** The rules do not allow this event in this state. */
@@ -47,12 +59,12 @@ export function decodeState(input) {
         return snapshot_outboundReceipt(parsed);
     });
 }
-/** `step`, failing where `enabled` refuses the event instead of leaving the state unchanged. */
+/** `step`, failing where `enabled` refuses the event instead of leaving the state unchanged. What it returns proves the event was accepted. */
 export function apply(current, event) {
     return Effect_1.gen(function* apply() {
         if (!enabled(current, event))
             return yield* Effect_1.fail(new Rejected({ event, state: current }));
-        return step(current, event);
+        return adapter_prove_outboundReceipt(step(current, event), event);
     });
 }
 /** The state, and the one way to change it: an event the rules allow, applied before the next is looked at. */
@@ -131,33 +143,42 @@ export function stored(key, start = initial) {
             snapshot_cache_outboundReceipt.set(store, entries);
         }
         const cache = entries;
+        let loadedRaw = undefined;
         function load() {
             return Effect_1.gen(function* load() {
                 const found = yield* store.get(key);
                 if (found === undefined) {
+                    loadedRaw = undefined;
                     cache.delete(key);
                     return fallback;
                 }
                 const cached = cache.get(key);
-                if (cached !== undefined && cached.raw === found)
+                if (cached !== undefined && cached.raw === found) {
+                    loadedRaw = found;
+                    snapshot_cache_set_outboundReceipt(cache, key, found, cached.state);
                     return cached.state;
+                }
+                loadedRaw = undefined;
+                cache.delete(key);
                 const decoded = yield* decodeState(yield* Effect.try({ try: () => JSON.parse(found), catch: () => new NotAState({ input: found }) }));
-                cache.set(key, { raw: found, state: decoded });
+                loadedRaw = found;
+                snapshot_cache_set_outboundReceipt(cache, key, found, decoded);
                 return decoded;
             });
         }
         function keep(next) {
             return Effect_1.gen(function* keep() {
                 const cached = cache.get(key);
-                if (cached !== undefined && Object.is(cached.state, next))
+                if (loadedRaw !== undefined && cached !== undefined && cached.raw === loadedRaw && Object.is(cached.state, next))
                     return;
                 const raw = JSON.stringify(next);
-                if (cached !== undefined && cached.raw === raw) {
-                    cache.set(key, { raw, state: next });
+                if (loadedRaw !== undefined && loadedRaw === raw) {
+                    snapshot_cache_set_outboundReceipt(cache, key, raw, next);
                     return;
                 }
                 yield* orDie(store.set(key, raw));
-                cache.set(key, { raw, state: next });
+                loadedRaw = raw;
+                snapshot_cache_set_outboundReceipt(cache, key, raw, next);
             });
         }
         return yield* machineOver(load, keep);

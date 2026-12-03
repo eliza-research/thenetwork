@@ -492,20 +492,20 @@ export function step(current: ServiceSafetyFlow, event: Event): ServiceSafetyFlo
  */
 //@ skip
 export function parseEvent(x: unknown): Event | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    if (typeof x !== "object" || x === null || Array.isArray(x)) return undefined;
+    const raw = x as Record<string, unknown>;
+    const type = Object.hasOwn(raw, "type") ? raw.type : undefined;
+    if (type === "readPrimaryHold") { const r0 = Object.hasOwn(raw, "applied") ? raw["applied"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "readPrimaryHold", applied: p0 }; }
+    if (type === "recordRequestedSafetyAudit") return { type: "recordRequestedSafetyAudit" };
+    if (type === "recordCompletedSafetyAction") return { type: "recordCompletedSafetyAction" };
+    if (type === "startStaffBan") { const r0 = Object.hasOwn(raw, "everywhere") ? raw["everywhere"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; const r1 = Object.hasOwn(raw, "hasPerson") ? raw["hasPerson"] : undefined; const p1 = typeof r1 === "boolean" ? r1 : undefined; if (p1 === undefined) return undefined; const r2 = Object.hasOwn(raw, "phoneOnly") ? raw["phoneOnly"] : undefined; const p2 = typeof r2 === "boolean" ? r2 : undefined; if (p2 === undefined) return undefined; return { type: "startStaffBan", everywhere: p0, hasPerson: p1, phoneOnly: p2 }; }
+    if (type === "readStaffBanPhones") { const r0 = Object.hasOwn(raw, "hasPhone") ? raw["hasPhone"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "readStaffBanPhones", hasPhone: p0 }; }
+    if (type === "checkExistingStaffBan") { const r0 = Object.hasOwn(raw, "alreadyBanned") ? raw["alreadyBanned"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; const r1 = Object.hasOwn(raw, "pendingProjection") ? raw["pendingProjection"] : undefined; const p1 = typeof r1 === "boolean" ? r1 : undefined; if (p1 === undefined) return undefined; return { type: "checkExistingStaffBan", alreadyBanned: p0, pendingProjection: p1 }; }
+    return undefined;
   } catch {
     return undefined;
   }
-  if (typeof raw !== "object" || raw === null) return undefined;
-  if (raw.type === "readPrimaryHold" && typeof raw.applied === "boolean") return { type: "readPrimaryHold", applied: raw.applied };
-  if (raw.type === "recordRequestedSafetyAudit") return { type: "recordRequestedSafetyAudit" };
-  if (raw.type === "recordCompletedSafetyAction") return { type: "recordCompletedSafetyAction" };
-  if (raw.type === "startStaffBan" && typeof raw.everywhere === "boolean" && typeof raw.hasPerson === "boolean" && typeof raw.phoneOnly === "boolean") return { type: "startStaffBan", everywhere: raw.everywhere, hasPerson: raw.hasPerson, phoneOnly: raw.phoneOnly };
-  if (raw.type === "readStaffBanPhones" && typeof raw.hasPhone === "boolean") return { type: "readStaffBanPhones", hasPhone: raw.hasPhone };
-  if (raw.type === "checkExistingStaffBan" && typeof raw.alreadyBanned === "boolean" && typeof raw.pendingProjection === "boolean") return { type: "checkExistingStaffBan", alreadyBanned: raw.alreadyBanned, pendingProjection: raw.pendingProjection };
-  return undefined;
 }
 
 /**
@@ -516,15 +516,12 @@ export function parseEvent(x: unknown): Event | undefined {
  */
 //@ skip
 export function parseState(x: unknown): ServiceSafetyFlow | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    const parsed: ServiceSafetyFlow | undefined = ((v0: unknown): ServiceSafetyFlow | undefined => { if (typeof v0 !== "object" || v0 === null || Array.isArray(v0)) return undefined; const o0 = v0 as Record<string, unknown>; if (Object.keys(o0).length !== 2) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "ServiceSafetyStarting" || f0_r0 === "HoldRemainingTargets" || f0_r0 === "HoldDidNotApply" || f0_r0 === "BanNeedsCrossApp" || f0_r0 === "BanNoPerson" || f0_r0 === "ReadingBanPhones" || f0_r0 === "BanNoPhone" || f0_r0 === "ReadingExistingBan" || f0_r0 === "BanAlreadyExists" || f0_r0 === "ApplyingPhoneBan" || f0_r0 === "ApplyingPersonBan" || f0_r0 === "ResumingBanProjection" || f0_r0 === "PerformingAuditedAction" || f0_r0 === "RecordingAuditResult") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "phoneOnly") ? o0["phoneOnly"] : undefined; const f0_v1 = typeof f0_r1 === "boolean" ? f0_r1 : undefined; if (f0_v1 === undefined) return undefined; return { phase: f0_v0, phoneOnly: f0_v1 }; })(x);
+    return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {
     return undefined;
   }
-  if (!(typeof raw === "object" && raw !== null && !Array.isArray(raw) && (raw.phase === "ServiceSafetyStarting" || raw.phase === "HoldRemainingTargets" || raw.phase === "HoldDidNotApply" || raw.phase === "BanNeedsCrossApp" || raw.phase === "BanNoPerson" || raw.phase === "ReadingBanPhones" || raw.phase === "BanNoPhone" || raw.phase === "ReadingExistingBan" || raw.phase === "BanAlreadyExists" || raw.phase === "ApplyingPhoneBan" || raw.phase === "ApplyingPersonBan" || raw.phase === "ResumingBanProjection" || raw.phase === "PerformingAuditedAction" || raw.phase === "RecordingAuditResult") && typeof raw.phoneOnly === "boolean" && Object.keys(raw).length === 2)) return undefined;
-  const parsed: ServiceSafetyFlow = ({ phase: raw.phase, phoneOnly: raw.phoneOnly });
-  return inv(parsed) ? parsed : undefined;
 }
 
 /** Proof obligation: the initial state satisfies every `always` rule. */

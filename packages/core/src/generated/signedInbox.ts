@@ -294,20 +294,20 @@ export function step(current: SignedInbox, event: Event): SignedInbox {
  */
 //@ skip
 export function parseEvent(x: unknown): Event | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    if (typeof x !== "object" || x === null || Array.isArray(x)) return undefined;
+    const raw = x as Record<string, unknown>;
+    const type = Object.hasOwn(raw, "type") ? raw.type : undefined;
+    if (type === "recordClaim") { const r0 = Object.hasOwn(raw, "inserted") ? raw["inserted"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; const r1 = Object.hasOwn(raw, "senderLock") ? raw["senderLock"] : undefined; const p1 = typeof r1 === "boolean" ? r1 : undefined; if (p1 === undefined) return undefined; const r2 = Object.hasOwn(raw, "admissionOpen") ? raw["admissionOpen"] : undefined; const p2 = typeof r2 === "boolean" ? r2 : undefined; if (p2 === undefined) return undefined; return { type: "recordClaim", inserted: p0, senderLock: p1, admissionOpen: p2 }; }
+    if (type === "readPrior") { const r0 = Object.hasOwn(raw, "rowPresent") ? raw["rowPresent"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; const r1 = Object.hasOwn(raw, "sameRequest") ? raw["sameRequest"] : undefined; const p1 = typeof r1 === "boolean" ? r1 : undefined; if (p1 === undefined) return undefined; const r2 = Object.hasOwn(raw, "responseAvailable") ? raw["responseAvailable"] : undefined; const p2 = typeof r2 === "boolean" ? r2 : undefined; if (p2 === undefined) return undefined; const r3 = Object.hasOwn(raw, "processing") ? raw["processing"] : undefined; const p3 = typeof r3 === "boolean" ? r3 : undefined; if (p3 === undefined) return undefined; return { type: "readPrior", rowPresent: p0, sameRequest: p1, responseAvailable: p2, processing: p3 }; }
+    if (type === "recordCompletion") { const r0 = Object.hasOwn(raw, "saved") ? raw["saved"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "recordCompletion", saved: p0 }; }
+    if (type === "handleFailure") { const r0 = Object.hasOwn(raw, "compliance") ? raw["compliance"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "handleFailure", compliance: p0 }; }
+    if (type === "checkRescue") { const r0 = Object.hasOwn(raw, "processing") ? raw["processing"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; const r1 = Object.hasOwn(raw, "effectCommitted") ? raw["effectCommitted"] : undefined; const p1 = typeof r1 === "boolean" ? r1 : undefined; if (p1 === undefined) return undefined; return { type: "checkRescue", processing: p0, effectCommitted: p1 }; }
+    if (type === "recordRescue") { const r0 = Object.hasOwn(raw, "changed") ? raw["changed"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "recordRescue", changed: p0 }; }
+    return undefined;
   } catch {
     return undefined;
   }
-  if (typeof raw !== "object" || raw === null) return undefined;
-  if (raw.type === "recordClaim" && typeof raw.inserted === "boolean" && typeof raw.senderLock === "boolean" && typeof raw.admissionOpen === "boolean") return { type: "recordClaim", inserted: raw.inserted, senderLock: raw.senderLock, admissionOpen: raw.admissionOpen };
-  if (raw.type === "readPrior" && typeof raw.rowPresent === "boolean" && typeof raw.sameRequest === "boolean" && typeof raw.responseAvailable === "boolean" && typeof raw.processing === "boolean") return { type: "readPrior", rowPresent: raw.rowPresent, sameRequest: raw.sameRequest, responseAvailable: raw.responseAvailable, processing: raw.processing };
-  if (raw.type === "recordCompletion" && typeof raw.saved === "boolean") return { type: "recordCompletion", saved: raw.saved };
-  if (raw.type === "handleFailure" && typeof raw.compliance === "boolean") return { type: "handleFailure", compliance: raw.compliance };
-  if (raw.type === "checkRescue" && typeof raw.processing === "boolean" && typeof raw.effectCommitted === "boolean") return { type: "checkRescue", processing: raw.processing, effectCommitted: raw.effectCommitted };
-  if (raw.type === "recordRescue" && typeof raw.changed === "boolean") return { type: "recordRescue", changed: raw.changed };
-  return undefined;
 }
 
 /**
@@ -318,15 +318,12 @@ export function parseEvent(x: unknown): Event | undefined {
  */
 //@ skip
 export function parseState(x: unknown): SignedInbox | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    const parsed: SignedInbox | undefined = ((v0: unknown): SignedInbox | undefined => { if (typeof v0 !== "object" || v0 === null || Array.isArray(v0)) return undefined; const o0 = v0 as Record<string, unknown>; if (Object.keys(o0).length !== 1) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "Claiming" || f0_r0 === "CheckingPrior" || f0_r0 === "RunningTurn" || f0_r0 === "CheckingRescue" || f0_r0 === "PreservingCompliance" || f0_r0 === "ReleasingClaim" || f0_r0 === "Finished" || f0_r0 === "Replayed" || f0_r0 === "Busy" || f0_r0 === "Conflict" || f0_r0 === "Unresolved" || f0_r0 === "RetryCompliance") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; return { phase: f0_v0 }; })(x);
+    return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {
     return undefined;
   }
-  if (!(typeof raw === "object" && raw !== null && !Array.isArray(raw) && (raw.phase === "Claiming" || raw.phase === "CheckingPrior" || raw.phase === "RunningTurn" || raw.phase === "CheckingRescue" || raw.phase === "PreservingCompliance" || raw.phase === "ReleasingClaim" || raw.phase === "Finished" || raw.phase === "Replayed" || raw.phase === "Busy" || raw.phase === "Conflict" || raw.phase === "Unresolved" || raw.phase === "RetryCompliance") && Object.keys(raw).length === 1)) return undefined;
-  const parsed: SignedInbox = ({ phase: raw.phase });
-  return inv(parsed) ? parsed : undefined;
 }
 
 /** Proof obligation: the initial state satisfies every `always` rule. */

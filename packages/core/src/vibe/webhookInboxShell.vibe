@@ -1,4 +1,4 @@
-import { apply, chooseWebhook, earlierWebhookCancellable, initial } from "./generated/webhookInbox.effect.js"
+import { type WebhookTurn, apply, chooseWebhook, earlierWebhookCancellable, initial } from "./generated/webhookInbox.effect.js"
 
 interface PendingWebhook {
   id: string
@@ -37,7 +37,7 @@ export async function drainWebhookSender<Row extends PendingWebhook>(effects: Dr
         const row = selection === "RunCompliance" ? compliance : selection === "RunOldest" ? oldest : undefined
         if (row === undefined) return handled
 
-        let attempt = try apply(initial, { type: "startWebhook", attempts: row.attempts, stopCommand: row.stopCommand })
+        let attempt: WebhookTurn = try apply(initial, { type: "startWebhook", attempts: row.attempts, stopCommand: row.stopCommand })
         const result = effect {
           const outcome = try io(() => effects.handle(row))
           attempt = try apply(attempt, { type: "recordHandled" })

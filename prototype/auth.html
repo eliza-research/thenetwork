@@ -1,0 +1,534 @@
+<!doctype html>
+<html lang="en" data-brand="network">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Connector Authorization &amp; Connected Assistants</title>
+  <link rel="stylesheet" href="tokens.css" />
+  <style>
+    .auth-outer {
+      min-height: 100dvh;
+      background: var(--background);
+      color: var(--foreground);
+    }
+    .auth-inner {
+      margin: 0 auto;
+      display: flex;
+      width: 100%;
+      max-width: 28rem;
+      flex-direction: column;
+      gap: 3rem;
+      padding: 2.5rem 1rem;
+    }
+    .auth-main {
+      display: flex;
+      flex-direction: column;
+      gap: 1.5rem;
+    }
+    .auth-main h1 {
+      margin: 0;
+      font-size: 1.5rem;
+      line-height: 2rem;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+    }
+    .auth-sub { margin: 0; font-size: 0.875rem; color: var(--muted-foreground); line-height: 1.5; }
+    .scope-list {
+      margin: 0.5rem 0 0;
+      padding-left: 1.125rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.375rem;
+      font-size: 0.875rem;
+      line-height: 1.45;
+    }
+    .auth-actions {
+      display: flex;
+      flex-direction: column;
+      gap: 0.625rem;
+    }
+    .auth-actions .btn { width: 100%; }
+    .grant-card {
+      border-radius: var(--radius-lg);
+      border: 1px solid var(--border);
+      background: var(--card);
+      padding: 1rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.75rem;
+    }
+    .turnstile-box {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-radius: var(--radius-md);
+      border: 1px solid var(--border);
+      background: var(--card);
+      padding: 0.625rem 0.875rem;
+      font-size: 0.8125rem;
+    }
+    .consent-row {
+      display: flex;
+      align-items: flex-start;
+      gap: 0.625rem;
+      font-size: 0.8125rem;
+      line-height: 1.45;
+      color: var(--muted-foreground);
+    }
+    .consent-row input { margin-top: 0.2rem; width: 1rem; height: 1rem; accent-color: var(--primary); }
+  </style>
+</head>
+<body>
+  <div id="app"></div>
+
+  <script src="shared.js"></script>
+  <script>
+    (function () {
+      "use strict";
+      const P = window.NetworkProto;
+
+      // Exact plain-English scope sentences from spec/authorizationPages.md (NEVER raw scope IDs!)
+      const SCOPE_COPY = {
+        "apps:read": "See which Network apps are available",
+        "membership:read": "Read your membership status and new updates",
+        "profile:write": "Save your profile, prepare signup details, and pause or turn back on what this app finds for you",
+        "profile:read": "Read the profile you saved for this app and what this app finds for you",
+        "photos:use": "See your slop.date photo list (numbers, names, days, who has each) and ask to send one. It never sees the photos, and you confirm each send on your phone.",
+      };
+
+      const STOP_VIEWS = {
+        LinkInvalidView: { title: "This link does not work", body: "Start again from your assistant to get a fresh authorization link.", retry: false },
+        TooManyTriesView: { title: "Too many tries", body: "Wait a few minutes before requesting another code.", retry: false },
+        NotAvailableView: { title: "Not available", body: "This authorization step is not available right now.", retry: false },
+        PageExpiredView: { title: "This page has expired", body: "Return to your assistant and connect again.", retry: false },
+        AlreadySignedInView: { title: "Already signed in", body: "You already finished connecting this request.", retry: false },
+        CheckNumberView: { title: "We need to check this number", body: "Email help@ntwrk.party if you think this is a mistake.", retry: false },
+        ConnectAgainView: { title: "Connect again", body: "Start the connection again from your assistant.", retry: false },
+        PleaseRetryView: { title: "Please try again", body: "We could not complete your request just now.", retry: true },
+        SignupUnavailableView: { title: "Signup unavailable", body: "New signups are temporarily paused for this link.", retry: false },
+        SignInUnavailableView: { title: "Sign-in unavailable", body: "Phone sign-in is temporarily unavailable. Try again shortly.", retry: false },
+        NotAllowedView: { title: "Not allowed", body: "This action is not allowed for your account.", retry: false },
+      };
+
+      const state = {
+        brand: P.BRANDS.network,
+        view: "ConsentView",
+        // PhoneView | CodeView | ConsentView | ConsentRetryView | SignupView | ApprovedView | DeclinedView | ConsentsList | ConsentsEmpty | SignInFirstView | RetryLaterView | <STOP_VIEWS>
+        clientName: "Claude",
+        unnamedClient: false,
+        redirectHost: "claude.ai",
+        signupAvailable: true, // When true on ConsentView, "Finish signup" is primary & first!
+        signupConfirmedBanner: false,
+        includeProfileRead: true,
+        includePhotosUse: false, // slop.date ONLY
+        phone: "(212) 555-0100",
+        phoneErr: "",
+        code: "",
+        codeErr: "",
+
+        // SignupView fields (birthday NEVER prefilled)
+        signupDraftPrefilled: true,
+        signupFirstName: "Maya",
+        signupBirthday: "",
+        signupCity: "nyc",
+        signupInvite: "NTWRK-NYC-2026",
+        signupLanes: { Dating: true, Friendship: true, Business: true },
+        signupConsent: false,
+        signupErr: "",
+
+        // Connected Assistants (/oauth/consents)
+        consentsNotice: "",
+        confirmRemoveId: null,
+        grants: [
+          {
+            id: "g1",
+            client: "Claude",
+            appLabel: "ntwrk.party",
+            date: "2026-11-28",
+            scopes: ["apps:read", "membership:read", "profile:write", "profile:read"],
+          },
+          {
+            id: "g2",
+            client: "ChatGPT",
+            appLabel: "slop.date",
+            date: "2026-11-21",
+            scopes: ["membership:read", "profile:write", "photos:use"],
+          },
+          {
+            id: "g3",
+            client: "",
+            appLabel: "peon.biz",
+            date: "2026-11-15",
+            scopes: ["membership:read", "profile:write"],
+          },
+        ],
+      };
+
+      function activeScopes() {
+        const list = ["apps:read", "membership:read", "profile:write"];
+        if (state.includeProfileRead) list.push("profile:read");
+        if (state.brand.id === "slop" && state.includePhotosUse) list.push("photos:use");
+        return list;
+      }
+
+      function renderScopeList(scopes) {
+        return `<ul class="scope-list" data-proto-id="scope-list">
+          ${scopes.map((s) => `<li>${P.escapeHtml(SCOPE_COPY[s] || s)}</li>`).join("")}
+        </ul>`;
+      }
+
+      function renderPhoneView() {
+        return `<div style="display:flex;flex-direction:column;gap:1rem" data-proto-id="auth-phone-view">
+          <div class="field">
+            <label class="field-label" for="auth-phone">Your phone number</label>
+            <input id="auth-phone" class="input input-lg" type="tel" placeholder="(212) 555-0100" value="${P.escapeHtml(state.phone)}" data-auth-phone data-proto-id="auth-phone-input" />
+            ${state.phoneErr ? `<p class="field-error">${P.escapeHtml(state.phoneErr)}</p>` : ""}
+          </div>
+          <div class="turnstile-box" data-proto-id="auth-turnstile">
+            <span>Security check</span>
+            ${P.statusMarkHtml("ok", "Solved")}
+          </div>
+          <div class="auth-actions">
+            <button type="button" class="btn btn-primary btn-lg" data-auth-send-code data-proto-id="auth-send-code-btn">Text me a code</button>
+            <button type="button" class="btn btn-outline btn-md" data-auth-cancel data-proto-id="auth-cancel-btn">Cancel</button>
+          </div>
+        </div>`;
+      }
+
+      function renderCodeView() {
+        const digits = state.phone.replace(/\D/g, "");
+        const last4 = digits.slice(-4) || "0100";
+        return `<div style="display:flex;flex-direction:column;gap:1rem" data-proto-id="auth-code-view">
+          <p class="auth-sub">Sent to ••• ${P.escapeHtml(last4)}.</p>
+          <div class="field">
+            <label class="field-label" for="auth-code">Code</label>
+            <input id="auth-code" class="input input-lg mono" inputmode="numeric" maxlength="8" placeholder="123456" value="${P.escapeHtml(state.code)}" data-auth-code data-proto-id="auth-code-input" />
+            ${state.codeErr ? `<p class="field-error">${P.escapeHtml(state.codeErr)}</p>` : ""}
+          </div>
+          <div class="auth-actions">
+            <button type="button" class="btn btn-primary btn-lg" data-auth-verify data-proto-id="auth-verify-btn">Continue</button>
+            <button type="button" class="btn btn-ghost btn-md" data-auth-resend>Resend code</button>
+            <button type="button" class="btn btn-ghost btn-md" data-auth-diff-phone>Use a different number</button>
+            <button type="button" class="btn btn-outline btn-md" data-auth-cancel>Cancel</button>
+          </div>
+        </div>`;
+      }
+
+      function renderConsentView(isRetry) {
+        const clientTitle = state.unnamedClient
+          ? "<strong>An unnamed assistant</strong>"
+          : `<strong>${P.escapeHtml(state.clientName)}</strong> <span class="muted">(the name it provided)</span>`;
+
+        const actions = state.signupAvailable && !isRetry
+          ? `<div class="auth-actions" data-proto-id="consent-actions-signup-primary">
+              <button type="button" class="btn btn-primary btn-lg" data-open-signup data-proto-id="consent-finish-signup-btn">Finish signup</button>
+              <button type="button" class="btn btn-outline btn-md" data-allow-auth data-proto-id="consent-allow-btn">Allow</button>
+              <button type="button" class="btn btn-outline btn-md" data-deny-auth data-proto-id="consent-deny-btn">Don't allow</button>
+            </div>`
+          : `<div class="auth-actions" data-proto-id="consent-actions-allow-primary">
+              <button type="button" class="btn btn-primary btn-lg" data-allow-auth data-proto-id="consent-allow-btn">${isRetry ? "Try again" : "Allow"}</button>
+              <button type="button" class="btn btn-outline btn-md" data-deny-auth data-proto-id="consent-deny-btn">Don't allow</button>
+            </div>`;
+
+        return `<div style="display:flex;flex-direction:column;gap:1rem" data-proto-id="auth-consent-view">
+          ${state.signupConfirmedBanner ? '<div class="alert alert-ok" data-proto-id="signup-confirmed-alert">Signup confirmed.</div>' : ""}
+          ${isRetry ? '<div class="alert alert-warn" data-proto-id="consent-retry-alert">We could not finish issuing the connection. Try again below.</div>' : ""}
+          <div>
+            <p style="margin:0;font-size:0.9375rem">${clientTitle}</p>
+            <p class="auth-sub" style="margin-top:0.25rem">Return to <span class="mono">${P.escapeHtml(state.redirectHost)}</span>.</p>
+          </div>
+          <div class="card card-compact" data-proto-id="consent-scopes-card">
+            <div style="font-size:0.875rem;font-weight:600">It will be able to:</div>
+            ${renderScopeList(activeScopes())}
+          </div>
+          ${actions}
+        </div>`;
+      }
+
+      function renderSignupView() {
+        const b = state.brand;
+        const age = P.ageFromBirthdate(state.signupBirthday);
+        const isTeen = age !== null && age >= 13 && age < 18;
+        const laneMeta = [
+          { key: "Dating", title: "Dating", desc: "1-on-1 dates", adultOnly: true },
+          { key: "Friendship", title: "Friends", desc: "Small groups and 1-on-1 friends", adultOnly: false },
+          { key: "Business", title: "Work", desc: "Hiring, roles, and cofounders", adultOnly: true },
+        ];
+        return `<div style="display:flex;flex-direction:column;gap:1rem" data-proto-id="auth-signup-view">
+          <p class="auth-sub">One Network account. Starting with ${P.escapeHtml(b.defaultLane)}.</p>
+          ${state.signupDraftPrefilled && !state.signupErr ? '<div class="alert alert-info" data-proto-id="signup-draft-note">Your assistant prepared this one-use draft. Enter your birthday yourself.</div>' : ""}
+          ${state.signupErr ? `<div class="alert alert-destructive">${P.escapeHtml(state.signupErr)}</div>` : ""}
+          <div class="field">
+            <label class="field-label" for="su-name">First name</label>
+            <input id="su-name" class="input" value="${P.escapeHtml(state.signupFirstName)}" data-su-name data-proto-id="signup-first-name" />
+          </div>
+          <div class="field">
+            <label class="field-label" for="su-bday">Birthday</label>
+            <input id="su-bday" class="input" type="date" value="${P.escapeHtml(state.signupBirthday)}" data-su-bday data-proto-id="signup-birthday" />
+            <p class="field-desc">Join at 13+. Ages 13–17 may join friendship introductions (within 2 years, public all-ages places, subject to staff stop).</p>
+          </div>
+          <div class="field">
+            <label class="field-label" for="su-city">Home city</label>
+            <select id="su-city" class="select" data-su-city data-proto-id="signup-city">
+              ${[["nyc", "New York City"], ["sf", "San Francisco"], ["la", "Los Angeles"], ["chicago", "Chicago"], ["miami", "Miami"]].map(
+                ([v, l]) => `<option value="${v}"${state.signupCity === v ? " selected" : ""}>${l}</option>`
+              ).join("")}
+            </select>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:0.5rem">
+            <span class="field-label">What you're open to</span>
+            ${laneMeta.map((m) => {
+              const locked = isTeen && m.adultOnly;
+              const checked = locked ? false : Boolean(state.signupLanes[m.key]);
+              return `<label class="lane-card${locked ? " disabled" : ""}">
+                <input type="checkbox" data-su-lane="${m.key}" ${checked ? "checked" : ""} ${locked ? "disabled" : ""} />
+                <div>
+                  <div class="lane-title-row"><span>${m.title}</span>${locked ? '<span class="lane-lock">18+ only</span>' : ""}</div>
+                  <p class="lane-desc">${m.desc}</p>
+                </div>
+              </label>`;
+            }).join("")}
+          </div>
+          ${b.access === "InviteOnly" ? `<div class="field">
+            <label class="field-label" for="su-invite">Invitation link or code</label>
+            <input id="su-invite" class="input mono" value="${P.escapeHtml(state.signupInvite)}" data-su-invite data-proto-id="signup-invite" />
+          </div>` : ""}
+          <label class="consent-row">
+            <input type="checkbox" ${state.signupConsent ? "checked" : ""} data-su-consent data-proto-id="signup-consent" />
+            <span>${P.escapeHtml(P.consentTextFor(b))}</span>
+          </label>
+          <div class="auth-actions">
+            <button type="button" class="btn btn-primary btn-lg" data-su-submit data-proto-id="signup-submit-btn">Finish signup</button>
+            <button type="button" class="btn btn-outline btn-md" data-su-back data-proto-id="signup-back-btn">Back to connection</button>
+          </div>
+        </div>`;
+      }
+
+      function renderConsentsList() {
+        const isHub = state.brand.id === "network";
+        const visible = isHub
+          ? state.grants
+          : state.grants.filter((g) => g.appLabel === state.brand.domain);
+
+        if (state.view === "ConsentsEmpty" || visible.length === 0) {
+          return `<div style="display:flex;flex-direction:column;gap:1rem" data-proto-id="consents-empty">
+            ${state.consentsNotice ? `<div class="alert alert-ok">${P.escapeHtml(state.consentsNotice)}</div>` : ""}
+            <div class="card card-compact">
+              <p class="auth-sub" style="margin:0">No assistants are connected right now.</p>
+            </div>
+            <div><a class="btn btn-outline btn-md" href="join.html#view=lanes">Manage your lanes</a></div>
+          </div>`;
+        }
+
+        return `<div style="display:flex;flex-direction:column;gap:1rem" data-proto-id="consents-list">
+          ${state.consentsNotice ? `<div class="alert alert-ok" data-proto-id="consents-removed-alert">${P.escapeHtml(state.consentsNotice)}</div>` : ""}
+          ${visible.map((g) => {
+            const name = g.client
+              ? `<strong>${P.escapeHtml(g.client)}</strong> <span class="muted">(as it calls itself)</span>`
+              : "<strong>An unnamed assistant</strong>";
+            const appTag = isHub ? ` · <span class="mono" style="font-size:0.75rem">${P.escapeHtml(g.appLabel)}</span>` : "";
+            const confirming = state.confirmRemoveId === g.id;
+            return `<div class="grant-card" data-proto-id="grant-card-${g.id}">
+              <div>
+                <div style="font-size:0.9375rem">${name}${appTag}</div>
+                <div class="muted" style="font-size:0.75rem;margin-top:0.2rem">Allowed ${P.escapeHtml(g.date)}</div>
+              </div>
+              ${renderScopeList(g.scopes)}
+              ${confirming
+                ? `<div style="display:flex;gap:0.5rem" data-proto-id="grant-confirm-${g.id}">
+                    <button type="button" class="btn btn-destructive btn-sm" data-confirm-remove="${g.id}" data-proto-id="grant-confirm-remove-btn">Remove access</button>
+                    <button type="button" class="btn btn-outline btn-sm" data-keep-access>Keep access</button>
+                  </div>`
+                : `<div><button type="button" class="btn btn-outline btn-sm" data-ask-remove="${g.id}" data-proto-id="grant-remove-btn-${g.id}">Remove access</button></div>`}
+            </div>`;
+          }).join("")}
+          <div><a class="btn btn-outline btn-md" href="join.html#view=lanes">Manage your lanes</a></div>
+        </div>`;
+      }
+
+      function titleAndBody() {
+        if (state.view === "PhoneView") return ["Confirm your phone number", renderPhoneView()];
+        if (state.view === "CodeView") return ["Enter your code", renderCodeView()];
+        if (state.view === "ConsentView") return ["Allow this assistant?", renderConsentView(false)];
+        if (state.view === "ConsentRetryView") return ["Allow this assistant?", renderConsentView(true)];
+        if (state.view === "SignupView") return ["Join The Network", renderSignupView()];
+        if (state.view === "ApprovedView") {
+          return ["Connection approved", `<div style="display:flex;flex-direction:column;gap:1rem" data-proto-id="auth-approved">
+            <div class="alert alert-ok">Returning authorization code to <span class="mono">${P.escapeHtml(state.redirectHost)}</span>.</div>
+            <p class="auth-sub">Go back to your assistant and continue. You don't need to reconnect.</p>
+            <div><a class="btn btn-outline btn-md" href="join.html#view=lanes">Manage your lanes</a></div>
+          </div>`];
+        }
+        if (state.view === "DeclinedView") {
+          return ["Connection declined", `<div style="display:flex;flex-direction:column;gap:1rem" data-proto-id="auth-declined">
+            <p class="auth-sub">No access was granted. You can close this page or return to your assistant.</p>
+          </div>`];
+        }
+        if (state.view === "ConsentsList" || state.view === "ConsentsEmpty") return ["Connected assistants", renderConsentsList()];
+        if (state.view === "SignInFirstView") {
+          // Spec rule: NO sign-in form or sign-in link on SignInFirstView!
+          return ["Connected assistants", `<p class="auth-sub" data-proto-id="consents-signin-first">Connect in your assistant first to see and manage connected assistants from this browser.</p>`];
+        }
+        if (state.view === "RetryLaterView") {
+          return ["Connected assistants", `<div style="display:flex;flex-direction:column;gap:1rem" data-proto-id="consents-retry-later">
+            <p class="auth-sub">We could not load your connected assistants right now.</p>
+            <div><button type="button" class="btn btn-outline btn-md" data-retry-consents>Try again</button></div>
+          </div>`];
+        }
+        const stop = STOP_VIEWS[state.view] || STOP_VIEWS.LinkInvalidView;
+        return [stop.title, `<div style="display:flex;flex-direction:column;gap:1rem" data-proto-id="auth-stop-${state.view.toLowerCase()}">
+          <p class="auth-sub">${P.escapeHtml(stop.body)}</p>
+          ${stop.retry ? '<div><button type="button" class="btn btn-outline btn-md" data-retry-auth>Try again</button></div>' : ""}
+        </div>`];
+      }
+
+      function render() {
+        P.setBrand(state.brand.id);
+        const b = state.brand;
+        const [title, body] = titleAndBody();
+        const root = document.getElementById("app");
+        // Exact AuthShell from packages/ui/src/components/AuthShell.tsx
+        root.innerHTML = `<div class="auth-outer" data-proto-id="auth-shell">
+          <div class="auth-inner">
+            <a class="wordmark" style="align-self:flex-start" href="index.html#view=landing&brand=${b.id}" data-proto-id="auth-wordmark">
+              ${P.brandMarkSvg(b.logo, 32)}
+              <span>${P.escapeHtml(b.domain)}</span>
+            </a>
+            <main class="auth-main">
+              <h1 data-proto-id="auth-heading">${P.escapeHtml(title)}</h1>
+              ${body}
+            </main>
+            <footer class="site-footer" style="padding:0" data-proto-id="auth-footer">
+              <a href="index.html#view=privacy&brand=${b.id}">Privacy</a>
+              <a href="index.html#view=terms&brand=${b.id}">Terms</a>
+            </footer>
+          </div>
+        </div>`;
+
+        bindEvents(root);
+      }
+
+      function bindEvents(root) {
+        root.querySelector("[data-auth-phone]")?.addEventListener("input", (e) => { state.phone = e.target.value; state.phoneErr = ""; });
+        root.querySelector("[data-auth-send-code]")?.addEventListener("click", () => {
+          if (state.phone.replace(/\D/g, "").length < 10) { state.phoneErr = "Enter a valid US/Canada phone number."; render(); return; }
+          state.view = "CodeView"; render(); dock.refresh();
+        });
+        root.querySelector("[data-auth-code]")?.addEventListener("input", (e) => { state.code = e.target.value; state.codeErr = ""; });
+        root.querySelector("[data-auth-verify]")?.addEventListener("click", () => {
+          if (!/^\d{4,8}$/.test(state.code.trim())) { state.codeErr = "Code not accepted."; render(); return; }
+          state.view = "ConsentView"; render(); dock.refresh();
+        });
+        root.querySelector("[data-auth-resend]")?.addEventListener("click", () => { state.codeErr = "New code sent."; render(); });
+        root.querySelector("[data-auth-diff-phone]")?.addEventListener("click", () => { state.view = "PhoneView"; render(); dock.refresh(); });
+        root.querySelectorAll("[data-auth-cancel], [data-deny-auth]").forEach((btn) => {
+          btn.addEventListener("click", () => { state.view = "DeclinedView"; render(); dock.refresh(); });
+        });
+        root.querySelector("[data-allow-auth]")?.addEventListener("click", () => { state.view = "ApprovedView"; render(); dock.refresh(); });
+        root.querySelector("[data-open-signup]")?.addEventListener("click", () => { state.view = "SignupView"; state.signupErr = ""; render(); dock.refresh(); });
+
+        root.querySelector("[data-su-name]")?.addEventListener("input", (e) => { state.signupFirstName = e.target.value; });
+        root.querySelector("[data-su-bday]")?.addEventListener("change", (e) => { state.signupBirthday = e.target.value; render(); });
+        root.querySelector("[data-su-city]")?.addEventListener("change", (e) => { state.signupCity = e.target.value; });
+        root.querySelector("[data-su-invite]")?.addEventListener("input", (e) => { state.signupInvite = e.target.value; });
+        root.querySelectorAll("[data-su-lane]").forEach((cb) => {
+          cb.addEventListener("change", () => { state.signupLanes[cb.getAttribute("data-su-lane")] = cb.checked; });
+        });
+        root.querySelector("[data-su-consent]")?.addEventListener("change", (e) => { state.signupConsent = e.target.checked; });
+        root.querySelector("[data-su-back]")?.addEventListener("click", () => { state.view = "ConsentView"; render(); dock.refresh(); });
+        root.querySelector("[data-su-submit]")?.addEventListener("click", () => {
+          const age = P.ageFromBirthdate(state.signupBirthday);
+          if (!state.signupFirstName.trim() || age === null || age < 13) {
+            state.signupErr = "Enter your first name and a valid birthday (13+).";
+            state.signupBirthday = ""; // Spec rule: birthday cleared on refusal
+            render(); return;
+          }
+          if (!state.signupConsent) { state.signupErr = "Check the text consent box to finish signup."; render(); return; }
+          state.signupAvailable = false;
+          state.signupConfirmedBanner = true;
+          state.view = "ConsentView";
+          render(); dock.refresh();
+        });
+
+        root.querySelectorAll("[data-ask-remove]").forEach((btn) => {
+          btn.addEventListener("click", () => { state.confirmRemoveId = btn.getAttribute("data-ask-remove"); render(); });
+        });
+        root.querySelector("[data-keep-access]")?.addEventListener("click", () => { state.confirmRemoveId = null; render(); });
+        root.querySelectorAll("[data-confirm-remove]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const id = btn.getAttribute("data-confirm-remove");
+            state.grants = state.grants.filter((g) => g.id !== id);
+            state.confirmRemoveId = null;
+            state.consentsNotice = "Access removed.";
+            render();
+          });
+        });
+        root.querySelector("[data-retry-consents]")?.addEventListener("click", () => { state.view = "ConsentsList"; render(); dock.refresh(); });
+        root.querySelector("[data-retry-auth]")?.addEventListener("click", () => { state.view = "ConsentView"; render(); dock.refresh(); });
+      }
+
+      const dock = P.mountProtoDock({
+        pageId: "auth",
+        initialTheme: "light",
+        onBrandChange(b) {
+          state.brand = b;
+          if (b.id === "slop") state.includePhotosUse = true;
+          render();
+        },
+        renderExtra() {
+          const authViews = ["PhoneView", "CodeView", "ConsentView", "ConsentRetryView", "SignupView", "ApprovedView", "DeclinedView"];
+          const consentViews = ["ConsentsList", "ConsentsEmpty", "SignInFirstView", "RetryLaterView"];
+          const stopKeys = ["LinkInvalidView", "TooManyTriesView", "PageExpiredView", "PleaseRetryView", "NotAllowedView"];
+          return `
+            <div class="proto-group">
+              <div class="proto-group-label">OAuth Authorize (authorizationPages.md)</div>
+              <div class="proto-pills">
+                ${authViews.map((v) => `<button type="button" class="proto-pill${state.view === v ? " active" : ""}" data-view="${v}">${v.replace("View", "")}</button>`).join("")}
+              </div>
+            </div>
+            <div class="proto-group">
+              <div class="proto-group-label">Connected Assistants (/oauth/consents)</div>
+              <div class="proto-pills">
+                ${consentViews.map((v) => `<button type="button" class="proto-pill${state.view === v ? " active" : ""}" data-view="${v}">${v.replace("View", "")}</button>`).join("")}
+              </div>
+            </div>
+            <div class="proto-group">
+              <div class="proto-group-label">Stop / Error Views</div>
+              <div class="proto-pills">
+                ${stopKeys.map((v) => `<button type="button" class="proto-pill${state.view === v ? " active" : ""}" data-view="${v}">${v.replace("View", "")}</button>`).join("")}
+              </div>
+            </div>
+            <div class="proto-group">
+              <div class="proto-group-label">Consent Options</div>
+              <div class="proto-pills">
+                <button type="button" class="proto-pill${state.signupAvailable ? " active" : ""}" data-toggle-su>New member (Finish signup 1st)</button>
+                <button type="button" class="proto-pill${state.unnamedClient ? " active" : ""}" data-toggle-unnamed>Unnamed client</button>
+                <button type="button" class="proto-pill${state.includePhotosUse ? " active" : ""}" data-toggle-photos>photos:use (slop only)</button>
+              </div>
+            </div>
+          `;
+        },
+        bindExtra(panel, refresh) {
+          panel.querySelectorAll("[data-view]").forEach((btn) => {
+            btn.addEventListener("click", () => { state.view = btn.getAttribute("data-view"); render(); refresh(); });
+          });
+          panel.querySelector("[data-toggle-su]")?.addEventListener("click", () => { state.signupAvailable = !state.signupAvailable; state.view = "ConsentView"; render(); refresh(); });
+          panel.querySelector("[data-toggle-unnamed]")?.addEventListener("click", () => { state.unnamedClient = !state.unnamedClient; state.view = "ConsentView"; render(); refresh(); });
+          panel.querySelector("[data-toggle-photos]")?.addEventListener("click", () => {
+            state.includePhotosUse = !state.includePhotosUse;
+            if (state.includePhotosUse) state.brand = P.setBrand("slop");
+            state.view = "ConsentView";
+            render(); refresh();
+          });
+        },
+      });
+
+      const h = P.parseHashParams();
+      if (h.brand && P.BRANDS[h.brand]) state.brand = P.setBrand(h.brand);
+      if (h.view) state.view = h.view;
+      render();
+      dock.refresh();
+    })();
+  </script>
+</body>
+</html>

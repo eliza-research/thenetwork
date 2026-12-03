@@ -458,19 +458,19 @@ export function step(current: LineGate, event: Event): LineGate {
  */
 //@ skip
 export function parseEvent(x: unknown): Event | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    if (typeof x !== "object" || x === null || Array.isArray(x)) return undefined;
+    const raw = x as Record<string, unknown>;
+    const type = Object.hasOwn(raw, "type") ? raw.type : undefined;
+    if (type === "readLineCommand") { const r0 = Object.hasOwn(raw, "command") ? raw["command"] : undefined; const p0 = (r0 === "LineNoCommand" || r0 === "LineStop" || r0 === "LineHelp" || r0 === "LineStart") ? r0 : undefined; if (p0 === undefined) return undefined; const r1 = Object.hasOwn(raw, "leaveNamed") ? raw["leaveNamed"] : undefined; const p1 = typeof r1 === "boolean" ? r1 : undefined; if (p1 === undefined) return undefined; return { type: "readLineCommand", command: p0, leaveNamed: p1 }; }
+    if (type === "checkLineBan") { const r0 = Object.hasOwn(raw, "banned") ? raw["banned"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "checkLineBan", banned: p0 }; }
+    if (type === "checkLineAge") { const r0 = Object.hasOwn(raw, "age") ? raw["age"] : undefined; const p0 = typeof r0 === "number" && Number.isSafeInteger(r0) ? r0 + 0 : undefined; if (p0 === undefined) return undefined; return { type: "checkLineAge", age: p0 }; }
+    if (type === "checkLineInviteDecline") { const r0 = Object.hasOwn(raw, "declines") ? raw["declines"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "checkLineInviteDecline", declines: p0 }; }
+    if (type === "checkLineNumberHold") { const r0 = Object.hasOwn(raw, "held") ? raw["held"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "checkLineNumberHold", held: p0 }; }
+    return undefined;
   } catch {
     return undefined;
   }
-  if (typeof raw !== "object" || raw === null) return undefined;
-  if (raw.type === "readLineCommand" && (raw.command === "LineNoCommand" || raw.command === "LineStop" || raw.command === "LineHelp" || raw.command === "LineStart") && typeof raw.leaveNamed === "boolean") return { type: "readLineCommand", command: raw.command, leaveNamed: raw.leaveNamed };
-  if (raw.type === "checkLineBan" && typeof raw.banned === "boolean") return { type: "checkLineBan", banned: raw.banned };
-  if (raw.type === "checkLineAge" && Number.isSafeInteger(raw.age)) return { type: "checkLineAge", age: raw.age };
-  if (raw.type === "checkLineInviteDecline" && typeof raw.declines === "boolean") return { type: "checkLineInviteDecline", declines: raw.declines };
-  if (raw.type === "checkLineNumberHold" && typeof raw.held === "boolean") return { type: "checkLineNumberHold", held: raw.held };
-  return undefined;
 }
 
 /**
@@ -481,15 +481,12 @@ export function parseEvent(x: unknown): Event | undefined {
  */
 //@ skip
 export function parseState(x: unknown): LineGate | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    const parsed: LineGate | undefined = ((v0: unknown): LineGate | undefined => { if (typeof v0 !== "object" || v0 === null || Array.isArray(v0)) return undefined; const o0 = v0 as Record<string, unknown>; if (Object.keys(o0).length !== 5) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "LineAwaitingCommand" || f0_r0 === "LineAwaitingBan" || f0_r0 === "LineAwaitingAge" || f0_r0 === "LineAwaitingInviteDecline" || f0_r0 === "LineAwaitingNumberHold" || f0_r0 === "LineStopped" || f0_r0 === "LineBannedIgnored" || f0_r0 === "LineBannedHelp" || f0_r0 === "LineAgeDeclined" || f0_r0 === "LineUnderageHelp" || f0_r0 === "LineInviteDeclined" || f0_r0 === "LineNumberHeld" || f0_r0 === "LineContinue") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "command") ? o0["command"] : undefined; const f0_v1 = (f0_r1 === "LineNoCommand" || f0_r1 === "LineStop" || f0_r1 === "LineHelp" || f0_r1 === "LineStart") ? f0_r1 : undefined; if (f0_v1 === undefined) return undefined; const f0_r2 = Object.hasOwn(o0, "leaveNamed") ? o0["leaveNamed"] : undefined; const f0_v2 = typeof f0_r2 === "boolean" ? f0_r2 : undefined; if (f0_v2 === undefined) return undefined; const f0_r3 = Object.hasOwn(o0, "banned") ? o0["banned"] : undefined; const f0_v3 = typeof f0_r3 === "boolean" ? f0_r3 : undefined; if (f0_v3 === undefined) return undefined; const f0_r4 = Object.hasOwn(o0, "underage") ? o0["underage"] : undefined; const f0_v4 = typeof f0_r4 === "boolean" ? f0_r4 : undefined; if (f0_v4 === undefined) return undefined; return { phase: f0_v0, command: f0_v1, leaveNamed: f0_v2, banned: f0_v3, underage: f0_v4 }; })(x);
+    return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {
     return undefined;
   }
-  if (!(typeof raw === "object" && raw !== null && !Array.isArray(raw) && (raw.phase === "LineAwaitingCommand" || raw.phase === "LineAwaitingBan" || raw.phase === "LineAwaitingAge" || raw.phase === "LineAwaitingInviteDecline" || raw.phase === "LineAwaitingNumberHold" || raw.phase === "LineStopped" || raw.phase === "LineBannedIgnored" || raw.phase === "LineBannedHelp" || raw.phase === "LineAgeDeclined" || raw.phase === "LineUnderageHelp" || raw.phase === "LineInviteDeclined" || raw.phase === "LineNumberHeld" || raw.phase === "LineContinue") && (raw.command === "LineNoCommand" || raw.command === "LineStop" || raw.command === "LineHelp" || raw.command === "LineStart") && typeof raw.leaveNamed === "boolean" && typeof raw.banned === "boolean" && typeof raw.underage === "boolean" && Object.keys(raw).length === 5)) return undefined;
-  const parsed: LineGate = ({ phase: raw.phase, command: raw.command, leaveNamed: raw.leaveNamed, banned: raw.banned, underage: raw.underage });
-  return inv(parsed) ? parsed : undefined;
 }
 
 /** Proof obligation: the initial state satisfies every `always` rule. */

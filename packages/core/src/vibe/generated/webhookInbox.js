@@ -153,24 +153,33 @@ export function step(current, event) {
  */
 //@ skip
 export function parseEvent(x) {
-    let raw;
     try {
-        raw = JSON.parse(JSON.stringify(x));
+        if (typeof x !== "object" || x === null || Array.isArray(x))
+            return undefined;
+        const raw = x;
+        const type = Object.hasOwn(raw, "type") ? raw.type : undefined;
+        if (type === "startWebhook") {
+            const r0 = Object.hasOwn(raw, "attempts") ? raw["attempts"] : undefined;
+            const p0 = typeof r0 === "number" && Number.isSafeInteger(r0) ? r0 + 0 : undefined;
+            if (p0 === undefined)
+                return undefined;
+            const r1 = Object.hasOwn(raw, "stopCommand") ? raw["stopCommand"] : undefined;
+            const p1 = typeof r1 === "boolean" ? r1 : undefined;
+            if (p1 === undefined)
+                return undefined;
+            return { type: "startWebhook", attempts: p0, stopCommand: p1 };
+        }
+        if (type === "recordHandled")
+            return { type: "recordHandled" };
+        if (type === "recordCompletion")
+            return { type: "recordCompletion" };
+        if (type === "recordFailure")
+            return { type: "recordFailure" };
+        return undefined;
     }
     catch {
         return undefined;
     }
-    if (typeof raw !== "object" || raw === null)
-        return undefined;
-    if (raw.type === "startWebhook" && Number.isSafeInteger(raw.attempts) && typeof raw.stopCommand === "boolean")
-        return { type: "startWebhook", attempts: raw.attempts, stopCommand: raw.stopCommand };
-    if (raw.type === "recordHandled")
-        return { type: "recordHandled" };
-    if (raw.type === "recordCompletion")
-        return { type: "recordCompletion" };
-    if (raw.type === "recordFailure")
-        return { type: "recordFailure" };
-    return undefined;
 }
 /**
  * Turn an untrusted value, such as a state loaded from storage, into a state, or undefined if it is not one. It must
@@ -180,17 +189,18 @@ export function parseEvent(x) {
  */
 //@ skip
 export function parseState(x) {
-    let raw;
     try {
-        raw = JSON.parse(JSON.stringify(x));
+        const parsed = ((v0) => { if (typeof v0 !== "object" || v0 === null || Array.isArray(v0))
+            return undefined; const o0 = v0; if (Object.keys(o0).length !== 3)
+            return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "WebhookQueued" || f0_r0 === "RunningWebhook" || f0_r0 === "CompleteWebhook" || f0_r0 === "CancelEarlier" || f0_r0 === "WebhookDone" || f0_r0 === "RetryWebhook" || f0_r0 === "DropWebhook") ? f0_r0 : undefined; if (f0_v0 === undefined)
+            return undefined; const f0_r1 = Object.hasOwn(o0, "attempts") ? o0["attempts"] : undefined; const f0_v1 = typeof f0_r1 === "number" && Number.isSafeInteger(f0_r1) ? f0_r1 + 0 : undefined; if (f0_v1 === undefined)
+            return undefined; const f0_r2 = Object.hasOwn(o0, "stopCommand") ? o0["stopCommand"] : undefined; const f0_v2 = typeof f0_r2 === "boolean" ? f0_r2 : undefined; if (f0_v2 === undefined)
+            return undefined; return { phase: f0_v0, attempts: f0_v1, stopCommand: f0_v2 }; })(x);
+        return parsed !== undefined && inv(parsed) ? parsed : undefined;
     }
     catch {
         return undefined;
     }
-    if (!(typeof raw === "object" && raw !== null && !Array.isArray(raw) && (raw.phase === "WebhookQueued" || raw.phase === "RunningWebhook" || raw.phase === "CompleteWebhook" || raw.phase === "CancelEarlier" || raw.phase === "WebhookDone" || raw.phase === "RetryWebhook" || raw.phase === "DropWebhook") && Number.isSafeInteger(raw.attempts) && typeof raw.stopCommand === "boolean" && Object.keys(raw).length === 3))
-        return undefined;
-    const parsed = ({ phase: raw.phase, attempts: raw.attempts, stopCommand: raw.stopCommand });
-    return inv(parsed) ? parsed : undefined;
 }
 /** Proof obligation: the initial state satisfies every `always` rule. */
 export function initialHolds() {

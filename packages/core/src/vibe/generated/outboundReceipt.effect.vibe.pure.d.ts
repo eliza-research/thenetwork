@@ -1,4 +1,5 @@
 // Generated from spec/outboundReceipt.md via Vibestack and VibeLang. Run pnpm run spec:sync.
+import * as adapter_runtime from "./machine.ts";
 import type { ReceiptPhase, ReceiptLifecycle, FailureKind, Event } from "./outboundReceipt.ts";
 /** Story: Know whether a queued message reached the provider / A provider receipt advances through acceptance, send, delivery, and read (spec/outboundReceipt.md) @throws {never} */
 export declare const initial: ReceiptLifecycle;
@@ -96,3 +97,12 @@ export declare function parseState(x: unknown): ReceiptLifecycle | undefined;
 export declare function snapshot_outboundReceipt<A>(value: A): A;
 /** @throws {never} */
 export declare function snapshot_in_outboundReceipt<A>(value: A): A;
+/** @throws {never} */
+export declare function snapshot_cache_set_outboundReceipt<S>(cache: Map<string, {
+    readonly raw: string;
+    readonly state: S;
+}>, key: string, raw: string, state: S): void;
+/** @throws {never} */
+export declare function adapter_prove_outboundReceipt<A, B extends {
+    readonly type: string;
+}>(state: A, event: B): adapter_runtime.Proven<A, "outboundReceipt", B>;

@@ -654,18 +654,18 @@ export function step(current: SafetyCase, event: Event): SafetyCase {
  */
 //@ skip
 export function parseEvent(x: unknown): Event | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    if (typeof x !== "object" || x === null || Array.isArray(x)) return undefined;
+    const raw = x as Record<string, unknown>;
+    const type = Object.hasOwn(raw, "type") ? raw.type : undefined;
+    if (type === "recordCaseEvent") { const r0 = Object.hasOwn(raw, "liftEvent") ? raw["liftEvent"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; const r1 = Object.hasOwn(raw, "decayEvent") ? raw["decayEvent"] : undefined; const p1 = typeof r1 === "boolean" ? r1 : undefined; if (p1 === undefined) return undefined; return { type: "recordCaseEvent", liftEvent: p0, decayEvent: p1 }; }
+    if (type === "markCaseHeld") return { type: "markCaseHeld" };
+    if (type === "markCaseLifted") return { type: "markCaseLifted" };
+    if (type === "closeCase") return { type: "closeCase" };
+    return undefined;
   } catch {
     return undefined;
   }
-  if (typeof raw !== "object" || raw === null) return undefined;
-  if (raw.type === "recordCaseEvent" && typeof raw.liftEvent === "boolean" && typeof raw.decayEvent === "boolean") return { type: "recordCaseEvent", liftEvent: raw.liftEvent, decayEvent: raw.decayEvent };
-  if (raw.type === "markCaseHeld") return { type: "markCaseHeld" };
-  if (raw.type === "markCaseLifted") return { type: "markCaseLifted" };
-  if (raw.type === "closeCase") return { type: "closeCase" };
-  return undefined;
 }
 
 /**
@@ -676,15 +676,12 @@ export function parseEvent(x: unknown): Event | undefined {
  */
 //@ skip
 export function parseState(x: unknown): SafetyCase | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    const parsed: SafetyCase | undefined = ((v0: unknown): SafetyCase | undefined => { if (typeof v0 !== "object" || v0 === null || Array.isArray(v0)) return undefined; const o0 = v0 as Record<string, unknown>; if (Object.keys(o0).length !== 1) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "NoCase" || f0_r0 === "CaseOpen" || f0_r0 === "CaseHeld" || f0_r0 === "CaseLifted" || f0_r0 === "CaseClosed") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; return { phase: f0_v0 }; })(x);
+    return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {
     return undefined;
   }
-  if (!(typeof raw === "object" && raw !== null && !Array.isArray(raw) && (raw.phase === "NoCase" || raw.phase === "CaseOpen" || raw.phase === "CaseHeld" || raw.phase === "CaseLifted" || raw.phase === "CaseClosed") && Object.keys(raw).length === 1)) return undefined;
-  const parsed: SafetyCase = ({ phase: raw.phase });
-  return inv(parsed) ? parsed : undefined;
 }
 
 /** Proof obligation: the initial state satisfies every `always` rule. */

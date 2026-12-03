@@ -297,20 +297,38 @@ export function step(current, event) {
  */
 //@ skip
 export function parseEvent(x) {
-    let raw;
     try {
-        raw = JSON.parse(JSON.stringify(x));
+        if (typeof x !== "object" || x === null || Array.isArray(x))
+            return undefined;
+        const raw = x;
+        const type = Object.hasOwn(raw, "type") ? raw.type : undefined;
+        if (type === "prepareDispatch") {
+            const r0 = Object.hasOwn(raw, "noticeCount") ? raw["noticeCount"] : undefined;
+            const p0 = typeof r0 === "number" && Number.isSafeInteger(r0) ? r0 + 0 : undefined;
+            if (p0 === undefined)
+                return undefined;
+            const r1 = Object.hasOwn(raw, "postsLastHour") ? raw["postsLastHour"] : undefined;
+            const p1 = typeof r1 === "number" && Number.isSafeInteger(r1) ? r1 + 0 : undefined;
+            if (p1 === undefined)
+                return undefined;
+            const r2 = Object.hasOwn(raw, "hourlyLimit") ? raw["hourlyLimit"] : undefined;
+            const p2 = typeof r2 === "number" && Number.isSafeInteger(r2) ? r2 + 0 : undefined;
+            if (p2 === undefined)
+                return undefined;
+            return { type: "prepareDispatch", noticeCount: p0, postsLastHour: p1, hourlyLimit: p2 };
+        }
+        if (type === "recordDelivery") {
+            const r0 = Object.hasOwn(raw, "accepted") ? raw["accepted"] : undefined;
+            const p0 = typeof r0 === "boolean" ? r0 : undefined;
+            if (p0 === undefined)
+                return undefined;
+            return { type: "recordDelivery", accepted: p0 };
+        }
+        return undefined;
     }
     catch {
         return undefined;
     }
-    if (typeof raw !== "object" || raw === null)
-        return undefined;
-    if (raw.type === "prepareDispatch" && Number.isSafeInteger(raw.noticeCount) && Number.isSafeInteger(raw.postsLastHour) && Number.isSafeInteger(raw.hourlyLimit))
-        return { type: "prepareDispatch", noticeCount: raw.noticeCount, postsLastHour: raw.postsLastHour, hourlyLimit: raw.hourlyLimit };
-    if (raw.type === "recordDelivery" && typeof raw.accepted === "boolean")
-        return { type: "recordDelivery", accepted: raw.accepted };
-    return undefined;
 }
 /**
  * Turn an untrusted value, such as a state loaded from storage, into a state, or undefined if it is not one. It must
@@ -320,17 +338,16 @@ export function parseEvent(x) {
  */
 //@ skip
 export function parseState(x) {
-    let raw;
     try {
-        raw = JSON.parse(JSON.stringify(x));
+        const parsed = ((v0) => { if (typeof v0 !== "object" || v0 === null || Array.isArray(v0))
+            return undefined; const o0 = v0; if (Object.keys(o0).length !== 1)
+            return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "AwaitingNotices" || f0_r0 === "NoNotices" || f0_r0 === "HeldByLimit" || f0_r0 === "PostingNotices" || f0_r0 === "NoticesAccepted" || f0_r0 === "PostRejected") ? f0_r0 : undefined; if (f0_v0 === undefined)
+            return undefined; return { phase: f0_v0 }; })(x);
+        return parsed !== undefined && inv(parsed) ? parsed : undefined;
     }
     catch {
         return undefined;
     }
-    if (!(typeof raw === "object" && raw !== null && !Array.isArray(raw) && (raw.phase === "AwaitingNotices" || raw.phase === "NoNotices" || raw.phase === "HeldByLimit" || raw.phase === "PostingNotices" || raw.phase === "NoticesAccepted" || raw.phase === "PostRejected") && Object.keys(raw).length === 1))
-        return undefined;
-    const parsed = ({ phase: raw.phase });
-    return inv(parsed) ? parsed : undefined;
 }
 /** Proof obligation: the initial state satisfies every `always` rule. */
 export function initialHolds() {

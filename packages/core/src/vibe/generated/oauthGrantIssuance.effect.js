@@ -7,8 +7,21 @@ import { orDie } from "effect/Effect";
 import { $schemaErrorMatcher, TaggedError } from "vibelang-runtime/internal";
 import * as Effect_1 from "effect/Effect";
 import * as runtime from "vibelang-runtime/internal";
-import { initial, eligibleApproval, inv, requestIsLive, canBeginApproval, beginApproval, lawDeadlineExcludesExpiry, canCheckGrantAuthority, checkGrantAuthority, canCheckLockedApproval, checkLockedApproval, canRecordCommit, recordCommit, canRecordStorageFailure, recordStorageFailure, stepIssuanceFollowsCommit, sometimesRetriesIssuance, alwaysIssuanceRequiresCurrentApproval, sometimesIssuesGrant, sometimesRetriesAuthority, sometimesDeniesAuthority, sometimesExpiresApproval, enabled, step, parseEvent, parseState, snapshot_oauthGrantIssuance, snapshot_in_oauthGrantIssuance } from "./oauthGrantIssuance.effect.vibe.pure.js";
+import { initial, eligibleApproval, inv, requestIsLive, canBeginApproval, beginApproval, lawDeadlineExcludesExpiry, canCheckGrantAuthority, checkGrantAuthority, canCheckLockedApproval, checkLockedApproval, canRecordCommit, recordCommit, canRecordStorageFailure, recordStorageFailure, stepIssuanceFollowsCommit, sometimesRetriesIssuance, alwaysIssuanceRequiresCurrentApproval, sometimesIssuesGrant, sometimesRetriesAuthority, sometimesDeniesAuthority, sometimesExpiresApproval, enabled, step, parseEvent, parseState, snapshot_oauthGrantIssuance, snapshot_in_oauthGrantIssuance, snapshot_cache_set_oauthGrantIssuance, adapter_prove_oauthGrantIssuance } from "./oauthGrantIssuance.effect.vibe.pure.js";
 export { initial, eligibleApproval, inv, requestIsLive, canBeginApproval, beginApproval, lawDeadlineExcludesExpiry, canCheckGrantAuthority, checkGrantAuthority, canCheckLockedApproval, checkLockedApproval, canRecordCommit, recordCommit, canRecordStorageFailure, recordStorageFailure, stepIssuanceFollowsCommit, sometimesRetriesIssuance, alwaysIssuanceRequiresCurrentApproval, sometimesIssuesGrant, sometimesRetriesAuthority, sometimesDeniesAuthority, sometimesExpiresApproval, enabled, step, parseEvent, parseState };
+import * as adapter_codec from "effect/Schema";
+const adapter_int = adapter_codec.Int.check(adapter_codec.isBetween({ minimum: Number.MIN_SAFE_INTEGER, maximum: Number.MAX_SAFE_INTEGER }));
+const adapter_schema_IssuancePhase = adapter_codec.Literals(["StartApproval", "AwaitingAuthority", "RetryAuthority", "DeniedAuthority", "ExpiredApproval", "AwaitingApproval", "AwaitingCommit", "RetryIssuance", "GrantIssued"]);
+const adapter_schema_AuthorityResult = adapter_codec.Literals(["AuthorityValid", "AuthorityInvalid", "AuthorityUnavailable"]);
+const adapter_schema_Issuance = adapter_codec.Struct({ phase: adapter_schema_IssuancePhase, authorityAccepted: adapter_codec.Boolean, sameOwner: adapter_codec.Boolean, requestLive: adapter_codec.Boolean, grantLive: adapter_codec.Boolean });
+const adapter_schema_LockedApproval = adapter_codec.Struct({ ownerMatches: adapter_codec.Boolean, lockedRequestLive: adapter_codec.Boolean, pendingGrantLive: adapter_codec.Boolean });
+const adapter_schema_Event = adapter_codec.Union([adapter_codec.Struct({ type: adapter_codec.Literal("beginApproval"), requestLive: adapter_codec.Boolean }), adapter_codec.Struct({ type: adapter_codec.Literal("checkGrantAuthority"), authority: adapter_schema_AuthorityResult }), adapter_codec.Struct({ type: adapter_codec.Literal("checkLockedApproval"), approval: adapter_schema_LockedApproval }), adapter_codec.Struct({ type: adapter_codec.Literal("recordCommit"), committed: adapter_codec.Boolean }), adapter_codec.Struct({ type: adapter_codec.Literal("recordStorageFailure") })]);
+/**
+ * A Schema for each type of gen/oauthGrantIssuance.ts, by the type's name: a value of that type as `parseEvent` and `parseState`
+ * take one (whole numbers held exactly, sets that hold nothing twice), to decode, encode or generate. A state also
+ * satisfies every `always` rule, which only `decodeState` checks.
+ */
+export const Schemas = { IssuancePhase: adapter_schema_IssuancePhase, AuthorityResult: adapter_schema_AuthorityResult, Issuance: adapter_schema_Issuance, LockedApproval: adapter_schema_LockedApproval, Event: adapter_schema_Event };
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import { PreventSchedulerYield } from "effect/References";
 /** The rules do not allow this event in this state. */
@@ -47,12 +60,12 @@ export function decodeState(input) {
         return snapshot_oauthGrantIssuance(parsed);
     });
 }
-/** `step`, failing where `enabled` refuses the event instead of leaving the state unchanged. */
+/** `step`, failing where `enabled` refuses the event instead of leaving the state unchanged. What it returns proves the event was accepted. */
 export function apply(current, event) {
     return Effect_1.gen(function* apply() {
         if (!enabled(current, event))
             return yield* Effect_1.fail(new Rejected({ event, state: current }));
-        return step(current, event);
+        return adapter_prove_oauthGrantIssuance(step(current, event), event);
     });
 }
 /** The state, and the one way to change it: an event the rules allow, applied before the next is looked at. */
@@ -131,33 +144,42 @@ export function stored(key, start = initial) {
             snapshot_cache_oauthGrantIssuance.set(store, entries);
         }
         const cache = entries;
+        let loadedRaw = undefined;
         function load() {
             return Effect_1.gen(function* load() {
                 const found = yield* store.get(key);
                 if (found === undefined) {
+                    loadedRaw = undefined;
                     cache.delete(key);
                     return fallback;
                 }
                 const cached = cache.get(key);
-                if (cached !== undefined && cached.raw === found)
+                if (cached !== undefined && cached.raw === found) {
+                    loadedRaw = found;
+                    snapshot_cache_set_oauthGrantIssuance(cache, key, found, cached.state);
                     return cached.state;
+                }
+                loadedRaw = undefined;
+                cache.delete(key);
                 const decoded = yield* decodeState(yield* Effect.try({ try: () => JSON.parse(found), catch: () => new NotAState({ input: found }) }));
-                cache.set(key, { raw: found, state: decoded });
+                loadedRaw = found;
+                snapshot_cache_set_oauthGrantIssuance(cache, key, found, decoded);
                 return decoded;
             });
         }
         function keep(next) {
             return Effect_1.gen(function* keep() {
                 const cached = cache.get(key);
-                if (cached !== undefined && Object.is(cached.state, next))
+                if (loadedRaw !== undefined && cached !== undefined && cached.raw === loadedRaw && Object.is(cached.state, next))
                     return;
                 const raw = JSON.stringify(next);
-                if (cached !== undefined && cached.raw === raw) {
-                    cache.set(key, { raw, state: next });
+                if (loadedRaw !== undefined && loadedRaw === raw) {
+                    snapshot_cache_set_oauthGrantIssuance(cache, key, raw, next);
                     return;
                 }
                 yield* orDie(store.set(key, raw));
-                cache.set(key, { raw, state: next });
+                loadedRaw = raw;
+                snapshot_cache_set_oauthGrantIssuance(cache, key, raw, next);
             });
         }
         return yield* machineOver(load, keep);

@@ -174,18 +174,18 @@ export function step(current: MemberRequestJourney, event: Event): RequestUpdate
  */
 //@ skip
 export function parseEvent(x: unknown): Event | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    if (typeof x !== "object" || x === null || Array.isArray(x)) return undefined;
+    const raw = x as Record<string, unknown>;
+    const type = Object.hasOwn(raw, "type") ? raw.type : undefined;
+    if (type === "textRequest") return { type: "textRequest" };
+    if (type === "candidateArrives") return { type: "candidateArrives" };
+    if (type === "textWithdrawal") return { type: "textWithdrawal" };
+    if (type === "restartJourney") return { type: "restartJourney" };
+    return undefined;
   } catch {
     return undefined;
   }
-  if (typeof raw !== "object" || raw === null) return undefined;
-  if (raw.type === "textRequest") return { type: "textRequest" };
-  if (raw.type === "candidateArrives") return { type: "candidateArrives" };
-  if (raw.type === "textWithdrawal") return { type: "textWithdrawal" };
-  if (raw.type === "restartJourney") return { type: "restartJourney" };
-  return undefined;
 }
 
 /**
@@ -196,15 +196,12 @@ export function parseEvent(x: unknown): Event | undefined {
  */
 //@ skip
 export function parseState(x: unknown): MemberRequestJourney | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    const parsed: MemberRequestJourney | undefined = ((v0: unknown): MemberRequestJourney | undefined => { if (typeof v0 !== "object" || v0 === null || Array.isArray(v0)) return undefined; const o0 = v0 as Record<string, unknown>; if (Object.keys(o0).length !== 4) return undefined; const f0_r0 = Object.hasOwn(o0, "candidateAvailable") ? o0["candidateAvailable"] : undefined; const f0_v0 = typeof f0_r0 === "boolean" ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "request") ? o0["request"] : undefined; const f0_v1 = (f0_r1 === "NoRequest" || f0_r1 === "WaitingForCandidate" || f0_r1 === "PendingReview" || f0_r1 === "WithdrawnRequest") ? f0_r1 : undefined; if (f0_v1 === undefined) return undefined; const f0_r2 = Object.hasOwn(o0, "requestCount") ? o0["requestCount"] : undefined; const f0_v2 = typeof f0_r2 === "number" && Number.isSafeInteger(f0_r2) ? f0_r2 + 0 : undefined; if (f0_v2 === undefined) return undefined; const f0_r3 = Object.hasOwn(o0, "attempts") ? o0["attempts"] : undefined; const f0_v3 = typeof f0_r3 === "number" && Number.isSafeInteger(f0_r3) ? f0_r3 + 0 : undefined; if (f0_v3 === undefined) return undefined; return { candidateAvailable: f0_v0, request: f0_v1, requestCount: f0_v2, attempts: f0_v3 }; })(x);
+    return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {
     return undefined;
   }
-  if (!(typeof raw === "object" && raw !== null && !Array.isArray(raw) && typeof raw.candidateAvailable === "boolean" && (raw.request === "NoRequest" || raw.request === "WaitingForCandidate" || raw.request === "PendingReview" || raw.request === "WithdrawnRequest") && Number.isSafeInteger(raw.requestCount) && Number.isSafeInteger(raw.attempts) && Object.keys(raw).length === 4)) return undefined;
-  const parsed: MemberRequestJourney = ({ candidateAvailable: raw.candidateAvailable, request: raw.request, requestCount: raw.requestCount, attempts: raw.attempts });
-  return inv(parsed) ? parsed : undefined;
 }
 
 /** Proof obligation: the initial state satisfies every `always` rule. */

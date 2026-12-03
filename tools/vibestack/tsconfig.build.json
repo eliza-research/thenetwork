@@ -22,6 +22,9 @@
     ]
   },
   "include": [
+    "vibestack/alchemy.ts",
+    "vibestack/machine.ts",
+    "vibestack/vite.ts",
     "vibestack/spec.ts",
     "vibestack/formal.ts",
     "vibestack/studio/src/main.vibe",

@@ -410,19 +410,19 @@ export function step(current: ConsentsPage, event: Event): ConsentsPage {
  */
 //@ skip
 export function parseEvent(x: unknown): Event | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    if (typeof x !== "object" || x === null || Array.isArray(x)) return undefined;
+    const raw = x as Record<string, unknown>;
+    const type = Object.hasOwn(raw, "type") ? raw.type : undefined;
+    if (type === "load") { const r0 = Object.hasOwn(raw, "loaded") ? raw["loaded"] : undefined; const p0 = (r0 === "LoadedSignedOut" || r0 === "LoadedUnavailable" || r0 === "LoadedList") ? r0 : undefined; if (p0 === undefined) return undefined; const r1 = Object.hasOwn(raw, "grants") ? raw["grants"] : undefined; const p1 = typeof r1 === "number" && Number.isSafeInteger(r1) ? r1 + 0 : undefined; if (p1 === undefined) return undefined; return { type: "load", loaded: p0, grants: p1 }; }
+    if (type === "reloadPage") return { type: "reloadPage" };
+    if (type === "chooseRemoval") return { type: "chooseRemoval" };
+    if (type === "keepAccess") return { type: "keepAccess" };
+    if (type === "confirmRemoval") { const r0 = Object.hasOwn(raw, "removal") ? raw["removal"] : undefined; const p0 = (r0 === "Removed" || r0 === "NothingRemoved" || r0 === "RemoveSignedOut" || r0 === "RemoveUnavailable" || r0 === "RemoveRefused" || r0 === "RemovedListUnavailable") ? r0 : undefined; if (p0 === undefined) return undefined; const r1 = Object.hasOwn(raw, "grants") ? raw["grants"] : undefined; const p1 = typeof r1 === "number" && Number.isSafeInteger(r1) ? r1 + 0 : undefined; if (p1 === undefined) return undefined; return { type: "confirmRemoval", removal: p0, grants: p1 }; }
+    return undefined;
   } catch {
     return undefined;
   }
-  if (typeof raw !== "object" || raw === null) return undefined;
-  if (raw.type === "load" && (raw.loaded === "LoadedSignedOut" || raw.loaded === "LoadedUnavailable" || raw.loaded === "LoadedList") && Number.isSafeInteger(raw.grants)) return { type: "load", loaded: raw.loaded, grants: raw.grants };
-  if (raw.type === "reloadPage") return { type: "reloadPage" };
-  if (raw.type === "chooseRemoval") return { type: "chooseRemoval" };
-  if (raw.type === "keepAccess") return { type: "keepAccess" };
-  if (raw.type === "confirmRemoval" && (raw.removal === "Removed" || raw.removal === "NothingRemoved" || raw.removal === "RemoveSignedOut" || raw.removal === "RemoveUnavailable" || raw.removal === "RemoveRefused" || raw.removal === "RemovedListUnavailable") && Number.isSafeInteger(raw.grants)) return { type: "confirmRemoval", removal: raw.removal, grants: raw.grants };
-  return undefined;
 }
 
 /**
@@ -433,15 +433,12 @@ export function parseEvent(x: unknown): Event | undefined {
  */
 //@ skip
 export function parseState(x: unknown): ConsentsPage | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    const parsed: ConsentsPage | undefined = ((v0: unknown): ConsentsPage | undefined => { if (typeof v0 !== "object" || v0 === null || Array.isArray(v0)) return undefined; const o0 = v0 as Record<string, unknown>; if (Object.keys(o0).length !== 4) return undefined; const f0_r0 = Object.hasOwn(o0, "view") ? o0["view"] : undefined; const f0_v0 = (f0_r0 === "Loading" || f0_r0 === "SignInFirstView" || f0_r0 === "RetryLaterView" || f0_r0 === "NotAllowedView" || f0_r0 === "ListView" || f0_r0 === "EmptyView" || f0_r0 === "ConfirmingRemoval") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "grants") ? o0["grants"] : undefined; const f0_v1 = typeof f0_r1 === "number" && Number.isSafeInteger(f0_r1) ? f0_r1 + 0 : undefined; if (f0_v1 === undefined) return undefined; const f0_r2 = Object.hasOwn(o0, "signedIn") ? o0["signedIn"] : undefined; const f0_v2 = typeof f0_r2 === "boolean" ? f0_r2 : undefined; if (f0_v2 === undefined) return undefined; const f0_r3 = Object.hasOwn(o0, "notice") ? o0["notice"] : undefined; const f0_v3 = typeof f0_r3 === "boolean" ? f0_r3 : undefined; if (f0_v3 === undefined) return undefined; return { view: f0_v0, grants: f0_v1, signedIn: f0_v2, notice: f0_v3 }; })(x);
+    return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {
     return undefined;
   }
-  if (!(typeof raw === "object" && raw !== null && !Array.isArray(raw) && (raw.view === "Loading" || raw.view === "SignInFirstView" || raw.view === "RetryLaterView" || raw.view === "NotAllowedView" || raw.view === "ListView" || raw.view === "EmptyView" || raw.view === "ConfirmingRemoval") && Number.isSafeInteger(raw.grants) && typeof raw.signedIn === "boolean" && typeof raw.notice === "boolean" && Object.keys(raw).length === 4)) return undefined;
-  const parsed: ConsentsPage = ({ view: raw.view, grants: raw.grants, signedIn: raw.signedIn, notice: raw.notice });
-  return inv(parsed) ? parsed : undefined;
 }
 
 /** Proof obligation: the initial state satisfies every `always` rule. */

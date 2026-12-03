@@ -1,4 +1,5 @@
 // Generated from spec/webhookInbox.md via Vibestack and VibeLang. Run pnpm run spec:sync.
+import * as adapter_runtime from "./machine.ts";
 import type { ArrivalResult, QueueChoice, WebhookTurn, WebhookAnswer, Event } from "./webhookInbox.ts";
 /** Story: Handle my pending messages in order while prioritizing consent / Dedupe a received message and choose the next pending turn (spec/webhookInbox.md) @throws {never} */
 export declare const webhookScanLimit: number;
@@ -58,3 +59,12 @@ export declare function parseState(x: unknown): WebhookTurn | undefined;
 export declare function snapshot_webhookInbox<A>(value: A): A;
 /** @throws {never} */
 export declare function snapshot_in_webhookInbox<A>(value: A): A;
+/** @throws {never} */
+export declare function snapshot_cache_set_webhookInbox<S>(cache: Map<string, {
+    readonly raw: string;
+    readonly state: S;
+}>, key: string, raw: string, state: S): void;
+/** @throws {never} */
+export declare function adapter_prove_webhookInbox<A, B extends {
+    readonly type: string;
+}>(state: A, event: B): adapter_runtime.Proven<A, "webhookInbox", B>;

@@ -136,17 +136,17 @@ export function step(current: ProfileRead, event: Event): ProfileRead {
  */
 //@ skip
 export function parseEvent(x: unknown): Event | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    if (typeof x !== "object" || x === null || Array.isArray(x)) return undefined;
+    const raw = x as Record<string, unknown>;
+    const type = Object.hasOwn(raw, "type") ? raw.type : undefined;
+    const parse_ReadFacts = (v: unknown): ReadFacts | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; const f0_r0 = Object.hasOwn(o0, "readForm") ? o0["readForm"] : undefined; const f0_v0 = typeof f0_r0 === "boolean" ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "namesProfile") ? o0["namesProfile"] : undefined; const f0_v1 = typeof f0_r1 === "boolean" ? f0_r1 : undefined; if (f0_v1 === undefined) return undefined; const f0_r2 = Object.hasOwn(o0, "asksChange") ? o0["asksChange"] : undefined; const f0_v2 = typeof f0_r2 === "boolean" ? f0_r2 : undefined; if (f0_v2 === undefined) return undefined; const f0_r3 = Object.hasOwn(o0, "ownSubject") ? o0["ownSubject"] : undefined; const f0_v3 = typeof f0_r3 === "boolean" ? f0_r3 : undefined; if (f0_v3 === undefined) return undefined; const f0_r4 = Object.hasOwn(o0, "endsWithProfile") ? o0["endsWithProfile"] : undefined; const f0_v4 = typeof f0_r4 === "boolean" ? f0_r4 : undefined; if (f0_v4 === undefined) return undefined; const f0_r5 = Object.hasOwn(o0, "hasAppName") ? o0["hasAppName"] : undefined; const f0_v5 = typeof f0_r5 === "boolean" ? f0_r5 : undefined; if (f0_v5 === undefined) return undefined; const f0_r6 = Object.hasOwn(o0, "appKnown") ? o0["appKnown"] : undefined; const f0_v6 = typeof f0_r6 === "boolean" ? f0_r6 : undefined; if (f0_v6 === undefined) return undefined; return { readForm: f0_v0, namesProfile: f0_v1, asksChange: f0_v2, ownSubject: f0_v3, endsWithProfile: f0_v4, hasAppName: f0_v5, appKnown: f0_v6 }; };
+    if (type === "classifyRead") { const r0 = Object.hasOwn(raw, "facts") ? raw["facts"] : undefined; const p0 = parse_ReadFacts(r0); if (p0 === undefined) return undefined; return { type: "classifyRead", facts: p0 }; }
+    if (type === "resolveRead") { const r0 = Object.hasOwn(raw, "sameMember") ? raw["sameMember"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; const r1 = Object.hasOwn(raw, "optedOut") ? raw["optedOut"] : undefined; const p1 = typeof r1 === "boolean" ? r1 : undefined; if (p1 === undefined) return undefined; const r2 = Object.hasOwn(raw, "requestedAppMatches") ? raw["requestedAppMatches"] : undefined; const p2 = typeof r2 === "boolean" ? r2 : undefined; if (p2 === undefined) return undefined; return { type: "resolveRead", sameMember: p0, optedOut: p1, requestedAppMatches: p2 }; }
+    return undefined;
   } catch {
     return undefined;
   }
-  const is_ReadFacts = (v: any): boolean => typeof v === "object" && v !== null && !Array.isArray(v) && typeof v.readForm === "boolean" && typeof v.namesProfile === "boolean" && typeof v.asksChange === "boolean" && typeof v.ownSubject === "boolean" && typeof v.endsWithProfile === "boolean" && typeof v.hasAppName === "boolean" && typeof v.appKnown === "boolean";
-  if (typeof raw !== "object" || raw === null) return undefined;
-  if (raw.type === "classifyRead" && is_ReadFacts(raw.facts)) return { type: "classifyRead", facts: ({ readForm: raw.facts.readForm, namesProfile: raw.facts.namesProfile, asksChange: raw.facts.asksChange, ownSubject: raw.facts.ownSubject, endsWithProfile: raw.facts.endsWithProfile, hasAppName: raw.facts.hasAppName, appKnown: raw.facts.appKnown }) };
-  if (raw.type === "resolveRead" && typeof raw.sameMember === "boolean" && typeof raw.optedOut === "boolean" && typeof raw.requestedAppMatches === "boolean") return { type: "resolveRead", sameMember: raw.sameMember, optedOut: raw.optedOut, requestedAppMatches: raw.requestedAppMatches };
-  return undefined;
 }
 
 /**
@@ -157,15 +157,12 @@ export function parseEvent(x: unknown): Event | undefined {
  */
 //@ skip
 export function parseState(x: unknown): ProfileRead | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    const parsed: ProfileRead | undefined = ((v0: unknown): ProfileRead | undefined => { if (typeof v0 !== "object" || v0 === null || Array.isArray(v0)) return undefined; const o0 = v0 as Record<string, unknown>; if (Object.keys(o0).length !== 5) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "Unclassified" || f0_r0 === "AwaitingAuthority" || f0_r0 === "UseConversation" || f0_r0 === "StaySilent" || f0_r0 === "AskWhichApp" || f0_r0 === "RefuseOtherProfile" || f0_r0 === "DifferentAppLine" || f0_r0 === "ShowOwnProfile") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "intent") ? o0["intent"] : undefined; const f0_v1 = (f0_r1 === "OrdinaryTurn" || f0_r1 === "OwnRead" || f0_r1 === "NamedRead" || f0_r1 === "UnclearRead" || f0_r1 === "OtherProfile") ? f0_r1 : undefined; if (f0_v1 === undefined) return undefined; const f0_r2 = Object.hasOwn(o0, "sameMember") ? o0["sameMember"] : undefined; const f0_v2 = typeof f0_r2 === "boolean" ? f0_r2 : undefined; if (f0_v2 === undefined) return undefined; const f0_r3 = Object.hasOwn(o0, "optedOut") ? o0["optedOut"] : undefined; const f0_v3 = typeof f0_r3 === "boolean" ? f0_r3 : undefined; if (f0_v3 === undefined) return undefined; const f0_r4 = Object.hasOwn(o0, "requestedAppMatches") ? o0["requestedAppMatches"] : undefined; const f0_v4 = typeof f0_r4 === "boolean" ? f0_r4 : undefined; if (f0_v4 === undefined) return undefined; return { phase: f0_v0, intent: f0_v1, sameMember: f0_v2, optedOut: f0_v3, requestedAppMatches: f0_v4 }; })(x);
+    return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {
     return undefined;
   }
-  if (!(typeof raw === "object" && raw !== null && !Array.isArray(raw) && (raw.phase === "Unclassified" || raw.phase === "AwaitingAuthority" || raw.phase === "UseConversation" || raw.phase === "StaySilent" || raw.phase === "AskWhichApp" || raw.phase === "RefuseOtherProfile" || raw.phase === "DifferentAppLine" || raw.phase === "ShowOwnProfile") && (raw.intent === "OrdinaryTurn" || raw.intent === "OwnRead" || raw.intent === "NamedRead" || raw.intent === "UnclearRead" || raw.intent === "OtherProfile") && typeof raw.sameMember === "boolean" && typeof raw.optedOut === "boolean" && typeof raw.requestedAppMatches === "boolean" && Object.keys(raw).length === 5)) return undefined;
-  const parsed: ProfileRead = ({ phase: raw.phase, intent: raw.intent, sameMember: raw.sameMember, optedOut: raw.optedOut, requestedAppMatches: raw.requestedAppMatches });
-  return inv(parsed) ? parsed : undefined;
 }
 
 /** Proof obligation: the initial state satisfies every `always` rule. */

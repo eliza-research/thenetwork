@@ -1,7 +1,7 @@
 # Spec reference
 
 This is the Vibestack spec-language reference at revision
-[`ee410f3`](https://github.com/lalalune/vibestack/blob/ee410f362eb56748984b2d2bccabcc1d8f5d9ba5/SPEC.md).
+[`fce1c0c`](https://github.com/lalalune/vibestack/blob/fce1c0cef40c9df038b918dcc374792f79fdb84f/SPEC.md).
 Use [The Network command map](README.md#commands) when this reference uses
 standalone Vibestack commands. The Network keeps its product requirements in
 [`spec/product/`](spec/product/README.md) and the action-based Quint flow
@@ -32,12 +32,9 @@ with the reason.
 | `tests` | the package's [tests](AGENTS.md#tests) pass, each cites a story or rule the spec has and reaches past `gen/`, and its drivers import `gen/` as types only | a stage above failed |
 | `traces` | the application, through its drivers, `driver:` programs and recorded traces, agrees with the spec ([Conformance](#conformance)) | a stage above failed |
 | `explore` | Bombadil explores the package's page, served by its `start` or `dev` script, and the properties of `test/bombadil.ts`, or Bombadil's defaults, hold in every state it reaches ([Exploring the page](#exploring-the-page)) | a stage above failed; a `-` line on a platform Bombadil has no executable for |
-| `review` | every story, rule and contract changed since `spec/lock.json` was accepted ([Review](#review)) | never |
+| `review` | every story, rule and contract changed since `spec/lock.json` was recorded; without sign-off a check that passes everything else records it ([Review](#review)) | never |
 
-Type checks and proofs start when every model is valid. They run alongside
-the simulations. When a simulation fails, they finish before the check
-returns and their results stay out of the report. Tests, traces and
-exploration wait for all three stages.
+Types and proofs start once every model is valid, and run while the simulations do; they are reported only if every simulation passed, and otherwise finish unreported before the check returns. Tests, traces and explore wait for all three.
 
 ## Writing a spec
 
@@ -168,8 +165,9 @@ use the same type. It is supplied separately as `enabled(current, event, by)`
 and `step(current, event, by)`; it never comes from `parseEvent`. The shell
 must validate the authenticated sender before supplying it. Once any
 transition takes `by`, `step`, `enabled` and `Machine.send` take a sender for
-every event. In the generated Dafny it is `by_`, as a proof file's lemma
-headers spell it.
+every event, and `Machine.send` and `apply` take only one the host's sign-in
+made ([Proofs, receipts and senders](#proofs-receipts-and-senders)). In the
+generated Dafny it is `by_`, as a proof file's lemma headers spell it.
 
 A helper that takes the state first and returns the state would be taken for
 a transition. Give it the state as its second parameter, or return something
@@ -188,13 +186,15 @@ Refused, each with a message saying why: the generated and harness names
 keywords (`Number`, `delete`, …); Quint built-ins (`to`, `next`, `all`,
 `size`, …); a parameter named like a variant; a variant field called `tag`;
 two record types with the same fields; a field `__proto__`; names beginning
-`std_` (`parseSpec` in `vibestack/parse.ts`), or `nth_`, `get_`, `lookup<n>_`
+`std_` (`parseSpec` in `packages/vibestack/src/parse.ts`), or `nth_`, `get_`, `lookup<n>_`
 or another prefix the generated module uses for itself (`GENERATED` in
-`vibestack/gen.ts`);
+`packages/vibestack/src/gen.ts`);
 and near-misses of the conventions above such as `alwayspaid` or `CanPay`.
 A state machine is also refused the names of its Effect adapter: `Rejected`,
 `NotAnEvent`, `NotAState`, `NotASender`, `Machine`, `machine`, `machineOver`,
-`stored`, `apply`, `decodeEvent`, `decodeState` and `decodeSender` ([shell skill](.agents/skills/shell/SKILL.md)).
+`stored`, `apply`, `decodeEvent`, `decodeState` and `decodeSender`; and any spec
+that declares a type is refused `Schemas`, under which the adapter exports the
+Schema of each ([shell skill](.agents/skills/shell/SKILL.md)).
 
 ### Using one spec from another
 
@@ -206,22 +206,22 @@ Generated code uses the imported spec's full module path.
 - **`import kernel.* from "./kernel"`** takes a library's names as they are.
   A library is a spec with no `initial`: definitions and laws, or a
   *component* such as an account with `canWithdraw` and `withdraw` and no
-  state of its own (`vibestack/fixtures/account.md` in the vibestack repository,
+  state of its own (`selftest/fixtures/account.md` in the vibestack repository,
   used by `bank.md`).
 - **`import lamp as L from "./lamp"`** takes any spec under a name, a state
   machine included. A room can then hold two `L::Lamp`s in its state, start
   them from `L::initial`, move them with `L::toggle`, require
   `L::alwaysFlipsAreCounted` of each, and add rules about the pair that
-  neither lamp could state (`vibestack/fixtures/room.md` in the vibestack
+  neither lamp could state (`selftest/fixtures/room.md` in the vibestack
   repository).
 - **`import net as N from "./net"`** takes a spec that ships with the tools,
   from their `std/` directory, when the importing spec's directory has no
   `net.md` or `net/index.md`. It is simulated and proved with the specs that
   import it, never reviewed.
-  `vibestack/std/net.md` is a network that loses, repeats and reorders:
+  `packages/vibestack/src/std/net.md` is a network that loses, repeats and reorders:
   the numbers of the messages in flight, with `N::send`, `N::take` (to
   deliver or lose one), `N::repeat`, and laws for an `always` rule that only
-  messages sent are in flight. `vibestack/fixtures/ping.md` uses it.
+  messages sent are in flight. `selftest/fixtures/ping.md` uses it.
 
 A spec is imported once, one way or the other, and imports cannot form a
 circle. Navigation links may point back to a parent. In the generated
@@ -268,7 +268,7 @@ It compiles the owner's Quint and the Quint it imports, and writes the same
 
 Projects with non-formal directories under `spec/` or custom package paths
 configure them in `vibestack.json` (or under `package.json#vibestack`, see
-[README.md, "Configuration"](https://github.com/lalalune/vibestack/blob/ee410f362eb56748984b2d2bccabcc1d8f5d9ba5/README.md#configuration)):
+[README.md, "Configuration"](README.md#configuration)):
 
 - **`spec.exclude`**: subdirectories relative to `spec/` (for example
   `["models", "product"]`) ignored by formal parsing, generation, simulation,
@@ -288,7 +288,7 @@ configure them in `vibestack.json` (or under `package.json#vibestack`, see
 body: a hash, a check the spec does not model, a model's judgement. What the
 spec knows of it is the laws in the same rule; they are assumed, not proved,
 and review shows them with it. A law about `f` in another rule is proved as
-any law is. `vibestack/fixtures/badge.md` in the vibestack repository is the
+any law is. `selftest/fixtures/badge.md` in the vibestack repository is the
 example.
 
 - **Simulated** as a table chosen for each trace: for each argument the
@@ -319,8 +319,8 @@ check, so they may read secrets freely.
 The one way out is a definition named `declassify…`: what it returns is
 public. Review marks a rule that defines one, whenever it is new or changed,
 `and declassifies a secret through <name>`; confirm that what it lets out may
-be public. `vibestack/fixtures/card.md` in the vibestack repository is the
-example, and `vibestack/examples/assistant` keeps a saved card out of speech
+be public. `selftest/fixtures/card.md` in the vibestack repository is the
+example, and `examples/assistant` keeps a saved card out of speech
 this way. The check reads the spec only: the shell must keep secrets out of
 its own logs.
 
@@ -328,7 +328,7 @@ its own logs.
 
 A spec refines a machine it imports under a name by defining
 `refines<Alias>`, which maps its state onto that machine's
-(`vibestack/fixtures/switch.md` refines `lamp.md` in the vibestack
+(`selftest/fixtures/switch.md` refines `lamp.md` in the vibestack
 repository):
 
 ```quint
@@ -446,7 +446,7 @@ the state marked.
   anywhere: declare fair the events the property waits on, the system's own
   steps and the deliveries the environment promises, and no others.
 - An event lost and sent again forever loops; only `"strong"` fairness of
-  the delivery rules that out (`vibestack/fixtures/ping.md`).
+  the delivery rules that out (`selftest/fixtures/ping.md`).
 - "Allows" is for the values the simulator tries (`<param>Values`).
 - `within_<rule> = n` also asks that the rule be met within `n` events of
   any state, whatever events they are: a run that takes `n` without meeting
@@ -458,9 +458,22 @@ the state marked.
 
 ### Review
 
-`pnpm accept` records a fingerprint of everything a person has
-reconciled; `review` lists what differs. Each status, and what it
-asks of the agent, is in the [`sync` skill](.agents/skills/sync/SKILL.md).
+`spec/lock.json` holds a fingerprint of everything reconciled; `review`
+lists what differs. Each status, and what it asks of the agent, is in the
+[`sync` skill](.agents/skills/sync/SKILL.md).
+
+Who records it is the project's `signOff` setting ([README,
+Configuration](README.md#configuration)). Off, the default, every `check`
+records what moved once nothing else fails, and lists it, in full, under
+`review` as passing rows: the diff of `spec/lock.json` and of the specs is the
+record. On, each item fails `review` until a person reads it and runs `pnpm
+accept`, which checks again before it records anything, running only what
+changed since the last check; without it,
+`pnpm accept` only says that the check records the review. `check --frozen`,
+for CI to run, records nothing: every item a check would record, an obsolete
+proof exception it would drop, and any other change it would make to
+`spec/lock.json` fails `review` instead, so the ledger on the branch is the
+one its author's check wrote.
 
 | What | Recorded in, under | Fingerprint of |
 |---|---|---|
@@ -486,14 +499,15 @@ keyed by source file, and `unproved` keyed by proof unit. Commit it with the
 specs.
 
 When an accepted simulated-only obligation proves or is removed, `review`
-lists its obsolete exception. `pnpm accept` removes obsolete exceptions
-when it records the spec and contract reviews. Only `pnpm accept unproved`
-can add exceptions.
+lists its obsolete exception. Recording the spec and contract reviews removes
+obsolete exceptions. Only `pnpm accept unproved` can add exceptions, with
+sign-off or without.
 
-Removed spec paths stay in review until their removal is accepted.
+Removed spec paths stay in review until their removal is recorded.
 
-Accept records everything or nothing: only when every other stage passes,
-every story has a rule and every rule has Quint.
+The review is recorded whole or not at all: only when every other stage
+passes, every story has a rule, every rule has Quint, and no source changed
+while the check ran.
 
 ## Using the generated code
 
@@ -534,6 +548,50 @@ line.
 - `gen/` is rebuilt by `pnpm gen` and `pnpm check`, and by
   `pnpm install` when every spec is valid.
 
+### Proofs, receipts and senders
+
+The Effect adapter of a state machine says three things `step` cannot, in
+types that `vibestack/machine` declares and no other module can write down:
+
+| Type | Says | Made only by |
+|---|---|---|
+| `Accepted<"<module>", E>` | the machine accepted the event `E`: its guard allowed it and its transition ran | `apply`, `send` and `receive` of `gen/<name>.effect.vibe`, which return the new state as that proof |
+| `Receipt<"<module>", Effect, Step>` | an effect happened, for the accepted event of the transition `Step`, which it carries; or, with `Step` null, for an effect the spec does not model, which is a debt | `fileReceipt(module, effect, proof)`; `fileDebt(module, effect)` |
+| `Sender<By>` | who sent an event, a value of the spec's sender type, as the host's sign-in established it | `authenticated(by)`, in a module named `*.auth.ts` or `*.auth.vibe` |
+
+`<module>` is the generated module's name: `index`, `billing__payments`.
+
+- **A proof is the state `send` returned, that very object.** `send` is
+  generic in the event, so `send({ type: "hold" }, by)` returns an
+  `Order & Accepted<"index", { type: "hold" }>`: still an `Order` to code that
+  wants one. `fileReceipt("index", "notice", held)` then has the type
+  `Receipt<"index", "notice", "hold">`, and a function that wants the receipt
+  of `pay` refuses it. A copy of a proof, by a spread or through JSON, keeps
+  the type and is not the proof: `fileReceipt` throws on it.
+- **A state that is a number, a boolean or a string carries no proof**, and
+  comes back as it is. Keep the state in a record where a receipt is wanted.
+- **A sender is made in one place.** `apply`, `send` and `receive` take the
+  sender as `Sender<…>`, which only `authenticated` returns: call it in one
+  module, named `*.auth.ts` or `*.auth.vibe`, from a session, a token or the
+  service an event came through, never from what the caller sent. Review
+  reads that module to see how the program knows who is asking.
+  `parseSender` and `decodeSender` return the bare sender type, for replaying
+  a stored log through `step`; what they return is not a `Sender`.
+- **The lint holds what types cannot.** `vibestackConfig` of
+  `vibestack/eslint` refuses an import of `prove` outside `gen/`
+  (`machine/proofs`), an import of `authenticated` outside a `*.auth.*` module
+  (`machine/senders`), an `as` to a proof, a receipt or a sender
+  (`machine/casts`), and `parseSender` or `decodeSender` on what a request
+  carried, read by the names `request`, `req`, `body`, `payload`, `params`,
+  `query`, `headers`, `form` and `input` and by `.json()`, `.formData()` and
+  `.text()` (`machine/requests`).
+- **`Schemas.<Type>`** of the adapter is an Effect Schema for each type the
+  spec declares and for `Event`, typed by the generated type: what the
+  parsers accept of a value of that type, to decode, encode or generate one
+  without restating it. A state must also satisfy every `always` rule, which
+  only `decodeState` checks. The package's tests run a generated property
+  test of each ([CONTRIBUTING.md](CONTRIBUTING.md#which-test-for-what)).
+
 ### Conformance
 
 The `traces` stage runs the real application against each state machine's
@@ -550,7 +608,7 @@ spec, in the package whose code it is, with the events the simulator found.
 package's own: an owner of `spec/app/cart.md` writes
 `test/drivers/app__cart.ts` on `gen/app__cart.conformance.ts`, records
 `test/traces/app__cart.jsonl` or names its script `driver:app__cart`, all in
-`apps/app`. `vibestack/examples/order/test/drivers/index.ts` is a worked
+`apps/app`. `examples/order/test/drivers/index.ts` is a worked
 driver; `effectDriver` from `vibestack/testing` builds one from a `Layer`.
 Run conformance standalone with `pnpm exec spec conformance [<module>] [--nightly]`.
 
@@ -568,7 +626,7 @@ the journeys and deterministic model-based paths), `steps`, `paths` (`"transitio
 by default, `"shortest"`, `"simple"`, or `false` to skip generated model paths) and
 `stateKey` (an optional state abstraction for path planning).
 The walks use the fixed normal or nightly profile
-([budgets](https://github.com/lalalune/vibestack/blob/ee410f362eb56748984b2d2bccabcc1d8f5d9ba5/CONTRIBUTING.md#seeds-and-budgets)). The passing summary reports how
+([budgets](CONTRIBUTING.md#seeds-and-budgets)). The passing summary reports how
 many transitions the real application accepted and refused.
 
 - **A disagreement is saved.** A journey or walk that disagrees is shrunk
@@ -600,7 +658,7 @@ under `src/`.
   arm64 and on Apple silicon; elsewhere the stage prints a `-` line and CI
   explores the page.
 - **For a fixed time, from no seed.** The fixed profile's seconds, Chrome's
-  start included ([budgets](https://github.com/lalalune/vibestack/blob/ee410f362eb56748984b2d2bccabcc1d8f5d9ba5/CONTRIBUTING.md#seeds-and-budgets)). The
+  start included ([budgets](CONTRIBUTING.md#seeds-and-budgets)). The
   actions are random, so two runs explore differently.
 - **`test/bombadil.ts` says what must hold.** It is an ES module Bombadil
   bundles itself. Re-export `@antithesishq/bombadil/browser/defaults` (no
@@ -608,7 +666,7 @@ under `src/`.
   error), and export a property for each rule the page must keep, citing
   it as a test does. The types come from `@antithesishq/bombadil`, which
   `vibestack init` adds. Without the file, the defaults are checked.
-  `apps/app/test/bombadil.ts` is a worked one. Run exploration
+  `template/apps/app/test/bombadil.ts` is a worked one. Run exploration
   standalone with `pnpm exec spec explore [--nightly]`.
 - **A broken property is saved.** The run is kept in
   `test/__traces__/bombadil`, which is not committed;
@@ -620,8 +678,10 @@ under `src/`.
   installed Bombadil and the packages it loads, or the script: the package's
   files but its tests and their configuration, drivers, traces,
   counterexamples, contracts, proofs and `spec/`; each file and directory its
-  code or scripts name by a path; what each workspace package its code
-  imports, or its scripts run, exports; and the generated modules it imports,
+  code or scripts name by a path, inside the project or a workspace package
+  the page reads; what each workspace package its code
+  imports, or its scripts run, exports, or, where it exports nothing, what
+  it holds that git does not ignore or that its code names; and the generated modules it imports,
   or all of them where its code names none. A page that runs the tools, as
   Studio's does, reads the code of them all. The nightly check always
   explores afresh.
@@ -641,7 +701,11 @@ under `src/`.
   `.spec-cache/` under what it reads, the Quint of the spec and of everything
   it imports without its prose, comments and layout, and the Quint installed,
   so a change to the prose or to the tools that leaves the Quint alone runs no
-  Quint again; each run of Dafny on a proof, likewise, under the Dafny it
+  Quint again. A typecheck is kept under the spec's own Quint and only the
+  signature of each spec it imports: its declarations without their bodies,
+  with the types and effects Quint inferred for them. An edit inside a body
+  that leaves the signature alone typechecks only the spec edited, and every
+  spec that imports it is still simulated and proved again. Each run of Dafny on a proof, likewise, under the Dafny it
   checks and the Dafny and Z3 installed. Each
   simulation result, a failing one too (its seed is fixed), and each passing
   proof result is kept beside them, under a fingerprint of the spec's Quint
@@ -650,16 +714,16 @@ under `src/`.
   the changed code. A passing typecheck is kept under what the compiler read:
   the package's files but its Markdown and Quint, its `tsconfig.json` and the
   configurations it extends, every file outside `node_modules` the compile
-  read, the lock file and the compiler's bytes. A cached test pass follows
-  the files the tests read. Its inputs exclude Markdown under `spec/`, the
-  Quint copy and simulation traces under `gen/`, and the top-level guides.
-  Tests read the generated modules. Markdown fixtures that another
-  workspace package provides remain test inputs.
-  A cached driver's pass also follows the events found by the simulator.
-  Failed tests and `driver:` programs run every time.
+  read, the lock file and the compiler's bytes. A test pass is kept under the
+  files its tests read, which are the package's but its specs' Markdown and
+  their Quint in `gen/`, the review ledger `spec/lock.json`, the simulations'
+  traces and the agent and reader prose at its top: a test reads the generated
+  modules, so a prose edit, or a check recording it, runs no test again. A driver's passing run is kept under those files and the
+  events the simulator found; a failure, and a `driver:` program, run every
+  time. A test or driver run during which those files changed is not kept.
   The specs are simulated at once.
 - **The spec covers the rules, not the plumbing.** Chat, HTTP and storage stay
-  hand-written around the generated core, as `vibestack/examples/dashboard/src/notify.vibe`
+  hand-written around the generated core, as `examples/dashboard/src/notify.vibe`
   does for sending messages.
 
 ## Checking harder

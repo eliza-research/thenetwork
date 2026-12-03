@@ -4,7 +4,7 @@
 /** Story: Reserve one opening for each candidate still in the hiring flow / Only live or successful introductions occupy an opening (spec/peonCapacity.md) */
 export type LedgerPhase = "Collecting" | "Published";
 /** Story: Reserve one opening for each candidate still in the hiring flow / Only live or successful introductions occupy an opening (spec/peonCapacity.md) */
-export interface SeatLedger { phase: LedgerPhase; occupied: string[] }
+export interface SeatLedger { phase: LedgerPhase; occupied: /* set */ string[] }
 
 /** One variant per transition in the spec. */
 export type Event =
@@ -259,16 +259,16 @@ export function step(current: SeatLedger, event: Event): SeatLedger {
  */
 //@ skip
 export function parseEvent(x: unknown): Event | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    if (typeof x !== "object" || x === null || Array.isArray(x)) return undefined;
+    const raw = x as Record<string, unknown>;
+    const type = Object.hasOwn(raw, "type") ? raw.type : undefined;
+    if (type === "observeCandidate") { const r0 = Object.hasOwn(raw, "candidate") ? raw["candidate"] : undefined; const p0 = typeof r0 === "string" ? r0 : undefined; if (p0 === undefined) return undefined; const r1 = Object.hasOwn(raw, "occupies") ? raw["occupies"] : undefined; const p1 = typeof r1 === "boolean" ? r1 : undefined; if (p1 === undefined) return undefined; return { type: "observeCandidate", candidate: p0, occupies: p1 }; }
+    if (type === "publishLedger") return { type: "publishLedger" };
+    return undefined;
   } catch {
     return undefined;
   }
-  if (typeof raw !== "object" || raw === null) return undefined;
-  if (raw.type === "observeCandidate" && typeof raw.candidate === "string" && typeof raw.occupies === "boolean") return { type: "observeCandidate", candidate: raw.candidate, occupies: raw.occupies };
-  if (raw.type === "publishLedger") return { type: "publishLedger" };
-  return undefined;
 }
 
 /**
@@ -279,15 +279,12 @@ export function parseEvent(x: unknown): Event | undefined {
  */
 //@ skip
 export function parseState(x: unknown): SeatLedger | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    const parsed: SeatLedger | undefined = ((v0: unknown): SeatLedger | undefined => { if (typeof v0 !== "object" || v0 === null || Array.isArray(v0)) return undefined; const o0 = v0 as Record<string, unknown>; if (Object.keys(o0).length !== 2) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "Collecting" || f0_r0 === "Published") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "occupied") ? o0["occupied"] : undefined; const f0_v1 = ((v1: unknown): string[] | undefined => { if (!Array.isArray(v1)) return undefined; const out1: string[] = new Array(v1.length); const seen1 = new Set<string>(); for (let i1 = 0; i1 < v1.length; i1++) { if (!(i1 in v1)) return undefined; const r1 = v1[i1]; const item1 = typeof r1 === "string" ? r1 : undefined; if (item1 === undefined) return undefined; if (seen1.has(item1)) return undefined; seen1.add(item1); out1[i1] = item1; } return out1; })(f0_r1); if (f0_v1 === undefined) return undefined; return { phase: f0_v0, occupied: f0_v1 }; })(x);
+    return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {
     return undefined;
   }
-  if (!(typeof raw === "object" && raw !== null && !Array.isArray(raw) && (raw.phase === "Collecting" || raw.phase === "Published") && Array.isArray(raw.occupied) && raw.occupied.every((x1: any) => typeof x1 === "string") && new Set(raw.occupied).size === raw.occupied.length && Object.keys(raw).length === 2)) return undefined;
-  const parsed: SeatLedger = ({ phase: raw.phase, occupied: raw.occupied.map((x1: any) => x1) });
-  return inv(parsed) ? parsed : undefined;
 }
 
 /** Proof obligation: the initial state satisfies every `always` rule. */
