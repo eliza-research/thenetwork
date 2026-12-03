@@ -212,6 +212,18 @@ export interface GmailPolledMessage {
   readonly matchedOutreachId?: string | null;
 }
 
+export function canReconcileGmailPollMessage(message: GmailPolledMessage): boolean {
+  if (message.kind === "reply") return message.isTracked === true;
+  return shouldSuppressFromGmailPoll(
+    message.kind === "bounce",
+    message.kind === "self",
+    message.kind === "ignored",
+    message.isTracked === true,
+    message.kind === "stop",
+    message.kind === "underage",
+  );
+}
+
 export interface GmailLocalRuntimeStateStore {
   getRuntimeState<T = Record<string, unknown>>(stateKey: string): Promise<T | null>;
   setRuntimeState(stateKey: string, state: unknown): Promise<void>;
@@ -2488,23 +2500,7 @@ export class GmailLocalAdapter {
           matchedOutreachId,
         };
         classified.push(msg);
-
-        const suppressAllowed = shouldSuppressFromGmailPoll(
-          msg.kind === "bounce",
-          msg.kind === "self",
-          msg.kind === "ignored",
-          !hasStoreTrackingData || isTracked,
-          msg.kind === "stop",
-          msg.kind === "underage",
-        );
-
-        if (msg.kind === "self" || msg.kind === "ignored") {
-          continue;
-        }
-        const enforceTracked = hasStoreTrackingData && msg.kind !== "bounce";
-        if (enforceTracked && !isTracked) {
-          continue;
-        }
+        if (!canReconcileGmailPollMessage(msg)) continue;
 
         if (msg.kind === "bounce") bouncesCount += 1;
         else if (msg.kind === "stop") stopsCount += 1;
@@ -2513,7 +2509,7 @@ export class GmailLocalAdapter {
 
         if (opts.reconcile === false) continue;
 
-        if (msg.kind === "bounce" && msg.bouncedRecipient && suppressAllowed) {
+        if (msg.kind === "bounce" && msg.bouncedRecipient) {
           if (hasStoreTrackingData && !isTracked && msg.bouncedRecipient === this.account) {
             continue;
           }
@@ -2541,7 +2537,7 @@ export class GmailLocalAdapter {
               });
             }
           }
-        } else if (msg.kind === "stop" && msg.fromEmail && isGmailMailbox(msg.fromEmail) && suppressAllowed) {
+        } else if (msg.kind === "stop" && msg.fromEmail && isGmailMailbox(msg.fromEmail)) {
           this.compliance.suppression.suppress({
             kind: "email",
             value: msg.fromEmail,
@@ -2566,7 +2562,7 @@ export class GmailLocalAdapter {
               });
             }
           }
-        } else if (msg.kind === "underage" && msg.fromEmail && isGmailMailbox(msg.fromEmail) && suppressAllowed) {
+        } else if (msg.kind === "underage" && msg.fromEmail && isGmailMailbox(msg.fromEmail)) {
           this.compliance.suppression.suppress({
             kind: "email",
             value: msg.fromEmail,

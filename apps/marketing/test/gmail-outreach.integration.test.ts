@@ -4,7 +4,9 @@ import { SimClock } from "../../../packages/core/src/clock.ts";
 import { SQL } from "../../../packages/core/src/runtime/postgres.ts";
 import { findExecutable } from "../../../packages/core/src/runtime/process.ts";
 import { applySchema, DEV_PG_PORT, devPgUp } from "../../../packages/db/dev-pg.ts";
-import { GmailComposeNotStarted, type GmailDraft } from "../src/adapters/gmail-draft.ts";
+import { createMockGmailClient, startMockServices } from "../../../packages/mock-services/src/index.ts";
+import { GmailComposeNotStarted, isPlaywrightAvailable, type GmailDraft } from "../src/adapters/gmail-draft.ts";
+import { keyedContactHash } from "../src/policy.ts";
 import { createMarketingServer } from "../src/server.ts";
 import { MemoryMarketingStore, PgMarketingStore } from "../src/store.ts";
 
@@ -367,6 +369,72 @@ describe.skipIf(!pgAvailable)("PgMarketingStore Gmail FSM persistence", () => {
       await sql.unsafe(`drop database if exists ${dbName} with (force)`);
     });
   }, 30_000);
+
+  test.skipIf(!isPlaywrightAvailable())("the authenticated local Gmail poll suppresses tracked opt-outs and leaves personal mail untouched (spec/marketingPolicy.md)", async () => {
+    const mockServices = await startMockServices({ hostname: "127.0.0.1", port: 0, seed: 21 });
+    const gmail = createMockGmailClient(mockServices);
+    const env = {
+      MARKETING_ENV: "dev",
+      MARKETING_MOCK_BASE_URL: mockServices.url,
+      MARKETING_GMAIL_BASE_URL: gmail.baseUrl,
+      MARKETING_GMAIL_ACCOUNT: sender,
+      MARKETING_GMAIL_ACCOUNT_SLOT: "1",
+      MARKETING_GMAIL_DRIVER: "playwright_cdp",
+      PLATFORM_HASH_KEY: "gmail-poll-isolation-test-key-no-prod",
+    };
+    let pollServer: Awaited<ReturnType<typeof createMarketingServer>> | undefined;
+    try {
+      await gmail.configure({ accountsBySlot: { "1": sender }, clearRows: true, clearSent: true });
+      pollServer = await createMarketingServer({ store: pgStore, clock: pgClock, env, port: 0, hostname: "127.0.0.1" });
+      const privateStop = "private-stop@example.test";
+      const privateMinor = "private-minor@example.test";
+      const inject = (threadId: string, fromEmail: string, snippet: string) =>
+        gmail.inject({ threadId, fromEmail, subject: "A fixture reply", snippet, receivedLabel: "11:00 AM", bucket: "inbox" });
+      const poll = async () => {
+        const response = await fetch(`${pollServer!.url}/api/gmail/poll`, {
+          method: "POST",
+          headers: { Authorization: `Bearer ${pollServer!.token}`, "Content-Type": "application/json" },
+          body: JSON.stringify({ limit: 10 }),
+        });
+        const result = await response.json();
+        expect(result).toMatchObject({ ok: true, status: "polled" });
+        return result;
+      };
+      const suppressed = async (email: string) =>
+        Boolean(await pgStore.isContactSuppressed(keyedContactHash("email", email, env)!));
+
+      await inject("personal-stop", privateStop, "STOP contacting me.");
+      await inject("personal-minor", privateMinor, "I am 17 years old.");
+      const empty = await poll();
+      const emptySuppression = await Promise.all([privateStop, privateMinor].map(suppressed));
+
+      await pgStore.createCampaign({ id: campaignId, slug: campaignId, name: "Gmail fixture", appId: "ntwrk", status: "active" });
+      await pgStore.upsertAgent({ id: agentId, personaId: "venn", displayName: "Operator", appId: "ntwrk", provider: "surplus" });
+      await pgStore.upsertHuman(contact);
+      const pending = await pgStore.createOutreachMessage({
+        campaignId, agentId, humanId, channel: "email", tier: 1, subject, bodySummary: bodyText,
+        gmailRecipient: recipient, leakCheckPass: true, desiredStatus: "gmail_pending",
+      });
+      await inject("tracked-stop", recipient, "STOP contacting me.");
+      const populated = await poll();
+
+      expect({
+        empty: { scanned: empty.scanned, stops: empty.stops, minors: empty.minors, suppressed: emptySuppression },
+        populated: { scanned: populated.scanned, stops: populated.stops, minors: populated.minors,
+          suppressed: await Promise.all([privateStop, privateMinor, recipient].map(suppressed)) },
+        outreach: (await pgStore.getOutreachMessage(pending.id))?.status,
+        sent: (await gmail.state()).sent,
+      }).toEqual({
+        empty: { scanned: 2, stops: 0, minors: 0, suppressed: [false, false] },
+        populated: { scanned: 3, stops: 1, minors: 0, suppressed: [false, false, true] },
+        outreach: "blocked_stop",
+        sent: [],
+      });
+    } finally {
+      await pollServer?.stop();
+      await mockServices.stop();
+    }
+  }, 60_000);
 
   test("persists gmail_pending -> gmail_opening -> gmail_review -> sent and STOP cancellation in Postgres", async () => {
     await pgStore.createCampaign({

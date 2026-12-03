@@ -295,6 +295,12 @@ describe.skipIf(!isPlaywrightAvailable())("Local-Device Gmail (gmail_local) real
 
     const clock = new SimClock(Date.parse("2026-11-29T19:00:00Z"));
     const store = new MemoryMarketingStore({ clock });
+    for (const email of ["elena@heliossystems.io", "optout@foundry.vc", "student@school.edu"]) {
+      await store.upsertHuman({
+        handleOrEmailHmac: email, displayLabel: "Marketing fixture contact", contactEmail: email,
+        channel: "gmail_local", role: "venue",
+      });
+    }
     const env: Record<string, string | undefined> = {
       MARKETING_ENV: "dev",
       MARKETING_GMAIL_ACCOUNT: "operator@example.test",
