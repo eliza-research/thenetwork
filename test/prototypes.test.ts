@@ -309,4 +309,32 @@ describe("Interactive HTML prototypes", () => {
       expect(html, `observatory.html missing required workflow/control: ${token}`).toContain(token);
     }
   });
+
+  it("satisfies Growth Command Center workspaces and workflows in prototype/marketing.html", () => {
+    const html = readProto("marketing.html");
+
+    for (const token of [
+      "mountProtoDock",
+      "mkt-auth-gate", "mkt-connect-btn", "mkt-ws-tabs",
+      "mkt-ws-command", "cmd-kpis", "cmd-breaker-alert", "cmd-funnel", "cmd-bandit",
+      "cmd-budget-tracks", "cmd-city-readiness", "cmd-llm-burn", "cmd-campaign-controls",
+      "mkt-ws-growth", "growth-filters", "growth-velocity", "growth-bandit-tuner",
+      "growth-attribution", "growth-heatmap", "growth-desire-lanes", "growth-supply-demand",
+      "growth-cohorts", "growth-slice",
+      "mkt-ws-outreach", "outreach-subtabs",
+      '["bd", "Venues & BD"]', '["vip", "VIP Salons"]', '["video", "Video Factory"]',
+      '["inbox", "Outreach & Local Gmail"]', '["ads", "Paid Ads"]',
+      "outreach-bd", "outreach-qr-batches", "outreach-vip", "outreach-video",
+      "outreach-inbox", "outreach-composer", "outreach-table", "outreach-ads",
+      "gmail-connection-panel", "gmail-takeover-alert", "gmail-mismatch-box",
+      "gmail-check-btn", "gmail-poll-btn", "gmail-receipt",
+      "direct-email-toggle", "use-my-gmail-btn", "submit-outreach-btn",
+      "mkt-ws-fieldtrust", "mkt-ws-fleetops",
+      "modal-dtmf", "modal-thread", "modal-new-ad", "modal-new-campaign", "modal-add-arm",
+      "modal-new-bd", "modal-new-vip", "modal-new-video", "modal-new-task", "modal-add-device",
+      "sim-chaos-btn", "sim-chaos-menu",
+    ]) {
+      expect(html, `marketing.html missing required workflow/control: ${token}`).toContain(token);
+    }
+  });
 });

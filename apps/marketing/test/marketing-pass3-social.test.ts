@@ -311,7 +311,7 @@ describe("Pass 3 Wave 1: marketing cache isolation, retry accounting, determinis
     const manager = new AgentLifecycleManager({
       store,
       clock,
-      env: {},
+      env: { NODE_ENV: "test" },
       dryRun: false,
       cliRunner,
       autopilotConcurrency: 3,

@@ -1,5 +1,6 @@
 import { BlooioClient } from "../../../../packages/blooio/src/blooio/client.ts";
 import { RealClock } from "../../../../packages/core/src/clock.ts";
+import { resolveDevLoopbackUrl } from "../../../../packages/core/src/dev-loopback.ts";
 import { buildLumaEventPayload, LUMA_CREATE_EVENT_URL, LUMA_CREATE_OUTCOME_UNKNOWN, parseLumaCreatedEvent } from "../../../../packages/core/src/externalEvents.ts";
 import { canAuthorizeSpend } from "../../../../packages/core/src/generated/marketingPolicy.ts";
 import { getCityPack, requireCityPack } from "../city-registry.ts";
@@ -527,6 +528,7 @@ async function requestJson(
   url: string,
   headers: Record<string, string>,
   body: unknown,
+  opts?: { readonly redirect?: RequestRedirect },
 ): Promise<{ status: number; ok: boolean; json: Record<string, unknown> }> {
   const res = await fetchFn(url, {
     method,
@@ -535,6 +537,7 @@ async function requestJson(
       ...headers,
     },
     body: JSON.stringify(body),
+    ...(opts?.redirect ? { redirect: opts.redirect } : {}),
     signal: AbortSignal.timeout(DEFAULT_HTTP_TIMEOUT_MS),
   });
   const json = await parseJsonSafe(res);
@@ -1715,10 +1718,7 @@ const PRINT_FLIERS_DEF: AdapterDefinition<PrintFliersInput> = {
     }
 
     if (provider.id === "fourover") {
-      const endpoint = env["FOUROVER_ENDPOINT"]?.trim() || provider.endpoint;
-      if (!isValidHttpsUrl(endpoint)) {
-        throw new Error("FOUROVER_ENDPOINT must be a valid http(s) URL.");
-      }
+      const endpoint = resolveDevLoopbackUrl(env["FOUROVER_ENDPOINT"], provider.endpoint, env);
       const res = await requestJson(
         fetchFn,
         "POST",
@@ -1737,6 +1737,7 @@ const PRINT_FLIERS_DEF: AdapterDefinition<PrintFliersInput> = {
           shipping_recipient: recipient,
           rush: Boolean(input.rush),
         },
+        { redirect: "error" },
       );
       if (!res.ok) throw new Error(`4over HTTP ${res.status}`);
       const ref =

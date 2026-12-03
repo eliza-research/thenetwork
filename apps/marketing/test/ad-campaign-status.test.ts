@@ -26,7 +26,7 @@ function stubFetch(calls: SeenCall[], status = 200, payload: unknown = { ok: tru
   }) as never;
 }
 
-const MOCK_ENV = { MARKETING_MOCK_BASE_URL: "http://127.0.0.1:4311" };
+const MOCK_ENV = { NODE_ENV: "test", MARKETING_MOCK_BASE_URL: "http://127.0.0.1:4311" };
 
 describe("AdAdapterRegistry pause/resume actually calls the platform", () => {
   test("meta pause POSTs the campaign id with status PAUSED", async () => {
@@ -214,7 +214,7 @@ describe("AdAdapterRegistry pause/resume actually calls the platform", () => {
   test("dry-run mode still makes no call and reports dry_run", async () => {
     const calls: SeenCall[] = [];
     const registry = new AdAdapterRegistry({
-      env: {},
+      env: { NODE_ENV: "test" },
       clock: new SimClock(Date.parse("2026-12-03T18:00:00Z")),
       fetchFn: stubFetch(calls),
     });
@@ -231,7 +231,7 @@ describe("AdAdapterRegistry pause/resume actually calls the platform", () => {
   test("live mode hits the real Graph API host for meta", async () => {
     const calls: SeenCall[] = [];
     const registry = new AdAdapterRegistry({
-      env: { META_ADS_ACCESS_TOKEN: "tok-live", MARKETING_LIVE_BILLING: "1" },
+      env: { NODE_ENV: "test", META_ADS_ACCESS_TOKEN: "tok-live", MARKETING_LIVE_BILLING: "1" },
       clock: new SimClock(Date.parse("2026-12-03T18:00:00Z")),
       fetchFn: stubFetch(calls, 200, { id: "123", success: true, status: "PAUSED" }),
     });
@@ -332,7 +332,7 @@ describe("pause/resume route keeps the stored status on platform failure", () =>
       hostname: "127.0.0.1",
       token: ROUTE_TOKEN,
       adAdapters,
-      env: { NODE_ENV: "test", MARKETING_ENV: "dev", ...MOCK_ENV },
+      env: { ...MOCK_ENV, MARKETING_ENV: "dev" },
     });
     return seeded.id;
   }

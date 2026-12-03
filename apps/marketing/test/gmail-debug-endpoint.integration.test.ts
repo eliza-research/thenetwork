@@ -41,7 +41,7 @@ process.stdin.resume().on("end", () => {
     onTestFinished(() => rm(home, { force: true, recursive: true }));
     const account = "fixture@example.test";
     const adapter = new GmailLocalAdapter({
-      account, cdpUrl: server.url.href, env: { HOME: home, PATH: home, MARKETING_GMAIL_DRIVER: "playwright_cdp" },
+      account, cdpUrl: server.url.href, env: { NODE_ENV: "test", HOME: home, PATH: home, MARKETING_GMAIL_DRIVER: "playwright_cdp" },
     });
     expect(await adapter.getStatus()).toMatchObject({ status: "unchecked", cdpReachable: true, cdpConnected: false, checkedAt: null });
     browser = null;
@@ -49,7 +49,7 @@ process.stdin.resume().on("end", () => {
     browser = "chrome-next";
     expect(await adapter.getStatus()).toMatchObject({ status: "unchecked", cdpReachable: true });
     expect(paths).toEqual(["/json/version", "/json/version", "/json/version"]);
-    const withoutUvx = new GmailLocalAdapter({ account, cdpUrl: server.url.href, env: { HOME: home, PATH: home } });
+    const withoutUvx = new GmailLocalAdapter({ account, cdpUrl: server.url.href, env: { NODE_ENV: "test", HOME: home, PATH: home } });
     expect(await withoutUvx.getStatus({ probeBrowser: true })).toMatchObject({ status: "uvx_missing", uvxAvailable: false, cdpReachable: true });
   });
 
@@ -65,7 +65,7 @@ process.stdin.resume().on("end", () => {
     const activePort = join(profile, "DevToolsActivePort");
     await writeFile(activePort, `${server.port}\n/devtools/browser/fake\n`);
     const adapter = new GmailLocalAdapter({
-      env: { HOME: home, PATH: home }, account: "fixture@example.test",
+      env: { NODE_ENV: "test", HOME: home, PATH: home }, account: "fixture@example.test",
     });
     expect((await adapter.getStatus()).cdpReachable).toBe(false);
     await symlink(`test-${process.pid}`, join(profile, "SingletonLock"));
@@ -113,7 +113,7 @@ process.stdin.resume().on("end", () => {
       paths.length = 0;
       const adapter = new GmailLocalAdapter({
         account: "fixture@example.test", baseUrl: server.url.origin,
-        cdpUrl: `http://127.0.0.1:${port}`, env: { MARKETING_GMAIL_DRIVER: driver },
+        cdpUrl: `http://127.0.0.1:${port}`, env: { NODE_ENV: "test", MARKETING_GMAIL_DRIVER: driver },
       });
       const tabsBefore = context.pages().length;
       expect(await adapter.getStatus()).toMatchObject({ status: "unchecked", cdpConnected: false, cdpReachable: true });

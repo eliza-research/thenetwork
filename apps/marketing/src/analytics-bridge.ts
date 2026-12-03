@@ -49,6 +49,7 @@ import type {
 } from "../../../packages/core/src/trajectory/types.ts";
 import { BufferedTrajectoryWriter } from "../../../packages/core/src/trajectory/writer.ts";
 import type { UnifiedFunnelEvent } from "../../../packages/sim/src/unifiedWorld.ts";
+import { isDeployedEnvironment } from "./compliance-runtime.ts";
 import type { NetworkCoreBridge } from "./network-bridge.ts";
 import type { AnalyticsRollupRecord, MarketingStore } from "./store.ts";
 
@@ -243,8 +244,7 @@ export class MarketingAnalyticsRuntime {
     );
 
     const env = opts.env ?? process.env;
-    const rawEnv = (env.MARKETING_ENV ?? env.NODE_ENV ?? "dev").trim().toLowerCase();
-    const deployedEnv = rawEnv === "production" || rawEnv === "prod" || rawEnv === "staging" || rawEnv === "stage";
+    const deployedEnv = isDeployedEnvironment(env);
     let blobStore: TrajectoryBlobStore;
     try {
       if (env.TRAJECTORY_STORAGE) {
