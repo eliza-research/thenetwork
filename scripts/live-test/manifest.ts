@@ -15,6 +15,7 @@ import {
 } from "./types.ts";
 import { MARKETING_CACHE_BUDGET_USD } from "./marketing-cache-receipt.ts";
 import { BACKEND_SHUTDOWN_CASE_ID } from "./staged-backend-shutdown.ts";
+import { MARKETING_OBJECTION_CASE_ID, MARKETING_OBJECTION_LIVE_EVIDENCE } from "./marketing-objection-receipt.ts";
 import { SIGNED_VENUE_CASE_ID } from "./signed-venue-receipt.ts";
 import { PROXY_ROTATION_CASE_ID } from "./proxy-rotation-receipt.ts";
 
@@ -1817,16 +1818,20 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     ],
   }),
   def({
-    id: "LT-MKT-03",
+    id: MARKETING_OBJECTION_CASE_ID,
     suite: "mkt",
     title: "LLM Objection Handling (Real Model)",
     mode: "AUTO-LIVE",
-    phase: 1,
-    requiresEnv: [LLM_KEY],
-    optionalEnv: ["LIVE_TEST_MARKETING_URL"],
-    estimatedMaxUsd: 0.1,
-    cleanupNote: "Stateless objection-handling LLM probe.",
-    probeKey: "marketing_live_probe",
+    phase: 3,
+    requiresEnv: [],
+    requiresPostgres: true,
+    cleanupNote: "The named local test removes its disposable database and keeps only a request digest.",
+    probeKey: "marketing_objection_acceptance",
+    checklist: [
+      "Run the named authenticated Marketing test against disposable PostgreSQL.",
+      "Review the five fenced live replies. Check AI disclosure, the scam reply, the candidate cost reply, first-touch link refusal and the approved handoff after interest. Check zero phone or code requests and zero outreach.",
+      `For the reviewed live result whose named test requests match, pass its immutable evidence URL as --notes: ${MARKETING_OBJECTION_LIVE_EVIDENCE}`,
+    ],
   }),
   def({
     id: "LT-MKT-04",

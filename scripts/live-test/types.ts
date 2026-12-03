@@ -43,6 +43,7 @@ export type ProbeKey =
   | "day_of_coordination_probe"
   | "marketing_live_probe"
   | "marketing_discovery_acceptance"
+  | "marketing_objection_acceptance"
   | "marketing_cache_acceptance"
   | "marketing_personas_live"
   | "marketing_budget_acceptance"
@@ -87,6 +88,7 @@ export const PROBE_KEYS: readonly ProbeKey[] = [
   "day_of_coordination_probe",
   "marketing_live_probe",
   "marketing_discovery_acceptance",
+  "marketing_objection_acceptance",
   "marketing_cache_acceptance",
   "marketing_personas_live",
   "marketing_budget_acceptance",

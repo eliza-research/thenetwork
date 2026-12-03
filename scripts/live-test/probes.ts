@@ -58,6 +58,7 @@ import {
 } from "./manifest.ts";
 import { verifiedMarketingBudgetChecks } from "./marketing-budget-receipt.ts";
 import { MARKETING_CACHE_BUDGET_USD, MARKETING_CACHE_REQUESTS, readMarketingCacheAttempts } from "./marketing-cache-receipt.ts";
+import { MARKETING_OBJECTION_OUTPUT, MARKETING_OBJECTION_TEST_NAME } from "./marketing-objection-receipt.ts";
 import { marketingPersonasLiveProbe } from "./marketing-personas.ts";
 import { mcpProtocolMatrixProbe } from "./mcp-protocol.ts";
 import { photoScreenLiveProbe } from "./photo-screen.ts";
@@ -1507,6 +1508,53 @@ const marketingDiscoveryAcceptance: ProbeHandler = async ctx => {
   }
 };
 
+const marketingObjectionAcceptance: ProbeHandler = async ctx => {
+  const port = localPostgresPort(ctx.env);
+  if (port === undefined || !await checkTcpPort("127.0.0.1", port)) {
+    return { status: "blocked", summary: "Start an isolated local test Postgres and set OBSERVATORY_PG_PORT." };
+  }
+  const dir = mkdtempSync(join(tmpdir(), "network-marketing-objection-"));
+  try {
+    const testFile = "apps/marketing/test/marketing.integration.test.ts";
+    const reportPath = join(dir, "vitest.json");
+    const wirePath = join(dir, "wire.sha256");
+    const proc = runSubprocess(process.execPath, [
+      "node_modules/vitest/vitest.mjs", "run", "--configLoader", "runner", "--no-cache",
+      "--project", "integration", "--maxWorkers=1", "--reporter=json", "--outputFile", reportPath,
+      "--testNamePattern", `${MARKETING_OBJECTION_TEST_NAME}$`, testFile,
+    ], ctx.cwd, {
+      PATH: ctx.env.PATH,
+      HOME: ctx.env.HOME,
+      TMPDIR: ctx.env.TMPDIR,
+      USER: userInfo().username,
+      OBSERVATORY_PG_PORT: String(port),
+      LIVE_TEST_EXISTING_POSTGRES_ONLY: "1",
+      MARKETING_TEST_USE_EXISTING_PG: "1",
+      REQUIRE_PG: "1",
+      [MARKETING_OBJECTION_OUTPUT]: wirePath,
+    });
+    const report = existsSync(reportPath) ? decodeVitestReport(readFileSync(reportPath, "utf8")) : Option.none();
+    const test = Option.isSome(report)
+      ? report.value.testResults.find(file => file.name === join(realpathSync(ctx.cwd), testFile))
+      : undefined;
+    const digest = existsSync(wirePath) ? readFileSync(wirePath, "utf8") : "";
+    const passed = proc.exitCode === 0 && /^[a-f0-9]{64}$/.test(digest) &&
+      test?.assertionResults.some(result => result.title === MARKETING_OBJECTION_TEST_NAME && result.status === "passed");
+    return {
+      status: passed ? "manual_pending" : "failed",
+      summary: passed
+        ? "The named Marketing HTTP and PostgreSQL test passed. Record the reviewed live evidence separately."
+        : `The named Marketing objection test or its request digest did not pass (exit ${proc.exitCode}). ${failureExcerpt(proc.stderr, proc.stdout)}`.trim(),
+      command: proc.commandLine,
+      exitCode: proc.exitCode,
+      checklist: ctx.caseDef.checklist,
+      details: passed ? { verifiedTest: MARKETING_OBJECTION_TEST_NAME, fixtureWireSha256: digest } : undefined,
+    };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+};
+
 const marketingCacheAcceptance: ProbeHandler = async ctx => {
   const port = localPostgresPort(ctx.env);
   if (port === undefined || !await checkTcpPort("127.0.0.1", port)) {
@@ -2419,6 +2467,7 @@ export const PROBE_REGISTRY: Record<ProbeKey, ProbeHandler> = {
   day_of_coordination_probe: dayOfCoordinationProbe,
   marketing_live_probe: marketingLiveProbe,
   marketing_discovery_acceptance: marketingDiscoveryAcceptance,
+  marketing_objection_acceptance: marketingObjectionAcceptance,
   marketing_cache_acceptance: marketingCacheAcceptance,
   marketing_personas_live: marketingPersonasLiveProbe,
   marketing_budget_acceptance: marketingBudgetAcceptance,

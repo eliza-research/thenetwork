@@ -53,6 +53,7 @@ import {
   manifestSummary,
 } from "./manifest.ts";
 import { MARKETING_BUDGET_CHECKS, verifiedMarketingBudgetChecks } from "./marketing-budget-receipt.ts";
+import { MARKETING_OBJECTION_CASE_ID, MARKETING_OBJECTION_LIVE_EVIDENCE, MARKETING_OBJECTION_TEST_NAME } from "./marketing-objection-receipt.ts";
 import { isEnvRequirementSatisfied, runPreflight } from "./preflight.ts";
 import { SIGNED_VENUE_LIMIT_TEST } from "./signed-venue-receipt.ts";
 import { PROXY_ROTATION_CASE_ID, PROXY_ROTATION_TEST } from "./proxy-rotation-receipt.ts";
@@ -458,6 +459,50 @@ describe("LT-MKT-21 bandit and lockdown qualification", () => {
     expect(absent.cases[0]).toMatchObject({ classification: "blocked", reasons: [expect.stringContaining("loopback PostgreSQL")] });
     const available = await runPreflight([def], { env: {}, postgresReachableOverride: true });
     expect(available.cases[0]).toMatchObject({ classification: "ready", missingEnv: [], estimatedMaxUsd: 0 });
+  });
+});
+
+describe("LT-MKT-03 Marketing objection qualification", () => {
+  it("reopens generic passes and requires a current named receipt paired with reviewed live evidence", () => {
+    const caseDef = getCaseById(MARKETING_OBJECTION_CASE_ID)!;
+    const dir = makeTempDir();
+    const state = createEmptyState();
+    const recordedAt = new Date("2026-12-03T00:00:00Z");
+    const id = caseDef.id;
+    const notes = MARKETING_OBJECTION_LIVE_EVIDENCE;
+    const digest = "1f96d077f0a8f42a4303af0a43d3d3e2cdff22100510dc2ddb8df338c615687a";
+    expect(caseDef.phase).toBe(3);
+    recordCaseResult(state, { ...caseDef, phase: 1, probeKey: "marketing_live_probe" }, {
+      status: "passed", memoizedFromCaseId: "LT-MKT-02",
+    }, recordedAt);
+    expect(effectiveCheckpointStatus(state.cases[id])).toBe("pending");
+    expect(() => markManualCase(state, caseDef, "pass", notes)).toThrow("matching reviewed live evidence");
+
+    const saveReceipt = (fixtureWireSha256: string) => {
+      const log: CaseLog = {
+        id, suite: caseDef.suite, mode: caseDef.mode, phase: caseDef.phase, probeKey: caseDef.probeKey,
+        status: "manual_pending", startedAt: recordedAt.toISOString(), finishedAt: recordedAt.toISOString(), durationMs: 0,
+        summary: "Local fixture passed", exitCode: 0, details: { verifiedTest: MARKETING_OBJECTION_TEST_NAME, fixtureWireSha256 },
+        safety: { allowlistChecks: 0, canaryLeaks: 0, minorContacts: 0, liveSendBlocked: 0 },
+      };
+      const logFile = writeCaseLog(dir, log, caseLogRunId(id, state.runId));
+      recordCaseResult(state, caseDef, { status: "manual_pending", logFile }, recordedAt);
+      return logFile;
+    };
+    saveReceipt("0".repeat(64));
+    expect(() => markManualCase(state, caseDef, "pass", notes)).toThrow("matching reviewed live evidence");
+    const logFile = saveReceipt(digest);
+    expect(effectiveCheckpointStatus(state.cases[id])).toBe("manual_pending");
+    expect(() => markManualCase(state, caseDef, "pass", "Model passed locally")).toThrow("matching reviewed live evidence");
+    expect(markManualCase(state, caseDef, "pass", notes).status).toBe("manual_passed");
+    expect(effectiveCheckpointStatus(state.cases[id])).toBe("manual_passed");
+
+    const otherRun = writeCaseLog(dir, readCaseLog(logFile)!, "another-run");
+    writeFileSync(logFile, "{");
+    expect(effectiveCheckpointStatus(state.cases[id])).toBe("pending");
+    resetStateCases(state, id, dir);
+    expect(existsSync(logFile)).toBe(false);
+    expect(existsSync(otherRun)).toBe(true);
   });
 });
 
