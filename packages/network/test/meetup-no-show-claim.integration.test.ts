@@ -18,6 +18,9 @@ const waitingNotice = /^Still haven't heard back from the others\./;
 test.skipIf(!pgAvailable).each([
   { name: "normal escalation timing", retryAt: null, checkIn: false, sentOnRetry: false },
   { name: "app leave forgets recorded cue", retryAt: null, checkIn: false, sentOnRetry: false, leaveAfterArrival: true },
+  { name: "STOP leaves nobody waiting", retryAt: null, checkIn: false, sentOnRetry: false, stop: { at: 2, otherArrivalAt: 10, waitingFrom: 10 } },
+  { name: "STOP leaves someone waiting", retryAt: null, checkIn: false, sentOnRetry: false, stop: { at: 2, otherArrivalAt: 1, waitingFrom: 0 } },
+  { name: "STOP keeps prior notices one-shot", retryAt: null, checkIn: false, sentOnRetry: false, stop: { at: 19, otherArrivalAt: 20, waitingFrom: 20 } },
   { name: "partner remains absent at in-window retry", retryAt: 24, checkIn: false, sentOnRetry: true },
   { name: "partner checked in before retry", retryAt: 24, checkIn: true, sentOnRetry: false },
   { name: "arrival window ended before retry", retryAt: 46, checkIn: false, sentOnRetry: false },
@@ -28,9 +31,10 @@ test.skipIf(!pgAvailable).each([
   const app = APPS.friends;
   const runtimeId = "friends:nyc";
   const secret = "synthetic-signed-no-show-fixture-2026";
-  const phones = scenario.leaveAfterArrival
-    ? ["+12125550971", "+12125550972", "+12125550973", "+12125550974"]
-    : ["+12125550971", "+12125550972"];
+  const firstPhone = "+12125550971", secondPhone = "+12125550972";
+  const phones = scenario.leaveAfterArrival || scenario.stop
+    ? [firstPhone, secondPhone, "+12125550973", "+12125550974"]
+    : [firstPhone, secondPhone];
   const attemptedPings: SendRequest[] = [];
   const delivered: SendRequest[] = [];
   const adapter = new BlooioAdapter({
@@ -82,7 +86,7 @@ test.skipIf(!pgAvailable).each([
     fixture.clock.set(clock.now());
     fixture.verify(...ids);
     await fixture.onboard(...ids);
-    const bookedPair = ids.slice(0, 2);
+    const bookedPair = scenario.leaveAfterArrival ? ids.slice(0, 2) : ids;
     const oppId = fixture.propose(bookedPair);
     await fixture.answerProbes(bookedPair);
     const otherPair = ids.slice(2);
@@ -114,21 +118,22 @@ test.skipIf(!pgAvailable).each([
     const waiting = () => delivered.filter(call => waitingNotice.test(call.text)).map(call => call.to);
     const absence = async () => (await rt.pg.load())?.members.find(member => member.id === ids[1]);
     clock.set(START);
-    await text("arrival-a", phones[0]!, scenario.leaveAfterArrival ? "I just arrived wearing a blue jacket." : "I just arrived.");
-    const arrived = (await rt.pg.load())?.meetups?.meetups.find(m => m.meetupId === oppId);
+    await text("arrival-a", firstPhone, scenario.leaveAfterArrival ? "I just arrived wearing a blue jacket." : "I just arrived.");
+    const readMeetup = async () => (await rt.pg.load())?.meetups?.meetups.find(m => m.meetupId === oppId);
+    const arrived = await readMeetup();
     expect(arrived?.arrivedIds).toEqual([ids[0]]);
 
     if (scenario.leaveAfterArrival) {
-      const person = await service.accounts.personFor(phones[0]!);
+      const person = await service.accounts.personFor(firstPhone);
       if (!person) throw new Error("Fixture member has no verified phone owner");
-      const otherMembership = await service.accounts.join(APPS.peon, { e164: phones[0]!, personId: person.id },
+      const otherMembership = await service.accounts.join(APPS.peon, { e164: firstPhone, personId: person.id },
         { firstName: "Ari", age: 30, consent: { sms: true, wording: APPS.peon.consent.text } });
       if (!otherMembership.ok || !arrived) throw new Error("Fixture memberships or recorded arrival are missing");
       expect(arrived.updates).toEqual([expect.objectContaining({ memberId: ids[0], safeOutfitCue: "blue jacket" })]);
 
-      await text("app-leave-a", phones[0]!, "leave friends.help");
-      expect(await service.accounts.optedIn("friends", phones[0]!)).toBe(false);
-      expect(await service.accounts.optedIn("peon", phones[0]!)).toBe(true);
+      await text("app-leave-a", firstPhone, "leave friends.help");
+      expect(await service.accounts.optedIn("friends", firstPhone)).toBe(false);
+      expect(await service.accounts.optedIn("peon", firstPhone)).toBe(true);
       expect(await service.people.getMembership(person.id, "friends")).toMatchObject({ memberId: ids[0], state: "removed" });
       expect(await service.people.getMembership(person.id, "peon")).toMatchObject({ memberId: otherMembership.membership.memberId, state: "active" });
       const afterLeave = await rt.pg.load();
@@ -145,18 +150,68 @@ test.skipIf(!pgAvailable).each([
       return;
     }
 
+    if (scenario.stop) {
+      const { at, otherArrivalAt, waitingFrom } = scenario.stop;
+      const arriveSecond = async () => {
+        clock.set(START + otherArrivalAt * MINUTE);
+        await text("arrival-b", secondPhone, "I just arrived.");
+      };
+      const anotherWaiting = otherArrivalAt < at;
+      if (anotherWaiting) await arriveSecond();
+      const pingRecipients = () => attemptedPings.map(call => call.to).sort();
+      const priorEscalation = at > 18;
+      const priorPings = priorEscalation ? phones.slice(1) : [];
+      const priorWaiting = priorEscalation ? [firstPhone] : [];
+      if (priorEscalation) {
+        await tick(12);
+        expect(pingRecipients()).toEqual(priorPings);
+        await tick(18);
+        expect(waiting()).toEqual(priorWaiting);
+      }
+
+      clock.set(START + at * MINUTE);
+      await text("stop-a", firstPhone, "STOP");
+      expect(await service.accounts.optedIn("friends", firstPhone)).toBe(false);
+      expect((await rt.pg.load())?.opps.find(o => o.id === oppId)?.stage).toBe("scheduled");
+      expect(await readMeetup()).toMatchObject({ confirmed: ids.slice(1), arrivedIds: anotherWaiting ? [ids[1]] : [] });
+      for (const [index, phone] of phones.slice(2).entries()) await text(`recent-reply-${index}`, phone, "Okay.");
+
+      if (!anotherWaiting) await arriveSecond();
+      if (!anotherWaiting && !priorEscalation) {
+        await tick(12);
+        const earlyPings = pingRecipients();
+        await tick(18);
+        expect({ pings: earlyPings, waiting: waiting() }).toEqual({ pings: [], waiting: [] });
+      }
+
+      const expectedPings = priorEscalation ? priorPings : phones.slice(2);
+      const expectedWaiting = priorEscalation ? priorWaiting : [secondPhone];
+      await tick(waitingFrom + 11);
+      expect(pingRecipients()).toEqual(priorPings);
+      await tick(waitingFrom + 12);
+      expect(pingRecipients()).toEqual(expectedPings);
+      await tick(waitingFrom + 17);
+      expect(waiting()).toEqual(priorWaiting);
+      await tick(waitingFrom + 18);
+      expect(waiting()).toEqual(expectedWaiting);
+      await tick(waitingFrom + 19);
+      expect(waiting()).toEqual(expectedWaiting);
+      expect(pingRecipients()).toEqual(expectedPings);
+      return;
+    }
+
     await tick(11);
     expect(await pings()).toEqual([]);
     await tick(12);
     const [ping] = await pings();
     expect(ping).toMatchObject({ member_id: ids[1], status: scenario.retryAt === null ? "sent" : "retry_scheduled" });
-    expect(attemptedPings.map(call => call.to)).toEqual([phones[1]]);
+    expect(attemptedPings.map(call => call.to)).toEqual([secondPhone]);
 
     if (scenario.retryAt === null) {
       await tick(17);
       expect(waiting()).toEqual([]);
       await tick(18);
-      expect(waiting()).toEqual([phones[0]]);
+      expect(waiting()).toEqual([firstPhone]);
       await tick(45);
       expect((await absence())?.provisionalNoShow).toBeFalsy();
       await tick(46);
@@ -164,11 +219,11 @@ test.skipIf(!pgAvailable).each([
       await tick(47);
       expect(await absence()).toMatchObject({ provisionalNoShow: true, strikes: 2 });
       expect(attemptedPings).toHaveLength(1);
-      expect(waiting()).toEqual([phones[0]]);
+      expect(waiting()).toEqual([firstPhone]);
     } else {
       if (scenario.checkIn) {
         clock.set(START + 14 * MINUTE);
-        await text("arrival-b", phones[1]!, "I just arrived.");
+        await text("arrival-b", secondPhone, "I just arrived.");
         expect((await rt.pg.load())?.meetups?.meetups.find(m => m.meetupId === oppId)?.checkedInIds).toEqual(ids);
         await tick(18);
         expect(waiting()).toEqual([]);
@@ -177,7 +232,7 @@ test.skipIf(!pgAvailable).each([
       await rt.deliver();
       expect(await adapter.queue.statusOf(ping!.id)).toBe(scenario.sentOnRetry ? "sent" : "suppressed_ineligible");
       expect(attemptedPings).toHaveLength(scenario.sentOnRetry ? 2 : 1);
-      expect(delivered.filter(call => call.text === latePing).map(call => call.to)).toEqual(scenario.sentOnRetry ? [phones[1]] : []);
+      expect(delivered.filter(call => call.text === latePing).map(call => call.to)).toEqual(scenario.sentOnRetry ? [secondPhone] : []);
     }
   } finally {
     await http?.stop(true);
