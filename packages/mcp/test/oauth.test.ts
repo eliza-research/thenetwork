@@ -720,6 +720,33 @@ describe("Client ID Metadata Documents", () => {
     const off = setup();
     expect((await browserFlow(off, PEON, CID, PHONE_A)).location).toBeNull();
   });
+
+  test("rejects password-only userinfo before fetch and caps streamed CIMD response bodies", async () => {
+    const seen: string[] = [];
+    const envPw = setup({ cimdFetch: fakeFetch(doc, seen) });
+    const pwFlow = await browserFlow(envPw, PEON, "https://:secret@client.example/oauth/client.json", PHONE_A);
+    expect(pwFlow.location).toBeNull();
+    expect(seen).toHaveLength(0);
+
+    let chunksRead = 0;
+    const oversizedFetch = (async () => {
+      const stream = new ReadableStream(
+        {
+          pull(controller) {
+            chunksRead += 1;
+            if (chunksRead <= 20) controller.enqueue(new Uint8Array(1024));
+            else controller.close();
+          },
+        },
+        { highWaterMark: 0 },
+      );
+      return new Response(stream, { headers: { "content-length": "20480" } });
+    }) as unknown as typeof fetch;
+    const envCap = setup({ cimdFetch: oversizedFetch });
+    const capFlow = await browserFlow(envCap, PEON, CID, PHONE_A);
+    expect(capFlow.location).toBeNull();
+    expect(chunksRead).toBe(0);
+  });
 });
 
 describe("a grant made before the number had a person (audit: null-person grant)", () => {

@@ -442,12 +442,12 @@ export function createMcpHandler(o: McpHandlerOptions): McpHandler {
     let u: URL;
     try { u = new URL(id); } catch { return undefined; }
     // No IP literals, no loopback, a path is required (draft-ietf-oauth-client-id-metadata-document 3).
-    if (u.protocol !== "https:" || u.pathname === "/" || u.hash || u.username || /^[\d.]+$|^\[/.test(u.hostname) || isLoopbackHost(u.hostname)) return undefined;
+    if (u.protocol !== "https:" || u.pathname === "/" || u.hash || u.username || u.password || /^[\d.]+$|^\[/.test(u.hostname) || isLoopbackHost(u.hostname)) return undefined;
     let doc: Record<string, unknown> | undefined;
     try {
       const res = await o.cimdFetch!(id, { redirect: "error", headers: { accept: "application/json" }, signal: AbortSignal.timeout(5_000) });
-      const text = res.ok ? await res.text() : "";
-      if (text.length <= 5_120) doc = JSON.parse(text);
+      const text = res.ok ? await readCappedText(res, 5_120) : "";
+      if (text && text !== "too_large") doc = JSON.parse(text);
     } catch { return undefined; }
     if (!doc || doc.client_id !== id) return undefined;
     const uris = Array.isArray(doc.redirect_uris) ? doc.redirect_uris : [];
