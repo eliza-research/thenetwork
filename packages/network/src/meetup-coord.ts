@@ -24,13 +24,14 @@ import {
 import { meetupPhase } from "../../core/src/generated/meetupCoordination.ts";
 import { RELAY_RULES } from "../../engine/src/relay.ts";
 import { appearanceLeak } from "../../engine/src/packs/slop/appearance.ts";
-import { whenPhrase } from "./copy.ts";
+import { copy, whenPhrase } from "./copy.ts";
 import { tzForCity } from "./outreach.ts";
 import type { VenueManager } from "./venue-manager.ts";
 
 const PRE_BRIEF_WIDE_START_MIN = -90;
 const LATE_NOTICE_EARLY_START_MIN = -60;
 
+export const arrivalDigestPrefix = "Arrival update: ";
 export const noShowPingDeliveryPrefix = "meetup-no-show:";
 export const noShowPingText = "Quick check: are you still able to make it? Let me know so I can update everyone.";
 
@@ -87,10 +88,10 @@ export interface MeetupCoordHost {
   send(
     to: MemberId,
     body: string,
-    meta: {
-      meetupId: string;
-      kind: "pre_brief" | "arrival_relay" | "arrival_ack" | "backup_pivot" | "no_show_ping" | "waiting_notice";
-    },
+    meta: { meetupId: string } & (
+      | { kind: "arrival_relay"; digest?: true }
+      | { kind: "pre_brief" | "arrival_ack" | "backup_pivot" | "no_show_ping" | "waiting_notice" }
+    ),
   ): "sent" | "deferred" | "refused" | void;
 }
 
@@ -837,31 +838,27 @@ export class MeetupCoordinator {
         const flushed = this.flushGroupDigest(meetup, nowMs);
         const held = (meetup.heldDigest ?? []).some(h => h.updates.includes(update));
         if (!sender.optedOut && (flushed.length > 0 || held)) {
-          const ack = held ? "Got it — I'll pass that along to the group shortly." : "Got it — I've updated the group.";
-          this.host.send(senderId, ack, { meetupId: meetup.meetupId, kind: "arrival_ack" });
+          this.host.send(senderId, copy.arrivalUpdateQueued, { meetupId: meetup.meetupId, kind: "arrival_ack" });
         }
         return { handled: true, meetupId: meetup.meetupId, phase, state: parsed.state, relayedTo: flushed, ...(held ? { queuedDigest: true } : {}) };
       }
       if (!sender.optedOut) {
-        this.host.send(senderId, "Got it — I'll pass that along to the group shortly.", { meetupId: meetup.meetupId, kind: "arrival_ack" });
+        this.host.send(senderId, copy.arrivalUpdateQueued, { meetupId: meetup.meetupId, kind: "arrival_ack" });
       }
       return { handled: true, meetupId: meetup.meetupId, phase, state: parsed.state, relayedTo: [], queuedDigest: true };
     }
 
+    const relayedTo: MemberId[] = [];
+    let deferred = false;
     for (const recipientId of allowedRecipients) {
-      this.host.send(recipientId, rendered, { meetupId: meetup.meetupId, kind: "arrival_relay" });
+      const result = this.host.send(recipientId, rendered, { meetupId: meetup.meetupId, kind: "arrival_relay" });
+      if (result === "deferred") deferred = true;
+      else if (result !== "refused") relayedTo.push(recipientId);
     }
-    if (!sender.optedOut && !locatingAfterPartialMet) {
-      const ack = parsed.state === "late"
-        ? "Got it — I let them know you're running late."
-        : parsed.state === "arrived" || parsed.state === "seated"
-          ? "Got it — I let them know you're there."
-          : parsed.state === "cannot_find"
-            ? "Got it — I let them know you're looking for them."
-            : "Got it — I've passed that along.";
-      this.host.send(senderId, ack, { meetupId: meetup.meetupId, kind: "arrival_ack" });
+    if (!sender.optedOut && !locatingAfterPartialMet && (relayedTo.length || deferred)) {
+      this.host.send(senderId, copy.arrivalUpdateQueued, { meetupId: meetup.meetupId, kind: "arrival_ack" });
     }
-    return { handled: true, meetupId: meetup.meetupId, phase, state: parsed.state, relayedTo: allowedRecipients };
+    return { handled: true, meetupId: meetup.meetupId, phase, state: parsed.state, relayedTo };
   }
 
   private flushGroupDigest(meetup: MeetupCoordRecord, nowMs: number): MemberId[] {
@@ -906,9 +903,9 @@ export class MeetupCoordinator {
         if (ok) lines.push(line);
       }
       if (lines.length > 0) {
-        const digest = `Arrival update: ${lines.join(" ")}`;
-        const result = this.host.send(recipientId, digest, { meetupId: meetup.meetupId, kind: "arrival_relay" });
-        if (result === "refused") meetup.heldDigest.push({ memberId: recipientId, updates: batch });
+        const digest = `${arrivalDigestPrefix}${lines.join(" ")}`;
+        const result = this.host.send(recipientId, digest, { meetupId: meetup.meetupId, kind: "arrival_relay", digest: true });
+        if (result === "refused" || result === "deferred") meetup.heldDigest.push({ memberId: recipientId, updates: batch });
         else sentTo.push(recipientId);
       }
     }

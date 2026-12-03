@@ -171,6 +171,9 @@ test.skipIf(!pgAvailable).each([
   { size: 2, finish: "onsite-panic" },
   { size: 2, finish: "onsite-panic-unreceipted" },
   { size: 2, finish: "onsite-stale" },
+  { size: 3, finish: "onsite-looking" },
+  { size: 3, finish: "onsite-digest-ack" },
+  { size: 3, finish: "onsite-digest-retry" },
   { size: 4, finish: "group-met-partial" },
   { size: 4, finish: "group-met-roster" },
   { size: 4, finish: "group-met-reciprocal" },
@@ -229,7 +232,7 @@ test.skipIf(!pgAvailable).each([
     const meetingAt = opp.meetingAt!;
     expect(opp).toMatchObject({ stage: "scheduled", bookedTold: expect.arrayContaining(ids) });
     const rt = service.runtimes.get("friends:nyc")!;
-    clock.set(meetingAt - MINUTE);
+    clock.set(meetingAt - (finish === "onsite-looking" || finish.startsWith("onsite-digest") ? 21 : 1) * MINUTE);
     for (const phone of phones) await adapter.engaged(phone);
     await sql`update network.members set prefs=prefs || ${{ quietHours: [0, 0] }}::jsonb where app_id=${app.id}`;
     const bookingNotice = (index: number, bookedId = oppId) => {
@@ -369,6 +372,102 @@ test.skipIf(!pgAvailable).each([
       await rt.unitOfWork(net => {
         net.importState({ ...net.exportState(), meetups: state.meetups });
       });
+      if (finish === "onsite-looking") {
+        clock.set(meetingAt - 20 * MINUTE);
+        for (const [index, phone] of phones.entries()) {
+          const engagement = await turnAt(`synthetic-looking-engaged-${index}`, "Thanks!", phone);
+          expect(engagement.status).toBe(200);
+          await engagement.body?.cancel();
+        }
+        const messages = [
+          "I can’t find you. I'm near the front entrance.",
+          "I can't find you. I'm by the counter.",
+          "I can't find you. I'm outside by the window.",
+          "I can't find you. I'm near the lobby.",
+        ];
+        const lookForGroup = async (index: number, text: string) => {
+          const firstCall = calls.length;
+          const reply = await turnAt(`synthetic-looking-${index}`, text, phones[0]!);
+          expect(reply.status).toBe(200);
+          const body: { outcome: string; replies: string[] } = await reply.json();
+          await rt.deliver();
+          const notices = calls.slice(firstCall).filter(call => call.text.includes("is looking for you"));
+          return { outcome: body.outcome, replies: body.replies, notices };
+        };
+        const receipts = [];
+        for (const [index, text] of messages.entries()) {
+          clock.set(meetingAt + (-20 + 11 * index) * MINUTE);
+          receipts.push(await lookForGroup(index, text));
+        }
+        expect(receipts[0]?.notices.map(call => call.to).sort()).toEqual(phones.slice(1).sort());
+        expect(receipts[0]?.replies).toEqual([copy.arrivalUpdateQueued]);
+        const refused = receipts.at(-1)!;
+        expect(refused.outcome).toBe("handled");
+        expect(refused.notices).toEqual([]);
+        expect(refused.replies).toEqual([]);
+        expect(await sql`select id from network.messages where app_id=${app.id} and opportunity_id=${oppId}
+          and direction='outbound' and type='relay' and body like '%near the lobby%'`).toEqual([]);
+
+        clock.set(meetingAt + 24 * MINUTE);
+        const peerEngaged = await turnAt("synthetic-looking-one-peer-engaged", "Thanks!", phones[1]!);
+        expect(peerEngaged.status).toBe(200);
+        await peerEngaged.body?.cancel();
+        const mixed = await lookForGroup(messages.length, "I can't find you. I'm by the bench.");
+        expect({ outcome: mixed.outcome, replies: mixed.replies, recipients: mixed.notices.map(call => call.to) }).toEqual({
+          outcome: "handled", replies: [copy.arrivalUpdateQueued], recipients: [phones[1]],
+        });
+        return;
+      }
+      if (finish.startsWith("onsite-digest")) {
+        const start = meetingAt - 20 * MINUTE;
+        clock.set(start);
+        for (const [index, phone] of phones.entries()) {
+          const engagement = await turnAt(`synthetic-digest-engaged-${index}`, "Thanks!", phone);
+          expect(engagement.status).toBe(200);
+          await engagement.body?.cancel();
+        }
+        await sql`update network.members set prefs=prefs || ${{ quietHours: [0, 23] }}::jsonb
+          where app_id=${app.id} and id in ${sql(recipients)}`;
+        const mark = calls.length;
+        const digests = () => calls.slice(mark).filter(call => call.text.startsWith("Arrival update:"));
+        const cues = ["near the front entrance", "by the counter", "by the window", "near the lobby", "by the fountain"];
+        const replies = [];
+        for (const [index, cue] of cues.entries()) {
+          clock.set(start + 75_000 * index);
+          const reply = await turnAt(`synthetic-digest-cue-${index}`, `I'm here ${cue}.`, phones[0]!);
+          expect(reply.status).toBe(200);
+          const body: { outcome: string; replies: string[] } = await reply.json();
+          expect(body.outcome).toBe("handled");
+          replies.push(body.replies);
+        }
+        expect(digests()).toEqual([]);
+        if (finish === "onsite-digest-ack") {
+          expect(replies[0]).toEqual([copy.arrivalUpdateQueued]);
+          expect(replies.slice(1).flat()).toEqual([]);
+          return;
+        }
+
+        const pending = await rt.pg.load();
+        await sql`update network.members set prefs=prefs || ${{ quietHours: [0, 0] }}::jsonb
+          where app_id=${app.id} and id in ${sql(recipients)}`;
+        clock.advance(75_000);
+        await rt.tick();
+        const cueCounts = () => phones.slice(1).map(phone =>
+          cues.map(cue => digests().filter(call => call.to === phone && call.text.includes(cue)).length));
+        const allOnce = recipients.map(() => cues.map(() => 1));
+        expect(cueCounts()).toEqual(allOnce);
+        clock.advance(75_000);
+        await rt.tick();
+        expect(cueCounts()).toEqual(allOnce);
+
+        const meetup = pending?.meetups?.meetups.find(item => item.meetupId === oppId);
+        expect(meetup?.pendingDigest).toEqual([]);
+        expect(meetup?.heldDigest).toEqual(recipients.map(memberId => ({ memberId, updates: expect.arrayContaining(
+          cues.map(spotLandmark => expect.objectContaining({ memberId: from, spotLandmark })),
+        ) })));
+        expect(pending?.deferred.filter(message => message.body.startsWith("Arrival update:") && message.meta.proposalId === oppId)).toEqual([]);
+        return;
+      }
       const onset = meetingAt + 35 * MINUTE;
       clock.set(finish === "onsite-stale" ? meetingAt + 46 * MINUTE : onset);
       if ("firstPerson" in scenario && scenario.firstPerson) {
@@ -557,6 +656,30 @@ test("a group arrival digest refused by the conversation streak cap reaches the 
   expect(digestsTo(world, mark, "a")).toHaveLength(1);
 });
 
+test("a saved quiet-hours digest remains pending under the recipient's pacing cap", async () => {
+  const { world, oppId, meetingAt } = await booked();
+  world.clock.set(meetingAt - 10 * MINUTE);
+  const saved = world.net.exportState();
+  const meetup = saved.meetups?.meetups.find(item => item.meetupId === oppId);
+  const recipient = saved.members.find(member => member.id === "b");
+  if (!meetup || !recipient) throw new Error("Expected a persisted group booking and recipient");
+  recipient.outbound = 4;
+  const body = "Arrival update: Ana just arrived (near the front entrance).";
+  saved.deferred.push({ memberId: "b", body, kind: "relay", timing: "logistics", meta: { type: "relay", proposalId: oppId },
+    o: { about: ["a", "c"], hook: { t: "arrival_relay", oppId, venueId: meetup.activeVenueId } } });
+  world.net.importState(saved);
+  const mark = world.mark();
+  await world.net.tick(world.clock.now());
+  expect(digestsTo(world, mark, "b")).toEqual([]);
+  expect(world.net.exportState().deferred.filter(message => message.body === body)).toHaveLength(1);
+
+  await world.say("b", "Thanks!");
+  world.clock.advance(75_000);
+  await world.net.tick(world.clock.now());
+  expect(digestsTo(world, mark, "b").map(message => message.body)).toEqual([body]);
+  expect(world.net.exportState().deferred.filter(message => message.body === body)).toEqual([]);
+});
+
 test("the sender is not told the group was updated when the streak cap refused the digest", async () => {
   const { world, meetingAt } = await fourAfterReminder();
   await world.say("b", "I'm here");
@@ -566,7 +689,7 @@ test("the sender is not told the group was updated when the streak cap refused t
   await world.say("c", "just arrived");
   const acks = world.sent.slice(mark).filter(message => message.to === "c").map(message => message.body);
   expect(acks).not.toContain("Got it — I've updated the group.");
-  expect(acks).toContain("Got it — I'll pass that along to the group shortly.");
+  expect(acks).toContain(copy.arrivalUpdateQueued);
   expect(digestsTo(world, mark, "b")).toHaveLength(1);
   expect(digestsTo(world, mark, "a")).toHaveLength(0);
 });

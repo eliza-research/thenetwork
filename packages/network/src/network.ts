@@ -182,7 +182,7 @@ import { lowestAge } from "../../platform/src/age.ts";
 import { allNeighborhoods, findCityNeighborhood, meetingSpot, nearbyVenues, NEIGHBORHOOD, NEIGHBORHOODS, neighborhood, travelMinutes, travelMinutesInCity, VENUES, venuesForCity, type Venue } from "./geo.ts";
 import { isPanicHaltedState, RelayDesk, withdrawsSwap, type RelayAsk, type RelayCallOptions, type RelayHost, type RelayMatch, type RelayMember, type RelayOutcome, type RelayState } from "./relay.ts";
 import { VenueManager, type ExternalVenueProvider, type VenueManagerState } from "./venue-manager.ts";
-import { evaluateMeetupPhase, MeetupCoordinator, noShowPingDeliveryKey, type MeetupCoordHost, type MeetupCoordState } from "./meetup-coord.ts";
+import { arrivalDigestPrefix, evaluateMeetupPhase, MeetupCoordinator, noShowPingDeliveryKey, type MeetupCoordHost, type MeetupCoordState } from "./meetup-coord.ts";
 import { parseRelayRequest, type RelayRecord } from "../../engine/src/relay.ts";
 import { APPEARANCE_PREFIX, appearanceLeak } from "../../engine/src/packs/slop/appearance.ts";
 import { datingFactsOf, datingStatementOf, type DatingFacts } from "../../engine/src/packs/slop/profile.ts";
@@ -1636,7 +1636,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       });
       if (result !== "refused") queued = true;
     }
-    if (queued) this.send(member, "I’ll pass along a short update where I can.", { type: "confirmation" }, "reply");
+    if (queued) this.send(member, this.copy.arrivalUpdateQueued, { type: "confirmation" }, "reply");
     this.meetups.recordLateCheckIn(opp.id, member.id, now);
     return true;
   }
@@ -8884,7 +8884,14 @@ export class ConsentNetwork implements NetworkUnderTest {
       if (valid && !valid()) continue;
       const deferredOpp = d.meta.proposalId ? this.opps.get(d.meta.proposalId) : undefined;
       if (closedOpportunityRowStale(deferredOpp?.stage === "closed", d.kind === "cancellation")) continue;
-      if (!this.timingOk(m, d.timing ?? "logistics", now) || ((d.o.hook?.t === "drop_notice" || d.o.hook?.t === "meetup_pivot") && !this.streakOpen(m, d.kind, d.timing ?? "logistics")) || (d.o.hook?.t === "crew_offer" && (m.awaiting?.kind === "probe" || m.awaiting?.kind === "booked"))) { this.deferred.push(d); continue; }
+      const timing = d.timing ?? "logistics";
+      const waitForReply = d.o.hook?.t === "drop_notice" || d.o.hook?.t === "meetup_pivot"
+        || (d.o.hook?.t === "arrival_relay" && d.body.startsWith(arrivalDigestPrefix));
+      if (!this.timingOk(m, timing, now) || (waitForReply && !this.streakOpen(m, d.kind, timing))
+        || (d.o.hook?.t === "crew_offer" && (m.awaiting?.kind === "probe" || m.awaiting?.kind === "booked"))) {
+        this.deferred.push(d);
+        continue;
+      }
       // spec/meetingReschedule.md, "A named booking notice still needs every recorded seat"
       const booking = d.o.hook?.t === "reveal" ? this.opps.get(d.o.hook.oppId) : undefined;
       const roster = d.meta.participants;
@@ -12013,7 +12020,7 @@ export class ConsentNetwork implements NetworkUnderTest {
         const meetup = this.meetups.getMeetup(opts.meetupId);
         const sent = this.send(m, body, { type: msgType, proposalId: opts.meetupId }, sendKind, {
           about,
-          noDefer: opts.kind === "pre_brief" || opts.kind === "no_show_ping",
+          noDefer: opts.kind === "arrival_relay" ? opts.digest : opts.kind === "pre_brief" || opts.kind === "no_show_ping",
           ...(opts.kind === "no_show_ping" ? { key: noShowPingDeliveryKey(opts.meetupId, to, opp?.scheduleRevision) } : {}),
           ...(opts.kind === "backup_pivot" ? { hook: { t: "meetup_pivot" as const, oppId: opts.meetupId, venueId: meetup?.activeVenueId ?? "" } } : {}),
           ...(opts.kind === "waiting_notice" ? { hook: { t: "waiting_notice" as const, oppId: opts.meetupId } } : {}),
