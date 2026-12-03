@@ -530,6 +530,26 @@ describe.skipIf(!pgAvailable)("5-city venues, sufficiency cutoff, open checks, f
     }
   }, T);
 
+  test("ranked NYC tearooms use the operators' opening hours (spec/venueSelection.md)", async () => {
+    await seedCuratedVenues(sql);
+    const venues = await listActiveVenues(sql, "nyc");
+    const members = [adultPrefs({ memberId: "tea-a" }), adultPrefs({ memberId: "tea-b" })];
+    const times = [
+      { id: "nyc-te-company-wv", at: "2026-12-07T14:00:00-05:00", ranked: false },
+      { id: "nyc-te-company-wv", at: "2026-12-10T18:15:00-05:00", ranked: false },
+      { id: "nyc-te-company-wv", at: "2026-12-10T15:00:00-05:00", ranked: true },
+      { id: "nyc-te-company-wv", at: "2026-12-12T11:15:00-05:00", ranked: true },
+      { id: "nyc-cha-an-ev", at: "2026-12-08T14:00:00-05:00", ranked: false },
+      { id: "nyc-cha-an-ev", at: "2026-12-10T15:00:00-05:00", ranked: true },
+    ];
+    for (const { id, at, ranked } of times) {
+      const startMs = Date.parse(at);
+      const request = { city: "nyc", members, memberAreas: [], startMs, mode: "date", app: "slop" } satisfies VenueRankRequest;
+      const candidates = rankVenuesForMatch(venues, request, startMs - HOUR);
+      expect.soft(candidates.some(candidate => candidate.venue.id === id), `${id} at ${at}`).toBe(ranked);
+    }
+  }, T);
+
   test("sufficiency cutoff: >= 10 local matches makes ZERO external calls; < 10 discovers, caches & grows local catalog", async () => {
     await seedCuratedVenues(sql);
     const nowMs = WED_14_SF;
