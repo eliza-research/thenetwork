@@ -1186,6 +1186,340 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
     TEST_TIMEOUT,
   );
 
+  test("LT-MKT-22 reserves the last warm-up action before dispatch across HTTP servers", async () => {
+    const device = await store.upsertDevice({
+      label: "Quota fixture Android",
+      platform: "android",
+      serialOrUdid: "QUOTAFIXTURE01",
+      batteryPct: 62,
+      tempC: 31,
+      warmupDay: 1,
+      dailyActionsUsed: 4,
+      status: "online",
+    });
+    const firstDispatched = Promise.withResolvers<void>();
+    const finishFirst = Promise.withResolvers<void>();
+    let dispatches = 0;
+    const exec: ExecFn = async (cmd) => {
+      if (cmd.join(" ") === "adb -s QUOTAFIXTURE01 shell dumpsys battery") {
+        return { exitCode: 0, stdout: "level: 62\ntemperature: 310", stderr: "" };
+      }
+      expect(cmd).toEqual(["adb", "-s", "QUOTAFIXTURE01", "shell", "input", "tap", "1", "1"]);
+      dispatches += 1;
+      if (dispatches === 1) {
+        firstDispatched.resolve();
+        await finishFirst.promise;
+      }
+      return { exitCode: 0, stdout: "fixture action completed", stderr: "" };
+    };
+    const start = () => createMarketingServer({
+      store,
+      clock,
+      port: 0,
+      hostname: "127.0.0.1",
+      deviceBridge: new DeviceBridge({ clock, exec, env: { MARKETING_LIVE_DEVICE: "1" } }),
+      env: { MARKETING_LIVE_SEND: "0" },
+    });
+    const firstServer = await start();
+    try {
+      const secondServer = await start();
+      const dispatch = (server: typeof firstServer) =>
+        fetch(`${server.url}/api/devices/${device.id}/action`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${server.token}` },
+          body: JSON.stringify({ action: { kind: "tap", x: 1, y: 1 }, leaseHolder: "fixture" }),
+          signal: AbortSignal.timeout(15_000),
+        });
+      const first = dispatch(firstServer);
+      try {
+        await Promise.race([
+          firstDispatched.promise,
+          first.then((response) => { throw new Error(`First action did not dispatch: ${response.status}`); }),
+        ]);
+        const second = await dispatch(secondServer);
+        const denied = (await second.json()) as { executed?: boolean; reason?: string };
+        finishFirst.resolve();
+        const accepted = await first;
+        expect({
+          dispatches,
+          firstStatus: accepted.status,
+          secondStatus: second.status,
+          secondExecuted: denied.executed,
+          storedActions: (await store.getDevice(device.id))?.dailyActionsUsed,
+        }).toEqual({
+          dispatches: 1,
+          firstStatus: 200,
+          secondStatus: 403,
+          secondExecuted: false,
+          storedActions: 5,
+        });
+        expect(denied.reason).toMatch(/warmup_cap_reached/);
+      } finally {
+        finishFirst.resolve();
+        await Promise.allSettled([first]);
+        await secondServer.stop();
+      }
+    } finally {
+      await firstServer.stop();
+    }
+  }, TEST_TIMEOUT);
+
+  test("LT-MKT-22 keeps new-day device reservations when a second daemon rolls over", async () => {
+    let now = Date.parse("2026-11-30T23:59:59Z");
+    const deviceClock: Clock = { now: () => now };
+    const firstStore = new PgMarketingStore(dbUrl, { clock: deviceClock });
+    const secondStore = new PgMarketingStore(dbUrl, { clock: deviceClock });
+    let dispatched = 0;
+    const exec: ExecFn = (cmd) => {
+      if (cmd.join(" ") === "adb -s UTCQUOTAFIXTURE shell dumpsys battery") {
+        return Promise.resolve({ exitCode: 0, stdout: "level: 62\ntemperature: 310", stderr: "" });
+      }
+      expect(cmd).toEqual(["adb", "-s", "UTCQUOTAFIXTURE", "shell", "input", "tap", "1", "1"]);
+      dispatched += 1;
+      return Promise.resolve({ exitCode: 0, stdout: "synthetic action", stderr: "" });
+    };
+    const start = (deviceStore: PgMarketingStore) => createMarketingServer({
+      store: deviceStore, clock: deviceClock, port: 0, hostname: "127.0.0.1",
+      deviceBridge: new DeviceBridge({ clock: deviceClock, exec, env: { MARKETING_LIVE_DEVICE: "1" } }),
+      env: { MARKETING_LIVE_SEND: "0" },
+    });
+    const device = await firstStore.upsertDevice({
+      label: "UTC quota fixture", platform: "android", serialOrUdid: "UTCQUOTAFIXTURE",
+      batteryPct: 62, tempC: 31, warmupDay: 1, dailyActionsUsed: 5, status: "online",
+    });
+    const first = await start(firstStore);
+    try {
+      const second = await start(secondStore);
+      try {
+        const act = (server: typeof first) => fetch(`${server.url}/api/devices/${device.id}/action`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${server.token}` },
+          body: JSON.stringify({ action: { kind: "tap", x: 1, y: 1 }, leaseHolder: "utc-fixture" }),
+          signal: AbortSignal.timeout(15_000),
+        });
+        await first.daemon.tickNow();
+        await second.daemon.tickNow();
+        expect((await act(first)).status).toBe(403);
+        now += 2_000;
+        expect((await first.daemon.tickNow()).dailyResetExecuted).toBe(true);
+        for (let i = 0; i < 5; i += 1) expect((await act(first)).status).toBe(200);
+        expect((await firstStore.getDevice(device.id))?.dailyActionsUsed).toBe(5);
+        expect((await second.daemon.tickNow()).dailyResetExecuted).toBe(true);
+        const refused = await act(second);
+        expect({
+          status: refused.status,
+          dispatched,
+          used: (await secondStore.getDevice(device.id))?.dailyActionsUsed,
+        }).toEqual({ status: 403, dispatched: 5, used: 5 });
+        const refusedBody = (await refused.json()) as { reason?: string };
+        expect(refusedBody.reason).toMatch(/^warmup_cap_reached\b/);
+
+        now += 86_400_000;
+        expect((await secondStore.getDevice(device.id))?.dailyActionsUsed).toBe(0);
+        expect((await act(second)).status).toBe(200);
+        expect((await firstStore.getDevice(device.id))?.dailyActionsUsed).toBe(1);
+      } finally { await second.stop(); }
+    } finally {
+      await first.stop();
+      await Promise.all([firstStore.close(), secondStore.close()]);
+      await sql`delete from marketing.devices where id = ${device.id}`;
+    }
+  }, TEST_TIMEOUT);
+
+  test("LT-MKT-22 leaves quota available when WDA cannot open a session", async () => {
+    const device = await store.upsertDevice({
+      label: "Quota fixture iPhone",
+      platform: "ios",
+      serialOrUdid: "WDAQUOTAFIXTURE01",
+      batteryPct: 62,
+      tempC: 31,
+      warmupDay: 1,
+      dailyActionsUsed: 4,
+      status: "online",
+    });
+    let sessionReady = false;
+    let actions = 0;
+    let closedSessions = 0;
+    const wda = await serveHttp({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch(request) {
+        const path = new URL(request.url).pathname;
+        if (path === "/status") return Response.json({});
+        if (path === "/session" && request.method === "POST") {
+          return sessionReady
+            ? Response.json({ sessionId: "fixture" })
+            : new Response(null, { status: 503 });
+        }
+        if (path === "/session/fixture/wda/tap/0" && request.method === "POST") {
+          actions += 1;
+          return Response.json({});
+        }
+        if (path === "/session/fixture" && request.method === "DELETE") {
+          closedSessions += 1;
+          return Response.json({});
+        }
+        return new Response(null, { status: 404 });
+      },
+    });
+    try {
+      const server = await createMarketingServer({
+        store,
+        clock,
+        port: 0,
+        hostname: "127.0.0.1",
+        deviceBridge: new DeviceBridge({
+          clock,
+          exec: (cmd) => {
+            expect(cmd).toEqual(["pymobiledevice3", "diagnostics", "battery", "single", "--udid", "WDAQUOTAFIXTURE01"]);
+            return Promise.resolve({ exitCode: 0, stdout: '{"CurrentCapacity":62,"Temperature":3100}', stderr: "" });
+          },
+          wdaBaseUrl: wda.url.origin,
+          env: { MARKETING_LIVE_DEVICE: "1" },
+        }),
+        env: { MARKETING_LIVE_SEND: "0" },
+      });
+      try {
+        const dispatch = () => fetch(`${server.url}/api/devices/${device.id}/action`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${server.token}` },
+          body: JSON.stringify({ action: { kind: "wda_tap", x: 1, y: 1 }, leaseHolder: "fixture" }),
+          signal: AbortSignal.timeout(15_000),
+        });
+        const failed = await dispatch();
+        const failedBody = (await failed.json()) as { executed?: boolean; reason?: string };
+        expect({
+          status: failed.status,
+          executed: failedBody.executed,
+          storedActions: (await store.getDevice(device.id))?.dailyActionsUsed,
+          actions,
+        }).toEqual({ status: 403, executed: false, storedActions: 4, actions: 0 });
+        expect(failedBody.reason).toMatch(/session creation failed/);
+
+        sessionReady = true;
+        const accepted = await dispatch();
+        expect(accepted.status).toBe(200);
+        expect(await accepted.json()).toMatchObject({ executed: true, device: { dailyActionsUsed: 5 } });
+        expect(actions).toBe(1);
+        expect(closedSessions).toBe(1);
+      } finally {
+        await server.stop();
+      }
+    } finally {
+      await wda.stop();
+    }
+  }, TEST_TIMEOUT);
+
+  test.each(["android", "ios"] as const)("LT-MKT-22 requires complete fresh %s telemetry for live dispatch", async (platform) => {
+    const serial = platform === "android" ? "TELANDROID01" : "TELIPHONE01";
+    const device = await store.upsertDevice({
+      label: `Telemetry fixture ${platform}`,
+      platform,
+      serialOrUdid: serial,
+      batteryPct: 62,
+      tempC: 31,
+      warmupDay: 1,
+      dailyActionsUsed: 4,
+      status: "online",
+    });
+    const isAndroid = platform === "android";
+    const probe = isAndroid
+      ? ["adb", "-s", serial, "shell", "dumpsys", "battery"]
+      : ["pymobiledevice3", "diagnostics", "battery", "single", "--udid", serial];
+    let reading: string | undefined;
+    let measurements = 0;
+    let dispatches = 0;
+    const exec: ExecFn = (cmd) => {
+      if (cmd.join(" ") === probe.join(" ")) {
+        measurements += 1;
+        return Promise.resolve(
+          reading === undefined
+            ? { exitCode: 1, stdout: "", stderr: "fixture telemetry unavailable" }
+            : { exitCode: 0, stdout: reading, stderr: "" },
+        );
+      }
+      expect(cmd).toEqual(["adb", "-s", serial, "shell", "input", "tap", "1", "1"]);
+      dispatches += 1;
+      return Promise.resolve({ exitCode: 0, stdout: "fixture action completed", stderr: "" });
+    };
+    const wda = await serveHttp({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch(request) {
+        const path = new URL(request.url).pathname;
+        if (path === "/status") return Response.json({ sessionId: "fixture" });
+        if (path === "/session/fixture/wda/batteryInfo") return Response.json({ value: { level: 0.62 } });
+        if (path === "/session/fixture/wda/tap/0" && request.method === "POST") {
+          dispatches += 1;
+          return Response.json({});
+        }
+        return new Response(null, { status: 404 });
+      },
+    });
+    try {
+      const server = await createMarketingServer({
+        store, clock, port: 0, hostname: "127.0.0.1",
+        deviceBridge: new DeviceBridge({ clock, exec, wdaBaseUrl: wda.url.origin, env: { MARKETING_LIVE_DEVICE: "1" } }),
+        env: { MARKETING_LIVE_SEND: "0" },
+      });
+      try {
+        const dispatch = (overrides: { challengeDetected?: boolean; warmupDay?: number; dryRun?: boolean } = {}) => fetch(`${server.url}/api/devices/${device.id}/action`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${server.token}` },
+          body: JSON.stringify({
+            action: { kind: isAndroid ? "tap" : "wda_tap", x: 1, y: 1 },
+            batteryPct: 62, tempC: 31, ...overrides,
+          }),
+          signal: AbortSignal.timeout(15_000),
+        });
+        const incomplete = isAndroid ? "level: 62" : '{"CurrentCapacity":62}';
+        const low = isAndroid ? "level: 20\ntemperature: 310" : '{"CurrentCapacity":20,"Temperature":3100}';
+        const hot = isAndroid ? "level: 62\ntemperature: 430" : '{"CurrentCapacity":62,"Temperature":4101}';
+        for (const [candidate, reason] of [
+          [undefined, /fresh_device_telemetry_unavailable/],
+          [incomplete, /fresh_device_telemetry_unavailable/],
+          [low, /battery_or_thermal_unsafe/],
+          [hot, /battery_or_thermal_unsafe/],
+        ] as const) {
+          reading = candidate;
+          const response = await dispatch();
+          const result = (await response.json()) as { executed?: boolean; reason?: string };
+          expect({ status: response.status, executed: result.executed, dispatches, slots: (await store.getDevice(device.id))?.dailyActionsUsed }).toEqual({
+            status: 403, executed: false, dispatches: 0, slots: 4,
+          });
+          expect(result.reason).toMatch(reason);
+        }
+        const tempC = isAndroid ? 32 : 4.5;
+        reading = isAndroid ? "level: 65\ntemperature: 320" : '{"CurrentCapacity":65,"Temperature":450}';
+        const accepted = await dispatch();
+        expect(accepted.status).toBe(200);
+        expect(await accepted.json()).toMatchObject({ executed: true, safetyInput: { batteryPct: 65, tempC }, device: { dailyActionsUsed: 5, batteryPct: 65, tempC } });
+        expect(dispatches).toBe(1);
+        expect(measurements).toBe(5);
+
+        for (const dryRun of [true, false]) {
+          const exceeded = await dispatch({ warmupDay: 20, dryRun });
+          expect(exceeded.status).toBe(403);
+          const exceededBody = (await exceeded.json()) as { executed?: boolean; reason?: string };
+          expect(exceededBody.executed).toBe(false);
+          expect(exceededBody.reason).toMatch(/warmup_cap_reached/);
+          expect(await store.getDevice(device.id)).toMatchObject({ warmupDay: 1, dailyActionsUsed: 5 });
+        }
+
+        const challenged = await dispatch({ challengeDetected: true });
+        expect(challenged.status).toBe(403);
+        expect(await challenged.json()).toMatchObject({ status: "needs_takeover", executed: false });
+        expect(await store.getDevice(device.id)).toMatchObject({ status: "needs_takeover", dailyActionsUsed: 5 });
+        expect(dispatches).toBe(1);
+        expect(measurements).toBe(6);
+      } finally {
+        await server.stop();
+      }
+    } finally {
+      await wda.stop();
+    }
+  }, TEST_TIMEOUT);
+
   test(
     "LT-MKT-09 applicant screening records minor decisions in Postgres before hiring",
     async () => {
