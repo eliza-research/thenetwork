@@ -168,6 +168,7 @@ import { dedupeKey, hasActiveLocalAgent, Notifier, parseSavedQuietHours, type Ch
 import { PgNotifyStore } from "../../notify/src/pg-store.ts";
 import { type ConnectorUpdateOutcome, connectorUpdateMarkedSeen, connectorUpdateOutcome } from "../../core/src/generated/connectorTools.ts";
 import { passesOutputGate } from "../../mcp/src/leaks.ts";
+import { forgetUnboundPhoneConnectorData } from "../../mcp/src/pg-store.ts";
 import {
   appAllowsInboxItem, inboxOpportunityAllowsUpdate, mayShowThreadUpdate, networkTextCanProduceInboxItem,
   networkTextProjection, networkTextSummaryLimit, threadUpdatePageSize,
@@ -681,7 +682,7 @@ export class NetworkService implements RuntimeHost {
     this.suggestionRevokedOwner = o.profileSuggestionRevokedOwner ?? profileReview.profileSuggestionRevokedOwner;
     this.suggestionWithdrawalOwner = o.profileSuggestionWithdrawalOwner ?? profileReview.profileSuggestionWithdrawalOwner;
     this.profileSuggestions = new ProfileSuggestions(this.sql, this.suggestionAuthorization ?? (async () => false));
-    this.people = o.people ?? new PgPeopleStore(this.sql);
+    this.people = o.people ?? new PgPeopleStore(this.sql, forgetUnboundPhoneConnectorData);
     this.cost = new CostLedger({ sink: new PgCostSink(this.sql), clock: this.clock, rates: costRatesFromEnv(this.env), log: this.log });
     const dev = devShortcutsAllowed(this.env);
     if (!dev && (o.reviewJudge !== undefined || o.engineJudge !== undefined)) throw new Error("reviewJudge and engineJudge injection is for tests in PLATFORM_ENV=dev");
