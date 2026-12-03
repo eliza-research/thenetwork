@@ -30,6 +30,27 @@
 {"text":"quiero darme de baja","match":"likely"}
 {"text":"no quiero mensajes","match":"likely"}
 {"text":"número equivocado","match":"likely"}
+{"text":"no me mande mensajes","match":"likely"}
+{"text":"no me mande más mensajes","match":"likely"}
+{"text":"no me escriba más","match":"likely"}
+{"text":"no me escriba nunca","match":"likely"}
+{"text":"no me contacte","match":"likely"}
+{"text":"gracias no me contacte mas","match":"likely"}
+{"text":"no me llame","match":"likely"}
+{"text":"ya no me escriba","match":"likely"}
+{"text":"por favor no me mande mensajes","match":"likely"}
+{"text":"deje de enviarme mensajes","match":"likely"}
+{"text":"deje de escribirme","match":"likely"}
+{"text":"deje de llamarme","match":"likely"}
+{"text":"deje de textearme","match":"likely"}
+{"text":"deje de contactarme","match":"likely"}
+{"text":"deja de llamarme","match":"likely"}
+{"text":"deja de textearme","match":"likely"}
+{"text":"deja de contactarme","match":"likely"}
+{"text":"dejen de llamarme","match":"likely"}
+{"text":"le pido que deje de enviarme mensajes","match":"likely"}
+{"text":"no me escriban","match":"likely"}
+{"text":"no me textees","match":"likely"}
 {"text":"how do I stop these?","match":"none"}
 {"text":"my friend said stop by","match":"none"}
 {"text":"can't stop thinking about the hike!","match":"none"}
@@ -38,6 +59,13 @@
 {"text":"the bus stop on 5th","match":"none"}
 {"text":"don't stop","match":"none"}
 {"text":"dont stop","match":"none"}
+{"text":"no deje de escribirme","match":"none"}
+{"text":"no dejes de escribirme","match":"none"}
+{"text":"no dejen de enviarme mensajes","match":"none"}
+{"text":"no deja de enviarme mensajes","match":"none"}
+{"text":"jamas deje de escribirme","match":"none"}
+{"text":"jamas dejen de enviarme mensajes","match":"none"}
+{"text":"jamás deja de mandarme mensajes","match":"none"}
 {"text":"stop by later","match":"none"}
 {"text":"Stop it, I love this","match":"none"}
 {"text":"I'll stop at the store","match":"none"}
@@ -72,3 +100,40 @@
 {"text": "She said, delete my number. I agree, delete my number", "match": "likely"}
 {"text": "my wife said, unsubscribe. unsubscribe me", "match": "likely"}
 {"text": "He told me, delete it. Delete my number", "match": "likely"}
+{"text": "quiero dejar de recibir mensajes", "match": "likely"}
+{"text": "me gustaria dejar de recibir estos mensajes", "match": "likely"}
+{"text": "deseo dejar de recibir textos", "match": "likely"}
+{"text": "quiero dejar de recibir esos mensajes", "match": "likely"}
+{"text": "no quiero recibir tus mensajes", "match": "likely"}
+{"text": "no quiero recibir sus mensajes", "match": "likely"}
+{"text": "ya no quiero recibir mensajes", "match": "likely"}
+{"text": "no quiero recibir más mensajes", "match": "likely"}
+{"text": "ella quiere dejar de recibir mensajes", "match": "none"}
+{"text": "no quiero dejar de recibir mensajes", "match": "none"}
+{"text": "no quiero dejar de recibir tus mensajes", "match": "none"}
+{"text": "no me gustaria dejar de recibir mensajes", "match": "none"}
+{"text": "no deseo dejar de recibir textos", "match": "none"}
+{"text": "nunca quiero dejar de recibir tus mensajes", "match": "none"}
+{"text": "jamas quiero dejar de recibir mensajes", "match": "none"}
+{"text": "jamás me gustaría dejar de recibir mensajes", "match": "none"}
+{"text": "no quiero dejar de recibir mensajes, pero menos seguido", "match": "none"}
+{"text": "I want to stop receiving these texts", "match": "likely"}
+{"text": "I want to quit getting these texts", "match": "likely"}
+{"text": "I want to cease receiving texts", "match": "likely"}
+{"text": "I want to stop receiving any more texts", "match": "likely"}
+{"text": "stop getting any texts", "match": "likely"}
+{"text": "I want to stop receiving all texts", "match": "likely"}
+{"text": "they want to stop receiving texts", "match": "none"}
+{"text": "I think she wants to stop receiving texts", "match": "none"}
+{"text": "I think they want to stop receiving texts", "match": "none"}
+{"text": "I think my friend wants to stop getting your texts", "match": "none"}
+{"text": "your bot needs to stop texting me", "match": "likely"}
+{"text": "this app needs to stop texting me", "match": "likely"}
+{"text": "this stupid app needs to stop texting me", "match": "likely"}
+{"text": "the network needs to stop sending me messages", "match": "likely"}
+{"text": "you need to stop texting me", "match": "likely"}
+{"text": "u need to stop texting me", "match": "likely"}
+{"text": "y'all need to stop texting me", "match": "likely"}
+{"text": "it needs to stop texting me", "match": "likely"}
+{"text": "we want to stop receiving these texts", "match": "likely"}
+{"text": "she wants to stop receiving texts", "match": "none"}

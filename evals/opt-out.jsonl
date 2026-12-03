@@ -23,6 +23,33 @@
 {"text": "stop sending these texts", "label": "stop", "lang": "en"}
 {"text": "stop the texts", "label": "stop", "lang": "en"}
 {"text": "stop all these messages", "label": "stop", "lang": "en"}
+{"text": "I want to stop receiving these texts", "label": "stop", "lang": "en"}
+{"text": "I want to quit getting these texts", "label": "stop", "lang": "en"}
+{"text": "I want to cease receiving texts", "label": "stop", "lang": "en"}
+{"text": "I want to stop receiving any more texts", "label": "stop", "lang": "en"}
+{"text": "stop getting any texts", "label": "stop", "lang": "en"}
+{"text": "I want to stop receiving all texts", "label": "stop", "lang": "en"}
+{"text": "I'd like to stop getting your texts", "label": "stop", "lang": "en"}
+{"text": "I need to stop receiving the notifications", "label": "stop", "lang": "en"}
+{"text": "How do I stop receiving these texts?", "label": "not_stop", "lang": "en"}
+{"text": "I stopped getting your texts yesterday", "label": "not_stop", "lang": "en"}
+{"text": "stop getting texts after 10pm", "label": "not_stop", "lang": "en"}
+{"text": "she wants to stop receiving texts", "label": "not_stop", "lang": "en"}
+{"text": "my friend wants to stop getting texts from you", "label": "not_stop", "lang": "en"}
+{"text": "she wants to stop texting me", "label": "not_stop", "lang": "en"}
+{"text": "they want to stop receiving texts", "label": "not_stop", "lang": "en"}
+{"text": "I think she wants to stop receiving texts", "label": "not_stop", "lang": "en"}
+{"text": "I think they want to stop receiving texts", "label": "not_stop", "lang": "en"}
+{"text": "I think my friend wants to stop getting your texts", "label": "not_stop", "lang": "en"}
+{"text": "your bot needs to stop texting me", "label": "stop", "lang": "en"}
+{"text": "this app needs to stop texting me", "label": "stop", "lang": "en"}
+{"text": "this stupid app needs to stop texting me", "label": "stop", "lang": "en"}
+{"text": "the network needs to stop sending me messages", "label": "stop", "lang": "en"}
+{"text": "you need to stop texting me", "label": "stop", "lang": "en"}
+{"text": "u need to stop texting me", "label": "stop", "lang": "en"}
+{"text": "y'all need to stop texting me", "label": "stop", "lang": "en"}
+{"text": "it needs to stop texting me", "label": "stop", "lang": "en"}
+{"text": "we want to stop receiving these texts", "label": "stop", "lang": "en"}
 {"text": "no more texts", "label": "stop", "lang": "en"}
 {"text": "No more messages please", "label": "stop", "lang": "en"}
 {"text": "enough texts", "label": "stop", "lang": "en"}
@@ -96,6 +123,17 @@
 {"text": "número equivocado", "label": "stop", "lang": "es"}
 {"text": "borren mi número", "label": "stop", "lang": "es"}
 {"text": "detener", "label": "stop", "lang": "es"}
+{"text": "no me mande mensajes", "label": "stop", "lang": "es"}
+{"text": "no me mande más mensajes", "label": "stop", "lang": "es"}
+{"text": "no me escriba más", "label": "stop", "lang": "es"}
+{"text": "no me escriba nunca", "label": "stop", "lang": "es"}
+{"text": "no me contacte", "label": "stop", "lang": "es"}
+{"text": "gracias no me contacte mas", "label": "stop", "lang": "es"}
+{"text": "no me llame", "label": "stop", "lang": "es"}
+{"text": "ya no me escriba", "label": "stop", "lang": "es"}
+{"text": "por favor no me mande mensajes", "label": "stop", "lang": "es"}
+{"text": "deje de enviarme mensajes", "label": "stop", "lang": "es"}
+{"text": "deje de llamarme", "label": "stop", "lang": "es"}
 {"text": "cancel the date", "label": "not_stop", "lang": "en"}
 {"text": "I need to cancel our plans for Saturday", "label": "not_stop", "lang": "en"}
 {"text": "can you stop by at 7?", "label": "not_stop", "lang": "en"}
@@ -117,6 +155,14 @@
 {"text": "voy para allá", "label": "not_stop", "lang": "es"}
 {"text": "no puedo el sábado", "label": "not_stop", "lang": "es"}
 {"text": "alto el volumen jaja", "label": "not_stop", "lang": "es"}
+{"text": "no deje de escribirme", "label": "not_stop", "lang": "es"}
+{"text": "nunca deje de escribirme", "label": "not_stop", "lang": "es"}
+{"text": "no dejen de enviarme mensajes", "label": "not_stop", "lang": "es"}
+{"text": "no deja de enviarme mensajes", "label": "not_stop", "lang": "es"}
+{"text": "no dejes de escribirme", "label": "not_stop", "lang": "es"}
+{"text": "jamas deje de escribirme", "label": "not_stop", "lang": "es"}
+{"text": "jamas dejen de enviarme mensajes", "label": "not_stop", "lang": "es"}
+{"text": "jamás deja de mandarme mensajes", "label": "not_stop", "lang": "es"}
 {"text": "remove me", "label": "stop", "lang": "en"}
 {"text": "take me off", "label": "stop", "lang": "en"}
 {"text": "Please remove me", "label": "stop", "lang": "en"}
@@ -327,3 +373,19 @@
 {"text": "stop calls from unknown numbers", "label": "not_stop", "lang": "en"}
 {"text": "no more phone calls, texts are fine", "label": "not_stop", "lang": "en"}
 {"text": "she said don't call me", "label": "not_stop", "lang": "en"}
+{"text": "quiero dejar de recibir mensajes", "label": "stop", "lang": "es"}
+{"text": "me gustaria dejar de recibir estos mensajes", "label": "stop", "lang": "es"}
+{"text": "deseo dejar de recibir textos", "label": "stop", "lang": "es"}
+{"text": "quiero dejar de recibir esos mensajes", "label": "stop", "lang": "es"}
+{"text": "no quiero recibir tus mensajes", "label": "stop", "lang": "es"}
+{"text": "no quiero recibir sus mensajes", "label": "stop", "lang": "es"}
+{"text": "ya no quiero recibir mensajes", "label": "stop", "lang": "es"}
+{"text": "ella quiere dejar de recibir mensajes", "label": "not_stop", "lang": "es"}
+{"text": "no quiero dejar de recibir mensajes", "label": "not_stop", "lang": "es"}
+{"text": "no quiero dejar de recibir tus mensajes", "label": "not_stop", "lang": "es"}
+{"text": "no me gustaria dejar de recibir mensajes", "label": "not_stop", "lang": "es"}
+{"text": "no deseo dejar de recibir textos", "label": "not_stop", "lang": "es"}
+{"text": "nunca quiero dejar de recibir tus mensajes", "label": "not_stop", "lang": "es"}
+{"text": "jamas quiero dejar de recibir mensajes", "label": "not_stop", "lang": "es"}
+{"text": "jamás me gustaría dejar de recibir mensajes", "label": "not_stop", "lang": "es"}
+{"text": "no quiero dejar de recibir mensajes, pero menos seguido", "label": "not_stop", "lang": "es"}
