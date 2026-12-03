@@ -3483,9 +3483,12 @@ export class NetworkService implements RuntimeHost {
     const e164 = normalizePhone(from), t = this.clock.now();
     await rt.identities();
     const memberId = rt.memberOf(from);
-    const { event, reply } = keywordEvent(kw, e164 ?? from, app, await this.stopAt(e164, app, "global", ev), { line, ref });
-    if (e164 && event) await this.accounts.recordConsent(event);
+    const receivedAt = this.consentAt(ev);
+    const { event, reply } = keywordEvent(kw, e164 ?? from, app, await this.stopAt(e164, app, "global", receivedAt), { line, ref });
     const turn = this.inboundTurn();
+    if (e164 && event) await this.accounts.recordCarrierStop(event, {
+      receivedAt, signedSender: !!turn && normalizeAddress(from) === normalizeAddress(turn.from),
+    });
     if (turn && event) turn.consent = {state: "opted_out", scope: "all", app: null, at: event.at};
     // The STOP is recorded: its confirmation goes out even if a later step of this turn fails (Inbox.rescueCompliance).
     if (turn && event && reply && normalizeAddress(from) === normalizeAddress(turn.from)) turn.confirmation = {id: `sys:${ref}`, body: reply};
@@ -3515,8 +3518,8 @@ export class NetworkService implements RuntimeHost {
     return undefined;
   }
 
-  private async stopAt(e164: string | undefined, app: AppInfo, scope: StopScope, ev?: { receivedAt: number }): Promise<number> {
-    let at = this.consentAt(ev);
+  private async stopAt(e164: string | undefined, app: AppInfo, scope: StopScope, receivedAt: number): Promise<number> {
+    let at = receivedAt;
     if (!e164) return at;
     for (const id of scope === "global" ? Object.keys(this.apps) as AppId[] : [app.id])
       for (const e of await this.people.consentEvents(e164, id)) if (e.state === "opted_in" && !e.ref && e.at > at) at = e.at;

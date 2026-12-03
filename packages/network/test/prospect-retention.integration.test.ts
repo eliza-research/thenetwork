@@ -1,7 +1,8 @@
 import { afterAll, describe, expect, test } from "vitest";
-import { DAY, SimClock, type ExternalProspectConsentState } from "@thenetwork/core";
+import { DAY, SimClock, computeProspectHmacHash, type ExternalProspectConsentState } from "@thenetwork/core";
 import { seedCity } from "../../../scripts/city-seed.ts";
 import { SQL } from "../../core/src/runtime/postgres.ts";
+import { APPS } from "../../platform/src/apps.ts";
 import { dropDb, migratedDb, pgAvailable } from "../../platform/test/pg.ts";
 import { NetworkService } from "../service/service.ts";
 
@@ -133,6 +134,38 @@ describe.skipIf(!pgAvailable)("external prospect retention in the Network servic
     clock.set(start + 90 * DAY);
     await service.purge();
     expect(await tombstones()).toEqual([]);
+
+    const phone = "+12025550163";
+    const who = { e164: phone, personId: null };
+    const joined = await service.accounts.join(APPS.slop, who, {
+      firstName: "Synthetic", age: 30, consent: { sms: true, wording: APPS.slop.consent.text },
+    });
+    if (!joined.ok) throw new Error(joined.error);
+    const deadline = clock.now() + 14 * DAY;
+    const convertedHash = await computeProspectHmacHash("synthetic-prospect-retention-test", "hinge:converted");
+    const unconvertedHash = await computeProspectHmacHash("synthetic-prospect-retention-test", "hinge:unconverted");
+    for (const [id, dedupeHash, convertedMemberId] of [
+      ["converted", convertedHash, joined.membership.memberId],
+      ["unconverted", unconvertedHash, null],
+    ] as const) {
+      expect(await service.meetup.upsertExternalProspect("slop", {
+        id, city: "nyc", sourcePlatform: "hinge", assignedPersonaId: "nyc-f", dedupeHash,
+        phoneHash: convertedMemberId ? service.accounts.phoneHash(phone) : null,
+        firstName: "Synthetic", statedAge: 30, facets: { interest: "coffee" }, expiresAt: deadline, convertedMemberId,
+      })).toEqual({ ok: true, id });
+    }
+    const memberBefore = await service.accounts.activeMembership(APPS.slop, who);
+    expect(memberBefore?.membership.memberId).toBe(joined.membership.memberId);
+    clock.set(deadline - 1);
+    await service.purge();
+    expect(await active()).toEqual([{ id: "converted" }, { id: "unconverted" }]);
+    clock.set(deadline);
+    await service.purge();
+    expect.soft(await active()).toEqual([]);
+    expect.soft(await tombstones()).toEqual(
+      [convertedHash, unconvertedHash].sort().map(hash => tombstone(hash, 104)),
+    );
+    expect(await service.accounts.activeMembership(APPS.slop, who)).toEqual(memberBefore);
   });
 
   test.each([
