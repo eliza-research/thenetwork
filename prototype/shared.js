@@ -421,16 +421,22 @@
     return { refresh: renderDock };
   }
 
-  // Canonical TAG_BY_ID quick-chip subset mirroring packages/core/src/tags/ontology.ts
   const TAG_CATALOG = [
+    { id: "interest:hiking", facet: "interest", label: "Hiking", teenAllowed: true, allAgesSafe: true },
     { id: "interest:bouldering", facet: "interest", label: "Bouldering", teenAllowed: true, allAgesSafe: true },
     { id: "interest:running", facet: "interest", label: "Running", teenAllowed: true, allAgesSafe: true },
-    { id: "interest:film", facet: "interest", label: "Film & cinema", teenAllowed: true, allAgesSafe: true },
+    { id: "interest:film", facet: "interest", label: "Film and cinema", teenAllowed: true, allAgesSafe: true },
     { id: "interest:ceramics", facet: "interest", label: "Ceramics", teenAllowed: true, allAgesSafe: true },
-    { id: "interest:indie_games", facet: "interest", label: "Indie games", teenAllowed: true, allAgesSafe: true },
+    { id: "interest:board_games", facet: "interest", label: "Board games", teenAllowed: true, allAgesSafe: true },
+    { id: "interest:books", facet: "interest", label: "Reading books", teenAllowed: true, allAgesSafe: true },
     { id: "interest:live_music", facet: "interest", label: "Live music", teenAllowed: true, allAgesSafe: true },
+    { id: "interest:cooking", facet: "interest", label: "Cooking", teenAllowed: true, allAgesSafe: true },
+    { id: "interest:coffee", facet: "interest", label: "Specialty coffee", teenAllowed: true, allAgesSafe: true },
+    { id: "interest:indie_games", facet: "interest", label: "Indie games", teenAllowed: true, allAgesSafe: true },
+    { id: "interest:volunteering", facet: "interest", label: "Volunteering", teenAllowed: true, allAgesSafe: true },
     { id: "skill:software_eng", facet: "skill", label: "Software engineering", teenAllowed: true, allAgesSafe: true },
     { id: "skill:design", facet: "skill", label: "Product design", teenAllowed: true, allAgesSafe: true },
+    { id: "interest:startups", facet: "interest", label: "Startups", teenAllowed: false, allAgesSafe: true },
     { id: "skill:gtm_operator", facet: "skill", label: "Go-to-market", teenAllowed: false, allAgesSafe: true },
     { id: "skill:fundraising", facet: "skill", label: "Fundraising", teenAllowed: false, allAgesSafe: true },
     { id: "interest:backcountry_travel", facet: "interest", label: "Backcountry travel", teenAllowed: false, allAgesSafe: false },
@@ -440,7 +446,7 @@
 
   function tagsForAge(age) {
     const isAdult = typeof age === "number" && age >= 18;
-    return TAG_CATALOG.filter((t) => isAdult || (t.teenAllowed && t.allAgesSafe));
+    return TAG_CATALOG.filter((t) => !t.sensitive && !t.adultSubstance && (isAdult || (t.teenAllowed && t.allAgesSafe)));
   }
 
   global.NetworkProto = {

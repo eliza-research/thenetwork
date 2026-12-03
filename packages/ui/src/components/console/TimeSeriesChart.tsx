@@ -175,7 +175,7 @@ export function TimeSeriesChart({
                 <span key={item.id} className="inline-flex items-center gap-1 text-muted-foreground">
                   <span aria-hidden className={cn("size-1.5 rounded-sm", swatchClass[item.token])} />
                   <span>{item.label}:</span>
-                  <span className="font-medium text-foreground">{val == null ? "—" : (item.format ?? yFormat)(val)}</span>
+                  <span className="font-medium text-foreground">{val == null || !Number.isFinite(val) ? "—" : (item.format ?? yFormat)(val)}</span>
                 </span>
               );
             })}
@@ -211,7 +211,7 @@ export function TimeSeriesChart({
                   <g key={item.id}>
                     {buckets.map((bucket) => {
                       const val = item.values[bucket.index];
-                      if (val == null) return null;
+                      if (val == null || !Number.isFinite(val)) return null;
                       const cx = xOf(bucket.index) - groupW / 2 + sIndex * (barW + 2);
                       const y = yOf(Math.max(val, 0));
                       const barH = Math.max(1, Math.abs(zeroY - yOf(val)));
@@ -232,7 +232,7 @@ export function TimeSeriesChart({
               })
             : visibleSeries.map((item) => {
                 const pts = item.values
-                  .map((val, idx) => (val == null ? null : { x: xOf(idx), y: yOf(val), idx }))
+                  .map((val, idx) => (val == null || !Number.isFinite(val) ? null : { x: xOf(idx), y: yOf(val), idx }))
                   .filter((pt): pt is { x: number; y: number; idx: number } => pt !== null);
                 if (!pts.length) return null;
                 const line = pts.map((pt) => `${pt.x.toFixed(1)},${pt.y.toFixed(1)}`).join(" ");
@@ -265,7 +265,7 @@ export function TimeSeriesChart({
               {variant !== "bar"
                 ? visibleSeries.map((item) => {
                     const val = item.values[activeIndex];
-                    if (val == null) return null;
+                    if (val == null || !Number.isFinite(val)) return null;
                     return <circle key={item.id} cx={xOf(activeIndex)} cy={yOf(val)} r="3.5" className={cn(fillClass[item.token], "stroke-card")} strokeWidth="1.5" />;
                   })
                 : null}

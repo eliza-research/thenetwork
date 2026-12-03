@@ -231,27 +231,80 @@ describe("Interactive HTML prototypes", () => {
     expect(html).toContain("Jobs, gigs, and cofounders");
     expect(html).not.toContain("Hiring, roles, and cofounders");
     expect(html).toContain("data-work-modes");
-    expect(html).toContain("<legend>Work types</legend>");
-    expect(html).toContain('key: "jobs", label: "Jobs"');
-    expect(html).toContain('key: "gigs", label: "Gigs"');
+    expect(html).toContain("<legend>Work modes</legend>");
+    expect(html).toContain('key: "hiring", label: "Hiring"');
+    expect(html).toContain('key: "seeking", label: "Seeking"');
+    expect(html).toContain('key: "gigs-posting", label: "Gigs Posting"');
+    expect(html).toContain('key: "gigs-taking", label: "Gigs Taking"');
     expect(html).toContain('key: "cofounders", label: "Cofounders"');
     expect(html).toContain("showWorkModes = !isMinor && Boolean(state.lanesSelected.Business)");
     expect(html).toContain("data-lanes-disclosure");
-    expect(html).toContain('isMinor ? "Interests" : "Interests &amp; local exchange"');
+    expect(html).toContain('isMinor ? "Tags" : "Tags &amp; local exchange"');
+    expect(html).toContain("data-saved-tags");
+    expect(html).toContain("data-saved-tag");
+    expect(html).toContain("data-tag-chip");
     expect(html).toContain("data-exchange-toggle");
     expect(html).toContain("Local exchange");
+    expect(html).toContain("P.tagsForAge(state.lanesAge)");
+    expect(html).toContain("P.TAG_BY_ID");
+    expect(html).not.toContain("QUICK_TAG_CHIPS");
 
     const lanesViewSrc = readFileSync(resolve(ROOT, "packages/ui/src/components/LanesPageView.tsx"), "utf8");
     expect(lanesViewSrc).toContain("TAG_BY_ID");
     expect(lanesViewSrc).toContain("isTagVisibleForAge");
-    expect(lanesViewSrc).toContain("node.teenAllowed && node.allAgesSafe && node.adultSubstance !== true");
-    expect(html).toContain("isMinor ? QUICK_TAG_CHIPS.filter((chip) => chip.teenAllowed) : QUICK_TAG_CHIPS");
+    expect(lanesViewSrc).toContain("isProtectedCulturalFacet");
+    expect(lanesViewSrc).toContain("node.teenAllowed && node.allAgesSafe");
   });
 
-  it("satisfies authorizationPages.md and brand isolation in prototype/auth.html", () => {
+  it("keeps prototype/shared.js TAG_CATALOG aligned with ontology.ts and has zero dead data-* event listeners across prototype/*.html", async () => {
+    const { TAG_BY_ID } = await import("../packages/core/src/tags/ontology.ts");
+    const sharedJs = readProto("shared.js");
+    const fakeWindow: Record<string, unknown> = { location: { hash: "" } };
+    const fn = new Function("window", "document", sharedJs);
+    fn(fakeWindow, { documentElement: { setAttribute() {}, classList: { remove() {}, add() {} } } });
+
+    const proto = fakeWindow.NetworkProto as {
+      TAG_CATALOG: Array<{ id: string; facet: string; label: string; teenAllowed: boolean; allAgesSafe: boolean }>;
+      TAG_BY_ID: Record<string, { id: string; label: string }>;
+      tagsForAge: (age: number) => Array<{ id: string }>;
+    };
+
+    expect(proto.TAG_CATALOG.length).toBe(18);
+    for (const item of proto.TAG_CATALOG) {
+      const node = TAG_BY_ID.get(item.id);
+      expect(node, `Missing ontology node for ${item.id}`).toBeDefined();
+      expect(item.facet).toBe(node!.facet);
+      expect(item.teenAllowed).toBe(node!.teenAllowed);
+      expect(item.allAgesSafe).toBe(node!.allAgesSafe);
+      expect(proto.TAG_BY_ID[item.id]?.label).toBe(item.label);
+    }
+    expect(proto.tagsForAge(16).map((t) => t.id)).toContain("skill:software_eng");
+    expect(proto.tagsForAge(16).map((t) => t.id)).toContain("skill:design");
+    expect(proto.tagsForAge(16).map((t) => t.id)).not.toContain("interest:startups");
+    expect(proto.tagsForAge(16).map((t) => t.id)).not.toContain("skill:gtm_operator");
+    expect(proto.tagsForAge(28).length).toBe(18);
+
+    for (const file of ALL_HTML_FILES) {
+      const html = readProto(file);
+      const queried = [
+        ...html.matchAll(/querySelector(?:All)?\(["'][^"']*\[(data-[a-z0-9-]+)(?:=[^\]]+)?\][^"']*["']\)/g),
+      ].map((m) => m[1]!);
+      const stripped = html
+        .replace(/querySelector(?:All)?\([^)]*\)/g, "")
+        .replace(/(?:get|set|has|remove)Attribute\([^)]*\)/g, "");
+      const dead = [...new Set(queried)].filter(
+        (attr) => !new RegExp(`(?:^|[\\s<])${attr}(?:=|\\s|>|/|["']|\\$\\{|$)`).test(stripped),
+      );
+      expect(dead, `${file} has dead data-* event listeners`).toEqual([]);
+    }
+  });
+
+  it("satisfies authorizationPages.md and brand isolation in prototype/auth.html", async () => {
     const html = readProto("auth.html");
     const authSignupSrc = readFileSync(resolve(ROOT, "packages/ui/src/components/AuthSignupView.tsx"), "utf8");
+    const { scopeText } = await import("../packages/core/src/generated/authorizationPages.ts");
 
+    expect(html).toContain(scopeText("PhotosUse"));
     expect(html).toContain("Jobs, gigs, and cofounders");
     expect(html).not.toContain("Hiring, roles, and cofounders");
 

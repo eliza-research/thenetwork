@@ -104,7 +104,13 @@ export function redactLogError(e: unknown): string {
 /** The client says which mode it acts in; a command for a mode that is no longer on is refused (audit observatory-21). */
 export const MODE_HEADER = "x-observatory-mode";
 
-interface WsData { app: AppId; user: StaffUser; cls: ViewClass; truth: boolean }
+interface WsData { app: AppId; user: StaffUser; cls: ViewClass; truth: boolean; grantsKey: string }
+
+function grantsFingerprint(u: StaffUser, app: AppId, m: Mode): string {
+  return app === "ntwrk"
+    ? u.grants.map(g => `${g.role}@${g.app}`).sort().join(",")
+    : [...rolesFor(u, app, m)].sort().join(",");
+}
 
 const SIM: readonly StaffRole[] = ["reviewer", "safety", "engineer"];
 export const CONTROL_ROLES: Readonly<Record<ControlCommand["type"], readonly StaffRole[]>> = {
@@ -172,6 +178,16 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
     const t = expiryTimers.get(ws);
     if (t) { clearTimeout(t); expiryTimers.delete(ws); }
   };
+  const safeSend = (ws: ServerWebSocket<WsData>, payload: string): boolean => {
+    try {
+      ws.send(payload);
+      return true;
+    } catch {
+      clearExpiryTimer(ws);
+      sockets.delete(ws);
+      return false;
+    }
+  };
   const scheduleExpiry = (ws: ServerWebSocket<WsData>) => {
     clearExpiryTimer(ws);
     const exp = ws.data.user.expiresAt;
@@ -180,7 +196,7 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
     const timer = setTimeout(() => {
       expiryTimers.delete(ws);
       if (!sockets.has(ws)) return;
-      if (recheck(ws) && ws.data.user.expiresAt !== undefined && ws.data.user.expiresAt > Date.now()) {
+      if (recheck(ws) !== "closed" && ws.data.user.expiresAt !== undefined && ws.data.user.expiresAt > Date.now()) {
         scheduleExpiry(ws);
       }
     }, delay);
@@ -214,17 +230,17 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
       && !d.env && !d.removedOpportunities && !d.game && !d.requests && !d.network;
     const clock = clockOnly ? JSON.stringify({ type: "clock", app, clock: d.clock, version: d.version }) : undefined;
     const made = new Map<string, string>();
-    for (const ws of sockets) {
+    for (const ws of [...sockets]) {
       const w = ws.data;
-      if (w.app !== app || !recheck(ws, d)) continue;
+      if (w.app !== app || recheck(ws, d) !== "ok") continue;
       if (clock) {
-        ws.send(clock);
+        safeSend(ws, clock);
         continue;
       }
       const viewKey = `${w.cls}|${w.truth}`;
       let msg = made.get(viewKey);
       if (!msg) { msg = JSON.stringify({ type: "delta", mode: m, app, delta: withAuth(shapeDelta(d, w.cls, w.truth, () => names.values())) }); made.set(viewKey, msg); }
-      ws.send(msg);
+      safeSend(ws, msg);
     }
   };
 
@@ -259,7 +275,7 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
     if (m === "real") for (const app of APP_IDS) await sources.get(key("game", app))?.control({ type: "pause" });
     mode = m;
     modeRevision++;
-    for (const ws of sockets) recheck(ws);
+    for (const ws of [...sockets]) recheck(ws);
     server?.publish(TOPIC, JSON.stringify({ type: "mode", mode: m }));
   }
 
@@ -349,23 +365,52 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
     }
     return a.user;
   }
-  function recheck(ws: ServerWebSocket<WsData>, update?: ObsDelta): boolean {
+  function recheck(ws: ServerWebSocket<WsData>, update?: ObsDelta): "ok" | "reset" | "closed" {
     const w = ws.data;
-    if (w.user.expiresAt !== undefined && w.user.expiresAt <= Date.now()) { clearExpiryTimer(ws); ws.close(WS_EXPIRED, "sign-in expired"); sockets.delete(ws); return false; }
+    if (w.user.expiresAt !== undefined && w.user.expiresAt <= Date.now()) {
+      clearExpiryTimer(ws);
+      try { ws.close(WS_EXPIRED, "sign-in expired"); } catch {}
+      sockets.delete(ws);
+      return "closed";
+    }
     if (w.user.via === "sso") w.user = { ...staffUser(w.user.id, ssoGrants(w.user.id, auth), "sso"), ...(w.user.expiresAt !== undefined ? { expiresAt: w.user.expiresAt } : {}), secondFactor: w.user.secondFactor === true };
     const roles = rolesFor(w.user, w.app, mode);
-    if (!roles.size) { clearExpiryTimer(ws); ws.close(WS_FORBIDDEN, `no role for ${w.app}`); sockets.delete(ws); return false; }
-    const cls = viewClass(roles), truth = truthFor(w.user, w.app);
-    if ((cls !== w.cls || truth !== w.truth) && !update?.reset) {
+    if (!roles.size) {
+      clearExpiryTimer(ws);
+      try { ws.close(WS_FORBIDDEN, `no role for ${w.app}`); } catch {}
+      sockets.delete(ws);
+      return "closed";
+    }
+    const cls = viewClass(roles);
+    const truth = truthFor(w.user, w.app);
+    const grantsKey = grantsFingerprint(w.user, w.app, mode);
+    const changed = cls !== w.cls || truth !== w.truth || grantsKey !== w.grantsKey;
+    if (changed) {
+      if (update?.reset) {
+        w.cls = cls;
+        w.truth = truth;
+        w.grantsKey = grantsKey;
+        return "ok";
+      }
       const position = update ?? sources.get(key(mode, w.app))?.state();
       if (position) {
         const delta = { reset: true, clock: position.clock, version: position.version };
-        ws.send(JSON.stringify({ type: "delta", mode, app: w.app, delta }));
+        if (!safeSend(ws, JSON.stringify({ type: "delta", mode, app: w.app, delta }))) return "closed";
+        w.cls = cls;
+        w.truth = truth;
+        w.grantsKey = grantsKey;
+        return "reset";
       }
     }
-    w.cls = cls;
-    w.truth = truth;
-    return true;
+    return "ok";
+  }
+  function decodeParam(raw: string | undefined, label = "id"): string | Response {
+    if (raw === undefined) return json({ ok: false, error: `invalid ${label}` }, 400);
+    try {
+      return decodeURIComponent(raw);
+    } catch {
+      return json({ ok: false, error: `invalid ${label}` }, 400);
+    }
   }
   function appOf(req: Request): AppId | Response {
     const v = new URL(req.url).searchParams.get("app");
@@ -696,7 +741,9 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
       "/api/member/:id": guard(async (req, u, app) => {
         const historyBefore = historyQuery(req.url);
         if (historyBefore === null) return json({ error: "invalid history cursor" }, 400);
-        const read = await startMemberRead(u, app, decodeURIComponent(req.params.id!), "read_member");
+        const memberId = decodeParam(req.params.id, "member id");
+        if (memberId instanceof Response) return memberId;
+        const read = await startMemberRead(u, app, memberId, "read_member");
         if (read instanceof Response) return read;
         const { id, readMode, grant } = read;
         const d = await (await source(readMode, app)).member(id, { reveal: !!grant, truth: truthFor(u, app), historyBefore });
@@ -712,7 +759,9 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
       "/api/member/:id/timeline": guard(async (req, u, app) => {
         const historyBefore = historyQuery(req.url);
         if (historyBefore === null) return json({ error: "invalid history cursor" }, 400);
-        const read = await startMemberRead(u, app, decodeURIComponent(req.params.id!), "read_timeline");
+        const memberId = decodeParam(req.params.id, "member id");
+        if (memberId instanceof Response) return memberId;
+        const read = await startMemberRead(u, app, memberId, "read_timeline");
         if (read instanceof Response) return read;
         const { id, readMode, grant } = read;
         const full = await (await source(readMode, app)).timeline(id, { reveal: !!grant, historyBefore });
@@ -721,7 +770,9 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
         return memberReadRefusal(u, app, read) ?? json(grant ? { ...t, revealed: { until: grant.until } } : t);
       }),
       "/api/member/:id/app": guard(async (req, u, app) => {
-        const read = await startMemberRead(u, app, decodeURIComponent(req.params.id!), "read_member_app");
+        const memberId = decodeParam(req.params.id, "member id");
+        if (memberId instanceof Response) return memberId;
+        const read = await startMemberRead(u, app, memberId, "read_member_app");
         if (read instanceof Response) return read;
         const { id, readMode, grant } = read;
         const d = await (await source(readMode, app)).member(id, { reveal: true });
@@ -731,7 +782,8 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
       "/api/member/:id/photos": {
         POST: guard(async (req, u, app, seen) => {
           const revision = modeRevision;
-          const id = decodeURIComponent(req.params.id!);
+          const id = decodeParam(req.params.id, "member id");
+          if (id instanceof Response) return id;
           const parsed = await readJsonBody<{ reason?: string }>(req, {});
           if (parsed instanceof Response) return parsed;
           const b = parsed.body;
@@ -759,7 +811,8 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
       "/api/opportunity/:id": guard(async (req, u, app) => {
         const historyBefore = historyQuery(req.url);
         if (historyBefore === null) return json({ error: "invalid history cursor" }, 400);
-        const id = decodeURIComponent(req.params.id!);
+        const id = decodeParam(req.params.id, "opportunity id");
+        if (id instanceof Response) return id;
         const no = await record(u, app, { action: "read_opportunity", targetType: "opportunity", targetId: id, ok: true });
         if (no) return no;
         const full = await (await source(mode, app)).opportunity(id, { truth: truthFor(u, app), historyBefore });
@@ -923,7 +976,9 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
           const revision = modeRevision;
           const refused = await heldStepRefusal(u, app, seen, "ReadHeldRelay", "read_relay_photo");
           if (refused) return refused;
-          const id = decodeURIComponent(req.params.id!), reason = req.headers.get("x-network-reason")?.trim() ?? "";
+          const id = decodeParam(req.params.id, "held item id");
+          if (id instanceof Response) return id;
+          const reason = req.headers.get("x-network-reason")?.trim() ?? "";
           if (!PHOTO_ITEM.test(id) || reason.length < PERSON_REASON_MIN || reason.length > 500) return json({ error: "A selected item and review reason are required." }, 400);
           const src = await source(seen, app);
           if (!src.heldPhoto) return json({ error: "Selected photo review is unavailable." }, 404);
@@ -1270,9 +1325,10 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
       }),
       "/api/person/:id": global(async (req, u) => {
         if (!canCrossApp(u)) return forbidden("the cross-app view needs cross_app_safety@* or admin@*");
+        const id = decodeParam(req.params.id, "person id");
+        if (id instanceof Response) return id;
         const pv = peopleView();
         if (pv instanceof Response) return pv;
-        const id = decodeURIComponent(req.params.id!);
         const no = await record(u, undefined, { action: "read_person", targetType: "person", targetId: id, ok: true });
         if (no) return no;
         const p = await pv.summary(id);
@@ -1281,9 +1337,10 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
       "/api/person/:id/open": {
         POST: global(async (req, u) => {
           if (!canCrossApp(u)) return forbidden("the cross-app view needs cross_app_safety@* or admin@*");
+          const id = decodeParam(req.params.id, "person id");
+          if (id instanceof Response) return id;
           const pv = peopleView();
           if (pv instanceof Response) return pv;
-          const id = decodeURIComponent(req.params.id!);
           const parsed = await readJsonBody<{ app?: string; reason?: string }>(req, {});
           if (parsed instanceof Response) return parsed;
           const b = parsed.body;
@@ -1326,7 +1383,7 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
         if (u instanceof Response) return u;
         const roles = rolesFor(u, app, mode);
         if (!roles.size) return forbidden(`no role for ${app}`);
-        const data: WsData = { app, user: u, cls: viewClass(roles), truth: truthFor(u, app) };
+        const data: WsData = { app, user: u, cls: viewClass(roles), truth: truthFor(u, app), grantsKey: grantsFingerprint(u, app, mode) };
         return srv.upgrade(req, { data, headers: SECURITY_HEADERS }) ? undefined : new Response("upgrade failed", { status: 400 });
       }
       return new Response("not found", { status: 404, headers: SECURITY_HEADERS });
@@ -1335,8 +1392,9 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
       open(ws: ServerWebSocket<WsData>) {
         sockets.add(ws);
         ws.subscribe(TOPIC);
-        ws.send(JSON.stringify({ type: "hello", mode, app: ws.data.app }));
-        scheduleExpiry(ws);
+        if (safeSend(ws, JSON.stringify({ type: "hello", mode, app: ws.data.app }))) {
+          scheduleExpiry(ws);
+        }
       },
       message() { },
       close(ws: ServerWebSocket<WsData>) {
@@ -1347,7 +1405,7 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
     },
   });
 
-  const checkTimer = setInterval(() => { for (const ws of sockets) recheck(ws); }, opts.socketCheckMs ?? 15_000);
+  const checkTimer = setInterval(() => { for (const ws of [...sockets]) recheck(ws); }, opts.socketCheckMs ?? 15_000);
   checkTimer.unref?.();
   if (!LOOPBACK.has(hostname)) console.warn(`Observatory: listening on ${hostname}, not only on this machine. Anyone with a token can use the API.`);
   const url = `http://${ANY_INTERFACE.has(hostname) ? "127.0.0.1" : hostname.includes(":") && !hostname.startsWith("[") ? `[${hostname}]` : hostname}:${server.port}`;

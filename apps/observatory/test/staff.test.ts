@@ -2,6 +2,7 @@
 // Cloudflare Access SSO, per-command and per-route role checks, the reviewer of record, the per-member
 // PII reveal, the audit log (written before data is returned), the production switch
 // (OBSERVATORY_REAL_ONLY) and the simulation lab.
+import { createRequire } from "node:module";
 import { setTimeout as sleep } from "node:timers/promises";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -869,6 +870,124 @@ describe("live sockets are authorized again (OBS-04, OBS-05)", () => {
       expect(await within(s.done, 5000)).toBe(WS_FORBIDDEN);
     } finally { await srv.stop(); await sql.close(); await dropTestDb(); }
   }, T);
+
+  test.skipIf(!pgAvailable)("recheck resets unified-workspace sockets on secondary-app revocation and same-viewClass downgrade without redundant delta", async () => {
+    const url = await testDb();
+    const sql = new SQL(url);
+    const k = await accessKeys();
+    const now = Math.floor(Date.now() / 1000);
+    await sql`insert into platform.staff_roles (email, role, app_id, granted_by) values
+      ('multi@example.org', 'safety', 'ntwrk', 'test'),
+      ('multi@example.org', 'reviewer', 'ntwrk', 'test'),
+      ('multi@example.org', 'reviewer', 'slop', 'test')`;
+    const srv = await createServer({
+      port: 0, development: false, trustCfAccess: true, roles: "admin@example.org:admin", cfAccess: { team: "ntwrk", aud: AUD, fetch: k.fetch },
+      staffRolesUrl: url, staffRolesEveryMs: 75, socketCheckMs: 60_000,
+      audit: { dir: join(dir, "audit-ws-grants-key") }, lab: { dir: join(dir, "lab-ws-grants-key") },
+      game: { personas: 12, seed: 1, pushMs: 3_600_000, tickMs: 3_600_000 },
+    });
+    try {
+      const assertion = (email: string) => k.sign({ aud: [AUD], iss: ISS, email, iat: now - 30, exp: now + 3600, amr: ["mfa"] });
+      const [viewer, admin] = await Promise.all([assertion("multi@example.org"), assertion("admin@example.org")]);
+      const identity = () => fetch(srv.url + "/api/me", { headers: { "cf-access-jwt-assertion": viewer } });
+      const ticket = await wsTicket(srv.url, viewer);
+      const s = openSocket(srv.url.replace("http", "ws") + "/ws?ticket=" + ticket, {});
+      await s.open;
+      const pause = async () => {
+        const response = await fetch(srv.url + "/api/control", {
+          method: "POST", headers: { "cf-access-jwt-assertion": admin, "content-type": "application/json" },
+          body: JSON.stringify({ type: "pause" }),
+        });
+        expect(response.status).toBe(200);
+        await response.body?.cancel();
+      };
+
+      await sql`delete from platform.staff_roles where email = 'multi@example.org' and app_id = 'slop'`;
+      await expect.poll(async () => ((await (await identity()).json()) as StaffUser).grants.some(g => g.app === "slop")).toBe(false);
+      const beforeCrossApp = s.msgs.length;
+      await pause();
+      await expect.poll(() => s.msgs.slice(beforeCrossApp).some(m => (m as { delta?: ObsDelta }).delta?.reset === true)).toBe(true);
+      await sleep(100);
+      expect(s.msgs.slice(beforeCrossApp).filter(m => (m as { type?: string }).type === "delta" || (m as { type?: string }).type === "clock")).toHaveLength(1);
+
+      await sql`delete from platform.staff_roles where email = 'multi@example.org' and role = 'safety'`;
+      await expect.poll(async () => ((await (await identity()).json()) as StaffUser).roles).toEqual(["reviewer"]);
+      const beforeDowngrade = s.msgs.length;
+      await pause();
+      await expect.poll(() => s.msgs.slice(beforeDowngrade).some(m => (m as { delta?: ObsDelta }).delta?.reset === true)).toBe(true);
+      await sleep(100);
+      expect(s.msgs.slice(beforeDowngrade).filter(m => (m as { type?: string }).type === "delta" || (m as { type?: string }).type === "clock")).toHaveLength(1);
+    } finally {
+      await srv.stop();
+      await sql.close();
+      await dropTestDb();
+    }
+  }, T);
+
+  test("broadcast isolates a dead socket that throws on send so other sockets still receive updates", async () => {
+    const adminTok = long("dead-sock-adm");
+    const srv = await createServer({
+      port: 0, development: false, tokens: `admin:${adminTok}`,
+      audit: { dir: join(dir, "audit-ws-dead") }, lab: { dir: join(dir, "lab-ws-dead") },
+      game: { personas: 12, seed: 1, pushMs: 3_600_000, tickMs: 3_600_000 },
+    });
+    const reqWs = createRequire(new URL("../../../packages/core/src/runtime/http.ts", import.meta.url));
+    const WsProto = (reqWs("ws") as { WebSocket: { prototype: { send: (...args: unknown[]) => unknown } } }).WebSocket.prototype;
+    const origSend = WsProto.send;
+    try {
+      const wsBase = srv.url.replace("http", "ws") + "/ws";
+      const s1 = openSocket(wsBase, { authorization: `Bearer ${adminTok}` });
+      const s2 = openSocket(wsBase, { authorization: `Bearer ${adminTok}` });
+      await Promise.all([s1.open, s2.open]);
+      await expect.poll(() => s1.msgs.length > 0 && s2.msgs.length > 0).toBe(true);
+
+      let threwOnce = false;
+      WsProto.send = function patchedSend(this: unknown, ...args: unknown[]) {
+        if (!threwOnce) {
+          threwOnce = true;
+          throw new Error("broken socket");
+        }
+        return origSend.apply(this, args);
+      };
+
+      const beforeS2 = s2.msgs.length;
+      const res = await fetch(srv.url + "/api/control", {
+        method: "POST",
+        headers: { authorization: `Bearer ${adminTok}`, "content-type": "application/json" },
+        body: JSON.stringify({ type: "pause" }),
+      });
+      expect(res.status).toBe(200);
+      await res.body?.cancel();
+
+      expect(threwOnce).toBe(true);
+      await expect.poll(() => s2.msgs.length > beforeS2).toBe(true);
+    } finally {
+      WsProto.send = origSend;
+      await srv.stop();
+    }
+  }, T);
+
+  test("malformed percent-encoding in route params returns 400 across all 8 Observatory routes", async () => {
+    const bad = "%E0%A4%A";
+    const checks: Array<{ method: string; path: string; body?: unknown }> = [
+      { method: "GET", path: `/api/member/${bad}` },
+      { method: "GET", path: `/api/member/${bad}/timeline` },
+      { method: "GET", path: `/api/member/${bad}/app` },
+      { method: "POST", path: `/api/member/${bad}/photos`, body: { reason: "safety review" } },
+      { method: "GET", path: `/api/opportunity/${bad}` },
+      { method: "GET", path: `/api/held/${bad}/photo` },
+      { method: "GET", path: `/api/person/${bad}` },
+      { method: "POST", path: `/api/person/${bad}/open`, body: { app: "ntwrk", reason: "safety review" } },
+    ];
+    for (const c of checks) {
+      const res = await as(TOK.admin, c.path, {
+        method: c.method,
+        ...(c.body ? { body: JSON.stringify(c.body) } : {}),
+      });
+      expect(res.status, `${c.method} ${c.path}`).toBe(400);
+      await res.body?.cancel();
+    }
+  });
 });
 
 describe("tokens, Access keys and the lab (OBS-11)", () => {

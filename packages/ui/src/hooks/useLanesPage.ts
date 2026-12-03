@@ -8,7 +8,7 @@ import {
   type LanesPage,
   step,
 } from "../../../core/src/generated/lanesPage.ts";
-import { TAG_BY_ID } from "../../../core/src/tags/ontology.ts";
+import { isProtectedCulturalFacet, TAG_BY_ID, TAG_FACET_TO_SPEC } from "../../../core/src/tags/ontology.ts";
 import { DEFAULT_MEMBER_WORK_MODES, DOMAIN_IDS, type DomainId, type MemberWorkModes } from "../../../core/src/types.ts";
 import { readLanes, saveLanes } from "../api/lanes.ts";
 import { takeCloudReturn } from "../lib/stepLink.ts";
@@ -17,15 +17,19 @@ import { createSignIn, emptySignInFields, type SignInFields, type SignInHandlers
 const isMinorAvailable = (availableDomains: readonly DomainId[]): boolean =>
   !availableDomains.includes("business") && !availableDomains.includes("dating");
 
+const isTagVisibleForAge = (tagId: string, isMinor: boolean): boolean => {
+  const node = TAG_BY_ID.get(tagId);
+  if (!node || node.sensitive || node.adultSubstance || isProtectedCulturalFacet(TAG_FACET_TO_SPEC[node.facet])) {
+    return false;
+  }
+  return !isMinor || (node.teenAllowed && node.allAgesSafe);
+};
+
 const filterTagsForAge = (tags: readonly string[], isMinor: boolean): string[] => {
   const out: string[] = [];
   for (const tagId of tags) {
     const trimmed = tagId.trim();
-    if (!trimmed || out.includes(trimmed)) continue;
-    if (isMinor) {
-      const node = TAG_BY_ID.get(trimmed);
-      if (!node || !node.teenAllowed || !node.allAgesSafe || node.adultSubstance === true) continue;
-    }
+    if (!trimmed || out.includes(trimmed) || !isTagVisibleForAge(trimmed, isMinor)) continue;
     out.push(trimmed);
   }
   return out;
@@ -151,6 +155,7 @@ export function useLanesPage({ siteKey }: LanesOptions): LanesController {
       const saved = await saveLanes(enable, disable, extras);
       const nextAvailable = saved.availableDomains ?? availableDomains;
       const nextMinor = isMinorAvailable(nextAvailable);
+      const persisted = saved.answer === "SaveOk" || saved.answer === "SavePartialBlocked";
       const fields: Partial<LanesData> = saved.enabledDomains && saved.availableDomains
         ? {
             enabledDomains: saved.enabledDomains,
@@ -158,8 +163,8 @@ export function useLanesPage({ siteKey }: LanesOptions): LanesController {
             availableDomains: saved.availableDomains,
             workModes: nextMinor ? undefined : (saved.workModes ?? current.current.workModes),
             exchangeEnabled: nextMinor ? undefined : (saved.exchangeEnabled ?? current.current.exchangeEnabled),
-            ...(saved.tags ? { selectedTags: filterTagsForAge(saved.tags, nextMinor) } : {}),
-            preferencesDirty: false,
+            selectedTags: filterTagsForAge(saved.tags ?? current.current.selectedTags, nextMinor),
+            ...(persisted ? { preferencesDirty: false } : {}),
           }
         : {};
       send({ type: "answerLanesSave", saveAnswer: saved.answer }, fields);

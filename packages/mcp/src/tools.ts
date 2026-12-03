@@ -383,7 +383,8 @@ const EMAIL_PATTERNS = CONTACT_PATTERNS.filter(p => p.name === "email" || p.name
 const EMAIL_CUE = /[@＠﹫]|[\[\(\{<]\s*(?:at|\.)\s*[\]\)\}>]|(?:^|[\s_\[\(\{<])(?:dot|punto)(?:$|[\s_\]\)\}>])/i;
 const SPELLED_CODE = /(?:\b(?:zero|oh|one|two|three|four|five|six|seven|eight|nine|cero|uno|dos|tres|cuatro|cinco|seis|siete|ocho|nueve)\b[\s.,/\-_]*){4,}/i;
 const CODE_CONTEXT_CUE = /\b(?:code|otp|pin|passcode|verif(?:y|ication)|token|auth|2fa|mfa|login|sign[- ]?in|texted|sms)\b/i;
-const VERIFICATION_CODE_LABEL = /\b(?:otp(?:\s+code)?|passcode|(?:verification|one[- ]time|login|sign[- ]?in|security|sms|texted|2fa|mfa)\s+code|(?:my|your)\s+code)\s*(?:(?:is|was)\s+)?[:=]?\s*["'“‘]?\s*$/i;
+const VERIFICATION_CODE_LABEL = /(?:(?:\b(?:otp|pin|passcode|token|auth|2fa|mfa|sms|verif(?:y|ication))(?:\s+code)?|\b(?:one[- ]time|login|sign[- ]?in|security)\s+code|\btexted(?:\s+(?:me|us|you))?(?:\s+code)?|\b(?:(?:the|this|my|your)\s+)?(?<!\b(?:zip|postal|area)[\s-])code)\b)\s*(?:(?:is|was)\s+)?(?:[:=\-—–]\s*)?#?\s*[(\["'“‘]?\s*$/i;
+const VERIFICATION_CODE_SUFFIX = /^\s*[)\]"'”’]?\s*(?:(?:(?:is|was)\s+(?:(?:the|this|my|your)\s+)?|(?:[:=\-—–]\s*|\(\s*|\[\s*))(?:otp(?:\s+code)?|passcode|pin|token|(?:verification|one[- ]time|login|sign[- ]?in|security|sms|texted|2fa|mfa|auth)\s+code|verif(?:y|ication)|2fa|mfa|(?<!\b(?:zip|postal|area)[\s-])code)\b|(?:to\s+(?:verif(?:y|ication)|log\s*in|sign\s*in|auth(?:enticate)?)|for\s+(?:verif(?:y|ication)|2fa|mfa|auth(?:entication)?|login|sign[- ]?in))\b)/i;
 const BENIGN_FOUR_DIGIT_UNIT = /^\s*(?:elo|rating|sqft|sq\.?\s*ft\.?|ft|feet|meters?|m\b|km|kcal|cal|lbs?|words?|pages?|rpm|cc|hp|watts?|usd|dollars?|bucks?|\/mo|\/month|\/yr|\/year)\b/i;
 
 function digitFold(text: string): string {
@@ -436,13 +437,13 @@ export function contactOrCode(text: string): boolean {
       const digits = run.replace(/\D/g, "").length;
       if (digits >= 7) return true;
       const head = s.slice(0, m.index!);
+      const tail = s.slice(m.index! + run.length);
       if (/^\(?\d{5}\)?$/.test(run) && text.includes(run)) {
-        if (VERIFICATION_CODE_LABEL.test(head)) return true;
+        if (VERIFICATION_CODE_LABEL.test(head) || VERIFICATION_CODE_SUFFIX.test(tail)) return true;
         continue;
       }
       const range = /^(\d{1,3})-(\d{1,3})$/.exec(run);
       if (range && Number(range[1]) >= 1 && Number(range[1]) <= Number(range[2]) && Number(range[2]) <= 120) continue;
-      const tail = s.slice(m.index! + run.length);
       if (/^[0-5]\d\s*-\s*(?:[01]?\d|2[0-3])$/.test(run) && /(?<![\d:])(?:[01]?\d|2[0-3]):$/.test(head) && /^:[0-5]\d(?![\d:])/.test(tail)
         && !CODE_CONTEXT_CUE.test(head.slice(-32)) && !CODE_CONTEXT_CUE.test(tail.slice(0, 24))) continue;
       const alone = !/\w/.test(s[m.index! - 1] ?? "") && !/\w/.test(s[m.index! + run.length] ?? "");

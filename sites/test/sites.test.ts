@@ -906,7 +906,8 @@ test("landing pages stay minimal (< 45 words) and lanes page hides adult control
   expect(lanesViewSrc).toContain("data-lanes-disclosure");
   expect(lanesViewSrc).toContain("data-exchange-toggle");
   expect(lanesViewSrc).toContain("isTagVisibleForAge");
-  expect(lanesViewSrc).toContain("node.teenAllowed && node.allAgesSafe && node.adultSubstance !== true");
+  expect(lanesViewSrc).toContain("node.sensitive || node.adultSubstance || isProtectedCulturalFacet");
+  expect(lanesViewSrc).toContain("node.teenAllowed && node.allAgesSafe");
 });
 
 test("turnstileScriptUrl enforces isDevLoopbackAllowed and refuses loopback when NODE_ENV=production", () => {

@@ -2,7 +2,7 @@
 import { type ComponentProps, type FormEvent, type ReactNode, useId } from "react";
 import { type AppKey, supportEmail } from "../../../core/src/generated/brandIdentity.ts";
 import { type LanesError, lanesBusy, lanesScreenWaiting } from "../../../core/src/generated/lanesPage.ts";
-import { TAG_BY_ID, type TagNode } from "../../../core/src/tags/ontology.ts";
+import { isProtectedCulturalFacet, TAG_BY_ID, TAG_FACET_TO_SPEC, type TagNode } from "../../../core/src/tags/ontology.ts";
 import { DEFAULT_MEMBER_WORK_MODES, DOMAIN_IDS, type MemberWorkModes } from "../../../core/src/types.ts";
 import { apiMessages } from "../api/client.ts";
 import type { LanesController } from "../hooks/useLanesPage.ts";
@@ -43,9 +43,11 @@ const QUICK_TAG_NODES: readonly TagNode[] = QUICK_TAG_IDS.flatMap((id) => {
 });
 
 const isTagVisibleForAge = (tagId: string, isMinor: boolean): boolean => {
-  if (!isMinor) return true;
   const node = TAG_BY_ID.get(tagId);
-  return Boolean(node && node.teenAllowed && node.allAgesSafe && node.adultSubstance !== true);
+  if (!node || node.sensitive || node.adultSubstance || isProtectedCulturalFacet(TAG_FACET_TO_SPEC[node.facet])) {
+    return false;
+  }
+  return !isMinor || (node.teenAllowed && node.allAgesSafe);
 };
 
 const formatTagLabel = (tagId: string): string => {
