@@ -303,6 +303,7 @@ import {
 } from "./vip-engine.ts";
 
 import {
+  canReconcileGmailPollMessage,
   createPlaywrightGmailDriver,
   GmailComposeNotStarted,
   GmailLocalAdapter,
@@ -896,31 +897,23 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
     }
     if (result.ok && result.messages.length > 0) {
       const ownAccount = (gmailAccount ?? result.account ?? "").trim().toLowerCase();
-      const [allHumans, allVips, allCampaigns] = await Promise.all([
-        opts.store.listHumans({ limit: 500 }),
+      const [allVips, allCampaigns] = await Promise.all([
         opts.store.listVipProspects({ limit: 500 }),
         opts.store.listCampaigns({ limit: 200 }),
       ]);
-      const knownEmails = new Set<string>();
-      for (const h of allHumans) {
-        if (h.contactEmail?.trim()) knownEmails.add(h.contactEmail.trim().toLowerCase());
-      }
-      for (const v of allVips) {
-        if (v.contactEmail?.trim()) knownEmails.add(v.contactEmail.trim().toLowerCase());
-      }
       const campaignById = new Map(allCampaigns.map((c) => [c.id, c]));
 
       for (const msg of result.messages) {
+        if (!canReconcileGmailPollMessage(msg)) continue;
         const senderEmail = (msg.bouncedRecipient || msg.fromEmail || "").trim().toLowerCase();
         if (!senderEmail || !senderEmail.includes("@")) continue;
         if (ownAccount && senderEmail === ownAccount && msg.kind !== "bounce") {
           continue;
         }
-        const existing = msg.threadId
-          ? await opts.store.getOutreachMessageByExternalRef(msg.threadId)
+        const existing = msg.matchedOutreachId
+          ? await opts.store.getOutreachMessage(msg.matchedOutreachId)
           : null;
         const emailHash = keyedContactHash("email", senderEmail, env) ?? senderEmail;
-        const isTrackedContact = Boolean(existing) || knownEmails.has(senderEmail);
 
         if (msg.kind === "stop" || msg.kind === "underage" || msg.kind === "bounce") {
           const reason =
@@ -939,7 +932,7 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
           });
           if (msg.kind === "bounce") {
             compliance.recordHttpOutcome("paid:email:gmail_local", { ok: false, status: 550, hardBounce: true });
-          } else if (msg.kind === "stop" && isTrackedContact) {
+          } else if (msg.kind === "stop") {
             compliance.recordHttpOutcome("paid:email:gmail_local", { ok: true, stopped: true });
           }
           await opts.store.recordContactSuppression({
