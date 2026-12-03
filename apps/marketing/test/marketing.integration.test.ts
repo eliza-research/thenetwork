@@ -5839,7 +5839,7 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
           expect.soft(vip.data).toMatchObject({ reason: "contact_fence_blocked" });
           expect.soft(apollo.data).toMatchObject({ blockedReason: "contact_fence_blocked" });
           const apolloPersonId = `mkt-contact-fence-${transition}`;
-          const cacheKey = `apollo:match:${createHash("sha256").update(apolloPersonId).digest("hex")}`;
+          const cacheKey = `apollo:match:dry:${createHash("sha256").update(apolloPersonId).digest("hex")}`;
           const now = clock.now();
           await store.upsertEnrichmentCache({
             cacheKey, provider: "apollo", operation: "people_match", contactHash: emailHash,
@@ -5861,7 +5861,7 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
       } else {
         const apolloPersonId = "mkt-contact-fence-legacy-cache";
         const lookupDigest = createHash("sha256").update(apolloPersonId).digest("hex");
-        const cacheKey = `apollo:match:${lookupDigest}`;
+        const cacheKey = `apollo:match:dry:${lookupDigest}`;
         const now = clock.now();
         expect(apollo.data.person).not.toBeNull();
         await store.upsertEnrichmentCache({
