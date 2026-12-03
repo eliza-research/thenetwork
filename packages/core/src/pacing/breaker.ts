@@ -218,9 +218,13 @@ export class MultiSignalCircuitBreaker {
       this.window.errors += 1;
       if (outcome.status === undefined || outcome.status >= 500) {
         this.consecutive5xx += 1;
+      } else {
+        this.consecutive5xx = 0;
       }
     } else if (outcome.ok) {
       this.window.delivered += 1;
+      this.consecutive5xx = 0;
+    } else {
       this.consecutive5xx = 0;
     }
 
