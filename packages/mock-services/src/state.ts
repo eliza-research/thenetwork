@@ -30,7 +30,17 @@ export type MockServiceName =
   | "wda"
   | "ops"
   | "discovery"
-  | "turnstile";
+  | "turnstile"
+  | "workers_ai"
+  | "venues"
+  | "rentahuman"
+  | "cloud_auth"
+  | "devices"
+  | "jobs"
+  | "dating"
+  | "events"
+  | "exchange"
+  | "web";
 
 export type SocialPlatform = "x" | "instagram" | "tiktok" | "reddit" | "linkedin" | "discord";
 
@@ -234,7 +244,8 @@ export interface WebhookSubscription {
     | "tiktok"
     | "reddit"
     | "linkedin"
-    | "discord";
+    | "discord"
+    | "rentahuman";
   url: string;
   secret: string;
   events: string[];

@@ -1,8 +1,9 @@
 import {
-  LUMA_API_BASE,
   normalizeLumaWebhookEvent,
+  resolveLumaApiBase,
   type NormalizedExternalRsvpEvent,
 } from "../../core/src/externalEvents.ts";
+import type { DevLoopbackEnv } from "../../core/src/dev-loopback.ts";
 import { readCapped } from "../../platform/src/body.ts";
 import { normalizePhone } from "../../platform/src/phone.ts";
 
@@ -43,12 +44,13 @@ export async function readLumaGuest(input: {
   apiKey: string;
   nowMs: number;
   fetchImpl?: typeof fetch;
+  env?: DevLoopbackEnv;
 }): Promise<LumaGuestRead> {
   const now = new Date(input.nowMs);
   if (!input.eventId.trim() || !input.guestId.trim() || !input.apiKey.trim() || !Number.isFinite(now.getTime())) {
     return { kind: "unavailable" };
   }
-  const url = new URL("/v1/events/guests/get", LUMA_API_BASE);
+  const url = new URL("/v1/events/guests/get", resolveLumaApiBase(input.env));
   url.searchParams.set("event_id", input.eventId);
   url.searchParams.set("id", input.guestId);
   try {

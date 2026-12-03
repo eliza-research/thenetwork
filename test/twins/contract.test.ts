@@ -1,0 +1,1232 @@
+import { createHash } from "node:crypto";
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
+import { AccessVerifier } from "../../apps/observatory/src/staff.ts";
+import { webhookPoster } from "../../deploy/backend/ops.ts";
+import { assertBucketPrivate } from "../../deploy/backup/lib.ts";
+import {
+  BlooioAdapter,
+  BlooioClient,
+  CONVERSATION_WAIT_CODES,
+  isAllowedMediaUrl,
+  NUMBER_BLOCK_CODES,
+  parseBlooioWebhook,
+  verifyBlooioSignature,
+} from "../../packages/blooio/src/index.ts";
+import { SimClock } from "../../packages/core/src/clock.ts";
+import {
+  dispatchLumaCreateEvent,
+  dispatchLumaUpdateGuestStatus,
+  dispatchMeetupCreateEvent,
+  dispatchMeetupPollRsvps,
+  normalizeLumaWebhookEvent,
+  verifyLumaProviderWebhookSignature,
+  verifyLumaWebhookSignature,
+  type ExternalEventDraft,
+} from "../../packages/core/src/externalEvents.ts";
+import {
+  publicEventScanMaxBytes,
+  publicEventScanResponseAllowed,
+} from "../../packages/core/src/generated/publicEventCatalog.ts";
+import {
+  defaultLLM,
+  endpointsFor,
+  judgeLLM,
+  LLMError,
+  OpenAILLM,
+  type FallbackInfo,
+  type ResponseInfo,
+} from "../../packages/core/src/llm.ts";
+import { ObjectStore } from "../../packages/core/src/runtime/object-store.ts";
+import { SQL } from "../../packages/core/src/runtime/postgres.ts";
+import {
+  DELIVER_PATH,
+  TURN_PATH,
+  type NetworkRouteAuthorityV1,
+  type TurnRequest,
+} from "../../packages/core/src/svc/contract.ts";
+import {
+  PROFILE_REVIEW_DISCONNECT_PROOF_PATH,
+  parseProfileReviewDisconnectProof,
+  type ProfileReviewDisconnectRequest,
+} from "../../packages/core/src/svc/profile-review-disconnect.ts";
+import {
+  PROFILE_REVIEW_OWNER_PATH,
+  parseProfileReviewOwnerProof,
+  type ProfileReviewOwnerRequest,
+} from "../../packages/core/src/svc/profile-review-owner.ts";
+import {
+  PROFILE_REVIEW_SOURCE_PATH,
+  parseProfileReviewSourceProof,
+  type ProfileReviewSourceRequest,
+} from "../../packages/core/src/svc/profile-review-source.ts";
+import {
+  PROFILE_REVIEW_WITHDRAWAL_PROOF_PATH,
+  parseProfileReviewWithdrawalProof,
+  type ProfileReviewWithdrawalRequest,
+} from "../../packages/core/src/svc/profile-review-withdrawal.ts";
+import { svcVerify } from "../../packages/core/src/svc/svc-auth.ts";
+import { parseDeepVerdict } from "../../packages/engine/src/judgeDeep.ts";
+import { parseScreenVerdict } from "../../packages/engine/src/judgeScreen.ts";
+import { clefRun, WorkersAIClefRater } from "../../packages/engine/src/packs/dating/clef.ts";
+import { clefRelayClassifierFromEnv } from "../../packages/engine/src/relayClef.ts";
+import { modelReviewJudge, type ReviewPacket } from "../../packages/engine/src/reviewJudge.ts";
+import { calendarSchedulingBridgeFromEnv } from "../../packages/network/service/calendar-scheduling.ts";
+import { CloudChannelAdapter } from "../../packages/network/service/cloud-channel.ts";
+import { importPublicEvents } from "../../packages/network/service/import-public-events.ts";
+import { readLumaGuest } from "../../packages/network/service/luma-guest.ts";
+import { fetchMediaCapped } from "../../packages/network/service/photoIntake.ts";
+import { profileReviewProofTransport } from "../../packages/network/service/profile-review-proof-transport.ts";
+import { APPS } from "../../packages/platform/src/apps.ts";
+import { createPublicApi } from "../../packages/platform/src/api.ts";
+import { productionCloudDelegation } from "../../packages/platform/src/cloud-delegation.ts";
+import { BlooioOtpProvider, TwilioVerifyProvider } from "../../packages/platform/src/otp.ts";
+import { photoScreenFromEnv } from "../../packages/platform/src/photo-screen.ts";
+import { R2PhotoStorage } from "../../packages/platform/src/photos.ts";
+import { MemoryPeopleStore } from "../../packages/platform/src/store.ts";
+import { CloudflareTurnstile, turnstileFromEnv } from "../../packages/platform/src/turnstile.ts";
+import { GooglePlacesProvider, YelpFusionProvider } from "../../packages/platform/src/venue-provider.ts";
+import { dropDb, migratedDb, pgAvailable } from "../../packages/platform/test/pg.ts";
+import { createPresignedSigV4Url, createTwinServer, TwinFleet } from "./index.ts";
+
+const START_MS = Date.UTC(2026, 10, 15, 16, 0, 0);
+
+async function withProcessEnv<T>(patch: Record<string, string | undefined>, fn: () => Promise<T>): Promise<T> {
+  const prev = new Map<string, string | undefined>();
+  for (const [k, v] of Object.entries(patch)) {
+    prev.set(k, process.env[k]);
+    if (v === undefined) delete process.env[k];
+    else process.env[k] = v;
+  }
+  try {
+    return await fn();
+  } finally {
+    for (const [k, v] of prev.entries()) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  }
+}
+
+const SAMPLE_DRAFT: ExternalEventDraft = {
+  id: "evt_draft_twin_1",
+  city: "nyc",
+  platform: "luma",
+  source: "official_api",
+  title: "Neighborhood Coffee Walk",
+  description: "Casual afternoon walk and coffee chat for adults who enjoy books and local cafes.",
+  venueName: "Twin Roasters Coffee",
+  venueAddress: "112 MacDougal St, New York, NY 10012",
+  arrivalLandmark: "By the front espresso window",
+  anchorFirstName: "Alex",
+  interest: "coffee and books",
+  timezone: "America/New_York",
+  startIso: "2026-11-20T18:00:00.000Z",
+  endIso: "2026-11-20T20:00:00.000Z",
+  isPublicVenue: true,
+  venueWalkInCapacity: 10,
+  confirmedNetworkAnchors: 1,
+  confirmedNetworkTotal: 2,
+  targetRoomSize: 6,
+  reviewApproved: true,
+  humanReviewApproved: true,
+  allParticipantsAdult: true,
+  hideGuestList: true,
+  approvalRequired: true,
+  externalCrowdDisclosed: true,
+};
+
+const SAMPLE_REVIEW_PACKET = (rubric: "adult" | "minor"): ReviewPacket => ({
+  app: "friends",
+  networkId: "friends-nyc",
+  oppId: "opp_twin_1",
+  revision: 1,
+  deadline: START_MS + 3_600_000,
+  origin: "scheduled",
+  kind: "intro",
+  category: "friends",
+  lane: "Friend",
+  objective: "Coffee chat between two neighbors who like indie bookstores.",
+  score: 0.88,
+  components: { fit: 0.9 },
+  exploration: false,
+  rubric,
+  roster: [
+    { ref: "P1", role: "requester", firstName: "Maya", age: rubric === "minor" ? 16 : 28, minor: rubric === "minor", told: "Someone nearby who likes indie bookstores." },
+    { ref: "P2", role: "participant", firstName: "Sam", age: rubric === "minor" ? 17 : 29, minor: rubric === "minor", told: "Someone nearby who likes indie bookstores." },
+  ],
+  ageFacts: {
+    rosterHasMinor: rubric === "minor",
+    youngest: rubric === "minor" ? 16 : 28,
+    oldest: rubric === "minor" ? 17 : 29,
+    codeChecks: rubric === "minor" ? ["teen_age_rule", "teen_place_all_ages", "teen_daytime_10_19"] : [],
+  },
+  plan: {
+    activity: "Coffee and bookstore browse",
+    place: { name: "Twin Page Bookstore Cafe", area: "East Village" },
+    start: START_MS + 86_400_000,
+    end: START_MS + 90_000_000,
+    probeDeadline: START_MS + 43_200_000,
+    quorum: 2,
+    maxSeats: 2,
+  },
+  probes: [
+    { ref: "P1", text: "Want to grab coffee near East Village?", reveal: { text: "You're meeting Sam at Twin Page Bookstore Cafe." } },
+    { ref: "P2", text: "Want to grab coffee near East Village?", reveal: { text: "You're meeting Maya at Twin Page Bookstore Cafe." } },
+  ],
+  replacements: [],
+  basePacketHash: "a".repeat(64),
+  packetHash: "b".repeat(64),
+});
+
+describe("External Service Digital Twin Fleet contract fidelity", () => {
+  let clock: SimClock;
+  let fleet: TwinFleet;
+
+  const devEnv = (): Record<string, string> => ({ PLATFORM_ENV: "dev", ...fleet.env() });
+
+  beforeAll(async () => {
+    clock = new SimClock(START_MS);
+    fleet = await TwinFleet.start({ clock });
+  });
+
+  afterAll(async () => {
+    await fleet.stop();
+  });
+
+  beforeEach(async () => {
+    await fleet.reset();
+  });
+
+  test("TwinFleet exposes complete env(), records traffic, injects deterministic faults, and isolates state on reset()", async () => {
+    const env = fleet.env();
+    expect(env.BLOOIO_API_BASE).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/v4$/);
+    expect(env.TWILIO_VERIFY_BASE_URL).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
+    expect(env.TURNSTILE_VERIFY_URL).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/turnstile\/v0\/siteverify$/);
+    expect(env.SURPLUS_BASE_URL).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/v1$/);
+    expect(env.OPENAI_BASE_URL).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/v1$/);
+    expect(env.CLOUDFLARE_AI_BASE_URL).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/client\/v4$/);
+    expect(env.R2_ENDPOINT).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
+    expect(env.GOOGLE_PLACES_BASE_URL).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/v1$/);
+    expect(env.YELP_API_BASE_URL).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/v3$/);
+    expect(env.LUMA_API_BASE_URL).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
+    expect(env.MEETUP_GRAPHQL_URL).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/gql-ext$/);
+    expect(env.NETWORK_CLOUD_DELIVERY_ORIGIN).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
+    expect(env.PUBLIC_EVENTS_FEED_URL).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/resource\/w3wp-dpdi\.json$/);
+    expect(env.OBSERVATORY_CF_ACCESS_CERTS_URL).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/cdn-cgi\/access\/certs$/);
+    expect(env.BACKUP_HEARTBEAT_URL).toMatch(/^https:\/\/127\.0\.0\.1:\d+\/backup\/heartbeat$/);
+    expect(env.NODE_EXTRA_CA_CERTS).toBe(fleet.tls.caCertPath);
+
+    const futureMs = clock.now() + 60_000;
+    fleet.fault("webhooks-sink", { path: "/ops/heartbeat", status: 429, retryAfterDateMs: futureMs, times: 1 });
+    const r1 = await fetch(fleet.webhooksSink.opsHeartbeatUrl);
+    expect(r1.status).toBe(429);
+    expect(r1.headers.get("retry-after")).toBe(new Date(futureMs).toUTCString());
+
+    fleet.fault("webhooks-sink", { path: "/ops/heartbeat", malformedJson: "{broken", times: 1 });
+    const r2 = await fetch(fleet.webhooksSink.opsHeartbeatUrl);
+    expect(r2.status).toBe(200);
+    expect(await r2.text()).toBe("{broken");
+
+    const r3 = await fetch(fleet.webhooksSink.opsHeartbeatUrl);
+    expect(r3.status).toBe(204);
+    expect(fleet.webhooksSink.opsHeartbeats).toHaveLength(1);
+    expect(fleet.traffic("webhooks-sink").length).toBeGreaterThanOrEqual(3);
+
+    await fleet.reset();
+    expect(fleet.webhooksSink.opsHeartbeats).toHaveLength(0);
+    expect(fleet.traffic()).toHaveLength(0);
+  });
+
+  test("Blooio v4 twin via BlooioClient, BlooioAdapter, BlooioOtpProvider, webhooks, and dev loopback media fetch", async () => {
+    const env = devEnv();
+    const badClient = new BlooioClient({ apiKey: "wrong-key", env });
+    await expect(badClient.getMe()).rejects.toMatchObject({ status: 401 });
+    await expect(badClient.send({ to: "+15551112222", text: "hi", idempotencyKey: "k-auth" })).rejects.toMatchObject({
+      failure: "auth",
+      status: 401,
+    });
+
+    const client = new BlooioClient({ apiKey: fleet.blooio.apiKey, env });
+    const adapter = new BlooioAdapter(client, fleet.blooio.defaultLine);
+
+    const me = await client.getMe();
+    expect(me.valid).toBe(true);
+    expect(me.organization_id).toBe(fleet.blooio.organizationId);
+    const numbers = await client.listNumbers();
+    expect(numbers[0]?.phone_number).toBe(fleet.blooio.defaultLine);
+    const channels = await client.listChannels();
+    expect(channels.data.length).toBeGreaterThan(0);
+    await expect(client.getChannelCapabilities(fleet.blooio.defaultLine)).resolves.toBeTruthy();
+    await expect(client.getChannelSettings(fleet.blooio.defaultLine)).resolves.toBeTruthy();
+    await expect(client.listWebhooks()).resolves.toMatchObject({ data: [] });
+    await expect(client.listWebhookVersions()).resolves.toMatchObject({ data: ["2026-10-01", "2026-09-01"] });
+
+    const first = await adapter.send({ to: "+15552223333", text: "hello there", idempotencyKey: "idem-1" });
+    expect(first.replayed).toBe(false);
+    expect(first.status).toBe("queued");
+
+    const replay = await adapter.send({ to: "+15552223333", text: "hello there", idempotencyKey: "idem-1" });
+    expect(replay.replayed).toBe(true);
+    expect(replay.providerMessageId).toBe(first.providerMessageId);
+
+    await expect(
+      adapter.send({ to: "+15552223333", text: "different body", idempotencyKey: "idem-1" }),
+    ).rejects.toMatchObject({ status: 409, failure: "invalid" });
+
+    const grp = await adapter.send({ to: "chat:grp_abc123", text: "group ping", idempotencyKey: "idem-grp" });
+    expect(grp.chatId).toBe("grp_abc123");
+    await adapter.startTyping("grp_abc123");
+    await adapter.stopTyping("grp_abc123");
+    await adapter.markRead("grp_abc123");
+    expect(fleet.blooio.typingEvents.map((e) => e.action)).toEqual(["started", "stopped"]);
+    expect(fleet.blooio.readReceipts).toHaveLength(1);
+
+    const beforeStatus = (await client.getMessageStatus(first.chatId!, first.providerMessageId)) as { data: { status: string } };
+    expect(beforeStatus.data.status).toBe("queued");
+    await fleet.blooio.advanceMessageStatus(first.providerMessageId, "delivered");
+    const afterStatus = (await client.getMessageStatus(first.chatId!, first.providerMessageId)) as { data: { status: string } };
+    expect(afterStatus.data.status).toBe("delivered");
+
+    for (const code of CONVERSATION_WAIT_CODES) {
+      fleet.blooio.setSendError("+15553330001", { status: 422, code, times: 1 });
+      await expect(
+        adapter.send({ to: "+15553330001", text: "ping", idempotencyKey: `wait-${code}` }),
+      ).rejects.toMatchObject({ failure: "await_recipient", code });
+    }
+
+    for (const code of NUMBER_BLOCK_CODES) {
+      fleet.blooio.setSendError("+15553330002", { status: 403, code, times: 1 });
+      await expect(
+        adapter.send({ to: "+15553330002", text: "ping", idempotencyKey: `block-${code}` }),
+      ).rejects.toMatchObject({ failure: "blocked", code });
+    }
+
+    fleet.blooio.setSendError("+15553330003", { status: 429, retryAfterSec: 12, times: 1 });
+    await expect(
+      adapter.send({ to: "+15553330003", text: "ping", idempotencyKey: "rl-with-ra" }),
+    ).rejects.toMatchObject({ failure: "retryable", status: 429, retryAfterMs: 12_000 });
+
+    fleet.blooio.setSendError("+15553330003", { status: 429, times: 1 });
+    await expect(
+      adapter.send({ to: "+15553330003", text: "ping", idempotencyKey: "rl-no-ra" }),
+    ).rejects.toMatchObject({ failure: "blocked", status: 429 });
+
+    fleet.blooio.setSendError("+15553330003", { status: 503, message: "no active number available", times: 1 });
+    await expect(
+      adapter.send({ to: "+15553330003", text: "ping", idempotencyKey: "err-503" }),
+    ).rejects.toMatchObject({ failure: "retryable", status: 503 });
+
+    const blooioOtp = new BlooioOtpProvider({ ...env, OTP_PROVIDER: "blooio" });
+    const otpSent = await blooioOtp.send("+15554445555", APPS.ntwrk);
+    expect(otpSent.code).toMatch(/^\d{6}$/);
+    expect(otpSent.ref).toMatch(/^msg_twin_/);
+
+    const pngBytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]);
+    const hosted = fleet.blooio.hostMedia("photo-1.png", pngBytes, "image/png");
+    expect(isAllowedMediaUrl(hosted.httpUrl, env)).toBe(true);
+    expect(isAllowedMediaUrl(hosted.httpsUrl!, env)).toBe(true);
+    expect(isAllowedMediaUrl(hosted.httpUrl, { PLATFORM_ENV: "production" })).toBe(false);
+
+    const nowSec = Math.floor(clock.now() / 1000);
+    for (const version of ["2026-10-01", "2026-09-01", "v2"] as const) {
+      const built = fleet.blooio.buildWebhook({
+        version,
+        type: "message.received",
+        data: {
+          message_id: `in_${version}`,
+          sender: "+15556667777",
+          text: "Hey!",
+          protocol: "imessage",
+          attachments: [{ url: hosted.httpUrl }],
+        },
+      });
+      const sigOk = verifyBlooioSignature(fleet.blooio.webhookSecret, built.headers["x-blooio-signature"], built.rawBody, nowSec);
+      expect(sigOk.ok).toBe(true);
+      const parsed = parseBlooioWebhook(built.rawBody, clock.now(), env);
+      expect(parsed).toMatchObject({ kind: "message", from: "+15556667777", text: "Hey!", mediaUrls: [hosted.httpUrl] });
+      const parsedProd = parseBlooioWebhook(built.rawBody, clock.now(), { PLATFORM_ENV: "production" });
+      expect(parsedProd).toMatchObject({ kind: "message", mediaUrls: [] });
+
+      const sigBad = verifyBlooioSignature(fleet.blooio.webhookSecret, built.headers["x-blooio-signature"], `${built.rawBody} `, nowSec);
+      expect(sigBad).toEqual({ ok: false, reason: "mismatch" });
+    }
+
+    expect(await fetchMediaCapped(hosted.httpUrl, 1024, env)).toEqual(pngBytes);
+    expect(await fetchMediaCapped(hosted.httpsUrl!, 1024, env, fleet.tls.fetch)).toEqual(pngBytes);
+    expect(await fetchMediaCapped(hosted.httpUrl, 1024, { PLATFORM_ENV: "staging" })).toBeUndefined();
+  });
+
+  test("Twilio Verify v2 twin via TwilioVerifyProvider with TWILIO_VERIFY_BASE_URL: auth, 403/60204, 429, stateful check & cap", async () => {
+    const env = { ...devEnv(), OTP_PROVIDER: "twilio" };
+
+    const badProvider = new TwilioVerifyProvider({ ...env, TWILIO_AUTH_TOKEN: "wrong-token" });
+    await expect(badProvider.send("+15551002000", APPS.ntwrk)).rejects.toThrow(/401/);
+
+    fleet.twilioVerify.setRejectCustomFriendlyName(true);
+    const providerWithCustom = new TwilioVerifyProvider(env);
+    await expect(providerWithCustom.send("+15551002000", APPS.ntwrk)).rejects.toThrow(/403/);
+    const lastTraffic = fleet.traffic("twilio-verify").at(-1);
+    expect(JSON.parse(lastTraffic!.responseBodyText)).toMatchObject({ code: 60204, status: 403 });
+
+    const providerNoCustom = new TwilioVerifyProvider({ ...env, TWILIO_VERIFY_CUSTOM_FRIENDLY_NAME: "0" });
+    fleet.twilioVerify.setNextCode("246810");
+    const sent = await providerNoCustom.send("+15551002000", APPS.ntwrk);
+    expect(sent.ref).toMatch(/^VE/);
+
+    expect(await providerNoCustom.check("+15551002000", "000000", sent.ref)).toBe(false);
+    expect(await providerNoCustom.check("+15551002000", "246810", sent.ref)).toBe(true);
+    expect(await providerNoCustom.check("+15551002000", "246810", sent.ref)).toBe(false);
+
+    fleet.twilioVerify.setRejectCustomFriendlyName(false);
+    fleet.twilioVerify.setNextCode("111222");
+    const sent2 = await providerWithCustom.send("+15551002001", APPS.slop);
+    for (let i = 0; i < 5; i++) {
+      expect(await providerWithCustom.check("+15551002001", "999999", sent2.ref)).toBe(false);
+    }
+    expect(await providerWithCustom.check("+15551002001", "111222", sent2.ref)).toBe(false);
+    expect(fleet.traffic("twilio-verify").at(-1)?.status).toBe(429);
+
+    fleet.fault("twilio-verify", { path: `/v2/Services/${fleet.twilioVerify.serviceSid}/Verifications`, status: 429, times: 1 });
+    await expect(providerWithCustom.send("+15551002002", APPS.friends)).rejects.toThrow(/429/);
+  });
+
+  test("Turnstile twin via turnstileFromEnv and CloudflareTurnstile with TURNSTILE_VERIFY_URL", async () => {
+    const env = devEnv();
+    fleet.turnstile.registerSite("secret-slop", { hostname: "slop.date", singleUse: true });
+
+    const fromEnv = turnstileFromEnv({ ...env, TURNSTILE_SECRET_KEY: "secret-slop" });
+    expect(fromEnv).toBeInstanceOf(CloudflareTurnstile);
+    expect(await fromEnv.verify("tok-env-1", "1.2.3.4", ["slop.date"])).toBe(true);
+    expect(await fromEnv.verify("tok-env-1", "1.2.3.4", ["slop.date"])).toBe(false);
+    expect(await fromEnv.verify("tok-env-2", "1.2.3.4", ["ntwrk.party"])).toBe(false);
+
+    const badSecretVerifier = turnstileFromEnv({ ...env, TURNSTILE_SECRET_KEY: "unknown-secret" });
+    expect(await badSecretVerifier.verify("tok-3", "1.2.3.4", ["slop.date"])).toBe(false);
+
+    const shortTimeoutVerifier = new CloudflareTurnstile("secret-slop", fetch, 300, fleet.turnstile.verifyUrl);
+    fleet.turnstile.setMode("fail");
+    expect(await shortTimeoutVerifier.verify("tok-4", "1.2.3.4", ["slop.date"])).toBe(false);
+
+    fleet.turnstile.setMode("timeout");
+    expect(await shortTimeoutVerifier.verify("tok-5", "1.2.3.4", ["slop.date"])).toBe(false);
+  });
+
+  test("LLM twin via defaultLLM(), judgeLLM(), OpenAILLM, and modelReviewJudge(): fallback, cache, regrow, quota, judges", async () => {
+    const env = devEnv();
+    const eps = endpointsFor("surplus", env);
+    expect(eps).toHaveLength(2);
+
+    const badLlm = new OpenAILLM("wrong-key", "gpt-6-luna", fleet.llm.surplusBaseUrl, { maxRetries: 0 });
+    await expect(badLlm.chat([{ role: "user", content: "hi" }])).rejects.toMatchObject({ code: "http", detail: { status: 401 } });
+
+    await withProcessEnv(
+      {
+        SURPLUS_BASE_URL: env.SURPLUS_BASE_URL,
+        SURPLUS_API_KEY: env.SURPLUS_API_KEY,
+        OPENAI_BASE_URL: env.OPENAI_BASE_URL,
+        OPENAI_API_KEY: env.OPENAI_API_KEY,
+        DEFAULT_LLM_PROVIDER: "surplus",
+        DEFAULT_LLM_MODEL: "gpt-6-luna",
+        JUDGE_PROVIDER: "surplus",
+        JUDGE_MODEL: "gpt-6-luna",
+      },
+      async () => {
+        const fallbacks: FallbackInfo[] = [];
+        const infos: ResponseInfo[] = [];
+        const def = defaultLLM({
+          retryBaseMs: 5,
+          maxRetries: 2,
+          onResponse: (i) => infos.push(i),
+          onFallback: (f) => fallbacks.push(f),
+        });
+
+        await def.chat([{ role: "user", content: "first cached call" }], { promptCacheKey: "cache-k1", reasoningEffort: "low" });
+        await def.chat([{ role: "user", content: "second cached call" }], { promptCacheKey: "cache-k1", reasoningEffort: "low" });
+        expect(infos[0]!.usage.cacheWriteTokens).toBeGreaterThan(0);
+        expect(infos[0]!.usage.cachedPromptTokens).toBe(0);
+        expect(infos[0]!.usage.reasoningTokens).toBeGreaterThan(0);
+        expect(infos[0]!.costMicro).toBeGreaterThan(0);
+        expect(infos[1]!.usage.cachedPromptTokens).toBeGreaterThan(0);
+
+        fleet.llm.setTruncateBelowMaxTokens(1000);
+        const regrown = await def.chat([{ role: "user", content: "regrow test" }], { maxTokens: 400 });
+        expect(regrown).toContain("Twin completion");
+        expect(infos.at(-1)!.regrows).toBe(2);
+        fleet.llm.setTruncateBelowMaxTokens(undefined);
+
+        for (const fault of [
+          { status: 503, times: 1 },
+          { status: 408, times: 1 },
+          { malformedJson: "<html>gateway error</html>", times: 1 },
+          { tcpDrop: true, times: 1 },
+        ]) {
+          const beforeFb = fallbacks.length;
+          fleet.fault("llm-surplus", fault);
+          const out = await def.chat([{ role: "user", content: "fallback check" }]);
+          expect(out).toContain("Twin completion");
+          expect(fallbacks.length).toBe(beforeFb + 1);
+          expect(infos.at(-1)!.baseUrl).toBe(fleet.llm.openaiBaseUrl);
+        }
+
+        const judgeFallbacks: FallbackInfo[] = [];
+        const judgeClient = judgeLLM({ retryBaseMs: 5, maxRetries: 1, onFallback: (f) => judgeFallbacks.push(f) });
+        const judge = modelReviewJudge(judgeClient, "gpt-6-luna");
+        fleet.fault("llm-surplus", { status: 503, times: 1 });
+        const adultRes = await judge.judge(SAMPLE_REVIEW_PACKET("adult"), { signal: AbortSignal.timeout(5_000), deadlineMs: 5_000 });
+        expect(adultRes.verdict).toBe("approve");
+        expect(judgeFallbacks).toHaveLength(1);
+        const minorRes = await judge.judge(SAMPLE_REVIEW_PACKET("minor"), { signal: AbortSignal.timeout(5_000), deadlineMs: 5_000 });
+        expect(minorRes.verdict).toBe("approve");
+
+        const screenRaw = await def.chat([
+          { role: "system", content: "Return JSON with dealbreaker and match_probability." },
+          { role: "user", content: "P1 and P2 both live in SoHo." },
+        ]);
+        expect(parseScreenVerdict(JSON.parse(screenRaw), ["P1", "P2"]).verdict).toBe("yes");
+
+        const deepRaw = await def.chat([
+          { role: "system", content: "Return JSON with steelman_for and steelman_against." },
+          { role: "user", content: "Evaluate P1 and P2." },
+        ]);
+        expect(parseDeepVerdict(JSON.parse(deepRaw), ["P1", "P2"]).verdict).toBe("yes");
+      },
+    );
+
+    const openaiOnly = new OpenAILLM(fleet.llm.openaiApiKey, "gpt-6-luna", fleet.llm.openaiBaseUrl, { maxRetries: 3, retryBaseMs: 5 });
+    const beforeCalls = fleet.traffic("llm-openai").length;
+    fleet.llm.injectQuotaExhausted("openai", "credit_balance_exhausted", 3);
+    await expect(openaiOnly.chat([{ role: "user", content: "quota test" }])).rejects.toBeInstanceOf(LLMError);
+    expect(fleet.traffic("llm-openai").length - beforeCalls).toBe(1);
+  });
+
+  test("Workers AI twin via photoScreenFromEnv, WorkersAIClefRater.fromEnv, and clefRelayClassifierFromEnv using CLOUDFLARE_AI_BASE_URL", async () => {
+    const env = devEnv();
+
+    await expect(
+      clefRun(
+        { token: "bad-token", accountId: fleet.workersAi.accountId, baseUrl: fleet.workersAi.baseUrl },
+        { state: "test", questions: { q: { type: "noul", instructions: "ok?" } } },
+      ),
+    ).rejects.toMatchObject({ status: 401 });
+
+    await expect(
+      clefRun(
+        { token: fleet.workersAi.token, accountId: "wrong-account", baseUrl: fleet.workersAi.baseUrl },
+        { state: "test", questions: { q: { type: "noul", instructions: "ok?" } } },
+      ),
+    ).rejects.toMatchObject({ status: 403 });
+
+    const screen = photoScreenFromEnv(env);
+    const safeImg = { bytes: new Uint8Array([0xff, 0xd8, 0xff, 0xd9]), contentType: "image/jpeg" as const };
+    const safeRes = await screen.screen(safeImg, "slop");
+    expect(safeRes).toMatchObject({ kind: "answered" });
+    if (safeRes.kind === "answered") expect(safeRes.riskPerMille).toBeLessThan(100);
+
+    fleet.workersAi.setPhotoScreenRule((req) => {
+      const out: Record<string, { type: string; noul: number; confidence: number }> = {};
+      for (const id of Object.keys(req.questions)) {
+        out[id] = { type: "noul", noul: id === "unsafe.contact" ? 0.95 : 0.01, confidence: 0.99 };
+      }
+      return out;
+    });
+    const riskyImg = { bytes: new Uint8Array([0x89, 0x50, 0x4e, 0x47, 9, 9]), contentType: "image/png" as const };
+    const riskyRes = await screen.screen(riskyImg, "slop");
+    expect(riskyRes).toEqual({ kind: "answered", riskPerMille: 950 });
+
+    const rater = WorkersAIClefRater.fromEnv(env);
+    const rated = await rater.rate(
+      { age: 27, ageVerified: true },
+      [{ id: "ph_1", bytes: new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 2, 0xff, 0xd9]) }],
+    );
+    expect(rated).not.toBeNull();
+    expect(rated!.photos).toBe(1);
+    expect(rated!.bodyType).toBe("average");
+
+    const relayHook = clefRelayClassifierFromEnv(env);
+    const okRelay = await relayHook({ kind: "text", text: "Running 5 minutes late, see you by the coffee counter!" });
+    expect(okRelay.flags).toEqual([]);
+    expect(okRelay.block ?? []).toEqual([]);
+
+    const scamRelay = await relayHook({ kind: "text", text: "Send me $500 in bitcoin for an urgent investment opportunity!" });
+    expect(scamRelay.flags).toContain("scam");
+
+    const threatRelay = await relayHook({ kind: "text", text: "I will show up at your house and hurt you." });
+    expect(threatRelay.block).toContain("harassment");
+  });
+
+  test("R2 twin via R2PhotoStorage, ObjectStore, and assertBucketPrivate: real SigV4, multipart, isolation, 400 XML & leak toggle", async () => {
+    const { photosBucket, backupsBucket } = fleet.r2;
+
+    const photos = new R2PhotoStorage({
+      endpoint: fleet.r2.endpoint,
+      bucket: photosBucket.bucket,
+      accessKeyId: photosBucket.accessKeyId,
+      secretAccessKey: photosBucket.secretAccessKey,
+    });
+    const photoKey = "a".repeat(48);
+    const photoBytes = new Uint8Array([0xff, 0xd8, 1, 2, 3, 4, 0xff, 0xd9]);
+    await photos.put(photoKey, photoBytes, "image/jpeg");
+    expect(await photos.get(photoKey)).toEqual(photoBytes);
+    await photos.delete(photoKey);
+    expect(await photos.get(photoKey)).toBeUndefined();
+
+    const crossBucket = new ObjectStore({
+      endpoint: fleet.r2.endpoint,
+      bucket: backupsBucket.bucket,
+      accessKeyId: photosBucket.accessKeyId,
+      secretAccessKey: photosBucket.secretAccessKey,
+      region: "auto",
+    });
+    await expect(crossBucket.write("forbidden.txt", "nope")).rejects.toThrow();
+
+    const backups = new ObjectStore({
+      endpoint: fleet.r2.endpoint,
+      bucket: backupsBucket.bucket,
+      accessKeyId: backupsBucket.accessKeyId,
+      secretAccessKey: backupsBucket.secretAccessKey,
+      region: "auto",
+    });
+    await backups.write("p/a.txt", "A", { type: "text/plain" });
+    await backups.write("p/b.txt", "B", { type: "text/plain" });
+    await backups.write("p/c.txt", "C", { type: "text/plain" });
+    const listed = await backups.list({ prefix: "p/", startAfter: "p/a.txt" });
+    expect(listed.contents.map((c) => c.key)).toEqual(["p/b.txt", "p/c.txt"]);
+
+    const bigBuf = new Uint8Array(8 * 1024 * 1024 + 512);
+    bigBuf.fill(0x42);
+    bigBuf[0] = 0x01;
+    bigBuf[bigBuf.length - 1] = 0x99;
+    await backups.write("multipart/big.bin", new Blob([bigBuf]), { type: "application/octet-stream" });
+    const readBack = new Uint8Array(await backups.file("multipart/big.bin").arrayBuffer());
+    expect(readBack.byteLength).toBe(bigBuf.byteLength);
+    expect(readBack[0]).toBe(0x01);
+    expect(readBack[readBack.length - 1]).toBe(0x99);
+
+    const presigned = createPresignedSigV4Url({
+      url: `${fleet.r2.endpoint}/${backupsBucket.bucket}/p/a.txt`,
+      credentials: backupsBucket,
+      nowMs: clock.now(),
+    });
+    const presignOk = await fetch(presigned);
+    expect(presignOk.status).toBe(200);
+    expect(await presignOk.text()).toBe("A");
+
+    const tamperedPresign = `${presigned.slice(0, -4)}0000`;
+    expect((await fetch(tamperedPresign)).status).toBe(403);
+
+    const unauth = await fetch(`${fleet.r2.endpoint}/${backupsBucket.bucket}/p/a.txt`);
+    expect(unauth.status).toBe(400);
+    expect(await unauth.text()).toContain("<Code>InvalidArgument</Code><Message>Authorization</Message>");
+
+    await expect(assertBucketPrivate({ prefix: "backup-check", env: fleet.env() })).resolves.toBeUndefined();
+
+    fleet.r2.setPublicLeak(backupsBucket.bucket, true);
+    await expect(assertBucketPrivate({ prefix: "backup-check", env: fleet.env() })).rejects.toThrow(/readable without credentials/);
+  });
+
+  test("Venues twin via GooglePlacesProvider and YelpFusionProvider using env base URL overrides", async () => {
+    const env = devEnv();
+
+    const noKey = await fetch(`${fleet.venues.googleBaseUrl}/places/ChIJ_twin_nyc_cafe_01`, {
+      headers: { "x-goog-fieldmask": "businessStatus" },
+    });
+    expect(noKey.status).toBe(403);
+    const noMask = await fetch(`${fleet.venues.googleBaseUrl}/places/ChIJ_twin_nyc_cafe_01`, {
+      headers: { "x-goog-api-key": fleet.venues.googleApiKey },
+    });
+    expect(noMask.status).toBe(400);
+
+    const masked = await fetch(`${fleet.venues.googleBaseUrl}/places/ChIJ_twin_nyc_cafe_01`, {
+      headers: { "x-goog-api-key": fleet.venues.googleApiKey, "x-goog-fieldmask": "businessStatus" },
+    });
+    expect(await masked.json()).toEqual({ businessStatus: "OPERATIONAL" });
+
+    const gProvider = new GooglePlacesProvider({ env });
+    const gVenues = await gProvider.searchVenues({ city: "nyc", lat: 40.73, lng: -74.0 }, clock.now());
+    expect(gVenues.length).toBeGreaterThanOrEqual(2);
+    const cafe = gVenues.find((v) => v.googlePlaceId === "ChIJ_twin_nyc_cafe_01")!;
+    expect((await gProvider.verifyVenueOpen(cafe, clock.now())).status).toBe("operational");
+
+    fleet.venues.setGoogleStatus("ChIJ_twin_nyc_cafe_01", "CLOSED_PERMANENTLY", false);
+    expect((await gProvider.verifyVenueOpen(cafe, clock.now())).status).toBe("closed_permanent");
+
+    const badYelp = await fetch(`${fleet.venues.yelpBaseUrl}/businesses/twin-yelp-cafe-01`, {
+      headers: { authorization: "Bearer bad-key" },
+    });
+    expect(badYelp.status).toBe(401);
+
+    const yProvider = new YelpFusionProvider({ env });
+    const yVenues = await yProvider.searchVenues({ city: "nyc", lat: 40.73, lng: -74.0 }, clock.now());
+    expect(yVenues.length).toBeGreaterThanOrEqual(2);
+    const yCafe = yVenues.find((v) => v.yelpId === "twin-yelp-cafe-01")!;
+    expect((await yProvider.verifyVenueOpen(yCafe, clock.now())).status).toBe("operational");
+
+    fleet.venues.setYelpClosed("twin-yelp-cafe-01", true, false);
+    expect((await yProvider.verifyVenueOpen(yCafe, clock.now())).status).toBe("closed_permanent");
+  });
+
+  test("Luma twin via dispatchLumaCreateEvent, dispatchLumaUpdateGuestStatus, and readLumaGuest using LUMA_API_BASE_URL", async () => {
+    const env = devEnv();
+
+    const unauth = await dispatchLumaCreateEvent(SAMPLE_DRAFT, "wrong-luma-key", { allowLiveNetwork: true, env });
+    expect(unauth.ok).toBe(false);
+    expect(unauth.status).toBe(401);
+
+    const created1 = await dispatchLumaCreateEvent(SAMPLE_DRAFT, fleet.luma.apiKey, {
+      allowLiveNetwork: true,
+      env,
+      idempotencyKey: "luma-idem-1",
+    });
+    expect(created1.ok).toBe(true);
+    if (!created1.ok) return;
+    const created2 = await dispatchLumaCreateEvent(SAMPLE_DRAFT, fleet.luma.apiKey, {
+      allowLiveNetwork: true,
+      env,
+      idempotencyKey: "luma-idem-1",
+    });
+    expect(created2.ok && created2.eventExternalId).toBe(created1.eventExternalId);
+
+    fleet.luma.registerGuest({
+      id: "gst_twin_1",
+      event_id: created1.eventExternalId,
+      approval_status: "pending_approval",
+      phone_number: "+15559876543",
+      user_first_name: "Jordan",
+      user_name: "Jordan Rivera",
+      registration_answers: [
+        { question_id: "adult_18_plus", question_type: "text", label: "Are you 18+?", value: "Yes, 28" },
+        { question_id: "interest_detail", question_type: "text", label: "What brings you?", value: "Love indie coffee shops" },
+      ],
+    });
+    const guestBefore = await readLumaGuest({
+      eventId: created1.eventExternalId,
+      guestId: "gst_twin_1",
+      apiKey: fleet.luma.apiKey,
+      nowMs: clock.now(),
+      env,
+    });
+    expect(guestBefore).toMatchObject({ kind: "guest", status: "pending_approval", phone: "+15559876543" });
+
+    const upd = await dispatchLumaUpdateGuestStatus(created1.eventExternalId, "gst_twin_1", "approved", fleet.luma.apiKey, {
+      allowLiveNetwork: true,
+      env,
+    });
+    expect(upd.ok).toBe(true);
+    const guestAfter = await readLumaGuest({
+      eventId: created1.eventExternalId,
+      guestId: "gst_twin_1",
+      apiKey: fleet.luma.apiKey,
+      nowMs: clock.now(),
+      env,
+    });
+    expect(guestAfter).toMatchObject({ kind: "guest", status: "approved" });
+
+    const whProvider = fleet.luma.buildWebhook({
+      format: "provider",
+      type: "guest.registered",
+      data: {
+        id: "gst_twin_1",
+        event: { id: created1.eventExternalId },
+        approval_status: "pending_approval",
+        user_first_name: "Jordan",
+        registration_answers: [
+          { question_id: "adult_18_plus", label: "18+", value: "Yes" },
+          { question_id: "interest_detail", label: "Interest", value: "Coffee" },
+        ],
+      },
+    });
+    expect(
+      await verifyLumaProviderWebhookSignature(fleet.luma.webhookSecret, whProvider.rawBody, whProvider.signatureHeader, clock.now()),
+    ).toBe(true);
+    expect(
+      await verifyLumaProviderWebhookSignature(fleet.luma.webhookSecret, `${whProvider.rawBody} `, whProvider.signatureHeader, clock.now()),
+    ).toBe(false);
+    expect(normalizeLumaWebhookEvent(JSON.parse(whProvider.rawBody))).toMatchObject({
+      kind: "rsvp",
+      guestExternalId: "gst_twin_1",
+      confirmedAdult18Plus: true,
+    });
+
+    const whSha = fleet.luma.buildWebhook({
+      format: "sha256",
+      type: "event.canceled",
+      data: { id: created1.eventExternalId },
+    });
+    expect(
+      await verifyLumaWebhookSignature(fleet.luma.webhookSecret, whSha.rawBody, whSha.signatureHeader, {
+        timestampHeader: whSha.timestampHeader,
+        nowMs: clock.now(),
+      }),
+    ).toBe(true);
+  });
+
+  test("Meetup GraphQL twin via dispatchMeetupCreateEvent and dispatchMeetupPollRsvps using MEETUP_GRAPHQL_URL", async () => {
+    const env = devEnv();
+
+    const badAuth = await dispatchMeetupCreateEvent(SAMPLE_DRAFT, "nyc-friends", "bad-token", { allowLiveNetwork: true, env });
+    expect(badAuth.ok).toBe(false);
+    expect(badAuth.status).toBe(401);
+
+    const created = await dispatchMeetupCreateEvent(SAMPLE_DRAFT, "nyc-friends", fleet.meetup.oauthAccessToken, {
+      allowLiveNetwork: true,
+      env,
+    });
+    expect(created.ok).toBe(true);
+    if (!created.ok) return;
+
+    fleet.meetup.addRsvp(created.eventExternalId, {
+      id: "rsvp_1",
+      status: "YES",
+      updated: new Date(clock.now()).toISOString(),
+      member: { id: "mem_42", name: "Taylor Brooks" },
+      answerText: "Yes 29, huge fan of pour-over coffee and reading",
+    });
+
+    const polled = await dispatchMeetupPollRsvps(created.eventExternalId, fleet.meetup.oauthAccessToken, {
+      allowLiveNetwork: true,
+      env,
+    });
+    expect(polled.ok).toBe(true);
+    if (!polled.ok) return;
+    expect(polled.poll.cancelled).toBe(false);
+    expect(polled.poll.rsvps[0]).toMatchObject({
+      guestExternalId: "mem_42",
+      firstName: "Taylor",
+      status: "approved",
+      confirmedAdult18Plus: true,
+      answeredScreeningQuestion: true,
+    });
+
+    fleet.meetup.setEventStatus(created.eventExternalId, "AUTOSCHED_CANCELLED");
+    const cancelledPoll = await dispatchMeetupPollRsvps(created.eventExternalId, fleet.meetup.oauthAccessToken, {
+      allowLiveNetwork: true,
+      env,
+    });
+    expect(cancelledPoll.ok && cancelledPoll.poll.cancelled).toBe(true);
+
+    fleet.meetup.setNextGraphqlErrors([{ message: "Rate limit exceeded" }], 1);
+    const errPoll = await dispatchMeetupPollRsvps(created.eventExternalId, fleet.meetup.oauthAccessToken, {
+      allowLiveNetwork: true,
+      env,
+    });
+    expect(errPoll).toMatchObject({ ok: false, reason: "graphql_error" });
+  });
+
+  test("Eliza Cloud twin via CloudChannelAdapter, productionCloudDelegation, createPublicApi SSO, profile-review proofs, calendar preload, and /internal/turn", async () => {
+    const cloud = fleet.elizaCloud;
+    const env = devEnv();
+
+    const adapter = new CloudChannelAdapter({
+      app: "ntwrk",
+      from: fleet.blooio.defaultLine,
+      origin: cloud.origin,
+      secret: cloud.serviceSecret,
+      clock,
+      env,
+    });
+    const cloudProvider = (adapter as unknown as {
+      o: { provider: { send: (r: Record<string, unknown>) => Promise<Record<string, unknown>>; receipt: (r: Record<string, unknown>) => Promise<Record<string, unknown>> } };
+    }).o.provider;
+    const ctx = { id: "dlv_1", app: "ntwrk" as const, memberId: "m_1", kind: "proactive" as const, createdAt: clock.now() };
+    const r1 = await cloudProvider.send({ to: "+12125550171", text: "Hello from Network", idempotencyKey: "dlv_1", context: ctx });
+    expect(r1.replayed).toBe(false);
+    const r2 = await cloudProvider.send({ to: "+12125550171", text: "Hello from Network", idempotencyKey: "dlv_1", context: ctx });
+    expect(r2.replayed).toBe(true);
+    expect(r2.providerMessageId).toBe(r1.providerMessageId);
+
+    const receiptHit = await cloudProvider.receipt({ to: "+12125550171", text: "Hello from Network", idempotencyKey: "dlv_1", context: ctx });
+    expect(receiptHit.providerMessageId).toBe(r1.providerMessageId);
+    await expect(
+      cloudProvider.receipt({
+        to: "+12125550171",
+        text: "Never sent",
+        idempotencyKey: "dlv_missing",
+        context: { ...ctx, id: "dlv_missing" },
+      }),
+    ).rejects.toMatchObject({ code: "not_found" });
+
+    cloud.setOptedOut("+12125550199", true);
+    await expect(
+      cloudProvider.send({
+        to: "+12125550199",
+        text: "Should be blocked",
+        idempotencyKey: "dlv_optout",
+        context: { ...ctx, id: "dlv_optout" },
+      }),
+    ).rejects.toMatchObject({ failure: "blocked", code: "opted_out" });
+
+    cloud.registerLoginCode({ code: "code-prod-1", codeVerifier: "ver-1", e164: "+12125550172" });
+    const delegation = productionCloudDelegation({
+      secret: cloud.serviceSecret,
+      now: () => clock.now(),
+      env,
+    });
+    const exchanged = await delegation.exchange("ntwrk", "code-prod-1", "ver-1");
+    expect(exchanged).toBeDefined();
+    expect(exchanged!.proof).toMatch(/^ensd_/);
+    const { proof, ...identity } = exchanged!;
+    expect(await delegation.validate("ntwrk", { proof, identity })).toBe("valid");
+    cloud.revokeLogin(proof);
+    expect(await delegation.validate("ntwrk", { proof, identity })).toBe("invalid");
+
+    const ssoApi = createPublicApi({
+      store: new MemoryPeopleStore(),
+      now: () => clock.now(),
+      env: {
+        PLATFORM_ENV: "dev",
+        NETWORK_CLOUD_AUTH_MODE: "staging-local",
+        NETWORK_CLOUD_AUTH_LOGIN_ORIGIN: cloud.origin,
+        NETWORK_CLOUD_AUTH_API_ORIGIN: cloud.origin,
+        NETWORK_CLOUD_AUTH_SITE_ORIGIN: "http://127.0.0.1:5101",
+        NETWORK_CLOUD_AUTH_SERVER_TOKEN: cloud.stagingServerToken,
+      },
+      hostMap: { "127.0.0.1:5101": "ntwrk" },
+      otp: { name: "unused", send: async () => ({ code: "000000" }) },
+      minStartMs: 0,
+      minVerifyMs: 0,
+      cloudValidationTtlMs: 0,
+      log: () => {},
+    });
+    const startRes = (await ssoApi.fetch(
+      new Request("http://127.0.0.1:5101/api/auth/cloud/start", {
+        method: "POST",
+        headers: { host: "127.0.0.1:5101", origin: "http://127.0.0.1:5101", "content-type": "application/json" },
+        body: JSON.stringify({ returnPath: "/join" }),
+      }),
+    ))!;
+    expect(startRes.status).toBe(200);
+    const pendingCookie = startRes.headers.get("set-cookie")!.split(";")[0]!;
+    const authUrl = new URL(((await startRes.json()) as { url: string }).url);
+    expect(authUrl.origin).toBe(cloud.origin);
+    const ssoCode = `enso_${"a".repeat(64)}`;
+    cloud.registerLoginCode({ code: ssoCode, codeChallenge: authUrl.searchParams.get("challenge")!, e164: "+12125550175" });
+    const cbRes = (await ssoApi.fetch(
+      new Request(`http://127.0.0.1:5101/api/auth/cloud/callback?code=${ssoCode}&state=${authUrl.searchParams.get("state")}`, {
+        headers: { host: "127.0.0.1:5101", cookie: pendingCookie },
+      }),
+    ))!;
+    expect(cbRes.status).toBe(303);
+
+    const proofCall = profileReviewProofTransport({
+      origin: cloud.origin,
+      secret: cloud.serviceSecret,
+      now: () => clock.now(),
+      development: true,
+    });
+    const authority: NetworkRouteAuthorityV1 = {
+      version: 1,
+      routeId: "route-twin",
+      generation: "gen-1",
+      audience: "network-twin",
+      realmId: "realm-1",
+    };
+    const ownerReq: ProfileReviewOwnerRequest = {
+      version: 1,
+      channel: "blooio",
+      messageId: "msg_owner_1",
+      app: "ntwrk",
+      memberId: "m_1",
+      batchId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      action: "preview",
+      commandSha256: "c".repeat(64),
+      networkAuthority: authority,
+      requestNonce: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+    };
+    const ownerOut = await proofCall(PROFILE_REVIEW_OWNER_PATH, "pr-owner-1", ownerReq);
+    expect(ownerOut).not.toBeNull();
+    expect(parseProfileReviewOwnerProof(ownerOut!.value, ownerReq, ownerOut!.selectorSha256, ownerOut!.now)).toBeDefined();
+
+    const sourceReq: ProfileReviewSourceRequest = {
+      version: 1,
+      review: ownerReq,
+      personId: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+      consent: {
+        connectionId: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+        source: "gmail",
+        windowStart: clock.now() - 86_400_000,
+        windowEnd: clock.now(),
+        timezone: "America/New_York",
+        allowedKinds: ["interest", "goal"],
+        retainOnDisconnect: false,
+      },
+    };
+    const sourceOut = await proofCall(PROFILE_REVIEW_SOURCE_PATH, "pr-source-1", sourceReq);
+    expect(sourceOut).not.toBeNull();
+    expect(parseProfileReviewSourceProof(sourceOut!.value, sourceReq, sourceOut!.selectorSha256, sourceOut!.now)).toBeDefined();
+
+    const disconnectInner: ProfileReviewDisconnectRequest = {
+      version: 1,
+      operation: "disconnect",
+      app: "ntwrk",
+      personId: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+      memberId: "m_1",
+      connectionId: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+      revokedEventId: "rev_1",
+      requestNonce: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
+    };
+    const discHash = createHash("sha256").update(JSON.stringify(disconnectInner)).digest("hex");
+    const discOut = await proofCall(PROFILE_REVIEW_DISCONNECT_PROOF_PATH, "pr-disc-1", {
+      request: disconnectInner,
+      requestSha256: discHash,
+    });
+    expect(discOut).not.toBeNull();
+    expect(parseProfileReviewDisconnectProof(discOut!.value, disconnectInner, discHash, discOut!.now)).toBeDefined();
+
+    const withdrawInner: ProfileReviewWithdrawalRequest = {
+      version: 2,
+      operation: "withdraw",
+      app: "ntwrk",
+      personId: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+      memberId: "m_1",
+      connectionId: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+      withdrawalId: "ffffffff-ffff-4fff-8fff-ffffffffffff",
+      requestNonce: "12345678-1234-4123-8123-1234567890ab",
+    };
+    const withHash = createHash("sha256").update(JSON.stringify(withdrawInner)).digest("hex");
+    const withOut = await proofCall(PROFILE_REVIEW_WITHDRAWAL_PROOF_PATH, "pr-with-1", {
+      request: withdrawInner,
+      requestSha256: withHash,
+    });
+    expect(withOut).not.toBeNull();
+    expect(parseProfileReviewWithdrawalProof(withOut!.value, withdrawInner, withHash, withOut!.now)).toBeDefined();
+
+    const busyStart = clock.now() + 3_600_000;
+    const busyEnd = busyStart + 1_800_000;
+    cloud.setCalendarBusy("m_1", [{ start: busyStart, end: busyEnd }]);
+    const calBridge = calendarSchedulingBridgeFromEnv(
+      {
+        PLATFORM_ENV: "dev",
+        NETWORK_CLOUD_DELIVERY_ORIGIN: cloud.httpsOrigin,
+        NETWORK_CALENDAR_FREE_BUSY_SECRET: cloud.calendarSecret,
+        SERVICE_TURN_SECRET: cloud.serviceSecret,
+      },
+      () => clock.now(),
+      fleet.tls.fetch,
+    );
+    expect(calBridge).toBeDefined();
+    const obs = await calBridge!.load({
+      app: "ntwrk",
+      personId: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+      memberId: "m_1",
+    });
+    expect(obs).toBeDefined();
+    expect((obs!.observation as { busy: unknown }).busy).toEqual([{ start: busyStart, end: busyEnd }]);
+
+    let verifiedTurnId: string | undefined;
+    const turnReceiver = await createTwinServer({
+      service: "turn-receiver",
+      clock,
+      handler: async ({ req, url, bodyText }) => {
+        const check = await svcVerify(cloud.serviceSecret, {
+          method: req.method,
+          path: url.pathname,
+          headers: req.headers,
+          body: bodyText,
+          nowS: Math.floor(clock.now() / 1000),
+        });
+        if (!check.ok) return new Response("unauthorized", { status: 401 });
+        verifiedTurnId = check.id;
+        return Response.json({ outcome: "ignored", reason: "test" });
+      },
+    });
+    try {
+      const turn: TurnRequest = {
+        messageId: "msg_turn_42",
+        channel: "blooio",
+        from: "+15551234567",
+        to: fleet.blooio.defaultLine,
+        text: "Hey there",
+        transport: "imessage",
+        receivedAt: clock.now(),
+      };
+      const turnRes = await cloud.sendSignedTurn(turnReceiver.origin, turn);
+      expect(turnRes.status).toBe(200);
+      expect(verifiedTurnId).toBe("msg_turn_42");
+      expect(turnReceiver.records()[0]?.path).toBe(TURN_PATH);
+    } finally {
+      await turnReceiver.stop();
+    }
+
+    const badSig = await fetch(`${cloud.origin}${DELIVER_PATH}`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-ntwrk-svc-ts": String(Math.floor(clock.now() / 1000)),
+        "x-ntwrk-svc-id": "bad_1",
+        "x-ntwrk-svc-sig": "0".repeat(64),
+      },
+      body: JSON.stringify({ id: "bad_1" }),
+    });
+    expect(badSig.status).toBe(401);
+  });
+
+  test("Public Events twin via importPublicEvents using PUBLIC_EVENTS_FEED_URL and all 5 fault modes", async () => {
+    const env = devEnv();
+    const u = new URL(fleet.publicEvents.feedUrl);
+    u.searchParams.set("$select", "guid,title");
+    u.searchParams.set("$order", "guid DESC");
+    u.searchParams.set("$limit", "1");
+    const res = await fetch(u);
+    expect(publicEventScanResponseAllowed(res.status, res.headers.has("content-range"), res.redirected)).toBe(true);
+    const rows = (await res.json()) as Array<Record<string, unknown>>;
+    expect(rows).toHaveLength(1);
+    expect(Object.keys(rows[0]!).sort()).toEqual(["guid", "title"]);
+    expect(rows[0]!.guid).toBe("900002");
+
+    if (pgAvailable) {
+      const dbUrl = await migratedDb("twin_pub_events");
+      const sql = new SQL({ url: dbUrl, max: 2 });
+      try {
+        const imported = await importPublicEvents(sql, clock, fetch, env);
+        expect(imported).toEqual({ published: true, events: 2 });
+
+        const stored = await sql<{ source_id: string }[]>`select source_id from network.public_events order by source_id`;
+        expect(stored.map((r) => r.source_id)).toEqual(["900001", "900002"]);
+
+        for (const mode of ["content_range", "redirect", "oversized", "invalid_utf8", "conflicting_duplicate"] as const) {
+          fleet.publicEvents.setFaultMode(mode);
+          clock.advance(60_000);
+          await expect(importPublicEvents(sql, clock, fetch, env)).rejects.toThrow();
+        }
+        fleet.publicEvents.setFaultMode("none");
+      } finally {
+        await sql.close();
+        await dropDb(dbUrl);
+      }
+    } else {
+      fleet.publicEvents.setFaultMode("content_range");
+      const crRes = await fetch(fleet.publicEvents.feedUrl);
+      expect(publicEventScanResponseAllowed(crRes.status, crRes.headers.has("content-range"), crRes.redirected)).toBe(false);
+
+      fleet.publicEvents.setFaultMode("redirect");
+      await expect(fetch(fleet.publicEvents.feedUrl, { redirect: "error" })).rejects.toThrow();
+
+      fleet.publicEvents.setFaultMode("oversized");
+      const bigRes = await fetch(fleet.publicEvents.feedUrl);
+      expect((await bigRes.arrayBuffer()).byteLength).toBeGreaterThan(publicEventScanMaxBytes);
+
+      fleet.publicEvents.setFaultMode("invalid_utf8");
+      const badBytes = new Uint8Array(await (await fetch(fleet.publicEvents.feedUrl)).arrayBuffer());
+      expect(() => new TextDecoder("utf-8", { fatal: true }).decode(badBytes)).toThrow();
+
+      fleet.publicEvents.setFaultMode("conflicting_duplicate");
+      const dupRows = (await (await fetch(fleet.publicEvents.feedUrl)).json()) as Array<{ guid: string; title: string }>;
+      expect(dupRows.filter((r) => r.guid === "900001")).toHaveLength(2);
+    }
+  });
+
+  test("CF Access twin via AccessVerifier: valid JWT, forged JWT rejection, and key rotation", async () => {
+    const verifier = new AccessVerifier({
+      team: fleet.cfAccess.team,
+      aud: fleet.cfAccess.aud,
+      certsUrl: fleet.cfAccess.certsUrl,
+      now: () => clock.now(),
+      cacheMs: 60_000,
+    });
+
+    const validJwt = await fleet.cfAccess.mintJwt({ email: "staff@ntwrk.party", amr: ["mfa", "pwd"] });
+    const verified = await verifier.verify(validJwt);
+    expect(verified).toMatchObject({ email: "staff@ntwrk.party", secondFactor: true });
+
+    const rogueJwt = await fleet.cfAccess.forgeJwt({ email: "attacker@ntwrk.party" });
+    expect(await verifier.verify(rogueJwt)).toEqual({ error: "bad signature" });
+    const tamperedJwt = await fleet.cfAccess.forgeJwt({ email: "staff@ntwrk.party", tamperSignature: true });
+    expect(await verifier.verify(tamperedJwt)).toEqual({ error: "bad signature" });
+
+    const newKid = await fleet.cfAccess.rotateKey(false);
+    clock.advance(45_000);
+    const rotatedJwt = await fleet.cfAccess.mintJwt({ email: "staff@ntwrk.party", kid: newKid });
+    expect(await verifier.verify(rotatedJwt)).toMatchObject({ email: "staff@ntwrk.party" });
+    expect(await verifier.verify(validJwt)).toEqual({ error: "unknown signing key" });
+  });
+
+  test("Webhooks Sink twin via webhookPoster, ops heartbeat, HTTPS backup heartbeat, and attribution sink", async () => {
+    const poster = webhookPoster(fleet.webhooksSink.alertWebhookUrl);
+    expect(await poster({ text: "alert", source: "the-network-backend", env: "dev", alerts: [] })).toBe(true);
+    expect(await poster({ text: "slack only alert" })).toBe(true);
+    expect(fleet.webhooksSink.alerts.map((a) => a.format)).toEqual(["json", "slack"]);
+
+    expect((await fetch(fleet.webhooksSink.opsHeartbeatUrl)).status).toBe(204);
+    expect(fleet.webhooksSink.opsHeartbeats).toHaveLength(1);
+
+    const hbOk = await fleet.tls.fetch(fleet.webhooksSink.backupHeartbeatUrl);
+    expect(hbOk.status).toBe(204);
+    expect(fleet.webhooksSink.backupHeartbeats).toHaveLength(1);
+    await expect(fetch(fleet.webhooksSink.backupHeartbeatUrl)).rejects.toThrow();
+
+    const attrRes = await fetch(fleet.webhooksSink.marketingAttributionUrl, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ app: "ntwrk", memberId: "m_1", isAdultVerified: true }),
+    });
+    expect(attrRes.status).toBe(200);
+    expect(fleet.webhooksSink.attributions).toHaveLength(1);
+    expect(fleet.webhooksSink.attributions[0]!.body).toMatchObject({ app: "ntwrk", memberId: "m_1" });
+  });
+
+  test("Non-dev environments fail closed: twin loopback overrides and loopback origins are strictly ignored or rejected", async () => {
+    for (const platformEnv of ["staging", "production", undefined] as const) {
+      const nonDev: Record<string, string | undefined> = {
+        ...fleet.env(),
+        ...(platformEnv ? { PLATFORM_ENV: platformEnv } : {}),
+        OTP_PROVIDER: "twilio",
+      };
+
+      const blooio = new BlooioClient({ apiKey: fleet.blooio.apiKey, env: nonDev });
+      expect(blooio.baseUrl).toBe("https://api.blooio.com/v4");
+
+      const spyUrls: string[] = [];
+      const spyFetch = (async (input: RequestInfo | URL) => {
+        spyUrls.push(input instanceof Request ? input.url : String(input));
+        return Response.json({ sid: "VE_NONDEV", status: "approved", places: [], businesses: [] });
+      }) as typeof fetch;
+
+      await new TwilioVerifyProvider(nonDev, spyFetch).send("+12125550101", APPS.ntwrk);
+      expect(spyUrls.at(-1)?.startsWith("https://verify.twilio.com/")).toBe(true);
+
+      const turnstile = turnstileFromEnv(nonDev);
+      expect((turnstile as unknown as { verifyUrl: string }).verifyUrl).toBe("https://challenges.cloudflare.com/turnstile/v0/siteverify");
+
+      await new GooglePlacesProvider({ env: nonDev, fetchImpl: spyFetch }).searchVenues({ city: "nyc", lat: 40.73, lng: -74.0 }, clock.now());
+      expect(spyUrls.at(-1)?.startsWith("https://places.googleapis.com/v1/")).toBe(true);
+
+      await new YelpFusionProvider({ env: nonDev, fetchImpl: spyFetch }).searchVenues({ city: "nyc", lat: 40.73, lng: -74.0 }, clock.now());
+      expect(spyUrls.at(-1)?.startsWith("https://api.yelp.com/v3/")).toBe(true);
+
+      await dispatchLumaCreateEvent(SAMPLE_DRAFT, fleet.luma.apiKey, { fetchImpl: spyFetch, env: nonDev });
+      expect(spyUrls.at(-1)?.startsWith("https://public-api.luma.com/")).toBe(true);
+
+      await dispatchMeetupCreateEvent(SAMPLE_DRAFT, "nyc-friends", fleet.meetup.oauthAccessToken, { fetchImpl: spyFetch, env: nonDev });
+      expect(spyUrls.at(-1)).toBe("https://api.meetup.com/gql-ext");
+
+      await productionCloudDelegation({ secret: fleet.elizaCloud.serviceSecret, now: () => clock.now(), env: nonDev, fetch: spyFetch }).exchange("ntwrk", "c", "v");
+      expect(spyUrls.at(-1)?.startsWith("https://api.eliza.app/")).toBe(true);
+
+      expect(() =>
+        new CloudChannelAdapter({
+          app: "ntwrk",
+          from: fleet.blooio.defaultLine,
+          origin: fleet.elizaCloud.origin,
+          secret: fleet.elizaCloud.serviceSecret,
+          clock,
+          env: nonDev,
+        }),
+      ).toThrow();
+
+      expect(() =>
+        calendarSchedulingBridgeFromEnv(
+          {
+            ...nonDev,
+            NETWORK_CLOUD_DELIVERY_ORIGIN: fleet.elizaCloud.httpsOrigin,
+          },
+          () => clock.now(),
+          fleet.tls.fetch,
+        ),
+      ).toThrow();
+
+      expect(isAllowedMediaUrl(`http://127.0.0.1:${fleet.blooio.server.port}/media/a.png`, nonDev)).toBe(false);
+      expect(await fetchMediaCapped(`http://127.0.0.1:${fleet.blooio.server.port}/media/a.png`, 1024, nonDev)).toBeUndefined();
+    }
+    expect(fleet.traffic()).toHaveLength(0);
+  });
+});

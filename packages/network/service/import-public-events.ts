@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
-import { DAY, RealClock, type Clock } from "@thenetwork/core";
+import { DAY, RealClock, resolveDevLoopbackUrl, type Clock, type DevLoopbackEnv } from "@thenetwork/core";
 import { publicEventAllowed, publicEventDuplicateAllowed, publicEventPublicationNewer, publicEventScanComplete, publicEventScanMaxBytes, publicEventScanResponseAllowed, publicEventScanRowLimit } from "../../core/src/generated/publicEventCatalog.ts";
 import { listedEventMinimumAge } from "../../core/src/public-event-age.ts";
 import { SQL } from "../../core/src/runtime/postgres.ts";
@@ -102,9 +102,9 @@ function parkEvent(row: Record<string, unknown>, checkedAt: number): PublishedPa
     tags, ...parksSoloAgeEvidence(row.description),
   };
 }
-export async function importPublicEvents(sql: SQL, clock: Clock, request: typeof fetch = fetch): Promise<{ published: boolean; events: number }> {
+export async function importPublicEvents(sql: SQL, clock: Clock, request: typeof fetch = fetch, env: DevLoopbackEnv = process.env): Promise<{ published: boolean; events: number }> {
   const checkedAt = clock.now();
-  const url = new URL(FEED);
+  const url = new URL(resolveDevLoopbackUrl(env.PUBLIC_EVENTS_FEED_URL, FEED, env));
   url.search = new URLSearchParams({
     $select: "guid,link,title,location,parknames,starttime,endtime,categories,coordinates,description",
     $limit: String(publicEventScanRowLimit), $order: "guid",

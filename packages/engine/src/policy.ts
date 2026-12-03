@@ -218,7 +218,7 @@ function optionsFingerprint(opts: SelectOptions): string {
   return `${ex}|${extra}`;
 }
 
-function marketContextFor(w: World, scored: readonly Scored[], opts: SelectOptions): MarketContext {
+export function marketContextFor(w: World, scored: readonly Scored[], opts: SelectOptions): MarketContext {
   const optsKey = optionsFingerprint(opts);
   const cached = marketCache.get(scored);
   if (cached && cached.world === w && cached.optsKey === optsKey) return cached;
@@ -233,30 +233,30 @@ function marketContextFor(w: World, scored: readonly Scored[], opts: SelectOptio
     eq = priorWorldEq.eq;
     eqByCity = new Map(priorWorldEq.eqByCity);
   } else if (adultCount >= 20) {
-    const budgetByCity = new Map<string, Map<MemberId, number>>();
+    const remBudget = new Map<MemberId, number>();
     for (const id of w.ids) {
       if (w.minors.has(id)) continue;
       const mi = w.get(id)!;
       const rem = mi.inOpenOpportunity || opts.exclude?.has(id)
         ? 0
         : Math.max(0, w.cfg.budgets[mi.m.state].limit - mi.recentProactive - (opts.extraProactive?.get(id) ?? 0));
-      if (rem > 0) {
-        const city = mi.m.homeCity;
-        let bMap = budgetByCity.get(city);
-        if (!bMap) { bMap = new Map(); budgetByCity.set(city, bMap); }
-        bMap.set(id, rem);
-      }
+      if (rem > 0) remBudget.set(id, rem);
     }
 
+    const budgetByCity = new Map<string, Map<MemberId, number>>();
     const edgesByCity = new Map<string, SparsePairEdge[]>();
     for (const x of scored) {
       if (!x.eligible || x.c.exploration || !Number.isFinite(x.score) || x.c.participants.length !== 2) continue;
       const [a, b] = x.c.participants as [MemberId, MemberId];
       if (w.minors.has(a) || w.minors.has(b)) continue;
+      const bA = remBudget.get(a) ?? 0;
+      const bB = remBudget.get(b) ?? 0;
+      if (bA <= 0 || bB <= 0) continue;
       const city = x.c.city ?? w.get(a)!.m.homeCity;
-      const bMap = budgetByCity.get(city);
-      if (!bMap) continue;
-      if (!(bMap.get(a) ?? 0) || !(bMap.get(b) ?? 0)) continue;
+      let bMap = budgetByCity.get(city);
+      if (!bMap) { bMap = new Map(); budgetByCity.set(city, bMap); }
+      bMap.set(a, bA);
+      bMap.set(b, bB);
       let list = edgesByCity.get(city);
       if (!list) { list = []; edgesByCity.set(city, list); }
       list.push({ a, b, surplus: x.score, uA: x.c.benefit[a] ?? x.score, uB: x.c.benefit[b] ?? x.score });

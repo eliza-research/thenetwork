@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { isLoopbackHostname } from "@thenetwork/core";
 import { readCapped } from "../../platform/src/body.ts";
 import { svcSign, svcVerify } from "../../core/src/svc/svc-auth.ts";
 
@@ -8,8 +9,11 @@ export interface ProfileReviewProofTransportOptions {
 
 export function profileReviewProofTransport(o: ProfileReviewProofTransportOptions) {
   const origin = new URL(o.origin);
-  const local = o.development && origin.protocol === "http:" && ["127.0.0.1", "localhost"].includes(origin.hostname);
-  if ((!local && origin.protocol !== "https:") || origin.username || origin.password || origin.search || origin.hash || origin.pathname !== "/"
+  const loopback = isLoopbackHostname(origin.hostname);
+  const protocolOk = loopback
+    ? Boolean(o.development) && (origin.protocol === "http:" || origin.protocol === "https:")
+    : origin.protocol === "https:";
+  if (!protocolOk || origin.username || origin.password || origin.search || origin.hash || origin.pathname !== "/"
     || o.secret.length < 32) throw new Error("Profile review proof requires an exact trusted origin and service secret");
   return async (path: string, id: string, payload: unknown): Promise<{ value: unknown; selectorSha256: string; now: number } | null> => {
     const before = o.now();

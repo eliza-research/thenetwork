@@ -38,6 +38,7 @@ test("a deferred work-intro bounce check is suppressed once the outcome check-in
         { id: "p2", name: "Noah Patel", age: 34, area: "Tribeca", interests: ["fintech", "systems"], skills: ["design"], quietHours: [23, 7] },
       ],
       { app: "peon", growth: false, workIntroEmailOf: id => addresses[id] },
+      { sendWorkEmail: req => ({ delivered: true, sentAt: req.at }) },
     );
     await sim.onboard("p1", "p2");
 

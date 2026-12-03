@@ -61,7 +61,7 @@ async function main() {
     adapter: cloud ? (_net,rt)=>new CloudChannelAdapter({clock,from:resolveSenderLine(),app:rt.app.id,city:rt.city,env:process.env,
       origin:process.env.NETWORK_CLOUD_DELIVERY_ORIGIN!,secret:process.env.SERVICE_TURN_SECRET!}) : blooio ? (_net, rt) => {
       const from = resolveSenderLine();
-      return new BlooioAdapter({ provider: new ProviderAdapter(new BlooioClient({ apiKey: process.env.BLOOIO_API_KEY! }), from), clock, from, app: rt.app.id, city: rt.city });
+      return new BlooioAdapter({ provider: new ProviderAdapter(new BlooioClient({ apiKey: process.env.BLOOIO_API_KEY!, env: process.env }), from), clock, from, app: rt.app.id, city: rt.city });
     } : undefined,
   });
   await svc.start();

@@ -366,7 +366,7 @@ export interface ServiceOptions {
   /** Proactive messages a person gets a day across all apps (default 3; 0 turns the cap off). */
   personDailyCap?: number;
   /** Options for the public API (publicFetch). OTP defaults to OTP_PROVIDER (dev console outside production). */
-  publicApi?: Partial<Pick<PublicApiOptions, "otp" | "turnstile" | "hostMap" | "trustForwardedHost" | "minStartMs" | "minVerifyMs" | "otpLimits" | "demo" | "ipOf" | "cloudAuthFetch">>;
+  publicApi?: Partial<Pick<PublicApiOptions, "otp" | "turnstile" | "hostMap" | "trustForwardedHost" | "minStartMs" | "minVerifyMs" | "otpLimits" | "demo" | "ipOf" | "cloudAuthFetch" | "cloudValidationTtlMs">>;
   env?: Env;
   /** Photo storage (platform photos.ts). Default: PHOTO_STORAGE from the environment; null turns photos off. */
   photoStorage?: PhotoStorage | null;
@@ -795,7 +795,7 @@ export class NetworkService implements RuntimeHost {
     });
     this.photoIntake = new PhotoIntake({
       people: this.people, accounts: this.accounts, photos: this.photos, links: this.photoLinks, phoneKey: e164 => this.phoneKey(e164), now: () => this.clock.now(),
-      fetchMedia: o.fetchMedia ?? fetchMediaCapped, log: this.log,
+      fetchMedia: o.fetchMedia ?? ((url, maxBytes) => fetchMediaCapped(url, maxBytes, this.env)), log: this.log,
       reply: async (e164, text, key) => { const rt = this.runtimeFor("slop"); if (rt) await this.direct(rt, e164, text, key, "reply"); },
     });
     this.audit = o.audit ?? new PgAudit(o.auditUrl ?? o.url);
@@ -6004,6 +6004,7 @@ export class NetworkService implements RuntimeHost {
       const externalEventReviewPath = path.match(/^\/external-events\/([^/]+)\/review$/);
       if (externalEventReviewPath) {
         if (req.method !== "POST") return json({ ok: false, error: "method_not_allowed" }, 405);
+        if (actor !== "NamedReviewer") return json({ ok: false, error: "named_reviewer_required" }, 403);
         let eventId: string;
         try { eventId = decodeURIComponent(externalEventReviewPath[1]!); } catch { return json({ ok: false, error: "invalid_id" }, 400); }
         const b = await body(req) as Record<string, unknown> | undefined;
@@ -6224,7 +6225,7 @@ export class NetworkService implements RuntimeHost {
       return reviewLumaRsvp({
         tx, accounts: this.accountsFor(tx), scope: { app: rt.app.id, city: rt.city, eventId }, guestId, now: () => this.clock.now(), action,
         readGuest: (providerEventId, providerGuestId) => readLumaGuest({
-          eventId: providerEventId, guestId: providerGuestId, nowMs, apiKey: this.env.LUMA_API_KEY ?? "", fetchImpl: this.lumaGuestFetch,
+          eventId: providerEventId, guestId: providerGuestId, nowMs, apiKey: this.env.LUMA_API_KEY ?? "", fetchImpl: this.lumaGuestFetch, env: this.env,
         }),
       });
     });
@@ -6309,7 +6310,7 @@ export class NetworkService implements RuntimeHost {
     const sig = verifyBlooioSignature(secret, req.headers.get(SIGNATURE_HEADER), raw, Math.floor(this.clock.now() / 1000));
     if (!sig.ok) return json({ ok: false, error: `signature_${sig.reason}` }, 401);
     let ev: ChannelEvent;
-    try { ev = parseBlooioWebhook(raw, this.clock.now()); } catch { return json({ ok: false, error: "invalid_json" }, 400); }
+    try { ev = parseBlooioWebhook(raw, this.clock.now(), this.env); } catch { return json({ ok: false, error: "invalid_json" }, 400); }
     try {
       // A message goes through the inbox (stored first: once per provider id, in order per sender); 200 once it is stored.
       if (ev.kind === "message" && !ev.isGroup) return json({ ok: true, result: await this.inbox.receive(ev, app) });

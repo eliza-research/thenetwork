@@ -65,6 +65,9 @@ export const meta: ComponentMeta<AuthSignupViewProps> = {
       await expect((canvasElement.querySelector('[data-lane-checkbox="business"]') as HTMLInputElement).checked).toBe(true);
       await expect((canvasElement.querySelector('[data-lane-checkbox="friendship"]') as HTMLInputElement).checked).toBe(true);
       await expect((canvasElement.querySelector('[data-lane-checkbox="dating"]') as HTMLInputElement).checked).toBe(false);
+      const birthdayHint = canvasElement.querySelector("#signup-birthdate-description")?.textContent ?? "";
+      await expect(birthdayHint).toMatch(/except friendship for ages 13–17/);
+      await expect(birthdayHint).not.toMatch(/friends\.help|ntwrk/i);
     },
     "Minor (13-17)": async ({ canvasElement }: { canvasElement: HTMLElement }) => {
       const dating = canvasElement.querySelector<HTMLInputElement>('[data-lane-checkbox="dating"]')!;
@@ -76,6 +79,9 @@ export const meta: ComponentMeta<AuthSignupViewProps> = {
       await expect(work.checked).toBe(false);
       await expect(friends.disabled).toBe(false);
       await expect(within(canvasElement).getByText(MINOR_LANE_NOTE)).toBeTruthy();
+      const birthdayHint = canvasElement.querySelector("#signup-birthdate-description")?.textContent ?? "";
+      await expect(birthdayHint).toMatch(/except friendship for ages 13–17/);
+      await expect(birthdayHint).not.toMatch(/friends\.help|ntwrk/i);
     },
     "OpenAI non-dating surface": async ({ canvasElement }: { canvasElement: HTMLElement }) => {
       await expect(canvasElement.querySelector('[data-lane-checkbox="dating"]')).toBeNull();

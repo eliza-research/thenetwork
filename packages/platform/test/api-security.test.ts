@@ -390,3 +390,188 @@ test("the join flow sends no code and opens no cloud sign-in during mode discove
     if (windowDescriptor) Object.defineProperty(globalThis, "window", windowDescriptor); else Reflect.deleteProperty(globalThis, "window");
   }
 });
+
+describe("dev-only loopback overrides fail closed outside PLATFORM_ENV=dev", () => {
+  test("ignores or rejects every loopback override and origin in staging, production, unset, and NODE_ENV=production", async () => {
+    const {
+      devLoopbackOrigin,
+      devLoopbackUrl,
+      isDevLoopbackUrl,
+      resolveDevLoopbackUrl,
+    } = await import("../../core/src/dev-loopback.ts");
+    const { BlooioClient, BLOOIO_API_BASE, isAllowedMediaUrl } = await import("../../blooio/src/index.ts");
+    const { BlooioOtpProvider, TwilioVerifyProvider } = await import("../src/otp.ts");
+    const { turnstileFromEnv } = await import("../src/turnstile.ts");
+    const { WorkersAIClefRater } = await import("../../engine/src/packs/dating/clef.ts");
+    const { photoScreenFromEnv } = await import("../src/photo-screen.ts");
+    const { clefRelayClassifierFromEnv } = await import("../../engine/src/relayClef.ts");
+    const { GooglePlacesProvider, YelpFusionProvider } = await import("../src/venue-provider.ts");
+    const {
+      executeExternalEventRequest,
+      LUMA_API_BASE,
+      MEETUP_GRAPHQL_ENDPOINT,
+      resolveLumaApiBase,
+      resolveMeetupGraphqlUrl,
+    } = await import("../../core/src/externalEvents.ts");
+    const { productionCloudDelegation } = await import("../src/cloud-delegation.ts");
+    const { calendarSchedulingBridgeFromEnv } = await import("../../network/service/calendar-scheduling.ts");
+    const { fetchMediaCapped } = await import("../../network/service/photoIntake.ts");
+
+    const nonDevEnvs: Array<Record<string, string | undefined>> = [
+      { PLATFORM_ENV: "staging" },
+      { PLATFORM_ENV: "production" },
+      {},
+      { PLATFORM_ENV: "dev", NODE_ENV: "production" },
+    ];
+    const loopbackOrigins = ["http://127.0.0.1:45555", "http://localhost:45555", "http://[::1]:45555", "https://127.0.0.1:45555"];
+
+    for (const baseEnv of nonDevEnvs) {
+      for (const origin of loopbackOrigins) {
+        expect(devLoopbackUrl(origin, baseEnv)).toBeUndefined();
+        expect(devLoopbackOrigin(origin, baseEnv)).toBeUndefined();
+        expect(isDevLoopbackUrl(origin, baseEnv)).toBe(false);
+        expect(resolveDevLoopbackUrl(origin, "https://canonical.example", baseEnv)).toBe("https://canonical.example");
+        expect(isAllowedMediaUrl(`${origin}/media/a.jpg`, baseEnv)).toBe(false);
+        expect(await fetchMediaCapped(`${origin}/media/a.jpg`, 1024, baseEnv)).toBeUndefined();
+      }
+
+      const envWithOverrides: Record<string, string | undefined> = {
+        ...baseEnv,
+        BLOOIO_API_BASE: "http://127.0.0.1:45555/v4",
+        TWILIO_VERIFY_BASE_URL: "http://127.0.0.1:45555",
+        TURNSTILE_VERIFY_URL: "http://127.0.0.1:45555/turnstile/v0/siteverify",
+        TURNSTILE_SECRET_KEY: "sec-key",
+        CLOUDFLARE_AI_BASE_URL: "http://127.0.0.1:45555/client/v4",
+        CLOUDFLARE_AI_TOKEN: "cf-tok",
+        CLOUDFLARE_ACCOUNT_ID: "cf-acct",
+        GOOGLE_PLACES_BASE_URL: "http://127.0.0.1:45555/v1",
+        GOOGLE_PLACES_API_KEY: "goog-key",
+        YELP_API_BASE_URL: "http://127.0.0.1:45555/v3",
+        YELP_API_KEY: "yelp-key",
+        LUMA_API_BASE_URL: "http://127.0.0.1:45555",
+        MEETUP_GRAPHQL_URL: "http://127.0.0.1:45555/gql-ext",
+        PUBLIC_EVENTS_FEED_URL: "http://127.0.0.1:45555/resource/w3wp-dpdi.json",
+        OTP_PROVIDER: "twilio",
+        TWILIO_ACCOUNT_SID: "AC123",
+        TWILIO_AUTH_TOKEN: "tok123",
+        TWILIO_VERIFY_SERVICE_SID: "VA123",
+        BLOOIO_API_KEY: "blooio-key",
+        BLOOIO_FROM: "+12125550101",
+      };
+
+      const blooio = new BlooioClient({ apiKey: "k", env: envWithOverrides });
+      expect(blooio.baseUrl).toBe(BLOOIO_API_BASE);
+
+      let capturedUrl = "";
+      const spyFetch = (async (input: RequestInfo | URL) => {
+        capturedUrl = input instanceof Request ? input.url : String(input);
+        return Response.json({ status: "approved", sid: "VE1", success: true, hostname: "ntwrk.party", places: [], businesses: [] });
+      }) as typeof fetch;
+
+      const twilio = new TwilioVerifyProvider(envWithOverrides, spyFetch);
+      await twilio.send("+12125550199", APPS.ntwrk);
+      expect(capturedUrl.startsWith("https://verify.twilio.com/")).toBe(true);
+
+      const blooioOtp = new BlooioOtpProvider({ ...envWithOverrides, OTP_PROVIDER: "blooio" }, { fetch: async (u) => {
+        capturedUrl = u;
+        return Response.json({ data: { id: "m1", status: "queued" } }, { status: 201 });
+      } });
+      await blooioOtp.send("+12125550199", APPS.ntwrk);
+      expect(capturedUrl.startsWith(`${BLOOIO_API_BASE}/`)).toBe(true);
+
+      const turnstile = turnstileFromEnv(envWithOverrides);
+      expect((turnstile as unknown as { verifyUrl: string }).verifyUrl).toBe("https://challenges.cloudflare.com/turnstile/v0/siteverify");
+
+      const rater = WorkersAIClefRater.fromEnv(envWithOverrides, {
+        fetch: async (u) => {
+          capturedUrl = u;
+          return { ok: false, status: 500, json: async () => ({}) };
+        },
+      });
+      await rater.rate({ age: 25, ageVerified: true }, [{ id: "p1", bytes: new Uint8Array([0xff, 0xd8, 0xff, 0xd9]) }]).catch(() => {});
+      expect(capturedUrl.startsWith("https://api.cloudflare.com/client/v4/")).toBe(true);
+
+      const screen = photoScreenFromEnv(envWithOverrides, {
+        fetch: async (u) => {
+          capturedUrl = u;
+          return { ok: false, status: 500, json: async () => ({}) };
+        },
+      });
+      await screen.screen({ bytes: new Uint8Array([0xff, 0xd8, 0xff, 0xd9]), contentType: "image/jpeg" }, "slop");
+      expect(capturedUrl.startsWith("https://api.cloudflare.com/client/v4/")).toBe(true);
+
+      const relay = clefRelayClassifierFromEnv(envWithOverrides, {
+        fetch: async (u) => {
+          capturedUrl = u;
+          return { ok: false, status: 500, json: async () => ({}) };
+        },
+      });
+      await relay({ kind: "text", text: "hello" });
+      expect(capturedUrl.startsWith("https://api.cloudflare.com/client/v4/")).toBe(true);
+
+      const gProvider = new GooglePlacesProvider({ env: envWithOverrides, fetchImpl: spyFetch });
+      await gProvider.searchVenues({ city: "nyc", lat: 40.73, lng: -74.0 }, Date.UTC(2026, 10, 15));
+      expect(capturedUrl.startsWith("https://places.googleapis.com/v1/")).toBe(true);
+
+      const yProvider = new YelpFusionProvider({ env: envWithOverrides, fetchImpl: spyFetch });
+      await yProvider.searchVenues({ city: "nyc", lat: 40.73, lng: -74.0 }, Date.UTC(2026, 10, 15));
+      expect(capturedUrl.startsWith("https://api.yelp.com/v3/")).toBe(true);
+
+      expect(resolveLumaApiBase(envWithOverrides)).toBe(LUMA_API_BASE);
+      expect(resolveMeetupGraphqlUrl(envWithOverrides)).toBe(MEETUP_GRAPHQL_ENDPOINT);
+
+      const extRes = await executeExternalEventRequest(
+        { url: "http://127.0.0.1:45555/v1/events/create", method: "POST", headers: {}, body: {} },
+        { fetchImpl: spyFetch, env: baseEnv },
+      );
+      expect(extRes).toEqual({ ok: false, status: 0, reason: "invalid_request_url" });
+
+      const delegation = productionCloudDelegation({
+        secret: "s".repeat(40),
+        now: () => Date.UTC(2026, 10, 15),
+        env: { ...baseEnv, NETWORK_CLOUD_DELIVERY_ORIGIN: "http://127.0.0.1:45555" },
+        apiOrigin: "http://127.0.0.1:45555",
+        fetch: spyFetch,
+      });
+      await delegation.exchange("ntwrk", "code", "ver");
+      expect(capturedUrl.startsWith("https://api.eliza.app/")).toBe(true);
+
+      expect(() =>
+        calendarSchedulingBridgeFromEnv(
+          {
+            ...baseEnv,
+            NETWORK_CLOUD_DELIVERY_ORIGIN: "https://127.0.0.1:45555",
+            NETWORK_CALENDAR_FREE_BUSY_SECRET: "c".repeat(40),
+            SERVICE_TURN_SECRET: "t".repeat(40),
+          },
+          () => Date.UTC(2026, 10, 15),
+        ),
+      ).toThrow();
+
+      expect(() =>
+        createPublicApi({
+          store: new MemoryPeopleStore(),
+          env: {
+            ...baseEnv,
+            PLATFORM_HASH_KEY: "h".repeat(40),
+            PLATFORM_SESSION_SECRET: "s".repeat(40),
+            NETWORK_CLOUD_AUTH_MODE: "staging-local",
+            NETWORK_CLOUD_AUTH_LOGIN_ORIGIN: "http://127.0.0.1:45555",
+            NETWORK_CLOUD_AUTH_API_ORIGIN: "http://127.0.0.1:45555",
+            NETWORK_CLOUD_AUTH_SITE_ORIGIN: "http://127.0.0.1:5101",
+            NETWORK_CLOUD_AUTH_SERVER_TOKEN: "t".repeat(40),
+          },
+          otp: { name: "fake", send: async () => ({ code: "123456" }) },
+          turnstile: { verify: async () => true },
+        }),
+      ).toThrow();
+    }
+
+    const devEnv = { PLATFORM_ENV: "dev" };
+    expect(devLoopbackUrl("https://evil.example/v4", devEnv)).toBeUndefined();
+    expect(devLoopbackUrl("http://127.0.0.1@evil.example/v4", devEnv)).toBeUndefined();
+    expect(devLoopbackUrl("http://127.0.0.1:45555/v4", devEnv)).toBe("http://127.0.0.1:45555/v4");
+    expect(devLoopbackUrl("http://localhost:45555/v4", devEnv)).toBe("http://localhost:45555/v4");
+    expect(devLoopbackUrl("http://[::1]:45555/v4", devEnv)).toBe("http://[::1]:45555/v4");
+  });
+});

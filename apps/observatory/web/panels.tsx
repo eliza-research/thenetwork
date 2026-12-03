@@ -362,8 +362,8 @@ function MemberPanel({ id }: { id: string }) {
         <div className="flex flex-wrap items-center gap-2">
           <h2 className={titleClass}>{m.name}</h2>
           {m.minor && (m.ageUnknown
-            ? <StatusMark tone="warn" label="Age unknown" showLabel title="No valid age yet: treated as under 18 until they say. Never matched or introduced." />
-            : <StatusMark tone="destructive" label="Under 18" showLabel title="Never matched or introduced. Chat and events only." />)}
+            ? <StatusMark tone="warn" label="Age unknown" showLabel title="No valid age yet: treated as under 18 and kept single-player until an exact birth date is verified." />
+            : <StatusMark tone={teenFriendApp(s.app) ? "warn" : "destructive"} label="Under 18" showLabel title="13–17: friendship introductions only on friends.help and ntwrk Friend lane (strict age and review rules). No dating, work, or relays." />)}
           <TrustMark trust={m.trust} />
           {m.weekly && <StatusMark tone="primary" label="Weekly check-in" showLabel title="Said WEEKLY: gets &quot;What's your week like?&quot; on Sundays in their send window; the answer counts as their availability for 7 days" />}
           {m.calendar && <StatusMark tone="primary" label="Calendar consent" showLabel title="Said CALENDAR: free/busy consent recorded. No calendar source is connected yet." />}
@@ -800,7 +800,7 @@ function DatingPanel({ id, p }: { id: string; p: DatingProfile360 }) {
   };
   return (
     <div className="flex flex-col gap-2">
-      <div>{p.adult ? "Adult" : "Under 18 or age unknown: never matched"} · age {p.ageVerified ? "verified" : "not verified"}</div>
+      <div>{p.adult ? "Adult" : "Under 18 or age unknown: never matched for dating"} · age {p.ageVerified ? "verified" : "not verified"}</div>
       {p.prefs.hidden
         ? <p className={quiet}>Dating preferences hidden ({p.prefs.count} facts). {s.env?.capabilities.hiddenTruth ? "Simulated world: the truth lens shows hidden facts." : s.can("safety") ? "Reveal this member (logged) to see them." : "Safety or admin only."}</p>
         : <DatingPrefsView prefs={p.prefs.prefs} />}

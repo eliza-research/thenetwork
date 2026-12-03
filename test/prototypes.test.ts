@@ -1,0 +1,282 @@
+import { readFileSync, existsSync } from "node:fs";
+import { resolve } from "node:path";
+import { describe, expect, it } from "vitest";
+
+const ROOT = resolve(import.meta.dirname, "..");
+const PROTO_DIR = resolve(ROOT, "prototype");
+
+const CORE_HTML_FILES = ["index.html", "join.html", "auth.html", "observatory.html"] as const;
+
+function readProto(name: string): string {
+  return readFileSync(resolve(PROTO_DIR, name), "utf8");
+}
+
+function extractInlineScripts(html: string): string[] {
+  const scripts: string[] = [];
+  const re = /<script(?:\s+[^>]*)?>([\s\S]*?)<\/script>/gi;
+  let match: RegExpExecArray | null;
+  while ((match = re.exec(html)) !== null) {
+    const tagOpen = match[0].slice(0, match[0].indexOf(">") + 1);
+    if (/\bsrc\s*=/.test(tagOpen)) continue;
+    const body = match[1]?.trim();
+    if (body) scripts.push(body);
+  }
+  return scripts;
+}
+
+function extractColorTokensBySelector(css: string): Map<string, Map<string, string>> {
+  const result = new Map<string, Map<string, string>>();
+  // Parse top-level and @media blocks cleanly
+  const stripComments = css.replace(/\/\*[\s\S]*?\*\//g, "");
+
+  function parseBlock(text: string, prefix: string) {
+    let i = 0;
+    while (i < text.length) {
+      const open = text.indexOf("{", i);
+      if (open === -1) break;
+      const header = text.slice(i, open).trim();
+      let depth = 1;
+      let j = open + 1;
+      while (j < text.length && depth > 0) {
+        if (text[j] === "{") depth += 1;
+        else if (text[j] === "}") depth -= 1;
+        j += 1;
+      }
+      const body = text.slice(open + 1, j - 1);
+      if (header.startsWith("@media")) {
+        parseBlock(body, `${header} :: `);
+      } else if (header.includes("[data-brand=")) {
+        const key = `${prefix}${header.replace(/\s+/g, " ")}`;
+        const map = result.get(key) ?? new Map<string, string>();
+        for (const decl of body.split(";")) {
+          const idx = decl.indexOf(":");
+          if (idx === -1) continue;
+          const prop = decl.slice(0, idx).trim();
+          const val = decl.slice(idx + 1).trim();
+          if (prop.startsWith("--") && val.includes("oklch(")) {
+            map.set(prop, val);
+          }
+        }
+        if (map.size > 0) result.set(key, map);
+      }
+      i = j;
+    }
+  }
+
+  parseBlock(stripComments, "");
+  return result;
+}
+
+describe("Interactive HTML prototypes", () => {
+  it("contains all 4 core prototype HTML files plus tokens.css and shared.js", () => {
+    for (const file of [...CORE_HTML_FILES, "tokens.css", "shared.js"]) {
+      expect(existsSync(resolve(PROTO_DIR, file)), `${file} should exist`).toBe(true);
+    }
+  });
+
+  it("compiles all inline <script> blocks and shared.js with zero JS syntax errors", () => {
+    const sharedJs = readProto("shared.js");
+    expect(() => new Function(sharedJs)).not.toThrow();
+
+    for (const file of CORE_HTML_FILES) {
+      const html = readProto(file);
+      const scripts = extractInlineScripts(html);
+      expect(scripts.length, `${file} should contain an inline script`).toBeGreaterThan(0);
+      for (const script of scripts) {
+        expect(() => new Function(script), `${file} inline script should parse cleanly`).not.toThrow();
+      }
+    }
+  });
+
+  it("matches packages/design-system/generated/brands.css with 0 brand token drift and includes Host Grotesk @font-face", () => {
+    const tokensCss = readProto("tokens.css");
+    const brandsCss = readFileSync(resolve(ROOT, "packages/design-system/generated/brands.css"), "utf8");
+    const fontsCss = readFileSync(resolve(ROOT, "packages/design-system/fonts.css"), "utf8");
+
+    expect(fontsCss).toContain('font-family: "Host Grotesk"');
+    expect(tokensCss).toContain("@font-face");
+    expect(tokensCss).toContain('font-family: "Host Grotesk"');
+    expect(tokensCss).toContain("host-grotesk.woff2");
+
+    // Verify @media (prefers-color-scheme: dark) matches arbitrary [data-brand] ancestors
+    for (const brand of ["network", "slop", "friends", "peon"]) {
+      expect(tokensCss).toContain(`[data-brand="${brand}"]:not(.light, .light *)`);
+    }
+
+    const expected = extractColorTokensBySelector(brandsCss);
+    const actual = extractColorTokensBySelector(tokensCss);
+    expect(expected.size).toBe(16); // 4 brands x (base + media dark + .light + .dark)
+
+    for (const [selector, expectedTokens] of expected.entries()) {
+      const actualTokens = actual.get(selector);
+      expect(actualTokens, `Missing selector in prototype/tokens.css: ${selector}`).toBeDefined();
+      for (const [prop, val] of expectedTokens.entries()) {
+        expect(actualTokens?.get(prop), `Token drift for ${selector} ${prop}`).toBe(val);
+      }
+    }
+  });
+
+  it("has zero hardcoded oklch(...) values outside CSS token definitions", () => {
+    for (const file of [...CORE_HTML_FILES, "shared.js"]) {
+      const content = readProto(file);
+      expect(content, `${file} must not contain raw oklch(...)`).not.toMatch(/oklch\(/);
+    }
+
+    // In tokens.css, every oklch(...) occurrence must appear on a custom property (--*) line
+    const tokensCss = readProto("tokens.css");
+    const badLines = tokensCss
+      .split("\n")
+      .filter((line) => line.includes("oklch(") && !/^\s*--[a-z0-9-]+\s*:/.test(line));
+    expect(badLines, "tokens.css must only use oklch() in CSS custom property definitions").toEqual([]);
+  });
+
+  it("computes signupClockDay and ageFromBirthdate in UTC-12 in shared.js", () => {
+    const sharedJs = readProto("shared.js");
+    const fakeWindow: Record<string, unknown> = { location: { hash: "" } };
+    const fn = new Function("window", "document", sharedJs);
+    fn(fakeWindow, { documentElement: { setAttribute() {}, classList: { remove() {}, add() {} } } });
+
+    const proto = fakeWindow.NetworkProto as {
+      signupClockDay: (ms?: number) => { year: number; month: number; day: number };
+      ageFromBirthdate: (dob: string, nowMs?: number) => number | null;
+      LANE_ORDER_BY_APP: Record<string, string[]>;
+    };
+
+    // 2026-05-10T06:00:00Z is 2026-05-09 18:00 in UTC-12
+    const utcMorning = Date.UTC(2026, 4, 10, 6, 0, 0);
+    expect(proto.signupClockDay(utcMorning)).toEqual({ year: 2026, month: 5, day: 9 });
+    // Someone born 2008-05-10 is still 17 in UTC-12 at 2026-05-10T06:00:00Z
+    expect(proto.ageFromBirthdate("2008-05-10", utcMorning)).toBe(17);
+    // And turns 18 once UTC-12 reaches 2026-05-10 (at 2026-05-10T12:00:00Z)
+    expect(proto.ageFromBirthdate("2008-05-10", Date.UTC(2026, 4, 10, 12, 0, 0))).toBe(18);
+    // Future date relative to UTC-12 today is refused
+    expect(proto.ageFromBirthdate("2026-05-10", utcMorning)).toBeNull();
+
+    expect(proto.LANE_ORDER_BY_APP.peon).toEqual(["Business", "Friendship", "Dating"]);
+    expect(proto.LANE_ORDER_BY_APP.slop).toEqual(["Dating", "Friendship", "Business"]);
+    expect(proto.LANE_ORDER_BY_APP.friends).toEqual(["Friendship", "Dating", "Business"]);
+    expect(proto.LANE_ORDER_BY_APP.network).toEqual(["Friendship", "Dating", "Business"]);
+  });
+
+  it("enforces landingEntry.md and sitePages.md invariants in prototype/index.html", () => {
+    const html = readProto("index.html");
+    const handleAgentMatch = html.match(/function handleAgent\([\s\S]*?\n      \}/);
+    expect(handleAgentMatch).not.toBeNull();
+    // stepCopyLabelChangesOnlyByCopy: handleAgent must never assign state.copyState
+    expect(handleAgentMatch![0]).not.toMatch(/state\.copyState\s*=/);
+
+    // Link-bearing tiles render real <a href=...> links
+    expect(html).toContain('<a class="agent-tile" href=');
+    // MacDesktop vs OtherDesktop split
+    expect(html).toContain("MacDesktop");
+    expect(html).toContain("OtherDesktop");
+    expect(html).toContain("messagesOpensHere");
+    // alwaysStatusNeedsScript: noscript skips interactive bindings
+    expect(html).toContain('if (state.scriptMode === "mounted" && state.page === "landing")');
+    // Update handoff /t/T-7F3K9Q uses canonical ref, static <a rel="noreferrer">, Reply by text, no dev copy
+    expect(html).toContain("T-7F3K9Q");
+    expect(html).not.toContain("UPD-492");
+    expect(html).not.toContain("Static handoff page");
+    expect(html).toContain('rel="noreferrer"');
+    expect(html).toContain("Reply by text");
+  });
+
+  it("satisfies browserJoin.md and all 7 one-step page specs in prototype/join.html", () => {
+    const html = readProto("join.html");
+
+    // Typing focus fix: data-help-addr input listener must not call render()
+    const helpInputBlock = html.match(/helpTextarea\.addEventListener\("input",[\s\S]*?\}\);/);
+    expect(helpInputBlock).not.toBeNull();
+    expect(helpInputBlock![0]).not.toContain("render()");
+
+    // /join checks
+    expect(html).toContain("Join The Network");
+    expect(html).toContain("One Network account. Starting with");
+    expect(html).toContain("except friendship for ages 13–17");
+    expect(html).toContain("/terms#sms");
+    expect(html).toContain("/privacy");
+    expect(html).toContain("LeftForCloud");
+    expect(html).toContain("recordedAgeFloor");
+    expect(html).toContain("sign_in_expired");
+    expect(html).toContain("sign_in_refused");
+    expect(html).toContain("sign_in_unavailable");
+
+    // /photos/view invariants: reportLost NOT on ViewReported, PHOTO LINK + mailto on ViewGone, pointer-events on inner img
+    const viewReportedBlock = html.match(/if \(state\.viewScreen === "ViewReported"\)[\s\S]*?\n        \}/);
+    expect(viewReportedBlock).not.toBeNull();
+    expect(viewReportedBlock![0]).not.toContain("reportLost");
+    expect(html).toContain("It stays here on this phone until");
+    expect(html).toContain("PHOTO LINK");
+    expect(html).toContain("mailto:help@ntwrk.party");
+    expect(html).toContain(".view-photo-img");
+
+    // /lanes, /phone, /home-help, /photos/add, /photos/check, /photos/mine completeness
+    for (const token of [
+      "LanesLoading", "LanesChecking", "SavePartialBlocked", "SaveNotAllowed", "SaveFailed", "SaveUnreachable",
+      "PhoneSameNumber", "PhoneRateLimited", "PhoneStartAgain", "PhoneNumberInUse", "phoneReauthNotice", "phoneCloudSignedOut",
+      "HelpUnavailable", "Requester", "Helper", "Unknown",
+      "PhotoBadLink", "PhotoChecking", "addSomeRefused", 'type="file"',
+      "ProposalOpening", "ProposalBadLink", "ProposalOpenFailed", "ProposalShown", "ProposalPicking",
+      "ProposalSent", "ProposalClosed", "ProposalLapsed", "ProposalChanged", "ProposalRefused", "ProposalOtherDevice",
+      "HoldingsUnavailable", "HoldingsOpenFailed", "Nobody has it.",
+    ]) {
+      expect(html, `join.html missing required state/control: ${token}`).toContain(token);
+    }
+    expect(html).not.toContain("No scores are shown.");
+    expect(html).not.toContain("in this run");
+    expect(html).not.toContain("re-run");
+    expect(html).not.toContain("data-check-cancel-pick");
+  });
+
+  it("satisfies authorizationPages.md and brand isolation in prototype/auth.html", () => {
+    const html = readProto("auth.html");
+
+    // No sibling domain leak in SignupView Birthday hint
+    const bdayHint = html.match(/data-proto-id="signup-bday-hint"[^>]*>([^<]+)</);
+    expect(bdayHint).not.toBeNull();
+    for (const domain of ["friends.help", "slop.date", "peon.biz", "ntwrk.party"]) {
+      expect(bdayHint![1]).not.toContain(domain);
+    }
+
+    // SignupCompleteView, CloudView, all 11 STOP_VIEWS, NotAllowedView, Resend status, Consents headings
+    for (const token of [
+      "SignupCompleteView", "You're signed up", "Manage your lanes",
+      "CloudView", "sign_in_expired", "sign_in_refused", "sign_in_unavailable",
+      "LinkInvalidView", "TooManyTriesView", "NotAvailableView", "PageExpiredView",
+      "AlreadySignedInView", "CheckNumberView", "ConnectAgainView", "PleaseRetryView",
+      "SignupUnavailableView", "SignInUnavailableView", "NotAllowedView",
+      "Invitation link (optional)", "Choose your city", "/terms#sms", "/privacy",
+      'role="status"', "Sign in first", "Please try again", "signupBirthdateErr",
+    ]) {
+      expect(html, `auth.html missing required state/control: ${token}`).toContain(token);
+    }
+  });
+
+  it("satisfies Observatory staff console requirements in prototype/observatory.html", () => {
+    const html = readProto("observatory.html");
+
+    // Typing focus fix: data-held-reason input listener must not call render()
+    const heldInputBlock = html.match(/heldReasonEl\.addEventListener\("input",[\s\S]*?\}\);/);
+    expect(heldInputBlock).not.toBeNull();
+    expect(heldInputBlock![0]).not.toContain("render()");
+
+    // All FilterBar selects wired, real Metrics sub-tabs, keyboard shortcuts, audited reasons, operational panels, Sign-In Gate
+    for (const token of [
+      "data-city", "data-dom", "data-member-filter", "data-origin-filter", "data-state-filter",
+      "metrics-cohorts", "metrics-heatmap", "metrics-trajectories", "metrics-explorer",
+      "metrics-scorecard", "metrics-growth", "metrics-cost-daily",
+      'e.key === "n"',
+      '["j", "k", "a", "r", "e", "s", "x", "Enter"]',
+      "data-stop-reason", "data-teen-reason", "Admin role required to resume",
+      "obs-person-lookup-popover", "CityOpsConsole", "post-meeting-reports",
+      "Ban phone", "Ban person", "Clear minor", "Held relay", "Leak review",
+      "minor-safety-section", "review-edit-form", "review-reroll-form", "review-reject-form",
+      "audit-log-panel", "settings-in-force", "gathering-create-form",
+      "member-say-form", "world-menu", "member-business-360", "member-connections",
+      "member-past-opps", "member-staff-opened",
+      "NoRoleView", "ShowLoading", "ShowRetry", "Sign in again", "data-obs-token-input",
+    ]) {
+      expect(html, `observatory.html missing required workflow/control: ${token}`).toContain(token);
+    }
+  });
+});

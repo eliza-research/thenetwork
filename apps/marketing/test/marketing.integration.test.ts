@@ -3667,7 +3667,7 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
           method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({
-            service: "ops",
+            service: "rentahuman",
             pathPrefix: "/ops/rentahuman/api/mcp",
             match: `"id":"live-rah-${fixture.key}"`,
             status: fixture.status ?? 200,

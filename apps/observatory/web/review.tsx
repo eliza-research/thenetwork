@@ -183,22 +183,24 @@ function useReviewCtl(cardKey: string): ReviewDraft {
 }
 
 function teenIntroBlock(o: Opp): string | undefined {
-  const members = o.participants.map(id => store.members.get(id));
-  if (!members.some(m => m?.minor)) return undefined;
-  if (store.game?.unified?.teenStop) return "Teen introductions are stopped";
+  const participants = o.participants.map(id => store.members.get(id));
+  const roster = [...o.participants, ...(o.alternates ?? [])].map(id => store.members.get(id));
+  if (!roster.some(m => m?.minor)) return undefined;
+  if (store.game?.unified?.teenStop || store.teenIntrosStopped) return "Teen introductions are stopped";
   if (!teenFriendApp(store.app)) return "Members under 18 are never introduced on this app";
+  if (o.domain && o.domain !== "friendship") return "Members under 18 receive friendship introductions only";
   if (o.category && !teenFriendCategory(store.app, o.category)) return "Members under 18 receive friendship introductions only";
   if (!teenRosterSizeAllowed(true, o.participants.length)) return "Teen introductions must have 2 to 6 people";
-  if (members.some(m => m?.ageUnknown)) return "A participant has an unknown age";
-  for (const m of members) {
+  if (participants.some(m => !m || m.ageUnknown) || roster.some(m => m?.ageUnknown)) return "A participant has an unknown age";
+  for (const m of roster) {
     if (m?.age !== undefined && (m.age < teenFriendMinAge || m.age > teenFriendMaxAge)) {
       return "Nobody aged 19 or older can be introduced to a minor";
     }
   }
-  for (let i = 0; i < members.length; i++) {
-    const a = members[i];
+  for (let i = 0; i < roster.length; i++) {
+    const a = roster[i];
     if (!a?.minor || a.age === undefined) continue;
-    for (const b of members) {
+    for (const b of roster) {
       if (b?.age !== undefined && Math.abs(a.age - b.age) > 2) {
         return "Age gap exceeds 2 years for a teen introduction";
       }
@@ -209,6 +211,7 @@ function teenIntroBlock(o: Opp): string | undefined {
 
 export function approveBlock(o: Opp, preview?: PlanPreview): string | undefined {
   if (!store.canAct()) return "Read-only source";
+  if (!store.canReview()) return "Reviewer role required";
   if (!o.review?.exceptionReason) return "Waiting for the judge";
   if (realPlanUnderReview(o) && (typeof preview !== "object" || !o.review || !planPreviewMatchesCard(store.app, preview.app,
     o.id, preview.opportunityId, o.review.rerolls ?? 0, preview.revision, o.review.deadline, preview.deadline))) return "Open the current plan preview before approving";
@@ -315,6 +318,7 @@ export function ReviewQueue() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.repeat && e.key !== "j" && e.key !== "k") return;
       const target = e.target as Element | null;
       if (target?.closest?.("input, textarea, select")) return;
       const { pending, sel, ctl, view, select, afterDecision, preview } = live.current;

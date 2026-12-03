@@ -12,6 +12,7 @@ export const meta: ComponentMeta<ConnectedAssistantsViewProps> = {
   examples: {
     Confirming: { view: "ConfirmingRemoval", confirmingGrantId: "grant_a1" },
     "Access removed": { view: "ListView", grants: grants.slice(1), notice: true },
+    "Hub unnamed assistant": { app: "Ntwrk", view: "ListView", grants: [{ id: "grant_u1", clientName: null, appLabel: "The Network", allowedOn: "2026-11-14", scopes: ["apps:read"] }] },
     Empty: { view: "EmptyView", grants: [] },
   },
   play: {
@@ -20,7 +21,13 @@ export const meta: ComponentMeta<ConnectedAssistantsViewProps> = {
       const remove = page.getAllByRole("button", { name: "Remove access" });
       await expect(remove).toHaveLength(2);
       await expect(remove[0].closest("form")?.getAttribute("method")).toBe("get");
-      await expect(page.getByText("An unnamed assistant")).toBeTruthy();
+      await expect(page.getByText("Claude").closest("p")?.textContent).toBe("Claude (as it calls itself)");
+      await expect(page.getByText("An unnamed assistant").closest("p")?.textContent).toBe("An unnamed assistant");
+    },
+    "Hub unnamed assistant": async ({ canvasElement }: { canvasElement: HTMLElement }) => {
+      const page = within(canvasElement);
+      await expect(page.getByText("An unnamed assistant (The Network)").closest("p")?.textContent).toBe("An unnamed assistant (The Network)");
+      await expect(page.queryByText(/as it calls itself/)).toBeNull();
     },
     Confirming: async ({ canvasElement }: { canvasElement: HTMLElement }) => {
       const page = within(canvasElement);

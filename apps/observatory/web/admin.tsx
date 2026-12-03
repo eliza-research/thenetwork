@@ -106,6 +106,8 @@ import {
   typeReportNote,
 } from "../../../packages/core/src/generated/consoleWorkspace.ts";
 import type { ReportPhase } from "../../../packages/core/src/generated/safetyCase.ts";
+import { getCity } from "../../../packages/core/src/cities.ts";
+import { teenFriendApp, teenFriendCategory } from "../../../packages/core/src/generated/matchLane.ts";
 import { Alert } from "../../../packages/ui/src/components/Alert.tsx";
 import { Button } from "../../../packages/ui/src/components/Button.tsx";
 import { Checkbox } from "../../../packages/ui/src/components/Checkbox.tsx";
@@ -252,15 +254,19 @@ export function SafetyCases() {
         {!info.canAct && <p className={quiet}>Read-only here: real mode acts through the Network service (set NETWORK_SERVICE_URL and NETWORK_SERVICE_TOKEN).</p>}
       </InspectorSection>
       <InspectorSection title="Minor safety">
-        <p className="text-sm">{num(minors.members.length)} members under 18 · {num(minors.unknownAge.length)} with no valid age (treated as under 18) · never matched</p>
+        <p className="text-sm">{num(minors.members.length)} members under 18 · {num(minors.unknownAge.length)} with no valid age (single-player until birth date) · 13–17 friendship intros on friends.help and ntwrk Friend lane only (dating, work and relays 18+)</p>
         {minors.inOpportunities.length
-          ? minors.inOpportunities.map(x => (
-            <p className="flex flex-wrap items-center gap-2 text-sm text-destructive" key={`${x.opportunityId}${x.memberId}`}>
-              <StatusMark tone="destructive" label="Minor in an opportunity" />
-              <Member id={x.memberId} /> in {s.opps.has(x.opportunityId) ? <Opportunity o={s.opps.get(x.opportunityId)!} /> : x.opportunityId} <span className="text-muted-foreground">· {humanize(x.state)}</span>
-            </p>
-          ))
-          : <p className="text-sm text-ok">None in any open multi-person opportunity.</p>}
+          ? minors.inOpportunities.map(x => {
+            const opp = s.opps.get(x.opportunityId);
+            const allowedLane = opp ? (opp.domain === "friendship" || (!opp.domain && teenFriendApp(s.app) && (!opp.category || teenFriendCategory(s.app, opp.category)))) : false;
+            return (
+              <p className={`flex flex-wrap items-center gap-2 text-sm ${allowedLane ? "text-warn" : "text-destructive"}`} key={`${x.opportunityId}${x.memberId}`}>
+                <StatusMark tone={allowedLane ? "warn" : "destructive"} label={allowedLane ? "Teen friendship opportunity" : "Disallowed minor opportunity"} />
+                <Member id={x.memberId} /> in {opp ? <Opportunity o={opp} /> : x.opportunityId} <span className="text-muted-foreground">· {humanize(x.state)}</span>
+              </p>
+            );
+          })
+          : <p className="text-sm text-ok">No open multi-person opportunities with minors.</p>}
         {minors.members.length > 0 && <div className="flex flex-wrap gap-2">{minors.members.slice(0, 40).map(id => <Member key={id} id={id} />)}</div>}
         {minors.unknownAge.length > 0 && <div className="flex flex-wrap items-center gap-2"><span className={quiet}>Age unknown:</span> {minors.unknownAge.slice(0, 40).map(id => <Member key={id} id={id} />)}</div>}
       </InspectorSection>
@@ -591,10 +597,11 @@ export function Config() {
     setEdit({ of: c, config: (canReceiveSwitchAnswer(saving) ? receiveSwitchAnswer(saving, x.ok) : saving).config, error: x.ok ? undefined : x.error ?? "refused" });
     if (x.ok) { store.toast(`Proactive matching ${c.matchingEnabled ? "off" : "on"}`, c.matchingEnabled ? "info" : "good"); r.reload(); }
   };
+  const cityLabel = s.selectedCity === "all" ? "All cities" : (getCity(s.selectedCity)?.shortName ?? s.selectedCity.toUpperCase());
   return (
     <div className="flex flex-col gap-6">
       <div className={grid}>
-        <InspectorSection title="Proactive matching · NYC">
+        <InspectorSection title={`Proactive matching · ${cityLabel}`}>
           <ConfigField
             control={configControl(c.canChange, viewer.staff.admin, packLocked, c.matchingEnabled)}
             phase={phase}
@@ -671,17 +678,20 @@ function OutreachPolicyView({ outreach }: { outreach: Record<string, unknown> })
 
 export function TeenIntrosSwitch() {
   const s = useStore();
-  const [stopped, setStopped] = useState<boolean>(!!s.game?.unified?.teenStop);
+  const [stopped, setStopped] = useState<boolean>(s.mode === "game" ? !!s.game?.unified?.teenStop : s.teenIntrosStopped);
   const [confirming, setConfirming] = useState(false);
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const canReadConfig = s.can("analyst") || s.can("safety") || s.can("admin");
+  const canStop = s.can("safety") || s.isAdmin();
+  const canResume = s.isAdmin();
   useEffect(() => {
     if (s.mode === "game" && s.game?.unified?.teenStop !== undefined) {
       setStopped(!!s.game.unified.teenStop);
       return;
     }
-    if (s.mode === "real" && s.can("analyst")) {
+    if (s.mode === "real" && canReadConfig) {
       let live = true;
       void store.config().then(r => {
         if (live && r.data && r.data.teenIntrosStopped !== undefined) {
@@ -690,10 +700,14 @@ export function TeenIntrosSwitch() {
       });
       return () => { live = false; };
     }
-  }, [s.mode, s.app, s.game?.unified?.teenStop]);
-  if (!s.can("safety") || !s.canAct()) return null;
+  }, [s.mode, s.app, s.game?.unified?.teenStop, canReadConfig]);
+  useEffect(() => {
+    if (stopped && !canResume) setConfirming(false);
+  }, [stopped, canResume]);
+  if (!canStop || !s.canAct()) return null;
   const nextOn = stopped;
   const submit = async () => {
+    if (nextOn && !canResume) return;
     setBusy(true);
     setError("");
     const trimmed = reason.trim();
@@ -717,7 +731,9 @@ export function TeenIntrosSwitch() {
         <StatusMark tone={stopped ? "destructive" : "ok"} label={stopped ? "Stopped (single-player only)" : "Active (friendship lanes)"} showLabel />
         <FactLine parts={["Applies to friends.help and ntwrk Friend lane", "Audited"]} />
       </div>
-      {!confirming ? (
+      {stopped && !canResume ? (
+        <p className="text-sm text-muted-foreground">Only an admin can resume teen introductions.</p>
+      ) : !confirming ? (
         <div>
           <Button variant={stopped ? "outline" : "destructive"} size="sm" onClick={() => setConfirming(true)}>
             {stopped ? "Resume teen introductions" : "Stop teen introductions"}

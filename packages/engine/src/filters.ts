@@ -291,10 +291,10 @@ export function pairLeagueAndVampireReason(
   standingA?: number,
   standingB?: number,
 ): FilterReason | null {
-  if (w.minors.has(a) || w.minors.has(b) || isMinor(w, a) || isMinor(w, b)) return null;
   if (memberQualityBandOf(w, a) === "Q0Quarantine" || memberQualityBandOf(w, b) === "Q0Quarantine") {
     return "quality_quarantine";
   }
+  if (w.minors.has(a) || w.minors.has(b) || isMinor(w, a) || isMinor(w, b)) return null;
   const vtA = memberVampireTierOf(w, a);
   const vtB = memberVampireTierOf(w, b);
   if (vtA === "VampireQuarantined" || vtB === "VampireQuarantined") return "vampire_quarantine";

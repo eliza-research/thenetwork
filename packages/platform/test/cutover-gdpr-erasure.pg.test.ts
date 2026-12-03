@@ -133,6 +133,165 @@ describe.skipIf(!pgAvailable)("GDPR DEK crypto-shredding on deleteAll and replay
     }
   }, 120_000);
 
+  test("deleteAll scrubs all 5 member/person tables: calendar_invites, external_prospects, external_sourcing_tickets, external_events, and work_intros", async () => {
+    const url = await migratedDb("cutover_erasure_5tables");
+    pgUrls.push(url);
+    const store = new PgPeopleStore(url);
+    const sql = new SQL({ url, max: 1 });
+    try {
+      const codes = new Map<string, string>();
+      const api = createPublicApi({
+        store,
+        otp: {
+          name: "test_capture",
+          async send(e164) {
+            const code = "135790";
+            codes.set(e164, code);
+            return { code };
+          },
+        },
+        env: { PLATFORM_ENV: "dev" },
+        minStartMs: 0,
+        minVerifyMs: 0,
+        log: () => {},
+      });
+
+      const phone = "+12125550177";
+      const startRes = (await api.fetch(new Request("http://localhost:5104/api/auth/otp/start", {
+        method: "POST",
+        headers: { host: "localhost:5104", "content-type": "application/json" },
+        body: JSON.stringify({ phone }),
+      })))!;
+      expect(startRes.status).toBe(200);
+      const verifyRes = (await api.fetch(new Request("http://localhost:5104/api/auth/otp/verify", {
+        method: "POST",
+        headers: { host: "localhost:5104", "content-type": "application/json" },
+        body: JSON.stringify({ phone, code: codes.get(phone) }),
+      })))!;
+      expect(verifyRes.status).toBe(200);
+      const cookie = verifyRes.headers.get("set-cookie")!.split(";")[0]!;
+      const joinRes = (await api.fetch(new Request("http://localhost:5104/api/join", {
+        method: "POST",
+        headers: { host: "localhost:5104", "content-type": "application/json", cookie },
+        body: JSON.stringify({
+          firstName: "EraseFive",
+          birthdate: "1993-06-15",
+          consent: { sms: true, wording: APPS.friends.consent.text },
+        }),
+      })))!;
+      expect(joinRes.status).toBe(200);
+
+      const person = await api.accounts.personFor(phone);
+      expect(person).toBeDefined();
+      const personId = person!.id;
+      const phoneHash = api.accounts.phoneHash(phone);
+      const membership = await store.getMembership(personId, "friends");
+      expect(membership).toBeDefined();
+      const memberId = membership!.memberId;
+
+      // Seed backing network.members + venue + all 5 tables
+      await sql`
+        insert into network.members (app_id, id, person_id, name, home_city, account_status, age)
+        values ('friends', ${memberId}, ${personId}::uuid, 'EraseFive', 'nyc', 'active', 33)
+        on conflict (app_id, id) do nothing
+      `;
+      const now = Date.now();
+      const startAt = new Date(now + 48 * 3_600_000);
+      const endAt = new Date(now + 50 * 3_600_000);
+      await sql`
+        insert into platform.venues (id, city, neighborhood, name, lat, lon, is_public, category, price_tier, walk_in_group_capacity, status)
+        values ('v-erase-1', 'nyc', 'SoHo', 'Erase Test Cafe', 40.72, -74.0, true, 'cafe', 1, 10, 'active')
+        on conflict (id) do nothing
+      `;
+
+      // 1. platform.calendar_invites
+      const tokenHash = "a".repeat(64);
+      await sql`
+        insert into platform.calendar_invites
+          (app_id, token_hash, member_id, phone_hash, network_id, opportunity_id, meeting_at, schedule_revision, issued_at, expires_at)
+        values
+          ('friends', ${tokenHash}, ${memberId}, ${phoneHash}, 'friends:nyc', 'opp-cal-erase', ${startAt}, 0, ${new Date(now)}, ${new Date(now + 900_000)})
+      `;
+
+      // 2. platform.external_prospects + 3. platform.external_sourcing_tickets (under slop RLS)
+      await sql.begin(async tx => {
+        await tx`select set_config('app.current_app', 'slop', true), set_config('app.app_id', 'slop', true)`;
+        await tx`
+          insert into platform.external_prospects
+            (id, city, source_platform, assigned_persona_id, dedupe_hash, phone_hash, first_name, stated_age, gender, consent_state, expires_at, converted_member_id)
+          values
+            ('pros-erase-1', 'nyc', 'hinge', 'nyc-f', 'dedupe-erase-1', ${phoneHash}, 'EraseFive', 33, 'woman', 'intro_single_only', ${new Date(now + 10 * 86_400_000)}, ${memberId})
+        `;
+        await tx`
+          insert into platform.external_sourcing_tickets
+            (id, city, app_id, member_id, prospect_id, assigned_persona_id, state)
+          values
+            ('tkt-erase-1', 'nyc', 'slop', ${memberId}, 'pros-erase-1', 'nyc-f', 'scouting')
+        `;
+      });
+
+      // 4. platform.external_events (anchor is memberId)
+      await sql`
+        insert into platform.external_events
+          (id, city, app_id, source, platform, title, venue_id, is_public, start_at, end_at, anchor_member_id, confirmed_network_anchors, confirmed_network_total, approved_external_cap, external_crowd_disclosed, review_approved, status)
+        values
+          ('ev-erase-anchor-1', 'nyc', 'friends', 'host_native', 'luma', 'Anchor Erasure Event', 'v-erase-1', true, ${startAt}, ${endAt}, ${memberId}, 1, 1, 5, true, true, 'published')
+      `;
+
+      // 5. network.work_intros + network.opportunities + network.participations
+      await sql.begin(async tx => {
+        await tx`select set_config('app.app_id', 'friends', true)`;
+        await tx`
+          insert into network.opportunities (app_id, id, kind, category, city, objective, state, meeting_at)
+          values ('friends', 'opp-wi-erase-1', 'intro', 'professional', 'nyc', 'Erasure work intro test', 'SCHEDULED', ${startAt})
+        `;
+        await tx`
+          insert into network.participations (app_id, opportunity_id, member_id, role, status)
+          values ('friends', 'opp-wi-erase-1', ${memberId}, 'participant', 'confirmed')
+        `;
+        await tx`
+          insert into network.work_intros (opportunity_id, app_id, channel, meet_url, stage)
+          values ('opp-wi-erase-1', 'friends', 'scheduled_video', 'https://meet.ntwrk.party/room/erase', 'introduced')
+        `;
+      });
+
+      const delRes = (await api.fetch(new Request("http://localhost:5104/api/me/delete", {
+        method: "POST",
+        headers: { host: "localhost:5104", "content-type": "application/json", cookie },
+        body: JSON.stringify({ scope: "all" }),
+      })))!;
+      expect(delRes.status).toBe(200);
+
+      // Verify ALL 5 tables are cleanly wiped/scrubbed
+      expect(await sql`select * from platform.calendar_invites where member_id = ${memberId} or phone_hash = ${phoneHash}`).toHaveLength(0);
+
+      const slopChecks = await sql.begin(async tx => {
+        await tx`select set_config('app.current_app', 'slop', true), set_config('app.app_id', 'slop', true)`;
+        return {
+          prospects: await tx`select * from platform.external_prospects where id = 'pros-erase-1'`,
+          tickets: await tx`select * from platform.external_sourcing_tickets where id = 'tkt-erase-1'`,
+          suppressions: await tx`select reason, permanent from platform.external_prospect_suppressions where dedupe_hash = 'dedupe-erase-1'`,
+        };
+      });
+      expect(slopChecks.prospects).toHaveLength(0);
+      expect(slopChecks.tickets).toHaveLength(0);
+      expect(slopChecks.suppressions).toEqual([{ reason: "deletion_requested", permanent: true }]);
+
+      const [ev] = await sql<{ anchor_member_id: string | null; confirmed_network_anchors: number; status: string }[]>`
+        select anchor_member_id, confirmed_network_anchors, status from platform.external_events where id = 'ev-erase-anchor-1'`;
+      expect(ev).toEqual({ anchor_member_id: null, confirmed_network_anchors: 0, status: "cancelled_no_anchor" });
+
+      const wi = await sql.begin(async tx => {
+        await tx`select set_config('app.app_id', 'friends', true)`;
+        return tx`select * from network.work_intros where opportunity_id = 'opp-wi-erase-1'`;
+      });
+      expect(wi).toHaveLength(0);
+    } finally {
+      await sql.close();
+      await store.close();
+    }
+  }, 120_000);
+
   test("replayPrivacy deletes restored analytics.trajectory_deks and nulls person_id after erasure", async () => {
     const sourceUrl = await migratedDb("cutover_replay_src");
     const targetUrl = await migratedDb("cutover_replay_dst");

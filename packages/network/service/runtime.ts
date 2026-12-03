@@ -60,7 +60,7 @@ import { RELAY_SWAP_TTL_MS, SWAP_WITHDRAWN, type RelayCanonical } from "../src/r
 import { loadRelayRows, PgStore, runStored, runTick, type NetworkStore } from "../src/store.ts";
 import { capitalWiring, type CapitalEvent } from "../src/capital.ts";
 import type { AppId, AppInfo } from "../../platform/src/apps.ts";
-import { applyVenueFeedbackPg } from "../../platform/src/venue-store.ts";
+import { applyVenueFeedbackPg, upsertWorkIntro } from "../../platform/src/venue-store.ts";
 import { automatedFacetPredicate, birthColumns, effectiveAgeOf, effectiveParticipation, facetOf, intentOf, loadSnapshot, presenceOf, type AgeRow } from "./snapshot.ts";
 import { reconcileLegacyIntentRows } from "./standing-intent-reconciliation.ts";
 import { appWiring, type AppWiring } from "./packs.ts";
@@ -99,7 +99,7 @@ import type { GigPosting } from "../src/gigs.ts";
 import { JOB_INTENT } from "@thenetwork/engine/src/packs/peon/schema.ts";
 import { saveGigPosting, savePosting } from "./postings.ts";
 import {
-  PgMeetupStore, recordVenueRejection, recordVenueVisit, reserveVenueConcurrentHold, upsertMeetupArrival,
+  PgMeetupStore, recordVenueRejection, recordVenueVisit, releaseVenueConcurrentHold, reserveVenueConcurrentHold, upsertMeetupArrival,
   type MeetupArrivalInput, type MemberVenueHistory,
 } from "./meetup-store.ts";
 
@@ -1001,7 +1001,7 @@ export class NetworkRuntime {
         await this.pg.save({ ...state, legacyIntentRowsReconciled: true }, async tx => {
           await this.checkGroupPlanVenueBookings(tx, state, u.events);
           if (u.bookingConsent?.confirmed) await this.checkBookingConsent(tx, u.bookingConsent);
-          await this.writeUnit(tx, u);
+          await this.writeUnit(tx, u, state);
           await this.view.saved(tx);
           if (u.reliability.length) await this.writeReliability(tx, u.reliability);
         });
@@ -1655,7 +1655,7 @@ export class NetworkRuntime {
   }
 
   /** Everything the unit produced, inside the save transaction (app.app_id is set). Rows that name a member not in this app's network.members are skipped. */
-  private async writeUnit(tx: SQL, u: Unit) {
+  private async writeUnit(tx: SQL, u: Unit, state?: NetworkState) {
     const app = this.app.id;
     await this.writeTeenPairAvoidance(tx, u.teenPairs);
     await u.memberCommand?.(tx);
@@ -1878,6 +1878,55 @@ export class NetworkRuntime {
         windowEnd: hold.windowEnd,
       });
     }
+    if (state?.opps.length) {
+      const oppIds = state.opps.map(o => o.id);
+      const existingHolds = await tx<{ opportunity_id: string; venue_id: string; window_start: Date; headcount: number }[]>`
+        select opportunity_id, venue_id, window_start, headcount
+        from platform.venue_concurrent_holds
+        where app_id = ${app} and status = 'active' and opportunity_id = any(${tx.array(oppIds, "TEXT")})
+      `;
+      const activeHoldByOpp = new Map(existingHolds.map(h => [h.opportunity_id, h]));
+      for (const opp of state.opps) {
+        const confirmed = opp.status.filter(([memberId, status]) => status === "yes" && !u.forget.has(memberId)).length;
+        const minQuorum = opp.plan ? Math.max(2, opp.plan.quorum ?? opp.plan.size.min ?? 2) : 2;
+        const activeBooking = opp.stage === "scheduled" && opp.meetingAt !== undefined && confirmed >= minQuorum && !opp.workIntro;
+        const currentHold = activeHoldByOpp.get(opp.id);
+        if (!activeBooking) {
+          if (currentHold) await releaseVenueConcurrentHold(tx, opp.id);
+        } else if (opp.venueId) {
+          const changed = !currentHold
+            || currentHold.venue_id !== opp.venueId
+            || currentHold.window_start.getTime() !== opp.meetingAt!
+            || Number(currentHold.headcount) !== confirmed;
+          if (changed) {
+            if (currentHold && (currentHold.venue_id !== opp.venueId || currentHold.window_start.getTime() !== opp.meetingAt!)) {
+              await releaseVenueConcurrentHold(tx, opp.id);
+            }
+            await reserveVenueConcurrentHold(tx, {
+              venueId: opp.venueId,
+              appId: app,
+              opportunityId: opp.id,
+              headcount: confirmed,
+              windowStart: opp.meetingAt!,
+              windowEnd: opp.meetingAt! + 2 * HOUR,
+            });
+          }
+        }
+        if (opp.workIntro && opp.workIntro.channel !== "NoChannel" && !opp.participants.some(pid => u.forget.has(pid))) {
+          await upsertWorkIntro(tx, app, {
+            opportunityId: opp.id,
+            channel: opp.workIntro.channel,
+            introSentAt: opp.workIntro.emailSentAt ?? opp.seatAcceptedAt ?? opp.meetingAt ?? this.clock.now(),
+            slotConfirmedAt: opp.workIntro.videoSlotAt ?? null,
+            meetUrl: opp.workIntro.videoUrl ?? null,
+            followupDueAt: opp.workIntro.followupDueAt ?? opp.followupAt ?? null,
+            followupSentAt: opp.feedbackSent ? (opp.workIntro.completedAt ?? this.clock.now()) : null,
+            stage: opp.stage === "done" ? "completed" : opp.stage === "closed" ? "closed" : "introduced",
+            updatedAt: this.clock.now(),
+          });
+        }
+      }
+    }
     for (const arrival of u.meetupArrivals) {
       if (ok(arrival.memberId)) await upsertMeetupArrival(tx, app, arrival);
     }
@@ -1896,6 +1945,43 @@ export class NetworkRuntime {
         and id<>${turn?.id ?? ""}`;
       await tx`delete from platform.teen_pool_holds where app_id = ${app}
         and (phone_hash = ${senderHash ?? null} or phone_hash in (select phone_hash from platform.people where id = ${personIds.get(id) ?? null}))`;
+      await tx`delete from platform.calendar_invites where app_id = ${app}
+        and (member_id = ${id} or (${senderHash ?? null}::text is not null and phone_hash = ${senderHash ?? null}))`;
+      await tx`
+        update platform.external_events
+        set anchor_member_id = null,
+            confirmed_network_anchors = greatest(0, confirmed_network_anchors - 1),
+            confirmed_network_total = greatest(0, confirmed_network_total - 1),
+            status = case
+              when status in ('published', 'active') and greatest(0, confirmed_network_anchors - 1) = 0 then 'cancelled_no_anchor'
+              else status
+            end,
+            updated_at = ${new Date(this.clock.now())}
+        where app_id = ${app} and anchor_member_id = ${id}
+      `;
+      if (app === "slop" || app === "friends") {
+        await tx`select set_config('app.app_id', 'slop', true), set_config('app.current_app', 'slop', true)`;
+        try {
+          await tx`delete from platform.external_sourcing_tickets where app_id = ${app} and member_id = ${id}`;
+          if (app === "slop") {
+            await tx`update platform.external_prospects set converted_member_id = null, updated_at = ${new Date(this.clock.now())}
+              where converted_member_id = ${id}`;
+          }
+        } finally {
+          await tx`select set_config('app.app_id', ${app}, true), set_config('app.current_app', ${app}, true)`;
+        }
+      }
+      const forgottenWorkOppIds = (state?.opps ?? [])
+        .filter(opp => opp.workIntro && (opp.workIntro.candidateId === id || opp.workIntro.managerId === id || opp.participants.includes(id)))
+        .map(opp => opp.id);
+      await tx`
+        delete from network.work_intros
+        where app_id = ${app}
+          and (
+            opportunity_id in (select opportunity_id from network.participations where app_id = ${app} and member_id = ${id})
+            or (${forgottenWorkOppIds.length > 0} and opportunity_id = any(${tx.array(forgottenWorkOppIds, "TEXT")}))
+          )
+      `;
       await tx`delete from network.messages where app_id = ${app} and member_id = ${id}`;
       await tx`delete from network.feedback where app_id = ${app} and (from_id = ${id} or about_id = ${id})`;
       // Every event that names them, by the same keys the writer reads (membersOf): actor, object and the payload.

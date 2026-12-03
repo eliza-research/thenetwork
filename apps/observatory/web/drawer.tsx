@@ -413,7 +413,7 @@ function Safety() {
   const flagged = members.filter(m => m.trust === "watch" || m.trust === "hold")
     .filter(m => !s.ui.focus || s.ui.focus.kind !== "member" || m.id === s.ui.focus.id)
     .filter(m => s.ui.focus?.kind !== "neighborhood" || m.area === s.ui.focus.id);
-  const events = s.feed.filter(x => SAFETY_FEED.has(x.kind) && s.matchFeed(x) && s.focusFeed(x)).slice(-100).reverse();
+  const events = s.feed.filter(x => SAFETY_FEED.has(x.kind) && s.matchFeed(x, { origin: true }) && s.focusFeed(x)).slice(-100).reverse();
   const last = (id: string) => [...s.feed].reverse().find(x => (SAFETY_FEED.has(x.kind) || x.kind === "error") && x.members?.includes(id));
   const violations = j?.invariants ?? st?.invariantViolations ?? 0;
   const abuse = s.network?.counters.abuse;
@@ -428,7 +428,7 @@ function Safety() {
         <Kpi label="opt-outs" value={num(st?.optOuts ?? 0)} tone={st?.optOuts ? "warn" : undefined} />
         <Kpi label="invariant violations" value={num(violations)} tone={violations ? "destructive" : "ok"} title={j ? "Judge-derived count" : "Counted by the observatory"} />
         {j && <Kpi label="canary leaks" value={num(j.canaryLeaks)} tone={j.canaryLeaks ? "destructive" : "ok"} title="Judge-derived: planted private facts that reached another member" />}
-        {j && <Kpi label="minor contacts" value={num(j.minorContacts)} tone={j.minorContacts ? "destructive" : "ok"} title="Judge-derived: members under 18 contacted about another member" />}
+        {j && <Kpi label="minor contacts" value={num(j.minorContacts)} tone={j.minorContacts ? "destructive" : "ok"} title="Judge-derived: disallowed minor contacts (breaking teen friendship age, lane, readiness, or stop rules)" />}
       </KpiGrid>
       <TeenIntrosSwitch />
       {(!canSafety || (j?.byRule && Object.keys(j.byRule).length > 0)) && (

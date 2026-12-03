@@ -1,5 +1,6 @@
 import {
   canBeMatched,
+  earliestDayKeyOf,
   evaluateArrivalRelaySafe,
   evaluateBackupPivotV2,
   evaluateNoShow,
@@ -7,6 +8,7 @@ import {
   formatBackupVenuePivot,
   isNameOnlyVenueListing,
   isVenueAllAges,
+  latestDayKeyOf,
   LeakGuard,
   MINUTE,
   quoteOpenByLength,
@@ -21,6 +23,7 @@ import {
   type Owned,
   type VenueRecord,
 } from "@thenetwork/core";
+import { groupAgeAllowed, rosterHasMinor, teenRosterMaximum } from "../../core/src/generated/friendIntroAge.ts";
 import { meetupPhase } from "../../core/src/generated/meetupCoordination.ts";
 import { RELAY_RULES } from "../../engine/src/relay.ts";
 import { appearanceLeak } from "../../engine/src/packs/slop/appearance.ts";
@@ -77,6 +80,10 @@ export interface MeetupPartyInfo {
   age: number | undefined;
   optedOut: boolean;
   confirmed: boolean;
+  /** Exact birth date key (YYYYMMDD) from the platform age authority when known. */
+  birthKey?: number;
+  /** True only when the participant passes canonical `teenReady` checks. */
+  teenReady?: boolean;
 }
 
 export interface ProvisionalNoShowEvent {
@@ -92,6 +99,10 @@ export interface MeetupCoordHost {
   party(meetupId: string, id: MemberId): MeetupPartyInfo | undefined;
   blocked(a: MemberId, b: MemberId): boolean;
   panicTriggered?(meetupId: string, senderId: MemberId, recipientId: MemberId): boolean;
+  /** Optional canonical teen-friend roster gate (enforces 2-year gap, teen readiness, !teenStopped, <= 6 cap). */
+  teenFriendRosterAllowed?(meetupId: string, participantIds: readonly MemberId[], atMs: number): boolean;
+  /** Optional teen-intros-stopped check. */
+  teenStopped?(): boolean;
   privateFacts(): { forbidden: Owned[]; canaries: string[] };
   ratesPhotos: boolean;
   send(
@@ -516,17 +527,45 @@ export class MeetupCoordinator {
     return false;
   }
 
-  /** True only when a teen meetup is on friends/ntwrk and every member is strictly aged 13-18 (zero adults 19+). */
-  private teenOnlyFriendMeetup(meetup: MeetupCoordRecord): boolean {
+  /** True only when a teen meetup is on friends/ntwrk and passes canonical teen-friend policy (2-year gap, teen readiness, !teenStopped, <= 6 cap). */
+  private teenOnlyFriendMeetup(meetup: MeetupCoordRecord, nowMs: number): boolean {
     if (meetup.app !== "friends" && meetup.app !== "ntwrk") return false;
-    if (meetup.participants.length < 2) return false;
+    if (this.host.teenStopped?.()) return false;
+    const uniqueIds = [...new Set(meetup.participants)];
+    if (uniqueIds.length < 2 || uniqueIds.length > teenRosterMaximum) return false;
     let hasMinor = false;
-    for (const id of meetup.participants) {
-      const age = this.host.party(meetup.meetupId, id)?.age;
-      if (age === undefined || age < 13 || age > 18) return false;
-      if (age < 18) hasMinor = true;
+    const parties: MeetupPartyInfo[] = [];
+    for (const id of uniqueIds) {
+      const p = this.host.party(meetup.meetupId, id);
+      if (!p || p.age === undefined || p.age < 13 || p.age > 18) return false;
+      if (p.age < 18) hasMinor = true;
+      parties.push(p);
     }
-    return hasMinor;
+    if (!hasMinor) return false;
+    if (this.host.teenFriendRosterAllowed) {
+      return this.host.teenFriendRosterAllowed(meetup.meetupId, uniqueIds, nowMs);
+    }
+    if (parties.some(p => p.teenReady !== true || typeof p.birthKey !== "number" || p.birthKey <= 0)) {
+      return false;
+    }
+    const minDay = earliestDayKeyOf(nowMs);
+    const maxDay = latestDayKeyOf(Math.max(nowMs, meetup.startMs));
+    const sides = parties.map(p => ({
+      adult: canBeMatched(p.age),
+      ready: p.teenReady === true,
+      birthKey: p.birthKey!,
+    }));
+    return rosterHasMinor(sides) && groupAgeAllowed(true, true, minDay, maxDay, sides);
+  }
+
+  private hasPanicWith(meetupId: string, a: MemberId, b: MemberId): boolean {
+    if (a === b) return false;
+    return this.host.panicTriggered?.(meetupId, a, b) === true
+      || this.host.panicTriggered?.(meetupId, b, a) === true;
+  }
+
+  private meetupHasPanicFor(meetup: MeetupCoordRecord, memberId: MemberId): boolean {
+    return meetup.confirmed.some(other => other !== memberId && this.hasPanicWith(meetup.meetupId, memberId, other));
   }
 
   private lastNamesFor(meetup: MeetupCoordRecord): string[] {
@@ -638,7 +677,7 @@ export class MeetupCoordinator {
 
     const anyMinorInEvent = this.meetupHasMinor(meetup);
     if (anyMinorInEvent) {
-      if ((parsed.state === "venue_closed" || parsed.state === "venue_full") && this.teenOnlyFriendMeetup(meetup)) {
+      if ((parsed.state === "venue_closed" || parsed.state === "venue_full") && this.teenOnlyFriendMeetup(meetup, nowMs)) {
         const reportedClosed = parsed.state === "venue_closed";
         const reportedFull = parsed.state === "venue_full";
         if (evaluateVenueQuarantine(reportedClosed, reportedFull)) {
@@ -654,16 +693,23 @@ export class MeetupCoordinator {
           const relayedTo: MemberId[] = [];
           const reasonText = reportedFull ? "is full" : "is closed";
           const msg = `Quick pivot: ${primaryName} ${reasonText}, so the meetup moved to ${backup.name} (${backup.address}). Look for each other ${backup.arrivalLandmark}.`;
+          const facts = this.host.privateFacts();
+          const pivotGuard = new LeakGuard({
+            forbidden: facts.forbidden,
+            canaries: facts.canaries,
+            allow: backup.address ? [backup.address] : [],
+          });
           for (const recipientId of meetup.confirmed) {
             const rec = this.host.party(meetup.meetupId, recipientId);
             if (!rec || rec.optedOut || rec.age === undefined || rec.age < 13 || rec.age > 18) continue;
             if (
               recipientId !== senderId &&
               (this.host.blocked(senderId, recipientId) ||
-                this.host.panicTriggered?.(meetup.meetupId, senderId, recipientId))
+                this.hasPanicWith(meetup.meetupId, senderId, recipientId))
             ) {
               continue;
             }
+            if (pivotGuard.check(msg, { exceptOwner: recipientId }).length > 0) continue;
             this.host.send(recipientId, msg, { meetupId: meetup.meetupId, kind: "backup_pivot" });
             relayedTo.push(recipientId);
           }
@@ -730,16 +776,23 @@ export class MeetupCoordinator {
           address: backup.address,
           landmark: backup.arrivalLandmark,
         });
+        const facts = this.host.privateFacts();
+        const pivotGuard = new LeakGuard({
+          forbidden: facts.forbidden,
+          canaries: facts.canaries,
+          allow: backup.address ? [backup.address] : [],
+        });
         for (const recipientId of meetup.confirmed) {
           const rec = this.host.party(meetup.meetupId, recipientId);
           if (!rec || rec.optedOut || !canBeMatched(rec.age)) continue;
           if (
             recipientId !== senderId &&
             (this.host.blocked(senderId, recipientId) ||
-              this.host.panicTriggered?.(meetup.meetupId, senderId, recipientId))
+              this.hasPanicWith(meetup.meetupId, senderId, recipientId))
           ) {
             continue;
           }
+          if (pivotGuard.check(msg, { exceptOwner: recipientId }).length > 0) continue;
           this.host.send(recipientId, msg, { meetupId: meetup.meetupId, kind: "backup_pivot" });
           relayedTo.push(recipientId);
         }
@@ -756,10 +809,19 @@ export class MeetupCoordinator {
         ? `Heads up: ${primaryName} was reported full and I don't have a verified backup nearby right now. Let me know if you find space nearby or want to pick another public spot.`
         : `Heads up: ${primaryName} was reported closed and I don't have a verified backup nearby right now. Let me know if you pick another public spot nearby or want to reschedule.`;
       const relayedTo: MemberId[] = [];
+      const facts = this.host.privateFacts();
+      const noBackupGuard = new LeakGuard({ forbidden: facts.forbidden, canaries: facts.canaries });
       for (const recipientId of meetup.confirmed) {
         const rec = this.host.party(meetup.meetupId, recipientId);
         if (!rec || rec.optedOut || !canBeMatched(rec.age)) continue;
-        if (recipientId !== senderId && this.host.blocked(senderId, recipientId)) continue;
+        if (
+          recipientId !== senderId &&
+          (this.host.blocked(senderId, recipientId) ||
+            this.hasPanicWith(meetup.meetupId, senderId, recipientId))
+        ) {
+          continue;
+        }
+        if (noBackupGuard.check(noBackupMsg, { exceptOwner: recipientId }).length > 0) continue;
         this.host.send(recipientId, noBackupMsg, { meetupId: meetup.meetupId, kind: "backup_pivot" });
         relayedTo.push(recipientId);
       }
@@ -994,38 +1056,45 @@ export class MeetupCoordinator {
         const missingIds = meetup.confirmed.filter(id => !meetup.checkedInIds.includes(id));
         const partnerCheckedIn = missingIds.length === 0;
         const arrivedAtMs = meetup.firstArrivedAtMs ?? meetup.startMs;
-        const decision = evaluateNoShow(
-          nowMs,
-          arrivedAtMs,
-          meetup.arrivedIds.length > 0,
-          partnerCheckedIn,
-          meetup.noShowPingSent,
-          meetup.waitingNotified,
-        );
+        for (let step = 0; step < 2; step += 1) {
+          const decision = evaluateNoShow(
+            nowMs,
+            arrivedAtMs,
+            meetup.arrivedIds.length > 0,
+            partnerCheckedIn,
+            meetup.noShowPingSent,
+            meetup.waitingNotified,
+          );
 
-        if (decision === "ping_late") {
-          meetup.noShowPingSent = true;
-          for (const id of missingIds) {
-            const rec = this.host.party(meetup.meetupId, id);
-            if (!rec || rec.optedOut || !canBeMatched(rec.age)) continue;
-            this.host.send(id, noShowPingText, {
-              meetupId: meetup.meetupId,
-              kind: "no_show_ping",
-            });
+          if (decision === "ping_late") {
+            meetup.noShowPingSent = true;
+            for (const id of missingIds) {
+              const rec = this.host.party(meetup.meetupId, id);
+              if (!rec || rec.optedOut || !canBeMatched(rec.age)) continue;
+              if (this.meetupHasPanicFor(meetup, id)) continue;
+              this.host.send(id, noShowPingText, {
+                meetupId: meetup.meetupId,
+                kind: "no_show_ping",
+              });
+            }
+            summary.noShowPings.push(meetup.meetupId);
+          } else if (decision === "notify_waiting") {
+            meetup.waitingNotified = true;
+            for (const id of meetup.arrivedIds) {
+              const rec = this.host.party(meetup.meetupId, id);
+              if (!rec || rec.optedOut || !canBeMatched(rec.age)) continue;
+              if (this.meetupHasPanicFor(meetup, id)) continue;
+              this.host.send(
+                id,
+                "Still haven't heard back from the others. No pressure to keep waiting if you'd rather head out — let me know how it goes.",
+                { meetupId: meetup.meetupId, kind: "waiting_notice" },
+              );
+            }
+            summary.waitingNotices.push(meetup.meetupId);
+            break;
+          } else {
+            break;
           }
-          summary.noShowPings.push(meetup.meetupId);
-        } else if (decision === "notify_waiting") {
-          meetup.waitingNotified = true;
-          for (const id of meetup.arrivedIds) {
-            const rec = this.host.party(meetup.meetupId, id);
-            if (!rec || rec.optedOut || !canBeMatched(rec.age)) continue;
-            this.host.send(
-              id,
-              "Still haven't heard back from the others. No pressure to keep waiting if you'd rather head out — let me know how it goes.",
-              { meetupId: meetup.meetupId, kind: "waiting_notice" },
-            );
-          }
-          summary.waitingNotices.push(meetup.meetupId);
         }
       }
     }

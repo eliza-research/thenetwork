@@ -349,6 +349,9 @@ async function runCalendarScenario(
         await tick(46 * MINUTE);
         expect(await member()).toMatchObject({ noShows: 0, strikes: 2, provisionalNoShow: true });
         expect(await savedReliability()).toMatchObject({ personId: person.id, strikes: 2, provisionalNoShow: true });
+        clock.set(booked.meetingAt! + 50 * MINUTE);
+        expect((await send(turn("no-show-streak-reopen", "Hey, just saw this", phones[1]))).status).toBe(200);
+        expect(await member()).toMatchObject({ noShows: 0, strikes: 2, provisionalNoShow: true });
       }
       await tick(3 * HOUR);
       expect(await sql`select receipt.status from platform.outbound receipt
@@ -821,3 +824,134 @@ async function runCalendarScenario(
     await dropDb(url);
   }
 }
+
+test.skipIf(!pgAvailable)("calendar invites honor multi-city local timezones (SF) and allow 13-17 teens on legitimate friends bookings while blocking adult-only/slop bookings", async () => {
+  const url = await migratedDb("calendar_invite_city_teen");
+  const sql = new SQL(url);
+  const clock = new SimClock(Date.UTC(2026, 10, 16, 18)); // 10:00 AM SF (PST = UTC-8)
+  const secret = "a-synthetic-calendar-sf-teen-secret";
+  const sfService = new NetworkService({
+    url,
+    clock,
+    log: () => {},
+    photoStorage: null,
+    env: { PLATFORM_ENV: "dev", SERVICE_TURN_SECRET: secret },
+    networks: [{ id: "friends:sf", matchingEnabled: false }, { id: "slop:sf", matchingEnabled: false }],
+  });
+  const sendTurn = async (appId: "friends" | "slop", from: string, messageId: string, text: string) => {
+    const body = JSON.stringify({ app: appId, from, messageId, text, channel: "blooio", transport: "imessage", receivedAt: clock.now(), to: null });
+    const auth = await svcSign(secret, { method: "POST", path: TURN_PATH, id: messageId, body, nowS: Math.floor(clock.now() / 1000) });
+    return sfService.fetch(new Request(`http://localhost${TURN_PATH}`, { method: "POST", headers: { "content-type": "application/json", ...auth }, body }));
+  };
+  try {
+    await sfService.start();
+    const sfRt = sfService.runtimes.get("friends:sf")!;
+    const teenPhone = "+14155550116";
+    const peerPhone = "+14155550117";
+    const adultPhone = "+14155550128";
+
+    const joinMember = async (appId: "friends" | "slop", phone: string, name: string, age: number) => {
+      const appInfo = APPS[appId];
+      const joined = await sfService.accounts.join(appInfo, { e164: phone, personId: null }, {
+        firstName: name,
+        age,
+        homeCity: "sf",
+        consent: { sms: true, wording: appInfo.consent.text },
+      });
+      if (!joined.ok) throw new Error(`join refused for ${name}: ${joined.error}`);
+      return joined.membership.memberId;
+    };
+
+    const teenId = await joinMember("friends", teenPhone, "Riley", 16);
+    const peerId = await joinMember("friends", peerPhone, "Jordan", 17);
+    const adultId = await joinMember("friends", adultPhone, "Casey", 28);
+    const slopTeenId = await joinMember("slop", teenPhone, "Riley", 16);
+
+    const slot1 = Date.UTC(2026, 10, 18, 22, 0); // 2026-11-18 14:00 SF (17:00 NYC)
+    const slot2 = Date.UTC(2026, 10, 19, 23, 0); // 2026-11-19 15:00 SF (18:00 NYC)
+
+    const makeOpp = (id: string, participants: string[], meetingAt: number, teenRuleAt?: number) => ({
+      id,
+      kind: "intro" as const,
+      category: "social" as const,
+      city: "sf" as const,
+      objective: "Teen SF meetup",
+      generator: "test",
+      score: 80,
+      components: {
+        fit: 0.8, mutualBenefit: 0.8, warmPath: 0, novelty: 0.5, timingFit: 0.8,
+        activationCost: 0.1, interruptionCost: 0.1, load: 0, repetition: 0, socialRisk: 0, confidence: 0.8,
+      },
+      explanations: Object.fromEntries(participants.map(p => [p, "Shared interest"])),
+      exploration: false,
+      participants,
+      alternates: [] as string[],
+      status: participants.map(p => [p, "yes"] as [string, "yes"]),
+      contacted: [...participants],
+      bookedTold: [...participants],
+      stage: "scheduled" as const,
+      venue: "Gamescape SF",
+      venueArea: "Lower Haight",
+      meetingAt,
+      createdAt: clock.now(),
+      deadline: clock.now() + DAY,
+      reminded: [],
+      feedbackFrom: [],
+      primed: [],
+      tags: [],
+      origin: "engine" as const,
+      ...(teenRuleAt !== undefined ? { teenRuleAt } : {}),
+    });
+
+    // Insert 2 teen bookings in SF so we test BOTH SF timezone disambiguation AND teen .ics access
+    await sfRt.unitOfWork(net => {
+      const st = net.exportState();
+      net.importState({
+        ...st,
+        opps: [
+          ...st.opps,
+          makeOpp("opp-sf-teen-1", [teenId, peerId], slot1, clock.now()) as unknown as (typeof st.opps)[number],
+          makeOpp("opp-sf-teen-2", [teenId, peerId], slot2, clock.now()) as unknown as (typeof st.opps)[number],
+          makeOpp("opp-sf-adult-only", [teenId, adultId], slot2 + HOUR) as unknown as (typeof st.opps)[number],
+        ],
+      });
+    });
+
+    // Disambiguation MUST name San Francisco (not New York!)
+    const ambigRes = await sendTurn("friends", teenPhone, "cal-sf-ambig", "calendar invite");
+    expect(ambigRes.status).toBe(200);
+    const ambigJson = await ambigRes.json() as { replies: string[] };
+    expect(ambigJson.replies[0]).toContain("San Francisco date and 24-hour time");
+    expect(ambigJson.replies[0]).not.toContain("New York");
+
+    // Selecting by SF local time (14:00, NOT NYC 17:00) issues a valid downloadable .ics link for the 16yo teen!
+    const nycWrong = await (await sendTurn("friends", teenPhone, "cal-sf-wrong-tz", "calendar invite on 2026-11-18 at 17:00")).json() as { replies: string[] };
+    expect(nycWrong.replies[0]).toContain("couldn't find a confirmed upcoming meeting");
+
+    const sfExact = await (await sendTurn("friends", teenPhone, "cal-sf-exact-tz", "calendar invite on 2026-11-18 at 14:00")).json() as { replies: string[] };
+    expect(sfExact.replies[0]).toContain("https://friends.help/api/calendar/invite?code=");
+    const code = sfExact.replies[0]!.match(/code=([A-Za-z0-9_-]{43})/)?.[1];
+    expect(code).toBeDefined();
+
+    // Teen can download the .ics file for their legitimate teen friends booking
+    const icsRes = await sfRt.scoped(tx => import("../service/calendar-invite.ts").then(m =>
+      m.requestedCalendarFile(tx, sfService.accountsFor(tx), APPS.friends, code!, () => clock.now())
+    ));
+    expect(icsRes.status).toBe(200);
+    expect(await icsRes.text()).toContain("Gamescape SF");
+
+    // Teen CANNOT get a calendar invite for an adult-only booking (no teenRuleAt)
+    const adultSlotRes = await (await sendTurn("friends", teenPhone, "cal-sf-adult-blocked", "calendar invite on 2026-11-19 at 16:00")).json() as { replies: string[] };
+    expect(adultSlotRes.replies[0]).toContain("couldn't find a confirmed upcoming meeting");
+
+    // Teen CANNOT get a calendar invite on slop
+    expect(slopTeenId).toBeTruthy();
+    const slopRes = await sendTurn("slop", teenPhone, "cal-sf-slop-teen", "calendar invite");
+    const slopJson = await slopRes.json() as { reason?: string; replies: string[] };
+    expect(slopJson.replies.join(" ")).not.toContain("/api/calendar/invite?code=");
+  } finally {
+    await sfService.close();
+    await sql.close();
+    await dropDb(url);
+  }
+}, 120_000);
