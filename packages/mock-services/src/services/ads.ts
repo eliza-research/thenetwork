@@ -182,8 +182,25 @@ export async function handleAdsRequest(
     const mutateMatch = /^\/v18\/customers\/([^/]+)\/campaigns:mutate$/.exec(subPath);
     if (req.method === "POST" && mutateMatch) {
       const customerId = mutateMatch[1]!;
-      const id = ctx.registry.nextId(ctx.state, "gads_c");
       const ops = Array.isArray(body.operations) ? (body.operations as Array<Record<string, unknown>>) : [];
+      const firstUpdate = ops[0]?.update as Record<string, unknown> | undefined;
+      if (firstUpdate && typeof firstUpdate.resourceName === "string") {
+        const resourceMatch = /^customers\/([^/]+)\/campaigns\/([^/]+)$/.exec(firstUpdate.resourceName);
+        const targetId = resourceMatch?.[2];
+        const target = targetId ? ctx.state.adCampaigns.get(targetId) : undefined;
+        if (!target || target.platform !== "google_ads") {
+          return { service, response: jsonResponse({ error: { code: 404, message: `Campaign ${firstUpdate.resourceName} not found` } }, 404, headers), rateLimit: rateMeta };
+        }
+        if (firstUpdate.status === "PAUSED") target.status = "PAUSED";
+        else if (firstUpdate.status === "ENABLED") target.status = "ACTIVE";
+        return {
+          service,
+          response: jsonResponse({ results: [{ resourceName: firstUpdate.resourceName }] }, 200, headers),
+          responseSummary: { resourceName: firstUpdate.resourceName, status: target.status },
+          rateLimit: rateMeta,
+        };
+      }
+      const id = ctx.registry.nextId(ctx.state, "gads_c");
       const firstCreate = (ops[0]?.create as Record<string, unknown> | undefined) ?? body;
       const budgetMicros = numField(firstCreate, "budgetMicros", 0) || numField(firstCreate, "budget_micros", 0);
       const dailyBudgetCents = budgetMicros > 0
@@ -305,6 +322,24 @@ export async function handleAdsRequest(
       incrementPlatformConversions(ctx, "tiktok_ads", 1);
       return { service, response: jsonResponse({ code: 0, message: "OK", data: {} }, 200, headers), rateLimit: rateMeta };
     }
+
+    if (req.method === "POST" && (normSub === "/open_api/v1.3/campaign/status/update" || normSub === "/campaign/status/update")) {
+      const ids = Array.isArray(body.campaign_ids) ? body.campaign_ids.map(String) : [];
+      const optStatus = strField(body, "opt_status", "");
+      const nextStatus =
+        optStatus === "CAMPAIGN_STATUS_DISABLE" ? "PAUSED" : optStatus === "CAMPAIGN_STATUS_ENABLE" ? "ACTIVE" : null;
+      if (nextStatus === null) {
+        return { service, response: jsonResponse({ code: 40001, message: "Invalid opt_status" }, 400, headers), rateLimit: rateMeta };
+      }
+      for (const cid of ids) {
+        const camp = ctx.state.adCampaigns.get(cid);
+        if (!camp || camp.platform !== "tiktok_ads") {
+          return { service, response: jsonResponse({ code: 40001, message: `Campaign ${cid} not found` }, 404, headers), rateLimit: rateMeta };
+        }
+        camp.status = nextStatus;
+      }
+      return { service, response: jsonResponse({ code: 0, message: "OK", data: {} }, 200, headers), rateLimit: rateMeta };
+    }
   }
 
   if (shortPlatform === "reddit") {
@@ -337,6 +372,22 @@ export async function handleAdsRequest(
       };
       ctx.state.adCampaigns.set(id, campaign);
       return { service, response: jsonResponse({ data: { id, account_id: accountId, name: campaign.name, configured_status: campaign.status } }, 201, headers), responseSummary: { id }, rateLimit: rateMeta };
+    }
+
+    const updateMatch = /^\/api\/v3\/ad_accounts\/([^/]+)\/campaigns\/([^/]+)$/.exec(subPath);
+    if (req.method === "PATCH" && updateMatch) {
+      const accountId = updateMatch[1]!;
+      const campaignId = decodeURIComponent(updateMatch[2]!);
+      const campaign = ctx.state.adCampaigns.get(campaignId);
+      if (!campaign || campaign.platform !== "reddit_ads" || campaign.accountId !== accountId) {
+        return { service, response: jsonResponse({ error: { code: 404, message: `Campaign ${campaignId} not found` } }, 404, headers), rateLimit: rateMeta };
+      }
+      const dataObj = (body.data && typeof body.data === "object" ? body.data : body) as Record<string, unknown>;
+      const nextStatus = strField(dataObj, "configured_status", "");
+      if (nextStatus === "ACTIVE" || nextStatus === "PAUSED") {
+        campaign.status = nextStatus;
+      }
+      return { service, response: jsonResponse({ data: { id: campaign.id, account_id: accountId, name: campaign.name, configured_status: campaign.status } }, 200, headers), responseSummary: { id: campaign.id, status: campaign.status }, rateLimit: rateMeta };
     }
 
     const reportMatch = /^\/api\/v3\/ad_accounts\/([^/]+)\/reports$/.exec(subPath);
@@ -395,6 +446,21 @@ export async function handleAdsRequest(
       };
       ctx.state.adCampaigns.set(id, campaign);
       return { service, response: jsonResponse({ data: { id, name: campaign.name, entity_status: campaign.status } }, 201, headers), responseSummary: { id }, rateLimit: rateMeta };
+    }
+
+    const updateMatch = /^\/12\/accounts\/([^/]+)\/campaigns\/([^/]+)$/.exec(subPath);
+    if (req.method === "PUT" && updateMatch) {
+      const accountId = updateMatch[1]!;
+      const campaignId = decodeURIComponent(updateMatch[2]!);
+      const campaign = ctx.state.adCampaigns.get(campaignId);
+      if (!campaign || campaign.platform !== "x_ads" || campaign.accountId !== accountId) {
+        return { service, response: jsonResponse({ error: { code: 404, message: `Campaign ${campaignId} not found` } }, 404, headers), rateLimit: rateMeta };
+      }
+      const nextStatus = strField(body, "entity_status", "");
+      if (nextStatus === "ACTIVE" || nextStatus === "PAUSED") {
+        campaign.status = nextStatus;
+      }
+      return { service, response: jsonResponse({ data: { id: campaign.id, name: campaign.name, entity_status: campaign.status } }, 200, headers), responseSummary: { id: campaign.id, status: campaign.status }, rateLimit: rateMeta };
     }
 
     const statsMatch = /^\/12\/accounts\/([^/]+)\/stats$/.exec(subPath);
