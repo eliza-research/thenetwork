@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test } from "vitest";
 import { classify } from "../src/classify.ts";
 
 describe("people request reading", () => {
@@ -18,6 +18,20 @@ describe("people request reading", () => {
     for (const sample of [
       "looking to meet the deadline",
       "I'm not looking to meet anyone right now",
+      "I'm not looking to meet new people right now",
+    ]) {
+      expect(classify(sample).kind, sample).not.toBe("people_request");
+    }
+  });
+
+  test("keeps asks that are not the sender's own present people ask out", () => {
+    for (const sample of [
+      "My sister is looking to meet new people, can she join?",
+      "looking for folks to fill out my survey",
+      "we're looking to meet someone from your team about the invoice",
+      "I was looking to meet people but honestly I'm too busy now",
+      "looking for others' opinions on my resume",
+      "looking to meet someone's expectations at work",
     ]) {
       expect(classify(sample).kind, sample).not.toBe("people_request");
     }
