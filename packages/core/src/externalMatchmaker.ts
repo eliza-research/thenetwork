@@ -669,10 +669,14 @@ const TTL_SUPPRESSION_COOLDOWN_MS = prospectExpirySuppressionDays * DAY_MS;
 
 function consentStateToTombstoneReason(
   state: ExternalProspectConsentState
-): ExternalProspectSuppressionTombstone["reason"] {
+): ExternalProspectSuppressionTombstone["reason"] | undefined {
   if (state === "declined") return "declined";
   if (state === "banned") return "blocked";
-  return state === "stopped" ? "stopped" : "expired";
+  return state === "stopped" ? "stopped" : undefined;
+}
+
+function prospectCacheDeadline(createdAtMs: number, consentState: ExternalProspectConsentState): number {
+  return createdAtMs + prospectCacheTtlDays(consentStateToCoreCode(consentState)) * DAY_MS;
 }
 
 export class ExternalProspectCache {
@@ -716,11 +720,13 @@ export class ExternalProspectCache {
       }
       if (cache.isSuppressed(p.dedupeHash, p.phoneHash, opts.nowMs)) continue;
       if (p.consentState === "stopped" || p.consentState === "declined" || p.consentState === "banned") continue;
-      if (opts.nowMs !== undefined && cache.evaluateRetention(p, opts.nowMs, {}) === "purge_with_suppression") {
-        cache.purgeForRetention(p, opts.nowMs);
+      const expiresAtMs = Math.min(p.expiresAtMs, prospectCacheDeadline(p.createdAtMs, p.consentState));
+      const clamped: ExternalProspectRecord = { ...p, expiresAtMs, facets: sanitizeProspectFacets(p.facets) };
+      if (opts.nowMs !== undefined && cache.evaluateRetention(clamped, opts.nowMs, {}) === "purge_with_suppression") {
+        cache.purgeForRetention(clamped, opts.nowMs);
         continue;
       }
-      cache.prospects.set(p.dedupeHash, { ...p, facets: sanitizeProspectFacets(p.facets) });
+      cache.prospects.set(p.dedupeHash, clamped);
     }
     cache.enforceBounds();
     return cache;
@@ -825,9 +831,12 @@ export class ExternalProspectCache {
     }
 
     const existing = this.prospects.get(dedupeHash);
-    const effectivePhoneHash = phoneHash ?? existing?.phoneHash;
+    const savedSuppression = this.tombstones.get(dedupeHash);
+    const consentPurgeReason = consentStateToTombstoneReason(input.consentState);
+    const promotesExpirySuppression = consentPurgeReason !== undefined && savedSuppression?.reason === "expired";
+    const effectivePhoneHash = phoneHash ?? existing?.phoneHash ?? (promotesExpirySuppression ? savedSuppression?.phoneHash : undefined);
 
-    if (this.isSuppressed(dedupeHash, effectivePhoneHash, input.nowMs)) {
+    if (this.isSuppressed(dedupeHash, effectivePhoneHash, input.nowMs) && !promotesExpirySuppression) {
       return { ok: false, reason: "suppressed", dedupeHash };
     }
 
@@ -843,9 +852,9 @@ export class ExternalProspectCache {
       return { ok: false, reason: "underage_detected", dedupeHash };
     }
 
-    const maxTtlDays = prospectCacheTtlDays(consentStateToCoreCode(input.consentState));
     const createdAtMs = existing?.createdAtMs ?? input.nowMs;
-    const deadline = createdAtMs + maxTtlDays * DAY_MS;
+    const deadline = prospectCacheDeadline(createdAtMs, input.consentState);
+    const expiresAtMs = existing?.consentState === input.consentState ? Math.min(existing.expiresAtMs, deadline) : deadline;
     const record: ExternalProspectRecord = {
       id: existing?.id ?? input.id,
       city,
@@ -864,7 +873,7 @@ export class ExternalProspectCache {
       consentAtMs: input.consentState === "none" ? existing?.consentAtMs : input.nowMs,
       createdAtMs,
       lastContactAtMs: input.nowMs,
-      expiresAtMs: existing?.consentState === input.consentState ? Math.min(existing.expiresAtMs, deadline) : deadline,
+      expiresAtMs,
       recontactCount: existing?.recontactCount ?? 0,
       inviteAttempts: existing?.inviteAttempts ?? 0,
       convertedMemberId: existing?.convertedMemberId,
@@ -872,10 +881,16 @@ export class ExternalProspectCache {
       redFlagged: existing?.redFlagged ?? false,
     };
 
-    if ((existing && this.evaluateRetention(existing, input.nowMs, {}) === "purge_with_suppression")
-      || this.evaluateRetention(record, input.nowMs, {}) === "purge_with_suppression") {
-      this.purgeForRetention(record, input.nowMs);
-      return { ok: false, reason: "purged_by_retention_policy", dedupeHash };
+    const existingPurge = existing !== undefined && this.evaluateRetention(existing, input.nowMs, {}) === "purge_with_suppression";
+    const expired = input.nowMs >= expiresAtMs || (existing !== undefined && input.nowMs >= existing.expiresAtMs);
+    if (existingPurge || expired || this.evaluateRetention(record, input.nowMs, {}) === "purge_with_suppression") {
+      const consentOrExpiryReason = consentPurgeReason ?? (expired || existingPurge ? "expired" : "stopped");
+      const reason = record.redFlagged ? "red_flag" : consentOrExpiryReason;
+      this.purgeWithSuppression(dedupeHash, reason, input.nowMs, reason !== "expired", {
+        phoneHash: record.phoneHash,
+        city: record.city,
+      });
+      return { ok: false, reason: reason === "expired" ? "expired" : "purged_by_retention_policy", dedupeHash };
     }
 
     this.personaLocks.set(lKey, {
@@ -908,7 +923,7 @@ export class ExternalProspectCache {
       deletionRequested: Boolean(signals.deletionRequested),
       underageDetected: Boolean(signals.underageDetected) || isMinor(record.statedAge),
       redFlagged: Boolean(signals.redFlagged) || record.redFlagged,
-      expired: nowMs >= record.expiresAtMs,
+      expired: nowMs >= record.expiresAtMs || cacheAgeDays >= maxTtlDays,
       cacheAgeDays,
       maxTtlDays,
     };
@@ -930,7 +945,7 @@ export class ExternalProspectCache {
   }
 
   private purgeForRetention(record: ExternalProspectRecord, nowMs: number): void {
-    const reason = record.redFlagged ? "red_flag" : consentStateToTombstoneReason(record.consentState);
+    const reason = record.redFlagged ? "red_flag" : consentStateToTombstoneReason(record.consentState) ?? "expired";
     this.purgeWithSuppression(record.dedupeHash, reason, nowMs, reason !== "expired", record);
   }
 
