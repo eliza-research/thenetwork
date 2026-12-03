@@ -2,7 +2,7 @@
 import { describe, expect, test } from "vitest";
 import { defaultApps } from "../src/apps.ts";
 import { codePage, consentPage, messagePage } from "../src/pages.ts";
-import { CHALLENGE, origin, PHONE_A, register, setup } from "./harness.ts";
+import { CHALLENGE, connect, origin, PHONE_A, register, setup } from "./harness.ts";
 
 const PEON = "peon.biz";
 const app = defaultApps().peon;
@@ -117,4 +117,67 @@ test("a client name cannot add markup to the consent page", async () => {
   const html = await consentPage(app, "rid", hostile, "host", "https://client.example", []).text();
   expect(html).toContain("&quot;&gt;&lt;script&gt;alert(&#x27;x&#x27;)&lt;/script&gt;&amp;amp;");
   expect(html).not.toContain("<script>alert");
+});
+
+describe("sibling-domain isolation on /oauth/authorize and signup HTML", () => {
+  test.each([
+    ["slop.date", ["friends.help", "peon.biz", "ntwrk Friend"]],
+    ["peon.biz", ["friends.help", "slop.date", "ntwrk Friend"]],
+  ] as const)("%s /oauth/authorize signup HTML never mentions sibling app domains", async (host, forbidden) => {
+    const env = setup();
+    const reg = await register(env, host);
+    const q = new URLSearchParams({
+      response_type: "code", client_id: reg.body.client_id, redirect_uri: "https://client.example/callback",
+      code_challenge: CHALLENGE, code_challenge_method: "S256", state: "iso",
+    });
+    const start = await env.fetch(new Request(`${origin(host)}/oauth/authorize?${q}`));
+    const phoneHtml = await start.clone().text();
+    const rid = /name="rid" value="([^"]+)"/.exec(phoneHtml)![1]!;
+    const jar = new Map<string, string>();
+    const takeCookies = (res: Response) => {
+      for (const h of res.headers.getSetCookie()) {
+        const pair = h.split(";")[0]!;
+        const eq = pair.indexOf("=");
+        if (eq > 0) jar.set(pair.slice(0, eq), pair.slice(eq + 1));
+      }
+    };
+    takeCookies(start);
+    const cookieHeader = () => [...jar].map(([k, v]) => `${k}=${v}`).join("; ");
+    const post = (path: string, form: Record<string, string>) => env.fetch(new Request(`${origin(host)}${path}`, {
+      method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", cookie: cookieHeader(), origin: origin(host) },
+      body: new URLSearchParams({ rid, ...form }).toString(),
+    }));
+    env.clock.t += 31_000;
+    const codeRes = await post("/oauth/authorize/phone", { phone: PHONE_A });
+    takeCookies(codeRes);
+    const codeHtml = await codeRes.text();
+    const consentRes = await post("/oauth/authorize/code", { code: env.provider.last(PHONE_A)! });
+    takeCookies(consentRes);
+    const consentHtml = await consentRes.text();
+    const signupRes = await post("/oauth/authorize/signup", { decision: "open" });
+    const signupHtml = await signupRes.text();
+    expect(signupRes.status).toBe(200);
+    expect(signupHtml).toContain("except friendship for ages 13–17");
+    for (const html of [phoneHtml, codeHtml, consentHtml, signupHtml]) {
+      for (const bad of forbidden) expect(html).not.toContain(bad);
+    }
+  });
+});
+
+describe("hub /oauth/consents unnamed assistant label", () => {
+  test("unnamed assistant on ntwrk.party renders without contradictory '(as it calls itself)' while named assistants keep it", async () => {
+    const env = setup();
+    const unnamed = await connect(env, "ntwrk.party", PHONE_A, { register: { client_name: null } });
+    const cookie = /((?:__Host-)?(?:mcp_)?sid[^;]+)/.exec(unnamed.flow.siteCookie!)![1]!;
+    const named = await connect(env, "ntwrk.party", PHONE_A, { register: { client_name: "Custom Helper" }, cookie });
+    expect(named.token.access_token).toBeTruthy();
+
+    const res = await env.fetch(new Request(`${origin("ntwrk.party")}/oauth/consents`, { headers: { cookie } }));
+    const html = await res.text();
+    expect(res.status).toBe(200);
+    expect(html).toContain("<strong>An unnamed assistant (The Network)</strong></p>");
+    expect(html).not.toContain("An unnamed assistant (The Network)</strong> (as it calls itself)");
+    expect(html).not.toContain("An unnamed assistant (The Network) (as it calls itself)");
+    expect(html).toContain("<strong>Custom Helper (The Network)</strong> (as it calls itself)");
+  });
 });

@@ -1,5 +1,6 @@
 export * from "./types.ts";
 export * from "./clock.ts";
+export * from "./dev-loopback.ts";
 export * from "./llm.ts";
 export * from "./policy.ts";
 export * from "./birth-date.ts";

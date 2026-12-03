@@ -115,4 +115,21 @@ export interface Venue {
   capacity?: number; bookingUrl?: string; org?: string;
   public: true; source: "maps" | "listing" | "curated"; freshAt?: number;
   allAges: boolean; adultPlans: boolean;
+  /** Optional verified red-line attributes for non-seed / DB venues (fail closed when absent). */
+  isBarOnly?: boolean;
+  isAlcoholCentric?: boolean;
+  alcoholOptional?: boolean;
+  servesVegetarian?: boolean;
+  servesVegan?: boolean;
+  halalFriendly?: boolean;
+  kosherFriendly?: boolean;
+  glutenFreeFriendly?: boolean;
+  severeAllergenSafe?: boolean;
+  wheelchairAccessible?: boolean;
+  isSmokeFree?: boolean;
+  noiseLevel?: "quiet" | "conversational" | "lively" | "loud";
+  safetyScore?: number;
+  transitScore?: number;
+  walkInGroupCapacity?: number;
+  openEventEligible?: boolean;
 }

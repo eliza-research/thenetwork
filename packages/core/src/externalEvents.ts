@@ -1,3 +1,4 @@
+import { isDevLoopbackAllowed, isLoopbackHostname, resolveDevLoopbackUrl, type DevLoopbackEnv } from "./dev-loopback.ts";
 import { fenceUntrusted } from "./fence.ts";
 import {
   canApproveExternalEventRsvp,
@@ -25,6 +26,14 @@ export const LUMA_CREATE_OUTCOME_UNKNOWN = "luma_create_outcome_unknown";
 export const LUMA_UPDATE_GUEST_STATUS_PATH = "/v1/events/guests/update-status";
 export const LUMA_UPDATE_GUEST_STATUS_URL = `${LUMA_API_BASE}${LUMA_UPDATE_GUEST_STATUS_PATH}`;
 export const MEETUP_GRAPHQL_ENDPOINT = "https://api.meetup.com/gql-ext";
+
+export function resolveLumaApiBase(env: DevLoopbackEnv = process.env): string {
+  return resolveDevLoopbackUrl(env.LUMA_API_BASE_URL, LUMA_API_BASE, env);
+}
+
+export function resolveMeetupGraphqlUrl(env: DevLoopbackEnv = process.env): string {
+  return resolveDevLoopbackUrl(env.MEETUP_GRAPHQL_URL, MEETUP_GRAPHQL_ENDPOINT, env);
+}
 
 export type ExternalEventSource =
   | "host_native"
@@ -509,7 +518,7 @@ export function buildLumaEventPayload(input: {
 export function buildLumaCreateEventRequest(
   draft: ExternalEventDraft,
   apiKey: string,
-  opts: { visibility?: "private" } = {}
+  opts: { visibility?: "private"; env?: DevLoopbackEnv } = {}
 ): { ok: true; request: HttpRequestSpec; approvedExternalCap: number; plannedTotal: number } | { ok: false; reason: string } {
   if (!apiKey.trim()) return { ok: false, reason: "missing_luma_api_key" };
   if (detectExternalPromptInjection(draft.title) || detectExternalPromptInjection(draft.description)) {
@@ -534,7 +543,7 @@ export function buildLumaCreateEventRequest(
     approvedExternalCap: gate.approvedExternalCap,
     plannedTotal: gate.plannedTotal,
     request: {
-      url: LUMA_CREATE_EVENT_URL,
+      url: `${resolveLumaApiBase(opts.env)}${LUMA_CREATE_EVENT_PATH}`,
       method: "POST",
       headers: {
         "x-luma-api-key": apiKey,
@@ -561,10 +570,11 @@ export function buildLumaUpdateGuestStatusRequest(
   eventApiId: string,
   guestApiId: string,
   status: ExternalRsvpStatus,
-  apiKey: string
+  apiKey: string,
+  opts: { env?: DevLoopbackEnv } = {}
 ): HttpRequestSpec {
   return {
-    url: LUMA_UPDATE_GUEST_STATUS_URL,
+    url: `${resolveLumaApiBase(opts.env)}${LUMA_UPDATE_GUEST_STATUS_PATH}`,
     method: "POST",
     headers: {
       "x-luma-api-key": apiKey,
@@ -766,7 +776,8 @@ export function buildMeetupCreateEventRequest(
   draft: ExternalEventDraft,
   groupUrlname: string,
   oauthAccessToken: string,
-  venueId?: string
+  venueId?: string,
+  opts: { env?: DevLoopbackEnv } = {}
 ): { ok: true; request: HttpRequestSpec; approvedExternalCap: number; plannedTotal: number } | { ok: false; reason: string } {
   if (!oauthAccessToken.trim() || !groupUrlname.trim()) {
     return { ok: false, reason: "missing_meetup_credentials" };
@@ -807,7 +818,7 @@ export function buildMeetupCreateEventRequest(
     approvedExternalCap: gate.approvedExternalCap,
     plannedTotal: gate.plannedTotal,
     request: {
-      url: MEETUP_GRAPHQL_ENDPOINT,
+      url: resolveMeetupGraphqlUrl(opts.env),
       method: "POST",
       headers: {
         authorization: `Bearer ${oauthAccessToken}`,
@@ -821,9 +832,9 @@ export function buildMeetupCreateEventRequest(
   };
 }
 
-export function buildMeetupPollRsvpsRequest(eventId: string, oauthAccessToken: string): HttpRequestSpec {
+export function buildMeetupPollRsvpsRequest(eventId: string, oauthAccessToken: string, opts: { env?: DevLoopbackEnv } = {}): HttpRequestSpec {
   return {
-    url: MEETUP_GRAPHQL_ENDPOINT,
+    url: resolveMeetupGraphqlUrl(opts.env),
     method: "POST",
     headers: {
       authorization: `Bearer ${oauthAccessToken}`,
@@ -1097,6 +1108,7 @@ export interface ExecuteExternalEventRequestOptions {
   timeoutMs?: number;
   allowLiveNetwork?: boolean;
   idempotencyKey?: string;
+  env?: DevLoopbackEnv;
 }
 
 export type ExecuteExternalEventRequestResult =
@@ -1130,14 +1142,14 @@ export function meetupOAuthConfigFromEnv(
   };
 }
 
-function isAllowedExternalEventUrl(rawUrl: string): boolean {
+function isAllowedExternalEventUrl(rawUrl: string, env: DevLoopbackEnv = process.env): boolean {
   try {
     const parsed = new URL(rawUrl);
-    if (parsed.protocol === "https:") return true;
-    return (
-      parsed.protocol === "http:" &&
-      (parsed.hostname === "127.0.0.1" || parsed.hostname === "localhost" || parsed.hostname === "::1")
-    );
+    if (parsed.username || parsed.password) return false;
+    if (isLoopbackHostname(parsed.hostname)) {
+      return isDevLoopbackAllowed(env) && (parsed.protocol === "http:" || parsed.protocol === "https:");
+    }
+    return parsed.protocol === "https:";
   } catch {
     return false;
   }
@@ -1164,7 +1176,7 @@ export async function executeExternalEventRequest(
   if (!opts.fetchImpl && opts.allowLiveNetwork !== true) {
     return { ok: false, status: 0, reason: "live_network_disabled" };
   }
-  if (!isAllowedExternalEventUrl(request.url)) {
+  if (!isAllowedExternalEventUrl(request.url, opts.env)) {
     return { ok: false, status: 0, reason: "invalid_request_url" };
   }
   const fetchFn = opts.fetchImpl ?? fetch;
@@ -1249,7 +1261,7 @@ export async function dispatchLumaUpdateGuestStatus(
   if (!eventApiId.trim() || !guestApiId.trim()) {
     return { ok: false, status: 0, reason: "missing_luma_ids" };
   }
-  const request = buildLumaUpdateGuestStatusRequest(eventApiId, guestApiId, status, apiKey);
+  const request = buildLumaUpdateGuestStatusRequest(eventApiId, guestApiId, status, apiKey, opts);
   return executeExternalEventRequest(request, opts);
 }
 
@@ -1270,7 +1282,7 @@ export async function dispatchMeetupCreateEvent(
     }
   | { ok: false; status: number; reason: string; data?: Record<string, unknown> }
 > {
-  const built = buildMeetupCreateEventRequest(draft, groupUrlname, oauthAccessToken, opts.venueId);
+  const built = buildMeetupCreateEventRequest(draft, groupUrlname, oauthAccessToken, opts.venueId, opts);
   if (!built.ok) return { ok: false, status: 0, reason: built.reason };
   const executed = await executeExternalEventRequest(built.request, opts);
   if (!executed.ok) return executed;
@@ -1321,7 +1333,7 @@ export async function dispatchMeetupPollRsvps(
   if (!oauthAccessToken.trim() || !eventId.trim()) {
     return { ok: false, status: 0, reason: "missing_meetup_credentials" };
   }
-  const request = buildMeetupPollRsvpsRequest(eventId, oauthAccessToken);
+  const request = buildMeetupPollRsvpsRequest(eventId, oauthAccessToken, opts);
   const executed = await executeExternalEventRequest(request, opts);
   if (!executed.ok) return executed;
   if (Array.isArray(executed.data.errors) && executed.data.errors.length > 0) {

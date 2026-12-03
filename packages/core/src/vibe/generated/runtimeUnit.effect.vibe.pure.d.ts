@@ -1,5 +1,5 @@
 // Generated from spec/runtimeUnit.md via Vibestack and VibeLang. Run pnpm run spec:sync.
-import * as adapter_runtime from "./machine.ts";
+import * as adapter_runtime from "./_machine.ts";
 import type { RuntimeUnit, EvidenceOwner, StartupPlan, Event } from "./runtimeUnit.ts";
 /** Story: Work from the latest saved network state / Restore a saved snapshot before running and make one save after success (spec/runtimeUnit.md) @throws {never} */
 export declare const initial: RuntimeUnit;

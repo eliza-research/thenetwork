@@ -1,4 +1,5 @@
 /** The existing persisted line policy queue, with Cloud as the canonical transport owner. */
+import {isDevLoopbackAllowed, isLoopbackHostname} from "@thenetwork/core";
 import {ChannelSendError, type SendReceipt, type SendRequest} from "../../blooio/src/types.ts";
 import {readCappedText} from "../../platform/src/body.ts";
 import {normalizePhone} from "../../platform/src/phone.ts";
@@ -19,8 +20,9 @@ export class CloudChannelAdapter extends BlooioAdapter {
   override readonly name = "eliza_cloud" as const;
   constructor(options: Omit<BlooioAdapterOptions,"provider"|"app"> & {app:NetworkAppId; origin:string; secret:string; fetch?:typeof fetch}) {
     const origin=new URL(options.origin);
-    const local=options.env?.PLATFORM_ENV==="dev" && origin.protocol==="http:" && ["127.0.0.1","localhost"].includes(origin.hostname);
-    if ((!local && origin.protocol!=="https:") || origin.username || origin.password || origin.search || origin.hash || origin.pathname!=="/") throw new Error("Cloud delivery needs an exact HTTPS origin or explicit local development origin");
+    const loopback=isLoopbackHostname(origin.hostname);
+    const protocolOk=loopback ? isDevLoopbackAllowed(options.env) && (origin.protocol==="http:" || origin.protocol==="https:") : origin.protocol==="https:";
+    if (!protocolOk || origin.username || origin.password || origin.search || origin.hash || origin.pathname!=="/") throw new Error("Cloud delivery needs an exact HTTPS origin or explicit local development origin");
     if (options.secret.length<32) throw new Error("Cloud delivery needs SERVICE_TURN_SECRET of at least 32 characters");
     const post=async(request:SendRequest,receiptOnly:boolean):Promise<SendReceipt>=>{
       const scope=request.context;

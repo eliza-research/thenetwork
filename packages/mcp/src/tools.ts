@@ -679,8 +679,8 @@ const MINOR_SIGNED_UP: Record<MinorNotice, string> = {
   MinorTeenFriendNotice: "You are signed up. People under 18 are introduced only for friendship, to people close to their age.",
   MinorBirthdayNotice: `${MINOR_SINGLE_PLAYER} If you tell me your birthday (month, day and year), I can look for friends close to your age.`,
   MinorSinglePlayerNotice: MINOR_SINGLE_PLAYER,
-  MinorSlopNotice: "You are signed up. slop.date doesn't match anyone under 18 for dates. Friendship introductions for people under 18 happen on friends.help and ntwrk.party.",
-  MinorPeonNotice: "You are signed up. peon.biz doesn't match anyone under 18 for work. I can still help you myself. Friendship introductions for people under 18 happen on friends.help and ntwrk.party.",
+  MinorSlopNotice: "You are signed up. slop.date doesn't match anyone under 18 for dates. Matching is 18+ only, except friendship for ages 13–17.",
+  MinorPeonNotice: "You are signed up. peon.biz doesn't match anyone under 18 for work. I can still help you myself. Matching is 18+ only, except friendship for ages 13–17.",
 };
 
 const NEXT_TEXT: Record<NextStep, (a: McpApp, minor: MinorNotice | undefined) => string> = {

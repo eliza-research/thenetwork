@@ -1,5 +1,5 @@
 // Generated from spec/backendLifecycle.md via Vibestack and VibeLang. Run pnpm run spec:sync.
-import * as adapter_runtime from "./machine.ts";
+import * as adapter_runtime from "./_machine.ts";
 import type { BackendLifecycle, Event } from "./backendLifecycle.ts";
 /** Story: Run one tick per worker at a time / Reserve each tick worker before starting its work (spec/backendLifecycle.md) @throws {never} */
 export declare const initial: BackendLifecycle;

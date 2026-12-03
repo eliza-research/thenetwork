@@ -1,18 +1,22 @@
 // Generated from tools/vibestack/vibestack/machine.ts via VibeLang. Run pnpm run spec:sync.
-declare const accepted: unique symbol;
-declare const filed: unique symbol;
-declare const signedIn: unique symbol;
+declare class Filed {
+    private readonly filed;
+}
+declare class SignedIn {
+    private readonly signedIn;
+}
 /** An event of a machine: a transition's name and what it carries. */
 interface Sent {
     readonly type: string;
 }
 /** Evidence that the machine `Spec` accepted the event `E`: its guard allowed it and its transition ran. */
-export interface Accepted<Spec extends string, E extends Sent> {
-    readonly [accepted]: {
+declare class Accepted<Spec extends string, E extends Sent> {
+    protected readonly accepted: {
         readonly spec: Spec;
         readonly event: E;
     };
 }
+export type { Accepted };
 /**
  * What `send` and `apply` return: the state the event led to, which is also the proof that it was accepted. A state
  * that is a number, a boolean or a string cannot carry one, and comes back as it is.
@@ -22,17 +26,35 @@ export type Proven<S, Spec extends string, E extends Sent> = S extends object ? 
  * That the effect `Effect` happened. `Step` is the transition of `Spec` whose accepted event it is filed for, with
  * that event; or null, with no event, for an effect the spec does not model, which is a debt and says so.
  */
-export interface Receipt<Spec extends string, Effect extends string, Step extends string | null> {
+export interface Receipt<Spec extends string, Effect extends string, Step extends string | null> extends Filed {
     readonly spec: Spec;
     readonly effect: Effect;
     readonly step: Step;
     readonly event: Step extends null ? null : Sent;
-    readonly [filed]: true;
 }
 /** Who sent an event, as the host's sign-in established it: a value of the spec's sender type that `authenticated` returned. */
-export type Sender<By> = By & {
-    readonly [signedIn]: true;
-};
+export type Sender<By> = By & SignedIn;
+/**
+ * The events of `E` that the sender `By` can send, by a machine's `admits` table: those whose guard's conditions on
+ * the sender alone do not refuse it.
+ */
+export type SentBy<E extends Sent, Admits extends {
+    readonly [Step in E["type"]]: readonly unknown[];
+}, By> = E extends unknown ? (By extends Admits[E["type"]][number] ? E : never) : never;
+/** The names of the events of `E` that carry nothing but their name: what a button or a word can send as it is. */
+export type Bare<E extends Sent> = E extends unknown ? ({
+    readonly type: E["type"];
+} extends E ? E["type"] : never) : never;
+/**
+ * An instance of a kind as its spec's Effect adapter exports it, for the kind's lowering in the program to take: the
+ * instance; the Schema of the input its spec declares for it (`<Name>Input`), or undefined where it declares none;
+ * and, as a type alone, the events of the machine it binds.
+ */
+export interface Bound<Instance, Input, Event extends Sent> {
+    readonly instance: Instance;
+    readonly input: Input;
+    readonly event?: Event;
+}
 /**
  * For generated code alone: records that `event` led `spec` to `state`, and returns the state as that proof. The state
  * is not changed or copied, unless another event already led to the same object, as a transition that returns its
@@ -43,10 +65,10 @@ export declare function prove<S, Spec extends string, E extends Sent>(spec: Spec
 /**
  * The receipt of `effect` for the event `proof` was accepted with. Its type names that event's transition, so a
  * receipt for one step cannot be filed from the proof of another, nor from another machine's. A value that `send` or
- * `apply` did not return, which only a cast or a copy of a proof can pass off as one, is a defect.
+ * `apply` did not return, which only a cast can pass off as one, is a defect.
  * @throws {never}
  */
-export declare function fileReceipt<Spec extends string, Effect extends string, E extends Sent>(spec: Spec, effect: Effect, proof: Accepted<Spec, E>): Receipt<Spec, Effect, E["type"]>;
+export declare function fileReceipt<Spec extends string, Effect extends string, E extends Sent>(spec: Spec, effect: Effect, proof: Accepted<NoInfer<Spec>, E>): Receipt<Spec, Effect, E["type"]>;
 /**
  * The receipt of an effect the spec does not model: no transition stands behind it, and its type says so.
  * @throws {never}
@@ -58,4 +80,3 @@ export declare function fileDebt<Spec extends string, Effect extends string>(spe
  * @throws {never}
  */
 export declare function authenticated<const By>(by: By): Sender<By>;
-export {};

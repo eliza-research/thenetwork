@@ -1,5 +1,5 @@
 // Generated from spec/opsAlertDispatch.md via Vibestack and VibeLang. Run pnpm run spec:sync.
-import * as adapter_runtime from "./machine.ts";
+import * as adapter_runtime from "./_machine.ts";
 import type { FiringPlan, FiringEvidence, MissingPlan, AlertDispatch, RoundReport, TurnWatchCondition, TurnWatchReceipt, Event } from "./opsAlertDispatch.ts";
 /** Story: Receive useful operations alerts without duplicate notices / One batch consumes one attempt in the rolling hour (spec/opsAlertDispatch.md) @throws {never} */
 export declare const alertPostWindowMs: number;

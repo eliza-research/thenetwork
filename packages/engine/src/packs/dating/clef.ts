@@ -1,4 +1,4 @@
-import { cloudflareAiToken } from "@thenetwork/core";
+import { cloudflareAiToken, devLoopbackUrl } from "@thenetwork/core";
 import { ratingMaxBytes, ratingMaxPhotos } from "../../../../core/src/generated/photoPolicy.ts";
 import { canRatePhotos, adultsOnly, BODY_TYPES, type AppearanceRater, type AppearanceScore, type BodyType, type PhotoRef, type RatingSubject } from "./appearance.ts";
 import { DEFAULT_CLEF_WEIGHTS, validateClefWeights, type ClefWeights } from "./clefWeights.ts";
@@ -158,7 +158,8 @@ export class WorkersAIClefRater implements AppearanceRater {
 
   static fromEnv(env: Record<string, string | undefined> = process.env, o: Partial<ClefRaterOptions> = {}): WorkersAIClefRater {
     const model = (env.CLEF_MODEL === "clef-flash" ? "clef-flash" : "clef") as ClefModel;
-    return new WorkersAIClefRater({ token: cloudflareAiToken(env) ?? "", accountId: env.CLOUDFLARE_ACCOUNT_ID?.trim() ?? "", model, ...o });
+    const baseUrl = o.baseUrl ?? devLoopbackUrl(env.CLOUDFLARE_AI_BASE_URL, env);
+    return new WorkersAIClefRater({ token: cloudflareAiToken(env) ?? "", accountId: env.CLOUDFLARE_ACCOUNT_ID?.trim() ?? "", model, ...(baseUrl ? { baseUrl } : {}), ...o });
   }
 
   async ask(image: { bytes: Uint8Array; contentType?: string }, signal?: AbortSignal): Promise<ClefResult> {

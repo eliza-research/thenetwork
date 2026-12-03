@@ -16,7 +16,7 @@ export function prove(spec, state, event) {
 /**
  * The receipt of `effect` for the event `proof` was accepted with. Its type names that event's transition, so a
  * receipt for one step cannot be filed from the proof of another, nor from another machine's. A value that `send` or
- * `apply` did not return, which only a cast or a copy of a proof can pass off as one, is a defect.
+ * `apply` did not return, which only a cast can pass off as one, is a defect.
  * @throws {never}
  */
 export function fileReceipt(spec, effect, proof) {

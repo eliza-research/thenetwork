@@ -3,6 +3,7 @@ import {
   ALL_SEED_VENUES,
   CITY_TZ,
   DAY,
+  fromLocal,
   getCity,
   HOUR,
   isVenueOpenAt,
@@ -548,6 +549,7 @@ describe("Pass 2 safety, routing, and performance regressions", () => {
         { id: "b", name: "Ben Ito", age: 35, area: "Williamsburg", interests: ["ai"], skills: ["product"], quietHours: [23, 7] },
       ],
       { workIntroEmailOf: id => emails[id] },
+      { sendWorkEmail: req => ({ delivered: true, sentAt: req.at }) },
     );
     await w.onboard("a", "b");
 
@@ -567,5 +569,130 @@ describe("Pass 2 safety, routing, and performance regressions", () => {
       expect(r.body).toMatch(/warm email intro/i);
       expect(r.body).not.toMatch(/cofounder/i);
     }
+  });
+
+  test("MeetupCoordinator enforces teen friend policy (2y gap, teenReady, teenStopped, non-alcohol backup, LeakGuard), suppresses panic leaks on noBackupMsg/notify_waiting, and orders ping_late before notify_waiting", () => {
+    const vm = new VenueManager();
+    const sfVenues = ALL_SEED_VENUES.filter(v => v.city === "sf");
+    const primary = sfVenues.find(v => v.allAges && !v.isBarOnly && !v.isAlcoholCentric)!;
+    const safeBackup = sfVenues.find(v => v.id !== primary.id && v.allAges && !v.isBarOnly && !v.isAlcoholCentric)!;
+    const breweryBackup: VenueRecord = {
+      ...safeBackup,
+      id: "sf-alc-backup",
+      name: "Craft Brewery Taproom",
+      category: "brewery",
+      allAges: true,
+      isBarOnly: false,
+      isAlcoholCentric: true,
+      alcoholOptional: true,
+      ageMin: 0,
+    };
+    const canaryBackup: VenueRecord = {
+      ...safeBackup,
+      id: "sf-canary-backup",
+      name: "Hidden Canary CANARY-XYZ-999 Cafe",
+    };
+    vm.upsertVenue(breweryBackup);
+    vm.upsertVenue(canaryBackup);
+
+    const startMs = fromLocal(2026, 11, 21, 14, CITY_TZ.sf);
+    const sent: Array<{ to: string; body: string; kind: string }> = [];
+
+    // 1. Teen meetup with >2y birth-date gap (14 vs 18) MUST NOT pivot
+    const gapCoord = new MeetupCoordinator({
+      venues: vm,
+      ratesPhotos: false,
+      party: (_m, id) => id === "t14"
+        ? { id: "t14", firstName: "Sam", age: 14, birthKey: 20120501, teenReady: true, optedOut: false, confirmed: true }
+        : { id: "t18", firstName: "Alex", age: 18, birthKey: 20080501, teenReady: true, optedOut: false, confirmed: true },
+      blocked: () => false,
+      privateFacts: () => ({ forbidden: [], canaries: [] }),
+      send: (to, body, meta) => void sent.push({ to, body, kind: meta.kind }),
+    });
+    gapCoord.registerMeetup({ meetupId: "teen-gap", app: "friends", city: "sf", startMs, participants: ["t14", "t18"], primaryVenueId: primary.id, backupVenueId: safeBackup.id });
+    const gapRes = gapCoord.handleInbound("t14", "The place is closed!", startMs - 10 * MINUTE);
+    expect(gapRes.blockedReason).toBe("minor_policy");
+    expect(gapRes.relayedTo).toEqual([]);
+
+    // 2. Teen meetup when teenStopped() is true MUST NOT pivot
+    const stoppedCoord = new MeetupCoordinator({
+      venues: vm,
+      ratesPhotos: false,
+      teenStopped: () => true,
+      party: (_m, id) => id === "t16"
+        ? { id: "t16", firstName: "Sam", age: 16, birthKey: 20100501, teenReady: true, optedOut: false, confirmed: true }
+        : { id: "t17", firstName: "Alex", age: 17, birthKey: 20090501, teenReady: true, optedOut: false, confirmed: true },
+      blocked: () => false,
+      privateFacts: () => ({ forbidden: [], canaries: [] }),
+      send: (to, body, meta) => void sent.push({ to, body, kind: meta.kind }),
+    });
+    stoppedCoord.registerMeetup({ meetupId: "teen-stopped", app: "friends", city: "sf", startMs, participants: ["t16", "t17"], primaryVenueId: primary.id, backupVenueId: safeBackup.id });
+    expect(stoppedCoord.handleInbound("t16", "The place is closed!", startMs - 10 * MINUTE).blockedReason).toBe("minor_policy");
+
+    // 3. Valid teen meetup MUST reject alcohol-centric backup venue AND filter canary via LeakGuard
+    const teenAlcSent: string[] = [];
+    const teenAlcCoord = new MeetupCoordinator({
+      venues: vm,
+      ratesPhotos: false,
+      party: (_m, id) => id === "t16"
+        ? { id: "t16", firstName: "Sam", age: 16, birthKey: 20100501, teenReady: true, optedOut: false, confirmed: true }
+        : { id: "t17", firstName: "Alex", age: 17, birthKey: 20090501, teenReady: true, optedOut: false, confirmed: true },
+      blocked: () => false,
+      privateFacts: () => ({ forbidden: [], canaries: ["CANARY-XYZ-999"] }),
+      send: (_to, body) => void teenAlcSent.push(body),
+    });
+    teenAlcCoord.registerMeetup({ meetupId: "teen-alc", app: "friends", city: "sf", startMs, participants: ["t16", "t17"], primaryVenueId: primary.id, backupVenueId: breweryBackup.id });
+    expect(teenAlcCoord.handleInbound("t16", "The place is full!", startMs - 10 * MINUTE).pivotedToVenueId).toBeUndefined();
+    expect(teenAlcSent).toEqual([]);
+
+    teenAlcCoord.registerMeetup({ meetupId: "teen-canary", app: "friends", city: "sf", startMs, participants: ["t16", "t17"], primaryVenueId: primary.id, backupVenueId: canaryBackup.id });
+    const canaryRes = teenAlcCoord.handleInbound("t16", "The place is full!", startMs - 10 * MINUTE, "teen-canary");
+    expect(canaryRes.relayedTo).toEqual([]);
+    expect(teenAlcSent).toEqual([]);
+
+    // 4. Panic-exit suppression in noBackupMsg AND notify_waiting
+    const panicSent: Array<{ to: string; kind: string }> = [];
+    const panicCoord = new MeetupCoordinator({
+      venues: vm,
+      ratesPhotos: false,
+      party: (_m, id) => ({ id, firstName: id === "a1" ? "Ada" : "Ben", age: 29, optedOut: false, confirmed: true }),
+      blocked: () => false,
+      panicTriggered: (_mid, s, r) => (s === "a1" && r === "b1") || (s === "b1" && r === "a1"),
+      privateFacts: () => ({ forbidden: [], canaries: [] }),
+      send: (to, _body, meta) => void panicSent.push({ to, kind: meta.kind }),
+    });
+    panicCoord.registerMeetup({ meetupId: "m-panic-nobackup", app: "slop", city: "sf", startMs, participants: ["a1", "b1"], primaryVenueId: primary.id });
+    const noBackupRes = panicCoord.handleInbound("a1", "The place is full!", startMs - 5 * MINUTE, "m-panic-nobackup");
+    expect(noBackupRes.relayedTo).toEqual(["a1"]);
+    expect(panicSent.some(s => s.to === "b1")).toBe(false);
+
+    panicCoord.registerMeetup({ meetupId: "m-panic-wait", app: "slop", city: "sf", startMs, participants: ["a1", "b1"], primaryVenueId: primary.id });
+    panicCoord.handleInbound("a1", "I'm here!", startMs, "m-panic-wait");
+    panicSent.length = 0;
+    panicCoord.tick(startMs + 13 * MINUTE);
+    panicCoord.tick(startMs + 19 * MINUTE);
+    expect(panicSent).toEqual([]);
+
+    // 5. No-show ordering: skipping directly from T+10m to T+20m fires ping_late FIRST, then notify_waiting on next tick
+    const orderSent: Array<{ to: string; kind: string }> = [];
+    const orderCoord = new MeetupCoordinator({
+      venues: vm,
+      ratesPhotos: false,
+      party: (_m, id) => ({ id, firstName: id === "a1" ? "Ada" : "Ben", age: 29, optedOut: false, confirmed: true }),
+      blocked: () => false,
+      panicTriggered: () => false,
+      privateFacts: () => ({ forbidden: [], canaries: [] }),
+      send: (to, _body, meta) => void orderSent.push({ to, kind: meta.kind }),
+    });
+    orderCoord.registerMeetup({ meetupId: "m-order", app: "slop", city: "sf", startMs, participants: ["a1", "b1"], primaryVenueId: primary.id });
+    orderCoord.handleInbound("a1", "I'm here!", startMs, "m-order");
+    orderSent.length = 0;
+    const firstTick = orderCoord.tick(startMs + 20 * MINUTE);
+    expect(firstTick.noShowPings).toEqual(["m-order"]);
+    expect(firstTick.waitingNotices).toEqual([]);
+    const secondTick = orderCoord.tick(startMs + 21 * MINUTE);
+    expect(secondTick.noShowPings).toEqual([]);
+    expect(secondTick.waitingNotices).toEqual(["m-order"]);
+    expect(orderSent.map(s => s.kind)).toEqual(["no_show_ping", "waiting_notice"]);
   });
 });

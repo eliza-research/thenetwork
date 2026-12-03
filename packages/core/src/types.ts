@@ -437,6 +437,8 @@ export interface WorkIntroState {
   videoSlotAt?: number;
   videoUrl?: string;
   followupDueAt?: number;
+  respondedAt?: number;
+  emailBounced?: boolean;
   completedAt?: number;
 }
 

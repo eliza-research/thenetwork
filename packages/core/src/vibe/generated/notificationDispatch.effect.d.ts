@@ -2,6 +2,7 @@
 import { Context, Effect, Layer, Stream } from "effect";
 export type * from "./notificationDispatch.ts";
 import type * as T from "./notificationDispatch.ts";
+import type * as adapter_runtime from "./_machine.ts";
 import { initial, inv, inboxItemStillPending, inboxItemExpired, inboxItemDigestible, lawExpiredItemLeavesTheDigest, inboxItemAllowedForRecipient, rereadCountsPossible, canRereadItems, rereadItems, lawMissingRecipientCancels, digestItemSetCanBeRecorded, digestWithinWeeklyCap, lawRecordedCountingDigestStaysUnderCap, canRecordDigest, recordDigest, canEnqueueDigest, enqueueDigest, stepQueueRequiresRecordedDigest, sometimesQueuesDigest, sometimesCancelsDigest, canReadQueuedDigest, readQueuedDigest, canRevalidateQueuedItems, revalidateQueuedItems, sometimesKeepsQueuedDigest, sometimesSuppressesQueuedDigest, queuedDigestClaimAllowed, lawUnreadableQueuedLinkCannotSend, lawForeignQueuedDigestCannotSend, enabled, step, parseEvent, parseState } from "./notificationDispatch.effect.vibe.pure.js";
 export { initial, inv, inboxItemStillPending, inboxItemExpired, inboxItemDigestible, lawExpiredItemLeavesTheDigest, inboxItemAllowedForRecipient, rereadCountsPossible, canRereadItems, rereadItems, lawMissingRecipientCancels, digestItemSetCanBeRecorded, digestWithinWeeklyCap, lawRecordedCountingDigestStaysUnderCap, canRecordDigest, recordDigest, canEnqueueDigest, enqueueDigest, stepQueueRequiresRecordedDigest, sometimesQueuesDigest, sometimesCancelsDigest, canReadQueuedDigest, readQueuedDigest, canRevalidateQueuedItems, revalidateQueuedItems, sometimesKeepsQueuedDigest, sometimesSuppressesQueuedDigest, queuedDigestClaimAllowed, lawUnreadableQueuedLinkCannotSend, lawForeignQueuedDigestCannotSend, enabled, step, parseEvent, parseState };
 import * as adapter_codec from "effect/Schema";
@@ -16,7 +17,6 @@ export declare const Schemas: {
     Event: adapter_codec.Codec<T.Event, T.Event, never, never>;
 };
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
-import type * as adapter_runtime from "./machine.ts";
 declare const Rejected_base: new <A extends Record<string, any> = {}>(args: import("effect/Types").VoidIfEmpty<{ readonly [P in keyof A as P extends "_tag" ? never : P]: A[P]; }>) => import("effect/Cause").YieldableError & {
     readonly _tag: "Rejected";
 } & Readonly<A>;

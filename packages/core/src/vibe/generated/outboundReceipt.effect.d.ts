@@ -2,6 +2,7 @@
 import { Context, Effect, Layer, Stream } from "effect";
 export type * from "./outboundReceipt.ts";
 import type * as T from "./outboundReceipt.ts";
+import type * as adapter_runtime from "./_machine.ts";
 import { initial, inv, receiptRank, canRecordAcceptance, recordAcceptance, canApplyReceipt, applyReceipt, stepReceiptsDoNotRegress, lawDeliveredIgnoresFailure, keepScrubbedRecipientCount, lawFailedReceiptHasNoScrubbedRecipientCount, lawScrubbedRecipientCountRequiresOpenWindow, canHoldUnrecordedReceipt, holdUnrecordedReceipt, stepUnrecordedReceiptWaits, canConfirmNeverAdmitted, confirmNeverAdmitted, canExpireUnknown, expireUnknown, sometimesCanCheckUnknown, sometimesCanRead, canRecordProviderError, recordProviderError, lawAnUnknownResultDoesNotRetry, returnsPersonSlot, lawUncertainSendKeepsSlot, acceptanceRecordsSend, acceptanceEndsRow, lawFailedAcceptanceRecordsNoSend, lawReceiptOwnerEndsNonMemberRow, keepAcceptedRecipientCount, lawReceiptOwnerAcceptanceKeepsRecipientCount, lawFailedAcceptanceHasNoRecipientCount, gatewayReplyPhase, gatewayReceiptApplies, gatewayReplySendTime, lawExpiredReplySendsAtCollection, lawReplySendTimeNotAfterReceipt, lawLateUnknownReceiptKeepsExpiredReply, lawGatewayReceiptNeverChangesAFinalReply, lawLateFinalReceiptEndsAnExpiredReply, lawExpiredGatewayReplyKeepsSlot, enabled, step, parseEvent, parseState } from "./outboundReceipt.effect.vibe.pure.js";
 export { initial, inv, receiptRank, canRecordAcceptance, recordAcceptance, canApplyReceipt, applyReceipt, stepReceiptsDoNotRegress, lawDeliveredIgnoresFailure, keepScrubbedRecipientCount, lawFailedReceiptHasNoScrubbedRecipientCount, lawScrubbedRecipientCountRequiresOpenWindow, canHoldUnrecordedReceipt, holdUnrecordedReceipt, stepUnrecordedReceiptWaits, canConfirmNeverAdmitted, confirmNeverAdmitted, canExpireUnknown, expireUnknown, sometimesCanCheckUnknown, sometimesCanRead, canRecordProviderError, recordProviderError, lawAnUnknownResultDoesNotRetry, returnsPersonSlot, lawUncertainSendKeepsSlot, acceptanceRecordsSend, acceptanceEndsRow, lawFailedAcceptanceRecordsNoSend, lawReceiptOwnerEndsNonMemberRow, keepAcceptedRecipientCount, lawReceiptOwnerAcceptanceKeepsRecipientCount, lawFailedAcceptanceHasNoRecipientCount, gatewayReplyPhase, gatewayReceiptApplies, gatewayReplySendTime, lawExpiredReplySendsAtCollection, lawReplySendTimeNotAfterReceipt, lawLateUnknownReceiptKeepsExpiredReply, lawGatewayReceiptNeverChangesAFinalReply, lawLateFinalReceiptEndsAnExpiredReply, lawExpiredGatewayReplyKeepsSlot, enabled, step, parseEvent, parseState };
 import * as adapter_codec from "effect/Schema";
@@ -14,10 +15,10 @@ export declare const Schemas: {
     ReceiptPhase: adapter_codec.Codec<T.ReceiptPhase, T.ReceiptPhase, never, never>;
     ReceiptLifecycle: adapter_codec.Codec<T.ReceiptLifecycle, T.ReceiptLifecycle, never, never>;
     FailureKind: adapter_codec.Codec<T.FailureKind, T.FailureKind, never, never>;
+    ReturnsPersonSlotReceiptPhase: adapter_codec.Codec<T.ReturnsPersonSlotReceiptPhase, T.ReturnsPersonSlotReceiptPhase, never, never>;
     Event: adapter_codec.Codec<T.Event, T.Event, never, never>;
 };
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
-import type * as adapter_runtime from "./machine.ts";
 declare const Rejected_base: new <A extends Record<string, any> = {}>(args: import("effect/Types").VoidIfEmpty<{ readonly [P in keyof A as P extends "_tag" ? never : P]: A[P]; }>) => import("effect/Cause").YieldableError & {
     readonly _tag: "Rejected";
 } & Readonly<A>;

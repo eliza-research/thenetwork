@@ -228,7 +228,7 @@ export function checkCandidate(s: CandidateSearch, value: number, ordinal: numbe
   const local_7: RankedCandidate = searchHigherRanked(searchDroppedRank(s), local_6.worst);
   const local_8: RankedCandidate = searchHigherRanked(searchDroppedRank(s), local_5);
   const local_9: CandidateSearch = { ...s, checks: exact_candidateSearch(s.checks + 1) };
-  return value < 0 ? local_9 : (s.kept.length < s.limit ? ({ ...local_9, kept: s.kept.concat([local_5]) } as CandidateSearch) : (local_6.worstPosition >= 0 && local_6.worstPosition < s.kept.length && candidateRanksAbove(local_5, local_6.worst) ? ({ ...local_9, kept: (0 <= local_6.worstPosition && local_6.worstPosition < s.kept.length ? s.kept.slice(0, local_6.worstPosition).concat(s.kept.slice(local_6.worstPosition + 1)) : s.kept).concat([local_5]), bestDropped: local_7.value, bestDroppedOrdinal: local_7.ordinal } as CandidateSearch) : ({ ...local_9, bestDropped: local_8.value, bestDroppedOrdinal: local_8.ordinal } as CandidateSearch)));
+  return value < 0 ? local_9 : (s.kept.length < s.limit ? ({ ...local_9, kept: s.kept.concat([local_5]) } as CandidateSearch) : (local_6.worstPosition >= 0 && local_6.worstPosition < s.kept.length && candidateRanksAbove(local_5, local_6.worst) ? ({ ...local_9, kept: removeAt0_candidateSearch(s.kept, local_6.worstPosition).concat([local_5]), bestDropped: local_7.value, bestDroppedOrdinal: local_7.ordinal } as CandidateSearch) : ({ ...local_9, bestDropped: local_8.value, bestDroppedOrdinal: local_8.ordinal } as CandidateSearch)));
 }
 
 /** Story: Keep the best candidates within a fixed number of pair checks / Each check counts once and keeps the candidate only when it ranks among the best (spec/candidateSearch.md) */
@@ -422,6 +422,12 @@ export function initialHolds(): CandidateSearch {
   return initial;
 }
 
+/** The list without the element at index `i`, or unchanged if outside the list. */
+//@ pure
+export function removeAt0_candidateSearch(xs: RankedCandidate[], i: number): RankedCandidate[] {
+  return 0 <= i && i < xs.length ? xs.slice(0, i).concat(xs.slice(i + 1)) : xs;
+}
+
 /** An integer result, which must be exact: past 2^53 a number is rounded, where Quint's and the proof's integers are not. */
 export function exact_candidateSearch(n: number): number {
   if (!Number.isSafeInteger(n)) throw new RangeError(`an integer result is ${n}, beyond 2^53, where TypeScript cannot hold it exactly`);
@@ -430,8 +436,15 @@ export function exact_candidateSearch(n: number): number {
 
 /** Equality by structure, as Quint and the proof compare records, lists, maps and variants (none holds a set). */
 export function equal_candidateSearch(a: unknown, b: unknown): boolean {
-  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return a === b;
+  if (a === b) return true;
+  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;
+  if (Array.isArray(a)) {
+    if (!Array.isArray(b) || a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) if (!equal_candidateSearch(a[i], b[i])) return false;
+    return true;
+  }
+  if (Array.isArray(b)) return false;
   const keys = Object.keys(a);
-  return Array.isArray(a) === Array.isArray(b) && keys.length === Object.keys(b).length
+  return keys.length === Object.keys(b).length
     && keys.every((k) => Object.hasOwn(b, k) && equal_candidateSearch((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]));
 }

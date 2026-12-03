@@ -10,7 +10,7 @@ A one-step page does one step from a link that the conversation sent. It has no 
 
 ### Each step page is on the sites that can do the step
 
-The phone change step and the lanes management step are on every site, because each app has its own session. The home-help step is on ntwrk.party only, because only The Network has home help. The four photo steps are on slop.date only, because only slop.date keeps photos: the photo upload step, the photo check step (the sender sees the photos of one proposal and sends them), the my photos step (the sender sees each photo and who has it) and the photo view step (the receiver sees the photos that a match sent). No page links to a step page: the link comes only from the conversation.
+The phone change step and the lanes management step are on every site, because each app has its own session. The home-help step is on ntwrk.party only, because only The Network has home help. The four photo steps are on slop.date only, because only slop.date keeps photos: the photo upload step, the photo check step (the sender sees the photos of one proposal and sends them), the my photos step (the sender sees each photo and who has it) and the photo view step (the receiver sees the photos that a match sent). No landing page, footer, or navigation links to a step page: a member opens `/lanes` directly or from a conversation link, and the other step links come only from the conversation.
 
 ```quint
 import brandIdentity.* from "./brandIdentity"

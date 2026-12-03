@@ -17,6 +17,8 @@ export interface ViewOpenAnswer { kind: ViewOpenKind; count: number }
 export type ViewImageAnswer = "ImageShown" | "ImageMissing" | "ImageOtherDevice" | "ImageGone" | "ImageReplaced" | "ImageUnreachable" | "ImageFailed";
 /** Story: Report a photo that is not okay / A report needs a confirm, goes once, and only the server's answer says it is done (spec/photosViewPage.md) */
 export type ViewReportAnswer = "ReportDone" | "ReportGone" | "ReportOtherDevice" | "ReportReplaced" | "ReportUnreachable" | "ReportFailed";
+/** Story: A link on another phone, an ended offer or a report shows nothing / A closed step never opens again, and a withdrawn photo looks like an expired one (spec/photosViewPage.md) */
+export type ViewEndedViewScreen = Extract<ViewScreen, "ViewReported" | "ViewOtherDevice" | "ViewGone" | "ViewReplaced">;
 
 /** One variant per transition in the spec. */
 export type Event =
@@ -619,8 +621,15 @@ export function exact_photosViewPage(n: number): number {
 
 /** Equality by structure, as Quint and the proof compare records, lists, maps and variants (none holds a set). */
 export function equal_photosViewPage(a: unknown, b: unknown): boolean {
-  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return a === b;
+  if (a === b) return true;
+  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;
+  if (Array.isArray(a)) {
+    if (!Array.isArray(b) || a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) if (!equal_photosViewPage(a[i], b[i])) return false;
+    return true;
+  }
+  if (Array.isArray(b)) return false;
   const keys = Object.keys(a);
-  return Array.isArray(a) === Array.isArray(b) && keys.length === Object.keys(b).length
+  return keys.length === Object.keys(b).length
     && keys.every((k) => Object.hasOwn(b, k) && equal_photosViewPage((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]));
 }

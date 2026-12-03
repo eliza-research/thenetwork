@@ -31,7 +31,7 @@
 //
 // Engine-visible inputs only (the World, availability evidence, the Network's own outcome records).
 import type { Category, City, Facet, MemberId, MemberRedLines, VenueNoiseLevel, VenueRecord } from "@thenetwork/core";
-import { ageSideOf, DAY, evaluateVenueRedLines, extractMemberRedLines, HOUR, MINUTE, fromLocal, localParts, seedVenuesForCity, timeZoneOf } from "@thenetwork/core";
+import { ageSideOf, DAY, evaluateVenueRedLines, extractMemberRedLines, HOUR, isVenueAlcoholCentric, isVenueAllAges, MINUTE, fromLocal, localParts, seedVenuesForCity, timeZoneOf } from "@thenetwork/core";
 import { teenRosterMaximum, teenSideFits } from "../../../../core/src/generated/friendIntroAge.ts";
 import {
   canReservePartner, type Event as WeekEvent, friendStandbyCanRemain, friendTableHasMinimumCandidates, friendTableTriesNextStarter, initial as initialWeek, newPlanAlternateCanRemain, newPlanAvailable,
@@ -181,6 +181,10 @@ export interface FriendshipWeekInput {
   venueExcluded?: (venueId: string, participants: readonly MemberId[]) => boolean;
   /** Optional lowest budget ceiling for participants (priceTier <= maxBudgetTier). */
   maxBudgetTierOf?: (participants: readonly MemberId[]) => number | undefined;
+  /** Optional full VenueRecord metadata (e.g. from Postgres catalog) for red-line checks. */
+  venueRecords?: readonly VenueRecord[];
+  /** Optional active concurrent headcount lookup per venue id. */
+  concurrentHeadcountOf?: (venueId: string) => number;
 }
 export type FriendsWeekInput = FriendshipWeekInput;
 export interface FriendshipWeek { sessions: FriendshipPlan[]; offers: { crew: Crew; first: FriendshipPlan }[]; repeats: FriendshipPlan[]; plans: FriendshipPlan[]; partners: FriendshipPlan[] }
@@ -247,6 +251,7 @@ export function planFriendshipWeek(w: World, inp: FriendshipWeekInput, pol: Frie
   const tz = inp.tz ?? timeZoneOf(city);
   const zones = city === "nyc" ? ZONES : cityZones(city);
   const seedVenueById = new Map<string, VenueRecord>(seedVenuesForCity(city).map(v => [v.id, v]));
+  for (const r of inp.venueRecords ?? []) seedVenueById.set(r.id, r);
   let facetsByMember: Map<MemberId, Facet[]> | undefined;
   const redLinesCache = new Map<MemberId, MemberRedLines>();
   const redLinesOf = (id: MemberId): MemberRedLines => {
@@ -272,8 +277,9 @@ export function planFriendshipWeek(w: World, inp: FriendshipWeekInput, pol: Frie
   const venueFitsRedLines = (v: Venue, a: ActivityType, invited: readonly MemberId[], startMs: number): boolean => {
     const memberLines = invited.map(redLinesOf);
     if (!memberLines.some(rl => rl.hasVenueRedLines)) return true;
-    const anyStrictSober = memberLines.some(rl => rl.strictSober);
-    const anyNonDrinker = memberLines.some(rl => rl.nonDrinker);
+    const anyMinorInRoster = invited.some(id => isMinor(w, id));
+    const anyStrictSober = anyMinorInRoster || memberLines.some(rl => rl.strictSober);
+    const anyNonDrinker = anyMinorInRoster || memberLines.some(rl => rl.nonDrinker);
     const anyVegetarian = memberLines.some(rl => rl.vegetarian);
     const anyVegan = memberLines.some(rl => rl.vegan);
     const anyHalal = memberLines.some(rl => rl.halal);
@@ -285,19 +291,20 @@ export function planFriendshipWeek(w: World, inp: FriendshipWeekInput, pol: Frie
     const anySmokeFree = memberLines.some(rl => rl.smokeFree);
     const anyLowNoise = memberLines.some(rl => rl.lowNoiseRequired);
     const anyDaytimeOnly = memberLines.some(rl => rl.daytimeOnly);
-    const anyAllAges = memberLines.some(rl => rl.allAgesOnly);
+    const anyAllAges = anyMinorInRoster || memberLines.some(rl => rl.allAgesOnly);
     const parts = localParts(startMs, tz);
     const isAfterDark = parts.hour >= 19 || parts.hour < 7;
     if (anyDaytimeOnly && isAfterDark) return false;
     if (anyAllAges && !v.allAges) return false;
     if ((anyLowWalking || anyWheelchair) && LOW_WALKING_BLOCKED_ACTIVITIES.has(a.id)) return false;
+    const concurrentHeadcount = Math.max(0, inp.concurrentHeadcountOf?.(v.id) ?? 0);
     const rec = seedVenueById.get(v.id);
     if (rec) {
       if (anyWheelchair && !rec.wheelchairAccessible) return false;
       if (anyVegetarian && !rec.servesVegetarian) return false;
       if (anyVegan && !rec.servesVegan) return false;
-      if (anyAllAges && rec.allAges !== true) return false;
-      const isAlcoholCentric = rec.isAlcoholCentric ?? (rec.isBarOnly || ["brewery", "brewery_garden", "wine_bar", "cocktail_bar", "cocktail_lounge", "wine_beer_patio"].includes(rec.category));
+      if (anyAllAges && !isVenueAllAges(rec)) return false;
+      const isAlcoholCentric = isVenueAlcoholCentric(rec);
       return evaluateVenueRedLines({
         anyStrictSober,
         anyNonDrinker,
@@ -325,12 +332,50 @@ export function planFriendshipWeek(w: World, inp: FriendshipWeekInput, pol: Frie
         groupSize: Math.max(1, invited.length),
         hasReservation: false,
         openEventEligible: invited.length > 6 ? rec.openEventEligible === true : false,
-        concurrentHeadcount: 0,
+        concurrentHeadcount,
         walkInCapacity: rec.walkInGroupCapacity,
       });
     }
-    if ((anyStrictSober || anyNonDrinker) && (v.ageMin >= 21 || a.tags.some(t => ALCOHOL_ACTIVITY_TAGS.has(t)))) return false;
-    return true;
+    // Non-seed / DB venues without a full VenueRecord MUST fail closed on every verified red line.
+    const isBarOnly = v.isBarOnly === true || v.ageMin >= 21 || a.id === "wine_bar";
+    const isAlcoholCentric = v.isAlcoholCentric === true
+      || isBarOnly
+      || a.tags.some(t => ALCOHOL_ACTIVITY_TAGS.has(t))
+      || /\b(?:bar|pub|brewery|taproom|winery|cocktail|tavern|saloon)\b/i.test(v.name);
+    if (anyAllAges && (isBarOnly || isAlcoholCentric || v.ageMin > 13)) return false;
+    if (anyWheelchair && v.wheelchairAccessible !== true) return false;
+    if (anyVegetarian && v.servesVegetarian !== true) return false;
+    if (anyVegan && v.servesVegan !== true) return false;
+    return evaluateVenueRedLines({
+      anyStrictSober,
+      anyNonDrinker,
+      isAlcoholCentric,
+      isBarOnly,
+      alcoholOptional: v.alcoholOptional ?? !isBarOnly,
+      anyHalal,
+      halalFriendly: v.halalFriendly === true,
+      anyKosher,
+      kosherFriendly: v.kosherFriendly === true,
+      anyGlutenFree,
+      glutenFreeFriendly: v.glutenFreeFriendly === true,
+      anySevereAllergen,
+      severeAllergenSafe: v.severeAllergenSafe === true,
+      anySmokeFree,
+      isSmokeFree: v.isSmokeFree === true,
+      anyLowNoise,
+      noiseTier: v.noiseLevel !== undefined ? NOISE_TIER[v.noiseLevel] : 2,
+      anyDaytimeOnly,
+      isAfterDark,
+      isFirstMeet: invited.length === 2,
+      safetyScore: v.safetyScore ?? 8,
+      transitScore: v.transitScore ?? 4,
+      startLocalHour: parts.hour,
+      groupSize: Math.max(1, invited.length),
+      hasReservation: false,
+      openEventEligible: invited.length > 6 ? v.openEventEligible === true : false,
+      concurrentHeadcount,
+      walkInCapacity: v.walkInGroupCapacity ?? v.capacity ?? 12,
+    });
   };
   const homeOf = (id: MemberId): Neighborhood | undefined => {
     const fi = info.get(id);

@@ -750,6 +750,9 @@ export class LiveConsentHarness {
       log: (kind, detail) => {
         this.logs.push({ t: this.clock.now(), kind, detail });
       },
+      ...(this.opts.workIntroEmailOf ? {
+        sendWorkEmail: req => ({ delivered: true, sentAt: req.at }),
+      } : {}),
     };
   }
 

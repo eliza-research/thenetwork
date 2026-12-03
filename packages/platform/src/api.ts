@@ -24,6 +24,7 @@ import {
   type AuthorityCheck, type CloudResponse, canCheckGrantDelegation, canCheckGrantOwner, canFinishCloudCheck, cloudCachePublication,
   grantExpiresAt, grantResourceMatches, initial as authorityInitial, step as stepAuthority,
 } from "../../core/src/generated/cloudAuthority.ts";
+import { devLoopbackOrigin, isLoopbackHostname } from "../../core/src/dev-loopback.ts";
 import { productionCloudDelegation } from "./cloud-delegation.ts";
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
 import { type AccountHooks, Accounts, type HomeInput, type MemberHookContext, parseHome, parseJoin, publicMembership, type UpdateMemberDomainsResult, type Who } from "./accounts.ts";
@@ -184,7 +185,7 @@ export function createPublicApi(o: PublicApiOptions): PublicApi {
   const localOrigin = (raw: string | undefined) => {
     if (!raw) return undefined;
     const value = new URL(raw);
-    if (value.protocol !== "http:" || !["localhost", "127.0.0.1"].includes(value.hostname) || value.href !== `${value.origin}/`) throw new Error("Cloud auth review requires an exact loopback site origin");
+    if (value.protocol !== "http:" || !isLoopbackHostname(value.hostname) || value.href !== `${value.origin}/`) throw new Error("Cloud auth review requires an exact loopback site origin");
     return value.origin;
   };
   const cloudMode = env.NETWORK_CLOUD_AUTH_MODE || undefined;
@@ -211,13 +212,15 @@ export function createPublicApi(o: PublicApiOptions): PublicApi {
       return { loginOrigin: "https://cloud.eliza.app", apiOrigin: "https://api.eliza.app", siteOrigin: "https://ntwrk.party", serverToken: "" };
     }
     if (cloudMode !== "staging-local") throw new Error("Unknown Cloud auth mode");
-    if (!dev || env.NETWORK_CLOUD_AUTH_LOGIN_ORIGIN !== "https://cloud-staging.eliza.app"
-      || env.NETWORK_CLOUD_AUTH_API_ORIGIN !== "https://api-staging.eliza.app"
+    const devLoginOrigin = devLoopbackOrigin(env.NETWORK_CLOUD_AUTH_LOGIN_ORIGIN, env);
+    const devApiOrigin = devLoopbackOrigin(env.NETWORK_CLOUD_AUTH_API_ORIGIN, env);
+    if (!dev || (env.NETWORK_CLOUD_AUTH_LOGIN_ORIGIN !== "https://cloud-staging.eliza.app" && !devLoginOrigin)
+      || (env.NETWORK_CLOUD_AUTH_API_ORIGIN !== "https://api-staging.eliza.app" && !devApiOrigin)
       || (env.NETWORK_CLOUD_AUTH_SERVER_TOKEN?.length ?? 0) < 32) throw new Error("Cloud site auth requires the approved staging/local tuple and server authority");
     const siteOrigin = localOrigin(env.NETWORK_CLOUD_AUTH_SITE_ORIGIN);
     if (!siteOrigin) throw new Error("Cloud auth review requires the configured loopback site origin");
-    return {loginOrigin: env.NETWORK_CLOUD_AUTH_LOGIN_ORIGIN, apiOrigin: env.NETWORK_CLOUD_AUTH_API_ORIGIN,
-      siteOrigin, serverToken: env.NETWORK_CLOUD_AUTH_SERVER_TOKEN};
+    return {loginOrigin: devLoginOrigin ?? env.NETWORK_CLOUD_AUTH_LOGIN_ORIGIN!, apiOrigin: devApiOrigin ?? env.NETWORK_CLOUD_AUTH_API_ORIGIN!,
+      siteOrigin, serverToken: env.NETWORK_CLOUD_AUTH_SERVER_TOKEN!};
   })() : undefined;
   const stageOrigins = stagingSiteOrigins(env);
   const apps = { ...(o.apps ?? APPS) };
@@ -231,7 +234,7 @@ export function createPublicApi(o: PublicApiOptions): PublicApi {
   const cloudApp = cloudAuth ? appForHost(new URL(cloudAuth.siteOrigin).host, hostMap) : undefined;
   if (cloudAuth && !productionCloud && !cloudApp) throw new Error("Cloud auth site must map to a canonical app");
   const cloudFor = (app: AppId) => cloudAuth && (productionCloud || cloudApp === app) ? { ...cloudAuth, siteOrigin: productionCloud ? cloudSites[app] : cloudAuth.siteOrigin } : undefined;
-  const productionDelegation = productionCloud ? productionCloudDelegation({ realm: cloudRealm, secret: env.SERVICE_TURN_SECRET!, now, fetch: o.cloudAuthFetch }) : undefined;
+  const productionDelegation = productionCloud ? productionCloudDelegation({ realm: cloudRealm, secret: env.SERVICE_TURN_SECRET!, now, fetch: o.cloudAuthFetch, env }) : undefined;
   const log = o.log ?? (s => console.log(s));
   const accounts = new Accounts(o.store, {
     hashKey, now, apps: id => apps[id],
@@ -394,7 +397,7 @@ export function createPublicApi(o: PublicApiOptions): PublicApi {
     if (!origin) return true;
     // A site is https; plain http is a loopback dev host only.
     const u = URL.canParse(origin) ? new URL(origin) : undefined;
-    const originHost = u && (u.protocol === "https:" || (dev && u.protocol === "http:" && ["localhost", "127.0.0.1"].includes(u.hostname))) ? u.host : undefined;
+    const originHost = u && (u.protocol === "https:" || (dev && u.protocol === "http:" && isLoopbackHostname(u.hostname))) ? u.host : undefined;
     return appForHost(originHost, hostMap) === appId;
   };
 

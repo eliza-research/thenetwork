@@ -1,6 +1,6 @@
 // Generated from spec/cloudSignIn.md via Vibestack and VibeLang. Run pnpm run spec:sync.
-import * as adapter_runtime from "./machine.ts";
-import type { SignIn, HandoffFacts, CallbackPage, Event } from "./cloudSignIn.ts";
+import * as adapter_runtime from "./_machine.ts";
+import type { SignIn, HandoffFacts, CallbackPage, FailedCallbackReturnsToPageCallbackPage, Event } from "./cloudSignIn.ts";
 /** Story: Use my Cloud identity to sign in to this app / The callback requires a live handoff for this app (spec/cloudSignIn.md) @throws {never} */
 export declare const initial: SignIn;
 /** Story: Use my Cloud identity to sign in to this app / The callback requires a live handoff for this app (spec/cloudSignIn.md) @throws {never} */
@@ -66,7 +66,7 @@ export declare function sometimesDeniesSignIn(signIn: SignIn): boolean;
 /** Story: Use my Cloud identity to sign in to this app / A completed callback passed each issuance check (spec/cloudSignIn.md) @throws {never} */
 export declare function sometimesCloudUnavailable(signIn: SignIn): boolean;
 /** Story: Use my Cloud identity to sign in to this app / A failed callback returns to the phone page or the home-help page with an error code (spec/cloudSignIn.md) @throws {never} */
-export declare function failedCallbackReturnsToPage(page: CallbackPage): boolean;
+export declare function failedCallbackReturnsToPage(page: CallbackPage): page is FailedCallbackReturnsToPageCallbackPage;
 /** Story: Use my Cloud identity to sign in to this app / A failed callback returns to the phone page or the home-help page with an error code (spec/cloudSignIn.md) @throws {never} */
 export declare function callbackFailureCode(failureStatus: number): string;
 /** Story: Use my Cloud identity to sign in to this app / A failed callback returns to the phone page or the home-help page with an error code (spec/cloudSignIn.md) @throws {never} */

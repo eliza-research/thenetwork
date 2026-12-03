@@ -1,6 +1,7 @@
 import { PROFILE_REVIEW_WITHDRAWAL_PROOF_PATH, parseProfileReviewWithdrawalRequest, parseProfileReviewWithdrawalProof, type ProfileReviewWithdrawalRequest, type ProfileReviewWithdrawalProof } from "../../core/src/svc/profile-review-withdrawal.ts";
 import { PROFILE_REVIEW_DISCONNECT_PROOF_PATH, parseProfileReviewDisconnectRequest, parseProfileReviewDisconnectProof } from "../../core/src/svc/profile-review-disconnect.ts";
 import type { SuggestionRevokedOwnerResolver } from "./profile-suggestion-disconnect-endpoint.ts";
+import { isDevLoopbackAllowed } from "@thenetwork/core";
 import { randomUUID } from "node:crypto";
 import type { SQL } from "../../core/src/runtime/postgres.ts";
 import { parseProfileReviewOwnerRequest } from "../../core/src/svc/profile-review-owner.ts";
@@ -98,5 +99,5 @@ export function profileReviewFromEnv(env: Record<string, string | undefined>, no
   const routePolicy = networkRoutePolicy(env);
   if (!routePolicy || !env.NETWORK_CLOUD_DELIVERY_ORIGIN || !env.SERVICE_TURN_SECRET) return {};
   return profileReviewFactory({ origin: env.NETWORK_CLOUD_DELIVERY_ORIGIN, secret: env.SERVICE_TURN_SECRET, routePolicy, now,
-    development: env.PLATFORM_ENV === "dev", fetch: fetchImpl });
+    development: isDevLoopbackAllowed(env), fetch: fetchImpl });
 }

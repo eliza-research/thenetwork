@@ -13,6 +13,8 @@ export type ScreenVerdict = "ScreenClean" | "ScreenFlagged" | "ScreenUnusable" |
 export type ScreenOutcome = "ReleasePhoto" | "HoldForStaff" | "RetryScreen";
 /** Story: Let an automatic check clear each photo of my offer / A safety staff member can approve a current pending item (spec/photoRelayReview.md) */
 export type ReviewChoice = "ApprovePhoto" | "RejectPhoto" | "KeepPending";
+/** Story: Let an automatic check clear each photo of my offer / A safety staff member can approve a current pending item (spec/photoRelayReview.md) */
+export type ReviewNeedsCurrentReviewChoice = Extract<ReviewChoice, "ApprovePhoto">;
 
 /** One variant per transition in the spec. */
 export type Event =

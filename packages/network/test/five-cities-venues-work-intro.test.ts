@@ -8,6 +8,8 @@ import {
   MINUTE,
   computeFollowupTimestamp,
   evaluateFollowupSend,
+  fromLocal,
+  localParts,
   type City,
   type VenueRecord,
 } from "@thenetwork/core";
@@ -650,8 +652,9 @@ describe("MeetupCoordinator on-site arrival and safety", () => {
 });
 
 describe("peon work-intro regression (no physical venues or meetings)", () => {
-  test("Cofounder and peon professional intros never pick a venue, pick WarmEmail/RelayShare/Video channels, and run T+72h bounce + T+7d outcome check-ins", async () => {
+  test("Cofounder and peon professional intros never pick a venue, pick WarmEmail/RelayShare/Video channels when transports exist, and run T+72h bounce + T+7d 10:00 local outcome check-ins", async () => {
     const emails: Record<string, string> = { a: "ana@example.com", b: "ben@example.com" };
+    const sentEmails: Array<{ oppId: string; candidateEmail: string; managerEmail: string }> = [];
     const w = new Mini(
       [
         { id: "a", name: "Ana Diaz", age: 30, area: "Williamsburg", interests: ["startups", "ai"], skills: ["typescript"], quietHours: [23, 7] },
@@ -660,6 +663,12 @@ describe("peon work-intro regression (no physical venues or meetings)", () => {
       {
         app: "peon",
         workIntroEmailOf: id => emails[id],
+      },
+      {
+        sendWorkEmail: req => {
+          sentEmails.push({ oppId: req.oppId, candidateEmail: req.candidateEmail, managerEmail: req.managerEmail });
+          return { delivered: true, sentAt: req.at };
+        },
       },
     );
     await w.onboard("a", "b");
@@ -676,12 +685,18 @@ describe("peon work-intro regression (no physical venues or meetings)", () => {
     await w.answerProbes(["a", "b"]);
 
     expect(opp.stage).toBe("scheduled");
+    expect(sentEmails).toHaveLength(1);
     // Core regression assertions: NEVER a physical venue or "venue" log event!
     expect(opp.venue).toBeUndefined();
     expect(opp.venueId).toBeUndefined();
     expect(opp.venueArea).toBeUndefined();
     expect(w.log("venue")).toHaveLength(0);
     expect(opp.workIntro?.channel).toBe("WarmEmail");
+    expect(opp.workIntro?.emailSentAt).toBeDefined();
+    // F57: followupDueAt is always 10:00 local business hours
+    const dueParts = localParts(opp.workIntro!.followupDueAt!, CITY_TZ.nyc);
+    expect(dueParts.hour).toBe(10);
+    expect(dueParts.minute).toBe(0);
     expect(w.log("work_intro")).toHaveLength(1);
 
     const reveals = w.sent.filter(s => s.meta.type === "proposal" && s.meta.proposalId === oppId);
@@ -691,7 +706,7 @@ describe("peon work-intro regression (no physical venues or meetings)", () => {
       expect(r.body).not.toMatch(/\b(bar|cafe|coffee shop|park|you're both set)\b/i);
     }
 
-    // T+72h bounce check
+    // T+72h bounce check fires on unanswered WarmEmail
     await w.run(73 * HOUR);
     expect(opp.workBounceSent).toBe(true);
     expect(w.log("work_intro_bounce_check")).toHaveLength(1);
@@ -701,41 +716,73 @@ describe("peon work-intro regression (no physical venues or meetings)", () => {
     await w.say("b", "Yes, connected over email!");
 
     // T+7d outcome check-in
-    await w.run(4 * DAY + 2 * HOUR);
+    await w.run(5 * DAY);
     expect(opp.stage).toBe("done");
     expect(w.log("work_intro_outcome_checkin")).toHaveLength(1);
     const checkins = w.sent.filter(s => s.meta.proposalId === oppId && s.meta.type === "feedback_request");
     expect(checkins).toHaveLength(2);
   });
 
-  test("peon work intro without emails falls back to RelayShare (never a venue) and ScheduledVideo requires mutual slot", async () => {
-    const w = new Mini(
+  test("peon work intro never fabricates WarmEmail or linkless ScheduledVideo without real transports, and skips spurious bounce checks on RelayShare or answered threads", async () => {
+    const emails: Record<string, string> = { a: "ana@example.com", b: "ben@example.com" };
+    // Even with emails on file, missing sendWorkEmail transport falls back honestly to RelayShare
+    const wNoEmailTransport = new Mini(
       [
         { id: "a", name: "Ana Diaz", age: 30, area: "Williamsburg", interests: ["startups"], quietHours: [23, 7] },
         { id: "b", name: "Ben Ito", age: 33, area: "SoHo", interests: ["startups"], quietHours: [23, 7] },
       ],
-      { app: "peon" },
+      { app: "peon", workIntroEmailOf: id => emails[id] },
     );
-    await w.onboard("a", "b");
+    await wNoEmailTransport.onboard("a", "b");
 
-    const oppId = w.propose(["a", "b"], { category: "professional", objective: "Engineering role intro" });
-    await w.runUntil(() => w.net.opps.has(oppId), 2 * DAY);
-    const opp = w.net.opps.get(oppId)!;
-    await w.answerProbes(["a", "b"]);
+    const oppId = wNoEmailTransport.propose(["a", "b"], { category: "professional", objective: "Engineering role intro" });
+    await wNoEmailTransport.runUntil(() => wNoEmailTransport.net.opps.has(oppId), 2 * DAY);
+    const opp = wNoEmailTransport.net.opps.get(oppId)!;
+    await wNoEmailTransport.answerProbes(["a", "b"]);
 
     expect(opp.stage).toBe("scheduled");
     expect(opp.venue).toBeUndefined();
     expect(opp.venueId).toBeUndefined();
-    expect(w.log("venue")).toHaveLength(0);
+    expect(wNoEmailTransport.log("venue")).toHaveLength(0);
     expect(opp.workIntro?.channel).toBe("RelayShare");
+    expect(opp.workIntro?.emailSentAt).toBeUndefined();
+    const relayReveals = wNoEmailTransport.sent.filter(s => s.meta.type === "proposal" && s.meta.proposalId === oppId);
+    expect(relayReveals).toHaveLength(2);
+    for (const r of relayReveals) {
+      expect(r.body).not.toMatch(/warm email intro/i);
+    }
+    // RelayShare does NOT emit spurious T+72h email bounce checks
+    await wNoEmailTransport.run(73 * HOUR);
+    expect(opp.workBounceSent).toBeFalsy();
+    expect(wNoEmailTransport.log("work_intro_bounce_check")).toHaveLength(0);
 
-    // ScheduledVideo requires mutual slot confirmation (still zero physical venue)
+    // Without createVideoMeeting, mutual video slot falls back honestly to RelayShare (never linkless video claim)
+    const wNoVideoProvider = new Mini(
+      [
+        { id: "a", name: "Ana Diaz", age: 30, area: "Williamsburg", interests: ["startups", "video"], quietHours: [23, 7] },
+        { id: "b", name: "Ben Ito", age: 33, area: "SoHo", interests: ["startups", "video"], quietHours: [23, 7] },
+      ],
+      { app: "peon" },
+    );
+    await wNoVideoProvider.onboard("a", "b");
+    const noLinkOppId = wNoVideoProvider.propose(["a", "b"], { category: "professional", objective: "Video intro without provider" });
+    await wNoVideoProvider.runUntil(() => wNoVideoProvider.net.opps.has(noLinkOppId), 2 * DAY);
+    const noLinkOpp = wNoVideoProvider.net.opps.get(noLinkOppId)!;
+    await wNoVideoProvider.answerProbes(["a", "b"], () => "a works");
+    expect(noLinkOpp.workIntro?.channel).toBe("RelayShare");
+    const noLinkReveals = wNoVideoProvider.sent.filter(s => s.meta.type === "proposal" && s.meta.proposalId === noLinkOppId);
+    for (const r of noLinkReveals) expect(r.body).not.toMatch(/set for a .*video intro/i);
+
+    // With createVideoMeeting configured, ScheduledVideo persists real videoUrl and includes join link
     const wVid = new Mini(
       [
         { id: "a", name: "Ana Diaz", age: 30, area: "Williamsburg", interests: ["startups", "video"], quietHours: [23, 7] },
         { id: "b", name: "Ben Ito", age: 33, area: "SoHo", interests: ["startups", "video"], quietHours: [23, 7] },
       ],
       { app: "peon" },
+      {
+        createVideoMeeting: req => ({ url: `https://meet.ntwrk.party/room/${req.oppId}` }),
+      },
     );
     await wVid.onboard("a", "b");
     const vidOppId = wVid.propose(["a", "b"], { category: "professional", objective: "Video intro" });
@@ -748,5 +795,39 @@ describe("peon work-intro regression (no physical venues or meetings)", () => {
     expect(wVid.log("venue")).toHaveLength(0);
     expect(vidOpp.workIntro?.channel).toBe("ScheduledVideo");
     expect(vidOpp.workIntro?.videoSlotAt).toBeDefined();
+    expect(vidOpp.workIntro?.videoUrl).toBe(`https://meet.ntwrk.party/room/${vidOppId}`);
+    const vidReveals = wVid.sent.filter(s => s.meta.type === "proposal" && s.meta.proposalId === vidOppId);
+    expect(vidReveals).toHaveLength(2);
+    for (const r of vidReveals) expect(r.body).toContain(`https://meet.ntwrk.party/room/${vidOppId}`);
+
+    // Answered WarmEmail thread skips T+72h bounce check AND outcome check-in defers during quiet hours
+    const wAnswered = new Mini(
+      [
+        { id: "a", name: "Ana Diaz", age: 30, area: "Williamsburg", interests: ["startups"], quietHours: [21, 9] },
+        { id: "b", name: "Ben Ito", age: 33, area: "SoHo", interests: ["startups"], quietHours: [21, 9] },
+      ],
+      { app: "peon", workIntroEmailOf: id => emails[id] },
+      { sendWorkEmail: req => ({ delivered: true, sentAt: req.at }) },
+    );
+    await wAnswered.onboard("a", "b");
+    const ansOppId = wAnswered.propose(["a", "b"], { category: "professional", objective: "Answered email intro" });
+    await wAnswered.runUntil(() => wAnswered.net.opps.has(ansOppId), 2 * DAY);
+    const ansOpp = wAnswered.net.opps.get(ansOppId)!;
+    await wAnswered.answerProbes(["a", "b"]);
+    expect(ansOpp.workIntro?.channel).toBe("WarmEmail");
+    ansOpp.workIntro!.respondedAt = wAnswered.clock.now() + HOUR;
+    await wAnswered.run(73 * HOUR);
+    expect(ansOpp.workBounceSent).toBeFalsy();
+    expect(wAnswered.log("work_intro_bounce_check")).toHaveLength(0);
+
+    // Quiet-hours check in evaluateFollowupSend: force followupDueAt to 22:00 local while both have [21, 9] quiet hours
+    const quietDue = fromLocal(2026, 10, 15, 22, CITY_TZ.nyc);
+    ansOpp.workIntro!.followupDueAt = quietDue;
+    wAnswered.clock.set(quietDue + MINUTE);
+    await wAnswered.net.tick(wAnswered.clock.now());
+    expect(ansOpp.feedbackSent).toBeFalsy();
+    wAnswered.clock.set(fromLocal(2026, 10, 16, 10, CITY_TZ.nyc));
+    await wAnswered.net.tick(wAnswered.clock.now());
+    expect(ansOpp.feedbackSent).toBe(true);
   });
 });

@@ -28,8 +28,12 @@ import {
   findNeighborhood,
   fromLocal,
   getAllSeedVenues,
+  type VenueRecord,
+  isVenueAlcoholCentric,
+  isVenueAllAges,
   localParts,
   mapOntologyToOutcomePolicy,
+  noShowDecision,
   normalizeLumaWebhookEvent,
   normalizeMeetupRsvpPoll,
   parseAdult18PlusAnswer,
@@ -37,6 +41,7 @@ import {
   personaStatusDegraded,
   personaStatusSuspended,
   proposeTopOne,
+  prospectConsentNone,
   prospectConsentSingleOnly,
   rankVenuesForMatch,
   registerCity,
@@ -711,5 +716,71 @@ describe("Pass 2 Core Meetup Hardening", () => {
     expect(overridden.anyStrictSober).toBe(true);
     expect(overridden.anyNonDrinker).toBe(true);
     expect(dateActivity(sober, partner, { anyStrictSober: false })).toBe("coffee");
+  });
+
+  test("teen safety: alcohol-centric venues are never all-ages, minors force strictSober, externalMatchmaker enforces 14d no-consent TTL, and noShowDecision pings late before notifying waiter", () => {
+    const baseCafe = ALL_SEED_VENUES.find(v => v.city === "sf" && v.allAges === true && !v.isBarOnly && !v.isAlcoholCentric)!;
+    const deceptiveBrewery: VenueRecord = {
+      ...baseCafe,
+      id: "sf-deceptive-brewery",
+      name: "Family Taproom & Brewery",
+      category: "brewery",
+      allAges: true,
+      isBarOnly: false,
+      isAlcoholCentric: true,
+      alcoholOptional: true,
+      ageMin: 0,
+    };
+
+    expect(isVenueAllAges(deceptiveBrewery)).toBe(false);
+    expect(isVenueAlcoholCentric(deceptiveBrewery)).toBe(true);
+
+    const startMs = fromLocal(2026, 11, 21, 14, CITY_TZ.sf);
+    const teenPrefs = [
+      { memberId: "t1", age: 16, drinksAlcohol: true, strictSober: false, vegetarian: false, vegan: false, wheelchairNeeded: false, maxBudgetTier: 2 as const, visitedVenueIds: [], rejectedVenueIds: [] },
+      { memberId: "t2", age: 17, drinksAlcohol: true, strictSober: false, vegetarian: false, vegan: false, wheelchairNeeded: false, maxBudgetTier: 2 as const, visitedVenueIds: [], rejectedVenueIds: [] },
+    ];
+    const ranked = rankVenuesForMatch([deceptiveBrewery, baseCafe], {
+      city: "sf",
+      memberAreas: [baseCafe.neighborhood, baseCafe.neighborhood],
+      members: teenPrefs,
+      startMs,
+      mode: "group",
+      app: "friends",
+      teenFriendAllowed: true,
+    }, startMs);
+    expect(ranked.some(r => r.venue.id === deceptiveBrewery.id)).toBe(false);
+    expect(ranked.some(r => r.venue.id === baseCafe.id)).toBe(true);
+
+    // externalMatchmaker: prospectConsentNone (0) enforces 14-day TTL matching prospectCacheTtlDays(0) == 14
+    const baseContact = {
+      statedAge: 29,
+      reviewApproved: true,
+      personaDisclosed: true,
+      passedLeakAndClefGuard: true,
+      optedOut: false,
+      declined: false,
+      suppressed: false,
+      isSmsHandoff: false,
+      hasLoggedOffAppConsent: false,
+      personaStatus: personaStatusActive,
+      dailyOutboundCount: 0,
+      dailyOutboundCap: 10,
+      evasionAttempt: false,
+      memberHeld: false,
+      prospectHeld: false,
+      memberBanned: false,
+      prospectBanned: false,
+      personaMatchesLock: true,
+      consentState: prospectConsentNone,
+      draftText: "hey alex — local matchmaker in sf, mind if i set up an intro?",
+    };
+    expect(evaluateContactExternalProspect({ ...baseContact, cacheAgeDays: 14 })).toBe(true);
+    expect(evaluateContactExternalProspect({ ...baseContact, cacheAgeDays: 15 })).toBe(false);
+
+    // noShowDecision: when tick skips from T+10m to T+20m before ping_late was sent, ping_late runs first
+    expect(noShowDecision(20, true, false, false, false)).toBe("ping_late");
+    expect(noShowDecision(20, true, false, true, false)).toBe("notify_waiting");
+    expect(noShowDecision(20, true, false, true, true)).toBe("none");
   });
 });

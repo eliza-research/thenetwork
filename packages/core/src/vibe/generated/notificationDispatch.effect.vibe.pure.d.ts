@@ -1,5 +1,5 @@
 // Generated from spec/notificationDispatch.md via Vibestack and VibeLang. Run pnpm run spec:sync.
-import * as adapter_runtime from "./machine.ts";
+import * as adapter_runtime from "./_machine.ts";
 import type { DigestFlow, Event } from "./notificationDispatch.ts";
 /** Story: Get a pending inbox update only while it is relevant / Re-read the planned items before recording a digest (spec/notificationDispatch.md) @throws {never} */
 export declare const initial: DigestFlow;

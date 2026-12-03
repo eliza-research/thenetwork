@@ -838,6 +838,10 @@ export class PgPeopleStore implements PeopleStore {
         : await tx<{ e164: string; hold: PhoneHold | null }[]>`select e164, hold from platform.phone_identities where e164 = ${e164} for update`;
       const exactHeld = binding?.e164 === e164 && binding.hold !== null;
       if ((!owner || releaseHeldPhone) && !phoneErasureAllowed(!!owner, !!binding, releaseHeldPhone, exactHeld)) return false;
+      const memberRows = personId
+        ? await tx<{ app_id: string; member_id: string }[]>`select app_id, member_id from platform.memberships where person_id = ${personId}`
+        : [];
+      const memberIds = [...new Set(memberRows.map(r => r.member_id))];
       const target = binding?.e164 ?? (owner ? null : e164);
       const hash = owner?.phone_hash ?? (target === e164 ? phoneHash : null);
       if (target && hash) {
@@ -862,6 +866,91 @@ export class PgPeopleStore implements PeopleStore {
           set first_name = '', screening_answer = '', stated_age = ${ADULT_AGE}, status = 'pending_approval',
               luma_review_phone_hash = null, luma_confirmed_at = null, updated_at = ${ts(at)}
           where luma_review_phone_hash = ${hash}`;
+      }
+      // Scrub external prospects & sourcing tickets under slop RLS scope (restoring previous session config).
+      if (hash || memberIds.length) {
+        const [prevScope] = await tx<{ cur_app: string | null; app_id: string | null }[]>`
+          select current_setting('app.current_app', true) as cur_app,
+                 current_setting('app.app_id', true) as app_id
+        `;
+        await tx`select set_config('app.current_app', 'slop', true), set_config('app.app_id', 'slop', true)`;
+        try {
+          const matchingProspects = await tx<{ id: string; city: string; dedupe_hash: string; phone_hash: string | null }[]>`
+            select id, city, dedupe_hash, phone_hash
+            from platform.external_prospects
+            where (${hash}::text is not null and phone_hash = ${hash})
+               or (${memberIds.length > 0} and converted_member_id = any(${tx.array(memberIds, "TEXT")}))
+          `;
+          const prospectIds = matchingProspects.map(p => p.id);
+          if (!releaseHeldPhone) {
+            for (const p of matchingProspects) {
+              await tx`
+                insert into platform.external_prospect_suppressions
+                  (city, dedupe_hash, phone_hash, reason, suppress_until, permanent)
+                values (${p.city}, ${p.dedupe_hash}, ${p.phone_hash ?? hash}, 'deletion_requested', null, true)
+                on conflict (dedupe_hash) do update set
+                  phone_hash = coalesce(excluded.phone_hash, platform.external_prospect_suppressions.phone_hash),
+                  reason = 'deletion_requested',
+                  suppress_until = null,
+                  permanent = true
+              `;
+            }
+          }
+          if (memberIds.length || prospectIds.length) {
+            await tx`
+              delete from platform.external_sourcing_tickets
+              where (${memberIds.length > 0} and member_id = any(${tx.array(memberIds, "TEXT")}))
+                 or (${prospectIds.length > 0} and prospect_id = any(${tx.array(prospectIds, "TEXT")}))
+            `;
+          }
+          if (prospectIds.length) {
+            await tx`
+              delete from platform.external_prospects
+              where id = any(${tx.array(prospectIds, "TEXT")})
+            `;
+          }
+        } finally {
+          await tx`
+            select set_config('app.current_app', ${prevScope?.cur_app ?? ""}, true),
+                   set_config('app.app_id', ${prevScope?.app_id ?? ""}, true)
+          `;
+        }
+      }
+      if (memberIds.length) {
+        await tx`
+          update platform.external_events
+          set anchor_member_id = null,
+              confirmed_network_anchors = greatest(0, confirmed_network_anchors - 1),
+              confirmed_network_total = greatest(0, confirmed_network_total - 1),
+              status = case
+                when status in ('published', 'active') and greatest(0, confirmed_network_anchors - 1) = 0 then 'cancelled_no_anchor'
+                else status
+              end,
+              updated_at = ${ts(at)}
+          where anchor_member_id = any(${tx.array(memberIds, "TEXT")})
+        `;
+      }
+      if (hash || memberIds.length) {
+        const [privs] = await tx<{ can_del_cal: boolean; can_del_wi: boolean }[]>`
+          select (to_regclass('platform.calendar_invites') is not null and has_table_privilege('platform.calendar_invites', 'DELETE')) as can_del_cal,
+                 (to_regclass('network.work_intros') is not null and has_table_privilege('network.work_intros', 'DELETE')) as can_del_wi
+        `;
+        if (privs?.can_del_cal) {
+          await tx`
+            delete from platform.calendar_invites
+            where (${hash}::text is not null and phone_hash = ${hash})
+               or (${memberIds.length > 0} and member_id = any(${tx.array(memberIds, "TEXT")}))
+          `;
+        }
+        if (privs?.can_del_wi && memberIds.length) {
+          await tx`
+            delete from network.work_intros
+            where opportunity_id in (
+              select opportunity_id from network.participations
+              where member_id = any(${tx.array(memberIds, "TEXT")})
+            )
+          `;
+        }
       }
       const [seen] = releaseHeldPhone && target ? await tx`select last_seen_at from platform.phone_identities where e164 = ${target}` : [];
       const keepAfter = (seen?.last_seen_at as Date | null | undefined) ?? null;

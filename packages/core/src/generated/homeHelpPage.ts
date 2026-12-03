@@ -23,6 +23,12 @@ export type HelpStatus = "StatusRequester" | "StatusRequesterSaved" | "StatusHel
 export type HelpAddressCheck = "AddressOk" | "AddressEmpty" | "AddressTooLong" | "AddressBadChars";
 /** Story: See the result of each action / The server answer decides the result step (spec/homeHelpPage.md) */
 export type HelpVenueAnswer = "VenueStored" | "VenueRevealed" | "VenueRemoved" | "VenueSignedOut" | "VenueClosed" | "VenueNotWired" | "VenueServerError" | "VenueFailed" | "VenueUnreachable";
+/** Story: Add or remove my address as the requester / The choice step offers only the actions that the role allows (spec/homeHelpPage.md) */
+export type MayAddHelpRole = Extract<HelpRole, "HelpRoleUnknown" | "HelpRoleRequester">;
+/** Story: Add or remove my address as the requester / The choice step offers only the actions that the role allows (spec/homeHelpPage.md) */
+export type MayShowHelpRole = Extract<HelpRole, "HelpRoleUnknown" | "HelpRoleHelper">;
+/** Story: Add or remove my address as the requester / The choice step offers only the actions that the role allows (spec/homeHelpPage.md) */
+export type MayRemoveHelpRole = Extract<HelpRole, "HelpRoleUnknown" | "HelpRoleRequester">;
 
 /** One variant per transition in the spec. */
 export type Event =
@@ -749,8 +755,15 @@ export function initialHolds(): HomeHelpPage {
 
 /** Equality by structure, as Quint and the proof compare records, lists, maps and variants (none holds a set). */
 export function equal_homeHelpPage(a: unknown, b: unknown): boolean {
-  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return a === b;
+  if (a === b) return true;
+  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;
+  if (Array.isArray(a)) {
+    if (!Array.isArray(b) || a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) if (!equal_homeHelpPage(a[i], b[i])) return false;
+    return true;
+  }
+  if (Array.isArray(b)) return false;
   const keys = Object.keys(a);
-  return Array.isArray(a) === Array.isArray(b) && keys.length === Object.keys(b).length
+  return keys.length === Object.keys(b).length
     && keys.every((k) => Object.hasOwn(b, k) && equal_homeHelpPage((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]));
 }

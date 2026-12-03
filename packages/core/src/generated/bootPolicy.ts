@@ -25,6 +25,8 @@ export type CarrierInboundOwner = "ElizaGateway" | "BackendWebhook";
 export type SendChannel = "DryRunChannel" | "BlooioChannel" | "ElizaCloudChannel";
 /** Story: Start the service with its declared configuration / A deployed service login must be a restricted database role (spec/bootPolicy.md) */
 export type LoginCheck = "MissingRole" | "Superuser" | "BypassRls" | "OwnsTables" | "RestrictedRole";
+/** Story: Start the service with its declared configuration / An explicit environment takes precedence and local shortcuts require dev (spec/bootPolicy.md) */
+export type DeployedEnvironmentEnvironment = Extract<Environment, "Production" | "Staging">;
 
 /** Story: Start the service with its declared configuration / Both entries apply one rule to the session secret, the model provider and the dev-only switches (spec/bootPolicy.md) */
 export const minimumSecretLength: number = 32;

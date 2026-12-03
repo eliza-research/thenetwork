@@ -1,6 +1,6 @@
 // Generated from spec/webhookInbox.md via Vibestack and VibeLang. Run pnpm run spec:sync.
 import * as M from "./webhookInbox.js";
-import * as adapter_runtime from "./machine.js";
+import * as adapter_runtime from "./_machine.js";
 /** Story: Handle my pending messages in order while prioritizing consent / Dedupe a received message and choose the next pending turn (spec/webhookInbox.md) @throws {never} */
 export const webhookScanLimit = M.webhookScanLimit;
 /** Story: Handle my pending messages in order while prioritizing consent / Completing a STOP clears earlier ordinary rows in the same write (spec/webhookInbox.md) @throws {never} */
@@ -105,6 +105,31 @@ function snapshot_copy_webhookInbox(value, seen) {
 export function snapshot_in_webhookInbox(value) {
     if (value === null || typeof value !== "object" || snapshot_frozen_webhookInbox.has(value))
         return value;
+    if (!Array.isArray(value)) {
+        const keys = Object.keys(value);
+        let flat = true;
+        for (let i = 0; i < keys.length; i++) {
+            const item = value[keys[i]];
+            if (item !== null && typeof item === "object" && !snapshot_frozen_webhookInbox.has(item)) {
+                flat = false;
+                break;
+            }
+        }
+        if (flat) {
+            const copy = {};
+            for (let i = 0; i < keys.length; i++) {
+                const key = keys[i];
+                const item = value[key];
+                if (key === "__proto__")
+                    Object.defineProperty(copy, key, { value: item, enumerable: true, configurable: true, writable: true });
+                else
+                    copy[key] = item;
+            }
+            Object.freeze(copy);
+            snapshot_frozen_webhookInbox.add(copy);
+            return copy;
+        }
+    }
     return snapshot_copy_webhookInbox(value, new WeakMap());
 }
 /** @throws {never} */

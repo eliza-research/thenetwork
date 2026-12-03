@@ -558,18 +558,18 @@ export const SEAT_COPY = {
     `Good news: ${manager}, who is hiring for ${j.title}, said yes too. I sent a warm email intro so ${manager} can propose a chat. ${NEVER_ASKS}`,
   warmEmailManagerIntro: (j: SeatJob, candidate: string) =>
     `Warm intro sent: ${candidate} said yes to your ${j.title} post. Check your email; you have the ball to reply and propose an intro call.`,
-  videoSlotIntro: (j: SeatJob, other: string, when: string) =>
-    `Confirmed: you and ${other} are set for a video intro about ${j.title} on ${when}. Reply here if you need to reschedule.`,
+  videoSlotIntro: (j: SeatJob, other: string, when: string, meetUrl: string) =>
+    `Confirmed: you and ${other} are set for a video intro about ${j.title} on ${when}. Join link: ${meetUrl} — reply here if you need to reschedule.`,
   cofounderWarmEmailIntro: (other: string) =>
     `Good news: you and ${other} both said yes to a cofounder intro. I sent a warm email intro so you can take it from there.`,
-  cofounderVideoSlotIntro: (other: string, when: string) =>
-    `Confirmed: you and ${other} are set for a cofounder video intro on ${when}. Reply here if you need to reschedule.`,
+  cofounderVideoSlotIntro: (other: string, when: string, meetUrl: string) =>
+    `Confirmed: you and ${other} are set for a cofounder video intro on ${when}. Join link: ${meetUrl} — reply here if you need to reschedule.`,
   cofounderRelayIntro: (other: string) =>
     `Good news: you and ${other} both said yes to a cofounder intro. Write here and I'll pass it on, or ask me to share your number.`,
   workWarmEmailIntro: (other: string) =>
     `Good news: you and ${other} both said yes to an intro. I sent a warm email intro so you can take it from there.`,
-  workVideoSlotIntro: (other: string, when: string) =>
-    `Confirmed: you and ${other} are set for a video intro on ${when}. Reply here if you need to reschedule.`,
+  workVideoSlotIntro: (other: string, when: string, meetUrl: string) =>
+    `Confirmed: you and ${other} are set for a video intro on ${when}. Join link: ${meetUrl} — reply here if you need to reschedule.`,
   workRelayIntro: (other: string) =>
     `Good news: you and ${other} both said yes to an intro. Write here and I'll pass it on, or ask me to share your number.`,
   workBounceCheck: (j: SeatJob, other: string) =>

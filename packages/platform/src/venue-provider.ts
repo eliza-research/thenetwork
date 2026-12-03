@@ -12,6 +12,7 @@ import {
   localParts,
   needsPreRecommendOpenCheck,
   rankVenuesForMatch,
+  resolveDevLoopbackUrl,
   shouldFetchExternalVenues,
   type AppId,
   type City,
@@ -153,9 +154,10 @@ export class YelpFusionProvider implements VenueExternalProvider {
   private readonly baseUrl: string;
 
   constructor(opts: { apiKey?: string; env?: Record<string, string | undefined>; fetchImpl?: typeof fetch; baseUrl?: string } = {}) {
-    this.apiKey = (opts.apiKey ?? (opts.env ?? process.env).YELP_API_KEY)?.trim() || undefined;
+    const env = opts.env ?? process.env;
+    this.apiKey = (opts.apiKey ?? env.YELP_API_KEY)?.trim() || undefined;
     this.fetchImpl = opts.fetchImpl ?? fetch;
-    this.baseUrl = (opts.baseUrl ?? "https://api.yelp.com/v3").replace(/\/$/, "");
+    this.baseUrl = (opts.baseUrl ?? resolveDevLoopbackUrl(env.YELP_API_BASE_URL, "https://api.yelp.com/v3", env)).replace(/\/$/, "");
   }
 
   isConfigured(): boolean {
@@ -347,9 +349,10 @@ export class GooglePlacesProvider implements VenueExternalProvider {
   private readonly baseUrl: string;
 
   constructor(opts: { apiKey?: string; env?: Record<string, string | undefined>; fetchImpl?: typeof fetch; baseUrl?: string } = {}) {
-    this.apiKey = (opts.apiKey ?? (opts.env ?? process.env).GOOGLE_PLACES_API_KEY)?.trim() || undefined;
+    const env = opts.env ?? process.env;
+    this.apiKey = (opts.apiKey ?? env.GOOGLE_PLACES_API_KEY)?.trim() || undefined;
     this.fetchImpl = opts.fetchImpl ?? fetch;
-    this.baseUrl = (opts.baseUrl ?? "https://places.googleapis.com/v1").replace(/\/$/, "");
+    this.baseUrl = (opts.baseUrl ?? resolveDevLoopbackUrl(env.GOOGLE_PLACES_BASE_URL, "https://places.googleapis.com/v1", env)).replace(/\/$/, "");
   }
 
   isConfigured(): boolean {

@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import type { MemberId } from "@thenetwork/core";
+import { isDevLoopbackAllowed, isLoopbackHostname, type MemberId } from "@thenetwork/core";
 import { readCapped } from "../../platform/src/body.ts";
 import { svcSign, svcVerify } from "../../core/src/svc/svc-auth.ts";
 import {
@@ -77,7 +77,11 @@ export function calendarSchedulingBridgeFromEnv(env: Record<string, string | und
   const key = env.NETWORK_CALENDAR_FREE_BUSY_SECRET, rawOrigin = env.NETWORK_CLOUD_DELIVERY_ORIGIN;
   if (!key) return;
   const origin = rawOrigin ? new URL(rawOrigin) : undefined;
-  if (!origin || origin.protocol !== "https:" || origin.username || origin.password || origin.search || origin.hash || origin.pathname !== "/"
+  const loopback = origin ? isLoopbackHostname(origin.hostname) : false;
+  const protocolOk = origin
+    ? (loopback ? isDevLoopbackAllowed(env) && (origin.protocol === "http:" || origin.protocol === "https:") : origin.protocol === "https:")
+    : false;
+  if (!origin || !protocolOk || origin.username || origin.password || origin.search || origin.hash || origin.pathname !== "/"
     || key.length < 32 || key === env.SERVICE_TURN_SECRET) throw new Error("Calendar scheduling needs its own service key and an exact HTTPS Cloud origin");
   const secret = key, cloud = origin.origin;
 

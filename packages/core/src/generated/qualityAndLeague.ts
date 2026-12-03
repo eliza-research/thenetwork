@@ -11,6 +11,8 @@ export type VampireTier = "VampireClean" | "VampireWatch" | "VampireThrottled" |
 export type LeagueLane = "LeagueFriend" | "LeagueDate" | "LeagueHire" | "LeagueCofounder" | "LeagueMentor" | "LeagueInvest" | "LeagueIntro";
 /** Story: Block wide adult league gaps unless verified bilateral value compensates / Lane firewalls zero protected attributes before any gap or discretion check (spec/qualityAndLeague.md) */
 export interface LeagueAxisProfile { economic: number; socialCapital: number; domainRung: number; aesthetic: number; discretion: number; extractionRisk: number; publicity: number; verifiedEvidence: boolean; trajectory: number; crossCapitalOpen: boolean; sharedGuild: boolean }
+/** Story: Escalate repeat no-shows and late cancellations fairly across all apps / Weighted strikes preserve first-no-show grace and decay after two clean attendances (spec/qualityAndLeague.md) */
+export type ConfirmBeforeCommitRequiredReliabilityTier = Extract<ReliabilityTier, "RelConfirmRequired">;
 
 /** Story: Curate member signal quality without penalizing terse high-status members / Signal quality depends on provenance, specificity, hygiene, and completion rather than word count (spec/qualityAndLeague.md) */
 export const qualityHighThreshold: number = 70;

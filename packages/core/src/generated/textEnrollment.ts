@@ -25,6 +25,10 @@ export type JoinMembership = "NoMembership" | "InvitedMembership" | "LiveMembers
 export type OtherAppOutcome = "SkipOtherApp" | "KeepOtherApp" | "CreateOtherApp";
 /** Story: Tell a teen what the text line does with their age / A minor hears which introductions the app makes (spec/textEnrollment.md) */
 export type MinorNotice = "MinorSinglePlayerNotice" | "MinorBirthdayNotice" | "MinorTeenFriendNotice" | "MinorSlopNotice" | "MinorPeonNotice";
+/** Story: Text the Network to join an app / Confirm age before creating a member (spec/textEnrollment.md) */
+export type JoinAnswerSettledJoinPhase = Extract<JoinPhase, "AskForAge" | "AskForHome" | "AwaitingJoinAge" | "RefuseAge" | "AskForName" | "AwaitingMember" | "AwaitingWelcome" | "JoinedWaitlist" | "JoinedWithShare" | "JoinedWithLookingFor" | "JoinedWithoutFollowUp">;
+/** Story: Text the Network to join an app / A text join keeps the member id of a membership that is not removed (spec/textEnrollment.md) */
+export type TextJoinKeepsMemberIdJoinMembership = Extract<JoinMembership, "InvitedMembership" | "LiveMembership">;
 
 /** One variant per transition in the spec. */
 export type Event =

@@ -313,7 +313,7 @@ export interface ServiceOptions {
   /** Proactive messages a person gets a day across all apps (default 3; 0 turns the cap off). */
   personDailyCap?: number;
   /** Options for the public API (publicFetch). OTP defaults to OTP_PROVIDER (dev console outside production). */
-  publicApi?: Partial<Pick<PublicApiOptions, "otp" | "turnstile" | "hostMap" | "trustForwardedHost" | "minStartMs" | "minVerifyMs" | "otpLimits" | "demo" | "ipOf" | "cloudAuthFetch">>;
+  publicApi?: Partial<Pick<PublicApiOptions, "otp" | "turnstile" | "hostMap" | "trustForwardedHost" | "minStartMs" | "minVerifyMs" | "otpLimits" | "demo" | "ipOf" | "cloudAuthFetch" | "cloudValidationTtlMs">>;
   env?: Env;
   /** Photo storage (platform photos.ts). Default: PHOTO_STORAGE from the environment; null turns photos off. */
   photoStorage?: PhotoStorage | null;
@@ -734,7 +734,7 @@ export class NetworkService implements RuntimeHost {
     });
     this.photoIntake = new PhotoIntake({
       people: this.people, accounts: this.accounts, photos: this.photos, links: this.photoLinks, phoneKey: e164 => this.phoneKey(e164), now: () => this.clock.now(),
-      fetchMedia: o.fetchMedia ?? fetchMediaCapped, log: this.log,
+      fetchMedia: o.fetchMedia ?? ((url, maxBytes) => fetchMediaCapped(url, maxBytes, this.env)), log: this.log,
       reply: async (e164, text, key) => { const rt = this.runtimeFor("slop"); if (rt) await this.direct(rt, e164, text, key, "reply"); },
     });
     this.audit = o.audit ?? new PgAudit(o.auditUrl ?? o.url);
@@ -5442,7 +5442,7 @@ export class NetworkService implements RuntimeHost {
         const validEventStatuses = new Set<ExternalEventStatus>(["draft", "pending_review", "published", "active", "completed", "cancelled_no_anchor", "cancelled_low_quorum", "cancelled"]);
         if (rawStatus !== undefined && !validEventStatuses.has(rawStatus as ExternalEventStatus)) return json({ ok: false, error: "invalid_status" }, 400);
         await this.audit.write({ at: this.clock.now(), actor: user.id, roles: user.roles, action: "read_external_events", mode: "real", ok: true, app: rt.app.id, detail: { ...(city ? { city } : {}), ...(rawStatus ? { status: rawStatus } : {}) } });
-        return json({ ok: true, events: await this.meetup.listExternalEvents(city, rawStatus as ExternalEventStatus | undefined) });
+        return json({ ok: true, events: await this.meetup.listExternalEvents(city, rawStatus as ExternalEventStatus | undefined, rt.app.id) });
       }
       const externalRsvpReviewPath = path.match(/^\/external-events\/([^/]+)\/rsvps$/);
       if (externalRsvpReviewPath) {
@@ -5463,19 +5463,20 @@ export class NetworkService implements RuntimeHost {
       const externalEventReviewPath = path.match(/^\/external-events\/([^/]+)\/review$/);
       if (externalEventReviewPath) {
         if (req.method !== "POST") return json({ ok: false, error: "method_not_allowed" }, 405);
+        if (actor !== "NamedReviewer") return json({ ok: false, error: "named_reviewer_required" }, 403);
         let eventId: string;
         try { eventId = decodeURIComponent(externalEventReviewPath[1]!); } catch { return json({ ok: false, error: "invalid_id" }, 400); }
         const b = await body(req) as Record<string, unknown> | undefined;
         const approved = typeof b?.approved === "boolean" ? b.approved : b?.decision === "approve" ? true : b?.decision === "reject" ? false : undefined;
         const publish = b?.publish === true;
         if (!eventId || eventId.length > 200 || approved === undefined) return json({ ok: false, error: "invalid_review" }, 400);
-        const reviewed = await this.meetup.reviewExternalEvent(eventId, approved, user.id);
+        const reviewed = await this.meetup.reviewExternalEvent(eventId, approved, user.id, rt.app.id);
         if (!reviewed.ok) {
           await this.audit.write({ at: this.clock.now(), actor: user.id, roles: user.roles, action: "review_external_event", targetType: "case", targetId: eventId, mode: "real", ok: false, app: rt.app.id, detail: { approved, reason: reviewed.reason } });
           return json({ ok: false, error: reviewed.reason }, reviewed.reason === "not_found" ? 404 : 409);
         }
         let published: Awaited<ReturnType<PgMeetupStore["publishExternalEvent"]>> | undefined;
-        if (approved && publish) published = await this.meetup.publishExternalEvent(eventId, this.clock.now());
+        if (approved && publish) published = await this.meetup.publishExternalEvent(eventId, this.clock.now(), rt.app.id);
         await this.audit.write({ at: this.clock.now(), actor: user.id, roles: user.roles, action: "review_external_event", targetType: "case", targetId: eventId, mode: "real", ok: true, app: rt.app.id, detail: { approved, publish, published: published?.ok ?? false } });
         return json({ ok: true, event: published?.ok ? published.event : reviewed.event, ...(published && !published.ok ? { publishError: published.reason } : {}) });
       }
@@ -5673,7 +5674,7 @@ export class NetworkService implements RuntimeHost {
       return reviewLumaRsvp({
         tx, accounts: this.accountsFor(tx), scope: { app: rt.app.id, city: rt.city, eventId }, guestId, now: () => this.clock.now(), action,
         readGuest: (providerEventId, providerGuestId) => readLumaGuest({
-          eventId: providerEventId, guestId: providerGuestId, nowMs, apiKey: this.env.LUMA_API_KEY ?? "", fetchImpl: this.lumaGuestFetch,
+          eventId: providerEventId, guestId: providerGuestId, nowMs, apiKey: this.env.LUMA_API_KEY ?? "", fetchImpl: this.lumaGuestFetch, env: this.env,
         }),
       });
     });
@@ -5758,7 +5759,7 @@ export class NetworkService implements RuntimeHost {
     const sig = verifyBlooioSignature(secret, req.headers.get(SIGNATURE_HEADER), raw, Math.floor(this.clock.now() / 1000));
     if (!sig.ok) return json({ ok: false, error: `signature_${sig.reason}` }, 401);
     let ev: ChannelEvent;
-    try { ev = parseBlooioWebhook(raw, this.clock.now()); } catch { return json({ ok: false, error: "invalid_json" }, 400); }
+    try { ev = parseBlooioWebhook(raw, this.clock.now(), this.env); } catch { return json({ ok: false, error: "invalid_json" }, 400); }
     try {
       // A message goes through the inbox (stored first: once per provider id, in order per sender); 200 once it is stored.
       if (ev.kind === "message" && !ev.isGroup) return json({ ok: true, result: await this.inbox.receive(ev, app) });

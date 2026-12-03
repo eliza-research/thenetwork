@@ -1,6 +1,6 @@
 // Generated from spec/backendLifecycle.md via Vibestack and VibeLang. Run pnpm run spec:sync.
 import * as M from "./backendLifecycle.js";
-import * as adapter_runtime from "./machine.js";
+import * as adapter_runtime from "./_machine.js";
 /** Story: Run one tick per worker at a time / Reserve each tick worker before starting its work (spec/backendLifecycle.md) @throws {never} */
 export const initial = M.initial;
 /** Every `always` rule at once. Holds initially and after every transition. @throws {never} */
@@ -111,6 +111,31 @@ function snapshot_copy_backendLifecycle(value, seen) {
 export function snapshot_in_backendLifecycle(value) {
     if (value === null || typeof value !== "object" || snapshot_frozen_backendLifecycle.has(value))
         return value;
+    if (!Array.isArray(value)) {
+        const keys = Object.keys(value);
+        let flat = true;
+        for (let i = 0; i < keys.length; i++) {
+            const item = value[keys[i]];
+            if (item !== null && typeof item === "object" && !snapshot_frozen_backendLifecycle.has(item)) {
+                flat = false;
+                break;
+            }
+        }
+        if (flat) {
+            const copy = {};
+            for (let i = 0; i < keys.length; i++) {
+                const key = keys[i];
+                const item = value[key];
+                if (key === "__proto__")
+                    Object.defineProperty(copy, key, { value: item, enumerable: true, configurable: true, writable: true });
+                else
+                    copy[key] = item;
+            }
+            Object.freeze(copy);
+            snapshot_frozen_backendLifecycle.add(copy);
+            return copy;
+        }
+    }
     return snapshot_copy_backendLifecycle(value, new WeakMap());
 }
 /** @throws {never} */

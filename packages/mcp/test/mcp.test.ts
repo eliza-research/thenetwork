@@ -139,7 +139,7 @@ describe("Streamable HTTP, 2026-07-28", () => {
     });
   }
 
-  test("check_status tells a peon.biz member under 18 that there is no work matching and where friendship introductions happen", async () => {
+  test("check_status tells a peon.biz member under 18 that there is no work matching without naming sibling domains", async () => {
     const env = setup();
     await addMember(env, PHONE_A, [{ app: "peon", state: "active" }], 16);
     await addMember(env, PHONE_B, [{ app: "peon", state: "active" }], 30);
@@ -147,14 +147,16 @@ describe("Streamable HTTP, 2026-07-28", () => {
       const connection = await connect(env, "peon.biz", phone, { scope: "membership:read" });
       return (await call(env, `${origin("peon.biz")}/mcp`, "check_status", {}, { token: connection.token.access_token })).body!.result.structuredContent;
     };
-    expect(await status(PHONE_A)).toMatchObject({
+    const minorStatus = await status(PHONE_A);
+    expect(minorStatus).toMatchObject({
       status: "active",
-      next_step: "You are signed up. peon.biz doesn't match anyone under 18 for work. I can still help you myself. Friendship introductions for people under 18 happen on friends.help and ntwrk.party.",
+      next_step: "You are signed up. peon.biz doesn't match anyone under 18 for work. I can still help you myself. Matching is 18+ only, except friendship for ages 13–17.",
     });
+    expect(minorStatus.next_step).not.toMatch(/friends\.help|ntwrk\.party/i);
     expect(await status(PHONE_B)).toMatchObject({ status: "active", next_step: "You are signed up." });
   });
 
-  test("check_status tells a slop.date member under 18 that there are no dates and that friendship introductions happen on friends.help and ntwrk.party", async () => {
+  test("check_status tells a slop.date member under 18 that there are no dates without naming sibling domains", async () => {
     const env = setup();
     await addMember(env, PHONE_A, [{ app: "slop", state: "active" }], 16);
     await addMember(env, PHONE_B, [{ app: "slop", state: "active" }], 30);
@@ -162,10 +164,12 @@ describe("Streamable HTTP, 2026-07-28", () => {
       const connection = await connect(env, "slop.date", phone, { scope: "membership:read" });
       return (await call(env, `${origin("slop.date")}/mcp`, "check_status", {}, { token: connection.token.access_token })).body!.result.structuredContent;
     };
-    expect(await status(PHONE_A)).toMatchObject({
+    const minorStatus = await status(PHONE_A);
+    expect(minorStatus).toMatchObject({
       status: "active",
-      next_step: "You are signed up. slop.date doesn't match anyone under 18 for dates. Friendship introductions for people under 18 happen on friends.help and ntwrk.party.",
+      next_step: "You are signed up. slop.date doesn't match anyone under 18 for dates. Matching is 18+ only, except friendship for ages 13–17.",
     });
+    expect(minorStatus.next_step).not.toMatch(/friends\.help|ntwrk\.party/i);
     expect(await status(PHONE_B)).toMatchObject({ status: "active", next_step: "You are signed up." });
   });
 
@@ -236,12 +240,13 @@ describe("surface=openai serves every app endpoint", () => {
     expect((await call(env, NTWRK, "app_info", { app: "slop" })).body!.result.structuredContent.adults_only.join(" ")).toContain("Photos");
   });
 
-  test("app_info names teen friendship introductions on friends.help and ntwrk.party, and none on slop.date or peon.biz", async () => {
+  test("app_info names teen friendship introductions on friends.help and ntwrk.party, and stays brand-isolated on slop.date and peon.biz", async () => {
     const env = setup();
     const rule = async (app: string) => (await call(env, NTWRK, "app_info", { app })).body!.result.structuredContent.adults_only[0];
     const teen = "Matching is for adults 18 or older, except friendship introductions between people aged 13 to 18 born at most 2 years apart, after an automatic check approves each one.";
-    const adult = "Nobody under 18 is matched for dates or work on this app. Friendship introductions for people under 18 happen on friends.help and ntwrk.party.";
+    const adult = "Nobody under 18 is matched for dates or work on this app. Matching is 18+ only, except friendship for ages 13–17.";
     expect([await rule("ntwrk"), await rule("friends"), await rule("slop"), await rule("peon")]).toEqual([teen, teen, adult, adult]);
+    expect(adult).not.toMatch(/friends\.help|ntwrk\.party/i);
   });
 
   test("a public tool answers that an app is not available when the agent names an app that is not in the registry", async () => {

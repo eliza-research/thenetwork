@@ -1,5 +1,5 @@
 import {
-  DAY, MINUTE, estimateTravelMinutes, extractMemberRedLines, findNeighborhood, fromLocal, isCity, isMinor, LAUNCH_CITIES, localParts, rankVenuesForMatch, seedVenuesForCity, temporaryPresenceWindow, timeZoneOf, validAge,
+  DAY, MINUTE, estimateTravelMinutes, extractMemberRedLines, findNeighborhood, fromLocal, isCity, isMinor, isVenueAllAges, LAUNCH_CITIES, localParts, rankVenuesForMatch, seedVenuesForCity, temporaryPresenceWindow, timeZoneOf, validAge,
   type CityId, type FacetKind, type MemberVenuePrefs, type NetworkEvent, type VenueRankRequest,
 } from "@thenetwork/core";
 import {
@@ -166,6 +166,7 @@ export async function readSoloConciergePlan(tx: SQL, accounts: Pick<Accounts, "a
     memberId: id,
     age,
     drinksAlcohol: !isMinor(age) && !redLines.nonDrinker,
+    strictSober: isMinor(age) || redLines.strictSober === true,
     maxBudgetTier: 2,
     ...(limit !== undefined ? { maxTravelMinutes: limit } : {}),
     visitedVenueIds: [],
@@ -204,7 +205,7 @@ export async function soloConciergeReply(tx: SQL, accounts: Pick<Accounts, "acti
   const openChecks = await readVenueOpenChecks(tx, linked, plan.request, now);
   const ranked = rankVenuesForMatch(venuePool, plan.request, now, openChecks);
   const spot = ranked.find(({ venue }) => {
-    if (minor && (!venue.allAges || venue.source === "google_places" || venue.source === "listing")) return false;
+    if (minor && (!isVenueAllAges(venue) || venue.source === "google_places" || venue.source === "listing")) return false;
     return !linkedIds.has(venue.id) || openChecks.has(venue.id);
   })?.venue;
   return {

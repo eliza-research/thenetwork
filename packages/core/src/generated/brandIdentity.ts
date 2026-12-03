@@ -23,6 +23,8 @@ export type StateColor = "OkColor" | "WarnColor" | "InfoColor" | "DestructiveCol
 export type MarkFill = "PrimaryFill" | "BackgroundFill";
 /** Story: One component set for every brand / The logo and the favicon take only tokens, and the favicon has one variant for each color scheme (spec/brandIdentity.md) */
 export type ColorScheme = "LightScheme" | "DarkScheme";
+/** Story: Each site keeps its own brand / An app site keeps its own brand and names The Network only on unified signup and lanes surfaces (spec/brandIdentity.md) */
+export type UnifiedAccountSurfaceSurface = Extract<Surface, "JoinSurface" | "LanesSurface">;
 
 /** Story: Know which app I am joining / Each site has one brand record with its name, domain, app, keyword, join mode, accent, logo and headline (spec/brandIdentity.md) */
 export const appKeys: AppKey[] = ["Ntwrk", "Slop", "Peon", "Friends"];
@@ -295,8 +297,15 @@ export function lawLightFaviconHasNoCondition(scheme: ColorScheme): boolean {
 
 /** Equality by structure, as Quint and the proof compare records, lists, maps and variants (none holds a set). */
 export function equal_brandIdentity(a: unknown, b: unknown): boolean {
-  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return a === b;
+  if (a === b) return true;
+  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;
+  if (Array.isArray(a)) {
+    if (!Array.isArray(b) || a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) if (!equal_brandIdentity(a[i], b[i])) return false;
+    return true;
+  }
+  if (Array.isArray(b)) return false;
   const keys = Object.keys(a);
-  return Array.isArray(a) === Array.isArray(b) && keys.length === Object.keys(b).length
+  return keys.length === Object.keys(b).length
     && keys.every((k) => Object.hasOwn(b, k) && equal_brandIdentity((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]));
 }

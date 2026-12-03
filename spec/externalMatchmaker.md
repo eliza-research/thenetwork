@@ -153,7 +153,7 @@ pure def lawMinorOrBusyMemberNeverTriggersSourcing(memberAge: int, activeSourcin
 
 ### Gate every external contact on adult age, recorded review, transparency, consent, kill-switch health, and TTL
 
-Outbound contact to an external prospect requires adult age (18 to 120), recorded approval under [automated review](automatedReview.md), upfront persona disclosure, zero URLs or brand spam, passing leak and classifier checks, no opt-out, decline, or suppression, logged off-app consent for SMS handoffs, an active or degraded persona under its effective daily cap (`effectivePersonaOutboundCap` gives the full base cap for `active`, halves the base cap with floor 1 for `degraded`, and gives `0` for `suspended` or unknown status), zero ban-evasion attempts, no holds or bans on either party, a matching persona lock, an active consent code (`0` to `3`), and a cache age within 60 days for `intro_future_optin` (`2`) or 30 days otherwise.
+Outbound contact to an external prospect requires adult age (18 to 120), recorded approval under [automated review](automatedReview.md), upfront persona disclosure, zero URLs or brand spam, passing leak and classifier checks, no opt-out, decline, or suppression, logged off-app consent for SMS handoffs, an active or degraded persona under its effective daily cap (`effectivePersonaOutboundCap` gives the full base cap for `active`, halves the base cap with floor 1 for `degraded`, and gives `0` for `suspended` or unknown status), zero ban-evasion attempts, no holds or bans on either party, a matching persona lock, an active consent code (`0` to `3`), and a cache age within 14 days for no consent (`0`), 60 days for `intro_future_optin` (`2`), or 30 days otherwise.
 
 ```quint
 type ContactExternalProspectInput = {
@@ -188,7 +188,10 @@ pure def effectivePersonaOutboundCap(personaStatus: int, dailyOutboundCap: int):
   else 0
 
 pure def canContactExternalProspect(req: ContactExternalProspectInput): bool =
-  val maxTtlDays = if (req.consentState == prospectConsentFutureOptin) 60 else 30
+  val maxTtlDays =
+    if (req.consentState == prospectConsentNone) 14
+    else if (req.consentState == prospectConsentFutureOptin) 60
+    else 30
   val allowedCap = effectivePersonaOutboundCap(req.personaStatus, req.dailyOutboundCap)
   req.statedAge >= 18 and
     req.statedAge <= 120 and
@@ -219,7 +222,7 @@ pure val statedAgeValues = Set(13, 17, 18, 29, 120, 121)
 pure val personaStatusValues = Set(0, 1, 2)
 pure val dailyOutboundCapValues = Set(0, 1, 4, 10)
 pure val consentStateValues = Set(0, 1, 2, 3, 4, 5, 6)
-pure val cacheAgeDaysValues = Set(-1, 0, 30, 31, 60, 61)
+pure val cacheAgeDaysValues = Set(-1, 0, 14, 15, 30, 31, 60, 61)
 
 pure def lawDegradedPersonaHalvesCapAndSuspendedHalts(personaStatus: int, dailyOutboundCap: int): bool =
   val cap = effectivePersonaOutboundCap(personaStatus, dailyOutboundCap)
@@ -315,8 +318,9 @@ pure def lawContactEnforcesTtlAndNoEvasionOrBans(consentState: int, cacheAgeDays
   })
   and {
     ok implies (not(evasionAttempt) and not(prospectBanned) and consentState >= 0 and consentState <= 3),
+    (ok and consentState == prospectConsentNone) implies (cacheAgeDays >= 0 and cacheAgeDays <= 14),
     (ok and consentState == prospectConsentFutureOptin) implies (cacheAgeDays >= 0 and cacheAgeDays <= 60),
-    (ok and consentState != prospectConsentFutureOptin) implies (cacheAgeDays >= 0 and cacheAgeDays <= 30)
+    (ok and consentState != prospectConsentNone and consentState != prospectConsentFutureOptin) implies (cacheAgeDays >= 0 and cacheAgeDays <= 30)
   }
 ```
 

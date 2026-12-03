@@ -29,6 +29,42 @@ export interface CalendarDate { year: number; month: number; day: number }
 export type Scope = "AppsRead" | "MembershipRead" | "ProfileWrite" | "ProfileRead" | "PhotosUse";
 /** Story: Understand a page that stops the connection / Every page shows the brand mark and the legal links (spec/authorizationPages.md) */
 export interface PageChrome { brandMark: boolean; legalLinks: boolean }
+/** Story: See one clear page at each step of connecting my assistant / The server reply selects the page view (spec/authorizationPages.md) */
+export type ConsentViewAuthView = Extract<AuthView, "ConsentView" | "ConsentRetryView">;
+/** Story: See one clear page at each step of connecting my assistant / The server reply selects the page view (spec/authorizationPages.md) */
+export type MessageViewAuthView = Extract<AuthView, "LinkInvalidView" | "TooManyTriesView" | "NotAvailableView" | "PageExpiredView" | "AlreadySignedInView" | "CheckNumberView" | "ConnectAgainView" | "PleaseRetryView" | "SignupUnavailableView" | "SignInUnavailableView" | "NotAllowedView">;
+/** Story: See one clear page at each step of connecting my assistant / The server reply selects the page view (spec/authorizationPages.md) */
+export type FinalAuthView = Extract<AuthView, "ApprovedView" | "DeclinedView" | "LinkInvalidView" | "TooManyTriesView" | "NotAvailableView" | "PageExpiredView" | "AlreadySignedInView" | "CheckNumberView" | "ConnectAgainView" | "SignupUnavailableView" | "SignInUnavailableView" | "NotAllowedView">;
+/** Story: See one clear page at each step of connecting my assistant / The server reply selects the page view (spec/authorizationPages.md) */
+export type RendersPageAuthView = Extract<AuthView, "PhoneView" | "CodeView" | "ConsentView" | "ConsentRetryView" | "LinkInvalidView" | "TooManyTriesView" | "NotAvailableView" | "PageExpiredView" | "AlreadySignedInView" | "CheckNumberView" | "ConnectAgainView" | "PleaseRetryView" | "SignupUnavailableView" | "SignInUnavailableView" | "NotAllowedView" | "SignupView">;
+/** Story: See one clear page at each step of connecting my assistant / The server reply selects the page view (spec/authorizationPages.md) */
+export type ShowsPhoneFieldAuthView = Extract<AuthView, "PhoneView">;
+/** Story: See one clear page at each step of connecting my assistant / The server reply selects the page view (spec/authorizationPages.md) */
+export type ShowsCodeFieldAuthView = Extract<AuthView, "CodeView">;
+/** Story: See one clear page at each step of connecting my assistant / Opening the connection link shows sign-in, consent, Cloud sign-in or a message (spec/authorizationPages.md) */
+export type OpenReplyReply = Extract<Reply, "ReplyPhone" | "ReplyConsent" | "ReplyCloud" | "ReplyLinkInvalid" | "ReplyTooManyTries" | "ReplyNotAvailable" | "ReplyRetryLater" | "ReplySignInUnavailable">;
+/** Story: See one clear page at each step of connecting my assistant / The return from Cloud sign-in and the retry link resume the same request (spec/authorizationPages.md) */
+export type CloudReturnReplyReply = Extract<Reply, "ReplyConsent" | "ReplyLinkInvalid" | "ReplyExpired" | "ReplyConnectAgain" | "ReplyRetryLater">;
+/** Story: Prove my phone on this page / The phone page sends a code or tells why it did not (spec/authorizationPages.md) */
+export type PhoneFieldReplyReply = Extract<Reply, "ReplyCheckFailed" | "ReplyPhoneInvalid" | "ReplyTooManyCodes" | "ReplySendUnavailable">;
+/** Story: Prove my phone on this page / The phone page sends a code or tells why it did not (spec/authorizationPages.md) */
+export type PhoneReplyReply = Extract<Reply, "ReplyCode" | "ReplyCheckFailed" | "ReplyPhoneInvalid" | "ReplyTooManyCodes" | "ReplySendUnavailable" | "ReplyNotAvailable" | "ReplyExpired" | "ReplyAlreadySignedIn" | "ReplyNotAllowed">;
+/** Story: Prove my phone on this page / The code page appears only after this request sent a code (spec/authorizationPages.md) */
+export type CodeReplyReply = Extract<Reply, "ReplyConsent" | "ReplyCodeRejected" | "ReplyNotAvailable" | "ReplyExpired" | "ReplyCheckNumber" | "ReplyNotAllowed">;
+/** Story: Prove my phone on this page / The code page appears only after this request sent a code (spec/authorizationPages.md) */
+export type CodeResendReplyReply = Extract<Reply, "ReplyCodeResent" | "ReplyCodeResendRateLimited" | "ReplyCodeResendFailed" | "ReplyNotAvailable" | "ReplyExpired" | "ReplyNotAllowed">;
+/** Story: Prove my phone on this page / The code page appears only after this request sent a code (spec/authorizationPages.md) */
+export type ChangePhoneReplyReply = Extract<Reply, "ReplyPhone" | "ReplyNotAvailable" | "ReplyExpired" | "ReplyNotAllowed">;
+/** Story: Decide what my assistant can do / The signup page is a step of the same request (spec/authorizationPages.md) */
+export type SignupOpenReplyReply = Extract<Reply, "ReplyNotAvailable" | "ReplyExpired" | "ReplyNotAllowed" | "ReplySignupForm" | "ReplySignupUnavailable">;
+/** Story: Decide what my assistant can do / The signup page is a step of the same request (spec/authorizationPages.md) */
+export type SignupReplyReply = Extract<Reply, "ReplyConsent" | "ReplyNotAvailable" | "ReplyExpired" | "ReplyConnectAgain" | "ReplyNotAllowed" | "ReplySignupRefused" | "ReplySignupUnavailable">;
+/** Story: Decide what my assistant can do / The signup page is a step of the same request (spec/authorizationPages.md) */
+export type LeaveSignupReplyReply = Extract<Reply, "ReplyConsent" | "ReplyNotAvailable" | "ReplyExpired" | "ReplyNotAllowed" | "ReplySignupUnavailable">;
+/** Story: Decide what my assistant can do / Only Allow on a consent page returns a code to the assistant (spec/authorizationPages.md) */
+export type ApproveReplyReply = Extract<Reply, "ReplyConsentRetry" | "ReplyApproved" | "ReplyNotAvailable" | "ReplyExpired" | "ReplyConnectAgain" | "ReplyNotAllowed">;
+/** Story: Decide what my assistant can do / Cancel or Don't allow returns to the assistant with a refusal (spec/authorizationPages.md) */
+export type CancelReplyReply = Extract<Reply, "ReplyDeclined" | "ReplyNotAvailable" | "ReplyExpired" | "ReplyNotAllowed">;
 
 /** One variant per transition in the spec. */
 export type Event =
@@ -1267,9 +1303,16 @@ export function exact_authorizationPages(n: number): number {
 
 /** Equality by structure, as Quint and the proof compare records, lists, maps and variants (none holds a set). */
 export function equal_authorizationPages(a: unknown, b: unknown): boolean {
-  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return a === b;
+  if (a === b) return true;
+  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;
+  if (Array.isArray(a)) {
+    if (!Array.isArray(b) || a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) if (!equal_authorizationPages(a[i], b[i])) return false;
+    return true;
+  }
+  if (Array.isArray(b)) return false;
   const keys = Object.keys(a);
-  return Array.isArray(a) === Array.isArray(b) && keys.length === Object.keys(b).length
+  return keys.length === Object.keys(b).length
     && keys.every((k) => Object.hasOwn(b, k) && equal_authorizationPages((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]));
 }
 

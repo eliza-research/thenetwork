@@ -14,6 +14,7 @@
 // (stable across its retries, new on replay), so it is NOT the dedupe key.
 
 import { createHmac, timingSafeEqual } from "node:crypto";
+import { isDevLoopbackUrl, type DevLoopbackEnv } from "@thenetwork/core";
 import { toStatus, toTransport } from "./client.ts";
 import type { ChannelEvent, InboundMessage } from "../types.ts";
 
@@ -54,12 +55,14 @@ export function verifyBlooioSignature(
   return { ok: false, reason: "mismatch" };
 }
 
-/** Only fetch inbound media from Blooio-owned HTTPS hosts (SSRF guard, same allowlist as Eliza). */
 export const MEDIA_HOST_ALLOWLIST = ["blooio.com", "backend.blooio.com", "api.blooio.com", "media.blooio.com"];
-export function isAllowedMediaUrl(value: string): boolean {
+export function isAllowedMediaUrl(value: string, env: DevLoopbackEnv = process.env): boolean {
   try {
     const u = new URL(value);
-    return u.protocol === "https:" && MEDIA_HOST_ALLOWLIST.some((d) => u.hostname === d || u.hostname.endsWith(`.${d}`));
+    if (u.protocol === "https:" && MEDIA_HOST_ALLOWLIST.some((d) => u.hostname === d || u.hostname.endsWith(`.${d}`))) {
+      return true;
+    }
+    return isDevLoopbackUrl(value, env);
   } catch {
     return false;
   }
@@ -69,25 +72,20 @@ type Obj = Record<string, unknown>;
 const str = (v: unknown): string | undefined => (typeof v === "string" && v.trim() ? v.trim() : undefined);
 const num = (v: unknown): number | undefined => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
 const toMs = (v: number | undefined, fallback: number): number =>
-  v === undefined ? fallback : v < 100_000_000_000 ? v * 1000 : v; // v2 used seconds, v4 uses ms
+  v === undefined ? fallback : v < 100_000_000_000 ? v * 1000 : v;
 
-function mediaUrls(attachments: unknown): string[] {
+function mediaUrls(attachments: unknown, env: DevLoopbackEnv = process.env): string[] {
   if (!Array.isArray(attachments)) return [];
   return attachments
     .map((a) => (typeof a === "string" ? a : a && typeof a === "object" ? str((a as Obj).url) : undefined))
-    .filter((u): u is string => !!u && isAllowedMediaUrl(u));
+    .filter((u): u is string => !!u && isAllowedMediaUrl(u, env));
 }
 
-/**
- * Parse a verified webhook body into a normalized ChannelEvent. Returns `ignored` (never throws) for
- * well-formed events we do not act on; throws only on non-JSON input.
- */
-export function parseBlooioWebhook(rawBody: string, nowMs: number): ChannelEvent {
+export function parseBlooioWebhook(rawBody: string, nowMs: number, env: DevLoopbackEnv = process.env): ChannelEvent {
   const body = JSON.parse(rawBody) as Obj;
   if (!body || typeof body !== "object") return { kind: "ignored", type: "unknown", reason: "not an object" };
 
-  // Legacy v2 flat payload.
-  if (typeof body.event === "string" && !("data" in body)) return parseLegacyV2(body, nowMs);
+  if (typeof body.event === "string" && !("data" in body)) return parseLegacyV2(body, nowMs, env);
 
   const type = str(body.type) ?? "unknown";
   const eventId = str(body.id);
@@ -103,7 +101,7 @@ export function parseBlooioWebhook(rawBody: string, nowMs: number): ChannelEvent
     const group = d.group && typeof d.group === "object" ? (d.group as Obj) : null;
     const chatId = str(d.chat_id) ?? from;
     const text = typeof d.text === "string" ? d.text : "";
-    const media = mediaUrls(d.attachments);
+    const media = mediaUrls(d.attachments, env);
     if (!text.trim() && media.length === 0) return { kind: "ignored", eventId, type, reason: "empty message" };
     const msg: InboundMessage = {
       kind: "message",
@@ -172,7 +170,7 @@ export function parseBlooioWebhook(rawBody: string, nowMs: number): ChannelEvent
   return { kind: "ignored", eventId, type, reason: "unhandled event type" };
 }
 
-function parseLegacyV2(b: Obj, nowMs: number): ChannelEvent {
+function parseLegacyV2(b: Obj, nowMs: number, env: DevLoopbackEnv = process.env): ChannelEvent {
   const type = String(b.event);
   const messageId = str(b.message_id);
   const at = toMs(num(b.received_at) ?? num(b.timestamp), nowMs);
@@ -181,7 +179,7 @@ function parseLegacyV2(b: Obj, nowMs: number): ChannelEvent {
     if (!messageId || !from) return { kind: "ignored", type, reason: "missing message id or sender" };
     const chatId = str(b.chat_id) ?? from;
     const text = typeof b.text === "string" ? b.text : "";
-    const media = mediaUrls(b.attachments);
+    const media = mediaUrls(b.attachments, env);
     if (!text.trim() && media.length === 0) return { kind: "ignored", type, reason: "empty message" };
     return {
       kind: "message", channel: "blooio", messageId, eventId: undefined, from, to: str(b.internal_id) ?? null, chatId,

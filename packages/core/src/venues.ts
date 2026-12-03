@@ -225,13 +225,14 @@ function noiseLevelToTier(noise: VenueNoiseLevel): number {
   }
 }
 
-function isVenueAlcoholCentric(venue: VenueRecord): boolean {
+export function isVenueAlcoholCentric(venue: VenueRecord): boolean {
   return venue.isAlcoholCentric ?? (venue.isBarOnly || ALCOHOL_CENTRIC_CATEGORIES.has(venue.category));
 }
 
-function isVenueAllAges(venue: VenueRecord): boolean {
+export function isVenueAllAges(venue: VenueRecord): boolean {
+  if (venue.isBarOnly || isVenueAlcoholCentric(venue) || (venue.ageMin ?? 0) > 13) return false;
   if (typeof venue.allAges === "boolean") return venue.allAges;
-  return !venue.isBarOnly && !isVenueAlcoholCentric(venue) && (venue.ageMin ?? 0) <= 13;
+  return true;
 }
 
 function normalizeTag(tag: string): string {
@@ -444,8 +445,9 @@ export function rankVenuesForMatch(
 
   const minParticipantAge =
     request.members.length > 0 ? Math.min(...request.members.map(m => m.age)) : 0;
-  const anyNonDrinker = isProfessional || request.members.some(m => !m.drinksAlcohol);
-  const anyStrictSober = isProfessional || request.members.some(m => m.strictSober === true);
+  const anyMinor = minParticipantAge < 18;
+  const anyNonDrinker = isProfessional || anyMinor || request.members.some(m => !m.drinksAlcohol);
+  const anyStrictSober = isProfessional || anyMinor || request.members.some(m => m.strictSober === true);
   const anyVegetarian = request.members.some(m => m.vegetarian);
   const anyVegan = request.members.some(m => m.vegan);
   const anyHalal = request.members.some(m => m.halal === true);
@@ -513,6 +515,7 @@ export function rankVenuesForMatch(
       teenFriendAllowed,
       anyNonDrinker,
       isBarOnly: venue.isBarOnly,
+      isAlcoholCentric: isVenueAlcoholCentric(venue),
       alcoholOptional: venue.alcoholOptional,
       anyVegetarian,
       servesVegetarian: venue.servesVegetarian,

@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { devLoopbackUrl } from "../../core/src/dev-loopback.ts";
 import { cloudflareAiToken } from "../../core/src/llm.ts";
 import { ratingMaxBytes } from "../../core/src/generated/photoPolicy.ts";
 import { ClefError, clefRun, type ClefFetch, type ClefQuestion } from "../../engine/src/packs/slop/clef.ts";
@@ -107,8 +108,9 @@ const UNCONFIGURED_PHOTO_SCREEN: PhotoScreen = { id: "screen:unconfigured", scre
 export function photoScreenFromEnv(env: Record<string, string | undefined>, o: Omit<WorkersAiPhotoScreenOptions, "token" | "accountId"> = {}): PhotoScreen {
   const token = cloudflareAiToken(env);
   const accountId = env.CLOUDFLARE_ACCOUNT_ID?.trim();
+  const baseUrl = o.baseUrl ?? devLoopbackUrl(env.CLOUDFLARE_AI_BASE_URL, env);
   return token && accountId
-    ? new WorkersAiPhotoScreen({ token, accountId, ...o })
+    ? new WorkersAiPhotoScreen({ token, accountId, ...(baseUrl ? { baseUrl } : {}), ...o })
     : UNCONFIGURED_PHOTO_SCREEN;
 }
 

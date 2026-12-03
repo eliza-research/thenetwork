@@ -2,6 +2,7 @@
 import { Context, Effect, Layer, Stream } from "effect";
 export type * from "./turnReceipt.ts";
 import type * as T from "./turnReceipt.ts";
+import type * as adapter_runtime from "./_machine.ts";
 import { initial, inv, canCheckTurn, checkTurn, canCheckAuthority, checkAuthority, canReadPrevious, readPrevious, canCheckScope, checkScope, canCheckDelivery, checkDelivery, receiptReplyIdsMatch, noHistoryAllowed, lawReceiptRequiresExactOrder, lawAccountBoundReceiptNeedsHistory, canRecordReceipt, recordReceipt, receiptAccepted, receiptFinal, receiptMessageStatus, stepReceiptNeedsAdmission, sometimesCanStoreReceipt, sometimesCanReplayReceipt, enabled, step, parseEvent, parseState } from "./turnReceipt.effect.vibe.pure.js";
 export { initial, inv, canCheckTurn, checkTurn, canCheckAuthority, checkAuthority, canReadPrevious, readPrevious, canCheckScope, checkScope, canCheckDelivery, checkDelivery, receiptReplyIdsMatch, noHistoryAllowed, lawReceiptRequiresExactOrder, lawAccountBoundReceiptNeedsHistory, canRecordReceipt, recordReceipt, receiptAccepted, receiptFinal, receiptMessageStatus, stepReceiptNeedsAdmission, sometimesCanStoreReceipt, sometimesCanReplayReceipt, enabled, step, parseEvent, parseState };
 import * as adapter_codec from "effect/Schema";
@@ -16,7 +17,6 @@ export declare const Schemas: {
     Event: adapter_codec.Codec<T.Event, T.Event, never, never>;
 };
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
-import type * as adapter_runtime from "./machine.ts";
 declare const Rejected_base: new <A extends Record<string, any> = {}>(args: import("effect/Types").VoidIfEmpty<{ readonly [P in keyof A as P extends "_tag" ? never : P]: A[P]; }>) => import("effect/Cause").YieldableError & {
     readonly _tag: "Rejected";
 } & Readonly<A>;
