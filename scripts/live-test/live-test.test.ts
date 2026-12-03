@@ -40,6 +40,7 @@ import {
   MARKETING_LOCKDOWN_TESTS,
   MARKETING_PLAYBOOK_INTAKE_TESTS,
   LIVE_TEST_MANIFEST,
+  MARKETING_QUEUE_PRESSURE_TEST_NAME,
   MATCHMAKER_ROUTING_CASE_ID,
   MATCHMAKER_ROUTING_TEST,
   OBSERVATORY_READ_LOGIN_CASE_ID,
@@ -1786,6 +1787,114 @@ describe("LT-MKT-05 dedicated cache isolation", () => {
       remainingRequests: 0,
     });
     expect(result).toMatchObject({ status: "blocked", summary: expect.stringContaining("local test Postgres") });
+  });
+});
+
+describe("LT-MKT-10 queue pressure acceptance", () => {
+  it("reopens generic passes and needs the named local receipt plus structured staged proof", () => {
+    const def = getCaseById("LT-MKT-10")!;
+    const state = createEmptyState();
+    const dir = makeTempDir();
+    const arbitraryNotes = "Synthetic staged pause, resume and intake sign-off";
+    const observation = (pauseReason: string) => ({
+      pressureStatus: 200, paused: true, pauseReason, pauseEvent: "queue_pressure_paused",
+      daemonTickSkipped: true, manualTickSkipReason: "platform_queue_pressure_paused", intakePausedStatus: 403,
+      heldOpenReviews: 16, pausedAfterClearance: true, resumedOpenReviews: 15,
+      resumeEvent: "queue_pressure_resumed", pausedAfterResume: false,
+    });
+    const staged = {
+      verificationPhase: 3, marketingRevision: "a".repeat(40), privateReceiptSha256: "b".repeat(64),
+      overdueReview: observation("platform_review_overdue"), restrictedLine: observation("platform_line_restricted"),
+      intakeResumedStatus: 200, spendCentsWhilePaused: 0, deliveriesWhilePaused: 0,
+    };
+    const notes = JSON.stringify(staged);
+    expect(def).toMatchObject({ phase: 3, probeKey: "marketing_queue_pressure_acceptance", requiresPostgres: true });
+    expect(isMemoizableProbeKey(def.probeKey)).toBe(false);
+    for (const status of ["passed", "manual_passed"] as const) {
+      recordCaseResult(state, { ...def, phase: 2, probeKey: "marketing_live_probe" }, { status, manualNotes: "Generic HTTP check" });
+      expect(selectRunnableCases([def], state).run).toEqual([def]);
+      expect(buildReportSummary([def], state, "state.json").totals).toMatchObject({ passed: 0, manual_passed: 0 });
+      expect(() => markManualCase(state, def, "pass", notes)).toThrow("named local queue pressure receipt");
+    }
+    const receipt = (verifiedTests: string[], unverifiedTests: string[]) => writeCaseLog(dir, {
+      id: def.id, suite: def.suite, phase: def.phase, mode: def.mode, probeKey: def.probeKey,
+      startedAt: "2026-12-03T00:00:00Z", finishedAt: "2026-12-03T00:00:01Z", durationMs: 1000,
+      status: "manual_pending", summary: "Fixture queue pressure receipt", exitCode: 0,
+      safety: { allowlistChecks: 0, canaryLeaks: 0, minorContacts: 0, liveSendBlocked: 0 },
+      details: { verifiedTests, unverifiedTests },
+    });
+    recordCaseResult(state, def, { status: "manual_pending", logFile: receipt([], [MARKETING_QUEUE_PRESSURE_TEST_NAME]) });
+    expect(selectRunnableCases([def], state).run).toEqual([def]);
+    expect(() => markManualCase(state, def, "pass", notes)).toThrow("named local queue pressure receipt");
+    const path = receipt([MARKETING_QUEUE_PRESSURE_TEST_NAME], []);
+    recordCaseResult(state, def, { status: "manual_pending", logFile: path });
+    expect(selectRunnableCases([def], state).skipped).toEqual([def]);
+    for (const invalid of [
+      "", arbitraryNotes, "{}",
+      ...[
+        { ...staged, verificationPhase: 2 },
+        { ...staged, marketingRevision: "a".repeat(39) },
+        { ...staged, privateReceiptSha256: "private-receipt-link" },
+        { ...staged, rawProviderReceipt: "private" },
+        { ...staged, overdueReview: staged.restrictedLine },
+        { ...staged, restrictedLine: { ...staged.restrictedLine, rawNotes: "private" } },
+        { ...staged, overdueReview: { ...staged.overdueReview, paused: false } },
+        { ...staged, restrictedLine: { ...staged.restrictedLine, heldOpenReviews: 15 } },
+        { ...staged, overdueReview: { ...staged.overdueReview, resumedOpenReviews: 16 } },
+        { ...staged, intakeResumedStatus: 403 },
+        { ...staged, spendCentsWhilePaused: 1 },
+      ].map(value => JSON.stringify(value)),
+    ]) {
+      expect(() => markManualCase(state, def, "pass", invalid)).toThrow("redacted staged queue pressure receipt JSON");
+    }
+    expect(() => markManualCase(state, def, "fail", arbitraryNotes)).toThrow("without notes");
+
+    recordCaseResult(state, def, { status: "manual_passed", logFile: path, manualNotes: arbitraryNotes });
+    expect(buildReportSummary([def], state, "state.json").totals).toMatchObject({ manual_pending: 1, manual_passed: 0 });
+    expect(selectRunnableCases([def], state).skipped).toEqual([def]);
+    expect(markManualCase(state, def, "pass", JSON.stringify(staged, null, 2)))
+      .toMatchObject({ status: "manual_passed", manualNotes: notes });
+    expect(buildReportSummary([def], state, "state.json").totals).toMatchObject({ manual_pending: 0, manual_passed: 1 });
+    rmSync(path);
+    expect(selectRunnableCases([def], state).run).toEqual([def]);
+  });
+
+  it("requires loopback PostgreSQL and refuses a skipped named test at exit zero", async () => {
+    const def = getCaseById("LT-MKT-10")!;
+    const cwd = makeTempDir();
+    const env = { OBSERVATORY_PG_PORT: "54329", NETWORK_DATABASE_URL: "postgres://db.example.invalid/test" };
+    const ctx = { cwd, caseDef: def, env, remainingBudgetUsd: 0, remainingRequests: 0 };
+    expect((await runPreflight([def], { env, skipNetworkChecks: true })).cases[0]?.classification).toBe("blocked");
+    expect(await PROBE_REGISTRY[def.probeKey](ctx)).toMatchObject({ status: "blocked" });
+
+    const listener = createServer();
+    await new Promise<void>(resolve => listener.listen(0, "127.0.0.1", resolve));
+    try {
+      const port = (listener.address() as AddressInfo).port;
+      const runner = join(cwd, "node_modules/vitest");
+      mkdirSync(runner, { recursive: true });
+      writeFileSync(join(runner, "vitest.mjs"), `
+        import { writeFileSync } from "node:fs";
+        import { resolve } from "node:path";
+        const result = { testResults: [{
+          name: resolve("apps/marketing/test/marketing.integration.test.ts"),
+          assertionResults: [
+            { title: ${JSON.stringify(MARKETING_QUEUE_PRESSURE_TEST_NAME)}, status: "skipped" },
+            { title: "an unrelated test", status: "passed" },
+          ],
+        }] };
+        writeFileSync(process.argv[process.argv.indexOf("--outputFile") + 1], JSON.stringify(result));
+      `);
+      const result = await PROBE_REGISTRY[def.probeKey]({
+        ...ctx, env: { ...env, OBSERVATORY_PG_PORT: String(port) },
+      });
+      expect(result).toMatchObject({
+        status: "failed", exitCode: 0,
+        details: { verifiedTests: [], unverifiedTests: [MARKETING_QUEUE_PRESSURE_TEST_NAME] },
+      });
+    } finally {
+      await new Promise<void>((resolve, reject) => listener.close(error => error ? reject(error) : resolve()));
+    }
   });
 });
 

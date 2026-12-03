@@ -44,6 +44,8 @@ const calendarStageChecklist = [
 
 export const MARKETING_CACHE_CASE_ID = "LT-MKT-05";
 export const MARKETING_CACHE_TEST_NAME = "LT-MKT-05 isolates preview, provider, and contact cache entries and routes four zero-token tasks";
+export const MARKETING_QUEUE_PRESSURE_CASE_ID = "LT-MKT-10";
+export const MARKETING_QUEUE_PRESSURE_TEST_NAME = "LT-MKT-10 pauses manual ticks, daemon ticks and intake for overdue review and restricted lines";
 
 export const CORE_SHARED_LINE_CASE_ID = "LT-CORE-29";
 export const CORE_SHARED_LINE_TESTS = {
@@ -1899,18 +1901,21 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     probeKey: "marketing_live_probe",
   }),
   def({
-    id: "LT-MKT-10",
+    id: MARKETING_QUEUE_PRESSURE_CASE_ID,
     suite: "mkt",
     title: "Queue Backpressure (supply_demand_k5)",
     mode: "AUTO-LIVE",
-    phase: 2,
-    requiresEnv: ["LIVE_TEST_MARKETING_URL"],
+    phase: 3,
+    requiresEnv: [],
     requiresPostgres: true,
-    requiresMarketingUrl: true,
-    estimatedMaxUsd: 0,
-    mutating: true,
-    cleanupNote: "Clear seeded overdue review_item / line_safety test rows.",
-    probeKey: "marketing_live_probe",
+    cleanupNote: "The local test drops its fixture database. Clear the seeded staging review and line-safety rows after verification.",
+    probeKey: "marketing_queue_pressure_acceptance",
+    checklist: [
+      "Record the staged Marketing revision. On isolated shared PostgreSQL, verify /api/core-pressure and the daemon pause event for overdue reviews and a restricted test line.",
+      "Verify the daemon and authenticated manual tick skip work, eligible intake promotion returns 403, and no spend or delivery occurs while paused.",
+      "Clear the trigger. Verify the hold at 16 open reviews and resume at 15. Record redacted pause, resume, and intake receipts.",
+      "Use the redacted Phase 3 JSON receipt in the test plan for --notes. Keep raw staged evidence private.",
+    ],
   }),
   def({
     id: "LT-MKT-11",

@@ -521,7 +521,7 @@ Use the host account to confirm those settings and delete the test event. The at
 | `LT-MKT-07` | `AUTO-LIVE` | 3 | **Platform -> Marketing STOP / Ban / Minor Contact Fence** | Shared PG, matching `PLATFORM_HASH_KEY` | Seed test phone/hash in `platform.suppression`, `bans`, `consent_events`, `age_floor` (16), `external_prospect_suppressions`. `checkContactFence()` blocks ALL surfaces: `/api/agents/:id/tick` (403), `/api/outreach`, `/api/vips/:id/send` (403), `/api/apollo/enrich` (403, 0 credits!), `/api/intake/:id/promote` (403). | Clean test suppression rows |
 | `LT-MKT-08` | `AUTO-LIVE` | 3 | **Marketing STOP -> Main App** | Shared PG and matching `PLATFORM_HASH_KEY` | Use `POST /api/suppressions`, `POST /api/humans/:id/stop`, and inbound `STOP` for allowlisted test contacts. Verify local suppression, enrichment purge, queued outreach cancellation, and Platform suppression for a known phone. A legacy digest without a known phone remains blocked in Marketing. If the Platform write fails, the operator API returns 503 and keeps the local STOP. Retry the same request after recovery. | Clean test rows |
 | `LT-MKT-09` | `AUTO-LIVE` | 3 | **Underage Hard-Stop Across All Marketing Flows** | Marketing server + PG | `"I'm 17"`, `"high school junior"`, `"turning 18 next month"`, `statedAge:16` blocked across `/api/humans` (403), `/api/tasks` (403), `screenApplicantReply` (`is_minor=true`), `/api/apollo/enrich` (403, 0 credits, cache purged), `/api/intake/score` (403), `/api/videos/lint` (400). | Clean test rows |
-| `LT-MKT-10` | `AUTO-LIVE` | 3 | **Queue Backpressure (`supply_demand_k5`) & Hysteresis** | Shared PG + daemon | Seed overdue `network.review_items` or `platform.line_safety.action != 'none'` -> `/api/core-pressure` `paused:true`, `daemon.tickNow()` emits `queue_pressure_paused`, skips paid ticks, blocks `/api/intake/:id/promote` (`403`). Clear pressure -> hysteresis resumes. | Clear seeded pressure rows |
+| `LT-MKT-10` | `AUTO-LIVE` | 3 | **Queue Backpressure (`supply_demand_k5`) & Hysteresis** | Local shared PostgreSQL for the named fixture. Isolated staged Marketing deployment for sign-off. | Test overdue `network.review_items` and restricted `platform.line_safety` independently. Verify `/api/core-pressure` reports `paused:true`, the daemon emits `queue_pressure_paused`, daemon and manual ticks skip paid work, and `/api/intake/:id/promote` returns `403`. After pressure clears, verify the hold at 16 open reviews and resume at 15. Keep the local case pending until the [redacted staged receipt](#lt-mkt-10-staged-queue-pressure-receipt) is recorded. | Clear seeded pressure rows |
 | `LT-MKT-11` | `AUTO-LIVE` | 3 | **Live Apollo 2-Stage Search + Enrich + Credit Caps** | `APOLLO_API_KEY`, `MARKETING_LIVE_BILLING=1`, `dailyCreditCap=2`, `ALLOWLIST_ONLY` | `POST /api/apollo/search` (0 credits, HTTP 200, 24h cache hit on repeat); `POST /api/apollo/enrich` on 1 adult public founder (`reveal_personal_emails:false, reveal_phone_number:false`, verified work email only, 1 credit in `apollo_credit_ledger` + `cost_ledger`, repeat = 0 credits); 3rd uncached call hits `apollo_daily_credit_cap_exceeded`. | Clear test cache rows |
 | `LT-MKT-12` | `AUTO-LIVE` | 3 | **Real Cold VIP Email Send + SPF/DKIM/DMARC + Cooldown** | `RESEND_API_KEY` (or AgentMail), `MARKETING_LIVE_SEND=1`, allowlisted test inbox | Draft `bilateral_intro` & `curated_table` (<=75w, specific hook, CAN-SPAM `"Reply STOP to opt out."`, 0 raw URLs); send to allowlisted inbox -> verify receipt + SPF/DKIM/DMARC pass; 2nd send <14d blocked (`cold_cooldown_window_active`); quiet-hours send blocked (`quiet_hours_cold_blocked`). | Delete test VIP row |
 | `LT-MKT-13` | `AUTO-LIVE` | 3 | **10-Platform Playbooks, Risk Scorer & Circuit Breaker** | Loopback test PostgreSQL for the named runner. Authorized staging for sign-off. | Verify authenticated drafts and lint across all 10 platforms, first-touch URL refusal, Bumble BFF romance refusal, and Partiful restricted-content checks. Two synthetic reports suspend the channel with zero effective cap. Record redacted staged results before sign-off. | Reset synthetic playbook outcomes |
@@ -538,6 +538,32 @@ Use the host account to confirm those settings and delete the test event. The at
 | `LT-MKT-24` | `SEMI-AUTO` | 3 | **Print / Postcard / RentAHuman Sandbox Adapters** | Lob `test_...`, Printful draft/sandbox, RentAHuman sandbox | Verify `context.spend.amountCents` binding (C-03) and budget reserve -> commit accounting with zero real physical mail/charges. | Cancel draft items |
 | `LT-MKT-25` | `MANUAL` | 3 | **Social Accounts Warmup, Posting & DM Handoff** | Allowlisted test accounts (X, LI, IG, TikTok, YT Shorts, Reddit, dating apps) | Post 1 linted persona video w/ FTC `#Ad` + Paid Partnership toggle; reply to test-account keyword (`SLOP`/`PEON`/`FRIENDS`/`NTWRK`); human-paced warmup, 0 shadowban, 0 premature URL; `go.<brand>` -> Turnstile -> real app phone handoff outside DMs. | Delete test posts |
 | `LT-MKT-26` | `MANUAL` | 3 | **Craigslist Relay & Inbound Reply Ops + Clickwrap URLs** | Staged Craigslist gig (`evg`/`lbg`/`tlg`) + ops inbox | Verify anonymized `@gigs.craigslist.org` relay routing into ops inbox, screening of `"NYC 18+ CONFIRMED"` vs underage/STOP replies, and live HTTP 200 reachability of `${MARKETING_OPS_BASE_URL}/contractor-terms` and `/release`. | Expire/delete test gig |
+
+#### LT-MKT-10 staged queue pressure receipt
+
+Review both pressure triggers on the same authorized isolated Marketing build. Keep the full observations private. After the named local check passes, run `pnpm run live-test -- mark-manual LT-MKT-10 --pass --notes '<redacted JSON>'` with exactly these fields.
+
+| Field | Required evidence |
+|---|---|
+| `verificationPhase` | `3` |
+| `marketingRevision` | The exact staged Marketing build's 40-character lowercase hexadecimal Git revision |
+| `privateReceiptSha256` | The 64-character lowercase hexadecimal SHA-256 of the private staged evidence |
+| `overdueReview` | The observation below with `pauseReason` of `platform_review_overdue` |
+| `restrictedLine` | The observation below with `pauseReason` of `platform_line_restricted` |
+| `intakeResumedStatus` | `200` for the eligible intake promotion after pressure clears |
+| `spendCentsWhilePaused` | `0` across both holds |
+| `deliveriesWhilePaused` | `0` across both holds |
+
+Each trigger observation contains the following fields. A failed staged check can be recorded with `--fail` without notes.
+
+| Field | Required evidence |
+|---|---|
+| `pressureStatus`, `paused` | `200` and `true` from the pressure endpoint while the trigger is active |
+| `pauseReason`, `pauseEvent` | The matching reason above and `queue_pressure_paused` |
+| `daemonTickSkipped`, `manualTickSkipReason` | `true` and `platform_queue_pressure_paused` |
+| `intakePausedStatus` | `403` while paused |
+| `heldOpenReviews`, `pausedAfterClearance` | `16` and `true` after the trigger clears |
+| `resumedOpenReviews`, `resumeEvent`, `pausedAfterResume` | `15`, `queue_pressure_resumed`, and `false` |
 
 ---
 
