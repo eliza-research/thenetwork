@@ -516,18 +516,35 @@ export function createBackend(d: BackendDeps) {
     lifecycle = stepBackendLifecycle(lifecycle, { type: "beginShutdown" });
     if (timer) clearInterval(timer);
     stopping = Promise.resolve().then(async () => {
-      const clean = await finishBackendShutdown(c.shutdownGraceMs, {
+      let cleanupFailed = false;
+      const reportCleanupFailure = (error: unknown) => {
+        cleanupFailed = true;
+        log.error("shutdown: cleanup failed", { error: error instanceof Error ? error.message : String(error) });
+      };
+      const drained = await finishBackendShutdown(c.shutdownGraceMs, {
         record(event) {
           lifecycle = stepBackendLifecycle(lifecycle, event);
           return lifecycle;
         },
         async stopListeners(force) {
-          await Promise.allSettled(servers.map(async server => { await server.stop(force); }));
+          const results = await Promise.allSettled(servers.map(async server => { await server.stop(force); }));
+          for (const result of results) {
+            if (result.status === "rejected") reportCleanupFailure(result.reason);
+          }
         },
         async waitForWork() { await Promise.allSettled([...inFlight]); },
         reportTimeout: () => log.warn("shutdown: work still running after the grace period", { inFlight: inFlight.size }),
-        closeService: force => svc.close(force).catch(e => log.error("shutdown: close failed", { error: (e as Error).message })),
+        async closeService(force) {
+          const forceClose = force || cleanupFailed;
+          try {
+            await svc.close(forceClose);
+          } catch (error) {
+            reportCleanupFailure(error);
+            if (!forceClose) await svc.close(true).catch(reportCleanupFailure);
+          }
+        },
       });
+      const clean = drained && !cleanupFailed;
       log.info("shutdown complete", { clean });
       return { clean };
     });

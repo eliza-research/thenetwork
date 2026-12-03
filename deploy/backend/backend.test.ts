@@ -818,6 +818,42 @@ describe("graceful shutdown", () => {
     expect(svc.closed).toBe(true);
   });
 
+  test.each(["listener", "service"] as const)("reports an unclean shutdown when the %s close fails", async failedClose => {
+    const { svc, release } = fakeService();
+    svc.slowTick = true;
+    const closeModes: boolean[] = [];
+    svc.close = async (force = false) => {
+      closeModes.push(force);
+      if (failedClose === "service" && !force) throw new Error("fixture service close failed");
+      svc.closed = true;
+    };
+    const backend = createBackend({ svc, config: cfg({ deployed: false }), log: silent, ping: async () => true });
+    const listener = await serveHttp({ hostname: "127.0.0.1", port: 0, fetch: backend.publicFetch });
+    try {
+      expect((await fetch(new URL("/healthz", listener.url))).status).toBe(200);
+      const tick = backend.startTicks();
+      await expect.poll(() => backend.inFlight).toBe(1);
+      const done = backend.shutdown([{ async stop(force = false) {
+        if (failedClose === "listener" && !force) throw new Error("fixture listener close failed");
+        await listener.stop(force);
+      } }]);
+      expect(backend.shutdown()).toBe(done);
+      expect(await Promise.race([done, sleep(20, "draining")])).toBe("draining");
+      expect(svc.closed).toBe(false);
+      release();
+      await tick;
+      expect(await done).toEqual({ clean: false });
+      expect(backend.draining).toBe(true);
+      expect(closeModes.at(-1)).toBe(true);
+      expect(svc.closed).toBe(true);
+      await expect(fetch(new URL("/healthz", listener.url))).rejects.toThrow();
+    } finally {
+      release();
+      await listener.stop(true);
+      await backend.shutdown();
+    }
+  });
+
   // spec/backendLifecycle.md, "The grace period covers listener and work drain"
   test("the shutdown grace period also bounds an in-flight HTTP response", async () => {
     const { svc } = fakeService();
@@ -1015,7 +1051,7 @@ describe.skipIf(!pgAvailable)("boot (dev Postgres, a database of its own)", () =
     const lines = logs.trim().split("\n");
     for (const l of lines) expect(() => JSON.parse(l)).not.toThrow();
     expect(logs).toMatch(/"msg":"shutdown complete".*"clean":true/);
-    expect(logs).not.toMatch(/"msg":"shutdown: close failed"/);
+    expect(logs).not.toMatch(/"msg":"shutdown: cleanup failed"/);
     expect(logs).toMatch(/"sends":"dry-run"/);
     expect(logs).not.toMatch(/"sends":"(blooio|eliza_cloud)"/);
     expect(logs).toMatch(/"msg":"sends".*"channel":"dry-run".*"inbound":"backend webhook".*"turnReplies":"sent by the gateway"/);
