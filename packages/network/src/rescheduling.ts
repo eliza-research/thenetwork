@@ -106,19 +106,25 @@ function nextLocalOccurrence(
     const two = (n: number) => String(n).padStart(2, "0");
     const stamp = `${day.getUTCFullYear()}-${two(day.getUTCMonth() + 1)}-${two(day.getUTCDate())} ${two(clock.hour)}:${two(clock.minute)}`;
     const at = exactLocalStart(stamp, tz);
-    if (at !== undefined && at > minMs) return at;
+    if (at === undefined || at > minMs) return at;
   }
   return undefined;
+}
+
+interface NaturalRescheduleRequestContext {
+  now: number;
+  receivedAt?: number;
+  tz?: string;
+  bookings?: readonly { meetingAt?: number }[];
 }
 
 /** Parse a natural 12-hour reschedule request ("move Thursday to Friday at 7", "can we push Friday to Saturday at 6:30pm"). */
 export function parseNaturalRescheduleRequest(
   raw: string,
-  now: number,
-  tz: string = NY,
-  bookings?: readonly { meetingAt?: number }[],
+  { now, receivedAt = now, tz = NY, bookings }: NaturalRescheduleRequestContext,
 ): Extract<RescheduleCommand, { kind: "request" }> | undefined {
-  const text = raw.trim().replace(/[‘’ʼ]/g, "'").replace(/\s+/g, " ");
+  const dateAnchor = Math.min(receivedAt, now);
+  const text = naturalRescheduleText(raw);
   const withOrig = NATURAL_RESCHEDULE_WITH_ORIG.exec(text);
   const single = withOrig ? undefined : NATURAL_RESCHEDULE_SINGLE.exec(text);
   const match = withOrig ?? single;
@@ -132,7 +138,7 @@ export function parseNaturalRescheduleRequest(
   let origEvening = true;
 
   if (withOrig?.groups?.origDay) {
-    const origTarget = resolveNaturalDayTarget(withOrig.groups.origDay, now, tz);
+    const origTarget = resolveNaturalDayTarget(withOrig.groups.origDay, dateAnchor, tz);
     if (!origTarget) return undefined;
     const origClock = withOrig.groups.origTime ? parse12hClock(withOrig.groups.origTime, true) : undefined;
     if (withOrig.groups.origTime && !origClock) return undefined;
@@ -141,8 +147,8 @@ export function parseNaturalRescheduleRequest(
         const lp = localParts(at, tz);
         if (lp.weekday !== origTarget.weekday) return false;
         if (origTarget.dayOffset !== undefined) {
-          const nowLp = localParts(now, tz);
-          const expected = new Date(Date.UTC(nowLp.year, nowLp.month - 1, nowLp.day + origTarget.dayOffset));
+          const anchor = localParts(dateAnchor, tz);
+          const expected = new Date(Date.UTC(anchor.year, anchor.month - 1, anchor.day + origTarget.dayOffset));
           if (lp.year !== expected.getUTCFullYear() || lp.month !== expected.getUTCMonth() + 1 || lp.day !== expected.getUTCDate()) return false;
         }
         if (origClock && (lp.hour !== origClock.hour || lp.minute !== origClock.minute)) return false;
@@ -152,14 +158,14 @@ export function parseNaturalRescheduleRequest(
       originalAt = matching[0]!;
     } else {
       const fallbackClock = origClock ?? (match.groups.propTime ? parse12hClock(match.groups.propTime, true) : undefined) ?? { hour: 19, minute: 0 };
-      originalAt = nextLocalOccurrence(withOrig.groups.origDay, fallbackClock, now, tz, now);
+      originalAt = nextLocalOccurrence(withOrig.groups.origDay, fallbackClock, dateAnchor, tz, dateAnchor);
     }
   } else {
     if (upcoming.length !== 1) return undefined;
     originalAt = upcoming[0]!;
   }
 
-  if (originalAt === undefined) return undefined;
+  if (originalAt === undefined || originalAt <= now) return undefined;
   const origParts = localParts(originalAt, tz);
   origEvening = origParts.hour >= 16;
   const propClock = match.groups.propTime
@@ -167,11 +173,20 @@ export function parseNaturalRescheduleRequest(
     : { hour: origParts.hour, minute: origParts.minute };
   if (!propClock) return undefined;
 
-  const proposedAt = nextLocalOccurrence(match.groups.propDay, propClock, now, tz, now);
-  if (proposedAt === undefined || proposedAt === originalAt) return undefined;
+  const proposedAt = nextLocalOccurrence(match.groups.propDay, propClock, dateAnchor, tz, dateAnchor);
+  if (proposedAt === undefined || proposedAt <= now || proposedAt === originalAt) return undefined;
   // Keep natural proposals within a reasonable 14-day horizon from originalAt/now.
   if (proposedAt > Math.max(now, originalAt) + 14 * DAY) return undefined;
   return { kind: "request", originalAt, proposedAt };
+}
+
+function naturalRescheduleText(raw: string): string {
+  return raw.trim().replace(/[‘’ʼ]/g, "'").replace(/\s+/g, " ");
+}
+
+export function parseNamedRescheduleRequest(raw: string, context: Required<NaturalRescheduleRequestContext>): RescheduleCommand | undefined {
+  if (!NATURAL_RESCHEDULE_WITH_ORIG.test(naturalRescheduleText(raw))) return;
+  return parseNaturalRescheduleRequest(raw, context) ?? { kind: "format" };
 }
 
 /** Accept a bare YES/NO reply when a member has exactly one pending reschedule offer. */
@@ -213,7 +228,7 @@ export function parseRescheduleCommand(raw: string, tz: string = NY, ctx?: Resch
       if (originalAt !== undefined && proposedAt !== undefined) return { kind: "request", originalAt, proposedAt };
     }
     if (ctx?.now !== undefined) {
-      const natural = parseNaturalRescheduleRequest(text, ctx.now, tz, ctx.bookings);
+      const natural = parseNaturalRescheduleRequest(text, { now: ctx.now, tz, bookings: ctx.bookings });
       if (natural) return natural;
     }
     return { kind: "format" };
@@ -223,7 +238,7 @@ export function parseRescheduleCommand(raw: string, tz: string = NY, ctx?: Resch
     if (singleVote) return singleVote;
   }
   if (ctx?.now !== undefined) {
-    const natural = parseNaturalRescheduleRequest(text, ctx.now, tz, ctx.bookings);
+    const natural = parseNaturalRescheduleRequest(text, { now: ctx.now, tz, bookings: ctx.bookings });
     if (natural) return natural;
   }
   return undefined;

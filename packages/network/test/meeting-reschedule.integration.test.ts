@@ -1,12 +1,14 @@
 import { createHash } from "node:crypto";
 import { expect, test } from "vitest";
-import { DAY, HOUR, MINUTE, SimClock } from "@thenetwork/core";
+import { DAY, HOUR, MINUTE, SimClock, fromLocal, seedVenuesForCity } from "@thenetwork/core";
 import { calendarPreloadPath, calendarSource } from "../../core/src/generated/calendarFreeBusy.ts";
+import { serveHttp, type HttpServer } from "../../core/src/runtime/http.ts";
 import type { CalendarPreloadRequest } from "../../core/src/svc/calendar-scheduling.ts";
 import { TURN_PATH, type TurnRequest } from "../../core/src/svc/contract.ts";
 import { svcSign } from "../../core/src/svc/svc-auth.ts";
 import { APPS } from "../../platform/src/apps.ts";
 import { dropDb, migratedDb, pgAvailable } from "../../platform/test/pg.ts";
+import { BlooioAdapter } from "../service/channel.ts";
 import { NetworkService } from "../service/service.ts";
 import { PLAN_VENUES, planVenuesForCity } from "../src/plans.ts";
 import { describeBookingStart, localBookingStart, parseNaturalReschedule, rescheduleNoticeCurrent, rescheduleOfferKey, rescheduleUpdateKey } from "../src/rescheduling.ts";
@@ -287,7 +289,13 @@ test("a member outside New York reschedules with the starts their booking messag
   expect(offer).not.toContain("New York");
 });
 
-test.skipIf(!pgAvailable)("a service turn in a San Francisco runtime parses reschedule starts in Pacific time for calendar preloads", async () => {
+test.skipIf(!pgAvailable).each([
+  { name: "a service turn in a San Francisco runtime parses reschedule starts in Pacific time for calendar preloads", kind: "strict" },
+  { name: "signed named weekdays select the intended booking and require the other member's exact answer", kind: "named" },
+  { name: "a signed reschedule delayed past local midnight selects the booking from the receipt date (spec/meetingReschedule.md)", kind: "delayed" },
+] as const)("$name", async ({ kind }) => {
+  const named = kind !== "strict";
+  const delayed = kind === "delayed";
   const url = await migratedDb("network_reschedule_sf_service");
   const clock = new SimClock(START);
   const app = APPS.friends;
@@ -295,8 +303,12 @@ test.skipIf(!pgAvailable)("a service turn in a San Francisco runtime parses resc
   const calendarSecret = "synthetic-sf-reschedule-calendar-secret";
   const safetyToken = "synthetic-sf-reschedule-safety-token";
   const connectionId = "22222222-2222-4222-8222-222222222222";
-  const phones = ["+14155550181", "+14155550182"] as const;
+  const phones = ["+14155550181", "+14155550182", "+14155550184"] as const;
+  const tz = "America/Los_Angeles";
+  const original = named ? fromLocal(2026, 10, 8, 18, tz) : originalAt;
+  const proposed = named ? fromLocal(2026, 10, delayed ? 10 : 9, 19, tz) : proposedAt;
   const reads: CalendarPreloadRequest[] = [];
+  let deliveries = 0;
   const service = new NetworkService({
     url, clock, photoStorage: null, log: () => {}, notify: false,
     tokens: `safety@friends:${safetyToken}`,
@@ -306,6 +318,11 @@ test.skipIf(!pgAvailable)("a service turn in a San Francisco runtime parses resc
       NETWORK_CLOUD_DELIVERY_ORIGIN: "https://calendar.invalid",
     },
     networks: [{ id: "friends:sf", matchingEnabled: false }],
+    ...(named ? { adapter: (_net, runtime) => new BlooioAdapter({ app: runtime.app.id, city: runtime.city, clock,
+      from: "+14155550183", env: {}, log: () => {}, provider: { kind: "sim", send: async () => ({
+        providerMessageId: `sf-reschedule-${++deliveries}`, status: "queued" as const,
+      }) },
+    }) } : {}),
     calendarFreeBusyFetch: async (destination, init) => {
       const req = new Request(destination, init);
       expect(req.url).toBe(`https://calendar.invalid${calendarPreloadPath}`);
@@ -324,19 +341,22 @@ test.skipIf(!pgAvailable)("a service turn in a San Francisco runtime parses resc
       return new Response(body, { headers });
     },
   });
-  const turn = async (id: string, text: string, from: string) => {
-    const input: TurnRequest = { app: app.id, from, messageId: id, text, channel: "blooio", transport: "imessage", receivedAt: clock.now(), to: null };
+  let listener: HttpServer | undefined;
+  const turn = async (id: string, text: string, from: string, receivedAt = clock.now()) => {
+    const input: TurnRequest = { app: app.id, from, messageId: id, text, channel: "blooio", transport: "imessage", receivedAt, to: null };
     const body = JSON.stringify(input);
     const auth = await svcSign(turnSecret, { method: "POST", path: TURN_PATH, id, body, nowS: Math.floor(clock.now() / 1000) });
+    if (listener) return fetch(new URL(TURN_PATH, listener.url), { method: "POST", headers: { "Content-Type": "application/json", ...auth }, body });
     return service.fetch(new Request(`http://localhost${TURN_PATH}`, { method: "POST", headers: { "Content-Type": "application/json", ...auth }, body }));
   };
 
   try {
     await service.start();
+    if (named) listener = await serveHttp({ hostname: "127.0.0.1", port: 0, fetch: request => service.fetch(request) });
     const members: { id: string; name: string; area: string }[] = [];
-    for (const [i, e164] of phones.entries()) {
-      const name = i === 0 ? "Ana Diaz" : "Ben Ito";
-      const area = i === 0 ? "Mission" : "Hayes Valley";
+    for (const [i, e164] of (delayed ? phones : phones.slice(0, 2)).entries()) {
+      const name = ["Ana Diaz", "Ben Ito", "Cora Chen"][i]!;
+      const area = ["Mission", "Hayes Valley", "Mission"][i]!;
       const joined = await service.accounts.join(app, { e164, personId: null }, {
         firstName: name.split(" ")[0]!, age: 30, homeCity: "sf", consent: { sms: true, wording: app.consent.text },
       });
@@ -352,7 +372,7 @@ test.skipIf(!pgAvailable)("a service turn in a San Francisco runtime parses resc
       }
       members.push({ id, name, area });
     }
-    const [first, second] = members as [typeof members[number], typeof members[number]];
+    const [first, second, other] = members as [typeof members[number], typeof members[number], typeof members[number]?];
     const world = new Mini([], { app: app.id, city: "sf", engine: { cities: ["sf"] }, growth: false, plans: false });
     for (const m of members) {
       world.members.push({
@@ -363,21 +383,84 @@ test.skipIf(!pgAvailable)("a service turn in a San Francisco runtime parses resc
       for (const tag of ["climbing", "hiking"]) world.facets.push({ id: `${m.id}:interest:${tag}`, memberId: m.id, kind: "interest", value: tag, tags: [tag], scope: "matchable", provenance: "said", confidence: 0.9, validFrom: world.clock.now(), source: "chat", observedAt: world.clock.now(), inferred: false, confirmedByMember: true });
       world.intents.push({ id: `${m.id}:want:0`, memberId: m.id, objective: "find climbing partners", category: "hobby", horizonDays: 60, status: "active", createdAt: world.clock.now() });
     }
-    world.verify(first.id, second.id);
-    await world.onboard(first.id, second.id);
+    world.verify(...members.map(member => member.id));
+    await world.onboard(...members.map(member => member.id));
     const oppId = world.propose([first.id, second.id]);
     await world.answerProbes([first.id, second.id]);
     const fixture = world.net.exportState();
     const booked = fixture.opps.find(item => item.id === oppId)!;
     const venue = planVenuesForCity("sf")[0]!;
-    Object.assign(booked, { meetingAt: originalAt, venue: venue.name, venueArea: venue.area });
-    const unrelated = { ...booked, id: "unrelated-sf-booking", meetingAt: originalAt + 2 * DAY };
     clock.set(world.clock.now());
     const rt = service.runtimes.get("friends:sf")!;
+    Object.assign(booked, { meetingAt: original, venue: venue.name, venueArea: venue.area });
+    if (named) {
+      const catalog = await rt.meetup.upsertVenue({ ...seedVenuesForCity("sf")[0]!,
+        id: "named-reschedule-fixture-cafe", name: "Named Reschedule Fixture Cafe",
+        hours: Array.from({ length: 7 }, (_, weekday) => ({ weekday, openMin: 0, closeMin: 1440 })),
+      });
+      Object.assign(booked, { venueId: catalog.id, venue: catalog.name, venueArea: catalog.neighborhood });
+    }
+    const unrelated = { ...booked, id: "unrelated-sf-booking", meetingAt: original + (delayed ? DAY : 2 * DAY) };
+    if (other) {
+      unrelated.participants = [second.id, other.id];
+      unrelated.status = [[second.id, "yes"], [other.id, "yes"]];
+      unrelated.confirmed = unrelated.participants;
+    }
     await rt.unitOfWork(n => n.importState({ ...n.exportState(), members: fixture.members, opps: [booked, unrelated] }));
 
     expect((await turn("sf-calendar-enable", "CALENDAR", phones[0])).status).toBe(200);
+    if (delayed) expect((await turn("sf-other-calendar-enable", "CALENDAR", phones[2])).status).toBe(200);
     reads.length = 0;
+    if (delayed) {
+      const midnight = fromLocal(2026, 10, 8, 0, tz);
+      const receivedAt = midnight - 2 * MINUTE;
+      clock.set(midnight + 2 * MINUTE);
+      expect((await turn("sf-relative-reschedule-delayed", "move tomorrow to Saturday at 7", phones[1], receivedAt)).status).toBe(200);
+      const drafts = (await rt.pg.load())?.opps.flatMap(opp => opp.reschedule ? [{
+        id: opp.id, originalAt: opp.reschedule.originalAt, proposedAt: opp.reschedule.proposedAt,
+      }] : []);
+      expect(drafts).toEqual([{ id: oppId, originalAt: original, proposedAt: proposed }]);
+      expect(reads.map(read => read.memberId)).toEqual([first.id]);
+
+      reads.length = 0;
+      expect((await turn("sf-relative-reschedule-past", "move Friday to today at 11:59pm", phones[1], receivedAt)).status).toBe(200);
+      expect((await rt.pg.load())?.opps.find(item => item.id === unrelated.id)?.reschedule).toBeUndefined();
+      expect(reads).toEqual([]);
+      return;
+    }
+    if (named) {
+      const booking = async () => (await rt.pg.load())?.opps.find(item => item.id === oppId);
+      expect((await turn("sf-reschedule-wrong-weekday", "move our meeting from Wednesday to Friday at 7", phones[1])).status).toBe(200);
+      expect((await booking())?.reschedule).toBeUndefined();
+      expect(reads).toEqual([]);
+
+      const offer = async (messageId: string) => {
+        expect((await turn(messageId, "move Thursday to Friday at 7", phones[1])).status).toBe(200);
+        const draft = (await booking())?.reschedule;
+        expect(draft).toMatchObject({ originalAt: original, proposedAt: proposed, accepted: [second.id] });
+        if (!draft) throw new Error("Expected a signed reschedule offer");
+        const key = rescheduleOfferKey(draft, first.id);
+        expect(await rt.scoped(tx => tx`select status from platform.outbound where app_id='friends' and member_id=${first.id} and id=${key}`))
+          .toEqual([{ status: "accepted" }]);
+      };
+
+      await offer("sf-reschedule-named");
+      expect(reads.map(r => r.memberId)).toEqual([first.id]);
+      expect(await booking()).toMatchObject({ meetingAt: original });
+      clock.advance(MINUTE);
+      expect((await turn("sf-reschedule-named-no", "no", phones[0])).status).toBe(200);
+      expect((await booking())?.reschedule).toBeUndefined();
+      expect(await booking()).toMatchObject({ meetingAt: original });
+
+      clock.advance(MINUTE);
+      await offer("sf-reschedule-named-again");
+      clock.advance(MINUTE);
+      expect((await turn("sf-reschedule-named-yes", "yes", phones[0])).status).toBe(200);
+      expect(await booking()).toMatchObject({ meetingAt: proposed, scheduleRevision: 1, venueId: booked.venueId });
+      expect((await booking())?.reschedule).toBeUndefined();
+      expect((await rt.pg.load())?.opps.find(item => item.id === unrelated.id)?.meetingAt).toBe(unrelated.meetingAt);
+      return;
+    }
     expect((await turn("sf-reschedule-ny-tz", request, phones[1])).status).toBe(200);
     expect(reads).toEqual([]);
 
@@ -386,6 +469,7 @@ test.skipIf(!pgAvailable)("a service turn in a San Francisco runtime parses resc
     expect(reads.map(r => r.memberId)).toEqual([first.id]);
     expect((await rt.pg.load())?.opps.find(item => item.id === oppId)?.reschedule).toMatchObject({ originalAt, proposedAt });
   } finally {
+    await listener?.stop(true);
     await service.close();
     await dropDb(url);
   }

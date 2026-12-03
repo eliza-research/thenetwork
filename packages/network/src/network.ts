@@ -68,7 +68,7 @@ import { slopFirstIntroductionAt, slopPairContactAllowed } from "../../core/src/
 import { bookReplacementPlan, canTryGroupReplacement, mayOfferReviewedAlternate, recoveryPlanCanProceed, replacementAnswerAllowed, viableReplacementSlot } from "../../core/src/generated/bookedGroupReplacement.ts";
 import { bookingNoticeRosterCurrent, rescheduleAnswerAfterReceipt, rescheduleBookingSelected, rescheduleDeadline, rescheduleDraftCurrent, rescheduleTimeEligible, rescheduleVote } from "../../core/src/generated/meetingReschedule.ts";
 import {
-  describeBookingStart, localBookingStart, parseNaturalReschedule, parseRescheduleCommand, rescheduleMemberRef, rescheduleNoticeCurrent, rescheduleOfferKey,
+  describeBookingStart, localBookingStart, parseNamedRescheduleRequest, parseNaturalReschedule, parseRescheduleCommand, rescheduleMemberRef, rescheduleNoticeCurrent, rescheduleOfferKey,
   rescheduleUpdateKey, RESCHEDULE_QUEUE_PREFIX, sameRescheduleRoster, type RescheduleCommand, type RescheduleDraft,
 } from "./rescheduling.ts";
 import {
@@ -2014,7 +2014,8 @@ export class ConsentNetwork implements NetworkUnderTest {
         ? parseRescheduleCommand(body, tz)
         : (aw?.kind === "probe" || aw?.kind === "feedback" || aw?.kind === "interview"
           ? undefined
-          : parseNaturalReschedule(body, { nowMs: now, tz, originalAt: singleOriginalAt, openRef: openOfferRef })))
+          : (parseNamedRescheduleRequest(body, { now, receivedAt: msg.signedReceivedAt ?? now, tz, bookings: upcomingBookings })
+            ?? parseNaturalReschedule(body, { nowMs: now, tz, originalAt: singleOriginalAt, openRef: openOfferRef }))))
       : undefined;
     if (reschedule) return this.handleMeetingReschedule(m, reschedule, msg.id, msg.signedReceivedAt ?? msg.ts, now, !strictReschedule);
     const directBookingReply = this.memberReply && !msg.reaction;
