@@ -1,9 +1,9 @@
 // The deployable backend (deploy/backend; docs/deploy.md): config, edge headers, routing, logs,
 // shutdown, and one boot of the real process against a database of its own on the dev cluster.
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createConnection } from "node:net";
 import { tmpdir } from "node:os";
-import { relative, resolve } from "node:path";
+import { dirname, relative, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { spawnProcess, spawnProcessSync } from "../../packages/core/src/runtime/process.ts";
 import { serveHttp } from "../../packages/core/src/runtime/http.ts";
@@ -1196,5 +1196,83 @@ describe("deploy/backend/Dockerfile runtime & migration asset coverage", () => {
       expect(coveredBy(rel, copiedSources), `${rel} must be COPY'd in deploy/backend/Dockerfile`).toBe(true);
       expect(coveredBy(rel, unignored), `${rel} must be un-ignored in deploy/backend/Dockerfile.dockerignore`).toBe(true);
     }
+  });
+
+  test("declares every external runtime import in its package's production dependencies (pnpm install --prod)", () => {
+    const repoRoot = resolve(import.meta.dirname, "../..");
+    const runtimeTrees = [
+      "deploy/backend",
+      "packages/core/src",
+      "packages/db",
+      "packages/platform/src",
+      "packages/network/src",
+      "packages/network/service",
+      "packages/mcp/src",
+      "packages/blooio/src",
+      "packages/engine/src",
+      "packages/notify/src",
+      "packages/oauth/src",
+      "apps/observatory/src",
+    ];
+    const importRe = /(?:import|export)\s+(?:type\s+)?(?:[^'"]*?\s+from\s+)?['"]([^'"\n]+)['"]|import\(\s*['"]([^'"\n]+)['"]\s*\)/g;
+    const typeOnlyRe = /^\s*(?:import|export)\s+type\b/;
+    const pkgCache = new Map<string, { file: string; name?: string; deps: Set<string> }>();
+    const readPkg = (dir: string): { file: string; name?: string; deps: Set<string> } => {
+      const cached = pkgCache.get(dir);
+      if (cached) return cached;
+      const candidate = resolve(dir, "package.json");
+      if (existsSync(candidate)) {
+        const parsed = JSON.parse(readFileSync(candidate, "utf8")) as { name?: string; dependencies?: Record<string, string> };
+        const info = { file: relative(repoRoot, candidate).replaceAll("\\", "/"), name: parsed.name, deps: new Set(Object.keys(parsed.dependencies ?? {})) };
+        pkgCache.set(dir, info);
+        return info;
+      }
+      if (dir === repoRoot) throw new Error("root package.json missing");
+      const parent = readPkg(dirname(dir));
+      pkgCache.set(dir, parent);
+      return parent;
+    };
+    const barePkg = (spec: string): string | undefined => {
+      if (spec.startsWith(".") || spec.startsWith("/") || spec.startsWith("node:") || spec.startsWith("bun:")) return undefined;
+      if (spec.startsWith("@")) {
+        const parts = spec.split("/");
+        return parts.length >= 2 ? `${parts[0]}/${parts[1]}` : spec;
+      }
+      return spec.split("/")[0];
+    };
+    const missing: string[] = [];
+    const walk = (dir: string) => {
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        const full = resolve(dir, entry.name);
+        if (entry.isDirectory()) {
+          if (["test", "tests", "fixtures", "node_modules", "dist"].includes(entry.name)) continue;
+          walk(full);
+          continue;
+        }
+        if (!/\.(?:ts|tsx|js|mjs)$/.test(entry.name)) continue;
+        if (/\.(?:test|spec|stories|d)\.(?:ts|tsx|js|mjs)$/.test(entry.name)) continue;
+        const pkg = readPkg(dirname(full));
+        const lines = readFileSync(full, "utf8").split("\n");
+        for (let i = 0; i < lines.length; i++) {
+          const line = lines[i]!;
+          if (typeOnlyRe.test(line)) continue;
+          const trimmed = line.trim();
+          if (trimmed.startsWith("//") || trimmed.startsWith("*")) continue;
+          for (const m of line.matchAll(importRe)) {
+            const spec = m[1] ?? m[2]!;
+            const dep = barePkg(spec);
+            if (!dep || dep === pkg.name) continue;
+            if (!pkg.deps.has(dep)) {
+              missing.push(`${relative(repoRoot, full).replaceAll("\\", "/")}:${i + 1} imports "${dep}" (not in ${pkg.file} dependencies)`);
+            }
+          }
+        }
+      }
+    };
+    for (const tree of runtimeTrees) {
+      const full = resolve(repoRoot, tree);
+      if (existsSync(full)) walk(full);
+    }
+    expect(missing).toEqual([]);
   });
 });
