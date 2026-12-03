@@ -51,6 +51,7 @@ export type ProbeKey =
   | "security_suite_probe"
   | "account_erasure_acceptance"
   | "external_event_review_acceptance"
+  | "proxy_rotation_acceptance"
   | "venue_catalog_audit"
   | "signed_meetup_feedback_acceptance"
   | "signed_teen_policy_acceptance"
@@ -92,6 +93,7 @@ export const PROBE_KEYS: readonly ProbeKey[] = [
   "security_suite_probe",
   "account_erasure_acceptance",
   "external_event_review_acceptance",
+  "proxy_rotation_acceptance",
   "venue_catalog_audit",
   "signed_meetup_feedback_acceptance",
   "signed_teen_policy_acceptance",
