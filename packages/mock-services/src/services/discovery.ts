@@ -1,4 +1,4 @@
-import { escapeXml, jsonResponse, type ServiceContext, type ServiceResult } from "../http-helpers.ts";
+import { escapeXml, jsonResponse, parseJsonBody, type ServiceContext, type ServiceResult } from "../http-helpers.ts";
 
 const DISCOVERY_RATE_LIMIT = { limit: 120, windowMs: 60_000 };
 
@@ -34,11 +34,11 @@ const CITY_VENUES: Record<string, Array<{ name: string; neighborhood: string; ad
   ],
 };
 
-export function handleDiscoveryRequest(
+export async function handleDiscoveryRequest(
   ctx: ServiceContext,
   req: Request,
   url: URL,
-): ServiceResult | null {
+): Promise<ServiceResult | null> {
   const path = url.pathname.replace(/\/+$/, "") || "/";
   if (!path.startsWith("/discovery/")) return null;
 
@@ -82,7 +82,38 @@ export function handleDiscoveryRequest(
     if (req.method !== "POST" && req.method !== "GET") {
       return { service: "discovery", response: jsonResponse({ error: "method_not_allowed" }, 405, rateHeaders), rateLimit: rateMeta };
     }
-    const city = (url.searchParams.get("city") ?? "nyc").toLowerCase();
+    const body = req.method === "POST" ? await parseJsonBody(req) : {};
+    const queryStr = typeof body.query === "string" ? body.query : "";
+    const variables = body.variables && typeof body.variables === "object" && !Array.isArray(body.variables)
+      ? (body.variables as Record<string, unknown>)
+      : {};
+    const filter = variables.filter && typeof variables.filter === "object" && !Array.isArray(variables.filter)
+      ? (variables.filter as Record<string, unknown>)
+      : {};
+    const city = (
+      typeof filter.city === "string" && filter.city.trim()
+        ? filter.city.trim()
+        : url.searchParams.get("city") ?? "nyc"
+    ).toLowerCase();
+    if (queryStr.includes("eventSearch")) {
+      const edges = Array.from({ length: Math.min(limit, 3) }, (_, i) => ({
+        node: {
+          id: `meetup_${ctx.state.seed}_${i + 1}`,
+          title: `${city.toUpperCase()} Neighborhood Founders & Coffee Meetup #${i + 1}`,
+          eventUrl: `https://www.meetup.com/${city}-builders/events/${100_000 + i}/`,
+          dateTime: new Date(nowMs + (i + 2) * 86_400_000).toISOString(),
+          description: `Weekly small-group public meetup in ${city.toUpperCase()} for builders and friends.`,
+          rsvps: { totalCount: 18 + i * 6 },
+          group: { name: `${city.toUpperCase()} Builders Club`, urlname: `${city}-builders` },
+          venue: { name: `Local Roasters #${i + 1}` },
+        },
+      }));
+      return {
+        service: "discovery",
+        response: jsonResponse({ data: { eventSearch: { edges } } }, 200, rateHeaders),
+        rateLimit: rateMeta,
+      };
+    }
     const edges = Array.from({ length: Math.min(limit, 3) }, (_, i) => ({
       node: {
         result: {

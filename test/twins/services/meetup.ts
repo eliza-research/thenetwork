@@ -147,13 +147,74 @@ export async function createMeetupTwin(opts: MeetupTwinOptions = {}): Promise<Me
         });
       }
 
-      // Query: PollEventRsvps
+      if (query.includes("SearchPublicEvents") || query.includes("keywordSearch")) {
+        const firstRaw = typeof variables.first === "number" ? variables.first : 10;
+        const first = Number.isFinite(firstRaw) && firstRaw > 0 ? Math.min(50, Math.floor(firstRaw)) : 10;
+        const searchStr = typeof variables.query === "string" ? variables.query.toLowerCase() : "";
+        const seededSearch = [
+          {
+            id: "meetup_pub_nyc_1",
+            title: "NYC Bouldering & Coffee Social",
+            eventUrl: "https://www.meetup.com/nyc-friends/events/meetup_pub_nyc_1/",
+            dateTime: new Date(clock.now() + 2 * 86_400_000).toISOString(),
+            description: "Adult weekend coffee and bouldering meetup in New York City.",
+            venue: { name: "Twin Roasters Coffee", city: "New York" },
+          },
+          {
+            id: "meetup_pub_sf_1",
+            title: "San Francisco Golden Gate Park Walk",
+            eventUrl: "https://www.meetup.com/sf-friends/events/meetup_pub_sf_1/",
+            dateTime: new Date(clock.now() + 3 * 86_400_000).toISOString(),
+            description: "Casual weekend park walk and espresso meetup in San Francisco.",
+            venue: { name: "Duboce Park Cafe", city: "San Francisco" },
+          },
+        ];
+        const allItems = [
+          ...[...events.values()].map((ev) => ({
+            id: ev.id,
+            title: ev.title,
+            eventUrl: ev.eventUrl,
+            dateTime: new Date(clock.now() + 2 * 86_400_000).toISOString(),
+            description: `Meetup event in ${ev.groupUrlname}`,
+            venue: { name: ev.groupUrlname, city: "New York" },
+          })),
+          ...seededSearch,
+        ];
+        const filtered = searchStr
+          ? allItems.filter((item) => {
+              const hay = `${item.title} ${item.description} ${item.venue.city} ${item.venue.name}`.toLowerCase();
+              return searchStr.split(/\s+/).some((w) => w.length >= 2 && hay.includes(w));
+            })
+          : allItems;
+        const selected = (filtered.length > 0 ? filtered : allItems).slice(0, first);
+        return jsonResponse({
+          data: {
+            keywordSearch: {
+              edges: selected.map((item) => ({ node: { result: item } })),
+            },
+          },
+        });
+      }
+
       if (query.includes("PollEventRsvps") || query.includes("rsvps")) {
         const eventId = typeof variables.eventId === "string" ? variables.eventId : "";
         const stored = events.get(eventId);
         if (!stored) {
           return jsonResponse({ data: { event: null } });
         }
+        const projectionVar = typeof variables.projection === "string" ? variables.projection : undefined;
+        const nodeIdx = query.indexOf("node");
+        const nodeSlice = nodeIdx >= 0 ? query.slice(nodeIdx) : "";
+        const hasMemberInQuery = /\bmember\s*\{/.test(nodeSlice);
+        const nodeWithoutNested = nodeSlice.replace(/\bmember\s*\{[\s\S]*?\}/g, "").replace(/\banswer\s*\{[\s\S]*?\}/g, "");
+        const hasIdInQuery = /\bid\b/.test(nodeWithoutNested);
+        const isStatusOnly =
+          projectionVar === "status_only" ||
+          projectionVar === "screening" ||
+          (projectionVar !== "full" && nodeIdx >= 0 && !hasMemberInQuery && !hasIdInQuery);
+        const includeId = !isStatusOnly && (projectionVar === "full" || hasIdInQuery || nodeIdx < 0);
+        const includeMember = !isStatusOnly && (projectionVar === "full" || hasMemberInQuery || nodeIdx < 0);
+
         return jsonResponse({
           data: {
             event: {
@@ -162,13 +223,17 @@ export async function createMeetupTwin(opts: MeetupTwinOptions = {}): Promise<Me
               rsvps: {
                 edges: stored.rsvps.map((r) => ({
                   node: {
-                    id: r.id,
+                    ...(includeId ? { id: r.id } : {}),
                     status: r.status,
                     updated: r.updated,
-                    member: {
-                      id: r.member.id,
-                      name: r.member.name,
-                    },
+                    ...(includeMember
+                      ? {
+                          member: {
+                            id: r.member.id,
+                            name: r.member.name,
+                          },
+                        }
+                      : {}),
                     answer: r.answerText !== undefined && r.answerText !== null ? { text: r.answerText } : null,
                   },
                 })),

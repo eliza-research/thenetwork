@@ -201,7 +201,7 @@ describe("external-recs: minor safety, screening, and caching", () => {
       providers: [new IndeedMcpJobsProvider()],
       fetchImpl: fetchMock,
       allowLiveNetwork: true,
-      env: { MARKETING_MOCK_BASE_URL: "http://127.0.0.1:4900" },
+      env: { PLATFORM_ENV: "dev", MARKETING_MOCK_BASE_URL: "http://127.0.0.1:4900" },
     });
 
     const callerA = await composite.query({
@@ -686,7 +686,7 @@ describe("external-recs: Pareto providers (LocalExchangeDeepLink, Luma/Eventbrit
     // TaskRabbit + Thumbtack twin-configurable local gig provider
     const localGigs = await new TaskRabbitThumbtackGigProvider().fetchCandidates(
       { city: "nyc", domain: "business", kind: "ExtJobOrGig", publicTags: [], audienceCeiling: "AudienceAdult18", limit: 5 },
-      { ...ctx, env: { MARKETING_MOCK_BASE_URL: "http://127.0.0.1:4900" } },
+      { ...ctx, env: { PLATFORM_ENV: "dev", MARKETING_MOCK_BASE_URL: "http://127.0.0.1:4900" } },
     );
     expect(localGigs.ok).toBe(true);
     expect(localGigs.candidates).toHaveLength(2);

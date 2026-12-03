@@ -29,8 +29,30 @@ export interface GooglePlaceRecord {
   types: string[];
   rating?: number;
   servesVegetarianFood?: boolean;
-  accessibilityOptions?: { wheelchairAccessibleEntrance?: boolean };
+  accessibilityOptions?: {
+    wheelchairAccessibleEntrance?: boolean;
+    wheelchairAccessibleSeating?: boolean;
+    wheelchairAccessibleRestroom?: boolean;
+  };
+  goodForChildren?: boolean;
+  goodForGroups?: boolean;
+  servesBeer?: boolean;
+  servesWine?: boolean;
+  servesCocktails?: boolean;
+  reservable?: boolean;
   outdoorSeating?: boolean;
+}
+
+export interface YelpMcpSignalsRecord {
+  noiseLevel?: "quiet" | "conversational" | "lively" | "loud";
+  servesVegetarian?: boolean;
+  servesVegan?: boolean;
+  halalFriendly?: boolean;
+  glutenFreeFriendly?: boolean;
+  alcoholCentric?: boolean;
+  goodForGroups?: boolean;
+  rating?: number;
+  reviewCount?: number;
 }
 
 export interface YelpBusinessRecord {
@@ -63,6 +85,7 @@ export interface VenuesTwin {
   readonly yelpApiKey: string;
   readonly googleBaseUrl: string;
   readonly yelpBaseUrl: string;
+  readonly yelpMcpUrl: string;
   fault(rule: FaultRule): void;
   faultGoogle(rule: FaultRule): void;
   faultYelp(rule: FaultRule): void;
@@ -71,6 +94,7 @@ export interface VenuesTwin {
   setGoogleStatus(placeId: string, status: GooglePlaceRecord["businessStatus"], openNow?: boolean): void;
   upsertYelpBusiness(biz: YelpBusinessRecord): void;
   setYelpClosed(businessId: string, isClosed: boolean, isOpenNow?: boolean): void;
+  setYelpMcpSignals(venueOrYelpId: string, signals: YelpMcpSignalsRecord): void;
   reset(): void;
   stop(): Promise<void>;
 }
@@ -92,7 +116,17 @@ function defaultGooglePlaces(): GooglePlaceRecord[] {
       types: ["coffee_shop", "cafe"],
       rating: 4.6,
       servesVegetarianFood: true,
-      accessibilityOptions: { wheelchairAccessibleEntrance: true },
+      accessibilityOptions: {
+        wheelchairAccessibleEntrance: true,
+        wheelchairAccessibleSeating: true,
+        wheelchairAccessibleRestroom: true,
+      },
+      goodForChildren: true,
+      goodForGroups: true,
+      servesBeer: false,
+      servesWine: false,
+      servesCocktails: false,
+      reservable: false,
       outdoorSeating: true,
     },
     {
@@ -106,7 +140,17 @@ function defaultGooglePlaces(): GooglePlaceRecord[] {
       types: ["book_store", "cafe"],
       rating: 4.7,
       servesVegetarianFood: true,
-      accessibilityOptions: { wheelchairAccessibleEntrance: true },
+      accessibilityOptions: {
+        wheelchairAccessibleEntrance: true,
+        wheelchairAccessibleSeating: true,
+        wheelchairAccessibleRestroom: false,
+      },
+      goodForChildren: true,
+      goodForGroups: true,
+      servesBeer: false,
+      servesWine: false,
+      servesCocktails: false,
+      reservable: false,
       outdoorSeating: false,
     },
   ];
@@ -180,10 +224,12 @@ export async function createVenuesTwin(opts: VenuesTwinOptions = {}): Promise<Ve
 
   const googlePlaces = new Map<string, GooglePlaceRecord>();
   const yelpBusinesses = new Map<string, YelpBusinessRecord>();
+  const yelpMcpSignals = new Map<string, YelpMcpSignalsRecord>();
 
   const seed = () => {
     googlePlaces.clear();
     yelpBusinesses.clear();
+    yelpMcpSignals.clear();
     for (const p of defaultGooglePlaces()) googlePlaces.set(p.id, structuredClone(p));
     for (const b of defaultYelpBusinesses()) yelpBusinesses.set(b.id, structuredClone(b));
   };
@@ -247,13 +293,51 @@ export async function createVenuesTwin(opts: VenuesTwinOptions = {}): Promise<Ve
     service: "venues-yelp",
     clock,
     traffic: opts.traffic,
-    handler: async ({ req, url }) => {
+    handler: async ({ req, url, bodyText }) => {
       const auth = req.headers.get("authorization") ?? "";
       if (auth !== `Bearer ${yelpApiKey}`) {
         return jsonResponse(
           { error: { code: "UNAUTHORIZED_ACCESS_TOKEN", description: "The access token provided is invalid." } },
           401,
         );
+      }
+
+      if (req.method === "POST" && (url.pathname === "/mcp" || url.pathname === "/mcp/yelp")) {
+        let rpc: { id?: unknown; method?: unknown; params?: { name?: unknown; arguments?: Record<string, unknown> } };
+        try {
+          rpc = JSON.parse(bodyText) as typeof rpc;
+        } catch {
+          return jsonResponse({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } }, 400);
+        }
+        if (rpc.method !== "tools/call" || rpc.params?.name !== "yelp_venue_tiebreak") {
+          return jsonResponse({ jsonrpc: "2.0", id: rpc.id ?? null, error: { code: -32601, message: "Method not found" } }, 400);
+        }
+        const args = rpc.params?.arguments ?? {};
+        const yelpId = typeof args.yelpId === "string" ? args.yelpId : "";
+        const venueId = typeof args.venueId === "string" ? args.venueId : "";
+        const override = yelpMcpSignals.get(yelpId) ?? yelpMcpSignals.get(venueId);
+        const biz = yelpId ? yelpBusinesses.get(yelpId) : undefined;
+        const aliases = (biz?.categories ?? []).map((c) => c.alias.toLowerCase());
+        const inferredAlcohol = aliases.some((a) => a.includes("bar") || a.includes("brewer") || a.includes("cocktail"));
+        const payload: YelpMcpSignalsRecord = {
+          noiseLevel: override?.noiseLevel ?? "conversational",
+          servesVegetarian: override?.servesVegetarian ?? true,
+          servesVegan: override?.servesVegan ?? false,
+          halalFriendly: override?.halalFriendly ?? false,
+          glutenFreeFriendly: override?.glutenFreeFriendly ?? true,
+          alcoholCentric: override?.alcoholCentric ?? inferredAlcohol,
+          goodForGroups: override?.goodForGroups ?? true,
+          rating: override?.rating ?? biz?.rating ?? 4.5,
+          reviewCount: override?.reviewCount ?? biz?.review_count ?? 180,
+        };
+        return jsonResponse({
+          jsonrpc: "2.0",
+          id: rpc.id ?? 1,
+          result: {
+            structuredContent: payload,
+            content: [{ type: "text", text: JSON.stringify(payload) }],
+          },
+        });
       }
 
       // GET /v3/businesses/search
@@ -286,6 +370,7 @@ export async function createVenuesTwin(opts: VenuesTwinOptions = {}): Promise<Ve
     yelpApiKey,
     googleBaseUrl: `${google.origin}/v1`,
     yelpBaseUrl: `${yelp.origin}/v3`,
+    yelpMcpUrl: `${yelp.origin}/mcp`,
     fault(rule) {
       google.fault(rule);
       yelp.fault(rule);
@@ -317,6 +402,9 @@ export async function createVenuesTwin(opts: VenuesTwinOptions = {}): Promise<Ve
       if (b.hours?.[0]) {
         b.hours[0].is_open_now = isOpenNow ?? !isClosed;
       }
+    },
+    setYelpMcpSignals(venueOrYelpId, signals) {
+      yelpMcpSignals.set(venueOrYelpId, structuredClone(signals));
     },
     reset() {
       google.clearFaults();

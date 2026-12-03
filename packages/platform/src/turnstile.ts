@@ -28,7 +28,7 @@ export class CloudflareTurnstile implements TurnstileVerifier {
     try {
       const timeout = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error("turnstile timeout")), this.timeoutMs); });
       const call = (async () => {
-        const res = await this.fetchFn(this.verifyUrl, { method: "POST", body, signal: AbortSignal.timeout(this.timeoutMs) });
+        const res = await this.fetchFn(this.verifyUrl, { method: "POST", redirect: "error", body, signal: AbortSignal.timeout(this.timeoutMs) });
         return (await res.json()) as { success?: boolean; hostname?: string };
       })();
       const r = await Promise.race([call, timeout]);

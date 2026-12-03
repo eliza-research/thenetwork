@@ -28,6 +28,7 @@ export interface DevOptions {
   proxySecret?: string;
   /** The router's clock for the signature time (default Date.now; tests pass the service's clock). */
   now?: () => number;
+  env?: Record<string, string | undefined>;
 }
 
 async function proxy(req: Request, s: Site, apiOrigin: string, secret?: string, now: () => number = Date.now): Promise<Response> {
@@ -113,7 +114,7 @@ export async function serveSite(s: Site, opts: DevOptions) {
       }
       const f = file(opts.outdir, url.pathname);
       if (!f) return new Response("Not found", { status: 404 });
-      const headers: Record<string, string> = { "cache-control": "no-store", ...securityHeaders(s.key) };
+      const headers: Record<string, string> = { "cache-control": "no-store", ...securityHeaders(s.key, opts.env) };
       if (f.path.endsWith(".md")) headers["content-type"] = "text/plain; charset=utf-8";
       return new Response(await fileAt(f.path).blob(), { status: f.status, headers });
     },

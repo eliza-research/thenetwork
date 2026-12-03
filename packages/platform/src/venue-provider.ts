@@ -5,6 +5,7 @@ import {
   HOUR,
   MINUTE,
   defaultLocalSufficiencyThreshold,
+  devLoopbackUrl,
   findNeighborhood,
   fromLocal,
   getCity,
@@ -181,6 +182,7 @@ export class YelpFusionProvider implements VenueExternalProvider {
     });
     const res = await this.fetchImpl(`${this.baseUrl}/businesses/search?${params.toString()}`, {
       signal,
+      redirect: "error",
       headers: { authorization: `Bearer ${this.apiKey}`, accept: "application/json" },
     });
     if (!res.ok) return [];
@@ -258,6 +260,7 @@ export class YelpFusionProvider implements VenueExternalProvider {
     }
     const res = await this.fetchImpl(`${this.baseUrl}/businesses/${encodeURIComponent(yelpId)}`, {
       signal,
+      redirect: "error",
       headers: { authorization: `Bearer ${this.apiKey}`, accept: "application/json" },
     });
     if (!res.ok) {
@@ -370,6 +373,7 @@ export class GooglePlacesProvider implements VenueExternalProvider {
     const res = await this.fetchImpl(`${this.baseUrl}/places:searchNearby`, {
       signal,
       method: "POST",
+      redirect: "error",
       headers: {
         "content-type": "application/json",
         "x-goog-api-key": this.apiKey,
@@ -465,6 +469,7 @@ export class GooglePlacesProvider implements VenueExternalProvider {
     const res = await this.fetchImpl(`${this.baseUrl}/places/${encodeURIComponent(googlePlaceId)}`, {
       signal,
       method: "GET",
+      redirect: "error",
       headers: {
         "x-goog-api-key": this.apiKey,
         "x-goog-fieldmask": GOOGLE_DETAILS_FIELD_MASK,
@@ -1123,18 +1128,12 @@ export class GooglePlacesNewVenueProvider implements VenueExternalProvider {
     const env = opts.env ?? process.env;
     const explicitKey = opts.apiKey !== undefined ? opts.apiKey.trim() : undefined;
     const envKey = env.GOOGLE_PLACES_API_KEY?.trim() || undefined;
-    const customBase = opts.baseUrl?.trim() || env.GOOGLE_PLACES_BASE_URL?.trim() || undefined;
-    const mockBase = env.MARKETING_MOCK_BASE_URL?.trim() || undefined;
-    if (customBase) {
-      this.rootUrl = normalizePlacesRootUrl(customBase);
-      this.isMockTarget = !/^https:\/\/places\.googleapis\.com(?:\/|$)/i.test(this.rootUrl);
-    } else if (mockBase) {
-      this.rootUrl = normalizePlacesRootUrl(`${mockBase.replace(/\/+$/, "")}/google/places`);
-      this.isMockTarget = true;
-    } else {
-      this.rootUrl = "https://places.googleapis.com";
-      this.isMockTarget = false;
-    }
+    const explicitBase = opts.baseUrl?.trim() || undefined;
+    const mockBase = devLoopbackUrl(env.MARKETING_MOCK_BASE_URL, env);
+    const defaultRoot = mockBase ? `${mockBase}/google/places` : "https://places.googleapis.com";
+    const resolvedEnvRoot = resolveDevLoopbackUrl(env.GOOGLE_PLACES_BASE_URL, defaultRoot, env);
+    this.rootUrl = normalizePlacesRootUrl(explicitBase ?? resolvedEnvRoot);
+    this.isMockTarget = !/^https:\/\/places\.googleapis\.com(?:\/|$)/i.test(this.rootUrl);
     this.apiKey = explicitKey !== undefined
       ? (explicitKey || undefined)
       : (envKey ?? (this.isMockTarget ? "mock-twin-google-places-key" : undefined));
@@ -1484,14 +1483,12 @@ export class YelpMcpVenueProvider {
 
   constructor(opts: YelpMcpVenueProviderOptions = {}) {
     const env = opts.env ?? process.env;
-    const rawUrl = opts.url !== undefined ? opts.url.trim() : env.YELP_MCP_URL?.trim();
-    if (rawUrl) {
-      this.url = rawUrl.replace(/\/+$/, "");
-    } else if (env.YELP_MCP_USE_MOCK === "1" && env.MARKETING_MOCK_BASE_URL?.trim()) {
-      this.url = `${env.MARKETING_MOCK_BASE_URL.trim().replace(/\/+$/, "")}/mcp/yelp`;
-    } else {
-      this.url = undefined;
-    }
+    const explicitUrl = opts.url !== undefined ? opts.url.trim() : undefined;
+    const mockBase = devLoopbackUrl(env.MARKETING_MOCK_BASE_URL, env);
+    const defaultMockUrl = env.YELP_MCP_USE_MOCK === "1" && mockBase ? `${mockBase}/mcp/yelp` : "";
+    const resolvedEnvUrl = resolveDevLoopbackUrl(env.YELP_MCP_URL, defaultMockUrl, env);
+    const resolved = explicitUrl !== undefined ? explicitUrl.replace(/\/+$/, "") : resolvedEnvUrl;
+    this.url = resolved || undefined;
     this.apiKey = (opts.apiKey ?? env.YELP_MCP_API_KEY ?? env.YELP_API_KEY)?.trim() || undefined;
     this.fetchImpl = opts.fetchImpl ?? fetch;
     this.clock = opts.clock;

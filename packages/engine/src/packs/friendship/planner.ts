@@ -276,7 +276,6 @@ export function planFriendshipWeek(w: World, inp: FriendshipWeekInput, pol: Frie
   const LOW_WALKING_BLOCKED_ACTIVITIES = new Set(["group_run", "run_club", "bouldering", "hike", "hiking", "tennis", "pickleball", "basketball", "soccer"]);
   const venueFitsRedLines = (v: Venue, a: ActivityType, invited: readonly MemberId[], startMs: number): boolean => {
     const memberLines = invited.map(redLinesOf);
-    if (!memberLines.some(rl => rl.hasVenueRedLines)) return true;
     const anyMinorInRoster = invited.some(id => isMinor(w, id));
     const anyStrictSober = anyMinorInRoster || memberLines.some(rl => rl.strictSober);
     const anyNonDrinker = anyMinorInRoster || memberLines.some(rl => rl.nonDrinker);

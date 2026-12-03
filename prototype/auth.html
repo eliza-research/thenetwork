@@ -300,12 +300,16 @@
         const laneCopy = {
           Dating: { title: "Dating", desc: "1-on-1 dates", adultOnly: true },
           Friendship: { title: "Friends", desc: "Small groups and 1-on-1 friends", adultOnly: false },
-          Business: { title: "Work", desc: "Hiring, roles, and cofounders", adultOnly: true },
+          Business: { title: "Work", desc: "Jobs, gigs, and cofounders", adultOnly: true },
         };
         const laneOrder = P.LANE_ORDER_BY_APP[b.id] || ["Friendship", "Dating", "Business"];
         const startingLabel = b.id === "peon" ? "Work" : b.id === "slop" ? "Dating" : b.id === "friends" ? "Friends" : "";
         const hasAnyError = Boolean(state.signupErr || state.signupBirthdateErr);
         const requiresInvite = b.access === "InviteOnly";
+        const teenFriendlyHost = b.id === "friends" || b.id === "network";
+        const birthdateDescription = teenFriendlyHost
+          ? "If you are under 18, we never match you for dates or for work. Friendship introductions on friends.help and the ntwrk Friend lane are only with people aged 13 to 18 within 2 years of your birthday, and may be paused by staff."
+          : "If you are under 18, we never match you for dates or for work. Matching is 18+ only, except friendship for ages 13–17 (with people aged 13 to 18 within 2 years of your birthday, and may be paused by staff).";
 
         return `<div class="stack-md" data-proto-id="auth-signup-view">
           ${startingLabel ? `<p class="auth-sub">One Network account. Starting with ${P.escapeHtml(startingLabel)}.</p>` : ""}
@@ -317,7 +321,7 @@
           <div class="field">
             <label class="field-label" for="su-bday">Birthday</label>
             <input id="su-bday" class="input" type="date" value="${P.escapeHtml(state.signupBirthday)}" ${state.signupBirthdateErr ? 'aria-invalid="true"' : ""} data-su-bday data-proto-id="signup-birthday" />
-            <p class="field-desc" data-proto-id="signup-bday-hint">If you are under 18, we never match you for dates or for work. Friendship introductions are only with people aged 13 to 18 within 2 years of your birthday, and may be paused by staff.</p>
+            <p class="field-desc" data-proto-id="signup-bday-hint">${birthdateDescription}</p>
             ${state.signupBirthdateErr ? `<p class="field-error" data-proto-id="signup-bday-error">${P.escapeHtml(state.signupBirthdateErr)}</p>` : ""}
           </div>
           <div class="stack-xs" data-lane-picker>

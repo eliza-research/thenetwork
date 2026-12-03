@@ -1,5 +1,7 @@
 import {
+  devLoopbackUrl,
   getCity,
+  resolveDevLoopbackUrl,
   type City,
   type ExternalRecDomain,
   type ExternalRecKind,
@@ -70,18 +72,7 @@ export const CURATED_STARTUP_ATS_BOARDS: readonly AtsBoardConfig[] = [
 ];
 
 function resolveLoopbackMockBase(env: Record<string, string | undefined>): string | null {
-  const raw = (env.MARKETING_MOCK_BASE_URL ?? env.MOCK_SERVICES_URL ?? "").trim().replace(/\/+$/, "");
-  if (!raw) return null;
-  try {
-    const parsed = new URL(raw);
-    const host = parsed.hostname.toLowerCase();
-    if (host === "127.0.0.1" || host === "localhost" || host === "::1") {
-      return raw;
-    }
-  } catch {
-    return null;
-  }
-  return null;
+  return devLoopbackUrl(env.MARKETING_MOCK_BASE_URL, env) ?? devLoopbackUrl(env.MOCK_SERVICES_URL, env) ?? null;
 }
 
 export function filterExcludedEmployers(
@@ -201,15 +192,21 @@ export class PublicAtsJobsProvider implements ExternalRecProvider {
     }
 
     const mockBase = resolveLoopbackMockBase(ctx.env);
-    const ghBase =
-      ctx.env.ATS_GREENHOUSE_BASE_URL?.trim().replace(/\/+$/, "") ||
-      (mockBase ? `${mockBase}/ats/greenhouse` : "https://boards-api.greenhouse.io");
-    const leverBase =
-      ctx.env.ATS_LEVER_BASE_URL?.trim().replace(/\/+$/, "") ||
-      (mockBase ? `${mockBase}/ats/lever` : "https://api.lever.co");
-    const ashbyBase =
-      ctx.env.ATS_ASHBY_BASE_URL?.trim().replace(/\/+$/, "") ||
-      (mockBase ? `${mockBase}/ats/ashby` : "https://api.ashbyhq.com");
+    const ghBase = resolveDevLoopbackUrl(
+      ctx.env.ATS_GREENHOUSE_BASE_URL,
+      mockBase ? `${mockBase}/ats/greenhouse` : "https://boards-api.greenhouse.io",
+      ctx.env,
+    );
+    const leverBase = resolveDevLoopbackUrl(
+      ctx.env.ATS_LEVER_BASE_URL,
+      mockBase ? `${mockBase}/ats/lever` : "https://api.lever.co",
+      ctx.env,
+    );
+    const ashbyBase = resolveDevLoopbackUrl(
+      ctx.env.ATS_ASHBY_BASE_URL,
+      mockBase ? `${mockBase}/ats/ashby` : "https://api.ashbyhq.com",
+      ctx.env,
+    );
 
     const fetchFn = ctx.fetchImpl ?? fetch;
     const candidates: RawExternalCandidate[] = [];
@@ -331,10 +328,9 @@ export class IndeedMcpJobsProvider implements ExternalRecProvider {
   };
 
   private resolveMcpUrl(env: Record<string, string | undefined>): string | null {
-    const explicit = env.INDEED_MCP_URL?.trim();
-    if (explicit) return explicit;
     const mockBase = resolveLoopbackMockBase(env);
-    return mockBase ? `${mockBase}/mcp/jobs` : null;
+    const fallback = mockBase ? `${mockBase}/mcp/jobs` : "";
+    return resolveDevLoopbackUrl(env.INDEED_MCP_URL, fallback, env) || null;
   }
 
   private hasAdzuna(env: Record<string, string | undefined>): boolean {
@@ -471,9 +467,11 @@ export class IndeedMcpJobsProvider implements ExternalRecProvider {
     }
     const citySpec = getCity(query.city);
     const mockBase = resolveLoopbackMockBase(ctx.env);
-    const baseUrl =
-      ctx.env.ADZUNA_API_BASE_URL?.trim().replace(/\/+$/, "") ||
-      (mockBase ? `${mockBase}/jobs/adzuna` : ADZUNA_DEFAULT_BASE_URL);
+    const baseUrl = resolveDevLoopbackUrl(
+      ctx.env.ADZUNA_API_BASE_URL,
+      mockBase ? `${mockBase}/jobs/adzuna` : ADZUNA_DEFAULT_BASE_URL,
+      ctx.env,
+    );
     const url = new URL(`${baseUrl}/v1/api/jobs/us/search/1`);
     url.searchParams.set("app_id", appId);
     url.searchParams.set("app_key", appKey);
@@ -595,9 +593,11 @@ export class HnHiringProvider implements ExternalRecProvider {
     const citySpec = getCity(query.city);
     const terms = [citySpec?.shortName ?? query.city, "hiring", buildKeywords(query)].filter(Boolean).join(" ");
     const mockBase = resolveLoopbackMockBase(ctx.env);
-    const baseUrl =
-      ctx.env.HN_ALGOLIA_BASE_URL?.trim() ||
-      (mockBase ? `${mockBase}/discovery/hn` : HN_ALGOLIA_SEARCH_URL);
+    const baseUrl = resolveDevLoopbackUrl(
+      ctx.env.HN_ALGOLIA_BASE_URL,
+      mockBase ? `${mockBase}/discovery/hn` : HN_ALGOLIA_SEARCH_URL,
+      ctx.env,
+    );
     const url = new URL(baseUrl);
     url.searchParams.set("tags", "comment");
     url.searchParams.set("query", terms);
@@ -686,8 +686,8 @@ export class TaskRabbitThumbtackGigProvider implements ExternalRecProvider {
     return Boolean(
       env.TASKRABBIT_API_TOKEN?.trim() ||
       env.THUMBTACK_API_TOKEN?.trim() ||
-      env.TASKRABBIT_API_BASE_URL?.trim() ||
-      env.THUMBTACK_API_BASE_URL?.trim() ||
+      devLoopbackUrl(env.TASKRABBIT_API_BASE_URL, env) ||
+      devLoopbackUrl(env.THUMBTACK_API_BASE_URL, env) ||
       resolveLoopbackMockBase(env),
     );
   }
@@ -709,12 +709,16 @@ export class TaskRabbitThumbtackGigProvider implements ExternalRecProvider {
     const mockBase = resolveLoopbackMockBase(ctx.env);
     const trToken = ctx.env.TASKRABBIT_API_TOKEN?.trim();
     const ttToken = ctx.env.THUMBTACK_API_TOKEN?.trim();
-    const trBase =
-      ctx.env.TASKRABBIT_API_BASE_URL?.trim().replace(/\/+$/, "") ||
-      (mockBase ? `${mockBase}/exchange/taskrabbit/v1` : trToken ? TASKRABBIT_DEFAULT_BASE_URL : null);
-    const ttBase =
-      ctx.env.THUMBTACK_API_BASE_URL?.trim().replace(/\/+$/, "") ||
-      (mockBase ? `${mockBase}/exchange/thumbtack/v1` : ttToken ? THUMBTACK_DEFAULT_BASE_URL : null);
+    const trBase = resolveDevLoopbackUrl(
+      ctx.env.TASKRABBIT_API_BASE_URL,
+      mockBase ? `${mockBase}/exchange/taskrabbit/v1` : trToken ? TASKRABBIT_DEFAULT_BASE_URL : "",
+      ctx.env,
+    ) || null;
+    const ttBase = resolveDevLoopbackUrl(
+      ctx.env.THUMBTACK_API_BASE_URL,
+      mockBase ? `${mockBase}/exchange/thumbtack/v1` : ttToken ? THUMBTACK_DEFAULT_BASE_URL : "",
+      ctx.env,
+    ) || null;
 
     if (!trBase && !ttBase) {
       return { ok: false, provider: this.id, candidates: [], status: 0, errorReason: "not_configured" };

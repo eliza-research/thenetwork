@@ -143,14 +143,14 @@ export class AdAdapterRegistry {
         return {
           campaignUrl: `${mockBase}/ads/reddit/api/v3/ad_accounts/${acct}/campaigns`,
           eventUrl: `${mockBase}/ads/reddit/api/v3/ad_accounts/${acct}/conversions_events`,
-          token: "mock-reddit-token",
+          token: "mock-reddit-ads-token",
           mockMode: true,
         };
       }
       return {
         campaignUrl: `${mockBase}/ads/x/12/accounts/${acct}/campaigns`,
         eventUrl: `${mockBase}/ads/x/12/accounts/${acct}/measurement/conversions`,
-        token: "mock-x-token",
+        token: "mock-x-ads-token",
         mockMode: true,
       };
     }
@@ -490,6 +490,7 @@ export class AdAdapterRegistry {
                       value_decimal: Number((input.valueCents / 100).toFixed(2)),
                       currency: "USD",
                     },
+                    ...(input.contactHash ? { user: { email: input.contactHash } } : {}),
                   },
                 ],
               }
@@ -499,9 +500,11 @@ export class AdAdapterRegistry {
                     {
                       conversion_time: new Date(this.clock.now()).toISOString(),
                       event_id: input.eventId,
+                      conversion_id: input.eventName,
                       event_name: input.eventName,
-                      value: Number((input.valueCents / 100).toFixed(2)),
+                      value: String((input.valueCents / 100).toFixed(2)),
                       currency: "USD",
+                      ...(input.contactHash ? { identifiers: [{ hashed_email: input.contactHash }] } : {}),
                     },
                   ],
                 }

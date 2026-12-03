@@ -29,19 +29,41 @@ export type PublicEventsFaultMode =
   | "invalid_utf8"
   | "conflicting_duplicate";
 
+export type MunicipalCity = "nyc" | "sf" | "la" | "chicago" | "miami";
+
+export interface MunicipalOpenDataRow {
+  guid?: string;
+  id?: string;
+  title: string;
+  description?: string;
+  location?: string;
+  parknames?: string;
+  venue?: string;
+  starttime: string;
+  endtime?: string;
+  categories?: string;
+  link?: string | { url: string };
+  [key: string]: unknown;
+}
+
 export interface PublicEventsTwinOptions {
   clock?: Clock;
   traffic?: TrafficRecorder;
   rows?: NycParkFeedRow[];
+  municipalRows?: Partial<Record<MunicipalCity, MunicipalOpenDataRow[]>>;
 }
 
 export interface PublicEventsTwin {
   readonly server: TwinServer;
   readonly feedUrl: string;
+  readonly municipalBaseUrl: string;
+  municipalFeedUrl(city: MunicipalCity): string;
   fault(rule: FaultRule): void;
   clearFaults(): void;
   setRows(rows: NycParkFeedRow[]): void;
   getRows(): readonly NycParkFeedRow[];
+  setMunicipalRows(city: MunicipalCity, rows: MunicipalOpenDataRow[]): void;
+  getMunicipalRows(city: MunicipalCity): readonly MunicipalOpenDataRow[];
   setFaultMode(mode: PublicEventsFaultMode): void;
   reset(): void;
   stop(): Promise<void>;
@@ -102,9 +124,180 @@ function makeDefaultRows(clock: Clock): NycParkFeedRow[] {
   ];
 }
 
+const SOCRATA_PATH_TO_CITY: Readonly<Record<string, MunicipalCity>> = {
+  "/resource/fudw-fenu.json": "nyc",
+  "/resource/pyih-qa8i.json": "sf",
+  "/resource/6rrh-rzua.json": "la",
+  "/resource/4ijn-s7e5.json": "chicago",
+  "/resource/miami-events.json": "miami",
+};
+
+function makeDefaultMunicipalRows(clock: Clock): Record<MunicipalCity, MunicipalOpenDataRow[]> {
+  const start = new Date(clock.now() + 2 * DAY).toISOString();
+  const end = new Date(clock.now() + 2 * DAY + 2 * HOUR).toISOString();
+  const start2 = new Date(clock.now() + 4 * DAY).toISOString();
+  const end2 = new Date(clock.now() + 4 * DAY + 2 * HOUR).toISOString();
+  return {
+    nyc: [
+      {
+        guid: "muni-nyc-1",
+        title: "Bryant Park Chess & Sketch Afternoon",
+        description: "Free outdoor community chess and sketching tables in Bryant Park.",
+        location: "Bryant Park Lawn",
+        starttime: start,
+        endtime: end,
+        categories: "Community|Arts & Culture",
+        link: "https://www.nycgovparks.org/events/bryant-park-chess",
+      },
+      {
+        guid: "muni-nyc-2",
+        title: "Central Park Birding Walk",
+        description: "Guided beginner bird watching walk along the Ramble.",
+        location: "Central Park Boathouse",
+        starttime: start2,
+        endtime: end2,
+        categories: "Nature|Walking",
+        link: "https://www.nycgovparks.org/events/central-park-birding",
+      },
+    ],
+    sf: [
+      {
+        guid: "muni-sf-1",
+        title: "Golden Gate Park Botanical Stroll",
+        description: "All-ages neighborhood botanical walk through Strybing Arboretum.",
+        location: "Golden Gate Park Conservatory",
+        starttime: start,
+        endtime: end,
+        categories: "Nature|Parks",
+        link: "https://data.sfgov.org/events/ggp-botanical-stroll",
+      },
+      {
+        guid: "muni-sf-2",
+        title: "Civic Center Public Library Book Swap",
+        description: "Community afternoon book exchange at San Francisco Main Library.",
+        location: "SF Main Library Plaza",
+        starttime: start2,
+        endtime: end2,
+        categories: "Books|Community",
+        link: "https://data.sfgov.org/events/main-library-book-swap",
+      },
+    ],
+    la: [
+      {
+        guid: "muni-la-1",
+        title: "Griffith Observatory Sunset Astronomy Talk",
+        description: "Free public stargazing and astronomy lecture on the west lawn.",
+        location: "Griffith Observatory Lawn",
+        starttime: start,
+        endtime: end,
+        categories: "Science|Outdoors",
+        link: "https://data.lacity.org/events/griffith-astronomy",
+      },
+      {
+        guid: "muni-la-2",
+        title: "Echo Park Lake Morning Paddle & Sketch",
+        description: "Community drawing circle and lakeside walk for all ages.",
+        location: "Echo Park Lake Boathouse",
+        starttime: start2,
+        endtime: end2,
+        categories: "Arts|Parks",
+        link: "https://data.lacity.org/events/echo-park-sketch",
+      },
+    ],
+    chicago: [
+      {
+        guid: "muni-chi-1",
+        title: "Millennium Park Acoustic Courtyard Concert",
+        description: "Free all-ages chamber ensemble performance at Pritzker Pavilion.",
+        location: "Millennium Park Pritzker Pavilion",
+        starttime: start,
+        endtime: end,
+        categories: "Music|Community",
+        link: "https://data.cityofchicago.org/events/millennium-park-concert",
+      },
+      {
+        guid: "muni-chi-2",
+        title: "Lincoln Park Conservatory Plant Tour",
+        description: "Guided afternoon tour of the fern room and orchid house.",
+        location: "Lincoln Park Conservatory",
+        starttime: start2,
+        endtime: end2,
+        categories: "Nature|Education",
+        link: "https://data.cityofchicago.org/events/lincoln-park-conservatory",
+      },
+    ],
+    miami: [
+      {
+        guid: "muni-mia-1",
+        title: "Bayfront Park Morning Yoga & Coffee Walk",
+        description: "Open-air community stretch and waterfront walk along Biscayne Bay.",
+        location: "Bayfront Park Amphitheater Lawn",
+        starttime: start,
+        endtime: end,
+        categories: "Fitness|Parks",
+        link: "https://www.miamidade.gov/events/bayfront-morning-walk",
+      },
+      {
+        guid: "muni-mia-2",
+        title: "Vizcaya Village Farmers Market & Crafts",
+        description: "All-ages Sunday market with local crafts and historic garden stroll.",
+        location: "Vizcaya Village Plaza",
+        starttime: start2,
+        endtime: end2,
+        categories: "Community|Culture",
+        link: "https://www.miamidade.gov/events/vizcaya-village-market",
+      },
+    ],
+  };
+}
+
+function applySocrataParams(rows: Array<Record<string, unknown>>, url: URL): Array<Record<string, unknown>> {
+  let outRows = rows.map((r) => structuredClone(r));
+  const orderParam = url.searchParams.get("$order")?.trim();
+  if (orderParam) {
+    const [field, dir] = orderParam.split(/\s+/);
+    const desc = dir?.toUpperCase() === "DESC";
+    if (field) {
+      outRows.sort((a, b) => {
+        const av = String(a[field] ?? "");
+        const bv = String(b[field] ?? "");
+        const cmp = av < bv ? -1 : av > bv ? 1 : 0;
+        return desc ? -cmp : cmp;
+      });
+    }
+  }
+  const limitParam = url.searchParams.get("$limit");
+  if (limitParam !== null) {
+    const limit = Number(limitParam);
+    if (Number.isFinite(limit) && limit >= 0) {
+      outRows = outRows.slice(0, Math.floor(limit));
+    }
+  }
+  const selectParam = url.searchParams.get("$select")?.trim();
+  if (!selectParam) return outRows;
+  const fields = selectParam.split(",").map((f) => f.trim()).filter(Boolean);
+  return outRows.map((row) => {
+    const item: Record<string, unknown> = {};
+    for (const f of fields) {
+      if (Object.hasOwn(row, f)) item[f] = row[f];
+    }
+    return item;
+  });
+}
+
 export async function createPublicEventsTwin(opts: PublicEventsTwinOptions = {}): Promise<PublicEventsTwin> {
   const clock = opts.clock ?? new SimClock();
   let rows: NycParkFeedRow[] = opts.rows ? structuredClone(opts.rows) : makeDefaultRows(clock);
+  const initMunicipal = (): Record<MunicipalCity, MunicipalOpenDataRow[]> => {
+    const base = makeDefaultMunicipalRows(clock);
+    if (opts.municipalRows) {
+      for (const city of ["nyc", "sf", "la", "chicago", "miami"] as const) {
+        if (opts.municipalRows[city]) base[city] = structuredClone(opts.municipalRows[city]!);
+      }
+    }
+    return base;
+  };
+  let municipalRows = initMunicipal();
   let faultMode: PublicEventsFaultMode = "none";
 
   const server = await createTwinServer({
@@ -112,7 +305,18 @@ export async function createPublicEventsTwin(opts: PublicEventsTwinOptions = {})
     clock,
     traffic: opts.traffic,
     handler: async ({ req, url }) => {
-      if (req.method !== "GET" || url.pathname !== "/resource/w3wp-dpdi.json") {
+      if (req.method !== "GET") {
+        return jsonResponse({ error: `Unknown path ${url.pathname}` }, 404);
+      }
+
+      const muniMatch = /^\/municipal\/(nyc|sf|la|chicago|miami)\.json$/.exec(url.pathname);
+      const socrataCity = SOCRATA_PATH_TO_CITY[url.pathname];
+      const muniCity = (muniMatch?.[1] as MunicipalCity | undefined) ?? socrataCity;
+      if (muniCity) {
+        return jsonResponse(applySocrataParams(municipalRows[muniCity], url), 200);
+      }
+
+      if (url.pathname !== "/resource/w3wp-dpdi.json") {
         return jsonResponse({ error: `Unknown path ${url.pathname}` }, 404);
       }
 
@@ -139,53 +343,14 @@ export async function createPublicEventsTwin(opts: PublicEventsTwinOptions = {})
         });
       }
 
-      let outRows: NycParkFeedRow[] = rows.map((r) => structuredClone(r));
+      const outRows: Array<Record<string, unknown>> = rows.map((r) => structuredClone(r));
       if (faultMode === "conflicting_duplicate" && outRows.length > 0) {
         const dup = structuredClone(outRows[0]!);
-        dup.title = `${dup.title} (Conflicting Duplicate)`;
+        dup.title = `${String(dup.title)} (Conflicting Duplicate)`;
         outRows.push(dup);
       }
 
-      // Apply Socrata $order
-      const orderParam = url.searchParams.get("$order")?.trim();
-      if (orderParam) {
-        const [field, dir] = orderParam.split(/\s+/);
-        const desc = dir?.toUpperCase() === "DESC";
-        if (field) {
-          outRows.sort((a, b) => {
-            const av = String(a[field] ?? "");
-            const bv = String(b[field] ?? "");
-            const cmp = av < bv ? -1 : av > bv ? 1 : 0;
-            return desc ? -cmp : cmp;
-          });
-        }
-      }
-
-      // Apply Socrata $limit
-      const limitParam = url.searchParams.get("$limit");
-      if (limitParam !== null) {
-        const limit = Number(limitParam);
-        if (Number.isFinite(limit) && limit >= 0) {
-          outRows = outRows.slice(0, Math.floor(limit));
-        }
-      }
-
-      // Apply Socrata $select
-      const selectParam = url.searchParams.get("$select")?.trim();
-      const projected = selectParam
-        ? outRows.map((row) => {
-            const fields = selectParam
-              .split(",")
-              .map((f) => f.trim())
-              .filter(Boolean);
-            const item: Record<string, unknown> = {};
-            for (const f of fields) {
-              if (Object.hasOwn(row, f)) item[f] = row[f];
-            }
-            return item;
-          })
-        : outRows;
-
+      const projected = applySocrataParams(outRows, url);
       const headers: Record<string, string> = {};
       if (faultMode === "content_range") {
         headers["content-range"] = `items 0-${Math.max(0, projected.length - 1)}/1000`;
@@ -198,12 +363,18 @@ export async function createPublicEventsTwin(opts: PublicEventsTwinOptions = {})
   return {
     server,
     feedUrl: `${server.origin}/resource/w3wp-dpdi.json`,
+    municipalBaseUrl: `${server.origin}/municipal`,
+    municipalFeedUrl: (city) => `${server.origin}/municipal/${city}.json`,
     fault: (rule) => server.fault(rule),
     clearFaults: () => server.clearFaults(),
     setRows(next) {
       rows = structuredClone(next);
     },
     getRows: () => structuredClone(rows),
+    setMunicipalRows(city, next) {
+      municipalRows[city] = structuredClone(next);
+    },
+    getMunicipalRows: (city) => structuredClone(municipalRows[city]),
     setFaultMode(mode) {
       faultMode = mode;
     },
@@ -211,6 +382,7 @@ export async function createPublicEventsTwin(opts: PublicEventsTwinOptions = {})
       server.clearFaults();
       server.clearTraffic();
       rows = opts.rows ? structuredClone(opts.rows) : makeDefaultRows(clock);
+      municipalRows = initMunicipal();
       faultMode = "none";
     },
     stop: () => server.stop(),

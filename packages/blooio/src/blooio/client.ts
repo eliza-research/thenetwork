@@ -261,6 +261,7 @@ export class BlooioClient {
         method,
         headers: this.#headers(body ? { "Content-Type": "application/json" } : {}),
         body: body ? JSON.stringify(body) : undefined,
+        redirect: "error",
         signal: AbortSignal.timeout(this.timeoutMs),
       });
     } catch { /* ignored by design */ }

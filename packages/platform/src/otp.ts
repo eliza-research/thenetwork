@@ -68,6 +68,7 @@ export class TwilioVerifyProvider implements OtpProvider {
   private async post(path: string, form: Record<string, string>) {
     const res = await this.fetchFn(`${this.baseUrl}/v2/Services/${encodeURIComponent(this.service)}/${path}`, {
       method: "POST",
+      redirect: "error",
       headers: { authorization: this.auth, "content-type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams(form).toString(),
       signal: AbortSignal.timeout(this.timeoutMs),

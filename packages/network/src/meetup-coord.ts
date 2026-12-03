@@ -47,8 +47,8 @@ export function deferredNoShowPingKey(meetup: MeetupCoordRecord, memberId: Membe
     || !meetup.arrivedIds.length || !meetup.confirmed.includes(memberId) || meetup.checkedInIds.includes(memberId)
     || evaluateMeetupPhase(nowMs, meetup.startMs, meetup.met) !== "active_arrival") return undefined;
   const arrivedAt = meetup.firstArrivedAtMs ?? meetup.startMs;
-  if (evaluateNoShow(nowMs, arrivedAt, true, false, false, false) !== "ping_late") return undefined;
-  if (evaluateNoShow(nowMs, arrivedAt, true, false, true, false) === "notify_waiting") return undefined;
+  if (evaluateNoShow(nowMs, arrivedAt, true, false, false, false) !== "ping_late"
+    || evaluateNoShow(nowMs, arrivedAt, true, false, true, false) !== "none") return undefined;
   return `${noShowPingDeliveryKey(meetup.meetupId, memberId, revision)}:quiet:${encodeURIComponent(meetup.activeVenueId)}:${arrivedAt}`;
 }
 

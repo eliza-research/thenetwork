@@ -1407,13 +1407,14 @@ const SMS_VOICE_DEF: AdapterDefinition<SmsVoiceInput> = {
       );
     }
 
+    const blooioKey = env["BLOOIO_API_KEY"]?.trim() || (resolveMockBaseUrl(env) ? "mock-blooio-key" : "");
     if (provider.endpoint.includes("/v1/api/send-message")) {
       const res = await requestJson(
         fetchFn,
         "POST",
         provider.endpoint,
         {
-          authorization: `Bearer ${env["BLOOIO_API_KEY"]?.trim() || "mock-blooio-key"}`,
+          authorization: `Bearer ${blooioKey}`,
           "idempotency-key": idempotencyKey,
         },
         {
@@ -1433,7 +1434,7 @@ const SMS_VOICE_DEF: AdapterDefinition<SmsVoiceInput> = {
 
     const v4Base = provider.endpoint.replace(/\/messages\/?$/, "");
     const client = new BlooioClient({
-      apiKey: env["BLOOIO_API_KEY"]?.trim() || "mock-blooio-key",
+      apiKey: blooioKey,
       baseUrl: v4Base,
       fetch: (u, init) => fetchFn(u, init),
       timeoutMs: DEFAULT_HTTP_TIMEOUT_MS,
