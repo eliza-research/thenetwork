@@ -218,6 +218,9 @@ export function markManualCase(
   if (def.probeKey === "chatgpt_connector_checklist" && outcome === "pass" && !notes.trim()) {
     throw new Error("LT-MCP-06 requires evidence notes for the revised ChatGPT connector checklist.");
   }
+  if (def.probeKey === "relay_clef_qualification" && outcome === "pass") {
+    throw new Error("LT-CORE-09 requires the dedicated relay qualification. Run the case to record its six provider receipts.");
+  }
   const status: CaseStatus = outcome === "pass" ? "manual_passed" : "failed";
   return recordCaseResult(
     state,
@@ -246,6 +249,10 @@ export function effectiveCheckpointStatus(checkpoint: CaseCheckpoint | undefined
     (checkpoint.status === "passed" || (checkpoint.status === "manual_passed" &&
       (checkpoint.probeKey !== "chatgpt_connector_checklist" || !checkpoint.manualNotes?.trim())))) {
     return "manual_pending";
+  }
+  if (checkpoint?.id === "LT-CORE-09" && (checkpoint.status === "manual_passed" ||
+    (checkpoint.status === "passed" && (checkpoint.probeKey !== "relay_clef_qualification" || checkpoint.memoizedFromCaseId)))) {
+    return "pending";
   }
   return checkpoint?.status;
 }
