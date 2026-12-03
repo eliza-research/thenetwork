@@ -94,6 +94,8 @@
 {"kind": "lookingFor", "text": "I don't hire, I'm looking for friends", "reading": {"friends": "MentionWanted", "dating": "MentionAbsent", "work": "MentionRefused", "everything": false}, "decision": {"apps": ["friends"]}}
 {"kind": "lookingFor", "text": "I don't just want friends, I also want dating", "reading": {"friends": "MentionWanted", "dating": "MentionWanted", "work": "MentionAbsent", "everything": false}, "decision": {"apps": ["friends", "slop"]}}
 {"kind": "lookingFor", "text": "I don't mind dating", "reading": {"friends": "MentionAbsent", "dating": "MentionWanted", "work": "MentionAbsent", "everything": false}, "decision": {"apps": ["slop"]}}
+{"kind": "lookingFor", "text": "I don't have friends here", "reading": {"friends": "MentionWanted", "dating": "MentionAbsent", "work": "MentionAbsent", "everything": false}, "decision": {"apps": ["friends"]}}
+{"kind": "lookingFor", "text": "I don't have a job", "reading": {"friends": "MentionAbsent", "dating": "MentionAbsent", "work": "MentionWanted", "everything": false}, "decision": {"apps": ["peon"]}}
 {"kind": "lookingFor", "text": "no romance or work stuff, just friends", "reading": {"friends": "MentionWanted", "dating": "MentionRefused", "work": "MentionRefused", "everything": false}, "decision": {"apps": ["friends"]}}
 {"kind": "lookingFor", "text": "not into dating right now, maybe work", "reading": {"friends": "MentionAbsent", "dating": "MentionRefused", "work": "MentionWanted", "everything": false}, "decision": {"apps": ["peon"]}}
 {"kind": "lookingFor", "text": "anything except work", "reading": {"friends": "MentionAbsent", "dating": "MentionAbsent", "work": "MentionRefused", "everything": true}, "decision": {"apps": ["friends", "slop"]}}
