@@ -6,7 +6,7 @@ export const MARKETING_OBJECTION_TEST_NAME = "LT-MKT-03 fences each objection an
 export const MARKETING_OBJECTION_OUTPUT = "LIVE_TEST_MARKETING_OBJECTION_WIRE_FILE";
 export const MARKETING_OBJECTION_FIXTURE_REQUESTS = 8;
 
-export const MARKETING_OBJECTION_LIVE_EVIDENCE = "https://github.com/lalalune/thenetwork-1/blob/0a4f4d3a768786da78e03a6f7db82c60cb0e7b4e/docs/results/2026-11-30-marketing-objection-handoff.md#live-surplus-run";
+export const MARKETING_OBJECTION_LIVE_EVIDENCE = "docs/results/2026-11-30-marketing-objection-handoff.md#live-surplus-run";
 const reviewedEvidence = new Map([
   [MARKETING_OBJECTION_LIVE_EVIDENCE, "1f96d077f0a8f42a4303af0a43d3d3e2cdff22100510dc2ddb8df338c615687a"],
 ]);

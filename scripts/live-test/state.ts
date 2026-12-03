@@ -124,16 +124,20 @@ export function saveState(statePath: string, state: StateFile, now: Date = new D
   atomicWriteFileSync(statePath, `${JSON.stringify(state, null, 2)}\n`);
 }
 
+const RUN_SCOPED_LOG_CASE_IDS = new Set<string>([
+  MARKETING_PERSONA_CASE_ID,
+  MARKETING_DISCOVERY_CASE,
+  MARKETING_OBJECTION_CASE_ID,
+  SIGNED_VENUE_CASE_ID,
+  BACKEND_HEALTH_CASE_ID,
+  MATCHMAKER_ROUTING_CASE_ID,
+  PROXY_ROTATION_CASE_ID,
+  PUBLIC_PARKS_CASE_ID,
+  ...MARKETING_PLAYBOOK_INTAKE_TESTS.keys(),
+]);
+
 export function caseLogRunId(caseId: string, runId: string): string | undefined {
-  return caseId === MARKETING_PERSONA_CASE_ID
-    || caseId === MARKETING_DISCOVERY_CASE
-    || caseId === MARKETING_OBJECTION_CASE_ID
-    || caseId === SIGNED_VENUE_CASE_ID
-    || caseId === BACKEND_HEALTH_CASE_ID
-    || caseId === MATCHMAKER_ROUTING_CASE_ID
-    || caseId === PROXY_ROTATION_CASE_ID
-    || caseId === PUBLIC_PARKS_CASE_ID
-    || MARKETING_PLAYBOOK_INTAKE_TESTS.has(caseId) ? runId : undefined;
+  return RUN_SCOPED_LOG_CASE_IDS.has(caseId) ? runId : undefined;
 }
 
 export function caseLogPath(logDir: string, caseId: string, runId?: string): string {
@@ -806,9 +810,12 @@ export function effectiveCheckpointStatus(checkpoint: CaseCheckpoint | undefined
     !signedVenueIsQualified(checkpoint)) {
     return "pending";
   }
-  if (checkpoint?.id === MARKETING_OBJECTION_CASE_ID && (checkpoint.status === "passed" ||
-      (checkpoint.status === "manual_passed" && !verifiesMarketingObjectionEvidence(checkpoint, checkpoint.manualNotes ?? "")))) {
-    return "pending";
+  if (checkpoint?.id === MARKETING_OBJECTION_CASE_ID) {
+    if (checkpoint.status === "passed") return "pending";
+    if (checkpoint.status === "manual_pending" && !marketingObjectionWireReceipt(checkpoint)) return "pending";
+    if (checkpoint.status === "manual_passed" && !verifiesMarketingObjectionEvidence(checkpoint, checkpoint.manualNotes ?? "")) {
+      return "pending";
+    }
   }
   if (checkpoint?.id === MARKETING_CACHE_CASE_ID &&
     (checkpoint.status === "passed" || checkpoint.status === "manual_passed") &&

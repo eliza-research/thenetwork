@@ -4316,6 +4316,9 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
       { configured: "https://slop.date", expected: defaultOrigin },
       { configured: "https://peon.biz", expected: defaultOrigin },
       { configured: "https://friends.help", expected: defaultOrigin },
+      { configured: "https://ntwrk.party..", expected: defaultOrigin },
+      { configured: "https://go.slop.date", expected: defaultOrigin },
+      { configured: "https://go.peon.biz.", expected: defaultOrigin },
       { configured: `${dedicatedOrigin}/forms/`, expected: `${dedicatedOrigin}/forms` },
     ];
     for (const { configured, expected } of cases) {

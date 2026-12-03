@@ -500,9 +500,19 @@ describe("LT-MKT-03 Marketing objection qualification", () => {
     const otherRun = writeCaseLog(dir, readCaseLog(logFile)!, "another-run");
     writeFileSync(logFile, "{");
     expect(effectiveCheckpointStatus(state.cases[id])).toBe("pending");
+    expect(effectiveCheckpointStatus({ ...state.cases[id]!, status: "manual_pending" })).toBe("pending");
     resetStateCases(state, id, dir);
     expect(existsSync(logFile)).toBe(false);
     expect(existsSync(otherRun)).toBe(true);
+  });
+
+  it("requires reachable loopback PostgreSQL in preflight", async () => {
+    const def = getCaseById(MARKETING_OBJECTION_CASE_ID)!;
+    const env = { NETWORK_DATABASE_URL: "postgres://db.example.invalid/example" };
+    const blocked = await runPreflight([def], { env, postgresReachableOverride: false });
+    expect(blocked.cases[0]).toMatchObject({ classification: "blocked", reasons: [expect.stringContaining("127.0.0.1")] });
+    const invalid = await runPreflight([def], { env: { ...env, OBSERVATORY_PG_PORT: "54329" }, skipNetworkChecks: true });
+    expect(invalid.cases[0]).toMatchObject({ classification: "blocked", reasons: [expect.stringContaining("54329")] });
   });
 });
 

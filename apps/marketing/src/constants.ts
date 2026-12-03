@@ -165,8 +165,9 @@ export function resolveMarketingOpsBaseUrl(
   const configured = env.MARKETING_OPS_BASE_URL?.trim();
   if (configured && /^https:\/\//i.test(configured)) {
     const url = URL.parse(configured);
-    const hostname = url?.hostname.replace(/^www\./, "").replace(/\.$/, "");
-    if (hostname && !Object.values(BRAND_DOMAINS).some(domain => domain === hostname)) {
+    const hostname = url?.hostname.replace(/^www\./, "").replace(/\.+$/, "");
+    const blockedHosts = [...Object.values(BRAND_DOMAINS), ...Object.values(BRAND_SHORT_DOMAINS)];
+    if (hostname && !blockedHosts.includes(hostname)) {
       return configured.replace(/\/+$/, "");
     }
   }

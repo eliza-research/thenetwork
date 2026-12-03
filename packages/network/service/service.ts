@@ -6344,8 +6344,12 @@ export class NetworkService implements RuntimeHost {
       this.audit.close(force),
       this.sql.end(force ? { timeout: 0 } : undefined),
     ]);
-    const failed = closed.find(result => result.status === "rejected");
-    if (failed) throw failed.reason;
+    const failed = closed.filter((result): result is PromiseRejectedResult => result.status === "rejected");
+    if (failed.length === 1) throw failed[0]!.reason;
+    if (failed.length > 1) {
+      const summary = failed.map(f => (f.reason instanceof Error ? f.reason.message : String(f.reason))).join("; ");
+      throw new AggregateError(failed.map(f => f.reason), summary);
+    }
   }
 }
 

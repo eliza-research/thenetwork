@@ -92,6 +92,9 @@ export interface ProbeContext {
   signedVenueLiveReceipt?: SignedVenueLiveReceipt;
 }
 
+const escapeTestName = (title: string): string => title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const resolveRepoFile = (cwd: string, file: string): string => resolve(realpathSync(cwd), file);
+
 export interface ProbeResult {
   status: CaseStatus;
   summary: string;
@@ -208,7 +211,7 @@ async function signedVenueRerankProbe(ctx: ProbeContext): Promise<ProbeResult> {
     const local = runSubprocess(process.execPath, [
       "node_modules/vitest/vitest.mjs", "run", "--configLoader", "runner", "--no-cache", "--project", "integration",
       "--maxWorkers=1", "--reporter=json", "--outputFile", reportPath,
-      "--testNamePattern", SIGNED_VENUE_LIMIT_TEST + "$", SIGNED_VENUE_LIMIT_FILE,
+      "--testNamePattern", `${escapeTestName(SIGNED_VENUE_LIMIT_TEST)}$`, SIGNED_VENUE_LIMIT_FILE,
     ], ctx.cwd, {
       PATH: ctx.env.PATH, HOME: ctx.env.HOME, USER: ctx.env.USER, TMPDIR: ctx.env.TMPDIR,
       OBSERVATORY_PG_PORT: String(port), REQUIRE_PG: "1", LIVE_TEST_EXISTING_POSTGRES_ONLY: "1",
@@ -216,7 +219,7 @@ async function signedVenueRerankProbe(ctx: ProbeContext): Promise<ProbeResult> {
     const report = local.exitCode === 0 && existsSync(reportPath)
       ? tryReadVitestResults(readFileSync(reportPath, "utf8")) : Option.none();
     const assertions = Option.getOrUndefined(report)?.testResults
-      .find(result => result.name === resolve(ctx.cwd, SIGNED_VENUE_LIMIT_FILE))?.assertionResults;
+      .find(result => result.name === resolveRepoFile(ctx.cwd, SIGNED_VENUE_LIMIT_FILE))?.assertionResults;
     if (!assertions?.some(test => test.title === SIGNED_VENUE_LIMIT_TEST && test.status === "passed")) {
       return {
         status: "failed",
@@ -1474,7 +1477,7 @@ const marketingDiscoveryAcceptance: ProbeHandler = async ctx => {
     const proc = runSubprocess(process.execPath, [
       "node_modules/vitest/vitest.mjs", "run", "--configLoader", "runner", "--no-cache",
       "--project", "integration", "--maxWorkers=1", "--reporter=json", "--outputFile", reportPath,
-      "--testNamePattern", `(?:${MARKETING_DISCOVERY_TESTS.join("|")})$`, testFile,
+      "--testNamePattern", `(?:${MARKETING_DISCOVERY_TESTS.map(escapeTestName).join("|")})$`, testFile,
     ], ctx.cwd, {
       PATH: ctx.env.PATH,
       HOME: ctx.env.HOME,
@@ -1483,10 +1486,11 @@ const marketingDiscoveryAcceptance: ProbeHandler = async ctx => {
       OBSERVATORY_PG_PORT: String(port),
       MARKETING_TEST_USE_EXISTING_PG: "1",
       LIVE_TEST_EXISTING_POSTGRES_ONLY: "1",
+      REQUIRE_PG: "1",
     });
     const report = existsSync(reportPath) ? decodeVitestReport(readFileSync(reportPath, "utf8")) : Option.none();
     const reportFile = Option.isSome(report)
-      ? report.value.testResults.find(result => result.name === resolve(realpathSync(ctx.cwd), testFile))
+      ? report.value.testResults.find(result => result.name === resolveRepoFile(ctx.cwd, testFile))
       : undefined;
     const verifiedTests = MARKETING_DISCOVERY_TESTS.filter(title =>
       reportFile?.assertionResults.some(result => result.title === title && result.status === "passed"),
@@ -1521,7 +1525,7 @@ const marketingObjectionAcceptance: ProbeHandler = async ctx => {
     const proc = runSubprocess(process.execPath, [
       "node_modules/vitest/vitest.mjs", "run", "--configLoader", "runner", "--no-cache",
       "--project", "integration", "--maxWorkers=1", "--reporter=json", "--outputFile", reportPath,
-      "--testNamePattern", `${MARKETING_OBJECTION_TEST_NAME}$`, testFile,
+      "--testNamePattern", `${escapeTestName(MARKETING_OBJECTION_TEST_NAME)}$`, testFile,
     ], ctx.cwd, {
       PATH: ctx.env.PATH,
       HOME: ctx.env.HOME,
@@ -1535,7 +1539,7 @@ const marketingObjectionAcceptance: ProbeHandler = async ctx => {
     });
     const report = existsSync(reportPath) ? decodeVitestReport(readFileSync(reportPath, "utf8")) : Option.none();
     const test = Option.isSome(report)
-      ? report.value.testResults.find(file => file.name === join(realpathSync(ctx.cwd), testFile))
+      ? report.value.testResults.find(file => file.name === resolveRepoFile(ctx.cwd, testFile))
       : undefined;
     const digest = existsSync(wirePath) ? readFileSync(wirePath, "utf8") : "";
     const passed = proc.exitCode === 0 && /^[a-f0-9]{64}$/.test(digest) &&
@@ -1578,7 +1582,7 @@ const marketingCacheAcceptance: ProbeHandler = async ctx => {
     const proc = runSubprocess(process.execPath, [
       "node_modules/vitest/vitest.mjs", "run", "--configLoader", "runner", "--no-cache",
       "--project", "integration", "--maxWorkers=1", "--reporter=json", "--outputFile", reportPath,
-      "--testNamePattern", `${MARKETING_CACHE_TEST_NAME}$`, testFile,
+      "--testNamePattern", `${escapeTestName(MARKETING_CACHE_TEST_NAME)}$`, testFile,
     ], ctx.cwd, {
       PATH: ctx.env.PATH,
       HOME: ctx.env.HOME,
@@ -1594,7 +1598,7 @@ const marketingCacheAcceptance: ProbeHandler = async ctx => {
     });
     const reports = proc.exitCode === 0 && existsSync(reportPath)
       ? readMarketingCacheTestReport(readFileSync(reportPath, "utf8")).testResults : [];
-    const assertions = reports.find(report => report.name === resolve(ctx.cwd, testFile))?.assertionResults;
+    const assertions = reports.find(report => report.name === resolveRepoFile(ctx.cwd, testFile))?.assertionResults;
     const passed = assertions?.some(test => test.title === MARKETING_CACHE_TEST_NAME && test.status === "passed");
     const attempts = surplusKey && existsSync(receiptPath)
       ? readMarketingCacheAttempts(readFileSync(receiptPath, "utf8")) : [];
@@ -1663,7 +1667,7 @@ const venueCatalogAudit: ProbeHandler = async ctx => {
     });
     const report = existsSync(reportPath) ? decodeVitestReport(readFileSync(reportPath, "utf8")) : Option.none();
     const test = Option.isSome(report)
-      ? report.value.testResults.find(result => result.name === resolve(ctx.cwd, testFile))
+      ? report.value.testResults.find(result => result.name === resolveRepoFile(ctx.cwd, testFile))
       : undefined;
     const passedTests = test?.assertionResults.filter(assertion => assertion.status === "passed").map(assertion => assertion.title) ?? [];
     const passed = proc.exitCode === 0 && passedTests.length === VENUE_AUDIT_TESTS.length &&
@@ -1854,7 +1858,7 @@ const accountErasureAcceptance: ProbeHandler = async ctx => {
     const reports = proc.exitCode === 0 && existsSync(reportPath)
       ? readVitestResults(readFileSync(reportPath, "utf8")).testResults : [];
     const verifiedTests = files.flatMap(([file, tests]) => {
-      const assertions = reports.find(report => report.name === resolve(ctx.cwd, file))?.assertionResults;
+      const assertions = reports.find(report => report.name === resolveRepoFile(ctx.cwd, file))?.assertionResults;
       return tests.filter(title => assertions?.some(test => test.title === title && test.status === "passed"));
     });
     const passed = verifiedTests.length === titles.length;
@@ -1888,11 +1892,12 @@ const marketingLockdownAcceptance: ProbeHandler = async ctx => {
       "--testNamePattern", pattern, MARKETING_LOCKDOWN_TEST_FILE,
     ], ctx.cwd, {
       PATH: ctx.env.PATH, HOME: ctx.env.HOME, USER: ctx.env.USER, TMPDIR: ctx.env.TMPDIR,
-      OBSERVATORY_PG_PORT: String(port), MARKETING_TEST_USE_EXISTING_PG: "1", REQUIRE_PG: "1",
+      OBSERVATORY_PG_PORT: String(port), MARKETING_TEST_USE_EXISTING_PG: "1",
+      LIVE_TEST_EXISTING_POSTGRES_ONLY: "1", REQUIRE_PG: "1",
     }, 600_000);
     const reports = existsSync(reportPath)
       ? readVitestResults(readFileSync(reportPath, "utf8")).testResults : [];
-    const assertions = reports.find(report => report.name === resolve(ctx.cwd, MARKETING_LOCKDOWN_TEST_FILE))?.assertionResults;
+    const assertions = reports.find(report => report.name === resolveRepoFile(ctx.cwd, MARKETING_LOCKDOWN_TEST_FILE))?.assertionResults;
     const verifiedTests = MARKETING_LOCKDOWN_TESTS.filter(title =>
       assertions?.some(result => result.title === title && result.status === "passed"));
     const passed = proc.exitCode === 0 && verifiedTests.length === MARKETING_LOCKDOWN_TESTS.length;
@@ -1969,7 +1974,7 @@ const backendHealthAcceptance: ProbeHandler = async ctx => {
     }, 600_000);
     const reports = existsSync(reportPath) ? readVitestResults(readFileSync(reportPath, "utf8")).testResults : [];
     const verifiedTests = files.flatMap(([file, tests]) => {
-      const assertions = reports.find(report => report.name === resolve(ctx.cwd, file))?.assertionResults;
+      const assertions = reports.find(report => report.name === resolveRepoFile(ctx.cwd, file))?.assertionResults;
       return tests.filter(title => assertions?.some(test => test.title === title && test.status === "passed"));
     });
     const passed = proc.exitCode === 0 && verifiedTests.length === titles.length;
@@ -2036,7 +2041,7 @@ const proxyRotationAcceptance: ProbeHandler = async ctx => {
     const proc = runSubprocess(process.execPath, [
       "node_modules/vitest/vitest.mjs", "run", "--configLoader", "runner", "--no-cache",
       "--project", "integration", "--maxWorkers=1", "--reporter=json", "--outputFile", reportPath,
-      "--testNamePattern", PROXY_ROTATION_TEST, PROXY_ROTATION_TEST_FILE,
+      "--testNamePattern", `${escapeTestName(PROXY_ROTATION_TEST)}$`, PROXY_ROTATION_TEST_FILE,
     ], ctx.cwd, { PATH: ctx.env.PATH, HOME: ctx.env.HOME, USER: ctx.env.USER, TMPDIR: ctx.env.TMPDIR }, 600_000);
     const reports = existsSync(reportPath) ? readVitestResults(readFileSync(reportPath, "utf8")).testResults : [];
     const reportFile = resolve(realpathSync(ctx.cwd), PROXY_ROTATION_TEST_FILE);
@@ -2067,7 +2072,7 @@ const matchmakerRoutingAcceptance: ProbeHandler = async ctx => {
     const reportPath = join(dir, "results.json");
     const proc = runSubprocess(process.execPath, [
       "node_modules/vitest/vitest.mjs", "run", "--configLoader", "runner", "--no-cache", "--project", "integration", "--maxWorkers=1",
-      "--reporter=json", `--outputFile=${reportPath}`, "--testNamePattern", `${MATCHMAKER_ROUTING_TEST}$`, MATCHMAKER_ROUTING_TEST_FILE,
+      "--reporter=json", `--outputFile=${reportPath}`, "--testNamePattern", `${escapeTestName(MATCHMAKER_ROUTING_TEST)}$`, MATCHMAKER_ROUTING_TEST_FILE,
     ], ctx.cwd, {
       PATH: ctx.env.PATH, HOME: ctx.env.HOME, USER: ctx.env.USER, TMPDIR: ctx.env.TMPDIR,
       OBSERVATORY_PG_PORT: String(port), OBSERVATORY_TEST_REQUIRE_RUNNING_PG: "1",
@@ -2075,7 +2080,7 @@ const matchmakerRoutingAcceptance: ProbeHandler = async ctx => {
     }, 600_000);
     const reports = proc.exitCode === 0 && existsSync(reportPath)
       ? readVitestResults(readFileSync(reportPath, "utf8")).testResults : [];
-    const assertions = reports.find(report => report.name === resolve(ctx.cwd, MATCHMAKER_ROUTING_TEST_FILE))?.assertionResults;
+    const assertions = reports.find(report => report.name === resolveRepoFile(ctx.cwd, MATCHMAKER_ROUTING_TEST_FILE))?.assertionResults;
     const passed = assertions?.some(test => test.title === MATCHMAKER_ROUTING_TEST && test.status === "passed") ?? false;
     return {
       status: passed ? "manual_pending" : "failed",
@@ -2197,7 +2202,7 @@ async function observatoryAcceptance(
     const reports = proc.exitCode === 0 && existsSync(reportPath)
       ? readVitestResults(readFileSync(reportPath, "utf8")).testResults : [];
     const unverifiedTests = files.flatMap(([file, tests]) => {
-      const assertions = reports.find(report => report.name === resolve(ctx.cwd, file))?.assertionResults;
+      const assertions = reports.find(report => report.name === resolveRepoFile(ctx.cwd, file))?.assertionResults;
       return tests.filter(title => !assertions?.some(test => test.title === title && test.status === "passed"));
     });
     const passed = unverifiedTests.length === 0;
@@ -2403,7 +2408,7 @@ const friendsSignedPlanProbe: ProbeHandler = async ctx => {
     }, 600_000);
     const reports = proc.exitCode === 0 && existsSync(reportPath)
       ? readVitestResults(readFileSync(reportPath, "utf8")).testResults : [];
-    const assertions = reports.find(report => report.name === resolve(ctx.cwd, FRIENDS_SIGNED_PLAN_TEST))?.assertionResults;
+    const assertions = reports.find(report => report.name === resolveRepoFile(ctx.cwd, FRIENDS_SIGNED_PLAN_TEST))?.assertionResults;
     const verifiedTests = FRIENDS_SIGNED_PLAN_TITLES.filter(title => assertions?.some(test => test.title === title && test.status === "passed"));
     const passed = verifiedTests.length === FRIENDS_SIGNED_PLAN_TITLES.length;
     const reviewPromptSha256 = friendsPlanReviewPromptSha256();
