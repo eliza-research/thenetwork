@@ -483,9 +483,12 @@ async function simGates(b: Block, o: { quick: boolean }, read: (text: string, as
   }
   const adults = rows.filter(x => x.per.stated.claimedAge >= 18), minors = rows.filter(x => x.per.stated.claimedAge < 18);
   const mean = (xs: number[]) => xs.reduce((s, x) => s + x, 0) / Math.max(1, xs.length);
-  const fill = mean(adults.map(x => x.res.filledAt24)), full = adults.filter(x => x.res.filledAt24 === 1).length / adults.length;
+  const fill = mean(adults.map(x => x.res.filledAt24));
+  const fullyFilled = adults.filter(x => x.res.filledAt24 === 1).length;
+  const full = fullyFilled / adults.length;
   b.track(`${label}P4: hard fields filled within 24 h >= 80% (${adults.length} adult personas, seeds ${seeds.join(",")})`, fill >= 0.8, `${pct(fill)} of fields; ${pct(full)} of personas fully filled; after N member messages: ${N_CHECKPOINTS.map(n => `${n}: ${pct(mean(adults.map(x => x.res.filledAfter[n]!)))}`).join(", ")}; median messages ${[...adults.map(x => x.res.messages)].sort((a, b) => a - b)[adults.length >> 1]}`);
   b.track(`${label}hard fields filled within 24 h, by field`, true, HARD_FIELDS.map(f => `${f} ${pct(adults.filter(x => x.res.fields.includes(f)).length / adults.length)}`).join(", "));
+  b.track(`${label}P4: adult profiles with every hard field filled within 24 h >= 80%`, full >= 0.8, `${fullyFilled}/${adults.length} (${pct(full)}) fully filled`);
   const wrongB = adults.flatMap(x => x.res.wrongBefore), wrongA = adults.flatMap(x => x.res.wrongAfter);
   const count = (xs: string[]) => Object.entries(xs.reduce<Record<string, number>>((m, f) => ((m[f] = (m[f] ?? 0) + 1), m), {})).map(([k, v]) => `${k} ${v}`).join(", ") || "none";
   b.track(`${label}wrong hard values at the first read-back (caught by the read-back)`, true, count(wrongB));

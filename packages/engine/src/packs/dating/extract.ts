@@ -472,12 +472,13 @@ function decadeBounds(part: string | undefined, d: number): [number, number] {
 function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: number): { range?: Cand<[number, number]>; rel?: Cand<number> } {
   let range: Cand<[number, number]> | undefined, rel: Cand<number> | undefined;
   const whole = t.trim();
+  const directTypoRange = asked === "ageRange" && /^btween\s+\d{2}\s+and\s+\d{2}\s*[?!.]*$/.test(whole);
   const affirmedDecade = (text: string, start: number, end: number): boolean =>
     asked === undefined && AFFIRMED_DECADE_PREFIX.test(text.slice(0, start)) && AFFIRMED_DECADE_TAIL.test(text.slice(end));
   for (const s of sentences(t)) {
     const isBare = asked === "ageRange" || /^\s*(?:like\s+|maybe\s+|prob(?:ably)?\s+|around\s+|between\s+|ideally\s+|anyone\s+|anybody\s+)?\d{2}\s*(?:-|to|–)\s*\d{2}\s*(?:ish)?\s*[?!.]*\s*$/.test(whole);
     for (const m of all(/(?<![\d.$:\/])(\d{2})\s*(?:-|to|thru|through|til|till|~|–|and)\s*(\d{2})(?![\d:\/])/, s.text)) {
-      if (/\band\b/.test(m[0]) && !/\bbetween\s*$/.test(s.text.slice(0, m.index))) continue;
+      if (/\band\b/.test(m[0]) && !directTypoRange && !/\bbetween\s*$/.test(s.text.slice(0, m.index))) continue;
       if (RANGE_UNIT_AFTER.test(s.text.slice(m.index + m[0].length))) continue;
       if (negated(s.text, m.index, 2) && !/\bno,?\s*$/.test(s.text.slice(0, m.index))) continue;
       let lo = Number(m[1]), hi = Number(m[2]);
@@ -614,10 +615,11 @@ function readDistance(t: string, asked: OnboardField | undefined): Cand<Distance
       if (ms.length >= 2) best = cand<Distance>(mergeDistance(best?.value, { mode: "multi", markets: ms }), s, m, 0.9);
     }
     if (asked === "distance" && !best) {
-      const m = /^\s*(?:within\s+|about\s+|around\s+|up to\s+|like\s+|maybe\s+|prob(?:ably)?\s+|max\s+)?(\d{1,3})\s*(?:ish|max|tops|or so)?\s*[?!.]*\s*$/.exec(s.text);
-      if (m && slopRadiusMilesInBounds(Number(m[1]))) best = cand<Distance>({ mode: "radius", miles: Number(m[1]) }, s, m, 0.9);
-      const c = /^\s*(?:the\s+|my\s+|your\s+|just\s+(?:the\s+|my\s+|your\s+)?|only\s+(?:the\s+|my\s+|your\s+)?)?(?:city|nyc|anywhere|the whole city|new york|sf|la|chicago|chi|miami|mia)\s*(?:is fine|works|lol|tbh)?\s*[?!.]*\s*$/.exec(s.text);
-      if (c) best = cand<Distance>({ mode: "city" }, s, c, 0.9);
+      const directAnswer = s.text.trim() === t.trim().replace(/[.!?]+$/, "").trimEnd();
+      const m = /^\s*(?:within\s+|about\s+|around\s+|up to\s+|like\s+|maybe\s+|prob(?:ably)?\s+|max\s+)?(\d{1,3})\s*(?:ish|max|tops|or so)?(?:\s+(lol|tbh|ig|i guess))?\s*[?!.]*\s*$/.exec(s.text);
+      if (m && (!m[2] || directAnswer) && slopRadiusMilesInBounds(Number(m[1]))) best = cand<Distance>({ mode: "radius", miles: Number(m[1]) }, s, m, 0.9);
+      const c = /^\s*(?:the\s+|my\s+|your\s+|just\s+(?:the\s+|my\s+|your\s+)?|only\s+(?:the\s+|my\s+|your\s+)?)?(?:city|nyc|anywhere|(anwhere in (?:the )?city)|the whole city|new york|sf|la|chicago|chi|miami|mia)\s*(?:is fine|works|lol|tbh)?\s*[?!.]*\s*$/.exec(s.text);
+      if (c && (!c[1] || directAnswer)) best = cand<Distance>({ mode: "city" }, s, c, 0.9);
     }
   }
   return best;

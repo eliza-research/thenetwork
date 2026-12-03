@@ -61,6 +61,9 @@
 {"text":"within 5 miles","asked":"distance","expect":{"distance":{"mode":"radius","miles":5}}}
 {"text":"10","asked":"distance","expect":{"distance":{"mode":"radius","miles":10}}}
 {"text":"25 max","asked":"distance","expect":{"distance":{"mode":"radius","miles":25}}}
+{"text":"5 lol","asked":"distance","expect":{"distance":{"mode":"radius","miles":5}}}
+{"text":"25 tbh","asked":"distance","expect":{"distance":{"mode":"radius","miles":25}}}
+{"text":"anwhere in the city","asked":"distance","expect":{"distance":{"mode":"city"}}}
 {"text":"just the city","asked":"distance","expect":{"distance":{"mode":"city"}}}
 {"text":"anywhere in nyc is fine","expect":{"distance":{"mode":"city"}}}
 {"text":"the whole city honestly","asked":"distance","expect":{"distance":{"mode":"city"}}}

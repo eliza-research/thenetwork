@@ -1773,7 +1773,10 @@ describe.skipIf(!pgAvailable)("network service, several apps (Postgres)", () => 
     expect((await sql`select phase from network.bounded_home_help`)[0]!.phase).toBe("Closed");
   }, T);
 
-  test("slop onboarding is the engine's loop: one question at a time, bi asked again in other words, the read-back, tags and state without the member's words", async () => {
+  test.each([
+    { variant: "a radius and ZIP in one reply", ageReply: "28-38", distanceReply: "within 5 miles of 11211", zipReply: undefined },
+    { variant: "short replies with a typo and casual filler", ageReply: "btween 28 and 38", distanceReply: "5 max ig", zipReply: "11211" },
+  ])("slop onboarding is the engine's loop with $variant", async ({ ageReply, distanceReply, zipReply }) => {
     const clock = new SimClock(START);
     const { s } = service(clock);
     const p = newPhone();
@@ -1790,10 +1793,14 @@ describe.skipIf(!pgAvailable)("network service, several apps (Postgres)", () => 
     expect((await last()).body).toBe(SLOP_ONBOARD_QUESTIONS.slop_gender!.text);
     await text(s, clock, p, "a woman", { app: "slop" });
     expect((await last()).body).toBe(SLOP_ONBOARD_QUESTIONS.slop_age_range!.text);
-    await text(s, clock, p, "28-38", { app: "slop" });
+    await text(s, clock, p, ageReply, { app: "slop" });
     expect((await last()).body).toBe(SLOP_ONBOARD_QUESTIONS.slop_distance!.text);
     // Every hard field is set: the read-back repeats only what they said, then "yep" confirms and the soft questions start.
-    await text(s, clock, p, "within 5 miles of 11211", { app: "slop" });
+    await text(s, clock, p, distanceReply, { app: "slop" });
+    if (zipReply) {
+      expect((await last()).body).toBe(SLOP_ONBOARD_QUESTIONS.slop_location!.text);
+      await text(s, clock, p, zipReply, { app: "slop" });
+    }
     expect((await last()).body).toBe("so: you're a woman looking for men and women 28-38 within 5 mi of 11211. right?");
     await text(s, clock, p, "yep", { app: "slop" });
     expect((await last()).body).toBe(SLOP_ONBOARD_QUESTIONS.slop_trans_openness!.text);
@@ -1807,7 +1814,7 @@ describe.skipIf(!pgAvailable)("network service, several apps (Postgres)", () => 
     const me = st.members.find(x => x.id === m.id)!;
     expect((me.appTags ?? []).map(t => t.tag).sort()).toEqual(["romance:age:28-38", "romance:is:woman", "romance:open_trans:declined", "romance:seeks:man", "romance:seeks:woman", "slop:max_miles:5", "slop:orientation:bisexual", "slop:scope:radius:5", "slop:zip:11211"]);
     expect(me.onboarding).toMatchObject({ confirmed: true });
-    for (const words of ["I'm bi", "women and men", "within 5 miles", "more fun", "rather not say"]) expect(JSON.stringify(me.onboarding)).not.toContain(words);
+    for (const words of ["I'm bi", "women and men", "within 5 miles", distanceReply, "more fun", "rather not say"]) expect(JSON.stringify(me.onboarding)).not.toContain(words);
   }, T);
 
   // spec/slopOnboarding.md, "Only a plain yes confirms the read-back"; spec/slopOnboarding.md, "A correction needs another confirmation"
