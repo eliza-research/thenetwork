@@ -403,6 +403,19 @@ pure def lawBanditKillsHighCpaOrStopRate(
   ))
 ```
 
+### Campaigns and arms compare the exact STOP rate with the ceiling
+
+After the sampling guard allows a decision, a STOP spike occurs when the share of contacted people or arm exposures with STOP exceeds the configured ceiling. Equality stays within the ceiling. Compare the counts before rounding the displayed rate.
+
+```quint
+pure def stopRateExceedsCeiling(contactedCount: int, stoppedCount: int, maxStopRateBps: int): bool =
+  contactedCount > 0 and stoppedCount * 10000 > contactedCount * maxStopRateBps
+
+pure def lawStopRateAtCeilingDoesNotTrigger(contactedCount: int, stoppedCount: int, maxStopRateBps: int): bool =
+  (stoppedCount * 10000 == contactedCount * maxStopRateBps) implies
+    not(stopRateExceedsCeiling(contactedCount, stoppedCount, maxStopRateBps))
+```
+
 ## Story: Enforce agent subscription caps and the global STOP fence
 
 > As a contact or operator, I want subscription-connected agents and outreach channels to obey daily quotas, lockdown mode, and STOP opt-outs without exception.
