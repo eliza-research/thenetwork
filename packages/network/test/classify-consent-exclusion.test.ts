@@ -28,6 +28,20 @@ describe("consent exclusion conditions", () => {
     }
   });
 
+  test("\"not with him anymore\" is a plain yes, not a condition", () => {
+    // The bare "not with him" branch already exempts "anymore"; the
+    // but/just/though branch did not, contradicting the pinned case above.
+    for (const sample of [
+      "Yes, but not with him anymore",
+      "Yes, but not with her anymore",
+      "Yes, just not with him anymore",
+      "Yes, though not with him anymore",
+      "Yes, but not with them anymore",
+    ]) {
+      expect(consentOf(sample), sample).toEqual({ answer: "yes", why: "affirm" });
+    }
+  });
+
   test("plain answers and time refusals keep their reading", () => {
     expect(consentOf("Yes")).toEqual({ answer: "yes", why: "affirm" });
     expect(consentOf("I'm not with him anymore. Yes!")).toEqual({ answer: "yes", why: "affirm" });
