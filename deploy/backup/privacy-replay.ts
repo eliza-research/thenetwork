@@ -1,9 +1,11 @@
 import { readFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
 import { SQL } from "../../packages/core/src/runtime/postgres.ts";
 import { hasPendingPlatformStopQueue, installPendingPlatformStopQueue } from "../../packages/core/src/runtime/platform-suppression.ts";
-import { replaysErasure, replaysLeave, replaysSourceRow, replaysStop, restoredText, type RestoredTextStatus } from "../../packages/core/src/generated/databaseRestore.ts";
+import { managedReplayUsesOriginalReader, replaysErasure, replaysLeave, replaysSourceRow, replaysStop, restoredText, type RestoredTextStatus } from "../../packages/core/src/generated/databaseRestore.ts";
 import { GATEWAY_WAITING, WAITING } from "../../packages/blooio/src/outbound-queue.ts";
 import { resolveConsent, type ConsentState } from "../../packages/platform/src/consent.ts";
+import { sameServer } from "./lib.ts";
 
 export interface RestoredTextsResult { textsTaken: number; textsEnded: number }
 export interface PrivacyReplayResult extends RestoredTextsResult { consentEvents: number; bans: number; suppressions: number; erasures: number; leaves: number; stops: number }
@@ -89,10 +91,25 @@ async function phoneOwners(db: SQL, hashes: string[]): Promise<Map<string, strin
   return owners;
 }
 
-export async function checkReplaySource(sourceUrl: string): Promise<void> {
+interface ReplayEndpoint { host: string; port: string }
+const WRONG_MANAGED_REPLAY_READER = "the replay reader connects to the recovered service: set RESTORE_SOURCE_DATABASE_URL to the verified original service";
+
+async function isManagedReplayReader(source: SQL, target: SQL, sourceUrl: string, forkEndpoint: ReplayEndpoint): Promise<boolean> {
+  const { hostname: host, port } = new URL(sourceUrl);
+  const readerTag = `network-pitr-${randomUUID()}`;
+  const [{ pid }] = await source<{ pid: number }[]>`
+    select pg_backend_pid() as pid, set_config('application_name', ${readerTag}, true)
+  `;
+  const [{ samePostmaster }] = await target<{ samePostmaster: boolean }[]>`
+    select exists (select 1 from pg_catalog.pg_stat_activity where pid = ${pid} and application_name = ${readerTag}) as "samePostmaster"
+  `;
+  return managedReplayUsesOriginalReader(sameServer({ host, port }, forkEndpoint), samePostmaster);
+}
+
+export async function checkReplaySource(sourceUrl: string, managedFork?: { endpoint: ReplayEndpoint; admin: SQL }): Promise<void> {
   const source = new SQL({ url: sourceUrl, max: 1, connection: { application_name: "network-restore-preflight" } });
   try {
-    await source.begin(async tx => {
+    const readerAllowed = await source.begin(async tx => {
       await tx`set transaction isolation level repeatable read, read only`;
       await tx`select * from platform.consent_events limit 0`;
       await tx`select * from platform.bans limit 0`;
@@ -107,9 +124,11 @@ export async function checkReplaySource(sourceUrl: string): Promise<void> {
         `;
         if (queue?.pending) await phoneOwners(tx, []);
       }
+      return managedFork === undefined || await isManagedReplayReader(tx, managedFork.admin, sourceUrl, managedFork.endpoint);
+    }).catch(cause => {
+      throw new Error("cannot open the replay source before creating the scratch database: set RESTORE_SOURCE_DATABASE_URL to the original database and verify the replay login can read its privacy records", { cause });
     });
-  } catch (cause) {
-    throw new Error("cannot open the replay source before creating the scratch database: set RESTORE_SOURCE_DATABASE_URL to the original database and verify the replay login can read its privacy records", { cause });
+    if (!readerAllowed) throw new Error(WRONG_MANAGED_REPLAY_READER);
   } finally { await source.close(); }
 }
 
@@ -170,13 +189,14 @@ async function copyMissing(source: SQL, target: SQL, table: "consent_events" | "
 }
 
 // spec/databaseRestore.md, "A source row that the restored database lacks is replayed"; spec/databaseRestore.md, "An erasure after the backup is replayed"; spec/databaseRestore.md, "A leave after the backup is replayed"; spec/databaseRestore.md, "A STOP after the backup is replayed on each membership it still covers"
-export async function replayPrivacy(o: { sourceUrl: string; targetUrl: string; queuedAt: Date }): Promise<PrivacyReplayResult> {
+export async function replayPrivacy(o: { sourceUrl: string; targetUrl: string; queuedAt: Date; managedFork?: ReplayEndpoint }): Promise<PrivacyReplayResult> {
   const source = new SQL({ url: o.sourceUrl, max: 1, connection: { application_name: "network-restore-replay" } });
   const target = new SQL({ url: o.targetUrl, max: 1, connection: { application_name: "network-restore-replay" } });
   try {
     return await source.begin(async src => {
       await src`set transaction isolation level repeatable read, read only`;
       return target.begin(async tx => {
+        if (o.managedFork && !(await isManagedReplayReader(src, tx, o.sourceUrl, o.managedFork))) throw new Error(WRONG_MANAGED_REPLAY_READER);
         await reconcilePendingPlatformStops(tx, src);
         const consent = await copyMissing(src, tx, "consent_events", "id");
         if (consent.length) await tx`select setval(pg_get_serial_sequence('platform.consent_events', 'id'), (select max(id) from platform.consent_events))`;

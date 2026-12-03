@@ -1,4 +1,6 @@
+import { once } from "node:events";
 import { mkdtemp, rm } from "node:fs/promises";
+import { createConnection, createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
@@ -126,6 +128,60 @@ describe.skipIf(!pgAvailable)("Marketing STOP backup recovery", () => {
     expect(result.lines).toEqual([expect.objectContaining({
       level: "error", msg: expect.stringMatching(/--replay.*--source-lost/),
     })]);
+    expect(await source`select datname from pg_database where datname = ${db}`).toEqual([]);
+  }, timeout);
+
+  test("managed replay refuses the recovered reader at its own endpoint and through a second TCP endpoint", async () => {
+    // spec/databaseRestore.md, "A managed point-in-time restore reads privacy changes from the original service"
+    const direct = new URL(readerUrl());
+    const admin = new URL("/postgres", direct).href;
+    await using proxy = createServer(inbound => {
+      const upstream = createConnection({ host: direct.hostname, port: Number(direct.port) });
+      inbound.pipe(upstream).pipe(inbound);
+      inbound.on("close", () => upstream.destroy());
+      inbound.on("error", () => upstream.destroy());
+      upstream.on("close", () => inbound.destroy());
+      upstream.on("error", () => inbound.destroy());
+    });
+    await once(proxy.listen(0, "127.0.0.1"), "listening");
+    const address = proxy.address();
+    if (address === null || typeof address === "string") throw new Error("expected the TCP address of the replay alias");
+    const alias = new URL(direct);
+    alias.hostname = address.address;
+    alias.port = String(address.port);
+
+    const wrongReaderTarget = targetUrl("managed_fork_reader");
+    targets.push(wrongReaderTarget);
+    for (const reader of [direct, alias]) {
+      const db = new URL(wrongReaderTarget).pathname.slice(1);
+      const result = await backupCli("restore", ["--from", dir, "--db", db, "--keep-privileges", "--replay", "--managed-pitr"], {
+        RESTORE_DATABASE_URL: admin,
+        RESTORE_SOURCE_DATABASE_URL: reader.href,
+      });
+      expect(result.code, result.logs).toBe(1);
+      expect(result.lines.at(-1)).toMatchObject({ msg: "restore failed", error: expect.stringMatching(/reader connects to the recovered service/) });
+      expect(await source`select datname from pg_database where datname = ${db}`).toEqual([]);
+    }
+
+    const url = targetUrl("managed_manifest_mismatch");
+    targets.push(url);
+    const db = new URL(url).pathname.slice(1);
+    const result = await backupCli("restore", ["--from", dir, "--db", db, "--keep-privileges", "--replay", "--managed-pitr"], {
+      RESTORE_DATABASE_URL: new URL("/postgres", alias).href,
+      RESTORE_SOURCE_DATABASE_URL: direct.href,
+    });
+    expect(result.code, result.logs).toBe(1);
+    expect(result.lines.at(-1)).toMatchObject({ msg: "restore failed", error: expect.stringMatching(/backup manifest does not match the recovered service/) });
+    expect(await source`select datname from pg_database where datname = ${db}`).toEqual([]);
+
+    const alternateAdmin = new URL(admin);
+    alternateAdmin.searchParams.set("port", alias.port);
+    const ambiguous = await backupCli("restore", ["--from", dir, "--db", db, "--keep-privileges", "--replay", "--managed-pitr"], {
+      RESTORE_DATABASE_URL: alternateAdmin.href,
+      RESTORE_SOURCE_DATABASE_URL: direct.href,
+    });
+    expect(ambiguous.code, ambiguous.logs).toBe(1);
+    expect(ambiguous.lines.at(-1)).toMatchObject({ msg: "restore failed", error: expect.stringMatching(/without endpoint overrides/) });
     expect(await source`select datname from pg_database where datname = ${db}`).toEqual([]);
   }, timeout);
 
