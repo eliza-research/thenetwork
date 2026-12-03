@@ -478,7 +478,17 @@ Use this procedure in place of step 2 when the original database can still suppl
      --service "$SOURCE_POSTGRES_SERVICE" --at "$RECOVERY_TIME_UTC" --new-service-name "$PITR_FORK_SERVICE"
    ```
 
-2. Wait for the new service to finish recovery and verify that its data matches the chosen time. Before running either command below, check the host and port in both owner URLs against the new service's connection settings. Check that the dump URL selects the recovered application database. Use the Postgres client tools for the server's major version. In the private encrypted work area, take a local logical dump. Read the dump directory from the `backup kept locally` log line. Record the chosen recovery time separately from the later logical dump time.
+2. Wait for the new service to finish recovery and verify that its data matches the chosen time. In the selected Railway environment, confirm that the original and recovered Postgres services have different service IDs. Before running either command below, compare the host, port, and database in each URL with the connection settings for the exact Railway service.
+
+   | URL variable | Railway service | Database |
+   |---|---|---|
+   | `PITR_FORK_DATABASE_URL` | Recovered service | Recovered application database |
+   | `PITR_FORK_ADMIN_URL` | Recovered service | An existing database for the owner connection that creates the scratch database |
+   | `ORIGINAL_DATABASE_READ_URL` | Original service | Original application database |
+
+   Stop if any binding is wrong or cannot be verified. Record both service IDs, the chosen recovery time, and the result of each check in the private incident log. Keep connection URLs and credentials out of the log.
+
+   Use the Postgres client tools for the server's major version. In the private encrypted work area, take a local logical dump. Read the dump directory from the `backup kept locally` log line. Record the later logical dump time separately from the chosen recovery time.
 
    ```bash
    BACKUP_DATABASE_URL="$PITR_FORK_DATABASE_URL" node --import tsx deploy/backup/backup.ts --local --out "$PITR_PRIVATE_DIR"
