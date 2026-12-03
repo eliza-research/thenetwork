@@ -289,7 +289,7 @@ function parseClockHourMinute(text: string, preferEvening = true): { hour: numbe
   for (const [rx, hour] of DAYPART_HOUR) {
     if (rx.test(text)) return { hour, minute: 0 };
   }
-  const bare = /(?:\bat\s+|\b(?:sunday|sun|monday|mon|tuesday|tues|tue|wednesday|weds|wed|thursday|thurs|thur|thu|friday|fri|saturday|sat|today|tonight|tomorrow|tmrw|tmr)\s+)(\d{1,2})\s*[.!?]*$/i.exec(text);
+  const bare = /(?:\bat\s+|\b(?:sunday|sun|monday|mon|tuesday|tues|tue|wednesday|weds|wed|thursday|thurs|thur|thu|friday|fri|saturday|sat|today|tonight|tomorrow|tmrw|tmr)\s+)(\d{1,2}(?::[0-5]\d)?)\s*[.!?]*$/i.exec(text);
   if (bare) return parse12hClock(bare[1]!, preferEvening);
   return undefined;
 }

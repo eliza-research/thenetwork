@@ -608,6 +608,10 @@ test("a bare hour after the day is read as a 12-hour time, not dropped", () => {
     .toEqual({ kind: "request", originalAt, proposedAt: Date.UTC(2026, 9, 10, 15) });
   expect(parseNaturalReschedule("move it to Friday 7", { nowMs, tz: "America/New_York", originalAt }))
     .toEqual({ kind: "request", originalAt, proposedAt: Date.UTC(2026, 9, 9, 23) });
+  expect(parseNaturalReschedule("move it to Saturday 7:30", { nowMs, tz: "America/New_York", originalAt }))
+    .toEqual({ kind: "request", originalAt, proposedAt: Date.UTC(2026, 9, 10, 23, 30) });
+  expect(parseNaturalReschedule("move it to Friday 6:45", { nowMs, tz: "America/New_York", originalAt }))
+    .toEqual({ kind: "request", originalAt, proposedAt: Date.UTC(2026, 9, 9, 22, 45) });
   const morningOriginal = Date.UTC(2026, 9, 7, 14);
   expect(parseNaturalReschedule("move it to Saturday at 8", { nowMs, tz: "America/New_York", originalAt: morningOriginal }))
     .toEqual({ kind: "request", originalAt: morningOriginal, proposedAt: Date.UTC(2026, 9, 10, 12) });
