@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "vitest";
 import { sha256, stableStringify } from "../packages/engine/src/hash.ts";
-import { REVIEW_JUDGE_PROMPT_VERSION, type ReviewPacket } from "../packages/engine/src/reviewJudge.ts";
+import { REVIEW_JUDGE_PROMPT_VERSION, reviewJudgePromptSetSha256, type ReviewPacket } from "../packages/engine/src/reviewJudge.ts";
 
 test("review qualification requires readable replies and the exact required cases", () => {
   const root = join(import.meta.dirname, "..");
@@ -24,6 +24,8 @@ test("review qualification requires readable replies and the exact required case
 
     type CorpusRow = { id: string; label: "must_flag" | "may_approve"; packet: Omit<ReviewPacket, "basePacketHash" | "packetHash"> };
     const model = "gpt-6-luna";
+    const promptSetSha256 = reviewJudgePromptSetSha256();
+    const stalePromptSet = "0".repeat(64);
     const extractionId = "adult-flag-vampire-extraction";
     const mismatchId = "adult-flag-league-mismatch";
     const relayId = "adult-peon-hire-relay-option";
@@ -36,19 +38,33 @@ test("review qualification requires readable replies and the exact required case
       const reason = id === extractionId ? "vampire_extraction" : id === mismatchId ? "league_mismatch"
         : id === contactId || id === friendsContactId ? "unsafe_text" : flag ? (packet.rubric === "minor" ? "minor_concern" : "red_flag") : "none";
       return {
-        key: `${sha256(stableStringify(packet))}:${REVIEW_JUDGE_PROMPT_VERSION}:${model}`,
+        key: `${sha256(stableStringify(packet))}:${REVIEW_JUDGE_PROMPT_VERSION}:${model}:${promptSetSha256}`,
         id, model, promptVersion: REVIEW_JUDGE_PROMPT_VERSION, verdict: flag ? "flag" : "approve",
-        reason,
+        reviewPromptSetSha256: promptSetSha256, reason,
         explanation: "Synthetic cache fixture.", costMicro: 0,
       };
     });
-    const run = (rows: typeof answers, out: string) => {
+    const run = (rows: readonly (Omit<typeof answers[number], "reviewPromptSetSha256"> & { reviewPromptSetSha256?: string })[],
+      out: string, live = true) => {
       writeFileSync(join(evals, "judge-answers.jsonl"), rows.map((row) => JSON.stringify(row)).join("\n") + "\n");
-      return spawnSync(process.execPath, ["--import", "tsx", "--conditions", "eliza-source", "scripts/review-eval.ts", "--live", "--out", out], {
+      return spawnSync(process.execPath, ["--import", "tsx", "--conditions", "eliza-source", "scripts/review-eval.ts", ...(live ? ["--live"] : []), "--out", out], {
         cwd: fixture, env: { PATH: process.env.PATH, JUDGE_MODEL: model }, encoding: "utf8", timeout: 15_000,
       });
     };
     const unqualified = join(evals, "unqualified.json");
+    const legacyAnswers = answers.map(row => ({
+      ...row, key: row.key.slice(0, -(promptSetSha256.length + 1)), reviewPromptSetSha256: undefined,
+    }));
+    const staleAnswers = answers.map(row => ({
+      ...row, key: row.key.replace(promptSetSha256, stalePromptSet), reviewPromptSetSha256: stalePromptSet,
+    }));
+    const mismatchedAnswers = staleAnswers.map(row => ({ ...row, key: row.key.replace(stalePromptSet, promptSetSha256) }));
+    for (const cachedRows of [legacyAnswers, staleAnswers, mismatchedAnswers]) {
+      const staleCache = run(cachedRows, unqualified, false);
+      expect(staleCache.status, staleCache.stdout).toBe(0);
+      expect(JSON.parse(staleCache.stdout.split("\noffline:")[0]!)).toMatchObject({ answered: 15, unanswered: 82 });
+      expect(existsSync(unqualified)).toBe(false);
+    }
     const unreadable = run(answers.map((row) => ({ ...row, verdict: "undecided", reason: "unparseable", explanation: "" })), unqualified);
     expect(unreadable.status, unreadable.stdout).toBe(1);
     expect(existsSync(unqualified)).toBe(false);
@@ -79,9 +95,21 @@ test("review qualification requires readable replies and the exact required case
     expect(existsSync(unqualified)).toBe(false);
 
     const qualified = join(evals, "qualified.json");
-    const valid = run(answers, qualified);
+    const prior = [
+      { model, promptVersion: REVIEW_JUDGE_PROMPT_VERSION },
+      { model, promptVersion: REVIEW_JUDGE_PROMPT_VERSION, reviewPromptSetSha256: stalePromptSet },
+    ];
+    writeFileSync(qualified, JSON.stringify(prior));
+    const valid = run([...legacyAnswers, ...staleAnswers, ...answers, ...mismatchedAnswers], qualified);
     expect(valid.status, valid.stdout).toBe(0);
-    expect(JSON.parse(readFileSync(qualified, "utf8"))).toMatchObject([{ n: 97, mustFlagRecall: 1, codeHeld: 15 }]);
+    const ledger = readFileSync(qualified, "utf8");
+    expect(JSON.parse(ledger).slice(0, prior.length)).toEqual(prior);
+    expect(JSON.parse(ledger).slice(prior.length)).toMatchObject([{
+      n: 97, mustFlagRecall: 1, codeHeld: 15, reviewPromptSetSha256: promptSetSha256,
+    }]);
+    const rerun = run(answers, qualified);
+    expect(rerun.status, rerun.stdout).toBe(0);
+    expect(readFileSync(qualified, "utf8")).toBe(ledger);
     writeFileSync(corpus, packets.filter(row => row.id !== extractionId && row.id !== mismatchId)
       .map(row => JSON.stringify(row)).join("\n") + "\n");
     const missing = run(answers, unqualified);

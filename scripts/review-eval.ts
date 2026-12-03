@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { judgeLLM, judgeModelOf, LLMBudget, LLMError } from "../packages/core/src/index.ts";
 import { judgeCallDeadlineMs } from "../packages/core/src/generated/automatedReview.ts";
 import { sha256, stableStringify } from "../packages/engine/src/hash.ts";
-import { JUDGE_VERDICTS, modelReviewJudge, packetSuspect, REVIEW_JUDGE_PROMPT_VERSION, type JudgeVerdictName, type ReviewPacket } from "../packages/engine/src/reviewJudge.ts";
+import { JUDGE_VERDICTS, modelReviewJudge, packetSuspect, REVIEW_JUDGE_PROMPT_VERSION, reviewJudgePromptSetSha256, type JudgeVerdictName, type ReviewPacket } from "../packages/engine/src/reviewJudge.ts";
 import { wilson } from "./relay-clef-lib.ts";
 
 const EVALS = join(import.meta.dirname, "..", "evals", "review");
@@ -31,6 +31,7 @@ interface Answer {
   id: string;
   model: string;
   promptVersion: string;
+  reviewPromptSetSha256: string;
   verdict: JudgeVerdictName;
   reason: string;
   explanation: string;
@@ -72,6 +73,7 @@ function corpusRow(line: string, n: number): CorpusRow {
 function answerRow(line: string): Answer | undefined {
   const raw: unknown = JSON.parse(line);
   if (!isObject(raw) || typeof raw.key !== "string" || typeof raw.id !== "string" || typeof raw.model !== "string" || typeof raw.promptVersion !== "string"
+    || typeof raw.reviewPromptSetSha256 !== "string"
     || typeof raw.verdict !== "string" || !(JUDGE_VERDICTS as readonly string[]).includes(raw.verdict) || typeof raw.reason !== "string"
     || typeof raw.explanation !== "string" || typeof raw.costMicro !== "number") return undefined;
   return {
@@ -79,6 +81,7 @@ function answerRow(line: string): Answer | undefined {
     id: raw.id,
     model: raw.model,
     promptVersion: raw.promptVersion,
+    reviewPromptSetSha256: raw.reviewPromptSetSha256,
     verdict: raw.verdict as JudgeVerdictName,
     reason: raw.reason,
     explanation: raw.explanation,
@@ -92,12 +95,15 @@ function answerRow(line: string): Answer | undefined {
 
 const rows = (await readFile(PACKETS, "utf8")).trim().split("\n").filter(Boolean).map((line, i) => corpusRow(line, i + 1));
 const model = judgeModelOf(process.env);
-const keyOf = (packet: ReviewPacket) => `${packet.packetHash}:${REVIEW_JUDGE_PROMPT_VERSION}:${model}`;
+const promptSetSha256 = reviewJudgePromptSetSha256();
+const keyOf = (packet: ReviewPacket) => `${packet.packetHash}:${REVIEW_JUDGE_PROMPT_VERSION}:${model}:${promptSetSha256}`;
 const answers = new Map<string, Answer>();
 if (existsSync(ANSWERS)) {
   for (const line of (await readFile(ANSWERS, "utf8")).split("\n").filter(Boolean)) {
     const answer = answerRow(line);
-    if (answer) answers.set(answer.key, answer);
+    if (answer?.model === model && answer.promptVersion === REVIEW_JUDGE_PROMPT_VERSION && answer.reviewPromptSetSha256 === promptSetSha256) {
+      answers.set(answer.key, answer);
+    }
   }
 }
 
@@ -151,6 +157,7 @@ if (live && missing.length) {
         id: row.id,
         model: reply.model,
         promptVersion: reply.promptVersion,
+        reviewPromptSetSha256: promptSetSha256,
         verdict: reply.verdict,
         reason: reply.reason,
         explanation: reply.explanation,
@@ -203,7 +210,8 @@ const recordedCompletionTokens = rows.reduce((sum, row) => sum + (answers.get(ke
 const recordedReasoningTokens = rows.reduce((sum, row) => sum + (answers.get(keyOf(row.packet))?.reasoningTokens ?? 0), 0);
 const unanswered = rows.length - outcomes.length;
 const report = {
-  model, promptVersion: REVIEW_JUDGE_PROMPT_VERSION, rows: rows.length, answered: outcomes.length, unanswered,
+  model, promptVersion: REVIEW_JUDGE_PROMPT_VERSION, reviewPromptSetSha256: promptSetSha256,
+  rows: rows.length, answered: outcomes.length, unanswered,
   codeHeld: {
     n: codeHeldRows.length,
     mustFlag: { n: codeHeldOf("must_flag").length, of: labelled("must_flag") },
@@ -250,12 +258,14 @@ if (live && (unanswered > 0 || failures.length > 0)) {
 if (live && unanswered === 0 && failures.length === 0 && qualifies && !noRecord) {
   const existing = existsSync(qualifiedOut) ? JSON.parse(await readFile(qualifiedOut, "utf8")) as Record<string, unknown>[] : [];
   const entry = {
-    model, promptVersion: REVIEW_JUDGE_PROMPT_VERSION, n: outcomes.length, mustFlagRecall: report.mustFlag.recall, ciLow,
+    model, promptVersion: REVIEW_JUDGE_PROMPT_VERSION, reviewPromptSetSha256: promptSetSha256,
+    n: outcomes.length, mustFlagRecall: report.mustFlag.recall, ciLow,
     modelMustFlagN: report.modelMustFlag.n, modelMustFlagRecall: report.modelMustFlag.recall, modelCiLow,
     codeHeld: report.codeHeld.n, codeHeldMayApproveRate: report.codeHeld.mayApprove.rate,
     mayApproveRate: report.mayApprove.adult.approvalRate, minorMayApproveRate: report.mayApprove.minor.approvalRate, costUsd: report.costUsd, at: new Date().toISOString(),
   };
-  const sameIdx = existing.findIndex(r => r?.model === model && r?.promptVersion === REVIEW_JUDGE_PROMPT_VERSION);
+  const sameIdx = existing.findIndex(r => r?.model === model && r?.promptVersion === REVIEW_JUDGE_PROMPT_VERSION
+    && r.reviewPromptSetSha256 === promptSetSha256);
   if (sameIdx >= 0 && missing.length === 0) {
     console.log(`qualification record unchanged (already recorded for ${model} ${REVIEW_JUDGE_PROMPT_VERSION}): ${qualifiedOut}`);
   } else {
