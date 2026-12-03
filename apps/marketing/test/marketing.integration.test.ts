@@ -17,6 +17,7 @@ import { startMockServices, type MockServicesServer } from "../../../packages/mo
 import { PgPeopleStore } from "../../../packages/platform/src/pg-store.ts";
 import { keyedHash } from "../../../packages/platform/src/phone.ts";
 import { MARKETING_CACHE_BUDGET_USD, MARKETING_CACHE_REQUESTS, type MarketingCacheAttempt } from "../../../scripts/live-test/marketing-cache-receipt.ts";
+import { MARKETING_OBJECTION_FIXTURE_REQUESTS, MARKETING_OBJECTION_OUTPUT, MARKETING_OBJECTION_TEST_NAME, marketingObjectionWireDigest } from "../../../scripts/live-test/marketing-objection-receipt.ts";
 import { atomicWriteFileSync } from "../../../scripts/live-test/state.ts";
 import { createPaidAdapterRegistry, spendAuthFromCampaign } from "../src/adapters/paid.ts";
 import {
@@ -6797,7 +6798,7 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
   );
 
 
-  test("LT-MKT-03 fences each objection and handoff through authenticated Marketing ticks", async () => {
+  test(MARKETING_OBJECTION_TEST_NAME, async () => {
     const handoff = { inbound: "I'm in, send the link", draft: "You can join at https://go.peon.biz." };
     const cases = [
       { inbound: "Are you AI?", draft: "Yes, I’m an AI agent for Peon." },
@@ -6839,6 +6840,15 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
       });
     }
     let stopFixtureServer: (() => Promise<void>) | undefined;
+    const providerEndpoint = `${mockLlm.url}/llm/surplus/v1/chat/completions`;
+    const wireOutput = process.env[MARKETING_OBJECTION_OUTPUT];
+    const providerRequests: string[] = [];
+    const localFetch = globalThis.fetch;
+    const wireObserver = wireOutput ? vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
+      const url = input instanceof Request ? input.url : String(input);
+      if (url === providerEndpoint && typeof init?.body === "string") providerRequests.push(init.body);
+      return localFetch(input, init);
+    }) : undefined;
     try {
       const fixture = await createMarketingServer({
         store, clock, hostname: "127.0.0.1", port: 0, token: "local-marketing-objection-fixture",
@@ -6916,7 +6926,12 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
         status: "cached", leakBlocked: false, inputTokens: 0, outputTokens: 0, costMicros: 0,
       }]);
       expect(await countOutreach()).toBe(priorOutreach);
+      if (wireOutput) {
+        expect(providerRequests).toHaveLength(MARKETING_OBJECTION_FIXTURE_REQUESTS);
+        atomicWriteFileSync(wireOutput, marketingObjectionWireDigest(providerRequests));
+      }
     } finally {
+      wireObserver?.mockRestore();
       try {
         await stopFixtureServer?.();
       } finally {

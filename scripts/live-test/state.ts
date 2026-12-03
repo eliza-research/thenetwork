@@ -40,6 +40,7 @@ import {
 } from "./signed-venue-receipt.ts";
 import { hasMarketingBudgetChecks } from "./marketing-budget-receipt.ts";
 import { MARKETING_CACHE_REQUESTS } from "./marketing-cache-receipt.ts";
+import { MARKETING_OBJECTION_CASE_ID, MARKETING_OBJECTION_TEST_NAME, matchesMarketingObjectionEvidence } from "./marketing-objection-receipt.ts";
 import { PROXY_ROTATION_CASE_ID, PROXY_ROTATION_TEST, stagedProxyRotationReceipt } from "./proxy-rotation-receipt.ts";
 import { PUBLIC_PARKS_CASE_ID, PUBLIC_PARKS_TESTS, stagedPublicParksReceipt } from "./public-parks-receipt.ts";
 import { DEFAULT_BUDGET_USD, DEFAULT_MAX_REQUESTS, redactSensitive } from "./safety.ts";
@@ -126,6 +127,7 @@ export function saveState(statePath: string, state: StateFile, now: Date = new D
 export function caseLogRunId(caseId: string, runId: string): string | undefined {
   return caseId === MARKETING_PERSONA_CASE_ID
     || caseId === MARKETING_DISCOVERY_CASE
+    || caseId === MARKETING_OBJECTION_CASE_ID
     || caseId === SIGNED_VENUE_CASE_ID
     || caseId === BACKEND_HEALTH_CASE_ID
     || caseId === MATCHMAKER_ROUTING_CASE_ID
@@ -636,6 +638,10 @@ export function markManualCase(
   if (def.probeKey === "staged_site_smoke" && outcome === "pass") {
     throw new Error("Run LT-SITE-01 to record the four-site staging smoke checks.");
   }
+  if (def.id === MARKETING_OBJECTION_CASE_ID && outcome === "pass" &&
+      !verifiesMarketingObjectionEvidence(state.cases[def.id], manualNotes)) {
+    throw new Error("LT-MKT-03 requires a passing named local receipt and its matching reviewed live evidence URL.");
+  }
   if (def.probeKey === "marketing_cache_acceptance" && outcome === "pass") {
     if (!hasMarketingCacheReceipt(state.cases[def.id])) {
       throw new Error(`${def.id} requires its named live local cache test before sign-off.`);
@@ -800,6 +806,10 @@ export function effectiveCheckpointStatus(checkpoint: CaseCheckpoint | undefined
     !signedVenueIsQualified(checkpoint)) {
     return "pending";
   }
+  if (checkpoint?.id === MARKETING_OBJECTION_CASE_ID && (checkpoint.status === "passed" ||
+      (checkpoint.status === "manual_passed" && !verifiesMarketingObjectionEvidence(checkpoint, checkpoint.manualNotes ?? "")))) {
+    return "pending";
+  }
   if (checkpoint?.id === MARKETING_CACHE_CASE_ID &&
     (checkpoint.status === "passed" || checkpoint.status === "manual_passed") &&
     (checkpoint.status !== "manual_passed" || !checkpoint.manualNotes?.trim() || !hasMarketingCacheReceipt(checkpoint))) {
@@ -956,6 +966,26 @@ export function effectiveCheckpointStatus(checkpoint: CaseCheckpoint | undefined
     return "pending";
   }
   return checkpoint?.status;
+}
+
+function marketingObjectionWireReceipt(checkpoint: CaseCheckpoint | undefined): string | undefined {
+  if (checkpoint?.probeKey !== "marketing_objection_acceptance" || !checkpoint.logFile || checkpoint.memoizedFromCaseId ||
+      (checkpoint.status !== "manual_pending" && checkpoint.status !== "manual_passed")) return undefined;
+  try {
+    const log = readCaseLog(checkpoint.logFile);
+    const digest = log?.details?.fixtureWireSha256;
+    return log?.id === MARKETING_OBJECTION_CASE_ID && log.probeKey === checkpoint.probeKey &&
+      log.phase === 3 && log.status === "manual_pending" && log.exitCode === 0 && !log.memoizedFromCaseId &&
+      log.details?.verifiedTest === MARKETING_OBJECTION_TEST_NAME && typeof digest === "string" &&
+      /^[a-f0-9]{64}$/.test(digest) ? digest : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function verifiesMarketingObjectionEvidence(checkpoint: CaseCheckpoint | undefined, notes: string): boolean {
+  const digest = marketingObjectionWireReceipt(checkpoint);
+  return digest !== undefined && matchesMarketingObjectionEvidence(digest, notes);
 }
 
 function hasMarketingCacheReceipt(checkpoint: CaseCheckpoint | undefined): boolean {
@@ -1147,6 +1177,7 @@ export function selectRunnableCases(
       (MARKETING_PLAYBOOK_INTAKE_TESTS.has(def.id) && effective === "manual_pending") ||
       (def.id === MARKETING_QUEUE_PRESSURE_CASE_ID && effective === "manual_pending") ||
       (def.id === PUBLIC_PARKS_CASE_ID && effective === "manual_pending") ||
+      (existing?.status === "manual_pending" && marketingObjectionWireReceipt(existing)) ||
       (def.id === MARKETING_CACHE_CASE_ID && existing?.status === "manual_pending" && hasMarketingCacheReceipt(existing)) ||
       (existing?.status === "manual_pending" && hasVerifiedMarketingBudgetReceipt(existing)) ||
       ((def.probeKey === "marketing_personas_live" || def.probeKey === "marketing_discovery_acceptance") &&
