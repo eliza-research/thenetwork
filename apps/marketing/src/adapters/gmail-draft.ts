@@ -21,7 +21,7 @@ import {
   MarketingComplianceRuntime,
 } from "../compliance-runtime.ts";
 import { detectUnderageText, marketingLeakAllowlist } from "../constants.ts";
-import type { NetworkCoreBridge } from "../network-bridge.ts";
+import { checkContactEmailFence, type NetworkCoreBridge } from "../network-bridge.ts";
 import { createMarketingLeakGuard, isGlobalOptOutText, keyedContactHash } from "../policy.ts";
 import type { MarketingStore } from "../store.ts";
 import type { Clock } from "../types.ts";
@@ -2058,7 +2058,9 @@ export class GmailLocalAdapter {
       }
     }
     if (this.bridge) {
-      const fence = await this.bridge.checkContactFence({ email: draft.to, handleHash: emailHash });
+      const fence = this.store && emailHash
+        ? await checkContactEmailFence(this.bridge, this.store, emailHash, draft.to)
+        : await this.bridge.checkContactFence({ email: draft.to, handleHash: emailHash });
       if (!fence.allowed) {
         return fail(
           fence.globallyStopped ? "blocked_stop" : "blocked_policy",

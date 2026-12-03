@@ -5891,6 +5891,32 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
       .toEqual([{ status: "blocked_stop", sent_at: null }]);
   }, TEST_TIMEOUT);
 
+  test("LT-MKT-07 direct Gmail drafts respect a linked Platform STOP", async () => {
+    const people = new PlatformPeopleStore(sql);
+    const accounts = new Accounts(people, { hashKey: TEST_PLATFORM_HASH_KEY, now: () => clock.now(), apps: id => APPS[id] });
+    const phone = "+12125550157";
+    const email = "gmail-linked-stop@example.test";
+    const person = await accounts.createPerson(phone, "otp_sms", 31);
+    const human = await store.upsertHuman({
+      handleOrEmailHmac: "gmail-linked-contact-fixture",
+      displayLabel: "Fictional linked recipient", phoneE164: phone, contactEmail: email,
+      channel: "email", role: "applicant", city: "nyc", lowestAge: 31,
+    });
+    const request = {
+      account: "fictional-operator@example.test",
+      to: email, subject: "Your requested walkthrough", text: "The walkthrough is Thursday afternoon.",
+      humanId: human.id, isCommercial: false, forceDryRun: true,
+    };
+    const draft = () => api("POST", "/api/gmail/draft", request);
+    const allowed = await draft();
+    expect(allowed.status).toBe(200);
+    expect(allowed.data).toMatchObject({ ok: true, mode: "dry_run" });
+    await accounts.stop(APPS.ntwrk, { e164: phone, personId: person.id }, "gmail_linked_stop_fixture");
+    const refused = await draft();
+    expect(refused.status).toBe(403);
+    expect(refused.data).toMatchObject({ ok: false, mode: "blocked_stop", externalRef: null });
+  }, TEST_TIMEOUT);
+
   test("LT-MKT-07 phone intake rechecks Platform contact eligibility before promotion", async () => {
     const hashKey = "synthetic-platform-marketing-intake-fixture";
     const people = new PlatformPeopleStore(sql);
@@ -5910,6 +5936,7 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
         { phone: "+12125550153", transition: "age_floor", reason: "platform_known_minor" },
         { phone: "+12125550154", transition: "ban", reason: "platform_banned_or_suppressed" },
         { phone: "+12125550155", transition: "suppression", reason: "platform_banned_or_suppressed" },
+        { phone: "+12125550156", transition: "external", reason: "external_prospect_suppressed:stopped" },
       ] as const;
       for (const { phone, transition, reason } of cases) {
         const person = await accounts.createPerson(phone, "otp_sms", 31);
@@ -5941,6 +5968,12 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
             break;
           case "suppression":
             await people.suppress(digest, "synthetic_intake_fixture", clock.now());
+            break;
+          case "external":
+            await sql`
+              insert into platform.external_prospect_suppressions (city, dedupe_hash, phone_hash, reason, permanent)
+              values ('nyc', 'intake-contact-fence-external', ${digest}, 'stopped', true)
+            `;
             break;
         }
 
