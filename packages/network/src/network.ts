@@ -655,13 +655,23 @@ export function classifyVenueRejection(body: string): VenueRejectionReason {
   return "bare_no";
 }
 
+function withoutNegatedVenueComplaints(t: string): string {
+  return t
+    .replace(/(?:\b\w+n['’]t|\bnot|\bnever)\s+(?:too\s+|very\s+|really\s+|so\s+|that\s+)?(?:far|loud|noisy|expensive|pricey|crowded|packed|fancy|stuffy|familiar)\b/g, " ")
+    .replace(/(?:\b\w+n['’]t|\bnot|\bnever)\s+(?:been|gone|went)\s+there\b/g, " ");
+}
+
+function venueSwapIntent(body: string): boolean {
+  return VENUE_SWAP_INTENT_RX.test(withoutNegatedVenueComplaints(body.trim().toLowerCase()));
+}
+
 function bookedVenueObjection(body: string, yn: string): VenueRejectionReason | undefined {
   const reason = classifyVenueRejection(body);
   if (reason === "bare_no" || reason === "bad_time") return undefined;
-  const t = body.trim().toLowerCase();
+  const t = withoutNegatedVenueComplaints(body.trim().toLowerCase());
   const hasObjectionCue = yn === "no" || /\b(?:not|no|don'?t|do not|can'?t|cannot|won'?t|avoid|instead|somewhere|other|rather|prefer|skip|switch|change|too|quieter|closer|cheaper|different|less|more|hate|dislike)\b/.test(t);
   if (reason === "red_line") return extractRedLineTags(body).length > 0 || hasObjectionCue ? "red_line" : undefined;
-  if (reason === "already_been") return yn === "yes" && !hasObjectionCue ? undefined : "already_been";
+  if (reason === "already_been") return /\b(?:already been|been there|went there|just went|go there all the time|too familiar)\b/.test(t) && !(yn === "yes" && !hasObjectionCue) ? "already_been" : undefined;
   if (reason === "too_far") return /\b(?:too far|way too far|closer|other side|across town|long commute|long trip|somewhere closer|different (?:area|neighborhood|spot|place)|far from)\b/.test(t) || (hasObjectionCue && /\bfar\b/.test(t)) ? "too_far" : undefined;
   if (reason === "price") return /\b(?:too pricey|pricey|too expensive|expensive|cheaper|less expensive|overpriced|budget|too fancy|cost too much|can'?t afford|more affordable|lower budget)\b/.test(t) ? "price" : undefined;
   if (reason === "wrong_vibe") return /\b(?:too loud|too noisy|quieter|somewhere quiet|more quiet|not feeling|too crowded|too packed|more chill|more casual|cozier|different vibe|wrong vibe|not a bar|coffee instead|tea instead|instead of a bar|rather do|prefer|too stuffy|bar-y|somewhere else)\b/.test(t) ? "wrong_vibe" : undefined;
@@ -2193,7 +2203,7 @@ export class ConsentNetwork implements NetworkUnderTest {
           }
         }
         if (!checkIn && directBookingReply && !o.plan && !o.workIntro && !o.seat && !o.publicEventRevision && o.meetingAt !== undefined && o.meetingAt > now
-          && !cancellation && !CANCEL_INTENT_OVERRIDE_RX.test(bookingText) && VENUE_SWAP_INTENT_RX.test(bookingText)
+          && !cancellation && !CANCEL_INTENT_OVERRIDE_RX.test(bookingText) && venueSwapIntent(bookingText)
           && this.handleBookedVenueObjection(m, o, body, classifyVenueRejection(body), now)) return;
         if (declines) {
           return this.handleDrop(m, o, true, !msg.reaction && bookedTextDeclines(bookingText, cancellation !== undefined || c.kind === "cancel" || consentOf(body).answer === "no"));
@@ -2215,7 +2225,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       && c.kind !== "people_request" && c.kind !== "plans_request" && c.kind !== "invite_friend" && c.kind !== "feedback_like"
       && !CANCEL_INTENT_OVERRIDE_RX.test(bookingText)) {
       const yn = this.yesNoOf(body);
-      const explicitSwap = VENUE_SWAP_INTENT_RX.test(bookingText);
+      const explicitSwap = venueSwapIntent(bookingText);
       const placeRef = /\b(?:that|this|the)\s+(?:place|spot|venue|cafe|bar|restaurant|location)\b/i.test(body);
       const venueObj = (explicitSwap || placeRef) ? bookedVenueObjection(body, yn) : undefined;
       if (venueObj || explicitSwap) {
