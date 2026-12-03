@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { Option, Schema } from "effect";
 import {
   ACCOUNT_ERASURE_CASE_ID,
@@ -22,6 +22,9 @@ import {
 } from "./friends-plan-receipt.ts";
 import { LAUNCH_CITIES } from "../../packages/core/src/types.ts";
 import { MARKETING_CACHE_CASE_ID, MARKETING_CACHE_TEST_NAME, OBSERVATORY_COST_CASE_ID, OBSERVATORY_COST_TESTS, SIGNED_MEETUP_FEEDBACK_TESTS, VENUE_AUDIT_TESTS } from "./manifest.ts";
+import {
+  readSignedVenueLiveReceipt, SIGNED_VENUE_CASE_ID, SIGNED_VENUE_LIMIT_TEST, type SignedVenueLiveReceipt,
+} from "./signed-venue-receipt.ts";
 import { hasMarketingBudgetChecks } from "./marketing-budget-receipt.ts";
 import { MARKETING_CACHE_REQUESTS } from "./marketing-cache-receipt.ts";
 import { DEFAULT_BUDGET_USD, DEFAULT_MAX_REQUESTS, redactSensitive } from "./safety.ts";
@@ -102,6 +105,10 @@ export function loadState(
 export function saveState(statePath: string, state: StateFile, now: Date = new Date()): void {
   state.updatedAt = now.toISOString();
   atomicWriteFileSync(statePath, `${JSON.stringify(state, null, 2)}\n`);
+}
+
+export function caseLogRunId(caseId: string, runId: string): string | undefined {
+  return caseId === MARKETING_PERSONA_CASE_ID || caseId === SIGNED_VENUE_CASE_ID ? runId : undefined;
 }
 
 export function caseLogPath(logDir: string, caseId: string, runId?: string): string {
@@ -209,7 +216,7 @@ export function resetStateCases(
     const ids = Object.keys(state.cases);
     for (const id of ids) {
       if (logDir) {
-        const p = caseLogPath(logDir, id, id === MARKETING_PERSONA_CASE_ID ? state.runId : undefined);
+        const p = caseLogPath(logDir, id, caseLogRunId(id, state.runId));
         if (existsSync(p)) rmSync(p, { force: true });
       }
     }
@@ -243,7 +250,7 @@ export function resetStateCases(
       resetIds.push(id);
     }
     if (logDir) {
-      const p = caseLogPath(logDir, id, id === MARKETING_PERSONA_CASE_ID ? state.runId : undefined);
+      const p = caseLogPath(logDir, id, caseLogRunId(id, state.runId));
       if (existsSync(p)) rmSync(p, { force: true });
     }
   }
@@ -387,8 +394,10 @@ export function markManualCase(
       throw new Error("Record a failed calendar check without notes. Keep all private evidence outside the checkpoint.");
     }
   }
-  if (def.probeKey === "signed_venue_rerank" && outcome === "pass") {
-    throw new Error("LT-CORE-06 requires reconciliation and verification of the venue replacement criterion.");
+  if (def.id === SIGNED_VENUE_CASE_ID && outcome === "pass") {
+    const checkpoint = state.cases[def.id];
+    if (checkpoint && signedVenueIsQualified(checkpoint)) return checkpoint;
+    throw new Error("Run LT-CORE-06 to verify the five-city live receipt and signed third-rejection pause.");
   }
   if (def.probeKey === "photo_rating_checklist" && outcome === "pass" && !notes.trim()) {
     throw new Error("LT-CORE-08 requires evidence notes for the fitted photo-rating, provider, and Postgres checks.");
@@ -528,8 +537,8 @@ export function effectiveCheckpointStatus(checkpoint: CaseCheckpoint | undefined
   }
   if (checkpoint && isStagedCalendarCase(checkpoint.id) && (checkpoint.status === "passed" ||
     (checkpoint.status === "manual_passed" && !verifiedStagedCalendarReceipt(checkpoint, checkpoint.manualNotes ?? "")))) return "pending";
-  if (checkpoint?.id === "LT-CORE-06" && checkpoint.probeKey !== "signed_venue_rerank" &&
-    (checkpoint.status === "passed" || checkpoint.status === "manual_passed")) {
+  if (checkpoint?.id === SIGNED_VENUE_CASE_ID && (checkpoint.status === "passed" || checkpoint.status === "manual_passed") &&
+    !signedVenueIsQualified(checkpoint)) {
     return "pending";
   }
   if (checkpoint?.id === MARKETING_CACHE_CASE_ID &&
@@ -716,21 +725,38 @@ export function isCaseCompleted(checkpoint: CaseCheckpoint | undefined): boolean
   return status === "passed" || status === "manual_passed";
 }
 
-function hasSignedVenueBookingReceipt(checkpoint: CaseCheckpoint | undefined): boolean {
-  if (checkpoint?.probeKey !== "signed_venue_rerank" || checkpoint.status !== "manual_pending" || !checkpoint.logFile) return false;
+function signedVenueCheckpointLog(checkpoint: CaseCheckpoint | undefined) {
+  if (checkpoint?.id !== SIGNED_VENUE_CASE_ID || checkpoint.probeKey !== "signed_venue_rerank" ||
+      !checkpoint.logFile || checkpoint.memoizedFromCaseId) return undefined;
   try {
-    const log = readCaseLog(checkpoint.logFile);
-    const verifiedCities = log?.details?.verifiedCities;
-    return log?.id === checkpoint.id && log.probeKey === checkpoint.probeKey && log.status === checkpoint.status
-      && log.finishedAt === checkpoint.lastRunAt
-      && log.telemetry?.requests === LAUNCH_CITIES.length && log.details?.signedBookingVerified === true
-      && log.details.signedClearWinnerVerified === true
-      && Array.isArray(verifiedCities) && verifiedCities.length === LAUNCH_CITIES.length
-      && LAUNCH_CITIES.every(city => verifiedCities.includes(city));
+    const bytes = readFileSync(checkpoint.logFile);
+    const log = JSON.parse(bytes.toString("utf8")) as CaseLog;
+    return log?.id === checkpoint.id && log.phase === 0 && log.probeKey === checkpoint.probeKey &&
+      log.status === checkpoint.status && log.finishedAt === checkpoint.lastRunAt && !log.memoizedFromCaseId
+      ? { log, bytes } : undefined;
   } catch {
-    return false;
+    return undefined;
   }
 }
+
+export function signedVenueBookingReceipt(checkpoint: CaseCheckpoint | undefined): SignedVenueLiveReceipt | undefined {
+  const saved = signedVenueCheckpointLog(checkpoint);
+  if (!saved) return undefined;
+  const { log, bytes } = saved;
+  return readSignedVenueLiveReceipt(log.details?.signedVenueLiveReceipt) ??
+    (log.status === "manual_pending" && log.exitCode === 0
+      ? readSignedVenueLiveReceipt({
+        ...log.details, ...log.telemetry, liveRunFinishedAt: log.finishedAt,
+        sourceReceiptSha256: createHash("sha256").update(bytes).digest("hex"),
+      }) : undefined);
+}
+
+function signedVenueIsQualified(checkpoint: CaseCheckpoint): boolean {
+  const log = signedVenueCheckpointLog(checkpoint)?.log;
+  return log?.status === "passed" && log.exitCode === 0 && log.details?.signedVenueLimitTest === SIGNED_VENUE_LIMIT_TEST &&
+    readSignedVenueLiveReceipt(log.details.signedVenueLiveReceipt) !== undefined;
+}
+
 export function selectRunnableCases(
   manifestCases: readonly CaseDefinition[],
   state: StateFile,
@@ -765,7 +791,7 @@ export function selectRunnableCases(
     const effective = effectiveCheckpointStatus(existing);
     const awaitingLiveMeetupEvidence = def.probeKey === "signed_meetup_feedback_acceptance" &&
       existing?.status === "manual_pending" && hasSignedMeetupFeedbackRun(existing);
-    if (effective === "passed" || effective === "manual_passed" || hasSignedVenueBookingReceipt(existing) ||
+    if (effective === "passed" || effective === "manual_passed" ||
       awaitingLiveMeetupEvidence ||
       (def.id === TEEN_POLICY_CASE_ID && effective === "manual_pending") ||
       (def.id === CORE_SHARED_LINE_CASE_ID && effective === "manual_pending") ||

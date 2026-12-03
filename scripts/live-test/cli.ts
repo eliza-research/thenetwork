@@ -9,6 +9,7 @@ import {
   manifestSummary,
 } from "./manifest.ts";
 import { runPreflight } from "./preflight.ts";
+import { SIGNED_VENUE_CASE_ID, type SignedVenueLiveReceipt } from "./signed-venue-receipt.ts";
 import { buildReportSummary, renderMarkdownReport, writeMarkdownReport } from "./report.ts";
 import {
   LiveTestSafetyError,
@@ -21,12 +22,14 @@ import {
   DEFAULT_LOG_DIR,
   DEFAULT_REPORT_PATH,
   DEFAULT_STATE_PATH,
+  caseLogRunId,
   loadState,
   markManualCase,
   recordCaseResult,
   resetStateCases,
   saveState,
   selectRunnableCases,
+  signedVenueBookingReceipt,
   writeCaseLog,
 } from "./state.ts";
 import type { ProbeHandler, ProbeResult } from "./probes.ts";
@@ -47,6 +50,11 @@ export interface CliRunOptions {
   stdout?: (line: string) => void;
   stderr?: (line: string) => void;
   probeRegistry?: Partial<Record<ProbeKey, ProbeHandler>>;
+}
+
+function manifestForRun(venueBooking: SignedVenueLiveReceipt | undefined) {
+  return venueBooking ? LIVE_TEST_MANIFEST.map(def => def.id === SIGNED_VENUE_CASE_ID
+    ? { ...def, requiresEnv: [], estimatedMaxUsd: 0, estimatedMaxRequests: 0 } : def) : LIVE_TEST_MANIFEST;
 }
 
 function getFlagValue(argv: string[], name: string): string | undefined {
@@ -320,7 +328,9 @@ export async function runCli(opts: CliRunOptions): Promise<number> {
     }
 
     if (command === "preflight") {
-      const report = await runPreflight(LIVE_TEST_MANIFEST, {
+      const state = loadState(statePath, budgetOverrides);
+      const cases = manifestForRun(signedVenueBookingReceipt(state.cases[SIGNED_VENUE_CASE_ID]));
+      const report = await runPreflight(cases, {
         env,
         suite,
         phase,
@@ -367,7 +377,8 @@ export async function runCli(opts: CliRunOptions): Promise<number> {
     if (command === "report") {
       const budgetCfg = parseBudgetConfig(env, budgetOverrides);
       const state = loadState(statePath, existsSync(statePath) ? budgetOverrides : budgetCfg);
-      const preflight = await runPreflight(LIVE_TEST_MANIFEST, {
+      const cases = manifestForRun(signedVenueBookingReceipt(state.cases[SIGNED_VENUE_CASE_ID]));
+      const preflight = await runPreflight(cases, {
         env,
         suite,
         phase,
@@ -377,7 +388,7 @@ export async function runCli(opts: CliRunOptions): Promise<number> {
           maxRequests: state.budget.maxRequests,
         },
       });
-      const summary = buildReportSummary(LIVE_TEST_MANIFEST, state, statePath, preflight);
+      const summary = buildReportSummary(cases, state, statePath, preflight);
       writeMarkdownReport(reportPath, summary);
       if (asJson) {
         out(JSON.stringify({ reportPath, summary }, null, 2));
@@ -444,7 +455,9 @@ export async function runCli(opts: CliRunOptions): Promise<number> {
       assertSafeLiveSend(env);
       const budgetCfg = parseBudgetConfig(env, budgetOverrides);
       const state = loadState(statePath, existsSync(statePath) ? budgetOverrides : budgetCfg);
-      const preflight = await runPreflight(LIVE_TEST_MANIFEST, {
+      const venueBooking = signedVenueBookingReceipt(state.cases[SIGNED_VENUE_CASE_ID]);
+      const runCases = manifestForRun(venueBooking);
+      const preflight = await runPreflight(runCases, {
         env,
         suite,
         phase,
@@ -473,7 +486,7 @@ export async function runCli(opts: CliRunOptions): Promise<number> {
       }
 
       const retryFailed = hasFlag(argv, "retry-failed");
-      const { run, skipped } = selectRunnableCases(LIVE_TEST_MANIFEST, state, {
+      const { run, skipped } = selectRunnableCases(runCases, state, {
         suite,
         phase,
         only,
@@ -496,15 +509,18 @@ export async function runCli(opts: CliRunOptions): Promise<number> {
       let haltedByBudget = false;
 
       for (const def of run) {
+        const previousVenueBooking = def.id === SIGNED_VENUE_CASE_ID ? venueBooking : undefined;
         const pf = preflightById.get(def.id);
         if (pf && pf.classification === "blocked") {
-          recordCaseResult(state, def, {
-            status: "blocked",
-            missingEnv: pf.missingEnv,
-            errorSummary: pf.reasons.join("; "),
-            incrementAttempt: false,
-          });
-          saveState(statePath, state);
+          if (!previousVenueBooking) {
+            recordCaseResult(state, def, {
+              status: "blocked",
+              missingEnv: pf.missingEnv,
+              errorSummary: pf.reasons.join("; "),
+              incrementAttempt: false,
+            });
+            saveState(statePath, state);
+          }
           executed.push({ id: def.id, status: "blocked", summary: pf.reasons.join("; ") });
           continue;
         }
@@ -521,7 +537,7 @@ export async function runCli(opts: CliRunOptions): Promise<number> {
         const memoizable = isMemoizableProbeKey(def.probeKey);
         const cached = memoizable ? probeMemo.get(def.probeKey) : undefined;
 
-        if (!cached) {
+        if (!cached && !previousVenueBooking) {
           try {
             const estimatedRequests = def.estimatedMaxRequests ?? (def.estimatedMaxUsd > 0 ? 1 : 0);
             assertWithinBudget(state.budget, def.estimatedMaxUsd, estimatedRequests);
@@ -554,6 +570,7 @@ export async function runCli(opts: CliRunOptions): Promise<number> {
               cwd,
               remainingBudgetUsd: remainingUsd,
               remainingRequests,
+              ...(previousVenueBooking ? { signedVenueLiveReceipt: previousVenueBooking } : {}),
             });
           } catch (probeErr) {
             const msg = probeErr instanceof Error ? probeErr.message : String(probeErr);
@@ -614,10 +631,10 @@ export async function runCli(opts: CliRunOptions): Promise<number> {
           error: result.error,
           details: memoizedFromCaseId
             ? { ...(result.details ?? {}), memoizedFromCaseId }
-            : result.details,
+            : previousVenueBooking ? { ...result.details, signedVenueLiveReceipt: previousVenueBooking } : result.details,
         };
 
-        const logFile = writeCaseLog(logDir, log, def.probeKey === "marketing_personas_live" ? state.runId : undefined);
+        const logFile = writeCaseLog(logDir, log, caseLogRunId(def.id, state.runId));
         const tokens =
           (log.telemetry?.promptTokens ?? 0) + (log.telemetry?.completionTokens ?? 0);
         recordCaseResult(state, def, {
@@ -647,7 +664,7 @@ export async function runCli(opts: CliRunOptions): Promise<number> {
 
       const explicitOut = getFlagValue(argv, "out");
       if (explicitOut !== undefined) {
-        const summary = buildReportSummary(LIVE_TEST_MANIFEST, state, statePath, preflight);
+        const summary = buildReportSummary(runCases, state, statePath, preflight);
         writeMarkdownReport(reportPath, summary);
       }
 
