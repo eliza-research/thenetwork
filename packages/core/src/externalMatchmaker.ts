@@ -244,7 +244,7 @@ const URL_OR_BRAND_PATTERNS: RegExp[] = [
   /https?:\/\//i,
   /\bwww\./i,
   new RegExp(`\\b[a-z0-9-]+\\.(?:${EXTENDED_TLDS})\\b`, "i"),
-  /\b(?:bit\.ly|tinyurl\.com|t\.co|rb\.gy|t\.me|goo\.gl|ow\.ly|is\.gd|buff\.ly|linktr\.ee|lu\.ma)\b/i,
+  /\b(?:bit\.ly|tinyurl\.com|t\.co|rb\.gy|t\.me|goo\.gl|ow\.ly|is\.gd|buff\.ly|linktr\.ee|lu\.ma|shorturl\.at)\b/i,
   /\bpartiful\b/i,
   /\blava\s*link\b/i,
   /\bslop\s*\.\s*date\b/i,
@@ -256,7 +256,8 @@ const URL_OR_BRAND_PATTERNS: RegExp[] = [
   /\bsign\s+up\s+(?:at|here|via|on)\b/i,
   /\breferral\s+code\b/i,
   /\bpromo\s+code\b/i,
-  /\bcheck\s+out\s+my\s+link\b/i,
+  /\bcheck\s+(?:out\s+)?(?:my|our)\s+(?:link|bio)\b/i,
+  /\blink\s+in\s+(?:my|our)\s+bio\b/i,
 ];
 
 const URL_AND_HANDLE_KINDS: ReadonlySet<string> = new Set(["url", "handle"]);
