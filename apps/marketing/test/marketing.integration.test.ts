@@ -23,6 +23,7 @@ import {
   type AgentTurnResult,
   type CliProcessRunner,
 } from "../src/agent-lifecycle.ts";
+import type { BanditRebalanceResult } from "../src/bandit.ts";
 import { CrowdsourcingEngine } from "../src/crowdsourcing.ts";
 import { DeviceBridge, type ExecFn } from "../src/devices/bridge.ts";
 import type { FiatPayoutTransport } from "../src/fiat-payout.ts";
@@ -2188,6 +2189,49 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
     },
     TEST_TIMEOUT,
   );
+
+  test("LT-MKT-21 bandit CPA cutoff evaluates exact spend per join while reporting rounded cents", async () => {
+    const campaign = await store.createCampaign({
+      slug: "bandit-cpa-cutoff-fixture", name: "Bandit CPA cutoff fixture", appId: "ntwrk",
+      city: "nyc", status: "active", monthlyBudgetCents: 1_000_000, billingArmed: false,
+    });
+    const arms = [
+      { armKey: "cpa-below", spendCents: 214_499, reportedCpa: 2145, killed: false },
+      { armKey: "cpa-equal", spendCents: 214_500, reportedCpa: 2145, killed: false },
+      { armKey: "cpa-one-cent-over", spendCents: 214_501, reportedCpa: 2145, killed: true },
+      { armKey: "cpa-well-over", spendCents: 1_000_000, reportedCpa: 10_000, killed: true },
+    ];
+    try {
+      for (const { armKey, spendCents } of arms) {
+        expect((await api("POST", "/api/bandit", {
+          campaignId: campaign.id, armKey, spendCents, totalContacts: 200, signups: 100,
+          stopEvents: 0, status: "active",
+        })).status).toBe(201);
+      }
+      const result = await api<{ rebalance: BanditRebalanceResult }>("POST", "/api/bandit/rebalance", {
+        campaignId: campaign.id, seed: "exact-bandit-cpa-cutoff",
+      });
+      expect(result.status).toBe(200);
+      expect(result.data.rebalance.decisions).toHaveLength(arms.length);
+      for (const { armKey, reportedCpa, killed } of arms) {
+        const decision = result.data.rebalance.decisions.find(arm => arm.armKey === armKey);
+        expect.soft(decision?.observedCpaCents, armKey).toBe(reportedCpa);
+        if (killed) expect.soft(decision, armKey).toMatchObject({ state: "auto_killed", bucket: "killed", nextShareBps: 0 });
+        else expect.soft(["active", "scaled"], armKey).toContain(decision?.state);
+      }
+      const stored = await sql<{ arm_key: string; status: string; weight: number }[]>`
+        select arm_key, status, weight from marketing.bandit_arms where campaign_id = ${campaign.id}`;
+      expect(stored).toHaveLength(arms.length);
+      for (const { armKey, killed } of arms) {
+        const row = stored.find(arm => arm.arm_key === armKey);
+        expect(row?.status, armKey).toBe(killed ? "killed" : "active");
+        if (killed) expect(row?.weight, armKey).toBe(0);
+        else expect(Number.isFinite(row?.weight), armKey).toBe(true);
+      }
+    } finally {
+      await sql`delete from marketing.campaigns where id = ${campaign.id}`;
+    }
+  }, TEST_TIMEOUT);
 
   test(
     "10. Zero-Human BD Pipeline & Serialized QR Batches: DTMF callback, SHA-256 contract, QR bind & stage FSM",

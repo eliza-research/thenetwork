@@ -314,10 +314,10 @@ export function evaluateArmKillRules(
     arm.exposures >= policy.minExposuresBeforeRoiKill &&
     activeHealthyCount > 1
   ) {
-    const cpa = observedCpaCents(arm);
-    const effectiveCpa = cpa !== null ? cpa : arm.spentCents;
+    const joins = arm.verifiedT2Joins;
+    const cpaForEligibility = joins > 0 ? Math.ceil(arm.spentCents / joins) : arm.spentCents;
     const cpaEligibility = evaluateBanditArmEligibility({
-      cpaCents: effectiveCpa,
+      cpaCents: cpaForEligibility,
       maxCpaCents: maxAllowedCpa,
       stopRateBps: 0,
       maxStopRateBps,
@@ -326,8 +326,8 @@ export function evaluateArmKillRules(
       return {
         state: "auto_killed",
         killReason:
-          cpa !== null
-            ? `cpa_exceeded_2_5x_target (${cpa}c > ${maxAllowedCpa}c)`
+          joins > 0
+            ? `cpa_exceeded_2_5x_target (${arm.spentCents}c across ${joins} joins, limit ${maxAllowedCpa}c per join)`
             : `zero_joins_after_${arm.exposures}_exposures_and_${arm.spentCents}c_spend`,
       };
     }
