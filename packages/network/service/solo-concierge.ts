@@ -110,7 +110,7 @@ export async function readSoloConciergePlan(tx: SQL, accounts: Pick<Accounts, "a
   if (recommendationLocation(namedPlace !== undefined, placeMentioned) === "AskForArea") {
     return { kind: "reply", reply: { body: plansPlaceQuestionForCity(spotCity), publicLinks: [] } };
   }
-  const events = (await Promise.all((namedPlace ? [namedPlace.city] : cities).map(c => readPublicEvents(tx, now, c)))).flat();
+  const events = (await Promise.all((namedPlace ? [namedPlace.city] : cities).map(c => readPublicEvents(tx, now, c, undefined, "solo")))).flat();
   const availabilityTags = facets.filter(f => f.kind === "availability_pattern").flatMap(f => f.tags);
   const availableByCity = new Map(cities.map(c => [c, statedWindows(availabilityTags, now, timeZoneOf(c))?.windows]));
   const interest = new Set(facets.filter(f => f.kind === "interest").flatMap(f => f.tags.map(like)).filter(Boolean));
@@ -138,8 +138,9 @@ export async function readSoloConciergePlan(tx: SQL, accounts: Pick<Accounts, "a
         minutes = estimateTravelMinutes(event.city, member.home_area, event.area);
       }
     }
-    const allAges = event.tags.some(tag => like(tag) === "all ages");
-    if (!soloEventAgeAllowed(age, listedEventMinimumAge(event), allAges)
+    const allAges = event.soloAllAges ?? event.tags.some(tag => like(tag) === "all ages");
+    const minimumAge = Math.max(listedEventMinimumAge(event), event.soloMinimumAge ?? 0);
+    if (!soloEventAgeAllowed(age, minimumAge, allAges)
       || !soloEventEligible(true, presenceWindowCovers(requested, eventWindow), present, !!available, scheduled, minutes !== undefined && limit !== undefined, minutes ?? 0, limit ?? 0)) continue;
     const fit = new Set(event.tags.map(like).filter(tag => interest.has(tag))).size;
     options.push({ event: { ...event, listing: event.listing }, fit, minutes, scheduled });

@@ -5,7 +5,7 @@ import type { SQL } from "../../core/src/runtime/postgres.ts";
 interface CatalogRow {
   source: string; source_id: string; city: "nyc";
   source_url: string; title: string; venue: string; area: string; latitude: number; longitude: number;
-  starts_at: Date; ends_at: Date; checked_at: Date; category: "events" | "hobby"; tags: string[];
+  starts_at: Date; ends_at: Date; checked_at: Date; category: "events" | "hobby"; tags: string[]; solo_all_ages: boolean | null; solo_minimum_age: number | null;
 }
 interface ExternalCatalogRow {
   id: string; city: string; title: string; interest: string; description: string;
@@ -15,11 +15,13 @@ interface ExternalCatalogRow {
 export async function lockPublicEventCatalog(tx: SQL): Promise<void> {
   await tx`select pg_advisory_xact_lock_shared(hashtext('thenetwork-public-events-nyc-parks'))`;
 }
-export async function readPublicEvents(sql: SQL, now: number, city?: string, eventId?: string): Promise<NetworkEvent[]> {
+type PublicEvent = NetworkEvent & { soloAllAges?: boolean; soloMinimumAge?: number };
+
+export async function readPublicEvents(sql: SQL, now: number, city?: string, eventId?: string, projection?: "solo"): Promise<PublicEvent[]> {
   const targetCity = city?.trim().toLowerCase() ?? "nyc";
   const eventKey = eventId?.match(/^([^:]+):([^:]+)$/u);
   if (eventId !== undefined && !eventKey) return [];
-  const out: NetworkEvent[] = [];
+  const out: PublicEvent[] = [];
 
   if (targetCity === "nyc" && (!eventKey || eventKey[1] !== "external")) {
     const rows = await sql<CatalogRow[]>`select p.*, source.checked_at from network.public_events p
@@ -32,7 +34,10 @@ export async function readPublicEvents(sql: SQL, now: number, city?: string, eve
       if (!publicEventCatalogFresh(row.checked_at.getTime(), now) || !publicEventWindowUsable(now, start, end)) continue;
       out.push({
         id: `${row.source}:${row.source_id}`, title: row.title, city: row.city, area: row.area, start, end, tags: row.tags,
-        category: row.category, listing: { lat: row.latitude, lng: row.longitude, venue: row.venue, url: row.source_url },
+        category: row.category,
+        ...(projection === "solo" && typeof row.solo_all_ages === "boolean" ? { soloAllAges: row.solo_all_ages } : {}),
+        ...(projection === "solo" && typeof row.solo_minimum_age === "number" ? { soloMinimumAge: row.solo_minimum_age } : {}),
+        listing: { lat: row.latitude, lng: row.longitude, venue: row.venue, url: row.source_url },
       });
     }
   }

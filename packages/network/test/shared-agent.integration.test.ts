@@ -23,6 +23,7 @@ import { slopOnboarding } from "../service/packs.ts";
 import type { NetworkState } from "../src/network.ts";
 import {networkRoutePolicy, routeEnvelopeAllowed} from "../service/route-authority.ts";
 import { importPublicEvents } from "../service/import-public-events.ts";
+import { readPublicEvents } from "../service/public-events.ts";
 import { applyBaseProfileGrants } from "../service/base-profile-share.ts";
 import { brandOf, copyFor } from "../src/copy.ts";
 
@@ -546,8 +547,8 @@ test("signed solo concierge offers current public listings without recruiting an
   await start(undefined, true);
   lineSends.length = 0;
   try {
-    const adult = "+12125550157", teen = "+12125550158";
-    for (const [phone, age] of [[adult, 20], [teen, 16]] as const) {
+    const adult = "+12125550157", teen = "+12125550158", senior = "+12125550159";
+    for (const [phone, age] of [[adult, 20], [teen, 16], [senior, 60]] as const) {
       await service.accounts.invite(APPS.friends, phone);
       const person = (await service.accounts.personFor(phone))!;
       const joined = await service.accounts.join(APPS.friends, { e164: phone, personId: person.id }, {
@@ -566,19 +567,50 @@ test("signed solo concierge offers current public listings without recruiting an
     });
     const event = (id: string, title: string, tags: string, start = "14", end = "15") => listing(id, title, tags, `2026-10-10T${start}:00:00`, `2026-10-10T${end}:00:00`);
     const allAges = event("110", "Nature sketch walk", "Nature | All ages");
-    expect(await importPublicEvents(sql, clock, async () => Response.json([
+    const officialAge = "Open to all ages and abilities.";
+    const descriptionEvidence = { ...event("118", "Park fitness walk", "Fitness", "15", "16"),
+      description: 'Join the park walk.&nbsp;' + officialAge + '&nbsp;Questions: 202-555-0199.' };
+    const ambiguousAge = { ...event("119", "Workshop age question", "Nature"), description: "Is this event open to all ages?" };
+    const restrictedAge = { ...event("120", "Restricted workshop", "Nature | All ages"),
+      description: officialAge + " This session is adults only." };
+    const supervisedAge = { ...event("121", "Supervised workshop", "Nature | All ages"),
+      description: "A guardian must accompany anyone under eighteen." };
+    const deniedAge = { ...event("122", "Restricted admission workshop", "Nature | All ages"),
+      description: "This event is not open to all ages." };
+    const ageFloor = { ...event("108", "Workshop with description age floor", "Nature", "13", "14"),
+      description: "Admission is 21 and over." };
+    const conflictingFloor = { ...event("123", "Workshop with age conflict", "Nature"),
+      description: "Open to all ages. Must be 18 to participate." };
+    const seniorClass = {
+      ...listing("124", "Senior Cardio Sculpt", "Fitness | Seniors", "2026-10-10T14:00:00", "2026-10-10T15:00:00", "Chelsea Market", "40.7479,-74.0014"),
+      description: "Participants must be 60+ to attend this class.",
+    };
+    const listings = [
       allAges, event("111", "Public art tour", "Arts"), event("112", "Garden history tour", "History"), event("113", "Public chess group", "Chess"),
       event("114", "Evening music 21+", "Music | All ages"), event("115", "Early garden tour", "Nature | All ages", "09", "10"),
       listing("116", "Weekday walk", "Nature | All ages", "2026-10-12T14:00:00", "2026-10-12T15:00:00"),
       listing("117", "Chelsea garden sketching", "Arts | All ages", "2026-10-10T14:00:00", "2026-10-10T15:00:00", "Chelsea Market", "40.7479,-74.0014"),
-    ]))).toEqual({ published: true, events: 8 });
+      descriptionEvidence, ambiguousAge, restrictedAge, supervisedAge, deniedAge, ageFloor, conflictingFloor, seniorClass,
+    ];
+    expect(await importPublicEvents(sql, clock, async input => {
+      const url = new URL(input instanceof Request ? input.url : input);
+      expect(url.searchParams.get("$select")?.split(",")).toContain("description");
+      return Response.json(listings);
+    })).toEqual({ published: true, events: 16 });
+    const [matchingListing] = await readPublicEvents(sql, clock.now(), "nyc", "nyc-parks:118");
+    expect(matchingListing).toMatchObject({ tags: ["fitness"] });
+    expect(matchingListing).not.toHaveProperty("soloAllAges");
+    const [matchingAgeFloor] = await readPublicEvents(sql, clock.now(), "nyc", "nyc-parks:108");
+    expect(matchingAgeFloor).not.toHaveProperty("soloMinimumAge");
 
     await service.runtimeFor("friends")!.deliver();
     const welcomes = new Map(lineSends.map(sent => [sent.to, sent.text]));
-    expect(lineSends).toHaveLength(2);
+    expect(lineSends).toHaveLength(3);
+    const adultWelcome = "Hi Ari, I'm friends.help's planner (an AI). Now and then I'll suggest a person or plan that seems worth your time, and you can always ask me for something. Reply STOP anytime to opt out. To start: what would you like more of in your life right now?";
     expect(welcomes).toEqual(new Map([
-      [adult, "Hi Ari, I'm friends.help's planner (an AI). Now and then I'll suggest a person or plan that seems worth your time, and you can always ask me for something. Reply STOP anytime to opt out. To start: what would you like more of in your life right now?"],
+      [adult, adultWelcome],
       [teen, "Hi Ari, I'm friends.help's planner (an AI). Since you're under 18, I won't introduce you to other members, but I can suggest public places and events. If you tell me your birthday (month, day and year), I can look for friends close to your age. Reply STOP anytime to opt out. What are you into?"],
+      [senior, adultWelcome],
     ]));
     const before = escaped;
     const request = (id: string, phone: string) => turn(id, phone, "Anything fun this weekend?", "friends");
@@ -594,22 +626,29 @@ test("signed solo concierge offers current public listings without recruiting an
     expect(picks[0]).toContain(allAges.link.url);
     const [queued] = await sql`select status from platform.outbound where id = ${accepted.replyIds[0]}`;
     expect(queued?.status).toBe("collected");
-    expect(picks.join(" ")).not.toMatch(/21\+|Early garden tour|Weekday walk/);
+    expect(picks.join(" ")).not.toMatch(/21\+|Early garden tour|Weekday walk|Workshop with description age floor/);
     expect(await (await post(asked)).json()).toEqual(accepted);
 
     const teenResponse = await post(request("all-ages-solo-events", teen));
     expect(teenResponse.status).toBe(200);
     const teenAnswer = (await teenResponse.json()).replies[0];
-    expect(teenAnswer.split("\n")).toHaveLength(2);
+    expect(teenAnswer.split("\n")).toHaveLength(3);
     expect(teenAnswer).toContain("Nature sketch walk");
-    const named = turn("area-solo-events", adult, "Anything fun near chelsea market this weekend?", "friends");
+    expect(teenAnswer).toContain(descriptionEvidence.link.url);
+    expect(teenAnswer).not.toMatch(/Workshop age question|Restricted workshop|Supervised workshop|Restricted admission workshop|Workshop with age conflict|202-555-0199/);
+    const areaRequest = "Anything fun near chelsea market this weekend?";
+    const named = turn("area-solo-events", adult, areaRequest, "friends");
     const namedResponse = await post(named);
     expect(namedResponse.status).toBe(200);
     const namedAnswer = await namedResponse.json();
     expect(namedAnswer).toMatchObject({ outcome: "handled", app: "friends", reason: "solo_events" });
-    expect(namedAnswer.replies[0].split("\n")).toHaveLength(1);
     expect(namedAnswer.replies[0]).toContain("Chelsea garden sketching");
+    expect(namedAnswer.replies[0]).not.toContain(seniorClass.link.url);
+    expect(namedAnswer.replies[0].split("\n")).toHaveLength(1);
     expect(await (await post(named)).json()).toEqual(namedAnswer);
+    const seniorResponse = await post(turn("area-solo-events-at-age-floor", senior, areaRequest, "friends"));
+    expect(seniorResponse.status).toBe(200);
+    expect((await seniorResponse.json()).replies[0]).toContain(seniorClass.link.url);
     const clarification = turn("unknown-solo-events", adult, "Find events near Moon Harbor this weekend?", "friends");
     const unknownResponse = await post(clarification);
     expect(unknownResponse.status).toBe(200);
@@ -630,8 +669,23 @@ test("signed solo concierge offers current public listings without recruiting an
     const compound = await post(turn("compound-solo-events", teen, "Anything fun near Chelsea Market but I'm 16.", "friends"));
     expect(compound.status).toBe(200);
     expect((await compound.json()).reason).not.toBe("solo_events");
+    for (const [scenario, description, teenAllowed] of [
+      ["suggested-donation", officialAge + " Suggested donation $25+.", true],
+      ["plant-count", officialAge + " Learn about 100+ native plant species.", true],
+      ["minimum-to-participate", officialAge + " Must be at least 18 to participate.", false],
+    ] as const) {
+      clock.advance(MINUTE);
+      expect(await importPublicEvents(sql, clock, async () => Response.json([{ ...descriptionEvidence, description }]))).toEqual({ published: true, events: 1 });
+      for (const [ageGroup, phone, allowed] of [["adult", adult, true], ["teen", teen, teenAllowed]] as const) {
+        const answer = await post(request(scenario + "-" + ageGroup, phone));
+        expect(answer.status).toBe(200);
+        const body = await answer.json();
+        expect(body).toMatchObject({ reason: "solo_events", delivery: "collected" });
+        expect(body.replies[0].includes(descriptionEvidence.link.url)).toBe(allowed);
+      }
+    }
     expect(escaped).toBe(before);
-    expect(lineSends).toHaveLength(2);
+    expect(lineSends).toHaveLength(welcomes.size);
   } finally {
     await server.stop(true);
     await service.close();
