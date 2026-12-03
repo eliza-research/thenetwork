@@ -233,6 +233,26 @@ export function lawReplayCopiesOnlyMissingRows(inRestored: boolean): boolean {
   return !replaysSourceRow(inRestored) || !inRestored;
 }
 
+/** Story: Carry privacy changes made after the backup into the restored database / A permanent prospect suppression survives a restore (spec/databaseRestore.md) */
+//@ pure
+export function replaysPermanentProspectSuppression(sourcePermanent: boolean, restoredPermanent: boolean, phoneHashChanged: boolean): boolean {
+  return sourcePermanent && (!restoredPermanent || phoneHashChanged);
+}
+
+/** Story: Carry privacy changes made after the backup into the restored database / A permanent prospect suppression survives a restore (spec/databaseRestore.md) */
+//@ pure
+export function lawReplayLeavesUnchangedPermanentProspectSuppression(restoredPermanent: boolean): boolean {
+  //@ ensures \result === true
+  return !restoredPermanent || !replaysPermanentProspectSuppression(true, restoredPermanent, false);
+}
+
+/** Story: Carry privacy changes made after the backup into the restored database / A permanent prospect suppression survives a restore (spec/databaseRestore.md) */
+//@ pure
+export function lawReplayExcludesTemporaryProspectSuppression(restoredPermanent: boolean, phoneHashChanged: boolean): boolean {
+  //@ ensures \result === true
+  return !replaysPermanentProspectSuppression(false, restoredPermanent, phoneHashChanged);
+}
+
 /** Story: Carry privacy changes made after the backup into the restored database / An erasure after the backup is replayed (spec/databaseRestore.md) */
 //@ pure
 export function replaysErasure(erasedAfterBackup: boolean, restoredErased: boolean): boolean {

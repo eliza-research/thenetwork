@@ -136,6 +136,21 @@ pure def replaysSourceRow(inRestored: bool): bool = not(inRestored)
 pure def lawReplayCopiesOnlyMissingRows(inRestored: bool): bool = replaysSourceRow(inRestored) implies not(inRestored)
 ```
 
+### A permanent prospect suppression survives a restore
+
+Read permanent prospect suppressions from the original database. Carry each key into the restored database if it has no permanent record for that key, or if the source supplies a different non-empty phone hash. An existing permanent record keeps its reason and any phone hash that the source omits. Remove restored cached prospects that match a permanent suppression by dedupe key or phone hash in the same transaction. Do not copy temporary prospect suppressions from the source. A repeated replay with the same source changes no suppression records.
+
+```quint
+pure def replaysPermanentProspectSuppression(sourcePermanent: bool, restoredPermanent: bool, phoneHashChanged: bool): bool =
+  sourcePermanent and (not(restoredPermanent) or phoneHashChanged)
+
+pure def lawReplayLeavesUnchangedPermanentProspectSuppression(restoredPermanent: bool): bool =
+  restoredPermanent implies not(replaysPermanentProspectSuppression(true, restoredPermanent, false))
+
+pure def lawReplayExcludesTemporaryProspectSuppression(restoredPermanent: bool, phoneHashChanged: bool): bool =
+  not(replaysPermanentProspectSuppression(false, restoredPermanent, phoneHashChanged))
+```
+
 ### An erasure after the backup is replayed
 
 New rule (F24): every account erasure appends one row to the erasure ledger, and a later join of the same number does not remove it. A person with a ledger row in the source that the restored database lacks, and who is live in the restored database, is erased again with the account erasure. Changed: the rule used to read the source tombstone, but a new join by the same number revives the tombstone, so a person who erased and then joined another app was missed and the restore brought back the erased memberships, profiles and opt-ins.
