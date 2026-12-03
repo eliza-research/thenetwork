@@ -2594,3 +2594,36 @@ describe("LT-MKT-02 Marketing persona qualification", () => {
     expect(buildReportSummary([caseDef], state, statePath).totals.manual_passed).toBe(1);
   });
 });
+
+describe("LT-CORE-20 meetup timing and feedback qualification", () => {
+  it("reopens generic passes and requires local and live evidence before completion", async () => {
+    const dir = makeTempDir();
+    const statePath = join(dir, "state.json");
+    const logDir = join(dir, "logs");
+    const def = getCaseById("LT-CORE-20")!;
+    expect(def).toMatchObject({ mode: "AUTO-LIVE", phase: 0, requiresPostgres: true });
+    expect(isMemoizableProbeKey(def.probeKey)).toBe(false);
+    const previous = createEmptyState();
+    for (const status of ["passed", "manual_passed"] as const) {
+      recordCaseResult(previous, { ...def, probeKey: "journey_eval_offline" }, {
+        status, memoizedFromCaseId: "LT-CORE-19",
+      });
+      expect(selectRunnableCases([def], previous).run).toEqual([def]);
+      expect(() => markManualCase(previous, def, "pass", "Fixture live receipt")).toThrow("successful signed PostgreSQL run");
+    }
+    saveState(statePath, previous);
+
+    const signed = vi.fn(async () => ({ status: "manual_pending" as const, summary: "Fixture local tests passed", exitCode: 0 }));
+    expect(await runCli({
+      argv: ["run", "--only", def.id, "--skip-network", "--state", statePath, "--log-dir", logDir],
+      env: {}, cwd: dir, stdout: () => {}, probeRegistry: { [def.probeKey]: signed },
+    })).toBe(0);
+    expect(signed).toHaveBeenCalledOnce();
+    const local = loadState(statePath);
+    expect(local.cases[def.id]).toMatchObject({ probeKey: def.probeKey, status: "manual_pending" });
+    expect(selectRunnableCases([def], local).skipped).toEqual([def]);
+    expect(() => markManualCase(local, def, "pass", "  ")).toThrow("live evidence notes");
+    expect(markManualCase(local, def, "pass", "Fixture live review and staged delivery receipts").status).toBe("manual_passed");
+    expect(selectRunnableCases([def], local).skipped).toEqual([def]);
+  });
+});

@@ -265,6 +265,12 @@ function hasVenueAuditReceipt(checkpoint: CaseCheckpoint): boolean {
   }
 }
 
+function hasSignedMeetupFeedbackRun(checkpoint: CaseCheckpoint | undefined): boolean {
+  if (checkpoint?.probeKey !== "signed_meetup_feedback_acceptance" || !checkpoint.logFile) return false;
+  const log = readCaseLog(checkpoint.logFile);
+  return log?.id === checkpoint.id && log.probeKey === checkpoint.probeKey && log.status === "manual_pending" && log.exitCode === 0;
+}
+
 export function markManualCase(
   state: StateFile,
   def: CaseDefinition,
@@ -331,6 +337,13 @@ export function markManualCase(
     const checkpoint = state.cases[def.id];
     if (!hasDayOfCoordinationReceipt(checkpoint) || !notes.trim()) {
       throw new Error("LT-CORE-18 requires the named local test receipt and evidence notes for the staged carrier walkthrough and product owner's F54 decision.");
+    }
+  }
+  if (def.probeKey === "signed_meetup_feedback_acceptance" && outcome === "pass") {
+    const checkpoint = state.cases[def.id];
+    if (!(checkpoint?.status === "manual_pending" || checkpoint?.status === "manual_passed") ||
+        !hasSignedMeetupFeedbackRun(checkpoint) || !notes.trim()) {
+      throw new Error("LT-CORE-20 requires a successful signed PostgreSQL run and live evidence notes before manual completion.");
     }
   }
   const status: CaseStatus = outcome === "pass" ? "manual_passed" : "failed";
@@ -402,6 +415,11 @@ export function effectiveCheckpointStatus(checkpoint: CaseCheckpoint | undefined
   if (checkpoint?.id === "LT-CORE-14" &&
     (checkpoint.status === "manual_passed" || (checkpoint.status === "passed" &&
       (checkpoint.probeKey !== "nyc_pair_acceptance" || checkpoint.memoizedFromCaseId !== undefined)))) {
+    return "pending";
+  }
+  if (checkpoint?.id === "LT-CORE-20" &&
+    (checkpoint.status === "passed" || (checkpoint.status === "manual_passed" &&
+      (checkpoint.probeKey !== "signed_meetup_feedback_acceptance" || !checkpoint.manualNotes?.trim())))) {
     return "pending";
   }
   if (checkpoint?.id === "LT-CORE-10" && checkpoint.probeKey !== "photo_screen_live" &&
@@ -552,7 +570,10 @@ export function selectRunnableCases(
       continue;
     }
     const effective = effectiveCheckpointStatus(existing);
+    const awaitingLiveMeetupEvidence = def.probeKey === "signed_meetup_feedback_acceptance" &&
+      existing?.status === "manual_pending" && hasSignedMeetupFeedbackRun(existing);
     if (effective === "passed" || effective === "manual_passed" || hasSignedVenueBookingReceipt(existing) ||
+      awaitingLiveMeetupEvidence ||
       (def.id === MARKETING_CACHE_CASE_ID && existing?.status === "manual_pending" && hasMarketingCacheReceipt(existing)) ||
       (existing?.status === "manual_pending" && hasVerifiedMarketingBudgetReceipt(existing)) ||
       (def.probeKey === "marketing_personas_live" && effective === "manual_pending")) {
