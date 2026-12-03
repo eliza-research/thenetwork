@@ -905,5 +905,6 @@ test("landing pages stay minimal (< 45 words) and lanes page hides adult control
   expect(lanesViewSrc).toContain("data-work-modes");
   expect(lanesViewSrc).toContain("data-lanes-disclosure");
   expect(lanesViewSrc).toContain("data-exchange-toggle");
-  expect(lanesViewSrc).toContain("isMinor ? QUICK_TAG_CHIPS.filter((chip) => chip.teenAllowed) : QUICK_TAG_CHIPS");
+  expect(lanesViewSrc).toContain("isTagVisibleForAge");
+  expect(lanesViewSrc).toContain("node.teenAllowed && node.allAgesSafe && node.adultSubstance !== true");
 });

@@ -33,6 +33,7 @@ import {
   isVenueAllAges,
   localParts,
   mapOntologyToOutcomePolicy,
+  parseExternalProspectReply,
   noShowDecision,
   normalizeLumaWebhookEvent,
   normalizeMeetupRsvpPoll,
@@ -691,7 +692,17 @@ describe("Pass 2 Core Meetup Hardening", () => {
     expect(declined).not.toContain("timing/logistics");
     expect(validateMatchmakerOutboundScript(declined, { onApp: true })).toEqual([]);
 
-    expect(validateMatchmakerOutboundScript(buildQualificationAgeRedLineScript(), { onApp: true })).toEqual([]);
+    const qualStandard = buildQualificationAgeRedLineScript();
+    const qualCasual = buildQualificationAgeRedLineScript({ tone: "casual" });
+    expect(validateMatchmakerOutboundScript(qualStandard, { onApp: true })).toEqual([]);
+    expect(validateMatchmakerOutboundScript(qualCasual, { onApp: true })).toEqual([]);
+    expect(qualStandard).toMatch(/18\+/);
+    expect(qualStandard.toLowerCase()).toContain("dealbreakers");
+    expect(qualCasual).toMatch(/18\+/);
+    expect(qualCasual.toLowerCase()).toContain("dealbreakers");
+    expect(parseExternalProspectReply("I'm 17 and sober").underage).toBe(true);
+    expect(parseExternalProspectReply("I'm 15 minutes away").underage).toBe(false);
+    expect(parseExternalProspectReply("Yep I'm 27, vegetarian and sober").confirmedAdult18Plus).toBe(true);
     expect(validateMatchmakerOutboundScript(buildSmsOptInScript("she's"), { onApp: true, firstContact: true })).toEqual([]);
 
     const gate = {

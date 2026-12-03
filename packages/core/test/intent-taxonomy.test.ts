@@ -8,10 +8,11 @@ describe("resolveDesireLane keyword matching", () => {
     expect(resolveDesireLane({ objective: "a party for smart people" })).toBe("ideal_friends");
     expect(resolveDesireLane({ objective: "brunch on Sunday" })).toBe("ideal_friends");
     expect(resolveDesireLane({ objective: "skill exchange circle" })).toBe("ideal_friends");
-    expect(resolveDesireLane({ objective: "campaign volunteers" })).toBe("ideal_friends");
+    expect(resolveDesireLane({ objective: "campaign organizers" })).toBe("ideal_friends");
   });
 
   it("still reads whole keywords and their inflections", () => {
+    expect(resolveDesireLane({ objective: "campaign volunteers" })).toBe("community_volunteers");
     expect(resolveDesireLane({ objective: "looking for a date" })).toBe("soulmate_dating");
     expect(resolveDesireLane({ objective: "dates and singles" })).toBe("soulmate_dating");
     expect(resolveDesireLane({ objective: "new friends for board games" })).toBe("ideal_friends");

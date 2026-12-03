@@ -421,10 +421,35 @@
     return { refresh: renderDock };
   }
 
+  // Canonical TAG_BY_ID quick-chip subset mirroring packages/core/src/tags/ontology.ts
+  const TAG_CATALOG = [
+    { id: "interest:bouldering", facet: "interest", label: "Bouldering", teenAllowed: true, allAgesSafe: true },
+    { id: "interest:running", facet: "interest", label: "Running", teenAllowed: true, allAgesSafe: true },
+    { id: "interest:film", facet: "interest", label: "Film & cinema", teenAllowed: true, allAgesSafe: true },
+    { id: "interest:ceramics", facet: "interest", label: "Ceramics", teenAllowed: true, allAgesSafe: true },
+    { id: "interest:indie_games", facet: "interest", label: "Indie games", teenAllowed: true, allAgesSafe: true },
+    { id: "interest:live_music", facet: "interest", label: "Live music", teenAllowed: true, allAgesSafe: true },
+    { id: "skill:software_eng", facet: "skill", label: "Software engineering", teenAllowed: true, allAgesSafe: true },
+    { id: "skill:design", facet: "skill", label: "Product design", teenAllowed: true, allAgesSafe: true },
+    { id: "skill:gtm_operator", facet: "skill", label: "Go-to-market", teenAllowed: false, allAgesSafe: true },
+    { id: "skill:fundraising", facet: "skill", label: "Fundraising", teenAllowed: false, allAgesSafe: true },
+    { id: "interest:backcountry_travel", facet: "interest", label: "Backcountry travel", teenAllowed: false, allAgesSafe: false },
+  ];
+
+  const TAG_BY_ID = Object.fromEntries(TAG_CATALOG.map((t) => [t.id, t]));
+
+  function tagsForAge(age) {
+    const isAdult = typeof age === "number" && age >= 18;
+    return TAG_CATALOG.filter((t) => isAdult || (t.teenAllowed && t.allAgesSafe));
+  }
+
   global.NetworkProto = {
     BRANDS,
     AGENTS,
     LANE_ORDER_BY_APP,
+    TAG_CATALOG,
+    TAG_BY_ID,
+    tagsForAge,
     brandMarkSvg,
     agentLogoSvg,
     imessageSvg,

@@ -53,6 +53,43 @@ export type {
 
 export type WorkspaceId = "command" | "analytics" | "outreach" | "trust" | "fleet";
 export type BrandTheme = "network" | "slop" | "peon" | "friends";
+export type AdPlatform = "meta" | "google" | "tiktok" | "reddit" | "x";
+
+export type AdCampaignRecord = {
+  id: string;
+  platform: string;
+  appId: string;
+  city: string;
+  name: string;
+  status: string;
+  dailyBudgetCents: number;
+  spentCents?: number;
+  destinationUrl?: string;
+  externalCampaignId?: string | null;
+  mode?: string;
+  createdAt?: string;
+  updatedAt?: string;
+};
+
+export type SupplyDemandCell = {
+  city: string;
+  lane: string;
+  supply: number | null;
+  demand: number | null;
+  suppressed: boolean;
+};
+
+export type AnalyticsOverviewPayload = {
+  supplyDemandCells?: SupplyDemandCell[];
+  kFloor?: number;
+};
+
+export type BanditArmView = BanditArm & {
+  cpaCents?: number | null;
+  stopRate?: number;
+  targetCpaCents?: number;
+  ftcFailCount?: number;
+};
 
 export type AnalyticsFilterState = {
   city: string;
@@ -216,6 +253,7 @@ export type GmailPollResult = {
 
 export type OverviewPayload = {
   generatedAt?: string;
+  emergencyLockdown?: boolean;
   campaigns?: {
     total?: number;
     active?: number;
@@ -238,7 +276,7 @@ export type OverviewPayload = {
     needsTakeover?: number;
     actionsUsedToday?: number;
   };
-  banditArms?: BanditArm[];
+  banditArms?: BanditArmView[];
   budget?: {
     monthlyBudgetCents?: number;
     spentCents?: number;
@@ -565,7 +603,9 @@ export type WorkspaceDatasets = {
   campaigns: Campaign[];
   agents: MarketingAgent[];
   devices: DeviceNode[];
-  banditArms: BanditArm[];
+  banditArms: BanditArmView[];
+  adCampaigns: AdCampaignRecord[];
+  supplyDemandCells: SupplyDemandCell[];
   deals: BdDeal[];
   qrBatches: QrBatch[];
   vips: VipProspect[];

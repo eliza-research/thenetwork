@@ -1424,6 +1424,8 @@ export interface ParsedDiscoveryRequest {
   youtubeChannelIds?: string[];
   includeSources?: string[];
   includeVipBd?: boolean;
+  autoPersist?: boolean;
+  campaignId?: string;
 }
 
 export function parseDiscoveryRequest(raw: unknown): ParsedDiscoveryRequest {
@@ -1457,6 +1459,8 @@ export function parseDiscoveryRequest(raw: unknown): ParsedDiscoveryRequest {
     youtubeChannelIds: optStringArray(b.youtubeChannelIds, "youtubeChannelIds", 10),
     includeSources: rawSources,
     includeVipBd,
+    autoPersist: optBool(b.autoPersist, "autoPersist"),
+    campaignId: optString(b.campaignId, "campaignId", 128),
   };
 }
 
@@ -2124,10 +2128,13 @@ export interface ParsedCreateAntiFraud {
   hasW9?: boolean;
   isMinor?: boolean;
   reason?: string | null;
+  phoneE164?: string;
 }
 
 export function parseCreateAntiFraud(raw: unknown): ParsedCreateAntiFraud {
   const b = asRecord(raw);
+  const rawPhone = optString(b.phoneE164 ?? b.phone, "phoneE164", 40);
+  const phoneE164 = rawPhone ? normalizePhone(rawPhone) ?? undefined : undefined;
   return {
     id: optString(b.id, "id", 128),
     campaignId: reqString(b.campaignId, "campaignId", 128),
@@ -2142,6 +2149,7 @@ export function parseCreateAntiFraud(raw: unknown): ParsedCreateAntiFraud {
     hasW9: optBool(b.hasW9, "hasW9"),
     isMinor: optBool(b.isMinor, "isMinor"),
     reason: optNullableString(b.reason, "reason", 500),
+    phoneE164,
   };
 }
 
@@ -2524,4 +2532,235 @@ export function parsePlatformInteract(raw: unknown): ParsedPlatformInteract {
     isBff: optBool(b.isBff, "isBff"),
     city: b.city !== undefined && b.city !== null ? parseCityParam(b.city, "city") : undefined,
   };
+}
+
+export interface ParsedResolveDeviceTakeover {
+  resolution: "completed" | "dismissed";
+  note?: string;
+}
+
+export function parseResolveDeviceTakeover(raw: unknown): ParsedResolveDeviceTakeover {
+  const b = asRecord(raw);
+  const resolutions = new Set(["completed", "dismissed"] as const);
+  return {
+    resolution: optEnum(b.resolution, "resolution", resolutions) ?? "completed",
+    note: optString(b.note, "note", 500),
+  };
+}
+
+export type AdPlatformShort = "meta" | "google" | "tiktok" | "reddit" | "x";
+
+export interface ParsedCreateAdCampaign {
+  platform: AdPlatformShort;
+  appId: BrandAppId;
+  city: string;
+  name: string;
+  dailyBudgetCents: number;
+  destinationUrl: string;
+  campaignId?: string;
+  objective?: string;
+  adCopy?: string;
+  accountId?: string;
+}
+
+export function parseCreateAdCampaign(raw: unknown): ParsedCreateAdCampaign {
+  const b = asRecord(raw);
+  const rawPlatform = reqString(b.platform, "platform", 32).toLowerCase();
+  const platformMap: Record<string, AdPlatformShort> = {
+    meta: "meta",
+    meta_ads: "meta",
+    google: "google",
+    google_ads: "google",
+    tiktok: "tiktok",
+    tiktok_ads: "tiktok",
+    reddit: "reddit",
+    reddit_ads: "reddit",
+    x: "x",
+    x_ads: "x",
+  };
+  const platform = platformMap[rawPlatform];
+  if (!platform) {
+    throw new HttpValidationError(
+      400,
+      "INVALID_AD_PLATFORM",
+      `Unsupported ad platform '${rawPlatform}'. Expected meta, google, tiktok, reddit, or x.`,
+    );
+  }
+  return {
+    platform,
+    appId: optEnum(b.appId, "appId", BRAND_APP_IDS) ?? "ntwrk",
+    city: b.city !== undefined && b.city !== null ? parseCityParam(b.city, "city") : "nyc",
+    name: reqString(b.name, "name", 200),
+    dailyBudgetCents: reqInt(b.dailyBudgetCents, "dailyBudgetCents", 100, 10_000_000),
+    destinationUrl: validatePublicHttpsUrl(b.destinationUrl, "destinationUrl"),
+    campaignId: optString(b.campaignId, "campaignId", 128),
+    objective: optString(b.objective, "objective", 80),
+    adCopy: optString(b.adCopy, "adCopy", 1000),
+    accountId: optString(b.accountId, "accountId", 128),
+  };
+}
+
+export interface ParsedAdConversion {
+  platform: AdPlatformShort;
+  eventName: string;
+  eventId: string;
+  valueCents?: number;
+  gclid?: string;
+  fbclid?: string;
+  ttclid?: string;
+  hashedEmail?: string;
+  hashedPhone?: string;
+  eventSourceUrl?: string;
+  campaignId?: string;
+  accountId?: string;
+  conversionAction?: string;
+}
+
+export function parseAdConversion(raw: unknown): ParsedAdConversion {
+  const b = asRecord(raw);
+  const rawPlatform = reqString(b.platform, "platform", 32).toLowerCase();
+  const platformMap: Record<string, AdPlatformShort> = {
+    meta: "meta",
+    meta_ads: "meta",
+    google: "google",
+    google_ads: "google",
+    tiktok: "tiktok",
+    tiktok_ads: "tiktok",
+    reddit: "reddit",
+    reddit_ads: "reddit",
+    x: "x",
+    x_ads: "x",
+  };
+  const platform = platformMap[rawPlatform];
+  if (!platform) {
+    throw new HttpValidationError(
+      400,
+      "INVALID_AD_PLATFORM",
+      `Unsupported ad platform '${rawPlatform}'.`,
+    );
+  }
+  const eventSourceUrlRaw = optString(b.eventSourceUrl, "eventSourceUrl", 2048);
+  return {
+    platform,
+    eventName: reqString(b.eventName, "eventName", 100),
+    eventId: reqString(b.eventId, "eventId", 160),
+    valueCents: optInt(b.valueCents, "valueCents", 0, 100_000_000),
+    gclid: optString(b.gclid, "gclid", 256),
+    fbclid: optString(b.fbclid, "fbclid", 256),
+    ttclid: optString(b.ttclid, "ttclid", 256),
+    hashedEmail: optString(b.hashedEmail, "hashedEmail", 128),
+    hashedPhone: optString(b.hashedPhone, "hashedPhone", 128),
+    eventSourceUrl: eventSourceUrlRaw
+      ? validatePublicHttpsUrl(eventSourceUrlRaw, "eventSourceUrl")
+      : undefined,
+    campaignId: optString(b.campaignId, "campaignId", 128),
+    accountId: optString(b.accountId, "accountId", 128),
+    conversionAction: optString(b.conversionAction, "conversionAction", 200),
+  };
+}
+
+export interface ParsedPrintFliers {
+  campaignId?: string;
+  provider?: "printful" | "4over" | "lob";
+  quantity: number;
+  productSpec: string;
+  artworkUrl: string;
+  shipToName: string;
+  shipToAddress: string;
+  shipToCity: string;
+  shipToState: string;
+  shipToPostalCode: string;
+  shipToCountry?: string;
+  unitCostCents?: number;
+  idempotencyKey?: string;
+}
+
+export function parsePrintFliers(raw: unknown): ParsedPrintFliers {
+  const b = asRecord(raw);
+  const providers = new Set(["printful", "4over", "lob"] as const);
+  return {
+    campaignId: optString(b.campaignId, "campaignId", 128),
+    provider: optEnum(b.provider, "provider", providers),
+    quantity: reqInt(b.quantity, "quantity", 1, 50_000),
+    productSpec: reqString(b.productSpec, "productSpec", 200),
+    artworkUrl: validatePublicHttpsUrl(b.artworkUrl, "artworkUrl"),
+    shipToName: reqString(b.shipToName, "shipToName", 160),
+    shipToAddress: reqString(b.shipToAddress, "shipToAddress", 240),
+    shipToCity: reqString(b.shipToCity, "shipToCity", 120),
+    shipToState: reqString(b.shipToState, "shipToState", 60),
+    shipToPostalCode: reqString(b.shipToPostalCode, "shipToPostalCode", 32),
+    shipToCountry: optString(b.shipToCountry, "shipToCountry", 12),
+    unitCostCents: optInt(b.unitCostCents, "unitCostCents", 1, 100_000),
+    idempotencyKey: optString(b.idempotencyKey, "idempotencyKey", 200),
+  };
+}
+
+export interface ParsedCreateBounty {
+  campaignId?: string;
+  title: string;
+  description: string;
+  city: string;
+  locationHint: string;
+  budgetCents: number;
+  adultOnly?: boolean;
+  ftcDisclosureRequired?: boolean;
+  idempotencyKey?: string;
+}
+
+export function parseCreateBounty(raw: unknown): ParsedCreateBounty {
+  const b = asRecord(raw);
+  return {
+    campaignId: optString(b.campaignId, "campaignId", 128),
+    title: reqString(b.title, "title", 200),
+    description: reqString(b.description, "description", 4000),
+    city: b.city !== undefined && b.city !== null ? parseCityParam(b.city, "city") : "nyc",
+    locationHint: reqString(b.locationHint, "locationHint", 240),
+    budgetCents: reqInt(b.budgetCents, "budgetCents", 500, 10_000_000),
+    adultOnly: optBool(b.adultOnly, "adultOnly"),
+    ftcDisclosureRequired: optBool(b.ftcDisclosureRequired, "ftcDisclosureRequired"),
+    idempotencyKey: optString(b.idempotencyKey, "idempotencyKey", 200),
+  };
+}
+
+export interface ParsedCreateLumaEvent {
+  campaignId?: string;
+  title: string;
+  description: string;
+  startIso: string;
+  endIso?: string;
+  city: string;
+  neighborhood?: string;
+  venueName: string;
+  capacity?: number;
+  approvalRequired?: boolean;
+  idempotencyKey?: string;
+}
+
+export function parseCreateLumaEvent(raw: unknown): ParsedCreateLumaEvent {
+  const b = asRecord(raw);
+  return {
+    campaignId: optString(b.campaignId, "campaignId", 128),
+    title: reqString(b.title, "title", 200),
+    description: reqString(b.description, "description", 4000),
+    startIso: reqString(b.startIso, "startIso", 64),
+    endIso: optString(b.endIso, "endIso", 64),
+    city: b.city !== undefined && b.city !== null ? parseCityParam(b.city, "city") : "nyc",
+    neighborhood: optString(b.neighborhood, "neighborhood", 120),
+    venueName: reqString(b.venueName, "venueName", 200),
+    capacity: optInt(b.capacity, "capacity", 2, 1000),
+    approvalRequired: optBool(b.approvalRequired, "approvalRequired"),
+    idempotencyKey: optString(b.idempotencyKey, "idempotencyKey", 200),
+  };
+}
+
+export function parseDtmfPin(raw: unknown, field = "pin"): string {
+  const pin = reqString(raw, field, 16);
+  if (!/^\d{6}$/.test(pin)) {
+    throw new HttpValidationError(
+      400,
+      "INVALID_DTMF_PIN",
+      `${field} must be a 6-digit numeric PIN (100000-999999).`,
+    );
+  }
+  return pin;
 }

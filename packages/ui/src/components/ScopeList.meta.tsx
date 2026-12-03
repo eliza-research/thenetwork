@@ -10,6 +10,7 @@ export const meta: ComponentMeta<ScopeListProps> = {
       const items = within(canvasElement).getAllByRole("listitem");
       await expect(items).toHaveLength(3);
       await expect(items.some((item) => item.textContent?.includes(":"))).toBe(false);
+      await expect(items[2]?.textContent).toContain("tags, work modes, and draft-only local exchange listings");
     },
   },
 };

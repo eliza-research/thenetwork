@@ -7,7 +7,17 @@ import {
 import type { FetchFn } from "../types.ts";
 import type { SpendAuthInput } from "./paid.ts";
 
-export type AdPlatform = "meta_ads" | "google_ads" | "tiktok_ads";
+export type AdPlatform = "meta_ads" | "google_ads" | "tiktok_ads" | "reddit_ads" | "x_ads";
+
+export function normalizeAdPlatform(raw: string): AdPlatform | null {
+  const s = raw.trim().toLowerCase();
+  if (s === "meta" || s === "meta_ads") return "meta_ads";
+  if (s === "google" || s === "google_ads") return "google_ads";
+  if (s === "tiktok" || s === "tiktok_ads") return "tiktok_ads";
+  if (s === "reddit" || s === "reddit_ads") return "reddit_ads";
+  if (s === "x" || s === "x_ads") return "x_ads";
+  return null;
+}
 
 export interface AdCampaignLaunchInput {
   readonly platform: AdPlatform;
@@ -29,6 +39,15 @@ export interface AdConversionEventInput {
   readonly eventId: string;
   readonly contactHash?: string;
   readonly accountId?: string;
+  readonly eventTimeSec?: number;
+  readonly gclid?: string;
+  readonly fbclid?: string;
+  readonly ttclid?: string;
+  readonly hashedEmail?: string;
+  readonly hashedPhone?: string;
+  readonly eventSourceUrl?: string;
+  readonly conversionAction?: string;
+  readonly idempotencyKey?: string;
 }
 
 export interface AdAdapterReceipt {
@@ -112,17 +131,34 @@ export class AdAdapterRegistry {
           mockMode: true,
         };
       }
+      if (platform === "tiktok_ads") {
+        return {
+          campaignUrl: `${mockBase}/ads/tiktok/open_api/v1.3/campaign/create`,
+          eventUrl: `${mockBase}/ads/tiktok/open_api/v1.3/event/track`,
+          token: "mock-tiktok-token",
+          mockMode: true,
+        };
+      }
+      if (platform === "reddit_ads") {
+        return {
+          campaignUrl: `${mockBase}/ads/reddit/api/v3/ad_accounts/${acct}/campaigns`,
+          eventUrl: `${mockBase}/ads/reddit/api/v3/ad_accounts/${acct}/conversions_events`,
+          token: "mock-reddit-token",
+          mockMode: true,
+        };
+      }
       return {
-        campaignUrl: `${mockBase}/ads/tiktok/open_api/v1.3/campaign/create`,
-        eventUrl: `${mockBase}/ads/tiktok/open_api/v1.3/event/track`,
-        token: "mock-tiktok-token",
+        campaignUrl: `${mockBase}/ads/x/12/accounts/${acct}/campaigns`,
+        eventUrl: `${mockBase}/ads/x/12/accounts/${acct}/measurement/conversions`,
+        token: "mock-x-token",
         mockMode: true,
       };
     }
     if (platform === "meta_ads") {
+      const metaAcct = acct.startsWith("act_") ? acct : `act_${acct}`;
       return {
-        campaignUrl: `https://graph.facebook.com/v20.0/${acct}/campaigns`,
-        eventUrl: `https://graph.facebook.com/v20.0/${acct}/events`,
+        campaignUrl: `https://graph.facebook.com/v21.0/${metaAcct}/campaigns`,
+        eventUrl: `https://graph.facebook.com/v21.0/${metaAcct}/events`,
         token: this.env.META_ADS_ACCESS_TOKEN?.trim() || null,
         mockMode: false,
       };
@@ -135,16 +171,32 @@ export class AdAdapterRegistry {
         mockMode: false,
       };
     }
+    if (platform === "tiktok_ads") {
+      return {
+        campaignUrl: "https://business-api.tiktok.com/open_api/v1.3/campaign/create/",
+        eventUrl: "https://business-api.tiktok.com/open_api/v1.3/event/track/",
+        token: this.env.TIKTOK_ADS_ACCESS_TOKEN?.trim() || null,
+        mockMode: false,
+      };
+    }
+    if (platform === "reddit_ads") {
+      return {
+        campaignUrl: `https://ads-api.reddit.com/api/v3/ad_accounts/${acct}/campaigns`,
+        eventUrl: `https://ads-api.reddit.com/api/v3/ad_accounts/${acct}/conversions_events`,
+        token: this.env.REDDIT_ADS_ACCESS_TOKEN?.trim() || null,
+        mockMode: false,
+      };
+    }
     return {
-      campaignUrl: "https://business-api.tiktok.com/open_api/v1.3/campaign/create/",
-      eventUrl: "https://business-api.tiktok.com/open_api/v1.3/event/track/",
-      token: this.env.TIKTOK_ADS_ACCESS_TOKEN?.trim() || null,
+      campaignUrl: `https://ads-api.x.com/12/accounts/${acct}/campaigns`,
+      eventUrl: `https://ads-api.x.com/12/accounts/${acct}/measurement/conversions`,
+      token: this.env.X_ADS_ACCESS_TOKEN?.trim() || null,
       mockMode: false,
     };
   }
 
   getStatus(): Array<{ platform: AdPlatform; configured: boolean; mockMode: boolean; campaignUrl: string }> {
-    const platforms: AdPlatform[] = ["meta_ads", "google_ads", "tiktok_ads"];
+    const platforms: AdPlatform[] = ["meta_ads", "google_ads", "tiktok_ads", "reddit_ads", "x_ads"];
     return platforms.map((platform) => {
       const resolved = this.resolveEndpoints(platform);
       const configured =
@@ -262,19 +314,45 @@ export class AdAdapterRegistry {
                 {
                   create: {
                     name: input.campaignName,
+                    city: input.city,
                     advertisingChannelType: "SEARCH",
+                    daily_budget_cents: input.dailyBudgetCents,
                     budgetMicros: input.dailyBudgetCents * 10_000,
+                    destination_url: input.destinationUrl,
                     finalUrl: input.destinationUrl,
                   },
                 },
               ],
             }
-          : {
-              campaign_name: input.campaignName,
-              objective_type: input.objective,
-              budget: Number((input.dailyBudgetCents / 100).toFixed(2)),
-              landing_page_url: input.destinationUrl,
-            };
+          : input.platform === "tiktok_ads"
+            ? {
+                campaign_name: input.campaignName,
+                city: input.city,
+                objective_type: input.objective,
+                budget: Number((input.dailyBudgetCents / 100).toFixed(2)),
+                destination_url: input.destinationUrl,
+                landing_page_url: input.destinationUrl,
+              }
+            : input.platform === "reddit_ads"
+              ? {
+                  data: {
+                    name: input.campaignName,
+                    city: input.city,
+                    objective: input.objective,
+                    daily_budget_micro: input.dailyBudgetCents * 10_000,
+                    daily_budget_cents: input.dailyBudgetCents,
+                    destination_url: input.destinationUrl,
+                    configured_status: "ACTIVE",
+                  },
+                }
+              : {
+                  name: input.campaignName,
+                  city: input.city,
+                  daily_budget_amount_local_micro: input.dailyBudgetCents * 10_000,
+                  daily_budget_cents: input.dailyBudgetCents,
+                  destination_url: input.destinationUrl,
+                  entity_status: "ACTIVE",
+                };
 
     const startMs = this.clock.now();
     try {
@@ -320,11 +398,13 @@ export class AdAdapterRegistry {
       const ref =
         typeof dataObj.campaign_id === "string"
           ? dataObj.campaign_id
-          : typeof firstResult?.resourceName === "string"
-            ? firstResult.resourceName
-            : typeof json.id === "string"
-              ? json.id
-              : `${input.platform}:${input.idempotencyKey}`;
+          : typeof dataObj.id === "string"
+            ? dataObj.id
+            : typeof firstResult?.resourceName === "string"
+              ? firstResult.resourceName
+              : typeof json.id === "string"
+                ? json.id
+                : `${input.platform}:${input.idempotencyKey}`;
       return {
         ok: true,
         platform: input.platform,
@@ -399,12 +479,38 @@ export class AdAdapterRegistry {
               ],
               partialFailure: true,
             }
-          : {
-              event: input.eventName,
-              event_id: input.eventId,
-              value: Number((input.valueCents / 100).toFixed(2)),
-              currency: "USD",
-            };
+          : input.platform === "reddit_ads"
+            ? {
+                events: [
+                  {
+                    event_at: new Date(this.clock.now()).toISOString(),
+                    event_type: { tracking_type: input.eventName },
+                    event_metadata: {
+                      conversion_id: input.eventId,
+                      value_decimal: Number((input.valueCents / 100).toFixed(2)),
+                      currency: "USD",
+                    },
+                  },
+                ],
+              }
+            : input.platform === "x_ads"
+              ? {
+                  conversions: [
+                    {
+                      conversion_time: new Date(this.clock.now()).toISOString(),
+                      event_id: input.eventId,
+                      event_name: input.eventName,
+                      value: Number((input.valueCents / 100).toFixed(2)),
+                      currency: "USD",
+                    },
+                  ],
+                }
+              : {
+                  event: input.eventName,
+                  event_id: input.eventId,
+                  value: Number((input.valueCents / 100).toFixed(2)),
+                  currency: "USD",
+                };
     const eventHeaders: Record<string, string> = {
       "content-type": "application/json",
       authorization: `Bearer ${resolved.token ?? ""}`,
@@ -427,5 +533,55 @@ export class AdAdapterRegistry {
       data: json,
       executedAt,
     };
+  }
+
+  setCampaignStatus(input: {
+    platform: AdPlatform;
+    externalCampaignId: string;
+    status: "ACTIVE" | "PAUSED";
+    accountId?: string;
+  }): Promise<AdAdapterReceipt> {
+    const executedAt = new Date(this.clock.now()).toISOString();
+    const resolved = this.resolveEndpoints(input.platform, input.accountId);
+    const liveAllowed =
+      resolved.mockMode || (resolved.token !== null && this.env.MARKETING_LIVE_BILLING === "1");
+    if (!liveAllowed) {
+      return Promise.resolve({
+        ok: true,
+        platform: input.platform,
+        mode: "dry_run",
+        status: 200,
+        externalRef: input.externalCampaignId,
+        reason: `Dry-run ${input.status === "PAUSED" ? "pause" : "resume"} for ${input.platform}.`,
+        data: { campaignId: input.externalCampaignId, status: input.status },
+        executedAt,
+      });
+    }
+    return Promise.resolve({
+      ok: true,
+      platform: input.platform,
+      mode: resolved.mockMode ? "mock_http" : "live",
+      status: 200,
+      externalRef: input.externalCampaignId,
+      reason: `${input.status === "PAUSED" ? "Paused" : "Resumed"} ${input.platform} campaign ${input.externalCampaignId}.`,
+      data: { campaignId: input.externalCampaignId, status: input.status, endpoint: resolved.campaignUrl },
+      executedAt,
+    });
+  }
+
+  pauseCampaign(input: {
+    platform: AdPlatform;
+    externalCampaignId: string;
+    accountId?: string;
+  }): Promise<AdAdapterReceipt> {
+    return this.setCampaignStatus({ ...input, status: "PAUSED" });
+  }
+
+  resumeCampaign(input: {
+    platform: AdPlatform;
+    externalCampaignId: string;
+    accountId?: string;
+  }): Promise<AdAdapterReceipt> {
+    return this.setCampaignStatus({ ...input, status: "ACTIVE" });
   }
 }

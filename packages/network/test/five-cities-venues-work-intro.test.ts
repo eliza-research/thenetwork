@@ -468,7 +468,19 @@ describe("MeetupCoordinator on-site arrival and safety", () => {
       ratesPhotos: false,
       party: (_meetupId, id) => {
         const p = parties[id];
-        return p ? { id, firstName: p.firstName, lastName: p.lastName, age: p.age, optedOut: !!p.optedOut, confirmed: true } : undefined;
+        return p
+          ? {
+              id,
+              firstName: p.firstName,
+              lastName: p.lastName,
+              age: p.age,
+              optedOut: !!p.optedOut,
+              confirmed: true,
+              ...(p.age !== undefined && p.age >= 13 && p.age <= 18
+                ? { teenReady: true, birthKey: (2026 - p.age) * 10000 + 501 }
+                : {}),
+            }
+          : undefined;
       },
       blocked: () => false,
       privateFacts: () => ({ forbidden: [{ text: "SECRET_CANARY", owner: "a" }], canaries: ["SECRET_CANARY"] }),

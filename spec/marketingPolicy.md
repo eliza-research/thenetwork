@@ -1210,6 +1210,18 @@ pure def supplyDemandCellReportable(adultCount: int, includesMinor: bool): bool 
 pure def lawSmallOrMinorCellSuppressed(adultCount: int, includesMinor: bool): bool =
   (adultCount < supplyDemandKFloor or includesMinor) implies
     not(supplyDemandCellReportable(adultCount, includesMinor))
+```
+
+### Craigslist stays read-only with zero automated outbound messaging
+
+Craigslist is used strictly for read-only discovery and operator-prepared manual job-post packets. Automated outbound replies, emails, or scraped-contact outreach on Craigslist are never allowed (`craigslistOutboundAllowed`).
+
+```quint
+pure def craigslistOutboundAllowed(isCraigslistChannel: bool, isAutomatedOutbound: bool): bool =
+  not(isCraigslistChannel and isAutomatedOutbound)
+
+pure def lawCraigslistNeverSendsAutomatedOutbound(isAutomatedOutbound: bool): bool =
+  isAutomatedOutbound implies not(craigslistOutboundAllowed(true, isAutomatedOutbound))
 
 pure val gmailWarmupDayValues = Set(0, 1, 3, 4, 7, 8, 14, 15, 30)
 pure val gmailDayAValues = Set(0, 1, 3, 4, 7, 8, 14, 15, 30)

@@ -440,6 +440,7 @@
         chaosActive: new Set(),
         helpOpen: false,
         searchQuery: "",
+        convoSearchLog: null,
         truthLens: false,
         showTakeover: false,
         takeoverMessages: [
@@ -1056,10 +1057,10 @@
                   <div>${P.statusMarkHtml("warn", "Monthly LLM + SMS budget at 84% (≥80% amber)")}</div>
                   <div class="progress-track"><div class="progress-fill warn" style="width:84%"></div></div>
                   <table class="data-table" data-proto-id="metrics-cost-daily">
-                    <thead><tr><th>Day</th><th>LLM (gpt-6-luna)</th><th>SMS</th><th>Total</th></tr></thead>
+                    <thead><tr><th>Day</th><th>LLM (gpt-6-luna)</th><th>SMS</th><th>Total</th><th>p95 Latency</th></tr></thead>
                     <tbody>
-                      <tr><td class="mono">Dec 02</td><td class="tabular">$14.20</td><td class="tabular">$4.80</td><td class="tabular">$19.00</td></tr>
-                      <tr><td class="mono">Dec 01</td><td class="tabular">$12.90</td><td class="tabular">$4.10</td><td class="tabular">$17.00</td></tr>
+                      <tr><td class="mono">Dec 02</td><td class="tabular">$14.20</td><td class="tabular">$4.80</td><td class="tabular">$19.00</td><td class="tabular">410ms</td></tr>
+                      <tr><td class="mono">Dec 01</td><td class="tabular">$12.90</td><td class="tabular">$4.10</td><td class="tabular">$17.00</td><td class="tabular">385ms</td></tr>
                     </tbody>
                   </table>
                 </div>
@@ -1389,6 +1390,7 @@
                   <div class="section-head">Outreach policy</div>
                   <div class="muted">Quiet hours: 22:00–08:00 local · Max probes: 2/wk</div>
                   <div class="muted">Leak guard: <strong>Enforced</strong> · Dry-run without <span class="mono">NETWORK_CHANNEL</span></div>
+                  <div class="muted" data-proto-id="ops-cost-latency-row">Cost &amp; latency: <strong>$19.00/day</strong> (84% cap) · LLM p95 <strong>410ms</strong> · Search p95 <strong>310ms</strong></div>
                 </div>
               </div>
             </div>
@@ -1569,7 +1571,7 @@
                 <button type="button" class="segment${state.stage === "Map" ? " active" : ""}" data-set-stage="Map">Map</button>
                 <button type="button" class="segment${state.stage === "Graph" ? " active" : ""}" data-set-stage="Graph">Graph</button>
               </div>
-              <input class="input" style="width:11rem;height:1.875rem;font-size:0.75rem" placeholder="Search (/)…" value="${P.escapeHtml(state.searchQuery)}" data-obs-search data-proto-id="obs-search" />
+              <input class="input" style="width:15rem;height:1.875rem;font-size:0.75rem" placeholder="Search (/) · Shift+Enter: safety convo" title="Press Enter to filter or Shift+Enter for logged safety conversation search (safety role required)" value="${P.escapeHtml(state.searchQuery)}" data-obs-search data-proto-id="obs-search" />
               <button type="button" class="btn btn-outline btn-sm" data-toggle-lookup data-proto-id="obs-crossapp-btn">Cross-app</button>
               <span class="muted" style="font-size:0.75rem" data-proto-id="obs-role-label">${P.escapeHtml(roleInfo().label)}</span>
               <button type="button" class="btn btn-ghost btn-sm" data-toggle-help aria-label="Help &amp; shortcuts" data-proto-id="obs-help-btn">?</button>
@@ -1623,6 +1625,11 @@
                 ${["All", "In review", "Open", "Met", "Closed"].map((v) => `<option value="${v}"${state.stateFilter === v ? " selected" : ""}>${v === "All" ? "All states" : v}</option>`).join("")}
               </select>
             </span>
+          </div>` : ""}
+
+          ${state.consoleView === "WorkspaceView" && state.convoSearchLog ? `<div class="alert ${state.convoSearchLog.allowed ? "alert-info" : "alert-warn"}" style="margin:0.5rem 1rem 0;display:flex;justify-content:space-between;align-items:center;gap:0.5rem" data-proto-id="obs-convo-search-banner">
+            <span>${P.escapeHtml(state.convoSearchLog.message)}</span>
+            <button type="button" class="btn btn-ghost btn-sm" data-clear-convo-search>Dismiss</button>
           </div>` : ""}
 
           ${state.consoleView === "WorkspaceView"
@@ -1732,9 +1739,31 @@
         if (searchEl) {
           searchEl.addEventListener("input", (e) => { state.searchQuery = e.target.value; });
           searchEl.addEventListener("keydown", (e) => {
-            if (e.key === "Enter") { render(); }
+            if (e.key === "Enter" && e.shiftKey) {
+              e.preventDefault();
+              const q = state.searchQuery.trim() || "*";
+              if (can("safety") || isAdmin()) {
+                addAudit("safety.convo_search", q, "Logged Shift+Enter conversation search");
+                state.convoSearchLog = {
+                  allowed: true,
+                  message: `Safety conversation search logged (Shift+Enter) for "${q}" · 2 audited matches · Audit entry recorded.`,
+                };
+              } else {
+                state.convoSearchLog = {
+                  allowed: false,
+                  message: "Safety role required for logged Shift+Enter conversation search.",
+                };
+              }
+              render();
+            } else if (e.key === "Enter") {
+              render();
+            }
           });
         }
+        root.querySelector("[data-clear-convo-search]")?.addEventListener("click", () => {
+          state.convoSearchLog = null;
+          render();
+        });
 
         // ALL FilterBar controls wired live!
         root.querySelector("[data-city]")?.addEventListener("change", (e) => { state.city = e.target.value; render(); });

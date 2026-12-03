@@ -233,6 +233,12 @@ export function App() {
 
   const activeWorkspaceLabel = WORKSPACES.find((w) => w.value === s.workspace)?.label ?? "Command";
   const campaigns = s.datasets.campaigns;
+  const activeCampaign = campaigns.find((c) => c.id === s.selectedCampaignId) ?? campaigns[0];
+  const emergencyLockdown =
+    Boolean(s.summary?.overview?.emergencyLockdown) ||
+    (s.summary?.overview?.campaigns?.lockdownCount ?? 0) > 0 ||
+    activeCampaign?.riskDial === "lockdown";
+  const slopCash = s.summary?.overview?.slopCash;
 
   return (
     <div className="flex min-h-screen flex-col bg-background text-foreground">
@@ -298,6 +304,31 @@ export function App() {
         />
       </TopBar>
 
+      {emergencyLockdown ? (
+        <div role="alert" className="border-b border-destructive bg-destructive/15 px-4 py-2.5 text-destructive">
+          <div className="mx-auto flex w-full max-w-7xl flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="flex flex-wrap items-center gap-2">
+              <StatusMark tone="destructive" label="EMERGENCY LOCKDOWN" showLabel />
+              <span className="font-medium text-foreground">
+                Lockdown is active — automated outreach, paid ad spend, and autopilot dispatch are halted.
+              </span>
+            </div>
+            <div className="flex items-center gap-2">
+              {s.workspace !== "command" ? (
+                <Button variant="destructive" size="sm" onClick={() => marketingStore.setWorkspace("command")}>
+                  Open Campaign Controls
+                </Button>
+              ) : null}
+              {s.workspace !== "trust" ? (
+                <Button variant="outline" size="sm" onClick={() => marketingStore.setWorkspace("trust")}>
+                  Compliance Audit
+                </Button>
+              ) : null}
+            </div>
+          </div>
+        </div>
+      ) : null}
+
       {s.simEnabled ? (
         <div className="border-b border-border bg-background/95 px-4 py-2">
           <SimControlBar
@@ -342,6 +373,20 @@ export function App() {
         {s.workspace === "trust" ? <FieldTrustWorkspace /> : null}
         {s.workspace === "fleet" ? <FleetOpsWorkspace /> : null}
       </main>
+
+      <footer className="border-t border-border bg-muted/40 px-4 py-2 text-xs text-muted-foreground">
+        <div className="mx-auto flex w-full max-w-7xl flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <span>slop.cash settlement hook</span>
+            <StatusMark tone="neutral" label={slopCash?.enabled ? "Enabled" : "Locked off"} showLabel />
+          </div>
+          <div className="flex flex-wrap items-center gap-3 tabular-nums">
+            {emergencyLockdown ? <StatusMark tone="destructive" label="Lockdown active" showLabel /> : null}
+            <span>{`City: ${s.selectedCity.toUpperCase()}`}</span>
+            <StatusMark tone={s.sseConnected ? "ok" : "warn"} label={s.sseConnected ? "SSE live" : "Polling (15s)"} showLabel />
+          </div>
+        </div>
+      </footer>
 
       <Toaster className="top-14 bottom-auto">
         {s.toasts.map((toast) => (

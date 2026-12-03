@@ -6092,7 +6092,9 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
         skillUrl: "https://ntwrk.party/SKILL.md",
         candidate: { inviteAttempts: 1, status: "invited" },
       });
-      expect(accepted?.data.inviteText).toContain("https://ntwrk.party/SKILL.md");
+      expect(accepted?.data.inviteText).toContain("https://ntwrk.party");
+      expect(accepted?.data.inviteText).toContain("New York City");
+      expect(accepted?.data.inviteText).not.toContain("SKILL.md");
       expect(denied?.data).toMatchObject({
         allowed: false,
         blockedReason: "candidate_already_invited",

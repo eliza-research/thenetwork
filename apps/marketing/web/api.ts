@@ -1,5 +1,8 @@
 import type {
+  AdCampaignRecord,
+  AdPlatform,
   AgentTickResult,
+  AnalyticsOverviewPayload,
   AnomaliesApiPayload,
   AttributionApiPayload,
   AttributionModel,
@@ -17,6 +20,7 @@ import type {
   PlaybookHealthItem,
   SimStateApiPayload,
   SliceResult,
+  SupplyDemandCell,
   TimeSeriesApiPayload,
   TrajectoriesApiPayload,
   TrajectoryDetailPayload,
@@ -236,6 +240,13 @@ export function createApiClient(getToken: () => string) {
       requestOptional<OutreachHeatmap>("GET", `/api/analytics/heatmap${buildAnalyticsQs(params)}`),
     getAnalyticsAttribution: (model: AttributionModel, params: AnalyticsQueryParams = {}) =>
       requestOptional<AttributionApiPayload>("GET", `/api/analytics/attribution${buildAnalyticsQs(params, { model })}`),
+    getAnalyticsOverview: (params: AnalyticsQueryParams = {}) =>
+      requestOptional<AnalyticsOverviewPayload>("GET", `/api/analytics/overview${buildAnalyticsQs(params)}`),
+    getAnalyticsSupplyDemand: (params: AnalyticsQueryParams = {}) =>
+      requestOptional<{ supplyDemandCells?: SupplyDemandCell[]; cells?: SupplyDemandCell[]; kFloor?: number }>(
+        "GET",
+        `/api/analytics/supply-demand${buildAnalyticsQs(params)}`,
+      ),
     getAnalyticsAnomalies: (params: AnalyticsQueryParams = {}) =>
       requestOptional<AnomaliesApiPayload>("GET", `/api/analytics/anomalies${buildAnalyticsQs(params)}`),
     querySlice: (params: { metric: string; groupBy: string[]; granularity: string; filter?: AnalyticsQueryParams }) =>
@@ -590,8 +601,33 @@ export function createApiClient(getToken: () => string) {
     scanDevices: () => request<{ devices: unknown[]; diagnostics?: Record<string, unknown> }>("POST", "/api/devices/scan", {}),
     runDeviceAction: (id: string, payload: Record<string, unknown>) =>
       request<Record<string, unknown>>("POST", `/api/devices/${encodeURIComponent(id)}/action`, payload),
-    resolveDeviceTakeover: (id: string) =>
-      request<Record<string, unknown>>("POST", `/api/devices/${encodeURIComponent(id)}/resolve-takeover`, {}),
+    resolveDeviceTakeover: (
+      id: string,
+      payload: { resolution?: "completed" | "dismissed"; note?: string } = { resolution: "completed" },
+    ) =>
+      request<{ ok?: boolean; device?: unknown }>("POST", `/api/devices/${encodeURIComponent(id)}/resolve-takeover`, payload),
+
+    getAdCampaigns: () =>
+      requestOptional<{ campaigns?: AdCampaignRecord[]; adapters?: unknown[] }>("GET", "/api/ads/campaigns"),
+    createAdCampaign: (payload: {
+      platform: AdPlatform;
+      appId: string;
+      city: string;
+      name: string;
+      dailyBudgetCents: number;
+      destinationUrl: string;
+    }) =>
+      request<{ ok: boolean; campaign?: AdCampaignRecord; result?: Record<string, unknown> }>(
+        "POST",
+        "/api/ads/campaigns",
+        payload,
+      ),
+    pauseAdCampaign: (id: string) =>
+      request<{ ok: boolean; campaign?: AdCampaignRecord }>("POST", `/api/ads/campaigns/${encodeURIComponent(id)}/pause`, {}),
+    resumeAdCampaign: (id: string) =>
+      request<{ ok: boolean; campaign?: AdCampaignRecord }>("POST", `/api/ads/campaigns/${encodeURIComponent(id)}/resume`, {}),
+    sendAdConversion: (payload: Record<string, unknown>) =>
+      request<Record<string, unknown>>("POST", "/api/ads/conversions", payload),
 
     getLlmTrajectories: () => request<{ trajectories: unknown[] }>("GET", "/api/llm/trajectories?limit=100"),
     getTrajectories: () => requestOptional<TrajectoriesApiPayload>("GET", "/api/trajectories?limit=50"),

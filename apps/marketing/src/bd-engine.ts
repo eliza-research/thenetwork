@@ -1,6 +1,7 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { RealClock } from "../../../packages/core/src/clock.ts";
 import { getCityConfig } from "./cities.ts";
+import { resolveMockBaseUrl } from "./compliance-runtime.ts";
 import {
   isDeployedEnvironment,
   type MarketingComplianceRuntime,
@@ -419,8 +420,8 @@ export class BdPipelineEngine {
     const issuedAtIso = new Date(nowMs).toISOString();
     const expiresAtIso = new Date(nowMs + Math.max(1, ttlMinutes) * 60_000).toISOString();
     const digest = sha256Hex(`${signingSecret}:${dealId}:${cleanPhone}:${issuedAtIso}`);
-    const numeric = Number.parseInt(digest.slice(0, 8), 16) % 10_000;
-    const expectedPin = String(numeric).padStart(4, "0");
+    const numeric = 100_000 + (Number.parseInt(digest.slice(0, 8), 16) % 900_000);
+    const expectedPin = String(numeric).padStart(6, "0");
     const pinHash = sha256Hex(`${dealId}:${expectedPin}`);
 
     const challenge: DtmfCallbackChallenge = {
@@ -460,7 +461,7 @@ export class BdPipelineEngine {
       return { verified: false, reason: "dtmf_challenge_expired" };
     }
     const normalized = submittedPin.trim();
-    if (!/^\d{4}$/.test(normalized)) {
+    if (!/^\d{6}$/.test(normalized)) {
       return { verified: false, reason: "invalid_dtmf_pin_format" };
     }
     const candidateHash = sha256Hex(`${challenge.dealId}:${normalized}`);
@@ -530,6 +531,7 @@ export class BdPipelineEngine {
     readonly prefix?: "COAST" | "EVT" | "FLIER" | "SLEEVE";
     readonly sequenceNumber: number;
     readonly dubLinkId?: string | null;
+    readonly env?: Record<string, string | undefined>;
   }): QrBatchPlan {
     const cityCode = getCityConfig(input.deal.city).code.toUpperCase();
     const prefix = input.prefix ?? "COAST";
@@ -539,13 +541,17 @@ export class BdPipelineEngine {
     const shortDomain = APP_SHORT_DOMAINS[input.deal.vertical];
     const destinationUrl = `https://${shortDomain}/j/${encodeURIComponent(batchCode)}?deal=${encodeURIComponent(input.deal.id)}`;
     const linkId = input.dubLinkId?.trim() || batchCode;
+    const mockBase = resolveMockBaseUrl(input.env ?? process.env);
+    const dubBase = mockBase ? `${mockBase}/ops/dub/links` : "https://api.dub.co/links";
 
     return {
       batchCode,
       destinationUrl,
-      shortUrlPreview: `https://${shortDomain}/${batchCode}`,
+      shortUrlPreview: mockBase
+        ? `${mockBase}/go/${encodeURIComponent(batchCode)}`
+        : `https://${shortDomain}/${batchCode}`,
       dubPatchPayload: {
-        endpoint: `https://api.dub.co/links/${encodeURIComponent(linkId)}`,
+        endpoint: `${dubBase}/${encodeURIComponent(linkId)}`,
         method: "PATCH",
         body: {
           url: destinationUrl,
@@ -576,6 +582,7 @@ export class BdPipelineEngine {
     deal: Pick<BdDeal, "id" | "city" | "venueName" | "qrBatchId">,
     shippedAtIso: string,
     workerPayoutCents = DEFAULT_MYSTERY_AUDIT_PAYOUT_CENTS,
+    env?: Record<string, string | undefined>,
   ): Day14MysteryAuditPayload {
     const cityCfg = getCityConfig(deal.city);
     const shippedMs = Date.parse(shippedAtIso);
@@ -587,13 +594,14 @@ export class BdPipelineEngine {
     const safePayoutCents = Math.max(100, Math.floor(workerPayoutCents));
     const buyerFeeCents = Math.round(safePayoutCents * RENTAHUMAN_BUYER_FEE_RATE);
     const totalEscrowCents = safePayoutCents + buyerFeeCents;
+    const mockBase = resolveMockBaseUrl(env ?? process.env);
 
     return {
       dealId: deal.id,
       venueName: deal.venueName,
       city: cityCfg.code,
       auditDueAtIso,
-      endpoint: RENTAHUMAN_MCP_ENDPOINT,
+      endpoint: mockBase ? `${mockBase}/ops/rentahuman/api/mcp` : RENTAHUMAN_MCP_ENDPOINT,
       tool: "create_bounty",
       params: {
         title: `Day-14 Venue Placement Audit — ${deal.venueName} (${cityCfg.label})`,

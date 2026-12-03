@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>peon.biz/join &amp; Member One-Step Pages</title>
+  <title>peon.biz/join (peon.biz only) &amp; Cross-Brand Member One-Step Pages</title>
   <link rel="stylesheet" href="tokens.css" />
   <style>
     .page-shell {
@@ -219,6 +219,9 @@
         lanesScreen: "LanesEdit", // LanesLoading | LanesSignIn | LanesChecking | LanesEdit | LanesNotMember | LanesHeld
         lanesAge: 28, // 28 (adult) or 16 (teen: Friendship only)
         lanesSelected: { Dating: true, Friendship: true, Business: true },
+        lanesWorkModes: { hiring: false, seeking: true, gigsPosting: false, gigsTaking: true },
+        lanesLocalExchange: false,
+        lanesSavedTags: ["interest:bouldering", "interest:film", "skill:software_eng", "skill:gtm_operator"],
         lanesSaveOutcome: "SaveOk", // SaveOk | SavePartialBlocked | SaveNotAllowed | SaveFailed | SaveUnreachable
         lanesSaved: "",
         lanesErr: "",
@@ -568,12 +571,68 @@
             <div class="alert alert-warn">Your account is currently on hold. Email <a href="mailto:help@ntwrk.party">help@ntwrk.party</a> for help.</div>
           </div>`;
         }
-        return `<div class="step-frame" data-proto-id="lanes-edit">
-          <h1>Your Network lanes</h1>
+        const isAdult = state.lanesAge >= 18;
+        const allowedTags = P.tagsForAge(state.lanesAge);
+        const allowedTagIds = new Set(allowedTags.map((t) => t.id));
+        const visibleSavedTags = state.lanesSavedTags
+          .filter((id) => allowedTagIds.has(id))
+          .map((id) => P.TAG_BY_ID[id])
+          .filter(Boolean);
+        const quickChips = allowedTags.filter((t) => !state.lanesSavedTags.includes(t.id));
+
+        return `<div class="step-frame wide" data-proto-id="lanes-edit">
+          <div class="row-between">
+            <h1>Your Network lanes</h1>
+            <div class="btn-row" role="group" aria-label="Preview age mode" data-proto-id="lanes-age-switch">
+              <button type="button" class="proto-pill${isAdult ? " active" : ""}" data-lanes-age-inline="28">Adult (28)</button>
+              <button type="button" class="proto-pill${!isAdult ? " active" : ""}" data-lanes-age-inline="16">Minor (16)</button>
+            </div>
+          </div>
           ${state.lanesNotice ? `<div class="alert alert-warn" data-proto-id="lanes-notice">${P.escapeHtml(state.lanesNotice)}</div>` : ""}
           ${state.lanesSaved ? `<div class="alert alert-ok" data-proto-id="lanes-saved-alert">${P.escapeHtml(state.lanesSaved)}</div>` : ""}
           ${state.lanesErr ? `<div class="alert alert-destructive" data-proto-id="lanes-error-alert">${P.escapeHtml(state.lanesErr)}</div>` : ""}
           ${renderLanePicker(state.lanesSelected, state.lanesAge, orderedLanesForCurrentBrand(), "lanes")}
+          ${isAdult ? `
+            <fieldset class="fieldset-clean" data-proto-id="lanes-work-modes">
+              <legend class="field-label">Peon work modes (18+)</legend>
+              <div class="btn-row">
+                ${[
+                  ["hiring", "Hiring"],
+                  ["seeking", "Seeking"],
+                  ["gigsPosting", "Gigs Posting"],
+                  ["gigsTaking", "Gigs Taking"],
+                ].map(([key, label]) => `
+                  <label class="consent-row" style="align-items:center">
+                    <input type="checkbox" ${state.lanesWorkModes[key] ? "checked" : ""} data-lanes-work-mode="${key}" />
+                    <span>${label}</span>
+                  </label>
+                `).join("")}
+              </div>
+            </fieldset>
+            <fieldset class="fieldset-clean" data-proto-id="lanes-local-exchange">
+              <legend class="field-label">Local Exchange (18+ only)</legend>
+              <label class="consent-row">
+                <input type="checkbox" ${state.lanesLocalExchange ? "checked" : ""} data-lanes-local-exchange />
+                <span>Allow adult-only local swaps, services, and housing matches. Assistant-created listings stay draft-only until you confirm them.</span>
+              </label>
+            </fieldset>
+          ` : `<p class="step-sub" data-proto-id="lanes-minor-guard">Under-18 accounts see Friendship and teen-safe tags only. Dating, Business, Work Modes, and Local Exchange stay off.</p>`}
+          <div class="stack-xs" data-proto-id="lanes-saved-tags">
+            <span class="field-label">Saved tags (${visibleSavedTags.length})</span>
+            <div class="btn-row">
+              ${visibleSavedTags.length > 0
+                ? visibleSavedTags.map((tag) => `<button type="button" class="proto-pill active" data-lanes-remove-tag="${tag.id}" aria-label="Remove ${P.escapeHtml(tag.label)}">${P.escapeHtml(tag.label)} ×</button>`).join("")
+                : `<span class="step-sub">No saved tags yet. Pick from quick chips below.</span>`}
+            </div>
+          </div>
+          <div class="stack-xs" data-proto-id="lanes-tag-chips">
+            <span class="field-label">Add quick tags (TAG_BY_ID · ${isAdult ? "18+" : "teen-safe"})</span>
+            <div class="btn-row">
+              ${quickChips.length > 0
+                ? quickChips.map((tag) => `<button type="button" class="proto-pill" data-lanes-add-tag="${tag.id}">+ ${P.escapeHtml(tag.label)}</button>`).join("")
+                : `<span class="step-sub">All sample quick chips are saved.</span>`}
+            </div>
+          </div>
           <div class="btn-row">
             <button type="button" class="btn btn-primary btn-md" data-lanes-save data-proto-id="lanes-save-btn">Save</button>
           </div>
@@ -1227,6 +1286,7 @@
         // Lanes bindings
         root.querySelector("[data-lanes-save]")?.addEventListener("click", () => {
           state.lanesSaved = "";
+          state.lanesSaved = "";
           state.lanesErr = "";
           state.lanesNotice = "";
           if (state.lanesSaveOutcome === "SavePartialBlocked") {
@@ -1244,6 +1304,50 @@
               : "Saved.";
           }
           render();
+        });
+        root.querySelectorAll("[data-lanes-age-inline]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            state.lanesAge = Number(btn.getAttribute("data-lanes-age-inline"));
+            state.lanesSaved = "";
+            state.lanesErr = "";
+            render();
+            dock.refresh();
+          });
+        });
+        root.querySelectorAll("[data-lanes-work-mode]").forEach((cb) => {
+          cb.addEventListener("change", () => {
+            const key = cb.getAttribute("data-lanes-work-mode");
+            state.lanesWorkModes[key] = cb.checked;
+            state.lanesSaved = "";
+            state.lanesErr = "";
+            render();
+          });
+        });
+        root.querySelector("[data-lanes-local-exchange]")?.addEventListener("change", (e) => {
+          state.lanesLocalExchange = e.target.checked;
+          state.lanesSaved = "";
+          state.lanesErr = "";
+          render();
+        });
+        root.querySelectorAll("[data-lanes-remove-tag]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const id = btn.getAttribute("data-lanes-remove-tag");
+            state.lanesSavedTags = state.lanesSavedTags.filter((x) => x !== id);
+            state.lanesSaved = "";
+            state.lanesErr = "";
+            render();
+          });
+        });
+        root.querySelectorAll("[data-lanes-add-tag]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const id = btn.getAttribute("data-lanes-add-tag");
+            if (id && !state.lanesSavedTags.includes(id)) {
+              state.lanesSavedTags = [...state.lanesSavedTags, id];
+            }
+            state.lanesSaved = "";
+            state.lanesErr = "";
+            render();
+          });
         });
 
         // Phone bindings

@@ -433,7 +433,8 @@ export function buildPlatformDraft(input: PlatformDraftInput): PlatformDraftResu
   const firstName = input.recipientName.trim().split(/\s+/)[0] || "there";
   const context = input.specificContext.trim().replace(/\.+$/, "");
   const hood = input.neighborhood?.trim() || pack.corridors[0]?.neighborhood || pack.label;
-  const sender = input.senderName?.trim() || "The Operator";
+  const sender = input.senderName?.trim() || "";
+  const signOff = sender ? `\n\n— ${sender}` : "";
   const peer = input.peerSummary?.trim() || `a vetted local peer in ${hood}`;
   const day = input.dayLabel?.trim() || "Thursday";
   const time = input.timeLabel?.trim() || "7pm";
@@ -446,17 +447,17 @@ export function buildPlatformDraft(input: PlatformDraftInput): PlatformDraftResu
     case "reddit":
       body =
         input.mode === "opt_in_dm"
-          ? `Hey ${firstName} — thanks for replying on the thread about ${context}. We keep a small 4-5 person 18+ hangout in ${hood} (${day} around ${time}, public cafe, pay your own tab). Happy to save you a spot if timing fits — zero pressure either way.`
-          : `If you're looking for a low-key small group around ${context}, showing up to a consistent 4-5 person public hang in ${hood} beats giant mixers every time. I help organize a quiet 18+ table ${day} around ${time} — reply if you ever want details, totally fine to pass.`;
+          ? `Hey ${firstName} — thanks for replying on the thread about ${context}. We keep a small 4-5 person hangout in ${hood} (${day} around ${time}, public cafe, everyone covers their own tab). Happy to save you a spot if timing fits — no pressure either way.`
+          : `If you're looking for a low-key small group around ${context}, showing up to a consistent 4-5 person public hang in ${hood} beats giant mixers every time. I help organize a quiet table ${day} around ${time} — reply if you ever want details, totally fine to pass.`;
       break;
     case "x":
       body =
         input.mode === "opt_in_dm"
-          ? `Awesome ${firstName} — quick context before connecting you: ${peer} is tackling ${context}. Still want me to put you both on a quick thread? Zero strings.`
+          ? `Awesome ${firstName} — quick context before connecting you: ${peer} is tackling ${context}. Still want me to put you both on a quick thread? Totally fine either way.`
           : `Really sharp point on ${context}. Know ${peer} working on the same problem in ${pack.label} — happy to intro you two if a 20-min coffee sounds useful.`;
       break;
     case "linkedin":
-      body = `Hi ${firstName} — read your note on ${context}. Not recruiting or selling anything; happy to connect you with ${peer} in ${hood} if useful, zero pressure.`;
+      body = `Hi ${firstName} — read your note on ${context}. Not recruiting or selling anything; happy to connect you with ${peer} in ${hood} if useful, no pressure.`;
       break;
     case "tinder":
       body = buildDatingOpenerScript({
@@ -488,21 +489,21 @@ export function buildPlatformDraft(input: PlatformDraftInput): PlatformDraftResu
       break;
     case "meetup":
       subject = `${hood} ${activity} group`;
-      body = `Hi ${firstName},\n\nSaw your ${hood} Meetup around ${context}. We have a few reliable 18+ locals in ${pack.label} who always show up and pay their own tab — happy to send 2-3 great regulars your way if you ever want fresh faces, zero strings.\n\n— ${sender}`;
+      body = `Hi ${firstName},\n\nSaw your ${hood} Meetup around ${context}. We have a few reliable locals in ${pack.label} who always show up and cover their own tab — happy to send 2-3 great regulars your way if you ever want fresh faces.${signOff}`;
       break;
     case "eventbrite":
       subject = `Small ${hood} regular crew`;
-      body = `Hi ${firstName},\n\nCaught your ${hood} Eventbrite session on ${context} — love keeping the room small and real. If you ever want 4-6 reliable 18+ ${pack.label} regulars paying their own way on a quieter night, happy to send a great crew. Zero strings.\n\n— ${sender}`;
+      body = `Hi ${firstName},\n\nCaught your ${hood} Eventbrite session on ${context} — love keeping the room small and real. If you ever want 4-6 reliable ${pack.label} regulars paying their own way on a quieter night, happy to send a great crew.${signOff}`;
       break;
     case "luma":
       subject = `Seat note for your ${hood} salon`;
-      body = `Hi ${firstName},\n\nSaw your ${hood} Luma session on ${context} — appreciate keeping it sharp and sales-free. If you ever have 1-2 open seats, I know ${peer} who would add a lot to the room. Happy to intro them anytime — zero strings.\n\n— ${sender}`;
+      body = `Hi ${firstName},\n\nSaw your ${hood} Luma session on ${context} — appreciate keeping it sharp and sales-free. If you ever have 1-2 open seats, I know ${peer} who would add a lot to the room. Happy to intro them anytime.${signOff}`;
       break;
     case "partiful": {
       const rawBody =
         input.mode === "event_listing"
-          ? `Small 18+ neighborhood hangout in ${hood} (${day} ${time}) focused on ${context}. Public cafe, everyone grabs their own refreshments at the counter. Approval required to keep the table balanced.`
-          : `Hi ${firstName}, saw your ${hood} gathering around ${context}. Happy to send 2 reliable 18+ locals who bring warm conversation and always show up on time if you ever want extra company — zero pressure.`;
+          ? `Small neighborhood hangout in ${hood} (${day} ${time}) focused on ${context}. Public cafe, everyone grabs their own refreshments at the counter. Approval required to keep the table balanced.`
+          : `Hi ${firstName}, saw your ${hood} gathering around ${context}. Happy to send 2 reliable locals who bring warm conversation and always show up on time if you ever want extra company — no pressure.`;
       body = scrubPartifulTelecomCopy(rawBody).text;
       break;
     }

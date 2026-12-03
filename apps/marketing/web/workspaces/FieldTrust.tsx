@@ -553,25 +553,31 @@ export function FieldTrustWorkspace() {
                         </div>
                       </DataCell>
                       <DataCell>
-                        <div className="flex items-center gap-1.5">
-                          <Button
-                            variant="primary"
-                            size="sm"
-                            disabled={proof.verdict === "verified"}
-                            loading={busy === `proof-${proof.id}-verified`}
-                            onClick={() => void handleReviewProof(proof.id, "verified")}
-                          >
-                            Verify
-                          </Button>
-                          <Button
-                            variant="destructive"
-                            size="sm"
-                            disabled={proof.verdict === "rejected"}
-                            loading={busy === `proof-${proof.id}-rejected`}
-                            onClick={() => void handleReviewProof(proof.id, "rejected")}
-                          >
-                            Reject
-                          </Button>
+                        <div className="flex flex-col gap-1">
+                          <div className="flex items-center gap-1.5">
+                            <Button
+                              variant="primary"
+                              size="sm"
+                              disabled={proof.verdict === "verified" || !proof.ftcDisclosed || busy === `proof-${proof.id}-verified`}
+                              loading={busy === `proof-${proof.id}-verified`}
+                              title={!proof.ftcDisclosed ? "FTC disclosure required before approval" : undefined}
+                              onClick={() => void handleReviewProof(proof.id, "verified")}
+                            >
+                              Approve
+                            </Button>
+                            <Button
+                              variant="destructive"
+                              size="sm"
+                              disabled={proof.verdict === "rejected" || busy === `proof-${proof.id}-rejected`}
+                              loading={busy === `proof-${proof.id}-rejected`}
+                              onClick={() => void handleReviewProof(proof.id, "rejected")}
+                            >
+                              Reject
+                            </Button>
+                          </div>
+                          {!proof.ftcDisclosed ? (
+                            <span className="text-xs text-destructive">FTC disclosure required before approval</span>
+                          ) : null}
                         </div>
                       </DataCell>
                     </TableRow>

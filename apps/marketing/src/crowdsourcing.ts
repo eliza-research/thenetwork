@@ -1082,7 +1082,7 @@ export class CrowdsourcingEngine {
       if (!liveMode) {
         const updated = await this.store.updateOutreachStatus(
           msg.id,
-          "sent",
+          "drafted",
           `dry-run:${msg.id}`,
         );
         await this.store.recordContactTouchpoint({
@@ -1356,19 +1356,75 @@ export class CrowdsourcingEngine {
           continue;
         }
 
+        if (this.paidAdapters && msg.channel === "sms_opted_in") {
+          const rawCandidate = (msg.gmailRecipient ?? human.displayLabel ?? "").trim();
+          const phone = /^\+[1-9]\d{6,14}$/.test(rawCandidate) ? rawCandidate : "";
+          if (!phone) {
+            const updated = await this.store.updateOutreachStatus(
+              msg.id,
+              "blocked_policy",
+              "blocked_unwired:sms_opted_in:missing_e164",
+            );
+            blockedPolicy += 1;
+            processed.push(updated);
+            continue;
+          }
+          const smsReceipt = await this.paidAdapters.execute(
+            "sms_voice",
+            {
+              action: "sms",
+              toE164: phone,
+              body: msg.bodySummary,
+              optedIn: !isCold,
+            },
+            {
+              spend: spendAuthFromCampaign(campaign, 2, {
+                tier: msg.tier === 4 ? 4 : 3,
+                useSlopCash: false,
+                env: this.env,
+              }),
+              idempotencyKey: `outreach:${msg.id}`,
+              campaignId: campaign.id,
+              targetStopped: human.stopped,
+            },
+          );
+          if (smsReceipt.ok) {
+            const nextStatus = smsReceipt.mode === "live" ? "sent" : "drafted";
+            const updated = await this.store.updateOutreachStatus(
+              msg.id,
+              nextStatus,
+              smsReceipt.externalRef ?? `sms:${msg.id}`,
+            );
+            await this.store.recordContactTouchpoint({
+              contactHash: contactGate.contactHash,
+              campaignId: campaign.id,
+              surface: "outreach",
+              isCold,
+              answered: false,
+            });
+            if (smsReceipt.mode === "live") sent += 1;
+            else dryRun += 1;
+            processed.push(updated);
+          } else {
+            const nextStatus = smsReceipt.mode === "blocked_policy" ? "blocked_policy" : "failed";
+            const updated = await this.store.updateOutreachStatus(
+              msg.id,
+              nextStatus,
+              smsReceipt.reason ? `${nextStatus}:${smsReceipt.reason.slice(0, 180)}` : undefined,
+            );
+            if (nextStatus === "blocked_policy") blockedPolicy += 1;
+            else failed += 1;
+            processed.push(updated);
+          }
+          continue;
+        }
+
         const updated = await this.store.updateOutreachStatus(
           msg.id,
-          "sent",
-          `dry-run:${msg.id}`,
+          "blocked_policy",
+          `blocked_unwired:${msg.channel}`,
         );
-        await this.store.recordContactTouchpoint({
-          contactHash: contactGate.contactHash,
-          campaignId: campaign.id,
-          surface: "outreach",
-          isCold,
-          answered: false,
-        });
-        dryRun += 1;
+        blockedPolicy += 1;
         processed.push(updated);
       } catch {
         const updated = await this.store.updateOutreachStatus(msg.id, "failed");
@@ -1549,7 +1605,10 @@ export class CrowdsourcingEngine {
     const slopCashEnvEnabled =
       input.slopCashEnvEnabled ?? this.env.MARKETING_SLOP_CASH_ENABLED === "1";
     const useSlopCash = evaluation.task.payoutRail === "slop_cash";
-    if (!useSlopCash && this.env.MARKETING_LIVE_BILLING === "1") {
+    const fiatPayoutActive =
+      this.env.MARKETING_LIVE_BILLING === "1" ||
+      (resolveMockBaseUrl(this.env) !== null && this.fiatPayoutTransport !== undefined);
+    if (!useSlopCash && fiatPayoutActive) {
       try {
         const payout = await this.advanceFiatPayout(evaluation.task.id, evaluation.proof.id);
         if (payout.kind === "blocked") {

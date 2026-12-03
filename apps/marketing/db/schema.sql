@@ -884,6 +884,52 @@ create table if not exists marketing.runtime_state (
   updated_at  timestamptz not null default now()
 );
 
+create table if not exists marketing.analytics_rollups (
+  rollup_key   text primary key check (length(btrim(rollup_key)) > 0),
+  rollup_kind  text not null check (rollup_kind in ('funnel', 'cohorts', 'attribution', 'heatmap', 'timeseries', 'safety', 'supply_demand')),
+  city         text,
+  app_id       text,
+  bucket_day   text,
+  metrics_json jsonb not null default '{}'::jsonb,
+  updated_at   timestamptz not null default now()
+);
+create index if not exists idx_analytics_rollups_kind_day
+  on marketing.analytics_rollups (rollup_kind, bucket_day desc);
+
+create table if not exists marketing.trajectory_manifests (
+  trace_id      text primary key check (length(btrim(trace_id)) > 0),
+  app_id        text not null default 'marketing',
+  kind          text not null default 'agent_turn',
+  entity_id     text,
+  status        text not null default 'ok',
+  started_at    bigint not null,
+  ended_at      bigint,
+  span_count    integer not null default 0 check (span_count >= 0),
+  flags         text[] not null default '{}',
+  manifest_json jsonb not null default '{}'::jsonb,
+  updated_at    timestamptz not null default now()
+);
+create index if not exists idx_trajectory_manifests_started
+  on marketing.trajectory_manifests (started_at desc);
+
+create table if not exists marketing.ad_campaigns (
+  id                 text primary key default gen_random_uuid()::text,
+  platform           text not null check (platform in ('meta', 'google', 'tiktok', 'reddit', 'x')),
+  app_id             text not null check (app_id in ('slop', 'peon', 'friends', 'ntwrk', 'all')),
+  city               text not null default 'nyc',
+  name               text not null check (length(btrim(name)) > 0),
+  daily_budget_cents integer not null check (daily_budget_cents > 0),
+  destination_url    text not null check (length(btrim(destination_url)) > 0),
+  status             text not null default 'active' check (status in ('active', 'paused', 'dry_run', 'failed')),
+  external_ref       text,
+  campaign_id        text references marketing.campaigns (id) on delete set null,
+  metadata           jsonb not null default '{}'::jsonb,
+  created_at         timestamptz not null default now(),
+  updated_at         timestamptz not null default now()
+);
+create index if not exists idx_ad_campaigns_platform_status
+  on marketing.ad_campaigns (platform, status, created_at desc);
+
 -- Pass 4 idempotent CHECK constraint upgrades for 10 canonical platforms, discord, gmail_local, apollo source, city_packs stages, and touchpoint surfaces
 do $$
 declare

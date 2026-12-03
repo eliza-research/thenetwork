@@ -215,10 +215,12 @@ export class SocialAdapterRegistry {
         return input.isDm
           ? { to: input.recipientHandle ?? "member", subject: input.title ?? "The Network", text: input.text }
           : { sr: input.subreddit ?? "nyc", title: input.title ?? input.text.slice(0, 100), text: input.text, kind: "self" };
-      case "linkedin":
+      case "linkedin": {
+        const target = input.recipientId ?? input.recipientHandle ?? "urn:li:person:1";
         return input.isDm
-          ? { recipients: [input.recipientId ?? input.recipientHandle ?? "urn:li:person:1"], body: input.text }
+          ? { recipient: target, recipients: [target], body: input.text }
           : { commentary: input.text, visibility: "PUBLIC" };
+      }
       case "discord":
         return { recipient_id: input.recipientId ?? input.recipientHandle ?? "1001", content: input.text };
     }

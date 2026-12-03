@@ -116,6 +116,13 @@ function alignSeriesValues(
   });
 }
 
+function formatPrivacyCellCount(value: number | null, suppressed: boolean): string {
+  if (suppressed || value === null || (value > 0 && value < 5)) {
+    return "< 5 (suppressed)";
+  }
+  return value.toLocaleString("en-US");
+}
+
 export function GrowthAnalyticsWorkspace() {
   const s = useMarketingStore();
   const [tsVariant, setTsVariant] = useState<TimeSeriesVariant>("line");
@@ -655,6 +662,53 @@ export function GrowthAnalyticsWorkspace() {
           </div>
         </section>
       </div>
+
+      <section className="flex flex-col gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-sm font-semibold text-foreground">Supply vs Demand (k ≥ 5)</h2>
+          <StatusMark tone="primary" label="Privacy-safe k ≥ 5 floor" showLabel />
+        </div>
+        <div className="overflow-x-auto rounded-md border border-border bg-card">
+          <DataTable
+            columns={[
+              { key: "city", label: "City" },
+              { key: "lane", label: "Desire Lane" },
+              { key: "supply", label: "Supply", numeric: true },
+              { key: "demand", label: "Demand", numeric: true },
+              { key: "status", label: "Privacy Status" },
+            ]}
+            empty={s.datasets.supplyDemandCells.length === 0 ? "No supply/demand cells available yet." : undefined}
+          >
+            {s.datasets.supplyDemandCells.map((cell) => {
+              const isSuppressed =
+                cell.suppressed ||
+                cell.supply === null ||
+                cell.demand === null ||
+                (cell.supply > 0 && cell.supply < 5) ||
+                (cell.demand > 0 && cell.demand < 5);
+              return (
+                <TableRow key={`${cell.city}-${cell.lane}`}>
+                  <DataCell>{cell.city.toUpperCase()}</DataCell>
+                  <DataCell muted>{humanize(cell.lane)}</DataCell>
+                  <DataCell numeric muted={isSuppressed}>
+                    {formatPrivacyCellCount(cell.supply, isSuppressed)}
+                  </DataCell>
+                  <DataCell numeric muted={isSuppressed}>
+                    {formatPrivacyCellCount(cell.demand, isSuppressed)}
+                  </DataCell>
+                  <DataCell>
+                    <StatusMark
+                      tone={isSuppressed ? "warn" : "ok"}
+                      label={isSuppressed ? "< 5 (suppressed)" : "k ≥ 5 visible"}
+                      showLabel
+                    />
+                  </DataCell>
+                </TableRow>
+              );
+            })}
+          </DataTable>
+        </div>
+      </section>
 
       <section className="flex flex-col gap-2">
         <div className="flex items-center justify-between gap-2">

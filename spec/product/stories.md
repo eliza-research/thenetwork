@@ -817,6 +817,119 @@ Acceptance:
 
 Spec: [work introduction channel](../workIntroChannel.md). Model: [work introduction](../models/work_intro.md).
 
+## Story F58 — Manage my relationship lanes, work modes, tags, and local exchange from `/lanes`
+
+> As a member, I want one phone-verified `/lanes` page where I can turn relationship lanes on or off, set adult work modes and local exchange, and add or remove interest and skill tags without signing up again.
+
+### The `/lanes` page keeps eligibility, adult-only controls, and tag filters in step with the server
+
+The `/lanes` page runs on every site with no query token and uses a verified phone session. Adults can enable or pause `Dating`, `Friendship`, and `Business`, toggle Peon work modes (`Hiring`, `Seeking`, `Gigs Posting`, `Gigs Taking`), toggle adult-only `Local Exchange`, remove saved tags, and pick quick chips from the canonical `TAG_BY_ID` catalog. Minors aged 13 to 17 see `Friendship` and teen-allowed `TAG_BY_ID` quick chips only; adult domains, work modes, and `Local Exchange` stay hidden and server-blocked.
+
+Acceptance:
+
+- Changing any lane, work mode, `Local Exchange` toggle, or tag clears the prior saved notice and sends one `/api/me/domains` save at a time.
+- A minor cannot enable `Dating`, `Business`, Peon work modes, `Local Exchange`, or adult-only tags.
+- Partial blocks, full refusals, holds, removed memberships, and ended sessions match the server answer.
+
+Models: [manage my lanes page](../lanesPage.md), [member domains](../memberDomains.md), [one-step pages](../oneStepPage.md), [tag policy](../tagPolicy.md), [local exchange](../localExchange.md).
+
+## Story F59 — Enforce marketing policy, spend caps, anti-fraud, brand isolation, and Craigslist zero-outbound rules
+
+> As a campaign operator, I want marketing spend, human proofs, payouts, BD deals, bandit arms, supply reporting, and discovery channels to fail closed on every safety and compliance boundary.
+
+### Marketing operations stay inside adult-only, capped, FTC-verified, brand-isolated, and zero-outbound rules
+
+Paid marketing participants must be verified adults aged 18 to 120. Tier 3 and Tier 4 spend requires `billingArmed` and `lockdown == false`, and `slop.cash` stays locked off except for approved open-source developer bounties. Proof approval requires evidence, FTC `#Ad` disclosure, valid geolocation and time, verified signups or completed shift, and signed commercial likeness releases where required. Anti-fraud checks block VoIP lines, cap prepaid/MVNO and lifetime consumer bonuses, require W-9 above $500 annually, and quarantine duplicate media or Sybil clusters. BD venue deals require a 6-digit DTMF callback PIN and signed contract before shipping kits or going live. `slop.date` and `peon.biz` stay strictly air-gapped. Supply and demand reporting suppresses any cell with fewer than 5 adults or any minor (`k >= 5`). Craigslist stays strictly read-only with zero automated outbound contact.
+
+Acceptance:
+
+- Emergency lockdown halts Tier 3/4 spend, automated outreach, paid ad dispatch, and autopilot actions across the Command Center.
+- Proof approval stays disabled whenever FTC disclosure is missing.
+- Bandit arms report CPA against target CPA, STOP rate, and FTC fail counts, and stop spend when ceilings break.
+- Craigslist discovery never sends automated replies, emails, or scraped-contact outreach.
+
+Models: [marketing policy](../marketingPolicy.md), [marketing campaign flow](../models/marketing_campaign.md).
+
+## Story F60 — Keep local marketing devices and sessions safe under warm-up and human takeover rules
+
+> As an operator running local device and Gmail sessions, I want single-holder leases, progressive warm-up caps, thermal and battery guards, and zero-click human takeover so no device or account is abused or locked out.
+
+### Local devices obey lease ownership, progressive warm-up, thermal limits, and explicit takeover resolution
+
+Each registered device accepts one lease holder at a time, enforces a 14-day progressive daily action cap, and stops when battery drops below floor or temperature exceeds limit. Any CAPTCHA, 2FA challenge, security lock, or session failure pauses automation immediately into `needs_takeover` with zero automated bypass attempts. An operator clears takeover explicitly in live mode (`POST /api/devices/:id/resolve-takeover`) or simulation mode after resolving the prompt by hand.
+
+Acceptance:
+
+- No device runs automated actions while in `needs_takeover`, `thermal_cooldown`, or without an active lease.
+- No automated script attempts to click, solve, or bypass a CAPTCHA or anti-bot gate.
+- Resolving takeover persists the device state and logs an audit entry before resuming.
+
+Models: [marketing device safety](../marketingDevice.md), [marketing policy](../marketingPolicy.md), [marketing campaign flow](../models/marketing_campaign.md).
+
+## Story F61 — Capture and match interests, skills, and needs through the Universal Tag Graph
+
+> As a member, I want the agent to learn my interests, skills, and needs naturally during conversation and let me inspect or remove tags without a long questionnaire.
+
+### Canonical `TAG_BY_ID` tags stay age-filtered, bounded, and removable
+
+The Network maps member interests, skills, work modes, and needs to the canonical `TAG_BY_ID` ontology (`packages/core/src/tags/ontology.ts`). Tags are captured progressively from natural messages or `/lanes` quick chips and never exceed `maxActiveTagsPerMember`. Minors aged 13 to 17 receive only `teenAllowed` and `allAgesSafe` tags; adult-only facets never attach to a minor. Protected cultural traits stay excluded from work matching. A member can inspect or remove any saved tag in chat or on `/lanes`, and connected assistants with `profile:write` disclose tag and work-mode updates on the OAuth consent page.
+
+Acceptance:
+
+- Every persisted tag resolves to a valid `TAG_BY_ID` node or drops cleanly without polluting profiles.
+- Adult-only facets and substance tags are refused for minors at capture, `/lanes` save, and matching.
+- Removing a tag removes it from future candidate search immediately.
+
+Models: [tag policy](../tagPolicy.md), [profile learning](../models/profile_learning.md), [matching engine](../models/matching_engine.md).
+
+## Story F62 — Match adult jobs, gigs, and cofounders on peon.biz
+
+> As an adult member on peon.biz, I want clear separate modes for hiring, job seeking, posting or taking gigs, and finding cofounders, with candidate-first consent and non-in-person work introductions.
+
+### Peon work modes enforce adult-only eligibility, clear role separation, and double opt-in
+
+`peon.biz` supports distinct work modes: `Hiring`, `Seeking`, `Gigs Posting`, `Gigs Taking`, and `Cofounder`. Only verified adults aged 18 or older can match in any Peon mode; minors remain single-player. Multi-slot intake captures role, scope, compensation or budget band, and remote/city constraints concisely without repetition. Every introduction follows candidate-first double opt-in and uses `WarmEmail`, mutually confirmed `ScheduledVideo`, or leak-checked `RelayShare`, never a physical venue and never mixing with `slop.date` data.
+
+Acceptance:
+
+- Switching or toggling work modes on `/lanes` or in chat updates matching eligibility without creating duplicate accounts.
+- Hiring and gig introductions require explicit candidate or gig-taker consent before revealing identity to the poster.
+- `peon.biz` remains strictly isolated from `slop.date` photos, ratings, and dating signals.
+
+Models: [Peon gigs](../peonGig.md), [Peon cofounder matching](../peonCofounder.md), [Peon job search](../peonCandidateSearch.md), [Peon hiring dispatch](../peonHireDispatch.md), [work introduction channel](../workIntroChannel.md).
+
+## Story F63 — Exchange local items, services, and housing drafts safely for adults
+
+> As an adult member, I want to draft and match local swaps, services, or housing needs through my agent while keeping listings private until I confirm them.
+
+### Local Exchange stays adult-only, draft-first, reviewed, and free of payment custody
+
+`Local Exchange` is available only to verified adults aged 18 or older who opt in on `/lanes` or in chat. A connected assistant with `profile:write` may prepare only draft listings; no listing publishes automatically without explicit member confirmation. Any cross-member exchange introduction passes automated or staff review, uses leak-checked relay, defaults to a public meeting place, and holds no money or escrow.
+
+Acceptance:
+
+- Minors cannot enable `Local Exchange`, create exchange drafts, or receive exchange introductions.
+- Assistant-prepared listings remain draft-only until the member explicitly confirms publication.
+- Opting out of `Local Exchange` pauses all open exchange drafts immediately.
+
+Models: [local exchange](../localExchange.md), [automated review](../automatedReview.md), [authorization pages](../authorizationPages.md).
+
+## Story F64 — Deliver out-of-network single-player fallback recommendations with clean attribution
+
+> As a member in a sparse city or niche interest, I want immediate verified outside-world options now and a warm handoff into in-network matches once compatible members appear.
+
+### Out-of-network fallback stays clearly labeled, time-bounded, age-safe, and cleanly attributed
+
+When in-network supply cannot yet clear the match bar, the agent returns 1 to 3 verified public options from permitted sources (such as local events, clubs, or public venues) without implying another Network member is attending. Minors receive only explicitly all-ages public options. Fallback SMS recommendations obey a bounded 2-hour response TTL (`2h`) and carry clean attribution so a member who engages can transition smoothly into an in-network adult peer introduction when local supply arrives, subject to review and mutual consent.
+
+Acceptance:
+
+- Fallback suggestions never invent fake members or imply in-network attendance.
+- Minors receive only verified all-ages public listings and never receive adult external bridges.
+- Engaging with a fallback option records attribution without spending a member's active introduction quota until a real reviewed match is proposed.
+
+Models: [external fallback](../externalFallback.md), [solo event recommendations](../soloConcierge.md), [public event catalog](../publicEventCatalog.md).
+
 ## Later stories
 
 Original later IDs stay attached to their prerequisites. They do not enter launch scope merely because a shared state machine supports them.

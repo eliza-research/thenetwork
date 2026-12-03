@@ -24,9 +24,9 @@ import type { BdDeal, OutreachMessage, VideoAsset, VipProspect } from "../../src
 import { GmailConnectionPanel, gmailBrowserReady } from "../GmailConnectionPanel.tsx";
 import { formatUsdCents, humanize } from "../format.ts";
 import { marketingStore, useMarketingStore } from "../store.ts";
-import type { VideoLintResult } from "../types.ts";
+import type { AdCampaignRecord, AdPlatform, VideoLintResult } from "../types.ts";
 
-type SubView = "bd" | "vip" | "video" | "inbox";
+type SubView = "bd" | "vip" | "video" | "inbox" | "ads";
 type DeliveryMode = "gmail_draft" | "gmail_send" | "standard";
 type RecipientMode = "contact" | "direct";
 type OutreachFilter = "all" | "pending" | "sent" | "replied" | "blocked";
@@ -36,6 +36,22 @@ const subViews: { value: SubView; label: string }[] = [
   { value: "vip", label: "VIP Salons" },
   { value: "video", label: "Video Factory" },
   { value: "inbox", label: "Outreach & Local Gmail" },
+  { value: "ads", label: "Paid Ads" },
+];
+
+const adPlatforms: { value: AdPlatform; label: string }[] = [
+  { value: "meta", label: "Meta Ads" },
+  { value: "google", label: "Google Ads" },
+  { value: "tiktok", label: "TikTok Ads" },
+  { value: "reddit", label: "Reddit Ads" },
+  { value: "x", label: "X Ads" },
+];
+
+const adAppOptions = [
+  { value: "ntwrk", label: "ntwrk.party" },
+  { value: "slop", label: "slop.date" },
+  { value: "peon", label: "peon.biz" },
+  { value: "friends", label: "friends.help" },
 ];
 
 const nextBdStage: Record<string, string> = {
@@ -59,11 +75,9 @@ const nextVideoStage: Record<string, string> = {
 const outreachChannels = [
   { value: "gmail_local", label: "Local Gmail" },
   { value: "email", label: "Email" },
-  { value: "venue", label: "Venue" },
   { value: "x", label: "X" },
   { value: "instagram", label: "Instagram" },
   { value: "tiktok", label: "TikTok" },
-  { value: "youtube", label: "YouTube" },
   { value: "reddit", label: "Reddit" },
   { value: "linkedin", label: "LinkedIn" },
   { value: "discord", label: "Discord" },
@@ -298,6 +312,14 @@ export function OutreachPipelinesWorkspace() {
   const [simReplyText, setSimReplyText] = useState("");
   const [simReplyTarget, setSimReplyTarget] = useState<string | null>(null);
 
+  const [adDialogOpen, setAdDialogOpen] = useState(false);
+  const [adPlatform, setAdPlatform] = useState<AdPlatform>("meta");
+  const [adAppId, setAdAppId] = useState("ntwrk");
+  const [adCity, setAdCity] = useState(s.selectedCity || "nyc");
+  const [adName, setAdName] = useState("");
+  const [adDailyUsd, setAdDailyUsd] = useState("100");
+  const [adDestUrl, setAdDestUrl] = useState("https://ntwrk.party");
+
   const [appliedPrefill, setAppliedPrefill] = useState(s.outreachPrefill);
   if (s.outreachPrefill && s.outreachPrefill !== appliedPrefill) {
     setAppliedPrefill(s.outreachPrefill);
@@ -312,7 +334,7 @@ export function OutreachPipelinesWorkspace() {
     setConfirmedRecipient(null);
   }
 
-  const { campaigns, agents, deals, qrBatches, vips, videos, outreach, humans } = s.datasets;
+  const { campaigns, agents, deals, qrBatches, vips, videos, outreach, humans, adCampaigns } = s.datasets;
   const activeCampaignId = s.selectedCampaignId || campaigns[0]?.id || "";
   const selectedAgentId = outreachAgentId || agents[0]?.id || "";
   const isEmailChannel = outreachChannel === "gmail_local" || outreachChannel === "email";
@@ -413,15 +435,69 @@ export function OutreachPipelinesWorkspace() {
 
   const handleVerifyDtmf = async (event: FormEvent) => {
     event.preventDefault();
-    if (!dtmfDeal || !dtmfPin.trim()) return;
+    const cleanedPin = dtmfPin.trim();
+    if (!dtmfDeal || !cleanedPin) return;
+    if (!/^\d{6}$/.test(cleanedPin)) {
+      marketingStore.pushToast("destructive", "Enter the 6-digit spoken DTMF PIN.");
+      return;
+    }
     setBusy("dtmf-verify");
     try {
-      await marketingStore.api.verifyBdCallbackPin(dtmfDeal.id, dtmfPin.trim());
+      await marketingStore.api.verifyBdCallbackPin(dtmfDeal.id, cleanedPin);
       marketingStore.pushToast("ok", `Verified callback for ${dtmfDeal.venueName}`);
       setDtmfDeal(null);
       await marketingStore.loadWorkspaceData("outreach");
     } catch (err) {
       marketingStore.pushToast("destructive", err instanceof Error ? err.message : "PIN verification failed");
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const handleCreateAdCampaign = async (event: FormEvent) => {
+    event.preventDefault();
+    const cleanName = adName.trim();
+    const cleanUrl = adDestUrl.trim();
+    const dailyBudgetCents = Math.max(100, Math.round((Number.parseFloat(adDailyUsd) || 0) * 100));
+    if (!cleanName || !cleanUrl) {
+      marketingStore.pushToast("destructive", "Enter an ad campaign name and destination URL.");
+      return;
+    }
+    setBusy("create-ad");
+    try {
+      await marketingStore.api.createAdCampaign({
+        platform: adPlatform,
+        appId: adAppId,
+        city: adCity.trim() || s.selectedCity || "nyc",
+        name: cleanName,
+        dailyBudgetCents,
+        destinationUrl: cleanUrl,
+      });
+      setAdDialogOpen(false);
+      setAdName("");
+      marketingStore.pushToast("ok", `Created ${adPlatform.toUpperCase()} ad campaign "${cleanName}"`);
+      await marketingStore.loadWorkspaceData("outreach");
+    } catch (err) {
+      marketingStore.pushToast("destructive", err instanceof Error ? err.message : "Failed to create ad campaign");
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const handleToggleAdCampaign = async (campaign: AdCampaignRecord) => {
+    const isPaused = campaign.status === "paused";
+    setBusy(`ad-${campaign.id}`);
+    try {
+      if (isPaused) {
+        await marketingStore.api.resumeAdCampaign(campaign.id);
+        marketingStore.pushToast("ok", `Resumed ad campaign "${campaign.name}"`);
+      } else {
+        await marketingStore.api.pauseAdCampaign(campaign.id);
+        marketingStore.pushToast("ok", `Paused ad campaign "${campaign.name}"`);
+      }
+      await marketingStore.loadWorkspaceData("outreach");
+    } catch (err) {
+      marketingStore.pushToast("destructive", err instanceof Error ? err.message : "Failed to update ad campaign");
     } finally {
       setBusy(null);
     }
@@ -1788,6 +1864,138 @@ export function OutreachPipelinesWorkspace() {
         </div>
       ) : null}
 
+      {view === "ads" ? (
+        <div className="flex flex-col gap-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-col gap-0.5">
+              <h2 className="text-sm font-semibold text-foreground">Paid Ads Control</h2>
+              <p className="text-xs text-muted-foreground">
+                Launch, pause, or resume paid acquisition campaigns across Meta, Google, TikTok, Reddit, and X.
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              <Button variant="outline" size="sm" onClick={() => void marketingStore.loadWorkspaceData("outreach")}>
+                Refresh
+              </Button>
+              <Button
+                variant="primary"
+                size="sm"
+                onClick={() => {
+                  setAdCity(s.selectedCity || "nyc");
+                  setAdDialogOpen(true);
+                }}
+              >
+                New Ad Campaign
+              </Button>
+            </div>
+          </div>
+
+          <div className="overflow-x-auto rounded-md border border-border bg-card">
+            <DataTable
+              columns={[
+                { key: "name", label: "Campaign" },
+                { key: "platform", label: "Platform" },
+                { key: "target", label: "App & City" },
+                { key: "budget", label: "Daily Budget", numeric: true },
+                { key: "status", label: "Status" },
+                { key: "actions", label: "Controls" },
+              ]}
+              empty={adCampaigns.length === 0 ? "No paid ad campaigns created yet." : undefined}
+            >
+              {adCampaigns.map((camp) => {
+                const isPaused = camp.status === "paused";
+                return (
+                  <TableRow key={camp.id}>
+                    <DataCell>
+                      <div className="font-medium text-foreground">{camp.name}</div>
+                      {camp.destinationUrl ? (
+                        <div className="max-w-56 truncate font-mono text-xs text-muted-foreground" title={camp.destinationUrl}>
+                          {camp.destinationUrl}
+                        </div>
+                      ) : null}
+                    </DataCell>
+                    <DataCell>{humanize(camp.platform)}</DataCell>
+                    <DataCell muted>{`${camp.appId} · ${camp.city.toUpperCase()}`}</DataCell>
+                    <DataCell numeric>{formatUsdCents(camp.dailyBudgetCents)}</DataCell>
+                    <DataCell>
+                      <StatusMark
+                        tone={camp.status === "active" ? "ok" : camp.status === "error" ? "destructive" : "warn"}
+                        label={humanize(camp.status)}
+                        showLabel
+                      />
+                    </DataCell>
+                    <DataCell>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        loading={busy === `ad-${camp.id}`}
+                        onClick={() => void handleToggleAdCampaign(camp)}
+                      >
+                        {isPaused ? "Resume" : "Pause"}
+                      </Button>
+                    </DataCell>
+                  </TableRow>
+                );
+              })}
+            </DataTable>
+          </div>
+        </div>
+      ) : null}
+
+      <Dialog open={adDialogOpen} onOpenChange={setAdDialogOpen}>
+        <DialogContent>
+          <DialogTitle>Create Paid Ad Campaign</DialogTitle>
+          <form className="flex flex-col gap-2.5" onSubmit={(e) => void handleCreateAdCampaign(e)}>
+            <div className="flex flex-col gap-1">
+              <Label htmlFor="ad-name" className="text-xs">Campaign Name</Label>
+              <Input
+                id="ad-name"
+                placeholder="NYC Friends Launch"
+                value={adName}
+                onChange={(e) => setAdName(e.target.value)}
+                className="h-8 text-xs"
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <div className="flex flex-col gap-1">
+                <Label className="text-xs">Platform</Label>
+                <Select aria-label="Ad platform" value={adPlatform} onValueChange={(v) => setAdPlatform(v as AdPlatform)} className="h-8 text-xs">
+                  {adPlatforms.map((p) => (
+                    <SelectItem key={p.value} value={p.value}>{p.label}</SelectItem>
+                  ))}
+                </Select>
+              </div>
+              <div className="flex flex-col gap-1">
+                <Label className="text-xs">App</Label>
+                <Select aria-label="Ad target app" value={adAppId} onValueChange={setAdAppId} className="h-8 text-xs">
+                  {adAppOptions.map((opt) => (
+                    <SelectItem key={opt.value} value={opt.value}>{opt.label}</SelectItem>
+                  ))}
+                </Select>
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <div className="flex flex-col gap-1">
+                <Label htmlFor="ad-city" className="text-xs">City</Label>
+                <Input id="ad-city" placeholder="nyc" value={adCity} onChange={(e) => setAdCity(e.target.value)} className="h-8 text-xs" />
+              </div>
+              <div className="flex flex-col gap-1">
+                <Label htmlFor="ad-budget" className="text-xs">Daily Budget ($)</Label>
+                <Input id="ad-budget" type="number" min="1" value={adDailyUsd} onChange={(e) => setAdDailyUsd(e.target.value)} className="h-8 text-xs" />
+              </div>
+            </div>
+            <div className="flex flex-col gap-1">
+              <Label htmlFor="ad-dest" className="text-xs">Destination URL</Label>
+              <Input id="ad-dest" placeholder="https://ntwrk.party" value={adDestUrl} onChange={(e) => setAdDestUrl(e.target.value)} className="h-8 text-xs" />
+            </div>
+            <div className="flex justify-end gap-2">
+              <Button type="button" variant="outline" size="sm" onClick={() => setAdDialogOpen(false)}>Cancel</Button>
+              <Button type="submit" variant="primary" size="sm" loading={busy === "create-ad"}>Create Campaign</Button>
+            </div>
+          </form>
+        </DialogContent>
+      </Dialog>
+
       <Dialog open={dtmfDeal !== null} onOpenChange={(open) => !open && setDtmfDeal(null)}>
         <DialogContent>
           <DialogTitle>{dtmfDeal ? `DTMF Callback: ${dtmfDeal.venueName}` : "DTMF Callback"}</DialogTitle>
@@ -1804,7 +2012,16 @@ export function OutreachPipelinesWorkspace() {
               </div>
             ) : null}
             <form className="flex items-center gap-2" onSubmit={(e) => void handleVerifyDtmf(e)}>
-              <Input aria-label="DTMF PIN" placeholder="Enter spoken 4-digit PIN" value={dtmfPin} onChange={(e) => setDtmfPin(e.target.value)} className="h-9 text-sm" />
+              <Input
+                aria-label="DTMF PIN"
+                placeholder="Enter spoken 6-digit PIN"
+                inputMode="numeric"
+                maxLength={6}
+                pattern="\d{6}"
+                value={dtmfPin}
+                onChange={(e) => setDtmfPin(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                className="h-9 font-mono text-sm"
+              />
               <Button type="submit" variant="primary" size="sm" loading={busy === "dtmf-verify"}>
                 Verify PIN
               </Button>

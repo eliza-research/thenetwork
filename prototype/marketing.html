@@ -319,10 +319,20 @@
         sliceDim: "channel",
 
         banditArms: [
-          { id: "arm1", label: "Direct Street Teams (NYC)", track: "street_team", signups: 68, spendCents: 52000, stopEvents: 1, weight: 0.34, status: "active" },
-          { id: "arm2", label: "Creator Shorts & Reels", track: "creators", signups: 54, spendCents: 48000, stopEvents: 2, weight: 0.28, status: "active" },
-          { id: "arm3", label: "Local Gmail VIP Salons", track: "gmail_local", signups: 41, spendCents: 21000, stopEvents: 0, weight: 0.22, status: "active" },
-          { id: "arm4", label: "Serialized 4x6 QR Postcards", track: "qr_print", signups: 29, spendCents: 31000, stopEvents: 0, weight: 0.16, status: "paused" },
+          { id: "arm1", label: "Direct Street Teams (NYC)", track: "street_team", signups: 68, spendCents: 52000, stopEvents: 1, totalContacts: 240, targetCpaCents: 2500, ftcFailCount: 0, weight: 0.34, status: "active" },
+          { id: "arm2", label: "Creator Shorts & Reels", track: "creators", signups: 54, spendCents: 48000, stopEvents: 2, totalContacts: 180, targetCpaCents: 2500, ftcFailCount: 1, weight: 0.28, status: "active" },
+          { id: "arm3", label: "Local Gmail VIP Salons", track: "gmail_local", signups: 41, spendCents: 21000, stopEvents: 0, totalContacts: 118, targetCpaCents: 2500, ftcFailCount: 0, weight: 0.22, status: "active" },
+          { id: "arm4", label: "Serialized 4x6 QR Postcards", track: "qr_print", signups: 29, spendCents: 31000, stopEvents: 0, totalContacts: 210, targetCpaCents: 2500, ftcFailCount: 0, weight: 0.16, status: "paused" },
+        ],
+        adCampaigns: [
+          { id: "ad1", platform: "meta", appId: "friends", city: "nyc", name: "NYC Friends Walk-In Launch", dailyBudgetCents: 12000, destinationUrl: "https://friends.help", status: "active" },
+          { id: "ad2", platform: "google", appId: "peon", city: "nyc", name: "NYC Peon Engineering Roles", dailyBudgetCents: 15000, destinationUrl: "https://peon.biz", status: "paused" },
+        ],
+        supplyDemandCells: [
+          { city: "nyc", lane: "ideal_friends", supply: 64, demand: 82, suppressed: false },
+          { city: "nyc", lane: "soulmate_dating", supply: 48, demand: 59, suppressed: false },
+          { city: "nyc", lane: "money_work", supply: 31, demand: 44, suppressed: false },
+          { city: "sf", lane: "local_exchange", supply: null, demand: null, suppressed: true },
         ],
 
         gmailState: "direct_send",
@@ -389,6 +399,7 @@
         proofs: [
           { id: "p1", taskTitle: "SoHo Street Interview Shoot #1", kind: "creator_video", ftc: true, geo: true, release: true, signups: 14, verdict: "verified", notes: "FTC #Ad in first 2s; signed release on file." },
           { id: "p2", taskTitle: "West Village Street Team Shift (4 hrs, 18+)", kind: "street_shift", ftc: true, geo: true, release: true, signups: 9, verdict: "pending", notes: "" },
+          { id: "p3", taskTitle: "Brooklyn Reel Draft #9 (missing #Ad)", kind: "creator_video", ftc: false, geo: true, release: true, signups: 6, verdict: "pending", notes: "Missing visible #Ad disclosure." },
         ],
         sybilScanned: false,
         claims: [
@@ -624,11 +635,26 @@
                   <strong>Bandit Allocation</strong>
                   <button type="button" class="btn btn-outline btn-sm" data-rebalance ${state.banditArms.length === 0 ? "disabled" : ""}>Rebalance</button>
                 </div>
-                ${state.banditArms.map((a) => `<div class="meter-row">
-                  <span class="truncate">${P.escapeHtml(a.label)}</span>
-                  <div class="progress-track"><div class="progress-fill ${a.status === "paused" ? "warn" : a.status === "killed" ? "destructive" : "ok"}" style="width:${Math.round(a.weight * 100)}%"></div></div>
-                  <span class="tabular" style="text-align:right">${Math.round(a.weight * 100)}%</span>
-                </div>`).join("")}
+                <div class="table-wrap">
+                  <table class="data-table">
+                    <thead><tr><th>Arm</th><th>Wt</th><th>CPA / Target</th><th>STOP%</th><th>FTC</th></tr></thead>
+                    <tbody>
+                      ${state.banditArms.map((a) => {
+                        const cpa = a.signups > 0 ? Math.round(a.spendCents / a.signups) : null;
+                        const targetCpa = a.targetCpaCents || 2500;
+                        const stopPct = a.totalContacts > 0 ? ((a.stopEvents / a.totalContacts) * 100).toFixed(1) : "0.0";
+                        const ftcFails = a.ftcFailCount || 0;
+                        return `<tr>
+                          <td><strong>${P.escapeHtml(a.label)}</strong><div class="muted" style="font-size:0.75rem">${P.escapeHtml(a.track)}${a.status !== "active" ? ` · ${a.status}` : ""}</div></td>
+                          <td class="tabular">${Math.round(a.weight * 100)}%</td>
+                          <td class="tabular">${cpa !== null ? formatUsd(cpa) : "—"} <span class="muted">/ ${formatUsd(targetCpa)}</span></td>
+                          <td class="tabular">${stopPct}%</td>
+                          <td>${P.statusMarkHtml(ftcFails > 0 ? "destructive" : "ok", ftcFails > 0 ? `${ftcFails} fail` : "Pass")}</td>
+                        </tr>`;
+                      }).join("")}
+                    </tbody>
+                  </table>
+                </div>
               </section>
 
               <section class="card card-compact stack-sm" data-proto-id="cmd-budget-tracks">
@@ -842,6 +868,30 @@
               </div>
             </section>
           </div>
+
+          <section class="stack-sm" data-proto-id="growth-supply-demand">
+            <div class="row-between">
+              <strong>Supply vs Demand (k ≥ 5)</strong>
+              ${P.statusMarkHtml("primary", "Privacy-safe k ≥ 5 floor")}
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead><tr><th>City</th><th>Desire Lane</th><th>Supply</th><th>Demand</th><th>Privacy Status</th></tr></thead>
+                <tbody>
+                  ${state.supplyDemandCells.map((cell) => {
+                    const suppressed = cell.suppressed || cell.supply === null || cell.demand === null || (cell.supply > 0 && cell.supply < 5) || (cell.demand > 0 && cell.demand < 5);
+                    return `<tr>
+                      <td class="mono">${P.escapeHtml(cell.city.toUpperCase())}</td>
+                      <td class="muted">${P.escapeHtml(cell.lane)}</td>
+                      <td class="tabular${suppressed ? " muted" : ""}">${suppressed ? "&lt; 5 (suppressed)" : cell.supply}</td>
+                      <td class="tabular${suppressed ? " muted" : ""}">${suppressed ? "&lt; 5 (suppressed)" : cell.demand}</td>
+                      <td>${P.statusMarkHtml(suppressed ? "warn" : "ok", suppressed ? "< 5 (suppressed)" : "k ≥ 5 visible")}</td>
+                    </tr>`;
+                  }).join("")}
+                </tbody>
+              </table>
+            </div>
+          </section>
         </div>`;
       }
 
@@ -865,7 +915,7 @@
         return `<div class="stack" data-proto-id="mkt-ws-outreach">
           <div class="row-between">
             <div class="segments" role="radiogroup" aria-label="Outreach pipeline section" data-proto-id="outreach-subtabs">
-              ${[["bd", "Venues & BD"], ["vip", "VIP Salons"], ["video", "Video Factory"], ["inbox", "Outreach & Local Gmail"]].map(([v, l]) => `<button type="button" class="segment${state.outreachSub === v ? " active" : ""}" data-outreach-sub="${v}" data-proto-id="sub-${v}">${l}</button>`).join("")}
+              ${[["bd", "Venues & BD"], ["vip", "VIP Salons"], ["video", "Video Factory"], ["inbox", "Outreach & Local Gmail"], ["ads", "Paid Ads"]].map(([v, l]) => `<button type="button" class="segment${state.outreachSub === v ? " active" : ""}" data-outreach-sub="${v}" data-proto-id="sub-${v}">${l}</button>`).join("")}
             </div>
             <div class="chip-row">
               <button type="button" class="btn btn-outline btn-sm" data-dispatch-pending>Dispatch Pending</button>
@@ -1049,6 +1099,31 @@
               </table>
             </div>
           </div>` : ""}
+
+          ${state.outreachSub === "ads" ? `<div class="stack" data-proto-id="outreach-ads">
+            <div class="row-between">
+              <div>
+                <strong>Paid Ads Control</strong>
+                <div class="muted" style="font-size:0.75rem">Launch, pause, or resume paid acquisition campaigns across Meta, Google, TikTok, Reddit, and X.</div>
+              </div>
+              <button type="button" class="btn btn-primary btn-sm" data-open-modal="new-ad" data-proto-id="new-ad-btn">New Ad Campaign</button>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead><tr><th>Campaign</th><th>Platform</th><th>App &amp; City</th><th>Daily Budget</th><th>Status</th><th>Controls</th></tr></thead>
+                <tbody>
+                  ${state.adCampaigns.map((ad) => `<tr>
+                    <td><strong>${P.escapeHtml(ad.name)}</strong><div class="mono muted" style="font-size:0.75rem">${P.escapeHtml(ad.destinationUrl)}</div></td>
+                    <td>${P.escapeHtml(ad.platform.toUpperCase())}</td>
+                    <td class="muted">${P.escapeHtml(ad.appId)} · ${P.escapeHtml(ad.city.toUpperCase())}</td>
+                    <td class="tabular">${formatUsd(ad.dailyBudgetCents)}</td>
+                    <td>${P.statusMarkHtml(ad.status === "active" ? "ok" : "warn", ad.status)}</td>
+                    <td><button type="button" class="btn btn-outline btn-sm" data-toggle-ad="${ad.id}">${ad.status === "paused" ? "Resume" : "Pause"}</button></td>
+                  </tr>`).join("")}
+                </tbody>
+              </table>
+            </div>
+          </div>` : ""}
         </div>`;
       }
 
@@ -1098,9 +1173,12 @@
                       <td class="tabular">${pr.signups}</td>
                       <td>${P.statusMarkHtml(pr.verdict === "verified" ? "ok" : pr.verdict === "rejected" ? "destructive" : "warn", pr.verdict)}</td>
                       <td>${pr.notes ? `<div style="font-size:0.75rem">${P.escapeHtml(pr.notes)}</div>` : `<span class="muted">—</span>`}</td>
-                      <td><div class="chip-row">
-                        <button type="button" class="btn btn-primary btn-sm" ${pr.verdict === "verified" ? "disabled" : ""} data-proof-act="${pr.id}:verified">Verify</button>
-                        <button type="button" class="btn btn-destructive btn-sm" ${pr.verdict === "rejected" ? "disabled" : ""} data-proof-act="${pr.id}:rejected">Reject</button>
+                      <td><div class="stack-sm">
+                        <div class="chip-row">
+                          <button type="button" class="btn btn-primary btn-sm" ${pr.verdict === "verified" || !pr.ftc ? "disabled" : ""} title="${!pr.ftc ? "FTC disclosure required before approval" : ""}" data-proof-act="${pr.id}:verified">Approve</button>
+                          <button type="button" class="btn btn-destructive btn-sm" ${pr.verdict === "rejected" ? "disabled" : ""} data-proof-act="${pr.id}:rejected">Reject</button>
+                        </div>
+                        ${!pr.ftc ? `<span class="tone-destructive" style="font-size:0.75rem">FTC disclosure required before approval</span>` : ""}
                       </div></td>
                     </tr>`).join("")}
                   </tbody>
@@ -1405,9 +1483,9 @@
               <input class="input" style="flex:1" value="${P.escapeHtml(deal.phone)}" readonly />
               <button type="button" class="btn btn-outline btn-sm" data-dtmf-issue>Call &amp; Issue PIN</button>
             </div>
-            ${m.pinIssued ? `<div class="stat-tile mono">Sandbox DTMF PIN: 4829</div>
+            ${m.pinIssued ? `<div class="stat-tile mono">Sandbox DTMF PIN: 482916</div>
               <div class="chip-row">
-                <input class="input mono" style="flex:1" placeholder="Enter spoken 4-digit PIN" value="${P.escapeHtml(m.pin || "")}" data-dtmf-input />
+                <input class="input mono" style="flex:1" placeholder="Enter spoken 6-digit PIN" inputmode="numeric" maxlength="6" pattern="\\d{6}" value="${P.escapeHtml(m.pin || "")}" data-dtmf-input />
                 <button type="button" class="btn btn-primary btn-sm" data-dtmf-verify="${deal.id}">Verify PIN</button>
               </div>` : ""}
           </div></div>`;
@@ -1424,6 +1502,27 @@
                 <div class="muted">${P.escapeHtml(msg.body)}</div>
                 <div class="row-between muted" style="font-size:0.75rem"><span>${msg.at}</span>${msg.externalRef ? `<span class="mono">${P.escapeHtml(msg.externalRef)}</span>` : ""}</div>
               </div>`).join("")}
+            </div>
+          </div></div>`;
+        }
+        if (m.type === "new-ad") {
+          return `<div class="modal-backdrop" data-proto-id="modal-new-ad"><div class="modal-card">
+            <div class="row-between"><strong>Create Paid Ad Campaign</strong><button type="button" class="btn btn-ghost btn-sm" data-close-modal>Close</button></div>
+            <input class="input" placeholder="NYC Friends Launch" data-nad-name />
+            <div class="grid-2">
+              <select class="select" data-nad-platform>
+                <option value="meta">Meta Ads</option>
+                <option value="google">Google Ads</option>
+                <option value="tiktok">TikTok Ads</option>
+                <option value="reddit">Reddit Ads</option>
+                <option value="x">X Ads</option>
+              </select>
+              <input class="input" type="number" min="1" value="100" placeholder="Daily $" data-nad-budget />
+            </div>
+            <input class="input" value="https://ntwrk.party" placeholder="Destination URL" data-nad-url />
+            <div class="chip-row" style="justify-content:flex-end">
+              <button type="button" class="btn btn-outline btn-sm" data-close-modal>Cancel</button>
+              <button type="button" class="btn btn-primary btn-sm" data-save-ad>Create Campaign</button>
             </div>
           </div></div>`;
         }
@@ -1488,6 +1587,9 @@
 
         const gmailPillText = g.needsTakeover ? "Gmail: Action needed" : g.ready ? (g.sendReady ? "Gmail: Direct send" : "Gmail: Drafts only") : "Set up local Gmail";
 
+        const activeCamp = state.campaigns.find((c) => c.id === state.selectedCampaignId) || state.campaigns[0];
+        const emergencyLockdown = Boolean(activeCamp && activeCamp.riskDial === "lockdown");
+
         root.innerHTML = `<div class="mkt-shell" data-proto-id="mkt-console">
           <header class="topbar" data-proto-id="mkt-topbar">
             <div class="chip-row">
@@ -1514,6 +1616,14 @@
               <button type="button" class="btn btn-outline btn-sm" data-refresh-all>Refresh</button>
             </div>
           </header>
+
+          ${emergencyLockdown ? `<div class="alert alert-destructive" role="alert" style="border-radius:0;border-left:0;border-right:0;margin:0;display:flex;justify-content:space-between;align-items:center;gap:0.75rem" data-proto-id="mkt-lockdown-banner">
+            <div class="chip-row">${P.statusMarkHtml("destructive", "EMERGENCY LOCKDOWN")}<span>Lockdown is active — automated outreach, paid ad spend, and autopilot dispatch are halted.</span></div>
+            <div class="chip-row">
+              ${state.workspace !== "command" ? `<button type="button" class="btn btn-destructive btn-sm" data-ws="command">Open Campaign Controls</button>` : ""}
+              ${state.workspace !== "trust" ? `<button type="button" class="btn btn-outline btn-sm" data-ws="trust">Compliance Audit</button>` : ""}
+            </div>
+          </div>` : ""}
 
           <div class="simbar" data-proto-id="mkt-simbar">
             <div class="chip-row">
@@ -1769,7 +1879,17 @@
         root.querySelectorAll("[data-proof-act]").forEach((el) => el.addEventListener("click", () => {
           const [id, v] = el.getAttribute("data-proof-act").split(":");
           const pr = state.proofs.find((x) => x.id === id);
-          if (pr) { pr.verdict = v; pr.notes = v === "verified" ? "Verified by operator." : "Rejected by operator."; pushToast("ok", `Proof marked ${v}.`); }
+          if (pr) {
+            if (v === "verified" && !pr.ftc) {
+              pushToast("destructive", "FTC disclosure required before approval.");
+              return;
+            }
+            pr.verdict = v; pr.notes = v === "verified" ? "Verified by operator." : "Rejected by operator."; pushToast("ok", `Proof marked ${v}.`);
+          }
+        }));
+        root.querySelectorAll("[data-toggle-ad]").forEach((el) => el.addEventListener("click", () => {
+          const ad = state.adCampaigns.find((x) => x.id === el.getAttribute("data-toggle-ad"));
+          if (ad) { ad.status = ad.status === "paused" ? "active" : "paused"; pushToast("ok", `${ad.status === "active" ? "Resumed" : "Paused"} "${ad.name}".`); }
         }));
         root.querySelector("[data-scan-sybil]")?.addEventListener("click", () => { state.sybilScanned = true; pushToast("info", "Sybil ring scan completed."); });
         root.querySelectorAll("[data-claim-act]").forEach((el) => el.addEventListener("click", () => {
@@ -1840,12 +1960,30 @@
         root.querySelectorAll("[data-open-modal]").forEach((el) => el.addEventListener("click", () => { state.modal = { type: el.getAttribute("data-open-modal") }; render(); }));
         root.querySelectorAll("[data-close-modal]").forEach((el) => el.addEventListener("click", () => { state.modal = null; render(); }));
         root.querySelector("[data-dtmf-issue]")?.addEventListener("click", () => { if (state.modal) { state.modal.pinIssued = true; render(); } });
-        root.querySelector("[data-dtmf-input]")?.addEventListener("input", (e) => { if (state.modal) state.modal.pin = e.target.value; });
+        root.querySelector("[data-dtmf-input]")?.addEventListener("input", (e) => { if (state.modal) state.modal.pin = e.target.value.replace(/\D/g, "").slice(0, 6); });
         root.querySelector("[data-dtmf-verify]")?.addEventListener("click", (e) => {
+          const pin = (state.modal && state.modal.pin ? String(state.modal.pin) : "").trim();
+          if (pin && !/^\d{6}$/.test(pin)) {
+            pushToast("destructive", "Enter the 6-digit spoken DTMF PIN.");
+            return;
+          }
           const d = state.deals.find((x) => x.id === e.target.getAttribute("data-dtmf-verify"));
           if (d) { d.dtmf = true; d.stage = "contracted"; }
           state.modal = null;
-          pushToast("ok", "Verified DTMF callback PIN.");
+          pushToast("ok", "Verified 6-digit DTMF callback PIN.");
+        });
+        root.querySelector("[data-save-ad]")?.addEventListener("click", () => {
+          const nameEl = root.querySelector("[data-nad-name]");
+          const platEl = root.querySelector("[data-nad-platform]");
+          const budEl = root.querySelector("[data-nad-budget]");
+          const urlEl = root.querySelector("[data-nad-url]");
+          const name = (nameEl && nameEl.value.trim()) || "NYC Friends Launch";
+          const platform = (platEl && platEl.value) || "meta";
+          const dailyBudgetCents = Math.max(100, Math.round((Number(budEl ? budEl.value : 100) || 100) * 100));
+          const destinationUrl = (urlEl && urlEl.value.trim()) || "https://ntwrk.party";
+          state.adCampaigns.unshift({ id: `ad-${Date.now()}`, platform, appId: "ntwrk", city: state.selectedCity, name, dailyBudgetCents, destinationUrl, status: "active" });
+          state.modal = null;
+          pushToast("ok", `Created ${platform.toUpperCase()} ad campaign "${name}".`);
         });
         root.querySelector("[data-save-campaign]")?.addEventListener("click", () => {
           const inp = root.querySelector("[data-nc-name]");

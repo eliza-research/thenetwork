@@ -63,7 +63,6 @@ export function FleetOpsWorkspace() {
   const paidAdapters = Array.isArray(s.summary?.overview.adapters) ? s.summary.overview.adapters : [];
   const socialAdapters = Array.isArray(s.summary?.overview.socialAdapters) ? s.summary.overview.socialAdapters : [];
   const adAdapters = Array.isArray(s.summary?.overview.adAdapters) ? s.summary.overview.adAdapters : [];
-  const slopCash = s.summary?.overview.slopCash;
   const activeCampaignId = s.selectedCampaignId || s.datasets.campaigns[0]?.id;
 
   const gmail = s.gmailStatus;
@@ -250,9 +249,14 @@ export function FleetOpsWorkspace() {
     setBusy(`dev-${device.id}-${kind}`);
     try {
       if (kind === "resolve_takeover") {
-        await marketingStore.api.resolveDeviceTakeover(device.id);
-        if (s.simState?.active && s.simEnabled) {
-          await marketingStore.sendSimCommand({ type: "resolve_device_takeover", challengeId: device.id });
+        try {
+          await marketingStore.api.resolveDeviceTakeover(device.id, { resolution: "completed" });
+        } catch (err) {
+          if (s.simState?.active && s.simEnabled) {
+            await marketingStore.sendSimCommand({ type: "resolve_device_takeover", challengeId: device.id });
+          } else {
+            throw err;
+          }
         }
         marketingStore.pushToast("ok", `Cleared takeover on ${device.label}`);
       } else {
@@ -773,11 +777,6 @@ export function FleetOpsWorkspace() {
           </DataTable>
         </div>
       </section>
-
-      <footer className="flex items-center justify-between rounded-md border border-border bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
-        <span>slop.cash settlement hook</span>
-        <StatusMark tone="neutral" label={slopCash?.enabled ? "Enabled" : "Locked off"} showLabel />
-      </footer>
 
       <Dialog open={deviceDialogOpen} onOpenChange={setDeviceDialogOpen}>
         <DialogContent>

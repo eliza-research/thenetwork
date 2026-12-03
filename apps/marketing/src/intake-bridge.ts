@@ -17,6 +17,7 @@ import { isAppAllowedToReadExternalProspects } from "../../../packages/core/src/
 import type { LeakGuard } from "../../../packages/core/src/guard.ts";
 import { relayMinorEstimate } from "../../../packages/core/src/policy.ts";
 import { parseOptOut } from "../../../packages/core/src/replies.ts";
+import { getCityConfig } from "./cities.ts";
 import { BRAND_DOMAINS, marketingLeakAllowlist } from "./constants.ts";
 import type { NetworkCoreBridge } from "./network-bridge.ts";
 import {
@@ -441,9 +442,18 @@ export class IntakeBridge {
     const domain = BRAND_DOMAINS[candidate.targetAppId];
     const entryUrl = `https://${domain}`;
     const skillUrl = `https://${domain}/SKILL.md`;
+    const cityLabel = (() => {
+      try {
+        return getCityConfig(candidate.city).label;
+      } catch {
+        return candidate.city;
+      }
+    })();
     const greeting = input.recipientName?.trim() ? `Hey ${input.recipientName.trim()}, ` : "";
     const signOff = input.senderName?.trim() ? ` — ${input.senderName.trim()}` : "";
-    let inviteText = `${greeting}glad that intro worked out. Since you asked how to stay in the loop for future ${candidate.city.toUpperCase()} intros, you can join anytime at ${entryUrl} (or point your agent to ${skillUrl}). Zero pressure either way${signOff}.`;
+    const includeSkillInCopy = candidate.targetAppId === "peon";
+    const agentTail = includeSkillInCopy ? ` (or point your agent to ${skillUrl})` : "";
+    let inviteText = `${greeting}glad that intro worked out. Since you asked how to stay in the loop for future ${cityLabel} intros, you can join anytime at ${entryUrl}${agentTail}. No pressure either way${signOff}.`;
 
     if (input.channel === "partiful" || candidate.sourcePlatform === "partiful") {
       inviteText = scrubPartifulTelecomCopy(inviteText).text;
