@@ -37,6 +37,7 @@ import { APPS } from "../../platform/src/apps.ts";
 import { dropDb, migratedDb, pgAvailable } from "../../platform/test/pg.ts";
 import { PgMeetupStore } from "../service/meetup-store.ts";
 import { BlooioAdapter } from "../service/channel.ts";
+import { readPublicEvents } from "../service/public-events.ts";
 import { serveService } from "../service/serve.ts";
 import { LUMA_WEBHOOK_PATH, NetworkService, type ServiceOptions } from "../service/service.ts";
 import {
@@ -549,6 +550,7 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
     const clock = new SimClock(WED_14_NYC);
     const svc = makeService(clock, "external-event-review-retry", {
       networks: [{ id: "friends:nyc" }],
+      tokens: "reviewer@friends:rev-tok",
       env: { PLATFORM_ENV: "dev", NETWORK_EXTERNAL_EVENTS: "1" },
       notify: false,
     });
@@ -558,21 +560,41 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
     const venue = seedVenuesForCity("nyc").find(venue => venue.category === "game_store" || venue.category === "board_game_cafe")!;
     const start = clock.now() + 20 * HOUR;
     const rejected = "ev-delayed-rejected", noQuorum = "ev-delayed-quorum", alreadyActive = "ev-already-active";
+    const otherAppEvent = "ev-other-app-active";
     onTestFinished(async () => {
-      const ids = sql.array([rejected, noQuorum, alreadyActive], "TEXT");
+      const ids = sql.array([rejected, noQuorum, alreadyActive, otherAppEvent], "TEXT");
       await sql`delete from platform.external_events where id = any(${ids})`;
     });
     const event = {
       city: "nyc", appId: "friends", source: "host_native", platform: "partiful",
       title: "Synthetic community board game table", interest: "board_games", venueId: venue.id,
+      externalUrl: "https://example.test/community-board-game-table",
       startAt: start, endAt: start + HOUR, confirmedNetworkAnchors: 1, confirmedNetworkTotal: 2,
       approvedExternalCap: 4, externalCrowdDisclosed: true, reviewApproved: false,
     } as const;
     await svc.meetup.upsertExternalEvent({ ...event, id: rejected, status: "draft" });
     await svc.meetup.upsertExternalEvent({ ...event, id: noQuorum, status: "pending_review" });
     await svc.meetup.upsertExternalEvent({ ...event, id: alreadyActive, status: "active", reviewApproved: true, confirmedNetworkTotal: 3 });
+    await svc.meetup.upsertExternalEvent({ ...event, id: otherAppEvent, appId: "slop", status: "active", reviewApproved: true, confirmedNetworkTotal: 3 });
     const eventRows = (ids: string[]) => sql`select id, status, review_approved, approved_external_cap, confirmed_network_total, updated_at
       from platform.external_events where id = any(${sql.array(ids, "TEXT")}) order by id`;
+    const catalog = await fetch(`http://127.0.0.1:${http.server.port}/apps/friends/external-events?city=nyc&status=active`, {
+      headers: { authorization: "Bearer rev-tok" },
+    });
+    expect(catalog.status).toBe(200);
+    expect(await catalog.json()).toMatchObject({ ok: true, events: [{ id: alreadyActive, appId: "friends" }] });
+
+    const slopBefore = await eventRows([otherAppEvent]);
+    expect(await svc.meetup.reviewExternalEvent("friends", otherAppEvent, false, "fixture-reviewer")).toEqual({ ok: false, reason: "not_found" });
+    expect(await svc.meetup.publishExternalEvent("friends", otherAppEvent, clock.now())).toEqual({ ok: false, reason: "not_found" });
+    expect(await eventRows([otherAppEvent])).toEqual(slopBefore);
+
+    const publicListings = await readPublicEvents(sql, clock.now(), "nyc");
+    expect(publicListings.filter(listing => listing.id.startsWith("external:")).map(listing => listing.id)).toEqual([
+      `external:${alreadyActive}`,
+      `external:${otherAppEvent}`,
+    ]);
+
     const review = async (id: string, approved: boolean) => {
       const response = await fetch(`http://127.0.0.1:${http.server.port}/apps/friends/external-events/${id}/review`, {
         method: "POST", headers: { authorization: "Bearer rev-tok", "content-type": "application/json" },
@@ -593,18 +615,18 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
       ],
       events: beforeReplay,
     });
-    expect(await svc.meetup.publishExternalEvent(alreadyActive, clock.now())).toMatchObject({ ok: true, event: { status: "active" } });
+    expect(await svc.meetup.publishExternalEvent("friends", alreadyActive, clock.now())).toMatchObject({ ok: true, event: { status: "active" } });
     expect(await eventRows([alreadyActive, noQuorum])).toEqual(beforeReplay);
 
     await svc.meetup.updateVenueStatus(venue.id, "suspect_closed", "Synthetic closure");
     try {
-      expect(await svc.meetup.publishExternalEvent(alreadyActive, clock.now())).toEqual({ ok: false, reason: "publish_gate_rejected" });
+      expect(await svc.meetup.publishExternalEvent("friends", alreadyActive, clock.now())).toEqual({ ok: false, reason: "publish_gate_rejected" });
     } finally {
       await svc.meetup.updateVenueStatus(venue.id, "active", "Synthetic reopen");
     }
     await sql`update platform.venues set walk_in_group_capacity = 6 where id = ${venue.id}`;
     try {
-      expect(await svc.meetup.publishExternalEvent(alreadyActive, clock.now())).toEqual({ ok: false, reason: "publish_gate_rejected" });
+      expect(await svc.meetup.publishExternalEvent("friends", alreadyActive, clock.now())).toEqual({ ok: false, reason: "publish_gate_rejected" });
     } finally {
       await sql`update platform.venues set walk_in_group_capacity = ${venue.walkInGroupCapacity} where id = ${venue.id}`;
     }
@@ -624,7 +646,7 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
       { ok: false, error: "event_not_open" }, { ok: false, error: "event_not_open" },
     ]);
     for (const id of [rejected, noQuorum]) {
-      expect(await svc.meetup.publishExternalEvent(id, clock.now())).toEqual({ ok: false, reason: "event_not_open" });
+      expect(await svc.meetup.publishExternalEvent("friends", id, clock.now())).toEqual({ ok: false, reason: "event_not_open" });
     }
     expect(await sql`select ok, detail->>'reason' as reason from network.staff_audit
       where action = 'review_external_event' and target_id in (${rejected}, ${noQuorum}) and ok = false order by id`)
@@ -938,17 +960,17 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
       status: "draft",
     });
 
-    const preReviewPub = await svc.meetup.publishExternalEvent("ev-http-nyc-1", clock.now());
+    const preReviewPub = await svc.meetup.publishExternalEvent("friends", "ev-http-nyc-1", clock.now());
     expect(preReviewPub).toEqual({ ok: false, reason: "publish_gate_rejected" });
 
     expect((await staffReq("ana-tok", "GET", "/external-events?city=nyc")).status).toBe(403);
-    const listEvRes = await staffReq("rev-tok", "GET", "/external-events?city=nyc");
+    const listEvRes = await staffReq("rev-tok", "GET", "/apps/friends/external-events?city=nyc");
     expect(listEvRes.status).toBe(200);
     const listEvJson = (await listEvRes.json()) as { ok: boolean; events: Array<{ id: string; status: string }> };
     expect(listEvJson.events.some(e => e.id === "ev-http-nyc-1" && e.status === "draft")).toBe(true);
 
     expect((await staffReq("ana-tok", "POST", "/external-events/ev-http-nyc-1/review", { approved: true, publish: true })).status).toBe(403);
-    const revEvRes = await staffReq("rev-tok", "POST", "/external-events/ev-http-nyc-1/review", {
+    const revEvRes = await staffReq("rev-tok", "POST", "/apps/friends/external-events/ev-http-nyc-1/review", {
       approved: true,
       publish: true,
     });

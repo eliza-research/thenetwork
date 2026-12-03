@@ -5504,7 +5504,7 @@ export class NetworkService implements RuntimeHost {
         const validEventStatuses = new Set<ExternalEventStatus>(["draft", "pending_review", "published", "active", "completed", "cancelled_no_anchor", "cancelled_low_quorum", "cancelled"]);
         if (rawStatus !== undefined && !validEventStatuses.has(rawStatus as ExternalEventStatus)) return json({ ok: false, error: "invalid_status" }, 400);
         await this.audit.write({ at: this.clock.now(), actor: user.id, roles: user.roles, action: "read_external_events", mode: "real", ok: true, app: rt.app.id, detail: { ...(city ? { city } : {}), ...(rawStatus ? { status: rawStatus } : {}) } });
-        return json({ ok: true, events: await this.meetup.listExternalEvents(city, rawStatus as ExternalEventStatus | undefined) });
+        return json({ ok: true, events: await this.meetup.listExternalEvents(rt.app.id, city, rawStatus as ExternalEventStatus | undefined) });
       }
       const externalRsvpReviewPath = path.match(/^\/external-events\/([^/]+)\/rsvps$/);
       if (externalRsvpReviewPath) {
@@ -5531,13 +5531,13 @@ export class NetworkService implements RuntimeHost {
         const approved = typeof b?.approved === "boolean" ? b.approved : b?.decision === "approve" ? true : b?.decision === "reject" ? false : undefined;
         const publish = b?.publish === true;
         if (!eventId || eventId.length > 200 || approved === undefined) return json({ ok: false, error: "invalid_review" }, 400);
-        const reviewed = await this.meetup.reviewExternalEvent(eventId, approved, user.id);
+        const reviewed = await this.meetup.reviewExternalEvent(rt.app.id, eventId, approved, user.id);
         if (!reviewed.ok) {
           await this.audit.write({ at: this.clock.now(), actor: user.id, roles: user.roles, action: "review_external_event", targetType: "case", targetId: eventId, mode: "real", ok: false, app: rt.app.id, detail: { approved, reason: reviewed.reason } });
           return json({ ok: false, error: reviewed.reason }, reviewed.reason === "not_found" ? 404 : 409);
         }
         let published: Awaited<ReturnType<PgMeetupStore["publishExternalEvent"]>> | undefined;
-        if (approved && publish) published = await this.meetup.publishExternalEvent(eventId, this.clock.now());
+        if (approved && publish) published = await this.meetup.publishExternalEvent(rt.app.id, eventId, this.clock.now());
         await this.audit.write({ at: this.clock.now(), actor: user.id, roles: user.roles, action: "review_external_event", targetType: "case", targetId: eventId, mode: "real", ok: true, app: rt.app.id, detail: { approved, publish, published: published?.ok ?? false } });
         return json({ ok: true, event: published?.ok ? published.event : reviewed.event, ...(published && !published.ok ? { publishError: published.reason } : {}) });
       }
