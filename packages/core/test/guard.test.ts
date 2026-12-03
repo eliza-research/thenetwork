@@ -64,3 +64,31 @@ describe("LeakGuard bare-domain URLs beyond the TLD allowlist", () => {
     expect(findLeaks(text)).toEqual([]);
   });
 });
+
+describe("LeakGuard messaging deep links", () => {
+  test.each([
+    "open skype://samlee to chat",
+    "message me on messenger://user/samlee",
+    "message me on fb-messenger://user/samlee",
+    "text me at sms://samlee",
+    "call me on facetime://samlee",
+    "ping me on duo://samlee",
+    "find me on imo://samlee",
+    "pay me via revolut://samlee",
+    "send it on wise://samlee",
+    "add me on qq://samlee",
+    "chat on briar://samlee",
+    "find me on simplex://samlee",
+    "ping me on threema://abcd1234",
+    "chat on element://room/samlee",
+    "pay me via zelle://samlee",
+    "send it on paypal://samlee",
+    "add me on wechat://samlee",
+    "add me on kakaotalk://samlee",
+    "find me on threads://user/samlee",
+    "connect on linkedin://in/samlee",
+    "ping me on slack://channel/samlee",
+  ])("blocks messaging deep link: %s", text => {
+    expect(findLeaks(text)).toContain("contact:url");
+  });
+});
