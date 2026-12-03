@@ -1385,6 +1385,35 @@ const MEASURE_IMMEDIATELY_AFTER = /^\s*(?:and\s+a\s+(?:half|quarter)\s+)?(?:mile
 const FUTURE_IN_QUOTE = /\bin\s+(?:[2-9]|\d{2,}|two|three|four|five|six|seven|eight|nine|ten)\s+years?\b|\bquarter\s+years?\s+old\s+(?:tomorrow|next|in\s+)/i;
 const FUTURE_IMMEDIATELY_AFTER = /^\s*,?\s*(?:y\.?o\.?\s*,?\s*)?(?:in\s+(?:[2-9]|\d{2,}|two|three|four|five|six|seven|eight|nine|ten)\s+years?\b|(?:and\s+a\s+)?quarter\s+years?\s+old\s+(?:tomorrow|next|in\s+))/i;
 
+const CHILD_DEALBREAKERS = new Set<Dealbreaker>(["has_kids", "wants_kids", "no_kids_ever"]);
+const CHILD_REFERENCE = /\b(?:kids?|child(?:ren|[- ]?free)?|parents?)\b/;
+const BARE_CHILD_TOPIC = /^(?:deal ?breakers?\s*:\s*)?(?:no\s+)?(?:kids|children)(?:\s+(?:yet|please))?$/;
+const OWN_CHILD_STATEMENT = /^i\s+(?:(have|want)\s+(?:(?:no|some)\s+)?|(?:don't|do not)\s+(have|want)\s+(?:any\s+)?)(?:kids|children)(?:\s+yet)?$/;
+const CHILD_OBJECT_NEGATION = /^i\s+(?:have|want)\s+no\b/;
+const EXCLUDES_PARTNER_WHO_HAS_THEM = /^(?:and\s+)?i\s+(?:won't|will not|wouldn't|would not|don't|do not)\s+date\s+(?:anyone|someone|anybody|somebody)\s+who\s+(?:already\s+)?has\s+them$/;
+const EXCLUDES_PARTNER_WHO_DOES = /^(?:and\s+)?dating\s+(?:anyone|someone|anybody|somebody)\s+who\s+does\s+is\s+a\s+deal ?breaker$/;
+
+function dealbreakerClauses(text: string): string[] {
+  return text.split(/[,.!?;\n—–]|\s+-\s+/).map(clause => normText(clause).trim()).filter(Boolean);
+}
+
+function onlyAmbiguousChildClauses(clauses: readonly string[]): boolean {
+  const childClauses = clauses.filter(clause => CHILD_REFERENCE.test(clause));
+  return childClauses.length > 0 && childClauses.every(
+    clause => BARE_CHILD_TOPIC.test(clause) || OWN_CHILD_STATEMENT.test(clause),
+  );
+}
+
+function linkedChildDealbreaker(childClause: string, exclusionClause: string): Dealbreaker | undefined {
+  const own = OWN_CHILD_STATEMENT.exec(childClause);
+  if (!own && !BARE_CHILD_TOPIC.test(childClause)) return undefined;
+  if (EXCLUDES_PARTNER_WHO_HAS_THEM.test(exclusionClause)) return "has_kids";
+  if (own && !CHILD_OBJECT_NEGATION.test(childClause) && EXCLUDES_PARTNER_WHO_DOES.test(exclusionClause)) {
+    return (own[1] ?? own[2]) === "want" ? "wants_kids" : "has_kids";
+  }
+  return undefined;
+}
+
 function mergeLlm(p0: SlopOnboarding, r: SlopLlmReading, text: string, missing: LlmField[], asked: OnboardField | undefined, market?: City): SlopOnboarding {
   const before = JSON.stringify(stripMeta(p0));
   const p = structuredClone(p0);
@@ -1454,7 +1483,22 @@ function mergeLlm(p0: SlopOnboarding, r: SlopLlmReading, text: string, missing: 
       }
     }
     if (k === "goal") p.goal = mk(x.value as Goal, x.quote);
-    if (k === "dealbreakers") for (const d of x.value as Dealbreaker[]) if (!p.dealbreakers.some(y => y.value === d)) p.dealbreakers.push(mk(d, x.quote));
+    if (k === "dealbreakers") {
+      const turnClauses = dealbreakerClauses(text);
+      const quoteText = normText(x.quote).trim().replace(/[.!]+$/, "");
+      const requiresChildLink = onlyAmbiguousChildClauses(dealbreakerClauses(x.quote))
+        || EXCLUDES_PARTNER_WHO_HAS_THEM.test(quoteText) || EXCLUDES_PARTNER_WHO_DOES.test(quoteText);
+      const [childClause, exclusionClause] = turnClauses;
+      const turnText = t.trim();
+      const linkedExclusion = requiresChildLink && !/\?[.!?]*$/.test(turnText)
+        && turnClauses.length === 2 && childClause && exclusionClause
+        && (quoteText === turnText.replace(/[.!]+$/, "") || quoteText === exclusionClause.replace(/^and\s+/, "") || quoteText === exclusionClause)
+        ? linkedChildDealbreaker(childClause, exclusionClause) : undefined;
+      for (const d of x.value as Dealbreaker[]) {
+        if (requiresChildLink && CHILD_DEALBREAKERS.has(d) && d !== linkedExclusion) continue;
+        if (!p.dealbreakers.some(y => y.value === d)) p.dealbreakers.push(mk(d, x.quote));
+      }
+    }
     if (k === "interests") for (const i of x.value as string[]) if (!p.interests.some(y => y.value === i)) p.interests.push(mk(i, x.quote));
     if (k === "activities") for (const a of x.value as DateActivity[]) if (!p.activities.some(y => y.value === a)) p.activities.push(mk(a, x.quote));
   }
