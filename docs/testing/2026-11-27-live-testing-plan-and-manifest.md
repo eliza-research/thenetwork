@@ -486,6 +486,18 @@ If Luma reports success without a valid event ID, check the test calendar before
 
 ---
 
+For `LT-EXT-06`, save the private fixture before creating the event in the host account. Keep the guest list hidden, guest approval on, and Explore off. After manual creation, use the canonical event URL and the original kit to produce the attachment record.
+
+```bash
+umask 077
+mkdir -p runs
+partiful_verify_dir=$(mktemp -d runs/partiful.XXXXXXXX)
+pnpm run live-test -- partiful-kit > "$partiful_verify_dir/private-kit.json"
+pnpm run live-test -- partiful-attach "$partiful_verify_dir/private-kit.json" "$partiful_event_url" > "$partiful_verify_dir/attached-kit.json"
+```
+
+Use the host account to confirm those settings and delete the test event. The attachment command checks the fixture and URL format offline.
+
 ### Suite 7 (`mkt`) — Marketing Engine (`LT-MKT-01` .. `LT-MKT-26`)
 
 **Non-Negotiable Sandbox Rule**: Run against an isolated Postgres database/schema; point `MARKETING_LIVE_SEND=1` ONLY at `LIVE_TEST_ALLOWLIST_EMAILS` / `LIVE_TEST_ALLOWLIST_PHONES` / `LIVE_TEST_ALLOWLIST_HANDLES` with `LIVE_TEST_CONFIRM_LIVE_SEND=ALLOWLIST_ONLY`; use Stripe (`sk_test_`), Tremendous, and Lob (`test_`) sandbox keys; never run `POST /api/vips/:id/send` on real Apollo strangers; keep `MARKETING_SLOP_CASH_ENABLED=0`.
