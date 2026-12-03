@@ -4,18 +4,19 @@ The rules-only Slop onboarding run missed direct answers to the distance and age
 
 ## Paired scripted run
 
-Run `pnpm run sim --only onboard --json /tmp/slop-onboard.json` under Node 26.13 with no model provider keys. Both runs use seeds 13 and 14 and the same 576 scripted adults. No model requests were made.
+Run `pnpm run sim --only onboard --json /tmp/slop-onboard.json` under Node 26.13 with no model provider keys. Both runs use seeds 13 and 14. The complete-profile gate scores the 564 simulated adults by their true age. The separate declared-adult cohort has 576 personas, including 12 minors who report an adult age. No model requests were made.
 
 | Measure | Develop `511529252` | Revised parser |
 | --- | ---: | ---: |
-| Adults with all hard fields within 24 hours | 457/576 (79.3%) | 461/576 (80.0%) |
-| Individual hard fields within 24 hours | 89.7% | 89.9% |
-| Adults who confirmed their read-back within 24 hours | 63.5% | 64.2% |
-| Median member messages | 7 | 7 |
+| Simulated adults with all hard fields within 24 hours | 448/564 (79.4%) | 450/564 (79.8%) |
+| Declared adults with all hard fields within 24 hours | 457/576 (79.3%) | 461/576 (80.0%) |
+| Individual hard fields within 24 hours, declared adults | 89.7% | 89.9% |
+| Read-backs confirmed within 24 hours, declared adults | 63.5% | 64.2% |
+| Median member messages, declared adults | 7 | 7 |
 | Blocking onboarding checks passed | 23/23 | 23/23 |
 | Wrong gender or seeking values after confirmation | 0 | 0 |
 
-The new tracked gate reports the count of complete profiles alongside the average field fill. The 80% gate uses the underlying fraction before display rounding. The paired result describes this fixed scripted population. Confidence intervals for real members cannot be estimated from this run. P4 still requires the real-adult phone cohort, conversational turn counts, and the rules-only versus live-reader comparison for that cohort.
+The new tracked gate reports the count of complete adult profiles alongside the existing average field fill. It uses the underlying fraction before display rounding. In the paired run, the adult cohort remained below 80%. The same scoring condition measured both parsers. The hidden age is used only for simulation scoring. The paired result describes this fixed scripted population. Confidence intervals for real members cannot be estimated from this run. P4 still requires the real-adult phone cohort, conversational turn counts, and the rules-only versus live-reader comparison for that cohort.
 
 ## Signed service and controls
 
