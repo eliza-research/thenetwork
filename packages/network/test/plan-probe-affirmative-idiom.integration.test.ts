@@ -48,6 +48,10 @@ describe("plan probe affirmative idiom", () => {
     "There's no way we'd miss it",
     "No way I'd skip it",
     "No way I'd miss it, see you there",
+    "There's no way I'm not coming",
+    "There's no way I won't be there",
+    "No way I'm not coming",
+    "No way I'm not going",
   ])("a reply that says the member will not miss the plan (%s) books the member", async phrase => {
     const { w, oppId } = await heldGroupPlan();
     await w.say("c", phrase);

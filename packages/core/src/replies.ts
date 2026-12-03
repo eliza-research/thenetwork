@@ -234,6 +234,9 @@ const DOUBLE_NEGATIVE_HEDGE_SRC =
 /** "No way I'd miss it": the "no" refuses the miss, so the reply is a yes. "No way I can miss work" is a refusal. */
 const NO_WAY_MISS_SRC =
   "no way[^,.!?]*\\b(?:i|we)\\b[^,.!?]*\\b(?:(?:miss(?:ing)?|skip(?:ping)?) (?:it|this|that)|miss(?:ing)? out(?: on (?:it|this|that))?)";
+/** "There's no way I'm not coming": the "no" refuses the absence, so the reply is a yes. "No way I'm coming" stays a refusal. */
+const NO_WAY_ATTEND_SRC =
+  "no way[^,.!?]*\\b(?:i|we)\\b[^,.!?]*\\b(?:(?:'m|'re|am|is|are)\\s+not\\s+(?:coming|going)|(?:won't|will not|wouldn't|would not)\\s+be\\s+there)";
 const SHARED_STRONG_NO_SRC =
   "\\b(?:no thanks?|no thank you|no ty|no gracias|no way|hard pass|i'll pass|i will pass|i'd pass|ill pass|gonna pass|going to pass|pass on (?:this|that|it)|i pass|count me out|i'm out|not interested|no interest|not for me|not my thing|not my scene|not really|rather not|i'd rather not|prefer not|i don't think so|don't think so|i don't want|don't want to|do not want|not feeling it|not up for|not in the mood|no can do|i can't|can't|cannot|can not|won't|will not|i guess not|doesn't work|does not work|not work(?:ing)? for me|bail|i'm not (?:in|down|interested|up for it|available|free|going|coming)|i'm busy|too busy|i'm swamped|booked up|not available|not free|unavailable|unable(?: to attend)?|i (?:shall|must|have|'ll|will) (?:have to )?decline|i must pass|i shall pass|i cannot attend|cannot attend|i (?:will not|won't) be able to|(?:i'm |i am )?afraid not|i decline|decline|leave me alone|stop texting|unsubscribe|probably not|prob not|likely not|i doubt it|doubt it|para nada|de ninguna manera|ni loco|ni loca|ni hablar|mejor no|no puedo|no me interesa|no quiero|no voy|no creo|esta vez no|no podr(?:e|ia)|imposible|paso)\\b";
 const SHARED_HEDGE_SRC =
@@ -245,6 +248,7 @@ const SHARED_YES_SRC =
 
 export const SHARED_DOUBLE_NEGATIVE_RE = new RegExp(DOUBLE_NEGATIVE_HEDGE_SRC);
 export const SHARED_NO_WAY_MISS_RE = new RegExp(`\\b${NO_WAY_MISS_SRC}\\b`);
+export const SHARED_NO_WAY_ATTEND_RE = new RegExp(`\\b${NO_WAY_ATTEND_SRC}\\b`);
 export const SHARED_POSITIVE_RE = new RegExp(
   `${SHARED_YES_SRC}|(?<=^|[\\s,.!])si(?= *(?:$|[.,!;]|claro|gracias|porfa|por favor|me apunto|dale|va|perfecto|pero))`,
 );
@@ -256,7 +260,7 @@ export const SHARED_COUNTER_RE = new RegExp(SHARED_COUNTER_SRC);
 
 const RULES: Rule[] = [
   // Positive idioms that contain a negation word (incl. colloquial "no yeah" / "nah yeah").
-  r("yes", "\\b(?:no problem|no prob(?:lem)?s?|not a problem|no doubt|no question|why not|why the hell not|por que no|can't wait|cannot wait|can not wait|wouldn't miss it|would not miss it|don't see why not|i don't mind|don't mind|no reason not to|how could i say no|never say no|not gonna say no|(?:no|nah),?\\s+yeah(?!\\s*,?\\s*(?:no|nah|nope)\\b)|" + NO_WAY_MISS_SRC + ")\\b", true),
+  r("yes", "\\b(?:no problem|no prob(?:lem)?s?|not a problem|no doubt|no question|why not|why the hell not|por que no|can't wait|cannot wait|can not wait|wouldn't miss it|would not miss it|don't see why not|i don't mind|don't mind|no reason not to|how could i say no|never say no|not gonna say no|(?:no|nah),?\\s+yeah(?!\\s*,?\\s*(?:no|nah|nope)\\b)|" + NO_WAY_MISS_SRC + "|" + NO_WAY_ATTEND_SRC + ")\\b", true),
   // Double negatives ("not not interested", "I wouldn't say no"): hedge/clarify, NEVER hard no.
   r("unsure", DOUBLE_NEGATIVE_HEDGE_SRC),
   // Reversals: what follows replaces what came before.
