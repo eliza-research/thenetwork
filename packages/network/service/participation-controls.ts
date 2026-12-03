@@ -60,7 +60,7 @@ export function participationCommand(text: string): ParticipationCommand | undef
       ...(durationDays !== undefined ? { durationDays } : {}),
       ...(untilWord === "tomorrow" ? { untilTomorrow: true } : untilWord ? { untilWeekday: WEEKDAYS[untilWord] } : {}) };
   }
-  if (/^(?:unpause(?: me| my matching| matching)?|resume me)$/.test(line)) return { kind: "mode", pause: false };
+  if (/^(?:unpause(?: me| my matching| matching)?|resume(?: me)?)$/.test(line)) return { kind: "mode", pause: false };
   if (/^(?:quiet hours off|(?:turn off|clear) (?:my )?quiet hours)$/.test(line)) return { kind: "quiet", hours: [quietHoursOffHour, quietHoursOffHour] };
   const quiet = /^(?:set )?(?:my )?quiet hours(?: (.*))?$/.exec(line);
   if (quiet) {
