@@ -187,4 +187,29 @@ describe("first-person block requests", () => {
     expect(opp()?.stage).toBe("scheduled");
     expect(w.to("m", from).map(s => s.body)).toEqual([copy.blockUnmatched]);
   });
+
+  test("'block that guy' blocks the booked counterpart and calls the meeting off", async () => {
+    const { w, opp } = await bookedPair();
+    const from = w.mark();
+    await w.say("a", "block that guy");
+    expect(w.net.exportState().blocks).toEqual(["a|b"]);
+    expect(opp()?.stage).toBe("closed");
+    expect(w.to("a", from).map(s => s.body)).toEqual([copy.blocked]);
+    expect(w.to("b", from).map(s => s.body)).toEqual([copy.declinedQuiet]);
+  });
+
+  test("'can you block that guy?' blocks the booked counterpart", async () => {
+    const { w, opp } = await bookedPair();
+    await w.say("a", "can you block that guy?");
+    expect(w.net.exportState().blocks).toEqual(["a|b"]);
+    expect(opp()?.stage).toBe("closed");
+  });
+
+  test("conditional and non-person determiner forms do not block", async () => {
+    const { w, opp } = await bookedPair();
+    await w.say("a", "if he texts again, block that guy");
+    await w.say("a", "block the meeting");
+    expect(w.net.exportState().blocks).toEqual([]);
+    expect(opp()?.stage).toBe("scheduled");
+  });
 });
