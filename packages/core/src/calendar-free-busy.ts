@@ -100,6 +100,6 @@ export function calendarAvailability(evidence: CalendarAvailabilityEvidence | un
 
 /** Only the member's exact scheduling preference command changes local consent. */
 export function calendarPreferenceCommand(body: string): "enabled" | "disabled" | undefined {
-  const command = /^\W*(?:yes,?\s+)?calendar(\s+off)?\W*$/i.exec(body);
-  return command ? command[1] ? "disabled" : "enabled" : undefined;
+  const command = /^\W*(?:yes,?\s+)?calendar(?:\s+(on|off))?\W*$/i.exec(body);
+  return command ? command[1]?.toLowerCase() === "off" ? "disabled" : "enabled" : undefined;
 }

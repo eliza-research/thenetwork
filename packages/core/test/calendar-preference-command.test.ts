@@ -1,0 +1,21 @@
+import { describe, expect, it } from "vitest";
+import { calendarPreferenceCommand } from "../src/calendar-free-busy.ts";
+
+describe("calendarPreferenceCommand", () => {
+  it("reads the explicit on form as enabled, like the off form as disabled", () => {
+    expect(calendarPreferenceCommand("CALENDAR ON")).toBe("enabled");
+    expect(calendarPreferenceCommand("calendar on")).toBe("enabled");
+    expect(calendarPreferenceCommand("yes, calendar on")).toBe("enabled");
+    expect(calendarPreferenceCommand("calendar on!")).toBe("enabled");
+    expect(calendarPreferenceCommand("CALENDAR")).toBe("enabled");
+    expect(calendarPreferenceCommand("CALENDAR OFF")).toBe("disabled");
+    expect(calendarPreferenceCommand("calendar off.")).toBe("disabled");
+  });
+
+  it("leaves non-commands unread", () => {
+    expect(calendarPreferenceCommand("no calendar")).toBeUndefined();
+    expect(calendarPreferenceCommand("calendar please")).toBeUndefined();
+    expect(calendarPreferenceCommand("calendar on off")).toBeUndefined();
+    expect(calendarPreferenceCommand("calendars on")).toBeUndefined();
+  });
+});
