@@ -10,6 +10,16 @@ describe("consent exclusion conditions", () => {
       "Yes, but not alone with him",
       "Yes, but not for dating",
       "Yes, but not at his place",
+      "Yes, but not at my place",
+      "Yes, but not at our place",
+      "Yes, but not at my house",
+      "Yes, but not at your place",
+      "Yes, but not at home",
+      "Yes, but not at work",
+      "Yes, but not at the office",
+      "Yes, but not at school",
+      "Yes, but not at the movies",
+      "Yes, but not at the hotel",
       "Yes, just not with him",
       "Yes, though not with him",
       "Yes, not with him though",
@@ -31,6 +41,7 @@ describe("consent exclusion conditions", () => {
   test("plain answers and time refusals keep their reading", () => {
     expect(consentOf("Yes")).toEqual({ answer: "yes", why: "affirm" });
     expect(consentOf("I'm not with him anymore. Yes!")).toEqual({ answer: "yes", why: "affirm" });
+    expect(consentOf("Yes, but not with him anymore")).toEqual({ answer: "yes", why: "affirm" });
     expect(consentOf("No, not with him")).toEqual({ answer: "no", why: "refusal" });
     const options = [{ key: "thu", label: "Thursday", start: 1, end: 2 }, { key: "fri", label: "Friday", start: 3, end: 4 }];
     const timed = parseProbeReply("Yes, but not Friday", options);
