@@ -4,7 +4,7 @@ import { serveHttp } from "../../core/src/runtime/http.ts";
 // the shared backend (deploy/backend/server.ts) and scripts/platform-dev.ts (local dev).
 import { createMcpHandler, devHostMap, defaultApps, defaultHostMap, isMcpAppId, type McpApp, type McpAppId, type McpHandler, MemoryOAuthStore, PgOAuthStore, platformHooks } from "../../mcp/src/index.ts";
 import { devShortcutsAllowed, type Env } from "../../platform/src/env.ts";
-import { CloudflareTurnstile } from "../../platform/src/turnstile.ts";
+import { turnstileFromEnv } from "../../platform/src/turnstile.ts";
 import { isAppId, siteHosts, stagingSiteOrigins } from "../../platform/src/apps.ts";
 import type { NetworkService } from "./service.ts";
 import { PHOTO_RELAY_TEXT } from "./photoRelayFlow.ts";
@@ -145,7 +145,7 @@ export async function createServiceMcp(svc: NetworkService, o: ServiceMcpOptions
     }),
     store, issuer, hostMap, env, privateOpenAiApps: privateOpenAiApps as McpAppId[], proxySecret: o.proxySecret, log, now,
     // The token's hostname must be one of that site's hosts (as on the platform API), never another site.
-    turnstile: siteKey && env.TURNSTILE_SECRET_KEY ? { siteKey, verify: (t, ip, app) => new CloudflareTurnstile(env.TURNSTILE_SECRET_KEY!).verify(t, ip, dev ? undefined : app ? siteHosts(app, env) : []) } : undefined,
+    turnstile: siteKey && env.TURNSTILE_SECRET_KEY ? { siteKey, verify: (t, ip, app) => turnstileFromEnv(env).verify(t, ip, dev ? undefined : app ? siteHosts(app, env) : []) } : undefined,
   });
   svc.notify?.setAssistantUpdatesLookup((personId, app) => isMcpAppId(app) ? mcp.assistantUpdateSurfaces(personId, app) : Promise.resolve([]));
   if (store instanceof PgOAuthStore) {

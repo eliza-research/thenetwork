@@ -2299,10 +2299,32 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
     });
     expect(afterFriendsForget).toHaveLength(0);
 
+    const ntwrkTicketId = "tkt-ntwrk-forget-1";
+    const upsertNtwrkTicket = await svc.meetup.upsertSourcingTicket("slop", {
+      id: ntwrkTicketId,
+      appId: "ntwrk",
+      city: "nyc",
+      memberId: "m-ntwrk-forget",
+      assignedPersonaId: "nyc-f",
+      state: "member_sparse",
+      nowMs: clock.now(),
+    });
+    expect(upsertNtwrkTicket).toEqual({ ok: true, id: ntwrkTicketId });
+    const beforeNtwrkForget = await sql.begin(async tx => {
+      await tx`select set_config('app.current_app', 'slop', true), set_config('app.app_id', 'slop', true)`;
+      return tx<{ id: string; app_id: string }[]>`select id, app_id from platform.external_sourcing_tickets where id = ${ntwrkTicketId}`;
+    });
+    expect(beforeNtwrkForget).toEqual([{ id: ntwrkTicketId, app_id: "ntwrk" }]);
+
     const ntwrkRt = svc.runtimes.get("ntwrk:nyc")!;
     await ntwrkRt.unitOfWork(() => {
       ntwrkRt.unit.forget.add("m-ntwrk-forget");
     });
+    const afterNtwrkTicket = await sql.begin(async tx => {
+      await tx`select set_config('app.current_app', 'slop', true), set_config('app.app_id', 'slop', true)`;
+      return tx<{ id: string }[]>`select id from platform.external_sourcing_tickets where id = ${ntwrkTicketId}`;
+    });
+    expect(afterNtwrkTicket).toHaveLength(0);
     const afterNtwrkForget = await ntwrkRt.scoped(tx => tx<{ id: string; account_status: string; name: string | null }[]>`
       select id, account_status, name from network.members where app_id = 'ntwrk' and id = 'm-ntwrk-forget'
     `);

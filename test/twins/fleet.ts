@@ -247,6 +247,8 @@ export class TwinFleet {
       // 3. Cloudflare Turnstile
       TURNSTILE_VERIFY_URL: s.turnstile.verifyUrl,
       TURNSTILE_SECRET_KEY: s.turnstile.defaultSecret,
+      TURNSTILE_SITE_KEY: s.turnstile.defaultSiteKey,
+      TURNSTILE_SCRIPT_URL: s.turnstile.scriptUrl,
 
       // 4. Surplus Intelligence + OpenAI LLM
       SURPLUS_BASE_URL: s.llm.surplusBaseUrl,

@@ -6,6 +6,7 @@ const ROOT = resolve(import.meta.dirname, "..");
 const PROTO_DIR = resolve(ROOT, "prototype");
 
 const CORE_HTML_FILES = ["index.html", "join.html", "auth.html", "observatory.html"] as const;
+const ALL_HTML_FILES = [...CORE_HTML_FILES, "marketing.html"] as const;
 
 function readProto(name: string): string {
   return readFileSync(resolve(PROTO_DIR, name), "utf8");
@@ -68,8 +69,8 @@ function extractColorTokensBySelector(css: string): Map<string, Map<string, stri
 }
 
 describe("Interactive HTML prototypes", () => {
-  it("contains all 4 core prototype HTML files plus tokens.css and shared.js", () => {
-    for (const file of [...CORE_HTML_FILES, "tokens.css", "shared.js"]) {
+  it("contains all prototype HTML files plus tokens.css and shared.js", () => {
+    for (const file of [...ALL_HTML_FILES, "tokens.css", "shared.js"]) {
       expect(existsSync(resolve(PROTO_DIR, file)), `${file} should exist`).toBe(true);
     }
   });
@@ -78,7 +79,7 @@ describe("Interactive HTML prototypes", () => {
     const sharedJs = readProto("shared.js");
     expect(() => new Function(sharedJs)).not.toThrow();
 
-    for (const file of CORE_HTML_FILES) {
+    for (const file of ALL_HTML_FILES) {
       const html = readProto(file);
       const scripts = extractInlineScripts(html);
       expect(scripts.length, `${file} should contain an inline script`).toBeGreaterThan(0);
@@ -117,7 +118,7 @@ describe("Interactive HTML prototypes", () => {
   });
 
   it("has zero hardcoded oklch(...) values outside CSS token definitions", () => {
-    for (const file of [...CORE_HTML_FILES, "shared.js"]) {
+    for (const file of [...ALL_HTML_FILES, "shared.js"]) {
       const content = readProto(file);
       expect(content, `${file} must not contain raw oklch(...)`).not.toMatch(/oklch\(/);
     }

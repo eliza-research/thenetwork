@@ -451,6 +451,21 @@ describe("External Service Digital Twin Fleet contract fidelity", () => {
 
     fleet.turnstile.setMode("timeout");
     expect(await shortTimeoutVerifier.verify("tok-5", "1.2.3.4", ["slop.date"])).toBe(false);
+
+    fleet.turnstile.setMode("pass");
+    expect(env.TURNSTILE_SITE_KEY).toBe(fleet.turnstile.defaultSiteKey);
+    expect(env.TURNSTILE_SCRIPT_URL).toBe(fleet.turnstile.scriptUrl);
+    const scriptRes = await fetch(`${fleet.turnstile.scriptUrl}?render=explicit`);
+    expect(scriptRes.status).toBe(200);
+    expect(scriptRes.headers.get("content-type")).toContain("javascript");
+    const scriptBody = await scriptRes.text();
+    expect(scriptBody).toContain("window.turnstile");
+    expect(scriptBody).toContain("data-turnstile-twin");
+
+    const { turnstileScriptUrl } = await import("../../sites/sites.ts");
+    expect(turnstileScriptUrl({ PLATFORM_ENV: "dev", TURNSTILE_SCRIPT_URL: fleet.turnstile.scriptUrl })).toBe(fleet.turnstile.scriptUrl);
+    expect(turnstileScriptUrl({ PLATFORM_ENV: "production", TURNSTILE_SCRIPT_URL: fleet.turnstile.scriptUrl })).toBe("");
+    expect(turnstileScriptUrl({ PLATFORM_ENV: "dev", TURNSTILE_SCRIPT_URL: "https://evil.example/turnstile/v0/api.js" })).toBe("");
   });
 
   test("LLM twin via defaultLLM(), judgeLLM(), OpenAILLM, and modelReviewJudge(): fallback, cache, regrow, quota, judges", async () => {

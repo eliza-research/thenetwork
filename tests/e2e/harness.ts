@@ -268,9 +268,18 @@ export async function startStack(o: StartStackOptions = {}): Promise<Stack | Twi
     const siteServers: HttpServer[] = [];
     for (const s of SITES) {
       const outdir = join(dist, s.domain);
-      const r = await buildSite(s, outdir, { ...process.env, BACKEND_ORIGIN: "", MCP_URL: "", TURNSTILE_SITE_KEY: "", DEPLOY_TARGET: "" });
+      const siteBuildEnv = {
+        ...process.env,
+        PLATFORM_ENV: "dev",
+        BACKEND_ORIGIN: "",
+        MCP_URL: "",
+        TURNSTILE_SITE_KEY: fleet.turnstile.defaultSiteKey,
+        TURNSTILE_SCRIPT_URL: fleet.turnstile.scriptUrl,
+        DEPLOY_TARGET: "",
+      };
+      const r = await buildSite(s, outdir, siteBuildEnv);
       if (!r.ok) throw new Error(`build failed for ${s.domain}: ${r.logs.join("\n")}`);
-      const up = await serveSite(s, { port: 0, apiOrigin: backendOrigin, outdir, proxySecret: PROXY_SECRET, now: () => clock.now() });
+      const up = await serveSite(s, { port: 0, apiOrigin: backendOrigin, outdir, proxySecret: PROXY_SECRET, now: () => clock.now(), env: siteBuildEnv });
       siteServers.push(up);
       sites[s.app] = { site: s, port: up.port!, origin: `http://127.0.0.1:${up.port}` };
       hostMap[`127.0.0.1:${up.port}`] = s.app;

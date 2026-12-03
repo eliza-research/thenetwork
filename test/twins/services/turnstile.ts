@@ -17,6 +17,7 @@ export interface TurnstileTwinOptions {
   /** Default secret key -> site hostname map (real Turnstile returns the site's configured hostname, never reading hostname from the client). */
   sites?: Record<string, TurnstileSiteConfig>;
   defaultSecret?: string;
+  defaultSiteKey?: string;
   defaultHostname?: string;
   clock?: Clock;
   traffic?: TrafficRecorder;
@@ -25,7 +26,9 @@ export interface TurnstileTwinOptions {
 export interface TurnstileTwin {
   readonly server: TwinServer;
   readonly verifyUrl: string;
+  readonly scriptUrl: string;
   readonly defaultSecret: string;
+  readonly defaultSiteKey: string;
   fault(rule: FaultRule): void;
   clearFaults(): void;
   /** Register or update a Turnstile site secret -> configured hostname mapping. */
@@ -41,6 +44,7 @@ export interface TurnstileTwin {
 export async function createTurnstileTwin(opts: TurnstileTwinOptions = {}): Promise<TurnstileTwin> {
   const clock = opts.clock ?? new SimClock();
   const defaultSecret = opts.defaultSecret ?? "twin-turnstile-secret-key";
+  const defaultSiteKey = opts.defaultSiteKey ?? "twin-turnstile-site-key";
   const defaultHostname = opts.defaultHostname ?? "ntwrk.party";
 
   const makeDefaultSites = () =>
@@ -62,6 +66,41 @@ export async function createTurnstileTwin(opts: TurnstileTwinOptions = {}): Prom
     clock,
     traffic: opts.traffic,
     handler: async ({ req, url, bodyText }) => {
+      if (req.method === "GET" && url.pathname === "/turnstile/v0/api.js") {
+        const widgetScript = [
+          "(function(){",
+          "var seq=0;",
+          `var mode=${JSON.stringify(mode)};`,
+          "window.turnstile={",
+          "render:function(el,o){",
+          "var id='twin-widget-'+(++seq);",
+          "var box=document.createElement('div');",
+          "box.setAttribute('data-turnstile-twin',id);",
+          "box.setAttribute('data-sitekey',String((o&&o.sitekey)||''));",
+          "el.appendChild(box);",
+          "setTimeout(function(){",
+          "if(!o)return;",
+          "if(mode==='fail'){if(typeof o['error-callback']==='function')o['error-callback']('twin-fail');}",
+          "else if(mode!=='timeout'){if(typeof o.callback==='function')o.callback('twin-turnstile-token-'+seq);}",
+          "},0);",
+          "return id;",
+          "},",
+          "remove:function(id){",
+          "var n=document.querySelector('[data-turnstile-twin=\"'+id+'\"]');",
+          "if(n&&n.parentNode)n.parentNode.removeChild(n);",
+          "}",
+          "};",
+          "})();",
+        ].join("");
+        return new Response(widgetScript, {
+          status: 200,
+          headers: {
+            "content-type": "application/javascript; charset=utf-8",
+            "cache-control": "no-store",
+          },
+        });
+      }
+
       if (req.method !== "POST" || url.pathname !== "/turnstile/v0/siteverify") {
         return jsonResponse({ success: false, "error-codes": ["not-found"] }, 404);
       }
@@ -149,7 +188,9 @@ export async function createTurnstileTwin(opts: TurnstileTwinOptions = {}): Prom
   return {
     server,
     verifyUrl: `${server.origin}/turnstile/v0/siteverify`,
+    scriptUrl: `${server.origin}/turnstile/v0/api.js`,
     defaultSecret,
+    defaultSiteKey,
     fault: (rule) => server.fault(rule),
     clearFaults: () => server.clearFaults(),
     registerSite(secret, config) {

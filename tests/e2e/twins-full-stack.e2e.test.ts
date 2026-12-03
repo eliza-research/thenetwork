@@ -119,6 +119,41 @@ describe.skipIf(!pgAvailable)("Full-stack E2E over real Postgres + real HTTP + T
       const phone = newPhone();
       const browser = new Browser();
 
+      const peonJoinRes = await st.site("peon", "/join");
+      expect(peonJoinRes.status).toBe(200);
+      const peonJoinHtml = await peonJoinRes.text();
+      expect(peonJoinHtml).toContain(`<meta name="turnstile-sitekey" content="${fleet.turnstile.defaultSiteKey}">`);
+      expect(peonJoinHtml).toContain(`<meta name="turnstile-script-url" content="${fleet.turnstile.scriptUrl}">`);
+      expect(peonJoinRes.headers.get("content-security-policy")).toContain(`script-src 'self' ${fleet.turnstile.server.origin};`);
+      expect(peonJoinRes.headers.get("content-security-policy")).not.toContain("challenges.cloudflare.com");
+
+      const widgetRes = await fetch(`${fleet.turnstile.scriptUrl}?render=explicit`);
+      expect(widgetRes.status).toBe(200);
+      expect(await widgetRes.text()).toContain("window.turnstile");
+
+      if (process.env.PLAYWRIGHT_MODULE) {
+        const { chromium } = await import(process.env.PLAYWRIGHT_MODULE);
+        const pwBrowser = await chromium.launch({ headless: true });
+        const pwContext = await pwBrowser.newContext();
+        try {
+          await pwContext.route("https://**/*", (route: { abort(): Promise<void> }) => route.abort());
+          const page = await pwContext.newPage();
+          await page.goto(`${st.sites.peon.origin}/join`);
+          await page.waitForSelector(`[data-turnstile-twin][data-sitekey="${fleet.turnstile.defaultSiteKey}"]`, { state: "attached" });
+          const widgetPhone = newPhone();
+          fleet.twilioVerify.setNextCode("778899");
+          await page.getByLabel("Mobile number").fill(widgetPhone.slice(2));
+          await page.getByRole("button", { name: "Text me a code" }).click();
+          await page.getByLabel(/code/i).waitFor({ timeout: 15_000 });
+          expect(fleet.traffic("turnstile").some((t) => t.method === "GET" && t.path === "/turnstile/v0/api.js" && t.status === 200)).toBe(true);
+          expect(fleet.traffic("turnstile").some((t) => t.method === "POST" && t.path === "/turnstile/v0/siteverify" && t.status === 200)).toBe(true);
+          expect(fleet.traffic("twilio-verify").some((t) => t.path.endsWith("/Verifications") && t.status === 201)).toBe(true);
+        } finally {
+          await pwContext.close();
+          await pwBrowser.close();
+        }
+      }
+
       const noTurnstile = await st.site("friends", "/api/auth/otp/start", { browser, json: { phone } });
       expect(noTurnstile.status).toBe(400);
       expect(await noTurnstile.json()).toMatchObject({ ok: false, error: "turnstile" });

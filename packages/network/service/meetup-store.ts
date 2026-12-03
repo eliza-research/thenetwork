@@ -237,7 +237,7 @@ export type UpsertExternalProspectResult =
 export interface UpsertSourcingTicketInput {
   id: string;
   city: string;
-  appId?: "slop" | "friends";
+  appId?: "slop" | "friends" | "ntwrk";
   memberId: string;
   prospectId?: string | null;
   prospectDedupeHash?: string | null;
