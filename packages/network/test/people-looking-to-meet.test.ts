@@ -8,6 +8,7 @@ describe("people request reading", () => {
       "I'm looking to meet new people",
       "looking to meet people",
       "I'm looking to meet new people in Brooklyn",
+      "I'm looking to meet someone around Greenpoint",
     ]) {
       const r = classify(sample);
       expect(r.kind, sample).toBe("people_request");
@@ -32,6 +33,10 @@ describe("people request reading", () => {
       "I was looking to meet people but honestly I'm too busy now",
       "looking for others' opinions on my resume",
       "looking to meet someone's expectations at work",
+      "looking to meet someone to talk about the contract",
+      "I'm looking to meet someone at the bank tomorrow about my loan",
+      "looking to meet someone in person to hand over the keys",
+      "looking for some people in my building who took my package",
     ]) {
       expect(classify(sample).kind, sample).not.toBe("people_request");
     }
