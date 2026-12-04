@@ -19,6 +19,7 @@
     "spec:check-generated": "node scripts/spec-snapshots.ts --check",
     "spec:conformance": "node scripts/vibestack.ts conformance",
     "spec:explore": "corepack pnpm@10.24.0 run connector:css && node scripts/vibestack.ts explore",
+    "spec:qa": "node scripts/vibestack-qa.ts",
     "quint:check": "node --env-file-if-exists=.env scripts/quint-check.ts",
     "test:integration": "corepack pnpm@10.24.0 run connector:css && node --env-file-if-exists=.env node_modules/vitest/vitest.mjs run --project integration",
     "test:e2e": "corepack pnpm@10.24.0 run connector:css && node --env-file-if-exists=.env node_modules/vitest/vitest.mjs run --project e2e",
