@@ -252,11 +252,20 @@ const RELATIVE_SHIFT_PREFIX_RX = /\b(?:push|move|shift|bump)\s+(?:(?:it|our|the|
 const NEGATED_SHIFT_RX = /\b(?:don['’]?t|do\s+not|can['’]?t|cannot|won['’]?t|shouldn['’]?t|never|no\s+need\s+to|(?<!why\s+)not)\s+(?:want\s+to\s+|need\s+to\s+)?(?:push|move|shift|bump)\b[^.!?,]*$/i;
 const HALF_TAIL_RX = /\band\s+a\s*$/i;
 const CLOCK_TIME_RX = /\b(?:at\s+)?(\d{1,2})(?::([0-5]\d))?\s*(?:(?:to|-|–)\s*(\d{1,2})(?::[0-5]\d)?\s*)?(am|pm|a\.m\.|p\.m\.)\b|\b(?:(?:at|to)\s+)([01]?\d|2[0-3]):([0-5]\d)\b/i;
-const DAYPART_HOUR: [RegExp, number][] = [
-  [/\b(?:morning|breakfast)\b/i, 10],
-  [/\b(?:noon|lunch|midday)\b/i, 12],
-  [/\b(?:afternoon)\b/i, 15],
-  [/\b(?:evening|dinner|tonight|night)\b/i, 19],
+// A daypart's default hour, the local-time range an explicit 12-hour HH:MM must
+// fall inside to be kept (otherwise the daypart default is kept), and whether the
+// daypart reads 12-hour times as AM (12 -> 0) or PM (12 -> 12).
+// Ranges (local time): morning 00:00-11:59, afternoon 12:00-16:59,
+// evening 17:00-20:59, night 21:00-04:59 (wraps past midnight, end 29 == 05:00).
+// "noon" and "tonight" keep the old read (no range check): noon is a point in
+// time and tonight spans the evening/night boundary.
+const DAYPARTS: { rx: RegExp; hour: number; range?: [number, number]; am?: boolean }[] = [
+  { rx: /\b(?:morning|breakfast)\b/i, hour: 10, range: [0, 12], am: true },
+  { rx: /\b(?:noon|lunch|midday)\b/i, hour: 12 },
+  { rx: /\bafternoon\b/i, hour: 15, range: [12, 17], am: false },
+  { rx: /\b(?:evening|dinner)\b/i, hour: 19, range: [17, 21], am: false },
+  { rx: /\btonight\b/i, hour: 19 },
+  { rx: /\bnight\b/i, hour: 19, range: [21, 29], am: true },
 ];
 const DAY_REF_RX = /\b(today|tonight|tomorrow|tmrw|tmr|(?:next\s+)?(?:sunday|sun|monday|mon|tuesday|tues|tue|wednesday|weds|wed|thursday|thurs|thur|thu|friday|fri|saturday|sat))\b/i;
 const ISO_PROPOSED_RX = /\b(\d{4}-\d{2}-\d{2})(?:\s+(?:at\s+)?|\s+)([01]?\d|2[0-3]):([0-5]\d)\b/i;
@@ -283,22 +292,47 @@ function parseClockTime(text: string, preferEvening = true): { hour: number; min
   return undefined;
 }
 
+// An HH:MM after "not" / "instead of" / "till" / "until" is a rejected or end
+// time, not the target, and an HH:MM followed by "hours" is a duration
+// ("for 1:30 hours"): skip those and take the first HH:MM that can be the
+// target ("tomorrow evening not 6:30 but 7:30" reads 7:30).
+const EXCLUDED_CLOCK_BEFORE_RX = /(?:\bnot\b|\binstead\s+of\b|\b(?:till|until|til)\b)[\s,]*$/i;
+const EXCLUDED_CLOCK_AFTER_RX = /^\s*(?:hours?|hrs?|hr)\b/i;
+function nextTargetClock(text: string): RegExpExecArray | undefined {
+  const rx = /\b(\d{1,2}):([0-5]\d)\b/g;
+  let m: RegExpExecArray | null;
+  while ((m = rx.exec(text)) !== null) {
+    if (EXCLUDED_CLOCK_BEFORE_RX.test(text.slice(0, m.index))) continue;
+    if (EXCLUDED_CLOCK_AFTER_RX.test(text.slice(m.index + m[0].length))) continue;
+    return m;
+  }
+  return undefined;
+}
+
 function parseClockHourMinute(text: string, preferEvening = true): { hour: number; minute: number } | undefined {
   const clock = parseClockTime(text, preferEvening);
   if (clock) return clock;
   // An explicit HH:MM next to a daypart wins over the daypart default: "tomorrow
   // evening 18:30" is 18:30, not 19:00. A 12-hour time reads off the daypart
-  // (morning -> am, noon/afternoon/evening -> pm); 24-hour times stay as-is.
-  const daypart = DAYPART_HOUR.find(([rx]) => rx.test(text));
-  const explicit = /\b(\d{1,2}):([0-5]\d)\b/.exec(text);
+  // (morning/night -> am, noon/afternoon/evening -> pm); 24-hour times stay as-is.
+  // The mapped time is kept only when it falls inside the daypart's range,
+  // otherwise the daypart default is kept ("evening 1:00" is 19:00, not 13:00).
+  const daypart = DAYPARTS.find(({ rx }) => rx.test(text));
+  const explicit = nextTargetClock(text);
   if (daypart && explicit) {
     const raw = Number(explicit[1]!);
     const minute = Number(explicit[2]!);
     if (raw >= 13 || raw === 0 || explicit[1]!.startsWith("0")) return { hour: raw, minute };
-    if (raw === 12) return { hour: daypart[1] >= 12 ? 12 : 0, minute };
-    return { hour: daypart[1] >= 12 ? raw + 12 : raw, minute };
+    if (daypart.range) {
+      const [start, end] = daypart.range;
+      const mapped = raw === 12 ? (daypart.am ? 0 : 12) : daypart.am ? raw : raw + 12;
+      if ((mapped - start + 24) % 24 < end - start) return { hour: mapped, minute };
+      return { hour: daypart.hour, minute: 0 };
+    }
+    if (raw === 12) return { hour: daypart.hour >= 12 ? 12 : 0, minute };
+    return { hour: daypart.hour >= 12 ? raw + 12 : raw, minute };
   }
-  for (const [rx, hour] of DAYPART_HOUR) {
+  for (const { rx, hour } of DAYPARTS) {
     if (rx.test(text)) return { hour, minute: 0 };
   }
   const bare = /(?:\bat\s+|\b(?:sunday|sun|monday|mon|tuesday|tues|tue|wednesday|weds|wed|thursday|thurs|thur|thu|friday|fri|saturday|sat|today|tonight|tomorrow|tmrw|tmr)\s+)(\d{1,2}(?::[0-5]\d)?)\s*[.!?]*$/i.exec(text);
