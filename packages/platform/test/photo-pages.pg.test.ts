@@ -697,4 +697,50 @@ describe.skipIf(!pgAvailable)("photo pages: one step each, from a link, for the 
     expect(await viewLinks()).toEqual(before);
     await watcher.close();
   }, T);
+
+  test("after the view opens, the photos shown are the offer's photos in order; a photo taken back before its turn is left out and the rest still show", async () => {
+    const shown = async (w: Awaited<ReturnType<typeof world>>, link: string, phone: string, count: number) => {
+      const out: number[] = [];
+      for (let n = 1; n <= count; n++) {
+        const image = await w.call("image", { token: w.token(link), n }, phone);
+        if (image.status === 200) out.push(w.numberOf({ bytes: image.bytes!, contentType: "image/jpeg" }));
+        else expect(image).toMatchObject({ status: 404, body: { error: "not_found" } });
+      }
+      return out;
+    };
+
+    const w = await world();
+    const open = await w.ready([1, 2, 3]);
+    const opened = await w.call("open", { token: w.token(open.link) });
+    expect(opened).toMatchObject({ status: 200, body: { purpose: "view", fromFirstName: "Your match", count: 3 } });
+    const phone = opened.cookie!;
+    expect(await shown(w, open.link, phone, 3)).toEqual([1, 2, 3]);
+    expect(await w.call("open", { token: w.token(open.link) }, phone)).toMatchObject({ status: 200, body: { count: 3 } });
+    expect(await shown(w, open.link, phone, 3)).toEqual([1, 2, 3]);
+
+    const mid = await world();
+    const midOpen = await mid.ready([1, 2, 3]);
+    const midPhone = (await mid.call("open", { token: mid.token(midOpen.link) })).cookie!;
+    const first = await mid.call("image", { token: mid.token(midOpen.link), n: 1 }, midPhone);
+    expect(mid.numberOf({ bytes: first.bytes!, contentType: "image/jpeg" })).toBe(1);
+    expect(await mid.withdraw([mid.ids[2]!])).toEqual({ revoked: 1, viewing: true });
+    const second = await mid.call("image", { token: mid.token(midOpen.link), n: 2 }, midPhone);
+    expect(mid.numberOf({ bytes: second.bytes!, contentType: "image/jpeg" })).toBe(2);
+    expect(await mid.call("image", { token: mid.token(midOpen.link), n: 3 }, midPhone)).toMatchObject({ status: 404, body: { error: "not_found" } });
+    expect(await mid.call("open", { token: mid.token(midOpen.link) }, midPhone)).toMatchObject({ status: 200, body: { count: 2 } });
+    expect(await shown(mid, midOpen.link, midPhone, 2)).toEqual([1, 2]);
+
+    const loaded = await world();
+    const loadedOpen = await loaded.ready([1, 2, 3]);
+    const loadedPhone = (await loaded.call("open", { token: loaded.token(loadedOpen.link) })).cookie!;
+    const loadedFirst = await loaded.call("image", { token: loaded.token(loadedOpen.link), n: 1 }, loadedPhone);
+    expect(loaded.numberOf({ bytes: loadedFirst.bytes!, contentType: "image/jpeg" })).toBe(1);
+    expect(await loaded.withdraw([loaded.ids[0]!])).toEqual({ revoked: 1, viewing: true });
+    const loadedSecond = await loaded.call("image", { token: loaded.token(loadedOpen.link), n: 2 }, loadedPhone);
+    expect(loadedSecond.status).toBe(200);
+    expect(loaded.numberOf({ bytes: loadedSecond.bytes!, contentType: "image/jpeg" })).toBe(2);
+    const loadedThird = await loaded.call("image", { token: loaded.token(loadedOpen.link), n: 3 }, loadedPhone);
+    expect(loadedThird.status).toBe(200);
+    expect(loaded.numberOf({ bytes: loadedThird.bytes!, contentType: "image/jpeg" })).toBe(3);
+  }, T);
 });
