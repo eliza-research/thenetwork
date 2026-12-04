@@ -78,6 +78,14 @@ describe("Wave 2B ux-core: natural tag & exchange commands, 2h fallback TTL, war
   test("ExternalFallbackOrchestrator enforces 2h Clock TTL and clears session on newer member probe", async () => {
     expect(FALLBACK_SMS_SESSION_TTL_MS).toBe(2 * HOUR);
     expect(parseFallbackSmsCommand("going to #1")).toEqual({ kind: "save", index: 1 });
+    expect(parseFallbackSmsCommand("save 1 please")).toEqual({ kind: "save", index: 1 });
+    expect(parseFallbackSmsCommand("please save 1")).toEqual({ kind: "save", index: 1 });
+    expect(parseFallbackSmsCommand("can you save 1?")).toEqual({ kind: "save", index: 1 });
+    expect(parseFallbackSmsCommand("more please")).toEqual({ kind: "more" });
+    expect(parseFallbackSmsCommand("report 1 please")).toEqual({ kind: "report", index: 1 });
+    expect(parseFallbackSmsCommand("should I save 1?")).toBeUndefined();
+    expect(parseFallbackSmsCommand("save 1 later")).toBeUndefined();
+    expect(parseFallbackSmsCommand("don't save 1")).toBeUndefined();
 
     const clock = new SimClock(START_MS);
     const orch = new ExternalFallbackOrchestrator({ clock, allowLiveNetwork: false });
