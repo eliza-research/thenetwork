@@ -83,6 +83,9 @@ test("negated good/fun time feedback reads as negative, not positive", () => {
     "Wasn't a good time.",
     "Didn't have a good time.",
     "Not a great time.",
+    "It was not really a good time.",
+    "Not quite a good time.",
+    "Wasn't exactly a fun time.",
   ]) expect(feedbackOf(reply).sentiment, reply).toBe("negative");
 });
 
