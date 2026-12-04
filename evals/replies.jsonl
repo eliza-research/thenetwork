@@ -253,3 +253,11 @@
 {"text": "No way I'm missing out", "label": "yes"}
 {"text": "No way I'd miss out on it", "label": "yes"}
 {"text": "No way I can't make it", "label": "no"}
+{"text":"I will have to pass","label":"no"}
+{"text":"I'll have to pass","label":"no"}
+{"text":"I have to pass","label":"no"}
+{"text":"sorry, I have to pass","label":"no"}
+
+
+
+
