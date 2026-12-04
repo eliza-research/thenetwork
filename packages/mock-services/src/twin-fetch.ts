@@ -376,7 +376,7 @@ export const BUILTIN_TWIN_REWRITE_RULES: readonly TwinFetchRewriteRule[] = [
   },
   {
     id: "eventbrite_web",
-    match: (u) => /^(?:www\.)?eventbrite\.[a-z.]+$/i.test(u.hostname),
+    match: (u) => /^(?:www\.)?eventbrite\.(?:[a-z]{2,}|co\.uk|com\.au|com\.br|com\.mx|com\.sg|com\.hk|co\.nz)$/i.test(u.hostname),
     rewrite: (u, base) => `${base}/web/eventbrite${suffix(u)}`,
   },
   {

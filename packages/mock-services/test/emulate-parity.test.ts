@@ -993,6 +993,23 @@ describe("vibestack/emulate control plane, namespace isolation, bug fixes, and p
     const ebUk = rewriteUrlToTwin("https://www.eventbrite.co.uk/d/united-kingdom--london/events/", mock.url);
     expect(ebUk?.ruleId).toBe("eventbrite_web");
     expect(ebUk?.rewrittenUrl).toBe(`${mock.url}/web/eventbrite/d/united-kingdom--london/events/`);
+    // Genuine regional domains keep rewriting, but lookalike hosts must not:
+    // a spoofed host must fall through to the strict-mode egress block instead
+    // of silently receiving mock Eventbrite data.
+    for (const regional of [
+      "https://www.eventbrite.de/d/x/events/",
+      "https://www.eventbrite.com.au/d/x/events/",
+      "https://eventbrite.com/d/x/events/",
+    ]) {
+      expect(rewriteUrlToTwin(regional, mock.url)?.ruleId).toBe("eventbrite_web");
+    }
+    for (const spoof of [
+      "https://eventbrite.evil.com/d/x/events/",
+      "https://www.eventbrite.com.evil.com/d/x/events/",
+      "https://eventbrite.com.attacker.test/d/x/events/",
+    ]) {
+      expect(rewriteUrlToTwin(spoof, mock.url)).toBeNull();
+    }
     expect(envMap.SURPLUS_BASE_URL).toBe(`${mock.url}/llm/surplus/v1`);
     expect(envMap.OBSERVATORY_CF_ACCESS_CERTS_URL).toBe(`${mock.url}/cf-access/cdn-cgi/access/certs`);
     expect(envMap.MUNICIPAL_OPENDATA_BASE_URL).toBe(`${mock.url}/municipal`);
