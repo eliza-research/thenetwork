@@ -83,6 +83,9 @@ describe("Wave 2B ux-core: natural tag & exchange commands, 2h fallback TTL, war
     expect(parseFallbackSmsCommand("can you save 1?")).toEqual({ kind: "save", index: 1 });
     expect(parseFallbackSmsCommand("more please")).toEqual({ kind: "more" });
     expect(parseFallbackSmsCommand("report 1 please")).toEqual({ kind: "report", index: 1 });
+    expect(parseFallbackSmsCommand("save 1please")).toBeUndefined();
+    expect(parseFallbackSmsCommand("moreplease")).toBeUndefined();
+    expect(parseFallbackSmsCommand("report 1pls")).toBeUndefined();
     expect(parseFallbackSmsCommand("should I save 1?")).toBeUndefined();
     expect(parseFallbackSmsCommand("save 1 later")).toBeUndefined();
     expect(parseFallbackSmsCommand("don't save 1")).toBeUndefined();
