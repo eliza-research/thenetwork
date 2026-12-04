@@ -106,6 +106,11 @@ export async function serveSite(s: Site, opts: DevOptions) {
       if (retired) return retired;
       const url = new URL(req.url);
       if (isBackendPath(url.pathname)) return proxy(req, s, opts.apiOrigin, secret || undefined, opts.now);
+      if (url.pathname === "/_t") {
+        return req.method === "POST"
+          ? new Response(null, { status: 204, headers: { "cache-control": "no-store" } })
+          : new Response("Method not allowed", { status: 405, headers: { allow: "POST" } });
+      }
       if (req.method !== "GET" && req.method !== "HEAD") return new Response("Method not allowed", { status: 405 });
       if (url.pathname.length > 1 && url.pathname.endsWith("/")) {
         // Same-origin only: "//evil.example/" must not become a protocol-relative redirect.
