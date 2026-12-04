@@ -20,7 +20,6 @@ export async function handleProfessionalWeb(
   const l2 = getLayer2State(ctx.state);
   const nowMs = ctx.registry.clock.now();
 
-  // ── LinkedIn Web Twin (/web/linkedin/*) ─────────────────────────────────
   if (path === "/web/linkedin" || path.startsWith("/web/linkedin/")) {
     const captcha = checkWebCaptcha(ctx, "linkedin", path);
     if (captcha) return captcha;
@@ -235,7 +234,6 @@ export async function handleProfessionalWeb(
     }
   }
 
-  // ── X Web Twin (/web/x/*) ───────────────────────────────────────────────
   if (path === "/web/x" || path.startsWith("/web/x/")) {
     const captcha = checkWebCaptcha(ctx, "x", path);
     if (captcha) return captcha;

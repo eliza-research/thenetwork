@@ -41,7 +41,7 @@ export async function handleDiscoveryRequest(
   url: URL,
 ): Promise<ServiceResult | null> {
   const path = url.pathname.replace(/\/+$/, "") || "/";
-  if (!path.startsWith("/discovery/")) return null;
+  if (!path.startsWith("/discovery/") && !path.startsWith("/municipal/")) return null;
 
   const nowMs = ctx.registry.clock.now();
   const rl = ctx.chaos.checkRateLimit(
@@ -239,6 +239,40 @@ export async function handleDiscoveryRequest(
       grade: "A",
       phone: `21255501${String(10 + i).padStart(2, "0")}`,
       inspection_date: new Date(nowMs - 86_400_000).toISOString(),
+    }));
+    return { service: "discovery", response: jsonResponse(rows, 200, rateHeaders), rateLimit: rateMeta };
+  }
+
+  const municipalMatch = /^\/municipal\/([^/]+)\.json$/i.exec(path);
+  if (municipalMatch) {
+    const city = decodeURIComponent(municipalMatch[1]!).toLowerCase();
+    const l2 = getLayer2State(ctx.state);
+    const parkEvents = [...l2.events.values()]
+      .filter((e) => e.site === "parks" && e.city === city)
+      .slice(0, limit);
+    if (parkEvents.length > 0) {
+      const rows = parkEvents.map((e) => ({
+        event_id: e.id,
+        title: e.title,
+        description: e.description,
+        location: `${e.venueName}, ${e.venueAddress}`,
+        starttime: new Date(e.startsAtMs).toISOString(),
+        endtime: new Date(e.endsAtMs).toISOString(),
+        categories: e.tags.join(", "),
+        url: e.url,
+      }));
+      return { service: "discovery", response: jsonResponse(rows, 200, rateHeaders), rateLimit: rateMeta };
+    }
+    const venues = CITY_VENUES[city] ?? CITY_VENUES.nyc!;
+    const rows = venues.slice(0, limit).map((v, i) => ({
+      event_id: `muni_${city}_${ctx.state.seed}_${i + 1}`,
+      title: `${city.toUpperCase()} Public Park Walk & Sketch at ${v.neighborhood}`,
+      description: `Free all-ages municipal community gathering near ${v.name}.`,
+      location: `${v.name}, ${v.address}`,
+      starttime: new Date(nowMs + (i + 2) * 86_400_000).toISOString(),
+      endtime: new Date(nowMs + (i + 2) * 86_400_000 + 7_200_000).toISOString(),
+      categories: "community, outdoors, public park",
+      url: `https://www.nycgovparks.org/events/${city}-${i + 1}`,
     }));
     return { service: "discovery", response: jsonResponse(rows, 200, rateHeaders), rateLimit: rateMeta };
   }

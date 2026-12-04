@@ -64,6 +64,16 @@ import {
   type WebhookSubscription,
 } from "./state.ts";
 import { createTrafficSseResponse, sanitizeHeaders, TrafficLog, type MockTrafficEntry } from "./traffic.ts";
+import {
+  armControlFaultsFromParams,
+  asControlBoolean,
+  ControlFaultArmory,
+  ControlRequestLog,
+  queryParamsToRecord,
+  resolveRequestNamespace,
+  sanitizeNamespace,
+  VIBESTACK_CORS_HEADERS,
+} from "./vibestack-control.ts";
 import { handleWebTwinRequest } from "./web/index.ts";
 import {
   signDubPayload,
@@ -81,6 +91,7 @@ export * from "./chaos.ts";
 export * from "./traffic.ts";
 export * from "./webhooks.ts";
 export * from "./twin-fetch.ts";
+export * from "./vibestack-control.ts";
 export {
   getLayer2State,
   seedLayer2State,
@@ -116,8 +127,11 @@ export interface MockHandlerRuntime {
   chaos: ChaosEngine;
   traffic: TrafficLog;
   webhooks: WebhookDispatcher;
+  controlFaults: ControlFaultArmory;
+  controlRequests: ControlRequestLog;
   fetch: (req: Request) => Promise<Response>;
   setBaseUrl: (baseUrl: string) => void;
+  releaseStalls?: () => void;
 }
 
 export interface MockServicesServer extends MockHandlerRuntime {
@@ -182,7 +196,7 @@ function detectServiceFromPath(pathname: string): MockServiceName | null {
   if (pathname.startsWith("/gmail")) return "gmail_web";
   if (pathname.startsWith("/llm/")) return "llm";
   if (pathname.startsWith("/turnstile/")) return "turnstile";
-  if (pathname.startsWith("/discovery/")) return "discovery";
+  if (pathname.startsWith("/discovery/") || pathname.startsWith("/municipal/")) return "discovery";
   return null;
 }
 
@@ -357,6 +371,9 @@ export function createMockHandler(opts: MockServicesOptions = {}): MockHandlerRu
   const chaos = new ChaosEngine();
   const traffic = new TrafficLog(opts.maxTrafficEntries ?? 10_000);
   const webhooks = new WebhookDispatcher(registry.clock, opts.webhookFetch);
+  const controlFaults = new ControlFaultArmory();
+  const controlRequests = new ControlRequestLog(registry.clock, opts.maxTrafficEntries ?? 500);
+  const pendingStalls = new Set<() => void>();
   let baseUrl = "http://127.0.0.1:4900";
 
   const makeCtx = (sessionId?: string | null): ServiceContext => ({
@@ -367,10 +384,118 @@ export function createMockHandler(opts: MockServicesOptions = {}): MockHandlerRu
     baseUrl,
   });
 
+  async function handleVibestackControl(req: Request, url: URL): Promise<Response | null> {
+    const path = url.pathname.replace(/\/+$/, "") || "/";
+    if (!path.startsWith("/__control/")) return null;
+
+    if (req.method === "OPTIONS") {
+      const requested = req.headers.get("access-control-request-headers");
+      const headers = requested && requested.trim()
+        ? { ...VIBESTACK_CORS_HEADERS, "access-control-allow-headers": requested }
+        : VIBESTACK_CORS_HEADERS;
+      return new Response(null, { status: 204, headers });
+    }
+
+    const { namespace, explicit } = resolveRequestNamespace(req.headers);
+    const query = queryParamsToRecord(url);
+    const body = req.method === "GET" || req.method === "HEAD" ? {} : await parseJsonBody(req);
+    const params: Record<string, unknown> = { ...query, ...body };
+
+    if (path === "/__control/reset" && req.method === "POST") {
+      const isAll = asControlBoolean(params.all) === true;
+      const targetNs = sanitizeNamespace(typeof params.namespace === "string" ? params.namespace : undefined) ?? explicit;
+      const seed = typeof params.seed === "number" ? params.seed : undefined;
+      const startMs = typeof params.startMs === "number" ? params.startMs : undefined;
+      if (isAll) {
+        registry.reset({ seed, startMs });
+        chaos.clear();
+        traffic.clear();
+        webhooks.clearHistory();
+        controlFaults.clear();
+        controlRequests.clear();
+      } else {
+        const scopeNs = targetNs ?? namespace;
+        registry.reset({ sessionId: scopeNs, seed, startMs });
+        chaos.resetRateLimits(`${scopeNs}:`);
+        controlFaults.clear(scopeNs, { includeUnscoped: true });
+        controlRequests.clear(scopeNs);
+      }
+      return jsonResponse(
+        {
+          ok: true,
+          reset: true,
+          namespace: isAll ? "*" : (targetNs ?? namespace),
+        },
+        200,
+        VIBESTACK_CORS_HEADERS,
+      );
+    }
+
+    if (path === "/__control/requests" && req.method === "GET") {
+      const queryNs = url.searchParams.get("namespace");
+      const namespaceFilter =
+        queryNs === "*"
+          ? undefined
+          : (sanitizeNamespace(queryNs) ?? explicit);
+      const requests = controlRequests.list({
+        path: url.searchParams.get("path") ?? undefined,
+        method: url.searchParams.get("method") ?? undefined,
+        namespace: namespaceFilter,
+      });
+      return jsonResponse({ ok: true, requests }, 200, VIBESTACK_CORS_HEADERS);
+    }
+
+    if (path === "/__control/state" && req.method === "GET") {
+      const service = url.searchParams.get("service") ?? "all";
+      if (asControlBoolean(url.searchParams.get("all")) === true) {
+        registry.session("default");
+        const namespaces: Record<string, unknown> = Object.create(null) as Record<string, unknown>;
+        for (const ns of registry.listSessionIds()) {
+          namespaces[ns] = summarizeServiceState(registry.session(ns), service);
+        }
+        return jsonResponse({ ok: true, namespaces }, 200, VIBESTACK_CORS_HEADERS);
+      }
+      const targetNs = sanitizeNamespace(url.searchParams.get("namespace")) ?? namespace;
+      const snapshot = summarizeServiceState(registry.session(targetNs), service);
+      return jsonResponse({ ok: true, namespace: targetNs, state: snapshot }, 200, VIBESTACK_CORS_HEADERS);
+    }
+
+    if (path === "/__control/fault" && req.method === "GET") {
+      const queryNs = url.searchParams.get("namespace");
+      const targetNs =
+        queryNs === "*"
+          ? undefined
+          : (sanitizeNamespace(queryNs) ?? explicit);
+      return jsonResponse({ ok: true, armed: controlFaults.list(targetNs) }, 200, VIBESTACK_CORS_HEADERS);
+    }
+
+    if (path === "/__control/fault" && req.method === "POST") {
+      armControlFaultsFromParams(params, controlFaults, explicit);
+      return jsonResponse({ ok: true, armed: controlFaults.list() }, 200, VIBESTACK_CORS_HEADERS);
+    }
+
+    if (path === "/__control/fault" && req.method === "DELETE") {
+      const queryNs = url.searchParams.get("namespace") ?? (typeof params.namespace === "string" ? params.namespace : undefined);
+      const targetNs =
+        queryNs === "*"
+          ? undefined
+          : (sanitizeNamespace(queryNs) ?? explicit);
+      controlFaults.clear(targetNs);
+      return jsonResponse({ ok: true, cleared: true, armed: controlFaults.list() }, 200, VIBESTACK_CORS_HEADERS);
+    }
+
+    return jsonResponse({ ok: false, error: "unknown_control_route" }, 404, VIBESTACK_CORS_HEADERS);
+  }
+
   async function handleControlPlane(req: Request, url: URL): Promise<Response | null> {
     const path = url.pathname.replace(/\/+$/, "") || "/";
     if (!path.startsWith("/_mock")) return null;
-    const sessionId = req.headers.get("x-mock-session") ?? url.searchParams.get("session") ?? undefined;
+    const resolvedNs = resolveRequestNamespace(req.headers);
+    const sessionId =
+      resolvedNs.explicit ??
+      sanitizeNamespace(url.searchParams.get("session")) ??
+      sanitizeNamespace(url.searchParams.get("namespace")) ??
+      undefined;
     const ctx = makeCtx(sessionId);
 
     if (path.startsWith("/_mock/venues/")) {
@@ -510,8 +635,12 @@ export function createMockHandler(opts: MockServicesOptions = {}): MockHandlerRu
         chaos.clear();
         traffic.clear();
         webhooks.clearHistory();
+        controlFaults.clear();
+        controlRequests.clear();
       } else {
         chaos.resetRateLimits(`${resetSession}:`);
+        controlFaults.clear(resetSession, { includeUnscoped: true });
+        controlRequests.clear(resetSession);
       }
       return jsonResponse({
         ok: true,
@@ -706,13 +835,84 @@ export function createMockHandler(opts: MockServicesOptions = {}): MockHandlerRu
 
   async function fetchHandler(req: Request): Promise<Response> {
     const url = new URL(req.url);
+    const vibestackControlRes = await handleVibestackControl(req, url);
+    if (vibestackControlRes) return vibestackControlRes;
     const controlRes = await handleControlPlane(req, url);
     if (controlRes) return controlRes;
 
-    const sessionId = req.headers.get("x-mock-session")?.trim() || "default";
+    const { namespace: sessionId } = resolveRequestNamespace(req.headers);
     const ctx = makeCtx(sessionId);
     const detected = detectServiceFromPath(url.pathname);
     const t0 = performance.now();
+    const p = url.pathname;
+
+    let capturedBodyText = "";
+    let capturedBodyJson: unknown = null;
+    if (!p.startsWith("/s3/") && req.method !== "GET" && req.method !== "HEAD") {
+      capturedBodyText = await req.clone().text().catch(() => "");
+      if (capturedBodyText.trim().startsWith("{") || capturedBodyText.trim().startsWith("[")) {
+        try {
+          capturedBodyJson = JSON.parse(capturedBodyText);
+        } catch {
+          capturedBodyJson = null;
+        }
+      }
+    }
+
+    controlRequests.record({
+      namespace: sessionId,
+      method: req.method,
+      path: p,
+      query: queryParamsToRecord(url),
+      headers: sanitizeHeaders(req.headers),
+      body: capturedBodyJson !== null ? capturedBodyJson : (capturedBodyText ? capturedBodyText.slice(0, 8192) : undefined),
+    });
+
+    const controlFault = controlFaults.consume(req.method, p, sessionId);
+    if (controlFault) {
+      if (controlFault.delayMs !== undefined && controlFault.delayMs > 0) {
+        await sleepMs(Math.min(controlFault.delayMs, 5_000));
+      }
+      if (controlFault.stall) {
+        await new Promise<void>((resolve) => {
+          const done = () => {
+            pendingStalls.delete(done);
+            req.signal.removeEventListener("abort", done);
+            resolve();
+          };
+          pendingStalls.add(done);
+          if (req.signal.aborted) {
+            done();
+            return;
+          }
+          req.signal.addEventListener("abort", done, { once: true });
+        });
+        return jsonResponse({ ok: false, error: "stalled" }, 504, VIBESTACK_CORS_HEADERS);
+      }
+      if (controlFault.status !== undefined) {
+        const extraHeaders: Record<string, string> = {
+          ...VIBESTACK_CORS_HEADERS,
+          ...(controlFault.retryAfter !== undefined ? { "retry-after": String(controlFault.retryAfter) } : {}),
+        };
+        const errPayload = controlFault.body ?? { ok: false, error: `http_${controlFault.status}` };
+        const res = jsonResponse(errPayload, controlFault.status, extraHeaders);
+        if (detected) {
+          traffic.record({
+            simTimeMs: registry.clock.now(),
+            sessionId,
+            service: detected,
+            method: req.method,
+            path: p,
+            status: controlFault.status,
+            latencyMs: Math.round(performance.now() - t0),
+            requestSummary: { headers: sanitizeHeaders(req.headers) },
+            responseSummary: typeof errPayload === "object" && errPayload !== null ? (errPayload as Record<string, unknown>) : { value: errPayload },
+            chaosApplied: "vibestack_control_fault",
+          });
+        }
+        return res;
+      }
+    }
 
     if (detected) {
       const httpFault = chaos.evaluateHttpFault(detected, url.pathname, registry.clock.now(), ctx.state.seed);
@@ -812,19 +1012,6 @@ export function createMockHandler(opts: MockServicesOptions = {}): MockHandlerRu
       }
     }
 
-    const p = url.pathname;
-    let capturedBodyText = "";
-    let capturedBodyJson: unknown = null;
-    if (detected && !p.startsWith("/s3/") && req.method !== "GET" && req.method !== "HEAD") {
-      capturedBodyText = await req.clone().text().catch(() => "");
-      if (capturedBodyText.trim().startsWith("{") || capturedBodyText.trim().startsWith("[")) {
-        try {
-          capturedBodyJson = JSON.parse(capturedBodyText);
-        } catch {
-          capturedBodyJson = null;
-        }
-      }
-    }
     if (detected) {
       ctx.state.capturedRequests.push({
         service: detected,
@@ -941,7 +1128,7 @@ export function createMockHandler(opts: MockServicesOptions = {}): MockHandlerRu
       result = await handleRentAHumanRequest(ctx, req, url);
     } else if (p.startsWith("/ops/") || p.startsWith("/turnstile/")) {
       result = await handleOpsRequest(ctx, req, url);
-    } else if (p.startsWith("/discovery/")) {
+    } else if (p.startsWith("/discovery/") || p.startsWith("/municipal/")) {
       result = await handleDiscoveryRequest(ctx, req, url);
     }
 
@@ -975,9 +1162,15 @@ export function createMockHandler(opts: MockServicesOptions = {}): MockHandlerRu
     chaos,
     traffic,
     webhooks,
+    controlFaults,
+    controlRequests,
     fetch: fetchHandler,
     setBaseUrl: (nextUrl: string) => {
       baseUrl = nextUrl.replace(/\/$/, "");
+    },
+    releaseStalls: () => {
+      for (const done of [...pendingStalls]) done();
+      pendingStalls.clear();
     },
   };
 }
@@ -998,7 +1191,10 @@ export async function startMockServices(opts: MockServicesOptions = {}): Promise
     server,
     port: server.port,
     url,
-    stop: (force = false) => server.stop(force),
+    stop: async (force = false) => {
+      runtime.releaseStalls?.();
+      await server.stop(force);
+    },
   };
 }
 

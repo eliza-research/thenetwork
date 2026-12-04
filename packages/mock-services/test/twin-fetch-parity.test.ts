@@ -314,6 +314,10 @@ const RULE_PROBES: Readonly<Record<string, RuleProbe>> = {
     url: "https://data.cityofchicago.org/resource/r5kz-chrr.json?$limit=5",
     method: "GET",
   },
+  austin_opendata: {
+    url: "https://data.austintexas.gov/resource/ecmv-9xxi.json?$limit=5",
+    method: "GET",
+  },
   discovery_hn: {
     url: "https://hn.algolia.com/api/v1/search?query=nyc",
     method: "GET",

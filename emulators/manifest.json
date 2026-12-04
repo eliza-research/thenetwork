@@ -1,0 +1,1313 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "service": "4over",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MARKETING_MOCK_BASE_URL",
+      "docsUrl": "https://api-docs.4over.com",
+      "files": [
+        "packages/mock-services/src/services/ops.ts",
+        "packages/mock-services/src/twin-fetch.ts"
+      ],
+      "notes": "4over print fulfillment twin (api.4over.com -> /ops/fourover/orders).",
+      "status": "unverified",
+      "contractHash": "96f317400edd2d6eeec68915080ba3ce2ca9d2ccdc3a0dbad6eaef56e0275ce5",
+      "capturesDir": "emulators/captures/4over"
+    },
+    {
+      "service": "adzuna",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "ADZUNA_API_BASE_URL",
+      "docsUrl": "https://developer.adzuna.com/overview",
+      "files": [
+        "packages/mock-services/src/services/jobs.ts",
+        "packages/mock-services/src/seeds/jobs.ts",
+        "packages/mock-services/src/twin-fetch.ts"
+      ],
+      "notes": "Adzuna Jobs API twin (api.adzuna.com -> /jobs/adzuna/*). Covers adzuna and adzuna-api.",
+      "status": "unverified",
+      "contractHash": "d04b24ba739979e5ca18b5c7c0c7669ec58c57a88be9f8fbd33b41daa8b3f089",
+      "capturesDir": "emulators/captures/adzuna"
+    },
+    {
+      "service": "agentmail",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MARKETING_MOCK_BASE_URL",
+      "docsUrl": "https://docs.agentmail.to",
+      "files": [
+        "packages/mock-services/src/services/email.ts",
+        "packages/mock-services/src/twin-fetch.ts"
+      ],
+      "notes": "AgentMail inbox & send twin (api.agentmail.to -> /email/agentmail/v0/inboxes).",
+      "status": "unverified",
+      "contractHash": "929d91e709210c8278befa76d72795133cf67dae27dbb15e006a6c1c9fe91774",
+      "capturesDir": "emulators/captures/agentmail"
+    },
+    {
+      "service": "algolia",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "HN_ALGOLIA_BASE_URL",
+      "docsUrl": "https://hn.algolia.com/api",
+      "files": [
+        "packages/mock-services/src/services/discovery.ts",
+        "packages/mock-services/src/twin-fetch.ts"
+      ],
+      "notes": "Hacker News Algolia Search API twin (hn.algolia.com -> /discovery/hn). Covers algolia and hn-algolia.",
+      "status": "unverified",
+      "contractHash": "f072869693a5887d999c9bf28a821865eee535f8a602f1dec12bdc85217b15a1",
+      "capturesDir": "emulators/captures/algolia"
+    },
+    {
+      "service": "apollo",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MARKETING_MOCK_BASE_URL",
+      "docsUrl": "https://docs.apollo.io/reference",
+      "files": [
+        "packages/mock-services/src/services/apollo.ts",
+        "packages/mock-services/src/twin-fetch.ts"
+      ],
+      "notes": "Apollo.io people/organization search & match twin (api.apollo.io -> /apollo/*, /ops/apollo/*).",
+      "status": "unverified",
+      "contractHash": "400fca7c4ab42a60dff43635dbd4767b2f558b5c0cc67957fe278fa78587f51d",
+      "capturesDir": "emulators/captures/apollo"
+    },
+    {
+      "service": "arxiv",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MARKETING_MOCK_BASE_URL",
+      "docsUrl": "https://info.arxiv.org/help/api/index.html",
+      "files": [
+        "packages/mock-services/src/services/discovery.ts",
+        "packages/mock-services/src/twin-fetch.ts"
+      ],
+      "notes": "arXiv Atom query API twin (export.arxiv.org/api/query -> /discovery/arxiv).",
+      "status": "unverified",
+      "contractHash": "f072869693a5887d999c9bf28a821865eee535f8a602f1dec12bdc85217b15a1",
+      "capturesDir": "emulators/captures/arxiv"
+    },
+    {
+      "service": "ashbyhq",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "ATS_ASHBY_BASE_URL",
+      "docsUrl": "https://developers.ashbyhq.com/docs/public-job-posting-api",
+      "files": [
+        "packages/mock-services/src/services/jobs.ts",
+        "packages/mock-services/src/seeds/jobs.ts",
+        "packages/mock-services/src/twin-fetch.ts"
+      ],
+      "notes": "Ashby Job Board API twin (api.ashbyhq.com -> /ats/ashby/*). Covers ashbyhq and ats-ashby.",
+      "status": "unverified",
+      "contractHash": "d04b24ba739979e5ca18b5c7c0c7669ec58c57a88be9f8fbd33b41daa8b3f089",
+      "capturesDir": "emulators/captures/ashbyhq"
+    },
+    {
+      "service": "austintexas",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MUNICIPAL_OPENDATA_BASE_URL",
+      "docsUrl": "https://data.austintexas.gov",
+      "files": [
+        "packages/mock-services/src/services/discovery.ts",
+        "packages/mock-services/src/twin-fetch.ts"
+      ],
+      "notes": "Austin Open Data Socrata twin (data.austintexas.gov -> /discovery/opendata/austin, /municipal/austin.json).",
+      "status": "unverified",
+      "contractHash": "f072869693a5887d999c9bf28a821865eee535f8a602f1dec12bdc85217b15a1",
+      "capturesDir": "emulators/captures/austintexas"
+    },
+    {
+      "service": "aws",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MOCK_SERVICES_URL",
+      "docsUrl": "https://docs.aws.amazon.com/AmazonS3/latest/API/Welcome.html",
+      "files": [
+        "packages/mock-services/src/services/s3.ts"
+      ],
+      "notes": "S3/R2 compatible object storage twin for @aws-sdk/client-s3 and @aws-sdk/lib-storage (/s3/:bucket/:key).",
+      "status": "unverified",
+      "contractHash": "7aa4f53c6a0fc17066f1b974c593073071da34d807bbe0ce624a0c9a2a9064ac",
+      "capturesDir": "emulators/captures/aws"
+    },
+    {
+      "service": "blooio",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MOCK_SERVICES_URL",
+      "docsUrl": "https://docs.blooio.com",
+      "files": [
+        "packages/mock-services/src/services/blooio.ts",
+        "packages/mock-services/src/twin-fetch.ts"
+      ],
+      "notes": "Blooio iMessage/SMS/RCS v4 and v1 messaging twin (api.blooio.com, backend.blooio.com -> /blooio/*).",
+      "status": "unverified",
+      "contractHash": "f0504f567b16f5d712c6f8a3f12f05ae6037be636e7f194891a507c937e3f182",
+      "capturesDir": "emulators/captures/blooio"
+    },
+    {
+      "service": "cityofchicago",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MUNICIPAL_OPENDATA_BASE_URL",
+      "docsUrl": "https://data.cityofchicago.org",
+      "files": [
+        "packages/mock-services/src/services/discovery.ts",
+        "packages/mock-services/src/twin-fetch.ts"
+      ],
+      "notes": "Chicago Open Data Socrata twin (data.cityofchicago.org -> /discovery/opendata/chicago, /municipal/chicago.json).",
+      "status": "unverified",
+      "contractHash": "f072869693a5887d999c9bf28a821865eee535f8a602f1dec12bdc85217b15a1",
+      "capturesDir": "emulators/captures/cityofchicago"
+    },
+    {
+      "service": "cityofnewyork",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MUNICIPAL_OPENDATA_BASE_URL",
+      "docsUrl": "https://opendata.cityofnewyork.us",
+      "files": [
+        "packages/mock-services/src/services/discovery.ts",
+        "packages/mock-services/src/twin-fetch.ts"
+      ],
+      "notes": "NYC Open Data Socrata & Parks twin (data.cityofnewyork.us -> /discovery/opendata/nyc, /discovery/nyc-parks, /municipal/nyc.json). Covers cityofnewyork and municipal-opendata.",
+      "status": "unverified",
+      "contractHash": "f072869693a5887d999c9bf28a821865eee535f8a602f1dec12bdc85217b15a1",
+      "capturesDir": "emulators/captures/cityofnewyork"
+    },
+    {
+      "service": "clinicaltrials",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MARKETING_MOCK_BASE_URL",
+      "docsUrl": "https://clinicaltrials.gov/data-api/api",
+      "files": [
+        "packages/mock-services/src/services/discovery.ts",
+        "packages/mock-services/src/twin-fetch.ts"
+      ],
+      "notes": "ClinicalTrials.gov v2 studies API twin (clinicaltrials.gov/api/v2/studies -> /discovery/clinicaltrials).",
+      "status": "unverified",
+      "contractHash": "f072869693a5887d999c9bf28a821865eee535f8a602f1dec12bdc85217b15a1",
+      "capturesDir": "emulators/captures/clinicaltrials"
+    },
+    {
+      "service": "cloudflare",
+      "kind": "llm",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "CLOUDFLARE_AI_BASE_URL",
+      "docsUrl": "https://developers.cloudflare.com/workers-ai/configuration/open-api/",
+      "files": [
+        "packages/mock-services/src/services/workers-ai.ts",
+        "packages/mock-services/src/twin-fetch.ts"
+      ],
+      "notes": "Cloudflare Workers AI inference twin (api.cloudflare.com/client/v4 -> /cf/client/v4/accounts/:id/ai/run/*). Covers cloudflare and cloudflare-ai.",
+      "status": "unverified",
+      "contractHash": "212dfc2e1a796960139829e0b37cb0a38d182742dd3b4b40699efa9990707250",
+      "capturesDir": "emulators/captures/cloudflare"
+    },
+    {
+      "service": "craigslist",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MOCK_SERVICES_URL",
+      "docsUrl": "https://craigslist.org",
+      "files": [
+        "packages/mock-services/src/services/exchange.ts",
+        "packages/mock-services/src/web/exchange.ts",
+        "packages/mock-services/src/seeds/exchange.ts"
+      ],
+      "notes": "Craigslist Layer-2 classifieds & relay web twin (/web/craigslist/*).",
+      "status": "unverified",
+      "contractHash": "4fd213ac97452de0ed85e88f483c1fcf0a8798d2cf01b9c0acbf1e8bd17653d8",
+      "capturesDir": "emulators/captures/craigslist"
+    },
+    {
+      "service": "dating-apps",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MOCK_SERVICES_URL",
+      "docsUrl": "https://ntwrk.party",
+      "files": [
+        "packages/mock-services/src/services/dating.ts",
+        "packages/mock-services/src/web/dating.ts",
+        "packages/mock-services/src/seeds/dating.ts"
+      ],
+      "notes": "Hinge, Bumble, Tinder, and Bumble BFF Layer-2 stateful dating & friend-finding twins (/dating/*, /web/dating/*).",
+      "status": "unverified",
+      "contractHash": "2486322888dde0aaaaec2971932e5c7cc043ffab06d11d87a8ed447f7da92fe4",
+      "capturesDir": "emulators/captures/dating-apps"
+    },
+    {
+      "service": "discord",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MARKETING_MOCK_BASE_URL",
+      "docsUrl": "https://discord.com/developers/docs/reference",
+      "files": [
+        "packages/mock-services/src/services/social.ts",
+        "packages/mock-services/src/twin-fetch.ts"
+      ],
+      "notes": "Discord Bot v10 API twin (discord.com/api/v10 -> /social/discord/*).",
+      "status": "unverified",
+      "contractHash": "bd691851b56e5ef9dd2e1c3ee9cdeff67a4259373a0b7a0480c70b52aff3326e",
+      "capturesDir": "emulators/captures/discord"
+    },
+    {
+      "service": "dub",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MARKETING_MOCK_BASE_URL",
+      "docsUrl": "https://dub.co/docs/api-reference/introduction",
+      "files": [
+        "packages/mock-services/src/services/beacon.ts",
+        "packages/mock-services/src/twin-fetch.ts"
+      ],
+      "notes": "Dub.co short-link & attribution beacon twin (api.dub.co -> /ops/dub/*, /go/*, /beacon/*).",
+      "status": "unverified",
+      "contractHash": "3f545948df15cc08a67a10f62fb3b0293db4f9fdc064685fb23023da8ca474a2",
+      "capturesDir": "emulators/captures/dub"
+    },
+    {
+      "service": "elevenlabs",
+      "kind": "voice",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MARKETING_MOCK_BASE_URL",
+      "docsUrl": "https://elevenlabs.io/docs/api-reference/introduction",
+      "files": [
+        "packages/mock-services/src/services/ops.ts",
+        "packages/mock-services/src/twin-fetch.ts"
+      ],
+      "notes": "ElevenLabs TTS & voices twin (api.elevenlabs.io -> /ops/elevenlabs/v1/text-to-speech, /ops/elevenlabs/v1/voices).",
+      "status": "unverified",
+      "contractHash": "96f317400edd2d6eeec68915080ba3ce2ca9d2ccdc3a0dbad6eaef56e0275ce5",
+      "capturesDir": "emulators/captures/elevenlabs"
+    },
+    {
+      "service": "eliza",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MOCK_SERVICES_URL",
+      "docsUrl": "https://eliza.app",
+      "files": [
+        "packages/mock-services/src/services/cloud-auth.ts",
+        "packages/mock-services/src/web/utility.ts",
+        "packages/mock-services/src/twin-fetch.ts"
+      ],
+      "notes": "Eliza Cloud OAuth/SSO & delegation twin (api.eliza.app, cloud.eliza.app, staging hosts -> /cloud/*, /cloud/authorize).",
+      "status": "unverified",
+      "contractHash": "7c432f997410c07bbe9b26876febf337ec00c59b2e84cba37ad5e20d1a59555c",
+      "capturesDir": "emulators/captures/eliza"
+    },
+    {
+      "service": "eventbrite",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "EVENTBRITE_WEB_BASE_URL",
+      "docsUrl": "https://www.eventbrite.com",
+      "files": [
+        "packages/mock-services/src/services/discovery.ts",
+        "packages/mock-services/src/web/events.ts",
+        "packages/mock-services/src/twin-fetch.ts"
+      ],
+      "notes": "Eventbrite public city discovery & web twin (www.eventbrite.com -> /discovery/eventbrite/*, /web/events/eventbrite/*). Covers eventbrite and eventbrite-web.",
+      "status": "unverified",
+      "contractHash": "8d300aff368c7b6257d0cb8f5ab67f99ebc3559ec1b104a82ae9e1e256b2d4e6",
+      "capturesDir": "emulators/captures/eventbrite"
+    },
+    {
+      "service": "eventbriteapi",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "EVENTBRITE_API_BASE_URL",
+      "docsUrl": "https://www.eventbrite.com/platform/api",
+      "files": [
+        "packages/mock-services/src/services/events.ts",
+        "packages/mock-services/src/seeds/events.ts",
+        "packages/mock-services/src/twin-fetch.ts"
+      ],
+      "notes": "Eventbrite v3 Organization Events API twin (www.eventbriteapi.com -> /events/eventbrite/*). Covers eventbriteapi and eventbrite-api.",
+      "status": "unverified",
+      "contractHash": "4d1f3a9976171b37002961e13342dc864bf1fa99bb8db19e7ac53ce563d9e7cb",
+      "capturesDir": "emulators/captures/eventbriteapi"
+    },
+    {
+      "service": "facebook",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MARKETING_MOCK_BASE_URL",
+      "docsUrl": "https://developers.facebook.com/docs/marketing-apis/",
+      "files": [
+        "packages/mock-services/src/services/ads.ts",
+        "packages/mock-services/src/services/exchange.ts",
+        "packages/mock-services/src/web/exchange.ts",
+        "packages/mock-services/src/twin-fetch.ts"
+      ],
+      "notes": "Meta Graph v21 Ads & Facebook Marketplace twin (graph.facebook.com -> /ads/meta/*, /exchange/fb-marketplace/*, /web/fb-marketplace/*).",
+      "status": "unverified",
+      "contractHash": "22ba971c1618002e95c660a6b23778b0e4ff83533683fc3863ce955fe59344b1",
+      "capturesDir": "emulators/captures/facebook"
+    },
+    {
+      "service": "fourover",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MARKETING_MOCK_BASE_URL",
+      "docsUrl": "https://api-docs.4over.com",
+      "files": [
+        "packages/mock-services/src/services/ops.ts",
+        "packages/mock-services/src/twin-fetch.ts"
+      ],
+      "notes": "4over credential alias (FOUROVER_API_KEY -> /ops/fourover/orders).",
+      "status": "unverified",
+      "contractHash": "96f317400edd2d6eeec68915080ba3ce2ca9d2ccdc3a0dbad6eaef56e0275ce5",
+      "capturesDir": "emulators/captures/fourover"
+    },
+    {
+      "service": "furnishedfinder",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MOCK_SERVICES_URL",
+      "docsUrl": "https://www.furnishedfinder.com",
+      "files": [
+        "packages/mock-services/src/web/exchange.ts",
+        "packages/mock-services/src/seeds/exchange.ts"
+      ],
+      "notes": "Furnished Finder Layer-2 mid-term housing web twin (/web/furnishedfinder/*).",
+      "status": "unverified",
+      "contractHash": "947db7dad0f1137432a244ceabbd33eedbc60a39fe3479bed129145373950e5e",
+      "capturesDir": "emulators/captures/furnishedfinder"
+    },
+    {
+      "service": "github",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MARKETING_MOCK_BASE_URL",
+      "docsUrl": "https://docs.github.com/en/rest/search/search",
+      "files": [
+        "packages/mock-services/src/services/discovery.ts",
+        "packages/mock-services/src/twin-fetch.ts"
+      ],
+      "notes": "GitHub Users Search API twin (api.github.com -> /discovery/github).",
+      "status": "unverified",
+      "contractHash": "f072869693a5887d999c9bf28a821865eee535f8a602f1dec12bdc85217b15a1",
+      "capturesDir": "emulators/captures/github"
+    },
+    {
+      "service": "google",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MARKETING_GMAIL_BASE_URL",
+      "docsUrl": "https://developers.google.com/google-ads/api/docs/start",
+      "files": [
+        "packages/mock-services/src/services/ads.ts",
+        "packages/mock-services/src/services/gmail-web.ts",
+        "packages/mock-services/src/twin-fetch.ts"
+      ],
+      "notes": "Google Ads v18 & Gmail Web twin (googleads.googleapis.com -> /ads/google/*, mail.google.com -> /gmail). Covers google and marketing-gmail.",
+      "status": "unverified",
+      "contractHash": "6ee211e4a91585699128a1c136c88d9bc68f3155bfb0b1db6f93af21f924f490",
+      "capturesDir": "emulators/captures/google"
+    },
+    {
+      "service": "google-ads",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MARKETING_MOCK_BASE_URL",
+      "docsUrl": "https://developers.google.com/google-ads/api/docs/start",
+      "files": [
+        "packages/mock-services/src/services/ads.ts",
+        "packages/mock-services/src/twin-fetch.ts"
+      ],
+      "notes": "Google Ads v18 campaign mutate & click conversions twin (googleads.googleapis.com -> /ads/google/*).",
+      "status": "unverified",
+      "contractHash": "5399789a84616d3688595bbad7845fdb094eca17d00cea3c59cbb2e3fa2ddef0",
+      "capturesDir": "emulators/captures/google-ads"
+    },
+    {
+      "service": "google-places",
+      "kind": "maps",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "GOOGLE_PLACES_BASE_URL",
+      "docsUrl": "https://developers.google.com/maps/documentation/places/web-service/op-overview",
+      "files": [
+        "packages/mock-services/src/services/venues.ts",
+        "packages/mock-services/src/seeds/venues.ts",
+        "packages/mock-services/src/twin-fetch.ts"
+      ],
+      "notes": "Google Places API (New) v1 text search & place details twin (places.googleapis.com -> /google/places/v1/*).",
+      "status": "unverified",
+      "contractHash": "27dcf595a53f4f966deeb25f45f686e42af9b9a7c06da04ebacfc14438b2856e",
+      "capturesDir": "emulators/captures/google-places"
+    },
+    {
+      "service": "greenhouse",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "ATS_GREENHOUSE_BASE_URL",
+      "docsUrl": "https://developers.greenhouse.io/job-board.html",
+      "files": [
+        "packages/mock-services/src/services/jobs.ts",
+        "packages/mock-services/src/seeds/jobs.ts",
+        "packages/mock-services/src/twin-fetch.ts"
+      ],
+      "notes": "Greenhouse Job Board API twin (boards-api.greenhouse.io -> /ats/greenhouse/*). Covers greenhouse and ats-greenhouse.",
+      "status": "unverified",
+      "contractHash": "d04b24ba739979e5ca18b5c7c0c7669ec58c57a88be9f8fbd33b41daa8b3f089",
+      "capturesDir": "emulators/captures/greenhouse"
+    },
+    {
+      "service": "hedra",
+      "kind": "image",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MARKETING_MOCK_BASE_URL",
+      "docsUrl": "https://www.hedra.com/docs",
+      "files": [
+        "packages/mock-services/src/services/ops.ts",
+        "packages/mock-services/src/twin-fetch.ts"
+      ],
+      "notes": "Hedra video generation twin (api.hedra.com -> /ops/hedra/web-app/public/generations).",
+      "status": "unverified",
+      "contractHash": "96f317400edd2d6eeec68915080ba3ce2ca9d2ccdc3a0dbad6eaef56e0275ce5",
+      "capturesDir": "emulators/captures/hedra"
+    },
+    {
+      "service": "indeed",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MOCK_SERVICES_URL",
+      "docsUrl": "https://www.indeed.com",
+      "files": [
+        "packages/mock-services/src/services/jobs.ts",
+        "packages/mock-services/src/seeds/jobs.ts"
+      ],
+      "notes": "Indeed Layer-2 job board listings twin (/mcp/jobs, /jobs/*).",
+      "status": "unverified",
+      "contractHash": "842783ea314348aba3b977212316e9b33d5d73c87a1e962a7471c773c69223e0",
+      "capturesDir": "emulators/captures/indeed"
+    },
+    {
+      "service": "instagram",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MARKETING_MOCK_BASE_URL",
+      "docsUrl": "https://developers.facebook.com/docs/instagram-platform",
+      "files": [
+        "packages/mock-services/src/services/social.ts",
+        "packages/mock-services/src/twin-fetch.ts"
+      ],
+      "notes": "Instagram Graph v21 twin (graph.instagram.com -> /social/instagram/*).",
+      "status": "unverified",
+      "contractHash": "bd691851b56e5ef9dd2e1c3ee9cdeff67a4259373a0b7a0480c70b52aff3326e",
+      "capturesDir": "emulators/captures/instagram"
+    },
+    {
+      "service": "kling",
+      "kind": "image",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MARKETING_MOCK_BASE_URL",
+      "docsUrl": "https://docs.qingque.cn/d/home/eZQEWrbfkyLUQHRNuGXLbU6aG",
+      "files": [
+        "packages/mock-services/src/services/ops.ts",
+        "packages/mock-services/src/twin-fetch.ts"
+      ],
+      "notes": "Kling AI credential alias (KLING_API_KEY -> /ops/kling/v1/videos/text2video).",
+      "status": "unverified",
+      "contractHash": "96f317400edd2d6eeec68915080ba3ce2ca9d2ccdc3a0dbad6eaef56e0275ce5",
+      "capturesDir": "emulators/captures/kling"
+    },
+    {
+      "service": "klingai",
+      "kind": "image",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MARKETING_MOCK_BASE_URL",
+      "docsUrl": "https://docs.qingque.cn/d/home/eZQEWrbfkyLUQHRNuGXLbU6aG",
+      "files": [
+        "packages/mock-services/src/services/ops.ts",
+        "packages/mock-services/src/twin-fetch.ts"
+      ],
+      "notes": "Kling AI text-to-video twin (api.klingai.com -> /ops/kling/v1/videos/text2video).",
+      "status": "unverified",
+      "contractHash": "96f317400edd2d6eeec68915080ba3ce2ca9d2ccdc3a0dbad6eaef56e0275ce5",
+      "capturesDir": "emulators/captures/klingai"
+    },
+    {
+      "service": "lacity",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MUNICIPAL_OPENDATA_BASE_URL",
+      "docsUrl": "https://data.lacity.org",
+      "files": [
+        "packages/mock-services/src/services/discovery.ts",
+        "packages/mock-services/src/twin-fetch.ts"
+      ],
+      "notes": "Los Angeles Open Data Socrata twin (data.lacity.org -> /discovery/opendata/la, /municipal/la.json).",
+      "status": "unverified",
+      "contractHash": "f072869693a5887d999c9bf28a821865eee535f8a602f1dec12bdc85217b15a1",
+      "capturesDir": "emulators/captures/lacity"
+    },
+    {
+      "service": "leasebreak",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MOCK_SERVICES_URL",
+      "docsUrl": "https://www.leasebreak.com",
+      "files": [
+        "packages/mock-services/src/web/exchange.ts",
+        "packages/mock-services/src/seeds/exchange.ts"
+      ],
+      "notes": "LeaseBreak Layer-2 short-term rental web twin (/web/leasebreak/*).",
+      "status": "unverified",
+      "contractHash": "947db7dad0f1137432a244ceabbd33eedbc60a39fe3479bed129145373950e5e",
+      "capturesDir": "emulators/captures/leasebreak"
+    },
+    {
+      "service": "lever",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "ATS_LEVER_BASE_URL",
+      "docsUrl": "https://github.com/lever/postings-api",
+      "files": [
+        "packages/mock-services/src/services/jobs.ts",
+        "packages/mock-services/src/seeds/jobs.ts",
+        "packages/mock-services/src/twin-fetch.ts"
+      ],
+      "notes": "Lever Postings API twin (api.lever.co -> /ats/lever/*). Covers lever and ats-lever.",
+      "status": "unverified",
+      "contractHash": "d04b24ba739979e5ca18b5c7c0c7669ec58c57a88be9f8fbd33b41daa8b3f089",
+      "capturesDir": "emulators/captures/lever"
+    },
+    {
+      "service": "linkedin",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MARKETING_MOCK_BASE_URL",
+      "docsUrl": "https://learn.microsoft.com/en-us/linkedin/marketing/",
+      "files": [
+        "packages/mock-services/src/services/social.ts",
+        "packages/mock-services/src/web/professional.ts",
+        "packages/mock-services/src/twin-fetch.ts"
+      ],
+      "notes": "LinkedIn REST posts & Layer-2 web twin (api.linkedin.com -> /social/linkedin/*, /web/linkedin/*).",
+      "status": "unverified",
+      "contractHash": "6bd3a5a07657a65aad7ba950f34a47b24c3473be97d2d81967bc47f75111a219",
+      "capturesDir": "emulators/captures/linkedin"
+    },
+    {
+      "service": "listingsproject",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MOCK_SERVICES_URL",
+      "docsUrl": "https://www.listingsproject.com",
+      "files": [
+        "packages/mock-services/src/web/exchange.ts",
+        "packages/mock-services/src/seeds/exchange.ts"
+      ],
+      "notes": "Listings Project Layer-2 housing web twin (/web/listingsproject/*).",
+      "status": "unverified",
+      "contractHash": "947db7dad0f1137432a244ceabbd33eedbc60a39fe3479bed129145373950e5e",
+      "capturesDir": "emulators/captures/listingsproject"
+    },
+    {
+      "service": "lob",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MARKETING_MOCK_BASE_URL",
+      "docsUrl": "https://docs.lob.com",
+      "files": [
+        "packages/mock-services/src/services/ops.ts",
+        "packages/mock-services/src/twin-fetch.ts"
+      ],
+      "notes": "Lob direct-mail postcard twin (api.lob.com -> /ops/lob/v1/postcards).",
+      "status": "unverified",
+      "contractHash": "96f317400edd2d6eeec68915080ba3ce2ca9d2ccdc3a0dbad6eaef56e0275ce5",
+      "capturesDir": "emulators/captures/lob"
+    },
+    {
+      "service": "lu",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "LUMA_WEB_BASE_URL",
+      "docsUrl": "https://lu.ma",
+      "files": [
+        "packages/mock-services/src/services/discovery.ts",
+        "packages/mock-services/src/web/events.ts",
+        "packages/mock-services/src/twin-fetch.ts"
+      ],
+      "notes": "Luma public city discovery & web twin (lu.ma -> /discovery/luma/*, /web/events/luma/*). Covers lu and luma-web.",
+      "status": "unverified",
+      "contractHash": "8d300aff368c7b6257d0cb8f5ab67f99ebc3559ec1b104a82ae9e1e256b2d4e6",
+      "capturesDir": "emulators/captures/lu"
+    },
+    {
+      "service": "luma",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "LUMA_API_BASE_URL",
+      "docsUrl": "https://docs.lu.ma/reference/getting-started-with-your-api",
+      "files": [
+        "packages/mock-services/src/services/events.ts",
+        "packages/mock-services/src/services/ops.ts",
+        "packages/mock-services/src/seeds/events.ts",
+        "packages/mock-services/src/twin-fetch.ts"
+      ],
+      "notes": "Luma Public API twin (public-api.luma.com -> /events/luma/*, /ops/luma/*). Covers luma and luma-api.",
+      "status": "unverified",
+      "contractHash": "6c1c4fdc2f4ca55e2dee0a2390120cd4cfc89d00d46135cbbf3b26820a2c4a59",
+      "capturesDir": "emulators/captures/luma"
+    },
+    {
+      "service": "meetup",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MOCK_SERVICES_URL",
+      "docsUrl": "https://www.meetup.com/api/guide/",
+      "files": [
+        "packages/mock-services/src/services/discovery.ts",
+        "packages/mock-services/src/web/events.ts",
+        "packages/mock-services/src/twin-fetch.ts"
+      ],
+      "notes": "Meetup GraphQL & web twin (api.meetup.com/gql-ext -> /discovery/meetup/*, /web/events/meetup/*).",
+      "status": "unverified",
+      "contractHash": "8d300aff368c7b6257d0cb8f5ab67f99ebc3559ec1b104a82ae9e1e256b2d4e6",
+      "capturesDir": "emulators/captures/meetup"
+    },
+    {
+      "service": "meetup-oauth",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MOCK_SERVICES_URL",
+      "docsUrl": "https://www.meetup.com/api/authentication/",
+      "files": [
+        "packages/mock-services/src/services/discovery.ts",
+        "packages/mock-services/src/twin-fetch.ts"
+      ],
+      "notes": "Meetup OAuth credential alias (MEETUP_OAUTH_ACCESS_TOKEN -> /discovery/meetup/*).",
+      "status": "unverified",
+      "contractHash": "f072869693a5887d999c9bf28a821865eee535f8a602f1dec12bdc85217b15a1",
+      "capturesDir": "emulators/captures/meetup-oauth"
+    },
+    {
+      "service": "meta-ads",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MARKETING_MOCK_BASE_URL",
+      "docsUrl": "https://developers.facebook.com/docs/marketing-apis/",
+      "files": [
+        "packages/mock-services/src/services/ads.ts",
+        "packages/mock-services/src/twin-fetch.ts"
+      ],
+      "notes": "Meta Ads campaign & CAPI twin (graph.facebook.com -> /ads/meta/*).",
+      "status": "unverified",
+      "contractHash": "5399789a84616d3688595bbad7845fdb094eca17d00cea3c59cbb2e3fa2ddef0",
+      "capturesDir": "emulators/captures/meta-ads"
+    },
+    {
+      "service": "miamidade",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MUNICIPAL_OPENDATA_BASE_URL",
+      "docsUrl": "https://www.miamidade.gov",
+      "files": [
+        "packages/mock-services/src/services/discovery.ts"
+      ],
+      "notes": "Miami-Dade municipal open-data twin (/discovery/city_open_data?city=miami, /municipal/miami.json).",
+      "status": "unverified",
+      "contractHash": "c40e386368d17ae33c57974ea751fecef89e96dace35a694a9882417111900ba",
+      "capturesDir": "emulators/captures/miamidade"
+    },
+    {
+      "service": "ny",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MARKETING_MOCK_BASE_URL",
+      "docsUrl": "https://data.ny.gov",
+      "files": [
+        "packages/mock-services/src/services/discovery.ts",
+        "packages/mock-services/src/twin-fetch.ts"
+      ],
+      "notes": "NY State SLA Socrata Open Data twin (data.ny.gov -> /discovery/nys-sla).",
+      "status": "unverified",
+      "contractHash": "f072869693a5887d999c9bf28a821865eee535f8a602f1dec12bdc85217b15a1",
+      "capturesDir": "emulators/captures/ny"
+    },
+    {
+      "service": "nycgovparks",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MUNICIPAL_OPENDATA_BASE_URL",
+      "docsUrl": "https://www.nycgovparks.org/events",
+      "files": [
+        "packages/mock-services/src/services/discovery.ts",
+        "packages/mock-services/src/web/events.ts"
+      ],
+      "notes": "NYC Parks municipal events feed & web twin (/discovery/nyc-parks, /municipal/nyc.json, /web/events/parks).",
+      "status": "unverified",
+      "contractHash": "a537fe99eb4ab0bcfc2bbefd880aa02981d22dd8979dd7315264619a5559983f",
+      "capturesDir": "emulators/captures/nycgovparks"
+    },
+    {
+      "service": "offerup",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MOCK_SERVICES_URL",
+      "docsUrl": "https://offerup.com",
+      "files": [
+        "packages/mock-services/src/services/exchange.ts",
+        "packages/mock-services/src/web/exchange.ts",
+        "packages/mock-services/src/seeds/exchange.ts"
+      ],
+      "notes": "OfferUp Layer-2 local goods API & web twin (/exchange/offerup/*, /web/offerup/*).",
+      "status": "unverified",
+      "contractHash": "4fd213ac97452de0ed85e88f483c1fcf0a8798d2cf01b9c0acbf1e8bd17653d8",
+      "capturesDir": "emulators/captures/offerup"
+    },
+    {
+      "service": "openai",
+      "kind": "llm",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "OPENAI_BASE_URL",
+      "docsUrl": "https://platform.openai.com/docs/api-reference",
+      "files": [
+        "packages/mock-services/src/services/llm.ts",
+        "packages/mock-services/src/twin-fetch.ts"
+      ],
+      "notes": "OpenAI fallback LLM API (api.openai.com -> /llm/openai/v1/chat/completions, /llm/openai/v1/models).",
+      "status": "unverified",
+      "contractHash": "a8c4206d078ee7afe13a7b2f3407d64a7e6fa8fc1b620fc5637356c565d3fdcb",
+      "capturesDir": "emulators/captures/openai"
+    },
+    {
+      "service": "openalex",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MARKETING_MOCK_BASE_URL",
+      "docsUrl": "https://docs.openalex.org",
+      "files": [
+        "packages/mock-services/src/services/discovery.ts",
+        "packages/mock-services/src/twin-fetch.ts"
+      ],
+      "notes": "OpenAlex authors API twin (api.openalex.org/authors -> /discovery/openalex).",
+      "status": "unverified",
+      "contractHash": "f072869693a5887d999c9bf28a821865eee535f8a602f1dec12bdc85217b15a1",
+      "capturesDir": "emulators/captures/openalex"
+    },
+    {
+      "service": "partiful",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "PARTIFUL_WEB_BASE_URL",
+      "docsUrl": "https://partiful.com",
+      "files": [
+        "packages/mock-services/src/services/discovery.ts",
+        "packages/mock-services/src/web/events.ts",
+        "packages/mock-services/src/twin-fetch.ts"
+      ],
+      "notes": "Partiful event page JSON-LD & web twin (partiful.com -> /discovery/partiful/*, /web/partiful/*). Covers partiful and partiful-web.",
+      "status": "unverified",
+      "contractHash": "8d300aff368c7b6257d0cb8f5ab67f99ebc3559ec1b104a82ae9e1e256b2d4e6",
+      "capturesDir": "emulators/captures/partiful"
+    },
+    {
+      "service": "peerspace",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MOCK_SERVICES_URL",
+      "docsUrl": "https://www.peerspace.com",
+      "files": [
+        "packages/mock-services/src/services/exchange.ts",
+        "packages/mock-services/src/web/exchange.ts",
+        "packages/mock-services/src/seeds/exchange.ts"
+      ],
+      "notes": "Peerspace Layer-2 space booking API & web twin (/exchange/peerspace/*, /web/peerspace/*).",
+      "status": "unverified",
+      "contractHash": "4fd213ac97452de0ed85e88f483c1fcf0a8798d2cf01b9c0acbf1e8bd17653d8",
+      "capturesDir": "emulators/captures/peerspace"
+    },
+    {
+      "service": "postmark",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MARKETING_MOCK_BASE_URL",
+      "docsUrl": "https://postmarkapp.com/developer/api/email-api",
+      "files": [
+        "packages/mock-services/src/services/email.ts",
+        "packages/mock-services/src/twin-fetch.ts"
+      ],
+      "notes": "Postmark transactional email twin (api.postmarkapp.com -> /email/postmark/email).",
+      "status": "unverified",
+      "contractHash": "929d91e709210c8278befa76d72795133cf67dae27dbb15e006a6c1c9fe91774",
+      "capturesDir": "emulators/captures/postmark"
+    },
+    {
+      "service": "printful",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MARKETING_MOCK_BASE_URL",
+      "docsUrl": "https://developers.printful.com/docs/",
+      "files": [
+        "packages/mock-services/src/services/ops.ts",
+        "packages/mock-services/src/twin-fetch.ts"
+      ],
+      "notes": "Printful order fulfillment twin (api.printful.com -> /ops/printful/orders).",
+      "status": "unverified",
+      "contractHash": "96f317400edd2d6eeec68915080ba3ce2ca9d2ccdc3a0dbad6eaef56e0275ce5",
+      "capturesDir": "emulators/captures/printful"
+    },
+    {
+      "service": "propublica",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MARKETING_MOCK_BASE_URL",
+      "docsUrl": "https://projects.propublica.org/nonprofits/api",
+      "files": [
+        "packages/mock-services/src/services/discovery.ts",
+        "packages/mock-services/src/twin-fetch.ts"
+      ],
+      "notes": "ProPublica Nonprofit Explorer v2 twin (projects.propublica.org/nonprofits/api/v2/search.json -> /discovery/propublica).",
+      "status": "unverified",
+      "contractHash": "f072869693a5887d999c9bf28a821865eee535f8a602f1dec12bdc85217b15a1",
+      "capturesDir": "emulators/captures/propublica"
+    },
+    {
+      "service": "reddit",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MARKETING_MOCK_BASE_URL",
+      "docsUrl": "https://www.reddit.com/dev/api/",
+      "files": [
+        "packages/mock-services/src/services/social.ts",
+        "packages/mock-services/src/services/ads.ts",
+        "packages/mock-services/src/services/discovery.ts",
+        "packages/mock-services/src/twin-fetch.ts"
+      ],
+      "notes": "Reddit OAuth, Ads v3, and Discovery twin (oauth.reddit.com -> /social/reddit/*, ads-api.reddit.com -> /ads/reddit/*, www.reddit.com -> /discovery/reddit/*).",
+      "status": "unverified",
+      "contractHash": "be4dd3d51ae56f68bddb6055ea3b238901948c122b3422fe3233ff6979d8f841",
+      "capturesDir": "emulators/captures/reddit"
+    },
+    {
+      "service": "reddit-ads",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MARKETING_MOCK_BASE_URL",
+      "docsUrl": "https://ads-api.reddit.com/docs/",
+      "files": [
+        "packages/mock-services/src/services/ads.ts",
+        "packages/mock-services/src/twin-fetch.ts"
+      ],
+      "notes": "Reddit Ads v3 campaign & conversion events twin (ads-api.reddit.com -> /ads/reddit/*).",
+      "status": "unverified",
+      "contractHash": "5399789a84616d3688595bbad7845fdb094eca17d00cea3c59cbb2e3fa2ddef0",
+      "capturesDir": "emulators/captures/reddit-ads"
+    },
+    {
+      "service": "rentahuman",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MARKETING_MOCK_BASE_URL",
+      "docsUrl": "https://rentahuman.ai",
+      "files": [
+        "packages/mock-services/src/services/rentahuman.ts",
+        "packages/mock-services/src/services/ops.ts",
+        "packages/mock-services/src/twin-fetch.ts"
+      ],
+      "notes": "RentAHuman MCP and bounty lifecycle twin (rentahuman.ai -> /ops/rentahuman/*).",
+      "status": "unverified",
+      "contractHash": "d67184668e36ddd48de1c1e5ff4f538051c59e4b1ca2f5d0331ec4b4487690fb",
+      "capturesDir": "emulators/captures/rentahuman"
+    },
+    {
+      "service": "resend",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MARKETING_MOCK_BASE_URL",
+      "docsUrl": "https://resend.com/docs/api-reference/introduction",
+      "files": [
+        "packages/mock-services/src/services/email.ts",
+        "packages/mock-services/src/twin-fetch.ts"
+      ],
+      "notes": "Resend transactional email twin (api.resend.com -> /email/resend/emails).",
+      "status": "unverified",
+      "contractHash": "929d91e709210c8278befa76d72795133cf67dae27dbb15e006a6c1c9fe91774",
+      "capturesDir": "emulators/captures/resend"
+    },
+    {
+      "service": "sec",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MARKETING_MOCK_BASE_URL",
+      "docsUrl": "https://www.sec.gov/edgar/sec-api-documentation",
+      "files": [
+        "packages/mock-services/src/services/discovery.ts",
+        "packages/mock-services/src/twin-fetch.ts"
+      ],
+      "notes": "SEC EDGAR full-text search twin (efts.sec.gov/LATEST/search-index -> /discovery/sec).",
+      "status": "unverified",
+      "contractHash": "f072869693a5887d999c9bf28a821865eee535f8a602f1dec12bdc85217b15a1",
+      "capturesDir": "emulators/captures/sec"
+    },
+    {
+      "service": "sendgrid",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MARKETING_MOCK_BASE_URL",
+      "docsUrl": "https://docs.sendgrid.com/api-reference/mail-send/mail-send",
+      "files": [
+        "packages/mock-services/src/services/email.ts",
+        "packages/mock-services/src/twin-fetch.ts"
+      ],
+      "notes": "SendGrid v3 Mail Send twin (api.sendgrid.com -> /email/sendgrid/v3/mail/send).",
+      "status": "unverified",
+      "contractHash": "929d91e709210c8278befa76d72795133cf67dae27dbb15e006a6c1c9fe91774",
+      "capturesDir": "emulators/captures/sendgrid"
+    },
+    {
+      "service": "sfgov",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MUNICIPAL_OPENDATA_BASE_URL",
+      "docsUrl": "https://datasf.org/opendata/",
+      "files": [
+        "packages/mock-services/src/services/discovery.ts",
+        "packages/mock-services/src/twin-fetch.ts"
+      ],
+      "notes": "San Francisco Open Data Socrata twin (data.sfgov.org -> /discovery/opendata/sf, /municipal/sf.json).",
+      "status": "unverified",
+      "contractHash": "f072869693a5887d999c9bf28a821865eee535f8a602f1dec12bdc85217b15a1",
+      "capturesDir": "emulators/captures/sfgov"
+    },
+    {
+      "service": "spareroom",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MOCK_SERVICES_URL",
+      "docsUrl": "https://www.spareroom.com",
+      "files": [
+        "packages/mock-services/src/services/exchange.ts",
+        "packages/mock-services/src/web/exchange.ts",
+        "packages/mock-services/src/seeds/exchange.ts"
+      ],
+      "notes": "SpareRoom Layer-2 roommate API & web twin (/exchange/spareroom/*, /web/spareroom/*).",
+      "status": "unverified",
+      "contractHash": "4fd213ac97452de0ed85e88f483c1fcf0a8798d2cf01b9c0acbf1e8bd17653d8",
+      "capturesDir": "emulators/captures/spareroom"
+    },
+    {
+      "service": "streeteasy",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MOCK_SERVICES_URL",
+      "docsUrl": "https://streeteasy.com",
+      "files": [
+        "packages/mock-services/src/services/exchange.ts",
+        "packages/mock-services/src/web/exchange.ts",
+        "packages/mock-services/src/seeds/exchange.ts"
+      ],
+      "notes": "StreetEasy Layer-2 housing API & web twin (/exchange/streeteasy/*, /web/streeteasy/*).",
+      "status": "unverified",
+      "contractHash": "4fd213ac97452de0ed85e88f483c1fcf0a8798d2cf01b9c0acbf1e8bd17653d8",
+      "capturesDir": "emulators/captures/streeteasy"
+    },
+    {
+      "service": "stripe",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MARKETING_MOCK_BASE_URL",
+      "docsUrl": "https://docs.stripe.com/api",
+      "files": [
+        "packages/mock-services/src/services/stripe.ts",
+        "packages/mock-services/src/services/ops.ts",
+        "packages/mock-services/src/twin-fetch.ts"
+      ],
+      "notes": "Stripe v1 API twin (api.stripe.com -> /ops/stripe/v1/*: transfers, balance, treasury, issuing, accounts, customers, payment_intents, webhook_endpoints).",
+      "status": "unverified",
+      "contractHash": "bac38f5aa694820feb87d4838104c82fcd4c3161c5f639ced6fe68af7de81bf5",
+      "capturesDir": "emulators/captures/stripe"
+    },
+    {
+      "service": "surplusintelligence",
+      "kind": "llm",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "SURPLUS_BASE_URL",
+      "docsUrl": "https://api.surplusintelligence.ai",
+      "files": [
+        "packages/mock-services/src/services/llm.ts",
+        "packages/mock-services/src/twin-fetch.ts"
+      ],
+      "notes": "Surplus Intelligence primary LLM gateway (api.surplusintelligence.ai -> /llm/surplus/v1/chat/completions, /llm/surplus/v1/models). Covers surplus and surplusintelligence.",
+      "status": "unverified",
+      "contractHash": "a8c4206d078ee7afe13a7b2f3407d64a7e6fa8fc1b620fc5637356c565d3fdcb",
+      "capturesDir": "emulators/captures/surplusintelligence"
+    },
+    {
+      "service": "taskrabbit",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "TASKRABBIT_API_BASE_URL",
+      "docsUrl": "https://partner-api.taskrabbit.com",
+      "files": [
+        "packages/mock-services/src/services/jobs.ts",
+        "packages/mock-services/src/seeds/jobs.ts",
+        "packages/mock-services/src/twin-fetch.ts"
+      ],
+      "notes": "TaskRabbit Partner v1 API twin (partner-api.taskrabbit.com -> /exchange/taskrabbit/*). Covers taskrabbit and taskrabbit-api.",
+      "status": "unverified",
+      "contractHash": "d04b24ba739979e5ca18b5c7c0c7669ec58c57a88be9f8fbd33b41daa8b3f089",
+      "capturesDir": "emulators/captures/taskrabbit"
+    },
+    {
+      "service": "thumbtack",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "THUMBTACK_API_BASE_URL",
+      "docsUrl": "https://pro-api.thumbtack.com",
+      "files": [
+        "packages/mock-services/src/services/jobs.ts",
+        "packages/mock-services/src/seeds/jobs.ts",
+        "packages/mock-services/src/twin-fetch.ts"
+      ],
+      "notes": "Thumbtack Pro v2 API twin (pro-api.thumbtack.com -> /exchange/thumbtack/*). Covers thumbtack and thumbtack-api.",
+      "status": "unverified",
+      "contractHash": "d04b24ba739979e5ca18b5c7c0c7669ec58c57a88be9f8fbd33b41daa8b3f089",
+      "capturesDir": "emulators/captures/thumbtack"
+    },
+    {
+      "service": "tiktok",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MARKETING_MOCK_BASE_URL",
+      "docsUrl": "https://business-api.tiktok.com/portal/docs",
+      "files": [
+        "packages/mock-services/src/services/social.ts",
+        "packages/mock-services/src/services/ads.ts",
+        "packages/mock-services/src/twin-fetch.ts"
+      ],
+      "notes": "TikTok Social & Business Ads v1.3 twin (business-api.tiktok.com -> /ads/tiktok/*, open.tiktokapis.com -> /social/tiktok/*).",
+      "status": "unverified",
+      "contractHash": "c77ee581e35edb6d57d28061dcb873885752c42ef0e052f415e62dda14af2d46",
+      "capturesDir": "emulators/captures/tiktok"
+    },
+    {
+      "service": "tiktok-ads",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MARKETING_MOCK_BASE_URL",
+      "docsUrl": "https://business-api.tiktok.com/portal/docs",
+      "files": [
+        "packages/mock-services/src/services/ads.ts",
+        "packages/mock-services/src/twin-fetch.ts"
+      ],
+      "notes": "TikTok Ads campaign & event tracking twin (business-api.tiktok.com -> /ads/tiktok/*).",
+      "status": "unverified",
+      "contractHash": "5399789a84616d3688595bbad7845fdb094eca17d00cea3c59cbb2e3fa2ddef0",
+      "capturesDir": "emulators/captures/tiktok-ads"
+    },
+    {
+      "service": "tiktokapis",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MARKETING_MOCK_BASE_URL",
+      "docsUrl": "https://developers.tiktok.com/doc/content-posting-api-get-started",
+      "files": [
+        "packages/mock-services/src/services/social.ts",
+        "packages/mock-services/src/twin-fetch.ts"
+      ],
+      "notes": "TikTok Content Posting v2 API twin (open.tiktokapis.com -> /social/tiktok/*).",
+      "status": "unverified",
+      "contractHash": "bd691851b56e5ef9dd2e1c3ee9cdeff67a4259373a0b7a0480c70b52aff3326e",
+      "capturesDir": "emulators/captures/tiktokapis"
+    },
+    {
+      "service": "tremendous",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MARKETING_MOCK_BASE_URL",
+      "docsUrl": "https://developers.tremendous.com/reference",
+      "files": [
+        "packages/mock-services/src/services/ops.ts",
+        "packages/mock-services/src/twin-fetch.ts"
+      ],
+      "notes": "Tremendous v2 rewards & payouts twin (api.tremendous.com -> /ops/tremendous/api/v2/orders).",
+      "status": "unverified",
+      "contractHash": "96f317400edd2d6eeec68915080ba3ce2ca9d2ccdc3a0dbad6eaef56e0275ce5",
+      "capturesDir": "emulators/captures/tremendous"
+    },
+    {
+      "service": "turnstile",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MOCK_SERVICES_URL",
+      "docsUrl": "https://developers.cloudflare.com/turnstile/get-started/server-side-validation/",
+      "files": [
+        "packages/mock-services/src/services/ops.ts",
+        "packages/mock-services/src/twin-fetch.ts"
+      ],
+      "notes": "Cloudflare Turnstile verification twin (challenges.cloudflare.com/turnstile/v0/siteverify -> /turnstile/v0/siteverify).",
+      "status": "unverified",
+      "contractHash": "96f317400edd2d6eeec68915080ba3ce2ca9d2ccdc3a0dbad6eaef56e0275ce5",
+      "capturesDir": "emulators/captures/turnstile"
+    },
+    {
+      "service": "twilio",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "TWILIO_VERIFY_BASE_URL",
+      "docsUrl": "https://www.twilio.com/docs/verify/api",
+      "files": [
+        "packages/mock-services/src/services/twilio.ts",
+        "packages/mock-services/src/twin-fetch.ts"
+      ],
+      "notes": "Twilio Verify v2, Lookups, SMS, and Voice twin (verify.twilio.com, lookups.twilio.com, api.twilio.com -> /twilio/*). Covers twilio and twilio-verify.",
+      "status": "unverified",
+      "contractHash": "d8178311d7b7aff0e3309501565898110e64e8b63590eb25896e32c682098867",
+      "capturesDir": "emulators/captures/twilio"
+    },
+    {
+      "service": "wda",
+      "kind": "custom",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MOCK_SERVICES_URL",
+      "docsUrl": "https://github.com/appium/WebDriverAgent",
+      "files": [
+        "packages/mock-services/src/services/wda.ts",
+        "packages/mock-services/src/services/devices.ts"
+      ],
+      "notes": "WebDriverAgent (iOS) & ADB (Android) stateful device automation twin (/wda/*, /wda/adb/*).",
+      "status": "unverified",
+      "contractHash": "11e063826203a044fa8acc3827b5c903f353034cbeaffd18356b3eaf3cf4f9c2",
+      "capturesDir": "emulators/captures/wda"
+    },
+    {
+      "service": "workatastartup",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MOCK_SERVICES_URL",
+      "docsUrl": "https://www.workatastartup.com",
+      "files": [
+        "packages/mock-services/src/services/jobs.ts",
+        "packages/mock-services/src/seeds/jobs.ts"
+      ],
+      "notes": "YC Work at a Startup Layer-2 jobs twin (/mcp/jobs, /jobs/*).",
+      "status": "unverified",
+      "contractHash": "842783ea314348aba3b977212316e9b33d5d73c87a1e962a7471c773c69223e0",
+      "capturesDir": "emulators/captures/workatastartup"
+    },
+    {
+      "service": "x",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MARKETING_MOCK_BASE_URL",
+      "docsUrl": "https://docs.x.com/x-api/introduction",
+      "files": [
+        "packages/mock-services/src/services/social.ts",
+        "packages/mock-services/src/services/ads.ts",
+        "packages/mock-services/src/web/professional.ts",
+        "packages/mock-services/src/twin-fetch.ts"
+      ],
+      "notes": "X (Twitter) v2 Social & Ads v12 twin (api.x.com -> /social/x/*, ads-api.x.com -> /ads/x/*, /web/x/*).",
+      "status": "unverified",
+      "contractHash": "f1598ebfc96e15d641a54991bd1e85cd188d48f19b9f4511b9d4a31e2f8897a8",
+      "capturesDir": "emulators/captures/x"
+    },
+    {
+      "service": "x-ads",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MARKETING_MOCK_BASE_URL",
+      "docsUrl": "https://docs.x.com/x-ads-api/introduction",
+      "files": [
+        "packages/mock-services/src/services/ads.ts",
+        "packages/mock-services/src/twin-fetch.ts"
+      ],
+      "notes": "X Ads campaign & conversion measurement twin (ads-api.x.com -> /ads/x/*).",
+      "status": "unverified",
+      "contractHash": "5399789a84616d3688595bbad7845fdb094eca17d00cea3c59cbb2e3fa2ddef0",
+      "capturesDir": "emulators/captures/x-ads"
+    },
+    {
+      "service": "ycombinator",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "HN_ALGOLIA_BASE_URL",
+      "docsUrl": "https://news.ycombinator.com",
+      "files": [
+        "packages/mock-services/src/services/discovery.ts",
+        "packages/mock-services/src/services/jobs.ts",
+        "packages/mock-services/src/seeds/jobs.ts"
+      ],
+      "notes": "Hacker News Who Is Hiring / YC Jobs twin (/discovery/hn, /mcp/jobs).",
+      "status": "unverified",
+      "contractHash": "d5e035224bba6f96695ee31650b1cac99c93b961f73208db37abc58fbb623e7f",
+      "capturesDir": "emulators/captures/ycombinator"
+    },
+    {
+      "service": "yelp",
+      "kind": "maps",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "YELP_API_BASE_URL",
+      "docsUrl": "https://docs.developer.yelp.com/docs/fusion-intro",
+      "files": [
+        "packages/mock-services/src/services/venues.ts",
+        "packages/mock-services/src/seeds/venues.ts",
+        "packages/mock-services/src/twin-fetch.ts"
+      ],
+      "notes": "Yelp Fusion v3 venue search & details twin (api.yelp.com -> /venues/yelp/v3/*). Covers yelp and yelp-api.",
+      "status": "unverified",
+      "contractHash": "27dcf595a53f4f966deeb25f45f686e42af9b9a7c06da04ebacfc14438b2856e",
+      "capturesDir": "emulators/captures/yelp"
+    },
+    {
+      "service": "yelp-mcp",
+      "kind": "maps",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MOCK_SERVICES_URL",
+      "docsUrl": "https://docs.developer.yelp.com",
+      "files": [
+        "packages/mock-services/src/services/venues.ts",
+        "packages/mock-services/src/seeds/venues.ts"
+      ],
+      "notes": "Yelp MCP server twin (/mcp/yelp).",
+      "status": "unverified",
+      "contractHash": "67089fdba9e38d5d19b2d2e38715b07fd5ca3eff7fdb70f94614a8627797d645",
+      "capturesDir": "emulators/captures/yelp-mcp"
+    },
+    {
+      "service": "youtube",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MARKETING_MOCK_BASE_URL",
+      "docsUrl": "https://developers.google.com/youtube/v3",
+      "files": [
+        "packages/mock-services/src/services/discovery.ts",
+        "packages/mock-services/src/twin-fetch.ts"
+      ],
+      "notes": "YouTube Atom RSS feed twin (www.youtube.com/feeds/videos.xml -> /discovery/youtube-rss).",
+      "status": "unverified",
+      "contractHash": "f072869693a5887d999c9bf28a821865eee535f8a602f1dec12bdc85217b15a1",
+      "capturesDir": "emulators/captures/youtube"
+    },
+    {
+      "service": "zillow",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MOCK_SERVICES_URL",
+      "docsUrl": "https://www.zillow.com",
+      "files": [
+        "packages/mock-services/src/services/exchange.ts",
+        "packages/mock-services/src/web/exchange.ts",
+        "packages/mock-services/src/seeds/exchange.ts"
+      ],
+      "notes": "Zillow Layer-2 housing API & web twin (/exchange/zillow/*, /web/zillow/*).",
+      "status": "unverified",
+      "contractHash": "4fd213ac97452de0ed85e88f483c1fcf0a8798d2cf01b9c0acbf1e8bd17653d8",
+      "capturesDir": "emulators/captures/zillow"
+    }
+  ]
+}

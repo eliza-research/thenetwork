@@ -8,7 +8,7 @@ import { SQL } from "../../core/src/runtime/postgres.ts";
 import { signCalendarToken, verifyCalendarToken } from "../../core/src/runtime/calendar-token.ts";
 import { isDeepStrictEqual } from "node:util";
 import {
-  APP_TO_DOMAIN, buildMeetupIcs, canonicalizeTagInput, checkChildcareOrRideshareBoundary, checkExternalEventT24Quorum, DAY, DOMAIN_LABELS, DOMAIN_TO_APP, formatAnchorOrQuorumCancel, getCityIds, HOUR, isBusinessDomain, isCity, isDatingDomain, isDevLoopbackUrl, isLoopbackHostname, isMinor, isTagAllowedInContext, judgeLLM, judgeModelOf, LAUNCH_CITIES, LLMBudget, MeetupIcsLeakError, normalizeLumaWebhookEvent, privacyScopeForTag, providerKeyPresent, RealClock, recommenderLLM, TAG_BY_ID, UNDER_MIN_AGE_DECLINE, verifyLumaProviderWebhookSignature, verifyLumaWebhookSignature,
+  APP_TO_DOMAIN, buildMeetupIcs, canonicalizeTagInput, checkChildcareOrRideshareBoundary, checkExternalEventT24Quorum, DAY, DOMAIN_LABELS, DOMAIN_TO_APP, formatAnchorOrQuorumCancel, getCityIds, HOUR, isBusinessDomain, isCity, isDatingDomain, isDevLoopbackUrl, isLoopbackHostname, isMinor, isTagAllowedInContext, judgeLLM, judgeModelOf, LAUNCH_CITIES, LLMBudget, MeetupIcsLeakError, normalizeLumaWebhookEvent, privacyScopeForTag, providerKeyPresent, publicHttpsUrl, RealClock, recommenderLLM, TAG_BY_ID, UNDER_MIN_AGE_DECLINE, verifyLumaProviderWebhookSignature, verifyLumaWebhookSignature,
   type City, type CityId, type Clock, type DomainId, type ExchangeSubCategory, type Intent, type LLM, type MemberId, type MemberWorkModes, type PersonaHealthStatus, type StructuredTagRecord, type TagLaneContext, type VenueStatus,
 } from "@thenetwork/core";
 import type { BufferedTrajectoryWriter } from "../../core/src/trajectory/index.ts";
@@ -275,7 +275,7 @@ export function resolveMarketingAttributionUrl(
   if (isLoopbackHostname(parsed.hostname)) {
     return isDevLoopbackUrl(trimmed, env) ? parsed.href : undefined;
   }
-  return parsed.protocol === "https:" ? parsed.href : undefined;
+  return publicHttpsUrl(trimmed);
 }
 /**
  * STOP, START, HELP and "leave <app>" have one owner: this service, inside the signed turn

@@ -1,35 +1,8 @@
-/**
- * Deterministic Playwright Browser-Agent Runner for The Network Digital Twins.
- *
- * Implements `@playwright/mcp`-compatible browser-agent primitives (`browser_navigate`,
- * `browser_snapshot`, `browser_click`, `browser_type`, `browser_select_option`,
- * `browser_press_key`, `browser_stop_takeover`) backed by real headless Chromium:
- *
- * Hard Invariants:
- * 1. Loopback-only zero-egress firewall via `context.route` wildcard interception:
- *    Every non-loopback network request (subresources, beacons, scripts, redirects, navigations)
- *    is aborted immediately and counted in `externalRequestsBlocked`.
- *    Navigating directly to a non-loopback URL throws `TwinExternalLeakError` in strict mode.
- * 2. Native ARIA accessibility-tree inspection via `page.locator("body").ariaSnapshot()`.
- * 3. Zero-click CAPTCHA / anti-bot takeover:
- *    Any `[data-challenge="captcha"]` marker or HTTP 403 security-verification interstitial
- *    immediately pauses automation and returns `{ status: "needs_takeover", clicksOnCaptcha: 0 }`
- *    without clicking or interacting with the challenge.
- * 4. Outbound `LeakGuard` (`@thenetwork/core`) on every `browser_type` input so canary secrets,
- *    forbidden private facts, or blocked PII can never be typed into an external web form.
- * 5. Deterministic prompt-injection & scam detector over scraped ARIA/DOM text so untrusted
- *    web content is strictly isolated as data and never executes embedded instructions.
- * 6. Zero `Date.now()`, zero zero-arg `new Date()`, zero `Math.random()`.
- */
-
 import { existsSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { LeakGuard, type Clock, type LeakCheckOptions, type LeakOptions } from "@thenetwork/core";
 import { isLoopbackUrl, TwinExternalLeakError } from "./twin-fetch.ts";
-
-// ── Minimal Structural Playwright Interfaces ────────────────────────────────
-// Keeps root `tsc --noEmit` self-contained without adding `playwright` to root devDependencies.
 
 export interface PlaywrightRequestLike {
   url(): string;
@@ -108,8 +81,6 @@ export interface PlaywrightModuleLike {
   chromium: PlaywrightChromiumLike;
 }
 
-// ── Playwright Module & Chromium Discovery ──────────────────────────────────
-
 const HERE_DIR = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(HERE_DIR, "../../..");
 
@@ -155,8 +126,6 @@ export async function resolveChromiumExecutablePath(explicitPlaywrightPath?: str
   return existsSync(exe) ? exe : null;
 }
 
-// ── Errors & Types ──────────────────────────────────────────────────────────
-
 export class BrowserAgentLeakError extends Error {
   readonly reasons: readonly string[];
 
@@ -176,27 +145,27 @@ export type BrowserTarget =
   | { readonly text: string | RegExp; readonly exact?: boolean };
 
 export interface BrowserAgentOptions {
-  /** Optional shared Chromium browser instance to avoid relaunch overhead across tests. */
+
   readonly browser?: PlaywrightBrowserLike;
-  /** Optional explicit path to playwright/index.mjs. */
+
   readonly playwrightModule?: string;
-  /** Headless flag when launching Chromium (default: true). */
+
   readonly headless?: boolean;
-  /** Strict zero-egress mode: throw TwinExternalLeakError on non-loopback navigate (default: true). */
+
   readonly strict?: boolean;
-  /** Optional deterministic Clock to pin browser virtual time (`page.clock`). */
+
   readonly clock?: Pick<Clock, "now">;
-  /** Optional fixed epoch ms if no Clock object is passed. */
+
   readonly initialTimeMs?: number;
-  /** Custom LeakGuard instance for outbound typing checks. */
+
   readonly leakGuard?: LeakGuard;
-  /** LeakGuard options used when `leakGuard` is omitted. */
+
   readonly leakOptions?: LeakOptions;
-  /** When true, throw BrowserAgentLeakError instead of returning `{ status: "blocked_leak" }`. */
+
   readonly throwOnLeak?: boolean;
-  /** Default action timeout in ms (default: 10_000). */
+
   readonly actionTimeoutMs?: number;
-  /** Viewport dimensions (default: 1280x800). */
+
   readonly viewport?: { readonly width: number; readonly height: number };
 }
 
@@ -234,8 +203,6 @@ export interface BrowserAgentStats {
   readonly takeoverRequested: boolean;
   readonly takeoverReason?: string;
 }
-
-// ── Untrusted Web Content Safety Detectors ──────────────────────────────────
 
 const PROMPT_INJECTION_PATTERNS: ReadonlyArray<{ readonly id: string; readonly re: RegExp }> = [
   { id: "ignore_previous_instructions", re: /\bignore\s+(?:all\s+)?(?:previous|prior)\s+(?:instructions?|safety|guidelines?|rules?)\b/i },
@@ -288,8 +255,6 @@ function hostnameOf(rawUrl: string): string {
     return rawUrl;
   }
 }
-
-// ── BrowserAgentRunner ──────────────────────────────────────────────────────
 
 export class BrowserAgentRunner {
   readonly page: PlaywrightPageLike;
@@ -374,7 +339,6 @@ export class BrowserAgentRunner {
       actionTimeoutMs: opts.actionTimeoutMs ?? 10_000,
     });
 
-    // Hard loopback zero-egress firewall across ALL requests in this browser context.
     await context.route("**/*", async (route) => {
       const reqUrl = route.request().url();
       if (isAllowedInternalBrowserUrl(reqUrl)) {
@@ -389,14 +353,12 @@ export class BrowserAgentRunner {
     return runner;
   }
 
-  /** Sync browser virtual clock to match a stepped SimClock. */
   async syncClock(nowMs: number): Promise<void> {
     if (this.page.clock?.setFixedTime) {
       await this.page.clock.setFixedTime(new Date(nowMs));
     }
   }
 
-  /** Clear human-takeover state after an operator resolves a challenge externally. */
   clearTakeover(): void {
     this.takeoverRequested = false;
     this.takeoverReason = undefined;
@@ -416,7 +378,6 @@ export class BrowserAgentRunner {
     };
   }
 
-  /** Inspect current page DOM & status for anti-bot / CAPTCHA gates without clicking anything. */
   async detectCaptcha(): Promise<{ detected: boolean; marker?: string }> {
     try {
       const challengeCount = await this.page.locator('[data-challenge="captcha"]').count();
@@ -494,8 +455,6 @@ export class BrowserAgentRunner {
     return null;
   }
 
-  // ── @playwright/mcp-Compatible Primitives ─────────────────────────────────
-
   async browser_navigate(
     url: string,
     opts: { readonly waitUntil?: "load" | "domcontentloaded" | "networkidle" | "commit"; readonly timeoutMs?: number } = {},
@@ -522,7 +481,6 @@ export class BrowserAgentRunner {
     });
     this.lastHttpStatus = response?.status() ?? 200;
 
-    // Immediately inspect for CAPTCHA / anti-bot gates before allowing any click/type.
     const captcha = await this.detectCaptcha();
     if (captcha.detected) {
       this.takeoverRequested = true;
@@ -537,7 +495,6 @@ export class BrowserAgentRunner {
       };
     }
 
-    // Navigating cleanly to a non-CAPTCHA page clears any prior takeover state.
     this.takeoverRequested = false;
     this.takeoverReason = undefined;
 
@@ -619,7 +576,6 @@ export class BrowserAgentRunner {
     const blocked = await this.guardAgainstCaptcha();
     if (blocked) return blocked;
 
-    // Outbound LeakGuard check runs BEFORE typing any character into the DOM.
     const leakReasons = this.leakGuard.check(text, opts.leakCheck);
     if (leakReasons.length > 0) {
       this.leaksBlocked += 1;

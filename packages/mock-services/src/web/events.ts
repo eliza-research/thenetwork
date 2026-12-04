@@ -96,7 +96,6 @@ export async function handleEventsWeb(
     { href: `${basePath}/la`, label: "LA" },
   ];
 
-  // ── Detail / RSVP page: /e/:id or /events/:id ───────────────────────────
   const detailMatch = /^(?:e|events)\/([^/]+)$/.exec(sub);
   if (detailMatch) {
     const id = decodeURIComponent(detailMatch[1]!);
@@ -187,7 +186,6 @@ export async function handleEventsWeb(
     };
   }
 
-  // ── Directory / City Listing (incl. Eventbrite /d/:city/events) ─────────
   let cityFilter = normalizeCitySlug(url.searchParams.get("city") ?? "");
   const ebCityMatch = /^d\/([^/]+)(?:\/events)?$/.exec(sub);
   if (ebCityMatch) {

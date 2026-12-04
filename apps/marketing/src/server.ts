@@ -6073,7 +6073,7 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
             eventId: body.eventId,
             ok: result.ok,
           });
-          return jsonResponse({ ok: result.ok, result, receipt: result }, result.ok ? 200 : result.status || 400);
+          return jsonResponse({ ok: result.ok, result, receipt: result }, result.ok ? 200 : result.status >= 400 ? result.status : 502);
         }
 
         // Wired Paid-Adapter Operational Routes (Print Fliers, RentAHuman Bounties, Luma Events)
@@ -6451,7 +6451,7 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
             ok: receipt.ok,
             externalRef: receipt.externalRef,
           });
-          return jsonResponse({ receipt, adCampaign }, receipt.ok ? 200 : receipt.status);
+          return jsonResponse({ receipt, adCampaign }, receipt.ok ? 200 : receipt.status >= 400 ? receipt.status : 502);
         }
         // Unreachable duplicate /api/ads/conversions removed (handled above).
 

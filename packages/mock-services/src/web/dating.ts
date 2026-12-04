@@ -68,7 +68,6 @@ export async function handleDatingWeb(
     return { service: "discovery", response: redirectResponse(`${basePath}/discover`) };
   }
 
-  // ── Login ───────────────────────────────────────────────────────────────
   if (sub === "login") {
     if (method === "POST") {
       const form = await parseFormBody(req);
@@ -97,7 +96,6 @@ export async function handleDatingWeb(
     };
   }
 
-  // ── Discover / Swipe / Hinge Prompt Like / BFF Groups ───────────────────
   if (sub === "discover") {
     let banner: string | undefined;
     let matchDialogHtml = "";
@@ -214,7 +212,6 @@ export async function handleDatingWeb(
     };
   }
 
-  // ── Matches List ────────────────────────────────────────────────────────
   if (sub === "matches") {
     const matches = [...l2.datingMatches.values()].filter((m) => m.app === app && !m.unmatched);
     const rows = matches
@@ -253,7 +250,6 @@ export async function handleDatingWeb(
     };
   }
 
-  // ── Chat Thread (/chat/:matchId) ────────────────────────────────────────
   const chatMatch = /^chat\/([^/]+)$/.exec(sub);
   if (chatMatch) {
     const matchId = decodeURIComponent(chatMatch[1]!);

@@ -1,21 +1,3 @@
-/**
- * Eliza Cloud PKCE S256 SSO & Network Delegation Digital Twin.
- *
- * Wire-compatible with:
- * - `packages/platform/src/cloud-delegation.ts` (`/api/auth/sso-bridge/network-exchange`, `/network-validate`)
- * - `tests/e2e/browser-cloud-join.e2e.test.ts` (`/network/sign-in`, `/cloud/authorize`)
- *
- * Routes:
- * - GET  /cloud/authorize (alias /cloud/network/sign-in)
- *   -> Renders semantic HTML SSO sign-in/approval form or auto-redirects when `auto=1`
- * - POST /cloud/authorize
- *   -> Issues single-use `enso_<64hex>` PKCE code and 303 redirects to `<networkSite>/api/auth/cloud/callback`
- * - POST /cloud/api/auth/sso-bridge/network-exchange
- *   -> Verifies PKCE S256 `SHA256(codeVerifier) === challenge`, consumes single-use code, issues `ensd_*` proof
- * - POST /cloud/api/auth/sso-bridge/network-validate
- *   -> Validates stored `ensd_*` proof and returns current identity
- */
-
 import { createHash } from "node:crypto";
 import { jsonResponse, parseFormBody, parseJsonBody, strField, type ServiceContext, type ServiceResult } from "../http-helpers.ts";
 import type { MockSessionState } from "../state.ts";
@@ -109,7 +91,6 @@ export async function handleCloudAuthRequest(
   const nowMs = ctx.registry.clock.now();
   const st = getCloudAuthTwinState(ctx.state);
 
-  // ---- Interactive HTML Authorize / Sign-In ----
   if ((path === "/cloud/authorize" || path === "/cloud/network/sign-in") && req.method === "GET") {
     const challenge = url.searchParams.get("challenge") ?? url.searchParams.get("code_challenge") ?? "";
     const stateParam = url.searchParams.get("state") ?? "";
@@ -214,7 +195,6 @@ export async function handleCloudAuthRequest(
     };
   }
 
-  // ---- PKCE Code Exchange ----
   if (
     (path === "/cloud/api/auth/sso-bridge/network-exchange" ||
       path === "/cloud/api/auth/sso-bridge/network-delegation/exchange") &&
@@ -258,7 +238,6 @@ export async function handleCloudAuthRequest(
     };
   }
 
-  // ---- Delegation Validation ----
   if (
     (path === "/cloud/api/auth/sso-bridge/network-validate" ||
       path === "/cloud/api/auth/sso-bridge/network-delegation/validate") &&

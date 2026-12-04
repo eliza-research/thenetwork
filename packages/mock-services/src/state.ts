@@ -717,6 +717,10 @@ export class MockStateRegistry {
     return new Rng(hash32("mock", state.sessionId, state.seed, ...parts));
   }
 
+  listSessionIds(): string[] {
+    return [...this.sessions.keys()].sort();
+  }
+
   reset(opts: { seed?: number; startMs?: number; sessionId?: string } = {}): MockSessionState {
     if (opts.seed !== undefined && Number.isFinite(opts.seed)) {
       this.defaultSeed = Math.floor(opts.seed);

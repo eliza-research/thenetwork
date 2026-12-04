@@ -1,17 +1,3 @@
-/**
- * Stripe Connect & Stripe Treasury Digital Twin (ZERO Stripe Issuing — pruned per Pareto plan).
- *
- * Routes:
- * - POST/GET /ops/stripe/v1/accounts
- * - POST/GET /ops/stripe/v1/customers
- * - POST/GET /ops/stripe/v1/payment_intents
- * - POST/GET /ops/stripe/v1/transfers
- * - POST/GET /ops/stripe/v1/treasury/financial_accounts
- * - POST/GET /ops/stripe/v1/treasury/inbound_transfers
- * - POST/GET /ops/stripe/v1/treasury/outbound_payments (enforces 402 insufficient_funds guard)
- * - POST     /ops/stripe/v1/webhook_endpoints (register Stripe-Signature signed webhook targets)
- */
-
 import { createHmac } from "node:crypto";
 import {
   jsonResponse,
@@ -263,7 +249,6 @@ export async function handleStripeRequest(
     };
   }
 
-  // Reject any pruned Stripe Issuing routes explicitly so nothing silently relies on Issuing.
   if (subPath.startsWith("/issuing")) {
     return {
       service: "ops",
@@ -305,7 +290,6 @@ export async function handleStripeRequest(
     }
   };
 
-  // ---- Connect Accounts ----
   if (subPath === "/accounts") {
     if (req.method === "GET") {
       return {
@@ -349,7 +333,6 @@ export async function handleStripeRequest(
     return { service: "ops", response: jsonResponse(acct, 200, headers), rateLimit: rateMeta };
   }
 
-  // ---- Customers ----
   if (subPath === "/customers") {
     if (req.method === "GET") {
       return { service: "ops", response: jsonResponse({ object: "list", data: [...st.customers.values()], has_more: false }, 200, headers), rateLimit: rateMeta };
@@ -369,7 +352,6 @@ export async function handleStripeRequest(
     }
   }
 
-  // ---- PaymentIntents ----
   if (subPath === "/payment_intents" && req.method === "POST") {
     const amount = Math.round(numField(body, "amount", 0));
     if (amount <= 0) {
@@ -438,7 +420,6 @@ export async function handleStripeRequest(
     }
   }
 
-  // ---- Treasury Inbound Transfers (Top-Up) ----
   if (subPath === "/treasury/inbound_transfers" && req.method === "POST") {
     const faId = strField(body, "financial_account", "fa_default_ops");
     const amount = Math.round(numField(body, "amount", 0));
@@ -463,7 +444,6 @@ export async function handleStripeRequest(
     };
   }
 
-  // ---- Treasury Outbound Payments (402 Balance Guard!) ----
   if (subPath === "/treasury/outbound_payments") {
     if (req.method === "GET") {
       return { service: "ops", response: jsonResponse({ object: "list", data: [...st.outboundPayments.values()], has_more: false }, 200, headers), rateLimit: rateMeta };
@@ -481,7 +461,7 @@ export async function handleStripeRequest(
       if (amount <= 0) {
         return { service: "ops", response: jsonResponse({ error: { type: "invalid_request_error", message: "amount must be positive" } }, 400, headers), rateLimit: rateMeta };
       }
-      // Strict 402 insufficient_funds balance invariant (balance never goes negative).
+
       if (amount > fa.balanceCents) {
         const errBody = {
           error: {
@@ -526,7 +506,6 @@ export async function handleStripeRequest(
     }
   }
 
-  // ---- Dynamic Webhook Endpoint Registration ----
   if (subPath === "/webhook_endpoints" && req.method === "POST") {
     const targetUrl = strField(body, "url");
     if (!targetUrl) {

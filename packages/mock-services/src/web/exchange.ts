@@ -110,7 +110,6 @@ export async function handleExchangeWeb(
     ...(site === "craigslist" ? [{ href: `${basePath}/nyc/post`, label: "Post Listing / Gig" }] : []),
   ];
 
-  // ── Craigslist Post Form (/craigslist/:city/post) ───────────────────────
   const clPostMatch = /^([^/]+)\/post$/.exec(sub);
   if (site === "craigslist" && clPostMatch) {
     const city = normalizeCity(clPostMatch[1]!) || "nyc";
@@ -179,7 +178,6 @@ export async function handleExchangeWeb(
     };
   }
 
-  // ── Listing Detail + Inquiry / Reply Form (/item/:id or /:city/:clCode/:id)
   const itemMatch = /^(?:item\/([^/]+)|(?:nyc|sf|la)\/[^/]+\/([^/]+))$/.exec(sub);
   if (itemMatch) {
     const id = decodeURIComponent(itemMatch[1] || itemMatch[2]!);
@@ -264,7 +262,6 @@ export async function handleExchangeWeb(
     };
   }
 
-  // ── Search & Listings Directory ─────────────────────────────────────────
   const city = normalizeCity(url.searchParams.get("city") ?? (sub === "nyc" || sub === "sf" || sub === "la" ? sub : ""));
   const q = (url.searchParams.get("q") ?? "").trim().toLowerCase();
   const noFee = url.searchParams.get("noFee") === "true";

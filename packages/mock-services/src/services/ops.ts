@@ -54,7 +54,6 @@ export async function handleOpsRequest(
 
   if (!path.startsWith("/ops/")) return null;
 
-  // Delegate Luma v1 calendar/events endpoints to handleEventsRequest while preserving /ops/luma/public/v1/event/*
   if (path.startsWith("/ops/luma/v1/")) {
     const delegatedUrl = new URL(url.toString());
     delegatedUrl.pathname = `/events/luma${path.slice("/ops/luma".length)}`;

@@ -15,7 +15,7 @@ interface PersonaSeedSpec {
 }
 
 const PERSONA_SPECS: readonly PersonaSeedSpec[] = [
-  // NYC (20)
+
   { city: "nyc", neighborhood: "West Village", firstName: "Elena", lastName: "Vance", age: 31, gender: "woman", role: "VP Engineering", archetype: "hiring_manager", company: "Helios Systems", tags: ["skill:distributed_systems", "interest:running"], redLines: { excludedEmployers: ["Acme Corp"] } },
   { city: "nyc", neighborhood: "Williamsburg", firstName: "Marcus", lastName: "Chen", age: 29, gender: "man", role: "Staff Engineer", archetype: "job_seeker", company: "Acme Corp", tags: ["skill:typescript", "interest:bouldering"], redLines: { strictSober: true, excludedEmployers: ["Acme Corp"] } },
   { city: "nyc", neighborhood: "SoHo", firstName: "Clara", lastName: "Bell", age: 28, gender: "woman", role: "Creative Director", archetype: "founder", company: "Bell Studio", tags: ["art_type:design", "interest:coffee"] },
@@ -37,7 +37,6 @@ const PERSONA_SPECS: readonly PersonaSeedSpec[] = [
   { city: "nyc", neighborhood: "Upper East Side", firstName: "David", lastName: "Gold", age: 41, gender: "man", role: "Clinical Researcher", archetype: "researcher", tags: ["skill:biotech", "interest:running"] },
   { city: "nyc", neighborhood: "DUMBO", firstName: "Aisha", lastName: "Bello", age: 29, gender: "woman", role: "Founding Engineer", archetype: "cofounder", company: "Foundry AI", tags: ["skill:systems", "interest:pickleball"], redLines: { halal: true } },
 
-  // SF (14)
   { city: "sf", neighborhood: "Hayes Valley", firstName: "Avery", lastName: "Lin", age: 30, gender: "woman", role: "Staff ML Engineer", archetype: "builder", company: "Anthropic", tags: ["skill:machine_learning", "interest:tea"] },
   { city: "sf", neighborhood: "Mission District", firstName: "Caleb", lastName: "Wright", age: 28, gender: "man", role: "Founding Engineer", archetype: "cofounder", company: "Cursor Twin", tags: ["skill:rust", "interest:bouldering"] },
   { city: "sf", neighborhood: "North Beach", firstName: "Sofia", lastName: "Conti", age: 32, gender: "woman", role: "Design Lead", archetype: "creative", company: "Figma", tags: ["art_type:design", "interest:espresso"] },
@@ -53,7 +52,6 @@ const PERSONA_SPECS: readonly PersonaSeedSpec[] = [
   { city: "sf", neighborhood: "Oakland", firstName: "Ben", lastName: "Morales", age: 37, gender: "man", role: "Woodworker & Seller", archetype: "seller", tags: ["art_type:craft", "interest:cycling"] },
   { city: "sf", neighborhood: "Berkeley", firstName: "Leila", lastName: "Farah", age: 29, gender: "woman", role: "AI Safety Researcher", archetype: "researcher", tags: ["skill:machine_learning", "interest:tea"], redLines: { halal: true, wheelchair: true } },
 
-  // LA (14)
   { city: "la", neighborhood: "Silver Lake", firstName: "Chloe", lastName: "Vargas", age: 28, gender: "woman", role: "Film Producer", archetype: "creative", company: "Silverline Pictures", tags: ["art_type:film", "interest:coffee"] },
   { city: "la", neighborhood: "Arts District", firstName: "Andre", lastName: "Scott", age: 32, gender: "man", role: "Aerospace Systems Lead", archetype: "hiring_manager", company: "Anduril", tags: ["skill:systems", "interest:hiking"] },
   { city: "la", neighborhood: "Culver City", firstName: "Nina", lastName: "Cho", age: 29, gender: "woman", role: "Staff Designer", archetype: "builder", company: "Whatnot", tags: ["art_type:design", "interest:tennis"] },

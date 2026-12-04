@@ -1,19 +1,3 @@
-/**
- * Venues Digital Twin: Google Places API (New), Yelp Fusion v3, Optional Yelp MCP Tiebreaker,
- * and Runtime Venue Closure Toggle (`POST /_mock/venues/:id/status`).
- *
- * Matches exact contracts in `packages/platform/src/venue-provider.ts`:
- * - POST /google/places/v1/places:searchNearby (alias /venues/google/v1/places:searchNearby)
- * - GET  /google/places/v1/places/:placeId     (alias /venues/google/v1/places/:placeId)
- *   -> Honors `X-Goog-FieldMask` & `businessStatus` (`OPERATIONAL` | `CLOSED_TEMPORARILY` | `CLOSED_PERMANENTLY`)
- * - POST /mcp/yelp (JSON-RPC 2.0 `tools/call` -> `yelp_venue_tiebreak` / `initialize` / `tools/list`)
- * - GET  /venues/yelp/v3/businesses/search
- * - GET  /venues/yelp/v3/businesses/:id
- * - POST /_mock/venues/:id/status (runtime closure toggle for quarantine & backup-pivot E2E tests)
- *
- * NOTE: Zero Resy/OpenTable scraping endpoints — reservations are deep-link only!
- */
-
 import { jsonResponse, parseJsonBody, strField, type ServiceContext, type ServiceResult } from "../http-helpers.ts";
 import type { MockSessionState } from "../state.ts";
 
@@ -67,7 +51,7 @@ const BAR_OPENING_PERIODS = [0, 1, 2, 3, 4, 5, 6].map((day) => ({
 }));
 
 const SEED_VENUES: readonly Omit<TwinVenueRecord, "openNow">[] = [
-  // ---- NYC ----
+
   {
     placeId: "gp_nyc_bleecker_roasters",
     yelpId: "yelp_nyc_bleecker_roasters",
@@ -278,7 +262,7 @@ const SEED_VENUES: readonly Omit<TwinVenueRecord, "openNow">[] = [
     outdoorSeating: false,
     businessStatus: "CLOSED_PERMANENTLY",
   },
-  // ---- SF ----
+
   {
     placeId: "gp_sf_valencia_foundry",
     yelpId: "yelp_sf_valencia_foundry",
@@ -369,7 +353,7 @@ const SEED_VENUES: readonly Omit<TwinVenueRecord, "openNow">[] = [
     outdoorSeating: false,
     businessStatus: "OPERATIONAL",
   },
-  // ---- LA ----
+
   {
     placeId: "gp_la_silverlake_vinyl",
     yelpId: "yelp_la_silverlake_vinyl",
@@ -593,7 +577,6 @@ export async function handleVenuesRequest(
   const path = url.pathname.replace(/\/+$/, "") || "/";
   const nowMs = ctx.registry.clock.now();
 
-  // ---- Runtime Closure Toggle Control Plane ----
   const toggleMatch = /^\/_mock\/venues\/([^/]+)\/status$/.exec(path);
   if (toggleMatch && (req.method === "POST" || req.method === "PUT")) {
     const id = decodeURIComponent(toggleMatch[1]!);
@@ -648,7 +631,6 @@ export async function handleVenuesRequest(
 
   const vs = getVenuesTwinState(ctx.state);
 
-  // ---- Google Places API (New) ----
   if (isGoogle) {
     const subPath = path.replace(/^\/(?:google\/places|venues\/google)\/v1/, "");
 
@@ -710,7 +692,6 @@ export async function handleVenuesRequest(
     }
   }
 
-  // ---- Optional Yelp MCP Tiebreaker (`POST /mcp/yelp`) ----
   if (isYelpMcp && req.method === "POST") {
     const body = await parseJsonBody(req);
     const rpcId = body.id ?? 1;
@@ -824,7 +805,6 @@ export async function handleVenuesRequest(
     };
   }
 
-  // ---- Yelp Fusion REST v3 ----
   if (isYelpRest) {
     const subPath = path.slice("/venues/yelp/v3".length);
     if (req.method === "GET" && subPath === "/businesses/search") {

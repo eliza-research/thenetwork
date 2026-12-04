@@ -87,11 +87,6 @@ export function createLayer2State(
   };
 }
 
-/**
- * Lazily retrieves (and deterministically seeds on first access) the session-scoped
- * Layer-2 Twin state bound to `MockSessionState`. Automatically resets when
- * `MockStateRegistry.reset()` replaces the `MockSessionState` object.
- */
 export function getLayer2State(sessionState: MockSessionState): Layer2TwinState {
   let existing = layer2BySession.get(sessionState);
   if (!existing) {
@@ -101,7 +96,6 @@ export function getLayer2State(sessionState: MockSessionState): Layer2TwinState 
   return existing;
 }
 
-/** Explicitly re-seed a session (wired into `POST /_mock/seed` in Wave 3B). */
 export function seedLayer2State(
   sessionState: MockSessionState,
   opts: SeedLayer2Options = {},
@@ -111,7 +105,6 @@ export function seedLayer2State(
   return next;
 }
 
-/** Summary payload for `/_mock/state/:service` inspection in Wave 3B. */
 export function summarizeLayer2State(
   sessionState: MockSessionState,
   service?: string,

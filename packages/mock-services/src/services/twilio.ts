@@ -215,7 +215,6 @@ export async function handleTwilioRequest(
     };
   }
 
-  // ── Twilio Verify v2 (Verifications & VerificationCheck) ────────────────
   const verifyMatch = /^\/twilio\/verify\/v2\/Services\/([^/]+)\/(Verifications|VerificationCheck)$/.exec(path);
   if (req.method === "POST" && verifyMatch) {
     const serviceSid = decodeURIComponent(verifyMatch[1]!);
@@ -315,7 +314,6 @@ export async function handleTwilioRequest(
       vs.records.push(record);
       vs.bySid.set(sid, record);
 
-      // Mirror into state.twilioMessages so GET /_mock/state/twilio exposes the issued OTP.
       ctx.state.twilioMessages.push({
         sid: record.sid,
         service_sid: serviceSid,
@@ -357,7 +355,6 @@ export async function handleTwilioRequest(
       };
     }
 
-    // VerificationCheck
     const verificationSid = (form.VerificationSid ?? "").trim() || undefined;
     const to = (form.To ?? "").trim() || undefined;
     const code = (form.Code ?? "").trim();

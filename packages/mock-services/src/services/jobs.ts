@@ -149,7 +149,6 @@ export async function handleJobsRequest(
   const l2 = getLayer2State(ctx.state);
   const nowMs = ctx.registry.clock.now();
 
-  // ── 1. Agentic Jobs MCP Server (JSON-RPC 2.0) ───────────────────────────
   if (path === "/mcp/jobs" && method === "POST") {
     const body = await parseJsonBody(req);
     const rpcId = body.id ?? 1;
@@ -357,7 +356,6 @@ export async function handleJobsRequest(
     };
   }
 
-  // ── 2. Greenhouse Job Board API ─────────────────────────────────────────
   const ghMatch = /^\/ats\/greenhouse\/v1\/boards\/([^/]+)\/jobs\/?$/.exec(path);
   if (ghMatch && method === "GET") {
     const slug = decodeURIComponent(ghMatch[1]!).toLowerCase();
@@ -382,7 +380,6 @@ export async function handleJobsRequest(
     };
   }
 
-  // ── 3. Lever Postings API ───────────────────────────────────────────────
   const leverMatch = /^\/ats\/lever\/v0\/postings\/([^/]+)\/?$/.exec(path);
   if (leverMatch && method === "GET") {
     const slug = decodeURIComponent(leverMatch[1]!).toLowerCase();
@@ -405,7 +402,6 @@ export async function handleJobsRequest(
     };
   }
 
-  // ── 4. Ashby Job Board API ──────────────────────────────────────────────
   const ashbyMatch = /^\/ats\/ashby\/posting-api\/job-board\/([^/]+)\/?$/.exec(path);
   if (ashbyMatch && method === "GET") {
     const slug = decodeURIComponent(ashbyMatch[1]!).toLowerCase();
@@ -434,7 +430,6 @@ export async function handleJobsRequest(
     };
   }
 
-  // ── 5. Adzuna US Jobs API ───────────────────────────────────────────────
   const adzunaMatch = /^\/jobs\/adzuna\/v1\/api\/jobs\/us\/search\/(\d+)\/?$/.exec(path);
   if (adzunaMatch && method === "GET") {
     const where = url.searchParams.get("where") ?? "";
@@ -462,7 +457,6 @@ export async function handleJobsRequest(
     };
   }
 
-  // ── 6. Indeed Search API ────────────────────────────────────────────────
   if (path === "/jobs/indeed/v1/search" && method === "GET") {
     const city = url.searchParams.get("city") ?? url.searchParams.get("l") ?? "";
     const keywords = url.searchParams.get("q") ?? url.searchParams.get("keywords") ?? "";
@@ -476,7 +470,6 @@ export async function handleJobsRequest(
     };
   }
 
-  // ── 7. Wellfound GraphQL (Jobs & Cofounders) ────────────────────────────
   if (path === "/jobs/wellfound/graphql" && method === "POST") {
     const body = await parseJsonBody(req);
     const query = strField(body, "query", "");
@@ -511,7 +504,6 @@ export async function handleJobsRequest(
     };
   }
 
-  // ── 8. TaskRabbit API ───────────────────────────────────────────────────
   if (path === "/exchange/taskrabbit/v1/taskers" && method === "GET") {
     const city = normalizeCityParam(url.searchParams.get("city") ?? "");
     const skill = (url.searchParams.get("skill") ?? url.searchParams.get("q") ?? "").trim();
@@ -558,7 +550,6 @@ export async function handleJobsRequest(
     };
   }
 
-  // ── 9. Thumbtack API ────────────────────────────────────────────────────
   if (path === "/exchange/thumbtack/v1/pros" && method === "GET") {
     const city = normalizeCityParam(url.searchParams.get("city") ?? "");
     const category = (url.searchParams.get("category") ?? url.searchParams.get("q") ?? "").trim();
