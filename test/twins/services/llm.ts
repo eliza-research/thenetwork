@@ -153,11 +153,29 @@ export async function createLlmTwin(opts: LlmTwinOptions = {}): Promise<LlmTwin>
   };
   let completionSeq = 1;
 
-  const makeProviderServer = (provider: LlmProviderName, expectedKey: string) =>
-    createTwinServer({
+  const makeProviderServer = async (provider: LlmProviderName, expectedKey: string) => {
+    let srv!: TwinServer;
+    srv = await createTwinServer({
       service: `llm-${provider}`,
       clock,
       traffic: opts.traffic,
+      onReset: () => {
+        customResponder = undefined;
+        truncateBelowMaxTokens = undefined;
+        cacheMap[provider].clear();
+        completionSeq = 1;
+      },
+      getState: () => ({
+        service: `llm-${provider}`,
+        recordedRequests: srv.records().length,
+        armedFaults: srv.faults.list().length,
+        provider,
+        hasCustomResponder: customResponder !== undefined,
+        truncateBelowMaxTokens: truncateBelowMaxTokens ?? null,
+        cacheKeys: cacheMap[provider].size,
+        cacheHits: Object.fromEntries(cacheMap[provider]),
+        completionSeq,
+      }),
       handler: async ({ req, url, bodyText }) => {
         if (req.method !== "POST" || url.pathname !== "/v1/chat/completions") {
           return jsonResponse({ error: { message: `Unknown path ${url.pathname}`, type: "invalid_request_error" } }, 404);
@@ -268,6 +286,8 @@ export async function createLlmTwin(opts: LlmTwinOptions = {}): Promise<LlmTwin>
         });
       },
     });
+    return srv;
+  };
 
   const [surplus, openai] = await Promise.all([
     makeProviderServer("surplus", surplusApiKey),

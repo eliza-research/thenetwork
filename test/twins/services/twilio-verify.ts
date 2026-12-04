@@ -77,10 +77,29 @@ export async function createTwilioVerifyTwin(opts: TwilioVerifyTwinOptions = {})
     return String(100000 + ((seq * 13729) % 900000)).padStart(6, "0");
   };
 
-  const server = await createTwinServer({
+  const resetState = () => {
+    rejectCustomFriendlyName = opts.rejectCustomFriendlyName ?? false;
+    forcedNextCode = undefined;
+    seq = 1;
+    records.length = 0;
+    bySid.clear();
+  };
+
+  let server!: TwinServer;
+  server = await createTwinServer({
     service: "twilio-verify",
     clock,
     traffic: opts.traffic,
+    onReset: () => resetState(),
+    getState: () => ({
+      service: "twilio-verify",
+      recordedRequests: server.records().length,
+      armedFaults: server.faults.list().length,
+      verifications: records.length,
+      pendingVerifications: records.filter((r) => r.status === "pending").length,
+      approvedVerifications: records.filter((r) => r.status === "approved").length,
+      rejectCustomFriendlyName,
+    }),
     handler: async ({ req, url, bodyText }) => {
       const auth = req.headers.get("authorization") ?? "";
       if (auth !== expectedBasic) {
@@ -265,11 +284,7 @@ export async function createTwilioVerifyTwin(opts: TwilioVerifyTwinOptions = {})
     reset() {
       server.clearFaults();
       server.clearTraffic();
-      rejectCustomFriendlyName = opts.rejectCustomFriendlyName ?? false;
-      forcedNextCode = undefined;
-      seq = 1;
-      records.length = 0;
-      bySid.clear();
+      resetState();
     },
     stop: () => server.stop(),
   };

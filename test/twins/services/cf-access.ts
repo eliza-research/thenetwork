@@ -218,10 +218,27 @@ export async function createCfAccessTwin(opts: CfAccessTwinOptions = {}): Promis
   keys.set(currentKey.kid, currentKey);
   const rogueKey = await generateRsaKeyEntry("twin-rogue-key", domain, 9999, clock.now());
 
-  const server = await createTwinServer({
+  const resetState = () => {
+    keys.clear();
+    keys.set(currentKey.kid, currentKey);
+  };
+
+  let server!: TwinServer;
+  server = await createTwinServer({
     service: "cf-access",
     clock,
     traffic: opts.traffic,
+    onReset: () => resetState(),
+    getState: () => ({
+      service: "cf-access",
+      recordedRequests: server.records().length,
+      armedFaults: server.faults.list().length,
+      team: domain,
+      aud,
+      activeKid: currentKey.kid,
+      keyCount: keys.size,
+      kids: [...keys.keys()],
+    }),
     handler: async ({ req, url }) => {
       if (req.method === "GET" && url.pathname === "/cdn-cgi/access/certs") {
         return jsonResponse({
@@ -279,8 +296,7 @@ export async function createCfAccessTwin(opts: CfAccessTwinOptions = {}): Promis
     async reset() {
       server.clearFaults();
       server.clearTraffic();
-      keys.clear();
-      keys.set(currentKey.kid, currentKey);
+      resetState();
     },
     stop: () => server.stop(),
   };

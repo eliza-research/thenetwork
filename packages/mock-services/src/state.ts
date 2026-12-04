@@ -708,6 +708,11 @@ export class MockStateRegistry {
     return state;
   }
 
+  listSessions(): string[] {
+    if (this.sessions.size === 0) return ["default"];
+    return [...this.sessions.keys()].sort();
+  }
+
   nextId(state: MockSessionState, prefix: string): string {
     state.seq += 1;
     return `${prefix}_${state.seed}_${state.seq.toString(36).padStart(6, "0")}`;

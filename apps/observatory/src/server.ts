@@ -1,7 +1,7 @@
 #!/usr/bin/env -S node --import=tsx
 import { randomBytes } from "node:crypto";
 import { parseArgs } from "node:util";
-import { CITY_IDS, isCity, type City, type TrajectoryKind, type TrajectoryQuery, type TrajectoryStatus } from "@thenetwork/core";
+import { CITY_IDS, isCity, resolveDevLoopbackUrl, type City, type TrajectoryKind, type TrajectoryQuery, type TrajectoryStatus } from "@thenetwork/core";
 import type { UnifiedChaosRule } from "@thenetwork/sim";
 import {
   exportAnalyticsPayload, normalizeSliceQuery, normalizeTimeSeriesGranularity, parseAnalyticsFilter, validateReadOnlyAnalyticsSql,
@@ -315,8 +315,13 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
   const adminToken = opts.token ?? process.env.OBSERVATORY_TOKEN ?? (tokens.size || !tokensAccepted(trustCfAccess) ? undefined : randomBytes(24).toString("base64url"));
   if (adminToken && adminToken.length < (opts.minTokenLength ?? 32)) throw new Error(`OBSERVATORY_TOKEN is shorter than ${opts.minTokenLength ?? 32} characters`);
   if (adminToken) { const list = tokens.get(adminToken) ?? []; if (!list.some(g => g.role === "admin" && g.app === "*")) list.push({ role: "admin", app: "*" }); tokens.set(adminToken, list); }
+  const cfAccessEnv = opts.platformEnv !== undefined ? { ...process.env, PLATFORM_ENV: opts.platformEnv } : process.env;
+  const cfAccessCertsUrl = opts.cfAccess?.certsUrl ?? (resolveDevLoopbackUrl(process.env.OBSERVATORY_CF_ACCESS_CERTS_URL, "", cfAccessEnv) || undefined);
   const access = trustCfAccess ? new AccessVerifier({
-    ...opts.cfAccess, team: opts.cfAccess?.team ?? process.env.OBSERVATORY_CF_ACCESS_TEAM ?? "", aud: opts.cfAccess?.aud ?? process.env.OBSERVATORY_CF_ACCESS_AUD ?? "",
+    ...opts.cfAccess,
+    team: opts.cfAccess?.team ?? process.env.OBSERVATORY_CF_ACCESS_TEAM ?? "",
+    aud: opts.cfAccess?.aud ?? process.env.OBSERVATORY_CF_ACCESS_AUD ?? "",
+    ...(cfAccessCertsUrl ? { certsUrl: cfAccessCertsUrl } : {}),
   }) : undefined;
   const development = opts.development ?? process.env.NODE_ENV !== "production";
   const webRoutes = await buildWebRoutes(development);

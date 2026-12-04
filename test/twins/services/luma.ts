@@ -149,10 +149,28 @@ export async function createLumaTwin(opts: LumaTwinOptions = {}): Promise<LumaTw
 
   const guestKey = (eventId: string, guestId: string) => `${eventId}::${guestId}`;
 
-  const server = await createTwinServer({
+  const resetState = () => {
+    events.clear();
+    guests.clear();
+    idempotency.clear();
+    eventSeq = 1;
+    seedCalendarEvents();
+  };
+
+  let server!: TwinServer;
+  server = await createTwinServer({
     service: "luma",
     clock,
     traffic: opts.traffic,
+    onReset: () => resetState(),
+    getState: () => ({
+      service: "luma",
+      recordedRequests: server.records().length,
+      armedFaults: server.faults.list().length,
+      events: events.size,
+      guests: guests.size,
+      idempotencyKeys: idempotency.size,
+    }),
     handler: async ({ req, url, bodyText }) => {
       const key = req.headers.get("x-luma-api-key") ?? "";
       if (key !== apiKey) {
@@ -383,11 +401,7 @@ export async function createLumaTwin(opts: LumaTwinOptions = {}): Promise<LumaTw
     reset() {
       server.clearFaults();
       server.clearTraffic();
-      events.clear();
-      guests.clear();
-      idempotency.clear();
-      eventSeq = 1;
-      seedCalendarEvents();
+      resetState();
     },
     stop: () => server.stop(),
   };

@@ -195,10 +195,39 @@ export async function createBlooioTwin(opts: BlooioTwinOptions = {}): Promise<Bl
     return rule;
   };
 
-  const server = await createTwinServer({
+  const resetState = () => {
+    lines = makeDefaultLines();
+    messages.clear();
+    idempotencyStore.clear();
+    recipientErrors.clear();
+    mediaStore.clear();
+    typingEvents.length = 0;
+    readReceipts.length = 0;
+    webhooks = [];
+    msgSeq = 1;
+    inboundCount = 0;
+  };
+
+  let server!: TwinServer;
+  server = await createTwinServer({
     service: "blooio",
     clock,
     traffic: opts.traffic,
+    onReset: () => resetState(),
+    getState: () => ({
+      service: "blooio",
+      recordedRequests: server.records().length,
+      armedFaults: server.faults.list().length,
+      lines: lines.length,
+      messages: messages.size,
+      idempotencyKeys: idempotencyStore.size,
+      recipientErrors: recipientErrors.size,
+      hostedMedia: mediaStore.size,
+      typingEvents: typingEvents.length,
+      readReceipts: readReceipts.length,
+      webhooks: webhooks.length,
+      inboundCount,
+    }),
     handler: async ({ req, url, bodyText }) => {
       if (req.method === "GET") {
         const mediaRes = serveMedia(url.pathname);
@@ -423,12 +452,22 @@ export async function createBlooioTwin(opts: BlooioTwinOptions = {}): Promise<Bl
     },
   });
 
-  const mediaHttpsServer = opts.tls
+  let mediaHttpsServer: TwinServer | undefined;
+  mediaHttpsServer = opts.tls
     ? await createTwinServer({
         service: "blooio-media-https",
         clock,
         traffic: opts.traffic,
         tls: opts.tls,
+        onReset: () => {
+          mediaStore.clear();
+        },
+        getState: () => ({
+          service: "blooio-media-https",
+          recordedRequests: mediaHttpsServer?.records().length ?? 0,
+          armedFaults: mediaHttpsServer?.faults.list().length ?? 0,
+          hostedMedia: mediaStore.size,
+        }),
         handler: async ({ req, url }) => {
           if (req.method === "GET") {
             const mediaRes = serveMedia(url.pathname);
@@ -560,16 +599,7 @@ export async function createBlooioTwin(opts: BlooioTwinOptions = {}): Promise<Bl
       server.clearTraffic();
       mediaHttpsServer?.clearFaults();
       mediaHttpsServer?.clearTraffic();
-      lines = makeDefaultLines();
-      messages.clear();
-      idempotencyStore.clear();
-      recipientErrors.clear();
-      mediaStore.clear();
-      typingEvents.length = 0;
-      readReceipts.length = 0;
-      webhooks = [];
-      msgSeq = 1;
-      inboundCount = 0;
+      resetState();
     },
     async stop() {
       await Promise.all([server.stop(), mediaHttpsServer?.stop()]);

@@ -160,10 +160,25 @@ export async function createR2Twin(opts: R2TwinOptions = {}): Promise<R2Twin> {
   };
   initBuckets();
 
-  const server = await createTwinServer({
+  let server!: TwinServer;
+  server = await createTwinServer({
     service: "r2",
     clock,
     traffic: opts.traffic,
+    onReset: () => initBuckets(),
+    getState: () => {
+      const buckets: Record<string, string[]> = {};
+      for (const [name, objs] of store.entries()) {
+        buckets[name] = [...objs.keys()].sort();
+      }
+      return {
+        service: "r2",
+        recordedRequests: server.records().length,
+        armedFaults: server.faults.list().length,
+        buckets,
+        activeUploads: uploads.size,
+      };
+    },
     handler: async ({ req, url, bodyBytes, bodyText }) => {
       // Path-style S3: /{bucket} or /{bucket}/{key...}
       const trimmed = url.pathname.replace(/^\/+/, "");
