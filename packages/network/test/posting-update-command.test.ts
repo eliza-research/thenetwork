@@ -1,0 +1,42 @@
+import { describe, expect, test } from "vitest";
+import { POSTING_COPY, readPostingText, type JobPosting } from "../src/jobs.ts";
+
+const stored: JobPosting = {
+  id: "job-1", managerId: "mgr", title: "data analyst", family: "data_analyst",
+  openings: 2, payMin: 90, payMax: 120, mode: "hybrid", area: "brooklyn",
+  must: [{ skill: "sql", level: 2 }], nice: [], status: "active", createdAt: 1, updatedAt: 1,
+};
+const ctx = {
+  postings: [{ id: "job-1", seat: "seat-1", title: "data analyst", active: true, openings: 2 }],
+  newId: "job-new",
+  storedPosting: (id: string) => (id === "job-1" ? stored : undefined),
+};
+
+describe("posting update command", () => {
+  test("an update text reads the changed posting back for a yes", () => {
+    const cases: [string, Record<string, unknown>][] = [
+      ["Update my data analyst posting to $100k-$130k", { payMin: 100, payMax: 130 }],
+      ["Update my data analyst post: 3 openings", { openings: 3 }],
+      ["Update my data analyst posting to remote", { mode: "remote" }],
+      ["Change the pay on my data analyst posting to $100k-$130k", { payMin: 100, payMax: 130 }],
+      ["Update my data analyst posting — now remote", { mode: "remote" }],
+      ["Edit my data analyst posting: $100k-$130k", { payMin: 100, payMax: 130 }],
+    ];
+    for (const [text, fields] of cases) {
+      const step = readPostingText(text, ctx);
+      expect(step?.ready, text).toBe(true);
+      expect(step?.draft, text).toMatchObject({ id: "job-1", title: "data analyst", ...fields });
+      expect(step?.text, text).toBe(POSTING_COPY.readBack(step!.draft!));
+    }
+  });
+
+  test("a refusal or a question about updating does not start an update", () => {
+    for (const text of [
+      "don't update my data analyst posting",
+      "can you update my data analyst posting?",
+      "should I update my data analyst posting to remote?",
+    ]) {
+      expect(readPostingText(text, ctx), text).toBeUndefined();
+    }
+  });
+});
