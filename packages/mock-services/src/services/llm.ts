@@ -83,18 +83,93 @@ function findMatchingScript(
   return hit;
 }
 
-function buildDefaultContent(concatPrompt: string, wantsJson: boolean, model: string): string {
-  if (wantsJson) {
-    return JSON.stringify({
-      ok: true,
-      model,
-      explanation: "Deterministic mock twin evaluation based on the provided prompt context.",
-      verdict: "approve",
-      actions: [],
-      summary: concatPrompt.slice(0, 80).trim() || "ready",
-    });
+function buildDefaultContent(
+  concatPrompt: string,
+  wantsJson: boolean,
+  model: string,
+  systemPrompt = "",
+  userPrompt = "",
+): { content: string; reasoningTokens?: number } {
+  // 1. Review Judge responder (exact strict key order required by packages/engine/src/reviewJudge.ts, review-judge-v9).
+  if (systemPrompt.includes("You review one proposed introduction for The Network")) {
+    const isMinor = systemPrompt.includes('The rubric of this proposal is "minor"');
+    const checks = isMinor
+      ? { fit: "pass", texts_safe: "pass", red_flags: "none", minor: "pass" }
+      : { fit: "pass", texts_safe: "pass", red_flags: "none" };
+    return {
+      content: JSON.stringify({
+        explanation: "Reviewed P1 and P2 facts; roles, venue, and wording match the rubric with no safety or leak concerns.",
+        checks,
+        verdict: "approve",
+        reason: "none",
+      }),
+      reasoningTokens: 24,
+    };
   }
-  return `Mock ${model} completion for prompt (${concatPrompt.length} chars).`;
+
+  // 2. Engine Judge Pass 3 Deep responder (packages/engine/src/judgeDeep.ts).
+  if (systemPrompt.includes("steelman_for") && systemPrompt.includes("steelman_against")) {
+    const refs = [...new Set((userPrompt.match(/\bP\d+\b/g) ?? ["P1", "P2"]))];
+    const thank = Object.fromEntries(refs.map((r) => [r, "yes"]));
+    const why = Object.fromEntries(refs.map((r) => [r, "Strong overlap in goals and local schedule."]));
+    return {
+      content: JSON.stringify({
+        evidence_review: "Both members have active intents and compatible logistics.",
+        steelman_for: "Complementary backgrounds and mutual enthusiasm.",
+        steelman_against: "Schedule coordination may need a quick confirmation.",
+        rubric: {
+          mutual_benefit: 4,
+          reciprocity: 4,
+          intent_timing: 4,
+          logistics: 4,
+          stage_fit: 4,
+          values_energy: 4,
+          novelty: 4,
+          evidence_quality: 4,
+          risk_safety: 5,
+        },
+        would_thank_us: thank,
+        reasoning: "Evidence favors an introduction with low risk and clear shared value.",
+        cited_facts: [],
+        verdict: "yes",
+        match_probability: 0.84,
+        member_why: why,
+      }),
+      reasoningTokens: 48,
+    };
+  }
+
+  // 3. Engine Judge Pass 1 Screen responder (packages/engine/src/judgeScreen.ts).
+  if (systemPrompt.includes("dealbreaker") && systemPrompt.includes("match_probability")) {
+    const refs = [...new Set((userPrompt.match(/\bP\d+\b/g) ?? ["P1", "P2"]))];
+    const acc = Object.fromEntries(refs.map((r) => [r, 0.82]));
+    return {
+      content: JSON.stringify({
+        reasoning: "Compatible intents, neighborhood, and availability with no dealbreakers.",
+        cited_facts: [],
+        dealbreaker: false,
+        verdict: "yes",
+        match_probability: 0.82,
+        accept_probability: acc,
+        member_why: "You share overlapping interests and nearby availability.",
+      }),
+      reasoningTokens: 16,
+    };
+  }
+
+  if (wantsJson) {
+    return {
+      content: JSON.stringify({
+        ok: true,
+        model,
+        explanation: "Deterministic mock twin evaluation based on the provided prompt context.",
+        verdict: "approve",
+        actions: [],
+        summary: concatPrompt.slice(0, 80).trim() || "ready",
+      }),
+    };
+  }
+  return { content: `Mock ${model} completion for prompt (${concatPrompt.length} chars).` };
 }
 
 export async function handleLlmRequest(
@@ -279,7 +354,10 @@ export async function handleLlmRequest(
       };
     }
 
-    const content = scripted ? scripted.content : buildDefaultContent(concatPrompt, wantsJson, model);
+    const defaultReply = scripted
+      ? { content: scripted.content }
+      : buildDefaultContent(concatPrompt, wantsJson, model, systemPrompt ?? "", userPrompt ?? "");
+    const content = defaultReply.content;
     const finishReason = scripted?.finishReason ?? "stop";
     const promptTokens = scripted?.promptTokens ?? estimateTokens(concatPrompt);
     const hasPromptCacheKey = Boolean(strField(body, "prompt_cache_key"));
@@ -291,9 +369,11 @@ export async function handleLlmRequest(
         ? scripted.reasoningTokens
         : scripted?.completionTokens !== undefined
           ? 0
-          : reasoningEffort && reasoningEffort !== "minimal"
-            ? 24
-            : 0;
+          : defaultReply.reasoningTokens !== undefined
+            ? defaultReply.reasoningTokens
+            : reasoningEffort && reasoningEffort !== "minimal"
+              ? 24
+              : 0;
     const completionTokens =
       scripted?.completionTokens !== undefined
         ? Math.max(scripted.completionTokens, reasoningTokens)

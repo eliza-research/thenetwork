@@ -26,6 +26,7 @@ import {
 } from "../../../../packages/core/src/pacing/compliance.ts";
 import {
   isDeployedEnvironment,
+  resolveMockBaseUrl,
   resolveRuntimeEnvironment,
 } from "../compliance-runtime.ts";
 import { marketingLeakAllowlist } from "../constants.ts";
@@ -966,6 +967,7 @@ export class DeviceBridge {
   private readonly env: Record<string, string | undefined>;
   private readonly hostMachine: string;
   private readonly wdaBaseUrl: string;
+  private readonly adbMockBaseUrl: string | null;
   private readonly execTimeoutMs: number;
   private readonly leakGuard: LeakGuard;
 
@@ -977,12 +979,20 @@ export class DeviceBridge {
     this.clock = opts?.clock ?? createDefaultClock();
     this.env = opts?.env ?? process.env;
     this.hostMachine = opts?.hostMachine ?? "local-macbook";
+    const mockBase = resolveMockBaseUrl(this.env);
     const candidateWda = (
       opts?.wdaBaseUrl ??
       this.env["MARKETING_WDA_URL"] ??
-      DEFAULT_WDA_URL
+      (mockBase ? `${mockBase}/wda` : DEFAULT_WDA_URL)
     ).replace(/\/+$/, "");
     this.wdaBaseUrl = isLoopbackUrl(candidateWda) ? candidateWda : DEFAULT_WDA_URL;
+    const candidateAdbMock = !isDeployedEnvironment(this.env)
+      ? (
+          this.env["MARKETING_ADB_MOCK_URL"]?.trim() ||
+          (this.usingDefaultExec && mockBase ? `${mockBase}/wda/adb` : "")
+        ).replace(/\/+$/, "")
+      : "";
+    this.adbMockBaseUrl = candidateAdbMock && isLoopbackUrl(candidateAdbMock) ? candidateAdbMock : null;
     this.execTimeoutMs =
       opts?.execTimeoutMs !== undefined &&
       Number.isFinite(opts.execTimeoutMs) &&
@@ -1050,6 +1060,57 @@ export class DeviceBridge {
     const scannedAt = new Date(this.clock.now()).toISOString();
     const warnings: string[] = [];
     const bySerial = new Map<string, ScannedDevice>();
+
+    if (this.adbMockBaseUrl) {
+      const [adbHttp, wdaStatus] = await Promise.all([
+        this.fetchFn(`${this.adbMockBaseUrl}/devices`, {
+          method: "GET",
+          redirect: "error",
+          signal: AbortSignal.timeout(DEFAULT_WDA_TIMEOUT_MS),
+        }).catch(() => null),
+        this.probeWdaStatus(),
+      ]);
+      if (adbHttp?.ok) {
+        const body = (await adbHttp.json().catch(() => ({}))) as {
+          devices?: Array<{ serial?: string; model?: string; online?: boolean }>;
+        };
+        for (const dev of body.devices ?? []) {
+          if (!dev.serial) continue;
+          bySerial.set(`android:${dev.serial}`, {
+            platform: "android",
+            serialOrUdid: dev.serial,
+            label: dev.model ?? dev.serial,
+            model: dev.model ?? null,
+            connectionState: dev.online === false ? "offline" : "online",
+            source: "adb",
+            transportDetails: { adbMockBaseUrl: this.adbMockBaseUrl },
+          });
+        }
+      } else {
+        warnings.push(`adb twin scan unavailable at ${this.adbMockBaseUrl}/devices`);
+      }
+      const devices = Array.from(bySerial.values());
+      if (wdaStatus.reachable) {
+        devices.push({
+          platform: "ios",
+          serialOrUdid: wdaStatus.sessionId ?? "wda-local-ios",
+          label: "iphone-wda-local",
+          model: wdaStatus.osVersion ? `iOS ${wdaStatus.osVersion}` : "iPhone (WDA)",
+          connectionState: "online",
+          source: "wda",
+          transportDetails: { wdaBaseUrl: this.wdaBaseUrl },
+        });
+      }
+      return {
+        hostMachine: this.hostMachine,
+        scannedAt,
+        devices,
+        androidCount: devices.filter((d) => d.platform === "android").length,
+        iosCount: devices.filter((d) => d.platform === "ios").length,
+        wdaReachable: wdaStatus.reachable,
+        warnings,
+      };
+    }
 
     const [adbRes, devicectlRes, pymdRes, wdaStatus] = await Promise.all([
       this.runCmd(["adb", "devices", "-l"]),
@@ -1121,6 +1182,50 @@ export class DeviceBridge {
 
   private async readHostBattery(device: DeviceNode) {
     const android = device.platform === "android";
+    if (this.adbMockBaseUrl && android) {
+      try {
+        const res = await this.fetchFn(`${this.adbMockBaseUrl}/devices`, {
+          method: "GET",
+          redirect: "error",
+          signal: AbortSignal.timeout(DEFAULT_WDA_TIMEOUT_MS),
+        });
+        if (res.ok) {
+          const payload = (await res.json().catch(() => ({}))) as {
+            devices?: Array<{ serial?: string; batteryPct?: number; tempC?: number; charging?: boolean }>;
+          };
+          const found = (payload.devices ?? []).find((d) => d.serial === device.serialOrUdid);
+          if (found && typeof found.batteryPct === "number" && typeof found.tempC === "number") {
+            return {
+              source: "adb_dumpsys" as const,
+              readings: {
+                batteryPct: found.batteryPct,
+                tempC: found.tempC,
+                charging: typeof found.charging === "boolean" ? found.charging : null,
+              },
+              result: { exitCode: 0, stdout: JSON.stringify(found), stderr: "" },
+            } as const;
+          }
+        }
+        return {
+          source: "adb_dumpsys" as const,
+          readings: null,
+          result: { exitCode: 1, stdout: "", stderr: `adb twin device ${device.serialOrUdid} unavailable` },
+        } as const;
+      } catch (err) {
+        return {
+          source: "adb_dumpsys" as const,
+          readings: null,
+          result: { exitCode: 1, stdout: "", stderr: err instanceof Error ? err.message : String(err) },
+        } as const;
+      }
+    }
+    if (this.adbMockBaseUrl && !android) {
+      return {
+        source: "pymobiledevice3" as const,
+        readings: null,
+        result: { exitCode: 1, stdout: "", stderr: "using WDA twin battery telemetry" },
+      } as const;
+    }
     const result = await this.runCmd(android
       ? ["adb", "-s", device.serialOrUdid, "shell", "dumpsys", "battery"]
       : ["pymobiledevice3", "diagnostics", "battery", "single", "--udid", device.serialOrUdid]);
@@ -1490,6 +1595,86 @@ export class DeviceBridge {
     }
 
     if (isAndroidAction(action)) {
+      if (this.adbMockBaseUrl) {
+        const endpoint = `${this.adbMockBaseUrl}/${encodeURIComponent(device.serialOrUdid)}/action`;
+        try {
+          const res = await this.fetchFn(endpoint, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ ...action, deviceId: device.id, serial: device.serialOrUdid }),
+            redirect: "error",
+            signal: AbortSignal.timeout(DEFAULT_WDA_TIMEOUT_MS),
+          });
+          const raw = await res.text();
+          let parsed: Record<string, unknown> = {};
+          try { parsed = JSON.parse(raw) as Record<string, unknown>; } catch { parsed = {}; }
+          if (res.status === 403 && (parsed.challenge_required === true || parsed.status === "needs_takeover")) {
+            return {
+              ok: false,
+              executed: true,
+              dryRun: false,
+              status: "needs_takeover",
+              deviceId: device.id,
+              serialOrUdid: device.serialOrUdid,
+              platform: device.platform,
+              action,
+              commandPreview: `${action.kind} -> ${endpoint}`,
+              output: raw || null,
+              reason: "ADB twin reported login challenge / CAPTCHA: halted for human takeover.",
+              safetyInput,
+              executedAt,
+            };
+          }
+          if (!res.ok) {
+            return {
+              ok: false,
+              executed: true,
+              dryRun: false,
+              status: "failed",
+              deviceId: device.id,
+              serialOrUdid: device.serialOrUdid,
+              platform: device.platform,
+              action,
+              commandPreview: `${action.kind} -> ${endpoint}`,
+              output: raw || null,
+              reason: `ADB twin HTTP ${res.status}`,
+              safetyInput,
+              executedAt,
+            };
+          }
+          return {
+            ok: true,
+            executed: true,
+            dryRun: false,
+            status: "completed",
+            deviceId: device.id,
+            serialOrUdid: device.serialOrUdid,
+            platform: device.platform,
+            action,
+            commandPreview: `${action.kind} -> ${endpoint}`,
+            output: raw || "ok",
+            reason: "Executed on loopback ADB twin.",
+            safetyInput,
+            executedAt,
+          };
+        } catch (err) {
+          return {
+            ok: false,
+            executed: true,
+            dryRun: false,
+            status: "failed",
+            deviceId: device.id,
+            serialOrUdid: device.serialOrUdid,
+            platform: device.platform,
+            action,
+            commandPreview: `${action.kind} -> ${endpoint}`,
+            output: null,
+            reason: err instanceof Error ? err.message : String(err),
+            safetyInput,
+            executedAt,
+          };
+        }
+      }
       const cmd = buildAndroidCommand(device.serialOrUdid, action);
       const res = await this.runCmd(cmd);
       if (res.exitCode !== 0) {

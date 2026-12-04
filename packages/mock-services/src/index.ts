@@ -30,8 +30,27 @@ import {
 import { advanceAdAuctions, handleAdsRequest } from "./services/ads.ts";
 import { handleApolloRequest } from "./services/apollo.ts";
 import { handleBeaconAndDubRequest } from "./services/beacon.ts";
-import { handleBlooioRequest, triggerBlooioInbound } from "./services/blooio.ts";
-import { getCloudAuthTwinState, handleCloudAuthRequest, summarizeCloudAuthState } from "./services/cloud-auth.ts";
+import {
+  advanceBlooioMessageStatus,
+  handleBlooioRequest,
+  hostBlooioMedia,
+  setBlooioDeferredDelivery,
+  triggerBlooioInbound,
+} from "./services/blooio.ts";
+import {
+  handleCfAccessRequest,
+  mintCfAccessJwt,
+  rotateCfAccessKey,
+  summarizeCfAccessState,
+} from "./services/cf-access.ts";
+import {
+  configureCloudAuthSecrets,
+  getCloudAuthTwinState,
+  handleCloudAuthRequest,
+  setCloudCalendarBusy,
+  setCloudOptedOut,
+  summarizeCloudAuthState,
+} from "./services/cloud-auth.ts";
 import { handleDatingRequest } from "./services/dating.ts";
 import { getDevicesTwinState, handleDevicesRequest, summarizeDevicesState } from "./services/devices.ts";
 import { handleDiscoveryRequest } from "./services/discovery.ts";
@@ -55,7 +74,9 @@ import {
   signRentAHumanPayload,
   summarizeRentAHumanState,
 } from "./services/rentahuman.ts";
-import { handleS3Request } from "./services/s3.ts";
+import { handleS3Request, registerS3Bucket, setS3BucketPublicLeak } from "./services/s3.ts";
+import { handleTilesRequest } from "./services/tiles.ts";
+import { getWebhooksSinkTwinState, handleWebhooksSinkRequest, summarizeWebhooksSinkState } from "./services/webhooks-sink.ts";
 import { advanceSocialEngagement, handleSocialRequest, triggerSocialInbound } from "./services/social.ts";
 import {
   getStripeTwinState,
@@ -98,6 +119,8 @@ export * from "./chaos.ts";
 export * from "./traffic.ts";
 export * from "./webhooks.ts";
 export * from "./twin-fetch.ts";
+export * from "./twin-env.ts";
+export * from "./sim-mode.ts";
 export {
   getLayer2State,
   seedLayer2State,
@@ -105,12 +128,26 @@ export {
   type SeedCity,
   type SeedProfile,
 } from "./seeds/index.ts";
-export { triggerBlooioInbound } from "./services/blooio.ts";
+export {
+  advanceBlooioMessageStatus,
+  hostBlooioMedia,
+  setBlooioDeferredDelivery,
+  triggerBlooioInbound,
+} from "./services/blooio.ts";
+export { mintCfAccessJwt, rotateCfAccessKey, summarizeCfAccessState } from "./services/cf-access.ts";
+export { registerS3Bucket, setS3BucketPublicLeak } from "./services/s3.ts";
+export { getWebhooksSinkTwinState, summarizeWebhooksSinkState } from "./services/webhooks-sink.ts";
 export { createMockGmailClient, type MockGmailClient } from "./services/gmail-web.ts";
 export { triggerSocialInbound } from "./services/social.ts";
 export { triggerTwilioDtmf, triggerTwilioInboundSms } from "./services/twilio.ts";
 export { handleWdaRequest } from "./services/wda.ts";
-export { getCloudAuthTwinState, summarizeCloudAuthState } from "./services/cloud-auth.ts";
+export {
+  configureCloudAuthSecrets,
+  getCloudAuthTwinState,
+  setCloudCalendarBusy,
+  setCloudOptedOut,
+  summarizeCloudAuthState,
+} from "./services/cloud-auth.ts";
 export { getDevicesTwinState, summarizeDevicesState } from "./services/devices.ts";
 export { getRentAHumanTwinState, signRentAHumanPayload, summarizeRentAHumanState } from "./services/rentahuman.ts";
 export { getStripeTwinState, registerStripeWebhook, summarizeStripeState } from "./services/stripe.ts";
@@ -167,7 +204,7 @@ function detectServiceFromPath(pathname: string): MockServiceName | null {
   if (pathname.startsWith("/social/reddit")) return "reddit";
   if (pathname.startsWith("/social/linkedin")) return "linkedin";
   if (pathname.startsWith("/social/discord")) return "discord";
-  if (pathname.startsWith("/blooio/")) return "blooio";
+  if (pathname.startsWith("/blooio/") || pathname.startsWith("/media/")) return "blooio";
   if (pathname.startsWith("/twilio/")) return "twilio";
   if (pathname.startsWith("/email/resend")) return "resend";
   if (pathname.startsWith("/email/sendgrid")) return "sendgrid";
@@ -186,7 +223,18 @@ function detectServiceFromPath(pathname: string): MockServiceName | null {
   if (pathname.startsWith("/ops/apollo") || pathname.startsWith("/apollo/")) return "apollo";
   if (pathname.startsWith("/ops/stripe")) return "stripe";
   if (pathname.startsWith("/ops/rentahuman")) return "rentahuman";
+  if (
+    pathname === "/ops/alert" ||
+    pathname === "/ops/heartbeat" ||
+    pathname === "/backup/heartbeat" ||
+    pathname === "/ops/backup-heartbeat" ||
+    pathname === "/marketing/attribution" ||
+    pathname === "/ops/telemetry" ||
+    pathname === "/telemetry-sink"
+  ) return "webhooks_sink";
   if (pathname.startsWith("/ops/")) return "ops";
+  if (pathname.startsWith("/tiles/")) return "tiles";
+  if (pathname.startsWith("/municipal/") || pathname.startsWith("/public-events/")) return "discovery";
   if (pathname.startsWith("/cf/")) return "workers_ai";
   if (pathname.startsWith("/cf-access/")) return "cf_access";
   if (pathname.startsWith("/google/places/") || pathname.startsWith("/venues/") || pathname === "/mcp/yelp") return "venues";
@@ -258,6 +306,8 @@ function summarizeServiceState(state: MockSessionState, service: string): Record
   if (service === "workers_ai" || service === "workers-ai") return summarizeWorkersAiState(state);
   if (service === "venues") return { ...summarizeVenuesState(state), layer2: summarizeLayer2State(state, "venues") };
   if (service === "cloud_auth" || service === "cloud-auth") return summarizeCloudAuthState(state);
+  if (service === "cf_access" || service === "cf-access") return summarizeCfAccessState(state);
+  if (service === "webhooks_sink" || service === "webhooks-sink") return summarizeWebhooksSinkState(state);
   if (service === "devices") return summarizeDevicesState(state);
   if (service === "rentahuman") {
     return {
@@ -621,6 +671,22 @@ export function createMockHandler(opts: MockServicesOptions = {}): MockHandlerRu
     if (path.startsWith("/_mock/devices/")) {
       const devRes = await handleDevicesRequest(ctx, req, url);
       if (devRes) return devRes.response;
+    }
+    if (path.startsWith("/_mock/cf-access/")) {
+      const cfRes = await handleCfAccessRequest(ctx, req, url);
+      if (cfRes) return cfRes.response;
+    }
+    if (path.startsWith("/_mock/tiles/")) {
+      const tileRes = handleTilesRequest(ctx, req, url);
+      if (tileRes) return tileRes.response;
+    }
+    const blooioAdvanceMatch = /^\/_mock\/blooio\/messages\/([^/]+)\/status$/.exec(path);
+    if (blooioAdvanceMatch && req.method === "POST") {
+      const body = await parseJsonBody(req);
+      const status = strField(body, "status", "delivered") as "queued" | "sent" | "delivered" | "read" | "failed";
+      const res = await advanceBlooioMessageStatus(ctx, decodeURIComponent(blooioAdvanceMatch[1]!), status);
+      if (!res) return jsonResponse({ ok: false, error: "message_not_found" }, 404);
+      return jsonResponse({ ok: true, ...res });
     }
 
     if (path === "/_mock/health" && req.method === "GET") {
@@ -1241,8 +1307,20 @@ export function createMockHandler(opts: MockServicesOptions = {}): MockHandlerRu
       result = await handleExchangeRequest(ctx, req, url);
     } else if (p.startsWith("/social/")) {
       result = await handleSocialRequest(ctx, req, url);
-    } else if (p.startsWith("/blooio/")) {
+    } else if (p.startsWith("/blooio/") || p.startsWith("/media/")) {
       result = await handleBlooioRequest(ctx, req, url);
+    } else if (p.startsWith("/tiles/")) {
+      result = handleTilesRequest(ctx, req, url);
+    } else if (
+      p === "/ops/alert" ||
+      p === "/ops/heartbeat" ||
+      p === "/backup/heartbeat" ||
+      p === "/ops/backup-heartbeat" ||
+      p === "/marketing/attribution" ||
+      p === "/ops/telemetry" ||
+      p === "/telemetry-sink"
+    ) {
+      result = await handleWebhooksSinkRequest(ctx, req, url);
     } else if (p.startsWith("/twilio/")) {
       result = await handleTwilioRequest(ctx, req, url);
     } else if (p.startsWith("/email/")) {
@@ -1265,9 +1343,9 @@ export function createMockHandler(opts: MockServicesOptions = {}): MockHandlerRu
       result = await handleStripeRequest(ctx, req, url);
     } else if (p.startsWith("/ops/rentahuman/") && p !== "/ops/rentahuman/api/mcp") {
       result = await handleRentAHumanRequest(ctx, req, url);
-    } else if (p.startsWith("/ops/") || p.startsWith("/turnstile/") || p.startsWith("/cf-access/")) {
+    } else if (p.startsWith("/ops/") || p.startsWith("/turnstile/") || p.startsWith("/cf-access/") || p === "/cdn-cgi/access/certs") {
       result = await handleOpsRequest(ctx, req, url);
-    } else if (p.startsWith("/discovery/")) {
+    } else if (p.startsWith("/discovery/") || p.startsWith("/municipal/") || p.startsWith("/public-events/")) {
       result = await handleDiscoveryRequest(ctx, req, url);
     }
 

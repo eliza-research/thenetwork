@@ -394,13 +394,50 @@ export function gigWindowOk(wk: GigWorkerProfile, g: GigProfile, now: number): b
   return true;
 }
 
+const GIG_DEFAULT_FIXED_HOURS = 4;
+const GIG_DAILY_HOURS = 8;
+
+function estimatedGigHours(g: GigProfile): number {
+  if (g.rateUnit === "GigHourly") return 1;
+  if (g.rateUnit === "GigDaily") return GIG_DAILY_HOURS;
+  if (g.windowStart !== undefined && g.windowEnd !== undefined) {
+    const spanHours = (g.windowEnd - g.windowStart) / HOUR;
+    if (spanHours >= 1 && spanHours <= 16) return spanHours;
+  }
+  return GIG_DEFAULT_FIXED_HOURS;
+}
+
+/** Resolve worker's effective pay floor in the gig's rate unit, converting across hourly/daily/fixed units. */
+function effectiveWorkerFloorCents(wk: GigWorkerProfile, g: GigProfile): number | undefined {
+  if (!g.rateUnit) return undefined;
+  const direct = wk.floors[g.rateUnit];
+  if (direct !== undefined) return direct;
+  const hours = estimatedGigHours(g);
+  if (g.rateUnit === "GigFixed" || g.rateUnit === "GigDaily") {
+    if (wk.floors.GigHourly !== undefined) return Math.round(wk.floors.GigHourly * hours);
+    if (g.rateUnit === "GigFixed" && wk.floors.GigDaily !== undefined) {
+      return Math.round((wk.floors.GigDaily * hours) / GIG_DAILY_HOURS);
+    }
+    if (g.rateUnit === "GigDaily" && wk.floors.GigFixed !== undefined) {
+      return Math.round((wk.floors.GigFixed * GIG_DAILY_HOURS) / GIG_DEFAULT_FIXED_HOURS);
+    }
+  } else if (g.rateUnit === "GigHourly") {
+    if (wk.floors.GigDaily !== undefined) return Math.round(wk.floors.GigDaily / GIG_DAILY_HOURS);
+    if (wk.floors.GigFixed !== undefined) return Math.round(wk.floors.GigFixed / GIG_DEFAULT_FIXED_HOURS);
+  }
+  return undefined;
+}
+
 export function gigRateOk(wk: GigWorkerProfile, g: GigProfile): boolean {
   if (!g.rateUnit || g.rateMinCents === undefined || g.rateMaxCents === undefined) return false;
   if (!gigRateAllowed(g.rateUnit, g.rateMinCents) || !gigRateAllowed(g.rateUnit, g.rateMaxCents) || g.rateMaxCents < g.rateMinCents) {
     return false;
   }
-  const floor = wk.floors[g.rateUnit];
-  return floor === undefined || g.rateMaxCents >= floor;
+  const floor = effectiveWorkerFloorCents(wk, g);
+  if (floor === undefined) {
+    return Object.keys(wk.floors).length === 0;
+  }
+  return g.rateMaxCents >= floor;
 }
 
 export function gigMemberReason(w: World, id: MemberId): string | null {
@@ -621,7 +658,7 @@ export function gigBasePackValue(w: World, a: MatchProfile, b: MatchProfile): nu
   if (!gig.rateUnit || gig.rateMinCents === undefined || gig.rateMaxCents === undefined) return 0;
 
   let rateScore = 400;
-  const floor = worker.floors[gig.rateUnit];
+  const floor = effectiveWorkerFloorCents(worker, gig);
   if (floor !== undefined && floor > 0) {
     if (a.memberId === gig.id) {
       rateScore = floor <= gig.rateMinCents
@@ -647,11 +684,10 @@ export function gigBasePackValue(w: World, a: MatchProfile, b: MatchProfile): nu
   }
 
   const rel = memberReliabilityTier(w, worker.id);
-  const relScore = rel === "RelConfirmRequired"
-    ? 0
-    : worker.completedGigs >= 3 && (worker.onTimePct ?? 100) >= 90
-      ? 150
-      : 100;
+  const completed = Math.max(0, worker.completedGigs);
+  const onTimeRate = Math.max(0, Math.min(1, (worker.onTimePct ?? 100) / 100));
+  const bayesianTrack = Math.round(150 * ((completed * onTimeRate + 2 * 0.85) / (completed + 2)));
+  const relScore = rel === "RelConfirmRequired" ? 0 : Math.max(0, Math.min(150, bayesianTrack));
 
   return Math.max(0, Math.min(920, Math.round(rateScore + timingScore + relScore)));
 }

@@ -3,7 +3,7 @@ import { profileSuggestionWithdrawalEndpoint } from "./profile-suggestion-withdr
 import type { SuggestionWithdrawalOwnerResolver } from "./profile-review-factory.ts";
 import { PROFILE_REVIEW_DISCONNECT_PATH, parseProfileReviewDisconnectProof } from "../../core/src/svc/profile-review-disconnect.ts";
 import { profileSuggestionDisconnectEndpoint, type SuggestionRevokedOwnerResolver } from "./profile-suggestion-disconnect-endpoint.ts";
-import { createHash, createSecretKey, hkdfSync, randomUUID, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, createSecretKey, hkdfSync, randomUUID, timingSafeEqual } from "node:crypto";
 import { SQL } from "../../core/src/runtime/postgres.ts";
 import { signCalendarToken, verifyCalendarToken } from "../../core/src/runtime/calendar-token.ts";
 import { isDeepStrictEqual } from "node:util";
@@ -49,7 +49,7 @@ import { purgeExpiredVenueCache } from "../../platform/src/venue-store.ts";
 import { applyPeonGigSearchCommand, peonGigSearchCommand, purgePeonGigDrafts } from "./peon-gig-search.ts";
 import { canonicalExchangeRef, defaultExchangeTtlMs, EXCHANGE_REF_RE, parseExchangeCommand, resolveMemberExchangeTarget } from "../src/exchange.ts";
 import { createExchangeItem, exchangeMemberSafetyProblem, getExchangeItemByRef, handleExchangeStaff, listMemberExchangeItems, purgeExpiredExchangeItems, renewExchangeItem, resolveMemberQualityBand, updateExchangeItemStatus, writeExchangeStaffAudit } from "./exchange-store.ts";
-import { ExternalFallbackOrchestrator, parseFallbackSmsCommand, purgeExpiredExternalRecCache } from "./fallback.ts";
+import { ExternalFallbackOrchestrator, parseFallbackSmsCommand, purgeExpiredExternalRecCache, recordSupplyGapSignalToMarketing, type SupplyGapPocketSignal } from "./fallback.ts";
 import type { ExternalFeedbackInput, PublicUpdate, SubmitProfileExtras } from "../../mcp/src/hooks.ts";
 import { NetworkRuntime, type RuntimeHost, type StagedMemberInvitation } from "./runtime.ts";
 import { isMemberInvitationLink, memberInvitationLink, type InviteRelationship, type MemberInviteEvidence, type MemberInviteRequest } from "../src/invitation.ts";
@@ -403,6 +403,7 @@ export interface ServiceOptions {
   venueProvider?: CompositeVenueProvider | null;
   venueProviderFetch?: typeof fetch;
   fallback?: ExternalFallbackOrchestrator;
+  onSupplyGap?: (signal: SupplyGapPocketSignal) => Promise<void> | void;
   log?: (line: string) => void;
 }
 
@@ -628,6 +629,7 @@ export class NetworkService implements RuntimeHost {
   private readonly calendarScheduling?: CalendarSchedulingBridge;
   readonly trajectoryWriter?: BufferedTrajectoryWriter;
   readonly fallback: ExternalFallbackOrchestrator;
+  private readonly recentSupplyGapSignals: SupplyGapPocketSignal[] = [];
   private signupAttributionTableExists?: boolean;
 
   constructor(o: ServiceOptions) {
@@ -683,6 +685,14 @@ export class NetworkService implements RuntimeHost {
       sql: this.sql,
       env: this.env,
       allowLiveNetwork: this.env.NETWORK_EXTERNAL_FALLBACK_LIVE === "1",
+      onSupplyGap: async (signal: SupplyGapPocketSignal) => {
+        this.recentSupplyGapSignals.push(signal);
+        if (this.recentSupplyGapSignals.length > 100) this.recentSupplyGapSignals.shift();
+        await recordSupplyGapSignalToMarketing(this.sql, signal).catch(err =>
+          this.log(`[supply-gap] failed to persist signal (${signal.city}/${signal.domain}): ${(err as Error).message}`),
+        );
+        if (o.onSupplyGap) await o.onSupplyGap(signal);
+      },
     });
     const profileReview = profileReviewFromEnv(this.env, () => this.clock.now());
     this.suggestionIdentity = o.profileSuggestionIdentity ?? profileReview.profileSuggestionIdentity;
@@ -2019,31 +2029,48 @@ export class NetworkService implements RuntimeHost {
       if (!webhookUrl) {
         this.log(`[attribution] marketing webhook skipped: invalid url`);
       } else {
+        const rawBody = JSON.stringify({
+          app: appId,
+          memberId: ctx.memberId,
+          dedupeKey: `net-signup:${appId}:${ctx.memberId}`,
+          isAdultVerified: true,
+          attribution: {
+            utmSource: clip(ctx.attribution.utmSource),
+            utmMedium: clip(ctx.attribution.utmMedium),
+            utmCampaign: clip(ctx.attribution.utmCampaign),
+            utmContent: clip(ctx.attribution.utmContent),
+            qrCode,
+            mcCode: clip(ctx.attribution.mcCode),
+            desireLane: clip(ctx.attribution.desireLane),
+            entrySurface,
+            landingPath: clip(ctx.attribution.landingPath, 256),
+          },
+          at: at.toISOString(),
+        });
+        const headers: Record<string, string> = { "content-type": "application/json" };
+        const signingSecret = (this.env.MARKETING_ATTRIBUTION_SECRET ?? this.env.MARKETING_WEBHOOK_SECRET)?.trim();
+        if (signingSecret) {
+          const sig = createHmac("sha256", signingSecret).update(rawBody, "utf8").digest("hex");
+          headers["x-network-attribution-signature"] = `sha256=${sig}`;
+        }
+        const bearerToken = this.env.MARKETING_ATTRIBUTION_TOKEN?.trim();
+        if (bearerToken) {
+          headers["authorization"] = `Bearer ${bearerToken}`;
+        }
         void fetch(webhookUrl, {
           method: "POST",
           redirect: "error",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({
-            app: appId,
-            memberId: ctx.memberId,
-            isAdultVerified: true,
-            attribution: {
-              utmSource: clip(ctx.attribution.utmSource),
-              utmMedium: clip(ctx.attribution.utmMedium),
-              utmCampaign: clip(ctx.attribution.utmCampaign),
-              utmContent: clip(ctx.attribution.utmContent),
-              qrCode,
-              mcCode: clip(ctx.attribution.mcCode),
-              desireLane: clip(ctx.attribution.desireLane),
-              entrySurface,
-              landingPath: clip(ctx.attribution.landingPath, 256),
-            },
-            at: at.toISOString(),
-          }),
+          headers,
+          body: rawBody,
           signal: AbortSignal.timeout(3_000),
         }).catch(e => this.log(`[attribution] marketing webhook skipped: ${(e as Error).message}`));
       }
     }
+  }
+
+  /** Recent k>=5 anonymized supply-gap pocket signals emitted by ExternalFallbackOrchestrator. */
+  getRecentSupplyGapSignals(): readonly SupplyGapPocketSignal[] {
+    return [...this.recentSupplyGapSignals];
   }
 
   /** A web join (POST /api/join): the member row, then the welcome through the normal send path. */

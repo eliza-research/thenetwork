@@ -1,13 +1,28 @@
 import { randomUUID } from "node:crypto";
-import { resolveDevLoopbackOrigin, type DevLoopbackEnv } from "../../core/src/dev-loopback.ts";
+import { devLoopbackOrigin, devLoopbackUrl, isSimulationLoopbackAllowed, type DevLoopbackEnv } from "../../core/src/dev-loopback.ts";
 import { NETWORK_LOGIN_PATH, networkTarget, parseNetworkDelegation, type NetworkLoginRealm, type NetworkLoginApp, type NetworkDelegation } from "../../core/src/svc/network-delegation.ts";
 import { svcSign } from "../../core/src/svc/svc-auth.ts";
 import { readCapped } from "./body.ts";
 
+function resolveCloudDelegationApiBase(raw: string | undefined, env: DevLoopbackEnv): string {
+  const exactOrigin = devLoopbackOrigin(raw, env);
+  if (exactOrigin) return exactOrigin;
+  if (isSimulationLoopbackAllowed(env)) {
+    const loopbackWithPath = devLoopbackUrl(raw, env);
+    if (loopbackWithPath) {
+      const parsed = new URL(loopbackWithPath);
+      if (parsed.pathname === "/" || parsed.pathname === "/cloud") {
+        return loopbackWithPath;
+      }
+    }
+  }
+  return "https://api.eliza.app";
+}
+
 export function productionCloudDelegation(o: { secret: string; now: () => number; realm?: NetworkLoginRealm; fetch?: typeof fetch; env?: DevLoopbackEnv; apiOrigin?: string }) {
   if (o.secret.length < 32) throw new Error("Cloud delegation requires the existing service authority");
   const env = o.env ?? process.env;
-  const apiOrigin = resolveDevLoopbackOrigin(o.apiOrigin ?? env.NETWORK_CLOUD_AUTH_API_ORIGIN ?? env.NETWORK_CLOUD_DELIVERY_ORIGIN, "https://api.eliza.app", env);
+  const apiOrigin = resolveCloudDelegationApiBase(o.apiOrigin ?? env.NETWORK_CLOUD_AUTH_API_ORIGIN ?? env.NETWORK_CLOUD_DELIVERY_ORIGIN, env);
   async function post(app: NetworkLoginApp, action: "exchange" | "validate", fields: Record<string, unknown>) {
     const target=networkTarget(app,o.realm??"canonical"),path=`${NETWORK_LOGIN_PATH}/${action}`,body=JSON.stringify({target,...fields});
     const response=await(o.fetch??fetch)(new Request(`${apiOrigin}${path}`,{method:"POST",body,redirect:"error",cache:"no-store",signal:AbortSignal.timeout(5000),

@@ -1,7 +1,7 @@
 #!/usr/bin/env -S node --import=tsx
 import { randomBytes } from "node:crypto";
 import { parseArgs } from "node:util";
-import { CITY_IDS, isCity, resolveDevLoopbackUrl, type City, type TrajectoryKind, type TrajectoryQuery, type TrajectoryStatus } from "@thenetwork/core";
+import { CITY_IDS, devLoopbackUrl, isCity, isLoopbackHostname, isSimulationLoopbackAllowed, resolveDevLoopbackUrl, type City, type TrajectoryKind, type TrajectoryQuery, type TrajectoryStatus } from "@thenetwork/core";
 import type { UnifiedChaosRule } from "@thenetwork/sim";
 import {
   exportAnalyticsPayload, normalizeSliceQuery, normalizeTimeSeriesGranularity, parseAnalyticsFilter, validateReadOnlyAnalyticsSql,
@@ -324,7 +324,39 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
     ...(cfAccessCertsUrl ? { certsUrl: cfAccessCertsUrl } : {}),
   }) : undefined;
   const development = opts.development ?? process.env.NODE_ENV !== "production";
-  const webRoutes = await buildWebRoutes(development);
+  const rawWebRoutes = await buildWebRoutes(development);
+  const resolvedTileTemplate = (() => {
+    if (!isSimulationLoopbackAllowed(cfAccessEnv)) return undefined;
+    const explicit = cfAccessEnv.OBSERVATORY_TILE_URL?.trim();
+    if (explicit) {
+      if (explicit.startsWith("/") && !explicit.startsWith("//") && !/[\r\n"'<>]/.test(explicit)) {
+        return explicit;
+      }
+      try {
+        const parsed = new URL(explicit.replace(/\{[zxy]\}/g, "0"));
+        if ((parsed.protocol === "http:" || parsed.protocol === "https:") && isLoopbackHostname(parsed.hostname) && !parsed.username && !parsed.password && !/[\r\n"'<>]/.test(explicit)) {
+          return explicit;
+        }
+      } catch {
+        return undefined;
+      }
+      return undefined;
+    }
+    const mockBase = devLoopbackUrl(cfAccessEnv.MOCK_SERVICES_URL ?? cfAccessEnv.MARKETING_MOCK_BASE_URL, cfAccessEnv);
+    return mockBase ? `${mockBase}/tiles/{z}/{x}/{y}.png` : undefined;
+  })();
+  const webRoutes: Record<string, () => Response | Promise<Response>> = { ...rawWebRoutes };
+  if (resolvedTileTemplate && rawWebRoutes["/"]) {
+    const baseIndex = rawWebRoutes["/"];
+    const escapedTile = resolvedTileTemplate.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
+    const metaTag = `<meta name="observatory-tile-url" content="${escapedTile}">`;
+    webRoutes["/"] = async () => {
+      const res = baseIndex();
+      const html = await res.text();
+      const patched = html.includes("</head>") ? html.replace("</head>", `  ${metaTag}\n</head>`) : `${metaTag}${html}`;
+      return new Response(patched, { status: res.status, headers: res.headers });
+    };
+  }
   const rolesUrl = opts.staffRolesUrl === false ? undefined : opts.staffRolesUrl ?? (trustCfAccess && (realOnly || mode === "real") ? opts.real?.url ?? process.env.NETWORK_DATABASE_URL ?? process.env.DATABASE_URL : undefined);
   const rolesSql = rolesUrl ? new SQL({ url: rolesUrl, max: 1, idleTimeout: 30, connection: { default_transaction_read_only: "on", application_name: "network-observatory-roles" } }) : undefined;
   const stored = rolesSql ? new PgStaffRoles(rolesSql, opts.staffRolesEveryMs) : undefined;

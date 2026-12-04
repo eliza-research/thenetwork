@@ -153,8 +153,8 @@ function workStylePaceDelta(c: CandidateProfile, j: JobProfile): number {
   let delta = 0;
   if (j.mode && c.modes.has(j.mode)) delta += 15;
   if (c.startWeeks !== undefined && j.urgency > 1) {
-    if (c.startWeeks <= 2) delta += 25;
-    else if (c.startWeeks >= 8) delta -= 25;
+    if (c.startWeeks <= 2) delta += j.urgency >= 3 ? 80 : 40;
+    else if (c.startWeeks >= 8) delta -= j.urgency >= 3 ? 60 : 35;
   }
   return delta;
 }

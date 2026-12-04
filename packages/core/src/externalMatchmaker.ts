@@ -1668,3 +1668,184 @@ export function buildQualityGatedNetworkInviteScript(
   }
   return { ok: true, text };
 }
+
+// ---------------------------------------------------------------------------
+// Pre-Outreach Prospect Priority Score (PPS) — 6-Dimension External Scorer
+// ---------------------------------------------------------------------------
+
+const PRE_CONTACT_MINOR_CUE_RE =
+  /\b(high\s+school|hs\s*'\d{2}|class\s+of\s+20(?:2[7-9]|3\d)|(?:1[3-7])\s*(?:yo|y\/o|yrs?\s*old)|prom|ap\s+(?:calc|bio|chem|lit|ush)|teenager|under\s*18)\b/i;
+
+const PRE_CONTACT_SPAM_SCAM_RE =
+  /\b(onlyfans|linktr\.ee|t\.me\/|telegram\s*@|whatsapp\s*me|crypto\s*(?:signals?|fx|trading)|guaranteed\s*returns|dm\s*for\s*collab|mlm|forex\s*mentor|sugar\s*(?:daddy|baby)|cashapp\s*flip)\b/i;
+
+export interface ExternalProspectScoringInput {
+  readonly app?: "slop" | "friends" | "ntwrk" | "peon" | "dating" | "friendship" | "business";
+  readonly statedAge?: number | null;
+  readonly bioText?: string;
+  readonly accountAgeDays?: number;
+  readonly suppressed?: boolean;
+  readonly supplyGap?: {
+    readonly unmetRequests: number;
+    readonly activeSupply: number;
+    readonly medianWaitWeeks?: number;
+  };
+  readonly openMemberFitScores?: readonly number[];
+  readonly fitFloor?: number;
+  readonly estimatedFitProb?: number;
+  readonly responsiveness?: {
+    readonly daysSinceActive?: number;
+    readonly isInboundOrWarm?: boolean;
+    readonly hookSpecificityCount?: number;
+    readonly channelReplyPrior?: number;
+  };
+  readonly networkLift?: {
+    readonly vipPrestigeScore?: number;
+    readonly unlockedOpenIntentCount?: number;
+    readonly isCommunityHost?: boolean;
+  };
+  readonly channelBudget?: {
+    readonly copyReportRisk?: number;
+    readonly touchesUsedToday?: number;
+    readonly dailyCap?: number;
+    readonly rollingNegRate20?: number;
+    readonly degradeThreshold?: number;
+    readonly personaDegraded?: boolean;
+    readonly riskLambda?: number;
+  };
+  readonly admissionThreshold?: number;
+}
+
+export interface ExternalProspectScoreResult {
+  readonly eligible: boolean;
+  readonly admitted: boolean;
+  readonly pps: number;
+  readonly blockReasons: readonly string[];
+  readonly components: {
+    readonly safetyPass: boolean;
+    readonly supplyGapUrgency: number;
+    readonly fitProbability: number;
+    readonly responsiveness: number;
+    readonly networkLift: number;
+    readonly banRisk: number;
+  };
+}
+
+const clampRange = (x: number, lo: number, hi: number): number =>
+  Math.max(lo, Math.min(hi, Number.isFinite(x) ? x : lo));
+
+/**
+ * Deterministic 6-dimension Pre-Outreach Prospect Priority Score (PPS).
+ * Runs fail-closed minor/scam/bot/suppression pre-screening before spending scarce daily channel quota.
+ */
+export function scoreExternalProspect(input: ExternalProspectScoringInput): ExternalProspectScoreResult {
+  const blockReasons: string[] = [];
+  if (input.app === "peon" || input.app === "business") {
+    blockReasons.push("app_isolation_blocked");
+  }
+  if (input.suppressed === true) {
+    blockReasons.push("suppressed_tombstone");
+  }
+  if (input.statedAge !== undefined && input.statedAge !== null && input.statedAge < 18) {
+    blockReasons.push("underage_stated");
+  }
+  const bio = input.bioText?.trim() ?? "";
+  if (bio.length > 0) {
+    if (PRE_CONTACT_MINOR_CUE_RE.test(bio)) blockReasons.push("minor_cue_detected");
+    if (PRE_CONTACT_SPAM_SCAM_RE.test(bio)) blockReasons.push("spam_or_scam_bio");
+  }
+  const isInboundOrWarm = input.responsiveness?.isInboundOrWarm === true;
+  if (input.accountAgeDays !== undefined && input.accountAgeDays < 14 && !isInboundOrWarm) {
+    blockReasons.push("new_bot_account");
+  }
+
+  // 1. Supply-Gap Urgency in [0.2, 2.0]
+  const unmet = Math.max(0, input.supplyGap?.unmetRequests ?? 0);
+  const supply = Math.max(1, input.supplyGap?.activeSupply ?? 10);
+  const waitWeeks = Math.max(0, input.supplyGap?.medianWaitWeeks ?? 0);
+  const supplyGapUrgency = input.supplyGap
+    ? clampRange(0.5 + 0.8 * (unmet / supply) + 0.15 * Math.min(4, waitWeeks), 0.2, 2.0)
+    : 1.0;
+
+  // 2. Fit Probability against open internal requests in [0, 1]
+  let fitProbability: number;
+  if (input.openMemberFitScores !== undefined) {
+    const floor = input.fitFloor ?? 350;
+    const top5 = [...input.openMemberFitScores].filter(Number.isFinite).sort((a, b) => b - a).slice(0, 5);
+    if (top5.length === 0) {
+      fitProbability = 0;
+    } else {
+      let missProd = 1;
+      for (const s of top5) {
+        const p = 1 / (1 + Math.exp(-(s - floor) / 120));
+        missProd *= 1 - p;
+      }
+      fitProbability = clampRange(1 - missProd, 0, 1);
+    }
+  } else {
+    fitProbability = clampRange(input.estimatedFitProb ?? 0.5, 0, 1);
+  }
+
+  // 3. Responsiveness & Reciprocity Signals in [0.1, 1.0]
+  const daysSinceActive = Math.max(0, input.responsiveness?.daysSinceActive ?? 3);
+  const recencyDecay = Math.exp(-daysSinceActive / 14);
+  const reciprocityBase = isInboundOrWarm ? 1.0 : 0.45;
+  const hookLift = (input.responsiveness?.hookSpecificityCount ?? 0) >= 2 ? 0.15 : 0;
+  const channelPrior = clampRange(input.responsiveness?.channelReplyPrior ?? 0.5, 0.05, 1.0);
+  const responsiveness = clampRange((recencyDecay * reciprocityBase + hookLift) * (0.5 + 0.5 * channelPrior), 0.1, 1.0);
+
+  // 4. Status / Network-Lift Value in [0, 1]
+  const vipNorm = clampRange((input.networkLift?.vipPrestigeScore ?? 0) / 100, 0, 1);
+  const bridgeNorm = clampRange((input.networkLift?.unlockedOpenIntentCount ?? 0) / 5, 0, 1);
+  const hostLift = input.networkLift?.isCommunityHost ? 0.15 : 0;
+  const networkLift = clampRange(0.45 * vipNorm + 0.55 * bridgeNorm + hostLift, 0, 1);
+
+  // 5. Platform Fatigue / Ban-Risk Budget >= 0
+  const cb = input.channelBudget;
+  const copyRisk = clampRange((cb?.copyReportRisk ?? 0) / 100, 0, 1);
+  const capFrac = cb?.dailyCap && cb.dailyCap > 0
+    ? Math.max(0, (cb.touchesUsedToday ?? 0) / cb.dailyCap)
+    : 0;
+  const negHeadroom = cb?.rollingNegRate20 !== undefined && cb.degradeThreshold && cb.degradeThreshold > 0
+    ? Math.max(0, cb.rollingNegRate20 / cb.degradeThreshold - 0.5)
+    : 0;
+  const degradedPenalty = cb?.personaDegraded ? 2.0 : 0;
+  const banRisk = Number((copyRisk + 1.5 * capFrac * capFrac + 3.0 * negHeadroom + degradedPenalty).toFixed(4));
+  const riskLambda = Math.max(0, cb?.riskLambda ?? 0.5);
+
+  const safetyPass = blockReasons.length === 0;
+  if (!safetyPass || fitProbability <= 0) {
+    return {
+      eligible: safetyPass && fitProbability > 0,
+      admitted: false,
+      pps: 0,
+      blockReasons,
+      components: {
+        safetyPass,
+        supplyGapUrgency: Number(supplyGapUrgency.toFixed(4)),
+        fitProbability: Number(fitProbability.toFixed(4)),
+        responsiveness: Number(responsiveness.toFixed(4)),
+        networkLift: Number(networkLift.toFixed(4)),
+        banRisk,
+      },
+    };
+  }
+
+  const rawPps = (supplyGapUrgency * fitProbability * responsiveness * (1 + 0.35 * networkLift)) / (1 + riskLambda * banRisk);
+  const pps = Number(rawPps.toFixed(4));
+  const threshold = input.admissionThreshold ?? 0.15;
+  return {
+    eligible: true,
+    admitted: pps >= threshold,
+    pps,
+    blockReasons,
+    components: {
+      safetyPass: true,
+      supplyGapUrgency: Number(supplyGapUrgency.toFixed(4)),
+      fitProbability: Number(fitProbability.toFixed(4)),
+      responsiveness: Number(responsiveness.toFixed(4)),
+      networkLift: Number(networkLift.toFixed(4)),
+      banRisk,
+    },
+  };
+}

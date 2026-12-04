@@ -136,7 +136,11 @@ export class MeetupEventsProvider implements ExternalRecProvider {
   };
 
   isConfigured(env: Record<string, string | undefined>): boolean {
-    return Boolean(env.MEETUP_OAUTH_ACCESS_TOKEN?.trim());
+    return Boolean(
+      env.MEETUP_OAUTH_ACCESS_TOKEN?.trim() ||
+      devLoopbackUrl(env.MEETUP_GRAPHQL_URL, env) ||
+      resolveLoopbackMockBase(env),
+    );
   }
 
   async fetchCandidates(
@@ -147,7 +151,9 @@ export class MeetupEventsProvider implements ExternalRecProvider {
       return { ok: true, provider: this.id, candidates: [], status: 200 };
     }
     const token = ctx.env.MEETUP_OAUTH_ACCESS_TOKEN?.trim();
-    if (!token && !ctx.fetchImpl) {
+    const mockBase = resolveLoopbackMockBase(ctx.env);
+    const hasLoopbackOverride = Boolean(devLoopbackUrl(ctx.env.MEETUP_GRAPHQL_URL, ctx.env) || mockBase);
+    if (!token && !ctx.fetchImpl && !hasLoopbackOverride) {
       return { ok: false, provider: this.id, candidates: [], status: 0, errorReason: "missing_meetup_token" };
     }
     const spec = getCity(query.city);
@@ -158,7 +164,6 @@ export class MeetupEventsProvider implements ExternalRecProvider {
       ...tagWords,
     ].filter(Boolean).join(" ");
 
-    const mockBase = resolveLoopbackMockBase(ctx.env);
     const defaultEndpoint = mockBase ? `${mockBase}/events/meetup/gql-ext` : MEETUP_GRAPHQL_ENDPOINT;
     const endpoint = resolveDevLoopbackUrl(ctx.env.MEETUP_GRAPHQL_URL, defaultEndpoint, ctx.env);
     const fetchFn = ctx.fetchImpl ?? fetch;

@@ -19,6 +19,7 @@ import {
   isDeployedEnvironment,
   isLoopbackHttpUrl,
   MarketingComplianceRuntime,
+  resolveMockBaseUrl,
 } from "../compliance-runtime.ts";
 import { detectUnderageText, marketingLeakAllowlist } from "../constants.ts";
 import { checkContactEmailFence, type NetworkCoreBridge } from "../network-bridge.ts";
@@ -378,7 +379,12 @@ function resolveGmailOrigin(
   explicitBaseUrl: string | undefined,
   env: Record<string, string | undefined>,
 ): string {
-  const candidate = explicitBaseUrl?.trim() || env["MARKETING_GMAIL_BASE_URL"]?.trim() || env["MARKETING_GMAIL_ORIGIN"]?.trim();
+  const mockBase = resolveMockBaseUrl(env);
+  const candidate =
+    explicitBaseUrl?.trim() ||
+    env["MARKETING_GMAIL_BASE_URL"]?.trim() ||
+    env["MARKETING_GMAIL_ORIGIN"]?.trim() ||
+    (mockBase ? `${mockBase}/gmail` : "");
   if (!candidate) return DEFAULT_GMAIL_ORIGIN;
   const cleaned = candidate.replace(/\/+$/, "");
   if (cleaned === DEFAULT_GMAIL_ORIGIN) return cleaned;

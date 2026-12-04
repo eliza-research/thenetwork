@@ -123,13 +123,57 @@ function buildCityOpenDataRows(
   });
 }
 
+const MUNICIPAL_CITY_EVENTS: Record<string, Array<{ id: string; title: string; venue: string; description: string; categories: string; link: string }>> = {
+  nyc: [
+    { id: "nyc-muni-1", title: "Prospect Park Saturday Community Run & Walk", venue: "Prospect Park Grand Army Plaza", description: "Free all-ages community morning run and coffee walk.", categories: "Fitness, Parks, Free", link: "https://www.nycgovparks.org/events/prospect-park-run" },
+    { id: "nyc-muni-2", title: "Bryant Park Reading Room Book Swap", venue: "Bryant Park Reading Room", description: "Public outdoor book exchange and reading circle.", categories: "Books, Community, Free", link: "https://www.nycgovparks.org/events/bryant-park-books" },
+  ],
+  sf: [
+    { id: "sf-muni-1", title: "Golden Gate Park Botanical Stroll", venue: "Golden Gate Park Conservatory", description: "Guided weekend neighborhood walk through the gardens.", categories: "Outdoors, Community, Free", link: "https://data.sfgov.org/events/ggp-stroll" },
+  ],
+  la: [
+    { id: "la-muni-1", title: "Griffith Park Sunset Trail Meetup", venue: "Griffith Observatory Lawn", description: "All-ages community sunset walk with local trail volunteers.", categories: "Hiking, Outdoors, Free", link: "https://data.lacity.org/events/griffith-sunset" },
+  ],
+  chicago: [
+    { id: "chi-muni-1", title: "Millennium Park Acoustic Lawn Concert", venue: "Jay Pritzker Pavilion", description: "Free civic summer evening lawn concert.", categories: "Music, Arts, Free", link: "https://data.cityofchicago.org/events/millennium-lawn" },
+  ],
+  austin: [
+    { id: "atx-muni-1", title: "Zilker Park Zilker Hillside Community Picnic", venue: "Zilker Metropolitan Park", description: "Public all-ages neighborhood picnic and acoustic jam.", categories: "Parks, Community, Free", link: "https://data.austintexas.gov/events/zilker-picnic" },
+  ],
+  miami: [
+    { id: "mia-muni-1", title: "Bayfront Park Morning Yoga & Walk", venue: "Bayfront Park Lawn", description: "Free public waterfront stretch and community walk.", categories: "Wellness, Parks, Free", link: "https://www.miamidade.gov/events/bayfront-morning" },
+  ],
+};
+
+function buildMunicipalEventRows(city: string, limit: number, nowMs: number): Array<Record<string, unknown>> {
+  const normalized = city.toLowerCase();
+  const base = MUNICIPAL_CITY_EVENTS[normalized] ?? MUNICIPAL_CITY_EVENTS.nyc!;
+  return base.slice(0, limit).map((ev, idx) => {
+    const startMs = nowMs + (idx + 2) * 86_400_000;
+    const endMs = startMs + 7_200_000;
+    return {
+      guid: ev.id,
+      event_id: ev.id,
+      title: ev.title,
+      description: ev.description,
+      location: ev.venue,
+      categories: ev.categories,
+      starttime: new Date(startMs).toISOString(),
+      endtime: new Date(endMs).toISOString(),
+      link: ev.link,
+    };
+  });
+}
+
 export async function handleDiscoveryRequest(
   ctx: ServiceContext,
   req: Request,
   url: URL,
 ): Promise<ServiceResult | null> {
   const path = url.pathname.replace(/\/+$/, "") || "/";
-  if (!path.startsWith("/discovery/")) return null;
+  const isMunicipal = /^\/municipal\/([^/]+)\.json$/.test(path);
+  const isPublicEvents = path.startsWith("/public-events/");
+  if (!path.startsWith("/discovery/") && !isMunicipal && !isPublicEvents) return null;
 
   const nowMs = ctx.registry.clock.now();
   const rl = ctx.chaos.checkRateLimit(
@@ -314,6 +358,13 @@ export async function handleDiscoveryRequest(
     return { service: "discovery", response: jsonResponse({ kind: "Listing", data: { children } }, 200, rateHeaders), rateLimit: rateMeta };
   }
 
+  const muniMatch = /^\/municipal\/([^/]+)\.json$/.exec(path);
+  if (muniMatch) {
+    const city = decodeURIComponent(muniMatch[1]!).toLowerCase();
+    const rows = buildMunicipalEventRows(city, limit, nowMs);
+    return { service: "discovery", response: jsonResponse(rows, 200, rateHeaders), rateLimit: rateMeta };
+  }
+
   const openDataMatch = /^\/discovery\/opendata\/([^/]+)$/.exec(path);
   if (openDataMatch || path === "/discovery/nyc_open_data") {
     const city = (openDataMatch?.[1] ?? url.searchParams.get("city") ?? "nyc").toLowerCase();
@@ -321,7 +372,12 @@ export async function handleDiscoveryRequest(
     return { service: "discovery", response: jsonResponse(rows, 200, rateHeaders), rateLimit: rateMeta };
   }
 
-  if (path === "/discovery/nyc-parks" || path === "/discovery/nyc_parks") {
+  if (
+    path === "/discovery/nyc-parks" ||
+    path === "/discovery/nyc_parks" ||
+    path === "/public-events/nyc-parks.json" ||
+    path === "/public-events/resource/w3wp-dpdi.json"
+  ) {
     const l2 = getLayer2State(ctx.state);
     const parks = [...l2.events.values()]
       .filter((e) => e.site === "parks" && e.city === "nyc")

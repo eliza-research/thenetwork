@@ -15,7 +15,7 @@
 // The dump holds member data (phone numbers, messages). The bucket must be private, its token scoped to
 // it alone, and a lifecycle rule deletes objects after 35 days (docs/deploy.md 8.1). Logs never hold a URL.
 // Without the encryption key nobody can read an uploaded dump: keep a copy of the key outside Railway.
-import { resolvePublicHttpsUrl, type DevLoopbackEnv } from "../../packages/core/src/dev-loopback.ts";
+import { devLoopbackUrl, isSimulationLoopbackAllowed, resolvePublicHttpsUrl, type DevLoopbackEnv } from "../../packages/core/src/dev-loopback.ts";
 import { fileAt, writePath } from "../../packages/core/src/runtime/files.ts";
 import { randomUUID } from "node:crypto";
 import { mkdtemp, mkdir, rm, stat } from "node:fs/promises";
@@ -24,8 +24,16 @@ import { join } from "node:path";
 import { SQL } from "../../packages/core/src/runtime/postgres.ts";
 import { ADDITIONAL_COUNT_SCHEMAS, assertBucketPrivate, backupBucketFromEnv, backupKeyFromEnv, encryptFile, manifestCountSummary, pgBin, redactUrls, rowCounts, run, type BackupKey, type Manifest } from "./lib.ts";
 
-/** Validated public HTTPS heartbeat URL (rejects credentials, loopback, private/metadata IPs; allows HTTPS loopback only in PLATFORM_ENV=dev). */
+/**
+ * Validated public HTTPS heartbeat URL (rejects credentials, loopback, private/metadata IPs;
+ * allows HTTPS loopback in PLATFORM_ENV=dev and HTTP loopback strictly when SIMULATION_MODE=1
+ * in a non-deployed environment).
+ */
 export function resolveBackupHeartbeatUrl(raw: string | undefined, env: DevLoopbackEnv = process.env): string | undefined {
+  if (env.SIMULATION_MODE?.trim() === "1" && isSimulationLoopbackAllowed(env)) {
+    const simLoopback = devLoopbackUrl(raw, env);
+    if (simLoopback) return simLoopback;
+  }
   const resolved = resolvePublicHttpsUrl(raw, { allowDevLoopback: true, env });
   return resolved?.startsWith("https://") ? resolved : undefined;
 }

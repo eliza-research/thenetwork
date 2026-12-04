@@ -48,7 +48,19 @@ export interface SlopProfile {
   transOpenness?: "open" | "not_open" | "only" | "declined";
   shownTo: Gender[];
   ageRange?: [number, number]; scope?: Scope; maxMiles?: number; goal?: Goal;
-  values: { smoking?: string; drinking?: string; hasKids?: string; wantsKids?: string; religion?: string; religionImportance?: number; politics?: string };
+  values: {
+    smoking?: string;
+    drinking?: string;
+    hasKids?: string;
+    wantsKids?: string;
+    kidsTimeline?: string;
+    religion?: string;
+    religionImportance?: number;
+    politics?: string;
+    relationshipStyle?: string;
+    cannabis?: string;
+    pets?: readonly string[];
+  };
   dealbreakers: string[];
   redLines?: SlopProfileRedLines;
   interests: string[]; shareableInterests: string[]; activities: string[]; free: Slot[];
@@ -257,8 +269,22 @@ function buildProfiles(input: EngineInput, C: (id: MemberId) => MemberId): Map<M
       scope, maxMiles: mm !== undefined ? Number(mm) : undefined,
       goal: oneDomain("goal:") as Goal | undefined,
       values: {
-        smoking: oneDomain("smoking:"), drinking: drinkingVal, hasKids: oneDomain("has_kids:"), wantsKids: oneDomain("wants_kids:"),
-        religion: oneDomain("religion:"), religionImportance: ri !== undefined ? Number(ri) : undefined, politics: oneDomain("politics:"),
+        smoking: oneDomain("smoking:"),
+        drinking: drinkingVal,
+        hasKids: oneDomain("has_kids:"),
+        wantsKids: oneDomain("wants_kids:"),
+        kidsTimeline: oneDomain("kids_timeline:"),
+        religion: oneDomain("religion:"),
+        religionImportance: ri !== undefined ? Number(ri) : undefined,
+        politics: oneDomain("politics:"),
+        relationshipStyle: oneDomain("relationship_style:") ?? oneDomain("monogamy:"),
+        cannabis: oneDomain("cannabis:") ?? oneDomain("420:") ?? oneDomain("drugs:"),
+        pets: [...new Set([
+          ...hasDomain("pets:"),
+          ...hasDomain("pet:"),
+          ...(cleanTags.some(t => /(?:^|:)has_cats?$/i.test(t)) ? ["cat"] : []),
+          ...(cleanTags.some(t => /(?:^|:)has_dogs?$/i.test(t)) ? ["dog"] : []),
+        ])].sort(),
       },
       dealbreakers,
       redLines: { strictSober, nonDrinker, lowWalking, lowNoise, daytimeOnly },

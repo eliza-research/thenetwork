@@ -8,6 +8,7 @@ import {
   exchangeCommandAllowed,
   exchangeContactRequiresReview,
   exchangeGenderPrefAllowed,
+  exchangeHousingPricePlausible,
   exchangeListingAllowedForTier,
   exchangeMaxRenewals,
   exchangePriceAllowed,
@@ -43,6 +44,7 @@ export {
   exchangeCommandAllowed,
   exchangeContactRequiresReview,
   exchangeGenderPrefAllowed,
+  exchangeHousingPricePlausible,
   exchangeListingAllowedForTier,
   exchangeMaxRenewals,
   exchangePriceAllowed,
@@ -197,6 +199,7 @@ export type ExchangeParseResult =
         | "fha_violation"
         | "contraband"
         | "price_invalid"
+        | "price_outlier_scam"
         | "gender_pref_not_allowed"
         | "sub_category_refused";
       readonly message: string;
@@ -492,6 +495,19 @@ export function parseExchangeCommand(text: string, ctx: ExchangeParseContext): E
   }
 
   const { city, neighborhood } = inferCityAndNeighborhood(raw, ctx.defaultCity);
+  if (!exchangeHousingPricePlausible({ category, subCategory, mode, city, priceCents })) {
+    return {
+      kind: "refused",
+      reason: "price_outlier_scam",
+      message: "That housing price looks unusually low for this city and cannot be posted automatically. Please verify the monthly price or reach out to support.",
+      safetyEvent: {
+        eventType: "safety:exchange_contraband",
+        violations: ["housing_price_below_city_floor"],
+        category,
+        subCategory,
+      },
+    };
+  }
   const tagLane = category === "housing" ? "Housing" : "Exchange";
   const extracted = extractTagsDeterministic(raw, {
     lane: tagLane,

@@ -650,12 +650,25 @@ export function planFriendshipWeek(w: World, inp: FriendshipWeekInput, pol: Frie
    * at the table, alternates too, reaches the Friend circle pair floor, so any yes-sayers who fill
    * the seats form a circle.
    */
+  const energyScoreOf = (id: MemberId): number => {
+    const e = info.get(id)?.energy;
+    return e === "low" ? 0.25 : e === "high" ? 0.85 : 0.55;
+  };
+  const energyBalanceBonus = (members: readonly MemberId[], candidate: MemberId): number => {
+    const xs = [...members.map(energyScoreOf), energyScoreOf(candidate)];
+    const mean = xs.reduce((s, v) => s + v, 0) / xs.length;
+    const sd = Math.sqrt(xs.reduce((s, v) => s + (v - mean) ** 2, 0) / xs.length);
+    const hasHost = xs.some(v => v >= 0.75);
+    return Math.round(12 * Math.min(1, sd / 0.22) - 16 * Math.max(0, Math.abs(mean - 0.55) - 0.15) + (hasHost ? 6 : 0));
+  };
   const growTable = (order: readonly MemberId[], seed: MemberId, invite: number, admits: (members: readonly MemberId[], id: MemberId) => boolean): { members: MemberId[]; total: number; pairs: number } => {
     const members = [seed];
     const lowest = new Map<MemberId, number>(), total = new Map<MemberId, number>(), warm = new Map<MemberId, boolean>();
     const before = (x: MemberId, y: MemberId) => {
       if (warm.get(x) !== warm.get(y)) return warm.get(x)!;
-      if (lowest.get(x) !== lowest.get(y)) return lowest.get(x)! > lowest.get(y)!;
+      const sx = lowest.get(x)! + energyBalanceBonus(members, x);
+      const sy = lowest.get(y)! + energyBalanceBonus(members, y);
+      if (sx !== sy) return sx > sy;
       return total.get(x)! > total.get(y)!;
     };
     let counted = 0;

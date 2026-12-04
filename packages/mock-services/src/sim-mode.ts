@@ -1,0 +1,134 @@
+/**
+ * Unified Zero-Egress Simulation Mode Bootstrap (`bootSimulationMode`).
+ *
+ * Boots a single loopback `MockServicesServer` (plus dedicated root-mounted loopback
+ * HTTP origins for `@aws-sdk/client-s3` R2 and exact-origin Eliza Cloud), registers
+ * isolated SigV4 buckets, constructs the full environment dictionary via
+ * `buildMockServicesEnv`, and installs strict `installTwinFetch({ strict: true })`
+ * so any unmapped external egress immediately fails closed with `TwinExternalLeakError`.
+ */
+import { serveHttp, type HttpServer } from "../../core/src/runtime/http.ts";
+import { startMockServices, type MockServicesOptions, type MockServicesServer } from "./index.ts";
+import { handleCloudAuthRequest } from "./services/cloud-auth.ts";
+import { handleS3Request, registerS3Bucket } from "./services/s3.ts";
+import { buildMockServicesEnv, DEFAULT_SIM_R2_BUCKETS } from "./twin-env.ts";
+import { installTwinFetch, type TwinFetchRewriteRule } from "./twin-fetch.ts";
+
+export interface SimulationModeOptions extends MockServicesOptions {
+  /** Install strict `createTwinFetch({ strict: true })` on `globalThis.fetch` (default: true). */
+  installGlobalFetch?: boolean;
+  /** Also apply `env` into `process.env` and restore on `stop()` (default: false). */
+  applyProcessEnv?: boolean;
+  /** Start dedicated root-mounted loopback servers for R2 and Eliza Cloud (default: true). */
+  rootListeners?: boolean;
+  /** Optional extra rewrite rules passed to `installTwinFetch`. */
+  extraRules?: readonly TwinFetchRewriteRule[];
+}
+
+export interface SimulationModeRuntime {
+  readonly mock: MockServicesServer;
+  readonly r2Endpoint: string;
+  readonly cloudOrigin: string;
+  readonly env: Record<string, string>;
+  readonly restoreFetch: () => void;
+  stop: (force?: boolean) => Promise<void>;
+}
+
+export async function bootSimulationMode(opts: SimulationModeOptions = {}): Promise<SimulationModeRuntime> {
+  const mock = await startMockServices(opts);
+  const state = mock.registry.session("default");
+  registerS3Bucket(state, DEFAULT_SIM_R2_BUCKETS.photos);
+  registerS3Bucket(state, DEFAULT_SIM_R2_BUCKETS.backups);
+  registerS3Bucket(state, DEFAULT_SIM_R2_BUCKETS.trajectories);
+
+  let r2Server: HttpServer | undefined;
+  let cloudServer: HttpServer | undefined;
+
+  try {
+    if (opts.rootListeners !== false) {
+      const makeCtx = (req: Request) => {
+        const sessionId =
+          req.headers.get("x-vibestack-namespace")?.trim() ||
+          req.headers.get("x-mock-session")?.trim() ||
+          "default";
+        return {
+          registry: mock.registry,
+          chaos: mock.chaos,
+          webhooks: mock.webhooks,
+          state: mock.registry.session(sessionId),
+          baseUrl: mock.url,
+        };
+      };
+      r2Server = await serveHttp({
+        hostname: opts.hostname ?? "127.0.0.1",
+        port: 0,
+        fetch: async (req) => {
+          const url = new URL(req.url);
+          const result = await handleS3Request(makeCtx(req), req, url, { rootMounted: true });
+          return result?.response ?? new Response("Not Found", { status: 404 });
+        },
+      });
+      cloudServer = await serveHttp({
+        hostname: opts.hostname ?? "127.0.0.1",
+        port: 0,
+        fetch: async (req) => {
+          const url = new URL(req.url);
+          const result = await handleCloudAuthRequest(makeCtx(req), req, url, { rootMounted: true });
+          return result?.response ?? new Response("Not Found", { status: 404 });
+        },
+      });
+    }
+
+    const r2Endpoint = r2Server ? r2Server.url.toString().replace(/\/$/, "") : `${mock.url}/s3`;
+    const cloudOrigin = cloudServer ? cloudServer.url.toString().replace(/\/$/, "") : `${mock.url}/cloud`;
+    const env = buildMockServicesEnv({
+      baseUrl: mock.url,
+      r2Endpoint,
+      cloudOrigin,
+    });
+
+    const prevEnv: Array<[string, string | undefined]> = [];
+    if (opts.applyProcessEnv) {
+      for (const [k, v] of Object.entries(env)) {
+        prevEnv.push([k, process.env[k]]);
+        process.env[k] = v;
+      }
+    }
+
+    const installed =
+      opts.installGlobalFetch !== false
+        ? installTwinFetch({
+            mockBaseUrl: mock.url,
+            strict: true,
+            env,
+            extraRules: opts.extraRules,
+          })
+        : { restore: () => {} };
+
+    let stopped = false;
+    return {
+      mock,
+      r2Endpoint,
+      cloudOrigin,
+      env,
+      restoreFetch: installed.restore,
+      stop: async (force = false) => {
+        if (stopped) return;
+        stopped = true;
+        installed.restore();
+        for (const [k, prev] of prevEnv) {
+          if (prev === undefined) delete process.env[k];
+          else process.env[k] = prev;
+        }
+        await Promise.all([
+          r2Server?.stop(force),
+          cloudServer?.stop(force),
+          mock.stop(force),
+        ]);
+      },
+    };
+  } catch (err) {
+    await Promise.all([r2Server?.stop(true), cloudServer?.stop(true), mock.stop(true)]);
+    throw err;
+  }
+}

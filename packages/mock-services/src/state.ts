@@ -41,7 +41,9 @@ export type MockServiceName =
   | "dating"
   | "events"
   | "exchange"
-  | "web";
+  | "web"
+  | "tiles"
+  | "webhooks_sink";
 
 export type SocialPlatform = "x" | "instagram" | "tiktok" | "reddit" | "linkedin" | "discord";
 

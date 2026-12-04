@@ -76,9 +76,93 @@ export function jobTypeOk(c: CandidateProfile, j: JobProfile): boolean {
   return c.jobTypes.has(j.jobType);
 }
 
+const TZ_UTC_OFFSET_HOURS: Readonly<Record<string, number>> = {
+  utc: 0, gmt: 0,
+  "america/new_york": -5, est: -5, edt: -4, et: -5, us_east: -5,
+  "america/chicago": -6, cst: -6, cdt: -5, ct: -6, us_central: -6,
+  "america/denver": -7, mst: -7, mdt: -6, mt: -7, us_mountain: -7,
+  "america/los_angeles": -8, pst: -8, pdt: -7, pt: -8, us_west: -8,
+  "america/phoenix": -7, "america/anchorage": -9, "pacific/honolulu": -10,
+  "america/toronto": -5, "america/vancouver": -8, "america/mexico_city": -6,
+  "america/sao_paulo": -3,
+  "europe/london": 0, bst: 1,
+  "europe/paris": 1, "europe/berlin": 1, cet: 1, cest: 2,
+  "asia/dubai": 4, "asia/kolkata": 5.5, ist: 5.5,
+  "asia/singapore": 8, "asia/tokyo": 9, jst: 9, "australia/sydney": 10,
+};
+
+function timezoneOffsetHours(tz: string): number | undefined {
+  const norm = tz.trim().toLowerCase();
+  if (Object.hasOwn(TZ_UTC_OFFSET_HOURS, norm)) return TZ_UTC_OFFSET_HOURS[norm];
+  const m = /^(?:utc|gmt)\s*([+-])\s*(\d{1,2})(?::?(\d{2}))?$/i.exec(norm);
+  if (!m) return undefined;
+  const sign = m[1] === "-" ? -1 : 1;
+  const hours = Number(m[2]);
+  const mins = m[3] ? Number(m[3]) : 0;
+  if (!Number.isFinite(hours) || hours > 14 || mins >= 60) return undefined;
+  return sign * (hours + mins / 60);
+}
+
+/** Remote timezone overlap: exact match, UTC, or within <= 2 hours UTC offset difference. */
 export function timezoneOk(c: CandidateProfile, j: JobProfile): boolean {
   if (j.mode !== "remote" || !j.timezone || c.timezones.size === 0) return true;
-  return c.timezones.has(j.timezone) || c.timezones.has("UTC") || j.timezone === "UTC";
+  if (c.timezones.has(j.timezone) || c.timezones.has("UTC") || j.timezone === "UTC") return true;
+  const jobOffset = timezoneOffsetHours(j.timezone);
+  if (jobOffset === undefined) return false;
+  for (const candTz of c.timezones) {
+    const candOffset = timezoneOffsetHours(candTz);
+    if (candOffset !== undefined && Math.abs(candOffset - jobOffset) <= 2) return true;
+  }
+  return false;
+}
+
+function excludedCompaniesFor(w: World, id: MemberId): Set<string> {
+  const out = new Set<string>();
+  const cand = candidateOf(w, id);
+  if (cand) for (const ex of cand.excluded) out.add(ex.trim().toLowerCase());
+  const canon = w.canonical(id);
+  for (const f of w.input.facets) {
+    if (f.validTo !== undefined && f.validTo < w.now) continue;
+    if (f.validFrom !== undefined && f.validFrom > w.now) continue;
+    if (w.canonical(f.memberId) !== canon) continue;
+    if (f.kind !== "boundary") continue;
+    for (const t of f.tags) {
+      const m = /^(?:peon|business):exclude:(.+)$/i.exec(t);
+      if (m?.[1]) out.add(m[1].trim().toLowerCase());
+    }
+  }
+  return out;
+}
+
+function companySlugsFor(w: World, id: MemberId): Set<string> {
+  const out = new Set<string>();
+  const job = jobOf(w, id);
+  if (job?.company) out.add(job.company.trim().toLowerCase());
+  const canon = w.canonical(id);
+  for (const f of w.input.facets) {
+    if (f.validTo !== undefined && f.validTo < w.now) continue;
+    if (f.validFrom !== undefined && f.validFrom > w.now) continue;
+    if (w.canonical(f.memberId) !== canon) continue;
+    for (const t of f.tags) {
+      const m = /^(?:peon|business):company:(.+)$/i.exec(t);
+      if (m?.[1]) out.add(m[1].trim().toLowerCase());
+    }
+  }
+  return out;
+}
+
+function pairHitsExcludedCompany(w: World, a: MemberId, b: MemberId): boolean {
+  const s = sides(w, [a, b]);
+  if (s?.job.company && s.cand.excluded.has(s.job.company)) return true;
+  const exA = excludedCompaniesFor(w, a);
+  if (exA.size > 0) {
+    for (const co of companySlugsFor(w, b)) if (exA.has(co)) return true;
+  }
+  const exB = excludedCompaniesFor(w, b);
+  if (exB.size > 0) {
+    for (const co of companySlugsFor(w, a)) if (exB.has(co)) return true;
+  }
+  return false;
 }
 
 /** Onsite / hybrid: same market and a site area the candidate said they will commute to. Remote: the candidate wants remote. */
@@ -99,8 +183,8 @@ export const PEON_PAIR_RULES: readonly PairRule[] = [
     // Never re-introduce the same candidate/worker and job/gig (any earlier outcome), and never while one is in flight.
     id: "already_introduced", check: (w, a, b) => (w.pairInteractions.has(pairKey(a, b)) || w.activePairs.has(pairKey(a, b)) || w.recentPairs.has(pairKey(a, b)) ? "already_introduced" : null),
   },
-  // Current-employer blocking: a candidate is never shown to a company they excluded.
-  { id: "excluded_company", check: (w, a, b, _c, _f, _s, lane) => { if (lane === "Gig" || lane === "Cofounder") return null; const s = sides(w, [a, b]); return s?.job.company && s.cand.excluded.has(s.job.company) ? "excluded_company" : null; } },
+  // Current-employer blocking: a member is never shown to a company they excluded across Hire, Gig, or Cofounder.
+  { id: "excluded_company", check: (w, a, b) => (pairHitsExcludedCompany(w, a, b) ? "excluded_company" : null) },
   // Job employment type compatibility.
   { id: "job_type_incompatible", check: (w, a, b, _c, _f, _s, lane) => { if (lane === "Gig" || lane === "Cofounder") return null; const s = sides(w, [a, b]); return s && !jobTypeOk(s.cand, s.job) ? "job_type_incompatible" : null; } },
   // Pay: the job's range must reach the candidate's stated floor (pay transparency: every job has a range).

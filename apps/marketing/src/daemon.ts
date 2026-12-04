@@ -2,7 +2,11 @@ import { RealClock } from "../../../packages/core/src/clock.ts";
 import { stopRateExceedsCeiling } from "../../../packages/core/src/generated/marketingPolicy.ts";
 import { computeBanditAllocations, toAllocatorBanditArm } from "./bandit.ts";
 import { banditMaxStopRateBps, DEFAULT_OUTBOUND_BACKLOG_LIMIT, DEFAULT_REVIEW_BACKLOG_LIMIT } from "./constants.ts";
-import type { NetworkCoreBridge } from "./network-bridge.ts";
+import {
+  computeDemandSteeringWeights,
+  type NetworkCoreBridge,
+  type SupplyDeficitSignal,
+} from "./network-bridge.ts";
 import { evaluateQueuePressure, isDeviceLeaseHeldByOther } from "./policy.ts";
 import type {
   BanditArm,
@@ -74,6 +78,7 @@ export type DaemonEventType =
   | "follow_up_due"
   | "gmail_inbox_polled"
   | "venue_closures_synced"
+  | "supply_deficits_synced"
   | "tick_error";
 
 export interface DaemonEvent {
@@ -121,7 +126,7 @@ export interface DaemonStatusSnapshot {
 export interface MarketingAutopilotDaemonOptions {
   readonly store: AutopilotStore;
   readonly clock?: Clock;
-  readonly bridge?: Pick<NetworkCoreBridge, "getDemandAndPressure">;
+  readonly bridge?: Pick<NetworkCoreBridge, "getDemandAndPressure"> & Partial<Pick<NetworkCoreBridge, "getSupplyDeficits">>;
   readonly intervalMs?: number;
   readonly minStopSamples?: number;
   readonly maxStopRateBps?: number;
@@ -158,7 +163,7 @@ function queueKey(city: string, appId: BrandAppId): string {
 export class MarketingAutopilotDaemon {
   private readonly store: AutopilotStore;
   private readonly clock: Clock;
-  private readonly bridge?: Pick<NetworkCoreBridge, "getDemandAndPressure">;
+  private readonly bridge?: Pick<NetworkCoreBridge, "getDemandAndPressure"> & Partial<Pick<NetworkCoreBridge, "getSupplyDeficits">>;
   private readonly intervalMs: number;
   private readonly minStopSamples: number;
   private readonly maxStopRateBps: number;
@@ -186,6 +191,8 @@ export class MarketingAutopilotDaemon {
   private lastTickReport: DaemonTickReport | null = null;
   private readonly pausedQueues = new Map<string, string>();
   private readonly emittedFollowUps = new Map<string, string>();
+  private latestSupplyDeficits: SupplyDeficitSignal[] = [];
+  private latestDemandMultipliers: Readonly<Record<string, number>> = {};
 
   constructor(opts: MarketingAutopilotDaemonOptions) {
     this.store = opts.store;
@@ -252,6 +259,28 @@ export class MarketingAutopilotDaemon {
     }
     const reason = this.pausedQueues.get(queueKey(normalizedCity, appId));
     return reason ? { paused: true, reason } : { paused: false, reason: null };
+  }
+
+  getSupplyDeficits(): readonly SupplyDeficitSignal[] {
+    return this.latestSupplyDeficits;
+  }
+
+  getDemandMultipliers(): Readonly<Record<string, number>> {
+    return this.latestDemandMultipliers;
+  }
+
+  async refreshSupplyDeficits(): Promise<readonly SupplyDeficitSignal[]> {
+    if (!this.bridge?.getSupplyDeficits) return this.latestSupplyDeficits;
+    const deficits = await this.bridge.getSupplyDeficits();
+    this.latestSupplyDeficits = [...deficits];
+    this.latestDemandMultipliers = computeDemandSteeringWeights(deficits);
+    if (deficits.length > 0) {
+      this.emit("supply_deficits_synced", {
+        count: deficits.length,
+        keys: Object.keys(this.latestDemandMultipliers),
+      });
+    }
+    return this.latestSupplyDeficits;
   }
 
   async refreshQueueBackpressure(): Promise<void> {
@@ -491,6 +520,12 @@ export class MarketingAutopilotDaemon {
       errors.push(`queue_pressure: ${err instanceof Error ? err.message : String(err)}`);
     }
 
+    try {
+      await this.refreshSupplyDeficits();
+    } catch (err) {
+      errors.push(`supply_deficits: ${err instanceof Error ? err.message : String(err)}`);
+    }
+
     if (
       this.pollGmailInbox &&
       (this.lastGmailPollMs === null || startMs - this.lastGmailPollMs >= this.gmailPollIntervalMs)
@@ -713,6 +748,9 @@ export class MarketingAutopilotDaemon {
               directNoShowRate = Number((noShows / directTasks.length).toFixed(4));
             }
           }
+          const demandMultipliers = Object.keys(this.latestDemandMultipliers).length > 0
+            ? this.latestDemandMultipliers
+            : undefined;
           const result = computeBanditAllocations({
             campaignId: campaign.id,
             arms: allocatorArms,
@@ -723,6 +761,7 @@ export class MarketingAutopilotDaemon {
             billingArmed: currentCampaign.billingArmed,
             dayOfCampaign,
             directNoShowRate,
+            ...(demandMultipliers ? { demandMultipliers } : {}),
             weeksElapsed: applyWeeklyDecay ? 1 / 7 : 0,
           });
 

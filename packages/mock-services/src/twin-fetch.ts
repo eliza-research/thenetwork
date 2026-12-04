@@ -252,6 +252,21 @@ export const BUILTIN_TWIN_REWRITE_RULES: readonly TwinFetchRewriteRule[] = [
     match: (u) => u.hostname.toLowerCase() === "api.klingai.com",
     rewrite: (u, base) => `${base}/ops/kling${suffix(u)}`,
   },
+  {
+    id: "runway",
+    match: (u) => u.hostname.toLowerCase() === "api.dev.runwayml.com" || u.hostname.toLowerCase() === "api.runwayml.com",
+    rewrite: (u, base) => `${base}/ops/runway${suffix(u)}`,
+  },
+  {
+    id: "heygen",
+    match: (u) => u.hostname.toLowerCase() === "api.heygen.com",
+    rewrite: (u, base) => `${base}/ops/heygen${suffix(u)}`,
+  },
+  {
+    id: "osm_tiles",
+    match: (u) => u.hostname.toLowerCase() === "tile.openstreetmap.org",
+    rewrite: (u, base) => `${base}/tiles${suffix(u)}`,
+  },
   // ---- Eliza Cloud SSO / Delegation ----
   {
     id: "eliza_cloud",
@@ -352,7 +367,7 @@ export const BUILTIN_TWIN_REWRITE_RULES: readonly TwinFetchRewriteRule[] = [
   {
     id: "meetup_graphql",
     match: (u) => u.hostname.toLowerCase() === "api.meetup.com",
-    rewrite: (u, base) => `${base}/discovery/meetup${suffix(u)}`,
+    rewrite: (u, base) => `${base}/events/meetup${suffix(u)}`,
   },
   {
     id: "luma_api",
@@ -421,6 +436,14 @@ export const BUILTIN_TWIN_REWRITE_RULES: readonly TwinFetchRewriteRule[] = [
     id: "austin_opendata",
     match: (u) => u.hostname.toLowerCase() === "data.austintexas.gov",
     rewrite: (u, base) => `${base}/discovery/opendata/austin${u.search}`,
+  },
+  {
+    id: "miami_opendata",
+    match: (u) => {
+      const h = u.hostname.toLowerCase();
+      return h === "miamidade.gov" || h.endsWith(".miamidade.gov");
+    },
+    rewrite: (u, base) => `${base}/municipal/miami.json${u.search}`,
   },
   {
     id: "discovery_hn",
@@ -641,4 +664,31 @@ export function createTwinFetch(opts: CreateTwinFetchOptions = {}): typeof fetch
 
     throw new TypeError(`Too many redirects (exceeded ${MAX_REDIRECT_HOPS} hops)`);
   }) as typeof fetch;
+}
+
+/**
+ * Install `createTwinFetch` on `globalThis.fetch` (defaulting to `strict: true`)
+ * so ANY unrewritten external HTTP call throws `TwinExternalLeakError` immediately.
+ * Returns a disposer that restores the original `globalThis.fetch`.
+ */
+export function installTwinFetch(opts: CreateTwinFetchOptions = {}): {
+  fetch: typeof fetch;
+  restore: () => void;
+} {
+  const original = globalThis.fetch;
+  const wrapped = createTwinFetch({
+    strict: true,
+    ...opts,
+    baseFetch: opts.baseFetch ?? original,
+  });
+  globalThis.fetch = wrapped;
+  let restored = false;
+  return {
+    fetch: wrapped,
+    restore: () => {
+      if (restored) return;
+      restored = true;
+      globalThis.fetch = original;
+    },
+  };
 }

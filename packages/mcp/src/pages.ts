@@ -14,11 +14,34 @@ import { AuthSignupView, type AuthSignupViewProps } from "../../ui/src/component
 import { ConnectedAssistantsView } from "../../ui/src/components/ConnectedAssistantsView.tsx";
 import { ConsentView } from "../../ui/src/components/ConsentView.tsx";
 import { Link } from "../../ui/src/components/Link.tsx";
+import { isLoopbackHostname, isSimulationLoopbackAllowed, type DevLoopbackEnv } from "../../core/src/dev-loopback.ts";
 import { connectorApp, type McpApp } from "./apps.ts";
 import { connectorCss, styleSource } from "./pages/styles.ts";
 import type { Grant, Scope } from "./store.ts";
 
 const TURNSTILE = "https://challenges.cloudflare.com";
+
+export function resolveMcpTurnstileScript(env: DevLoopbackEnv = process.env): { origin: string; scriptSrc: string } {
+  const raw = env.TURNSTILE_SCRIPT_URL?.trim();
+  if (raw && isSimulationLoopbackAllowed(env)) {
+    try {
+      const parsed = new URL(raw);
+      if (
+        (parsed.protocol === "http:" || parsed.protocol === "https:") &&
+        isLoopbackHostname(parsed.hostname) &&
+        !parsed.username &&
+        !parsed.password &&
+        !parsed.hash &&
+        parsed.pathname === "/turnstile/v0/api.js"
+      ) {
+        return { origin: parsed.origin, scriptSrc: `${parsed.origin}${parsed.pathname}` };
+      }
+    } catch {
+      // Fall back to canonical Cloudflare Turnstile origin.
+    }
+  }
+  return { origin: TURNSTILE, scriptSrc: `${TURNSTILE}/turnstile/v0/api.js` };
+}
 
 /**
  * Progressive-enhancement script for AuthSignupView: disables adult-only lanes (dating, business)
@@ -50,9 +73,10 @@ interface Respond {
 
 /** One server-rendered page: the shared React view in a document with the brand on <html>, the design-system CSS and a strict CSP. */
 function respond(app: McpApp, title: string, view: ReactElement, o: Respond = {}): Response {
-  const ts = o.turnstileSiteKey ? ` ${TURNSTILE}` : "";
+  const turnstile = o.turnstileSiteKey ? resolveMcpTurnstileScript(process.env) : undefined;
+  const ts = turnstile ? ` ${turnstile.origin}` : "";
   const scriptTokens = [
-    ...(o.turnstileSiteKey ? [TURNSTILE] : []),
+    ...(turnstile ? [turnstile.origin] : []),
     ...(o.inlineScript ? [o.inlineScript.hash] : []),
   ];
   const scriptSrc = scriptTokens.length > 0 ? ` ${scriptTokens.join(" ")}` : " 'none'";
@@ -68,7 +92,7 @@ function respond(app: McpApp, title: string, view: ReactElement, o: Respond = {}
       h("meta", { name: "referrer", content: "no-referrer" }),
       h("title", null, `${title} · ${app.name}`),
       connectorCss ? h("style", { dangerouslySetInnerHTML: { __html: connectorCss } }) : null,
-      o.turnstileSiteKey ? h("script", { src: `${TURNSTILE}/turnstile/v0/api.js`, async: true, defer: true }) : null),
+      turnstile ? h("script", { src: turnstile.scriptSrc, async: true, defer: true }) : null),
     h("body", null,
       view,
       o.inlineScript ? h("script", { dangerouslySetInnerHTML: { __html: o.inlineScript.code } }) : null));

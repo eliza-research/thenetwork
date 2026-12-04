@@ -101,7 +101,7 @@ export function resolveMockBaseUrl(
   env: Record<string, string | undefined> = process.env,
 ): string | null {
   if (!isExplicitDevOrTestEnvironment(env)) return null;
-  const raw = env.MARKETING_MOCK_BASE_URL?.trim();
+  const raw = env.MARKETING_MOCK_BASE_URL?.trim() || env.MOCK_SERVICES_URL?.trim();
   if (!raw) return null;
   const normalized = raw.replace(/\/+$/, "");
   return isLoopbackHttpUrl(normalized) ? normalized : null;

@@ -37,6 +37,40 @@ function resolveNeighborhoodCenter(area: string, city?: City): L.LatLngExpressio
   return legacy ? [legacy.lat, legacy.lng] : undefined;
 }
 
+const DEFAULT_OSM_TILE_URL = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
+
+function isLoopbackHost(hostname: string): boolean {
+  const lower = hostname.trim().toLowerCase();
+  return lower === "127.0.0.1" || lower === "localhost" || lower === "::1" || lower === "[::1]";
+}
+
+export function resolveObservatoryTileUrl(doc: Document = document): { url: string; attribution: string } {
+  const configured = doc.querySelector<HTMLMetaElement>('meta[name="observatory-tile-url"]')?.content.trim() ?? "";
+  const pageHost = doc.defaultView?.location?.hostname ?? (typeof location !== "undefined" ? location.hostname : "");
+  if (configured && isLoopbackHost(pageHost)) {
+    if (configured.startsWith("/") && !configured.startsWith("//")) {
+      return { url: configured, attribution: "Offline simulation tiles" };
+    }
+    try {
+      const parsed = new URL(configured.replace(/\{[zxy]\}/g, "0"));
+      if (
+        (parsed.protocol === "http:" || parsed.protocol === "https:") &&
+        isLoopbackHost(parsed.hostname) &&
+        !parsed.username &&
+        !parsed.password
+      ) {
+        return { url: configured, attribution: "Offline simulation tiles" };
+      }
+    } catch {
+      // Fall back to canonical OSM tiles.
+    }
+  }
+  return {
+    url: DEFAULT_OSM_TILE_URL,
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+  };
+}
+
 export class MapView {
   private el: HTMLElement;
   private destroyed = false;
@@ -66,9 +100,10 @@ export class MapView {
     this.el = el;
     this.lastCity = store.activeCity();
     this.map = L.map(el, { zoomControl: true, preferCanvas: true, attributionControl: true }).setView(cityCenter(this.lastCity), 12);
-    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    const tileCfg = resolveObservatoryTileUrl(el.ownerDocument);
+    L.tileLayer(tileCfg.url, {
       maxZoom: 19, className: "tiles-dark",
-      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+      attribution: tileCfg.attribution,
     }).addTo(this.map);
     this.edgeLayer.addTo(this.map); this.oppLayer.addTo(this.map); this.meetLayer.addTo(this.map); this.venueLayer.addTo(this.map); this.pulseLayer.addTo(this.map);
     this.syncVenues(readPalette());

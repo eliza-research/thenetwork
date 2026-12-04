@@ -331,6 +331,26 @@ const RULE_PROBES: Readonly<Record<string, RuleProbe>> = {
     url: "https://data.austintexas.gov/resource/ecmv-9xxi.json?$limit=5",
     method: "GET",
   },
+  miami_opendata: {
+    url: "https://opendata.miamidade.gov/resource/events.json?$limit=5",
+    method: "GET",
+  },
+  osm_tiles: {
+    url: "https://tile.openstreetmap.org/12/1205/1539.png",
+    method: "GET",
+  },
+  runway: {
+    url: "https://api.dev.runwayml.com/v1/image_to_video",
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ promptText: "probe clip" }),
+  },
+  heygen: {
+    url: "https://api.heygen.com/v2/video/generate",
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ title: "probe avatar" }),
+  },
   discovery_hn: {
     url: "https://hn.algolia.com/api/v1/search?query=nyc",
     method: "GET",

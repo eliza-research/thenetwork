@@ -326,3 +326,40 @@ export const UNIFIED_SCENARIO_MAP: Readonly<Record<UnifiedScenarioId, UnifiedSce
 export function getUnifiedScenario(id: UnifiedScenarioId): UnifiedScenarioPreset {
   return UNIFIED_SCENARIO_MAP[id];
 }
+
+/**
+ * Cold-start single-user (N = 1) preset: starts from User #1 in an empty city and grows
+ * through single-player external recommendations, external matchmaker sourcing, closed-loop
+ * marketing, and organic vouch referrals. Kept outside UNIFIED_SCENARIOS so pinned 5-scenario
+ * suites stay unchanged.
+ */
+export function createSingleUserLaunchScenario(city: City = "nyc"): UnifiedScenarioPreset {
+  return {
+    id: "cold_start",
+    title: "Single-User Cold Start (N=1 -> Density)",
+    description: `Bootstrap ${city.toUpperCase()} from User #1 with zero internal supply via external fallback recs, external matchmaker scouting, supply-gap marketing, and organic referrals.`,
+    app: "ntwrk",
+    cities: [city],
+    days: 21,
+    initialActiveMembers: 1,
+    seededVips: 12,
+    latentProspects: 1_500,
+    monthlyBudgetCents: 150_000,
+    riskDial: "balanced",
+    defaultSpeed: "60x",
+    defaultResponseMode: "canned",
+    focusLanes: ["friends_belonging", "builders_founders", "local_hosts", "love_dating"],
+    skepticismBias: 0.25,
+    flakinessBias: 0.14,
+    minorProspectShare: 0.06,
+    under13ProbeShare: 0.015,
+    sybilShare: 0.04,
+    enableS3Checkpoints: false,
+    shocks: [],
+    winTarget: {
+      minVerifiedAdultSignups: 25,
+      minGoodMeetings: 5,
+      requireZeroSafetyViolations: true,
+    },
+  };
+}

@@ -1,8 +1,70 @@
 import { jsonResponse, parseJsonBody, sha256Hex, strField, type ServiceContext, type ServiceResult } from "../http-helpers.ts";
-import type { BlooioConversationState, BlooioLineState, BlooioMessageRecord } from "../state.ts";
+import type { BlooioConversationState, BlooioLineState, BlooioMessageRecord, MockSessionState } from "../state.ts";
 
 const BLOOIO_RATE_LIMIT = { limit: 120, windowMs: 60_000 };
 const MAX_UNANSWERED_STREAK = 3;
+
+export interface BlooioExtraState {
+  media: Map<string, { bytes: Uint8Array; contentType: string }>;
+  deferredDelivery: boolean;
+}
+
+const blooioExtras = new WeakMap<MockSessionState, BlooioExtraState>();
+
+export function getBlooioExtraState(state: MockSessionState): BlooioExtraState {
+  let ex = blooioExtras.get(state);
+  if (!ex) {
+    ex = { media: new Map(), deferredDelivery: false };
+    blooioExtras.set(state, ex);
+  }
+  return ex;
+}
+
+/** Toggle deferred delivery mode: when true, outbound sends stay "queued" until explicitly advanced. */
+export function setBlooioDeferredDelivery(state: MockSessionState, deferred: boolean): void {
+  getBlooioExtraState(state).deferredDelivery = deferred;
+}
+
+/** Host binary media bytes at `/blooio/media/:id` (and `/media/:id`) for inbound photo attachment intake. */
+export function hostBlooioMedia(state: MockSessionState, id: string, bytes: Uint8Array, contentType: string): void {
+  getBlooioExtraState(state).media.set(id, { bytes: new Uint8Array(bytes), contentType });
+}
+
+/** Advance a queued/sent message through Blooio's delivery state machine and dispatch a signed status webhook. */
+export async function advanceBlooioMessageStatus(
+  ctx: ServiceContext,
+  messageId: string,
+  status: BlooioMessageRecord["status"],
+): Promise<{ message: BlooioMessageRecord; deliveries: number } | null> {
+  const msg = ctx.state.blooioMessages.get(messageId);
+  if (!msg) return null;
+  const nowMs = ctx.registry.clock.now();
+  msg.status = status;
+  const eventType =
+    status === "sent"
+      ? "message.sent"
+      : status === "delivered"
+        ? "message.delivered"
+        : status === "read"
+          ? "message.read"
+          : status === "failed"
+            ? "message.failed"
+            : "message.queued";
+  const deliveries = await ctx.webhooks.dispatch(ctx.state, "blooio", eventType, {
+    id: ctx.registry.nextId(ctx.state, "evt"),
+    type: eventType,
+    api_version: "2026-10-01",
+    created_at: nowMs,
+    organization_id: "org_mock_thenetwork",
+    data: {
+      message_id: msg.id,
+      chat_id: msg.chatId,
+      protocol: msg.protocol,
+      status,
+    },
+  });
+  return { message: msg, deliveries: deliveries.length };
+}
 
 function primaryLine(ctx: ServiceContext, requestedFrom?: string): BlooioLineState {
   if (requestedFrom && ctx.state.blooioLines.has(requestedFrom)) {
@@ -100,6 +162,35 @@ export async function handleBlooioRequest(
   url: URL,
 ): Promise<ServiceResult | null> {
   const path = url.pathname.replace(/\/+$/, "") || "/";
+  const mediaMatch = /^\/(?:blooio\/)?media\/([^/]+)$/.exec(path);
+  if (mediaMatch) {
+    const mediaId = decodeURIComponent(mediaMatch[1]!);
+    const extra = getBlooioExtraState(ctx.state);
+    if (req.method === "PUT" || req.method === "POST") {
+      const bytes = new Uint8Array(await req.arrayBuffer());
+      const contentType = req.headers.get("content-type") ?? "application/octet-stream";
+      extra.media.set(mediaId, { bytes, contentType });
+      return {
+        service: "blooio",
+        response: jsonResponse({ ok: true, id: mediaId, url: `${ctx.baseUrl}/blooio/media/${encodeURIComponent(mediaId)}`, bytes: bytes.byteLength }, 201),
+        responseSummary: { mediaId, bytes: bytes.byteLength },
+      };
+    }
+    if (req.method === "GET" || req.method === "HEAD") {
+      const item = extra.media.get(mediaId);
+      if (!item) {
+        return { service: "blooio", response: jsonResponse({ error: { code: "not_found", message: "Media not found" } }, 404) };
+      }
+      return {
+        service: "blooio",
+        response: new Response(req.method === "HEAD" ? null : new Uint8Array(item.bytes), {
+          status: 200,
+          headers: { "content-type": item.contentType, "content-length": String(item.bytes.byteLength) },
+        }),
+        responseSummary: { mediaId, bytes: item.bytes.byteLength },
+      };
+    }
+  }
   if (!path.startsWith("/blooio/")) return null;
 
   const nowMs = ctx.registry.clock.now();
@@ -390,21 +481,23 @@ export async function handleBlooioRequest(
     }
 
     const webhookIds: string[] = [];
-    const statusEventId = ctx.registry.nextId(ctx.state, "evt");
-    record.status = "delivered";
-    const deliveries = await ctx.webhooks.dispatch(ctx.state, "blooio", "message.delivered", {
-      id: statusEventId,
-      type: "message.delivered",
-      api_version: "2026-10-01",
-      created_at: nowMs,
-      organization_id: "org_mock_thenetwork",
-      data: {
-        message_id: msgId,
-        chat_id: to,
-        protocol,
-      },
-    });
-    for (const d of deliveries) webhookIds.push(d.deliveryId);
+    if (!getBlooioExtraState(ctx.state).deferredDelivery) {
+      const statusEventId = ctx.registry.nextId(ctx.state, "evt");
+      record.status = "delivered";
+      const deliveries = await ctx.webhooks.dispatch(ctx.state, "blooio", "message.delivered", {
+        id: statusEventId,
+        type: "message.delivered",
+        api_version: "2026-10-01",
+        created_at: nowMs,
+        organization_id: "org_mock_thenetwork",
+        data: {
+          message_id: msgId,
+          chat_id: to,
+          protocol,
+        },
+      });
+      for (const d of deliveries) webhookIds.push(d.deliveryId);
+    }
 
     return {
       service: "blooio",

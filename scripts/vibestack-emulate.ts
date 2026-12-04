@@ -29,9 +29,9 @@ export const PRODUCTION_SCAN_DIRS: readonly string[] = [
   "packages/platform/src",
   "apps/marketing/src",
   "apps/observatory/src",
+  "apps/observatory/web",
   "apps/site/src",
-  "deploy/backend",
-  "deploy/backup",
+  "deploy",
 ];
 
 /** Source files containing static browse-link catalogs, generated prompt URLs, or simulator fixtures rather than outbound HTTP calls. */
@@ -120,6 +120,10 @@ const SERVICE_ALIASES: Readonly<Record<string, string>> = {
   eliza: "eliza-cloud",
   postmark: "email",
   sendgrid: "email",
+  openstreetmap: "osm-tiles",
+  "observatory-tile": "osm-tiles",
+  "telemetry-sink": "telemetry-sink",
+  telemetry: "telemetry-sink",
 };
 
 const TEST_FILE_RE = /(?:^|\/)(?:__tests__|tests?)\/|\.(?:test|spec)\.[mc]?[tj]sx?$/i;
@@ -155,6 +159,7 @@ function canonicalizeService(ref: ExternalServiceReference): string {
     if (lower.includes("ads-api.x.com") || lower.includes("api.x.com") || lower.includes("api.twitter.com")) return "x";
     if (lower.includes("cloudflareaccess.com")) return "cf-access";
     if (lower.includes("r2.cloudflarestorage.com")) return "r2";
+    if (lower.includes("openstreetmap.org")) return "osm-tiles";
   }
   return SERVICE_ALIASES[ref.service] ?? ref.service;
 }

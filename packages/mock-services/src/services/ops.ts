@@ -1,8 +1,43 @@
 import { createWavFixture } from "../../../../tools/vibestack/vibestack/emulate/fixtures.ts";
-import { jsonResponse, numField, sha256Hex, strField, type ServiceContext, type ServiceResult } from "../http-helpers.ts";
+import { jsonResponse, md5Hex, numField, sha256Hex, strField, type ServiceContext, type ServiceResult } from "../http-helpers.ts";
+import { getLayer2State } from "../seeds/index.ts";
 import type { RentAHumanBountyRecord } from "../state.ts";
+import { handleCfAccessRequest } from "./cf-access.ts";
 import { dispatchRentAHumanWebhook, syncRentAHumanBountyState } from "./rentahuman.ts";
 import { handleEventsRequest } from "./events.ts";
+
+/** Minimal valid ISO-BMFF (MP4) ftyp+moov stub bytes written to S3 so generated video asset URLs return HTTP 200. */
+const STUB_MP4_BYTES = new Uint8Array([
+  0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d,
+  0x00, 0x00, 0x02, 0x00, 0x69, 0x73, 0x6f, 0x6d, 0x69, 0x73, 0x6f, 0x32,
+  0x00, 0x00, 0x00, 0x08, 0x6d, 0x6f, 0x6f, 0x76,
+]);
+
+/** Minimal valid MPEG-1 Layer 3 (MP3) frame sync header + silent frame payload. */
+const STUB_MP3_FRAME = (() => {
+  const buf = new Uint8Array(417);
+  buf[0] = 0xff;
+  buf[1] = 0xfb;
+  buf[2] = 0x90;
+  buf[3] = 0x00;
+  return buf;
+})();
+
+function storeStubMediaMp4(ctx: ServiceContext, key: string): string {
+  let bucket = ctx.state.s3Buckets.get("sim-media");
+  if (!bucket) {
+    bucket = new Map();
+    ctx.state.s3Buckets.set("sim-media", bucket);
+  }
+  bucket.set(key, {
+    key,
+    body: new Uint8Array(STUB_MP4_BYTES),
+    etag: `"${md5Hex(STUB_MP4_BYTES)}"`,
+    contentType: "video/mp4",
+    lastModifiedIso: ctx.registry.clock.iso(),
+  });
+  return `${ctx.baseUrl}/s3/sim-media/${key}`;
+}
 
 function parseBodyText(rawText: string, contentType: string): Record<string, unknown> {
   if (!rawText.trim()) return {};
@@ -49,25 +84,8 @@ export async function handleOpsRequest(
   const path = url.pathname.replace(/\/+$/, "") || "/";
   const nowMs = ctx.registry.clock.now();
 
-  if (path === "/cf-access/cdn-cgi/access/certs" && req.method === "GET") {
-    return {
-      service: "cf_access",
-      response: jsonResponse({
-        keys: [
-          {
-            kid: "twin-cf-access-kid-1",
-            kty: "RSA",
-            alg: "RS256",
-            use: "sig",
-            e: "AQAB",
-            n: "sXchDaQebSXKcvLx2m3K2n6wJ8lJ8y3f6Q7B8A9C0D1E2F3G4H5I6J7K8L9M0N1O2P3Q4R5S6T7U8V9W0X1Y2Z3",
-          },
-        ],
-        public_cert: { kid: "twin-cf-access-kid-1", cert: "" },
-        public_certs: [{ kid: "twin-cf-access-kid-1", cert: "" }],
-      }),
-      responseSummary: { keyCount: 1 },
-    };
+  if (path === "/cf-access/cdn-cgi/access/certs" || path === "/cdn-cgi/access/certs") {
+    return handleCfAccessRequest(ctx, req, url);
   }
 
   if (path === "/turnstile/v0/api.js" && req.method === "GET") {
@@ -228,15 +246,40 @@ export async function handleOpsRequest(
 
   if (path === "/ops/luma/public/v1/event/create" && req.method === "POST") {
     const id = ctx.registry.nextId(ctx.state, "evt_luma");
+    const name = strField(body, "name", "Community Gathering");
+    const startAt = strField(body, "start_at", new Date(nowMs + 86_400_000).toISOString());
+    const endAt = strField(body, "end_at", new Date(nowMs + 93_600_000).toISOString());
     const rec = {
       api_id: id,
       id,
-      name: strField(body, "name", "Community Gathering"),
-      start_at: strField(body, "start_at", new Date(nowMs + 86_400_000).toISOString()),
-      end_at: strField(body, "end_at", new Date(nowMs + 93_600_000).toISOString()),
+      name,
+      start_at: startAt,
+      end_at: endAt,
       url: `https://lu.ma/${id}`,
     };
     ctx.state.opsRecords.set(id, { id, provider: "luma", kind: "event", idempotencyKey, payload: rec, createdAtMs: nowMs });
+    // Mirror into shared layer2.events store so Luma discovery & guest readback stay in sync.
+    const l2 = getLayer2State(ctx.state);
+    const parsedStart = Date.parse(startAt);
+    const parsedEnd = Date.parse(endAt);
+    l2.events.set(id, {
+      id,
+      site: "luma",
+      city: "nyc",
+      neighborhood: "West Village",
+      title: name,
+      description: strField(body, "description", `Luma event: ${name}`),
+      venueName: strField(body, "geo_address_json") || "Community Venue",
+      venueAddress: "New York, NY",
+      startsAtMs: Number.isFinite(parsedStart) ? parsedStart : nowMs + 86_400_000,
+      endsAtMs: Number.isFinite(parsedEnd) ? parsedEnd : nowMs + 93_600_000,
+      priceCents: 0,
+      audienceCeiling: "adult_18",
+      vettedAllAges: false,
+      tags: ["luma", "community"],
+      url: rec.url,
+      guests: [],
+    });
     saveIdem(rec);
     return { service: "luma", response: jsonResponse(rec, 200), responseSummary: { api_id: id } };
   }
@@ -607,7 +650,7 @@ export async function handleOpsRequest(
         responseSummary: { bytes: wav.byteLength, format: "wav", characterCost: text.length },
       };
     }
-    const syntheticMp3 = Buffer.from(`ID3\x03\x00\x00\x00\x00\x00\x00MOCK_AUDIO:${text.slice(0, 64)}`);
+    const syntheticMp3 = new Uint8Array(STUB_MP3_FRAME);
     return {
       service: "ops",
       response: new Response(syntheticMp3, {
@@ -625,8 +668,9 @@ export async function handleOpsRequest(
 
   if (path === "/ops/hedra/web-app/public/generations" && req.method === "POST") {
     const id = ctx.registry.nextId(ctx.state, "hedra");
-    const resp = { id, status: "queued", asset_url: `${ctx.baseUrl}/s3/sim-media/${id}.mp4` };
-    ctx.state.opsRecords.set(id, { id, provider: "hedra", kind: "video", idempotencyKey, payload: resp, createdAtMs: nowMs });
+    const assetUrl = storeStubMediaMp4(ctx, `${id}.mp4`);
+    const resp = { id, status: "queued", asset_url: assetUrl };
+    ctx.state.opsRecords.set(id, { id, provider: "hedra", kind: "video", idempotencyKey, payload: { ...resp, polls: 0 }, createdAtMs: nowMs });
     saveIdem(resp);
     return { service: "ops", response: jsonResponse(resp, 200), responseSummary: { id } };
   }
@@ -638,13 +682,17 @@ export async function handleOpsRequest(
     if (!rec || rec.provider !== "hedra") {
       return { service: "ops", response: jsonResponse({ error: "generation_not_found" }, 404) };
     }
-    return { service: "ops", response: jsonResponse({ ...rec.payload, status: "complete" }, 200) };
+    const polls = (typeof rec.payload.polls === "number" ? rec.payload.polls : 0) + 1;
+    rec.payload.polls = polls;
+    const status = polls >= 1 ? "complete" : "processing";
+    return { service: "ops", response: jsonResponse({ id, asset_url: rec.payload.asset_url, status }, 200) };
   }
 
   if (path === "/ops/kling/v1/videos/text2video" && req.method === "POST") {
     const id = ctx.registry.nextId(ctx.state, "kling");
+    const assetUrl = storeStubMediaMp4(ctx, `${id}.mp4`);
     const resp = { code: 0, message: "SUCCEED", data: { task_id: id, task_status: "submitted" } };
-    ctx.state.opsRecords.set(id, { id, provider: "kling", kind: "video", idempotencyKey, payload: resp, createdAtMs: nowMs });
+    ctx.state.opsRecords.set(id, { id, provider: "kling", kind: "video", idempotencyKey, payload: { ...resp, assetUrl }, createdAtMs: nowMs });
     saveIdem(resp);
     return { service: "ops", response: jsonResponse(resp, 200), responseSummary: { task_id: id } };
   }
@@ -656,6 +704,7 @@ export async function handleOpsRequest(
     if (!rec || rec.provider !== "kling") {
       return { service: "ops", response: jsonResponse({ code: 404, message: "task_not_found" }, 404) };
     }
+    const assetUrl = typeof rec.payload.assetUrl === "string" ? rec.payload.assetUrl : `${ctx.baseUrl}/s3/sim-media/${id}.mp4`;
     return {
       service: "ops",
       response: jsonResponse({
@@ -664,9 +713,52 @@ export async function handleOpsRequest(
         data: {
           task_id: id,
           task_status: "succeed",
-          task_result: { videos: [{ id, url: `${ctx.baseUrl}/s3/sim-media/${id}.mp4`, duration: "5" }] },
+          task_result: { videos: [{ id, url: assetUrl, duration: "5" }] },
         },
       }),
+    };
+  }
+
+  if (path === "/ops/runway/v1/image_to_video" && req.method === "POST") {
+    const id = ctx.registry.nextId(ctx.state, "rwy");
+    const assetUrl = storeStubMediaMp4(ctx, `${id}.mp4`);
+    const resp = { id, status: "PENDING" };
+    ctx.state.opsRecords.set(id, { id, provider: "runway", kind: "video", idempotencyKey, payload: { id, assetUrl, status: "SUCCEEDED" }, createdAtMs: nowMs });
+    saveIdem(resp);
+    return { service: "ops", response: jsonResponse(resp, 200), responseSummary: { id } };
+  }
+
+  const runwayGetMatch = /^\/ops\/runway\/v1\/tasks\/([^/]+)$/.exec(path);
+  if (runwayGetMatch && req.method === "GET") {
+    const id = decodeURIComponent(runwayGetMatch[1]!);
+    const rec = ctx.state.opsRecords.get(id);
+    if (!rec || rec.provider !== "runway") {
+      return { service: "ops", response: jsonResponse({ error: "task_not_found" }, 404) };
+    }
+    return {
+      service: "ops",
+      response: jsonResponse({ id, status: "SUCCEEDED", output: [rec.payload.assetUrl] }, 200),
+    };
+  }
+
+  if (path === "/ops/heygen/v2/video/generate" && req.method === "POST") {
+    const id = ctx.registry.nextId(ctx.state, "hyg");
+    const assetUrl = storeStubMediaMp4(ctx, `${id}.mp4`);
+    const resp = { error: null, data: { video_id: id } };
+    ctx.state.opsRecords.set(id, { id, provider: "heygen", kind: "video", idempotencyKey, payload: { id, assetUrl }, createdAtMs: nowMs });
+    saveIdem(resp);
+    return { service: "ops", response: jsonResponse(resp, 200), responseSummary: { video_id: id } };
+  }
+
+  if (path === "/ops/heygen/v1/video_status.get" && req.method === "GET") {
+    const id = url.searchParams.get("video_id") ?? "";
+    const rec = ctx.state.opsRecords.get(id);
+    if (!rec || rec.provider !== "heygen") {
+      return { service: "ops", response: jsonResponse({ error: { code: "not_found", message: "Video not found" } }, 404) };
+    }
+    return {
+      service: "ops",
+      response: jsonResponse({ error: null, data: { id, status: "completed", video_url: rec.payload.assetUrl, duration: 5 } }, 200),
     };
   }
 

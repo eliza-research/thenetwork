@@ -2267,6 +2267,169 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
             return jsonResponse({ ok: true, platform, isStop });
           }
 
+          if (path === "/api/webhooks/network-attribution") {
+            const sigHeader =
+              request.headers.get("x-network-attribution-signature") ??
+              request.headers.get("x-webhook-signature");
+            const authHeader = request.headers.get("authorization");
+            const expectedBearer = (env.MARKETING_ATTRIBUTION_TOKEN ?? env.MARKETING_TOKEN)?.trim();
+            const bearerOk =
+              Boolean(expectedBearer) &&
+              Boolean(authHeader) &&
+              authHeader!.startsWith("Bearer ") &&
+              (() => {
+                const supplied = Buffer.from(authHeader!.slice("Bearer ".length).trim(), "utf8");
+                const target = Buffer.from(expectedBearer!, "utf8");
+                return supplied.length === target.length && timingSafeEqual(supplied, target);
+              })();
+            const secret = env.MARKETING_ATTRIBUTION_SECRET ?? env.MARKETING_WEBHOOK_SECRET;
+            const hmacOk = verifyWebhookHmac(rawText, sigHeader, secret, deployedEnv);
+            if (!hmacOk && !bearerOk) {
+              return jsonResponse({ error: "Invalid network attribution signature" }, 401);
+            }
+            if (payload.isAdultVerified !== true) {
+              return jsonResponse({ ok: true, ignored: "not_adult_verified" });
+            }
+            const appId = parseBrandAppId(payload.app ?? payload.appId, "ntwrk");
+            const memberId =
+              typeof payload.memberId === "string" && payload.memberId.trim()
+                ? payload.memberId.trim().slice(0, 128)
+                : "";
+            const attrObj =
+              payload.attribution && typeof payload.attribution === "object" && !Array.isArray(payload.attribution)
+                ? (payload.attribution as Record<string, unknown>)
+                : {};
+            const qrBatchCode =
+              (typeof attrObj.qrCode === "string" && attrObj.qrCode.trim()) ||
+              (typeof attrObj.qrBatch === "string" && attrObj.qrBatch.trim()) ||
+              null;
+            const utmCampaign =
+              typeof attrObj.utmCampaign === "string" && attrObj.utmCampaign.trim()
+                ? attrObj.utmCampaign.trim()
+                : null;
+            const utmSource =
+              typeof attrObj.utmSource === "string" && attrObj.utmSource.trim()
+                ? attrObj.utmSource.trim()
+                : null;
+            const utmMedium =
+              typeof attrObj.utmMedium === "string" && attrObj.utmMedium.trim()
+                ? attrObj.utmMedium.trim()
+                : null;
+            const desireLaneRaw =
+              typeof attrObj.desireLane === "string" && attrObj.desireLane.trim()
+                ? attrObj.desireLane.trim()
+                : null;
+            const rawCity =
+              (typeof payload.city === "string" && payload.city.trim()) ||
+              (typeof attrObj.city === "string" && attrObj.city.trim()) ||
+              "nyc";
+            const city = rawCity.toLowerCase();
+            const rawDedupe =
+              (typeof payload.dedupeKey === "string" && payload.dedupeKey.trim()) ||
+              request.headers.get("x-idempotency-key")?.trim() ||
+              "";
+            const dedupeKey = rawDedupe
+              ? `net-attr:${rawDedupe.slice(0, 120)}`
+              : memberId
+                ? `net-attr:${appId}:${memberId}`
+                : `net-attr:sha256:${createHash("sha256").update(rawText).digest("hex").slice(0, 32)}`;
+
+            const activeCampaigns = await opts.store.listCampaigns({ status: "active", limit: 50 });
+            const matchedCampaign =
+              (utmCampaign
+                ? activeCampaigns.find(
+                    (c) => c.id === utmCampaign || c.slug.toLowerCase() === utmCampaign.toLowerCase(),
+                  )
+                : undefined) ??
+              activeCampaigns.find((c) => c.city.toLowerCase() === city && (c.appId === appId || c.appId === "all")) ??
+              activeCampaigns.find((c) => c.city.toLowerCase() === city) ??
+              activeCampaigns[0];
+            const campaignId = matchedCampaign?.id ?? null;
+
+            let armId: string | null = null;
+            if (campaignId && typeof opts.store.listBanditArms === "function") {
+              const arms = await opts.store.listBanditArms(campaignId);
+              const matchedArm =
+                (utmSource
+                  ? arms.find((a) => a.armKey === utmSource || a.track === utmSource)
+                  : undefined) ??
+                (desireLaneRaw
+                  ? arms.find((a) => a.desireLane === desireLaneRaw)
+                  : undefined) ??
+                arms[0];
+              armId = matchedArm?.id ?? null;
+            }
+
+            let replayed = false;
+            let banditApplied = false;
+            if (campaignId) {
+              const attrEv = await opts.store.recordAttributionEvent({
+                campaignId,
+                armId,
+                desireLane: desireLaneRaw,
+                qrBatchCode,
+                eventKind: "signup_verified_adult",
+                city,
+                appId,
+                count: 1,
+                dedupeKey,
+                metadata: {
+                  source: "network_attribution_webhook",
+                  memberId: memberId ? createHash("sha256").update(memberId).digest("hex").slice(0, 16) : "",
+                  utmSource: utmSource ?? "",
+                  utmMedium: utmMedium ?? "",
+                  utmCampaign: utmCampaign ?? "",
+                  entrySurface: typeof attrObj.entrySurface === "string" ? attrObj.entrySurface : "web",
+                },
+              });
+              replayed = attrEv.replayed === true;
+              if (!replayed) {
+                if (qrBatchCode) {
+                  await opts.store.incrementQrBatchStats(qrBatchCode, { verifiedSignups: 1 });
+                }
+                const applied = await applyAttributionToBandit(opts.store, attrEv, clock).catch(() => false);
+                banditApplied = Boolean(applied);
+                analytics.invalidateCache();
+              } else {
+                banditApplied = attrEv.banditApplied === true;
+              }
+            } else {
+              if (qrBatchCode) {
+                await opts.store.incrementQrBatchStats(qrBatchCode, { verifiedSignups: 1 });
+              }
+              analytics.ingestFunnelEvent({
+                eventId: dedupeKey,
+                actorKey: memberId ? createHash("sha256").update(memberId).digest("hex").slice(0, 16) : dedupeKey,
+                stage: "signup_verified",
+                occurredAt: clock.now(),
+                appId,
+                city,
+                channel: qrBatchCode ? "qr" : utmSource ?? "network",
+                campaignId,
+              });
+            }
+            if (!replayed) {
+              eventHub.publish("attribution", {
+                action: "webhook_network_attribution",
+                appId,
+                city,
+                campaignId,
+                qrBatchCode,
+                dedupeKey,
+              });
+            }
+            return jsonResponse({
+              ok: true,
+              source: "network_attribution",
+              appId,
+              city,
+              campaignId,
+              dedupeKey,
+              banditApplied,
+              ...(replayed ? { replayed: true } : {}),
+            });
+          }
+
           if (path === "/api/webhooks/dub") {
             const sigHeader = request.headers.get("dub-signature") ?? request.headers.get("x-webhook-signature");
             if (!verifyWebhookHmac(rawText, sigHeader, env.DUB_WEBHOOK_SECRET ?? env.MARKETING_WEBHOOK_SECRET, deployedEnv)) {

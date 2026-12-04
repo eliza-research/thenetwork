@@ -483,6 +483,7 @@ export interface CitySupplyDemandSignal {
   readonly eligibleCandidates: number;
   readonly selectedProposals: number;
   readonly unmatchedIntents: number;
+  readonly belowThresholdIntents: number;
   readonly fillRate: number;
   readonly densityTier: "sparse" | "growing" | "dense";
 }
@@ -496,8 +497,15 @@ export function computeCitySupplyDemand(
   const activeAdults = new Map<string, number>();
   const openIntents = new Map<string, number>();
   const unmatchedByCity = new Map<string, number>();
+  const belowThresholdByCity = new Map<string, number>();
   const eligibleByCity = new Map<string, number>();
   const selectedByCity = new Map<string, number>();
+  const eligibleByIntent = new Map<string, boolean>();
+  for (const s of scored) {
+    if (s.c.anchor?.type === "intent") {
+      eligibleByIntent.set(s.c.anchor.id, (eligibleByIntent.get(s.c.anchor.id) ?? false) || s.eligible);
+    }
+  }
   const cities = new Set<string>(w.pack.geo.markets(w.cfg));
 
   for (const id of w.ids) {
@@ -511,6 +519,8 @@ export function computeCitySupplyDemand(
       openIntents.set(city, (openIntents.get(city) ?? 0) + 1);
       if (unmatchedIntents.has(it.id)) {
         unmatchedByCity.set(city, (unmatchedByCity.get(city) ?? 0) + 1);
+      } else if (eligibleByIntent.has(it.id) && !eligibleByIntent.get(it.id)) {
+        belowThresholdByCity.set(city, (belowThresholdByCity.get(city) ?? 0) + 1);
       }
     }
   }
@@ -534,6 +544,7 @@ export function computeCitySupplyDemand(
     const eligible = eligibleByCity.get(city) ?? 0;
     const picked = selectedByCity.get(city) ?? 0;
     const unmatched = unmatchedByCity.get(city) ?? 0;
+    const belowThreshold = belowThresholdByCity.get(city) ?? 0;
     const denom = intents > 0 ? intents : Math.max(1, adults);
     const fillRate = round(Math.min(1, picked / denom));
     const densityTier: CitySupplyDemandSignal["densityTier"] =
@@ -545,6 +556,7 @@ export function computeCitySupplyDemand(
       eligibleCandidates: eligible,
       selectedProposals: picked,
       unmatchedIntents: unmatched,
+      belowThresholdIntents: belowThreshold,
       fillRate,
       densityTier,
     };
