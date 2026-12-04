@@ -3578,7 +3578,12 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
     const privateContact = "fixture-member@example.test";
     const boundaryContact = "boundary-case@private-example.test";
     const cases = ["events", "empty", "error", "malformed", "oversized"] as const;
-    const meetupMock = await startMockServices({ hostname: "127.0.0.1", port: 0, seed: 34 });
+    const meetupMock = await startMockServices({
+      hostname: "127.0.0.1",
+      port: 0,
+      seed: 34,
+      exposeRawAuthInCapturedRequests: true,
+    });
     const readCapturedMeetup = async () => {
       const res = await fetch(`${meetupMock.url}/_mock/state/requests`);
       const st = (await res.json()) as {
