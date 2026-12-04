@@ -159,13 +159,15 @@ test("restored actions still require the complete check verdict", () => {
   const bash = findExecutable("bash");
   if (!bash) throw new Error("This test needs Bash on PATH");
   const script = stepScript("full-check", "check");
-  const result = spawnProcessSync([bash, "--noprofile", "--norc", "-e", "-c", `
+  for (const [profile, expectedArgs] of [["normal", "run check --frozen"], ["nightly", "run check --frozen --nightly"]] as const) {
+    const result = spawnProcessSync([bash, "--noprofile", "--norc", "-e", "-c", `
 date() { printf '10\n'; }
 timeout() { shift 2; "$@"; }
-pnpm() { [[ "$*" == "run check" ]] || return 99; return 1; }
+pnpm() { [[ "$*" == "${expectedArgs}" ]] || return 99; return 1; }
 ${script}
-`], { env: { FORMAL_DEADLINE: "60", PROFILE: "normal" } });
-  expect(result.exitCode, result.stderr.toString()).toBe(1);
+`], { env: { FORMAL_DEADLINE: "60", PROFILE: profile } });
+    expect(result.exitCode, result.stderr.toString()).toBe(1);
+  }
 });
 
 test("generation publishes complete receipts after a precompute timeout and rejects other failures", () => {
