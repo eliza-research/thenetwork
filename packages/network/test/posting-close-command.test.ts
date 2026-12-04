@@ -28,6 +28,34 @@ describe("posting close command", () => {
     }
   });
 
+  test("a filled text reads back the close with the filled reason", () => {
+    for (const text of [
+      "we filled the data analyst role",
+      "we filled it",
+      "I filled the data analyst role",
+      "I filled it",
+      "Filled the data analyst role",
+      "I hired someone for the data analyst role",
+      "we hired for the data analyst role",
+    ]) {
+      const step = readPostingText(text, ctx);
+      expect(step?.text, text).toBe(POSTING_COPY.readBackClose("data analyst"));
+      expect(step?.ready, text).toBe(true);
+      expect(step?.draft, text).toMatchObject({ close: true, closeReason: "filled", id: "job-1" });
+    }
+  });
+
+  test("a negation or a question about filling does not start a close", () => {
+    for (const text of [
+      "we haven't filled the data analyst role",
+      "I didn't fill the data analyst role",
+      "did we fill the data analyst role?",
+      "have we filled it?",
+    ]) {
+      expect(readPostingText(text, ctx), text).toBeUndefined();
+    }
+  });
+
   test("a refusal or a question about closing does not start a close", () => {
     for (const text of [
       "don't close my data analyst post",
