@@ -19,6 +19,9 @@ describe("posting update command", () => {
       ["Update my data analyst post: 3 openings", { openings: 3 }],
       ["Update my data analyst posting to remote", { mode: "remote" }],
       ["Change the pay on my data analyst posting to $100k-$130k", { payMin: 100, payMax: 130 }],
+      ["Change my data analyst posting's pay to $100k-$130k", { payMin: 100, payMax: 130 }],
+      ["Change the salary on my data analyst posting to $100k-$130k", { payMin: 100, payMax: 130 }],
+      ["Change the salary on my data analyst posting to $100k", {}],
       ["Update my data analyst posting — now remote", { mode: "remote" }],
       ["Edit my data analyst posting: $100k-$130k", { payMin: 100, payMax: 130 }],
     ];
