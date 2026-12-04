@@ -1391,8 +1391,12 @@ describe.skipIf(!pgAvailable)("network service, several apps (Postgres)", () => 
     expect(JSON.stringify(queued)).not.toMatch(/Theo|#invite=/);
     expect(await count(sql`select count(*)::int as n from platform.member_invitations where redeemed_at is null`)).toBe(0);
     const claim = { ...request, messageId: "claim-reviewed-invite", text: `Check invite ${reviewId}` };
-    const waiting = await send({ ...claim, messageId: "invite-review-pending" });
+    const waiting = await send({ ...claim, messageId: "invite-review-pending", text: `CHECK INVITE ${reviewId}.` });
     expect((await waiting.json()).replies.join("\n")).toContain("still waiting for review");
+    const questionNotClaim = await send({ ...claim, messageId: "invite-review-question", text: `CHECK INVITE ${reviewId}?` });
+    expect((await questionNotClaim.json()).replies.join("\n")).not.toContain("still waiting for review");
+    const doubleDotNotClaim = await send({ ...claim, messageId: "invite-review-double-dot", text: `CHECK INVITE ${reviewId}..` });
+    expect((await doubleDotNotClaim.json()).replies.join("\n")).not.toContain("still waiting for review");
     expect((await staff("POST", "rev-tok", { id: reviewId, decision: "approve" })).status).toBe(200);
     const obsoletePending = await send(pending.confirmation);
     expect(obsoletePending.status).toBe(409);
@@ -1402,7 +1406,7 @@ describe.skipIf(!pgAvailable)("network service, several apps (Postgres)", () => 
     expect(fresh.status).toBe(200);
     const [, unused] = (await fresh.json()).replies[0].match(/#invite=([a-zA-Z0-9_-]{43})$/) ?? [];
     expect(unused).toHaveLength(43);
-    const repeated = await send({ ...claim, messageId: "repeat-reviewed-invite" });
+    const repeated = await send({ ...claim, messageId: "repeat-reviewed-invite", text: `check invite ${reviewId.toUpperCase()}!` });
     expect((await repeated.json()).replies.join("\n")).toContain("already received");
     expect(await rt.unitOfWork(net => net.holdMember(invited.memberId, "fixture-reviewer"))).toEqual({ ok: true });
     expect((await send(claim)).status).toBe(409);

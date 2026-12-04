@@ -60,7 +60,7 @@ import {
 } from "./work-comms.ts";
 import type { ExternalFeedbackInput, PublicUpdate, SubmitProfileExtras } from "../../mcp/src/hooks.ts";
 import { NetworkRuntime, type RuntimeHost, type StagedMemberInvitation } from "./runtime.ts";
-import { isMemberInvitationLink, memberInvitationLink, type InviteRelationship, type MemberInviteEvidence, type MemberInviteRequest } from "../src/invitation.ts";
+import { inviteReviewCommand, isMemberInvitationLink, memberInvitationLink, type InviteRelationship, type MemberInviteEvidence, type MemberInviteRequest } from "../src/invitation.ts";
 import { automatedFacetPredicate, birthColumns, effectiveAgeOf, effectiveParticipation, type AgeRow } from "./snapshot.ts";
 import { storedTeenStatus, type StoredTeenStatus } from "./teen-roster.ts";
 import { teenIntroSwitchAllowed } from "../../core/src/generated/teenIntroSwitch.ts";
@@ -4137,7 +4137,7 @@ export class NetworkService implements RuntimeHost {
         rt.unit.memberCommand = tx => this.replyToHomeHelp(tx, rt, memberId, signedDirect.from, rowId, homeHelp);
         return "bounded_home_help";
       }
-      const inviteReview = signedDirect && /^check invite (mir_[0-9a-f]{32})$/i.exec(ev.text.trim())?.[1]?.toLowerCase();
+      const inviteReview = signedDirect && inviteReviewCommand(ev.text);
       if (inviteReview && rt.signedMemberTurn(memberId, rowId)) {
         rt.unit.inbound = inbound;
         rt.unit.privateInviteTurn = true;
