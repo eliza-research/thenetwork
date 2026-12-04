@@ -109,9 +109,18 @@ export async function serveHttp<Data = unknown>(options: Options<Data>): Promise
         await writeResponse(new Response("Request body too large", { status: 413 }), out, false);
         return;
       }
-      const request = makeRequest(incoming, body);
-      const response = await dispatch(request);
-      await writeResponse(response ?? new Response("not found", { status: 404 }), out, method === "HEAD");
+      const abort = new AbortController();
+      const onClose = () => {
+        if (!out.writableEnded) abort.abort();
+      };
+      out.on("close", onClose);
+      try {
+        const request = makeRequest(incoming, body, abort.signal);
+        const response = await dispatch(request);
+        await writeResponse(response ?? new Response("not found", { status: 404 }), out, method === "HEAD");
+      } finally {
+        out.removeListener("close", onClose);
+      }
     })().catch(error => {
       if (options.development) console.error(error);
       if (out.headersSent) out.destroy();
@@ -199,7 +208,7 @@ export async function serveHttp<Data = unknown>(options: Options<Data>): Promise
     },
   };
 
-  function makeRequest(incoming: IncomingMessage, body?: Buffer): RouteRequest {
+  function makeRequest(incoming: IncomingMessage, body?: Buffer, signal?: AbortSignal): RouteRequest {
     const path = incoming.url?.startsWith("/") ? incoming.url : "/";
     const host = incoming.headers.host ?? `${literalHost(hostname)}:${server.port}`;
     const headers = new Headers();
@@ -210,6 +219,7 @@ export async function serveHttp<Data = unknown>(options: Options<Data>): Promise
     const request = new Request(`http://${host}${path}`, {
       method: incoming.method,
       headers,
+      ...(signal ? { signal } : {}),
       ...(body?.length ? { body: new Uint8Array(body) } : {}),
     }) as RouteRequest;
     Object.defineProperty(request, "params", { value: {}, configurable: true });

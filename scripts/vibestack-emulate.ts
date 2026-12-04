@@ -240,7 +240,7 @@ export function refreshManifestHashes(root = REPO_ROOT, manifestPath = DEFAULT_M
     ...entry,
     contractHash: computeContractHash(root, entry.files),
   }));
-  saveManifest(root, { version: 1, entries: updatedEntries }, manifestPath);
+  saveManifest(root, { ...manifest, version: 1, entries: updatedEntries }, manifestPath);
   return updatedEntries.length;
 }
 

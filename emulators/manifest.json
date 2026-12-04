@@ -62,18 +62,18 @@
       "kind": "http",
       "provider": "vibestack-custom",
       "baseUrlEnv": "MARKETING_MOCK_BASE_URL",
-      "docsUrl": "https://docs.apollo.io/reference/",
-      "files": [
-        "packages/mock-services/src/services/apollo.ts"
-      ],
-      "status": "unverified",
-      "contractHash": "379cfd290e03feafefd3b7c0b488e49b014b6b13672245452550f8de06fc51e7",
       "baseUrlEnvs": [
         "MARKETING_MOCK_BASE_URL"
       ],
       "envVars": [
         "APOLLO_API_KEY"
-      ]
+      ],
+      "docsUrl": "https://docs.apollo.io/reference/",
+      "files": [
+        "packages/mock-services/src/services/apollo.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "39e3e90a508378f84f4d3531852732c415df683939ab842d6a0bdb2f85a004e3"
     },
     {
       "service": "arxiv",
@@ -127,13 +127,6 @@
       "kind": "http",
       "provider": "vibestack-custom",
       "baseUrlEnv": "BLOOIO_API_BASE",
-      "docsUrl": "https://docs.blooio.com/",
-      "files": [
-        "packages/mock-services/src/services/blooio.ts",
-        "test/twins/services/blooio.ts"
-      ],
-      "status": "unverified",
-      "contractHash": "39b9465c640ce2ad0fe3065804a2183a7d3ef96b2d19f71f387f23ea7585791c",
       "baseUrlEnvs": [
         "MARKETING_MOCK_BASE_URL",
         "MOCK_SERVICES_URL"
@@ -141,24 +134,31 @@
       "envVars": [
         "BLOOIO_API_KEY",
         "BLOOIO_WEBHOOK_SECRET"
-      ]
+      ],
+      "docsUrl": "https://docs.blooio.com/",
+      "files": [
+        "packages/mock-services/src/services/blooio.ts",
+        "test/twins/services/blooio.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "39b9465c640ce2ad0fe3065804a2183a7d3ef96b2d19f71f387f23ea7585791c"
     },
     {
       "service": "cf-access",
       "kind": "http",
       "provider": "vibestack-custom",
       "baseUrlEnv": "OBSERVATORY_CF_ACCESS_CERTS_URL",
+      "envVars": [
+        "OBSERVATORY_CF_ACCESS_AUD",
+        "OBSERVATORY_CF_ACCESS_TEAM"
+      ],
       "docsUrl": "https://developers.cloudflare.com/cloudflare-one/identity/authorization-cookie/validating-json/",
       "files": [
         "packages/mock-services/src/services/ops.ts",
         "test/twins/services/cf-access.ts"
       ],
       "status": "unverified",
-      "contractHash": "affcf60a9dc6237cbc75ed0cc534fd10de1b1137ea1bd1937d0f468f52f1c8f8",
-      "envVars": [
-        "OBSERVATORY_CF_ACCESS_AUD",
-        "OBSERVATORY_CF_ACCESS_TEAM"
-      ]
+      "contractHash": "affcf60a9dc6237cbc75ed0cc534fd10de1b1137ea1bd1937d0f468f52f1c8f8"
     },
     {
       "service": "clinicaltrials",
@@ -269,17 +269,17 @@
       "kind": "http",
       "provider": "vibestack-custom",
       "baseUrlEnv": "NETWORK_CLOUD_DELIVERY_ORIGIN",
+      "aliases": [
+        "cloud-auth",
+        "eliza"
+      ],
       "docsUrl": "https://eliza.app/docs",
       "files": [
         "packages/mock-services/src/services/cloud-auth.ts",
         "test/twins/services/eliza-cloud.ts"
       ],
       "status": "unverified",
-      "contractHash": "02c1e58aadeca5f27fe9ed0c0115109608797ea20fb9f778563146e1eada9988",
-      "aliases": [
-        "cloud-auth",
-        "eliza"
-      ]
+      "contractHash": "02c1e58aadeca5f27fe9ed0c0115109608797ea20fb9f778563146e1eada9988"
     },
     {
       "service": "email",
@@ -433,19 +433,19 @@
       "kind": "http",
       "provider": "vibestack-custom",
       "baseUrlEnv": "MARKETING_GMAIL_BASE_URL",
-      "docsUrl": "https://mail.google.com/",
-      "files": [
-        "packages/mock-services/src/services/gmail-web.ts"
-      ],
-      "status": "unverified",
-      "contractHash": "2eb39a506764dd855f2ec19fdd32f02bf6ca86112109ac5e0d249e529d76d8fb",
       "baseUrlEnvs": [
         "MARKETING_MOCK_BASE_URL",
         "MOCK_SERVICES_URL"
       ],
       "aliases": [
         "marketing-gmail"
-      ]
+      ],
+      "docsUrl": "https://mail.google.com/",
+      "files": [
+        "packages/mock-services/src/services/gmail-web.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "2eb39a506764dd855f2ec19fdd32f02bf6ca86112109ac5e0d249e529d76d8fb"
     },
     {
       "service": "google-ads",
@@ -633,16 +633,6 @@
       "kind": "http",
       "provider": "vibestack-custom",
       "baseUrlEnv": "LUMA_API_BASE_URL",
-      "docsUrl": "https://docs.lu.ma/reference/getting-started-with-your-api",
-      "files": [
-        "packages/mock-services/src/services/discovery.ts",
-        "packages/mock-services/src/services/events.ts",
-        "packages/mock-services/src/services/ops.ts",
-        "test/twins/services/external-recs.ts",
-        "test/twins/services/luma.ts"
-      ],
-      "status": "unverified",
-      "contractHash": "1641760d7c18847f1a98e867934d293403f0cd6d1d1fc20ab5a7fec7dcf2a3b1",
       "baseUrlEnvs": [
         "LUMA_WEB_BASE_URL"
       ],
@@ -654,13 +644,29 @@
         "lu",
         "luma-api",
         "luma-web"
-      ]
+      ],
+      "docsUrl": "https://docs.lu.ma/reference/getting-started-with-your-api",
+      "files": [
+        "packages/mock-services/src/services/discovery.ts",
+        "packages/mock-services/src/services/events.ts",
+        "packages/mock-services/src/services/ops.ts",
+        "test/twins/services/external-recs.ts",
+        "test/twins/services/luma.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "1641760d7c18847f1a98e867934d293403f0cd6d1d1fc20ab5a7fec7dcf2a3b1"
     },
     {
       "service": "meetup",
       "kind": "http",
       "provider": "vibestack-custom",
       "baseUrlEnv": "MEETUP_GRAPHQL_URL",
+      "envVars": [
+        "MEETUP_OAUTH_ACCESS_TOKEN"
+      ],
+      "aliases": [
+        "meetup-oauth"
+      ],
       "docsUrl": "https://www.meetup.com/api/guide/",
       "files": [
         "packages/mock-services/src/services/discovery.ts",
@@ -668,13 +674,7 @@
         "test/twins/services/meetup.ts"
       ],
       "status": "unverified",
-      "contractHash": "a233941a6777efb80295176da4390978c608618aa287c670db5a481da75dc05c",
-      "envVars": [
-        "MEETUP_OAUTH_ACCESS_TOKEN"
-      ],
-      "aliases": [
-        "meetup-oauth"
-      ]
+      "contractHash": "a233941a6777efb80295176da4390978c608618aa287c670db5a481da75dc05c"
     },
     {
       "service": "meta-ads",
@@ -791,13 +791,6 @@
       "kind": "http",
       "provider": "vibestack-custom",
       "baseUrlEnv": "PUBLIC_EVENTS_FEED_URL",
-      "docsUrl": "https://dev.socrata.com/",
-      "files": [
-        "packages/mock-services/src/services/discovery.ts",
-        "test/twins/services/public-events.ts"
-      ],
-      "status": "unverified",
-      "contractHash": "c39d0ef0d33bbbdb1e3cb81b21c5294e4904a879ad40f2d9be5afccdc5b05768",
       "baseUrlEnvs": [
         "MUNICIPAL_OPENDATA_BASE_URL"
       ],
@@ -809,21 +802,20 @@
         "municipal-opendata",
         "nycgovparks",
         "sfgov"
-      ]
+      ],
+      "docsUrl": "https://dev.socrata.com/",
+      "files": [
+        "packages/mock-services/src/services/discovery.ts",
+        "test/twins/services/public-events.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "c39d0ef0d33bbbdb1e3cb81b21c5294e4904a879ad40f2d9be5afccdc5b05768"
     },
     {
       "service": "r2",
       "kind": "http",
       "provider": "vibestack-custom",
       "baseUrlEnv": "R2_ENDPOINT",
-      "docsUrl": "https://developers.cloudflare.com/r2/api/s3/api/",
-      "files": [
-        "packages/mock-services/src/services/s3.ts",
-        "test/twins/services/r2.ts",
-        "test/twins/sigv4.ts"
-      ],
-      "status": "unverified",
-      "contractHash": "a5a622aeb0bd13859346ddca2532ea2761ee2067db29d48506d412e47aa1fe0b",
       "baseUrlEnvs": [
         "BACKUP_R2_ENDPOINT",
         "TRAJECTORY_R2_ENDPOINT"
@@ -831,7 +823,15 @@
       "aliases": [
         "aws",
         "s3"
-      ]
+      ],
+      "docsUrl": "https://developers.cloudflare.com/r2/api/s3/api/",
+      "files": [
+        "packages/mock-services/src/services/s3.ts",
+        "test/twins/services/r2.ts",
+        "test/twins/sigv4.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "a5a622aeb0bd13859346ddca2532ea2761ee2067db29d48506d412e47aa1fe0b"
     },
     {
       "service": "reddit",
@@ -852,20 +852,20 @@
       "kind": "http",
       "provider": "vibestack-custom",
       "baseUrlEnv": "MARKETING_MOCK_BASE_URL",
-      "docsUrl": "https://rentahuman.ai/",
-      "files": [
-        "packages/mock-services/src/services/ops.ts",
-        "packages/mock-services/src/services/rentahuman.ts"
-      ],
-      "status": "unverified",
-      "contractHash": "32d469b59acf3a7ba1fdafbca7093e3abfb1368e480fe01b6c4959bb45c12a8e",
       "baseUrlEnvs": [
         "MARKETING_MOCK_BASE_URL"
       ],
       "envVars": [
         "RENTAHUMAN_API_KEY",
         "RENTAHUMAN_WEBHOOK_SECRET"
-      ]
+      ],
+      "docsUrl": "https://rentahuman.ai/",
+      "files": [
+        "packages/mock-services/src/services/ops.ts",
+        "packages/mock-services/src/services/rentahuman.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "32d469b59acf3a7ba1fdafbca7093e3abfb1368e480fe01b6c4959bb45c12a8e"
     },
     {
       "service": "resend",
@@ -927,19 +927,19 @@
       "kind": "http",
       "provider": "vibestack-custom",
       "baseUrlEnv": "MARKETING_MOCK_BASE_URL",
-      "docsUrl": "https://docs.stripe.com/api",
-      "files": [
-        "packages/mock-services/src/services/stripe.ts"
-      ],
-      "status": "unverified",
-      "contractHash": "d9776745dfb4f2a42c574325676bc68ea69955f802cfb8988d98cc0891dcd620",
       "baseUrlEnvs": [
         "MARKETING_MOCK_BASE_URL"
       ],
       "envVars": [
         "STRIPE_SECRET_KEY",
         "STRIPE_WEBHOOK_SECRET"
-      ]
+      ],
+      "docsUrl": "https://docs.stripe.com/api",
+      "files": [
+        "packages/mock-services/src/services/stripe.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "d9776745dfb4f2a42c574325676bc68ea69955f802cfb8988d98cc0891dcd620"
     },
     {
       "service": "surplus",
@@ -1010,13 +1010,6 @@
       "kind": "http",
       "provider": "vibestack-custom",
       "baseUrlEnv": "TURNSTILE_VERIFY_URL",
-      "docsUrl": "https://developers.cloudflare.com/turnstile/get-started/server-side-validation/",
-      "files": [
-        "packages/mock-services/src/services/ops.ts",
-        "test/twins/services/turnstile.ts"
-      ],
-      "status": "unverified",
-      "contractHash": "c19b468fe2128dd8651af7a077b0bd5daf2a4ec41f6ad246068ccdd91946ed9d",
       "baseUrlEnvs": [
         "TURNSTILE_SCRIPT_URL"
       ],
@@ -1025,23 +1018,30 @@
       ],
       "aliases": [
         "cloudflare"
-      ]
+      ],
+      "docsUrl": "https://developers.cloudflare.com/turnstile/get-started/server-side-validation/",
+      "files": [
+        "packages/mock-services/src/services/ops.ts",
+        "test/twins/services/turnstile.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "c19b468fe2128dd8651af7a077b0bd5daf2a4ec41f6ad246068ccdd91946ed9d"
     },
     {
       "service": "twilio",
       "kind": "http",
       "provider": "vibestack-custom",
       "baseUrlEnv": "TWILIO_VERIFY_BASE_URL",
+      "aliases": [
+        "twilio-verify"
+      ],
       "docsUrl": "https://www.twilio.com/docs/verify/api",
       "files": [
         "packages/mock-services/src/services/twilio.ts",
         "test/twins/services/twilio-verify.ts"
       ],
       "status": "unverified",
-      "contractHash": "1e9aefbc6b1413c76302f642e94b108603aaf3af6c5337471fcffc65e2e9bf66",
-      "aliases": [
-        "twilio-verify"
-      ]
+      "contractHash": "1e9aefbc6b1413c76302f642e94b108603aaf3af6c5337471fcffc65e2e9bf66"
     },
     {
       "service": "venues",
@@ -1091,33 +1091,33 @@
       "kind": "http",
       "provider": "vibestack-custom",
       "baseUrlEnv": "ALERT_WEBHOOK_URL",
+      "baseUrlEnvs": [
+        "BACKUP_HEARTBEAT_URL",
+        "MARKETING_ATTRIBUTION_URL",
+        "OPS_HEARTBEAT_URL"
+      ],
       "docsUrl": "https://api.slack.com/messaging/webhooks",
       "files": [
         "test/twins/services/webhooks-sink.ts"
       ],
       "status": "unverified",
-      "contractHash": "d8e1043a6a1e83e5c82e117390ac33a822bb38690a265590be8bdb8ce286dfcb",
-      "baseUrlEnvs": [
-        "BACKUP_HEARTBEAT_URL",
-        "MARKETING_ATTRIBUTION_URL",
-        "OPS_HEARTBEAT_URL"
-      ]
+      "contractHash": "d8e1043a6a1e83e5c82e117390ac33a822bb38690a265590be8bdb8ce286dfcb"
     },
     {
       "service": "workers-ai",
       "kind": "image",
       "provider": "vibestack-custom",
       "baseUrlEnv": "CLOUDFLARE_AI_BASE_URL",
+      "aliases": [
+        "cloudflare-ai"
+      ],
       "docsUrl": "https://developers.cloudflare.com/workers-ai/api/",
       "files": [
         "packages/mock-services/src/services/workers-ai.ts",
         "test/twins/services/workers-ai.ts"
       ],
       "status": "unverified",
-      "contractHash": "e2593d08342b8cb6b61bbb0b380ee733c771bd57936f5e404e95bd1ce1d61fb0",
-      "aliases": [
-        "cloudflare-ai"
-      ]
+      "contractHash": "e2593d08342b8cb6b61bbb0b380ee733c771bd57936f5e404e95bd1ce1d61fb0"
     },
     {
       "service": "x",

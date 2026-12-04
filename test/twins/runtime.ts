@@ -177,10 +177,8 @@ export interface TwinServerOptions {
    */
   readonly transport?: "serveHttp" | "rawHttp";
   readonly handler: TwinHandler;
-  /** Optional hook invoked by `POST /__control/reset`. */
-  readonly onReset?: () => void | Promise<void>;
-  /** Optional state snapshot provider for `GET /__control/state`. */
-  readonly getState?: () => unknown;
+  readonly onReset?: (namespace?: string) => void | Promise<void>;
+  readonly getState?: (namespace?: string) => unknown;
 }
 
 export interface TwinServer {
@@ -401,7 +399,9 @@ export async function createTwinServer(options: TwinServerOptions): Promise<Twin
       if (scopeNs === "default") {
         faults.clear();
         traffic.clear(options.service);
-        await options.onReset?.();
+        await options.onReset?.(scopeNs);
+      } else {
+        await options.onReset?.(scopeNs);
       }
       return jsonResponse({ ok: true, reset: true, namespace: scopeNs }, 200, CORS_HEADERS);
     }
@@ -426,13 +426,14 @@ export async function createTwinServer(options: TwinServerOptions): Promise<Twin
 
     if (pathname === "/__control/state" && req.method === "GET") {
       const targetNs = sanitizeNs(query.namespace) ?? namespace;
-      const state = options.getState
-        ? options.getState()
-        : {
-            service: options.service,
-            trafficCount: traffic.list(options.service).length,
-            armedFaults: controlFaults.list().length,
-          };
+      const stateFor = (ns: string) =>
+        options.getState
+          ? options.getState(ns)
+          : {
+              service: options.service,
+              trafficCount: traffic.list(options.service).length,
+              armedFaults: controlFaults.list().length,
+            };
       if (asBoolean(query.all) === true) {
         const seen = new Set<string>(["default", targetNs]);
         for (const r of controlRequests.list()) {
@@ -443,11 +444,11 @@ export async function createTwinServer(options: TwinServerOptions): Promise<Twin
         }
         const namespaces: Record<string, unknown> = Object.create(null) as Record<string, unknown>;
         for (const ns of seen) {
-          namespaces[ns] = state;
+          namespaces[ns] = stateFor(ns);
         }
         return jsonResponse({ ok: true, namespaces }, 200, CORS_HEADERS);
       }
-      return jsonResponse({ ok: true, namespace: targetNs, state }, 200, CORS_HEADERS);
+      return jsonResponse({ ok: true, namespace: targetNs, state: stateFor(targetNs) }, 200, CORS_HEADERS);
     }
 
     if (pathname === "/__control/fault" && req.method === "GET") {

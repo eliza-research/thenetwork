@@ -659,7 +659,7 @@ export function createSessionState(sessionId: string, seed: number, startMs: num
 }
 
 export class MockClockAdapter implements Clock {
-  private readonly sim: SimClock;
+  private sim: SimClock;
   private external?: Clock;
 
   constructor(startMs = DEFAULT_MOCK_EPOCH_MS, external?: Clock) {
@@ -673,7 +673,11 @@ export class MockClockAdapter implements Clock {
 
   set(ms: number): void {
     this.external = undefined;
-    this.sim.set(ms);
+    if (ms < this.sim.now()) {
+      this.sim = new SimClock(ms);
+    } else {
+      this.sim.set(ms);
+    }
   }
 
   advance(ms: number): void {
