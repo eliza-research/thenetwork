@@ -46,6 +46,16 @@ describe("dating shownTo answer reading", () => {
     expect(shownTo("not women and men and not nonbinary")).toEqual(["man"]);
   });
 
+  it("keeps a both-sides marker across a clause break or trailing fillers", () => {
+    expect(shownTo("not men and women, either")).toEqual([]);
+    expect(shownTo("not men and women, not at all")).toEqual([]);
+    expect(shownTo("no men and women at all please")).toEqual([]);
+    expect(shownTo("not men and women either lol")).toEqual([]);
+    // The marker must not leak from a real next clause.
+    expect(shownTo("not men and women are fine, I'm not picky at all")).toEqual(["woman"]);
+    expect(shownTo("not men, and women are totally fine, no problem at all")).toEqual(["woman"]);
+  });
+
   it("does not let a both-sides marker leak across 'and' to the affirmed side", () => {
     expect(shownTo("neither men and women")).toEqual([]);
     expect(shownTo("no men and women at all")).toEqual([]);

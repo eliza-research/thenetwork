@@ -965,7 +965,9 @@ function readShownTo(t: string): Cand<Gender[]> | undefined {
   const both = /^\s*(?:both|either|both of them|women and men|men and women|everyone|anyone)\b/.exec(t);
   if (both) return cand(["man", "woman"] as Gender[], s, both, 0.9);
   const add = new Set<Gender>(), drop = new Set<Gender>();
-  for (const c of t.split(/[,;.!?]|\bbut\b/)) {
+  const clauses = t.split(/[,;.!?]|\bbut\b/);
+  for (let ci = 0; ci < clauses.length; ci++) {
+    const c = clauses[ci]!;
     const words = c.match(/[a-z']+/g) ?? [];
     // negAttached tracks whether the active negation was attached to the
     // immediately preceding gender term: only then does "and" end its scope.
@@ -981,8 +983,16 @@ function readShownTo(t: string): Cand<Gender[]> | undefined {
       if (w === "and") {
         // A both-sides marker ("neither", or a trailing "either" / "at all")
         // means the negation covers the whole list, so "and" does not end it.
+        // Trailing fillers ("please", "lol") after the marker do not cancel
+        // it, and the marker may sit in the next clause when that clause is
+        // nothing but the marker ("not men and women, either").
         const tail = words.slice(i + 1);
-        const bothSides = words[negAt] === "neither" || tail[tail.length - 1] === "either" || (tail[tail.length - 2] === "at" && tail[tail.length - 1] === "all");
+        let end = tail.length;
+        while (end > 0 && /^(?:please|pls|lol|haha|lmao|thanks|thx|ty)$/.test(tail[end - 1]!)) end--;
+        const trimmed = tail.slice(0, end);
+        const next = (clauses[ci + 1] ?? "").trim().toLowerCase();
+        const nextIsMarker = /^(?:either|neither|not at all|at all)(?:\s+(?:please|pls|lol|haha|lmao|thanks|thx|ty))*$/.test(next);
+        const bothSides = words[negAt] === "neither" || trimmed[trimmed.length - 1] === "either" || (trimmed[trimmed.length - 2] === "at" && trimmed[trimmed.length - 1] === "all") || nextIsMarker;
         if (negAttached && !bothSides) { neg = false; negAttached = false; }
         continue;
       }
