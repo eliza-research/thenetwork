@@ -1791,7 +1791,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     if (out.desireId && notWanted.has(out.desireId)) { delete out.desireId; if (out.kind === "people_request") out.kind = "other"; }
     const want = u.wants.find(w => !notWanted.has(w));
     if (!out.desireId && want && !out.abuse.length && (out.kind === "other" || out.kind === "ack" || out.kind === "people_request")) {
-      const def = desireById.get(want)!;
+      const def = allDesireById.get(want)!;
       out.desireId = def.id; out.category = def.category; out.kind = "people_request";
       for (const t of def.needsInterests) if (!out.tags.includes(t)) out.tags.push(t);
     }
@@ -4707,7 +4707,7 @@ export class ConsentNetwork implements NetworkUnderTest {
    * the requester hears ("they play bass") and the reason the candidate hears ("you're both into X").
    */
   private askFit(id: MemberId, x: MemberId, req: { desireId?: string; tags: string[] }, known = this.knownProfiles()): { fit: number; why: string; whyBack: string } {
-    const def = req.desireId ? desireById.get(req.desireId) : undefined;
+    const def = req.desireId ? allDesireById.get(req.desireId) : undefined;
     const k = known.get(x);
     if (!k) return { fit: 0, why: "", whyBack: GOOD_FIT };
     // The fit uses everything we know; the words use only what each member allowed us to share
@@ -4717,7 +4717,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     if (def) {
       const strong = def.needsSkills.find(sk => k.strongSkills.has(sk));
       const skill = def.needsSkills.find(sk => k.skills.has(sk));
-      const pool = def.pool && [...k.desires.keys()].some(d => desireById.get(d)?.pool === def.pool);
+      const pool = def.pool && [...k.desires.keys()].some(d => allDesireById.get(d)?.pool === def.pool);
       const interest = def.needsInterests.filter(t => k.interests.has(t));
       if (strong) { s = 1; why = said(strong, theySkill(strong)); }
       else if (pool) { s = 0.85; }
@@ -9698,7 +9698,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     // Only what the others allowed us to share (network-consent-11): a skill or an interest on a
     // shareable facet. Their wants are never quoted ("who also wants to ..."): wants are matchable only.
     for (const [d, categories] of me.desires) {
-      const def = desireById.get(d);
+      const def = allDesireById.get(d);
       if (!def || !categories.has(o.category) || def.category === "romance") continue;
       if (others.some(k => def.needsSkills.some(sk => k.strongSkills.has(sk) && k.sharedSkills.has(sk)))) return say.help(def.text);
     }
@@ -10116,7 +10116,7 @@ export class ConsentNetwork implements NetworkUnderTest {
         });
       }
       for (const [d, statedAt] of m.learned.desires) {
-        const def = desireById.get(d);
+        const def = allDesireById.get(d);
         if (!def || !this.learnedLive(m.id, d, statedAt, now, stored.get(m.id) ?? [])) continue;
         // The intent is as old as the member's statement, not refreshed on every run.
         intents.push(learnedStandingIntent(m.id, def, statedAt));
@@ -10311,7 +10311,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     const control = this.members.get(id)?.intentControls?.[`learned:${desireId}`];
     const status = control ? INTENT_CONTROL_STATUS[control] : "active";
     const phase = standingIntentPhaseAt({ status, createdAt: statedAt, horizonDays: learnedIntentDays }, now);
-    const objective = desireById.get(desireId)?.text;
+    const objective = allDesireById.get(desireId)?.text;
     const blockingRecord = phase === "IntentLive" && objective !== undefined && own.some(i =>
       i.objective === objective && standingIntentBlocksLearnedCopy(standingIntentPhaseAt(i, now)));
     return learnedIntentMayProject(phase, blockingRecord);
@@ -11505,7 +11505,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       if (!standingIntentLive(i, now) || this.declinedIds.has(i.memberId)) continue;
       firstIntentExpiry = Math.min(firstIntentExpiry, standingIntentDeadline(i));
       const x = get(i.memberId); x.intents++;
-      const def = [...desireById.values()].find(d => d.text === i.objective);
+      const def = [...allDesireById.values()].find(d => d.text === i.objective);
       if (def) addDesire(x, def, i);
     }
     const stored = byMember(snap.intents);
@@ -11515,7 +11515,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       this.vouchedSkills.get(m.id)?.forEach(t => x.strongSkills.add(t));
       for (const [d, at] of m.learned.desires) if (this.learnedLive(m.id, d, at, now, stored.get(m.id) ?? [])) {
         firstIntentExpiry = Math.min(firstIntentExpiry, standingIntentDeadline({ createdAt: at, horizonDays: learnedIntentDays }));
-        const def = desireById.get(d);
+        const def = allDesireById.get(d);
         if (def) addDesire(x, def, learnedStandingIntent(m.id, def, at));
         x.intents++;
       }
