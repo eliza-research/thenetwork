@@ -98,6 +98,8 @@ describe("plans request reading", () => {
       "busy, plans this coming weekend",
       "No thanks, plans for tomorrow.",
       "plans for tomorrow, anyone free?",
+      "does Sam have plans tomorrow?",
+      "I have plans tomorrow?",
     ]) {
       expect(classify(sample).kind, sample).not.toBe("plans_request");
     }
