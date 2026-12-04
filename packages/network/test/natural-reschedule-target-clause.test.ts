@@ -206,6 +206,21 @@ test("excludes rejected, duration and end times and keeps a 12-hour HH:MM only i
       originalAt: ORIGINAL_AT,
     }),
   ).toEqual({ kind: "request", originalAt: ORIGINAL_AT, proposedAt: tuesday10am });
+  // "for 1:30" with no unit is a duration too, not a start time.
+  expect(
+    parseNaturalReschedule("Move it to tomorrow morning, for 1:30", {
+      nowMs: NOW_MS,
+      tz: TZ,
+      originalAt: ORIGINAL_AT,
+    }),
+  ).toEqual({ kind: "request", originalAt: ORIGINAL_AT, proposedAt: tuesday10am });
+  expect(
+    parseNaturalReschedule("Move it to tomorrow evening, for 1:30", {
+      nowMs: NOW_MS,
+      tz: TZ,
+      originalAt: ORIGINAL_AT,
+    }),
+  ).toEqual({ kind: "request", originalAt: ORIGINAL_AT, proposedAt: tuesday7pm });
   // The rejected time is skipped; the offered alternative after "but" is read.
   expect(
     parseNaturalReschedule("Move it to tomorrow evening not 6:30 but 7:30", {
@@ -214,6 +229,28 @@ test("excludes rejected, duration and end times and keeps a 12-hour HH:MM only i
       originalAt: ORIGINAL_AT,
     }),
   ).toEqual({ kind: "request", originalAt: ORIGINAL_AT, proposedAt: Date.UTC(2026, 9, 6, 23, 30) });
+  // "anything but", "doesn't work" and "can't do" also reject the time.
+  expect(
+    parseNaturalReschedule("Move it to tomorrow evening, anything but 6:30", {
+      nowMs: NOW_MS,
+      tz: TZ,
+      originalAt: ORIGINAL_AT,
+    }),
+  ).toEqual({ kind: "request", originalAt: ORIGINAL_AT, proposedAt: tuesday7pm });
+  expect(
+    parseNaturalReschedule("Move it to tomorrow evening, 6:30 doesn't work", {
+      nowMs: NOW_MS,
+      tz: TZ,
+      originalAt: ORIGINAL_AT,
+    }),
+  ).toEqual({ kind: "request", originalAt: ORIGINAL_AT, proposedAt: tuesday7pm });
+  expect(
+    parseNaturalReschedule("Move it to tomorrow evening, can't do 6:30", {
+      nowMs: NOW_MS,
+      tz: TZ,
+      originalAt: ORIGINAL_AT,
+    }),
+  ).toEqual({ kind: "request", originalAt: ORIGINAL_AT, proposedAt: tuesday7pm });
   // A 12-hour reading outside the daypart falls back to the daypart default.
   expect(
     parseNaturalReschedule("Move it to tomorrow evening 1:00", {
@@ -236,21 +273,30 @@ test("excludes rejected, duration and end times and keeps a 12-hour HH:MM only i
       originalAt: ORIGINAL_AT,
     }),
   ).toEqual({ kind: "request", originalAt: ORIGINAL_AT, proposedAt: tuesday7pm });
-  // Night reads 12-hour times as AM: 12:30 is 00:30, inside the night range.
+  // Night reads 12-hour times as AM, but 00:30 on the target date is the
+  // night before, not tomorrow night — so 12:30 / 1:00 / 2:00 fall back to
+  // the night default instead of reading a time on the wrong day.
   expect(
     parseNaturalReschedule("Move it to tomorrow night 12:30", {
       nowMs: NOW_MS,
       tz: TZ,
       originalAt: ORIGINAL_AT,
     }),
-  ).toEqual({ kind: "request", originalAt: ORIGINAL_AT, proposedAt: Date.UTC(2026, 9, 6, 4, 30) });
+  ).toEqual({ kind: "request", originalAt: ORIGINAL_AT, proposedAt: tuesday7pm });
+  expect(
+    parseNaturalReschedule("Move it to tomorrow night 1:00", {
+      nowMs: NOW_MS,
+      tz: TZ,
+      originalAt: ORIGINAL_AT,
+    }),
+  ).toEqual({ kind: "request", originalAt: ORIGINAL_AT, proposedAt: tuesday7pm });
   expect(
     parseNaturalReschedule("Move it to tomorrow night 2:00", {
       nowMs: NOW_MS,
       tz: TZ,
       originalAt: ORIGINAL_AT,
     }),
-  ).toEqual({ kind: "request", originalAt: ORIGINAL_AT, proposedAt: Date.UTC(2026, 9, 6, 6, 0) });
+  ).toEqual({ kind: "request", originalAt: ORIGINAL_AT, proposedAt: tuesday7pm });
   // 11:00 is outside the night range (21:00-04:59), so the default is kept.
   expect(
     parseNaturalReschedule("Move it to tomorrow night 11:00", {

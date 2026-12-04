@@ -257,6 +257,10 @@ const CLOCK_TIME_RX = /\b(?:at\s+)?(\d{1,2})(?::([0-5]\d))?\s*(?:(?:to|-|–)\s*
 // daypart reads 12-hour times as AM (12 -> 0) or PM (12 -> 12).
 // Ranges (local time): morning 00:00-11:59, afternoon 12:00-16:59,
 // evening 17:00-20:59, night 21:00-04:59 (wraps past midnight, end 29 == 05:00).
+// Night's 00:00-04:59 part belongs to the next calendar day, so an explicit
+// HH:MM there falls back to the night default (this parser only returns a
+// clock for the target date); its 21:00-23:59 part is unreachable because
+// 12-hour times read as AM. Both are handled in the range check below.
 // "noon" and "tonight" keep the old read (no range check): noon is a point in
 // time and tonight spans the evening/night boundary.
 const DAYPARTS: { rx: RegExp; hour: number; range?: [number, number]; am?: boolean }[] = [
@@ -292,12 +296,14 @@ function parseClockTime(text: string, preferEvening = true): { hour: number; min
   return undefined;
 }
 
-// An HH:MM after "not" / "instead of" / "till" / "until" is a rejected or end
-// time, not the target, and an HH:MM followed by "hours" is a duration
-// ("for 1:30 hours"): skip those and take the first HH:MM that can be the
-// target ("tomorrow evening not 6:30 but 7:30" reads 7:30).
-const EXCLUDED_CLOCK_BEFORE_RX = /(?:\bnot\b|\binstead\s+of\b|\b(?:till|until|til)\b)[\s,]*$/i;
-const EXCLUDED_CLOCK_AFTER_RX = /^\s*(?:hours?|hrs?|hr)\b/i;
+// An HH:MM after "not" / "instead of" / "till" / "until" / "anything but" /
+// "can't do" is a rejected time, not the target; an HH:MM after "for" is a
+// duration ("tomorrow morning, for 1:30"); and an HH:MM followed by "hours"
+// or by "doesn't work" is a duration or a rejected time. Skip those and take
+// the first HH:MM that can be the target ("tomorrow evening not 6:30 but
+// 7:30" reads 7:30).
+const EXCLUDED_CLOCK_BEFORE_RX = /(?:\bnot\b|\binstead\s+of\b|\b(?:till|until|til)\b|\banything\s+but\b|\bcan['\u2019]?t\s+do\b|\bcannot\s+do\b|\bcan\s+not\s+do\b|\bfor\b)[\s,]*$/i;
+const EXCLUDED_CLOCK_AFTER_RX = /^\s*(?:hours?|hrs?|hr)\b|^\s*(?:doesn['\u2019]?t|does\s+not|won['\u2019]?t|do\s+not|don['\u2019]?t)\s+work\b/i;
 function nextTargetClock(text: string): RegExpExecArray | undefined {
   const rx = /\b(\d{1,2}):([0-5]\d)\b/g;
   let m: RegExpExecArray | null;
@@ -326,6 +332,11 @@ function parseClockHourMinute(text: string, preferEvening = true): { hour: numbe
     if (daypart.range) {
       const [start, end] = daypart.range;
       const mapped = raw === 12 ? (daypart.am ? 0 : 12) : daypart.am ? raw : raw + 12;
+      // A wrapping range's early-morning part (night 00:00-04:59) is the next
+      // calendar day, not the target date: "tomorrow night 12:30" is the
+      // night after tomorrow, so it falls back to the daypart default
+      // instead of reading a time on the night before.
+      if (end > 24 && mapped < end - 24) return { hour: daypart.hour, minute: 0 };
       if ((mapped - start + 24) % 24 < end - start) return { hour: mapped, minute };
       return { hour: daypart.hour, minute: 0 };
     }
