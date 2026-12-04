@@ -212,6 +212,7 @@ export async function soloConciergeReply(
   now: number,
   receivedAt: number,
   fallback?: ExternalFallbackOrchestrator,
+  shownPicksOnly = false,
 ): Promise<SoloReply | undefined> {
   const plan = await readSoloConciergePlan(tx, accounts, owner, request, now, receivedAt);
   if (!plan) return;
@@ -220,20 +221,21 @@ export async function soloConciergeReply(
   const member = plan.request.members[0]!;
   const minor = isMinor(member.age);
   if (fallback && isCity(city)) {
-    const ext = await fallback.fetchRecommendations(tx, {
+    const kind = minor ? "ExtPublicMunicipalEvent" : "ExtPublicEvent";
+    const ext = shownPicksOnly ? fallback.currentPicks(owner.app.id, owner.memberId, city, kind) : await fallback.fetchRecommendations(tx, {
       appId: owner.app.id,
       memberId: owner.memberId,
       memberAge: member.age,
       city,
       domain: "friendship",
-      kind: minor ? "ExtPublicMunicipalEvent" : "ExtPublicEvent",
+      kind,
       candidateTags: [...(member.hobbies ?? [])],
       inNetworkCount: 0,
       hoursWaited: 48,
       memberRequested: true,
       limit: 3,
     }).catch(() => undefined);
-    if (ext && ext.recs.length > 0 && ext.body) {
+    if (ext?.body) {
       return {
         body: city === "nyc" ? `${plan.emptyPrefix}\n${ext.body}` : ext.body,
         publicLinks: [...ext.publicLinks],

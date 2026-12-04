@@ -9,11 +9,12 @@ import {afterAll, beforeAll, expect, test, vi} from "vitest";
 import {createHash, randomUUID} from "node:crypto";
 import {SQL} from "../../core/src/runtime/postgres.ts";
 import type { CapitalEvent } from "../../capital/src/index.ts";
-import {ALL_SEED_VENUES, CITY_TZ, SimClock, MINUTE, DAY, computeProspectHmacHash, fromLocal} from "@thenetwork/core";
+import {ALL_SEED_VENUES, CITY_TZ, SimClock, MINUTE, HOUR, DAY, computeProspectHmacHash, fromLocal} from "@thenetwork/core";
 import { PgNetworkCoreBridge } from "../../../apps/marketing/src/network-bridge.ts";
 import { PgMarketingStore } from "../../../apps/marketing/src/store.ts";
 import {applySchema, DEV_PG_PORT} from "../../db/dev-pg.ts";
 import {APPS, type AppInfo} from "../../platform/src/apps.ts";
+import {PgPeopleStore} from "../../platform/src/pg-store.ts";
 import {upsertVenue} from "../../platform/src/venue-store.ts";
 import {svcSign} from "../../core/src/svc/svc-auth.ts";
 import {TURN_PATH, TURN_RECEIPT_PATH, type TurnRequest, type TurnReceiptRequest} from "../../core/src/svc/contract.ts";
@@ -38,14 +39,14 @@ const clock = new SimClock(Date.UTC(2026, 9, 9, 16));
 let sql: SQL, service: NetworkService, server: HttpServer;
 let escaped = 0, code = "";
 const lineSends: SendRequest[] = [];
-const start = async (routePolicy?: Record<string, unknown>, collectedQueue = false, venueProviderFetch?: typeof fetch) => {
+const start = async (routePolicy?: Record<string, unknown>, collectedQueue = false, venueProviderFetch?: typeof fetch, extraEnv: Record<string, string> = {}) => {
   // Only this test's newly created database changes realm markers. The service's
   // normal staging/database mismatch guard stays intact.
   const [realm] = await sql`select current_database() as database,value from platform.settings where key='environment'`;
   if (realm?.database !== db || !["dev","staging"].includes(realm.value)) throw new Error("Owned test realm required");
   await sql`update platform.settings set value=${routePolicy ? "staging" : "dev"} where key='environment'`;
   service = new NetworkService({url, clock, photoStorage:null, instance:"signed-turn-integration",
-    env:{PLATFORM_ENV:routePolicy ? "staging" : "dev", PLATFORM_HASH_KEY:"synthetic-route-test-hash-key", SERVICE_TURN_SECRET:secret, ...(routePolicy ? {NETWORK_ROUTE_AUTHORITY_POLICY:JSON.stringify(routePolicy)} : {}), ...(venueProviderFetch ? { GOOGLE_PLACES_API_KEY: "fixture-places-key" } : {})}, networks:[{id:"ntwrk:nyc",matchingEnabled:false},{id:"slop:nyc",matchingEnabled:false},{id:"friends:nyc",matchingEnabled:false}],
+    env:{PLATFORM_ENV:routePolicy ? "staging" : "dev", PLATFORM_HASH_KEY:"synthetic-route-test-hash-key", SERVICE_TURN_SECRET:secret, ...(routePolicy ? {NETWORK_ROUTE_AUTHORITY_POLICY:JSON.stringify(routePolicy)} : {}), ...(venueProviderFetch ? { GOOGLE_PLACES_API_KEY: "fixture-places-key" } : {}), ...extraEnv}, networks:[{id:"ntwrk:nyc",matchingEnabled:false},{id:"slop:nyc",matchingEnabled:false},{id:"friends:nyc",matchingEnabled:false}],
     venueProviderFetch,
     network:{seed:1}, publicApi:{minStartMs:0,minVerifyMs:0,otp:{name:"fixture",send:async () => {code="314159";return {code};}}},
     adapter:(_net, rt) => {
@@ -791,6 +792,69 @@ test("signed solo concierge fallback spot uses the city at the requested start",
     const unknownPlace = await post(turn("current-trip-unknown-solo-events", current, "Find events near Moon Harbor today", "friends"));
     expect(unknownPlace.status).toBe(200);
     expect((await unknownPlace.json()).replies[0]).toBe("Which San Francisco neighborhood should I use? Ask again with the neighborhood name.");
+  } finally {
+    await server.stop(true);
+    await service.close();
+    await start();
+  }
+}, 60_000);
+
+// spec/soloConcierge.md, "Reply with at most three public events and a reason for each"
+test("signed solo concierge delivers outside picks when the external fallback is on", async () => {
+  await server.stop(true);
+  await service.close();
+  await start(undefined, true, undefined, { NETWORK_EXTERNAL_FALLBACK: "1" });
+  try {
+    const join = async (phone: string, age: number, homeCity: "nyc" | "chicago" = "nyc") => {
+      await service.accounts.invite(APPS.friends, phone);
+      const person = (await service.accounts.personFor(phone))!;
+      const joined = await service.accounts.join(APPS.friends, { e164: phone, personId: person.id }, {
+        firstName: "Ari", age, homeCity, interests: ["nature"],
+        consent: { sms: true, wording: APPS.friends.consent.text },
+      });
+      if (!joined.ok) throw new Error("Outside picks fixture join failed");
+      return joined.membership.memberId;
+    };
+    const before = escaped;
+    const adult = "+12125550271", teen = "+12125550272", visitor = "+12125550273";
+    const adultId = await join(adult, 24);
+    await join(teen, 16);
+    const visitorId = await join(visitor, 24, "chicago");
+    await sql`delete from network.public_events`;
+    clock.advance(2 * MINUTE);
+    const answers = new Map<string, { asked: TurnRequest; answer: unknown }>();
+    for (const [phone, link] of [
+      [adult, "https://www.meetup.com/nyc-builders/events/1001"],
+      [teen, "https://data.cityofnewyork.us/events/nyc-sketch-walk"],
+      [visitor, "https://www.meetup.com/chicago-builders/events/1001"],
+    ] as const) {
+      const asked = turn(`outside-picks-${phone}`, phone, "Anything fun this weekend?", "friends");
+      const response = await post(asked);
+      expect(response.status, phone).toBe(200);
+      const answer = await response.json();
+      expect(answer).toMatchObject({ outcome: "handled", app: "friends", reason: "solo_events", replyKind: "reply" });
+      expect(answer.replies[0]).toContain("Found outside The Network");
+      expect(answer.replies[0]).toContain(link);
+      expect(await (await post(asked)).json()).toEqual(answer);
+      answers.set(phone, { asked, answer });
+    }
+    expect(await sql`select member_id from network.external_rec_feedback where app_id='friends' and action='shown'`).toHaveLength(6);
+
+    await new PgPeopleStore(sql).recordMemberAge("friends", adultId, adult, service.accounts.phoneHash(adult), 16, clock.now());
+    const minorReplay = await post(answers.get(adult)!.asked);
+    expect(minorReplay.status).toBe(409);
+    expect(await minorReplay.json()).toEqual({ error: "turn_concierge_changed", retryable: false });
+    await sql`insert into network.presence (app_id, member_id, city, type, from_at, to_at)
+      values ('friends', ${visitorId}, 'la', 'temporary', ${new Date("2026-10-09T04:00:00Z")}, ${new Date("2026-10-12T04:00:00Z")})`;
+    const tripReplay = await post(answers.get(visitor)!.asked);
+    expect(tripReplay.status).toBe(409);
+    expect(await tripReplay.json()).toEqual({ error: "turn_concierge_changed", retryable: false });
+    expect((await post(answers.get(teen)!.asked)).status).toBe(200);
+    clock.advance(2 * HOUR + MINUTE);
+    const lateReplay = await post(answers.get(teen)!.asked);
+    expect(lateReplay.status).toBe(409);
+    expect(await lateReplay.json()).toEqual({ error: "turn_concierge_changed", retryable: false });
+    expect(escaped).toBe(before);
   } finally {
     await server.stop(true);
     await service.close();

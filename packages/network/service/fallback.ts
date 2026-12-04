@@ -405,6 +405,13 @@ export class ExternalFallbackOrchestrator {
     return true;
   }
 
+  currentPicks(appId: AppId, memberId: MemberId, city: City, kind: ExternalRecKind): { readonly body: string; readonly publicLinks: string[] } | undefined {
+    if (!this.hasActiveSession(appId, memberId)) return undefined;
+    const session = this.sessions.get(this.sessionKey(appId, memberId));
+    if (!session || session.city !== city || session.kind !== kind) return undefined;
+    return formatExternalRecsSms(session.lastShown);
+  }
+
   invalidateOnNewerMemberProbe(appId: AppId, memberId: MemberId, probeSentAt: number): void {
     const key = this.sessionKey(appId, memberId);
     const s = this.sessions.get(key);

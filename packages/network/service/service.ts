@@ -3647,10 +3647,7 @@ export class NetworkService implements RuntimeHost {
             rt.unit.atomicReply = "travel_presence";
             rt.collectedMemberReply(memberId, `sys:${rowId}`, body, "travel_presence");
           } else if (soloEvents) {
-            const useFallback = this.env.NETWORK_EXTERNAL_FALLBACK === "1" || this.env.NETWORK_EXTERNAL_FALLBACK === "true"
-              ? this.fallback
-              : undefined;
-            const reply = await soloConciergeReply(tx, accounts, owner, soloEvents, now, ev.receivedAt, useFallback);
+            const reply = await soloConciergeReply(tx, accounts, owner, soloEvents, now, ev.receivedAt, this.soloFallback());
             if (!reply) return;
             rt.unit.inbound = inbound;
             rt.collectedMemberReply(memberId, `sys:${rowId}`, reply.body, "solo_events", reply.publicLinks);
@@ -4111,6 +4108,10 @@ export class NetworkService implements RuntimeHost {
   private lineAdapter(): ChannelAdapter | undefined {
     for (const rt of this.runtimes.values()) if (rt.adapter.enqueue) return rt.adapter;
     return undefined;
+  }
+
+  private soloFallback(): ExternalFallbackOrchestrator | undefined {
+    return this.env.NETWORK_EXTERNAL_FALLBACK === "1" || this.env.NETWORK_EXTERNAL_FALLBACK === "true" ? this.fallback : undefined;
   }
 
   private async stopAt(e164: string | undefined, app: AppInfo, scope: StopScope, receivedAt: number): Promise<number> {
@@ -5619,7 +5620,7 @@ export class NetworkService implements RuntimeHost {
         const rt = handled.app && handled.memberId ? await this.runtimeOfMember(handled.app, handled.memberId) : undefined;
         const memberId = handled.memberId;
         const period = soloConciergeRequest(input.text);
-        const live = rt && memberId && period && await rt.scoped(tx => soloConciergeReply(tx, this.accountsFor(tx), { app: rt.app, memberId, e164: input.from }, period, this.clock.now(), input.receivedAt)).catch(() => null);
+        const live = rt && memberId && period && await rt.scoped(tx => soloConciergeReply(tx, this.accountsFor(tx), { app: rt.app, memberId, e164: input.from }, period, this.clock.now(), input.receivedAt, this.soloFallback(), true)).catch(() => null);
         if (live === null) return json({error: "concierge_unavailable", retryable: true}, 503);
         const available = typeof live === "object" && live !== null;
         if (!soloReplyReplayAllowed(available, available && handled.replies.length === 1 && handled.replies[0] === live.body)) {
