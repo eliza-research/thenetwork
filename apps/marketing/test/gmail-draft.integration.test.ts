@@ -157,6 +157,7 @@ describe.skipIf(!isPlaywrightAvailable())("Local-Device Gmail (gmail_local) real
     const store = new MemoryMarketingStore({ clock });
     const env: Record<string, string | undefined> = {
       MARKETING_ENV: "dev",
+      MARKETING_MOCK_BASE_URL: mockServices.url,
       MARKETING_GMAIL_ACCOUNT: "operator@example.test",
       MARKETING_GMAIL_BASE_URL: mock.baseUrl,
       MARKETING_GMAIL_SEND_ENABLED: "1",
@@ -304,6 +305,7 @@ describe.skipIf(!isPlaywrightAvailable())("Local-Device Gmail (gmail_local) real
     }
     const env: Record<string, string | undefined> = {
       MARKETING_ENV: "dev",
+      MARKETING_MOCK_BASE_URL: mockServices.url,
       MARKETING_GMAIL_ACCOUNT: "operator@example.test",
       MARKETING_GMAIL_BASE_URL: mock.baseUrl,
       MARKETING_GMAIL_SEND_ENABLED: "1",
