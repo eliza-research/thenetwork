@@ -107,6 +107,44 @@ describe("dating type answer", () => {
     }
   });
 
+  it("does not count a trait after a comparison word as a want", () => {
+    for (const [text, wants] of [
+      ["I go for artsy types rather than adventurous ones.", [0, 0, 1, 0, 0]],
+      ["I want artsy guys instead of adventurous ones.", [0, 0, 1, 0, 0]],
+      ["I want someone artsy instead of ambitious.", [0, 0, 1, 0, 0]],
+      ["I prefer artsy guys to adventurous ones.", [0, 0, 1, 0, 0]],
+      ["I prefer adventurous people more than homebody types.", [1, 0, 0, 0, 0]],
+      ["I want artsy guys as opposed to adventurous ones.", [0, 0, 1, 0, 0]],
+    ] as const) {
+      const p = extractSlopProfile([text]);
+      expect(p.typeWants?.value, text).toEqual(wants);
+      expect(p.typeSelf, text).toBeUndefined();
+    }
+  });
+
+  it("keeps a trait after but also", () => {
+    for (const [text, wants] of [
+      ["Looking for someone who's driven but also cozy.", [0, 0, 0, 1, 1]],
+      ["I like adventurous people but I also go for artsy types.", [1, 0, 1, 0, 0]],
+    ] as const) {
+      const p = extractSlopProfile([text]);
+      expect(p.typeWants?.value, text).toEqual(wants);
+      expect(p.typeSelf, text).toBeUndefined();
+    }
+  });
+
+  it("pins though, except and other than as object ends", () => {
+    for (const [text, wants] of [
+      ["I go for artsy types though homebody types are fine too.", [0, 0, 1, 0, 0]],
+      ["I want artsy guys except homebody ones.", [0, 0, 1, 0, 0]],
+      ["I go for artsy types other than homebody ones.", [0, 0, 1, 0, 0]],
+    ] as const) {
+      const p = extractSlopProfile([text]);
+      expect(p.typeWants?.value, text).toEqual(wants);
+      expect(p.typeSelf, text).toBeUndefined();
+    }
+  });
+
   it("does not store a type from a want without a taste word", () => {
     for (const text of [
       "I want someone to talk to.",
