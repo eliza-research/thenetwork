@@ -236,6 +236,34 @@ const JUST_RIGHT_ETA_RX =
 // outside" is still the sender.
 const JUST_RIGHT_OTHER_SUBJECT_RX =
   /\b(?!(?:i|we)\b)[a-z']+(?:\s+(?:is|are|was|were)|'(?:s|re))\b/i;
+// Words that may sit before a bare cue without naming another subject:
+// first-person forms, discourse fillers and adverbs that name nobody
+// ("ok", "still", "now"). Anything else — a pronoun contraction with or
+// without its apostrophe ("shes", "theyre"), a possessive + noun ("my
+// car", "my friend"), or a bare name ("ben") — means the arrival is
+// about someone or something else.
+const JUST_RIGHT_BARE_FILLERS = new Set([
+  "i", "we", "ok", "okay", "hey", "hi", "hello", "yes", "yeah", "yep", "yup",
+  "lol", "haha", "lmao", "right", "so", "well", "um", "hmm", "just", "now",
+  "still", "already", "actually", "really", "here", "outside", "home", "back",
+  "inside", "also", "too", "again", "finally", "please", "thanks", "sorry",
+]);
+function hasOtherSubjectBefore(before: string): boolean {
+  if (JUST_RIGHT_OTHER_SUBJECT_RX.test(before)) return true;
+  // Pronoun contractions without the apostrophe ("shes", "hes", "theyre").
+  // Spelled out as whole words: "here" must not match ("he" + "re").
+  if (/\b(?:shes|hes|theyre|youre|its)\b/i.test(before)) return true;
+  // A possessive or article + noun names a person or a thing ("my car",
+  // "my friend", "the bar") — unless a comma follows the noun, which
+  // makes it a preamble ("my bad, just here" is still the sender).
+  const poss = /\b(?:my|his|her|their|the)\s+[a-z]+\b/i.exec(before);
+  if (poss && !before.slice(poss.index + poss[0].length).includes(",")) return true;
+  // A single bare word before the cue is a name ("ben") unless it is a
+  // filler ("ok", "hey", "still").
+  const words = before.trim().replace(/[,;:]+$/, "").split(/\s+/).filter(Boolean);
+  if (words.length === 1 && !JUST_RIGHT_BARE_FILLERS.has(words[0]!.toLowerCase().replace(/[^a-z']/g, ""))) return true;
+  return false;
+}
 function hasCurrentJustRightArrival(t: string): boolean {
   for (const clause of t.matchAll(/[^.!?;\n]+\??/g)) {
     if (clause[0].endsWith("?")) continue;
@@ -248,7 +276,7 @@ function hasCurrentJustRightArrival(t: string): boolean {
       // A bare cue with no subject of its own ("right outside") is the
       // sender's only when no other subject comes before it in the clause.
       const hasSubject = /^(?:i'?m|im|i\s+am|we'?re|we\s+are)\s+/i.test(cue[0]);
-      if (!hasSubject && JUST_RIGHT_OTHER_SUBJECT_RX.test(before)) continue;
+      if (!hasSubject && hasOtherSubjectBefore(before)) continue;
       if (/^[\s,.;:!?-]*$/.test(after)) return true;
       const tail = after.replace(/^[\s,;:!?-]+/, "");
       if (/^(?:now|right\s+now)\b/.test(tail)) return true;

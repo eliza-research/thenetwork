@@ -342,6 +342,23 @@ describe("Pass 2 safety, routing, and performance regressions", () => {
     // still reads cannot_find.
     expect(parseArrivalText("right outside! where are you")?.state).toBe("cannot_find");
   });
+  test("a bare 'just'/'right' arrival is tied to the sender also without an apostrophe or a verb", () => {
+    // Herme's round-3 blocker: short forms with no apostrophe, and a noun
+    // with no verb, still name another person or a thing.
+    expect(parseArrivalText("shes right outside")).toBeUndefined();
+    expect(parseArrivalText("hes just here")).toBeUndefined();
+    expect(parseArrivalText("theyre right outside")).toBeUndefined();
+    expect(parseArrivalText("ben right outside")).toBeUndefined();
+    expect(parseArrivalText("my car parked right outside")).toBeUndefined();
+    expect(parseArrivalText("my friend just here")).toBeUndefined();
+    // Fillers and first-person context still read as the sender arriving.
+    expect(parseArrivalText("ok, just here")?.state).toBe("arrived");
+    expect(parseArrivalText("hey just outside")?.state).toBe("arrived");
+    expect(parseArrivalText("we're here and just outside")?.state).toBe("arrived");
+    expect(parseArrivalText("my bad, just here")?.state).toBe("arrived");
+    expect(parseArrivalText("still just here")?.state).toBe("arrived");
+  });
+
   test("parseArrivalText keeps ETAs of 100+ minutes, clamped to 90", () => {
     expect(parseArrivalText("I’ll be 120 minutes late")).toEqual({ state: "late", etaMinutes: 90 });
     expect(parseArrivalText("I’m running 120 minutes late")).toEqual({ state: "late", etaMinutes: 90 });
