@@ -317,6 +317,31 @@ describe("Pass 2 safety, routing, and performance regressions", () => {
     expect(parseArrivalText("right outside, by the door")?.state).toBe("arrived");
     expect(parseArrivalText("I'm just here, at the bar")?.state).toBe("arrived");
   });
+
+  test("a bare 'just'/'right' arrival is tied to the sender, and the skips are pinned", () => {
+    // Herme's round-2 blocker: a third person, a name, or a thing before
+    // the cue means the arrival is not the sender's.
+    expect(parseArrivalText("she's right outside")).toBeUndefined();
+    expect(parseArrivalText("he's just here")).toBeUndefined();
+    expect(parseArrivalText("ben is right outside")).toBeUndefined();
+    expect(parseArrivalText("my car is right outside")).toBeUndefined();
+    expect(parseArrivalText("the bathroom is right here")).toBeUndefined();
+    expect(parseArrivalText("they're right outside")).toBeUndefined();
+    expect(parseArrivalText("the bar is just outside")).toBeUndefined();
+    expect(parseArrivalText("ok she's right outside now")).toBeUndefined();
+    // The question, ETA and past-form skips are pinned by rows the tail
+    // check alone would not stop.
+    expect(parseArrivalText("just here?")).toBeUndefined();
+    expect(parseArrivalText("are you just here?")).toBeUndefined();
+    expect(parseArrivalText("just here by the entrance, leaving now")?.state).toBe("en_route");
+    expect(parseArrivalText("I was just here by the entrance")).toBeUndefined();
+    // The "now" tail is pinned by an outside row (the big regex covers
+    // "here now" on its own).
+    expect(parseArrivalText("right outside now")?.state).toBe("arrived");
+    // The cannot_find branch runs before arrival: a question after the cue
+    // still reads cannot_find.
+    expect(parseArrivalText("right outside! where are you")?.state).toBe("cannot_find");
+  });
   test("parseArrivalText keeps ETAs of 100+ minutes, clamped to 90", () => {
     expect(parseArrivalText("I’ll be 120 minutes late")).toEqual({ state: "late", etaMinutes: 90 });
     expect(parseArrivalText("I’m running 120 minutes late")).toEqual({ state: "late", etaMinutes: 90 });

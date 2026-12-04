@@ -229,6 +229,13 @@ const JUST_RIGHT_PAST_BEFORE_RX = /\b(?:was|were|had\s+been)\s*,?\s*$/;
 const JUST_RIGHT_PAST_AFTER_RX = /^\s*(?:earlier|yesterday|last\s+(?:night|week|month|year))\b/;
 const JUST_RIGHT_ETA_RX =
   /\b(?:leaving\s+(?:now|soon|in|to|for)|heading\s+(?:over|there|now|back|home)|headed\s+(?:over|there|home)|almost\s+there|just\s+left|\d+\s*(?:min|mins|minutes?|m)\s+(?:away|out|late|behind)|(?:be\s+there|arriving|getting\s+there)\s+in\s+(?:about\s+)?\d{1,3}\s*(?:min|mins|minutes?))\b/i;
+// Another subject before a bare cue ("she's right outside", "ben is right
+// outside", "my car is right outside") means the arrival is about someone
+// or something else, not the sender — so the bare form does not count.
+// First-person subjects ("i", "we") are excluded: "we're here and just
+// outside" is still the sender.
+const JUST_RIGHT_OTHER_SUBJECT_RX =
+  /\b(?!(?:i|we)\b)[a-z']+(?:\s+(?:is|are|was|were)|'(?:s|re))\b/i;
 function hasCurrentJustRightArrival(t: string): boolean {
   for (const clause of t.matchAll(/[^.!?;\n]+\??/g)) {
     if (clause[0].endsWith("?")) continue;
@@ -238,6 +245,10 @@ function hasCurrentJustRightArrival(t: string): boolean {
       if (arrivalCueNegated(clause[0], cue.index)) continue;
       if (JUST_RIGHT_PAST_BEFORE_RX.test(before) || JUST_RIGHT_PAST_AFTER_RX.test(after)) continue;
       if (JUST_RIGHT_ETA_RX.test(clause[0])) continue;
+      // A bare cue with no subject of its own ("right outside") is the
+      // sender's only when no other subject comes before it in the clause.
+      const hasSubject = /^(?:i'?m|im|i\s+am|we'?re|we\s+are)\s+/i.test(cue[0]);
+      if (!hasSubject && JUST_RIGHT_OTHER_SUBJECT_RX.test(before)) continue;
       if (/^[\s,.;:!?-]*$/.test(after)) return true;
       const tail = after.replace(/^[\s,;:!?-]+/, "");
       if (/^(?:now|right\s+now)\b/.test(tail)) return true;
