@@ -12,6 +12,11 @@ describe("matchmaker profile lures", () => {
       "see our profile",
       "check my profile for more pics",
       "link in our profile",
+      "look at my profile",
+      "visit my profile",
+      "go to my profile",
+      "link on my profile",
+      "link on our profile",
     ]) {
       expect(containsUrlOrBrandSpam(sample), sample).toBe(true);
     }
@@ -27,6 +32,7 @@ describe("matchmaker profile lures", () => {
       "update my profile",
       "see my profile picture",
       "check my profile picture",
+      "look at my profile picture",
       "I updated my profile yesterday",
       "your profile looks great",
     ]) {
