@@ -215,7 +215,8 @@ const CREATE_PREFIX_RE = /^(?:(?:list|post|offer|sell(?:ing)?|giving away|free|i
 const SPARE_SEAT_RE = /\b(?:spare\s+(?:seat|ticket)|extra\s+(?:seat|ticket)|plus[\s-]?one|face\s+value\s+ticket)\b/i;
 const SWAP_RE = /\b(?:swap(?:ping)?|barter(?:ing)?|trade\s+(?:my|for)|skill\s+swap|house\s+swap|apartment\s+swap)\b/i;
 const ISO_RE = /^(?:iso\b|in\s+search\s+of\b|wanted\b|looking\s+for\b|need\s+(?:a|an|some)\b|anyone\s+(?:selling|giving|renting|have|got)\b)/i;
-const FREE_RE = /\b(?:free\b|giving\s+away|curb\s+alert|no\s+charge|\$0\b)/i;
+const FREE_RE = /(?:(?<![-\w])free\b|\bgiving\s+away\b|\bcurb\s+alert\b|\bno\s+charge\b|\$0\b)/i;
+const EXPLICIT_FREE_RE = /\b(?:giving\s+away|curb\s+alert|no\s+charge)\b/i;
 const SPLIT_COST_RE = /\b(?:split(?:ting)?\s+(?:the\s+)?(?:cost|court|studio|space|block|tab|rental)|group\s+buy)\b/i;
 const PRICE_RE = /\$\s*(\d{1,5}(?:,\d{3})*(?:\.\d{1,2})?)(k)?\b/i;
 const SHARED_GENDER_PREF_RE = /\b(?:(?:female|women|woman)\s+(?:roommate|housemate|only)|(?:male|men|man)\s+(?:roommate|housemate|only)|same[- ]gender\s+(?:roommate|housemate))\b/i;
@@ -427,7 +428,8 @@ export function parseExchangeCommand(text: string, ctx: ExchangeParseContext): E
   const isSpareSeat = SPARE_SEAT_RE.test(raw);
   const isSwap = SWAP_RE.test(raw);
   const isIso = ISO_RE.test(raw);
-  const isFree = FREE_RE.test(raw);
+  const parsedPrice = parsePriceCents(raw);
+  const isFree = EXPLICIT_FREE_RE.test(raw) || (FREE_RE.test(raw) && !(parsedPrice !== null && parsedPrice > 0));
   const isSplit = SPLIT_COST_RE.test(raw);
 
   const { category, subCategory } = classifyCategoryAndSub(raw, isSpareSeat, isSwap, isFree);
@@ -481,7 +483,6 @@ export function parseExchangeCommand(text: string, ctx: ExchangeParseContext): E
           ? "iso"
           : "paid_in_person";
 
-  const parsedPrice = parsePriceCents(raw);
   const priceCents = mode === "free" || mode === "swap" ? 0 : parsedPrice;
   if (priceCents !== null && !exchangePriceAllowed(toSpecExchangeMode(mode), priceCents)) {
     return {
