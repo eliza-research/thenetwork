@@ -5,9 +5,10 @@
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, relative, resolve } from "node:path";
 import { SQL } from "../../packages/core/src/runtime/postgres.ts";
 import { DEV_PG_PORT } from "../../packages/db/dev-pg.ts";
+import { migrations } from "../../packages/db/migrate.ts";
 import { dropTestDb, pgAvailable, testDb } from "../../apps/observatory/test/pg.ts";
 import { backup, upload } from "./backup.ts";
 import { assertBucketPrivate, backupKey, backupKeyFromEnv, decryptFile, encryptFile, type Manifest } from "./lib.ts";
@@ -77,8 +78,58 @@ describe("backup encryption and the bucket check", () => {
       expect(dockerfile).toContain(`COPY ${pkg} ./${pkg}`);
       expect(dockerfile).toContain(`/app/${pkg} ./${pkg}`);
     }
+    // Regression (#10): EVERY SQL file returned by migrations() must be un-ignored and copied into both Dockerfile stages.
+    const repoRoot = resolve(import.meta.dirname, "../..");
+    const allMigrations = migrations();
+    expect(allMigrations.length).toBeGreaterThan(5);
+    const coveredBy = (rel: string, entries: string[]) =>
+      entries.some(e => rel === e || rel.startsWith(`${e}/`));
+    const stage1Copies = [...dockerfile.matchAll(/^COPY (?!\-\-from=)([^\s]+) \.\/([^\s]+)$/gm)].map(m => m[1]!);
+    const stage2Copies = [...dockerfile.matchAll(/^COPY --from=dependencies --chown=postgres:postgres \/app\/([^\s]+) \.\/([^\s]+)$/gm)].map(m => m[1]!);
+    for (const m of allMigrations) {
+      const rel = relative(repoRoot, m.file).replaceAll("\\", "/");
+      expect(coveredBy(rel, unignored), `${rel} missing from Dockerfile.dockerignore`).toBe(true);
+      expect(coveredBy(rel, stage1Copies), `${rel} missing from Dockerfile stage 1`).toBe(true);
+      expect(coveredBy(rel, stage2Copies), `${rel} missing from Dockerfile stage 2`).toBe(true);
+    }
     const migrationFile = new URL("../../packages/db/migrations/0114_outbound_quiet_hold.sql", import.meta.url);
     expect((await readFile(migrationFile, "utf8")).length).toBeGreaterThan(0);
+  });
+
+  test("download refuses unencrypted downgrade when key is configured or PLATFORM_ENV !== dev, and blocks manifest path traversal", async () => {
+    const b = await fakeBucket("ntwrk-backups-sec");
+    const dlDir = await mkdtemp(join(tmpdir(), "backup-sec-dl-"));
+    try {
+      const baseManifest: Manifest = {
+        version: 1,
+        createdAt: "2026-12-01T00:00:00Z",
+        database: "network",
+        serverVersion: "18.0",
+        pgDump: "pg_dump (PostgreSQL) 18.0",
+        files: { dump: "db.dump" },
+        rowCounts: {},
+      };
+      // 1. Plaintext downgrade refused when BACKUP_ENCRYPTION_KEY is set (even in dev) or when PLATFORM_ENV !== dev.
+      b.objects.set("postgres/prod/plain/manifest.json", Buffer.from(JSON.stringify(baseManifest)));
+      b.objects.set("postgres/prod/plain/db.dump", Buffer.from("PGDMP"));
+      await expect(download("postgres/prod/plain", dlDir, { ...b.env, PLATFORM_ENV: "production" })).rejects.toThrow(/refusing unencrypted backup manifest/);
+      await expect(download("postgres/prod/plain", dlDir, { ...b.env, PLATFORM_ENV: "dev", BACKUP_ENCRYPTION_KEY: KEY })).rejects.toThrow(/refusing unencrypted backup manifest/);
+      await expect(download("postgres/prod/plain", dlDir, { ...b.env })).rejects.toThrow(/refusing unencrypted backup manifest/);
+      // Allowed only in explicit dev without a key.
+      await expect(download("postgres/prod/plain", dlDir, { ...b.env, PLATFORM_ENV: "dev" })).resolves.toBe("postgres/prod/plain");
+
+      // 2. Manifest path traversal refused for both dump and roles.
+      const badDump: Manifest = { ...baseManifest, files: { dump: "../escape.dump" } };
+      b.objects.set("postgres/dev/bad-dump/manifest.json", Buffer.from(JSON.stringify(badDump)));
+      await expect(download("postgres/dev/bad-dump", dlDir, { ...b.env, PLATFORM_ENV: "dev" })).rejects.toThrow(/unexpected manifest dump filename/);
+
+      const badRoles: Manifest = { ...baseManifest, files: { dump: "db.dump", roles: "../../etc/passwd" } };
+      b.objects.set("postgres/dev/bad-roles/manifest.json", Buffer.from(JSON.stringify(badRoles)));
+      await expect(download("postgres/dev/bad-roles", dlDir, { ...b.env, PLATFORM_ENV: "dev" })).rejects.toThrow(/unexpected manifest roles filename/);
+    } finally {
+      await b.stop();
+      await rm(dlDir, { recursive: true, force: true });
+    }
   });
 
   test("a file round-trips; a wrong key or one changed byte does not decrypt", async () => {

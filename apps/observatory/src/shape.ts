@@ -21,8 +21,10 @@ export function countsMember(m: ObsMember): ObsMember {
 }
 
 export function countsOpp(o: ObsOpportunity): ObsOpportunity {
-  const { feedback: _f, ...rest } = o;
-  return { ...rest, explanations: {}, objective: "" };
+  const { feedback: _f, review, ...rest } = o;
+  if (!review) return { ...rest, explanations: {}, objective: "" };
+  const { note: _n, judgeExplanation: _j, reviewer: _r, ...safeReview } = review;
+  return { ...rest, review: safeReview, explanations: {}, objective: "" };
 }
 
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");

@@ -46,11 +46,13 @@ function readState(input: unknown): NetworkState | undefined {
 
 /** Resolve the exact signed sender before any direct owner command or response replay. */
 export async function boundedHomeHelpSenderCurrent(
-  accounts: Pick<Accounts, "activeMembership" | "lowestAge">, app: AppInfo, sender: { memberId: string; e164: string },
+  accounts: Pick<Accounts, "activeMembership" | "lowestAge" | "store">, app: AppInfo, sender: { memberId: string; e164: string },
 ): Promise<boolean> {
   if (!ALLOWED_CATEGORIES[app.id]?.includes("help")) return false;
   const bound = await accounts.activeMembership(app, { e164: sender.e164, personId: null });
-  return bound?.membership.memberId === sender.memberId && canBeMatched(await accounts.lowestAge(sender.e164, bound.person));
+  return bound?.membership.memberId === sender.memberId
+    && canBeMatched(await accounts.lowestAge(sender.e164, bound.person))
+    && !(await accounts.store.minorSignalOpen(bound.person.id));
 }
 
 function permitsHelp(prefs: unknown): prefs is { categoriesOptIn: unknown[]; formats?: unknown; onlyWhenAsked?: unknown } {
@@ -122,7 +124,11 @@ export function createBoundedHomeHelpAuthority(deps: BoundedHomeHelpAuthorityDep
         || effectiveParticipation(row, now).state === "paused" || member.stage === "new"
         || !storedInviteNoticePartyCurrent(state, row.id, now) || state.trust.some(trust => trust.id === row.id && trust.level !== "ok")) return;
       const binding = await accounts.activeMembership(info, { e164: row.e164, personId: row.person_id });
-      if (binding?.membership.memberId !== row.id || !canBeMatched(await accounts.lowestAge(row.e164, binding.person))) return;
+      if (
+        binding?.membership.memberId !== row.id
+        || !canBeMatched(await accounts.lowestAge(row.e164, binding.person))
+        || await accounts.store.minorSignalOpen(binding.person.id)
+      ) return;
       parties.push({ row, state, member });
     }
     return parties;

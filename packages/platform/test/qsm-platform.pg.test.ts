@@ -167,6 +167,42 @@ describe.skipIf(!pgAvailable)("QSM platform & DB fixes (Postgres)", () => {
     expect(last.global?.namedApp).toBe("friends");
   });
 
+  test("movePhone migrates person_boundary_signals (merging conflicts) and member_reliability off oldHash", async () => {
+    const accounts = new Accounts(store, { hashKey: "qsm-key", now: () => clock.t, apps: id => APPS[id] });
+    const oldPhone = newPhone(), movedPhone = newPhone();
+    const person = await accounts.createPerson(oldPhone, "otp_sms", 28);
+    const oldHash = accounts.phoneHash(oldPhone);
+    const newHash = accounts.phoneHash(movedPhone);
+
+    // Seed two boundary signals on oldHash plus one conflicting signal already on newHash, and a reliability row.
+    await sql`insert into platform.person_boundary_signals (subject_person_id, subject_phone_hash, reporter_hash, app_id, kind, created_at)
+      values
+        (${person.id}, ${oldHash}, 'rep-1', 'ntwrk', 'self_promotion', ${clock.t - 5000}),
+        (${person.id}, ${oldHash}, 'rep-2', 'ntwrk', 'post_meet_block', ${clock.t - 2000}),
+        (null, ${newHash}, 'rep-1', 'ntwrk', 'self_promotion', ${clock.t - 9000})`;
+    await sql`insert into platform.member_reliability (person_id, phone_hash, strikes, updated_at)
+      values (${person.id}, ${oldHash}, 2, ${clock.t})`;
+
+    expect(await accounts.startNumberChange(APPS.ntwrk, { e164: oldPhone, personId: person.id }, movedPhone, true, async () => true)).toEqual({ ok: true });
+    expect(await accounts.confirmNumberChange({ e164: oldPhone, personId: person.id }, async () => true)).toEqual({ ok: true, e164: movedPhone, personId: person.id });
+
+    // Zero boundary signals remain on oldHash; both signals now live on newHash with merged max created_at.
+    const oldSignals = await sql`select * from platform.person_boundary_signals where subject_phone_hash = ${oldHash}`;
+    expect(oldSignals).toHaveLength(0);
+    const newSignals = await sql<{ reporter_hash: string; subject_person_id: string | null; created_at: string }[]>`
+      select reporter_hash, subject_person_id, created_at from platform.person_boundary_signals
+      where subject_phone_hash = ${newHash} order by reporter_hash`;
+    expect(newSignals).toHaveLength(2);
+    expect(newSignals[0]).toMatchObject({ reporter_hash: "rep-1", subject_person_id: person.id });
+    expect(Number(newSignals[0]!.created_at)).toBe(clock.t - 5000);
+    expect(newSignals[1]).toMatchObject({ reporter_hash: "rep-2", subject_person_id: person.id });
+
+    // Reliability row moved to newHash.
+    const [rel] = await sql<{ phone_hash: string; strikes: number }[]>`
+      select phone_hash, strikes from platform.member_reliability where person_id = ${person.id}`;
+    expect(rel).toEqual({ phone_hash: newHash, strikes: 2 });
+  });
+
   test.each(["bound carrier", "unbound carrier", "bound web"] as const)(
     "global STOP waits for the current phone binding (%s)", async path => {
       const phone = newPhone();

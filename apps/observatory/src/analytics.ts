@@ -579,12 +579,14 @@ export const ALLOWED_ANALYTICS_SQL_TABLES: ReadonlySet<string> = new Set([
   "analytics.trajectory_manifests",
 ]);
 
-const FORBIDDEN_SQL_KEYWORDS = /\b(insert|update|delete|drop|alter|truncate|create|grant|revoke|copy|execute|exec|call|set|do|lock|vacuum|analyze|cluster|refresh|listen|notify|prepare|deallocate|discard|reset|checkpoint|merge|replace|attach|pragma|pg_sleep|current_setting|set_config|pg_read_file|pg_read_binary_file|pg_ls_dir|pg_stat_file|pg_terminate_backend|pg_cancel_backend|lo_import|lo_export|dblink|information_schema|pg_catalog|trajectory_deks|wrapped_dek|channel_identities|staff_audit)\b/i;
+const FORBIDDEN_SQL_KEYWORDS = /\b(insert|update|delete|drop|alter|truncate|create|grant|revoke|copy|execute|exec|call|set|do|lock|vacuum|analyze|cluster|refresh|listen|notify|prepare|deallocate|discard|reset|checkpoint|merge|replace|attach|pragma|current_setting|set_config|current_query|version|inet_server_addr|inet_server_port|inet_client_addr|inet_client_port|xmltable|xpath|xpath_exists|dblink[a-z0-9_]*|[a-z0-9_]*_to_xml[a-z0-9_]*|pg_[a-z0-9_]+|lo_[a-z0-9_]+|txid_[a-z0-9_]+|information_schema|trajectory_deks|wrapped_dek|channel_identities|staff_audit)\b/i;
 
-const FORBIDDEN_SCHEMA_PREFIX = /\b(network|platform|public|marketing|pg_[a-z0-9_]+|information_schema)\s*\./i;
+const FORBIDDEN_SCHEMA_PREFIX = /\b(network|platform|public|marketing|notify|auth|extensions|pg_[a-z0-9_]+|information_schema)\s*\./i;
+
+const FORBIDDEN_ESCAPE_LITERAL = /(?:^|[^a-z0-9_])(?:e|u&)\s*'/i;
 
 function stripSqlStringLiterals(sql: string): string {
-  return sql.replace(/'(?:''|[^'])*'/g, "''");
+  return sql.replace(/'(?:''|[^'])*'/g, "__STR__");
 }
 
 function extractCteNames(sanitizedSql: string): Set<string> {
@@ -607,7 +609,13 @@ export function validateReadOnlyAnalyticsSql(rawSql: string): { ok: true; sql: s
   if (trimmed.includes("\"") || trimmed.includes("`") || trimmed.includes("$")) {
     return { ok: false, error: "Quoted identifiers and dollar-quoted blocks are not permitted in guarded analytics SQL", code: "quoted_identifier_forbidden" };
   }
+  if (trimmed.includes("\\") || FORBIDDEN_ESCAPE_LITERAL.test(trimmed)) {
+    return { ok: false, error: "Backslash escapes and E'/U&' string literals are not permitted in guarded analytics SQL", code: "escape_syntax_forbidden" };
+  }
   const stripped = stripSqlStringLiterals(trimmed);
+  if (stripped.includes("'")) {
+    return { ok: false, error: "Unterminated string literal in guarded analytics SQL", code: "unterminated_string_forbidden" };
+  }
   if (stripped.includes(";")) {
     return { ok: false, error: "Only a single read-only SELECT statement is allowed", code: "multi_statement_forbidden" };
   }
@@ -640,7 +648,7 @@ export function validateReadOnlyAnalyticsSql(rawSql: string): { ok: true; sql: s
     }
   }
   const ctes = extractCteNames(stripped);
-  const tableRefRe = /\b(?:from|join)\s+(?!\()([a-z_][a-z0-9_]*(?:\.[a-z_][a-z0-9_]*)?)/gi;
+  const tableRefRe = /\b(?:from|join)\s+(?:only\s+)?(?!\()([a-z_][a-z0-9_]*(?:\.[a-z_][a-z0-9_]*)?)/gi;
   let match: RegExpExecArray | null;
   let tableCount = 0;
   while ((match = tableRefRe.exec(stripped)) !== null) {

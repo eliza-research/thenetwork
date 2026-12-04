@@ -404,6 +404,7 @@ export interface UpdateMemberDomainsInput {
   source?: string;
   now: number;
   age?: number;
+  minorSignal?: boolean;
   banned?: boolean;
   held?: boolean;
   suppressed?: boolean;
@@ -435,7 +436,9 @@ export async function updateMemberDomains(input: UpdateMemberDomainsInput): Prom
     phoneHashes.length > 0 && (await Promise.all(phoneHashes.map(h => store.isSuppressed(h)))).some(Boolean)
   );
   const held = personUnavailable || phoneHeld || suppressed || Boolean(input.held);
-  const age = input.age ?? effectiveAgeAt(await store.ageStanding(personId, phoneHashes[0] ?? null), at);
+  const rawAge = input.age ?? effectiveAgeAt(await store.ageStanding(personId, phoneHashes[0] ?? null), at);
+  const minorSignal = Boolean(input.minorSignal) || await store.minorSignalOpen(personId);
+  const age = minorSignal && rawAge !== undefined && rawAge >= adultAge ? adultAge - 1 : rawAge;
   const availableDomains = banned || held ? [] : availableDomainsForAge(age);
   const enableList = [...new Set(input.enable ?? [])];
   const disableList = [...new Set(input.disable ?? [])];
@@ -946,7 +949,28 @@ export class Accounts {
       return { ok: true };
     });
     if (!r.ok) return r;
-    if (await this.store.ageFloorRecord(this.phoneHash(newE164))) {
+    const oldHash = this.phoneHash(who.e164);
+    const newHash = this.phoneHash(newE164);
+    if (oldHash !== newHash) {
+      for (const [k, s] of [...this.memBoundarySignals.entries()]) {
+        if (s.subjectPhoneHash !== oldHash) continue;
+        this.memBoundarySignals.delete(k);
+        const nextKey = `${newHash}:${s.reporterHash}:${s.appId}:${s.kind}`;
+        const existing = this.memBoundarySignals.get(nextKey);
+        this.memBoundarySignals.set(nextKey, {
+          ...s,
+          subjectPersonId: existing?.subjectPersonId ?? s.subjectPersonId ?? person.id,
+          subjectPhoneHash: newHash,
+          createdAt: existing ? Math.max(existing.createdAt, s.createdAt) : s.createdAt,
+        });
+      }
+      for (const [pid, rel] of this.memReliabilityByPerson.entries()) {
+        if (pid === person.id || rel.phoneHash === oldHash) {
+          this.memReliabilityByPerson.set(pid, { ...rel, phoneHash: newHash });
+        }
+      }
+    }
+    if (await this.store.ageFloorRecord(newHash)) {
       const age = await this.lowestAge(newE164, await this.store.getPerson(person.id));
       if (age !== undefined) {
         await this.revokeRestrictedDomainsForAge(person.id, age);
@@ -1089,7 +1113,7 @@ export class Accounts {
     const age = e164
       ? await this.lowestAge(e164, person)
       : effectiveAgeAt(await this.store.ageStanding(personId, null), this.now());
-    if (age === undefined || age < adultAge) return { ok: false, error: "under_age" };
+    if (age === undefined || age < adultAge || await this.store.minorSignalOpen(personId)) return { ok: false, error: "under_age" };
     const saved = await this.store.setWorkModes({ personId, modes, at: this.now() });
     return {
       ok: true,
@@ -1105,9 +1129,11 @@ export class Accounts {
 
   async memberDomains(personId: string, e164?: string): Promise<{ enabledDomains: DomainId[]; availableDomains: DomainId[]; workModes?: MemberWorkModes }> {
     const person = await this.store.getPerson(personId);
-    const age = e164
+    const rawAge = e164
       ? await this.lowestAge(e164, person)
       : effectiveAgeAt(await this.store.ageStanding(personId, null), this.now());
+    const minorSignal = await this.store.minorSignalOpen(personId);
+    const age = minorSignal && rawAge !== undefined && rawAge >= adultAge ? adultAge - 1 : rawAge;
     const availableDomains = availableDomainsForAge(age);
     const rows = await this.store.listMemberDomains(personId);
     const enabledDomains = rows.filter(r => r.enabled && availableDomains.includes(r.domain)).map(r => r.domain);
@@ -1126,6 +1152,7 @@ export class Accounts {
     const safetyHeld = await this.hasActiveSafetyHoldOrQuarantine(input.personId);
     const suppressed = Boolean(input.suppressed) || (input.e164 ? await this.store.isSuppressed(this.phoneHash(input.e164)) : false);
     const held = Boolean(input.held) || phoneHeld || safetyHeld || suppressed || !person || person.deletedAt !== null;
+    const minorSignal = Boolean(input.minorSignal) || await this.store.minorSignalOpen(input.personId);
     const age = input.age ?? (input.e164 ? await this.lowestAge(input.e164, person) : undefined);
     return updateMemberDomains({
       ...input,
@@ -1134,6 +1161,7 @@ export class Accounts {
       banned,
       held,
       suppressed,
+      minorSignal,
       ...(age !== undefined ? { age } : {}),
     });
   }

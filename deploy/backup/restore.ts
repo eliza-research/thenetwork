@@ -14,6 +14,18 @@ interface RestoreResult { db: string; url: string; manifest: Manifest; mismatche
 
 const MANAGED_PITR_INVOCATION = "Use --managed-pitr with --from, --keep-privileges and --replay. Leave out --r2 and --roles.";
 
+function validateManifestFiles(manifest: Manifest): string[] {
+  const dump = manifest.files?.dump;
+  const roles = manifest.files?.roles;
+  if (dump !== "db.dump") {
+    throw new Error(`refusing unexpected manifest dump filename: ${String(dump)}`);
+  }
+  if (roles !== undefined && roles !== "roles.sql") {
+    throw new Error(`refusing unexpected manifest roles filename: ${String(roles)}`);
+  }
+  return roles ? [dump, roles] : [dump];
+}
+
 function managedPitrUrl(raw: string): string {
   const url = URL.parse(raw);
   if (!url || !["postgres:", "postgresql:"].includes(url.protocol) || !url.hostname || /[,%]/.test(url.hostname) ||
@@ -38,6 +50,7 @@ export async function restore(o: { serverUrl: string; db: string; dir: string; k
   const manifest = JSON.parse(await fileAt(join(o.dir, "manifest.json")).text()) as Manifest;
   state = step(state, { type: "checkVersion", versionOne: manifest.version === 1 });
   if (state.phase !== "CheckingSource") throw new Error(`unknown manifest version ${manifest.version}`);
+  validateManifestFiles(manifest);
   const target = pgEnv(withDatabase(serverUrl, o.db));
   const targetEndpoint = { host: target.PGHOST!, port: target.PGPORT! };
   const managedFork = o.managedPitr ? targetEndpoint : undefined;
@@ -128,13 +141,31 @@ export async function download(prefix: string, dir: string, env: Record<string, 
     prefix = newest.slice(0, -"/manifest.json".length);
   }
   const manifest = JSON.parse(await bucket.file(`${prefix}/manifest.json`).text()) as Manifest;
+  const files = validateManifestFiles(manifest);
+  const configuredKey = key ?? (env.BACKUP_ENCRYPTION_KEY ? backupKey(env.BACKUP_ENCRYPTION_KEY) : undefined);
+  const envName = (env.PLATFORM_ENV ?? "").trim().toLowerCase();
+  const encryptionRequired = Boolean(configuredKey) || envName !== "dev";
   let k: BackupKey | undefined;
   if (manifest.encryption) {
-    if (!key && !env.BACKUP_ENCRYPTION_KEY) throw new Error("the backup is encrypted: set BACKUP_ENCRYPTION_KEY");
-    k = key ?? backupKey(env.BACKUP_ENCRYPTION_KEY!);
+    if (
+      manifest.encryption.alg !== "aes-256-gcm"
+      || manifest.encryption.kdf !== "hkdf-sha256"
+      || typeof manifest.encryption.keyId !== "string"
+      || !manifest.encryption.keyId
+    ) {
+      throw new Error("invalid backup manifest encryption metadata");
+    }
+    if (!configuredKey) throw new Error("the backup is encrypted: set BACKUP_ENCRYPTION_KEY");
+    k = configuredKey;
     if (k.id !== manifest.encryption.keyId) throw new Error(`BACKUP_ENCRYPTION_KEY is not the key this backup was made with (key id ${manifest.encryption.keyId})`);
+  } else if (encryptionRequired) {
+    throw new Error(
+      configuredKey
+        ? "refusing unencrypted backup manifest when BACKUP_ENCRYPTION_KEY is configured"
+        : `refusing unencrypted backup manifest outside PLATFORM_ENV=dev (PLATFORM_ENV=${env.PLATFORM_ENV ?? "unset"})`,
+    );
   }
-  for (const f of [manifest.files.dump, ...(manifest.files.roles ? [manifest.files.roles] : [])]) {
+  for (const f of files) {
     if (!k) { await writePath(join(dir, f), await bucket.stream(`${prefix}/${f}`)); continue; }
     const enc = join(dir, `${f}.enc`);
     await writePath(enc, await bucket.stream(`${prefix}/${f}.enc`));
