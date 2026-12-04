@@ -264,6 +264,9 @@ async function checkBrowser(nightly: boolean): Promise<number> {
 }
 
 async function main([command, ...args]: string[]) {
+  if (command === "emulate" || command === "qa") {
+    return await runSpec(root, [command, ...args]);
+  }
   const patterns: Record<string, string[][]> = {
     gen: [[]],
     check: [[], ["--json"], ["--nightly"], ["--json", "--nightly"], ["--nightly", "--json"]],

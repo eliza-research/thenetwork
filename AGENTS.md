@@ -135,6 +135,8 @@ pnpm run spec:setup
 pnpm run spec:sync             # generate and publish the application rule modules
 pnpm run check                 # check the selected compiler inputs
 pnpm run spec:check-generated  # compare the published copies with fresh output
+pnpm run spec:emulate <audit|status|capture|verify>   # audit, check status, capture, and verify stateful external-service emulators
+pnpm run spec:qa <plan|run|record|status|clean>       # change-scoped, cached story-driven QA keyed to spec/**/*.md stories
 pnpm run sim                  # the validation layer: evals, onboard, network, slop, relay, peon, friends, clef, safety, ops, pipeline, audit (pinned seeds; exits 1 on a blocking gate)
 pnpm run sim --only network   # one block (the names above, or capital); repeatable
 pnpm run sim --quick          # fewer seeds, shorter runs; quality gates become tracked
@@ -227,6 +229,8 @@ repository skill discovery can read these files directly.
 | [Prove](.agents/skills/prove/SKILL.md) | Writing a proof file or a `//@` contract, or working on a failed proof |
 | [Design](.agents/skills/design/SKILL.md) | Making an approved change to anything a person sees |
 | [Make a prototype](.agents/skills/make-a-prototype/SKILL.md) | Building or updating interactive HTML prototypes in `prototype/`, synced with specs and `prototype/.notes.json` feedback in Vibe Studio |
+| [External service testing](.agents/skills/external-service-testing/SKILL.md) | Auditing outbound external services, building or registering stateful network-boundary emulators (`emulators/manifest.json`), and verifying API shape parity with mandatory secret redaction |
+| [QA testing](.agents/skills/qa-testing/SKILL.md) | Running change-scoped, cached story-driven QA (`pnpm run spec:qa`) against `spec/**/*.md` stories, capturing failure evidence bundles, and stamping receipts |
 | [Alchemy](.agents/skills/alchemy/SKILL.md) | Configuring `alchemy.run.ts`, running local `workerd` dev/tests (`pnpm run dev:cf`, `pnpm run test:deploy`), deploying to Cloudflare, or writing deployment CI workflows |
 | [Worktrees](.agents/skills/worktrees/SKILL.md) | Creating a worktree for parallel work, cleaning up after a PR merges or at session end, or reclaiming disk space |
 | [Remote](.agents/skills/remote/SKILL.md) | Setting up, configuring, or debugging remote boxes (`vibestack-remote`, `vibestack.json` `remote`, `[remote]` output, or cloud containers) |

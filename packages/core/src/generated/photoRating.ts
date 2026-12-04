@@ -221,7 +221,8 @@ export function parseEvent(x: unknown): Event | undefined {
 //@ skip
 export function parseState(x: unknown): RatingAttempt | undefined {
   try {
-    const parsed: RatingAttempt | undefined = ((v0: unknown): RatingAttempt | undefined => { if (typeof v0 !== "object" || v0 === null || Array.isArray(v0)) return undefined; const o0 = v0 as Record<string, unknown>; if (Object.keys(o0).length !== 1) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "CheckingSubject" || f0_r0 === "ReadingPhotos" || f0_r0 === "AwaitingScore" || f0_r0 === "CheckingReturnedScore" || f0_r0 === "WritingScore" || f0_r0 === "CheckingWrittenScore" || f0_r0 === "RemovingScore" || f0_r0 === "RatingKept" || f0_r0 === "RatingEnded") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; return { phase: f0_v0 }; })(x);
+    const parse_RatingAttempt = (v: unknown): RatingAttempt | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Object.keys(o0).length !== 1) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "CheckingSubject" || f0_r0 === "ReadingPhotos" || f0_r0 === "AwaitingScore" || f0_r0 === "CheckingReturnedScore" || f0_r0 === "WritingScore" || f0_r0 === "CheckingWrittenScore" || f0_r0 === "RemovingScore" || f0_r0 === "RatingKept" || f0_r0 === "RatingEnded") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; return { phase: f0_v0 }; };
+    const parsed: RatingAttempt | undefined = parse_RatingAttempt(x);
     return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {
     return undefined;

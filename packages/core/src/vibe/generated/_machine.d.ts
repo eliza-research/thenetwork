@@ -5,6 +5,34 @@ declare class Filed {
 declare class SignedIn {
     private readonly signedIn;
 }
+/**
+ * A value of the spec's secret type `Name` (a type named `Secret…`), held as a `Plain` the program cannot read: it is
+ * neither that `Plain` nor compared with one, and no value becomes one but through generated code, which makes it
+ * from what `parseEvent`, `parseState` or a Schema decoded. The spec's `declassify…` functions are the one way out:
+ * what every value has for turning itself into text or a primitive is private here, so `card.toString()` is refused too.
+ */
+declare class Secret<Name extends string, Plain> {
+    protected readonly secret: {
+        readonly name: Name;
+        readonly plain: Plain;
+    };
+    private toString;
+    private toLocaleString;
+    private valueOf;
+}
+export type { Secret };
+/** What generated code reads a secret as: what it holds. Any other type is itself. */
+export type Plain<T> = T extends Secret<string, infer P> ? P : T;
+/** That the spec's predicate `Predicate` (`<module>.valid<Name>`) held of a value. */
+declare class Holds<Predicate extends string> {
+    protected readonly holds: Predicate;
+}
+/**
+ * A value of `T` that the spec's predicate `valid<Name>` held of, as `Valid<Name>` of the generated module declares
+ * it: still a `T` to code that wants one, and read-only, a list apart, so that what was checked stays as it was. No
+ * value becomes one but where the generated predicate, a type guard, says yes, or its Schema decoded it.
+ */
+export type Checked<Predicate extends string, T> = (T extends readonly unknown[] ? T : Readonly<T>) & Holds<Predicate>;
 /** An event of a machine: a transition's name and what it carries. */
 interface Sent {
     readonly type: string;
@@ -48,12 +76,15 @@ export type Bare<E extends Sent> = E extends unknown ? ({
 /**
  * An instance of a kind as its spec's Effect adapter exports it, for the kind's lowering in the program to take: the
  * instance; the Schema of the input its spec declares for it (`<Name>Input`), or undefined where it declares none;
- * and, as a type alone, the events of the machine it binds.
+ * as a type alone, the events of the machine it binds; and `fileReceipt` and `fileDebt` of the package that owns the
+ * machine `Spec`, so that a lowering in another package files that package's receipts without its runtime.
  */
-export interface Bound<Instance, Input, Event extends Sent> {
+export interface Bound<Instance, Input, Event extends Sent, Spec extends string = string> {
     readonly instance: Instance;
     readonly input: Input;
     readonly event?: Event;
+    receipt<Effect extends string, E extends Event>(effect: Effect, proof: Accepted<Spec, E>): Receipt<Spec, Effect, E["type"]>;
+    debt<Effect extends string>(effect: Effect): Receipt<Spec, Effect, null>;
 }
 /**
  * For generated code alone: records that `event` led `spec` to `state`, and returns the state as that proof. The state

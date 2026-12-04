@@ -291,7 +291,8 @@ export function parseEvent(x: unknown): Event | undefined {
 //@ skip
 export function parseState(x: unknown): SharedContext | undefined {
   try {
-    const parsed: SharedContext | undefined = ((v0: unknown): SharedContext | undefined => { if (typeof v0 !== "object" || v0 === null || Array.isArray(v0)) return undefined; const o0 = v0 as Record<string, unknown>; if (Object.keys(o0).length !== 1) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "CheckingAccount" || f0_r0 === "CheckingMembership" || f0_r0 === "CheckingMember" || f0_r0 === "CheckingLabels" || f0_r0 === "CheckingFacets" || f0_r0 === "ContextReady" || f0_r0 === "Withheld") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; return { phase: f0_v0 }; })(x);
+    const parse_SharedContext = (v: unknown): SharedContext | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Object.keys(o0).length !== 1) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "CheckingAccount" || f0_r0 === "CheckingMembership" || f0_r0 === "CheckingMember" || f0_r0 === "CheckingLabels" || f0_r0 === "CheckingFacets" || f0_r0 === "ContextReady" || f0_r0 === "Withheld") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; return { phase: f0_v0 }; };
+    const parsed: SharedContext | undefined = parse_SharedContext(x);
     return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {
     return undefined;

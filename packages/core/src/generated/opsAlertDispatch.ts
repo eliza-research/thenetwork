@@ -385,7 +385,8 @@ export function parseEvent(x: unknown): Event | undefined {
 //@ skip
 export function parseState(x: unknown): AlertDispatch | undefined {
   try {
-    const parsed: AlertDispatch | undefined = ((v0: unknown): AlertDispatch | undefined => { if (typeof v0 !== "object" || v0 === null || Array.isArray(v0)) return undefined; const o0 = v0 as Record<string, unknown>; if (Object.keys(o0).length !== 1) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "AwaitingNotices" || f0_r0 === "NoNotices" || f0_r0 === "HeldByLimit" || f0_r0 === "PostingNotices" || f0_r0 === "NoticesAccepted" || f0_r0 === "PostRejected") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; return { phase: f0_v0 }; })(x);
+    const parse_AlertDispatch = (v: unknown): AlertDispatch | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Object.keys(o0).length !== 1) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "AwaitingNotices" || f0_r0 === "NoNotices" || f0_r0 === "HeldByLimit" || f0_r0 === "PostingNotices" || f0_r0 === "NoticesAccepted" || f0_r0 === "PostRejected") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; return { phase: f0_v0 }; };
+    const parsed: AlertDispatch | undefined = parse_AlertDispatch(x);
     return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {
     return undefined;
