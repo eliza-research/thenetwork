@@ -293,7 +293,7 @@ const SAVE_CMD_RE = /^\s*(?:save|bookmark|like|going\s+to|interested\s+in)\s+#?(
 const REPORT_CMD_RE = /^\s*(?:report|flag|scam)\s+#?(\d{1,2})\s*[.!?]*\s*$/i;
 
 const FALLBACK_LEADING_FILLER_RE = /^(?:hey|hi|hello|please|pls|ok|okay|sorry|actually|wait|thanks|thank\s+you)[,\s]+/i;
-const FALLBACK_POLITE_FRAME_RE = /^(?:can|could|would|will)\s+you\s+/i;
+const FALLBACK_POLITE_FRAME_RE = /^(?:can|could|would|will)\s+you\s+(?!like\b)/i;
 const FALLBACK_TRAILING_PLEASE_RE = /(?:^|[\s,]+)(?:please|pls)[.!?]*$/i;
 
 function fallbackCommandText(text: string): string {
