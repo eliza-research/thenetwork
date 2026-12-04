@@ -133,12 +133,13 @@ export interface EmulatorManifestResponse {
 export interface EmulateControlRequestEntry {
   id?: string;
   seq?: number;
-  ts: number;
+  ts?: number;
+  at?: number;
   method: string;
   path: string;
   query?: Record<string, string>;
-  status: number;
-  durationMs: number;
+  status?: number;
+  durationMs?: number;
   namespace?: string;
   faultApplied?: string;
   headers?: Record<string, string>;
@@ -157,6 +158,8 @@ export interface EmulateControlFault {
   delayMs?: number;
   stall?: boolean;
   remaining?: number;
+  infinite?: boolean;
+  probability?: number;
   body?: unknown;
 }
 
@@ -748,7 +751,7 @@ class ObsStore {
         return;
       }
       if (app !== selectedApp) this.replaceHash();
-      if (opts.connect || viewChanged) void this.connect();
+      if (opts.connect || viewChanged || (!this.ws && !this.reconnectTimer)) void this.connect();
       const state = await this.getJSON<ObsState>(this.withDomains("/api/state"));
       if (!ownsLoad(this.sync, generation)) return;
       if (!Number.isSafeInteger(state.version) || !state.env) throw new Error("Invalid snapshot response");
@@ -976,6 +979,7 @@ class ObsStore {
       r = await this.api("/api/mode", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ mode }) }).then(x => x.json());
     } catch (e) { r = { ok: false, error: (e as Error).message }; }
     if (!r.ok) { this.toast(r.error ?? "could not switch mode", "bad"); return; }
+    if (this.mode === mode) return;
     this.applyModeChange(mode, false);
     await this.load();
   }
@@ -1057,7 +1061,14 @@ class ObsStore {
     for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== "" && v !== "all") p.set(k, String(v));
     return this.fetch<OutreachHeatmap>(`/api/analytics/heatmap${p.size ? `?${p}` : ""}`, undefined, signal);
   }
-  analyticsAnomalies(signal?: AbortSignal) { return this.fetch<AnalyticsAnomaliesResponse>("/api/analytics/anomalies", undefined, signal); }
+  analyticsAnomalies(paramsOrSignal?: { city?: string } | AbortSignal, signal?: AbortSignal) {
+    const isSig = paramsOrSignal instanceof AbortSignal;
+    const params = isSig ? {} : (paramsOrSignal ?? {});
+    const sig = isSig ? paramsOrSignal : signal;
+    const p = new URLSearchParams();
+    for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== "" && v !== "all") p.set(k, String(v));
+    return this.fetch<AnalyticsAnomaliesResponse>(`/api/analytics/anomalies${p.size ? `?${p}` : ""}`, undefined, sig);
+  }
   analyticsSlice(body: (SliceQuery & { format?: "json" }) | { sql: string; format?: "json" }, signal?: AbortSignal) {
     return this.fetch<SliceResult & Partial<SqlSliceResponse>>("/api/analytics/slice", body, signal);
   }
@@ -1099,7 +1110,7 @@ class ObsStore {
   mockControlRequests(params: { path?: string; method?: string; namespace?: string; limit?: number } = {}, signal?: AbortSignal) {
     const p = new URLSearchParams();
     for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== "" && v !== "all") p.set(k, String(v));
-    return this.fetch<{ ok?: boolean; requests?: EmulateControlRequestEntry[]; baseUrl?: string }>(`/api/mocks/control/requests${p.size ? `?${p}` : ""}`, undefined, signal);
+    return this.fetch<{ ok?: boolean; total?: number; requests?: EmulateControlRequestEntry[]; baseUrl?: string }>(`/api/mocks/control/requests${p.size ? `?${p}` : ""}`, undefined, signal);
   }
   mockControlState(params: { service?: string; namespace?: string; all?: boolean } = {}, signal?: AbortSignal) {
     const p = new URLSearchParams();
@@ -1115,9 +1126,16 @@ class ObsStore {
   armMockControlFault(body: Record<string, unknown>) {
     return this.fetch<{ ok?: boolean; armed?: EmulateControlFault[]; chaosRules?: MockChaosRule[]; error?: string }>("/api/mocks/control/fault", body);
   }
-  async clearMockControlFaults(namespace?: string): Promise<Fetched<{ ok?: boolean; armed?: EmulateControlFault[]; chaosRules?: MockChaosRule[] }>> {
+  async clearMockControlFaults(opts?: string | { namespace?: string; id?: string }): Promise<Fetched<{ ok?: boolean; armed?: EmulateControlFault[]; chaosRules?: MockChaosRule[] }>> {
     try {
-      const qs = namespace ? `?namespace=${encodeURIComponent(namespace)}` : "";
+      const p = new URLSearchParams();
+      if (typeof opts === "string") {
+        if (opts) p.set("namespace", opts);
+      } else if (opts) {
+        if (opts.namespace) p.set("namespace", opts.namespace);
+        if (opts.id) p.set("id", opts.id);
+      }
+      const qs = p.size ? `?${p}` : "";
       const r = await this.api(`/api/mocks/control/fault${qs}`, { method: "DELETE" });
       const j = await r.json().catch(() => ({})) as { ok?: boolean; armed?: EmulateControlFault[]; chaosRules?: MockChaosRule[]; error?: string };
       return r.ok ? { data: j, status: 200 } : { status: r.status, error: j.error ?? `HTTP ${r.status}` };

@@ -367,7 +367,7 @@ export const BUILTIN_TWIN_REWRITE_RULES: readonly TwinFetchRewriteRule[] = [
   {
     id: "luma_web",
     match: (u) => u.hostname.toLowerCase() === "lu.ma",
-    rewrite: (u, base) => `${base}/discovery/luma${suffix(u)}`,
+    rewrite: (u, base) => `${base}/web/luma${suffix(u)}`,
   },
   {
     id: "eventbrite_api",
@@ -377,7 +377,7 @@ export const BUILTIN_TWIN_REWRITE_RULES: readonly TwinFetchRewriteRule[] = [
   {
     id: "eventbrite_web",
     match: (u) => /^(?:www\.)?eventbrite\.[a-z.]+$/i.test(u.hostname),
-    rewrite: (u, base) => `${base}/discovery/eventbrite${suffix(u)}`,
+    rewrite: (u, base) => `${base}/web/eventbrite${suffix(u)}`,
   },
   {
     id: "partiful_web",

@@ -90,3 +90,47 @@ All runs executed locally with deterministic seeds (`marketing:sim` `seed1=e0c9b
 | Security suite | `pnpm run security` | 12 files (local Dev Postgres `:54339`) | PASS (363/363) |
 | Mock/Core/Sim/Observatory tests | `vitest run packages/mock-services/test/ packages/core/test/{pacing-compliance,pass3-llm-and-scripts}.test.ts packages/sim/test/unified-sim.test.ts apps/observatory/test/` | 113 files | PASS (113/113 files, 0 failures) |
 | Offline browser QA | `pnpm run test:qa` + `tests/e2e/qa/observatory-console.qa.test.ts` | 8 files (`tests/qa/**` 7 files + `observatory-console.qa.test.ts`) | PASS (28/28 tests, 0 external requests, 0 console/page/HTTP errors) |
+
+## Pass 2 Adversarial Hardening and 60/60 Parity
+
+A second four-lens adversarial audit and repair pass hardened Observatory, Marketing, prompts/copy, and all 60 manifest emulators on top of `8e5f7b462`. All edits are hand-written; no generated spec artifacts changed.
+
+### 1. Observatory hardening (`apps/observatory/**`)
+
+- **SQL tenant-scope bypass closed:** Added `table` to `FORBIDDEN_SQL_KEYWORDS` (`apps/observatory/src/analytics.ts`) and set `SET LOCAL search_path = ''` in `RealSource.analyticsSql` (`apps/observatory/src/sources/real.ts`) so app-scoped analysts cannot read other apps via `TABLE <name>`.
+- **Fault Armory and Control Requests:** Aligned `FAULT_SERVICE_PATHS` in `apps/observatory/web/analytics.tsx` to glob patterns matching `SERVICE_FAULT_PATHS`, wired `Hits (0=∞)` (`infinite: true`), stamped `status` and `durationMs` on every mock response path, normalized `at`/`status`/`durationMs` in `/api/mocks/control/requests`, and keyed selection by `req.seq`.
+- **Authorization, redaction, timeouts, and tiles:** Restricted mutating `/api/mocks/*` endpoints to `MOCK_WRITE_ROLES` (`engineer` and `admin`), redacted webhook `secret` values in `summarizeServiceState`, enforced input bounds (`status`, `delayMs`, `remaining`, `rules.length`, safe non-backtracking globs), added `AbortSignal.timeout(5000)` with `503 mock_unavailable` mapping on upstream mock fetches, rejected protocol-relative `//` tile URLs, added strict CSP and coordinate bounds on `/api/tiles/:z/:x/:y`, fixed `SignInNotice` retry and mode-switch races, and replaced `Math.random()` in `apps/observatory/web/graph.ts` with deterministic FNV-1a jitter.
+
+### 2. Marketing flows, security, and Fleet Ops UI (`apps/marketing/**`)
+
+- **Boot safety and fail-closed emulate guards:** Wrapped boot after `startMockServices` and `globalThis.fetch` interception in `try/catch` cleanup on failure (`apps/marketing/src/server.ts`), gated emulate mode and billing auto-arming with `!isDeployedEnvironment(env)` across `server.ts`, `compliance-runtime.ts`, and `cli.ts`, and wired `verifiedFiatDestinations` on `cli.ts serve --emulate --db` with masked banner output.
+- **Webhook, attribution, and payout reconciliation:** Synced embedded mock `startMs: clock.now()` for Svix timestamps, made Dub `batch_code` matching case-insensitive, reconciled Tremendous `correlation` payouts, added Stripe `campaignId` fallback and removed duplicate Stripe transfer webhook dispatch (`packages/mock-services/src/services/stripe.ts`), and fixed `schema.sql` index definitions (`external_message_id`).
+- **Fleet Ops, DeviceBridge, and Analytics:** Added single-rule fault deletion (`DELETE /__control/fault?id=...`), `requestCount`, Gmail inject `from`/`fromEmail` support, newest-first inspector ordering, and persistent service filters in `FleetOps.tsx`; synced iOS `tempC`/`online`/`captchaActive` across `devices.ts` and `wda.ts`, persisted Android `needs_takeover` states in DB via `DeviceBridge`, and added `cacheEpoch` invalidation in `AnalyticsRuntime`.
+
+### 3. Marketing prompts, copy, safety, and emulated LLM parity (`apps/marketing/src/**`, `packages/core/src/externalMatchmaker.ts`, `packages/mock-services/src/services/llm.ts`)
+
+- **Emulated LLM schema parity:** Added schema-accurate offline emulation in `packages/mock-services/src/services/llm.ts` for `executeAutopilotTick` JSON action payloads, `VideoScriptManifest`, and agent persona turns.
+- **Safety and compliance enforcement:** Added `hasForbiddenSlopCash` obfuscation detection (`slop dot cash`, `slop[.]cash`), enforced cold-link, cross-brand (`slop != peon`), and minor guards in `checkModelDraft`, tightened `OBJECTION_READY_RE`, gated `detectUnderageText` supplemental loops with `ownYouthCue` for quoted third-party speech, enforced unconditional Triple-FTC disclosure checks (and rejected negated disclosures) in `video-factory.ts`, and normalized dated model keys in `PromptCache`.
+- **Voice, locale, and grammar polish:** Parameterized UK/US agency RFP terms, fixed subject-verb agreement and empty `ageBand` handling in `packages/core/src/externalMatchmaker.ts`, spaced both Voice DTMF PIN readings and stripped internal principal annotations in `server.ts`, preserved VIP honorifics on Day-14 follow-ups, and deduplicated social playbook rules and `Reply STOP` footers.
+
+### 4. 60/60 manifest parity and mock service routes (`packages/mock-services/**`, `emulators/manifest.json`)
+
+- Exported `SERVICE_FAULT_PATHS` (`packages/mock-services/src/index.ts`) with explicit non-wildcard path patterns for all **60/60** manifest services (plus aliases `4over`, `algolia`, `cloudflare`, `klingai`).
+- Routed `LUMA_WEB_BASE_URL` (`https://lu.ma/*`) and `EVENTBRITE_WEB_BASE_URL` (`https://www.eventbrite.*/*`) to `/web/luma` and `/web/eventbrite` (HTML + JSON-LD for `packages/platform/src/external-recs/events.ts`), keeping `/discovery/{luma,eventbrite}` JSON routes intact.
+- Extended Adzuna route matching to any 2-letter country code (`/gb/` for London), added Socrata `w3wp-dpdi` fields to `GET /events/parks/:city`, and added `<updated>`, `<published>`, and `<link rel="alternate"/>` tags to arXiv Atom entries.
+- Closed the remaining 7 `verifyEmulatorParity` shape contracts (`openai`, `r2`, `eliza-cloud`, `gmail-web`, `arxiv`, `youtube`, and `openstreetmap`), bringing strict parity test coverage to **60/60** manifest services, and refreshed all 60 `contractHash` values (`stale: 0`).
+
+### 5. Pass 2 verification summary
+
+| Check | Command | Scope | Result |
+|---|---|---|---|
+| Full simulation (quick) | `pnpm run sim --quick --jobs 4` + post-fix `--only ops,safety` | 21 blocks (incl. Dev Postgres `:54339` `ops` 139-table backup/restore drill and all 7 `safety` PG gates) | PASS (735/735 blocking gates) |
+| Offline Cloudflare deploy | `pnpm run test:deploy` | Alchemy `workerd` edge router + Pages deploy guards | PASS (1/1 file, 9/9 tests) |
+| Offline browser QA | `pnpm run test:qa` + `tests/e2e/qa/observatory-console.qa.test.ts` | 8 files (`0` external requests, desktop light/dark + mobile `390x844`) | PASS (28/28 tests) |
+| Marketing tests & sim | `pnpm run marketing:test && pnpm run marketing:sim` | 25 test files + 15 blocking sim gates | PASS (320 passed, 1 live-LLM skipped; 15/15 sim gates) |
+| Security suite | `pnpm run security` | 12 files on Dev Postgres `:54339` | PASS (363/363 tests) |
+| Shared UI tests | `pnpm run ui:test` | 2 files | PASS (865/865 tests) |
+| Formal checks | `pnpm run quint:check marketing_campaign` + `pnpm run check` | 18 Quint jobs + 204 Vibestack modules | PASS (18/18 Quint; 0 technical failures, 33 human review sign-offs unchanged) |
+| Emulate & QA manifests | `pnpm run spec:emulate audit --json && pnpm run spec:emulate status && pnpm run spec:qa status --summary --json` | 781 files scanned, 60 manifest services, 356 stories | PASS (0 uncovered, 60/60 0 stale, 356/356 mapped) |
+| Mock services & external recs | `vitest run packages/mock-services/test/ packages/platform/test/meetup-venues-external.pg.test.ts` | 6 files (60/60 `verifyEmulatorParity` + `SERVICE_FAULT_PATHS`) | PASS (6/6 files, 49/49 tests) |
+| Typecheck & UI lint | `pnpm run typecheck && pnpm run lint:ui` | Full monorepo + UI ESLint `--max-warnings 0` | PASS (0 errors, 0 warnings) |

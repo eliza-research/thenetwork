@@ -90,7 +90,7 @@ export function App() {
       <main className="flex h-full items-center justify-center bg-background p-4 font-sans text-foreground">
         <SignInNotice
           signIn={signIn} token={token} onTokenChange={setToken} brand={<ConsoleBrand />}
-          onSubmitToken={t => { store.setToken(t); setToken(""); }} onSignInAgain={() => location.reload()} onRetry={() => store.load()}
+          onSubmitToken={t => { store.setToken(t); setToken(""); }} onSignInAgain={() => location.reload()} onRetry={() => void store.load({ connect: true })}
         />
         <Toasts />
       </main>

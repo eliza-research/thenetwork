@@ -846,7 +846,14 @@ export class RealSource implements DataSource {
       sql<{ payload: unknown }[]>`select payload from network.events where app_id = ${app} and type = 'teen_intros_switch' order by at desc, id desc limit 1`.catch(() => []),
     ]);
     const latestTeenRaw = teenSwitchRows[0]?.payload;
-    const latestTeenPayload = typeof latestTeenRaw === "string" ? JSON.parse(latestTeenRaw) : latestTeenRaw;
+    let latestTeenPayload: unknown = latestTeenRaw;
+    if (typeof latestTeenRaw === "string") {
+      try {
+        latestTeenPayload = JSON.parse(latestTeenRaw);
+      } catch {
+        latestTeenPayload = null;
+      }
+    }
     this.teenStop = Boolean(latestTeenPayload && typeof latestTeenPayload === "object" && (latestTeenPayload as Record<string, unknown>).on === false);
     this.serviceMatchingAllowed = service && !("error" in service) ? service.matchingAllowed : undefined;
     const row = (st as any[])[0];
@@ -1195,7 +1202,14 @@ export class RealSource implements DataSource {
       : [[], []];
     if (sql) {
       const rawTeen = teenRows[0]?.payload;
-      const parsedTeen = typeof rawTeen === "string" ? JSON.parse(rawTeen) : rawTeen;
+      let parsedTeen: unknown = rawTeen;
+      if (typeof rawTeen === "string") {
+        try {
+          parsedTeen = JSON.parse(rawTeen);
+        } catch {
+          parsedTeen = null;
+        }
+      }
       this.teenStop = Boolean(parsedTeen && typeof parsedTeen === "object" && (parsedTeen as Record<string, unknown>).on === false);
       if (this.netState) this.netState.teenStop = this.teenStop;
     }
@@ -1546,7 +1560,7 @@ export class RealSource implements DataSource {
       const conn = await this.getAnalyticsConn();
       const rows = await conn.begin(async tx => {
         await tx`SET LOCAL statement_timeout = '3000ms'`;
-        await tx`SET LOCAL search_path = analytics`;
+        await tx`SET LOCAL search_path = ''`;
         return tx.unsafe<Record<string, unknown>[]>(`SELECT * FROM (${scopedSql}) AS _obs_q LIMIT 501`);
       });
       return scrubSqlRows(rows, 500);
@@ -1561,7 +1575,7 @@ export class RealSource implements DataSource {
         throw new Error(`SQL analytics unavailable: database login cannot assume restricted role ${roleName}`);
       }
       await tx`SET LOCAL statement_timeout = '3000ms'`;
-      await tx`SET LOCAL search_path = analytics`;
+      await tx`SET LOCAL search_path = ''`;
       return tx.unsafe<Record<string, unknown>[]>(`SELECT * FROM (${scopedSql}) AS _obs_q LIMIT 501`);
     });
     return scrubSqlRows(rows, 500);

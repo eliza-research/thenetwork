@@ -78,13 +78,41 @@ export function resolveRuntimeEnvironment(
   if (candidates.some((value) => DEV_ENV_VALUES.has(value))) return "dev";
   const hasDeployMarker = Boolean(
     env.RAILWAY_ENVIRONMENT?.trim() ||
+    env.RAILWAY_PROJECT_ID?.trim() ||
+    env.RAILWAY_SERVICE_ID?.trim() ||
     env.CF_PAGES?.trim() ||
-    env.CLOUDFLARE_ENV?.trim(),
+    env.CLOUDFLARE_ENV?.trim() ||
+    env.FLY_APP_NAME?.trim() ||
+    env.RENDER?.trim() ||
+    env.VERCEL?.trim() ||
+    env.HEROKU_APP_NAME?.trim() ||
+    env.KUBERNETES_SERVICE_HOST?.trim() ||
+    env.AWS_EXECUTION_ENV?.trim() ||
+    env.ECS_CONTAINER_METADATA_URI?.trim() ||
+    env.K_SERVICE?.trim() ||
+    env.GOOGLE_CLOUD_PROJECT?.trim() ||
+    env.MARKETING_LIVE_SEND?.trim() === "1" ||
+    env.MARKETING_LIVE_BILLING?.trim() === "1" ||
+    (env.MARKETING_PUBLIC_BASE_URL?.trim() && !isLoopbackHttpUrl(env.MARKETING_PUBLIC_BASE_URL.trim())) ||
+    isNonLoopbackDatabaseUrl(env.MARKETING_DATABASE_URL) ||
+    isNonLoopbackDatabaseUrl(env.NETWORK_DATABASE_URL) ||
+    isNonLoopbackDatabaseUrl(env.DATABASE_URL),
   );
   if (!hasDeployMarker && candidates.length === 0 && env.MARKETING_EMULATE?.trim() === "1") {
     return "dev";
   }
   return "production";
+}
+
+function isNonLoopbackDatabaseUrl(raw: string | undefined): boolean {
+  const trimmed = raw?.trim();
+  if (!trimmed) return false;
+  try {
+    const parsed = new URL(trimmed);
+    return !LOOPBACK_HOSTS.has(parsed.hostname.toLowerCase());
+  } catch {
+    return true;
+  }
 }
 
 export function isExplicitDevOrTestEnvironment(

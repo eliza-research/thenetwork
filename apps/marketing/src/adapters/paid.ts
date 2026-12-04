@@ -265,6 +265,7 @@ export interface QrLinksInput {
   linkId?: string;
   domain?: string;
   slug?: string;
+  externalId?: string;
   qrBatchCode: string;
   tags?: string[];
 }
@@ -2096,7 +2097,9 @@ const QR_LINKS_DEF: AdapterDefinition<QrLinksInput> = {
       {
         url: input.destinationUrl,
         ...(input.domain ? { domain: input.domain } : {}),
-        ...(input.linkId ? {} : { key: input.slug ?? input.qrBatchCode, externalId: idempotencyKey }),
+        ...(input.linkId
+          ? {}
+          : { key: input.slug ?? input.qrBatchCode, externalId: input.externalId ?? idempotencyKey }),
         ...(input.tags ? { tags: input.tags } : {}),
       },
     );

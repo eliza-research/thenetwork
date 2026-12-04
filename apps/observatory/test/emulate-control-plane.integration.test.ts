@@ -5,12 +5,16 @@ import { afterEach, describe, expect, it } from "vitest";
 import { HOUR } from "@thenetwork/core";
 import { startMockServices, type MockServicesServer } from "@thenetwork/mock-services";
 import { createServer, MODE_HEADER, type ObservatoryServer } from "../src/server.ts";
+import { validateReadOnlyAnalyticsSql } from "../src/analytics.ts";
 import { RealSource } from "../src/sources/real.ts";
 
 const ADMIN_TOKEN = "obs-emulate-control-admin-token-0123456789";
+const ENGINEER_TOKEN = "obs-emulate-control-engineer-tok-0123456789";
+const REVIEWER_TOKEN = "obs-emulate-control-reviewer-tok-0123456789";
+const ANALYST_TOKEN = "obs-emulate-control-analyst-tok-0123456789";
 
-function authHeaders(extra: Record<string, string> = {}): Record<string, string> {
-  return { authorization: `Bearer ${ADMIN_TOKEN}`, ...extra };
+function authHeaders(extra: Record<string, string> = {}, token = ADMIN_TOKEN): Record<string, string> {
+  return { authorization: `Bearer ${token}`, ...extra };
 }
 
 describe("Observatory Vibestack 0.3.4 emulate control plane, offline LLM, tiles & scoping", () => {
@@ -290,5 +294,114 @@ describe("Observatory Vibestack 0.3.4 emulate control plane, offline LLM, tiles 
     const selectQuery = executedSql.find(q => q.startsWith("SELECT * FROM ("));
     expect(selectQuery).toBeDefined();
     expect(selectQuery).toContain("WHERE app_id = 'friends'");
+
+    const tableBypass = validateReadOnlyAnalyticsSql("SELECT * FROM (TABLE funnel_daily) t");
+    expect(tableBypass.ok).toBe(false);
+    await expect(src.analyticsSql("SELECT * FROM (TABLE funnel_daily) t")).rejects.toThrow();
+  });
+
+  it("enforces role auth on mock mutations, validates tile bounds & CSP, rejects protocol-relative tileUrl, and supports infinite faults + request fields", async () => {
+    const dir = makeDir();
+    const srv = await createServer({
+      port: 0,
+      mode: "game",
+      platformEnv: "dev",
+      tileUrl: "//evil.example/{z}/{x}/{y}.png",
+      tokens: `${ADMIN_TOKEN}:admin@*,${ENGINEER_TOKEN}:engineer@*,${REVIEWER_TOKEN}:reviewer@*,${ANALYST_TOKEN}:analyst@*`,
+      audit: { dir },
+      game: { seed: 9, personas: 12, days: 3, tickMs: 3_600_000, pushMs: 3_600_000 },
+      real: { url: undefined },
+    });
+    servers.push(srv);
+
+    const cfgRes = await fetch(`${srv.url}/api/config`, { headers: authHeaders() });
+    expect(cfgRes.status).toBe(200);
+    expect((await cfgRes.json() as { tileUrl?: string }).tileUrl).toBe("/api/tiles/{z}/{x}/{y}.svg");
+
+    const oobTile = await fetch(`${srv.url}/api/tiles/1/5/0.svg`);
+    expect(oobTile.status).toBe(400);
+
+    const okTile = await fetch(`${srv.url}/api/tiles/1/1/1.svg`);
+    expect(okTile.status).toBe(200);
+    expect(okTile.headers.get("content-security-policy")).toBe("default-src 'none'; frame-ancestors 'none'");
+
+    const reviewerRead = await fetch(`${srv.url}/api/mocks/manifest`, { headers: authHeaders({}, REVIEWER_TOKEN) });
+    expect(reviewerRead.status).toBe(200);
+
+    const reviewerFault = await fetch(`${srv.url}/api/mocks/control/fault`, {
+      method: "POST",
+      headers: authHeaders({ "content-type": "application/json", [MODE_HEADER]: "game" }, REVIEWER_TOKEN),
+      body: JSON.stringify({ path: "/blooio/*", status: 500, remaining: 1 }),
+    });
+    expect(reviewerFault.status).toBe(403);
+
+    const analystChaos = await fetch(`${srv.url}/api/mocks/chaos`, {
+      method: "POST",
+      headers: authHeaders({ "content-type": "application/json", [MODE_HEADER]: "game" }, ANALYST_TOKEN),
+      body: JSON.stringify({ id: "bad", service: "blooio", fault: { kind: "http_error", status: 500 } }),
+    });
+    expect(analystChaos.status).toBe(403);
+
+    const reviewerReset = await fetch(`${srv.url}/api/mocks/control/reset`, {
+      method: "POST",
+      headers: authHeaders({ "content-type": "application/json", [MODE_HEADER]: "game" }, REVIEWER_TOKEN),
+      body: JSON.stringify({ all: true }),
+    });
+    expect(reviewerReset.status).toBe(403);
+
+    const badStatusFault = await fetch(`${srv.url}/api/mocks/control/fault`, {
+      method: "POST",
+      headers: authHeaders({ "content-type": "application/json", [MODE_HEADER]: "game" }, ENGINEER_TOKEN),
+      body: JSON.stringify({ path: "/blooio/*", status: 999, remaining: 1 }),
+    });
+    expect(badStatusFault.status).toBe(400);
+
+    const badChaosId = await fetch(`${srv.url}/api/mocks/chaos`, {
+      method: "POST",
+      headers: authHeaders({ "content-type": "application/json", [MODE_HEADER]: "game" }, ENGINEER_TOKEN),
+      body: JSON.stringify({ id: "..", service: "blooio", fault: { kind: "http_error", status: 500 } }),
+    });
+    expect(badChaosId.status).toBe(400);
+
+    const state = await (await fetch(`${srv.url}/api/state`, { headers: authHeaders({}, ENGINEER_TOKEN) })).json() as {
+      game?: { unified?: { mockBaseUrl?: string } };
+    };
+    const mockUrl = state.game!.unified!.mockBaseUrl!;
+
+    const infFaultRes = await fetch(`${srv.url}/api/mocks/control/fault`, {
+      method: "POST",
+      headers: authHeaders({ "content-type": "application/json", [MODE_HEADER]: "game" }, ENGINEER_TOKEN),
+      body: JSON.stringify({ service: "blooio", status: 429, remaining: 0, infinite: true }),
+    });
+    expect(infFaultRes.status).toBe(200);
+    const infJson = await infFaultRes.json() as { armed: { id?: string; infinite?: boolean; remaining?: number }[] };
+    expect(infJson.armed[0]?.infinite).toBe(true);
+    expect(infJson.armed[0]?.id).toBeTruthy();
+
+    for (let i = 0; i < 3; i += 1) {
+      const hit = await fetch(`${mockUrl}/blooio/v4/me`, { headers: { authorization: "Bearer test-key" } });
+      expect(hit.status).toBe(429);
+    }
+
+    const reqsRes = await fetch(`${srv.url}/api/mocks/control/requests?limit=2`, { headers: authHeaders({}, ENGINEER_TOKEN) });
+    expect(reqsRes.status).toBe(200);
+    const reqsJson = await reqsRes.json() as {
+      ok: boolean;
+      total: number;
+      requests: { ts?: number; status?: number; durationMs?: number }[];
+    };
+    expect(reqsJson.total).toBeGreaterThanOrEqual(3);
+    expect(reqsJson.requests).toHaveLength(2);
+    expect(typeof reqsJson.requests[0]?.ts).toBe("number");
+    expect(typeof reqsJson.requests[0]?.status).toBe("number");
+    expect(typeof reqsJson.requests[0]?.durationMs).toBe("number");
+
+    const delById = await fetch(`${srv.url}/api/mocks/control/fault?id=${encodeURIComponent(infJson.armed[0]!.id!)}`, {
+      method: "DELETE",
+      headers: authHeaders({ [MODE_HEADER]: "game" }, ENGINEER_TOKEN),
+    });
+    expect(delById.status).toBe(200);
+    const afterDel = await fetch(`${mockUrl}/blooio/v4/me`, { headers: { authorization: "Bearer test-key" } });
+    expect(afterDel.status).toBe(200);
   });
 });

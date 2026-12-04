@@ -86,7 +86,7 @@ export interface DataSource {
   mockChaos?(): Promise<UnifiedChaosRule[]>;
   addMockChaos?(rule: UnifiedChaosRule): Promise<UnifiedChaosRule[]>;
   deleteMockChaos?(id?: string): Promise<UnifiedChaosRule[]>;
-  clearMockChaosCache?(): void;
+  clearMockChaosCache?(): void | Promise<void>;
   /** Deltas pushed as the source changes (about 4 per second while anything changes). */
   subscribe(fn: (d: ObsDelta) => void): () => void;
   dispose(): Promise<void>;

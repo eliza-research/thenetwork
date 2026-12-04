@@ -426,9 +426,11 @@ export async function handleDiscoveryRequest(
 
   if (path === "/discovery/arxiv") {
     const q = url.searchParams.get("search_query") ?? "cs.AI";
-    const entries = Array.from({ length: Math.min(limit, 3) }, (_, i) =>
-      `<entry><id>http://arxiv.org/abs/2611.000${i + 1}</id><title>${escapeXml(`Local Graph Coordination ${i + 1} (${q})`)}</title><author><name>Dr. Maya Patel ${i + 1}</name></author><summary>Research paper summary for ${escapeXml(q)}.</summary></entry>`,
-    ).join("");
+    const entries = Array.from({ length: Math.min(limit, 3) }, (_, i) => {
+      const entryIso = new Date(nowMs - (i + 1) * 86_400_000).toISOString();
+      const entryUrl = `http://arxiv.org/abs/2611.000${i + 1}`;
+      return `<entry><id>${entryUrl}</id><updated>${entryIso}</updated><published>${entryIso}</published><title>${escapeXml(`Local Graph Coordination ${i + 1} (${q})`)}</title><author><name>Dr. Maya Patel ${i + 1}</name></author><summary>Research paper summary for ${escapeXml(q)}.</summary><link href="${entryUrl}" rel="alternate" type="text/html"/></entry>`;
+    }).join("");
     const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<feed xmlns="http://www.w3.org/2005/Atom">${entries}</feed>`;
     return {
       service: "discovery",

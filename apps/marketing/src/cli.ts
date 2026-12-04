@@ -145,10 +145,18 @@ function parseCliArgs(rawArgv: string[]): ParsedCli {
 async function openStore(
   dbUrl: string | undefined,
   clock: RealClock,
+  opts?: { emulate?: boolean },
 ): Promise<{ store: MarketingStore; mode: "postgres" | "memory" }> {
-  const { MemoryMarketingStore, PgMarketingStore } = await import("./store.ts");
+  const [{ MemoryMarketingStore, PgMarketingStore }, { isDeployedEnvironment }] = await Promise.all([
+    import("./store.ts"),
+    import("./compliance-runtime.ts"),
+  ]);
+  const emulateActive = Boolean(opts?.emulate && !isDeployedEnvironment(process.env));
   if (dbUrl && dbUrl.trim().length > 0) {
-    const store = new PgMarketingStore(dbUrl.trim(), { clock });
+    const verifiedFiatDestinations = emulateActive
+      ? (await import("./server.ts")).createEmulatedFiatDestinations()
+      : undefined;
+    const store = new PgMarketingStore(dbUrl.trim(), { clock, verifiedFiatDestinations });
     await store.migrate();
     return { store, mode: "postgres" };
   }
@@ -698,7 +706,9 @@ async function main(): Promise<void> {
   const cityPack = requireCityPack(cli.city ?? "nyc");
   const city = cityPack.code;
 
-  const { store, mode } = await openStore(dbFlag, clock);
+  const { store, mode } = await openStore(dbFlag, clock, {
+    emulate: cli.emulate || process.env.MARKETING_EMULATE === "1",
+  });
 
   try {
     if (cli.command === "seed" || cli.command === "seed-nyc") {
@@ -883,13 +893,19 @@ async function main(): Promise<void> {
     }
 
     if (cli.command === "serve") {
-      const [{ seedCityLaunch }, { DEFAULT_MARKETING_HOST, DEFAULT_MARKETING_PORT }, { createMarketingServer }] =
-        await Promise.all([
-          import("./city-launch-engine.ts"),
-          import("./constants.ts"),
-          import("./server.ts"),
-        ]);
-      const emulate = cli.emulate || process.env.MARKETING_EMULATE === "1";
+      const [
+        { seedCityLaunch },
+        { DEFAULT_MARKETING_HOST, DEFAULT_MARKETING_PORT },
+        { createMarketingServer, formatMarketingStartupBanner },
+        { isDeployedEnvironment },
+      ] = await Promise.all([
+        import("./city-launch-engine.ts"),
+        import("./constants.ts"),
+        import("./server.ts"),
+        import("./compliance-runtime.ts"),
+      ]);
+      const deployed = isDeployedEnvironment(process.env);
+      const emulate = !deployed && (cli.emulate || process.env.MARKETING_EMULATE === "1");
       const seedEnv = emulate
         ? { ...process.env, MARKETING_ENV: process.env.MARKETING_ENV || "development", MARKETING_MOCK_LLM: "1" }
         : process.env;
@@ -909,8 +925,17 @@ async function main(): Promise<void> {
         hostname: cli.host ?? DEFAULT_MARKETING_HOST,
         emulate,
       });
-      const emuLabel = started.mockBaseUrl ? ` [emulate=${started.mockBaseUrl}]` : "";
-      console.log(`Marketing Command Center (${mode}${emuLabel}): ${started.url}/#token=${started.token}`);
+      console.log(
+        formatMarketingStartupBanner(
+          started.url,
+          started.token,
+          mode === "postgres" ? "postgres" : "in-memory",
+          process.env,
+        ),
+      );
+      if (started.mockBaseUrl) {
+        console.log(`Emulated external services: ${started.mockBaseUrl}`);
+      }
       await new Promise<void>((resolveDone) => {
         let done = false;
         const stop = async () => {

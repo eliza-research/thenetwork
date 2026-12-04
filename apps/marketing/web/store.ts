@@ -112,6 +112,7 @@ export interface MarketingStoreState {
   emulatorStatus: EmulatorStatusPayload | null;
   emulatorRequests: EmulatorRequestEntry[];
   emulatorFaults: EmulatorFaultRule[];
+  emulatorServiceFilter: string;
   lastLaunchSim: {
     digest?: string;
     seeds?: number[];
@@ -213,6 +214,7 @@ class MarketingStore {
       emulatorStatus: null,
       emulatorRequests: [],
       emulatorFaults: [],
+      emulatorServiceFilter: "all",
       lastLaunchSim: null,
       lastAgentTick: {},
       datasets: emptyDatasets(),
@@ -672,12 +674,24 @@ class MarketingStore {
     }
   }
 
+  setEmulatorServiceFilter(service: string) {
+    const normalized = service.trim() || "all";
+    this.update({ emulatorServiceFilter: normalized });
+    void this.loadEmulators(normalized === "all" ? "" : normalized);
+  }
+
   async loadEmulators(serviceFilter?: string) {
     if (!this.state.token) return;
+    const activeFilter =
+      serviceFilter !== undefined
+        ? serviceFilter.trim()
+        : this.state.emulatorServiceFilter === "all"
+          ? ""
+          : this.state.emulatorServiceFilter;
     const [manifest, status, reqs, faults] = await Promise.all([
       this.api.getEmulatorManifest().catch(() => null),
       this.api.getEmulatorStatus().catch(() => null),
-      this.api.getEmulatorRequests({ service: serviceFilter || undefined, limit: 80 }).catch(() => null),
+      this.api.getEmulatorRequests({ service: activeFilter || undefined, limit: 80 }).catch(() => null),
       this.api.listEmulatorFaults().catch(() => null),
     ]);
     const requestList = Array.isArray(reqs?.requests)

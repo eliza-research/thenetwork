@@ -8,6 +8,9 @@ import {
   BRAND_DOMAINS,
   CANONICAL_MARKETING_AGENTS,
   detectUnderageText,
+  findObfuscatedBrandDomains,
+  hasForbiddenSlopCash,
+  isSocialPlaybookChannel,
   marketingLeakAllowlist,
   PERSONA_SOCIAL_PLAYBOOKS,
   renderSocialPlaybookReply,
@@ -16,8 +19,8 @@ import {
 } from "./constants.ts";
 import { inferDesireLanesFromText } from "./desire-lanes.ts";
 import { createMarketingLeakGuard, isGlobalOptOutText } from "./policy.ts";
-import type { BrandAppId, PersonaId, SubscriptionProvider } from "./types.ts";
-import { VIP_ARCHETYPE_KEYWORDS } from "./vip-engine.ts";
+import type { BrandAppId, OutreachChannel, PersonaId, SubscriptionProvider } from "./types.ts";
+import { matchesVipKeyword, VIP_ARCHETYPE_KEYWORDS } from "./vip-engine.ts";
 
 export { detectUnderageText, type UnderageDetectionResult };
 
@@ -78,6 +81,7 @@ export type DeterministicTaskHint =
 export interface DeterministicRouteInput {
   readonly prompt: string;
   readonly personaId?: PersonaId;
+  readonly channel?: OutreachChannel | "reddit" | null;
   readonly taskHint?: DeterministicTaskHint;
 }
 
@@ -326,7 +330,10 @@ const SCRIPT_FORBIDDEN_RULES: ReadonlyArray<{ readonly code: string; readonly re
 ];
 
 const OPERATOR_PROMPT_LEAD_RE =
-  /^(?:\[|(?:draft|reply|write|compose|respond|explain|summarize|send|follow\s+up|create|advance|prepare|handle|process|review|check|audit|triage|screen)\b)/i;
+  /^(?:\[|(?:draft|reply|write|compose|respond|explain|summarize|send|follow\s+up|create|advance|prepare|handle|process|review|check|audit|triage|screen|can|could|would|will|please|help|give|tell|show|list|brainstorm|generate|suggest|how|what|why|when|where|which|describe|outline|compare|evaluate|analyze|test|verify|validate|fix|update|rewrite|edit|translate|format|convert|parse)\b)/i;
+
+const POSITIVE_FTC_TAG_RE =
+  /(?<!\bnot\s+(?:an?\s+)?)(?<!\bnon[-\s]?)(#ad\b|paid\s+partnership|sponsored\s+by)/i;
 
 const BARE_CTA_KEYWORD_RE = /^(?:SLOP|PEON|FRIENDS|NTWRK)[!?.]*$/i;
 
@@ -384,25 +391,34 @@ export function tryDeterministicRoute(
     const body = stripPrefix(trimmed, /^LINT_SCRIPT:/i);
     const errors: string[] = [];
     for (const rule of SCRIPT_FORBIDDEN_RULES) {
-      if (rule.re.test(body)) errors.push(rule.code);
+      if (
+        rule.re.test(body) ||
+        (rule.code === "slop_cash_promotion" && hasForbiddenSlopCash(body))
+      ) {
+        errors.push(rule.code);
+      }
     }
     if (
       !errors.includes("minor_targeting_violation") &&
-      relayMinorAge(body) !== undefined
+      (relayMinorAge(body) !== undefined || detectUnderageText(body).isMinor)
     ) {
       errors.push("minor_targeting_violation");
     }
     const sponsored =
       /\bsponsored\b/i.test(body) && !/\b(?:not\s+|non[-\s]?)sponsored\b/i.test(body);
-    if (sponsored && !/(#ad\b|paid\s+partnership|sponsored\s+by)/i.test(body)) {
+    if (sponsored && !POSITIVE_FTC_TAG_RE.test(body)) {
       errors.push("missing_ftc_disclosure");
     }
     if (input.personaId) {
       const ownApp = PERSONA_APP_MAP.get(input.personaId);
       if (ownApp) {
         const lowerBody = body.toLowerCase();
+        const detectedDomains = new Set(findObfuscatedBrandDomains(body));
         for (const [appId, domain] of Object.entries(BRAND_DOMAINS) as Array<[BrandAppId, string]>) {
-          if (appId !== ownApp && lowerBody.includes(domain)) {
+          if (
+            appId !== ownApp &&
+            (lowerBody.includes(domain) || detectedDomains.has(domain) || detectedDomains.has(`go.${domain}`))
+          ) {
             errors.push(`cross_brand_domain_bleed:${domain}`);
           }
         }
@@ -470,7 +486,7 @@ export function tryDeterministicRoute(
     const lower = body.toLowerCase();
     let score = 0;
     const reasons: string[] = [];
-    if (/(?:^|\W)18\+(?:\W|$)|\bconfirmed\b/.test(lower)) score += 25;
+    if (/(?:^|\W)18\+(?:\W|$)/.test(lower)) score += 25;
     else reasons.push("missing_age_confirmation");
     if (
       /\b(promo|street team|ambassador|hospitality|sales|filming|youtube|tiktok|interview|events?|bartender|actor|comic|host|barista|server|captain|organizer|customer\s+service)\b/i.test(
@@ -481,10 +497,24 @@ export function tryDeterministicRoute(
     } else {
       reasons.push("missing_relevant_experience");
     }
-    if (/\b(https?:\/\/|clip|reel|portfolio|video)\b/i.test(lower)) score += 25;
-    else reasons.push("missing_intro_clip");
-    if (/\b(available|confirm|subway|train|transit|downtown|local)\b/i.test(lower)) score += 25;
-    else reasons.push("missing_locality_or_availability");
+    if (
+      /\b(https?:\/\/|clip|reel|portfolio|video|can\s+make|i\s+can\s+do|confirm(?:ed)?\s+(?:the\s+)?shift)\b/i.test(
+        lower,
+      )
+    ) {
+      score += 25;
+    } else {
+      reasons.push("missing_intro_clip");
+    }
+    if (
+      /\b(available|confirm|subway|train|transit|downtown|local|bart|muni|cta|tube|underground|metro|brooklyn|manhattan|soho|williamsburg|mission|shoreditch)\b/i.test(
+        lower,
+      )
+    ) {
+      score += 25;
+    } else {
+      reasons.push("missing_locality_or_availability");
+    }
     const decision =
       score >= 75 ? "auto_hire" : score >= 50 ? "standby_bench" : "rejected_low_score";
     const data = { decision, score, reasons };
@@ -507,7 +537,7 @@ export function tryDeterministicRoute(
     for (const [slug, keywords] of VIP_ARCHETYPE_KEYWORDS) {
       let hits = 0;
       for (const kw of keywords) {
-        if (body.includes(kw)) hits += 1;
+        if (matchesVipKeyword(body, kw)) hits += 1;
       }
       if (hits > bestHits) {
         bestHits = hits;
@@ -558,7 +588,8 @@ export function tryDeterministicRoute(
 
   if (hint === "social_objection" || /^CLASSIFY_OBJECTION:/i.test(trimmed)) {
     const body = stripPrefix(trimmed, /^CLASSIFY_OBJECTION:/i);
-    const rendered = renderSocialPlaybookReply(input.personaId ?? "operator", "x", body);
+    const channel = isSocialPlaybookChannel(input.channel) ? input.channel : "x";
+    const rendered = renderSocialPlaybookReply(input.personaId ?? "operator", channel, body);
     const data = {
       objection: rendered.objection,
       reply: rendered.reply,

@@ -3519,8 +3519,9 @@ export class MemoryMarketingStore implements MarketingStore {
   }
 
   getQrBatchByCode(batchCode: string): Promise<QrBatch | null> {
+    const normalized = batchCode.trim().toLowerCase();
     for (const q of this.qrBatches.values()) {
-      if (q.batchCode === batchCode) return Promise.resolve({ ...q });
+      if (q.batchCode.trim().toLowerCase() === normalized) return Promise.resolve({ ...q });
     }
     return Promise.resolve(null);
   }
@@ -4269,9 +4270,9 @@ export class MemoryMarketingStore implements MarketingStore {
     batchCode: string,
     delta: { scans?: number; verifiedSignups?: number },
   ): Promise<QrBatch | null> {
-    const normalized = batchCode.trim();
+    const normalized = batchCode.trim().toLowerCase();
     for (const [id, batch] of this.qrBatches.entries()) {
-      if (batch.batchCode === normalized) {
+      if (batch.batchCode.trim().toLowerCase() === normalized) {
         const next: QrBatch = {
           ...batch,
           scans: Math.max(0, batch.scans + (delta.scans ?? 0)),
@@ -6961,8 +6962,11 @@ export class PgMarketingStore implements MarketingStore {
     });
   }
 
-  private async findFiatPayout(tx: SQL, taskId: string): Promise<Row | undefined> {
-    return firstRow(await tx`select * from marketing.fiat_payouts where task_id = ${taskId}`);
+  private async findFiatPayout(tx: SQL, taskIdOrCorrelation: string): Promise<Row | undefined> {
+    const ref = taskIdOrCorrelation.trim();
+    return firstRow(
+      await tx`select * from marketing.fiat_payouts where task_id = ${ref} or correlation = ${ref}`,
+    );
   }
 
   private decodeFiatPayout(row: Row): FiatPayoutClaim {
@@ -8021,7 +8025,7 @@ export class PgMarketingStore implements MarketingStore {
   }
 
   async getQrBatchByCode(batchCode: string): Promise<QrBatch | null> {
-    const rows = await this.sql`select * from marketing.qr_batches where batch_code = ${batchCode}`;
+    const rows = await this.sql`select * from marketing.qr_batches where lower(batch_code) = lower(${batchCode.trim()})`;
     const r = firstRow(rows);
     return r ? this.mapQrBatch(r) : null;
   }
@@ -9256,7 +9260,7 @@ export class PgMarketingStore implements MarketingStore {
       update marketing.qr_batches set
         scans = greatest(0, scans + ${delta.scans ?? 0}),
         verified_signups = greatest(0, verified_signups + ${delta.verifiedSignups ?? 0})
-      where batch_code = ${batchCode.trim()}
+      where lower(batch_code) = lower(${batchCode.trim()})
       returning *
     `;
     const r = firstRow(rows);

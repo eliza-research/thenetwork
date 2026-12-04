@@ -1173,7 +1173,31 @@ export interface ExternalProspectReplyReading {
 }
 
 const PROSPECT_UNDERAGE_RE =
-  /\b(?:under\s*18|underage|not\s+(?:yet\s+)?18|turning\s*18|almost\s*18|high\s+school|middle\s+school|soy\s+menor|menor\s+de\s+edad|tengo\s+(?:1[0-7]|[1-9])(?:\s*a[nñ]os?)?|(?:i(?:'|’)?m|im|i\s+am|age(?:d)?)\s+(?:1[0-7]|[1-9])(?!\s*(?:min|mins|minute|minutes|blocks?|miles?|ft|feet|km|hours?|hrs?|days?|weeks?|months?|pm|am)\b)|(?:\b(?:1[0-7]|[1-9])\s*(?:y\/?o|y(?:ears?|rs?)[\s-]*old)))\b/i;
+  /\b(?:under\s*(?:18|eighteen)|underage|not\s+(?:yet\s+)?(?:18|eighteen)|(?:turning|almost|nearly|about\s+to\s+(?:be|turn))\s+(?:1[0-8]|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen)|high\s+school|middle\s+school|hs\s+(?:freshman|sophomore|junior|senior|student|class\s+of|c\/o)|(?:9th|10th|11th|12th|ninth|tenth|eleventh|twelfth)[\s-]*(?:grader|grade)|soy\s+menor|menor\s+de\s+edad|tengo\s+(?:1[0-7]|[1-9])(?:\s*a[nñ]os?)?|(?:i(?:'|’)?m|im|i\s+am|age(?:d)?\s*[:=]?)\s+(?:still\s+|just\s+|only\s+|currently\s+)?(?:(?:1[0-7]|[1-9])(?!\s*(?:min|mins|minute|minutes|blocks?|miles?|ft|feet|km|hours?|hrs?|days?|weeks?|months?|pm|am|dollars?|bucks?|%|percent)\b)|(?:thirteen|fourteen|fifteen|sixteen|seventeen)\b)|(?:1[0-7]|[1-9]|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen)[\s-]*(?:y\/?o|y(?:ears?|rs?)[\s-]*old))\b/i;
+const PROSPECT_BIRTH_YEAR_RE =
+  /\b(?:(?:born(?:\s+(?:in|on))?|naci(?:do|da)?(?:\s+(?:en|el))?)\s+|(?:birth\s*(?:year|date)|dob|birthday|bday)\s*[:=]?\s*)(?:(19\d{2}|20\d{2})(?:[-/]\d{1,2}[-/]\d{1,2})?|\d{1,2}[-/]\d{1,2}[-/](19\d{2}|20\d{2}))\b/gi;
+const PROSPECT_CLASS_YEAR_RE =
+  /\b(?:class\s+of|c\/o)\s*(?:'?(?:2[7-9]|3\d)|202[7-9]|203\d)\b/gi;
+const PROSPECT_HIGHER_ED_RE = /\b(?:college|university|uni|undergrad|b\.?a\.?|b\.?s\.?|mba|phd|law|med|grad(?:uate)?)\b/i;
+
+function hasMinorBirthOrClassYear(text: string, nowYear = 2026): boolean {
+  PROSPECT_BIRTH_YEAR_RE.lastIndex = 0;
+  for (const m of text.matchAll(PROSPECT_BIRTH_YEAR_RE)) {
+    const year = Number(m[1] ?? m[2]);
+    if (Number.isInteger(year) && year <= nowYear && nowYear - year - 1 < ADULT_AGE) {
+      return true;
+    }
+  }
+  PROSPECT_CLASS_YEAR_RE.lastIndex = 0;
+  for (const m of text.matchAll(PROSPECT_CLASS_YEAR_RE)) {
+    const idx = m.index ?? 0;
+    const window = text.slice(Math.max(0, idx - 32), Math.min(text.length, idx + m[0].length + 24));
+    if (!PROSPECT_HIGHER_ED_RE.test(window)) {
+      return true;
+    }
+  }
+  return false;
+}
 const PROSPECT_SKEPTICISM_RE =
   /\b(?:are\s+you\s+(?:actually\s+)?(?:a\s+)?(?:real\s+)?(?:bot|ai|real|human|person|scam(?:mer)?)|is\s+this\s+(?:some\s+(?:kind|sort)\s+of\s+)?(?:a\s+)?(?:bot|ai|scam|fake|spam|real|legit)|you\s+(?:a\s+)?(?:bot|scam(?:mer)?|catfish)|sounds?\s+(?:like\s+a\s+)?(?:scam|fake|sketchy|spam)|selling\s+something|what['’]?s\s+the\s+catch)\b/i;
 const PROSPECT_PHOTO_OR_SOCIAL_RE =
@@ -1225,7 +1249,8 @@ export function parseExternalProspectReply(
   const underage =
     relayMinorAge(raw, true) !== undefined ||
     relayMinorEstimate(raw) ||
-    PROSPECT_UNDERAGE_RE.test(raw);
+    PROSPECT_UNDERAGE_RE.test(raw) ||
+    hasMinorBirthOrClassYear(raw, opts.nowYear ?? 2026);
   if (underage) {
     return {
       intent: "underage",
@@ -1441,21 +1466,43 @@ export function buildAnonymizedMemberPitchScript(params: {
 }): string {
   const tone = params.tone ?? "standard";
   const subject = capitalizeSubject(params.pronounSubject, tone);
+  const isPlural = params.pronounSubject === "they're";
+  const bareSubject = isPlural
+    ? tone === "casual"
+      ? "they"
+      : "They"
+    : params.pronounSubject === "she's"
+      ? tone === "casual"
+        ? "she"
+        : "She"
+      : tone === "casual"
+        ? "he"
+        : "He";
+  const lives = isPlural ? "live" : "lives";
+  const enjoys = isPlural ? "enjoy" : "enjoys";
+  const isLooking = isPlural ? "are looking" : "is looking";
   const agePhrase = formatAgeBandPhrase(params.pronounSubject, params.ageBand);
   const hood = cleanPhrase(params.neighborhood);
   const interests = cleanPhrase(params.interests);
   const goal = cleanPhrase(params.goal);
   const activity = cleanPhrase(params.activity);
-  const agePart = agePhrase ? ` ${agePhrase},` : "";
   if (tone === "casual") {
     return clampSms(
-      `${subject}${agePart} lives near ${hood}, super into ${interests}, and looking for ${goal}. sound like someone you'd want to grab ${activity} with?`,
-      `${subject}${agePart} near ${hood}, into ${interests}. sound like someone you'd want to grab ${activity} with?`
+      agePhrase
+        ? `${subject} ${agePhrase}, ${lives} near ${hood}, super into ${interests}, and looking for ${goal}. sound like someone you'd want to grab ${activity} with?`
+        : `${bareSubject} ${lives} near ${hood}, super into ${interests}, and looking for ${goal}. sound like someone you'd want to grab ${activity} with?`,
+      agePhrase
+        ? `${subject} ${agePhrase}, near ${hood}, into ${interests}. sound like someone you'd want to grab ${activity} with?`
+        : `${subject} near ${hood}, into ${interests}. sound like someone you'd want to grab ${activity} with?`
     );
   }
   return clampSms(
-    `${subject}${agePart} lives near ${hood}, enjoys ${interests}, and is looking for ${goal}. Does that sound like someone you'd enjoy meeting for ${activity}?`,
-    `${subject}${agePart} near ${hood} and enjoys ${interests}. Would you like to meet for ${activity}?`
+    agePhrase
+      ? `${subject} ${agePhrase}, ${lives} near ${hood}, ${enjoys} ${interests}, and ${isLooking} for ${goal}. Does that sound like someone you'd enjoy meeting for ${activity}?`
+      : `${bareSubject} ${lives} near ${hood}, ${enjoys} ${interests}, and ${isLooking} for ${goal}. Does that sound like someone you'd enjoy meeting for ${activity}?`,
+    agePhrase
+      ? `${subject} ${agePhrase}, near ${hood} and ${enjoys} ${interests}. Would you like to meet for ${activity}?`
+      : `${subject} near ${hood} and ${enjoys} ${interests}. Would you like to meet for ${activity}?`
   );
 }
 
@@ -1496,9 +1543,15 @@ export function buildMemberExternalProbeScript(params: {
   const agePhrase = formatAgeBandPhrase("they're", params.ageBand);
   const dist = cleanPhrase(params.distancePhrase);
   const interest = cleanPhrase(params.shareableInterest);
+  const primaryDetails = agePhrase
+    ? `They're ${agePhrase}, ${dist}, and into ${interest}.`
+    : `They're ${dist} and into ${interest}.`;
+  const fallbackDetails = agePhrase
+    ? `They're ${agePhrase} and into ${interest}.`
+    : `They're into ${interest}.`;
   return clampSms(
-    `Found someone great outside our circle for a first date: ${activity} in ${hood}, ${times}. They're ${agePhrase}, ${dist}, and into ${interest}. I'll only share first names and the exact spot if you're both a yes — which time works, or no?`,
-    `Found someone great for a first date: ${activity} in ${hood}, ${times}. They're ${agePhrase} and into ${interest}. Which time works, or no?`
+    `Found someone great outside our circle for a first date: ${activity} in ${hood}, ${times}. ${primaryDetails} I'll only share first names and the exact spot if you're both a yes — which time works, or no?`,
+    `Found someone great for a first date: ${activity} in ${hood}, ${times}. ${fallbackDetails} Which time works, or no?`
   );
 }
 

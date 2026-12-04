@@ -1,3 +1,4 @@
+import { fenceUntrusted, UNTRUSTED_NOTE } from "../../../packages/core/src/fence.ts";
 import {
   brandsCompatibleForCampaign,
   canTransitionVideoStage as generatedCanTransitionVideoStage,
@@ -9,7 +10,10 @@ import { relayMinorAge } from "../../../packages/core/src/policy.ts";
 import { requireCityPack } from "./city-registry.ts";
 import {
   BRAND_DOMAINS,
+  detectUnderageText,
+  findObfuscatedBrandDomains,
   FTC_DISCLOSURE_CLAUSE,
+  hasForbiddenSlopCash,
   marketingLeakAllowlist,
   SLOP_CASH_FORBIDDEN_RE,
 } from "./constants.ts";
@@ -584,8 +588,8 @@ export function localizeVideoScriptForCity(
     };
   }
 
-  const swapText = (text: string): string =>
-    text
+  const swapText = (text: string): string => {
+    const localized = text
       .replace(
         /We are building New York City first, then city by city/g,
         `We started in New York City and are expanding to ${pack.label} next`,
@@ -598,6 +602,8 @@ export function localizeVideoScriptForCity(
       .replace(/SoHo(?: \/ Nolita)?/g, secondHood)
       .replace(/Williamsburg/g, thirdHood)
       .replace(/East Village/g, fourthHood);
+    return pack.currency === "GBP" ? localized.replace(/\$5,000\b/g, "£5,000") : localized;
+  };
 
   return {
     ...script,
@@ -637,13 +643,14 @@ export function buildVideoScriptPrompt(input: VideoScriptPromptInput): string {
     : `Sponsored: NO (owned persona channel). Disclose AI/brand affiliation naturally (${bible.domain} or AI persona cue) and never deny being AI.`;
 
   return [
+    UNTRUSTED_NOTE,
     `Generate one ${durationSec}s Tier-${tier} short-form vertical video script as strict JSON matching VideoScriptManifest.`,
     `Persona: ${bible.displayName} (${bible.personaId}) for ${bible.domain}.`,
     `Voice: ${bible.voiceProfile}`,
     `Visual Identity: ${bible.visualIdentity} Audio sting: ${bible.audioSting}.`,
     `Comedic Angle: ${bible.comedicAngle}`,
     `City: ${pack.label} (local anchors: ${neighborhoods}).`,
-    `Topic: ${input.topic.trim()}`,
+    `Topic:\n${fenceUntrusted(input.topic.trim(), "video_topic")}`,
     `Primary CTA: mention ${bible.domain} or keyword "${bible.primaryCtaKeyword}".`,
     `Disclosure: ${disclosureSpec}`,
     `Hard Safety Rules: ${bible.safetyRules.join(" ")} Strictly 18+ adults only. Never mention Clef/looks ratings, never include raw phone numbers, never mention or promote slop.cash, and never reference other brands.`,
@@ -680,6 +687,9 @@ function getCtaKeywordRegex(keyword: string): RegExp {
   return cached;
 }
 
+const POSITIVE_FTC_TAG_RE =
+  /(?<!\bnot\s+(?:an?\s+)?)(?<!\bnon[-\s]?)(#ad\b|paid\s+partnership|sponsored\s+by)/i;
+
 export function lintVideoScript(
   script: VideoScriptManifest,
   leakGuard?: LeakGuard,
@@ -706,14 +716,17 @@ export function lintVideoScript(
     script.punchline,
     script.ctaText,
     script.ftcDisclosureText ?? "",
+    script.spokenFtcDisclosure ?? "",
+    script.visualFtcOverlay ?? "",
   ];
   const combinedText = scriptText.join("\n");
 
   for (const rule of GLOBAL_FORBIDDEN_SCRIPT_PATTERNS) {
     if (
       rule.pattern.test(combinedText) ||
+      (rule.code === "slop_cash_promotion" && hasForbiddenSlopCash(combinedText)) ||
       (rule.code === "minor_targeting_violation" &&
-        scriptText.some((text) => relayMinorAge(text) !== undefined))
+        scriptText.some((text) => relayMinorAge(text) !== undefined || detectUnderageText(text).isMinor))
     ) {
       errors.push(`${rule.code}: ${rule.message}`);
     }
@@ -740,9 +753,14 @@ export function lintVideoScript(
     }
   };
   const sourceBrand = toMarketingBrand(bible.appId);
+  const detectedDomains = new Set(findObfuscatedBrandDomains(combinedText));
   for (const [app, foreignDomain] of Object.entries(BRAND_DOMAINS) as Array<[BrandAppId, string]>) {
     if (app === bible.appId) continue;
-    if (combinedText.toLowerCase().includes(foreignDomain)) {
+    if (
+      combinedText.toLowerCase().includes(foreignDomain) ||
+      detectedDomains.has(foreignDomain) ||
+      detectedDomains.has(`go.${foreignDomain}`)
+    ) {
       const incompatible = !brandsCompatibleForCampaign(sourceBrand, toMarketingBrand(app));
       errors.push(
         `${incompatible ? "brand_isolation_violation" : "cross_brand_domain_bleed"}: ${bible.domain} script references '${foreignDomain}'.`,
@@ -751,7 +769,6 @@ export function lintVideoScript(
   }
 
   if (script.sponsored) {
-    const ftcTagRe = /(#ad\b|paid\s+partnership|sponsored\s+by)/i;
     const ftc = script.ftcDisclosureText ?? "";
     const spokenSurface = [
       script.spokenFtcDisclosure ?? "",
@@ -764,22 +781,22 @@ export function lintVideoScript(
     ].join(" ");
     const captionSurface = `${ftc} ${script.ctaText} ${combinedText}`;
 
-    if (!ftcTagRe.test(captionSurface)) {
+    if (!POSITIVE_FTC_TAG_RE.test(captionSurface)) {
       errors.push(
         "missing_ftc_disclosure: Sponsored video must include explicit '#Ad', 'Paid Partnership', or 'Sponsored by' disclosure.",
       );
     }
-    if (script.spokenFtcDisclosure !== undefined && !ftcTagRe.test(spokenSurface)) {
+    if (!POSITIVE_FTC_TAG_RE.test(spokenSurface)) {
       errors.push(
         "missing_spoken_ftc_disclosure: Sponsored video must include a spoken FTC disclosure ('Sponsored by ...', 'Paid Partnership', or '#Ad') in hookText, dialogue, or spokenFtcDisclosure.",
       );
     }
-    if (script.visualFtcOverlay !== undefined && !ftcTagRe.test(visualSurface)) {
+    if (!POSITIVE_FTC_TAG_RE.test(visualSurface)) {
       errors.push(
         "missing_visual_ftc_overlay: Sponsored video must include an on-screen '#Ad' or 'Paid Partnership' overlay in visualBeats or visualFtcOverlay.",
       );
     }
-    if (script.nativePaidToggle === false) {
+    if (script.nativePaidToggle !== true) {
       errors.push(
         "missing_native_paid_toggle: Sponsored video must enable the native platform Paid Partnership / Commercial Content toggle.",
       );
@@ -787,9 +804,10 @@ export function lintVideoScript(
   } else {
     const hasAffiliationCue =
       combinedText.toLowerCase().includes(bible.domain) ||
-      /\b(ai\s+(?:matchmaker|agent|persona)|the\s+network|#ad|paid\s+partnership|sponsored\s+by)\b/i.test(
+      /\b(ai\s+(?:matchmaker|agent|persona)|the\s+network)\b/i.test(
         `${script.ftcDisclosureText ?? ""} ${combinedText}`,
-      );
+      ) ||
+      POSITIVE_FTC_TAG_RE.test(`${script.ftcDisclosureText ?? ""} ${combinedText}`);
     if (!hasAffiliationCue) {
       warnings.push(
         `missing_ai_or_brand_disclosure: Persona video should disclose AI/brand affiliation (${bible.domain} or AI agent disclosure).`,
@@ -1138,9 +1156,8 @@ export function storedVideoToScriptManifest(
   const personaId = opts?.personaId ?? inferPersonaFromStoredVideo(asset);
   const bible = PERSONA_VIDEO_BIBLES[personaId];
   const sponsored = opts?.sponsored ?? true;
-  const hasExplicitTagInCopy = /(#ad\b|paid\s+partnership|sponsored\s+by)/i.test(
-    `${asset.hook} ${asset.script}`,
-  );
+  const hasExplicitTagInCopy = POSITIVE_FTC_TAG_RE.test(`${asset.hook} ${asset.script}`);
+  const hasRecordedFtc = Boolean(asset.ftcDisclosed);
   return {
     id: asset.id,
     personaId,
@@ -1155,8 +1172,14 @@ export function storedVideoToScriptManifest(
     punchline: "",
     ctaText: asset.script.includes(bible.domain) ? bible.domain : `Comment ${bible.primaryCtaKeyword}`,
     sponsored,
-    ftcDisclosureText: asset.ftcDisclosed || hasExplicitTagInCopy ? "#Ad" : null,
-    nativePaidToggle: sponsored ? asset.ftcDisclosed : undefined,
+    ftcDisclosureText: hasRecordedFtc || hasExplicitTagInCopy ? "#Ad" : null,
+    spokenFtcDisclosure: hasRecordedFtc
+      ? "Sponsored by The Network"
+      : hasExplicitTagInCopy
+        ? asset.hook
+        : null,
+    visualFtcOverlay: hasRecordedFtc || hasExplicitTagInCopy ? "#Ad" : null,
+    nativePaidToggle: sponsored ? hasRecordedFtc : undefined,
     estimatedRenderCents: 100,
   };
 }

@@ -14,9 +14,10 @@ import type { LeakGuard } from "../../../packages/core/src/guard.ts";
 import { requireCityPack } from "./city-registry.ts";
 import type { MarketingComplianceRuntime } from "./compliance-runtime.ts";
 import {
+  detectUnderageText,
   extractVipSalutation,
+  hasForbiddenSlopCash,
   marketingLeakAllowlist,
-  SLOP_CASH_FORBIDDEN_RE,
 } from "./constants.ts";
 import { checkContactEmailFence, type NetworkCoreBridge } from "./network-bridge.ts";
 import {
@@ -309,10 +310,14 @@ export function evaluateReportRisk(input: ReportRiskEvaluationInput): ReportRisk
   }
 
   const hasExplicitMinorAge =
-    /(?:\bi\s*(?:'m|am)\s*|\bage[d]?\s*[:=]?\s*)(?:[5-9]|1[0-7])\b|\b1[3-7]\s*(?:yo|y\/o|yrs?|years?\s*old)\b/i.test(
+    /(?:\bi\s*(?:'m|am)\s*|\bim\s+|\bage[d]?\s*[:=]?\s*)(?:[5-9]|1[0-7])\b|\b1[3-7]\s*(?:yo|y\/o|yrs?|years?\s*old)\b/i.test(
       fullText,
     );
-  if (MINOR_CUE_PATTERN.test(fullText) || (hasExplicitMinorAge && !parseAdult18PlusAnswer(fullText))) {
+  if (
+    MINOR_CUE_PATTERN.test(fullText) ||
+    detectUnderageText(fullText).isMinor ||
+    (hasExplicitMinorAge && !parseAdult18PlusAnswer(fullText))
+  ) {
     score += 35;
     flags.push("minor_or_underage_cue");
   }
@@ -341,7 +346,7 @@ export function evaluateReportRisk(input: ReportRiskEvaluationInput): ReportRisk
     flags.push("pitch_slap_or_hype_phrase");
   }
 
-  if (SLOP_CASH_FORBIDDEN_RE.test(fullText)) {
+  if (hasForbiddenSlopCash(fullText)) {
     score += 40;
     flags.push("slop_cash_promotion");
   }
@@ -503,7 +508,7 @@ export function buildPlatformDraft(input: PlatformDraftInput): PlatformDraftResu
     case "x":
       body =
         input.mode === "opt_in_dm"
-          ? `Awesome ${firstName} — quick context before connecting you: ${peer} is focused on ${context}. Still want me to put you both on a quick thread? Totally fine either way.`
+          ? `${firstName === "there" ? "Awesome" : `Awesome ${firstName}`} — quick context before connecting you: ${peer} is focused on ${context}. Still want me to put you both on a quick thread? Totally fine either way.`
           : `Good point on ${context}. Know ${peer} in ${pack.label} working in the same space — happy to connect you two if a quick coffee sounds useful.`;
       break;
     case "linkedin":
@@ -535,7 +540,7 @@ export function buildPlatformDraft(input: PlatformDraftInput): PlatformDraftResu
           });
       break;
     case "hinge":
-      body = `Heads up ${firstName}: I'm a local ${pack.label} matchmaker (not dating myself) — your prompt about ${context} fits someone great I'm setting up. Open to an intro?`;
+      body = `${firstName === "there" ? "Heads up" : `Heads up ${firstName}`}: I'm a local ${pack.label} matchmaker (not dating myself) — your prompt about ${context} fits someone great I'm setting up. Open to an intro?`;
       break;
     case "meetup":
       subject = `${hood} ${activity} group`;

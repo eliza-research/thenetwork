@@ -30,6 +30,7 @@ import {
 import {
   isDeployedEnvironment,
   resolveMockBaseUrl,
+  stripTrailingSimpleStopLine,
   type MarketingComplianceRuntime,
 } from "./compliance-runtime.ts";
 import {
@@ -540,33 +541,44 @@ export class CrowdsourcingEngine {
           ? "evg"
           : "lbg";
 
+    const formatWholeOrCents = (cents: number): string =>
+      cents % 100 === 0
+        ? `${currencySymbol}${Math.round(cents / 100)}`
+        : formatMoney(cents, cityConfig.currency);
+    const streetHourlyCents = cityConfig.budgetDefaults.streetShiftHourlyCents;
+    const eventHourlyCents = cityConfig.budgetDefaults.eventActivatorHourlyCents;
+    const streetHourlyStr = formatWholeOrCents(streetHourlyCents);
+    const streetBaseStr = formatWholeOrCents(streetHourlyCents * 4);
+    const eventHourlyStr = formatWholeOrCents(eventHourlyCents);
+    const eventBaseStr = formatWholeOrCents(eventHourlyCents * 4);
+
     const craigslistTitle =
       normalizedRole === "creator_video"
         ? `${budgetFormatted} Flat + Bonus — ${cityLabel} Street-Interview Video Creator (${marketingAdultAge}+, ${neighborhood})`
         : normalizedRole === "event_activation"
-          ? `${currencySymbol}30/hr + Bonus — ${cityLabel} Live Event Activator (${neighborhood}, ${marketingAdultAge}+)`
-          : `${currencySymbol}22/hr + Bonus — ${cityLabel} Hand-to-Hand Flier Street Team (${neighborhood}, ${marketingAdultAge}+)`;
+          ? `${eventHourlyStr}/hr + Bonus — ${cityLabel} Live Event Activator (${neighborhood}, ${marketingAdultAge}+)`
+          : `${streetHourlyStr}/hr + Bonus — ${cityLabel} Hand-to-Hand Flier Street Team (${neighborhood}, ${marketingAdultAge}+)`;
 
     const clHourlyRateLabel =
       normalizedRole === "creator_video" || normalizedRole === "rentahuman_courier"
         ? `${budgetFormatted} Flat`
         : normalizedRole === "event_activation"
-          ? `${currencySymbol}30/hr`
-          : `${currencySymbol}22/hr`;
+          ? `${eventHourlyStr}/hr`
+          : `${streetHourlyStr}/hr`;
     const clBaseShiftPay =
       normalizedRole === "creator_video" || normalizedRole === "rentahuman_courier"
         ? budgetFormatted
         : normalizedRole === "event_activation"
-          ? `${currencySymbol}120`
-          : `${currencySymbol}88`;
+          ? eventBaseStr
+          : streetBaseStr;
     const clPayLine =
       normalizedRole === "creator_video"
         ? `${budgetFormatted} guaranteed flat fee (${cityConfig.currency}) plus ${currencySymbol}2.50 per unique verified ${marketingAdultAge}+ signup from your personal QR/link.`
         : normalizedRole === "rentahuman_courier"
           ? `${budgetFormatted} guaranteed flat fee (${cityConfig.currency}) for pickup and handoff.`
           : normalizedRole === "event_activation"
-            ? `${currencySymbol}30/hr guaranteed base (${currencySymbol}120 per 4-hr shift) plus ${currencySymbol}2 per unique verified ${marketingAdultAge}+ signup from your personal QR card (up to +${currencySymbol}80/shift).`
-            : `${currencySymbol}22/hr guaranteed base (${currencySymbol}88 per 4-hr shift) plus ${currencySymbol}2 per unique verified ${marketingAdultAge}+ signup from your personal QR card (up to +${currencySymbol}80/shift).`;
+            ? `${eventHourlyStr}/hr guaranteed base (${eventBaseStr} per 4-hr shift) plus ${currencySymbol}2 per unique verified ${marketingAdultAge}+ signup from your personal QR card (up to +${currencySymbol}80/shift).`
+            : `${streetHourlyStr}/hr guaranteed base (${streetBaseStr} per 4-hr shift) plus ${currencySymbol}2 per unique verified ${marketingAdultAge}+ signup from your personal QR card (up to +${currencySymbol}80/shift).`;
     const clRoleActivityLine =
       normalizedRole === "creator_video"
         ? `Film a short street-interview video with willing ${marketingAdultAge}+ locals on public sidewalks and show your assigned QR card (${qrBatchCode}).`
@@ -620,6 +632,7 @@ export class CrowdsourcingEngine {
       transitNotice: mtaExclusionNotice,
     });
 
+    const isUk = cityConfig.country === "GB" || cityConfig.currency === "GBP";
     const renderedAgency = renderMarketingEmailTemplate("agency_rfp", {
       CITY_LABEL: cityLabel,
       CURRENCY_SYMBOL: currencySymbol,
@@ -633,6 +646,14 @@ export class CrowdsourcingEngine {
       LOCAL_ANTI_POSTING: antiPostingNotice,
       LOCAL_TRANSIT_RULE: mtaExclusionNotice,
       LOCAL_LABOR_STATUTE: localLaborNote,
+      ...(isUk
+        ? {
+            STAFFING_CLASS: "PAYE",
+            INSURANCE_REQUIREMENT: "Public + Employers' Liability COI",
+            PAYMENT_RAILS: "card or Stripe/BACS invoice",
+            AGE_PREFERENCE: "18+ mandatory",
+          }
+        : {}),
     });
     const targetAgencies =
       cityCode === "nyc"
@@ -678,9 +699,13 @@ export class CrowdsourcingEngine {
       LOCAL_RELEASE_STATUTE: releaseClause,
     });
 
+    const sigMarker = "\n\nBest,\nCreator Partnerships";
+    const creatorBodyWithTerms = renderedCreator.body.includes(sigMarker)
+      ? renderedCreator.body.replace(sigMarker, `\n\n${nyll191dTerms}${sigMarker}`)
+      : `${renderedCreator.body}\n\n${nyll191dTerms}`;
     const creatorBrief = {
       subject: renderedCreator.subject,
-      body: `${renderedCreator.body}\n\n${nyll191dTerms}`,
+      body: creatorBodyWithTerms,
       deliverables: creatorDeliverables,
       ftcClause: FTC_DISCLOSURE_CLAUSE,
       releaseClause,
@@ -1240,10 +1265,11 @@ export class CrowdsourcingEngine {
           }
           const subject = msg.subject ?? `Quick note for ${campaign.city.toUpperCase()}`;
           const outreachAppId = campaign.appId !== "all" ? campaign.appId : undefined;
+          const cleanBody = stripTrailingSimpleStopLine(msg.bodySummary) || msg.bodySummary;
           const gmailRes = await this.gmailLocal.dispatch({
             to: recipientEmail,
             subject,
-            text: msg.bodySummary,
+            text: cleanBody,
             mode: this.gmailLocal.isSendEnabled() ? "send" : "draft",
             isCommercial: true,
             isCold,
@@ -1322,10 +1348,14 @@ export class CrowdsourcingEngine {
           const localFooter = useLocalTransport
             ? this.compliance?.buildGmailLocalCanSpamFooter(contactKey, outreachBrandOpts)
             : undefined;
+          const baseBody =
+            envelope || (localFooter && !msg.bodySummary.includes("/api/unsubscribe"))
+              ? stripTrailingSimpleStopLine(msg.bodySummary) || msg.bodySummary
+              : msg.bodySummary;
           const finalText = envelope
-            ? `${msg.bodySummary}\n\n${envelope.footerText}`
+            ? `${baseBody}\n\n${envelope.footerText}`
             : localFooter && !msg.bodySummary.includes("/api/unsubscribe")
-              ? `${msg.bodySummary}\n\n${localFooter}`
+              ? `${baseBody}\n\n${localFooter}`
               : msg.bodySummary;
           if (this.compliance) {
             const lint = this.compliance.lintCopy({

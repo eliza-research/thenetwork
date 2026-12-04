@@ -503,8 +503,8 @@ export class MarketingAutopilotDaemon {
       (this.lastGmailPollMs === null || startMs - this.lastGmailPollMs >= this.gmailPollIntervalMs)
     ) {
       try {
-        this.lastGmailPollMs = startMs;
         const result = await this.pollGmailInbox();
+        this.lastGmailPollMs = startMs;
         this.emit("gmail_inbox_polled", { result: result ?? null });
       } catch (err) {
         errors.push(`gmail_inbox_poll: ${err instanceof Error ? err.message : String(err)}`);
@@ -517,8 +517,8 @@ export class MarketingAutopilotDaemon {
         startMs - this.lastVenueClosureSyncMs >= this.venueClosureSyncIntervalMs)
     ) {
       try {
-        this.lastVenueClosureSyncMs = startMs;
         const result = await this.syncVenueClosures();
+        this.lastVenueClosureSyncMs = startMs;
         this.emit("venue_closures_synced", { result: result ?? null });
       } catch (err) {
         errors.push(`venue_closures_sync: ${err instanceof Error ? err.message : String(err)}`);

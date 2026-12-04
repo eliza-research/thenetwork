@@ -435,8 +435,9 @@ export async function handleJobsRequest(
   }
 
   // ── 5. Adzuna US Jobs API ───────────────────────────────────────────────
-  const adzunaMatch = /^\/jobs\/adzuna\/v1\/api\/jobs\/us\/search\/(\d+)\/?$/.exec(path);
+  const adzunaMatch = /^\/jobs\/adzuna\/v1\/api\/jobs\/([a-z]{2})\/search\/(\d+)\/?$/i.exec(path);
   if (adzunaMatch && method === "GET") {
+    const country = adzunaMatch[1]!.toLowerCase();
     const where = url.searchParams.get("where") ?? "";
     const what = url.searchParams.get("what") ?? "";
     const perPage = Math.max(1, Math.min(50, Number(url.searchParams.get("results_per_page") ?? "20") || 20));
@@ -457,7 +458,7 @@ export async function handleJobsRequest(
     return {
       service: "jobs",
       response: jsonResponse({ count: results.length, results }),
-      requestSummary: { provider: "adzuna", where, what },
+      requestSummary: { provider: "adzuna", country, where, what },
       responseSummary: { count: results.length },
     };
   }

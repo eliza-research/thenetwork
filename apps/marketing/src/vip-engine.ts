@@ -12,6 +12,7 @@ import {
 } from "./compliance-runtime.ts";
 import {
   extractVipSalutation,
+  hasForbiddenSlopCash,
   marketingLeakAllowlist,
   SLOP_CASH_FORBIDDEN_RE,
   type VipSalutationResult,
@@ -589,7 +590,7 @@ const VIP_SPAM_TRIGGER_PATTERNS: ReadonlyArray<{ readonly label: string; readonl
 ];
 
 const VIP_WRITTEN_HOOK_RE =
-  /\b(essay|paper|post|article|book|newsletter|substack|thread|piece|note|blog|preprint|arxiv|column|report|memo|write-?up|interview|story|manifesto|booklet)\b/i;
+  /\b(essay|paper|post|article|book|newsletter|substack|thread|piece|note|blog|preprint|arxiv|column|report|memo|write-?up|story|manifesto|booklet)\b|(?<!\b(?:podcast|video|radio|tv|youtube|street)\s+)\binterview\b/i;
 const VIP_ROLE_HOOK_RE =
   /^(?:co-?founder|founder|ceo|cto|coo|cio|vp|head|chief|general\s+partner|managing\s+(?:partner|director)|partner|principal|staff|distinguished|executive\s+chef|chef|attending|professor|associate\s+professor|creative\s+director|editorial\s+director|gallery\s+director|research\s+scientist|member\s+of\s+technical\s+staff|lab\s+director|portfolio\s+manager|podcast\s+host|urban\s+planner|performance\s+coach)\b.+\bat\s+\S+/i;
 
@@ -652,6 +653,20 @@ export function getVipArchetype(slugOrNum: string | number): VipArchetypeSpec {
   return getVipArchetypeOrNull(slugOrNum) ?? VIP_ARCHETYPES[0];
 }
 
+const VIP_KEYWORD_RE_CACHE = new Map<string, RegExp>();
+
+export function matchesVipKeyword(lowerText: string, keyword: string): boolean {
+  const kw = keyword.trim().toLowerCase();
+  if (!kw) return false;
+  let re = VIP_KEYWORD_RE_CACHE.get(kw);
+  if (!re) {
+    const escaped = kw.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    re = new RegExp(`(?<![a-z0-9])${escaped}(?![a-z0-9])`, "i");
+    VIP_KEYWORD_RE_CACHE.set(kw, re);
+  }
+  return re.test(lowerText);
+}
+
 export function classifyVipArchetypeOrNull(text: string): VipArchetypeSpec | null {
   const lower = text.toLowerCase();
   let best: VipArchetypeSpec | null = null;
@@ -659,7 +674,7 @@ export function classifyVipArchetypeOrNull(text: string): VipArchetypeSpec | nul
   for (const arch of VIP_ARCHETYPES) {
     let hits = 0;
     for (const kw of arch.matchKeywords) {
-      if (lower.includes(kw)) hits += 1;
+      if (matchesVipKeyword(lower, kw)) hits += 1;
     }
     if (hits > bestHits) {
       bestHits = hits;
@@ -864,10 +879,11 @@ export class VipDiscoveryEngine {
         VIP_OPT_OUT_FOOTER,
       ].join("\n\n");
     } else {
+      const hasCustomDate = Boolean(input.dateLabel?.trim());
       subject =
         archetype.slug === "oss_maintainer" || archetype.slug === "senior_staff_engineer"
           ? `Quick note on your work (not recruiting)`
-          : archetype.slug === "michelin_chef_hospitality"
+          : archetype.slug === "michelin_chef_hospitality" && !hasCustomDate
             ? `Monday dinner in ${neighborhood}`
             : `${neighborhood} 6-seat dinner ${night}`;
       body = [
@@ -926,6 +942,9 @@ export class VipDiscoveryEngine {
         errors.push(rule.label);
       }
     }
+    if (hasForbiddenSlopCash(fullText) && !errors.includes("slop_cash_promotion")) {
+      errors.push("slop_cash_promotion");
+    }
 
     if (!VIP_OPT_OUT_PATTERN.test(body)) {
       errors.push("missing_can_spam_opt_out");
@@ -972,6 +991,7 @@ export class VipDiscoveryEngine {
     daysSinceFirstTouch: number,
     topicLabel: string,
     senderName: string,
+    salutationPrefix = "",
   ): {
     readonly allowed: boolean;
     readonly touch: 2;
@@ -990,13 +1010,19 @@ export class VipDiscoveryEngine {
         reason: `cold_cooldown_window_active (${daysSinceFirstTouch}d < ${MIN_VIP_FOLLOWUP_DAYS}d)`,
       };
     }
-    const { salutation } = extractVipSalutation(firstName);
+    const { salutation } = extractVipSalutation(firstName, salutationPrefix);
     const greeting = salutation.replace(/,$/, "");
-    const cleanTopic = stripLeadingArticle(topicLabel) || "local";
-    const topicPhrase = /\b(?:dinner|table|salon|intro)\b/i.test(cleanTopic)
-      ? `that ${cleanTopic}`
-      : `the ${cleanTopic} intro`;
-    const body = `${greeting} — quick final note in case the last couple weeks were packed. Still happy to connect you on ${topicPhrase} if useful; otherwise I will leave you be. — ${senderName}\n\n${VIP_OPT_OUT_FOOTER}`;
+    const cleanTopic =
+      stripLeadingArticle(topicLabel)
+        .replace(/\s+(?:where|strictly\s+for|for\s+people|with\s+|outside\s+|bridging\s+|pairing\s+|on\s+real\s+).+$/i, "")
+        .trim() || "local";
+    const isGathering = /\b(?:dinner|table|salon)\b/i.test(cleanTopic);
+    const actionClause = isGathering
+      ? `save you a seat at that ${cleanTopic}`
+      : /\bintro\b/i.test(cleanTopic)
+        ? `connect you on that ${cleanTopic}`
+        : `connect you on the ${cleanTopic} intro`;
+    const body = `${greeting} — quick final note in case the last couple weeks were packed. Still happy to ${actionClause} if useful; otherwise I will leave you be. — ${senderName}\n\n${VIP_OPT_OUT_FOOTER}`;
     return {
       allowed: true,
       touch: 2,
@@ -1178,13 +1204,13 @@ export function prepareVipFollowUp(
     : 0;
   const archetype = getVipArchetype(prospect.archetype);
   const cityPack = requireCityPack(prospect.city);
-  const { firstName } = extractVipSalutation(prospect.name, archetype.salutationPrefix);
   const topicLabel = opts.topicLabel?.trim() || stripLeadingArticle(archetype.roomFraming);
   const draft = engine.buildVipFollowUp(
-    firstName,
+    prospect.name,
     daysSinceFirstTouch,
     topicLabel,
     opts.senderName,
+    archetype.salutationPrefix,
   );
   if (!draft.allowed || !draft.body) {
     return {

@@ -240,6 +240,7 @@ export class MarketingAnalyticsRuntime {
     unverifiedAdultPayouts: 0,
   };
   private extraSafetyViolations = 0;
+  private cacheEpoch = 0;
   private engineCache: {
     expiresAt: number;
     value: {
@@ -315,6 +316,7 @@ export class MarketingAnalyticsRuntime {
   }
 
   invalidateCache(): void {
+    this.cacheEpoch += 1;
     this.cache.clear();
     this.engineCache = null;
     this.engineInFlight = null;
@@ -607,8 +609,11 @@ export class MarketingAnalyticsRuntime {
     if (this.engineInFlight) {
       return this.engineInFlight;
     }
+    const startEpoch = this.cacheEpoch;
     const buildPromise = this.computeEngineSnapshot().then((value) => {
-      this.engineCache = { expiresAt: this.clock.now() + 5_000, value };
+      if (this.cacheEpoch === startEpoch) {
+        this.engineCache = { expiresAt: this.clock.now() + 5_000, value };
+      }
       return value;
     }).finally(() => {
       if (this.engineInFlight === buildPromise) {

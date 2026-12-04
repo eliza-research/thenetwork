@@ -1,20 +1,24 @@
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { RealClock } from "../../../packages/core/src/clock.ts";
+import { detectExternalPromptInjection } from "../../../packages/core/src/externalEvents.ts";
 import {
   spendAuthFromCampaign,
   type AdapterExecuteContext,
   type PaidAdapterRegistry,
 } from "./adapters/paid.ts";
 import { getCityConfig } from "./cities.ts";
-import { resolveMockBaseUrl } from "./compliance-runtime.ts";
 import {
   isDeployedEnvironment,
+  resolveMockBaseUrl,
+  stripTrailingSimpleStopLine,
   type MarketingComplianceRuntime,
 } from "./compliance-runtime.ts";
 import {
   BRAND_DISPLAY_NAMES,
   BRAND_DOMAINS,
+  detectUnderageText,
   formatMoney,
+  hasForbiddenSlopCash,
   marketingLeakAllowlist,
   RENTAHUMAN_BUYER_FEE_RATE,
   RENTAHUMAN_MCP_ENDPOINT,
@@ -648,10 +652,16 @@ export class BdPipelineEngine {
           ? `Event host "${venueLabel}" authorizes post-event double-opt-in guest matching via bot-protected QR signage for ${brandLabel} (${cityCfg.label}) strictly for consenting 18+ attendees. Host may discontinue signage at any time with zero penalty.`
           : `Independent contractor engagement for "${venueLabel}" under ${cityCfg.legal.freelanceStatute}.`;
 
+    const agreementTypeSuffix =
+      kind === "nyll_191d_contractor"
+        ? cityCfg.code === "nyc"
+          ? " (NYLL § 191-d)"
+          : ""
+        : ` (${kind})`;
     const text = [
       `THE NETWORK — CLICKWRAP PARTNER AGREEMENT (${version})`,
       `Deal ID: ${deal.id}`,
-      `Agreement Type: ${contractKindLabel(kind)} (${kind})`,
+      `Agreement Type: ${contractKindLabel(kind)}${agreementTypeSuffix}`,
       `Partner: ${venueLabel}`,
       `City: ${cityCfg.label} (${cityCfg.code})`,
       `Brand: ${brandLabel}`,
@@ -1274,10 +1284,11 @@ export async function dispatchBdEmail(
     };
   }
 
+  const combinedDraft = `${input.subject}\n${input.body}`;
   const leakGuard = createMarketingLeakGuard(env, {
     allow: [...marketingLeakAllowlist([], env)],
   });
-  const leakReasons = leakGuard.check(`${input.subject}\n${input.body}`);
+  const leakReasons = leakGuard.check(combinedDraft);
   if (leakReasons.length > 0) {
     return {
       ok: false,
@@ -1286,6 +1297,37 @@ export async function dispatchBdEmail(
       transport: channel,
       blockedStatus: "blocked_policy",
       reason: `leak_guard_blocked:${leakReasons.join(",")}`,
+    };
+  }
+  if (hasForbiddenSlopCash(combinedDraft)) {
+    return {
+      ok: false,
+      deal: input.deal,
+      mode,
+      transport: channel,
+      blockedStatus: "blocked_policy",
+      reason: "slop_cash_promotion_blocked",
+    };
+  }
+  if (detectUnderageText(combinedDraft).isMinor) {
+    return {
+      ok: false,
+      deal: input.deal,
+      mode,
+      transport: channel,
+      blockedStatus: "blocked_policy",
+      reason: "underage_cue_blocked",
+    };
+  }
+  const injectionLabel = detectExternalPromptInjection(combinedDraft);
+  if (injectionLabel) {
+    return {
+      ok: false,
+      deal: input.deal,
+      mode,
+      transport: channel,
+      blockedStatus: "blocked_policy",
+      reason: `prompt_injection_blocked:${injectionLabel}`,
     };
   }
 
@@ -1362,10 +1404,11 @@ export async function dispatchBdEmail(
     dispatchMode = "dry_run";
     externalRef = `dryrun:bd:${outreach.id}`;
   } else if (input.gmailLocal) {
+    const cleanBody = stripTrailingSimpleStopLine(input.body) || input.body;
     const res = await input.gmailLocal.dispatch({
       to: email,
       subject: input.subject,
-      text: input.body,
+      text: cleanBody,
       mode,
       isCommercial: true,
       isCold,
@@ -1391,7 +1434,8 @@ export async function dispatchBdEmail(
     const envelope = input.compliance?.buildCanSpamEmailEnvelope(email, "email", {
       appId: input.deal.vertical,
     });
-    const finalText = envelope ? `${input.body}\n\n${envelope.footerText}` : input.body;
+    const baseBody = envelope ? stripTrailingSimpleStopLine(input.body) || input.body : input.body;
+    const finalText = envelope ? `${baseBody}\n\n${envelope.footerText}` : input.body;
     if (input.compliance) {
       const lint = input.compliance.lintCopy({
         channel: "email",

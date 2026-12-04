@@ -961,6 +961,12 @@ create index if not exists idx_video_assets_desire_lane
   on marketing.video_assets (desire_lane) where desire_lane is not null;
 create index if not exists idx_attribution_desire_lane
   on marketing.attribution_events (desire_lane) where desire_lane is not null;
+create index if not exists idx_humans_contact_email_lower_btrim
+  on marketing.humans (lower(btrim(contact_email))) where contact_email is not null;
+create index if not exists idx_outreach_messages_external_message_id
+  on marketing.outreach_messages (external_message_id) where external_message_id is not null;
+create index if not exists idx_qr_batches_code_lower
+  on marketing.qr_batches (lower(batch_code));
 
 -- Pass 4 idempotent CHECK constraint upgrades for 10 canonical platforms, discord, gmail_local, apollo source, city_packs stages, and touchpoint surfaces
 do $$

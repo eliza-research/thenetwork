@@ -853,9 +853,10 @@ describe("Marketing security hardening regressions (#1, #4, #5a, #9)", () => {
       expect(cbIssueJson.challenge.pinHash).toBeUndefined();
       expect(capturedVoiceBodies.length).toBe(1);
       expect(capturedVoiceBodies[0]).not.toContain("on file");
-      const pinMatch = /\b(\d{6})\b/.exec(capturedVoiceBodies[0] ?? "");
-      expect(pinMatch?.[1]).toMatch(/^\d{6}$/);
-      const realPin = pinMatch?.[1] ?? "";
+      const rawPinMatch = /\b(\d{6})\b/.exec(capturedVoiceBodies[0] ?? "");
+      const spacedPinMatch = /\b(\d(?:,\s*\d){5})\b/.exec(capturedVoiceBodies[0] ?? "");
+      const realPin = rawPinMatch?.[1] ?? (spacedPinMatch?.[1] ? spacedPinMatch[1].replace(/[^0-9]/g, "") : "");
+      expect(realPin).toMatch(/^\d{6}$/);
       expect(cbIssueText).not.toContain(realPin);
       expect(cbIssueText.toLowerCase()).not.toContain("<twiml");
 

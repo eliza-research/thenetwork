@@ -494,26 +494,41 @@ export async function handleEventsRequest(
   const parksMatch = /^\/events\/parks\/([^/]+)\/?$/.exec(path);
   if (parksMatch && method === "GET") {
     const city = normalizeCity(decodeURIComponent(parksMatch[1]!));
+    const cityCoords: Readonly<Record<string, string>> = {
+      nyc: "40.7308, -73.9973",
+      sf: "37.7694, -122.4862",
+      la: "34.0837, -118.2702",
+    };
     const events = [...l2.events.values()]
       .filter((e) => e.site === "parks")
       .filter((e) => (!city || e.city === city))
-      .map((e) => {
+      .map((e, i) => {
         const startIso = new Date(e.startsAtMs).toISOString();
         const endIso = new Date(e.endsAtMs).toISOString();
+        const guid = String(900_000 + ctx.state.seed * 100 + i + 1);
+        const slug = e.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 48) || `park-event-${i + 1}`;
+        const datePath = startIso.slice(0, 10).replaceAll("-", "/");
+        const officialUrl = e.city === "nyc" ? `https://www.nycgovparks.org/events/${datePath}/${slug}` : e.url;
         return {
+          guid,
+          link: { url: officialUrl },
           event_id: e.id,
           title: e.title,
           description: e.description,
           location: e.venueName,
+          parknames: e.venueName,
           location_description: `${e.venueAddress} (${e.neighborhood})`,
+          starttime: startIso.replace(/Z$/, ""),
+          endtime: endIso.replace(/Z$/, ""),
           date: startIso.slice(0, 10),
           start_time: startIso.slice(11, 16),
           end_time: endIso.slice(11, 16),
           cost_free: e.priceCents === 0 ? "1" : "0",
-          categories: e.tags.join(", "),
+          categories: e.tags.join("|"),
+          coordinates: cityCoords[e.city] ?? cityCoords.nyc,
           all_ages: e.vettedAllAges,
           city: e.city,
-          url: e.url,
+          url: officialUrl,
         };
       });
     return {

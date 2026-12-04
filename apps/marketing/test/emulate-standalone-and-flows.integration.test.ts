@@ -3,7 +3,11 @@ import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { SimClock } from "../../../packages/core/src/clock.ts";
 import { MarketingComplianceRuntime } from "../src/compliance-runtime.ts";
 import { DeviceBridge } from "../src/devices/bridge.ts";
-import { createMarketingServer, seedNycLaunch } from "../src/server.ts";
+import {
+  createEmulatedFiatPayoutTransport,
+  createMarketingServer,
+  seedNycLaunch,
+} from "../src/server.ts";
 import { MemoryMarketingStore } from "../src/store.ts";
 
 function signHmacHex(secret: string, rawBody: string): string {
@@ -553,5 +557,374 @@ describe("Marketing standalone emulate mode, control plane, and inbound/outbound
     );
     expect(blockedTap.ok).toBe(false);
     expect(blockedTap.status).toBe("needs_takeover");
+
+    await store.acquireDeviceLease(createdNode.id, "operator", 120_000);
+    const apiBlockedRes = await fetch(`${server.url}/api/devices/${encodeURIComponent(createdNode.id)}/action`, {
+      method: "POST",
+      headers: authHeaders,
+      body: JSON.stringify({
+        action: { kind: "tap", x: 300, y: 600 },
+        leaseHolder: "operator",
+        dryRun: false,
+      }),
+    });
+    expect(apiBlockedRes.status).toBe(403);
+    const persistedAndroid = await store.getDevice(createdNode.id);
+    expect(persistedAndroid?.status).toBe("needs_takeover");
+
+    const iosOfflineRes = await fetch(`${server.url}/api/emulators/simulate/device-telemetry`, {
+      method: "POST",
+      headers: authHeaders,
+      body: JSON.stringify({
+        serial: "IOS-TWIN-0001",
+        platform: "ios",
+        batteryPct: 80,
+        tempC: 44.5,
+        online: false,
+      }),
+    });
+    expect(iosOfflineRes.status).toBe(200);
+    const offlineScan = await bridge.scanConnectedDevices();
+    const scannedIosOffline = offlineScan.devices.find((d) => d.serialOrUdid === "IOS-TWIN-0001");
+    expect(scannedIosOffline?.connectionState).toBe("offline");
+
+    const iosHotRes = await fetch(`${server.url}/api/emulators/simulate/device-telemetry`, {
+      method: "POST",
+      headers: authHeaders,
+      body: JSON.stringify({
+        serial: "IOS-TWIN-0001",
+        platform: "ios",
+        batteryPct: 80,
+        tempC: 44.5,
+        online: true,
+      }),
+    });
+    expect(iosHotRes.status).toBe(200);
+    const iosNode = await store.upsertDevice({
+      label: "Twin iPhone 16",
+      platform: "ios",
+      hostMachine: "emulate-host",
+      serialOrUdid: "IOS-TWIN-0001",
+      status: "online",
+      batteryPct: 80,
+      tempC: 30,
+      dailyActionCap: 100,
+    });
+    const hotIosAction = await bridge.executeDeviceAction(
+      {
+        ...iosNode,
+        status: "leased",
+        leaseHolder: "operator",
+        leaseExpiresAt: new Date(clock.now() + 60_000).toISOString(),
+      },
+      { kind: "wda_tap", x: 180, y: 420 },
+      { leaseHolder: "operator", lockdown: false, targetStopped: false, dryRun: false },
+    );
+    expect(hotIosAction.ok).toBe(false);
+    expect(hotIosAction.safetyInput.tempC).toBeCloseTo(44.5, 1);
+
+    await fetch(`${server.url}/api/emulators/simulate/device-telemetry`, {
+      method: "POST",
+      headers: authHeaders,
+      body: JSON.stringify({
+        serial: "IOS-TWIN-0001",
+        platform: "ios",
+        batteryPct: 86,
+        tempC: 31.2,
+        online: true,
+        captchaActive: false,
+      }),
+    });
+  });
+
+  test("restores globalThis.fetch when emulate boot fails mid-startup", async () => {
+    const busyPort = Number(new URL(server.url).port);
+    const fetchBefore = globalThis.fetch;
+    const failStore = new MemoryMarketingStore({ clock, hashKey: "boot-fail-hash-key-32bytes" });
+    await expect(
+      createMarketingServer({
+        store: failStore,
+        clock,
+        hostname: "127.0.0.1",
+        port: busyPort,
+        emulate: true,
+        env: { MARKETING_EMULATE: "1" },
+      }),
+    ).rejects.toThrow();
+    expect(globalThis.fetch).toBe(fetchBefore);
+  });
+
+  test("syncs embedded mock clock for signed Svix Resend webhooks and handles uppercase Dub QR batches, Stripe task fallback, Tremendous correlation, Gmail from, and DTMF/unsubscribe polish", async () => {
+    const svixSecret = "whsec_dGVzdF9zZWNyZXRfMzJfYnl0ZXM=";
+    const svixStore = new MemoryMarketingStore({ clock, hashKey: "svix-clock-hash-key-32bytes" });
+    await seedNycLaunch(svixStore, { MARKETING_EMULATE: "1" });
+    const svixServer = await createMarketingServer({
+      store: svixStore,
+      clock,
+      hostname: "127.0.0.1",
+      port: 0,
+      emulate: true,
+      env: {
+        MARKETING_ENV: "development",
+        MARKETING_EMULATE: "1",
+        RESEND_WEBHOOK_SECRET: svixSecret,
+        MARKETING_WEBHOOK_SECRET: webhookSecret,
+        MARKETING_PUBLIC_BASE_URL: "https://public.example.invalid",
+        TWILIO_AUTH_TOKEN: twilioToken,
+      },
+    });
+    try {
+      const svixAuth = { Authorization: `Bearer ${svixServer.token}`, "Content-Type": "application/json" };
+      const resendTriggerRes = await fetch(`${svixServer.url}/api/emulators/simulate/webhook`, {
+        method: "POST",
+        headers: svixAuth,
+        body: JSON.stringify({
+          service: "resend",
+          eventType: "email.delivered",
+          payload: {
+            type: "email.delivered",
+            data: { to: "delivered@example.com", email_id: "re_svix_clock_1" },
+          },
+        }),
+      });
+      expect(resendTriggerRes.status).toBe(200);
+      const triggerJson = (await resendTriggerRes.json()) as {
+        results?: Array<{ ok: boolean; status: number }>;
+      };
+      expect(triggerJson.results?.some((r) => r.ok && r.status === 200)).toBe(true);
+
+      const twilioTriggerRes = await fetch(`${svixServer.url}/api/emulators/simulate/webhook`, {
+        method: "POST",
+        headers: svixAuth,
+        body: JSON.stringify({
+          service: "twilio",
+          type: "sms.received",
+          from: "+12125550177",
+          body: "STOP",
+        }),
+      });
+      expect(twilioTriggerRes.status).toBe(200);
+      const twilioTriggerJson = (await twilioTriggerRes.json()) as { deliveries?: number };
+      expect(twilioTriggerJson.deliveries).toBeGreaterThanOrEqual(1);
+    } finally {
+      await svixServer.stop();
+    }
+
+    const batchRes = await fetch(`${server.url}/api/qr-batches`, {
+      method: "POST",
+      headers: authHeaders,
+      body: JSON.stringify({
+        campaignId,
+        city: "nyc",
+        batchCode: "NYC-UPPER-99",
+        destinationUrl: "https://ntwrk.party/?ref=upper99",
+        printQty: 50,
+      }),
+    });
+    expect(batchRes.status).toBe(201);
+    const dubBody = JSON.stringify({
+      id: "dub_evt_upper_99",
+      data: { link: { key: "nyc-upper-99" }, click: { id: "clk_99", city: "nyc" } },
+    });
+    const dubRes = await fetch(`${server.url}/api/webhooks/dub`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "dub-signature": signHmacHex(webhookSecret, dubBody),
+      },
+      body: dubBody,
+    });
+    expect(dubRes.status).toBe(200);
+    const updatedBatch = await store.getQrBatchByCode("nyc-upper-99");
+    expect(updatedBatch?.scans).toBe(1);
+
+    const task = await store.createTask({
+      campaignId,
+      city: "nyc",
+      title: "Flyer shift for reversal test",
+      briefText: "Distribute serialized QR flyers along West Village corridor.",
+      vendorChannel: "rentahuman",
+      taskKind: "street_fliering",
+      tier: 3,
+      amountCents: 4_000,
+      payoutRail: "fiat_stripe",
+    });
+    const stripeRevBody = JSON.stringify({
+      type: "transfer.reversed",
+      data: {
+        object: {
+          id: "tr_fallback_camp_1",
+          amount: 4_000,
+          amount_reversed: 4_000,
+          metadata: { taskId: task.id, workerId: "worker_1" },
+        },
+      },
+    });
+    const stripeRevRes = await fetch(`${server.url}/api/webhooks/stripe`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "stripe-signature": `t=${Math.floor(clock.now() / 1000)},v1=${signHmacHex(webhookSecret, `${Math.floor(clock.now() / 1000)}.${stripeRevBody}`)}`,
+      },
+      body: stripeRevBody,
+    });
+    expect(stripeRevRes.status).toBe(200);
+    const stripeRefunds = await store.listBudgetEntries({ campaignId, entryType: "refund", limit: 100 });
+    expect(stripeRefunds.some((r) => r.externalRef === "tr_fallback_camp_1" && r.amountCents === 4_000)).toBe(true);
+
+    await store.authorizeSpend({
+      campaignId,
+      taskId: task.id,
+      adapterId: "payouts:tremendous",
+      tier: 3,
+      amountCents: 1_500,
+      entryType: "commit",
+      idempotencyKey: "fiat-task:corr-99",
+      externalRef: "ord_corr_99",
+    });
+    const tremCorrBody = JSON.stringify({
+      event: "ORDERS.FAILED",
+      payload: { id: "ord_other_ref", external_id: "fiat-task:corr-99" },
+    });
+    const tremCorrRes = await fetch(`${server.url}/api/webhooks/tremendous`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "tremendous-webhook-signature": signHmacHex(webhookSecret, tremCorrBody),
+      },
+      body: tremCorrBody,
+    });
+    expect(tremCorrRes.status).toBe(200);
+    const tremCorrJson = (await tremCorrRes.json()) as { reconciled: boolean };
+    expect(tremCorrJson.reconciled).toBe(true);
+
+    const mockClaim = {
+      taskId: task.id,
+      proofId: "proof_1",
+      workerId: "worker_1",
+      version: "emulated-v1",
+      rail: "fiat_tremendous" as const,
+      realm: "sandbox" as const,
+      providerAccount: "trm_emulated_worker_1",
+      fundingRef: "fund_emulated_default",
+      destinationRef: "worker_1@emulated.local",
+      amountCents: 1_500,
+      currency: "usd" as const,
+      correlation: "fiat-task:hardened-1",
+    };
+    const transport429 = createEmulatedFiatPayoutTransport("http://127.0.0.1:1", () =>
+      Promise.resolve(new Response(JSON.stringify({ error: "rate_limited" }), { status: 429 })),
+    );
+    const outcome429 = await transport429.dispatch(mockClaim);
+    expect(outcome429.kind).toBe("no_effect");
+    const transportNetErr = createEmulatedFiatPayoutTransport("http://127.0.0.1:1", () =>
+      Promise.reject(new Error("socket hang up")),
+    );
+    const outcomeNetErr = await transportNetErr.dispatch(mockClaim);
+    expect(outcomeNetErr.kind).toBe("unknown");
+
+    const gmailInjectRes = await fetch(`${server.url}/api/emulators/simulate/gmail-inject`, {
+      method: "POST",
+      headers: authHeaders,
+      body: JSON.stringify({
+        from: "maya@venue.example.com",
+        subject: "Thursday table",
+        body: "Count me in for Thursday evening.",
+      }),
+    });
+    expect(gmailInjectRes.status).toBe(201);
+    const gmailInjectJson = (await gmailInjectRes.json()) as {
+      row?: { fromEmail?: string; snippet?: string };
+    };
+    expect(gmailInjectJson.row?.fromEmail).toBe("maya@venue.example.com");
+    expect(gmailInjectJson.row?.snippet).toBe("Count me in for Thursday evening.");
+
+    const statusAfterTraffic = await fetch(`${server.url}/api/emulators/status`, { headers: authHeaders });
+    expect(statusAfterTraffic.status).toBe(200);
+    const statusAfterJson = (await statusAfterTraffic.json()) as { requestCount?: number };
+    expect(statusAfterJson.requestCount).toBeGreaterThan(0);
+
+    await fetch(`${server.url}/api/emulators/fault`, {
+      method: "POST",
+      headers: authHeaders,
+      body: JSON.stringify({ service: "dub", status: 500, remaining: 2 }),
+    });
+    await fetch(`${server.url}/api/emulators/fault`, {
+      method: "POST",
+      headers: authHeaders,
+      body: JSON.stringify({ service: "tremendous", status: 429, remaining: 2 }),
+    });
+    const listFaultsRes = await fetch(`${server.url}/api/emulators/fault`, { headers: authHeaders });
+    const listFaultsJson = (await listFaultsRes.json()) as {
+      armed?: Array<{ id?: string; path?: string }>;
+    };
+    const armedBeforeDelete = listFaultsJson.armed ?? [];
+    expect(armedBeforeDelete.length).toBeGreaterThanOrEqual(2);
+    const firstFaultId = armedBeforeDelete[0]?.id;
+    if (firstFaultId) {
+      const delOneRes = await fetch(
+        `${server.url}/api/emulators/fault?id=${encodeURIComponent(firstFaultId)}`,
+        { method: "DELETE", headers: authHeaders },
+      );
+      expect(delOneRes.status).toBe(200);
+      const delOneJson = (await delOneRes.json()) as {
+        armed?: Array<{ id?: string }>;
+      };
+      expect((delOneJson.armed ?? []).some((f) => f.id === firstFaultId)).toBe(false);
+      expect((delOneJson.armed ?? []).length).toBe(armedBeforeDelete.length - 1);
+    }
+    await fetch(`${server.url}/api/emulators/fault`, { method: "DELETE", headers: authHeaders });
+
+    const principalDeal = await store.createBdDeal({
+      campaignId,
+      city: "nyc",
+      venueName: "Blue Note (Principal: Alex Rivera)",
+      vertical: "ntwrk",
+      contactEmail: "alex@bluenote.example.com",
+      businessPhone: "+12125550166",
+      offeredCents: 10_000,
+    });
+    const voiceRes = await fetch(`${server.url}/api/bd/${encodeURIComponent(principalDeal.id)}/callback`, {
+      method: "POST",
+      headers: authHeaders,
+      body: JSON.stringify({ businessPhone: "+12125550166" }),
+    });
+    expect(voiceRes.status).toBe(200);
+    const voiceJson = (await voiceRes.json()) as { expectedPin?: string };
+    const spaced = (voiceJson.expectedPin ?? "").split("").join(", ");
+    const twilioStateRes = await fetch(`${server.url}/api/emulators/state?service=twilio`, {
+      headers: authHeaders,
+    });
+    const twilioStateJson = (await twilioStateRes.json()) as {
+      state?: { calls?: Array<{ twiml?: string }> };
+    };
+    const lastCallTwiml = twilioStateJson.state?.calls?.at(-1)?.twiml ?? "";
+    expect(lastCallTwiml).toContain("Blue Note.");
+    expect(lastCallTwiml).not.toContain("Principal:");
+    expect(lastCallTwiml).toContain(`code is ${spaced}. Again, ${spaced}.`);
+
+    const unsubToken = server.compliance.signUnsubscribeToken("mailto-check@example.com", "email", "ntwrk");
+    const confirmHtml = await (
+      await fetch(`${server.url}/api/unsubscribe?token=${encodeURIComponent(unsubToken)}`, {
+        headers: { Accept: "text/html" },
+      })
+    ).text();
+    expect(confirmHtml).toContain('<a href="mailto:ops@ntwrk.party">ops@ntwrk.party</a>');
+    const badPostHtml = await (
+      await fetch(`${server.url}/api/unsubscribe`, {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "text/html" },
+        body: new URLSearchParams({ token: "invalid.token" }).toString(),
+      })
+    ).text();
+    expect(badPostHtml).toContain('<a href="mailto:ops@ntwrk.party">ops@ntwrk.party</a>');
+    const doneHtml = await (
+      await fetch(`${server.url}/api/unsubscribe`, {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "text/html" },
+        body: new URLSearchParams({ token: unsubToken }).toString(),
+      })
+    ).text();
+    expect(doneHtml).toContain('<a href="mailto:ops@ntwrk.party">ops@ntwrk.party</a>');
   });
 });

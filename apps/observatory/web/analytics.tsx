@@ -183,7 +183,7 @@ function OverviewTrends() {
   useEffect(() => {
     const controller = new AbortController();
     void store.analyticsTimeseries(granularity, { city }, controller.signal).then(r => { if (!controller.signal.aborted && r.data) setTs(r.data); });
-    void store.analyticsAnomalies(controller.signal).then(r => { if (!controller.signal.aborted && r.data) setAnomalies(r.data); });
+    void store.analyticsAnomalies({ city }, controller.signal).then(r => { if (!controller.signal.aborted && r.data) setAnomalies(r.data); });
     return () => { controller.abort(); };
   }, [s.app, s.mode, city, granularity, throttledVersion]);
 
@@ -357,7 +357,7 @@ function DemandHeatmapView() {
       if (r.data) { setHeatmap(r.data); setError(""); }
       else if (r.error) setError(r.error);
     });
-    void store.analyticsAnomalies(controller.signal).then(r => { if (!controller.signal.aborted && r.data) setAnomalies(r.data); });
+    void store.analyticsAnomalies({ city }, controller.signal).then(r => { if (!controller.signal.aborted && r.data) setAnomalies(r.data); });
     return () => { controller.abort(); };
   }, [s.app, s.mode, city, throttledVersion]);
 
@@ -451,11 +451,13 @@ function TrajectoriesView() {
   const [error, setError] = useState("");
 
   const listAbortRef = useRef<AbortController | null>(null);
+  const entityIdRef = useRef(entityId);
+  entityIdRef.current = entityId;
   const load = useCallback(() => {
     listAbortRef.current?.abort();
     const controller = new AbortController();
     listAbortRef.current = controller;
-    void store.trajectories({ kind, status, entityId: entityId.trim() || undefined, limit: 80 }, controller.signal).then(r => {
+    void store.trajectories({ kind, status, entityId: entityIdRef.current.trim() || undefined, limit: 80 }, controller.signal).then(r => {
       if (controller.signal.aborted) return;
       if (r.data) {
         setList(r.data);
@@ -465,11 +467,11 @@ function TrajectoriesView() {
         setError(r.error);
       }
     });
-  }, [kind, status, entityId]);
+  }, [kind, status]);
   useEffect(() => {
     load();
     return () => { listAbortRef.current?.abort(); };
-  }, [s.app, s.mode, kind, status, load]);
+  }, [s.app, s.mode, load]);
 
   useEffect(() => {
     if (!selectedId) { setDetail(null); return; }
@@ -745,27 +747,57 @@ const BASE_MOCK_SERVICES = [
   "cf_access",
   "s3",
   "stripe",
+  "tremendous",
   "ops",
 ] as const;
 
+const STATE_SLICE_OPTIONS = [
+  "llm",
+  "blooio",
+  "twilio",
+  "venues",
+  "events",
+  "email",
+  "social",
+  "ads",
+  "workers_ai",
+  "s3",
+  "stripe",
+  "ops",
+  "apollo",
+  "beacon",
+  "dub",
+  "cloud_auth",
+  "devices",
+  "wda",
+  "gmail_web",
+  "jobs",
+  "dating",
+  "exchange",
+  "rentahuman",
+  "webhooks_sink",
+  "layer2",
+] as const;
+
 const FAULT_SERVICE_PATHS: Record<string, string> = {
-  "*": "/",
-  llm: "/llm/",
-  blooio: "/blooio",
-  twilio: "/twilio",
-  venues: "/venues",
-  events: "/events",
-  luma: "/luma",
-  discovery: "/discovery",
-  email: "/email",
-  social: "/social",
-  ads: "/ads",
-  turnstile: "/turnstile",
-  workers_ai: "/workers-ai",
-  cf_access: "/cf-access",
-  s3: "/s3",
-  stripe: "/stripe",
-  ops: "/ops",
+  "*": "*",
+  llm: "/llm/*",
+  blooio: "/blooio/*",
+  twilio: "/twilio/*",
+  venues: "/venues/*",
+  events: "/events/*",
+  luma: "/ops/luma/*",
+  discovery: "/discovery/*",
+  email: "/email/*",
+  social: "/social/*",
+  ads: "/ads/*",
+  turnstile: "/turnstile/*",
+  workers_ai: "/cf/*",
+  cf_access: "/cf-access/*",
+  s3: "/s3/*",
+  stripe: "/ops/stripe/*",
+  tremendous: "/ops/tremendous/*",
+  ops: "/ops/*",
 };
 
 type EmulateSubTab = "traffic" | "requests" | "state" | "manifest";
@@ -773,18 +805,20 @@ type FaultMode = "429" | "500" | "503" | "latency" | "stall";
 
 export function MockTrafficPanel() {
   const s = useStore();
+  const canWriteMocks = s.can("engineer");
   const [subTab, setSubTab] = useState<EmulateSubTab>("traffic");
   const [service, setService] = useState("all");
   const [traffic, setTraffic] = useState<MockTrafficResponse | null>(null);
   const [rules, setRules] = useState<MockChaosRule[]>([]);
   const [manifest, setManifest] = useState<EmulatorManifestResponse | null>(null);
   const [controlReqs, setControlReqs] = useState<EmulateControlRequestEntry[]>([]);
-  const [selectedReqIdx, setSelectedReqIdx] = useState<number | null>(null);
+  const [controlReqsTotal, setControlReqsTotal] = useState<number | null>(null);
+  const [selectedReqKey, setSelectedReqKey] = useState<string | null>(null);
   const [controlState, setControlState] = useState<unknown>(null);
   const [stateSlice, setStateSlice] = useState("all");
   const [armedFaults, setArmedFaults] = useState<EmulateControlFault[]>([]);
   const [faultService, setFaultService] = useState("llm");
-  const [faultPath, setFaultPath] = useState("/llm/");
+  const [faultPath, setFaultPath] = useState("/llm/*");
   const [faultMode, setFaultMode] = useState<FaultMode>("429");
   const [faultDelayMs, setFaultDelayMs] = useState(500);
   const [faultRetryAfter, setFaultRetryAfter] = useState(5);
@@ -792,7 +826,12 @@ export function MockTrafficPanel() {
   const [manifestFilter, setManifestFilter] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [forbidden, setForbidden] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    setForbidden(false);
+  }, [s.app, s.mode, s.authEpoch]);
 
   const load = useCallback(() => {
     abortRef.current?.abort();
@@ -801,6 +840,11 @@ export function MockTrafficPanel() {
     const signal = controller.signal;
     void store.mockTraffic({ service, limit: 60 }, signal).then(r => {
       if (signal.aborted) return;
+      if (r.status === 403) {
+        setForbidden(true);
+        setError(r.error ?? "Mock traffic is unavailable for this role or mode");
+        return;
+      }
       if (r.data) { setTraffic(r.data); setError(""); }
       else if (r.error) setError(r.error);
     });
@@ -814,8 +858,14 @@ export function MockTrafficPanel() {
       if (!signal.aborted && r.data) setManifest(r.data);
     });
     if (subTab === "requests") {
-      void store.mockControlRequests({ limit: 80 }, signal).then(r => {
-        if (!signal.aborted && Array.isArray(r.data?.requests)) setControlReqs(r.data.requests);
+      const reqPathPrefix = service !== "all"
+        ? (FAULT_SERVICE_PATHS[service]?.replace(/\*+$/, "") || `/${service}/`)
+        : undefined;
+      void store.mockControlRequests({ ...(reqPathPrefix ? { path: reqPathPrefix } : {}), limit: 80 }, signal).then(r => {
+        if (!signal.aborted && Array.isArray(r.data?.requests)) {
+          setControlReqs(r.data.requests);
+          setControlReqsTotal(typeof r.data.total === "number" ? r.data.total : r.data.requests.length);
+        }
       });
     } else if (subTab === "state") {
       void store.mockControlState({ service: stateSlice }, signal).then(r => {
@@ -825,13 +875,14 @@ export function MockTrafficPanel() {
   }, [service, subTab, stateSlice]);
 
   useEffect(() => {
+    if (forbidden) return;
     load();
     const h = setInterval(load, 2500);
     return () => {
       clearInterval(h);
       abortRef.current?.abort();
     };
-  }, [s.app, s.mode, load]);
+  }, [s.app, s.mode, forbidden, load]);
 
   const serviceOptions = useMemo(() => {
     const set = new Set<string>(BASE_MOCK_SERVICES);
@@ -842,17 +893,45 @@ export function MockTrafficPanel() {
 
   const removeRule = async (id: string) => {
     const r = await store.deleteMockChaos(id);
+    if (r.error) {
+      setError(r.error);
+      store.toast(r.error, "bad");
+      return;
+    }
     if (r.data?.rules) setRules(r.data.rules);
     else load();
+    store.toast(id === "all" ? "Cleared chaos rules" : `Removed chaos rule ${id}`, "good");
+  };
+
+  const handleRemoveArmedFault = async (id: string) => {
+    setBusy(true);
+    try {
+      const r = await store.clearMockControlFaults({ id });
+      if (r.error) {
+        setError(r.error);
+        store.toast(r.error, "bad");
+        return;
+      }
+      if (r.data?.armed) setArmedFaults(r.data.armed);
+      if (r.data?.chaosRules) setRules(r.data.chaosRules);
+      setError("");
+      store.toast(`Removed fault ${id}`, "good");
+    } finally {
+      setBusy(false);
+    }
   };
 
   const handleArmFault = async () => {
     setBusy(true);
     try {
+      const trimmedPath = faultPath.trim();
+      const defaultPath = FAULT_SERVICE_PATHS[faultService];
+      const useServiceExpansion = faultService !== "*" && (!trimmedPath || trimmedPath === defaultPath);
+      const isInfinite = !Number.isFinite(faultCount) || faultCount <= 0;
       const payload: Record<string, unknown> = {
         ...(faultService !== "*" ? { service: faultService } : {}),
-        ...(faultPath.trim() ? { path: faultPath.trim() } : {}),
-        ...(faultCount > 0 ? { remaining: Math.floor(faultCount) } : {}),
+        ...(!useServiceExpansion && trimmedPath ? { path: trimmedPath } : {}),
+        ...(isInfinite ? { remaining: 0, infinite: true } : { remaining: Math.floor(faultCount) }),
       };
       if (faultMode === "429") {
         payload.status = 429;
@@ -869,20 +948,31 @@ export function MockTrafficPanel() {
       const r = await store.armMockControlFault(payload);
       if (r.data?.armed) setArmedFaults(r.data.armed);
       if (r.data?.chaosRules) setRules(r.data.chaosRules);
-      if (r.error) setError(r.error);
-      else setError("");
+      if (r.error) {
+        setError(r.error);
+        store.toast(r.error, "bad");
+      } else {
+        setError("");
+        store.toast(`Armed ${faultMode} fault on ${faultService === "*" ? (trimmedPath || "*") : faultService}`, "good");
+      }
     } finally {
       setBusy(false);
     }
   };
 
-  const handleClearFaults = async () => {
+  const handleClearAllFaults = async () => {
     setBusy(true);
     try {
-      const r = await store.clearMockControlFaults();
+      const r = await store.armMockControlFault({ clear: true });
       if (r.data?.armed) setArmedFaults(r.data.armed);
       if (r.data?.chaosRules) setRules(r.data.chaosRules);
-      if (r.error) setError(r.error);
+      if (r.error) {
+        setError(r.error);
+        store.toast(r.error, "bad");
+      } else {
+        setError("");
+        store.toast("Cleared all armed faults and chaos rules", "good");
+      }
     } finally {
       setBusy(false);
     }
@@ -892,11 +982,16 @@ export function MockTrafficPanel() {
     setBusy(true);
     try {
       const r = await store.resetMockControl({ all: true });
-      if (r.error) setError(r.error);
-      else {
+      if (r.error) {
+        setError(r.error);
+        store.toast(r.error, "bad");
+      } else {
         setError("");
-        setSelectedReqIdx(null);
+        setSelectedReqKey(null);
+        setArmedFaults([]);
+        setRules([]);
         load();
+        store.toast("Reset all mock twins", "good");
       }
     } finally {
       setBusy(false);
@@ -915,9 +1010,14 @@ export function MockTrafficPanel() {
       m.service.toLowerCase().includes(q)
       || m.kind.toLowerCase().includes(q)
       || (m.baseUrlEnv ?? "").toLowerCase().includes(q)
+      || (m.baseUrlEnvs ?? []).some(env => env.toLowerCase().includes(q))
       || (m.aliases ?? []).some(a => a.toLowerCase().includes(q)));
   }, [manifest?.services, manifestFilter]);
-  const selectedReq = selectedReqIdx !== null ? controlReqs[selectedReqIdx] ?? null : null;
+  const keyOfReq = (req: EmulateControlRequestEntry, fallback: number): string =>
+    req.id ?? (req.seq !== undefined ? `seq:${req.seq}` : `${req.ts ?? req.at ?? fallback}:${req.method}:${req.path}`);
+  const selectedReq = selectedReqKey !== null
+    ? controlReqs.find((req, idx) => keyOfReq(req, idx) === selectedReqKey) ?? null
+    : null;
 
   return (
     <div className="flex flex-col gap-4">
@@ -929,15 +1029,17 @@ export function MockTrafficPanel() {
               <SelectItem value="all">All services</SelectItem>
               {serviceOptions.map(opt => <SelectItem key={opt} value={opt}>{opt}</SelectItem>)}
             </Select>
-            <Button variant="outline" size="sm" onClick={load}>Refresh</Button>
-            {(armedFaults.length > 0 || rules.length > 0) && (
-              <Button variant="outline" size="sm" disabled={busy} onClick={() => { void handleClearFaults(); void removeRule("all"); }}>
+            <Button variant="outline" size="sm" onClick={() => { setForbidden(false); load(); }}>Refresh</Button>
+            {canWriteMocks && (armedFaults.length > 0 || rules.length > 0) && (
+              <Button variant="outline" size="sm" disabled={busy} onClick={() => void handleClearAllFaults()}>
                 Clear faults
               </Button>
             )}
-            <Button variant="outline" size="sm" disabled={busy} onClick={() => void handleResetTwins()}>
-              Reset twins
-            </Button>
+            {canWriteMocks && (
+              <Button variant="outline" size="sm" disabled={busy} onClick={() => void handleResetTwins()}>
+                Reset twins
+              </Button>
+            )}
           </div>
         }
       >
@@ -965,7 +1067,7 @@ export function MockTrafficPanel() {
                 value={faultService}
                 onValueChange={next => {
                   setFaultService(next);
-                  setFaultPath(FAULT_SERVICE_PATHS[next] ?? `/${next}`);
+                  setFaultPath(FAULT_SERVICE_PATHS[next] ?? `/${next}/*`);
                 }}
               >
                 <SelectItem value="*">Any (*)</SelectItem>
@@ -974,7 +1076,7 @@ export function MockTrafficPanel() {
             </Label>
             <Label className="flex flex-col gap-1 font-normal">
               <span className="text-xs text-muted-foreground">Path prefix</span>
-              <Input className="h-8 w-52 font-mono text-xs" aria-label="Fault path prefix" value={faultPath} onChange={e => setFaultPath(e.target.value)} placeholder="/llm/surplus/v1/chat/completions" />
+              <Input className="h-8 w-52 font-mono text-xs" aria-label="Fault path prefix" value={faultPath} onChange={e => setFaultPath(e.target.value)} placeholder="/llm/*" />
             </Label>
             <Label className="flex flex-col gap-1 font-normal">
               <span className="text-xs text-muted-foreground">Fault mode</span>
@@ -1002,7 +1104,7 @@ export function MockTrafficPanel() {
               <span className="text-xs text-muted-foreground">Hits (0=∞)</span>
               <Input type="number" min={0} max={1000} className="h-8 w-20" value={faultCount} onChange={e => setFaultCount(Number(e.target.value))} />
             </Label>
-            <Button variant="primary" size="sm" disabled={busy} onClick={() => void handleArmFault()}>Arm fault</Button>
+            <Button variant="primary" size="sm" disabled={busy || !canWriteMocks} onClick={() => void handleArmFault()}>Arm fault</Button>
           </div>
           {(armedFaults.length > 0 || rules.length > 0) && (
             <div className="flex flex-wrap items-center gap-2">
@@ -1011,15 +1113,20 @@ export function MockTrafficPanel() {
                   <StatusMark tone="warn" label={f.service ?? f.path ?? "*"} showLabel />
                   <span className="font-mono">
                     {f.stall ? "stall" : f.status ? `HTTP ${f.status}` : f.delayMs ? `${f.delayMs}ms` : "fault"}
-                    {f.remaining !== undefined ? ` ×${f.remaining}` : ""}
+                    {f.infinite || f.remaining === 0 ? " ×∞" : f.remaining !== undefined ? ` ×${f.remaining}` : ""}
                   </span>
+                  {canWriteMocks && f.id && (
+                    <Button variant="ghost" size="sm" className="h-5 px-1" aria-label={`Remove fault ${f.id}`} disabled={busy} onClick={() => void handleRemoveArmedFault(f.id!)}>×</Button>
+                  )}
                 </span>
               ))}
               {rules.map(rule => (
                 <span key={rule.id} className="inline-flex items-center gap-1.5 rounded-md border border-border bg-muted px-2 py-1 text-xs">
                   <StatusMark tone={rule.enabled ? "warn" : "neutral"} label={rule.service} showLabel />
                   <span>{String(rule.fault.kind ?? rule.id)}</span>
-                  <Button variant="ghost" size="sm" className="h-5 px-1" aria-label={`Remove ${rule.id}`} onClick={() => void removeRule(rule.id)}>×</Button>
+                  {canWriteMocks && (
+                    <Button variant="ghost" size="sm" className="h-5 px-1" aria-label={`Remove ${rule.id}`} onClick={() => void removeRule(rule.id)}>×</Button>
+                  )}
                 </span>
               ))}
             </div>
@@ -1031,8 +1138,8 @@ export function MockTrafficPanel() {
           value={subTab}
           onValueChange={v => setSubTab(v as EmulateSubTab)}
           options={[
-            { value: "traffic", label: `Traffic (${entries.length})` },
-            { value: "requests", label: `Control Requests (${controlReqs.length})` },
+            { value: "traffic", label: `Traffic (${total})` },
+            { value: "requests", label: `Control Requests (${controlReqsTotal ?? controlReqs.length})` },
             { value: "state", label: "Twin State" },
             { value: "manifest", label: `Manifest (${manifest?.summary.total ?? 0})` },
           ]}
@@ -1066,17 +1173,21 @@ export function MockTrafficPanel() {
             <DataTable columns={controlReqColumns} empty="No control requests recorded yet.">
               {controlReqs.slice().reverse().slice(0, 60).map((req, i) => {
                 const origIdx = controlReqs.length - 1 - i;
+                const rowKey = keyOfReq(req, origIdx);
+                const reqTs = req.ts ?? req.at;
+                const reqStatus = typeof req.status === "number" ? req.status : undefined;
+                const reqDuration = typeof req.durationMs === "number" ? `${req.durationMs}ms` : "–";
                 return (
                   <TableRow
-                    key={req.id ?? `${req.seq ?? i}-${req.path}`}
-                    className={selectedReqIdx === origIdx ? "bg-accent" : "cursor-pointer"}
-                    onClick={() => setSelectedReqIdx(prev => (prev === origIdx ? null : origIdx))}
+                    key={rowKey}
+                    className={selectedReqKey === rowKey ? "bg-accent" : "cursor-pointer"}
+                    onClick={() => setSelectedReqKey(prev => (prev === rowKey ? null : rowKey))}
                   >
-                    <DataCell muted>{req.ts ? stamp(req.ts) : "–"}</DataCell>
+                    <DataCell muted>{reqTs ? stamp(reqTs) : "–"}</DataCell>
                     <DataCell className="font-mono text-xs">{req.method} {req.path}</DataCell>
                     <DataCell>{req.faultApplied ? <StatusMark tone="warn" label={req.faultApplied} showLabel /> : <span className="text-muted-foreground">–</span>}</DataCell>
-                    <DataCell numeric className={req.status >= 500 ? "text-destructive" : req.status === 429 ? "text-warn" : "text-ok"}>{req.status}</DataCell>
-                    <DataCell numeric muted>{req.durationMs}ms</DataCell>
+                    <DataCell numeric className={reqStatus !== undefined ? (reqStatus >= 500 ? "text-destructive" : reqStatus === 429 ? "text-warn" : "text-ok") : "text-muted-foreground"}>{reqStatus ?? "–"}</DataCell>
+                    <DataCell numeric muted>{reqDuration}</DataCell>
                   </TableRow>
                 );
               })}
@@ -1094,7 +1205,7 @@ export function MockTrafficPanel() {
             <div className="flex items-center gap-2">
               <Select className="h-8 w-40" aria-label="Twin state service slice" value={stateSlice} onValueChange={setStateSlice}>
                 <SelectItem value="all">All slices</SelectItem>
-                {BASE_MOCK_SERVICES.map(opt => <SelectItem key={opt} value={opt}>{opt}</SelectItem>)}
+                {STATE_SLICE_OPTIONS.map(opt => <SelectItem key={opt} value={opt}>{opt}</SelectItem>)}
               </Select>
               <Button variant="outline" size="sm" onClick={load}>Reload state</Button>
             </div>
@@ -1114,17 +1225,20 @@ export function MockTrafficPanel() {
               onChange={e => setManifestFilter(e.target.value)}
             />
             <DataTable columns={manifestColumns} empty="No emulator manifest entries found.">
-              {filteredManifest.map(m => (
-                <TableRow key={m.service}>
-                  <DataCell className="font-mono text-xs">{m.service}</DataCell>
-                  <DataCell muted>{m.kind}</DataCell>
-                  <DataCell>
-                    <StatusMark tone={m.status === "verified" ? "ok" : m.status === "stale" ? "destructive" : "warn"} label={m.status} showLabel />
-                  </DataCell>
-                  <DataCell className="font-mono text-xs">{m.baseUrlEnv ?? "–"}</DataCell>
-                  <DataCell muted className="text-xs">{m.aliases?.join(", ") || "–"}</DataCell>
-                </TableRow>
-              ))}
+              {filteredManifest.map(m => {
+                const envVars = [m.baseUrlEnv, ...(m.baseUrlEnvs ?? [])].filter((v): v is string => Boolean(v));
+                return (
+                  <TableRow key={m.service}>
+                    <DataCell className="font-mono text-xs">{m.service}</DataCell>
+                    <DataCell muted>{m.kind}</DataCell>
+                    <DataCell>
+                      <StatusMark tone={m.status === "verified" ? "ok" : m.status === "stale" ? "destructive" : "warn"} label={m.status} showLabel />
+                    </DataCell>
+                    <DataCell className="font-mono text-xs">{envVars.length ? [...new Set(envVars)].join(", ") : "–"}</DataCell>
+                    <DataCell muted className="text-xs">{m.aliases?.join(", ") || "–"}</DataCell>
+                  </TableRow>
+                );
+              })}
             </DataTable>
           </div>
         )}

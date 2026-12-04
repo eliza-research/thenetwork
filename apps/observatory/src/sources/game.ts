@@ -1455,8 +1455,9 @@ export class GameSource implements DataSource {
     return mock.url;
   }
 
-  clearMockChaosCache(): void {
+  async clearMockChaosCache(): Promise<void> {
     this.chaosRules.clear();
+    if (this.unified) await this.unified.dispatchCommand({ type: "clear_chaos" });
   }
 
   async mockTraffic(filter: { service?: string; status?: number; limit?: number } = {}): Promise<MockTrafficResponse> {
@@ -1465,8 +1466,13 @@ export class GameSource implements DataSource {
     if (filter.service) params.set("service", filter.service);
     if (filter.status !== undefined) params.set("status", String(filter.status));
     if (filter.limit !== undefined) params.set("limit", String(Math.min(500, Math.max(1, filter.limit))));
-    const res = await fetch(`${mock.url}/_mock/traffic${params.size ? `?${params.toString()}` : ""}`);
-    const data = (await res.json().catch(() => ({}))) as { entries?: Record<string, unknown>[] };
+    const res = await fetch(`${mock.url}/_mock/traffic${params.size ? `?${params.toString()}` : ""}`, {
+      signal: AbortSignal.timeout(5_000),
+    });
+    const data = (await res.json().catch(() => ({}))) as {
+      entries?: Record<string, unknown>[];
+      stats?: { total?: number; byService?: Record<string, number>; byStatus?: Record<string, number> };
+    };
     const rawEntries = Array.isArray(data.entries) ? data.entries : [];
     const fallbackTs = this.world?.clock.now() ?? this.start;
     const entries: MockTrafficEntry[] = rawEntries.map((raw, idx) => {
@@ -1506,13 +1512,19 @@ export class GameSource implements DataSource {
       const stKey = String(e.status);
       byStatus[stKey] = (byStatus[stKey] ?? 0) + 1;
     }
-    return { entries, stats: { total: entries.length, byService, byStatus }, baseUrl: mock.url };
+    const upstreamStats = data.stats && typeof data.stats === "object" ? data.stats : undefined;
+    const stats = {
+      total: typeof upstreamStats?.total === "number" && Number.isFinite(upstreamStats.total) ? upstreamStats.total : entries.length,
+      byService: upstreamStats?.byService && typeof upstreamStats.byService === "object" ? upstreamStats.byService : byService,
+      byStatus: upstreamStats?.byStatus && typeof upstreamStats.byStatus === "object" ? upstreamStats.byStatus : byStatus,
+    };
+    return { entries, stats, baseUrl: mock.url };
   }
 
   async mockChaos(): Promise<UnifiedChaosRule[]> {
     const mock = await this.ensureMockServer();
     try {
-      const res = await fetch(`${mock.url}/_mock/chaos`);
+      const res = await fetch(`${mock.url}/_mock/chaos`, { signal: AbortSignal.timeout(5_000) });
       const data = (await res.json().catch(() => ({}))) as { rules?: UnifiedChaosRule[] };
       if (Array.isArray(data.rules)) {
         this.chaosRules.clear();
@@ -1534,6 +1546,7 @@ export class GameSource implements DataSource {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(normalized),
+      signal: AbortSignal.timeout(5_000),
     }).catch(() => {});
     if (this.unified) await this.unified.dispatchCommand({ type: "trigger_chaos", rule: normalized });
     return [...this.chaosRules.values()];
@@ -1544,7 +1557,7 @@ export class GameSource implements DataSource {
     else this.chaosRules.clear();
     if (this.mockServer) {
       const target = id ? `${this.mockServer.url}/_mock/chaos/${encodeURIComponent(id)}` : `${this.mockServer.url}/_mock/chaos`;
-      await fetch(target, { method: "DELETE" }).catch(() => {});
+      await fetch(target, { method: "DELETE", signal: AbortSignal.timeout(5_000) }).catch(() => {});
     }
     if (this.unified) await this.unified.dispatchCommand({ type: "clear_chaos", ...(id ? { id } : {}) });
     return [...this.chaosRules.values()];

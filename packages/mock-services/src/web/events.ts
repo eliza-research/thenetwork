@@ -37,6 +37,10 @@ function normalizeCitySlug(raw: string): string {
   if (s.includes("new-york") || s.includes("ny--new-york") || s === "nyc") return "nyc";
   if (s.includes("san-francisco") || s.includes("ca--san-francisco") || s === "sf") return "sf";
   if (s.includes("los-angeles") || s.includes("ca--los-angeles") || s === "la") return "la";
+  if (s.includes("chicago") || s.includes("il--chicago")) return "chicago";
+  if (s.includes("miami") || s.includes("fl--miami")) return "miami";
+  if (s.includes("austin") || s.includes("tx--austin")) return "austin";
+  if (s.includes("london") || s.includes("united-kingdom--london")) return "london";
   return s;
 }
 
@@ -189,11 +193,11 @@ export async function handleEventsWeb(
 
   // ── Directory / City Listing (incl. Eventbrite /d/:city/events) ─────────
   let cityFilter = normalizeCitySlug(url.searchParams.get("city") ?? "");
-  const ebCityMatch = /^d\/([^/]+)(?:\/events)?$/.exec(sub);
+  const ebCityMatch = /^d\/([^/]+)(?:\/(?:events|singles))?$/.exec(sub);
   if (ebCityMatch) {
     cityFilter = normalizeCitySlug(ebCityMatch[1]!);
-  } else if (sub === "nyc" || sub === "sf" || sub === "la") {
-    cityFilter = sub;
+  } else if (sub && !sub.includes("/")) {
+    cityFilter = normalizeCitySlug(sub);
   }
 
   const q = (url.searchParams.get("q") ?? "").trim().toLowerCase();

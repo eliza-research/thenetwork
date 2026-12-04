@@ -305,6 +305,7 @@ import {
   evaluateStoredVideoRetention,
   lintVideoScript,
   PERSONA_VIDEO_BIBLES,
+  storedVideoToScriptManifest,
   type VideoScriptManifest,
 } from "./video-factory.ts";
 import {
@@ -388,6 +389,24 @@ export function createEmulatedFiatPayoutTransport(
 ): FiatPayoutTransport {
   const base = mockBaseUrl.replace(/\/+$/, "");
   const settledByCorrelation = new Map<string, string>();
+  const maxTrackedCorrelations = 2_000;
+  const rememberSettled = (correlation: string, ref: string): void => {
+    if (settledByCorrelation.size >= maxTrackedCorrelations) {
+      const oldest = settledByCorrelation.keys().next().value;
+      if (oldest !== undefined) settledByCorrelation.delete(oldest);
+    }
+    settledByCorrelation.set(correlation, ref);
+  };
+  const classifyHttpFailure = (claim: FiatPayoutClaim, status: number): FiatPayoutOutcome => {
+    if (status >= 400 && status < 500 && status !== 408) {
+      return {
+        kind: "no_effect",
+        claim,
+        externalRef: `rejected:${claim.rail}:http_${status}`,
+      };
+    }
+    return { kind: "unknown" };
+  };
   return {
     async dispatch(claim: FiatPayoutClaim): Promise<FiatPayoutOutcome> {
       const existing = settledByCorrelation.get(claim.correlation);
@@ -395,27 +414,32 @@ export function createEmulatedFiatPayoutTransport(
         return { kind: "settled", claim, externalRef: existing };
       }
       if (claim.rail === "fiat_tremendous") {
-        const res = await fetchFn(`${base}/ops/tremendous/api/v2/orders`, {
-          method: "POST",
-          headers: {
-            "content-type": "application/json",
-            authorization: "Bearer mock-tremendous-key",
-            "idempotency-key": claim.correlation,
-          },
-          body: JSON.stringify({
-            external_id: claim.correlation,
-            payment: { funding_source_id: claim.fundingRef },
-            reward: {
-              value: { denomination: Number((claim.amountCents / 100).toFixed(2)), currency_code: "USD" },
-              delivery: { method: "EMAIL" },
-              recipient: { email: claim.destinationRef, name: claim.workerId },
+        let res: Response;
+        try {
+          res = await fetchFn(`${base}/ops/tremendous/api/v2/orders`, {
+            method: "POST",
+            headers: {
+              "content-type": "application/json",
+              authorization: "Bearer mock-tremendous-key",
+              "idempotency-key": claim.correlation,
             },
-          }),
-        });
-        if (!res.ok) return { kind: "unknown" };
+            body: JSON.stringify({
+              external_id: claim.correlation,
+              payment: { funding_source_id: claim.fundingRef },
+              reward: {
+                value: { denomination: Number((claim.amountCents / 100).toFixed(2)), currency_code: "USD" },
+                delivery: { method: "EMAIL" },
+                recipient: { email: claim.destinationRef, name: claim.workerId },
+              },
+            }),
+          });
+        } catch {
+          return { kind: "unknown" };
+        }
+        if (!res.ok) return classifyHttpFailure(claim, res.status);
         const body = (await res.json().catch(() => ({}))) as { order?: { id?: string } };
         const ref = typeof body.order?.id === "string" ? body.order.id : `trm:${claim.correlation}`;
-        settledByCorrelation.set(claim.correlation, ref);
+        rememberSettled(claim.correlation, ref);
         return { kind: "settled", claim, externalRef: ref };
       }
       const form = new URLSearchParams({
@@ -426,19 +450,24 @@ export function createEmulatedFiatPayoutTransport(
         "metadata[taskId]": claim.taskId,
         "metadata[workerId]": claim.workerId,
       });
-      const res = await fetchFn(`${base}/ops/stripe/v1/transfers`, {
-        method: "POST",
-        headers: {
-          "content-type": "application/x-www-form-urlencoded",
-          authorization: "Bearer sk_test_emulated",
-          "idempotency-key": claim.correlation,
-        },
-        body: form.toString(),
-      });
-      if (!res.ok) return { kind: "unknown" };
+      let res: Response;
+      try {
+        res = await fetchFn(`${base}/ops/stripe/v1/transfers`, {
+          method: "POST",
+          headers: {
+            "content-type": "application/x-www-form-urlencoded",
+            authorization: "Bearer sk_test_emulated",
+            "idempotency-key": claim.correlation,
+          },
+          body: form.toString(),
+        });
+      } catch {
+        return { kind: "unknown" };
+      }
+      if (!res.ok) return classifyHttpFailure(claim, res.status);
       const body = (await res.json().catch(() => ({}))) as { id?: string };
       const ref = typeof body.id === "string" ? body.id : `tr:${claim.correlation}`;
-      settledByCorrelation.set(claim.correlation, ref);
+      rememberSettled(claim.correlation, ref);
       return { kind: "settled", claim, externalRef: ref };
     },
     lookup(claim: FiatPayoutClaim): Promise<FiatPayoutReadback> {
@@ -697,7 +726,6 @@ function verifySvixOrHmacWebhook(
   const svixTs = headers.get("svix-timestamp")?.trim() ?? "";
   const svixSig = headers.get("svix-signature")?.trim() ?? "";
   if (svixId && svixTs && svixSig) {
-    if (isPemPublicKey) return false;
     const tsSec = Number.parseInt(svixTs, 10);
     if (!Number.isFinite(tsSec) || String(tsSec) !== svixTs) return false;
     if ((failClosedWithoutSecret || isSvixSecret) && Math.abs(Math.floor(nowMs / 1000) - tsSec) > 300) {
@@ -747,9 +775,6 @@ function verifySvixOrHmacWebhook(
     const hexBuf = Buffer.from(expectedHex, "utf8");
     if (candBuf.length === b64Buf.length && timingSafeEqual(candBuf, b64Buf)) return true;
     if (candBuf.length === hexBuf.length && timingSafeEqual(candBuf, hexBuf)) return true;
-    return false;
-  }
-  if (isPemPublicKey) {
     return false;
   }
 
@@ -803,7 +828,9 @@ function resolveTwilioSignatureUrl(
   requestUrl: string,
   url: URL,
   env: Record<string, string | undefined>,
+  skipPublicRewrite = false,
 ): string {
+  if (skipPublicRewrite && isLoopbackHttpUrl(requestUrl)) return requestUrl;
   const configuredBase =
     env.MARKETING_PUBLIC_BASE_URL?.trim() ||
     env.MARKETING_OPS_BASE_URL?.trim() ||
@@ -950,16 +977,33 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
   stop: () => Promise<void>;
 }> {
   const baseEnv = opts.env ?? process.env;
+  const clock = opts.clock ?? opts.store.clock ?? new RealClock();
   const emulateRequested = opts.emulate ?? baseEnv.MARKETING_EMULATE === "1";
   const emulateActive = Boolean(emulateRequested && !isDeployedEnvironment(baseEnv));
   let embeddedMock: MockServicesServer | null = null;
   let savedOriginalFetch: typeof fetch | null = null;
+  const cleanupSteps: Array<() => Promise<void> | void> = [];
+  const runBootCleanup = async (): Promise<void> => {
+    for (let i = cleanupSteps.length - 1; i >= 0; i -= 1) {
+      await Promise.resolve(cleanupSteps[i]?.()).catch(() => undefined);
+    }
+    cleanupSteps.length = 0;
+  };
+  try {
   const env: NodeJS.ProcessEnv = { ...baseEnv };
   if (emulateActive) {
     embeddedMock = await startMockServices({
       hostname: "127.0.0.1",
       port: 0,
       seed: 11,
+      startMs: clock.now(),
+    });
+    cleanupSteps.push(async () => {
+      if (embeddedMock) {
+        const mockToStop = embeddedMock;
+        embeddedMock = null;
+        await mockToStop.stop(true).catch(() => undefined);
+      }
     });
     env.MARKETING_ENV = baseEnv.MARKETING_ENV?.trim() || "development";
     env.MARKETING_MOCK_BASE_URL = embeddedMock.url;
@@ -976,9 +1020,14 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
       baseFetch: savedOriginalFetch,
       env,
     });
+    cleanupSteps.push(() => {
+      if (savedOriginalFetch) {
+        globalThis.fetch = savedOriginalFetch;
+        savedOriginalFetch = null;
+      }
+    });
   }
   const activeMockBase = embeddedMock?.url ?? resolveMockBaseUrl(env);
-  const clock = opts.clock ?? opts.store.clock ?? new RealClock();
   const port = opts.port ?? Number(env.MARKETING_PORT || env.PORT || DEFAULT_MARKETING_PORT);
   const hostname = opts.hostname ?? DEFAULT_MARKETING_HOST;
   const token = resolveBearerToken(opts.token, env.MARKETING_TOKEN || env.MARKETING_API_TOKEN);
@@ -996,6 +1045,7 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
     opts.compliance ?? new MarketingComplianceRuntime({ env, clock });
   await compliance.hydrateFromStore(opts.store).catch(() => undefined);
   const analytics = new MarketingAnalyticsRuntime({ store: opts.store, clock, env });
+  cleanupSteps.push(() => analytics.shutdown().catch(() => undefined));
   await analytics.hydrateFromStore().catch(() => undefined);
 
   const bridge =
@@ -1989,7 +2039,7 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
     <input type="hidden" name="token" value="${escapeHtmlAttr(tokenParam)}" />
     <button type="submit" style="padding:10px 18px;font-size:15px;cursor:pointer;">Confirm Unsubscribe</button>
   </form>
-  <p style="font-size:13px;color:#555;margin-top:16px;">You can also reply STOP to any message or email ops@ntwrk.party.</p>`,
+  <p style="font-size:13px;color:#555;margin-top:16px;">You can also reply STOP to any message or email <a href="mailto:ops@ntwrk.party">ops@ntwrk.party</a>.</p>`,
           200,
         );
       }
@@ -2030,7 +2080,7 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
               return renderUnsubscribeHtml(
                 "Unsubscribe link expired",
                 "This unsubscribe link is invalid or expired",
-                `<p>You can still opt out immediately by replying <strong>STOP</strong> to any message or emailing ops@ntwrk.party.</p>`,
+                `<p>You can still opt out immediately by replying <strong>STOP</strong> to any message or emailing <a href="mailto:ops@ntwrk.party">ops@ntwrk.party</a>.</p>`,
                 400,
               );
             }
@@ -2101,7 +2151,7 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
               return renderUnsubscribeHtml(
                 "Unsubscribe recorded",
                 "Your opt-out was saved, with a brief sync delay",
-                `<p>We suppressed future marketing outreach immediately. If you ever hear from us again, reply STOP or email ops@ntwrk.party.</p>`,
+                `<p>We suppressed future marketing outreach immediately. If you ever hear from us again, reply STOP or email <a href="mailto:ops@ntwrk.party">ops@ntwrk.party</a>.</p>`,
                 503,
               );
             }
@@ -2111,7 +2161,7 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
             return renderUnsubscribeHtml(
               "Unsubscribed",
               `You're unsubscribed from ${brandLabel}`,
-              `<p>You will not receive future marketing messages from us. If you need help, reply STOP or email ops@ntwrk.party.</p>`,
+              `<p>You will not receive future marketing messages from us. If you need help, reply STOP or email <a href="mailto:ops@ntwrk.party">ops@ntwrk.party</a>.</p>`,
               200,
             );
           }
@@ -2177,7 +2227,7 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
 
           if (path === "/api/webhooks/twilio") {
             const sigHeader = request.headers.get("x-twilio-signature");
-            const twilioSignatureUrl = resolveTwilioSignatureUrl(request.url, url, env);
+            const twilioSignatureUrl = resolveTwilioSignatureUrl(request.url, url, env, emulateActive);
             if (
               !verifyTwilioWebhookSignature(
                 twilioSignatureUrl,
@@ -2366,6 +2416,9 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
               typeof metadata.taskId === "string" && metadata.taskId.trim()
                 ? metadata.taskId.trim()
                 : null;
+            const resolvedCampaignId =
+              metaCampaignId ??
+              (metaTaskId ? (await opts.store.getTask(metaTaskId))?.campaignId : undefined);
             if (eventType === "transfer.reversed") {
               if (!transferId) {
                 return jsonResponse(
@@ -2373,8 +2426,8 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
                   400,
                 );
               }
-              if (amountReversedCents > 0 && metaCampaignId) {
-                const camp = await opts.store.getCampaign(metaCampaignId);
+              if (amountReversedCents > 0 && resolvedCampaignId) {
+                const camp = await opts.store.getCampaign(resolvedCampaignId);
                 if (camp) {
                   const priorRefunds = await opts.store.listBudgetEntries({
                     campaignId: camp.id,
@@ -2769,6 +2822,7 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
             const batchCode =
               (typeof dataObj.qrBatchCode === "string" && dataObj.qrBatchCode.trim()) ||
               (typeof payload.qrBatchCode === "string" && payload.qrBatchCode.trim()) ||
+              (typeof linkObj?.externalId === "string" && linkObj.externalId.trim()) ||
               (typeof linkObj?.key === "string" && linkObj.key.trim()) ||
               (typeof dataObj.key === "string" && dataObj.key.trim()) ||
               (typeof dataObj.slug === "string" && dataObj.slug.trim()) ||
@@ -3135,7 +3189,7 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
                 const matched = entries.find(
                   (e) =>
                     e.externalRef === rewardId ||
-                    (taskRefId !== null && e.taskId === taskRefId),
+                    (taskRefId !== null && (e.taskId === taskRefId || e.idempotencyKey === taskRefId)),
                 );
                 if (matched) {
                   await opts.store
@@ -4023,19 +4077,28 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
               });
             }
             const cleanBase = mockBase.replace(/\/+$/, "");
-            const [faultsRes, reqsRes, whRes] = await Promise.all([
+            const [faultsRes, reqsRes, trafficRes, whRes] = await Promise.all([
               emulatorFetch(`${cleanBase}/__control/fault`)
                 .then((r) => r.json() as Promise<Record<string, unknown>>)
                 .catch((): Record<string, unknown> => ({ faults: [] })),
               emulatorFetch(`${cleanBase}/__control/requests?limit=1`)
                 .then((r) => r.json() as Promise<Record<string, unknown>>)
-                .catch((): Record<string, unknown> => ({ total: 0 })),
+                .catch((): Record<string, unknown> => ({})),
+              emulatorFetch(`${cleanBase}/_mock/traffic?limit=1`)
+                .then((r) => r.json() as Promise<Record<string, unknown>>)
+                .catch((): Record<string, unknown> => ({})),
               emulatorFetch(`${cleanBase}/_mock/webhooks`)
                 .then((r) => r.json() as Promise<Record<string, unknown>>)
                 .catch((): Record<string, unknown> => ({ subscriptions: [] })),
             ]);
             const faultsObj = faultsRes;
             const reqsObj = reqsRes;
+            const trafficStats =
+              trafficRes.stats && typeof trafficRes.stats === "object" && !Array.isArray(trafficRes.stats)
+                ? (trafficRes.stats as Record<string, unknown>)
+                : null;
+            const trafficTotal = typeof trafficStats?.total === "number" ? trafficStats.total : 0;
+            const ctrlTotal = typeof reqsObj.total === "number" ? reqsObj.total : 0;
             const whObj = whRes;
             return jsonResponse({
               ok: true,
@@ -4049,7 +4112,7 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
                   : Array.isArray(faultsObj.rules)
                     ? faultsObj.rules
                     : [],
-              requestCount: typeof reqsObj.total === "number" ? reqsObj.total : 0,
+              requestCount: Math.max(ctrlTotal, trafficTotal),
               webhooks: Array.isArray(whObj.subscriptions) ? whObj.subscriptions : [],
             });
           }
@@ -4183,7 +4246,16 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
 
           if (method === "POST" && path === "/api/emulators/simulate/gmail-inject") {
             const body = await readJsonBody(request);
-            const res = await proxyMock("/_mock/gmail/inject", { method: "POST", body });
+            const normalizedBody: Record<string, unknown> = {
+              ...body,
+              ...(typeof body.fromEmail !== "string" && typeof body.from === "string" && body.from.trim()
+                ? { fromEmail: body.from.trim() }
+                : {}),
+              ...(typeof body.snippet !== "string" && typeof body.body === "string" && body.body.trim()
+                ? { snippet: body.body.trim() }
+                : {}),
+            };
+            const res = await proxyMock("/_mock/gmail/inject", { method: "POST", body: normalizedBody });
             eventHub.publish("outreach", { action: "emulator_gmail_injected" });
             return res;
           }
@@ -4761,8 +4833,17 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
           );
           const response = { ...result, device: reservation.device };
           if (!result.ok) {
-            if (body.challengeDetected) {
-              await opts.store.recordDeviceAction(recordInput);
+            if (body.challengeDetected || result.status === "needs_takeover") {
+              const updated = await opts.store.recordDeviceAction({
+                ...recordInput,
+                challengeDetected: true,
+              });
+              response.device = updated.device;
+              eventHub.publish("device", {
+                action: "needs_takeover",
+                id: device.id,
+                status: updated.device.status,
+              });
             }
             return jsonResponse(response, 403);
           }
@@ -5572,6 +5653,8 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
             const normalizedPhone = normalizeE164Phone(phone) ?? phone;
             if (/^\+[1-9]\d{6,14}$/.test(normalizedPhone)) {
               const spacedPin = voicePin.split("").join(", ");
+              const spokenVenueName =
+                deal.venueName.replace(/\s*\(Principal:[^)]*\)/gi, "").trim() || deal.venueName;
               const gatherActionUrl = serverBaseUrl
                 ? `${serverBaseUrl}/api/webhooks/twilio?dealId=${encodeURIComponent(id)}`
                 : undefined;
@@ -5580,7 +5663,7 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
                 {
                   action: "voice",
                   toE164: normalizedPhone,
-                  body: `Hi, this is an automated 15-second verification call from The Network for ${deal.venueName}. Your 6-digit verification code is ${voicePin}. Again, ${spacedPin}. Enter all 6 digits on your keypad.`,
+                  body: `Hi, this is an automated 15-second verification call from The Network for ${spokenVenueName}. Your 6-digit verification code is ${spacedPin}. Again, ${spacedPin}. Enter all 6 digits on your keypad.`,
                   optedIn: true,
                   gatherActionUrl,
                 },
@@ -5832,6 +5915,7 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
               {
                 destinationUrl: batch.destinationUrl,
                 slug: batch.batchCode.toLowerCase(),
+                externalId: batch.batchCode,
                 qrBatchCode: batch.batchCode,
                 tags: [batch.city, "qr_poster"],
               },
@@ -6696,10 +6780,22 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
           return jsonResponse({ asset }, 201);
         }
         if (method === "POST" && path === "/api/videos/lint") {
-          const body = parseVideoLint(await readJsonBody(request));
+          const rawLint = await readJsonBody(request);
+          const body = parseVideoLint(rawLint);
           const personaId: PersonaId =
             body.personaId && body.personaId in PERSONA_VIDEO_BIBLES ? body.personaId : "sloane";
           const bible = PERSONA_VIDEO_BIBLES[personaId];
+          const explicitSpoken =
+            typeof rawLint.spokenFtcDisclosure === "string" || rawLint.spokenFtcDisclosure === null
+              ? rawLint.spokenFtcDisclosure
+              : undefined;
+          const explicitVisual =
+            typeof rawLint.visualFtcOverlay === "string" || rawLint.visualFtcOverlay === null
+              ? rawLint.visualFtcOverlay
+              : undefined;
+          const explicitToggle =
+            typeof rawLint.nativePaidToggle === "boolean" ? rawLint.nativePaidToggle : undefined;
+          const hasTextDisclosure = Boolean(body.ftcDisclosureText && body.ftcDisclosureText.trim());
           const manifest: VideoScriptManifest = {
             id: body.id,
             personaId,
@@ -6714,6 +6810,24 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
             ctaText: body.ctaText ?? bible.domain,
             sponsored: body.sponsored,
             ftcDisclosureText: body.ftcDisclosureText,
+            spokenFtcDisclosure:
+              explicitSpoken !== undefined
+                ? explicitSpoken
+                : body.sponsored && hasTextDisclosure
+                  ? body.ftcDisclosureText
+                  : null,
+            visualFtcOverlay:
+              explicitVisual !== undefined
+                ? explicitVisual
+                : body.sponsored && hasTextDisclosure
+                  ? body.ftcDisclosureText
+                  : null,
+            nativePaidToggle:
+              explicitToggle !== undefined
+                ? explicitToggle
+                : body.sponsored
+                  ? hasTextDisclosure
+                  : undefined,
             estimatedRenderCents: 0,
           };
           const lint = lintVideoScript(manifest);
@@ -6742,25 +6856,19 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
                   ? (asset.agentId.slice(6) as PersonaId)
                   : "sloane";
             const bible = PERSONA_VIDEO_BIBLES[rawPersona];
-            const manifest: VideoScriptManifest = {
-              id: asset.id,
+            const baseManifest = storedVideoToScriptManifest(asset, {
               personaId: rawPersona,
-              appId: bible.appId,
-              productionTier: 1,
-              title: asset.title,
               durationSec: body.durationSec ?? 35,
-              hookText: asset.hook,
-              visualBeats: body.visualBeats ?? ["Local street beat"],
-              dialogue: asset.script,
-              punchline: body.punchline ?? "",
-              ctaText: body.ctaText ?? bible.domain,
               sponsored: body.sponsored !== false,
-              ftcDisclosureText:
-                body.ftcDisclosureText !== undefined
-                  ? body.ftcDisclosureText
-                  : asset.ftcDisclosed
-                    ? "#Ad"
-                    : null,
+            });
+            const manifest: VideoScriptManifest = {
+              ...baseManifest,
+              visualBeats: body.visualBeats ?? ["Local street beat"],
+              punchline: body.punchline ?? baseManifest.punchline,
+              ctaText: body.ctaText ?? bible.domain,
+              ...(body.ftcDisclosureText !== undefined
+                ? { ftcDisclosureText: body.ftcDisclosureText }
+                : {}),
               estimatedRenderCents: 0,
             };
             lintResult = lintVideoScript(manifest);
@@ -8140,6 +8248,10 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
       }
     },
   });
+  cleanupSteps.push(() => server.stop(true).catch(() => undefined));
+  cleanupSteps.push(() => eventHub.closeAll());
+  cleanupSteps.push(() => gameSession.stop().catch(() => undefined));
+  cleanupSteps.push(() => daemon.stop().catch(() => undefined));
 
   const startProjectionRetry = (project: (() => Promise<void>) | undefined, message: string, code: string) => {
     if (!project) return () => undefined;
@@ -8161,9 +8273,11 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
   const stopPlatformRetry = startProjectionRetry(
     bridge.retryPendingPlatformStops?.bind(bridge), "Platform STOP recovery could not complete.", "PLATFORM_STOP_RETRY",
   );
+  cleanupSteps.push(() => stopPlatformRetry());
   const stopApolloCostRetry = startProjectionRetry(
     bridge.projectPendingApolloCosts?.bind(bridge), "Apollo cost projection could not complete.", "APOLLO_COST_RETRY",
   );
+  cleanupSteps.push(() => stopApolloCostRetry());
 
   const baseUrl = server.url.toString().replace(/\/$/, "");
   serverBaseUrl = baseUrl;
@@ -8203,6 +8317,10 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
       }
     },
   };
+  } catch (err) {
+    await runBootCleanup();
+    throw err;
+  }
 }
 
 const isDirectEntry =
@@ -8212,7 +8330,7 @@ const isDirectEntry =
 
 if (isDirectEntry) {
   const dbUrl = process.env.NETWORK_DATABASE_URL?.trim();
-  const emulate = process.env.MARKETING_EMULATE === "1";
+  const emulate = !isDeployedEnvironment(process.env) && process.env.MARKETING_EMULATE === "1";
   const clock = new RealClock();
   const store: MarketingStore = dbUrl
     ? new PgMarketingStore(dbUrl, {

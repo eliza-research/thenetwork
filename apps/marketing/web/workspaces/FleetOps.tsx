@@ -83,10 +83,10 @@ export function FleetOpsWorkspace() {
   const [devHost, setDevHost] = useState("local-mac");
   const [devSerial, setDevSerial] = useState("");
 
-  const [emuServiceFilter, setEmuServiceFilter] = useState("all");
   const [faultService, setFaultService] = useState("twilio");
   const [faultPreset, setFaultPreset] = useState("429");
   const [faultProb, setFaultProb] = useState("1");
+  const [faultHits, setFaultHits] = useState("1");
   const [simSender, setSimSender] = useState("+12125550199");
   const [simText, setSimText] = useState("STOP");
   const [simGmailFrom, setSimGmailFrom] = useState("prospect@example.com");
@@ -332,14 +332,17 @@ export function FleetOpsWorkspace() {
       const preset = faultPresets.find((p) => p.id === faultPreset) ?? faultPresets[0];
       if (!preset) return;
       const prob = Math.max(0.05, Math.min(1, Number(faultProb) || 1));
+      const parsedHits = Number.parseInt(faultHits.trim(), 10);
+      const remaining = Number.isFinite(parsedHits) && parsedHits >= 0 ? Math.min(10_000, parsedHits) : 1;
       await marketingStore.api.injectEmulatorFault({
         service: faultService,
         ...(preset.status !== undefined ? { status: preset.status } : {}),
         ...(preset.delayMs > 0 ? { delayMs: preset.delayMs } : {}),
         probability: prob,
+        remaining,
       });
       marketingStore.pushToast("ok", `Injected ${preset.label} fault on ${faultService}`);
-      await marketingStore.loadEmulators(emuServiceFilter === "all" ? undefined : emuServiceFilter);
+      await marketingStore.loadEmulators();
     } catch (err) {
       marketingStore.pushToast("destructive", err instanceof Error ? err.message : "Failed to inject fault");
     } finally {
@@ -352,7 +355,7 @@ export function FleetOpsWorkspace() {
     try {
       await marketingStore.api.clearEmulatorFault(id);
       marketingStore.pushToast("ok", id ? `Cleared fault ${id}` : "Cleared all emulator faults");
-      await marketingStore.loadEmulators(emuServiceFilter === "all" ? undefined : emuServiceFilter);
+      await marketingStore.loadEmulators();
     } catch (err) {
       marketingStore.pushToast("destructive", err instanceof Error ? err.message : "Failed to clear fault");
     } finally {
@@ -365,7 +368,7 @@ export function FleetOpsWorkspace() {
     try {
       await marketingStore.api.resetEmulators();
       marketingStore.pushToast("ok", "Reset emulator state, traffic log, and re-registered webhooks");
-      await marketingStore.loadEmulators(emuServiceFilter === "all" ? undefined : emuServiceFilter);
+      await marketingStore.loadEmulators();
     } catch (err) {
       marketingStore.pushToast("destructive", err instanceof Error ? err.message : "Failed to reset emulators");
     } finally {
@@ -379,7 +382,7 @@ export function FleetOpsWorkspace() {
       await fn();
       marketingStore.pushToast("ok", label);
       await Promise.all([
-        marketingStore.loadEmulators(emuServiceFilter === "all" ? undefined : emuServiceFilter),
+        marketingStore.loadEmulators(),
         marketingStore.loadCore(),
       ]);
     } catch (err) {
@@ -389,6 +392,7 @@ export function FleetOpsWorkspace() {
     }
   };
 
+  const emuServiceFilter = s.emulatorServiceFilter;
   const emuStatus = s.emulatorStatus;
   const emuActive = Boolean(emuStatus?.emulateActive || s.emulatorManifest?.emulateActive);
   const manifestRawServices =
@@ -906,7 +910,7 @@ export function FleetOpsWorkspace() {
               onClick={() => {
                 setBusy("emu-refresh");
                 void marketingStore
-                  .loadEmulators(emuServiceFilter === "all" ? undefined : emuServiceFilter)
+                  .loadEmulators()
                   .finally(() => setBusy(null));
               }}
             >
@@ -941,7 +945,7 @@ export function FleetOpsWorkspace() {
                 </Button>
               ) : null}
             </div>
-            <div className="grid gap-2 sm:grid-cols-3">
+            <div className="grid gap-2 sm:grid-cols-4">
               <Select aria-label="Fault target service" value={faultService} onValueChange={setFaultService} className="h-8 text-xs">
                 {emulatorServiceOptions.map((svc) => (
                   <SelectItem key={svc} value={svc}>{svc === "*" ? "All Services (*)" : svc}</SelectItem>
@@ -954,15 +958,22 @@ export function FleetOpsWorkspace() {
               </Select>
               <Input
                 aria-label="Fault probability"
-                placeholder="Probability (0.1-1.0)"
+                placeholder="Prob (0.05-1.0)"
                 value={faultProb}
                 onChange={(e) => setFaultProb(e.target.value)}
                 className="h-8 text-xs"
               />
+              <Input
+                aria-label="Fault hit count"
+                placeholder="Hits (0=∞)"
+                value={faultHits}
+                onChange={(e) => setFaultHits(e.target.value)}
+                className="h-8 text-xs"
+              />
             </div>
             <div className="flex items-center justify-between gap-2">
-              <span className="text-xs text-muted-foreground">
-                {`${s.emulatorFaults.length} active fault rule(s) · ${emuStatus?.webhooks.length ?? 0} webhooks registered`}
+              <span className="text-xs text-muted-foreground tabular-nums">
+                {`${s.emulatorFaults.length} active fault rule(s) · ${emuStatus?.requestCount ?? trafficRows.length} requests · ${emuStatus?.webhooks.length ?? 0} webhooks registered`}
               </span>
               <Button type="submit" variant="primary" size="sm" disabled={!emuActive} loading={busy === "emu-fault"}>
                 Inject Fault
@@ -979,10 +990,14 @@ export function FleetOpsWorkspace() {
                       : rule.delayMs
                         ? `${rule.delayMs}ms`
                         : (rule.fault?.status !== undefined ? `HTTP ${rule.fault.status}` : (rule.fault?.kind ?? "fault"));
-                  const detailLabel =
-                    rule.remaining !== undefined
-                      ? `rem=${rule.remaining}`
-                      : `p=${rule.probability ?? 1}`;
+                  const remLabel =
+                    rule.remaining === 0
+                      ? "∞"
+                      : rule.remaining !== undefined
+                        ? `rem=${rule.remaining}`
+                        : null;
+                  const probLabel = `p=${rule.probability ?? 1}`;
+                  const detailLabel = remLabel ? `${remLabel}, ${probLabel}` : probLabel;
                   return (
                     <div key={ruleKey} className="flex items-center justify-between gap-2 rounded-sm bg-muted/40 px-2 py-1 text-xs">
                       <span className="font-mono text-foreground">
@@ -1151,6 +1166,7 @@ export function FleetOpsWorkspace() {
                   void runInboundSim("sim-gmail", `Injected Gmail inbox message from ${simGmailFrom}`, () =>
                     marketingStore.api.simulateGmailInject({
                       from: simGmailFrom,
+                      fromEmail: simGmailFrom,
                       subject: simGmailSubject,
                       snippet: simGmailBody,
                       body: simGmailBody,
@@ -1207,8 +1223,7 @@ export function FleetOpsWorkspace() {
                   aria-label="Filter emulator requests by service"
                   value={emuServiceFilter}
                   onValueChange={(svc) => {
-                    setEmuServiceFilter(svc);
-                    void marketingStore.loadEmulators(svc === "all" ? undefined : svc);
+                    marketingStore.setEmulatorServiceFilter(svc);
                   }}
                   className="h-8 text-xs"
                 >
@@ -1231,7 +1246,7 @@ export function FleetOpsWorkspace() {
                 ]}
                 empty={trafficRows.length === 0 ? "Trigger an outbound action or inbound simulator to inspect twin HTTP traffic." : undefined}
               >
-                {trafficRows.slice(0, 40).map((entry, idx) => {
+                {trafficRows.slice(-40).reverse().map((entry, idx) => {
                   const pathSegs = (entry.path || "").split("/").filter(Boolean);
                   const serviceName =
                     entry.service ||
