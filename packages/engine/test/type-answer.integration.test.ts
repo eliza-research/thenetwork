@@ -221,6 +221,24 @@ describe("dating type answer", () => {
       ["I go for artsy guys before guys who are adventurous.", [0, 0, 1, 0, 0]],
       ["I go for artsy guys above guys who are adventurous.", [0, 0, 1, 0, 0]],
       ["I go for artsy guys ahead of guys who are adventurous.", [0, 0, 1, 0, 0]],
+      // Hermes re-review round 3 at 486b285: the group list missed other
+      // person words ("someone", "folks", "dudes"), quantifiers before a
+      // person noun ("most guys", "other guys", "some guy") and the
+      // filler ("over, like, guys"), so those rows still stored the
+      // compared group's trait.
+      ["I go for artsy guys over someone who is adventurous.", [0, 0, 1, 0, 0]],
+      ["I go for artsy guys over folks who are adventurous.", [0, 0, 1, 0, 0]],
+      ["I go for artsy guys over dudes who are adventurous.", [0, 0, 1, 0, 0]],
+      ["I go for artsy guys over those who are adventurous.", [0, 0, 1, 0, 0]],
+      ["I go for artsy guys over anyone adventurous.", [0, 0, 1, 0, 0]],
+      ["I go for artsy guys over ladies who are adventurous.", [0, 0, 1, 0, 0]],
+      ["I go for artsy guys before boys who are adventurous.", [0, 0, 1, 0, 0]],
+      ["I go for artsy guys above anybody ambitious.", [0, 0, 1, 0, 0]],
+      ["I go for artsy guys over partners who are adventurous.", [0, 0, 1, 0, 0]],
+      ["I go for artsy guys over most guys who are adventurous.", [0, 0, 1, 0, 0]],
+      ["I go for artsy guys over other guys who are adventurous.", [0, 0, 1, 0, 0]],
+      ["I go for artsy guys over some guy who's adventurous.", [0, 0, 1, 0, 0]],
+      ["I go for artsy guys over, like, guys who are adventurous.", [0, 0, 1, 0, 0]],
     ] as const) {
       const p = extractSlopProfile([text]);
       expect(p.typeWants?.value, text).toEqual(wants);

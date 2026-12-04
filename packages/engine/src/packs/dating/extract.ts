@@ -945,7 +945,7 @@ const TYPE_OBJECT_END = /\b(?:but(?!\s+(?:i\s+)?also\b)|except|other than|over|t
 const TYPE_COMPARED_TRAIT = new RegExp(
   `^\\s*(?:(?:a|an|the)\\s+)?(?:more\\s+|less\\s+)?(?:${TASTE_LEX.map((rx) => rx.source).join("|")})`,
 );
-const TYPE_COMPARED_GROUP = /^\s*(?:(?:a|an|the)\s+)?(?:guys?|girls?|men|women|person|people|types?|ones?)\b/i;
+const TYPE_COMPARED_GROUP = /^\s*,?\s*(?:like,?\s+)?(?:(?:a|an|the|most|other|some|any)\s+)?(?:guys?|girls?|men|women|person|people|types?|ones?|someone|anyone|anybody|somebody|folks|dudes?|ladies|boys?|partners|those|these)\b/i;
 const TYPE_OBJECT_END_PREP = /^(?:before|over|above|ahead of)$/i;
 
 function typeObjectEnd(text: string, from: number): number {
