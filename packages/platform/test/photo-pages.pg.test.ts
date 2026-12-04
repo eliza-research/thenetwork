@@ -491,6 +491,31 @@ describe.skipIf(!pgAvailable)("photo pages: one step each, from a link, for the 
     expect(await a.sharedWith()).toEqual([[], [], []]);
   }, T);
 
+  test("a photo taken back from a two-photo offer stays listed as taken back after the offer ends without ready", async () => {
+    const takenLine = [{ firstName: "Your match", state: "taken_back" }];
+    const askedLine = [{ firstName: "Your match", state: "asked" }];
+    const w = await world();
+    const declined = await w.ask([1, 2]);
+    expect(await sql.begin(tx => w.relay.answer(tx, declined.offerId!, w.recipient, "no"))).toMatchObject({ outcome: "declined" });
+    expect(await w.access()).toEqual([askedLine, askedLine, []]);
+    expect(await w.withdraw([w.ids[0]!])).toEqual({ revoked: 1, viewing: false });
+    expect(await w.access()).toEqual([takenLine, askedLine, []]);
+    w.tick(24 * HOUR);
+    expect(await w.noticesOf(declined.offerId!)).toEqual(["TellNotTaken"]);
+    expect(await w.access()).toEqual([takenLine, [], []]);
+
+    const r = await world();
+    r.screenAs(image => r.numberOf(image) === 2 ? FLAGGED : CLEAN);
+    const checked = await r.ask([1, 2]);
+    await r.yes(checked.offerId!);
+    expect(await r.withdraw([r.ids[0]!])).toEqual({ revoked: 1, viewing: false });
+    const [due] = await r.relay.screensDue("slop", checked.offerId);
+    expect(await r.relay.screen(due!.itemId)).toBe("HoldForStaff");
+    expect(await r.relay.review(due!.itemId, { id: "staff_safety", roles: ["safety"] }, "unsafe")).toBe(true);
+    expect(await r.settle(checked.offerId!)).toMatchObject({ phase: "rejected", notice: "TellNotApproved" });
+    expect(await r.access()).toEqual([takenLine, [], []]);
+  }, T);
+
   test("from ready on the list and a take-back read the same whether the match opened it, reported it or the match ended; an unsent 'on its way' is dropped at the end", async () => {
     const sentLine = [{ firstName: "Your match", state: "ready" }];
     const takenLine = [{ firstName: "Your match", state: "taken_back" }];
