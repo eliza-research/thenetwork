@@ -191,6 +191,25 @@ describe("dating type answer", () => {
     }
   });
 
+  it("keeps a trait after a time or place phrase, and after 'more than' degree phrases", () => {
+    // Herme's re-review at 9bcddd918: "before" / "over" / "above" /
+    // "ahead of" end the object even when they open a time or place
+    // phrase, and "more than" ends it before a degree phrase, so the
+    // develop read of the trait after them is lost.
+    for (const [text, wants] of [
+      ["My type is someone who reads before bed and is artsy.", [0, 0, 1, 0, 0]],
+      ["My type is someone who travels over the summer and is artsy.", [0, 0, 1, 0, 0]],
+      ["Looking for someone who's more than mildly adventurous.", [1, 0, 0, 0, 0]],
+      ["Looking for someone who's more than kind of adventurous.", [1, 0, 0, 0, 0]],
+      ["My type is someone who lives above the bar and is artsy.", [0, 0, 1, 0, 0]],
+      ["My type is someone who plans ahead of time and is artsy.", [0, 0, 1, 0, 0]],
+    ] as const) {
+      const p = extractSlopProfile([text]);
+      expect(p.typeWants?.value, text).toEqual(wants);
+      expect(p.typeSelf, text).toBeUndefined();
+    }
+  });
+
   it("keeps a trait after but also", () => {
     for (const [text, wants] of [
       ["Looking for someone who's driven but also cozy.", [0, 0, 0, 1, 1]],

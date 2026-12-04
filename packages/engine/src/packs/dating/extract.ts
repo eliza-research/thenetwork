@@ -935,13 +935,25 @@ const TYPE_SELF_CUE = /\b(?:friends (?:would )?(?:describe me|say i'?m|say i am|
 const QUOTED_SPAN = /"[^"]*"|(?<![a-z0-9])'[^']*'(?![a-z0-9])/g;
 const REPORTED_SPEECH = /\b(?:she|he|they|my (?:friend|sister|brother|roommate|mom|mum|dad|ex|coworker|cousin|bff))\s+(?:said|says|told)\b/;
 
-const TYPE_OBJECT_END = /\b(?:but(?!\s+(?:i\s+)?also\b)|except|other than|over|though|i'?m|i am|rather than|instead of|as opposed to|versus|vs|compared to|compared with|compared against|as compared to|as compared with|in contrast to|in comparison to|in comparison with|in preference to|in favo[u]?r of|ahead of|above|before|as against|unlike|more (?:often |so )?than(?!\s+(?:anything|a\s+little|little|just|ever|slightly|merely|a\s+bit|bit|usual|normal|average|typical|somewhat|a\s+tad|tad)\b)|sooner than)\b/gi;
+const TYPE_OBJECT_END = /\b(?:but(?!\s+(?:i\s+)?also\b)|except|other than|over|though|i'?m|i am|rather than|instead of|as opposed to|versus|vs|compared to|compared with|compared against|as compared to|as compared with|in contrast to|in comparison to|in comparison with|in preference to|in favo[u]?r of|ahead of|above|before|as against|unlike|more (?:often |so )?than(?!\s+(?:anything|a\s+little|little|just|ever|slightly|merely|mildly|kind\s+of|a\s+bit|bit|usual|normal|average|typical|somewhat|a\s+tad|tad)\b)|sooner than)\b/gi;
+
+// "before", "over", "above" and "ahead of" also open time and place
+// phrases ("before bed", "over the summer", "above the bar", "ahead of
+// time"), so they end the object only when a compared trait follows
+// ("before adventurous ones", "over the adventurous ones").
+const TYPE_COMPARED_TRAIT = new RegExp(
+  `^\\s*(?:(?:a|an|the)\\s+)?(?:more\\s+|less\\s+)?(?:${TASTE_LEX.map((rx) => rx.source).join("|")})`,
+);
+const TYPE_OBJECT_END_PREP = /^(?:before|over|above|ahead of)$/i;
 
 function typeObjectEnd(text: string, from: number): number {
   TYPE_OBJECT_END.lastIndex = from;
   let m: RegExpExecArray | null;
   while ((m = TYPE_OBJECT_END.exec(text)) !== null) {
-    if (m.index > from) return m.index;
+    if (m.index > from) {
+      if (TYPE_OBJECT_END_PREP.test(m[0]) && !TYPE_COMPARED_TRAIT.test(text.slice(m.index + m[0].length))) continue;
+      return m.index;
+    }
   }
   return text.length;
 }
