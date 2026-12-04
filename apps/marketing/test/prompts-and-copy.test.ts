@@ -754,6 +754,10 @@ describe("Marketing prompts, copy, compliance, and deterministic router regressi
     expect(matchSocialObjection("Sounds like AI slop honestly")).not.toBe("ready_to_join");
     expect(matchSocialObjection("I already have plenty of friends")).not.toBe("ready_to_join");
     expect(matchSocialObjection("Are you free Thursday? Send the link!")).toBe("ready_to_join");
+    expect(matchSocialObjection("Is this free?")).toBe("is_it_free");
+    expect(matchSocialObjection("Is that free?")).toBe("is_it_free");
+    expect(matchSocialObjection("Is it free?")).toBe("is_it_free");
+    expect(matchSocialObjection("Are you free Thursday?")).not.toBe("is_it_free");
     expect(matchSocialObjection("SLOP!")).toBe("ready_to_join");
 
     for (const persona of Object.values(PERSONA_SOCIAL_PLAYBOOKS)) {
