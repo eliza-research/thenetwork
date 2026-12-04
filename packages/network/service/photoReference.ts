@@ -735,7 +735,12 @@ function splitFromTarget(tail: string[], ctx: ReaderContext): Target | null {
 }
 
 function takeBackOf(t: string, original: string, ctx: ReaderContext): PhotoReading | null {
-  const core = t.replace(/^please,?\s+/, "").replace(/,?\s+please$/, "");
+  let core = t.replace(/\?+$/, "").replace(/,?\s+please$/, "");
+  for (;;) {
+    const stripped = core.replace(/^(?:hey|sorry|actually|ok|okay|wait|please|pls),?\s+/, "").replace(/^(?:can|could|would|will) you\s+/, "");
+    if (stripped === core) break;
+    core = stripped;
+  }
   const back = /^take back (.+)$/.exec(core);
   const split = /^take (.+) back(?: from (.+))?$/.exec(core);
   const splitTarget = split && split[2] !== undefined ? splitFromTarget(wordsOf(split[2]), ctx) : null;
