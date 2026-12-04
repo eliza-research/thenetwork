@@ -3856,7 +3856,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     const own = stored.map(intent => ({ key: `stored:${intent.id}`, intent }));
     const m = this.members.get(memberId);
     for (const [desire, at] of m?.learned.desires ?? []) {
-      const def = desireById.get(desire);
+      const def = allDesireById.get(desire);
       if (!def || stored.some(i => i.objective === def.text && standingIntentBlocksLearnedCopy(standingIntentPhaseAt(i, now)))) continue;
       const key = `learned:${desire}`;
       const control = m?.intentControls?.[key];
@@ -4061,7 +4061,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     const [prefix, ...rest] = key.split(":");
     const id = rest.join(":");
     if (prefix === "learned") {
-      const def = desireById.get(id);
+      const def = allDesireById.get(id);
       return def ? closed(def.text, "want", { desire: id }) : undefined;
     }
     if (prefix === "stored") {
