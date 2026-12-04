@@ -1,5 +1,5 @@
 name: Setup pnpm and store cache
-description: Enable pnpm via pinned corepack and cache the pnpm content-addressable store
+description: Set up pinned pnpm via pnpm/action-setup and reuse a deduplicated pnpm store cache
 inputs:
   scope:
     description: Optional cache key isolation scope (e.g. production)
@@ -12,11 +12,11 @@ inputs:
 runs:
   using: composite
   steps:
-    - name: Enable pnpm via pinned corepack
+    - name: Setup pnpm
+      uses: pnpm/action-setup@v6
+    - name: Configure pnpm store directory
       shell: bash
       run: |
-        npm install --global corepack@0.35.0
-        corepack enable pnpm
         STORE_DIR="${RUNNER_TEMP}/pnpm-store"
         mkdir -p "$STORE_DIR"
         pnpm config set store-dir "$STORE_DIR"
@@ -27,8 +27,10 @@ runs:
       uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
       with:
         path: ${{ env.PNPM_STORE_DIR }}
-        key: pnpm-store-v1-${{ inputs.scope }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.nvmrc') }}-${{ hashFiles('pnpm-lock.yaml', 'tools/vibestack/pnpm-lock.yaml') }}
+        key: pnpm-store-v2-${{ inputs.scope }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.nvmrc') }}-${{ hashFiles('pnpm-lock.yaml', 'tools/vibestack/pnpm-lock.yaml') }}
         restore-keys: |
+          pnpm-store-v2-${{ inputs.scope }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.nvmrc') }}-
+          pnpm-store-v2-${{ inputs.scope }}-${{ runner.os }}-${{ runner.arch }}-
           pnpm-store-v1-${{ inputs.scope }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.nvmrc') }}-
           pnpm-store-v1-${{ inputs.scope }}-${{ runner.os }}-${{ runner.arch }}-
     - name: Restore pnpm store
@@ -36,7 +38,9 @@ runs:
       uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
       with:
         path: ${{ env.PNPM_STORE_DIR }}
-        key: pnpm-store-v1-${{ inputs.scope }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.nvmrc') }}-${{ hashFiles('pnpm-lock.yaml', 'tools/vibestack/pnpm-lock.yaml') }}
+        key: pnpm-store-v2-${{ inputs.scope }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.nvmrc') }}-${{ hashFiles('pnpm-lock.yaml', 'tools/vibestack/pnpm-lock.yaml') }}
         restore-keys: |
+          pnpm-store-v2-${{ inputs.scope }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.nvmrc') }}-
+          pnpm-store-v2-${{ inputs.scope }}-${{ runner.os }}-${{ runner.arch }}-
           pnpm-store-v1-${{ inputs.scope }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.nvmrc') }}-
           pnpm-store-v1-${{ inputs.scope }}-${{ runner.os }}-${{ runner.arch }}-

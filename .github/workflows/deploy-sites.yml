@@ -70,11 +70,17 @@ env:
   # Keep in step with WRANGLER_VERSION in scripts/wrangler.sh and deploy/alchemy-sites.ts.
   WRANGLER_VERSION: "4.136.3"
   ALCHEMY_FAST_DISTILLED: "1"
+  TURBO_TELEMETRY_DISABLED: "1"
 
 jobs:
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    env:
+      TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
+      TURBO_API: ${{ vars.TURBO_API }}
+      TURBO_TEAM: ${{ vars.TURBO_TEAM }}
+      TURBO_CACHE: ${{ secrets.TURBO_TOKEN != '' && (github.event_name == 'push' && github.ref == 'refs/heads/main' && 'local:rw,remote:rw' || 'local:rw,remote:r') || 'local:rw' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -84,11 +90,20 @@ jobs:
           node-version-file: .nvmrc
       - uses: ./.github/actions/setup-pnpm-cache
       - run: pnpm install --frozen-lockfile
-      - name: Typecheck sites, router, scripts, and Alchemy stack
+      - name: Typecheck sites, router, scripts, and Alchemy stack (parallel)
+        shell: bash
         run: |
-          pnpm exec tsc --noEmit -p sites/tsconfig.json
-          pnpm --filter @thenetwork/site run typecheck
-          pnpm exec tsc --noEmit -p deploy/tsconfig.alchemy.json
+          pnpm exec tsc --noEmit -p sites/tsconfig.json &
+          p1=$!
+          pnpm --filter @thenetwork/site run typecheck &
+          p2=$!
+          pnpm exec tsc --noEmit -p deploy/tsconfig.alchemy.json &
+          p3=$!
+          s1=0; s2=0; s3=0
+          wait "$p1" || s1=$?
+          wait "$p2" || s2=$?
+          wait "$p3" || s3=$?
+          (( s1 == 0 && s2 == 0 && s3 == 0 ))
       - name: Production build (refuses draft legal text and unfilled placeholders)
         run: pnpm run sites:build
         env:
