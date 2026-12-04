@@ -116,7 +116,7 @@ const CLOSE_POSTING = /^\s*(?:please\s+)?(?:close|take\s+down|remove)\s+(?:my|ou
 const FILLED_POSTING = /^\s*we\s+(?:filled|hired\s+for)\s+(?:(?:the|our|my)\s+([^!?.]+)|it\s*[.!]?\s*$)/i;
 const commandText = (body: string) => body.replace(/[‘’]/g, "'");
 
-const BARE_HIRING = /^\s*hiring\s+(?:an?\s+)?[a-z]/i;
+const BARE_HIRING = /^\s*hiring\s+(?:an?\s+|\d+\s+)?[a-z]/i;
 
 /** A bare hiring text that states a title and a pay range ("Hiring a data analyst, $90k-$120k, remote"). */
 function isBareHiringPost(t: string): boolean {

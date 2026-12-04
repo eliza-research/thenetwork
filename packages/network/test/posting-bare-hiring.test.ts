@@ -11,6 +11,7 @@ describe("posting registration: a bare hiring text", () => {
   test("a bare hiring text with a title and pay range reads back the post for a yes", () => {
     for (const text of [
       "Hiring a data analyst, 2 openings, $90k-$120k, remote",
+      "Hiring 2 data analysts, $90k-$120k, remote",
       "Hiring a data analyst, $90k-$120k, hybrid in Brooklyn",
       "hiring an operations manager, $80k-$100k, remote",
     ]) {
