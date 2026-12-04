@@ -31,12 +31,12 @@ function photoBatchOf(ref: string): string {
   return createHash("sha256").update(`photo-batch:${ref}`).digest("hex").slice(0, 32);
 }
 
-function photoAddRequest(text: string): boolean {
-  return /^\s*(?:add|upload)\s+(?:my\s+|a\s+|some\s+)?(?:photos?|pics?|pictures?)[\s.!]*$/i.test(text);
+export function photoAddRequest(text: string): boolean {
+  return /^\s*(?:add|upload)\s+(?:my\s+|a\s+|some\s+)?(?:photos?|pics?|pictures?)(?:[\s.!]*|[\s,]+(?:thanks|thank\s+you|please)[\s.!]*)$/i.test(text);
 }
 
-function photoDeleteRequest(text: string): boolean {
-  return /^\s*(?:delete|remove|erase)\s+(?:all\s+)?(?:of\s+)?(?:my\s+)?(?:photos?|pics?|pictures?)[\s.!]*$/i.test(text);
+export function photoDeleteRequest(text: string): boolean {
+  return /^\s*(?:delete|remove|erase)\s+(?:all\s+(?:of\s+)?(?:my\s+)?(?:photos?|pics?|pictures?)(?:[\s.!]*|[\s,]+(?:thanks|thank\s+you|please)[\s.!]*)|(?:of\s+)?(?:my\s+)?(?:photos|pics|pictures)(?:[\s.!]*|[\s,]+(?:thanks|thank\s+you|please)[\s.!]*)|(?:of\s+)?(?:my\s+)?(?:photo|pic|picture)[\s.!]*)$/i.test(text);
 }
 
 export function photoConsentReply(text: string): "yes" | "no" | undefined {
