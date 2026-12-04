@@ -45,7 +45,8 @@ export type {
 export const QA_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 export const QA_SCREENSHOT_DIR =
   process.env.QA_SCREENSHOT_DIR ||
-  "/Users/nubs/.gemini/antigravity/brain/efa189bd-f771-4b01-8552-0d8167bf79c1/scratch/vibestack-034-qa";
+  process.env.QA_EVIDENCE_DIR ||
+  resolve(QA_ROOT, ".cache/qa/evidence");
 
 export interface PwLocator {
   first(): PwLocator;

@@ -32,7 +32,7 @@ function signal() {
 
 describe.skipIf(!pgAvailable)("photo pages: one step each, from a link, for the receiver's bound browser", () => {
   let url: string, sql: SQL, people: PgPeopleStore, dir: string;
-  beforeAll(async () => { url = await migratedDb("photo_pages"); sql = new SQL({ url, max: 2 }); people = new PgPeopleStore(url); dir = mkdtempSync(join(tmpdir(), "photo-pages-")); }, T);
+  beforeAll(async () => { url = await migratedDb("photo_pages"); sql = new SQL({ url, max: 6 }); people = new PgPeopleStore(url); dir = mkdtempSync(join(tmpdir(), "photo-pages-")); }, T);
   afterAll(async () => { await people?.close(); await sql?.close(); if (url) await dropDb(url); if (dir) rmSync(dir, { recursive: true, force: true }); });
 
   let k = 0;

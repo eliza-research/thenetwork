@@ -258,14 +258,18 @@ jobs:
       - name: ESLint for packages/ui, apps and the console and connector pages (lint:ui)
         run: pnpm run lint:ui
 
-  integration:
-    # The integration suite (real Postgres, real HTTP servers, several packages together, the full
+  integration-shard:
+    # Sharded integration suite (real Postgres, real HTTP servers, several packages together, the full
     # service; the security files are part of it: platform row-level security and composite keys, CSRF
-    # and enumeration limits, MCP OAuth PKCE, the backend's "two logins" RLS check) and the e2e suite
-    # (tests/e2e). Sends are dry-run and OTP providers are fakes: nothing leaves the runner.
-    name: integration
+    # and enumeration limits, MCP OAuth PKCE, the backend's "two logins" RLS check). Sends are dry-run
+    # and OTP providers are fakes: nothing leaves the runner.
+    name: integration (${{ matrix.shard }}/4)
     runs-on: ubuntu-24.04
-    timeout-minutes: 55
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     services:
       # The dev Postgres port (54339). The test helpers create one database per test process.
       postgres:
@@ -313,17 +317,6 @@ jobs:
       - name: Generate design and connector CSS
         run: pnpm run connector:css
         timeout-minutes: 5
-      # Use the four hosted CPUs. Keep the package default for local runs.
-      - name: Integration suite (includes the security suite)
-        run: |
-          if [ -n "${LIVE_TESTS:-}" ]; then echo "LIVE_TESTS must be unset in CI"; exit 1; fi
-          node --env-file-if-exists=.env node_modules/vitest/vitest.mjs run --project integration --maxWorkers=4
-        timeout-minutes: 40
-      - name: E2E suite (tests/e2e)
-        run: |
-          if [ -n "${LIVE_TESTS:-}" ]; then echo "LIVE_TESTS must be unset in CI"; exit 1; fi
-          node --env-file-if-exists=.env node_modules/vitest/vitest.mjs run --project e2e --maxWorkers=4
-        timeout-minutes: 10
       - name: Cache Playwright Chromium browser
         id: playwright-cache
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
@@ -338,11 +331,113 @@ jobs:
             pnpm --filter @thenetwork/ui exec playwright install chromium
           fi
         timeout-minutes: 5
+      # Use the four hosted CPUs across four shards. Keep the package default for local runs.
+      - name: Integration suite shard ${{ matrix.shard }}/4 (includes the security suite)
+        run: |
+          if [ -n "${LIVE_TESTS:-}" ]; then echo "LIVE_TESTS must be unset in CI"; exit 1; fi
+          node --env-file-if-exists=.env node_modules/vitest/vitest.mjs run --project integration --shard=${{ matrix.shard }}/4 --maxWorkers=4
+        timeout-minutes: 25
+
+  e2e:
+    # End-to-end suite (tests/e2e), story QA suite (tests/qa), and browser-agent Digital Twins E2E suite.
+    name: e2e
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    services:
+      postgres:
+        image: postgres:16@sha256:ca0bd484cb98bf4b24eb1010e73fb3fcbd6714d240fbc1a10eea5b7dbecb641d
+        env:
+          POSTGRES_USER: runner
+          POSTGRES_DB: postgres
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 54339:5432
+        options: >-
+          --health-cmd "pg_isready -U runner"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      REQUIRE_PG: "1"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: .nvmrc
+      - uses: ./.github/actions/setup-pnpm-cache
+      - name: Put the Postgres client tools on PATH
+        run: |
+          bin="$(find /usr/lib/postgresql -mindepth 2 -maxdepth 2 -type d -name bin | sort -V | tail -n 1)"
+          test -x "$bin/pg_ctl"
+          echo "$bin" >> "$GITHUB_PATH"
+      - name: Install
+        run: pnpm install --frozen-lockfile
+        timeout-minutes: 5
+      - name: Prepare pinned Eliza v4 checkout
+        run: pnpm eliza
+        timeout-minutes: 15
+      - name: Initialize integration Postgres
+        run: |
+          pg_isready -h localhost -p 54339
+          node --import tsx scripts/require-pg.ts
+          node --import tsx packages/db/dev-pg.ts up
+      - name: Generate design and connector CSS
+        run: pnpm run connector:css
+        timeout-minutes: 5
+      - name: Build the four brand sites for real-browser QA
+        run: pnpm run sites:build
+        timeout-minutes: 5
+      - name: Cache Playwright Chromium browser
+        id: playwright-cache
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-chromium-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml', 'packages/ui/package.json') }}
+          restore-keys: playwright-chromium-${{ runner.os }}-${{ runner.arch }}-
+      - name: Install Playwright Chromium (cache miss or OS deps)
+        run: |
+          pnpm --filter @thenetwork/ui exec playwright install-deps chromium
+          if [ "${{ steps.playwright-cache.outputs.cache-hit }}" != "true" ]; then
+            pnpm --filter @thenetwork/ui exec playwright install chromium
+          fi
+        timeout-minutes: 5
+      - name: E2E suite (tests/e2e)
+        run: |
+          if [ -n "${LIVE_TESTS:-}" ]; then echo "LIVE_TESTS must be unset in CI"; exit 1; fi
+          node --env-file-if-exists=.env node_modules/vitest/vitest.mjs run --project e2e --maxWorkers=4
+        timeout-minutes: 15
+      - name: Story QA suite (tests/qa)
+        run: |
+          if [ -n "${LIVE_TESTS:-}" ]; then echo "LIVE_TESTS must be unset in CI"; exit 1; fi
+          node --env-file-if-exists=.env node_modules/vitest/vitest.mjs run --project qa --maxWorkers=4
+        timeout-minutes: 10
       - name: Browser-agent Digital Twins E2E suite (test:browser-agents)
         env:
           REQUIRE_BROWSER_AGENTS: "1"
         run: |
           if [ -n "${LIVE_TESTS:-}" ]; then echo "LIVE_TESTS must be unset in CI"; exit 1; fi
           pnpm run test:browser-agents -- --maxWorkers=4
-        timeout-minutes: 5
+        timeout-minutes: 10
+
+  integration:
+    # Preserve the required check name across the sharded integration suite and E2E/QA suites.
+    name: integration
+    if: ${{ always() }}
+    needs: [integration-shard, e2e]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: All integration shards and E2E suites passed
+        env:
+          SHARDS: ${{ needs.integration-shard.result }}
+          E2E: ${{ needs.e2e.result }}
+        run: |
+          for gate in SHARDS E2E; do
+            if [ "${!gate}" != success ]; then
+              echo "Integration validation did not pass: $gate (${!gate:-missing})"
+              exit 1
+            fi
+          done
 
