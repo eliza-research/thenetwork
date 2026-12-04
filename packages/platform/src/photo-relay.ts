@@ -306,7 +306,7 @@ export class PhotoRelayService {
   }
 
   private async offerParties(o: PhotoOfferRow, tx?: SQL): Promise<boolean> {
-    return await this.partiesCurrent(o, tx) && (await this.currentPhotoIds(o, tx)).length === o.photoIds.length;
+    return await this.partiesCurrent(o, tx) && (await this.currentPhotoIds(o, tx)).length > 0;
   }
 
   private async offerAlive(o: PhotoOfferRow, tx: SQL): Promise<boolean> {
@@ -595,12 +595,14 @@ export class PhotoRelayService {
     if (answer === "no") return canAnswerNo(m) ? { outcome: "declined", offer: await this.move(tx, o, answerNo(m)) } : { outcome: "not_open" };
     if (!canAnswerYes(m, at)) return { outcome: "not_open" };
     if (!(await this.offerParties(o, tx))) return { outcome: "ended", offer: await this.move(tx, o, endOffer(m)) };
+    const current = new Set(await this.currentPhotoIds(o, tx));
     let made = 0;
     for (const i of o.photoIds.keys()) {
+      if (!current.has(o.photoIds[i]!)) continue;
       const prepared = await this.prepareItem(o, i, tx);
       if (prepared && await this.recordItem(prepared, tx)) made++;
     }
-    if (made !== o.photoIds.length) { await this.revokeItems(tx, o.id, null); return { outcome: "ended", offer: await this.move(tx, o, endOffer(m)) }; }
+    if (made !== current.size) { await this.revokeItems(tx, o.id, null); return { outcome: "ended", offer: await this.move(tx, o, endOffer(m)) }; }
     return { outcome: "taken", offer: await this.move(tx, o, answerYes(m, at)) };
   }
 

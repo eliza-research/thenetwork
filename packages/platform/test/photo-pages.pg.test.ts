@@ -423,6 +423,56 @@ describe.skipIf(!pgAvailable)("photo pages: one step each, from a link, for the 
     expect(await c.itemsOf(asked.offerId!)).toEqual([{ id: due!.itemId, state: "approved", attempts: 0, reviewer: "screen:simulated" }]);
   }, T);
 
+  test("deleting one photo of a two-photo offer drops only it from the list and the mine page in asking, checking and ready; deleting every photo leaves no list and a closed view", async () => {
+    const askedLine = [{ firstName: "Your match", state: "asked" }];
+    const checkingLine = [{ firstName: "Your match", state: "checking" }];
+    const readyLine = [{ firstName: "Your match", state: "ready" }];
+    const mineAccess = async (w: Awaited<ReturnType<typeof world>>) => {
+      const mine = await w.call("open", { token: w.token((await w.relay.mineLink(w.sender, "slop"))!) });
+      expect(mine).toMatchObject({ status: 200, body: { purpose: "mine" } });
+      return mine.body!.photos!.map(p => [p.n, p.access?.map(({ firstName, state }) => ({ firstName, state }))]);
+    };
+
+    const a = await world();
+    const asked = await a.ask([1, 2]);
+    expect(asked.phase).toBe("asking");
+    expect(await a.photos.remove(a.sender, "slop", a.ids[0]!)).toBe(true);
+    expect(await a.access()).toEqual([askedLine, []]);
+    expect(await mineAccess(a)).toEqual([[1, askedLine], [2, []]]);
+    await a.yes(asked.offerId!);
+    for (const d of await a.relay.screensDue("slop", asked.offerId)) await a.relay.screen(d.itemId);
+    expect(await a.settle(asked.offerId!)).toMatchObject({ phase: "ready", count: 1 });
+    expect(await a.access()).toEqual([readyLine, []]);
+    expect(await mineAccess(a)).toEqual([[1, readyLine], [2, []]]);
+
+    const c = await world();
+    c.screenAs(() => FLAGGED);
+    const checking = await c.ask([1, 2]);
+    await c.yes(checking.offerId!);
+    for (const d of await c.relay.screensDue("slop", checking.offerId)) expect(await c.relay.screen(d.itemId)).toBe("HoldForStaff");
+    expect(await c.settle(checking.offerId!)).toMatchObject({ phase: "reviewing" });
+    expect(await c.access()).toEqual([checkingLine, checkingLine, []]);
+    const items = await c.itemsOf(checking.offerId!);
+    expect(await c.photos.remove(c.sender, "slop", c.ids[0]!)).toBe(true);
+    expect(await c.access()).toEqual([checkingLine, []]);
+    expect(await mineAccess(c)).toEqual([[1, checkingLine], [2, []]]);
+    expect(await c.relay.review(items[1]!.id, { id: "staff_safety", roles: ["safety"] }, "safe")).toBe(true);
+    expect(await c.settle(checking.offerId!)).toMatchObject({ phase: "ready", count: 1 });
+    expect(await c.access()).toEqual([readyLine, []]);
+
+    const r = await world();
+    const ready = await r.ready([1, 2]);
+    expect(await r.photos.remove(r.sender, "slop", r.ids[0]!)).toBe(true);
+    expect(await r.access()).toEqual([readyLine, []]);
+    expect(await mineAccess(r)).toEqual([[1, readyLine], [2, []]]);
+    expect(await r.photos.remove(r.sender, "slop", r.ids[1]!)).toBe(true);
+    expect(await r.access()).toEqual([[]]);
+    expect(await r.call("open", { token: r.token(ready.link) })).toMatchObject({ status: 410, body: { error: "link_expired" } });
+    expect(await r.photos.remove(r.sender, "slop", r.ids[2]!)).toBe(true);
+    expect(await r.relay.holdings(r.sender, "slop")).toEqual([]);
+    expect(await mineAccess(r)).toEqual([]);
+  }, T);
+
   test("the photo list shows numbers, names, days and who has each, never ids or links; names are checked for format and are unique", async () => {
     const w = await world();
     await w.ready([1]);
