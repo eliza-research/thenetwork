@@ -275,7 +275,7 @@ function readGender(t: string, asked?: OnboardField): GenderReading {
   for (let i = 0; i < ss.length; i++) {
     const s = ss[i]!;
     if (THIRD_PARTY.test(s.text)) continue;
-    const framed = NON_STATEMENT.test(s.text) || t[s.start + s.text.length] === "?" || (i > 0 && /\b(?:just kidding|kidding|joking|jk)\b/.test(ss[i - 1]!.text));
+    const framed = NON_STATEMENT.test(s.text) || t[s.start + s.text.length] === "?" || (i > 0 && /\b(?:just kidding|kidding|joking|jk)\b/.test(ss[i - 1]!.text)) || (i + 1 < ss.length && /\b(?:just kidding|kidding|joking|jk)\b/.test(ss[i + 1]!.text));
     for (const rx of framed ? rules : [...rules, ...STATEMENT_RULES]) for (const m of all(rx, s.text)) {
       const lead = m[0].length - m[0].trimStart().length;
       if (/\bnot\s*$/.test(s.text.slice(0, m.index + lead)) || /\b(?:i'?m|im|i am) not\b/.test(m[0])) continue;
