@@ -152,6 +152,8 @@ test("plain positive feedback wording reads as positive", () => {
     "she was wonderful",
     "it was lovely",
     "we had a lovely time",
+    "we had a wonderful evening",
+    "we had a lovely evening",
   ]) {
     expect(feedbackOf(reply).sentiment, reply).toBe("positive");
   }
@@ -163,6 +165,7 @@ test("plain positive feedback wording reads as positive", () => {
     "we didn't have fun",
     "we didn't get along well",
     "we didn't have a lovely time",
+    "we didn't have a lovely evening",
   ]) {
     expect(feedbackOf(reply).sentiment, reply).toBe("negative");
   }
