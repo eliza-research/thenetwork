@@ -18,6 +18,13 @@ function rawStrikes(evidence: ReliabilityEvidence) {
     + (evidence.lateCancels24h ?? 0) * lateCancel24hStrikes + (evidence.rescheduleChurn ?? 0) * rescheduleChurnStrikes;
 }
 
+function priorNoShowStrikes(evidence: ReliabilityEvidence): number {
+  const other = (evidence.lateCancels4h ?? 0) * lateCancel4hStrikes
+    + (evidence.lateCancels24h ?? 0) * lateCancel24hStrikes
+    + (evidence.rescheduleChurn ?? 0) * rescheduleChurnStrikes;
+  return rawStrikes(evidence) - other;
+}
+
 export function reliabilityEvidenceMoreRestrictive(a: ReliabilityEvidence, b: ReliabilityEvidence): boolean {
   const aEffective = reliabilityEffectiveStrikes(rawStrikes(a), a.completedSinceLastNoShow);
   const bEffective = reliabilityEffectiveStrikes(rawStrikes(b), b.completedSinceLastNoShow);
@@ -29,7 +36,7 @@ export function recordReliabilityChange(before: ReliabilityEvidence, kind: Relia
   switch (kind) {
     case "provisional_no_show":
     case "confirmed_no_show":
-      return { ...before, strikes: strikes + (strikes > 0 ? repeatNoShowStrikes : firstNoShowStrikes),
+      return { ...before, strikes: strikes + (priorNoShowStrikes(before) >= firstNoShowStrikes ? repeatNoShowStrikes : firstNoShowStrikes),
         completedSinceLastNoShow: 0, provisionalNoShow: kind === "provisional_no_show" || !!before.provisionalNoShow };
     case "clean_attendance": {
       const clean = before.completedSinceLastNoShow + 1;
