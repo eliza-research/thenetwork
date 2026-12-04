@@ -940,10 +940,12 @@ const TYPE_OBJECT_END = /\b(?:but(?!\s+(?:i\s+)?also\b)|except|other than|over|t
 // "before", "over", "above" and "ahead of" also open time and place
 // phrases ("before bed", "over the summer", "above the bar", "ahead of
 // time"), so they end the object only when a compared trait follows
-// ("before adventurous ones", "over the adventurous ones").
+// ("before adventurous ones", "over the adventurous ones") or when the
+// compared group follows ("over guys who are adventurous").
 const TYPE_COMPARED_TRAIT = new RegExp(
   `^\\s*(?:(?:a|an|the)\\s+)?(?:more\\s+|less\\s+)?(?:${TASTE_LEX.map((rx) => rx.source).join("|")})`,
 );
+const TYPE_COMPARED_GROUP = /^\s*(?:(?:a|an|the)\s+)?(?:guys?|girls?|men|women|person|people|types?|ones?)\b/i;
 const TYPE_OBJECT_END_PREP = /^(?:before|over|above|ahead of)$/i;
 
 function typeObjectEnd(text: string, from: number): number {
@@ -951,7 +953,8 @@ function typeObjectEnd(text: string, from: number): number {
   let m: RegExpExecArray | null;
   while ((m = TYPE_OBJECT_END.exec(text)) !== null) {
     if (m.index > from) {
-      if (TYPE_OBJECT_END_PREP.test(m[0]) && !TYPE_COMPARED_TRAIT.test(text.slice(m.index + m[0].length))) continue;
+      const after = text.slice(m.index + m[0].length);
+      if (TYPE_OBJECT_END_PREP.test(m[0]) && !TYPE_COMPARED_TRAIT.test(after) && !TYPE_COMPARED_GROUP.test(after)) continue;
       return m.index;
     }
   }

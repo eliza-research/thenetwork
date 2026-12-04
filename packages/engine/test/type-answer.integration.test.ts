@@ -210,6 +210,24 @@ describe("dating type answer", () => {
     }
   });
 
+  it("does not count a trait in the compared group after a person noun", () => {
+    // Herme's re-review at 13121e8d: the trait-follows guard lets a
+    // rejected trait through when a person noun comes first ("over guys
+    // who are adventurous"), so the compared group's trait is stored.
+    for (const [text, wants] of [
+      ["I go for artsy guys over guys who are adventurous.", [0, 0, 1, 0, 0]],
+      ["I go for artsy guys over the guys who are adventurous.", [0, 0, 1, 0, 0]],
+      ["I go for artsy guys over ones who are adventurous.", [0, 0, 1, 0, 0]],
+      ["I go for artsy guys before guys who are adventurous.", [0, 0, 1, 0, 0]],
+      ["I go for artsy guys above guys who are adventurous.", [0, 0, 1, 0, 0]],
+      ["I go for artsy guys ahead of guys who are adventurous.", [0, 0, 1, 0, 0]],
+    ] as const) {
+      const p = extractSlopProfile([text]);
+      expect(p.typeWants?.value, text).toEqual(wants);
+      expect(p.typeSelf, text).toBeUndefined();
+    }
+  });
+
   it("keeps a trait after but also", () => {
     for (const [text, wants] of [
       ["Looking for someone who's driven but also cozy.", [0, 0, 0, 1, 1]],
