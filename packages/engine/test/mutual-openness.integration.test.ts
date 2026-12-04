@@ -108,6 +108,10 @@ describe("Date onboarding never infers who a member seeks", () => {
     expect(orientTag("I'm gay-friendly")).toBeUndefined();
     expect(orientTag("my friend is gay")).toBeUndefined();
     expect(orientTag("I'm not gay")).toBeUndefined();
+    expect(orientTag("I'm an ace pilot")).toBeUndefined();
+    expect(orientTag("I'm an ace student")).toBeUndefined();
+    expect(orientTag("I'm an ace at chess")).toBeUndefined();
+    expect(orientTag("I'm openly an ace pilot")).toBeUndefined();
   });
 });
 
