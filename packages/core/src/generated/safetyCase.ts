@@ -677,7 +677,8 @@ export function parseEvent(x: unknown): Event | undefined {
 //@ skip
 export function parseState(x: unknown): SafetyCase | undefined {
   try {
-    const parsed: SafetyCase | undefined = ((v0: unknown): SafetyCase | undefined => { if (typeof v0 !== "object" || v0 === null || Array.isArray(v0)) return undefined; const o0 = v0 as Record<string, unknown>; if (Object.keys(o0).length !== 1) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "NoCase" || f0_r0 === "CaseOpen" || f0_r0 === "CaseHeld" || f0_r0 === "CaseLifted" || f0_r0 === "CaseClosed") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; return { phase: f0_v0 }; })(x);
+    const parse_SafetyCase = (v: unknown): SafetyCase | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Object.keys(o0).length !== 1) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "NoCase" || f0_r0 === "CaseOpen" || f0_r0 === "CaseHeld" || f0_r0 === "CaseLifted" || f0_r0 === "CaseClosed") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; return { phase: f0_v0 }; };
+    const parsed: SafetyCase | undefined = parse_SafetyCase(x);
     return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {
     return undefined;

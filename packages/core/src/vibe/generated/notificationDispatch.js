@@ -267,10 +267,11 @@ export function parseEvent(x) {
 //@ skip
 export function parseState(x) {
     try {
-        const parsed = ((v0) => { if (typeof v0 !== "object" || v0 === null || Array.isArray(v0))
-            return undefined; const o0 = v0; if (Object.keys(o0).length !== 1)
+        const parse_DigestFlow = (v) => { if (typeof v !== "object" || v === null || Array.isArray(v))
+            return undefined; const o0 = v; if (Object.keys(o0).length !== 1)
             return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "DigestStarting" || f0_r0 === "ReusingDigest" || f0_r0 === "RebuildingDigest" || f0_r0 === "EnqueueingDigest" || f0_r0 === "DigestQueued" || f0_r0 === "DigestCancelled" || f0_r0 === "ReadingQueuedItems" || f0_r0 === "QueuedDigestNeeded" || f0_r0 === "QueuedDigestObsolete") ? f0_r0 : undefined; if (f0_v0 === undefined)
-            return undefined; return { phase: f0_v0 }; })(x);
+            return undefined; return { phase: f0_v0 }; };
+        const parsed = parse_DigestFlow(x);
         return parsed !== undefined && inv(parsed) ? parsed : undefined;
     }
     catch {

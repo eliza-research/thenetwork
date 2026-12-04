@@ -286,7 +286,8 @@ export function parseEvent(x: unknown): Event | undefined {
 //@ skip
 export function parseState(x: unknown): PromptRun | undefined {
   try {
-    const parsed: PromptRun | undefined = ((v0: unknown): PromptRun | undefined => { if (typeof v0 !== "object" || v0 === null || Array.isArray(v0)) return undefined; const o0 = v0 as Record<string, unknown>; if (Object.keys(o0).length !== 2) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "AwaitingProfile" || f0_r0 === "Withheld" || f0_r0 === "ReadbackOffered" || f0_r0 === "QuestionSearch" || f0_r0 === "ReadbackReady" || f0_r0 === "QuestionReady" || f0_r0 === "NoQuestion") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "reason") ? o0["reason"] : undefined; const f0_v1 = typeof f0_r1 === "string" ? f0_r1 : undefined; if (f0_v1 === undefined) return undefined; return { phase: f0_v0, reason: f0_v1 }; })(x);
+    const parse_PromptRun = (v: unknown): PromptRun | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Object.keys(o0).length !== 2) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "AwaitingProfile" || f0_r0 === "Withheld" || f0_r0 === "ReadbackOffered" || f0_r0 === "QuestionSearch" || f0_r0 === "ReadbackReady" || f0_r0 === "QuestionReady" || f0_r0 === "NoQuestion") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "reason") ? o0["reason"] : undefined; const f0_v1 = typeof f0_r1 === "string" ? f0_r1 : undefined; if (f0_v1 === undefined) return undefined; return { phase: f0_v0, reason: f0_v1 }; };
+    const parsed: PromptRun | undefined = parse_PromptRun(x);
     return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {
     return undefined;

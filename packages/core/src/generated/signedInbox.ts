@@ -319,7 +319,8 @@ export function parseEvent(x: unknown): Event | undefined {
 //@ skip
 export function parseState(x: unknown): SignedInbox | undefined {
   try {
-    const parsed: SignedInbox | undefined = ((v0: unknown): SignedInbox | undefined => { if (typeof v0 !== "object" || v0 === null || Array.isArray(v0)) return undefined; const o0 = v0 as Record<string, unknown>; if (Object.keys(o0).length !== 1) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "Claiming" || f0_r0 === "CheckingPrior" || f0_r0 === "RunningTurn" || f0_r0 === "CheckingRescue" || f0_r0 === "PreservingCompliance" || f0_r0 === "ReleasingClaim" || f0_r0 === "Finished" || f0_r0 === "Replayed" || f0_r0 === "Busy" || f0_r0 === "Conflict" || f0_r0 === "Unresolved" || f0_r0 === "RetryCompliance") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; return { phase: f0_v0 }; })(x);
+    const parse_SignedInbox = (v: unknown): SignedInbox | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Object.keys(o0).length !== 1) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "Claiming" || f0_r0 === "CheckingPrior" || f0_r0 === "RunningTurn" || f0_r0 === "CheckingRescue" || f0_r0 === "PreservingCompliance" || f0_r0 === "ReleasingClaim" || f0_r0 === "Finished" || f0_r0 === "Replayed" || f0_r0 === "Busy" || f0_r0 === "Conflict" || f0_r0 === "Unresolved" || f0_r0 === "RetryCompliance") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; return { phase: f0_v0 }; };
+    const parsed: SignedInbox | undefined = parse_SignedInbox(x);
     return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {
     return undefined;

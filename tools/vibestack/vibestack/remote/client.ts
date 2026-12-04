@@ -287,10 +287,29 @@ async function historyRefusal(box: Box, worktree: Worktree, sha: string): Promis
   const theirs = (await git(worktree.path, ["ls-remote", repoUrl(box.ssh, worktree.repoKey)], { env: gitEnv(box) })).toString().split("\n").flatMap((line) => line.split("\t")[0] || []);
   const bytes = await uploadBytes(worktree, sha, theirs);
   if (!refusesUpload(bytes, process.env)) return null;
+  const mb = (n: number) => `${(n / 1024 ** 2).toFixed(0)} MB`;
+  // The snapshot's own files (untracked ones above all) count too: say which part is which, since the remedies differ.
+  const history = await uploadBytes(worktree, `${sha}^`, theirs).catch(() => bytes);
+  const files = bytes - history;
   const origin = originOf(worktree);
-  return `not uploading ${(bytes / 1024 ** 2).toFixed(0)} MB of this repository's history that the box lacks, and nothing has run. ` +
-    `${origin ? `The box fetches it from ${origin} itself when it can: \`gh auth login\` on this machine gives it a token for GitHub.` : "This repository has no origin the box could fetch it from."} ` +
-    "VSR_UPLOAD_HISTORY=1 before the command uploads it over this link instead.";
+  const why = [
+    files > HISTORY_BYTES / 2 ? `${mb(files)} of this worktree's untracked files${(await largestUntracked(worktree, sha)).map((dir) => `, most under ${dir}/`).join("")}: ignore build outputs in .gitignore` : null,
+    history > HISTORY_BYTES / 2 ? `${mb(history)} of history the box lacks${origin ? `, which the box fetches from ${origin} itself when it can (\`gh auth login\` on this machine gives it a token for GitHub)` : ", and this repository has no origin the box could fetch it from"}` : null,
+  ].filter(Boolean).join("; ");
+  return `not uploading ${mb(bytes)} to the box, and nothing has run: ${why}. VSR_UPLOAD_HISTORY=1 before the command uploads it over this link instead.`;
+}
+
+/** The top-level directory holding most of what the snapshot `sha` adds to its parent, by bytes; none when it is spread out. */
+async function largestUntracked(worktree: Worktree, sha: string): Promise<string[]> {
+  const added = (await git(worktree.path, ["diff-tree", "-r", "-z", "--no-renames", "--diff-filter=A", `${sha}^`, sha])).toString().split("\0");
+  const entries: { blob: string; dir: string }[] = [];
+  for (let i = 0; i + 1 < added.length; i += 2) entries.push({ blob: added[i]!.split(" ")[3]!, dir: added[i + 1]!.split("/")[0]! });
+  if (!entries.length) return [];
+  const sizes = (await git(worktree.path, ["cat-file", "--batch-check=%(objectsize)"], { input: entries.map((e) => e.blob).join("\n") + "\n" })).toString().split("\n");
+  const byDir = new Map<string, number>();
+  entries.forEach((e, i) => byDir.set(e.dir, (byDir.get(e.dir) ?? 0) + Number(sizes[i] ?? 0)));
+  const [dir, size] = [...byDir].sort((a, b) => b[1] - a[1])[0]!;
+  return size * 2 > [...byDir.values()].reduce((sum, n) => sum + n, 0) ? [dir] : [];
 }
 
 /** Contents this machine last received from a box, per path: a file still holding one was not edited here. */
@@ -861,21 +880,26 @@ export async function acquireBox(worktree: Worktree): Promise<{ box: Box; provid
 const exists = (root: string, file: string) => fs.existsSync(path.join(root, file));
 const readText = (file: string) => { try { return fs.readFileSync(file, "utf8"); } catch { return ""; } };
 
-/** Provisioning for a project that names none: Dafny for vibestack's proofs, Chromium when it uses Playwright. */
 /**
  * Downloads Quint's Rust evaluator from its release, as CI does: Quint's own
  * downloader asks GitHub's API, which limits the addresses boxes share.
  */
 const QUINT_EVALUATOR = `v=$(node -p "require('@informalsystems/quint/dist/src/rust/binaryManager.js').QUINT_EVALUATOR_VERSION" 2>/dev/null) || exit 0; d="$HOME/.quint/rust-evaluator-$v"; [ -x "$d/quint_evaluator" ] || { mkdir -p "$d" && curl -fsSL --retry 3 --retry-all-errors "https://github.com/quint-co/quint/releases/download/evaluator/$v/quint_evaluator-$(uname -m)-unknown-linux-gnu.tar.gz" | tar -xz -C "$d"; }`;
 
+/**
+ * Provisioning for a project that names none. A project on vibestack, and vibestack's own checkout, run
+ * `doctor --install`, which installs every tool `pnpm check` runs through vibestack's own Playwright and Quint.
+ * Any other project gets Playwright's Chromium when its root declares Playwright, whose bin only a root
+ * dependency links, and Quint's evaluator where its lockfile has Quint.
+ */
 export function defaultProvision(root: string): string[] {
   const manifest = JSON.parse(readText(path.join(root, "package.json")) || "{}") as Record<string, Record<string, string> | undefined>;
-  const usesVibestack = ["dependencies", "devDependencies"].some((field) => manifest[field]?.vibestack !== undefined);
-  const lock = readText(path.join(root, "pnpm-lock.yaml"));
+  const declares = (name: string) => ["dependencies", "devDependencies"].some((field) => manifest[field]?.[name] !== undefined);
+  if (exists(root, "packages/vibestack/src/spec.ts")) return ["node packages/vibestack/src/spec.ts doctor --install"];
+  if (declares("vibestack")) return ["pnpm exec vibestack doctor --install"];
   return [
-    ...(exists(root, "vibestack/spec.ts") ? ["node vibestack/spec.ts doctor --install-dafny"] : usesVibestack ? ["pnpm exec vibestack doctor --install-dafny"] : []),
-    ...(lock.includes("playwright") ? ["pnpm exec playwright install --with-deps chromium"] : []),
-    ...(lock.includes("@informalsystems/quint") ? [QUINT_EVALUATOR] : []),
+    ...(declares("playwright") || declares("@playwright/test") ? ["pnpm exec playwright install --with-deps chromium"] : []),
+    ...(readText(path.join(root, "pnpm-lock.yaml")).includes("@informalsystems/quint") ? [QUINT_EVALUATOR] : []),
   ];
 }
 
