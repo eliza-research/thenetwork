@@ -935,7 +935,7 @@ const TYPE_SELF_CUE = /\b(?:friends (?:would )?(?:describe me|say i'?m|say i am|
 const QUOTED_SPAN = /"[^"]*"|(?<![a-z0-9])'[^']*'(?![a-z0-9])/g;
 const REPORTED_SPEECH = /\b(?:she|he|they|my (?:friend|sister|brother|roommate|mom|mum|dad|ex|coworker|cousin|bff))\s+(?:said|says|told)\b/;
 
-const TYPE_OBJECT_END = /\b(?:but(?!\s+(?:i\s+)?also\b)|except|other than|over|though|i'?m|i am|rather than|instead of|as opposed to|versus|vs|compared to|more (?:often |so )?than(?!\s+(?:anything|a\s+little|little|just)\b)|sooner than)\b/gi;
+const TYPE_OBJECT_END = /\b(?:but(?!\s+(?:i\s+)?also\b)|except|other than|over|though|i'?m|i am|rather than|instead of|as opposed to|versus|vs|compared to|in contrast to|ahead of|compared with|as against|unlike|more (?:often |so )?than(?!\s+(?:anything|a\s+little|little|just|ever|slightly|merely)\b)|sooner than)\b/gi;
 
 function typeObjectEnd(text: string, from: number): number {
   TYPE_OBJECT_END.lastIndex = from;

@@ -152,6 +152,25 @@ describe("dating type answer", () => {
     }
   });
 
+  it("does not count a trait after further comparison forms, and keeps 'more than' intensifiers", () => {
+    for (const [text, wants] of [
+      ["I want artsy guys in contrast to adventurous ones.", [0, 0, 1, 0, 0]],
+      ["I go for artsy types ahead of adventurous ones.", [0, 0, 1, 0, 0]],
+      ["My type is, more than ever, adventurous.", [1, 0, 0, 0, 0]],
+      ["Looking for someone who's more than slightly adventurous.", [1, 0, 0, 0, 0]],
+      ["My type is someone more than merely ambitious.", [0, 0, 0, 1, 0]],
+      ["I want artsy guys compared with adventurous ones.", [0, 0, 1, 0, 0]],
+      ["I go for artsy types as against adventurous ones.", [0, 0, 1, 0, 0]],
+      ["I want artsy guys unlike adventurous ones.", [0, 0, 1, 0, 0]],
+      ["I want adventurous people ahead of time.", [1, 0, 0, 0, 0]],
+      ["Unlike adventurous ones, I go for artsy types.", [0, 0, 1, 0, 0]],
+    ] as const) {
+      const p = extractSlopProfile([text]);
+      expect(p.typeWants?.value, text).toEqual(wants);
+      expect(p.typeSelf, text).toBeUndefined();
+    }
+  });
+
   it("keeps a trait after but also", () => {
     for (const [text, wants] of [
       ["Looking for someone who's driven but also cozy.", [0, 0, 0, 1, 1]],
