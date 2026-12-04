@@ -2,19 +2,40 @@
 // source branch. See spec/models/README.md for the Markdown source and command options.
 import { spawnProcess } from "../packages/core/src/runtime/process.ts";
 import { serve } from "../tools/vibestack/vibestack/run.ts";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync, existsSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync, existsSync } from "node:fs";
 import { availableParallelism, cpus, tmpdir } from "node:os";
 import { basename, join } from "node:path";
 
 const ROOT = join(import.meta.dirname, "..");
 export const MODEL_DIR = "spec/models";
 const OUTPUT_DIR = "runs/quint-models";
+const DEFAULT_CACHE_DIR = join(ROOT, ".cache/quint-models");
 const QUINT = join(ROOT, "tools/vibestack/node_modules/.bin/quint");
+const QUINT_PKG = join(ROOT, "tools/vibestack/node_modules/@informalsystems/quint/package.json");
 const SIMULATOR = join(ROOT, "tools/vibestack/vibestack/simulator.ts");
 const SIMULATOR_OWNER = {};
 const SEED = "0x5eed";
-// Match the pinned Quint CLI's Rust default, independently of the runner's --jobs setting.
-const RUST_THREADS = String(cpus().length);
+
+function rustThreadsFor(jobs: number): string {
+  return String(Math.max(1, Math.floor(cpus().length / Math.max(1, jobs))));
+}
+
+function quintVersionKey(): string {
+  try {
+    const pkg = JSON.parse(readFileSync(QUINT_PKG, "utf8")) as { version?: string };
+    return pkg.version ?? "unknown";
+  } catch {
+    return "unknown";
+  }
+}
+
+function modelCacheKey(text: string, verify: boolean, typecheckOnly: boolean, safetyCap: number): string {
+  return createHash("sha256")
+    .update(JSON.stringify({ v: 1, quint: quintVersionKey(), seed: SEED, verify, typecheckOnly, safetyCap: Number.isFinite(safetyCap) ? safetyCap : "inf", text }))
+    .digest("hex")
+    .slice(0, 24);
+}
 
 export function modelName(file: string): string | undefined {
   return /^[a-z][a-z0-9_]*\.md$/.test(file) ? basename(file, ".md") : undefined;
@@ -106,13 +127,13 @@ async function compileModel(file: string, scratch: string): Promise<boolean> {
   }
 }
 
-async function compiledSimulation(file: string, sim: Simulation, scratch: string): Promise<"safe" | "violation" | undefined> {
+async function compiledSimulation(file: string, sim: Simulation, scratch: string, rustThreads: string): Promise<"safe" | "violation" | undefined> {
   const trace = join(scratch, `${sim.invariant}.itf.json`);
   try {
     const r = await serve(SIMULATOR_OWNER, SIMULATOR, [], undefined, {
       cwd: scratch,
       args: ["run", ...simulationArgs(join(ROOT, file), sim),
-        "--step", "step", "--n-traces", "1", "--n-threads", RUST_THREADS, "--out-itf", trace],
+        "--step", "step", "--n-traces", "1", "--n-threads", rustThreads, "--out-itf", trace],
     });
     if (r.stopped || !statSync(trace).size) return;
     if (r.status === 0) return "safe";
@@ -170,13 +191,26 @@ function stepsFor(file: string, text: string, verify: boolean, safetyCap: number
   return { steps, problems };
 }
 
-async function checkModel(file: string, verify: boolean, typecheckOnly: boolean, safetyCap: number, run: ReturnType<typeof pool>, streamProgress: boolean): Promise<string[]> {
+async function checkModel(file: string, verify: boolean, typecheckOnly: boolean, safetyCap: number, run: ReturnType<typeof pool>, streamProgress: boolean, rustThreads: string, cacheDir?: string): Promise<string[]> {
   const text = readFileSync(join(ROOT, file), "utf8");
+  const cacheKey = cacheDir ? modelCacheKey(text, verify, typecheckOnly, safetyCap) : undefined;
+  const cacheFile = cacheDir && cacheKey ? join(cacheDir, `${basename(file, ".qnt")}-${cacheKey}.json`) : undefined;
+  if (cacheFile && existsSync(cacheFile)) {
+    try {
+      const cached = JSON.parse(readFileSync(cacheFile, "utf8")) as { ok?: boolean; key?: string; lines?: string[] };
+      if (cached.ok === true && cached.key === cacheKey && Array.isArray(cached.lines)) {
+        console.log(`ok   ${file} (cached ${cacheKey})`);
+        return [];
+      }
+    } catch {
+      // Ignore corrupt cache entries and recompute cleanly.
+    }
+  }
   const lines: string[] = [];
   const failures: string[] = [];
   const report = (line: string) => {
+    lines.push(line);
     if (streamProgress) console.log(line);
-    else lines.push(line);
   };
   const progress = (phase: "start" | "fallback", name: string) => {
     if (streamProgress) console.log(`${phase} ${file} ${name}`);
@@ -205,7 +239,7 @@ async function checkModel(file: string, verify: boolean, typecheckOnly: boolean,
       const exec = (step: Step) => run(async () => {
         const t0 = performance.now();
         progress("start", `${step.name} (${compiled && step.simulation ? "compiled evaluator" : "Quint CLI"})`);
-        const simulated = compiled && step.simulation ? await compiledSimulation(file, step.simulation, compiled) : undefined;
+        const simulated = compiled && step.simulation ? await compiledSimulation(file, step.simulation, compiled, rustThreads) : undefined;
         if (simulated === (step.expectViolation ? "violation" : "safe")) {
           record(step.name, true, "", performance.now() - t0);
           return;
@@ -231,12 +265,21 @@ async function checkModel(file: string, verify: boolean, typecheckOnly: boolean,
     if (scratch) rmSync(scratch, { recursive: true, force: true });
   }
   if (!streamProgress) console.log(lines.join("\n"));
+  if (!failures.length && cacheDir && cacheFile && cacheKey) {
+    mkdirSync(cacheDir, { recursive: true });
+    const tmp = `${cacheFile}.${process.pid}.tmp`;
+    writeFileSync(tmp, JSON.stringify({ ok: true, key: cacheKey, lines }) + "\n");
+    renameSync(tmp, cacheFile);
+  }
   return failures;
 }
 
 if (import.meta.main) {
   const argv = process.argv.slice(2);
   const verify = argv.includes("--verify");
+  const useCache = argv.includes("--cache") || Boolean(process.env.QUINT_CACHE_DIR);
+  const cacheDirAt = argv.indexOf("--cache-dir");
+  const cacheDir = cacheDirAt >= 0 ? argv[cacheDirAt + 1] : useCache ? (process.env.QUINT_CACHE_DIR || DEFAULT_CACHE_DIR) : undefined;
   const jobsAt = argv.indexOf("--jobs");
   const jobs = jobsAt >= 0 ? Number(argv[jobsAt + 1]) : availableParallelism();
   if (!Number.isInteger(jobs) || jobs < 1) {
@@ -249,7 +292,7 @@ if (import.meta.main) {
     console.error("--safety-samples takes a whole number of 1 or more");
     process.exit(1);
   }
-  const named = argv.filter((a, i) => !a.startsWith("--") && argv[i - 1] !== "--jobs" && argv[i - 1] !== "--safety-samples");
+  const named = argv.filter((a, i) => !a.startsWith("--") && argv[i - 1] !== "--jobs" && argv[i - 1] !== "--safety-samples" && argv[i - 1] !== "--cache-dir");
   const names = named.length ? [...new Set(named.map((a) => basename(a).replace(/\.(qnt|md)$/, "")))] : modelNames();
   if (!names.length) {
     console.error(`No Quint models in ${MODEL_DIR}/`);
@@ -268,9 +311,10 @@ if (import.meta.main) {
   const typecheckOnly = argv.includes("--typecheck-only");
   const t0 = performance.now();
   const run = pool(jobs);
+  const rustThreads = rustThreadsFor(jobs);
   const streamProgress = files.length === 1;
-  const failures = (await Promise.all(files.map((f) => checkModel(f, verify, typecheckOnly, safetyCap, run, streamProgress)))).flat();
-  console.log(`\n${files.length} models, ${failures.length} failures, ${jobs} jobs, ${((performance.now() - t0) / 1000).toFixed(0)}s`);
+  const failures = (await Promise.all(files.map((f) => checkModel(f, verify, typecheckOnly, safetyCap, run, streamProgress, rustThreads, cacheDir)))).flat();
+  console.log(`\n${files.length} models, ${failures.length} failures, ${jobs} jobs (${rustThreads} rust threads/job), ${((performance.now() - t0) / 1000).toFixed(0)}s`);
   for (const f of failures) console.log(`  ${f}`);
   process.exitCode = failures.length ? 1 : 0;
 }

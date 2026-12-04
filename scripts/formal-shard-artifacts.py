@@ -19,15 +19,18 @@ def info(file):
         return {"bytes": file.stat().st_size, "sha256": hashlib.file_digest(contents, "sha256").hexdigest()}
 
 
-def identity():
+def identity(shard_index=2, shard_count=2):
     source = os.environ["GITHUB_SHA"]
     if subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip() != source:
         raise ValueError("This checkout does not match the workflow source")
-    assignment = subprocess.check_output(["node", "scripts/precompute-formal-shard.ts", "2", "2", "--list"], text=True)
+    assignment = subprocess.check_output(
+        ["node", "scripts/precompute-formal-shard.ts", str(shard_index), str(shard_count), "--list"],
+        text=True,
+    )
     return {"source": source, "run": os.environ["GITHUB_RUN_ID"], "attempt": os.environ["GITHUB_RUN_ATTEMPT"], "assignment": json.loads(assignment)}
 
 
-def stage(destination, before):
+def stage(destination, before, shard_index=2, shard_count=2):
     baseline = set(before.read_text().splitlines()) if before else set()
     raw = destination / "raw"
     raw.mkdir(parents=True)
@@ -40,17 +43,17 @@ def stage(destination, before):
         raise ValueError("Generation produced no usable formal receipts")
     if not actions:
         raw.rmdir()
-    (destination / "manifest.json").write_text(json.dumps({**identity(), "actions": actions}, indent=2) + "\n")
+    (destination / "manifest.json").write_text(json.dumps({**identity(shard_index, shard_count), "actions": actions}, indent=2) + "\n")
     print(f"Published {len(actions)} formal receipts ({sum(meta['bytes'] for meta in actions.values())} bytes)")
 
 
-def restore(source):
+def restore(source, shard_index=2, shard_count=2):
     manifest_path = source / "manifest.json"
     raw = source / "raw"
     if manifest_path.is_symlink() or not manifest_path.is_file() or raw.is_symlink():
         raise ValueError("Unexpected formal shard bundle")
     manifest = json.loads(manifest_path.read_text())
-    if any(manifest.get(key) != value for key, value in identity().items()):
+    if any(manifest.get(key) != value for key, value in identity(shard_index, shard_count).items()):
         raise ValueError("Formal shard source, run, attempt or model assignment differs")
     actions = manifest["actions"]
     expected_files = {"manifest.json", "raw"} if actions else {"manifest.json"}
@@ -73,12 +76,20 @@ def restore(source):
         pending = CACHE / f"{name}.incoming"
         shutil.copyfile(raw / name, pending)
         pending.replace(CACHE / name)
-    print(f"Verified {len(actions)} current-attempt generation receipts and imported {len(missing)} new ones")
+    print(f"Verified {len(actions)} current-attempt shard {shard_index}/{shard_count} receipts and imported {len(missing)} new ones")
 
 
-if sys.argv[1] == "stage":
-    stage(Path(sys.argv[2]), Path(sys.argv[3]) if len(sys.argv) > 3 else None)
-elif sys.argv[1] == "restore":
-    restore(Path(sys.argv[2]))
+args = sys.argv[1:]
+shard_index, shard_count = 2, 2
+if "--shard" in args:
+    idx = args.index("--shard")
+    shard_index = int(args[idx + 1])
+    shard_count = int(args[idx + 2])
+    del args[idx : idx + 3]
+
+if args[0] == "stage":
+    stage(Path(args[1]), Path(args[2]) if len(args) > 2 else None, shard_index, shard_count)
+elif args[0] == "restore":
+    restore(Path(args[1]), shard_index, shard_count)
 else:
     raise ValueError("Expected stage or restore")
