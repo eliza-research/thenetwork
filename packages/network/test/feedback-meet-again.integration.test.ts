@@ -142,6 +142,32 @@ test("contracted declines of meeting again read as no and contracted yes answers
   ]) expect(feedbackOf(reply).again, reply).toBe(true);
 });
 
+test("plain positive feedback wording reads as positive", () => {
+  for (const reply of [
+    "it went really well",
+    "we had fun",
+    "it was fun",
+    "I enjoyed it",
+    "we got along really well",
+    "she was wonderful",
+    "it was lovely",
+    "we had a lovely time",
+  ]) {
+    expect(feedbackOf(reply).sentiment, reply).toBe("positive");
+  }
+  for (const reply of [
+    "it was not fun",
+    "I did not enjoy it",
+    "she was not wonderful",
+    "it wasn't lovely",
+    "we didn't have fun",
+    "we didn't get along well",
+    "we didn't have a lovely time",
+  ]) {
+    expect(feedbackOf(reply).sentiment, reply).toBe("negative");
+  }
+});
+
 test("negated bare negatives do not read as negative feedback", () => {
   for (const reply of [
     "It wasn't awkward at all. I would meet again.",
