@@ -165,11 +165,11 @@ export function exchangeStanding(_w: World, _entity: MatchEntity): EntityStandin
   return { standing: standingMiddle, uncertainty: 0 };
 }
 
-function priceCompatible(offer: ExchangeItem, seek: ExchangeItem): boolean {
+export function exchangePriceCompatible(offer: ExchangeItem, seek: ExchangeItem): boolean {
   if (offer.mode === "free" || seek.mode === "free") return (offer.priceCents ?? 0) === 0;
   if (offer.mode === "swap" && seek.mode === "swap") return true;
   if (offer.priceCents === null || seek.priceCents === null) return true;
-  if (offer.priceCents === 0 || seek.priceCents === 0) return true;
+  if (offer.priceCents === 0) return true;
   return offer.priceCents <= Math.round(seek.priceCents * 1.25);
 }
 
@@ -196,7 +196,7 @@ export function exchangePairReason(w: World, a: MatchProfile, b: MatchProfile): 
 
   const offer = a.side === "Offering" ? itemA : itemB;
   const seek = a.side === "Offering" ? itemB : itemA;
-  if (!priceCompatible(offer, seek)) return "exchange_price_mismatch";
+  if (!exchangePriceCompatible(offer, seek)) return "exchange_price_mismatch";
 
   if (itemA.sharedRoommateGenderPref && itemB.sharedRoommateGenderPref
     && itemA.sharedRoommateGenderPref !== itemB.sharedRoommateGenderPref) {
