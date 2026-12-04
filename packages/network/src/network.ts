@@ -456,7 +456,7 @@ const READ_ONLY_METHODS = new Set<string | symbol>([
   "teenIntrosEnabled", "teenState", "relayState", "auditLog", "pendingCounts", "checkRecipient",
 ]);
 
-const VENUE_SWAP_INTENT_RX = /\b(?:different (?:place|spot|venue|cafe|bar|restaurant)|another (?:place|spot|venue|cafe)|too (?:loud|noisy|far|expensive|pricey|crowded)|rather not (?:go to )?a bar|don'?t drink|no bars?|somewhere (?:quieter|closer|cheaper)|swap (?:the )?(?:venue|spot|place)|change (?:the )?(?:venue|spot|place))\b|^\s*(?:can|could)\s+we\s+(?:go|meet)\s+somewhere\s+else\s*(?:[.!?]|$)/i;
+const VENUE_SWAP_INTENT_RX = /\b(?:different (?:place|spot|venue|cafe|bar|restaurant)|another (?:place|spot|venue|cafe)|too (?:loud|noisy|far|expensive|pricey|crowded)|rather not (?:go to )?a bar|don'?t drink|no bars?|somewhere (?:quieter|closer|cheaper)|swap (?:the )?(?:venue|spot|place)|change (?:the )?(?:venue|spot|place))\b|^\s*(?:(?:can|could)\s+we|let'?s|let\s+us)?\s*(?:go|meet)\s+somewhere\s+else(?:\s+(?:please|thanks|instead))*\s*(?:[.!?]|$)/i;
 const CANCEL_INTENT_OVERRIDE_RX = /\b(?:can'?t make it|cannot make it|cancel|bail|call it off|not coming|won'?t make it)\b/i;
 
 function pendingReportHold(
@@ -680,6 +680,7 @@ export function classifyVenueRejection(body: string): VenueRejectionReason {
   if (/\b(?:price|pricey|expensive|cheaper|budget|cost|spend|fancy)\b/.test(t)) return "price";
   if (/\b(?:time|earlier|later|busy|can'?t make|reschedule|another day|wrong day)\b/.test(t)) return "bad_time";
   if (/\b(?:loud|noisy|quiet|vibe|crowded|packed|chill|cozy|coffee|tea|casual|bar-y|stuffy)\b/.test(t)) return "wrong_vibe";
+  if (/^\s*(?:(?:can|could)\s+we\s+|let'?s\s+|let\s+us\s+)?(?:go|meet)\s+somewhere\s+else(?:\s+(?:please|thanks|instead))*\s*(?:[.!?]|$)/.test(t)) return "wrong_vibe";
   return "bare_no";
 }
 
