@@ -10,6 +10,7 @@ import {
   evaluateFollowupSend,
   fromLocal,
   localParts,
+    seedVenuesForCity,
   type City,
   type VenueRecord,
 } from "@thenetwork/core";
@@ -1037,4 +1038,14 @@ describe("peon work-intro regression (no physical venues or meetings)", () => {
     expect(emailGigOpp.workIntro?.channel).toBe("WarmEmail");
     expect(sentEmails).toEqual([emailGigOppId]);
   });
+});
+
+test("meetingSpot returns undefined when the non-NYC pool is empty", () => {
+  expect(meetingSpot(["Mission"], "social", ["coffee"], false, "sf", { venues: [] })).toBeUndefined();
+  const seeds = seedVenuesForCity("sf");
+  expect(meetingSpot(["Mission"], "social", ["coffee"], false, "sf",
+    { venues: seeds, excludeIds: new Set(seeds.map(v => v.id)) })).toBeUndefined();
+  // NYC keeps its hardcoded fallback (same city, by design)
+  expect(meetingSpot(["Midtown"], "social", ["coffee"], false, "nyc", { venues: [] })?.venue.id)
+    .toBe("bryant-park");
 });
