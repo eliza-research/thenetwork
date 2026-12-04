@@ -34,6 +34,11 @@ test("listedEventMinimumAge reads a stated plus age other than 18/21 as the mini
     "Street Fair with 50 plus vendors",
     "Rooftop Night — 25 plus attendees",
     "Gala — 30 plus members",
+    "Festival, 25 plus performers",
+    "Conference — 30 plus speakers",
+    "Expo — 40 plus exhibitors",
+    "Retreat — 25 plus workshops",
+    "Summit — 30 plus sessions",
   ]) {
     expect(listedEventMinimumAge({ title, tags: [] }), title).toBe(0);
   }
