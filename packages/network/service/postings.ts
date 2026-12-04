@@ -193,6 +193,7 @@ export function jobPostingRoutes(deps: PostingRouteDeps): (req: Request, path: s
         if (!ownerId || !ID.test(ownerId) || !id || !rawSkills) return json({ ok: false, error: "invalid_gig" }, 400);
         const prev = await storedGig(id);
         if (prev && prev.ownerId !== ownerId) return json({ ok: false, reason: "not_owner" }, 409);
+        if (prev && prev.status === "closed") return json({ ok: false, reason: "gig_closed" }, 409);
         const cityStr = str(b.city, 20)?.toLowerCase();
         gig = {
           id,
@@ -219,16 +220,9 @@ export function jobPostingRoutes(deps: PostingRouteDeps): (req: Request, path: s
         const bad = gigProblem(gig, now);
         if (bad) return json({ ok: false, error: bad }, 400);
       }
-      const why = await rt.readState(n => n.managerProblem(gig.ownerId));
-      if (why) {
-        await audit(closeGig ? "close_gig" : "save_gig", false, gig.ownerId, { gigId: gig.id, reason: why });
-        return json({ ok: false, reason: why }, 409);
-      }
-      await audited(closeGig ? "close_gig" : "save_gig", gig.ownerId, { gigId: gig.id, status: gig.status }, async () => {
-        await rt.scoped(tx => saveGigPosting(tx, rt.app.id, gig));
-        return { ok: true as const };
-      });
-      return json({ ok: true, gig });
+      const r = await audited(closeGig ? "close_gig" : "save_gig", gig.ownerId, { gigId: gig.id, status: gig.status },
+        () => rt.unitOfWork(n => n.applyGigPosting(gig, deps.user.id)));
+      return r.ok ? json({ ok: true, gig }) : json({ ok: false, reason: r.reason }, 409);
     }
     if (verify) {
       let memberId: string;

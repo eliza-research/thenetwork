@@ -12,6 +12,7 @@
 //   return `status: "needs_takeover"` for human operator intervention.
 
 import { RealClock } from "../../../../packages/core/src/clock.ts";
+import { type LeakGuard } from "../../../../packages/core/src/guard.ts";
 import {
   deviceBatterySafe,
   warmupDailyCap,
@@ -27,7 +28,9 @@ import {
   isDeployedEnvironment,
   resolveRuntimeEnvironment,
 } from "../compliance-runtime.ts";
+import { marketingLeakAllowlist } from "../constants.ts";
 import {
+  createMarketingLeakGuard,
   deriveDeviceTelemetryStatus,
   deriveWarmupStage,
   evaluateDeviceActionPolicy,
@@ -80,6 +83,7 @@ export interface DeviceBridgeOptions {
   hostMachine?: string;
   wdaBaseUrl?: string;
   execTimeoutMs?: number;
+  leakGuard?: LeakGuard;
 }
 
 export interface ScannedDevice {
@@ -963,6 +967,7 @@ export class DeviceBridge {
   private readonly hostMachine: string;
   private readonly wdaBaseUrl: string;
   private readonly execTimeoutMs: number;
+  private readonly leakGuard: LeakGuard;
 
   constructor(opts?: DeviceBridgeOptions) {
     this.usingDefaultExec = opts?.exec === undefined;
@@ -984,6 +989,11 @@ export class DeviceBridge {
       opts.execTimeoutMs > 0
         ? Math.round(opts.execTimeoutMs)
         : DEFAULT_EXEC_TIMEOUT_MS;
+    this.leakGuard =
+      opts?.leakGuard ??
+      createMarketingLeakGuard(this.env, {
+        allow: [...marketingLeakAllowlist(undefined, this.env)],
+      });
   }
 
   private runCmd(cmd: string[], timeoutMs = this.execTimeoutMs): Promise<ExecResult> {
@@ -1322,6 +1332,27 @@ export class DeviceBridge {
         safetyInput,
         executedAt,
       };
+    }
+
+    if (action.kind === "text" || action.kind === "wda_type") {
+      const leakReasons = this.leakGuard.check(action.text);
+      if (leakReasons.length > 0) {
+        return {
+          ok: false,
+          executed: false,
+          dryRun: effectiveDryRun,
+          status: "blocked_safety",
+          deviceId: device.id,
+          serialOrUdid: device.serialOrUdid,
+          platform: device.platform,
+          action,
+          commandPreview: `${action.kind} (leak_guard_blocked)`,
+          output: null,
+          reason: `leak_guard_blocked:${leakReasons.join(",")}`,
+          safetyInput,
+          executedAt,
+        };
+      }
     }
 
     if (isIosAction(action) && !isLoopbackUrl(wdaBase)) {

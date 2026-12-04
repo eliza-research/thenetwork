@@ -152,8 +152,20 @@ export function checkWebCaptcha(
   path: string,
 ): ServiceResult | null {
   const nowMs = ctx.registry.clock.now();
-  const fault = ctx.chaos.domainFaultOf(service, path, nowMs, "captcha_wave");
+  const fault =
+    ctx.chaos.domainFaultOf(service, path, nowMs, "captcha_wave") ??
+    (service !== "web" ? ctx.chaos.domainFaultOf("web", path, nowMs, "captcha_wave") : null);
   if (!fault) return null;
+
+  const ruleProb = Math.max(0, Math.min(1, fault.rule.probability));
+  const faultProb = Math.max(0, Math.min(1, fault.fault.probability));
+  const effectiveProb = ruleProb * faultProb;
+  if (effectiveProb <= 0) return null;
+  if (effectiveProb < 1) {
+    ctx.state.seq += 1;
+    const rng = ctx.registry.forkRng(ctx.state, "web_captcha", fault.rule.id, service, path, nowMs, ctx.state.seq);
+    if (!rng.bool(effectiveProb)) return null;
+  }
 
   const html = renderPage({
     title: "Security verification",

@@ -551,11 +551,19 @@ export class SuppressionSync {
         this.records.set(rec.hash, byScope);
       }
       const prev = byScope.get(rec.scope);
-      if (!prev || rec.recordedAtMs > prev.recordedAtMs || rec.isMinor !== prev.isMinor) {
+      if (!prev) {
+        byScope.set(rec.scope, { ...rec });
+        applied += 1;
+        continue;
+      }
+      const newer = rec.recordedAtMs > prev.recordedAtMs;
+      const promotesMinor = rec.isMinor && !prev.isMinor;
+      if (newer || promotesMinor) {
+        const winning = newer ? rec : prev;
         byScope.set(rec.scope, {
-          ...rec,
-          isMinor: prev?.isMinor === true || rec.isMinor,
-          recordedAtMs: Math.max(prev?.recordedAtMs ?? 0, rec.recordedAtMs),
+          ...winning,
+          isMinor: prev.isMinor || rec.isMinor,
+          recordedAtMs: Math.max(prev.recordedAtMs, rec.recordedAtMs),
         });
         applied += 1;
       }

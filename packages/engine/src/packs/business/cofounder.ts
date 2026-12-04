@@ -1,6 +1,7 @@
 import {
   boundedTagDeltaPm,
   buildTagIdfTable,
+  canBeMatched,
   directedTagAffinityPm,
   isBusinessDomain,
   projectTagsForLane,
@@ -289,7 +290,7 @@ export function cofounderStructuredTagsFor(w: World, id: MemberId): readonly Str
   const raw = map[id];
   if (!raw || raw.length === 0) { cache.structuredTags.set(id, EMPTY_STRUCTURED_TAGS); return EMPTY_STRUCTURED_TAGS; }
   const member = w.get(id)?.m;
-  const minor = member ? member.age < 18 : true;
+  const minor = !member || !canBeMatched(member.age);
   const projected = projectTagsForLane(raw, "Cofounder", minor, false);
   cache.structuredTags.set(id, projected);
   return projected;

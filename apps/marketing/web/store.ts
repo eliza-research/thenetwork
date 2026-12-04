@@ -34,7 +34,12 @@ function readInitialToken(): string {
   const hash = window.location.hash;
   const match = /(?:^#|&)token=([^&]+)/.exec(hash);
   if (match?.[1]) {
-    const decoded = decodeURIComponent(match[1]);
+    let decoded: string;
+    try {
+      decoded = decodeURIComponent(match[1]);
+    } catch {
+      return "";
+    }
     try {
       window.sessionStorage.setItem(TOKEN_KEY, decoded);
       window.history.replaceState(null, "", window.location.pathname + window.location.search);

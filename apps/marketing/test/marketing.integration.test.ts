@@ -4467,6 +4467,8 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
   test(
     "19. Pass-3 Contact Hygiene: POST /api/suppressions, 14-day cold cooldown & global STOP auto-suppression",
     async () => {
+      // Anchor to daytime NYC hours (10am EST next day) so earlier tests' +10h jump and ticks cannot cross 21:00 EST quiet hours.
+      currentNow = Date.UTC(2026, 10, 27, 15, 0, 0);
       const suppRes = await api<{ ok: boolean; suppression: { contactHash: string; reason: string } }>(
         "POST",
         "/api/suppressions",

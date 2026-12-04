@@ -9,6 +9,7 @@ import { defaultApps, type McpAppId } from "../src/apps.ts";
 import { assistantOf, createMcpHandler } from "../src/handler.ts";
 import { platformHooks, type AssistantKind, type PublicUpdate } from "../src/hooks.ts";
 import { INTERNAL_ID, outputLeaks, passesOutputGate } from "../src/leaks.ts";
+import { signupPage } from "../src/pages.ts";
 import { INSTRUCTIONS, toolDefs, toolInstructions } from "../src/tools.ts";
 import { addMember, call, connect, origin, PHONE_A, PHONE_B, rpc, setup } from "./harness.ts";
 
@@ -635,5 +636,111 @@ describe("Pass 3 P1: 5-city skills, plugin manifests, and peon-biz version align
       for (const city of ["NYC", "SF", "LA", "Chicago", "Miami"]) expect(text).toContain(city);
     }
     for (const city of LAUNCH_CITIES) expect(mcpReadme).toContain(`\`${city}\``);
+  });
+});
+
+describe("Pass 7: MCP minorOnly signup script lock, minor submit_profile listing gate, and platformHooks workModes", () => {
+  test("SIGNUP_LANE_AGE_SCRIPT preserves server-rendered minorOnly lock when birthdate is empty", async () => {
+    const apps = defaultApps();
+    const res = signupPage(apps.ntwrk, "req_minor_1", {
+      consent: apps.ntwrk.consent,
+      requiresInvitation: true,
+      signupView: "proof_1",
+      minorOnly: true,
+    });
+    const html = await res.text();
+    const scriptMatch = /<script>([\s\S]*?)<\/script>/.exec(html);
+    expect(scriptMatch).not.toBeNull();
+    expect(scriptMatch![1]).toContain("var serverMinor=!!(note&&!note.hidden)");
+
+    // Execute the inline script against a minimal DOM matching minorOnly: true (empty birthdate, visible note, disabled adult checkboxes)
+    const makeRow = () => ({ classes: new Set(["opacity-50", "cursor-not-allowed"]), classList: { toggle(c: string, on?: boolean) { if (on) this.set.add(c); else this.set.delete(c); }, set: new Set(["opacity-50", "cursor-not-allowed"]) } });
+    const makeCb = (value: string, disabled: boolean) => {
+      const row = makeRow();
+      return { value, disabled, checked: value === "friendship", closest: () => row, row };
+    };
+    const cbs = [makeCb("friendship", false), makeCb("dating", true), makeCb("business", true)];
+    const tags: Record<string, { hidden: boolean }> = { dating: { hidden: false }, business: { hidden: false } };
+    const note = { hidden: false };
+    const listeners: Record<string, () => void> = {};
+    const birthdate = { value: "", addEventListener: (ev: string, fn: () => void) => { listeners[ev] = fn; } };
+    const fakeDocument = {
+      querySelector(sel: string) {
+        if (sel === 'input[name="birthdate"]') return birthdate;
+        if (sel === "[data-minor-lane-note]") return note;
+        const m = /^\[data-lane-adult-only="(.+)"\]$/.exec(sel);
+        if (m) return tags[m[1]!];
+        return null;
+      },
+      querySelectorAll(sel: string) {
+        return sel === "input[data-lane-checkbox]" ? cbs : [];
+      },
+    };
+    new Function("document", scriptMatch![1]!)(fakeDocument);
+    expect(cbs[1]!.disabled).toBe(true);
+    expect(cbs[2]!.disabled).toBe(true);
+    expect(tags.dating!.hidden).toBe(false);
+    expect(tags.business!.hidden).toBe(false);
+    expect(note.hidden).toBe(false);
+  });
+
+  test("submit_profile strips listingDraft for minors and never claims a listing draft was saved", async () => {
+    const receivedExtras: unknown[] = [];
+    const env = setup({
+      submitProfile: async (_personId, _app, _e164, _text, extras) => {
+        receivedExtras.push(extras);
+        return "accepted";
+      },
+    });
+    await addMember(env, PHONE_A, [{ app: "ntwrk", state: "active" }], 16);
+    await env.accounts.recordConsent({ e164: PHONE_A, app: "ntwrk", state: "opted_in", source: "keyword:start", at: env.clock.t });
+    const c = await connect(env, "ntwrk.party", PHONE_A, { scope: "membership:read profile:write" });
+
+    const res = await call(
+      env,
+      `${origin("ntwrk.party")}/mcp`,
+      "submit_profile",
+      {
+        about: "I enjoy tabletop games, bouldering, and weekend park hangouts in Brooklyn.",
+        tags: ["interest:hiking"],
+        listing: {
+          side: "offering",
+          category: "items",
+          mode: "paid_in_person",
+          title: "Road bike",
+          summary: "Used aluminum commuter road bike in Williamsburg",
+        },
+      },
+      { token: c.token.access_token },
+    );
+    expect(res.body!.result.isError).toBe(false);
+    const sc = res.body!.result.structuredContent;
+    expect(sc.submitted).toBe(true);
+    expect(sc.next_step).toContain("adults (18+) only");
+    expect(sc.next_step).not.toContain("Any listing draft is not published yet");
+    expect(receivedExtras).toHaveLength(1);
+    expect(receivedExtras[0]).toEqual({ tags: ["interest:hiking"] });
+  });
+
+  test("default platformHooks.manageDomains persists workModes and returns ok: true with updated workModes", async () => {
+    const env = setup();
+    await addMember(env, PHONE_A, [{ app: "peon", state: "active" }], 29);
+    await env.accounts.recordConsent({ e164: PHONE_A, app: "peon", state: "opted_in", source: "keyword:start", at: env.clock.t });
+    const c = await connect(env, "peon.biz", PHONE_A, { scope: "membership:read profile:write" });
+
+    const res = await call(
+      env,
+      `${origin("peon.biz")}/mcp`,
+      "manage_domains",
+      { work_modes: { jobsSeeking: true, gigsSeeking: true, cofounderOpen: false } },
+      { token: c.token.access_token },
+    );
+    expect(res.body!.result.isError).toBe(false);
+    const sc = res.body!.result.structuredContent;
+    expect(sc.updated).toBe(true);
+    expect(sc.work_modes).toMatchObject({ jobsSeeking: true, gigsSeeking: true, cofounderOpen: false });
+
+    const ctx = await call(env, `${origin("peon.biz")}/mcp`, "get_context", {}, { token: c.token.access_token });
+    expect(ctx.body!.result.structuredContent.work_modes).toMatchObject({ jobsSeeking: true, gigsSeeking: true, cofounderOpen: false });
   });
 });

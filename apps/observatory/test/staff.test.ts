@@ -988,6 +988,66 @@ describe("live sockets are authorized again (OBS-04, OBS-05)", () => {
       await res.body?.cancel();
     }
   });
+
+  test("Pass 7: /api/opportunity/:id refuses mode-switch race with 409, /api/lab/run rejects real mode, and global() returns 409 on stale mode header", async () => {
+    const adminTok = long("pass7-admin");
+    const analystTok = long("pass7-analyst");
+    const engTok = long("pass7-eng");
+    let switchOnOppRead: (() => Promise<void>) | undefined;
+    const customAudit = {
+      kind: "file" as const,
+      async write(e: { action: string }) {
+        if (e.action === "read_opportunity" && switchOnOppRead) {
+          const fn = switchOnOppRead;
+          switchOnOppRead = undefined;
+          await fn();
+        }
+      },
+      async list() { return []; },
+      async close() {},
+    };
+    const raceSrv = await createServer({
+      port: 0,
+      development: false,
+      mode: "game",
+      platformEnv: "dev",
+      tokens: `admin:${adminTok},analyst:${analystTok},engineer:${engTok}`,
+      audit: customAudit,
+      lab: { dir: join(dir, "lab-pass7") },
+      game: { seed: 1, pushMs: 3_600_000, tickMs: 3_600_000 },
+      real: { url: undefined, pollMs: 3_600_000, service: false },
+    });
+    try {
+      // 1. Mode switch during await record() on /api/opportunity/:id must return 409 mode_changed (never read real mode for engineer).
+      switchOnOppRead = async () => { await raceSrv.setMode("real"); };
+      const oppRes = await fetch(`${raceSrv.url}/api/opportunity/opp_any`, {
+        headers: { authorization: `Bearer ${engTok}` },
+      });
+      expect(oppRes.status).toBe(409);
+      expect(await oppRes.json()).toMatchObject({ code: "mode_changed" });
+      expect(raceSrv.mode()).toBe("real");
+
+      // 2. POST /api/lab/run must be refused with 403 real_only when dual-mode server is in real mode.
+      const labRealRes = await fetch(`${raceSrv.url}/api/lab/run`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${analystTok}`, "content-type": "application/json", "x-observatory-mode": "real" },
+        body: JSON.stringify({ arms: ["consent"], seeds: [1], days: 1 }),
+      });
+      expect(labRealRes.status).toBe(403);
+      expect(await labRealRes.json()).toMatchObject({ code: "real_only" });
+
+      // 3. global() mutating route with stale X-Observatory-Mode returns 409 mode_changed (not 403 forbidden).
+      const staleGlobalRes = await fetch(`${raceSrv.url}/api/mode`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${adminTok}`, "content-type": "application/json", "x-observatory-mode": "game" },
+        body: JSON.stringify({ mode: "game" }),
+      });
+      expect(staleGlobalRes.status).toBe(409);
+      expect(await staleGlobalRes.json()).toMatchObject({ code: "mode_changed" });
+    } finally {
+      await raceSrv.stop();
+    }
+  }, T);
 });
 
 describe("tokens, Access keys and the lab (OBS-11)", () => {

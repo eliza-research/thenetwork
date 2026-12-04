@@ -118,6 +118,7 @@ describe.skipIf(!pgAvailable)(
         MARKETING_MOCK_BASE_URL: mockServer.url,
         MARKETING_WEBHOOK_SECRET: webhookSecret,
         RESEND_WEBHOOK_SECRET: sendgridSecret,
+        SENDGRID_WEBHOOK_SECRET: sendgridSecret,
         STRIPE_WEBHOOK_SECRET: stripeSecret,
         TWILIO_AUTH_TOKEN: twilioToken,
         BLOOIO_WEBHOOK_SECRET: blooioSecret,

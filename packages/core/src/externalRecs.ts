@@ -387,6 +387,22 @@ const HN_ITEM_URL_RE = /^https:\/\/news\.ycombinator\.com\/item\?id=\d{1,12}$/;
 const URL_CONTROL_RE = /[\u0000-\u001f\u007f\s]/;
 const URL_PHONE_SMUGGLE_RE = /(?:\+?1[-.\s()]*)?\(?\d{3}\)?[-.\s]+\d{3}[-.\s]+\d{4}|(?:phone|tel|sms|text|call|whatsapp|wa|telegram|tg)=[^&]*\d{7,}/i;
 
+const ENCODED_TRAVERSAL_RE = /%(?:2e|2f|5c)/i;
+
+function fullyDecodeUrlPart(raw: string): string | null {
+  let cur = raw;
+  for (let i = 0; i < 3; i++) {
+    try {
+      const next = decodeURIComponent(cur);
+      if (next === cur) break;
+      cur = next;
+    } catch {
+      return null;
+    }
+  }
+  return cur;
+}
+
 function checkExternalUrl(
   rawUrl: string,
   quarantinedDomains?: ReadonlySet<string>,
@@ -402,21 +418,32 @@ function checkExternalUrl(
   }
   if (parsed.protocol !== "https:") return { ok: false, reason: "non_https_url" };
   if (parsed.username || parsed.password) return { ok: false, reason: "url_credentials_blocked" };
+  if (ENCODED_TRAVERSAL_RE.test(parsed.pathname)) return { ok: false, reason: "path_traversal_blocked" };
+  const decodedPath = fullyDecodeUrlPart(parsed.pathname);
+  if (decodedPath === null) return { ok: false, reason: "invalid_url" };
+  if (decodedPath.includes("..") || decodedPath.includes("\\")) return { ok: false, reason: "path_traversal_blocked" };
   const host = parsed.hostname.toLowerCase();
   if (/^\d+\.\d+\.\d+\.\d+$/.test(host) || host.includes(":")) return { ok: false, reason: "ip_literal_url" };
   if (SHORTENER_HOSTS.has(host)) return { ok: false, reason: "url_shortener_blocked" };
   if (quarantinedDomains?.has(host)) return { ok: false, reason: "quarantined_domain" };
   const hostRules = ALLOWED_EXTERNAL_RULES.filter(rule => rule.host.test(host));
   if (hostRules.length === 0) return { ok: false, reason: "unallowlisted_host" };
-  if (!hostRules.some(rule => !rule.pathPrefix || rule.pathPrefix.test(parsed.pathname))) {
+  if (!hostRules.some(rule => !rule.pathPrefix || (rule.pathPrefix.test(parsed.pathname) && rule.pathPrefix.test(decodedPath)))) {
     return { ok: false, reason: "unallowlisted_path" };
   }
 
   const tail = `${parsed.pathname}${parsed.search}${parsed.hash}`;
-  if (tail.includes("@") || tail.includes("..")) return { ok: false, reason: "contact_smuggling_url" };
-  if (URL_PHONE_SMUGGLE_RE.test(tail)) return { ok: false, reason: "contact_smuggling_url" };
+  const decodedTail = fullyDecodeUrlPart(tail);
+  if (decodedTail === null) return { ok: false, reason: "contact_smuggling_url" };
+  for (const variant of [tail, decodedTail]) {
+    if (variant.includes("@") || variant.includes("..")) return { ok: false, reason: "contact_smuggling_url" };
+    if (URL_PHONE_SMUGGLE_RE.test(variant)) return { ok: false, reason: "contact_smuggling_url" };
+  }
   const normalized = parsed.toString();
-  if (!HN_ITEM_URL_RE.test(normalized) && /\d{7,}/.test(`${parsed.search}${parsed.hash}`)) {
+  const rawQueryHash = `${parsed.search}${parsed.hash}`;
+  const decodedQueryHash = fullyDecodeUrlPart(rawQueryHash);
+  if (decodedQueryHash === null) return { ok: false, reason: "contact_smuggling_url" };
+  if (!HN_ITEM_URL_RE.test(normalized) && (/\d{7,}/.test(rawQueryHash) || /\d{7,}/.test(decodedQueryHash))) {
     return { ok: false, reason: "contact_smuggling_url" };
   }
   return { ok: true, url: normalized, host };

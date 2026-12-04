@@ -142,7 +142,12 @@ export async function handleApolloRequest(
     return {
       service: "apollo",
       response: jsonResponse(
-        { error: "Rate limit exceeded", code: "RATE_LIMIT_EXCEEDED", retry_after: rl.result.retryAfterSec },
+        {
+          error: "Rate limit exceeded",
+          code: "RATE_LIMIT_EXCEEDED",
+          error_details: { code: "USAGE.RATE_LIMIT.API_RATE_LIMIT_EXCEEDED" },
+          retry_after: rl.result.retryAfterSec,
+        },
         429,
         headers,
       ),

@@ -579,22 +579,74 @@ export const ALLOWED_ANALYTICS_SQL_TABLES: ReadonlySet<string> = new Set([
   "analytics.trajectory_manifests",
 ]);
 
-const FORBIDDEN_SQL_KEYWORDS = /\b(insert|update|delete|drop|alter|truncate|create|grant|revoke|copy|execute|exec|call|set|do|lock|vacuum|analyze|cluster|refresh|listen|notify|prepare|deallocate|discard|reset|checkpoint|merge|replace|attach|pragma|pg_sleep|current_setting|set_config|pg_read_file|pg_read_binary_file|pg_ls_dir|pg_stat_file|pg_terminate_backend|pg_cancel_backend|lo_import|lo_export|dblink|information_schema|pg_catalog|trajectory_deks|wrapped_dek|channel_identities|staff_audit)\b/i;
+const FORBIDDEN_SQL_KEYWORDS = /\b(insert|update|delete|drop|alter|truncate|create|grant|revoke|copy|execute|exec|call|set|do|lock|vacuum|analyze|cluster|refresh|listen|notify|prepare|deallocate|discard|reset|checkpoint|merge|replace|attach|pragma|values|lateral|tablesample|current_setting|set_config|lo_[a-z0-9_]+|dblink[a-z0-9_]*|pg_[a-z0-9_]+|[a-z0-9_]*_to_xml[a-z0-9_]*|xml[a-z0-9_]*|xpath(?:_exists)?|information_schema|pg_catalog|trajectory_deks|wrapped_dek|channel_identities|staff_audit|_obs_[a-z0-9_]*)\b/i;
 
-const FORBIDDEN_SCHEMA_PREFIX = /\b(network|platform|public|marketing|pg_[a-z0-9_]+|information_schema)\s*\./i;
+const FORBIDDEN_SCHEMA_PREFIX = /\b(network|platform|public|marketing|oauth|pg_[a-z0-9_]+|information_schema)\s*\./i;
+
+const FORBIDDEN_QUALIFIED_FUNCTION = /\b[a-z_][a-z0-9_]*\s*\.\s*[a-z_][a-z0-9_]*\s*\(/i;
+
+const FORBIDDEN_FROM_MODIFIER = /\b(?:from|join)\s+(?:only|lateral)\b/i;
+
+const RESERVED_CTE_NAMES: ReadonlySet<string> = new Set([
+  "select", "with", "recursive", "from", "join", "where", "group", "order", "limit", "having",
+  "union", "intersect", "except", "only", "lateral", "values", "table", "unnest", "natural",
+  "cross", "inner", "left", "right", "full", "outer", "on", "using", "into", "for", "as",
+]);
 
 function stripSqlStringLiterals(sql: string): string {
   return sql.replace(/'(?:''|[^'])*'/g, "''");
 }
 
-function extractCteNames(sanitizedSql: string): Set<string> {
+function hasCommaInFromClause(strippedSql: string): boolean {
+  const tokenRe = /\(|\)|,|'[^']*'|\b[a-z_][a-z0-9_]*\b/gi;
+  const tokens: { text: string; lower: string }[] = [];
+  let m: RegExpExecArray | null;
+  while ((m = tokenRe.exec(strippedSql)) !== null) {
+    tokens.push({ text: m[0], lower: m[0].toLowerCase() });
+  }
+  const stopWords = new Set([
+    "where", "group", "order", "limit", "having", "union", "intersect", "except",
+    "window", "offset", "fetch", "for",
+  ]);
+  const fromDepths: number[] = [];
+  let depth = 0;
+  for (const tok of tokens) {
+    if (tok.text === "(") {
+      depth++;
+      continue;
+    }
+    if (tok.text === ")") {
+      while (fromDepths.length > 0 && fromDepths[fromDepths.length - 1]! >= depth) {
+        fromDepths.pop();
+      }
+      depth = Math.max(0, depth - 1);
+      continue;
+    }
+    if (tok.lower === "from") {
+      if (fromDepths[fromDepths.length - 1] !== depth) fromDepths.push(depth);
+      continue;
+    }
+    const activeFrom = fromDepths[fromDepths.length - 1];
+    if (activeFrom === depth) {
+      if (tok.text === ",") return true;
+      if (stopWords.has(tok.lower)) fromDepths.pop();
+    }
+  }
+  return false;
+}
+
+function extractCteNames(sanitizedSql: string): { ctes: Set<string>; reserved?: string } {
   const ctes = new Set<string>();
   const re = /(?:with(?:\s+recursive)?|,)\s*([a-z_][a-z0-9_]*)\s*(?:\([^)]*\))?\s+as\s*\(/gi;
   let m: RegExpExecArray | null;
   while ((m = re.exec(sanitizedSql)) !== null) {
-    if (m[1]) ctes.add(m[1].toLowerCase());
+    if (m[1]) {
+      const name = m[1].toLowerCase();
+      if (RESERVED_CTE_NAMES.has(name)) return { ctes, reserved: name };
+      ctes.add(name);
+    }
   }
-  return ctes;
+  return { ctes };
 }
 
 export function validateReadOnlyAnalyticsSql(rawSql: string): { ok: true; sql: string } | { ok: false; error: string; code: string } {
@@ -617,8 +669,11 @@ export function validateReadOnlyAnalyticsSql(rawSql: string): { ok: true; sql: s
   if (FORBIDDEN_SQL_KEYWORDS.test(stripped)) {
     return { ok: false, error: "Mutating, administrative, or restricted SQL functions are blocked", code: "mutating_sql_forbidden" };
   }
-  if (FORBIDDEN_SCHEMA_PREFIX.test(stripped)) {
+  if (FORBIDDEN_SCHEMA_PREFIX.test(stripped) || FORBIDDEN_QUALIFIED_FUNCTION.test(stripped)) {
     return { ok: false, error: "Only allowlisted analytics.* tables may be queried", code: "table_not_allowlisted" };
+  }
+  if (FORBIDDEN_FROM_MODIFIER.test(stripped)) {
+    return { ok: false, error: "FROM/JOIN modifiers such as ONLY and LATERAL are not permitted", code: "table_not_allowlisted" };
   }
   const analyticsRefRe = /\banalytics\s*\.\s*([a-z_][a-z0-9_]*)/gi;
   let aMatch: RegExpExecArray | null;
@@ -632,19 +687,18 @@ export function validateReadOnlyAnalyticsSql(rawSql: string): { ok: true; sql: s
       };
     }
   }
-  const fromClauseRe = /\bfrom\s+((?:(?!\b(?:where|group|order|limit|having|union|intersect|except|join|left|right|inner|outer|full|cross|natural|window|offset|fetch)\b|[()]).)+)/gi;
-  let fMatch: RegExpExecArray | null;
-  while ((fMatch = fromClauseRe.exec(stripped)) !== null) {
-    if (fMatch[1]!.includes(",")) {
-      return { ok: false, error: "Comma-separated FROM joins are not permitted; use explicit JOIN with allowlisted tables", code: "comma_join_forbidden" };
-    }
+  if (hasCommaInFromClause(stripped)) {
+    return { ok: false, error: "Comma-separated FROM joins are not permitted; use explicit JOIN with allowlisted tables", code: "comma_join_forbidden" };
   }
-  const ctes = extractCteNames(stripped);
-  const tableRefRe = /\b(?:from|join)\s+(?!\()([a-z_][a-z0-9_]*(?:\.[a-z_][a-z0-9_]*)?)/gi;
+  const { ctes, reserved } = extractCteNames(stripped);
+  if (reserved) {
+    return { ok: false, error: `Reserved SQL keyword "${reserved}" cannot be used as a CTE name`, code: "table_not_allowlisted" };
+  }
+  const tableRefRe = /\b(?:from|join)\s+(?!\()([a-z_][a-z0-9_]*(?:\s*\.\s*[a-z_][a-z0-9_]*)?)/gi;
   let match: RegExpExecArray | null;
   let tableCount = 0;
   while ((match = tableRefRe.exec(stripped)) !== null) {
-    const ref = match[1]!.toLowerCase();
+    const ref = match[1]!.replace(/\s+/g, "").toLowerCase();
     if (ctes.has(ref)) continue;
     tableCount++;
     if (!ALLOWED_ANALYTICS_SQL_TABLES.has(ref)) {
@@ -663,6 +717,41 @@ export function validateReadOnlyAnalyticsSql(rawSql: string): { ok: true; sql: s
     };
   }
   return { ok: true, sql: trimmed };
+}
+
+const SCOPED_ANALYTICS_CTES: Readonly<Record<string, string>> = {
+  "analytics.funnel_daily": "_obs_funnel_daily",
+  "analytics.outreach_hourly": "_obs_outreach_hourly",
+  "analytics.site_events": "_obs_site_events",
+  "analytics.trajectory_manifests": "_obs_trajectory_manifests",
+};
+
+/**
+ * Rewrite a validated read-only analytics query so every reference to an allowlisted
+ * `analytics.*` table reads from a per-app scoped CTE (`WHERE app_id = '<app>'`).
+ */
+export function scopeAnalyticsSqlToApp(validatedSql: string, appId: string): string {
+  if (!/^[a-z]+$/.test(appId)) throw new Error(`Invalid analytics app scope: ${appId}`);
+  const used = new Set<string>();
+  const rewritten = validatedSql.replace(/'(?:''|[^'])*'|\banalytics\s*\.\s*([a-z_][a-z0-9_]*)\b/gi, (token, table?: string) => {
+    if (!table) return token;
+    const qualified = `analytics.${table.toLowerCase()}`;
+    const alias = SCOPED_ANALYTICS_CTES[qualified];
+    if (!alias) return token;
+    used.add(qualified);
+    return alias;
+  });
+  if (used.size === 0) return validatedSql;
+  const defs = [...used].map(tbl => `${SCOPED_ANALYTICS_CTES[tbl]} AS (SELECT * FROM ${tbl} WHERE app_id = '${appId}')`).join(", ");
+  const withRecursive = /^with\s+recursive\b/i.exec(rewritten);
+  if (withRecursive) {
+    return `WITH RECURSIVE ${defs}, ${rewritten.slice(withRecursive[0].length).trimStart()}`;
+  }
+  const withClause = /^with\b/i.exec(rewritten);
+  if (withClause) {
+    return `WITH ${defs}, ${rewritten.slice(withClause[0].length).trimStart()}`;
+  }
+  return `WITH ${defs} ${rewritten}`;
 }
 
 export function scrubSqlRows(rows: Record<string, unknown>[], maxRows = 500): ObservatorySqlResult {

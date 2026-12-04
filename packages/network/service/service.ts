@@ -8,7 +8,7 @@ import { SQL } from "../../core/src/runtime/postgres.ts";
 import { signCalendarToken, verifyCalendarToken } from "../../core/src/runtime/calendar-token.ts";
 import { isDeepStrictEqual } from "node:util";
 import {
-  APP_TO_DOMAIN, buildMeetupIcs, canonicalizeTagInput, checkChildcareOrRideshareBoundary, checkExternalEventT24Quorum, DAY, DOMAIN_LABELS, DOMAIN_TO_APP, formatAnchorOrQuorumCancel, getCityIds, HOUR, isBusinessDomain, isCity, isDatingDomain, isDevLoopbackUrl, isLoopbackHostname, isMinor, isTagAllowedInContext, judgeLLM, judgeModelOf, LAUNCH_CITIES, LLMBudget, MeetupIcsLeakError, normalizeLumaWebhookEvent, privacyScopeForTag, providerKeyPresent, RealClock, recommenderLLM, TAG_BY_ID, UNDER_MIN_AGE_DECLINE, verifyLumaProviderWebhookSignature, verifyLumaWebhookSignature,
+  APP_TO_DOMAIN, buildMeetupIcs, canonicalizeTagInput, checkChildcareOrRideshareBoundary, checkExternalEventT24Quorum, DAY, DOMAIN_LABELS, DOMAIN_TO_APP, formatAnchorOrQuorumCancel, getCityIds, HOUR, isBusinessDomain, isCity, isDatingDomain, isDevLoopbackUrl, isLoopbackHostname, isMinor, isTagAllowedInContext, judgeLLM, judgeModelOf, LAUNCH_CITIES, LLMBudget, MeetupIcsLeakError, normalizeLumaWebhookEvent, privacyScopeForTag, providerKeyPresent, RealClock, recommenderLLM, resolvePublicHttpsUrl, TAG_BY_ID, UNDER_MIN_AGE_DECLINE, verifyLumaProviderWebhookSignature, verifyLumaWebhookSignature,
   type City, type CityId, type Clock, type DomainId, type ExchangeSubCategory, type Intent, type LLM, type MemberId, type MemberWorkModes, type PersonaHealthStatus, type StructuredTagRecord, type TagLaneContext, type VenueStatus,
 } from "@thenetwork/core";
 import type { BufferedTrajectoryWriter } from "../../core/src/trajectory/index.ts";
@@ -48,7 +48,7 @@ import { readSoloConciergePlan, soloConciergeReply, soloConciergeRequest, soloVe
 import { purgeExpiredVenueCache } from "../../platform/src/venue-store.ts";
 import { applyPeonGigSearchCommand, peonGigSearchCommand, purgePeonGigDrafts } from "./peon-gig-search.ts";
 import { canonicalExchangeRef, defaultExchangeTtlMs, EXCHANGE_REF_RE, parseExchangeCommand, resolveMemberExchangeTarget } from "../src/exchange.ts";
-import { createExchangeItem, getExchangeItemByRef, handleExchangeStaff, listMemberExchangeItems, purgeExpiredExchangeItems, renewExchangeItem, updateExchangeItemStatus, writeExchangeStaffAudit } from "./exchange-store.ts";
+import { createExchangeItem, exchangeMemberSafetyProblem, getExchangeItemByRef, handleExchangeStaff, listMemberExchangeItems, purgeExpiredExchangeItems, renewExchangeItem, resolveExchangeMemberQualityBand, updateExchangeItemStatus, writeExchangeStaffAudit } from "./exchange-store.ts";
 import { ExternalFallbackOrchestrator, parseFallbackSmsCommand, purgeExpiredExternalRecCache } from "./fallback.ts";
 import type { ExternalFeedbackInput, PublicUpdate, SubmitProfileExtras } from "../../mcp/src/hooks.ts";
 import { NetworkRuntime, type RuntimeHost, type StagedMemberInvitation } from "./runtime.ts";
@@ -263,19 +263,7 @@ export function resolveMarketingAttributionUrl(
   raw: string | undefined,
   env: Record<string, string | undefined> = process.env,
 ): string | undefined {
-  const trimmed = raw?.trim();
-  if (!trimmed) return undefined;
-  let parsed: URL;
-  try {
-    parsed = new URL(trimmed);
-  } catch {
-    return undefined;
-  }
-  if (parsed.username || parsed.password) return undefined;
-  if (isLoopbackHostname(parsed.hostname)) {
-    return isDevLoopbackUrl(trimmed, env) ? parsed.href : undefined;
-  }
-  return parsed.protocol === "https:" ? parsed.href : undefined;
+  return resolvePublicHttpsUrl(raw, { allowDevLoopback: true, env });
 }
 /**
  * STOP, START, HELP and "leave <app>" have one owner: this service, inside the signed turn
@@ -3006,30 +2994,34 @@ export class NetworkService implements RuntimeHost {
           }
         }
         if (extras.listingDraft && appId === "ntwrk" && !minor && age !== undefined) {
-          const draft = extras.listingDraft;
-          const city: City = isCity(rt.city) ? rt.city : "nyc";
-          const subCategory = (draft.subCategory ?? (draft.category === "housing" ? "housing_apt" : draft.category === "rentals" ? "rentals_gear" : draft.category === "services" ? "services_general" : draft.category === "community_adult" ? "community_adult" : "items_general")) as ExchangeSubCategory;
-          await createExchangeItem(tx, {
-            memberId: m.memberId as MemberId,
-            memberAge: age,
-            qualityBand: "Q2Standard",
-            draft: {
-              side: draft.side,
-              category: draft.category,
-              subCategory,
-              mode: draft.mode,
-              title: draft.title.slice(0, 120),
-              summary: draft.summary.slice(0, 400),
-              city,
-              ...(draft.neighborhood ? { neighborhood: draft.neighborhood } : {}),
-              priceCents: draft.priceCents ?? null,
-              tags: draft.tags ?? [],
-              sharedRoommateGenderPref: null,
-              ttlMs: defaultExchangeTtlMs(subCategory, draft.mode),
-            },
-            status: "draft",
-            now: t,
-          }).catch(() => {});
+          const safetyProblem = await exchangeMemberSafetyProblem(tx, m.personId);
+          if (!safetyProblem) {
+            const draft = extras.listingDraft;
+            const city: City = isCity(rt.city) ? rt.city : "nyc";
+            const subCategory = (draft.subCategory ?? (draft.category === "housing" ? "housing_apt" : draft.category === "rentals" ? "rentals_gear" : draft.category === "services" ? "services_general" : draft.category === "community_adult" ? "community_adult" : "items_general")) as ExchangeSubCategory;
+            const qualityBand = await resolveExchangeMemberQualityBand(tx, m.memberId as MemberId);
+            await createExchangeItem(tx, {
+              memberId: m.memberId as MemberId,
+              memberAge: age,
+              qualityBand,
+              draft: {
+                side: draft.side,
+                category: draft.category,
+                subCategory,
+                mode: draft.mode,
+                title: draft.title.slice(0, 120),
+                summary: draft.summary.slice(0, 400),
+                city,
+                ...(draft.neighborhood ? { neighborhood: draft.neighborhood } : {}),
+                priceCents: draft.priceCents ?? null,
+                tags: draft.tags ?? [],
+                sharedRoommateGenderPref: null,
+                ttlMs: defaultExchangeTtlMs(subCategory, draft.mode),
+              },
+              status: "draft",
+              now: t,
+            }).catch(() => {});
+          }
         }
       }).catch(e => this.log(`[mcp] profile extras failed: ${(e as Error).message}`));
     }
@@ -3277,19 +3269,24 @@ export class NetworkService implements RuntimeHost {
       if (!adult) return { kind: "refused", reason: "adults_only" };
       const now = this.clock.now();
       const updated = await rt.scoped(async tx => {
+        const safetyProblem = await exchangeMemberSafetyProblem(tx, own.person.id);
+        if (safetyProblem) return { ok: false as const, reason: safetyProblem };
         const existing = await getExchangeItemByRef(tx, exRef, memberId);
         if (!existing) return { ok: false as const, reason: "not_found" };
         if (existing.status === "draft") return { ok: false as const, reason: "draft_requires_thread_publish" };
-        return updateExchangeItemStatus(tx, exRef, memberId, change === "pause" ? "paused" : "active", now);
+        const qualityBand = await resolveExchangeMemberQualityBand(tx, memberId);
+        return updateExchangeItemStatus(tx, exRef, memberId, change === "pause" ? "paused" : "active", now, qualityBand);
       });
       if (!updated.ok) {
         return {
           kind: "refused",
-          reason: updated.reason === "not_found"
-            ? "unknown_ref"
-            : updated.reason === "draft_requires_thread_publish"
-              ? "posting"
-              : "closed",
+          reason: updated.reason === "minor_signal"
+            ? "adults_only"
+            : updated.reason === "not_found"
+              ? "unknown_ref"
+              : updated.reason === "draft_requires_thread_publish"
+                ? "posting"
+                : "closed",
         };
       }
       return {
@@ -3668,8 +3665,11 @@ export class NetworkService implements RuntimeHost {
             const binding = await memberCommandOwner(tx, accounts, { app: rt.app, memberId, e164: signedDirect.from });
             if (!binding?.member) return;
             const age = await accounts.lowestAge(signedDirect.from, binding.person);
+            const safetyProblem = await exchangeMemberSafetyProblem(tx, binding.person.id);
+            if (safetyProblem === "safety_held" || safetyProblem === "quarantined") return;
+            const effectiveExchangeAge = safetyProblem === "minor_signal" ? 0 : (age ?? 0);
             const memberCity: City = isCity(binding.member.home_city) ? binding.member.home_city : previewCity;
-            const parsedEx = parseExchangeCommand(ev.text, { age: age ?? 0, source: "thread", defaultCity: memberCity });
+            const parsedEx = parseExchangeCommand(ev.text, { age: effectiveExchangeAge, source: "thread", defaultCity: memberCity });
             if (parsedEx.kind === "none") return;
             const now = this.clock.now();
             if (parsedEx.kind === "refused") {
@@ -3714,8 +3714,9 @@ export class NetworkService implements RuntimeHost {
                 }
               }
               if (targetRef) {
+                const qualityBand = await resolveExchangeMemberQualityBand(tx, memberId);
                 if (cmd.kind === "keep") {
-                  const res = await renewExchangeItem(tx, targetRef, memberId, now);
+                  const res = await renewExchangeItem(tx, targetRef, memberId, now, qualityBand);
                   if (res.ok) {
                     publicLinks.push(res.item.ref);
                     body = `Renewed ${res.item.ref} (${res.item.title}).`;
@@ -3724,7 +3725,7 @@ export class NetworkService implements RuntimeHost {
                   }
                 } else {
                   const nextStatus = cmd.kind === "pause" ? "paused" : cmd.kind === "resume" ? "active" : "closed";
-                  const res = await updateExchangeItemStatus(tx, targetRef, memberId, nextStatus, now);
+                  const res = await updateExchangeItemStatus(tx, targetRef, memberId, nextStatus, now, qualityBand);
                   if (res.ok) {
                     publicLinks.push(res.item.ref);
                     body = `Updated ${res.item.ref} (${res.item.title}) to ${res.item.status}.`;
@@ -3734,10 +3735,11 @@ export class NetworkService implements RuntimeHost {
                 }
               }
             } else if (cmd.kind === "create") {
+              const qualityBand = await resolveExchangeMemberQualityBand(tx, memberId);
               const created = await createExchangeItem(tx, {
                 memberId,
-                memberAge: age ?? 0,
-                qualityBand: "Q2Standard",
+                memberAge: effectiveExchangeAge,
+                qualityBand,
                 draft: cmd.draft,
                 status: "active",
                 now,
@@ -6120,6 +6122,7 @@ export class NetworkService implements RuntimeHost {
           now: () => this.clock.now(),
           transaction: (_app, fn) => rt.scoped(fn),
           writeAudit: (tx, entry) => writeExchangeStaffAudit(tx, entry),
+          qualityBandForMember: (tx, id) => resolveExchangeMemberQualityBand(tx, id),
         },
         req,
         { app: rt.app.id, path, url, user },

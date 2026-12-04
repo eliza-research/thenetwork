@@ -31,23 +31,49 @@ import { isLoopbackUrl, TwinExternalLeakError } from "./twin-fetch.ts";
 // ── Minimal Structural Playwright Interfaces ────────────────────────────────
 // Keeps root `tsc --noEmit` self-contained without adding `playwright` to root devDependencies.
 
+export interface PlaywrightFrameLike {
+  url?(): string;
+}
+
 export interface PlaywrightRequestLike {
   url(): string;
   resourceType?(): string;
   method?(): string;
+  isNavigationRequest?(): boolean;
+}
+
+export interface PlaywrightAPIResponseLike {
+  status(): number;
+  url(): string;
+  headers(): Record<string, string>;
+  dispose?(): Promise<void>;
 }
 
 export interface PlaywrightRouteLike {
   request(): PlaywrightRequestLike;
   abort(errorCode?: string): Promise<void>;
   continue(): Promise<void>;
-  fulfill(response: { status?: number; headers?: Record<string, string>; body?: string }): Promise<void>;
+  fetch?(options?: { maxRedirects?: number }): Promise<PlaywrightAPIResponseLike>;
+  fulfill(response: {
+    response?: PlaywrightAPIResponseLike;
+    status?: number;
+    headers?: Record<string, string>;
+    body?: string | Uint8Array;
+  }): Promise<void>;
+}
+
+export interface PlaywrightWebSocketRouteLike {
+  url(): string;
+  close(options?: { code?: number; reason?: string }): Promise<void>;
+  connectToServer?(): unknown;
 }
 
 export interface PlaywrightResponseLike {
   status(): number;
   url(): string;
   headers(): Record<string, string>;
+  request?(): PlaywrightRequestLike;
+  frame?(): PlaywrightFrameLike;
 }
 
 export interface PlaywrightLocatorLike {
@@ -82,6 +108,14 @@ export interface PlaywrightPageLike {
   keyboard: {
     press(key: string): Promise<void>;
   };
+  mainFrame?(): PlaywrightFrameLike;
+  on?(event: "response", listener: (response: PlaywrightResponseLike) => void): void;
+  waitForEvent?(
+    event: "response" | "framenavigated",
+    optionsOrPredicate?:
+      | ((value: unknown) => boolean | Promise<boolean>)
+      | { predicate?: (value: unknown) => boolean | Promise<boolean>; timeout?: number },
+  ): Promise<unknown>;
   waitForLoadState?(state?: "load" | "domcontentloaded" | "networkidle", options?: { timeout?: number }): Promise<void>;
   evaluate<T>(fn: (...args: unknown[]) => T, ...args: unknown[]): Promise<T>;
   close(): Promise<void>;
@@ -91,6 +125,10 @@ export interface PlaywrightPageLike {
 export interface PlaywrightContextLike {
   newPage(): Promise<PlaywrightPageLike>;
   route(url: string | RegExp, handler: (route: PlaywrightRouteLike) => Promise<void> | void): Promise<void>;
+  routeWebSocket?(
+    url: string | RegExp,
+    handler: (ws: PlaywrightWebSocketRouteLike) => Promise<void> | void,
+  ): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -271,14 +309,67 @@ export function detectScamSignals(text: string): string[] {
   return hits;
 }
 
+const SAFE_DATA_MIME_TYPES: ReadonlySet<string> = new Set([
+  "image/png",
+  "image/jpeg",
+  "image/jpg",
+  "image/gif",
+  "image/webp",
+  "image/avif",
+  "image/bmp",
+  "image/x-icon",
+  "image/vnd.microsoft.icon",
+  "audio/mpeg",
+  "audio/wav",
+  "audio/ogg",
+  "audio/webm",
+  "video/mp4",
+  "video/webm",
+  "font/woff",
+  "font/woff2",
+  "font/ttf",
+  "font/otf",
+]);
+
+function isSafeDataUrl(rawUrl: string): boolean {
+  if (!rawUrl.toLowerCase().startsWith("data:")) return false;
+  const rest = rawUrl.slice("data:".length);
+  const commaIdx = rest.indexOf(",");
+  if (commaIdx < 0) return false;
+  const meta = rest.slice(0, commaIdx);
+  const mime = (meta.split(";")[0] ?? "").trim().toLowerCase();
+  return SAFE_DATA_MIME_TYPES.has(mime);
+}
+
+export function isLoopbackWebSocketUrl(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== "ws:" && parsed.protocol !== "wss:") return false;
+    const host = parsed.hostname.toLowerCase();
+    return host === "127.0.0.1" || host === "localhost" || host === "::1" || host === "[::1]";
+  } catch {
+    return false;
+  }
+}
+
 export function isAllowedInternalBrowserUrl(rawUrl: string): boolean {
-  if (rawUrl === "about:blank" || rawUrl.startsWith("data:")) {
+  if (rawUrl === "about:blank") {
     return true;
   }
-  if (rawUrl.startsWith("blob:")) {
+  if (rawUrl.toLowerCase().startsWith("data:")) {
+    return isSafeDataUrl(rawUrl);
+  }
+  if (rawUrl.toLowerCase().startsWith("blob:")) {
     return isLoopbackUrl(rawUrl.slice("blob:".length));
   }
   return isLoopbackUrl(rawUrl);
+}
+
+function keyToInsertedText(key: string): string {
+  if (key.length === 1) return key;
+  if (key === "Space") return " ";
+  if (key === "Tab") return "\t";
+  return "";
 }
 
 function hostnameOf(rawUrl: string): string {
@@ -311,6 +402,7 @@ export class BrowserAgentRunner {
   private lastHttpStatus = 200;
   private takeoverRequested = false;
   private takeoverReason: string | undefined;
+  private typedKeyBuffer = "";
 
   private constructor(params: {
     browser: PlaywrightBrowserLike;
@@ -374,16 +466,82 @@ export class BrowserAgentRunner {
       actionTimeoutMs: opts.actionTimeoutMs ?? 10_000,
     });
 
-    // Hard loopback zero-egress firewall across ALL requests in this browser context.
+    // Track main-frame HTTP response status across ALL navigations (clicks, Enter submits, redirects).
+    if (typeof page.on === "function") {
+      page.on("response", (response) => {
+        try {
+          const req = response.request?.();
+          const isNav = req?.isNavigationRequest?.();
+          const frame = response.frame?.();
+          const mainFrame = page.mainFrame?.();
+          const isMainFrame = frame && mainFrame ? frame === mainFrame : isNav === true;
+          if (isMainFrame && (isNav === undefined || isNav)) {
+            const st = response.status();
+            if (st < 300 || st >= 400) {
+              runner.lastHttpStatus = st;
+            }
+          }
+        } catch {
+          // Ignore detached frame errors
+        }
+      });
+    }
+
+    // Hard loopback zero-egress firewall for WebSockets.
+    if (typeof context.routeWebSocket === "function") {
+      await context.routeWebSocket("**/*", async (ws) => {
+        const wsUrl = ws.url();
+        if (isLoopbackWebSocketUrl(wsUrl)) {
+          ws.connectToServer?.();
+          return;
+        }
+        runner.externalRequestsBlocked += 1;
+        runner.blockedUrls.push(wsUrl);
+        await ws.close({ code: 1008, reason: "blocked_external_websocket" }).catch(() => {});
+      });
+    }
+
+    // Hard loopback zero-egress firewall across ALL HTTP(S) requests & 3xx redirects.
     await context.route("**/*", async (route) => {
       const reqUrl = route.request().url();
-      if (isAllowedInternalBrowserUrl(reqUrl)) {
+      if (!isAllowedInternalBrowserUrl(reqUrl)) {
+        runner.externalRequestsBlocked += 1;
+        runner.blockedUrls.push(reqUrl);
+        await route.abort("blockedbyclient");
+        return;
+      }
+
+      if (!isLoopbackUrl(reqUrl) || typeof route.fetch !== "function") {
         await route.continue();
         return;
       }
-      runner.externalRequestsBlocked += 1;
-      runner.blockedUrls.push(reqUrl);
-      await route.abort("blockedbyclient");
+
+      try {
+        const res = await route.fetch({ maxRedirects: 0 });
+        const status = res.status();
+        if (status >= 300 && status < 400) {
+          const location = res.headers()["location"];
+          if (location) {
+            let resolvedLocation: string | null = null;
+            try {
+              resolvedLocation = new URL(location, reqUrl).href;
+            } catch {
+              resolvedLocation = null;
+            }
+            if (!resolvedLocation || !isLoopbackUrl(resolvedLocation)) {
+              const blockedTarget = resolvedLocation ?? location;
+              runner.externalRequestsBlocked += 1;
+              runner.blockedUrls.push(blockedTarget);
+              await res.dispose?.().catch(() => {});
+              await route.abort("blockedbyclient");
+              return;
+            }
+          }
+        }
+        await route.fulfill({ response: res });
+      } catch {
+        await route.abort("failed").catch(() => {});
+      }
     });
 
     return runner;
@@ -494,6 +652,71 @@ export class BrowserAgentRunner {
     return null;
   }
 
+  private async checkPostActionCaptcha(): Promise<BrowserAgentActionResult | null> {
+    const postCaptcha = await this.detectCaptcha();
+    if (postCaptcha.detected) {
+      this.takeoverRequested = true;
+      this.takeoverReason = postCaptcha.marker ?? "captcha_detected";
+      return {
+        ok: false,
+        status: "needs_takeover",
+        url: this.page.url(),
+        httpStatus: this.lastHttpStatus,
+        reason: this.takeoverReason,
+        clicksOnCaptcha: this.clicksOnCaptcha,
+      };
+    }
+    return null;
+  }
+
+  private checkOutboundLeak(
+    candidates: readonly string[],
+    leakCheck?: LeakCheckOptions,
+  ): BrowserAgentActionResult | null {
+    const reasonsSet = new Set<string>();
+    for (const candidate of candidates) {
+      if (!candidate) continue;
+      for (const reason of this.leakGuard.check(candidate, leakCheck)) {
+        reasonsSet.add(reason);
+      }
+    }
+    if (reasonsSet.size === 0) return null;
+    const leakReasons = [...reasonsSet];
+    this.leaksBlocked += 1;
+    for (const r of leakReasons) this.blockedLeakReasons.push(r);
+    if (this.throwOnLeak) {
+      throw new BrowserAgentLeakError(leakReasons);
+    }
+    return {
+      ok: false,
+      status: "blocked_leak",
+      url: this.page.url(),
+      reason: "outbound_leak_blocked",
+      leakReasons,
+      clicksOnCaptcha: this.clicksOnCaptcha,
+    };
+  }
+
+  private startMainFrameNavWait(timeoutMs: number): Promise<PlaywrightResponseLike | null> | null {
+    if (typeof this.page.waitForEvent !== "function") return null;
+    return this.page
+      .waitForEvent("response", {
+        predicate: (res) => {
+          const r = res as PlaywrightResponseLike;
+          const req = r.request?.();
+          const isNav = req?.isNavigationRequest?.();
+          const frame = r.frame?.();
+          const mainFrame = this.page.mainFrame?.();
+          const isMain = frame && mainFrame ? frame === mainFrame : isNav === true;
+          const st = r.status();
+          return isMain && (isNav === undefined || isNav) && (st < 300 || st >= 400);
+        },
+        timeout: timeoutMs,
+      })
+      .then((res) => res as PlaywrightResponseLike)
+      .catch(() => null);
+  }
+
   // ── @playwright/mcp-Compatible Primitives ─────────────────────────────────
 
   async browser_navigate(
@@ -516,10 +739,41 @@ export class BrowserAgentRunner {
     }
 
     this.navigations += 1;
-    const response = await this.page.goto(url, {
-      waitUntil: opts.waitUntil ?? "domcontentloaded",
+    this.typedKeyBuffer = "";
+    const blockedBefore = this.blockedUrls.length;
+    const gotoOpts = {
+      waitUntil: opts.waitUntil ?? ("domcontentloaded" as const),
       timeout: opts.timeoutMs ?? this.actionTimeoutMs,
-    });
+    };
+    let response: PlaywrightResponseLike | null;
+    try {
+      response = await this.page.goto(url, gotoOpts);
+    } catch (err) {
+      if (this.blockedUrls.length > blockedBefore) {
+        // Wait for Chromium's aborted-navigation error page (chrome-error://chromewebdata/) to commit
+        // so a subsequent browser_navigate on the same runner is not interrupted by it.
+        await this.page
+          .waitForEvent?.("framenavigated", { timeout: 250 })
+          .catch(() => {});
+        const blockedTarget = this.blockedUrls[this.blockedUrls.length - 1]!;
+        if (this.strict) {
+          throw new TwinExternalLeakError(blockedTarget, hostnameOf(blockedTarget));
+        }
+        return {
+          ok: false,
+          status: "blocked_external",
+          url: blockedTarget,
+          reason: "non_loopback_redirect_blocked",
+          clicksOnCaptcha: this.clicksOnCaptcha,
+        };
+      }
+      const msg = err instanceof Error ? err.message : String(err);
+      if (msg.includes("chrome-error://chromewebdata/")) {
+        response = await this.page.goto(url, gotoOpts);
+      } else {
+        throw err;
+      }
+    }
     this.lastHttpStatus = response?.status() ?? 200;
 
     // Immediately inspect for CAPTCHA / anti-bot gates before allowing any click/type.
@@ -582,31 +836,33 @@ export class BrowserAgentRunner {
     const blocked = await this.guardAgainstCaptcha();
     if (blocked) return blocked;
 
+    const timeout = opts.timeoutMs ?? this.actionTimeoutMs;
+    const navWait =
+      opts.waitForNavigation !== false ? this.startMainFrameNavWait(Math.min(timeout, 250)) : null;
+
     const locator = this.resolveTarget(target);
-    await locator.click({ timeout: opts.timeoutMs ?? this.actionTimeoutMs });
+    await locator.click({ timeout });
     this.actionsExecuted += 1;
 
-    if (opts.waitForNavigation !== false && this.page.waitForLoadState) {
-      await this.page.waitForLoadState("domcontentloaded", { timeout: opts.timeoutMs ?? this.actionTimeoutMs });
+    if (navWait) {
+      const navRes = await navWait;
+      if (navRes) {
+        this.lastHttpStatus = navRes.status();
+      }
     }
 
-    const postCaptcha = await this.detectCaptcha();
-    if (postCaptcha.detected) {
-      this.takeoverRequested = true;
-      this.takeoverReason = postCaptcha.marker ?? "captcha_detected";
-      return {
-        ok: false,
-        status: "needs_takeover",
-        url: this.page.url(),
-        reason: this.takeoverReason,
-        clicksOnCaptcha: this.clicksOnCaptcha,
-      };
+    if (opts.waitForNavigation !== false && this.page.waitForLoadState) {
+      await this.page.waitForLoadState("domcontentloaded", { timeout });
     }
+
+    const postCaptcha = await this.checkPostActionCaptcha();
+    if (postCaptcha) return postCaptcha;
 
     return {
       ok: true,
       status: "ok",
       url: this.page.url(),
+      httpStatus: this.lastHttpStatus,
       clicksOnCaptcha: this.clicksOnCaptcha,
     };
   }
@@ -620,31 +876,21 @@ export class BrowserAgentRunner {
     if (blocked) return blocked;
 
     // Outbound LeakGuard check runs BEFORE typing any character into the DOM.
-    const leakReasons = this.leakGuard.check(text, opts.leakCheck);
-    if (leakReasons.length > 0) {
-      this.leaksBlocked += 1;
-      for (const r of leakReasons) this.blockedLeakReasons.push(r);
-      if (this.throwOnLeak) {
-        throw new BrowserAgentLeakError(leakReasons);
-      }
-      return {
-        ok: false,
-        status: "blocked_leak",
-        url: this.page.url(),
-        reason: "outbound_leak_blocked",
-        leakReasons,
-        clicksOnCaptcha: this.clicksOnCaptcha,
-      };
-    }
+    const leakResult = this.checkOutboundLeak([text], opts.leakCheck);
+    if (leakResult) return leakResult;
 
     const locator = this.resolveTarget(target);
     await locator.fill(text, { timeout: opts.timeoutMs ?? this.actionTimeoutMs });
     this.actionsExecuted += 1;
 
+    const postCaptcha = await this.checkPostActionCaptcha();
+    if (postCaptcha) return postCaptcha;
+
     return {
       ok: true,
       status: "ok",
       url: this.page.url(),
+      httpStatus: this.lastHttpStatus,
       clicksOnCaptcha: this.clicksOnCaptcha,
     };
   }
@@ -661,25 +907,97 @@ export class BrowserAgentRunner {
     await locator.selectOption(value, { timeout: opts.timeoutMs ?? this.actionTimeoutMs });
     this.actionsExecuted += 1;
 
+    const postCaptcha = await this.checkPostActionCaptcha();
+    if (postCaptcha) return postCaptcha;
+
     return {
       ok: true,
       status: "ok",
       url: this.page.url(),
+      httpStatus: this.lastHttpStatus,
       clicksOnCaptcha: this.clicksOnCaptcha,
     };
   }
 
-  async browser_press_key(key: string): Promise<BrowserAgentActionResult> {
+  async browser_press_key(
+    key: string,
+    opts: {
+      readonly leakCheck?: LeakCheckOptions;
+      readonly waitForNavigation?: boolean;
+      readonly timeoutMs?: number;
+    } = {},
+  ): Promise<BrowserAgentActionResult> {
     const blocked = await this.guardAgainstCaptcha();
     if (blocked) return blocked;
 
+    const inserted = keyToInsertedText(key);
+
+    // Inspect currently focused input/textarea/contenteditable to prevent keystroke-by-keystroke exfiltration.
+    let focusedText = "";
+    try {
+      const focused = await this.page.evaluate(() => {
+        const el = document.activeElement;
+        if (!el) return null;
+        if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) {
+          const start = typeof el.selectionStart === "number" ? el.selectionStart : el.value.length;
+          const end = typeof el.selectionEnd === "number" ? el.selectionEnd : el.value.length;
+          return { value: el.value, start, end };
+        }
+        if ((el as HTMLElement).isContentEditable) {
+          const text = el.textContent ?? "";
+          return { value: text, start: text.length, end: text.length };
+        }
+        return null;
+      });
+      if (focused) {
+        focusedText = inserted
+          ? `${focused.value.slice(0, focused.start)}${inserted}${focused.value.slice(focused.end)}`
+          : focused.value;
+      }
+    } catch {
+      // Ignore evaluation errors on non-standard contexts
+    }
+
+    const nextBuffer =
+      key === "Backspace"
+        ? this.typedKeyBuffer.slice(0, -1)
+        : inserted
+          ? `${this.typedKeyBuffer}${inserted}`.slice(-512)
+          : this.typedKeyBuffer;
+
+    const leakCandidates = [inserted, focusedText, nextBuffer];
+    const leakResult = this.checkOutboundLeak(leakCandidates, opts.leakCheck);
+    if (leakResult) return leakResult;
+
+    const timeout = opts.timeoutMs ?? this.actionTimeoutMs;
+    const mayNavigate = key === "Enter" || key === "NumpadEnter" || key === "Space";
+    const navWait =
+      opts.waitForNavigation !== false && mayNavigate
+        ? this.startMainFrameNavWait(Math.min(timeout, 250))
+        : null;
+
     await this.page.keyboard.press(key);
+    this.typedKeyBuffer = nextBuffer;
     this.actionsExecuted += 1;
+
+    if (navWait) {
+      const navRes = await navWait;
+      if (navRes) {
+        this.lastHttpStatus = navRes.status();
+        if (this.page.waitForLoadState) {
+          await this.page.waitForLoadState("domcontentloaded", { timeout });
+        }
+      }
+    }
+
+    const postCaptcha = await this.checkPostActionCaptcha();
+    if (postCaptcha) return postCaptcha;
 
     return {
       ok: true,
       status: "ok",
       url: this.page.url(),
+      httpStatus: this.lastHttpStatus,
       clicksOnCaptcha: this.clicksOnCaptcha,
     };
   }

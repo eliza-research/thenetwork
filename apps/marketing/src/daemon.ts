@@ -34,12 +34,13 @@ export interface BanditArmBatchUpdate {
 }
 
 export interface AutopilotStore {
-  listCampaigns(filter?: { status?: Campaign["status"] }): Promise<Campaign[]>;
+  listCampaigns(filter?: { status?: Campaign["status"]; limit?: number; offset?: number }): Promise<Campaign[]>;
   setRiskDial(id: string, riskDial: RiskDial, billingArmed?: boolean): Promise<Campaign>;
-  listDevices(): Promise<DeviceNode[]>;
+  listDevices(filter?: { limit?: number; offset?: number }): Promise<DeviceNode[]>;
   releaseDeviceLease(id: string, leaseHolder?: string): Promise<DeviceNode>;
-  listOutreachMessages(filter?: { campaignId?: string }): Promise<OutreachMessage[]>;
-  listHumans(filter?: { city?: string }): Promise<HumanPartner[]>;
+  sweepExpiredDeviceLeases?(): Promise<number>;
+  listOutreachMessages(filter?: { campaignId?: string; limit?: number; offset?: number }): Promise<OutreachMessage[]>;
+  listHumans(filter?: { city?: string; limit?: number; offset?: number }): Promise<HumanPartner[]>;
   resetDailyCounters(): Promise<void>;
   getCampaignStopStats?(campaignId: string): Promise<CampaignStopStats>;
   listBanditArms?(campaignId: string): Promise<BanditArm[]>;
@@ -47,9 +48,9 @@ export interface AutopilotStore {
   updateBanditArmsBatch?(updates: readonly BanditArmBatchUpdate[]): Promise<BanditArm[]>;
   getRuntimeState?<T = Record<string, unknown>>(stateKey: string): Promise<T | null>;
   setRuntimeState?(stateKey: string, state: unknown): Promise<void>;
-  listTasks?(filter?: { campaignId?: string }): Promise<MarketingTask[]>;
-  listBdDeals?(filter?: { campaignId?: string }): Promise<BdDeal[]>;
-  listVipProspects?(filter?: { campaignId?: string }): Promise<VipProspect[]>;
+  listTasks?(filter?: { campaignId?: string; limit?: number; offset?: number }): Promise<MarketingTask[]>;
+  listBdDeals?(filter?: { campaignId?: string; stage?: BdDeal["stage"]; limit?: number; offset?: number }): Promise<BdDeal[]>;
+  listVipProspects?(filter?: { campaignId?: string; status?: VipProspect["status"]; limit?: number; offset?: number }): Promise<VipProspect[]>;
 }
 
 export interface DaemonFollowUpItem {
@@ -256,7 +257,9 @@ export class MarketingAutopilotDaemon {
   async refreshQueueBackpressure(): Promise<void> {
     if (this.queuePressureRefresh) return this.queuePressureRefresh;
     if (!this.bridge) return;
-    const refresh = this.bridge.getDemandAndPressure().then(async (signals) => {
+    const refresh = (async () => {
+      await this.hydrateRuntimeState([]);
+      const signals = await this.bridge!.getDemandAndPressure();
       const changed = this.updateQueueBackpressure(signals);
       if (changed) {
         await this.persistRuntimeState(
@@ -265,7 +268,7 @@ export class MarketingAutopilotDaemon {
           [],
         );
       }
-    });
+    })();
     this.queuePressureRefresh = refresh;
     try {
       await refresh;
@@ -334,8 +337,10 @@ export class MarketingAutopilotDaemon {
 
   private async hydrateRuntimeState(errors: string[]): Promise<void> {
     if (this.runtimeStateHydrated) return;
-    this.runtimeStateHydrated = true;
-    if (typeof this.store.getRuntimeState !== "function") return;
+    if (typeof this.store.getRuntimeState !== "function") {
+      this.runtimeStateHydrated = true;
+      return;
+    }
     try {
       const persistedReset = await this.store.getRuntimeState<{ utcDay?: string }>(
         STATE_KEY_LAST_RESET_DAY,
@@ -363,9 +368,24 @@ export class MarketingAutopilotDaemon {
           }
         }
       }
+      this.runtimeStateHydrated = true;
     } catch (err) {
       errors.push(`hydrate_state: ${err instanceof Error ? err.message : String(err)}`);
     }
+  }
+
+  private async paginateAll<T>(
+    fetchPage: (limit: number, offset: number) => Promise<T[]>,
+    pageSize = 200,
+    maxRows = 5_000,
+  ): Promise<T[]> {
+    const all: T[] = [];
+    for (let offset = 0; offset < maxRows; offset += pageSize) {
+      const page = await fetchPage(pageSize, offset);
+      all.push(...page);
+      if (page.length < pageSize) break;
+    }
+    return all;
   }
 
   private async persistRuntimeState(
@@ -494,18 +514,34 @@ export class MarketingAutopilotDaemon {
     }
 
     try {
-      const devices = await this.store.listDevices();
-      const nowMs = this.clock.now();
-      for (const dev of devices) {
-        if (dev.leaseHolder !== null && dev.leaseExpiresAt !== null) {
-          const activeForeign = isDeviceLeaseHeldByOther(dev, "__daemon_sweep__", nowMs);
-          if (!activeForeign) {
-            await this.store.releaseDeviceLease(dev.id, dev.leaseHolder);
-            expiredLeasesSwept += 1;
-            this.emit("device_lease_swept", {
-              deviceId: dev.id,
-              previousHolder: dev.leaseHolder,
-            });
+      if (typeof this.store.sweepExpiredDeviceLeases === "function") {
+        const swept = await this.store.sweepExpiredDeviceLeases();
+        expiredLeasesSwept += Math.max(0, swept);
+        if (swept > 0) {
+          this.emit("device_lease_swept", { count: swept });
+        }
+      } else {
+        const devices = await this.paginateAll((limit, offset) =>
+          this.store.listDevices({ limit, offset }),
+        );
+        const nowMs = this.clock.now();
+        for (const dev of devices) {
+          if (dev.leaseHolder !== null && dev.leaseExpiresAt !== null) {
+            const activeForeign = isDeviceLeaseHeldByOther(dev, "__daemon_sweep__", nowMs);
+            if (!activeForeign) {
+              try {
+                await this.store.releaseDeviceLease(dev.id, dev.leaseHolder);
+                expiredLeasesSwept += 1;
+                this.emit("device_lease_swept", {
+                  deviceId: dev.id,
+                  previousHolder: dev.leaseHolder,
+                });
+              } catch (leaseErr) {
+                errors.push(
+                  `device_lease_sweep(${dev.id}): ${leaseErr instanceof Error ? leaseErr.message : String(leaseErr)}`,
+                );
+              }
+            }
           }
         }
       }
@@ -515,7 +551,9 @@ export class MarketingAutopilotDaemon {
 
     const campaignsProcessed: DaemonCampaignTickSummary[] = [];
     try {
-      const activeCampaigns = await this.store.listCampaigns({ status: "active" });
+      const activeCampaigns = await this.paginateAll((limit, offset) =>
+        this.store.listCampaigns({ status: "active", limit, offset }),
+      );
       for (const campaign of activeCampaigns) {
         const summary = await this.processCampaign(
           campaign,
@@ -653,7 +691,9 @@ export class MarketingAutopilotDaemon {
             : 1;
           let directNoShowRate = 0;
           if (typeof this.store.listTasks === "function") {
-            const tasks = await this.store.listTasks({ campaignId: campaign.id });
+            const tasks = await this.paginateAll((limit, offset) =>
+              this.store.listTasks!({ campaignId: campaign.id, limit, offset }),
+            );
             const directTasks = tasks.filter(
               (t) =>
                 (t.vendorChannel === "craigslist" || t.vendorChannel === "rentahuman") &&
@@ -780,14 +820,15 @@ export class MarketingAutopilotDaemon {
     const beforeFollowUpsCount = followUpsDue.length;
     if (typeof this.store.listBdDeals === "function") {
       try {
-        const deals = await this.store.listBdDeals({ campaignId: campaign.id });
+        const deals = await this.paginateAll((limit, offset) =>
+          this.store.listBdDeals!({ campaignId: campaign.id, stage: "pitched", limit, offset }),
+        );
         for (const deal of deals) {
           if (deal.stage !== "pitched") continue;
           const touchMs = Date.parse(deal.updatedAt || deal.createdAt);
           if (!Number.isFinite(touchMs) || nowMs - touchMs < thresholdMs) continue;
           const key = `bd:${deal.id}`;
           if (this.emittedFollowUps.get(key) === utcDay) continue;
-          this.recordFollowUpEmitted(key, utcDay);
           const item: DaemonFollowUpItem = {
             kind: "bd",
             campaignId: campaign.id,
@@ -795,10 +836,17 @@ export class MarketingAutopilotDaemon {
             label: deal.venueName,
             daysSinceLastTouch: Math.floor((nowMs - touchMs) / 86_400_000),
           };
-          followUpsDue.push(item);
-          this.emit("follow_up_due", { ...item });
-          if (this.onFollowUpDue) {
-            await this.onFollowUpDue(item);
+          try {
+            if (this.onFollowUpDue) {
+              await this.onFollowUpDue(item);
+            }
+            this.recordFollowUpEmitted(key, utcDay);
+            followUpsDue.push(item);
+            this.emit("follow_up_due", { ...item });
+          } catch (itemErr) {
+            errors.push(
+              `bd_followup(${deal.id}): ${itemErr instanceof Error ? itemErr.message : String(itemErr)}`,
+            );
           }
         }
       } catch (err) {
@@ -808,14 +856,15 @@ export class MarketingAutopilotDaemon {
 
     if (typeof this.store.listVipProspects === "function") {
       try {
-        const prospects = await this.store.listVipProspects({ campaignId: campaign.id });
+        const prospects = await this.paginateAll((limit, offset) =>
+          this.store.listVipProspects!({ campaignId: campaign.id, status: "invited", limit, offset }),
+        );
         for (const vip of prospects) {
           if (vip.status !== "invited") continue;
           const touchMs = Date.parse(vip.updatedAt || vip.createdAt);
           if (!Number.isFinite(touchMs) || nowMs - touchMs < thresholdMs) continue;
           const key = `vip:${vip.id}`;
           if (this.emittedFollowUps.get(key) === utcDay) continue;
-          this.recordFollowUpEmitted(key, utcDay);
           const item: DaemonFollowUpItem = {
             kind: "vip",
             campaignId: campaign.id,
@@ -823,10 +872,17 @@ export class MarketingAutopilotDaemon {
             label: vip.name,
             daysSinceLastTouch: Math.floor((nowMs - touchMs) / 86_400_000),
           };
-          followUpsDue.push(item);
-          this.emit("follow_up_due", { ...item });
-          if (this.onFollowUpDue) {
-            await this.onFollowUpDue(item);
+          try {
+            if (this.onFollowUpDue) {
+              await this.onFollowUpDue(item);
+            }
+            this.recordFollowUpEmitted(key, utcDay);
+            followUpsDue.push(item);
+            this.emit("follow_up_due", { ...item });
+          } catch (itemErr) {
+            errors.push(
+              `vip_followup(${vip.id}): ${itemErr instanceof Error ? itemErr.message : String(itemErr)}`,
+            );
           }
         }
       } catch (err) {

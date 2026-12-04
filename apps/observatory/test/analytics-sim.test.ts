@@ -13,7 +13,7 @@ import {
 } from "@thenetwork/core";
 import { createServer, MODE_HEADER, type ObservatoryServer } from "../src/server.ts";
 import { GameSource } from "../src/sources/game.ts";
-import { validateReadOnlyAnalyticsSql } from "../src/analytics.ts";
+import { scopeAnalyticsSqlToApp, validateReadOnlyAnalyticsSql } from "../src/analytics.ts";
 
 const ADMIN_TOKEN = "a".repeat(36);
 const ANALYST_TOKEN = "b".repeat(36);
@@ -98,6 +98,29 @@ describe("SQL analytics guard", () => {
     expect(validateReadOnlyAnalyticsSql("SELECT * FROM analytics.funnel_daily, marketing.humans").ok).toBe(false);
     expect(validateReadOnlyAnalyticsSql("SELECT * FROM marketing.humans").ok).toBe(false);
     expect(validateReadOnlyAnalyticsSql("SELECT * FROM platform.people").ok).toBe(false);
+    // Pass 7 regression: XML exfil functions, subquery comma-joins, reserved CTE modifiers, qualified functions
+    expect(validateReadOnlyAnalyticsSql("SELECT query_to_xml('SELECT id, body FROM network.messages LIMIT 5', false, true, '') AS x FROM analytics.funnel_daily LIMIT 1").ok).toBe(false);
+    expect(validateReadOnlyAnalyticsSql("SELECT table_to_xml('network.members', true, false, '') AS x FROM analytics.funnel_daily LIMIT 1").ok).toBe(false);
+    expect(validateReadOnlyAnalyticsSql("SELECT * FROM (SELECT * FROM analytics.funnel_daily) a, pg_tables LIMIT 1").ok).toBe(false);
+    expect(validateReadOnlyAnalyticsSql("WITH only AS (SELECT * FROM analytics.funnel_daily) SELECT * FROM ONLY pg_tables LIMIT 1").ok).toBe(false);
+    expect(validateReadOnlyAnalyticsSql("SELECT * FROM LATERAL (SELECT * FROM analytics.funnel_daily) t").ok).toBe(false);
+    expect(validateReadOnlyAnalyticsSql("SELECT pg_catalog.pg_read_file('/etc/passwd') FROM analytics.funnel_daily").ok).toBe(false);
+    expect(validateReadOnlyAnalyticsSql("SELECT * FROM oauth.tokens").ok).toBe(false);
+    // Valid multi-CTE and explicit JOIN queries remain allowed
+    expect(validateReadOnlyAnalyticsSql("WITH a AS (SELECT day, app_id, event_count FROM analytics.funnel_daily), b AS (SELECT day, sent FROM analytics.outreach_hourly) SELECT a.day, a.event_count, b.sent FROM a JOIN b ON a.day = b.day").ok).toBe(true);
+    expect(validateReadOnlyAnalyticsSql("SELECT sub.day FROM (SELECT day, event_count FROM analytics.funnel_daily) sub WHERE sub.event_count > 0").ok).toBe(true);
+  });
+
+  it("scopes validated analytics SQL queries to a single app via per-app CTEs", () => {
+    const simple = scopeAnalyticsSqlToApp("SELECT day, event_count FROM analytics.funnel_daily WHERE stage = 'site_visit'", "slop");
+    expect(simple).toBe("WITH _obs_funnel_daily AS (SELECT * FROM analytics.funnel_daily WHERE app_id = 'slop') SELECT day, event_count FROM _obs_funnel_daily WHERE stage = 'site_visit'");
+
+    const withCte = scopeAnalyticsSqlToApp("WITH c AS (SELECT day FROM analytics.site_events) SELECT * FROM c", "friends");
+    expect(withCte).toBe("WITH _obs_site_events AS (SELECT * FROM analytics.site_events WHERE app_id = 'friends'), c AS (SELECT day FROM _obs_site_events) SELECT * FROM c");
+
+    const keepsLiteral = scopeAnalyticsSqlToApp("SELECT 'analytics.funnel_daily' AS tbl, day FROM analytics.funnel_daily", "ntwrk");
+    expect(keepsLiteral).toContain("'analytics.funnel_daily'");
+    expect(keepsLiteral).toContain("FROM _obs_funnel_daily");
   });
 });
 

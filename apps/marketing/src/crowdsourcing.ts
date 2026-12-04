@@ -28,6 +28,7 @@ import {
   type TripleFtcCheckInput,
 } from "./antifraud.ts";
 import {
+  isDeployedEnvironment,
   resolveMockBaseUrl,
   type MarketingComplianceRuntime,
 } from "./compliance-runtime.ts";
@@ -55,6 +56,7 @@ import type { FiatPayoutState, FiatPayoutTransport } from "./fiat-payout.ts";
 import { detectUnderageText } from "./llm-cache.ts";
 import { checkLinkedHumanContactFence, recordHumanOptOut, type NetworkCoreBridge } from "./network-bridge.ts";
 import { VETTED_NYC_AGENCIES } from "./nyc-seed.ts";
+import { assertNotCraigslistOutbound } from "./platform-playbooks.ts";
 import {
   createMarketingLeakGuard,
   evaluateAntiFraudPayout,
@@ -871,14 +873,15 @@ export class CrowdsourcingEngine {
       bridgeBanned ||
       Boolean(suppression && !suppression.isMinor && !suppression.reason.includes("stop"));
 
-    const stats = await this.store.getContactTouchpointStats(contactHash, this.clock.now());
+    const nowMs = this.clock.now();
+    const stats = await this.store.getContactTouchpointStats(contactHash, nowMs);
     const hygiene = evaluateContactHygiene({
       isStopped,
       isBanned,
       isKnownMinor,
       lockdown: campaign.riskDial === "lockdown",
       isCold,
-      isQuietHours: isLocalQuietHours(campaign.city, this.clock.now()),
+      isQuietHours: isLocalQuietHours(campaign.city, nowMs),
       daysSinceCold: stats.daysSinceLastCold,
       coldTouches30d: stats.coldTouches30d,
       unansweredCold: stats.unansweredColdStreak,
@@ -898,14 +901,15 @@ export class CrowdsourcingEngine {
   }
 
   async queueOutreach(input: QueueOutreachInput): Promise<OutreachMessage> {
+    if (input.channel === "craigslist" && input.direction !== "inbound") {
+      assertNotCraigslistOutbound("craigslist", true);
+    }
     const review = input.delivery === "gmail_review";
     const localGmail = input.delivery === "gmail_local" || input.channel === "gmail_local";
     if (!review && (input.expectedEmail || input.expectedRecipient)) {
       throw new HttpValidationError(400, "INVALID_DELIVERY", "Choose Gmail review for an expected email draft.");
     }
-    const leaks = this.leakGuard.check(
-      review || localGmail ? `${input.subject ?? ""}\n${input.bodyText}` : input.bodyText,
-    );
+    const leaks = this.leakGuard.check(`${input.subject ?? ""}\n${input.bodyText}`);
     const [campaign, human] = await Promise.all([
       this.store.getCampaign(input.campaignId),
       this.store.getHuman(input.humanId),
@@ -1018,17 +1022,15 @@ export class CrowdsourcingEngine {
 
     const queued = await this.store.listOutreachMessages({ campaignId, status: "queued" });
     const mockHttpActive = resolveMockBaseUrl(this.env) !== null;
-    const localGmailConfigured = Boolean(this.gmailLocal?.isConfigured());
+    const localGmailConfigured =
+      !isDeployedEnvironment(this.env) && Boolean(this.gmailLocal?.isConfigured());
     const hasLiveChannel =
       Boolean(this.transport) ||
-      localGmailConfigured ||
       Boolean(this.paidAdapters?.isLiveBillingEnabled()) ||
       Boolean(this.socialAdapters && mockHttpActive);
-    const liveMode =
+    const generalLiveMode =
       !opts.dryRun &&
-      (mockHttpActive ||
-        localGmailConfigured ||
-        (hasLiveChannel && this.env.MARKETING_LIVE_SEND === "1"));
+      (mockHttpActive || (hasLiveChannel && this.env.MARKETING_LIVE_SEND === "1"));
     const dailyCap = opts.dailyOutreachCap ?? DEFAULT_DAILY_OUTREACH_CAP;
 
     let sent = 0;
@@ -1039,6 +1041,17 @@ export class CrowdsourcingEngine {
     const processed: OutreachMessage[] = [];
 
     for (const msg of queued) {
+      if (msg.channel === "craigslist") {
+        const updated = await this.store.updateOutreachStatus(
+          msg.id,
+          "blocked_policy",
+          "craigslist_outbound_forbidden",
+        );
+        blockedPolicy += 1;
+        processed.push(updated);
+        continue;
+      }
+
       const human = await this.store.getHuman(msg.humanId);
       if (!human) {
         const updated = await this.store.updateOutreachStatus(msg.id, "failed");
@@ -1061,10 +1074,11 @@ export class CrowdsourcingEngine {
         continue;
       }
 
+      const subjectOrBodyLeaks = this.leakGuard.check(`${msg.subject ?? ""}\n${msg.bodySummary}`);
       const policyDecision = evaluateOutreachPolicy({
         human,
         lockdown: campaign.riskDial === "lockdown",
-        leakCheckPass: msg.leakCheckPass,
+        leakCheckPass: msg.leakCheckPass && subjectOrBodyLeaks.length === 0,
         dailyOutreachCap: dailyCap,
       });
 
@@ -1076,6 +1090,12 @@ export class CrowdsourcingEngine {
         processed.push(updated);
         continue;
       }
+
+      const msgUsesLocalGmail =
+        localGmailConfigured &&
+        (msg.channel === "gmail_local" ||
+          (msg.channel === "email" && !this.paidAdapters?.isLiveBillingEnabled()));
+      const liveMode = generalLiveMode || (!opts.dryRun && msgUsesLocalGmail);
 
       if (!liveMode) {
         const updated = await this.store.updateOutreachStatus(
@@ -1433,7 +1453,7 @@ export class CrowdsourcingEngine {
 
     return {
       campaignId,
-      liveMode,
+      liveMode: generalLiveMode,
       sent,
       dryRun,
       blockedStop,
@@ -1573,22 +1593,47 @@ export class CrowdsourcingEngine {
     const latestClaim = [...workerClaims].sort((a, b) =>
       b.createdAt.localeCompare(a.createdAt),
     )[0];
+    const lineTypeSeverity = (t: string | undefined): number => {
+      if (t === "voip") return 4;
+      if (t === "prepaid" || t === "mvno") return 3;
+      if (t === "landline" || t === "mobile" || t === "postpaid") return 1;
+      return 0;
+    };
+    const allLineTypes = [
+      input.phoneLineType,
+      latestClaim?.phoneLineType,
+      ...workerClaims.map((c) => c.phoneLineType),
+    ].filter((t): t is NonNullable<typeof input.phoneLineType> => Boolean(t));
+    const effectivePhoneLineType =
+      allLineTypes.sort((a, b) => lineTypeSeverity(b) - lineTypeSeverity(a))[0] ?? "unknown";
+    const priorLifetimeCents = Math.max(
+      input.priorLifetimeCents ?? 0,
+      human ? await this.store.getLifetimePersonBonusCents(human.id) : 0,
+    );
+    const currentYearNum = new Date(this.clock.now()).getUTCFullYear();
+    const annualPaidFromTasks = human
+      ? await this.store.getAnnualWorkerPaidCents(human.id, currentYearNum)
+      : 0;
+    const currentYearStr = String(currentYearNum);
+    let annualFromClaims = 0;
+    for (const c of workerClaims) {
+      if (c.status === "approved" && c.createdAt.startsWith(currentYearStr)) {
+        annualFromClaims += Math.max(0, c.amountCents);
+      }
+    }
+    const annualWorkerCents = Math.max(annualPaidFromTasks, annualFromClaims);
+    const clusterQuarantined = workerClaims.some((c) => c.status === "quarantined");
+    const effectiveHasW9 = input.hasW9 ?? true;
+
     const antiFraudDecision = evaluateAntiFraudPayout({
       tier: 4,
       amountCents: evaluation.task.amountCents,
-      phoneLineType: latestClaim?.phoneLineType ?? "unknown",
-      priorLifetimeCents: human
-        ? await this.store.getLifetimePersonBonusCents(human.id)
-        : 0,
-      annualWorkerCents: human
-        ? await this.store.getAnnualWorkerPaidCents(
-            human.id,
-            new Date(this.clock.now()).getUTCFullYear(),
-          )
-        : 0,
-      hasW9: true,
+      phoneLineType: effectivePhoneLineType,
+      priorLifetimeCents,
+      annualWorkerCents,
+      hasW9: effectiveHasW9,
       mediaDuplicate: duplicateMediaHash !== null,
-      clusterQuarantined: workerClaims.some((c) => c.status === "quarantined"),
+      clusterQuarantined,
     });
     if (!antiFraudDecision.allowed) {
       return {
@@ -1597,6 +1642,34 @@ export class CrowdsourcingEngine {
         approved: true,
         payoutAuthorized: false,
         payoutError: `ANTIFRAUD_BLOCKED (${antiFraudDecision.reason ?? "antifraud_policy_blocked"}): payout rejected by anti-fraud policy.`,
+      };
+    }
+
+    const antiFraudEval = this.antiFraud.evaluateClaim({
+      campaignId: campaign.id,
+      personKey: evaluation.task.assigneeHumanId ?? evaluation.task.id,
+      workerId: evaluation.task.assigneeHumanId ?? evaluation.task.id,
+      taskId: evaluation.task.id,
+      vestingTier: 4,
+      amountCents: evaluation.task.amountCents,
+      phoneLineType: effectivePhoneLineType,
+      priorLifetimeCents,
+      annualWorkerCents,
+      hasW9: effectiveHasW9,
+      mediaHash: mediaHashes[0] ?? null,
+      knownMediaHashes: duplicateMediaHash ? new Set([duplicateMediaHash]) : undefined,
+      clusterQuarantined,
+      videoUrl: input.proofKind === "creator_video" ? evidenceUrl : undefined,
+      requireVideoUrl: input.proofKind === "creator_video" && Boolean(evidenceUrl),
+      createdAtIso: new Date(this.clock.now()).toISOString(),
+    });
+    if (!antiFraudEval.allowed) {
+      return {
+        proof: evaluation.proof,
+        task: evaluation.task,
+        approved: true,
+        payoutAuthorized: false,
+        payoutError: `ANTIFRAUD_BLOCKED (${antiFraudEval.status}): ${antiFraudEval.reasons.join(", ")}`,
       };
     }
 
@@ -1632,49 +1705,6 @@ export class CrowdsourcingEngine {
           payoutError: isPolicyViolationLike(err) ? err.code : "FIAT_PAYOUT_UNAVAILABLE",
         };
       }
-    }
-
-    let clusterQuarantined = false;
-    let annualWorkerCents = 0;
-    if (evaluation.task.assigneeHumanId && typeof this.store.listAntiFraudClaims === "function") {
-      const existingClaims = await this.store.listAntiFraudClaims({
-        campaignId: campaign.id,
-        workerId: evaluation.task.assigneeHumanId,
-        limit: 200,
-      });
-      clusterQuarantined = existingClaims.some((c) => c.status === "quarantined");
-      const currentYear = new Date(this.clock.now()).toISOString().slice(0, 4);
-      for (const c of existingClaims) {
-        if (c.status === "approved" && c.createdAt.startsWith(currentYear)) {
-          annualWorkerCents += Math.max(0, c.amountCents);
-        }
-      }
-    }
-    const antiFraudEval = this.antiFraud.evaluateClaim({
-      campaignId: campaign.id,
-      personKey: evaluation.task.assigneeHumanId ?? evaluation.task.id,
-      workerId: evaluation.task.assigneeHumanId ?? evaluation.task.id,
-      taskId: evaluation.task.id,
-      vestingTier: 4,
-      amountCents: evaluation.task.amountCents,
-      phoneLineType: latestClaim?.phoneLineType ?? input.phoneLineType ?? "unknown",
-      priorLifetimeCents: input.priorLifetimeCents ?? 0,
-      annualWorkerCents,
-      hasW9: input.hasW9 ?? true,
-      mediaHash: mediaHashes[0] ?? null,
-      clusterQuarantined,
-      videoUrl: input.proofKind === "creator_video" ? evidenceUrl : undefined,
-      requireVideoUrl: input.proofKind === "creator_video" && Boolean(evidenceUrl),
-      createdAtIso: new Date(this.clock.now()).toISOString(),
-    });
-    if (!antiFraudEval.allowed) {
-      return {
-        proof: evaluation.proof,
-        task: evaluation.task,
-        approved: true,
-        payoutAuthorized: false,
-        payoutError: `ANTIFRAUD_BLOCKED (${antiFraudEval.status}): ${antiFraudEval.reasons.join(", ")}`,
-      };
     }
 
     const spendDecision = evaluateSpendAuth({

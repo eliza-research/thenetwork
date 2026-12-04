@@ -1,9 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, describe, expect, test } from "vitest";
 import { SQL } from "../../core/src/runtime/postgres.ts";
+import { migrate } from "../../db/migrate.ts";
 import { APPS } from "../src/apps.ts";
 import { createPublicApi } from "../src/api.ts";
-import { parseAttribution } from "../src/accounts.ts";
+import { Accounts, parseAttribution } from "../src/accounts.ts";
 import { PgPeopleStore } from "../src/pg-store.ts";
 import { replayPrivacy } from "../../../deploy/backup/privacy-replay.ts";
 import { dropDb, migratedDb, pgAvailable } from "./pg.ts";
@@ -416,6 +417,67 @@ describe.skipIf(!pgAvailable)("GDPR DEK crypto-shredding on deleteAll and replay
         .toEqual(["platform_all", "service_all"]);
       expect(policies.filter(p => p.tablename === "signup_attribution").map(p => p.policyname).sort())
         .toEqual(["platform_all", "service_all"]);
+    } finally {
+      await sql.close();
+      await store.close();
+    }
+  }, 120_000);
+
+  test.skipIf(!pgAvailable)("0124 scrubs other members' sourcing tickets for erased prospects, ignores fully-lifted global staff holds, and migrate(reset) drops analytics", async () => {
+    const url = await migratedDb("cutover_0124");
+    pgUrls.push(url);
+    const sql = new SQL({ url, max: 2 });
+    const store = new PgPeopleStore(sql);
+    const at = Date.UTC(2026, 11, 20, 12, 0, 0);
+    const hashKey = "cutover-0124-hash-key";
+    const accounts = new Accounts(store, { hashKey, now: () => at, apps: id => APPS[id], sql });
+    const e164 = "+12125550799";
+    const personId = randomUUID();
+    const phoneHash = accounts.phoneHash(e164);
+    try {
+      await store.createPerson({ id: personId, e164, method: "otp_sms", at, lowestAge: 29, phoneHash });
+
+      // 1. A fully-lifted global staff hold (released across all apps) must not block hasActiveSafetyHoldOrQuarantine
+      //    or write a false erasure_hold_carryover quarantine on deleteAll.
+      await sql`insert into platform.staff_safety_holds (person_id, app_id, decision_id, held_at, released_apps)
+        values (${personId}::uuid, null, ${randomUUID()}::uuid, ${new Date(at)}, array['ntwrk','slop','peon','friends']::text[])`;
+      expect(await accounts.hasActiveSafetyHoldOrQuarantine(personId)).toBe(false);
+      // Verify platform_service role can execute the updated column-level select too.
+      const heldAsPlatformSvc = await sql.begin(async tx => {
+        await tx`set local role platform_service`;
+        const svcAccounts = new Accounts(new PgPeopleStore(tx as unknown as SQL), { hashKey, now: () => at, apps: id => APPS[id], sql: tx as unknown as SQL });
+        return svcAccounts.hasActiveSafetyHoldOrQuarantine(personId);
+      });
+      expect(heldAsPlatformSvc).toBe(false);
+
+      // 2. Another member's external_sourcing_ticket referencing this person's bound prospect (by prospect_id & dedupe_hash)
+      //    must be scrubbed when deleteAll runs purge_bound_external_prospects.
+      const dedupeHash = "d".repeat(64);
+      await sql.begin(async tx => {
+        await tx`select set_config('app.current_app', 'slop', true), set_config('app.app_id', 'slop', true)`;
+        await tx`insert into platform.external_prospects
+          (id, city, source_platform, assigned_persona_id, dedupe_hash, phone_hash, first_name, stated_age, gender, consent_state, expires_at)
+          values ('pros-0124-1', 'nyc', 'hinge', 'nyc-f', ${dedupeHash}, ${phoneHash}, 'TestProspect', 29, 'woman', 'intro_single_only', ${new Date(at + 86_400_000)})`;
+        await tx`insert into platform.external_sourcing_tickets
+          (id, city, app_id, member_id, prospect_id, prospect_dedupe_hash, assigned_persona_id, state)
+          values ('tkt-0124-other-member', 'nyc', 'slop', 'other-member-42', 'pros-0124-1', ${dedupeHash}, 'nyc-f', 'member_probed')`;
+      });
+
+      expect(await accounts.deleteAll({ e164, personId })).toBe(true);
+
+      const survivingTickets = await sql.begin(async tx => {
+        await tx`select set_config('app.current_app', 'slop', true), set_config('app.app_id', 'slop', true)`;
+        return tx`select id from platform.external_sourcing_tickets where id = 'tkt-0124-other-member'`;
+      });
+      expect(survivingTickets).toEqual([]);
+      const falseQuarantine = await sql`select person_id from platform.person_safety_quarantine where person_id = ${personId}`;
+      expect(falseQuarantine).toEqual([]);
+
+      // 3. migrate({ reset: true }) drops the analytics schema cleanly.
+      await sql`insert into analytics.trajectory_deks (person_id, key_version, wrapped_dek)
+        values (${randomUUID()}::uuid, 1, decode('deadbeef', 'hex'))`;
+      await migrate(url, { reset: true });
+      expect(await sql`select count(*)::int as n from analytics.trajectory_deks`).toEqual([{ n: 0 }]);
     } finally {
       await sql.close();
       await store.close();

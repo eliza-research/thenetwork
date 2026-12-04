@@ -10,9 +10,6 @@ export type ChaosFaultKind =
   | { kind: "account_lock"; accounts: string[] }
   | { kind: "blooio_safety"; action: "reply_only" | "new_conversations_paused" | "account_review" }
   | { kind: "email_bounce_storm"; hardBounceRate: number; spamComplaintRate: number }
-  | { kind: "webhook_delayed"; delayMs: number }
-  | { kind: "venue_closed"; venueIds?: string[]; status?: "CLOSED_TEMPORARILY" | "CLOSED_PERMANENTLY" }
-  | { kind: "bumble_24h_expire" }
   | { kind: "twilio_rate_limit"; retryAfterSec?: number }
   | { kind: "llm_timeout"; delayMs?: number }
   | { kind: "tcp_drop" }

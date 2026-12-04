@@ -280,4 +280,14 @@ describe("Wave 1-B supporting core extensions", () => {
     expect(listedEventMinimumAge({ title: "Speed Dating Night", description: "Singles mixer for young professionals" })).toBe(18);
     expect(listedEventMinimumAge({ title: "Saturday Park Run", description: "All-ages 5k along the river" })).toBe(0);
   });
+
+  test("validateExternalUrl blocks percent-encoded contact smuggling, path traversal, and malformed escapes", () => {
+    expect(validateExternalUrl("https://www.meetup.com/find?q=alice%40gmail.com")).toBeNull();
+    expect(validateExternalUrl("https://www.meetup.com/find?q=alice%2540gmail.com")).toBeNull();
+    expect(validateExternalUrl("https://www.meetup.com/find?p=212%2D555%2D0199")).toBeNull();
+    expect(validateExternalUrl("https://www.facebook.com/marketplace/%2e%2e/alice.smith")).toBeNull();
+    expect(validateExternalUrl("https://www.facebook.com/marketplace/%2Fadmin")).toBeNull();
+    expect(validateExternalUrl("https://www.meetup.com/find?q=%E0%A4%A")).toBeNull();
+    expect(validateExternalUrl("https://www.meetup.com/find?q=climbing")).toBe("https://www.meetup.com/find?q=climbing");
+  });
 });

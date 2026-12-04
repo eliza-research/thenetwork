@@ -2560,5 +2560,32 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
     expect(slopTicketRow?.app_id).toBe("slop");
     expect(slopTicketRow?.state).toBe("warm_invite");
     expect(slopTicketRow?.updated_at.getTime()).toBe(clock.now());
+
+    // Cross-app / cross-member colliding ticket ID cannot overwrite an existing ticket.
+    const ownTicketId = "tkt-cross-app-guard-1";
+    const createdSlop = await svc.meetup.upsertSourcingTicket("slop", {
+      id: ownTicketId,
+      city: "nyc",
+      memberId: anchorMemberId,
+      assignedPersonaId: "nyc-f",
+      state: "scouting",
+    });
+    expect(createdSlop).toEqual({ ok: true, id: ownTicketId });
+    const hijackApp = await svc.meetup.upsertSourcingTicket("friends", {
+      id: ownTicketId,
+      city: "nyc",
+      memberId: anchorMemberId,
+      assignedPersonaId: "nyc-f",
+      state: "venue_verified_booked",
+    });
+    expect(hijackApp).toEqual({ ok: false, reason: "invalid_transition" });
+    const hijackMember = await svc.meetup.upsertSourcingTicket("slop", {
+      id: ownTicketId,
+      city: "nyc",
+      memberId: "other-member-999",
+      assignedPersonaId: "nyc-f",
+      state: "venue_verified_booked",
+    });
+    expect(hijackMember).toEqual({ ok: false, reason: "invalid_transition" });
   }, T);
 });

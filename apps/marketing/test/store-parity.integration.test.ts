@@ -4,6 +4,8 @@ import { SimClock } from "../../../packages/core/src/clock.ts";
 import { SQL } from "../../../packages/core/src/runtime/postgres.ts";
 import { findExecutable } from "../../../packages/core/src/runtime/process.ts";
 import { applySchema, DEV_PG_PORT, devPgUp } from "../../../packages/db/dev-pg.ts";
+import { applyAttributionToBandit } from "../src/bandit.ts";
+import { BdPipelineEngine } from "../src/bd-engine.ts";
 import { createNetworkCoreBridge } from "../src/network-bridge.ts";
 import {
   computeMarketingPhoneHash,
@@ -1051,5 +1053,464 @@ describe.skipIf(!pgAvailable)("MemoryMarketingStore vs PgMarketingStore 1:1 pari
     const [mMissing, pMissing] = await pair.both((s) => s.deleteContactSuppression("supp-nonexistent"));
     expect(mMissing).toEqual({ deleted: false });
     expect(pMissing).toEqual({ deleted: false });
+  }, TEST_TIMEOUT);
+
+  test("16. Pass-7 PG/Memory parity: NULL age upsert/recordHumanAge, worker/platform phone suppression, evaluateProof/markTaskPaid age persistence, and overview/hook/device/cancel parity", async () => {
+    const [mCamp, pCamp] = await pair.both((s) =>
+      s.createCampaign({
+        id: "camp-pass7-parity",
+        slug: "pass7-parity",
+        name: "Pass-7 Parity",
+        city: "nyc",
+        appId: "ntwrk",
+        desireLane: "elite_serendipity",
+        monthlyBudgetCents: 500_000,
+        dailyCapCents: 100_000,
+        maxTaskCents: 50_000,
+        billingArmed: true,
+        status: "active",
+      }),
+    );
+    expect(pCamp.id).toBe(mCamp.id);
+
+    // 1. upsertHuman + recordHumanAge with NULL age must NOT crash PG NOT NULL age_verified
+    const [mNullHuman, pNullHuman] = await pair.both((s) =>
+      s.upsertHuman({
+        id: "hm-pass7-null-age",
+        handleOrEmailHmac: "hmac-pass7-null-age",
+        contactEmail: "  CaseSpace@Example.Test  ",
+        displayLabel: "Null Age Contact",
+        channel: "email",
+        role: "street_worker",
+        city: "nyc",
+        lowestAge: null,
+        dailySendsToday: 2,
+      }),
+    );
+    expect(mNullHuman.lowestAge).toBeNull();
+    expect(pNullHuman.lowestAge).toBeNull();
+    expect(mNullHuman.dailySendsToday).toBe(2);
+    expect(pNullHuman.dailySendsToday).toBe(2);
+
+    // Conflict upsert with omitted city/contactEmail/dailySendsToday must preserve existing values
+    const [mPreserved, pPreserved] = await pair.both((s) =>
+      s.upsertHuman({
+        handleOrEmailHmac: "hmac-pass7-null-age",
+        displayLabel: "Null Age Contact Updated",
+        channel: "email",
+        role: "street_worker",
+      }),
+    );
+    expect(mPreserved.city).toBe("nyc");
+    expect(pPreserved.city).toBe("nyc");
+    expect(mPreserved.dailySendsToday).toBe(2);
+    expect(pPreserved.dailySendsToday).toBe(2);
+    expect(mPreserved.contactEmail).toBe(pPreserved.contactEmail);
+
+    const [mRecNull, pRecNull] = await pair.both((s) =>
+      s.recordHumanAge(mNullHuman.id, Number.NaN),
+    );
+    expect(mRecNull.lowestAge).toBeNull();
+    expect(pRecNull.lowestAge).toBeNull();
+
+    // Update to adult age 27, then verify evaluateProof persists human.lowestAge onto task.worker_age_years
+    await pair.both((s) => s.recordHumanAge(mNullHuman.id, 27));
+    const [mTask, pTask] = await pair.both((s) =>
+      s.createTask({
+        id: "task-pass7-age",
+        campaignId: "camp-pass7-parity",
+        tier: 4,
+        taskKind: "street_fliering",
+        title: "Age persistence task",
+        briefText: "Distribute fliers.",
+        vendorChannel: "rentahuman",
+        assigneeHumanId: mNullHuman.id,
+        assigneeAgeYears: null,
+        amountCents: 3_000,
+        payoutRail: "fiat_stripe",
+        status: "shift_active",
+      }),
+    );
+    expect(pTask.id).toBe(mTask.id);
+    const [mProof, pProof] = await pair.both((s) =>
+      s.createProof({
+        id: "proof-pass7-age",
+        taskId: "task-pass7-age",
+        proofKind: "street_shift",
+        evidenceUrl: "https://example.com/shift-proof.jpg",
+        ftcDisclosed: true,
+        geoTimeValid: true,
+        likenessReleaseOk: true,
+        verifiedSignupsCount: 1,
+      }),
+    );
+    expect(pProof.id).toBe(mProof.id);
+    const [mEval, pEval] = await pair.both((s) =>
+      s.evaluateProof("proof-pass7-age", {
+        workerAge: null,
+        workerBanned: false,
+        shiftDone: true,
+      }),
+    );
+    expect(mEval.proof.verdict).toBe("verified");
+    expect(pEval.proof.verdict).toBe("verified");
+    const [mTaskAfter, pTaskAfter] = await pair.both((s) => s.getTask("task-pass7-age"));
+    expect(mTaskAfter?.assigneeAgeYears).toBe(27);
+    expect(pTaskAfter?.assigneeAgeYears).toBe(27);
+
+    // 2. isPhoneHashSuppressed catches minor worker_phone_hash in both Memory & PG
+    const minorPhoneHash = computeMarketingPhoneHash("+12125550177", HASH_KEY)!;
+    await pair.both((s) =>
+      s.recordContactSuppression({
+        contactHash: "minor-contact-hash-p7",
+        minorPhoneE164: "+12125550177",
+        sourceChannel: "intake",
+        reason: "minor_self_declared",
+        isMinor: true,
+      }),
+    );
+    const [mPhoneSupp, pPhoneSupp] = await pair.both((s) =>
+      s.isPhoneHashSuppressed!(minorPhoneHash),
+    );
+    expect(mPhoneSupp).toBe(true);
+    expect(pPhoneSupp).toBe(true);
+
+    // 3. Device preserveCounters brings offline -> online and preserves hostMachine
+    await pair.both((s) =>
+      s.upsertDevice({
+        id: "dev-pass7-1",
+        platform: "android",
+        serialOrUdid: "ser-p7-1",
+        label: "Pixel 9",
+        hostMachine: "mac-studio-1",
+        status: "offline",
+        batteryPct: 80,
+        tempC: 30,
+      }),
+    );
+    const [mDev, pDev] = await pair.both((s) =>
+      s.upsertDevice({
+        id: "dev-pass7-1",
+        platform: "android",
+        serialOrUdid: "ser-p7-1",
+        label: "Pixel 9",
+        status: "online",
+        batteryPct: 85,
+        tempC: 31,
+        preserveCounters: true,
+      }),
+    );
+    expect(mDev.status).toBe("online");
+    expect(pDev.status).toBe("online");
+    expect(mDev.hostMachine).toBe("mac-studio-1");
+    expect(pDev.hostMachine).toBe("mac-studio-1");
+
+    // 4. upsertSlopCashHook preserves existing fields on partial update
+    await pair.both((s) =>
+      s.upsertSlopCashHook({
+        id: "hook-pass7-1",
+        taskId: "task-pass7-age",
+        repoSlug: "elizaos/thenetwork",
+        issueNumber: 42,
+        vaultChain: "base",
+        estimatedUsdcCents: 5000,
+        externalTxHash: "0xabc123",
+        enabled: true,
+      }),
+    );
+    const [mHook, pHook] = await pair.both((s) =>
+      s.upsertSlopCashHook({
+        id: "hook-pass7-1",
+        taskId: "task-pass7-age",
+        estimatedUsdcCents: 6000,
+        enabled: true,
+      }),
+    );
+    expect(mHook.repoSlug).toBe("elizaos/thenetwork");
+    expect(pHook.repoSlug).toBe("elizaos/thenetwork");
+    expect(mHook.issueNumber).toBe(42);
+    expect(pHook.issueNumber).toBe(42);
+    expect(mHook.externalTxHash).toBe("0xabc123");
+    expect(pHook.externalTxHash).toBe("0xabc123");
+
+    // 5. getOverview counts only 'queued' outreach as queued, and cancelPendingOutreachForContact handles blank/whitespace emails
+    const [mAgentP7] = await pair.both((s) =>
+      s.upsertAgent({
+        id: "agent-pass7-1",
+        personaId: "operator",
+        displayName: "Op P7",
+        appId: "ntwrk",
+        provider: "surplus",
+        dailyTurnCap: 50,
+        status: "idle",
+      }),
+    );
+    await pair.both((s) =>
+      s.createOutreachMessage({
+        id: "out-p7-queued",
+        campaignId: "camp-pass7-parity",
+        agentId: mAgentP7.id,
+        humanId: mNullHuman.id,
+        channel: "email",
+        tier: 1,
+        bodySummary: "Queued message",
+        leakCheckPass: true,
+        desiredStatus: "queued",
+      }),
+    );
+    await pair.both((s) =>
+      s.createOutreachMessage({
+        id: "out-p7-drafted",
+        campaignId: "camp-pass7-parity",
+        agentId: mAgentP7.id,
+        humanId: mNullHuman.id,
+        channel: "email",
+        tier: 1,
+        bodySummary: "Drafted message",
+        leakCheckPass: true,
+        desiredStatus: "drafted",
+      }),
+    );
+    const [mOv, pOv] = await pair.both((s) => s.getOverview("camp-pass7-parity"));
+    expect(mOv.outreach.queued).toBe(1);
+    expect(pOv.outreach.queued).toBe(1);
+
+    // Blank email must NOT cancel unrelated rows; whitespace/case-mismatched email MUST cancel queued row
+    const [mCancelBlank, pCancelBlank] = await pair.both((s) =>
+      s.cancelPendingOutreachForContact({ contactEmail: "   " }),
+    );
+    expect(mCancelBlank).toBe(0);
+    expect(pCancelBlank).toBe(0);
+    const [mCancelMatch, pCancelMatch] = await pair.both((s) =>
+      s.cancelPendingOutreachForContact({ contactEmail: "casespace@example.test" }),
+    );
+    expect(mCancelMatch).toBe(2);
+    expect(pCancelMatch).toBe(2);
+  }, TEST_TIMEOUT);
+
+  test("17. Pass-7 PG/Memory parity: attribution dedupeKey + zero bandit double-counting, fromReserve guard, cumulative W-9 threshold, and atomic HMAC DTMF lockout", async () => {
+    await pair.both((s) =>
+      s.createCampaign({
+        id: "camp-pass7-bandit",
+        slug: "pass7-bandit",
+        name: "Pass-7 Bandit",
+        city: "nyc",
+        appId: "slop",
+        desireLane: "soulmate_dating",
+        monthlyBudgetCents: 500_000,
+        dailyCapCents: 200_000,
+        maxTaskCents: 100_000,
+        billingArmed: true,
+        status: "active",
+      }),
+    );
+    const [mArm, pArm] = await pair.both((s) =>
+      s.upsertBanditArm({
+        id: "arm-pass7-1",
+        campaignId: "camp-pass7-bandit",
+        armKey: "p7:arm:1",
+        label: "Pass-7 Arm 1",
+        track: "organic_play",
+        desireLane: "soulmate_dating",
+        alpha: 2,
+        beta: 2,
+        weight: 1,
+        status: "active",
+      }),
+    );
+    expect(pArm.id).toBe(mArm.id);
+
+    // recordAttributionEvent + applyAttributionToBandit must count ONCE (+3), not +6, and replay must add +0
+    const [mEv1, pEv1] = await pair.both((s) =>
+      s.recordAttributionEvent({
+        campaignId: "camp-pass7-bandit",
+        armId: "arm-pass7-1",
+        desireLane: "soulmate_dating",
+        eventKind: "signup_verified_adult",
+        city: "nyc",
+        appId: "slop",
+        count: 3,
+        dedupeKey: "dedupe-p7-attr-1",
+      }),
+    );
+    expect(mEv1.replayed).toBe(false);
+    expect(pEv1.replayed).toBe(false);
+    expect(mEv1.banditApplied).toBe(true);
+    expect(pEv1.banditApplied).toBe(true);
+
+    await pair.both((s, c) => applyAttributionToBandit(s, mEv1, c));
+    const [mArmAfter1, pArmAfter1] = await pair.both((s) => s.getBanditArm("arm-pass7-1"));
+    expect(mArmAfter1?.verifiedOutcomes).toBe(3);
+    expect(pArmAfter1?.verifiedOutcomes).toBe(3);
+    expect(mArmAfter1?.signups).toBe(3);
+    expect(pArmAfter1?.signups).toBe(3);
+
+    // Replayed dedupeKey returns replayed: true and does NOT increment arm again
+    const [mEv2, pEv2] = await pair.both((s) =>
+      s.recordAttributionEvent({
+        campaignId: "camp-pass7-bandit",
+        armId: "arm-pass7-1",
+        desireLane: "soulmate_dating",
+        eventKind: "signup_verified_adult",
+        city: "nyc",
+        appId: "slop",
+        count: 3,
+        dedupeKey: "dedupe-p7-attr-1",
+      }),
+    );
+    expect(mEv2.replayed).toBe(true);
+    expect(pEv2.replayed).toBe(true);
+    await pair.both((s, c) => applyAttributionToBandit(s, mEv2, c));
+    const [mArmAfter2, pArmAfter2] = await pair.both((s) => s.getBanditArm("arm-pass7-1"));
+    expect(mArmAfter2?.verifiedOutcomes).toBe(3);
+    expect(pArmAfter2?.verifiedOutcomes).toBe(3);
+
+    // authorizeSpend ignores fromReserve: true on entryType: "reserve" (cannot bypass cap/reservation) in BOTH stores
+    for (const store of [mem, pg]) {
+      const res = await store.authorizeSpend({
+        campaignId: "camp-pass7-bandit",
+        adapterId: "payouts:stripe",
+        tier: 4,
+        amountCents: 1000,
+        entryType: "reserve",
+        fromReserve: true,
+        idempotencyKey: "bad-from-reserve-1",
+      });
+      expect(res.entry.fromReserve).toBe(false);
+      expect(res.campaign.reservedCents).toBe(1000);
+    }
+
+    // Cumulative annual W-9 threshold in PgMarketingStore.claimFiatPayout: $450 paid + $200 > $600 => FIAT_PAYOUT_W9_REQUIRED
+    const w9Pg = new PgMarketingStore(sql, {
+      clock: pgClock,
+      hashKey: HASH_KEY,
+      verifiedFiatDestinations: ({
+        workerId,
+        rail,
+      }: {
+        workerId: string;
+        rail: "fiat_stripe" | "fiat_tremendous";
+      }) => ({
+        workerId,
+        rail,
+        realm: "sandbox",
+        version: "v1",
+        providerAccount: "acct_p7",
+        fundingRef: "src_p7",
+        destinationRef: "dest_p7",
+      }),
+    });
+    const w9Worker = await w9Pg.upsertHuman({
+      id: "hm-w9-cum-1",
+      handleOrEmailHmac: "hmac-w9-cum-1",
+      displayLabel: "W9 Cumulative Worker",
+      channel: "email",
+      role: "street_worker",
+      city: "nyc",
+      lowestAge: 30,
+    });
+    const paidNow = new Date(pgClock.now());
+    await sql`
+      update marketing.humans
+      set contract_signed = true, contract_signed_at = ${paidNow}, age_verified = true
+      where id = ${w9Worker.id}
+    `;
+    // Insert a prior $450 paid task in the same UTC year
+    await sql`
+      insert into marketing.tasks (
+        id, campaign_id, human_id, tier, task_kind, app_id, city, title, brief_text,
+        vendor_channel, worker_age_years, amount_cents, payout_rail, proof_verified, status, paid_at
+      ) values (
+        'task-w9-prior-450', 'camp-pass7-bandit', ${w9Worker.id}, 4, 'street_fliering', 'slop', 'nyc',
+        'Prior paid shift', 'Prior shift', 'rentahuman', 30, 45000, 'fiat_stripe', true, 'paid', ${paidNow}
+      )
+    `;
+    const newW9Task = await w9Pg.createTask({
+      id: "task-w9-new-200",
+      campaignId: "camp-pass7-bandit",
+      tier: 4,
+      taskKind: "street_fliering",
+      title: "Second shift $200",
+      briefText: "Second shift",
+      vendorChannel: "rentahuman",
+      assigneeHumanId: w9Worker.id,
+      assigneeAgeYears: 30,
+      amountCents: 20_000,
+      payoutRail: "fiat_stripe",
+      status: "shift_active",
+    });
+    const w9Proof = await w9Pg.createProof({
+      id: "proof-w9-new-200",
+      taskId: newW9Task.id,
+      proofKind: "street_shift",
+      evidenceUrl: "https://example.com/w9-proof.jpg",
+      ftcDisclosed: true,
+      geoTimeValid: true,
+      likenessReleaseOk: true,
+      verifiedSignupsCount: 1,
+    });
+    await w9Pg.evaluateProof(w9Proof.id, {
+      workerAge: 30,
+      workerBanned: false,
+      shiftDone: true,
+    });
+    const w9Admission = await w9Pg.claimFiatPayout({ taskId: newW9Task.id, proofId: w9Proof.id });
+    expect(w9Admission).toEqual({ kind: "blocked", reason: "FIAT_PAYOUT_W9_REQUIRED" });
+
+    // Atomic HMAC DTMF challenge lockout + plaintextPinForVoice in BOTH Memory and PG
+    const dtmfSecret = "dtmf-signing-secret-parity-32bytes";
+    const prodEnv = { MARKETING_ENV: "production" };
+    const mBd = new BdPipelineEngine({ clock: memClock, store: mem, env: prodEnv });
+    const pBd = new BdPipelineEngine({ clock: pgClock, store: pg, env: prodEnv });
+    const mChal = await mBd.createPersistedDtmfChallenge(
+      "deal-dtmf-p7",
+      "+12125550101",
+      dtmfSecret,
+    );
+    const pChal = await pBd.createPersistedDtmfChallenge(
+      "deal-dtmf-p7",
+      "+12125550101",
+      dtmfSecret,
+    );
+    expect(mChal.plaintextPinForVoice).toMatch(/^\d{6}$/);
+    expect(pChal.plaintextPinForVoice).toBe(mChal.plaintextPinForVoice);
+    expect(mChal.pinRedacted).toBe(true);
+    expect(pChal.pinRedacted).toBe(true);
+    expect(mChal.expectedPin).toBeUndefined();
+    expect(pChal.expectedPin).toBeUndefined();
+
+    // 5 concurrent wrong attempts (MAX_DTMF_FAILED_ATTEMPTS = 5) must lock out the challenge cleanly
+    const [mWrong, pWrong] = await Promise.all([
+      Promise.all([
+        mBd.verifyPersistedDtmfPin("deal-dtmf-p7", "000000", dtmfSecret),
+        mBd.verifyPersistedDtmfPin("deal-dtmf-p7", "000001", dtmfSecret),
+        mBd.verifyPersistedDtmfPin("deal-dtmf-p7", "000002", dtmfSecret),
+        mBd.verifyPersistedDtmfPin("deal-dtmf-p7", "000003", dtmfSecret),
+        mBd.verifyPersistedDtmfPin("deal-dtmf-p7", "000004", dtmfSecret),
+      ]),
+      Promise.all([
+        pBd.verifyPersistedDtmfPin("deal-dtmf-p7", "000000", dtmfSecret),
+        pBd.verifyPersistedDtmfPin("deal-dtmf-p7", "000001", dtmfSecret),
+        pBd.verifyPersistedDtmfPin("deal-dtmf-p7", "000002", dtmfSecret),
+        pBd.verifyPersistedDtmfPin("deal-dtmf-p7", "000003", dtmfSecret),
+        pBd.verifyPersistedDtmfPin("deal-dtmf-p7", "000004", dtmfSecret),
+      ]),
+    ]);
+    expect(mWrong.every((r) => !r.verified)).toBe(true);
+    expect(pWrong.every((r) => !r.verified)).toBe(true);
+
+    // Even the real PIN is rejected after 5 wrong attempts (challenge locked & purged)
+    const mAfterLock = await mBd.verifyPersistedDtmfPin(
+      "deal-dtmf-p7",
+      mChal.plaintextPinForVoice,
+      dtmfSecret,
+    );
+    const pAfterLock = await pBd.verifyPersistedDtmfPin(
+      "deal-dtmf-p7",
+      pChal.plaintextPinForVoice,
+      dtmfSecret,
+    );
+    expect(mAfterLock.verified).toBe(false);
+    expect(pAfterLock.verified).toBe(false);
   }, TEST_TIMEOUT);
 });

@@ -1237,7 +1237,14 @@ export async function callTool(name: ToolName, args: unknown, c: CallContext): P
       const status: PublicStatus = person === null ? "not_joined" : await c.hooks.status(person, g.app, g.phoneKey);
       // Only a joined, live member: the profile never creates a member and never reaches a stopped or held one.
       if (person === null || !toolAllowedFor("SubmitProfileTool", memberStatus[status])) return { kind: "ok", data: { app: a.id, submitted: false, status, next_step: nextStep(status, a) } };
-      const fpSource = chk.profileExtras ? `${chk.about!}\n${JSON.stringify(chk.profileExtras)}` : chk.about!;
+      let effectiveExtras = chk.profileExtras;
+      let minorListingBlocked = false;
+      if (chk.profileExtras?.listingDraft && await c.hooks.minorMember(person, g.phoneKey)) {
+        minorListingBlocked = true;
+        const { listingDraft: _dropped, ...restExtras } = chk.profileExtras;
+        effectiveExtras = Object.keys(restExtras).length ? restExtras : undefined;
+      }
+      const fpSource = effectiveExtras ? `${chk.about!}\n${JSON.stringify(effectiveExtras)}` : chk.about!;
       const fingerprint = profileSubmissionFingerprint(g.app, g.id, fpSource);
       const unresolved: ToolOutcome = { kind: "error", message: "The profile delivery is unconfirmed. Check your app status before making changes." };
       let nextQuestion: string | undefined;
@@ -1246,8 +1253,8 @@ export async function callTool(name: ToolName, args: unknown, c: CallContext): P
         if (claim === "ProfileClaimRefused") return { kind: "invalid_grant" };
         if (claim === "ProfileClaimPending") return unresolved;
         if (claim === "ProfileClaimStart") {
-          const delivery = chk.profileExtras
-            ? await submitProfile(person, g.app, g.phoneKey, chk.about!, chk.profileExtras)
+          const delivery = effectiveExtras
+            ? await submitProfile(person, g.app, g.phoneKey, chk.about!, effectiveExtras)
             : await submitProfile(person, g.app, g.phoneKey, chk.about!);
           const accepted = delivery === "accepted" || (typeof delivery === "object" && delivery.status === "accepted");
           if (typeof delivery === "object" && delivery.status === "accepted" && delivery.nextQuestion) nextQuestion = delivery.nextQuestion;
@@ -1279,16 +1286,20 @@ export async function callTool(name: ToolName, args: unknown, c: CallContext): P
       const lc = await resolveLeakContext(c, g);
       const safeQuestion = nextQuestion && passesOutputGate(nextQuestion, { forbidden: lc.forbidden, facts: lc.facts, allow: lc.allow, contacts: true, canaryShapes: true, sensitiveTerms: false })
         ? nextQuestion : undefined;
+      const draftNote = minorListingBlocked
+        ? " Local exchange listings are for adults (18+) only and were not saved."
+        : effectiveExtras?.listingDraft
+          ? " Any listing draft is not published yet; the person must confirm it by direct text."
+          : "";
       let view: LookingForView | undefined;
       try {
         view = await c.hooks.lookingFor?.(person, g.app, g.phoneKey);
       } catch (e) {
         c.log(`[mcp] ${g.app} submit_profile looking_for read failed grant=${g.id}: ${(e as Error).message}`);
         return { kind: "ok", data: { app: a.id, submitted: true, status, looking_for: [], check_with_person: [], ...(safeQuestion ? { next_question: safeQuestion } : {}),
-          next_step: `${a.name} has it. What is active for the person could not be read now: call list_looking_for later to check. Change nothing unless they ask.` } };
+          next_step: `${a.name} has it. What is active for the person could not be read now: call list_looking_for later to check. Change nothing unless they ask.` + draftNote } };
       }
       const shown = shownLookingFor(view, lc.forbidden);
-      const draftNote = chk.profileExtras?.listingDraft ? " Any listing draft is not published yet; the person must confirm it by direct text." : "";
       return { kind: "ok", data: { app: a.id, submitted: true, status, looking_for: reads ? shown.looking_for : [], check_with_person: reads ? shown.check_with_person : [], ...(safeQuestion ? { next_question: safeQuestion } : {}),
         next_step: (!shown.check_with_person.length ? `${a.name} has it. It will only text the person if anything is still missing or when a match is ready.`
           : reads ? `${a.name} has it. Some of it may not match what is active for the person: see check_with_person. Ask them about each one. Change nothing unless they ask.`

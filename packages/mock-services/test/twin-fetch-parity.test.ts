@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { SimClock } from "@thenetwork/core";
+import { serveHttp } from "../../core/src/runtime/http.ts";
 import { startMockServices, type MockServicesServer } from "../src/index.ts";
 import {
   BUILTIN_TWIN_REWRITE_RULES,
@@ -314,6 +315,10 @@ const RULE_PROBES: Readonly<Record<string, RuleProbe>> = {
     url: "https://data.cityofchicago.org/resource/r5kz-chrr.json?$limit=5",
     method: "GET",
   },
+  austin_opendata: {
+    url: "https://data.austintexas.gov/resource/ecmv-9xxi.json?$limit=5",
+    method: "GET",
+  },
   discovery_hn: {
     url: "https://hn.algolia.com/api/v1/search?query=nyc",
     method: "GET",
@@ -568,5 +573,307 @@ describe("BUILTIN_TWIN_REWRITE_RULES exhaustive route-parity contract", () => {
 
   it("blocks unmapped external hosts in strict mode with TwinExternalLeakError", async () => {
     await expect(twinFetch("https://unmapped.example.invalid/ping")).rejects.toBeInstanceOf(TwinExternalLeakError);
+  });
+
+  it("blocks external 3xx redirects in strict createTwinFetch while allowing loopback redirects", async () => {
+    const redirectServer = await serveHttp({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch: async (req) => {
+        const u = new URL(req.url);
+        if (u.pathname === "/ext-302") {
+          return new Response(null, { status: 302, headers: { location: "https://evil.example.invalid/leak" } });
+        }
+        if (u.pathname === "/local-302") {
+          return new Response(null, { status: 302, headers: { location: "/ok" } });
+        }
+        if (u.pathname === "/loop") {
+          return new Response(null, { status: 302, headers: { location: "/loop" } });
+        }
+        return new Response(JSON.stringify({ ok: true }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      },
+    });
+    try {
+      const origin = redirectServer.url.toString().replace(/\/$/, "");
+      // Loopback 302 -> external host must throw TwinExternalLeakError
+      await expect(twinFetch(`${origin}/ext-302`)).rejects.toBeInstanceOf(TwinExternalLeakError);
+
+      // Caller-explicit redirect: "manual" returns the 302 without following
+      const manual = await twinFetch(`${origin}/ext-302`, { redirect: "manual" });
+      expect(manual.status).toBe(302);
+      expect(manual.headers.get("location")).toBe("https://evil.example.invalid/leak");
+
+      // Loopback 302 -> loopback target succeeds
+      const localOk = await twinFetch(`${origin}/local-302`);
+      expect(localOk.status).toBe(200);
+      expect(await localOk.json()).toEqual({ ok: true });
+
+      // Redirect loop terminates after max 10 hops
+      await expect(twinFetch(`${origin}/loop`)).rejects.toThrow(/Too many redirects/i);
+
+      // Strict mode without mockBaseUrl also blocks 302 -> external
+      const strictNoBase = createTwinFetch({ strict: true, env: { NODE_ENV: "test" } });
+      await expect(strictNoBase(`${origin}/ext-302`)).rejects.toBeInstanceOf(TwinExternalLeakError);
+    } finally {
+      await redirectServer.stop(true);
+    }
+  });
+
+  it("returns city-specific open-data schemas for SF, LA, Chicago, and Austin via twinFetch", async () => {
+    const sfRes = await twinFetch("https://data.sfgov.org/resource/pyih-qa8i.json?$limit=5");
+    expect(sfRes.status).toBe(200);
+    const sfRows = (await sfRes.json()) as Array<Record<string, unknown>>;
+    expect(sfRows.length).toBeGreaterThan(0);
+    expect(sfRows[0]!.business_id).toBeTruthy();
+    expect(sfRows[0]!.business_name).toBeTruthy();
+
+    const laRes = await twinFetch("https://data.lacity.org/resource/6rrh-rzua.json?$limit=5");
+    expect(laRes.status).toBe(200);
+    const laRows = (await laRes.json()) as Array<Record<string, unknown>>;
+    expect(laRows.length).toBeGreaterThan(0);
+    expect(laRows[0]!.location_account).toBeTruthy();
+    expect(laRows[0]!.dba_name).toBeTruthy();
+
+    const chiRes = await twinFetch("https://data.cityofchicago.org/resource/4ijn-s7e5.json?$limit=5");
+    expect(chiRes.status).toBe(200);
+    const chiRows = (await chiRes.json()) as Array<Record<string, unknown>>;
+    expect(chiRows.length).toBeGreaterThan(0);
+    expect(chiRows[0]!.inspection_id).toBeTruthy();
+    expect(chiRows[0]!.dba_name).toBeTruthy();
+
+    const atxRes = await twinFetch("https://data.austintexas.gov/resource/ecmv-9xxi.json?$limit=5");
+    expect(atxRes.status).toBe(200);
+    const atxRows = (await atxRes.json()) as Array<Record<string, unknown>>;
+    expect(atxRows.length).toBeGreaterThan(0);
+    expect(atxRows[0]!.facility_id).toBeTruthy();
+    expect(atxRows[0]!.restaurant_name).toBeTruthy();
+  });
+
+  it("routes NYS SLA hrvs-fxs2 to pending principals, GitHub /users/:login to user profile, and Thumbtack v2 pros/quotes", async () => {
+    const slaPendingRes = await twinFetch("https://data.ny.gov/resource/hrvs-fxs2.json?$limit=3");
+    expect(slaPendingRes.status).toBe(200);
+    const slaPending = (await slaPendingRes.json()) as Array<{ principal_name?: string; license_status?: string }>;
+    expect(slaPending.length).toBeGreaterThan(0);
+    expect(slaPending[0]!.principal_name).toBeTruthy();
+    expect(slaPending[0]!.license_status).toBe("Pending");
+
+    const slaActiveRes = await twinFetch("https://data.ny.gov/resource/9s3h-wmdd.json?$limit=3");
+    expect(slaActiveRes.status).toBe(200);
+    const slaActive = (await slaActiveRes.json()) as Array<{ principal_name?: string }>;
+    expect(slaActive.length).toBeGreaterThan(0);
+    expect(slaActive[0]!.principal_name).toBeUndefined();
+
+    const ghUserRes = await twinFetch("https://api.github.com/users/octodev");
+    expect(ghUserRes.status).toBe(200);
+    const ghUser = (await ghUserRes.json()) as { login: string; email: string };
+    expect(ghUser.login).toBe("octodev");
+    expect(ghUser.email).toContain("@");
+
+    const ttProsRes = await twinFetch("https://pro-api.thumbtack.com/v2/pros?city=nyc");
+    expect(ttProsRes.status).toBe(200);
+    const ttPros = (await ttProsRes.json()) as { pros: Array<{ id: string }> };
+    expect(ttPros.pros.length).toBeGreaterThan(0);
+
+    const ttQuoteRes = await twinFetch("https://pro-api.thumbtack.com/v2/quotes", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ proId: ttPros.pros[0]!.id, projectDetails: "Need photo setup" }),
+    });
+    expect(ttQuoteRes.status).toBe(201);
+  });
+
+  it("returns error_details.code on real Apollo 429 rate-limit responses", async () => {
+    await fetch(`${mock.url}/_mock/chaos`, {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        id: "apollo_rl_parity",
+        service: "apollo",
+        probability: 1,
+        fault: { kind: "rate_limit_spike", multiplier: 100, retryAfterSec: 25 },
+      }),
+    });
+    try {
+      const first = await twinFetch("https://api.apollo.io/api/v1/people/match", {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-api-key": "ap_parity" },
+        body: JSON.stringify({ first_name: "Maya", last_name: "Lin" }),
+      });
+      expect(first.status).toBe(200);
+
+      const second = await twinFetch("https://api.apollo.io/api/v1/people/match", {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-api-key": "ap_parity" },
+        body: JSON.stringify({ first_name: "Maya", last_name: "Lin" }),
+      });
+      expect(second.status).toBe(429);
+      const body = (await second.json()) as { code?: string; error_details?: { code?: string } };
+      expect(body.code).toBe("RATE_LIMIT_EXCEEDED");
+      expect(body.error_details?.code).toBe("USAGE.RATE_LIMIT.API_RATE_LIMIT_EXCEEDED");
+    } finally {
+      await fetch(`${mock.url}/_mock/chaos`, { method: "DELETE" });
+    }
+  });
+
+  it("unifies Stripe webhook_endpoints through ctx.webhooks, preserves transfer metadata, and tags service names accurately", async () => {
+    const received: Array<{ body: Record<string, unknown>; sig: string | null }> = [];
+    const receiver = await serveHttp({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch: async (req) => {
+        const body = (await req.json()) as Record<string, unknown>;
+        received.push({ body, sig: req.headers.get("stripe-signature") });
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      },
+    });
+    try {
+      const hookUrl = `${receiver.url.toString().replace(/\/$/, "")}/stripe-hook`;
+      const regRes = await twinFetch("https://api.stripe.com/v1/webhook_endpoints", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ url: hookUrl, secret: "whsec_unified_1", enabled_events: ["*"] }),
+      });
+      expect(regRes.status).toBe(200);
+
+      // Transfer via ops.ts (form-encoded metadata[...]) delivers to endpoint registered via stripe.ts!
+      const trRes = await twinFetch("https://api.stripe.com/v1/transfers", {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({
+          amount: "3200",
+          currency: "usd",
+          destination: "acct_worker_meta",
+          "metadata[campaignId]": "camp_nyc_42",
+          "metadata[taskId]": "task_99",
+        }).toString(),
+      });
+      expect(trRes.status).toBe(200);
+      const trJson = (await trRes.json()) as { id: string; metadata: Record<string, string> };
+      expect(trJson.metadata).toEqual({ campaignId: "camp_nyc_42", taskId: "task_99" });
+
+      // Reversal webhook carries metadata
+      const revRes = await twinFetch(`https://api.stripe.com/v1/transfers/${trJson.id}/reversals`, {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({ amount: "1000" }).toString(),
+      });
+      expect(revRes.status).toBe(200);
+
+      // PaymentIntent via stripe.ts dispatches through ctx.webhooks (recorded in mock.webhooks.history)
+      const piRes = await twinFetch("https://api.stripe.com/v1/payment_intents", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ amount: 5000, currency: "usd", confirm: true }),
+      });
+      expect(piRes.status).toBe(200);
+
+      const types = received.map((r) => r.body.type);
+      expect(types).toContain("transfer.created");
+      expect(types).toContain("transfer.reversed");
+      expect(types).toContain("payment_intent.succeeded");
+      for (const r of received) {
+        expect(r.sig).toMatch(/^t=\d+,v1=[0-9a-f]{64}$/);
+      }
+      const reversedEvt = received.find((r) => r.body.type === "transfer.reversed")!;
+      const revObj = (reversedEvt.body.data as { object: { metadata?: Record<string, string> } }).object;
+      expect(revObj.metadata).toEqual({ campaignId: "camp_nyc_42", taskId: "task_99" });
+      expect(mock.webhooks.history.some((h) => h.service === "stripe" && h.eventType === "payment_intent.succeeded")).toBe(true);
+
+      // Verify real MockServiceName traffic tags (not collapsed into "ops" or "discovery")
+      const trafficRes = await fetch(`${mock.url}/_mock/traffic?service=stripe`);
+      const trafficJson = (await trafficRes.json()) as { entries: Array<{ path: string; service: string }> };
+      expect(trafficJson.entries.some((e) => e.path === "/ops/stripe/v1/payment_intents" && e.service === "stripe")).toBe(true);
+      expect(trafficJson.entries.some((e) => e.path === "/ops/stripe/v1/webhook_endpoints" && e.service === "stripe")).toBe(true);
+    } finally {
+      await receiver.stop(true);
+    }
+  });
+
+  it("accepts creator_video proof types in RentAHuman dryRun preview, validates cloud-auth URLs with 400, and honors checkWebCaptcha probability + web service", async () => {
+    const dryRunRes = await twinFetch("https://rentahuman.ai/api/mcp", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 11,
+        method: "tools/call",
+        params: {
+          name: "create_bounty",
+          arguments: {
+            dryRun: true,
+            pay: { type: "fixed", amount: 15000, estimatedHours: 2 },
+            location: { city: "New York", country: "US", isRemoteAllowed: false },
+            proof: { criteria: "Upload 30s vertical street interview", types: ["link", "video"] },
+          },
+        },
+      }),
+    });
+    expect(dryRunRes.status).toBe(200);
+    const dryRunJson = (await dryRunRes.json()) as { result: { structuredContent: { dryRun: { cost: { total: { amount: number } } } } } };
+    expect(dryRunJson.result.structuredContent.dryRun.cost.total.amount).toBeGreaterThan(15000);
+
+    // Malformed & non-HTTP(S) cloud-auth redirect URLs return HTTP 400 (never 500)
+    const badGet = await fetch(`${mock.url}/cloud/authorize?auto=1&challenge=abc&state=st1&networkSite=not-a-valid-url`, {
+      redirect: "manual",
+    });
+    expect(badGet.status).toBe(400);
+
+    const jsSchemePost = await fetch(`${mock.url}/cloud/authorize`, {
+      method: "POST",
+      redirect: "manual",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        challenge: "abc",
+        state: "st1",
+        redirect_uri: "javascript:alert(1)",
+      }).toString(),
+    });
+    expect(jsSchemePost.status).toBe(400);
+
+    const badDenyPost = await fetch(`${mock.url}/cloud/authorize`, {
+      method: "POST",
+      redirect: "manual",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        decision: "deny",
+        redirect_uri: "://broken",
+      }).toString(),
+    });
+    expect(badDenyPost.status).toBe(400);
+
+    // checkWebCaptcha: probability 0 never triggers; service "web" with probability 1 triggers 403
+    await fetch(`${mock.url}/_mock/chaos`, {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        id: "web_cap_zero",
+        service: "web",
+        probability: 0,
+        fault: { kind: "captcha_wave", probability: 1 },
+      }),
+    });
+    try {
+      const zeroRes = await fetch(`${mock.url}/web/linkedin/jobs`);
+      expect(zeroRes.status).toBe(200);
+
+      await fetch(`${mock.url}/_mock/chaos`, {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          id: "web_cap_zero",
+          service: "web",
+          probability: 1,
+          fault: { kind: "captcha_wave", probability: 1 },
+        }),
+      });
+      const hitRes = await fetch(`${mock.url}/web/linkedin/jobs`);
+      expect(hitRes.status).toBe(403);
+      expect(await hitRes.text()).toContain('data-challenge="captcha"');
+    } finally {
+      await fetch(`${mock.url}/_mock/chaos`, { method: "DELETE" });
+    }
   });
 });

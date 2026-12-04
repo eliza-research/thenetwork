@@ -68,6 +68,12 @@ export async function liftStaffHold(tx: SQL, app: AppId, memberId: string, perso
   if (current.local !== expected.local || current.global !== expected.global
     || !durableStaffHoldLiftAllowed(current.global !== null, allAppsAuthority)) throw new StaffHoldStateChanged();
   if (current.local !== null) await tx`delete from platform.staff_safety_holds where person_id=${personId}::uuid and app_id=${app}`;
-  if (current.global !== null) await tx`update platform.staff_safety_holds set released_apps=array_append(released_apps,${app})
-    where person_id=${personId}::uuid and app_id is null`;
+  if (current.global !== null) {
+    await tx`update platform.staff_safety_holds
+      set released_apps = case when ${app} = any(released_apps) then released_apps else array_append(released_apps, ${app}) end
+      where person_id=${personId}::uuid and app_id is null`;
+    await tx`delete from platform.staff_safety_holds h
+      where h.person_id=${personId}::uuid and h.app_id is null
+        and not exists (select 1 from platform.apps a where not (a.id = any(h.released_apps)))`;
+  }
 }

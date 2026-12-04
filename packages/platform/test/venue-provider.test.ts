@@ -361,6 +361,30 @@ describe("GooglePlacesNewVenueProvider & offline Digital Twin HTTP server", () =
     expect(barCheck.shouldQuarantine).toBe(false);
     expect(barCheck.attributes?.minorSafe).toBe(false);
     expect(barCheck.attributes?.reservable).toBe(true);
+
+    // Daytime check (>2h before an evening startMs) for an operational bar with openNow=false must NOT false-pivot when open at startMs.
+    const wedMorning = fromLocal(2026, 11, 18, 10, "America/New_York");
+    const wedEvening = fromLocal(2026, 11, 18, 19, "America/New_York");
+    statusByPlaceId["ChIJ-evening-bar"] = {
+      businessStatus: "OPERATIONAL",
+      openNow: false,
+      goodForChildren: false,
+      servesCocktails: true,
+    };
+    const eveningBarVenue: VenueRecord = {
+      ...foursquareOsSeedCatalog("nyc")[3]!,
+      googlePlaceId: "ChIJ-evening-bar",
+      lastVerifiedAt: 0,
+    };
+    const futureCheck = await checkVenueLiveOpenStatus(provider, eveningBarVenue, {
+      nowMs: wedMorning,
+      startMs: wedEvening,
+      forceCheck: true,
+    });
+    expect(futureCheck.status).toBe("operational");
+    expect(futureCheck.isOpenNow).toBe(false);
+    expect(futureCheck.shouldQuarantine).toBe(false);
+    expect(futureCheck.shouldPivotBackup).toBe(false);
   });
 
   test("refuses HTTP redirects (redirect: error) and oversized streaming responses", async () => {

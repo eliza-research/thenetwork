@@ -925,6 +925,24 @@ export function normalizeE164Phone(raw: string): string | null {
   return null;
 }
 
+function isDeployedContactHashEnv(env: Record<string, string | undefined>): boolean {
+  for (const raw of [env.PLATFORM_ENV, env.NETWORK_ENV, env.MARKETING_ENV, env.NODE_ENV]) {
+    const v = raw?.trim().toLowerCase();
+    if (!v) continue;
+    if (
+      v === "prod" ||
+      v === "production" ||
+      v === "staging" ||
+      v === "stage" ||
+      v === "canary" ||
+      v === "live"
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
 export function keyedContactHash(
   kind: "phone" | "email" | "handle",
   raw: string,
@@ -941,10 +959,17 @@ export function keyedContactHash(
     normalized = clean.length > 0 ? clean : null;
   }
   if (!normalized) return null;
-  const key =
-    env.PLATFORM_HASH_KEY ||
-    env.MARKETING_CONTACT_HASH_KEY ||
-    "marketing-dev-hash-key";
+  const deployed = isDeployedContactHashEnv(env);
+  const configuredKey =
+    env.PLATFORM_HASH_KEY?.trim() ||
+    env.MARKETING_CONTACT_HASH_KEY?.trim() ||
+    (deployed ? env.MARKETING_UNSUBSCRIBE_SECRET?.trim() : "");
+  if (!configuredKey && deployed) {
+    throw new Error(
+      "PLATFORM_HASH_KEY or MARKETING_CONTACT_HASH_KEY must be configured in staging/production.",
+    );
+  }
+  const key = configuredKey || "marketing-dev-hash-key";
   return createHmac("sha256", key).update(`${kind}:${normalized}`).digest("hex");
 }
 

@@ -35,6 +35,94 @@ const CITY_VENUES: Record<string, Array<{ name: string; neighborhood: string; ad
   ],
 };
 
+function buildCityOpenDataRows(
+  city: string,
+  limit: number,
+  nowMs: number,
+): Array<Record<string, unknown>> {
+  const normalized = city.toLowerCase();
+  const venues = CITY_VENUES[normalized] ?? CITY_VENUES.nyc!;
+  return venues.slice(0, limit).map((v, i) => {
+    if (normalized === "nyc") {
+      return {
+        camis: `NYC-${1000 + i}`,
+        dba: v.name,
+        boro: v.neighborhood,
+        street: v.address,
+        cuisine_description: v.category,
+        grade: "A",
+        phone: `21255501${String(10 + i).padStart(2, "0")}`,
+        inspection_date: new Date(nowMs - 86_400_000).toISOString(),
+      };
+    }
+    if (normalized === "sf") {
+      return {
+        business_id: `SF-${1000 + i}`,
+        business_name: v.name,
+        business_address: v.address,
+        business_city: "San Francisco",
+        business_postal_code: "94110",
+        business_phone_number: `41555501${String(10 + i).padStart(2, "0")}`,
+        inspection_score: "96",
+      };
+    }
+    if (normalized === "la") {
+      return {
+        location_account: `LA-${1000 + i}`,
+        dba_name: v.name,
+        business_name: v.name,
+        street_address: v.address,
+        city: "Los Angeles",
+        zip_code: "90026",
+        primary_naics_description: v.category,
+      };
+    }
+    if (normalized === "chicago") {
+      return {
+        inspection_id: `CHI-${1000 + i}`,
+        license_id: `CHI-LIC-${1000 + i}`,
+        dba_name: v.name,
+        doing_business_as_name: v.name,
+        address: v.address,
+        city: "Chicago",
+        zip: "60647",
+        zip_code: "60647",
+        facility_type: v.category,
+        license_description: "Tavern / Cafe",
+        results: "Pass",
+        license_status: "AAI",
+      };
+    }
+    if (normalized === "miami") {
+      return {
+        permit_id: `MIA-${1000 + i}`,
+        business_name: v.name,
+        address: v.address,
+        city: "Miami",
+        zip_code: "33127",
+        category: v.category,
+      };
+    }
+    if (normalized === "london") {
+      return {
+        fhrs_id: `LDN-${1000 + i}`,
+        business_name: v.name,
+        address_line_1: v.address,
+        post_code: "E2 7DP",
+        rating_value: "5",
+        business_type: v.category,
+      };
+    }
+    return {
+      facility_id: `ATX-${1000 + i}`,
+      restaurant_name: v.name,
+      address: v.address,
+      zip_code: "78702",
+      score: "95",
+    };
+  });
+}
+
 export async function handleDiscoveryRequest(
   ctx: ServiceContext,
   req: Request,
@@ -229,17 +317,7 @@ export async function handleDiscoveryRequest(
   const openDataMatch = /^\/discovery\/opendata\/([^/]+)$/.exec(path);
   if (openDataMatch || path === "/discovery/nyc_open_data") {
     const city = (openDataMatch?.[1] ?? url.searchParams.get("city") ?? "nyc").toLowerCase();
-    const venues = CITY_VENUES[city] ?? CITY_VENUES.nyc!;
-    const rows = venues.slice(0, limit).map((v, i) => ({
-      camis: `${city.toUpperCase()}-${1000 + i}`,
-      dba: v.name,
-      boro: v.neighborhood,
-      street: v.address,
-      cuisine_description: v.category,
-      grade: "A",
-      phone: `21255501${String(10 + i).padStart(2, "0")}`,
-      inspection_date: new Date(nowMs - 86_400_000).toISOString(),
-    }));
+    const rows = buildCityOpenDataRows(city, limit, nowMs);
     return { service: "discovery", response: jsonResponse(rows, 200, rateHeaders), rateLimit: rateMeta };
   }
 
@@ -311,84 +389,7 @@ export async function handleDiscoveryRequest(
                 : host.includes("cityofnewyork")
                   ? "nyc"
                   : (url.searchParams.get("city") ?? "sf").toLowerCase();
-    const venues = CITY_VENUES[city] ?? CITY_VENUES.sf!;
-    const rows = venues.slice(0, limit).map((v, i) => {
-      if (city === "nyc") {
-        return {
-          camis: `NYC-${1000 + i}`,
-          dba: v.name,
-          boro: v.neighborhood,
-          street: v.address,
-          cuisine_description: v.category,
-          grade: "A",
-        };
-      }
-      if (city === "sf") {
-        return {
-          business_id: `SF-${1000 + i}`,
-          business_name: v.name,
-          business_address: v.address,
-          business_city: "San Francisco",
-          business_postal_code: "94110",
-          business_phone_number: `41555501${String(10 + i).padStart(2, "0")}`,
-          inspection_score: "96",
-        };
-      }
-      if (city === "la") {
-        return {
-          location_account: `LA-${1000 + i}`,
-          dba_name: v.name,
-          business_name: v.name,
-          street_address: v.address,
-          city: "Los Angeles",
-          zip_code: "90026",
-          primary_naics_description: v.category,
-        };
-      }
-      if (city === "chicago") {
-        return {
-          inspection_id: `CHI-${1000 + i}`,
-          license_id: `CHI-LIC-${1000 + i}`,
-          dba_name: v.name,
-          doing_business_as_name: v.name,
-          address: v.address,
-          city: "Chicago",
-          zip: "60647",
-          zip_code: "60647",
-          facility_type: v.category,
-          license_description: "Tavern / Cafe",
-          results: "Pass",
-          license_status: "AAI",
-        };
-      }
-      if (city === "miami") {
-        return {
-          permit_id: `MIA-${1000 + i}`,
-          business_name: v.name,
-          address: v.address,
-          city: "Miami",
-          zip_code: "33127",
-          category: v.category,
-        };
-      }
-      if (city === "london") {
-        return {
-          fhrs_id: `LDN-${1000 + i}`,
-          business_name: v.name,
-          address_line_1: v.address,
-          post_code: "E2 7DP",
-          rating_value: "5",
-          business_type: v.category,
-        };
-      }
-      return {
-        facility_id: `ATX-${1000 + i}`,
-        restaurant_name: v.name,
-        address: v.address,
-        zip_code: "78702",
-        score: "95",
-      };
-    });
+    const rows = buildCityOpenDataRows(city, limit, nowMs);
     return { service: "discovery", response: jsonResponse(rows, 200, rateHeaders), rateLimit: rateMeta };
   }
 

@@ -182,7 +182,7 @@ export function FleetOpsWorkspace() {
       marketingStore.recordGmailPoll(res);
       const scanned = res.scanned ?? res.polled ?? 0;
       const ignored = Array.isArray(res.messages)
-        ? res.messages.filter((m) => m.tracked === false || m.kind === "ignored").length
+        ? res.messages.filter((m) => m.isTracked === false || m.tracked === false || m.kind === "ignored").length
         : 0;
       const replies = res.repliesCount ?? countField(res.replies);
       const stops = res.stopsCount ?? countField(res.stops);
@@ -394,7 +394,7 @@ export function FleetOpsWorkspace() {
             {(() => {
               const scanned = s.lastGmailPoll.scanned ?? s.lastGmailPoll.polled ?? 0;
               const ignored = Array.isArray(s.lastGmailPoll.messages)
-                ? s.lastGmailPoll.messages.filter((m) => m.tracked === false || m.kind === "ignored").length
+                ? s.lastGmailPoll.messages.filter((m) => m.isTracked === false || m.tracked === false || m.kind === "ignored").length
                 : 0;
               return `Last poll (${scanned} scanned): ${s.lastGmailPoll.repliesCount ?? countField(s.lastGmailPoll.replies)} replies · ${s.lastGmailPoll.bouncesCount ?? countField(s.lastGmailPoll.bounces)} bounces · ${s.lastGmailPoll.stopsCount ?? countField(s.lastGmailPoll.stops)} STOPs · ${s.lastGmailPoll.minorsCount ?? countField(s.lastGmailPoll.minorSignals ?? s.lastGmailPoll.minors)} minors${ignored > 0 ? ` · ${ignored} untracked ignored` : ""}`;
             })()}

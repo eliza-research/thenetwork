@@ -277,11 +277,17 @@ export const timeoutFor = (hooks: ClientOptions): number => hooks.timeoutMs ?? e
 /** Effective total deadline per chat() call: hook, else LLM_DEADLINE_MS, else 3x the timeout. 0 means none. */
 export const deadlineFor = (hooks: ClientOptions): number =>
   hooks.deadlineMs ?? envInt("LLM_DEADLINE_MS") ?? DEFAULT_DEADLINE_TIMEOUTS * timeoutFor(hooks);
+function defaultUnitRandom(): number {
+  const buf = new Uint32Array(1);
+  globalThis.crypto.getRandomValues(buf);
+  return buf[0]! / 0x1_0000_0000;
+}
+
 /**
  * Backoff before retry `n` (0-based): base * 2^n, capped at 30 s, with up to 50% jitter. A
  * Retry-After is honoured (up to 5 min) even when it is longer than the backoff.
  */
-export function backoffMs(n: number, baseMs = 1000, retryAfterMs?: number, rand = Math.random): number {
+export function backoffMs(n: number, baseMs = 1000, retryAfterMs?: number, rand: () => number = defaultUnitRandom): number {
   const exp = Math.min(MAX_BACKOFF_MS, baseMs * 2 ** n);
   const jittered = exp * (0.5 + 0.5 * rand());
   return retryAfterMs !== undefined && retryAfterMs >= 0 ? Math.min(MAX_RETRY_AFTER_MS, Math.max(retryAfterMs, jittered * 0.5)) : jittered;

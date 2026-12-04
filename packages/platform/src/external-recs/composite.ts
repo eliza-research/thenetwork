@@ -2,6 +2,8 @@ import {
   AimdController,
   buildHierarchySpecs,
   buildSanitizedExternalQuery,
+  canBeMatched,
+  canJoin,
   evaluateComplianceGate,
   externalRecAllowedForAge,
   externalRecAllowedInApp,
@@ -197,7 +199,18 @@ export class CompositeExternalRecProvider {
   }
 
   async query(opts: ExternalRecQueryOptions): Promise<CompositeExternalRecResult> {
-    const isMinor = opts.memberAge < 18;
+    if (!canJoin(opts.memberAge)) {
+      return {
+        ok: false,
+        items: [],
+        cacheHit: false,
+        staleServed: false,
+        providersCalled: [],
+        rejectedCount: 0,
+        blockedReason: "age_ineligible",
+      };
+    }
+    const isMinor = !canBeMatched(opts.memberAge);
     if (!externalRecAllowedInApp(opts.appId, opts.kind)) {
       return {
         ok: false,

@@ -1004,6 +1004,12 @@ export interface BanditAttributionStore {
   upsertBanditArm(
     input: Omit<StoredBanditArm, "id" | "updatedAt"> & { id?: string },
   ): Promise<StoredBanditArm>;
+  applyBanditObservationAtomic?(
+    campaignId: string,
+    computeUpdate: (
+      arms: StoredBanditArm[],
+    ) => (Omit<StoredBanditArm, "id" | "updatedAt"> & { id?: string }) | null,
+  ): Promise<StoredBanditArm | null>;
   getTask?(id: string): Promise<MarketingTask | null>;
 }
 
@@ -1053,47 +1059,22 @@ function inferTrackFromTaskKind(kind: MarketingTask["taskKind"]): BanditTrack {
 
 export async function applyAttributionToBandit(
   store: BanditAttributionStore,
-  event: AttributionEvent,
+  event: AttributionEvent & { readonly replayed?: boolean; readonly banditApplied?: boolean },
   clock: Clock = new RealClock(),
 ): Promise<StoredBanditArm | null> {
-  const [campaign, storedArms] = await Promise.all([
-    store.getCampaign(event.campaignId),
-    store.listBanditArms({ campaignId: event.campaignId, limit: 200 }),
-  ]);
-  if (!campaign || storedArms.length === 0) return null;
+  if (event.replayed === true) {
+    const existingArms = await store.listBanditArms({ campaignId: event.campaignId, limit: 200 });
+    return event.armId
+      ? (existingArms.find((a) => a.id === event.armId || a.armKey === event.armId) ?? null)
+      : null;
+  }
+  const campaign = await store.getCampaign(event.campaignId);
+  if (!campaign) return null;
 
-  let target: StoredBanditArm | undefined;
-  if (event.armId) {
-    target = storedArms.find((a) => a.id === event.armId || a.armKey === event.armId);
-  }
-  if (!target && event.taskId && typeof store.getTask === "function") {
-    const task = await store.getTask(event.taskId);
-    if (task) {
-      const track = inferTrackFromTaskKind(task.taskKind);
-      target = storedArms.find((a) => a.track === track && a.status !== "killed");
-    }
-  }
-  if (!target && event.qrBatchCode) {
-    const track = inferTrackFromQrCode(event.qrBatchCode);
-    if (track) {
-      target =
-        storedArms.find((a) => a.track === track && a.status !== "killed") ??
-        (track === "bd_venue"
-          ? storedArms.find((a) => a.track === "event_activation" && a.status !== "killed")
-          : undefined);
-    }
-  }
-  if (!target && event.desireLane) {
-    target = storedArms.find(
-      (a) => a.desireLane === event.desireLane && a.status !== "killed" && a.track !== "agency_reserve",
-    );
-  }
-  if (!target) {
-    target =
-      storedArms.find((a) => a.status === "active" && a.track !== "agency_reserve") ??
-      storedArms[0];
-  }
-  if (!target) return null;
+  const task =
+    !event.armId && event.taskId && typeof store.getTask === "function"
+      ? await store.getTask(event.taskId)
+      : null;
 
   const count = Math.max(1, Math.floor(event.count || 1));
   const meta = event.metadata ?? {};
@@ -1126,50 +1107,114 @@ export async function applyAttributionToBandit(
     spentCents: metaSpend,
   };
 
-  if (
-    !obs.exposures &&
-    !obs.verifiedT2Joins &&
-    !obs.verifiedT3Matches &&
-    !obs.stopCount &&
-    !obs.ftcFailCount &&
-    !obs.spentCents
-  ) {
+  const selectTarget = (storedArms: StoredBanditArm[]): StoredBanditArm | undefined => {
+    let target: StoredBanditArm | undefined;
+    if (event.armId) {
+      target = storedArms.find((a) => a.id === event.armId || a.armKey === event.armId);
+    }
+    if (!target && task) {
+      const track = inferTrackFromTaskKind(task.taskKind);
+      target = storedArms.find((a) => a.track === track && a.status !== "killed");
+    }
+    if (!target && event.qrBatchCode) {
+      const track = inferTrackFromQrCode(event.qrBatchCode);
+      if (track) {
+        target =
+          storedArms.find((a) => a.track === track && a.status !== "killed") ??
+          (track === "bd_venue"
+            ? storedArms.find((a) => a.track === "event_activation" && a.status !== "killed")
+            : undefined);
+      }
+    }
+    if (!target && event.desireLane) {
+      target = storedArms.find(
+        (a) => a.desireLane === event.desireLane && a.status !== "killed" && a.track !== "agency_reserve",
+      );
+    }
+    if (!target) {
+      target =
+        storedArms.find((a) => a.status === "active" && a.track !== "agency_reserve") ??
+        storedArms[0];
+    }
     return target;
+  };
+
+  const computeNext = (
+    storedArms: StoredBanditArm[],
+  ): {
+    target: StoredBanditArm;
+    upsertInput: (Omit<StoredBanditArm, "id" | "updatedAt"> & { id?: string }) | null;
+  } | null => {
+    if (storedArms.length === 0) return null;
+    const target = selectTarget(storedArms);
+    if (!target) return null;
+    if (
+      !obs.exposures &&
+      !obs.verifiedT2Joins &&
+      !obs.verifiedT3Matches &&
+      !obs.stopCount &&
+      !obs.ftcFailCount &&
+      !obs.spentCents
+    ) {
+      return { target, upsertInput: null };
+    }
+    const activeHealthyCount = storedArms.filter((a) => a.status !== "killed").length;
+    const allocatorArm = toAllocatorBanditArm(target, campaign);
+    const nowIso = new Date(clock.now()).toISOString();
+    const updated = recordBanditObservation(
+      allocatorArm,
+      obs,
+      nowIso,
+      DEFAULT_BANDIT_POLICY,
+      Math.max(1, activeHealthyCount),
+    );
+    const mappedStatus: StoredBanditArm["status"] =
+      updated.state === "halted_safety" || updated.state === "auto_killed"
+        ? "killed"
+        : updated.state === "paused_low_roi"
+          ? "paused"
+          : "active";
+    const alreadyCountedByStore =
+      event.banditApplied === true && Boolean(event.armId && target.id === event.armId);
+    return {
+      target,
+      upsertInput: {
+        id: target.id,
+        campaignId: target.campaignId,
+        armKey: target.armKey,
+        label: target.label,
+        track: target.track,
+        desireLane: target.desireLane ?? null,
+        alpha: updated.alpha,
+        beta: updated.beta,
+        weight: mappedStatus === "killed" ? 0 : target.weight,
+        spendCents: updated.spentCents,
+        signups: alreadyCountedByStore ? target.signups : updated.verifiedT2Joins,
+        verifiedOutcomes: alreadyCountedByStore ? target.verifiedOutcomes : updated.verifiedT3Matches,
+        stopEvents: updated.stopCount,
+        totalContacts: updated.exposures,
+        status: mappedStatus,
+      },
+    };
+  };
+
+  if (typeof store.applyBanditObservationAtomic === "function") {
+    let unchangedTarget: StoredBanditArm | null = null;
+    const updated = await store.applyBanditObservationAtomic(event.campaignId, (arms) => {
+      const next = computeNext(arms);
+      if (!next) return null;
+      if (!next.upsertInput) {
+        unchangedTarget = next.target;
+        return null;
+      }
+      return next.upsertInput;
+    });
+    return updated ?? unchangedTarget;
   }
 
-  const activeHealthyCount = storedArms.filter((a) => a.status !== "killed").length;
-  const allocatorArm = toAllocatorBanditArm(target, campaign);
-  const nowIso = new Date(clock.now()).toISOString();
-  const updated = recordBanditObservation(
-    allocatorArm,
-    obs,
-    nowIso,
-    DEFAULT_BANDIT_POLICY,
-    Math.max(1, activeHealthyCount),
-  );
-
-  const mappedStatus: StoredBanditArm["status"] =
-    updated.state === "halted_safety" || updated.state === "auto_killed"
-      ? "killed"
-      : updated.state === "paused_low_roi"
-        ? "paused"
-        : "active";
-
-  return store.upsertBanditArm({
-    id: target.id,
-    campaignId: target.campaignId,
-    armKey: target.armKey,
-    label: target.label,
-    track: target.track,
-    desireLane: target.desireLane ?? null,
-    alpha: updated.alpha,
-    beta: updated.beta,
-    weight: mappedStatus === "killed" ? 0 : target.weight,
-    spendCents: updated.spentCents,
-    signups: updated.verifiedT2Joins,
-    verifiedOutcomes: updated.verifiedT3Matches,
-    stopEvents: updated.stopCount,
-    totalContacts: updated.exposures,
-    status: mappedStatus,
-  });
+  const storedArms = await store.listBanditArms({ campaignId: event.campaignId, limit: 200 });
+  const next = computeNext(storedArms);
+  if (!next) return null;
+  if (!next.upsertInput) return next.target;
+  return store.upsertBanditArm(next.upsertInput);
 }

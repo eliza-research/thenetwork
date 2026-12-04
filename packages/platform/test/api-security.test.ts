@@ -793,5 +793,16 @@ describe("dev-only loopback overrides fail closed outside PLATFORM_ENV=dev", () 
     expect(minorUpdate.body.exchangeEnabled).toBeUndefined();
     const persisted = (await store.memberships(personId)).find(m => m.app === "ntwrk");
     expect(persisted?.profile.lanesPreferences).toEqual({ publicTags: ["interest:climbing"] });
+
+    // POST /api/me/delete scope:"all" clears both the session cookie and the Cloud identity cookie.
+    const rawDelRes = (await c.api.fetch(new Request(`http://${HOST.ntwrk}/api/me/delete`, {
+      method: "POST",
+      headers: { host: HOST.ntwrk, "content-type": "application/json", cookie },
+      body: JSON.stringify({ scope: "all" }),
+    })))!;
+    expect(rawDelRes.status).toBe(200);
+    const setCookies = rawDelRes.headers.getSetCookie?.() ?? [rawDelRes.headers.get("set-cookie") ?? ""];
+    expect(setCookies.some(h => h.includes("Max-Age=0") && (h.startsWith("__Host-sid=") || h.startsWith("sid_ntwrk=")))).toBe(true);
+    expect(setCookies.some(h => h.includes("Max-Age=0") && (h.startsWith("__Host-cloud_identity=") || h.startsWith("cloud_identity_ntwrk=")))).toBe(true);
   });
 });

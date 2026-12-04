@@ -268,4 +268,18 @@ describe("Bitmasks, hard filters, FHA exemption & Zero-Tag-Invariant affinity", 
     const workProtected = projectTagsForLane([makeTag("ethnicity:south_asian")], "Hire", false, true);
     expect(workProtected).toEqual([]);
   });
+
+  test("negating a self-avoidance tag does not invert into a hard rejection, and mid-clause quotes are skipped", () => {
+    const notAllergic = extractTagsDeterministic("I'm not allergic to cats", { lane: "Date", isMinor: false });
+    expect(notAllergic.tags.map(t => t.tagId)).not.toContain("pet:cat_allergy");
+
+    const notNonSmoker = extractTagsDeterministic("I am not a non smoker", { lane: "Date", isMinor: false });
+    expect(notNonSmoker.tags.map(t => t.tagId)).not.toContain("lifestyle:no_smoking");
+
+    const quotedRule = extractTagsDeterministic('The host said "no pets" on the flyer', { lane: "Housing", isMinor: false });
+    expect(quotedRule.tags.map(t => t.tagId)).not.toContain("pet:no_pets");
+
+    const genuineAllergy = extractTagsDeterministic("I am allergic to cats", { lane: "Date", isMinor: false });
+    expect(genuineAllergy.tags.map(t => t.tagId)).toContain("pet:cat_allergy");
+  });
 });

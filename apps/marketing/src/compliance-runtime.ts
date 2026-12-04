@@ -250,11 +250,12 @@ export class MarketingComplianceRuntime {
       opts.signingSecret?.trim() ||
       this.env.MARKETING_UNSUBSCRIBE_SECRET?.trim() ||
       this.env.PLATFORM_HASH_KEY?.trim() ||
-      this.env.MARKETING_TOKEN?.trim() ||
+      this.env.MARKETING_CONTACT_HASH_KEY?.trim() ||
       "";
-    if (!configuredSecret && isDeployedEnvironment(this.env)) {
+    const deployed = isDeployedEnvironment(this.env);
+    if (!configuredSecret && deployed) {
       throw new Error(
-        "MARKETING_UNSUBSCRIBE_SECRET or PLATFORM_HASH_KEY must be configured in staging/production.",
+        "PLATFORM_HASH_KEY, MARKETING_CONTACT_HASH_KEY, or MARKETING_UNSUBSCRIBE_SECRET must be configured in staging/production.",
       );
     }
     this.signingSecret = configuredSecret || "marketing-dev-unsubscribe-secret";
@@ -281,7 +282,7 @@ export class MarketingComplianceRuntime {
     const primaryContactSecret =
       this.env.PLATFORM_HASH_KEY?.trim() ||
       this.env.MARKETING_CONTACT_HASH_KEY?.trim() ||
-      "marketing-dev-hash-key";
+      (deployed ? this.signingSecret : "marketing-dev-hash-key");
     const hashKeys: VersionedHashKey[] = [
       {
         version: "v1",

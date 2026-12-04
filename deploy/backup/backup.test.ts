@@ -8,8 +8,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SQL } from "../../packages/core/src/runtime/postgres.ts";
 import { DEV_PG_PORT } from "../../packages/db/dev-pg.ts";
+import { migrations } from "../../packages/db/migrate.ts";
 import { dropTestDb, pgAvailable, testDb } from "../../apps/observatory/test/pg.ts";
-import { backup, upload } from "./backup.ts";
+import { backup, resolveBackupHeartbeatUrl, upload } from "./backup.ts";
 import { assertBucketPrivate, backupKey, backupKeyFromEnv, decryptFile, encryptFile, type Manifest } from "./lib.ts";
 import { download, restore } from "./restore.ts";
 import { fakeBucket } from "./test-fixture.ts";
@@ -64,21 +65,54 @@ describe("backup encryption and the bucket check", () => {
     expect(backupKeyFromEnv({ PLATFORM_ENV: "production", BACKUP_ENCRYPTION_KEY: KEY })!.id).toBe(backupKey(KEY).id);
   });
 
-  test("backup Dockerfile and dockerignore package restore and privacy-replay dependencies", async () => {
+  test("backup Dockerfile, dockerignore, and railway.toml package all restore and migration dependencies", async () => {
     const dockerfile = await readFile(new URL("./Dockerfile", import.meta.url), "utf8");
     const dockerignore = await readFile(new URL("./Dockerfile.dockerignore", import.meta.url), "utf8");
+    const railwayToml = await readFile(new URL("./railway.toml", import.meta.url), "utf8");
     const unignored = dockerignore
       .split("\n")
       .map((line) => line.trim())
       .filter((line) => line.startsWith("!"))
       .map((line) => line.slice(1).replace(/\/$/, ""));
-    for (const pkg of ["packages/core", "packages/blooio", "packages/platform", "packages/db"]) {
-      expect(unignored).toContain(pkg);
-      expect(dockerfile).toContain(`COPY ${pkg} ./${pkg}`);
-      expect(dockerfile).toContain(`/app/${pkg} ./${pkg}`);
+    const copiedDirs = ["packages/core", "packages/blooio", "packages/platform", "packages/db"];
+    const crossPkgSql = [
+      "packages/network/db/network-state.sql",
+      "packages/mcp/db/oauth.sql",
+      "packages/notify/db/schema.sql",
+      "packages/notify/db/retention.sql",
+      "apps/marketing/db/schema.sql",
+    ];
+    for (const entry of [...copiedDirs, ...crossPkgSql]) {
+      expect(unignored).toContain(entry);
+      expect(dockerfile).toContain(`COPY ${entry} ./${entry}`);
+      expect(dockerfile).toContain(`/app/${entry} ./${entry}`);
     }
-    const migrationFile = new URL("../../packages/db/migrations/0114_outbound_quiet_hold.sql", import.meta.url);
-    expect((await readFile(migrationFile, "utf8")).length).toBeGreaterThan(0);
+    const repoRoot = new URL("../../", import.meta.url).pathname;
+    for (const m of migrations()) {
+      const rel = m.file.startsWith(repoRoot) ? m.file.slice(repoRoot.length) : m.file;
+      const covered = copiedDirs.some((d) => rel.startsWith(`${d}/`)) || crossPkgSql.includes(rel);
+      expect(covered, `migration ${m.id} (${rel}) must be packaged into deploy/backup/Dockerfile`).toBe(true);
+    }
+    for (const pattern of ["packages/blooio/**", "packages/platform/**", "packages/db/**", "apps/marketing/db/schema.sql"]) {
+      expect(railwayToml).toContain(pattern);
+    }
+    expect(resolveBackupHeartbeatUrl("https://hc-ping.com/abc-123")).toBe("https://hc-ping.com/abc-123");
+    for (const bad of [
+      "http://hc-ping.com/abc",
+      "https://user:pass@hc-ping.com/abc",
+      "https://169.254.169.254/latest/meta-data",
+      "https://127.0.0.2/ping",
+      "https://[::ffff:127.0.0.1]/ping",
+      "https://[64:ff9b::169.254.169.254]/ping",
+      "https://[64:ff9b:1::127.0.0.1]/ping",
+      "https://localhost./ping",
+    ]) {
+      expect(resolveBackupHeartbeatUrl(bad), bad).toBeUndefined();
+    }
+    expect(resolveBackupHeartbeatUrl("https://127.0.0.1:4443/ping", { PLATFORM_ENV: "dev" })).toBe("https://127.0.0.1:4443/ping");
+    expect(resolveBackupHeartbeatUrl("http://127.0.0.1:4443/ping", { PLATFORM_ENV: "dev" })).toBeUndefined();
+    expect(resolveBackupHeartbeatUrl("https://127.0.0.1:4443/ping", { PLATFORM_ENV: "staging" })).toBeUndefined();
+    expect(resolveBackupHeartbeatUrl("https://127.0.0.1:4443/ping", { PLATFORM_ENV: "production" })).toBeUndefined();
   });
 
   test("a file round-trips; a wrong key or one changed byte does not decrypt", async () => {

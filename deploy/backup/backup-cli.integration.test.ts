@@ -149,7 +149,7 @@ async function backupWithHeartbeat({
       const monitorUrl = `https://127.0.0.1:${address.port}/complete-backup`;
       const out = join(dir, "out");
       const result = await backupCli("backup", ["--out", out], {
-        ...bucket.env, BACKUP_DATABASE_URL: SRC_URL, BACKUP_ENCRYPTION_KEY: KEY, PLATFORM_ENV: "staging",
+        ...bucket.env, BACKUP_DATABASE_URL: SRC_URL, BACKUP_ENCRYPTION_KEY: KEY, PLATFORM_ENV: "dev",
         BACKUP_HEARTBEAT_URL: monitorUrl, ...(trustMonitor ? { NODE_EXTRA_CA_CERTS: certPath } : {}),
       });
       expect(result.logs).not.toContain(monitorUrl);

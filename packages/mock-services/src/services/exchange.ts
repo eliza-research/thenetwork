@@ -105,7 +105,7 @@ export async function handleExchangeRequest(
   if (path === "/exchange/streeteasy/v1/listings" && method === "GET") {
     const listings = filterListings(l2.exchangeListings.values(), "streeteasy", url);
     return {
-      service: "discovery",
+      service: "exchange",
       response: jsonResponse({ site: "streeteasy", listings, total: listings.length }),
       requestSummary: { site: "streeteasy", op: "listings" },
       responseSummary: { count: listings.length },
@@ -125,7 +125,7 @@ export async function handleExchangeRequest(
     };
     l2.exchangeActions.push(action);
     return {
-      service: "discovery",
+      service: "exchange",
       response: jsonResponse({ ok: true, inquiry: action }, 201),
       requestSummary: { site: "streeteasy", op: "inquiry", listingId: action.listingId },
     };
@@ -135,7 +135,7 @@ export async function handleExchangeRequest(
   if (path === "/exchange/zillow/v1/search" && method === "GET") {
     const listings = filterListings(l2.exchangeListings.values(), "zillow", url);
     return {
-      service: "discovery",
+      service: "exchange",
       response: jsonResponse({ site: "zillow", results: listings, total: listings.length }),
       requestSummary: { site: "zillow", op: "search" },
       responseSummary: { count: listings.length },
@@ -155,7 +155,7 @@ export async function handleExchangeRequest(
     };
     l2.exchangeActions.push(action);
     return {
-      service: "discovery",
+      service: "exchange",
       response: jsonResponse({ ok: true, contact: action }, 201),
       requestSummary: { site: "zillow", op: "contact", listingId: action.listingId },
     };
@@ -165,7 +165,7 @@ export async function handleExchangeRequest(
   if (path === "/exchange/spareroom/v1/rooms" && method === "GET") {
     const rooms = filterListings(l2.exchangeListings.values(), "spareroom", url);
     return {
-      service: "discovery",
+      service: "exchange",
       response: jsonResponse({ site: "spareroom", rooms, total: rooms.length }),
       requestSummary: { site: "spareroom", op: "rooms" },
       responseSummary: { count: rooms.length },
@@ -185,7 +185,7 @@ export async function handleExchangeRequest(
     };
     l2.exchangeActions.push(action);
     return {
-      service: "discovery",
+      service: "exchange",
       response: jsonResponse({ ok: true, inquiry: action }, 201),
       requestSummary: { site: "spareroom", op: "inquiry", listingId: action.listingId },
     };
@@ -195,7 +195,7 @@ export async function handleExchangeRequest(
   if (path === "/exchange/fb-marketplace/v1/items" && method === "GET") {
     const items = filterListings(l2.exchangeListings.values(), "fb-marketplace", url);
     return {
-      service: "discovery",
+      service: "exchange",
       response: jsonResponse({ site: "fb-marketplace", items, total: items.length }),
       requestSummary: { site: "fb-marketplace", op: "items" },
       responseSummary: { count: items.length },
@@ -215,7 +215,7 @@ export async function handleExchangeRequest(
     };
     l2.exchangeActions.push(action);
     return {
-      service: "discovery",
+      service: "exchange",
       response: jsonResponse({ ok: true, message: action }, 201),
       requestSummary: { site: "fb-marketplace", op: "message", listingId: action.listingId },
     };
@@ -225,7 +225,7 @@ export async function handleExchangeRequest(
   if (path === "/exchange/offerup/v1/items" && method === "GET") {
     const items = filterListings(l2.exchangeListings.values(), "offerup", url);
     return {
-      service: "discovery",
+      service: "exchange",
       response: jsonResponse({ site: "offerup", items, total: items.length }),
       requestSummary: { site: "offerup", op: "items" },
       responseSummary: { count: items.length },
@@ -245,7 +245,7 @@ export async function handleExchangeRequest(
     };
     l2.exchangeActions.push(action);
     return {
-      service: "discovery",
+      service: "exchange",
       response: jsonResponse({ ok: true, offer: action }, 201),
       requestSummary: { site: "offerup", op: "offer", listingId: action.listingId },
     };
@@ -255,7 +255,7 @@ export async function handleExchangeRequest(
   if (path === "/exchange/peerspace/v1/spaces" && method === "GET") {
     const spaces = filterListings(l2.exchangeListings.values(), "peerspace", url);
     return {
-      service: "discovery",
+      service: "exchange",
       response: jsonResponse({ site: "peerspace", spaces, total: spaces.length }),
       requestSummary: { site: "peerspace", op: "spaces" },
       responseSummary: { count: spaces.length },
@@ -275,7 +275,7 @@ export async function handleExchangeRequest(
     };
     l2.exchangeActions.push(action);
     return {
-      service: "discovery",
+      service: "exchange",
       response: jsonResponse({ ok: true, booking: action, status: "pending_host_approval" }, 201),
       requestSummary: { site: "peerspace", op: "booking", listingId: action.listingId },
     };
@@ -306,7 +306,7 @@ export async function handleExchangeRequest(
     };
     l2.exchangeListings.set(id, created);
     return {
-      service: "discovery",
+      service: "exchange",
       response: jsonResponse({ ok: true, listing: created }, 201),
       requestSummary: { site: "craigslist", op: "post", city, clCode, id },
     };
@@ -318,7 +318,7 @@ export async function handleExchangeRequest(
     const listing = l2.exchangeListings.get(listingId);
     if (!listing || listing.site !== "craigslist") {
       return {
-        service: "discovery",
+        service: "exchange",
         response: jsonResponse({ error: "listing_not_found", listingId }, 404),
       };
     }
@@ -329,7 +329,7 @@ export async function handleExchangeRequest(
       message: strField(body, "message", "Hello, replying to your Craigslist post."),
     });
     return {
-      service: "discovery",
+      service: "exchange",
       response: jsonResponse({ ok: true, reply: action, relayEmailId: emailId, to: listing.contactEmail }, 201),
       requestSummary: { site: "craigslist", op: "reply", listingId, emailId },
     };
@@ -344,7 +344,7 @@ export async function handleExchangeRequest(
       .filter((l) => (!city || l.city === city))
       .filter((l) => (!sub || sub === "listings" || l.clCode === sub || l.category === sub));
     return {
-      service: "discovery",
+      service: "exchange",
       response: jsonResponse({ site: "craigslist", city: city || "all", listings, total: listings.length }),
       requestSummary: { site: "craigslist", op: "list", city, sub },
       responseSummary: { count: listings.length },

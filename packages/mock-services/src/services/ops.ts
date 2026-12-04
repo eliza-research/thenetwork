@@ -24,6 +24,22 @@ function parseBodyText(rawText: string, contentType: string): Record<string, unk
   }
 }
 
+function extractStripeMetadata(body: Record<string, unknown>): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (body.metadata && typeof body.metadata === "object" && !Array.isArray(body.metadata)) {
+    for (const [k, v] of Object.entries(body.metadata as Record<string, unknown>)) {
+      if (v !== undefined && v !== null) out[k] = String(v);
+    }
+  }
+  for (const [k, v] of Object.entries(body)) {
+    const match = /^metadata\[([^\]]+)\]$/.exec(k);
+    if (match && v !== undefined && v !== null) {
+      out[match[1]!] = String(v);
+    }
+  }
+  return out;
+}
+
 export async function handleOpsRequest(
   ctx: ServiceContext,
   req: Request,
@@ -312,7 +328,7 @@ export async function handleOpsRequest(
         !location.country ||
         location.isRemoteAllowed !== false ||
         !proof.criteria ||
-        !proofTypes.includes("photo")
+        !proofTypes.some((t) => t === "photo" || t === "video" || t === "link")
       ) {
         return {
           service: "ops",
@@ -549,6 +565,7 @@ export async function handleOpsRequest(
     const currency = strField(body, "currency", "usd").toLowerCase();
     const destination = strField(body, "destination", "acct_mock");
     const description = strField(body, "description") || undefined;
+    const metadata = extractStripeMetadata(body);
     const transfer: StripeTransferRecord = {
       id,
       object: "transfer",
@@ -558,7 +575,7 @@ export async function handleOpsRequest(
       destination,
       reversed: false,
       ...(description ? { description } : {}),
-      metadata: {},
+      metadata,
       created: Math.floor(nowMs / 1000),
       reversals: [],
     };
@@ -573,6 +590,7 @@ export async function handleOpsRequest(
       destination: transfer.destination,
       reversed: transfer.reversed,
       ...(transfer.description ? { description: transfer.description } : {}),
+      metadata: transfer.metadata,
       created: transfer.created,
       reversals: { object: "list", data: transfer.reversals },
     };

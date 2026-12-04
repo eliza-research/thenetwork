@@ -15,6 +15,7 @@
 // The dump holds member data (phone numbers, messages). The bucket must be private, its token scoped to
 // it alone, and a lifecycle rule deletes objects after 35 days (docs/deploy.md 8.1). Logs never hold a URL.
 // Without the encryption key nobody can read an uploaded dump: keep a copy of the key outside Railway.
+import { resolvePublicHttpsUrl, type DevLoopbackEnv } from "../../packages/core/src/dev-loopback.ts";
 import { fileAt, writePath } from "../../packages/core/src/runtime/files.ts";
 import { randomUUID } from "node:crypto";
 import { mkdtemp, mkdir, rm, stat } from "node:fs/promises";
@@ -22,6 +23,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SQL } from "../../packages/core/src/runtime/postgres.ts";
 import { ADDITIONAL_COUNT_SCHEMAS, assertBucketPrivate, backupBucketFromEnv, backupKeyFromEnv, encryptFile, manifestCountSummary, pgBin, redactUrls, rowCounts, run, type BackupKey, type Manifest } from "./lib.ts";
+
+/** Validated public HTTPS heartbeat URL (rejects credentials, loopback, private/metadata IPs; allows HTTPS loopback only in PLATFORM_ENV=dev). */
+export function resolveBackupHeartbeatUrl(raw: string | undefined, env: DevLoopbackEnv = process.env): string | undefined {
+  const resolved = resolvePublicHttpsUrl(raw, { allowDevLoopback: true, env });
+  return resolved?.startsWith("https://") ? resolved : undefined;
+}
 
 /** libpq environment for a URL: the password never appears in a process list. */
 export function pgEnv(url: string): Record<string, string> {
@@ -123,8 +130,9 @@ if (import.meta.main) {
       // A dead man's switch for the job (docs/deploy.md 8.1): called only after a complete upload. The URL is never logged.
       const hb = process.env.BACKUP_HEARTBEAT_URL?.trim();
       if (hb) {
-        if (!hb.startsWith("https://")) line("warn", "BACKUP_HEARTBEAT_URL must be https: not called");
-        else await fetch(hb, { signal: AbortSignal.timeout(5_000) }).then(r => line(r.ok ? "info" : "warn", "heartbeat", { status: r.status }), e => line("warn", "heartbeat failed", { error: (e as Error).name }));
+        const heartbeatUrl = resolveBackupHeartbeatUrl(hb);
+        if (!heartbeatUrl) line("warn", "BACKUP_HEARTBEAT_URL must be a public https url: not called");
+        else await fetch(heartbeatUrl, { redirect: "error", signal: AbortSignal.timeout(5_000) }).then(r => line(r.ok ? "info" : "warn", "heartbeat", { status: r.status }), e => line("warn", "heartbeat failed", { error: (e as Error).name }));
       }
     } else line("info", "backup kept locally", { dir });
   } catch (e) {

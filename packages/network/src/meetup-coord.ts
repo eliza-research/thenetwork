@@ -1,11 +1,14 @@
 import {
+  ADULT_AGE,
   canBeMatched,
+  canJoin,
   earliestDayKeyOf,
   evaluateArrivalRelaySafe,
   evaluateBackupPivotV2,
   evaluateNoShow,
   evaluateVenueQuarantine,
   formatBackupVenuePivot,
+  isMinor,
   isNameOnlyVenueListing,
   isVenueAllAges,
   latestDayKeyOf,
@@ -538,8 +541,8 @@ export class MeetupCoordinator {
     const parties: MeetupPartyInfo[] = [];
     for (const id of uniqueIds) {
       const p = this.host.party(meetup.meetupId, id);
-      if (!p || p.age === undefined || p.age < 13 || p.age > 18) return false;
-      if (p.age < 18) hasMinor = true;
+      if (!p || !canJoin(p.age) || (!isMinor(p.age) && p.age !== ADULT_AGE)) return false;
+      if (isMinor(p.age)) hasMinor = true;
       parties.push(p);
     }
     if (!hasMinor) return false;
@@ -686,7 +689,7 @@ export class MeetupCoordinator {
         }
         const backup = this.resolveBackupVenue(meetup.backupVenueId);
         const teenSafeBackup = !!backup && backup.status === "active" && !isNameOnlyVenueListing(backup) && isVenueAllAges(backup);
-        const canPivot = evaluateBackupPivotV2(reportedClosed, reportedFull, teenSafeBackup, nowMs, meetup.startMs, meetup.pivoted);
+        const canPivot = canPivotBackup(reportedClosed, reportedFull, teenSafeBackup, nowMs, meetup.startMs, meetup.pivoted);
         if (canPivot && backup) {
           const primaryName = this.resolveVenue(meetup.primaryVenueId, meetup).name;
           this.host.venues.upsertVenue(backup);
@@ -702,7 +705,7 @@ export class MeetupCoordinator {
           });
           for (const recipientId of meetup.confirmed) {
             const rec = this.host.party(meetup.meetupId, recipientId);
-            if (!rec || rec.optedOut || rec.age === undefined || rec.age < 13 || rec.age > 18) continue;
+            if (!rec || rec.optedOut || !canJoin(rec.age) || (!isMinor(rec.age) && rec.age !== ADULT_AGE)) continue;
             if (
               recipientId !== senderId &&
               (this.host.blocked(senderId, recipientId) ||

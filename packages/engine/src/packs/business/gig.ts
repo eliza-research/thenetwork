@@ -2,6 +2,7 @@ import type { City, Facet, MemberId, StructuredTagRecord } from "@thenetwork/cor
 import {
   boundedTagDeltaPm,
   buildTagIdfTable,
+  canBeMatched,
   directedTagAffinityPm,
   HOUR,
   isBusinessDomain,
@@ -437,7 +438,7 @@ export function gigMemberReason(w: World, id: MemberId): string | null {
   }
   const pg = plantedGigOf(w, id);
   if (pg && mi) {
-    if (mi.m.age < 18) return "underage";
+    if (!canBeMatched(mi.m.age)) return "underage";
     const rel = memberReliabilityTier(w, id);
     const active = mi.m.state !== "paused" && !w.holds.has(id);
     if (pg.side === "Offering") {
@@ -584,7 +585,7 @@ export function gigStructuredTagsFor(w: World, id: MemberId): readonly Structure
   const raw = map[id];
   if (!raw || raw.length === 0) { cache.structuredTags.set(id, EMPTY_GIG_TAGS); return EMPTY_GIG_TAGS; }
   const member = w.get(id)?.m;
-  const minor = member ? member.age < 18 : true;
+  const minor = !member || !canBeMatched(member.age);
   const projected = projectTagsForLane(raw, "Gig", minor, false);
   cache.structuredTags.set(id, projected);
   return projected;

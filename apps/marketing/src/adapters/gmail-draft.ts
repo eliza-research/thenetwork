@@ -1848,7 +1848,7 @@ export class GmailLocalAdapter {
   }
 
   isConfigured(): boolean {
-    return this.account !== null;
+    return this.account !== null && !isDeployedEnvironment(this.env);
   }
 
   isSendEnabled(): boolean {

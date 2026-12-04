@@ -653,6 +653,8 @@ export class AgentLifecycleManager {
 
   private readonly lastIdleFingerprint = new Map<string, string>();
   private readonly processedTaskFingerprints = new Map<string, string>();
+  private readonly inFlightAutopilotTicks = new Map<string, Promise<AutopilotTickResult>>();
+  private fingerprintsHydrated = false;
   private readonly surplusClients = new Map<string, LLM>();
   private readonly surplusCallStore = new AsyncLocalStorage<SurplusCallAccumulator>();
   private deterministicSkips = 0;
@@ -845,9 +847,11 @@ export class AgentLifecycleManager {
 
     if (opts.targetContact) {
       if ("handleOrEmailHmac" in opts.targetContact) {
-        persistedHuman = opts.targetContact;
-        targetHumanId = persistedHuman.id;
+        targetHumanId = opts.targetContact.id;
+        const freshHuman = targetHumanId ? await this.store.getHuman(targetHumanId) : null;
+        persistedHuman = freshHuman ?? opts.targetContact;
         targetStopped = persistedHuman.stopped || persistedHuman.banned;
+        resolvedTargetContact = persistedHuman;
       } else {
         targetHumanId = opts.targetContact.id ?? null;
         if (typeof opts.targetContact.phoneHash === "string" && opts.targetContact.phoneHash.trim()) {
@@ -926,6 +930,19 @@ export class AgentLifecycleManager {
       const lowestAge = persistedHuman?.lowestAge ?? null;
       if (lowestAge !== null && lowestAge < marketingAdultAge) {
         targetStopped = true;
+      }
+      if (!targetStopped && persistedHuman && typeof this.store.isContactSuppressed === "function") {
+        const emailHash = persistedHuman.contactEmail
+          ? keyedContactHash("email", persistedHuman.contactEmail, this.env)
+          : null;
+        const suppressed =
+          (persistedHuman.handleOrEmailHmac
+            ? await this.store.isContactSuppressed(persistedHuman.handleOrEmailHmac)
+            : null) ??
+          (emailHash ? await this.store.isContactSuppressed(emailHash) : null);
+        if (suppressed) {
+          targetStopped = true;
+        }
       }
       if (!targetStopped && persistedHuman && this.bridge) {
         const verdict = await checkLinkedHumanContactFence(this.bridge, this.store, persistedHuman);
@@ -1257,70 +1274,201 @@ export class AgentLifecycleManager {
     }
 
     const callStartMs = this.clock.now();
-    let exec = await this.executeProvider(agent, activeProvider, systemPrompt, fencedPrompt, dryRun, opts);
-    while (!exec.ok && exec.rateLimited && allowFailover) {
-      const backup = this.pickBackupProvider(
-        { ...agent, provider: activeProvider },
-        triedProviders,
-        dryRun,
-      );
-      if (!backup) break;
-      if (failedOverFrom === null) failedOverFrom = activeProvider;
-      const prevProvider = activeProvider;
-      activeProvider = backup;
-      triedProviders.add(backup);
-      failoverChain.push(backup);
-      agent = await this.store.updateAgent(agent.id, {
-        provider: backup,
-        failoverProvider: prevProvider,
-        status: "idle",
-        cooldownUntil: null,
-      });
-      exec = await this.executeProvider(agent, activeProvider, systemPrompt, fencedPrompt, dryRun, opts);
-    }
-
-    if (exec.fallbackNotes && exec.fallbackNotes.length > 0) {
-      for (const note of exec.fallbackNotes) {
-        if (!failoverChain.includes(note)) failoverChain.push(note);
-      }
-    }
-
-    const wallLatencyMs = Math.max(0, this.clock.now() - callStartMs);
-    const latencyMs =
-      exec.latencyMs !== undefined && exec.latencyMs > wallLatencyMs
-        ? Math.round(exec.latencyMs)
-        : wallLatencyMs;
-    const resolvedModel = exec.model ?? modelForProvider(activeProvider, this.env);
-    const actualInputTokens = exec.inputTokens ?? (exec.ok ? estimatedInputTokens : 0);
-    const actualCachedPromptTokens = Math.max(0, Math.floor(exec.cachedPromptTokens ?? 0));
-    const actualOutputTokens = exec.outputTokens ?? (exec.ok ? estimateTokens(exec.text) : 0);
-    const actualReasoningTokens = Math.max(0, Math.floor(exec.reasoningTokens ?? 0));
-    const actualAttempts = Math.max(1, Math.floor(exec.attempts ?? 1));
-    const actualCostMicros = dryRun
-      ? 0
-      : (exec.costMicros ??
-        (exec.ok
-          ? estimateLlmCostMicros({
-              provider: activeProvider,
-              model: resolvedModel,
-              inputTokens: actualInputTokens,
-              outputTokens: actualOutputTokens,
-              cachedTokens: actualCachedPromptTokens,
-            })
-          : 0));
-    const actualCostUsd = dryRun ? 0 : (exec.costUsd ?? actualCostMicros / 1_000_000);
-    const failoverChainStr = failoverChain.length > 1 ? failoverChain.join("->") : null;
-
-    if (!exec.ok) {
-      if (exec.rateLimited) {
-        const cooldownUntil = new Date(
-          this.clock.now() + (exec.cooldownMs ?? this.defaultCooldownMs),
-        ).toISOString();
+    let reservationSettled = false;
+    try {
+      let exec = await this.executeProvider(agent, activeProvider, systemPrompt, fencedPrompt, dryRun, opts);
+      while (!exec.ok && exec.rateLimited && allowFailover) {
+        const backup = this.pickBackupProvider(
+          { ...agent, provider: activeProvider },
+          triedProviders,
+          dryRun,
+        );
+        if (!backup) break;
+        if (failedOverFrom === null) failedOverFrom = activeProvider;
+        const prevProvider = activeProvider;
+        activeProvider = backup;
+        triedProviders.add(backup);
+        failoverChain.push(backup);
         agent = await this.store.updateAgent(agent.id, {
-          status: "rate_limited",
-          cooldownUntil,
+          provider: backup,
+          failoverProvider: prevProvider,
+          status: "idle",
+          cooldownUntil: null,
         });
+        exec = await this.executeProvider(agent, activeProvider, systemPrompt, fencedPrompt, dryRun, opts);
       }
+
+      if (exec.fallbackNotes && exec.fallbackNotes.length > 0) {
+        for (const note of exec.fallbackNotes) {
+          if (!failoverChain.includes(note)) failoverChain.push(note);
+        }
+      }
+
+      const wallLatencyMs = Math.max(0, this.clock.now() - callStartMs);
+      const latencyMs =
+        exec.latencyMs !== undefined && exec.latencyMs > wallLatencyMs
+          ? Math.round(exec.latencyMs)
+          : wallLatencyMs;
+      const resolvedModel = exec.model ?? modelForProvider(activeProvider, this.env);
+      const actualInputTokens = exec.inputTokens ?? (exec.ok ? estimatedInputTokens : 0);
+      const actualCachedPromptTokens = Math.max(0, Math.floor(exec.cachedPromptTokens ?? 0));
+      const actualOutputTokens = exec.outputTokens ?? (exec.ok ? estimateTokens(exec.text) : 0);
+      const actualReasoningTokens = Math.max(0, Math.floor(exec.reasoningTokens ?? 0));
+      const actualAttempts = Math.max(1, Math.floor(exec.attempts ?? 1));
+      const actualCostMicros = dryRun
+        ? 0
+        : (exec.costMicros ??
+          (exec.ok
+            ? estimateLlmCostMicros({
+                provider: activeProvider,
+                model: resolvedModel,
+                inputTokens: actualInputTokens,
+                outputTokens: actualOutputTokens,
+                cachedTokens: actualCachedPromptTokens,
+              })
+            : 0));
+      const actualCostUsd = dryRun ? 0 : (exec.costUsd ?? actualCostMicros / 1_000_000);
+      const failoverChainStr = failoverChain.length > 1 ? failoverChain.join("->") : null;
+
+      if (!exec.ok) {
+        if (exec.rateLimited) {
+          const cooldownUntil = new Date(
+            this.clock.now() + (exec.cooldownMs ?? this.defaultCooldownMs),
+          ).toISOString();
+          agent = await this.store.updateAgent(agent.id, {
+            status: "rate_limited",
+            cooldownUntil,
+          });
+        }
+        await this.recordTrajectory({
+          agentId: agent.id,
+          campaignId: opts.campaignId ?? null,
+          provider: activeProvider,
+          model: resolvedModel,
+          promptHash,
+          inputTokens: actualInputTokens,
+          outputTokens: actualOutputTokens,
+          cached: false,
+          costMicros: actualCostMicros,
+          latencyMs,
+          status: "error",
+          failoverChain: failoverChainStr,
+          leakBlocked: false,
+        }, admission.reservation);
+        reservationSettled = true;
+        return {
+          ok: false,
+          agent,
+          providerUsed: activeProvider,
+          failedOverFrom,
+          failoverChain,
+          authMode: agent.authMode,
+          model: resolvedModel,
+          promptHash,
+          outputText: null,
+          cached: false,
+          deterministicRule: null,
+          inputTokens: actualInputTokens,
+          cachedPromptTokens: actualCachedPromptTokens,
+          outputTokens: actualOutputTokens,
+          reasoningTokens: actualReasoningTokens,
+          costMicros: actualCostMicros,
+          costUsd: actualCostUsd,
+          latencyMs,
+          attempts: actualAttempts,
+          leakReasons: [],
+          blockedReason: exec.rateLimited ? "rate_limited" : (exec.error ?? "provider_error"),
+          dryRun,
+          dispatchedAt,
+        };
+      }
+
+      const leakReasons = checkModelDraft(this.leakGuard, exec.text, agent.appId, resolvedTargetContact);
+      if (leakReasons.length > 0) {
+        this.onSafetyEvent?.("canary_leak");
+        await this.recordTrajectory({
+          agentId: agent.id,
+          campaignId: opts.campaignId ?? null,
+          provider: activeProvider,
+          model: resolvedModel,
+          promptHash,
+          inputTokens: actualInputTokens,
+          outputTokens: actualOutputTokens,
+          cached: false,
+          costMicros: actualCostMicros,
+          latencyMs,
+          status: "leak_blocked",
+          failoverChain: failoverChainStr,
+          leakBlocked: true,
+        }, admission.reservation);
+        reservationSettled = true;
+        await this.reportBridgeCost(
+          agent,
+          activeProvider,
+          resolvedModel,
+          actualInputTokens + actualOutputTokens,
+          actualCostMicros,
+          exec.usageKnown === true,
+          dryRun,
+          {
+            promptTokens: actualInputTokens,
+            cachedPromptTokens: actualCachedPromptTokens,
+            completionTokens: actualOutputTokens,
+            reasoningTokens: actualReasoningTokens,
+            latencyMs,
+            attempts: actualAttempts,
+          },
+        );
+        return {
+          ok: false,
+          agent,
+          providerUsed: activeProvider,
+          failedOverFrom,
+          failoverChain,
+          authMode: agent.authMode,
+          model: resolvedModel,
+          promptHash,
+          outputText: null,
+          cached: false,
+          deterministicRule: null,
+          inputTokens: actualInputTokens,
+          cachedPromptTokens: actualCachedPromptTokens,
+          outputTokens: actualOutputTokens,
+          reasoningTokens: actualReasoningTokens,
+          costMicros: actualCostMicros,
+          costUsd: actualCostUsd,
+          latencyMs,
+          attempts: actualAttempts,
+          leakReasons,
+          blockedReason: "leak_guard_blocked",
+          dryRun,
+          dispatchedAt,
+        };
+      }
+
+      if (this.enablePromptCache && !opts.skipCache) {
+        const finalCacheKey = buildPromptCacheKey({
+          personaId: agent.personaId,
+          provider: activeProvider,
+          model: resolvedModel,
+          systemPrompt,
+          prompt: fencedPrompt,
+          scope: cacheScope,
+        });
+        this.promptCache.set(
+          finalCacheKey,
+          {
+            promptHash,
+            provider: activeProvider,
+            model: resolvedModel,
+            text: exec.text,
+          },
+          opts.cacheTtlMs,
+        );
+      }
+
+      const trajectoryStatus: LlmTrajectoryStatus =
+        failedOverFrom !== null || exec.fellBack ? "fallback" : "ok";
       await this.recordTrajectory({
         agentId: agent.id,
         campaignId: opts.campaignId ?? null,
@@ -1332,55 +1480,11 @@ export class AgentLifecycleManager {
         cached: false,
         costMicros: actualCostMicros,
         latencyMs,
-        status: "error",
+        status: trajectoryStatus,
         failoverChain: failoverChainStr,
         leakBlocked: false,
       }, admission.reservation);
-      return {
-        ok: false,
-        agent,
-        providerUsed: activeProvider,
-        failedOverFrom,
-        failoverChain,
-        authMode: agent.authMode,
-        model: resolvedModel,
-        promptHash,
-        outputText: null,
-        cached: false,
-        deterministicRule: null,
-        inputTokens: actualInputTokens,
-        cachedPromptTokens: actualCachedPromptTokens,
-        outputTokens: actualOutputTokens,
-        reasoningTokens: actualReasoningTokens,
-        costMicros: actualCostMicros,
-        costUsd: actualCostUsd,
-        latencyMs,
-        attempts: actualAttempts,
-        leakReasons: [],
-        blockedReason: exec.rateLimited ? "rate_limited" : (exec.error ?? "provider_error"),
-        dryRun,
-        dispatchedAt,
-      };
-    }
-
-    const leakReasons = checkModelDraft(this.leakGuard, exec.text, agent.appId, resolvedTargetContact);
-    if (leakReasons.length > 0) {
-      this.onSafetyEvent?.("canary_leak");
-      await this.recordTrajectory({
-        agentId: agent.id,
-        campaignId: opts.campaignId ?? null,
-        provider: activeProvider,
-        model: resolvedModel,
-        promptHash,
-        inputTokens: actualInputTokens,
-        outputTokens: actualOutputTokens,
-        cached: false,
-        costMicros: actualCostMicros,
-        latencyMs,
-        status: "leak_blocked",
-        failoverChain: failoverChainStr,
-        leakBlocked: true,
-      }, admission.reservation);
+      reservationSettled = true;
       await this.reportBridgeCost(
         agent,
         activeProvider,
@@ -1398,8 +1502,9 @@ export class AgentLifecycleManager {
           attempts: actualAttempts,
         },
       );
+
       return {
-        ok: false,
+        ok: true,
         agent,
         providerUsed: activeProvider,
         failedOverFrom,
@@ -1407,7 +1512,7 @@ export class AgentLifecycleManager {
         authMode: agent.authMode,
         model: resolvedModel,
         promptHash,
-        outputText: null,
+        outputText: exec.text,
         cached: false,
         deterministicRule: null,
         inputTokens: actualInputTokens,
@@ -1418,99 +1523,117 @@ export class AgentLifecycleManager {
         costUsd: actualCostUsd,
         latencyMs,
         attempts: actualAttempts,
-        leakReasons,
-        blockedReason: "leak_guard_blocked",
+        leakReasons: [],
         dryRun,
         dispatchedAt,
       };
+    } catch (err) {
+      if (!reservationSettled) {
+        await this.recordTrajectory(
+          {
+            agentId: agent.id,
+            campaignId: opts.campaignId ?? null,
+            provider: activeProvider,
+            model: activeModel,
+            promptHash,
+            inputTokens: 0,
+            outputTokens: 0,
+            cached: false,
+            costMicros: 0,
+            latencyMs: Math.max(0, this.clock.now() - callStartMs),
+            status: "error",
+            failoverChain: failoverChain.length > 1 ? failoverChain.join("->") : null,
+            leakBlocked: false,
+          },
+          admission.reservation,
+        ).catch(() => undefined);
+      }
+      throw err;
     }
+  }
 
-    if (this.enablePromptCache && !opts.skipCache) {
-      const finalCacheKey = buildPromptCacheKey({
-        personaId: agent.personaId,
-        provider: activeProvider,
-        model: resolvedModel,
-        systemPrompt,
-        prompt: fencedPrompt,
-        scope: cacheScope,
-      });
-      this.promptCache.set(
-        finalCacheKey,
-        {
-          promptHash,
-          provider: activeProvider,
-          model: resolvedModel,
-          text: exec.text,
-        },
-        opts.cacheTtlMs,
-      );
-    }
-
-    const trajectoryStatus: LlmTrajectoryStatus =
-      failedOverFrom !== null || exec.fellBack ? "fallback" : "ok";
-    await this.recordTrajectory({
-      agentId: agent.id,
-      campaignId: opts.campaignId ?? null,
-      provider: activeProvider,
-      model: resolvedModel,
-      promptHash,
-      inputTokens: actualInputTokens,
-      outputTokens: actualOutputTokens,
-      cached: false,
-      costMicros: actualCostMicros,
-      latencyMs,
-      status: trajectoryStatus,
-      failoverChain: failoverChainStr,
-      leakBlocked: false,
-    }, admission.reservation);
-    await this.reportBridgeCost(
-      agent,
-      activeProvider,
-      resolvedModel,
-      actualInputTokens + actualOutputTokens,
-      actualCostMicros,
-      exec.usageKnown === true,
-      dryRun,
-      {
-        promptTokens: actualInputTokens,
-        cachedPromptTokens: actualCachedPromptTokens,
-        completionTokens: actualOutputTokens,
-        reasoningTokens: actualReasoningTokens,
-        latencyMs,
-        attempts: actualAttempts,
-      },
-    );
-
-    return {
-      ok: true,
-      agent,
-      providerUsed: activeProvider,
-      failedOverFrom,
-      failoverChain,
-      authMode: agent.authMode,
-      model: resolvedModel,
-      promptHash,
-      outputText: exec.text,
-      cached: false,
-      deterministicRule: null,
-      inputTokens: actualInputTokens,
-      cachedPromptTokens: actualCachedPromptTokens,
-      outputTokens: actualOutputTokens,
-      reasoningTokens: actualReasoningTokens,
-      costMicros: actualCostMicros,
-      costUsd: actualCostUsd,
-      latencyMs,
-      attempts: actualAttempts,
-      leakReasons: [],
-      dryRun,
-      dispatchedAt,
+  private async hydrateFingerprints(): Promise<void> {
+    if (this.fingerprintsHydrated) return;
+    const runtimeStore = this.store as {
+      getRuntimeState?: <T = Record<string, unknown>>(key: string) => Promise<T | null>;
     };
+    if (typeof runtimeStore.getRuntimeState !== "function") {
+      this.fingerprintsHydrated = true;
+      return;
+    }
+    try {
+      const [tasksState, idleState] = await Promise.all([
+        runtimeStore.getRuntimeState<Record<string, unknown>>("agent_lifecycle:processed_tasks"),
+        runtimeStore.getRuntimeState<Record<string, unknown>>("agent_lifecycle:idle_fingerprints"),
+      ]);
+      if (tasksState && typeof tasksState === "object") {
+        for (const [k, v] of Object.entries(tasksState)) {
+          if (typeof v === "string") {
+            setBoundedMapEntry(
+              this.processedTaskFingerprints,
+              k,
+              v,
+              MAX_PROCESSED_TASK_FINGERPRINTS,
+            );
+          }
+        }
+      }
+      if (idleState && typeof idleState === "object") {
+        for (const [k, v] of Object.entries(idleState)) {
+          if (typeof v === "string") {
+            setBoundedMapEntry(this.lastIdleFingerprint, k, v, MAX_IDLE_FINGERPRINTS);
+          }
+        }
+      }
+      this.fingerprintsHydrated = true;
+    } catch {
+      // Retry hydration on next tick if transient store error occurred.
+    }
+  }
+
+  private async persistFingerprints(): Promise<void> {
+    const runtimeStore = this.store as {
+      setRuntimeState?: (key: string, value: unknown) => Promise<void>;
+    };
+    if (typeof runtimeStore.setRuntimeState !== "function") return;
+    await Promise.all([
+      runtimeStore
+        .setRuntimeState(
+          "agent_lifecycle:processed_tasks",
+          Object.fromEntries(this.processedTaskFingerprints.entries()),
+        )
+        .catch(() => undefined),
+      runtimeStore
+        .setRuntimeState(
+          "agent_lifecycle:idle_fingerprints",
+          Object.fromEntries(this.lastIdleFingerprint.entries()),
+        )
+        .catch(() => undefined),
+    ]);
   }
 
   async runAutopilotTick(
     campaignId: string,
     opts: AutopilotTickOptions = {},
   ): Promise<AutopilotTickResult> {
+    const existing = this.inFlightAutopilotTicks.get(campaignId);
+    if (existing) return existing;
+    const run = this.executeAutopilotTick(campaignId, opts);
+    this.inFlightAutopilotTicks.set(campaignId, run);
+    try {
+      return await run;
+    } finally {
+      if (this.inFlightAutopilotTicks.get(campaignId) === run) {
+        this.inFlightAutopilotTicks.delete(campaignId);
+      }
+    }
+  }
+
+  private async executeAutopilotTick(
+    campaignId: string,
+    opts: AutopilotTickOptions = {},
+  ): Promise<AutopilotTickResult> {
+    await this.hydrateFingerprints();
     const checkedAt = new Date(this.clock.now()).toISOString();
     const campaign = await this.store.getCampaign(campaignId);
     if (!campaign) throw new Error(`Campaign not found: ${campaignId}`);
@@ -1541,7 +1664,14 @@ export class AgentLifecycleManager {
       heartbeats.push(await this.heartbeat(a.id));
     }
 
-    const openTasks = (await this.store.listTasks({ campaignId })).filter(
+    const allCampaignTasks: MarketingTask[] = [];
+    const pageSize = 200;
+    for (let offset = 0; offset < 5000; offset += pageSize) {
+      const page = await this.store.listTasks({ campaignId, limit: pageSize, offset });
+      allCampaignTasks.push(...page);
+      if (page.length < pageSize) break;
+    }
+    const openTasks = allCampaignTasks.filter(
       (t) =>
         t.status === "drafted" ||
         t.status === "posted_or_emailed" ||
@@ -1672,6 +1802,7 @@ export class AgentLifecycleManager {
       runItem,
     );
     const dispatched: AgentTurnResult[] = [...dispatchedTasks, ...dispatchedIdle];
+    await this.persistFingerprints();
 
     return {
       campaignId,
@@ -1779,6 +1910,21 @@ export class AgentLifecycleManager {
             continue;
           }
         }
+        if (
+          typeof this.store.getHumanPhoneHash === "function" &&
+          typeof this.store.isPhoneHashSuppressed === "function"
+        ) {
+          const humanPhoneHash = await this.store.getHumanPhoneHash(humanId);
+          if (humanPhoneHash && (await this.store.isPhoneHashSuppressed(humanPhoneHash))) {
+            results.push({
+              kind: "draft_outreach",
+              executed: false,
+              reason: "recipient_phone_suppressed",
+              entityId: humanId,
+            });
+            continue;
+          }
+        }
         if (this.bridge) {
           const verdict = await checkLinkedHumanContactFence(this.bridge, this.store, human);
           if (!verdict.allowed) {
@@ -1796,11 +1942,19 @@ export class AgentLifecycleManager {
           results.push({ kind: "draft_outreach", executed: false, reason: "store_unsupported" });
           continue;
         }
-        const channelRaw = typeof raw.channel === "string" ? raw.channel.trim() : "gmail_local";
+        const channelRaw = typeof raw.channel === "string" ? raw.channel.trim().toLowerCase() : "gmail_local";
+        if (channelRaw === "craigslist") {
+          results.push({
+            kind: "draft_outreach",
+            executed: false,
+            reason: "craigslist_outbound_forbidden",
+            entityId: humanId,
+          });
+          continue;
+        }
         const allowedChannels = new Set<OutreachChannel>([
           "email",
           "gmail_local",
-          "craigslist",
           "rentahuman",
           "youtube",
           "tiktok",
@@ -1846,12 +2000,19 @@ export class AgentLifecycleManager {
           taskHint: "script_lint",
         });
         const parsed = routed?.outputText
-          ? (JSON.parse(routed.outputText) as { ok?: boolean; issues?: string[] })
-          : { ok: false, issues: ["lint_unavailable"] };
+          ? (JSON.parse(routed.outputText) as {
+              pass?: boolean;
+              ok?: boolean;
+              errors?: string[];
+              issues?: string[];
+            })
+          : { pass: false, errors: ["lint_unavailable"] };
+        const lintPassed = parsed.pass ?? parsed.ok ?? false;
+        const lintIssues = parsed.errors ?? parsed.issues ?? [];
         const videoId =
           typeof raw.videoId === "string" && raw.videoId.trim() ? raw.videoId.trim() : undefined;
         if (videoId && typeof this.store.updateVideoAsset === "function") {
-          const nextStage = parsed.ok ? "qa" : "killed";
+          const nextStage = lintPassed ? "qa" : "killed";
           if (typeof this.store.getVideoAsset === "function") {
             const existingAsset = await this.store.getVideoAsset(videoId);
             if (!existingAsset) {
@@ -1860,12 +2021,12 @@ export class AgentLifecycleManager {
                 executed: false,
                 reason: "video_not_found",
                 entityId: videoId,
-                details: { ok: Boolean(parsed.ok), issues: parsed.issues ?? [] },
+                details: { ok: lintPassed, pass: lintPassed, issues: lintIssues },
               });
               continue;
             }
             const stageCheck = canTransitionVideoStage(existingAsset.stage, nextStage, {
-              safetyLintPass: Boolean(parsed.ok),
+              safetyLintPass: lintPassed,
               qaApproved: false,
             });
             if (!stageCheck.allowed) {
@@ -1875,8 +2036,9 @@ export class AgentLifecycleManager {
                 reason: stageCheck.reason ?? "illegal_video_stage_transition",
                 entityId: videoId,
                 details: {
-                  ok: Boolean(parsed.ok),
-                  issues: parsed.issues ?? [],
+                  ok: lintPassed,
+                  pass: lintPassed,
+                  issues: lintIssues,
                   currentStage: existingAsset.stage,
                   attemptedStage: nextStage,
                 },
@@ -1892,7 +2054,7 @@ export class AgentLifecycleManager {
           kind: "lint_video",
           executed: true,
           entityId: videoId,
-          details: { ok: Boolean(parsed.ok), issues: parsed.issues ?? [] },
+          details: { ok: lintPassed, pass: lintPassed, issues: lintIssues },
         });
       } else if (action === "triage_vip") {
         const vipId = typeof raw.vipId === "string" ? raw.vipId.trim() : "";

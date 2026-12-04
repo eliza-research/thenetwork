@@ -1027,7 +1027,15 @@ export class PgPeopleStore implements PeopleStore {
             where (${hash}::text is not null and phone_hash = ${hash})
                or (${memberIds.length > 0} and converted_member_id = any(${tx.array(memberIds, "TEXT")}))
           `;
+          const suppressedHashes = hash
+            ? (await tx<{ dedupe_hash: string }[]>`
+                select dedupe_hash
+                from platform.external_prospect_suppressions
+                where phone_hash = ${hash}
+              `).map(r => r.dedupe_hash)
+            : [];
           const prospectIds = matchingProspects.map(p => p.id);
+          const prospectDedupeHashes = [...new Set([...matchingProspects.map(p => p.dedupe_hash), ...suppressedHashes])];
           if (!releaseHeldPhone) {
             for (const p of matchingProspects) {
               await tx`
@@ -1042,11 +1050,12 @@ export class PgPeopleStore implements PeopleStore {
               `;
             }
           }
-          if (memberIds.length || prospectIds.length) {
+          if (memberIds.length || prospectIds.length || prospectDedupeHashes.length) {
             await tx`
               delete from platform.external_sourcing_tickets
               where (${memberIds.length > 0} and member_id = any(${tx.array(memberIds, "TEXT")}))
                  or (${prospectIds.length > 0} and prospect_id = any(${tx.array(prospectIds, "TEXT")}))
+                 or (${prospectDedupeHashes.length > 0} and prospect_dedupe_hash = any(${tx.array(prospectDedupeHashes, "TEXT")}))
             `;
           }
           if (prospectIds.length) {

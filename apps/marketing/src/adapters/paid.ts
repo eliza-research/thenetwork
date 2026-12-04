@@ -6,6 +6,7 @@ import { canAuthorizeSpend } from "../../../../packages/core/src/generated/marke
 import { getCityPack, requireCityPack } from "../city-registry.ts";
 import {
   checkLiveSendAllowlist,
+  isDeployedEnvironment,
   isExplicitDevOrTestEnvironment,
   isLoopbackHttpUrl,
   resolveMockBaseUrl,
@@ -13,9 +14,11 @@ import {
 } from "../compliance-runtime.ts";
 import {
   DEFAULT_APOLLO_CENTS_PER_CREDIT,
+  marketingLeakAllowlist,
   RENTAHUMAN_BUYER_FEE_RATE,
   RENTAHUMAN_MCP_ENDPOINT,
 } from "../constants.ts";
+import { createMarketingLeakGuard } from "../policy.ts";
 import type { Campaign, Clock, FetchFn, ImplementationTier } from "../types.ts";
 import { validatePublicHttpsUrl } from "../validation.ts";
 import { GmailLocalAdapter, isGmailMailbox, type GmailLocalMode } from "./gmail-draft.ts";
@@ -122,11 +125,14 @@ export interface SpendRecorderStore {
     tier: ImplementationTier;
     amountCents: number;
     entryType: "dry_run" | "reserve" | "commit" | "release" | "refund";
+    fromReserve?: boolean;
+    adjustsEntryId?: string;
     idempotencyKey: string;
     externalRef?: string | null;
     useSlopCash?: boolean;
     slopCashEnvEnabled?: boolean;
   }): Promise<unknown>;
+  getSql?(): unknown;
 }
 
 export interface SpendAuthorizedEvent {
@@ -152,7 +158,7 @@ export interface EmailSendInput {
   html?: string;
   inboxId?: string;
   headers?: Record<string, string>;
-  mode?: GmailLocalMode;
+  mode?: string;
   attachments?: readonly string[];
   isCommercial?: boolean;
   isCold?: boolean;
@@ -410,7 +416,9 @@ function evaluateProviders(
 ): ProviderStatus[] {
   return providers.map((spec) => {
     if (spec.id === "gmail_local") {
-      const configured = Boolean(gmailLocal?.isConfigured() || isGmailMailbox(env["MARKETING_GMAIL_ACCOUNT"]?.trim()));
+      const configured =
+        !isDeployedEnvironment(env) &&
+        Boolean(gmailLocal?.isConfigured() || isGmailMailbox(env["MARKETING_GMAIL_ACCOUNT"]?.trim()));
       return {
         id: spec.id,
         label: spec.label,
@@ -597,6 +605,7 @@ function buildAdapter<TInput>(
     compliance?: MarketingComplianceRuntime;
     gmailLocal?: GmailLocalAdapter;
     blooioOutbound?: BlooioOutboundBridge;
+    inFlightSpendByCampaign?: Map<string, number>;
   },
 ): PaidAdapter<TInput, Record<string, unknown>> {
   const getStatus = (
@@ -684,6 +693,7 @@ function buildAdapter<TInput>(
     receipt: AdapterReceipt<Record<string, unknown>>,
     context: AdapterExecuteContext,
     slopCashEnvEnabled: boolean,
+    fromReserve = false,
   ): Promise<void> => {
     if (!receipt.ok) return;
     if (opts.store && context.campaignId) {
@@ -694,6 +704,7 @@ function buildAdapter<TInput>(
         tier: def.tier,
         amountCents: receipt.amountCents,
         entryType: receipt.mode === "live" ? "commit" : "dry_run",
+        ...(fromReserve && receipt.mode === "live" ? { fromReserve: true } : {}),
         idempotencyKey: context.idempotencyKey,
         externalRef: receipt.externalRef,
         useSlopCash: context.spend.useSlopCash,
@@ -790,7 +801,13 @@ function buildAdapter<TInput>(
           compliance: opts.compliance,
         });
       const resolvedMode: GmailLocalMode =
-        emailInput.mode ?? (gmailAdapter.isSendEnabled() ? "send" : "draft");
+        emailInput.mode === "send"
+          ? "send"
+          : emailInput.mode === "draft"
+            ? "draft"
+            : gmailAdapter.isSendEnabled()
+              ? "send"
+              : "draft";
       const res = await gmailAdapter.dispatch({
         account: emailInput.account ?? emailInput.from,
         to: emailInput.to,
@@ -1051,6 +1068,44 @@ function buildAdapter<TInput>(
       }
     }
 
+    // Reserve in-flight spend per campaign BEFORE dispatching any live external funds
+    // so concurrent requests cannot race past daily/monthly budget caps while keeping
+    // the durable budget_ledger commit-only on confirmed settlement.
+    const inFlightMap = opts.inFlightSpendByCampaign;
+    const inFlightKey = context.campaignId && amountCents > 0 ? context.campaignId : null;
+    if (inFlightMap && inFlightKey) {
+      const currentInFlight = inFlightMap.get(inFlightKey) ?? 0;
+      const inFlightAuthorized = canAuthorizeSpend(
+        spendInput.tier,
+        spendInput.amountCents,
+        spendInput.perTaskCapCents,
+        spendInput.dailySpentCents + currentInFlight,
+        spendInput.dailyCapCents,
+        spendInput.monthlySpentCents + currentInFlight,
+        spendInput.monthlyCapCents,
+        spendInput.billingArmed,
+        spendInput.lockdown,
+        spendInput.useSlopCash,
+        spendInput.slopCashEnabled,
+      );
+      if (!inFlightAuthorized) {
+        return {
+          ok: false,
+          adapterId: def.id,
+          provider: active.id,
+          mode: "blocked_policy",
+          authorized: false,
+          amountCents,
+          idempotencyKey: context.idempotencyKey,
+          externalRef: null,
+          reason: `Concurrent in-flight spend (${currentInFlight}c) plus ${amountCents}c exceeds campaign budget cap.`,
+          data: null,
+          executedAt,
+        };
+      }
+      inFlightMap.set(inFlightKey, currentInFlight + amountCents);
+    }
+
     const startMs = opts.clock.now();
     let externalRef: string | null = null;
     try {
@@ -1116,6 +1171,12 @@ function buildAdapter<TInput>(
         data: null,
         executedAt,
       };
+    } finally {
+      if (inFlightMap && inFlightKey) {
+        const remaining = (inFlightMap.get(inFlightKey) ?? 0) - amountCents;
+        if (remaining > 0) inFlightMap.set(inFlightKey, remaining);
+        else inFlightMap.delete(inFlightKey);
+      }
     }
   };
 
@@ -1179,6 +1240,27 @@ const EMAIL_DEF: AdapterDefinition<EmailSendInput> = {
     estimatedCents: amountCents,
   }),
   async dispatchLive(provider, input, _amountCents, idempotencyKey, env, fetchFn) {
+    if (input.mode === "draft") {
+      return {
+        externalRef: `draft:email:${idempotencyKey}`,
+        data: { mode: "draft", to: input.to, subject: input.subject },
+      };
+    }
+    const postalAddress =
+      env["MARKETING_POSTAL_ADDRESS"]?.trim() ||
+      "The Network Ops, 228 Park Ave S Suite 49120, New York, NY 10003";
+    const escapedPostal = postalAddress.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const canonicalFooterRe = new RegExp(
+      `\\n+---\\nSent by [^\\n]{1,80} AI assistant on behalf of [^\\n]{1,80}\\.\\n${escapedPostal}\\n(?:Unsubscribe instantly: https?:\\/\\/[^\\s]+\\/api\\/unsubscribe\\?token=[A-Za-z0-9_~.%-]+ or reply STOP\\.|Reply STOP at any time or unsubscribe: https?:\\/\\/[^\\s]+\\/api\\/unsubscribe\\?token=[A-Za-z0-9_~.%-]+)\\s*$`,
+    );
+    const bodyForLeakCheck = input.text.replace(canonicalFooterRe, "");
+    const leakGuard = createMarketingLeakGuard(env, {
+      allow: [...marketingLeakAllowlist(input.from ? [input.from] : [], env)],
+    });
+    const leakReasons = leakGuard.check(`${input.subject}\n${bodyForLeakCheck}\n${input.html ?? ""}`);
+    if (leakReasons.length > 0) {
+      throw new Error(`leak_guard_blocked:${leakReasons.join(",")}`);
+    }
     if (provider.id === "resend") {
       const res = await requestJson(
         fetchFn,
@@ -2278,6 +2360,7 @@ export class PaidAdapterRegistry {
         ? new GmailLocalAdapter({ env, clock, compliance: opts?.compliance })
         : undefined);
 
+    const inFlightSpendByCampaign = new Map<string, number>();
     const runtime = {
       env,
       fetchFn,
@@ -2288,6 +2371,7 @@ export class PaidAdapterRegistry {
       compliance: opts?.compliance,
       gmailLocal: this.gmailLocal,
       blooioOutbound: opts?.blooioOutbound,
+      inFlightSpendByCampaign,
     };
     this.adapters = {
       email: buildAdapter(EMAIL_DEF, runtime),

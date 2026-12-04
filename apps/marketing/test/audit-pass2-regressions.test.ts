@@ -2,20 +2,25 @@ import { createHmac } from "node:crypto";
 import { describe, expect, test } from "vitest";
 import { SimClock } from "../../../packages/core/src/clock.ts";
 import { AdAdapterRegistry } from "../src/adapters/ads.ts";
-import { PaidAdapterRegistry } from "../src/adapters/paid.ts";
+import { GmailLocalAdapter } from "../src/adapters/gmail-draft.ts";
+import { PaidAdapterRegistry, spendAuthFromCampaign } from "../src/adapters/paid.ts";
 import { SocialAdapterRegistry } from "../src/adapters/social.ts";
 import { AgentLifecycleManager } from "../src/agent-lifecycle.ts";
 import { MarketingAnalyticsRuntime } from "../src/analytics-bridge.ts";
 import { AntiFraudEngine } from "../src/antifraud.ts";
-import { gateBdOutreach } from "../src/bd-engine.ts";
+import { dispatchBdEmail, gateBdOutreach, prepareBdKitShipment } from "../src/bd-engine.ts";
 import { MarketingComplianceRuntime } from "../src/compliance-runtime.ts";
 import { CrowdsourcingEngine } from "../src/crowdsourcing.ts";
+import { MarketingAutopilotDaemon } from "../src/daemon.ts";
+import { DeviceBridge } from "../src/devices/bridge.ts";
+import { fetchArxivResearchers } from "../src/discovery.ts";
 import { createIntakeBridge } from "../src/intake-bridge.ts";
 import type { ContactFenceInput, NetworkCoreBridge } from "../src/network-bridge.ts";
 import { dispatchPlatformTouch } from "../src/platform-playbooks.ts";
 import { keyedContactHash, platformPhoneHash } from "../src/policy.ts";
 import { createMarketingServer } from "../src/server.ts";
 import { MemoryMarketingStore } from "../src/store.ts";
+import { dispatchVipInvite, VipDiscoveryEngine } from "../src/vip-engine.ts";
 
 const TEST_TOKEN = "audit-pass2-test-bearer-token-32bytes";
 const MARKETING_HASH_KEY = "marketing-hash-key-audit-pass2-32bytes";
@@ -537,6 +542,7 @@ describe("audit pass2 marketing regressions", () => {
       billingArmed: true,
     });
     const human2 = await store2.upsertHuman({
+      id: "hm-fence-two",
       role: "creator",
       displayLabel: "Linked Person 2",
       handleOrEmailHmac: emailHmac,
@@ -1139,5 +1145,584 @@ describe("audit pass2 marketing regressions", () => {
       authorizePayout: true,
     });
     expect(capturedPhoneLineType).toBe("unknown");
+  });
+
+  test("Pass-7 #1: deployed env fails closed without hash/unsubscribe secret (MARKETING_TOKEN cannot bypass) and disables gmail_local", () => {
+    const deployedWithOnlyToken = {
+      MARKETING_ENV: "production",
+      MARKETING_TOKEN: "bearer-token-not-a-hash-secret",
+      MARKETING_GMAIL_ACCOUNT: "ops@example.com",
+    };
+    expect(() => new MarketingComplianceRuntime({ env: deployedWithOnlyToken })).toThrow(
+      /PLATFORM_HASH_KEY|MARKETING_CONTACT_HASH_KEY|MARKETING_UNSUBSCRIBE_SECRET/,
+    );
+    expect(() => keyedContactHash("email", "a@example.com", deployedWithOnlyToken)).toThrow(
+      /PLATFORM_HASH_KEY|MARKETING_CONTACT_HASH_KEY|MARKETING_UNSUBSCRIBE_SECRET/,
+    );
+
+    const deployedValidEnv = {
+      MARKETING_ENV: "production",
+      MARKETING_UNSUBSCRIBE_SECRET: "prod-unsub-secret-32bytes-minimum",
+      MARKETING_GMAIL_ACCOUNT: "ops@example.com",
+    };
+    const gmail = new GmailLocalAdapter({ env: deployedValidEnv });
+    expect(gmail.isConfigured()).toBe(false);
+
+    const paid = new PaidAdapterRegistry({ env: deployedValidEnv, gmailLocal: gmail });
+    const emailStatus = paid.get("email").getStatus(deployedValidEnv);
+    expect(emailStatus.providers.find((p) => p.id === "gmail_local")?.configured).toBe(false);
+  });
+
+  test("Pass-7 #2: social STOP bare vs @handle parity, SocialAdapterRegistry LeakGuard/suppression/Reddit DM & json.errors", async () => {
+    const clock = new SimClock(START_MS);
+    const env = {
+      NODE_ENV: "test",
+      PLATFORM_HASH_KEY,
+      MARKETING_LIVE_SEND: "1",
+      MARKETING_LIVE_ALLOWLIST_HANDLES: "ok_user,alice_nyc",
+      REDDIT_ACCESS_TOKEN: "reddit-tok",
+      LINKEDIN_ACCESS_TOKEN: "li-tok",
+    };
+    const store = new MemoryMarketingStore({ clock, hashKey: PLATFORM_HASH_KEY });
+    const compliance = new MarketingComplianceRuntime({ clock, env });
+    const camp = await store.createCampaign({
+      slug: "social-p7",
+      name: "Social P7",
+      appId: "ntwrk",
+      city: "nyc",
+      monthlyBudgetCents: 100_000,
+      dailyCapCents: 10_000,
+      maxTaskCents: 5_000,
+      status: "active",
+      riskDial: "balanced",
+      billingArmed: true,
+    });
+
+    // Suppress bare handle 'alice_nyc' in compliance runtime
+    compliance.suppression.suppress({
+      kind: "handle",
+      value: "alice_nyc",
+      scope: "global",
+      reason: "social_stop_webhook",
+      source: "x",
+    });
+
+    // dispatchPlatformTouch with 'x:@alice_nyc' MUST be blocked
+    const touchRes = await dispatchPlatformTouch({
+      store,
+      compliance,
+      env,
+      clock,
+      campaignId: camp.id,
+      platform: "x",
+      city: "nyc",
+      interactionKind: "dm_outbound",
+      contactIdentifier: "x:@alice_nyc",
+      bodyText: "Hey Alice, quick invite to our 18+ NYC supper club.",
+      dryRun: true,
+    });
+    expect(touchRes.allowed).toBe(false);
+
+    const fetchCalls: Array<{ url: string; method: string; body?: string }> = [];
+    const stubFetch = ((input: string | URL | Request, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      fetchCalls.push({ url, method: init?.method ?? "GET", body: typeof init?.body === "string" ? init.body : undefined });
+      if (url.includes("/api/compose")) {
+        return Promise.resolve(
+          new Response(JSON.stringify({ json: { errors: [["RATELIMIT", "slow down"]] } }), {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          }),
+        );
+      }
+      return Promise.resolve(
+        new Response(JSON.stringify({ id: "li_msg_1" }), {
+          status: 201,
+          headers: { "content-type": "application/json" },
+        }),
+      );
+    }) as typeof fetch;
+
+    const social = new SocialAdapterRegistry({ env, clock, compliance, fetchFn: stubFetch });
+
+    // LeakGuard blocks PII phone leak in social dispatch
+    const leakRes = await social.dispatch({
+      platform: "reddit",
+      recipientHandle: "ok_user",
+      isDm: true,
+      hasRecordedConsent: true,
+      title: "Hello",
+      text: "Call me at +1-212-555-0199 right now!",
+      idempotencyKey: "soc-leak-1",
+    });
+    expect(leakRes.ok).toBe(false);
+    expect(leakRes.mode).toBe("blocked_policy");
+    expect(leakRes.reason).toContain("leak_guard_blocked");
+
+    // Suppressed bare handle blocks '@alice_nyc' DM
+    const suppRes = await social.dispatch({
+      platform: "x",
+      recipientHandle: "@alice_nyc",
+      isDm: true,
+      hasRecordedConsent: true,
+      text: "Hi there!",
+      idempotencyKey: "soc-supp-1",
+    });
+    expect(suppRes.ok).toBe(false);
+    expect(suppRes.reason).toBe("contact_suppressed_stop");
+
+    // Reddit DM hits /api/compose and fails when json.errors is non-empty
+    const redditDm = await social.dispatch({
+      platform: "reddit",
+      recipientHandle: "ok_user",
+      isDm: true,
+      hasRecordedConsent: true,
+      title: "NYC Coffee",
+      text: "Hello from The Network NYC.",
+      idempotencyKey: "soc-reddit-dm-1",
+    });
+    expect(redditDm.ok).toBe(false);
+    expect(redditDm.reason).toContain("RATELIMIT");
+    expect(fetchCalls.some((c) => c.url === "https://oauth.reddit.com/api/compose")).toBe(true);
+
+    // LinkedIn DM hits /v2/messages
+    const liDm = await social.dispatch({
+      platform: "linkedin",
+      recipientHandle: "ok_user",
+      recipientId: "urn:li:person:123",
+      isDm: true,
+      hasRecordedConsent: true,
+      text: "Hello from The Network NYC.",
+      idempotencyKey: "soc-li-dm-1",
+    });
+    expect(liDm.ok).toBe(true);
+    expect(fetchCalls.some((c) => c.url === "https://api.linkedin.com/v2/messages")).toBe(true);
+  });
+
+  test("Pass-7 #3: PaidAdapterRegistry EMAIL_DEF LeakGuard/draft guard, concurrent budget cap, BD & VIP real registry integration", async () => {
+    const clock = new SimClock(START_MS);
+    const store = new MemoryMarketingStore({ clock, hashKey: MARKETING_HASH_KEY });
+    const camp = await store.createCampaign({
+      slug: "paid-p7",
+      name: "Paid P7",
+      appId: "ntwrk",
+      city: "nyc",
+      monthlyBudgetCents: 100_000,
+      dailyCapCents: 1_000,
+      maxTaskCents: 1_000,
+      status: "active",
+      riskDial: "balanced",
+      billingArmed: true,
+    });
+    const fetchCalls: string[] = [];
+    let releaseSlowFetch: (() => void) | undefined;
+    const slowBarrier = new Promise<void>((resolve) => {
+      releaseSlowFetch = resolve;
+    });
+    const stubFetch = ((input: string | URL | Request) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      fetchCalls.push(url);
+      if (url.includes("resend.com")) {
+        return slowBarrier.then(
+          () =>
+            new Response(JSON.stringify({ id: "re_ok_1" }), {
+              status: 200,
+              headers: { "content-type": "application/json" },
+            }),
+        );
+      }
+      return Promise.resolve(
+        new Response(JSON.stringify({ id: "ext_ok_1", shortLink: "https://dub.sh/ok1" }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        }),
+      );
+    }) as typeof fetch;
+
+    const env = {
+      NODE_ENV: "test",
+      MARKETING_LIVE_BILLING: "1",
+      MARKETING_LIVE_SEND: "1",
+      MARKETING_LIVE_ALLOWLIST_EMAILS: "venue@example.com,vip@example.com",
+      RESEND_API_KEY: "re_test_key",
+      DUB_API_KEY: "dub_test_key",
+    };
+    const paid = new PaidAdapterRegistry({ env, clock, store, fetchFn: stubFetch });
+
+    // EMAIL_DEF blocks PII leak in live email body
+    const leakEmail = await paid.execute(
+      "email",
+      {
+        to: "venue@example.com",
+        subject: "Intro",
+        text: "Reach my private number +1-212-555-0188",
+      },
+      {
+        campaignId: camp.id,
+        idempotencyKey: "em-leak-1",
+        spend: spendAuthFromCampaign(camp, 1, { tier: 3 }),
+      },
+    );
+    expect(leakEmail.ok).toBe(false);
+    expect(leakEmail.reason).toContain("leak_guard_blocked");
+    expect(fetchCalls).toHaveLength(0);
+
+    // EMAIL_DEF mode: "draft" NEVER fires live HTTP
+    const draftEmail = await paid.execute(
+      "email",
+      {
+        to: "venue@example.com",
+        subject: "Intro",
+        text: "Hello from The Network NYC.",
+        mode: "draft",
+      },
+      {
+        campaignId: camp.id,
+        idempotencyKey: "em-draft-1",
+        spend: spendAuthFromCampaign(camp, 1, { tier: 3 }),
+      },
+    );
+    expect(draftEmail.ok).toBe(true);
+    expect(draftEmail.externalRef).toContain("draft:email:");
+    expect(fetchCalls).toHaveLength(0);
+
+    // Concurrent spend burst cannot exceed dailyCapCents (1000c) while first call is in-flight
+    const p1 = paid.execute(
+      "email",
+      { to: "venue@example.com", subject: "First", text: "Hello from The Network NYC." },
+      {
+        campaignId: camp.id,
+        idempotencyKey: "em-conc-1",
+        spend: spendAuthFromCampaign(camp, 700, { tier: 3 }),
+      },
+    );
+    const p2 = paid.execute(
+      "email",
+      { to: "venue@example.com", subject: "Second", text: "Hello from The Network NYC." },
+      {
+        campaignId: camp.id,
+        idempotencyKey: "em-conc-2",
+        spend: spendAuthFromCampaign(camp, 700, { tier: 3 }),
+      },
+    );
+    releaseSlowFetch?.();
+    const [r1, r2] = await Promise.all([p1, p2]);
+    expect(r1.ok).toBe(true);
+    expect(r2.ok).toBe(false);
+    expect(r2.mode).toBe("blocked_policy");
+    expect(r2.reason).toContain("in-flight spend");
+
+    // BD & VIP helpers accept real PaidAdapterRegistry cleanly and respect mode: "draft"
+    const deal = await store.createBdDeal({
+      campaignId: camp.id,
+      venueName: "Mercer Espresso",
+      vertical: "ntwrk",
+      contactEmail: "venue@example.com",
+      stage: "prospect",
+      offeredCents: 15_000,
+    });
+    const shipRes = await prepareBdKitShipment({
+      store,
+      deal,
+      paidAdapters: paid,
+      dryRun: true,
+      clock,
+    });
+    expect(shipRes.qrBatch.batchCode).toBeTruthy();
+
+    const bdDraft = await dispatchBdEmail({
+      store,
+      deal,
+      agentId: "agent-bd-p7",
+      toEmail: "venue@example.com",
+      subject: "Mercer Espresso × The Network NYC",
+      body: "Quick partnership note for Mercer Espresso in SoHo.",
+      paidAdapters: paid,
+      mode: "draft",
+      clock,
+    });
+    expect(bdDraft.ok).toBe(true);
+    expect(bdDraft.mode).toBe("draft");
+
+    const vip = await store.createVipProspect({
+      campaignId: camp.id,
+      name: "Dana Host",
+      contactEmail: "vip@example.com",
+      archetype: "cultural_salon_host",
+      city: "nyc",
+      publicSource: "manual",
+      status: "discovered",
+    });
+    const builtInvite = new VipDiscoveryEngine({ clock }).buildAndValidateVipInvite({
+      archetypeSlug: "cultural_salon_host",
+      city: "nyc",
+      firstName: "Dana",
+      senderName: "Sloane",
+      neighborhood: "SoHo",
+      proofOfWork1Line: "your Sunday gallery supper salon in SoHo last week",
+    });
+    expect(builtInvite.valid).toBe(true);
+    const vipDraft = await dispatchVipInvite({
+      store,
+      prospect: vip,
+      agentId: "agent-vip-p7",
+      subject: builtInvite.subject,
+      body: builtInvite.body,
+      paidAdapters: paid,
+      mode: "draft",
+      clock,
+    });
+    expect(vipDraft.ok).toBe(true);
+    expect(vipDraft.mode).toBe("draft");
+  });
+
+  test("Pass-7 #4: crowdsourcing Craigslist/subject LeakGuard/local-gmail scoping, AgentLifecycle lint_video + reservation cleanup, Daemon atomic sweep/hydration/follow-up, DeviceBridge LeakGuard, Discovery redirect error", async () => {
+    const clock = new SimClock(START_MS);
+    const store = new MemoryMarketingStore({ clock, hashKey: MARKETING_HASH_KEY });
+    const camp = await store.createCampaign({
+      slug: "core-p7",
+      name: "Core P7",
+      appId: "ntwrk",
+      city: "nyc",
+      monthlyBudgetCents: 100_000,
+      dailyCapCents: 20_000,
+      maxTaskCents: 10_000,
+      status: "active",
+      riskDial: "balanced",
+      billingArmed: true,
+    });
+    const agent = await store.upsertAgent({
+      personaId: "operator",
+      displayName: "Op P7",
+      appId: "ntwrk",
+      provider: "surplus",
+      authMode: "api",
+      sessionRef: "api:surplus:p7",
+      dailyTurnCap: 50,
+      status: "idle",
+    });
+    const human = await store.upsertHuman({
+      id: "hm-p7-core",
+      handleOrEmailHmac: "hm-p7-core",
+      contactEmail: "clean@example.com",
+      displayLabel: "@clean_user",
+      channel: "x",
+      role: "applicant",
+      city: "nyc",
+      lowestAge: 29,
+    });
+
+    // Crowdsourcing: Craigslist outbound forbidden + subject LeakGuard + local gmail doesn't flip social channel live
+    const gmailLocal = new GmailLocalAdapter({
+      env: { NODE_ENV: "test", MARKETING_GMAIL_ACCOUNT: "ops@example.com" },
+      clock,
+    });
+    const crowdsourcing = new CrowdsourcingEngine({
+      store,
+      clock,
+      gmailLocal,
+      socialAdapters: new SocialAdapterRegistry({ env: { NODE_ENV: "test" }, clock }),
+      env: { NODE_ENV: "test", MARKETING_GMAIL_ACCOUNT: "ops@example.com" },
+    });
+    await expect(
+      crowdsourcing.queueOutreach({
+        campaignId: camp.id,
+        agentId: agent.id,
+        humanId: human.id,
+        channel: "craigslist",
+        bodyText: "Outbound message",
+      }),
+    ).rejects.toThrow(/Craigslist/i);
+
+    const subjectLeak = await crowdsourcing.queueOutreach({
+      campaignId: camp.id,
+      agentId: agent.id,
+      humanId: human.id,
+      channel: "email",
+      subject: "Call +1-212-555-0144 today",
+      bodyText: "Clean body text",
+    });
+    expect(subjectLeak.leakCheckPass).toBe(false);
+
+    // Queued social outreach stays dry_run even when MARKETING_GMAIL_ACCOUNT is set (without MARKETING_LIVE_SEND=1)
+    await crowdsourcing.queueOutreach({
+      campaignId: camp.id,
+      agentId: agent.id,
+      humanId: human.id,
+      channel: "x",
+      bodyText: "Hello from NYC",
+    });
+    const dispatchRes = await crowdsourcing.dispatchPendingOutreach(camp.id);
+    expect(dispatchRes.dryRun).toBe(1);
+    expect(dispatchRes.sent).toBe(0);
+
+    // AgentLifecycleManager: runAutopilotTick executes lint_video (clean video ok: true) & rejects craigslist draft_outreach
+    await store.createTask({
+      campaignId: camp.id,
+      tier: 1,
+      taskKind: "digital_outreach",
+      title: "Lint and draft check",
+      briefText: "Validate short video script and outreach channel guard.",
+      vendorChannel: "internal",
+      status: "drafted",
+    });
+    const actionLifecycle = new AgentLifecycleManager({
+      store,
+      clock,
+      env: { NODE_ENV: "test", MARKETING_HASH_KEY, MARKETING_LIVE_AGENTS: "1" },
+      dryRun: false,
+      enableDeterministicRouter: false,
+      enablePromptCache: false,
+      llmClient: {
+        chat: () =>
+          Promise.resolve(
+            `\`\`\`json\n${JSON.stringify({
+              actions: [
+                {
+                  action: "lint_video",
+                  script: "#Ad Paid partnership with The Network in NYC — 18+ social gatherings.",
+                },
+                {
+                  action: "draft_outreach",
+                  targetHumanId: human.id,
+                  channel: "craigslist",
+                  body: "Hello from NYC",
+                },
+              ],
+            })}\n\`\`\``,
+          ),
+      },
+    });
+    const autoTick = await actionLifecycle.runAutopilotTick(camp.id, { forceIdle: true });
+    const lintAction = autoTick.executedActions?.find((a) => a.kind === "lint_video");
+    const clAction = autoTick.executedActions?.find((a) => a.kind === "draft_outreach");
+    expect(lintAction?.executed).toBe(true);
+    expect(lintAction?.details?.ok).toBe(true);
+    expect(clAction?.executed).toBe(false);
+    expect(clAction?.reason).toContain("craigslist");
+
+    // dispatchTurn throwing inside executor still settles LLM turn reservation (no leaked quota)
+    const crashingLifecycle = new AgentLifecycleManager({
+      store,
+      clock,
+      env: { NODE_ENV: "test", MARKETING_HASH_KEY, MARKETING_LIVE_AGENTS: "1" },
+      dryRun: false,
+      enableDeterministicRouter: false,
+      enablePromptCache: false,
+      llmClient: {
+        chat: () => Promise.reject(new Error("boom_unexpected_executor_crash")),
+      },
+    });
+    const crashRes = await crashingLifecycle.dispatchTurn(agent.id, "Write a short clean invite.", {
+      campaignId: camp.id,
+      dryRun: false,
+    });
+    expect(crashRes.ok).toBe(false);
+    expect(crashRes.blockedReason).toBe("boom_unexpected_executor_crash");
+    const trajectories = await store.listLlmTrajectories({ agentId: agent.id });
+    expect(trajectories.some((t) => t.status === "error")).toBe(true);
+
+    // Daemon: transient hydrateRuntimeState failure retries on next tick, and failed onFollowUpDue does NOT suppress retry
+    let failHydrateOnce = true;
+    let failFollowUpOnce = true;
+    const oldClock = new SimClock(START_MS - 10 * 86_400_000);
+    const oldStore = new MemoryMarketingStore({ clock: oldClock, hashKey: MARKETING_HASH_KEY });
+    const oldCamp = await oldStore.createCampaign({
+      slug: "daemon-p7",
+      name: "Daemon P7",
+      appId: "ntwrk",
+      city: "nyc",
+      status: "active",
+    });
+    await oldStore.createBdDeal({
+      campaignId: oldCamp.id,
+      venueName: "Old Pitched Cafe",
+      vertical: "ntwrk",
+      stage: "pitched",
+    });
+    const origGetState = oldStore.getRuntimeState.bind(oldStore);
+    let hydrateCalls = 0;
+    oldStore.getRuntimeState = <T = Record<string, unknown>>(key: string): Promise<T | null> => {
+      hydrateCalls += 1;
+      if (failHydrateOnce) {
+        failHydrateOnce = false;
+        return Promise.reject(new Error("transient_pg_blip"));
+      }
+      return origGetState<T>(key);
+    };
+    oldClock.advance(10 * 86_400_000);
+    let followUpCalls = 0;
+    const daemon = new MarketingAutopilotDaemon({
+      store: oldStore,
+      clock: oldClock,
+      followUpDays: 3,
+      onFollowUpDue: () => {
+        followUpCalls += 1;
+        if (failFollowUpOnce) {
+          failFollowUpOnce = false;
+          return Promise.reject(new Error("webhook_down"));
+        }
+        return Promise.resolve();
+      },
+    });
+    const tick1 = await daemon.tickNow();
+    expect(tick1.followUpsDue).toHaveLength(0);
+    expect(tick1.errors.some((e) => e.includes("transient_pg_blip"))).toBe(true);
+    expect(tick1.errors.some((e) => e.includes("webhook_down"))).toBe(true);
+    const callsAfterTick1 = hydrateCalls;
+    const tick2 = await daemon.tickNow();
+    expect(hydrateCalls).toBeGreaterThan(callsAfterTick1);
+    expect(tick2.followUpsDue).toHaveLength(1);
+    expect(followUpCalls).toBe(2);
+
+    // DeviceBridge: LeakGuard blocks PII in Android text and iOS wda_type
+    const bridge = new DeviceBridge({ clock, env: { NODE_ENV: "test", MARKETING_LIVE_DEVICE: "0" } });
+    const androidDev = await store.upsertDevice({
+      platform: "android",
+      serialOrUdid: "adb-leak-1",
+      label: "Pixel Leak Test",
+      status: "online",
+      batteryPct: 90,
+      tempC: 30,
+    });
+    const iosDev = await store.upsertDevice({
+      platform: "ios",
+      serialOrUdid: "ios-leak-1",
+      label: "iPhone Leak Test",
+      status: "online",
+      batteryPct: 90,
+      tempC: 30,
+    });
+    const androidBlocked = await bridge.executeDeviceAction(
+      androidDev,
+      { kind: "text", text: "Text me at +1-212-555-0199" },
+      { leaseHolder: "agent-1", lockdown: false, targetStopped: false, dryRun: true },
+    );
+    expect(androidBlocked.ok).toBe(false);
+    expect(androidBlocked.status).toBe("blocked_safety");
+    expect(androidBlocked.reason).toContain("leak_guard_blocked");
+
+    const iosBlocked = await bridge.executeDeviceAction(
+      iosDev,
+      { kind: "wda_type", text: "Email secret@private.example.com" },
+      { leaseHolder: "agent-1", lockdown: false, targetStopped: false, dryRun: true },
+    );
+    expect(iosBlocked.ok).toBe(false);
+    expect(iosBlocked.status).toBe("blocked_safety");
+    expect(iosBlocked.reason).toContain("leak_guard_blocked");
+
+    // Discovery: fetchText passes redirect: "error"
+    let capturedRedirect: RequestRedirect | undefined;
+    await fetchArxivResearchers({
+      city: "nyc",
+      clock,
+      fetchImpl: (_url, init) => {
+        capturedRedirect = init?.redirect;
+        return Promise.resolve(
+          new Response("<feed xmlns=\"http://www.w3.org/2005/Atom\"></feed>", { status: 200 }),
+        );
+      },
+    });
+    expect(capturedRedirect).toBe("error");
   });
 });

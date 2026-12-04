@@ -215,6 +215,16 @@ export class MarketingGameSession {
   private stepping = false;
   private activeStepPromise: Promise<void> | null = null;
   private initPromise: Promise<void> | null = null;
+  private commandQueue: Promise<void> = Promise.resolve();
+
+  private enqueue<T>(fn: () => Promise<T>): Promise<T> {
+    const next = this.commandQueue.then(fn, fn);
+    this.commandQueue = next.then(
+      () => undefined,
+      () => undefined,
+    );
+    return next;
+  }
 
   constructor(opts: MarketingGameSessionOptions = {}) {
     this.clock = opts.clock ?? new RealClock();
@@ -346,21 +356,21 @@ export class MarketingGameSession {
     this.playTimer = setInterval(() => {
       if (this.stepping || !this.coordinator || this.coordinator.clockController.paused) return;
       this.stepping = true;
-      const preset = this.coordinator.clockController.speedPreset;
-      const stepSize: SimStepPreset =
-        preset === "turbo"
-          ? "+1d"
-          : preset === "1000x" || preset === "360x"
-            ? "+6h"
-            : preset === "60x"
-              ? "+1h"
-              : "+15m";
-      const stepPromise = this.coordinator
-        .step(stepSize)
-        .then(async () => {
-          await this.simTrajectoryWriter?.flush().catch(() => undefined);
-          this.onUpdate?.(this.buildStateSnapshot());
-        })
+      const stepPromise = this.enqueue(async () => {
+        if (!this.coordinator || this.coordinator.clockController.paused) return;
+        const preset = this.coordinator.clockController.speedPreset;
+        const stepSize: SimStepPreset =
+          preset === "turbo"
+            ? "+1d"
+            : preset === "1000x" || preset === "360x"
+              ? "+6h"
+              : preset === "60x"
+                ? "+1h"
+                : "+15m";
+        await this.coordinator.step(stepSize);
+        await this.simTrajectoryWriter?.flush().catch(() => undefined);
+        this.onUpdate?.(this.buildStateSnapshot());
+      })
         .catch(() => undefined)
         .finally(() => {
           this.stepping = false;
@@ -429,8 +439,22 @@ export class MarketingGameSession {
     reason?: string;
     state: MarketingSimStatePayload;
   }> {
-    await this.ensureInitialized();
     const type = typeof raw.type === "string" ? raw.type.trim() : "";
+    if (type === "pause") {
+      this.stopPlayTimer();
+    }
+    return this.enqueue(() => this.dispatchCommandLocked(raw, type));
+  }
+
+  private async dispatchCommandLocked(
+    raw: Record<string, unknown>,
+    type: string,
+  ): Promise<{
+    ok: boolean;
+    reason?: string;
+    state: MarketingSimStatePayload;
+  }> {
+    await this.ensureInitialized();
     let ok: boolean;
     let reason: string | undefined;
 
@@ -477,9 +501,7 @@ export class MarketingGameSession {
         typeof raw.responseMode === "string"
           ? (raw.responseMode as ResponseMode)
           : this.responseMode;
-      if (this.activeStepPromise) {
-        await this.activeStepPromise.catch(() => undefined);
-      }
+      this.stopPlayTimer();
       if (this.simTrajectoryWriter) {
         await this.simTrajectoryWriter.shutdown().catch(() => undefined);
         this.simTrajectoryWriter = null;
@@ -559,10 +581,15 @@ export class MarketingGameSession {
       ok = res.ok;
       reason = res.reason;
     } else if (type === "trigger_chaos") {
-      const rule = this.buildChaosRule(raw);
-      const res = await coord.dispatchCommand({ type: "trigger_chaos", rule });
-      ok = res.ok;
-      reason = res.reason;
+      const rules = this.buildChaosRules(raw);
+      ok = true;
+      for (const rule of rules) {
+        const res = await coord.dispatchCommand({ type: "trigger_chaos", rule });
+        if (!res.ok) {
+          ok = false;
+          reason = res.reason;
+        }
+      }
     } else if (type === "clear_chaos") {
       const id = typeof raw.id === "string" && raw.id.trim() ? raw.id.trim() : undefined;
       const res = await coord.dispatchCommand({ type: "clear_chaos", id });
@@ -647,12 +674,16 @@ export class MarketingGameSession {
     return { ok, ...(reason ? { reason } : {}), state };
   }
 
-  private buildChaosRule(raw: Record<string, unknown>): UnifiedChaosRule {
+  private buildChaosRules(raw: Record<string, unknown>): UnifiedChaosRule[] {
     if (raw.rule && typeof raw.rule === "object" && !Array.isArray(raw.rule)) {
-      return raw.rule as UnifiedChaosRule;
+      const direct = raw.rule as UnifiedChaosRule;
+      const normalizedSvc =
+        typeof direct.service === "string" && direct.service.trim() && direct.service.trim() !== "all"
+          ? direct.service.trim()
+          : "*";
+      return [{ ...direct, service: normalizedSvc }];
     }
-    const id = typeof raw.id === "string" && raw.id.trim() ? raw.id.trim() : `chaos-${this.clock.now()}`;
-    const service = typeof raw.service === "string" && raw.service.trim() ? raw.service.trim() : "all";
+    const baseId = typeof raw.id === "string" && raw.id.trim() ? raw.id.trim() : `chaos-${this.clock.now()}`;
     const probability =
       typeof raw.probability === "number" && Number.isFinite(raw.probability)
         ? Math.max(0, Math.min(1, raw.probability))
@@ -669,16 +700,54 @@ export class MarketingGameSession {
       fault = { kind: "email_bounce_storm", hardBounceRate: 0.08, spamComplaintRate: 0.01 };
     } else if (faultKind === "http_error") {
       fault = { kind: "http_error", status: 503, retryAfterSec: 15 };
+    } else if (faultKind === "latency") {
+      const medianMs =
+        typeof raw.medianMs === "number" && Number.isFinite(raw.medianMs) && raw.medianMs > 0
+          ? Math.round(raw.medianMs)
+          : 1_500;
+      const sigma =
+        typeof raw.sigma === "number" && Number.isFinite(raw.sigma) && raw.sigma >= 0
+          ? raw.sigma
+          : 0.35;
+      fault = { kind: "latency", medianMs, sigma };
     } else {
       fault = { kind: "rate_limit_spike", multiplier: 4, retryAfterSec: 30 };
     }
-    return {
-      id,
-      service,
-      probability,
-      fault,
-      enabled: raw.enabled !== false,
-    };
+    const enabled = raw.enabled !== false;
+
+    if (Array.isArray(raw.services)) {
+      const services = Array.from(
+        new Set(
+          raw.services
+            .filter((entry): entry is string => typeof entry === "string" && entry.trim().length > 0)
+            .map((entry) => {
+              const trimmed = entry.trim();
+              return trimmed === "all" ? "*" : trimmed;
+            }),
+        ),
+      );
+      if (services.length > 0) {
+        return services.map((svc) => ({
+          id: svc === "*" ? baseId : `${baseId}-${svc}`,
+          service: svc,
+          probability,
+          fault,
+          enabled,
+        }));
+      }
+    }
+
+    const rawService = typeof raw.service === "string" && raw.service.trim() ? raw.service.trim() : "*";
+    const service = rawService === "all" ? "*" : rawService;
+    return [
+      {
+        id: baseId,
+        service,
+        probability,
+        fault,
+        enabled,
+      },
+    ];
   }
 
   getMockTraffic(filter?: { service?: string; status?: number; limit?: number }): {
@@ -727,9 +796,7 @@ export class MarketingGameSession {
 
   async stop(): Promise<void> {
     this.stopPlayTimer();
-    if (this.activeStepPromise) {
-      await this.activeStepPromise.catch(() => undefined);
-    }
+    await this.commandQueue.catch(() => undefined);
     if (this.simTrajectoryWriter) {
       await this.simTrajectoryWriter.shutdown().catch(() => undefined);
       this.simTrajectoryWriter = null;

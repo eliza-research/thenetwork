@@ -358,11 +358,18 @@ export function platformHooks(p: PlatformParts): PlatformHooks {
         e164,
         enable: input.enable,
         disable: input.disable,
+        ...(input.workModes ? { workModes: input.workModes } : {}),
         originBrand: id,
         source: "mcp",
       }));
-      const ok = res.blocked.length === 0 || res.applied.enabled.length > 0 || res.applied.disabled.length > 0;
-      return { ok, enabledDomains: res.enabledDomains, availableDomains: res.availableDomains, blocked: res.blocked };
+      const ok = res.blocked.length === 0 || res.applied.enabled.length > 0 || res.applied.disabled.length > 0 || res.workModes !== undefined;
+      return {
+        ok,
+        enabledDomains: res.enabledDomains,
+        availableDomains: res.availableDomains,
+        blocked: res.blocked,
+        ...(res.workModes ? { workModes: res.workModes } : {}),
+      };
     },
     ...(p.lookingFor ? {
       lookingFor: async (personId: string, id: McpAppId, key: string) => {

@@ -391,6 +391,49 @@ function isPrivateIpv4Octets(a: number, b: number): boolean {
   return false;
 }
 
+function parseIpv6Hextets(rawHost: string): number[] | null {
+  const zoneIdx = rawHost.indexOf("%");
+  const host = (zoneIdx >= 0 ? rawHost.slice(0, zoneIdx) : rawHost).toLowerCase();
+  if (!host) return null;
+
+  const doubleColonParts = host.split("::");
+  if (doubleColonParts.length > 2) return null;
+
+  const parseSide = (side: string, allowIpv4Tail: boolean): number[] | null => {
+    if (!side) return [];
+    const tokens = side.split(":");
+    const out: number[] = [];
+    for (let i = 0; i < tokens.length; i += 1) {
+      const tok = tokens[i] ?? "";
+      if (allowIpv4Tail && i === tokens.length - 1 && tok.includes(".")) {
+        if (isIP(tok) !== 4) return null;
+        const octets = tok.split(".").map((p) => Number(p));
+        if (octets.length !== 4 || octets.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) {
+          return null;
+        }
+        out.push(((octets[0] ?? 0) << 8) | (octets[1] ?? 0));
+        out.push(((octets[2] ?? 0) << 8) | (octets[3] ?? 0));
+        continue;
+      }
+      if (!/^[0-9a-f]{1,4}$/.test(tok)) return null;
+      out.push(parseInt(tok, 16));
+    }
+    return out;
+  };
+
+  if (doubleColonParts.length === 1) {
+    const groups = parseSide(doubleColonParts[0] ?? "", true);
+    return groups && groups.length === 8 ? groups : null;
+  }
+
+  const left = parseSide(doubleColonParts[0] ?? "", false);
+  const right = parseSide(doubleColonParts[1] ?? "", true);
+  if (!left || !right) return null;
+  const missing = 8 - (left.length + right.length);
+  if (missing < 1) return null;
+  return [...left, ...new Array<number>(missing).fill(0), ...right];
+}
+
 function isPrivateIpAddress(rawHost: string): boolean {
   const host = rawHost.replace(/^\[|\]$/g, "").toLowerCase();
   const ipVersion = isIP(host);
@@ -402,34 +445,33 @@ function isPrivateIpAddress(rawHost: string): boolean {
     return isPrivateIpv4Octets(parts[0] ?? 0, parts[1] ?? 0);
   }
   if (ipVersion === 6) {
-    if (host === "::1" || host === "::") return true;
-    const mappedDot = /^::(?:ffff:)?(\d+\.\d+\.\d+\.\d+)$/.exec(host);
-    if (mappedDot?.[1]) {
-      return isPrivateIpAddress(mappedDot[1]);
-    }
-    const mappedHex = /^::(?:ffff:)?([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(host);
-    if (mappedHex?.[1] && mappedHex[2]) {
-      const hi = parseInt(mappedHex[1], 16);
-      const a = (hi >> 8) & 0xff;
-      const b = hi & 0xff;
-      return isPrivateIpv4Octets(a, b);
-    }
-    const nat64Hex = /^64:ff9b::([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(host);
-    if (nat64Hex?.[1] && nat64Hex[2]) {
-      const hi = parseInt(nat64Hex[1], 16);
-      const a = (hi >> 8) & 0xff;
-      const b = hi & 0xff;
-      return isPrivateIpv4Octets(a, b);
-    }
-    const nat64Dot = /^64:ff9b::(\d+\.\d+\.\d+\.\d+)$/.exec(host);
-    if (nat64Dot?.[1]) {
-      return isPrivateIpAddress(nat64Dot[1]);
-    }
-    const firstHextet = host.split(":")[0] ?? "";
-    const firstVal = firstHextet ? parseInt(firstHextet, 16) : 0;
-    if ((firstVal & 0xfe00) === 0xfc00) return true;
-    if ((firstVal & 0xffc0) === 0xfe80) return true;
-    if ((firstVal & 0xff00) === 0xff00) return true;
+    const h = parseIpv6Hextets(host);
+    if (!h || h.length !== 8) return true;
+    const [h0 = 0, h1 = 0, h2 = 0, h3 = 0, h4 = 0, h5 = 0] = h;
+    // ::/96 (unspecified ::, loopback ::1, IPv4-compatible ::a.b.c.d)
+    if (h0 === 0 && h1 === 0 && h2 === 0 && h3 === 0 && h4 === 0 && h5 === 0) return true;
+    // ::ffff:0:0/96 (IPv4-mapped IPv6)
+    if (h0 === 0 && h1 === 0 && h2 === 0 && h3 === 0 && h4 === 0 && h5 === 0xffff) return true;
+    // ::ffff:0:0:0/96 (SIIT IPv4-translated, RFC 2765)
+    if (h0 === 0 && h1 === 0 && h2 === 0 && h3 === 0 && h4 === 0xffff && h5 === 0) return true;
+    // 64:ff9b::/96 (NAT64 well-known prefix, RFC 6052)
+    if (h0 === 0x0064 && h1 === 0xff9b && h2 === 0 && h3 === 0 && h4 === 0 && h5 === 0) return true;
+    // 64:ff9b:1::/48 (NAT64 local-use prefix, RFC 8215)
+    if (h0 === 0x0064 && h1 === 0xff9b && h2 === 0x0001) return true;
+    // 2002::/16 (6to4 tunneling embedding IPv4)
+    if (h0 === 0x2002) return true;
+    // 2001::/32 (Teredo tunneling)
+    if (h0 === 0x2001 && h1 === 0x0000) return true;
+    // 100::/64 (RFC 6666 discard-only)
+    if (h0 === 0x0100 && h1 === 0 && h2 === 0 && h3 === 0) return true;
+    // fc00::/7 (Unique Local Addresses)
+    if ((h0 & 0xfe00) === 0xfc00) return true;
+    // fe80::/10 (Link-Local)
+    if ((h0 & 0xffc0) === 0xfe80) return true;
+    // fec0::/10 (Site-Local, RFC 3879)
+    if ((h0 & 0xffc0) === 0xfec0) return true;
+    // ff00::/8 (Multicast)
+    if ((h0 & 0xff00) === 0xff00) return true;
     return false;
   }
   return false;
@@ -1087,12 +1129,21 @@ export interface ParsedCreateOutreach {
 
 export function parseCreateOutreach(raw: unknown): ParsedCreateOutreach {
   const b = asRecord(raw);
+  const channel = reqEnum(b.channel, "channel", OUTREACH_CHANNELS);
+  const direction = optEnum(b.direction, "direction", OUTREACH_DIRECTIONS);
+  if (channel === "craigslist" && direction !== "inbound") {
+    throw new HttpValidationError(
+      403,
+      "CRAIGSLIST_OUTBOUND_FORBIDDEN",
+      "Craigslist is strictly zero-outbound; only inbound applicant intake is allowed.",
+    );
+  }
   return {
     campaignId: reqString(b.campaignId, "campaignId", 128),
     agentId: reqString(b.agentId, "agentId", 128),
     humanId: reqString(b.humanId, "humanId", 128),
-    channel: reqEnum(b.channel, "channel", OUTREACH_CHANNELS),
-    direction: optEnum(b.direction, "direction", OUTREACH_DIRECTIONS),
+    channel,
+    direction,
     tier: optTier(b.tier, "tier"),
     subject: optNullableString(b.subject, "subject", 240),
     bodyText: reqString(b.bodyText, "bodyText", 12_000),

@@ -12,6 +12,7 @@ import { RealClock } from "../../../packages/core/src/clock.ts";
 import { craigslistOutboundAllowed } from "../../../packages/core/src/generated/marketingPolicy.ts";
 import type { LeakGuard } from "../../../packages/core/src/guard.ts";
 import { requireCityPack } from "./city-registry.ts";
+import type { MarketingComplianceRuntime } from "./compliance-runtime.ts";
 import { marketingLeakAllowlist } from "./constants.ts";
 import { checkContactEmailFence, type NetworkCoreBridge } from "./network-bridge.ts";
 import {
@@ -672,6 +673,7 @@ export function evaluatePlatformHealth(
 export interface DispatchPlatformTouchInput {
   readonly store: MarketingStore;
   readonly bridge?: NetworkCoreBridge;
+  readonly compliance?: MarketingComplianceRuntime;
   readonly clock?: Clock;
   readonly env?: Record<string, string | undefined>;
   readonly campaignId?: string | null;
@@ -736,10 +738,32 @@ export async function dispatchPlatformTouch(
   const env = input.env ?? process.env;
   const nowMs = clock.now();
   const spec = getPlatformPlaybook(input.platform);
+  const identifierKind = input.identifierKind ?? "handle";
+  const normalizedHandle =
+    identifierKind === "handle"
+      ? input.contactIdentifier
+          .trim()
+          .toLowerCase()
+          .replace(new RegExp(`^${input.platform}:`), "")
+          .replace(/^@+/, "")
+      : "";
   const contactHash = keyedContactHash(
-    input.identifierKind ?? "handle",
-    input.contactIdentifier,
+    identifierKind,
+    identifierKind === "handle" ? normalizedHandle : input.contactIdentifier,
     env,
+  );
+  const candidateSuppressionHashes = Array.from(
+    new Set(
+      [
+        contactHash,
+        identifierKind === "handle" && normalizedHandle
+          ? keyedContactHash("handle", `${input.platform}:${normalizedHandle}`, env)
+          : null,
+        identifierKind === "handle" && normalizedHandle
+          ? keyedContactHash("handle", `${input.platform}:@${normalizedHandle}`, env)
+          : null,
+      ].filter((h): h is string => Boolean(h)),
+    ),
   );
 
   const recentInteractions = await input.store.listPlatformInteractions({
@@ -788,17 +812,60 @@ export async function dispatchPlatformTouch(
     };
   }
 
-  const suppression = await input.store.isContactSuppressed(contactHash);
+  let suppression: Awaited<ReturnType<MarketingStore["isContactSuppressed"]>> = null;
+  for (const candidateHash of candidateSuppressionHashes) {
+    suppression = await input.store.isContactSuppressed(candidateHash);
+    if (suppression) break;
+  }
+  if (!suppression && identifierKind === "phone" && typeof input.store.isPhoneHashSuppressed === "function") {
+    if (await input.store.isPhoneHashSuppressed(contactHash)) {
+      suppression = {
+        contactHash,
+        reason: "phone_globally_suppressed",
+        sourceChannel: input.platform,
+        isMinor: false,
+        suppressedAt: new Date(nowMs).toISOString(),
+      };
+    }
+  }
+  const complianceChecks: Array<{
+    readonly suppressed: boolean;
+    readonly isMinor: boolean;
+    readonly reason?: string;
+  }> = [];
+  if (input.compliance) {
+    complianceChecks.push(
+      input.compliance.isContactSuppressedValue({
+        kind: identifierKind,
+        value: input.contactIdentifier,
+      }),
+    );
+    if (identifierKind === "handle" && normalizedHandle) {
+      for (const candidate of [
+        normalizedHandle,
+        `${input.platform}:${normalizedHandle}`,
+        `${input.platform}:@${normalizedHandle}`,
+      ]) {
+        complianceChecks.push(
+          input.compliance.isContactSuppressedValue({
+            kind: "handle",
+            value: candidate,
+          }),
+        );
+      }
+    }
+  }
+  const complianceHit = complianceChecks.find((c) => c.suppressed);
   let bridgeBlocked = false;
   let bridgeMinor = false;
   let bridgeStopped = false;
   let bridgeReason: string | undefined;
   if (input.bridge) {
     const verdict =
-      input.identifierKind === "email"
+      identifierKind === "email"
         ? await checkContactEmailFence(input.bridge, input.store, contactHash, input.contactIdentifier)
         : await input.bridge.checkContactFence(
-            input.identifierKind === "phone"
+            identifierKind === "phone"
               ? { phone: input.contactIdentifier, phoneHash: contactHash }
               : { handleHash: contactHash },
           );
@@ -810,8 +877,12 @@ export async function dispatchPlatformTouch(
     }
   }
 
-  const isKnownMinor = Boolean(suppression?.isMinor) || bridgeMinor;
-  const isStopped = bridgeStopped || Boolean(suppression?.reason.includes("stop"));
+  const isKnownMinor =
+    Boolean(suppression?.isMinor) || bridgeMinor || Boolean(complianceHit?.isMinor);
+  const isStopped =
+    bridgeStopped ||
+    Boolean(complianceHit && !complianceHit.isMinor) ||
+    Boolean(suppression?.reason.includes("stop"));
   const isBanned =
     (bridgeBlocked && !bridgeMinor && !bridgeStopped) ||
     Boolean(suppression && !suppression.isMinor && !suppression.reason.includes("stop"));

@@ -160,7 +160,7 @@ export async function handleJobsRequest(
 
     if (rpcMethod === "initialize") {
       return {
-        service: "discovery",
+        service: "jobs",
         response: jsonResponse({
           jsonrpc: "2.0",
           id: rpcId,
@@ -176,7 +176,7 @@ export async function handleJobsRequest(
 
     if (rpcMethod === "tools/list") {
       return {
-        service: "discovery",
+        service: "jobs",
         response: jsonResponse({
           jsonrpc: "2.0",
           id: rpcId,
@@ -212,7 +212,7 @@ export async function handleJobsRequest(
 
         const payload = { jobs: matched, total: matched.length };
         return {
-          service: "discovery",
+          service: "jobs",
           response: jsonResponse({
             jsonrpc: "2.0",
             id: rpcId,
@@ -231,7 +231,7 @@ export async function handleJobsRequest(
         const job = l2.jobs.get(jobId);
         if (!job) {
           return {
-            service: "discovery",
+            service: "jobs",
             response: jsonResponse(
               { jsonrpc: "2.0", id: rpcId, error: { code: -32602, message: `job not found: ${jobId}` } },
               200,
@@ -241,7 +241,7 @@ export async function handleJobsRequest(
         }
         const formatted = formatMcpJob(job);
         return {
-          service: "discovery",
+          service: "jobs",
           response: jsonResponse({
             jsonrpc: "2.0",
             id: rpcId,
@@ -268,7 +268,7 @@ export async function handleJobsRequest(
         }
         const list = [...boards.values()];
         return {
-          service: "discovery",
+          service: "jobs",
           response: jsonResponse({
             jsonrpc: "2.0",
             id: rpcId,
@@ -290,7 +290,7 @@ export async function handleJobsRequest(
           .filter((j) => j.postedAtMs >= threshold)
           .map(formatMcpJob);
         return {
-          service: "discovery",
+          service: "jobs",
           response: jsonResponse({
             jsonrpc: "2.0",
             id: rpcId,
@@ -309,7 +309,7 @@ export async function handleJobsRequest(
         const job = l2.jobs.get(jobId);
         if (!job) {
           return {
-            service: "discovery",
+            service: "jobs",
             response: jsonResponse(
               { jsonrpc: "2.0", id: rpcId, error: { code: -32602, message: `job not found: ${jobId}` } },
               200,
@@ -326,7 +326,7 @@ export async function handleJobsRequest(
         l2.jobApplications.push(draft);
         const payload = { draft, status: "draft_ready_for_human_review", job: formatMcpJob(job) };
         return {
-          service: "discovery",
+          service: "jobs",
           response: jsonResponse({
             jsonrpc: "2.0",
             id: rpcId,
@@ -340,7 +340,7 @@ export async function handleJobsRequest(
       }
 
       return {
-        service: "discovery",
+        service: "jobs",
         response: jsonResponse(
           { jsonrpc: "2.0", id: rpcId, error: { code: -32601, message: `unknown tool: ${toolName}` } },
           200,
@@ -349,7 +349,7 @@ export async function handleJobsRequest(
     }
 
     return {
-      service: "discovery",
+      service: "jobs",
       response: jsonResponse(
         { jsonrpc: "2.0", id: rpcId, error: { code: -32601, message: `unknown method: ${rpcMethod}` } },
         200,
@@ -375,7 +375,7 @@ export async function handleJobsRequest(
       company: j.company,
     }));
     return {
-      service: "discovery",
+      service: "jobs",
       response: jsonResponse({ jobs, meta: { total: jobs.length } }),
       requestSummary: { ats: "greenhouse", slug },
       responseSummary: { count: jobs.length },
@@ -398,7 +398,7 @@ export async function handleJobsRequest(
       createdAt: j.postedAtMs,
     }));
     return {
-      service: "discovery",
+      service: "jobs",
       response: jsonResponse(postings),
       requestSummary: { ats: "lever", slug },
       responseSummary: { count: postings.length },
@@ -427,7 +427,7 @@ export async function handleJobsRequest(
         : {}),
     }));
     return {
-      service: "discovery",
+      service: "jobs",
       response: jsonResponse({ apiVersion: "1", jobs }),
       requestSummary: { ats: "ashby", slug, includeComp },
       responseSummary: { count: jobs.length },
@@ -455,7 +455,7 @@ export async function handleJobsRequest(
       created: new Date(j.postedAtMs).toISOString(),
     }));
     return {
-      service: "discovery",
+      service: "jobs",
       response: jsonResponse({ count: results.length, results }),
       requestSummary: { provider: "adzuna", where, what },
       responseSummary: { count: results.length },
@@ -469,7 +469,7 @@ export async function handleJobsRequest(
     const limit = Math.max(1, Math.min(50, Number(url.searchParams.get("limit") ?? "20") || 20));
     const matched = filterJobs(l2.jobs.values(), { city, keywords, limit }).map(formatMcpJob);
     return {
-      service: "discovery",
+      service: "jobs",
       response: jsonResponse({ jobs: matched, total: matched.length }),
       requestSummary: { provider: "indeed", city, keywords },
       responseSummary: { count: matched.length },
@@ -495,7 +495,7 @@ export async function handleJobsRequest(
         return true;
       });
       return {
-        service: "discovery",
+        service: "jobs",
         response: jsonResponse({ data: { cofounders } }),
         requestSummary: { provider: "wellfound", op: "cofounders", city },
         responseSummary: { count: cofounders.length },
@@ -504,7 +504,7 @@ export async function handleJobsRequest(
 
     const jobs = filterJobs(l2.jobs.values(), { city, keywords, limit: 25 }).map(formatMcpJob);
     return {
-      service: "discovery",
+      service: "jobs",
       response: jsonResponse({ data: { jobs } }),
       requestSummary: { provider: "wellfound", op: "jobs", city },
       responseSummary: { count: jobs.length },
@@ -530,7 +530,7 @@ export async function handleJobsRequest(
         tags: [...g.tags],
       }));
     return {
-      service: "discovery",
+      service: "jobs",
       response: jsonResponse({ taskers, total: taskers.length }),
       requestSummary: { provider: "taskrabbit", city, skill },
       responseSummary: { count: taskers.length },
@@ -552,14 +552,14 @@ export async function handleJobsRequest(
     };
     l2.exchangeActions.push(action);
     return {
-      service: "discovery",
+      service: "jobs",
       response: jsonResponse({ ok: true, task: action, status: "requested" }, 201),
       requestSummary: { provider: "taskrabbit", taskerId },
     };
   }
 
   // ── 9. Thumbtack API ────────────────────────────────────────────────────
-  if (path === "/exchange/thumbtack/v1/pros" && method === "GET") {
+  if (/^\/exchange\/thumbtack\/v[12]\/pros\/?$/.test(path) && method === "GET") {
     const city = normalizeCityParam(url.searchParams.get("city") ?? "");
     const category = (url.searchParams.get("category") ?? url.searchParams.get("q") ?? "").trim();
     const pros = [...l2.gigs.values()]
@@ -580,14 +580,14 @@ export async function handleJobsRequest(
         tags: [...g.tags],
       }));
     return {
-      service: "discovery",
+      service: "jobs",
       response: jsonResponse({ pros, total: pros.length }),
       requestSummary: { provider: "thumbtack", city, category },
       responseSummary: { count: pros.length },
     };
   }
 
-  if (path === "/exchange/thumbtack/v1/quotes" && method === "POST") {
+  if (/^\/exchange\/thumbtack\/v[12]\/quotes\/?$/.test(path) && method === "POST") {
     const body = await parseJsonBody(req);
     const proId = strField(body, "proId", "") || strField(body, "id", "");
     const action = {
@@ -602,7 +602,7 @@ export async function handleJobsRequest(
     };
     l2.exchangeActions.push(action);
     return {
-      service: "discovery",
+      service: "jobs",
       response: jsonResponse({ ok: true, quote: action, status: "sent" }, 201),
       requestSummary: { provider: "thumbtack", proId },
     };

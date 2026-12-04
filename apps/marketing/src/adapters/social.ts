@@ -1,8 +1,12 @@
 import { RealClock, type Clock } from "../../../../packages/core/src/clock.ts";
+import type { LeakGuard } from "../../../../packages/core/src/guard.ts";
 import {
+  checkLiveSendAllowlist,
   MarketingComplianceRuntime,
   resolveMockBaseUrl,
 } from "../compliance-runtime.ts";
+import { marketingLeakAllowlist } from "../constants.ts";
+import { createMarketingLeakGuard } from "../policy.ts";
 import type { FetchFn } from "../types.ts";
 
 export type SocialPlatform = "x" | "instagram" | "tiktok" | "reddit" | "linkedin" | "discord";
@@ -40,6 +44,7 @@ export interface SocialAdapterRegistryOptions {
   readonly fetchFn?: FetchFn;
   readonly clock?: Clock;
   readonly compliance?: MarketingComplianceRuntime;
+  readonly leakGuard?: LeakGuard;
   readonly endpointOverrides?: Partial<Record<SocialPlatform, string>>;
 }
 
@@ -80,6 +85,7 @@ export class SocialAdapterRegistry {
   private readonly fetchFn: FetchFn;
   private readonly clock: Clock;
   private readonly compliance: MarketingComplianceRuntime;
+  private readonly leakGuard: LeakGuard;
   private readonly endpointOverrides: Partial<Record<SocialPlatform, string>>;
 
   constructor(opts: SocialAdapterRegistryOptions = {}) {
@@ -88,6 +94,11 @@ export class SocialAdapterRegistry {
     this.clock = opts.clock ?? new RealClock();
     this.compliance =
       opts.compliance ?? new MarketingComplianceRuntime({ env: this.env, clock: this.clock });
+    this.leakGuard =
+      opts.leakGuard ??
+      createMarketingLeakGuard(this.env, {
+        allow: [...marketingLeakAllowlist(undefined, this.env)],
+      });
     this.endpointOverrides = opts.endpointOverrides ?? {};
   }
 
@@ -191,6 +202,20 @@ export class SocialAdapterRegistry {
         discordApiBase,
       };
     }
+    if (input.platform === "reddit" && input.isDm) {
+      return {
+        url: "https://oauth.reddit.com/api/compose",
+        mockMode: false,
+        configured,
+      };
+    }
+    if (input.platform === "linkedin" && input.isDm) {
+      return {
+        url: "https://api.linkedin.com/v2/messages",
+        mockMode: false,
+        configured,
+      };
+    }
     return {
       url: official.url,
       mockMode: false,
@@ -255,6 +280,55 @@ export class SocialAdapterRegistry {
         data: null,
         executedAt,
       };
+    }
+
+    const leakReasons = this.leakGuard.check(`${input.title ?? ""}\n${input.text}`);
+    if (leakReasons.length > 0) {
+      return {
+        ok: false,
+        platform: input.platform,
+        mode: "blocked_policy",
+        status: 403,
+        externalRef: null,
+        reason: `leak_guard_blocked:${leakReasons.join(",")}`,
+        data: null,
+        executedAt,
+      };
+    }
+
+    const recipientKey = (input.recipientHandle ?? input.recipientId ?? "").trim();
+    if (recipientKey) {
+      const bareRecipient = recipientKey
+        .toLowerCase()
+        .replace(new RegExp(`^${input.platform}:`), "")
+        .replace(/^@+/, "");
+      const candidateValues = new Set<string>([recipientKey]);
+      if (bareRecipient.length > 0) {
+        candidateValues.add(bareRecipient);
+        candidateValues.add(`${input.platform}:${bareRecipient}`);
+        candidateValues.add(`${input.platform}:@${bareRecipient}`);
+      }
+      let suppressed = false;
+      for (const candidate of candidateValues) {
+        if (
+          this.compliance.isContactSuppressedValue({ kind: "handle", value: candidate }).suppressed
+        ) {
+          suppressed = true;
+          break;
+        }
+      }
+      if (suppressed) {
+        return {
+          ok: false,
+          platform: input.platform,
+          mode: "blocked_policy",
+          status: 403,
+          externalRef: null,
+          reason: "contact_suppressed_stop",
+          data: null,
+          executedAt,
+        };
+      }
     }
 
     const lint = this.compliance.lintCopy({
@@ -339,6 +413,22 @@ export class SocialAdapterRegistry {
         data: this.buildRequestBody(input),
         executedAt,
       };
+    }
+
+    if (!resolved.mockMode && recipientKey) {
+      const allow = checkLiveSendAllowlist("handle", recipientKey, this.env);
+      if (!allow.allowed) {
+        return {
+          ok: false,
+          platform: input.platform,
+          mode: "blocked_policy",
+          status: 403,
+          externalRef: null,
+          reason: allow.reason ?? "live_allowlist_blocked",
+          data: null,
+          executedAt,
+        };
+      }
     }
 
     const token = this.env[OFFICIAL_ENDPOINTS[input.platform].envKey]?.trim() || "mock-token";
@@ -567,24 +657,45 @@ export class SocialAdapterRegistry {
         };
       }
 
+      const redditEnvelope =
+        input.platform === "reddit" && json.json && typeof json.json === "object"
+          ? (json.json as Record<string, unknown>)
+          : null;
+      if (redditEnvelope && Array.isArray(redditEnvelope.errors) && redditEnvelope.errors.length > 0) {
+        return {
+          ok: false,
+          platform: input.platform,
+          mode: resolved.mockMode ? "mock_http" : "live",
+          status: res.status,
+          externalRef: null,
+          reason: `reddit_api_error:${JSON.stringify(redditEnvelope.errors).slice(0, 200)}`,
+          data: json,
+          executedAt,
+        };
+      }
+
       const dataObj =
-        json.data && typeof json.data === "object"
-          ? (json.data as Record<string, unknown>)
-          : json;
+        redditEnvelope?.data && typeof redditEnvelope.data === "object"
+          ? (redditEnvelope.data as Record<string, unknown>)
+          : json.data && typeof json.data === "object"
+            ? (json.data as Record<string, unknown>)
+            : json;
       const ref =
         typeof dataObj.id === "string"
           ? dataObj.id
-          : typeof dataObj.dm_event_id === "string"
-            ? dataObj.dm_event_id
-            : typeof json.message_id === "string"
-              ? json.message_id
-              : typeof json.id === "string"
-                ? json.id
-                : typeof dataObj.publish_id === "string"
-                  ? dataObj.publish_id
-                  : typeof json.publish_id === "string"
-                    ? json.publish_id
-                    : `${input.platform}:${input.idempotencyKey}`;
+          : typeof dataObj.name === "string"
+            ? dataObj.name
+            : typeof dataObj.dm_event_id === "string"
+              ? dataObj.dm_event_id
+              : typeof json.message_id === "string"
+                ? json.message_id
+                : typeof json.id === "string"
+                  ? json.id
+                  : typeof dataObj.publish_id === "string"
+                    ? dataObj.publish_id
+                    : typeof json.publish_id === "string"
+                      ? json.publish_id
+                      : `${input.platform}:${input.idempotencyKey}`;
 
       return {
         ok: true,

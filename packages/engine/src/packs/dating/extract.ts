@@ -963,8 +963,22 @@ function readTypeTraits(t: string): { typeWants?: Cand<number[]>; typeSelf?: Can
 function readShownTo(t: string): Cand<Gender[]> | undefined {
   const s: Sentence = { start: 0, text: t };
   const both = /^\s*(?:both|either|both of them|women and men|men and women|everyone|anyone)\b/.exec(t);
-  if (both) return cand(["man", "woman"] as Gender[], s, both, 0.9);
+  if (both && !/\b(?:but|except|not|no|only|just|neither|nor)\b/.test(t.slice(both[0].length))) {
+    return cand(["man", "woman"] as Gender[], s, both, 0.9);
+  }
   const add = new Set<Gender>(), drop = new Set<Gender>();
+  const allExcept = /^\s*(?:both|either|both of them|everyone|anyone)\s+(?:but|except)\b(.*)/.exec(t);
+  if (allExcept) {
+    add.add("man");
+    add.add("woman");
+    const restWords = allExcept[1]!.match(/[a-z']+/g) ?? [];
+    for (const w of restWords) {
+      if (/^(?:women|woman|girls|ladies)$/.test(w)) drop.add("woman");
+      else if (/^(?:men|man|guys|dudes)$/.test(w)) drop.add("man");
+    }
+    const chosen = [...add].filter(g => !drop.has(g)).sort();
+    return cand(chosen, s, { index: 0, 0: t }, 0.9);
+  }
   for (const c of t.split(/[,;.!?]|\bbut\b/)) {
     const words = c.match(/[a-z']+/g) ?? [];
     let neg = false, last: Gender | undefined, lastAt = -1;

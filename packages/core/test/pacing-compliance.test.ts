@@ -468,4 +468,39 @@ describe("ComplianceGate, CopyLinter, SimHash & SuppressionSync", () => {
     expect(syncB.check({ kind: "phone", value: "+12125550199", scope: "sms" }).suppressed).toBe(true);
     expect(syncB.check({ kind: "phone", value: "+12125550199", scope: "email" }).suppressed).toBe(true);
   });
+
+  test("mergeDelta is idempotent and does not overwrite a newer minor suppression with an older non-minor delta", () => {
+    const clock = new SimClock(Date.UTC(2026, 10, 27, 12, 0, 0));
+    const keyV1 = { version: "v1", secret: "first-secret-key-at-least-32-bytes-long!" };
+    const olderSync = new SuppressionSync({ clock, keys: [keyV1] });
+    olderSync.suppress({
+      kind: "phone",
+      value: "+12125550188",
+      scope: "global",
+      reason: "older_stop",
+      source: "sms_gateway",
+      isMinor: false,
+    });
+    const olderDelta = olderSync.exportDelta(0);
+
+    clock.advance(10 * MINUTE);
+    const newerSync = new SuppressionSync({ clock, keys: [keyV1] });
+    newerSync.suppress({
+      kind: "phone",
+      value: "+12125550188",
+      scope: "global",
+      reason: "underage_block",
+      source: "age_authority",
+      isMinor: true,
+    });
+
+    // Replaying the older non-minor delta must be a no-op and keep newer reason/source + isMinor=true.
+    expect(newerSync.mergeDelta(olderDelta)).toBe(0);
+    expect(newerSync.mergeDelta(olderDelta)).toBe(0);
+    const kept = newerSync.check({ kind: "phone", value: "+12125550188", scope: "sms" });
+    expect(kept.suppressed).toBe(true);
+    expect(kept.record?.isMinor).toBe(true);
+    expect(kept.record?.reason).toBe("underage_block");
+    expect(kept.record?.source).toBe("age_authority");
+  });
 });

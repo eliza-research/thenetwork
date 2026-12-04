@@ -91,7 +91,7 @@ describe("a site router in front of the backend", () => {
     sent = 0;
     const direct: number[] = [];
     for (let i = 0; i < 50; i++) {
-      const forged = await signProxyHeaders("wrong-secret-wrong-secret-wrong-secret-xx", { method: "POST", path: "/api/auth/otp/start", host: "slop.date", ip: `10.7.${i}.1` });
+      const forged = await signProxyHeaders("wrong-secret-wrong-secret-wrong-secret-xx", { method: "POST", path: "/api/auth/otp/start", host: "slop.date", ip: `10.7.${i}.1`, ts: nowS() });
       direct.push((await fetchWithHost(`http://127.0.0.1:${server.port}/api/auth/otp/start`, { method: "POST", headers: { host: "slop.date", "content-type": "application/json", ...forged, "x-forwarded-for": `10.6.${i}.1` }, body: JSON.stringify({ phone: phone() }) })).status);
     }
     expect(sent).toBeLessThanOrEqual(10);

@@ -943,6 +943,17 @@ describe.skipIf(!pgAvailable || !isPlaywrightAvailable())("Real-Browser Playwrig
     await gmailPage.screenshot({ path: shot6 });
     await gmailPage.close();
 
+    const malformedHashPage = await context.newPage();
+    malformedHashPage.on("pageerror", (err) => {
+      pageErrors.push(`malformed-hash: ${err.message}`);
+    });
+    await malformedHashPage.goto(`${server.url}/#token=%E0%A4%A`, { waitUntil: "networkidle", timeout: 15_000 });
+    await malformedHashPage.getByText(/Global Growth Command Center|Bearer token required/i).first().waitFor({
+      state: "visible",
+      timeout: 10_000,
+    });
+    await malformedHashPage.close();
+
     const protoPage = await context.newPage();
     await protoPage.setViewportSize({ width: 1440, height: 900 });
     protoPage.on("console", (msg) => {

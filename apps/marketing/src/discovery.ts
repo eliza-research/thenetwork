@@ -426,6 +426,7 @@ async function fetchText(
         "User-Agent": userAgent,
         Accept: accept,
       },
+      redirect: "error",
       signal,
     });
     if (!res.ok) throw new SourceFetchError(url, `HTTP ${res.status}`);

@@ -30,4 +30,11 @@ describe("dating shownTo answer reading", () => {
     expect(shownTo("both")).toEqual(["man", "woman"]);
     expect(shownTo("women only")).toEqual(["woman"]);
   });
+
+  it("honors trailing exclusions after anyone/everyone/both", () => {
+    expect(shownTo("anyone but men")).toEqual(["woman"]);
+    expect(shownTo("everyone except women")).toEqual(["man"]);
+    expect(shownTo("everyone except men and women")).toEqual([]);
+    expect(shownTo("both? no, only women")).toEqual(["woman"]);
+  });
 });

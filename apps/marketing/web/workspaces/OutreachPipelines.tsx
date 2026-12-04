@@ -21,6 +21,7 @@ import {
   Textarea,
 } from "@thenetwork/ui";
 import type { BdDeal, OutreachMessage, VideoAsset, VipProspect } from "../../src/types.ts";
+import { ApiError } from "../api.ts";
 import { GmailConnectionPanel, gmailBrowserReady } from "../GmailConnectionPanel.tsx";
 import { formatUsdCents, humanize } from "../format.ts";
 import { marketingStore, useMarketingStore } from "../store.ts";
@@ -765,7 +766,7 @@ export function OutreachPipelinesWorkspace() {
       marketingStore.recordGmailPoll(res);
       const scanned = res.scanned ?? res.polled ?? 0;
       const ignored = Array.isArray(res.messages)
-        ? res.messages.filter((m) => m.tracked === false || m.kind === "ignored").length
+        ? res.messages.filter((m) => m.isTracked === false || m.tracked === false || m.kind === "ignored").length
         : 0;
       const replies = res.repliesCount ?? countField(res.replies);
       const bounces = res.bouncesCount ?? countField(res.bounces);
@@ -1133,12 +1134,17 @@ export function OutreachPipelinesWorkspace() {
                                     });
                                     marketingStore.pushToast("ok", `Opened local Gmail draft for ${deal.venueName}`);
                                     await Promise.all([marketingStore.refreshGmailConnection(), marketingStore.loadWorkspaceData("outreach")]);
-                                  } catch {
+                                  } catch (err) {
+                                    const msg = err instanceof Error ? err.message : "BD email blocked";
+                                    marketingStore.pushToast("destructive", msg);
+                                    if (err instanceof ApiError && err.status === 403) {
+                                      return;
+                                    }
                                     marketingStore.openLocalGmailWorkspace({
                                       to: deal.contactEmail ?? "",
                                       subject: `Venue partnership inquiry — ${deal.venueName}`,
                                       body: `Hi ${deal.venueName} team, reaching out about hosting a curated ${deal.city.toUpperCase()} gathering with The Network.`,
-                                      mode: sendReady ? "gmail_send" : "gmail_draft",
+                                      mode: "gmail_draft",
                                     });
                                   } finally {
                                     setBusy(null);
@@ -1436,14 +1442,20 @@ export function OutreachPipelinesWorkspace() {
                                   send: sendReady,
                                   mode: sendReady ? "send" : "draft",
                                 });
+                                const followupObj =
+                                  res.followup && typeof res.followup === "object" && !Array.isArray(res.followup)
+                                    ? (res.followup as Record<string, unknown>)
+                                    : null;
                                 const body =
-                                  typeof res.body === "string"
-                                    ? res.body
-                                    : typeof res.draft === "string"
-                                      ? res.draft
-                                      : typeof res.followUp === "string"
-                                        ? res.followUp
-                                        : "";
+                                  typeof followupObj?.body === "string"
+                                    ? followupObj.body
+                                    : typeof res.body === "string"
+                                      ? res.body
+                                      : typeof res.draft === "string"
+                                        ? res.draft
+                                        : typeof res.followUp === "string"
+                                          ? res.followUp
+                                          : "";
                                 if (body) setVipFollowUps((prev) => ({ ...prev, [vip.id]: body }));
                                 marketingStore.pushToast(
                                   "ok",

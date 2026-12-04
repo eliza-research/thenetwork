@@ -380,7 +380,10 @@ export const BUILTIN_TWIN_REWRITE_RULES: readonly TwinFetchRewriteRule[] = [
   {
     id: "nys_sla",
     match: (u) => u.hostname.toLowerCase() === "data.ny.gov",
-    rewrite: (u, base) => `${base}/discovery/nys-sla${u.search}`,
+    rewrite: (u, base) =>
+      u.pathname.includes("hrvs-fxs2")
+        ? `${base}/discovery/nys-sla-pending${u.search}`
+        : `${base}/discovery/nys-sla${u.search}`,
   },
   {
     id: "sf_opendata",
@@ -398,6 +401,11 @@ export const BUILTIN_TWIN_REWRITE_RULES: readonly TwinFetchRewriteRule[] = [
     rewrite: (u, base) => `${base}/discovery/opendata/chicago${u.search}`,
   },
   {
+    id: "austin_opendata",
+    match: (u) => u.hostname.toLowerCase() === "data.austintexas.gov",
+    rewrite: (u, base) => `${base}/discovery/opendata/austin${u.search}`,
+  },
+  {
     id: "discovery_hn",
     match: (u) => u.hostname.toLowerCase() === "hn.algolia.com",
     rewrite: (u, base) => `${base}/discovery/hn${u.search}`,
@@ -405,7 +413,13 @@ export const BUILTIN_TWIN_REWRITE_RULES: readonly TwinFetchRewriteRule[] = [
   {
     id: "discovery_github",
     match: (u) => u.hostname.toLowerCase() === "api.github.com",
-    rewrite: (u, base) => `${base}/discovery/github${u.search}`,
+    rewrite: (u, base) => {
+      const userMatch = /^\/users\/([^/]+)\/?$/.exec(u.pathname);
+      if (userMatch) {
+        return `${base}/discovery/github/users/${userMatch[1]}${u.search}`;
+      }
+      return `${base}/discovery/github${u.search}`;
+    },
   },
   {
     id: "discovery_arxiv",
@@ -469,6 +483,25 @@ export function rewriteUrlToTwin(
   return null;
 }
 
+const MAX_REDIRECT_HOPS = 10;
+const REDIRECT_STATUSES: ReadonlySet<number> = new Set([301, 302, 303, 307, 308]);
+
+function hostOf(rawUrl: string): string {
+  try {
+    return new URL(rawUrl).hostname || rawUrl;
+  } catch {
+    return rawUrl;
+  }
+}
+
+function originOf(rawUrl: string): string {
+  try {
+    return new URL(rawUrl).origin;
+  } catch {
+    return "";
+  }
+}
+
 /**
  * Create a `fetch` wrapper that routes known external service URLs to a local loopback
  * Digital Twins server and optionally blocks any unrewritten non-loopback egress (`strict: true`).
@@ -482,83 +515,107 @@ export function createTwinFetch(opts: CreateTwinFetchOptions = {}): typeof fetch
   const strict = opts.strict === true;
   const extraRules = opts.extraRules ?? [];
 
-  if (!mockBase) {
-    if (strict && !isDeployedTwinEnv(env)) {
-      return (async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
-        const rawUrl = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
-        if (!isLoopbackUrl(rawUrl)) {
-          let host = rawUrl;
-          try {
-            host = new URL(rawUrl).hostname;
-          } catch {
-            // keep rawUrl
-          }
-          throw new TwinExternalLeakError(rawUrl, host);
-        }
-        return baseFetch(input, init);
-      }) as typeof fetch;
-    }
+  if (!mockBase && (!strict || isDeployedTwinEnv(env))) {
     return baseFetch;
   }
 
   return (async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
-    const rawUrl = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+    const initialUrl = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+    const callerRedirect = init?.redirect ?? (input instanceof Request ? input.redirect : undefined);
+    const manualOrError = callerRedirect === "manual" || callerRedirect === "error";
 
-    // Loopback traffic passes straight through (optionally stamping x-mock-session).
-    if (isLoopbackUrl(rawUrl)) {
-      if (opts.sessionId && !(input instanceof Request)) {
-        const headers = new Headers(init?.headers);
-        if (!headers.has("x-mock-session")) headers.set("x-mock-session", opts.sessionId);
-        return baseFetch(input, { ...init, headers });
-      }
-      return baseFetch(input, init);
+    let method = (init?.method ?? (input instanceof Request ? input.method : "GET")).toUpperCase();
+    const baseHeaders = new Headers(input instanceof Request ? input.headers : undefined);
+    if (init?.headers) {
+      new Headers(init.headers).forEach((v, k) => baseHeaders.set(k, v));
     }
+    let body: BodyInit | null | undefined =
+      init?.body !== undefined
+        ? init.body
+        : input instanceof Request && method !== "GET" && method !== "HEAD"
+          ? await input.clone().arrayBuffer()
+          : undefined;
 
-    const hit = rewriteUrlToTwin(rawUrl, mockBase, extraRules);
-    if (!hit) {
-      if (strict) {
-        let host = rawUrl;
-        try {
-          host = new URL(rawUrl).hostname;
-        } catch {
-          // keep rawUrl
+    let currentUrl = initialUrl;
+
+    for (let hop = 0; hop <= MAX_REDIRECT_HOPS; hop += 1) {
+      const headers = new Headers(baseHeaders);
+      let targetUrl: string;
+
+      if (isLoopbackUrl(currentUrl)) {
+        targetUrl = currentUrl;
+        if (opts.sessionId && !headers.has("x-mock-session")) {
+          headers.set("x-mock-session", opts.sessionId);
         }
-        throw new TwinExternalLeakError(rawUrl, host);
+      } else if (mockBase) {
+        const hit = rewriteUrlToTwin(currentUrl, mockBase, extraRules);
+        if (hit) {
+          targetUrl = hit.rewrittenUrl;
+          if (opts.sessionId && !headers.has("x-mock-session")) {
+            headers.set("x-mock-session", opts.sessionId);
+          }
+          headers.set("x-twin-original-url", currentUrl);
+        } else if (strict) {
+          throw new TwinExternalLeakError(currentUrl, hostOf(currentUrl));
+        } else {
+          targetUrl = currentUrl;
+        }
+      } else {
+        // !mockBase && strict && !isDeployedTwinEnv
+        throw new TwinExternalLeakError(currentUrl, hostOf(currentUrl));
       }
-      return baseFetch(input, init);
-    }
 
-    if (input instanceof Request) {
-      const headers = new Headers(input.headers);
-      if (init?.headers) {
-        new Headers(init.headers).forEach((v, k) => headers.set(k, v));
-      }
-      if (opts.sessionId && !headers.has("x-mock-session")) {
-        headers.set("x-mock-session", opts.sessionId);
-      }
-      headers.set("x-twin-original-url", rawUrl);
-      const body =
-        init?.body !== undefined
-          ? init.body
-          : input.method === "GET" || input.method === "HEAD"
-            ? undefined
-            : await input.clone().arrayBuffer();
-      return baseFetch(hit.rewrittenUrl, {
+      const nextInit: RequestInit = {
         ...init,
-        method: init?.method ?? input.method,
+        method,
         headers,
-        body,
-      });
+        ...(body !== undefined ? { body } : {}),
+        redirect: manualOrError ? callerRedirect : "manual",
+      };
+      if (body === undefined && "body" in nextInit) {
+        delete nextInit.body;
+      }
+
+      const res = await baseFetch(targetUrl, nextInit);
+
+      if (manualOrError || !REDIRECT_STATUSES.has(res.status)) {
+        return res;
+      }
+
+      const location = res.headers.get("location");
+      if (!location) {
+        return res;
+      }
+
+      res.body?.cancel().catch(() => {});
+
+      if (hop >= MAX_REDIRECT_HOPS) {
+        throw new TypeError(`Too many redirects (exceeded ${MAX_REDIRECT_HOPS} hops)`);
+      }
+
+      let nextUrl: string;
+      try {
+        nextUrl = new URL(location, targetUrl).href;
+      } catch {
+        throw new TwinExternalLeakError(location, hostOf(location));
+      }
+
+      if (res.status === 303 || ((res.status === 301 || res.status === 302) && method === "POST")) {
+        method = "GET";
+        body = undefined;
+        baseHeaders.delete("content-type");
+        baseHeaders.delete("content-length");
+      }
+
+      if (originOf(nextUrl) !== originOf(targetUrl)) {
+        baseHeaders.delete("authorization");
+        baseHeaders.delete("cookie");
+      }
+      baseHeaders.delete("x-twin-original-url");
+
+      currentUrl = nextUrl;
     }
 
-    const headers = new Headers(init?.headers);
-    if (opts.sessionId && !headers.has("x-mock-session")) {
-      headers.set("x-mock-session", opts.sessionId);
-    }
-    headers.set("x-twin-original-url", rawUrl);
-    return baseFetch(hit.rewrittenUrl, {
-      ...init,
-      headers,
-    });
+    throw new TypeError(`Too many redirects (exceeded ${MAX_REDIRECT_HOPS} hops)`);
   }) as typeof fetch;
 }

@@ -11,7 +11,7 @@ import {
   type WorkIntroChannel, type WorldSnapshot,
 } from "@thenetwork/core";
 import {
-  buildAnalyticsEngineFromState, computeAnomalies, computeTimeSeries, redactHotTailForRole, redactTraceDetailForRole, scrubSqlRows, validateReadOnlyAnalyticsSql,
+  buildAnalyticsEngineFromState, computeAnomalies, computeTimeSeries, redactHotTailForRole, redactTraceDetailForRole, scopeAnalyticsSqlToApp, scrubSqlRows, validateReadOnlyAnalyticsSql,
   type ObservatoryAnomaliesResponse, type ObservatorySqlResult, type ObservatoryTimeSeriesResponse, type ObservatoryTraceDetailResponse, type ObservatoryTrajectoriesResponse,
 } from "../analytics.ts";
 import { ageOnDay } from "../../../../packages/core/src/generated/memberAge.ts";
@@ -1482,9 +1482,11 @@ export class RealSource implements DataSource {
     const check = validateReadOnlyAnalyticsSql(sqlText);
     if (!check.ok) throw new Error(check.error);
     if (!this.sql) return { columns: [], rows: [], truncated: false };
+    const scopedSql = scopeAnalyticsSqlToApp(check.sql, this.app);
     const rows = await this.sql.begin(async tx => {
+      await tx`SET LOCAL TRANSACTION READ ONLY`;
       await tx`SET LOCAL statement_timeout = '3000ms'`;
-      return tx.unsafe<Record<string, unknown>[]>(`SELECT * FROM (${check.sql}) AS _obs_q LIMIT 501`);
+      return tx.unsafe<Record<string, unknown>[]>(`SELECT * FROM (${scopedSql}) AS _obs_q LIMIT 501`);
     });
     return scrubSqlRows(rows, 500);
   }

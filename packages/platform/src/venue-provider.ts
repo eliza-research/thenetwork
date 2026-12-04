@@ -10,6 +10,7 @@ import {
   fromLocal,
   getCity,
   isCity,
+  isVenueOpenAt,
   localParts,
   needsPreRecommendOpenCheck,
   rankVenuesForMatch,
@@ -1350,10 +1351,17 @@ export class GooglePlacesNewVenueProvider implements VenueExternalProvider {
     const isOpenNow = typeof payload.currentOpeningHours?.openNow === "boolean"
       ? payload.currentOpeningHours.openNow
       : status === "operational";
+    const parsedHours = payload.currentOpeningHours ? parseGoogleHours(payload.currentOpeningHours) : undefined;
     const tz = timeZoneOf(venue.city);
     const { year, month, day } = localParts(nowMs, tz);
     const shouldQuarantine = status === "closed_temporary" || status === "closed_permanent";
-    const shouldPivotBackup = shouldQuarantine || isOpenNow === false;
+    const isFutureCheck = opts.startMs !== undefined && opts.startMs - nowMs > 2 * HOUR;
+    const openForTarget = isFutureCheck
+      ? (parsedHours && parsedHours.length > 0
+          ? isVenueOpenAt({ ...venue, hours: parsedHours }, tz, opts.startMs!, 30).open
+          : status === "operational")
+      : isOpenNow;
+    const shouldPivotBackup = shouldQuarantine || openForTarget === false;
     const attributes = extractGoogleAttributes(payload);
 
     let quarantinedInDb: boolean | undefined;
@@ -1367,7 +1375,7 @@ export class GooglePlacesNewVenueProvider implements VenueExternalProvider {
       externalPlaceId: googlePlaceId,
       status,
       isOpenNow,
-      hours: payload.currentOpeningHours ? parseGoogleHours(payload.currentOpeningHours) : undefined,
+      hours: parsedHours,
       hoursValidDuring: payload.currentOpeningHours
         ? { from: fromLocal(year, month, day, 0, tz), to: fromLocal(year, month, day + 7, 0, tz) }
         : undefined,

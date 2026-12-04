@@ -148,14 +148,23 @@ export function registerStripeWebhook(
 ): StripeWebhookTarget {
   const st = getStripeTwinState(state);
   const id = input.id || `we_${state.seed}_${st.webhookTargets.size + 1}`;
+  const enabledEvents = input.events && input.events.length > 0 ? input.events : ["*"];
   const target: StripeWebhookTarget = {
     id,
     url: input.url,
     secret: input.secret,
-    enabled_events: input.events && input.events.length > 0 ? input.events : ["*"],
+    enabled_events: enabledEvents,
     active: true,
   };
   st.webhookTargets.set(id, target);
+  state.webhooks.set(id, {
+    id,
+    service: "stripe",
+    url: target.url,
+    secret: target.secret,
+    events: [...enabledEvents],
+    active: target.active,
+  });
   return target;
 }
 
@@ -178,7 +187,6 @@ async function emitStripeEvent(
   ctx: ServiceContext,
   eventType: string,
   dataObject: Record<string, unknown>,
-  webhookFetch: typeof fetch = fetch,
 ): Promise<string[]> {
   const st = getStripeTwinState(ctx.state);
   const nowMs = ctx.registry.clock.now();
@@ -192,35 +200,20 @@ async function emitStripeEvent(
     type: eventType,
     data: { object: dataObject },
   };
-  const rawBody = JSON.stringify(eventPayload);
-  const deliveredIds: string[] = [];
-
-  for (const target of st.webhookTargets.values()) {
-    if (!target.active) continue;
-    if (!target.enabled_events.includes("*") && !target.enabled_events.includes(eventType)) continue;
-    let ok = false;
-    let status = 0;
-    try {
-      const res = await webhookFetch(target.url, {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          "stripe-signature": signStripePayload(target.secret, tsSec, rawBody),
-          "x-mock-session": ctx.state.sessionId,
-        },
-        body: rawBody,
-        signal: AbortSignal.timeout(5_000),
-      });
-      ok = res.ok;
-      status = res.status;
-    } catch {
-      ok = false;
-      status = 0;
-    }
-    st.dispatchedWebhooks.push({ eventId, type: eventType, url: target.url, ok, status });
-    deliveredIds.push(eventId);
+  const deliveries = await ctx.webhooks.dispatch(ctx.state, "stripe", eventType, eventPayload);
+  for (const d of deliveries) {
+    st.dispatchedWebhooks.push({
+      eventId: d.deliveryId,
+      type: eventType,
+      url: d.url,
+      ok: d.ok,
+      status: d.status,
+    });
   }
-  return deliveredIds;
+  if (st.dispatchedWebhooks.length > 500) {
+    st.dispatchedWebhooks.splice(0, st.dispatchedWebhooks.length - 500);
+  }
+  return deliveries.map((d) => d.deliveryId);
 }
 
 async function parseStripeBody(req: Request): Promise<Record<string, unknown>> {
@@ -246,7 +239,7 @@ export async function handleStripeRequest(
   const created = Math.floor(nowMs / 1000);
   const st = getStripeTwinState(ctx.state);
 
-  const rl = ctx.chaos.checkRateLimit(ctx.state.sessionId, "ops", `stripe:${req.method}`, path, nowMs, STRIPE_RATE_LIMIT);
+  const rl = ctx.chaos.checkRateLimit(ctx.state.sessionId, "stripe", `stripe:${req.method}`, path, nowMs, STRIPE_RATE_LIMIT);
   const headers: Record<string, string> = {
     "x-ratelimit-limit": String(rl.result.limit),
     "x-ratelimit-remaining": String(rl.result.remaining),
@@ -256,7 +249,7 @@ export async function handleStripeRequest(
 
   if (!rl.result.allowed) {
     return {
-      service: "ops",
+      service: "stripe",
       response: jsonResponse({ error: { type: "rate_limit_error", message: "Stripe rate limit exceeded" } }, 429, headers),
       rateLimit: rateMeta,
       chaosApplied: rl.chaosRuleId,
@@ -266,7 +259,7 @@ export async function handleStripeRequest(
   // Reject any pruned Stripe Issuing routes explicitly so nothing silently relies on Issuing.
   if (subPath.startsWith("/issuing")) {
     return {
-      service: "ops",
+      service: "stripe",
       response: jsonResponse({ error: { type: "invalid_request_error", message: "Stripe Issuing is not enabled" } }, 404, headers),
       rateLimit: rateMeta,
     };
@@ -281,7 +274,7 @@ export async function handleStripeRequest(
     if (prev) {
       if (prev.bodyHash !== bodyHash) {
         return {
-          service: "ops",
+          service: "stripe",
           response: jsonResponse(
             { error: { type: "idempotency_error", message: "Keys for idempotent requests can only be used with the same parameters." } },
             400,
@@ -291,7 +284,7 @@ export async function handleStripeRequest(
         };
       }
       return {
-        service: "ops",
+        service: "stripe",
         response: jsonResponse(prev.body, prev.status, { ...headers, "idempotent-replayed": "true" }),
         responseSummary: { replayed: true },
         rateLimit: rateMeta,
@@ -309,7 +302,7 @@ export async function handleStripeRequest(
   if (subPath === "/accounts") {
     if (req.method === "GET") {
       return {
-        service: "ops",
+        service: "stripe",
         response: jsonResponse({ object: "list", data: [...st.accounts.values()], has_more: false }, 200, headers),
         rateLimit: rateMeta,
       };
@@ -331,7 +324,7 @@ export async function handleStripeRequest(
       recordIdempotent(200, resp);
       const hooks = await emitStripeEvent(ctx, "account.updated", resp);
       return {
-        service: "ops",
+        service: "stripe",
         response: jsonResponse(resp, 200, headers),
         responseSummary: { id },
         rateLimit: rateMeta,
@@ -344,15 +337,15 @@ export async function handleStripeRequest(
   if (acctGet && req.method === "GET") {
     const acct = st.accounts.get(decodeURIComponent(acctGet[1]!));
     if (!acct) {
-      return { service: "ops", response: jsonResponse({ error: { type: "invalid_request_error", message: "No such account" } }, 404, headers), rateLimit: rateMeta };
+      return { service: "stripe", response: jsonResponse({ error: { type: "invalid_request_error", message: "No such account" } }, 404, headers), rateLimit: rateMeta };
     }
-    return { service: "ops", response: jsonResponse(acct, 200, headers), rateLimit: rateMeta };
+    return { service: "stripe", response: jsonResponse(acct, 200, headers), rateLimit: rateMeta };
   }
 
   // ---- Customers ----
   if (subPath === "/customers") {
     if (req.method === "GET") {
-      return { service: "ops", response: jsonResponse({ object: "list", data: [...st.customers.values()], has_more: false }, 200, headers), rateLimit: rateMeta };
+      return { service: "stripe", response: jsonResponse({ object: "list", data: [...st.customers.values()], has_more: false }, 200, headers), rateLimit: rateMeta };
     }
     if (req.method === "POST") {
       const id = ctx.registry.nextId(ctx.state, "cus");
@@ -365,7 +358,7 @@ export async function handleStripeRequest(
       };
       st.customers.set(id, customer);
       recordIdempotent(200, customer);
-      return { service: "ops", response: jsonResponse(customer, 200, headers), responseSummary: { id }, rateLimit: rateMeta };
+      return { service: "stripe", response: jsonResponse(customer, 200, headers), responseSummary: { id }, rateLimit: rateMeta };
     }
   }
 
@@ -373,7 +366,7 @@ export async function handleStripeRequest(
   if (subPath === "/payment_intents" && req.method === "POST") {
     const amount = Math.round(numField(body, "amount", 0));
     if (amount <= 0) {
-      return { service: "ops", response: jsonResponse({ error: { type: "invalid_request_error", message: "amount must be positive" } }, 400, headers), rateLimit: rateMeta };
+      return { service: "stripe", response: jsonResponse({ error: { type: "invalid_request_error", message: "amount must be positive" } }, 400, headers), rateLimit: rateMeta };
     }
     const id = ctx.registry.nextId(ctx.state, "pi");
     const pi = {
@@ -388,7 +381,7 @@ export async function handleStripeRequest(
     recordIdempotent(200, pi);
     const hooks = pi.status === "succeeded" ? await emitStripeEvent(ctx, "payment_intent.succeeded", pi) : [];
     return {
-      service: "ops",
+      service: "stripe",
       response: jsonResponse(pi, 200, headers),
       responseSummary: { id, amount, status: pi.status },
       rateLimit: rateMeta,
@@ -410,7 +403,7 @@ export async function handleStripeRequest(
         },
         created: fa.created,
       }));
-      return { service: "ops", response: jsonResponse({ object: "list", data, has_more: false }, 200, headers), rateLimit: rateMeta };
+      return { service: "stripe", response: jsonResponse({ object: "list", data, has_more: false }, 200, headers), rateLimit: rateMeta };
     }
     if (req.method === "POST") {
       const id = ctx.registry.nextId(ctx.state, "fa");
@@ -434,7 +427,7 @@ export async function handleStripeRequest(
         created,
       };
       recordIdempotent(200, resp);
-      return { service: "ops", response: jsonResponse(resp, 200, headers), responseSummary: { id, balanceCents }, rateLimit: rateMeta };
+      return { service: "stripe", response: jsonResponse(resp, 200, headers), responseSummary: { id, balanceCents }, rateLimit: rateMeta };
     }
   }
 
@@ -444,10 +437,10 @@ export async function handleStripeRequest(
     const amount = Math.round(numField(body, "amount", 0));
     const fa = st.financialAccounts.get(faId);
     if (!fa) {
-      return { service: "ops", response: jsonResponse({ error: { type: "invalid_request_error", message: `Financial account ${faId} not found` } }, 404, headers), rateLimit: rateMeta };
+      return { service: "stripe", response: jsonResponse({ error: { type: "invalid_request_error", message: `Financial account ${faId} not found` } }, 404, headers), rateLimit: rateMeta };
     }
     if (amount <= 0) {
-      return { service: "ops", response: jsonResponse({ error: { type: "invalid_request_error", message: "amount must be positive" } }, 400, headers), rateLimit: rateMeta };
+      return { service: "stripe", response: jsonResponse({ error: { type: "invalid_request_error", message: "amount must be positive" } }, 400, headers), rateLimit: rateMeta };
     }
     fa.balanceCents += amount;
     const id = ctx.registry.nextId(ctx.state, "ibt");
@@ -455,7 +448,7 @@ export async function handleStripeRequest(
     recordIdempotent(200, resp);
     const hooks = await emitStripeEvent(ctx, "treasury.inbound_transfer.succeeded", resp);
     return {
-      service: "ops",
+      service: "stripe",
       response: jsonResponse(resp, 200, headers),
       responseSummary: { id, amount, newBalanceCents: fa.balanceCents },
       rateLimit: rateMeta,
@@ -466,7 +459,7 @@ export async function handleStripeRequest(
   // ---- Treasury Outbound Payments (402 Balance Guard!) ----
   if (subPath === "/treasury/outbound_payments") {
     if (req.method === "GET") {
-      return { service: "ops", response: jsonResponse({ object: "list", data: [...st.outboundPayments.values()], has_more: false }, 200, headers), rateLimit: rateMeta };
+      return { service: "stripe", response: jsonResponse({ object: "list", data: [...st.outboundPayments.values()], has_more: false }, 200, headers), rateLimit: rateMeta };
     }
     if (req.method === "POST") {
       const faId = strField(body, "financial_account", "fa_default_ops");
@@ -476,10 +469,10 @@ export async function handleStripeRequest(
       const description = strField(body, "description", "");
       const fa = st.financialAccounts.get(faId);
       if (!fa) {
-        return { service: "ops", response: jsonResponse({ error: { type: "invalid_request_error", message: `Financial account ${faId} not found` } }, 404, headers), rateLimit: rateMeta };
+        return { service: "stripe", response: jsonResponse({ error: { type: "invalid_request_error", message: `Financial account ${faId} not found` } }, 404, headers), rateLimit: rateMeta };
       }
       if (amount <= 0) {
-        return { service: "ops", response: jsonResponse({ error: { type: "invalid_request_error", message: "amount must be positive" } }, 400, headers), rateLimit: rateMeta };
+        return { service: "stripe", response: jsonResponse({ error: { type: "invalid_request_error", message: "amount must be positive" } }, 400, headers), rateLimit: rateMeta };
       }
       // Strict 402 insufficient_funds balance invariant (balance never goes negative).
       if (amount > fa.balanceCents) {
@@ -491,7 +484,7 @@ export async function handleStripeRequest(
           },
         };
         return {
-          service: "ops",
+          service: "stripe",
           response: jsonResponse(errBody, 402, headers),
           requestSummary: { faId, amount },
           responseSummary: { code: "insufficient_funds", availableCents: fa.balanceCents },
@@ -517,7 +510,7 @@ export async function handleStripeRequest(
       recordIdempotent(200, resp);
       const hooks = await emitStripeEvent(ctx, "treasury.outbound_payment.posted", resp);
       return {
-        service: "ops",
+        service: "stripe",
         response: jsonResponse(resp, 200, headers),
         responseSummary: { id, amount, remainingBalanceCents: fa.balanceCents },
         rateLimit: rateMeta,
@@ -530,20 +523,20 @@ export async function handleStripeRequest(
   if (subPath === "/webhook_endpoints" && req.method === "POST") {
     const targetUrl = strField(body, "url");
     if (!targetUrl) {
-      return { service: "ops", response: jsonResponse({ error: { message: "url is required" } }, 400, headers), rateLimit: rateMeta };
+      return { service: "stripe", response: jsonResponse({ error: { message: "url is required" } }, 400, headers), rateLimit: rateMeta };
     }
     const secret = strField(body, "secret", "whsec_mock_stripe_secret");
     const events = Array.isArray(body.enabled_events) ? body.enabled_events.map(String) : ["*"];
     const target = registerStripeWebhook(ctx.state, { url: targetUrl, secret, events });
     return {
-      service: "ops",
+      service: "stripe",
       response: jsonResponse({ id: target.id, object: "webhook_endpoint", url: target.url, secret: target.secret, enabled_events: target.enabled_events, status: "enabled" }, 200, headers),
       rateLimit: rateMeta,
     };
   }
 
   return {
-    service: "ops",
+    service: "stripe",
     response: jsonResponse({ error: { type: "invalid_request_error", message: `Unhandled Stripe route ${req.method} ${subPath}` } }, 404, headers),
     rateLimit: rateMeta,
   };

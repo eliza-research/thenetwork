@@ -1,5 +1,10 @@
-import { createHash, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { RealClock } from "../../../packages/core/src/clock.ts";
+import {
+  spendAuthFromCampaign,
+  type AdapterExecuteContext,
+  type PaidAdapterRegistry,
+} from "./adapters/paid.ts";
 import { getCityConfig } from "./cities.ts";
 import { resolveMockBaseUrl } from "./compliance-runtime.ts";
 import {
@@ -177,15 +182,25 @@ export interface BdRuntimeStateStore {
   getRuntimeState?<T = Record<string, unknown>>(stateKey: string): Promise<T | null>;
   setRuntimeState?(stateKey: string, state: unknown): Promise<void>;
   deleteRuntimeState?(stateKey: string): Promise<void>;
+  verifyDtmfChallengeAtomic?(
+    stateKey: string,
+    verifyFn: (challenge: DtmfCallbackChallenge) => {
+      readonly verified: boolean;
+      readonly reason?: string;
+    },
+    maxFailedAttempts: number,
+  ): Promise<{ readonly verified: boolean; readonly reason?: string }>;
 }
 
 export class BdPipelineEngine {
   private readonly clock: Clock;
   private readonly maxVenueOfferCents: number;
   private readonly dtmfChallenges = new Map<string, DtmfCallbackChallenge>();
+  private readonly dtmfVerifyLocks = new Map<string, Promise<unknown>>();
   private readonly maxDtmfChallenges: number;
   private readonly runtimeStore?: BdRuntimeStateStore;
   private readonly env: Record<string, string | undefined>;
+  private lastSigningSecret: string | null = null;
 
   constructor(opts?: {
     readonly clock?: Clock;
@@ -193,12 +208,44 @@ export class BdPipelineEngine {
     readonly maxDtmfChallenges?: number;
     readonly store?: BdRuntimeStateStore;
     readonly env?: Record<string, string | undefined>;
+    readonly signingSecret?: string;
   }) {
     this.clock = opts?.clock ?? new RealClock();
     this.maxVenueOfferCents = opts?.maxVenueOfferCents ?? DEFAULT_MAX_VENUE_OFFER_CENTS;
     this.maxDtmfChallenges = Math.max(1, opts?.maxDtmfChallenges ?? MAX_DTMF_CHALLENGES);
     this.runtimeStore = opts?.store;
     this.env = opts?.env ?? process.env;
+    this.lastSigningSecret = opts?.signingSecret?.trim() || null;
+  }
+
+  private resolveDtmfSigningSecret(explicitSecret?: string): string {
+    const direct = explicitSecret?.trim() || this.lastSigningSecret?.trim();
+    if (direct) return direct;
+    const fromEnv =
+      this.env.MARKETING_DTMF_SECRET?.trim() ||
+      this.env.PLATFORM_HASH_KEY?.trim() ||
+      this.env.MARKETING_CONTACT_HASH_KEY?.trim() ||
+      this.env.MARKETING_UNSUBSCRIBE_SECRET?.trim();
+    if (fromEnv) return fromEnv;
+    if (this.env.MARKETING_TOKEN?.trim()) {
+      return createHmac("sha256", this.env.MARKETING_TOKEN.trim())
+        .update("bd-dtmf-v1")
+        .digest("hex");
+    }
+    return "marketing-dev-dtmf-secret";
+  }
+
+  private async runWithDtmfDealLock<T>(dealId: string, fn: () => Promise<T>): Promise<T> {
+    const prev = this.dtmfVerifyLocks.get(dealId) ?? Promise.resolve();
+    const next = prev.catch(() => undefined).then(fn);
+    this.dtmfVerifyLocks.set(dealId, next);
+    try {
+      return await next;
+    } finally {
+      if (this.dtmfVerifyLocks.get(dealId) === next) {
+        this.dtmfVerifyLocks.delete(dealId);
+      }
+    }
   }
 
   pruneExpiredDtmfChallenges(): number {
@@ -227,6 +274,7 @@ export class BdPipelineEngine {
   verifyStoredDtmfPin(
     dealId: string,
     submittedPin: string,
+    signingSecret?: string,
   ): { readonly verified: boolean; readonly reason?: string } {
     const challenge = this.getDtmfChallenge(dealId);
     if (!challenge) {
@@ -237,7 +285,7 @@ export class BdPipelineEngine {
       this.dtmfChallenges.delete(dealId);
       return { verified: false, reason: "dtmf_max_attempts_exceeded" };
     }
-    const res = this.verifyDtmfPin(challenge, submittedPin);
+    const res = this.verifyDtmfPin(challenge, submittedPin, signingSecret);
     if (res.verified) {
       this.dtmfChallenges.delete(dealId);
       return res;
@@ -259,6 +307,7 @@ export class BdPipelineEngine {
   ): Promise<{
     readonly challenge: DtmfCallbackChallenge;
     readonly expectedPin?: string;
+    readonly plaintextPinForVoice: string;
     readonly pinRedacted: boolean;
   }> {
     const issued = this.createDtmfCallbackChallenge(dealId, businessPhone, signingSecret, ttlMinutes);
@@ -267,34 +316,68 @@ export class BdPipelineEngine {
     }
     const deployed = isDeployedEnvironment(this.env);
     return deployed
-      ? { challenge: issued.challenge, pinRedacted: true }
-      : { challenge: issued.challenge, expectedPin: issued.expectedPin, pinRedacted: false };
+      ? {
+          challenge: issued.challenge,
+          plaintextPinForVoice: issued.expectedPin,
+          pinRedacted: true,
+        }
+      : {
+          challenge: issued.challenge,
+          expectedPin: issued.expectedPin,
+          plaintextPinForVoice: issued.expectedPin,
+          pinRedacted: false,
+        };
   }
 
   async verifyPersistedDtmfPin(
     dealId: string,
     submittedPin: string,
+    signingSecret?: string,
   ): Promise<{ readonly verified: boolean; readonly reason?: string }> {
-    if (!this.getDtmfChallenge(dealId) && typeof this.runtimeStore?.getRuntimeState === "function") {
-      const persisted = await this.runtimeStore.getRuntimeState<DtmfCallbackChallenge>(
-        `${DTMF_STATE_KEY_PREFIX}${dealId}`,
+    const stateKey = `${DTMF_STATE_KEY_PREFIX}${dealId}`;
+    if (typeof this.runtimeStore?.verifyDtmfChallengeAtomic === "function") {
+      const result = await this.runtimeStore.verifyDtmfChallengeAtomic(
+        stateKey,
+        (challenge) => this.verifyDtmfPin(challenge, submittedPin, signingSecret),
+        MAX_DTMF_FAILED_ATTEMPTS,
       );
-      if (persisted && persisted.dealId === dealId) {
-        this.dtmfChallenges.set(dealId, persisted);
+      if (
+        result.verified ||
+        result.reason === "dtmf_max_attempts_exceeded" ||
+        result.reason === "dtmf_challenge_missing_or_expired" ||
+        result.reason === "dtmf_challenge_expired"
+      ) {
+        this.dtmfChallenges.delete(dealId);
       }
+      return result;
     }
-    const result = this.verifyStoredDtmfPin(dealId, submittedPin);
-    if (result.verified || result.reason === "dtmf_max_attempts_exceeded" || !this.dtmfChallenges.has(dealId)) {
-      if (typeof this.runtimeStore?.deleteRuntimeState === "function") {
-        await this.runtimeStore.deleteRuntimeState(`${DTMF_STATE_KEY_PREFIX}${dealId}`);
+
+    return this.runWithDtmfDealLock(dealId, async () => {
+      if (typeof this.runtimeStore?.getRuntimeState === "function") {
+        const persisted = await this.runtimeStore.getRuntimeState<DtmfCallbackChallenge>(stateKey);
+        if (persisted && persisted.dealId === dealId) {
+          this.dtmfChallenges.set(dealId, persisted);
+        } else {
+          this.dtmfChallenges.delete(dealId);
+        }
       }
-    } else if (typeof this.runtimeStore?.setRuntimeState === "function") {
-      const updated = this.dtmfChallenges.get(dealId);
-      if (updated) {
-        await this.runtimeStore.setRuntimeState(`${DTMF_STATE_KEY_PREFIX}${dealId}`, updated);
+      const result = this.verifyStoredDtmfPin(dealId, submittedPin, signingSecret);
+      if (
+        result.verified ||
+        result.reason === "dtmf_max_attempts_exceeded" ||
+        !this.dtmfChallenges.has(dealId)
+      ) {
+        if (typeof this.runtimeStore?.deleteRuntimeState === "function") {
+          await this.runtimeStore.deleteRuntimeState(stateKey);
+        }
+      } else if (typeof this.runtimeStore?.setRuntimeState === "function") {
+        const updated = this.dtmfChallenges.get(dealId);
+        if (updated) {
+          await this.runtimeStore.setRuntimeState(stateKey, updated);
+        }
       }
-    }
-    return result;
+      return result;
+    });
   }
 
   validateDealBoundsForWrite(
@@ -421,10 +504,15 @@ export class BdPipelineEngine {
     const nowMs = this.clock.now();
     const issuedAtIso = new Date(nowMs).toISOString();
     const expiresAtIso = new Date(nowMs + Math.max(1, ttlMinutes) * 60_000).toISOString();
-    const digest = sha256Hex(`${signingSecret}:${dealId}:${cleanPhone}:${issuedAtIso}`);
+    this.lastSigningSecret = signingSecret;
+    const digest = createHmac("sha256", signingSecret)
+      .update(`${dealId}:${cleanPhone}:${issuedAtIso}`)
+      .digest("hex");
     const numeric = 100_000 + (Number.parseInt(digest.slice(0, 8), 16) % 900_000);
     const expectedPin = String(numeric).padStart(6, "0");
-    const pinHash = sha256Hex(`${dealId}:${expectedPin}`);
+    const pinHash = createHmac("sha256", signingSecret)
+      .update(`${dealId}:${expectedPin}`)
+      .digest("hex");
 
     const challenge: DtmfCallbackChallenge = {
       dealId,
@@ -456,6 +544,7 @@ export class BdPipelineEngine {
   verifyDtmfPin(
     challenge: DtmfCallbackChallenge,
     submittedPin: string,
+    signingSecret?: string,
   ): { readonly verified: boolean; readonly reason?: string } {
     const nowMs = this.clock.now();
     const expMs = Date.parse(challenge.expiresAtIso);
@@ -466,7 +555,10 @@ export class BdPipelineEngine {
     if (!/^\d{6}$/.test(normalized)) {
       return { verified: false, reason: "invalid_dtmf_pin_format" };
     }
-    const candidateHash = sha256Hex(`${challenge.dealId}:${normalized}`);
+    const secret = this.resolveDtmfSigningSecret(signingSecret);
+    const candidateHash = createHmac("sha256", secret)
+      .update(`${challenge.dealId}:${normalized}`)
+      .digest("hex");
     if (!timingSafeHexEqual(candidateHash, challenge.pinHash)) {
       return { verified: false, reason: "dtmf_pin_mismatch" };
     }
@@ -779,6 +871,54 @@ export async function syncVenueClosuresFromBridge(
   return { checked: closures.length, flaggedDealIds };
 }
 
+export type BdPaidAdapterLike =
+  | PaidAdapterRegistry
+  | {
+      execute(
+        tool: "dub" | "rentahuman" | "email",
+        payload: Record<string, unknown>,
+        opts?: Record<string, unknown>,
+      ): Promise<{
+        ok: boolean;
+        mode?: string;
+        data?: Record<string, unknown>;
+        externalRef?: string | null;
+        reason?: string;
+        error?: string;
+      }>;
+    };
+
+async function buildBdPaidContext(
+  store: MarketingStore,
+  campaignId: string,
+  amountCents: number,
+  idempotencyKey: string,
+  dryRun: boolean,
+): Promise<AdapterExecuteContext & { dryRun: boolean }> {
+  const campaign = await store.getCampaign(campaignId);
+  return {
+    campaignId,
+    idempotencyKey,
+    spend: campaign
+      ? spendAuthFromCampaign(campaign, amountCents)
+      : {
+          tier: 3,
+          amountCents,
+          perTaskCapCents: 25_000,
+          dailySpentCents: 0,
+          dailyCapCents: 25_000,
+          monthlySpentCents: 0,
+          monthlyCapCents: 500_000,
+          billingArmed: false,
+          lockdown: false,
+          useSlopCash: false,
+          slopCashEnabled: false,
+        },
+    forceDryRun: dryRun,
+    dryRun,
+  };
+}
+
 export interface PrepareBdKitShipmentInput {
   readonly deal: BdDeal;
   readonly store: MarketingStore;
@@ -788,13 +928,7 @@ export interface PrepareBdKitShipmentInput {
   readonly sequenceNumber?: number;
   readonly printQty?: number;
   readonly workerPayoutCents?: number;
-  readonly paidAdapters?: {
-    execute(
-      tool: "dub" | "rentahuman",
-      payload: Record<string, unknown>,
-      opts?: { dryRun?: boolean },
-    ): Promise<{ ok: boolean; data?: Record<string, unknown>; error?: string }>;
-  };
+  readonly paidAdapters?: BdPaidAdapterLike;
   readonly dryRun?: boolean;
 }
 
@@ -825,18 +959,60 @@ export async function prepareBdKitShipment(
 
   let dubLinkId: string | null = null;
   let dubDispatch: { ok: boolean; data?: Record<string, unknown>; error?: string } | undefined;
+  const isRegistry = Boolean(input.paidAdapters && "listStatus" in input.paidAdapters);
   if (input.paidAdapters) {
-    dubDispatch = await input.paidAdapters.execute(
-      "dub",
-      {
-        url: qrPlan.destinationUrl,
-        externalId: qrPlan.dubPatchPayload.body.externalId,
-        tagNames: [...qrPlan.dubPatchPayload.body.tagNames],
-        key: qrPlan.batchCode,
-      },
-      { dryRun: input.dryRun },
+    const dubCtx = await buildBdPaidContext(
+      input.store,
+      input.deal.campaignId,
+      0,
+      `bd-dub:${input.deal.id}:${qrPlan.batchCode}`,
+      Boolean(input.dryRun),
     );
-    const maybeId = dubDispatch.data?.id ?? dubDispatch.data?.linkId;
+    const rawDub = isRegistry
+      ? await (input.paidAdapters as PaidAdapterRegistry).execute(
+          "qr_links",
+          {
+            destinationUrl: qrPlan.destinationUrl,
+            slug: qrPlan.batchCode,
+            qrBatchCode: qrPlan.batchCode,
+            tags: [...qrPlan.dubPatchPayload.body.tagNames],
+          },
+          dubCtx,
+        )
+      : await (
+          input.paidAdapters as {
+            execute(
+              tool: "dub",
+              payload: Record<string, unknown>,
+              ctx: AdapterExecuteContext & { dryRun: boolean },
+            ): Promise<{
+              ok: boolean;
+              data?: Record<string, unknown>;
+              externalRef?: string | null;
+              error?: string;
+              reason?: string;
+            }>;
+          }
+        ).execute(
+          "dub",
+          {
+            url: qrPlan.destinationUrl,
+            externalId: qrPlan.dubPatchPayload.body.externalId,
+            tagNames: [...qrPlan.dubPatchPayload.body.tagNames],
+            key: qrPlan.batchCode,
+          },
+          dubCtx,
+        );
+    dubDispatch = {
+      ok: rawDub.ok,
+      data: rawDub.data ?? undefined,
+      ...("error" in rawDub && rawDub.error
+        ? { error: rawDub.error }
+        : !rawDub.ok && "reason" in rawDub && rawDub.reason
+          ? { error: rawDub.reason }
+          : {}),
+    };
+    const maybeId = rawDub.externalRef ?? rawDub.data?.id ?? rawDub.data?.linkId;
     if (typeof maybeId === "string" && maybeId.trim()) {
       dubLinkId = maybeId.trim();
     }
@@ -872,18 +1048,62 @@ export async function prepareBdKitShipment(
   );
   let auditDispatch: { ok: boolean; data?: Record<string, unknown>; error?: string } | undefined;
   if (input.paidAdapters) {
-    auditDispatch = await input.paidAdapters.execute(
-      "rentahuman",
-      {
-        title: auditPayload.params.title,
-        city: auditPayload.params.city,
-        payoutUsd: auditPayload.params.payoutUsd,
-        description: auditPayload.params.description,
-        requiredProofs: [...auditPayload.params.requiredProofs],
-        dueAtIso: auditPayload.auditDueAtIso,
-      },
-      { dryRun: input.dryRun },
+    const payoutCents = Math.round(auditPayload.params.payoutUsd * 100);
+    const auditCtx = await buildBdPaidContext(
+      input.store,
+      input.deal.campaignId,
+      payoutCents,
+      `bd-audit:${input.deal.id}:${qrBatch.batchCode}`,
+      Boolean(input.dryRun),
     );
+    const rawAudit = isRegistry
+      ? await (input.paidAdapters as PaidAdapterRegistry).execute(
+          "rentahuman",
+          {
+            title: auditPayload.params.title,
+            city: auditPayload.params.city,
+            brief: auditPayload.params.description,
+            neighborhood: input.deal.city,
+            shiftHours: 1,
+            budgetCents: payoutCents,
+            qrBatchCode: qrBatch.batchCode,
+          },
+          auditCtx,
+        )
+      : await (
+          input.paidAdapters as {
+            execute(
+              tool: "rentahuman",
+              payload: Record<string, unknown>,
+              ctx: AdapterExecuteContext & { dryRun: boolean },
+            ): Promise<{
+              ok: boolean;
+              data?: Record<string, unknown>;
+              error?: string;
+              reason?: string;
+            }>;
+          }
+        ).execute(
+          "rentahuman",
+          {
+            title: auditPayload.params.title,
+            city: auditPayload.params.city,
+            payoutUsd: auditPayload.params.payoutUsd,
+            description: auditPayload.params.description,
+            requiredProofs: [...auditPayload.params.requiredProofs],
+            dueAtIso: auditPayload.auditDueAtIso,
+          },
+          auditCtx,
+        );
+    auditDispatch = {
+      ok: rawAudit.ok,
+      data: rawAudit.data ?? undefined,
+      ...("error" in rawAudit && rawAudit.error
+        ? { error: rawAudit.error }
+        : !rawAudit.ok && "reason" in rawAudit && rawAudit.reason
+          ? { error: rawAudit.reason }
+          : {}),
+    };
   }
 
   return {
@@ -941,20 +1161,7 @@ export interface DispatchBdEmailInput {
       error?: string;
     }>;
   };
-  readonly paidAdapters?: {
-    execute(
-      tool: "email",
-      payload: Record<string, unknown>,
-      opts?: { dryRun?: boolean },
-    ): Promise<{
-      ok: boolean;
-      mode?: string;
-      data?: Record<string, unknown>;
-      externalRef?: string | null;
-      reason?: string;
-      error?: string;
-    }>;
-  };
+  readonly paidAdapters?: BdPaidAdapterLike;
 }
 
 export interface DispatchBdEmailResult {
@@ -1097,6 +1304,10 @@ export async function dispatchBdEmail(
     dispatchMode = res.mode ?? mode;
     externalRef = res.externalRef ?? res.threadId ?? null;
     dispatchError = res.reason ?? res.error;
+  } else if (mode === "draft") {
+    dispatchOk = true;
+    dispatchMode = "draft";
+    externalRef = `bd:draft:${outreach.id}`;
   } else if (input.paidAdapters) {
     const envelope = input.compliance?.buildCanSpamEmailEnvelope(email, "email");
     const finalText = envelope ? `${input.body}\n\n${envelope.footerText}` : input.body;
@@ -1124,7 +1335,29 @@ export async function dispatchBdEmail(
         };
       }
     }
-    const res = await input.paidAdapters.execute(
+    const paidCtx = await buildBdPaidContext(
+      input.store,
+      input.deal.campaignId,
+      0,
+      `bd:${input.deal.id}:${outreach.id}`,
+      dryRunActive,
+    );
+    const res = await (
+      input.paidAdapters as {
+        execute(
+          tool: "email",
+          payload: Record<string, unknown>,
+          ctx: AdapterExecuteContext & { dryRun: boolean },
+        ): Promise<{
+          ok: boolean;
+          mode?: string;
+          data?: Record<string, unknown> | null;
+          externalRef?: string | null;
+          reason?: string;
+          error?: string;
+        }>;
+      }
+    ).execute(
       "email",
       {
         to: email,
@@ -1136,7 +1369,7 @@ export async function dispatchBdEmail(
         humanId: human.id,
         ...(envelope ? { headers: envelope.headers } : {}),
       },
-      { dryRun: dryRunActive },
+      paidCtx,
     );
     dispatchOk = res.ok;
     dispatchMode = res.mode ?? mode;

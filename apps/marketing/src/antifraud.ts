@@ -110,7 +110,11 @@ export interface AntiFraudEvaluationInput {
   readonly requireTripleFtc?: boolean;
   readonly qrScansCount?: number;
   readonly verifiedSignupsCount?: number;
+  readonly phoneLookupBlocked?: boolean;
+  readonly smsPumpingRiskScore?: number | null;
 }
+
+export type AntiFraudClaimInput = AntiFraudEvaluationInput;
 
 export interface AntiFraudEvaluationResult {
   readonly status: AntiFraudClaimStatus;
@@ -599,10 +603,24 @@ export class AntiFraudEngine {
       reasons.push(policyDecision.reason);
     }
 
+    const phoneLookupBlocked =
+      input.phoneLookupBlocked === true ||
+      (typeof input.smsPumpingRiskScore === "number" &&
+        Number.isFinite(input.smsPumpingRiskScore) &&
+        input.smsPumpingRiskScore >= 75);
+    if (phoneLookupBlocked) {
+      reasons.push(
+        typeof input.smsPumpingRiskScore === "number" && input.smsPumpingRiskScore >= 75
+          ? `sms_pumping_risk_high (${input.smsPumpingRiskScore})`
+          : "twilio_phone_lookup_blocked",
+      );
+    }
+
     let status: AntiFraudClaimStatus = "approved";
     let adjudicationDueIso: string | null = null;
 
     if (
+      phoneLookupBlocked ||
       input.phoneLineType === "voip" ||
       mediaDuplicate ||
       reasons.some(

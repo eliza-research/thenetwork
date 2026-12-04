@@ -948,5 +948,19 @@ describe("local exchange parser & marketing supply-gap bridge", () => {
     expect(hnInits[0]?.redirect).toBe("error");
     expect(oversizedHn.ok).toBe(false);
     expect(oversizedHn.errorReason).toBe("response_too_large");
+
+    // Non-finite / NaN memberAge fails closed (never treated as adult).
+    const nanAgeResult = await optInComposite.query({
+      appId: "ntwrk",
+      city: "nyc",
+      domain: "exchange",
+      kind: "ExtClassifiedExchange",
+      category: "items_bikes",
+      memberAge: Number.NaN,
+      candidateTags: [],
+    });
+    expect(nanAgeResult.ok).toBe(false);
+    expect(nanAgeResult.blockedReason).toBe("age_ineligible");
+    expect(nanAgeResult.items).toHaveLength(0);
   });
 });

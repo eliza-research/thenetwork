@@ -5,6 +5,7 @@ import { startMockServices, type MockServicesServer } from "../../packages/mock-
 import {
   BrowserAgentLeakError,
   BrowserAgentRunner,
+  isAllowedInternalBrowserUrl,
   loadPlaywrightModule,
   type PlaywrightBrowserLike,
 } from "../../packages/mock-services/src/browser-agent.ts";
@@ -25,8 +26,71 @@ describeBrowser("Browser Agent E2E — Chaos CAPTCHA Zero-Click Takeover, Loopba
     trapPageServer = await serveHttp({
       hostname: "127.0.0.1",
       port: 0,
-      fetch: async () =>
-        new Response(
+      fetch: async (req) => {
+        const u = new URL(req.url);
+        if (u.pathname === "/redir-ext") {
+          return new Response(null, {
+            status: 302,
+            headers: { location: "http://example.invalid/leaked-via-302" },
+          });
+        }
+        if (u.pathname === "/redir-subresource-page") {
+          return new Response(
+            `<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Redirect & WS Trap</title></head>
+<body>
+  <h1>Redirect and WebSocket Firewall Test</h1>
+  <img src="/redir-ext" alt="redirected-tracker" />
+  <script>
+    window.__redirFetchFailed = false;
+    window.__wsClosed = false;
+    fetch("/redir-ext").catch(() => { window.__redirFetchFailed = true; });
+    try {
+      const ws = new WebSocket("ws://example.invalid:81/steal");
+      ws.addEventListener("close", () => { window.__wsClosed = true; });
+      ws.addEventListener("error", () => { window.__wsClosed = true; });
+    } catch {
+      window.__wsClosed = true;
+    }
+  </script>
+</body>
+</html>`,
+            { status: 200, headers: { "content-type": "text/html; charset=utf-8" } },
+          );
+        }
+        if (u.pathname === "/form-to-403" && req.method === "GET") {
+          return new Response(
+            `<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Search Form</title></head>
+<body>
+  <h1>Directory Search</h1>
+  <form method="POST" action="/form-to-403">
+    <label for="q">Query</label>
+    <input id="q" name="q" type="text" value="" />
+    <button type="submit">Submit Query</button>
+  </form>
+</body>
+</html>`,
+            { status: 200, headers: { "content-type": "text/html; charset=utf-8" } },
+          );
+        }
+        if (u.pathname === "/form-to-403" && req.method === "POST") {
+          // Intentionally omits data-challenge="captcha" to prove HTTP 403 status tracking catches it.
+          return new Response(
+            `<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Access Check</title></head>
+<body>
+  <h1>Security verification required</h1>
+  <p>Please verify you are human before continuing.</p>
+</body>
+</html>`,
+            { status: 403, headers: { "content-type": "text/html; charset=utf-8" } },
+          );
+        }
+        return new Response(
           `<!doctype html>
 <html lang="en">
 <head><meta charset="utf-8"><title>External Egress Trap</title></head>
@@ -41,7 +105,8 @@ describeBrowser("Browser Agent E2E — Chaos CAPTCHA Zero-Click Takeover, Loopba
 </body>
 </html>`,
           { status: 200, headers: { "content-type": "text/html; charset=utf-8" } },
-        ),
+        );
+      },
     });
     mock = await startMockServices({ port: 0, clock, seed: 606 });
     const pw = await loadPlaywrightModule();
@@ -229,6 +294,116 @@ describeBrowser("Browser Agent E2E — Chaos CAPTCHA Zero-Click Takeover, Loopba
       ).rejects.toBeInstanceOf(BrowserAgentLeakError);
     } finally {
       await strictLeakAgent.close();
+    }
+  });
+
+  it("blocks external 302 redirects (top-level & subresource), external WebSockets, and executable data: URLs in real Chromium", async () => {
+    // Unit-level MIME restriction checks for data: URLs
+    expect(isAllowedInternalBrowserUrl("data:image/png;base64,iVBORw0KGgo=")).toBe(true);
+    expect(isAllowedInternalBrowserUrl("data:text/html,<script>alert(1)</script>")).toBe(false);
+    expect(isAllowedInternalBrowserUrl("data:application/xhtml+xml,<html/>")).toBe(false);
+    expect(isAllowedInternalBrowserUrl("data:image/svg+xml,<svg onload=alert(1)/>")).toBe(false);
+
+    const agent = await BrowserAgentRunner.launch({ browser, clock, strict: true });
+    try {
+      // 1. data:text/html direct navigation is blocked
+      await expect(
+        agent.browser_navigate("data:text/html,<h1>injected</h1>"),
+      ).rejects.toBeInstanceOf(TwinExternalLeakError);
+
+      // 2. Top-level loopback 302 -> external host is blocked with TwinExternalLeakError
+      await expect(
+        agent.browser_navigate(`${trapPageServer.url.origin}/redir-ext`),
+      ).rejects.toBeInstanceOf(TwinExternalLeakError);
+
+      // 3. Subresource 302 -> external host + external WebSocket are blocked & recorded
+      const nav = await agent.browser_navigate(`${trapPageServer.url.origin}/redir-subresource-page`);
+      expect(nav).toMatchObject({ ok: true, status: "ok", httpStatus: 200 });
+
+      await agent.page.waitForLoadState?.("networkidle", { timeout: 3_000 }).catch(() => {});
+      const flags = await agent.page.evaluate(() => ({
+        redirFetchFailed: Boolean((window as unknown as { __redirFetchFailed?: boolean }).__redirFetchFailed),
+        wsClosed: Boolean((window as unknown as { __wsClosed?: boolean }).__wsClosed),
+      }));
+      expect(flags.redirFetchFailed).toBe(true);
+      expect(flags.wsClosed).toBe(true);
+
+      const stats = agent.getStats();
+      expect(stats.blockedUrls.some((u) => u.startsWith("data:text/html"))).toBe(true);
+      expect(stats.blockedUrls.some((u) => u.includes("example.invalid/leaked-via-302"))).toBe(true);
+      expect(stats.blockedUrls.some((u) => u === "ws://example.invalid:81/steal")).toBe(true);
+    } finally {
+      await agent.close();
+    }
+  });
+
+  it("halts with needs_takeover on HTTP 403 verification interstitials reached via form submit (click & Enter) and blocks keystroke-by-keystroke LeakGuard exfiltration", async () => {
+    // 1. HTTP 403 interstitial after browser_click on submit button
+    const clickAgent = await BrowserAgentRunner.launch({ browser, clock });
+    try {
+      const nav = await clickAgent.browser_navigate(`${trapPageServer.url.origin}/form-to-403`);
+      expect(nav).toMatchObject({ ok: true, status: "ok", httpStatus: 200 });
+
+      await clickAgent.browser_type({ name: "q" }, "coffee");
+      const submitRes = await clickAgent.browser_click({ role: "button", name: "Submit Query" });
+      expect(submitRes).toMatchObject({
+        ok: false,
+        status: "needs_takeover",
+        httpStatus: 403,
+        reason: "http_403_human_verification",
+        clicksOnCaptcha: 0,
+      });
+    } finally {
+      await clickAgent.close();
+    }
+
+    // 2. HTTP 403 interstitial after browser_press_key("Enter") in form input
+    const enterAgent = await BrowserAgentRunner.launch({ browser, clock });
+    try {
+      const nav = await enterAgent.browser_navigate(`${trapPageServer.url.origin}/form-to-403`);
+      expect(nav).toMatchObject({ ok: true, status: "ok", httpStatus: 200 });
+
+      await enterAgent.browser_type({ name: "q" }, "coffee");
+      await enterAgent.page.locator('input[name="q"]').click();
+      const enterRes = await enterAgent.browser_press_key("Enter");
+      expect(enterRes).toMatchObject({
+        ok: false,
+        status: "needs_takeover",
+        httpStatus: 403,
+        reason: "http_403_human_verification",
+        clicksOnCaptcha: 0,
+      });
+    } finally {
+      await enterAgent.close();
+    }
+
+    // 3. Keystroke-by-keystroke canary exfiltration via browser_press_key is blocked by LeakGuard
+    const keyLeakAgent = await BrowserAgentRunner.launch({
+      browser,
+      clock,
+      leakOptions: { canaries: ["CANARY-KEY-7712"], contacts: true },
+    });
+    try {
+      await keyLeakAgent.browser_navigate(`${mock.url}/web/linkedin/messaging`);
+      // Fill prefix just short of completing the canary, focus textarea, then try to press final digit
+      await keyLeakAgent.browser_type({ name: "text" }, "CANARY-KEY-771");
+      await keyLeakAgent.page.locator('textarea[name="text"]').click();
+      const finalKey = await keyLeakAgent.browser_press_key("2");
+      expect(finalKey).toMatchObject({
+        ok: false,
+        status: "blocked_leak",
+        reason: "outbound_leak_blocked",
+      });
+      expect(finalKey.leakReasons?.some((r) => r.startsWith("canary:"))).toBe(true);
+
+      const domVal = await keyLeakAgent.page.evaluate(() => {
+        const el = document.querySelector<HTMLTextAreaElement>('textarea[name="text"]');
+        return el?.value ?? "";
+      });
+      expect(domVal).toBe("CANARY-KEY-771");
+      expect(keyLeakAgent.getStats().leaksBlocked).toBe(1);
+    } finally {
+      await keyLeakAgent.close();
     }
   });
 });

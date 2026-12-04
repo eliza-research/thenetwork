@@ -9,6 +9,7 @@ import { fenceUntrusted, UNTRUSTED_NOTE } from "./fence.ts";
 import { km } from "./geo.ts";
 import { LeakGuard } from "./guard.ts";
 import type { LLM } from "./llm.ts";
+import { canBeMatched } from "./policy.ts";
 import { cleanPhrase, formatTopOneVenueSuggestion, styleViolations } from "./smsCopy.ts";
 import { CITY_TZ, cityTimezone, fromLocal, localParts, type LocalParts } from "./time.ts";
 import { ALCOHOL_CENTRIC_CATEGORIES, chooseFairMidpoint, estimateTravelMinutes, getCity } from "./cities.ts";
@@ -490,9 +491,10 @@ export function rankVenuesForMatch(
     ? "friends"
     : "slop";
 
+  const anyMinor = request.members.length === 0 || request.members.some(m => !canBeMatched(m.age));
+  const finiteAges = request.members.map(m => m.age).filter(a => Number.isFinite(a));
   const minParticipantAge =
-    request.members.length > 0 ? Math.min(...request.members.map(m => m.age)) : 0;
-  const anyMinor = minParticipantAge < 18;
+    finiteAges.length === request.members.length && finiteAges.length > 0 ? Math.min(...finiteAges) : 0;
   const anyNonDrinker = isProfessional || anyMinor || request.members.some(m => !m.drinksAlcohol);
   const anyStrictSober = isProfessional || anyMinor || request.members.some(m => m.strictSober === true);
   const anyVegetarian = request.members.some(m => m.vegetarian);

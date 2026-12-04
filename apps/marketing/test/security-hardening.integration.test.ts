@@ -1,4 +1,4 @@
-import { createHmac } from "node:crypto";
+import { createHmac, createSign, generateKeyPairSync } from "node:crypto";
 import { describe, expect, test } from "vitest";
 import { SimClock } from "../../../packages/core/src/clock.ts";
 import { startMockServices } from "../../../packages/mock-services/src/index.ts";
@@ -9,7 +9,9 @@ import {
   resolveMockBaseUrl,
   resolveRuntimeEnvironment,
 } from "../src/compliance-runtime.ts";
-import { createMarketingServer } from "../src/server.ts";
+import { MarketingGameSession } from "../src/game-session.ts";
+import { keyedContactHash } from "../src/policy.ts";
+import { createMarketingServer, formatMarketingStartupBanner } from "../src/server.ts";
 import { MemoryMarketingStore } from "../src/store.ts";
 
 function signBlooio(secret: string, rawBody: string, tsSec: number): string {
@@ -499,6 +501,787 @@ describe("Marketing security hardening regressions (#1, #4, #5a, #9)", () => {
       } finally {
         await srv.stop();
       }
+    }
+  });
+
+  test("Pass7 #1/#9/#30: SendGrid ECDSA algo-confusion block, Svix whsec_ replay/fallback block, batch/Postmark email webhooks, proto-pollution & replay dedupe", async () => {
+    const clock = new SimClock(Date.parse("2026-12-03T15:00:00.000Z"));
+    const store = new MemoryMarketingStore({ clock });
+    const camp = await store.createCampaign({
+      slug: "pass7-webhook-camp",
+      name: "Pass7 Webhook Campaign",
+      city: "nyc",
+      appId: "ntwrk",
+      billingArmed: false,
+      riskDial: "balanced",
+      monthlyBudgetCents: 100_000,
+      dailyCapCents: 20_000,
+      maxTaskCents: 10_000,
+    });
+    const qrBatch = await store.createQrBatch({
+      campaignId: camp.id,
+      city: "nyc",
+      batchCode: "QR-PASS7-DEDUPE",
+      destinationUrl: "https://ntwrk.party/?qr=QR-PASS7-DEDUPE",
+      printQty: 100,
+    });
+    const human = await store.upsertHuman({
+      handleOrEmailHmac: "sg-target-hash",
+      displayLabel: "SG Target",
+      channel: "email",
+      role: "venue",
+      city: "nyc",
+      contactEmail: "sg-drop@example.com",
+    });
+    const outreach = await store.createOutreachMessage({
+      campaignId: camp.id,
+      agentId: "agent-operator",
+      humanId: human.id,
+      channel: "email",
+      tier: 1,
+      subject: "Hello",
+      bodySummary: "Body",
+      leakCheckPass: true,
+      desiredStatus: "queued",
+    });
+    await store.updateOutreachStatus(outreach.id, "sent", "sg_msg_batch_123");
+
+    const { publicKey, privateKey } = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
+    const publicKeyPem = publicKey.export({ type: "spki", format: "pem" }).toString();
+    const svixRaw = Buffer.from("pass7-svix-secret-32-bytes-key!!").toString("base64");
+    const svixSecret = `whsec_${svixRaw}`;
+    const postmarkSecret = "pass7-postmark-secret-32bytes";
+    const dubSecret = "pass7-dub-secret-32bytes";
+    const hashKey = "pass7-hash-key-32bytes-minimum-len";
+
+    const srv = await createMarketingServer({
+      store,
+      clock,
+      port: 0,
+      hostname: "127.0.0.1",
+      token: "pass7-wh-token-32-chars-minimum!",
+      env: {
+        PLATFORM_ENV: "production",
+        PLATFORM_HASH_KEY: hashKey,
+        SENDGRID_WEBHOOK_PUBLIC_KEY: publicKeyPem,
+        RESEND_WEBHOOK_SECRET: svixSecret,
+        POSTMARK_WEBHOOK_SECRET: postmarkSecret,
+        DUB_WEBHOOK_SECRET: dubSecret,
+        MARKETING_WEBHOOK_SECRET: "pass7-fallback-secret-32bytes",
+      },
+    });
+    try {
+      const tsSec = Math.floor(clock.now() / 1000);
+
+      // 1a. Algorithm confusion attack: HMAC signed with SendGrid ECDSA public key PEM MUST be rejected
+      const sgBatchBody = JSON.stringify([
+        { event: "delivered", email: "sg-ok@example.com", sg_message_id: "sg_msg_ok" },
+        { event: "unsubscribe", email: "sg-unsub@example.com", sg_message_id: "sg_msg_unsub" },
+        { event: "dropped", email: "sg-drop@example.com", sg_message_id: "sg_msg_batch_123.filter0001" },
+      ]);
+      const forgedHmacWithPubKey = createHmac("sha256", publicKeyPem).update(sgBatchBody, "utf8").digest("hex");
+      const forgedRes = await fetch(`${srv.url}/api/webhooks/email/sendgrid`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-webhook-signature": forgedHmacWithPubKey,
+        },
+        body: sgBatchBody,
+      });
+      expect(forgedRes.status).toBe(401);
+
+      // 1b. Legitimate SendGrid ECDSA signature succeeds and processes ALL 3 events in batch
+      const signer = createSign("sha256");
+      signer.update(`${tsSec}${sgBatchBody}`, "utf8");
+      signer.end();
+      const ecdsaSig = signer.sign(privateKey, "base64");
+      const validSgRes = await fetch(`${srv.url}/api/webhooks/email/sendgrid`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-twilio-email-event-webhook-timestamp": String(tsSec),
+          "x-twilio-email-event-webhook-signature": ecdsaSig,
+        },
+        body: sgBatchBody,
+      });
+      expect(validSgRes.status).toBe(200);
+      const validSgJson = (await validSgRes.json()) as { processed: number; events: string[] };
+      expect(validSgJson.processed).toBe(3);
+      expect(validSgJson.events).toEqual(["delivered", "unsubscribe", "dropped"]);
+      const unsubHash = keyedContactHash("email", "sg-unsub@example.com", { PLATFORM_HASH_KEY: hashKey })!;
+      const dropHash = keyedContactHash("email", "sg-drop@example.com", { PLATFORM_HASH_KEY: hashKey })!;
+      expect(await store.isContactSuppressed(unsubHash)).not.toBeNull();
+      expect(await store.isContactSuppressed(dropHash)).not.toBeNull();
+      expect((await store.getOutreachMessage(outreach.id))?.status).toBe("bounced");
+
+      // 1c. Svix whsec_ MUST reject raw HMAC fallback and stale replay timestamps
+      const resendBody = JSON.stringify({ type: "email.delivered", data: { to: ["r@example.com"] } });
+      const rawFallbackSig = createHmac("sha256", svixSecret).update(resendBody, "utf8").digest("hex");
+      const svixFallbackRes = await fetch(`${srv.url}/api/webhooks/email/resend`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-webhook-signature": rawFallbackSig,
+        },
+        body: resendBody,
+      });
+      expect(svixFallbackRes.status).toBe(401);
+
+      const staleTs = tsSec - 600;
+      const staleSig = createHmac("sha256", Buffer.from(svixRaw, "base64"))
+        .update(`msg_stale.${staleTs}.${resendBody}`, "utf8")
+        .digest("base64");
+      const staleSvixRes = await fetch(`${srv.url}/api/webhooks/email/resend`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "svix-id": "msg_stale",
+          "svix-timestamp": String(staleTs),
+          "svix-signature": `v1,${staleSig}`,
+        },
+        body: resendBody,
+      });
+      expect(staleSvixRes.status).toBe(401);
+
+      // 1d. Postmark provider uses POSTMARK_WEBHOOK_SECRET and parses RecordType/Recipient/MessageID
+      const pmBody = JSON.stringify({
+        RecordType: "SpamComplaint",
+        Recipient: "pm-spam@example.com",
+        MessageID: "pm_msg_1",
+      });
+      const pmSig = createHmac("sha256", postmarkSecret).update(pmBody, "utf8").digest("hex");
+      const pmRes = await fetch(`${srv.url}/api/webhooks/email/postmark`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-postmark-signature": pmSig,
+        },
+        body: pmBody,
+      });
+      expect(pmRes.status).toBe(200);
+      const pmHash = keyedContactHash("email", "pm-spam@example.com", { PLATFORM_HASH_KEY: hashKey })!;
+      expect(await store.isContactSuppressed(pmHash)).not.toBeNull();
+
+      // 1e. Prototype pollution keys stripped & Dub webhook replay deduped (does not double-count QR scans)
+      const dubPayload = JSON.stringify({
+        id: "evt_dub_dedupe_1",
+        __proto__: { pollutedByWebhook: true },
+        data: { campaignId: camp.id, qrBatchCode: qrBatch.batchCode, city: "nyc", click: { id: "clk_1" } },
+      });
+      const dubSig = createHmac("sha256", dubSecret).update(dubPayload, "utf8").digest("hex");
+      const dub1 = await fetch(`${srv.url}/api/webhooks/dub`, {
+        method: "POST",
+        headers: { "content-type": "application/json", "dub-signature": dubSig },
+        body: dubPayload,
+      });
+      expect(dub1.status).toBe(200);
+      expect(({} as Record<string, unknown>).pollutedByWebhook).toBeUndefined();
+      expect((await store.getQrBatchByCode(qrBatch.batchCode))?.scans).toBe(1);
+
+      const dub2 = await fetch(`${srv.url}/api/webhooks/dub`, {
+        method: "POST",
+        headers: { "content-type": "application/json", "dub-signature": dubSig },
+        body: dubPayload,
+      });
+      expect(dub2.status).toBe(200);
+      expect(await dub2.json()).toMatchObject({ ok: true, replayed: true });
+      expect((await store.getQrBatchByCode(qrBatch.batchCode))?.scans).toBe(1);
+
+      // 1f. Stream-bounded readBoundedText rejects oversized chunked stream without Content-Length
+      const largeStream = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new Uint8Array(40_000).fill(65));
+          controller.enqueue(new Uint8Array(40_000).fill(66));
+          controller.close();
+        },
+      });
+      const streamTooBig = await fetch(`${srv.url}/api/webhooks/dub`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: largeStream,
+        // @ts-expect-error Node fetch requires duplex for ReadableStream request body
+        duplex: "half",
+      });
+      expect(streamTooBig.status).toBe(413);
+    } finally {
+      await srv.stop();
+    }
+  });
+
+  test("Pass7 #2/#4/#15/#22/#33/#34: Social STOP dual-hash, deployed DTMF PIN voice+redaction, Stripe incremental reversal, simulate/launch guard, PII redaction & startup banner", async () => {
+    const clock = new SimClock(Date.parse("2026-12-03T15:00:00.000Z"));
+    const store = new MemoryMarketingStore({ clock });
+    const camp = await store.createCampaign({
+      slug: "pass7-deployed-sec",
+      name: "Pass7 Deployed Sec",
+      city: "nyc",
+      appId: "ntwrk",
+      billingArmed: true,
+      riskDial: "balanced",
+      monthlyBudgetCents: 100_000,
+      dailyCapCents: 20_000,
+      maxTaskCents: 10_000,
+    });
+    const deal = await store.createBdDeal({
+      campaignId: camp.id,
+      city: "nyc",
+      venueName: "Mercer Espresso",
+      vertical: "ntwrk",
+      businessPhone: "+12125550199",
+      contactEmail: "owner@mercer.example",
+      offeredCents: 15_000,
+    });
+
+    const hashKey = "pass7-deployed-hash-key-32bytes!";
+    const stripeSecret = "pass7-stripe-secret-32bytes";
+    const whSecret = "pass7-wh-secret-32bytes";
+    const capturedVoiceBodies: string[] = [];
+
+    const mockAdapters = createPaidAdapterRegistry({
+      store,
+      clock,
+      env: {
+        PLATFORM_ENV: "production",
+        PLATFORM_HASH_KEY: hashKey,
+        MARKETING_LIVE_BILLING: "1",
+        TWILIO_ACCOUNT_SID: "AC_TEST_123",
+        TWILIO_AUTH_TOKEN: "twilio_auth_token_123",
+        TWILIO_FROM_NUMBER: "+14155550100",
+      },
+      fetchFn: (_input, init) => {
+        const bodyStr = typeof init?.body === "string" ? init.body : "";
+        const params = new URLSearchParams(bodyStr);
+        const twiml = params.get("Twiml") ?? "";
+        capturedVoiceBodies.push(twiml);
+        return Promise.resolve(
+          new Response(JSON.stringify({ sid: "CA_VOICE_001", status: "queued", twiml }), {
+            status: 201,
+            headers: { "content-type": "application/json" },
+          }),
+        );
+      },
+    });
+
+    const srv = await createMarketingServer({
+      store,
+      clock,
+      port: 0,
+      hostname: "127.0.0.1",
+      token: "pass7-deployed-token-32-chars!!",
+      paidAdapters: mockAdapters,
+      env: {
+        PLATFORM_ENV: "production",
+        PLATFORM_HASH_KEY: hashKey,
+        MARKETING_LIVE_BILLING: "1",
+        STRIPE_WEBHOOK_SECRET: stripeSecret,
+        LUMA_WEBHOOK_SECRET: whSecret,
+        MARKETING_WEBHOOK_SECRET: whSecret,
+        MARKETING_GMAIL_ACCOUNT: "ops@gmail.com",
+      },
+    });
+    const auth = {
+      authorization: `Bearer ${srv.token}`,
+      "content-type": "application/json",
+    };
+
+    try {
+      // #15: Startup banner never logs raw bearer token in deployed env
+      const prodBanner = formatMarketingStartupBanner(srv.url, srv.token, "postgres", {
+        PLATFORM_ENV: "production",
+      });
+      expect(prodBanner).not.toContain(srv.token);
+      expect(prodBanner).not.toContain("#token=");
+      const devBanner = formatMarketingStartupBanner(srv.url, srv.token, "in-memory", {
+        MARKETING_ENV: "dev",
+        NODE_ENV: "test",
+      });
+      expect(devBanner).toContain(`#token=${srv.token}`);
+
+      // #33: POST /api/simulate/launch blocked in deployed env
+      const simLaunchRes = await fetch(`${srv.url}/api/simulate/launch`, {
+        method: "POST",
+        headers: auth,
+        body: JSON.stringify({ days: 5, quick: true }),
+      });
+      expect(simLaunchRes.status).toBe(403);
+      expect(await simLaunchRes.json()).toMatchObject({ code: "SIM_DISABLED_IN_DEPLOYED_ENV" });
+
+      // #11: POST /api/outreach gmail_review blocked in deployed env
+      const human = await store.upsertHuman({
+        handleOrEmailHmac: "local-only-h1",
+        displayLabel: "Test",
+        channel: "gmail_local",
+        role: "venue",
+        city: "nyc",
+        contactEmail: "test@example.com",
+      });
+      const gmailRevRes = await fetch(`${srv.url}/api/outreach`, {
+        method: "POST",
+        headers: auth,
+        body: JSON.stringify({
+          campaignId: camp.id,
+          agentId: "agent-operator",
+          humanId: human.id,
+          channel: "gmail_local",
+          tier: 1,
+          subject: "Hi",
+          bodyText: "Body",
+          delivery: "gmail_review",
+        }),
+      });
+      expect(gmailRevRes.status).toBe(403);
+      expect(await gmailRevRes.json()).toMatchObject({ code: "LOCAL_ONLY" });
+
+      // #4: Deployed DTMF PIN speaks real 6-digit PIN to Twilio, strips pinHash/plaintextPinForVoice, redacts TwiML/PIN
+      const cbIssueRes = await fetch(`${srv.url}/api/bd/${deal.id}/callback`, {
+        method: "POST",
+        headers: auth,
+        body: JSON.stringify({ businessPhone: "+12125550199" }),
+      });
+      expect(cbIssueRes.status).toBe(200);
+      const cbIssueText = await cbIssueRes.text();
+      const cbIssueJson = JSON.parse(cbIssueText) as {
+        pinRedacted: boolean;
+        expectedPin?: string;
+        plaintextPinForVoice?: string;
+        challenge: Record<string, unknown>;
+        voiceCall?: Record<string, unknown>;
+      };
+      expect(cbIssueJson.pinRedacted).toBe(true);
+      expect(cbIssueJson.expectedPin).toBeUndefined();
+      expect(cbIssueJson.plaintextPinForVoice).toBeUndefined();
+      expect(cbIssueJson.challenge.pinHash).toBeUndefined();
+      expect(capturedVoiceBodies.length).toBe(1);
+      expect(capturedVoiceBodies[0]).not.toContain("on file");
+      const pinMatch = /\b(\d{6})\b/.exec(capturedVoiceBodies[0] ?? "");
+      expect(pinMatch?.[1]).toMatch(/^\d{6}$/);
+      const realPin = pinMatch?.[1] ?? "";
+      expect(cbIssueText).not.toContain(realPin);
+      expect(cbIssueText.toLowerCase()).not.toContain("<twiml");
+
+      // Verify the captured 6-digit PIN actually verifies via HMAC secret
+      const cbVerifyRes = await fetch(`${srv.url}/api/bd/${deal.id}/callback`, {
+        method: "POST",
+        headers: auth,
+        body: JSON.stringify({ pin: realPin }),
+      });
+      expect(cbVerifyRes.status).toBe(200);
+      expect(await cbVerifyRes.json()).toMatchObject({ verified: true });
+
+      // #2: Social STOP webhook strips leading @ and suppresses BOTH bare and platform-qualified handle hashes
+      const socialBody = JSON.stringify({ from_handle: "@optout_user", text: "STOP" });
+      const socialSig = createHmac("sha256", whSecret).update(socialBody, "utf8").digest("hex");
+      const socialRes = await fetch(`${srv.url}/api/webhooks/social/x`, {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-webhook-signature": socialSig },
+        body: socialBody,
+      });
+      expect(socialRes.status).toBe(200);
+      const bareHash = keyedContactHash("handle", "optout_user", { PLATFORM_HASH_KEY: hashKey })!;
+      const qualHash = keyedContactHash("handle", "x:optout_user", { PLATFORM_HASH_KEY: hashKey })!;
+      expect(await store.isContactSuppressed(bareHash)).not.toBeNull();
+      expect(await store.isContactSuppressed(qualHash)).not.toBeNull();
+
+      // #22: Stripe transfer.reversed rejects missing transferId and computes incremental delta (no double-refund)
+      const tsSec = Math.floor(clock.now() / 1000);
+      const missingIdBody = JSON.stringify({
+        type: "transfer.reversed",
+        data: { object: { amount: 5000, amount_reversed: 2000, metadata: { campaignId: camp.id } } },
+      });
+      const missingIdRes = await fetch(`${srv.url}/api/webhooks/stripe`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "stripe-signature": signStripe(missingIdBody, stripeSecret, tsSec),
+        },
+        body: missingIdBody,
+      });
+      expect(missingIdRes.status).toBe(400);
+
+      // Commit 5000 first so refunds reduce spentCents
+      await store.authorizeSpend({
+        campaignId: camp.id,
+        adapterId: "stripe",
+        tier: 3,
+        amountCents: 5000,
+        entryType: "commit",
+        idempotencyKey: "seed-stripe-payout-tr1",
+        externalRef: "tr_partial_1",
+      });
+      const rev1Body = JSON.stringify({
+        type: "transfer.reversed",
+        data: { object: { id: "tr_partial_1", amount: 5000, amount_reversed: 2000, metadata: { campaignId: camp.id } } },
+      });
+      expect(
+        (
+          await fetch(`${srv.url}/api/webhooks/stripe`, {
+            method: "POST",
+            headers: { "content-type": "application/json", "stripe-signature": signStripe(rev1Body, stripeSecret, tsSec) },
+            body: rev1Body,
+          })
+        ).status,
+      ).toBe(200);
+
+      const rev2Body = JSON.stringify({
+        type: "transfer.reversed",
+        data: { object: { id: "tr_partial_1", amount: 5000, amount_reversed: 5000, metadata: { campaignId: camp.id } } },
+      });
+      expect(
+        (
+          await fetch(`${srv.url}/api/webhooks/stripe`, {
+            method: "POST",
+            headers: { "content-type": "application/json", "stripe-signature": signStripe(rev2Body, stripeSecret, tsSec) },
+            body: rev2Body,
+          })
+        ).status,
+      ).toBe(200);
+      // Replay of rev2 should refund 0
+      expect(
+        (
+          await fetch(`${srv.url}/api/webhooks/stripe`, {
+            method: "POST",
+            headers: { "content-type": "application/json", "stripe-signature": signStripe(rev2Body, stripeSecret, tsSec) },
+            body: rev2Body,
+          })
+        ).status,
+      ).toBe(200);
+      const stripeRefunds = (await store.listBudgetEntries({ campaignId: camp.id, entryType: "refund" }))
+        .filter((e) => e.adapterId === "stripe" && e.externalRef === "tr_partial_1");
+      expect(stripeRefunds.map((e) => e.amountCents)).toEqual([2000, 3000]);
+
+      // #34: Luma webhook hashes raw user_email PII in guestId
+      const lumaBody = JSON.stringify({
+        data: { event_api_id: "evt_luma_pii", user_email: "raw-pii@example.com", campaignId: camp.id },
+      });
+      const lumaSig = createHmac("sha256", whSecret).update(lumaBody, "utf8").digest("hex");
+      const lumaRes = await fetch(`${srv.url}/api/webhooks/luma`, {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-luma-signature": lumaSig },
+        body: lumaBody,
+      });
+      expect(lumaRes.status).toBe(200);
+      const lumaJson = (await lumaRes.json()) as { guestId: string };
+      expect(lumaJson.guestId).not.toContain("raw-pii@example.com");
+      expect(lumaJson.guestId).toMatch(/^guest:[0-9a-f]+$/);
+    } finally {
+      await srv.stop();
+    }
+  });
+
+  test("Pass7 #10/#16/#31/#32/#27/#39: VIP draft+LeakGuard+follow-up, antifraud smsPumpingRiskScore block, BD offer cap+kit/send wiring, video PATCH+publish platforms, and GameSession chaos/timer queue", async () => {
+    const clock = new SimClock(Date.parse("2026-12-03T15:00:00.000Z"));
+    const store = new MemoryMarketingStore({ clock });
+    const camp = await store.createCampaign({
+      slug: "pass7-routes-camp",
+      name: "Pass7 Routes Campaign",
+      city: "nyc",
+      appId: "ntwrk",
+      billingArmed: true,
+      riskDial: "balanced",
+      monthlyBudgetCents: 100_000,
+      dailyCapCents: 20_000,
+      maxTaskCents: 10_000,
+    });
+    const deal = await store.createBdDeal({
+      campaignId: camp.id,
+      city: "nyc",
+      venueName: "Bleecker Coffee",
+      vertical: "ntwrk",
+      contactEmail: "owner@bleecker.example",
+      businessPhone: "+12125550144",
+      offeredCents: 15_000,
+    });
+    const vip = await store.createVipProspect({
+      campaignId: camp.id,
+      city: "nyc",
+      name: "Jordan Founder",
+      archetype: "founder",
+      publicSource: "manual",
+      contactEmail: "jordan@founder.example",
+      inviteDraft: "Saw your recent NYC AI salon recap — would love to invite you to an intimate 6-person founders table in SoHo next Thursday.",
+      status: "invited",
+    });
+
+    const liveEmailCalls: string[] = [];
+    const customPaidAdapters = createPaidAdapterRegistry({
+      store,
+      clock,
+      env: {
+        MARKETING_ENV: "dev",
+        NODE_ENV: "test",
+        MARKETING_LIVE_BILLING: "1",
+        MARKETING_LIVE_SEND: "1",
+        RESEND_API_KEY: "re_test_key",
+        TWILIO_ACCOUNT_SID: "AC_TEST_AF",
+        TWILIO_AUTH_TOKEN: "twilio_token_af",
+      },
+      fetchFn: (input) => {
+        const u = requestUrlString(input);
+        if (u.includes("resend.com")) {
+          liveEmailCalls.push(u);
+          return Promise.resolve(
+            new Response(JSON.stringify({ id: `re_live_${liveEmailCalls.length}` }), {
+              status: 200,
+              headers: { "content-type": "application/json" },
+            }),
+          );
+        }
+        if (u.includes("lookups.twilio.com")) {
+          return Promise.resolve(
+            new Response(
+              JSON.stringify({
+                line_type_intelligence: { type: "mobile", carrier_name: "AT&T" },
+                sms_pumping_risk: { sms_pumping_risk_score: 88 },
+              }),
+              { status: 200, headers: { "content-type": "application/json" } },
+            ),
+          );
+        }
+        return Promise.resolve(new Response(JSON.stringify({ id: "mock_id" }), { status: 200 }));
+      },
+    });
+
+    const srv = await createMarketingServer({
+      store,
+      clock,
+      port: 0,
+      hostname: "127.0.0.1",
+      token: "pass7-routes-token-32-chars-min!",
+      paidAdapters: customPaidAdapters,
+      env: {
+        MARKETING_ENV: "dev",
+        NODE_ENV: "test",
+        MARKETING_LIVE_BILLING: "1",
+        MARKETING_LIVE_SEND: "1",
+        PLATFORM_HASH_KEY: "pass7-routes-hash-key-32bytes!!!",
+        TWILIO_ACCOUNT_SID: "AC_TEST_AF",
+        TWILIO_AUTH_TOKEN: "twilio_token_af",
+        RESEND_API_KEY: "re_test_key",
+      },
+    });
+    const auth = { authorization: `Bearer ${srv.token}`, "content-type": "application/json" };
+
+    try {
+      // #10a: VIP send with mode:"draft" MUST NOT call live email adapter
+      const vipDraftRes = await fetch(`${srv.url}/api/vips/${vip.id}/send`, {
+        method: "POST",
+        headers: auth,
+        body: JSON.stringify({
+          transport: "smtp",
+          mode: "draft",
+          subject: "Quick NYC founders intro",
+          body: "Loved your talk on distributed systems in NYC — happy to intro you to a hardware founder in SoHo for a quick coffee.",
+        }),
+      });
+      expect(vipDraftRes.status).toBe(200);
+      expect(liveEmailCalls.length).toBe(0);
+
+      // #10a: VIP send runs LeakGuard and blocks leaked secret/credential strings
+      const vipLeakRes = await fetch(`${srv.url}/api/vips/${vip.id}/send`, {
+        method: "POST",
+        headers: auth,
+        body: JSON.stringify({
+          transport: "smtp",
+          mode: "draft",
+          subject: "Intro",
+          body: "Here is our internal key sk-proj-1234567890abcdefghijklmnop for testing.",
+        }),
+      });
+      expect(vipLeakRes.status).toBe(403);
+      expect(await vipLeakRes.json()).toMatchObject({ blocked: true });
+
+      // #10b: VIP Day-14 follow-up with send:true, forceDryRun:false wires paidAdapters (no no_email_transport_configured)
+      clock.advance(15 * 86_400_000);
+      const vipFuRes = await fetch(`${srv.url}/api/vips/${vip.id}/follow-up`, {
+        method: "POST",
+        headers: auth,
+        body: JSON.stringify({ send: true, forceDryRun: false, mode: "send" }),
+      });
+      const vipFuJson = (await vipFuRes.json()) as { ok: boolean; dispatch?: { reason?: string } };
+      expect(vipFuJson.dispatch?.reason).not.toBe("no_email_transport_configured");
+
+      // #16: POST /api/antifraud blocks mobile phone when Twilio sms_pumping_risk_score >= 75 (phoneLookup.blocked === true)
+      const afRes = await fetch(`${srv.url}/api/antifraud`, {
+        method: "POST",
+        headers: auth,
+        body: JSON.stringify({
+          campaignId: camp.id,
+          personKey: "af-high-pumping-risk",
+          phoneE164: "+12125550777",
+          phoneLineType: "postpaid",
+          vestingTier: 2,
+          amountCents: 200,
+        }),
+      });
+      expect(afRes.status).toBe(403);
+      expect(await afRes.json()).toMatchObject({
+        claim: { status: "rejected" },
+        phoneLookup: { blocked: true, smsPumpingRiskScore: 88 },
+      });
+
+      // #31a: PATCH /api/bd/:id enforces maxVenueOfferCents ($250 / 25,000 cents)
+      const bdCapRes = await fetch(`${srv.url}/api/bd/${deal.id}`, {
+        method: "PATCH",
+        headers: auth,
+        body: JSON.stringify({ offeredCents: 100_000 }),
+      });
+      expect(bdCapRes.status).toBe(403);
+      expect(await bdCapRes.json()).toMatchObject({ code: "BD_OFFER_CAP_EXCEEDED" });
+
+      // #31b: POST /api/bd/:id/send wires paidAdapters in non-local mode (no no_email_transport_configured)
+      const bdSendRes = await fetch(`${srv.url}/api/bd/${deal.id}/send`, {
+        method: "POST",
+        headers: auth,
+        body: JSON.stringify({ forceDryRun: false, mode: "send" }),
+      });
+      const bdSendJson = (await bdSendRes.json()) as { ok: boolean; reason?: string };
+      expect(bdSendJson.reason).not.toBe("no_email_transport_configured");
+
+      // #31c & #32a: Video PATCH enforces ftcDisclosed & re-lints; publish maps instagram_reels & rejects youtube_shorts
+      const vidReelsRes = await fetch(`${srv.url}/api/videos`, {
+        method: "POST",
+        headers: auth,
+        body: JSON.stringify({
+          campaignId: camp.id,
+          title: "SoHo Coffee Tables",
+          platform: "instagram_reels",
+          hook: "Skip loud mixers in SoHo #Ad",
+          script: "Small 6-person adult coffee tables in NYC via ntwrk.party #Ad",
+          ftcDisclosed: true,
+          stage: "script",
+        }),
+      });
+      expect(vidReelsRes.status).toBe(201);
+      const { asset: reelsAsset } = (await vidReelsRes.json()) as { asset: { id: string } };
+      await fetch(`${srv.url}/api/videos/${reelsAsset.id}/stage`, {
+        method: "POST",
+        headers: auth,
+        body: JSON.stringify({ stage: "voice_render", personaId: "operator" }),
+      });
+      await fetch(`${srv.url}/api/videos/${reelsAsset.id}/stage`, {
+        method: "POST",
+        headers: auth,
+        body: JSON.stringify({ stage: "qa", personaId: "operator" }),
+      });
+      const reelsPubRes = await fetch(`${srv.url}/api/videos/${reelsAsset.id}/stage`, {
+        method: "POST",
+        headers: auth,
+        body: JSON.stringify({ stage: "published", personaId: "operator", qaApproved: true }),
+      });
+      expect(reelsPubRes.status).toBe(200);
+      expect(await reelsPubRes.json()).toMatchObject({
+        asset: { stage: "published" },
+        publishReceipt: { platform: "instagram" },
+      });
+
+      // PATCH published video cannot clear ftcDisclosed
+      const clearFtcRes = await fetch(`${srv.url}/api/videos/${reelsAsset.id}`, {
+        method: "PATCH",
+        headers: auth,
+        body: JSON.stringify({ ftcDisclosed: false }),
+      });
+      expect(clearFtcRes.status).toBe(403);
+      expect(await clearFtcRes.json()).toMatchObject({ code: "FTC_DISCLOSURE_REQUIRED" });
+
+      // PATCH published video re-lints script edits
+      const badScriptRes = await fetch(`${srv.url}/api/videos/${reelsAsset.id}`, {
+        method: "PATCH",
+        headers: auth,
+        body: JSON.stringify({ script: "DM me your secret password sk-proj-1234567890abcdefghijklmnop" }),
+      });
+      expect(badScriptRes.status).toBe(400);
+      expect(await badScriptRes.json()).toMatchObject({ code: "VIDEO_LINT_FAILED" });
+
+      // youtube_shorts rejected with 400 on publish instead of silently routing to tiktok
+      const vidYtRes = await fetch(`${srv.url}/api/videos`, {
+        method: "POST",
+        headers: auth,
+        body: JSON.stringify({
+          campaignId: camp.id,
+          title: "NYC Coffee Shorts",
+          platform: "youtube_shorts",
+          hook: "Small local coffee tables #Ad",
+          script: "Meet 5 real adults over coffee in SoHo via ntwrk.party #Ad",
+          ftcDisclosed: true,
+          stage: "script",
+        }),
+      });
+      const { asset: ytAsset } = (await vidYtRes.json()) as { asset: { id: string } };
+      await fetch(`${srv.url}/api/videos/${ytAsset.id}/stage`, {
+        method: "POST",
+        headers: auth,
+        body: JSON.stringify({ stage: "voice_render", personaId: "operator" }),
+      });
+      await fetch(`${srv.url}/api/videos/${ytAsset.id}/stage`, {
+        method: "POST",
+        headers: auth,
+        body: JSON.stringify({ stage: "qa", personaId: "operator" }),
+      });
+      const ytPubRes = await fetch(`${srv.url}/api/videos/${ytAsset.id}/stage`, {
+        method: "POST",
+        headers: auth,
+        body: JSON.stringify({ stage: "published", personaId: "operator", qaApproved: true }),
+      });
+      expect(ytPubRes.status).toBe(400);
+      expect(await ytPubRes.json()).toMatchObject({ code: "UNSUPPORTED_PUBLISH_PLATFORM" });
+    } finally {
+      await srv.stop();
+    }
+
+    // #27 & #39: MarketingGameSession chaos controls (latency, service:"all" -> "*", services[] fan-out) + serialized timer/reset queue
+    const session = new MarketingGameSession({ clock, seed: 19, env: { MARKETING_ENV: "dev", NODE_ENV: "test" } });
+    try {
+      const r1 = await session.dispatchCommand({
+        type: "trigger_chaos",
+        id: "meta_ads_latency",
+        service: "meta_ads",
+        probability: 0.8,
+        faultKind: "latency",
+      });
+      expect(r1.ok).toBe(true);
+      const r2 = await session.dispatchCommand({
+        type: "trigger_chaos",
+        id: "core_backlog",
+        service: "all",
+        probability: 0.8,
+        faultKind: "latency",
+        medianMs: 15,
+      });
+      expect(r2.ok).toBe(true);
+      const r3 = await session.dispatchCommand({
+        type: "trigger_chaos",
+        id: "rate_limit_spike",
+        services: ["x", "instagram", "tiktok"],
+        probability: 0.7,
+        faultKind: "rate_limit_spike",
+      });
+      expect(r3.ok).toBe(true);
+
+      const activeChaos = r3.state.snapshot.activeChaos;
+      expect(activeChaos.find((c) => c.id === "meta_ads_latency")).toMatchObject({
+        service: "meta_ads",
+        fault: { kind: "latency" },
+      });
+      expect(activeChaos.find((c) => c.id === "core_backlog")).toMatchObject({
+        service: "*",
+        fault: { kind: "latency", medianMs: 15 },
+      });
+      expect(activeChaos.map((c) => c.id)).toEqual(
+        expect.arrayContaining(["rate_limit_spike-x", "rate_limit_spike-instagram", "rate_limit_spike-tiktok"]),
+      );
+      await session.dispatchCommand({ type: "clear_chaos" });
+
+      // Serialized play + concurrent step + reset_scenario must not race or throw
+      await session.dispatchCommand({ type: "play" });
+      const [stepOut, resetOut] = await Promise.all([
+        session.dispatchCommand({ type: "step", step: "+15m" }),
+        session.dispatchCommand({ type: "reset_scenario", scenarioId: "city_launch" }),
+      ]);
+      expect(stepOut.ok).toBe(true);
+      expect(resetOut.ok).toBe(true);
+      expect(resetOut.state.snapshot.paused).toBe(true);
+    } finally {
+      await session.stop();
     }
   });
 });

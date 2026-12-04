@@ -746,8 +746,15 @@ export class Accounts {
     if (!sql) return false;
     try {
       const [staffHold] = await sql<{ hit: number }[]>`
-        select 1 as hit from platform.staff_safety_holds
-        where person_id = ${personId}::uuid
+        select 1 as hit from platform.staff_safety_holds h
+        where h.person_id = ${personId}::uuid
+          and (
+            h.app_id is not null
+            or exists (
+              select 1 from platform.apps a
+              where not (a.id = any(h.released_apps))
+            )
+          )
         limit 1`;
       if (staffHold) return true;
     } catch (e) {

@@ -1,5 +1,10 @@
 import { RealClock } from "../../../packages/core/src/clock.ts";
 import { LeakGuard } from "../../../packages/core/src/guard.ts";
+import {
+  spendAuthFromCampaign,
+  type AdapterExecuteContext,
+  type PaidAdapterRegistry,
+} from "./adapters/paid.ts";
 import { requireCityPack } from "./city-registry.ts";
 import { marketingLeakAllowlist } from "./constants.ts";
 import type { DesireLaneId } from "./desire-lanes.ts";
@@ -1218,13 +1223,22 @@ export interface DispatchVipInviteInput {
       error?: string;
     }>;
   };
-  readonly paidAdapters?: {
-    execute(
-      tool: "email",
-      payload: Record<string, unknown>,
-      opts?: { dryRun?: boolean },
-    ): Promise<{ ok: boolean; mode?: string; data?: Record<string, unknown>; reason?: string; error?: string }>;
-  };
+  readonly paidAdapters?:
+    | PaidAdapterRegistry
+    | {
+        execute(
+          tool: "email",
+          payload: Record<string, unknown>,
+          opts?: Record<string, unknown>,
+        ): Promise<{
+          ok: boolean;
+          mode?: string;
+          data?: Record<string, unknown>;
+          externalRef?: string | null;
+          reason?: string;
+          error?: string;
+        }>;
+      };
   readonly dryRun?: boolean;
 }
 
@@ -1349,8 +1363,49 @@ export async function dispatchVipInvite(
     dispatchMode = res.mode ?? mode;
     externalRef = res.externalRef ?? res.messageId ?? res.draftId ?? res.externalId ?? null;
     dispatchError = res.reason ?? res.error;
+  } else if (mode === "draft") {
+    dispatchOk = true;
+    dispatchMode = "draft";
+    externalRef = `vip:draft:${outreach.id}`;
   } else if (input.paidAdapters) {
-    const res = await input.paidAdapters.execute(
+    const campaign = await input.store.getCampaign(input.prospect.campaignId);
+    const paidCtx: AdapterExecuteContext & { dryRun: boolean } = {
+      campaignId: input.prospect.campaignId,
+      idempotencyKey: `vip:${input.prospect.id}:${outreach.id}`,
+      spend: campaign
+        ? spendAuthFromCampaign(campaign, 0)
+        : {
+            tier: 3,
+            amountCents: 0,
+            perTaskCapCents: 25_000,
+            dailySpentCents: 0,
+            dailyCapCents: 25_000,
+            monthlySpentCents: 0,
+            monthlyCapCents: 500_000,
+            billingArmed: false,
+            lockdown: false,
+            useSlopCash: false,
+            slopCashEnabled: false,
+          },
+      forceDryRun: dryRunActive,
+      dryRun: dryRunActive,
+    };
+    const res = await (
+      input.paidAdapters as {
+        execute(
+          tool: "email",
+          payload: Record<string, unknown>,
+          ctx: AdapterExecuteContext & { dryRun: boolean },
+        ): Promise<{
+          ok: boolean;
+          mode?: string;
+          data?: Record<string, unknown> | null;
+          externalRef?: string | null;
+          reason?: string;
+          error?: string;
+        }>;
+      }
+    ).execute(
       "email",
       {
         to: email,
@@ -1362,11 +1417,11 @@ export async function dispatchVipInvite(
         city: input.prospect.city,
         humanId: human.id,
       },
-      { dryRun: dryRunActive },
+      paidCtx,
     );
     dispatchOk = res.ok;
     dispatchMode = res.mode ?? mode;
-    const maybeRef = res.data?.id ?? res.data?.messageId ?? res.data?.draftId;
+    const maybeRef = res.externalRef ?? res.data?.id ?? res.data?.messageId ?? res.data?.draftId;
     externalRef = typeof maybeRef === "string" ? maybeRef : null;
     dispatchError = res.reason ?? res.error;
   } else {

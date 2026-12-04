@@ -337,4 +337,66 @@ describe.skipIf(!pgAvailable)("peon postings: text intake, restart, staff API (N
       expect(await postings(id)).toHaveLength(1);
     } finally { await s.close(); }
   }, T);
+
+  test("staff gig routes go through applyGigPosting, enforce adults-only, update gig seat, and reject reopening closed gigs", async () => {
+    const clock = new SimClock(START);
+    const s = service(clock);
+    await s.start();
+    try {
+      await text(s, clock, ROWAN, "peon");
+      await text(s, clock, ROWAN, "Rowan, 34");
+      const rowan = (await memberId(ROWAN))!;
+      await text(s, clock, KAI, "peon");
+      await text(s, clock, KAI, "Kai, 16");
+      const kai = (await memberId(KAI))!;
+
+      const call = async (method: string, path: string, b?: unknown) => {
+        const res = await s.fetch(new Request(`http://127.0.0.1/apps/peon${path}`, {
+          method,
+          headers: { authorization: "Bearer adm-tok", ...(b ? { "content-type": "application/json" } : {}) },
+          ...(b ? { body: JSON.stringify(b) } : {}),
+        }));
+        return { status: res.status, body: await res.json() as any };
+      };
+
+      const minorGig = await call("POST", "/gigs", {
+        ownerId: kai,
+        title: "Event photography",
+        category: "photography",
+        rateUnit: "fixed",
+        rateMinCents: 25000,
+        rateMaxCents: 35000,
+        mode: "onsite",
+        area: "queens",
+      });
+      expect(minorGig).toMatchObject({ status: 409, body: { ok: false, reason: "adults_only" } });
+
+      const created = await call("POST", "/gigs", {
+        ownerId: rowan,
+        title: "Landing page audit",
+        category: "dev_design",
+        rateUnit: "fixed",
+        rateMinCents: 50000,
+        rateMaxCents: 75000,
+        mode: "remote",
+        skills: ["typescript", "ux"],
+      });
+      expect(created).toMatchObject({ status: 200, body: { ok: true, gig: { ownerId: rowan, status: "active" } } });
+      const gigId = created.body.gig.id as string;
+      const gigSeat = `gig:${gigId}`;
+
+      let snap = await loadSnapshot(sql, clock.now(), { app: "peon", city: "nyc" });
+      expect(snap.members.some(m => m.id === gigSeat)).toBe(true);
+      expect(snap.facets.find(f => f.id === `${gigSeat}:openings`)?.tags).toEqual(["peon:openings:1"]);
+
+      const closed = await call("POST", `/gigs/${encodeURIComponent(gigId)}/close`, { reason: "filled" });
+      expect(closed).toMatchObject({ status: 200, body: { ok: true, gig: { id: gigId, status: "closed", closedReason: "filled" } } });
+
+      snap = await loadSnapshot(sql, clock.now(), { app: "peon", city: "nyc" });
+      expect(snap.facets.find(f => f.id === `${gigSeat}:openings`)?.tags).toEqual(["peon:openings:0"]);
+
+      const reopen = await call("POST", "/gigs", { id: gigId, ownerId: rowan, title: "Landing page audit" });
+      expect(reopen).toMatchObject({ status: 409, body: { ok: false, reason: "gig_closed" } });
+    } finally { await s.close(); }
+  }, T);
 });

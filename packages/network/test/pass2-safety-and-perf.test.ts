@@ -27,6 +27,9 @@ import {
 import { understandPrompt } from "../src/extract.ts";
 import { createRelayClefCache, relayClassifierFromEnv } from "../service/relay-endpoint.ts";
 import { resolveMarketingAttributionUrl } from "../service/service.ts";
+import { hireSeatCurrent, readHireEvidence } from "../src/peon-hire-dispatch.ts";
+import { seatIdOf } from "../src/jobs.ts";
+import { isDevLoopbackAllowed } from "../../core/src/dev-loopback.ts";
 import { llmUsageForDay } from "../service/review-judge.ts";
 import { dayOf } from "../service/cost.ts";
 import { Mini, START } from "./mini.ts";
@@ -755,7 +758,7 @@ describe("Pass 2 safety, routing, and performance regressions", () => {
     expect(orderSent.map(s => s.kind)).toEqual(["no_show_ping", "waiting_notice"]);
   });
 
-  test("resolveMarketingAttributionUrl enforces HTTPS without userinfo and restricts loopback to dev", () => {
+  test("resolveMarketingAttributionUrl enforces HTTPS without userinfo and rejects private/loopback/NAT64 SSRF targets", () => {
     expect(resolveMarketingAttributionUrl("https://hooks.example.com/attribution", { PLATFORM_ENV: "production", NODE_ENV: "production" }))
       .toBe("https://hooks.example.com/attribution");
     expect(resolveMarketingAttributionUrl("http://hooks.example.com/attribution", { PLATFORM_ENV: "dev" }))
@@ -770,6 +773,92 @@ describe("Pass 2 safety, routing, and performance regressions", () => {
       .toBe("http://127.0.0.1:4100/attribution");
     expect(resolveMarketingAttributionUrl("http://user@127.0.0.1:4100/attribution", { PLATFORM_ENV: "dev", NODE_ENV: "development" }))
       .toBeUndefined();
+    for (const ssrf of [
+      "https://169.254.169.254/latest/meta-data",
+      "https://10.0.0.1/internal",
+      "https://172.16.0.1/internal",
+      "https://192.168.1.1/internal",
+      "https://100.64.0.1/internal",
+      "https://0.0.0.0/internal",
+      "https://127.0.0.2/hook",
+      "https://[::ffff:127.0.0.1]/hook",
+      "https://[fe80::1]/hook",
+      "https://[fc00::1]/hook",
+      "https://[64:ff9b::169.254.169.254]/hook",
+      "https://[64:ff9b:1::127.0.0.1]/hook",
+      "https://localhost./hook",
+      "https://metadata.google.internal/computeMetadata/v1/",
+    ]) {
+      expect(resolveMarketingAttributionUrl(ssrf, { PLATFORM_ENV: "production", NODE_ENV: "production" }), ssrf).toBeUndefined();
+    }
+    expect(isDevLoopbackAllowed({ PLATFORM_ENV: "dev", MARKETING_ENV: "production" })).toBe(false);
+    expect(isDevLoopbackAllowed({ PLATFORM_ENV: "dev", NETWORK_ENV: "staging" })).toBe(false);
+    expect(isDevLoopbackAllowed({ PLATFORM_ENV: "dev", NODE_ENV: "development" })).toBe(true);
+  });
+
+  test("teen backup pivot works during the wide T-90..T-75 pre-brief window", () => {
+    const vm = new VenueManager({ seedVenues: seedVenuesForCity("nyc") });
+    const allAges = vm.listVenues("nyc").filter(v => v.status === "active" && v.allAges === true && !v.isAlcoholCentric);
+    expect(allAges.length).toBeGreaterThanOrEqual(2);
+    const [primary, backup] = allAges;
+    const startMs = START + 2 * HOUR;
+    const sent: Array<{ to: string; text: string; kind: string }> = [];
+    const coord = new MeetupCoordinator({
+      venues: vm,
+      ratesPhotos: false,
+      party: (_m, id) => ({ id, firstName: id.toUpperCase(), age: 16, birthKey: 20100510, teenReady: true, optedOut: false, confirmed: true }),
+      blocked: () => false,
+      privateFacts: () => ({ forbidden: [], canaries: [] }),
+      send: (to, text, meta) => { sent.push({ to, text, kind: meta.kind }); return "sent"; },
+    });
+    coord.registerMeetup({
+      meetupId: "m-teen-wide-pivot",
+      app: "friends",
+      city: "nyc",
+      participants: ["t1", "t2"],
+      primaryVenueId: primary!.id,
+      backupVenueId: backup!.id,
+      startMs,
+    });
+    const res = coord.handleInbound("t1", "It's closed!", startMs - 85 * MINUTE);
+    expect(res.handled).toBe(true);
+    expect(res.pivotedToVenueId).toBe(backup!.id);
+    expect(sent.filter(s => s.kind === "backup_pivot").length).toBe(2);
+  });
+
+  test("readHireEvidence detects jobType, timezone, and business:* tag edits", () => {
+    const now = START;
+    const seatId = seatIdOf("post-1");
+    const baseRecords = {
+      intents: [
+        { id: "post-1", app: "peon" as const, memberId: "mgr1", objective: "Hire: Backend", category: "professional" as const, details: "business:job", horizonDays: 30, status: "active" as const, createdAt: now - HOUR },
+        { id: "search-1", app: "peon" as const, memberId: "cand1", objective: "Find Backend", category: "professional" as const, details: "business:search", horizonDays: 30, status: "active" as const, createdAt: now - HOUR },
+      ],
+      facets: [
+        { id: "f1", app: "peon" as const, memberId: "mgr1", kind: "fact" as const, value: "Acme", tags: ["business:company:acme", "business:verified"], scope: "matchable" as const, provenance: "said" as const, confidence: 1, status: "confirmed" as const },
+        { id: "f2", app: "peon" as const, memberId: "mgr1", kind: "goal" as const, value: "Backend", tags: ["business:posting:post-1", "business:family:backend", "business:pay:150-200", "business:mode:remote", "business:job_type:full_time", "business:tz:America/New_York", "business:openings:1"], scope: "matchable" as const, provenance: "said" as const, confidence: 1, status: "confirmed" as const },
+        { id: "f3", app: "peon" as const, memberId: "cand1", kind: "goal" as const, value: "Cand", tags: ["business:entity:candidate", "business:family:backend", "business:mode:remote", "business:job_type:full_time", "business:tz:America/New_York"], scope: "matchable" as const, provenance: "said" as const, confidence: 1, status: "confirmed" as const },
+      ],
+    };
+    const ev1 = readHireEvidence(baseRecords, { id: seatId, manager: "mgr1" }, "cand1", now, false);
+    expect(ev1.verified).toBe(true);
+    expect(ev1.search).toBeTruthy();
+    expect(ev1.posting).toBeTruthy();
+    const seat = { id: seatId, manager: "mgr1", evidence: { search: ev1.search, posting: ev1.posting } };
+    expect(hireSeatCurrent(seat, ev1)).toBe(true);
+
+    // Editing posting jobType or candidate timezone invalidates hireSeatCurrent.
+    const editedPosting = {
+      ...baseRecords,
+      facets: baseRecords.facets.map(f => f.id === "f2" ? { ...f, tags: f.tags.map(t => t === "business:job_type:full_time" ? "business:job_type:contract" : t) } : f),
+    };
+    expect(hireSeatCurrent(seat, readHireEvidence(editedPosting, { id: seatId, manager: "mgr1" }, "cand1", now, false))).toBe(false);
+
+    const editedCand = {
+      ...baseRecords,
+      facets: baseRecords.facets.map(f => f.id === "f3" ? { ...f, tags: f.tags.map(t => t === "business:tz:America/New_York" ? "business:tz:America/Los_Angeles" : t) } : f),
+    };
+    expect(hireSeatCurrent(seat, readHireEvidence(editedCand, { id: seatId, manager: "mgr1" }, "cand1", now, false))).toBe(false);
   });
 
   test("MeetupCoordinator.removeMember scrubs checkedInIds, pendingDigest, heldDigest and clears digests on close", () => {

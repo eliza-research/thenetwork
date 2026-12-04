@@ -98,6 +98,16 @@ function pkceMatches(verifier: string, challenge: string): boolean {
   return challenge === hex || challenge === b64url;
 }
 
+function parseSafeCallbackUrl(rawTarget: string, pathOverride?: string): URL | null {
+  try {
+    const parsed = pathOverride ? new URL(pathOverride, rawTarget) : new URL(rawTarget);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
 export async function handleCloudAuthRequest(
   ctx: ServiceContext,
   req: Request,
@@ -117,6 +127,13 @@ export async function handleCloudAuthRequest(
     const defaultPhone = url.searchParams.get("phone") ?? "+12125550170";
 
     if (url.searchParams.get("auto") === "1" && challenge && stateParam) {
+      const callback = parseSafeCallbackUrl(networkSite, "/api/auth/cloud/callback");
+      if (!callback) {
+        return {
+          service: "cloud_auth",
+          response: jsonResponse({ error: "invalid_redirect_uri" }, 400),
+        };
+      }
       ctx.state.seq += 1;
       const code = makeHexCode(ctx.state.seed, ctx.state.seq);
       st.codes.set(code, {
@@ -132,10 +149,9 @@ export async function handleCloudAuthRequest(
         expiresAtMs: nowMs + 300_000,
         consumed: false,
       });
-      const callback = new URL("/api/auth/cloud/callback", networkSite);
       callback.search = new URLSearchParams({ code, state: stateParam }).toString();
       return {
-        service: "ops",
+        service: "cloud_auth",
         response: new Response(null, { status: 303, headers: { location: callback.href, "cache-control": "no-store" } }),
         responseSummary: { redirect: callback.pathname, issuedCode: true },
       };
@@ -160,7 +176,7 @@ export async function handleCloudAuthRequest(
 </body>
 </html>`;
     return {
-      service: "ops",
+      service: "cloud_auth",
       response: new Response(html, { status: 200, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } }),
     };
   }
@@ -172,22 +188,35 @@ export async function handleCloudAuthRequest(
     const rawTarget = form.networkSite || form.redirect_uri || "http://127.0.0.1:5103";
     const phone = form.phone || "+12125550170";
     const decision = (form.decision || "approve").toLowerCase();
-    const buildCallback = (): URL => {
-      if (form.redirect_uri) return new URL(form.redirect_uri);
-      return new URL("/api/auth/cloud/callback", rawTarget);
+    const buildCallback = (): URL | null => {
+      if (form.redirect_uri) return parseSafeCallbackUrl(form.redirect_uri);
+      return parseSafeCallbackUrl(rawTarget, "/api/auth/cloud/callback");
     };
     if (decision === "deny") {
       const callback = buildCallback();
+      if (!callback) {
+        return {
+          service: "cloud_auth",
+          response: jsonResponse({ error: "invalid_redirect_uri" }, 400),
+        };
+      }
       callback.searchParams.set("error", "access_denied");
       if (stateParam) callback.searchParams.set("state", stateParam);
       return {
-        service: "ops",
+        service: "cloud_auth",
         response: new Response(null, { status: 302, headers: { location: callback.href, "cache-control": "no-store" } }),
         responseSummary: { denied: true, callback: callback.pathname },
       };
     }
     if (!challenge || !stateParam) {
-      return { service: "ops", response: jsonResponse({ error: "challenge and state are required" }, 400) };
+      return { service: "cloud_auth", response: jsonResponse({ error: "challenge and state are required" }, 400) };
+    }
+    const callback = buildCallback();
+    if (!callback) {
+      return {
+        service: "cloud_auth",
+        response: jsonResponse({ error: "invalid_redirect_uri" }, 400),
+      };
     }
     ctx.state.seq += 1;
     const code = makeHexCode(ctx.state.seed, ctx.state.seq);
@@ -204,11 +233,10 @@ export async function handleCloudAuthRequest(
       expiresAtMs: nowMs + 300_000,
       consumed: false,
     });
-    const callback = buildCallback();
     callback.searchParams.set("code", code);
     callback.searchParams.set("state", stateParam);
     return {
-      service: "ops",
+      service: "cloud_auth",
       response: new Response(null, { status: 303, headers: { location: callback.href, "cache-control": "no-store" } }),
       responseSummary: { issuedCode: true, callback: callback.pathname },
     };
@@ -226,7 +254,7 @@ export async function handleCloudAuthRequest(
     const rec = st.codes.get(code);
     if (!rec || rec.consumed || nowMs > rec.expiresAtMs || !pkceMatches(codeVerifier, rec.challenge)) {
       return {
-        service: "ops",
+        service: "cloud_auth",
         response: jsonResponse({ ok: false, error: "invalid_or_expired_code" }, 401),
         responseSummary: { ok: false },
       };
@@ -252,7 +280,7 @@ export async function handleCloudAuthRequest(
       expiresAtMs: nowMs + 7 * 86_400_000,
     });
     return {
-      service: "ops",
+      service: "cloud_auth",
       response: jsonResponse({ ...identity, identity, proof }, 200),
       responseSummary: { userId: rec.userId, issuedProof: true },
     };
@@ -268,17 +296,17 @@ export async function handleCloudAuthRequest(
     const proof = strField(body, "proof");
     const rec = st.proofs.get(proof);
     if (!rec || rec.revoked || nowMs > rec.expiresAtMs) {
-      return { service: "ops", response: jsonResponse({ ok: false, error: "invalid_proof" }, 403) };
+      return { service: "cloud_auth", response: jsonResponse({ ok: false, error: "invalid_proof" }, 403) };
     }
     return {
-      service: "ops",
+      service: "cloud_auth",
       response: jsonResponse({ ok: true, identity: rec.identity }, 200),
       responseSummary: { ok: true },
     };
   }
 
   return {
-    service: "ops",
+    service: "cloud_auth",
     response: jsonResponse({ error: `Unhandled Cloud Auth route ${req.method} ${path}` }, 404),
   };
 }

@@ -90,7 +90,7 @@ export async function handleDatingRequest(
   const app = parseDatingApp(prefixMatch[1]!);
   if (!app || !DATING_APPS.has(app)) {
     return {
-      service: "discovery",
+      service: "dating",
       response: jsonResponse({ error: "unsupported_dating_app", app: prefixMatch[1] }, 404),
     };
   }
@@ -108,7 +108,7 @@ export async function handleDatingRequest(
       .filter((p) => (!city || p.city === city))
       .filter((p) => (!excludeAdversarial || !p.isAdversarial));
     return {
-      service: "discovery",
+      service: "dating",
       response: jsonResponse({
         app,
         profiles,
@@ -134,14 +134,14 @@ export async function handleDatingRequest(
     const profile = l2.datingProfiles.get(profileId);
     if (!profile || profile.app !== app) {
       return {
-        service: "discovery",
+        service: "dating",
         response: jsonResponse({ error: "profile_not_found", app, profileId }, 404),
       };
     }
 
     if (direction === "pass" || direction === "left") {
       return {
-        service: "discovery",
+        service: "dating",
         response: jsonResponse({ ok: true, app, profileId, action: "passed", matched: false }),
         requestSummary: { app, op: "pass", profileId },
       };
@@ -189,7 +189,7 @@ export async function handleDatingRequest(
     }
 
     return {
-      service: "discovery",
+      service: "dating",
       response: jsonResponse(
         {
           ok: true,
@@ -213,7 +213,7 @@ export async function handleDatingRequest(
       ? decodeURIComponent(passMatch[1])
       : strField(body, "profileId", "") || strField(body, "id", "");
     return {
-      service: "discovery",
+      service: "dating",
       response: jsonResponse({ ok: true, app, profileId, action: "passed" }),
       requestSummary: { app, op: "pass", profileId },
     };
@@ -225,7 +225,7 @@ export async function handleDatingRequest(
       .filter((m) => m.app === app && !m.unmatched)
       .map((m) => serializeMatch(m, l2.datingProfiles.get(m.profileId), nowMs));
     return {
-      service: "discovery",
+      service: "dating",
       response: jsonResponse({ app, matches, total: matches.length }),
       requestSummary: { app, op: "matches" },
       responseSummary: { count: matches.length },
@@ -239,7 +239,7 @@ export async function handleDatingRequest(
     const profile = l2.datingProfiles.get(profileId);
     if (!profile || profile.app !== app) {
       return {
-        service: "discovery",
+        service: "dating",
         response: jsonResponse({ error: "profile_not_found", app, profileId }, 404),
       };
     }
@@ -255,7 +255,7 @@ export async function handleDatingRequest(
     };
     l2.datingMatches.set(created.id, created);
     return {
-      service: "discovery",
+      service: "dating",
       response: jsonResponse({ ok: true, match: serializeMatch(created, profile, nowMs) }, 201),
       requestSummary: { app, op: "match", profileId },
     };
@@ -268,7 +268,7 @@ export async function handleDatingRequest(
     const match = l2.datingMatches.get(matchId);
     if (!match || match.app !== app) {
       return {
-        service: "discovery",
+        service: "dating",
         response: jsonResponse({ error: "match_not_found", app, matchId }, 404),
       };
     }
@@ -276,7 +276,7 @@ export async function handleDatingRequest(
 
     if (method === "GET") {
       return {
-        service: "discovery",
+        service: "dating",
         response: jsonResponse({ match: serializeMatch(match, profile, nowMs) }),
         requestSummary: { app, op: "get_messages", matchId },
       };
@@ -285,13 +285,13 @@ export async function handleDatingRequest(
     if (method === "POST") {
       if (match.unmatched) {
         return {
-          service: "discovery",
+          service: "dating",
           response: jsonResponse({ error: "match_unmatched", matchId }, 410),
         };
       }
       if (isBumbleMatchExpired(match, nowMs)) {
         return {
-          service: "discovery",
+          service: "dating",
           response: jsonResponse(
             {
               error: "match_expired",
@@ -309,7 +309,7 @@ export async function handleDatingRequest(
       const text = strField(body, "text", "").trim();
       if (!text) {
         return {
-          service: "discovery",
+          service: "dating",
           response: jsonResponse({ error: "empty_message" }, 400),
         };
       }
@@ -335,7 +335,7 @@ export async function handleDatingRequest(
       }
 
       return {
-        service: "discovery",
+        service: "dating",
         response: jsonResponse(
           {
             ok: true,
@@ -358,7 +358,7 @@ export async function handleDatingRequest(
     const match = l2.datingMatches.get(matchId);
     if (!match || match.app !== app) {
       return {
-        service: "discovery",
+        service: "dating",
         response: jsonResponse({ error: "match_not_found", app, matchId }, 404),
       };
     }
@@ -369,7 +369,7 @@ export async function handleDatingRequest(
     };
     l2.datingMatches.set(matchId, updated);
     return {
-      service: "discovery",
+      service: "dating",
       response: jsonResponse({ ok: true, matchId, action }),
       requestSummary: { app, op: action, matchId },
     };

@@ -507,7 +507,12 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
   const global = (h: (req: Req, user: StaffUser) => Response | Promise<Response>, need?: readonly StaffRole[], identityCheck = false) => async (req: Req) => {
     const u = await identify(req, identityCheck);
     if (u instanceof Response) return u;
-    if (admitRoute(req, globalRolesFor(u), need, false).phase !== "RouteRunning") return forbidden(`needs ${["admin", ...(need ?? [])].map(r => `${r}@*`).join(" or ")}`);
+    const seen = mode;
+    const route = admitRoute(req, globalRolesFor(u), need, false, seen);
+    if (route.decision === "ModeChanged") return modeChanged();
+    if (route.phase !== "RouteRunning") return forbidden(`needs ${["admin", ...(need ?? [])].map(r => `${r}@*`).join(" or ")}`);
+    const said = req.headers.get(MODE_HEADER);
+    if (req.method !== "GET" && said && said !== seen) return modeChanged();
     try { return await h(req, u); } catch (e) { return fail(e); }
   };
   const withAuth = <T extends { env?: EnvInfo }>(x: T): T => (x.env ? { ...x, env: { ...x.env, authRequired: true, ...(realOnly ? { realOnly: true } : {}) } } : x);
@@ -718,16 +723,18 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
         for (const o of filtered.opportunities) if (o.source !== "shadow") oppCounts.set(o.city, (oppCounts.get(o.city) ?? 0) + 1);
         return json({ cities: baseCities.map(c => ({ ...c, memberCount: memberCounts.get(c.id) ?? 0, opportunityCount: oppCounts.get(c.id) ?? 0 })) });
       }),
-      "/api/venues": guard(async (req, _u, app) => {
+      "/api/venues": guard(async (req, _u, app, seen) => {
+        const revision = modeRevision;
         const rawCity = new URL(req.url).searchParams.get("city")?.trim().toLowerCase() ?? "";
         let city: City | undefined;
         if (rawCity && rawCity !== "all") {
           if (!isCity(rawCity)) return json({ error: `unknown city "${rawCity}" (one of ${CITY_IDS.join(", ")})`, code: "unknown_city" }, 400);
           city = rawCity;
         }
-        const src = await source(mode, app);
+        const src = await source(seen, app);
+        if (revision !== modeRevision) return modeChanged();
         const venues = src.loadVenues ? await src.loadVenues(city) : [];
-        return json({ city: city ?? "all", venues });
+        return revision === modeRevision ? json({ city: city ?? "all", venues }) : modeChanged();
       }),
       "/api/ws-ticket": {
         POST: guard((_r, u, app) => {
@@ -808,18 +815,21 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
           return json(r, r.ok ? 200 : 409);
         }, ["safety"]),
       },
-      "/api/opportunity/:id": guard(async (req, u, app) => {
+      "/api/opportunity/:id": guard(async (req, u, app, seen) => {
+        const revision = modeRevision;
         const historyBefore = historyQuery(req.url);
         if (historyBefore === null) return json({ error: "invalid history cursor" }, 400);
         const id = decodeParam(req.params.id, "opportunity id");
         if (id instanceof Response) return id;
-        const no = await record(u, app, { action: "read_opportunity", targetType: "opportunity", targetId: id, ok: true });
+        const no = await record(u, app, { action: "read_opportunity", targetType: "opportunity", targetId: id, ok: true }, seen);
         if (no) return no;
-        const full = await (await source(mode, app)).opportunity(id, { truth: truthFor(u, app), historyBefore });
+        if (revision !== modeRevision) return modeChanged();
+        const full = await (await source(seen, app)).opportunity(id, { truth: truthFor(u, app), historyBefore });
+        if (revision !== modeRevision) return modeChanged();
         if (!full) return json({ error: "not found" }, 404);
-        const d = currentSafety(u, app, mode) ? full : { ...full, events: full.events.filter(e => !SAFETY_REPORT_EVENTS.has(e.type)) };
+        const d = currentSafety(u, app, seen) ? full : { ...full, events: full.events.filter(e => !SAFETY_REPORT_EVENTS.has(e.type)) };
         // An analyst sees the opportunity's shape, never the people in it or the texts written to them.
-        if (viewClass(rolesFor(u, app, mode)) === "counts") return json({
+        if (viewClass(rolesFor(u, app, seen)) === "counts") return json({
           ...d, opportunity: countsOpp(d.opportunity), members: d.members.map(countsMember), messages: [],
           events: d.events.map(e => ({ t: e.t, type: e.type, text: e.type })),
           historyBefore: d.historyBefore?.events ? { events: d.historyBefore.events } : undefined,
@@ -828,10 +838,10 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
         const may = new Map<string, boolean>();
         for (const m of d.messages) {
           if (m.direction !== "inbound" || m.system || m.body === HIDDEN_MESSAGE) continue;
-          if (!may.has(m.memberId)) may.set(m.memberId, await canSeeMember(u, app, m.memberId));
+          if (!may.has(m.memberId)) may.set(m.memberId, await canSeeMember(u, app, m.memberId, seen));
           if (!may.get(m.memberId)) { m.hiddenLength = m.body.length; m.body = HIDDEN_MESSAGE; }
         }
-        return json(d);
+        return revision === modeRevision ? json(d) : modeChanged();
       }),
       "/api/review/:id/plan": { GET: reviewPreviewRoute("plan") },
       "/api/review/:id/probes": { GET: reviewPreviewRoute("probes") },
@@ -882,11 +892,13 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
           reveals.set(revealKey(u, app, memberId, readMode), grant);
           return json({ ok: true, ...grant });
         }, ["safety"]),
-        DELETE: guard(async (req, u, app) => {
+        DELETE: guard(async (req, u, app, seen) => {
+          const revision = modeRevision;
           const memberId = new URL(req.url).searchParams.get("memberId") ?? "";
           if (!memberId) return json({ ok: false, error: "memberId is required" }, 400);
-          const had = reveals.delete(revealKey(u, app, memberId));
-          const no = await record(u, app, { action: "reveal_revoke", targetType: "member", targetId: memberId, ok: had });
+          if (revision !== modeRevision) return modeChanged();
+          const had = reveals.delete(revealKey(u, app, memberId, seen));
+          const no = await record(u, app, { action: "reveal_revoke", targetType: "member", targetId: memberId, ok: had }, seen);
           if (no) return no;
           return json({ ok: had }, had ? 200 : 404);
         }, ["safety"]),
@@ -1057,21 +1069,30 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
           return json(r, r.code === "service_missing" ? 404 : statusOf(r));
         }),
       },
-      "/api/bias": guard(async (_r, u, app) => {
-        const src = await source(mode, app);
+      "/api/bias": guard(async (_r, u, app, seen) => {
+        const revision = modeRevision;
+        const src = await source(seen, app);
+        if (revision !== modeRevision) return modeChanged();
         if (!src.bias) return json({ ok: false, error: "the bias monitor runs on real data only (pnpm run sim measures it in simulation)", code: "real_only" }, 404);
-        const no = await record(u, app, { action: "read_bias", ok: true });
+        const no = await record(u, app, { action: "read_bias", ok: true }, seen);
         if (no) return no;
+        if (revision !== modeRevision) return modeChanged();
         const r = await src.bias(u.id);
-        return json(r, r.ok ? 200 : 502);
+        return revision === modeRevision ? json(r, r.ok ? 200 : 502) : modeChanged();
       }, ["analyst"]),
-      "/api/ops/cost": guard(async (req, u, app) => {
-        if (mode !== "real") return json({ ok: false, error: "costs are recorded on real data only", code: "real_only" }, 404);
+      "/api/ops/cost": guard(async (req, u, app, seen) => {
+        const revision = modeRevision;
+        if (seen !== "real") return json({ ok: false, error: "costs are recorded on real data only", code: "real_only" }, 404);
         const days = Number(new URL(req.url).searchParams.get("days")) || 14;
         const r = await costs.summary(app, Date.now(), { days, everyApp: hasEverywhere(u, "admin") || hasEverywhere(u, "analyst") });
+        if (revision !== modeRevision) return modeChanged();
         return r ? json({ ok: true, ...r }) : json({ ok: false, error: "no database configured", code: "not_configured" }, 503);
       }, ["analyst"]),
-      "/api/config": guard(async (_r, _u, app) => json(await (await source(mode, app)).config()), ["analyst"]),
+      "/api/config": guard(async (_r, _u, app, seen) => {
+        const revision = modeRevision;
+        const cfg = await (await source(seen, app)).config();
+        return revision === modeRevision ? json(cfg) : modeChanged();
+      }, ["analyst"]),
       "/api/gatherings": { GET: gatheringRoute("list"), POST: gatheringRoute("draft") },
       "/api/gatherings/:id/review": { POST: gatheringRoute("review") },
       "/api/audit": guard(async (req, u, app) => {
@@ -1280,17 +1301,26 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
           return json({ ok: true, rules });
         }, SIM),
       },
-      "/api/runs/diff": guard(async (req, _u, app) => {
+      "/api/runs/diff": guard(async (req, _u, app, seen) => {
+        const revision = modeRevision;
         const q = new URL(req.url).searchParams;
-        const runs = (await source(mode, app)).state().engineRuns;
+        const runs = (await source(seen, app)).state().engineRuns;
+        if (revision !== modeRevision) return modeChanged();
         const a = runs.find(r => r.id === q.get("a")), b = runs.find(r => r.id === q.get("b"));
         if (!a || !b) return json({ error: "unknown run id (a and b must be engine run ids from the state)" }, 404);
         return json(runDiff(a, b));
       }),
       "/api/lab": guard(async (_r, _u, app) => json({ enabled: !realOnly, running: lab.running, runs: await lab.list(app) }), LAB_ROLES),
       "/api/lab/run": {
-        POST: guard(async (req, u, app) => {
-          if (realOnly) return json({ ok: false, error: "the simulation lab is off on this server (OBSERVATORY_REAL_ONLY=1)", code: "real_only" }, 403);
+        POST: guard(async (req, u, app, seen) => {
+          const revision = modeRevision;
+          if (realOnly || seen !== "game") {
+            return json({
+              ok: false,
+              error: realOnly ? "the simulation lab is off on this server (OBSERVATORY_REAL_ONLY=1)" : "lab runs start in the simulated world only",
+              code: "real_only",
+            }, 403);
+          }
           const parsed = await readJsonBody<{ app?: string } | null>(req, null);
           if (parsed instanceof Response) return parsed;
           const body = parsed.body;
@@ -1299,8 +1329,9 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
           if (typeof v === "string") return json({ ok: false, error: v }, 400);
           const queueFull = () => json({ ok: false, error: `the lab queue is full (${LAB_LIMITS.maxQueued} seeds wait at most): try again when runs finish`, code: "queue_full" }, 429);
           if (!lab.canQueue(v.seeds.length)) return queueFull();
-          const no = await record(u, app, { action: "lab_run", targetType: "run", ok: true, detail: { arms: v.arms, seeds: v.seeds, days: v.days, app: v.app } });
+          const no = await record(u, app, { action: "lab_run", targetType: "run", ok: true, detail: { arms: v.arms, seeds: v.seeds, days: v.days, app: v.app } }, seen);
           if (no) return no;
+          if (revision !== modeRevision) return modeChanged();
           try {
             const run = await lab.start(v, u.id);
             return json({ ok: true, run });

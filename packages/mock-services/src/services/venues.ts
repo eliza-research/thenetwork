@@ -608,10 +608,10 @@ export async function handleVenuesRequest(
     const openNow = typeof body.openNow === "boolean" ? body.openNow : undefined;
     const updated = setTwinVenueStatus(ctx.state, id, mapped, openNow);
     if (!updated) {
-      return { service: "discovery", response: jsonResponse({ ok: false, error: `Venue ${id} not found` }, 404) };
+      return { service: "venues", response: jsonResponse({ ok: false, error: `Venue ${id} not found` }, 404) };
     }
     return {
-      service: "discovery",
+      service: "venues",
       response: jsonResponse({
         ok: true,
         placeId: updated.placeId,
@@ -629,7 +629,7 @@ export async function handleVenuesRequest(
   const isYelpMcp = path === "/mcp/yelp";
   if (!isGoogle && !isYelpRest && !isYelpMcp) return null;
 
-  const rl = ctx.chaos.checkRateLimit(ctx.state.sessionId, "discovery", `venues:${req.method}`, path, nowMs, VENUES_RATE_LIMIT);
+  const rl = ctx.chaos.checkRateLimit(ctx.state.sessionId, "venues", `venues:${req.method}`, path, nowMs, VENUES_RATE_LIMIT);
   const headers: Record<string, string> = {
     "x-ratelimit-limit": String(rl.result.limit),
     "x-ratelimit-remaining": String(rl.result.remaining),
@@ -639,7 +639,7 @@ export async function handleVenuesRequest(
 
   if (!rl.result.allowed) {
     return {
-      service: "discovery",
+      service: "venues",
       response: jsonResponse({ error: { code: 429, message: "Venues API rate limit exceeded" } }, 429, headers),
       rateLimit: rateMeta,
       chaosApplied: rl.chaosRuleId,
@@ -679,7 +679,7 @@ export async function handleVenuesRequest(
         .map((v) => formatGooglePlacePayload(v, mask));
 
       return {
-        service: "discovery",
+        service: "venues",
         response: jsonResponse({ places: matched }, 200, headers),
         requestSummary: { lat, lng, radius, maxResults },
         responseSummary: { count: matched.length },
@@ -693,7 +693,7 @@ export async function handleVenuesRequest(
       const found = vs.venuesByPlaceId.get(placeId);
       if (!found) {
         return {
-          service: "discovery",
+          service: "venues",
           response: jsonResponse({ error: { code: 404, message: `Place ${placeId} not found`, status: "NOT_FOUND" } }, 404, headers),
           rateLimit: rateMeta,
         };
@@ -701,7 +701,7 @@ export async function handleVenuesRequest(
       const mask = parseFieldMask(req.headers.get("x-goog-fieldmask"));
       const payload = formatGooglePlacePayload(found, mask);
       return {
-        service: "discovery",
+        service: "venues",
         response: jsonResponse(payload, 200, headers),
         requestSummary: { placeId, fieldMask: req.headers.get("x-goog-fieldmask") ?? "*" },
         responseSummary: { placeId, businessStatus: found.businessStatus, openNow: found.openNow },
@@ -718,7 +718,7 @@ export async function handleVenuesRequest(
 
     if (method === "initialize") {
       return {
-        service: "discovery",
+        service: "venues",
         response: jsonResponse(
           {
             jsonrpc: "2.0",
@@ -738,7 +738,7 @@ export async function handleVenuesRequest(
 
     if (method === "tools/list") {
       return {
-        service: "discovery",
+        service: "venues",
         response: jsonResponse(
           {
             jsonrpc: "2.0",
@@ -805,7 +805,7 @@ export async function handleVenuesRequest(
         };
 
     return {
-      service: "discovery",
+      service: "venues",
       response: jsonResponse(
         {
           jsonrpc: "2.0",
@@ -842,7 +842,7 @@ export async function handleVenuesRequest(
         .slice(0, limit)
         .map(formatYelpBusiness);
       return {
-        service: "discovery",
+        service: "venues",
         response: jsonResponse({ businesses: matched, total: matched.length }, 200, headers),
         responseSummary: { total: matched.length },
         rateLimit: rateMeta,
@@ -855,13 +855,13 @@ export async function handleVenuesRequest(
       const found = vs.venuesByYelpId.get(yelpId);
       if (!found) {
         return {
-          service: "discovery",
+          service: "venues",
           response: jsonResponse({ error: { code: "BUSINESS_NOT_FOUND", description: `Business ${yelpId} not found` } }, 404, headers),
           rateLimit: rateMeta,
         };
       }
       return {
-        service: "discovery",
+        service: "venues",
         response: jsonResponse(formatYelpBusiness(found), 200, headers),
         responseSummary: { yelpId, businessStatus: found.businessStatus },
         rateLimit: rateMeta,
@@ -870,7 +870,7 @@ export async function handleVenuesRequest(
   }
 
   return {
-    service: "discovery",
+    service: "venues",
     response: jsonResponse({ error: `Unhandled venues route ${req.method} ${path}` }, 404, headers),
     rateLimit: rateMeta,
   };

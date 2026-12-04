@@ -160,13 +160,15 @@
           {
             id: "g1",
             client: "Claude",
-            appLabel: "ntwrk.party",
+            appDomain: "ntwrk.party",
+            appLabel: "The Network",
             date: "2026-11-28",
             scopes: ["apps:read", "membership:read", "profile:write", "profile:read"],
           },
           {
             id: "g2",
             client: "ChatGPT",
+            appDomain: "slop.date",
             appLabel: "slop.date",
             date: "2026-11-21",
             scopes: ["membership:read", "profile:write", "photos:use"],
@@ -174,6 +176,7 @@
           {
             id: "g3",
             client: "",
+            appDomain: "peon.biz",
             appLabel: "peon.biz",
             date: "2026-11-15",
             scopes: ["membership:read", "profile:write"],
@@ -181,6 +184,7 @@
           {
             id: "g4",
             client: "Grok",
+            appDomain: "friends.help",
             appLabel: "friends.help",
             date: "2026-11-19",
             scopes: ["membership:read", "profile:write"],
@@ -383,7 +387,7 @@
         const isHub = state.brand.id === "network";
         const visible = isHub
           ? state.grants
-          : state.grants.filter((g) => g.appLabel === state.brand.domain);
+          : state.grants.filter((g) => g.appDomain === state.brand.domain);
 
         if (state.view === "ConsentsEmpty" || visible.length === 0) {
           return `<div class="stack-md" data-proto-id="consents-empty">
@@ -398,14 +402,15 @@
         return `<div class="stack-md" data-proto-id="consents-list">
           ${state.consentsNotice ? `<div class="alert alert-ok" data-proto-id="consents-removed-alert">${P.escapeHtml(state.consentsNotice)}</div>` : ""}
           ${visible.map((g) => {
+            const assistantLabel = g.client || "An unnamed assistant";
+            const displayLabel = isHub && g.appLabel ? `${assistantLabel} (${g.appLabel})` : assistantLabel;
             const name = g.client
-              ? `<strong>${P.escapeHtml(g.client)}</strong> <span class="muted">(as it calls itself)</span>`
-              : "<strong>An unnamed assistant</strong>";
-            const appTag = isHub ? ` · <span class="mono" style="font-size:0.75rem">${P.escapeHtml(g.appLabel)}</span>` : "";
+              ? `<strong>${P.escapeHtml(displayLabel)}</strong> <span class="muted">(as it calls itself)</span>`
+              : `<strong>${P.escapeHtml(displayLabel)}</strong>`;
             const confirming = state.confirmRemoveId === g.id;
             return `<div class="grant-card" data-proto-id="grant-card-${g.id}">
               <div>
-                <div style="font-size:0.9375rem">${name}${appTag}</div>
+                <div style="font-size:0.9375rem">${name}</div>
                 <div class="muted" style="font-size:0.75rem;margin-top:0.2rem">Allowed ${P.escapeHtml(g.date)}</div>
               </div>
               ${renderScopeList(g.scopes)}
@@ -554,6 +559,10 @@
           }
           if (!state.signupCity) {
             state.signupErr = "Choose your home city.";
+            render(); return;
+          }
+          if (state.brand.joinMode === "InviteOnly" && !state.signupInvite.trim()) {
+            state.signupErr = "Enter your invitation link.";
             render(); return;
           }
           const age = P.ageFromBirthdate(state.signupBirthday);

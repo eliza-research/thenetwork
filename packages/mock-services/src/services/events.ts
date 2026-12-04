@@ -138,7 +138,7 @@ export async function handleEventsRequest(
       };
       l2.events.set(id, created);
       return {
-        service: "discovery",
+        service: "events",
         response: jsonResponse({
           data: {
             createEvent: {
@@ -197,7 +197,7 @@ export async function handleEventsRequest(
     }));
 
     return {
-      service: "discovery",
+      service: "events",
       response: jsonResponse({ data: { keywordSearch: { count: edges.length, edges } } }),
       requestSummary: { site: "meetup", op: "keywordSearch", city: inferredCity, qText },
       responseSummary: { count: edges.length },
@@ -210,7 +210,7 @@ export async function handleEventsRequest(
     const ev = l2.events.get(eventId);
     if (!ev || ev.site !== "meetup") {
       return {
-        service: "discovery",
+        service: "events",
         response: jsonResponse({ error: "event_not_found", eventId }, 404),
       };
     }
@@ -227,7 +227,7 @@ export async function handleEventsRequest(
     };
     ev.guests.push(guest);
     return {
-      service: "discovery",
+      service: "events",
       response: jsonResponse({ ok: true, rsvp: guest }, 201),
       requestSummary: { site: "meetup", op: "rsvp", eventId },
     };
@@ -397,7 +397,7 @@ export async function handleEventsRequest(
         },
       }));
     return {
-      service: "discovery",
+      service: "events",
       response: jsonResponse({
         pagination: { object_count: events.length, page_number: 1, page_size: 50, page_count: 1, has_more_items: false },
         events,
@@ -412,7 +412,7 @@ export async function handleEventsRequest(
     const eventId = decodeURIComponent(ebOrderMatch[1]!);
     const ev = l2.events.get(eventId);
     if (!ev || ev.site !== "eventbrite") {
-      return { service: "discovery", response: jsonResponse({ error: "event_not_found", eventId }, 404) };
+      return { service: "events", response: jsonResponse({ error: "event_not_found", eventId }, 404) };
     }
     const body = await parseJsonBody(req);
     const fullName = strField(body, "name", "Ticket Holder");
@@ -428,7 +428,7 @@ export async function handleEventsRequest(
     };
     ev.guests.push(guest);
     return {
-      service: "discovery",
+      service: "events",
       response: jsonResponse({ ok: true, order: { id: guest.id, event_id: ev.id, status: "placed" } }, 201),
       requestSummary: { site: "eventbrite", op: "order", eventId },
     };
@@ -441,7 +441,7 @@ export async function handleEventsRequest(
       .filter((e) => e.site === "partiful")
       .filter((e) => (!city || e.city === city));
     return {
-      service: "discovery",
+      service: "events",
       response: jsonResponse({ events, total: events.length }),
       requestSummary: { site: "partiful", op: "list", city },
       responseSummary: { count: events.length },
@@ -453,10 +453,10 @@ export async function handleEventsRequest(
     const id = decodeURIComponent(partifulGet[1]!);
     const ev = l2.events.get(id);
     if (!ev || ev.site !== "partiful") {
-      return { service: "discovery", response: jsonResponse({ error: "event_not_found", id }, 404) };
+      return { service: "events", response: jsonResponse({ error: "event_not_found", id }, 404) };
     }
     return {
-      service: "discovery",
+      service: "events",
       response: jsonResponse({ event: ev }),
       requestSummary: { site: "partiful", op: "get", id },
     };
@@ -467,7 +467,7 @@ export async function handleEventsRequest(
     const id = decodeURIComponent(partifulRsvp[1]!);
     const ev = l2.events.get(id);
     if (!ev || ev.site !== "partiful") {
-      return { service: "discovery", response: jsonResponse({ error: "event_not_found", id }, 404) };
+      return { service: "events", response: jsonResponse({ error: "event_not_found", id }, 404) };
     }
     const body = await parseJsonBody(req);
     const fullName = strField(body, "name", "Partiful Guest");
@@ -484,7 +484,7 @@ export async function handleEventsRequest(
     };
     ev.guests.push(guest);
     return {
-      service: "discovery",
+      service: "events",
       response: jsonResponse({ ok: true, rsvp: guest, response: strField(body, "status", "going") }, 201),
       requestSummary: { site: "partiful", op: "rsvp", id },
     };
@@ -517,7 +517,7 @@ export async function handleEventsRequest(
         };
       });
     return {
-      service: "discovery",
+      service: "events",
       response: jsonResponse(events),
       requestSummary: { site: "parks", city },
       responseSummary: { count: events.length },

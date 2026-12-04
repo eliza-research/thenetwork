@@ -329,6 +329,9 @@ describe("Interactive HTML prototypes", () => {
       "SignupUnavailableView", "SignInUnavailableView", "NotAllowedView",
       "Invitation link (optional)", "Choose your city", "/terms#sms", "/privacy",
       'role="status"', "Sign in first", "Please try again", "signupBirthdateErr",
+      'state.brand.joinMode === "InviteOnly" && !state.signupInvite.trim()',
+      'appLabel: "The Network"',
+      "${assistantLabel} (${g.appLabel})",
     ]) {
       expect(html, `auth.html missing required state/control: ${token}`).toContain(token);
     }
