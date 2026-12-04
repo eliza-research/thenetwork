@@ -161,6 +161,7 @@ export interface TwinHandlerContext {
   readonly bodyText: string;
   readonly clock: Clock;
   readonly service: string;
+  readonly namespace: string;
 }
 
 export type TwinHandler = (ctx: TwinHandlerContext) => Response | Promise<Response>;
@@ -667,11 +668,10 @@ export async function createTwinServer(options: TwinServerOptions): Promise<Twin
       if (matchedFault.status !== undefined || matchedFault.malformedJson) {
         response = buildFaultResponse(matchedFault);
       } else {
-        // Delay-only fault: continue to the real twin handler.
-        response = await options.handler({ req, url, bodyBytes, bodyText, clock, service: options.service });
+        response = await options.handler({ req, url, bodyBytes, bodyText, clock, service: options.service, namespace });
       }
     } else {
-      response = await options.handler({ req, url, bodyBytes, bodyText, clock, service: options.service });
+      response = await options.handler({ req, url, bodyBytes, bodyText, clock, service: options.service, namespace });
     }
 
     let responseBodyText = "";
