@@ -978,7 +978,14 @@ function readShownTo(t: string): Cand<Gender[]> | undefined {
       if (w === "no" && last && words.slice(lastAt + 1, i).every(x => /^(?:are|is|a|hard)$/.test(x))) { add.delete(last); drop.add(last); neg = true; negAttached = true; continue; }
       if (/^(?:not|no|never|don't|dont|nor|neither)$/.test(w)) { if (words[i + 1] !== "only") { neg = true; negAt = i; negAttached = false; } continue; }
       if (w === "just") { neg = false; continue; }
-      if (w === "and") { if (negAttached) { neg = false; negAttached = false; } continue; }
+      if (w === "and") {
+        // A both-sides marker ("neither", or a trailing "either" / "at all")
+        // means the negation covers the whole list, so "and" does not end it.
+        const tail = words.slice(i + 1);
+        const bothSides = words[negAt] === "neither" || tail[tail.length - 1] === "either" || (tail[tail.length - 2] === "at" && tail[tail.length - 1] === "all");
+        if (negAttached && !bothSides) { neg = false; negAttached = false; }
+        continue;
+      }
       if (/^(?:women|woman|girls|ladies)$/.test(w)) { if (neg) negAttached = negAt === i - 1; (neg ? drop : add).add("woman"); last = "woman"; lastAt = i; }
       else if (/^(?:men|man|guys|dudes)$/.test(w)) { if (neg) negAttached = negAt === i - 1; (neg ? drop : add).add("man"); last = "man"; lastAt = i; }
     }

@@ -45,4 +45,11 @@ describe("dating shownTo answer reading", () => {
     expect(shownTo("not women and not men")).toEqual([]);
     expect(shownTo("not women and men and not nonbinary")).toEqual(["man"]);
   });
+
+  it("does not let a both-sides marker leak across 'and' to the affirmed side", () => {
+    expect(shownTo("neither men and women")).toEqual([]);
+    expect(shownTo("no men and women at all")).toEqual([]);
+    expect(shownTo("not men and women either")).toEqual([]);
+    expect(shownTo("not women and men either")).toEqual([]);
+  });
 });
