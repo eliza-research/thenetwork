@@ -10,6 +10,13 @@ test("reads stated gender from plain self wording", () => {
     ["my gender is male", "man"],
     ["I'm a woman", "woman"],
     ["I'm nonbinary", "nonbinary"],
+    ["I'm proudly a girl dad", undefined],
+    ["I'm openly a boy mom", undefined],
+    ["I'm openly a girl mum", undefined],
+    ["I'm proudly a boy father", undefined],
+    ["I'm proudly a woman mother", undefined],
+    ["I'm proudly a dad", "man"],
+    ["I'm proudly a mom", "woman"],
     ["my friend is a woman", undefined],
     ["looking for a woman", undefined],
     ["I'm not a woman", undefined],
@@ -34,6 +41,9 @@ test("does not read gender from non-statement frames", () => {
     "what if I'm openly a man?",
     "my gender is female?",
     "I won't say my gender is female",
+    "I'm openly a woman \"for real\"",
+    "I'm openly a woman, said it plainly",
+    "for the record, my gender is female",
   ];
   for (const text of frames) {
     expect(extractSlopProfile([text]).gender?.value, text).toBeUndefined();
