@@ -1,0 +1,39 @@
+import { expect, test } from "vitest";
+import { extractSlopProfile } from "../src/packs/slop/extract.ts";
+
+test("reads stated gender from plain self wording", () => {
+  const cases: [string, string | undefined][] = [
+    ["I'm openly a woman", "woman"],
+    ["I'm proudly a woman", "woman"],
+    ["I'm openly a man", "man"],
+    ["my gender is female", "woman"],
+    ["my gender is male", "man"],
+    ["I'm a woman", "woman"],
+    ["I'm nonbinary", "nonbinary"],
+    ["my friend is a woman", undefined],
+    ["looking for a woman", undefined],
+    ["I'm not a woman", undefined],
+    ["are you a woman?", undefined],
+  ];
+  for (const [text, want] of cases) {
+    expect(extractSlopProfile([text]).gender?.value, text).toBe(want);
+  }
+});
+
+test("does not read gender from non-statement frames", () => {
+  const frames = [
+    "if my gender is female then show me men",
+    "just kidding, my gender is female",
+    "imagine I'm openly a woman",
+    "\"my gender is female\"",
+    "she said my gender is female",
+    "suppose my gender is male",
+    "my gender is female, just kidding",
+    "what if I'm openly a man?",
+    "my gender is female?",
+    "I won't say my gender is female",
+  ];
+  for (const text of frames) {
+    expect(extractSlopProfile([text]).gender?.value, text).toBeUndefined();
+  }
+});

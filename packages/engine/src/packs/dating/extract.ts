@@ -230,6 +230,11 @@ const SELF_RULES: RegExp[] = [
   new RegExp(`^\\s*(?:(?:hi|hey|hello|yo|sup|ok|so|well|hiya)[\\s,!]+)?((?:${ADJ}[\\s,]+){0,3})${SELF_G}\\b(?=\\s*(?:$|[,\\/(-]|here\\b|lookin|looking|seeking|lf\\b|in\\b|from\\b|\\d|tryna|wanting|into\\b|who\\s+likes?|4|for\\b|,))(?!\\s*,\\s*(?:this|that|it|i\\b|i'm|what|so|ugh|wow|why|how|you|these|those|lol|seriously))`),
   new RegExp(`\\b((?:${ADJ}\\s+){0,2})${SELF_G}(?:\\s+(?:person|human))?\\s+here\\b`),
 ];
+const STATEMENT_RULES: RegExp[] = [
+  new RegExp(`^\\s*(?:(?:hi|hey|hello|yo|sup|ok|so|well|hiya)[\\s,!]+)?${ME}\\s+(?:openly|proudly)\\s+(?:a\\s+|an\\s+)?((?:${ADJ}[\\s,]+){0,3})${SELF_G}(?:\\s+(?:person|human))?\\b(?!\\s*(?:friend|'s)\\b)(?!'s)`),
+  new RegExp(`^\\s*(?:(?:hi|hey|hello|yo|sup|ok|so|well|hiya)[\\s,!]+)?my gender is\\s+(?:a\\s+|an\\s+)?((?:${ADJ}[\\s,]+){0,3})${SELF_G}(?:\\s+(?:person|human))?\\b(?!\\s*(?:friend|'s)\\b)(?!'s)`),
+];
+const NON_STATEMENT = /"|\b(?:just kidding|kidding|joking|jk|imagine|suppose|hypothetically|pretend|if|refuse|refusing|won'?t say|not saying|said|says)\b|\bin my dreams\b/;
 const SELF_ANSWER = new RegExp(`^\\s*(?:(?:i'?d say|just|probably|um|well)[\\s,]+)?(?:a|an)\\s+((?:${ADJ}[\\s,]+){0,3})${SELF_G}(?:\\s+(?:person|human))?\\b(?=\\s*(?:$|[,.!\\/(-]|lookin|looking|seeking|into\\b|who\\s+likes?|for\\b|and\\b))`);
 const AFFIRMED_G = `(female|trans ?woman|trans ?girl|trans ?femme|mtf|male|trans ?man|trans ?guy|ftm|${G_NB})`;
 const VOCATIVE_WORDS = "woman|girl|gal|lady|chick|mom|mother|mum|man|guy|dude|boy|gentleman|bloke|dad|father";
@@ -266,9 +271,12 @@ interface GenderReading { gender?: Cand<Gender>; identity?: Cand<string>; orient
 function readGender(t: string, asked?: OnboardField): GenderReading {
   const out: GenderReading = {};
   const rules = asked === "gender" || asked === "orientation" ? [...SELF_RULES, SELF_ANSWER] : asked === undefined ? [...SELF_RULES, AFFIRMED_SELF, AFFIRMED_VOCATIVE] : SELF_RULES;
-  for (const s of sentences(t)) {
+  const ss = sentences(t);
+  for (let i = 0; i < ss.length; i++) {
+    const s = ss[i]!;
     if (THIRD_PARTY.test(s.text)) continue;
-    for (const rx of rules) for (const m of all(rx, s.text)) {
+    const framed = NON_STATEMENT.test(s.text) || t[s.start + s.text.length] === "?" || (i > 0 && /\b(?:just kidding|kidding|joking|jk)\b/.test(ss[i - 1]!.text));
+    for (const rx of framed ? rules : [...rules, ...STATEMENT_RULES]) for (const m of all(rx, s.text)) {
       const lead = m[0].length - m[0].trimStart().length;
       if (/\bnot\s*$/.test(s.text.slice(0, m.index + lead)) || /\b(?:i'?m|im|i am) not\b/.test(m[0])) continue;
       const adj = (m[1] ?? "").trim(), w = m[2]!;
