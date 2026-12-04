@@ -122,6 +122,36 @@ describe("dating type answer", () => {
     }
   });
 
+  it("does not count a trait after other comparison words as a want, and keeps non-comparison 'more than' reads", () => {
+    for (const [text, wants] of [
+      ["I go for artsy types versus adventurous ones.", [0, 0, 1, 0, 0]],
+      ["I go for artsy types vs adventurous ones.", [0, 0, 1, 0, 0]],
+      ["I want artsy guys compared to adventurous ones.", [0, 0, 1, 0, 0]],
+      ["I go for artsy types more often than adventurous ones.", [0, 0, 1, 0, 0]],
+      ["I'm drawn to artsy people more so than adventurous ones.", [0, 0, 1, 0, 0]],
+      ["I go for artsy types sooner than adventurous ones.", [0, 0, 1, 0, 0]],
+      ["My type is, more than anything, adventurous.", [1, 0, 0, 0, 0]],
+      ["Looking for someone who's more than a little adventurous.", [1, 0, 0, 0, 0]],
+      ["My type is someone more than just ambitious.", [0, 0, 0, 1, 0]],
+      ["More than anything, I go for artsy guys.", [0, 0, 1, 0, 0]],
+      ["more than anything, I want adventurous people.", [1, 0, 0, 0, 0]],
+      ["I want adventurous people more than anything.", [1, 0, 0, 0, 0]],
+      ["I go for adventurous types more than I should.", [1, 0, 0, 0, 0]],
+      ["I want artsy guys, nothing more than that.", [0, 0, 1, 0, 0]],
+      ["I go for rather adventurous types.", [1, 0, 0, 0, 0]],
+      ["I want someone rather artsy.", [0, 0, 1, 0, 0]],
+      ["I want someone artsy, instead.", [0, 0, 1, 0, 0]],
+      ["Instead, I go for adventurous types.", [1, 0, 0, 0, 0]],
+      ["I prefer to date adventurous people.", [1, 0, 0, 0, 0]],
+      ["I prefer adventurous people to talk to.", [1, 0, 0, 0, 0]],
+      ["I prefer adventurous people, to be honest.", [1, 0, 0, 0, 0]],
+    ] as const) {
+      const p = extractSlopProfile([text]);
+      expect(p.typeWants?.value, text).toEqual(wants);
+      expect(p.typeSelf, text).toBeUndefined();
+    }
+  });
+
   it("keeps a trait after but also", () => {
     for (const [text, wants] of [
       ["Looking for someone who's driven but also cozy.", [0, 0, 0, 1, 1]],
