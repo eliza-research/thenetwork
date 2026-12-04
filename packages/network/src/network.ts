@@ -6218,7 +6218,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       if (needsRedLinePick && !redLinePrimary) {
         return undefined;
       }
-      const spot: { venue: Pick<Venue, "id" | "name" | "neighborhood" | "lat" | "lng">; worst: number } = validatedPackVenue ? { venue: validatedPackVenue, worst: -1 }
+      const spot: { venue: Pick<Venue, "id" | "name" | "neighborhood" | "lat" | "lng">; worst: number } | undefined = validatedPackVenue ? { venue: validatedPackVenue, worst: -1 }
         : validatedFixedVenue ? { venue: validatedFixedVenue, worst: Math.max(0, ...areas.filter((a): a is string => !!a).map(a => travelMinutesInCity(city, a, validatedFixedVenue.neighborhood) ?? 0)) }
         : redLinePrimary ? { venue: { id: redLinePrimary.venue.id, name: redLinePrimary.venue.name, neighborhood: redLinePrimary.venue.neighborhood, lat: redLinePrimary.venue.lat, lng: redLinePrimary.venue.lng }, worst: redLinePrimary.maxTravelMinutes }
         : meetingSpot(areas, o.category, o.tags, teenFriendAllowed, city, useVenuePrefs ? {
@@ -6227,6 +6227,7 @@ export class ConsentNetwork implements NetworkUnderTest {
           ...(prefs.maxBudgetTier !== undefined ? { maxBudgetTier: prefs.maxBudgetTier } : {}),
           ...(city !== "nyc" ? { venues: this.venues.listVenues(city) } : {}),
         } : undefined);
+          if (!spot) return undefined;
       const backupVenueId = redLinePrimary ? redLinePick?.backup?.venue.id : undefined;
       return { packVenue: validatedPackVenue, spot, backupVenueId };
     };
@@ -7814,7 +7815,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     if (o.teenRuleAt === undefined) {
       if (![...this.opps.values()].some(x => x.teenRuleAt !== undefined && x.stage === "scheduled")) return true;
       const venue = venueId ?? o.fixedVenue?.id ?? (o.plan ? o.plan.venueId : this.opts.hooks?.venue ? undefined
-        : meetingSpot(o.participants.map(p => this.member(p).area), o.category, o.tags, false, city).venue.id);
+        : meetingSpot(o.participants.map(p => this.member(p).area), o.category, o.tags, false, city)?.venue.id);
       return venue === undefined || !this.teenSessionNearby(venue, slot.start, o.id);
     }
     const start = localParts(slot.start, tz), end = localParts(slot.end, tz);
