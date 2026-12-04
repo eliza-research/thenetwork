@@ -359,6 +359,23 @@ describe("Pass 2 safety, routing, and performance regressions", () => {
     expect(parseArrivalText("still just here")?.state).toBe("arrived");
   });
 
+  test("a bare 'just'/'right' arrival is tied to the sender also for a full name, an article, a pronoun with a word after it, or 'your' + noun", () => {
+    // Herme's round-4 blocker: these shapes name another person or a thing,
+    // so the arrival is not the sender's.
+    expect(parseArrivalText("ben ito right outside")).toBeUndefined();
+    expect(parseArrivalText("a cab just outside")).toBeUndefined();
+    expect(parseArrivalText("she prob right outside")).toBeUndefined();
+    expect(parseArrivalText("your friend right outside")).toBeUndefined();
+    // The sender's own rows still read arrived.
+    expect(parseArrivalText("just here")?.state).toBe("arrived");
+    expect(parseArrivalText("right outside")?.state).toBe("arrived");
+    expect(parseArrivalText("I'm just here")?.state).toBe("arrived");
+    expect(parseArrivalText("we're right outside")?.state).toBe("arrived");
+    expect(parseArrivalText("ok, just here")?.state).toBe("arrived");
+    expect(parseArrivalText("we're here and just outside")?.state).toBe("arrived");
+    expect(parseArrivalText("my bad, just here")?.state).toBe("arrived");
+  });
+
   test("parseArrivalText keeps ETAs of 100+ minutes, clamped to 90", () => {
     expect(parseArrivalText("I’ll be 120 minutes late")).toEqual({ state: "late", etaMinutes: 90 });
     expect(parseArrivalText("I’m running 120 minutes late")).toEqual({ state: "late", etaMinutes: 90 });

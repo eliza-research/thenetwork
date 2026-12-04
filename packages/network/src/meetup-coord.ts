@@ -248,19 +248,37 @@ const JUST_RIGHT_BARE_FILLERS = new Set([
   "still", "already", "actually", "really", "here", "outside", "home", "back",
   "inside", "also", "too", "again", "finally", "please", "thanks", "sorry",
 ]);
+const JUST_RIGHT_FIRST_PERSON = new Set(["i", "im", "i'm", "we", "we're"]);
+const JUST_RIGHT_POSSESSIVE = new Set(["my", "his", "her", "their", "the", "your", "our", "a", "an"]);
 function hasOtherSubjectBefore(before: string): boolean {
   if (JUST_RIGHT_OTHER_SUBJECT_RX.test(before)) return true;
   // Pronoun contractions without the apostrophe ("shes", "hes", "theyre").
   // Spelled out as whole words: "here" must not match ("he" + "re").
   if (/\b(?:shes|hes|theyre|youre|its)\b/i.test(before)) return true;
+  // A pronoun with a word after it names someone else ("she prob").
+  if (/\b(?:she|he|they|it)\b\s+[a-z]/i.test(before)) return true;
   // A possessive or article + noun names a person or a thing ("my car",
-  // "my friend", "the bar") — unless a comma follows the noun, which
-  // makes it a preamble ("my bad, just here" is still the sender).
-  const poss = /\b(?:my|his|her|their|the)\s+[a-z]+\b/i.exec(before);
+  // "my friend", "the bar", "a cab", "your friend") — unless a comma
+  // follows the noun, which makes it a preamble ("my bad, just here" is
+  // still the sender).
+  const poss = /\b(?:my|his|her|their|the|your|our|a|an)\s+[a-z]+\b/i.exec(before);
   if (poss && !before.slice(poss.index + poss[0].length).includes(",")) return true;
+  const words = before.trim().replace(/[,;:]+$/, "").split(/\s+/).filter(Boolean);
+  // Two or more words in a row that name nobody the sender is ("ben ito")
+  // are another subject. Fillers, first-person forms and possessives or
+  // articles name nobody, so they break such a run ("we're here and",
+  // "my bad, just here" stay the sender).
+  const known = (w: string) => {
+    const n = w.toLowerCase().replace(/[^a-z']/g, "");
+    return JUST_RIGHT_BARE_FILLERS.has(n) || JUST_RIGHT_FIRST_PERSON.has(n) || JUST_RIGHT_POSSESSIVE.has(n);
+  };
+  let run = 0;
+  for (const w of words) {
+    run = known(w) ? 0 : run + 1;
+    if (run >= 2) return true;
+  }
   // A single bare word before the cue is a name ("ben") unless it is a
   // filler ("ok", "hey", "still").
-  const words = before.trim().replace(/[,;:]+$/, "").split(/\s+/).filter(Boolean);
   if (words.length === 1 && !JUST_RIGHT_BARE_FILLERS.has(words[0]!.toLowerCase().replace(/[^a-z']/g, ""))) return true;
   return false;
 }
