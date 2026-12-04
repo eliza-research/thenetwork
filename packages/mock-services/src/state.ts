@@ -35,6 +35,7 @@ export type MockServiceName =
   | "venues"
   | "rentahuman"
   | "cloud_auth"
+  | "cf_access"
   | "devices"
   | "jobs"
   | "dating"
@@ -543,6 +544,8 @@ export interface MockSessionState {
   webhooks: Map<string, WebhookSubscription>;
   scripts: MockScriptedResponse[];
   capturedRequests: CapturedMockRequest[];
+  turnstileSites: Map<string, { hostname: string; singleUse?: boolean }>;
+  turnstileUsedTokens: Set<string>;
 }
 
 export const DEFAULT_MOCK_EPOCH_MS = Date.UTC(2026, 10, 1, 14, 0, 0);
@@ -650,6 +653,8 @@ export function createSessionState(sessionId: string, seed: number, startMs: num
     webhooks: new Map(),
     scripts: [],
     capturedRequests: [],
+    turnstileSites: new Map(),
+    turnstileUsedTokens: new Set(),
   };
 }
 
@@ -708,6 +713,13 @@ export class MockStateRegistry {
     return state;
   }
 
+  listSessions(): string[] {
+    if (!this.sessions.has("default") && this.sessions.size === 0) {
+      this.session("default");
+    }
+    return [...this.sessions.keys()].sort();
+  }
+
   nextId(state: MockSessionState, prefix: string): string {
     state.seq += 1;
     return `${prefix}_${state.seed}_${state.seq.toString(36).padStart(6, "0")}`;
@@ -715,10 +727,6 @@ export class MockStateRegistry {
 
   forkRng(state: MockSessionState, ...parts: Array<string | number>): Rng {
     return new Rng(hash32("mock", state.sessionId, state.seed, ...parts));
-  }
-
-  listSessionIds(): string[] {
-    return [...this.sessions.keys()].sort();
   }
 
   reset(opts: { seed?: number; startMs?: number; sessionId?: string } = {}): MockSessionState {

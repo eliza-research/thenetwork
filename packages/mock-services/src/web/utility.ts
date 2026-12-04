@@ -17,6 +17,7 @@ export async function handleUtilityWeb(
   const l2 = getLayer2State(ctx.state);
   const nowMs = ctx.registry.clock.now();
 
+  // ── 1. Twin Webmail Inbox (/web/mail and /web/mail/:id) ─────────────────
   if (path === "/web/mail" || path === "/web/mail/") {
     const toFilter = (url.searchParams.get("to") ?? "").trim().toLowerCase();
     const q = (url.searchParams.get("q") ?? "").trim().toLowerCase();
@@ -82,6 +83,7 @@ export async function handleUtilityWeb(
     };
   }
 
+  // ── 2. Eliza Cloud PKCE SSO Consent (/cloud/authorize) ──────────────────
   if (path === "/cloud/authorize") {
     if (method === "POST") {
       const form = await parseFormBody(req);

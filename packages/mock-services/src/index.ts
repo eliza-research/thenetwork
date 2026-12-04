@@ -1,5 +1,22 @@
 import { setTimeout as sleepMs } from "node:timers/promises";
 import type { Clock } from "@thenetwork/core";
+import {
+  asBoolean,
+  asNumber,
+  asRecord,
+  asString,
+  CORS_HEADERS,
+  FaultArmory,
+  parseCookies,
+  RequestLog,
+  resolveNamespace,
+  type ParsedRequest,
+} from "../../../tools/vibestack/vibestack/emulate/server.ts";
+import {
+  redactHeaders,
+  redactPayload,
+  redactStringSecrets,
+} from "../../../tools/vibestack/vibestack/emulate/verify.ts";
 import { serveHttp, type HttpServer } from "../../core/src/runtime/http.ts";
 import { ChaosEngine, type ChaosRule } from "./chaos.ts";
 import { jsonResponse, numField, parseJsonBody, strField, type ServiceContext, type ServiceResult } from "./http-helpers.ts";
@@ -64,16 +81,6 @@ import {
   type WebhookSubscription,
 } from "./state.ts";
 import { createTrafficSseResponse, sanitizeHeaders, TrafficLog, type MockTrafficEntry } from "./traffic.ts";
-import {
-  armControlFaultsFromParams,
-  asControlBoolean,
-  ControlFaultArmory,
-  ControlRequestLog,
-  queryParamsToRecord,
-  resolveRequestNamespace,
-  sanitizeNamespace,
-  VIBESTACK_CORS_HEADERS,
-} from "./vibestack-control.ts";
 import { handleWebTwinRequest } from "./web/index.ts";
 import {
   signDubPayload,
@@ -91,7 +98,6 @@ export * from "./chaos.ts";
 export * from "./traffic.ts";
 export * from "./webhooks.ts";
 export * from "./twin-fetch.ts";
-export * from "./vibestack-control.ts";
 export {
   getLayer2State,
   seedLayer2State,
@@ -119,7 +125,10 @@ export interface MockServicesOptions {
   clock?: Clock;
   s3Dir?: string;
   maxTrafficEntries?: number;
+  maxRequestLog?: number;
   webhookFetch?: typeof fetch;
+  /** Test-only opt-in to keep raw Authorization header in legacy `/_mock/state/requests` (default: false — redacted via `redactHeaders`). */
+  exposeRawAuthInCapturedRequests?: boolean;
 }
 
 export interface MockHandlerRuntime {
@@ -127,11 +136,11 @@ export interface MockHandlerRuntime {
   chaos: ChaosEngine;
   traffic: TrafficLog;
   webhooks: WebhookDispatcher;
-  controlFaults: ControlFaultArmory;
-  controlRequests: ControlRequestLog;
+  faults: FaultArmory;
+  requests: RequestLog;
   fetch: (req: Request) => Promise<Response>;
   setBaseUrl: (baseUrl: string) => void;
-  releaseStalls?: () => void;
+  cancelPendingTimers?: () => void;
 }
 
 export interface MockServicesServer extends MockHandlerRuntime {
@@ -178,6 +187,7 @@ function detectServiceFromPath(pathname: string): MockServiceName | null {
   if (pathname.startsWith("/ops/rentahuman")) return "rentahuman";
   if (pathname.startsWith("/ops/")) return "ops";
   if (pathname.startsWith("/cf/")) return "workers_ai";
+  if (pathname.startsWith("/cf-access/")) return "cf_access";
   if (pathname.startsWith("/google/places/") || pathname.startsWith("/venues/") || pathname === "/mcp/yelp") return "venues";
   if (pathname.startsWith("/cloud/")) return "cloud_auth";
   if (pathname.startsWith("/wda/adb/")) return "devices";
@@ -196,7 +206,7 @@ function detectServiceFromPath(pathname: string): MockServiceName | null {
   if (pathname.startsWith("/gmail")) return "gmail_web";
   if (pathname.startsWith("/llm/")) return "llm";
   if (pathname.startsWith("/turnstile/")) return "turnstile";
-  if (pathname.startsWith("/discovery/") || pathname.startsWith("/municipal/")) return "discovery";
+  if (pathname.startsWith("/discovery/")) return "discovery";
   return null;
 }
 
@@ -273,7 +283,7 @@ function summarizeServiceState(state: MockSessionState, service: string): Record
     };
   }
   if (service === "twilio") {
-    return { messages: state.twilioMessages, calls: state.twilioCalls };
+    return { messages: state.twilioMessages, calls: state.twilioCalls, verify: state.twilioVerify.records };
   }
   if (service === "email" || ["resend", "sendgrid", "postmark", "agentmail", "smtp"].includes(service)) {
     return {
@@ -361,6 +371,78 @@ function summarizeServiceState(state: MockSessionState, service: string): Record
   };
 }
 
+const FORBIDDEN_NAMESPACE_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
+function sanitizeNamespace(candidate: string | null | undefined): string | undefined {
+  if (!candidate) return undefined;
+  const trimmed = candidate.trim();
+  if (!trimmed || FORBIDDEN_NAMESPACE_KEYS.has(trimmed)) return undefined;
+  return trimmed;
+}
+
+function normalizeWebHeaders(headers: Headers): Record<string, string> {
+  const out: Record<string, string> = {};
+  headers.forEach((value, key) => {
+    const lower = key.toLowerCase();
+    if (FORBIDDEN_NAMESPACE_KEYS.has(lower)) return;
+    out[lower] = value;
+  });
+  return out;
+}
+
+function resolveRequestNamespace(req: Request, url: URL): { readonly namespace: string; readonly explicit?: string } {
+  const headers = normalizeWebHeaders(req.headers);
+  const cookies = parseCookies(headers.cookie);
+  const fromVibestack = resolveNamespace(headers, cookies, "default");
+  if (fromVibestack.explicit) return fromVibestack;
+  const fromMockHeader = sanitizeNamespace(req.headers.get("x-mock-session"));
+  if (fromMockHeader) return { namespace: fromMockHeader, explicit: fromMockHeader };
+  const fromQuery = sanitizeNamespace(url.searchParams.get("session"));
+  if (fromQuery) return { namespace: fromQuery, explicit: fromQuery };
+  return { namespace: "default" };
+}
+
+function queryToRecord(url: URL): Record<string, string> {
+  const query: Record<string, string> = {};
+  for (const [key, value] of url.searchParams.entries()) {
+    if (FORBIDDEN_NAMESPACE_KEYS.has(key)) continue;
+    query[key] = value;
+  }
+  return query;
+}
+
+function armFaultsFromParams(
+  params: Readonly<Record<string, unknown>>,
+  faults: FaultArmory,
+  explicitNamespace?: string,
+): void {
+  if (asBoolean(params.clear) === true) {
+    faults.clear(sanitizeNamespace(asString(params.namespace)) ?? explicitNamespace);
+    return;
+  }
+  const rulesRaw = Array.isArray(params.rules) ? params.rules : [params];
+  for (const item of rulesRaw) {
+    const rec = asRecord(item);
+    if (!rec) continue;
+    const faultPath = asString(rec.path) ?? "*";
+    const delayMs = asNumber(rec.delayMs ?? rec.delay_ms);
+    const stall = asBoolean(rec.stall);
+    const rawStatus = asNumber(rec.status);
+    const status = rawStatus ?? (delayMs === undefined && !stall ? 503 : undefined);
+    faults.arm({
+      method: asString(rec.method),
+      path: faultPath,
+      namespace: sanitizeNamespace(asString(rec.namespace)) ?? explicitNamespace,
+      status,
+      retryAfter: asNumber(rec.retryAfter ?? rec.retry_after),
+      body: rec.body,
+      remaining: asNumber(rec.remaining ?? rec.count) ?? 1,
+      delayMs,
+      stall,
+    });
+  }
+}
+
 export function createMockHandler(opts: MockServicesOptions = {}): MockHandlerRuntime {
   const registry = new MockStateRegistry({
     seed: opts.seed ?? 1,
@@ -371,10 +453,51 @@ export function createMockHandler(opts: MockServicesOptions = {}): MockHandlerRu
   const chaos = new ChaosEngine();
   const traffic = new TrafficLog(opts.maxTrafficEntries ?? 10_000);
   const webhooks = new WebhookDispatcher(registry.clock, opts.webhookFetch);
-  const controlFaults = new ControlFaultArmory();
-  const controlRequests = new ControlRequestLog(registry.clock, opts.maxTrafficEntries ?? 500);
-  const pendingStalls = new Set<() => void>();
+  const faults = new FaultArmory();
+  const requests = new RequestLog(opts.maxRequestLog ?? 500);
+  const pendingTimers = new Set<() => void>();
+  let stopped = false;
   let baseUrl = "http://127.0.0.1:4900";
+
+  const sleepCancellable = (ms: number, signal?: AbortSignal): Promise<boolean> =>
+    new Promise((resolve) => {
+      if (stopped || signal?.aborted) {
+        resolve(false);
+        return;
+      }
+      const cancel = (): void => {
+        clearTimeout(timer);
+        pendingTimers.delete(cancel);
+        signal?.removeEventListener("abort", onAbort);
+        resolve(false);
+      };
+      const onAbort = (): void => {
+        cancel();
+      };
+      const timer = setTimeout(() => {
+        pendingTimers.delete(cancel);
+        signal?.removeEventListener("abort", onAbort);
+        resolve(!stopped && !signal?.aborted);
+      }, ms);
+      timer.unref();
+      pendingTimers.add(cancel);
+      signal?.addEventListener("abort", onAbort, { once: true });
+    });
+
+  const waitUntilAbortedOrStopped = (signal?: AbortSignal): Promise<void> =>
+    new Promise((resolve) => {
+      if (stopped || signal?.aborted) {
+        resolve();
+        return;
+      }
+      const finish = (): void => {
+        pendingTimers.delete(finish);
+        signal?.removeEventListener("abort", finish);
+        resolve();
+      };
+      pendingTimers.add(finish);
+      signal?.addEventListener("abort", finish, { once: true });
+    });
 
   const makeCtx = (sessionId?: string | null): ServiceContext => ({
     registry,
@@ -387,115 +510,97 @@ export function createMockHandler(opts: MockServicesOptions = {}): MockHandlerRu
   async function handleVibestackControl(req: Request, url: URL): Promise<Response | null> {
     const path = url.pathname.replace(/\/+$/, "") || "/";
     if (!path.startsWith("/__control/")) return null;
-
-    if (req.method === "OPTIONS") {
-      const requested = req.headers.get("access-control-request-headers");
-      const headers = requested && requested.trim()
-        ? { ...VIBESTACK_CORS_HEADERS, "access-control-allow-headers": requested }
-        : VIBESTACK_CORS_HEADERS;
-      return new Response(null, { status: 204, headers });
-    }
-
-    const { namespace, explicit } = resolveRequestNamespace(req.headers);
-    const query = queryParamsToRecord(url);
+    const { namespace, explicit: explicitNamespace } = resolveRequestNamespace(req, url);
+    const query = queryToRecord(url);
     const body = req.method === "GET" || req.method === "HEAD" ? {} : await parseJsonBody(req);
     const params: Record<string, unknown> = { ...query, ...body };
 
     if (path === "/__control/reset" && req.method === "POST") {
-      const isAll = asControlBoolean(params.all) === true;
-      const targetNs = sanitizeNamespace(typeof params.namespace === "string" ? params.namespace : undefined) ?? explicit;
-      const seed = typeof params.seed === "number" ? params.seed : undefined;
-      const startMs = typeof params.startMs === "number" ? params.startMs : undefined;
-      if (isAll) {
-        registry.reset({ seed, startMs });
+      const targetNs = sanitizeNamespace(asString(params.namespace)) ?? explicitNamespace;
+      if (asBoolean(params.all) === true) {
+        registry.reset();
+        faults.clear();
+        requests.clear();
         chaos.clear();
         traffic.clear();
         webhooks.clearHistory();
-        controlFaults.clear();
-        controlRequests.clear();
-      } else {
-        const scopeNs = targetNs ?? namespace;
-        registry.reset({ sessionId: scopeNs, seed, startMs });
-        chaos.resetRateLimits(`${scopeNs}:`);
-        controlFaults.clear(scopeNs, { includeUnscoped: true });
-        controlRequests.clear(scopeNs);
+        return jsonResponse({ ok: true, reset: true, namespace: "*" });
       }
-      return jsonResponse(
-        {
-          ok: true,
-          reset: true,
-          namespace: isAll ? "*" : (targetNs ?? namespace),
-        },
-        200,
-        VIBESTACK_CORS_HEADERS,
-      );
+      const scopeNs = targetNs ?? namespace;
+      registry.reset({ sessionId: scopeNs });
+      faults.clear(scopeNs, { includeUnscoped: true });
+      requests.clear(scopeNs);
+      chaos.clear(scopeNs);
+      traffic.clear(scopeNs);
+      return jsonResponse({ ok: true, reset: true, namespace: scopeNs });
     }
 
     if (path === "/__control/requests" && req.method === "GET") {
-      const queryNs = url.searchParams.get("namespace");
+      const queryNs = query.namespace;
       const namespaceFilter =
         queryNs === "*"
           ? undefined
-          : (sanitizeNamespace(queryNs) ?? explicit);
-      const requests = controlRequests.list({
-        path: url.searchParams.get("path") ?? undefined,
-        method: url.searchParams.get("method") ?? undefined,
+          : (sanitizeNamespace(queryNs) ?? explicitNamespace);
+      const list = requests.list({
+        path: query.path,
+        method: query.method,
         namespace: namespaceFilter,
       });
-      return jsonResponse({ ok: true, requests }, 200, VIBESTACK_CORS_HEADERS);
+      return jsonResponse({ ok: true, requests: list });
     }
 
     if (path === "/__control/state" && req.method === "GET") {
-      const service = url.searchParams.get("service") ?? "all";
-      if (asControlBoolean(url.searchParams.get("all")) === true) {
-        registry.session("default");
+      const serviceSlice = query.service ?? "all";
+      if (asBoolean(query.all) === true) {
         const namespaces: Record<string, unknown> = Object.create(null) as Record<string, unknown>;
-        for (const ns of registry.listSessionIds()) {
-          namespaces[ns] = summarizeServiceState(registry.session(ns), service);
+        for (const ns of registry.listSessions()) {
+          if (FORBIDDEN_NAMESPACE_KEYS.has(ns)) continue;
+          namespaces[ns] = summarizeServiceState(registry.session(ns), serviceSlice);
         }
-        return jsonResponse({ ok: true, namespaces }, 200, VIBESTACK_CORS_HEADERS);
+        return jsonResponse({ ok: true, namespaces });
       }
-      const targetNs = sanitizeNamespace(url.searchParams.get("namespace")) ?? namespace;
-      const snapshot = summarizeServiceState(registry.session(targetNs), service);
-      return jsonResponse({ ok: true, namespace: targetNs, state: snapshot }, 200, VIBESTACK_CORS_HEADERS);
+      const targetNs = sanitizeNamespace(query.namespace) ?? namespace;
+      return jsonResponse({
+        ok: true,
+        namespace: targetNs,
+        state: summarizeServiceState(registry.session(targetNs), serviceSlice),
+      });
     }
 
     if (path === "/__control/fault" && req.method === "GET") {
-      const queryNs = url.searchParams.get("namespace");
+      const queryNs = query.namespace;
       const targetNs =
         queryNs === "*"
           ? undefined
-          : (sanitizeNamespace(queryNs) ?? explicit);
-      return jsonResponse({ ok: true, armed: controlFaults.list(targetNs) }, 200, VIBESTACK_CORS_HEADERS);
+          : (sanitizeNamespace(queryNs) ?? explicitNamespace);
+      return jsonResponse({ ok: true, armed: faults.list(targetNs) });
     }
 
     if (path === "/__control/fault" && req.method === "POST") {
-      armControlFaultsFromParams(params, controlFaults, explicit);
-      return jsonResponse({ ok: true, armed: controlFaults.list() }, 200, VIBESTACK_CORS_HEADERS);
+      armFaultsFromParams(params, faults, explicitNamespace);
+      return jsonResponse({ ok: true, armed: faults.list() });
     }
 
     if (path === "/__control/fault" && req.method === "DELETE") {
-      const queryNs = url.searchParams.get("namespace") ?? (typeof params.namespace === "string" ? params.namespace : undefined);
+      const queryNs = query.namespace ?? asString(params.namespace);
       const targetNs =
         queryNs === "*"
           ? undefined
-          : (sanitizeNamespace(queryNs) ?? explicit);
-      controlFaults.clear(targetNs);
-      return jsonResponse({ ok: true, cleared: true, armed: controlFaults.list() }, 200, VIBESTACK_CORS_HEADERS);
+          : (sanitizeNamespace(queryNs) ?? explicitNamespace);
+      faults.clear(targetNs);
+      return jsonResponse({ ok: true, cleared: true, armed: faults.list() });
     }
 
-    return jsonResponse({ ok: false, error: "unknown_control_route" }, 404, VIBESTACK_CORS_HEADERS);
+    return jsonResponse({ ok: false, error: "unknown_control_route" }, 404);
   }
 
   async function handleControlPlane(req: Request, url: URL): Promise<Response | null> {
+    const vibestackControl = await handleVibestackControl(req, url);
+    if (vibestackControl) return vibestackControl;
+
     const path = url.pathname.replace(/\/+$/, "") || "/";
     if (!path.startsWith("/_mock")) return null;
-    const resolvedNs = resolveRequestNamespace(req.headers);
-    const sessionId =
-      resolvedNs.explicit ??
-      sanitizeNamespace(url.searchParams.get("session")) ??
-      sanitizeNamespace(url.searchParams.get("namespace")) ??
-      undefined;
+    const { namespace: sessionId } = resolveRequestNamespace(req, url);
     const ctx = makeCtx(sessionId);
 
     if (path.startsWith("/_mock/venues/")) {
@@ -580,14 +685,16 @@ export function createMockHandler(opts: MockServicesOptions = {}): MockHandlerRu
           const rules = chaos.replaceRules(body.rules as ChaosRule[]);
           return jsonResponse({ ok: true, rules });
         }
-        const rule = body as unknown as ChaosRule;
+        const rule = body as unknown as ChaosRule & { sessionId?: string };
         if (!rule.id || !rule.fault) {
           return jsonResponse({ ok: false, error: "rule.id and rule.fault are required" }, 400);
         }
+        const scopedNs = sanitizeNamespace(rule.namespace ?? rule.sessionId);
         chaos.upsertRule({
           id: rule.id,
           service: rule.service ?? "*",
           pathPattern: rule.pathPattern,
+          ...(scopedNs ? { namespace: scopedNs } : {}),
           probability: typeof rule.probability === "number" ? rule.probability : 1,
           fault: rule.fault,
           startsAtSimMs: rule.startsAtSimMs,
@@ -627,20 +734,21 @@ export function createMockHandler(opts: MockServicesOptions = {}): MockHandlerRu
 
     if (path === "/_mock/reset" && req.method === "POST") {
       const body = await parseJsonBody(req);
-      const resetSession = strField(body, "sessionId") || undefined;
+      const resetSession = sanitizeNamespace(strField(body, "sessionId") || strField(body, "namespace")) || undefined;
       const seed = typeof body.seed === "number" ? body.seed : undefined;
       const startMs = typeof body.startMs === "number" ? body.startMs : undefined;
       const state = registry.reset({ seed, startMs, sessionId: resetSession });
       if (!resetSession) {
         chaos.clear();
         traffic.clear();
+        faults.clear();
+        requests.clear();
         webhooks.clearHistory();
-        controlFaults.clear();
-        controlRequests.clear();
       } else {
-        chaos.resetRateLimits(`${resetSession}:`);
-        controlFaults.clear(resetSession, { includeUnscoped: true });
-        controlRequests.clear(resetSession);
+        chaos.clear(resetSession);
+        traffic.clear(resetSession);
+        faults.clear(resetSession, { includeUnscoped: true });
+        requests.clear(resetSession);
       }
       return jsonResponse({
         ok: true,
@@ -834,13 +942,19 @@ export function createMockHandler(opts: MockServicesOptions = {}): MockHandlerRu
   }
 
   async function fetchHandler(req: Request): Promise<Response> {
+    if (req.method.toUpperCase() === "OPTIONS") {
+      const requested = req.headers.get("access-control-request-headers")?.trim();
+      const headers = requested
+        ? { ...CORS_HEADERS, "access-control-allow-headers": requested }
+        : CORS_HEADERS;
+      return new Response(null, { status: 204, headers });
+    }
+
     const url = new URL(req.url);
-    const vibestackControlRes = await handleVibestackControl(req, url);
-    if (vibestackControlRes) return vibestackControlRes;
     const controlRes = await handleControlPlane(req, url);
     if (controlRes) return controlRes;
 
-    const { namespace: sessionId } = resolveRequestNamespace(req.headers);
+    const { namespace: sessionId, explicit: explicitNamespace } = resolveRequestNamespace(req, url);
     const ctx = makeCtx(sessionId);
     const detected = detectServiceFromPath(url.pathname);
     const t0 = performance.now();
@@ -859,43 +973,47 @@ export function createMockHandler(opts: MockServicesOptions = {}): MockHandlerRu
       }
     }
 
-    controlRequests.record({
+    const rawHeaders = normalizeWebHeaders(req.headers);
+    const redactedHeaders = redactHeaders(rawHeaders);
+    const parsedForLog: ParsedRequest = {
+      method: req.method.toUpperCase(),
+      url,
+      pathname: p,
       namespace: sessionId,
-      method: req.method,
-      path: p,
-      query: queryParamsToRecord(url),
-      headers: sanitizeHeaders(req.headers),
-      body: capturedBodyJson !== null ? capturedBodyJson : (capturedBodyText ? capturedBodyText.slice(0, 8192) : undefined),
-    });
+      explicitNamespace,
+      cookies: {},
+      query: queryToRecord(url),
+      headers: redactedHeaders,
+      rawBody: capturedBodyText ? redactStringSecrets(capturedBodyText.slice(0, 8192)) : "",
+      body:
+        capturedBodyJson !== null
+          ? redactPayload(capturedBodyJson)
+          : capturedBodyText
+            ? redactStringSecrets(capturedBodyText.slice(0, 8192))
+            : undefined,
+      params: {},
+    };
+    requests.record(parsedForLog);
 
-    const controlFault = controlFaults.consume(req.method, p, sessionId);
-    if (controlFault) {
-      if (controlFault.delayMs !== undefined && controlFault.delayMs > 0) {
-        await sleepMs(Math.min(controlFault.delayMs, 5_000));
+    const armedFault = faults.consume(req.method, p, sessionId);
+    if (armedFault) {
+      if (armedFault.delayMs !== undefined && armedFault.delayMs > 0) {
+        const alive = await sleepCancellable(armedFault.delayMs, req.signal);
+        if (!alive) {
+          return jsonResponse({ ok: false, error: "fault_aborted" }, 499);
+        }
       }
-      if (controlFault.stall) {
-        await new Promise<void>((resolve) => {
-          const done = () => {
-            pendingStalls.delete(done);
-            req.signal.removeEventListener("abort", done);
-            resolve();
-          };
-          pendingStalls.add(done);
-          if (req.signal.aborted) {
-            done();
-            return;
-          }
-          req.signal.addEventListener("abort", done, { once: true });
-        });
-        return jsonResponse({ ok: false, error: "stalled" }, 504, VIBESTACK_CORS_HEADERS);
+      if (armedFault.stall) {
+        await waitUntilAbortedOrStopped(req.signal);
+        return jsonResponse({ ok: false, error: "fault_stalled" }, 504);
       }
-      if (controlFault.status !== undefined) {
-        const extraHeaders: Record<string, string> = {
-          ...VIBESTACK_CORS_HEADERS,
-          ...(controlFault.retryAfter !== undefined ? { "retry-after": String(controlFault.retryAfter) } : {}),
-        };
-        const errPayload = controlFault.body ?? { ok: false, error: `http_${controlFault.status}` };
-        const res = jsonResponse(errPayload, controlFault.status, extraHeaders);
+      if (armedFault.status !== undefined) {
+        const extraHeaders: Record<string, string> = {};
+        if (armedFault.retryAfter !== undefined) {
+          extraHeaders["retry-after"] = String(armedFault.retryAfter);
+        }
+        const faultBody = armedFault.body ?? { ok: false, error: `http_${armedFault.status}` };
+        const res = jsonResponse(faultBody, armedFault.status, extraHeaders);
         if (detected) {
           traffic.record({
             simTimeMs: registry.clock.now(),
@@ -903,11 +1021,11 @@ export function createMockHandler(opts: MockServicesOptions = {}): MockHandlerRu
             service: detected,
             method: req.method,
             path: p,
-            status: controlFault.status,
+            status: armedFault.status,
             latencyMs: Math.round(performance.now() - t0),
             requestSummary: { headers: sanitizeHeaders(req.headers) },
-            responseSummary: typeof errPayload === "object" && errPayload !== null ? (errPayload as Record<string, unknown>) : { value: errPayload },
-            chaosApplied: "vibestack_control_fault",
+            responseSummary: typeof faultBody === "object" && faultBody !== null ? (faultBody as Record<string, unknown>) : { body: faultBody },
+            chaosApplied: `fault_armory:${armedFault.path}`,
           });
         }
         return res;
@@ -915,7 +1033,7 @@ export function createMockHandler(opts: MockServicesOptions = {}): MockHandlerRu
     }
 
     if (detected) {
-      const httpFault = chaos.evaluateHttpFault(detected, url.pathname, registry.clock.now(), ctx.state.seed);
+      const httpFault = chaos.evaluateHttpFault(detected, url.pathname, registry.clock.now(), ctx.state.seed, sessionId);
       if (httpFault) {
         const { rule, delayMs } = httpFault;
         if (rule.fault.kind === "latency" && delayMs) {
@@ -937,7 +1055,7 @@ export function createMockHandler(opts: MockServicesOptions = {}): MockHandlerRu
         } else if (rule.fault.kind === "malformed_json") {
           const res = new Response("{malformed_json_payload", {
             status: 200,
-            headers: { "content-type": "application/json" },
+            headers: { ...CORS_HEADERS, "content-type": "application/json" },
           });
           traffic.record({
             simTimeMs: registry.clock.now(),
@@ -1013,13 +1131,21 @@ export function createMockHandler(opts: MockServicesOptions = {}): MockHandlerRu
     }
 
     if (detected) {
+      const rawAuth = req.headers.get("authorization");
+      const storedAuth = opts.exposeRawAuthInCapturedRequests
+        ? rawAuth
+        : (rawAuth !== null ? (redactedHeaders.authorization ?? null) : null);
       ctx.state.capturedRequests.push({
         service: detected,
         method: req.method,
         path: p,
-        authorization: req.headers.get("authorization"),
-        bodyText: capturedBodyText.slice(0, 8192),
-        bodyJson: capturedBodyJson,
+        authorization: storedAuth,
+        bodyText: opts.exposeRawAuthInCapturedRequests
+          ? capturedBodyText.slice(0, 8192)
+          : redactStringSecrets(capturedBodyText.slice(0, 8192)),
+        bodyJson: opts.exposeRawAuthInCapturedRequests
+          ? capturedBodyJson
+          : (capturedBodyJson !== null ? redactPayload(capturedBodyJson) : null),
       });
       if (ctx.state.capturedRequests.length > 500) {
         ctx.state.capturedRequests.splice(0, ctx.state.capturedRequests.length - 500);
@@ -1042,7 +1168,7 @@ export function createMockHandler(opts: MockServicesOptions = {}): MockHandlerRu
           hit.rawBody !== undefined
             ? new Response(hit.rawBody, {
                 status,
-                headers: { "content-type": hit.contentType ?? "application/json; charset=utf-8" },
+                headers: { ...CORS_HEADERS, "content-type": hit.contentType ?? "application/json; charset=utf-8" },
               })
             : jsonResponse(hit.body ?? {}, status);
         traffic.record({
@@ -1115,20 +1241,13 @@ export function createMockHandler(opts: MockServicesOptions = {}): MockHandlerRu
       const rewritten = new URL(url.toString());
       rewritten.pathname = `/ops${p}`;
       result = await handleApolloRequest(ctx, req, rewritten);
-    } else if (
-      p.startsWith("/ops/stripe/v1/treasury") ||
-      p.startsWith("/ops/stripe/v1/issuing") ||
-      p.startsWith("/ops/stripe/v1/accounts") ||
-      p.startsWith("/ops/stripe/v1/customers") ||
-      p.startsWith("/ops/stripe/v1/payment_intents") ||
-      p.startsWith("/ops/stripe/v1/webhook_endpoints")
-    ) {
+    } else if (p.startsWith("/ops/stripe/v1")) {
       result = await handleStripeRequest(ctx, req, url);
     } else if (p.startsWith("/ops/rentahuman/") && p !== "/ops/rentahuman/api/mcp") {
       result = await handleRentAHumanRequest(ctx, req, url);
-    } else if (p.startsWith("/ops/") || p.startsWith("/turnstile/")) {
+    } else if (p.startsWith("/ops/") || p.startsWith("/turnstile/") || p.startsWith("/cf-access/")) {
       result = await handleOpsRequest(ctx, req, url);
-    } else if (p.startsWith("/discovery/") || p.startsWith("/municipal/")) {
+    } else if (p.startsWith("/discovery/")) {
       result = await handleDiscoveryRequest(ctx, req, url);
     }
 
@@ -1162,15 +1281,16 @@ export function createMockHandler(opts: MockServicesOptions = {}): MockHandlerRu
     chaos,
     traffic,
     webhooks,
-    controlFaults,
-    controlRequests,
+    faults,
+    requests,
     fetch: fetchHandler,
     setBaseUrl: (nextUrl: string) => {
       baseUrl = nextUrl.replace(/\/$/, "");
     },
-    releaseStalls: () => {
-      for (const done of [...pendingStalls]) done();
-      pendingStalls.clear();
+    cancelPendingTimers: () => {
+      stopped = true;
+      for (const cancel of [...pendingTimers]) cancel();
+      pendingTimers.clear();
     },
   };
 }
@@ -1192,7 +1312,7 @@ export async function startMockServices(opts: MockServicesOptions = {}): Promise
     port: server.port,
     url,
     stop: async (force = false) => {
-      runtime.releaseStalls?.();
+      runtime.cancelPendingTimers?.();
       await server.stop(force);
     },
   };

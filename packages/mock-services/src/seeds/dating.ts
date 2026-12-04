@@ -5,7 +5,7 @@ const HOUR_MS = 3_600_000;
 export function buildSeedDatingProfiles(cities: readonly SeedCity[]): SeedDatingProfile[] {
   const allowed = new Set(cities);
   const all: SeedDatingProfile[] = [
-
+    // NYC (10: Hinge 4, Bumble 2, Tinder 2, BFF 2)
     {
       id: "date_nyc_hinge_01", app: "hinge", city: "nyc", neighborhood: "West Village",
       firstName: "Claire", age: 29, gender: "woman",
@@ -93,6 +93,7 @@ export function buildSeedDatingProfiles(cities: readonly SeedCity[]): SeedDating
       isPlatonicGroup: true, groupName: "Village Quiet Readers & Tea",
     },
 
+    // SF (7: Hinge 2, Bumble 2, Tinder 1, BFF 2)
     {
       id: "date_sf_hinge_01", app: "hinge", city: "sf", neighborhood: "Hayes Valley",
       firstName: "Audrey", age: 30, gender: "woman",
@@ -152,6 +153,7 @@ export function buildSeedDatingProfiles(cities: readonly SeedCity[]): SeedDating
       isPlatonicGroup: true, groupName: "Golden Gate Sketch Walkers",
     },
 
+    // LA (7: Hinge 2, Bumble 2, Tinder 2, BFF 1)
     {
       id: "date_la_hinge_01", app: "hinge", city: "la", neighborhood: "Silver Lake",
       firstName: "Camila", age: 28, gender: "woman",

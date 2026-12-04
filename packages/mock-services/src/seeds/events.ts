@@ -3,10 +3,15 @@ import type { SeedCity, SeedEvent } from "./types.ts";
 const HOUR_MS = 3_600_000;
 const DAY_MS = 24 * HOUR_MS;
 
+/**
+ * 36 deterministic events across NYC (16), SF (10), LA (10) spanning Luma, Meetup,
+ * Partiful, Eventbrite, and all-ages Municipal Parks (`w3wp-dpdi` compatible).
+ * ZERO Timeleft events (explicitly pruned).
+ */
 export function buildSeedEvents(startMs: number, cities: readonly SeedCity[]): SeedEvent[] {
   const allowed = new Set(cities);
   const all: SeedEvent[] = [
-
+    // NYC (16)
     {
       id: "evt_nyc_parks_01", site: "parks", city: "nyc",
       title: "Bryant Park Reading Room All-Ages Sketch & Book Hour",
@@ -168,6 +173,7 @@ export function buildSeedEvents(startMs: number, cities: readonly SeedCity[]): S
       tags: ["eventbrite", "interest:comedy"], guests: [],
     },
 
+    // SF (10)
     {
       id: "evt_sf_parks_01", site: "parks", city: "sf",
       title: "Golden Gate Park Botanical Sketch Walk",
@@ -269,6 +275,7 @@ export function buildSeedEvents(startMs: number, cities: readonly SeedCity[]): S
       tags: ["eventbrite", "singles", "nightlife"], guests: [],
     },
 
+    // LA (10)
     {
       id: "evt_la_parks_01", site: "parks", city: "la",
       title: "Griffith Park Morning All-Ages Trail Hike",

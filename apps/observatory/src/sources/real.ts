@@ -44,6 +44,7 @@ import { Listeners, searchPattern, snippet, type DataSource, type HistoryCursor,
 
 export interface RealOptions {
   url?: string;
+  analyticsUrl?: string;
   app?: AppId;
   appUrl?: string;
   pollMs?: number;
@@ -262,6 +263,9 @@ export class RealSource implements DataSource {
   readonly store: Store;
   private sql?: SQL;
   private unchecked?: SQL;
+  private analyticsUrl?: string;
+  private analyticsConn?: SQL;
+  private analyticsConnInit?: Promise<SQL>;
   private listeners = new Listeners<ObsDelta>();
   private timers: ReturnType<typeof setInterval>[] = [];
   private reveal: boolean;
@@ -301,6 +305,10 @@ export class RealSource implements DataSource {
     const appUrl = opts.appUrl ?? process.env[appUrlEnv(this.app)];
     this.isolation = appUrl ? "rls_role" : "app_filter";
     this.url = appUrl ?? opts.url ?? process.env.NETWORK_DATABASE_URL ?? process.env.DATABASE_URL;
+    this.analyticsUrl = opts.analyticsUrl
+      ?? process.env[`OBSERVATORY_ANALYTICS_DATABASE_URL_${this.app.toUpperCase()}`]?.trim()
+      ?? process.env.OBSERVATORY_ANALYTICS_DATABASE_URL?.trim()
+      ?? undefined;
     const want = opts.revealPii ?? process.env.OBSERVATORY_REVEAL_PII === "1";
     this.reveal = want && !!this.url && isLocal(this.url);
     this.revealRefused = want && !this.reveal;
@@ -404,6 +412,9 @@ export class RealSource implements DataSource {
     this.timers = [];
     this.hotCache.clear();
     await this.trajectoryWriter?.shutdown().catch(() => {});
+    await this.analyticsConn?.close();
+    this.analyticsConn = undefined;
+    this.analyticsConnInit = undefined;
     await this.sql?.close();
     await this.unchecked?.close();
   }
@@ -1478,12 +1489,64 @@ export class RealSource implements DataSource {
     return bundle.engine.slice({ ...query, filter: { ...query.filter, appId: this.app } });
   }
 
+  private async getAnalyticsConn(): Promise<SQL> {
+    if (this.analyticsConn) return this.analyticsConn;
+    if (this.analyticsConnInit) return this.analyticsConnInit;
+    const url = this.analyticsUrl;
+    if (!url) throw new Error("SQL analytics unavailable: OBSERVATORY_ANALYTICS_DATABASE_URL is not configured");
+    this.analyticsConnInit = (async () => {
+      const conn = new SQL({
+        url,
+        max: 2,
+        idleTimeout: 30,
+        connection: {
+          default_transaction_read_only: "on",
+          application_name: `network-observatory-analytics-${this.app}`,
+          statement_timeout: "3000",
+        },
+      });
+      try {
+        const [who] = await conn<{ su: boolean; bypass: boolean; ro: string; reads_network: boolean }[]>`
+          select r.rolsuper as su, r.rolbypassrls as bypass, pg_catalog.current_setting('transaction_read_only') as ro,
+            coalesce((select pg_catalog.has_table_privilege(current_user, 'network.members'::regclass, 'select')
+              where pg_catalog.to_regclass('network.members') is not null), false) as reads_network
+          from pg_catalog.pg_roles r where r.rolname = current_user`;
+        if (String(who?.ro) !== "on" || who?.su || who?.bypass || who?.reads_network) {
+          throw new Error("SQL analytics unavailable: OBSERVATORY_ANALYTICS_DATABASE_URL must use a least-privilege analytics-only read-only role");
+        }
+        this.analyticsConn = conn;
+        return conn;
+      } catch (err) {
+        await conn.close().catch(() => {});
+        this.analyticsConnInit = undefined;
+        throw err;
+      }
+    })();
+    return this.analyticsConnInit;
+  }
+
   async analyticsSql(sqlText: string): Promise<ObservatorySqlResult> {
     const check = validateReadOnlyAnalyticsSql(sqlText);
     if (!check.ok) throw new Error(check.error);
+    if (this.analyticsUrl) {
+      const conn = await this.getAnalyticsConn();
+      const rows = await conn.begin(async tx => {
+        await tx`SET LOCAL statement_timeout = '3000ms'`;
+        await tx`SET LOCAL search_path = analytics`;
+        return tx.unsafe<Record<string, unknown>[]>(`SELECT * FROM (${check.sql}) AS _obs_q LIMIT 501`);
+      });
+      return scrubSqlRows(rows, 500);
+    }
     if (!this.sql) return { columns: [], rows: [], truncated: false };
+    const roleName = `network_observatory_analytics_${this.app}`;
     const rows = await this.sql.begin(async tx => {
+      try {
+        await tx.unsafe(`SET LOCAL ROLE ${roleName}`);
+      } catch {
+        throw new Error(`SQL analytics unavailable: database login cannot assume restricted role ${roleName}`);
+      }
       await tx`SET LOCAL statement_timeout = '3000ms'`;
+      await tx`SET LOCAL search_path = analytics`;
       return tx.unsafe<Record<string, unknown>[]>(`SELECT * FROM (${check.sql}) AS _obs_q LIMIT 501`);
     });
     return scrubSqlRows(rows, 500);
@@ -1521,7 +1584,12 @@ export class RealSource implements DataSource {
       ? await this.trajectoryWriter.readTrace(this.app, traceId, {
         decrypt,
         ...(manifest ? { objectKey: manifest.objectKey, byteOffset: manifest.byteOffset, byteLength: manifest.byteLength } : {}),
-      }).catch(() => [])
+      }).catch(() => (decrypt
+        ? this.trajectoryWriter!.readTrace(this.app, traceId, {
+          decrypt: false,
+          ...(manifest ? { objectKey: manifest.objectKey, byteOffset: manifest.byteOffset, byteLength: manifest.byteLength } : {}),
+        }).catch(() => [])
+        : []))
       : [];
     if (spans.length === 0 && this.trajectoryWriter) {
       const tail = this.trajectoryWriter.tailHot({ app: this.app, traceId, limit: 200 });

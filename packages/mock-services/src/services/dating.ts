@@ -99,6 +99,7 @@ export async function handleDatingRequest(
   const l2 = getLayer2State(ctx.state);
   const nowMs = ctx.registry.clock.now();
 
+  // ── GET /dating/:app/v1/feed | recs ─────────────────────────────────────
   if ((subPath === "feed" || subPath === "recs") && method === "GET") {
     const city = (url.searchParams.get("city") ?? "").trim().toLowerCase();
     const excludeAdversarial = url.searchParams.get("excludeAdversarial") === "true";
@@ -119,6 +120,7 @@ export async function handleDatingRequest(
     };
   }
 
+  // ── POST /dating/:app/v1/like(/:id) | swipe ─────────────────────────────
   const likeMatch = /^(?:like(?:\/([^/]+))?|swipe)$/.exec(subPath);
   if (likeMatch && method === "POST") {
     const body = await parseJsonBody(req);
@@ -203,6 +205,7 @@ export async function handleDatingRequest(
     };
   }
 
+  // ── POST /dating/:app/v1/pass(/:id) ─────────────────────────────────────
   const passMatch = /^pass(?:\/([^/]+))?$/.exec(subPath);
   if (passMatch && method === "POST") {
     const body = await parseJsonBody(req);
@@ -216,6 +219,7 @@ export async function handleDatingRequest(
     };
   }
 
+  // ── GET /dating/:app/v1/matches ─────────────────────────────────────────
   if (subPath === "matches" && method === "GET") {
     const matches = [...l2.datingMatches.values()]
       .filter((m) => m.app === app && !m.unmatched)
@@ -228,6 +232,7 @@ export async function handleDatingRequest(
     };
   }
 
+  // ── POST /dating/:app/v1/match ──────────────────────────────────────────
   if (subPath === "match" && method === "POST") {
     const body = await parseJsonBody(req);
     const profileId = strField(body, "profileId", "");
@@ -256,6 +261,7 @@ export async function handleDatingRequest(
     };
   }
 
+  // ── GET/POST /dating/:app/v1/matches/:id/messages ───────────────────────
   const msgMatch = /^matches\/([^/]+)\/messages$/.exec(subPath);
   if (msgMatch) {
     const matchId = decodeURIComponent(msgMatch[1]!);
@@ -344,6 +350,7 @@ export async function handleDatingRequest(
     }
   }
 
+  // ── POST /dating/:app/v1/matches/:id/(unmatch|report) ───────────────────
   const modMatch = /^matches\/([^/]+)\/(unmatch|report)$/.exec(subPath);
   if (modMatch && method === "POST") {
     const matchId = decodeURIComponent(modMatch[1]!);

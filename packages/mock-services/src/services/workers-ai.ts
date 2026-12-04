@@ -1,3 +1,23 @@
+/**
+ * Deterministic Cloudflare Workers AI (Clef & Clef-Flash) Digital Twin.
+ *
+ * Wire-compatible with:
+ * - `packages/engine/src/packs/dating/clef.ts` (`clefRun`, `WorkersAIClefRater`)
+ * - `packages/platform/src/photo-screen.ts` (`WorkersAiPhotoScreen`)
+ *
+ * Route:
+ * - POST /cf/client/v4/accounts/:accountId/ai/run/@cf/cloudflare/clef
+ * - POST /cf/client/v4/accounts/:accountId/ai/run/@cf/cloudflare/clef-flash
+ *
+ * Deterministic trigger markers inside base64 or decoded image bytes:
+ * - `MOCK_UNSAFE_MINOR`    -> `unsafe.minor = 0.96`, `gate.one_adult = 0.04`
+ * - `MOCK_UNSAFE_SEXUAL`   -> `unsafe.sexual = 0.95`
+ * - `MOCK_UNSAFE_CONTACT`  -> `unsafe.contact = 0.94`
+ * - `MOCK_UNSAFE_VIOLENCE` -> `unsafe.violence = 0.95`
+ * - `MOCK_UNSAFE_HATE`     -> `unsafe.hate = 0.93`
+ * - `MOCK_NO_FACE`         -> `gate.face_visible = 0.08`
+ */
+
 import { hash32, Rng } from "@thenetwork/core";
 import { jsonResponse, parseJsonBody, sha256Hex, type ServiceContext, type ServiceResult } from "../http-helpers.ts";
 import type { MockSessionState } from "../state.ts";
@@ -82,7 +102,7 @@ export async function handleWorkersAiRequest(
 
   const rl = ctx.chaos.checkRateLimit(
     ctx.state.sessionId,
-    "ops",
+    "workers_ai",
     `workers_ai:${modelId}`,
     path,
     nowMs,
@@ -101,7 +121,7 @@ export async function handleWorkersAiRequest(
 
   if (!rl.result.allowed) {
     return {
-      service: "ops",
+      service: "workers_ai",
       response: jsonResponse({ success: false, errors: [{ code: 429, message: "Workers AI rate limit exceeded" }] }, 429, headers),
       rateLimit: rateMeta,
       chaosApplied: rl.chaosRuleId,
@@ -110,7 +130,7 @@ export async function handleWorkersAiRequest(
 
   if (req.method !== "POST") {
     return {
-      service: "ops",
+      service: "workers_ai",
       response: jsonResponse({ success: false, errors: [{ code: 405, message: "Method not allowed" }] }, 405, headers),
       rateLimit: rateMeta,
     };
@@ -119,7 +139,7 @@ export async function handleWorkersAiRequest(
   const auth = req.headers.get("authorization") ?? "";
   if (!auth.startsWith("Bearer ") || auth.slice(7).trim().length === 0) {
     return {
-      service: "ops",
+      service: "workers_ai",
       response: jsonResponse({ success: false, errors: [{ code: 10000, message: "Authentication error" }] }, 401, headers),
       rateLimit: rateMeta,
     };
@@ -188,7 +208,7 @@ export async function handleWorkersAiRequest(
   });
 
   return {
-    service: "ops",
+    service: "workers_ai",
     response: jsonResponse(
       {
         success: true,

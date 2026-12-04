@@ -1634,7 +1634,8 @@ export async function upsertSourcingTicket(
         venue_id = coalesce(excluded.venue_id, platform.external_sourcing_tickets.venue_id),
         closed_reason = excluded.closed_reason,
         updated_at = coalesce(${nowRef}::timestamptz, now())
-      where platform.external_sourcing_tickets.state not in ('warm_invite', 'closed')
+      where platform.external_sourcing_tickets.app_id = ${targetApp}
+        and platform.external_sourcing_tickets.state not in ('warm_invite', 'closed')
       returning id
     `;
     if (row || ticket.state !== "closed") {

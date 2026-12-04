@@ -101,6 +101,7 @@ export async function handleExchangeRequest(
   const l2 = getLayer2State(ctx.state);
   const nowMs = ctx.registry.clock.now();
 
+  // ── 1. StreetEasy ───────────────────────────────────────────────────────
   if (path === "/exchange/streeteasy/v1/listings" && method === "GET") {
     const listings = filterListings(l2.exchangeListings.values(), "streeteasy", url);
     return {
@@ -130,6 +131,7 @@ export async function handleExchangeRequest(
     };
   }
 
+  // ── 2. Zillow ───────────────────────────────────────────────────────────
   if (path === "/exchange/zillow/v1/search" && method === "GET") {
     const listings = filterListings(l2.exchangeListings.values(), "zillow", url);
     return {
@@ -159,6 +161,7 @@ export async function handleExchangeRequest(
     };
   }
 
+  // ── 3. SpareRoom ────────────────────────────────────────────────────────
   if (path === "/exchange/spareroom/v1/rooms" && method === "GET") {
     const rooms = filterListings(l2.exchangeListings.values(), "spareroom", url);
     return {
@@ -188,6 +191,7 @@ export async function handleExchangeRequest(
     };
   }
 
+  // ── 4. Facebook Marketplace ─────────────────────────────────────────────
   if (path === "/exchange/fb-marketplace/v1/items" && method === "GET") {
     const items = filterListings(l2.exchangeListings.values(), "fb-marketplace", url);
     return {
@@ -217,6 +221,7 @@ export async function handleExchangeRequest(
     };
   }
 
+  // ── 5. OfferUp ──────────────────────────────────────────────────────────
   if (path === "/exchange/offerup/v1/items" && method === "GET") {
     const items = filterListings(l2.exchangeListings.values(), "offerup", url);
     return {
@@ -246,6 +251,7 @@ export async function handleExchangeRequest(
     };
   }
 
+  // ── 6. Peerspace ────────────────────────────────────────────────────────
   if (path === "/exchange/peerspace/v1/spaces" && method === "GET") {
     const spaces = filterListings(l2.exchangeListings.values(), "peerspace", url);
     return {
@@ -275,6 +281,7 @@ export async function handleExchangeRequest(
     };
   }
 
+  // ── 7. Craigslist (Listings, Posting, Anonymous Relay Reply) ────────────
   const clPostMatch = /^\/exchange\/craigslist\/([^/]+)\/post\/?$/.exec(path);
   if (clPostMatch && method === "POST") {
     const city = normalizeCity(decodeURIComponent(clPostMatch[1]!)) || "nyc";

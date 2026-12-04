@@ -1,7 +1,7 @@
 # Spec reference
 
 This is the Vibestack `0.3.4` spec-language reference at revision
-[`6c6cf43`](https://github.com/lalalune/vibestack/blob/6c6cf43e6d097724ac37f95a4934e3b03600138b/SPEC.md).
+[`6c6cf43e`](https://github.com/lalalune/vibestack/blob/6c6cf43e6d097724ac37f95a4934e3b03600138b/SPEC.md).
 Use [The Network command map](README.md#commands) when this reference uses
 standalone Vibestack commands. The Network keeps its product requirements in
 [`spec/product/`](spec/product/README.md) and the action-based Quint flow

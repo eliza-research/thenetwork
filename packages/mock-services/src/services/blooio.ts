@@ -133,9 +133,17 @@ export async function handleBlooioRequest(
   }
 
   if (path === "/blooio/v1/api/send-message" && req.method === "POST") {
+    const auth = req.headers.get("authorization") ?? "";
+    if (!auth.startsWith("Bearer ") || auth.slice(7).trim().length === 0) {
+      return {
+        service: "blooio",
+        response: jsonResponse({ error: { code: "unauthorized", message: "Bearer token required" } }, 401, rateHeaders),
+        rateLimit: rateMeta,
+      };
+    }
     const body = await parseJsonBody(req);
-    const to = strField(body, "identifier");
-    const text = strField(body, "message");
+    const to = strField(body, "identifier") || strField(body, "to");
+    const text = strField(body, "message") || strField(body, "text");
     if (!to || !text) {
       return { service: "blooio", response: jsonResponse({ error: "invalid_request", message: "identifier and message required" }, 400, rateHeaders), rateLimit: rateMeta };
     }
@@ -297,9 +305,17 @@ export async function handleBlooioRequest(
     }
 
     const line = primaryLine(ctx, from);
-    const safetyChaos = ctx.chaos.domainFaultOf("blooio", path, nowMs, "blooio_safety");
+    const safetyChaos = ctx.chaos.domainFaultOf("blooio", path, nowMs, "blooio_safety", ctx.state.sessionId);
     const effectiveLineStatus = safetyChaos ? safetyChaos.fault.action : line.status;
     const conv = getOrCreateConversation(ctx, to, to);
+
+    if (line.planKind === "inbound" && conv.lastInboundAtMs === undefined) {
+      return {
+        service: "blooio",
+        response: jsonResponse({ error: { code: "inbound_only_no_prior_inbound", message: "Inbound-only line requires prior inbound message" } }, 403, rateHeaders),
+        rateLimit: rateMeta,
+      };
+    }
 
     if (effectiveLineStatus === "account_review") {
       return {

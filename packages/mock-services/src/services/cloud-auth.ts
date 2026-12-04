@@ -1,3 +1,21 @@
+/**
+ * Eliza Cloud PKCE S256 SSO & Network Delegation Digital Twin.
+ *
+ * Wire-compatible with:
+ * - `packages/platform/src/cloud-delegation.ts` (`/api/auth/sso-bridge/network-exchange`, `/network-validate`)
+ * - `tests/e2e/browser-cloud-join.e2e.test.ts` (`/network/sign-in`, `/cloud/authorize`)
+ *
+ * Routes:
+ * - GET  /cloud/authorize (alias /cloud/network/sign-in)
+ *   -> Renders semantic HTML SSO sign-in/approval form or auto-redirects when `auto=1`
+ * - POST /cloud/authorize
+ *   -> Issues single-use `enso_<64hex>` PKCE code and 303 redirects to `<networkSite>/api/auth/cloud/callback`
+ * - POST /cloud/api/auth/sso-bridge/network-exchange
+ *   -> Verifies PKCE S256 `SHA256(codeVerifier) === challenge`, consumes single-use code, issues `ensd_*` proof
+ * - POST /cloud/api/auth/sso-bridge/network-validate
+ *   -> Validates stored `ensd_*` proof and returns current identity
+ */
+
 import { createHash } from "node:crypto";
 import { jsonResponse, parseFormBody, parseJsonBody, strField, type ServiceContext, type ServiceResult } from "../http-helpers.ts";
 import type { MockSessionState } from "../state.ts";
@@ -91,6 +109,7 @@ export async function handleCloudAuthRequest(
   const nowMs = ctx.registry.clock.now();
   const st = getCloudAuthTwinState(ctx.state);
 
+  // ---- Interactive HTML Authorize / Sign-In ----
   if ((path === "/cloud/authorize" || path === "/cloud/network/sign-in") && req.method === "GET") {
     const challenge = url.searchParams.get("challenge") ?? url.searchParams.get("code_challenge") ?? "";
     const stateParam = url.searchParams.get("state") ?? "";
@@ -116,7 +135,7 @@ export async function handleCloudAuthRequest(
       const callback = new URL("/api/auth/cloud/callback", networkSite);
       callback.search = new URLSearchParams({ code, state: stateParam }).toString();
       return {
-        service: "ops",
+        service: "cloud_auth",
         response: new Response(null, { status: 303, headers: { location: callback.href, "cache-control": "no-store" } }),
         responseSummary: { redirect: callback.pathname, issuedCode: true },
       };
@@ -141,7 +160,7 @@ export async function handleCloudAuthRequest(
 </body>
 </html>`;
     return {
-      service: "ops",
+      service: "cloud_auth",
       response: new Response(html, { status: 200, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } }),
     };
   }
@@ -162,13 +181,13 @@ export async function handleCloudAuthRequest(
       callback.searchParams.set("error", "access_denied");
       if (stateParam) callback.searchParams.set("state", stateParam);
       return {
-        service: "ops",
+        service: "cloud_auth",
         response: new Response(null, { status: 302, headers: { location: callback.href, "cache-control": "no-store" } }),
         responseSummary: { denied: true, callback: callback.pathname },
       };
     }
     if (!challenge || !stateParam) {
-      return { service: "ops", response: jsonResponse({ error: "challenge and state are required" }, 400) };
+      return { service: "cloud_auth", response: jsonResponse({ error: "challenge and state are required" }, 400) };
     }
     ctx.state.seq += 1;
     const code = makeHexCode(ctx.state.seed, ctx.state.seq);
@@ -189,12 +208,13 @@ export async function handleCloudAuthRequest(
     callback.searchParams.set("code", code);
     callback.searchParams.set("state", stateParam);
     return {
-      service: "ops",
+      service: "cloud_auth",
       response: new Response(null, { status: 303, headers: { location: callback.href, "cache-control": "no-store" } }),
       responseSummary: { issuedCode: true, callback: callback.pathname },
     };
   }
 
+  // ---- PKCE Code Exchange ----
   if (
     (path === "/cloud/api/auth/sso-bridge/network-exchange" ||
       path === "/cloud/api/auth/sso-bridge/network-delegation/exchange") &&
@@ -206,7 +226,7 @@ export async function handleCloudAuthRequest(
     const rec = st.codes.get(code);
     if (!rec || rec.consumed || nowMs > rec.expiresAtMs || !pkceMatches(codeVerifier, rec.challenge)) {
       return {
-        service: "ops",
+        service: "cloud_auth",
         response: jsonResponse({ ok: false, error: "invalid_or_expired_code" }, 401),
         responseSummary: { ok: false },
       };
@@ -232,12 +252,13 @@ export async function handleCloudAuthRequest(
       expiresAtMs: nowMs + 7 * 86_400_000,
     });
     return {
-      service: "ops",
+      service: "cloud_auth",
       response: jsonResponse({ ...identity, identity, proof }, 200),
       responseSummary: { userId: rec.userId, issuedProof: true },
     };
   }
 
+  // ---- Delegation Validation ----
   if (
     (path === "/cloud/api/auth/sso-bridge/network-validate" ||
       path === "/cloud/api/auth/sso-bridge/network-delegation/validate") &&
@@ -247,17 +268,17 @@ export async function handleCloudAuthRequest(
     const proof = strField(body, "proof");
     const rec = st.proofs.get(proof);
     if (!rec || rec.revoked || nowMs > rec.expiresAtMs) {
-      return { service: "ops", response: jsonResponse({ ok: false, error: "invalid_proof" }, 403) };
+      return { service: "cloud_auth", response: jsonResponse({ ok: false, error: "invalid_proof" }, 403) };
     }
     return {
-      service: "ops",
+      service: "cloud_auth",
       response: jsonResponse({ ok: true, identity: rec.identity }, 200),
       responseSummary: { ok: true },
     };
   }
 
   return {
-    service: "ops",
+    service: "cloud_auth",
     response: jsonResponse({ error: `Unhandled Cloud Auth route ${req.method} ${path}` }, 404),
   };
 }

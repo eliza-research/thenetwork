@@ -22,6 +22,11 @@ export { handleExchangeWeb } from "./exchange.ts";
 export { handleProfessionalWeb } from "./professional.ts";
 export { handleUtilityWeb } from "./utility.ts";
 
+/**
+ * Unified dispatcher for all 5 parameterized semantic HTML5 twin families
+ * (`/web/*` and `/cloud/authorize`). Mount into `packages/mock-services/src/index.ts`
+ * in Wave 3B.
+ */
 export async function handleWebTwinRequest(
   ctx: ServiceContext,
   req: Request,

@@ -104,6 +104,7 @@ export async function handleEventsRequest(
   const l2 = getLayer2State(ctx.state);
   const nowMs = ctx.registry.clock.now();
 
+  // ── 1. Meetup GraphQL (/events/meetup/gql-ext) ──────────────────────────
   if (path === "/events/meetup/gql-ext" && method === "POST") {
     const body = await parseJsonBody(req);
     const query = strField(body, "query", "");
@@ -232,6 +233,7 @@ export async function handleEventsRequest(
     };
   }
 
+  // ── 2. Luma API (/events/luma/v1/*) ─────────────────────────────────────
   if ((path === "/events/luma/v1/calendar/list-events" || path === "/events/luma/v1/events/list") && method === "GET") {
     const city = normalizeCity(url.searchParams.get("city") ?? "");
     const calendarId = url.searchParams.get("calendar_api_id") ?? "";
@@ -371,6 +373,7 @@ export async function handleEventsRequest(
     };
   }
 
+  // ── 3. Eventbrite v3 Organization Events & Orders (NO dead /events/search/)
   const ebOrgMatch = /^\/events\/eventbrite\/v3\/organizations\/([^/]+)\/events\/?$/.exec(path);
   if (ebOrgMatch && method === "GET") {
     const orgId = decodeURIComponent(ebOrgMatch[1]!);
@@ -431,6 +434,7 @@ export async function handleEventsRequest(
     };
   }
 
+  // ── 4. Partiful API (/events/partiful/v1/*) ─────────────────────────────
   if (path === "/events/partiful/v1/events" && method === "GET") {
     const city = normalizeCity(url.searchParams.get("city") ?? "");
     const events = [...l2.events.values()]
@@ -486,6 +490,7 @@ export async function handleEventsRequest(
     };
   }
 
+  // ── 5. Municipal Parks Open Data (/events/parks/:city, w3wp-dpdi schema) ─
   const parksMatch = /^\/events\/parks\/([^/]+)\/?$/.exec(path);
   if (parksMatch && method === "GET") {
     const city = normalizeCity(decodeURIComponent(parksMatch[1]!));

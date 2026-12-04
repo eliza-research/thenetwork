@@ -5,6 +5,23 @@ import { pipeline } from "node:stream/promises";
 import { SimClock, type Clock } from "../../packages/core/src/clock.ts";
 import { serveHttp, type HttpServer } from "../../packages/core/src/runtime/http.ts";
 import { nodeReadable } from "../../packages/core/src/runtime/streams.ts";
+import {
+  asBoolean,
+  asNumber,
+  asRecord,
+  asString,
+  CORS_HEADERS,
+  FaultArmory,
+  parseCookies,
+  RequestLog,
+  resolveNamespace,
+  type ParsedRequest,
+} from "../../tools/vibestack/vibestack/emulate/server.ts";
+import {
+  redactHeaders,
+  redactPayload,
+  redactStringSecrets,
+} from "../../tools/vibestack/vibestack/emulate/verify.ts";
 import type { LoopbackTlsBundle } from "./tls.ts";
 
 export interface TrafficRecord {
@@ -151,6 +168,10 @@ export interface TwinServerOptions {
    */
   readonly transport?: "serveHttp" | "rawHttp";
   readonly handler: TwinHandler;
+  /** Optional hook invoked by `POST /__control/reset`. */
+  readonly onReset?: () => void | Promise<void>;
+  /** Optional state snapshot provider for `GET /__control/state`. */
+  readonly getState?: () => unknown;
 }
 
 export interface TwinServer {
@@ -161,6 +182,8 @@ export interface TwinServer {
   readonly protocol: "http" | "https";
   readonly faults: FaultInjector;
   readonly traffic: TrafficRecorder;
+  readonly controlFaults: FaultArmory;
+  readonly controlRequests: RequestLog;
   fault(rule: FaultRule): void;
   clearFaults(): void;
   records(): readonly TrafficRecord[];
@@ -289,11 +312,172 @@ async function writeNodeResponse(response: Response, out: ServerResponse, head: 
   }
 }
 
+const FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
+function sanitizeNs(candidate: string | undefined): string | undefined {
+  if (!candidate) return undefined;
+  const trimmed = candidate.trim();
+  if (!trimmed || FORBIDDEN_KEYS.has(trimmed)) return undefined;
+  return trimmed;
+}
+
+function queryToMap(url: URL): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [k, v] of url.searchParams.entries()) {
+    if (FORBIDDEN_KEYS.has(k)) continue;
+    out[k] = v;
+  }
+  return out;
+}
+
+function parseControlJson(bodyText: string): Record<string, unknown> {
+  if (!bodyText.trim()) return {};
+  try {
+    const parsed: unknown = JSON.parse(bodyText);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : {};
+  } catch {
+    return {};
+  }
+}
+
+function parseBodyForLog(bodyText: string): unknown {
+  if (!bodyText.trim()) return undefined;
+  if (bodyText.trimStart().startsWith("{") || bodyText.trimStart().startsWith("[")) {
+    try {
+      return redactPayload(JSON.parse(bodyText) as unknown);
+    } catch {
+      return redactStringSecrets(bodyText);
+    }
+  }
+  return redactStringSecrets(bodyText);
+}
+
 export async function createTwinServer(options: TwinServerOptions): Promise<TwinServer> {
   const clock = options.clock ?? new SimClock();
   const traffic = options.traffic ?? new TrafficRecorder();
   const faults = new FaultInjector();
+  const controlFaults = new FaultArmory();
+  const controlRequests = new RequestLog(500);
   const shutdown = new AbortController();
+
+  const handleControlRoute = async (
+    req: Request,
+    url: URL,
+    bodyText: string,
+    reqHeaders: Record<string, string>,
+  ): Promise<Response | null> => {
+    const pathname = url.pathname.replace(/\/+$/, "") || "/";
+    if (!pathname.startsWith("/__control/")) return null;
+    const cookies = parseCookies(reqHeaders.cookie);
+    const { namespace, explicit: explicitNamespace } = resolveNamespace(reqHeaders, cookies, "default");
+    const query = queryToMap(url);
+    const body = req.method === "GET" || req.method === "HEAD" ? {} : parseControlJson(bodyText);
+    const params: Record<string, unknown> = { ...query, ...body };
+
+    if (pathname === "/__control/reset" && req.method === "POST") {
+      const targetNs = sanitizeNs(asString(params.namespace)) ?? explicitNamespace;
+      if (asBoolean(params.all) === true || !targetNs) {
+        faults.clear();
+        controlFaults.clear();
+        controlRequests.clear();
+        traffic.clear(options.service);
+      } else {
+        controlFaults.clear(targetNs, { includeUnscoped: true });
+        controlRequests.clear(targetNs);
+      }
+      await options.onReset?.();
+      return jsonResponse(
+        {
+          ok: true,
+          reset: true,
+          namespace: asBoolean(params.all) ? "*" : (targetNs ?? namespace),
+        },
+        200,
+        CORS_HEADERS,
+      );
+    }
+
+    if (pathname === "/__control/requests" && req.method === "GET") {
+      const queryNs = query.namespace;
+      const namespaceFilter =
+        queryNs === "*"
+          ? undefined
+          : (sanitizeNs(queryNs) ?? explicitNamespace);
+      return jsonResponse(
+        {
+          ok: true,
+          requests: controlRequests.list({
+            path: query.path,
+            method: query.method,
+            namespace: namespaceFilter,
+          }),
+        },
+        200,
+        CORS_HEADERS,
+      );
+    }
+
+    if (pathname === "/__control/state" && req.method === "GET") {
+      const targetNs = sanitizeNs(query.namespace) ?? namespace;
+      const state = options.getState
+        ? options.getState()
+        : {
+            service: options.service,
+            trafficCount: traffic.list(options.service).length,
+            armedFaults: controlFaults.list().length,
+          };
+      if (asBoolean(query.all) === true) {
+        return jsonResponse({ ok: true, namespaces: { [targetNs]: state } }, 200, CORS_HEADERS);
+      }
+      return jsonResponse({ ok: true, namespace: targetNs, state }, 200, CORS_HEADERS);
+    }
+
+    if (pathname === "/__control/fault" && req.method === "GET") {
+      const queryNs = query.namespace;
+      const targetNs = queryNs === "*" ? undefined : (sanitizeNs(queryNs) ?? explicitNamespace);
+      return jsonResponse({ ok: true, armed: controlFaults.list(targetNs) }, 200, CORS_HEADERS);
+    }
+
+    if (pathname === "/__control/fault" && req.method === "POST") {
+      if (asBoolean(params.clear) === true) {
+        controlFaults.clear(sanitizeNs(asString(params.namespace)) ?? explicitNamespace);
+      } else {
+        const rulesRaw = Array.isArray(params.rules) ? params.rules : [params];
+        for (const item of rulesRaw) {
+          const rec = asRecord(item);
+          if (!rec) continue;
+          const faultPath = asString(rec.path) ?? "*";
+          const delayMs = asNumber(rec.delayMs ?? rec.delay_ms);
+          const stall = asBoolean(rec.stall);
+          const rawStatus = asNumber(rec.status);
+          const status = rawStatus ?? (delayMs === undefined && !stall ? 503 : undefined);
+          controlFaults.arm({
+            method: asString(rec.method),
+            path: faultPath,
+            namespace: sanitizeNs(asString(rec.namespace)) ?? explicitNamespace,
+            status,
+            retryAfter: asNumber(rec.retryAfter ?? rec.retry_after),
+            body: rec.body,
+            remaining: asNumber(rec.remaining ?? rec.count) ?? 1,
+            delayMs,
+            stall,
+          });
+        }
+      }
+      return jsonResponse({ ok: true, armed: controlFaults.list() }, 200, CORS_HEADERS);
+    }
+
+    if (pathname === "/__control/fault" && req.method === "DELETE") {
+      const queryNs = query.namespace ?? asString(params.namespace);
+      const targetNs = queryNs === "*" ? undefined : (sanitizeNs(queryNs) ?? explicitNamespace);
+      controlFaults.clear(targetNs);
+      return jsonResponse({ ok: true, cleared: true, armed: controlFaults.list() }, 200, CORS_HEADERS);
+    }
+
+    return jsonResponse({ ok: false, error: "unknown_control_route" }, 404, CORS_HEADERS);
+  };
 
   const processRequest = async (
     req: Request,
@@ -310,6 +494,83 @@ export async function createTwinServer(options: TwinServerOptions): Promise<Twin
           : new Uint8Array(await req.arrayBuffer());
     const bodyText = safeUtf8Preview(bodyBytes);
     const reqHeaders = headersToRecord(req.headers);
+
+    if (req.method.toUpperCase() === "OPTIONS" && url.pathname.startsWith("/__control/")) {
+      return new Response(null, { status: 204, headers: CORS_HEADERS });
+    }
+
+    const controlRes = await handleControlRoute(req, url, bodyText, reqHeaders);
+    if (controlRes) return controlRes;
+
+    const cookies = parseCookies(reqHeaders.cookie);
+    const { namespace, explicit: explicitNamespace } = resolveNamespace(reqHeaders, cookies, "default");
+    const parsedForLog: ParsedRequest = {
+      method: req.method.toUpperCase(),
+      url,
+      pathname: url.pathname,
+      namespace,
+      explicitNamespace,
+      cookies: {},
+      query: queryToMap(url),
+      headers: redactHeaders(reqHeaders),
+      rawBody: bodyText ? redactStringSecrets(bodyText) : "",
+      body: parseBodyForLog(bodyText),
+      params: {},
+    };
+    controlRequests.record(parsedForLog);
+
+    const armedControlFault = controlFaults.consume(req.method, url.pathname, namespace);
+    if (armedControlFault) {
+      const appliedLabel = `control_fault:${armedControlFault.path}`;
+      if (armedControlFault.delayMs !== undefined && armedControlFault.delayMs > 0) {
+        await sleep(armedControlFault.delayMs, shutdown.signal);
+      }
+      if (armedControlFault.stall) {
+        await new Promise<void>((resolve) => {
+          if (shutdown.signal.aborted || req.signal.aborted) {
+            resolve();
+            return;
+          }
+          const done = () => {
+            shutdown.signal.removeEventListener("abort", done);
+            req.signal.removeEventListener("abort", done);
+            resolve();
+          };
+          shutdown.signal.addEventListener("abort", done, { once: true });
+          req.signal.addEventListener("abort", done, { once: true });
+        });
+        if (preHeaderSocket) {
+          preHeaderSocket.destroy();
+          return PRE_HEADER_TCP_DROP;
+        }
+        return makeTcpDropStreamResponse();
+      }
+      if (armedControlFault.status !== undefined) {
+        const extraHeaders: Record<string, string> = { ...CORS_HEADERS };
+        if (armedControlFault.retryAfter !== undefined) {
+          extraHeaders["retry-after"] = String(armedControlFault.retryAfter);
+        }
+        const faultBody = armedControlFault.body ?? { ok: false, error: `http_${armedControlFault.status}` };
+        const faultRes = jsonResponse(faultBody, armedControlFault.status, extraHeaders);
+        traffic.record({
+          service: options.service,
+          method: req.method,
+          url: req.url,
+          path: url.pathname,
+          query: url.search,
+          requestHeaders: reqHeaders,
+          requestBodyText: bodyText,
+          requestBodyBytes: bodyBytes.byteLength,
+          status: faultRes.status,
+          responseHeaders: headersToRecord(faultRes.headers),
+          responseBodyText: JSON.stringify(faultBody),
+          latencyMs: performance.now() - t0,
+          timestampMs: clock.now(),
+          faultApplied: appliedLabel,
+        });
+        return faultRes;
+      }
+    }
 
     const matchedFault = faults.match(req, bodyBytes, url.pathname);
     let response: Response;
@@ -473,10 +734,18 @@ export async function createTwinServer(options: TwinServerOptions): Promise<Twin
       protocol,
       faults,
       traffic,
+      controlFaults,
+      controlRequests,
       fault: (rule) => faults.add(rule),
-      clearFaults: () => faults.clear(),
+      clearFaults: () => {
+        faults.clear();
+        controlFaults.clear();
+      },
       records: () => traffic.list(options.service),
-      clearTraffic: () => traffic.clear(options.service),
+      clearTraffic: () => {
+        traffic.clear(options.service);
+        controlRequests.clear();
+      },
       async stop() {
         if (stopped) return;
         stopped = true;
@@ -509,10 +778,18 @@ export async function createTwinServer(options: TwinServerOptions): Promise<Twin
     protocol: "http",
     faults,
     traffic,
+    controlFaults,
+    controlRequests,
     fault: (rule) => faults.add(rule),
-    clearFaults: () => faults.clear(),
+    clearFaults: () => {
+      faults.clear();
+      controlFaults.clear();
+    },
     records: () => traffic.list(options.service),
-    clearTraffic: () => traffic.clear(options.service),
+    clearTraffic: () => {
+      traffic.clear(options.service);
+      controlRequests.clear();
+    },
     async stop() {
       if (stopped) return;
       stopped = true;

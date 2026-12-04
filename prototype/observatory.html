@@ -597,6 +597,15 @@
       function isAdmin() {
         return can("admin");
       }
+      function canReviewAct() {
+        return isAdmin() || can("reviewer") || can("safety");
+      }
+      function canApproveOpp(o) {
+        return Boolean(o && o.status === "HeldForStaff" && canReviewAct() && (!o.hasMinor || state.teenIntrosOn));
+      }
+      function canOpenCrossApp() {
+        return isAdmin() || can("cross_app_safety");
+      }
 
       function addAudit(action, target, reason) {
         state.auditLog.unshift({
@@ -859,7 +868,7 @@
             <div class="chip-row">
               ${state.mode === "Game" ? `<button type="button" class="btn btn-outline btn-sm" data-pick-from-panel="${m.id}">Pick for intro</button>` : ""}
               ${state.mode === "Game" ? '<button type="button" class="btn btn-outline btn-sm" data-open-takeover>Play as</button>' : ""}
-              ${state.mode === "Real" && can("cross_app_safety") ? `<button type="button" class="btn btn-outline btn-sm" data-open-person="${m.id}">Cross-app view</button>` : ""}
+              ${state.mode === "Real" && canOpenCrossApp() ? `<button type="button" class="btn btn-outline btn-sm" data-open-person="${m.id}">Cross-app view</button>` : ""}
             </div>
 
             ${state.mode === "Game" ? `
@@ -958,8 +967,8 @@
               }).join(" ")}</div>
             </div>
             ${o.status === "HeldForStaff" ? `<div class="chip-row">
-              <button type="button" class="btn btn-primary btn-sm" data-approve-opp="${o.id}">Approve rev ${o.revision}</button>
-              <button type="button" class="btn btn-destructive btn-sm" data-open-review-act="${o.id}:reject">Reject</button>
+              <button type="button" class="btn btn-primary btn-sm" data-approve-opp="${o.id}" ${!canApproveOpp(o) ? `disabled title="${o.hasMinor && !state.teenIntrosOn ? "Teen introductions are stopped." : "Reviewer, safety, or admin role required."}"` : ""}>Approve rev ${o.revision}</button>
+              <button type="button" class="btn btn-destructive btn-sm" data-open-review-act="${o.id}:reject" ${!canReviewAct() ? 'disabled title="Reviewer, safety, or admin role required."' : ""}>Reject</button>
             </div>` : ""}
           </div>`;
         }
@@ -1162,13 +1171,13 @@
                 <div class="alert ${o.hasMinor ? "alert-info" : "alert-warn"}">${P.escapeHtml(o.verdict)}</div>
                 <div class="chip-row">
                   ${o.status === "HeldForStaff" ? `
-                    <button type="button" class="btn btn-primary btn-sm" data-approve-opp="${o.id}" data-proto-id="review-approve-${o.id}">Approve (rev ${o.revision})</button>
-                    <button type="button" class="btn btn-outline btn-sm" data-open-review-act="${o.id}:edit" data-proto-id="review-edit-${o.id}">Edit</button>
-                    <button type="button" class="btn btn-outline btn-sm" data-open-review-act="${o.id}:reroll" data-proto-id="review-reroll-${o.id}">Re-roll</button>
+                    <button type="button" class="btn btn-primary btn-sm" data-approve-opp="${o.id}" data-proto-id="review-approve-${o.id}" ${!canApproveOpp(o) ? `disabled title="${o.hasMinor && !state.teenIntrosOn ? "Teen introductions are stopped." : "Reviewer, safety, or admin role required."}"` : ""}>Approve (rev ${o.revision})</button>
+                    <button type="button" class="btn btn-outline btn-sm" data-open-review-act="${o.id}:edit" data-proto-id="review-edit-${o.id}" ${!canReviewAct() ? 'disabled title="Reviewer, safety, or admin role required."' : ""}>Edit</button>
+                    <button type="button" class="btn btn-outline btn-sm" data-open-review-act="${o.id}:reroll" data-proto-id="review-reroll-${o.id}" ${!canReviewAct() ? 'disabled title="Reviewer, safety, or admin role required."' : ""}>Re-roll</button>
                     <button type="button" class="btn btn-outline btn-sm" data-focus-opp="${o.id}">Inspect</button>
-                    <button type="button" class="btn btn-destructive btn-sm" data-open-review-act="${o.id}:reject" data-proto-id="review-reject-${o.id}">Reject</button>
+                    <button type="button" class="btn btn-destructive btn-sm" data-open-review-act="${o.id}:reject" data-proto-id="review-reject-${o.id}" ${!canReviewAct() ? 'disabled title="Reviewer, safety, or admin role required."' : ""}>Reject</button>
                   ` : o.status === "ReviewApproved" ? `
-                    <button type="button" class="btn btn-destructive btn-sm" data-open-review-act="${o.id}:stop" data-proto-id="review-stop-${o.id}">Stop before reveal</button>
+                    <button type="button" class="btn btn-destructive btn-sm" data-open-review-act="${o.id}:stop" data-proto-id="review-stop-${o.id}" ${!canReviewAct() ? 'disabled title="Reviewer, safety, or admin role required."' : ""}>Stop before reveal</button>
                   ` : P.statusMarkHtml("destructive", o.status)}
                 </div>
 
@@ -1577,9 +1586,13 @@
           return;
         }
 
-        // Enforce NoRoleView / cross-app-only initial view
+        // Enforce NoRoleView / cross-app-only initial view & cross-app gate
         if (state.roleProfile === "no_role") state.consoleView = "NoRoleView";
         else if (state.roleProfile === "cross_app_only" && state.consoleView === "WorkspaceView") state.consoleView = "AllAppsView";
+        if (!canOpenCrossApp()) {
+          state.lookupOpen = false;
+          if (state.consoleView === "PersonView") state.consoleView = state.roleProfile === "no_role" ? "NoRoleView" : "WorkspaceView";
+        }
 
         const tabs = [
           { id: "Review", label: `Review (${filteredOpps().filter((o) => o.status === "HeldForStaff").length})` },
@@ -1618,7 +1631,7 @@
                 <button type="button" class="segment${state.stage === "Graph" ? " active" : ""}" data-set-stage="Graph">Graph</button>
               </div>
               <input class="input" style="width:15rem;height:1.875rem;font-size:0.75rem" placeholder="Search (/) · Shift+Enter: safety convo" title="Press Enter to filter or Shift+Enter for logged safety conversation search (safety role required)" value="${P.escapeHtml(state.searchQuery)}" data-obs-search data-proto-id="obs-search" />
-              <button type="button" class="btn btn-outline btn-sm" data-toggle-lookup data-proto-id="obs-crossapp-btn">Cross-app</button>
+              ${canOpenCrossApp() ? '<button type="button" class="btn btn-outline btn-sm" data-toggle-lookup data-proto-id="obs-crossapp-btn">Cross-app</button>' : ""}
               <span class="muted" style="font-size:0.75rem" data-proto-id="obs-role-label">${P.escapeHtml(roleInfo().label)}</span>
               <button type="button" class="btn btn-ghost btn-sm" data-toggle-help aria-label="Help &amp; shortcuts" data-proto-id="obs-help-btn">?</button>
             </div>
@@ -1762,11 +1775,15 @@
           });
         });
         root.querySelectorAll("[data-toggle-lookup]").forEach((btn) => {
-          btn.addEventListener("click", () => { state.lookupOpen = !state.lookupOpen; state.helpOpen = false; state.lookupErr = ""; render(); });
+          btn.addEventListener("click", () => {
+            if (!canOpenCrossApp()) return;
+            state.lookupOpen = !state.lookupOpen; state.helpOpen = false; state.lookupErr = ""; render();
+          });
         });
         root.querySelector("[data-lookup-app]")?.addEventListener("change", (e) => { state.lookupApp = e.target.value; });
         root.querySelector("[data-lookup-input]")?.addEventListener("input", (e) => { state.lookupQuery = e.target.value; state.lookupErr = ""; });
         root.querySelector("[data-lookup-submit]")?.addEventListener("click", () => {
+          if (!canOpenCrossApp()) return;
           const q = state.lookupQuery.trim().toLowerCase();
           const found = MEMBERS.find((m) => m.id.toLowerCase() === q || m.name.toLowerCase().includes(q));
           if (!found) { state.lookupErr = "No member found for that id or name."; render(); return; }
@@ -1777,6 +1794,7 @@
         });
         root.querySelectorAll("[data-open-person]").forEach((btn) => {
           btn.addEventListener("click", () => {
+            if (!canOpenCrossApp()) return;
             state.personTargetId = btn.getAttribute("data-open-person") || "m1";
             state.consoleView = "PersonView";
             render();
@@ -2001,20 +2019,27 @@
         root.querySelectorAll("[data-approve-opp]").forEach((btn) => {
           btn.addEventListener("click", () => {
             const o = state.opps.find((x) => x.id === btn.getAttribute("data-approve-opp"));
-            if (o) {
-              o.status = "ReviewApproved"; o.stage = "Checking";
-              state.reviewActionOpp = null;
-              addAudit("review.approve", o.id, `Approved rev ${o.revision}`);
-              render();
-            }
+            if (!canApproveOpp(o)) return;
+            o.status = "ReviewApproved"; o.stage = "Checking";
+            state.reviewActionOpp = null;
+            addAudit("review.approve", o.id, `Approved rev ${o.revision}`);
+            render();
           });
         });
         root.querySelectorAll("[data-open-review-act]").forEach((btn) => {
           btn.addEventListener("click", () => {
+            if (!canReviewAct()) return;
             const [id, mode] = btn.getAttribute("data-open-review-act").split(":");
             const o = state.opps.find((x) => x.id === id);
+            if (!o) return;
+            if (mode === "stop" ? o.status !== "ReviewApproved" : o.status !== "HeldForStaff") return;
+            state.activeTab = "Review";
+            state.reviewSeg = mode === "stop" ? "Judged" : "Pending";
+            if (state.drawerSize === "collapsed") state.drawerSize = "compact";
+            const bucketIdx = reviewBucketList().findIndex((x) => x.id === id);
+            if (bucketIdx >= 0) state.selectedReviewIdx = bucketIdx;
             state.reviewActionOpp = { id, mode };
-            if (mode === "edit" && o) {
+            if (mode === "edit") {
               state.reviewEditTitle = o.title;
               state.reviewEditVenue = o.venue;
             }
@@ -2027,6 +2052,7 @@
         root.querySelector("[data-review-edit-title]")?.addEventListener("input", (e) => { state.reviewEditTitle = e.target.value; });
         root.querySelector("[data-review-edit-venue]")?.addEventListener("input", (e) => { state.reviewEditVenue = e.target.value; });
         root.querySelector("[data-save-review-edit]")?.addEventListener("click", (e) => {
+          if (!canReviewAct()) return;
           const o = state.opps.find((x) => x.id === e.target.getAttribute("data-save-review-edit"));
           if (o) {
             o.title = state.reviewEditTitle.trim() || o.title;
@@ -2039,6 +2065,7 @@
         });
         root.querySelectorAll("[data-do-reroll]").forEach((btn) => {
           btn.addEventListener("click", () => {
+            if (!canReviewAct()) return;
             const [oid, mid] = btn.getAttribute("data-do-reroll").split(":");
             const o = state.opps.find((x) => x.id === oid);
             if (o) {
@@ -2059,6 +2086,7 @@
         });
         root.querySelector("[data-reject-note]")?.addEventListener("input", (e) => { state.reviewRejectNote = e.target.value; });
         root.querySelector("[data-confirm-reject]")?.addEventListener("click", (e) => {
+          if (!canReviewAct()) return;
           const o = state.opps.find((x) => x.id === e.target.getAttribute("data-confirm-reject"));
           if (o) {
             o.status = "ReviewRejected"; o.stage = "Closed";
@@ -2077,6 +2105,7 @@
           });
         }
         root.querySelector("[data-confirm-stop]")?.addEventListener("click", (e) => {
+          if (!canReviewAct()) return;
           if (state.reviewStopReason.trim().length < 5) return;
           const o = state.opps.find((x) => x.id === e.target.getAttribute("data-confirm-stop"));
           if (o) {
@@ -2089,7 +2118,7 @@
           }
         });
 
-        // Safety: Teen switch (5-char reason + admin-only resume)
+        // Safety: Teen switch (5-char reason + admin-only resume + teen sweep on stop)
         root.querySelector("[data-ask-teen]")?.addEventListener("click", () => { state.teenConfirmOpen = true; state.teenReason = ""; render(); });
         root.querySelector("[data-cancel-teen]")?.addEventListener("click", () => { state.teenConfirmOpen = false; state.teenReason = ""; render(); });
         const teenReasonEl = root.querySelector("[data-teen-reason]");
@@ -2102,8 +2131,23 @@
         }
         root.querySelector("[data-confirm-teen]")?.addEventListener("click", () => {
           if (state.teenReason.trim().length < 5) return;
+          if (state.teenIntrosOn && !(isAdmin() || can("safety"))) return;
           if (!state.teenIntrosOn && !isAdmin()) return; // spec/teenIntroSwitch.md: admin ONLY to resume
           state.teenIntrosOn = !state.teenIntrosOn;
+          if (!state.teenIntrosOn) {
+            // spec/teenIntroSwitch.md (lawSwitchOffEndsTeenItems): sweep closes every open minor item
+            for (const o of state.opps) {
+              if (o.hasMinor && o.stage !== "Closed" && o.stage !== "Met") {
+                o.status = "ReviewStopped";
+                o.stage = "Closed";
+                o.verdict = "Auto-closed by teen sweep: teen introductions stopped by staff.";
+              }
+            }
+            if (state.reviewActionOpp) {
+              const target = state.opps.find((x) => x.id === state.reviewActionOpp.id);
+              if (target && target.hasMinor) state.reviewActionOpp = null;
+            }
+          }
           addAudit(state.teenIntrosOn ? "teenStop.resume" : "teenStop.stop", "friends+ntwrk", state.teenReason.trim());
           state.teenConfirmOpen = false;
           state.teenReason = "";
@@ -2214,13 +2258,17 @@
         }
         if (editing || state.signInView !== "ShowConsole") return;
 
+        if (e.key === "?") {
+          state.helpOpen = !state.helpOpen; render();
+          return;
+        }
+        if (state.consoleView !== "WorkspaceView") return;
+
         if (e.key === "/") {
           e.preventDefault();
           document.querySelector("[data-obs-search]")?.focus();
         } else if (e.key === "g") {
           state.stage = state.stage === "Map" ? "Graph" : "Map"; render();
-        } else if (e.key === "?") {
-          state.helpOpen = !state.helpOpen; render();
         } else if (e.key === "n" && state.mode === "Game") {
           stepSimMinutes(15); render();
         } else if (["j", "k", "a", "r", "e", "s", "x", "Enter"].includes(e.key)) {
@@ -2239,20 +2287,37 @@
             const sel = list[state.selectedReviewIdx];
             if (!sel) return;
             if (e.key === "Enter") { focusSubject("Opportunity", sel.id); }
-            else if (e.key === "a" && sel.status === "HeldForStaff") {
+            else if (e.key === "a" && canApproveOpp(sel)) {
               sel.status = "ReviewApproved"; sel.stage = "Checking";
+              state.reviewActionOpp = null;
               addAudit("review.approve", sel.id, `Approved via shortcut rev ${sel.revision}`);
               render();
-            } else if (e.key === "r" && sel.status === "HeldForStaff") {
-              state.reviewActionOpp = { id: sel.id, mode: "reject" }; render();
-            } else if (e.key === "e" && sel.status === "HeldForStaff") {
+            } else if (e.key === "r" && canReviewAct() && sel.status === "HeldForStaff") {
+              state.activeTab = "Review";
+              state.reviewSeg = "Pending";
+              if (state.drawerSize === "collapsed") state.drawerSize = "compact";
+              state.reviewActionOpp = { id: sel.id, mode: "reject" };
+              state.reviewRejectNote = "";
+              render();
+            } else if (e.key === "e" && canReviewAct() && sel.status === "HeldForStaff") {
+              state.activeTab = "Review";
+              state.reviewSeg = "Pending";
+              if (state.drawerSize === "collapsed") state.drawerSize = "compact";
               state.reviewActionOpp = { id: sel.id, mode: "edit" };
               state.reviewEditTitle = sel.title; state.reviewEditVenue = sel.venue;
               render();
-            } else if (e.key === "x" && sel.status === "HeldForStaff") {
-              state.reviewActionOpp = { id: sel.id, mode: "reroll" }; render();
-            } else if (e.key === "s" && sel.status === "ReviewApproved") {
-              state.reviewActionOpp = { id: sel.id, mode: "stop" }; state.reviewStopReason = ""; render();
+            } else if (e.key === "x" && canReviewAct() && sel.status === "HeldForStaff") {
+              state.activeTab = "Review";
+              state.reviewSeg = "Pending";
+              if (state.drawerSize === "collapsed") state.drawerSize = "compact";
+              state.reviewActionOpp = { id: sel.id, mode: "reroll" };
+              render();
+            } else if (e.key === "s" && canReviewAct() && sel.status === "ReviewApproved") {
+              state.activeTab = "Review";
+              state.reviewSeg = "Judged";
+              if (state.drawerSize === "collapsed") state.drawerSize = "compact";
+              state.reviewActionOpp = { id: sel.id, mode: "stop" }; state.reviewStopReason = "";
+              render();
             }
           }
         }
@@ -2292,6 +2357,8 @@
             btn.addEventListener("click", () => {
               state.roleProfile = btn.getAttribute("data-obs-role");
               state.signInView = "ShowConsole";
+              state.lookupOpen = false;
+              state.reviewActionOpp = null;
               if (state.roleProfile === "no_role") state.consoleView = "NoRoleView";
               else if (state.roleProfile === "cross_app_only") state.consoleView = "AllAppsView";
               else state.consoleView = "WorkspaceView";

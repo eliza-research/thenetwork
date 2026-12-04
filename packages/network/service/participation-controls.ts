@@ -85,7 +85,7 @@ const displayHour = (hour: number) => {
   return `${String(whole).padStart(2, "0")}:${String(mins).padStart(2, "0")}`;
 };
 
-export async function saveParticipationControl(tx: SQL, accounts: Pick<Accounts, "activeMembership" | "lowestAge">,
+export async function saveParticipationControl(tx: SQL, accounts: Pick<Accounts, "activeMembership" | "lowestAge" | "store">,
   owner: MemberCommandOwner, command: ParticipationCommand, appCategories: readonly string[], now: number): Promise<string | undefined> {
   const binding = await memberCommandOwner(tx, accounts, owner);
   const member = binding?.member;
@@ -139,8 +139,11 @@ export async function saveParticipationControl(tx: SQL, accounts: Pick<Accounts,
     reply = quietHoursEmpty(...hours) ? "Quiet hours are off for this app." : `Quiet hours are ${displayHour(hours[0])} to ${displayHour(hours[1])} local time for this app.`;
   } else {
     const { category, enable } = command;
+    const minorSignal = category === "romance" && enable && binding.person
+      ? await accounts.store.minorSignalOpen(binding.person.id)
+      : false;
     const age = category === "romance" && enable ? await accounts.lowestAge(e164, binding.person) : undefined;
-    if (!participationCategoryAllowed(category, enable, appCategories.includes(category), canMatchInApp(age, app))) {
+    if (!participationCategoryAllowed(category, enable, appCategories.includes(category), !minorSignal && canMatchInApp(age, app))) {
       return `${CATEGORY_LABELS[category]} suggestions are unavailable for this membership.`;
     }
     const current = Array.isArray(prefs.categoriesOptIn) ? prefs.categoriesOptIn : [];

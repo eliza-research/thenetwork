@@ -314,6 +314,121 @@ describe("Trajectory blob stores, zstd NDJSON, crypto-shredding, and minor redac
     expect(minorManifest?.personId).toBeNull();
     expect(minorManifest?.flags).toContain("minor_redacted");
   });
+
+  it("falls back per-span to payloadState='redacted' on PG 42501 permission denied instead of aborting the trace", async () => {
+    const clock = new SimClock(Date.UTC(2026, 10, 27, 13, 0, 0));
+    const blobStore = new MemoryTrajectoryBlobStore();
+    const manifestStore = new MemoryTrajectoryManifestStore();
+    const keyRing = new MemoryTrajectoryKeyRing("master-key-perm-denied-test-0123456789abcdef");
+    const writer = new BufferedTrajectoryWriter({
+      blobStore,
+      manifestStore,
+      keyRing,
+      clock,
+      workerId: "w-perm",
+      flushIntervalMs: 0,
+    });
+    const personId = "44444444-4444-4444-8444-444444444444";
+    writer.record({
+      schemaVersion: 1,
+      traceId: "trace-perm",
+      spanId: "sp-perm-1",
+      app: "ntwrk",
+      city: "nyc",
+      kind: "llm",
+      name: "llm.chat_completions",
+      startedAt: clock.now(),
+      durationMs: 40,
+      entityType: "member",
+      entityId: "m1",
+      personId,
+      status: "ok",
+      payload: { secret: "encrypted adult payload" },
+    });
+    writer.record({
+      schemaVersion: 1,
+      traceId: "trace-perm",
+      spanId: "sp-perm-2",
+      app: "ntwrk",
+      city: "nyc",
+      kind: "turn",
+      name: "system.turn",
+      startedAt: clock.now() + 10,
+      durationMs: 20,
+      status: "ok",
+      payload: { note: "system span" },
+    });
+    await writer.shutdown();
+
+    const deniedKeyRing = {
+      getOrCreateDek: keyRing.getOrCreateDek.bind(keyRing),
+      shredPerson: keyRing.shredPerson.bind(keyRing),
+      async resolveDek(dekRef: string) {
+        if (dekRef.startsWith("person:")) {
+          const err = Object.assign(new Error("permission denied for table trajectory_deks"), { code: "42501" });
+          throw err;
+        }
+        return keyRing.resolveDek(dekRef);
+      },
+    };
+    const obsReader = new BufferedTrajectoryWriter({
+      blobStore,
+      manifestStore,
+      keyRing: deniedKeyRing,
+      clock,
+      workerId: "obs-perm",
+      flushIntervalMs: 0,
+    });
+    const spans = await obsReader.readTrace("ntwrk", "trace-perm", { decrypt: true });
+    expect(spans).toHaveLength(2);
+    expect(spans[0]!.spanId).toBe("sp-perm-1");
+    expect(spans[0]!.payloadState).toBe("redacted");
+    expect(spans[0]!.payload).toBeUndefined();
+    expect(spans[1]!.spanId).toBe("sp-perm-2");
+    expect(spans[1]!.payloadState).toBe("decrypted");
+    expect(spans[1]!.payload).toEqual({ note: "system span" });
+  });
+
+  it("PgTrajectoryKeyRing queries analytics.trajectory_deks without caching plaintext DEKs across shreds", async () => {
+    const { PgTrajectoryKeyRing } = await import("../src/trajectory/keyring.ts");
+    const clock = new SimClock(Date.UTC(2026, 10, 27, 14, 0, 0));
+    const table = new Map<string, { key_version: number; wrapped_dek: Uint8Array }>();
+    const fakeSql = (async (strings: TemplateStringsArray, ...values: unknown[]) => {
+      const q = strings.join(" ").toLowerCase();
+      if (q.includes("insert into analytics.trajectory_deks")) {
+        const pid = String(values[0]);
+        const wrapped = values[1] as Uint8Array;
+        if (!table.has(pid)) {
+          table.set(pid, { key_version: 1, wrapped_dek: new Uint8Array(wrapped) });
+          return [{ key_version: 1, wrapped_dek: new Uint8Array(wrapped) }];
+        }
+        return [];
+      }
+      if (q.includes("delete from analytics.trajectory_deks")) {
+        table.delete(String(values[0]));
+        return [];
+      }
+      if (q.includes("select key_version, wrapped_dek from analytics.trajectory_deks")) {
+        const row = table.get(String(values[0]));
+        return row ? [{ key_version: row.key_version, wrapped_dek: new Uint8Array(row.wrapped_dek) }] : [];
+      }
+      return [];
+    }) as unknown as import("../src/runtime/postgres.ts").SQL;
+
+    const masterKey = "master-key-no-cache-shred-test-0123456789abcdef";
+    const ringProcessA = new PgTrajectoryKeyRing({ sql: fakeSql, masterKey, clock });
+    const ringProcessB = new PgTrajectoryKeyRing({ sql: fakeSql, masterKey, clock });
+    const personId = "55555555-5555-4555-8555-555555555555";
+
+    const created = await ringProcessA.getOrCreateDek({ personId, dayKey: "2026-11-27" });
+    expect(created).not.toBe("redacted");
+    if (created === "redacted") throw new Error("expected dek");
+    expect(await ringProcessA.resolveDek(created.dekRef)).toBeDefined();
+
+    // Process B shreds the person in Postgres; Process A must immediately fail to resolve the DEK.
+    await ringProcessB.shredPerson(personId);
+    expect(await ringProcessA.resolveDek(created.dekRef)).toBeUndefined();
+  });
 });
 
 describe("MemoryHotCache deterministic TTL, LRU, incr, and Pub/Sub", () => {
