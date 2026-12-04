@@ -239,7 +239,7 @@ const AFFIRMED_VOCATIVE = new RegExp(`^\\s*(?:yes|yeah|yep|yup|ya|ye|right|corre
 const WORD_WOMAN = new RegExp(`^(?:${G_WOMAN}|w|f|women|girls)$`);
 const WORD_MAN = new RegExp(`^(?:${G_MAN}|m|men|guys)$`);
 const WORD_NB = new RegExp(`^(?:${G_NB})$`);
-const ORIENT_ALONE_RX = new RegExp(`\\b${ME}\\s+(?:a\\s+|an\\s+|pretty\\s+|very\\s+|mostly\\s+|openly\\s+|proudly\\s+)?(straight|gay|lesbian|bisexual|bi|pansexual|pan|queer|ace|asexual)\\b(?![\\s-]*(?:friendly|bar|bars|club)\\b)|\\b(straight|gay|bi|queer|lesbian|pan)\\s+(?:here|btw|fwiw)\\b|(?:^|,)\\s*(lesbian|bisexual|bi|pansexual|pan|queer)\\s*[,.!]?\\s*(?:$|\\d)`);
+const ORIENT_ALONE_RX = new RegExp(`\\b${ME}\\s+(?:(?:a|an)\\s+(?:openly\\s+|proudly\\s+)?|(?:openly\\s+|proudly\\s+)(?:(?:a|an)\\s+)?|pretty\\s+|very\\s+|mostly\\s+)?(straight|gay|lesbian|bisexual|bi|pansexual|pan|queer|ace|asexual)\\b(?![\\s-]*(?:friendly|bar|bars|club)\\b)|\\b(straight|gay|bi|queer|lesbian|pan)\\s+(?:here|btw|fwiw)\\b|(?:^|,)\\s*(lesbian|bisexual|bi|pansexual|pan|queer)\\s*[,.!]?\\s*(?:$|\\d)`);
 function genderOfWord(w: string): Gender | undefined {
   const x = w.replace(/\s+/g, " ").trim();
   if (WORD_WOMAN.test(x)) return "woman";
