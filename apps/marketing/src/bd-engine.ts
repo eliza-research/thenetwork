@@ -259,6 +259,7 @@ export class BdPipelineEngine {
   ): Promise<{
     readonly challenge: DtmfCallbackChallenge;
     readonly expectedPin?: string;
+    readonly deliveryPin: string;
     readonly pinRedacted: boolean;
   }> {
     const issued = this.createDtmfCallbackChallenge(dealId, businessPhone, signingSecret, ttlMinutes);
@@ -267,8 +268,13 @@ export class BdPipelineEngine {
     }
     const deployed = isDeployedEnvironment(this.env);
     return deployed
-      ? { challenge: issued.challenge, pinRedacted: true }
-      : { challenge: issued.challenge, expectedPin: issued.expectedPin, pinRedacted: false };
+      ? { challenge: issued.challenge, deliveryPin: issued.expectedPin, pinRedacted: true }
+      : {
+          challenge: issued.challenge,
+          expectedPin: issued.expectedPin,
+          deliveryPin: issued.expectedPin,
+          pinRedacted: false,
+        };
   }
 
   async verifyPersistedDtmfPin(

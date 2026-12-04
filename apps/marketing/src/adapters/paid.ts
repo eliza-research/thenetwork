@@ -122,11 +122,63 @@ export interface SpendRecorderStore {
     tier: ImplementationTier;
     amountCents: number;
     entryType: "dry_run" | "reserve" | "commit" | "release" | "refund";
+    adjustsEntryId?: string;
+    fromReserve?: boolean;
     idempotencyKey: string;
     externalRef?: string | null;
     useSlopCash?: boolean;
     slopCashEnvEnabled?: boolean;
   }): Promise<unknown>;
+}
+
+const NUMERIC_LEDGER_ID_RE = /^[1-9]\d{0,17}$/;
+
+export async function releaseSpendReservation(
+  store: SpendRecorderStore,
+  input: {
+    campaignId: string;
+    taskId?: string | null;
+    adapterId: string;
+    tier: ImplementationTier;
+    amountCents: number;
+    idempotencyKey: string;
+    reserveEntryId?: string | null;
+    useSlopCash?: boolean;
+    slopCashEnvEnabled?: boolean;
+  },
+): Promise<void> {
+  const adjustsEntryId =
+    input.reserveEntryId && NUMERIC_LEDGER_ID_RE.test(input.reserveEntryId)
+      ? input.reserveEntryId
+      : undefined;
+  const base = {
+    campaignId: input.campaignId,
+    taskId: input.taskId ?? null,
+    adapterId: input.adapterId,
+    tier: input.tier,
+    amountCents: input.amountCents,
+    entryType: "release" as const,
+    idempotencyKey: input.idempotencyKey,
+    useSlopCash: input.useSlopCash,
+    slopCashEnvEnabled: input.slopCashEnvEnabled,
+  };
+  if (!adjustsEntryId) {
+    await store.authorizeSpend(base);
+    return;
+  }
+  try {
+    await store.authorizeSpend({ ...base, adjustsEntryId });
+  } catch (err) {
+    const code =
+      err && typeof err === "object" && "code" in err && typeof err.code === "string"
+        ? err.code
+        : "";
+    if (code === "INVALID_BUDGET_ADJUSTMENT" || code === "DURABLE_BUDGET_STORE_REQUIRED") {
+      await store.authorizeSpend(base);
+      return;
+    }
+    throw err;
+  }
 }
 
 export interface SpendAuthorizedEvent {
@@ -552,6 +604,28 @@ class UnsettledPaidDispatchError extends Error {
   }
 }
 
+class PreSettlementPaidDispatchError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "PreSettlementPaidDispatchError";
+  }
+}
+
+function throwProviderHttpError(providerLabel: string, status: number): never {
+  const message = `${providerLabel} HTTP ${status}`;
+  if ((status >= 400 && status < 500 && status !== 408) || status === 501 || status === 503) {
+    throw new PreSettlementPaidDispatchError(message);
+  }
+  throw new Error(message);
+}
+
+function isDefinitivePreSettlementFailure(err: unknown): boolean {
+  if (err instanceof UnsettledPaidDispatchError) return false;
+  if (err instanceof PreSettlementPaidDispatchError) return true;
+  if (err instanceof Error && err.name === "HttpValidationError") return true;
+  return false;
+}
+
 interface LiveDispatchRuntime {
   readonly blooioOutbound?: BlooioOutboundBridge;
 }
@@ -684,6 +758,7 @@ function buildAdapter<TInput>(
     receipt: AdapterReceipt<Record<string, unknown>>,
     context: AdapterExecuteContext,
     slopCashEnvEnabled: boolean,
+    fromReserve = false,
   ): Promise<void> => {
     if (!receipt.ok) return;
     if (opts.store && context.campaignId) {
@@ -691,9 +766,10 @@ function buildAdapter<TInput>(
         campaignId: context.campaignId,
         taskId: context.taskId ?? null,
         adapterId: `${def.id}:${receipt.provider}`,
-        tier: def.tier,
+        tier: (context.spend.tier || def.tier) as ImplementationTier,
         amountCents: receipt.amountCents,
         entryType: receipt.mode === "live" ? "commit" : "dry_run",
+        ...(fromReserve ? { fromReserve: true } : {}),
         idempotencyKey: context.idempotencyKey,
         externalRef: receipt.externalRef,
         useSlopCash: context.spend.useSlopCash,
@@ -1051,8 +1127,60 @@ function buildAdapter<TInput>(
       }
     }
 
+    let reserved = false;
+    let reserveEntryId: string | null = null;
+    if (opts.store && context.campaignId && amountCents > 0) {
+      try {
+        const reserveOut = (await opts.store.authorizeSpend({
+          campaignId: context.campaignId,
+          taskId: context.taskId ?? null,
+          adapterId: `${def.id}:${active.id}`,
+          tier: spendInput.tier as ImplementationTier,
+          amountCents,
+          entryType: "reserve",
+          idempotencyKey: `${context.idempotencyKey}:reserve`,
+          useSlopCash: spendInput.useSlopCash,
+          slopCashEnvEnabled,
+        })) as { entry?: { id?: string }; replayed?: boolean } | undefined;
+        if (reserveOut?.replayed === true) {
+          return {
+            ok: false,
+            adapterId: def.id,
+            provider: active.id,
+            mode: "blocked_policy",
+            executionMode,
+            authorized: false,
+            amountCents,
+            idempotencyKey: context.idempotencyKey,
+            externalRef: null,
+            reason: `Idempotency key '${context.idempotencyKey}' already reserved; refusing duplicate live dispatch.`,
+            data: null,
+            executedAt,
+          };
+        }
+        reserved = true;
+        reserveEntryId = typeof reserveOut?.entry?.id === "string" ? reserveOut.entry.id : null;
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        return {
+          ok: false,
+          adapterId: def.id,
+          provider: active.id,
+          mode: "blocked_policy",
+          executionMode,
+          authorized: false,
+          amountCents,
+          idempotencyKey: context.idempotencyKey,
+          externalRef: null,
+          reason: message,
+          data: null,
+          executedAt,
+        };
+      }
+    }
+
     const startMs = opts.clock.now();
-    let externalRef: string | null = null;
+    let liveRes: { externalRef: string | null; data: Record<string, unknown> };
     try {
       const wrappedFetch: FetchFn = opts.compliance
         ? async (url, init) => {
@@ -1071,7 +1199,7 @@ function buildAdapter<TInput>(
           }
         : opts.fetchFn;
 
-      const liveRes = await def.dispatchLive(
+      liveRes = await def.dispatchLive(
         active,
         input,
         amountCents,
@@ -1080,27 +1208,20 @@ function buildAdapter<TInput>(
         wrappedFetch,
         { blooioOutbound: opts.blooioOutbound },
       );
-      externalRef = liveRes.externalRef;
-      const receipt: AdapterReceipt<Record<string, unknown>> = {
-        ok: true,
-        adapterId: def.id,
-        provider: active.id,
-        mode: "live",
-        executionMode,
-        authorized: true,
-        amountCents,
-        idempotencyKey: context.idempotencyKey,
-        externalRef: liveRes.externalRef,
-        reason:
-          executionMode === "mock_twin"
-            ? `Executed via mock twin (${active.label}).`
-            : `Executed live via ${active.label}.`,
-        data: liveRes.data,
-        executedAt,
-      };
-      await recordLedger(receipt, context, slopCashEnvEnabled);
-      return receipt;
     } catch (err) {
+      if (reserved && opts.store && context.campaignId && isDefinitivePreSettlementFailure(err)) {
+        await releaseSpendReservation(opts.store, {
+          campaignId: context.campaignId,
+          taskId: context.taskId ?? null,
+          adapterId: `${def.id}:${active.id}`,
+          tier: spendInput.tier as ImplementationTier,
+          amountCents,
+          idempotencyKey: `${context.idempotencyKey}:release`,
+          reserveEntryId,
+          useSlopCash: spendInput.useSlopCash,
+          slopCashEnvEnabled,
+        }).catch(() => undefined);
+      }
       const message = err instanceof Error ? err.message : String(err);
       return {
         ok: false,
@@ -1111,10 +1232,40 @@ function buildAdapter<TInput>(
         authorized: true,
         amountCents,
         idempotencyKey: context.idempotencyKey,
-        externalRef: err instanceof UnsettledPaidDispatchError ? err.externalRef : externalRef,
+        externalRef: err instanceof UnsettledPaidDispatchError ? err.externalRef : null,
         reason: `Live provider '${active.id}' error: ${message}`,
         data: null,
         executedAt,
+      };
+    }
+
+    const receipt: AdapterReceipt<Record<string, unknown>> = {
+      ok: true,
+      adapterId: def.id,
+      provider: active.id,
+      mode: "live",
+      executionMode,
+      authorized: true,
+      amountCents,
+      idempotencyKey: context.idempotencyKey,
+      externalRef: liveRes.externalRef,
+      reason:
+        executionMode === "mock_twin"
+          ? `Executed via mock twin (${active.label}).`
+          : `Executed live via ${active.label}.`,
+      data: liveRes.data,
+      executedAt,
+    };
+    try {
+      await recordLedger(receipt, context, slopCashEnvEnabled, reserved);
+      return receipt;
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      return {
+        ...receipt,
+        ok: false,
+        reason: `Live provider '${active.id}' error: ${message}`,
+        data: null,
       };
     }
   };
@@ -1197,7 +1348,7 @@ const EMAIL_DEF: AdapterDefinition<EmailSendInput> = {
           ...(input.headers ? { headers: input.headers } : {}),
         },
       );
-      if (!res.ok) throw new Error(`Resend HTTP ${res.status}`);
+      if (!res.ok) throwProviderHttpError("Resend", res.status);
       const id = typeof res.json["id"] === "string" ? res.json["id"] : null;
       return { externalRef: id, data: res.json };
     }
@@ -1222,7 +1373,7 @@ const EMAIL_DEF: AdapterDefinition<EmailSendInput> = {
           ...(input.headers ? { headers: input.headers } : {}),
         },
       );
-      if (!res.ok) throw new Error(`AgentMail HTTP ${res.status}`);
+      if (!res.ok) throwProviderHttpError("AgentMail", res.status);
       const id =
         typeof res.json["message_id"] === "string"
           ? res.json["message_id"]
@@ -1236,7 +1387,7 @@ const EMAIL_DEF: AdapterDefinition<EmailSendInput> = {
       ? provider.endpoint
       : env["SMTP_RELAY_URL"]?.trim();
     if (!rawRelayUrl) {
-      throw new Error(
+      throw new PreSettlementPaidDispatchError(
         "SMTP live dispatch requires SMTP_RELAY_URL (HTTPS relay); configure MARKETING_GMAIL_ACCOUNT for local Gmail or RESEND_API_KEY/AGENTMAIL_API_KEY for API fallback.",
       );
     }
@@ -1262,7 +1413,7 @@ const EMAIL_DEF: AdapterDefinition<EmailSendInput> = {
         ...(input.html ? { html: input.html } : {}),
       },
     );
-    if (!res.ok) throw new Error(`SMTP Relay HTTP ${res.status}`);
+    if (!res.ok) throwProviderHttpError("SMTP Relay", res.status);
     const ref =
       typeof res.json["messageId"] === "string"
         ? res.json["messageId"]
@@ -1338,14 +1489,14 @@ const SMS_VOICE_DEF: AdapterDefinition<SmsVoiceInput> = {
           signal: AbortSignal.timeout(DEFAULT_HTTP_TIMEOUT_MS),
         });
         const json = await parseJsonSafe(res);
-        if (!res.ok) throw new Error(`Twilio Lookup HTTP ${res.status}`);
+        if (!res.ok) throwProviderHttpError("Twilio Lookup", res.status);
         return { externalRef: `twilio-lookup:${idempotencyKey}`, data: json };
       }
 
       const fromNumber =
         input.fromE164 ?? env["TWILIO_FROM_NUMBER"] ?? (loopback ? "+14155550100" : "");
       if (!fromNumber) {
-        throw new Error("Twilio requires fromE164 or TWILIO_FROM_NUMBER.");
+        throw new PreSettlementPaidDispatchError("Twilio requires fromE164 or TWILIO_FROM_NUMBER.");
       }
 
       if (input.action === "voice") {
@@ -1370,7 +1521,7 @@ const SMS_VOICE_DEF: AdapterDefinition<SmsVoiceInput> = {
           },
         );
         const json = await parseJsonSafe(res);
-        if (!res.ok) throw new Error(`Twilio Voice HTTP ${res.status}`);
+        if (!res.ok) throwProviderHttpError("Twilio Voice", res.status);
         const ref = typeof json["sid"] === "string" ? json["sid"] : null;
         return { externalRef: ref, data: json };
       }
@@ -1394,13 +1545,15 @@ const SMS_VOICE_DEF: AdapterDefinition<SmsVoiceInput> = {
         },
       );
       const json = await parseJsonSafe(res);
-      if (!res.ok) throw new Error(`Twilio SMS HTTP ${res.status}`);
+      if (!res.ok) throwProviderHttpError("Twilio SMS", res.status);
       const ref = typeof json["sid"] === "string" ? json["sid"] : null;
       return { externalRef: ref, data: json };
     }
 
     if (input.action === "lookup" || input.action === "voice") {
-      throw new Error(`Blooio does not support action '${input.action}'; configure Twilio for lookup/voice.`);
+      throw new PreSettlementPaidDispatchError(
+        `Blooio does not support action '${input.action}'; configure Twilio for lookup/voice.`,
+      );
     }
 
     if (runtime?.blooioOutbound) {
@@ -1413,7 +1566,7 @@ const SMS_VOICE_DEF: AdapterDefinition<SmsVoiceInput> = {
     }
 
     if (!isLoopbackHttpUrl(provider.endpoint)) {
-      throw new Error(
+      throw new PreSettlementPaidDispatchError(
         "Direct Blooio v1 send is disabled; route SMS through the verified OutboundQueue boundary.",
       );
     }
@@ -1433,7 +1586,7 @@ const SMS_VOICE_DEF: AdapterDefinition<SmsVoiceInput> = {
           message: input.body ?? "",
         },
       );
-      if (!res.ok) throw new Error(`Blooio HTTP ${res.status}`);
+      if (!res.ok) throwProviderHttpError("Blooio", res.status);
       const ref =
         typeof res.json["message_id"] === "string"
           ? res.json["message_id"]
@@ -1496,10 +1649,10 @@ function readRentAHumanReceipt(
   if (rpc.jsonrpc !== "2.0" || rpc.id !== requestId) {
     throw new Error("RentAHuman MCP did not return a matching JSON-RPC reply.");
   }
-  if (rpc.error != null) throw new Error("RentAHuman MCP JSON-RPC refusal.");
+  if (rpc.error != null) throw new PreSettlementPaidDispatchError("RentAHuman MCP JSON-RPC refusal.");
   const result = rentAHumanObject(rpc.result);
   if (!result) throw new Error("RentAHuman MCP reply has no tool result.");
-  if (result.isError === true) throw new Error("RentAHuman MCP tool refused the bounty.");
+  if (result.isError === true) throw new PreSettlementPaidDispatchError("RentAHuman MCP tool refused the bounty.");
   if (result.isError !== undefined && result.isError !== false) {
     throw new Error("RentAHuman MCP returned an invalid tool result.");
   }
@@ -1607,7 +1760,7 @@ const RENTAHUMAN_DEF: AdapterDefinition<RentAHumanInput> = {
         },
       },
     );
-    if (!res.ok) throw new Error(`RentAHuman MCP HTTP ${res.status}`);
+    if (!res.ok) throwProviderHttpError("RentAHuman MCP", res.status);
     return readRentAHumanReceipt(res.json, idempotencyKey, authorizedAmountCents);
   },
 };
@@ -1679,7 +1832,7 @@ const PRINT_FLIERS_DEF: AdapterDefinition<PrintFliersInput> = {
     if (provider.id === "printful") {
       const variantId = input.variantId ?? Number(env["PRINTFUL_DEFAULT_VARIANT_ID"] || 13490);
       if (!Number.isInteger(variantId) || variantId <= 0) {
-        throw new Error("Printful requires a positive integer variantId.");
+        throw new PreSettlementPaidDispatchError("Printful requires a positive integer variantId.");
       }
       const res = await requestJson(
         fetchFn,
@@ -1713,7 +1866,7 @@ const PRINT_FLIERS_DEF: AdapterDefinition<PrintFliersInput> = {
           },
         },
       );
-      if (!res.ok) throw new Error(`Printful HTTP ${res.status}`);
+      if (!res.ok) throwProviderHttpError("Printful", res.status);
       const resultObj =
         res.json["result"] && typeof res.json["result"] === "object"
           ? (res.json["result"] as Record<string, unknown>)
@@ -1747,7 +1900,7 @@ const PRINT_FLIERS_DEF: AdapterDefinition<PrintFliersInput> = {
         },
         { redirect: "error" },
       );
-      if (!res.ok) throw new Error(`4over HTTP ${res.status}`);
+      if (!res.ok) throwProviderHttpError("4over", res.status);
       const ref =
         typeof res.json["order_id"] === "string"
           ? res.json["order_id"]
@@ -1799,7 +1952,7 @@ const PRINT_FLIERS_DEF: AdapterDefinition<PrintFliersInput> = {
         back: input.backArtworkUrl ?? input.artworkUrl,
       },
     );
-    if (!res.ok) throw new Error(`Lob HTTP ${res.status}`);
+    if (!res.ok) throwProviderHttpError("Lob", res.status);
     const ref = typeof res.json["id"] === "string" ? res.json["id"] : `lob:${idempotencyKey}`;
     return { externalRef: ref, data: res.json };
   },
@@ -1857,7 +2010,7 @@ const QR_LINKS_DEF: AdapterDefinition<QrLinksInput> = {
         ...(input.tags ? { tags: input.tags } : {}),
       },
     );
-    if (!res.ok) throw new Error(`Dub.co HTTP ${res.status}`);
+    if (!res.ok) throwProviderHttpError("Dub.co", res.status);
     const id = res.json["id"];
     const shortLink = typeof res.json["shortLink"] === "string" ? res.json["shortLink"] : "";
     const shortUrl = URL.parse(shortLink);
@@ -1920,7 +2073,7 @@ const EVENTS_DEF: AdapterDefinition<EventsInput> = {
         visibility: input.visibility,
       }),
     );
-    if (!res.ok) throw new Error(`Luma HTTP ${res.status}`);
+    if (!res.ok) throwProviderHttpError("Luma", res.status);
     const event = parseLumaCreatedEvent(res.json);
     if (!event) throw new Error(`${LUMA_CREATE_OUTCOME_UNKNOWN}. Check the calendar before retrying.`);
     return { externalRef: event.id, data: res.json };
@@ -1990,7 +2143,7 @@ const MEDIA_VIDEO_DEF: AdapterDefinition<MediaVideoInput> = {
         redirect: "error",
         signal: AbortSignal.timeout(DEFAULT_HTTP_TIMEOUT_MS),
       });
-      if (!res.ok) throw new Error(`ElevenLabs HTTP ${res.status}`);
+      if (!res.ok) throwProviderHttpError("ElevenLabs", res.status);
       const buf = Buffer.from(await res.arrayBuffer());
       return {
         externalRef: `elevenlabs:${idempotencyKey}`,
@@ -2023,7 +2176,7 @@ const MEDIA_VIDEO_DEF: AdapterDefinition<MediaVideoInput> = {
           ...(input.audioId ? { audio_id: input.audioId } : {}),
         },
       );
-      if (!res.ok) throw new Error(`Hedra HTTP ${res.status}`);
+      if (!res.ok) throwProviderHttpError("Hedra", res.status);
       const ref =
         typeof res.json["id"] === "string"
           ? res.json["id"]
@@ -2046,7 +2199,7 @@ const MEDIA_VIDEO_DEF: AdapterDefinition<MediaVideoInput> = {
         aspect_ratio: input.aspectRatio ?? "9:16",
       },
     );
-    if (!res.ok) throw new Error(`Kling HTTP ${res.status}`);
+    if (!res.ok) throwProviderHttpError("Kling", res.status);
     const dataObj =
       res.json["data"] && typeof res.json["data"] === "object"
         ? (res.json["data"] as Record<string, unknown>)
@@ -2123,7 +2276,7 @@ const PAYOUTS_DEF: AdapterDefinition<PayoutInput> = {
         signal: AbortSignal.timeout(DEFAULT_HTTP_TIMEOUT_MS),
       });
       const json = await parseJsonSafe(res);
-      if (!res.ok) throw new Error(`Stripe Connect HTTP ${res.status}`);
+      if (!res.ok) throwProviderHttpError("Stripe Connect", res.status);
       const ref = typeof json["id"] === "string" ? json["id"].trim() : "";
       if (!ref) throw new Error("Stripe Connect payout receipt is missing a transfer ID.");
       return { externalRef: ref, data: json };
@@ -2164,7 +2317,7 @@ const PAYOUTS_DEF: AdapterDefinition<PayoutInput> = {
         },
       },
     );
-    if (!res.ok) throw new Error(`Tremendous HTTP ${res.status}`);
+    if (!res.ok) throwProviderHttpError("Tremendous", res.status);
     const orderObj =
       res.json["order"] && typeof res.json["order"] === "object"
         ? (res.json["order"] as Record<string, unknown>)
@@ -2241,7 +2394,7 @@ const ENRICHMENT_DEF: AdapterDefinition<ApolloEnrichmentInput> = {
         reveal_phone_number: false,
       },
     );
-    if (!res.ok) throw new Error(`Apollo HTTP ${res.status}`);
+    if (!res.ok) throwProviderHttpError("Apollo", res.status);
     const person =
       res.json["person"] && typeof res.json["person"] === "object"
         ? (res.json["person"] as Record<string, unknown>)
