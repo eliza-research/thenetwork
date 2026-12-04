@@ -43,6 +43,7 @@ import {
   validateExchangeTierEligibility,
 } from "../../network/src/exchange.ts";
 import { getCityPack } from "../../../apps/marketing/src/city-registry.ts";
+import { ExternalFallbackOrchestrator } from "../../network/service/fallback.ts";
 
 const START_MS = Date.UTC(2026, 10, 15, 14, 0, 0);
 
@@ -713,6 +714,69 @@ describe("external-recs: Pareto providers (LocalExchangeDeepLink, Luma/Eventbrit
     const muni = new MunicipalOpenDataProvider();
     expect(muni.allowsMinors).toBe(true);
     expect(filterExcludedEmployers([], ["Acme"])).toEqual([]);
+  });
+
+  test("solo concierge fallback lists only events in the member's city when the city term sits inside another place name", async () => {
+    const clock = new SimClock(START_MS);
+    const fetchMock: ExternalRecFetchFn = async (input) => {
+      const url = String(input);
+      if (url.includes("/v1/calendar/list-events")) {
+        return jsonResponse({
+          entries: [
+            ["evt-la", "Silver Lake Pottery Night", "Clay Hall, Los Angeles, CA"],
+            ["evt-atl", "Midtown Film Club", "Peachtree Cinema, Atlanta, GA"],
+            ["evt-lv", "Desert Sunrise Hike", "Red Rock Visitor Center, Las Vegas, NV"],
+            ["evt-mnl", "Makati Jazz Evening", "Ayala Triangle, Manila, Philippines"],
+          ].map(([id, name, address]) => ({
+            event: {
+              api_id: id,
+              name,
+              description: "Open to newcomers",
+              url: `https://lu.ma/${id}`,
+              start_at: "2026-11-22T16:00:00Z",
+              geo_address_info: { full_address: address },
+            },
+          })),
+        });
+      }
+      if (url.includes("/v3/organizations/org-99/events/")) {
+        return jsonResponse({
+          events: [{
+            id: "eb-orl",
+            name: { text: "Lake Eola Board Game Social" },
+            description: { text: "Casual games by the lake" },
+            url: "https://www.eventbrite.com/e/lake-eola-games-5501",
+            start: { utc: "2026-11-22T17:00:00Z" },
+            venue: { name: "Lakeside Pavilion", address: { city: "Orlando" } },
+          }],
+        });
+      }
+      return jsonResponse({}, 404);
+    };
+    const fallback = new ExternalFallbackOrchestrator({
+      clock,
+      provider: new CompositeExternalRecProvider({
+        clock,
+        providers: [new LumaEventsProvider(), new EventbriteEventsProvider()],
+        allowLiveNetwork: true,
+        fetchImpl: fetchMock,
+        env: { LUMA_API_KEY: "l-key", EVENTBRITE_API_TOKEN: "eb-tok", EVENTBRITE_ORG_ID: "org-99" },
+      }),
+    });
+    const res = await fallback.fetchRecommendations(null, {
+      appId: "friends",
+      memberId: "m-la" as never,
+      memberAge: 30,
+      city: "la",
+      domain: "friendship",
+      kind: "ExtPublicEvent",
+      candidateTags: [],
+      inNetworkCount: 0,
+      hoursWaited: 48,
+      memberRequested: true,
+      limit: 5,
+    });
+    expect(res.recs.map(r => r.url)).toEqual(["https://lu.ma/evt-la"]);
   });
 
   test("SimulatedExternalProvider supports all 5 launch cities cleanly with zero network", async () => {

@@ -96,7 +96,7 @@ function cityMatchesAddress(addressText: string, city: City): boolean {
   const spec = getCity(city);
   if (!spec) return true;
   const terms = [...new Set([spec.id, spec.name.toLowerCase(), spec.shortName.toLowerCase(), ...spec.aliases.map(a => a.toLowerCase())])];
-  return terms.some(term => term.length >= 2 && lower.includes(term));
+  return terms.some(term => term.length >= 2 && new RegExp(`\\b${term}\\b`).test(lower));
 }
 
 const MEETUP_SEARCH_QUERY = `query SearchPublicEvents($query: String!, $first: Int!) {
