@@ -178,6 +178,46 @@ describe("the built Pages _worker.js", () => {
       expect((await worker.fetch(new Request("https://ntwrk.party/_update-handoff"), { ASSETS: assets })).status).toBe(404);
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
+
+  test("forwards ctx so ctx.waitUntil receives telemetry promises on /_t", async () => {
+    const { buildSite, site } = await import("../sites/sites.ts");
+    const { mkdtempSync, rmSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const dir = mkdtempSync(join(tmpdir(), "pages-worker-ctx-"));
+    try {
+      expect((await buildSite(site("ntwrk"), dir)).ok).toBe(true);
+      const worker = (await import(join(dir, "_worker.js"))).default as {
+        fetch(r: Request, e: Partial<Env>, ctx?: ExecutionContextLike): Promise<Response>;
+      };
+      const pending: Promise<unknown>[] = [];
+      const pipelineEvents: Record<string, unknown>[] = [];
+      const res = await worker.fetch(
+        new Request("https://ntwrk.party/_t", {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            origin: "https://ntwrk.party",
+            "sec-fetch-site": "same-origin",
+          },
+          body: JSON.stringify({ event: "page_view", path: "/" }),
+        }),
+        {
+          ASSETS: { fetch: async () => new Response("asset") },
+          PLATFORM_PROXY_SECRET: SECRET,
+          TELEMETRY_PIPELINE: { send(evts) { pipelineEvents.push(...evts); } },
+          TELEMETRY_SALT: "telemetry-salt-worker-test",
+        },
+        { waitUntil(p) { pending.push(p); } },
+      );
+      expect(res.status).toBe(204);
+      expect(pending.length).toBeGreaterThan(0);
+      await Promise.all(pending);
+      expect(pipelineEvents).toHaveLength(1);
+      expect(pipelineEvents[0]).toMatchObject({ app: "ntwrk", event: "page_view", path: "/" });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });
 
 describe("body size", () => {

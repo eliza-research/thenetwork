@@ -130,8 +130,13 @@ describe("staff roles, audit and PII reveal", () => {
     const ok = await control(TOK.reviewer, { type: "review", oppId: item.id, decision: "approve", secondsSpent: 30 });
     expect(ok.status).toBe(200);
     const reviewer = ((await (await as(TOK.reviewer, "/api/me")).json()) as StaffUser).id;
-    const after = ((await (await as(TOK.analyst, "/api/state")).json()) as ObsState).opportunities.find(o => o.id === item.id)!;
-    expect(after.review).toMatchObject({ decision: "approve", reviewer, secondsSpent: 30 });
+    const afterFull = ((await (await as(TOK.reviewer, "/api/state")).json()) as ObsState).opportunities.find(o => o.id === item.id)!;
+    expect(afterFull.review).toMatchObject({ decision: "approve", reviewer, secondsSpent: 30 });
+    const afterCounts = ((await (await as(TOK.analyst, "/api/state")).json()) as ObsState).opportunities.find(o => o.id === item.id)!;
+    expect(afterCounts.review).toMatchObject({ decision: "approve", secondsSpent: 30 });
+    expect(afterCounts.review?.reviewer).toBeUndefined();
+    expect(afterCounts.review?.note).toBeUndefined();
+    expect(afterCounts.review?.judgeExplanation).toBeUndefined();
   }, T);
 
   test("an analyst's members carry no age band: no age, minor flag, under-13 decline, weekly or calendar opt-in or community", async () => {
@@ -1045,5 +1050,51 @@ describe("tokens, Access keys and the lab (OBS-11)", () => {
     expect(lab.running).toBe(0);
     await expect(readFile(started)).rejects.toMatchObject({ code: "ENOENT" });
     expect(await lab.get(run.id)).toMatchObject({ status: "failed", error: "the server stopped before the run finished" });
+  });
+
+  test("countsOpp strips free-text review.note, review.judgeExplanation, and review.reviewer for counts-only roles", async () => {
+    const { countsOpp } = await import("../src/shape.ts");
+    const shaped = countsOpp({
+      id: "opp-leak-check",
+      kind: "intro",
+      source: "engine",
+      generator: "friends",
+      city: "nyc",
+      objective: "Private member objective",
+      score: 0.9,
+      explanations: { m1: "Private explanation" },
+      exploration: false,
+      participants: ["m1", "m2"],
+      alternates: [],
+      state: "PROPOSED",
+      status: { m1: "pending", m2: "pending" },
+      enjoyment: {},
+      createdAt: 1_700_000_000_000,
+      updatedAt: 1_700_000_000_000,
+      review: {
+        queuedAt: 1_700_000_000_000,
+        deadline: 1_700_003_600_000,
+        decision: "approve",
+        reason: "safety",
+        note: "Sensitive staff note mentioning Alice Smith",
+        reviewer: "staff@ntwrk.party",
+        judgeVerdict: "flag",
+        judgeExplanation: "Detailed LLM explanation about member Alice",
+        approver: "staff",
+      },
+    });
+    expect(shaped.objective).toBe("");
+    expect(shaped.explanations).toEqual({});
+    expect(shaped.review).toEqual({
+      queuedAt: 1_700_000_000_000,
+      deadline: 1_700_003_600_000,
+      decision: "approve",
+      reason: "safety",
+      judgeVerdict: "flag",
+      approver: "staff",
+    });
+    expect(shaped.review?.note).toBeUndefined();
+    expect(shaped.review?.judgeExplanation).toBeUndefined();
+    expect(shaped.review?.reviewer).toBeUndefined();
   });
 });

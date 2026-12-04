@@ -25,12 +25,13 @@ import {
   type ExchangeSubCategory,
   type MemberId,
 } from "@thenetwork/core";
-import type { QualityBand } from "../../core/src/generated/qualityAndLeague.ts";
+import { memberQualityBand, type QualityBand } from "../../core/src/generated/qualityAndLeague.ts";
 import { ageOnDay, signupAgeAt } from "../../core/src/generated/memberAge.ts";
 import { allowed, rolesFor } from "../../../apps/observatory/src/staff.ts";
 import type { StaffRole, StaffUser } from "../../../apps/observatory/src/types.ts";
 import { standingIntentRecheckDue } from "../../core/src/generated/standingIntent.ts";
 import type { SQL } from "../../core/src/runtime/postgres.ts";
+import { isVoipLineType } from "../../platform/src/accounts.ts";
 import type { AppId } from "../../platform/src/apps.ts";
 import { readCapped } from "../../platform/src/body.ts";
 import type { BoundedHomeHelpVenue, HomeHelpVenueActor, HomeHelpVenueVersion } from "../src/bounded-home-help-venue.ts";
@@ -273,6 +274,75 @@ export async function listActiveExchangeItemsForCity(
   return rows.map(rowToExchangeItem);
 }
 
+export async function resolveMemberQualityBand(tx: SQL, memberId: MemberId): Promise<QualityBand> {
+  const [row] = await tx<{
+    quarantined: boolean;
+    safety_held: boolean;
+    restricted: boolean;
+    profile_line_type: string | null;
+    phone_line_type: string | null;
+    hype_pitch: boolean;
+    self_promo_count: number;
+  }[]>`
+    select
+      coalesce(
+        m.person_id is not null and exists(
+          select 1 from platform.person_safety_quarantine q
+          where q.person_id = m.person_id::text and q.active = true and q.cleared_at is null
+        ),
+        false
+      ) as quarantined,
+      coalesce(
+        m.person_id is not null and exists(
+          select 1 from platform.staff_safety_holds h
+          where h.person_id = m.person_id
+            and (h.app_id is null or h.app_id = 'ntwrk')
+            and not ('ntwrk' = any(h.released_apps))
+        ),
+        false
+      ) as safety_held,
+      coalesce(m.account_status = 'restricted', false) as restricted,
+      (
+        select ms.profile->>'phoneLineType'
+        from platform.memberships ms
+        where ms.person_id = m.person_id and ms.app_id = m.app_id and ms.member_id = m.id
+        limit 1
+      ) as profile_line_type,
+      (
+        select ph.line_type
+        from platform.phone_identities ph
+        where ph.person_id = m.person_id and ph.hold is null and ph.line_type is not null
+        order by ph.verified_at desc, ph.e164
+        limit 1
+      ) as phone_line_type,
+      exists(
+        select 1 from network.facets f
+        where f.app_id = 'ntwrk' and f.member_id = m.id
+          and (f.tags @> array['hv:hype:pitch']::text[] or f.value ilike '%hv:hype:pitch%')
+      ) as hype_pitch,
+      coalesce((
+        select count(distinct s.reporter_hash)::int
+        from platform.person_boundary_signals s
+        left join platform.people p on p.id = m.person_id
+        where s.kind = 'self_promotion'
+          and (s.subject_person_id = m.person_id::text or (p.phone_hash is not null and s.subject_phone_hash = p.phone_hash))
+      ), 0) as self_promo_count
+    from network.members m
+    where m.app_id = 'ntwrk' and m.id = ${memberId}
+    limit 1
+  `;
+  if (!row) return "Q1Probationary";
+  const voip = isVoipLineType(row.profile_line_type) || isVoipLineType(row.phone_line_type);
+  const sybilOrQuarantine = row.quarantined || row.safety_held || row.restricted;
+  if (sybilOrQuarantine || voip) {
+    return memberQualityBand(5, 10, 15, 5, voip, sybilOrQuarantine, false, false);
+  }
+  if (row.hype_pitch || row.self_promo_count > 0) {
+    return memberQualityBand(20, 15, 18, 10, false, false, false, true);
+  }
+  return "Q2Standard";
+}
+
 export async function updateExchangeItemStatus(
   tx: SQL,
   ref: string,
@@ -281,6 +351,7 @@ export async function updateExchangeItemStatus(
   now: number,
   qualityBand: QualityBand = "Q2Standard",
 ): Promise<{ ok: true; item: ExchangeItem } | { ok: false; reason: string }> {
+  await tx`select pg_advisory_xact_lock(hashtext(${`exchange:${memberId}`}))`;
   const existing = await getExchangeItemByRef(tx, ref, memberId);
   if (!existing) return { ok: false, reason: "not_found" };
   if (existing.status === "removed_safety") return { ok: false, reason: "removed_safety" };
@@ -290,7 +361,6 @@ export async function updateExchangeItemStatus(
     if (existing.status === "draft") return { ok: false, reason: "draft_requires_thread_publish" };
     if (existing.status !== "paused") return { ok: false, reason: "invalid_transition" };
     if (existing.expiresAt <= now) return { ok: false, reason: "expired" };
-    await tx`select pg_advisory_xact_lock(hashtext(${`exchange:${memberId}`}))`;
     const activeCount = await countActiveExchangeItems(tx, memberId);
     if (
       !exchangeListingAllowedForTier(
@@ -312,12 +382,28 @@ export async function updateExchangeItemStatus(
     if (existing.status === "fulfilled") return { ok: false, reason: "invalid_transition" };
   }
 
-  const [row] = await tx<ExchangeItemRow[]>`
-    update network.exchange_items
-    set status = ${nextStatus}, updated_at = ${new Date(now)}
-    where app_id = 'ntwrk' and id = ${existing.id}::uuid and member_id = ${memberId}
-    returning *
-  `;
+  const [row] = nextStatus === "active"
+    ? await tx<ExchangeItemRow[]>`
+        update network.exchange_items
+        set status = ${nextStatus}, updated_at = ${new Date(now)}
+        where app_id = 'ntwrk'
+          and id = ${existing.id}::uuid
+          and member_id = ${memberId}
+          and status = ${existing.status}
+          and status <> 'removed_safety'
+          and expires_at > ${new Date(now)}
+        returning *
+      `
+    : await tx<ExchangeItemRow[]>`
+        update network.exchange_items
+        set status = ${nextStatus}, updated_at = ${new Date(now)}
+        where app_id = 'ntwrk'
+          and id = ${existing.id}::uuid
+          and member_id = ${memberId}
+          and status = ${existing.status}
+          and status <> 'removed_safety'
+        returning *
+      `;
   return row ? { ok: true, item: rowToExchangeItem(row) } : { ok: false, reason: "update_failed" };
 }
 
@@ -326,13 +412,27 @@ export async function renewExchangeItem(
   ref: string,
   memberId: MemberId,
   now: number,
+  qualityBand: QualityBand = "Q2Standard",
 ): Promise<{ ok: true; item: ExchangeItem } | { ok: false; reason: string }> {
+  await tx`select pg_advisory_xact_lock(hashtext(${`exchange:${memberId}`}))`;
   const existing = await getExchangeItemByRef(tx, ref, memberId);
   if (!existing) return { ok: false, reason: "not_found" };
   const isActiveOrExpired = existing.status === "active" || existing.status === "expired";
   const safetyRemoved = existing.status === "removed_safety";
   if (!exchangeRenewalAllowed(existing.renewalCount, isActiveOrExpired, safetyRemoved)) {
     return { ok: false, reason: safetyRemoved ? "removed_safety" : "renewal_limit_reached" };
+  }
+  const activeCount = await countActiveExchangeItems(tx, memberId);
+  const effectiveActiveCount = existing.status === "active" ? Math.max(0, activeCount - 1) : activeCount;
+  if (
+    !exchangeListingAllowedForTier(
+      qualityBand,
+      existing.priceCents ?? 0,
+      toSpecExchangeCategory(existing.category),
+      effectiveActiveCount,
+    )
+  ) {
+    return { ok: false, reason: "tier_limit_or_category_blocked" };
   }
   const ttlMs = defaultExchangeTtlMs(existing.subCategory, existing.mode);
   const [row] = await tx<ExchangeItemRow[]>`
@@ -341,7 +441,12 @@ export async function renewExchangeItem(
         renewal_count = renewal_count + 1,
         expires_at = ${new Date(now + ttlMs)},
         updated_at = ${new Date(now)}
-    where app_id = 'ntwrk' and id = ${existing.id}::uuid and member_id = ${memberId}
+    where app_id = 'ntwrk'
+      and id = ${existing.id}::uuid
+      and member_id = ${memberId}
+      and status = ${existing.status}
+      and status in ('active', 'expired')
+      and renewal_count = ${existing.renewalCount}
     returning *
   `;
   return row ? { ok: true, item: rowToExchangeItem(row) } : { ok: false, reason: "renewal_failed" };

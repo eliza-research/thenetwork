@@ -711,7 +711,8 @@ export function createPublicApi(o: PublicApiOptions): PublicApi {
             return json(200, { ok: true, hasAccount: false, held: false, enabledDomains: [], availableDomains: [] });
           }
           const { enabledDomains, availableDomains } = await accounts.memberDomains(person.id, who.e164);
-          const isAdult = availableDomains.includes("business") && availableDomains.includes("dating");
+          const minorSignal = await o.store.minorSignalOpen(person.id);
+          const isAdult = !minorSignal && availableDomains.includes("business") && availableDomains.includes("dating");
           const includeDetails = url.searchParams.get("details") === "1";
           const savedWorkModes = isAdult ? await o.store.getWorkModes(person.id) : undefined;
           const prefsHost = memberships.find(m => m.state !== "removed" && m.state !== "invited" && typeof m.profile?.lanesPreferences === "object" && m.profile.lanesPreferences !== null);
@@ -804,7 +805,8 @@ export function createPublicApi(o: PublicApiOptions): PublicApi {
           const activeMemberships = memberships.filter(m => m.state !== "removed" && m.state !== "invited");
           if (activeMemberships.length === 0) return json(403, { ok: false, error: "not_member" });
           const beforeDomains = await accounts.memberDomains(person.id, who.e164);
-          const isAdult = beforeDomains.availableDomains.includes("business") && beforeDomains.availableDomains.includes("dating");
+          const minorSignalBefore = await o.store.minorSignalOpen(person.id);
+          const isAdult = !minorSignalBefore && beforeDomains.availableDomains.includes("business") && beforeDomains.availableDomains.includes("dating");
           if (!isAdult && (parsedWorkModes !== undefined || rawExchangeEnabled === true)) {
             return json(403, {
               ok: false,
@@ -877,7 +879,8 @@ export function createPublicApi(o: PublicApiOptions): PublicApi {
           }
           const extendedResult = await o.store.withLock(`join:${who.e164}`, async () => {
             const lockedDomains = await accounts.memberDomains(person.id, who.e164);
-            const lockedIsAdult = lockedDomains.availableDomains.includes("business") && lockedDomains.availableDomains.includes("dating");
+            const lockedMinorSignal = await o.store.minorSignalOpen(person.id);
+            const lockedIsAdult = !lockedMinorSignal && lockedDomains.availableDomains.includes("business") && lockedDomains.availableDomains.includes("dating");
             if (!lockedIsAdult && (parsedWorkModes !== undefined || rawExchangeEnabled === true)) {
               return {
                 blockedResponse: json(403, {
