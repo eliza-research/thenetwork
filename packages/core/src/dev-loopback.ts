@@ -48,6 +48,13 @@ function isPrivateIpv6Address(host: string): boolean {
     const hi = parseInt(nat64Hex[1], 16);
     return isPrivateIpv4Octets((hi >> 8) & 0xff, hi & 0xff);
   }
+  // NAT64 local-use prefix 64:ff9b:1::/48 (RFC 8215) is not globally
+  // reachable, so reject every address under it outright: RFC 6052 puts
+  // the embedded IPv4 in different bit positions for the /48, /56 and
+  // /64 layouts, so reading only the last 32 bits still lets the other
+  // layouts through (a public IPv4 embedded in the prefix is still a
+  // private address to reach through the validator).
+  if (host.startsWith("64:ff9b:1:")) return true;
   const firstHextet = host.split(":")[0] ?? "";
   const firstVal = firstHextet ? parseInt(firstHextet, 16) : 0;
   if ((firstVal & 0xfe00) === 0xfc00) return true;

@@ -785,9 +785,21 @@ describe("Pass 2 safety, routing, and performance regressions", () => {
       "https://[fc00::1]/hook",
       "https://[fe80::1]/hook",
       "https://intranet/hook",
+      // NAT64 local-use prefix 64:ff9b:1::/48 (RFC 8215) is not globally
+      // reachable, so every address under it is rejected — including the
+      // non-/96 RFC 6052 layouts, where the embedded IPv4 is not in the
+      // last 32 bits, and a public IPv4 embedded in the prefix.
+      "https://[64:ff9b:1::10.0.0.1]/hook",
+      "https://[64:ff9b:1::a00:1]/hook",
+      "https://[64:ff9b:1::8.8.8.8]/hook",
+      "https://[64:ff9b:1:0:0:0:a9fe:a9fe]/hook",
     ]) {
       expect(resolveMarketingAttributionUrl(ssrfUrl, prodEnv), ssrfUrl).toBeUndefined();
     }
+    // A prefix outside 64:ff9b:1::/48 stays accepted (the /48 is rejected
+    // in full, but 64:ff9b:10:: is a different prefix).
+    expect(resolveMarketingAttributionUrl("https://[64:ff9b:10::]/hook", prodEnv))
+      .toBe("https://[64:ff9b:10::]/hook");
   });
 
   test("MeetupCoordinator.removeMember scrubs checkedInIds, pendingDigest, heldDigest and clears digests on close", () => {
