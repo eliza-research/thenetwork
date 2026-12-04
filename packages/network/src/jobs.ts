@@ -116,10 +116,19 @@ const CLOSE_POSTING = /^\s*(?:please\s+)?(?:close|take\s+down|remove)\s+(?:my|ou
 const FILLED_POSTING = /^\s*we\s+(?:filled|hired\s+for)\s+(?:(?:the|our|my)\s+([^!?.]+)|it\s*[.!]?\s*$)/i;
 const commandText = (body: string) => body.replace(/[‘’]/g, "'");
 
+const BARE_HIRING = /^\s*hiring\s+(?:an?\s+)?[a-z]/i;
+
+/** A bare hiring text that states a title and a pay range ("Hiring a data analyst, $90k-$120k, remote"). */
+function isBareHiringPost(t: string): boolean {
+  if (!BARE_HIRING.test(t)) return false;
+  const d = parsePosting(t);
+  return !!d.title && !/\b(?:is|was|are|were)\b/.test(d.title) && d.payMin !== undefined && d.payMax !== undefined;
+}
+
 /** A text that starts, updates or closes a job post (a posting command). */
 export function isPostingCommand(body: string): boolean {
   const t = commandText(body);
-  return START_POSTING.test(t) || UPDATE_POSTING.test(t) || CLOSE_POSTING.test(t) || FILLED_POSTING.test(t);
+  return START_POSTING.test(t) || isBareHiringPost(t) || UPDATE_POSTING.test(t) || CLOSE_POSTING.test(t) || FILLED_POSTING.test(t);
 }
 
 // The location immediately named for a work mode takes priority over unrelated places.
@@ -370,7 +379,7 @@ export function readPostingText(body: string, ctx: {
   const update = UPDATE_POSTING.exec(t);
   const close = CLOSE_POSTING.exec(t);
   const filled = FILLED_POSTING.exec(t);
-  const newPost = START_POSTING.test(t);
+  const newPost = START_POSTING.test(t) || isBareHiringPost(t);
   const pending = !update && !close && !filled && !newPost ? ctx.draft : undefined;
   if (!update && !close && !filled && !newPost && !pending) return undefined;
 
