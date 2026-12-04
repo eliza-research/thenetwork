@@ -62,11 +62,19 @@ describe("dating shownTo answer reading", () => {
     expect(shownTo("no men and women at all thank you")).toEqual([]);
     expect(shownTo("not men and women, not either")).toEqual([]);
     expect(shownTo("not men and women, either really")).toEqual([]);
-    // A tail with another gender word or negation after the marker is not a
-    // sign-off: the negation still ends at "and" (a gender dropped once
-    // stays dropped).
-    expect(shownTo("not men and women either or men")).toEqual(["woman"]);
-    expect(shownTo("not men and women either please show me to men")).toEqual(["woman"]);
+    // A tail after the marker never reopens the list: the member rejected
+    // women, so women stay dropped even when the tail names men (as on
+    // develop, men stay dropped too).
+    expect(shownTo("not men and women either or men")).toEqual([]);
+    expect(shownTo("not men and women either please show me to men")).toEqual([]);
+  });
+
+  it("does not let a sign-off after a both-sides marker leak the second gender", () => {
+    expect(shownTo("not men and women either no offense")).toEqual([]);
+    expect(shownTo("not men and women at all no thanks")).toEqual([]);
+    expect(shownTo("not men and women either dont judge me")).toEqual([]);
+    expect(shownTo("not men and women, not at all no offense")).toEqual([]);
+    expect(shownTo("not men and women, either no offense")).toEqual([]);
   });
 
   it("does not let a both-sides marker leak across 'and' to the affirmed side", () => {
