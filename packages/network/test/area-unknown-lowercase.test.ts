@@ -7,6 +7,8 @@ describe("a home place the Network does not know, said in lowercase", () => {
       "i live in brooklyn",
       "based in jersey city",
       "i'm in queens",
+      "i'm in long island",
+      "i'm in new jersey",
       "i live in the bronx",
       "based in brooklyn, mostly",
     ]) {
