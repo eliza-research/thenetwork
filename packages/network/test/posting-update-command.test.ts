@@ -30,12 +30,15 @@ describe("posting update command", () => {
     }
   });
 
-  test("a refusal or a question about updating does not start an update", () => {
+  test("a refusal, a question, or an idiom about updating does not start an update", () => {
     for (const text of [
       "don't update my data analyst posting",
       "can you update my data analyst posting?",
       "should I update my data analyst posting to remote?",
       "change my mind about the data analyst posting",
+      "change our minds about the data analyst posting",
+      "change the subject of my data analyst posting",
+      "change my opinion about the data analyst posting",
     ]) {
       expect(readPostingText(text, ctx), text).toBeUndefined();
     }
