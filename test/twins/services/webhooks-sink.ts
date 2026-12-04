@@ -60,10 +60,30 @@ export async function createWebhooksSinkTwin(opts: WebhooksSinkTwinOptions): Pro
   const attributions: RecordedAttribution[] = [];
   let backupHeartbeatStatus = 204;
 
-  const server = await createTwinServer({
+  const resetState = () => {
+    alerts.length = 0;
+    opsHeartbeats.length = 0;
+    backupHeartbeats.length = 0;
+    attributions.length = 0;
+    backupHeartbeatStatus = 204;
+  };
+
+  let server!: TwinServer;
+  server = await createTwinServer({
     service: "webhooks-sink",
     clock,
     traffic: opts.traffic,
+    onReset: () => resetState(),
+    getState: () => ({
+      service: "webhooks-sink",
+      recordedRequests: server.records().length,
+      armedFaults: server.faults.list().length,
+      alerts: alerts.length,
+      opsHeartbeats: opsHeartbeats.length,
+      backupHeartbeats: backupHeartbeats.length,
+      attributions: attributions.length,
+      backupHeartbeatStatus,
+    }),
     handler: async ({ req, url, bodyText }) => {
       // 1. Ops Alert Webhook (JSON or Slack { text })
       if (req.method === "POST" && url.pathname === "/ops/alert") {
@@ -107,11 +127,23 @@ export async function createWebhooksSinkTwin(opts: WebhooksSinkTwinOptions): Pro
   });
 
   // 4. Backup Heartbeat (strictly HTTPS via tls.ts)
-  const httpsServer = await createTwinServer({
+  let httpsServer!: TwinServer;
+  httpsServer = await createTwinServer({
     service: "webhooks-sink-https",
     clock,
     traffic: opts.traffic,
     tls: opts.tls,
+    onReset: () => {
+      backupHeartbeats.length = 0;
+      backupHeartbeatStatus = 204;
+    },
+    getState: () => ({
+      service: "webhooks-sink-https",
+      recordedRequests: httpsServer.records().length,
+      armedFaults: httpsServer.faults.list().length,
+      backupHeartbeats: backupHeartbeats.length,
+      backupHeartbeatStatus,
+    }),
     handler: async ({ req, url }) => {
       if ((req.method === "GET" || req.method === "POST") && url.pathname === "/backup/heartbeat") {
         backupHeartbeats.push({
@@ -151,11 +183,7 @@ export async function createWebhooksSinkTwin(opts: WebhooksSinkTwinOptions): Pro
       server.clearTraffic();
       httpsServer.clearFaults();
       httpsServer.clearTraffic();
-      alerts.length = 0;
-      opsHeartbeats.length = 0;
-      backupHeartbeats.length = 0;
-      attributions.length = 0;
-      backupHeartbeatStatus = 204;
+      resetState();
     },
     async stop() {
       await Promise.all([server.stop(), httpsServer.stop()]);

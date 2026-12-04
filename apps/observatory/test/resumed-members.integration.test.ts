@@ -8,7 +8,7 @@ import { RealSource } from "../src/sources/real.ts";
 import { dropTestDb, pgAvailable, testDb } from "./pg.ts";
 
 test.runIf(pgAvailable)("resumed members retain their participation state in both Observatory views", async () => {
-  // spec/product/stories.md, "F35 — Inspect a member's experience as staff"
+  // spec/observatoryMemberConsent.md, "Story: F35 — Inspect a member's experience as staff"
   const url = await testDb(), sql = new SQL(url);
   try {
     for (const network of ["consent", "stub"] as const) {

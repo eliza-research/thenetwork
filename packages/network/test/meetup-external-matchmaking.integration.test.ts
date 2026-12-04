@@ -2526,6 +2526,21 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
       assignedPersonaId: "nyc-f",
       state: "quality_gate",
     })).toEqual({ ok: true, id: slopClockTicketId });
+    // Regression (#8): another app cannot overwrite an open slop sourcing ticket by ID.
+    expect(await svc.meetup.upsertSourcingTicket("friends", {
+      id: slopClockTicketId,
+      city: "nyc",
+      memberId: anchorMemberId,
+      assignedPersonaId: "nyc-f",
+      state: "member_sparse",
+    })).toEqual({ ok: false, reason: "invalid_transition" });
+    expect(await svc.meetup.upsertSourcingTicket("ntwrk", {
+      id: slopClockTicketId,
+      city: "nyc",
+      memberId: anchorMemberId,
+      assignedPersonaId: "nyc-f",
+      state: "member_sparse",
+    })).toEqual({ ok: false, reason: "invalid_transition" });
     const warmResult = await svc.meetup.upsertSourcingTicket("slop", {
       id: slopClockTicketId,
       city: "nyc",

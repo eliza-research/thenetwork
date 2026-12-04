@@ -249,7 +249,7 @@ export class AccessVerifier {
     const ms = this.c.timeoutMs ?? 5_000;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const r = await Promise.race([
-      (this.c.fetch ?? ((u: string) => fetch(u, { signal: AbortSignal.timeout(ms) })))(this.certsUrl),
+      (this.c.fetch ?? ((u: string) => fetch(u, { redirect: "error", signal: AbortSignal.timeout(ms) })))(this.certsUrl),
       new Promise<never>((_, no) => { timer = setTimeout(() => no(new Error(`certs request timed out after ${ms} ms`)), ms); }),
     ]).finally(() => clearTimeout(timer));
     if (!r.ok) throw new Error(`certs request failed: HTTP ${r.status}`);

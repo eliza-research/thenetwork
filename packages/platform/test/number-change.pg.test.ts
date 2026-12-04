@@ -119,7 +119,7 @@ describe.skipIf(!pgAvailable)("member number change (Postgres)", () => {
     expect((await b.call("POST", "/api/me/phone/confirm", { code: t.codes.get(B) })).status).toBe(409);
   }, T);
 
-  // spec/accountPrivacy.md, "A phone move after consent carries the recorded opt-out with the person"
+  // spec/accountPrivacy.md, "A leave records app consent before cleanup"
   test("a recorded opt-out still holds after a move to a number with an earlier stranger opt-in", async () => {
     const t = setup();
     const [A, B] = ["+12125550275", "+12125550276"];
@@ -156,7 +156,7 @@ describe.skipIf(!pgAvailable)("member number change (Postgres)", () => {
     expect((await store.consentEvents(B, "slop")).map((e: { state: string }) => e.state)).toEqual(["opted_in"]);
   }, T);
 
-  // spec/accountPrivacy.md, "A phone move after consent carries the recorded opt-out with the person"
+  // spec/accountPrivacy.md, "A leave records app consent before cleanup"
   test("an app opt-out recorded at the new number still holds after the move", async () => {
     const t = setup();
     const [A, B] = ["+12125550279", "+12125550280"];

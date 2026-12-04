@@ -1,3 +1,4 @@
+// spec/postingPolicy.md, "Story: Only the manager's own text controls a job posting"
 // peon job postings end to end through NetworkService on Postgres (#9): a hiring manager joins peon by
 // text on the shared line, posts a job by text, gets the read-back, and the posting is saved only on
 // their yes (network.intents and network.facets rows, in the unit's transaction). A new service on the

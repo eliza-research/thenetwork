@@ -1,3 +1,4 @@
+// spec/browserJoin.md, "Story: Confirm my own phone"
 // Browser integration of the built peon.biz join page (the one site that keeps the browser join), its
 // security check adapter (packages/ui/src/api/turnstile.ts) and the public API. Only the SDK callbacks are
 // controlled. This does not solve or bypass a challenge.

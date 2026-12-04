@@ -1,3 +1,5 @@
+// spec/externalMatchmaker.md, "Story: Enforce outreach safety, privacy retention, quality-gated onboarding, and app isolation"
+// spec/relayDecision.md, "Story: Keep unsafe items from reaching a match"
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { SimClock } from "../../packages/core/src/index.ts";
 import { serveHttp, type HttpServer } from "../../packages/core/src/runtime/http.ts";

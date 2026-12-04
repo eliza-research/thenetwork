@@ -143,8 +143,8 @@ export function parseEvent(x) {
 //@ skip
 export function parseState(x) {
     try {
-        const parsed = ((v0) => { if (typeof v0 !== "object" || v0 === null || Array.isArray(v0))
-            return undefined; const o0 = v0; const tag0 = Object.hasOwn(o0, "tag") ? o0.tag : undefined; if (tag0 === "CheckingAdmission") {
+        const parse_BackendHealth = (v) => { if (typeof v !== "object" || v === null || Array.isArray(v))
+            return undefined; const o0 = v; const tag0 = Object.hasOwn(o0, "tag") ? o0.tag : undefined; if (tag0 === "CheckingAdmission") {
             if (Object.keys(o0).length !== 1)
                 return undefined;
             return { tag: "CheckingAdmission" };
@@ -164,7 +164,8 @@ export function parseState(x) {
             if (a0_3_v0 === undefined)
                 return undefined;
             return { tag: "Reported", status: a0_3_v0 };
-        } return undefined; })(x);
+        } return undefined; };
+        const parsed = parse_BackendHealth(x);
         return parsed !== undefined && inv(parsed) ? parsed : undefined;
     }
     catch {

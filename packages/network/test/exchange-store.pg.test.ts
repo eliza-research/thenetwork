@@ -9,6 +9,7 @@ import {
   handleExchangeStaff,
   renewExchangeItem,
   resolveExchangeMemberQualityBand,
+  resolveMemberQualityBand,
   updateExchangeItemStatus,
   writeExchangeStaffAudit,
   type ExchangeStaffDeps,
@@ -273,37 +274,44 @@ describe.skipIf(!pgAvailable)("exchange-store Postgres hardening", () => {
       expect(restoreCapped?.status).toBe(409);
       expect(await restoreCapped?.json()).toEqual({ ok: false, error: "tier_limit_or_category_blocked" });
 
-      // renewExchangeItem enforces tier active-item cap when reviving an expired item and blocks removed_safety.
-      const expiredItem = await sql.begin(tx =>
+      // Regression (#9): renewing an expired item respects tier active-item caps and blocks removed_safety.
+      const expItem = await sql.begin(tx =>
         createExchangeItem(tx as unknown as SQL, {
           memberId: "mem_ex_cap",
           memberAge: 28,
           qualityBand: "Q2Standard",
-          draft: { ...BASE_DRAFT, title: "Expired desk lamp" },
+          draft: { ...BASE_DRAFT, title: "Expired cap test" },
           now: NOW + 10,
         }),
       );
-      if (!expiredItem.ok) throw new Error("expected expired seed item");
-      await sql`update network.exchange_items set status = 'expired' where id = ${expiredItem.item.id}::uuid`;
-      const renewBlocked = await sql.begin(tx =>
-        renewExchangeItem(tx as unknown as SQL, expiredItem.item.ref, "mem_ex_cap", NOW + 20, "Q1Probationary"),
+      if (!expItem.ok) throw new Error("expected expired test item");
+      await sql`update network.exchange_items set status = 'expired' where app_id = 'ntwrk' and id = ${expItem.item.id}::uuid`;
+      const blockedRenew = await sql.begin(tx =>
+        renewExchangeItem(tx as unknown as SQL, expItem.item.ref, "mem_ex_cap", NOW + 20, "Q1Probationary"),
       );
-      expect(renewBlocked).toEqual({ ok: false, reason: "tier_limit_or_category_blocked" });
-
-      const renewRemoved = await sql.begin(tx =>
+      expect(blockedRenew).toEqual({ ok: false, reason: "tier_limit_or_category_blocked" });
+      const blockedSafetyRenew = await sql.begin(tx =>
         renewExchangeItem(tx as unknown as SQL, cappedItem.item.ref, "mem_ex_cap", NOW + 20, "Q2Standard"),
       );
-      expect(renewRemoved).toEqual({ ok: false, reason: "removed_safety" });
+      expect(blockedSafetyRenew).toEqual({ ok: false, reason: "removed_safety" });
 
-      // resolveExchangeMemberQualityBand detects hype-pitch facets and quarantine; exchangeMemberSafetyProblem blocks staff holds and minor signals.
-      await sql`insert into network.facets (app_id, id, member_id, kind, value, tags, privacy_scope, provenance, source, confidence, status)
-        values ('ntwrk', 'mem_ex_cap:pitch', 'mem_ex_cap', 'fact', 'pitch signal', array['hv:hype:pitch']::text[], 'agent_private', 'inferred', 'chat', 0.9, 'confirmed')`;
-      const resolvedBand = await sql.begin(tx => resolveExchangeMemberQualityBand(tx as unknown as SQL, "mem_ex_cap"));
-      expect(resolvedBand).toBe("Q1Probationary");
+      // Regression (#9): resolveMemberQualityBand / resolveExchangeMemberQualityBand & exchangeMemberSafetyProblem
+      await sql`insert into platform.person_safety_quarantine (person_id, reason, origin_app, active, created_at)
+        values (${bannedPersonId}, 'safety_test', 'ntwrk', true, ${NOW})
+        on conflict (person_id) do update set active = true, cleared_at = null`;
+      const qBandQuarantined = await sql.begin(tx => resolveMemberQualityBand(tx as unknown as SQL, "mem_ex_banned"));
+      expect(qBandQuarantined).toBe("Q0Quarantine");
+
+      await sql`insert into network.facets (id, app_id, member_id, kind, value, tags, privacy_scope, provenance)
+        values ('fac_hype_ex', 'ntwrk', 'mem_ex_cap', 'trait', 'hv:hype:pitch', array['hv:hype:pitch'], 'agent_private', 'inferred')`;
+      const qBandProb = await sql.begin(tx => resolveMemberQualityBand(tx as unknown as SQL, "mem_ex_cap"));
+      expect(qBandProb).toBe("Q1Probationary");
+      const qBandAlias = await sql.begin(tx => resolveExchangeMemberQualityBand(tx as unknown as SQL, "mem_ex_cap"));
+      expect(qBandAlias).toBe("Q1Probationary");
 
       await sql`insert into platform.person_minor_signals (person_id, at) values (${bannedPersonId}::uuid, now()) on conflict do nothing`;
       const safetyBlocked = await sql.begin(tx => exchangeMemberSafetyProblem(tx as unknown as SQL, bannedPersonId));
-      expect(safetyBlocked).toBe("minor_signal");
+      expect(safetyBlocked).toBe("quarantined");
     } finally {
       await sql.close();
       await dropDb(url);

@@ -1,3 +1,4 @@
+// spec/consolePanels.md, "Story: Compare two matching runs"
 import { setTimeout as sleep } from "node:timers/promises";
 import { act, createElement } from "react";
 import { Window } from "happy-dom";

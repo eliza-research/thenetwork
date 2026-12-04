@@ -81,8 +81,8 @@ function parseIpv6Hextets(raw: string): number[] | null {
 
 /**
  * True when `hostname` names a loopback, link-local, RFC1918, CGNAT, ULA, NAT64, IPv4-mapped,
- * 6to4, Teredo, site-local, multicast, or internal/local-domain target that must not be reached
- * from public HTTPS webhooks or outbound fetches.
+ * 6to4, Teredo, site-local, multicast, single-label, or internal/local-domain target that must
+ * not be reached from public HTTPS webhooks or outbound fetches.
  */
 export function isPrivateOrLoopbackHost(hostname: string): boolean {
   const raw = hostname.trim().toLowerCase();
@@ -121,10 +121,14 @@ export function isPrivateOrLoopbackHost(hostname: string): boolean {
     if ((h0 & 0xfe00) === 0xfc00 || (h0 & 0xffc0) === 0xfe80 || (h0 & 0xffc0) === 0xfec0 || (h0 & 0xff00) === 0xff00) return true;
     // Also reject any ::1 / loopback if slipped past above
     if (h0 === 0 && h1 === 0 && h2 === 0 && h3 === 0 && h4 === 0 && h5 === 0 && h6 === 0 && h7 <= 1) return true;
+    return false;
   }
 
+  if (!stripped.includes(".")) return true;
   return false;
 }
+
+export const isPrivateOrInternalHostname = isPrivateOrLoopbackHost;
 
 export function resolvePublicHttpsUrl(
   raw: string | undefined,
@@ -145,6 +149,10 @@ export function resolvePublicHttpsUrl(
   if (parsed.protocol !== "https:") return undefined;
   if (isPrivateOrLoopbackHost(parsed.hostname)) return undefined;
   return parsed.href;
+}
+
+export function publicHttpsUrl(raw: string | undefined): string | undefined {
+  return resolvePublicHttpsUrl(raw);
 }
 
 export function devLoopbackUrl(override: string | undefined, env: DevLoopbackEnv = process.env): string | undefined {

@@ -1,3 +1,5 @@
+// spec/consoleNavigation.md, "Story: Know which page I am on"
+// spec/consoleNavigation.md, "Story: Follow one subject"
 import { expect, test } from "vitest";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";

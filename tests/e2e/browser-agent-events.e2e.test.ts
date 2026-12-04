@@ -1,3 +1,5 @@
+// spec/externalEventBridge.md, "Story: Ingest and publish only sanctioned, anchored, capacity-safe external events"
+// spec/externalFallback.md, "Story: Keep cold-start members engaged without leaking privacy or exposing minors"
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { isMinor, SimClock, verifyLumaWebhookSignature } from "../../packages/core/src/index.ts";
 import { serveHttp, type HttpServer } from "../../packages/core/src/runtime/http.ts";

@@ -1,3 +1,5 @@
+// spec/profileSuggestionReview.md, "Story: Review suggestions before they change my profile"
+// spec/profileSuggestionSource.md, "Story: Collect suggestions from sources I authorized"
 import { serveHttp } from "../../core/src/runtime/http.ts";
 import { buildWorld, resolveConfig, localEmbed } from "@thenetwork/engine";
 import { parseNetworkCollectionCommand, hashNetworkCollectionSelection, type NetworkCollectionSelection } from "../../core/src/svc/learning-collection-command.ts";

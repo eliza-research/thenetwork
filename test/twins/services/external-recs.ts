@@ -109,10 +109,19 @@ export async function createExternalRecsTwin(opts: ExternalRecsTwinOptions = {})
   };
   seedPartiful();
 
-  const server = await createTwinServer({
+  let server!: TwinServer;
+  server = await createTwinServer({
     service: "external-recs",
     clock,
     traffic: opts.traffic,
+    onReset: () => seedPartiful(),
+    getState: () => ({
+      service: "external-recs",
+      recordedRequests: server.records().length,
+      armedFaults: server.faults.list().length,
+      partifulEvents: partifulEvents.size,
+      partifulSlugs: [...partifulEvents.keys()].sort(),
+    }),
     handler: async ({ req, url, bodyText }) => {
       const startIso = new Date(clock.now() + 2 * DAY).toISOString();
       const endIso = new Date(clock.now() + 2 * DAY + 2 * HOUR).toISOString();

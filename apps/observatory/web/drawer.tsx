@@ -510,7 +510,7 @@ function Game() {
         <MockTrafficPanel />
       ) : (
         <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-          <InspectorSection title="Scoreboard">
+          <InspectorSection title="Scoreboard" className="md:col-span-2 xl:col-span-3">
             <div className="overflow-x-auto">
               <DataTable columns={[
                 { key: "player", label: "Player", hideLabel: true },

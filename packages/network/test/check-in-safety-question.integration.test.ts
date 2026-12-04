@@ -1,3 +1,4 @@
+// spec/meetingSettlement.md, "Story: Choose a report or a block after a meeting that went wrong"
 import { expect, test } from "vitest";
 import { DAY, HOUR } from "@thenetwork/core";
 import { copy } from "../src/copy.ts";

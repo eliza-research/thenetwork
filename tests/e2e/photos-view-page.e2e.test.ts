@@ -1,4 +1,6 @@
-// spec/photosViewPage.md, "Photo view page"
+// spec/photosViewPage.md, "Story: See the photo my match chose to send me"
+// spec/photosViewPage.md, "Story: A link on another phone, an ended offer or a report shows nothing"
+// spec/photosViewPage.md, "Story: Reach every outcome"
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "vitest";
 import { SQL } from "../../packages/core/src/runtime/postgres.ts";
 import { svcSign } from "../../packages/core/src/svc/svc-auth.ts";

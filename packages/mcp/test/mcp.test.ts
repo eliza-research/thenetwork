@@ -195,7 +195,7 @@ describe("Streamable HTTP, 2026-07-28", () => {
 
 describe("surface=openai serves every app endpoint", () => {
   test("the OpenAI surface respects an app's registry opt-out on both connector paths", async () => {
-    // spec/connectorTools.md, "A connection binds to one host on one surface"
+    // spec/connectorTools.md, "A connection binds to one host on one surface, and the person connects it in the browser"
     const apps = defaultApps();
     apps.friends.openai = false;
     const host = origin("friends.help");

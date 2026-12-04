@@ -579,13 +579,15 @@ export const ALLOWED_ANALYTICS_SQL_TABLES: ReadonlySet<string> = new Set([
   "analytics.trajectory_manifests",
 ]);
 
-const FORBIDDEN_SQL_KEYWORDS = /\b(insert|update|delete|drop|alter|truncate|create|grant|revoke|copy|execute|exec|call|set|do|lock|vacuum|analyze|cluster|refresh|listen|notify|prepare|deallocate|discard|reset|checkpoint|merge|replace|attach|pragma|values|lateral|tablesample|current_setting|set_config|lo_[a-z0-9_]+|dblink[a-z0-9_]*|pg_[a-z0-9_]+|[a-z0-9_]*_to_xml[a-z0-9_]*|xml[a-z0-9_]*|xpath(?:_exists)?|information_schema|pg_catalog|trajectory_deks|wrapped_dek|channel_identities|staff_audit|_obs_[a-z0-9_]*)\b/i;
+const FORBIDDEN_SQL_KEYWORDS = /\b(insert|update|delete|drop|alter|truncate|create|grant|revoke|copy|execute|exec|call|set|do|lock|vacuum|analyze|cluster|refresh|listen|notify|prepare|deallocate|discard|reset|checkpoint|merge|replace|attach|pragma|values|lateral|tablesample|current_setting|set_config|current_query|version|inet_server_addr|inet_server_port|inet_client_addr|inet_client_port|lo_[a-z0-9_]+|txid_[a-z0-9_]+|dblink[a-z0-9_]*|pg_[a-z0-9_]+|[a-z0-9_]*_to_xml[a-z0-9_]*|xml[a-z0-9_]*|xpath(?:_exists)?|information_schema|pg_catalog|trajectory_deks|wrapped_dek|channel_identities|staff_audit|_obs_[a-z0-9_]*)\b/i;
 
-const FORBIDDEN_SCHEMA_PREFIX = /\b(network|platform|public|marketing|oauth|pg_[a-z0-9_]+|information_schema)\s*\./i;
+const FORBIDDEN_SCHEMA_PREFIX = /\b(network|platform|public|marketing|oauth|notify|auth|extensions|pg_[a-z0-9_]+|information_schema)\s*\./i;
 
 const FORBIDDEN_QUALIFIED_FUNCTION = /\b[a-z_][a-z0-9_]*\s*\.\s*[a-z_][a-z0-9_]*\s*\(/i;
 
 const FORBIDDEN_FROM_MODIFIER = /\b(?:from|join)\s+(?:only|lateral)\b/i;
+
+const FORBIDDEN_ESCAPE_LITERAL = /(?:^|[^a-z0-9_])(?:e|u&)\s*'/i;
 
 const RESERVED_CTE_NAMES: ReadonlySet<string> = new Set([
   "select", "with", "recursive", "from", "join", "where", "group", "order", "limit", "having",
@@ -594,7 +596,7 @@ const RESERVED_CTE_NAMES: ReadonlySet<string> = new Set([
 ]);
 
 function stripSqlStringLiterals(sql: string): string {
-  return sql.replace(/'(?:''|[^'])*'/g, "''");
+  return sql.replace(/'(?:''|[^'])*'/g, "__STR__");
 }
 
 function hasCommaInFromClause(strippedSql: string): boolean {
@@ -659,7 +661,13 @@ export function validateReadOnlyAnalyticsSql(rawSql: string): { ok: true; sql: s
   if (trimmed.includes("\"") || trimmed.includes("`") || trimmed.includes("$")) {
     return { ok: false, error: "Quoted identifiers and dollar-quoted blocks are not permitted in guarded analytics SQL", code: "quoted_identifier_forbidden" };
   }
+  if (trimmed.includes("\\") || FORBIDDEN_ESCAPE_LITERAL.test(trimmed)) {
+    return { ok: false, error: "Backslash escapes and E'/U&' string literals are not permitted in guarded analytics SQL", code: "escape_syntax_forbidden" };
+  }
   const stripped = stripSqlStringLiterals(trimmed);
+  if (stripped.includes("'")) {
+    return { ok: false, error: "Unterminated string literal in guarded analytics SQL", code: "unterminated_string_forbidden" };
+  }
   if (stripped.includes(";")) {
     return { ok: false, error: "Only a single read-only SELECT statement is allowed", code: "multi_statement_forbidden" };
   }

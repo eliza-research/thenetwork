@@ -1,3 +1,4 @@
+// spec/consoleMemberView.md, "Story: Open Slop photos for a verified adult"
 // SD-283: the console's slop photo gate against founder decision 9 (no ID check; a stated age of 18+ is
 // enough). The Network service (service.ts verifiedAdult) refuses an adult only when the last age check
 // staff recorded failed (verify:age:fail). The console must not ask for a verify:age:pass tag that

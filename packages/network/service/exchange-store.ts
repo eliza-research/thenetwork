@@ -25,12 +25,13 @@ import {
   type ExchangeSubCategory,
   type MemberId,
 } from "@thenetwork/core";
-import type { QualityBand } from "../../core/src/generated/qualityAndLeague.ts";
+import { memberQualityBand, type QualityBand } from "../../core/src/generated/qualityAndLeague.ts";
 import { ageOnDay, signupAgeAt } from "../../core/src/generated/memberAge.ts";
 import { allowed, rolesFor } from "../../../apps/observatory/src/staff.ts";
 import type { StaffRole, StaffUser } from "../../../apps/observatory/src/types.ts";
 import { standingIntentRecheckDue } from "../../core/src/generated/standingIntent.ts";
 import type { SQL } from "../../core/src/runtime/postgres.ts";
+import { isVoipLineType } from "../../platform/src/accounts.ts";
 import type { AppId } from "../../platform/src/apps.ts";
 import { readCapped } from "../../platform/src/body.ts";
 import { currentStaffHold } from "./staff-safety-holds.ts";
@@ -274,62 +275,81 @@ export async function listActiveExchangeItemsForCity(
   return rows.map(rowToExchangeItem);
 }
 
-const VOIP_LINE_TYPES = new Set(["voip", "nonfixedvoip", "non_fixed_voip", "virtual", "toll_free", "tollfree"]);
-
 function isMissingOptionalExchangeTable(err: unknown): boolean {
   const code = (err as { code?: string } | null)?.code;
   return code === "42P01" || code === "42703";
 }
 
-/**
- * Resolve a member's real quality band on `ntwrk` from persisted quarantine, VoIP line type,
- * and hype-pitch facets (never defaulting quarantined/probationary members to Q2Standard).
- */
-export async function resolveExchangeMemberQualityBand(tx: SQL, memberId: MemberId): Promise<QualityBand> {
-  const [member] = await tx<{ person_id: string | null }[]>`
-    select person_id::text as person_id from network.members
-    where app_id = 'ntwrk' and id = ${memberId}
+export async function resolveMemberQualityBand(tx: SQL, memberId: MemberId): Promise<QualityBand> {
+  const [row] = await tx<{
+    quarantined: boolean;
+    safety_held: boolean;
+    restricted: boolean;
+    profile_line_type: string | null;
+    phone_line_type: string | null;
+    hype_pitch: boolean;
+    self_promo_count: number;
+  }[]>`
+    select
+      coalesce(
+        m.person_id is not null and exists(
+          select 1 from platform.person_safety_quarantine q
+          where q.person_id = m.person_id::text and q.active = true and q.cleared_at is null
+        ),
+        false
+      ) as quarantined,
+      coalesce(
+        m.person_id is not null and exists(
+          select 1 from platform.staff_safety_holds h
+          where h.person_id = m.person_id
+            and (h.app_id is null or h.app_id = 'ntwrk')
+            and not ('ntwrk' = any(h.released_apps))
+        ),
+        false
+      ) as safety_held,
+      coalesce(m.account_status = 'restricted', false) as restricted,
+      (
+        select ms.profile->>'phoneLineType'
+        from platform.memberships ms
+        where ms.person_id = m.person_id and ms.app_id = m.app_id and ms.member_id = m.id
+        limit 1
+      ) as profile_line_type,
+      (
+        select ph.line_type
+        from platform.phone_identities ph
+        where ph.person_id = m.person_id and ph.hold is null and ph.line_type is not null
+        order by ph.verified_at desc, ph.e164
+        limit 1
+      ) as phone_line_type,
+      exists(
+        select 1 from network.facets f
+        where f.app_id = 'ntwrk' and f.member_id = m.id
+          and (f.tags @> array['hv:hype:pitch']::text[] or f.value ilike '%hv:hype:pitch%')
+      ) as hype_pitch,
+      coalesce((
+        select count(distinct s.reporter_hash)::int
+        from platform.person_boundary_signals s
+        left join platform.people p on p.id = m.person_id
+        where s.kind = 'self_promotion'
+          and (s.subject_person_id = m.person_id::text or (p.phone_hash is not null and s.subject_phone_hash = p.phone_hash))
+      ), 0) as self_promo_count
+    from network.members m
+    where m.app_id = 'ntwrk' and m.id = ${memberId}
     limit 1
   `;
-  const personId = member?.person_id ?? null;
-  if (personId) {
-    try {
-      const [quarantined] = await tx<{ hit: number }[]>`
-        select 1 as hit from platform.person_safety_quarantine
-        where person_id = ${personId} and active = true and cleared_at is null
-        limit 1
-      `;
-      if (quarantined) return "Q0Quarantine";
-    } catch (err) {
-      if (!isMissingOptionalExchangeTable(err)) throw err;
-    }
-    try {
-      const [ms] = await tx<{ line_type: string | null }[]>`
-        select profile->>'phoneLineType' as line_type from platform.memberships
-        where app_id = 'ntwrk' and member_id = ${memberId} and person_id = ${personId}::uuid
-        limit 1
-      `;
-      if (ms?.line_type && VOIP_LINE_TYPES.has(ms.line_type.trim().toLowerCase())) {
-        return "Q0Quarantine";
-      }
-    } catch (err) {
-      if (!isMissingOptionalExchangeTable(err)) throw err;
-    }
+  if (!row) return "Q1Probationary";
+  const voip = isVoipLineType(row.profile_line_type) || isVoipLineType(row.phone_line_type);
+  const sybilOrQuarantine = row.quarantined || row.safety_held || row.restricted;
+  if (sybilOrQuarantine || voip) {
+    return memberQualityBand(5, 10, 15, 5, voip, sybilOrQuarantine, false, false);
   }
-  try {
-    const [pitch] = await tx<{ hit: number }[]>`
-      select 1 as hit from network.facets
-      where app_id = 'ntwrk' and member_id = ${memberId}
-        and 'hv:hype:pitch' = any(tags)
-        and (valid_to is null or valid_to >= now())
-      limit 1
-    `;
-    if (pitch) return "Q1Probationary";
-  } catch (err) {
-    if (!isMissingOptionalExchangeTable(err)) throw err;
+  if (row.hype_pitch || row.self_promo_count > 0) {
+    return memberQualityBand(20, 15, 18, 10, false, false, false, true);
   }
   return "Q2Standard";
 }
+
+export const resolveExchangeMemberQualityBand = resolveMemberQualityBand;
 
 /**
  * Check person-level safety holds, active safety quarantine, and open minor signals before
@@ -413,16 +433,28 @@ export async function updateExchangeItemStatus(
     if (existing.status === "fulfilled") return { ok: false, reason: "invalid_transition" };
   }
 
-  const [row] = await tx<ExchangeItemRow[]>`
-    update network.exchange_items
-    set status = ${nextStatus}, updated_at = ${new Date(now)}
-    where app_id = 'ntwrk'
-      and id = ${existing.id}::uuid
-      and member_id = ${memberId}
-      and status = ${existing.status}
-      and status <> 'removed_safety'
-    returning *
-  `;
+  const [row] = nextStatus === "active"
+    ? await tx<ExchangeItemRow[]>`
+        update network.exchange_items
+        set status = ${nextStatus}, updated_at = ${new Date(now)}
+        where app_id = 'ntwrk'
+          and id = ${existing.id}::uuid
+          and member_id = ${memberId}
+          and status = ${existing.status}
+          and status <> 'removed_safety'
+          and expires_at > ${new Date(now)}
+        returning *
+      `
+    : await tx<ExchangeItemRow[]>`
+        update network.exchange_items
+        set status = ${nextStatus}, updated_at = ${new Date(now)}
+        where app_id = 'ntwrk'
+          and id = ${existing.id}::uuid
+          and member_id = ${memberId}
+          and status = ${existing.status}
+          and status <> 'removed_safety'
+        returning *
+      `;
   return row ? { ok: true, item: rowToExchangeItem(row) } : { ok: false, reason: "update_failed" };
 }
 
@@ -446,18 +478,17 @@ export async function renewExchangeItem(
   if (!exchangeRenewalAllowed(existing.renewalCount, isActiveOrExpired, safetyRemoved)) {
     return { ok: false, reason: safetyRemoved ? "removed_safety" : "renewal_limit_reached" };
   }
-  if (existing.status === "expired") {
-    const activeCount = await countActiveExchangeItems(tx, memberId);
-    if (
-      !exchangeListingAllowedForTier(
-        qualityBand,
-        existing.priceCents ?? 0,
-        toSpecExchangeCategory(existing.category),
-        activeCount,
-      )
-    ) {
-      return { ok: false, reason: "tier_limit_or_category_blocked" };
-    }
+  const activeCount = await countActiveExchangeItems(tx, memberId);
+  const effectiveActiveCount = existing.status === "active" ? Math.max(0, activeCount - 1) : activeCount;
+  if (
+    !exchangeListingAllowedForTier(
+      qualityBand,
+      existing.priceCents ?? 0,
+      toSpecExchangeCategory(existing.category),
+      effectiveActiveCount,
+    )
+  ) {
+    return { ok: false, reason: "tier_limit_or_category_blocked" };
   }
   const ttlMs = defaultExchangeTtlMs(existing.subCategory, existing.mode);
   const [row] = await tx<ExchangeItemRow[]>`
@@ -471,6 +502,8 @@ export async function renewExchangeItem(
       and member_id = ${memberId}
       and status = ${existing.status}
       and status <> 'removed_safety'
+      and status in ('active', 'expired')
+      and renewal_count = ${existing.renewalCount}
     returning *
   `;
   return row ? { ok: true, item: rowToExchangeItem(row) } : { ok: false, reason: "renewal_failed" };

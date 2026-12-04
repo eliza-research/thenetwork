@@ -1,3 +1,5 @@
+// spec/opportunityLifecycle.md, "Story: Review a proposal before contacting anyone"
+// spec/reviewContactJourney.md, "Story: Ask about an introduction only after a recorded approval"
 import { describe, expect, test } from "vitest";
 import { canBeMatched, DAY, HOUR, MINUTE, type MemberId } from "@thenetwork/core";
 import { holdEveryItem, SIM_REVIEW_JUDGE, type InlineReviewJudge, type ReviewJudgment, type ReviewPacket } from "../../engine/src/reviewJudge.ts";

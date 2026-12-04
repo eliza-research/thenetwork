@@ -1,3 +1,4 @@
+// spec/gameReset.md, "Story: Reset a simulation during an active step"
 // A reset through HTTP must not project the old world's remaining events into its replacement.
 import { expect, test } from "vitest";
 import { setTimeout as sleep } from "node:timers/promises";

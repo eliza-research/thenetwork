@@ -4,7 +4,7 @@ import type { SQL } from "../../packages/core/src/runtime/postgres.ts";
 import type { InboundMessage } from "../../packages/blooio/src/types.ts";
 import { Inbox, isStopText } from "../../packages/network/service/inbox.ts";
 import { holdInboundRowUntilWaited, type InboundRowHold, withConformanceDatabases } from "./conformanceDatabase.ts";
-import { serveJourney } from "./serveJourney.ts";
+import { serveJourney, type FiledReceipt } from "./serveJourney.ts";
 
 const LANES = 2;
 const START = Date.UTC(2026, 9, 9, 16);
@@ -172,26 +172,47 @@ await withConformanceDatabases("webhook_inbox_conformance", LANES, async databas
           if (await start(lane, event.stopCommand, event.attempts)) return "accepted";
           await forget(lane);
           return "refused";
-        case "recordHandled":
+        case "recordHandled": {
           if (phase !== "RunningWebhook") return "refused";
           await holdCompletion(lane);
-          return "accepted";
-        case "recordCompletion":
+          const receipts: FiledReceipt[] = lane.lock !== undefined && typeof lane.lock.waiter === "number"
+            ? [{ spec: "webhookInbox", effect: "record-webhook-handled", step: event.type, event }]
+            : [];
+          return { outcome: "accepted", receipts };
+        }
+        case "recordCompletion": {
           if (phase !== "CompleteWebhook" && phase !== "CancelEarlier") return "refused";
           await finish(lane);
-          return "accepted";
+          const rows = await lane.sql<{ id: string; status: string; outcome: string | null }[]>`
+            select id, status, outcome from platform.inbound where id like ${`msg:sim:${lane.from}-%`}`;
+          const target = rows.find(row => row.id === rowId(lane));
+          const earlier = rows.find(row => row.id !== rowId(lane));
+          const persisted = target?.status === "done"
+            && target.outcome === "handled"
+            && (!earlier || (earlier.status === "done" && earlier.outcome === "cancelled_by_stop"));
+          const receipts: FiledReceipt[] = persisted
+            ? [{ spec: "webhookInbox", effect: "record-webhook-completion", step: event.type, event }]
+            : [];
+          return { outcome: "accepted", receipts };
+        }
         case "recordFailure": {
+          if (phase !== "RunningWebhook" && phase !== "CompleteWebhook" && phase !== "CancelEarlier") return "refused";
+          const [before] = await lane.sql<{ attempts: number }[]>`select attempts from platform.inbound where id = ${rowId(lane)}`;
           if (phase === "RunningWebhook") {
             const held = lane.held!;
             lane.held = undefined;
             held.reject(new Error("conformance handler failure"));
             await lane.attempt;
-            return "accepted";
+          } else {
+            await lane.sql`select pg_cancel_backend(${lane.lock!.waiter}::int)`;
+            await finish(lane);
           }
-          if (phase !== "CompleteWebhook" && phase !== "CancelEarlier") return "refused";
-          await lane.sql`select pg_cancel_backend(${lane.lock!.waiter}::int)`;
-          await finish(lane);
-          return "accepted";
+          const [after] = await lane.sql<{ status: string; attempts: number }[]>`select status, attempts from platform.inbound where id = ${rowId(lane)}`;
+          const persisted = Boolean(before && after && after.attempts === before.attempts + 1 && (after.status === "pending" || after.status === "failed"));
+          const receipts: FiledReceipt[] = persisted
+            ? [{ spec: "webhookInbox", effect: "record-webhook-failure", step: event.type, event }]
+            : [];
+          return { outcome: "accepted", receipts };
         }
       }
     },

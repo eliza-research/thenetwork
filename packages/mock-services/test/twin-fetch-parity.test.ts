@@ -42,7 +42,15 @@ const RULE_PROBES: Readonly<Record<string, RuleProbe>> = {
     url: "https://challenges.cloudflare.com/turnstile/v0/siteverify",
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ response: "valid_turnstile_token", hostname: "ntwrk.party" }),
+    body: JSON.stringify({ secret: "twin-turnstile-secret", response: "valid_turnstile_token", hostname: "ntwrk.party" }),
+  },
+  cloudflare_r2: {
+    url: "https://acct123.r2.cloudflarestorage.com/photos?list-type=2",
+    method: "GET",
+  },
+  cloudflare_access: {
+    url: "https://ntwrk.cloudflareaccess.com/cdn-cgi/access/certs",
+    method: "GET",
   },
   google_places: {
     url: "https://places.googleapis.com/v1/places:searchNearby",
@@ -117,6 +125,10 @@ const RULE_PROBES: Readonly<Record<string, RuleProbe>> = {
   },
   agentmail: {
     url: "https://api.agentmail.to/v0/inboxes/ops/messages",
+    method: "GET",
+  },
+  gmail_web: {
+    url: "https://mail.google.com/mail/u/0/",
     method: "GET",
   },
   stripe: {

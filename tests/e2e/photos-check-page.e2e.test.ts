@@ -1,4 +1,6 @@
 // spec/photosCheckPage.md, "The page sends only the proposal that the person saw, and only when the person taps "Send""
+// spec/photosCheckPage.md, "Story: A closed proposal sends nothing"
+// spec/photosCheckPage.md, "Story: Reach every outcome"
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "vitest";
 import { SQL } from "../../packages/core/src/runtime/postgres.ts";
 import { svcSign } from "../../packages/core/src/svc/svc-auth.ts";

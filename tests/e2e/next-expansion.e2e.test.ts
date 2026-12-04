@@ -1,3 +1,6 @@
+// spec/tagPolicy.md, "Story: Keep tags private when sensitive and firewalled by lane"
+// spec/localExchange.md, "Story: Exchange housing, items, rentals, and local services safely among adults"
+// spec/peonGig.md, "Story: Match verified adults to paid short-term gigs safely"
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { SQL } from "../../packages/core/src/runtime/postgres.ts";
 import { TURN_PATH, type TurnRequest } from "../../packages/core/src/svc/contract.ts";

@@ -308,6 +308,7 @@ export class BdPipelineEngine {
     readonly challenge: DtmfCallbackChallenge;
     readonly expectedPin?: string;
     readonly plaintextPinForVoice: string;
+    readonly deliveryPin: string;
     readonly pinRedacted: boolean;
   }> {
     const issued = this.createDtmfCallbackChallenge(dealId, businessPhone, signingSecret, ttlMinutes);
@@ -319,12 +320,14 @@ export class BdPipelineEngine {
       ? {
           challenge: issued.challenge,
           plaintextPinForVoice: issued.expectedPin,
+          deliveryPin: issued.expectedPin,
           pinRedacted: true,
         }
       : {
           challenge: issued.challenge,
           expectedPin: issued.expectedPin,
           plaintextPinForVoice: issued.expectedPin,
+          deliveryPin: issued.expectedPin,
           pinRedacted: false,
         };
   }

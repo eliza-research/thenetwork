@@ -1223,6 +1223,25 @@ export class PgPeopleStore implements PeopleStore {
         where kept.origin_opportunity_id is not null
           and kept.origin_opportunity_id is distinct from excluded.origin_opportunity_id`;
       await tx`delete from platform.teen_pair_avoid where phone_hash_a = ${m.oldHash} or phone_hash_b = ${m.oldHash}`;
+      if (m.oldHash !== m.newHash) {
+        const [hasSafety] = await tx<{ has_boundary: boolean; has_reliability: boolean }[]>`
+          select to_regclass('platform.person_boundary_signals') is not null as has_boundary,
+                 to_regclass('platform.member_reliability') is not null as has_reliability`;
+        if (hasSafety?.has_boundary) {
+          await tx`insert into platform.person_boundary_signals (subject_person_id, subject_phone_hash, reporter_hash, app_id, kind, created_at)
+            select coalesce(subject_person_id, ${m.personId}), ${m.newHash}, reporter_hash, app_id, kind, created_at
+            from platform.person_boundary_signals
+            where subject_phone_hash = ${m.oldHash}
+            on conflict (subject_phone_hash, reporter_hash, app_id, kind) do update
+              set subject_person_id = coalesce(platform.person_boundary_signals.subject_person_id, excluded.subject_person_id),
+                  created_at = greatest(platform.person_boundary_signals.created_at, excluded.created_at)`;
+          await tx`delete from platform.person_boundary_signals where subject_phone_hash = ${m.oldHash}`;
+        }
+        if (hasSafety?.has_reliability) {
+          await tx`update platform.member_reliability set phone_hash = ${m.newHash}
+            where person_id = ${m.personId} or phone_hash = ${m.oldHash}`;
+        }
+      }
       const moved = movedPersonAge(await readAgeStanding(tx, m.personId, m.newHash, false), at);
       if (moved) {
         await putPersonAge(tx, m.personId, moved.person);

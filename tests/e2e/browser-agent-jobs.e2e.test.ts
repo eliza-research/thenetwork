@@ -1,3 +1,7 @@
+// spec/peonHireDispatch.md, "Story: Stay in charge of a Peon job search"
+// spec/peonGig.md, "Story: Match verified adults to paid short-term gigs safely"
+// spec/peonCofounder.md, "Story: Meet another member who wants a cofounder"
+// spec/workIntroChannel.md, "Story: Hand off a work introduction over the right digital channel"
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { SimClock } from "../../packages/core/src/index.ts";
 import { startMockServices, type MockServicesServer } from "../../packages/mock-services/src/index.ts";

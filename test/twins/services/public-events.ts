@@ -300,10 +300,32 @@ export async function createPublicEventsTwin(opts: PublicEventsTwinOptions = {})
   let municipalRows = initMunicipal();
   let faultMode: PublicEventsFaultMode = "none";
 
-  const server = await createTwinServer({
+  const resetState = () => {
+    rows = opts.rows ? structuredClone(opts.rows) : makeDefaultRows(clock);
+    municipalRows = initMunicipal();
+    faultMode = "none";
+  };
+
+  let server!: TwinServer;
+  server = await createTwinServer({
     service: "public-events",
     clock,
     traffic: opts.traffic,
+    onReset: () => resetState(),
+    getState: () => ({
+      service: "public-events",
+      recordedRequests: server.records().length,
+      armedFaults: server.faults.list().length,
+      rows: rows.length,
+      municipalCounts: {
+        nyc: municipalRows.nyc.length,
+        sf: municipalRows.sf.length,
+        la: municipalRows.la.length,
+        chicago: municipalRows.chicago.length,
+        miami: municipalRows.miami.length,
+      },
+      faultMode,
+    }),
     handler: async ({ req, url }) => {
       if (req.method !== "GET") {
         return jsonResponse({ error: `Unknown path ${url.pathname}` }, 404);
@@ -381,9 +403,7 @@ export async function createPublicEventsTwin(opts: PublicEventsTwinOptions = {})
     reset() {
       server.clearFaults();
       server.clearTraffic();
-      rows = opts.rows ? structuredClone(opts.rows) : makeDefaultRows(clock);
-      municipalRows = initMunicipal();
-      faultMode = "none";
+      resetState();
     },
     stop: () => server.stop(),
   };

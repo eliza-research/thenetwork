@@ -1,3 +1,10 @@
+// spec/lanesPage.md, "Story: Manage my relationship lanes from a link"
+// spec/lanesPage.md, "Story: Reach every outcome on the lanes page"
+// spec/matchLane.md, "Story: Each app offers its own lanes"
+// spec/matchLane.md, "Story: Peers meet as equals"
+// spec/matchLane.md, "Story: Two sides meet across a role"
+// spec/siteEnrollment.md, "Story: Keep the age readings of a person and a phone"
+// spec/sitePages.md, "Story: Old links never open a retired page"
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { SQL } from "../../packages/core/src/runtime/postgres.ts";
 import { APP_IDS, type AppId } from "../../packages/platform/src/apps.ts";

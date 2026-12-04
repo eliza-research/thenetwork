@@ -304,7 +304,8 @@ export function parseEvent(x: unknown): Event | undefined {
 //@ skip
 export function parseState(x: unknown): RouteCheck | undefined {
   try {
-    const parsed: RouteCheck | undefined = ((v0: unknown): RouteCheck | undefined => { if (typeof v0 !== "object" || v0 === null || Array.isArray(v0)) return undefined; const o0 = v0 as Record<string, unknown>; if (Object.keys(o0).length !== 2) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "RouteUnchecked" || f0_r0 === "RouteAdmitted" || f0_r0 === "RouteRefused" || f0_r0 === "RouteRunning") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "decision") ? o0["decision"] : undefined; const f0_v1 = (f0_r1 === "NoAppRole" || f0_r1 === "AdmitRoute" || f0_r1 === "NeedsRole" || f0_r1 === "ModeChanged") ? f0_r1 : undefined; if (f0_v1 === undefined) return undefined; return { phase: f0_v0, decision: f0_v1 }; })(x);
+    const parse_RouteCheck = (v: unknown): RouteCheck | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Object.keys(o0).length !== 2) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "RouteUnchecked" || f0_r0 === "RouteAdmitted" || f0_r0 === "RouteRefused" || f0_r0 === "RouteRunning") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "decision") ? o0["decision"] : undefined; const f0_v1 = (f0_r1 === "AdmitRoute" || f0_r1 === "NoAppRole" || f0_r1 === "NeedsRole" || f0_r1 === "ModeChanged") ? f0_r1 : undefined; if (f0_v1 === undefined) return undefined; return { phase: f0_v0, decision: f0_v1 }; };
+    const parsed: RouteCheck | undefined = parse_RouteCheck(x);
     return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {
     return undefined;

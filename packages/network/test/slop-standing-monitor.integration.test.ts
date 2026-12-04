@@ -1,3 +1,4 @@
+// spec/weeklyBias.md, "Story: Stop using photo standing when it predicts nothing"
 import { expect, test } from "vitest";
 import { HOUR, type MemberId } from "@thenetwork/core";
 import { buildWorld, localEmbed, resolveConfig } from "@thenetwork/engine";

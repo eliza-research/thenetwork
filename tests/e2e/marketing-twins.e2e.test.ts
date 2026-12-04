@@ -1,3 +1,9 @@
+// spec/marketingPolicy.md, "Story: Hire and pay only verified adult participants within campaign limits"
+// spec/marketingPolicy.md, "Story: Enforce anti-fraud payout caps, BD deal bounds, and bandit eligibility"
+// spec/marketingPolicy.md, "Story: Enforce agent subscription caps and the global STOP fence"
+// spec/marketingPolicy.md, "Story: Enforce daily LLM budgets, queue backpressure, and cross-surface contact hygiene"
+// spec/marketingPolicy.md, "Story: Gate Apollo enrichment credits, 10-platform outreach risk, and out-of-network quality intake"
+// spec/marketingPolicy.md, "Story: Enforce brand isolation, video QA gates, BD kit verification, bandit reallocation bounds, and k-anonymous demand reporting"
 import { createHmac } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { createMarketingServer } from "../../apps/marketing/src/server.ts";

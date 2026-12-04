@@ -1,3 +1,14 @@
+// spec/sitePages.md, "Story: Read the pages of the site"
+// spec/sitePages.md, "Story: Let my agent read the signup skill from the site"
+// spec/siteEnrollment.md, "Story: Find the app's public signup entry"
+// spec/brandIdentity.md, "Story: Know which app I am joining"
+// spec/brandIdentity.md, "Story: Each site keeps its own brand"
+// spec/accountPrivacy.md, "Story: Leave one app and keep my other memberships"
+// spec/carrierConsent.md, "Story: Leave the app I name without stopping the other apps"
+// spec/webSession.md, "Story: Keep an earlier holder's sign-in away from my new account"
+// spec/savedProfileRead.md, "Story: Read my saved profile"
+// spec/savedProfileJourney.md, "Story: See only my saved profile for the app I use"
+// spec/sharedLineConsentJourney.md, "Story: Stop the shared line and resume one app"
 // End to end: the four sites through the production router code, the shared backend, the platform
 // API, the MCP server and Postgres, in one process (harness.ts). Needs the dev Postgres (:54339); it
 // skips with a message without one, and CI (REQUIRE_PG=1) fails instead of skipping.

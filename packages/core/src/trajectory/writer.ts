@@ -412,7 +412,11 @@ export class BufferedTrajectoryWriter {
         return base;
       }
       base.dekRef = dek.dekRef;
-      base.payloadEnc = encryptTrajectoryPayload(cleanedPayload, dek.key, dek.dekRef);
+      try {
+        base.payloadEnc = encryptTrajectoryPayload(cleanedPayload, dek.key, dek.dekRef);
+      } finally {
+        dek.key.fill(0);
+      }
       return base;
     }
 
@@ -476,13 +480,26 @@ export class BufferedTrajectoryWriter {
         results.push({ ...meta, payloadState: "redacted" });
         continue;
       }
-      const key = await this.keyRing.resolveDek(rec.dekRef);
+      let key: Buffer | undefined;
+      try {
+        key = await this.keyRing.resolveDek(rec.dekRef);
+      } catch (err) {
+        if (isDekPermissionDeniedError(err)) {
+          results.push({ ...meta, payloadState: "redacted" });
+          continue;
+        }
+        throw err;
+      }
       if (!key) {
         results.push({ ...meta, payloadState: "shredded" });
         continue;
       }
-      const decrypted = decryptTrajectoryPayload(payloadEnc, key, rec.dekRef);
-      results.push({ ...meta, payload: decrypted, payloadState: "decrypted" });
+      try {
+        const decrypted = decryptTrajectoryPayload(payloadEnc, key, rec.dekRef);
+        results.push({ ...meta, payload: decrypted, payloadState: "decrypted" });
+      } finally {
+        key.fill(0);
+      }
     }
 
     return results;
@@ -496,4 +513,11 @@ export class BufferedTrajectoryWriter {
     }
     return this.flush();
   }
+}
+
+function isDekPermissionDeniedError(err: unknown): boolean {
+  if (!err || typeof err !== "object") return false;
+  const rec = err as { code?: unknown; errno?: unknown; message?: unknown };
+  if (rec.code === "42501" || rec.errno === "42501") return true;
+  return typeof rec.message === "string" && /permission denied/i.test(rec.message);
 }

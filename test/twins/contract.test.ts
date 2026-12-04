@@ -1,5 +1,17 @@
 import { createHash, X509Certificate } from "node:crypto";
+import { readdirSync } from "node:fs";
+import path from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
+import {
+  assertNoSecrets,
+  auditExternalServices,
+  captureExchange,
+  diffShapes,
+  extractShape,
+  manifestStatus,
+  readManifest,
+  verifyEmulatorParity,
+} from "../../tools/vibestack/vibestack/emulate/index.ts";
 import { AccessVerifier } from "../../apps/observatory/src/staff.ts";
 import { webhookPoster } from "../../deploy/backend/ops.ts";
 import { assertBucketPrivate } from "../../deploy/backup/lib.ts";
@@ -106,7 +118,7 @@ import {
 } from "../../packages/platform/src/external-recs/career.ts";
 import { MunicipalOpenDataProvider } from "../../packages/platform/src/external-recs/municipal.ts";
 import { dropDb, migratedDb, pgAvailable } from "../../packages/platform/test/pg.ts";
-import { createPresignedSigV4Url, createTwinServer, TwinFleet } from "./index.ts";
+import { createPresignedSigV4Url, createTwinServer, TrafficRecorder, TwinFleet } from "./index.ts";
 
 const START_MS = Date.UTC(2026, 10, 15, 16, 0, 0);
 
@@ -1595,5 +1607,354 @@ describe("External Service Digital Twin Fleet contract fidelity", () => {
       expect(await fetchMediaCapped(`http://127.0.0.1:${fleet.blooio.server.port}/media/a.png`, 1024, nonDev)).toBeUndefined();
     }
     expect(fleet.traffic()).toHaveLength(0);
+  });
+
+  test("TwinFleet and createTwinServer expose /__control/{reset,requests,state,fault} and namespace recording", async () => {
+    const blooioOrigin = fleet.blooio.server.origin;
+    const authHeaders = { authorization: `Bearer ${fleet.blooio.apiKey}` };
+
+    const rAlpha = await fetch(`${blooioOrigin}/v4/me`, {
+      headers: { ...authHeaders, "x-vibestack-namespace": "ns-alpha" },
+    });
+    expect(rAlpha.status).toBe(200);
+
+    const rBeta = await fetch(`${blooioOrigin}/v4/me`, {
+      headers: { ...authHeaders, cookie: "other=1; vibestack-ns=ns-beta" },
+    });
+    expect(rBeta.status).toBe(200);
+
+    const alphaReqs = (await (
+      await fetch(`${blooioOrigin}/__control/requests?namespace=ns-alpha`)
+    ).json()) as { ok: boolean; requests: Array<{ seq: number; namespace: string; method: string; path: string }> };
+    expect(alphaReqs.ok).toBe(true);
+    expect(alphaReqs.requests).toHaveLength(1);
+    expect(alphaReqs.requests[0]).toMatchObject({ namespace: "ns-alpha", method: "GET", path: "/v4/me" });
+
+    const betaReqs = (await (
+      await fetch(`${blooioOrigin}/__control/requests`, {
+        headers: { cookie: "vibestack-ns=ns-beta" },
+      })
+    ).json()) as { ok: boolean; requests: Array<{ namespace: string; path: string }> };
+    expect(betaReqs.requests).toHaveLength(1);
+    expect(betaReqs.requests[0]).toMatchObject({ namespace: "ns-beta", path: "/v4/me" });
+
+    const allReqs = (await (await fetch(`${blooioOrigin}/__control/requests?namespace=*`)).json()) as {
+      ok: boolean;
+      requests: Array<{ namespace: string }>;
+    };
+    expect(allReqs.requests).toHaveLength(2);
+
+    const stateRes = (await (await fetch(`${blooioOrigin}/__control/state`)).json()) as {
+      ok: boolean;
+      namespace: string;
+      state: { service: string; recordedRequests: number; armedFaults: number };
+    };
+    expect(stateRes.ok).toBe(true);
+    expect(stateRes.state).toMatchObject({ service: "blooio", recordedRequests: 2, armedFaults: 0 });
+
+    const armRes = await fetch(`${blooioOrigin}/__control/fault`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        method: "GET",
+        path: "/v4/*",
+        status: 429,
+        retryAfter: 7,
+        body: { error: "rate_limited_control" },
+        remaining: 1,
+      }),
+    });
+    expect(armRes.status).toBe(200);
+
+    const armedList = (await (await fetch(`${blooioOrigin}/__control/fault`)).json()) as {
+      ok: boolean;
+      armed: Array<{ status?: number; retryAfter?: number; remaining: number }>;
+    };
+    expect(armedList.armed).toHaveLength(1);
+    expect(armedList.armed[0]).toMatchObject({ status: 429, retryAfter: 7, remaining: 1 });
+
+    const faulted = await fetch(`${blooioOrigin}/v4/me`, { headers: authHeaders });
+    expect(faulted.status).toBe(429);
+    expect(faulted.headers.get("retry-after")).toBe("7");
+    expect(await faulted.json()).toEqual({ error: "rate_limited_control" });
+
+    const afterFault = await fetch(`${blooioOrigin}/v4/me`, { headers: authHeaders });
+    expect(afterFault.status).toBe(200);
+
+    await fetch(`${blooioOrigin}/__control/fault`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ path: "/v4/me", status: 503, remaining: 3 }),
+    });
+    const cleared = (await (await fetch(`${blooioOrigin}/__control/fault`, { method: "DELETE" })).json()) as {
+      ok: boolean;
+      cleared: boolean;
+      armed: unknown[];
+    };
+    expect(cleared).toEqual({ ok: true, cleared: true, armed: [] });
+
+    const resetAlpha = await fetch(`${blooioOrigin}/__control/reset`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-vibestack-namespace": "ns-alpha" },
+      body: JSON.stringify({}),
+    });
+    expect(resetAlpha.status).toBe(200);
+    const afterAlphaReset = (await (await fetch(`${blooioOrigin}/__control/requests?namespace=ns-alpha`)).json()) as {
+      requests: unknown[];
+    };
+    expect(afterAlphaReset.requests).toHaveLength(0);
+    const betaStillPresent = (await (await fetch(`${blooioOrigin}/__control/requests?namespace=ns-beta`)).json()) as {
+      requests: unknown[];
+    };
+    expect(betaStillPresent.requests).toHaveLength(1);
+
+    let customCounter = 0;
+    const customTwin = await createTwinServer({
+      service: "custom-control-check",
+      clock,
+      handler: ({ namespace }) => {
+        customCounter += 1;
+        return new Response(JSON.stringify({ counter: customCounter, namespace }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      },
+      getState: (ns) => ({ ns, counter: customCounter }),
+      onReset: () => {
+        customCounter = 0;
+      },
+    });
+    try {
+      await fetch(`${customTwin.origin}/ping`, { headers: { "x-vibestack-namespace": "qa-1" } });
+      const st1 = (await (await fetch(`${customTwin.origin}/__control/state?namespace=qa-1`)).json()) as {
+        state: { ns: string; counter: number };
+      };
+      expect(st1.state).toEqual({ ns: "qa-1", counter: 1 });
+      await fetch(`${customTwin.origin}/__control/reset`, { method: "POST" });
+      const st2 = (await (await fetch(`${customTwin.origin}/__control/state?namespace=qa-1`)).json()) as {
+        state: { ns: string; counter: number };
+      };
+      expect(st2.state).toEqual({ ns: "qa-1", counter: 0 });
+    } finally {
+      await customTwin.stop();
+    }
+  });
+
+  test("emulators/manifest.json passes readManifest, manifestStatus, auditExternalServices, assertNoSecrets, and diffShapes", async () => {
+    const repoRoot = path.resolve(import.meta.dirname, "..", "..");
+    const manifest = readManifest(repoRoot);
+    const status = manifestStatus(repoRoot);
+
+    expect(status.exists).toBe(true);
+    expect(status.summary.stale).toBe(0);
+    expect(status.entries.length).toBeGreaterThanOrEqual(30);
+
+    const registeredFiles = new Set(manifest.entries.flatMap((e) => e.files));
+    const twinFiles = readdirSync(path.join(repoRoot, "test/twins/services"))
+      .filter((f) => f.endsWith(".ts"))
+      .map((f) => `test/twins/services/${f}`);
+    const mockFiles = readdirSync(path.join(repoRoot, "packages/mock-services/src/services"))
+      .filter((f) => f.endsWith(".ts"))
+      .map((f) => `packages/mock-services/src/services/${f}`);
+
+    for (const file of [...twinFiles, ...mockFiles]) {
+      expect(registeredFiles.has(file)).toBe(true);
+    }
+    for (const entry of status.entries) {
+      expect(entry.missingFiles).toEqual([]);
+      expect(entry.contractHash).toBe(entry.currentContractHash);
+      expect(entry.contractHash).toMatch(/^[a-f0-9]{64}$/);
+    }
+
+    const audit = auditExternalServices(repoRoot);
+    expect(audit.ok).toBe(true);
+    expect(audit.uncovered).toEqual([]);
+
+    const capture = await captureExchange({
+      method: "GET",
+      url: `${fleet.blooio.server.origin}/v4/me`,
+      headers: { authorization: `Bearer ${fleet.blooio.apiKey}` },
+    });
+    expect(() => assertNoSecrets(capture)).not.toThrow();
+    expect(JSON.stringify(capture)).not.toContain(fleet.blooio.apiKey);
+
+    const parity = await verifyEmulatorParity({
+      realCapture: capture,
+      emulatorOrigin: fleet.blooio.server.origin,
+      path: "/v4/me",
+      method: "GET",
+      headers: { authorization: `Bearer ${fleet.blooio.apiKey}` },
+    });
+    expect(parity.ok).toBe(true);
+    expect(parity.issues).toEqual([]);
+
+    const shapeDiff = diffShapes(
+      extractShape({ valid: true, organization_id: "org_a", api_key_name: "k1" }),
+      extractShape({ valid: true, organization_id: "org_b", api_key_name: "k2" }),
+    );
+    expect(shapeDiff.ok).toBe(true);
+  });
+
+  test("TwinFleet wires onReset and getState in all 14 services, isolates default reset, supports state?all=true, exact fault paths, times<=0 skip, ring cap, and TLS abort", async () => {
+    const sendRes = await fetch(`${fleet.blooio.baseUrl}/messages`, {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${fleet.blooio.apiKey}`,
+        "content-type": "application/json",
+        "idempotency-key": "idem-reset-check-1",
+      },
+      body: JSON.stringify({ to: "+12125550199", text: "hello twin" }),
+    });
+    expect(sendRes.status).toBe(201);
+    const blooioBefore = (await (await fetch(`${fleet.blooio.server.origin}/__control/state`)).json()) as {
+      state: { messages: number };
+    };
+    expect(blooioBefore.state.messages).toBe(1);
+    await fetch(`${fleet.blooio.server.origin}/__control/reset`, { method: "POST" });
+    const blooioAfter = (await (await fetch(`${fleet.blooio.server.origin}/__control/state`)).json()) as {
+      state: { messages: number };
+    };
+    expect(blooioAfter.state.messages).toBe(0);
+    expect(fleet.blooio.messages.size).toBe(0);
+
+    fleet.turnstile.setMode("fail");
+    const tsBefore = (await (await fetch(`${fleet.turnstile.server.origin}/__control/state`)).json()) as {
+      state: { mode: string };
+    };
+    expect(tsBefore.state.mode).toBe("fail");
+    await fetch(`${fleet.turnstile.server.origin}/__control/reset`, { method: "POST" });
+    const tsAfter = (await (await fetch(`${fleet.turnstile.server.origin}/__control/state`)).json()) as {
+      state: { mode: string };
+    };
+    expect(tsAfter.state.mode).toBe("pass");
+
+    fleet.externalRecs.registerPartifulEvent({ slug: "customEvent99", name: "Custom", description: "Desc" });
+    const erBefore = (await (await fetch(`${fleet.externalRecs.server.origin}/__control/state`)).json()) as {
+      state: { partifulSlugs: string[] };
+    };
+    expect(erBefore.state.partifulSlugs).toContain("customEvent99");
+    await fetch(`${fleet.externalRecs.server.origin}/__control/reset`, { method: "POST" });
+    const erAfter = (await (await fetch(`${fleet.externalRecs.server.origin}/__control/state`)).json()) as {
+      state: { partifulSlugs: string[] };
+    };
+    expect(erAfter.state.partifulSlugs).not.toContain("customEvent99");
+
+    const serviceOrigins = [
+      fleet.blooio.server.origin,
+      fleet.cfAccess.server.origin,
+      fleet.elizaCloud.server.origin,
+      fleet.externalRecs.server.origin,
+      fleet.llm.surplus.origin,
+      fleet.llm.openai.origin,
+      fleet.luma.server.origin,
+      fleet.meetup.server.origin,
+      fleet.publicEvents.server.origin,
+      fleet.r2.server.origin,
+      fleet.turnstile.server.origin,
+      fleet.twilioVerify.server.origin,
+      fleet.venues.google.origin,
+      fleet.venues.yelp.origin,
+      fleet.webhooksSink.server.origin,
+      fleet.workersAi.server.origin,
+    ];
+    for (const origin of serviceOrigins) {
+      const st = (await (await fetch(`${origin}/__control/state`)).json()) as {
+        ok: boolean;
+        state: Record<string, unknown>;
+      };
+      expect(st.ok).toBe(true);
+      expect(Object.keys(st.state).length).toBeGreaterThan(3);
+    }
+
+    const blooioOrigin = fleet.blooio.server.origin;
+    const authHeaders = { authorization: `Bearer ${fleet.blooio.apiKey}` };
+    await fetch(`${blooioOrigin}/v4/me`, { headers: authHeaders });
+    await fetch(`${blooioOrigin}/v4/me`, { headers: { ...authHeaders, "x-vibestack-namespace": "ns-keep" } });
+    await fetch(`${blooioOrigin}/__control/fault`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-vibestack-namespace": "ns-keep" },
+      body: JSON.stringify({ path: "/v4/me", status: 503, remaining: 1 }),
+    });
+
+    await fetch(`${blooioOrigin}/__control/reset`, { method: "POST" });
+    const keepReqs = (await (await fetch(`${blooioOrigin}/__control/requests?namespace=ns-keep`)).json()) as {
+      requests: unknown[];
+    };
+    expect(keepReqs.requests).toHaveLength(1);
+    const keepFault = await fetch(`${blooioOrigin}/v4/me`, {
+      headers: { ...authHeaders, "x-vibestack-namespace": "ns-keep" },
+    });
+    expect(keepFault.status).toBe(503);
+
+    const allState = (await (await fetch(`${blooioOrigin}/__control/state?all=true`)).json()) as {
+      ok: boolean;
+      namespaces: Record<string, unknown>;
+    };
+    expect(allState.ok).toBe(true);
+    expect(Object.keys(allState.namespaces)).toEqual(expect.arrayContaining(["default", "ns-keep"]));
+
+    await fetch(`${blooioOrigin}/__control/reset`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ all: true }),
+    });
+    const afterAll = (await (await fetch(`${blooioOrigin}/__control/requests?namespace=*`)).json()) as {
+      requests: unknown[];
+    };
+    expect(afterAll.requests).toHaveLength(0);
+
+    await fetch(`${blooioOrigin}/__control/fault`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ path: "/v4/me", status: 503, remaining: 0 }),
+    });
+    const zeroArmed = (await (await fetch(`${blooioOrigin}/__control/fault`)).json()) as { armed: unknown[] };
+    expect(zeroArmed.armed).toHaveLength(0);
+
+    await fetch(`${blooioOrigin}/__control/fault`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ path: "/v4", status: 503, remaining: 1 }),
+    });
+    const exactCheck = await fetch(`${blooioOrigin}/v4/me`, { headers: authHeaders });
+    expect(exactCheck.status).toBe(200);
+    await fetch(`${blooioOrigin}/__control/fault`, { method: "DELETE" });
+
+    const capped = new TrafficRecorder(3);
+    for (let i = 0; i < 5; i += 1) {
+      capped.record({
+        service: "cap-test",
+        method: "GET",
+        url: `http://127.0.0.1/${i}`,
+        path: `/${i}`,
+        query: "",
+        requestHeaders: {},
+        requestBodyText: "",
+        requestBodyBytes: 0,
+        status: 200,
+        responseHeaders: {},
+        responseBodyText: "",
+        latencyMs: 1,
+        timestampMs: i,
+      });
+    }
+    expect(capped.list("cap-test").map((r) => r.path)).toEqual(["/2", "/3", "/4"]);
+
+    const tlsOrigin = fleet.webhooksSink.httpsServer.origin;
+    await fleet.tls.fetch(`${tlsOrigin}/__control/fault`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ path: "/backup/heartbeat", stall: true, remaining: 1 }),
+    });
+    const abortCtrl = new AbortController();
+    setTimeout(() => abortCtrl.abort(), 80);
+    await expect(
+      fleet.tls.fetch(`${tlsOrigin}/backup/heartbeat`, { signal: abortCtrl.signal }),
+    ).rejects.toThrow();
+    await new Promise((r) => setTimeout(r, 80));
+    const tlsReqs = (await (await fleet.tls.fetch(`${tlsOrigin}/__control/requests?path=/backup/heartbeat`)).json()) as {
+      requests: Array<{ path: string; faultApplied?: string }>;
+    };
+    expect(tlsReqs.requests.some((r) => r.path === "/backup/heartbeat" && r.faultApplied === "timeout")).toBe(true);
   });
 });

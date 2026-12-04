@@ -1,3 +1,4 @@
+// spec/consoleWorkspace.md, "Story: See what members asked for"
 import { act } from "react";
 import { Window } from "happy-dom";
 import { expect, test } from "vitest";

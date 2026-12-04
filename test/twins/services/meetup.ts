@@ -67,10 +67,28 @@ export async function createMeetupTwin(opts: MeetupTwinOptions = {}): Promise<Me
   let nextTopErrors: { errors: MeetupGraphqlError[]; remaining: number } | undefined;
   let nextCreateErrors: { errors: Array<{ code: string; message: string; field?: string }>; remaining: number } | undefined;
 
-  const server = await createTwinServer({
+  const resetState = () => {
+    events.clear();
+    eventSeq = 1;
+    nextTopErrors = undefined;
+    nextCreateErrors = undefined;
+  };
+
+  let server!: TwinServer;
+  server = await createTwinServer({
     service: "meetup",
     clock,
     traffic: opts.traffic,
+    onReset: () => resetState(),
+    getState: () => ({
+      service: "meetup",
+      recordedRequests: server.records().length,
+      armedFaults: server.faults.list().length,
+      events: events.size,
+      rsvps: [...events.values()].reduce((sum, ev) => sum + ev.rsvps.length, 0),
+      pendingGraphqlErrors: nextTopErrors?.remaining ?? 0,
+      pendingCreateEventErrors: nextCreateErrors?.remaining ?? 0,
+    }),
     handler: async ({ req, url, bodyText }) => {
       if (req.method !== "POST" || url.pathname !== "/gql-ext") {
         return jsonResponse({ errors: [{ message: `Unknown Meetup path: ${req.method} ${url.pathname}` }] }, 404);
@@ -273,10 +291,7 @@ export async function createMeetupTwin(opts: MeetupTwinOptions = {}): Promise<Me
     reset() {
       server.clearFaults();
       server.clearTraffic();
-      events.clear();
-      eventSeq = 1;
-      nextTopErrors = undefined;
-      nextCreateErrors = undefined;
+      resetState();
     },
     stop: () => server.stop(),
   };

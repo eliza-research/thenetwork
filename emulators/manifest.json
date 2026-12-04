@@ -1,0 +1,1187 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "service": "ads",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MOCK_SERVICES_URL",
+      "baseUrlEnvs": [
+        "MARKETING_MOCK_BASE_URL"
+      ],
+      "envVars": [
+        "META_ADS_ACCESS_TOKEN",
+        "GOOGLE_ADS_ACCESS_TOKEN",
+        "TIKTOK_ADS_ACCESS_TOKEN",
+        "REDDIT_ADS_ACCESS_TOKEN",
+        "X_ADS_ACCESS_TOKEN"
+      ],
+      "aliases": [
+        "facebook",
+        "meta-ads",
+        "google",
+        "google-ads",
+        "tiktok-ads",
+        "reddit-ads",
+        "x-ads"
+      ],
+      "files": [
+        "packages/mock-services/src/services/ads.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "b4dc79c2f1ba2cd5c088af28f40d7fe8b3ac095630aa63dd8f727e3de96165a8",
+      "notes": "Stateful ad campaign & conversion twin for Meta, Google, TikTok, Reddit, and X Ads."
+    },
+    {
+      "service": "adzuna",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "ADZUNA_API_BASE_URL",
+      "docsUrl": "https://developer.adzuna.com/overview",
+      "files": [
+        "packages/mock-services/src/services/jobs.ts",
+        "test/twins/services/external-recs.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "2876ea778cae4a6f66c64a2d5d2baa03d5f43dc701ccd660ba23eee50b6e8f0a"
+    },
+    {
+      "service": "agentmail",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MARKETING_MOCK_BASE_URL",
+      "docsUrl": "https://docs.agentmail.to/",
+      "files": [
+        "packages/mock-services/src/services/email.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "74762bcc0d5a8c7e078d14901b9a27e199dfdcddff1d34445e91eefcca0d14a0"
+    },
+    {
+      "service": "apollo",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MARKETING_MOCK_BASE_URL",
+      "baseUrlEnvs": [
+        "MARKETING_MOCK_BASE_URL"
+      ],
+      "envVars": [
+        "APOLLO_API_KEY"
+      ],
+      "docsUrl": "https://docs.apollo.io/reference/",
+      "files": [
+        "packages/mock-services/src/services/apollo.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "f7540a9f4dacdfa26b5a91f3a95d1a21b474cb6c8751b256f397c112b6c86747"
+    },
+    {
+      "service": "arxiv",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MARKETING_MOCK_BASE_URL",
+      "docsUrl": "https://info.arxiv.org/help/api/index.html",
+      "files": [
+        "packages/mock-services/src/services/discovery.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "afaac162ac51a014d1c6b1dfd0b84061d15dba36c26eaee762a67de3bb141e3f"
+    },
+    {
+      "service": "ashby",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "ATS_ASHBY_BASE_URL",
+      "docsUrl": "https://developers.ashbyhq.com/docs/public-job-posting-api",
+      "files": [
+        "packages/mock-services/src/services/jobs.ts",
+        "test/twins/services/external-recs.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "2876ea778cae4a6f66c64a2d5d2baa03d5f43dc701ccd660ba23eee50b6e8f0a"
+    },
+    {
+      "service": "beacon",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MOCK_SERVICES_URL",
+      "baseUrlEnvs": [
+        "MARKETING_MOCK_BASE_URL"
+      ],
+      "envVars": [
+        "DUB_API_KEY",
+        "DUB_WEBHOOK_SECRET"
+      ],
+      "aliases": [
+        "dub"
+      ],
+      "files": [
+        "packages/mock-services/src/services/beacon.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "49bcebe1dece871ecc8896b0ae5df69d71cc074b8d93d48409271fc1d83edbcd",
+      "notes": "Stateful Dub.co short link and attribution beacon twin."
+    },
+    {
+      "service": "blooio",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "BLOOIO_API_BASE",
+      "baseUrlEnvs": [
+        "MARKETING_MOCK_BASE_URL",
+        "MOCK_SERVICES_URL"
+      ],
+      "envVars": [
+        "BLOOIO_API_KEY",
+        "BLOOIO_WEBHOOK_SECRET"
+      ],
+      "docsUrl": "https://docs.blooio.com/",
+      "files": [
+        "packages/mock-services/src/services/blooio.ts",
+        "test/twins/services/blooio.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "39b9465c640ce2ad0fe3065804a2183a7d3ef96b2d19f71f387f23ea7585791c"
+    },
+    {
+      "service": "cf-access",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "OBSERVATORY_CF_ACCESS_CERTS_URL",
+      "envVars": [
+        "OBSERVATORY_CF_ACCESS_AUD",
+        "OBSERVATORY_CF_ACCESS_TEAM"
+      ],
+      "docsUrl": "https://developers.cloudflare.com/cloudflare-one/identity/authorization-cookie/validating-json/",
+      "files": [
+        "packages/mock-services/src/services/ops.ts",
+        "test/twins/services/cf-access.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "61aad1a25ed73dc1e08769434a3d94942e3864938c5437473b1fb53c093a78ab"
+    },
+    {
+      "service": "clinicaltrials",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MARKETING_MOCK_BASE_URL",
+      "docsUrl": "https://clinicaltrials.gov/data-api/api",
+      "files": [
+        "packages/mock-services/src/services/discovery.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "afaac162ac51a014d1c6b1dfd0b84061d15dba36c26eaee762a67de3bb141e3f"
+    },
+    {
+      "service": "dating",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MOCK_SERVICES_URL",
+      "baseUrlEnvs": [
+        "MARKETING_MOCK_BASE_URL"
+      ],
+      "files": [
+        "packages/mock-services/src/services/dating.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "176b844ac94357b11efad14b2c48ec46ab6db0c55df55d9e04d1abbb98f81e1b",
+      "notes": "Stateful dating intake twin."
+    },
+    {
+      "service": "devices",
+      "kind": "custom",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MOCK_SERVICES_URL",
+      "baseUrlEnvs": [
+        "MARKETING_MOCK_BASE_URL"
+      ],
+      "files": [
+        "packages/mock-services/src/services/devices.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "be108338644a2363eea5e788034177166c535a12ea1678665ffdfe9c19d5ed67",
+      "notes": "Stateful iOS/Android device telemetry and ADB control twin."
+    },
+    {
+      "service": "discord",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MARKETING_MOCK_BASE_URL",
+      "docsUrl": "https://discord.com/developers/docs/reference",
+      "files": [
+        "packages/mock-services/src/services/social.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "63f4080af4bdf5efca0cde599224df6aede71de88015179372a4f44c5a72cdb8"
+    },
+    {
+      "service": "discovery",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MOCK_SERVICES_URL",
+      "baseUrlEnvs": [
+        "MARKETING_MOCK_BASE_URL"
+      ],
+      "aliases": [
+        "github",
+        "arxiv",
+        "youtube",
+        "openalex",
+        "sec",
+        "propublica",
+        "clinicaltrials",
+        "ny",
+        "austintexas"
+      ],
+      "files": [
+        "packages/mock-services/src/services/discovery.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "afaac162ac51a014d1c6b1dfd0b84061d15dba36c26eaee762a67de3bb141e3f",
+      "notes": "Stateful public discovery twin covering GitHub, ArXiv, YouTube RSS, OpenAlex, SEC EDGAR, ProPublica, ClinicalTrials, NYS SLA, and Austin open data (data.austintexas.gov rewritten to /discovery/city_open_data under MARKETING_MOCK_BASE_URL)."
+    },
+    {
+      "service": "dub",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MARKETING_MOCK_BASE_URL",
+      "docsUrl": "https://dub.co/docs/api-reference/introduction",
+      "files": [
+        "packages/mock-services/src/services/beacon.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "49bcebe1dece871ecc8896b0ae5df69d71cc074b8d93d48409271fc1d83edbcd"
+    },
+    {
+      "service": "elevenlabs",
+      "kind": "voice",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MARKETING_MOCK_BASE_URL",
+      "docsUrl": "https://elevenlabs.io/docs/api-reference/text-to-speech",
+      "files": [
+        "packages/mock-services/src/services/ops.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "a9a39c35b38a57d0bb4288a02bfd066a3ee8187ff5853687588f3ccbd8b2db29"
+    },
+    {
+      "service": "eliza-cloud",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "NETWORK_CLOUD_DELIVERY_ORIGIN",
+      "aliases": [
+        "cloud-auth",
+        "eliza"
+      ],
+      "docsUrl": "https://eliza.app/docs",
+      "files": [
+        "packages/mock-services/src/services/cloud-auth.ts",
+        "test/twins/services/eliza-cloud.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "b0755741a7e83c070fade51ba5cd5451830d858f2b4bd8b48c2d521db68570b3"
+    },
+    {
+      "service": "email",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MOCK_SERVICES_URL",
+      "baseUrlEnvs": [
+        "MARKETING_MOCK_BASE_URL"
+      ],
+      "envVars": [
+        "RESEND_API_KEY",
+        "RESEND_WEBHOOK_SECRET",
+        "AGENTMAIL_API_KEY"
+      ],
+      "aliases": [
+        "resend",
+        "sendgrid",
+        "postmark",
+        "agentmail",
+        "smtp"
+      ],
+      "files": [
+        "packages/mock-services/src/services/email.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "74762bcc0d5a8c7e078d14901b9a27e199dfdcddff1d34445e91eefcca0d14a0",
+      "notes": "Stateful transactional email twin for Resend, SendGrid, Postmark, AgentMail, and SMTP."
+    },
+    {
+      "service": "eventbrite",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "EVENTBRITE_API_BASE_URL",
+      "docsUrl": "https://www.eventbrite.com/platform/api",
+      "files": [
+        "packages/mock-services/src/services/discovery.ts",
+        "packages/mock-services/src/services/events.ts",
+        "test/twins/services/external-recs.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "1ad9d86c84a91a3a4d0bd47f6fe2c0e7705970fbf18e25827228b51702577f4a"
+    },
+    {
+      "service": "events",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "EVENTBRITE_API_BASE_URL",
+      "baseUrlEnvs": [
+        "EVENTBRITE_WEB_BASE_URL",
+        "PARTIFUL_WEB_BASE_URL"
+      ],
+      "aliases": [
+        "eventbrite",
+        "eventbriteapi",
+        "eventbrite-api",
+        "eventbrite-web",
+        "partiful",
+        "partiful-web"
+      ],
+      "files": [
+        "packages/mock-services/src/services/events.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "ca8ac6f4cf10c71341f06cbfacd315dbb0d21bf0284078fde341f755ec586dde",
+      "notes": "Stateful external events twin for Eventbrite API/web and Partiful."
+    },
+    {
+      "service": "exchange",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MOCK_SERVICES_URL",
+      "baseUrlEnvs": [
+        "MARKETING_MOCK_BASE_URL"
+      ],
+      "files": [
+        "packages/mock-services/src/services/exchange.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "12c34e1104866cfcc684b880c62fe4ac47ac8c15edef28779a8f2ec0834604da",
+      "notes": "Stateful local exchange twin."
+    },
+    {
+      "service": "external-recs",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "HN_ALGOLIA_BASE_URL",
+      "baseUrlEnvs": [
+        "ATS_GREENHOUSE_BASE_URL",
+        "ATS_LEVER_BASE_URL",
+        "ATS_ASHBY_BASE_URL",
+        "INDEED_MCP_URL",
+        "ADZUNA_API_BASE_URL",
+        "ADZUNA_DEFAULT_BASE_URL",
+        "TASKRABBIT_API_BASE_URL",
+        "TASKRABBIT_DEFAULT_BASE_URL",
+        "THUMBTACK_API_BASE_URL",
+        "THUMBTACK_DEFAULT_BASE_URL"
+      ],
+      "aliases": [
+        "algolia",
+        "hn-algolia",
+        "greenhouse",
+        "ats-greenhouse",
+        "lever",
+        "ats-lever",
+        "ashbyhq",
+        "ats-ashby",
+        "adzuna",
+        "adzuna-api",
+        "adzuna-default",
+        "taskrabbit",
+        "taskrabbit-api",
+        "taskrabbit-default",
+        "thumbtack",
+        "thumbtack-api",
+        "thumbtack-default"
+      ],
+      "files": [
+        "test/twins/services/external-recs.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "9e3ba3d08c8d882d3c83feae0542ac59a1212ab97927fcc7e11e0e59a8c23790",
+      "notes": "Stateful external recommendations twin covering ATS boards, Indeed MCP, Adzuna, HN Algolia, TaskRabbit, and Thumbtack."
+    },
+    {
+      "service": "fourover",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "FOUROVER_ENDPOINT",
+      "docsUrl": "https://api-docs.4over.com/",
+      "files": [
+        "packages/mock-services/src/services/ops.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "a9a39c35b38a57d0bb4288a02bfd066a3ee8187ff5853687588f3ccbd8b2db29"
+    },
+    {
+      "service": "github",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MARKETING_MOCK_BASE_URL",
+      "docsUrl": "https://docs.github.com/en/rest",
+      "files": [
+        "packages/mock-services/src/services/discovery.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "afaac162ac51a014d1c6b1dfd0b84061d15dba36c26eaee762a67de3bb141e3f"
+    },
+    {
+      "service": "gmail-web",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MARKETING_GMAIL_BASE_URL",
+      "baseUrlEnvs": [
+        "MARKETING_MOCK_BASE_URL",
+        "MOCK_SERVICES_URL"
+      ],
+      "aliases": [
+        "marketing-gmail"
+      ],
+      "docsUrl": "https://mail.google.com/",
+      "files": [
+        "packages/mock-services/src/services/gmail-web.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "2eb39a506764dd855f2ec19fdd32f02bf6ca86112109ac5e0d249e529d76d8fb"
+    },
+    {
+      "service": "google-ads",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MARKETING_MOCK_BASE_URL",
+      "docsUrl": "https://developers.google.com/google-ads/api/docs/start",
+      "files": [
+        "packages/mock-services/src/services/ads.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "b4dc79c2f1ba2cd5c088af28f40d7fe8b3ac095630aa63dd8f727e3de96165a8"
+    },
+    {
+      "service": "google-places",
+      "kind": "maps",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "GOOGLE_PLACES_BASE_URL",
+      "docsUrl": "https://developers.google.com/maps/documentation/places/web-service/op-overview",
+      "files": [
+        "packages/mock-services/src/services/venues.ts",
+        "test/twins/services/venues.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "52c329c2ccf9f2520cdbf0aabc78fb20bd2b118fcdf7c8fc24e8a2e5c5c2ec2c"
+    },
+    {
+      "service": "greenhouse",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "ATS_GREENHOUSE_BASE_URL",
+      "docsUrl": "https://developers.greenhouse.io/job-board.html",
+      "files": [
+        "packages/mock-services/src/services/jobs.ts",
+        "test/twins/services/external-recs.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "2876ea778cae4a6f66c64a2d5d2baa03d5f43dc701ccd660ba23eee50b6e8f0a"
+    },
+    {
+      "service": "hedra",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MARKETING_MOCK_BASE_URL",
+      "docsUrl": "https://www.hedra.com/docs",
+      "files": [
+        "packages/mock-services/src/services/ops.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "a9a39c35b38a57d0bb4288a02bfd066a3ee8187ff5853687588f3ccbd8b2db29"
+    },
+    {
+      "service": "hn-algolia",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "HN_ALGOLIA_BASE_URL",
+      "docsUrl": "https://hn.algolia.com/api",
+      "files": [
+        "packages/mock-services/src/services/discovery.ts",
+        "test/twins/services/external-recs.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "a79bfdc6957ba955be8d390e7da947178c24a64dd6d9ad75a8a60caed9d98827"
+    },
+    {
+      "service": "indeed",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "INDEED_MCP_URL",
+      "docsUrl": "https://developer.indeed.com/",
+      "files": [
+        "packages/mock-services/src/services/jobs.ts",
+        "test/twins/services/external-recs.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "2876ea778cae4a6f66c64a2d5d2baa03d5f43dc701ccd660ba23eee50b6e8f0a"
+    },
+    {
+      "service": "instagram",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MARKETING_MOCK_BASE_URL",
+      "docsUrl": "https://developers.facebook.com/docs/instagram-platform/",
+      "files": [
+        "packages/mock-services/src/services/social.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "63f4080af4bdf5efca0cde599224df6aede71de88015179372a4f44c5a72cdb8"
+    },
+    {
+      "service": "jobs",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MOCK_SERVICES_URL",
+      "baseUrlEnvs": [
+        "MARKETING_MOCK_BASE_URL"
+      ],
+      "files": [
+        "packages/mock-services/src/services/jobs.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "5686b6f12e20130158ab16f7b3b1fe4ff5b3ff4b88898ed11fb38465ad2253e3",
+      "notes": "Stateful mock-services ATS, job boards, and gig marketplace twin."
+    },
+    {
+      "service": "kling",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MARKETING_MOCK_BASE_URL",
+      "docsUrl": "https://app.klingai.com/global/dev/document-api",
+      "files": [
+        "packages/mock-services/src/services/ops.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "a9a39c35b38a57d0bb4288a02bfd066a3ee8187ff5853687588f3ccbd8b2db29"
+    },
+    {
+      "service": "lever",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "ATS_LEVER_BASE_URL",
+      "docsUrl": "https://github.com/lever/postings-api",
+      "files": [
+        "packages/mock-services/src/services/jobs.ts",
+        "test/twins/services/external-recs.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "2876ea778cae4a6f66c64a2d5d2baa03d5f43dc701ccd660ba23eee50b6e8f0a"
+    },
+    {
+      "service": "linkedin",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MARKETING_MOCK_BASE_URL",
+      "docsUrl": "https://learn.microsoft.com/en-us/linkedin/",
+      "files": [
+        "packages/mock-services/src/services/social.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "63f4080af4bdf5efca0cde599224df6aede71de88015179372a4f44c5a72cdb8"
+    },
+    {
+      "service": "llm",
+      "kind": "llm",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "SURPLUS_BASE_URL",
+      "baseUrlEnvs": [
+        "OPENAI_BASE_URL",
+        "DEFAULT_SURPLUS_BASE_URL",
+        "DEFAULT_OPENAI_BASE_URL"
+      ],
+      "envVars": [
+        "SURPLUS_API_KEY",
+        "OPENAI_API_KEY"
+      ],
+      "aliases": [
+        "surplus",
+        "surplusintelligence",
+        "default-surplus",
+        "openai",
+        "default-openai"
+      ],
+      "files": [
+        "packages/mock-services/src/services/llm.ts",
+        "test/twins/services/llm.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "6a679d3cd729e9b8f051a8e4177438c2bffe24826283e7481634bf86097c3944",
+      "notes": "Stateful Surplus Intelligence and OpenAI chat completions twin with prompt caching, regrow, and quota simulation."
+    },
+    {
+      "service": "lob",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MARKETING_MOCK_BASE_URL",
+      "docsUrl": "https://docs.lob.com/",
+      "files": [
+        "packages/mock-services/src/services/ops.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "a9a39c35b38a57d0bb4288a02bfd066a3ee8187ff5853687588f3ccbd8b2db29"
+    },
+    {
+      "service": "luma",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "LUMA_API_BASE_URL",
+      "baseUrlEnvs": [
+        "LUMA_WEB_BASE_URL"
+      ],
+      "envVars": [
+        "LUMA_API_KEY",
+        "LUMA_WEBHOOK_SECRET"
+      ],
+      "aliases": [
+        "lu",
+        "luma-api",
+        "luma-web"
+      ],
+      "docsUrl": "https://docs.lu.ma/reference/getting-started-with-your-api",
+      "files": [
+        "packages/mock-services/src/services/discovery.ts",
+        "packages/mock-services/src/services/events.ts",
+        "packages/mock-services/src/services/ops.ts",
+        "test/twins/services/external-recs.ts",
+        "test/twins/services/luma.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "11b1cb2a06e78a9132d4733ba14514a1d3dddb90a91a78dc739207aa35b8d524"
+    },
+    {
+      "service": "meetup",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MEETUP_GRAPHQL_URL",
+      "envVars": [
+        "MEETUP_OAUTH_ACCESS_TOKEN"
+      ],
+      "aliases": [
+        "meetup-oauth"
+      ],
+      "docsUrl": "https://www.meetup.com/api/guide/",
+      "files": [
+        "packages/mock-services/src/services/discovery.ts",
+        "packages/mock-services/src/services/events.ts",
+        "test/twins/services/meetup.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "d703654fbc344915cd6b88ed8f6e76ae99936aa731583bd28116695d2ed6229b"
+    },
+    {
+      "service": "meta-ads",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MARKETING_MOCK_BASE_URL",
+      "docsUrl": "https://developers.facebook.com/docs/marketing-apis/",
+      "files": [
+        "packages/mock-services/src/services/ads.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "b4dc79c2f1ba2cd5c088af28f40d7fe8b3ac095630aa63dd8f727e3de96165a8"
+    },
+    {
+      "service": "openai",
+      "kind": "llm",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "OPENAI_BASE_URL",
+      "docsUrl": "https://platform.openai.com/docs/api-reference",
+      "files": [
+        "packages/mock-services/src/services/llm.ts",
+        "test/twins/services/llm.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "6a679d3cd729e9b8f051a8e4177438c2bffe24826283e7481634bf86097c3944"
+    },
+    {
+      "service": "openalex",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MARKETING_MOCK_BASE_URL",
+      "docsUrl": "https://docs.openalex.org/",
+      "files": [
+        "packages/mock-services/src/services/discovery.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "afaac162ac51a014d1c6b1dfd0b84061d15dba36c26eaee762a67de3bb141e3f"
+    },
+    {
+      "service": "ops",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MOCK_SERVICES_URL",
+      "baseUrlEnvs": [
+        "MARKETING_MOCK_BASE_URL"
+      ],
+      "envVars": [
+        "PRINTFUL_API_KEY",
+        "FOUROVER_API_KEY",
+        "LOB_API_KEY",
+        "ELEVENLABS_API_KEY",
+        "HEDRA_API_KEY",
+        "KLING_API_KEY",
+        "TREMENDOUS_API_KEY",
+        "TREMENDOUS_WEBHOOK_SECRET"
+      ],
+      "aliases": [
+        "printful",
+        "4over",
+        "fourover",
+        "lob",
+        "elevenlabs",
+        "hedra",
+        "kling",
+        "klingai",
+        "tremendous"
+      ],
+      "files": [
+        "packages/mock-services/src/services/ops.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "a9a39c35b38a57d0bb4288a02bfd066a3ee8187ff5853687588f3ccbd8b2db29",
+      "notes": "Stateful marketing operations twin for Printful, 4over, Lob, ElevenLabs, Hedra, Kling, and Tremendous."
+    },
+    {
+      "service": "partiful",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "PARTIFUL_WEB_BASE_URL",
+      "docsUrl": "https://partiful.com/",
+      "files": [
+        "packages/mock-services/src/services/discovery.ts",
+        "test/twins/services/external-recs.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "a79bfdc6957ba955be8d390e7da947178c24a64dd6d9ad75a8a60caed9d98827"
+    },
+    {
+      "service": "printful",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MARKETING_MOCK_BASE_URL",
+      "docsUrl": "https://developers.printful.com/docs/",
+      "files": [
+        "packages/mock-services/src/services/ops.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "a9a39c35b38a57d0bb4288a02bfd066a3ee8187ff5853687588f3ccbd8b2db29"
+    },
+    {
+      "service": "propublica",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MARKETING_MOCK_BASE_URL",
+      "docsUrl": "https://projects.propublica.org/nonprofits/api",
+      "files": [
+        "packages/mock-services/src/services/discovery.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "afaac162ac51a014d1c6b1dfd0b84061d15dba36c26eaee762a67de3bb141e3f"
+    },
+    {
+      "service": "public-events",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "PUBLIC_EVENTS_FEED_URL",
+      "baseUrlEnvs": [
+        "MUNICIPAL_OPENDATA_BASE_URL"
+      ],
+      "aliases": [
+        "cityofchicago",
+        "cityofnewyork",
+        "lacity",
+        "miamidade",
+        "municipal-opendata",
+        "nycgovparks",
+        "sfgov"
+      ],
+      "docsUrl": "https://dev.socrata.com/",
+      "files": [
+        "packages/mock-services/src/services/discovery.ts",
+        "test/twins/services/public-events.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "e30637136d3f33ac86af09b83a6b3bbc0771c5bf368c8be2d54d8505b3ae7f71"
+    },
+    {
+      "service": "r2",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "R2_ENDPOINT",
+      "baseUrlEnvs": [
+        "BACKUP_R2_ENDPOINT",
+        "TRAJECTORY_R2_ENDPOINT"
+      ],
+      "aliases": [
+        "aws",
+        "s3"
+      ],
+      "docsUrl": "https://developers.cloudflare.com/r2/api/s3/api/",
+      "files": [
+        "packages/mock-services/src/services/s3.ts",
+        "test/twins/services/r2.ts",
+        "test/twins/sigv4.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "a5a622aeb0bd13859346ddca2532ea2761ee2067db29d48506d412e47aa1fe0b"
+    },
+    {
+      "service": "reddit",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MARKETING_MOCK_BASE_URL",
+      "docsUrl": "https://www.reddit.com/dev/api/",
+      "files": [
+        "packages/mock-services/src/services/ads.ts",
+        "packages/mock-services/src/services/discovery.ts",
+        "packages/mock-services/src/services/social.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "455c835dc0ffae9545c7066ea2778dfb368bcd143c192090137f77490c63dcbc"
+    },
+    {
+      "service": "rentahuman",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MARKETING_MOCK_BASE_URL",
+      "baseUrlEnvs": [
+        "MARKETING_MOCK_BASE_URL"
+      ],
+      "envVars": [
+        "RENTAHUMAN_API_KEY",
+        "RENTAHUMAN_WEBHOOK_SECRET"
+      ],
+      "docsUrl": "https://rentahuman.ai/",
+      "files": [
+        "packages/mock-services/src/services/ops.ts",
+        "packages/mock-services/src/services/rentahuman.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "75e165c5f426624b2840ef083244bbe96e689c3b68f2d618f35f2d0ac8d7cf7e"
+    },
+    {
+      "service": "resend",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MARKETING_MOCK_BASE_URL",
+      "docsUrl": "https://resend.com/docs/api-reference/introduction",
+      "files": [
+        "packages/mock-services/src/services/email.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "74762bcc0d5a8c7e078d14901b9a27e199dfdcddff1d34445e91eefcca0d14a0"
+    },
+    {
+      "service": "sec",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MARKETING_MOCK_BASE_URL",
+      "docsUrl": "https://www.sec.gov/edgar/sec-api-documentation",
+      "files": [
+        "packages/mock-services/src/services/discovery.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "afaac162ac51a014d1c6b1dfd0b84061d15dba36c26eaee762a67de3bb141e3f"
+    },
+    {
+      "service": "social",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MOCK_SERVICES_URL",
+      "baseUrlEnvs": [
+        "MARKETING_MOCK_BASE_URL"
+      ],
+      "envVars": [
+        "INSTAGRAM_ACCESS_TOKEN",
+        "TIKTOK_ACCESS_TOKEN",
+        "REDDIT_ACCESS_TOKEN",
+        "LINKEDIN_ACCESS_TOKEN",
+        "DISCORD_BOT_TOKEN"
+      ],
+      "aliases": [
+        "x",
+        "instagram",
+        "tiktok",
+        "tiktokapis",
+        "reddit",
+        "linkedin",
+        "discord"
+      ],
+      "files": [
+        "packages/mock-services/src/services/social.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "63f4080af4bdf5efca0cde599224df6aede71de88015179372a4f44c5a72cdb8",
+      "notes": "Stateful social network twin for X, Instagram, TikTok, Reddit, LinkedIn, and Discord."
+    },
+    {
+      "service": "stripe",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MARKETING_MOCK_BASE_URL",
+      "baseUrlEnvs": [
+        "MARKETING_MOCK_BASE_URL"
+      ],
+      "envVars": [
+        "STRIPE_SECRET_KEY",
+        "STRIPE_WEBHOOK_SECRET"
+      ],
+      "docsUrl": "https://docs.stripe.com/api",
+      "files": [
+        "packages/mock-services/src/services/stripe.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "0f540e05c2d05e9715a9defd7e174ab0dc36995f532cd53e9986698799f38e00"
+    },
+    {
+      "service": "surplus",
+      "kind": "llm",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "SURPLUS_BASE_URL",
+      "docsUrl": "https://api.surplusintelligence.ai/docs",
+      "files": [
+        "packages/mock-services/src/services/llm.ts",
+        "test/twins/services/llm.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "6a679d3cd729e9b8f051a8e4177438c2bffe24826283e7481634bf86097c3944"
+    },
+    {
+      "service": "taskrabbit",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "TASKRABBIT_API_BASE_URL",
+      "docsUrl": "https://www.taskrabbit.com/",
+      "files": [
+        "packages/mock-services/src/services/jobs.ts",
+        "test/twins/services/external-recs.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "2876ea778cae4a6f66c64a2d5d2baa03d5f43dc701ccd660ba23eee50b6e8f0a"
+    },
+    {
+      "service": "thumbtack",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "THUMBTACK_API_BASE_URL",
+      "docsUrl": "https://www.thumbtack.com/",
+      "files": [
+        "packages/mock-services/src/services/jobs.ts",
+        "test/twins/services/external-recs.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "2876ea778cae4a6f66c64a2d5d2baa03d5f43dc701ccd660ba23eee50b6e8f0a"
+    },
+    {
+      "service": "tiktok",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MARKETING_MOCK_BASE_URL",
+      "docsUrl": "https://developers.tiktok.com/doc/overview/",
+      "files": [
+        "packages/mock-services/src/services/ads.ts",
+        "packages/mock-services/src/services/social.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "66ac832a39a66d76717c910e09bd64e31d864829d6d19fb5787d1f4d609fab95"
+    },
+    {
+      "service": "tremendous",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MARKETING_MOCK_BASE_URL",
+      "docsUrl": "https://developers.tremendous.com/",
+      "files": [
+        "packages/mock-services/src/services/ops.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "a9a39c35b38a57d0bb4288a02bfd066a3ee8187ff5853687588f3ccbd8b2db29"
+    },
+    {
+      "service": "turnstile",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "TURNSTILE_VERIFY_URL",
+      "baseUrlEnvs": [
+        "TURNSTILE_SCRIPT_URL"
+      ],
+      "envVars": [
+        "TURNSTILE_SECRET_KEY"
+      ],
+      "aliases": [
+        "cloudflare"
+      ],
+      "docsUrl": "https://developers.cloudflare.com/turnstile/get-started/server-side-validation/",
+      "files": [
+        "packages/mock-services/src/services/ops.ts",
+        "test/twins/services/turnstile.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "2898d6a897bae3884da7d5f2724a389d1da4edee8eacf4f9dcd66632764b8d2b"
+    },
+    {
+      "service": "twilio",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "TWILIO_VERIFY_BASE_URL",
+      "aliases": [
+        "twilio-verify"
+      ],
+      "docsUrl": "https://www.twilio.com/docs/verify/api",
+      "files": [
+        "packages/mock-services/src/services/twilio.ts",
+        "test/twins/services/twilio-verify.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "1e9aefbc6b1413c76302f642e94b108603aaf3af6c5337471fcffc65e2e9bf66"
+    },
+    {
+      "service": "venues",
+      "kind": "maps",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "GOOGLE_PLACES_BASE_URL",
+      "baseUrlEnvs": [
+        "YELP_API_BASE_URL",
+        "YELP_MCP_URL"
+      ],
+      "envVars": [
+        "GOOGLE_PLACES_API_KEY",
+        "YELP_API_KEY",
+        "YELP_MCP_API_KEY"
+      ],
+      "aliases": [
+        "google-places",
+        "yelp",
+        "yelp-api",
+        "yelp-mcp"
+      ],
+      "files": [
+        "packages/mock-services/src/services/venues.ts",
+        "test/twins/services/venues.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "52c329c2ccf9f2520cdbf0aabc78fb20bd2b118fcdf7c8fc24e8a2e5c5c2ec2c",
+      "notes": "Stateful Google Places API (New), Yelp Fusion v3, and Yelp MCP venue twin."
+    },
+    {
+      "service": "wda",
+      "kind": "custom",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MOCK_SERVICES_URL",
+      "baseUrlEnvs": [
+        "MARKETING_MOCK_BASE_URL"
+      ],
+      "files": [
+        "packages/mock-services/src/services/wda.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "07ca8d823ae9a49565234dcb8e2eacd9c136022a22bc8609b75941c6fa703186",
+      "notes": "Stateful WebDriverAgent iOS automation twin."
+    },
+    {
+      "service": "webhooks-sink",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "ALERT_WEBHOOK_URL",
+      "baseUrlEnvs": [
+        "BACKUP_HEARTBEAT_URL",
+        "MARKETING_ATTRIBUTION_URL",
+        "OPS_HEARTBEAT_URL"
+      ],
+      "docsUrl": "https://api.slack.com/messaging/webhooks",
+      "files": [
+        "test/twins/services/webhooks-sink.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "d8e1043a6a1e83e5c82e117390ac33a822bb38690a265590be8bdb8ce286dfcb"
+    },
+    {
+      "service": "workers-ai",
+      "kind": "image",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "CLOUDFLARE_AI_BASE_URL",
+      "aliases": [
+        "cloudflare-ai"
+      ],
+      "docsUrl": "https://developers.cloudflare.com/workers-ai/api/",
+      "files": [
+        "packages/mock-services/src/services/workers-ai.ts",
+        "test/twins/services/workers-ai.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "e2593d08342b8cb6b61bbb0b380ee733c771bd57936f5e404e95bd1ce1d61fb0"
+    },
+    {
+      "service": "x",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MARKETING_MOCK_BASE_URL",
+      "docsUrl": "https://docs.x.com/x-api/introduction",
+      "files": [
+        "packages/mock-services/src/services/ads.ts",
+        "packages/mock-services/src/services/social.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "66ac832a39a66d76717c910e09bd64e31d864829d6d19fb5787d1f4d609fab95"
+    },
+    {
+      "service": "yelp",
+      "kind": "maps",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "YELP_API_BASE_URL",
+      "docsUrl": "https://docs.developer.yelp.com/docs/fusion-intro",
+      "files": [
+        "packages/mock-services/src/services/venues.ts",
+        "test/twins/services/venues.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "52c329c2ccf9f2520cdbf0aabc78fb20bd2b118fcdf7c8fc24e8a2e5c5c2ec2c"
+    },
+    {
+      "service": "youtube",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MARKETING_MOCK_BASE_URL",
+      "docsUrl": "https://developers.google.com/youtube/v3",
+      "files": [
+        "packages/mock-services/src/services/discovery.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "afaac162ac51a014d1c6b1dfd0b84061d15dba36c26eaee762a67de3bb141e3f"
+    }
+  ],
+  "ignoredServices": [
+    "brooklynmuseum",
+    "chatgpt",
+    "claude",
+    "cursor",
+    "default-marketing-ops",
+    "friends",
+    "grok",
+    "marketing",
+    "marketing-ops",
+    "marketing-public",
+    "ntwrk",
+    "opentable",
+    "pages",
+    "peon",
+    "perplexity",
+    "resy",
+    "slop",
+    "ycombinator"
+  ],
+  "ignoredFiles": [
+    "apps/marketing/src/city-registry.ts",
+    "packages/core/src/exchange.ts",
+    "packages/platform/src/external-recs/local-exchange.ts"
+  ],
+  "notes": "apps/marketing/src/city-registry.ts is in ignoredFiles because it stores static local vendor/agency directory URLs (not fetched directly); live open-data connector URLs referenced from it (e.g. data.austintexas.gov) are rewritten to /discovery/city_open_data under MARKETING_MOCK_BASE_URL and tracked in discovery.aliases."
+}

@@ -1,3 +1,4 @@
+// spec/meetupArrival.md, "Story: Escalate no-shows and pivot to a verified backup venue"
 import { expect, test } from "vitest";
 import { SimClock, seedVenuesForCity } from "@thenetwork/core";
 import type { SendRequest } from "../../blooio/src/types.ts";

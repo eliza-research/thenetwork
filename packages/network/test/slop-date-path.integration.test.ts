@@ -1,3 +1,4 @@
+// spec/mutualConsentJourney.md, "Story: Book the introduction only after both members agree"
 // The slop.date path end to end through NetworkService on Postgres (issue #9 gate): two adults join
 // slop by text on the shared line, answer the onboarding asks, a person approves the match in the
 // review queue, both say yes to the anonymous date probe, the date is booked, the check-in comes after

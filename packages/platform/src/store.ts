@@ -278,6 +278,7 @@ export class MemoryPeopleStore implements PeopleStore {
   readonly blocks = new Map<string, { from: string; to: string; originApp: AppId; at: number }>();
   readonly suppression = new Map<string, { reason: string; at: number }>();
   readonly ageFloors = new Map<string, AgeFloorRecord>();
+  readonly minorSignals = new Set<string>();
   readonly teenBars = new Map<string, { reason: TeenBarReason; at: number }>();
   private readonly signupAges = new Map<string, SignupAge>();
   readonly challenges = new Map<string, OtpChallenge>();
@@ -376,7 +377,11 @@ export class MemoryPeopleStore implements PeopleStore {
   }
   async teenBarred(phoneHash: string) { return this.teenBars.has(phoneHash); }
   async barTeenPool(phoneHash: string, reason: TeenBarReason, at: number) { this.barTeenPoolNow(phoneHash, reason, at); }
-  async minorSignalOpen(_personId: string) { return false; }
+  async minorSignalOpen(personId: string) { return this.minorSignals.has(personId); }
+  setMinorSignalOpen(personId: string, open: boolean) {
+    if (open) this.minorSignals.add(personId);
+    else this.minorSignals.delete(personId);
+  }
   async teenAgeFacts(personId: string) {
     const p = this.people.get(personId);
     if (!p || p.deletedAt !== null) return undefined;

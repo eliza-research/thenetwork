@@ -1,4 +1,7 @@
 // spec/browserJoin.md, "Profile values never pass from one account to another"
+// spec/browserJoin.md, "Story: See where I stand before I do anything"
+// spec/browserJoin.md, "Story: Reach every outcome"
+// spec/cloudAuthority.md, "Story: Use a grant only for its bound identity"
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, normalize } from "node:path";

@@ -1172,4 +1172,23 @@ describe("QSM regression fixes", () => {
     expect(await step.text()).not.toContain("expired");
     expect(step.status).toBe(200);
   });
+
+  test("malformed percent-encoded session cookie does not throw URIError or return 500", async () => {
+    const env = setup();
+    const directHooks = platformHooks({ store: env.people, otp: env.otp, accounts: env.accounts, sessions: env.sessions, app: id => APPS[id] });
+    const malformedReq = new Request(`${origin(PEON)}/oauth/authorize`, {
+      headers: { cookie: "__Host-sid=%E0%A4%A" },
+    });
+    await expect(directHooks.session!("peon", malformedReq)).resolves.toBeUndefined();
+
+    const reg = await register(env, PEON);
+    const q = new URLSearchParams({
+      response_type: "code", client_id: reg.body.client_id, redirect_uri: "https://client.example/callback",
+      code_challenge: CHALLENGE, code_challenge_method: "S256", state: "malformed-cookie",
+    });
+    const res = await env.fetch(new Request(`${origin(PEON)}/oauth/authorize?${q}`, {
+      headers: { cookie: "__Host-sid=%E0%A4%A" },
+    }));
+    expect(res.status).toBe(200);
+  });
 });

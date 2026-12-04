@@ -1,3 +1,4 @@
+// spec/capitalLedger.md, "Story: Count what I contributed once and preserve its history"
 import { expect, test } from "vitest";
 import { DAY, SimClock } from "@thenetwork/core";
 import type { CapitalEvent } from "../../capital/src/types.ts";

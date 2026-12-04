@@ -1,3 +1,4 @@
+// spec/peonCandidateSearch.md, "Story: Tell Peon what work to look for"
 import { randomUUID } from "node:crypto";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { HOUR, MINUTE, SimClock } from "@thenetwork/core";

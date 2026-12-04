@@ -15,7 +15,7 @@ import { NetworkService } from "../service/service.ts";
 import { gatheringRepeatOppPrefix, gatheringRepeatProbeKey } from "../src/network.ts";
 import type { GatheringRepeatSource, NetworkState } from "../src/network.ts";
 
-// spec/monthlyGatheringFollowup.md, "Confirm attendance and choose whom to meet again"
+// spec/monthlyGatheringFollowup.md, "Story: Confirm attendance and choose whom to meet again"
 test.skipIf(!pgAvailable).each(["staff", "judge"] as const)("signed gathering attendance and private follow-up preserve exact, current, bilateral consent (%s approval)", async approval => {
   const url = await migratedDb(`monthly_gathering_followup_${approval}`);
   const sql = new SQL(url);

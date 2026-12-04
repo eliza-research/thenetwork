@@ -1,3 +1,4 @@
+// spec/meetupCoordination.md, "Story: Coordinate safe on-site arrivals and backup pivots"
 import { describe, expect, test } from "vitest";
 import {
   ALL_SEED_VENUES,
@@ -758,14 +759,15 @@ describe("Pass 2 safety, routing, and performance regressions", () => {
     expect(orderSent.map(s => s.kind)).toEqual(["no_show_ping", "waiting_notice"]);
   });
 
-  test("resolveMarketingAttributionUrl enforces HTTPS without userinfo and rejects private/loopback/NAT64 SSRF targets", () => {
-    expect(resolveMarketingAttributionUrl("https://hooks.example.com/attribution", { PLATFORM_ENV: "production", NODE_ENV: "production" }))
+  test("resolveMarketingAttributionUrl enforces HTTPS without userinfo, blocks private/internal/NAT64 SSRF targets, and restricts loopback to dev", () => {
+    const prodEnv = { PLATFORM_ENV: "production", NODE_ENV: "production" };
+    expect(resolveMarketingAttributionUrl("https://hooks.example.com/attribution", prodEnv))
       .toBe("https://hooks.example.com/attribution");
     expect(resolveMarketingAttributionUrl("http://hooks.example.com/attribution", { PLATFORM_ENV: "dev" }))
       .toBeUndefined();
     expect(resolveMarketingAttributionUrl("https://user:pass@hooks.example.com/attribution", { PLATFORM_ENV: "dev" }))
       .toBeUndefined();
-    expect(resolveMarketingAttributionUrl("http://127.0.0.1:4100/attribution", { PLATFORM_ENV: "production", NODE_ENV: "production" }))
+    expect(resolveMarketingAttributionUrl("http://127.0.0.1:4100/attribution", prodEnv))
       .toBeUndefined();
     expect(resolveMarketingAttributionUrl("http://localhost:4100/attribution", {}))
       .toBeUndefined();
@@ -788,8 +790,9 @@ describe("Pass 2 safety, routing, and performance regressions", () => {
       "https://[64:ff9b:1::127.0.0.1]/hook",
       "https://localhost./hook",
       "https://metadata.google.internal/computeMetadata/v1/",
+      "https://intranet/hook",
     ]) {
-      expect(resolveMarketingAttributionUrl(ssrf, { PLATFORM_ENV: "production", NODE_ENV: "production" }), ssrf).toBeUndefined();
+      expect(resolveMarketingAttributionUrl(ssrf, prodEnv), ssrf).toBeUndefined();
     }
     expect(isDevLoopbackAllowed({ PLATFORM_ENV: "dev", MARKETING_ENV: "production" })).toBe(false);
     expect(isDevLoopbackAllowed({ PLATFORM_ENV: "dev", NETWORK_ENV: "staging" })).toBe(false);

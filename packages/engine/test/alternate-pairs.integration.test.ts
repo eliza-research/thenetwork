@@ -1,3 +1,4 @@
+// spec/groupHost.md, "Story: A group that needs a host gets an eligible host"
 // Alternates are backfill: any of them can take a seat beside the participants and beside each other,
 // so every pair among a proposal's participants and alternates that its lane pairs has a pair value
 // from the one pair gate (spec/models/candidate_pool.md, noAltPairBlockedEngine; blocks win).

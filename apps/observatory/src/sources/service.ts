@@ -117,7 +117,7 @@ export class ServiceClient {
 
   private async call(method: "GET" | "POST", path: string, staff?: string, body?: unknown, extra: Record<string, string> = {}): Promise<{ status: number; json: Record<string, any> }> {
     const r = await fetch(this.url + path + (this.c.app ? `${path.includes("?") ? "&" : "?"}app=${encodeURIComponent(this.c.app)}` : ""), {
-      method, signal: AbortSignal.timeout(this.c.timeoutMs ?? 15_000),
+      method, redirect: "error", signal: AbortSignal.timeout(this.c.timeoutMs ?? 15_000),
       headers: {
         authorization: `Bearer ${this.c.token}`, ...(body !== undefined ? { "content-type": "application/json" } : {}),
         ...(staff ? { [STAFF_HEADER]: staff } : {}), ...(this.c.app ? { [APP_HEADER]: this.c.app } : {}), ...extra,

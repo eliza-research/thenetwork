@@ -1,9 +1,9 @@
 import type { AlertDispatch, DispatchPhase, Event } from "../../packages/core/src/generated/opsAlertDispatch.ts";
 import { HOUR, MINUTE } from "../../packages/core/src/clock.ts";
 import type { SQL } from "../../packages/core/src/runtime/postgres.ts";
-import { AlertDispatcher, PgAlertStore, type Alert, type DispatchResult } from "../../deploy/backend/ops.ts";
+import { AlertDispatcher, PgAlertStore, type Alert, type AlertStore, type DispatchResult } from "../../deploy/backend/ops.ts";
 import { withConformanceDatabases } from "./conformanceDatabase.ts";
-import { serveJourney } from "./serveJourney.ts";
+import { serveJourney, type FiledReceipt } from "./serveJourney.ts";
 
 const START = Date.UTC(2026, 9, 9, 16);
 const LANES = 2;
@@ -14,6 +14,11 @@ type Round = {
   done?: DispatchResult | Error;
   post?: { resolve(accepted: boolean): void };
   posted?: () => void;
+  loaded: number;
+  countedPosts: number;
+  saved: number;
+  recordedPosts: number;
+  postCalls: number;
 };
 
 await withConformanceDatabases("ops_alert_conformance", LANES, async databases => {
@@ -24,9 +29,21 @@ await withConformanceDatabases("ops_alert_conformance", LANES, async databases =
     if (existing) return existing;
     const sql = databases[rounds.size];
     if (!sql) throw new Error(`The worker has ${LANES} databases; ${key} needs another`);
-    const round: Round = { sql };
+    const round: Round = { sql, loaded: 0, countedPosts: 0, saved: 0, recordedPosts: 0, postCalls: 0 };
     rounds.set(key, round);
     return round;
+  }
+
+  function observedStore(round: Round): AlertStore {
+    const base = new PgAlertStore(round.sql);
+    return {
+      exclusive: (fn) => base.exclusive((tx) => fn({
+        load: async () => { const res = await tx.load(); round.loaded++; return res; },
+        save: async (states) => { await tx.save(states); round.saved++; },
+        postsSince: async (since) => { const res = await tx.postsSince(since); round.countedPosts++; return res; },
+        recordPost: async (at, alerts, accepted) => { await tx.recordPost(at, alerts, accepted); round.recordedPosts++; },
+      })),
+    };
   }
 
   async function prepare(round: Round, event: Extract<Event, { type: "prepareDispatch" }>) {
@@ -37,8 +54,8 @@ await withConformanceDatabases("ops_alert_conformance", LANES, async databases =
       key: `conformance_alert_${n}`, level: "warn", count: n + 1, text: `Conformance alert ${n}`,
     }));
     const dispatcher = new AlertDispatcher({
-      store: new PgAlertStore(round.sql),
-      post: () => new Promise<boolean>(resolve => { round.post = { resolve }; round.posted?.(); }),
+      store: observedStore(round),
+      post: () => new Promise<boolean>(resolve => { round.postCalls++; round.post = { resolve }; round.posted?.(); }),
       now: () => START, repeatMs: HOUR, maxPostsPerHour: event.hourlyLimit, format: "json", env: "conformance", build: "conformance",
     });
     const posted = new Promise<void>(resolve => { round.posted = resolve; });
@@ -100,17 +117,38 @@ await withConformanceDatabases("ops_alert_conformance", LANES, async databases =
       const round = roundFor(key);
       const phase = await phaseOf(round);
       switch (event.type) {
-        case "prepareDispatch":
+        case "prepareDispatch": {
           if (phase !== "AwaitingNotices") return "refused";
+          const beforeLoaded = round.loaded;
+          const beforeCounted = round.countedPosts;
+          const beforeSaved = round.saved;
+          const beforePosts = round.postCalls;
           await prepare(round, event);
-          return "accepted";
+          const observed = round.loaded > beforeLoaded
+            && round.countedPosts > beforeCounted
+            && (round.postCalls > beforePosts || round.saved > beforeSaved);
+          const receipts: FiledReceipt[] = observed
+            ? [{ spec: "opsAlertDispatch", effect: "prepare-ops-alert-dispatch", step: event.type, event }]
+            : [];
+          return { outcome: "accepted", receipts };
+        }
         case "recordDelivery": {
           if (phase !== "PostingNotices") return "refused";
+          const beforeRecorded = round.recordedPosts;
+          const beforeSaved = round.saved;
           const post = round.post!;
           round.post = undefined;
           post.resolve(event.accepted);
           await settled(round);
-          return "accepted";
+          const posts = await round.sql<{ ok: boolean }[]>`select ok from network.ops_alert_posts where at = ${new Date(START)}`;
+          const observed = round.recordedPosts > beforeRecorded
+            && round.saved > beforeSaved
+            && posts.length === 1
+            && posts[0]!.ok === event.accepted;
+          const receipts: FiledReceipt[] = observed
+            ? [{ spec: "opsAlertDispatch", effect: "record-ops-alert-delivery", step: event.type, event }]
+            : [];
+          return { outcome: "accepted", receipts };
         }
       }
     },

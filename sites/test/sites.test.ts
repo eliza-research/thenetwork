@@ -1,3 +1,9 @@
+// spec/brandIdentity.md, "Story: One component set for every brand"
+// spec/landingEntry.md, "Story: Take the signup prompt to my agent"
+// spec/landingEntry.md, "Story: Open my agent from its tile"
+// spec/landingEntry.md, "Story: Start in Messages instead"
+// spec/landingEntry.md, "Story: See only what I need to start"
+// spec/agentEntry.md, "Story: Get from an app site or a text into my own agent"
 // Builds the four app sites from the one site app (apps/site) and checks what carriers, members and
 // agents rely on: titles, legal and support links, the consent wording (equal to the platform's
 // canonical text), the 10DLC sentence, the age rules (equal to the platform registry), STOP copy, the

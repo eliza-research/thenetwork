@@ -61,10 +61,28 @@ export async function createTurnstileTwin(opts: TurnstileTwinOptions = {}): Prom
   const usedTokens = new Set<string>();
   let mode: "pass" | "fail" | "timeout" = "pass";
 
-  const server = await createTwinServer({
+  const resetState = () => {
+    sites = makeDefaultSites();
+    tokenOverrides.clear();
+    usedTokens.clear();
+    mode = "pass";
+  };
+
+  let server!: TwinServer;
+  server = await createTwinServer({
     service: "turnstile",
     clock,
     traffic: opts.traffic,
+    onReset: () => resetState(),
+    getState: () => ({
+      service: "turnstile",
+      recordedRequests: server.records().length,
+      armedFaults: server.faults.list().length,
+      sites: sites.size,
+      tokenOverrides: tokenOverrides.size,
+      usedTokens: usedTokens.size,
+      mode,
+    }),
     handler: async ({ req, url, bodyText }) => {
       if (req.method === "GET" && url.pathname === "/turnstile/v0/api.js") {
         const widgetScript = [
@@ -205,10 +223,7 @@ export async function createTurnstileTwin(opts: TurnstileTwinOptions = {}): Prom
     reset() {
       server.clearFaults();
       server.clearTraffic();
-      sites = makeDefaultSites();
-      tokenOverrides.clear();
-      usedTokens.clear();
-      mode = "pass";
+      resetState();
     },
     stop: () => server.stop(),
   };

@@ -197,8 +197,9 @@ export async function handleApolloRequest(
         return false;
       }
       if (locations.length > 0) {
-        const loc = `${p.city} ${p.state} ${p.country}`.toLowerCase();
-        if (!locations.some((l) => loc.includes(l))) return false;
+        const normalizeLoc = (value: string): string => value.toLowerCase().replace(/,/g, " ").replace(/\s+/g, " ").trim();
+        const loc = normalizeLoc(`${p.city} ${p.state} ${p.country}`);
+        if (!locations.some((l) => loc.includes(normalizeLoc(l)))) return false;
       }
       if (domains.length > 0 && !domains.includes(p.organization.primary_domain.toLowerCase())) {
         return false;

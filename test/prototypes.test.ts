@@ -393,4 +393,206 @@ describe("Interactive HTML prototypes", () => {
       expect(html, `marketing.html missing required workflow/control: ${token}`).toContain(token);
     }
   });
+
+  it("blocks DOM XSS via hash view in prototype/auth.html and device host in prototype/marketing.html (#6)", () => {
+    // 1. Runtime execution of auth.html with a malicious hash payload
+    const sharedJs = readProto("shared.js");
+    const authHtml = readProto("auth.html");
+    const authScripts = extractInlineScripts(authHtml);
+    expect(authScripts.length).toBe(1);
+
+    const payload = '"><img src=x onerror=alert(1)>';
+    const appEl = {
+      innerHTML: "",
+      querySelector: () => null,
+      querySelectorAll: () => [],
+    };
+    const fakeDocument = {
+      documentElement: {
+        getAttribute: () => "network",
+        setAttribute() {},
+        classList: { contains: () => false, remove() {}, add() {} },
+      },
+      body: { appendChild() {} },
+      createElement: () => ({
+        className: "",
+        innerHTML: "",
+        textContent: "",
+        style: {},
+        classList: { contains: () => false, toggle() {}, add() {}, remove() {} },
+        setAttribute() {},
+        appendChild() {},
+        querySelector: () => null,
+        querySelectorAll: () => [],
+        addEventListener() {},
+      }),
+      getElementById: (id: string) => (id === "app" ? appEl : null),
+    };
+    const fakeWindow: Record<string, unknown> = {
+      location: { hash: `#view=${encodeURIComponent(payload)}` },
+    };
+
+    new Function("window", "document", sharedJs)(fakeWindow, fakeDocument);
+    new Function("window", "document", authScripts[0]!)(fakeWindow, fakeDocument);
+
+    expect(authHtml).toContain("ALLOWED_VIEWS.has(h.view)");
+    expect(authHtml).toContain('data-proto-id="auth-stop-${P.escapeHtml(stopKey.toLowerCase())}"');
+    expect(appEl.innerHTML).not.toContain("<img src=x");
+    expect(appEl.innerHTML).not.toContain("onerror=alert(1)");
+    // Unknown hash view stays on default safe view (ConsentView), never reflecting payload
+    expect(appEl.innerHTML).toContain("Allow this assistant?");
+
+    // 2. marketing.html escapes device host and platform in Device Telemetry
+    const mktHtml = readProto("marketing.html");
+    expect(mktHtml).not.toContain("${d.host}");
+    expect(mktHtml).toContain("${P.escapeHtml(d.host)}");
+    expect(mktHtml).toContain("${P.escapeHtml(String(d.platform || \"\").toUpperCase())}");
+  });
+
+  it("wires data-hm-phone and data-scr-reply in marketing.html and re-renders /lanes toggles in join.html (#20)", () => {
+    const mktHtml = readProto("marketing.html");
+    const saveHumanBlock = mktHtml.match(/querySelector\("\[data-save-human\]"\)\?\.addEventListener\("click",[\s\S]*?\}\);/);
+    expect(saveHumanBlock).not.toBeNull();
+    expect(saveHumanBlock![0]).toContain("[data-hm-phone]");
+    expect(saveHumanBlock![0]).toContain("phone");
+    expect(mktHtml).toContain("P.escapeHtml(h.phone)");
+
+    const runScreenBlock = mktHtml.match(/querySelector\("\[data-run-screen\]"\)\?\.addEventListener\("click",[\s\S]*?\}\);/);
+    expect(runScreenBlock).not.toBeNull();
+    expect(runScreenBlock![0]).toContain("[data-scr-reply]");
+    expect(runScreenBlock![0]).toContain("state.suppressions.unshift");
+    expect(runScreenBlock![0]).toContain("h.stopped = true");
+    expect(runScreenBlock![0]).toContain("h.banned = true");
+
+    const joinHtml = readProto("join.html");
+    const workModeBlock = joinHtml.match(/querySelectorAll\("\[data-work-mode\]"\)\.forEach\([\s\S]*?\}\);[\s\n]*\}\);/);
+    expect(workModeBlock).not.toBeNull();
+    expect(workModeBlock![0]).toContain("render();");
+
+    const exchangeBlock = joinHtml.match(/querySelector\("\[data-exchange-toggle\]"\)\?\.addEventListener\("change",[\s\S]*?\}\);/);
+    expect(exchangeBlock).not.toBeNull();
+    expect(exchangeBlock![0]).toContain("render();");
+  });
+
+  it("preserves open modals on toast expiry and enforces marketingPolicy.md gates in prototype/marketing.html (#21)", () => {
+    const mktHtml = readProto("marketing.html");
+
+    // pushToast timeout patches only [data-proto-id="mkt-toaster"] via syncToaster(), never full render()
+    const pushToastBlock = mktHtml.match(/function pushToast\([\s\S]*?\n      \}/);
+    expect(pushToastBlock).not.toBeNull();
+    const timeoutMatch = pushToastBlock![0].match(/setTimeout\(\(\) => \{[\s\S]*?\},/);
+    expect(timeoutMatch).not.toBeNull();
+    expect(timeoutMatch![0]).toContain("syncToaster()");
+    expect(timeoutMatch![0]).not.toContain("render()");
+    expect(mktHtml).toContain('document.querySelector(\'[data-proto-id="mkt-toaster"]\')');
+
+    // Outreach submit enforces lockdown, STOP/ban, and Gmail warm-up cap
+    const submitOutreachBlock = mktHtml.match(/querySelector\("\[data-submit-outreach\]"\)\?\.addEventListener\("click",[\s\S]*?\n        \}\);/);
+    expect(submitOutreachBlock).not.toBeNull();
+    expect(submitOutreachBlock![0]).toContain("isLockdownActive()");
+    expect(submitOutreachBlock![0]).toContain("isContactBlocked(");
+    expect(submitOutreachBlock![0]).toContain("state.gmailWarmupUsed >= state.gmailWarmupCap");
+
+    // Lockdown enforced on daemon tick, agent tick, ad toggle, and ad save
+    const daemonTickBlock = mktHtml.match(/querySelector\("\[data-run-daemon-tick\]"\)\?\.addEventListener\("click",[\s\S]*?\}\);/);
+    expect(daemonTickBlock).not.toBeNull();
+    expect(daemonTickBlock![0]).toContain("isLockdownActive()");
+
+    const tickAgentBlock = mktHtml.match(/querySelectorAll\("\[data-tick-agent\]"\)\.forEach\([\s\S]*?\n        \}\)\);/);
+    expect(tickAgentBlock).not.toBeNull();
+    expect(tickAgentBlock![0]).toContain("isLockdownActive()");
+    expect(tickAgentBlock![0]).toContain("ag.paused");
+    expect(tickAgentBlock![0]).toContain("ag.turns >= ag.cap");
+
+    const toggleAdBlock = mktHtml.match(/querySelectorAll\("\[data-toggle-ad\]"\)\.forEach\([\s\S]*?\n        \}\)\);/);
+    expect(toggleAdBlock).not.toBeNull();
+    expect(toggleAdBlock![0]).toContain("isLockdownActive()");
+
+    const saveAdBlock = mktHtml.match(/querySelector\("\[data-save-ad\]"\)\?\.addEventListener\("click",[\s\S]*?\n        \}\);/);
+    expect(saveAdBlock).not.toBeNull();
+    expect(saveAdBlock![0]).toContain("isLockdownActive()");
+
+    // Anti-fraud claims enforce VoIP, Sybil quarantine, and W-9 > $500
+    const claimActBlock = mktHtml.match(/querySelectorAll\("\[data-claim-act\]"\)\.forEach\([\s\S]*?\n        \}\)\);/);
+    expect(claimActBlock).not.toBeNull();
+    expect(claimActBlock![0]).toContain("claimApprovalBlockReason(cl)");
+    expect(mktHtml).toContain('c.lineType === "voip"');
+    expect(mktHtml).toContain('c.status === "quarantined"');
+    expect(mktHtml).toContain("c.amountCents > 50000 && !c.hasW9");
+
+    // Proof review enforces FTC, geo, and creator_video likeness release
+    const proofActBlock = mktHtml.match(/querySelectorAll\("\[data-proof-act\]"\)\.forEach\([\s\S]*?\n        \}\)\);/);
+    expect(proofActBlock).not.toBeNull();
+    expect(proofActBlock![0]).toContain("proofApprovalBlockReason(pr)");
+    expect(mktHtml).toContain("!pr.geo");
+    expect(mktHtml).toContain('pr.kind === "creator_video" && !pr.release');
+
+    // DTMF PIN rejects empty string; BD advance requires DTMF + contract; Video lint/advance enforces FTC
+    const dtmfVerifyBlock = mktHtml.match(/querySelector\("\[data-dtmf-verify\]"\)\?\.addEventListener\("click",[\s\S]*?\n        \}\);/);
+    expect(dtmfVerifyBlock).not.toBeNull();
+    expect(dtmfVerifyBlock![0]).toContain("if (!/^\\d{6}$/.test(pin))");
+    expect(dtmfVerifyBlock![0]).not.toContain("if (pin && !/^\\d{6}$/.test(pin))");
+
+    const advBdBlock = mktHtml.match(/querySelectorAll\("\[data-adv-bd\]"\)\.forEach\([\s\S]*?\n        \}\)\);/);
+    expect(advBdBlock).not.toBeNull();
+    expect(advBdBlock![0]).toContain("bdAdvanceBlockReason(d, nextStage)");
+
+    const lintVidBlock = mktHtml.match(/querySelectorAll\("\[data-lint-vid\]"\)\.forEach\([\s\S]*?\n        \}\)\);/);
+    expect(lintVidBlock).not.toBeNull();
+    expect(lintVidBlock![0]).toContain("FAIL: Missing FTC #Ad");
+
+    const advVidBlock = mktHtml.match(/querySelectorAll\("\[data-adv-vid\]"\)\.forEach\([\s\S]*?\n        \}\)\);/);
+    expect(advVidBlock).not.toBeNull();
+    expect(advVidBlock![0]).toContain("videoAdvanceBlockReason(v, nextStage)");
+  });
+
+  it("enforces Observatory teen-stop sweep, Inspector Reject navigation, role gates, and join.html /phone rules (#22)", () => {
+    const obsHtml = readProto("observatory.html");
+
+    // Teen stop sweep closes open minor opps & approval guards on teenIntrosOn
+    const confirmTeenBlock = obsHtml.match(/querySelector\("\[data-confirm-teen\]"\)\?\.addEventListener\("click",[\s\S]*?\n        \}\);/);
+    expect(confirmTeenBlock).not.toBeNull();
+    expect(confirmTeenBlock![0]).toContain("if (!state.teenIntrosOn)");
+    expect(confirmTeenBlock![0]).toContain("o.hasMinor");
+    expect(confirmTeenBlock![0]).toContain('o.status = "ReviewStopped"');
+    expect(obsHtml).toContain("(!o.hasMinor || state.teenIntrosOn)");
+
+    const approveOppBlock = obsHtml.match(/querySelectorAll\("\[data-approve-opp\]"\)\.forEach\([\s\S]*?\n        \}\);/);
+    expect(approveOppBlock).not.toBeNull();
+    expect(approveOppBlock![0]).toContain("if (!canApproveOpp(o)) return;");
+
+    // Inspector Reject opens/switches to Review tab and uncollapses drawer
+    const openReviewActBlock = obsHtml.match(/querySelectorAll\("\[data-open-review-act\]"\)\.forEach\([\s\S]*?\n        \}\);/);
+    expect(openReviewActBlock).not.toBeNull();
+    expect(openReviewActBlock![0]).toContain('state.activeTab = "Review"');
+    expect(openReviewActBlock![0]).toContain('if (state.drawerSize === "collapsed") state.drawerSize = "compact"');
+    expect(openReviewActBlock![0]).toContain("if (!canReviewAct()) return;");
+
+    // Topbar Cross-app and lookup handlers gated on cross_app_safety / admin
+    expect(obsHtml).toContain('canOpenCrossApp() ? \'<button type="button" class="btn btn-outline btn-sm" data-toggle-lookup');
+    const toggleLookupBlock = obsHtml.match(/querySelectorAll\("\[data-toggle-lookup\]"\)\.forEach\([\s\S]*?\n        \}\);/);
+    expect(toggleLookupBlock).not.toBeNull();
+    expect(toggleLookupBlock![0]).toContain("if (!canOpenCrossApp()) return;");
+
+    // Keyboard shortcuts gated on WorkspaceView and role
+    const keydownBlock = obsHtml.match(/window\.addEventListener\("keydown",[\s\S]*?\n      \}\);/);
+    expect(keydownBlock).not.toBeNull();
+    expect(keydownBlock![0]).toContain('if (state.consoleView !== "WorkspaceView") return;');
+    expect(keydownBlock![0]).toContain('e.key === "a" && canApproveOpp(sel)');
+    expect(keydownBlock![0]).toContain('e.key === "r" && canReviewAct()');
+    expect(keydownBlock![0]).toContain('e.key === "e" && canReviewAct()');
+    expect(keydownBlock![0]).toContain('e.key === "x" && canReviewAct()');
+    expect(keydownBlock![0]).toContain('e.key === "s" && canReviewAct()');
+
+    // join.html /phone normalizes 11-digit +1 numbers and routes PhoneStartAgain / PhoneNumberInUse to PhoneNewNumber
+    const joinHtml = readProto("join.html");
+    const phoneSendBlock = joinHtml.match(/querySelector\("\[data-phone-send-new\]"\)\?\.addEventListener\("click",[\s\S]*?\n        \}\);/);
+    expect(phoneSendBlock).not.toBeNull();
+    expect(phoneSendBlock![0]).toContain('digits.length === 11 && digits.startsWith("1")');
+
+    const phoneErrPresetBlock = joinHtml.match(/querySelectorAll\("\[data-phone-err-preset\]"\)\.forEach\([\s\S]*?\n          \}\);/);
+    expect(phoneErrPresetBlock).not.toBeNull();
+    expect(phoneErrPresetBlock![0]).toContain('state.phoneScreen = "PhoneNewNumber";');
+    expect(phoneErrPresetBlock![0]).not.toContain('"PhoneCode"');
+  });
 });

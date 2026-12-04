@@ -1,3 +1,4 @@
+// spec/costLedger.md, "Story: Know the cost of paid service work"
 // The cost ledger on Postgres (issue #11, ops monitoring): a relay Clef classifier call to Workers AI and
 // an LLM attempt each write one network.cost_ledger row with the real app and purpose, codes and counts
 // only. Needs the dev Postgres on :54339 (pnpm exec tsx packages/db/dev-pg.ts up). No live call:

@@ -12,6 +12,8 @@
     "gen": "node vibestack/spec.ts gen",
     "accept": "node vibestack/spec.ts accept",
     "new": "node vibestack/spec.ts new",
+    "emulate": "node vibestack/spec.ts emulate",
+    "qa": "node vibestack/spec.ts qa",
     "demo": "pnpm -C vibestack/examples/order demo",
     "selftest": "node vibestack/spec.ts tasks //#selftest:tools:a //#selftest:tools:b //#selftest:tools:rest //#selftest:docs //#selftest:examples",
     "selftest:tools:a": "node --test --test-name-pattern=\"^the tools each check catches its own kind of mistake in shard a \" vibestack/selftest.ts",
@@ -35,7 +37,7 @@
     "verify": "node vibestack/spec.ts tasks build typecheck test test:browser check //#lint:js //#lint:css //#analyze //#selftest:tools:a //#selftest:tools:b //#selftest:tools:rest //#selftest:docs //#selftest:examples",
     "all": "node vibestack/spec.ts tasks"
   },
-  "version": "0.3.2",
+  "version": "0.3.4",
   "description": "Stories, rules and Quint in a Markdown spec tree; verified TypeScript out.",
   "license": "MIT",
   "repository": {
@@ -71,7 +73,7 @@
     "@effect/platform-node": "4.1.1",
     "@informalsystems/quint": "^0.33.1",
     "effect": "4.1.1",
-    "lemmascript": "^0.6.8",
+    "lemmascript": "0.6.9",
     "playwright": "catalog:",
     "typescript": "^6.0.3",
     "vibelang-runtime": "0.0.13"
@@ -119,6 +121,8 @@
   "packageManager": "pnpm@10.24.0",
   "exports": {
     "./alchemy": "./vibestack/alchemy.ts",
+    "./emulate": "./vibestack/emulate/index.ts",
+    "./qa": "./vibestack/qa/index.ts",
     "./formal": "./vibestack/formal.ts",
     "./testing": "./vibestack/testing/index.ts",
     "./testing/vitest": "./vibestack/testing/vitest.ts",
@@ -129,6 +133,8 @@
     "./design/tokens": "./vibestack/design/tokens.ts",
     "./design/project": "./vibestack/design/project.ts",
     "./eslint": "./vibestack/eslint.ts",
+    "./emulate": "./vibestack/emulate/index.ts",
+    "./qa": "./vibestack/qa/index.ts",
     "./chromium": "./vibestack/chromium.ts",
     "./config": "./vibestack/config.ts",
     "./vite": "./vibestack/vite.ts",
@@ -137,6 +143,8 @@
   "publishConfig": {
     "exports": {
       "./alchemy": "./dist/alchemy.js",
+      "./emulate": "./dist/emulate/index.js",
+      "./qa": "./dist/qa/index.js",
       "./formal": "./dist/formal.js",
       "./testing": "./dist/testing/index.js",
       "./testing/vitest": "./dist/testing/vitest.js",
@@ -147,6 +155,8 @@
       "./design/tokens": "./dist/design/tokens.js",
       "./design/project": "./dist/design/project.js",
       "./eslint": "./dist/eslint.js",
+      "./emulate": "./dist/emulate/index.js",
+      "./qa": "./dist/qa/index.js",
       "./chromium": "./dist/chromium.js",
       "./config": "./dist/config.js",
       "./vite": "./dist/vite.js",

@@ -226,19 +226,36 @@ export async function createVenuesTwin(opts: VenuesTwinOptions = {}): Promise<Ve
   const yelpBusinesses = new Map<string, YelpBusinessRecord>();
   const yelpMcpSignals = new Map<string, YelpMcpSignalsRecord>();
 
-  const seed = () => {
+  const seedGoogle = () => {
     googlePlaces.clear();
+    for (const p of defaultGooglePlaces()) googlePlaces.set(p.id, structuredClone(p));
+  };
+
+  const seedYelp = () => {
     yelpBusinesses.clear();
     yelpMcpSignals.clear();
-    for (const p of defaultGooglePlaces()) googlePlaces.set(p.id, structuredClone(p));
     for (const b of defaultYelpBusinesses()) yelpBusinesses.set(b.id, structuredClone(b));
+  };
+
+  const seed = () => {
+    seedGoogle();
+    seedYelp();
   };
   seed();
 
-  const google = await createTwinServer({
+  let google!: TwinServer;
+  google = await createTwinServer({
     service: "venues-google",
     clock,
     traffic: opts.traffic,
+    onReset: () => seedGoogle(),
+    getState: () => ({
+      service: "venues-google",
+      recordedRequests: google.records().length,
+      armedFaults: google.faults.list().length,
+      googlePlaces: googlePlaces.size,
+      placeIds: [...googlePlaces.keys()].sort(),
+    }),
     handler: async ({ req, url, bodyText }) => {
       const key = req.headers.get("x-goog-api-key") ?? "";
       if (key !== googleApiKey) {
@@ -289,10 +306,20 @@ export async function createVenuesTwin(opts: VenuesTwinOptions = {}): Promise<Ve
     },
   });
 
-  const yelp = await createTwinServer({
+  let yelp!: TwinServer;
+  yelp = await createTwinServer({
     service: "venues-yelp",
     clock,
     traffic: opts.traffic,
+    onReset: () => seedYelp(),
+    getState: () => ({
+      service: "venues-yelp",
+      recordedRequests: yelp.records().length,
+      armedFaults: yelp.faults.list().length,
+      yelpBusinesses: yelpBusinesses.size,
+      businessIds: [...yelpBusinesses.keys()].sort(),
+      yelpMcpSignals: yelpMcpSignals.size,
+    }),
     handler: async ({ req, url, bodyText }) => {
       const auth = req.headers.get("authorization") ?? "";
       if (auth !== `Bearer ${yelpApiKey}`) {

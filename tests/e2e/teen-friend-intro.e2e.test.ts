@@ -1,3 +1,11 @@
+// spec/teenIntroSwitch.md, "Story: Stop teen introductions at once"
+// spec/teenIntroSwitch.md, "Story: Stop each teen item that no longer passes the rule"
+// spec/teenIntroSwitch.md, "Story: Judge each teen introduction with the strict rubric"
+// spec/teenIntroSwitch.md, "Story: Meet only in public in the daytime"
+// spec/teenIntroSwitch.md, "Story: Share only interests in a teen introduction"
+// spec/matchLane.md, "Story: Friendship lanes offer teen introductions"
+// spec/staffSafetyService.md, "Story: Resolve a minor signal without dismissing a valid concern"
+// spec/safetyCase.md, "Story: Clear a mistaken minor signal after checking ages"
 import { HOUR, MINUTE } from "../../packages/core/src/clock.ts";
 import { localParts } from "../../packages/core/src/time.ts";
 import { RELAY_PATH, TURN_PATH, TURN_RECEIPT_PATH, type RelaySendRequest, type RelaySendResponse, type TurnReceiptRequest, type TurnRequest, type TurnResponse } from "../../packages/core/src/svc/contract.ts";

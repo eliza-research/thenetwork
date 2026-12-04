@@ -238,6 +238,27 @@ describe.skipIf(!pgAvailable)("migrations (Postgres)", () => {
         expect([app, seen.map((r: any) => r.id)]).toEqual([app, mine]);
         expect(mine).toContain(`${app}:catalog`);
       }
+      // Regression (#1): network_observatory_analytics_<app> roles can read only the 4 allowlisted
+      // analytics.* tables (app-scoped via RLS) and have zero access to network.*, platform.*, or trajectory_deks.
+      for (const app of apps) {
+        const analyticsRole = `network_observatory_analytics_${app}`;
+        const canSelectAnalytics = await sql.begin(async tx => {
+          await tx.unsafe(`set local role ${analyticsRole}`);
+          await tx`select count(*)::int as n from analytics.funnel_daily`;
+          await tx`select count(*)::int as n from analytics.outreach_hourly`;
+          await tx`select count(*)::int as n from analytics.site_events`;
+          await tx`select count(*)::int as n from analytics.trajectory_manifests`;
+          return "ok";
+        });
+        expect([app, canSelectAnalytics]).toEqual([app, "ok"]);
+        for (const forbidden of ["network.members", "network.messages", "platform.people", "analytics.trajectory_deks"]) {
+          const denied = await sql.begin(async tx => {
+            await tx.unsafe(`set local role ${analyticsRole}`);
+            return tx.unsafe(`select 1 from ${forbidden} limit 1`);
+          }).then(() => "ok", e => String(e.message));
+          expect([app, forbidden, denied]).toEqual([app, forbidden, expect.stringContaining("permission denied")]);
+        }
+      }
     });
 
     test("in production the synthetic 555-01xx numbers are refused", async () => {

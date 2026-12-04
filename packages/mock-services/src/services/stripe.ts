@@ -23,7 +23,11 @@ import {
   type ServiceContext,
   type ServiceResult,
 } from "../http-helpers.ts";
-import type { MockSessionState } from "../state.ts";
+import type {
+  MockSessionState,
+  StripeTransferRecord as StateStripeTransferRecord,
+  StripeTransferReversalRecord,
+} from "../state.ts";
 
 export interface StripeAccountRecord {
   id: string;
@@ -36,15 +40,7 @@ export interface StripeAccountRecord {
   created: number;
 }
 
-export interface StripeTransferRecord {
-  id: string;
-  object: "transfer";
-  amount: number;
-  currency: string;
-  destination: string;
-  description: string;
-  created: number;
-}
+export type StripeTransferRecord = StateStripeTransferRecord;
 
 export interface StripeTreasuryAccountRecord {
   id: string;
@@ -276,7 +272,13 @@ export async function handleStripeRequest(
         return {
           service: "stripe",
           response: jsonResponse(
-            { error: { type: "idempotency_error", message: "Keys for idempotent requests can only be used with the same parameters." } },
+            {
+              error: {
+                type: "idempotency_error",
+                code: "idempotency_key_in_use",
+                message: "Keys for idempotent requests can only be used with the same parameters they were first used with.",
+              },
+            },
             400,
             headers,
           ),
@@ -517,6 +519,199 @@ export async function handleStripeRequest(
         ...(hooks.length ? { webhookTriggered: hooks } : {}),
       };
     }
+  }
+
+  // ---- Balance ----
+  if (subPath === "/balance" && req.method === "GET") {
+    return {
+      service: "stripe",
+      response: jsonResponse(
+        {
+          object: "balance",
+          available: [{ amount: ctx.state.stripeBalanceCents, currency: "usd" }],
+          pending: [{ amount: 0, currency: "usd" }],
+          livemode: false,
+        },
+        200,
+        headers,
+      ),
+      rateLimit: rateMeta,
+    };
+  }
+
+  // ---- Connect Transfers & Reversals ----
+  if (subPath === "/transfers") {
+    if (req.method === "GET") {
+      const list = [...ctx.state.stripeTransfers.values()].map((t) => ({
+        ...t,
+        reversals: { object: "list", data: t.reversals },
+      }));
+      return {
+        service: "stripe",
+        response: jsonResponse({ object: "list", data: list, has_more: false }, 200, headers),
+        rateLimit: rateMeta,
+      };
+    }
+    if (req.method === "POST") {
+      const id = ctx.registry.nextId(ctx.state, "tr");
+      const amount = Math.max(0, Math.round(numField(body, "amount", 0)));
+      const currency = strField(body, "currency", "usd").toLowerCase();
+      const destination = strField(body, "destination", "acct_mock");
+      const description = strField(body, "description") || undefined;
+      const metadata: Record<string, string> = {};
+      if (body.metadata && typeof body.metadata === "object" && !Array.isArray(body.metadata)) {
+        for (const [k, v] of Object.entries(body.metadata as Record<string, unknown>)) {
+          if (typeof v === "string" || typeof v === "number" || typeof v === "boolean") {
+            metadata[k] = String(v);
+          }
+        }
+      }
+      for (const [k, v] of Object.entries(body)) {
+        const metaMatch = /^metadata\[([^\]]+)\]$/.exec(k);
+        if (metaMatch?.[1] && (typeof v === "string" || typeof v === "number" || typeof v === "boolean")) {
+          metadata[metaMatch[1]] = String(v);
+        }
+      }
+      const transfer: StripeTransferRecord = {
+        id,
+        object: "transfer",
+        amount,
+        amount_reversed: 0,
+        currency,
+        destination,
+        reversed: false,
+        ...(description ? { description } : {}),
+        metadata,
+        created,
+        reversals: [],
+      };
+      ctx.state.stripeTransfers.set(id, transfer);
+      st.transfers.set(id, transfer);
+      ctx.state.stripeBalanceCents = Math.max(0, ctx.state.stripeBalanceCents - amount);
+      const resp: Record<string, unknown> = {
+        id: transfer.id,
+        object: transfer.object,
+        amount: transfer.amount,
+        amount_reversed: transfer.amount_reversed,
+        currency: transfer.currency,
+        destination: transfer.destination,
+        reversed: transfer.reversed,
+        ...(transfer.description ? { description: transfer.description } : {}),
+        metadata: transfer.metadata,
+        created: transfer.created,
+        reversals: { object: "list", data: transfer.reversals },
+      };
+      ctx.state.opsRecords.set(id, {
+        id,
+        provider: "stripe_connect",
+        kind: "transfer",
+        idempotencyKey,
+        payload: resp,
+        createdAtMs: nowMs,
+      });
+      recordIdempotent(200, resp);
+
+      const deliveries = await ctx.webhooks.dispatch(ctx.state, "stripe", "transfer.created", {
+        id: ctx.registry.nextId(ctx.state, "evt"),
+        object: "event",
+        type: "transfer.created",
+        created,
+        data: { object: resp },
+      });
+      const hooks = await emitStripeEvent(ctx, "transfer.created", resp);
+      const triggered = [...deliveries.map((d) => d.deliveryId), ...hooks];
+
+      return {
+        service: "stripe",
+        response: jsonResponse(resp, 200, headers),
+        responseSummary: { id, amount },
+        rateLimit: rateMeta,
+        ...(triggered.length ? { webhookTriggered: triggered } : {}),
+      };
+    }
+  }
+
+  const transferGetMatch = /^\/transfers\/([^/]+)$/.exec(subPath);
+  if (transferGetMatch && req.method === "GET") {
+    const id = decodeURIComponent(transferGetMatch[1]!);
+    const transfer = st.transfers.get(id) ?? ctx.state.stripeTransfers.get(id);
+    if (!transfer) {
+      return {
+        service: "stripe",
+        response: jsonResponse(
+          { error: { type: "invalid_request_error", code: "resource_missing", message: `No such transfer: '${id}'` } },
+          404,
+          headers,
+        ),
+        rateLimit: rateMeta,
+      };
+    }
+    return {
+      service: "stripe",
+      response: jsonResponse(
+        {
+          ...transfer,
+          reversals: { object: "list", data: transfer.reversals },
+        },
+        200,
+        headers,
+      ),
+      rateLimit: rateMeta,
+    };
+  }
+
+  const transferRevMatch = /^\/transfers\/([^/]+)\/reversals$/.exec(subPath);
+  if (transferRevMatch && req.method === "POST") {
+    const id = decodeURIComponent(transferRevMatch[1]!);
+    const transfer = st.transfers.get(id) ?? ctx.state.stripeTransfers.get(id);
+    if (!transfer) {
+      return {
+        service: "stripe",
+        response: jsonResponse(
+          { error: { type: "invalid_request_error", code: "resource_missing", message: `No such transfer: '${id}'` } },
+          404,
+          headers,
+        ),
+        rateLimit: rateMeta,
+      };
+    }
+    const remaining = Math.max(0, transfer.amount - transfer.amount_reversed);
+    const requested = numField(body, "amount", remaining);
+    const revAmount = Math.max(0, Math.min(remaining, Math.round(requested)));
+    const rev: StripeTransferReversalRecord = {
+      id: ctx.registry.nextId(ctx.state, "trr"),
+      object: "transfer_reversal",
+      amount: revAmount,
+      currency: transfer.currency,
+      transfer: transfer.id,
+      created,
+    };
+    transfer.reversals.push(rev);
+    transfer.amount_reversed += revAmount;
+    transfer.reversed = transfer.amount_reversed >= transfer.amount;
+    ctx.state.stripeTransfers.set(transfer.id, transfer);
+    st.transfers.set(transfer.id, transfer);
+    ctx.state.stripeBalanceCents += revAmount;
+    const revObj = rev as unknown as Record<string, unknown>;
+    recordIdempotent(200, revObj);
+
+    const deliveries = await ctx.webhooks.dispatch(ctx.state, "stripe", "transfer.reversed", {
+      id: ctx.registry.nextId(ctx.state, "evt"),
+      object: "event",
+      type: "transfer.reversed",
+      created,
+      data: { object: transfer },
+    });
+    const hooks = await emitStripeEvent(ctx, "transfer.reversed", transfer as unknown as Record<string, unknown>);
+    const triggered = [...deliveries.map((d) => d.deliveryId), ...hooks];
+
+    return {
+      service: "stripe",
+      response: jsonResponse(rev, 200, headers),
+      responseSummary: { id: rev.id, transfer: transfer.id, amount: revAmount },
+      rateLimit: rateMeta,
+      ...(triggered.length ? { webhookTriggered: triggered } : {}),
+    };
   }
 
   // ---- Dynamic Webhook Endpoint Registration ----

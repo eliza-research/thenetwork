@@ -24,9 +24,12 @@ const PG_USER = process.env.USER ?? "postgres";
 const ADMIN_URL = `postgres://${encodeURIComponent(PG_USER)}@localhost:${DEV_PG_PORT}/postgres`;
 const DB_NAME = `network_mkt_e2e_${process.pid}`;
 const DB_URL = `postgres://${encodeURIComponent(PG_USER)}@localhost:${DEV_PG_PORT}/${DB_NAME}`;
+const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 const SCREENSHOT_DIR =
   process.env.MARKETING_E2E_SCREENSHOT_DIR ||
-  "/Users/nubs/.gemini/antigravity/brain/efa189bd-f771-4b01-8552-0d8167bf79c1/scratch/phase3-screenshots";
+  (process.env.QA_EVIDENCE_DIR
+    ? resolve(process.env.QA_EVIDENCE_DIR, "marketing-ui")
+    : resolve(REPO_ROOT, ".cache/qa/evidence/marketing-ui"));
 
 const pgAvailable =
   ["16", "17", "18"].some((v) => existsSync(`/opt/homebrew/opt/postgresql@${v}/bin/pg_ctl`)) ||

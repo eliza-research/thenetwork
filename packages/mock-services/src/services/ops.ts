@@ -1,5 +1,6 @@
+import { createWavFixture } from "../../../../tools/vibestack/vibestack/emulate/fixtures.ts";
 import { jsonResponse, numField, sha256Hex, strField, type ServiceContext, type ServiceResult } from "../http-helpers.ts";
-import type { RentAHumanBountyRecord, StripeTransferRecord, StripeTransferReversalRecord } from "../state.ts";
+import type { RentAHumanBountyRecord } from "../state.ts";
 import { dispatchRentAHumanWebhook, syncRentAHumanBountyState } from "./rentahuman.ts";
 import { handleEventsRequest } from "./events.ts";
 
@@ -48,23 +49,114 @@ export async function handleOpsRequest(
   const path = url.pathname.replace(/\/+$/, "") || "/";
   const nowMs = ctx.registry.clock.now();
 
+  if (path === "/cf-access/cdn-cgi/access/certs" && req.method === "GET") {
+    return {
+      service: "cf_access",
+      response: jsonResponse({
+        keys: [
+          {
+            kid: "twin-cf-access-kid-1",
+            kty: "RSA",
+            alg: "RS256",
+            use: "sig",
+            e: "AQAB",
+            n: "sXchDaQebSXKcvLx2m3K2n6wJ8lJ8y3f6Q7B8A9C0D1E2F3G4H5I6J7K8L9M0N1O2P3Q4R5S6T7U8V9W0X1Y2Z3",
+          },
+        ],
+        public_cert: { kid: "twin-cf-access-kid-1", cert: "" },
+        public_certs: [{ kid: "twin-cf-access-kid-1", cert: "" }],
+      }),
+      responseSummary: { keyCount: 1 },
+    };
+  }
+
+  if (path === "/turnstile/v0/api.js" && req.method === "GET") {
+    const widgetScript =
+      "(function(){var s=0;window.turnstile={render:function(el,o){var id='mock-ts-'+(++s);setTimeout(function(){if(o&&typeof o.callback==='function')o.callback('mock-turnstile-token-'+s);},0);return id;},remove:function(){}};})();";
+    return {
+      service: "turnstile",
+      response: new Response(widgetScript, {
+        status: 200,
+        headers: { "content-type": "application/javascript; charset=utf-8", "cache-control": "no-store" },
+      }),
+    };
+  }
+
   if (path === "/turnstile/v0/siteverify" && req.method === "POST") {
     const rawText = await req.text();
     const form = parseBodyText(rawText, req.headers.get("content-type") ?? "");
-    const token = strField(form, "response");
-    const forceFail = token === "fail" || token.startsWith("invalid_");
-    const hostname = strField(form, "hostname", "ntwrk.party");
+    const secret = strField(form, "secret").trim();
+    const token = strField(form, "response").trim();
+
+    if (!secret) {
+      return {
+        service: "turnstile",
+        response: jsonResponse({ success: false, "error-codes": ["missing-input-secret"] }, 200),
+        requestSummary: { hasSecret: false, hasToken: token.length > 0 },
+        responseSummary: { success: false, errorCode: "missing-input-secret" },
+      };
+    }
+
+    const configuredSite = ctx.state.turnstileSites.get(secret);
+    const invalidSecret =
+      secret.startsWith("invalid_") ||
+      secret.startsWith("bad_") ||
+      (ctx.state.turnstileSites.size > 0 && !configuredSite);
+    if (invalidSecret) {
+      return {
+        service: "turnstile",
+        response: jsonResponse({ success: false, "error-codes": ["invalid-input-secret"] }, 200),
+        requestSummary: { hasSecret: true, hasToken: token.length > 0 },
+        responseSummary: { success: false, errorCode: "invalid-input-secret" },
+      };
+    }
+
+    if (!token) {
+      return {
+        service: "turnstile",
+        response: jsonResponse({ success: false, "error-codes": ["missing-input-response"] }, 200),
+        requestSummary: { hasSecret: true, hasToken: false },
+        responseSummary: { success: false, errorCode: "missing-input-response" },
+      };
+    }
+
+    const forceFail = token === "fail" || token.startsWith("invalid_") || token.startsWith("fail-");
+    if (forceFail) {
+      return {
+        service: "turnstile",
+        response: jsonResponse({ success: false, "error-codes": ["invalid-input-response"] }, 200),
+        requestSummary: { hasSecret: true, hasToken: true },
+        responseSummary: { success: false, errorCode: "invalid-input-response" },
+      };
+    }
+
+    const singleUse = configuredSite?.singleUse !== false;
+    const replayKey = `${secret}:${token}`;
+    if (singleUse && ctx.state.turnstileUsedTokens.has(replayKey)) {
+      return {
+        service: "turnstile",
+        response: jsonResponse({ success: false, "error-codes": ["timeout-or-duplicate"] }, 200),
+        requestSummary: { hasSecret: true, hasToken: true },
+        responseSummary: { success: false, errorCode: "timeout-or-duplicate" },
+      };
+    }
+    if (singleUse) {
+      ctx.state.turnstileUsedTokens.add(replayKey);
+    }
+
+    // Real Turnstile returns the site's configured hostname and never echoes untrusted client-supplied hostname.
+    const hostname = configuredSite?.hostname ?? "ntwrk.party";
     const body = {
-      success: !forceFail && token.length > 0,
+      success: true,
       challenge_ts: new Date(nowMs).toISOString(),
       hostname,
-      "error-codes": forceFail || !token ? ["invalid-input-response"] : [],
+      "error-codes": [],
     };
     return {
       service: "turnstile",
       response: jsonResponse(body, 200),
-      requestSummary: { hasToken: token.length > 0 },
-      responseSummary: { success: body.success },
+      requestSummary: { hasSecret: true, hasToken: true },
+      responseSummary: { success: true, hostname },
     };
   }
 
@@ -201,7 +293,7 @@ export async function handleOpsRequest(
 
     if (method === "tools/list") {
       return {
-        service: "ops",
+        service: "rentahuman",
         response: jsonResponse({
           jsonrpc: "2.0",
           id: rpcId,
@@ -222,7 +314,7 @@ export async function handleOpsRequest(
     const forceRpcError = args.force_error === true || strField(args, "title").includes("[rpc_error]");
     if (forceRpcError) {
       return {
-        service: "ops",
+        service: "rentahuman",
         response: jsonResponse({
           jsonrpc: "2.0",
           id: rpcId,
@@ -237,7 +329,7 @@ export async function handleOpsRequest(
       const bounty = ctx.state.rentahumanBounties.get(targetId);
       if (!bounty) {
         return {
-          service: "ops",
+          service: "rentahuman",
           response: jsonResponse({
             jsonrpc: "2.0",
             id: rpcId,
@@ -246,7 +338,7 @@ export async function handleOpsRequest(
         };
       }
       return {
-        service: "ops",
+        service: "rentahuman",
         response: jsonResponse({ jsonrpc: "2.0", id: rpcId, result: { bounty_id: bounty.bountyId, ...bounty } }),
       };
     }
@@ -254,7 +346,7 @@ export async function handleOpsRequest(
     if (toolName === "list_bounties") {
       const bounties = [...ctx.state.rentahumanBounties.values()];
       return {
-        service: "ops",
+        service: "rentahuman",
         response: jsonResponse({ jsonrpc: "2.0", id: rpcId, result: { bounties } }),
       };
     }
@@ -264,7 +356,7 @@ export async function handleOpsRequest(
       const bounty = ctx.state.rentahumanBounties.get(targetId);
       if (!bounty) {
         return {
-          service: "ops",
+          service: "rentahuman",
           response: jsonResponse({
             jsonrpc: "2.0",
             id: rpcId,
@@ -294,7 +386,7 @@ export async function handleOpsRequest(
         ...(bounty.proofUrl ? { proof_url: bounty.proofUrl } : {}),
       });
       return {
-        service: "ops",
+        service: "rentahuman",
         response: jsonResponse({
           jsonrpc: "2.0",
           id: rpcId,
@@ -331,14 +423,14 @@ export async function handleOpsRequest(
         !proofTypes.some((t) => t === "photo" || t === "video" || t === "link")
       ) {
         return {
-          service: "ops",
+          service: "rentahuman",
           response: jsonResponse({ error: "invalid preview arguments" }, 400),
           responseSummary: { invalidPreview: true },
         };
       }
       const totalAmount = payAmount + Math.round(payAmount * 0.18);
       return {
-        service: "ops",
+        service: "rentahuman",
         response: jsonResponse({
           jsonrpc: "2.0",
           id: rpcId,
@@ -407,7 +499,7 @@ export async function handleOpsRequest(
       budget_cents: bounty.budgetCents,
     });
     return {
-      service: "ops",
+      service: "rentahuman",
       response: jsonResponse(resp, 200),
       responseSummary: { bounty_id: bountyId },
       ...(deliveries.length ? { webhookTriggered: deliveries } : {}),
@@ -484,6 +576,37 @@ export async function handleOpsRequest(
   if (/^\/ops\/elevenlabs\/v1\/text-to-speech\/[^/]+$/.test(path) && req.method === "POST") {
     const text = strField(body, "text", "audio");
     const reqId = ctx.registry.nextId(ctx.state, "el");
+    const outputFormat = (url.searchParams.get("output_format") ?? strField(body, "output_format")).toLowerCase();
+    const accept = (req.headers.get("accept") ?? "").toLowerCase();
+    const wantsWav =
+      outputFormat.startsWith("pcm") ||
+      outputFormat.startsWith("wav") ||
+      outputFormat.startsWith("ulaw") ||
+      accept.includes("audio/wav") ||
+      accept.includes("audio/wave");
+    if (wantsWav) {
+      const sampleRateMatch = /(\d{4,5})/.exec(outputFormat);
+      const parsedRate = sampleRateMatch ? Number(sampleRateMatch[1]) : 16_000;
+      const sampleRate = parsedRate >= 8_000 && parsedRate <= 48_000 ? parsedRate : 16_000;
+      const wav = createWavFixture({
+        durationMs: 200,
+        sampleRate,
+        transcriptTag: text.slice(0, 120),
+      });
+      return {
+        service: "ops",
+        response: new Response(new Uint8Array(wav), {
+          status: 200,
+          headers: {
+            "content-type": "audio/wav",
+            "content-length": String(wav.byteLength),
+            "request-id": reqId,
+            "character-cost": String(text.length),
+          },
+        }),
+        responseSummary: { bytes: wav.byteLength, format: "wav", characterCost: text.length },
+      };
+    }
     const syntheticMp3 = Buffer.from(`ID3\x03\x00\x00\x00\x00\x00\x00MOCK_AUDIO:${text.slice(0, 64)}`);
     return {
       service: "ops",
@@ -496,7 +619,7 @@ export async function handleOpsRequest(
           "character-cost": String(text.length),
         },
       }),
-      responseSummary: { bytes: syntheticMp3.byteLength, characterCost: text.length },
+      responseSummary: { bytes: syntheticMp3.byteLength, format: "mp3", characterCost: text.length },
     };
   }
 
@@ -544,134 +667,6 @@ export async function handleOpsRequest(
           task_result: { videos: [{ id, url: `${ctx.baseUrl}/s3/sim-media/${id}.mp4`, duration: "5" }] },
         },
       }),
-    };
-  }
-
-  if (path === "/ops/stripe/v1/balance" && req.method === "GET") {
-    return {
-      service: "stripe",
-      response: jsonResponse({
-        object: "balance",
-        available: [{ amount: ctx.state.stripeBalanceCents, currency: "usd" }],
-        pending: [{ amount: 0, currency: "usd" }],
-        livemode: false,
-      }),
-    };
-  }
-
-  if (path === "/ops/stripe/v1/transfers" && req.method === "POST") {
-    const id = ctx.registry.nextId(ctx.state, "tr");
-    const amount = Math.max(0, Math.round(numField(body, "amount", 0)));
-    const currency = strField(body, "currency", "usd").toLowerCase();
-    const destination = strField(body, "destination", "acct_mock");
-    const description = strField(body, "description") || undefined;
-    const metadata = extractStripeMetadata(body);
-    const transfer: StripeTransferRecord = {
-      id,
-      object: "transfer",
-      amount,
-      amount_reversed: 0,
-      currency,
-      destination,
-      reversed: false,
-      ...(description ? { description } : {}),
-      metadata,
-      created: Math.floor(nowMs / 1000),
-      reversals: [],
-    };
-    ctx.state.stripeTransfers.set(id, transfer);
-    ctx.state.stripeBalanceCents = Math.max(0, ctx.state.stripeBalanceCents - amount);
-    const resp = {
-      id: transfer.id,
-      object: transfer.object,
-      amount: transfer.amount,
-      amount_reversed: transfer.amount_reversed,
-      currency: transfer.currency,
-      destination: transfer.destination,
-      reversed: transfer.reversed,
-      ...(transfer.description ? { description: transfer.description } : {}),
-      metadata: transfer.metadata,
-      created: transfer.created,
-      reversals: { object: "list", data: transfer.reversals },
-    };
-    ctx.state.opsRecords.set(id, { id, provider: "stripe_connect", kind: "transfer", idempotencyKey, payload: resp, createdAtMs: nowMs });
-    saveIdem(resp);
-
-    const deliveries = await ctx.webhooks.dispatch(ctx.state, "stripe", "transfer.created", {
-      id: ctx.registry.nextId(ctx.state, "evt"),
-      object: "event",
-      type: "transfer.created",
-      created: Math.floor(nowMs / 1000),
-      data: { object: resp },
-    });
-
-    return {
-      service: "stripe",
-      response: jsonResponse(resp, 200),
-      responseSummary: { id, amount },
-      ...(deliveries.length ? { webhookTriggered: deliveries.map((d) => d.deliveryId) } : {}),
-    };
-  }
-
-  const stripeGetMatch = /^\/ops\/stripe\/v1\/transfers\/([^/]+)$/.exec(path);
-  if (stripeGetMatch && req.method === "GET") {
-    const id = decodeURIComponent(stripeGetMatch[1]!);
-    const transfer = ctx.state.stripeTransfers.get(id);
-    if (!transfer) {
-      return {
-        service: "stripe",
-        response: jsonResponse({ error: { type: "invalid_request_error", code: "resource_missing", message: `No such transfer: '${id}'` } }, 404),
-      };
-    }
-    return {
-      service: "stripe",
-      response: jsonResponse({
-        ...transfer,
-        reversals: { object: "list", data: transfer.reversals },
-      }),
-    };
-  }
-
-  const stripeRevMatch = /^\/ops\/stripe\/v1\/transfers\/([^/]+)\/reversals$/.exec(path);
-  if (stripeRevMatch && req.method === "POST") {
-    const id = decodeURIComponent(stripeRevMatch[1]!);
-    const transfer = ctx.state.stripeTransfers.get(id);
-    if (!transfer) {
-      return {
-        service: "stripe",
-        response: jsonResponse({ error: { type: "invalid_request_error", code: "resource_missing", message: `No such transfer: '${id}'` } }, 404),
-      };
-    }
-    const remaining = Math.max(0, transfer.amount - transfer.amount_reversed);
-    const requested = numField(body, "amount", remaining);
-    const revAmount = Math.max(0, Math.min(remaining, Math.round(requested)));
-    const rev: StripeTransferReversalRecord = {
-      id: ctx.registry.nextId(ctx.state, "trr"),
-      object: "transfer_reversal",
-      amount: revAmount,
-      currency: transfer.currency,
-      transfer: transfer.id,
-      created: Math.floor(nowMs / 1000),
-    };
-    transfer.reversals.push(rev);
-    transfer.amount_reversed += revAmount;
-    transfer.reversed = transfer.amount_reversed >= transfer.amount;
-    ctx.state.stripeBalanceCents += revAmount;
-    saveIdem(rev as unknown as Record<string, unknown>);
-
-    const deliveries = await ctx.webhooks.dispatch(ctx.state, "stripe", "transfer.reversed", {
-      id: ctx.registry.nextId(ctx.state, "evt"),
-      object: "event",
-      type: "transfer.reversed",
-      created: Math.floor(nowMs / 1000),
-      data: { object: transfer },
-    });
-
-    return {
-      service: "stripe",
-      response: jsonResponse(rev, 200),
-      responseSummary: { id: rev.id, transfer: transfer.id, amount: revAmount },
-      ...(deliveries.length ? { webhookTriggered: deliveries.map((d) => d.deliveryId) } : {}),
     };
   }
 

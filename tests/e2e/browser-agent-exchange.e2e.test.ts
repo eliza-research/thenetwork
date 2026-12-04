@@ -1,3 +1,4 @@
+// spec/localExchange.md, "Story: Exchange housing, items, rentals, and local services safely among adults"
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { SimClock } from "../../packages/core/src/index.ts";
 import { startMockServices, type MockServicesServer } from "../../packages/mock-services/src/index.ts";

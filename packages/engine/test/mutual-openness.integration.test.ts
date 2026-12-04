@@ -1,3 +1,6 @@
+// spec/mutualOpenness.md, "Story: Meet only people who are open to me"
+// spec/mutualOpenness.md, "Story: Choose who I make friends with"
+// spec/cofounderIntent.md, "Story: Meet a cofounder as an equal"
 import { DAY, type Facet, type Intent, type Member } from "@thenetwork/core";
 import { describe, expect, it } from "vitest";
 import { cofounderIntentDetails, cofounderIntentObjective } from "../../core/src/generated/cofounderIntent.ts";

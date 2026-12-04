@@ -148,10 +148,28 @@ export async function createWorkersAiTwin(opts: WorkersAiTwinOptions = {}): Prom
   let appearanceRule: WorkersAiClefRule | undefined;
   let relayRule: WorkersAiClefRule | undefined;
 
-  const server = await createTwinServer({
+  const resetState = () => {
+    generalRule = undefined;
+    photoScreenRule = undefined;
+    appearanceRule = undefined;
+    relayRule = undefined;
+  };
+
+  let server!: TwinServer;
+  server = await createTwinServer({
     service: "workers-ai",
     clock,
     traffic: opts.traffic,
+    onReset: () => resetState(),
+    getState: () => ({
+      service: "workers-ai",
+      recordedRequests: server.records().length,
+      armedFaults: server.faults.list().length,
+      hasGeneralRule: generalRule !== undefined,
+      hasPhotoScreenRule: photoScreenRule !== undefined,
+      hasAppearanceRule: appearanceRule !== undefined,
+      hasRelayRule: relayRule !== undefined,
+    }),
     handler: async ({ req, url, bodyText }) => {
       const auth = req.headers.get("authorization") ?? "";
       if (auth !== `Bearer ${token}`) {
@@ -265,10 +283,7 @@ export async function createWorkersAiTwin(opts: WorkersAiTwinOptions = {}): Prom
     reset() {
       server.clearFaults();
       server.clearTraffic();
-      generalRule = undefined;
-      photoScreenRule = undefined;
-      appearanceRule = undefined;
-      relayRule = undefined;
+      resetState();
     },
     stop: () => server.stop(),
   };

@@ -1,3 +1,4 @@
+// spec/plansLocation.md, "Story: Use the place I asked about"
 import { expect, test } from "vitest";
 import { Mini } from "./mini.ts";
 

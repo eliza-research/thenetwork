@@ -13,7 +13,7 @@ import { rowsFromGame, writeRows } from "../db/writer.ts";
 import { dropTestDb, pgAvailable, testDb } from "./pg.ts";
 
 test.runIf(pgAvailable)("member meeting counts agree with held outcomes in game and persisted API state", async () => {
-  // spec/product/stories.md, "F35 — Inspect a member's experience as staff"
+  // spec/observatoryRoster.md, "Story: F35 — Inspect a member's experience as staff"
   const dir = await mkdtemp(join(tmpdir(), "obs-held-meetings-"));
   const token = "held-meetings-test-0123456789abcdef";
   const headers = { authorization: `Bearer ${token}` };

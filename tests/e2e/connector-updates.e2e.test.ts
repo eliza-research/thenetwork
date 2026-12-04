@@ -1,3 +1,5 @@
+// spec/accountPrivacy.md, "Story: Leave one app and keep my other memberships"
+// spec/sharedContext.md, "Story: Let my agent read the safe context for my current account"
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { SQL } from "../../packages/core/src/runtime/postgres.ts";
 import { TURN_PATH, type TurnRequest } from "../../packages/core/src/svc/contract.ts";

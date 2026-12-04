@@ -1,3 +1,5 @@
+// spec/photoPolicy.md, "Story: Let slop use my photos for private matching"
+// spec/photoRelayReview.md, "Story: Let an automatic check clear each photo of my offer"
 import { crc32, deflateSync } from "node:zlib";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { fakeBucket } from "../../deploy/backup/test-fixture.ts";

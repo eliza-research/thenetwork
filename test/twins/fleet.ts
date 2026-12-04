@@ -75,7 +75,7 @@ interface StartedTwins {
 }
 
 /**
- * Orchestrates all 13 external-service digital twins on ephemeral loopback ports (127.0.0.1:0)
+ * Orchestrates all 14 external-service digital twins on ephemeral loopback ports (127.0.0.1:0)
  * sharing one deterministic Clock, one TrafficRecorder, and one ephemeral loopback TLS CA.
  */
 export class TwinFleet {
@@ -472,6 +472,31 @@ export class TwinFleet {
   clearTraffic(service?: TwinServiceName): void {
     if (!service) {
       this.recorder.clear();
+      return;
+    }
+    if (service === "llm") {
+      this.recorder.clear("llm-surplus");
+      this.recorder.clear("llm-openai");
+      return;
+    }
+    if (service === "venues") {
+      this.recorder.clear("venues-google");
+      this.recorder.clear("venues-yelp");
+      return;
+    }
+    if (service === "blooio") {
+      this.recorder.clear("blooio");
+      this.recorder.clear("blooio-media-https");
+      return;
+    }
+    if (service === "eliza-cloud") {
+      this.recorder.clear("eliza-cloud");
+      this.recorder.clear("eliza-cloud-https");
+      return;
+    }
+    if (service === "webhooks-sink") {
+      this.recorder.clear("webhooks-sink");
+      this.recorder.clear("webhooks-sink-https");
       return;
     }
     this.recorder.clear(service);

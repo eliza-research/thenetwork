@@ -502,19 +502,49 @@ export async function createElizaCloudTwin(opts: ElizaCloudTwinOptions = {}): Pr
     return jsonResponse({ error: `Unknown Eliza Cloud path: ${req.method} ${p}` }, 404);
   };
 
-  const server = await createTwinServer({
+  const resetState = () => {
+    deliveries.clear();
+    optedOutPhones.clear();
+    loginCodes.clear();
+    issuedProofs.clear();
+    revokedTokens.clear();
+    profileIdentities.clear();
+    calendarBusyByMember.clear();
+    deliverySeq = 1;
+  };
+
+  const stateSnapshot = (service: string, srv: TwinServer | undefined) => ({
+    service,
+    recordedRequests: srv?.records().length ?? 0,
+    armedFaults: srv?.faults.list().length ?? 0,
+    deliveries: deliveries.size,
+    optedOutPhones: optedOutPhones.size,
+    loginCodes: loginCodes.size,
+    issuedProofs: issuedProofs.size,
+    revokedTokens: revokedTokens.size,
+    profileIdentities: profileIdentities.size,
+    calendarBusyMembers: calendarBusyByMember.size,
+  });
+
+  let server!: TwinServer;
+  server = await createTwinServer({
     service: "eliza-cloud",
     clock,
     traffic: opts.traffic,
+    onReset: () => resetState(),
+    getState: () => stateSnapshot("eliza-cloud", server),
     handler: ({ req, url, bodyText }) => handleRequest(req, url, bodyText),
   });
 
-  const httpsServer = opts.tls
+  let httpsServer: TwinServer | undefined;
+  httpsServer = opts.tls
     ? await createTwinServer({
         service: "eliza-cloud-https",
         clock,
         traffic: opts.traffic,
         tls: opts.tls,
+        onReset: () => resetState(),
+        getState: () => stateSnapshot("eliza-cloud-https", httpsServer),
         handler: ({ req, url, bodyText }) => handleRequest(req, url, bodyText),
       })
     : undefined;
@@ -579,14 +609,7 @@ export async function createElizaCloudTwin(opts: ElizaCloudTwinOptions = {}): Pr
       server.clearTraffic();
       httpsServer?.clearFaults();
       httpsServer?.clearTraffic();
-      deliveries.clear();
-      optedOutPhones.clear();
-      loginCodes.clear();
-      issuedProofs.clear();
-      revokedTokens.clear();
-      profileIdentities.clear();
-      calendarBusyByMember.clear();
-      deliverySeq = 1;
+      resetState();
     },
     async stop() {
       await Promise.all([server.stop(), httpsServer?.stop()]);

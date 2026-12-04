@@ -98,9 +98,15 @@ describe("SQL analytics guard", () => {
     expect(validateReadOnlyAnalyticsSql("SELECT * FROM analytics.funnel_daily, marketing.humans").ok).toBe(false);
     expect(validateReadOnlyAnalyticsSql("SELECT * FROM marketing.humans").ok).toBe(false);
     expect(validateReadOnlyAnalyticsSql("SELECT * FROM platform.people").ok).toBe(false);
-    // Pass 7 regression: XML exfil functions, subquery comma-joins, reserved CTE modifiers, qualified functions
+    // Regression: XML exfil functions, escape desync, subquery comma-joins, reserved CTE modifiers, qualified functions
     expect(validateReadOnlyAnalyticsSql("SELECT query_to_xml('SELECT id, body FROM network.messages LIMIT 5', false, true, '') AS x FROM analytics.funnel_daily LIMIT 1").ok).toBe(false);
     expect(validateReadOnlyAnalyticsSql("SELECT table_to_xml('network.members', true, false, '') AS x FROM analytics.funnel_daily LIMIT 1").ok).toBe(false);
+    expect(validateReadOnlyAnalyticsSql("SELECT schema_to_xml('network', true, true, '') FROM analytics.funnel_daily").ok).toBe(false);
+    expect(validateReadOnlyAnalyticsSql("SELECT E'\\'' || (SELECT name FROM network.members LIMIT 1) || E'\\'' FROM analytics.funnel_daily").ok).toBe(false);
+    expect(validateReadOnlyAnalyticsSql("SELECT U&'\\0027' FROM analytics.funnel_daily").ok).toBe(false);
+    expect(validateReadOnlyAnalyticsSql("SELECT pg_backend_pid() FROM analytics.funnel_daily").ok).toBe(false);
+    expect(validateReadOnlyAnalyticsSql("SELECT lo_get(1) FROM analytics.funnel_daily").ok).toBe(false);
+    expect(validateReadOnlyAnalyticsSql("SELECT 'unclosed FROM analytics.funnel_daily").ok).toBe(false);
     expect(validateReadOnlyAnalyticsSql("SELECT * FROM (SELECT * FROM analytics.funnel_daily) a, pg_tables LIMIT 1").ok).toBe(false);
     expect(validateReadOnlyAnalyticsSql("WITH only AS (SELECT * FROM analytics.funnel_daily) SELECT * FROM ONLY pg_tables LIMIT 1").ok).toBe(false);
     expect(validateReadOnlyAnalyticsSql("SELECT * FROM LATERAL (SELECT * FROM analytics.funnel_daily) t").ok).toBe(false);

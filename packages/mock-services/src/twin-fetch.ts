@@ -44,6 +44,8 @@ export interface CreateTwinFetchOptions {
   readonly strict?: boolean;
   /** Optional mock session header (`x-mock-session`) injected onto rewritten requests. */
   readonly sessionId?: string;
+  /** Optional Vibestack namespace header (`x-vibestack-namespace`) injected onto rewritten requests. */
+  readonly namespace?: string;
   /** Additional custom rewrite rules checked before built-in rules. */
   readonly extraRules?: readonly TwinFetchRewriteRule[];
 }
@@ -121,6 +123,16 @@ export const BUILTIN_TWIN_REWRITE_RULES: readonly TwinFetchRewriteRule[] = [
     match: (u) => u.hostname.toLowerCase() === "challenges.cloudflare.com" && u.pathname.startsWith("/turnstile/"),
     rewrite: (u, base) => `${base}${suffix(u)}`,
   },
+  {
+    id: "cloudflare_r2",
+    match: (u) => u.hostname.toLowerCase().endsWith(".r2.cloudflarestorage.com"),
+    rewrite: (u, base) => `${base}/s3${suffix(u)}`,
+  },
+  {
+    id: "cloudflare_access",
+    match: (u) => u.hostname.toLowerCase().endsWith(".cloudflareaccess.com"),
+    rewrite: (u, base) => `${base}/cf-access${suffix(u)}`,
+  },
   // ---- Venues (Google Places API New + Yelp Fusion) ----
   {
     id: "google_places",
@@ -178,6 +190,11 @@ export const BUILTIN_TWIN_REWRITE_RULES: readonly TwinFetchRewriteRule[] = [
     id: "agentmail",
     match: (u) => u.hostname.toLowerCase() === "api.agentmail.to",
     rewrite: (u, base) => `${base}/email/agentmail${suffix(u)}`,
+  },
+  {
+    id: "gmail_web",
+    match: (u) => u.hostname.toLowerCase() === "mail.google.com",
+    rewrite: (u, base) => `${base}/gmail${suffix(u)}`,
   },
   // ---- Payments, Enrichment, Links, Media, Ops ----
   {
@@ -524,6 +541,16 @@ export function createTwinFetch(opts: CreateTwinFetchOptions = {}): typeof fetch
     const callerRedirect = init?.redirect ?? (input instanceof Request ? input.redirect : undefined);
     const manualOrError = callerRedirect === "manual" || callerRedirect === "error";
 
+    const effectiveNamespace = opts.namespace ?? opts.sessionId;
+    const stampIsolationHeaders = (headers: Headers): void => {
+      if (opts.sessionId && !headers.has("x-mock-session")) {
+        headers.set("x-mock-session", opts.sessionId);
+      }
+      if (effectiveNamespace && !headers.has("x-vibestack-namespace")) {
+        headers.set("x-vibestack-namespace", effectiveNamespace);
+      }
+    };
+
     let method = (init?.method ?? (input instanceof Request ? input.method : "GET")).toUpperCase();
     const baseHeaders = new Headers(input instanceof Request ? input.headers : undefined);
     if (init?.headers) {
@@ -544,16 +571,12 @@ export function createTwinFetch(opts: CreateTwinFetchOptions = {}): typeof fetch
 
       if (isLoopbackUrl(currentUrl)) {
         targetUrl = currentUrl;
-        if (opts.sessionId && !headers.has("x-mock-session")) {
-          headers.set("x-mock-session", opts.sessionId);
-        }
+        stampIsolationHeaders(headers);
       } else if (mockBase) {
         const hit = rewriteUrlToTwin(currentUrl, mockBase, extraRules);
         if (hit) {
           targetUrl = hit.rewrittenUrl;
-          if (opts.sessionId && !headers.has("x-mock-session")) {
-            headers.set("x-mock-session", opts.sessionId);
-          }
+          stampIsolationHeaders(headers);
           headers.set("x-twin-original-url", currentUrl);
         } else if (strict) {
           throw new TwinExternalLeakError(currentUrl, hostOf(currentUrl));

@@ -1,3 +1,4 @@
+// spec/marketingDevice.md, "Story: Protect attached phones from battery, thermal, and warm-up abuse"
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { SimClock } from "../../../packages/core/src/clock.ts";
 import {
@@ -1508,5 +1509,68 @@ describe("Digital Twins Wire-Contract & Dafny Policy Integration", () => {
         (a) => a.action === "tremendous_webhook" && a.targetId === orderData.order.id && a.actor === "webhook:tremendous",
       ),
     ).toBe(true);
+  });
+
+  test("TikTok HTTP 200 non-zero API error code returns HTTP 502 on /api/ads/launch and /api/ads/conversions", async () => {
+    const camp = await store.createCampaign({
+      slug: "wire-tiktok-502",
+      name: "TikTok 502 Regression",
+      appId: "ntwrk",
+      city: "nyc",
+      monthlyBudgetCents: 100_000,
+      dailyCapCents: 50_000,
+      maxTaskCents: 10_000,
+      billingArmed: true,
+      status: "active",
+    });
+    const scriptRes = await fetch(`${mockServer.url}/_mock/script`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        id: "tiktok_200_nonzero_code",
+        service: "tiktok_ads",
+        pathPrefix: "/ads/tiktok",
+        status: 200,
+        body: { code: 40002, message: "Invalid advertiser_id" },
+      }),
+    });
+    expect(scriptRes.status).toBe(201);
+    try {
+      const launchRes = await fetch(`${server.url}/api/ads/launch`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${server.token}`, "content-type": "application/json" },
+        body: JSON.stringify({
+          campaignId: camp.id,
+          platform: "tiktok_ads",
+          accountId: "act_tiktok_err",
+          campaignName: "NYC TikTok Error Normalization",
+          city: "nyc",
+          objective: "CONVERSIONS",
+          dailyBudgetCents: 2_500,
+          destinationUrl: "https://ntwrk.party/nyc",
+          adCopy: "Real 18+ NYC introductions.",
+          idempotencyKey: "http-ads-launch-tiktok-err",
+        }),
+      });
+      expect(launchRes.status).toBe(502);
+      expect(await launchRes.json()).toMatchObject({ receipt: { ok: false, platform: "tiktok_ads" } });
+
+      const convRes = await fetch(`${server.url}/api/ads/conversions`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${server.token}`, "content-type": "application/json" },
+        body: JSON.stringify({
+          platform: "tiktok_ads",
+          accountId: "act_tiktok_err",
+          eventName: "verified_adult_signup",
+          valueCents: 858,
+          eventId: "http-ads-conv-tiktok-err",
+          contactHash: "sha256_wire_http_tiktok_err",
+        }),
+      });
+      expect(convRes.status).toBe(502);
+      expect(await convRes.json()).toMatchObject({ ok: false, receipt: { ok: false, platform: "tiktok_ads" } });
+    } finally {
+      await fetch(`${mockServer.url}/_mock/script`, { method: "DELETE" });
+    }
   });
 });

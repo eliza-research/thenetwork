@@ -190,12 +190,13 @@ export function parseEvent(x) {
 //@ skip
 export function parseState(x) {
     try {
-        const parsed = ((v0) => { if (typeof v0 !== "object" || v0 === null || Array.isArray(v0))
-            return undefined; const o0 = v0; if (Object.keys(o0).length !== 3)
+        const parse_WebhookTurn = (v) => { if (typeof v !== "object" || v === null || Array.isArray(v))
+            return undefined; const o0 = v; if (Object.keys(o0).length !== 3)
             return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "WebhookQueued" || f0_r0 === "RunningWebhook" || f0_r0 === "CompleteWebhook" || f0_r0 === "CancelEarlier" || f0_r0 === "WebhookDone" || f0_r0 === "RetryWebhook" || f0_r0 === "DropWebhook") ? f0_r0 : undefined; if (f0_v0 === undefined)
             return undefined; const f0_r1 = Object.hasOwn(o0, "attempts") ? o0["attempts"] : undefined; const f0_v1 = typeof f0_r1 === "number" && Number.isSafeInteger(f0_r1) ? f0_r1 + 0 : undefined; if (f0_v1 === undefined)
             return undefined; const f0_r2 = Object.hasOwn(o0, "stopCommand") ? o0["stopCommand"] : undefined; const f0_v2 = typeof f0_r2 === "boolean" ? f0_r2 : undefined; if (f0_v2 === undefined)
-            return undefined; return { phase: f0_v0, attempts: f0_v1, stopCommand: f0_v2 }; })(x);
+            return undefined; return { phase: f0_v0, attempts: f0_v1, stopCommand: f0_v2 }; };
+        const parsed = parse_WebhookTurn(x);
         return parsed !== undefined && inv(parsed) ? parsed : undefined;
     }
     catch {

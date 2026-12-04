@@ -1,3 +1,4 @@
+// spec/consoleWorkspace.md, "Story: Decide a held text with a reason"
 // The console's "Held texts" panel (docs/admin-console.md 3.7.2): the leak guard's parked texts and held
 // relay items, read from the Network service's staff API and released or rejected through it. A local
 // fake of the service; the console in real mode on a running server. Per app, audited, safety or admin
