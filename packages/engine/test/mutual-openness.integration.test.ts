@@ -103,6 +103,8 @@ describe("Date onboarding never infers who a member seeks", () => {
     expect(orientTag("I'm openly lesbian")).toBe("slop:orientation:lesbian");
     expect(orientTag("I'm openly pansexual")).toBe("slop:orientation:pansexual");
     expect(orientTag("I'm an asexual person")).toBe("slop:orientation:asexual");
+    expect(orientTag("I'm openly a gay person")).toBe("slop:orientation:gay");
+    expect(orientTag("I'm an openly gay person")).toBe("slop:orientation:gay");
     expect(orientTag("I'm gay-friendly")).toBeUndefined();
     expect(orientTag("my friend is gay")).toBeUndefined();
     expect(orientTag("I'm not gay")).toBeUndefined();
