@@ -94,6 +94,22 @@ test("reads an explicit HH:MM next to a daypart instead of the daypart default",
   ).toEqual({ kind: "request", originalAt: ORIGINAL_AT, proposedAt: Date.UTC(2026, 9, 6, 10, 30) });
 
   expect(
+    parseNaturalReschedule("Move it to tomorrow morning 12:30", {
+      nowMs: NOW_MS,
+      tz: TZ,
+      originalAt: ORIGINAL_AT,
+    }),
+  ).toEqual({ kind: "request", originalAt: ORIGINAL_AT, proposedAt: Date.UTC(2026, 9, 6, 4, 30) });
+
+  expect(
+    parseNaturalReschedule("Move it to tomorrow afternoon 12:30", {
+      nowMs: NOW_MS,
+      tz: TZ,
+      originalAt: ORIGINAL_AT,
+    }),
+  ).toEqual({ kind: "request", originalAt: ORIGINAL_AT, proposedAt: Date.UTC(2026, 9, 6, 16, 30) });
+
+  expect(
     parseNaturalReschedule("Move it to tomorrow afternoon 2:30", {
       nowMs: NOW_MS,
       tz: TZ,

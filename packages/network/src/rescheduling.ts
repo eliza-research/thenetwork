@@ -295,7 +295,7 @@ function parseClockHourMinute(text: string, preferEvening = true): { hour: numbe
     const raw = Number(explicit[1]!);
     const minute = Number(explicit[2]!);
     if (raw >= 13 || raw === 0 || explicit[1]!.startsWith("0")) return { hour: raw, minute };
-    if (raw === 12) return { hour: 12, minute };
+    if (raw === 12) return { hour: daypart[1] >= 12 ? 12 : 0, minute };
     return { hour: daypart[1] >= 12 ? raw + 12 : raw, minute };
   }
   for (const [rx, hour] of DAYPART_HOUR) {
