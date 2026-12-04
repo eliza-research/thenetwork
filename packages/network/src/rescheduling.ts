@@ -302,8 +302,8 @@ function parseClockTime(text: string, preferEvening = true): { hour: number; min
 // or by "doesn't work" is a duration or a rejected time. Skip those and take
 // the first HH:MM that can be the target ("tomorrow evening not 6:30 but
 // 7:30" reads 7:30).
-const EXCLUDED_CLOCK_BEFORE_RX = /(?:\bnot\b|\binstead\s+of\b|\b(?:till|until|til)\b|\banything\s+but\b|\bcan['\u2019]?t\s+do\b|\bcannot\s+do\b|\bcan\s+not\s+do\b|\bfor\b)[\s,]*$/i;
-const EXCLUDED_CLOCK_AFTER_RX = /^\s*(?:hours?|hrs?|hr)\b|^\s*(?:doesn['\u2019]?t|does\s+not|won['\u2019]?t|do\s+not|don['\u2019]?t)\s+work\b/i;
+const EXCLUDED_CLOCK_BEFORE_RX = /(?:\bnot\b|\binstead\s+of\b|\b(?:till|until|til)\b|\banything\s+but\b|\bany\s+time\s+but\b|\bexcept\b|\bother\s+than\b|\bcan['\u2019]?t\s+do\b|\bcannot\s+do\b|\bcan\s+not\s+do\b|\bcan['\u2019]?t\s+make\b|\bcannot\s+make\b|\bcan\s+not\s+make\b|\bfor\b)[\s,]*$/i;
+const EXCLUDED_CLOCK_AFTER_RX = /^\s*(?:hours?|hrs?|hr)\b|^\s*(?:doesn['\u2019]?t|does\s+not|won['\u2019]?t|do\s+not|don['\u2019]?t)\s+work\b|^\s*is\s+bad\b/i;
 function nextTargetClock(text: string): RegExpExecArray | undefined {
   const rx = /\b(\d{1,2}):([0-5]\d)\b/g;
   let m: RegExpExecArray | null;
