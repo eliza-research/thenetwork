@@ -211,14 +211,15 @@ export function parseEvent(x) {
 //@ skip
 export function parseState(x) {
     try {
-        const parsed = ((v0) => { if (typeof v0 !== "object" || v0 === null || Array.isArray(v0))
-            return undefined; const o0 = v0; if (Object.keys(o0).length !== 5)
+        const parse_Issuance = (v) => { if (typeof v !== "object" || v === null || Array.isArray(v))
+            return undefined; const o0 = v; if (Object.keys(o0).length !== 5)
             return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "StartApproval" || f0_r0 === "AwaitingAuthority" || f0_r0 === "RetryAuthority" || f0_r0 === "DeniedAuthority" || f0_r0 === "ExpiredApproval" || f0_r0 === "AwaitingApproval" || f0_r0 === "AwaitingCommit" || f0_r0 === "RetryIssuance" || f0_r0 === "GrantIssued") ? f0_r0 : undefined; if (f0_v0 === undefined)
             return undefined; const f0_r1 = Object.hasOwn(o0, "authorityAccepted") ? o0["authorityAccepted"] : undefined; const f0_v1 = typeof f0_r1 === "boolean" ? f0_r1 : undefined; if (f0_v1 === undefined)
             return undefined; const f0_r2 = Object.hasOwn(o0, "sameOwner") ? o0["sameOwner"] : undefined; const f0_v2 = typeof f0_r2 === "boolean" ? f0_r2 : undefined; if (f0_v2 === undefined)
             return undefined; const f0_r3 = Object.hasOwn(o0, "requestLive") ? o0["requestLive"] : undefined; const f0_v3 = typeof f0_r3 === "boolean" ? f0_r3 : undefined; if (f0_v3 === undefined)
             return undefined; const f0_r4 = Object.hasOwn(o0, "grantLive") ? o0["grantLive"] : undefined; const f0_v4 = typeof f0_r4 === "boolean" ? f0_r4 : undefined; if (f0_v4 === undefined)
-            return undefined; return { phase: f0_v0, authorityAccepted: f0_v1, sameOwner: f0_v2, requestLive: f0_v3, grantLive: f0_v4 }; })(x);
+            return undefined; return { phase: f0_v0, authorityAccepted: f0_v1, sameOwner: f0_v2, requestLive: f0_v3, grantLive: f0_v4 }; };
+        const parsed = parse_Issuance(x);
         return parsed !== undefined && inv(parsed) ? parsed : undefined;
     }
     catch {

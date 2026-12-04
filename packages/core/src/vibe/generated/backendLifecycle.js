@@ -257,8 +257,8 @@ export function parseEvent(x) {
 //@ skip
 export function parseState(x) {
     try {
-        const parsed = ((v0) => { if (typeof v0 !== "object" || v0 === null || Array.isArray(v0))
-            return undefined; const o0 = v0; if (Object.keys(o0).length !== 4)
+        const parse_BackendLifecycle = (v) => { if (typeof v !== "object" || v === null || Array.isArray(v))
+            return undefined; const o0 = v; if (Object.keys(o0).length !== 4)
             return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "Serving" || f0_r0 === "StoppingListeners" || f0_r0 === "WaitingForWork" || f0_r0 === "ClosingClean" || f0_r0 === "ClosingTimedOut" || f0_r0 === "ClosedClean" || f0_r0 === "ClosedTimedOut") ? f0_r0 : undefined; if (f0_v0 === undefined)
             return undefined; const f0_r1 = Object.hasOwn(o0, "ticking") ? o0["ticking"] : undefined; const f0_v1 = ((v1) => { if (!Array.isArray(v1))
             return undefined; const out1 = new Array(v1.length); const seen1 = new Set(); for (let i1 = 0; i1 < v1.length; i1++) {
@@ -275,7 +275,8 @@ export function parseState(x) {
         } return out1; })(f0_r1); if (f0_v1 === undefined)
             return undefined; const f0_r2 = Object.hasOwn(o0, "timerStarted") ? o0["timerStarted"] : undefined; const f0_v2 = typeof f0_r2 === "boolean" ? f0_r2 : undefined; if (f0_v2 === undefined)
             return undefined; const f0_r3 = Object.hasOwn(o0, "ticksFrom") ? o0["ticksFrom"] : undefined; const f0_v3 = typeof f0_r3 === "number" && Number.isSafeInteger(f0_r3) ? f0_r3 + 0 : undefined; if (f0_v3 === undefined)
-            return undefined; return { phase: f0_v0, ticking: f0_v1, timerStarted: f0_v2, ticksFrom: f0_v3 }; })(x);
+            return undefined; return { phase: f0_v0, ticking: f0_v1, timerStarted: f0_v2, ticksFrom: f0_v3 }; };
+        const parsed = parse_BackendLifecycle(x);
         return parsed !== undefined && inv(parsed) ? parsed : undefined;
     }
     catch {

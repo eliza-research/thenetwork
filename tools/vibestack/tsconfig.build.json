@@ -36,7 +36,11 @@
     "vibestack/stories/meta.ts",
     "vibestack/stories/storybook.ts",
     "vibestack/design/eslint.ts",
-    "vibestack/eslint.ts"
+    "vibestack/eslint.ts",
+    "vibestack/emulate/index.ts",
+    "vibestack/emulate/cli.ts",
+    "vibestack/qa/index.ts",
+    "vibestack/qa/cli.ts"
   ],
   "vibe": {
     "sidecarDir": ".vibe/build"
