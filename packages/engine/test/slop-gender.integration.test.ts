@@ -29,6 +29,8 @@ test("does not read gender from non-statement frames", () => {
     "she said my gender is female",
     "suppose my gender is male",
     "my gender is female, just kidding",
+    "my gender is female. Just kidding",
+    "I'm openly a woman! Just kidding",
     "what if I'm openly a man?",
     "my gender is female?",
     "I won't say my gender is female",
