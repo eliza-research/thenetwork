@@ -464,7 +464,11 @@ export class VenueManager {
     }
     const spec = getCity(city);
     const hood = findNeighborhood(city, neighborhood) ?? spec?.neighborhoods[0];
-    const id = `org-${city}-${slugify(cleanName)}`;
+    const baseId = `org-${city}-${slugify(cleanName)}`;
+    let id = baseId;
+    for (let suffix = 2; this.catalog.has(id); suffix++) {
+      id = `${baseId}-${suffix}`;
+    }
     const record: VenueRecord = {
       id,
       name: cleanName,
