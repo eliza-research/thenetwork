@@ -219,7 +219,7 @@ export function meetingSpot(
   rosterHasMinor = false,
   city: City = "nyc",
   opts?: MeetingSpotOptions,
-): { venue: Venue; minutes: Record<string, number>; worst: number } {
+): { venue: Venue; minutes: Record<string, number>; worst: number } | undefined {
   const want = new Set([...(category ? TAG_HINTS[category] ?? [] : []), ...tags.flatMap(t => TAG_HINTS[t] ?? [t])]);
   if (city !== "nyc" || opts?.venues) {
     const rawPool = (opts?.venues ? opts.venues.filter(v => v.city === city) : seedVenuesForCity(city)).filter(v => {
@@ -247,6 +247,7 @@ export function meetingSpot(
       }
     }
     if (best) return { venue: best.venue, minutes: best.minutes, worst: best.worst };
+        if (city !== "nyc") return undefined;
   }
   const known = areasIn.filter((a): a is string => !!a && NEIGHBORHOOD.has(a));
   const areas = known.length ? known : ["Midtown"];
