@@ -2058,15 +2058,16 @@ export class ConsentNetwork implements NetworkUnderTest {
     const crewPromptNewer = crewPromptCurrent && (!openOfferCurrent || (crewAcceptedAt ?? -1) >= openOfferAcceptedAt!);
     const openOfferRef = openOfferCurrent && !bookedCheckInNewer && !crewPromptNewer ? rescheduleMemberRef(openDraft, m.id) : undefined;
     const singleOriginalAt = upcomingBookings.length === 1 ? upcomingBookings[0]!.meetingAt : undefined;
+    const strictCommand = strictReschedule ? parseRescheduleCommand(body, tz) : undefined;
+    const directRescheduleText = !body.includes("?") && !/\b(?:if|unless)\b/i.test(body) && !/\bin case\b/i.test(body);
+    const naturalCommand = aw?.kind === "probe" || aw?.kind === "feedback" || aw?.kind === "interview" || (strictReschedule && !directRescheduleText)
+      ? undefined
+      : (parseNamedRescheduleRequest(body, { now, receivedAt: msg.signedReceivedAt ?? now, tz, bookings: upcomingBookings })
+        ?? parseNaturalReschedule(body, { nowMs: now, tz, originalAt: singleOriginalAt, openRef: openOfferRef }));
     const reschedule = this.memberReply && !msg.reaction
-      ? (strictReschedule
-        ? parseRescheduleCommand(body, tz)
-        : (aw?.kind === "probe" || aw?.kind === "feedback" || aw?.kind === "interview"
-          ? undefined
-          : (parseNamedRescheduleRequest(body, { now, receivedAt: msg.signedReceivedAt ?? now, tz, bookings: upcomingBookings })
-            ?? parseNaturalReschedule(body, { nowMs: now, tz, originalAt: singleOriginalAt, openRef: openOfferRef }))))
+      ? (strictCommand && strictCommand.kind !== "format" ? strictCommand : naturalCommand ?? strictCommand)
       : undefined;
-    if (reschedule) return this.handleMeetingReschedule(m, reschedule, msg.id, msg.signedReceivedAt ?? msg.ts, now, !strictReschedule);
+    if (reschedule) return this.handleMeetingReschedule(m, reschedule, msg.id, msg.signedReceivedAt ?? msg.ts, now, !(strictCommand && strictCommand.kind !== "format"));
     const directBookingReply = this.memberReply && !msg.reaction;
     const bookingText = directBookingReply ? body : "";
     const namedCancellation = explicitBookingCancellation(bookingText);
