@@ -202,6 +202,25 @@ test("a timing phrase that names why the meeting was bad still reads negative", 
   }
 });
 
+test("a timing phrase that names why the meeting was bad still reads negative for any reason develop knows", () => {
+  for (const reply of [
+    "not a good time for me because we didn't click",
+    "not a good time for me because we had nothing in common",
+    "it was not a good time for me since there was no chemistry",
+    "not a good time for me because she was not that nice",
+    "never a good time for me when she isn't fun at all",
+    "a good time for me to learn we had nothing in common",
+    "it was a good time for me to realize she's not my type",
+  ]) {
+    expect(feedbackOf(reply).sentiment, reply).toBe("negative");
+    expect(feedbackOf(reply).again, reply).toBe(false);
+  }
+  // A negated reason is not a reason: develop reads it neutral.
+  expect(
+    feedbackOf("not a good time for me because she was not rude, just shy").sentiment,
+  ).toBe("neutral");
+});
+
 test("negated bare negatives do not read as negative feedback", () => {
   for (const reply of [
     "It wasn't awkward at all. I would meet again.",

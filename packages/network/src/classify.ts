@@ -1224,11 +1224,14 @@ const TIMING_NOW_RX = /\bnow(?:'s| is)?\s+(?:not\s+)?(?:a\s+)?(?:good|fun)\s+tim
 const TIMING_BY_NONE_RX = /\b(?:good|fun)\s+time\s+was\s+had\s+by\s+(?:none|no\s+one|nobody)\b/g;
 function stripTimingUses(t: string): string {
   // A tail that names why the meeting was bad ("because she was rude",
-  // "awkward small talk") is a reason, not scheduling: keep the phrase so
-  // the sentiment still reads negative on develop's terms.
+  // "because we didn't click") is a reason, not scheduling: keep the phrase
+  // so the sentiment still reads negative on develop's terms. The test is
+  // develop's own negative reader, so any reason it knows keeps the span —
+  // and a negated reason ("not rude") correctly reads as not negative, so
+  // that span is still stripped.
   const keepReason = (m: string) => {
     const tail = m.replace(/^.*?\b(?:good|fun)\s+time\s+(?:to|for)\b/i, "");
-    return tail.match(BARE_NEGATIVE_FEEDBACK) ? m : " ";
+    return negativeFeedback(tail) ? m : " ";
   };
   let out = t
     .replace(TIMING_NEG_RX, keepReason)
