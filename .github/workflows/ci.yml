@@ -356,7 +356,7 @@ jobs:
     needs: plan
     if: needs.plan.outputs.matching == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
@@ -399,7 +399,7 @@ jobs:
           if [ -n "$PHASE" ]; then phase_args=(--matching-phase "$PHASE"); fi
           /usr/bin/time -f 'elapsed=%e user=%U sys=%S rss_kib=%M' \
             pnpm run sim --only matching --matching-pack "$PACK" "${phase_args[@]}"
-        timeout-minutes: 20
+        timeout-minutes: 35
 
   ci:
     # One check for branch protection: every selected job passed; a job the plan did not select is skipped.

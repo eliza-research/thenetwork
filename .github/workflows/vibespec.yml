@@ -189,22 +189,21 @@ jobs:
           key: ${{ steps.formal-keys.outputs.complete }}${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
             ${{ steps.formal-keys.outputs.previous }}
+            ${{ steps.formal-keys.outputs.checkpoint }}
             ${{ steps.formal-keys.outputs.complete_v5 }}
             ${{ steps.formal-keys.outputs.complete_v4 }}
             ${{ steps.formal-keys.outputs.complete_v3 }}
             ${{ steps.formal-keys.outputs.complete_v2 }}
-      - &formal-checkpoint
-        name: Restore checkpoint or legacy formal actions
-        id: formal-checkpoint
+      - &formal-legacy
+        name: Restore legacy formal actions
+        id: formal-legacy
         if: (github.job != 'formal-shard' || steps.shards.outputs.enabled == 'true') && steps.formal-keys.outputs.restore == 'true' && !steps.formal-retry.outputs.cache-matched-key && !steps.formal-complete.outputs.cache-matched-key && !steps.formal-previous.outputs.cache-matched-key
         continue-on-error: ${{ github.job == 'formal-shard' }}
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: .spec-cache/formal
-          key: ${{ steps.formal-keys.outputs.checkpoint }}${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: |
-            ${{ steps.formal-keys.outputs.checkpoint }}
-            ${{ steps.formal-keys.outputs.legacy }}
+          key: ${{ steps.formal-keys.outputs.legacy }}${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: ${{ steps.formal-keys.outputs.legacy }}
       - name: Precompute formal shard ${{ matrix.shard }} of 4
         id: shard-bundle
         if: steps.shards.outputs.enabled == 'true'
@@ -212,7 +211,7 @@ jobs:
         timeout-minutes: 16
         env:
           SHARD: ${{ matrix.shard }}
-          SEEDED: ${{ steps.formal-previous.outputs.cache-matched-key || steps.formal-checkpoint.outputs.cache-matched-key }}
+          SEEDED: ${{ steps.formal-previous.outputs.cache-matched-key || steps.formal-legacy.outputs.cache-matched-key }}
         shell: bash
         run: |
           mkdir -p .spec-cache/formal
@@ -305,9 +304,9 @@ jobs:
       - *formal-complete
       - *select-formal-shards
       - *formal-previous
-      - *formal-checkpoint
+      - *formal-legacy
       - name: Restore generation actions when no full-check archive exists
-        if: steps.formal-keys.outputs.restore == 'true' && !steps.formal-retry.outputs.cache-matched-key && !steps.formal-complete.outputs.cache-matched-key && !steps.formal-previous.outputs.cache-matched-key && !steps.formal-checkpoint.outputs.cache-matched-key
+        if: steps.formal-keys.outputs.restore == 'true' && !steps.formal-retry.outputs.cache-matched-key && !steps.formal-complete.outputs.cache-matched-key && !steps.formal-previous.outputs.cache-matched-key && !steps.formal-legacy.outputs.cache-matched-key
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: .spec-cache/formal

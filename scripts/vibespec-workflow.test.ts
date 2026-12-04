@@ -102,7 +102,7 @@ test("a formal cache bypasses PR precompute only for the same completed simulati
   expect(precompute(`${complete}1-1`, "true")).toBe("enabled=true\n");
 });
 
-test.each(["full-check", "generation"])("%s reuses the previous PR checkpoint ahead of the old develop archive", job => {
+test.each(["full-check", "formal-shard"])("%s reuses the previous PR checkpoint ahead of the old develop archive", job => {
   const outputs = runStep("formal-keys", {
     RESTORE: "true", TOOLS: "Linux-X64-toolchain", PROFILE: "normal", FORMAL_INPUTS: "current",
   });
@@ -178,7 +178,7 @@ ${script}
   }
 });
 
-test("generation publishes complete receipts after a precompute timeout and rejects other failures", () => {
+test("formal-shard publishes complete receipts after a precompute timeout and rejects other failures", () => {
   const bash = findExecutable("bash");
   if (!bash) throw new Error("This test needs Bash on PATH");
   const identity = spawnProcessSync(["git", "rev-parse", "--absolute-git-dir", "HEAD"]);
@@ -197,7 +197,7 @@ test("generation publishes complete receipts after a precompute timeout and reje
       import { writeFileSync } from "node:fs";
       import { gzipSync } from "node:zlib";
       if (process.argv.includes("--list")) {
-        console.log(JSON.stringify({ index: 2, count: 2, modules: ["finished", "unfinished"] }));
+        console.log(JSON.stringify({ index: 2, count: 4, modules: ["finished", "unfinished"] }));
       } else {
         writeFileSync(".spec-cache/formal/${receipt}", gzipSync(JSON.stringify({ completed: true })));
         writeFileSync(".spec-cache/formal/${receipt}.tmp", "incomplete receipt");
@@ -206,9 +206,9 @@ test("generation publishes complete receipts after a precompute timeout and reje
     `);
     const env = {
       ...process.env, GIT_DIR: gitDir, GITHUB_SHA: source,
-      GITHUB_RUN_ID: "1", GITHUB_RUN_ATTEMPT: "1", RUNNER_TEMP: dir, SEEDED: "",
+      GITHUB_RUN_ID: "1", GITHUB_RUN_ATTEMPT: "1", RUNNER_TEMP: dir, SEEDED: "", SHARD: "2",
     };
-    const script = stepScript("generation", "peer-bundle");
+    const script = stepScript("formal-shard", "shard-bundle");
     const precompute = (exitCode: string) => spawnProcessSync([
       bash, "--noprofile", "--norc", "-e", "-o", "pipefail", "-c",
       `timeout() { shift 2; "$@"; }\n${script}`,
@@ -217,10 +217,10 @@ test("generation publishes complete receipts after a precompute timeout and reje
     mkdirSync(cache, { recursive: true });
     const timeout = precompute("124");
     expect(timeout.exitCode, timeout.stderr.toString()).toBe(0);
-    expect(timeout.stdout.toString()).toContain("Publishing completed formal receipts");
+    expect(timeout.stdout.toString()).toContain("Publishing completed receipts");
     const completed = readFileSync(join(cache, receipt));
     rmSync(cache, { recursive: true });
-    const restore = spawnProcessSync(["python3", "scripts/formal-shard-artifacts.py", "restore", artifact], { cwd: dir, env });
+    const restore = spawnProcessSync(["python3", "scripts/formal-shard-artifacts.py", "--shard", "2", "4", "restore", artifact], { cwd: dir, env });
     expect(restore.exitCode, restore.stderr.toString()).toBe(0);
     expect(readdirSync(cache)).toEqual([receipt]);
     expect(readFileSync(join(cache, receipt))).toEqual(completed);
