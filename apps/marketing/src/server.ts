@@ -32,6 +32,7 @@ import {
 } from "./adapters/apollo.ts";
 import {
   createPaidAdapterRegistry,
+  releaseSpendReservation,
   spendAuthFromCampaign,
   type PaidAdapterRegistry,
 } from "./adapters/paid.ts";
@@ -330,6 +331,7 @@ export interface MarketingServerOptions {
   discoveryFetch?: typeof fetch;
   cliRunner?: CliProcessRunner;
   openGmailDraft?: typeof openGmailDraft;
+  gmailAdapter?: GmailLocalAdapter;
   gmailSetup?: {
     status: (probeBrowser: boolean) => Promise<GmailLocalStatus>;
     openChromeSettings: () => Promise<void>;
@@ -488,6 +490,24 @@ function verifySvixOrHmacWebhook(
 ): boolean {
   const cleanSecret = secret?.trim();
   if (!cleanSecret) return !failClosedWithoutSecret;
+  if (cleanSecret.includes("BEGIN PUBLIC KEY")) {
+    const sgTs = headers.get("x-twilio-email-event-webhook-timestamp")?.trim() ?? "";
+    const sgSig = headers.get("x-twilio-email-event-webhook-signature")?.trim() ?? "";
+    if (!sgTs || !sgSig) return false;
+    const tsSec = Number.parseInt(sgTs, 10);
+    if (!Number.isFinite(tsSec) || String(tsSec) !== sgTs) return false;
+    if (failClosedWithoutSecret && Math.abs(Math.floor(nowMs / 1000) - tsSec) > 300) {
+      return false;
+    }
+    try {
+      const verifier = createVerify("sha256");
+      verifier.update(`${sgTs}${rawBody}`, "utf8");
+      verifier.end();
+      return verifier.verify(cleanSecret, sgSig, "base64");
+    } catch {
+      return false;
+    }
+  }
   const svixId = headers.get("svix-id")?.trim() ?? "";
   const svixTs = headers.get("svix-timestamp")?.trim() ?? "";
   const svixSig = headers.get("svix-signature")?.trim() ?? "";
@@ -530,16 +550,6 @@ function verifySvixOrHmacWebhook(
       return false;
     }
     const signedPayload = `${sgTs}${rawBody}`;
-    if (cleanSecret.includes("BEGIN PUBLIC KEY")) {
-      try {
-        const verifier = createVerify("sha256");
-        verifier.update(signedPayload, "utf8");
-        verifier.end();
-        return verifier.verify(cleanSecret, sgSig, "base64");
-      } catch {
-        return false;
-      }
-    }
     const expectedB64 = createHmac("sha256", cleanSecret).update(signedPayload, "utf8").digest("base64");
     const expectedHex = createHmac("sha256", cleanSecret).update(signedPayload, "utf8").digest("hex");
     const candBuf = Buffer.from(sgSig, "utf8");
@@ -773,16 +783,18 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
       env,
     });
   const deviceBridge = opts.deviceBridge ?? new DeviceBridge({ clock, env });
-  const gmailAdapter = new GmailLocalAdapter({
-    env,
-    clock,
-    store: opts.store,
-    runtimeState: opts.store,
-    compliance,
-    bridge,
-    attachmentRoot: env.MARKETING_GMAIL_ATTACHMENTS_ROOT,
-    requireAttachmentRoot: true,
-  });
+  const gmailAdapter =
+    opts.gmailAdapter ??
+    new GmailLocalAdapter({
+      env,
+      clock,
+      store: opts.store,
+      runtimeState: opts.store,
+      compliance,
+      bridge,
+      attachmentRoot: env.MARKETING_GMAIL_ATTACHMENTS_ROOT,
+      requireAttachmentRoot: true,
+    });
   await gmailAdapter.hydrateFromStore().catch(() => undefined);
   const gmailSetup = opts.gmailSetup ?? {
     status: (probeBrowser: boolean) => gmailAdapter.getStatus({ probeBrowser }),
@@ -2440,6 +2452,25 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
             });
           }
           const body = parseGmailDraftOrSend(await readJsonBody(request));
+          let resolvedCampaign = null;
+          if (body.campaignId) {
+            resolvedCampaign = await opts.store.getCampaign(body.campaignId);
+            if (!resolvedCampaign) {
+              throw new HttpValidationError(404, "NOT_FOUND", `Campaign not found: ${body.campaignId}`);
+            }
+          } else {
+            resolvedCampaign =
+              (await opts.store.listCampaigns({ status: "active", limit: 1 }))[0] ??
+              (await opts.store.listCampaigns({ limit: 1 }))[0] ??
+              null;
+          }
+          if (resolvedCampaign?.riskDial === "lockdown") {
+            throw new PolicyViolationError(
+              "CAMPAIGN_LOCKDOWN",
+              "inv_lockdown_halts_outbound",
+              `Campaign '${resolvedCampaign.id}' is in emergency lockdown; Gmail outbound is halted.`,
+            );
+          }
           const mode = path === "/api/gmail/send" ? (body.mode ?? "send") : "draft";
           const result = await gmailAdapter.dispatch({
             to: body.to,
@@ -2448,7 +2479,7 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
             account: body.account,
             accountIndex: body.accountIndex,
             mode,
-            campaignId: body.campaignId,
+            campaignId: resolvedCampaign?.id ?? body.campaignId,
             humanId: body.humanId,
             city: body.city,
             isCommercial: body.isCommercial,
@@ -2466,11 +2497,6 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
             });
           }
           let outreachId: string | null = null;
-          const resolvedCampaign =
-            (body.campaignId ? await opts.store.getCampaign(body.campaignId) : null) ??
-            (await opts.store.listCampaigns({ status: "active", limit: 1 }))[0] ??
-            (await opts.store.listCampaigns({ limit: 1 }))[0] ??
-            null;
           if (resolvedCampaign) {
             const emailHmac = keyedContactHash("email", body.to, env) ?? body.to.toLowerCase();
             const resolvedHuman =
@@ -4221,7 +4247,7 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
                 {
                   action: "voice",
                   toE164: normalizedPhone,
-                  body: `Your Network venue verification code is ${issued.expectedPin ?? "on file"}. Enter all 6 digits on your keypad.`,
+                  body: `Your Network venue verification code is ${issued.deliveryPin}. Enter all 6 digits on your keypad.`,
                   optedIn: true,
                 },
                 {
@@ -4244,11 +4270,13 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
             targetId: id,
             detail: { expiresAtIso: issued.challenge.expiresAtIso },
           });
+          const safeVoiceCall =
+            voiceCall && issued.pinRedacted ? { ...voiceCall, data: null } : voiceCall;
           return jsonResponse({
             challenge: issued.challenge,
             pinRedacted: issued.pinRedacted,
             ...(!issued.pinRedacted && issued.expectedPin ? { expectedPin: issued.expectedPin } : {}),
-            ...(voiceCall ? { voiceCall } : {}),
+            ...(safeVoiceCall ? { voiceCall: safeVoiceCall } : {}),
           });
         }
         const bdShipKitMatch = /^\/api\/(?:bd|bd-deals)\/([^/]+)\/ship-kit$/.exec(path);
@@ -4626,7 +4654,9 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
             return jsonResponse({ ok: false, blocked: true, reason: "report_risk_exceeded", risk }, 400);
           }
           const emailSubject = body.subject ?? `Quick intro in ${prospect.city.toUpperCase()}`;
+          const isDraftOnly = body.mode === "draft";
           const liveAllowed =
+            !isDraftOnly &&
             !body.forceDryRun &&
             env.MARKETING_LIVE_SEND === "1" &&
             paidAdapters.isLiveBillingEnabled();
@@ -4639,6 +4669,7 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
                   text: draftText,
                 },
                 {
+                  campaignId: prospect.campaignId,
                   spend: spendAuthFromCampaign(campaign, 1, { tier: 3, useSlopCash: false, env }),
                   idempotencyKey: `vip:${prospect.id}:${body.isFollowup ? "followup" : "initial"}`,
                 },
@@ -4678,7 +4709,6 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
             leakCheckPass: true,
             desiredStatus: "queued",
           });
-          const isDraftOnly = body.mode === "draft";
           const outreachStatus: OutreachStatus =
             !receipt.ok ? "failed" : isDraftOnly ? "drafted" : "sent";
           const outreach = await opts.store.updateOutreachStatus(
@@ -5021,7 +5051,7 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
             explicitUrlRequested,
             lockdown,
             dryRun,
-            gmailLocal: gmailAdapter.isConfigured() ? gmailAdapter : undefined,
+            gmailLocal: localOperator && gmailAdapter.isConfigured() ? gmailAdapter : undefined,
             socialDispatch: supportedSocial.has(platform as SocialPlatform)
               ? async (dispatchInput) => {
                   const res = await socialAdapters.dispatch({
@@ -5528,6 +5558,17 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
           if (path.endsWith("/gmail-send")) {
             const msg = await opts.store.getOutreachMessage(id);
             if (!msg) throw new HttpValidationError(404, "NOT_FOUND", `Outreach message not found: ${id}`);
+            const campaign = await opts.store.getCampaign(msg.campaignId);
+            if (!campaign) {
+              throw new HttpValidationError(404, "NOT_FOUND", `Campaign not found: ${msg.campaignId}`);
+            }
+            if (campaign.riskDial === "lockdown") {
+              throw new PolicyViolationError(
+                "CAMPAIGN_LOCKDOWN",
+                "inv_lockdown_halts_outbound",
+                `Campaign '${campaign.id}' is in emergency lockdown; Gmail outbound is halted.`,
+              );
+            }
             const allowedSourceStatuses = new Set<OutreachStatus>([
               "queued",
               "drafted",
@@ -5877,23 +5918,90 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
             );
           }
           const adPlatform = normalizeAdPlatform(body.platform) ?? "meta_ads";
-          const spendInput = spendAuthFromCampaign(resolvedCampaign, body.dailyBudgetCents, {
+          const adIdempotencyKey = `ad-launch:${body.platform}:${body.city}:${body.name}:${clock.now()}:${randomBytes(6).toString("hex")}`;
+          const slopCashEnvEnabled = env.MARKETING_SLOP_CASH_ENABLED === "1";
+          const adReserve = await opts.store.authorizeSpend({
+            campaignId: resolvedCampaign.id,
+            adapterId: `ads:${adPlatform}`,
             tier: 4,
+            amountCents: body.dailyBudgetCents,
+            entryType: "reserve",
+            idempotencyKey: `${adIdempotencyKey}:reserve`,
             useSlopCash: false,
-            env,
+            slopCashEnvEnabled,
           });
-          const result = await adAdapters.launchCampaign({
-            platform: adPlatform,
-            accountId: body.accountId,
-            campaignName: body.name,
-            objective: body.objective ?? "OUTCOME_TRAFFIC",
-            dailyBudgetCents: body.dailyBudgetCents,
-            destinationUrl: body.destinationUrl,
-            adCopy: body.adCopy ?? `${body.name} — curated local introductions.`,
-            city: body.city,
-            idempotencyKey: `ad-launch:${body.platform}:${body.city}:${body.name}:${clock.now()}`,
-            spend: spendInput,
-          });
+          if (adReserve.replayed) {
+            throw new PolicyViolationError(
+              "IDEMPOTENCY_KEY_REPLAYED",
+              "inv_budget_never_exceeded",
+              `Idempotency key '${adIdempotencyKey}' was already reserved for an ad launch.`,
+            );
+          }
+          const spendInput = spendAuthFromCampaign(
+            {
+              ...adReserve.campaign,
+              reservedCents: Math.max(0, adReserve.campaign.reservedCents - body.dailyBudgetCents),
+              dailySpentCents: Math.max(0, adReserve.campaign.dailySpentCents - body.dailyBudgetCents),
+            },
+            body.dailyBudgetCents,
+            {
+              tier: 4,
+              useSlopCash: false,
+              env,
+            },
+          );
+          let result;
+          try {
+            result = await adAdapters.launchCampaign({
+              platform: adPlatform,
+              accountId: body.accountId,
+              campaignName: body.name,
+              objective: body.objective ?? "OUTCOME_TRAFFIC",
+              dailyBudgetCents: body.dailyBudgetCents,
+              destinationUrl: body.destinationUrl,
+              adCopy: body.adCopy ?? `${body.name} — curated local introductions.`,
+              city: body.city,
+              idempotencyKey: adIdempotencyKey,
+              spend: spendInput,
+            });
+          } catch (err) {
+            await releaseSpendReservation(opts.store, {
+              campaignId: resolvedCampaign.id,
+              adapterId: `ads:${adPlatform}`,
+              tier: 4,
+              amountCents: body.dailyBudgetCents,
+              idempotencyKey: `${adIdempotencyKey}:release`,
+              reserveEntryId: adReserve.entry.id,
+              useSlopCash: false,
+              slopCashEnvEnabled,
+            }).catch(() => undefined);
+            throw err;
+          }
+          if (result.ok && result.mode !== "dry_run") {
+            await opts.store.authorizeSpend({
+              campaignId: resolvedCampaign.id,
+              adapterId: `ads:${adPlatform}`,
+              tier: 4,
+              amountCents: body.dailyBudgetCents,
+              entryType: "commit",
+              fromReserve: true,
+              idempotencyKey: `${adIdempotencyKey}:commit`,
+              externalRef: result.externalRef,
+              useSlopCash: false,
+              slopCashEnvEnabled,
+            });
+          } else {
+            await releaseSpendReservation(opts.store, {
+              campaignId: resolvedCampaign.id,
+              adapterId: `ads:${adPlatform}`,
+              tier: 4,
+              amountCents: body.dailyBudgetCents,
+              idempotencyKey: `${adIdempotencyKey}:release`,
+              reserveEntryId: adReserve.entry.id,
+              useSlopCash: false,
+              slopCashEnvEnabled,
+            }).catch(() => undefined);
+          }
           await compliance.persistState(opts.store).catch(() => undefined);
           const status = result.ok
             ? result.mode === "dry_run"
@@ -6380,25 +6488,92 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
           if (!campaign) {
             throw new HttpValidationError(404, "NOT_FOUND", `Campaign not found: ${resolvedCampaignId}`);
           }
-          const idempotencyKey = body.idempotencyKey ?? `ads:${body.platform}:${campaign.id}:${clock.now()}`;
+          const idempotencyKey =
+            body.idempotencyKey ?? `ads:${body.platform}:${campaign.id}:${clock.now()}:${randomBytes(6).toString("hex")}`;
           const spendTier: 3 | 4 = body.tier === 4 ? 4 : 3;
-          const spend = spendAuthFromCampaign(campaign, body.dailyBudgetCents, {
+          const slopCashEnvEnabled = env.MARKETING_SLOP_CASH_ENABLED === "1";
+          const adReserve = await opts.store.authorizeSpend({
+            campaignId: campaign.id,
+            adapterId: `ads:${body.platform}`,
             tier: spendTier,
-            env,
+            amountCents: body.dailyBudgetCents,
+            entryType: "reserve",
+            idempotencyKey: `${idempotencyKey}:reserve`,
+            useSlopCash: false,
+            slopCashEnvEnabled,
           });
+          if (adReserve.replayed) {
+            throw new PolicyViolationError(
+              "IDEMPOTENCY_KEY_REPLAYED",
+              "inv_budget_never_exceeded",
+              `Idempotency key '${idempotencyKey}' was already reserved for an ad launch.`,
+            );
+          }
+          const spend = spendAuthFromCampaign(
+            {
+              ...adReserve.campaign,
+              reservedCents: Math.max(0, adReserve.campaign.reservedCents - body.dailyBudgetCents),
+              dailySpentCents: Math.max(0, adReserve.campaign.dailySpentCents - body.dailyBudgetCents),
+            },
+            body.dailyBudgetCents,
+            {
+              tier: spendTier,
+              env,
+            },
+          );
           const normalizedCity = normalizeCityCode(body.city);
-          const receipt = await adAdapters.launchCampaign({
-            platform: body.platform,
-            campaignName: body.campaignName,
-            city: normalizedCity,
-            objective: body.objective,
-            dailyBudgetCents: body.dailyBudgetCents,
-            destinationUrl: body.destinationUrl,
-            adCopy: body.adCopy,
-            accountId: body.accountId,
-            idempotencyKey,
-            spend,
-          });
+          let receipt;
+          try {
+            receipt = await adAdapters.launchCampaign({
+              platform: body.platform,
+              campaignName: body.campaignName,
+              city: normalizedCity,
+              objective: body.objective,
+              dailyBudgetCents: body.dailyBudgetCents,
+              destinationUrl: body.destinationUrl,
+              adCopy: body.adCopy,
+              accountId: body.accountId,
+              idempotencyKey,
+              spend,
+            });
+          } catch (err) {
+            await releaseSpendReservation(opts.store, {
+              campaignId: campaign.id,
+              adapterId: `ads:${body.platform}`,
+              tier: spendTier,
+              amountCents: body.dailyBudgetCents,
+              idempotencyKey: `${idempotencyKey}:release`,
+              reserveEntryId: adReserve.entry.id,
+              useSlopCash: false,
+              slopCashEnvEnabled,
+            }).catch(() => undefined);
+            throw err;
+          }
+          if (receipt.ok && receipt.mode !== "dry_run") {
+            await opts.store.authorizeSpend({
+              campaignId: campaign.id,
+              adapterId: `ads:${body.platform}`,
+              tier: spendTier,
+              amountCents: body.dailyBudgetCents,
+              entryType: "commit",
+              fromReserve: true,
+              idempotencyKey: `${idempotencyKey}:commit`,
+              externalRef: receipt.externalRef,
+              useSlopCash: false,
+              slopCashEnvEnabled,
+            });
+          } else {
+            await releaseSpendReservation(opts.store, {
+              campaignId: campaign.id,
+              adapterId: `ads:${body.platform}`,
+              tier: spendTier,
+              amountCents: body.dailyBudgetCents,
+              idempotencyKey: `${idempotencyKey}:release`,
+              reserveEntryId: adReserve.entry.id,
+              useSlopCash: false,
+              slopCashEnvEnabled,
+            }).catch(() => undefined);
+          }
           await compliance.persistState(opts.store).catch(() => undefined);
           const adStatus = receipt.ok
             ? receipt.mode === "dry_run"

@@ -175,6 +175,7 @@ export interface GmailLocalSendInput {
   readonly recipientCountry?: string;
   readonly hasRecordedConsent?: boolean;
   readonly targetStopped?: boolean;
+  readonly lockdown?: boolean;
   readonly forceDryRun?: boolean;
 }
 
@@ -2013,6 +2014,24 @@ export class GmailLocalAdapter {
         "needs_takeover",
         this.takeoverReason ?? "Gmail requires human takeover before resuming.",
       );
+    }
+
+    if (input.lockdown) {
+      return fail(
+        "blocked_policy",
+        "blocked",
+        "Campaign is in emergency lockdown; Gmail outbound is halted.",
+      );
+    }
+    if (this.store && input.campaignId) {
+      const campaign = await this.store.getCampaign(input.campaignId);
+      if (campaign?.riskDial === "lockdown") {
+        return fail(
+          "blocked_policy",
+          "blocked",
+          `Campaign '${campaign.id}' is in emergency lockdown; Gmail outbound is halted.`,
+        );
+      }
     }
 
     const validated = validateGmailMessageFields({
