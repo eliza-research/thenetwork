@@ -983,16 +983,27 @@ function readShownTo(t: string): Cand<Gender[]> | undefined {
       if (w === "and") {
         // A both-sides marker ("neither", or a trailing "either" / "at all")
         // means the negation covers the whole list, so "and" does not end it.
-        // Trailing fillers ("please", "lol") after the marker do not cancel
-        // it, and the marker may sit in the next clause when that clause is
-        // nothing but the marker ("not men and women, either").
+        // Whatever short sign-off follows the marker ("tbh", "honestly",
+        // "thank you", ...) does not cancel it: the rule is structural, not
+        // a filler word list. The marker may also sit in the next clause
+        // when that clause is nothing but the marker ("not men and women,
+        // either"). A tail only counts as a sign-off when it holds no
+        // further gender word and no further negation.
         const tail = words.slice(i + 1);
-        let end = tail.length;
-        while (end > 0 && /^(?:please|pls|lol|haha|lmao|thanks|thx|ty)$/.test(tail[end - 1]!)) end--;
-        const trimmed = tail.slice(0, end);
-        const next = (clauses[ci + 1] ?? "").trim().toLowerCase();
-        const nextIsMarker = /^(?:either|neither|not at all|at all)(?:\s+(?:please|pls|lol|haha|lmao|thanks|thx|ty))*$/.test(next);
-        const bothSides = words[negAt] === "neither" || trimmed[trimmed.length - 1] === "either" || (trimmed[trimmed.length - 2] === "at" && trimmed[trimmed.length - 1] === "all") || nextIsMarker;
+        const isGender = (x: string) => /^(?:women|woman|girls|ladies|men|man|guys|dudes)$/.test(x);
+        const isNeg = (x: string) => /^(?:not|no|never|don't|dont|nor|neither)$/.test(x);
+        const signOff = (ws: string[]) => ws.every(x => !isGender(x) && !isNeg(x));
+        let markerAt = -1;
+        for (let k = tail.length - 1; k >= 0; k--) {
+          if (tail[k] === "either" || (tail[k] === "all" && tail[k - 1] === "at")) { markerAt = k; break; }
+        }
+        const nextWords = (clauses[ci + 1] ?? "").match(/[a-z']+/g) ?? [];
+        const ni = nextWords[0] === "not" ? 1 : 0;
+        const nextMarkerLen = nextWords[ni] === "either" || nextWords[ni] === "neither" ? 1 : (nextWords[ni] === "at" && nextWords[ni + 1] === "all" ? 2 : 0);
+        const nextIsMarker = nextMarkerLen > 0 && signOff(nextWords.slice(ni + nextMarkerLen));
+        const bothSides = words[negAt] === "neither"
+          || (markerAt >= 0 && signOff(tail.slice(markerAt + 1)))
+          || nextIsMarker;
         if (negAttached && !bothSides) { neg = false; negAttached = false; }
         continue;
       }

@@ -56,6 +56,19 @@ describe("dating shownTo answer reading", () => {
     expect(shownTo("not men, and women are totally fine, no problem at all")).toEqual(["woman"]);
   });
 
+  it("keeps a both-sides marker before any short sign-off after it", () => {
+    expect(shownTo("not men and women either tbh")).toEqual([]);
+    expect(shownTo("not men and women at all honestly")).toEqual([]);
+    expect(shownTo("no men and women at all thank you")).toEqual([]);
+    expect(shownTo("not men and women, not either")).toEqual([]);
+    expect(shownTo("not men and women, either really")).toEqual([]);
+    // A tail with another gender word or negation after the marker is not a
+    // sign-off: the negation still ends at "and" (a gender dropped once
+    // stays dropped).
+    expect(shownTo("not men and women either or men")).toEqual(["woman"]);
+    expect(shownTo("not men and women either please show me to men")).toEqual(["woman"]);
+  });
+
   it("does not let a both-sides marker leak across 'and' to the affirmed side", () => {
     expect(shownTo("neither men and women")).toEqual([]);
     expect(shownTo("no men and women at all")).toEqual([]);
