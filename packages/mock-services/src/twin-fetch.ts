@@ -44,6 +44,8 @@ export interface CreateTwinFetchOptions {
   readonly strict?: boolean;
   /** Optional mock session header (`x-mock-session`) injected onto rewritten requests. */
   readonly sessionId?: string;
+  /** Optional Vibestack namespace header (`x-vibestack-namespace`) injected onto rewritten requests. */
+  readonly namespace?: string;
   /** Additional custom rewrite rules checked before built-in rules. */
   readonly extraRules?: readonly TwinFetchRewriteRule[];
 }
@@ -121,6 +123,16 @@ export const BUILTIN_TWIN_REWRITE_RULES: readonly TwinFetchRewriteRule[] = [
     match: (u) => u.hostname.toLowerCase() === "challenges.cloudflare.com" && u.pathname.startsWith("/turnstile/"),
     rewrite: (u, base) => `${base}${suffix(u)}`,
   },
+  {
+    id: "cloudflare_r2",
+    match: (u) => u.hostname.toLowerCase().endsWith(".r2.cloudflarestorage.com"),
+    rewrite: (u, base) => `${base}/s3${suffix(u)}`,
+  },
+  {
+    id: "cloudflare_access",
+    match: (u) => u.hostname.toLowerCase().endsWith(".cloudflareaccess.com"),
+    rewrite: (u, base) => `${base}/cf-access${suffix(u)}`,
+  },
   // ---- Venues (Google Places API New + Yelp Fusion) ----
   {
     id: "google_places",
@@ -178,6 +190,11 @@ export const BUILTIN_TWIN_REWRITE_RULES: readonly TwinFetchRewriteRule[] = [
     id: "agentmail",
     match: (u) => u.hostname.toLowerCase() === "api.agentmail.to",
     rewrite: (u, base) => `${base}/email/agentmail${suffix(u)}`,
+  },
+  {
+    id: "gmail_web",
+    match: (u) => u.hostname.toLowerCase() === "mail.google.com",
+    rewrite: (u, base) => `${base}/gmail${suffix(u)}`,
   },
   // ---- Payments, Enrichment, Links, Media, Ops ----
   {
@@ -398,6 +415,11 @@ export const BUILTIN_TWIN_REWRITE_RULES: readonly TwinFetchRewriteRule[] = [
     rewrite: (u, base) => `${base}/discovery/opendata/chicago${u.search}`,
   },
   {
+    id: "austin_opendata",
+    match: (u) => u.hostname.toLowerCase() === "data.austintexas.gov",
+    rewrite: (u, base) => `${base}/discovery/opendata/austin${u.search}`,
+  },
+  {
     id: "discovery_hn",
     match: (u) => u.hostname.toLowerCase() === "hn.algolia.com",
     rewrite: (u, base) => `${base}/discovery/hn${u.search}`,
@@ -504,11 +526,40 @@ export function createTwinFetch(opts: CreateTwinFetchOptions = {}): typeof fetch
   return (async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
     const rawUrl = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
 
-    // Loopback traffic passes straight through (optionally stamping x-mock-session).
+    const effectiveNamespace = opts.namespace ?? opts.sessionId;
+    const stampIsolationHeaders = (headers: Headers): void => {
+      if (opts.sessionId && !headers.has("x-mock-session")) {
+        headers.set("x-mock-session", opts.sessionId);
+      }
+      if (effectiveNamespace && !headers.has("x-vibestack-namespace")) {
+        headers.set("x-vibestack-namespace", effectiveNamespace);
+      }
+    };
+
+    // Loopback traffic passes straight through (optionally stamping x-mock-session & x-vibestack-namespace).
     if (isLoopbackUrl(rawUrl)) {
-      if (opts.sessionId && !(input instanceof Request)) {
+      if (effectiveNamespace) {
+        if (input instanceof Request) {
+          const headers = new Headers(input.headers);
+          if (init?.headers) {
+            new Headers(init.headers).forEach((v, k) => headers.set(k, v));
+          }
+          stampIsolationHeaders(headers);
+          const body =
+            init?.body !== undefined
+              ? init.body
+              : input.method === "GET" || input.method === "HEAD"
+                ? undefined
+                : await input.clone().arrayBuffer();
+          return baseFetch(rawUrl, {
+            ...init,
+            method: init?.method ?? input.method,
+            headers,
+            body,
+          });
+        }
         const headers = new Headers(init?.headers);
-        if (!headers.has("x-mock-session")) headers.set("x-mock-session", opts.sessionId);
+        stampIsolationHeaders(headers);
         return baseFetch(input, { ...init, headers });
       }
       return baseFetch(input, init);
@@ -533,9 +584,7 @@ export function createTwinFetch(opts: CreateTwinFetchOptions = {}): typeof fetch
       if (init?.headers) {
         new Headers(init.headers).forEach((v, k) => headers.set(k, v));
       }
-      if (opts.sessionId && !headers.has("x-mock-session")) {
-        headers.set("x-mock-session", opts.sessionId);
-      }
+      stampIsolationHeaders(headers);
       headers.set("x-twin-original-url", rawUrl);
       const body =
         init?.body !== undefined
@@ -552,9 +601,7 @@ export function createTwinFetch(opts: CreateTwinFetchOptions = {}): typeof fetch
     }
 
     const headers = new Headers(init?.headers);
-    if (opts.sessionId && !headers.has("x-mock-session")) {
-      headers.set("x-mock-session", opts.sessionId);
-    }
+    stampIsolationHeaders(headers);
     headers.set("x-twin-original-url", rawUrl);
     return baseFetch(hit.rewrittenUrl, {
       ...init,

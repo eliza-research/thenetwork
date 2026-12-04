@@ -17,6 +17,7 @@
     "spec:selftest": "cd tools/vibestack && corepack pnpm@10.24.0 run selftest",
     "spec:sync": "node scripts/spec-snapshots.ts",
     "spec:check-generated": "node scripts/spec-snapshots.ts --check",
+    "spec:emulate": "node scripts/vibestack-emulate.ts",
     "spec:conformance": "node scripts/vibestack.ts conformance",
     "spec:explore": "corepack pnpm@10.24.0 run connector:css && node scripts/vibestack.ts explore",
     "spec:qa": "node scripts/vibestack-qa.ts",

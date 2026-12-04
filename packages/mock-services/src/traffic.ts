@@ -137,10 +137,26 @@ export class TrafficLog {
     };
   }
 
-  clear(): void {
+  clear(sessionId?: string): void {
+    if (!sessionId) {
+      this.ring.fill(undefined);
+      this.head = 0;
+      this.count = 0;
+      return;
+    }
+    const kept: MockTrafficEntry[] = [];
+    const startIdx = this.count < this.maxEntries ? 0 : this.head;
+    for (let i = 0; i < this.count; i += 1) {
+      const idx = (startIdx + i) % this.maxEntries;
+      const entry = this.ring[idx];
+      if (entry && entry.sessionId !== sessionId) kept.push(entry);
+    }
     this.ring.fill(undefined);
-    this.head = 0;
-    this.count = 0;
+    for (let i = 0; i < kept.length; i += 1) {
+      this.ring[i] = kept[i];
+    }
+    this.head = kept.length % this.maxEntries;
+    this.count = kept.length;
   }
 
   stats(): { totalRecorded: number; buffered: number; capacity: number; subscribers: number } {
