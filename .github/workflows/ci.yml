@@ -328,7 +328,8 @@ jobs:
           if [ -n "$skipped" ]; then echo "Postgres gates skipped with REQUIRE_PG=1:"; echo "$skipped"; exit 1; fi
 
   matching:
-    name: matching (${{ matrix.pack }})
+    # Two single-threaded packs per runner (each peaks near 4 GB): the longest pack sets the wall time either way.
+    name: matching (${{ matrix.packs }})
     needs: plan
     if: needs.plan.outputs.matching == 'true'
     runs-on: ubuntu-24.04
@@ -336,7 +337,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        pack: [ntwrk, slop, peon, friends]
+        packs: ['slop ntwrk', 'friends peon']
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -351,12 +352,19 @@ jobs:
       - name: Pinned matching simulations
         shell: bash
         env:
-          PACK: ${{ matrix.pack }}
+          PACKS: ${{ matrix.packs }}
         run: |
           if [ -n "${LIVE_TESTS:-}" ]; then echo "LIVE_TESTS must be unset in CI"; exit 1; fi
-          /usr/bin/time -f 'elapsed=%e user=%U sys=%S rss_kib=%M' \
-            pnpm run sim --only matching --matching-pack "$PACK"
-        timeout-minutes: ${{ matrix.pack == 'slop' && 45 || 30 }}
+          read -ra packs <<< "$PACKS"
+          pids=()
+          for pack in "${packs[@]}"; do
+            (/usr/bin/time -f "[$pack] elapsed=%e user=%U sys=%S rss_kib=%M" pnpm run sim --only matching --matching-pack "$pack" 2>&1 | sed -u "s/^/[$pack] /") &
+            pids+=("$!")
+          done
+          status=0
+          for pid in "${pids[@]}"; do wait "$pid" || status=1; done
+          exit "$status"
+        timeout-minutes: 45
 
   ci:
     # One check for branch protection: every selected job passed; a job the plan did not select is skipped.
