@@ -34,5 +34,10 @@ describe("validatePublicHttpsUrl SSRF hardening", () => {
     expect(validatePublicHttpsUrl("https://example.com/video", "url")).toBe(
       "https://example.com/video",
     );
+    // A prefix outside 64:ff9b:1::/48 stays accepted (the /48 is rejected
+    // in full, but 64:ff9b:10:: is a different prefix).
+    expect(validatePublicHttpsUrl("https://[64:ff9b:10::]/", "url")).toBe(
+      "https://[64:ff9b:10::]/",
+    );
   });
 });
