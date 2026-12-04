@@ -9,6 +9,8 @@ describe("allergy red lines stated as nouns", () => {
       "sesame allergy here",
       "I have a soy allergy",
       "fish allergy",
+      "I have an allergy to dairy",
+      "allergy to sesame",
     ]) {
       expect(extractRedLineTags(text), text).toContain("severe_allergen");
     }
