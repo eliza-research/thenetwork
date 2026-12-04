@@ -112,6 +112,19 @@ test("ntwrk: an urgent check-in answer opens the case at once without a question
   expect(w.sent.at(-1)).toMatchObject({ to: "a", body: copy.reported() });
 }, T);
 
+test("ntwrk: a first-person unsafe-feeling check-in answer files the report, blocks the pair, and keeps the 911 guidance", async () => {
+  const w = new Mini([climber("a", "Ana Diaz"), climber("b", "Ben Ito")]);
+  const id = await meetAndWaitForFeedback(w);
+  const mark = w.mark();
+  await w.say("a", "I feel unsafe");
+  expect(questions(w, mark)).toHaveLength(0);
+  expect(reports(w)).toEqual([["unsafe", "check_in", "a", "b", id]]);
+  expect(blocked(w)).toBe(true);
+  expect(pending(w)).toBeUndefined();
+  expect(w.sent.at(-1)?.body).toContain(copy.immediateDanger);
+  expect(w.sent.at(-1)?.body).toContain(copy.reported(true));
+}, T);
+
 test("the check-in question survives a restart, and the answer after it opens the case", async () => {
   const w = new Mini([climber("a", "Ana Diaz"), climber("b", "Ben Ito")]);
   const id = await meetAndWaitForFeedback(w);
