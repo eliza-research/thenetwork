@@ -30,6 +30,7 @@ import {
   buildPlatformDraft,
   evaluateReportRisk,
 } from "../src/platform-playbooks.ts";
+import { createMarketingServer } from "../src/server.ts";
 import { MemoryMarketingStore } from "../src/store.ts";
 import {
   buildVideoScriptPrompt,
@@ -525,6 +526,41 @@ describe("Marketing prompts, copy, compliance, and deterministic router regressi
     expect(badProof.proof.verdict).toBe("rejected");
     expect(badProof.task.status).toBe("disputed");
     expect(badProof.task.proofVerified).toBe(false);
+  });
+
+  test("applicant screening reads a city transit word only as a whole word", async () => {
+    const clock = new SimClock(START_MS);
+    const store = new MemoryMarketingStore({ clock });
+    const token = "applicant-transit-test-bearer-token-32b";
+    const server = await createMarketingServer({ store, clock, port: 0, hostname: "127.0.0.1", token, env: { MARKETING_ENV: "test" } });
+    const screen = async (city: string, replyText: string) => {
+      const human = await store.upsertHuman({
+        handleOrEmailHmac: `hash-transit-${city}-${replyText.length}`,
+        displayLabel: "Applicant",
+        channel: "email",
+        role: "street_worker",
+        city,
+        lowestAge: 27,
+      });
+      const res = await fetch(`${server.url}/api/humans/${human.id}/screen`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+        body: JSON.stringify({ replyText, statedAge: 27, assign: false }),
+      });
+      const body = await res.json() as { screen: { decision: string; reasons: string[] } };
+      return [body.screen.decision, body.screen.reasons.includes("missing_local_transit_confirmation")];
+    };
+    try {
+      expect(await screen("sf", "18+, bartender for four years, I live in Sacramento.")).toEqual(["standby_bench", true]);
+      expect(await screen("sf", "18+, I host community nights, I live in Fresno.")).toEqual(["standby_bench", true]);
+      expect(await screen("la", "18+, server for two years, I live in Atlanta.")).toEqual(["standby_bench", true]);
+      expect(await screen("nyc", "18+, I host training nights for a gym in Boston.")).toEqual(["standby_bench", true]);
+      expect(await screen("sf", "18+, bartender for four years, I take BART from the Mission.")).toEqual(["auto_hire", false]);
+      expect(await screen("la", "18+, server for two years, I moved here from Manila.")).toEqual(["standby_bench", true]);
+      expect(await screen("la", "18+, server for two years, I live in LA.")).toEqual(["auto_hire", false]);
+    } finally {
+      await server.stop();
+    }
   });
 
   test("Bumble BFF draft passes role disclosure, slop.cash fails report risk, and dating follow-up preserves recipient name and prompt detail", () => {
