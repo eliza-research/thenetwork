@@ -19,6 +19,7 @@ async function bookPair() {
 
 test.each([
   "let's meet somewhere else",
+  "let’s meet somewhere else",
   "can we meet somewhere else?",
 ])("a somewhere-else venue request %s swaps the booked venue", async text => {
   const { sim, oppId, meetingAt } = await bookPair();
