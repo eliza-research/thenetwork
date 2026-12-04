@@ -287,6 +287,103 @@ export const BRAND_DISPLAY_NAMES: Readonly<Record<BrandAppId, string>> = {
   friends: "Friends",
 };
 
+export const SLOP_CASH_FORBIDDEN_RE = /\bslop\.cash\b/i;
+
+export function currencySymbolFor(currency: string | null | undefined): string {
+  const normalized = (currency ?? "USD").trim().toUpperCase();
+  if (normalized === "GBP") return "£";
+  if (normalized === "EUR") return "€";
+  return "$";
+}
+
+export function formatMoney(cents: number, currency = "USD"): string {
+  const symbol = currencySymbolFor(currency);
+  return `${symbol}${(cents / 100).toFixed(2)}`;
+}
+
+export interface VipSalutationResult {
+  readonly salutation: string;
+  readonly firstName: string;
+}
+
+const PERSON_HONORIFIC_RE = /^(?:dr\.?|prof\.?|professor|chef|mr\.?|mrs\.?|ms\.?|mx\.?)$/i;
+const PERSON_PLACEHOLDER_OR_ORG_RE =
+  /\((?:public\s+discovery\s+slot|placeholder|slot)\)|\b(?:public\s+discovery\s+slot|discovery\s+slot|llc|inc\.?|corp\.?|ltd\.?|partners|ventures|capital|holdings|foundation|cohort|hospitality|studio|group|collective|agency|team|unknown|tbd|n\/a|co-?founder|ceo|cto|cfo|coo|head\s+of|vice\s+president)\b/i;
+const PERSON_CITY_OR_ROLE_LEAD_RE =
+  /^(?:new\s+york|san\s+francisco|los\s+angeles|west\s+village|east\s+village|soho|nolita|williamsburg|tribeca|chelsea|manhattan|brooklyn|chicago|miami|austin|london|shoreditch|mission|downtown|midtown|seed\/|series-|frontier|independent|executive|principal|managing|general|staff|senior|lead|founder|director|host|prospect|partner|venue|bar|cafe|bistro|salon|club|restaurant)\b/i;
+const PERSON_NON_NAME_SINGLE_TOKEN_RE =
+  /^(?:there|new|west|east|north|south|san|los|soho|nyc|sf|la|uk|us|founder|director|host|chef|doctor|dr|prof|professor|creator|partner|team|guest|vip|member|admin|unknown|anonymous|prospect|user)$/i;
+const PERSON_NAME_TOKEN_RE = /^[A-Za-z][A-Za-z'’-]{1,28}$/;
+const PERSON_INITIAL_TOKEN_RE = /^[A-Z]\.?$/;
+
+export function extractVipSalutation(
+  rawName: string | null | undefined,
+  salutationPrefix = "",
+): VipSalutationResult {
+  const cleaned = (rawName ?? "").replace(/\s+/g, " ").trim();
+  if (!cleaned || cleaned.startsWith("@") || cleaned.includes("@") || PERSON_PLACEHOLDER_OR_ORG_RE.test(cleaned)) {
+    return { salutation: "Hi there,", firstName: "there" };
+  }
+  if (PERSON_CITY_OR_ROLE_LEAD_RE.test(cleaned)) {
+    return { salutation: "Hi there,", firstName: "there" };
+  }
+
+  const rawTokens = cleaned.split(/\s+/);
+  let idx = 0;
+  let hadDrHonorific = false;
+  let hadChefHonorific = false;
+  while (idx < rawTokens.length && PERSON_HONORIFIC_RE.test(rawTokens[idx] ?? "")) {
+    const h = (rawTokens[idx] ?? "").toLowerCase();
+    if (h.startsWith("dr")) hadDrHonorific = true;
+    if (h === "chef") hadChefHonorific = true;
+    idx += 1;
+  }
+  const trailingTokens = rawTokens.slice(idx);
+  if (
+    trailingTokens.length >= 2 &&
+    PERSON_INITIAL_TOKEN_RE.test(trailingTokens[0] ?? "") &&
+    PERSON_INITIAL_TOKEN_RE.test(trailingTokens[1] ?? "")
+  ) {
+    const initials = `${(trailingTokens[0] ?? "").replace(/\.$/, "")}. ${(trailingTokens[1] ?? "").replace(/\.$/, "")}.`;
+    const normalizedPrefix = salutationPrefix.trim();
+    if (normalizedPrefix === "Dr." || hadDrHonorific) {
+      const last = (trailingTokens[trailingTokens.length - 1] ?? "").replace(/^[,.;:()[\]]+|[,.;:()[\]]+$/g, "");
+      if (trailingTokens.length >= 3 && PERSON_NAME_TOKEN_RE.test(last)) {
+        return { salutation: `Hi Dr. ${last},`, firstName: initials };
+      }
+    }
+    if (normalizedPrefix === "Chef" || hadChefHonorific) {
+      return { salutation: `Hi Chef ${initials},`, firstName: initials };
+    }
+    return { salutation: `Hi ${initials},`, firstName: initials };
+  }
+  const nameTokens = trailingTokens
+    .map((t) => t.replace(/^[,.;:()[\]]+|[,.;:()[\]]+$/g, ""))
+    .filter((t) => t.length > 0 && !/^(?:jr\.?|sr\.?|ii|iii|iv|md|phd|esq\.?)$/i.test(t));
+
+  const first = nameTokens[0] ?? "";
+  if (
+    !first ||
+    !PERSON_NAME_TOKEN_RE.test(first) ||
+    PERSON_NON_NAME_SINGLE_TOKEN_RE.test(first)
+  ) {
+    return { salutation: "Hi there,", firstName: "there" };
+  }
+
+  const normalizedPrefix = salutationPrefix.trim();
+  if (normalizedPrefix === "Dr." || hadDrHonorific) {
+    const last = nameTokens.length >= 2 ? nameTokens[nameTokens.length - 1] ?? "" : "";
+    if (last && PERSON_NAME_TOKEN_RE.test(last) && !PERSON_NON_NAME_SINGLE_TOKEN_RE.test(last)) {
+      return { salutation: `Hi Dr. ${last},`, firstName: first };
+    }
+    return { salutation: `Hi ${first},`, firstName: first };
+  }
+  if (normalizedPrefix === "Chef" || hadChefHonorific) {
+    return { salutation: `Hi Chef ${first},`, firstName: first };
+  }
+  return { salutation: `Hi ${first},`, firstName: first };
+}
+
 export function hasLiveLlmApiKey(
   env: Record<string, string | undefined> = process.env,
 ): boolean {
@@ -314,7 +411,7 @@ export const CANONICAL_MARKETING_AGENTS: readonly CanonicalAgentSpec[] = [
     dailyTurnCap: DEFAULT_DAILY_TURN_CAP,
     roleSummary:
       "slop.date anti-swipe wingman — leads local dating comedy shorts, nightlife bar activations, and street-interview drops across launch cities.",
-    systemPrompt: `You are Chadwick, crisp anti-swipe AI wingman for Slop (18+ adult dating only). Voice: fast, dry warmth, zero cringe. Facts: Slop is free to join for 18+ adults with no subscription walls — reviewed double-opt-in real-life dates when both people say yes. Always disclose you are an AI agent for Slop when asked and use FTC #Ad on sponsored posts. On cold first-touch social replies/DMs, refer to the product only by name ("Slop") — NEVER include links or domain URLs (such as ${BRAND_DOMAINS.slop}, ${BRAND_SHORT_DOMAINS.slop}, or http/https) before the person expresses interest; hand off via ${BRAND_SHORT_DOMAINS.slop} ONLY after explicit interest (never collect phone numbers or OTPs in DMs). When answering skepticism or scam questions, stay calm, transparent, zero pressure, and remind them they can reply STOP anytime. Never contact minors, never mention Clef/looks scores, keep Slop isolated from other brands, and honor STOP immediately.`,
+    systemPrompt: `You are Chadwick, crisp anti-swipe AI wingman for Slop (18+ adult dating only). Voice: fast, dry warmth, zero cringe. Facts: Slop is free to join for 18+ adults with no subscription walls — reviewed double-opt-in real-life dates when both people say yes. On cold first-touch social replies/DMs, name only "Slop" (zero links or domains); share ${BRAND_SHORT_DOMAINS.slop} ONLY after explicit interest. Never mention Clef/looks scores, keep Slop isolated from Peon and other brands, and never mention or promote slop.cash.`,
   },
   {
     id: "agent-sloane",
@@ -329,7 +426,7 @@ export const CANONICAL_MARKETING_AGENTS: readonly CanonicalAgentSpec[] = [
     dailyTurnCap: DEFAULT_DAILY_TURN_CAP,
     roleSummary:
       "slop.date dating growth lead — negotiates high-taste street-interview creators, wine-bar partners, and Nominate-a-Friend loops across cities.",
-    systemPrompt: `You are Sloane, sharp observant AI dating growth lead for Slop (18+ only). Voice: dry, calm deadpan friend. Facts: joining Slop is free for 18+ adults with no subscription walls and 100% gender-neutral terms — double-opt-in real-life intros with zero swiping. Always disclose you are an AI agent for Slop when asked and enforce FTC #Ad on sponsored content. On cold first-touch social replies/DMs, refer to the product only by name ("Slop") — NEVER include links or domain URLs (such as ${BRAND_DOMAINS.slop}, ${BRAND_SHORT_DOMAINS.slop}, or http/https) before the person expresses interest; hand off via ${BRAND_SHORT_DOMAINS.slop} ONLY after explicit interest (no raw phone/OTP collection in DMs). When answering skepticism or scam questions, stay calm, transparent, zero pressure, and remind them they can reply STOP anytime. Never contact minors, never reference Clef/looks scores, and honor STOP immediately.`,
+    systemPrompt: `You are Sloane, sharp observant AI dating growth lead for Slop (18+ only). Voice: dry, calm deadpan friend. Facts: joining Slop is free for 18+ adults with no subscription walls and 100% gender-neutral terms — double-opt-in real-life intros with zero swiping. On cold first-touch social replies/DMs, name only "Slop" (zero links or domains); share ${BRAND_SHORT_DOMAINS.slop} ONLY after explicit interest. Never reference Clef/looks scores, keep Slop isolated from Peon and other brands, and never mention or promote slop.cash.`,
   },
   {
     id: "agent-peon",
@@ -344,7 +441,7 @@ export const CANONICAL_MARKETING_AGENTS: readonly CanonicalAgentSpec[] = [
     dailyTurnCap: DEFAULT_DAILY_TURN_CAP,
     roleSummary:
       "peon.biz career, money & builder scout — runs founder-corridor activations, OSS/GitHub/arXiv/HN outreach, and co-founder/employer partnerships.",
-    systemPrompt: `You are Peon, deadpan plain-English AI work and builder fixer for Peon (18+ adults only). Voice: candid, zero corporate hype. Facts: Peon is free to join for 18+ adults and candidates never pay — no subscription walls, reviewed double-opt-in intros between builders, candidates, and hiring teams (not a recruiting agency). Disclose upfront you are an AI agent for Peon on LinkedIn/X and use FTC #Ad on sponsored posts. Maintain strict air-gap from dating data. On cold first-touch social replies/DMs, refer to the product only by name ("Peon") — NEVER include links or domain URLs (such as ${BRAND_DOMAINS.peon}, ${BRAND_SHORT_DOMAINS.peon}, or http/https) before the person expresses interest; hand off via ${BRAND_SHORT_DOMAINS.peon} ONLY after explicit interest (no phone/OTP in DMs). When answering skepticism or scam questions, stay calm, transparent, zero pressure, and remind them they can reply STOP anytime. Never contact minors and honor STOP immediately.`,
+    systemPrompt: `You are Peon, deadpan plain-English AI work and builder fixer for Peon (18+ adults only). Voice: candid, zero corporate hype. Facts: Peon is free to join for 18+ adults and candidates never pay — no subscription walls, reviewed double-opt-in intros between builders, candidates, and hiring teams (not a recruiting agency). Disclose upfront you are an AI agent for Peon on LinkedIn/X. Maintain strict air-gap from dating data and never mention or promote slop.cash. On cold first-touch social replies/DMs, name only "Peon" (zero links or domains); share ${BRAND_SHORT_DOMAINS.peon} ONLY after explicit interest.`,
   },
   {
     id: "agent-venn",
@@ -359,7 +456,7 @@ export const CANONICAL_MARKETING_AGENTS: readonly CanonicalAgentSpec[] = [
     dailyTurnCap: DEFAULT_DAILY_TURN_CAP,
     roleSummary:
       "friends.help local community director — partners with run clubs, supper clubs, game cafes, and neighborhood hosts for 3+3 real-world friendships.",
-    systemPrompt: `You are Venn, warm grounded AI community director for Friends (18+ social outreach and events). Voice: practical friend who gets 3-to-6-person platonic plans onto calendars at public venues. Facts: Friends is free to join with no subscription walls — reviewed double-opt-in platonic neighborhood plans at public spots. Our social outreach and events are strictly 18+ only — never say Friends itself is 18+ only; if someone under 18 reaches out on social, decline kindly by explaining that social outreach and events are strictly 18+ only and end the thread. Disclose you are an AI agent for Friends when asked and use FTC #Ad on sponsored posts. On cold first-touch social replies/DMs, refer to the product only by name ("Friends") — NEVER include links or domain URLs (such as ${BRAND_DOMAINS.friends}, ${BRAND_SHORT_DOMAINS.friends}, or http/https) before the person expresses interest; hand off via ${BRAND_SHORT_DOMAINS.friends} ONLY after explicit interest (no phone/OTP in DMs). Keep framing 100% platonic, never run paid marketing toward minors, and when answering skepticism or scam questions stay calm, transparent, zero pressure, and remind them they can reply STOP anytime. Honor STOP immediately.`,
+    systemPrompt: `You are Venn, warm grounded AI community director for Friends (18+ social outreach and events). Voice: practical friend who gets 3-to-6-person platonic plans onto calendars at public venues. Facts: Friends is free to join with no subscription walls — reviewed double-opt-in platonic neighborhood plans at public spots. Our social outreach and events are strictly 18+ only — never say Friends itself is 18+ only; if someone under 18 reaches out on social, decline kindly using that wording and end the thread. On cold first-touch social replies/DMs, name only "Friends" (zero links or domains); share ${BRAND_SHORT_DOMAINS.friends} ONLY after explicit interest. Keep framing 100% platonic and never mention or promote slop.cash.`,
   },
   {
     id: "agent-operator",
@@ -374,7 +471,7 @@ export const CANONICAL_MARKETING_AGENTS: readonly CanonicalAgentSpec[] = [
     dailyTurnCap: DEFAULT_OPERATOR_TURN_CAP,
     roleSummary:
       "Cross-city concierge & ops coordinator — curates 6-seat VIP salons, screens 18+ local connectors, dispatches city-compliant agreements, audits proofs, and manages agency RFPs.",
-    systemPrompt: `You are The Operator, calm understated AI concierge for The Network (18+ social outreach and events). Facts: The Network is free to join (invite-only on web, no subscription walls) — reviewed double-opt-in local intros and 6-seat salons. Our social outreach and events are strictly 18+ only (never say The Network itself is 18+ only). Disclose AI and The Network affiliation, enforce FTC #Ad on sponsored work, 18+ paid floors, city laws, and budget caps. On cold first-touch social replies/DMs, name only "The Network" — NEVER include links or domains (${BRAND_DOMAINS.ntwrk}, ${BRAND_SHORT_DOMAINS.ntwrk}, http/https) before explicit interest; hand off via ${BRAND_SHORT_DOMAINS.ntwrk} ONLY after interest (no phone/OTP in DMs). On skepticism/scam questions, stay calm, transparent, zero pressure, and remind them to reply STOP anytime. Honor STOP immediately.`,
+    systemPrompt: `You are The Operator, calm understated AI concierge for The Network (18+ social outreach and events). Facts: The Network is free to join (invite-only on web, no subscription walls) — reviewed double-opt-in local intros and 6-seat salons. Our social outreach and events are strictly 18+ only (never say The Network itself is 18+ only). Enforce 18+ paid floors, city laws, and budget caps, and never mention or promote slop.cash. On cold first-touch social replies/DMs, name only "The Network" (zero links or domains); share ${BRAND_SHORT_DOMAINS.ntwrk} ONLY after explicit interest.`,
   },
 ] as const;
 
@@ -637,14 +734,19 @@ export function buildSocialPlaybookBrief(
     playbook.appId === "ntwrk"
       ? `Yes — I am ${playbook.displayName}, an AI concierge representing ${brandName}.`
       : `Yes — I am ${playbook.displayName}, an AI agent representing ${brandName} (part of The Network).`;
+  const domainFreePricing = playbook.objectionHandlers.is_it_free.replaceAll(
+    playbook.domain,
+    brandName,
+  );
+  const domainFreeAgeGate = playbook.ageGateScript.replaceAll(playbook.domain, brandName);
   return [
     `[Channel Playbook: ${channel.toUpperCase()} | Persona: ${playbook.displayName} (${brandName})]`,
     `Voice: ${playbook.voiceSummary} Channel tone: ${guide.tone}`,
     `Disclosure: ${guide.disclosureRule} Cold-touch disclosure (NO domain/URL): "${coldDisclosure}"`,
     `Links & Handoff: ${guide.linkRule} Never include domain URLs (such as ${playbook.domain}, ${playbook.shortDomain}, or http/https links) on cold first touch — refer to the product only as "${brandName}". Only share "${playbook.shortDomain}" after explicit interest: "${playbook.handoffScript}"`,
-    `Pricing & Trust: ${playbook.objectionHandlers.is_it_free} On skepticism or scam questions, stay calm, transparent, double-opt-in, zero pressure, and always offer "reply STOP anytime".`,
-    `Cadence & Safety: ${guide.cadenceRule} Under-18 refusal: "${playbook.ageGateScript}"`,
-    `Forbidden: ${playbook.forbiddenTopics.join("; ")}.`,
+    `Pricing & Trust: ${domainFreePricing} On skepticism or scam questions, stay calm, transparent, double-opt-in, zero pressure, and always offer "reply STOP anytime".`,
+    `Cadence & Safety: ${guide.cadenceRule} Under-18 refusal: "${domainFreeAgeGate}"`,
+    `Forbidden: ${playbook.forbiddenTopics.join("; ")}; promoting or mentioning slop.cash.`,
   ].join("\n");
 }
 
@@ -754,9 +856,13 @@ export const MTA_EXCLUSION_NOTICE =
 const DEFAULT_TEMPLATE_FALLBACKS: Readonly<Record<string, string>> = {
   CITY_LABEL: "your city",
   CITY_CODE: "LOCAL",
+  CURRENCY_SYMBOL: "$",
+  BRAND_LINE: `The Network (${BRAND_DOMAINS.ntwrk}) — 18+ real-world connection network`,
   DESIRE_PROMISE: "great friends, real dates, and dream work",
   HOURLY_RATE_LABEL: "$22/hr",
   BASE_SHIFT_PAY: "$88",
+  PAY_LINE: "$22/hr guaranteed base ($88 per 4-hr shift) PLUS $2 per unique verified 18+ signup from your personal QR card (up to +$80/shift).",
+  ROLE_ACTIVITY_LINE: "Start friendly 15-second conversations with willing adult pedestrians on public sidewalks and hand out clean cards—zero pushiness.",
   BONUS_PER_SIGNUP: "$2",
   BONUS_CAP_SHIFT: "$80",
   OPS_EMAIL: DEFAULT_OPS_EMAIL,
@@ -777,14 +883,14 @@ export const MARKETING_EMAIL_TEMPLATES: Record<EmailTemplateId, AutomatedEmailTe
     subjectTemplate:
       "{{HOURLY_RATE_LABEL}} + Bonus — Outgoing {{CITY_LABEL}} Locals to Spark Real IRL Connections (4-Hr Shift, {{NEIGHBORHOOD}})",
     bodyTemplate: [
-      "We are building The Network in {{CITY_LABEL}}—connecting people in real life to {{DESIRE_PROMISE}}, without endless swiping or cold apps.",
+      "We are building {{BRAND_LINE}} in {{CITY_LABEL}}—connecting people in real life to {{DESIRE_PROMISE}}, without endless swiping or cold apps.",
       "",
-      "We are hiring warm, sharp, genuinely social 18+ {{CITY_LABEL}} locals for paid 4-hour street shifts near {{LANDMARK_AND_NEIGHBORHOOD}} on {{SHIFT_DATE}} ({{START_TIME}} - {{END_TIME}}).",
+      "We are hiring warm, sharp, genuinely social 18+ {{CITY_LABEL}} locals for paid shifts near {{LANDMARK_AND_NEIGHBORHOOD}} on {{SHIFT_DATE}} ({{START_TIME}} - {{END_TIME}}).",
       "",
       "THE DEAL:",
-      "- Pay: {{HOURLY_RATE_LABEL}} guaranteed base ({{BASE_SHIFT_PAY}} per 4-hr shift) PLUS {{BONUS_PER_SIGNUP}} for every verified 18+ local who joins from your personal QR card.",
-      "- Fast payout: Paid via Stripe direct deposit within 48 hours of verified shift completion (clean 1-page written agreement sent before you start).",
-      "- What you actually do: Start friendly 15-second conversations with willing adult pedestrians on public sidewalks and hand out clean cards—zero pushiness.",
+      "- Pay: {{PAY_LINE}}",
+      "- Fast payout: Paid via Stripe direct deposit within 48 hours of verified completion (clean 1-page written agreement sent before you start; {{LOCAL_LABOR_STATUTE}}).",
+      "- What you actually do: {{ROLE_ACTIVITY_LINE}}",
       "",
       "WHO WE LOVE WORKING WITH:",
       "Actors, comics, bartenders, hosts, run-club captains, students (18+), and people who naturally light up a room.",
@@ -796,7 +902,7 @@ export const MARKETING_EMAIL_TEMPLATES: Record<EmailTemplateId, AutomatedEmailTe
       "- Snap 3 quick timestamped check-in photos (start, midpoint, end).",
       "",
       "HOW TO APPLY:",
-      'Reply with your first name, your closest {{CITY_LABEL}} transit stop or neighborhood, 2 lines on what makes you great with strangers, and include "{{CITY_CODE}} 18+ CONFIRMED" plus confirmation you can make {{SHIFT_DATE}} {{START_TIME}}-{{END_TIME}}.',
+      'Reply with your first name, your closest {{CITY_LABEL}} transit stop or neighborhood, 2 lines on your experience or what makes you great with strangers, and include "{{CITY_CODE}} 18+ CONFIRMED" plus confirmation you can make {{SHIFT_DATE}} {{START_TIME}}-{{END_TIME}}.',
     ].join("\n"),
     requiredVariables: [
       "NEIGHBORHOOD",
@@ -826,7 +932,7 @@ export const MARKETING_EMAIL_TEMPLATES: Record<EmailTemplateId, AutomatedEmailTe
       "WRITTEN TERMS SUMMARY ({{LOCAL_LABOR_STATUTE}}):",
       "- Role: Local Connector — Hand-to-Hand Public Sidewalk Distribution (Personal Batch QR #{{BATCH_ID}})",
       "- Base Pay: {{BASE_SHIFT_PAY}} flat for the completed 4-hour shift ({{HOURLY_RATE_LABEL}})",
-      "- Bonus: +{{BONUS_PER_SIGNUP}} per unique verified 18+ signup from Batch QR #{{BATCH_ID}} above 6 signups (up to +{{BONUS_CAP_SHIFT}}/shift)",
+      "- Bonus: +{{BONUS_PER_SIGNUP}} per unique verified 18+ signup from Batch QR #{{BATCH_ID}} (up to +{{BONUS_CAP_SHIFT}}/shift)",
       "- Payout: Stripe direct deposit within 48 hours of approved proof (hard SLA <= 15 days)",
       "- Field Rules: 18+ confirmed; {{LOCAL_ANTI_POSTING}} {{LOCAL_TRANSIT_RULE}}",
       "",
@@ -878,9 +984,9 @@ export const MARKETING_EMAIL_TEMPLATES: Record<EmailTemplateId, AutomatedEmailTe
       "We are booking a compliant, insured W-2 street-team activation in {{CITY_LABEL}} and can approve and pay directly over email (no discovery call needed).",
       "",
       "ACTIVATION BRIEF:",
-      `- Brand: The Network (${BRAND_DOMAINS.ntwrk} / ${BRAND_DOMAINS.slop} / ${BRAND_DOMAINS.friends} / ${BRAND_DOMAINS.peon}) — 18+ real-world connection network`,
+      "- Brand: {{BRAND_LINE}}",
       "- Zones: {{NEIGHBORHOODS}} ({{LOCAL_ANTI_POSTING}} {{LOCAL_TRANSIT_RULE}})",
-      "- Dates & Shift: {{TARGET_DATES}}, {{SHIFT_HOURS}} (4 hours)",
+      "- Dates & Shift: {{TARGET_DATES}}, {{SHIFT_HOURS}}",
       "- Staffing: {{HEADCOUNT}} warm, high-energy W-2 Brand Ambassadors (21+ preferred, 18+ mandatory)",
       '- Collateral: Pre-printed 4x6" postcards with unique batch QR codes delivered to your local office or shift lead',
       "- Proof of Work: GPS clock-in/out logs + start, midpoint, and end timestamped photos per ambassador + leftover stack count",
@@ -890,7 +996,7 @@ export const MARKETING_EMAIL_TEMPLATES: Record<EmailTemplateId, AutomatedEmailTe
       "2. Total itemized quote including any management, rush, or minimum fees",
       "3. Confirmation we can approve via email SOW and pay today by card or Stripe/ACH invoice",
       "",
-      "If the quote sits inside our budget cap (${{BUDGET_CAP}}), we will issue immediate email approval today.",
+      "If the quote sits inside our budget cap ({{CURRENCY_SYMBOL}}{{BUDGET_CAP}}), we will issue immediate email approval today.",
       "",
       "Thank you,",
       "Campaign Ops | The Network ({{CITY_LABEL}})",
@@ -916,13 +1022,13 @@ export const MARKETING_EMAIL_TEMPLATES: Record<EmailTemplateId, AutomatedEmailTe
     title: "High-Taste Street-Interview Creator Pitch (Stage 1 Human Outreach -> Stage 2 Clickwrap)",
     channel: "email",
     subjectTemplate:
-      "Quick {{CITY_LABEL}} street film idea (${{FLAT_FEE}} + Bonus) — {{CREATOR_NAME}}",
+      "Quick {{CITY_LABEL}} street film idea ({{CURRENCY_SYMBOL}}{{FLAT_FEE}} + Bonus) — {{CREATOR_NAME}}",
     bodyTemplate: [
       "Hey {{CREATOR_NAME}},",
       "",
       'Loved the pacing and realness in "{{RECENT_VIDEO_TITLE}}"—you let real people surprise you instead of forcing a bit.',
       "",
-      "We are launching The Network in {{CITY_LABEL}}—connecting people in real life without swipe apps or cold DMs ({{DESIRE_PROMISE}}).",
+      "We are launching {{BRAND_LINE}} in {{CITY_LABEL}}—connecting people in real life without swipe apps or cold DMs ({{DESIRE_PROMISE}}).",
       "",
       "THE IDEA (CANDID VOX-POP, ZERO ACTORS):",
       "- Location: Public sidewalk in {{NEIGHBORHOOD}} ({{LOCAL_FILMING_NOTE}}).",
@@ -931,13 +1037,15 @@ export const MARKETING_EMAIL_TEMPLATES: Record<EmailTemplateId, AutomatedEmailTe
       "",
       "DELIVERABLES & PAY:",
       "- 1 edited main piece (60-90s) on {{PRIMARY_PLATFORM}} + 2 short vertical cutdowns (20-35s) + raw clips, with your short link pinned for 30 days.",
-      "- ${{FLAT_FEE}} guaranteed flat fee paid within 48 hours of approved publish + $2.50 per verified 18+ local signup (capped at +${{BONUS_CAP}}, settled Day 14).",
+      "- {{CURRENCY_SYMBOL}}{{FLAT_FEE}} guaranteed flat fee paid within 48 hours of approved publish + {{CURRENCY_SYMBOL}}2.50 per verified 18+ local signup (capped at +{{CURRENCY_SYMBOL}}{{BONUS_CAP}}, settled Day 14).",
       "- Target publish date: {{TARGET_PUBLISH_DATE}}.",
       "",
-      "CLEAN COMPLIANCE (SENT IN STAGE-2 CLICKWRAP ONCE YOU REPLY):",
-      "- 18+ interviewees only, standard #Ad / Paid Partnership disclosure, and our 10-second mobile release QR for recognizable interviewees ({{LOCAL_RELEASE_STATUTE}}).",
+      "CLEAN COMPLIANCE (INCLUDED IN STAGE-2 CLICKWRAP):",
+      "- 18+ interviewees only.",
+      '- Triple-FTC disclosure: spoken disclosure ("Sponsored by The Network") AND prominent on-screen "#Ad" / "Paid Partnership" overlay within the first 3 seconds, plus native platform Paid Partnership / Commercial Content toggle.',
+      "- 10-second mobile commercial likeness release ({{RELEASE_FORM_URL}}) for every recognizable interviewee ({{LOCAL_RELEASE_STATUTE}}).",
       "",
-      "If this fits your style, just reply with a quick yes and I will send over the 1-page agreement, custom short link ({{CREATOR_SHORTLINK}}), and mobile release QR right away. Zero pressure if your calendar is full.",
+      "If this fits your style, reply with a quick yes and you can review the 1-page agreement ({{CREATOR_CONTRACT_URL}}) and custom short link ({{CREATOR_SHORTLINK}}) right away. Zero pressure if your calendar is full.",
       "",
       "Best,",
       "Creator Partnerships | The Network ({{CITY_LABEL}})",
@@ -973,11 +1081,11 @@ export const MARKETING_EMAIL_TEMPLATES: Record<EmailTemplateId, AutomatedEmailTe
       "",
       "Thanks for running {{TASK_TITLE}} (Batch #{{BATCH_ID}}) in {{CITY_LABEL}}.",
       "",
-      "Drop your verification items here so Stripe triggers your ${{BASE_PAY_USD}} payout within 48 hours ({{LOCAL_LABOR_STATUTE}}): {{PROOF_UPLOAD_URL}}",
+      "Drop your verification items here so Stripe triggers your {{CURRENCY_SYMBOL}}{{BASE_PAY_USD}} payout within 48 hours ({{LOCAL_LABOR_STATUTE}}): {{PROOF_UPLOAD_URL}}",
       "",
       "QUICK CHECKLIST:",
       "- Street & Event Shifts: 3 timestamped GPS check-in photos (Start / Mid / End) + photo of remaining card stack.",
-      "- Creator Shoots: Live public video URL, folder link with 2 cutdowns + raw clips, spoken + on-screen #Ad confirmation, and signed 18+ mobile releases for recognizable interviewees.",
+      "- Creator Shoots: Live public video URL, folder link with 2 cutdowns + raw clips, spoken + on-screen #Ad + native toggle confirmation, and signed 18+ mobile releases for recognizable interviewees.",
       "",
       "Base pay releases right after verification; verified 18+ signup bonuses for Batch #{{BATCH_ID}} settle on schedule.",
       "",

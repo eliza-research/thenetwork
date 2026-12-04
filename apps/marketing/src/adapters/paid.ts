@@ -221,6 +221,7 @@ export interface SmsVoiceInput {
   body?: string;
   fromE164?: string;
   twimlUrl?: string;
+  gatherActionUrl?: string;
   action?: "sms" | "lookup" | "voice";
   optedIn: boolean;
 }
@@ -352,6 +353,7 @@ export interface PaidAdapterRegistryOptions {
   compliance?: MarketingComplianceRuntime;
   gmailLocal?: GmailLocalAdapter;
   blooioOutbound?: BlooioOutboundBridge;
+  payoutTransportWired?: boolean;
 }
 
 const DEFAULT_HTTP_TIMEOUT_MS = 15_000;
@@ -469,13 +471,18 @@ function evaluateProviders(
       const configured =
         !isDeployedEnvironment(env) &&
         Boolean(gmailLocal?.isConfigured() || isGmailMailbox(env["MARKETING_GMAIL_ACCOUNT"]?.trim()));
+      const mockBase = resolveMockBaseUrl(env);
+      const gmailEndpoint =
+        env["MARKETING_GMAIL_BASE_URL"]?.trim() ||
+        env["MARKETING_GMAIL_ORIGIN"]?.trim() ||
+        (mockBase ? `${mockBase}/gmail` : spec.endpoint);
       return {
         id: spec.id,
         label: spec.label,
         requiredEnv: spec.requiredEnv,
         configured,
         missingEnv: configured ? [] : [...spec.requiredEnv],
-        endpoint: spec.endpoint,
+        endpoint: gmailEndpoint,
       };
     }
     const resolved = resolveProviderEndpoint(spec, env, endpointOverrides);
@@ -677,6 +684,7 @@ function buildAdapter<TInput>(
     compliance?: MarketingComplianceRuntime;
     gmailLocal?: GmailLocalAdapter;
     blooioOutbound?: BlooioOutboundBridge;
+    payoutTransportWired?: boolean;
     inFlightSpendByCampaign?: Map<string, number>;
   },
 ): PaidAdapter<TInput, Record<string, unknown>> {
@@ -686,13 +694,15 @@ function buildAdapter<TInput>(
     const providerStatuses = evaluateProviders(def.providers, env, opts.endpointOverrides, opts.gmailLocal);
     const active = selectActiveProvider(providerStatuses);
     const readiness = computeReadiness(providerStatuses, env);
-    const needsPayoutBinding = def.id === "payouts";
+    const executionMode = resolvePaidExecutionMode(active, env);
+    const needsPayoutBinding =
+      def.id === "payouts" && !(opts.payoutTransportWired && executionMode === "mock_twin");
     return {
       id: def.id,
       label: def.label,
       tier: def.tier,
       readiness: needsPayoutBinding && readiness === "ready" ? "blocked" : readiness,
-      executionMode: resolvePaidExecutionMode(active, env),
+      executionMode,
       activeProvider: needsPayoutBinding ? null : active?.id ?? null,
       liveBillingEnabled: env["MARKETING_LIVE_BILLING"] === "1" || active?.id === "gmail_local",
       providers: providerStatuses,
@@ -1579,12 +1589,13 @@ const SMS_VOICE_DEF: AdapterDefinition<SmsVoiceInput> = {
       }
 
       if (input.action === "voice") {
+        const twimlBody = input.gatherActionUrl
+          ? `<Response><Gather input="dtmf" numDigits="6" timeout="15" action="${escapeXml(input.gatherActionUrl)}" method="POST"><Say>${escapeXml(input.body ?? "")}</Say></Gather><Say>We did not receive your code. Goodbye.</Say></Response>`
+          : `<Response><Say>${escapeXml(input.body ?? "")}</Say></Response>`;
         const form = new URLSearchParams({
           To: input.toE164,
           From: fromNumber,
-          ...(input.twimlUrl
-            ? { Url: input.twimlUrl }
-            : { Twiml: `<Response><Say>${escapeXml(input.body ?? "")}</Say></Response>` }),
+          ...(input.twimlUrl ? { Url: input.twimlUrl } : { Twiml: twimlBody }),
         });
         const res = await fetchFn(
           `${provider.endpoint}/Accounts/${encodeURIComponent(sid)}/Calls.json`,
@@ -2521,6 +2532,7 @@ export class PaidAdapterRegistry {
       compliance: opts?.compliance,
       gmailLocal: this.gmailLocal,
       blooioOutbound: opts?.blooioOutbound,
+      payoutTransportWired: opts?.payoutTransportWired,
       inFlightSpendByCampaign,
     };
     this.adapters = {

@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { EMULATE_USAGE, runEmulateCommand, type EmulateCliIo } from "../tools/vibestack/vibestack/emulate/cli.ts";
@@ -16,7 +17,6 @@ import { redactStringSecrets } from "../tools/vibestack/vibestack/emulate/verify
 
 export const REPO_ROOT = path.resolve(import.meta.dirname, "..");
 
-/** Production source directories scanned for outbound external API dependencies. */
 export const PRODUCTION_SCAN_DIRS: readonly string[] = [
   "packages/blooio/src",
   "packages/capital/src",
@@ -28,7 +28,9 @@ export const PRODUCTION_SCAN_DIRS: readonly string[] = [
   "packages/notify/src",
   "packages/platform/src",
   "apps/marketing/src",
+  "apps/marketing/web",
   "apps/observatory/src",
+  "apps/observatory/web",
   "apps/site/src",
   "deploy/backend",
   "deploy/backup",
@@ -43,14 +45,12 @@ const NON_API_CATALOG_FILES = new Set([
   "packages/platform/src/external-recs/simulated.ts",
 ]);
 
-/** First-party domains, internal env prefixes, and static UI deep-link hosts that are not outbound external APIs. */
 const IGNORED_SERVICES = new Set([
   "ntwrk",
   "slop",
   "peon",
   "friends",
   "pages",
-  "ops",
   "railway",
   "photo-view",
   "marketing",
@@ -66,6 +66,7 @@ const IGNORED_SERVICES = new Set([
   "resy",
   "opentable",
   "brooklynmuseum",
+  "astral",
 ]);
 
 /** Map fragmented URL/env/SDK slugs to canonical manifest `service` IDs. */
@@ -80,6 +81,8 @@ const SERVICE_ALIASES: Readonly<Record<string, string>> = {
   "luma-api": "luma",
   "luma-web": "luma",
   "meetup-oauth": "meetup",
+  "meetup-graphql": "meetup",
+  "rentahuman-mcp": "rentahuman",
   "eventbrite-api": "eventbrite",
   "eventbrite-web": "eventbrite",
   eventbriteapi: "eventbrite",
@@ -117,10 +120,74 @@ const SERVICE_ALIASES: Readonly<Record<string, string>> = {
   "municipal-opendata": "public-events",
   nycgovparks: "public-events",
   aws: "r2",
+  "backup-r2": "r2",
+  "trajectory-r2": "r2",
   eliza: "eliza-cloud",
   postmark: "email",
   sendgrid: "email",
+  "observatory-cf-access": "cf-access",
+  "alert": "webhooks-sink",
+  "ops": "webhooks-sink",
+  "backup": "webhooks-sink",
+  "marketing-attribution": "webhooks-sink",
+  "public-events": "public-events",
+  "turnstile-verify": "turnstile",
+  "turnstile-script": "turnstile",
+  "osm-tiles": "openstreetmap",
+  "tile-openstreetmap": "openstreetmap",
 };
+
+const EXTENDED_ENV_RE =
+  /\b([A-Z][A-Z0-9_]{1,40}_(?:CERTS_URL|WEBHOOK_URL|HEARTBEAT_URL|ENDPOINT|MCP_URL|GRAPHQL_URL|FEED_URL|ATTRIBUTION_URL))\b/g;
+
+const SKIP_WALK_DIRS = new Set(["node_modules", "dist", "gen", ".git", ".cache", ".spec-cache", ".studio", "coverage", "emulators", "test", "tests", "__tests__"]);
+const SOURCE_EXT_RE = /\.(?:[mc]?ts|tsx|[mc]?jsx?|vibex?)$/;
+
+function walkFilesForExtendedEnv(root: string, relDir: string, out: string[]): void {
+  const fullDir = path.resolve(root, relDir);
+  if (!fs.existsSync(fullDir)) return;
+  for (const entry of fs.readdirSync(fullDir, { withFileTypes: true })) {
+    if (SKIP_WALK_DIRS.has(entry.name)) continue;
+    const childRel = normalizePosix(path.posix.join(normalizePosix(relDir), entry.name));
+    if (entry.isDirectory()) {
+      walkFilesForExtendedEnv(root, childRel, out);
+    } else if (entry.isFile() && SOURCE_EXT_RE.test(entry.name) && !entry.name.endsWith(".d.ts") && !TEST_FILE_RE.test(childRel)) {
+      out.push(childRel);
+    }
+  }
+}
+
+function inferServiceFromExtendedEnv(envName: string): string {
+  const stripped = envName.replace(
+    /_(?:CERTS_URL|WEBHOOK_URL|HEARTBEAT_URL|ENDPOINT|MCP_URL|GRAPHQL_URL|FEED_URL|ATTRIBUTION_URL)$/,
+    "",
+  );
+  return stripped.toLowerCase().replaceAll("_", "-").replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "");
+}
+
+function scanExtendedEnvReferences(root: string, scanDirs: readonly string[]): ExternalServiceReference[] {
+  const files: string[] = [];
+  for (const dir of scanDirs) walkFilesForExtendedEnv(root, dir, files);
+  const refs: ExternalServiceReference[] = [];
+  for (const relFile of files) {
+    const content = fs.readFileSync(path.join(root, relFile), "utf8");
+    const lines = content.split(/\r?\n/);
+    for (let i = 0; i < lines.length; i += 1) {
+      const line = lines[i]!;
+      const trimmed = line.trim();
+      if (trimmed.startsWith("//") || trimmed.startsWith("*")) continue;
+      EXTENDED_ENV_RE.lastIndex = 0;
+      for (const match of line.matchAll(EXTENDED_ENV_RE)) {
+        const envName = match[1]!;
+        if (envName.startsWith("USE_")) continue;
+        const service = inferServiceFromExtendedEnv(envName);
+        if (!service || service === "app" || service === "vite" || service === "public" || service === "node") continue;
+        refs.push({ kind: "env", service, value: envName, file: relFile, line: i + 1 });
+      }
+    }
+  }
+  return refs;
+}
 
 const TEST_FILE_RE = /(?:^|\/)(?:__tests__|tests?)\/|\.(?:test|spec)\.[mc]?[tj]sx?$/i;
 
@@ -178,29 +245,33 @@ export function auditThenetworkExternalServices(
   const scanDirs = options?.scanDirs ?? PRODUCTION_SCAN_DIRS;
 
   const rawAudit = auditExternalServices(resolvedRoot, { manifestPath, scanDirs });
+  const extendedRefs = scanExtendedEnvReferences(resolvedRoot, scanDirs);
   const byService = new Map<string, ExternalServiceReference[]>();
 
-  for (const svc of rawAudit.services) {
-    for (const ref of svc.references) {
-      if (shouldIgnoreReference(ref)) continue;
-      const canonical = canonicalizeService(ref);
-      if (IGNORED_SERVICES.has(canonical)) continue;
-      const normalizedRef: ExternalServiceReference = { ...ref, service: canonical };
-      const list = byService.get(canonical) ?? [];
-      if (
-        !list.some(
-          (item) =>
-            item.kind === normalizedRef.kind &&
-            item.value === normalizedRef.value &&
-            item.file === normalizedRef.file &&
-            item.line === normalizedRef.line,
-        )
-      ) {
-        list.push(normalizedRef);
-        byService.set(canonical, list);
-      }
+  const ingestRef = (ref: ExternalServiceReference): void => {
+    if (shouldIgnoreReference(ref)) return;
+    const canonical = canonicalizeService(ref);
+    if (IGNORED_SERVICES.has(canonical)) return;
+    const normalizedRef: ExternalServiceReference = { ...ref, service: canonical };
+    const list = byService.get(canonical) ?? [];
+    if (
+      !list.some(
+        (item) =>
+          item.kind === normalizedRef.kind &&
+          item.value === normalizedRef.value &&
+          item.file === normalizedRef.file &&
+          item.line === normalizedRef.line,
+      )
+    ) {
+      list.push(normalizedRef);
+      byService.set(canonical, list);
     }
+  };
+
+  for (const svc of rawAudit.services) {
+    for (const ref of svc.references) ingestRef(ref);
   }
+  for (const ref of extendedRefs) ingestRef(ref);
 
   const manifestByService = new Map(rawAudit.manifest.entries.map((entry) => [entry.service, entry]));
   const services: AuditedExternalService[] = [];
@@ -210,8 +281,14 @@ export function auditThenetworkExternalServices(
       manifestByService.get(service) ??
       rawAudit.manifest.entries.find(
         (entry) =>
-          Boolean(entry.baseUrlEnv) &&
-          references.some((ref) => ref.kind === "env" && ref.value === entry.baseUrlEnv),
+          entry.aliases?.includes(service) ||
+          (Boolean(entry.baseUrlEnv) &&
+            references.some((ref) => ref.kind === "env" && ref.value === entry.baseUrlEnv)) ||
+          Boolean(
+            entry.baseUrlEnvs?.some((envVar) =>
+              references.some((ref) => ref.kind === "env" && ref.value === envVar),
+            ),
+          ),
       );
     services.push({
       service,

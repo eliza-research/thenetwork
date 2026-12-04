@@ -58,8 +58,7 @@ export function App() {
   const s = useStore();
   const [token, setToken] = useState("");
   useEffect(() => {
-    store.load();
-    store.connect();
+    void store.load({ connect: true });
     return () => { store.disconnect(); };
   }, []);
   useEffect(() => {

@@ -889,6 +889,7 @@ export interface MarketingStore {
   getHumanPhoneHash?(id: string): Promise<string | null>;
   getHumanPlatformPhoneHash(id: string): Promise<string | null>;
   listPlatformPhoneHashesForEmail(normalizedEmail: string): Promise<readonly string[]>;
+  hasKnownContactEmails?(emails: readonly string[]): Promise<Set<string>>;
   isPhoneHashSuppressed?(phoneHash: string): Promise<boolean>;
   listHumans(
     filter?: { city?: string; role?: HumanRole; stopped?: boolean } & PaginationFilter,
@@ -2343,6 +2344,25 @@ export class MemoryMarketingStore implements MarketingStore {
       if (hash && human.contactEmail?.trim().toLowerCase() === normalizedEmail) hashes.add(hash);
     }
     return Promise.resolve([...hashes]);
+  }
+
+  hasKnownContactEmails(emails: readonly string[]): Promise<Set<string>> {
+    const wanted = new Set(emails.map((e) => e.trim().toLowerCase()).filter(Boolean));
+    const found = new Set<string>();
+    if (wanted.size === 0) return Promise.resolve(found);
+    for (const h of this.humans.values()) {
+      const e = h.contactEmail?.trim().toLowerCase();
+      if (e && wanted.has(e)) found.add(e);
+    }
+    for (const v of this.vipProspects.values()) {
+      const e = v.contactEmail?.trim().toLowerCase();
+      if (e && wanted.has(e)) found.add(e);
+    }
+    for (const d of this.bdDeals.values()) {
+      const e = d.contactEmail?.trim().toLowerCase();
+      if (e && wanted.has(e)) found.add(e);
+    }
+    return Promise.resolve(found);
   }
 
   async isPhoneHashSuppressed(phoneHash: string): Promise<boolean> {
@@ -6415,6 +6435,25 @@ export class PgMarketingStore implements MarketingStore {
     return rows.map(row => row.platform_phone_hash);
   }
 
+  async hasKnownContactEmails(emails: readonly string[]): Promise<Set<string>> {
+    const normalized = [...new Set(emails.map((e) => e.trim().toLowerCase()).filter(Boolean))];
+    if (normalized.length === 0) return new Set();
+    const rows = await this.sql<{ email: string }[]>`
+      select distinct lower(btrim(contact_email)) as email
+      from marketing.humans
+      where contact_email is not null and lower(btrim(contact_email)) = any(${normalized}::text[])
+      union
+      select distinct lower(btrim(contact_email)) as email
+      from marketing.vip_prospects
+      where contact_email is not null and lower(btrim(contact_email)) = any(${normalized}::text[])
+      union
+      select distinct lower(btrim(contact_email)) as email
+      from marketing.bd_deals
+      where contact_email is not null and lower(btrim(contact_email)) = any(${normalized}::text[])
+    `;
+    return new Set(rows.map((r) => asStr(r.email)).filter(Boolean));
+  }
+
   async isPhoneHashSuppressed(phoneHash: string): Promise<boolean> {
     return isGloballySuppressedPhoneHash(this.sql, phoneHash);
   }
@@ -8975,24 +9014,35 @@ export class PgMarketingStore implements MarketingStore {
   async updateBanditArmsBatch(updates: readonly BanditArmBatchUpdate[]): Promise<BanditArm[]> {
     if (updates.length === 0) return [];
     const now = new Date(this.clock.now());
-    return this.sql.begin(async (tx) => {
-      const results: BanditArm[] = [];
-      for (const patch of updates) {
-        const rows = await tx`
-          update marketing.bandit_arms set
-            alpha = ${patch.alpha},
-            beta = ${patch.beta},
-            weight = ${patch.weight},
-            status = ${patch.status},
-            updated_at = ${now}
-          where id = ${patch.id}
-          returning *
-        `;
-        const row = firstRow(rows);
-        if (row) results.push(this.mapBanditArm(row));
-      }
-      return results;
-    });
+    const ids = updates.map((u) => u.id);
+    const alphas = updates.map((u) => u.alpha);
+    const betas = updates.map((u) => u.beta);
+    const weights = updates.map((u) => u.weight);
+    const statuses = updates.map((u) => u.status);
+    const rows = await this.sql`
+      update marketing.bandit_arms as target set
+        alpha = v.alpha,
+        beta = v.beta,
+        weight = v.weight,
+        status = v.status,
+        updated_at = ${now}
+      from unnest(
+        ${ids}::text[],
+        ${alphas}::double precision[],
+        ${betas}::double precision[],
+        ${weights}::double precision[],
+        ${statuses}::text[]
+      ) as v(id, alpha, beta, weight, status)
+      where target.id = v.id
+      returning target.*
+    `;
+    const byId = new Map(allRows(rows).map((row) => [asStr(row.id), this.mapBanditArm(row)]));
+    const ordered: BanditArm[] = [];
+    for (const u of updates) {
+      const arm = byId.get(u.id);
+      if (arm) ordered.push(arm);
+    }
+    return ordered;
   }
 
   async upsertCityPack(
@@ -9244,37 +9294,91 @@ export class PgMarketingStore implements MarketingStore {
   async getDesireLaneAggregates(campaignId?: string): Promise<DesireLaneAggregate[]> {
     const cid = campaignId ?? null;
     const rows = await this.sql`
-      with lanes as (
-        select desire_lane as lane from marketing.campaigns where desire_lane is not null and (${cid}::text is null or id = ${cid})
-        union
-        select desire_lane as lane from marketing.tasks where desire_lane is not null and (${cid}::text is null or campaign_id = ${cid})
-        union
-        select desire_lane as lane from marketing.bandit_arms where desire_lane is not null and (${cid}::text is null or campaign_id = ${cid})
-        union
-        select desire_lane as lane from marketing.bd_deals where desire_lane is not null and (${cid}::text is null or campaign_id = ${cid})
-        union
-        select desire_lane as lane from marketing.vip_prospects where desire_lane is not null and (${cid}::text is null or campaign_id = ${cid})
-        union
-        select desire_lane as lane from marketing.video_assets where desire_lane is not null and (${cid}::text is null or campaign_id = ${cid})
-        union
-        select desire_lane as lane from marketing.attribution_events where desire_lane is not null and is_adult_verified and (${cid}::text is null or campaign_id = ${cid})
+      with
+      c_agg as (
+        select desire_lane as lane, count(*)::int as campaigns, coalesce(sum(spent_cents), 0)::bigint as spend_cents
+        from marketing.campaigns
+        where desire_lane is not null and (${cid}::text is null or id = ${cid})
+        group by desire_lane
+      ),
+      t_agg as (
+        select desire_lane as lane, count(*)::int as tasks
+        from marketing.tasks
+        where desire_lane is not null and (${cid}::text is null or campaign_id = ${cid})
+        group by desire_lane
+      ),
+      a_agg as (
+        select
+          desire_lane as lane,
+          count(*)::int as arms,
+          coalesce(sum(signups), 0)::int as arm_signups,
+          coalesce(sum(verified_outcomes), 0)::int as arm_outcomes
+        from marketing.bandit_arms
+        where desire_lane is not null and (${cid}::text is null or campaign_id = ${cid})
+        group by desire_lane
+      ),
+      d_agg as (
+        select desire_lane as lane, count(*)::int as deals
+        from marketing.bd_deals
+        where desire_lane is not null and (${cid}::text is null or campaign_id = ${cid})
+        group by desire_lane
+      ),
+      v_agg as (
+        select desire_lane as lane, count(*)::int as vips
+        from marketing.vip_prospects
+        where desire_lane is not null and (${cid}::text is null or campaign_id = ${cid})
+        group by desire_lane
+      ),
+      va_agg as (
+        select desire_lane as lane, count(*)::int as videos
+        from marketing.video_assets
+        where desire_lane is not null and (${cid}::text is null or campaign_id = ${cid})
+        group by desire_lane
+      ),
+      ev_agg as (
+        select
+          desire_lane as lane,
+          coalesce(sum(case when arm_id is not null and event_type in ('signup_verified_adult', 'signup_verified_18plus') then count else 0 end), 0)::int as attr_arm_signups,
+          coalesce(sum(case when arm_id is not null and is_adult_verified then count else 0 end), 0)::int as attr_arm_outcomes,
+          coalesce(sum(case when arm_id is null and event_type in ('signup_verified_adult', 'signup_verified_18plus') then count else 0 end), 0)::int as attr_signups,
+          coalesce(sum(case when arm_id is null and is_adult_verified then count else 0 end), 0)::int as attr_outcomes,
+          bool_or(is_adult_verified) as has_verified
+        from marketing.attribution_events
+        where desire_lane is not null and (${cid}::text is null or campaign_id = ${cid})
+        group by desire_lane
+      ),
+      lanes as (
+        select lane from c_agg
+        union select lane from t_agg
+        union select lane from a_agg
+        union select lane from d_agg
+        union select lane from v_agg
+        union select lane from va_agg
+        union select lane from ev_agg where has_verified
       )
       select
         l.lane,
-        (select count(*)::int from marketing.campaigns c where c.desire_lane = l.lane and (${cid}::text is null or c.id = ${cid})) as campaigns,
-        (select coalesce(sum(c.spent_cents), 0)::bigint from marketing.campaigns c where c.desire_lane = l.lane and (${cid}::text is null or c.id = ${cid})) as spend_cents,
-        (select count(*)::int from marketing.tasks t where t.desire_lane = l.lane and (${cid}::text is null or t.campaign_id = ${cid})) as tasks,
-        (select count(*)::int from marketing.bandit_arms a where a.desire_lane = l.lane and (${cid}::text is null or a.campaign_id = ${cid})) as arms,
-        (select coalesce(sum(a.signups), 0)::int from marketing.bandit_arms a where a.desire_lane = l.lane and (${cid}::text is null or a.campaign_id = ${cid})) as arm_signups,
-        (select coalesce(sum(a.verified_outcomes), 0)::int from marketing.bandit_arms a where a.desire_lane = l.lane and (${cid}::text is null or a.campaign_id = ${cid})) as arm_outcomes,
-        (select count(*)::int from marketing.bd_deals d where d.desire_lane = l.lane and (${cid}::text is null or d.campaign_id = ${cid})) as deals,
-        (select count(*)::int from marketing.vip_prospects v where v.desire_lane = l.lane and (${cid}::text is null or v.campaign_id = ${cid})) as vips,
-        (select count(*)::int from marketing.video_assets va where va.desire_lane = l.lane and (${cid}::text is null or va.campaign_id = ${cid})) as videos,
-        (select coalesce(sum(case when ev.event_type in ('signup_verified_adult', 'signup_verified_18plus') then ev.count else 0 end), 0)::int from marketing.attribution_events ev where ev.desire_lane = l.lane and ev.arm_id is not null and (${cid}::text is null or ev.campaign_id = ${cid})) as attr_arm_signups,
-        (select coalesce(sum(case when ev.is_adult_verified then ev.count else 0 end), 0)::int from marketing.attribution_events ev where ev.desire_lane = l.lane and ev.arm_id is not null and (${cid}::text is null or ev.campaign_id = ${cid})) as attr_arm_outcomes,
-        (select coalesce(sum(case when ev.event_type in ('signup_verified_adult', 'signup_verified_18plus') then ev.count else 0 end), 0)::int from marketing.attribution_events ev where ev.desire_lane = l.lane and ev.arm_id is null and (${cid}::text is null or ev.campaign_id = ${cid})) as attr_signups,
-        (select coalesce(sum(case when ev.is_adult_verified then ev.count else 0 end), 0)::int from marketing.attribution_events ev where ev.desire_lane = l.lane and ev.arm_id is null and (${cid}::text is null or ev.campaign_id = ${cid})) as attr_outcomes
+        coalesce(c.campaigns, 0)::int as campaigns,
+        coalesce(c.spend_cents, 0)::bigint as spend_cents,
+        coalesce(t.tasks, 0)::int as tasks,
+        coalesce(a.arms, 0)::int as arms,
+        coalesce(a.arm_signups, 0)::int as arm_signups,
+        coalesce(a.arm_outcomes, 0)::int as arm_outcomes,
+        coalesce(d.deals, 0)::int as deals,
+        coalesce(v.vips, 0)::int as vips,
+        coalesce(va.videos, 0)::int as videos,
+        coalesce(ev.attr_arm_signups, 0)::int as attr_arm_signups,
+        coalesce(ev.attr_arm_outcomes, 0)::int as attr_arm_outcomes,
+        coalesce(ev.attr_signups, 0)::int as attr_signups,
+        coalesce(ev.attr_outcomes, 0)::int as attr_outcomes
       from lanes l
+      left join c_agg c on c.lane = l.lane
+      left join t_agg t on t.lane = l.lane
+      left join a_agg a on a.lane = l.lane
+      left join d_agg d on d.lane = l.lane
+      left join v_agg v on v.lane = l.lane
+      left join va_agg va on va.lane = l.lane
+      left join ev_agg ev on ev.lane = l.lane
       order by l.lane asc
     `;
     return allRows(rows).map((r) => ({
@@ -9294,33 +9398,73 @@ export class PgMarketingStore implements MarketingStore {
 
   async getCityReadinessAggregates(): Promise<CityReadinessAggregate[]> {
     const rows = await this.sql`
-      with cities as (
-        select lower(city) as city from marketing.campaigns
-        union
-        select lower(city) as city from marketing.tasks
-        union
-        select lower(city) as city from marketing.bd_deals
-        union
-        select lower(city) as city from marketing.vip_prospects
-        union
-        select lower(city) as city from marketing.qr_batches
-        union
-        select lower(city) as city from marketing.attribution_events
+      with
+      c_agg as (
+        select
+          lower(city) as city,
+          count(*)::int as campaigns,
+          count(*) filter (where status = 'active')::int as active_campaigns,
+          coalesce(sum(spent_cents), 0)::bigint as spent_cents,
+          coalesce(sum(monthly_budget_cents), 0)::bigint as monthly_budget_cents
+        from marketing.campaigns
+        group by lower(city)
+      ),
+      t_agg as (
+        select lower(city) as city, count(*)::int as tasks
+        from marketing.tasks
+        group by lower(city)
+      ),
+      d_agg as (
+        select
+          lower(city) as city,
+          count(*)::int as deals_total,
+          count(*) filter (where stage in ('live', 'audited', 'kit_shipped'))::int as deals_live
+        from marketing.bd_deals
+        group by lower(city)
+      ),
+      v_agg as (
+        select lower(city) as city, count(*)::int as vips
+        from marketing.vip_prospects
+        group by lower(city)
+      ),
+      q_agg as (
+        select lower(city) as city, count(*)::int as qr_batches
+        from marketing.qr_batches
+        group by lower(city)
+      ),
+      ev_agg as (
+        select lower(city) as city, coalesce(sum(count), 0)::int as verified_signups
+        from marketing.attribution_events
         where event_type in ('signup_verified_adult', 'signup_verified_18plus')
+        group by lower(city)
+      ),
+      cities as (
+        select city from c_agg
+        union select city from t_agg
+        union select city from d_agg
+        union select city from v_agg
+        union select city from q_agg
+        union select city from ev_agg
       )
       select
         c.city,
-        (select count(*)::int from marketing.campaigns x where lower(x.city) = c.city) as campaigns,
-        (select count(*)::int from marketing.campaigns x where lower(x.city) = c.city and x.status = 'active') as active_campaigns,
-        (select coalesce(sum(x.spent_cents), 0)::bigint from marketing.campaigns x where lower(x.city) = c.city) as spent_cents,
-        (select coalesce(sum(x.monthly_budget_cents), 0)::bigint from marketing.campaigns x where lower(x.city) = c.city) as monthly_budget_cents,
-        (select count(*)::int from marketing.tasks x where lower(x.city) = c.city) as tasks,
-        (select count(*)::int from marketing.bd_deals x where lower(x.city) = c.city) as deals_total,
-        (select count(*)::int from marketing.bd_deals x where lower(x.city) = c.city and x.stage in ('live', 'audited', 'kit_shipped')) as deals_live,
-        (select count(*)::int from marketing.vip_prospects x where lower(x.city) = c.city) as vips,
-        (select count(*)::int from marketing.qr_batches x where lower(x.city) = c.city) as qr_batches,
-        (select coalesce(sum(x.count), 0)::int from marketing.attribution_events x where lower(x.city) = c.city and x.event_type in ('signup_verified_adult', 'signup_verified_18plus')) as verified_signups
+        coalesce(ca.campaigns, 0)::int as campaigns,
+        coalesce(ca.active_campaigns, 0)::int as active_campaigns,
+        coalesce(ca.spent_cents, 0)::bigint as spent_cents,
+        coalesce(ca.monthly_budget_cents, 0)::bigint as monthly_budget_cents,
+        coalesce(ta.tasks, 0)::int as tasks,
+        coalesce(da.deals_total, 0)::int as deals_total,
+        coalesce(da.deals_live, 0)::int as deals_live,
+        coalesce(va.vips, 0)::int as vips,
+        coalesce(qa.qr_batches, 0)::int as qr_batches,
+        coalesce(ea.verified_signups, 0)::int as verified_signups
       from cities c
+      left join c_agg ca on ca.city = c.city
+      left join t_agg ta on ta.city = c.city
+      left join d_agg da on da.city = c.city
+      left join v_agg va on va.city = c.city
+      left join q_agg qa on qa.city = c.city
+      left join ev_agg ea on ea.city = c.city
       order by c.city asc
     `;
     return allRows(rows).map((r) => ({

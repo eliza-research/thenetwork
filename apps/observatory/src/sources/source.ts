@@ -81,10 +81,12 @@ export interface DataSource {
   analyticsSql?(sqlText: string): Promise<ObservatorySqlResult>;
   trajectories?(query: TrajectoryQuery, opts?: { allowPayload?: boolean }): Promise<ObservatoryTrajectoriesResponse>;
   trajectoryDetail?(traceId: string, opts?: { decrypt?: boolean; allowPayload?: boolean }): Promise<ObservatoryTraceDetailResponse>;
+  mockBaseUrl?(): Promise<string | null>;
   mockTraffic?(filter?: { service?: string; status?: number; limit?: number }): Promise<MockTrafficResponse>;
   mockChaos?(): Promise<UnifiedChaosRule[]>;
   addMockChaos?(rule: UnifiedChaosRule): Promise<UnifiedChaosRule[]>;
   deleteMockChaos?(id?: string): Promise<UnifiedChaosRule[]>;
+  clearMockChaosCache?(): void;
   /** Deltas pushed as the source changes (about 4 per second while anything changes). */
   subscribe(fn: (d: ObsDelta) => void): () => void;
   dispose(): Promise<void>;

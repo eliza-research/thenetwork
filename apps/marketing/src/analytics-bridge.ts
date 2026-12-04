@@ -185,6 +185,22 @@ const WEEKDAY_MAP: Record<string, number> = {
   Sat: 6,
 };
 
+const TZ_FORMATTER_CACHE = new Map<string, Intl.DateTimeFormat>();
+
+function getTzFormatter(tz: string): Intl.DateTimeFormat {
+  let fmt = TZ_FORMATTER_CACHE.get(tz);
+  if (!fmt) {
+    fmt = new Intl.DateTimeFormat("en-US", {
+      timeZone: tz,
+      weekday: "short",
+      hour: "2-digit",
+      hour12: false,
+    });
+    TZ_FORMATTER_CACHE.set(tz, fmt);
+  }
+  return fmt;
+}
+
 function toCityLocalDayHour(tsMs: number, city: string): { dayOfWeek: number; hour: number } {
   const tz = getCity(city.trim().toLowerCase())?.tz;
   const d = new Date(tsMs);
@@ -192,12 +208,7 @@ function toCityLocalDayHour(tsMs: number, city: string): { dayOfWeek: number; ho
     return { dayOfWeek: d.getUTCDay(), hour: d.getUTCHours() };
   }
   try {
-    const parts = new Intl.DateTimeFormat("en-US", {
-      timeZone: tz,
-      weekday: "short",
-      hour: "2-digit",
-      hour12: false,
-    }).formatToParts(d);
+    const parts = getTzFormatter(tz).formatToParts(d);
     const weekday = parts.find((p) => p.type === "weekday")?.value ?? "";
     const hourStr = parts.find((p) => p.type === "hour")?.value ?? "";
     const dayOfWeek = WEEKDAY_MAP[weekday] ?? d.getUTCDay();
@@ -229,6 +240,17 @@ export class MarketingAnalyticsRuntime {
     unverifiedAdultPayouts: 0,
   };
   private extraSafetyViolations = 0;
+  private engineCache: {
+    expiresAt: number;
+    value: {
+      engine: AnalyticsEngine;
+      commitEntries: Array<{ campaignId: string; adapterId: string; amountCents: number; occurredAt: number }>;
+    };
+  } | null = null;
+  private engineInFlight: Promise<{
+    engine: AnalyticsEngine;
+    commitEntries: Array<{ campaignId: string; adapterId: string; amountCents: number; occurredAt: number }>;
+  }> | null = null;
 
   constructor(opts: {
     store: MarketingStore;
@@ -294,6 +316,8 @@ export class MarketingAnalyticsRuntime {
 
   invalidateCache(): void {
     this.cache.clear();
+    this.engineCache = null;
+    this.engineInFlight = null;
   }
 
   private async hydrateSafetyCounters(): Promise<void> {
@@ -369,7 +393,7 @@ export class MarketingAnalyticsRuntime {
     }
 
     if (restored) {
-      this.cache.clear();
+      this.invalidateCache();
     }
     return { safetyCountersRestored: restored };
   }
@@ -424,7 +448,7 @@ export class MarketingAnalyticsRuntime {
     else if (kind === "unverified_adult_payout") this.safetyCounters.unverifiedAdultPayouts += n;
     else this.extraSafetyViolations += n;
     this.persistSafetyCounters();
-    this.cache.clear();
+    this.invalidateCache();
   }
 
   recordSafetyViolation(
@@ -464,7 +488,7 @@ export class MarketingAnalyticsRuntime {
       if (oldest === undefined) break;
       this.liveMembers.delete(oldest);
     }
-    this.cache.clear();
+    this.invalidateCache();
   }
 
   private updateMemberLifecycle(
@@ -569,10 +593,33 @@ export class MarketingAnalyticsRuntime {
     if (this.liveOutreach.length > 10_000) {
       this.liveOutreach.splice(0, this.liveOutreach.length - 10_000);
     }
-    this.cache.clear();
+    this.invalidateCache();
   }
 
   private async buildEngine(): Promise<{
+    engine: AnalyticsEngine;
+    commitEntries: Array<{ campaignId: string; adapterId: string; amountCents: number; occurredAt: number }>;
+  }> {
+    const now = this.clock.now();
+    if (this.engineCache && now < this.engineCache.expiresAt) {
+      return this.engineCache.value;
+    }
+    if (this.engineInFlight) {
+      return this.engineInFlight;
+    }
+    const buildPromise = this.computeEngineSnapshot().then((value) => {
+      this.engineCache = { expiresAt: this.clock.now() + 5_000, value };
+      return value;
+    }).finally(() => {
+      if (this.engineInFlight === buildPromise) {
+        this.engineInFlight = null;
+      }
+    });
+    this.engineInFlight = buildPromise;
+    return buildPromise;
+  }
+
+  private async computeEngineSnapshot(): Promise<{
     engine: AnalyticsEngine;
     commitEntries: Array<{ campaignId: string; adapterId: string; amountCents: number; occurredAt: number }>;
   }> {
@@ -1134,22 +1181,29 @@ export class MarketingAnalyticsRuntime {
     ]);
 
     if (typeof this.store.upsertTrajectoryManifest === "function") {
-      for (const row of rawTraces) {
-        await this.store
-          .upsertTrajectoryManifest({
-            traceId: row.traceId,
-            appId: row.appId,
-            kind: row.kind,
-            entityId: row.entityId,
-            status: row.status,
-            startedAt: row.startedAt,
-            endedAt: row.startedAt + Math.max(0, row.durationMs),
-            spanCount: row.spanCount,
-            flags: row.flags,
-            manifest: row as unknown as Record<string, unknown>,
-          })
-          .catch(() => undefined);
-      }
+      const persistedById = new Map(persisted.map((p) => [p.traceId, p]));
+      const toPersist = rawTraces.filter((row) => {
+        const existing = persistedById.get(row.traceId);
+        return !existing || existing.spanCount !== row.spanCount || existing.status !== row.status;
+      });
+      await Promise.all(
+        toPersist.map((row) =>
+          this.store
+            .upsertTrajectoryManifest({
+              traceId: row.traceId,
+              appId: row.appId,
+              kind: row.kind,
+              entityId: row.entityId,
+              status: row.status,
+              startedAt: row.startedAt,
+              endedAt: row.startedAt + Math.max(0, row.durationMs),
+              spanCount: row.spanCount,
+              flags: row.flags,
+              manifest: row as unknown as Record<string, unknown>,
+            })
+            .catch(() => undefined),
+        ),
+      );
     }
 
     const hydrateManifest = (p: {

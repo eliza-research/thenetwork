@@ -634,6 +634,77 @@ export type ToastItem = {
   message: string;
 };
 
+export type EmulatorManifestEntry = {
+  service?: string;
+  name?: string;
+  tier?: string;
+  emulator?: string;
+  status?: string;
+  verified?: boolean;
+  files?: string[];
+  [key: string]: unknown;
+};
+
+export type EmulatorManifestPayload = {
+  ok?: boolean;
+  emulateActive: boolean;
+  embedded: boolean;
+  mockBaseUrl: string | null;
+  manifest: {
+    version?: string | number;
+    entries?: EmulatorManifestEntry[];
+    services?: Record<string, EmulatorManifestEntry> | EmulatorManifestEntry[];
+    [key: string]: unknown;
+  };
+};
+
+export type EmulatorFaultRule = {
+  id?: string;
+  service?: string;
+  method?: string;
+  path?: string;
+  pathPattern?: string;
+  status?: number;
+  delayMs?: number;
+  remaining?: number;
+  probability?: number;
+  fault?: {
+    kind?: string;
+    status?: number;
+    delayMs?: number;
+    body?: unknown;
+    [key: string]: unknown;
+  };
+  enabled?: boolean;
+  [key: string]: unknown;
+};
+
+export type EmulatorRequestEntry = {
+  id?: string;
+  seq?: number;
+  atMs?: number;
+  at?: string;
+  service: string;
+  method: string;
+  path: string;
+  status: number;
+  latencyMs?: number;
+  durationMs?: number;
+  chaosApplied?: string | null;
+  webhookFired?: boolean;
+  [key: string]: unknown;
+};
+
+export type EmulatorStatusPayload = {
+  ok?: boolean;
+  emulateActive: boolean;
+  embedded: boolean;
+  mockBaseUrl: string | null;
+  activeFaults: EmulatorFaultRule[];
+  requestCount: number;
+  webhooks: Array<{ id: string; service: string; url: string; active?: boolean }>;
+};
+
 export type WorkspaceDatasets = {
   campaigns: Campaign[];
   agents: MarketingAgent[];

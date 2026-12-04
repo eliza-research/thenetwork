@@ -26,6 +26,31 @@ import { formatMicrosUsd, humanize } from "../format.ts";
 import { marketingStore, useMarketingStore } from "../store.ts";
 
 const providers = ["chatgpt", "claude", "gemini", "surplus"];
+const emulatorServiceOptions = [
+  "*",
+  "llm",
+  "email",
+  "resend",
+  "gmail_web",
+  "twilio",
+  "blooio",
+  "social",
+  "ads",
+  "apollo",
+  "stripe",
+  "tremendous",
+  "dub",
+  "luma",
+  "rentahuman",
+  "devices",
+  "discovery",
+];
+const faultPresets = [
+  { id: "429", label: "HTTP 429 Rate Limit", status: 429, delayMs: 0 },
+  { id: "500", label: "HTTP 500 Server Error", status: 500, delayMs: 0 },
+  { id: "delay", label: "Slow Response (1500ms)", status: undefined, delayMs: 1500 },
+  { id: "403", label: "HTTP 403 Challenge / Forbidden", status: 403, delayMs: 0 },
+];
 
 function toWaterfallStatus(status: string): TraceSpanStatus {
   if (status === "ok" || status === "cached") return "ok";
@@ -57,6 +82,17 @@ export function FleetOpsWorkspace() {
   const [devPlatform, setDevPlatform] = useState<"macbook" | "android" | "ios">("android");
   const [devHost, setDevHost] = useState("local-mac");
   const [devSerial, setDevSerial] = useState("");
+
+  const [emuServiceFilter, setEmuServiceFilter] = useState("all");
+  const [faultService, setFaultService] = useState("twilio");
+  const [faultPreset, setFaultPreset] = useState("429");
+  const [faultProb, setFaultProb] = useState("1");
+  const [simSender, setSimSender] = useState("+12125550199");
+  const [simText, setSimText] = useState("STOP");
+  const [simGmailFrom, setSimGmailFrom] = useState("prospect@example.com");
+  const [simGmailSubject, setSimGmailSubject] = useState("Re: Quick intro in NYC");
+  const [simGmailBody, setSimGmailBody] = useState("Count me in for Thursday evening.");
+  const [simDtmfDigits, setSimDtmfDigits] = useState("123456");
 
   const agents = Array.isArray(s.datasets.agents) ? s.datasets.agents : [];
   const devices = Array.isArray(s.datasets.devices) ? s.datasets.devices : [];
@@ -288,6 +324,90 @@ export function FleetOpsWorkspace() {
       setBusy(null);
     }
   };
+
+  const handleInjectFault = async (event: FormEvent) => {
+    event.preventDefault();
+    setBusy("emu-fault");
+    try {
+      const preset = faultPresets.find((p) => p.id === faultPreset) ?? faultPresets[0];
+      if (!preset) return;
+      const prob = Math.max(0.05, Math.min(1, Number(faultProb) || 1));
+      await marketingStore.api.injectEmulatorFault({
+        service: faultService,
+        ...(preset.status !== undefined ? { status: preset.status } : {}),
+        ...(preset.delayMs > 0 ? { delayMs: preset.delayMs } : {}),
+        probability: prob,
+      });
+      marketingStore.pushToast("ok", `Injected ${preset.label} fault on ${faultService}`);
+      await marketingStore.loadEmulators(emuServiceFilter === "all" ? undefined : emuServiceFilter);
+    } catch (err) {
+      marketingStore.pushToast("destructive", err instanceof Error ? err.message : "Failed to inject fault");
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const handleClearFault = async (id?: string) => {
+    setBusy(id ? `emu-clear-${id}` : "emu-clear-all");
+    try {
+      await marketingStore.api.clearEmulatorFault(id);
+      marketingStore.pushToast("ok", id ? `Cleared fault ${id}` : "Cleared all emulator faults");
+      await marketingStore.loadEmulators(emuServiceFilter === "all" ? undefined : emuServiceFilter);
+    } catch (err) {
+      marketingStore.pushToast("destructive", err instanceof Error ? err.message : "Failed to clear fault");
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const handleResetEmulators = async () => {
+    setBusy("emu-reset");
+    try {
+      await marketingStore.api.resetEmulators();
+      marketingStore.pushToast("ok", "Reset emulator state, traffic log, and re-registered webhooks");
+      await marketingStore.loadEmulators(emuServiceFilter === "all" ? undefined : emuServiceFilter);
+    } catch (err) {
+      marketingStore.pushToast("destructive", err instanceof Error ? err.message : "Failed to reset emulators");
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const runInboundSim = async (key: string, label: string, fn: () => Promise<unknown>) => {
+    setBusy(key);
+    try {
+      await fn();
+      marketingStore.pushToast("ok", label);
+      await Promise.all([
+        marketingStore.loadEmulators(emuServiceFilter === "all" ? undefined : emuServiceFilter),
+        marketingStore.loadCore(),
+      ]);
+    } catch (err) {
+      marketingStore.pushToast("destructive", err instanceof Error ? err.message : "Simulation trigger failed");
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const emuStatus = s.emulatorStatus;
+  const emuActive = Boolean(emuStatus?.emulateActive || s.emulatorManifest?.emulateActive);
+  const manifestRawServices =
+    s.emulatorManifest?.manifest.entries ?? s.emulatorManifest?.manifest.services;
+  const manifestServices = Array.isArray(manifestRawServices)
+    ? manifestRawServices.map((item, idx) => ({
+        key: item.service ?? item.name ?? `svc-${idx}`,
+        ...item,
+      }))
+    : manifestRawServices && typeof manifestRawServices === "object"
+      ? Object.entries(manifestRawServices).map(([key, item]) => ({
+          key,
+          ...item,
+        }))
+      : [];
+  const trafficRows =
+    s.emulatorRequests.length > 0
+      ? s.emulatorRequests
+      : s.datasets.mockTraffic;
 
   return (
     <div className="flex flex-col gap-5">
@@ -759,34 +879,382 @@ export function FleetOpsWorkspace() {
         </section>
       </div>
 
-      <section className="flex flex-col gap-2">
-        <div className="flex items-center justify-between gap-2">
-          <h2 className="text-sm font-semibold text-foreground">External HTTP Mock Traffic</h2>
-          <Button variant="outline" size="sm" onClick={() => void marketingStore.loadWorkspaceData("fleet")}>
-            Refresh Log
-          </Button>
+      <section className="flex flex-col gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="text-sm font-semibold text-foreground">Vibestack Emulators &amp; Fault Armory</h2>
+            <StatusMark
+              tone={emuActive ? "ok" : "neutral"}
+              label={
+                emuActive
+                  ? emuStatus?.embedded
+                    ? "Embedded Twin Active"
+                    : "Emulator Connected"
+                  : "Standby (start with MARKETING_EMULATE=1)"
+              }
+              showLabel
+            />
+            {emuStatus?.mockBaseUrl ? (
+              <span className="font-mono text-xs text-muted-foreground">{emuStatus.mockBaseUrl}</span>
+            ) : null}
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              loading={busy === "emu-refresh"}
+              onClick={() => {
+                setBusy("emu-refresh");
+                void marketingStore
+                  .loadEmulators(emuServiceFilter === "all" ? undefined : emuServiceFilter)
+                  .finally(() => setBusy(null));
+              }}
+            >
+              Refresh Emulators
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={!emuActive}
+              loading={busy === "emu-reset"}
+              onClick={() => void handleResetEmulators()}
+            >
+              Reset Twin State
+            </Button>
+          </div>
         </div>
-        <div className="overflow-x-auto rounded-md border border-border bg-card">
-          <DataTable
-            columns={[
-              { key: "svc", label: "Service" },
-              { key: "req", label: "Request" },
-              { key: "code", label: "Status", numeric: true },
-              { key: "ms", label: "Latency", numeric: true },
-            ]}
-            empty={s.datasets.mockTraffic.length === 0 ? "Step simulation to capture mock HTTP traffic." : undefined}
-          >
-            {s.datasets.mockTraffic.slice(0, 20).map((entry) => (
-              <TableRow key={entry.id ?? `${entry.service}-${entry.seq ?? 0}-${entry.path}`}>
-                <DataCell>{entry.service}</DataCell>
-                <DataCell className="font-mono text-xs">{`${entry.method} ${entry.path}`}</DataCell>
-                <DataCell numeric>
-                  <span className={entry.status >= 400 ? "font-semibold text-destructive" : "text-ok"}>{entry.status}</span>
-                </DataCell>
-                <DataCell numeric muted>{`${entry.latencyMs ?? entry.durationMs ?? 0}ms`}</DataCell>
-              </TableRow>
-            ))}
-          </DataTable>
+
+        <div className="grid gap-4 lg:grid-cols-2">
+          <form className="flex flex-col gap-2.5 rounded-md border border-border bg-card p-3" onSubmit={(e) => void handleInjectFault(e)}>
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-xs font-semibold text-foreground">Fault Injection Armory</h3>
+              {s.emulatorFaults.length > 0 ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  disabled={!emuActive}
+                  loading={busy === "emu-clear-all"}
+                  onClick={() => void handleClearFault()}
+                >
+                  Clear All Faults
+                </Button>
+              ) : null}
+            </div>
+            <div className="grid gap-2 sm:grid-cols-3">
+              <Select aria-label="Fault target service" value={faultService} onValueChange={setFaultService} className="h-8 text-xs">
+                {emulatorServiceOptions.map((svc) => (
+                  <SelectItem key={svc} value={svc}>{svc === "*" ? "All Services (*)" : svc}</SelectItem>
+                ))}
+              </Select>
+              <Select aria-label="Fault preset" value={faultPreset} onValueChange={setFaultPreset} className="h-8 text-xs">
+                {faultPresets.map((p) => (
+                  <SelectItem key={p.id} value={p.id}>{p.label}</SelectItem>
+                ))}
+              </Select>
+              <Input
+                aria-label="Fault probability"
+                placeholder="Probability (0.1-1.0)"
+                value={faultProb}
+                onChange={(e) => setFaultProb(e.target.value)}
+                className="h-8 text-xs"
+              />
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs text-muted-foreground">
+                {`${s.emulatorFaults.length} active fault rule(s) · ${emuStatus?.webhooks.length ?? 0} webhooks registered`}
+              </span>
+              <Button type="submit" variant="primary" size="sm" disabled={!emuActive} loading={busy === "emu-fault"}>
+                Inject Fault
+              </Button>
+            </div>
+            {s.emulatorFaults.length > 0 ? (
+              <div className="flex flex-col gap-1.5 border-t border-border pt-2">
+                {s.emulatorFaults.map((rule, idx) => {
+                  const ruleKey = rule.id ?? `${rule.method ?? "*"}-${rule.path ?? rule.service ?? idx}`;
+                  const targetLabel = rule.path ?? rule.service ?? "*";
+                  const effectLabel =
+                    rule.status !== undefined
+                      ? `HTTP ${rule.status}`
+                      : rule.delayMs
+                        ? `${rule.delayMs}ms`
+                        : (rule.fault?.status !== undefined ? `HTTP ${rule.fault.status}` : (rule.fault?.kind ?? "fault"));
+                  const detailLabel =
+                    rule.remaining !== undefined
+                      ? `rem=${rule.remaining}`
+                      : `p=${rule.probability ?? 1}`;
+                  return (
+                    <div key={ruleKey} className="flex items-center justify-between gap-2 rounded-sm bg-muted/40 px-2 py-1 text-xs">
+                      <span className="font-mono text-foreground">
+                        {`${targetLabel} · ${effectLabel} (${detailLabel})`}
+                      </span>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        loading={busy === (rule.id ? `emu-clear-${rule.id}` : "emu-clear-all")}
+                        onClick={() => void handleClearFault(rule.id)}
+                      >
+                        Clear
+                      </Button>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : null}
+          </form>
+
+          <div className="flex flex-col gap-2.5 rounded-md border border-border bg-card p-3">
+            <h3 className="text-xs font-semibold text-foreground">Inbound Webhook &amp; Event Simulators</h3>
+            <div className="grid gap-2 sm:grid-cols-2">
+              <Input
+                aria-label="Simulated SMS or social sender"
+                placeholder="+12125550199 or @handle"
+                value={simSender}
+                onChange={(e) => setSimSender(e.target.value)}
+                className="h-8 text-xs"
+              />
+              <Input
+                aria-label="Simulated inbound message text"
+                placeholder="STOP, Interested, or I am 16"
+                value={simText}
+                onChange={(e) => setSimText(e.target.value)}
+                className="h-8 text-xs"
+              />
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={!emuActive}
+                loading={busy === "sim-twilio"}
+                onClick={() =>
+                  void runInboundSim("sim-twilio", "Triggered Twilio SMS webhook", () =>
+                    marketingStore.api.simulateWebhook({
+                      service: "twilio",
+                      type: "sms.received",
+                      from: simSender,
+                      body: simText,
+                    }),
+                  )
+                }
+              >
+                Twilio SMS
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={!emuActive}
+                loading={busy === "sim-blooio"}
+                onClick={() =>
+                  void runInboundSim("sim-blooio", "Triggered Blooio inbound webhook", () =>
+                    marketingStore.api.simulateWebhook({
+                      service: "blooio",
+                      type: "message.received",
+                      from: simSender,
+                      text: simText,
+                    }),
+                  )
+                }
+              >
+                Blooio Inbound
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={!emuActive}
+                loading={busy === "sim-social"}
+                onClick={() =>
+                  void runInboundSim("sim-social", "Triggered X inbound DM webhook", () =>
+                    marketingStore.api.simulateSocialInbound({
+                      platform: "x",
+                      fromHandle: simSender.replace(/^\+/, "user_"),
+                      text: simText,
+                      kind: "dm",
+                    }),
+                  )
+                }
+              >
+                Social DM (X)
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={!emuActive}
+                loading={busy === "sim-device"}
+                onClick={() =>
+                  void runInboundSim("sim-device", "Simulated Android CAPTCHA challenge telemetry", () =>
+                    marketingStore.api.simulateDeviceTelemetry({
+                      platform: "android",
+                      batteryPct: 78,
+                      tempC: 35.4,
+                      captchaActive: true,
+                    }),
+                  )
+                }
+              >
+                Device CAPTCHA
+              </Button>
+            </div>
+            <div className="grid gap-2 border-t border-border pt-2 sm:grid-cols-3">
+              <Input
+                aria-label="Simulated Gmail sender"
+                placeholder="sender@example.com"
+                value={simGmailFrom}
+                onChange={(e) => setSimGmailFrom(e.target.value)}
+                className="h-8 text-xs"
+              />
+              <Input
+                aria-label="Simulated Gmail subject"
+                placeholder="Subject"
+                value={simGmailSubject}
+                onChange={(e) => setSimGmailSubject(e.target.value)}
+                className="h-8 text-xs"
+              />
+              <Input
+                aria-label="Simulated Gmail snippet"
+                placeholder="Reply body"
+                value={simGmailBody}
+                onChange={(e) => setSimGmailBody(e.target.value)}
+                className="h-8 text-xs"
+              />
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5">
+                <Input
+                  aria-label="Simulated DTMF digits"
+                  placeholder="6-digit PIN"
+                  value={simDtmfDigits}
+                  onChange={(e) => setSimDtmfDigits(e.target.value)}
+                  className="h-8 w-28 font-mono text-xs"
+                />
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={!emuActive}
+                  loading={busy === "sim-dtmf"}
+                  onClick={() =>
+                    void runInboundSim("sim-dtmf", `Simulated Twilio DTMF (${simDtmfDigits})`, () =>
+                      marketingStore.api.simulateTwilioDtmf({ digits: simDtmfDigits }),
+                    )
+                  }
+                >
+                  Fire DTMF
+                </Button>
+              </div>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={!emuActive}
+                loading={busy === "sim-gmail"}
+                onClick={() =>
+                  void runInboundSim("sim-gmail", `Injected Gmail inbox message from ${simGmailFrom}`, () =>
+                    marketingStore.api.simulateGmailInject({
+                      from: simGmailFrom,
+                      subject: simGmailSubject,
+                      snippet: simGmailBody,
+                      body: simGmailBody,
+                    }),
+                  )
+                }
+              >
+                Inject Gmail Row
+              </Button>
+            </div>
+          </div>
+        </div>
+
+        <div className="grid gap-4 lg:grid-cols-3">
+          <div className="flex flex-col gap-2">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-xs font-semibold text-foreground">
+                {`Manifest Coverage (${manifestServices.length} services)`}
+              </h3>
+            </div>
+            <div className="max-h-72 overflow-y-auto rounded-md border border-border bg-card">
+              <DataTable
+                columns={[
+                  { key: "service", label: "Service" },
+                  { key: "tier", label: "Tier" },
+                  { key: "status", label: "Status" },
+                ]}
+                empty={manifestServices.length === 0 ? "Emulator manifest unavailable." : undefined}
+              >
+                {manifestServices.slice(0, 40).map((entry) => (
+                  <TableRow key={entry.key}>
+                    <DataCell className="font-mono text-xs">{entry.key}</DataCell>
+                    <DataCell muted>{entry.tier ?? "twin"}</DataCell>
+                    <DataCell>
+                      <StatusMark
+                        tone={emuActive ? "ok" : "neutral"}
+                        label={emuActive ? "Emulated" : (entry.status ?? "Defined")}
+                        showLabel
+                      />
+                    </DataCell>
+                  </TableRow>
+                ))}
+              </DataTable>
+            </div>
+          </div>
+
+          <div className="flex flex-col gap-2 lg:col-span-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-xs font-semibold text-foreground">
+                {`Live Twin Request Inspector (${trafficRows.length} shown)`}
+              </h3>
+              <div className="w-44">
+                <Select
+                  aria-label="Filter emulator requests by service"
+                  value={emuServiceFilter}
+                  onValueChange={(svc) => {
+                    setEmuServiceFilter(svc);
+                    void marketingStore.loadEmulators(svc === "all" ? undefined : svc);
+                  }}
+                  className="h-8 text-xs"
+                >
+                  <SelectItem value="all">All Services</SelectItem>
+                  {emulatorServiceOptions
+                    .filter((svc) => svc !== "*")
+                    .map((svc) => (
+                      <SelectItem key={svc} value={svc}>{svc}</SelectItem>
+                    ))}
+                </Select>
+              </div>
+            </div>
+            <div className="max-h-72 overflow-y-auto rounded-md border border-border bg-card">
+              <DataTable
+                columns={[
+                  { key: "svc", label: "Service" },
+                  { key: "req", label: "Request" },
+                  { key: "code", label: "Status", numeric: true },
+                  { key: "ms", label: "Latency", numeric: true },
+                ]}
+                empty={trafficRows.length === 0 ? "Trigger an outbound action or inbound simulator to inspect twin HTTP traffic." : undefined}
+              >
+                {trafficRows.slice(0, 40).map((entry, idx) => {
+                  const pathSegs = (entry.path || "").split("/").filter(Boolean);
+                  const serviceName =
+                    entry.service ||
+                    (pathSegs[0] === "ops" && pathSegs[1]
+                      ? pathSegs[1]
+                      : pathSegs[0] === "wda" && pathSegs[1] === "adb"
+                        ? "devices"
+                        : (pathSegs[0] ?? "mock"));
+                  const statusCode = typeof entry.status === "number" ? entry.status : 200;
+                  return (
+                    <TableRow key={entry.id ?? `${serviceName}-${entry.seq ?? idx}-${entry.path}`}>
+                      <DataCell className="font-mono text-xs">{serviceName}</DataCell>
+                      <DataCell className="font-mono text-xs">{`${entry.method} ${entry.path}`}</DataCell>
+                      <DataCell numeric>
+                        <span className={statusCode >= 400 ? "font-semibold text-destructive" : "text-ok"}>{statusCode}</span>
+                      </DataCell>
+                      <DataCell numeric muted>{`${entry.latencyMs ?? entry.durationMs ?? 0}ms`}</DataCell>
+                    </TableRow>
+                  );
+                })}
+              </DataTable>
+            </div>
+          </div>
         </div>
       </section>
 

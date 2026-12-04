@@ -14,6 +14,7 @@ interface ParsedCli {
   expectedEmail: boolean;
   probe: boolean;
   dryRun: boolean;
+  emulate: boolean;
   city?: string;
   db?: string;
   seed?: string;
@@ -61,6 +62,7 @@ function parseCliArgs(rawArgv: string[]): ParsedCli {
       "expected-email": { type: "boolean", default: false },
       probe: { type: "boolean", default: false },
       "dry-run": { type: "boolean", default: false },
+      emulate: { type: "boolean", default: false },
       city: { type: "string", short: "c" },
       db: { type: "string" },
       seed: { type: "string" },
@@ -105,6 +107,7 @@ function parseCliArgs(rawArgv: string[]): ParsedCli {
     expectedEmail: values["expected-email"] === true,
     probe: values.probe === true,
     dryRun: values["dry-run"] === true,
+    emulate: values.emulate === true,
     city: values.city,
     db: values.db,
     seed: values.seed,
@@ -886,8 +889,15 @@ async function main(): Promise<void> {
           import("./constants.ts"),
           import("./server.ts"),
         ]);
+      const emulate = cli.emulate || process.env.MARKETING_EMULATE === "1";
+      const seedEnv = emulate
+        ? { ...process.env, MARKETING_ENV: process.env.MARKETING_ENV || "development", MARKETING_MOCK_LLM: "1" }
+        : process.env;
       if ((await store.listCampaigns()).length === 0) {
-        await seedCityLaunch(store, city);
+        const seeded = await seedCityLaunch(store, city, { env: seedEnv });
+        if (emulate && !seeded.campaign.billingArmed) {
+          await store.setRiskDial(seeded.campaign.id, seeded.campaign.riskDial, true);
+        }
       }
       const port = cli.port
         ? Number(cli.port)
@@ -897,8 +907,10 @@ async function main(): Promise<void> {
         clock,
         port,
         hostname: cli.host ?? DEFAULT_MARKETING_HOST,
+        emulate,
       });
-      console.log(`Marketing Command Center (${mode}): ${started.url}/#token=${started.token}`);
+      const emuLabel = started.mockBaseUrl ? ` [emulate=${started.mockBaseUrl}]` : "";
+      console.log(`Marketing Command Center (${mode}${emuLabel}): ${started.url}/#token=${started.token}`);
       await new Promise<void>((resolveDone) => {
         let done = false;
         const stop = async () => {

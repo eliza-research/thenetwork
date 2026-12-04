@@ -12,6 +12,9 @@ import {
   type MarketingComplianceRuntime,
 } from "./compliance-runtime.ts";
 import {
+  BRAND_DISPLAY_NAMES,
+  BRAND_DOMAINS,
+  formatMoney,
   marketingLeakAllowlist,
   RENTAHUMAN_BUYER_FEE_RATE,
   RENTAHUMAN_MCP_ENDPOINT,
@@ -156,6 +159,63 @@ function addUtcYears(isoMs: number, years: number): string {
 
 function sha256Hex(value: string): string {
   return createHash("sha256").update(value, "utf8").digest("hex");
+}
+
+function cleanVenueDisplayName(rawName: string): string {
+  return rawName.replace(/\s*\(Principal:[^)]*\)\s*$/i, "").replace(/\s+/g, " ").trim() || rawName.trim();
+}
+
+function brandLabelForApp(app: AppId): string {
+  if (app === "all") return `The Network (${BRAND_DOMAINS.ntwrk})`;
+  return `${BRAND_DISPLAY_NAMES[app]} (${BRAND_DOMAINS[app]})`;
+}
+
+function contractKindLabel(kind: BdContractKind): string {
+  if (kind === "venue_placement") return "Venue Tabletop Placement";
+  if (kind === "event_host_afterparty") return "Event Host Afterparty";
+  return "Independent Contractor Engagement";
+}
+
+export interface BdVenuePitchResult {
+  readonly subject: string;
+  readonly body: string;
+}
+
+export function buildBdVenuePitch(
+  deal: Pick<BdDeal, "venueName" | "city" | "vertical" | "offeredCents"> & {
+    readonly neighborhood?: string | null;
+  },
+): BdVenuePitchResult {
+  const cityCfg = getCityConfig(deal.city);
+  const venue = cleanVenueDisplayName(deal.venueName);
+  const location = deal.neighborhood?.trim() || cityCfg.label;
+  const offerClause =
+    deal.offeredCents > 0
+      ? ` We can also cover up to ${formatMoney(deal.offeredCents, cityCfg.currency)} for a small set of custom coasters.`
+      : "";
+
+  if (deal.vertical === "slop") {
+    return {
+      subject: `Quiet weeknight dates at ${venue}`,
+      body: `Hi ${venue} team — we set up reviewed 18+ local date nights in ${location}, and guests cover their own tabs. Would love to send a few weeknight pairs your way.${offerClause} Open to a quick note on dates?`,
+    };
+  }
+  if (deal.vertical === "peon") {
+    return {
+      subject: `Small builder coffees at ${venue}`,
+      body: `Hi ${venue} team — we host quiet, off-the-record morning coffees for local engineers and founders in ${location} (zero pitching, everyone buys their own drinks). Would love to bring a small table through on a weekday.${offerClause} Open to a quick note?`,
+    };
+  }
+  if (deal.vertical === "friends") {
+    return {
+      subject: `Small neighborhood tables at ${venue}`,
+      body: `Hi ${venue} team — we seat 4-to-6-person platonic neighborhood groups in ${location} on quieter weeknights, and everyone covers their own tab. Would love to bring a regular table to ${venue}.${offerClause} Open to a quick note on dates?`,
+    };
+  }
+  return {
+    subject: `6-seat weeknight dinners at ${venue}`,
+    body: `Hi ${venue} team — we host quiet 6-seat off-the-record dinners in ${location} for local founders, researchers, and artists (everyone covers their own tab). Would love to bring a table to ${venue} on a quieter weeknight.${offerClause} Open to a quick note on dates?`,
+  };
 }
 
 function sanitizeBatchSegment(raw: string): string {
@@ -576,24 +636,26 @@ export class BdPipelineEngine {
     const nowMs = this.clock.now();
     const generatedAtIso = new Date(nowMs).toISOString();
     const retainUntilIso = addUtcYears(nowMs, CONTRACT_RETENTION_YEARS);
-    const offeredUsd = (deal.offeredCents / 100).toFixed(2);
+    const offeredFormatted = formatMoney(deal.offeredCents, cityCfg.currency);
+    const venueLabel = cleanVenueDisplayName(deal.venueName);
+    const brandLabel = brandLabelForApp(deal.vertical);
     const version = "2026.11-v2";
 
     const scopeLine =
       kind === "venue_placement"
-        ? `Partner venue "${deal.venueName}" authorizes tabletop/coaster placement of serialized Turnstile-gated QR materials for ${deal.vertical} (${cityCfg.label}). Zero raw phone numbers printed; zero exterior posting.`
+        ? `Partner venue "${venueLabel}" authorizes tabletop/coaster placement of serialized bot-protected QR materials for ${brandLabel} in ${cityCfg.label}. Zero raw phone numbers printed; zero exterior posting. Partner may remove materials at any time with zero penalty; The Network makes no guarantee of minimum foot traffic.`
         : kind === "event_host_afterparty"
-          ? `Event host "${deal.venueName}" authorizes post-event double-opt-in guest matching via Turnstile-gated QR signage (${cityCfg.label}) strictly for consenting 18+ attendees.`
-          : `Independent contractor engagement for "${deal.venueName}" under ${cityCfg.legal.freelanceStatute}`;
+          ? `Event host "${venueLabel}" authorizes post-event double-opt-in guest matching via bot-protected QR signage for ${brandLabel} (${cityCfg.label}) strictly for consenting 18+ attendees. Host may discontinue signage at any time with zero penalty.`
+          : `Independent contractor engagement for "${venueLabel}" under ${cityCfg.legal.freelanceStatute}.`;
 
     const text = [
       `THE NETWORK — CLICKWRAP PARTNER AGREEMENT (${version})`,
       `Deal ID: ${deal.id}`,
-      `Kind: ${kind}`,
-      `Partner: ${deal.venueName}`,
+      `Agreement Type: ${contractKindLabel(kind)} (${kind})`,
+      `Partner: ${venueLabel}`,
       `City: ${cityCfg.label} (${cityCfg.code})`,
-      `Vertical: ${deal.vertical}`,
-      `Authorized Offer Cap: $${offeredUsd} ${cityCfg.currency}`,
+      `Brand: ${brandLabel}`,
+      `Authorized Offer Cap: ${offeredFormatted} ${cityCfg.currency}`,
       `Generated At: ${generatedAtIso}`,
       `Mandatory Archive Retention Until: ${retainUntilIso} (${CONTRACT_RETENTION_YEARS} years)`,
       "",
@@ -676,7 +738,10 @@ export class BdPipelineEngine {
   }
 
   buildDay14MysteryAuditPayload(
-    deal: Pick<BdDeal, "id" | "city" | "venueName" | "qrBatchId">,
+    deal: Pick<BdDeal, "id" | "city" | "venueName" | "qrBatchId"> & {
+      readonly batchCode?: string | null;
+      readonly neighborhood?: string | null;
+    },
     shippedAtIso: string,
     workerPayoutCents = DEFAULT_MYSTERY_AUDIT_PAYOUT_CENTS,
     env?: Record<string, string | undefined>,
@@ -692,23 +757,28 @@ export class BdPipelineEngine {
     const buyerFeeCents = Math.round(safePayoutCents * RENTAHUMAN_BUYER_FEE_RATE);
     const totalEscrowCents = safePayoutCents + buyerFeeCents;
     const mockBase = resolveMockBaseUrl(env ?? process.env);
+    const venueLabel = cleanVenueDisplayName(deal.venueName);
+    const locationLabel = deal.neighborhood?.trim()
+      ? `${deal.neighborhood.trim()}, ${cityCfg.label}`
+      : cityCfg.label;
+    const batchLabel = deal.batchCode?.trim() || deal.qrBatchId || "assigned";
 
     return {
       dealId: deal.id,
-      venueName: deal.venueName,
+      venueName: venueLabel,
       city: cityCfg.code,
       auditDueAtIso,
       endpoint: mockBase ? `${mockBase}/ops/rentahuman/api/mcp` : RENTAHUMAN_MCP_ENDPOINT,
       tool: "create_bounty",
       params: {
-        title: `Day-14 Venue Placement Audit — ${deal.venueName} (${cityCfg.label})`,
+        title: `Day-14 Venue Placement Audit — ${venueLabel} (${locationLabel})`,
         city: cityCfg.label,
         payoutUsd: Number((safePayoutCents / 100).toFixed(2)),
         buyerFeeUsd: Number((buyerFeeCents / 100).toFixed(2)),
         totalEscrowUsd: Number((totalEscrowCents / 100).toFixed(2)),
         description: [
-          `Visit public commercial venue "${deal.venueName}" (${cityCfg.label}) on or after ${auditDueAtIso.slice(0, 10)}.`,
-          `Verify serialized QR coasters or tabletop cards (Batch ${deal.qrBatchId ?? "assigned"}) are visibly placed for 18+ guests.`,
+          `Visit public commercial venue "${venueLabel}" (${locationLabel}) on or after ${auditDueAtIso.slice(0, 10)} during open business hours.`,
+          `Verify serialized QR coasters or tabletop cards (Batch ${batchLabel}) are visibly placed for 18+ guests.`,
           "Do not disrupt staff or photograph private patrons without consent. 18+ auditors only.",
         ].join(" "),
         requiredProofs: [
@@ -1044,18 +1114,20 @@ export async function prepareBdKitShipment(
     qrBatchId: qrBatch.id,
   });
 
+  const cityCfg = getCityConfig(input.deal.city);
+  const auditNeighborhood = cityCfg.corridors[0]?.neighborhood ?? cityCfg.label;
   const auditPayload = engine.buildDay14MysteryAuditPayload(
-    updatedDeal,
+    { ...updatedDeal, batchCode: qrBatch.batchCode, neighborhood: auditNeighborhood },
     new Date(clock.now()).toISOString(),
     input.workerPayoutCents,
   );
   let auditDispatch: { ok: boolean; data?: Record<string, unknown>; error?: string } | undefined;
   if (input.paidAdapters) {
-    const payoutCents = Math.round(auditPayload.params.payoutUsd * 100);
+    const totalEscrowCents = Math.round(auditPayload.params.totalEscrowUsd * 100);
     const auditCtx = await buildBdPaidContext(
       input.store,
       input.deal.campaignId,
-      payoutCents,
+      totalEscrowCents,
       `bd-audit:${input.deal.id}:${qrBatch.batchCode}`,
       Boolean(input.dryRun),
     );
@@ -1066,9 +1138,9 @@ export async function prepareBdKitShipment(
             title: auditPayload.params.title,
             city: auditPayload.params.city,
             brief: auditPayload.params.description,
-            neighborhood: input.deal.city,
+            neighborhood: auditNeighborhood,
             shiftHours: 1,
-            budgetCents: payoutCents,
+            budgetCents: totalEscrowCents,
             qrBatchCode: qrBatch.batchCode,
           },
           auditCtx,
@@ -1092,6 +1164,7 @@ export async function prepareBdKitShipment(
             title: auditPayload.params.title,
             city: auditPayload.params.city,
             payoutUsd: auditPayload.params.payoutUsd,
+            totalEscrowUsd: auditPayload.params.totalEscrowUsd,
             description: auditPayload.params.description,
             requiredProofs: [...auditPayload.params.requiredProofs],
             dueAtIso: auditPayload.auditDueAtIso,
@@ -1149,6 +1222,8 @@ export interface DispatchBdEmailInput {
       isAiGenerated?: boolean;
       autoAppendCanSpamFooter?: boolean;
       campaignId?: string;
+      appId?: string;
+      brandName?: string;
       humanId?: string;
       city?: string;
       idempotencyKey?: string;
@@ -1297,6 +1372,7 @@ export async function dispatchBdEmail(
       isAiGenerated: true,
       autoAppendCanSpamFooter: true,
       campaignId: input.deal.campaignId,
+      appId: input.deal.vertical,
       humanId: human.id,
       city: input.deal.city,
       idempotencyKey: `bd:${input.deal.id}:${outreach.id}`,
@@ -1312,7 +1388,9 @@ export async function dispatchBdEmail(
     dispatchMode = "draft";
     externalRef = `bd:draft:${outreach.id}`;
   } else if (input.paidAdapters) {
-    const envelope = input.compliance?.buildCanSpamEmailEnvelope(email, "email");
+    const envelope = input.compliance?.buildCanSpamEmailEnvelope(email, "email", {
+      appId: input.deal.vertical,
+    });
     const finalText = envelope ? `${input.body}\n\n${envelope.footerText}` : input.body;
     if (input.compliance) {
       const lint = input.compliance.lintCopy({

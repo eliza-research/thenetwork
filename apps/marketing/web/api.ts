@@ -10,6 +10,10 @@ import type {
   CompliancePayload,
   CoreCohortMatrix,
   DirectoryPayload,
+  EmulatorFaultRule,
+  EmulatorManifestPayload,
+  EmulatorRequestEntry,
+  EmulatorStatusPayload,
   FunnelResult,
   GmailPollResult,
   GmailStatusPayload,
@@ -703,6 +707,51 @@ export function createApiClient(getToken: () => string) {
     runLaunchSim: (payload: { days?: number; seeds?: number[]; quick?: boolean; cities?: string[] }) =>
       request<{ ok: boolean; summary?: Record<string, unknown> }>("POST", "/api/simulate/launch", payload),
     getMockTraffic: () => requestOptional<{ entries?: MockTrafficEntry[] }>("GET", "/api/sim/mock/traffic?limit=60"),
+
+    getEmulatorManifest: () =>
+      requestOptional<EmulatorManifestPayload>("GET", "/api/emulators/manifest"),
+    getEmulatorStatus: () =>
+      requestOptional<EmulatorStatusPayload>("GET", "/api/emulators/status"),
+    getEmulatorRequests: (params?: { service?: string; status?: number; limit?: number }) => {
+      const qs = new URLSearchParams();
+      if (params?.service) qs.set("service", params.service);
+      if (params?.status !== undefined) qs.set("status", String(params.status));
+      qs.set("limit", String(params?.limit ?? 80));
+      return requestOptional<{ requests?: EmulatorRequestEntry[]; entries?: EmulatorRequestEntry[]; total?: number }>(
+        "GET",
+        `/api/emulators/requests?${qs.toString()}`,
+      );
+    },
+    getEmulatorState: (service?: string) =>
+      requestOptional<Record<string, unknown>>(
+        "GET",
+        service ? `/api/emulators/state?service=${encodeURIComponent(service)}` : "/api/emulators/state",
+      ),
+    listEmulatorFaults: () =>
+      requestOptional<{ armed?: EmulatorFaultRule[]; faults?: EmulatorFaultRule[]; rules?: EmulatorFaultRule[] }>(
+        "GET",
+        "/api/emulators/fault",
+      ),
+    injectEmulatorFault: (rule: Record<string, unknown>) =>
+      request<Record<string, unknown>>("POST", "/api/emulators/fault", rule),
+    clearEmulatorFault: (id?: string) =>
+      request<Record<string, unknown>>(
+        "DELETE",
+        id ? `/api/emulators/fault?id=${encodeURIComponent(id)}` : "/api/emulators/fault",
+      ),
+    resetEmulators: () => request<Record<string, unknown>>("POST", "/api/emulators/reset", {}),
+    simulateWebhook: (payload: Record<string, unknown>) =>
+      request<Record<string, unknown>>("POST", "/api/emulators/simulate/webhook", payload),
+    simulateGmailInject: (payload: Record<string, unknown>) =>
+      request<Record<string, unknown>>("POST", "/api/emulators/simulate/gmail-inject", payload),
+    simulateTwilioDtmf: (payload: Record<string, unknown>) =>
+      request<Record<string, unknown>>("POST", "/api/emulators/simulate/dtmf", payload),
+    simulateSocialInbound: (payload: Record<string, unknown>) =>
+      request<Record<string, unknown>>("POST", "/api/emulators/simulate/social-inbound", payload),
+    simulateLlmScript: (payload: Record<string, unknown>) =>
+      request<Record<string, unknown>>("POST", "/api/emulators/simulate/llm-script", payload),
+    simulateDeviceTelemetry: (payload: Record<string, unknown>) =>
+      request<Record<string, unknown>>("POST", "/api/emulators/simulate/device-telemetry", payload),
   };
 }
 

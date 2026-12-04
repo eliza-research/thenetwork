@@ -8,8 +8,8 @@ import { setTimeout as waitForMs } from "node:timers/promises";
 // ground truth; the judge scorer checks the run records for invariants, leaks and minor contacts.
 import { fileAt } from "../../../../packages/core/src/runtime/files.ts";
 import {
-  ALL_SEED_VENUES, BufferedTrajectoryWriter, CITIES, CITY_IDS, DAY, getCity, HOUR, listCities, LLMBudget, MemoryTrajectoryBlobStore, MemoryTrajectoryKeyRing,
-  MemoryTrajectoryManifestStore, MIN_MEMBER_AGE, MINUTE, seedVenuesForCity,
+  ALL_SEED_VENUES, BufferedTrajectoryWriter, CITIES, CITY_IDS, DAY, DEFAULT_MODEL, getCity, HOUR, listCities, LLMBudget, MemoryTrajectoryBlobStore, MemoryTrajectoryKeyRing,
+  MemoryTrajectoryManifestStore, MIN_MEMBER_AGE, MINUTE, OpenAILLM, Rng, seedVenuesForCity,
   type AnalyticsFilter, type City, type CohortMatrix, type FunnelEvent, type FunnelResult, type MemberId, type OutreachHeatmap, type OutreachTelemetryRecord,
   type Proposal, type ScoreComponents, type SliceQuery, type SliceResult, type TrajectoryQuery, type TrajectorySpan,
 } from "@thenetwork/core";
@@ -270,11 +270,44 @@ export class GameSource implements DataSource {
       }
     }
 
+    const mock = await this.ensureMockServer();
     const persona = cast?.joinText ? new ScriptedJoinAgent(this.start, cast.joinText) : new PolicyPersonaAgent(this.start, o.timeAware ? { timeAware: true } : undefined);
-    this.responseEngine = new DualResponseEngine({
+    const llmBudget = new LLMBudget({ maxCostMicro: 500_000, maxRequests: 500 });
+    const useMockLlm = process.env.OBSERVATORY_LIVE_LLM !== "1";
+    const mockBase = mock.url.replace(/\/+$/, "");
+    const mockLlmEnv = useMockLlm
+      ? {
+          PLATFORM_ENV: "dev",
+          SURPLUS_BASE_URL: `${mockBase}/llm/surplus/v1`,
+          SURPLUS_API_KEY: "mock-surplus-key",
+          OPENAI_BASE_URL: `${mockBase}/llm/openai/v1`,
+          OPENAI_API_KEY: "mock-openai-key",
+        }
+      : undefined;
+    const mockLlmRng = useMockLlm ? new Rng((o.seed ^ 0x5f3759df) >>> 0) : undefined;
+    const mockLlmClient = useMockLlm && mockLlmRng
+      ? new OpenAILLM(
+          "mock-surplus-key",
+          DEFAULT_MODEL,
+          `${mockBase}/llm/surplus/v1`,
+          {
+            budget: llmBudget,
+            maxRetries: 1,
+            retryBaseMs: 25,
+            timeoutMs: 8_000,
+            deadlineMs: 12_000,
+            seed: o.seed,
+            rand: () => mockLlmRng.next(),
+          },
+          [{ baseUrl: `${mockBase}/llm/openai/v1`, apiKey: "mock-openai-key" }],
+        )
+      : undefined;
+    const responseEngine = new DualResponseEngine({
       mode: o.responseMode,
-      budget: new LLMBudget({ maxCostMicro: 500_000, maxRequests: 500 }),
+      budget: llmBudget,
       seed: o.seed,
+      ...(mockLlmClient ? { llm: mockLlmClient } : {}),
+      ...(mockLlmEnv ? { env: mockLlmEnv } : {}),
       allowLinks: ["https://ntwrk.party", "https://go.ntwrk.party"],
       onTurn: turn => {
         this.recordTrajectorySpan({
@@ -295,16 +328,19 @@ export class GameSource implements DataSource {
         });
       },
     });
-    const dualPersona = this.responseEngine.asPersonaAgent(this.start, o.timeAware ? { timeAware: true } : undefined);
+    this.responseEngine = responseEngine;
+    const dualPersona = responseEngine.asPersonaAgent(this.start, o.timeAware ? { timeAware: true } : undefined);
     const adaptivePersona = {
       get mode(): "policy" | "llm" {
-        return this.responseMode === "canned" ? persona.mode : dualPersona.mode;
+        return responseEngine.mode === "canned" ? persona.mode : dualPersona.mode;
       },
-      responseMode: o.responseMode,
+      get responseMode(): ResponseMode {
+        return responseEngine.mode;
+      },
       respond: (ctx: Parameters<typeof persona.respond>[0], msg: Parameters<typeof persona.respond>[1]) =>
-        this.responseEngine.mode === "canned" ? persona.respond(ctx, msg) : dualPersona.respond(ctx, msg),
+        responseEngine.mode === "canned" ? persona.respond(ctx, msg) : dualPersona.respond(ctx, msg),
       initiative: (ctx: Parameters<typeof persona.initiative>[0]) =>
-        this.responseEngine.mode === "canned" ? persona.initiative(ctx) : dualPersona.initiative(ctx),
+        responseEngine.mode === "canned" ? persona.initiative(ctx) : dualPersona.initiative(ctx),
       joinMessage: (ctx: Parameters<typeof persona.joinMessage>[0]) => persona.joinMessage(ctx),
     };
     this.takeover = new TakeoverAgent(adaptivePersona, this.start, () => { this.store.clock.waitingForPlayer = true; this.push(); });
@@ -1062,6 +1098,9 @@ export class GameSource implements DataSource {
           break;
         }
         case "reset": {
+          if (cmd.judge !== undefined && cmd.judge !== "stand-in" && cmd.judge !== "hold-every-item") {
+            return { ok: false, error: "judge must be stand-in or hold-every-item", code: "invalid_judge" };
+          }
           await this.dispose();
           const scenario = cmd.scenario === undefined ? this.opts.scenario : cmd.scenario;
           const level = scenario ? SCENARIOS.find(x => x.id === scenario) : undefined;
@@ -1411,6 +1450,15 @@ export class GameSource implements DataSource {
     };
   }
 
+  async mockBaseUrl(): Promise<string | null> {
+    const mock = await this.ensureMockServer();
+    return mock.url;
+  }
+
+  clearMockChaosCache(): void {
+    this.chaosRules.clear();
+  }
+
   async mockTraffic(filter: { service?: string; status?: number; limit?: number } = {}): Promise<MockTrafficResponse> {
     const mock = await this.ensureMockServer();
     const params = new URLSearchParams();
@@ -1418,8 +1466,39 @@ export class GameSource implements DataSource {
     if (filter.status !== undefined) params.set("status", String(filter.status));
     if (filter.limit !== undefined) params.set("limit", String(Math.min(500, Math.max(1, filter.limit))));
     const res = await fetch(`${mock.url}/_mock/traffic${params.size ? `?${params.toString()}` : ""}`);
-    const data = (await res.json().catch(() => ({}))) as { entries?: MockTrafficEntry[] };
-    const entries = Array.isArray(data.entries) ? data.entries : [];
+    const data = (await res.json().catch(() => ({}))) as { entries?: Record<string, unknown>[] };
+    const rawEntries = Array.isArray(data.entries) ? data.entries : [];
+    const fallbackTs = this.world?.clock.now() ?? this.start;
+    const entries: MockTrafficEntry[] = rawEntries.map((raw, idx) => {
+      const seq = typeof raw.seq === "number" && Number.isFinite(raw.seq) ? raw.seq : idx + 1;
+      const ts = typeof raw.simTimeMs === "number" && Number.isFinite(raw.simTimeMs)
+        ? raw.simTimeMs
+        : typeof raw.ts === "number" && Number.isFinite(raw.ts)
+          ? raw.ts
+          : fallbackTs;
+      const chaosApplied = typeof raw.chaosApplied === "string" && raw.chaosApplied
+        ? raw.chaosApplied
+        : typeof raw.chaosRuleId === "string" && raw.chaosRuleId
+          ? raw.chaosRuleId
+          : undefined;
+      const webhookTriggered = Array.isArray(raw.webhookTriggered)
+        ? raw.webhookTriggered.map(x => String(x))
+        : undefined;
+      return {
+        id: typeof raw.id === "string" && raw.id ? raw.id : String(seq),
+        seq,
+        ts,
+        service: typeof raw.service === "string" ? raw.service : "unknown",
+        method: typeof raw.method === "string" ? raw.method : "GET",
+        path: typeof raw.path === "string" ? raw.path : "/",
+        status: typeof raw.status === "number" && Number.isFinite(raw.status) ? raw.status : 0,
+        latencyMs: typeof raw.latencyMs === "number" && Number.isFinite(raw.latencyMs) ? raw.latencyMs : 0,
+        ...(typeof raw.sessionId === "string" ? { sessionId: raw.sessionId } : {}),
+        ...(chaosApplied ? { chaosRuleId: chaosApplied, chaosApplied } : {}),
+        webhook: Boolean((webhookTriggered && webhookTriggered.length > 0) || raw.webhook),
+        ...(webhookTriggered && webhookTriggered.length > 0 ? { webhookTriggered } : {}),
+      };
+    });
     const byService: Record<string, number> = {};
     const byStatus: Record<string, number> = {};
     for (const e of entries) {
@@ -1431,6 +1510,19 @@ export class GameSource implements DataSource {
   }
 
   async mockChaos(): Promise<UnifiedChaosRule[]> {
+    const mock = await this.ensureMockServer();
+    try {
+      const res = await fetch(`${mock.url}/_mock/chaos`);
+      const data = (await res.json().catch(() => ({}))) as { rules?: UnifiedChaosRule[] };
+      if (Array.isArray(data.rules)) {
+        this.chaosRules.clear();
+        for (const r of data.rules) {
+          if (r && typeof r.id === "string") this.chaosRules.set(r.id, r);
+        }
+      }
+    } catch {
+      return [...this.chaosRules.values()];
+    }
     return [...this.chaosRules.values()];
   }
 

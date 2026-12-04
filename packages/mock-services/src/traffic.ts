@@ -1,5 +1,5 @@
 import { maskPii } from "@thenetwork/core";
-import type { MockServiceName } from "./state.ts";
+import { mockServiceMatches, type MockServiceName } from "./state.ts";
 
 export interface MockTrafficEntry {
   seq: number;
@@ -120,7 +120,7 @@ export class TrafficLog {
       if (!entry) continue;
       if (opts.sinceSeq !== undefined && entry.seq <= opts.sinceSeq) continue;
       if (opts.sessionId && entry.sessionId !== opts.sessionId) continue;
-      if (opts.service && entry.service !== opts.service) continue;
+      if (opts.service && !mockServiceMatches(opts.service, entry.service)) continue;
       if (opts.status !== undefined && entry.status !== opts.status) continue;
       results.push(entry);
     }
@@ -180,7 +180,7 @@ export function createTrafficSseResponse(
     start(controller) {
       const send = (entry: MockTrafficEntry) => {
         if (opts.sessionId && entry.sessionId !== opts.sessionId) return;
-        if (opts.service && entry.service !== opts.service) return;
+        if (opts.service && !mockServiceMatches(opts.service, entry.service)) return;
         const payload = `id: ${entry.seq}\nevent: traffic\ndata: ${JSON.stringify(entry)}\n\n`;
         controller.enqueue(encoder.encode(payload));
       };

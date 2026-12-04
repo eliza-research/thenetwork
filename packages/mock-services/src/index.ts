@@ -48,7 +48,15 @@ import {
 } from "./services/gmail-web.ts";
 import { handleJobsRequest } from "./services/jobs.ts";
 import { addLlmScript, clearLlmScripts, handleLlmRequest } from "./services/llm.ts";
-import { handleOpsRequest } from "./services/ops.ts";
+import {
+  getCfAccessJwks,
+  handleCfAccessControlRequest,
+  handleOpsRequest,
+  handleWebhooksSinkRequest,
+  mintCfAccessJwt,
+  rotateCfAccessKey,
+  type MockCfAccessMintOptions,
+} from "./services/ops.ts";
 import {
   getRentAHumanTwinState,
   handleRentAHumanRequest,
@@ -74,7 +82,9 @@ import {
 import { getWorkersAiTwinState, handleWorkersAiRequest, summarizeWorkersAiState } from "./services/workers-ai.ts";
 import {
   DEFAULT_MOCK_EPOCH_MS,
+  mockServiceMatches,
   MockStateRegistry,
+  normalizeMockServiceTag,
   type MockServiceName,
   type MockSessionState,
   type SocialPlatform,
@@ -116,6 +126,7 @@ export { getRentAHumanTwinState, signRentAHumanPayload, summarizeRentAHumanState
 export { getStripeTwinState, registerStripeWebhook, summarizeStripeState } from "./services/stripe.ts";
 export { getVenuesTwinState, setTwinVenueStatus, summarizeVenuesState } from "./services/venues.ts";
 export { getWorkersAiTwinState, summarizeWorkersAiState } from "./services/workers-ai.ts";
+export { getCfAccessJwks, mintCfAccessJwt, rotateCfAccessKey, type MockCfAccessMintOptions };
 
 export interface MockServicesOptions {
   port?: number;
@@ -207,7 +218,8 @@ function detectServiceFromPath(pathname: string): MockServiceName | null {
   if (pathname.startsWith("/gmail")) return "gmail_web";
   if (pathname.startsWith("/llm/")) return "llm";
   if (pathname.startsWith("/turnstile/")) return "turnstile";
-  if (pathname.startsWith("/discovery/")) return "discovery";
+  if (pathname.startsWith("/discovery/") || pathname.startsWith("/municipal/")) return "discovery";
+  if (pathname.startsWith("/webhooks-sink/")) return "webhooks_sink";
   return null;
 }
 
@@ -247,6 +259,12 @@ function summarizeServiceState(state: MockSessionState, service: string): Record
       wdaSessions: state.wda.sessions.size,
       wdaActions: state.wda.actions.length,
       webhooks: state.webhooks.size,
+      webhooksSink: {
+        alerts: state.webhooksSink.alerts.length,
+        opsHeartbeats: state.webhooksSink.opsHeartbeats.length,
+        backupHeartbeats: state.webhooksSink.backupHeartbeats.length,
+        attributions: state.webhooksSink.attributions.length,
+      },
       stripe: summarizeStripeState(state),
       workersAi: summarizeWorkersAiState(state),
       venues: summarizeVenuesState(state),
@@ -365,6 +383,14 @@ function summarizeServiceState(state: MockSessionState, service: string): Record
   if (service === "stripe") {
     return summarizeStripeState(state);
   }
+  if (service === "webhooks_sink" || service === "webhooks-sink") {
+    return {
+      alerts: state.webhooksSink.alerts,
+      opsHeartbeats: state.webhooksSink.opsHeartbeats,
+      backupHeartbeats: state.webhooksSink.backupHeartbeats,
+      attributions: state.webhooksSink.attributions,
+    };
+  }
   return {
     opsRecords: [...state.opsRecords.values()],
     rentahumanBounties: [...state.rentahumanBounties.values()],
@@ -412,6 +438,59 @@ function queryToRecord(url: URL): Record<string, string> {
   return query;
 }
 
+const SERVICE_FAULT_PATHS: Readonly<Record<string, readonly string[]>> = {
+  social: ["/social/*"],
+  x: ["/social/x/*"],
+  instagram: ["/social/instagram/*"],
+  tiktok: ["/social/tiktok/*"],
+  reddit: ["/social/reddit/*"],
+  linkedin: ["/social/linkedin/*"],
+  discord: ["/social/discord/*"],
+  email: ["/email/*", "/gmail*"],
+  resend: ["/email/resend/*"],
+  sendgrid: ["/email/sendgrid/*"],
+  postmark: ["/email/postmark/*"],
+  agentmail: ["/email/agentmail/*"],
+  smtp: ["/email/smtp/*"],
+  gmail_web: ["/gmail*"],
+  ads: ["/ads/*"],
+  meta_ads: ["/ads/meta/*"],
+  google_ads: ["/ads/google/*"],
+  tiktok_ads: ["/ads/tiktok/*"],
+  reddit_ads: ["/ads/reddit/*"],
+  x_ads: ["/ads/x/*"],
+  blooio: ["/blooio/*"],
+  twilio: ["/twilio/*"],
+  llm: ["/llm/*"],
+  surplus: ["/llm/surplus/*"],
+  openai: ["/llm/openai/*"],
+  stripe: ["/ops/stripe/*"],
+  apollo: ["/ops/apollo/*", "/apollo/*"],
+  dub: ["/ops/dub/*", "/go/*"],
+  beacon: ["/beacon/*", "/ops/dub/*"],
+  luma: ["/ops/luma/*", "/events/luma/*", "/discovery/luma*"],
+  rentahuman: ["/ops/rentahuman/*"],
+  ops: ["/ops/*"],
+  s3: ["/s3/*"],
+  r2: ["/s3/*"],
+  workers_ai: ["/cf/*"],
+  cf_access: ["/cf-access/*"],
+  turnstile: ["/turnstile/*"],
+  venues: ["/venues/*", "/google/places/*", "/mcp/yelp"],
+  google_places: ["/google/places/*"],
+  yelp: ["/venues/yelp/*", "/mcp/yelp"],
+  cloud_auth: ["/cloud/*"],
+  eliza_cloud: ["/cloud/*"],
+  devices: ["/wda/adb/*"],
+  wda: ["/wda*"],
+  jobs: ["/ats/*", "/jobs/*", "/mcp/jobs", "/exchange/taskrabbit/*", "/exchange/thumbtack/*"],
+  events: ["/events/*"],
+  dating: ["/dating/*"],
+  exchange: ["/exchange/*"],
+  discovery: ["/discovery/*", "/municipal/*"],
+  webhooks_sink: ["/webhooks-sink/*"],
+};
+
 function armFaultsFromParams(
   params: Readonly<Record<string, unknown>>,
   faults: FaultArmory,
@@ -425,22 +504,30 @@ function armFaultsFromParams(
   for (const item of rulesRaw) {
     const rec = asRecord(item);
     if (!rec) continue;
-    const faultPath = asString(rec.path) ?? "*";
+    const explicitPath = asString(rec.path);
+    const serviceTag = asString(rec.service);
+    const paths = explicitPath
+      ? [explicitPath]
+      : serviceTag && serviceTag !== "*"
+        ? (SERVICE_FAULT_PATHS[normalizeMockServiceTag(serviceTag)] ?? ["*"])
+        : ["*"];
     const delayMs = asNumber(rec.delayMs ?? rec.delay_ms);
     const stall = asBoolean(rec.stall);
     const rawStatus = asNumber(rec.status);
     const status = rawStatus ?? (delayMs === undefined && !stall ? 503 : undefined);
-    faults.arm({
-      method: asString(rec.method),
-      path: faultPath,
-      namespace: sanitizeNamespace(asString(rec.namespace)) ?? explicitNamespace,
-      status,
-      retryAfter: asNumber(rec.retryAfter ?? rec.retry_after),
-      body: rec.body,
-      remaining: asNumber(rec.remaining ?? rec.count) ?? 1,
-      delayMs,
-      stall,
-    });
+    for (const faultPath of paths) {
+      faults.arm({
+        method: asString(rec.method),
+        path: faultPath,
+        namespace: sanitizeNamespace(asString(rec.namespace)) ?? explicitNamespace,
+        status,
+        retryAfter: asNumber(rec.retryAfter ?? rec.retry_after),
+        body: rec.body,
+        remaining: asNumber(rec.remaining ?? rec.count) ?? 1,
+        delayMs,
+        stall,
+      });
+    }
   }
 }
 
@@ -621,6 +708,10 @@ export function createMockHandler(opts: MockServicesOptions = {}): MockHandlerRu
     if (path.startsWith("/_mock/devices/")) {
       const devRes = await handleDevicesRequest(ctx, req, url);
       if (devRes) return devRes.response;
+    }
+    if (path.startsWith("/_mock/cf-access/")) {
+      const cfRes = await handleCfAccessControlRequest(ctx, req, url);
+      if (cfRes) return cfRes;
     }
 
     if (path === "/_mock/health" && req.method === "GET") {
@@ -1175,7 +1266,7 @@ export function createMockHandler(opts: MockServicesOptions = {}): MockHandlerRu
     if (detected && ctx.state.scripts.length > 0) {
       const idemHeader = req.headers.get("idempotency-key") ?? "";
       const idx = ctx.state.scripts.findIndex((s) => {
-        if (s.service !== "*" && s.service !== detected) return false;
+        if (s.service !== "*" && !mockServiceMatches(s.service, detected)) return false;
         if (s.pathPrefix && !p.startsWith(s.pathPrefix)) return false;
         if (s.match && !capturedBodyText.includes(s.match) && !idemHeader.includes(s.match)) return false;
         return true;
@@ -1267,7 +1358,9 @@ export function createMockHandler(opts: MockServicesOptions = {}): MockHandlerRu
       result = await handleRentAHumanRequest(ctx, req, url);
     } else if (p.startsWith("/ops/") || p.startsWith("/turnstile/") || p.startsWith("/cf-access/")) {
       result = await handleOpsRequest(ctx, req, url);
-    } else if (p.startsWith("/discovery/")) {
+    } else if (p.startsWith("/webhooks-sink/")) {
+      result = await handleWebhooksSinkRequest(ctx, req, url);
+    } else if (p.startsWith("/discovery/") || p.startsWith("/municipal/")) {
       result = await handleDiscoveryRequest(ctx, req, url);
     }
 
@@ -1338,6 +1431,88 @@ export async function startMockServices(opts: MockServicesOptions = {}): Promise
       runtime.cancelPendingTimers?.();
       await server.stop(force);
     },
+  };
+}
+
+export interface BuildMockServicesEnvOptions {
+  cfAccessTeam?: string;
+  cfAccessAud?: string;
+  blooioApiKey?: string;
+  surplusApiKey?: string;
+  openaiApiKey?: string;
+  turnstileSecret?: string;
+}
+
+export function buildMockServicesEnv(
+  baseUrl: string,
+  opts: BuildMockServicesEnvOptions = {},
+): Record<string, string> {
+  const base = baseUrl.replace(/\/+$/, "");
+  const team = opts.cfAccessTeam ?? "twin-team";
+  const aud = opts.cfAccessAud ?? "twin-observatory-aud-tag";
+  return {
+    PLATFORM_ENV: "dev",
+    NODE_ENV: "development",
+    MARKETING_ENV: "development",
+    NETWORK_ENV: "dev",
+    MOCK_SERVICES_URL: base,
+    MARKETING_MOCK_BASE_URL: base,
+    MARKETING_MOCK_LLM: "1",
+    SURPLUS_BASE_URL: `${base}/llm/surplus/v1`,
+    SURPLUS_API_KEY: opts.surplusApiKey ?? "mock-surplus-key",
+    OPENAI_BASE_URL: `${base}/llm/openai/v1`,
+    OPENAI_API_KEY: opts.openaiApiKey ?? "mock-openai-key",
+    CLOUDFLARE_AI_BASE_URL: `${base}/cf/client/v4`,
+    CLOUDFLARE_ACCOUNT_ID: "mock-cf-account",
+    CLOUDFLARE_AI_TOKEN: "mock-cf-ai-token",
+    TURNSTILE_VERIFY_URL: `${base}/turnstile/v0/siteverify`,
+    TURNSTILE_SCRIPT_URL: `${base}/turnstile/v0/api.js`,
+    TURNSTILE_SECRET_KEY: opts.turnstileSecret ?? "mock-turnstile-secret",
+    BLOOIO_API_BASE: `${base}/blooio`,
+    BLOOIO_API_KEY: opts.blooioApiKey ?? "mock-blooio-key",
+    BLOOIO_WEBHOOK_SECRET: "mock-blooio-webhook-secret",
+    TWILIO_VERIFY_BASE_URL: `${base}/twilio/verify`,
+    TWILIO_ACCOUNT_SID: "ACmock00000000000000000000000000",
+    TWILIO_AUTH_TOKEN: "mock-twilio-auth-token",
+    TWILIO_VERIFY_SERVICE_SID: "VAmock00000000000000000000000000",
+    GOOGLE_PLACES_BASE_URL: `${base}/google/places/v1`,
+    GOOGLE_PLACES_API_KEY: "mock-google-places-key",
+    YELP_API_BASE_URL: `${base}/venues/yelp/v3`,
+    YELP_API_KEY: "mock-yelp-key",
+    YELP_MCP_URL: `${base}/mcp/yelp`,
+    YELP_MCP_API_KEY: "mock-yelp-mcp-key",
+    YELP_MCP_USE_MOCK: "1",
+    LUMA_API_BASE_URL: `${base}/events/luma`,
+    LUMA_WEB_BASE_URL: `${base}/discovery/luma`,
+    LUMA_API_KEY: "mock-luma-key",
+    MEETUP_GRAPHQL_URL: `${base}/discovery/meetup`,
+    MEETUP_OAUTH_ACCESS_TOKEN: "mock-meetup-token",
+    EVENTBRITE_API_BASE_URL: `${base}/events/eventbrite`,
+    EVENTBRITE_WEB_BASE_URL: `${base}/discovery/eventbrite`,
+    PARTIFUL_WEB_BASE_URL: `${base}/discovery/partiful`,
+    PUBLIC_EVENTS_FEED_URL: `${base}/discovery/nyc-parks`,
+    MUNICIPAL_OPENDATA_BASE_URL: `${base}/municipal`,
+    ATS_GREENHOUSE_BASE_URL: `${base}/ats/greenhouse`,
+    ATS_LEVER_BASE_URL: `${base}/ats/lever`,
+    ATS_ASHBY_BASE_URL: `${base}/ats/ashby`,
+    INDEED_MCP_URL: `${base}/mcp/jobs`,
+    ADZUNA_API_BASE_URL: `${base}/jobs/adzuna`,
+    HN_ALGOLIA_BASE_URL: `${base}/discovery/hn`,
+    TASKRABBIT_API_BASE_URL: `${base}/exchange/taskrabbit`,
+    THUMBTACK_API_BASE_URL: `${base}/exchange/thumbtack`,
+    R2_ENDPOINT: `${base}/s3`,
+    BACKUP_R2_ENDPOINT: `${base}/s3`,
+    TRAJECTORY_R2_ENDPOINT: `${base}/s3`,
+    NETWORK_CLOUD_DELIVERY_ORIGIN: `${base}/cloud`,
+    OBSERVATORY_CF_ACCESS_CERTS_URL: `${base}/cf-access/cdn-cgi/access/certs`,
+    OBSERVATORY_CF_ACCESS_TEAM: team,
+    OBSERVATORY_CF_ACCESS_AUD: aud,
+    MARKETING_GMAIL_BASE_URL: `${base}/gmail`,
+    FOUROVER_ENDPOINT: `${base}/ops/fourover/orders`,
+    ALERT_WEBHOOK_URL: `${base}/webhooks-sink/ops/alert`,
+    OPS_HEARTBEAT_URL: `${base}/webhooks-sink/ops/heartbeat`,
+    BACKUP_HEARTBEAT_URL: `${base}/webhooks-sink/backup/heartbeat`,
+    MARKETING_ATTRIBUTION_URL: `${base}/webhooks-sink/marketing/attribution`,
   };
 }
 

@@ -42,7 +42,9 @@ import {
   ANTI_POSTING_NOTICE,
   buildOpsContractUrl,
   buildOpsReleaseUrl,
+  currencySymbolFor,
   DEFAULT_DAILY_OUTREACH_CAP,
+  formatMoney,
   FTC_DISCLOSURE_CLAUSE,
   marketingAdultAge,
   marketingLeakAllowlist,
@@ -104,6 +106,8 @@ export interface HiringPacketOptions {
   releaseFormUrl?: string;
   contractUrl?: string;
   targetBrand?: string;
+  creatorName?: string;
+  recentVideoTitle?: string;
   contractorMode?: "1099_direct" | "w2_agency" | "creator_direct";
   boroughLicenceRef?: string | null;
 }
@@ -302,24 +306,28 @@ function defaultContractorMode(role: HiringRole): "1099_direct" | "w2_agency" | 
 
 const RENTAHUMAN_PREVIEW_ROLES = {
   street_fliering: {
+    label: "Sidewalk Street Team",
     category: "labor-gigs",
     work: "Hand out the assigned QR fliers by hand in the approved public area.",
     criteria: "Submit timestamped GPS check-in photos at the start, midpoint, and end, the remaining flier count, and a QR batch scan.",
     types: ["photo"],
   },
   event_activation: {
+    label: "Live Event Activator",
     category: "event-gigs",
     work: "Help the event team welcome adult attendees and distribute the assigned QR cards.",
     criteria: "Submit timestamped GPS check-in photos at the start, midpoint, and end, plus a QR batch scan.",
     types: ["photo"],
   },
   creator_video: {
+    label: "Street-Interview Video Creator",
     category: "creative-gigs",
     work: "Create a short street-interview video with consenting adults and show the assigned QR batch.",
-    criteria: `Submit the public video link and show the assigned QR batch on screen and pinned in the post. ${FTC_DISCLOSURE_CLAUSE} ${NY_RELEASE_CLAUSE}`,
+    criteria: "Submit the public video link and show the assigned QR batch on screen and pinned in the post.",
     types: ["link", "video"],
   },
   rentahuman_courier: {
+    label: "Print-Box Courier Pickup & Handoff",
     category: "labor-gigs",
     work: "Collect the assigned boxed flier batch and hand it to the event lead in the stated neighborhood.",
     criteria: "Submit timestamped photos confirming both pickup and handoff of the assigned flier batch.",
@@ -350,15 +358,23 @@ function buildRentAHumanPreview(input: {
   }
 
   const spec = RENTAHUMAN_PREVIEW_ROLES[role];
-  const title = `${city.label} ${role.replaceAll("_", " ")} (${neighborhood})`;
-  const description = [
+  const title = `${city.label} ${spec.label} (${neighborhood})`;
+  const descriptionParts = [
     spec.work,
     `Neighborhood: ${neighborhood}. QR batch: ${qrBatchCode}.`,
     `Shift: ${input.shiftDate}, ${input.shiftHours} local time.`,
     `Applicants must be ${marketingAdultAge} or older.`,
-    input.antiPostingNotice,
-    input.transitNotice,
-  ].join(" ");
+  ];
+  if (role !== "rentahuman_courier") {
+    descriptionParts.push(input.antiPostingNotice, input.transitNotice);
+  }
+  const description = descriptionParts.join(" ");
+  const releaseClause =
+    city.code === "nyc" ? NY_RELEASE_CLAUSE : city.legal.likenessReleaseStatute;
+  const criteria =
+    role === "creator_video"
+      ? `${spec.criteria} ${FTC_DISCLOSURE_CLAUSE} ${releaseClause}`
+      : spec.criteria;
   if (title.length > 200 || description.length > 5_000) return null;
 
   return {
@@ -375,7 +391,7 @@ function buildRentAHumanPreview(input: {
         isRemoteAllowed: false,
       },
       pay: { type: "fixed", amount, estimatedHours },
-      proof: { criteria: spec.criteria, types: spec.types },
+      proof: { criteria, types: spec.types },
       dryRun: true,
     },
   };
@@ -477,9 +493,10 @@ export class CrowdsourcingEngine {
     const shortLink = opts.shortLink ?? `https://go.ntwrk.party/j/${encodeURIComponent(qrBatchCode)}`;
     const releaseFormUrl = opts.releaseFormUrl ?? buildOpsReleaseUrl(qrBatchCode, this.env);
     const contractUrl = opts.contractUrl ?? buildOpsContractUrl(qrBatchCode, this.env);
-    const targetBrand =
-      opts.targetBrand ?? "The Network (ntwrk.party / slop.date / peon.biz / friends.help)";
+    const targetBrand = opts.targetBrand?.trim() || "The Network (ntwrk.party)";
+    const currencySymbol = currencySymbolFor(cityConfig.currency);
     const budgetUsd = formatUsd(budgetCents);
+    const budgetFormatted = formatMoney(budgetCents, cityConfig.currency);
 
     const filterToken = `${cityCode.toUpperCase()} ${marketingAdultAge}+ CONFIRMED`;
     const localLaborNote = cityConfig.legal.freelanceStatute;
@@ -487,11 +504,30 @@ export class CrowdsourcingEngine {
       cityCode === "nyc" ? ANTI_POSTING_NOTICE : cityConfig.legal.antiPostingRule;
     const mtaExclusionNotice =
       cityCode === "nyc" ? MTA_EXCLUSION_NOTICE : cityConfig.legal.transitExclusionRule;
+    const releaseClause =
+      cityCode === "nyc" ? NY_RELEASE_CLAUSE : cityConfig.legal.likenessReleaseStatute;
+
+    const roleLabel =
+      normalizedRole === "creator_video"
+        ? "Street-Interview Video Creator"
+        : normalizedRole === "event_activation"
+          ? "Live Event Activator"
+          : normalizedRole === "agency_booking"
+            ? "Agency-Staffed Street Team"
+            : normalizedRole === "rentahuman_courier"
+              ? "Print-Box Courier"
+              : "Hand-to-Hand Flier Street Team";
+    const contractorModeLabel =
+      contractorMode === "w2_agency"
+        ? "W-2 Agency"
+        : contractorMode === "creator_direct"
+          ? "Creator Direct"
+          : "1099 Direct";
 
     const nyll191dTerms = [
       `Written Contractor Terms (${cityLabel} — ${cityConfig.legal.freelanceStatute}):`,
-      `- Itemized Role: ${normalizedRole} (${neighborhood}, Batch ${qrBatchCode}, Mode=${contractorMode})`,
-      `- Guaranteed Base Compensation: $${budgetUsd} ${cityConfig.currency} (fiat via Stripe Connect Express or Tremendous; $0 upfront worker fee)`,
+      `- Itemized Role: ${roleLabel} (${neighborhood}, Batch ${qrBatchCode}, ${contractorModeLabel})`,
+      `- Guaranteed Base Compensation: ${budgetFormatted} ${cityConfig.currency} (fiat via Stripe Connect Express or Tremendous; ${currencySymbol}0 upfront worker fee)`,
       `- Payment Due Date: Within 48 hours of approved proof-of-work (hard SLA <= ${cityConfig.legal.payoutSlaDays} days)`,
       `- Mandatory Age Floor: Contractor confirms age ${marketingAdultAge}+ with valid payout eligibility.`,
       `- Record Retention: Clickwrap acceptance stored for 6 years (${contractUrl}).`,
@@ -506,15 +542,50 @@ export class CrowdsourcingEngine {
 
     const craigslistTitle =
       normalizedRole === "creator_video"
-        ? `$${budgetUsd} Flat + Bonus — ${cityLabel} Street-Interview Video Creator (${marketingAdultAge}+, ${neighborhood})`
+        ? `${budgetFormatted} Flat + Bonus — ${cityLabel} Street-Interview Video Creator (${marketingAdultAge}+, ${neighborhood})`
         : normalizedRole === "event_activation"
-          ? `$30/hr + Bonus — ${cityLabel} Live Event Activator (${neighborhood}, ${marketingAdultAge}+)`
-          : `$22/hr + Bonus — ${cityLabel} Hand-to-Hand Flier Street Team (${neighborhood}, ${marketingAdultAge}+)`;
+          ? `${currencySymbol}30/hr + Bonus — ${cityLabel} Live Event Activator (${neighborhood}, ${marketingAdultAge}+)`
+          : `${currencySymbol}22/hr + Bonus — ${cityLabel} Hand-to-Hand Flier Street Team (${neighborhood}, ${marketingAdultAge}+)`;
+
+    const clHourlyRateLabel =
+      normalizedRole === "creator_video" || normalizedRole === "rentahuman_courier"
+        ? `${budgetFormatted} Flat`
+        : normalizedRole === "event_activation"
+          ? `${currencySymbol}30/hr`
+          : `${currencySymbol}22/hr`;
+    const clBaseShiftPay =
+      normalizedRole === "creator_video" || normalizedRole === "rentahuman_courier"
+        ? budgetFormatted
+        : normalizedRole === "event_activation"
+          ? `${currencySymbol}120`
+          : `${currencySymbol}88`;
+    const clPayLine =
+      normalizedRole === "creator_video"
+        ? `${budgetFormatted} guaranteed flat fee (${cityConfig.currency}) plus ${currencySymbol}2.50 per unique verified ${marketingAdultAge}+ signup from your personal QR/link.`
+        : normalizedRole === "rentahuman_courier"
+          ? `${budgetFormatted} guaranteed flat fee (${cityConfig.currency}) for pickup and handoff.`
+          : normalizedRole === "event_activation"
+            ? `${currencySymbol}30/hr guaranteed base (${currencySymbol}120 per 4-hr shift) plus ${currencySymbol}2 per unique verified ${marketingAdultAge}+ signup from your personal QR card (up to +${currencySymbol}80/shift).`
+            : `${currencySymbol}22/hr guaranteed base (${currencySymbol}88 per 4-hr shift) plus ${currencySymbol}2 per unique verified ${marketingAdultAge}+ signup from your personal QR card (up to +${currencySymbol}80/shift).`;
+    const clRoleActivityLine =
+      normalizedRole === "creator_video"
+        ? `Film a short street-interview video with willing ${marketingAdultAge}+ locals on public sidewalks and show your assigned QR card (${qrBatchCode}).`
+        : normalizedRole === "event_activation"
+          ? `Welcome ${marketingAdultAge}+ attendees and hand out assigned QR cards (${qrBatchCode}) at a local live event.`
+          : normalizedRole === "rentahuman_courier"
+            ? `Collect the boxed print batch (${qrBatchCode}) and hand it off to the shift lead in ${neighborhood}.`
+            : `Start friendly 15-second conversations with willing ${marketingAdultAge}+ pedestrians on public sidewalks and hand out clean QR cards (${qrBatchCode})—zero pushiness.`;
 
     const { startTime, endTime } = splitShiftHours(shiftHours);
     const renderedCl = renderMarketingEmailTemplate("craigslist_gig_post", {
       CITY_LABEL: cityLabel,
       CITY_CODE: cityCode.toUpperCase(),
+      CURRENCY_SYMBOL: currencySymbol,
+      BRAND_LINE: targetBrand,
+      HOURLY_RATE_LABEL: clHourlyRateLabel,
+      BASE_SHIFT_PAY: clBaseShiftPay,
+      PAY_LINE: clPayLine,
+      ROLE_ACTIVITY_LINE: clRoleActivityLine,
       NEIGHBORHOOD: neighborhood,
       SHIFT_DATE: shiftDate,
       START_TIME: startTime,
@@ -528,14 +599,10 @@ export class CrowdsourcingEngine {
     const craigslistBody = [
       renderedCl.body,
       "",
-      `ENGAGEMENT OVERRIDES (${cityLabel}):`,
-      `- Brand: ${targetBrand}`,
-      `- Budget Cap: $${budgetUsd} ${cityConfig.currency} | Serialized QR Batch ${qrBatchCode} (${shortLink})`,
-      `- Local Labor & Anti-Posting: ${antiPostingNotice}`,
-      `- Local Transit Exclusion: ${mtaExclusionNotice}`,
-      `- Statutory Terms: ${localLaborNote}`,
+      `ASSIGNMENT DETAILS (${cityLabel}):`,
+      `- Budget Cap: ${budgetFormatted} ${cityConfig.currency} | Serialized QR Batch ${qrBatchCode} (${shortLink})`,
       ...(normalizedRole === "creator_video"
-        ? [`- ${FTC_DISCLOSURE_CLAUSE}`, `- ${NY_RELEASE_CLAUSE}`]
+        ? [`- ${FTC_DISCLOSURE_CLAUSE}`, `- ${releaseClause}`]
         : []),
       `- Required First-Line Filter Token: "${filterToken}"`,
     ].join("\n");
@@ -555,7 +622,9 @@ export class CrowdsourcingEngine {
 
     const renderedAgency = renderMarketingEmailTemplate("agency_rfp", {
       CITY_LABEL: cityLabel,
-      AGENCY_NAME: `${cityLabel} Staffing Partner`,
+      CURRENCY_SYMBOL: currencySymbol,
+      BRAND_LINE: targetBrand,
+      AGENCY_NAME: `${cityLabel} Staffing`,
       TARGET_DATES: shiftDate,
       HEADCOUNT: "2",
       NEIGHBORHOODS: `${neighborhood} (${cityLabel})`,
@@ -570,9 +639,13 @@ export class CrowdsourcingEngine {
         ? NYC_DIRECT_BOOKING_AGENCIES
         : cityConfig.vendors.recommendedAgencies;
 
+    const agencyBody =
+      cityCompliance.requiredNotice && !renderedAgency.body.includes(cityCompliance.requiredNotice)
+        ? `${renderedAgency.body}\n\nLocal Compliance Notice: ${cityCompliance.requiredNotice}`
+        : renderedAgency.body;
     const agencyRfpEmail = {
       subject: renderedAgency.subject,
-      body: `${renderedAgency.body}\n\nLocal Compliance Notice: ${cityCompliance.requiredNotice}`,
+      body: agencyBody,
       targetAgencies,
     };
 
@@ -584,10 +657,15 @@ export class CrowdsourcingEngine {
       `Signed ${marketingAdultAge}+ commercial likeness releases (${releaseFormUrl}) for every recognizable interviewee`,
     ];
 
+    const creatorName = opts.creatorName?.trim() || "there";
+    const recentVideoTitle =
+      opts.recentVideoTitle?.trim() || `your recent ${cityLabel} street interviews`;
     const renderedCreator = renderMarketingEmailTemplate("creator_street_interview_brief", {
       CITY_LABEL: cityLabel,
-      CREATOR_NAME: "Creator",
-      RECENT_VIDEO_TITLE: `your recent ${cityLabel} street video`,
+      CURRENCY_SYMBOL: currencySymbol,
+      BRAND_LINE: targetBrand,
+      CREATOR_NAME: creatorName,
+      RECENT_VIDEO_TITLE: recentVideoTitle,
       NEIGHBORHOOD: neighborhood,
       PRIMARY_PLATFORM: "YouTube Shorts / TikTok / Instagram Reels",
       CREATOR_SHORTLINK: shortLink,
@@ -597,6 +675,7 @@ export class CrowdsourcingEngine {
       CREATOR_CONTRACT_URL: contractUrl,
       TARGET_PUBLISH_DATE: shiftDate,
       LOCAL_LABOR_STATUTE: localLaborNote,
+      LOCAL_RELEASE_STATUTE: releaseClause,
     });
 
     const creatorBrief = {
@@ -604,7 +683,7 @@ export class CrowdsourcingEngine {
       body: `${renderedCreator.body}\n\n${nyll191dTerms}`,
       deliverables: creatorDeliverables,
       ftcClause: FTC_DISCLOSURE_CLAUSE,
-      releaseClause: NY_RELEASE_CLAUSE,
+      releaseClause,
       nyll191dTerms,
     };
 
@@ -749,7 +828,7 @@ export class CrowdsourcingEngine {
 
     if (
       input.hasPriorExperience ||
-      /\b(promo|street team|ambassador|hospitality|sales|filming|youtube|tiktok|interview|events?)\b/i.test(
+      /\b(promo|street team|ambassador|hospitality|sales|filming|youtube|tiktok|interview|events?|bartender|actor|comic|host|barista|server|captain|organizer|customer\s+service)\b/i.test(
         lower,
       )
     ) {
@@ -758,7 +837,12 @@ export class CrowdsourcingEngine {
       reasons.push("missing_relevant_experience");
     }
 
-    if (input.hasIntroClip || /\b(https?:\/\/|clip|reel|portfolio|video)\b/i.test(lower)) {
+    if (
+      input.hasIntroClip ||
+      /\b(https?:\/\/|clip|reel|portfolio|video|available|can\s+make|confirm(?:ed)?\s+(?:the\s+)?shift|i\s+can\s+do)\b/i.test(
+        lower,
+      )
+    ) {
       score += 25;
     } else {
       reasons.push("missing_intro_clip");
@@ -1103,13 +1187,6 @@ export class CrowdsourcingEngine {
           "drafted",
           `dry-run:${msg.id}`,
         );
-        await this.store.recordContactTouchpoint({
-          contactHash: contactGate.contactHash,
-          campaignId: campaign.id,
-          surface: "outreach",
-          isCold,
-          answered: false,
-        });
         dryRun += 1;
         processed.push(updated);
         continue;
@@ -1162,6 +1239,7 @@ export class CrowdsourcingEngine {
             continue;
           }
           const subject = msg.subject ?? `Quick note for ${campaign.city.toUpperCase()}`;
+          const outreachAppId = campaign.appId !== "all" ? campaign.appId : undefined;
           const gmailRes = await this.gmailLocal.dispatch({
             to: recipientEmail,
             subject,
@@ -1171,6 +1249,7 @@ export class CrowdsourcingEngine {
             isCold,
             isAiGenerated: true,
             autoAppendCanSpamFooter: true,
+            ...(outreachAppId ? { appId: outreachAppId } : {}),
             campaignId: campaign.id,
             humanId: human.id,
             city: campaign.city,
@@ -1236,11 +1315,12 @@ export class CrowdsourcingEngine {
           }
           const useLocalTransport = msg.channel === "gmail_local";
           const contactKey = human.contactEmail ?? human.handleOrEmailHmac;
+          const outreachBrandOpts = campaign.appId !== "all" ? { appId: campaign.appId } : undefined;
           const envelope = useLocalTransport
             ? undefined
-            : this.compliance?.buildCanSpamEmailEnvelope(contactKey, "email");
+            : this.compliance?.buildCanSpamEmailEnvelope(contactKey, "email", outreachBrandOpts);
           const localFooter = useLocalTransport
-            ? this.compliance?.buildGmailLocalCanSpamFooter(contactKey)
+            ? this.compliance?.buildGmailLocalCanSpamFooter(contactKey, outreachBrandOpts)
             : undefined;
           const finalText = envelope
             ? `${msg.bodySummary}\n\n${envelope.footerText}`
@@ -1552,8 +1632,12 @@ export class CrowdsourcingEngine {
     const evaluation = await this.store.evaluateProof(proof.id, {
       workerAge,
       workerBanned,
-      shiftDone: verifiedSignupsOrShiftDone,
-      verifierNotes: input.verifierNotes ?? undefined,
+      shiftDone: preApproveDecision.approved ? verifiedSignupsOrShiftDone : false,
+      verifierNotes: preApproveDecision.approved
+        ? (input.verifierNotes ?? undefined)
+        : input.verifierNotes
+          ? `${input.verifierNotes} (${preApproveDecision.reason ?? "proof_rejected"})`
+          : `Rejected: ${preApproveDecision.reason ?? "proof_rejected"}`,
     });
 
     const approved = preApproveDecision.approved && evaluation.approved;

@@ -54,7 +54,7 @@ import { findStories, slugifyStory, type QaStory } from "../tools/vibestack/vibe
 const STORY_HEADING = /^Story:\s*/i;
 const QA_FILE_PATTERN = /(?:^|\/)(?:qa|e2e|capture)\/|(?:\.qa(?:\.test)?|\.flow)\.[^/.]+$/;
 const TEST_FILE_PATTERN = /\.(?:test|spec)\.[^/.]+$/;
-const IGNORED_UNMAPPED = /^(?:\.cache\/|\.spec-cache\/|\.studio\/|gen\/|spec\/lock\.json$|pnpm-lock\.yaml$|package-lock\.json$|yarn\.lock$|\.gitignore$)/;
+const IGNORED_UNMAPPED = /^(?:\.cache\/|\.spec-cache\/|\.studio\/|gen\/|research\/|docs\/results\/|spec\/lock\.json$|pnpm-lock\.yaml$|package-lock\.json$|yarn\.lock$|\.gitignore$)/;
 const DEPLOY_WORKER_TEST = "deploy/worker.test.ts";
 
 interface ParsedFlags {

@@ -73,6 +73,7 @@ export interface ObservatoryTraceDetailResponse {
 }
 
 export interface MockTrafficEntry {
+  id: string;
   seq: number;
   ts: number;
   service: string;
@@ -82,6 +83,9 @@ export interface MockTrafficEntry {
   latencyMs: number;
   sessionId?: string;
   chaosRuleId?: string;
+  chaosApplied?: string;
+  webhook?: boolean;
+  webhookTriggered?: string[];
 }
 
 export interface MockTrafficResponse {
@@ -92,6 +96,59 @@ export interface MockTrafficResponse {
     byStatus: Record<string, number>;
   };
   baseUrl: string | null;
+}
+
+export interface EmulatorManifestEntryView {
+  service: string;
+  kind: string;
+  provider: string;
+  status: string;
+  baseUrlEnv?: string;
+  baseUrlEnvs?: string[];
+  aliases?: string[];
+  files?: string[];
+  notes?: string;
+}
+
+export interface EmulatorManifestResponse {
+  ok: boolean;
+  version?: number;
+  baseUrl: string | null;
+  healthy: boolean;
+  mode: "game" | "real";
+  summary: { total: number; verified: number; unverified: number; stale: number };
+  services: EmulatorManifestEntryView[];
+  error?: string;
+}
+
+export interface EmulateControlRequestEntry {
+  id?: string;
+  seq?: number;
+  ts: number;
+  method: string;
+  path: string;
+  query?: Record<string, string>;
+  status: number;
+  durationMs: number;
+  namespace?: string;
+  faultApplied?: string;
+  headers?: Record<string, string>;
+  body?: unknown;
+  responseBody?: unknown;
+}
+
+export interface EmulateControlFault {
+  id?: string;
+  service?: string;
+  method?: string;
+  path?: string;
+  namespace?: string;
+  status?: number;
+  retryAfter?: number;
+  delayMs?: number;
+  stall?: boolean;
+  remaining?: number;
+  body?: unknown;
 }
 
 export interface AnalyticsBuildExtras {
@@ -214,6 +271,7 @@ export function buildAnalyticsEngineFromState(
   const expiredByMember = new Map<string, number>();
   const cancelledByMember = new Map<string, number>();
 
+  const memberById = new Map(state.members.map(m => [m.id, m]));
   const events: FunnelEvent[] = [];
   const outreach: OutreachTelemetryRecord[] = [];
   let seq = 0;
@@ -230,7 +288,7 @@ export function buildAnalyticsEngineFromState(
       if (o.booked?.cancelled?.[memberId]) {
         cancelledByMember.set(memberId, (cancelledByMember.get(memberId) ?? 0) + 1);
       }
-      const member = state.members.find(m => m.id === memberId);
+      const member = memberById.get(memberId);
       const ageBand = member ? (member.ageUnknown ? "unknown" : member.minor ? "13-17" : "18+") : "unknown";
       events.push({
         eventId: `obs-prop-${++seq}`,
@@ -273,7 +331,7 @@ export function buildAnalyticsEngineFromState(
     const dt = new Date(item.t);
     const dow = (dt.getUTCDay() + 6) % 7;
     const hour = dt.getUTCHours();
-    const firstMember = item.members?.[0] ? state.members.find(m => m.id === item.members![0]) : undefined;
+    const firstMember = item.members?.[0] ? memberById.get(item.members[0]) : undefined;
     const city = firstMember?.city ?? "nyc";
     if (item.kind === "invite" || item.kind === "probe" || item.kind === "message" || item.kind === "proposal") {
       outreach.push({
@@ -316,7 +374,7 @@ export function buildAnalyticsEngineFromState(
     }
     if (item.members) {
       for (const mid of item.members) {
-        const m = state.members.find(x => x.id === mid);
+        const m = memberById.get(mid);
         if (!m?.joinedAt) continue;
         const deltaDay = Math.max(0, Math.floor((item.t - m.joinedAt) / DAY));
         const set = activeDaysByMember.get(mid) ?? new Set<number>();

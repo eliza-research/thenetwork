@@ -1,6 +1,5 @@
 import {
   DAY,
-  devLoopbackUrl,
   getCity,
   HOUR,
   resolveDevLoopbackUrl,
@@ -140,11 +139,11 @@ export class MunicipalOpenDataProvider implements ExternalRecProvider {
       return { ok: true, provider: this.id, candidates: [], status: 200 };
     }
     const spec = getCity(query.city);
-    const mockBase = devLoopbackUrl(ctx.env.MARKETING_MOCK_BASE_URL, ctx.env) ?? devLoopbackUrl(ctx.env.MOCK_SERVICES_URL, ctx.env);
     const overrideBase = resolveDevLoopbackUrl(
       ctx.env.MUNICIPAL_OPENDATA_BASE_URL,
-      mockBase ? `${mockBase}/municipal` : "",
+      "",
       ctx.env,
+      "/municipal",
     );
     const baseUrl = overrideBase
       ? `${overrideBase}/${encodeURIComponent(query.city)}.json`

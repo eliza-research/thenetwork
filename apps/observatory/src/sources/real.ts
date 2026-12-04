@@ -11,7 +11,7 @@ import {
   type WorkIntroChannel, type WorldSnapshot,
 } from "@thenetwork/core";
 import {
-  buildAnalyticsEngineFromState, computeAnomalies, computeTimeSeries, redactHotTailForRole, redactTraceDetailForRole, scrubSqlRows, validateReadOnlyAnalyticsSql,
+  buildAnalyticsEngineFromState, computeAnomalies, computeTimeSeries, redactHotTailForRole, redactTraceDetailForRole, scopeAnalyticsSqlToApp, scrubSqlRows, validateReadOnlyAnalyticsSql,
   type ObservatoryAnomaliesResponse, type ObservatorySqlResult, type ObservatoryTimeSeriesResponse, type ObservatoryTraceDetailResponse, type ObservatoryTrajectoriesResponse,
 } from "../analytics.ts";
 import { ageOnDay } from "../../../../packages/core/src/generated/memberAge.ts";
@@ -274,7 +274,8 @@ export class RealSource implements DataSource {
   private lastActivity = 0;
   private shadowIds = new Set<string>();
   private shadowRuns: EngineRunSummary[] = [];
-  private netState?: { matchingEnabled: boolean; deferred: number; savedAt: number; trust: Map<string, "ok" | "watch" | "hold">; info: NetworkInfo };
+  private netState?: { matchingEnabled: boolean; teenStop: boolean; deferred: number; savedAt: number; trust: Map<string, "ok" | "watch" | "hold">; info: NetworkInfo };
+  private teenStop = false;
   private networkDirty = false;
   private serviceMatchingAllowed?: boolean;
   private revealRefused = false;
@@ -828,16 +829,13 @@ export class RealSource implements DataSource {
     const s = this.store;
     const app = this.app;
     const now = this.store.clock.now, since = new Date(now - ALERT_WINDOW);
-    const [st, reqs, msgs, ev24, evAll, contacts, lastRun, expired, service, survey] = await Promise.all([
+    const [st, reqs, msgs, ev24, evAll, contacts, lastRun, expired, service, survey, teenSwitchRows] = await Promise.all([
       this.stateRow("saved_at, matching_enabled as matching, deferred, trust, counters, gate_reasons as gate"),
       sql`select id, member_id, kind, category, desire_id, outcome, tries, opportunity_id, created_at, fulfilled_at from network.requests where app_id = ${app} order by created_at desc limit 50000`.catch(() => []),
       sql`select member_id, ts, direction, proactive, status from network.messages where app_id = ${app} and not system order by ts desc limit 50000`,
       sql`select type, payload->>'reason' as reason, count(*)::int as n from network.events where app_id = ${app} and at >= ${since} and type in ('send_refused', 'guard_blocked') group by 1, 2`,
       sql`select type, actor_id, at, payload->>'from' as inviter, payload->>'newMemberId' as invitee, payload->>'rule' as rule from network.events
           where app_id = ${app} and type in ('invite', 'growth_ask', 'invariant_violation') order by at desc, id desc limit 50000`,
-      // Messages about an opportunity that went out (or would have, dry-run): not refused, held or blocked.
-      // Every message that went out (or would have, dry-run): not refused, held or blocked. The text is read
-      // here only to apply the judge's connection-offer rule; it never leaves this function.
       sql<{ member_id: string; ts: Date | string; opportunity_id: string | null; type: string | null; body: string | null }[]>`select member_id, ts, opportunity_id, type, body from network.messages
           where app_id = ${app} and direction = 'outbound' and not system and status !~ '^(refused|suppressed|blocked|parked|held)' order by ts desc limit 50000`,
       sql<{ at: Date | string | null }[]>`select max(at) as at from network.matching_runs where app_id = ${app}`,
@@ -845,7 +843,11 @@ export class RealSource implements DataSource {
       this.service?.health(),
       sql<{ yes: number; total: number }[]>`select count(*) filter(where payload->>'worthwhile'='true')::int as yes,count(*)::int as total
         from network.events where app_id=${app} and type='interruption_feedback' and payload->>'worthwhile' in ('true','false')`,
+      sql<{ payload: unknown }[]>`select payload from network.events where app_id = ${app} and type = 'teen_intros_switch' order by at desc, id desc limit 1`.catch(() => []),
     ]);
+    const latestTeenRaw = teenSwitchRows[0]?.payload;
+    const latestTeenPayload = typeof latestTeenRaw === "string" ? JSON.parse(latestTeenRaw) : latestTeenRaw;
+    this.teenStop = Boolean(latestTeenPayload && typeof latestTeenPayload === "object" && (latestTeenPayload as Record<string, unknown>).on === false);
     this.serviceMatchingAllowed = service && !("error" in service) ? service.matchingAllowed : undefined;
     const row = (st as any[])[0];
     if (row) {
@@ -864,7 +866,7 @@ export class RealSource implements DataSource {
         trust: { watch: [...trust.values()].filter(l => l === "watch").length, hold: [...trust.values()].filter(l => l === "hold").length },
       };
       const prev = this.netState;
-      this.netState = { matchingEnabled: row.matching !== false, deferred: row.deferred, savedAt: ms(row.saved_at) ?? 0, trust, info };
+      this.netState = { matchingEnabled: row.matching !== false, teenStop: this.teenStop, deferred: row.deferred, savedAt: ms(row.saved_at) ?? 0, trust, info };
       if (!prev || JSON.stringify(prev.info) !== JSON.stringify(info)) this.networkDirty = true;
       for (const m of s.members.values()) {
         const level = trust.get(m.id) ?? (m.trust ? "ok" : undefined);
@@ -1185,7 +1187,18 @@ export class RealSource implements DataSource {
 
   async config(): Promise<ConfigInfo> {
     const sql = this.sql;
-    const rows = sql ? await sql`select at, actor_id, type, payload from network.events where app_id = ${this.app} and type = 'matching_switch' order by at, id` : [];
+    const [rows, teenRows] = sql
+      ? await Promise.all([
+          sql`select at, actor_id, type, payload from network.events where app_id = ${this.app} and type = 'matching_switch' order by at, id`,
+          sql<{ payload: unknown }[]>`select payload from network.events where app_id = ${this.app} and type = 'teen_intros_switch' order by at desc, id desc limit 1`.catch(() => []),
+        ])
+      : [[], []];
+    if (sql) {
+      const rawTeen = teenRows[0]?.payload;
+      const parsedTeen = typeof rawTeen === "string" ? JSON.parse(rawTeen) : rawTeen;
+      this.teenStop = Boolean(parsedTeen && typeof parsedTeen === "object" && (parsedTeen as Record<string, unknown>).on === false);
+      if (this.netState) this.netState.teenStop = this.teenStop;
+    }
     const history: ConfigChange[] = [];
     let last = true;
     for (const r of rows as any[]) {
@@ -1199,7 +1212,7 @@ export class RealSource implements DataSource {
     const held = open.filter(o => o.review!.exceptionReason);
     return {
       matchingEnabled: this.netState?.matchingEnabled ?? false,
-      teenIntrosStopped: Boolean((this.netState as { teenStop?: unknown } | undefined)?.teenStop),
+      teenIntrosStopped: this.netState?.teenStop ?? this.teenStop,
       network: {},
       reviewJudge: this.netState ? { awaiting: open.length - held.length, exceptions: held.length, exceptionsOverdue: held.filter(o => now >= o.review!.deadline).length } : null,
       outreach: JSON.parse(JSON.stringify(OUTREACH)), history, canChange: !!this.service,
@@ -1528,12 +1541,13 @@ export class RealSource implements DataSource {
   async analyticsSql(sqlText: string): Promise<ObservatorySqlResult> {
     const check = validateReadOnlyAnalyticsSql(sqlText);
     if (!check.ok) throw new Error(check.error);
+    const scopedSql = scopeAnalyticsSqlToApp(check.sql, this.app);
     if (this.analyticsUrl) {
       const conn = await this.getAnalyticsConn();
       const rows = await conn.begin(async tx => {
         await tx`SET LOCAL statement_timeout = '3000ms'`;
         await tx`SET LOCAL search_path = analytics`;
-        return tx.unsafe<Record<string, unknown>[]>(`SELECT * FROM (${check.sql}) AS _obs_q LIMIT 501`);
+        return tx.unsafe<Record<string, unknown>[]>(`SELECT * FROM (${scopedSql}) AS _obs_q LIMIT 501`);
       });
       return scrubSqlRows(rows, 500);
     }
@@ -1548,7 +1562,7 @@ export class RealSource implements DataSource {
       }
       await tx`SET LOCAL statement_timeout = '3000ms'`;
       await tx`SET LOCAL search_path = analytics`;
-      return tx.unsafe<Record<string, unknown>[]>(`SELECT * FROM (${check.sql}) AS _obs_q LIMIT 501`);
+      return tx.unsafe<Record<string, unknown>[]>(`SELECT * FROM (${scopedSql}) AS _obs_q LIMIT 501`);
     });
     return scrubSqlRows(rows, 500);
   }

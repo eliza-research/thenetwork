@@ -449,6 +449,7 @@ export class ApolloEnrichmentAdapter {
   private readonly forceDryRun: boolean;
   private readonly sleepFn: (ms: number) => Promise<void>;
   private readonly memoryLru = new Map<string, EnrichmentCacheEntry>();
+  private ledgerSeq = 0;
 
   constructor(opts: ApolloAdapterOptions) {
     this.store = opts.store;
@@ -736,7 +737,7 @@ export class ApolloEnrichmentAdapter {
         costCents: 0,
         cacheHit: true,
         dryRun: !live,
-        idempotencyKey: `apollo:search:hit:${cacheKey}:${nowMs}`,
+        idempotencyKey: `apollo:search:hit:${cacheKey}:${nowMs}:${++this.ledgerSeq}`,
       });
       return {
         ok: true,
@@ -893,7 +894,7 @@ export class ApolloEnrichmentAdapter {
       costCents: 0,
       cacheHit: false,
       dryRun: !live,
-      idempotencyKey: `apollo:search:${cacheKey}:${nowMs}`,
+      idempotencyKey: `apollo:search:${cacheKey}:${nowMs}:${++this.ledgerSeq}`,
     });
 
     return {
@@ -994,7 +995,7 @@ export class ApolloEnrichmentAdapter {
         costCents: 0,
         cacheHit: false,
         dryRun: true,
-        idempotencyKey: `apollo:org:${cleanDomain}:${nowMs}`,
+        idempotencyKey: `apollo:org:${cleanDomain}:${nowMs}:${++this.ledgerSeq}`,
       });
     }
     return { organization: org, credits, cacheHit: false };
@@ -1129,7 +1130,7 @@ export class ApolloEnrichmentAdapter {
         costCents: 0,
         cacheHit: true,
         dryRun: !live,
-        idempotencyKey: `apollo:match:hit:${cacheKey}:${nowMs}`,
+        idempotencyKey: `apollo:match:hit:${cacheKey}:${nowMs}:${++this.ledgerSeq}`,
       });
       const organization = input.enrichOrg && person?.domain && !person.organization
         ? await this.lookupOrganization(person.domain, input)
@@ -1175,7 +1176,7 @@ export class ApolloEnrichmentAdapter {
         costCents: 0,
         cacheHit: false,
         dryRun: true,
-        idempotencyKey: `apollo:match:${cacheKey}:${nowMs}`,
+        idempotencyKey: `apollo:match:${cacheKey}:${nowMs}:${++this.ledgerSeq}`,
       });
     } else {
       const result = await this.requestPaidApollo({

@@ -133,6 +133,7 @@ export interface MarketingGameSessionOptions {
   readonly onUpdate?: (state: MarketingSimStatePayload) => void;
   readonly onFunnelEvent?: (event: UnifiedFunnelEvent) => void;
   readonly externalTrajectoryWriter?: BufferedTrajectoryWriter;
+  readonly sharedMockServer?: MockServicesServer;
 }
 
 const VALID_SCENARIOS = new Set<string>([
@@ -204,6 +205,7 @@ export class MarketingGameSession {
   private readonly keyRing: MemoryTrajectoryKeyRing;
 
   private mockServer: MockServicesServer | null = null;
+  private readonly ownsMockServer: boolean;
   private simTrajectoryWriter: BufferedTrajectoryWriter | null = null;
   private coordinator: UnifiedSimCoordinator | null = null;
   private scenarioId: UnifiedScenarioId;
@@ -234,6 +236,8 @@ export class MarketingGameSession {
     this.onUpdate = opts.onUpdate;
     this.onFunnelEvent = opts.onFunnelEvent;
     this.externalTrajectoryWriter = opts.externalTrajectoryWriter;
+    this.mockServer = opts.sharedMockServer ?? null;
+    this.ownsMockServer = !opts.sharedMockServer;
     const masterKey =
       this.env.TRAJECTORY_MASTER_KEY?.trim() ||
       randomBytes(32).toString("hex");
@@ -801,10 +805,10 @@ export class MarketingGameSession {
       await this.simTrajectoryWriter.shutdown().catch(() => undefined);
       this.simTrajectoryWriter = null;
     }
-    if (this.mockServer) {
+    if (this.mockServer && this.ownsMockServer) {
       await this.mockServer.stop(true).catch(() => undefined);
-      this.mockServer = null;
     }
+    this.mockServer = null;
     this.coordinator = null;
   }
 }

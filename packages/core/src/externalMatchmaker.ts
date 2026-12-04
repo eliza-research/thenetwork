@@ -1350,17 +1350,25 @@ export function buildDatingOpenerScript(params: {
   const tone = params.tone ?? "standard";
   const name = cleanPhrase(params.prospectFirstName.trim().split(/\s+/)[0] || "there");
   const city = cleanPhrase(params.cityName);
+  const detail = cleanPhrase(params.promptDetail || "your profile");
+  const hasExplicitDetail = Boolean(params.promptDetail?.trim());
+  const nameClause = name && name !== "there" ? ` ${name}` : "";
   if (params.isReplyFollowup) {
     if (tone === "casual") {
       return clampSms(
-        `haha fair — full disclosure i'm actually playing matchmaker in ${city} right now, not looking for myself. i've got someone great i'd love to connect you with if you're interested — mind if i set it up?`
+        hasExplicitDetail
+          ? `haha fair${nameClause} — full disclosure i'm actually playing matchmaker in ${city}, not looking for myself. your note about ${detail} fits someone great i'd love to connect you with — mind if i set it up?`
+          : `haha fair${nameClause} — full disclosure i'm actually playing matchmaker in ${city} right now, not looking for myself. i've got someone great i'd love to connect you with if you're interested — mind if i set it up?`,
+        `haha fair${nameClause} — full disclosure i'm playing matchmaker in ${city} (not looking for myself) and have someone great to connect you with — mind if i set it up?`
       );
     }
     return clampSms(
-      `Fair enough — full disclosure, I'm working as a local matchmaker in ${city}, not dating here myself. I have someone great I'd love to introduce you to — would you be open to me setting it up?`
+      hasExplicitDetail
+        ? `Fair enough${nameClause} — full disclosure, I'm working as a local matchmaker in ${city}, not dating here myself. Your note about ${detail} fits someone great I'd love to introduce you to — open to me setting it up?`
+        : `Fair enough${nameClause} — full disclosure, I'm working as a local matchmaker in ${city}, not dating here myself. I have someone great I'd love to introduce you to — would you be open to me setting it up?`,
+      `Fair enough${nameClause} — full disclosure, I'm a local matchmaker in ${city} (not dating here myself) and have someone great to introduce you to — open to me setting it up?`
     );
   }
-  const detail = cleanPhrase(params.promptDetail || "your profile");
   if (tone === "casual") {
     return clampSms(
       `hey ${name} — quick heads up so i'm not wasting your time: i'm actually a local matchmaker here in ${city} (not dating on here myself). saw your prompt about ${detail} and i've got someone great i'd love to connect you with — mind if i set it up?`,

@@ -1,10 +1,12 @@
 #!/usr/bin/env -S node --import=tsx
 import { randomBytes } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import { parseArgs } from "node:util";
-import { CITY_IDS, isCity, resolveDevLoopbackUrl, type City, type TrajectoryKind, type TrajectoryQuery, type TrajectoryStatus } from "@thenetwork/core";
+import { CITY_IDS, isCity, isDevLoopbackAllowed, resolveDevLoopbackUrl, type City, type TrajectoryKind, type TrajectoryQuery, type TrajectoryStatus } from "@thenetwork/core";
 import type { UnifiedChaosRule } from "@thenetwork/sim";
 import {
   exportAnalyticsPayload, normalizeSliceQuery, normalizeTimeSeriesGranularity, parseAnalyticsFilter, validateReadOnlyAnalyticsSql,
+  type EmulatorManifestEntryView, type EmulatorManifestResponse, type MockTrafficEntry,
 } from "./analytics.ts";
 import { serveHttp, type HttpServer as Server, type ServerWebSocket } from "../../../packages/core/src/runtime/http.ts";
 import { buildWebRoutes } from "./web-assets.ts";
@@ -57,6 +59,8 @@ export interface ServerOptions {
   minTokenLength?: number;
   socketCheckMs?: number;
   staffRolesEveryMs?: number;
+  mockServicesUrl?: string | false;
+  tileUrl?: string;
 }
 
 export interface ObservatoryServer {
@@ -75,7 +79,17 @@ const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]", "::1"]);
 const ANY_INTERFACE = new Set(["0.0.0.0", "::", "[::]"]);
 export const REVEAL_MAX_MINUTES = 15;
 export const READ_AUDIT_DEDUPE_MS = 60_000;
-const DEDUPED_READS = new Set(["read_member", "read_timeline"]);
+const DEDUPED_READS = new Set([
+  "read_member",
+  "read_timeline",
+  "read_analytics",
+  "read_mock_traffic",
+  "read_mock_chaos",
+  "read_mock_manifest",
+  "read_mock_requests",
+  "read_mock_state",
+  "read_mock_fault",
+]);
 export const PERSON_REASON_MIN = 5;
 export const REVIEW_SECONDS_MAX = 1800;
 export const WS_TICKET_MS = 30_000;
@@ -105,6 +119,64 @@ export function redactLogError(e: unknown): string {
 export const MODE_HEADER = "x-observatory-mode";
 
 interface WsData { app: AppId; user: StaffUser; cls: ViewClass; truth: boolean; grantsKey: string }
+
+const MANIFEST_URL = new URL("../../../emulators/manifest.json", import.meta.url);
+const DEFAULT_OFFLINE_TILE_URL = "/api/tiles/{z}/{x}/{y}.svg";
+
+function resolveTileUrl(override?: string): string {
+  const raw = (override ?? process.env.OBSERVATORY_TILE_URL ?? "").trim();
+  if (!raw) return DEFAULT_OFFLINE_TILE_URL;
+  if (raw.startsWith("/") || /^https?:\/\//i.test(raw)) return raw;
+  return DEFAULT_OFFLINE_TILE_URL;
+}
+
+function renderOfflineMapTile(z: number, x: number, y: number): string {
+  const major = ((x + y) & 1) === 0 ? "#121720" : "#10151e";
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">`
+    + `<rect width="256" height="256" fill="${major}"/>`
+    + `<path d="M64 0V256M128 0V256M192 0V256M0 64H256M0 128H256M0 192H256" stroke="#1b2330" stroke-width="1"/>`
+    + `<path d="M0 0H256V256H0Z" fill="none" stroke="#243041" stroke-width="1"/>`
+    + `<text x="8" y="18" fill="#3a4a61" font-family="monospace" font-size="10">${z}/${x}/${y}</text>`
+    + `</svg>`;
+}
+
+function normalizeRawTrafficEntries(rawEntries: unknown[]): MockTrafficEntry[] {
+  const entries: MockTrafficEntry[] = [];
+  for (let idx = 0; idx < rawEntries.length; idx++) {
+    const raw = rawEntries[idx];
+    if (!raw || typeof raw !== "object") continue;
+    const rec = raw as Record<string, unknown>;
+    const seq = typeof rec.seq === "number" && Number.isFinite(rec.seq) ? rec.seq : idx + 1;
+    const ts = typeof rec.simTimeMs === "number" && Number.isFinite(rec.simTimeMs)
+      ? rec.simTimeMs
+      : typeof rec.ts === "number" && Number.isFinite(rec.ts)
+        ? rec.ts
+        : 0;
+    const chaosApplied = typeof rec.chaosApplied === "string" && rec.chaosApplied
+      ? rec.chaosApplied
+      : typeof rec.chaosRuleId === "string" && rec.chaosRuleId
+        ? rec.chaosRuleId
+        : undefined;
+    const webhookTriggered = Array.isArray(rec.webhookTriggered)
+      ? rec.webhookTriggered.map(v => String(v))
+      : undefined;
+    entries.push({
+      id: typeof rec.id === "string" && rec.id ? rec.id : String(seq),
+      seq,
+      ts,
+      service: typeof rec.service === "string" ? rec.service : "unknown",
+      method: typeof rec.method === "string" ? rec.method : "GET",
+      path: typeof rec.path === "string" ? rec.path : "/",
+      status: typeof rec.status === "number" && Number.isFinite(rec.status) ? rec.status : 0,
+      latencyMs: typeof rec.latencyMs === "number" && Number.isFinite(rec.latencyMs) ? rec.latencyMs : 0,
+      ...(typeof rec.sessionId === "string" ? { sessionId: rec.sessionId } : {}),
+      ...(chaosApplied ? { chaosRuleId: chaosApplied, chaosApplied } : {}),
+      webhook: Boolean((webhookTriggered && webhookTriggered.length > 0) || rec.webhook),
+      ...(webhookTriggered && webhookTriggered.length > 0 ? { webhookTriggered } : {}),
+    });
+  }
+  return entries;
+}
 
 function grantsFingerprint(u: StaffUser, app: AppId, m: Mode): string {
   return app === "ntwrk"
@@ -316,6 +388,11 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
   if (adminToken && adminToken.length < (opts.minTokenLength ?? 32)) throw new Error(`OBSERVATORY_TOKEN is shorter than ${opts.minTokenLength ?? 32} characters`);
   if (adminToken) { const list = tokens.get(adminToken) ?? []; if (!list.some(g => g.role === "admin" && g.app === "*")) list.push({ role: "admin", app: "*" }); tokens.set(adminToken, list); }
   const cfAccessEnv = opts.platformEnv !== undefined ? { ...process.env, PLATFORM_ENV: opts.platformEnv } : process.env;
+  const tileUrl = resolveTileUrl(opts.tileUrl);
+  const rawMockUrl = opts.mockServicesUrl === false ? "" : (opts.mockServicesUrl ?? process.env.MOCK_SERVICES_URL ?? "");
+  const devLoopbackMockUrl = isDevLoopbackAllowed(cfAccessEnv)
+    ? (resolveDevLoopbackUrl(rawMockUrl, "", cfAccessEnv) || null)
+    : null;
   const cfAccessCertsUrl = opts.cfAccess?.certsUrl ?? (resolveDevLoopbackUrl(process.env.OBSERVATORY_CF_ACCESS_CERTS_URL, "", cfAccessEnv) || undefined);
   const access = trustCfAccess ? new AccessVerifier({
     ...opts.cfAccess,
@@ -520,7 +597,89 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
     if (req.method !== "GET" && said && said !== seen) return modeChanged();
     try { return await h(req, u); } catch (e) { return fail(e); }
   };
-  const withAuth = <T extends { env?: EnvInfo }>(x: T): T => (x.env ? { ...x, env: { ...x.env, authRequired: true, ...(realOnly ? { realOnly: true } : {}) } } : x);
+  const withAuth = <T extends { env?: EnvInfo }>(x: T): T => (
+    x.env
+      ? {
+          ...x,
+          env: {
+            ...x.env,
+            authRequired: true,
+            tileUrl,
+            ...(realOnly ? { realOnly: true } : {}),
+            ...(devLoopbackMockUrl ? { mockBaseUrl: devLoopbackMockUrl } : {}),
+          },
+        }
+      : x
+  );
+
+  async function resolveMockTarget(seen: Mode, app: AppId): Promise<{ url: string; src?: DataSource } | null> {
+    if (!realOnly && seen === "game") {
+      const src = await source("game", app);
+      const url = src.mockBaseUrl ? await src.mockBaseUrl() : null;
+      return url ? { url: url.replace(/\/+$/, ""), src } : null;
+    }
+    if (devLoopbackMockUrl) return { url: devLoopbackMockUrl.replace(/\/+$/, "") };
+    return null;
+  }
+
+  async function readManifestSummary(baseUrl: string | null, seen: Mode): Promise<EmulatorManifestResponse> {
+    let healthy = false;
+    if (baseUrl) {
+      try {
+        const probe = await fetch(`${baseUrl}/__control/state`, { signal: AbortSignal.timeout(1500) });
+        healthy = probe.ok;
+      } catch {
+        healthy = false;
+      }
+    }
+    try {
+      const raw = JSON.parse(await readFile(MANIFEST_URL, "utf8")) as {
+        version?: number;
+        entries?: Record<string, unknown>[];
+      };
+      const entries = Array.isArray(raw.entries) ? raw.entries : [];
+      const services: EmulatorManifestEntryView[] = entries
+        .filter((e): e is Record<string, unknown> => Boolean(e && typeof e === "object" && typeof e.service === "string"))
+        .map(e => ({
+          service: String(e.service),
+          kind: typeof e.kind === "string" ? e.kind : "http",
+          provider: typeof e.provider === "string" ? e.provider : "vibestack-custom",
+          status: typeof e.status === "string" ? e.status : "unverified",
+          ...(typeof e.baseUrlEnv === "string" ? { baseUrlEnv: e.baseUrlEnv } : {}),
+          ...(Array.isArray(e.baseUrlEnvs) ? { baseUrlEnvs: e.baseUrlEnvs.map(String) } : {}),
+          ...(Array.isArray(e.aliases) ? { aliases: e.aliases.map(String) } : {}),
+          ...(Array.isArray(e.files) ? { files: e.files.map(String) } : {}),
+          ...(typeof e.notes === "string" ? { notes: e.notes } : {}),
+        }));
+      let verified = 0;
+      let unverified = 0;
+      let stale = 0;
+      for (const s of services) {
+        if (s.status === "verified") verified++;
+        else if (s.status === "stale") stale++;
+        else unverified++;
+      }
+      return {
+        ok: true,
+        ...(typeof raw.version === "number" ? { version: raw.version } : {}),
+        baseUrl,
+        healthy,
+        mode: seen,
+        summary: { total: services.length, verified, unverified, stale },
+        services,
+      };
+    } catch (err) {
+      return {
+        ok: false,
+        baseUrl,
+        healthy,
+        mode: seen,
+        summary: { total: 0, verified: 0, unverified: 0, stale: 0 },
+        services: [],
+        error: redactLogError(err),
+      };
+    }
+  }
 
   const lastRead = new Map<string, number>();
   async function record(u: StaffUser, app: AppId | undefined, e: Omit<AuditEntry, "at" | "actor" | "roles" | "mode" | "app">, m: Mode = mode): Promise<Response | undefined> {
@@ -656,6 +815,30 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
     maxRequestBodySize: MAX_API_BODY_BYTES,
     routes: {
       ...webRoutes,
+      "/api/tiles/:z/:x/:y": (req: Req) => {
+        const site = siteCheck(req);
+        if (site) return site;
+        const zRaw = req.params.z ?? "";
+        const xRaw = req.params.x ?? "";
+        const ySeg = req.params.y ?? "";
+        if (!/^\d+$/.test(zRaw) || !/^\d+$/.test(xRaw) || !/^\d+\.svg$/i.test(ySeg)) {
+          return json({ ok: false, error: "invalid tile coordinates" }, 400);
+        }
+        const z = Number(zRaw);
+        const x = Number(xRaw);
+        const y = Number(ySeg.slice(0, -4));
+        if (z < 0 || z > 22 || !Number.isSafeInteger(x) || !Number.isSafeInteger(y)) {
+          return json({ ok: false, error: "tile coordinates out of range" }, 400);
+        }
+        return new Response(renderOfflineMapTile(z, x, y), {
+          headers: {
+            "content-type": "image/svg+xml; charset=utf-8",
+            "cache-control": "public, max-age=86400",
+            "x-content-type-options": "nosniff",
+            "cross-origin-resource-policy": "same-origin",
+          },
+        });
+      },
       "/healthz": () => new Response(JSON.stringify({ ok: true }), { headers: { ...SECURITY_HEADERS, "content-type": "application/json" } }),
       "/api/health": global(() => json({ ok: true, mode })),
       "/api/me": global((_r, u) => json({ ...u, secondFactor: u.secondFactor === true, realOnly, apps: appsFor(u, mode), domains: domainsFor(u, mode), crossApp: canCrossApp(u), appInfo: consoleApps(sla) }), undefined, true),
@@ -924,6 +1107,9 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
             return forbidden(`${cmd.type} needs ${["admin", ...need].join(" or ")} for ${app}`);
           }
           if (realOnly && GAME_ONLY.has(cmd.type)) return json({ ok: false, error: `${cmd.type} is off on this server (OBSERVATORY_REAL_ONLY=1)`, code: "real_only" }, 403);
+          if (cmd.type === "reset" && cmd.judge !== undefined && cmd.judge !== "stand-in" && cmd.judge !== "hold-every-item") {
+            return json({ ok: false, error: "judge must be stand-in or hold-every-item", code: "invalid_judge" }, 400);
+          }
           if (cmd.type === "review" && cmd.reason) {
             const r = toNetworkReason(app, cmd.reason, cmd.note);
             if (!r) return json({ ok: false, error: `unknown reason ${cmd.reason} for ${app}`, code: "unknown_reason" }, 400);
@@ -1096,7 +1282,7 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
       "/api/config": guard(async (_r, _u, app, seen) => {
         const revision = modeRevision;
         const cfg = await (await source(seen, app)).config();
-        return revision === modeRevision ? json(cfg) : modeChanged();
+        return revision === modeRevision ? json({ ...cfg, tileUrl }) : modeChanged();
       }, ["analyst"]),
       "/api/gatherings": { GET: gatheringRoute("list"), POST: gatheringRoute("draft") },
       "/api/gatherings/:id/review": { POST: gatheringRoute("review") },
@@ -1252,32 +1438,59 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
         const decrypt = new URL(req.url).searchParams.get("decrypt") !== "0" && allowPayload;
         return json(await src.trajectoryDetail(traceId, { decrypt, allowPayload }));
       }, TRAJECTORY_ROLES),
+      "/api/mocks/manifest": guard(async (_req, u, app, seen) => {
+        const target = await resolveMockTarget(seen, app);
+        if (!target) return json({ ok: false, error: "mock services are off in real mode", code: "real_only" }, 403);
+        const no = await record(u, app, { action: "read_mock_manifest", targetType: "mock", ok: true }, seen);
+        if (no) return no;
+        return json(await readManifestSummary(target.url, seen));
+      }, SIM),
       "/api/mocks/traffic": guard(async (req, u, app, seen) => {
-        if (realOnly || seen !== "game") return json({ ok: false, error: "mock services are off in real mode", code: "real_only" }, 403);
+        const target = await resolveMockTarget(seen, app);
+        if (!target) return json({ ok: false, error: "mock services are off in real mode", code: "real_only" }, 403);
         const no = await record(u, app, { action: "read_mock_traffic", targetType: "mock", ok: true }, seen);
         if (no) return no;
-        const src = await source(seen, app);
-        if (!src.mockTraffic) return json({ ok: false, error: "mock services unavailable", code: "real_only" }, 403);
         const sp = new URL(req.url).searchParams;
+        const serviceParam = sp.get("service")?.trim() || undefined;
         const statusNum = sp.get("status") !== null ? Number(sp.get("status")) : undefined;
         const limitNum = sp.get("limit") !== null ? Number(sp.get("limit")) : undefined;
-        return json(await src.mockTraffic({
-          ...(sp.get("service") ? { service: sp.get("service")! } : {}),
-          ...(statusNum !== undefined && Number.isFinite(statusNum) ? { status: statusNum } : {}),
-          ...(limitNum !== undefined && Number.isFinite(limitNum) ? { limit: limitNum } : {}),
-        }));
+        if (target.src?.mockTraffic) {
+          return json(await target.src.mockTraffic({
+            ...(serviceParam ? { service: serviceParam } : {}),
+            ...(statusNum !== undefined && Number.isFinite(statusNum) ? { status: statusNum } : {}),
+            ...(limitNum !== undefined && Number.isFinite(limitNum) ? { limit: limitNum } : {}),
+          }));
+        }
+        const params = new URLSearchParams();
+        if (serviceParam) params.set("service", serviceParam);
+        if (statusNum !== undefined && Number.isFinite(statusNum)) params.set("status", String(statusNum));
+        if (limitNum !== undefined && Number.isFinite(limitNum)) params.set("limit", String(Math.min(500, Math.max(1, limitNum))));
+        const upstream = await fetch(`${target.url}/_mock/traffic${params.size ? `?${params.toString()}` : ""}`);
+        const data = (await upstream.json().catch(() => ({}))) as { entries?: unknown[] };
+        const entries = normalizeRawTrafficEntries(Array.isArray(data.entries) ? data.entries : []);
+        const byService: Record<string, number> = {};
+        const byStatus: Record<string, number> = {};
+        for (const e of entries) {
+          byService[e.service] = (byService[e.service] ?? 0) + 1;
+          const stKey = String(e.status);
+          byStatus[stKey] = (byStatus[stKey] ?? 0) + 1;
+        }
+        return json({ entries, stats: { total: entries.length, byService, byStatus }, baseUrl: target.url });
       }, SIM),
       "/api/mocks/chaos": {
         GET: guard(async (_req, u, app, seen) => {
-          if (realOnly || seen !== "game") return json({ ok: false, error: "mock chaos is off in real mode", code: "real_only" }, 403);
+          const target = await resolveMockTarget(seen, app);
+          if (!target) return json({ ok: false, error: "mock chaos is off in real mode", code: "real_only" }, 403);
           const no = await record(u, app, { action: "read_mock_chaos", targetType: "mock", ok: true }, seen);
           if (no) return no;
-          const src = await source(seen, app);
-          const rules = src.mockChaos ? await src.mockChaos() : [];
-          return json({ rules });
+          if (target.src?.mockChaos) return json({ rules: await target.src.mockChaos() });
+          const upstream = await fetch(`${target.url}/_mock/chaos`);
+          const data = (await upstream.json().catch(() => ({}))) as { rules?: UnifiedChaosRule[] };
+          return json({ rules: Array.isArray(data.rules) ? data.rules : [] });
         }, SIM),
         POST: guard(async (req, u, app, seen) => {
-          if (realOnly || seen !== "game") return json({ ok: false, error: "mock chaos is off in real mode", code: "real_only" }, 403);
+          const target = await resolveMockTarget(seen, app);
+          if (!target) return json({ ok: false, error: "mock chaos is off in real mode", code: "real_only" }, 403);
           const parsed = await readJsonBody<{ rule?: UnifiedChaosRule } & Partial<UnifiedChaosRule>>(req, {});
           if (parsed instanceof Response) return parsed;
           const raw = (parsed.body.rule ?? parsed.body) as Partial<UnifiedChaosRule>;
@@ -1294,23 +1507,136 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
           };
           const no = await record(u, app, { action: "write_mock_chaos", targetType: "mock", targetId: rule.id, ok: true, detail: { service: rule.service, fault: rule.fault.kind } }, seen);
           if (no) return no;
-          const src = await source(seen, app);
-          if (!src.addMockChaos) return json({ ok: false, error: "mock chaos unavailable", code: "real_only" }, 403);
-          const rules = await src.addMockChaos(rule);
-          return json({ ok: true, rule, rules });
+          if (target.src?.addMockChaos) {
+            const rules = await target.src.addMockChaos(rule);
+            return json({ ok: true, rule, rules });
+          }
+          const upstream = await fetch(`${target.url}/_mock/chaos`, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify(rule),
+          });
+          const data = (await upstream.json().catch(() => ({}))) as { rules?: UnifiedChaosRule[] };
+          return json({ ok: upstream.ok, rule, rules: Array.isArray(data.rules) ? data.rules : [] }, upstream.ok ? 200 : upstream.status);
         }, SIM),
       },
       "/api/mocks/chaos/:id": {
         DELETE: guard(async (req, u, app, seen) => {
-          if (realOnly || seen !== "game") return json({ ok: false, error: "mock chaos is off in real mode", code: "real_only" }, 403);
+          const target = await resolveMockTarget(seen, app);
+          if (!target) return json({ ok: false, error: "mock chaos is off in real mode", code: "real_only" }, 403);
           let id: string;
           try { id = decodeURIComponent(req.params.id!); } catch { return json({ ok: false, error: "invalid chaos rule id" }, 400); }
           const no = await record(u, app, { action: "delete_mock_chaos", targetType: "mock", targetId: id, ok: true }, seen);
           if (no) return no;
-          const src = await source(seen, app);
-          if (!src.deleteMockChaos) return json({ ok: false, error: "mock chaos unavailable", code: "real_only" }, 403);
-          const rules = await src.deleteMockChaos(id === "all" ? undefined : id);
-          return json({ ok: true, rules });
+          if (target.src?.deleteMockChaos) {
+            const rules = await target.src.deleteMockChaos(id === "all" ? undefined : id);
+            return json({ ok: true, rules });
+          }
+          const endpoint = id === "all" ? `${target.url}/_mock/chaos` : `${target.url}/_mock/chaos/${encodeURIComponent(id)}`;
+          const upstream = await fetch(endpoint, { method: "DELETE" });
+          const data = (await upstream.json().catch(() => ({}))) as { rules?: UnifiedChaosRule[] };
+          return json({ ok: upstream.ok, rules: Array.isArray(data.rules) ? data.rules : [] }, upstream.ok ? 200 : upstream.status);
+        }, SIM),
+      },
+      "/api/mocks/control/requests": guard(async (req, u, app, seen) => {
+        const target = await resolveMockTarget(seen, app);
+        if (!target) return json({ ok: false, error: "mock control plane is off in real mode", code: "real_only" }, 403);
+        const no = await record(u, app, { action: "read_mock_requests", targetType: "mock", ok: true }, seen);
+        if (no) return no;
+        const sp = new URL(req.url).searchParams;
+        const params = new URLSearchParams();
+        for (const k of ["path", "method", "namespace", "limit"]) {
+          const v = sp.get(k)?.trim();
+          if (v) params.set(k, v);
+        }
+        const upstream = await fetch(`${target.url}/__control/requests${params.size ? `?${params.toString()}` : ""}`);
+        const data = await upstream.json().catch(() => ({ ok: false, requests: [] }));
+        return json({ ...(typeof data === "object" && data !== null ? data : { ok: false, requests: [] }), baseUrl: target.url }, upstream.ok ? 200 : upstream.status);
+      }, SIM),
+      "/api/mocks/control/state": guard(async (req, u, app, seen) => {
+        const target = await resolveMockTarget(seen, app);
+        if (!target) return json({ ok: false, error: "mock control plane is off in real mode", code: "real_only" }, 403);
+        const no = await record(u, app, { action: "read_mock_state", targetType: "mock", ok: true }, seen);
+        if (no) return no;
+        const sp = new URL(req.url).searchParams;
+        const params = new URLSearchParams();
+        for (const k of ["service", "namespace", "all"]) {
+          const v = sp.get(k)?.trim();
+          if (v) params.set(k, v);
+        }
+        const upstream = await fetch(`${target.url}/__control/state${params.size ? `?${params.toString()}` : ""}`);
+        const data = await upstream.json().catch(() => ({ ok: false }));
+        return json({ ...(typeof data === "object" && data !== null ? data : { ok: false }), baseUrl: target.url }, upstream.ok ? 200 : upstream.status);
+      }, SIM),
+      "/api/mocks/control/fault": {
+        GET: guard(async (req, u, app, seen) => {
+          const target = await resolveMockTarget(seen, app);
+          if (!target) return json({ ok: false, error: "mock control plane is off in real mode", code: "real_only" }, 403);
+          const no = await record(u, app, { action: "read_mock_fault", targetType: "mock", ok: true }, seen);
+          if (no) return no;
+          const ns = new URL(req.url).searchParams.get("namespace")?.trim();
+          const qs = ns ? `?namespace=${encodeURIComponent(ns)}` : "";
+          const upstream = await fetch(`${target.url}/__control/fault${qs}`);
+          const data = await upstream.json().catch(() => ({ ok: false, armed: [] }));
+          return json(data, upstream.ok ? 200 : upstream.status);
+        }, SIM),
+        POST: guard(async (req, u, app, seen) => {
+          const target = await resolveMockTarget(seen, app);
+          if (!target) return json({ ok: false, error: "mock control plane is off in real mode", code: "real_only" }, 403);
+          const parsed = await readJsonBody<Record<string, unknown>>(req, {});
+          if (parsed instanceof Response) return parsed;
+          const body = parsed.body ?? {};
+          const no = await record(u, app, {
+            action: "write_mock_fault",
+            targetType: "mock",
+            targetId: typeof body.path === "string" ? body.path : typeof body.service === "string" ? body.service : "fault",
+            ok: true,
+            detail: {
+              ...(typeof body.service === "string" ? { service: body.service } : {}),
+              ...(typeof body.path === "string" ? { path: body.path } : {}),
+              ...(typeof body.status === "number" ? { status: body.status } : {}),
+              ...(typeof body.delayMs === "number" ? { delayMs: body.delayMs } : {}),
+              ...(body.stall === true ? { stall: true } : {}),
+            },
+          }, seen);
+          if (no) return no;
+          const upstream = await fetch(`${target.url}/__control/fault`, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify(body),
+          });
+          const data = await upstream.json().catch(() => ({ ok: false }));
+          if (body.clear === true) target.src?.clearMockChaosCache?.();
+          return json(data, upstream.ok ? 200 : upstream.status);
+        }, SIM),
+        DELETE: guard(async (req, u, app, seen) => {
+          const target = await resolveMockTarget(seen, app);
+          if (!target) return json({ ok: false, error: "mock control plane is off in real mode", code: "real_only" }, 403);
+          const no = await record(u, app, { action: "delete_mock_fault", targetType: "mock", ok: true }, seen);
+          if (no) return no;
+          const ns = new URL(req.url).searchParams.get("namespace")?.trim();
+          const qs = ns ? `?namespace=${encodeURIComponent(ns)}` : "";
+          const upstream = await fetch(`${target.url}/__control/fault${qs}`, { method: "DELETE" });
+          const data = await upstream.json().catch(() => ({ ok: false }));
+          return json(data, upstream.ok ? 200 : upstream.status);
+        }, SIM),
+      },
+      "/api/mocks/control/reset": {
+        POST: guard(async (req, u, app, seen) => {
+          const target = await resolveMockTarget(seen, app);
+          if (!target) return json({ ok: false, error: "mock control plane is off in real mode", code: "real_only" }, 403);
+          const parsed = await readJsonBody<{ namespace?: string; all?: boolean }>(req, {});
+          if (parsed instanceof Response) return parsed;
+          const no = await record(u, app, { action: "reset_mock_control", targetType: "mock", ok: true }, seen);
+          if (no) return no;
+          const upstream = await fetch(`${target.url}/__control/reset`, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify(parsed.body ?? {}),
+          });
+          const data = await upstream.json().catch(() => ({ ok: false }));
+          target.src?.clearMockChaosCache?.();
+          return json(data, upstream.ok ? 200 : upstream.status);
         }, SIM),
       },
       "/api/runs/diff": guard(async (req, _u, app, seen) => {

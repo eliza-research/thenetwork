@@ -166,13 +166,38 @@ test("drawer resize modes, visual analytics sub-tabs, and mock traffic panel ren
       }
       if (u.pathname === "/api/mocks/traffic") {
         return Response.json({
-          entries: [{ id: "req1", ts: NOW, service: "blooio", method: "POST", path: "/v1/messages", status: 429, latencyMs: 42 }],
+          entries: [{ id: "req1", seq: 1, ts: NOW, service: "blooio", method: "POST", path: "/v1/messages", status: 429, latencyMs: 42, chaosApplied: "blooio_429", webhook: true, webhookTriggered: ["delivery"] }],
           stats: { total: 1, byService: { blooio: 1 }, byStatus: { "429": 1 } },
           baseUrl: "http://127.0.0.1:4999",
         });
       }
       if (u.pathname === "/api/mocks/chaos") {
         return Response.json({ rules: [{ id: "blooio_429", service: "blooio", probability: 1, fault: { kind: "rate_limit_spike" }, enabled: true }] });
+      }
+      if (u.pathname === "/api/mocks/manifest") {
+        return Response.json({
+          ok: true,
+          healthy: true,
+          mode: "game",
+          baseUrl: "http://127.0.0.1:4999",
+          summary: { total: 2, verified: 1, unverified: 1, stale: 0 },
+          services: [
+            { service: "blooio", kind: "http", provider: "vibestack-custom", status: "verified", baseUrlEnv: "BLOOIO_API_BASE_URL" },
+            { service: "surplus", kind: "llm", provider: "vibestack-custom", status: "unverified", baseUrlEnv: "SURPLUS_BASE_URL" },
+          ],
+        });
+      }
+      if (u.pathname === "/api/mocks/control/fault") {
+        return Response.json({ ok: true, armed: [{ path: "/llm/", status: 429, remaining: 1 }] });
+      }
+      if (u.pathname === "/api/mocks/control/requests") {
+        return Response.json({ ok: true, requests: [{ id: "cr1", ts: NOW, method: "POST", path: "/llm/surplus/v1/chat/completions", status: 200, durationMs: 18 }] });
+      }
+      if (u.pathname === "/api/mocks/control/state") {
+        return Response.json({ ok: true, namespace: "default", state: { blooio: { messages: 1 } } });
+      }
+      if (u.pathname === "/api/mocks/control/reset") {
+        return Response.json({ ok: true, reset: true });
       }
       if (u.pathname === "/api/levels") {
         return Response.json([{ id: "city_launch", title: "City Launch", description: "Launch NYC", days: 14, kind: "unified" }]);
