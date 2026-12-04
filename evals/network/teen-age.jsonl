@@ -400,3 +400,10 @@
 {"text":"tengo 11 años","teen":true,"age":11}
 {"text":"tengo 16 años","teen":true,"age":16}
 {"text":"tengo 28 años","teen":false,"age":28}
+{"text":"im 15 going on 16","teen":true,"age":15}
+{"text":"I'm seventeen goin on eighteen","teen":true,"age":17}
+{"text":"im 15 going on 16 y/o","teen":true,"age":15}
+{"text":"I'm 15 going on 16 y.o.","teen":true,"age":15}
+{"text":"im 15 going on 16 years of age","teen":true,"age":15}
+{"text":"I'm 30 going on 31","teen":false,"age":30}
+{"text":"i'm 2 going on 3 years sober","teen":false}
