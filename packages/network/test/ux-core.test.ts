@@ -91,6 +91,7 @@ describe("Wave 2B ux-core: natural tag & exchange commands, 2h fallback TTL, war
     expect(parseFallbackSmsCommand("don't save 1")).toBeUndefined();
     expect(parseFallbackSmsCommand("would you like 2?")).toBeUndefined();
     expect(parseFallbackSmsCommand("will you like 1?")).toBeUndefined();
+    expect(parseFallbackSmsCommand("would you please like 2?")).toBeUndefined();
     expect(parseFallbackSmsCommand("hi, can you please save 1 please")).toEqual({ kind: "save", index: 1 });
 
     const clock = new SimClock(START_MS);
