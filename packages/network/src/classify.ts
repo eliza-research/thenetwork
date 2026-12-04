@@ -1223,9 +1223,16 @@ const TIMING_AFFIRM_RX = /(?<!\bhad\s)(?<!\bhad\sa\s)(?<!\bhave\s)(?<!\bhave\sa\
 const TIMING_NOW_RX = /\bnow(?:'s| is)?\s+(?:not\s+)?(?:a\s+)?(?:good|fun)\s+time\b/g;
 const TIMING_BY_NONE_RX = /\b(?:good|fun)\s+time\s+was\s+had\s+by\s+(?:none|no\s+one|nobody)\b/g;
 function stripTimingUses(t: string): string {
+  // A tail that names why the meeting was bad ("because she was rude",
+  // "awkward small talk") is a reason, not scheduling: keep the phrase so
+  // the sentiment still reads negative on develop's terms.
+  const keepReason = (m: string) => {
+    const tail = m.replace(/^.*?\b(?:good|fun)\s+time\s+(?:to|for)\b/i, "");
+    return tail.match(BARE_NEGATIVE_FEEDBACK) ? m : " ";
+  };
   let out = t
-    .replace(TIMING_NEG_RX, " ")
-    .replace(TIMING_AFFIRM_RX, " ")
+    .replace(TIMING_NEG_RX, keepReason)
+    .replace(TIMING_AFFIRM_RX, keepReason)
     .replace(TIMING_NOW_RX, " ")
     .replace(TIMING_BY_NONE_RX, " ");
   // A question about a time ("is this a good time?", "was it a good time?")

@@ -190,6 +190,18 @@ test("a good/fun time that talks about scheduling does not move the sentiment", 
   ]) expect(feedbackOf(reply).sentiment, reply).toBe("neutral");
 });
 
+test("a timing phrase that names why the meeting was bad still reads negative", () => {
+  for (const reply of [
+    "not a good time for me because she was rude",
+    "it was not a good time for me as she was rude and late",
+    "never a good time for me when someone is that rude",
+    "a good time for awkward small talk, she was boring, but I'd meet again",
+  ]) {
+    expect(feedbackOf(reply).sentiment, reply).toBe("negative");
+    expect(feedbackOf(reply).again, reply).toBe(false);
+  }
+});
+
 test("negated bare negatives do not read as negative feedback", () => {
   for (const reply of [
     "It wasn't awkward at all. I would meet again.",
