@@ -1210,6 +1210,34 @@ export function venueFeedbackOf(body: string): VenueFeedbackExtracted {
   };
 }
 
+// A "good/fun time" that talks about scheduling, not the meeting itself.
+// These spans are removed before sentiment is read, so they cannot flip it:
+// "not a good time to talk", "a good time for you", "now's not a good time".
+// Each tail stops at a sentence end or "but", so a real clause after it
+// ("but she was great") still counts. The affirmative rule does not fire
+// after "had/have/having" ("we had a good time for dancing" is the meeting,
+// not a schedule), and "a good time was had by none" is stripped because
+// nobody having a good time is the opposite of a positive meeting.
+const TIMING_NEG_RX = /\b(?:not|never|wasn['\u2019]?t|isn['\u2019]?t|aren['\u2019]?t|weren['\u2019]?t|don['\u2019]?t|didn['\u2019]?t|doesn['\u2019]?t|can['\u2019]?t|couldn['\u2019]?t|wouldn['\u2019]?t|shouldn['\u2019]?t)\s+(?:(?:that|very|really|so|too|super|quite|exactly)\s+)?(?:a\s+)?(?:good|fun)\s+time\s+(?:to|for)\b(?:(?!\bbut\b)[^.!?,;])*/g;
+const TIMING_AFFIRM_RX = /(?<!\bhad\s)(?<!\bhad\sa\s)(?<!\bhave\s)(?<!\bhave\sa\s)(?<!\bhaving\s)(?<!\bhaving\sa\s)\b(?:a\s+)?(?:good|fun)\s+time\s+(?:to|for)\b(?:(?!\bbut\b)[^.!?,;])*/g;
+const TIMING_NOW_RX = /\bnow(?:'s| is)?\s+(?:not\s+)?(?:a\s+)?(?:good|fun)\s+time\b/g;
+const TIMING_BY_NONE_RX = /\b(?:good|fun)\s+time\s+was\s+had\s+by\s+(?:none|no\s+one|nobody)\b/g;
+function stripTimingUses(t: string): string {
+  let out = t
+    .replace(TIMING_NEG_RX, " ")
+    .replace(TIMING_AFFIRM_RX, " ")
+    .replace(TIMING_NOW_RX, " ")
+    .replace(TIMING_BY_NONE_RX, " ");
+  // A question about a time ("is this a good time?", "was it a good time?")
+  // is scheduling, not feedback — unless it asks about the meeting itself
+  // ("had a good time?").
+  out = out.replace(/[^.!?]*\?/g, (seg) =>
+    /\b(?:good|fun)\s+time\b/.test(seg) && !/\bhad a good time\b/.test(seg)
+      ? seg.replace(/\b(?:good|fun)\s+time\b/g, " ")
+      : seg);
+  return out;
+}
+
 /**
  * Sentiment of a feedback reply (for edges and reliability). Negations are checked first: "not
  * great", "wasn't great" and "didn't click" contain positive words but are bad meetings.
@@ -1228,10 +1256,18 @@ export function feedbackOf(body: string): {
   const t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
   const { self: selfNoShow, other: otherNoShow } = attendanceAbsences(t);
   const negative = otherNoShow || negativeFeedback(t);
-  const positive = POSITIVE_FEEDBACK.test(t) || /^we hit it off[.!]*$/.test(t.trim());
-  const sentiment = negative ? "negative" : positive ? "positive" : "neutral";
+  // Sentiment is read from the meeting-describing text only: timing uses of
+  // "good/fun time" are stripped first (see stripTimingUses), so a scheduling
+  // phrase cannot flip the sentiment away from develop. The `again` gate
+  // uses the same stripped negative — a timing phrase must not suppress
+  // meet-again either — while its wording checks still read the raw text,
+  // so a real decline ("not ... again") still records no.
+  const meeting = stripTimingUses(t);
+  const meetingNegative = otherNoShow || negativeFeedback(meeting);
+  const meetingPositive = POSITIVE_FEEDBACK.test(meeting) || /^we hit it off[.!]*$/.test(meeting.trim());
+  const sentiment = meetingNegative ? "negative" : meetingPositive ? "positive" : "neutral";
   const gratitudeFree = t.replace(/\b(?:thanks|thank you|thx)(?: so much| a lot| very much)? again\b/g, " ");
-  const again = !negative && (/again|clicked/.test(gratitudeFree) || (gratitudeFree !== t && /\b(yes|yeah|yep|definitely|absolutely|for sure|count me in)\b/.test(gratitudeFree))) && !/\b(wouldn'?t|won'?t|not|never)\b[^.!?]*\bagain\b/.test(t) && !againDecline(t);
+  const again = !meetingNegative && (/again|clicked/.test(gratitudeFree) || (gratitudeFree !== t && /\b(yes|yeah|yep|definitely|absolutely|for sure|count me in)\b/.test(gratitudeFree))) && !/\b(wouldn'?t|won'?t|not|never)\b[^.!?]*\bagain\b/.test(t) && !againDecline(t);
   const venue = venueFeedbackOf(body);
   return {
     sentiment,

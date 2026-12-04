@@ -167,6 +167,29 @@ test("contracted declines of meeting again read as no and contracted yes answers
   ]) expect(feedbackOf(reply).again, reply).toBe(true);
 });
 
+test("a good/fun time that talks about scheduling does not move the sentiment", () => {
+  for (const reply of [
+    "honestly not a good time for me right now, but she was great",
+    "it's not exactly a good time to talk, but we clicked",
+    "not quite a good time for a call, she was great",
+    "had a good time? not really",
+    "we had a good time for dancing",
+  ]) expect(feedbackOf(reply).sentiment, reply).toBe("positive");
+  for (const reply of [
+    "now's not a good time",
+    "not a good time to talk",
+    "it wasn't a good time for me to go, but she was lovely",
+    "is now a good time?",
+    "what's a good time for you next week?",
+    "not really a good time for me to chat right now, she was lovely though",
+    "not a good time for me this week but I'd see her again",
+    "good time to meet again?",
+    "a good time was had by none",
+    "is this a good time?",
+    "was it a good time?",
+  ]) expect(feedbackOf(reply).sentiment, reply).toBe("neutral");
+});
+
 test("negated bare negatives do not read as negative feedback", () => {
   for (const reply of [
     "It wasn't awkward at all. I would meet again.",
