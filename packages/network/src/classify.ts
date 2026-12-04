@@ -1059,7 +1059,17 @@ export function areaOf(text: string, city?: CityId): { area?: string; unknown?: 
     if (best) return { area: best.name };
   }
   // "I live in Brooklyn" or "based in Jersey City": a place, but not one neighborhood we know.
-  if (HOME_CTX.test(t) && /\b(?:live|living|based|i'?m|im|i am|stay|from)\s+(?:mostly\s+)?(?:in|around|near|out of|over in|up in|out in|down in|by)\s+(?:the\s+)?[A-Z][\w'.-]+/.test(text)) return { unknown: true };
+  // Read on the normalized text: a texted "i live in brooklyn" says the same place. A lowercase
+  // place word counts after a home verb ("live in", "based in") or as a broad place ("i'm in
+  // queens"); "i'm in" alone also joins a plan ("i'm in for Saturday"), so it needs one of
+  // those, or the capital letter the sender typed. Articles and states of mind never count.
+  const homePlace = /\b(live|living|based|i'?m|im|i am|stay|from)\s+(?:mostly\s+)?(?:in|around|near|out of|over in|up in|out in|down in|by)\s+(?:the\s+)?([a-z][\w'.-]*)/.exec(t);
+  const placeWord = homePlace?.[2];
+  const capitalizedPlace = /\b(?:[Ll]ive|[Ll]iving|[Bb]ased|[Ii]'?m|[Ii]m|[Ii] am|[Ss]tay|[Ff]rom)\s+(?:[Mm]ostly\s+)?(?:in|around|near|out of|over in|up in|out in|down in|by)\s+(?:the\s+)?[A-Z][\w'.-]+/.test(text);
+  const broadPlace = /^(?:brooklyn|queens|manhattan|bronx|staten|jersey|hoboken|yonkers|newark|philly|philadelphia|westchester|nassau|suffolk|rockland|nyc|ny)$/.test(placeWord ?? "");
+  const strongVerb = homePlace !== null && !/^(?:i'?m|im|i am)$/.test(homePlace[1]);
+  const notHome = homePlace !== null && NOT_HOME.test(t.slice(0, homePlace.index + homePlace[0].length - (placeWord?.length ?? 0)));
+  if (HOME_CTX.test(t) && placeWord && !notHome && (capitalizedPlace || strongVerb || broadPlace) && !/^(?:a|an|exactly|fear|love|debt|sin|denial|harmony|peace|moment|past|present|darkness|silence|hope|doubt|shame|guilt|poverty|exile|hiding|danger|comfort|style|luxury|misery|bliss|terror|dread|wonder|awe|chaos|monday|tuesday|wednesday|thursday|friday|saturday|sunday|january|february|march|april|may|june|july|august|september|october|november|december)$/.test(placeWord)) return { unknown: true };
   return {};
 }
 
