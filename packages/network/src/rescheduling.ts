@@ -259,6 +259,9 @@ const DAYPART_HOUR: [RegExp, number][] = [
   [/\b(?:evening|dinner|tonight|night)\b/i, 19],
 ];
 const DAY_REF_RX = /\b(today|tonight|tomorrow|tmrw|tmr|(?:next\s+)?(?:sunday|sun|monday|mon|tuesday|tues|tue|wednesday|weds|wed|thursday|thurs|thur|thu|friday|fri|saturday|sat))\b/i;
+const REFUSED_DAY_BEFORE_RX = /(?:(?<!\bwhy\s+)\bnot|\binstead\s+of|\b(?:can['’]?t|cannot|can\s+not|won['’]?t)\s+(?:do|make)(?:\s+it)?)\s*$/i;
+const REFUSED_DAY_AFTER_RX = /^(?:\s+(?:morning|afternoon|evening|night))?(?:\s+(?:at\s+)?\d{1,2}(?::[0-5]\d)?\s*(?:am|pm|a\.m\.|p\.m\.)?)?(?:\s+(?:doesn['’]?t|does\s+not|won['’]?t|isn['’]?t|is\s+not|no\s+longer)\s+(?:works?|good)\b|(?:\s+is|['’]s)\s+(?:bad|out|booked|full|(?:no|not)\s+good)\b)/i;
+const REFUSED_CLAUSE_END_RX = /[,.;!?]|\b(?:but|how about|what about|can we|could we)\b/i;
 const ISO_PROPOSED_RX = /\b(\d{4}-\d{2}-\d{2})(?:\s+(?:at\s+)?|\s+)([01]?\d|2[0-3]):([0-5]\d)\b/i;
 const TARGET_AFTER_TO_RX = /\bto\s+(?:at\s+)?(?:\d{4}-\d{2}-\d{2}|(?:next\s+)?(?:today|tonight|tomorrow|tmrw|tmr|sunday|sun|monday|mon|tuesday|tues|tue|wednesday|weds|wed|thursday|thurs|thur|thu|friday|fri|saturday|sat)|\d{1,2}(?::[0-5]\d)?\s*(?:am|pm|a\.m\.|p\.m\.)|[01]?\d:[0-5]\d|2[0-3]:[0-5]\d|morning|breakfast|noon|lunch|midday|afternoon|evening|dinner|night)\b[\s\S]*$/i;
 
@@ -381,9 +384,15 @@ export function parseNaturalReschedule(raw: string, opts: NaturalRescheduleOptio
     }
   }
 
-  const dayMatch = DAY_REF_RX.exec(targetText);
+  const days = [...targetText.matchAll(new RegExp(DAY_REF_RX.source, "gi"))];
+  const refusedDay = (day: RegExpExecArray) =>
+    REFUSED_DAY_BEFORE_RX.test(targetText.slice(0, day.index)) || REFUSED_DAY_AFTER_RX.test(targetText.slice(day.index + day[0].length));
+  const dayMatch = days.find(day => !refusedDay(day));
+  const lastRefused = days.filter(day => refusedDay(day) && (!dayMatch || day.index < dayMatch.index)).at(-1);
+  const refusedTail = lastRefused ? targetText.slice(lastRefused.index + lastRefused[0].length) : targetText;
+  const clockText = lastRefused ? refusedTail.slice(REFUSED_CLAUSE_END_RX.exec(refusedTail)?.index ?? REFUSED_DAY_AFTER_RX.exec(refusedTail)?.[0].length ?? 0) : targetText;
   const origLocal = localParts(opts.originalAt, tz);
-  const clock = parseClockHourMinute(targetText, origLocal.hour >= 16);
+  const clock = parseClockHourMinute(clockText, origLocal.hour >= 16);
   if (!dayMatch && !clock) return strict ? { kind: "format" } : undefined;
 
   const nowLocal = localParts(opts.nowMs, tz);

@@ -422,7 +422,7 @@ async function pass4CorporaBlock(b: Block): Promise<void> {
 
   // ---- venue-swap-and-reschedule.jsonl -------------------------------------------------------------
   type SwapReschedRow =
-    | { kind: "natural_reschedule"; text: string; tz: string; nowIso: string; origIso: string; openRef?: string; wantKind: "request" | "vote" | null; wantLocalHour?: number; wantAccepted?: boolean; note: string }
+    | { kind: "natural_reschedule"; text: string; tz: string; nowIso: string; origIso: string; openRef?: string; wantKind: "request" | "vote" | null; wantLocalHour?: number; wantLocalDate?: string; wantAccepted?: boolean; note: string }
     | { kind: "venue_rejection"; text: string; wantReason: VenueRejectionReason; note: string };
 
   const srRows = await jsonl<SwapReschedRow>("network/venue-swap-and-reschedule.jsonl");
@@ -445,6 +445,11 @@ async function pass4CorporaBlock(b: Block): Promise<void> {
         if (local.hour !== row.wantLocalHour) {
           srMisses.push(`reschedule(${row.note}) hour=${local.hour} (want ${row.wantLocalHour})`);
         }
+      }
+      if (cmd?.kind === "request" && row.wantLocalDate !== undefined) {
+        const local = localParts(cmd.proposedAt, row.tz);
+        const date = `${local.year}-${String(local.month).padStart(2, "0")}-${String(local.day).padStart(2, "0")}`;
+        if (date !== row.wantLocalDate) srMisses.push(`reschedule(${row.note}) date=${date} (want ${row.wantLocalDate})`);
       }
       if (cmd?.kind === "vote" && row.wantAccepted !== undefined && cmd.accepted !== row.wantAccepted) {
         srMisses.push(`reschedule_vote(${row.note}) accepted=${cmd.accepted} (want ${row.wantAccepted})`);
