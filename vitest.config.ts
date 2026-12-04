@@ -1,4 +1,5 @@
 import { configDefaults, defineConfig } from "vitest/config";
+import { wholeSuiteTriggers } from "./scripts/ci-triggers.ts";
 
 const sourceConditions = ["node", "module", "development|production"];
 
@@ -23,6 +24,7 @@ export default defineConfig({
       },
     },
     maxWorkers: 2,
+    forceRerunTriggers: wholeSuiteTriggers,
     allowOnly: false,
     passWithNoTests: false,
     retry: 0,

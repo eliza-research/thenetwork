@@ -29,7 +29,48 @@ on:
       - '.github/actions/setup-dafny/**'
       - '.github/actions/setup-pnpm-cache/**'
       - '.github/actions/setup-quint/**'
+      - '.github/actions/setup-eliza/**'
+      - 'scripts/check-verdict.ts'
+  # Pull requests also run for the code that the conformance journeys under test/drivers exercise.
   pull_request:
+    paths:
+      - 'spec/**'
+      - '!spec/models/**'
+      - 'packages/core/src/generated/**'
+      - 'packages/core/src/vibe/**'
+      - 'scripts/spec-snapshots.ts'
+      - 'scripts/*formal-shard*'
+      - 'tools/vibestack/**'
+      - 'scripts/vibestack.ts'
+      - 'apps/site/**'
+      - 'sites/**'
+      - 'packages/design-system/**'
+      - 'packages/ui/**'
+      - 'deploy/router.ts'
+      - 'packages/platform/src/**'
+      - 'scripts/sites-dev.ts'
+      - 'test/bombadil.ts'
+      - 'test/fixtures/browserSignup.ts'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+      - '.nvmrc'
+      - '.github/workflows/vibespec.yml'
+      - '.github/actions/setup-dafny/**'
+      - '.github/actions/setup-pnpm-cache/**'
+      - '.github/actions/setup-quint/**'
+      - '.github/actions/setup-eliza/**'
+      - 'scripts/check-verdict.ts'
+      - 'test/**'
+      - 'packages/*/src/**'
+      - 'packages/network/service/**'
+      - 'packages/db/**'
+      - 'deploy/backend/**'
+      - 'scripts/require-pg.ts'
+      - 'apps/observatory/src/**'
+      - 'packages/*/db/**'
+      - 'apps/marketing/db/**'
+      - 'packages/network/test/mini.ts'
   schedule:
     - cron: '41 3 * * *'
   workflow_dispatch:
@@ -44,15 +85,15 @@ permissions:
 
 concurrency:
   group: vibespec-${{ github.event_name }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   full-check:
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && (github.base_ref == 'develop' || github.base_ref == 'main'))
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.event_name == 'push' || (github.event_name == 'pull_request' && (github.base_ref == 'develop' || github.base_ref == 'main'))
     runs-on: ubuntu-24.04
     timeout-minutes: ${{ github.event_name == 'schedule' && 75 || 45 }}
     concurrency:
-      group: vibestack-full-check-${{ github.ref }}
+      group: vibestack-full-check-${{ github.event_name }}-${{ github.ref }}
       cancel-in-progress: false
     permissions:
       contents: read
@@ -84,7 +125,7 @@ jobs:
       - uses: ./.github/actions/setup-pnpm-cache
       - run: pnpm install --frozen-lockfile
       - name: Prepare pinned Eliza v4 checkout
-        run: pnpm eliza
+        uses: ./.github/actions/setup-eliza
         timeout-minutes: 15
       - run: pnpm run spec:setup
       - name: Install the pinned Quint Rust evaluator
@@ -106,7 +147,7 @@ jobs:
           TOOLS: ${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.nvmrc', 'tools/vibestack/pnpm-lock.yaml') }}
           PROFILE: ${{ github.event_name == 'schedule' && 'nightly' || 'normal' }}
           FORMAL_INPUTS: ${{ hashFiles('spec/**', 'scripts/vibestack.ts', 'scripts/precompute-formal-shard.ts', 'scripts/formal-shard-weights.json', 'tools/vibestack/vibestack/**', '.github/actions/setup-quint/action.yml') }}
-          RESTORE: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && !inputs.cold_formal_cache) || (github.event_name == 'pull_request' && (github.base_ref == 'develop' || github.base_ref == 'main')) }}
+          RESTORE: ${{ github.event_name == 'schedule' || github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && !inputs.cold_formal_cache) || (github.event_name == 'pull_request' && (github.base_ref == 'develop' || github.base_ref == 'main')) }}
         run: |
           printf '%s\n' "restore=$RESTORE" "profile=$PROFILE" "complete=formal-full-complete-v5-$TOOLS-$PROFILE-$FORMAL_INPUTS-" \
             "previous=formal-full-complete-v5-$TOOLS-$PROFILE-" "complete_v5=formal-full-complete-v5-$TOOLS-" \
@@ -172,7 +213,7 @@ jobs:
         id: shards
         shell: bash
         env:
-          ENABLED: ${{ github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && (github.base_ref == 'develop' || github.base_ref == 'main')) }}
+          ENABLED: ${{ github.event_name == 'workflow_dispatch' || github.event_name == 'push' || (github.event_name == 'pull_request' && (github.base_ref == 'develop' || github.base_ref == 'main')) }}
           COLD: ${{ github.event_name == 'workflow_dispatch' && inputs.cold_formal_cache }}
           MATCHED: ${{ steps.formal-retry.outputs.cache-matched-key || steps.formal-complete.outputs.cache-matched-key }}
           COMPLETE: ${{ steps.formal-keys.outputs.complete }}
@@ -243,14 +284,15 @@ jobs:
         env:
           PROFILE: ${{ steps.formal-keys.outputs.profile }}
         run: |
-          # Leave time to upload completed receipts before the job deadline.
+          # Leave time to upload completed receipts before the job deadline. Review items that wait for the
+          # owner's `pnpm accept` are reported in the job summary; every other failing stage fails the job.
           remaining=$(( FORMAL_DEADLINE - $(date +%s) ))
           (( remaining > 0 ))
-          profile_args=(--frozen)
+          profile_args=(--frozen --json)
           if [[ "$PROFILE" == nightly ]]; then
             profile_args+=(--nightly)
           fi
-          timeout --kill-after=15s "${remaining}s" pnpm run check "${profile_args[@]}"
+          { timeout --kill-after=15s "${remaining}s" pnpm run --silent check "${profile_args[@]}" || true; } | node scripts/check-verdict.ts
       - name: Report story QA and emulator status
         if: ${{ !cancelled() }}
         continue-on-error: true

@@ -7,8 +7,8 @@
 #                   GitHub environment (required reviewers set by founder): inspect live production
 #                   bindings and Turnstile hostname coverage, build, pre-warm Wrangler, and run a
 #                   single-pass Alchemy v2 deploy with post-deploy deploy/smoke.ts verification.
-#   pull request -> typecheck, production build, and offline workerd verification only. No PR previews:
-#                   PR code never runs next to deploy tokens or production proxy secrets.
+#   pull request -> nothing here: ci.yml's fast job typechecks, builds the sites for production and verifies
+#                   the router in offline workerd. No PR previews: PR code never runs next to deploy tokens.
 #
 # Secrets (environment "production"): CLOUDFLARE_API_TOKEN (Cloudflare Pages: Edit).
 # Manual repair-proxy-and-deploy additionally uses the production environment PLATFORM_PROXY_SECRET,
@@ -20,7 +20,7 @@ name: deploy-sites
 on:
   push:
     branches: [main]
-    paths: &site-paths
+    paths:
       - 'alchemy.run.ts'
       - 'apps/site/**'
       - 'sites/**'
@@ -51,8 +51,6 @@ on:
       - '.nvmrc'
       - '.github/actions/setup-pnpm-cache/**'
       - '.github/workflows/deploy-sites.yml'
-  pull_request:
-    paths: *site-paths
   workflow_dispatch:
     inputs:
       pages_operation:
@@ -66,7 +64,7 @@ permissions:
 
 concurrency:
   group: deploy-sites-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: false
 
 env:
   # Keep in step with WRANGLER_VERSION in scripts/wrangler.sh and deploy/alchemy-sites.ts.
