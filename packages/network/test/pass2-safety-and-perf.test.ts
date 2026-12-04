@@ -290,6 +290,12 @@ describe("Pass 2 safety, routing, and performance regressions", () => {
     expect(parseArrivalText("be there in 100 minutes")).toEqual({ state: "en_route", etaMinutes: 90 });
     expect(parseArrivalText("I’ll be 99 minutes late")).toEqual({ state: "late", etaMinutes: 90 });
     expect(parseArrivalText("I’ll be 10 minutes late")).toEqual({ state: "late", etaMinutes: 10 });
+    expect(parseArrivalText("I'm running an hour late")).toEqual({ state: "late", etaMinutes: 60 });
+    expect(parseArrivalText("half an hour late")).toEqual({ state: "late", etaMinutes: 30 });
+    expect(parseArrivalText("I'll be 2 hours late")).toEqual({ state: "late", etaMinutes: 90 });
+    expect(parseArrivalText("be there in an hour")).toEqual({ state: "en_route", etaMinutes: 60 });
+    expect(parseArrivalText("on my way, an hour out")).toEqual({ state: "en_route", etaMinutes: 60 });
+    expect(parseArrivalText("On my way, I worked for an hour.")).toEqual({ state: "en_route" });
   });
 
   test("parseArrivalText binds the duration to the recognized arrival cue", () => {
