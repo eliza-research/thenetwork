@@ -218,7 +218,7 @@ jobs:
         # Install cluster-wide roles and build thenetwork_test_template once before workers clone it.
         run: |
           pg_isready -h localhost -p 54339 -U runner -d postgres
-          psql -h localhost -p 54339 -U runner -d postgres -v ON_ERROR_STOP=1 -c "ALTER SYSTEM SET synchronous_commit = off; ALTER SYSTEM SET full_page_writes = off; ALTER SYSTEM SET checkpoint_timeout = '30min'; SELECT pg_reload_conf();"
+          psql -h localhost -p 54339 -U runner -d postgres -v ON_ERROR_STOP=1 -c "ALTER SYSTEM SET synchronous_commit = off" -c "ALTER SYSTEM SET full_page_writes = off" -c "ALTER SYSTEM SET checkpoint_timeout = '30min'" -c "SELECT pg_reload_conf()"
           node --import tsx scripts/require-pg.ts
           node --import tsx packages/db/dev-pg.ts up
           node --import tsx packages/db/dev-pg.ts template
@@ -305,7 +305,7 @@ jobs:
       - name: Require and tune ephemeral CI Postgres
         run: |
           pg_isready -h localhost -p 54339 -U runner -d postgres
-          psql -h localhost -p 54339 -U runner -d postgres -v ON_ERROR_STOP=1 -c "ALTER SYSTEM SET synchronous_commit = off; ALTER SYSTEM SET full_page_writes = off; ALTER SYSTEM SET checkpoint_timeout = '30min'; SELECT pg_reload_conf();"
+          psql -h localhost -p 54339 -U runner -d postgres -v ON_ERROR_STOP=1 -c "ALTER SYSTEM SET synchronous_commit = off" -c "ALTER SYSTEM SET full_page_writes = off" -c "ALTER SYSTEM SET checkpoint_timeout = '30min'" -c "SELECT pg_reload_conf()"
           node --import tsx scripts/require-pg.ts
       - name: Generate design and connector CSS
         run: pnpm run connector:css

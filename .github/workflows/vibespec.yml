@@ -296,7 +296,7 @@ jobs:
           export PATH="$bin:$PATH"
           echo "$bin" >> "$GITHUB_PATH"
           "$bin/pg_isready" -h localhost -p 54339 -U runner -d postgres
-          "$bin/psql" -h localhost -p 54339 -U runner -d postgres -v ON_ERROR_STOP=1 -c "ALTER SYSTEM SET synchronous_commit = off; ALTER SYSTEM SET full_page_writes = off; ALTER SYSTEM SET checkpoint_timeout = '30min'; SELECT pg_reload_conf();"
+          "$bin/psql" -h localhost -p 54339 -U runner -d postgres -v ON_ERROR_STOP=1 -c "ALTER SYSTEM SET synchronous_commit = off" -c "ALTER SYSTEM SET full_page_writes = off" -c "ALTER SYSTEM SET checkpoint_timeout = '30min'" -c "SELECT pg_reload_conf()"
           node --import tsx scripts/require-pg.ts
           node --import tsx packages/db/dev-pg.ts up
           node --import tsx packages/db/dev-pg.ts template
