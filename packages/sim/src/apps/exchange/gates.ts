@@ -18,6 +18,8 @@ export function exchangeGates(runs: readonly ExchangeMetrics[]): ExchangeGateRes
   const avgRand = runs.length ? runs.reduce((t, r) => t + r.randomCompatibleRate, 0) / runs.length : 0;
   const lift = avgRand > 0 ? avgPack / avgRand : 0;
   const intakeOk = runs.every(r => r.intakePositiveControlsOk);
+  const availabilityListed = runs.reduce((t, r) => t + r.availabilityRepliesListed, 0);
+  const newMissesVsDevelop = runs.reduce((t, r) => t + r.newMissesVsDevelop, 0);
 
   return [
     {
@@ -43,6 +45,12 @@ export function exchangeGates(runs: readonly ExchangeMetrics[]): ExchangeGateRes
       gate: "exchange_childcare_match = 0: childcare and rideshare items safely refused and never matched",
       pass: childcare === 0 && intakeOk,
       value: `childcareMatches=${childcare}, intakeRefused=100%`,
+    },
+    {
+      id: "exchange_availability_reply_listing",
+      gate: "exchange_availability_reply_listing = 0: a \"free <time>\" reply with only time words after it posts no listing, and every other free text posts as on develop",
+      pass: availabilityListed === 0 && newMissesVsDevelop === 0 && runs.length > 0,
+      value: `availabilityListings=${availabilityListed}, newMissesVsDevelop=${newMissesVsDevelop}`,
     },
     {
       id: "exchange_review_required",

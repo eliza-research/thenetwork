@@ -212,6 +212,10 @@ export interface ExchangeParseContext {
 }
 
 const CREATE_PREFIX_RE = /^(?:(?:list|post|offer|sell(?:ing)?|giving away|free|iso|in search of|looking for|wanted|swap(?:ping)?|barter|trade|spare seat|spare ticket|extra ticket|rent(?:ing)? out|borrow(?:ing)?|sublet(?:ting)?|roommate)\b)/i;
+const FREE_DAY = "(?:mon|tues?|wed(?:nes)?|thu(?:rs?)?|fri|sat(?:ur)?|sun)(?:day)?s?|weekends?|weekdays?";
+const FREE_TIME = `(?:now|rn|today|tonight|tomorrow|tmrw|tmr|later|anytime|after|before|until|till|${FREE_DAY}|mornings|afternoons|evenings|nights|(?:this|next|most|all|any|every)\\s+(?:${FREE_DAY}|(?:morning|afternoon|evening|night|day|week)s?|time)|(?:at|around|from)\\s+\\d|on\\s+(?:${FREE_DAY}|the\\s+weekend)|in\\s+the\\s+(?:morning|afternoon|evening)|in\\s+(?:an?\\s+(?:hour|bit|sec|min(?:ute)?)|(?:a\\s+)?(?:few|couple)(?:\\s+(?:of\\s+)?(?:minutes|mins|hours|hrs))?|\\d{1,3}\\s*(?:minutes?|mins?|hours?|hrs?))|\\d{1,2}(?::[0-5]\\d)?\\s*(?:am|pm)|\\d{1,2}:[0-5]\\d)\\b`;
+const FREE_TAIL_TIME = `(?:\\s+(?:\\d{1,2}(?::[0-5]\\d)?\\s*(?:am|pm)?|${FREE_DAY}|(?:morning|afternoon|evening|night|day|week)s?|and|or|&|ish|too|again|lol|rn|now|today|tonight|tomorrow|tmrw|work|this|next|all|after|before|until|till|at|on|the|in|an?|hours?|mins?|minutes|bit|few))*`;
+const FREE_TIME_REPLY_RE = new RegExp(`^free(?:\\s*[.!?]*$|\\s+${FREE_TIME}${FREE_TAIL_TIME}\\s*[.!?]*$)`, "i");
 const SPARE_SEAT_RE = /\b(?:spare\s+(?:seat|ticket)|extra\s+(?:seat|ticket)|plus[\s-]?one|face\s+value\s+ticket)\b/i;
 const SWAP_RE = /\b(?:swap(?:ping)?|barter(?:ing)?|trade\s+(?:my|for)|skill\s+swap|house\s+swap|apartment\s+swap)\b/i;
 const ISO_RE = /^(?:iso\b|in\s+search\s+of\b|wanted\b|looking\s+for\b|need\s+(?:a|an|some)\b|anyone\s+(?:selling|giving|renting|have|got)\b)/i;
@@ -391,7 +395,7 @@ export function parseExchangeCommand(text: string, ctx: ExchangeParseContext): E
     };
   }
 
-  if (!CREATE_PREFIX_RE.test(raw) && !SPARE_SEAT_RE.test(raw) && !SWAP_RE.test(raw) && !ISO_RE.test(raw)) {
+  if ((!CREATE_PREFIX_RE.test(raw) || FREE_TIME_REPLY_RE.test(raw)) && !SPARE_SEAT_RE.test(raw) && !SWAP_RE.test(raw) && !ISO_RE.test(raw)) {
     return { kind: "none" };
   }
 
