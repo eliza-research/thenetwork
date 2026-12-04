@@ -90,7 +90,10 @@
     "node": "26.x"
   },
   "vibestack": {
-    "signOff": true
+    "signOff": true,
+    "spec": {
+      "exclude": ["models", "product"]
+    }
   },
   "dependencies": {
     "tsx": "4.23.15"

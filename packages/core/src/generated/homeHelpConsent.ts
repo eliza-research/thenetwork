@@ -244,7 +244,8 @@ export function parseEvent(x: unknown): Event | undefined {
 //@ skip
 export function parseState(x: unknown): HomeHelpRecipientConsent | undefined {
   try {
-    const parsed: HomeHelpRecipientConsent | undefined = ((v0: unknown): HomeHelpRecipientConsent | undefined => { if (typeof v0 !== "object" || v0 === null || Array.isArray(v0)) return undefined; const o0 = v0 as Record<string, unknown>; if (Object.keys(o0).length !== 1) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "Unstaged" || f0_r0 === "Pending" || f0_r0 === "Sent" || f0_r0 === "Accepted" || f0_r0 === "Declined" || f0_r0 === "Withdrawn" || f0_r0 === "Cancelled") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; return { phase: f0_v0 }; })(x);
+    const parse_HomeHelpRecipientConsent = (v: unknown): HomeHelpRecipientConsent | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Object.keys(o0).length !== 1) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "Unstaged" || f0_r0 === "Pending" || f0_r0 === "Sent" || f0_r0 === "Accepted" || f0_r0 === "Declined" || f0_r0 === "Withdrawn" || f0_r0 === "Cancelled") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; return { phase: f0_v0 }; };
+    const parsed: HomeHelpRecipientConsent | undefined = parse_HomeHelpRecipientConsent(x);
     return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {
     return undefined;

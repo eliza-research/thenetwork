@@ -180,7 +180,8 @@ export function parseEvent(x: unknown): Event | undefined {
 //@ skip
 export function parseState(x: unknown): JudgmentAttempt | undefined {
   try {
-    const parsed: JudgmentAttempt | undefined = ((v0: unknown): JudgmentAttempt | undefined => { if (typeof v0 !== "object" || v0 === null || Array.isArray(v0)) return undefined; const o0 = v0 as Record<string, unknown>; if (Object.keys(o0).length !== 1) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "LookupCache" || f0_r0 === "ReuseVerdict" || f0_r0 === "RequestVerdict" || f0_r0 === "StoreVerdict" || f0_r0 === "NewVerdict" || f0_r0 === "AttemptFailed") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; return { phase: f0_v0 }; })(x);
+    const parse_JudgmentAttempt = (v: unknown): JudgmentAttempt | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Object.keys(o0).length !== 1) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "LookupCache" || f0_r0 === "ReuseVerdict" || f0_r0 === "RequestVerdict" || f0_r0 === "StoreVerdict" || f0_r0 === "NewVerdict" || f0_r0 === "AttemptFailed") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; return { phase: f0_v0 }; };
+    const parsed: JudgmentAttempt | undefined = parse_JudgmentAttempt(x);
     return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {
     return undefined;

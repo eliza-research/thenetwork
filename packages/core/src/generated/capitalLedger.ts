@@ -291,7 +291,8 @@ export function parseEvent(x: unknown): Event | undefined {
 //@ skip
 export function parseState(x: unknown): CapitalEventFlow | undefined {
   try {
-    const parsed: CapitalEventFlow | undefined = ((v0: unknown): CapitalEventFlow | undefined => { if (typeof v0 !== "object" || v0 === null || Array.isArray(v0)) return undefined; const o0 = v0 as Record<string, unknown>; if (Object.keys(o0).length !== 1) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "CapitalEventStarting" || f0_r0 === "InvalidCapitalEvent" || f0_r0 === "InspectingCapitalEvent" || f0_r0 === "DuplicateCapitalEvent" || f0_r0 === "OutOfOrderCapitalEvent" || f0_r0 === "AppendingCapitalEvent" || f0_r0 === "ApplyingCapitalEvent") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; return { phase: f0_v0 }; })(x);
+    const parse_CapitalEventFlow = (v: unknown): CapitalEventFlow | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Object.keys(o0).length !== 1) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "CapitalEventStarting" || f0_r0 === "InvalidCapitalEvent" || f0_r0 === "InspectingCapitalEvent" || f0_r0 === "DuplicateCapitalEvent" || f0_r0 === "OutOfOrderCapitalEvent" || f0_r0 === "AppendingCapitalEvent" || f0_r0 === "ApplyingCapitalEvent") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; return { phase: f0_v0 }; };
+    const parsed: CapitalEventFlow | undefined = parse_CapitalEventFlow(x);
     return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {
     return undefined;
