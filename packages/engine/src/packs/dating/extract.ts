@@ -967,14 +967,20 @@ function readShownTo(t: string): Cand<Gender[]> | undefined {
   const add = new Set<Gender>(), drop = new Set<Gender>();
   for (const c of t.split(/[,;.!?]|\bbut\b/)) {
     const words = c.match(/[a-z']+/g) ?? [];
-    let neg = false, last: Gender | undefined, lastAt = -1;
+    // negAttached tracks whether the active negation was attached to the
+    // immediately preceding gender term: only then does "and" end its scope.
+    // A leading verb-phrase negation ("don't want to be shown to", "don't
+    // show me to", "not to") governs the whole list and must still exclude
+    // both sides, so it is not reset at "and".
+    let neg = false, negAt = -1, negAttached = false, last: Gender | undefined, lastAt = -1;
     for (let i = 0; i < words.length; i++) {
       const w = words[i]!;
-      if (w === "no" && last && words.slice(lastAt + 1, i).every(x => /^(?:are|is|a|hard)$/.test(x))) { add.delete(last); drop.add(last); neg = true; continue; }
-      if (/^(?:not|no|never|don't|dont|nor|neither)$/.test(w)) { if (words[i + 1] !== "only") neg = true; continue; }
-      if (w === "just" || w === "and") { neg = false; continue; }
-      if (/^(?:women|woman|girls|ladies)$/.test(w)) { (neg ? drop : add).add("woman"); last = "woman"; lastAt = i; }
-      else if (/^(?:men|man|guys|dudes)$/.test(w)) { (neg ? drop : add).add("man"); last = "man"; lastAt = i; }
+      if (w === "no" && last && words.slice(lastAt + 1, i).every(x => /^(?:are|is|a|hard)$/.test(x))) { add.delete(last); drop.add(last); neg = true; negAttached = true; continue; }
+      if (/^(?:not|no|never|don't|dont|nor|neither)$/.test(w)) { if (words[i + 1] !== "only") { neg = true; negAt = i; negAttached = false; } continue; }
+      if (w === "just") { neg = false; continue; }
+      if (w === "and") { if (negAttached) { neg = false; negAttached = false; } continue; }
+      if (/^(?:women|woman|girls|ladies)$/.test(w)) { if (neg) negAttached = negAt === i - 1; (neg ? drop : add).add("woman"); last = "woman"; lastAt = i; }
+      else if (/^(?:men|man|guys|dudes)$/.test(w)) { if (neg) negAttached = negAt === i - 1; (neg ? drop : add).add("man"); last = "man"; lastAt = i; }
     }
   }
   const chosen = [...add].filter(g => !drop.has(g)).sort();

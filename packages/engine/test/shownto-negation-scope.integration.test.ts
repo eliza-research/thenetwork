@@ -31,6 +31,13 @@ describe("dating shownTo answer reading", () => {
     expect(shownTo("women only")).toEqual(["woman"]);
   });
 
+  it("does not let a verb-phrase negation leak across 'and' to the affirmed side", () => {
+    expect(shownTo("I don't want to be shown to men and women")).toEqual([]);
+    expect(shownTo("don't show me to men and women")).toEqual([]);
+    expect(shownTo("not to men and women")).toEqual([]);
+    expect(shownTo("never show me to men and women")).toEqual([]);
+  });
+
   it("does not let a leading negation leak across 'and' to the affirmed side", () => {
     expect(shownTo("not women and men")).toEqual(["man"]);
     expect(shownTo("no men and women")).toEqual(["woman"]);
