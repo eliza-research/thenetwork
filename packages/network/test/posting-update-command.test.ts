@@ -35,6 +35,7 @@ describe("posting update command", () => {
       "don't update my data analyst posting",
       "can you update my data analyst posting?",
       "should I update my data analyst posting to remote?",
+      "change my mind about the data analyst posting",
     ]) {
       expect(readPostingText(text, ctx), text).toBeUndefined();
     }
