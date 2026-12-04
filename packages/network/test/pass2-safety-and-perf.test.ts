@@ -6,6 +6,7 @@ import {
   fromLocal,
   getCity,
   HOUR,
+  isPrivateOrInternalHostname,
   isVenueOpenAt,
   LAUNCH_CITIES,
   LLMBudget,
@@ -800,6 +801,19 @@ describe("Pass 2 safety, routing, and performance regressions", () => {
     // in full, but 64:ff9b:10:: is a different prefix).
     expect(resolveMarketingAttributionUrl("https://[64:ff9b:10::]/hook", prodEnv))
       .toBe("https://[64:ff9b:10::]/hook");
+  });
+
+  test("isPrivateOrInternalHostname rejects the zero-padded 64:ff9b:0001::/48 spelling", () => {
+    // The hostname check takes a raw string, so a non-canonical spelling
+    // must not dodge the NAT64 local-use prefix check. URL parsing would
+    // canonicalise it away before publicHttpsUrl sees it, but a direct
+    // caller of the hostname check gets no such help.
+    expect(isPrivateOrInternalHostname("64:ff9b:0001::a00:1")).toBe(true);
+    expect(isPrivateOrInternalHostname("64:ff9b:0001:0000:0000:0000:0a00:0001")).toBe(true);
+    expect(isPrivateOrInternalHostname("64:ff9b:1::a00:1")).toBe(true);
+    expect(isPrivateOrInternalHostname("64:ff9b:10::")).toBe(false);
+    expect(isPrivateOrInternalHostname("64:ff9b:1a::")).toBe(false);
+    expect(isPrivateOrInternalHostname("64:ff9b:0:1::")).toBe(false);
   });
 
   test("MeetupCoordinator.removeMember scrubs checkedInIds, pendingDigest, heldDigest and clears digests on close", () => {

@@ -794,4 +794,20 @@ describe("dev-only loopback overrides fail closed outside PLATFORM_ENV=dev", () 
     const persisted = (await store.memberships(personId)).find(m => m.app === "ntwrk");
     expect(persisted?.profile.lanesPreferences).toEqual({ publicTags: ["interest:climbing"] });
   });
+
+  test("publicHttpsUrl rejects the NAT64 local-use prefix 64:ff9b:1::/48", async () => {
+    const { isPrivateOrInternalHostname, publicHttpsUrl } = await import("../../core/src/dev-loopback.ts");
+    // The public-URL gate must reject every address under the prefix,
+    // including the non-canonical zero-padded spelling of the hostname check.
+    for (const url of [
+      "https://[64:ff9b:1::10.0.0.1]/hook",
+      "https://[64:ff9b:1::a00:1]/hook",
+      "https://[64:ff9b:1::8.8.8.8]/hook",
+    ]) {
+      expect(publicHttpsUrl(url), url).toBeUndefined();
+    }
+    expect(isPrivateOrInternalHostname("64:ff9b:0001::a00:1")).toBe(true);
+    expect(isPrivateOrInternalHostname("64:ff9b:1::a00:1")).toBe(true);
+    expect(publicHttpsUrl("https://[64:ff9b:10::]/hook")).toBe("https://[64:ff9b:10::]/hook");
+  });
 });

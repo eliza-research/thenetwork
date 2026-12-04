@@ -53,8 +53,21 @@ function isPrivateIpv6Address(host: string): boolean {
   // the embedded IPv4 in different bit positions for the /48, /56 and
   // /64 layouts, so reading only the last 32 bits still lets the other
   // layouts through (a public IPv4 embedded in the prefix is still a
-  // private address to reach through the validator).
-  if (host.startsWith("64:ff9b:1:")) return true;
+  // private address to reach through the validator). Compare the first
+  // three hextets numerically, not as a string prefix: this helper takes
+  // a raw hostname, so a zero-padded spelling such as 64:ff9b:0001::/48
+  // must be rejected too (URL parsing canonicalises it away on the
+  // publicHttpsUrl path, but direct callers are not protected).
+  const hextets = host.split(":");
+  if (
+    hextets.length >= 3 &&
+    hextets.slice(0, 3).every((h) => /^[0-9a-f]{1,4}$/.test(h)) &&
+    parseInt(hextets[0]!, 16) === 0x64 &&
+    parseInt(hextets[1]!, 16) === 0xff9b &&
+    parseInt(hextets[2]!, 16) === 0x1
+  ) {
+    return true;
+  }
   const firstHextet = host.split(":")[0] ?? "";
   const firstVal = firstHextet ? parseInt(firstHextet, 16) : 0;
   if ((firstVal & 0xfe00) === 0xfc00) return true;
