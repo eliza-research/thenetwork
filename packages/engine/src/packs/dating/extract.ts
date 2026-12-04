@@ -231,8 +231,8 @@ const SELF_RULES: RegExp[] = [
   new RegExp(`\\b((?:${ADJ}\\s+){0,2})${SELF_G}(?:\\s+(?:person|human))?\\s+here\\b`),
 ];
 const STATEMENT_RULES: RegExp[] = [
-  new RegExp(`^\\s*(?:(?:hi|hey|hello|yo|sup|ok|so|well|hiya)[\\s,!]+)?${ME}\\s+(?:openly|proudly)\\s+(?:a\\s+|an\\s+)?((?:${ADJ}[\\s,]+){0,3})${SELF_G}(?!\\s+(?:dad|mom|mum|father|mother)\\b)(?:\\s+(?:person|human))?\\b(?!\\s*(?:friend|'s)\\b)(?!'s)`),
-  new RegExp(`^\\s*(?:(?:hi|hey|hello|yo|sup|ok|so|well|hiya)[\\s,!]+)?my gender is\\s+(?:a\\s+|an\\s+)?((?:${ADJ}[\\s,]+){0,3})${SELF_G}(?!\\s+(?:dad|mom|mum|father|mother)\\b)(?:\\s+(?:person|human))?\\b(?!\\s*(?:friend|'s)\\b)(?!'s)`),
+  new RegExp(`^\\s*(?:(?:hi|hey|hello|yo|sup|ok|so|well|hiya)[\\s,!]+)?${ME}\\s+(?:openly|proudly)\\s+(?:a\\s+|an\\s+)?((?:${ADJ}[\\s,]+){0,3})${SELF_G}(?![\\s-]+(?:daddy|dad|mama|mom|mum|father|mother|parent)\\b)(?:\\s+(?:person|human))?\\b(?!\\s*(?:friend|'s)\\b)(?!'s)`),
+  new RegExp(`^\\s*(?:(?:hi|hey|hello|yo|sup|ok|so|well|hiya)[\\s,!]+)?my gender is\\s+(?:a\\s+|an\\s+)?((?:${ADJ}[\\s,]+){0,3})${SELF_G}(?![\\s-]+(?:daddy|dad|mama|mom|mum|father|mother|parent)\\b)(?:\\s+(?:person|human))?\\b(?!\\s*(?:friend|'s)\\b)(?!'s)`),
 ];
 const NON_STATEMENT = /"|\b(?:just kidding|kidding|joking|jk|imagine|suppose|hypothetically|pretend|if|refuse|refusing|won'?t say|not saying|said|says)\b|\bin my dreams\b/;
 const SELF_ANSWER = new RegExp(`^\\s*(?:(?:i'?d say|just|probably|um|well)[\\s,]+)?(?:a|an)\\s+((?:${ADJ}[\\s,]+){0,3})${SELF_G}(?:\\s+(?:person|human))?\\b(?=\\s*(?:$|[,.!\\/(-]|lookin|looking|seeking|into\\b|who\\s+likes?|for\\b|and\\b))`);
