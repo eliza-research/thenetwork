@@ -152,6 +152,8 @@ describe("Pass 3 Wave 2: Safety, multilingual consent, and under-13 refusal", ()
       "if someone trapped me I would call 911",
       "I do not feel unsafe",
       "feeling unsafe is normal",
+      "I feel unsafe when I walk home alone at night",
+      "I'm feeling unsafe about the meeting tomorrow",
     ]) {
       expect(statesImmediateDanger(benign), benign).toBe(false);
     }
