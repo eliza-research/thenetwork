@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { HOUR, SimClock, type ExchangeItem, type MemberId } from "@thenetwork/core";
 import { parseExchangeCommand, resolveMemberExchangeTarget } from "../src/exchange.ts";
-import { parseGigPosting } from "../src/gigs.ts";
+import { gigProblem, parseGigPosting, type GigPosting } from "../src/gigs.ts";
 import {
   ExternalFallbackOrchestrator,
   FALLBACK_SMS_SESSION_TTL_MS,
@@ -209,5 +209,23 @@ describe("Wave 2B ux-core: natural tag & exchange commands, 2h fallback TTL, war
     expect(parsed.rateUnit).toBe("hourly");
     expect(parsed.rateMinCents).toBe(7500);
     expect(parsed.skills).toEqual(expect.arrayContaining(["react", "typescript", "figma"]));
+  });
+
+  test("parseGigPosting reads a six-digit fixed rate in full instead of truncating it", () => {
+    expect(parseGigPosting("post a gig for a mural $100000 fixed in Williamsburg").rateMinCents).toBe(10_000_000);
+    expect(parseGigPosting("post a gig for a mural $500000 fixed in Williamsburg").rateMinCents).toBe(50_000_000);
+    expect(parseGigPosting("post a gig for a mural $100,000 fixed in Williamsburg").rateMinCents).toBe(10_000_000);
+    expect(parseGigPosting("post a gig for a mural $50-$100 fixed in Williamsburg").rateMaxCents).toBe(10_000);
+  });
+
+  test("an over-cap parsed gig rate is refused instead of posting at a truncated value", () => {
+    const now = Date.now();
+    const g: GigPosting = {
+      id: "m1-gig-1", ownerId: "m1", title: "mural", category: "creative",
+      rateUnit: "fixed", rateMinCents: 10_000_000, rateMaxCents: 10_000_000,
+      mode: "onsite", area: "williamsburg", city: "nyc", skills: [], slots: 1,
+      status: "active", createdAt: now, updatedAt: now,
+    };
+    expect(gigProblem(g, now)).toBe("gig_rate_invalid");
   });
 });
