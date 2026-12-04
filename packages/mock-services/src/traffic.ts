@@ -8,8 +8,6 @@ export interface MockTrafficEntry {
   service: MockServiceName;
   method: string;
   path: string;
-  query?: Record<string, string>;
-  requestBody?: unknown;
   status: number;
   latencyMs: number;
   requestSummary: Record<string, unknown>;
@@ -91,8 +89,6 @@ export class TrafficLog {
     const entry: MockTrafficEntry = {
       ...input,
       seq: this.nextSeq,
-      ...(input.query !== undefined ? { query: sanitizeValue(input.query) as Record<string, string> } : {}),
-      ...(input.requestBody !== undefined ? { requestBody: sanitizeValue(input.requestBody) } : {}),
       requestSummary: sanitizeValue(input.requestSummary) as Record<string, unknown>,
       responseSummary: sanitizeValue(input.responseSummary) as Record<string, unknown>,
     };
@@ -111,27 +107,21 @@ export class TrafficLog {
   query(opts: {
     sessionId?: string;
     service?: string;
-    method?: string;
-    path?: string;
     status?: number;
     sinceSeq?: number;
     limit?: number;
   } = {}): MockTrafficEntry[] {
-    const rawLimit = opts.limit !== undefined && Number.isFinite(opts.limit) ? opts.limit : 200;
-    const limit = Math.max(1, Math.min(2000, Math.floor(rawLimit)));
-    const methodUpper = opts.method?.toUpperCase();
+    const limit = Math.max(1, Math.min(2000, Math.floor(opts.limit ?? 200)));
     const results: MockTrafficEntry[] = [];
     const startIdx = this.count < this.maxEntries ? 0 : this.head;
     for (let i = 0; i < this.count; i += 1) {
       const idx = (startIdx + i) % this.maxEntries;
       const entry = this.ring[idx];
       if (!entry) continue;
-      if (opts.sinceSeq !== undefined && Number.isFinite(opts.sinceSeq) && entry.seq <= opts.sinceSeq) continue;
+      if (opts.sinceSeq !== undefined && entry.seq <= opts.sinceSeq) continue;
       if (opts.sessionId && entry.sessionId !== opts.sessionId) continue;
       if (opts.service && entry.service !== opts.service) continue;
-      if (methodUpper && entry.method.toUpperCase() !== methodUpper) continue;
-      if (opts.path && entry.path !== opts.path && !entry.path.startsWith(opts.path)) continue;
-      if (opts.status !== undefined && Number.isFinite(opts.status) && entry.status !== opts.status) continue;
+      if (opts.status !== undefined && entry.status !== opts.status) continue;
       results.push(entry);
     }
     if (results.length > limit) {
@@ -157,7 +147,8 @@ export class TrafficLog {
     const kept: MockTrafficEntry[] = [];
     const startIdx = this.count < this.maxEntries ? 0 : this.head;
     for (let i = 0; i < this.count; i += 1) {
-      const entry = this.ring[(startIdx + i) % this.maxEntries];
+      const idx = (startIdx + i) % this.maxEntries;
+      const entry = this.ring[idx];
       if (entry && entry.sessionId !== sessionId) kept.push(entry);
     }
     this.ring.fill(undefined);

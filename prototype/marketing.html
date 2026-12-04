@@ -406,8 +406,8 @@
           { id: "vip2", name: "Dr. Maya Lin", archetype: "research_lead", org: "Civic Studio", city: "nyc", score: 91, status: "drafted", email: "maya@civicstudio.example", hook: "Open-source urban transit dataset launch", draft: "Hi Maya,\n\nLoved your urban transit dataset release — hosting an intimate 6-person NYC builders dinner next Thursday if you want a seat.\n\n— The Operator", followUp: "" },
         ],
         videos: [
-          { id: "vid1", title: "NYC Founder Coffee Hook #12", hook: "We matched 6 NYC strangers over espresso without a single swipe.", script: "#Ad Paid partnership with The Network. Watch what happened when 6 verified 18+ NYC builders met in SoHo.", platform: "tiktok", stage: "qa", views: 18400, ret3s: 61, signups: 22, ftc: true, lint: null },
-          { id: "vid2", title: "Brooklyn Street Interview #4", hook: "Asking West Village founders what broke dating apps.", script: "#Ad Paid partnership with slop.date. Real 18+ singles comparing swiping vs agent intros.", platform: "instagram_reels", stage: "script", views: 0, ret3s: 0, signups: 0, ftc: true, lint: null },
+          { id: "vid1", title: "NYC Founder Coffee Hook #12", hook: "We matched 6 NYC strangers over espresso without a single swipe.", script: "#Ad Paid partnership with The Network. Watch what happened when 6 verified 18+ NYC builders met in SoHo.", platform: "tiktok", stage: "qa", views: 18400, ret3s: 61, signups: 22, ftc: true, lint: null, lintPass: false },
+          { id: "vid2", title: "Brooklyn Street Interview #4", hook: "Asking West Village founders what broke dating apps.", script: "#Ad Paid partnership with slop.date. Real 18+ singles comparing swiping vs agent intros.", platform: "instagram_reels", stage: "script", views: 0, ret3s: 0, signups: 0, ftc: true, lint: null, lintPass: false },
         ],
 
         trustTab: "ops",
@@ -486,13 +486,99 @@
         modal: null,
       };
 
-      function pushToast(tone, message) {
+      function hashContact(raw) {
+        const s = String(raw || "").trim().toLowerCase();
+        let h = 2166136261;
+        for (let i = 0; i < s.length; i++) {
+          h ^= s.charCodeAt(i);
+          h = Math.imul(h, 16777619) >>> 0;
+        }
+        return `${h.toString(16).padStart(8, "0")}e9a1b2c3`;
+      }
+
+      function isLockdownActive() {
+        return state.campaigns.some((c) => c.riskDial === "lockdown");
+      }
+
+      function isContactBlocked(emailOrContact, humanObj) {
+        if (humanObj && (humanObj.stopped || humanObj.banned || (Number.isFinite(humanObj.age) && humanObj.age < 18))) {
+          return true;
+        }
+        const norm = String(emailOrContact || "").trim().toLowerCase();
+        if (!norm) return false;
+        const matchedHuman = state.humans.find((h) => (h.email || "").trim().toLowerCase() === norm);
+        if (matchedHuman && (matchedHuman.stopped || matchedHuman.banned || (Number.isFinite(matchedHuman.age) && matchedHuman.age < 18))) {
+          return true;
+        }
+        const hashed = hashContact(norm);
+        return state.suppressions.some((s) => s.hash === hashed || (s.contact && s.contact.toLowerCase() === norm));
+      }
+
+      function proofApprovalBlockReason(pr) {
+        if (!pr) return "Proof not found.";
+        if (!pr.ftc) return "FTC disclosure required before approval.";
+        if (!pr.geo) return "Valid geolocation and time window required before approval.";
+        if (pr.kind === "creator_video" && !pr.release) return "Signed 18+ commercial likeness release required for creator video proofs.";
+        return "";
+      }
+
+      function claimApprovalBlockReason(c) {
+        if (!c) return "Claim not found.";
+        if (c.lineType === "voip") return "VoIP phone lines are permanently blocked from payouts (marketingPolicy.md).";
+        if (c.status === "quarantined") return "Sybil-quarantined cluster claims cannot be approved.";
+        if (c.amountCents > 50000 && !c.hasW9) return "Verified W-9 required for payouts over $500/yr.";
+        if (c.lineType === "prepaid_mvno" && c.amountCents > 200) return "Prepaid/MVNO bonuses are capped at $2.00.";
+        return "";
+      }
+
+      function bdAdvanceBlockReason(d, nextStage) {
+        if (!d || !nextStage) return "";
+        if (nextStage === "contracted" || nextStage === "kit_shipped" || nextStage === "live" || nextStage === "audited") {
+          if (!d.dtmf) return "DTMF business phone callback verification required before contracting, shipping kit, or going live.";
+          if (!d.contractHash) return "Signed clickwrap contract required before contracting, shipping kit, or going live.";
+        }
+        return "";
+      }
+
+      function videoAdvanceBlockReason(v, nextStage) {
+        if (!v || !nextStage) return "";
+        if (nextStage === "voice_render" || nextStage === "published") {
+          if (!v.ftc || !v.lintPass) return "Safety lint with FTC #Ad disclosure must pass before voice render or publishing.";
+        }
+        return "";
+      }
+
+      function renderToastsInner() {
+        return state.toasts.map((t) => `<div class="toast-item ${t.tone}"><span>${P.escapeHtml(t.message)}</span><button type="button" class="btn btn-ghost btn-sm" style="height:1.25rem;padding:0 0.25rem" data-dismiss-toast="${t.id}">×</button></div>`).join("");
+      }
+
+      function bindToasterDismiss(container) {
+        if (!container) return;
+        container.querySelectorAll("[data-dismiss-toast]").forEach((el) => el.addEventListener("click", () => {
+          const id = Number(el.getAttribute("data-dismiss-toast"));
+          state.toasts = state.toasts.filter((t) => t.id !== id);
+          syncToaster();
+        }));
+      }
+
+      function syncToaster() {
+        const toaster = document.querySelector('[data-proto-id="mkt-toaster"]');
+        if (!toaster) return;
+        toaster.innerHTML = renderToastsInner();
+        bindToasterDismiss(toaster);
+      }
+
+      function pushToast(tone, message, opts) {
         const id = ++state.toastSeq;
         state.toasts = [...state.toasts.slice(-1), { id, tone, message }];
-        render();
+        if (opts && opts.toastOnly) {
+          syncToaster();
+        } else {
+          render();
+        }
         setTimeout(() => {
           state.toasts = state.toasts.filter((t) => t.id !== id);
-          render();
+          syncToaster();
         }, tone === "destructive" ? 4500 : 3000);
       }
 
@@ -764,7 +850,7 @@
                 <button type="button" class="btn ${camp.billingArmed ? "btn-destructive" : "btn-outline"} btn-sm" data-toggle-billing>${camp.billingArmed ? "Disarm Billing" : "Arm Billing"}</button>
                 <button type="button" class="btn btn-outline btn-sm" data-toggle-camp-status>${camp.status === "paused" ? "Resume Campaign" : "Pause Campaign"}</button>
                 <button type="button" class="btn btn-outline btn-sm" data-toggle-autopilot>${state.autopilotOn ? "Stop Autopilot" : "Start Autopilot"}</button>
-                <button type="button" class="btn btn-secondary btn-sm" data-run-daemon-tick>Run Autopilot Tick</button>
+                <button type="button" class="btn btn-secondary btn-sm" data-run-daemon-tick ${isLockdownActive() ? 'disabled title="Blocked: emergency lockdown halts autopilot dispatch."' : ""}>Run Autopilot Tick</button>
               </div>
               <div class="muted tabular" style="font-size:0.75rem">Ticks: ${state.daemonTicks} · Last: 14:12:04Z</div>
             </section>
@@ -1028,13 +1114,32 @@
           return true;
         });
 
+        const lockdown = isLockdownActive();
+        const selectedContact = state.humans.find((h) => h.id === state.outreachContactId);
+        const composerTargetEmail = isDirect ? (state.directEmail.trim() || state.gmailAccount) : (selectedContact ? selectedContact.email : state.gmailAccount);
+        const composerContactBlocked = isContactBlocked(composerTargetEmail, isDirect ? null : selectedContact);
+        const warmupExhausted = isDirectSend && state.gmailWarmupUsed >= state.gmailWarmupCap;
+        const outreachBlockReason = lockdown
+          ? "Emergency lockdown active — outreach dispatch is halted."
+          : composerContactBlocked
+            ? "Recipient is STOPped, banned, or suppressed."
+            : warmupExhausted
+              ? `Daily Gmail warm-up cap reached (${state.gmailWarmupUsed}/${state.gmailWarmupCap}).`
+              : (isDirectSend && !g.sendReady)
+                ? "Direct send is off (drafts only) — switch to Prepare Gmail draft, or enable MARKETING_GMAIL_SEND_ENABLED=1 + allowlist."
+                : (isDirect && isReview && !g.ready)
+                  ? "Local Gmail connection is not ready."
+                  : "";
+        const bdOrder = ["prospect", "enriched", "pitched", "negotiating", "contracted", "kit_shipped", "live", "audited"];
+        const vidStages = ["trend", "script", "voice_render", "qa", "published", "measured"];
+
         return `<div class="stack" data-proto-id="mkt-ws-outreach">
           <div class="row-between">
             <div class="segments" role="radiogroup" aria-label="Outreach pipeline section" data-proto-id="outreach-subtabs">
               ${[["bd", "Venues & BD"], ["vip", "VIP Salons"], ["video", "Video Factory"], ["inbox", "Outreach & Local Gmail"], ["ads", "Paid Ads"]].map(([v, l]) => `<button type="button" class="segment${state.outreachSub === v ? " active" : ""}" data-outreach-sub="${v}" data-proto-id="sub-${v}">${l}</button>`).join("")}
             </div>
             <div class="chip-row">
-              <button type="button" class="btn btn-outline btn-sm" data-dispatch-pending>Dispatch Pending</button>
+              <button type="button" class="btn btn-outline btn-sm" data-dispatch-pending ${lockdown ? 'disabled title="Blocked: emergency lockdown halts outreach dispatch."' : ""}>Dispatch Pending</button>
             </div>
           </div>
 
@@ -1049,18 +1154,22 @@
               <table class="data-table">
                 <thead><tr><th>Venue</th><th>Stage</th><th>Offer</th><th>DTMF Callback</th><th>Contract</th><th>Actions</th></tr></thead>
                 <tbody>
-                  ${state.deals.map((d) => `<tr>
-                    <td><div><strong>${P.escapeHtml(d.venueName)}</strong></div><div class="muted" style="font-size:0.75rem">${d.vertical} · ${P.escapeHtml(d.contactEmail)}</div></td>
+                  ${state.deals.map((d) => {
+                    const nextStage = bdOrder[bdOrder.indexOf(d.stage) + 1];
+                    const bdBlock = bdAdvanceBlockReason(d, nextStage);
+                    return `<tr>
+                    <td><div><strong>${P.escapeHtml(d.venueName)}</strong></div><div class="muted" style="font-size:0.75rem">${P.escapeHtml(d.vertical)} · ${P.escapeHtml(d.contactEmail)}</div></td>
                     <td class="muted">${P.escapeHtml(d.stage)}</td>
                     <td class="tabular">${formatUsd(d.offeredCents)}</td>
                     <td>${d.dtmf ? P.statusMarkHtml("ok", "Verified") : `<button type="button" class="btn btn-outline btn-sm" data-open-dtmf="${d.id}" data-proto-id="dtmf-btn-${d.id}">DTMF Verify</button>`}</td>
-                    <td>${d.contractHash ? `<span class="mono muted">${d.contractHash}</span>` : `<button type="button" class="btn btn-outline btn-sm" data-gen-contract="${d.id}">Generate</button>`}</td>
+                    <td>${d.contractHash ? `<span class="mono muted">${P.escapeHtml(d.contractHash)}</span>` : `<button type="button" class="btn btn-outline btn-sm" data-gen-contract="${d.id}">Generate</button>`}</td>
                     <td><div class="chip-row">
                       <button type="button" class="btn btn-outline btn-sm" data-email-bd="${d.id}">Email</button>
-                      ${d.stage !== "audited" && d.stage !== "closed_lost" ? `<button type="button" class="btn btn-secondary btn-sm" data-adv-bd="${d.id}">→ Advance</button>` : ""}
+                      ${d.stage !== "audited" && d.stage !== "closed_lost" ? `<button type="button" class="btn btn-secondary btn-sm" data-adv-bd="${d.id}" ${bdBlock ? `disabled title="${P.escapeHtml(bdBlock)}"` : ""}>→ Advance</button>` : ""}
                       ${d.stage !== "closed_lost" && d.stage !== "audited" ? `<button type="button" class="btn btn-ghost btn-sm" data-lost-bd="${d.id}">Close Lost</button>` : ""}
                     </div></td>
-                  </tr>`).join("")}
+                  </tr>`;
+                  }).join("")}
                 </tbody>
               </table>
             </div>
@@ -1071,7 +1180,7 @@
               </div>
               <div class="grid-3">
                 ${state.qrBatches.map((b) => `<div class="stat-tile stack-sm">
-                  <div class="row-between"><span class="mono" style="font-weight:600">${b.code}</span><span class="muted tabular">${b.printQty} printed</span></div>
+                  <div class="row-between"><span class="mono" style="font-weight:600">${P.escapeHtml(b.code)}</span><span class="muted tabular">${b.printQty} printed</span></div>
                   <div class="row-between tabular"><span class="muted">${b.scans} scans</span><span class="tone-ok" style="font-weight:600">${b.verified} verified 18+</span></div>
                   <div class="progress-track"><div class="progress-fill ok" style="width:${Math.round((b.verified / Math.max(1, b.scans)) * 100)}%"></div></div>
                 </div>`).join("")}
@@ -1085,20 +1194,24 @@
               <button type="button" class="btn btn-primary btn-sm" data-open-modal="new-vip">New VIP Prospect</button>
             </div>
             <div class="grid-2">
-              ${state.vips.map((v) => `<div class="card card-compact stack-sm" data-proto-id="vip-card-${v.id}">
+              ${state.vips.map((v) => {
+                const vipBlocked = lockdown || isContactBlocked(v.email, null);
+                const vipSendBlocked = vipBlocked || !g.sendReady || state.gmailWarmupUsed >= state.gmailWarmupCap;
+                return `<div class="card card-compact stack-sm" data-proto-id="vip-card-${v.id}">
                 <div class="row-between">
-                  <div><strong>${P.escapeHtml(v.name)}</strong><div class="muted" style="font-size:0.75rem">${v.archetype} · ${P.escapeHtml(v.org)}</div></div>
+                  <div><strong>${P.escapeHtml(v.name)}</strong><div class="muted" style="font-size:0.75rem">${P.escapeHtml(v.archetype)} · ${P.escapeHtml(v.org)}</div></div>
                   <div class="chip-row"><span class="tabular" style="font-weight:600">Score ${v.score}</span>${P.statusMarkHtml(v.status === "replied" ? "ok" : "primary", v.status)}</div>
                 </div>
                 <textarea class="textarea" style="min-height:4.5rem;font-size:0.75rem" aria-label="Editable invite draft for ${P.escapeHtml(v.name)}" data-vip-draft="${v.id}">${P.escapeHtml(v.draft)}</textarea>
                 <div class="chip-row">
                   <input class="input" style="flex:1;height:2rem;font-size:0.75rem" value="${P.escapeHtml(v.email)}" data-vip-email="${v.id}" aria-label="VIP email" />
-                  <button type="button" class="btn btn-outline btn-sm" ${!g.ready ? "disabled" : ""} data-vip-act="${v.id}:draft">Open Gmail Draft</button>
-                  <button type="button" class="btn btn-primary btn-sm" ${!g.sendReady ? "disabled" : ""} data-vip-act="${v.id}:send">Send via Local Gmail</button>
+                  <button type="button" class="btn btn-outline btn-sm" ${!g.ready || vipBlocked ? "disabled" : ""} data-vip-act="${v.id}:draft">Open Gmail Draft</button>
+                  <button type="button" class="btn btn-primary btn-sm" ${vipSendBlocked ? "disabled" : ""} data-vip-act="${v.id}:send">Send via Local Gmail</button>
                   ${v.status === "invited" ? `<button type="button" class="btn btn-secondary btn-sm" data-vip-fu="${v.id}">Day-14 Follow-Up</button>` : ""}
                 </div>
                 ${v.followUp ? `<div class="alert alert-info" style="font-size:0.75rem">${P.escapeHtml(v.followUp)}</div>` : ""}
-              </div>`).join("")}
+              </div>`;
+              }).join("")}
             </div>
           </div>` : ""}
 
@@ -1107,21 +1220,25 @@
               <strong>Video Factory &amp; FTC Script Linter</strong>
               <button type="button" class="btn btn-primary btn-sm" data-open-modal="new-video">New Video Asset</button>
             </div>
-            ${state.videos.map((v) => `<div class="card card-compact stack-sm" data-proto-id="video-card-${v.id}">
+            ${state.videos.map((v) => {
+              const nextVidStage = vidStages[vidStages.indexOf(v.stage) + 1];
+              const vidBlock = videoAdvanceBlockReason(v, nextVidStage);
+              return `<div class="card card-compact stack-sm" data-proto-id="video-card-${v.id}">
               <div class="row-between">
-                <div class="chip-row"><strong>${P.escapeHtml(v.title)}</strong>${P.statusMarkHtml(v.stage === "published" ? "ok" : "primary", v.stage)}<span class="muted">${v.platform}</span></div>
+                <div class="chip-row"><strong>${P.escapeHtml(v.title)}</strong>${P.statusMarkHtml(v.stage === "published" ? "ok" : "primary", v.stage)}<span class="muted">${P.escapeHtml(v.platform)}</span></div>
                 <div class="chip-row">
                   <span class="muted tabular">${v.views.toLocaleString()} views · ${v.ret3s}% 3s · ${v.signups} signups</span>
                   ${P.statusMarkHtml(v.ftc ? "ok" : "warn", v.ftc ? "FTC #Ad" : "Missing FTC")}
                   <button type="button" class="btn btn-outline btn-sm" data-lint-vid="${v.id}">Lint Script</button>
                   <button type="button" class="btn btn-outline btn-sm" data-open-metrics="${v.id}">72h Metrics</button>
-                  ${v.stage !== "measured" ? `<button type="button" class="btn ${v.stage === "qa" ? "btn-primary" : "btn-secondary"} btn-sm" data-adv-vid="${v.id}">${v.stage === "qa" ? "Approve and mark published" : "→ Advance"}</button>` : ""}
+                  ${v.stage !== "measured" ? `<button type="button" class="btn ${v.stage === "qa" ? "btn-primary" : "btn-secondary"} btn-sm" data-adv-vid="${v.id}" ${vidBlock ? `disabled title="${P.escapeHtml(vidBlock)}"` : ""}>${v.stage === "qa" ? "Approve and mark published" : "→ Advance"}</button>` : ""}
                 </div>
               </div>
               <div class="muted">${P.escapeHtml(v.hook)}</div>
               <div class="stat-tile muted" style="font-size:0.75rem">${P.escapeHtml(v.script)}</div>
-              ${v.lint ? `<div class="alert alert-ok" style="padding:0.5rem 0.75rem;font-size:0.75rem">${P.escapeHtml(v.lint)}</div>` : ""}
-            </div>`).join("")}
+              ${v.lint ? `<div class="alert ${v.lint.startsWith("FAIL") ? "alert-destructive" : "alert-ok"}" style="padding:0.5rem 0.75rem;font-size:0.75rem">${P.escapeHtml(v.lint)}</div>` : ""}
+            </div>`;
+            }).join("")}
           </div>` : ""}
 
           ${state.outreachSub === "inbox" ? `<div class="stack" data-proto-id="outreach-inbox">
@@ -1152,7 +1269,7 @@
                 ${isDirect
                   ? `<input class="input" style="height:2rem;font-size:0.75rem" aria-label="Direct recipient email" placeholder="${P.escapeHtml(state.gmailAccount)}" value="${P.escapeHtml(state.directEmail)}" data-direct-to />`
                   : `<select class="select" style="height:2rem;font-size:0.75rem" aria-label="Contact" data-out-contact>
-                      ${state.humans.map((h) => `<option value="${h.id}"${state.outreachContactId === h.id ? " selected" : ""}>${P.escapeHtml(h.displayLabel)} (${h.role}) · ${P.escapeHtml(h.email)}</option>`).join("")}
+                      ${state.humans.map((h) => `<option value="${h.id}"${state.outreachContactId === h.id ? " selected" : ""}>${P.escapeHtml(h.displayLabel)} (${P.escapeHtml(h.role)}) · ${P.escapeHtml(h.email)}${h.stopped ? " [STOP]" : h.banned ? " [BANNED]" : ""}</option>`).join("")}
                     </select>`}
                 <select class="select" style="height:2rem;font-size:0.75rem" aria-label="Channel" data-out-channel>
                   <option value="gmail_local"${state.outreachChannel === "gmail_local" ? " selected" : ""}>Local Gmail</option>
@@ -1165,16 +1282,16 @@
                 <input class="input" style="height:2rem;font-size:0.75rem" aria-label="Subject" placeholder="Subject" value="${P.escapeHtml(state.outreachSubject)}" data-out-subj />
               </div>
               <textarea class="textarea" aria-label="Outreach message body" placeholder="Write your email — CAN-SPAM AI disclosure, postal address, and unsubscribe footer are auto-appended." data-out-body>${P.escapeHtml(state.outreachBody)}</textarea>
-              <div class="muted" style="font-size:0.75rem">
-                ${isDirectSend && !g.sendReady
-                  ? "Direct send is off (drafts only) — switch to Prepare Gmail draft, or enable MARKETING_GMAIL_SEND_ENABLED=1 + allowlist."
+              <div class="${outreachBlockReason ? "tone-destructive" : "muted"}" style="font-size:0.75rem">
+                ${outreachBlockReason
+                  ? P.escapeHtml(outreachBlockReason)
                   : "Auto-appended CAN-SPAM footer: AI disclosure · physical postal address · signed one-click unsubscribe + Reply STOP."}
               </div>
               <div class="row-between">
                 ${isReview && !isDirect
                   ? `<label class="chip-row" style="font-size:0.75rem"><input type="checkbox" ${state.expectedEmailConfirmed ? "checked" : ""} data-exp-check /> Recipient expects this operational email.</label>`
                   : `<span></span>`}
-                <button type="button" class="btn btn-primary btn-sm" data-submit-outreach data-proto-id="submit-outreach-btn" ${(isDirectSend && !g.sendReady) || (isDirect && isReview && !g.ready) ? "disabled" : ""}>
+                <button type="button" class="btn btn-primary btn-sm" data-submit-outreach data-proto-id="submit-outreach-btn" ${outreachBlockReason ? `disabled title="${P.escapeHtml(outreachBlockReason)}"` : ""}>
                   ${isDirect ? (isDirectSend ? "Send Locally via Gmail" : "Open Draft in Chrome") : isDirectSend ? "Send Locally via Gmail" : isReview ? "Save for Chrome Draft" : "Queue Message"}
                 </button>
               </div>
@@ -1209,7 +1326,7 @@
                       <button type="button" class="btn btn-ghost btn-sm" data-open-thread="${m.humanId}">Thread</button>
                       ${m.status === "gmail_review" ? `<button type="button" class="btn btn-primary btn-sm" data-msg-act="${m.id}:sent">Confirm Sent</button><button type="button" class="btn btn-outline btn-sm" data-msg-act="${m.id}:gmail_discarded">Discarded</button>` : ""}
                       ${m.status === "gmail_pending" || m.status === "queued" ? `<button type="button" class="btn btn-outline btn-sm" data-msg-act="${m.id}:gmail_review">Open Draft</button>` : ""}
-                      ${m.status === "failed" ? `<button type="button" class="btn btn-outline btn-sm" ${!g.sendReady ? "disabled" : ""} data-msg-act="${m.id}:sent">Retry Send</button>` : ""}
+                      ${m.status === "failed" ? `<button type="button" class="btn btn-outline btn-sm" ${!g.sendReady || lockdown ? "disabled" : ""} data-msg-act="${m.id}:sent">Retry Send</button>` : ""}
                     </div></td>
                   </tr>`).join("")}
                 </tbody>
@@ -1223,20 +1340,23 @@
                 <strong>Paid Ads Control</strong>
                 <div class="muted" style="font-size:0.75rem">Launch, pause, or resume paid acquisition campaigns across Meta, Google, TikTok, Reddit, and X.</div>
               </div>
-              <button type="button" class="btn btn-primary btn-sm" data-open-modal="new-ad" data-proto-id="new-ad-btn">New Ad Campaign</button>
+              <button type="button" class="btn btn-primary btn-sm" data-open-modal="new-ad" data-proto-id="new-ad-btn" ${lockdown ? 'disabled title="Blocked: emergency lockdown halts paid ad creation."' : ""}>New Ad Campaign</button>
             </div>
             <div class="table-wrap">
               <table class="data-table">
                 <thead><tr><th>Campaign</th><th>Platform</th><th>App &amp; City</th><th>Daily Budget</th><th>Status</th><th>Controls</th></tr></thead>
                 <tbody>
-                  ${state.adCampaigns.map((ad) => `<tr>
+                  ${state.adCampaigns.map((ad) => {
+                    const resumeBlocked = ad.status === "paused" && lockdown;
+                    return `<tr>
                     <td><strong>${P.escapeHtml(ad.name)}</strong><div class="mono muted" style="font-size:0.75rem">${P.escapeHtml(ad.destinationUrl)}</div></td>
                     <td>${P.escapeHtml(ad.platform.toUpperCase())}</td>
                     <td class="muted">${P.escapeHtml(ad.appId)} · ${P.escapeHtml(ad.city.toUpperCase())}</td>
                     <td class="tabular">${formatUsd(ad.dailyBudgetCents)}</td>
                     <td>${P.statusMarkHtml(ad.status === "active" ? "ok" : ad.status === "failed" ? "destructive" : "warn", ad.status)}</td>
-                    <td><button type="button" class="btn btn-outline btn-sm" ${ad.status === "failed" ? "disabled" : ""} data-toggle-ad="${ad.id}">${ad.status === "paused" ? "Resume" : "Pause"}</button></td>
-                  </tr>`).join("")}
+                    <td><button type="button" class="btn btn-outline btn-sm" ${ad.status === "failed" || resumeBlocked ? `disabled title="${resumeBlocked ? "Blocked: emergency lockdown halts paid ads." : ""}"` : ""} data-toggle-ad="${ad.id}">${ad.status === "paused" ? "Resume" : "Pause"}</button></td>
+                  </tr>`;
+                  }).join("")}
                 </tbody>
               </table>
             </div>
@@ -1287,20 +1407,23 @@
                 <table class="data-table">
                   <thead><tr><th>Task &amp; Proof</th><th>FTC / Geo / Release</th><th>Verified 18+</th><th>Verdict</th><th>Verifier Notes</th><th>Decision</th></tr></thead>
                   <tbody>
-                    ${state.proofs.map((pr) => `<tr>
-                      <td><strong>${P.escapeHtml(pr.taskTitle)}</strong><div class="muted" style="font-size:0.75rem">${pr.kind}</div></td>
+                    ${state.proofs.map((pr) => {
+                      const proofBlock = proofApprovalBlockReason(pr);
+                      return `<tr>
+                      <td><strong>${P.escapeHtml(pr.taskTitle)}</strong><div class="muted" style="font-size:0.75rem">${P.escapeHtml(pr.kind)}</div></td>
                       <td><div class="chip-row">${P.statusMarkHtml(pr.ftc ? "ok" : "destructive", "FTC")}${P.statusMarkHtml(pr.geo ? "ok" : "warn", "Geo")}${P.statusMarkHtml(pr.release ? "ok" : "warn", "Release")}</div></td>
                       <td class="tabular">${pr.signups}</td>
                       <td>${P.statusMarkHtml(pr.verdict === "verified" ? "ok" : pr.verdict === "rejected" ? "destructive" : "warn", pr.verdict)}</td>
                       <td>${pr.notes ? `<div style="font-size:0.75rem">${P.escapeHtml(pr.notes)}</div>` : `<span class="muted">—</span>`}</td>
                       <td><div class="stack-sm">
                         <div class="chip-row">
-                          <button type="button" class="btn btn-primary btn-sm" ${pr.verdict === "verified" || !pr.ftc ? "disabled" : ""} title="${!pr.ftc ? "FTC disclosure required before approval" : ""}" data-proof-act="${pr.id}:verified">Approve</button>
+                          <button type="button" class="btn btn-primary btn-sm" ${pr.verdict === "verified" || proofBlock ? "disabled" : ""} title="${P.escapeHtml(proofBlock)}" data-proof-act="${pr.id}:verified">Approve</button>
                           <button type="button" class="btn btn-destructive btn-sm" ${pr.verdict === "rejected" ? "disabled" : ""} data-proof-act="${pr.id}:rejected">Reject</button>
                         </div>
-                        ${!pr.ftc ? `<span class="tone-destructive" style="font-size:0.75rem">FTC disclosure required before approval</span>` : ""}
+                        ${proofBlock ? `<span class="tone-destructive" style="font-size:0.75rem">${P.escapeHtml(proofBlock)}</span>` : ""}
                       </div></td>
-                    </tr>`).join("")}
+                    </tr>`;
+                    }).join("")}
                   </tbody>
                 </table>
               </div>
@@ -1316,17 +1439,23 @@
                 <table class="data-table">
                   <thead><tr><th>Claimant</th><th>Phone Line</th><th>Cluster</th><th>Amount</th><th>Status</th><th>Actions</th></tr></thead>
                   <tbody>
-                    ${state.claims.map((c) => `<tr>
+                    ${state.claims.map((c) => {
+                      const claimBlock = claimApprovalBlockReason(c);
+                      return `<tr>
                       <td class="mono">${P.escapeHtml(c.claimant)}</td>
-                      <td class="muted">${c.lineType}</td>
-                      <td class="muted">${c.cluster}</td>
+                      <td class="muted">${P.escapeHtml(c.lineType)}</td>
+                      <td class="muted">${P.escapeHtml(c.cluster)}</td>
                       <td class="tabular">${formatUsd(c.amountCents)}</td>
                       <td><div class="chip-row">${P.statusMarkHtml(c.status === "approved" ? "ok" : c.status === "quarantined" || c.status === "rejected" ? "destructive" : "warn", c.status)}${!c.hasW9 && (c.amountCents > 50000 || /w-?9/i.test(c.reason || "")) ? P.statusMarkHtml("warn", "W-9 required") : c.hasW9 ? P.statusMarkHtml("ok", "W-9 on file") : ""}</div></td>
-                      <td><div class="chip-row">
-                        ${c.status !== "approved" ? `<button type="button" class="btn btn-outline btn-sm" data-claim-act="${c.id}:approved">Approve</button>` : ""}
-                        ${c.status !== "rejected" ? `<button type="button" class="btn btn-destructive btn-sm" data-claim-act="${c.id}:rejected">Reject</button>` : ""}
+                      <td><div class="stack-sm">
+                        <div class="chip-row">
+                          ${c.status !== "approved" ? `<button type="button" class="btn btn-outline btn-sm" ${claimBlock ? `disabled title="${P.escapeHtml(claimBlock)}"` : ""} data-claim-act="${c.id}:approved">Approve</button>` : ""}
+                          ${c.status !== "rejected" ? `<button type="button" class="btn btn-destructive btn-sm" data-claim-act="${c.id}:rejected">Reject</button>` : ""}
+                        </div>
+                        ${claimBlock && c.status !== "rejected" ? `<span class="tone-destructive" style="font-size:0.75rem">${P.escapeHtml(claimBlock)}</span>` : ""}
                       </div></td>
-                    </tr>`).join("")}
+                    </tr>`;
+                    }).join("")}
                   </tbody>
                 </table>
               </div>
@@ -1344,8 +1473,8 @@
                   <thead><tr><th>Partner</th><th>Role</th><th>Age</th><th>Fence &amp; Actions</th></tr></thead>
                   <tbody>
                     ${state.humans.map((h) => `<tr>
-                      <td><strong>${P.escapeHtml(h.displayLabel)}</strong><div class="muted" style="font-size:0.75rem">${P.escapeHtml(h.email)}</div></td>
-                      <td class="muted">${h.role}</td>
+                      <td><strong>${P.escapeHtml(h.displayLabel)}</strong><div class="muted" style="font-size:0.75rem">${P.escapeHtml(h.email)}${h.phone ? ` · <span class="mono">${P.escapeHtml(h.phone)}</span>` : ""}</div></td>
+                      <td class="muted">${P.escapeHtml(h.role)}</td>
                       <td class="tabular">${h.age}</td>
                       <td>${h.banned ? P.statusMarkHtml("destructive", "Banned") : h.stopped ? P.statusMarkHtml("destructive", "STOP") : `<div class="chip-row">
                         <button type="button" class="btn btn-outline btn-sm" data-open-screen="${h.id}">Screen</button>
@@ -1511,7 +1640,7 @@
                   <select class="select" style="width:6.5rem;height:2rem;font-size:0.75rem" data-ag-prov="${ag.id}">
                     ${["surplus", "claude", "chatgpt", "gemini"].map((pr) => `<option value="${pr}"${ag.provider === pr ? " selected" : ""}>${pr}</option>`).join("")}
                   </select>
-                  <button type="button" class="btn btn-primary btn-sm" data-tick-agent="${ag.id}">Tick</button>
+                  <button type="button" class="btn btn-primary btn-sm" data-tick-agent="${ag.id}" ${isLockdownActive() || ag.paused || ag.turns >= ag.cap ? `disabled title="${P.escapeHtml(isLockdownActive() ? "Blocked: emergency lockdown halts agent turns." : ag.paused ? "Agent is paused." : "Daily turn cap reached.")}"` : ""}>Tick</button>
                   <button type="button" class="btn btn-outline btn-sm" data-pause-agent="${ag.id}">${ag.paused ? "Resume" : "Pause"}</button>
                 </div>
                 <div class="stat-tile muted" style="font-size:0.75rem">${P.escapeHtml(ag.last)}</div>
@@ -1544,7 +1673,7 @@
             <div class="grid-2">
               ${state.devices.map((d) => `<div class="card card-compact stack-sm" data-proto-id="device-${d.id}">
                 <div class="row-between">
-                  <div><strong>${P.escapeHtml(d.label)}</strong><div class="muted" style="font-size:0.75rem">${d.platform.toUpperCase()} · ${d.host} · Day ${d.day}</div></div>
+                  <div><strong>${P.escapeHtml(d.label)}</strong><div class="muted" style="font-size:0.75rem">${P.escapeHtml(String(d.platform || "").toUpperCase())} · ${P.escapeHtml(d.host)} · Day ${Number(d.day) || 0}</div></div>
                   ${P.statusMarkHtml(d.status === "needs_takeover" ? "destructive" : "ok", d.status === "needs_takeover" ? "Needs Takeover" : "Online")}
                 </div>
                 <div class="mini-grid-3 tabular">
@@ -2013,7 +2142,7 @@
           </footer>
 
           <div class="toaster-bottom-left" role="status" data-proto-id="mkt-toaster">
-            ${state.toasts.map((t) => `<div class="toast-item ${t.tone}"><span>${P.escapeHtml(t.message)}</span><button type="button" class="btn btn-ghost btn-sm" style="height:1.25rem;padding:0 0.25rem" data-dismiss-toast="${t.id}">×</button></div>`).join("")}
+            ${renderToastsInner()}
           </div>
           ${renderModal()}
         </div>`;
@@ -2074,7 +2203,14 @@
         root.querySelector("[data-toggle-billing]")?.addEventListener("click", () => { activeCampaign().billingArmed = !activeCampaign().billingArmed; pushToast("ok", activeCampaign().billingArmed ? "Billing armed" : "Billing disarmed"); });
         root.querySelector("[data-toggle-camp-status]")?.addEventListener("click", () => { const c = activeCampaign(); c.status = c.status === "paused" ? "active" : "paused"; pushToast("ok", `Campaign ${c.status}`); });
         root.querySelector("[data-toggle-autopilot]")?.addEventListener("click", () => { state.autopilotOn = !state.autopilotOn; render(); });
-        root.querySelector("[data-run-daemon-tick]")?.addEventListener("click", () => { state.daemonTicks += 1; pushToast("ok", "Completed manual autopilot tick."); });
+        root.querySelector("[data-run-daemon-tick]")?.addEventListener("click", () => {
+          if (isLockdownActive()) {
+            pushToast("destructive", "Blocked by policy: emergency lockdown halts autopilot dispatch.");
+            return;
+          }
+          state.daemonTicks += 1;
+          pushToast("ok", "Completed manual autopilot tick.");
+        });
 
         root.querySelectorAll("[data-rebalance]").forEach((el) => el.addEventListener("click", () => pushToast("ok", "Rebalanced Thompson bandit weights.")));
         root.querySelector("[data-an-city]")?.addEventListener("change", (e) => { state.analyticsCity = e.target.value; render(); });
@@ -2115,7 +2251,13 @@
         }));
 
         root.querySelectorAll("[data-outreach-sub]").forEach((el) => el.addEventListener("click", () => { state.outreachSub = el.getAttribute("data-outreach-sub"); render(); }));
-        root.querySelector("[data-dispatch-pending]")?.addEventListener("click", () => pushToast("ok", "Dispatched 1 live · 0 dry-run."));
+        root.querySelector("[data-dispatch-pending]")?.addEventListener("click", () => {
+          if (isLockdownActive()) {
+            pushToast("destructive", "Blocked by policy: emergency lockdown halts outreach dispatch.");
+            return;
+          }
+          pushToast("ok", "Dispatched 1 live · 0 dry-run.");
+        });
         root.querySelectorAll("[data-open-dtmf]").forEach((el) => el.addEventListener("click", () => { state.modal = { type: "dtmf", dealId: el.getAttribute("data-open-dtmf"), pinIssued: false, pin: "" }; render(); }));
         root.querySelectorAll("[data-gen-contract]").forEach((el) => el.addEventListener("click", () => {
           const d = state.deals.find((x) => x.id === el.getAttribute("data-gen-contract"));
@@ -2135,7 +2277,19 @@
         root.querySelectorAll("[data-adv-bd]").forEach((el) => el.addEventListener("click", () => {
           const order = ["prospect", "enriched", "pitched", "negotiating", "contracted", "kit_shipped", "live", "audited"];
           const d = state.deals.find((x) => x.id === el.getAttribute("data-adv-bd"));
-          if (d) { const idx = order.indexOf(d.stage); if (idx >= 0 && idx < order.length - 1) d.stage = order[idx + 1]; pushToast("ok", `Advanced ${d.venueName} to ${d.stage}`); }
+          if (d) {
+            const idx = order.indexOf(d.stage);
+            if (idx >= 0 && idx < order.length - 1) {
+              const nextStage = order[idx + 1];
+              const reason = bdAdvanceBlockReason(d, nextStage);
+              if (reason) {
+                pushToast("destructive", `Blocked: ${reason}`);
+                return;
+              }
+              d.stage = nextStage;
+              pushToast("ok", `Advanced ${d.venueName} to ${d.stage}`);
+            }
+          }
         }));
         root.querySelectorAll("[data-lost-bd]").forEach((el) => el.addEventListener("click", () => {
           const d = state.deals.find((x) => x.id === el.getAttribute("data-lost-bd"));
@@ -2158,7 +2312,30 @@
           const [id, mode] = el.getAttribute("data-vip-act").split(":");
           const v = state.vips.find((x) => x.id === id);
           if (!v) return;
-          if (mode === "send") { v.status = "invited"; state.gmailWarmupUsed = Math.min(state.gmailWarmupCap, state.gmailWarmupUsed + 1); }
+          const g = gmailFlags();
+          if (isLockdownActive()) {
+            pushToast("destructive", "Blocked by policy: emergency lockdown halts VIP outreach.");
+            return;
+          }
+          if (isContactBlocked(v.email, null)) {
+            pushToast("destructive", "Blocked by policy: recipient is STOPped, banned, or suppressed.");
+            return;
+          }
+          if (mode === "send") {
+            if (!g.sendReady) {
+              pushToast("destructive", "Blocked by policy: Local Gmail direct send is not ready.");
+              return;
+            }
+            if (state.gmailWarmupUsed >= state.gmailWarmupCap) {
+              pushToast("destructive", `Blocked by policy: daily Gmail warm-up cap reached (${state.gmailWarmupUsed}/${state.gmailWarmupCap}).`);
+              return;
+            }
+            v.status = "invited";
+            state.gmailWarmupUsed += 1;
+          } else if (!g.ready) {
+            pushToast("destructive", "Blocked by policy: Local Gmail connection is not ready.");
+            return;
+          }
           state.lastGmailReceipt = { at: new Date().toISOString(), action: mode === "send" ? "vip_send" : "vip_draft", ok: true, to: v.email, status: mode === "send" ? "sent" : "drafted", externalRef: "gmail:thread:19ad8b10cc42", reason: mode === "send" ? "Email sent locally via Gmail Chrome session." : "Opened draft in local Chrome." };
           pushToast("ok", mode === "send" ? `VIP invite sent via Local Gmail to ${v.name}` : `Opened local Gmail draft for ${v.name}`);
         }));
@@ -2169,7 +2346,26 @@
 
         root.querySelectorAll("[data-lint-vid]").forEach((el) => el.addEventListener("click", () => {
           const v = state.videos.find((x) => x.id === el.getAttribute("data-lint-vid"));
-          if (v) { v.lint = "PASS: FTC #Ad disclosure present · 18+ adult-only copy · zero prohibited claims."; render(); }
+          if (v) {
+            const text = `${v.title || ""} ${v.hook || ""} ${v.script || ""}`;
+            const hasFtc = Boolean(v.ftc) && /#ad|paid partnership/i.test(v.script || "");
+            const brandMix = /slop\.date/i.test(text) && /peon\.biz/i.test(text);
+            if (!hasFtc) {
+              v.ftc = false;
+              v.lintPass = false;
+              v.lint = "FAIL: Missing FTC #Ad / paid partnership disclosure.";
+              pushToast("destructive", `Lint failed for "${v.title}": missing FTC #Ad disclosure.`);
+            } else if (brandMix) {
+              v.lintPass = false;
+              v.lint = "FAIL: Brand isolation violation (cannot mix slop.date and peon.biz).";
+              pushToast("destructive", `Lint failed for "${v.title}": brand isolation violation.`);
+            } else {
+              v.ftc = true;
+              v.lintPass = true;
+              v.lint = "PASS: FTC #Ad disclosure present · 18+ adult-only copy · zero prohibited claims.";
+              pushToast("ok", `Lint passed for "${v.title}".`);
+            }
+          }
         }));
         root.querySelectorAll("[data-open-metrics]").forEach((el) => el.addEventListener("click", () => {
           state.modal = { type: "metrics-video", videoId: el.getAttribute("data-open-metrics") };
@@ -2178,7 +2374,19 @@
         root.querySelectorAll("[data-adv-vid]").forEach((el) => el.addEventListener("click", () => {
           const stages = ["trend", "script", "voice_render", "qa", "published", "measured"];
           const v = state.videos.find((x) => x.id === el.getAttribute("data-adv-vid"));
-          if (v) { const i = stages.indexOf(v.stage); if (i >= 0 && i < stages.length - 1) v.stage = stages[i + 1]; pushToast("ok", `Advanced "${v.title}" to ${v.stage}`); }
+          if (v) {
+            const i = stages.indexOf(v.stage);
+            if (i >= 0 && i < stages.length - 1) {
+              const nextStage = stages[i + 1];
+              const reason = videoAdvanceBlockReason(v, nextStage);
+              if (reason) {
+                pushToast("destructive", `Blocked: ${reason}`);
+                return;
+              }
+              v.stage = nextStage;
+              pushToast("ok", `Advanced "${v.title}" to ${v.stage}`);
+            }
+          }
         }));
 
         root.querySelectorAll("[data-rec-mode]").forEach((el) => el.addEventListener("click", () => { state.recipientMode = el.getAttribute("data-rec-mode"); render(); }));
@@ -2191,19 +2399,45 @@
         });
         root.querySelectorAll("[data-del-mode]").forEach((el) => el.addEventListener("click", () => { state.deliveryMode = el.getAttribute("data-del-mode"); render(); }));
         root.querySelector("[data-direct-to]")?.addEventListener("input", (e) => { state.directEmail = e.target.value; });
-        root.querySelector("[data-out-contact]")?.addEventListener("change", (e) => { state.outreachContactId = e.target.value; });
+        root.querySelector("[data-out-contact]")?.addEventListener("change", (e) => { state.outreachContactId = e.target.value; render(); });
         root.querySelector("[data-out-channel]")?.addEventListener("change", (e) => { state.outreachChannel = e.target.value; render(); });
         root.querySelector("[data-out-agent]")?.addEventListener("change", (e) => { state.outreachAgentId = e.target.value; });
         root.querySelector("[data-out-subj]")?.addEventListener("input", (e) => { state.outreachSubject = e.target.value; });
         root.querySelector("[data-out-body]")?.addEventListener("input", (e) => { state.outreachBody = e.target.value; });
         root.querySelector("[data-exp-check]")?.addEventListener("change", (e) => { state.expectedEmailConfirmed = e.target.checked; });
         root.querySelector("[data-submit-outreach]")?.addEventListener("click", () => {
+          const g = gmailFlags();
           const contact = state.humans.find((h) => h.id === state.outreachContactId);
           const to = state.recipientMode === "direct" ? (state.directEmail.trim() || state.gmailAccount) : (contact ? contact.email : state.gmailAccount);
           const subj = state.outreachSubject.trim() || "Local Gmail outreach";
           const body = state.outreachBody.trim() || "Operational outreach check from The Network.";
           const isSend = state.deliveryMode === "gmail_send";
-          if (isSend) state.gmailWarmupUsed = Math.min(state.gmailWarmupCap, state.gmailWarmupUsed + 1);
+          const isReview = state.deliveryMode === "gmail_draft";
+          if (isLockdownActive()) {
+            state.lastGmailReceipt = { at: new Date().toISOString(), action: isSend ? "send" : "draft", ok: false, to, status: "blocked_lockdown", externalRef: null, reason: "Emergency lockdown active — outreach halted." };
+            pushToast("destructive", "Blocked by policy: emergency lockdown halts outreach dispatch.");
+            return;
+          }
+          if (isContactBlocked(to, state.recipientMode === "direct" ? null : contact)) {
+            state.lastGmailReceipt = { at: new Date().toISOString(), action: isSend ? "send" : "draft", ok: false, to, status: "blocked_stop", externalRef: null, reason: "Recipient is STOPped, banned, or suppressed." };
+            pushToast("destructive", "Blocked by policy: contact is STOPped, banned, or suppressed.");
+            return;
+          }
+          if (isSend && !g.sendReady) {
+            state.lastGmailReceipt = { at: new Date().toISOString(), action: "send", ok: false, to, status: "blocked_policy", externalRef: null, reason: "Local Gmail direct send is not enabled or requires verification." };
+            pushToast("destructive", "Blocked by policy: Local Gmail direct send is not ready.");
+            return;
+          }
+          if (isSend && state.gmailWarmupUsed >= state.gmailWarmupCap) {
+            state.lastGmailReceipt = { at: new Date().toISOString(), action: "send", ok: false, to, status: "blocked_cap", externalRef: null, reason: `Daily Gmail warm-up cap reached (${state.gmailWarmupUsed}/${state.gmailWarmupCap}).` };
+            pushToast("destructive", `Blocked by policy: daily Gmail warm-up cap reached (${state.gmailWarmupUsed}/${state.gmailWarmupCap}).`);
+            return;
+          }
+          if (!isSend && isReview && state.recipientMode === "direct" && !g.ready) {
+            pushToast("destructive", "Blocked by policy: Local Gmail connection is not ready.");
+            return;
+          }
+          if (isSend) state.gmailWarmupUsed += 1;
           const ref = isSend ? `gmail:thread:19ad${String(Date.now()).slice(-6)}` : null;
           state.outreachMessages.unshift({
             id: `m-${Date.now()}`,
@@ -2214,7 +2448,7 @@
             direction: "outbound",
             subject: subj,
             body,
-            status: isSend ? "sent" : "gmail_review",
+            status: isSend ? "sent" : (state.deliveryMode === "standard" ? "queued" : "gmail_review"),
             externalRef: ref,
             leakCheckPass: true,
             at: "2026-12-03 14:16",
@@ -2229,34 +2463,98 @@
         root.querySelectorAll("[data-msg-act]").forEach((el) => el.addEventListener("click", () => {
           const [id, st] = el.getAttribute("data-msg-act").split(":");
           const msg = state.outreachMessages.find((m) => m.id === id);
-          if (msg) { msg.status = st; if (st === "sent") msg.externalRef = "gmail:thread:19ad90aa11"; pushToast("ok", `Updated message status to ${st}.`); }
+          if (msg) {
+            if (st === "sent") {
+              if (isLockdownActive()) {
+                pushToast("destructive", "Blocked by policy: emergency lockdown halts outreach dispatch.");
+                return;
+              }
+              if (isContactBlocked(msg.email, state.humans.find((h) => h.id === msg.humanId))) {
+                pushToast("destructive", "Blocked by policy: recipient is STOPped, banned, or suppressed.");
+                return;
+              }
+              if (state.gmailWarmupUsed >= state.gmailWarmupCap) {
+                pushToast("destructive", `Blocked by policy: daily Gmail warm-up cap reached (${state.gmailWarmupUsed}/${state.gmailWarmupCap}).`);
+                return;
+              }
+              state.gmailWarmupUsed += 1;
+              msg.externalRef = "gmail:thread:19ad90aa11";
+            }
+            msg.status = st;
+            pushToast("ok", `Updated message status to ${st}.`);
+          }
         }));
 
         root.querySelectorAll("[data-trust-tab]").forEach((el) => el.addEventListener("click", () => { state.trustTab = el.getAttribute("data-trust-tab"); render(); }));
         root.querySelectorAll("[data-pay-task]").forEach((el) => el.addEventListener("click", () => {
           const t = state.tasks.find((x) => x.id === el.getAttribute("data-pay-task"));
-          if (t) { t.status = "paid"; pushToast("ok", `Recorded payout for "${t.title}".`); }
+          if (t) {
+            if (isLockdownActive()) {
+              pushToast("destructive", "Blocked by policy: emergency lockdown halts payouts.");
+              return;
+            }
+            if (t.rail !== "none" && !activeCampaign().billingArmed) {
+              pushToast("destructive", "Blocked by policy: billing must be armed for paid payouts.");
+              return;
+            }
+            if (t.rail !== "none" && t.amountCents > 50000 && !t.hasW9) {
+              pushToast("destructive", "Blocked by policy: verified W-9 required over $500/yr.");
+              return;
+            }
+            if (!t.proofVerified) {
+              pushToast("destructive", "Blocked by policy: verified proof required before payout.");
+              return;
+            }
+            t.status = "paid";
+            pushToast("ok", `Recorded payout for "${t.title}".`);
+          }
         }));
         root.querySelectorAll("[data-proof-act]").forEach((el) => el.addEventListener("click", () => {
           const [id, v] = el.getAttribute("data-proof-act").split(":");
           const pr = state.proofs.find((x) => x.id === id);
           if (pr) {
-            if (v === "verified" && !pr.ftc) {
-              pushToast("destructive", "FTC disclosure required before approval.");
-              return;
+            if (v === "verified") {
+              const reason = proofApprovalBlockReason(pr);
+              if (reason) {
+                pushToast("destructive", `Blocked: ${reason}`);
+                return;
+              }
             }
             pr.verdict = v; pr.notes = v === "verified" ? "Verified by operator." : "Rejected by operator."; pushToast("ok", `Proof marked ${v}.`);
           }
         }));
         root.querySelectorAll("[data-toggle-ad]").forEach((el) => el.addEventListener("click", () => {
           const ad = state.adCampaigns.find((x) => x.id === el.getAttribute("data-toggle-ad"));
-          if (ad) { ad.status = ad.status === "paused" ? "active" : "paused"; pushToast("ok", `${ad.status === "active" ? "Resumed" : "Paused"} "${ad.name}".`); }
+          if (ad) {
+            if (ad.status === "paused") {
+              if (isLockdownActive()) {
+                pushToast("destructive", "Blocked by policy: emergency lockdown halts paid ads.");
+                return;
+              }
+              if (!activeCampaign().billingArmed) {
+                pushToast("destructive", "Blocked by policy: billing must be armed to resume paid ads.");
+                return;
+              }
+            }
+            ad.status = ad.status === "paused" ? "active" : "paused";
+            pushToast("ok", `${ad.status === "active" ? "Resumed" : "Paused"} "${ad.name}".`);
+          }
         }));
         root.querySelector("[data-scan-sybil]")?.addEventListener("click", () => { state.sybilScanned = true; pushToast("info", "Sybil ring scan completed."); });
         root.querySelectorAll("[data-claim-act]").forEach((el) => el.addEventListener("click", () => {
           const [id, st] = el.getAttribute("data-claim-act").split(":");
           const cl = state.claims.find((x) => x.id === id);
-          if (cl) { cl.status = st; pushToast("ok", `Claim ${st}.`); }
+          if (cl) {
+            if (st === "approved") {
+              const reason = claimApprovalBlockReason(cl);
+              if (reason) {
+                pushToast("destructive", `Blocked: ${reason}`);
+                return;
+              }
+            }
+            cl.status = st;
+            pushToast("ok", `Claim ${st}.`);
+          }
         }));
         root.querySelectorAll("[data-open-screen]").forEach((el) => el.addEventListener("click", () => { state.modal = { type: "screen", humanId: el.getAttribute("data-open-screen") }; render(); }));
         root.querySelectorAll("[data-human-act]").forEach((el) => el.addEventListener("click", () => {
@@ -2267,8 +2565,9 @@
         root.querySelector("[data-sup-input]")?.addEventListener("input", (e) => { state.supInput = e.target.value; });
         root.querySelector("[data-sup-minor]")?.addEventListener("change", (e) => { state.supMinor = e.target.checked; });
         root.querySelector("[data-add-sup]")?.addEventListener("click", () => {
-          if (!state.supInput.trim()) return;
-          state.suppressions.unshift({ hash: `${Math.abs(state.supInput.length * 4129).toString(16).padStart(8, "0")}e9a1b2c3`, channel: state.supInput.includes("@") ? "email" : "sms_opted_in", reason: state.supReason, isMinor: state.supMinor });
+          const raw = state.supInput.trim();
+          if (!raw) return;
+          state.suppressions.unshift({ hash: hashContact(raw), contact: raw.toLowerCase(), channel: raw.includes("@") ? "email" : "sms_opted_in", reason: state.supReason, isMinor: state.supMinor });
           state.supInput = ""; state.supMinor = false;
           pushToast("ok", "Added to global STOP suppression registry.");
         });
@@ -2292,9 +2591,28 @@
         root.querySelector("[data-ft-body]")?.addEventListener("input", (e) => { state.fleetTestBody = e.target.value; });
         root.querySelectorAll("[data-ft-run]").forEach((el) => el.addEventListener("click", () => {
           const mode = el.getAttribute("data-ft-run");
-          if (mode === "send") state.gmailWarmupUsed = Math.min(state.gmailWarmupCap, state.gmailWarmupUsed + 1);
-          state.lastGmailReceipt = { at: new Date().toISOString(), action: mode, ok: true, to: state.fleetTestTo || state.gmailAccount, status: mode === "send" ? "sent" : "drafted", externalRef: mode === "send" ? "gmail:thread:19adself01" : null, reason: mode === "send" ? "Email sent locally via Gmail Chrome session." : "Opened test draft in local Chrome." };
-          pushToast("ok", mode === "send" ? `Sent local Gmail test email to ${state.fleetTestTo}` : `Opened local Gmail test draft to ${state.fleetTestTo}`);
+          const g = gmailFlags();
+          const to = (state.fleetTestTo || state.gmailAccount).trim();
+          if (isLockdownActive()) {
+            pushToast("destructive", "Blocked by policy: emergency lockdown halts Local Gmail dispatch.");
+            return;
+          }
+          if (mode === "send") {
+            if (!g.sendReady) {
+              pushToast("destructive", "Blocked by policy: Local Gmail direct send is not ready.");
+              return;
+            }
+            if (state.gmailWarmupUsed >= state.gmailWarmupCap) {
+              pushToast("destructive", `Blocked by policy: daily Gmail warm-up cap reached (${state.gmailWarmupUsed}/${state.gmailWarmupCap}).`);
+              return;
+            }
+            state.gmailWarmupUsed += 1;
+          } else if (!g.ready) {
+            pushToast("destructive", "Blocked by policy: Local Gmail connection is not ready.");
+            return;
+          }
+          state.lastGmailReceipt = { at: new Date().toISOString(), action: mode, ok: true, to, status: mode === "send" ? "sent" : "drafted", externalRef: mode === "send" ? "gmail:thread:19adself01" : null, reason: mode === "send" ? "Email sent locally via Gmail Chrome session." : "Opened test draft in local Chrome." };
+          pushToast("ok", mode === "send" ? `Sent local Gmail test email to ${to}` : `Opened local Gmail test draft to ${to}`);
         }));
         root.querySelector("[data-fleet-prompt]")?.addEventListener("input", (e) => { state.fleetPrompt = e.target.value; });
         root.querySelectorAll("[data-tick-mode]").forEach((el) => el.addEventListener("click", () => { state.fleetTickMode = el.getAttribute("data-tick-mode"); render(); }));
@@ -2304,7 +2622,23 @@
         }));
         root.querySelectorAll("[data-tick-agent]").forEach((el) => el.addEventListener("click", () => {
           const ag = state.agents.find((a) => a.id === el.getAttribute("data-tick-agent"));
-          if (ag) { ag.turns += 1; ag.last = `${state.fleetTickMode === "live" ? "surplus/gpt-6-luna" : "dry-run"} · Clean · 412 tok · $0.0009`; pushToast("ok", `Ticked ${ag.name}`); }
+          if (ag) {
+            if (isLockdownActive()) {
+              pushToast("destructive", "Blocked by policy: emergency lockdown halts agent turns.");
+              return;
+            }
+            if (ag.paused) {
+              pushToast("destructive", `Blocked by policy: ${ag.name} is paused.`);
+              return;
+            }
+            if (ag.turns >= ag.cap) {
+              pushToast("destructive", `Blocked by policy: ${ag.name} reached daily turn cap (${ag.turns}/${ag.cap}).`);
+              return;
+            }
+            ag.turns += 1;
+            ag.last = `${state.fleetTickMode === "live" ? "surplus/gpt-6-luna" : "dry-run"} · Clean · 412 tok · $0.0009`;
+            pushToast("ok", `Ticked ${ag.name}`);
+          }
         }));
         root.querySelectorAll("[data-pause-agent]").forEach((el) => el.addEventListener("click", () => {
           const ag = state.agents.find((a) => a.id === el.getAttribute("data-pause-agent"));
@@ -2329,16 +2663,27 @@
         root.querySelector("[data-dtmf-input]")?.addEventListener("input", (e) => { if (state.modal) state.modal.pin = e.target.value.replace(/\D/g, "").slice(0, 6); });
         root.querySelector("[data-dtmf-verify]")?.addEventListener("click", (e) => {
           const pin = (state.modal && state.modal.pin ? String(state.modal.pin) : "").trim();
-          if (pin && !/^\d{6}$/.test(pin)) {
-            pushToast("destructive", "Enter the 6-digit spoken DTMF PIN.");
+          if (!/^\d{6}$/.test(pin)) {
+            pushToast("destructive", "Enter the 6-digit spoken DTMF PIN.", { toastOnly: true });
             return;
           }
           const d = state.deals.find((x) => x.id === e.target.getAttribute("data-dtmf-verify"));
-          if (d) { d.dtmf = true; d.stage = "contracted"; }
+          if (d) {
+            d.dtmf = true;
+            if (d.contractHash) d.stage = "contracted";
+          }
           state.modal = null;
           pushToast("ok", "Verified 6-digit DTMF callback PIN.");
         });
         root.querySelector("[data-save-ad]")?.addEventListener("click", () => {
+          if (isLockdownActive()) {
+            pushToast("destructive", "Blocked by policy: emergency lockdown halts paid ad creation.", { toastOnly: true });
+            return;
+          }
+          if (!activeCampaign().billingArmed) {
+            pushToast("destructive", "Blocked by policy: billing must be armed before creating paid ads.", { toastOnly: true });
+            return;
+          }
           const nameEl = root.querySelector("[data-nad-name]");
           const platEl = root.querySelector("[data-nad-platform]");
           const budEl = root.querySelector("[data-nad-budget]");
@@ -2368,11 +2713,35 @@
           pushToast("ok", `Added bandit arm "${label}"`);
         });
         root.querySelector("[data-run-screen]")?.addEventListener("click", (e) => {
+          const humanId = e.currentTarget.getAttribute("data-run-screen");
+          const h = state.humans.find((x) => x.id === humanId);
+          const reply = (root.querySelector("[data-scr-reply]")?.value || "").trim();
           const ageInp = root.querySelector("[data-scr-age]");
           const age = Number(ageInp ? ageInp.value : 24);
+          const minorReply = /\b(?:i am|i'm|im|age(?:d)?)\s*(1[0-7]|[1-9])\b|\b(minor|under\s*18|high school|teenager)\b/i.test(reply);
+          const stopReply = /\b(stop|unsubscribe|opt[\s-]*out|do not contact|remove me)\b/i.test(reply);
+          const isMinor = !Number.isFinite(age) || age < 18 || age > 120 || minorReply;
           state.modal = null;
-          if (age < 18) pushToast("destructive", "Blocked: paid participant must be 18+.");
-          else pushToast("ok", "Applicant passed 18+ and STOP screening.");
+          if (isMinor) {
+            if (h) {
+              h.banned = true;
+              h.stopped = true;
+              if (Number.isFinite(age) && age < 18) h.age = age;
+            }
+            const key = h ? (h.email || h.phone || h.id) : (reply || "applicant");
+            state.suppressions.unshift({ hash: hashContact(key), contact: key.toLowerCase(), channel: h && h.phone && !h.email ? "sms_opted_in" : "email", reason: "underage_fence", isMinor: true });
+            pushToast("destructive", "Blocked: paid participant must be 18+ (minor signal suppressed permanently).");
+            return;
+          }
+          if (stopReply) {
+            if (h) h.stopped = true;
+            const key = h ? (h.email || h.phone || h.id) : (reply || "applicant");
+            state.suppressions.unshift({ hash: hashContact(key), contact: key.toLowerCase(), channel: h && h.phone && !h.email ? "sms_opted_in" : "email", reason: "screening_stop", isMinor: false });
+            pushToast("destructive", "Blocked: STOP signal detected in applicant reply — contact suppressed.");
+            return;
+          }
+          if (h) h.age = age;
+          pushToast("ok", "Applicant passed 18+ and STOP screening.");
         });
         root.querySelector("[data-save-bd]")?.addEventListener("click", () => {
           const name = (root.querySelector("[data-bd-name]")?.value || "").trim() || "Abraco East Village";
@@ -2401,7 +2770,7 @@
           const platform = root.querySelector("[data-vid-platform]")?.value || "tiktok";
           const hook = (root.querySelector("[data-vid-hook]")?.value || "").trim() || "What happens when 6 verified NYC locals ditch swiping for one espresso.";
           const script = (root.querySelector("[data-vid-script]")?.value || "").trim() || "#Ad Paid partnership with The Network.";
-          state.videos.unshift({ id: `vid-${Date.now()}`, title, hook, script, platform, stage: "script", views: 0, ret3s: 0, signups: 0, ftc: /#ad|paid partnership/i.test(script), lint: null });
+          state.videos.unshift({ id: `vid-${Date.now()}`, title, hook, script, platform, stage: "script", views: 0, ret3s: 0, signups: 0, ftc: /#ad|paid partnership/i.test(script), lint: null, lintPass: false });
           state.modal = null;
           pushToast("ok", `Created video asset "${title}"`);
         });
@@ -2473,12 +2842,13 @@
           const role = root.querySelector("[data-hm-role]")?.value || "creator";
           const age = Number(root.querySelector("[data-hm-age]")?.value || 26);
           const email = (root.querySelector("[data-hm-email]")?.value || "").trim() || "samira@creators.example";
-          if (age < 18) {
+          const phone = (root.querySelector("[data-hm-phone]")?.value || "").trim();
+          if (!Number.isFinite(age) || age < 18 || age > 120) {
             state.modal = null;
             pushToast("destructive", "Blocked: human partner must be 18+.");
             return;
           }
-          state.humans.unshift({ id: `h-${Date.now()}`, displayLabel, role, email, age, stopped: false, banned: false });
+          state.humans.unshift({ id: `h-${Date.now()}`, displayLabel, role, email, phone, age, stopped: false, banned: false });
           state.modal = null;
           pushToast("ok", `Added human partner "${displayLabel}"`);
         });
@@ -2491,11 +2861,7 @@
           state.modal = null;
           pushToast("ok", `Registered device "${label}"`);
         });
-        root.querySelectorAll("[data-dismiss-toast]").forEach((el) => el.addEventListener("click", () => {
-          const id = Number(el.getAttribute("data-dismiss-toast"));
-          state.toasts = state.toasts.filter((t) => t.id !== id);
-          render();
-        }));
+        bindToasterDismiss(root.querySelector('[data-proto-id="mkt-toaster"]'));
       }
 
       const dock = P.mountProtoDock({

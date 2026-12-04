@@ -756,14 +756,15 @@ describe("Pass 2 safety, routing, and performance regressions", () => {
     expect(orderSent.map(s => s.kind)).toEqual(["no_show_ping", "waiting_notice"]);
   });
 
-  test("resolveMarketingAttributionUrl enforces HTTPS without userinfo and restricts loopback to dev", () => {
-    expect(resolveMarketingAttributionUrl("https://hooks.example.com/attribution", { PLATFORM_ENV: "production", NODE_ENV: "production" }))
+  test("resolveMarketingAttributionUrl enforces HTTPS without userinfo, blocks private/internal SSRF targets, and restricts loopback to dev", () => {
+    const prodEnv = { PLATFORM_ENV: "production", NODE_ENV: "production" };
+    expect(resolveMarketingAttributionUrl("https://hooks.example.com/attribution", prodEnv))
       .toBe("https://hooks.example.com/attribution");
     expect(resolveMarketingAttributionUrl("http://hooks.example.com/attribution", { PLATFORM_ENV: "dev" }))
       .toBeUndefined();
     expect(resolveMarketingAttributionUrl("https://user:pass@hooks.example.com/attribution", { PLATFORM_ENV: "dev" }))
       .toBeUndefined();
-    expect(resolveMarketingAttributionUrl("http://127.0.0.1:4100/attribution", { PLATFORM_ENV: "production", NODE_ENV: "production" }))
+    expect(resolveMarketingAttributionUrl("http://127.0.0.1:4100/attribution", prodEnv))
       .toBeUndefined();
     expect(resolveMarketingAttributionUrl("http://localhost:4100/attribution", {}))
       .toBeUndefined();
@@ -771,6 +772,23 @@ describe("Pass 2 safety, routing, and performance regressions", () => {
       .toBe("http://127.0.0.1:4100/attribution");
     expect(resolveMarketingAttributionUrl("http://user@127.0.0.1:4100/attribution", { PLATFORM_ENV: "dev", NODE_ENV: "development" }))
       .toBeUndefined();
+    for (const ssrfUrl of [
+      "https://169.254.169.254/latest/meta-data",
+      "https://10.0.0.1/hook",
+      "https://127.0.0.2/hook",
+      "https://localhost./hook",
+      "https://[::ffff:127.0.0.1]/hook",
+      "https://metadata.google.internal/computeMetadata/v1",
+      "https://0.0.0.0/hook",
+      "https://172.16.0.1/hook",
+      "https://192.168.1.1/hook",
+      "https://100.64.0.1/hook",
+      "https://[fc00::1]/hook",
+      "https://[fe80::1]/hook",
+      "https://intranet/hook",
+    ]) {
+      expect(resolveMarketingAttributionUrl(ssrfUrl, prodEnv), ssrfUrl).toBeUndefined();
+    }
   });
 
   test("MeetupCoordinator.removeMember scrubs checkedInIds, pendingDigest, heldDigest and clears digests on close", () => {

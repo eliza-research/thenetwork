@@ -35,6 +35,7 @@ export type MockServiceName =
   | "venues"
   | "rentahuman"
   | "cloud_auth"
+  | "cf_access"
   | "devices"
   | "jobs"
   | "dating"
@@ -543,6 +544,8 @@ export interface MockSessionState {
   webhooks: Map<string, WebhookSubscription>;
   scripts: MockScriptedResponse[];
   capturedRequests: CapturedMockRequest[];
+  turnstileSites: Map<string, { hostname: string; singleUse?: boolean }>;
+  turnstileUsedTokens: Set<string>;
 }
 
 export const DEFAULT_MOCK_EPOCH_MS = Date.UTC(2026, 10, 1, 14, 0, 0);
@@ -650,6 +653,8 @@ export function createSessionState(sessionId: string, seed: number, startMs: num
     webhooks: new Map(),
     scripts: [],
     capturedRequests: [],
+    turnstileSites: new Map(),
+    turnstileUsedTokens: new Set(),
   };
 }
 
@@ -709,7 +714,9 @@ export class MockStateRegistry {
   }
 
   listSessions(): string[] {
-    if (this.sessions.size === 0) return ["default"];
+    if (!this.sessions.has("default") && this.sessions.size === 0) {
+      this.session("default");
+    }
     return [...this.sessions.keys()].sort();
   }
 

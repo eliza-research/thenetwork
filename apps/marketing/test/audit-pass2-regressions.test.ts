@@ -537,6 +537,7 @@ describe("audit pass2 marketing regressions", () => {
       billingArmed: true,
     });
     const human2 = await store2.upsertHuman({
+      id: "hum-linked-person-2",
       role: "creator",
       displayLabel: "Linked Person 2",
       handleOrEmailHmac: emailHmac,

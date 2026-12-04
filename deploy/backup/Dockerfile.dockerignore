@@ -10,6 +10,11 @@
 !packages/blooio/
 !packages/platform/
 !packages/db/
+!packages/network/db/network-state.sql
+!packages/mcp/db/oauth.sql
+!packages/notify/db/schema.sql
+!packages/notify/db/retention.sql
+!apps/marketing/db/schema.sql
 **/node_modules
 **/.env
 **/.env.*

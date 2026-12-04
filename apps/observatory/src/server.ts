@@ -1173,7 +1173,14 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
             if (no) return no;
             const src = await source(seen, app);
             if (!src.analyticsSql) return json({ ok: false, error: "SQL analytics unavailable" }, 503);
-            const result = await src.analyticsSql(check.sql);
+            let result;
+            try {
+              result = await src.analyticsSql(check.sql);
+            } catch (e) {
+              const msg = (e as Error).message || "SQL analytics query failed";
+              const status = msg.includes("unavailable") ? 503 : 400;
+              return json({ ok: false, error: msg, code: status === 503 ? "analytics_sql_unavailable" : "analytics_sql_error" }, status);
+            }
             if (format === "csv") {
               const exp = exportAnalyticsPayload(result, "csv");
               return new Response(exp.body, { status: 200, headers: { ...SECURITY_HEADERS, "content-type": exp.contentType } });

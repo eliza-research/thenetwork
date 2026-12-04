@@ -102,7 +102,7 @@ export async function handleWorkersAiRequest(
 
   const rl = ctx.chaos.checkRateLimit(
     ctx.state.sessionId,
-    "ops",
+    "workers_ai",
     `workers_ai:${modelId}`,
     path,
     nowMs,
@@ -121,7 +121,7 @@ export async function handleWorkersAiRequest(
 
   if (!rl.result.allowed) {
     return {
-      service: "ops",
+      service: "workers_ai",
       response: jsonResponse({ success: false, errors: [{ code: 429, message: "Workers AI rate limit exceeded" }] }, 429, headers),
       rateLimit: rateMeta,
       chaosApplied: rl.chaosRuleId,
@@ -130,7 +130,7 @@ export async function handleWorkersAiRequest(
 
   if (req.method !== "POST") {
     return {
-      service: "ops",
+      service: "workers_ai",
       response: jsonResponse({ success: false, errors: [{ code: 405, message: "Method not allowed" }] }, 405, headers),
       rateLimit: rateMeta,
     };
@@ -139,7 +139,7 @@ export async function handleWorkersAiRequest(
   const auth = req.headers.get("authorization") ?? "";
   if (!auth.startsWith("Bearer ") || auth.slice(7).trim().length === 0) {
     return {
-      service: "ops",
+      service: "workers_ai",
       response: jsonResponse({ success: false, errors: [{ code: 10000, message: "Authentication error" }] }, 401, headers),
       rateLimit: rateMeta,
     };
@@ -208,7 +208,7 @@ export async function handleWorkersAiRequest(
   });
 
   return {
-    service: "ops",
+    service: "workers_ai",
     response: jsonResponse(
       {
         success: true,

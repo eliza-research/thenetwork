@@ -2811,10 +2811,18 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
         "POST /ops/dub/links", `PATCH /ops/dub/links/${linkId}`,
       ]);
       const entries = await store.listBudgetEntries({ campaignId: campaign.id });
-      expect(entries.map(({ idempotencyKey, amountCents, entryType }) => ({ idempotencyKey, amountCents, entryType })))
+      const commits = entries.filter((e) => e.entryType === "commit");
+      expect(commits.map(({ idempotencyKey, amountCents, entryType, fromReserve }) => ({ idempotencyKey, amountCents, entryType, fromReserve })))
         .toEqual([
-          { idempotencyKey: "fixture-dub-patch", amountCents: 5, entryType: "commit" },
-          { idempotencyKey: "fixture-dub-create", amountCents: 5, entryType: "commit" },
+          { idempotencyKey: "fixture-dub-patch", amountCents: 5, entryType: "commit", fromReserve: true },
+          { idempotencyKey: "fixture-dub-create", amountCents: 5, entryType: "commit", fromReserve: true },
+        ]);
+      expect(entries.filter((e) => e.entryType === "reserve").map((e) => e.idempotencyKey))
+        .toEqual([
+          "fixture-dub-invalid-url:reserve",
+          "fixture-dub-missing-id:reserve",
+          "fixture-dub-patch:reserve",
+          "fixture-dub-create:reserve",
         ]);
     } finally {
       await dubMock.stop();
@@ -3579,7 +3587,12 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
     const privateContact = "fixture-member@example.test";
     const boundaryContact = "boundary-case@private-example.test";
     const cases = ["events", "empty", "error", "malformed", "oversized"] as const;
-    const meetupMock = await startMockServices({ hostname: "127.0.0.1", port: 0, seed: 34 });
+    const meetupMock = await startMockServices({
+      hostname: "127.0.0.1",
+      port: 0,
+      seed: 34,
+      exposeRawAuthInCapturedRequests: true,
+    });
     const readCapturedMeetup = async () => {
       const res = await fetch(`${meetupMock.url}/_mock/state/requests`);
       const st = (await res.json()) as {
@@ -3853,7 +3866,7 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
         {
           key: "ledger-refused",
           response: { result: { structuredContent: { ...fundedBounty, bountyId: "rah_reconcile" } } },
-          expected: { ok: false, externalRef: "rah_reconcile" },
+          expected: { ok: false, mode: "blocked_policy", authorized: false, externalRef: null },
         },
       ];
       const vendorMock = await startMockServices({ hostname: "127.0.0.1", port: 0, seed: 37 });
@@ -4012,15 +4025,26 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
         }
         const captured = await readVendorRequests();
         const rentAHumanRequests = captured.filter(({ path }) => path.startsWith("/ops/rentahuman/"));
-        expect(rentAHumanRequests).toHaveLength(rentAHumanCases.length);
-        const rahLedger = await sql`
-          select idempotency_key, amount_cents, external_ref, entry_type from marketing.budget_ledger
-          where campaign_id = ${liveCamp.id} and adapter_id = 'rentahuman:rentahuman_mcp'
+        // ledger-refused (billingArmed=false in PG) is blocked atomically at reserve BEFORE calling RentAHuman.
+        expect(rentAHumanRequests).toHaveLength(rentAHumanCases.length - 1);
+        const rahCommits = await sql`
+          select idempotency_key, amount_cents, external_ref, entry_type, from_reserve from marketing.budget_ledger
+          where campaign_id = ${liveCamp.id} and adapter_id = 'rentahuman:rentahuman_mcp' and entry_type = 'commit'
           order by idempotency_key
         `;
-        expect([...rahLedger]).toEqual([
-          { idempotency_key: "live-rah-funded-structured", amount_cents: 6_000, external_ref: fundedBounty.bountyId, entry_type: "commit" },
-          { idempotency_key: "live-rah-funded-text", amount_cents: 6_000, external_ref: "rah_funded_text", entry_type: "commit" },
+        expect([...rahCommits]).toEqual([
+          { idempotency_key: "live-rah-funded-structured", amount_cents: 6_000, external_ref: fundedBounty.bountyId, entry_type: "commit", from_reserve: true },
+          { idempotency_key: "live-rah-funded-text", amount_cents: 6_000, external_ref: "rah_funded_text", entry_type: "commit", from_reserve: true },
+        ]);
+        const rahReleases = await sql`
+          select idempotency_key, entry_type from marketing.budget_ledger
+          where campaign_id = ${liveCamp.id} and adapter_id = 'rentahuman:rentahuman_mcp' and entry_type = 'release'
+          order by idempotency_key
+        `;
+        expect([...rahReleases]).toEqual([
+          { idempotency_key: "live-rah-http-refused:release", entry_type: "release" },
+          { idempotency_key: "live-rah-rpc-refused:release", entry_type: "release" },
+          { idempotency_key: "live-rah-tool-refused:release", entry_type: "release" },
         ]);
 
         const createdDub = await reg.execute(
@@ -4492,6 +4516,8 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
         ),
       ).toBe(true);
 
+      // Ensure daytime NYC clock (11am EST) after Test 12's +10h daily-reset jump
+      currentNow = Math.max(currentNow, Date.UTC(2026, 10, 27, 16, 0, 0));
       // 14-day cold touch cooldown via CrowdsourcingEngine
       const engine = new CrowdsourcingEngine({ store, clock });
       const coldHuman = await store.upsertHuman({

@@ -98,6 +98,15 @@ describe("SQL analytics guard", () => {
     expect(validateReadOnlyAnalyticsSql("SELECT * FROM analytics.funnel_daily, marketing.humans").ok).toBe(false);
     expect(validateReadOnlyAnalyticsSql("SELECT * FROM marketing.humans").ok).toBe(false);
     expect(validateReadOnlyAnalyticsSql("SELECT * FROM platform.people").ok).toBe(false);
+    // Regression (#1): XML dynamic SQL functions, backslash/E'/U&' escape desync, pg_*/lo_*, and unclosed quotes.
+    expect(validateReadOnlyAnalyticsSql("SELECT query_to_xml('SELECT name FROM network.members', true, true, '') FROM analytics.funnel_daily").ok).toBe(false);
+    expect(validateReadOnlyAnalyticsSql("SELECT table_to_xml('network.members', true, true, '') FROM analytics.funnel_daily").ok).toBe(false);
+    expect(validateReadOnlyAnalyticsSql("SELECT schema_to_xml('network', true, true, '') FROM analytics.funnel_daily").ok).toBe(false);
+    expect(validateReadOnlyAnalyticsSql("SELECT E'\\'' || (SELECT name FROM network.members LIMIT 1) || E'\\'' FROM analytics.funnel_daily").ok).toBe(false);
+    expect(validateReadOnlyAnalyticsSql("SELECT U&'\\0027' FROM analytics.funnel_daily").ok).toBe(false);
+    expect(validateReadOnlyAnalyticsSql("SELECT pg_backend_pid() FROM analytics.funnel_daily").ok).toBe(false);
+    expect(validateReadOnlyAnalyticsSql("SELECT lo_get(1) FROM analytics.funnel_daily").ok).toBe(false);
+    expect(validateReadOnlyAnalyticsSql("SELECT 'unclosed FROM analytics.funnel_daily").ok).toBe(false);
   });
 });
 

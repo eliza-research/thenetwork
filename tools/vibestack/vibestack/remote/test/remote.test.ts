@@ -1103,8 +1103,9 @@ describe("run links", () => {
     expect((await next("setup-17", [install, says("B"), tools], dafny, ["S"])).phases).toEqual(["provision: up to date", `start: ${says("S")}`]);
 
     // A step that only installs packages runs again when what it installs changes, not on every edit of a setup input.
-    const bin = fs.mkdtempSync(path.join(os.tmpdir(), "vsr-pnpm-"));
-    dirs.push(bin);
+    const bin = path.join(home, ".vibestack", `node-${process.versions.node}`, "bin");
+    fs.mkdirSync(bin, { recursive: true });
+    fs.symlinkSync(process.execPath, path.join(bin, "node"));
     write(bin, "pnpm", `#!/bin/sh\necho "I $*" >> ${log}\n`);
     fs.chmodSync(path.join(bin, "pnpm"), 0o755);
     env = { PATH: `${bin}:${process.env.PATH}` };

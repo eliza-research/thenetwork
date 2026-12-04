@@ -8,7 +8,7 @@ import { SQL } from "../../core/src/runtime/postgres.ts";
 import { signCalendarToken, verifyCalendarToken } from "../../core/src/runtime/calendar-token.ts";
 import { isDeepStrictEqual } from "node:util";
 import {
-  APP_TO_DOMAIN, buildMeetupIcs, canonicalizeTagInput, checkChildcareOrRideshareBoundary, checkExternalEventT24Quorum, DAY, DOMAIN_LABELS, DOMAIN_TO_APP, formatAnchorOrQuorumCancel, getCityIds, HOUR, isBusinessDomain, isCity, isDatingDomain, isDevLoopbackUrl, isLoopbackHostname, isMinor, isTagAllowedInContext, judgeLLM, judgeModelOf, LAUNCH_CITIES, LLMBudget, MeetupIcsLeakError, normalizeLumaWebhookEvent, privacyScopeForTag, providerKeyPresent, RealClock, recommenderLLM, TAG_BY_ID, UNDER_MIN_AGE_DECLINE, verifyLumaProviderWebhookSignature, verifyLumaWebhookSignature,
+  APP_TO_DOMAIN, buildMeetupIcs, canonicalizeTagInput, checkChildcareOrRideshareBoundary, checkExternalEventT24Quorum, DAY, DOMAIN_LABELS, DOMAIN_TO_APP, formatAnchorOrQuorumCancel, getCityIds, HOUR, isBusinessDomain, isCity, isDatingDomain, isDevLoopbackUrl, isLoopbackHostname, isMinor, isTagAllowedInContext, judgeLLM, judgeModelOf, LAUNCH_CITIES, LLMBudget, MeetupIcsLeakError, normalizeLumaWebhookEvent, privacyScopeForTag, providerKeyPresent, publicHttpsUrl, RealClock, recommenderLLM, TAG_BY_ID, UNDER_MIN_AGE_DECLINE, verifyLumaProviderWebhookSignature, verifyLumaWebhookSignature,
   type City, type CityId, type Clock, type DomainId, type ExchangeSubCategory, type Intent, type LLM, type MemberId, type MemberWorkModes, type PersonaHealthStatus, type StructuredTagRecord, type TagLaneContext, type VenueStatus,
 } from "@thenetwork/core";
 import type { BufferedTrajectoryWriter } from "../../core/src/trajectory/index.ts";
@@ -48,7 +48,7 @@ import { readSoloConciergePlan, soloConciergeReply, soloConciergeRequest, soloVe
 import { purgeExpiredVenueCache } from "../../platform/src/venue-store.ts";
 import { applyPeonGigSearchCommand, peonGigSearchCommand, purgePeonGigDrafts } from "./peon-gig-search.ts";
 import { canonicalExchangeRef, defaultExchangeTtlMs, EXCHANGE_REF_RE, parseExchangeCommand, resolveMemberExchangeTarget } from "../src/exchange.ts";
-import { createExchangeItem, getExchangeItemByRef, handleExchangeStaff, listMemberExchangeItems, purgeExpiredExchangeItems, renewExchangeItem, updateExchangeItemStatus, writeExchangeStaffAudit } from "./exchange-store.ts";
+import { createExchangeItem, getExchangeItemByRef, handleExchangeStaff, listMemberExchangeItems, purgeExpiredExchangeItems, renewExchangeItem, resolveMemberQualityBand, updateExchangeItemStatus, writeExchangeStaffAudit } from "./exchange-store.ts";
 import { ExternalFallbackOrchestrator, parseFallbackSmsCommand, purgeExpiredExternalRecCache } from "./fallback.ts";
 import type { ExternalFeedbackInput, PublicUpdate, SubmitProfileExtras } from "../../mcp/src/hooks.ts";
 import { NetworkRuntime, type RuntimeHost, type StagedMemberInvitation } from "./runtime.ts";
@@ -275,7 +275,7 @@ export function resolveMarketingAttributionUrl(
   if (isLoopbackHostname(parsed.hostname)) {
     return isDevLoopbackUrl(trimmed, env) ? parsed.href : undefined;
   }
-  return parsed.protocol === "https:" ? parsed.href : undefined;
+  return publicHttpsUrl(trimmed);
 }
 /**
  * STOP, START, HELP and "leave <app>" have one owner: this service, inside the signed turn
@@ -1904,6 +1904,9 @@ export class NetworkService implements RuntimeHost {
       await this.photoRelay.endFor(personId);
       await this.photos.deleteFor(personId);
       await this.dropRatings(personId);
+      if (this.trajectoryWriter) {
+        await this.trajectoryWriter.shredPerson(personId).catch(e => this.log(`[trajectory] shred failed: ${(e as Error).message}`));
+      }
       await this.sql`delete from platform.member_work_modes where person_id = ${personId}::uuid`
         .catch(e => this.log(`[age-lowered] member_work_modes cleanup failed: ${(e as Error).message}`));
       for (const m of await this.people.memberships(personId)) {
@@ -2977,7 +2980,9 @@ export class NetworkService implements RuntimeHost {
     if (extras && (extras.tags?.length || extras.removeTags?.length || extras.listingDraft)) {
       const person = await this.people.getPerson(personId);
       const age = await this.accounts.lowestAge(e164, person);
-      const minor = age === undefined || !canBeMatched(age);
+      const minorSignal = await this.people.minorSignalOpen(personId);
+      const minor = age === undefined || !canBeMatched(age) || minorSignal;
+      const safetyHeld = await this.accounts.hasActiveSafetyHoldOrQuarantine(personId);
       const lane: TagLaneContext = appId === "slop" ? "Date" : appId === "peon" ? "Hire" : "Friend";
       const nowDate = new Date(t);
       await rt.scoped(async tx => {
@@ -3005,14 +3010,15 @@ export class NetworkService implements RuntimeHost {
                 confirmed_by_member = true, provenance = 'explicit_user', confidence_pm = 1000, updated_at = excluded.updated_at`;
           }
         }
-        if (extras.listingDraft && appId === "ntwrk" && !minor && age !== undefined) {
+        if (extras.listingDraft && appId === "ntwrk" && !minor && !safetyHeld && age !== undefined) {
           const draft = extras.listingDraft;
           const city: City = isCity(rt.city) ? rt.city : "nyc";
           const subCategory = (draft.subCategory ?? (draft.category === "housing" ? "housing_apt" : draft.category === "rentals" ? "rentals_gear" : draft.category === "services" ? "services_general" : draft.category === "community_adult" ? "community_adult" : "items_general")) as ExchangeSubCategory;
+          const qualityBand = await resolveMemberQualityBand(tx, m.memberId as MemberId);
           await createExchangeItem(tx, {
             memberId: m.memberId as MemberId,
             memberAge: age,
-            qualityBand: "Q2Standard",
+            qualityBand,
             draft: {
               side: draft.side,
               category: draft.category,
@@ -3271,16 +3277,19 @@ export class NetworkService implements RuntimeHost {
     const member = await this.ownMember(personId, appId, e164);
     if (!member) return { kind: "refused", reason: "not_member" };
     const { app, own, rt, memberId } = member;
-    const adult = canBeMatched(await this.accounts.lowestAge(e164, own.person));
+    const minorSignal = await this.people.minorSignalOpen(personId);
+    const adult = canBeMatched(await this.accounts.lowestAge(e164, own.person)) && !minorSignal;
     const exRef = canonicalExchangeRef(ref);
     if (exRef && appId === "ntwrk") {
       if (!adult) return { kind: "refused", reason: "adults_only" };
+      if (await this.accounts.hasActiveSafetyHoldOrQuarantine(personId)) return { kind: "refused", reason: "closed" };
       const now = this.clock.now();
       const updated = await rt.scoped(async tx => {
         const existing = await getExchangeItemByRef(tx, exRef, memberId);
         if (!existing) return { ok: false as const, reason: "not_found" };
         if (existing.status === "draft") return { ok: false as const, reason: "draft_requires_thread_publish" };
-        return updateExchangeItemStatus(tx, exRef, memberId, change === "pause" ? "paused" : "active", now);
+        const qualityBand = await resolveMemberQualityBand(tx, memberId);
+        return updateExchangeItemStatus(tx, exRef, memberId, change === "pause" ? "paused" : "active", now, qualityBand);
       });
       if (!updated.ok) {
         return {
@@ -3668,14 +3677,22 @@ export class NetworkService implements RuntimeHost {
             const binding = await memberCommandOwner(tx, accounts, { app: rt.app, memberId, e164: signedDirect.from });
             if (!binding?.member) return;
             const age = await accounts.lowestAge(signedDirect.from, binding.person);
+            const minorSignal = binding.person ? await accounts.store.minorSignalOpen(binding.person.id) : true;
+            const safetyHeld = binding.person ? await accounts.hasActiveSafetyHoldOrQuarantine(binding.person.id) : true;
+            const effectiveAge = minorSignal ? 0 : (age ?? 0);
             const memberCity: City = isCity(binding.member.home_city) ? binding.member.home_city : previewCity;
-            const parsedEx = parseExchangeCommand(ev.text, { age: age ?? 0, source: "thread", defaultCity: memberCity });
+            const parsedEx = parseExchangeCommand(ev.text, { age: effectiveAge, source: "thread", defaultCity: memberCity });
             if (parsedEx.kind === "none") return;
             const now = this.clock.now();
             if (parsedEx.kind === "refused") {
               const links = parsedEx.boundary && parsedEx.boundary.blocked ? [parsedEx.boundary.directoryUrl] : [];
               rt.unit.inbound = inbound;
               rt.collectedMemberReply(memberId, `sys:${rowId}`, parsedEx.message, "exchange", links);
+              return;
+            }
+            if (safetyHeld) {
+              rt.unit.inbound = inbound;
+              rt.collectedMemberReply(memberId, `sys:${rowId}`, "Local exchange is currently unavailable for your account.", "exchange", []);
               return;
             }
             const cmd = parsedEx.command;
@@ -3714,8 +3731,9 @@ export class NetworkService implements RuntimeHost {
                 }
               }
               if (targetRef) {
+                const qualityBand = await resolveMemberQualityBand(tx, memberId);
                 if (cmd.kind === "keep") {
-                  const res = await renewExchangeItem(tx, targetRef, memberId, now);
+                  const res = await renewExchangeItem(tx, targetRef, memberId, now, qualityBand);
                   if (res.ok) {
                     publicLinks.push(res.item.ref);
                     body = `Renewed ${res.item.ref} (${res.item.title}).`;
@@ -3724,7 +3742,7 @@ export class NetworkService implements RuntimeHost {
                   }
                 } else {
                   const nextStatus = cmd.kind === "pause" ? "paused" : cmd.kind === "resume" ? "active" : "closed";
-                  const res = await updateExchangeItemStatus(tx, targetRef, memberId, nextStatus, now);
+                  const res = await updateExchangeItemStatus(tx, targetRef, memberId, nextStatus, now, qualityBand);
                   if (res.ok) {
                     publicLinks.push(res.item.ref);
                     body = `Updated ${res.item.ref} (${res.item.title}) to ${res.item.status}.`;
@@ -3734,10 +3752,11 @@ export class NetworkService implements RuntimeHost {
                 }
               }
             } else if (cmd.kind === "create") {
+              const qualityBand = await resolveMemberQualityBand(tx, memberId);
               const created = await createExchangeItem(tx, {
                 memberId,
-                memberAge: age ?? 0,
-                qualityBand: "Q2Standard",
+                memberAge: effectiveAge,
+                qualityBand,
                 draft: cmd.draft,
                 status: "active",
                 now,
@@ -4446,6 +4465,7 @@ export class NetworkService implements RuntimeHost {
       const banned = await this.accounts.banned(e164, person);
       const phoneHeld = await this.accounts.held(e164);
       const safetyHeld = await this.accounts.hasActiveSafetyHoldOrQuarantine(personId);
+      const minorSignal = await this.people.minorSignalOpen(personId);
       const suppressed = await this.people.isSuppressed(this.phoneKey(e164));
       const held = !person || person.deletedAt !== null || phoneHeld || safetyHeld || suppressed;
       const { effective: lowest, independent } = await this.accounts.knownAges(e164, person);
@@ -4464,6 +4484,7 @@ export class NetworkService implements RuntimeHost {
           originBrand,
           source,
           age: lowest,
+          minorSignal,
           banned,
           held,
           suppressed,
@@ -6120,6 +6141,7 @@ export class NetworkService implements RuntimeHost {
           now: () => this.clock.now(),
           transaction: (_app, fn) => rt.scoped(fn),
           writeAudit: (tx, entry) => writeExchangeStaffAudit(tx, entry),
+          qualityBandForMember: (tx, memberId) => resolveMemberQualityBand(tx, memberId),
         },
         req,
         { app: rt.app.id, path, url, user },

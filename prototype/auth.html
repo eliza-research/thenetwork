@@ -114,6 +114,10 @@
         NotAllowedView: { title: "Not allowed", body: "This form must be sent from this site.", retry: false },
       };
 
+      const AUTH_VIEWS = ["PhoneView", "CodeView", "CloudView", "ConsentView", "ConsentRetryView", "SignupView", "SignupCompleteView", "ApprovedView", "DeclinedView"];
+      const CONSENT_VIEWS = ["ConsentsList", "ConsentsEmpty", "SignInFirstView", "RetryLaterView", "NotAllowedView"];
+      const ALLOWED_VIEWS = new Set([...AUTH_VIEWS, ...CONSENT_VIEWS, ...Object.keys(STOP_VIEWS)]);
+
       function defaultLaneMapForBrand(brand) {
         const set = new Set(brand.defaultLanes || ["Friendship"]);
         return {
@@ -452,8 +456,9 @@
             <div><button type="button" class="btn btn-outline btn-md" data-retry-consents>Try again</button></div>
           </div>`];
         }
-        const stop = STOP_VIEWS[state.view] || STOP_VIEWS.LinkInvalidView;
-        return [stop.title, `<div class="stack-md" data-proto-id="auth-stop-${state.view.toLowerCase()}">
+        const stopKey = Object.prototype.hasOwnProperty.call(STOP_VIEWS, state.view) ? state.view : "LinkInvalidView";
+        const stop = STOP_VIEWS[stopKey];
+        return [stop.title, `<div class="stack-md" data-proto-id="auth-stop-${P.escapeHtml(stopKey.toLowerCase())}">
           <p class="auth-sub">${P.escapeHtml(stop.body)}</p>
           ${stop.retry ? '<div><button type="button" class="btn btn-outline btn-md" data-retry-auth>Try again</button></div>' : ""}
         </div>`];
@@ -606,8 +611,8 @@
           render();
         },
         renderExtra() {
-          const authViews = ["PhoneView", "CodeView", "CloudView", "ConsentView", "ConsentRetryView", "SignupView", "SignupCompleteView", "ApprovedView", "DeclinedView"];
-          const consentViews = ["ConsentsList", "ConsentsEmpty", "SignInFirstView", "RetryLaterView", "NotAllowedView"];
+          const authViews = AUTH_VIEWS;
+          const consentViews = CONSENT_VIEWS;
           const stopKeys = Object.keys(STOP_VIEWS);
           return `
             <div class="proto-group">
@@ -643,7 +648,10 @@
         },
         bindExtra(panel, refresh) {
           panel.querySelectorAll("[data-view]").forEach((btn) => {
-            btn.addEventListener("click", () => { state.view = btn.getAttribute("data-view"); render(); refresh(); });
+            btn.addEventListener("click", () => {
+              const nextView = btn.getAttribute("data-view");
+              if (nextView && ALLOWED_VIEWS.has(nextView)) { state.view = nextView; render(); refresh(); }
+            });
           });
           panel.querySelector("[data-toggle-su]")?.addEventListener("click", () => { state.signupAvailable = !state.signupAvailable; state.view = "ConsentView"; render(); refresh(); });
           panel.querySelector("[data-toggle-unnamed]")?.addEventListener("click", () => { state.unnamedClient = !state.unnamedClient; state.view = "ConsentView"; render(); refresh(); });
@@ -673,11 +681,11 @@
       });
 
       const h = P.parseHashParams();
-      if (h.brand && P.BRANDS[h.brand]) {
+      if (h.brand && Object.prototype.hasOwnProperty.call(P.BRANDS, h.brand)) {
         state.brand = P.setBrand(h.brand);
         state.signupLanes = defaultLaneMapForBrand(state.brand);
       }
-      if (h.view) state.view = h.view;
+      if (h.view && ALLOWED_VIEWS.has(h.view)) state.view = h.view;
       render();
       dock.refresh();
     })();

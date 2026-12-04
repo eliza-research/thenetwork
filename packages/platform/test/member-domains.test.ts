@@ -605,6 +605,56 @@ for (const s of stores) {
       expect(minorRows.find(r => r.domain === "dating")).toMatchObject({ enabled: false, source: "age_lowered" });
       expect(minorRows.find(r => r.domain === "friendship")).toMatchObject({ enabled: true });
     });
+
+    test("open person_minor_signals blocks adult-enrolled member from dating, business, workModes, exchangeEnabled, and adult tags", async () => {
+      const c = makeCtx(store);
+      const phone = newPhone();
+      const cookie = await login(c, "friends", phone);
+      const joined = await callApi(c, "friends", "POST", "/api/join", {
+        firstName: "Jordan",
+        age: 26,
+        consent: consentOf("friends"),
+      }, cookie);
+      expect(joined.status).toBe(200);
+      const person = await c.api.accounts.personFor(phone);
+      expect(person).toBeDefined();
+
+      if (store instanceof MemoryPeopleStore) {
+        store.setMinorSignalOpen(person!.id, true);
+      } else if (store instanceof PgPeopleStore) {
+        await store.sql`insert into platform.person_minor_signals (person_id, at) values (${person!.id}::uuid, now())`;
+      }
+
+      const domains = await c.api.accounts.memberDomains(person!.id, phone);
+      expect(domains.availableDomains).toEqual(["friendship"]);
+      expect(domains.enabledDomains).not.toContain("dating");
+      expect(domains.enabledDomains).not.toContain("business");
+
+      expect(await c.api.accounts.setWorkModes(person!.id, { jobsSeeking: true }, phone)).toEqual({
+        ok: false,
+        error: "under_age",
+      });
+
+      const upd = await c.api.accounts.updateDomains({
+        personId: person!.id,
+        e164: phone,
+        enable: ["dating", "business"],
+        originBrand: "friends",
+        source: "api",
+      });
+      expect(upd.applied.enabled).toEqual([]);
+      expect(upd.blocked).toEqual([
+        { domain: "dating", reason: "minor_restricted" },
+        { domain: "business", reason: "minor_restricted" },
+      ]);
+      expect(await store.getMembership(person!.id, "slop")).toBeUndefined();
+      expect(await store.getMembership(person!.id, "peon")).toBeUndefined();
+
+      const postWork = await callApi(c, "friends", "POST", "/api/me/domains", { workModes: { jobsSeeking: true } }, cookie);
+      expect(postWork.status).toBe(403);
+      const postExchange = await callApi(c, "friends", "POST", "/api/me/domains", { exchangeEnabled: true }, cookie);
+      expect(postExchange.status).toBe(403);
+    });
   });
 }
 

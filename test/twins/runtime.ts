@@ -5,12 +5,28 @@ import { pipeline } from "node:stream/promises";
 import { SimClock, type Clock } from "../../packages/core/src/clock.ts";
 import { serveHttp, type HttpServer } from "../../packages/core/src/runtime/http.ts";
 import { nodeReadable } from "../../packages/core/src/runtime/streams.ts";
+import {
+  asBoolean,
+  asNumber,
+  asRecord,
+  asString,
+  CORS_HEADERS,
+  FaultArmory,
+  parseCookies,
+  RequestLog,
+  resolveNamespace,
+  type ParsedRequest,
+} from "../../tools/vibestack/vibestack/emulate/server.ts";
+import {
+  redactHeaders,
+  redactPayload,
+  redactStringSecrets,
+} from "../../tools/vibestack/vibestack/emulate/verify.ts";
 import type { LoopbackTlsBundle } from "./tls.ts";
 
 export interface TrafficRecord {
   readonly id: number;
   readonly service: string;
-  readonly namespace?: string;
   readonly method: string;
   readonly url: string;
   readonly path: string;
@@ -27,34 +43,36 @@ export interface TrafficRecord {
 }
 
 export interface FaultRule {
+  /** Optional identifier for diagnostics/traffic logging. */
   id?: string;
+  /** Match HTTP method (case-insensitive). */
   method?: string;
+  /** Match pathname by exact/prefix string or RegExp. */
   path?: string | RegExp;
-  namespace?: string;
+  /** Skip this many matching requests before applying the fault. */
   after?: number;
+  /** Apply to this many matching requests (undefined = persistent until cleared). */
   times?: number;
+  /** Custom match predicate. */
   predicate?: (req: Request, body: Uint8Array) => boolean;
+  /** Delay in ms before executing or returning the response. */
   delayMs?: number;
+  /** Synthetic HTTP status code to return. */
   status?: number;
+  /** Synthetic body (string, Uint8Array, or JSON-serializable value). */
   body?: unknown;
+  /** Extra synthetic response headers. */
   headers?: Record<string, string>;
+  /** Sets `Retry-After` header in integer seconds. */
   retryAfterSec?: number;
+  /** Sets `Retry-After` header as an HTTP-date from epoch ms. */
   retryAfterDateMs?: number;
+  /** Return HTTP 200 (or `status`) with invalid JSON body. */
   malformedJson?: boolean | string;
+  /** Abruptly drop/reset the TCP connection. */
   tcpDrop?: boolean;
+  /** Hang until request abort or server shutdown. */
   timeout?: boolean;
-}
-
-export interface ControlFaultView {
-  readonly method?: string;
-  readonly path: string;
-  readonly namespace?: string;
-  readonly status?: number;
-  readonly retryAfter?: number;
-  readonly body?: unknown;
-  readonly remaining: number;
-  readonly delayMs?: number;
-  readonly stall?: boolean;
 }
 
 interface ActiveFault {
@@ -63,88 +81,33 @@ interface ActiveFault {
   applied: number;
 }
 
-function globToRegExp(pattern: string): RegExp {
-  let out = "^";
-  for (let i = 0; i < pattern.length; i += 1) {
-    const ch = pattern[i]!;
-    if (ch === "*") {
-      if (pattern[i + 1] === "*") {
-        out += ".*";
-        i += 1;
-      } else {
-        out += ".*";
-      }
-    } else if (ch === "?") {
-      out += ".";
-    } else if (/[\\^$+?.()|[\]{}]/.test(ch)) {
-      out += `\\${ch}`;
-    } else {
-      out += ch;
-    }
-  }
-  out += "$";
-  return new RegExp(out);
-}
-
-function matchesFaultPath(pattern: string | RegExp, pathname: string): boolean {
-  if (typeof pattern !== "string") return pattern.test(pathname);
-  if (pattern === "*" || pattern === "**") return true;
-  if (pattern.includes("*") || pattern.includes("?")) {
-    return globToRegExp(pattern).test(pathname);
-  }
-  return pathname === pattern;
-}
-
 export class FaultInjector {
   private readonly rules: ActiveFault[] = [];
 
   add(rule: FaultRule): void {
-    if (rule.times !== undefined && Math.floor(rule.times) <= 0) return;
     this.rules.push({ rule, seen: 0, applied: 0 });
   }
 
-  list(namespace?: string): readonly ControlFaultView[] {
-    const filtered = namespace
-      ? this.rules.filter((e) => !e.rule.namespace || e.rule.namespace === namespace)
-      : this.rules;
-    return filtered.map((e) => {
-      const { rule } = e;
-      const remaining = rule.times !== undefined ? Math.max(0, rule.times - e.applied) : Number.POSITIVE_INFINITY;
-      return {
-        ...(rule.method ? { method: rule.method.toUpperCase() } : {}),
-        path: typeof rule.path === "string" ? rule.path : rule.path ? rule.path.source : "*",
-        ...(rule.namespace ? { namespace: rule.namespace } : {}),
-        ...(rule.status !== undefined ? { status: rule.status } : {}),
-        ...(rule.retryAfterSec !== undefined ? { retryAfter: rule.retryAfterSec } : {}),
-        ...(rule.body !== undefined ? { body: rule.body } : {}),
-        remaining: Number.isFinite(remaining) ? remaining : 999_999,
-        ...(rule.delayMs !== undefined ? { delayMs: rule.delayMs } : {}),
-        ...(rule.timeout ? { stall: true } : {}),
-      };
-    });
+  clear(): void {
+    this.rules.length = 0;
   }
 
-  clear(namespace?: string, options?: { readonly includeUnscoped?: boolean }): void {
-    if (!namespace) {
-      this.rules.length = 0;
-      return;
-    }
-    const includeUnscoped = options?.includeUnscoped ?? false;
-    for (let i = this.rules.length - 1; i >= 0; i -= 1) {
-      const ruleNs = this.rules[i]!.rule.namespace;
-      if (ruleNs === namespace || (includeUnscoped && ruleNs === undefined)) {
-        this.rules.splice(i, 1);
-      }
-    }
+  list(): readonly FaultRule[] {
+    return this.rules.map((entry) => entry.rule);
   }
 
-  match(req: Request, body: Uint8Array, pathname: string, namespace?: string): FaultRule | undefined {
+  match(req: Request, body: Uint8Array, pathname: string): FaultRule | undefined {
     for (let i = 0; i < this.rules.length; i++) {
       const entry = this.rules[i]!;
       const { rule } = entry;
       if (rule.method && rule.method.toUpperCase() !== req.method.toUpperCase()) continue;
-      if (rule.namespace && rule.namespace !== namespace) continue;
-      if (rule.path !== undefined && !matchesFaultPath(rule.path, pathname)) continue;
+      if (rule.path !== undefined) {
+        if (typeof rule.path === "string") {
+          if (pathname !== rule.path && !pathname.startsWith(rule.path)) continue;
+        } else if (!rule.path.test(pathname)) {
+          continue;
+        }
+      }
       if (rule.predicate && !rule.predicate(req, body)) continue;
 
       entry.seen++;
@@ -163,19 +126,16 @@ export class FaultInjector {
 
 export class TrafficRecorder {
   private readonly records: TrafficRecord[] = [];
-  private readonly maxRecords: number;
   private nextId = 1;
 
-  constructor(maxRecords = 10_000) {
-    this.maxRecords = Math.max(1, Math.floor(maxRecords));
-  }
+  constructor(private readonly maxRecords?: number) {}
 
   record(entry: Omit<TrafficRecord, "id">): TrafficRecord {
     const full: TrafficRecord = { id: this.nextId++, ...entry };
-    if (this.records.length >= this.maxRecords) {
-      this.records.splice(0, this.records.length - this.maxRecords + 1);
-    }
     this.records.push(full);
+    if (this.maxRecords !== undefined && this.maxRecords > 0 && this.records.length > this.maxRecords) {
+      this.records.splice(0, this.records.length - this.maxRecords);
+    }
     return full;
   }
 
@@ -183,16 +143,13 @@ export class TrafficRecorder {
     return service ? this.records.filter((r) => r.service === service) : [...this.records];
   }
 
-  clear(service?: string, namespace?: string): void {
-    if (!service && !namespace) {
+  clear(service?: string): void {
+    if (!service) {
       this.records.length = 0;
       return;
     }
     for (let i = this.records.length - 1; i >= 0; i--) {
-      const rec = this.records[i]!;
-      const serviceMatch = !service || rec.service === service;
-      const nsMatch = !namespace || (rec.namespace ?? "default") === namespace;
-      if (serviceMatch && nsMatch) this.records.splice(i, 1);
+      if (this.records[i]!.service === service) this.records.splice(i, 1);
     }
   }
 }
@@ -204,7 +161,6 @@ export interface TwinHandlerContext {
   readonly bodyText: string;
   readonly clock: Clock;
   readonly service: string;
-  readonly namespace: string;
 }
 
 export type TwinHandler = (ctx: TwinHandlerContext) => Response | Promise<Response>;
@@ -214,10 +170,17 @@ export interface TwinServerOptions {
   readonly clock?: Clock;
   readonly traffic?: TrafficRecorder;
   readonly tls?: LoopbackTlsBundle;
+  /**
+   * "serveHttp" (default for plain HTTP) wraps packages/core/src/runtime/http.ts.
+   * "rawHttp" uses node:http directly (supports pre-header TCP RST on tcpDrop).
+   * When `tls` is provided, node:https is used automatically.
+   */
   readonly transport?: "serveHttp" | "rawHttp";
   readonly handler: TwinHandler;
-  readonly onReset?: (namespace: string, all: boolean) => void | Promise<void>;
-  readonly getState?: (namespace: string) => unknown | Promise<unknown>;
+  /** Optional hook invoked by `POST /__control/reset`. */
+  readonly onReset?: () => void | Promise<void>;
+  /** Optional state snapshot provider for `GET /__control/state`. */
+  readonly getState?: () => unknown;
 }
 
 export interface TwinServer {
@@ -228,6 +191,8 @@ export interface TwinServer {
   readonly protocol: "http" | "https";
   readonly faults: FaultInjector;
   readonly traffic: TrafficRecorder;
+  readonly controlFaults: FaultArmory;
+  readonly controlRequests: RequestLog;
   fault(rule: FaultRule): void;
   clearFaults(): void;
   records(): readonly TrafficRecord[];
@@ -237,91 +202,6 @@ export interface TwinServer {
 
 const MAX_RECORDED_BODY_CHARS = 32 * 1024;
 const PRE_HEADER_TCP_DROP = Symbol("twin-pre-header-tcp-drop");
-const FORBIDDEN_NAMESPACE_KEYS = new Set(["__proto__", "constructor", "prototype"]);
-const CONTROL_CORS_HEADERS: Readonly<Record<string, string>> = {
-  "access-control-allow-origin": "*",
-  "access-control-allow-methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS",
-  "access-control-allow-headers":
-    "Authorization, Content-Type, Idempotency-Key, X-Vibestack-Namespace, X-Api-Key, b3, traceparent, tracestate",
-  "access-control-expose-headers": "Retry-After, Content-Type, X-Vibestack-Namespace",
-};
-
-function sanitizeNamespace(raw: string | null | undefined): string | undefined {
-  if (!raw) return undefined;
-  const trimmed = raw.trim();
-  if (!trimmed || FORBIDDEN_NAMESPACE_KEYS.has(trimmed)) return undefined;
-  return trimmed;
-}
-
-function parseCookieValue(cookieHeader: string | null | undefined, name: string): string | undefined {
-  if (!cookieHeader) return undefined;
-  for (const part of cookieHeader.split(";")) {
-    const eq = part.indexOf("=");
-    if (eq <= 0) continue;
-    if (part.slice(0, eq).trim() !== name) continue;
-    const raw = part.slice(eq + 1).trim();
-    try {
-      return decodeURIComponent(raw);
-    } catch {
-      return raw;
-    }
-  }
-  return undefined;
-}
-
-function resolveTwinNamespace(headers: Headers): { namespace: string; explicit?: string } {
-  const fromHeader = sanitizeNamespace(headers.get("x-vibestack-namespace"));
-  if (fromHeader) return { namespace: fromHeader, explicit: fromHeader };
-  const fromCookie = sanitizeNamespace(parseCookieValue(headers.get("cookie"), "vibestack-ns"));
-  if (fromCookie) return { namespace: fromCookie, explicit: fromCookie };
-  return { namespace: "default" };
-}
-
-function queryStringToRecord(query: string): Record<string, string> {
-  const out: Record<string, string> = {};
-  if (!query) return out;
-  for (const [key, value] of new URLSearchParams(query.startsWith("?") ? query.slice(1) : query)) {
-    if (FORBIDDEN_NAMESPACE_KEYS.has(key)) continue;
-    out[key] = value;
-  }
-  return out;
-}
-
-function tryParseJsonBody(bodyText: string): unknown {
-  const trimmed = bodyText.trim();
-  if (!trimmed) return undefined;
-  if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
-    try {
-      return JSON.parse(trimmed) as unknown;
-    } catch {
-      return bodyText;
-    }
-  }
-  return bodyText;
-}
-
-function asPlainRecord(value: unknown): Record<string, unknown> {
-  if (typeof value === "object" && value !== null && !Array.isArray(value)) {
-    return value as Record<string, unknown>;
-  }
-  return {};
-}
-
-function asFiniteNumber(value: unknown): number | undefined {
-  if (typeof value === "number" && Number.isFinite(value)) return value;
-  if (typeof value === "string" && value.trim() !== "") {
-    const parsed = Number(value);
-    if (Number.isFinite(parsed)) return parsed;
-  }
-  return undefined;
-}
-
-function asBool(value: unknown): boolean | undefined {
-  if (typeof value === "boolean") return value;
-  if (value === "true" || value === "1") return true;
-  if (value === "false" || value === "0") return false;
-  return undefined;
-}
 
 function headersToRecord(headers: Headers): Record<string, string> {
   const out: Record<string, string> = {};
@@ -441,11 +321,179 @@ async function writeNodeResponse(response: Response, out: ServerResponse, head: 
   }
 }
 
+const FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
+function sanitizeNs(candidate: string | undefined): string | undefined {
+  if (!candidate) return undefined;
+  const trimmed = candidate.trim();
+  if (!trimmed || FORBIDDEN_KEYS.has(trimmed)) return undefined;
+  return trimmed;
+}
+
+function queryToMap(url: URL): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [k, v] of url.searchParams.entries()) {
+    if (FORBIDDEN_KEYS.has(k)) continue;
+    out[k] = v;
+  }
+  return out;
+}
+
+function parseControlJson(bodyText: string): Record<string, unknown> {
+  if (!bodyText.trim()) return {};
+  try {
+    const parsed: unknown = JSON.parse(bodyText);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : {};
+  } catch {
+    return {};
+  }
+}
+
+function parseBodyForLog(bodyText: string): unknown {
+  if (!bodyText.trim()) return undefined;
+  if (bodyText.trimStart().startsWith("{") || bodyText.trimStart().startsWith("[")) {
+    try {
+      return redactPayload(JSON.parse(bodyText) as unknown);
+    } catch {
+      return redactStringSecrets(bodyText);
+    }
+  }
+  return redactStringSecrets(bodyText);
+}
+
 export async function createTwinServer(options: TwinServerOptions): Promise<TwinServer> {
   const clock = options.clock ?? new SimClock();
   const traffic = options.traffic ?? new TrafficRecorder();
   const faults = new FaultInjector();
+  const controlFaults = new FaultArmory();
+  const controlRequests = new RequestLog(500);
   const shutdown = new AbortController();
+
+  const handleControlRoute = async (
+    req: Request,
+    url: URL,
+    bodyText: string,
+    reqHeaders: Record<string, string>,
+  ): Promise<Response | null> => {
+    const pathname = url.pathname.replace(/\/+$/, "") || "/";
+    if (!pathname.startsWith("/__control/")) return null;
+    const cookies = parseCookies(reqHeaders.cookie);
+    const { namespace, explicit: explicitNamespace } = resolveNamespace(reqHeaders, cookies, "default");
+    const query = queryToMap(url);
+    const body = req.method === "GET" || req.method === "HEAD" ? {} : parseControlJson(bodyText);
+    const params: Record<string, unknown> = { ...query, ...body };
+
+    if (pathname === "/__control/reset" && req.method === "POST") {
+      const targetNs = sanitizeNs(asString(params.namespace)) ?? explicitNamespace;
+      if (asBoolean(params.all) === true) {
+        faults.clear();
+        controlFaults.clear();
+        controlRequests.clear();
+        traffic.clear(options.service);
+        await options.onReset?.();
+        return jsonResponse({ ok: true, reset: true, namespace: "*" }, 200, CORS_HEADERS);
+      }
+      const scopeNs = targetNs ?? namespace;
+      controlFaults.clear(scopeNs, { includeUnscoped: true });
+      controlRequests.clear(scopeNs);
+      if (scopeNs === "default") {
+        faults.clear();
+        traffic.clear(options.service);
+        await options.onReset?.();
+      }
+      return jsonResponse({ ok: true, reset: true, namespace: scopeNs }, 200, CORS_HEADERS);
+    }
+
+    if (pathname === "/__control/requests" && req.method === "GET") {
+      const queryNs = query.namespace;
+      const namespaceFilter =
+        queryNs === "*"
+          ? undefined
+          : (sanitizeNs(queryNs) ?? explicitNamespace);
+      let list = controlRequests.list({
+        path: query.path,
+        method: query.method,
+        namespace: namespaceFilter,
+      });
+      const rawLimit = query.limit !== undefined ? Number(query.limit) : undefined;
+      if (rawLimit !== undefined && Number.isFinite(rawLimit) && rawLimit > 0) {
+        list = list.slice(-Math.floor(rawLimit));
+      }
+      return jsonResponse({ ok: true, requests: list }, 200, CORS_HEADERS);
+    }
+
+    if (pathname === "/__control/state" && req.method === "GET") {
+      const targetNs = sanitizeNs(query.namespace) ?? namespace;
+      const state = options.getState
+        ? options.getState()
+        : {
+            service: options.service,
+            trafficCount: traffic.list(options.service).length,
+            armedFaults: controlFaults.list().length,
+          };
+      if (asBoolean(query.all) === true) {
+        const seen = new Set<string>(["default", targetNs]);
+        for (const r of controlRequests.list()) {
+          if (r.namespace && !FORBIDDEN_KEYS.has(r.namespace)) seen.add(r.namespace);
+        }
+        for (const f of controlFaults.list()) {
+          if (f.namespace && !FORBIDDEN_KEYS.has(f.namespace)) seen.add(f.namespace);
+        }
+        const namespaces: Record<string, unknown> = Object.create(null) as Record<string, unknown>;
+        for (const ns of seen) {
+          namespaces[ns] = state;
+        }
+        return jsonResponse({ ok: true, namespaces }, 200, CORS_HEADERS);
+      }
+      return jsonResponse({ ok: true, namespace: targetNs, state }, 200, CORS_HEADERS);
+    }
+
+    if (pathname === "/__control/fault" && req.method === "GET") {
+      const queryNs = query.namespace;
+      const targetNs = queryNs === "*" ? undefined : (sanitizeNs(queryNs) ?? explicitNamespace);
+      return jsonResponse({ ok: true, armed: controlFaults.list(targetNs) }, 200, CORS_HEADERS);
+    }
+
+    if (pathname === "/__control/fault" && req.method === "POST") {
+      if (asBoolean(params.clear) === true) {
+        controlFaults.clear(sanitizeNs(asString(params.namespace)) ?? explicitNamespace);
+      } else {
+        const rulesRaw = Array.isArray(params.rules) ? params.rules : [params];
+        for (const item of rulesRaw) {
+          const rec = asRecord(item);
+          if (!rec) continue;
+          const faultPath = asString(rec.path) ?? "*";
+          const delayMs = asNumber(rec.delayMs ?? rec.delay_ms);
+          const stall = asBoolean(rec.stall);
+          const rawStatus = asNumber(rec.status);
+          const status = rawStatus ?? (delayMs === undefined && !stall ? 503 : undefined);
+          controlFaults.arm({
+            method: asString(rec.method),
+            path: faultPath,
+            namespace: sanitizeNs(asString(rec.namespace)) ?? explicitNamespace,
+            status,
+            retryAfter: asNumber(rec.retryAfter ?? rec.retry_after),
+            body: rec.body,
+            remaining: asNumber(rec.remaining ?? rec.count) ?? 1,
+            delayMs,
+            stall,
+          });
+        }
+      }
+      return jsonResponse({ ok: true, armed: controlFaults.list() }, 200, CORS_HEADERS);
+    }
+
+    if (pathname === "/__control/fault" && req.method === "DELETE") {
+      const queryNs = query.namespace ?? asString(params.namespace);
+      const targetNs = queryNs === "*" ? undefined : (sanitizeNs(queryNs) ?? explicitNamespace);
+      controlFaults.clear(targetNs);
+      return jsonResponse({ ok: true, cleared: true, armed: controlFaults.list() }, 200, CORS_HEADERS);
+    }
+
+    return jsonResponse({ ok: false, error: "unknown_control_route" }, 404, CORS_HEADERS);
+  };
 
   const processRequest = async (
     req: Request,
@@ -462,154 +510,99 @@ export async function createTwinServer(options: TwinServerOptions): Promise<Twin
           : new Uint8Array(await req.arrayBuffer());
     const bodyText = safeUtf8Preview(bodyBytes);
     const reqHeaders = headersToRecord(req.headers);
-    const { namespace, explicit: explicitNs } = resolveTwinNamespace(req.headers);
 
-    if (url.pathname.startsWith("/__control/")) {
-      if (req.method === "OPTIONS") {
-        return new Response(null, { status: 204, headers: CONTROL_CORS_HEADERS });
-      }
-      const parsedBody = asPlainRecord(tryParseJsonBody(bodyText));
-      if (url.pathname === "/__control/reset" && req.method === "POST") {
-        const all = asBool(parsedBody.all) === true || asBool(url.searchParams.get("all")) === true;
-        const targetNs =
-          sanitizeNamespace(typeof parsedBody.namespace === "string" ? parsedBody.namespace : undefined) ??
-          sanitizeNamespace(url.searchParams.get("namespace")) ??
-          explicitNs;
-        const scopeNs = targetNs ?? "default";
-        if (all) {
-          faults.clear();
-          traffic.clear(options.service);
-        } else {
-          faults.clear(scopeNs, { includeUnscoped: true });
-          traffic.clear(options.service, scopeNs);
-        }
-        await options.onReset?.(scopeNs, all);
-        return jsonResponse(
-          { ok: true, reset: true, namespace: all ? "*" : scopeNs },
-          200,
-          CONTROL_CORS_HEADERS,
-        );
-      }
-      if (url.pathname === "/__control/requests" && req.method === "GET") {
-        const queryNs = url.searchParams.get("namespace");
-        const namespaceFilter =
-          queryNs === "*" ? undefined : (sanitizeNamespace(queryNs) ?? explicitNs);
-        const pathFilter = url.searchParams.get("path") ?? undefined;
-        const methodFilter = url.searchParams.get("method")?.toUpperCase();
-        const requests = traffic
-          .list(options.service)
-          .filter((rec) => {
-            if (namespaceFilter && (rec.namespace ?? "default") !== namespaceFilter) return false;
-            if (methodFilter && rec.method.toUpperCase() !== methodFilter) return false;
-            if (pathFilter && rec.path !== pathFilter && !rec.path.startsWith(pathFilter)) return false;
-            return true;
-          })
-          .map((rec) => ({
-            seq: rec.id,
-            at: rec.timestampMs,
-            namespace: rec.namespace ?? "default",
-            method: rec.method,
-            path: rec.path,
-            query: queryStringToRecord(rec.query),
-            headers: rec.requestHeaders,
-            body: tryParseJsonBody(rec.requestBodyText),
-            service: rec.service,
-            status: rec.status,
-            latencyMs: rec.latencyMs,
-            ...(rec.faultApplied ? { faultApplied: rec.faultApplied } : {}),
-          }));
-        return jsonResponse({ ok: true, requests }, 200, CONTROL_CORS_HEADERS);
-      }
-      if (url.pathname === "/__control/state" && req.method === "GET") {
-        if (asBool(url.searchParams.get("all")) === true) {
-          const known = new Set<string>(["default"]);
-          for (const rec of traffic.list(options.service)) {
-            known.add(rec.namespace ?? "default");
-          }
-          for (const rule of faults.list()) {
-            if (rule.namespace) known.add(rule.namespace);
-          }
-          const namespaces: Record<string, unknown> = Object.create(null) as Record<string, unknown>;
-          for (const ns of [...known].sort()) {
-            if (FORBIDDEN_NAMESPACE_KEYS.has(ns)) continue;
-            namespaces[ns] = options.getState
-              ? await options.getState(ns)
-              : {
-                  service: options.service,
-                  recordedRequests: traffic.list(options.service).filter((r) => (r.namespace ?? "default") === ns).length,
-                  armedFaults: faults.list(ns).length,
-                };
-          }
-          return jsonResponse({ ok: true, namespaces }, 200, CONTROL_CORS_HEADERS);
-        }
-        const targetNs = sanitizeNamespace(url.searchParams.get("namespace")) ?? namespace;
-        const state = options.getState
-          ? await options.getState(targetNs)
-          : {
-              service: options.service,
-              recordedRequests: traffic.list(options.service).length,
-              armedFaults: faults.list().length,
-            };
-        return jsonResponse({ ok: true, namespace: targetNs, state }, 200, CONTROL_CORS_HEADERS);
-      }
-      if (url.pathname === "/__control/fault" && req.method === "GET") {
-        const queryNs = url.searchParams.get("namespace");
-        const targetNs = queryNs === "*" ? undefined : (sanitizeNamespace(queryNs) ?? explicitNs);
-        return jsonResponse({ ok: true, armed: faults.list(targetNs) }, 200, CONTROL_CORS_HEADERS);
-      }
-      if (url.pathname === "/__control/fault" && req.method === "POST") {
-        if (asBool(parsedBody.clear) === true) {
-          const targetNs =
-            sanitizeNamespace(typeof parsedBody.namespace === "string" ? parsedBody.namespace : undefined) ??
-            explicitNs;
-          faults.clear(targetNs);
-        } else {
-          const rulesRaw = Array.isArray(parsedBody.rules) ? parsedBody.rules : [parsedBody];
-          for (const item of rulesRaw) {
-            const rec = asPlainRecord(item);
-            const delayMs = asFiniteNumber(rec.delayMs ?? rec.delay_ms);
-            const stall = asBool(rec.stall) === true;
-            const rawStatus = asFiniteNumber(rec.status);
-            const status = rawStatus ?? (delayMs === undefined && !stall ? 503 : undefined);
-            const retryAfterSec = asFiniteNumber(rec.retryAfter ?? rec.retry_after ?? rec.retryAfterSec);
-            const rawTimes = asFiniteNumber(rec.remaining ?? rec.count ?? rec.times) ?? 1;
-            const times = Math.floor(rawTimes);
-            if (times <= 0) continue;
-            const ruleNs = sanitizeNamespace(typeof rec.namespace === "string" ? rec.namespace : undefined) ?? explicitNs;
-            faults.add({
-              method: typeof rec.method === "string" ? rec.method : undefined,
-              path: typeof rec.path === "string" ? rec.path : "*",
-              namespace: ruleNs,
-              status,
-              retryAfterSec,
-              body: rec.body,
-              times,
-              delayMs,
-              timeout: stall || undefined,
-            });
-          }
-        }
-        return jsonResponse({ ok: true, armed: faults.list() }, 200, CONTROL_CORS_HEADERS);
-      }
-      if (url.pathname === "/__control/fault" && req.method === "DELETE") {
-        const queryNs =
-          url.searchParams.get("namespace") ??
-          (typeof parsedBody.namespace === "string" ? parsedBody.namespace : undefined);
-        const targetNs = queryNs === "*" ? undefined : (sanitizeNamespace(queryNs) ?? explicitNs);
-        faults.clear(targetNs);
-        return jsonResponse({ ok: true, cleared: true, armed: faults.list() }, 200, CONTROL_CORS_HEADERS);
-      }
-      return jsonResponse({ ok: false, error: "unknown_control_route" }, 404, CONTROL_CORS_HEADERS);
+    if (req.method.toUpperCase() === "OPTIONS" && url.pathname.startsWith("/__control/")) {
+      return new Response(null, { status: 204, headers: CORS_HEADERS });
     }
 
-    const matchedFault = faults.match(req, bodyBytes, url.pathname, namespace);
+    const controlRes = await handleControlRoute(req, url, bodyText, reqHeaders);
+    if (controlRes) return controlRes;
+
+    const cookies = parseCookies(reqHeaders.cookie);
+    const { namespace, explicit: explicitNamespace } = resolveNamespace(reqHeaders, cookies, "default");
+    const parsedForLog: ParsedRequest = {
+      method: req.method.toUpperCase(),
+      url,
+      pathname: url.pathname,
+      namespace,
+      explicitNamespace,
+      cookies: {},
+      query: queryToMap(url),
+      headers: redactHeaders(reqHeaders),
+      rawBody: bodyText ? redactStringSecrets(bodyText) : "",
+      body: parseBodyForLog(bodyText),
+      params: {},
+    };
+    const recorded = controlRequests.record(parsedForLog) as ReturnType<RequestLog["record"]> & {
+      status?: number;
+      faultApplied?: string;
+    };
+
+    const armedControlFault = controlFaults.consume(req.method, url.pathname, namespace);
+    if (armedControlFault) {
+      const appliedLabel = `control_fault:${armedControlFault.path}`;
+      if (armedControlFault.delayMs !== undefined && armedControlFault.delayMs > 0) {
+        await sleep(armedControlFault.delayMs, shutdown.signal);
+      }
+      if (armedControlFault.stall) {
+        await new Promise<void>((resolve) => {
+          if (shutdown.signal.aborted || req.signal.aborted) {
+            resolve();
+            return;
+          }
+          const done = () => {
+            shutdown.signal.removeEventListener("abort", done);
+            req.signal.removeEventListener("abort", done);
+            resolve();
+          };
+          shutdown.signal.addEventListener("abort", done, { once: true });
+          req.signal.addEventListener("abort", done, { once: true });
+        });
+        recorded.status = 499;
+        recorded.faultApplied = "timeout";
+        if (preHeaderSocket) {
+          preHeaderSocket.destroy();
+          return PRE_HEADER_TCP_DROP;
+        }
+        return makeTcpDropStreamResponse();
+      }
+      if (armedControlFault.status !== undefined) {
+        recorded.status = armedControlFault.status;
+        recorded.faultApplied = appliedLabel;
+        const extraHeaders: Record<string, string> = { ...CORS_HEADERS };
+        if (armedControlFault.retryAfter !== undefined) {
+          extraHeaders["retry-after"] = String(armedControlFault.retryAfter);
+        }
+        const faultBody = armedControlFault.body ?? { ok: false, error: `http_${armedControlFault.status}` };
+        const faultRes = jsonResponse(faultBody, armedControlFault.status, extraHeaders);
+        traffic.record({
+          service: options.service,
+          method: req.method,
+          url: req.url,
+          path: url.pathname,
+          query: url.search,
+          requestHeaders: reqHeaders,
+          requestBodyText: bodyText,
+          requestBodyBytes: bodyBytes.byteLength,
+          status: faultRes.status,
+          responseHeaders: headersToRecord(faultRes.headers),
+          responseBodyText: JSON.stringify(faultBody),
+          latencyMs: performance.now() - t0,
+          timestampMs: clock.now(),
+          faultApplied: appliedLabel,
+        });
+        return faultRes;
+      }
+    }
+
+    const matchedFault = faults.match(req, bodyBytes, url.pathname);
     let response: Response;
     let applied: string | undefined;
 
     if (matchedFault) {
       applied = faultLabel(matchedFault);
       if (matchedFault.delayMs && matchedFault.delayMs > 0) {
-        await sleep(matchedFault.delayMs, AbortSignal.any([shutdown.signal, req.signal]));
+        await sleep(matchedFault.delayMs, shutdown.signal);
       }
       if (matchedFault.timeout) {
         await new Promise<void>((resolve) => {
@@ -627,7 +620,6 @@ export async function createTwinServer(options: TwinServerOptions): Promise<Twin
         });
         traffic.record({
           service: options.service,
-          namespace,
           method: req.method,
           url: req.url,
           path: url.pathname,
@@ -651,7 +643,6 @@ export async function createTwinServer(options: TwinServerOptions): Promise<Twin
       if (matchedFault.tcpDrop) {
         traffic.record({
           service: options.service,
-          namespace,
           method: req.method,
           url: req.url,
           path: url.pathname,
@@ -675,10 +666,11 @@ export async function createTwinServer(options: TwinServerOptions): Promise<Twin
       if (matchedFault.status !== undefined || matchedFault.malformedJson) {
         response = buildFaultResponse(matchedFault);
       } else {
-        response = await options.handler({ req, url, bodyBytes, bodyText, clock, service: options.service, namespace });
+        // Delay-only fault: continue to the real twin handler.
+        response = await options.handler({ req, url, bodyBytes, bodyText, clock, service: options.service });
       }
     } else {
-      response = await options.handler({ req, url, bodyBytes, bodyText, clock, service: options.service, namespace });
+      response = await options.handler({ req, url, bodyBytes, bodyText, clock, service: options.service });
     }
 
     let responseBodyText = "";
@@ -692,7 +684,6 @@ export async function createTwinServer(options: TwinServerOptions): Promise<Twin
 
     traffic.record({
       service: options.service,
-      namespace,
       method: req.method,
       url: req.url,
       path: url.pathname,
@@ -715,41 +706,35 @@ export async function createTwinServer(options: TwinServerOptions): Promise<Twin
     const protocol: "http" | "https" = options.tls ? "https" : "http";
     const handleNode = (incoming: IncomingMessage, out: ServerResponse) => {
       void (async () => {
-        const abortController = new AbortController();
+        const bodyBytes = await readNodeRequestBody(incoming);
+        const path = incoming.url?.startsWith("/") ? incoming.url : "/";
+        const addr = rawServer.address() as AddressInfo;
+        const host = incoming.headers.host ?? `127.0.0.1:${addr.port}`;
+        const headers = new Headers();
+        for (const [k, v] of Object.entries(incoming.headers)) {
+          if (Array.isArray(v)) for (const item of v) headers.append(k, item);
+          else if (v !== undefined) headers.set(k, v);
+        }
+        const method = (incoming.method ?? "GET").toUpperCase();
+        const reqAbort = new AbortController();
         const onClose = () => {
-          if (!out.writableEnded) abortController.abort();
+          if (!out.writableEnded) reqAbort.abort();
         };
-        const onIncomingClose = () => {
-          if (!incoming.complete && !out.writableEnded) abortController.abort();
-        };
-        incoming.once("close", onIncomingClose);
-        incoming.once("aborted", onClose);
-        out.once("close", onClose);
+        incoming.on("close", onClose);
+        out.on("close", onClose);
         try {
-          const bodyBytes = await readNodeRequestBody(incoming);
-          if (abortController.signal.aborted) return;
-          const path = incoming.url?.startsWith("/") ? incoming.url : "/";
-          const addr = rawServer.address() as AddressInfo;
-          const host = incoming.headers.host ?? `127.0.0.1:${addr.port}`;
-          const headers = new Headers();
-          for (const [k, v] of Object.entries(incoming.headers)) {
-            if (Array.isArray(v)) for (const item of v) headers.append(k, item);
-            else if (v !== undefined) headers.set(k, v);
-          }
-          const method = (incoming.method ?? "GET").toUpperCase();
           const req = new Request(`${protocol}://${host}${path}`, {
             method,
             headers,
-            signal: abortController.signal,
+            signal: reqAbort.signal,
             ...(bodyBytes.byteLength > 0 && method !== "GET" && method !== "HEAD" ? { body: new Uint8Array(bodyBytes) } : {}),
           });
           const res = await processRequest(req, bodyBytes, incoming.socket);
           if (res === PRE_HEADER_TCP_DROP) return;
           await writeNodeResponse(res, out, method === "HEAD");
         } finally {
-          incoming.off("close", onIncomingClose);
-          incoming.off("aborted", onClose);
-          out.off("close", onClose);
+          incoming.removeListener("close", onClose);
+          out.removeListener("close", onClose);
         }
       })().catch(() => {
         if (out.headersSent) out.destroy();
@@ -784,10 +769,18 @@ export async function createTwinServer(options: TwinServerOptions): Promise<Twin
       protocol,
       faults,
       traffic,
+      controlFaults,
+      controlRequests,
       fault: (rule) => faults.add(rule),
-      clearFaults: () => faults.clear(),
+      clearFaults: () => {
+        faults.clear();
+        controlFaults.clear();
+      },
       records: () => traffic.list(options.service),
-      clearTraffic: () => traffic.clear(options.service),
+      clearTraffic: () => {
+        traffic.clear(options.service);
+        controlRequests.clear();
+      },
       async stop() {
         if (stopped) return;
         stopped = true;
@@ -820,10 +813,18 @@ export async function createTwinServer(options: TwinServerOptions): Promise<Twin
     protocol: "http",
     faults,
     traffic,
+    controlFaults,
+    controlRequests,
     fault: (rule) => faults.add(rule),
-    clearFaults: () => faults.clear(),
+    clearFaults: () => {
+      faults.clear();
+      controlFaults.clear();
+    },
     records: () => traffic.list(options.service),
-    clearTraffic: () => traffic.clear(options.service),
+    clearTraffic: () => {
+      traffic.clear(options.service);
+      controlRequests.clear();
+    },
     async stop() {
       if (stopped) return;
       stopped = true;

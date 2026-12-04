@@ -284,7 +284,11 @@ const HELD_QUEUES: { value: HeldQueue; label: string }[] = [{ value: "leak", lab
 function HeldTexts() {
   const s = useStore();
   const [queue, setQueue] = useState<HeldQueue>("leak");
-  const r = useFetch<{ ok: boolean; items?: HeldText[]; code?: string; error?: string }>(() => store.held(queue), `${s.mode}|${s.app}|${queue}`, 30_000);
+  const r = useFetch<{ ok: boolean; items?: HeldText[]; code?: string; error?: string }>(
+    () => (s.mode === "real" ? store.held(queue) : Promise.resolve({ status: 404 })),
+    `${s.mode}|${s.app}|${queue}`,
+    s.mode === "real" ? 30_000 : 0,
+  );
   const items = r.data?.items;
   return (
     <InspectorSection

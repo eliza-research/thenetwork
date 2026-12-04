@@ -124,7 +124,7 @@ if (import.meta.main) {
       const hb = process.env.BACKUP_HEARTBEAT_URL?.trim();
       if (hb) {
         if (!hb.startsWith("https://")) line("warn", "BACKUP_HEARTBEAT_URL must be https: not called");
-        else await fetch(hb, { signal: AbortSignal.timeout(5_000) }).then(r => line(r.ok ? "info" : "warn", "heartbeat", { status: r.status }), e => line("warn", "heartbeat failed", { error: (e as Error).name }));
+        else await fetch(hb, { redirect: "error", signal: AbortSignal.timeout(5_000) }).then(r => line(r.ok ? "info" : "warn", "heartbeat", { status: r.status }), e => line("warn", "heartbeat failed", { error: (e as Error).name }));
       }
     } else line("info", "backup kept locally", { dir });
   } catch (e) {

@@ -11,6 +11,7 @@ import type { ExternalRecFeedbackAction } from "../../core/src/externalRecs.ts";
 import { getTagNode, isProtectedCulturalFacet, TAG_FACET_TO_SPEC, type StructuredTagRecord } from "../../core/src/tags/ontology.ts";
 import type { MemberWorkModes } from "../../core/src/types.ts";
 import type { Grant } from "./store.ts";
+import { cookieValue } from "./util.ts";
 
 export type PublicStatus = "not_joined" | "invited" | "onboarding" | "active" | "stopped" | "on_hold";
 
@@ -233,14 +234,6 @@ export interface PlatformParts {
   assistantLinked?: PlatformHooks["assistantLinked"];
   /** True when the app's Network holds this member (a staff or trust hold until a review). The membership row does not show it. */
   memberHeld?: (app: AppInfo["id"], memberId: string) => Promise<boolean>;
-}
-
-function cookieValue(header: string | null, name: string): string | undefined {
-  for (const part of (header ?? "").split(";")) {
-    const i = part.indexOf("=");
-    if (i > 0 && part.slice(0, i).trim() === name) return decodeURIComponent(part.slice(i + 1).trim());
-  }
-  return undefined;
 }
 
 export function platformHooks(p: PlatformParts): PlatformHooks {

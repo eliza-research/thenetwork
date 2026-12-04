@@ -1341,6 +1341,7 @@
             state.lanesSaved = "";
             state.lanesErr = "";
             state.lanesNotice = "";
+            render();
           });
         });
         root.querySelector("[data-lanes-disclosure]")?.addEventListener("toggle", (e) => {
@@ -1372,9 +1373,11 @@
         });
         root.querySelector("[data-exchange-toggle]")?.addEventListener("change", (e) => {
           state.lanesExchangeEnabled = e.target.checked;
+          state.lanesDisclosureOpen = true;
           state.lanesSaved = "";
           state.lanesErr = "";
           state.lanesNotice = "";
+          render();
         });
         root.querySelector("[data-join-consent]")?.addEventListener("change", (e) => { state.joinConsent = e.target.checked; });
         root.querySelector("[data-join-submit]")?.addEventListener("click", () => {
@@ -1434,8 +1437,12 @@
           state.phoneErrorKind = "PhoneNoError";
         });
         root.querySelector("[data-phone-send-new]")?.addEventListener("click", () => {
-          const d = state.phoneNewNumber.replace(/\D/g, "");
-          const cur = state.phoneCurrentNumber.replace(/\D/g, "");
+          const normalizeUs10 = (raw) => {
+            const digits = String(raw || "").replace(/\D/g, "");
+            return digits.length === 11 && digits.startsWith("1") ? digits.slice(1) : digits;
+          };
+          const d = normalizeUs10(state.phoneNewNumber);
+          const cur = normalizeUs10(state.phoneCurrentNumber);
           if (d.length !== 10) { state.phoneErrorKind = "PhoneInvalidNumber"; render(); return; }
           if (d === cur) { state.phoneErrorKind = "PhoneSameNumber"; render(); return; }
           state.phoneErrorKind = "PhoneNoError";
@@ -1762,7 +1769,7 @@
             btn.addEventListener("click", () => {
               const kind = btn.getAttribute("data-phone-err-preset");
               state.phoneErrorKind = kind;
-              state.phoneScreen = (kind === "PhoneStartAgain" || kind === "PhoneNumberInUse") ? "PhoneCode" : "PhoneNewNumber";
+              state.phoneScreen = "PhoneNewNumber";
               render(); refresh();
             });
           });
