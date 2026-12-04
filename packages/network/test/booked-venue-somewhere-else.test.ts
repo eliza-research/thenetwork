@@ -1,5 +1,7 @@
 import { expect, test } from "vitest";
-import { MINUTE } from "@thenetwork/core";
+import { DAY, HOUR, MINUTE } from "@thenetwork/core";
+import type { plans } from "@thenetwork/engine";
+import { holdEveryItem } from "../../engine/src/reviewJudge.ts";
 import { Mini } from "./mini.ts";
 
 async function bookPair() {
@@ -43,6 +45,28 @@ test("a somewhere-else venue request in the booked reply swaps the booked venue"
 });
 
 test.each([
+  "let's meet somewhere else, just kidding",
+  "let's meet somewhere else if it rains",
+  "let's meet somewhere else tomorrow",
+  "let's meet somewhere else another day",
+  "let's meet somewhere else at 8",
+  "let's meet somewhere else and later?",
+  "let's not meet somewhere else",
+  "I don't want to go somewhere else",
+  "should we go somewhere else?",
+  "do you want to go somewhere else?",
+])("a somewhere-else text %s does not swap the booked venue", async text => {
+  const { sim, oppId, meetingAt } = await bookPair();
+  const originalVenueId = sim.net.opps.get(oppId)!.venueId;
+
+  sim.clock.set(meetingAt - 30 * MINUTE);
+  await sim.say("v1", text);
+
+  expect(sim.net.opps.get(oppId)!.venueId).toBe(originalVenueId);
+  expect(sim.log("venue_pivoted")).toEqual([]);
+});
+
+test.each([
   "that place works for me",
   "somewhere else would be fine too, that place works",
 ])("a contented venue reply %s does not swap the booked venue", async text => {
@@ -54,4 +78,55 @@ test.each([
 
   expect(sim.net.opps.get(oppId)!.venueId).toBe(originalVenueId);
   expect(sim.log("venue_pivoted")).toEqual([]);
+});
+
+test("a somewhere-else request with no reason does not move a group plan venue", async () => {
+  const ids = ["g1", "g2", "g3", "g4"];
+  const member = (id: string) => ({
+    id,
+    name: `${id.toUpperCase()}lison Park`,
+    age: 30,
+    area: "Greenpoint",
+    interests: ["climbing", "hiking"],
+    skills: ["belaying"],
+    wants: [{ objective: "find a regular climbing partner", category: "hobby" as const }],
+  });
+  const w = new Mini(ids.map(member), { inlineJudge: holdEveryItem.inline, plans: false });
+  await w.onboard(...ids);
+  const now = w.clock.now();
+  const plan: plans.Plan = {
+    id: "plan_somewhere_else",
+    city: "nyc",
+    activityId: "bouldering",
+    place: { name: "Brooklyn Boulders", area: "Gowanus" },
+    window: { start: now + 6 * DAY, end: now + 6 * DAY + 2 * HOUR },
+    invited: ids,
+    alternates: [],
+    partner: false,
+    size: { min: 3, target: 4, max: 4 },
+    quorum: 3,
+    probeDeadline: now + 4 * DAY,
+    score: 0.7,
+    u: {},
+    familiar: {},
+    createdAt: now,
+    category: "hobby",
+  };
+  const submitted = (w.net as unknown as { submitPlan(plan: plans.Plan, at: number): { id: string } | undefined }).submitPlan(plan, now)!.id;
+  await w.net.tick(now);
+  const item = w.net.reviewQueue().find(i => i.oppId === submitted)!;
+  expect(w.net.review(item.oppId, "approve", { reviewer: "sim_staff" })).toBe(true);
+  expect(await w.runUntil(() => ids.every(id => w.probed(id)), 2 * DAY)).toBe(true);
+
+  await w.say("g1", "yes");
+  await w.say("g2", "yes");
+  await w.say("g3", "yes");
+  const opp = w.net.opps.get(item.oppId)!;
+  expect(opp.stage).toBe("scheduled");
+  const venueId = opp.venueId;
+
+  await w.say("g1", "let's meet somewhere else");
+
+  expect(opp.venueId).toBe(venueId);
+  expect(w.log("venue_swapped")).toEqual([]);
 });

@@ -680,7 +680,6 @@ export function classifyVenueRejection(body: string): VenueRejectionReason {
   if (/\b(?:price|pricey|expensive|cheaper|budget|cost|spend|fancy)\b/.test(t)) return "price";
   if (/\b(?:time|earlier|later|busy|can'?t make|reschedule|another day|wrong day)\b/.test(t)) return "bad_time";
   if (/\b(?:loud|noisy|quiet|vibe|crowded|packed|chill|cozy|coffee|tea|casual|bar-y|stuffy)\b/.test(t)) return "wrong_vibe";
-  if (/^\s*(?:(?:can|could)\s+we\s+|let['’]?s\s+|let\s+us\s+)?(?:go|meet)\s+somewhere\s+else(?:\s+(?:please|thanks|instead))*\s*(?:[.!?]|$)/.test(t)) return "wrong_vibe";
   return "bare_no";
 }
 
