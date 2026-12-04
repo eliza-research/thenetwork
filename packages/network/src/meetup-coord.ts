@@ -238,15 +238,17 @@ const JUST_RIGHT_OTHER_SUBJECT_RX =
   /\b(?!(?:i|we)\b)[a-z']+(?:\s+(?:is|are|was|were)|'(?:s|re))\b/i;
 // Words that may sit before a bare cue without naming another subject:
 // first-person forms, discourse fillers and adverbs that name nobody
-// ("ok", "still", "now"). Anything else — a pronoun contraction with or
-// without its apostrophe ("shes", "theyre"), a possessive + noun ("my
-// car", "my friend"), or a bare name ("ben") — means the arrival is
-// about someone or something else.
+// ("ok", "still", "now"), and the conjunction "and" ("we're here and
+// just outside" is still the sender). Anything else — a pronoun
+// contraction with or without its apostrophe ("shes", "theyre"), a
+// possessive + noun ("my car", "my friend"), or a bare name ("ben") —
+// means the arrival is about someone or something else.
 const JUST_RIGHT_BARE_FILLERS = new Set([
   "i", "we", "ok", "okay", "hey", "hi", "hello", "yes", "yeah", "yep", "yup",
   "lol", "haha", "lmao", "right", "so", "well", "um", "hmm", "just", "now",
   "still", "already", "actually", "really", "here", "outside", "home", "back",
   "inside", "also", "too", "again", "finally", "please", "thanks", "sorry",
+  "and",
 ]);
 const JUST_RIGHT_FIRST_PERSON = new Set(["i", "im", "i'm", "we", "we're"]);
 const JUST_RIGHT_POSSESSIVE = new Set(["my", "his", "her", "their", "the", "your", "our", "a", "an"]);
@@ -280,6 +282,14 @@ function hasOtherSubjectBefore(before: string): boolean {
   // A single bare word before the cue is a name ("ben") unless it is a
   // filler ("ok", "hey", "still").
   if (words.length === 1 && !JUST_RIGHT_BARE_FILLERS.has(words[0]!.toLowerCase().replace(/[^a-z']/g, ""))) return true;
+  // A filler next to a name still names someone else ("ok ben", "ben
+  // still"): any word after the last comma that is not a sender form or
+  // a filler is another subject. The comma preamble stays exempt
+  // ("my bad, just here", "ok, just here").
+  const tail = (before.split(",").pop() ?? "").trim().replace(/[,;:]+$/, "");
+  for (const w of tail.split(/\s+/).filter(Boolean)) {
+    if (!known(w)) return true;
+  }
   return false;
 }
 function hasCurrentJustRightArrival(t: string): boolean {

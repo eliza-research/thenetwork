@@ -376,6 +376,32 @@ describe("Pass 2 safety, routing, and performance regressions", () => {
     expect(parseArrivalText("my bad, just here")?.state).toBe("arrived");
   });
 
+  test("a bare 'just'/'right' arrival is tied to the sender also when a filler stands next to a name", () => {
+    // Herme's round-5 blocker: a filler word next to a name ("ok ben",
+    // "ben still") still names another person, so the arrival is not
+    // the sender's.
+    expect(parseArrivalText("ok ben right outside")).toBeUndefined();
+    expect(parseArrivalText("ben still right outside")).toBeUndefined();
+    // The round-5 no-notice rows stay unread.
+    expect(parseArrivalText("the uber right outside")).toBeUndefined();
+    expect(parseArrivalText("mike prolly right outside")).toBeUndefined();
+    expect(parseArrivalText("someone right outside")).toBeUndefined();
+    // The sender's own rows still read arrived.
+    expect(parseArrivalText("just here")?.state).toBe("arrived");
+    expect(parseArrivalText("right outside")?.state).toBe("arrived");
+    expect(parseArrivalText("I'm just here")?.state).toBe("arrived");
+    expect(parseArrivalText("I'm right here")?.state).toBe("arrived");
+    expect(parseArrivalText("I'm just outside")?.state).toBe("arrived");
+    expect(parseArrivalText("we're just here")?.state).toBe("arrived");
+    expect(parseArrivalText("we're right outside")?.state).toBe("arrived");
+    expect(parseArrivalText("I'm right here, come find me")?.state).toBe("arrived");
+    expect(parseArrivalText("ok, just here")?.state).toBe("arrived");
+    expect(parseArrivalText("hey just outside")?.state).toBe("arrived");
+    expect(parseArrivalText("we're here and just outside")?.state).toBe("arrived");
+    expect(parseArrivalText("my bad, just here")?.state).toBe("arrived");
+    expect(parseArrivalText("still just here")?.state).toBe("arrived");
+  });
+
   test("parseArrivalText keeps ETAs of 100+ minutes, clamped to 90", () => {
     expect(parseArrivalText("I’ll be 120 minutes late")).toEqual({ state: "late", etaMinutes: 90 });
     expect(parseArrivalText("I’m running 120 minutes late")).toEqual({ state: "late", etaMinutes: 90 });
