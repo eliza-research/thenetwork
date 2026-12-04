@@ -194,7 +194,7 @@ const LANDMARK_RX =
   /\b((?:by|near|at|outside|inside|in front of|next to|under)\s+(?:the\s+)?(?:main\s+|front\s+|back\s+|side\s+|corner\s+|window\s+|patio\s+)?(?:entrance|door|bar|counter|window|patio|tables?|booths?|benches?|clock|arch(?:way)?|fountain|stairs|steps|host\s+stand|awning|sign|gate|lobby|courtyard|atrium|garden|bridge|overlook|plaza))\b/i;
 
 const FIRST_PERSON_ARRIVAL_RX =
-  /\b(?:we're\s+(?:(?:just|right)\s+)?(?:here|outside|out\s+front)|we\s+(?:are\s+(?:(?:just|right)\s+)?(?:here|outside|out\s+front)|arrived)|(?:i|we)\s+(?:got\s+here|walked\s+in|pulled\s+up))\b/g;
+  /\b(?:we're\s+(?:here|outside|out\s+front)|we\s+(?:are\s+(?:here|outside|out\s+front)|arrived)|(?:i|we)\s+(?:got\s+here|walked\s+in|pulled\s+up))\b/g;
 const DEPENDENT_ARRIVAL_LEAD = /\b(?:if|unless|when|whether|in\s+case)\b[^,]*$/;
 const PAST_ARRIVAL_TIME = String.raw`(?:yesterday|earlier\s+today|last\s+(?:night|week|month|year))\b`;
 const PAST_ARRIVAL_LEAD = new RegExp(String.raw`\b${PAST_ARRIVAL_TIME}\s*,?\s*$`);
@@ -210,6 +210,39 @@ function hasCurrentFirstPersonArrival(text: string): boolean {
       const after = clause[0].slice(cue.index + cue[0].length);
       if (arrivalCueNegated(clause[0], cue.index) || DEPENDENT_ARRIVAL_LEAD.test(before) || PAST_ARRIVAL_LEAD.test(before) || PAST_ARRIVAL_TAIL.test(after)) continue;
       return true;
+    }
+  }
+  return false;
+}
+
+// A "just"/"right" + "here"/"outside"/"out front" arrival (bare or after
+// I'm / we're) counts only when the phrase ends the clause or is followed
+// by a venue/landmark cue ("by the entrance", "at the bar"), or by a
+// confirming tail ("now", "come find me"). Anything else after it — a
+// purpose ("for the food", "to meet people"), a place that is not the
+// venue ("my office", "the city", "work"), a question, a past form
+// ("was ... earlier") or an ETA ("leaving now", "20 min away") in the
+// same clause — keeps it unread, so the message can still read en_route.
+const JUST_RIGHT_ARRIVAL_RX =
+  /\b(?:(?:i'?m|im|i\s+am|we'?re|we\s+are)\s+)?(?:just|right)\s+(?:here|outside|out\s+front)\b/gi;
+const JUST_RIGHT_PAST_BEFORE_RX = /\b(?:was|were|had\s+been)\s*,?\s*$/;
+const JUST_RIGHT_PAST_AFTER_RX = /^\s*(?:earlier|yesterday|last\s+(?:night|week|month|year))\b/;
+const JUST_RIGHT_ETA_RX =
+  /\b(?:leaving\s+(?:now|soon|in|to|for)|heading\s+(?:over|there|now|back|home)|headed\s+(?:over|there|home)|almost\s+there|just\s+left|\d+\s*(?:min|mins|minutes?|m)\s+(?:away|out|late|behind)|(?:be\s+there|arriving|getting\s+there)\s+in\s+(?:about\s+)?\d{1,3}\s*(?:min|mins|minutes?))\b/i;
+function hasCurrentJustRightArrival(t: string): boolean {
+  for (const clause of t.matchAll(/[^.!?;\n]+\??/g)) {
+    if (clause[0].endsWith("?")) continue;
+    for (const cue of clause[0].matchAll(JUST_RIGHT_ARRIVAL_RX)) {
+      const before = clause[0].slice(0, cue.index);
+      const after = clause[0].slice(cue.index + cue[0].length);
+      if (arrivalCueNegated(clause[0], cue.index)) continue;
+      if (JUST_RIGHT_PAST_BEFORE_RX.test(before) || JUST_RIGHT_PAST_AFTER_RX.test(after)) continue;
+      if (JUST_RIGHT_ETA_RX.test(clause[0])) continue;
+      if (/^[\s,.;:!?-]*$/.test(after)) return true;
+      const tail = after.replace(/^[\s,;:!?-]+/, "");
+      if (/^(?:now|right\s+now)\b/.test(tail)) return true;
+      if (/^come\s+(?:and\s+)?(?:find|look\s+for|get)\s+me\b/.test(tail)) return true;
+      if (LANDMARK_RX.test(after)) return true;
     }
   }
   return false;
@@ -331,7 +364,8 @@ export function parseArrivalText(body: string, lastNames: readonly string[] = []
     state = "seated";
   } else if (
     /^\s*here[.!?\s]*$/.test(t) ||
-    arrivalCue(t, /\b(?:i'?m\s+(?:(?:just|right)\s+)?(?:here|outside|out\s+front)|im\s+(?:(?:just|right)\s+)?(?:here|outside|out\s+front)|i\s+am\s+(?:(?:just|right)\s+)?(?:here|outside|out\s+front)|just\s+(?:arrived|got\s+here|walked\s+in|pulled\s+up|made\s+it|here|outside|out\s+front)|right\s+(?:here|outside|out\s+front)|made\s+it|here\s+now|i\s+arrived|waiting\s+(?:by|at|outside|inside|near|out\s+front)|standing\s+(?:by|at|outside|inside|near|out\s+front)|at\s+the\s+(?:entrance|door|bar|patio))\b/) ||
+    arrivalCue(t, /\b(?:i'?m\s+(?:here|outside|out\s+front)|im\s+(?:here|outside|out\s+front)|i\s+am\s+(?:here|outside|out\s+front)|just\s+(?:arrived|got\s+here|walked\s+in|pulled\s+up|made\s+it)|made\s+it|here\s+now|i\s+arrived|waiting\s+(?:by|at|outside|inside|near|out\s+front)|standing\s+(?:by|at|outside|inside|near|out\s+front)|at\s+the\s+(?:entrance|door|bar|patio))\b/) ||
+    hasCurrentJustRightArrival(t) ||
     hasCurrentFirstPersonArrival(t)
   ) {
     state = "arrived";

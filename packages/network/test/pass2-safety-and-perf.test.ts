@@ -297,6 +297,26 @@ describe("Pass 2 safety, routing, and performance regressions", () => {
     expect(parseArrivalText("I'm just not here")).toBeUndefined();
     expect(parseArrivalText("we're just not here")).toBeUndefined();
   });
+
+  test("a bare 'just'/'right' arrival only counts at the end of the clause or by a landmark", () => {
+    // Herme's trap rows: a purpose, a non-venue place, a question, a past
+    // form, or an ETA in the same message keeps it unread (or en_route).
+    expect(parseArrivalText("just here for the food lol")).toBeUndefined();
+    expect(parseArrivalText("right here in the chat")).toBeUndefined();
+    expect(parseArrivalText("is it right outside the station?")).toBeUndefined();
+    expect(parseArrivalText("I was just outside earlier")).toBeUndefined();
+    expect(parseArrivalText("I'm right outside my office, leaving now")?.state).toBe("en_route");
+    expect(parseArrivalText("just outside the city, 20 min away")?.state).toBe("en_route");
+    expect(parseArrivalText("I'm just here to meet people")).toBeUndefined();
+    expect(parseArrivalText("I'm right here if you need me, still at home")).toBeUndefined();
+    expect(parseArrivalText("just outside work, heading over now")?.state).toBe("en_route");
+    expect(parseArrivalText("I'm right outside my apartment, leaving now")?.state).toBe("en_route");
+    expect(parseArrivalText("right outside the subway, 5 min")).toBeUndefined();
+    // ... and the confirming tails still read arrived.
+    expect(parseArrivalText("just here by the entrance")?.state).toBe("arrived");
+    expect(parseArrivalText("right outside, by the door")?.state).toBe("arrived");
+    expect(parseArrivalText("I'm just here, at the bar")?.state).toBe("arrived");
+  });
   test("parseArrivalText keeps ETAs of 100+ minutes, clamped to 90", () => {
     expect(parseArrivalText("I’ll be 120 minutes late")).toEqual({ state: "late", etaMinutes: 90 });
     expect(parseArrivalText("I’m running 120 minutes late")).toEqual({ state: "late", etaMinutes: 90 });
