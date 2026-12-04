@@ -53,6 +53,11 @@ test("a take-back in a polite question frame or after a filler still withdraws t
   expect(readPhotoMessage("can you take back what I said?", ctx).kind).toBe("none");
   expect(readPhotoMessage("can you take a photo of me", ctx).kind).toBe("none");
   expect(readPhotoMessage("can you take photo 1 back from Jordan", ctx).kind).toBe("none");
+  expect(readPhotoMessage("actually, take that back", ctx).kind).toBe("none");
+  expect(readPhotoMessage("wait, take that back", ctx).kind).toBe("none");
+  expect(readPhotoMessage("sorry, take it back", ctx).kind).toBe("none");
+  expect(readPhotoMessage("can you take that back?", ctx).kind).toBe("none");
+  expect(readPhotoMessage("actually, take back that", ctx).kind).toBe("none");
 });
 
 test("non-photo take-back phrases and non-match targets withdraw nothing", () => {
