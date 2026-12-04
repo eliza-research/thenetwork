@@ -101,4 +101,13 @@ test("listedEventMinimumAge gates 18-to-20 adults out of ampersand, range, and m
   expect(listedEventMinimumAge({ title: "Street Fair with 50 plus vendors", tags: ["market"] })).toBe(0);
   expect(listedEventMinimumAge({ title: "Craft Market with 21 plus vendors", tags: ["market"] })).toBe(0);
   expect(listedEventMinimumAge({ title: "Book Swap — 100 plus books", tags: ["books"] })).toBe(0);
+    // "+"-form counts and prices are not age evidence either (TN-R16-1):
+    // the word-form cases above are already 0, but the symbol form was read as a minimum age.
+    expect(listedEventMinimumAge({ title: "Street Fair with 50+ vendors", tags: ["market"] })).toBe(0);
+    expect(listedEventMinimumAge({ title: "Craft Market with 21+ vendors", tags: ["market"] })).toBe(0);
+    expect(listedEventMinimumAge({ title: "Tickets $18+ fees", tags: ["music"] })).toBe(0);
+    expect(listedEventMinimumAge({ title: "Community Dinner — $25+ tax", tags: ["food"] })).toBe(0);
+    expect(listedEventMinimumAge({ title: "Book Swap — 100+ books", tags: ["books"] })).toBe(0);
+    expect(listedEventMinimumAge({ title: "Street Fair with 21+ artists", tags: ["market"] })).toBe(0);
+    expect(listedEventMinimumAge({ title: "Trail Run — 30+ booths", tags: ["running"] })).toBe(0);
 });
