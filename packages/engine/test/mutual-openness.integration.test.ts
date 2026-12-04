@@ -93,6 +93,20 @@ describe("Date onboarding never infers who a member seeks", () => {
     const tags = slopOnboardTags(p).tags;
     expect(tags.find(t => t.tag === "romance:open_trans:not_open")?.scope).toBe("agent_private");
   });
+
+  it("reads stated orientation from plain person wording", () => {
+    const orientTag = (text: string) => slopOnboardTags(extractSlopProfile([text])).tags.find(t => t.tag.startsWith("slop:orientation:"))?.tag;
+    expect(orientTag("I'm openly gay")).toBe("slop:orientation:gay");
+    expect(orientTag("I'm proudly gay")).toBe("slop:orientation:gay");
+    expect(orientTag("I'm openly bisexual")).toBe("slop:orientation:bisexual");
+    expect(orientTag("I'm openly queer")).toBe("slop:orientation:queer");
+    expect(orientTag("I'm openly lesbian")).toBe("slop:orientation:lesbian");
+    expect(orientTag("I'm openly pansexual")).toBe("slop:orientation:pansexual");
+    expect(orientTag("I'm an asexual person")).toBe("slop:orientation:asexual");
+    expect(orientTag("I'm gay-friendly")).toBeUndefined();
+    expect(orientTag("my friend is gay")).toBeUndefined();
+    expect(orientTag("I'm not gay")).toBeUndefined();
+  });
 });
 
 describe("Friend openness", () => {
