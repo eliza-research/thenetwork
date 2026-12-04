@@ -6,11 +6,14 @@ import {
   LAUNCH_CITIES,
   fromLocal,
   type VenueRecord,
+  type VenueRankRequest,
 } from "@thenetwork/core";
 import { fileAt } from "../../core/src/runtime/files.ts";
 import { SQL } from "../../core/src/runtime/postgres.ts";
 import { migrate } from "../../db/migrate.ts";
 import { PgPeopleStore } from "../src/pg-store.ts";
+import { CompositeVenueProvider, SimulatedVenueProvider, type VenueExternalProvider, type VenueOpenStatusResult } from "../src/venue-provider.ts";
+import { listVenues } from "../src/venue-store.ts";
 import { dropDb, migratedDb, pgAvailable } from "./pg.ts";
 
 const T = 120_000;
@@ -863,4 +866,229 @@ describe.skipIf(!pgAvailable)("0098+0100 five-city venues, external events, matc
     expect(await sql`select reason, permanent from platform.external_prospect_suppressions where phone_hash = ${birthHash}`)
       .toEqual([{ reason: "underage", permanent: true }]);
   }, T);
+});
+
+function makeDiscoveryVenue(opts: {
+  id: string;
+  city: "sf" | "nyc" | "la";
+  name: string;
+  neighborhood: string;
+  lat: number;
+  lng: number;
+}): VenueRecord {
+  return {
+    id: opts.id,
+    name: opts.name,
+    city: opts.city,
+    neighborhood: opts.neighborhood,
+    address: "123 Discovery Street",
+    lat: opts.lat,
+    lng: opts.lng,
+    category: "coffee_shop",
+    public: true,
+    status: "active",
+    priceTier: 2,
+    ageMin: 18,
+    isBarOnly: false,
+    isAlcoholCentric: false,
+    alcoholOptional: true,
+    servesVegetarian: true,
+    servesVegan: true,
+    wheelchairAccessible: true,
+    separateChecks: true,
+    walkInGroupCapacity: 6,
+    reservationRequired: false,
+    noiseLevel: "conversational",
+    liveMusicAtNight: false,
+    indoor: true,
+    outdoor: false,
+    weatherSensitive: false,
+    arrivalLandmark: "At the main entrance",
+    hours: [0, 1, 2, 3, 4, 5, 6].map((weekday) => ({
+      weekday,
+      openMin: 480,
+      closeMin: 1320,
+    })),
+    hobbies: [],
+    cuisineTags: [],
+    source: "listing",
+    lastVerifiedAt: WED_14_SF,
+    geoExpiresAt: WED_14_SF + DAY,
+    closureReports: 0,
+    personaPriors: {},
+    safetyScore: 8,
+    transitScore: 4,
+  };
+}
+
+class StubExternalVenueProvider implements VenueExternalProvider {
+  readonly name = "yelp_fusion";
+
+  constructor(private readonly venues: readonly VenueRecord[]) {}
+
+  isConfigured(): boolean {
+    return true;
+  }
+
+  async searchVenues(): Promise<VenueRecord[]> {
+    return [...this.venues];
+  }
+
+  canVerifyVenue(): boolean {
+    return false;
+  }
+
+  async verifyVenueOpen(venue: VenueRecord, nowMs: number): Promise<VenueOpenStatusResult> {
+    return { venueId: venue.id, status: "unknown", checkedAt: nowMs };
+  }
+}
+
+function makeGroupRequest(city: "sf" | "nyc" | "la"): VenueRankRequest {
+  return {
+    city,
+    memberAreas: [],
+    members: [
+      {
+        memberId: "member-a",
+        age: 30,
+        drinksAlcohol: true,
+        vegetarian: false,
+        vegan: false,
+        wheelchairNeeded: false,
+        maxBudgetTier: 3,
+        visitedVenueIds: [],
+        rejectedVenueIds: [],
+      },
+      {
+        memberId: "member-b",
+        age: 32,
+        drinksAlcohol: true,
+        vegetarian: false,
+        vegan: false,
+        wheelchairNeeded: false,
+        maxBudgetTier: 3,
+        visitedVenueIds: [],
+        rejectedVenueIds: [],
+      },
+    ],
+    startMs: WED_14_SF,
+    mode: "group",
+  };
+}
+
+describe.skipIf(!pgAvailable)("CompositeVenueProvider keeps externally discovered venues", () => {
+  let url = "";
+  let sql: SQL;
+  let yelpProvider: CompositeVenueProvider;
+  let sfRequest: VenueRankRequest;
+
+  beforeAll(async () => {
+    url = await migratedDb("venue_discovery_composite");
+    sql = new SQL({ url, max: 4 });
+    yelpProvider = new CompositeVenueProvider({
+      pool: sql,
+      providers: [
+        new StubExternalVenueProvider([
+          makeDiscoveryVenue({
+            id: "yelp-stub-cafe-1",
+            city: "sf",
+            name: "Yelp Stub Cafe One",
+            neighborhood: "Mission District",
+            lat: 37.76,
+            lng: -122.42,
+          }),
+          makeDiscoveryVenue({
+            id: "yelp-stub-cafe-2",
+            city: "sf",
+            name: "Yelp Stub Cafe Two",
+            neighborhood: "Mission District",
+            lat: 37.77,
+            lng: -122.41,
+          }),
+        ]),
+      ],
+    });
+    sfRequest = makeGroupRequest("sf");
+  }, T);
+
+  afterAll(async () => {
+    await sql?.close();
+    if (url) await dropDb(url);
+  });
+
+  test("keeps externally discovered venues in candidates and persists them", async () => {
+    expect(await listVenues(sql, { city: "sf" })).toHaveLength(0);
+    const result = await yelpProvider.findAndRankVenues(sfRequest, WED_14_SF);
+    expect(result.fetchedExternal).toBe(true);
+    expect(result.discoveredCount).toBe(2);
+    expect(result.candidates.map((c) => c.venue.id).sort()).toEqual([
+      "yelp-stub-cafe-1",
+      "yelp-stub-cafe-2",
+    ]);
+    const stored = await listVenues(sql, { city: "sf" });
+    expect(stored.map((v) => v.id).sort()).toEqual(["yelp-stub-cafe-1", "yelp-stub-cafe-2"]);
+  });
+
+  test("serves the discovered venues from cache on a second call within the TTL", async () => {
+    const result = await yelpProvider.findAndRankVenues(sfRequest, WED_14_SF);
+    expect(result.cacheHit).toBe(true);
+    expect(result.candidates.map((c) => c.venue.id).sort()).toEqual([
+      "yelp-stub-cafe-1",
+      "yelp-stub-cafe-2",
+    ]);
+  });
+
+  test("keeps the simulated provider path working", async () => {
+    const simulated = new SimulatedVenueProvider({
+      discoveredByCity: {
+        nyc: [
+          makeDiscoveryVenue({
+            id: "sim-stub-cafe-1",
+            city: "nyc",
+            name: "Simulated Stub Cafe",
+            neighborhood: "East Village",
+            lat: 40.73,
+            lng: -73.99,
+          }),
+        ],
+      },
+    });
+    const provider = new CompositeVenueProvider({ pool: sql, providers: [simulated] });
+    const result = await provider.findAndRankVenues(makeGroupRequest("nyc"), WED_14_SF);
+    expect(result.fetchedExternal).toBe(true);
+    expect(result.discoveredCount).toBe(1);
+    expect(result.candidates.map((c) => c.venue.id)).toEqual(["sim-stub-cafe-1"]);
+  });
+
+  test("excludes non-public venues and venues from other cities", async () => {
+    const hidden = {
+      ...makeDiscoveryVenue({
+        id: "yelp-stub-hidden-1",
+        city: "la",
+        name: "Hidden Yelp Spot",
+        neighborhood: "Silver Lake",
+        lat: 34.08,
+        lng: -118.27,
+      }),
+      public: false,
+    };
+    const wrongCity = makeDiscoveryVenue({
+      id: "yelp-stub-wrong-city-1",
+      city: "nyc",
+      name: "Wrong City Yelp Spot",
+      neighborhood: "East Village",
+      lat: 40.73,
+      lng: -73.99,
+    });
+    const provider = new CompositeVenueProvider({
+      pool: sql,
+      providers: [
+        new StubExternalVenueProvider([hidden, wrongCity] as unknown as VenueRecord[]),
+      ],
+    });
+    const result = await provider.findAndRankVenues(makeGroupRequest("la"), WED_14_SF);
+    expect(result.fetchedExternal).toBe(true);
+    expect(result.discoveredCount).toBe(0);
+    expect(result.candidates).toHaveLength(0);
+  });
 });

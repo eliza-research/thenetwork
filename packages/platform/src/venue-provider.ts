@@ -726,7 +726,6 @@ export class CompositeVenueProvider {
 
     let externalSearchCalls = 0;
     const discoveredById = new Map<string, VenueRecord>();
-    const simulated = new Map<string, VenueRecord>();
     let primaryProviderName = activeProviders[0]!.name;
 
     for (const provider of activeProviders) {
@@ -739,14 +738,13 @@ export class CompositeVenueProvider {
       for (const v of found) {
         if (v.public === true && v.city === request.city) {
           discoveredById.set(v.id, v);
-          if (provider.name === "simulated") simulated.set(v.id, v);
         }
       }
       if (localQualifiedBeforeFetch + discoveredById.size >= this.sufficiencyThreshold) break;
     }
 
     const discovered = [...discoveredById.values()];
-    const savedDiscovered = await upsertVenues(this.pool, [...simulated.values()], undefined, true);
+    const savedDiscovered = await upsertVenues(this.pool, discovered, undefined, true);
 
     await putCachedSearch(this.pool, {
       cacheKey,
