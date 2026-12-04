@@ -1,3 +1,5 @@
+// spec/authorizationPages.md, "Story: Prove my phone on this page"
+// spec/otpLimits.md, "Story: Prove ownership of my phone"
 import { mkdirSync, renameSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";

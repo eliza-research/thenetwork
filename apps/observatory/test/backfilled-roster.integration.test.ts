@@ -7,7 +7,7 @@ import { Projector } from "../src/projector.ts";
 import { emptyCounters, Store } from "../src/store.ts";
 
 test("a reviewed plan snapshots its roster through backfill and closure", async () => {
-  // spec/product/stories.md, "F35 — Inspect a member's experience as staff"
+  // spec/observatoryRoster.md, "Story: F35 — Inspect a member's experience as staff"
   const primary = ["a", "b", "c"], all = [...primary, "d"];
   const world = new Mini(all.map(id => ({ id, name: id, age: 30, area: "Inwood", interests: ["hiking"] })), { inlineJudge: holdEveryItem.inline });
   await world.onboard(...all);

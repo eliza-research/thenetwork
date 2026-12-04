@@ -1,5 +1,17 @@
 import { createInterface } from "node:readline";
 
+export interface FiledReceipt {
+  readonly spec: string;
+  readonly effect: string;
+  readonly step: string | null;
+  readonly event: unknown;
+}
+
+export type DispatchOutcome = "accepted" | "refused";
+export type DispatchResult =
+  | DispatchOutcome
+  | { readonly outcome: DispatchOutcome; readonly receipts?: readonly FiledReceipt[] };
+
 type Command<Event> =
   | { method: "reset" }
   | { method: "observe" | "observeOutput"; key: string }
@@ -7,7 +19,7 @@ type Command<Event> =
 
 export async function serveJourney<Event>(journey: {
   reset(): unknown;
-  dispatch(key: string, event: Event): "accepted" | "refused" | Promise<"accepted" | "refused">;
+  dispatch(key: string, event: Event): DispatchResult | Promise<DispatchResult>;
   observe(key: string): unknown;
   observeOutput(key: string): unknown;
 }) {

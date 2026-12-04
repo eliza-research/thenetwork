@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import type { DeliveryReport, Event, ReceiptJourney, ReceiptJourneyResult, ReceiptObservation } from "../../packages/core/src/generated/turnReceiptJourney.ts";
 import type { TurnReceiptRequest } from "../../packages/core/src/svc/contract.ts";
-import { serveJourney } from "./serveJourney.ts";
+import { serveJourney, type FiledReceipt } from "./serveJourney.ts";
 import { withSignedTurnFixture } from "./signedTurnFixture.ts";
 
 const primaryId = "fixture-primary-receipt";
@@ -49,10 +49,25 @@ await withSignedTurnFixture(async ({ createMember, sendTurn, sendReceipt, servic
     return turn;
   }
 
+  const expectedStatus = (report: DeliveryReport): string => {
+    const outcome = delivery[report].outcome;
+    return outcome === "accepted" ? "sent" : outcome === "unknown" ? "send_unknown" : "refused_gateway";
+  };
+
+  async function readStored(turn: CollectedTurn): Promise<{ receipt: TurnReceiptRequest | null; status: string }> {
+    const [row] = await service.sql<{ receipt: TurnReceiptRequest | null; status: string }[]>`
+      select i.receipt, m.status from platform.inbound i
+      join network.messages m on m.inbound_id = i.id
+      where i.id = ${`msg:blooio:${turn.messageId}`} and m.app_id = 'slop' and m.id = ${turn.replyId}`;
+    if (!row) throw new Error("The collected receipt or reply row is missing");
+    return row;
+  }
+
   await serveJourney<Event>({
     reset: () => { turns.clear(); return null; },
-    async dispatch(key, event): Promise<"accepted"> {
+    async dispatch(key, event) {
       const turn = await turnFor(key);
+      const before = await readStored(turn);
       const response = await sendReceipt({
         channel: "blooio", messageId: turn.messageId, replyIds: [turn.replyId], ...delivery[event.report],
       });
@@ -63,15 +78,24 @@ await withSignedTurnFixture(async ({ createMember, sendTurn, sendReceipt, servic
       } else if (response.status === 409 && body && typeof body === "object" && "error" in body && body.error === "receipt_conflict") {
         turn.out = ["ReportConflict"];
       } else throw new Error(`Unexpected receipt response ${response.status}: ${JSON.stringify(body)}`);
-      return "accepted"; // A valid report reaches the service even when it conflicts with a stored result.
+      const after = await readStored(turn);
+      const observedAfter = observeReceipt(after.receipt, turn);
+      let verified = false;
+      if (turn.out[0] === "ReportStored") {
+        verified = observedAfter.tag === "SavedReceipt" && observedAfter.report === event.report && after.status === expectedStatus(event.report);
+      } else if (turn.out[0] === "ReportReplayed") {
+        verified = isDeepStrictEqual(after, before) && observedAfter.tag === "SavedReceipt" && observedAfter.report === event.report;
+      } else if (turn.out[0] === "ReportConflict") {
+        verified = isDeepStrictEqual(after, before) && before.receipt !== null;
+      }
+      const receipts: FiledReceipt[] = verified
+        ? [{ spec: "turnReceiptJourney", effect: "report-turn-delivery", step: event.type, event }]
+        : [];
+      return { outcome: "accepted", receipts };
     },
     async observe(key): Promise<ReceiptJourney> {
       const turn = await turnFor(key);
-      const [row] = await service.sql<{ receipt: TurnReceiptRequest | null; status: string }[]>`
-        select i.receipt, m.status from platform.inbound i
-        join network.messages m on m.inbound_id = i.id
-        where i.id = ${`msg:blooio:${turn.messageId}`} and m.app_id = 'slop' and m.id = ${turn.replyId}`;
-      if (!row) throw new Error("The collected receipt or reply row is missing");
+      const row = await readStored(turn);
       return { receipt: observeReceipt(row.receipt, turn), replyStatus: row.status };
     },
     async observeOutput(key) { return (await turnFor(key)).out; },

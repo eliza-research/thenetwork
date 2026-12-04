@@ -37,7 +37,7 @@ async function heldGroupPlan() {
   return { w, oppId: item.oppId };
 }
 
-// spec/probeReply.md, "Make a choice about a proposed opportunity" and "A model reading cannot replace a definite
+// spec/probeReply.md, "Story: Make a choice about a proposed opportunity" and "A model reading cannot replace a definite
 // or qualified answer": the rule-based reading of "No way I'd miss it" is a definite answer, so no model reading can
 // correct it. Its "no" refuses the miss, so the member's actual answer is yes.
 describe("plan probe affirmative idiom", () => {

@@ -1470,7 +1470,7 @@ describe.skipIf(!pgAvailable)("reports, holds, bans and photos through the servi
         : { status: "suppressed_ineligible", attempts: 0, providerCalled: false });
   }, T);
 
-  // spec/travelPresence.md, "Use my travel dates for matching"
+  // spec/travelPresence.md, "Story: Use my travel dates for matching"
   test("friends matching uses bounded trips and drops them at the end", async () => {
     await fresh();
     const clock = new SimClock(START);

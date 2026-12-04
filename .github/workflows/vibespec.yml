@@ -246,11 +246,18 @@ jobs:
           # Leave time to upload completed receipts before the job deadline.
           remaining=$(( FORMAL_DEADLINE - $(date +%s) ))
           (( remaining > 0 ))
-          profile_args=()
+          profile_args=(--frozen)
           if [[ "$PROFILE" == nightly ]]; then
-            profile_args=(--nightly)
+            profile_args+=(--nightly)
           fi
           timeout --kill-after=15s "${remaining}s" pnpm run check "${profile_args[@]}"
+      - name: Report story QA and emulator status
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        run: |
+          pnpm run spec:qa status --summary
+          pnpm run spec:emulate status
+          pnpm run spec:emulate audit
       - name: Prepare completed actions for upload
         if: ${{ !cancelled() && (steps.check.outcome == 'success' || steps.check.outcome == 'failure') }}
         id: ready

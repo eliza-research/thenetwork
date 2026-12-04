@@ -128,7 +128,7 @@ test("a late-attributed join receipt queued while the invitee is opted out still
   expect(w.to("r").filter(message => /Maya just joined/.test(message.body))).toHaveLength(1);
 });
 
-// spec/memberInvitation.md, "Forward an invitation for someone I know".
+// spec/memberInvitation.md, "Story: Forward an invitation for someone I know".
 test("only a direct adult vouch gets an app-owned link and a new verified acceptance can tell its inviter", async () => {
   const token = "A".repeat(43);
   const link = memberInvitationLink({ id: "ntwrk", domain: "ntwrk.party" }, token);
@@ -185,7 +185,7 @@ test("only a direct adult vouch gets an app-owned link and a new verified accept
   expect(noticeKeys).toEqual([expect.stringMatching(/^invite-notice:rae:/)]);
 });
 
-// spec/memberInvitation.md, "Forward an invitation for someone I know": a kinship word names the family relationship.
+// spec/memberInvitation.md, "Story: Forward an invitation for someone I know": a kinship word names the family relationship.
 test("a direct vouch naming a sister starts the invite draft as family", async () => {
   const requests: MemberInviteRequest[] = [];
   const w = new Mini([{ id: "rae", name: "Rae Kim", age: 30 }], {

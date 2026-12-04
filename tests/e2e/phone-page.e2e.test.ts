@@ -1,4 +1,7 @@
 // spec/phonePage.md, "The new number goes to the server only when it is valid and the mode is known"
+// spec/phonePage.md, "Story: Send each request only once"
+// spec/phonePage.md, "Story: Reach every outcome"
+// spec/oneStepPage.md, "Story: Sign in on the step page"
 // The /phone page flow through the site router and the shared backend: the page's own API modules
 // (packages/ui/src/api/phone.ts, stepPages.ts, join.ts) and its sign-in shell (packages/ui/src/hooks/stepSignIn.ts)
 // send each server answer to the generated phone page machine, as usePhonePage does. Only the DOM is left out:

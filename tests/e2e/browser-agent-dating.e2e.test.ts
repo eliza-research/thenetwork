@@ -1,3 +1,6 @@
+// spec/slopDatePlan.md, "Story: Get a public date plan for a permitted match"
+// spec/slopAssignment.md, "Story: Measure how many Slop members scammers reach"
+// spec/externalMatchmaker.md, "Story: Route personas consistently and trigger external sourcing only when local supply is sparse"
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { SimClock } from "../../packages/core/src/index.ts";
 import { startMockServices, type MockServicesServer } from "../../packages/mock-services/src/index.ts";

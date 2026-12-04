@@ -1,3 +1,4 @@
+// spec/staffHistory.md, "Story: Inspect a member or opportunity after a long history"
 // Real PostgreSQL and HTTP: recent and earlier pages keep visibility and stable time order.
 import { expect, test } from "vitest";
 import { SQL } from "../../../packages/core/src/runtime/postgres.ts";

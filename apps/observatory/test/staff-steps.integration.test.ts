@@ -1,3 +1,4 @@
+// spec/staffPermissions.md, "Story: Take a gate or safety step in the console as myself"
 import { createHash } from "node:crypto";
 import { expect, test } from "vitest";
 import { SimClock } from "@thenetwork/core";

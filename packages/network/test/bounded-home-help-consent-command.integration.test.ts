@@ -1,4 +1,4 @@
-// spec/product/stories.md, "A help request names its effort and passes safety review".
+// spec/boundedHelp.md, "Story: Ask for manageable help without unexpected contact".
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { OutboundQueue, recipientWindowHasher } from "../../blooio/src/outbound-queue.ts";
 import type { SendRequest } from "../../blooio/src/types.ts";

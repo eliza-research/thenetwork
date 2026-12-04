@@ -1,3 +1,4 @@
+// spec/datePackValue.md, "Story: Skip partners whose pack value cannot reach the floor"
 import { type MemberId, Rng } from "@thenetwork/core";
 import { expect, test } from "vitest";
 import { laneLimits, laneWeights } from "../../core/src/generated/matchLane.ts";

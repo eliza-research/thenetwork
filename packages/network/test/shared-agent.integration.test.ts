@@ -1,3 +1,6 @@
+// spec/signedInbox.md, "Story: Handle each signed message once without delaying consent"
+// spec/soloConciergeJourney.md, "Story: Get current public ideas without involving other members"
+// spec/travelPresenceJourney.md, "Story: Keep my travel dates in the app that owns them"
 // Real service, HTTP and PostgreSQL. Only OTP/provider delivery boundaries are controlled.
 import { fetchWithHost } from "../../core/src/runtime/fetch.ts";
 import { serveHttp, type HttpServer } from "../../core/src/runtime/http.ts";
@@ -295,7 +298,7 @@ test.each([
   expect(state, text).toEqual({ floor, minor, signal: minor });
 }, 60_000);
 
-// spec/travelPresence.md, "Tell the Network my travel dates"
+// spec/travelPresence.md, "Story: Tell the Network my travel dates"
 test("signed travel stores one coarse trip in the routed app and never guesses missing dates", async () => {
   const phone = "+12125550155";
   for (const app of [APPS.friends, APPS.slop]) {
@@ -340,7 +343,7 @@ test("signed travel stores one coarse trip in the routed app and never guesses m
   expect(await lockedReplay.json()).toEqual({ error: "turn_travel_account_changed", retryable: false });
 }, 60_000);
 
-// spec/travelPresence.md, "Tell the Network my travel dates"; spec/product/stories.md F26
+// spec/travelPresence.md, "Story: Tell the Network my travel dates"; spec/product/stories.md F26
 test("a trip cancellation text removes the saved trip", async () => {
   const phone = "+12125550211", otherPhone = "+12125550212", strangerPhone = "+12125550213", app = APPS.friends;
   const join = async (e164: string) => {
@@ -540,7 +543,7 @@ test("reconciles legacy intent controls for the current app and owner once and p
   expect(escaped).toBe(before);
 }, 60_000);
 
-// spec/soloConcierge.md, "Get ideas for my own time"
+// spec/soloConcierge.md, "Story: Get ideas for my own time"
 test("signed solo concierge offers current public listings without recruiting another member", async () => {
   await server.stop(true);
   await service.close();
@@ -697,7 +700,7 @@ test("signed solo concierge offers current public listings without recruiting an
   }
 }, 60_000);
 
-// spec/soloConcierge.md, "Get ideas for my own time": a trip away takes precedence over home city.
+// spec/soloConcierge.md, "Story: Get ideas for my own time": a trip away takes precedence over home city.
 test("signed solo concierge uses the trip city while the member is away", async () => {
   await server.stop(true);
   await service.close();
@@ -2416,7 +2419,7 @@ test("a signed age with months projects the minor's age to other app memberships
   expect(stored).toEqual([{ app: "friends", age: 17 }, { app: "slop", age: 17 }]);
 }, 60_000);
 
-// spec/travelPresence.md, "Tell the Network my travel dates"; spec/product/stories.md F26
+// spec/travelPresence.md, "Story: Tell the Network my travel dates"; spec/product/stories.md F26
 test("a corrected return date replaces the saved trip instead of leaving the old end in matching", async () => {
   const phone = "+12125550190", otherPhone = "+12125550189", app = APPS.friends;
   const joined = await service.accounts.join(app, { e164: phone, personId: null }, {

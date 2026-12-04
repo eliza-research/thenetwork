@@ -1,3 +1,4 @@
+// spec/edgeProjection.md, "Story: Read current stored relationships"
 // A long-lived database reader must agree with a fresh reader after stored graph edits.
 import { expect, test } from "vitest";
 import { SQL } from "../../../packages/core/src/runtime/postgres.ts";

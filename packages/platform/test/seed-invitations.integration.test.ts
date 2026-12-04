@@ -1,5 +1,5 @@
-// spec/seedInvitation.md, "A retry can return only the original live batch" and
-// "Only the verified recipient can spend a current invitation".
+// spec/seedInvitation.md, "Story: Decide whether to join the cohort"
+// spec/seedInvitation.md, "A retry can return only the original live batch"; spec/seedInvitation.md, "Only the verified recipient can spend a current invitation"
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { SQL } from "../../core/src/runtime/postgres.ts";
 import { memberInviteWindowMs } from "../../core/src/generated/memberInvitation.ts";

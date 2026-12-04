@@ -1,3 +1,7 @@
+// spec/venueSelection.md, "Story: Enforce hard venue eligibility and attendee red lines"
+// spec/venueBookingLink.md, "Story: Find the venue’s booking page for my meeting"
+// spec/cloudSignIn.md, "Story: Use my Cloud identity to sign in to this app"
+// spec/automatedReview.md, "Story: Contact a member only after a recorded approval"
 import { createHash } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { LeakGuard, SimClock } from "../../packages/core/src/index.ts";

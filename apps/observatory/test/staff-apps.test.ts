@@ -1,3 +1,5 @@
+// spec/staffPermissions.md, "Story: Work within my assigned staff role"
+// spec/staffPermissions.md, "Story: See only the detail my role permits"
 // What each staff member receives, per role and per app (admin-console 4.1; audit observatory-2,
 // -5, -6, -13, -15, -16, -18, -21, -M3), on a running server in game mode:
 //  - OBS-06: an analyst's /api/state, opportunity detail and WebSocket deltas carry no name, age, minor

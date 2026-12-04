@@ -3,6 +3,9 @@
 // spec/homeHelpPage.md, "The server answer decides the result step"
 // spec/homeHelpPage.md, "The helper asks for the address, and only the answer to that request shows it"
 // spec/privateHomeHelpVenue.md, "The conversation points each participant to the private page"
+// spec/homeHelpPage.md, "Story: Confirm my number on the home-help page"
+// spec/homeHelpPage.md, "Story: Send each action only once"
+// spec/homeHelpPage.md, "Story: Reach every outcome"
 // The home-help page against the real service: the link from the conversation, the page's own parse, address check,
 // request body and answer map, and the generated page machine, on one NetworkService with PostgreSQL.
 import { expect, test } from "vitest";

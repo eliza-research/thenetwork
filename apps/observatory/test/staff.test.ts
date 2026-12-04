@@ -1,3 +1,10 @@
+// spec/staffPermissions.md, "Story: Work within my assigned staff role"
+// spec/staffPermissions.md, "Story: See only the detail my role permits"
+// spec/staffSignIn.md, "Story: Sign in as myself"
+// spec/staffSignIn.md, "Story: Keep my session bound to my roles"
+// spec/consoleWorkspace.md, "Story: Work only in the panels my role and mode allow"
+// spec/consoleWorkspace.md, "Story: Read the audit log as an admin"
+// spec/consoleWorkspace.md, "Story: Reveal one member's private data with a logged reason"
 // Staff access on the server (docs/admin-console.md section 4): role tokens and the old admin token,
 // Cloudflare Access SSO, per-command and per-route role checks, the reviewer of record, the per-member
 // PII reveal, the audit log (written before data is returned), the production switch
@@ -1045,5 +1052,120 @@ describe("tokens, Access keys and the lab (OBS-11)", () => {
     expect(lab.running).toBe(0);
     await expect(readFile(started)).rejects.toMatchObject({ code: "ENOENT" });
     expect(await lab.get(run.id)).toMatchObject({ status: "failed", error: "the server stopped before the run finished" });
+  });
+
+  test("OBSERVATORY_CF_ACCESS_CERTS_URL is allowed only for dev loopback and fails closed in non-dev or non-loopback", async () => {
+    const k = await accessKeys();
+    const now0 = Math.floor(Date.now() / 1000);
+    const claims = { aud: [AUD], iss: ISS, email: "ana@example.org", iat: now0 - 30, exp: now0 + 3600, type: "app", amr: ["pwd", "mfa"] };
+    const jwt = await k.sign(claims);
+    const seenUrls: string[] = [];
+    const spyFetch = async (url: string) => {
+      seenUrls.push(url);
+      return k.fetch(`${ISS}/cdn-cgi/access/certs`);
+    };
+    const pgAuditStub = {
+      kind: "postgres" as const,
+      write: async () => {},
+      list: async () => [],
+      close: async () => {},
+    };
+    const prevCertsUrl = process.env.OBSERVATORY_CF_ACCESS_CERTS_URL;
+    const prevNodeEnv = process.env.NODE_ENV;
+    const prevPlatformEnv = process.env.PLATFORM_ENV;
+    try {
+      const loopbackUrl = "http://127.0.0.1:19876/cdn-cgi/access/certs";
+      process.env.OBSERVATORY_CF_ACCESS_CERTS_URL = loopbackUrl;
+      process.env.NODE_ENV = "test";
+      process.env.PLATFORM_ENV = "dev";
+
+      const devSrv = await createServer({
+        port: 0,
+        development: false,
+        mode: "real",
+        realOnly: true,
+        platformEnv: "dev",
+        trustCfAccess: true,
+        roles: "ana@example.org:admin",
+        cfAccess: { team: "ntwrk", aud: AUD, fetch: spyFetch },
+        audit: pgAuditStub,
+        lab: { dir: join(dir, "lab-cf-dev") },
+        real: { url: undefined, pollMs: 3_600_000, service: false },
+        peopleUrl: false,
+        staffRolesUrl: false,
+      });
+      try {
+        const res = await fetch(`${devSrv.url}/api/me`, { headers: { "cf-access-jwt-assertion": jwt } });
+        expect(res.status).toBe(200);
+        expect(seenUrls).toEqual([loopbackUrl]);
+      } finally {
+        await devSrv.stop();
+      }
+
+      seenUrls.length = 0;
+      process.env.OBSERVATORY_CF_ACCESS_CERTS_URL = "https://evil.example/cdn-cgi/access/certs";
+      const nonLoopbackSrv = await createServer({
+        port: 0,
+        development: false,
+        mode: "real",
+        realOnly: true,
+        platformEnv: "dev",
+        trustCfAccess: true,
+        roles: "ana@example.org:admin",
+        cfAccess: { team: "ntwrk", aud: AUD, fetch: spyFetch },
+        audit: pgAuditStub,
+        lab: { dir: join(dir, "lab-cf-nonloop") },
+        real: { url: undefined, pollMs: 3_600_000, service: false },
+        peopleUrl: false,
+        staffRolesUrl: false,
+      });
+      try {
+        const res = await fetch(`${nonLoopbackSrv.url}/api/me`, { headers: { "cf-access-jwt-assertion": jwt } });
+        expect(res.status).toBe(200);
+        expect(seenUrls).toEqual([`${ISS}/cdn-cgi/access/certs`]);
+      } finally {
+        await nonLoopbackSrv.stop();
+      }
+
+      for (const envCase of [
+        { platformEnv: "staging", nodeEnv: "test" },
+        { platformEnv: "production", nodeEnv: "production" },
+        { platformEnv: "dev", nodeEnv: "production" },
+      ]) {
+        seenUrls.length = 0;
+        process.env.OBSERVATORY_CF_ACCESS_CERTS_URL = loopbackUrl;
+        process.env.NODE_ENV = envCase.nodeEnv;
+        process.env.PLATFORM_ENV = envCase.platformEnv;
+        const srv = await createServer({
+          port: 0,
+          development: false,
+          mode: "real",
+          realOnly: true,
+          platformEnv: envCase.platformEnv,
+          trustCfAccess: true,
+          roles: "ana@example.org:admin",
+          cfAccess: { team: "ntwrk", aud: AUD, fetch: spyFetch },
+          audit: pgAuditStub,
+          lab: { dir: join(dir, `lab-cf-${envCase.platformEnv}-${envCase.nodeEnv}`) },
+          real: { url: undefined, pollMs: 3_600_000, service: false },
+          peopleUrl: false,
+          staffRolesUrl: false,
+        });
+        try {
+          const res = await fetch(`${srv.url}/api/me`, { headers: { "cf-access-jwt-assertion": jwt } });
+          expect(res.status).toBe(200);
+          expect(seenUrls).toEqual([`${ISS}/cdn-cgi/access/certs`]);
+        } finally {
+          await srv.stop();
+        }
+      }
+    } finally {
+      if (prevCertsUrl === undefined) delete process.env.OBSERVATORY_CF_ACCESS_CERTS_URL;
+      else process.env.OBSERVATORY_CF_ACCESS_CERTS_URL = prevCertsUrl;
+      if (prevNodeEnv === undefined) delete process.env.NODE_ENV;
+      else process.env.NODE_ENV = prevNodeEnv;
+      if (prevPlatformEnv === undefined) delete process.env.PLATFORM_ENV;
+      else process.env.PLATFORM_ENV = prevPlatformEnv;
+    }
   });
 });

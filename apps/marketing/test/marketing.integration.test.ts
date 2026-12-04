@@ -1,3 +1,4 @@
+// spec/marketingDevice.md, "Story: Protect attached phones from battery, thermal, and warm-up abuse"
 // Real Postgres (:54339) + real HTTP server integration test suite for @thenetwork/marketing.
 // Proves all 15 Pass-1 & Pass-2 invariants, concurrency locks, security gates,
 // anti-fraud, bandit, BD/QR, VIP, video factory, autopilot daemon + SSE, and live HTTP adapters.

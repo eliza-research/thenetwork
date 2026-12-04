@@ -1,3 +1,4 @@
+// spec/groupFormation.md, "Story: Grow circles that fit and keep crews together"
 import { expect, test } from "vitest";
 import type { MemberId } from "@thenetwork/core";
 import { laneLimits } from "../../core/src/generated/matchLane.ts";

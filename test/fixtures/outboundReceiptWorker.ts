@@ -3,7 +3,7 @@ import { DAY, HOUR, SimClock } from "../../packages/core/src/clock.ts";
 import { OutboundQueue, recipientWindowHasher } from "../../packages/blooio/src/outbound-queue.ts";
 import { ChannelSendError, type DeliveryStatus, type FailureClass, type SendReceipt } from "../../packages/blooio/src/types.ts";
 import { withConformanceDatabase } from "./conformanceDatabase.ts";
-import { serveJourney } from "./serveJourney.ts";
+import { serveJourney, type FiledReceipt } from "./serveJourney.ts";
 
 const unknownTtlMs = HOUR;
 const PHASE_OF = new Map<string, ReceiptPhase>([
@@ -29,6 +29,7 @@ type Lane = {
   allowClaim: boolean;
   autoFail?: ChannelSendError;
   lookup: () => Promise<SendReceipt>;
+  lookupCalls: number;
 };
 
 const ambiguous = () => Promise.reject(new ChannelSendError("receipt lookup has no answer yet", "unknown", 503, "lookup_pending"));
@@ -57,10 +58,13 @@ await withConformanceDatabase("outbound_receipt_conformance", async sql => {
             lane.started?.();
           });
         },
-        receipt: () => lane.lookup(),
+        receipt: () => {
+          lane.lookupCalls++;
+          return lane.lookup();
+        },
       },
     });
-    const lane: Lane = { id: `receipt-conformance-${n}`, clock, queue, allowClaim: true, lookup: ambiguous };
+    const lane: Lane = { id: `receipt-conformance-${n}`, clock, queue, allowClaim: true, lookup: ambiguous, lookupCalls: 0 };
     return lane;
   }
 
@@ -86,10 +90,15 @@ await withConformanceDatabase("outbound_receipt_conformance", async sql => {
     return lane;
   }
 
-  async function statusOf(lane: Lane): Promise<string> {
-    const [row] = await sql<{ status: string }[]>`select status from platform.outbound where id = ${lane.id}`;
+  async function rowOf(lane: Lane): Promise<{ status: string; provider_message_id: string | null; last_error: string | null }> {
+    const [row] = await sql<{ status: string; provider_message_id: string | null; last_error: string | null }[]>`
+      select status, provider_message_id, last_error from platform.outbound where id = ${lane.id}`;
     if (!row) throw new Error(`The outbound row ${lane.id} is missing`);
-    return row.status;
+    return row;
+  }
+
+  async function statusOf(lane: Lane): Promise<string> {
+    return (await rowOf(lane)).status;
   }
 
   async function phaseOf(lane: Lane): Promise<ReceiptPhase> {
@@ -166,9 +175,51 @@ await withConformanceDatabase("outbound_receipt_conformance", async sql => {
     reset: abandonAll,
     async dispatch(key, event) {
       const lane = await laneFor(key);
-      const before = await phaseOf(lane);
+      const beforeRow = await rowOf(lane);
+      const before = PHASE_OF.get(beforeRow.status) ?? "OutsideReceipt";
+      const beforeLookups = lane.lookupCalls;
       await deliver(lane, event);
-      return (await phaseOf(lane)) === before ? "refused" : "accepted";
+      const afterRow = await rowOf(lane);
+      const after = PHASE_OF.get(afterRow.status) ?? "OutsideReceipt";
+      if (after === before) return "refused";
+      const receiptId = `provider-${lane.id}`;
+      let effect: string | undefined;
+      switch (event.type) {
+        case "recordAcceptance":
+          if (afterRow.status !== beforeRow.status && afterRow.provider_message_id === receiptId) {
+            effect = "record-provider-acceptance";
+          }
+          break;
+        case "applyReceipt":
+          if (afterRow.status !== beforeRow.status && afterRow.provider_message_id === receiptId) {
+            effect = "apply-delivery-receipt";
+          }
+          break;
+        case "holdUnrecordedReceipt":
+          if (beforeRow.status === "sending" && afterRow.status === "unknown_acceptance") {
+            effect = "hold-unrecorded-receipt";
+          }
+          break;
+        case "confirmNeverAdmitted":
+          if (beforeRow.status === "unknown_acceptance" && afterRow.status === "retry_scheduled" && lane.lookupCalls > beforeLookups) {
+            effect = "confirm-never-admitted";
+          }
+          break;
+        case "expireUnknown":
+          if (beforeRow.status === "unknown_acceptance" && afterRow.status === "failed_unknown") {
+            effect = "expire-unknown-acceptance";
+          }
+          break;
+        case "recordProviderError":
+          if (beforeRow.status === "sending" && afterRow.status !== "sending" && afterRow.last_error !== null) {
+            effect = "record-provider-error";
+          }
+          break;
+      }
+      const receipts: FiledReceipt[] = effect
+        ? [{ spec: "outboundReceipt", effect, step: event.type, event }]
+        : [];
+      return { outcome: "accepted", receipts };
     },
     async observe(key): Promise<ReceiptLifecycle> {
       return { phase: await phaseOf(await laneFor(key)) };

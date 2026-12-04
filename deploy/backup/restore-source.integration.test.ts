@@ -63,7 +63,7 @@ test.skipIf(!pgAvailable)("restore refuses --roles on the source server reached 
 
 test.skipIf(!pgAvailable).each(["localhost", "127.0.0.1"])(
   "restore refuses a scratch database used as the replay source through %s", async hostname => {
-    // spec/databaseRestore.md, "Carry privacy changes made after the backup into the restored database"
+    // spec/databaseRestore.md, "Story: Carry privacy changes made after the backup into the restored database"
     await backup({ url: withDatabase(ADMIN, SRC), outDir: dir, roles: false });
     const replay = new URL(withDatabase(ADMIN, SCRATCH));
     replay.hostname = hostname;

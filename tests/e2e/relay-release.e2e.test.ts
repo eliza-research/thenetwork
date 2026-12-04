@@ -1,3 +1,7 @@
+// spec/relayDecision.md, "Story: Share only the item I approved"
+// spec/relayDecision.md, "Story: Keep unsafe items from reaching a match"
+// spec/relayDecision.md, "Story: Relay only to the match I named"
+// spec/relayLifecycle.md, "Story: Decide and deliver a selected relay item"
 // The relay classifier decides alone: no held text waits for staff. Eligibility is the canonical platform state.
 // Real service route and migrated Postgres; fictional adults, dry-run delivery only.
 import { afterAll, beforeAll, describe, expect, test } from "vitest";

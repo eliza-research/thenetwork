@@ -1,3 +1,4 @@
+// spec/pairValue.md, "Story: Keep a match between people of similar standing"
 // The Intro lane's standing band through every ntwrk generator (spec/pairValue.md, "A pair needs
 // both utilities over the floor and a standing gap within the band"): two adults whose asks and
 // offers complement each other but whose private standing gap is beyond the band plus both

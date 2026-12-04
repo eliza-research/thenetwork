@@ -1,3 +1,4 @@
+// spec/marketingDevice.md, "Story: Protect attached phones from battery, thermal, and warm-up abuse"
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { SimClock } from "../../../packages/core/src/clock.ts";
 import {

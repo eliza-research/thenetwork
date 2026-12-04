@@ -1,4 +1,6 @@
 // spec/photoUploadPage.md, "The server answer decides between saved, refused, closed and a retry"
+// spec/photoUploadPage.md, "Story: A used or expired link stores nothing"
+// spec/photoUploadPage.md, "Story: Reach every outcome"
 import { crc32, deflateSync } from "node:zlib";
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "vitest";
 import { SQL } from "../../packages/core/src/runtime/postgres.ts";

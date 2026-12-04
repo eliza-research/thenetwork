@@ -1,3 +1,4 @@
+// spec/venueSelection.md, "Story: Bound travel time and score fair midpoints"
 import { describe, expect, test } from "vitest";
 import {
   ALL_SEED_VENUES,

@@ -1,3 +1,8 @@
+// spec/authorizationPages.md, "Story: See one clear page at each step of connecting my assistant"
+// spec/authorizationPages.md, "Story: Prove my phone on this page"
+// spec/authorizationPages.md, "Story: Decide what my assistant can do"
+// spec/authorizationPages.md, "Story: Understand a page that stops the connection"
+// spec/memberAge.md, "Story: Track age from a birth date"
 import { mkdirSync, renameSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";

@@ -1,3 +1,4 @@
+// spec/staffSafetyService.md, "Story: Route an agent signal to an accountable decision"
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";

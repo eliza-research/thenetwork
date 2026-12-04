@@ -8,7 +8,7 @@ import { dropDb, migratedDb, pgAvailable } from "../../platform/test/pg.ts";
 import { importPublicEvents } from "../service/import-public-events.ts";
 import { NetworkService } from "../service/service.ts";
 
-// spec/monthlyGatheringRsvp.md, "Choose how to attend the monthly gathering"
+// spec/monthlyGatheringRsvp.md, "Story: Choose how to attend the monthly gathering"
 test.skipIf(!pgAvailable)("signed gathering RSVPs bind to the approved app and revision and never exceed remaining seats", async () => {
   const url = await migratedDb("network_gathering_rsvp");
   const sql = new SQL(url);

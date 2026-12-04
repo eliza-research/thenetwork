@@ -1,3 +1,5 @@
+// spec/consoleWorkspace.md, "Story: Play the simulated world"
+// spec/consolePanels.md, "Story: Play the game tab and its levels"
 import { expect, test } from "vitest";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";

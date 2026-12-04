@@ -1,5 +1,20 @@
+// spec/browserJoin.md, "Story: Confirm my own phone"
+// spec/otpLimits.md, "Story: Prove ownership of my phone"
+// spec/outboundReceipt.md, "Story: Know whether a queued message reached the provider"
+// spec/photoRetention.md, "Story: Add and remove photos for private matching"
+// spec/externalEventBridge.md, "Story: Ingest and publish only sanctioned, anchored, capacity-safe external events"
+// spec/externalEventBridge.md, "Story: Protect anchors from empty events, screen adult RSVPs, and quality-gate invites"
+// spec/publicEventCatalog.md, "Story: Keep the deployed catalog current"
+// spec/venueSelection.md, "Story: Maintain catalog freshness, closure quarantine, and deterministic venue scores"
+// spec/automatedReview.md, "Story: Contact a member only after a recorded approval"
+// spec/cloudDeliveryReceipt.md, "Story: Recover a delivery through the canonical Cloud transport"
+// spec/cloudSignIn.md, "Story: Use my Cloud identity to sign in to this app"
+// spec/staffSignIn.md, "Story: Start a console that holds real data only behind single sign-on"
+// spec/opsAlertDispatch.md, "Story: Receive useful operations alerts without duplicate notices"
+// spec/databaseRestore.md, "Story: Check a backup by restoring it into a new database"
 import { createHash } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
+import { attachQaProbes, OVERFLOW_CHECK_SCRIPT } from "../../tools/vibestack/vibestack/qa/evidence.ts";
 import { createOps, opsConfigFromEnv, PgAlertStore, runtimeProbe, webhookPoster } from "../../deploy/backend/ops.ts";
 import { assertBucketPrivate } from "../../deploy/backup/lib.ts";
 import {
@@ -137,17 +152,33 @@ describe.skipIf(!pgAvailable)("Full-stack E2E over real Postgres + real HTTP + T
         const pwContext = await pwBrowser.newContext();
         try {
           await pwContext.route("https://**/*", (route: { abort(): Promise<void> }) => route.abort());
+          await pwContext.route("**/_t", (route: { fulfill(opts: { status: number }): Promise<void> }) => route.fulfill({ status: 204 }));
           const page = await pwContext.newPage();
-          await page.goto(`${st.sites.peon.origin}/join`);
-          await page.waitForSelector(`[data-turnstile-twin][data-sitekey="${fleet.turnstile.defaultSiteKey}"]`, { state: "attached" });
-          const widgetPhone = newPhone();
-          fleet.twilioVerify.setNextCode("778899");
-          await page.getByLabel("Mobile number").fill(widgetPhone.slice(2));
-          await page.getByRole("button", { name: "Text me a code" }).click();
-          await page.getByLabel(/code/i).waitFor({ timeout: 15_000 });
-          expect(fleet.traffic("turnstile").some((t) => t.method === "GET" && t.path === "/turnstile/v0/api.js" && t.status === 200)).toBe(true);
-          expect(fleet.traffic("turnstile").some((t) => t.method === "POST" && t.path === "/turnstile/v0/siteverify" && t.status === 200)).toBe(true);
-          expect(fleet.traffic("twilio-verify").some((t) => t.path.endsWith("/Verifications") && t.status === 201)).toBe(true);
+          const probes = attachQaProbes(page, { ignoreUrlPatterns: [/\/api\/me$/] });
+          try {
+            await page.goto(`${st.sites.peon.origin}/join`);
+            await page.waitForSelector(`[data-turnstile-twin][data-sitekey="${fleet.turnstile.defaultSiteKey}"]`, { state: "attached" });
+            const widgetPhone = newPhone();
+            fleet.twilioVerify.setNextCode("778899");
+            await page.getByLabel("Mobile number").fill(widgetPhone.slice(2));
+            await page.getByRole("button", { name: "Text me a code" }).click();
+            await page.getByLabel(/code/i).waitFor({ timeout: 15_000 });
+            const qaBundle = await probes.collect({
+              storyId: 'spec/browserJoin.md, "Story: Confirm my own phone"',
+              checkOverflow: true,
+            });
+            const overflowFindings = await page.evaluate(OVERFLOW_CHECK_SCRIPT);
+            expect(qaBundle.pageErrors).toEqual([]);
+            expect(qaBundle.consoleErrors).toEqual([]);
+            expect(qaBundle.failedRequests).toEqual([]);
+            expect(qaBundle.overflowFindings).toEqual([]);
+            expect(overflowFindings).toEqual([]);
+            expect(fleet.traffic("turnstile").some((t) => t.method === "GET" && t.path === "/turnstile/v0/api.js" && t.status === 200)).toBe(true);
+            expect(fleet.traffic("turnstile").some((t) => t.method === "POST" && t.path === "/turnstile/v0/siteverify" && t.status === 200)).toBe(true);
+            expect(fleet.traffic("twilio-verify").some((t) => t.path.endsWith("/Verifications") && t.status === 201)).toBe(true);
+          } finally {
+            probes.detach();
+          }
         } finally {
           await pwContext.close();
           await pwBrowser.close();

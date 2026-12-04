@@ -1,3 +1,4 @@
+// spec/selectionRun.md, "Story: Select compatible proposals within the run’s limits"
 // Global selection (spec/selectionRun.md) through the real engine: every pass, exploration
 // included, respects the pack's refusal (upstream PR #489), and greedy refusals leave no blocking pair.
 import { expect, test } from "vitest";

@@ -1,3 +1,9 @@
+// spec/agentPhoneHandoff.md, "Story: Confirm my own phone during signup"
+// spec/agentSignup.md, "Story: Join through my agent and confirm my own phone"
+// spec/mcpSignupDraft.md, "Story: Prepare an editable Join form after authorization"
+// spec/mcpSignupDraft.md, "Story: Drop the draft when I can no longer use it"
+// spec/memberAge.md, "Story: Join at the eligible age"
+// spec/baseProfileShare.md, "Story: Reuse my approved basics in a second app"
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import { UNDER_MIN_AGE_DECLINE } from "../../packages/core/src/policy.ts";
 import { SQL } from "../../packages/core/src/runtime/postgres.ts";

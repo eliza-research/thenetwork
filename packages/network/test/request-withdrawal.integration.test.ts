@@ -1,3 +1,5 @@
+// spec/memberRequest.md, "Story: Ask to meet someone and change my mind while the search is open"
+// spec/memberRequestJourney.md, "Story: Keep control of my request for an introduction"
 import { expect, test } from "vitest";
 import { DAY } from "@thenetwork/core";
 import { Mini } from "./mini.ts";

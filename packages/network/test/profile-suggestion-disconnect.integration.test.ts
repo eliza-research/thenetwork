@@ -1,3 +1,4 @@
+// spec/profileSuggestionSource.md, "Story: Stop collection or remove data from one connector"
 /** Real SQL + service route integration; only the external Cloud revoked-owner proof is synthetic. */
 import { serveHttp } from "../../core/src/runtime/http.ts";
 import { afterAll, beforeAll, beforeEach, expect, test } from "vitest";

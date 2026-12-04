@@ -1,3 +1,4 @@
+// spec/meetupCoordination.md, "Story: Coordinate safe on-site arrivals and backup pivots"
 import { describe, expect, test } from "vitest";
 import {
   ALL_SEED_VENUES,

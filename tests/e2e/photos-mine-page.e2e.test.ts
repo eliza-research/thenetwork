@@ -1,4 +1,6 @@
 // spec/photosMinePage.md, "The person takes back one share at a time, and only the server's answer marks it taken back"
+// spec/photosMinePage.md, "Story: A timed-out or moved link shows nothing"
+// spec/photosMinePage.md, "Story: Reach every outcome"
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "vitest";
 import { SQL } from "../../packages/core/src/runtime/postgres.ts";
 import { svcSign } from "../../packages/core/src/svc/svc-auth.ts";

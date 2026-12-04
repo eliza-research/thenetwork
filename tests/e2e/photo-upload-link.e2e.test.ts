@@ -1,3 +1,4 @@
+// spec/photoUploadLink.md, "Story: Add my photos with a private one-time link"
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { SQL } from "../../packages/core/src/runtime/postgres.ts";

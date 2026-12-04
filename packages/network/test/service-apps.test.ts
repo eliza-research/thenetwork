@@ -1121,7 +1121,7 @@ describe.skipIf(!pgAvailable)("network service, several apps (Postgres)", () => 
     expect(await command(otherList)).toEqual({ status: 409, text: "" });
   }, T);
 
-  // spec/product/stories.md, "Seed invitations use the same acceptance rules"
+  // spec/seedInvitation.md, "Story: Decide whether to join the cohort"
   test("a scoped staff seed batch is private and only creates membership on its first verified acceptance", async () => {
     const clock = new SimClock(Date.UTC(2026, 9, 9, 16));
     const sent: SendRequest[] = [];

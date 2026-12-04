@@ -1,3 +1,5 @@
+// spec/meetingSettlement.md, "Story: Confirm a booked meeting after the details arrive"
+// spec/replyDuplication.md, "Story: Withdraw from more than one meeting"
 import { expect, test } from "vitest";
 import { DAY, HOUR, MINUTE } from "@thenetwork/core";
 import { confirmationWindowHours } from "../../core/src/generated/meetingSettlement.ts";

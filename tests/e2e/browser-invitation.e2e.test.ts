@@ -1,4 +1,8 @@
 // spec/browserJoin.md, "A Peon invitation stays in memory until the verified account agrees to join"
+// spec/browserJoin.md, "Story: Open the join page from my agent's link"
+// spec/browserJoin.md, "Story: Confirm my details and join"
+// spec/browserJoin.md, "Story: Send each form only once"
+// spec/browserJoin.md, "Story: Reach every outcome"
 // Set PLAYWRIGHT_MODULE to the same local Playwright installation as auth-feedback.e2e.test.ts.
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
