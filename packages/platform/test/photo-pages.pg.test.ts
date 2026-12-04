@@ -471,6 +471,14 @@ describe.skipIf(!pgAvailable)("photo pages: one step each, from a link, for the 
     expect(await r.photos.remove(r.sender, "slop", r.ids[2]!)).toBe(true);
     expect(await r.relay.holdings(r.sender, "slop")).toEqual([]);
     expect(await mineAccess(r)).toEqual([]);
+
+    const e = await world();
+    const ended = await e.ask([1, 2]);
+    expect(ended.phase).toBe("asking");
+    expect(await e.photos.remove(e.sender, "slop", e.ids[0]!)).toBe(true);
+    expect(await e.photos.remove(e.sender, "slop", e.ids[1]!)).toBe(true);
+    expect((await sql.begin(tx => e.relay.answer(tx, ended.offerId!, e.recipient, "yes"))).outcome).toBe("ended");
+    expect(await e.itemsOf(ended.offerId!)).toEqual([]);
   }, T);
 
   test("the photo list shows numbers, names, days and who has each, never ids or links; names are checked for format and are unique", async () => {
