@@ -27,3 +27,28 @@ test("a plural photo delete with other words after it stays not a delete", () =>
     expect(photoDeleteRequest(text), text).toBe(false);
   }
 });
+
+test("a singular photo delete with a polite tail stays not a delete", () => {
+  for (const text of [
+    "delete my photo thanks",
+    "delete my photo please",
+    "delete my photo thank you",
+    "remove my pic, thank you",
+    "erase my picture thanks",
+    "delete photo thanks",
+    "delete photo please",
+  ]) {
+    expect(photoDeleteRequest(text), text).toBe(false);
+  }
+});
+
+test("an all photo delete with a polite tail reads as a delete", () => {
+  for (const text of [
+    "delete all my photo thanks",
+    "delete all my photo please",
+    "delete all my photos thanks",
+    "delete all of my photo thank you",
+  ]) {
+    expect(photoDeleteRequest(text), text).toBe(true);
+  }
+});
