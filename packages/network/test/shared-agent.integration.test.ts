@@ -1542,6 +1542,32 @@ test("a no-keyword join answers with the welcome and the looking-for question in
   expect(escaped).toBe(before);
 }, 60_000);
 
+test("ordinary Network texts stay out of Local Exchange until the member turns it on", async () => {
+  const phone = "+12125550187", before = escaped;
+  const say = async (id: string, text: string) => {
+    clock.advance(MINUTE);
+    const response = await post(turn(id, phone, text));
+    expect(response.status).toBe(200);
+    return response.json() as Promise<any>;
+  };
+  expect(await say("exchange-optin-start", "hello")).toMatchObject({ app: "ntwrk", reason: "onboarding_asked" });
+  const joined = await say("exchange-optin-join", "Noa, 31");
+  expect(joined).toMatchObject({ app: "ntwrk", reason: "joined" });
+  expect(await say("exchange-optin-apps", "friends")).toMatchObject({ app: "ntwrk", outcome: "handled" });
+  const listings = () => sql`select title, status from network.exchange_items where member_id=${joined.memberId} order by created_at`;
+  const asks = [["exchange-optin-ask", "Looking for a tennis partner this weekend"], ["exchange-optin-free", "free Saturday afternoon"]];
+  for (const [id, text] of asks) expect((await say(id!, text!)).reason).not.toBe("exchange");
+  expect(await say("exchange-optin-list", "what am I looking for")).toMatchObject({ reason: "standing_intents" });
+  expect(await say("exchange-optin-pause", "PAUSE 1")).toMatchObject({ reason: "standing_intents", replies: [expect.stringMatching(/^Paused: /)] });
+  expect(await listings()).toEqual([]);
+  const person = (await service.accounts.personFor(phone))!;
+  const membership = (await service.people.getMembership(person.id, "ntwrk"))!;
+  await service.people.putMembership({ ...membership, profile: { ...membership.profile, lanesPreferences: { exchangeEnabled: true, publicTags: [] } } });
+  expect(await say("exchange-optin-post", "free bookshelf, pickup in Astoria")).toMatchObject({ reason: "exchange" });
+  expect(await listings()).toEqual([{ title: "free bookshelf, pickup in Astoria", status: "active" }]);
+  expect(escaped).toBe(before);
+}, 60_000);
+
 // spec/textEnrollment.md, "A current Network member's answer controls other-app enrollment"
 test("a bare Friends answer to the pending shared-line question enrolls the current member", async () => {
   const phone = "+12125550139";

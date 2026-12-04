@@ -866,6 +866,14 @@ export class NetworkService implements RuntimeHost {
     });
   }
 
+  private async localExchangeEnabled(e164: string): Promise<boolean> {
+    const person = await this.accounts.personFor(e164);
+    if (!person) return false;
+    const host = (await this.people.memberships(person.id)).find(m => m.state !== "removed" && m.state !== "invited"
+      && typeof m.profile?.lanesPreferences === "object" && m.profile.lanesPreferences !== null);
+    return (host?.profile.lanesPreferences as { exchangeEnabled?: unknown } | undefined)?.exchangeEnabled === true;
+  }
+
   private async homeHelpSender(tx: SQL, rt: NetworkRuntime, memberId: MemberId, sender: string): Promise<boolean> {
     return await boundedHomeHelpSenderCurrent(this.accountsFor(tx), rt.app, { memberId, e164: sender })
       && await this.homeHelpAuthority().ownerEligible(tx, { app: rt.app.id, requesterId: memberId });
@@ -4187,7 +4195,7 @@ export class NetworkService implements RuntimeHost {
       if (commandText && signedDirect && rt.app.id === "ntwrk" && standingIntentCommand(ev.text)?.kind !== "ListIntents" && rt.signedMemberTurn(memberId, rowId)) {
         const previewCity: City = isCity(rt.city) ? rt.city : "nyc";
         const previewEx = parseExchangeCommand(ev.text, { age: ADULT_AGE, source: "thread", defaultCity: previewCity });
-        if (previewEx.kind !== "none") {
+        if (previewEx.kind !== "none" && await this.localExchangeEnabled(signedDirect.from)) {
           rt.unit.memberCommand = async tx => {
             const accounts = this.accountsFor(tx);
             const binding = await memberCommandOwner(tx, accounts, { app: rt.app, memberId, e164: signedDirect.from });
