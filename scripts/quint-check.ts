@@ -14,6 +14,8 @@ const DEFAULT_CACHE_DIR = join(ROOT, ".cache/quint-models");
 const QUINT = join(ROOT, "tools/vibestack/node_modules/.bin/quint");
 const QUINT_PKG = join(ROOT, "tools/vibestack/node_modules/@informalsystems/quint/package.json");
 const SIMULATOR = join(ROOT, "tools/vibestack/vibestack/simulator.ts");
+const RUNNER = join(ROOT, "tools/vibestack/vibestack/run.ts");
+const CHECKER = join(ROOT, "scripts/quint-check.ts");
 const SIMULATOR_OWNER = {};
 const SEED = "0x5eed";
 
@@ -30,9 +32,34 @@ function quintVersionKey(): string {
   }
 }
 
-function modelCacheKey(text: string, verify: boolean, typecheckOnly: boolean, safetyCap: number): string {
+function fileKey(path: string, readFile: (p: string) => Buffer | string = readFileSync): string {
+  try {
+    return createHash("sha256").update(readFile(path)).digest("hex");
+  } catch {
+    return "unknown";
+  }
+}
+
+export function modelCacheKey(
+  text: string,
+  verify: boolean,
+  typecheckOnly: boolean,
+  safetyCap: number,
+  readFile: (p: string) => Buffer | string = readFileSync,
+): string {
   return createHash("sha256")
-    .update(JSON.stringify({ v: 1, quint: quintVersionKey(), seed: SEED, verify, typecheckOnly, safetyCap: Number.isFinite(safetyCap) ? safetyCap : "inf", text }))
+    .update(JSON.stringify({
+      v: 3,
+      quint: quintVersionKey(),
+      simulator: fileKey(SIMULATOR, readFile),
+      runner: fileKey(RUNNER, readFile),
+      checker: fileKey(CHECKER, readFile),
+      seed: SEED,
+      verify,
+      typecheckOnly,
+      safetyCap: Number.isFinite(safetyCap) ? safetyCap : "inf",
+      text,
+    }))
     .digest("hex")
     .slice(0, 24);
 }
