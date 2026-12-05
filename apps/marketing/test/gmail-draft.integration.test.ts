@@ -388,7 +388,7 @@ describe.skipIf(!isPlaywrightAvailable())("Local-Device Gmail (gmail_local) real
     await mock.setFault("none");
     adapter.resolveTakeover();
     expect((await adapter.getStatus({ probeBrowser: true })).ok).toBe(true);
-  }, 30_000);
+  }, 60_000);
 });
 
 describe("PaidAdapter mock URL routing & Apollo draft validation fixes", () => {

@@ -2820,6 +2820,91 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
             return jsonResponse({ ok: true, recorded, ...(replayedCount > 0 ? { replayed: replayedCount } : {}) });
           }
 
+          if (path === "/api/webhooks/attribution") {
+            const sigHeader =
+              request.headers.get("x-webhook-signature") ??
+              request.headers.get("x-attribution-signature");
+            const attrSecret = env.MARKETING_ATTRIBUTION_SECRET || (deployedEnv ? env.MARKETING_WEBHOOK_SECRET : undefined);
+            if (!verifyWebhookHmac(rawText, sigHeader, attrSecret, deployedEnv)) {
+              return jsonResponse({ error: "Invalid webhook signature" }, 401);
+            }
+            if (payload.isAdultVerified !== true) {
+              return jsonResponse({ error: "Verified adult signup required" }, 400);
+            }
+            const appId = parseBrandAppId(payload.app ?? payload.appId, "ntwrk");
+            const memberId = typeof payload.memberId === "string" && payload.memberId.trim()
+              ? payload.memberId.trim()
+              : `member-${clock.now()}`;
+            const rawAttr =
+              payload.attribution && typeof payload.attribution === "object" && !Array.isArray(payload.attribution)
+                ? (payload.attribution as Record<string, unknown>)
+                : {};
+            const city = typeof payload.city === "string" && payload.city.trim()
+              ? payload.city.trim().toLowerCase()
+              : typeof rawAttr.city === "string" && rawAttr.city.trim()
+                ? rawAttr.city.trim().toLowerCase()
+                : "nyc";
+            const qrBatchCode =
+              typeof rawAttr.qrCode === "string" && rawAttr.qrCode.trim()
+                ? rawAttr.qrCode.trim()
+                : typeof rawAttr.qrBatch === "string" && rawAttr.qrBatch.trim()
+                  ? rawAttr.qrBatch.trim()
+                  : null;
+            const defaultCampaignId =
+              (await opts.store.listCampaigns({ status: "active", limit: 1 }))[0]?.id ??
+              (await opts.store.listCampaigns({ limit: 1 }))[0]?.id;
+            const campaignId =
+              typeof payload.campaignId === "string" && payload.campaignId.trim()
+                ? payload.campaignId.trim()
+                : defaultCampaignId;
+            if (!campaignId) {
+              return jsonResponse({ ok: true, recorded: false, reason: "no_campaign" });
+            }
+            const attrEv = await opts.store.recordAttributionEvent({
+              campaignId,
+              qrBatchCode,
+              eventKind: "signup_verified_adult",
+              city,
+              appId,
+              count: 1,
+              dedupeKey: `signup-attribution:${appId}:${memberId}`,
+              metadata: {
+                source: "platform_signup_webhook",
+                memberId,
+                utmSource: typeof rawAttr.utmSource === "string" ? rawAttr.utmSource : "",
+                utmMedium: typeof rawAttr.utmMedium === "string" ? rawAttr.utmMedium : "",
+                utmCampaign: typeof rawAttr.utmCampaign === "string" ? rawAttr.utmCampaign : "",
+                utmContent: typeof rawAttr.utmContent === "string" ? rawAttr.utmContent : "",
+                mcCode: typeof rawAttr.mcCode === "string" ? rawAttr.mcCode : "",
+                desireLane: typeof rawAttr.desireLane === "string" ? rawAttr.desireLane : "",
+                entrySurface: typeof rawAttr.entrySurface === "string" ? rawAttr.entrySurface : "web",
+                landingPath: typeof rawAttr.landingPath === "string" ? rawAttr.landingPath : "",
+              },
+            });
+            if (attrEv.replayed !== true) {
+              if (qrBatchCode) {
+                await opts.store.incrementQrBatchStats(qrBatchCode, { verifiedSignups: 1 }).catch(() => undefined);
+              }
+              await applyAttributionToBandit(opts.store, attrEv, clock).catch(() => undefined);
+              analytics.invalidateCache();
+              eventHub.publish("attribution", {
+                action: "webhook_signup_attribution",
+                id: attrEv.id,
+                appId,
+                city,
+                memberId,
+              });
+            }
+            return jsonResponse({
+              ok: true,
+              recorded: attrEv.replayed !== true,
+              replayed: attrEv.replayed === true,
+              eventId: attrEv.id,
+              appId,
+              city,
+            });
+          }
+
           return jsonResponse({ error: `Unknown webhook route: ${path}` }, 404);
         } catch (err) {
           return mapErrorToResponse(err);
