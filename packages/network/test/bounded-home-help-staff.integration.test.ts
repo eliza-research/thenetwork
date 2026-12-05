@@ -4,7 +4,7 @@ import { existsSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { SQL } from "../../core/src/runtime/postgres.ts";
 import { findExecutable } from "../../core/src/runtime/process.ts";
-import { applySchema, DEV_PG_PORT, devPgUp } from "../../db/dev-pg.ts";
+import { cloneTestDb, DEV_PG_PORT } from "../../db/dev-pg.ts";
 import { staffUser } from "../../../apps/observatory/src/staff.ts";
 import type { StaffUser } from "../../../apps/observatory/src/types.ts";
 import { handleBoundedHomeHelpStaff, writeBoundedHomeHelpStaffAudit, type BoundedHomeHelpStaffDeps } from "../service/bounded-home-help-staff.ts";
@@ -28,10 +28,7 @@ describe.skipIf(!pgAvailable)("staff home-help decision (Postgres)", () => {
   });
 
   beforeAll(async () => {
-    await devPgUp();
-    const admin = new SQL(`${base}/postgres`);
-    try { await admin.unsafe(`create database ${db}`); } finally { await admin.close(); }
-    await applySchema(`${base}/${db}`);
+    await cloneTestDb(db);
     sql = new SQL(`${base}/${db}`);
     for (const member of ["requester", "helper-one", "helper-two"]) {
       const person = randomUUID();

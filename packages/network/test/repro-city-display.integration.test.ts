@@ -3,7 +3,7 @@ import {afterAll,beforeAll,expect,test} from "vitest";
 import {randomUUID} from "node:crypto";
 import {SQL} from "../../core/src/runtime/postgres.ts";
 import {DAY,MINUTE,SimClock} from "@thenetwork/core";
-import {applySchema,DEV_PG_PORT} from "../../db/dev-pg.ts";
+import {cloneTestDb,DEV_PG_PORT} from "../../db/dev-pg.ts";
 import {TURN_PATH,DELIVER_PATH,type TurnRequest} from "../../core/src/svc/contract.ts";
 import {svcSign,svcVerify} from "../../core/src/svc/svc-auth.ts";
 import {CloudChannelAdapter,DELIVER_RECEIPT_PATH} from "../service/cloud-channel.ts";
@@ -39,7 +39,7 @@ const changeHome=async(memberId:string,phone:string,homeCity:string)=>{
   return (service as any).correctHome({app,personId:person.id,memberId,e164:phone},{homeCity});
 };
 beforeAll(async()=>{
-  await admin.unsafe(`create database ${db}`);await applySchema(url,{lockTimeout:"5s"});sql=new SQL({url,max:4});
+  await cloneTestDb(db);sql=new SQL({url,max:4});
   cloud=await serveHttp({hostname:"127.0.0.1",port:0,fetch:async req=>{
     const path=new URL(req.url).pathname,raw=await req.text(),auth=await svcVerify(secret,{method:req.method,path,headers:req.headers,body:raw,nowS:Math.floor(clock.now()/1000)});
     expect(auth.ok).toBe(true);

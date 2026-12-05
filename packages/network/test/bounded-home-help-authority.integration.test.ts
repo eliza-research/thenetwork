@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { HOUR } from "@thenetwork/core";
 import { SQL } from "../../core/src/runtime/postgres.ts";
 import { findExecutable } from "../../core/src/runtime/process.ts";
-import { applySchema, DEV_PG_PORT, devPgUp } from "../../db/dev-pg.ts";
+import { cloneTestDb, DEV_PG_PORT } from "../../db/dev-pg.ts";
 import { Accounts } from "../../platform/src/accounts.ts";
 import { APPS } from "../../platform/src/apps.ts";
 import { PgPeopleStore } from "../../platform/src/pg-store.ts";
@@ -56,10 +56,7 @@ describe.skipIf(!pgAvailable)("canonical home-help roster authority (Postgres)",
   });
 
   beforeAll(async () => {
-    await devPgUp();
-    const admin = new SQL(`${base}/postgres`);
-    try { await admin.unsafe(`create database ${db}`); } finally { await admin.close(); }
-    await applySchema(`${base}/${db}`);
+    await cloneTestDb(db);
     sql = new SQL(`${base}/${db}`);
     const mini = new Mini(members, { inlineJudge: holdEveryItem.inline });
     const accounts = accountsFor(sql);

@@ -18,7 +18,7 @@ import { businessSeats } from "@thenetwork/engine";
 import { signBlooioPayload } from "../../blooio/src/blooio/webhook.ts";
 import { TURN_PATH, type TurnRequest } from "../../core/src/svc/contract.ts";
 import { svcSign } from "../../core/src/svc/svc-auth.ts";
-import { applySchema, DEV_PG_PORT, devPgUp } from "../../db/dev-pg.ts";
+import { cloneTestDb, DEV_PG_PORT } from "../../db/dev-pg.ts";
 import { DryRunAdapter } from "../service/channel.ts";
 import { businessHooks } from "../service/packs.ts";
 import { NetworkService, WEBHOOK_PATH } from "../service/service.ts";
@@ -78,10 +78,7 @@ function service(clock: SimClock) {
 
 describe.skipIf(!pgAvailable)("peon postings: text intake, restart, staff API (NetworkService, Postgres)", () => {
   beforeAll(async () => {
-    await devPgUp();
-    await admin(`drop database if exists ${DB} with (force)`);
-    await admin(`create database ${DB}`);
-    await applySchema(URL_, { reset: true, lockTimeout: "5s" });
+    await cloneTestDb(DB);
     sql = new SQL({ url: URL_, max: 2 });
   }, T);
   afterAll(async () => {

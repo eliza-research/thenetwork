@@ -16,7 +16,7 @@ import { SQL } from "../../core/src/runtime/postgres.ts";
 import { DAY, HOUR, MINUTE, SimClock } from "@thenetwork/core";
 import { signBlooioPayload } from "../../blooio/src/blooio/webhook.ts";
 import type { SendRequest } from "../../blooio/src/types.ts";
-import { applySchema, DEV_PG_PORT, devPgUp } from "../../db/dev-pg.ts";
+import { cloneTestDb, DEV_PG_PORT, devPgUp } from "../../db/dev-pg.ts";
 import type { AppId } from "../../platform/src/apps.ts";
 import { PgPeopleStore } from "../../platform/src/pg-store.ts";
 import { BlooioAdapter, DryRunAdapter } from "../service/channel.ts";
@@ -118,12 +118,14 @@ async function verifyFriends(svc: NetworkService, ...memberIds: string[]) {
   }
 }
 
+async function fresh() { await sql?.close(); await cloneTestDb(DB, { skipUp: true }); sql = new SQL({ url: URL_, max: 2 }); }
+
 /** One run: onboarding on both apps, optionally Ana blocks Ben on The Network, Ana asks for a climbing partner on the friends app, the engine runs, every item is approved. */
 async function run(block: boolean) {
   // Close the previous run's service first: its pool (8 connections, a session advisory lock per sender
   // while a message is handled) must not stay open while this run drops and rebuilds the schema under it.
   await closeAll();
-  await applySchema(URL_, { reset: true, lockTimeout: "5s" });
+  await fresh();
   const clock = new SimClock(START);
   const svc = new NetworkService({
     url: URL_, clock, instance: "crossapp", log: () => {}, env: { PLATFORM_ENV: "dev" },
@@ -166,7 +168,7 @@ describe.skipIf(!pgAvailable)("cross_app_leak: two apps, shared people (Postgres
   });
 
   test("inferred matching needs confirmation and Google-derived facts remain excluded", async () => {
-    await applySchema(URL_, { reset: true, lockTimeout: "5s" });
+    await fresh();
     const clock = new SimClock(START);
     const svc = new NetworkService({ url: URL_, clock, instance: "inferred-facet", log: () => {}, env: { PLATFORM_ENV: "dev" }, networks: APPS_RUN.map(app => ({ id: `${app}:nyc` })) });
     open.push(svc);
@@ -211,7 +213,7 @@ describe.skipIf(!pgAvailable)("cross_app_leak: two apps, shared people (Postgres
   // spec/outboundAdmission.md, "Recheck blocks between the participants before contact"
   test("a committed block suppresses a queued invitation and closes its opportunity in another app", async () => {
     await closeAll();
-    await applySchema(URL_, { reset: true, lockTimeout: "5s" });
+    await fresh();
     const clock = new SimClock(START);
     const sends: SendRequest[] = [];
     const friends = new BlooioAdapter({ app: FR, from: "+12125550099", clock, log: () => {}, provider: {

@@ -9,7 +9,7 @@ import {randomUUID} from "node:crypto";
 import {readFile} from "node:fs/promises";
 import {SQL} from "../../core/src/runtime/postgres.ts";
 import {DAY,HOUR,MINUTE,SimClock} from "@thenetwork/core";
-import {applySchema,DEV_PG_PORT} from "../../db/dev-pg.ts";
+import {cloneTestDb,DEV_PG_PORT} from "../../db/dev-pg.ts";
 import {TURN_PATH,RELAY_PATH,DELIVER_PATH,type RelaySendRequest,type TurnRequest} from "../../core/src/svc/contract.ts";
 import {svcSign,svcVerify} from "../../core/src/svc/svc-auth.ts";
 import {CloudChannelAdapter,DELIVER_RECEIPT_PATH} from "../service/cloud-channel.ts";
@@ -75,7 +75,7 @@ const gateDispatch=()=>{
   return {atGate,resume:()=>{resume();checks.leaks=original;}};
 };
 beforeAll(async()=>{
-  await admin.unsafe(`create database ${db}`);await applySchema(url,{lockTimeout:"5s"});sql=new SQL({url,max:4});
+  await cloneTestDb(db,{skipUp:true});sql=new SQL({url,max:4});
   cloud=await serveHttp({hostname:"127.0.0.1",port:0,fetch:async req=>{
     const path=new URL(req.url).pathname,raw=await req.text(),auth=await svcVerify(secret,{method:req.method,path,headers:req.headers,body:raw,nowS:Math.floor(clock.now()/1000)});
     expect(auth.ok).toBe(true);const input=JSON.parse(raw);expect([a,b,c,"+12125550214","+12125550215","+12125550216","+12125550217","+12125550218","+12125550219","+12125550220","+12125550221","+12125550222","+12125550227","+12125550228","+12125550229","+12125550230","+12125550231","+12125550232","+12125550233","+12125550234","+12125550235"]).toContain(input.to);

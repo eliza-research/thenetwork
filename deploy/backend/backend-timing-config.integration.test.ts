@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { serveHttp, type HttpServer } from "../../packages/core/src/runtime/http.ts";
 import { SQL } from "../../packages/core/src/runtime/postgres.ts";
 import { SimClock } from "../../packages/core/src/index.ts";
-import { applySchema, DEV_PG_PORT, devPgUp } from "../../packages/db/dev-pg.ts";
+import { cloneTestDb, DEV_PG_PORT } from "../../packages/db/dev-pg.ts";
 import { pgAvailable } from "../../apps/observatory/test/pg.ts";
 import { NetworkService } from "../../packages/network/service/service.ts";
 import { START } from "../../packages/network/test/mini.ts";
@@ -25,10 +25,7 @@ let svc: NetworkService | undefined;
 
 describe.skipIf(!pgAvailable)("deployed backend timing numbers (SD-370)", () => {
   beforeAll(async () => {
-    await devPgUp();
-    await admin(`drop database if exists ${DB} with (force)`);
-    await admin(`create database ${DB}`);
-    await applySchema(URL_, { lockTimeout: "5s" });
+    await cloneTestDb(DB);
   }, 120_000);
   afterAll(async () => {
     await svc?.close().catch(() => {});

@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { SQL } from "../../core/src/runtime/postgres.ts";
 import { serveHttp, type HttpServer } from "../../core/src/runtime/http.ts";
 import { SimClock, MINUTE } from "@thenetwork/core";
-import { applySchema, devPgUp, DEV_PG_PORT } from "../../db/dev-pg.ts";
+import { cloneTestDb, DEV_PG_PORT } from "../../db/dev-pg.ts";
 import { pgAvailable } from "../../platform/test/pg.ts";
 import { APPS } from "../../platform/src/apps.ts";
 import { svcSign } from "../../core/src/svc/svc-auth.ts";
@@ -31,9 +31,7 @@ const post = async (input: TurnRequest) => {
 
 beforeAll(async () => {
   if (!pgAvailable) return;
-  await devPgUp();
-  await admin.unsafe(`create database ${db}`);
-  await applySchema(url, { lockTimeout: "5s" });
+  await cloneTestDb(db);
   sql = new SQL({ url, max: 2 });
   service = new NetworkService({
     url, clock, photoStorage: null, instance: "thread-updates-integration",

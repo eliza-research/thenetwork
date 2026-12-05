@@ -11,7 +11,7 @@ import { SQL } from "../../core/src/runtime/postgres.ts";
 import { HOUR, MINUTE, SimClock } from "@thenetwork/core";
 import { signBlooioPayload } from "../../blooio/src/blooio/webhook.ts";
 import { holdEveryItem } from "../../engine/src/reviewJudge.ts";
-import { applySchema, DEV_PG_PORT, devPgUp } from "../../db/dev-pg.ts";
+import { cloneTestDb, DEV_PG_PORT } from "../../db/dev-pg.ts";
 import { DryRunAdapter } from "../service/channel.ts";
 import { NetworkService, WEBHOOK_PATH } from "../service/service.ts";
 import { START } from "./mini.ts";
@@ -53,10 +53,7 @@ async function run(s: NetworkService, clock: SimClock, ms: number, step = 30 * M
 
 describe.skipIf(!pgAvailable)("slop.date: block and report resolve the member's date (NetworkService, Postgres)", () => {
   beforeAll(async () => {
-    await devPgUp();
-    await admin(`drop database if exists ${DB} with (force)`);
-    await admin(`create database ${DB}`);
-    await applySchema(URL_, { reset: true, lockTimeout: "5s" });
+    await cloneTestDb(DB);
     sql = new SQL({ url: URL_, max: 2 });
   }, T);
   afterAll(async () => {

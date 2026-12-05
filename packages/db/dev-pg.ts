@@ -91,17 +91,21 @@ export async function applySchema(url: string, opts: { reset?: boolean; lockTime
   await migrate(url, opts);
 }
 
-export async function ensureTestTemplate(): Promise<string> {
-  await devPgUp();
+export async function ensureTestTemplate(opts: { skipUp?: boolean } = {}): Promise<string> {
+  if (!opts.skipUp) await devPgUp();
   const fp = migrationFingerprint();
   const admin = new SQL({ url: `${DEV_PG_SERVER}/postgres`, max: 1, idleTimeout: 5 });
-  try {
-    await admin`select pg_advisory_lock(hashtext('thenetwork:dev-pg:test-template'))`;
+  const current = async () => {
     const rows = await admin<{ description: string | null }[]>`
       select shobj_description(oid, 'pg_database') as description
       from pg_database where datname = ${TEST_TEMPLATE_DB}
     `;
-    if (rows.length && rows[0]?.description === fp) return TEST_TEMPLATE_DB;
+    return rows[0]?.description === fp;
+  };
+  try {
+    if (await current()) return TEST_TEMPLATE_DB;
+    await admin`select pg_advisory_lock(hashtext('thenetwork:dev-pg:test-template'))`;
+    if (await current()) return TEST_TEMPLATE_DB;
     await admin.unsafe(`drop database if exists ${TEST_TEMPLATE_DB} with (force)`);
     await admin.unsafe(`create database ${TEST_TEMPLATE_DB}`);
     await migrate(`${DEV_PG_SERVER}/${TEST_TEMPLATE_DB}`, { lockTimeout: "5s" });
@@ -114,24 +118,12 @@ export async function ensureTestTemplate(): Promise<string> {
 
 export async function cloneTestDb(dbName: string, opts: { skipUp?: boolean } = {}): Promise<string> {
   if (!/^[a-z0-9_]+$/.test(dbName)) throw new Error(`Invalid test database name: ${dbName}`);
-  if (!opts.skipUp) await devPgUp();
   const url = `${DEV_PG_SERVER}/${dbName}`;
-  const fp = migrationFingerprint();
   const admin = new SQL({ url: `${DEV_PG_SERVER}/postgres`, max: 1, idleTimeout: 5 });
   try {
-    await admin`select pg_advisory_lock(hashtext('thenetwork:dev-pg:test-template'))`;
-    const rows = await admin<{ description: string | null }[]>`
-      select shobj_description(oid, 'pg_database') as description
-      from pg_database where datname = ${TEST_TEMPLATE_DB}
-    `;
-    if (!rows.length || rows[0]?.description !== fp) {
-      await admin.unsafe(`drop database if exists ${TEST_TEMPLATE_DB} with (force)`);
-      await admin.unsafe(`create database ${TEST_TEMPLATE_DB}`);
-      await migrate(`${DEV_PG_SERVER}/${TEST_TEMPLATE_DB}`, { lockTimeout: "5s" });
-      await admin.unsafe(`comment on database ${TEST_TEMPLATE_DB} is '${fp}'`);
-    }
+    const template = await ensureTestTemplate(opts);
     await admin.unsafe(`drop database if exists ${dbName} with (force)`);
-    await admin.unsafe(`create database ${dbName} template ${TEST_TEMPLATE_DB}`);
+    await admin.unsafe(`create database ${dbName} template ${template}`);
     return url;
   } catch {
     await admin.unsafe(`drop database if exists ${dbName} with (force)`);

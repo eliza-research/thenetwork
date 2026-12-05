@@ -5,7 +5,7 @@ import {afterAll,beforeAll,expect,test} from "vitest";
 import {randomUUID} from "node:crypto";
 import {SQL} from "../../core/src/runtime/postgres.ts";
 import {SimClock,MINUTE} from "@thenetwork/core";
-import {applySchema} from "../../db/dev-pg.ts";
+import {cloneTestDb, DEV_PG_PORT} from "../../db/dev-pg.ts";
 import {APPS} from "../../platform/src/apps.ts";
 import {svcSign,svcVerify} from "../../core/src/svc/svc-auth.ts";
 import {DELIVER_PATH,TURN_PATH} from "../../core/src/svc/contract.ts";
@@ -13,8 +13,7 @@ import {CloudChannelAdapter} from "../service/cloud-channel.ts";
 import {NetworkService} from "../service/service.ts";
 
 const db=`network_cloud_outbound_${randomUUID().replaceAll("-","")}`;
-const admin=new SQL({url:`postgres://${process.env.USER??"postgres"}@127.0.0.1:54339/postgres`,max:1});
-const url=`postgres://${process.env.USER??"postgres"}@127.0.0.1:54339/${db}`;
+const url=`postgres://${process.env.USER??"postgres"}@127.0.0.1:${DEV_PG_PORT}/${db}`;
 const clock=new SimClock(Date.UTC(2026,9,9,16)),secret="synthetic-cloud-outbound-signing-secret-20261009",phone="+12125550171",phone2="+12125550175";
 let sql:SQL,service:NetworkService,cloud:HttpServer;
 let dispatches=0,lookups=0,known=false,acceptedAt=clock.now(),holdReceipt=false,releaseReceipt:()=>void,enteredReceipt:()=>void;
@@ -28,7 +27,7 @@ const start=async()=>{
   await service.start();
 };
 beforeAll(async()=>{
-  await admin.unsafe(`create database ${db}`);console.info(`[owned-db] ${db}`);await applySchema(url,{lockTimeout:"5s"});sql=new SQL({url,max:2});
+  await cloneTestDb(db,{skipUp:true});console.info(`[owned-db] ${db}`);sql=new SQL({url,max:2});
   cloud=await serveHttp({hostname:"127.0.0.1",port:0,fetch:async req=>{
     const path=new URL(req.url).pathname,raw=await req.text();
     const auth=await svcVerify(secret,{method:req.method,path,headers:req.headers,body:raw,nowS:Math.floor(clock.now()/1000)});
@@ -47,7 +46,7 @@ beforeAll(async()=>{
   }});
   await start();
 },120_000);
-afterAll(async()=>{await service?.close();await cloud?.stop(true);await sql?.close();await admin.close();}); // Preserve only this owned database.
+afterAll(async()=>{await service?.close();await cloud?.stop(true);await sql?.close();}); // Preserve only this owned database.
 
 test("unknown acceptance recovers by receipt only, repairs Notify exactly once, and cannot resurrect after canonical leave",async()=>{
   // Accounts is the canonical verified-profile owner; the fixture supplies only the prior phone proof.

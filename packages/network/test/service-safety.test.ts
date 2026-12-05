@@ -16,7 +16,7 @@ import { svcSign } from "../../core/src/svc/svc-auth.ts";
 import { earliestDayKeyOf } from "../../core/src/birth-date.ts";
 import { signBlooioPayload } from "../../blooio/src/blooio/webhook.ts";
 import type { SendRequest } from "../../blooio/src/types.ts";
-import { applySchema, DEV_PG_PORT, devPgUp } from "../../db/dev-pg.ts";
+import { cloneTestDb, DEV_PG_PORT, devPgUp } from "../../db/dev-pg.ts";
 import { APPS, type AppId } from "../../platform/src/apps.ts";
 import type { OtpProvider } from "../../platform/src/otp.ts";
 import { LocalDiskPhotoStorage, PHOTO_CONSENT, type PhotoRater } from "../../platform/src/photos.ts";
@@ -139,9 +139,6 @@ function jpeg() {
 describe.skipIf(!pgAvailable)("reports, holds, bans and photos through the service (Postgres)", () => {
   beforeAll(async () => {
     await devPgUp();
-    await admin(`drop database if exists ${DB} with (force)`);
-    await admin(`create database ${DB}`);
-    sql = new SQL({ url: URL_, max: 2 });
   }, T);
   afterEach(async () => { for (const s of open.splice(0)) await s.close().catch(() => {}); });
   afterAll(async () => {
@@ -151,7 +148,9 @@ describe.skipIf(!pgAvailable)("reports, holds, bans and photos through the servi
     for (const d of dirs) rmSync(d, { recursive: true, force: true });
   });
   const fresh = async () => {
-    await applySchema(URL_, { reset: true, lockTimeout: "5s" });
+    await sql?.close();
+    await cloneTestDb(DB, { skipUp: true });
+    sql = new SQL({ url: URL_, max: 2 });
     phoneSeq = 40;
   };
 

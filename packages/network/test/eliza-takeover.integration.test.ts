@@ -7,7 +7,7 @@ import {afterAll, beforeAll, expect, test} from "vitest";
 import {randomUUID} from "node:crypto";
 import {SQL} from "../../core/src/runtime/postgres.ts";
 import {SimClock, MINUTE, UNDER_MIN_AGE_DECLINE} from "@thenetwork/core";
-import {applySchema} from "../../db/dev-pg.ts";
+import {cloneTestDb, DEV_PG_PORT} from "../../db/dev-pg.ts";
 import {APPS} from "../../platform/src/apps.ts";
 import {svcSign} from "../../core/src/svc/svc-auth.ts";
 import {TURN_PATH, DELIVER_PATH, RELAY_PATH, type RelaySendRequest, type RelaySendResponse, type TurnRequest} from "../../core/src/svc/contract.ts";
@@ -16,8 +16,7 @@ import {NetworkService} from "../service/service.ts";
 import {ELIZA_NOTICE, ELIZA_NOTICE_STATUS} from "../src/copy.ts";
 
 const db = `network_eliza_takeover_${randomUUID().replaceAll("-", "")}`;
-const admin = new SQL({url: `postgres://${process.env.USER ?? "postgres"}@127.0.0.1:54339/postgres`, max: 1});
-const url = `postgres://${process.env.USER ?? "postgres"}@127.0.0.1:54339/${db}`;
+const url = `postgres://${process.env.USER ?? "postgres"}@127.0.0.1:${DEV_PG_PORT}/${db}`;
 const secret = "synthetic-eliza-takeover-test-secret-20261009";
 const clock = new SimClock(Date.UTC(2026, 9, 9, 16));
 const ONBOARDING = ["I enjoy hiking and cooking", "Saturday afternoons work for me", "Small groups are good"];
@@ -28,9 +27,8 @@ let seq = 0;
 
 const env = (extra: Record<string, string> = {}) => ({PLATFORM_ENV: "dev", SERVICE_TURN_SECRET: secret, NETWORK_CLOUD_DELIVERY_ORIGIN: cloud.url.origin, ...extra});
 beforeAll(async () => {
-  await admin.unsafe(`create database ${db}`);
+  await cloneTestDb(db, {skipUp: true});
   console.info(`[owned-db] ${db}`);
-  await applySchema(url, {lockTimeout: "5s"});
   sql = new SQL({url, max: 2});
   cloud = await serveHttp({hostname: "127.0.0.1", port: 0, fetch: req => { cloudCalls.push(new URL(req.url).pathname); return Response.json({ok: false, error: "rejected", retryable: false}); }});
   service = new NetworkService({url, clock, photoStorage: null, instance: "eliza-takeover-integration", env: env(),
@@ -41,7 +39,7 @@ beforeAll(async () => {
   await service.start();
   server = await serveHttp({hostname: "127.0.0.1", port: 0, fetch: req => service.fetch(req)});
 }, 120_000);
-afterAll(async () => { await server?.stop(true); await cloud?.stop(true); await service?.close(); await sql?.close(); await admin.close(); });
+afterAll(async () => { await server?.stop(true); await cloud?.stop(true); await service?.close(); await sql?.close(); });
 
 const turn = (from: string, text: string, o: {app?: TurnRequest["app"]; receivedAt?: number; id?: string} = {}): TurnRequest =>
   ({messageId: o.id ?? `SMtk${++seq}`, channel: "blooio", from, to: null, text, transport: "imessage", receivedAt: o.receivedAt ?? clock.now(), ...(o.app ? {app: o.app} : {})});

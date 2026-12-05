@@ -13,7 +13,7 @@ import { DEFAULT_MODEL, usageOf, type LLM } from "../../../packages/core/src/llm
 import { SQL } from "../../../packages/core/src/runtime/postgres.ts";
 import { findExecutable } from "../../../packages/core/src/runtime/process.ts";
 import { MARKETING_PERSONA_TEST_NAME, parseMarketingPersonaPostgresPort } from "../../../scripts/live-test/marketing-personas-contract.ts";
-import { applySchema, DEV_PG_PORT, devPgUp } from "../../../packages/db/dev-pg.ts";
+import { cloneTestDb, DEV_PG_PORT } from "../../../packages/db/dev-pg.ts";
 import { startMockServices, type MockServicesServer } from "../../../packages/mock-services/src/index.ts";
 import { PgPeopleStore } from "../../../packages/platform/src/pg-store.ts";
 import { keyedHash } from "../../../packages/platform/src/phone.ts";
@@ -75,17 +75,10 @@ async function runAdmin<T>(fn: (sql: SQL) => Promise<T>): Promise<T> {
 }
 
 async function createIsolatedMarketingDb(): Promise<void> {
-  if (useExistingPostgres) {
-    if (parseMarketingPersonaPostgresPort(process.env.OBSERVATORY_PG_PORT) === undefined) {
-      throw new Error("Existing Marketing Postgres requires an explicit unreserved loopback port.");
-    }
-  } else if (process.env.LIVE_TEST_EXISTING_POSTGRES_ONLY !== "1") {
-    await devPgUp();
+  if (useExistingPostgres && parseMarketingPersonaPostgresPort(process.env.OBSERVATORY_PG_PORT) === undefined) {
+    throw new Error("Existing Marketing Postgres requires an explicit unreserved loopback port.");
   }
-  await runAdmin(async (sql) => {
-    const exists = await sql`select 1 from pg_database where datname = ${TEST_DB_NAME}`;
-    if (!exists.length) await sql.unsafe(`create database ${TEST_DB_NAME}`);
-  });
+  await cloneTestDb(TEST_DB_NAME, { skipUp: useExistingPostgres || process.env.LIVE_TEST_EXISTING_POSTGRES_ONLY === "1" });
 }
 
 async function dropIsolatedMarketingDb(): Promise<void> {
@@ -335,7 +328,6 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
     await createIsolatedMarketingDb();
     databaseOwned = true;
     dbUrl = TEST_DB_URL;
-    await applySchema(dbUrl, { lockTimeout: "5s" });
     sql = new SQL(dbUrl);
     store = new PgMarketingStore(dbUrl, { clock, hashKey: TEST_PLATFORM_HASH_KEY });
     mockServices = await startMockServices({ hostname: "127.0.0.1", port: 0, seed: 101 });
