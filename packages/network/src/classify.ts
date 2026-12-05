@@ -265,10 +265,10 @@ function firstPersonTarget(raw: string): string | undefined {
   if (name.length > 1 && next && !/^(?:for|because|since|who|whose|whom)$/i.test(nextNorm!)) name.length = 1;
   return name.join(" ");
 }
-const COUNTERPART_SAFETY_REQUEST = /^(?:please\s+)?(block|report)\s+(my\s+(?:date|match))\b(?:\s+please)?\s*(?:[.!?]*$|[,;:])/i;
+const COUNTERPART_SAFETY_REQUEST = /^(?:please\s+)?(block|report)\s+(my\s+(?:date|match))\b(?:\s+(?:please|pls|(?:thanks|thank\s+you|thx)(?:\s+(?:so|very)\s+much|\s+a\s+lot)?|ty))?\s*(?:[.!?]*$|[,;:])/i;
 // A block or report can name the counterpart by reference ("block that guy", "report that guy"):
 // resolveTarget already reads these determiner forms as a counterpart reference, but the head guard kept them out.
-const DETERMINER_SAFETY_REQUEST = /^(?:please\s+)?(block|report)\s+((?:the|this|that)\s+(?:guy|girl|person|dude|man|woman))\b(?:\s+please)?\s*(?:[.!?]*$|[,;:])/i;
+const DETERMINER_SAFETY_REQUEST = /^(?:please\s+)?(block|report)\s+((?:the|this|that)\s+(?:guy|girl|person|dude|man|woman))\b(?:\s+(?:please|pls|(?:thanks|thank\s+you|thx)(?:\s+(?:so|very)\s+much|\s+a\s+lot)?|ty))?\s*(?:[.!?]*$|[,;:])/i;
 const SAFETY_REQUEST_CONDITION = /\b(?:if|unless|whenever|suppose|assuming|hypothetically|in case|in the event)\b/i;
 const SAFETY_REQUEST_DELAY = /(?:^[^,;:]*|[,;:]\s*)\b(?:when|after|later|tomorrow|maybe|possibly|perhaps)\b/i;
 
