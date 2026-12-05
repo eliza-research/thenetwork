@@ -331,8 +331,8 @@ export function classify(body: string): Classified {
   if (RX.injection.test(t)) { abuse.push("prompt_injection"); risk += 3; }
   hit(RX.harassment, "harassment", 3, (s, at) => hasOrElseThreat(t, { start: at, end: at + s.length }));
   if (!abuse.includes("harassment")) hit(RX.sexual, "harassment", 3);
-  const { age, explicit, oldest } = agesStated(t);
-  const minorSignal = minorSignOf(low) || (validAge(age) && isMinor(age));
+  const { age, explicit, oldest, youthCue } = agesStated(t);
+  const minorSignal = minorSignOf(low) || youthCue === true || (validAge(age) && isMinor(age));
   const out: Classified = { kind: "other", abuse, risk, minorSignal, statedAge: age, explicitAge: explicit, oldestAge: oldest, tags: [], text: t };
   if (isPitchSlapMessage(t)) {
     out.pitchSlap = true;
@@ -570,9 +570,9 @@ function notNowBefore(text: string, at: number): boolean {
  * change the member's age. An age inside a quote that is still open is not theirs; a quote that
  * has closed does not hide the next statement (`he said "hi" I'm 15`).
  */
-export function agesStated(body: string, { directOnly = false } = {}): { age?: number; explicit?: number; oldest?: number } {
+export function agesStated(body: string, { directOnly = false } = {}): { age?: number; explicit?: number; oldest?: number; youthCue?: true } {
   const t = normalizeAgeInitialism(normText(body));
-  const out: { age?: number; explicit?: number; oldest?: number } = {};
+  const out: { age?: number; explicit?: number; oldest?: number; youthCue?: true } = {};
   // Rules that start at the beginning of the text ("age: 15", "15 y/o here", "15f", "f15", "15 here")
   // are read on each sentence. On the whole message they would see only the first sentence.
   for (const s of sentencesOf(t, true)) {
@@ -580,7 +580,12 @@ export function agesStated(body: string, { directOnly = false } = {}): { age?: n
       if (directOnly && estimated) continue;
       for (const m of allMatches(rx, s.text)) {
         const start = s.at + m.index;
-        if (!unquotedOwnAgeEvidence(t, start, start + m[0].length) || notNowBefore(t, start)) continue;
+        if (notNowBefore(t, start)) continue;
+        if (!unquotedOwnAgeEvidence(t, start, start + m[0].length)) {
+          const estimate = estimated ? age(m) : undefined;
+          if (validAge(estimate) && isMinor(estimate) && ownYouthCue(t, start, start + m[0].length)) out.youthCue = true;
+          continue;
+        }
         const after = s.text.slice(m.index + m[0].length);
         const rawAge = age(m);
         const part = reading === "part" ? agePartEvidenceOf(rawAge, m[2]!, after, PART_CLAUSE_END.test(after), { reading: m[0] }) : undefined;
