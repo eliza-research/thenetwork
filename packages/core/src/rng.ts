@@ -105,7 +105,10 @@ export class EngineRng {
     if (arr.length === 0) throw new Error("pick from empty array");
     return arr[this.int(arr.length)]!;
   }
-  sample<T>(arr: readonly T[], k: number): T[] { return this.shuffle([...arr]).slice(0, k); }
+  sample<T>(arr: readonly T[], k: number): T[] {
+    const n = Math.max(0, Math.min(k, arr.length));
+    return this.shuffle([...arr]).slice(0, n);
+  }
   shuffle<T>(arr: T[]): T[] {
     for (let i = arr.length - 1; i > 0; i--) {
       const j = this.int(i + 1);
