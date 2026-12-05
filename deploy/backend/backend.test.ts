@@ -1366,3 +1366,75 @@ describe("deploy/backend/Dockerfile runtime & migration asset coverage", () => {
     expect(missing).toEqual([]);
   });
 });
+
+describe("serveHttp Host header validation", () => {
+  const sendRaw = (port: number, payload: string): Promise<string> =>
+    new Promise((resolveResponse, reject) => {
+      const chunks: Buffer[] = [];
+      const socket = createConnection({ host: "127.0.0.1", port }, () => {
+        socket.write(payload);
+      });
+      socket.on("data", chunk => chunks.push(typeof chunk === "string" ? Buffer.from(chunk) : chunk));
+      socket.on("end", () => resolveResponse(Buffer.concat(chunks).toString("utf8")));
+      socket.on("error", reject);
+    });
+
+  test("rejects injected or malformed Host headers on HTTP and WebSocket upgrades while allowing valid IPv6-mapped hosts", async () => {
+    const seen: string[] = [];
+    const srv = await serveHttp({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch(req) {
+        seen.push(new URL(req.url).pathname);
+        return new Response("ok", { status: 200 });
+      },
+      websocket: { message() {} },
+    });
+    try {
+      const badCases = [
+        "GET /public HTTP/1.1\r\nHost: evil.com/admin?\r\nConnection: close\r\n\r\n",
+        "GET /public HTTP/1.1\r\nHost: evil.com/admin\r\nConnection: close\r\n\r\n",
+        "GET //evil.com/api HTTP/1.1\r\nHost: \r\nConnection: close\r\n\r\n",
+        "GET /public HTTP/1.1\r\nHost: user@evil.com\r\nConnection: close\r\n\r\n",
+        "GET /public HTTP/1.1\r\nHost: example.com:99999\r\nConnection: close\r\n\r\n",
+        "GET /public HTTP/1.1\r\nHost: evil.com#frag\r\nConnection: close\r\n\r\n",
+        "GET /public HTTP/1.1\r\nHost: evil.com?x=1\r\nConnection: close\r\n\r\n",
+        "GET /public HTTP/1.1\r\nHost: bad host\r\nConnection: close\r\n\r\n",
+        "GET /public HTTP/1.1\r\nHost: evil.com\\path\r\nConnection: close\r\n\r\n",
+      ];
+      for (const raw of badCases) {
+        const res = await sendRaw(srv.port, raw);
+        expect(res.startsWith("HTTP/1.1 400")).toBe(true);
+      }
+      expect(seen).toEqual([]);
+
+      const upgradeRes = await sendRaw(
+        srv.port,
+        "GET /ws HTTP/1.1\r\nHost: evil.com/admin?\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n",
+      );
+      expect(upgradeRes.startsWith("HTTP/1.1 400")).toBe(true);
+      expect(seen).toEqual([]);
+
+      const okRes = await sendRaw(
+        srv.port,
+        `GET /public HTTP/1.1\r\nHost: 127.0.0.1:${srv.port}\r\nConnection: close\r\n\r\n`,
+      );
+      expect(okRes.startsWith("HTTP/1.1 200")).toBe(true);
+
+      const ipv6MappedRes = await sendRaw(
+        srv.port,
+        `GET /ipv6-mapped HTTP/1.1\r\nHost: [::ffff:127.0.0.1]:${srv.port}\r\nConnection: close\r\n\r\n`,
+      );
+      expect(ipv6MappedRes.startsWith("HTTP/1.1 200")).toBe(true);
+
+      const ipv6ExpandedRes = await sendRaw(
+        srv.port,
+        `GET /ipv6-expanded HTTP/1.1\r\nHost: [0:0:0:0:0:0:0:1]:${srv.port}\r\nConnection: close\r\n\r\n`,
+      );
+      expect(ipv6ExpandedRes.startsWith("HTTP/1.1 200")).toBe(true);
+      expect(seen).toEqual(["/public", "/ipv6-mapped", "/ipv6-expanded"]);
+    } finally {
+      await srv.stop(true);
+    }
+  });
+});
