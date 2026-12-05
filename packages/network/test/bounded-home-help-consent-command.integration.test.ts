@@ -5,7 +5,7 @@ import type { SendRequest } from "../../blooio/src/types.ts";
 import { SimClock } from "../../core/src/clock.ts";
 import { SQL } from "../../core/src/runtime/postgres.ts";
 import { dropTestDb, pgAvailable, testDb } from "../../../apps/observatory/test/pg.ts";
-import { boundedHomeHelpConsentCard, boundedHomeHelpConsentCommand } from "../service/bounded-home-help-consent-command.ts";
+import { boundedHomeHelpConsentCard, boundedHomeHelpConsentCommand, homeHelpPlanCode } from "../service/bounded-home-help-consent-command.ts";
 import type { HomeHelpConsentNotice } from "../src/bounded-home-help-consent.ts";
 import { NY } from "../src/outreach.ts";
 
@@ -53,5 +53,19 @@ describe.skipIf(!pgAvailable)("home-help consent card transport (Postgres)", () 
     expect(boundedHomeHelpConsentCommand("WITHDRAW HOME HELP OFFER")).toBeUndefined();
     expect(boundedHomeHelpConsentCommand(`YES HOME HELP ${notice.id}`)).toEqual({ kind: "invalid" });
     expect(boundedHomeHelpConsentCommand(`YES HOME HELP ${notice.id} 2\nNO HOME HELP ${notice.id} 2`)).toEqual({ kind: "invalid" });
+    const code = homeHelpPlanCode(notice.id);
+    for (const variant of [
+      `NO HOME HELP ${code} 2.`,
+      `NO HOME HELP ${code} 2!`,
+      `NO HOME HELP ${code} 2 .`,
+      `NO HOME HELP ${code} 2 !`,
+    ]) {
+      expect(boundedHomeHelpConsentCommand(variant)).toEqual({
+        kind: "answer", id: notice.id, revision: notice.revision, decision: "decline",
+      });
+    }
+    expect(boundedHomeHelpConsentCommand(`NO HOME HELP ${code} 2?`)).toEqual({ kind: "invalid" });
+    expect(boundedHomeHelpConsentCommand(`NO HOME HELP ${code} 2..`)).toEqual({ kind: "invalid" });
+    expect(boundedHomeHelpConsentCommand(`she said NO HOME HELP ${code} 2.`)).toBeUndefined();
   });
 });
