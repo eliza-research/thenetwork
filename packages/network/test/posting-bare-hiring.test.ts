@@ -29,6 +29,11 @@ describe("posting registration: a bare hiring text", () => {
       "Hiring is hard these days",
       "Are you hiring a data analyst?",
       "My friend is hiring a data analyst, $90k-$120k",
+      "hiring freeze, salaries $90k-$120k",
+      "Hiring managers pay $90k-$120k for this role",
+      "Hiring a data analyst, $90k-$120k?",
+      "Hiring a data analyst is expensive, $90k-$120k",
+      "Hiring 2 baristas, $18-$22/hr",
     ]) {
       expect(readPostingText(text, ctx), text).toBeUndefined();
       expect(isPostingCommand(text), text).toBe(false);
