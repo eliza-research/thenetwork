@@ -31,7 +31,11 @@ export class MemoryHotCache implements HotCache {
 
   constructor(options: MemoryHotCacheOptions) {
     this.clock = options.clock;
-    this.maxEntries = Math.max(1, options.maxEntries ?? 10_000);
+    const rawMax = options.maxEntries;
+    this.maxEntries =
+      typeof rawMax === "number" && !Number.isNaN(rawMax) && rawMax !== Number.POSITIVE_INFINITY
+        ? Math.max(1, Math.floor(rawMax))
+        : 10_000;
   }
 
   private isExpired(entry: CacheEntry, now: number): boolean {
@@ -63,7 +67,7 @@ export class MemoryHotCache implements HotCache {
   }
 
   async set<T>(key: string, value: T, ttlMs: number): Promise<void> {
-    if (ttlMs <= 0) {
+    if (!Number.isFinite(ttlMs) || ttlMs <= 0) {
       this.store.delete(key);
       return;
     }
@@ -89,10 +93,13 @@ export class MemoryHotCache implements HotCache {
       this.store.set(key, { value: next, expiresAt: existing.expiresAt });
       return next;
     }
-    if (this.store.size >= this.maxEntries) {
+    if (this.store.has(key)) {
+      this.store.delete(key);
+    } else if (this.store.size >= this.maxEntries) {
       this.evictIfNeeded(now);
     }
-    this.store.set(key, { value: delta, expiresAt: now + Math.max(1, ttlMs) });
+    const safeTtl = Number.isFinite(ttlMs) ? Math.max(1, ttlMs) : 1;
+    this.store.set(key, { value: delta, expiresAt: now + safeTtl });
     return delta;
   }
 
