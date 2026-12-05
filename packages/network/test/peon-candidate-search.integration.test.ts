@@ -340,3 +340,33 @@ test.skipIf(!pgAvailable)("a signed Peon gig read-back reaches the member, rejec
   const saved = await turn("gig-confirm", candidate, confirmation);
   expect(saved.body.replies).toEqual(["I saved your Peon gig search. I'll ask you before any introduction."]);
 });
+
+test.skipIf(!pgAvailable)("a signed Peon job search draft accepts one final period or exclamation mark and rejects double marks", async () => {
+  expect(await turn("join-job-mark", candidate, "join peon\nMy name is Rae. I am 29 years old."))
+    .toMatchObject({ status: 200, body: { outcome: "handled", reason: "joined", app: "peon" } });
+  const [owner] = await service.memberApps(candidate);
+  const baseDraft = "PEON JOB SEARCH data analyst; level 2; minimum $85k; mode remote; skills sql=3";
+  for (const [id, text] of [
+    ["job-bare-dot", "PEON JOB SEARCH."],
+    ["job-bare-bang", "PEON JOB SEARCH!"],
+    ["job-double-dot", `${baseDraft}..`],
+    ["job-dot-bang", `${baseDraft}.!`],
+    ["job-question", `${baseDraft}?`],
+  ] as const) {
+    const res = await turn(id, candidate, text);
+    expect(res).toMatchObject({ status: 200, body: { reason: "peon_candidate_search", app: "peon" } });
+    expect(res.body.replies[0]).not.toContain("CONFIRM PEON JOB SEARCH");
+  }
+  expect(await db`select reference from network.peon_candidate_search_drafts where member_id=${owner!.memberId}`).toHaveLength(0);
+
+  const proposed = await turn("job-draft-dot", candidate, `${baseDraft}.`);
+  expect(proposed).toMatchObject({ status: 200, body: { reason: "peon_candidate_search", app: "peon", memberId: owner!.memberId } });
+  expect(proposed.body.replies[0]).toMatch(/CONFIRM PEON JOB SEARCH search_[a-p]{16}/);
+
+  clock.advance(MINUTE);
+  const replaced = await turn("job-draft-bang", candidate, `${baseDraft}!`);
+  expect(replaced).toMatchObject({ status: 200, body: { reason: "peon_candidate_search", app: "peon", memberId: owner!.memberId } });
+  const confirmation = replaced.body.replies[0].match(/CONFIRM PEON JOB SEARCH search_[a-p]{16}/)![0];
+  const saved = await turn("job-confirm-mark", candidate, confirmation);
+  expect(saved.body.replies[0]).toContain("I saved your Peon job search");
+});
