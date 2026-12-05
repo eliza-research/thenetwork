@@ -275,8 +275,8 @@ export class NetworkRuntime {
   readonly store: NetworkStore;
   readonly view: StateView;
   readonly adapter: ChannelAdapter;
-  /** The network capital ledger (packages/capital): every event the Network emits is recorded here and stored in network.capital_events. Its levers are not read yet. */
-  readonly capital = capitalWiring(undefined, { reader: false });
+  /** The network capital ledger (packages/capital): every event the Network emits is recorded here and stored in network.capital_events. Its levers are read by ConsentNetwork. */
+  readonly capital = capitalWiring(undefined, { reader: true });
   matchingAllowed: boolean;
   /** This app's engine pack, its engine config and its hooks (packs.ts). */
   readonly wiring: AppWiring;
@@ -373,6 +373,7 @@ export class NetworkRuntime {
     this.net = new ConsentNetwork({
       matchingEnabled: false,
       ...(w.pack ? { pack: w.pack } : {}), ...(w.hooks ? { hooks: w.hooks } : {}), ...(w.plansConfig ? { plansConfig: w.plansConfig } : {}), ...(w.plans !== undefined ? { plans: w.plans } : {}),
+      ...(this.capital.capital ? { capital: this.capital.capital } : {}),
       ...o.network,
       ...(venueProviderAdapter ? { venueProvider: venueProviderAdapter } : {}),
       workIntroEmailOf: o.network?.workIntroEmailOf ?? (id => this.emailOf(id)),

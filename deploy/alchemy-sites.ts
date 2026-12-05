@@ -104,6 +104,14 @@ export function resolveStateBackendConfig(
       prefix: trimmedEnv(env, "R2_STATE_PREFIX") ?? defaultPrefix,
     };
   }
+  if (stageTarget.kind === "production" || stageTarget.kind === "staging") {
+    if (trimmedEnv(env, "ALCHEMY_ALLOW_LOCAL_STATE") === "1") {
+      return { kind: "local" };
+    }
+    throw new Error(
+      `Stage "${stageTarget.stage}" (${stageTarget.kind}) requires durable Alchemy state: set ALCHEMY_STATE_STORE=cloudflare or all four of CLOUDFLARE_ACCOUNT_ID, R2_STATE_BUCKET, R2_STATE_ACCESS_KEY_ID, R2_STATE_SECRET_ACCESS_KEY (or set ALCHEMY_ALLOW_LOCAL_STATE=1 to explicitly allow local state).`,
+    );
+  }
   return { kind: "local" };
 }
 
