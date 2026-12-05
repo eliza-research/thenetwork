@@ -7482,7 +7482,7 @@ export class ConsentNetwork implements NetworkUnderTest {
   private isPrivateInviteTurn(msg: InboundMessage): boolean {
     if (!this.opts.issueMemberInvite || msg.keyword || msg.source === "mcp") return false;
     const body = msg.body.trim();
-    if (directInviteVouch(body) || /^(?:confirm|cancel) invite[.!]?$/i.test(body)) return true;
+    if (directInviteVouch(body) || /^(?:confirm|cancel) invite\s*[.!]?$/i.test(body)) return true;
     const m = this.members.get(msg.memberId), draft = m?.pendingInviteDraft;
     if (!draft || !memberInviteDraftCurrent(this.now() - draft.at)) return false;
     const competing = m.awaiting?.kind;
@@ -7510,7 +7510,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       if (this.inviteVouchReply(m, this.copy.inviteVouchQuestion(draft.firstName)) === "sent") m.pendingInviteDraft = draft;
       return;
     }
-    if (/^cancel invite[.!]?$/i.test(body)) {
+    if (/^cancel invite\s*[.!]?$/i.test(body)) {
       m.pendingInviteDraft = undefined;
       this.inviteVouchReply(m, this.copy.inviteCancelled);
       return;
@@ -7522,7 +7522,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       return;
     }
     draft.riskLanguage ||= inviteVouchRisk(body);
-    const confirmed = /^confirm invite[.!]?$/i.test(body);
+    const confirmed = /^confirm invite\s*[.!]?$/i.test(body);
     const evidenceValid = !!draft.evidence && memberInviteEvidenceValid(draft.evidence.durationMonths, draft.evidence.depth);
     if (memberInviteConfirmationReady(direct, true, evidenceValid, confirmed) && draft.evidence) {
       m.pendingInviteDraft = undefined;

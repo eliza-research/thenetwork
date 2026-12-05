@@ -41,6 +41,29 @@ test("a cancel that ends with a period clears the draft", async () => {
   expect(requests).toHaveLength(0);
 });
 
+test("a spaced final mark is still the same command", async () => {
+  const { w, requests } = world();
+  await w.onboard("rae");
+  await w.say("rae", "Invite my friend Ana");
+  await w.say("rae", "2 years, well");
+  const from = w.mark();
+  await w.say("rae", "CONFIRM INVITE .");
+  expect(requests).toHaveLength(1);
+  expect(w.to("rae", from).some(message => /You can forward this invite link/.test(message.body))).toBe(true);
+});
+
+test("a spaced cancel mark clears the draft", async () => {
+  const { w, requests } = world();
+  await w.onboard("rae");
+  await w.say("rae", "Invite my friend Ana");
+  await w.say("rae", "2 years, well");
+  const from = w.mark();
+  await w.say("rae", "CANCEL INVITE !");
+  expect(w.to("rae", from).some(message => message.body === "I cleared your invitation request.")).toBe(true);
+  await w.say("rae", "CONFIRM INVITE");
+  expect(requests).toHaveLength(0);
+});
+
 test("two final marks and a question stay unconfirmed", async () => {
   const { w, requests } = world();
   await w.onboard("rae");
