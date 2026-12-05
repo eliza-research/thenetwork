@@ -88,6 +88,11 @@ test("future-tense late warnings, 'late by N min', and 3-digit ETAs reach the bo
     "I’m running 120 minutes late",
     "I’m running 10 minutes behind",
     "I’m running behind",
+    "I’m running a bit late",
+    "running a little late",
+    "I’ll be a bit late",
+    "I’ll be a little late",
+    "I’m running a little bit late",
     "I’m running an hour late",
     "I’ll be half an hour late",
     "sorry, running late by an hour",
@@ -109,6 +114,16 @@ test("future-tense late warnings, 'late by N min', and 3-digit ETAs reach the bo
     expect(notices.map(notice => notice.to).sort(), body).toEqual(["b", "c"]);
     expect(notices.every(notice => !notice.reply && notice.meta.proposalId === oppId), body).toBe(true);
   }
+
+  expect(parseLateArrivalReport("I’m running a bit late")).toEqual({ isLate: true });
+  expect(parseLateArrivalReport("running a little late")).toEqual({ isLate: true });
+  expect(parseLateArrivalReport("I’ll be a bit late")).toEqual({ isLate: true });
+  expect(parseLateArrivalReport("I’ll be a little late")).toEqual({ isLate: true });
+  expect(parseLateArrivalReport("running a little bit late")).toEqual({ isLate: true });
+  expect(parseLateArrivalReport("I’m running a bit late, 10 min")).toEqual({ isLate: true, etaMinutes: 10 });
+  expect(parseLateArrivalReport("I’ll be a bit late (20 min)")).toEqual({ isLate: true, etaMinutes: 20 });
+  expect(parseLateArrivalReport("I’ll be there in an hour")).toEqual({ isLate: false });
+  expect(parseLateArrivalReport("I was running a bit late")).toEqual({ isLate: false });
 
   expect(parseLateArrivalReport("I’m running an hour late")).toEqual({ isLate: true, etaMinutes: 60 });
   expect(parseLateArrivalReport("I’ll be half an hour late")).toEqual({ isLate: true, etaMinutes: 30 });
