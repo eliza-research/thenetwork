@@ -5,11 +5,11 @@
 import { parseArgs } from "node:util";
 import { isCity, type City } from "../packages/core/src/index.ts";
 import { writePath } from "../packages/core/src/runtime/files.ts";
+import { runFullAppSimulation } from "../packages/sim/src/fullAppSim.ts";
 import {
   ALL_TEEN_GATE_NAMES,
   type FullAppSimOptions,
   type FullAppSimResult,
-  type FullAppSimRunner,
 } from "../packages/sim/src/fullAppTypes.ts";
 import { requirePositiveSimulationValue, simulationNumber, simulationSeed } from "../packages/sim/src/input.ts";
 
@@ -116,26 +116,7 @@ function printSummary(res: FullAppSimResult): void {
   }
 }
 
-async function loadRunner(): Promise<FullAppSimRunner> {
-  // Resolved dynamically so Wave 2B compiles cleanly before Wave 3 adds fullAppSim.ts.
-  const harnessPath = "../packages/sim/src/fullAppSim.ts";
-  let mod: { runFullAppSimulation?: FullAppSimRunner };
-  try {
-    mod = (await import(harnessPath)) as { runFullAppSimulation?: FullAppSimRunner };
-  } catch (err) {
-    const detail = err instanceof Error ? err.message : String(err);
-    throw new Error(
-      `Full-App Simulation harness (${harnessPath}) is not installed yet (pending Wave 3): ${detail}`,
-    );
-  }
-  if (typeof mod.runFullAppSimulation !== "function") {
-    throw new Error(`Module ${harnessPath} does not export runFullAppSimulation()`);
-  }
-  return mod.runFullAppSimulation;
-}
-
-const runner = await loadRunner();
-const result = await runner(options);
+const result = await runFullAppSimulation(options);
 
 if (args.json !== undefined) {
   const payload = JSON.stringify(result, null, 2);
