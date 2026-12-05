@@ -4413,6 +4413,11 @@ export class NetworkService implements RuntimeHost {
       const id = `fact-edit:${rowId}`;
       if (command.kind === "cancel") {
         const cancelled = await this.profileFactEdits.cancel(tx, owner, command.draft);
+        if (cancelled) {
+          await tx`update platform.inbound set response=null,replies='[]'::jsonb,receipt=null,receipt_hash=null
+            where app_id=${owner.app} and member_id=${memberId} and status='done' and response->>'reason'='profile_fact_edit'
+              and replies->0->>'id' like 'fact-draft:%'`;
+        }
         return { id, body: cancelled ? memberFactReply("cancelled") : unavailable };
       }
       const result = await this.profileFactEdits.confirm(tx, owner, command.draft);
@@ -4420,7 +4425,7 @@ export class NetworkService implements RuntimeHost {
       await rt.clearProfileFactProjections(tx, memberId, result);
       await tx`update platform.inbound set response=null,replies='[]'::jsonb,receipt=null,receipt_hash=null
         where app_id=${owner.app} and member_id=${memberId} and status='done' and response->>'reason'='profile_fact_edit'
-          and replies->0->>'id' like 'fact-list:%'`;
+          and (replies->0->>'id' like 'fact-list:%' or replies->0->>'id' like 'fact-draft:%')`;
       return { id, body: memberFactReply("saved") };
     }
     if (command.kind === "invalid") return { id: `fact-edit:${rowId}`, body: memberFactReply("invalid") };

@@ -112,6 +112,8 @@ function preview(value: string): string {
   return `${text.slice(0, MEMBER_FACT_VALUE_LIMIT - 1).replace(/[\uD800-\uDBFF]$/, "")}…`;
 }
 
+const quoted = (value: string): string => preview(value).replace(/["“”]/g, "'");
+
 const replies = {
   saved: "I applied that edit to your saved facts.",
   cancelled: "I cancelled that edit.",
@@ -144,10 +146,10 @@ export function memberFactListText({ page, hasMore, facts }: { page: number; has
   return body.length <= REPLY_LENGTH ? body : replies.unavailable;
 }
 
-export function memberFactEditPrompt({ draft, fact, change }: { draft: string; fact: Pick<MemberFactView, "reference" | "kind">; change: MemberFactChange }): string {
+export function memberFactEditPrompt({ draft, fact, change }: { draft: string; fact: Pick<MemberFactView, "reference" | "kind" | "value">; change: MemberFactChange }): string {
   if (!DRAFT.test(draft) || !REFERENCE.test(fact.reference) || !Object.hasOwn(kindLabel, fact.kind)) return replies.unavailable;
-  const target = `${fact.reference} (${kindLabel[fact.kind]})`;
-  const action = change.kind === "correct" ? `Replace fact ${target} with the text you just sent.`
+  const target = `${fact.reference} (${kindLabel[fact.kind]}) “${quoted(fact.value)}”`;
+  const action = change.kind === "correct" ? `Replace fact ${target} with “${quoted(change.value)}”.`
     : change.kind === "remove" ? `Remove fact ${target}.`
       : `Set the scope of fact ${target} to ${scopeLabel[change.scope]}.`;
   return `${action}\nReply CONFIRM FACT EDIT ${draft} to apply it, or CANCEL FACT EDIT ${draft}.`;

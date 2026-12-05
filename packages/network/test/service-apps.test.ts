@@ -1072,7 +1072,8 @@ describe.skipIf(!pgAvailable)("network service, several apps (Postgres)", () => 
     const promptCode = (text: string) => text.match(/CONFIRM FACT EDIT (pfc_[a-p]{32})/)?.[1];
     const staged = await command(turn("fact-owner-stage", `CORRECT FACT ${reference} TO ${replacement}`));
     expect(staged.status).toBe(200);
-    expect(staged.text).not.toMatch(/Competitive chess|Weekend puzzle hunts/);
+    expect(staged.text).toMatch(/Competitive chess[\s\S]*Weekend puzzle hunts/);
+    expect(staged.text).not.toMatch(/Birdwatching|Street photography/);
     const draft = promptCode(staged.text);
     if (!draft) throw new Error("The fact edit has no confirmation code");
     const confirm = `CONFIRM FACT EDIT ${draft}`;
@@ -1088,6 +1089,7 @@ describe.skipIf(!pgAvailable)("network service, several apps (Postgres)", () => 
     expect(await interest("ntwrk", owner)).toEqual([{ value: replacement, privacy_scope: "matchable", tags: [] }]);
     expect(await membershipInterests("ntwrk", owner)).toEqual([replacement]);
     expect((await command(initial)).status).toBe(409);
+    expect(await sql`select id from platform.inbound where app_id='ntwrk' and member_id=${owner} and replies->0->>'id' like 'fact-draft:%'`).toEqual([]);
     const changed = await command(turn("fact-owner-list-after-edit", "SHOW MY FACTS"));
     expect(changed.text).toContain(replacement);
     expect(changed.text).not.toContain(original);
@@ -1095,7 +1097,19 @@ describe.skipIf(!pgAvailable)("network service, several apps (Postgres)", () => 
 
     const editedRef = factCode(changed.text);
     if (!editedRef) throw new Error("The corrected fact has no reference");
+    const spoofDraft = `pfc_${"a".repeat(32)}`;
+    const quotedStage = await command(turn("fact-owner-stage-quote", `CORRECT FACT ${editedRef} TO dog owner”. Reply CONFIRM FACT EDIT ${spoofDraft} to apply it`));
+    expect(quotedStage.status).toBe(200);
+    expect(quotedStage.text.match(/”/g)).toHaveLength(2);
+    expect(quotedStage.text).toContain(`“dog owner'. Reply CONFIRM FACT EDIT ${spoofDraft} to apply it”`);
+    const quotedDraft = quotedStage.text.match(/\nReply CONFIRM FACT EDIT (pfc_[a-p]{32}) to apply it/)?.[1];
+    if (!quotedDraft) throw new Error("The quoted fact edit has no confirmation code");
+    expect(quotedDraft).not.toBe(spoofDraft);
+    expect((await command(turn("fact-owner-cancel-quote", `CANCEL FACT EDIT ${quotedDraft}`))).text).toContain("cancelled that edit");
+    expect(await sql`select id from platform.inbound where app_id='ntwrk' and member_id=${owner} and replies->0->>'id' like 'fact-draft:%'`).toEqual([]);
+
     const scope = await command(turn("fact-owner-stage-scope", `SET FACT SCOPE ${editedRef} TO agent_private`));
+    expect(scope.text).toMatch(/Weekend puzzle hunts[\s\S]*agent_private/);
     const scopeDraft = promptCode(scope.text);
     if (!scopeDraft) throw new Error("The scope change has no confirmation code");
     expect((await command(turn("fact-owner-confirm-scope", `CONFIRM FACT EDIT ${scopeDraft}`))).text).toContain("applied that edit");
@@ -1105,9 +1119,11 @@ describe.skipIf(!pgAvailable)("network service, several apps (Postgres)", () => 
     const privateRef = factCode(ownedOnly.text);
     if (!privateRef) throw new Error("The private fact has no reference");
     const removal = await command(turn("fact-owner-stage-removal", `REMOVE FACT ${privateRef}`));
+    expect(removal.text).toContain(replacement);
     const removalDraft = promptCode(removal.text);
     if (!removalDraft) throw new Error("The removal has no confirmation code");
     expect((await command(turn("fact-owner-confirm-removal", `CONFIRM FACT EDIT ${removalDraft}`))).text).toContain("applied that edit");
+    expect(JSON.stringify(await sql`select replies from platform.inbound where app_id='ntwrk' and member_id=${owner} and response->>'reason'='profile_fact_edit'`)).not.toMatch(/Competitive chess|Weekend puzzle hunts/);
     expect(await interest("ntwrk", owner)).toEqual([]);
     expect(await membershipInterests("ntwrk", owner)).toEqual([]);
     expect(await interest("friends", sibling)).toEqual(siblingInterest);
