@@ -555,7 +555,7 @@ export class AnalyticsEngine {
             continue;
           }
           const eligible = list.filter(m => nowMs - m.joinedAt >= day * DAY);
-          if (eligible.length === 0) {
+          if (eligible.length < kFloor) {
             retention[day] = null;
             continue;
           }

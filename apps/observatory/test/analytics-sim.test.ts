@@ -12,6 +12,7 @@ import {
   setGlobalTrajectoryRecorder,
   type FunnelEvent,
   type FunnelResult,
+  type MemberLifecycleRecord,
   type TrajectorySpan,
 } from "@thenetwork/core";
 import { createServer, MODE_HEADER, type ObservatoryServer } from "../src/server.ts";
@@ -549,5 +550,24 @@ describe("Observatory analytics, trajectories, mocks, and unified sim backend", 
     expect(shown.count).toBe(6);
     expect(shown.share).toBe(0);
     expect(dropFunnel.totalActors).toBe(0);
+  });
+
+  it("suppresses cohort retention for a horizon whose eligible members are below the k-anonymity floor", () => {
+    const weekStart = Date.UTC(2026, 9, 5, 0, 0, 0);
+    const clock = new SimClock(weekStart + 30 * DAY + HOUR);
+    const engine = new AnalyticsEngine({ clock });
+    const members: MemberLifecycleRecord[] = [
+      { memberKey: "early_0", appId: "slop", city: "nyc", joinedAt: weekStart, ageBand: "18+", activeDays: [1, 3, 7, 14, 30] },
+    ];
+    for (let i = 1; i < 10; i++) {
+      members.push({ memberKey: `late_${i}`, appId: "slop", city: "nyc", joinedAt: weekStart + 6 * DAY + 23 * HOUR, ageBand: "18+", activeDays: [1] });
+    }
+    engine.ingestMembers(members);
+    const cohorts = engine.computeCohortMatrix({ appId: "slop" });
+    expect(cohorts.rows).toHaveLength(1);
+    expect(cohorts.rows[0]?.cohortSize).toBe(10);
+    expect(cohorts.rows[0]?.suppressed).toBe(false);
+    expect(cohorts.rows[0]?.retention[30]).toBeNull();
+    expect(cohorts.rows[0]?.retention[1]).toBe(1);
   });
 });
