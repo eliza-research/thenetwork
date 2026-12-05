@@ -2668,7 +2668,10 @@ export class NetworkRuntime {
         if (listedIds.has(opp.id) || liveIds.has(opp.id) || !opp.participants.includes(memberId as MemberId)) continue;
         if (!this.net.teenItemListed(opp.id, ageEligible) || !turnBaseSafe(opp.id)) continue;
         const statusEntry = opp.status.find(([id]) => id === memberId);
-        if (opp.stage === "probing" && opp.contacted.includes(memberId as MemberId) && statusEntry?.[1] === "probing") {
+        const probeSentAt = opp.sentAt?.[memberId as MemberId];
+        const probeOpen = probeSentAt === undefined
+          || snapshot.now < probeSentAt + probeResponseMs(isDatingDomain(this.app.id), opp.plan === undefined && (opp.timeRetry?.includes(memberId as MemberId) ?? false));
+        if (opp.stage === "probing" && opp.contacted.includes(memberId as MemberId) && statusEntry?.[1] === "probing" && probeOpen) {
           const summary = "Pending introduction waiting for your reply";
           if (safe(summary)) {
             shown.push({ id: opp.id, kind: "probe", summary });
