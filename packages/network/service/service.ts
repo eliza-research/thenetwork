@@ -8,7 +8,7 @@ import { SQL } from "../../core/src/runtime/postgres.ts";
 import { signCalendarToken, verifyCalendarToken } from "../../core/src/runtime/calendar-token.ts";
 import { isDeepStrictEqual } from "node:util";
 import {
-  APP_TO_DOMAIN, buildMeetupIcs, canonicalizeTagInput, checkChildcareOrRideshareBoundary, checkExternalEventT24Quorum, DAY, dispatchLumaCreateEvent, dispatchLumaUpdateGuestStatus, dispatchMeetupCreateEvent, dispatchMeetupPollRsvps, DOMAIN_LABELS, DOMAIN_TO_APP, externalDefaultMinInNetwork, formatAnchorOrQuorumCancel, getCityIds, HOUR, isBusinessDomain, isCity, isDatingDomain, isDevLoopbackUrl, isFriendshipDomain, isLoopbackHostname, isMinor, isTagAllowedInContext, judgeLLM, judgeModelOf, LAUNCH_CITIES, LeakGuard, LLMBudget, MeetupIcsLeakError, normalizeLumaWebhookEvent, privacyScopeForTag, providerKeyPresent, RealClock, recommenderLLM, resolvePublicHttpsUrl, TAG_BY_ID, timeZoneOf, UNDER_MIN_AGE_DECLINE, verifyLumaProviderWebhookSignature, verifyLumaWebhookSignature,
+  APP_TO_DOMAIN, buildMeetupIcs, canonicalizeTagInput, checkChildcareOrRideshareBoundary, checkExternalEventT24Quorum, DAY, dispatchLumaCreateEvent, dispatchLumaUpdateGuestStatus, dispatchMeetupCreateEvent, dispatchMeetupPollRsvps, DOMAIN_LABELS, DOMAIN_TO_APP, evaluateOpportunityRoute, externalDefaultMinInNetwork, formatAnchorOrQuorumCancel, getCityIds, HOUR, isBusinessDomain, isCity, isDatingDomain, isDevLoopbackUrl, isFriendshipDomain, isLoopbackHostname, isMinor, isTagAllowedInContext, judgeLLM, judgeModelOf, LAUNCH_CITIES, LLMBudget, MeetupIcsLeakError, normalizeLumaWebhookEvent, privacyScopeForTag, providerKeyPresent, RealClock, recommenderLLM, resolvePublicHttpsUrl, TAG_BY_ID, timeZoneOf, UNDER_MIN_AGE_DECLINE, verifyLumaProviderWebhookSignature, verifyLumaWebhookSignature,
   type City, type CityId, type Clock, type DomainId, type ExchangeSubCategory, type ExternalEventDraft, type ExternalRecDomain, type ExternalRecKind, type Intent, type LLM, type MemberId, type MemberWorkModes, type PersonaHealthStatus, type StructuredTagRecord, type TagLaneContext, type VenueStatus,
 } from "@thenetwork/core";
 import type { BufferedTrajectoryWriter } from "../../core/src/trajectory/index.ts";
@@ -711,13 +711,7 @@ export class NetworkService implements RuntimeHost {
       env: this.env,
       allowLiveNetwork: this.env.NETWORK_EXTERNAL_FALLBACK_LIVE === "1",
       onSupplyGap: async (signal: SupplyGapPocketSignal) => {
-        this.recentSupplyGapSignals.push(signal);
-        if (this.recentSupplyGapSignals.length > 100) this.recentSupplyGapSignals.shift();
-        await recordSupplyGapSignalToMarketing(this.sql, signal).catch(err =>
-          this.log(`[supply-gap] failed to persist signal (${signal.city}/${signal.domain}): ${(err as Error).message}`),
-        );
-        for (const listener of this.supplyGapListeners) await listener(signal);
-        if (o.onSupplyGap) await o.onSupplyGap(signal);
+        await this.emitSupplyGap(signal);
       },
     });
     const profileReview = profileReviewFromEnv(this.env, () => this.clock.now());
@@ -1271,7 +1265,12 @@ export class NetworkService implements RuntimeHost {
   }
 
   private async emitSupplyGap(signal: SupplyGapPocketSignal): Promise<void> {
+    this.recentSupplyGapSignals.push(signal);
+    if (this.recentSupplyGapSignals.length > 100) this.recentSupplyGapSignals.shift();
     this.log(`[supply-gap] ${signal.city}:${signal.domain} adults=${signal.distinctAdults} tags=${signal.tags.join(",")}`);
+    await recordSupplyGapSignalToMarketing(this.sql, signal).catch(err =>
+      this.log(`[supply-gap] failed to persist signal (${signal.city}/${signal.domain}): ${(err as Error).message}`),
+    );
     for (const listener of this.supplyGapListeners) {
       await listener(signal);
     }
@@ -1332,6 +1331,19 @@ export class NetworkService implements RuntimeHost {
         waitingAdults++;
         for (const tag of tags) adultGapTags.add(tag);
       }
+      const routeDecision = evaluateOpportunityRoute({
+        app: appId,
+        age,
+        isMinor: minor,
+        qualifiedLocalCount: inNetworkCount,
+        bestInNetworkScore: 0,
+        waitHours: hoursWaited,
+        externalSourcingEligible: !minor && (appId === "slop" || appId === "friends") && activePersonas.length > 0,
+        bestExternalProspectScore: 0,
+        externalRecAllowed: true,
+        bestExternalRecScore: 600,
+      });
+      if (routeDecision.proactiveExternalSunset) continue;
       const ext = await rt.scoped(tx => this.fallback.fetchRecommendations(tx, {
         appId,
         memberId,
@@ -1346,12 +1358,16 @@ export class NetworkService implements RuntimeHost {
         limit: 3,
       })).catch(() => undefined);
       if (ext?.triggered && ext.recs.length > 0 && ext.body) {
-        const guard = new LeakGuard({ forbidden: [], canaries: [], contacts: false });
-        if (guard.check(ext.body, { exceptOwner: memberId }).length === 0) {
+        const leakReasons = rt.checkProactiveExternalFallback(memberId, ext.body, ext.publicLinks);
+        if (leakReasons.length === 0) {
+          const sendId = `coldstart:${appId}:${memberId}:${Math.floor(now / DAY)}`;
+          rt.registerColdStartLinks(sendId, ext.publicLinks);
           await rt.unitOfWork(() => {
-            rt.system(memberId, `coldstart:${appId}:${memberId}:${Math.floor(now / DAY)}`, ext.body!, "proactive", "external_fallback");
+            rt.system(memberId, sendId, ext.body!, "proactive", "external_fallback");
           }).catch(() => {});
           delivered++;
+        } else {
+          this.log(`[alert] proactive external fallback blocked by leak guard (${rt.id} ${memberId}): ${leakReasons.join(",")}`);
         }
       }
       if (!minor && (appId === "slop" || appId === "friends") && activePersonas.length > 0) {
@@ -6724,22 +6740,61 @@ export class NetworkService implements RuntimeHost {
     return { ok: false };
   }
 
-  private async workEmailWebhook(req: Request): Promise<Response> {
-    const expectedSecret = this.env.WORK_EMAIL_WEBHOOK_SECRET?.trim()
-      || this.env.WORK_EMAIL_API_KEY?.trim()
-      || this.env.RESEND_API_KEY?.trim();
-    if (!expectedSecret && !devShortcutsAllowed(this.env)) {
-      return json({ ok: false, error: "work_email_webhook_secret_missing" }, 503);
+  private verifyResendSvixSignature(rawBody: Uint8Array, headers: Headers, secret: string): boolean {
+    const svixId = headers.get("svix-id")?.trim() || headers.get("webhook-id")?.trim();
+    const svixTimestamp = headers.get("svix-timestamp")?.trim() || headers.get("webhook-timestamp")?.trim();
+    const svixSignature = headers.get("svix-signature")?.trim() || headers.get("webhook-signature")?.trim();
+    if (!svixId || !svixTimestamp || !svixSignature) return false;
+    if (!/^\d+$/.test(svixTimestamp)) return false;
+    const tsSec = Number(svixTimestamp);
+    const nowSec = Math.floor(this.clock.now() / 1000);
+    if (!Number.isFinite(tsSec) || Math.abs(nowSec - tsSec) > 300) return false;
+    const keyBytes = secret.startsWith("whsec_")
+      ? Buffer.from(secret.slice(6), "base64")
+      : Buffer.from(secret, "utf8");
+    if (keyBytes.length === 0) return false;
+    const signedContent = `${svixId}.${svixTimestamp}.${new TextDecoder().decode(rawBody)}`;
+    const expected = createHmac("sha256", keyBytes).update(signedContent, "utf8").digest("base64");
+    for (const part of svixSignature.split(/\s+/)) {
+      const comma = part.indexOf(",");
+      if (comma <= 0) continue;
+      const version = part.slice(0, comma);
+      const sig = part.slice(comma + 1);
+      if (version === "v1" && sig && safeEqual(sig, expected)) return true;
     }
-    if (expectedSecret) {
-      const auth = req.headers.get("authorization")?.trim() ?? "";
-      const provided = auth.toLowerCase().startsWith("bearer ") ? auth.slice(7).trim() : (req.headers.get("x-work-email-secret")?.trim() ?? "");
-      if (!provided || !safeEqual(provided, expectedSecret)) {
-        return json({ ok: false, error: "invalid_signature" }, 401);
-      }
+    return false;
+  }
+
+  private async workEmailWebhook(req: Request): Promise<Response> {
+    const dev = devShortcutsAllowed(this.env);
+    const webhookSecret = this.env.WORK_EMAIL_WEBHOOK_SECRET?.trim();
+    // In deployed environments, NEVER fall back to outbound API keys as an inbound webhook secret.
+    const expectedSecret = webhookSecret || (dev ? this.env.WORK_EMAIL_API_KEY?.trim() : undefined);
+    if (!expectedSecret && !dev) {
+      return json({ ok: false, error: "work_email_webhook_secret_missing" }, 503);
     }
     const bytes = await readCapped(req, MAX_BODY_BYTES);
     if (bytes === "too_large") return json({ ok: false, error: "payload_too_large" }, 413);
+    if (expectedSecret) {
+      const hasSvixHeaders = Boolean(
+        req.headers.get("svix-signature") || req.headers.get("webhook-signature"),
+      );
+      if (hasSvixHeaders) {
+        if (!this.verifyResendSvixSignature(bytes, req.headers, expectedSecret)) {
+          return json({ ok: false, error: "invalid_signature" }, 401);
+        }
+      } else if (expectedSecret.startsWith("whsec_")) {
+        return json({ ok: false, error: "invalid_signature" }, 401);
+      } else {
+        const auth = req.headers.get("authorization")?.trim() ?? "";
+        const provided = auth.toLowerCase().startsWith("bearer ")
+          ? auth.slice(7).trim()
+          : (req.headers.get("x-work-email-secret")?.trim() ?? "");
+        if (!provided || !safeEqual(provided, expectedSecret)) {
+          return json({ ok: false, error: "invalid_signature" }, 401);
+        }
+      }
+    }
     let payload: unknown;
     try {
       payload = JSON.parse(new TextDecoder().decode(bytes));

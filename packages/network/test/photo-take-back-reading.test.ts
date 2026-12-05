@@ -43,6 +43,27 @@ test("take-back readings that already work stay the same", () => {
   expect(readPhotoMessage("don't send my photo", ctx).kind).toBe("take_back");
 });
 
+test("a take-back in a polite question frame or after a filler still withdraws the photo", () => {
+  expect(readPhotoMessage("can you take my photo back?", ctx).kind).toBe("take_back");
+  expect(readPhotoMessage("could you take photo 1 back", ctx)).toMatchObject({ kind: "take_back", numbers: [1] });
+  expect(readPhotoMessage("would you please take photo 1 back", ctx)).toMatchObject({ kind: "take_back", numbers: [1] });
+  expect(readPhotoMessage("take my photo back?", ctx).kind).toBe("take_back");
+  expect(readPhotoMessage("hey, take my photo back", ctx).kind).toBe("take_back");
+  expect(readPhotoMessage("sorry, can you take photo 1 back from Maya", ctx)).toMatchObject({ kind: "take_back", threadId: "t1", numbers: [1] });
+  expect(readPhotoMessage("can you take back what I said?", ctx).kind).toBe("none");
+  expect(readPhotoMessage("can you take a photo of me", ctx).kind).toBe("none");
+  expect(readPhotoMessage("can you take photo 1 back from Jordan", ctx).kind).toBe("none");
+  expect(readPhotoMessage("actually, take that back", ctx).kind).toBe("none");
+  expect(readPhotoMessage("wait, take that back", ctx).kind).toBe("none");
+  expect(readPhotoMessage("sorry, take it back", ctx).kind).toBe("none");
+  expect(readPhotoMessage("can you take that back?", ctx).kind).toBe("none");
+  expect(readPhotoMessage("actually, take back that", ctx).kind).toBe("none");
+  expect(readPhotoMessage("wait, unsend that", ctx).kind).toBe("none");
+  expect(readPhotoMessage("can you unsend that?", ctx).kind).toBe("none");
+  expect(readPhotoMessage("actually, take back those", ctx).kind).toBe("none");
+  expect(readPhotoMessage("sorry, unsend them", ctx).kind).toBe("none");
+});
+
 test("non-photo take-back phrases and non-match targets withdraw nothing", () => {
   expect(readPhotoMessage("take back what I said", ctx).kind).toBe("none");
   expect(readPhotoMessage("take my words back", ctx).kind).toBe("none");

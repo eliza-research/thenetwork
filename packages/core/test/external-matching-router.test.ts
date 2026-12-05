@@ -321,4 +321,29 @@ describe("evaluateOpportunityRoute across N=1, 5, 15, 50", () => {
     });
     expect(minorSparse.route).toBe("external_recs_concierge");
   });
+
+  test("scoreExternalProspect enforces unprefixed prospect dealbreaker, age_min, and age_max facets", () => {
+    const baseMember = {
+      app: "slop" as const,
+      city: "nyc" as const,
+      age: 38,
+      gender: "man" as const,
+      seeks: ["woman" as const],
+      neighborhood: "Williamsburg",
+      tags: ["hiking"],
+      values: { smoking: "regular" },
+    };
+    const prospectWithUnprefixed = makeProspect({
+      facets: {
+        dealbreaker: "smoker",
+        age_min: "25",
+        age_max: "35",
+        interest: "hiking",
+      },
+    });
+    const res = scoreExternalProspect(baseMember, prospectWithUnprefixed, NOW);
+    expect(res.admissible).toBe(false);
+    expect(res.reasons).toContain("prospect_dealbreaker_clash:smoker");
+    expect(res.reasons).toContain("age_above_prospect_max");
+  });
 });

@@ -1,4 +1,5 @@
 import {
+  LeakGuard,
   resolveDevLoopbackUrl,
   resolvePublicHttpsUrl,
   type AppId,
@@ -83,10 +84,32 @@ function workEmailEndpoint(base: string): string {
   return `${clean}/send`;
 }
 
-function videoMeetingsEndpoint(base: string): string {
+function videoMeetingsEndpoint(base: string, dailyMode: boolean): string {
   const clean = trimTrailingSlash(base);
-  if (clean.endsWith("/meetings")) return clean;
+  if (dailyMode) {
+    if (clean.endsWith("/rooms")) return clean;
+    return `${clean}/rooms`;
+  }
+  if (clean.endsWith("/meetings") || clean.endsWith("/rooms")) return clean;
   return `${clean}/meetings`;
+}
+
+function isDailyVideoProvider(url: string, env: Record<string, string | undefined>): boolean {
+  if (env.VIDEO_MEETING_PROVIDER?.trim().toLowerCase() === "daily") return true;
+  try {
+    const parsed = new URL(url);
+    if (parsed.hostname.toLowerCase() === "api.daily.co") return true;
+    if (parsed.pathname.replace(/\/+$/, "").endsWith("/rooms")) return true;
+  } catch {
+    // ignore invalid url
+  }
+  return false;
+}
+
+const WORK_COMMS_BASELINE_GUARD = new LeakGuard({ canaryShapes: true, contacts: true });
+
+export function checkWorkCommsTextBaseline(text: string): string[] {
+  return WORK_COMMS_BASELINE_GUARD.check(text, { contacts: true });
 }
 
 export function workEmailTransportFromEnv(
@@ -111,12 +134,21 @@ export function workEmailTransportFromEnv(
     async send(req: WorkEmailDispatchRequest): Promise<WorkEmailDispatchResult> {
       const bodyText = req.text?.trim()
         || `Hi both — connecting you on ${req.subject}. Reply all on this thread to coordinate next steps.`;
+      if (checkWorkCommsTextBaseline(`${req.subject}\n${bodyText}`).length > 0) {
+        return { ok: false, error: "leak_guard_blocked" };
+      }
+      const cand = req.candidateEmail.trim();
+      const mgr = req.managerEmail.trim();
+      const to = cand.toLowerCase() === mgr.toLowerCase() ? [cand] : [cand, mgr];
       const payload = {
         from,
-        to: [req.candidateEmail, req.managerEmail],
-        cc: [req.managerEmail],
+        to,
         subject: req.subject,
         text: bodyText,
+        tags: [
+          { name: "opportunity_id", value: req.oppId },
+          { name: "app", value: req.app },
+        ],
         opportunityId: req.oppId,
         idempotencyKey: `work-email:${req.app}:${req.oppId}`,
       };
@@ -159,20 +191,40 @@ export function videoMeetingTransportFromEnv(
   fetchImpl: typeof fetch = fetch,
 ): VideoMeetingTransport | undefined {
   const apiKey = env.VIDEO_MEETING_API_KEY?.trim();
-  const rawUrl = env.VIDEO_MEETING_API_URL?.trim();
+  const explicitDaily = env.VIDEO_MEETING_PROVIDER?.trim().toLowerCase() === "daily";
+  const rawUrl = env.VIDEO_MEETING_API_URL?.trim() || (explicitDaily ? DEFAULT_VIDEO_URL : "");
   if (!apiKey || !rawUrl) return undefined;
   const validated = resolvePublicHttpsUrl(rawUrl, { allowDevLoopback: true, env });
   if (!validated) return undefined;
-  const meetingsUrl = videoMeetingsEndpoint(resolveDevLoopbackUrl(validated, validated, env));
+  const resolvedBase = resolveDevLoopbackUrl(validated, validated, env);
+  const dailyMode = isDailyVideoProvider(resolvedBase, env);
+  const meetingsUrl = videoMeetingsEndpoint(resolvedBase, dailyMode);
   return {
     async create(req: VideoMeetingDispatchRequest): Promise<VideoMeetingDispatchResult> {
-      const payload = {
-        title: req.title,
-        startAt: req.startAt,
-        durationMinutes: req.durationMinutes ?? 30,
-        opportunityId: req.oppId,
-        idempotencyKey: `work-video:${req.app}:${req.oppId}:${req.startAt}`,
-      };
+      if (checkWorkCommsTextBaseline(req.title).length > 0) {
+        return { ok: false, error: "leak_guard_blocked" };
+      }
+      const durationMinutes = req.durationMinutes ?? 30;
+      const idempotencyKey = `work-video:${req.app}:${req.oppId}:${req.startAt}`;
+      const startSec = Math.floor(req.startAt / 1000);
+      const payload = dailyMode
+        ? {
+            privacy: "private",
+            properties: {
+              nbf: Math.max(0, startSec - 600),
+              exp: startSec + durationMinutes * 60 + 1800,
+            },
+            title: req.title,
+            opportunityId: req.oppId,
+            idempotencyKey,
+          }
+        : {
+            title: req.title,
+            startAt: req.startAt,
+            durationMinutes,
+            opportunityId: req.oppId,
+            idempotencyKey,
+          };
       try {
         const res = await fetchImpl(meetingsUrl, {
           method: "POST",
@@ -180,7 +232,7 @@ export function videoMeetingTransportFromEnv(
           headers: {
             "content-type": "application/json",
             authorization: `Bearer ${apiKey}`,
-            "idempotency-key": payload.idempotencyKey,
+            "idempotency-key": idempotencyKey,
           },
           body: JSON.stringify(payload),
           signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
@@ -198,23 +250,42 @@ export function videoMeetingTransportFromEnv(
               ? data.join_url.trim()
               : "";
         if (!url || !isValidWorkVideoLink(url)) return { ok: false, error: "invalid_video_url" };
-        const id = typeof data.id === "string" ? data.id : undefined;
+        const id = typeof data.id === "string"
+          ? data.id
+          : typeof data.name === "string"
+            ? data.name
+            : undefined;
         return { ok: true, ...(id ? { id } : {}), url };
       } catch (err) {
         return { ok: false, error: err instanceof Error ? err.message : "network_error" };
       }
     },
     async update(req: VideoMeetingUpdateRequest): Promise<VideoMeetingDispatchResult> {
+      if (checkWorkCommsTextBaseline(req.title).length > 0) {
+        return { ok: false, error: "leak_guard_blocked" };
+      }
+      const durationMinutes = req.durationMinutes ?? 30;
       const endpoint = req.meetingId
         ? `${meetingsUrl}/${encodeURIComponent(req.meetingId)}`
         : meetingsUrl;
-      const method = req.meetingId ? "PATCH" : "POST";
-      const payload = {
-        title: req.title,
-        startAt: req.startAt,
-        durationMinutes: req.durationMinutes ?? 30,
-        opportunityId: req.oppId,
-      };
+      const method = req.meetingId ? (dailyMode ? "POST" : "PATCH") : "POST";
+      const idempotencyKey = `work-video-update:${req.oppId}:${req.startAt}`;
+      const startSec = Math.floor(req.startAt / 1000);
+      const payload = dailyMode
+        ? {
+            properties: {
+              nbf: Math.max(0, startSec - 600),
+              exp: startSec + durationMinutes * 60 + 1800,
+            },
+            title: req.title,
+            opportunityId: req.oppId,
+          }
+        : {
+            title: req.title,
+            startAt: req.startAt,
+            durationMinutes,
+            opportunityId: req.oppId,
+          };
       try {
         const res = await fetchImpl(endpoint, {
           method,
@@ -222,6 +293,7 @@ export function videoMeetingTransportFromEnv(
           headers: {
             "content-type": "application/json",
             authorization: `Bearer ${apiKey}`,
+            "idempotency-key": idempotencyKey,
           },
           body: JSON.stringify(payload),
           signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
@@ -239,7 +311,11 @@ export function videoMeetingTransportFromEnv(
               ? data.join_url.trim()
               : "";
         if (!url || !isValidWorkVideoLink(url)) return { ok: false, error: "invalid_video_url" };
-        const id = typeof data.id === "string" ? data.id : req.meetingId;
+        const id = typeof data.id === "string"
+          ? data.id
+          : typeof data.name === "string"
+            ? data.name
+            : req.meetingId;
         return { ok: true, ...(id ? { id } : {}), url };
       } catch (err) {
         return { ok: false, error: err instanceof Error ? err.message : "network_error" };
@@ -265,16 +341,32 @@ export function parseWorkEmailBounceWebhook(payload: unknown): WorkEmailBounceEv
   const data = obj.data && typeof obj.data === "object" && !Array.isArray(obj.data)
     ? (obj.data as Record<string, unknown>)
     : obj;
-  const tags = data.tags && typeof data.tags === "object" && !Array.isArray(data.tags)
-    ? (data.tags as Record<string, unknown>)
+  const rawTags = data.tags;
+  const tagsObj = rawTags && typeof rawTags === "object" && !Array.isArray(rawTags)
+    ? (rawTags as Record<string, unknown>)
     : undefined;
+  const tagFromArray = (names: readonly string[]): string | undefined => {
+    if (!Array.isArray(rawTags)) return undefined;
+    for (const entry of rawTags) {
+      if (!entry || typeof entry !== "object") continue;
+      const rec = entry as Record<string, unknown>;
+      if (typeof rec.name === "string" && names.includes(rec.name) && typeof rec.value === "string" && rec.value.trim()) {
+        return rec.value.trim();
+      }
+    }
+    return undefined;
+  };
   const oppId = [
     data.opportunityId,
+    data.opportunity_id,
     data.oppId,
     obj.opportunityId,
+    obj.opportunity_id,
     obj.oppId,
-    tags?.opportunityId,
-    tags?.oppId,
+    tagsObj?.opportunity_id,
+    tagsObj?.opportunityId,
+    tagsObj?.oppId,
+    tagFromArray(["opportunity_id", "opportunityId", "oppId"]),
   ].find((v): v is string => typeof v === "string" && v.trim().length > 0)?.trim();
   const toList = Array.isArray(data.to) ? data.to : Array.isArray(obj.to) ? obj.to : [];
   const firstTo = toList.find((v): v is string => typeof v === "string" && v.includes("@"));

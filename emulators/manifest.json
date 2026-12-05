@@ -1071,10 +1071,11 @@
       ],
       "docsUrl": "https://docs.daily.co/reference/rest-api/rooms",
       "files": [
+        "packages/mock-services/src/services/work-comms.ts",
         "test/twins/services/work-comms.ts"
       ],
       "status": "unverified",
-      "contractHash": "3bd0c9428771ac0a3902c6817b5ad4b7c6d1f1f4b6d8cb2e6ecc3fd54fe2b9df",
+      "contractHash": "fc76d173b02b30bdae364eca9a619b23054d9c1b9f9b148832586fa0bbf61114",
       "notes": "Stateful work-intro email and video-meeting twin."
     },
     {

@@ -302,11 +302,13 @@ jobs:
       - name: Prepare pinned Eliza v4 checkout
         uses: ./.github/actions/setup-eliza
         timeout-minutes: 15
-      - name: Require and tune ephemeral CI Postgres
+      - name: Require, tune, and pre-warm template CI Postgres
         run: |
           pg_isready -h localhost -p 54339 -U runner -d postgres
           psql -h localhost -p 54339 -U runner -d postgres -v ON_ERROR_STOP=1 -c "ALTER SYSTEM SET synchronous_commit = off" -c "ALTER SYSTEM SET full_page_writes = off" -c "ALTER SYSTEM SET checkpoint_timeout = '30min'" -c "SELECT pg_reload_conf()"
           node --import tsx scripts/require-pg.ts
+          node --import tsx packages/db/dev-pg.ts up
+          node --import tsx packages/db/dev-pg.ts template
       - name: Generate design and connector CSS
         run: pnpm run connector:css
         timeout-minutes: 5
@@ -320,7 +322,7 @@ jobs:
         # A Postgres block that cannot reach Postgres records a tracked "skipped" gate. With REQUIRE_PG=1
         # that is a failure.
         run: |
-          skipped="$(jq -r '.gates[] | select((.blocking | not) and (.block | IN("pipeline", "pipeline-slop", "safety", "ops", "audit")) and (((.name + " " + (.detail // "")) | test("skipped"; "i")))) | "[\(.block)] \(.name)"' sim-gates.json)"
+          skipped="$(jq -r '.gates[] | select((.blocking | not) and (.block | IN("pipeline", "pipeline-slop", "safety", "ops", "audit", "full-app")) and (((.name + " " + (.detail // "")) | test("skipped"; "i")))) | "[\(.block)] \(.name)"' sim-gates.json)"
           if [ -n "$skipped" ]; then echo "Postgres gates skipped with REQUIRE_PG=1:"; echo "$skipped"; exit 1; fi
 
   sim-network:

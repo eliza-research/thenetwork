@@ -808,7 +808,14 @@ export function scopeAnalyticsSqlToApp(validatedSql: string, appId: string): str
     return alias;
   });
   if (used.size === 0) return validatedSql;
-  const defs = [...used].map(tbl => `${SCOPED_ANALYTICS_CTES[tbl]} AS (SELECT * FROM ${tbl} WHERE app_id = '${appId}')`).join(", ");
+  const defs = [...used].map(tbl => {
+    const scopePredicate = tbl === "analytics.trajectory_manifests"
+      ? `app_id IN ('${appId}', 'shared')`
+      : tbl === "analytics.outreach_hourly"
+        ? `app_id IN ('${appId}', 'all')`
+        : `app_id = '${appId}'`;
+    return `${SCOPED_ANALYTICS_CTES[tbl]} AS (SELECT * FROM ${tbl} WHERE ${scopePredicate})`;
+  }).join(", ");
   const withRecursive = /^with\s+recursive\b/i.exec(rewritten);
   if (withRecursive) {
     return `WITH RECURSIVE ${defs}, ${rewritten.slice(withRecursive[0].length).trimStart()}`;
