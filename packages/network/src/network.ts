@@ -932,6 +932,29 @@ function declinesAttendanceAlongsideSwap(body: string): boolean {
   return !quoteStillOpen(text.slice(0, start)) && ATTENDANCE_CLAUSE.test(text.slice(start).trim());
 }
 
+const CREW_CANCEL_CLAUSE = /^(?:(?:sorry|unfortunately)[, ]+)?(?:something came up|(?:i )?(?:have|need) to (?:bail|cancel)|gotta bail|(?:i )?(?:can't|cannot) (?:make it|come)(?: anymore)?)$/;
+const CREW_CANCEL_COURTESY = /^(?:sorry|so sorry|i'm sorry|unfortunately|thanks|thank you)$/;
+
+function directCrewCancelDecline(body: string): boolean {
+  const text = body.toLowerCase().replace(/[‘’ʼ`´]/g, "'").replace(/[“”]/g, '"');
+  if (/[?"]/.test(text)) return false;
+  const clauses: string[] = [];
+  let start = 0;
+  for (const end of text.matchAll(ATTENDANCE_JOIN)) {
+    clauses.push(text.slice(start, end.index).trim());
+    start = end.index + end[0].length;
+  }
+  clauses.push(text.slice(start).trim());
+  let cancel = false;
+  for (const clause of clauses) {
+    if (!clause) continue;
+    if (CREW_CANCEL_CLAUSE.test(clause)) { cancel = true; continue; }
+    if (CREW_CANCEL_COURTESY.test(clause)) continue;
+    return false;
+  }
+  return cancel;
+}
+
 const PROBE_PLAN_CLAUSE = /^(?:sorry[,]?\s+)?(?:(?:i'?m\s+|i am\s+)?(?:withdrawing|withdraw|withdrew|withdrawn)\s+from\s+(?:this|that|it|the\s+(?:plan|meeting|proposal))|not\s+anymore|not\s+any\s+more|no\s+longer|(?:i'?m|i\s+am)\s+(?:out|done|leaving|not\s+in)|count\s+me\s+out|leave\s+me\s+out|(?:drop|remove|take)\s+me\s+(?:out|off)(?:\s+(?:this|that|it|the\s+(?:plan|meeting|proposal|list)))?|forget\s+it|never\s+mind|i'?ll\s+pass)[.,!]*$/i;
 
 const BARE_REFUSAL_CLAUSE = /^(?:no+|nope|nah|sorry|thanks|thank you|please)[.,!]*$/i;
@@ -2229,7 +2252,8 @@ export class ConsentNetwork implements NetworkUnderTest {
     if (this.weeklyOptIn(m, body)) return;
     if (aw?.kind === "crew" && aw.crewId) {
       const yn = this.yesNoOf(body);
-      if (yn === "yes" || yn === "no") {
+      const answer = yn === "yes" ? true : yn === "no" || directCrewCancelDecline(body) ? false : undefined;
+      if (answer !== undefined) {
         const crewId = aw.crewId;
         const offer = this.crewOffers.find(c => c.crew.id === crewId && !c.resolved);
         const receipt = aw.crewOfferReceiptId ? this.ctx.initialInviteReceipt?.(aw.crewOfferReceiptId) : undefined;
@@ -2238,7 +2262,7 @@ export class ConsentNetwork implements NetworkUnderTest {
         if (!offer || !crewOfferReplyCurrent(this.memberReply && !msg.reaction, acceptedAt !== undefined, offer.at,
           aw.at, acceptedAt ?? -1, msg.signedReceivedAt ?? msg.ts, now)) return "open" as const;
         m.awaiting = undefined;
-        return this.onCrewAnswer(m, offer, yn === "yes");
+        return this.onCrewAnswer(m, offer, answer);
       }
     }
     if (aw?.kind === "booked") {
