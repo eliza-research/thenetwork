@@ -2174,7 +2174,7 @@ const ORDINAL_WORD = String.raw`(?:${Object.keys(ORDINAL_POSITION).join("|")})\b
 const ORDINAL_SUFFIX = /^\s+(?:one|option|time|slot)\b/;
 const ORDINAL_ITEM = String.raw`(?:the\s+)?(?:${ORDINAL_WORD}(?:\s+(?:one|option|time|slot)\b)?|later\s+(?:one|option|time|slot)\b)`;
 const ORDINAL_JOIN = String.raw`(?:\s*(?:,\s*(?:and\s+|or\s+)?|\band\b|\bor\b|&|\/)\s*|\s+)`;
-const ORDINAL_AFFIRMATIVE = String.raw`\s+(?:either\s+)?(?:works?|will work|(?:is|are) (?:good|fine|great|perfect)|please)(?:\s+for (?:me|us))?(?=\s*(?:$|[.,;!]))`;
+const ORDINAL_AFFIRMATIVE = String.raw`\s+(?:either\s+)?(?:works?|will work|(?:is|are) (?:good|fine|great|perfect)|please)(?:\s+for (?:me|us))?(?:\s+(?:please|thanks|thank you))?(?=\s*(?:$|[.,;!]))|\s*,\s*(?:please|thanks|thank you)(?=\s*[.!]?\s*$)`;
 const DIRECT_ORDINAL = new RegExp(
   String.raw`(?:^|[.,;!]\s*|\bbut\s+)\s*(?<items>${ORDINAL_ITEM}(?:${ORDINAL_JOIN}${ORDINAL_ITEM})*)(?:(?<affirmative>${ORDINAL_AFFIRMATIVE})|(?=${OFFERED_TIME_REFUSAL}))`,
   "dg",
@@ -2195,7 +2195,9 @@ function readDirectProbeOrdinals(text: string, memberChoiceAt?: (at: number) => 
     if (quoteStillOpen(text.slice(0, item.index)) || memberChoiceAt?.(item.index + 1) === false) continue;
     const items = item.groups!.items!;
     if (item.groups!.affirmative) {
-      choices.push([...items.matchAll(ORDINAL_AFFIRM_WORD_RX)].map(word => word[0] === "later" ? -1 : ORDINAL_POSITION[word[0]]!));
+      const commaCourtesy = item.groups!.affirmative.trimStart().startsWith(",");
+      const refusedLead = /(?:^|[.!;]\s*)(?:no|nope|nah)$/i.test(text.slice(0, item.index ?? 0).trim());
+      if (!commaCourtesy || !refusedLead) choices.push([...items.matchAll(ORDINAL_AFFIRM_WORD_RX)].map(word => word[0] === "later" ? -1 : ORDINAL_POSITION[word[0]]!));
     } else {
       const [start] = item.indices!.groups!.items!;
       for (const word of items.matchAll(ORDINAL_ITEM_GLOBAL_RX)) {
