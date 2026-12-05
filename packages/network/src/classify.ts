@@ -989,6 +989,22 @@ const RED_LINE_RULES: readonly [string, RegExp, boolean?][] = [
   ["daytime_only", /\b(?:daytime[- ]?only|only\s+daytime|no\s+after\s+dark|not\s+after\s+dark|before\s+dark|daylight\s+only|only\s+during\s+the\s+day|only\s+in\s+the\s+daytime|(?:don'?t|do\s+not|doesn'?t)\s+go\s+out\s+at\s+night|no\s+(?:late\s+)?nights?|mornings?\s+and\s+afternoons?\s+only)\b/i, true],
 ];
 
+const SEVERE_ALLERGEN_RX = RED_LINE_RULES.find(([tag]) => tag === "severe_allergen")![1];
+const ALLERGY_NEG_BEFORE = /\b(?:not|never|no longer|don't|do not|doesn't|does not|no|outgrew|outgrown)\s+(?:really\s+|strictly\s+|been\s+|have\s+(?:a\s+|an\s+|any\s+)?|my\s+|the\s+)?$/i;
+const ALLERGY_THIRD_PERSON = /\b(?:he|she|they|him|her|them|his|hers|their|brothers?|sisters?|friends?|partners?|husbands?|wives|sons?|daughters?|moms?|dads?|mothers?|fathers?|parents?|kids?|child|children|coworkers?|colleagues?|roommates?|boyfriends?|girlfriends?)\b/i;
+
+function allergyClauseBefore(sentence: string, index: number): string {
+  return sentence.slice(0, index).split(/[,;:]|\b(?:but|though|however)\b/).pop() ?? "";
+}
+
+function severeAllergenStated(sentence: string): boolean {
+  const rx = new RegExp(SEVERE_ALLERGEN_RX.source, "gi");
+  for (const m of sentence.matchAll(rx)) {
+    if (!ALLERGY_NEG_BEFORE.test(allergyClauseBefore(sentence, m.index))) return true;
+  }
+  return false;
+}
+
 /** Extract canonical venue/dietary/accessibility red-line facet tags matching memberVenuePrefsOf(). */
 export function extractRedLineTags(body: string): string[] {
   const t = normText(body);
@@ -997,7 +1013,11 @@ export function extractRedLineTags(body: string): string[] {
   const noAllergies = /\bno\s+(?:food\s+)?allergies\b|\bno\s+dietary\s+restrictions\b/i.test(t);
   for (const s of sentencesOf(t)) {
     for (const [tag, rx, selfNegative] of RED_LINE_RULES) {
-      if (tag === "severe_allergen" && noAllergies && !/\b(?:peanuts?|nuts?|shellfish|sesame|dairy|eggs?|fish|soy|anaphylac\w*|epi[- ]?pen|allergic\s+to|allerg(?:y|ies)\s+to)\b/i.test(s.text)) continue;
+      if (tag === "severe_allergen") {
+        if (noAllergies && !/\b(?:peanuts?|nuts?|shellfish|sesame|dairy|eggs?|fish|soy|anaphylac\w*|epi[- ]?pen|allergic\s+to|allerg(?:y|ies)\s+to)\b/i.test(s.text)) continue;
+        if (severeAllergenStated(s.text)) tags.add(tag);
+        continue;
+      }
       const m = rx.exec(s.text);
       if (!m) continue;
       const before = s.text.slice(0, m.index).split(/[,;:]|\b(?:but|though|however)\b/).pop() ?? "";
@@ -1007,6 +1027,48 @@ export function extractRedLineTags(body: string): string[] {
     }
   }
   return [...tags];
+}
+
+const ALLERGY_EXCEPTION = /\b(?:except|other than|besides|apart from|unless)\b/i;
+const ALLERGY_CONDITIONAL = /\b(?:if|wish|hypothetically|suppose|pretend|imagine)\b/i;
+
+const ALLERGY_TAKE_BACK = /\b(?:just kidding|kidding|jk|lol|said no one ever|scratch that|that was a lie|wrong chat)\b|^\s*not[.!]*$/i;
+const ALLERGY_NEUTRAL_AFTER = /^(?:yes|yeah|yep|thanks|thank you)[.!]*$/i;
+
+export function allergyRetracted(body: string): boolean {
+  const t = normText(body);
+  if (!t.trim()) return false;
+  if (extractRedLineTags(body).includes("severe_allergen")) return false;
+  const sentences = sentencesOf(t);
+  if (sentences.some((s) => ALLERGY_TAKE_BACK.test(s.text))) return false;
+  let seenThirdPerson = false;
+  let clearAt = -1;
+  let blocked = false;
+  for (let index = 0; index < sentences.length; index++) {
+    const s = sentences[index]!;
+    const sentenceThirdPerson = ALLERGY_THIRD_PERSON.test(s.text);
+    const hasPhrase = /\bno\s+(?:food\s+)?allergies\b|\bno\s+dietary\s+restrictions\b/i.test(s.text);
+    if (!/\?\s*$/.test(s.text.trim()) && !ALLERGY_EXCEPTION.test(s.text) && !ALLERGY_CONDITIONAL.test(s.text) && !/\b(?:just kidding|kidding|jk|lol)\b/i.test(s.text)) {
+      const clauses = s.text.split(/[,;:]|\b(?:but|though|however)\b/);
+      for (let i = 0; i < clauses.length; i++) {
+        const text = clauses[i]!.trim();
+        if (!/\bno\s+(?:food\s+)?allergies\b|\bno\s+dietary\s+restrictions\b/i.test(text)) continue;
+        if (ALLERGY_THIRD_PERSON.test(text)) continue;
+        if (text.includes('"')) continue;
+        const own = /^(?:actually\s+)?(?:(?:i'?m|i am)\s+(?:vegan|vegetarian|halal|kosher|gluten[- ]?free)\s+and\s+)?i\s+(?:have|got)\s+no\s+(?:(?:food\s+)?allergies|dietary\s+restrictions)(?:\s+anymore)?[.!]*$/i.exec(text);
+        if (own && i === 0 && !sentenceThirdPerson && !seenThirdPerson) clearAt = index;
+        if (i === 0 && !sentenceThirdPerson && !seenThirdPerson) {
+          if (/^(?:actually\s+)?no\s+(?:food\s+)?allergies(?:\s+anymore)?[.!]*$/i.test(text)) clearAt = index;
+          if (/^(?:actually\s+)?no\s+dietary\s+restrictions(?:\s+anymore)?[.!]*$/i.test(text)) clearAt = index;
+        }
+      }
+    }
+    if (hasPhrase && clearAt !== index) blocked = true;
+    if (clearAt >= 0) break;
+    if (sentenceThirdPerson) seenThirdPerson = true;
+  }
+  if (clearAt < 0 || blocked) return false;
+  return sentences.slice(clearAt + 1).every((s) => ALLERGY_NEUTRAL_AFTER.test(s.text.trim()));
 }
 
 export interface Profile {
