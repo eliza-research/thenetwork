@@ -186,11 +186,7 @@ function excludedCompaniesFor(w: World, id: MemberId): Set<string> {
   const out = new Set<string>();
   const cand = candidateOf(w, id);
   if (cand) for (const ex of cand.excluded) out.add(ex.trim().toLowerCase());
-  const canon = w.canonical(id);
-  for (const f of w.input.facets) {
-    if (f.validTo !== undefined && f.validTo < w.now) continue;
-    if (f.validFrom !== undefined && f.validFrom > w.now) continue;
-    if (w.canonical(f.memberId) !== canon) continue;
+  for (const f of w.activeFacetsOf(id)) {
     if (f.kind !== "boundary") continue;
     for (const t of f.tags) {
       const m = /^(?:peon|business):exclude:(.+)$/i.exec(t);
@@ -204,11 +200,7 @@ function companySlugsFor(w: World, id: MemberId): Set<string> {
   const out = new Set<string>();
   const job = jobOf(w, id);
   if (job?.company) out.add(job.company.trim().toLowerCase());
-  const canon = w.canonical(id);
-  for (const f of w.input.facets) {
-    if (f.validTo !== undefined && f.validTo < w.now) continue;
-    if (f.validFrom !== undefined && f.validFrom > w.now) continue;
-    if (w.canonical(f.memberId) !== canon) continue;
+  for (const f of w.activeFacetsOf(id)) {
     for (const t of f.tags) {
       const m = /^(?:peon|business):company:(.+)$/i.exec(t);
       if (m?.[1]) out.add(m[1].trim().toLowerCase());
