@@ -6,7 +6,18 @@ import {
   type PaidAdapterRegistry,
 } from "./adapters/paid.ts";
 import { requireCityPack } from "./city-registry.ts";
-import { marketingLeakAllowlist } from "./constants.ts";
+import {
+  stripTrailingSimpleStopLine,
+  type MarketingComplianceRuntime,
+} from "./compliance-runtime.ts";
+import {
+  extractVipSalutation,
+  hasForbiddenSlopCash,
+  marketingLeakAllowlist,
+  SLOP_CASH_FORBIDDEN_RE,
+  type VipSalutationResult,
+} from "./constants.ts";
+export { extractVipSalutation, type VipSalutationResult };
 import type { DesireLaneId } from "./desire-lanes.ts";
 import { checkContactEmailFence, type NetworkCoreBridge } from "./network-bridge.ts";
 import { evaluateReportRisk } from "./platform-playbooks.ts";
@@ -62,7 +73,7 @@ export const VIP_ARCHETYPES: readonly VipArchetypeSpec[] = [
     preferredNight: "Thu",
     angleTag: "contrarian_thesis_salon",
     salutationPrefix: "",
-    antiAnnoyanceDisarm: "No cold decks, no pitch-slapping.",
+    antiAnnoyanceDisarm: "No cold decks, no pitches.",
     roomFraming: "a 6-seat thesis-first salon with frontier researchers and builders",
     bilateralValueProp: "a non-consensus technical researcher or pre-raise builder aligned with your thesis",
     apolloTitles: ["General Partner", "Managing Partner", "Partner", "Angel Investor"],
@@ -175,7 +186,7 @@ export const VIP_ARCHETYPES: readonly VipArchetypeSpec[] = [
     angleTag: "second_act_peak_performance_table",
     salutationPrefix: "",
     antiAnnoyanceDisarm: "Not an endorsement pitch, zero press.",
-    roomFraming: "a quiet 6-seat Tuesday table for builders and athletes outside the spotlight",
+    roomFraming: "a quiet 6-seat table for builders and athletes outside the spotlight",
     bilateralValueProp: "a sharp founder or fellow high-performer navigating a similar next chapter",
     apolloTitles: ["Head Coach", "Performance Director", "Olympic Athlete", "Athletic Director"],
     matchKeywords: ["olympian", "athlete", "marathon", "coach", "championship", "all-american"],
@@ -191,8 +202,8 @@ export const VIP_ARCHETYPES: readonly VipArchetypeSpec[] = [
     angleTag: "monday_off_night_hospitality_salon",
     salutationPrefix: "Chef ",
     antiAnnoyanceDisarm: "People from outside hospitality, no press, no shop talk.",
-    roomFraming: "a quiet 6-seat off-duty Monday dinner",
-    bilateralValueProp: "an architect or founder who deeply appreciates hospitality craft",
+    roomFraming: "a quiet 6-seat off-duty dinner",
+    bilateralValueProp: "an architect or founder who respects hospitality craft",
     apolloTitles: ["Executive Chef", "Chef Owner", "Culinary Director", "Restaurateur"],
     matchKeywords: ["chef", "michelin", "james beard", "sommelier", "restaurateur", "hospitality"],
   },
@@ -288,7 +299,7 @@ export const VIP_ARCHETYPES: readonly VipArchetypeSpec[] = [
     salutationPrefix: "",
     antiAnnoyanceDisarm: "Strictly zero fundraising or solicitation.",
     roomFraming: "an anti-gala 6-seat peer table where nobody is pitching",
-    bilateralValueProp: "a high-integrity scientist or artist aligned with your curiosity (zero ask)",
+    bilateralValueProp: "a high-integrity scientist or artist aligned with your curiosity",
     apolloTitles: ["Executive Director", "Museum Director", "Chief Curator", "Program Director"],
     matchKeywords: ["foundation", "museum", "nonprofit", "990", "philanthropist", "501(c)(3)"],
   },
@@ -303,7 +314,7 @@ export const VIP_ARCHETYPES: readonly VipArchetypeSpec[] = [
     angleTag: "intellectual_peerage_outside_billables",
     salutationPrefix: "",
     antiAnnoyanceDisarm: "Zero business development theater, off-the-record.",
-    roomFraming: "a 6-seat intellectual peerage dinner outside law firms",
+    roomFraming: "a 6-seat off-the-record dinner outside the legal circuit",
     bilateralValueProp: "a frontier founder or policy thinker debating an issue you care about",
     apolloTitles: ["Litigation Partner", "Appellate Counsel", "General Counsel", "M&A Partner"],
     matchKeywords: ["litigator", "appellate", "prosecutor", "sdny", "general counsel", "courtlistener"],
@@ -350,9 +361,9 @@ export const VIP_ARCHETYPES: readonly VipArchetypeSpec[] = [
     preferredNight: "Thu",
     angleTag: "hosts_who_dont_have_to_host_table",
     salutationPrefix: "",
-    antiAnnoyanceDisarm: "Zero ask — just happy to send great humans your way.",
+    antiAnnoyanceDisarm: "No ask — happy to send sharp guests your way.",
     roomFraming: "a 6-seat hosts-only dinner where you don't have to host",
-    bilateralValueProp: "one or two extraordinary vetted guests who genuinely elevate your next room",
+    bilateralValueProp: "one or two vetted guests who fit your next room",
     apolloTitles: ["Community Director", "Salon Host", "Head of Community", "Founder"],
     matchKeywords: ["super-connector", "super-host", "salon host", "community architect", "supper club"],
   },
@@ -432,7 +443,7 @@ export const VIP_ARCHETYPES: readonly VipArchetypeSpec[] = [
     salutationPrefix: "",
     antiAnnoyanceDisarm: "No cold art pitches, no commercial brokerage.",
     roomFraming: "a quiet 6-seat salon pairing collectors with architects, scientists, and artists",
-    bilateralValueProp: "a deeply curious founder, architect, or artist outside the repetitive fair circuit",
+    bilateralValueProp: "a sharp founder, architect, or artist outside the usual fair circuit",
     apolloTitles: ["Gallery Director", "Gallery Owner", "Art Advisor", "Managing Partner"],
     matchKeywords: ["gallery director", "gallery owner", "art advisor", "art collector", "contemporary art"],
   },
@@ -463,7 +474,7 @@ export const VIP_ARCHETYPES: readonly VipArchetypeSpec[] = [
     angleTag: "tuesday_high_discipline_table",
     salutationPrefix: "",
     antiAnnoyanceDisarm: "No supplement brands, no influencer asks.",
-    roomFraming: "a Tuesday 6-seat dinner for coaches, physicians, and disciplined founders",
+    roomFraming: "a 6-seat dinner for coaches, physicians, and disciplined founders",
     bilateralValueProp: "a sports-med physician or founder-athlete sharing your training standard",
     apolloTitles: ["Performance Coach", "Sports Medicine Physician", "Run Club Founder", "Strength Coach"],
     matchKeywords: ["run club", "running club", "endurance", "triathlon", "sports medicine", "strength coach", "captain"],
@@ -479,8 +490,8 @@ export const VIP_ARCHETYPES: readonly VipArchetypeSpec[] = [
     angleTag: "zero_solicitation_private_salon",
     salutationPrefix: "",
     antiAnnoyanceDisarm: "Strictly zero capital raising or solicitation.",
-    roomFraming: "an ultra-discreet 6-seat salon with scientists, artists, and operators",
-    bilateralValueProp: "a vetted scientist or cultural creator aligned with your intellectual interests (zero ask)",
+    roomFraming: "a private 6-seat salon with scientists, artists, and operators",
+    bilateralValueProp: "a vetted scientist or cultural creator aligned with your interests",
     apolloTitles: ["Family Office Principal", "Chief Investment Officer", "Managing Director"],
     matchKeywords: ["family office", "single family office", "private patron", "cio", "private foundation"],
   },
@@ -579,10 +590,33 @@ const VIP_SPAM_TRIGGER_PATTERNS: ReadonlyArray<{ readonly label: string; readonl
     re: /\b(cash\s+bounty|paid\s+vouch|referral\s+cash|usdc\s+reward)\b/i,
   },
   {
+    label: "slop_cash_promotion",
+    re: SLOP_CASH_FORBIDDEN_RE,
+  },
+  {
     label: "fake_social_proof_or_cliche",
-    re: /(sparked\s+a\s+real\s+debate|bubbling\s+this\s+up|rare\s+honesty\s+on\s+the\s+trade-offs|five\s+of\s+six\s+seats)/i,
+    re: /(sparked\s+a\s+real\s+debate|bubbling\s+this\s+up|rare\s+honesty\s+on\s+the\s+trade-offs|five\s+of\s+six\s+seats|zero\s+strings)/i,
   },
 ];
+
+const VIP_WRITTEN_HOOK_RE =
+  /\b(essay|paper|post|article|book|newsletter|substack|thread|piece|note|blog|preprint|arxiv|column|report|memo|write-?up|story|manifesto|booklet)\b|(?<!\b(?:podcast|video|radio|tv|youtube|street)\s+)\binterview\b/i;
+const VIP_ROLE_HOOK_RE =
+  /^(?:co-?founder|founder|ceo|cto|coo|cio|vp|head|chief|general\s+partner|managing\s+(?:partner|director)|partner|principal|staff|distinguished|executive\s+chef|chef|attending|professor|associate\s+professor|creative\s+director|editorial\s+director|gallery\s+director|research\s+scientist|member\s+of\s+technical\s+staff|lab\s+director|portfolio\s+manager|podcast\s+host|urban\s+planner|performance\s+coach)\b.+\bat\s+\S+/i;
+
+function formatVipHookOpener(hook: string, tail: string): string {
+  if (VIP_ROLE_HOOK_RE.test(hook)) {
+    return `Saw your work as ${hook} and ${tail}`;
+  }
+  if (VIP_WRITTEN_HOOK_RE.test(hook)) {
+    return `Read ${hook} and ${tail}`;
+  }
+  return `Came across ${hook} and ${tail}`;
+}
+
+function stripLeadingArticle(topic: string): string {
+  return topic.trim().replace(/^(?:a|an|the)\s+/i, "").trim();
+}
 
 export function isWeakOrFallbackProofOfWorkHook(hook: string): boolean {
   const trimmed = hook.trim();
@@ -629,6 +663,20 @@ export function getVipArchetype(slugOrNum: string | number): VipArchetypeSpec {
   return getVipArchetypeOrNull(slugOrNum) ?? VIP_ARCHETYPES[0];
 }
 
+const VIP_KEYWORD_RE_CACHE = new Map<string, RegExp>();
+
+export function matchesVipKeyword(lowerText: string, keyword: string): boolean {
+  const kw = keyword.trim().toLowerCase();
+  if (!kw) return false;
+  let re = VIP_KEYWORD_RE_CACHE.get(kw);
+  if (!re) {
+    const escaped = kw.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    re = new RegExp(`(?<![a-z0-9])${escaped}(?![a-z0-9])`, "i");
+    VIP_KEYWORD_RE_CACHE.set(kw, re);
+  }
+  return re.test(lowerText);
+}
+
 export function classifyVipArchetypeOrNull(text: string): VipArchetypeSpec | null {
   const lower = text.toLowerCase();
   let best: VipArchetypeSpec | null = null;
@@ -636,7 +684,7 @@ export function classifyVipArchetypeOrNull(text: string): VipArchetypeSpec | nul
   for (const arch of VIP_ARCHETYPES) {
     let hits = 0;
     for (const kw of arch.matchKeywords) {
-      if (lower.includes(kw)) hits += 1;
+      if (matchesVipKeyword(lower, kw)) hits += 1;
     }
     if (hits > bestHits) {
       bestHits = hits;
@@ -845,10 +893,7 @@ export class VipDiscoveryEngine {
     const cityPack = requireCityPack(input.city);
     const desireLane = input.desireLane ?? archetype.desireLane;
     const offerMode: VipOfferMode = input.offerMode ?? "curated_table";
-    const firstName = input.firstName.trim() || "there";
-    const salutation = archetype.salutationPrefix
-      ? `Hi ${archetype.salutationPrefix}${firstName},`
-      : `Hi ${firstName},`;
+    const { salutation } = extractVipSalutation(input.firstName, archetype.salutationPrefix);
     const neighborhood =
       input.neighborhood?.trim() || cityPack.corridors[0]?.neighborhood || cityPack.label;
     const hook = input.proofOfWork1Line.trim().replace(/\.+$/, "");
@@ -868,24 +913,25 @@ export class VipDiscoveryEngine {
       subject = `Quick intro in ${neighborhood}`;
       body = [
         salutation,
-        `Read ${hook} and wanted to pass along one concrete intro.`,
+        formatVipHookOpener(hook, "wanted to pass along one concrete intro."),
         problem
           ? `Know ${peerDesc} in ${cityPack.label} working on ${problem}. ${archetype.antiAnnoyanceDisarm}`
           : `Know ${peerDesc} in ${cityPack.label} you might genuinely enjoy 20 minutes with. ${archetype.antiAnnoyanceDisarm}`,
-        `Happy to connect you two with zero strings — totally fine to pass.`,
+        `Happy to connect you two if useful — totally fine to pass.`,
         `— ${input.senderName}`,
         VIP_OPT_OUT_FOOTER,
       ].join("\n\n");
     } else {
+      const hasCustomDate = Boolean(input.dateLabel?.trim());
       subject =
         archetype.slug === "oss_maintainer" || archetype.slug === "senior_staff_engineer"
           ? `Quick note on your work (not recruiting)`
-          : archetype.slug === "michelin_chef_hospitality"
+          : archetype.slug === "michelin_chef_hospitality" && !hasCustomDate
             ? `Monday dinner in ${neighborhood}`
             : `${neighborhood} 6-seat dinner ${night}`;
       body = [
         salutation,
-        `Read ${hook} and thought you would enjoy the conversation in ${cityPack.label}.`,
+        formatVipHookOpener(hook, `thought you would enjoy the conversation in ${cityPack.label}.`),
         `Hosting ${archetype.roomFraming} ${night} in ${neighborhood}${confirmedSeatClause}. ${archetype.antiAnnoyanceDisarm}`,
         `Happy to save you a seat if timing works — totally fine to pass.`,
         `— ${input.senderName}`,
@@ -939,6 +985,9 @@ export class VipDiscoveryEngine {
         errors.push(rule.label);
       }
     }
+    if (hasForbiddenSlopCash(fullText) && !errors.includes("slop_cash_promotion")) {
+      errors.push("slop_cash_promotion");
+    }
 
     if (!VIP_OPT_OUT_PATTERN.test(body)) {
       errors.push("missing_can_spam_opt_out");
@@ -985,6 +1034,7 @@ export class VipDiscoveryEngine {
     daysSinceFirstTouch: number,
     topicLabel: string,
     senderName: string,
+    salutationPrefix = "",
   ): {
     readonly allowed: boolean;
     readonly touch: 2;
@@ -1003,8 +1053,19 @@ export class VipDiscoveryEngine {
         reason: `cold_cooldown_window_active (${daysSinceFirstTouch}d < ${MIN_VIP_FOLLOWUP_DAYS}d)`,
       };
     }
-    const name = firstName.trim() || "there";
-    const body = `Hi ${name} — quick final note in case last month was packed. Still happy to connect you on the ${topicLabel} intro if useful; otherwise I will leave you be. — ${senderName}\n\n${VIP_OPT_OUT_FOOTER}`;
+    const { salutation } = extractVipSalutation(firstName, salutationPrefix);
+    const greeting = salutation.replace(/,$/, "");
+    const cleanTopic =
+      stripLeadingArticle(topicLabel)
+        .replace(/\s+(?:where|strictly\s+for|for\s+people|with\s+|outside\s+|bridging\s+|pairing\s+|on\s+real\s+).+$/i, "")
+        .trim() || "local";
+    const isGathering = /\b(?:dinner|table|salon)\b/i.test(cleanTopic);
+    const actionClause = isGathering
+      ? `save you a seat at that ${cleanTopic}`
+      : /\bintro\b/i.test(cleanTopic)
+        ? `connect you on that ${cleanTopic}`
+        : `connect you on the ${cleanTopic} intro`;
+    const body = `${greeting} — quick final note in case the last couple weeks were packed. Still happy to ${actionClause} if useful; otherwise I will leave you be. — ${senderName}\n\n${VIP_OPT_OUT_FOOTER}`;
     return {
       allowed: true,
       touch: 2,
@@ -1184,14 +1245,15 @@ export function prepareVipFollowUp(
   const daysSinceFirstTouch = Number.isFinite(touchMs)
     ? Math.floor((clock.now() - touchMs) / 86_400_000)
     : 0;
-  const firstName = prospect.name.trim().split(/\s+/)[0] || "there";
   const archetype = getVipArchetype(prospect.archetype);
-  const topicLabel = opts.topicLabel?.trim() || archetype.roomFraming;
+  const cityPack = requireCityPack(prospect.city);
+  const topicLabel = opts.topicLabel?.trim() || stripLeadingArticle(archetype.roomFraming);
   const draft = engine.buildVipFollowUp(
-    firstName,
+    prospect.name,
     daysSinceFirstTouch,
     topicLabel,
     opts.senderName,
+    archetype.salutationPrefix,
   );
   if (!draft.allowed || !draft.body) {
     return {
@@ -1205,7 +1267,7 @@ export function prepareVipFollowUp(
       errors: [draft.reason ?? "vip_followup_not_allowed"],
     };
   }
-  const subject = `Following up — ${prospect.city.toUpperCase()} intro`;
+  const subject = `Following up — ${cityPack.label} intro`;
   const validated = engine.validateVipInvite(
     subject,
     draft.body,
@@ -1233,6 +1295,7 @@ export interface DispatchVipInviteInput {
   readonly subject: string;
   readonly body: string;
   readonly bridge?: NetworkCoreBridge;
+  readonly compliance?: MarketingComplianceRuntime;
   readonly clock?: Clock;
   readonly env?: Record<string, string | undefined>;
   readonly lockdown?: boolean;
@@ -1250,6 +1313,8 @@ export interface DispatchVipInviteInput {
       isAiGenerated?: boolean;
       autoAppendCanSpamFooter?: boolean;
       campaignId?: string;
+      appId?: string;
+      brandName?: string;
       humanId?: string;
       city?: string;
       isCold?: boolean;
@@ -1387,15 +1452,17 @@ export async function dispatchVipInvite(
     dispatchMode = "dry_run";
     externalRef = `dryrun:vip:${outreach.id}`;
   } else if (input.gmailLocal) {
+    const cleanBody = stripTrailingSimpleStopLine(input.body) || input.body;
     const res = await input.gmailLocal.dispatch({
       to: email,
       subject: input.subject,
-      text: input.body,
+      text: cleanBody,
       mode,
       isCommercial: true,
       isAiGenerated: true,
       autoAppendCanSpamFooter: true,
       campaignId: input.prospect.campaignId,
+      appId: "ntwrk",
       humanId: human.id,
       city: input.prospect.city,
       isCold: true,
@@ -1412,6 +1479,9 @@ export async function dispatchVipInvite(
     externalRef = `vip:draft:${outreach.id}`;
   } else if (input.paidAdapters) {
     const campaign = await input.store.getCampaign(input.prospect.campaignId);
+    const envelope = input.compliance?.buildCanSpamEmailEnvelope(email, "email", { appId: "ntwrk" });
+    const baseBody = envelope ? stripTrailingSimpleStopLine(input.body) || input.body : input.body;
+    const finalBody = envelope ? `${baseBody}\n\n${envelope.footerText}` : input.body;
     const paidCtx: AdapterExecuteContext & { dryRun: boolean } = {
       campaignId: input.prospect.campaignId,
       idempotencyKey: `vip:${input.prospect.id}:${outreach.id}`,
@@ -1453,12 +1523,13 @@ export async function dispatchVipInvite(
       {
         to: email,
         subject: input.subject,
-        body: input.body,
-        text: input.body,
+        body: finalBody,
+        text: finalBody,
         mode,
         isCold: true,
         city: input.prospect.city,
         humanId: human.id,
+        ...(envelope ? { headers: envelope.headers } : {}),
       },
       paidCtx,
     );

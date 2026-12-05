@@ -10,7 +10,6 @@ import {
 } from "../../../packages/core/src/pacing/breaker.ts";
 import {
   SuppressionSync,
-  TemplateEntropyGuard,
   evaluateComplianceGate,
   hammingDistance64,
   hasUnrenderedTemplateTokens,
@@ -77,7 +76,43 @@ export function resolveRuntimeEnvironment(
   if (candidates.some((value) => STAGING_ENV_VALUES.has(value))) return "staging";
   if (candidates.some((value) => TEST_ENV_VALUES.has(value))) return "test";
   if (candidates.some((value) => DEV_ENV_VALUES.has(value))) return "dev";
+  const hasDeployMarker = Boolean(
+    env.RAILWAY_ENVIRONMENT?.trim() ||
+    env.RAILWAY_PROJECT_ID?.trim() ||
+    env.RAILWAY_SERVICE_ID?.trim() ||
+    env.CF_PAGES?.trim() ||
+    env.CLOUDFLARE_ENV?.trim() ||
+    env.FLY_APP_NAME?.trim() ||
+    env.RENDER?.trim() ||
+    env.VERCEL?.trim() ||
+    env.HEROKU_APP_NAME?.trim() ||
+    env.KUBERNETES_SERVICE_HOST?.trim() ||
+    env.AWS_EXECUTION_ENV?.trim() ||
+    env.ECS_CONTAINER_METADATA_URI?.trim() ||
+    env.K_SERVICE?.trim() ||
+    env.GOOGLE_CLOUD_PROJECT?.trim() ||
+    env.MARKETING_LIVE_SEND?.trim() === "1" ||
+    env.MARKETING_LIVE_BILLING?.trim() === "1" ||
+    (env.MARKETING_PUBLIC_BASE_URL?.trim() && !isLoopbackHttpUrl(env.MARKETING_PUBLIC_BASE_URL.trim())) ||
+    isNonLoopbackDatabaseUrl(env.MARKETING_DATABASE_URL) ||
+    isNonLoopbackDatabaseUrl(env.NETWORK_DATABASE_URL) ||
+    isNonLoopbackDatabaseUrl(env.DATABASE_URL),
+  );
+  if (!hasDeployMarker && candidates.length === 0 && env.MARKETING_EMULATE?.trim() === "1") {
+    return "dev";
+  }
   return "production";
+}
+
+function isNonLoopbackDatabaseUrl(raw: string | undefined): boolean {
+  const trimmed = raw?.trim();
+  if (!trimmed) return false;
+  try {
+    const parsed = new URL(trimmed);
+    return !LOOPBACK_HOSTS.has(parsed.hostname.toLowerCase());
+  } catch {
+    return true;
+  }
 }
 
 export function isExplicitDevOrTestEnvironment(
@@ -177,6 +212,7 @@ export interface UnsubscribeTokenPayload {
   readonly contactKey: string;
   readonly channel: string;
   readonly issuedAtMs: number;
+  readonly brand?: string;
 }
 
 export interface MarketingComplianceRuntimeOptions {
@@ -187,21 +223,54 @@ export interface MarketingComplianceRuntimeOptions {
   readonly publicBaseUrl?: string;
 }
 
-function resolveBrandDisplayName(brandName?: string, appId?: string): string {
+interface BrandFooterSpec {
+  readonly label: string;
+  readonly sentByLine: string;
+}
+
+function resolveBrandFooterSpec(brandName?: string, appId?: string): BrandFooterSpec {
   const explicit = brandName?.trim();
-  if (explicit) return explicit;
-  switch (appId?.trim().toLowerCase()) {
-    case "slop":
-      return "slop.date";
-    case "peon":
-      return "peon.biz";
-    case "friends":
-      return "friends.help";
-    case "ntwrk":
-      return "ntwrk.party";
-    default:
-      return "The Network";
+  const normalizedExplicit = explicit?.toLowerCase();
+  const normalizedApp = appId?.trim().toLowerCase();
+  if (normalizedExplicit === "slop" || normalizedExplicit === "slop.date" || (!explicit && normalizedApp === "slop")) {
+    return {
+      label: "Slop",
+      sentByLine: "Sent by the Slop AI assistant on behalf of Slop (slop.date).",
+    };
   }
+  if (normalizedExplicit === "peon" || normalizedExplicit === "peon.biz" || (!explicit && normalizedApp === "peon")) {
+    return {
+      label: "Peon",
+      sentByLine: "Sent by the Peon AI assistant on behalf of Peon (peon.biz).",
+    };
+  }
+  if (normalizedExplicit === "friends" || normalizedExplicit === "friends.help" || (!explicit && normalizedApp === "friends")) {
+    return {
+      label: "Friends",
+      sentByLine: "Sent by the Friends AI assistant on behalf of Friends (friends.help).",
+    };
+  }
+  if (normalizedExplicit === "ntwrk" || normalizedExplicit === "ntwrk.party" || (!explicit && normalizedApp === "ntwrk")) {
+    return {
+      label: "The Network",
+      sentByLine: "Sent by The Network AI assistant on behalf of The Network (ntwrk.party).",
+    };
+  }
+  if (explicit && normalizedExplicit !== "the network") {
+    const cleanActor = explicit.replace(/\./g, " ").replace(/\s+/g, " ").trim();
+    return {
+      label: explicit,
+      sentByLine: `Sent by the ${cleanActor} AI assistant on behalf of ${explicit}.`,
+    };
+  }
+  return {
+    label: "The Network",
+    sentByLine: "Sent by The Network's AI assistant on behalf of The Network.",
+  };
+}
+
+export function stripTrailingSimpleStopLine(text: string): string {
+  return text.replace(/(?:\r?\n)+\s*Reply\s+STOP\s+to\s+opt\s+out\.?\s*$/i, "").trimEnd();
 }
 
 interface PersistedEntropyEntry {
@@ -229,7 +298,6 @@ export class MarketingComplianceRuntime {
   readonly clock: Clock;
   readonly runtimeEnv: RuntimeEnvironment;
   readonly limiter: HierarchicalGcraLimiter;
-  readonly entropyGuard: TemplateEntropyGuard;
 
   private _suppression: SuppressionSync;
   private readonly hashKeys: readonly VersionedHashKey[];
@@ -272,12 +340,6 @@ export class MarketingComplianceRuntime {
     this.publicBaseUrl = (configuredPublicUrl || DEFAULT_UNSUBSCRIBE_BASE).replace(/\/+$/, "");
 
     this.limiter = new HierarchicalGcraLimiter({ clock: this.clock });
-    this.entropyGuard = new TemplateEntropyGuard({
-      clock: this.clock,
-      windowMs: ENTROPY_WINDOW_MS,
-      maxHammingDistance: ENTROPY_MAX_HAMMING,
-      maxNearDuplicates: ENTROPY_MAX_NEAR_DUPLICATES,
-    });
 
     const primaryContactSecret =
       this.env.PLATFORM_HASH_KEY?.trim() ||
@@ -549,7 +611,6 @@ export class MarketingComplianceRuntime {
       entries.splice(0, entries.length - ENTROPY_MAX_ENTRIES_PER_SCOPE);
     }
     this.entropyHistory.set(scopeKey, entries);
-    this.entropyGuard.checkAndRecord(scopeKey, text);
     return {
       ok: true,
       hashHex,
@@ -557,11 +618,13 @@ export class MarketingComplianceRuntime {
     };
   }
 
-  signUnsubscribeToken(contactKey: string, channel: string): string {
+  signUnsubscribeToken(contactKey: string, channel: string, brand?: string): string {
+    const trimmedBrand = brand?.trim();
     const payload: UnsubscribeTokenPayload = {
       contactKey: contactKey.trim(),
       channel: channel.trim().toLowerCase() || "email",
       issuedAtMs: this.clock.now(),
+      ...(trimmedBrand ? { brand: trimmedBrand.slice(0, 64) } : {}),
     };
     const encoded = Buffer.from(JSON.stringify(payload), "utf8").toString("base64url");
     const sig = createHmac("sha256", this.signingSecret).update(encoded).digest("base64url");
@@ -600,12 +663,17 @@ export class MarketingComplianceRuntime {
       if (this.clock.now() - parsed.issuedAtMs > DEFAULT_UNSUBSCRIBE_TTL_MS) {
         return { ok: false, reason: "expired_unsubscribe_token" };
       }
+      const brand =
+        typeof parsed.brand === "string" && parsed.brand.trim().length > 0
+          ? parsed.brand.trim().slice(0, 64)
+          : undefined;
       return {
         ok: true,
         payload: {
           contactKey: parsed.contactKey.trim(),
           channel: parsed.channel.trim().toLowerCase() || "email",
           issuedAtMs: parsed.issuedAtMs,
+          ...(brand ? { brand } : {}),
         },
       };
     } catch {
@@ -613,12 +681,17 @@ export class MarketingComplianceRuntime {
     }
   }
 
-  buildCanSpamEmailEnvelope(contactKey: string, channel = "email"): {
+  buildCanSpamEmailEnvelope(
+    contactKey: string,
+    channel = "email",
+    opts?: { readonly appId?: string; readonly brandName?: string },
+  ): {
     headers: Record<string, string>;
     unsubscribeUrl: string;
     footerText: string;
   } {
-    const token = this.signUnsubscribeToken(contactKey, channel);
+    const spec = resolveBrandFooterSpec(opts?.brandName, opts?.appId);
+    const token = this.signUnsubscribeToken(contactKey, channel, spec.label);
     const unsubscribeUrl = `${this.publicBaseUrl}/api/unsubscribe?token=${encodeURIComponent(token)}`;
     const headers: Record<string, string> = {
       "List-Unsubscribe": `<${unsubscribeUrl}>`,
@@ -626,9 +699,9 @@ export class MarketingComplianceRuntime {
     };
     const footerText = [
       "---",
-      "Sent by The Network's AI assistant on behalf of The Network.",
+      spec.sentByLine,
       this.postalAddress,
-      `Unsubscribe instantly: ${unsubscribeUrl} or reply STOP.`,
+      `Reply STOP at any time or unsubscribe: ${unsubscribeUrl}`,
     ].join("\n");
     return { headers, unsubscribeUrl, footerText };
   }
@@ -637,15 +710,15 @@ export class MarketingComplianceRuntime {
     contactKey: string,
     opts?: { readonly appId?: string; readonly brandName?: string },
   ): string {
-    const token = this.signUnsubscribeToken(contactKey, "gmail_local");
+    const spec = resolveBrandFooterSpec(opts?.brandName, opts?.appId);
+    const token = this.signUnsubscribeToken(contactKey, "gmail_local", spec.label);
     const base = this.explicitPublicBaseUrl
       ? this.publicBaseUrl
       : (this.localBaseUrl ?? this.publicBaseUrl);
     const unsubscribeUrl = `${base}/api/unsubscribe?token=${encodeURIComponent(token)}`;
-    const brand = resolveBrandDisplayName(opts?.brandName, opts?.appId);
     return [
       "---",
-      `Sent by ${brand}'s AI assistant on behalf of ${brand}.`,
+      spec.sentByLine,
       this.postalAddress,
       `Reply STOP at any time or unsubscribe: ${unsubscribeUrl}`,
     ].join("\n");

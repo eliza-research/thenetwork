@@ -641,7 +641,7 @@ export async function handleCloudAuthRequest(
     });
     return {
       service: "cloud_auth",
-      response: jsonResponse({ ok: true, ...identity, identity, proof }, 200),
+      response: jsonResponse({ ...identity, identity, proof }, 200),
       responseSummary: { userId: rec.userId, issuedProof: true },
     };
   }

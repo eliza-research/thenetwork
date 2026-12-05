@@ -21,12 +21,23 @@ import {
 } from "../../tools/vibestack/vibestack/qa/evidence.ts";
 import { discoverStories, findStories, slugifyStory } from "../../tools/vibestack/vibestack/qa/stories.ts";
 
+import {
+  installOfflineFirewall,
+  isLoopbackOrLocalUrl,
+  type OfflineFirewallBlockedRequest,
+  type OfflineFirewallContextLike,
+  type OfflineFirewallHandle,
+  type OfflineFirewallRouteLike,
+} from "./offline-firewall.ts";
+
 export {
   attachQaProbes,
   computeStoryFingerprint,
   defineStoryFlow,
   discoverStories,
   findStories,
+  installOfflineFirewall,
+  isLoopbackOrLocalUrl,
   OVERFLOW_CHECK_SCRIPT,
   recordQaReceipt,
   slugifyStory,
@@ -34,6 +45,10 @@ export {
 };
 
 export type {
+  OfflineFirewallBlockedRequest,
+  OfflineFirewallContextLike,
+  OfflineFirewallHandle,
+  OfflineFirewallRouteLike,
   QaEvidenceBundle,
   QaOverflowFinding,
   QaPageLike,
@@ -45,7 +60,8 @@ export type {
 export const QA_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 export const QA_SCREENSHOT_DIR =
   process.env.QA_SCREENSHOT_DIR ||
-  "/Users/nubs/.gemini/antigravity/brain/efa189bd-f771-4b01-8552-0d8167bf79c1/scratch/vibestack-034-qa";
+  process.env.QA_EVIDENCE_DIR ||
+  resolve(QA_ROOT, ".cache/qa/screenshots");
 
 export interface PwLocator {
   first(): PwLocator;
@@ -56,8 +72,11 @@ export interface PwLocator {
   isVisible(): Promise<boolean>;
   isEnabled(): Promise<boolean>;
   isDisabled(): Promise<boolean>;
+  isChecked(): Promise<boolean>;
   getAttribute(name: string): Promise<string | null>;
   click(opts?: { timeout?: number; force?: boolean }): Promise<void>;
+  check(opts?: { timeout?: number }): Promise<void>;
+  uncheck(opts?: { timeout?: number }): Promise<void>;
   fill(value: string, opts?: { timeout?: number }): Promise<void>;
   selectOption(value: string): Promise<string[]>;
   textContent(): Promise<string | null>;
@@ -69,9 +88,20 @@ export interface PwLocator {
   ariaSnapshot?(): Promise<string>;
 }
 
+export interface PwResponseLike {
+  url(): string;
+  status(): number;
+  ok(): boolean;
+  headers(): Record<string, string>;
+  json(): Promise<unknown>;
+  request(): { method(): string; postData?(): string | null; postDataJSON?(): unknown };
+}
+
 export interface PwPage extends QaPageLike {
   url(): string;
   goto(url: string, opts?: { waitUntil?: "load" | "domcontentloaded" | "networkidle"; timeout?: number }): Promise<unknown>;
+  reload(opts?: { waitUntil?: "load" | "domcontentloaded" | "networkidle"; timeout?: number }): Promise<unknown>;
+  setDefaultTimeout(timeout: number): void;
   setViewportSize(size: { width: number; height: number }): Promise<void>;
   screenshot(opts?: { path?: string; fullPage?: boolean }): Promise<Buffer>;
   locator(selector: string): PwLocator;
@@ -80,17 +110,29 @@ export interface PwPage extends QaPageLike {
   getByPlaceholder(placeholder: string | RegExp): PwLocator;
   getByText(text: string | RegExp, opts?: { exact?: boolean }): PwLocator;
   evaluate<R = unknown>(fn: string | ((...args: unknown[]) => R), ...args: unknown[]): Promise<R>;
+  waitForResponse(
+    predicate: string | ((res: PwResponseLike) => boolean),
+    opts?: { timeout?: number },
+  ): Promise<PwResponseLike>;
   waitForTimeout(ms: number): Promise<void>;
+  keyboard: {
+    press(key: string): Promise<void>;
+    type(text: string): Promise<void>;
+  };
   close(): Promise<void>;
 }
 
-export interface PwContext {
+export interface PwContext extends OfflineFirewallContextLike {
   newPage(): Promise<PwPage>;
   close(): Promise<void>;
 }
 
 export interface PwBrowser {
-  newContext(opts?: { viewport?: { width: number; height: number } }): Promise<PwContext>;
+  newContext(opts?: {
+    viewport?: { width: number; height: number };
+    colorScheme?: "light" | "dark";
+    extraHTTPHeaders?: Record<string, string>;
+  }): Promise<PwContext>;
   close(): Promise<void>;
 }
 

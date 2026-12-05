@@ -11,7 +11,16 @@ import {
   DEFAULT_CLOUD_STAGING_TOKEN,
 } from "./services/cloud-auth.ts";
 
-export interface MockServicesEnvOptions {
+export interface BuildMockServicesEnvOptions {
+  cfAccessTeam?: string;
+  cfAccessAud?: string;
+  blooioApiKey?: string;
+  surplusApiKey?: string;
+  openaiApiKey?: string;
+  turnstileSecret?: string;
+}
+
+export interface MockServicesEnvOptions extends BuildMockServicesEnvOptions {
   /** Primary loopback URL of `MockServicesServer` (e.g. `http://127.0.0.1:4900`). */
   baseUrl: string;
   /** Optional root-mounted loopback R2/S3 endpoint (falls back to `${baseUrl}/s3`). */
@@ -48,7 +57,19 @@ export const DEFAULT_SIM_R2_BUCKETS = {
   },
 } as const;
 
-export function buildMockServicesEnv(opts: MockServicesEnvOptions): Record<string, string> {
+export function buildMockServicesEnv(opts: MockServicesEnvOptions): Record<string, string>;
+export function buildMockServicesEnv(
+  baseUrl: string,
+  opts?: BuildMockServicesEnvOptions,
+): Record<string, string>;
+export function buildMockServicesEnv(
+  optsOrUrl: MockServicesEnvOptions | string,
+  maybeOpts?: BuildMockServicesEnvOptions,
+): Record<string, string> {
+  const opts: MockServicesEnvOptions =
+    typeof optsOrUrl === "string"
+      ? { baseUrl: optsOrUrl, ...(maybeOpts ?? {}) }
+      : optsOrUrl;
   const base = opts.baseUrl.replace(/\/+$/, "");
   const r2Endpoint = (opts.r2Endpoint ?? `${base}/s3`).replace(/\/+$/, "");
   const cloudOrigin = (opts.cloudOrigin ?? `${base}/cloud`).replace(/\/+$/, "");
@@ -72,9 +93,9 @@ export function buildMockServicesEnv(opts: MockServicesEnvOptions): Record<strin
 
     // LLMs (Surplus Intelligence + OpenAI fallback)
     SURPLUS_BASE_URL: `${base}/llm/surplus/v1`,
-    SURPLUS_API_KEY: "sim-surplus-api-key",
+    SURPLUS_API_KEY: opts.surplusApiKey ?? "sim-surplus-api-key",
     OPENAI_BASE_URL: `${base}/llm/openai/v1`,
-    OPENAI_API_KEY: "sim-openai-api-key",
+    OPENAI_API_KEY: opts.openaiApiKey ?? "sim-openai-api-key",
 
     // Cloudflare Workers AI (Clef / Clef-Flash)
     CLOUDFLARE_AI_BASE_URL: `${base}/cf/client/v4`,
@@ -84,12 +105,12 @@ export function buildMockServicesEnv(opts: MockServicesEnvOptions): Record<strin
     // Cloudflare Turnstile (verify + widget script)
     TURNSTILE_VERIFY_URL: `${base}/turnstile/v0/siteverify`,
     TURNSTILE_SCRIPT_URL: `${base}/turnstile/v0/api.js`,
-    TURNSTILE_SECRET_KEY: "sim-turnstile-secret-key",
+    TURNSTILE_SECRET_KEY: opts.turnstileSecret ?? "sim-turnstile-secret-key",
     TURNSTILE_SITE_KEY: "sim-turnstile-site-key",
 
     // Cloudflare Access (Observatory Staff JWKS)
-    OBSERVATORY_CF_ACCESS_TEAM: "twin-team",
-    OBSERVATORY_CF_ACCESS_AUD: "twin-observatory-aud-0001",
+    OBSERVATORY_CF_ACCESS_TEAM: opts.cfAccessTeam ?? "twin-team",
+    OBSERVATORY_CF_ACCESS_AUD: opts.cfAccessAud ?? "twin-observatory-aud-tag",
     OBSERVATORY_CF_ACCESS_CERTS_URL: `${base}/cf-access/cdn-cgi/access/certs`,
 
     // Observatory Offline Map Tiles
@@ -114,7 +135,7 @@ export function buildMockServicesEnv(opts: MockServicesEnvOptions): Record<strin
 
     // Messaging & OTP (Blooio v4 + Twilio Verify/SMS/Voice/Lookup)
     BLOOIO_API_BASE: `${base}/blooio/v4`,
-    BLOOIO_API_KEY: "sim-blooio-api-key",
+    BLOOIO_API_KEY: opts.blooioApiKey ?? "sim-blooio-api-key",
     BLOOIO_WEBHOOK_SECRET: "sim-blooio-webhook-secret-32bytes!",
     BLOOIO_FROM: "+14155550100",
     BLOOIO_PHONE_NUMBER: "+14155550100",
@@ -180,10 +201,10 @@ export function buildMockServicesEnv(opts: MockServicesEnvOptions): Record<strin
     MARKETING_ADB_MOCK_URL: `${base}/wda/adb`,
 
     // Webhooks, Heartbeats & Telemetry Sinks
-    ALERT_WEBHOOK_URL: `${base}/ops/alert`,
-    OPS_HEARTBEAT_URL: `${base}/ops/heartbeat`,
-    BACKUP_HEARTBEAT_URL: `${base}/backup/heartbeat`,
-    MARKETING_ATTRIBUTION_URL: `${base}/marketing/attribution`,
+    ALERT_WEBHOOK_URL: `${base}/webhooks-sink/ops/alert`,
+    OPS_HEARTBEAT_URL: `${base}/webhooks-sink/ops/heartbeat`,
+    BACKUP_HEARTBEAT_URL: `${base}/webhooks-sink/backup/heartbeat`,
+    MARKETING_ATTRIBUTION_URL: `${base}/webhooks-sink/marketing/attribution`,
     TELEMETRY_SINK_URL: `${base}/telemetry-sink`,
 
     ...(opts.extra ?? {}),

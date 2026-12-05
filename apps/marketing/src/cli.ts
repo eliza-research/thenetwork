@@ -14,6 +14,7 @@ interface ParsedCli {
   expectedEmail: boolean;
   probe: boolean;
   dryRun: boolean;
+  emulate: boolean;
   city?: string;
   db?: string;
   seed?: string;
@@ -61,6 +62,7 @@ function parseCliArgs(rawArgv: string[]): ParsedCli {
       "expected-email": { type: "boolean", default: false },
       probe: { type: "boolean", default: false },
       "dry-run": { type: "boolean", default: false },
+      emulate: { type: "boolean", default: false },
       city: { type: "string", short: "c" },
       db: { type: "string" },
       seed: { type: "string" },
@@ -105,6 +107,7 @@ function parseCliArgs(rawArgv: string[]): ParsedCli {
     expectedEmail: values["expected-email"] === true,
     probe: values.probe === true,
     dryRun: values["dry-run"] === true,
+    emulate: values.emulate === true,
     city: values.city,
     db: values.db,
     seed: values.seed,
@@ -142,10 +145,18 @@ function parseCliArgs(rawArgv: string[]): ParsedCli {
 async function openStore(
   dbUrl: string | undefined,
   clock: RealClock,
+  opts?: { emulate?: boolean },
 ): Promise<{ store: MarketingStore; mode: "postgres" | "memory" }> {
-  const { MemoryMarketingStore, PgMarketingStore } = await import("./store.ts");
+  const [{ MemoryMarketingStore, PgMarketingStore }, { isDeployedEnvironment }] = await Promise.all([
+    import("./store.ts"),
+    import("./compliance-runtime.ts"),
+  ]);
+  const emulateActive = Boolean(opts?.emulate && !isDeployedEnvironment(process.env));
   if (dbUrl && dbUrl.trim().length > 0) {
-    const store = new PgMarketingStore(dbUrl.trim(), { clock });
+    const verifiedFiatDestinations = emulateActive
+      ? (await import("./server.ts")).createEmulatedFiatDestinations()
+      : undefined;
+    const store = new PgMarketingStore(dbUrl.trim(), { clock, verifiedFiatDestinations });
     await store.migrate();
     return { store, mode: "postgres" };
   }
@@ -695,7 +706,9 @@ async function main(): Promise<void> {
   const cityPack = requireCityPack(cli.city ?? "nyc");
   const city = cityPack.code;
 
-  const { store, mode } = await openStore(dbFlag, clock);
+  const { store, mode } = await openStore(dbFlag, clock, {
+    emulate: cli.emulate || process.env.MARKETING_EMULATE === "1",
+  });
 
   try {
     if (cli.command === "seed" || cli.command === "seed-nyc") {
@@ -880,14 +893,27 @@ async function main(): Promise<void> {
     }
 
     if (cli.command === "serve") {
-      const [{ seedCityLaunch }, { DEFAULT_MARKETING_HOST, DEFAULT_MARKETING_PORT }, { createMarketingServer }] =
-        await Promise.all([
-          import("./city-launch-engine.ts"),
-          import("./constants.ts"),
-          import("./server.ts"),
-        ]);
+      const [
+        { seedCityLaunch },
+        { DEFAULT_MARKETING_HOST, DEFAULT_MARKETING_PORT },
+        { createMarketingServer, formatMarketingStartupBanner },
+        { isDeployedEnvironment },
+      ] = await Promise.all([
+        import("./city-launch-engine.ts"),
+        import("./constants.ts"),
+        import("./server.ts"),
+        import("./compliance-runtime.ts"),
+      ]);
+      const deployed = isDeployedEnvironment(process.env);
+      const emulate = !deployed && (cli.emulate || process.env.MARKETING_EMULATE === "1");
+      const seedEnv = emulate
+        ? { ...process.env, MARKETING_ENV: process.env.MARKETING_ENV || "development", MARKETING_MOCK_LLM: "1" }
+        : process.env;
       if ((await store.listCampaigns()).length === 0) {
-        await seedCityLaunch(store, city);
+        const seeded = await seedCityLaunch(store, city, { env: seedEnv });
+        if (emulate && !seeded.campaign.billingArmed) {
+          await store.setRiskDial(seeded.campaign.id, seeded.campaign.riskDial, true);
+        }
       }
       const port = cli.port
         ? Number(cli.port)
@@ -897,8 +923,19 @@ async function main(): Promise<void> {
         clock,
         port,
         hostname: cli.host ?? DEFAULT_MARKETING_HOST,
+        emulate,
       });
-      console.log(`Marketing Command Center (${mode}): ${started.url}/#token=${started.token}`);
+      console.log(
+        formatMarketingStartupBanner(
+          started.url,
+          started.token,
+          mode === "postgres" ? "postgres" : "in-memory",
+          process.env,
+        ),
+      );
+      if (started.mockBaseUrl) {
+        console.log(`Emulated external services: ${started.mockBaseUrl}`);
+      }
       await new Promise<void>((resolveDone) => {
         let done = false;
         const stop = async () => {

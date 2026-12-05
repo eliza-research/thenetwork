@@ -834,4 +834,138 @@ describe("packages/mock-services external HTTP contracts", () => {
       await stallServer.stop(true);
     }
   });
+
+  it("supports single-fault DELETE by id, tremendous fault path, fault probability, webhook secret redaction, WDA/device sync, single Stripe transfer webhook, and Gmail from alias", async () => {
+    await fetch(`${mock.url}/__control/reset`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ all: true }),
+    });
+
+    const armA = await (await fetch(`${mock.url}/__control/fault`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ service: "tremendous", status: 503, remaining: 0, infinite: true }),
+    })).json() as { ok: boolean; armed: Array<{ id?: string; path: string }> };
+    const armB = await (await fetch(`${mock.url}/__control/fault`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ path: "/blooio/v4/me", status: 429, remaining: 1 }),
+    })).json() as { ok: boolean; armed: Array<{ id?: string; path: string }> };
+    expect(armA.ok).toBe(true);
+    expect(armB.armed).toHaveLength(2);
+
+    const tremHit = await fetch(`${mock.url}/ops/tremendous/api/v2/orders`, { method: "POST" });
+    expect(tremHit.status).toBe(503);
+
+    const blooioId = armB.armed.find((r) => r.path === "/blooio/v4/me")!.id!;
+    const delOne = await (await fetch(`${mock.url}/__control/fault?id=${encodeURIComponent(blooioId)}`, {
+      method: "DELETE",
+    })).json() as { ok: boolean; deleted: boolean; armed: Array<{ path: string }> };
+    expect(delOne.deleted).toBe(true);
+    expect(delOne.armed).toHaveLength(1);
+    expect(delOne.armed[0]?.path).toBe("/ops/tremendous/*");
+
+    await fetch(`${mock.url}/__control/fault`, { method: "DELETE" });
+
+    const probZeroRes = await fetch(`${mock.url}/__control/fault`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ path: "/blooio/v4/me", status: 500, probability: 0, remaining: 0, infinite: true }),
+    });
+    expect(probZeroRes.status).toBe(200);
+    for (let i = 0; i < 4; i += 1) {
+      const okRes = await fetch(`${mock.url}/blooio/v4/me`, { headers: { authorization: "Bearer test" } });
+      expect(okRes.status).toBe(200);
+    }
+    await fetch(`${mock.url}/__control/fault`, { method: "DELETE" });
+
+    const badFault = await fetch(`${mock.url}/__control/fault`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ path: "/blooio/*", status: 999 }),
+    });
+    expect(badFault.status).toBe(400);
+
+    await fetch(`${mock.url}/_mock/webhooks/register`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        service: "stripe",
+        url: `${mock.url}/webhooks-sink/stripe-check`,
+        secret: "whsec_super_secret_do_not_expose",
+      }),
+    });
+    const opsState = await (await fetch(`${mock.url}/__control/state?service=ops`)).json() as {
+      state: { webhooks: Array<{ id: string; secret?: string }> };
+    };
+    expect(JSON.stringify(opsState)).not.toContain("whsec_super_secret_do_not_expose");
+    expect(opsState.state.webhooks.length).toBeGreaterThan(0);
+    expect(opsState.state.webhooks.every((w) => w.secret === undefined)).toBe(true);
+
+    const createAcct = await (await fetch(`${mock.url}/ops/stripe/v1/accounts`, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: "type=express&email=payout@example.test",
+    })).json() as { id: string };
+    const xfer = await (await fetch(`${mock.url}/ops/stripe/v1/transfers`, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: `amount=2500&currency=usd&destination=${encodeURIComponent(createAcct.id)}`,
+    })).json() as { id: string };
+    const rev = await fetch(`${mock.url}/ops/stripe/v1/transfers/${encodeURIComponent(xfer.id)}/reversals`, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: "amount=1000",
+    });
+    expect(rev.status).toBe(200);
+
+    const whHistory = await (await fetch(`${mock.url}/_mock/webhooks`)).json() as {
+      history: Array<{ service: string; eventType: string }>;
+    };
+    const transferCreatedEvents = whHistory.history.filter((h) => h.service === "stripe" && h.eventType === "transfer.created");
+    const transferReversedEvents = whHistory.history.filter((h) => h.service === "stripe" && h.eventType === "transfer.reversed");
+    expect(transferCreatedEvents).toHaveLength(1);
+    expect(transferReversedEvents).toHaveLength(1);
+
+    await fetch(`${mock.url}/_mock/devices/telemetry`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ serial: "IOS-TWIN-0001", tempC: 44.5, captchaActive: true }),
+    });
+    const telemetry = await (await fetch(`${mock.url}/_mock/devices/telemetry?serial=IOS-TWIN-0001`)).json() as {
+      ok: boolean;
+      device: { tempC: number; captchaActive: boolean };
+    };
+    expect(telemetry.ok).toBe(true);
+    expect(telemetry.device.tempC).toBe(44.5);
+    expect(telemetry.device.captchaActive).toBe(true);
+
+    const wdaStatus = await (await fetch(`${mock.url}/wda/status`)).json() as {
+      value: { tempC: number; captchaActive: boolean };
+    };
+    expect(wdaStatus.value.tempC).toBe(44.5);
+    expect(wdaStatus.value.captchaActive).toBe(true);
+
+    const wdaSess = await (await fetch(`${mock.url}/wda/session`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ capabilities: {} }),
+    })).json() as { sessionId: string };
+    const captchaTap = await fetch(`${mock.url}/wda/session/${wdaSess.sessionId}/wda/tap/0`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ x: 100, y: 200 }),
+    });
+    expect(captchaTap.status).toBe(403);
+
+    const injectRes = await (await fetch(`${mock.url}/_mock/gmail/inject`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ from: "sender@alias.test", subject: "Alias Test", body: "Hello from alias" }),
+    })).json() as { ok: boolean; row: { fromEmail: string; snippet: string } };
+    expect(injectRes.ok).toBe(true);
+    expect(injectRes.row.fromEmail).toBe("sender@alias.test");
+    expect(injectRes.row.snippet).toBe("Hello from alias");
+  });
 });

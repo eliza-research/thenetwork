@@ -367,8 +367,8 @@ describe("Marketing audit P0/P1 budget & security regressions (#3, #4, #5, #16, 
 
         expect(capturedTwiml).toHaveLength(1);
         expect(capturedTwiml[0]).not.toContain("on file");
-        const pinMatch = /verification code is (\d{6})\./.exec(capturedTwiml[0] ?? "");
-        const deliveredPin = pinMatch?.[1] ?? "";
+        const pinMatch = /verification code is (\d(?:,\s*\d){5}|\d{6})\./.exec(capturedTwiml[0] ?? "");
+        const deliveredPin = (pinMatch?.[1] ?? "").replace(/[^0-9]/g, "");
         expect(deliveredPin).toMatch(/^\d{6}$/);
         expect(rawJson).not.toContain(deliveredPin);
 

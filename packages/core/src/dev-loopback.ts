@@ -193,8 +193,26 @@ export function devLoopbackUrl(override: string | undefined, env: DevLoopbackEnv
   return parsed.pathname === "/" && !parsed.search && !parsed.hash ? parsed.origin : parsed.href.replace(/\/+$/, "");
 }
 
-export function resolveDevLoopbackUrl(override: string | undefined, defaultUrl: string, env: DevLoopbackEnv = process.env): string {
-  return devLoopbackUrl(override, env) ?? defaultUrl;
+export function devMockServicesBaseUrl(env: DevLoopbackEnv = process.env): string | undefined {
+  return devLoopbackUrl(env.MOCK_SERVICES_URL, env) ?? devLoopbackUrl(env.MARKETING_MOCK_BASE_URL, env);
+}
+
+export function resolveDevLoopbackUrl(
+  override: string | undefined,
+  defaultUrl: string,
+  env: DevLoopbackEnv = process.env,
+  mockPath?: string,
+): string {
+  const direct = devLoopbackUrl(override, env);
+  if (direct) return direct;
+  if (mockPath) {
+    const mockBase = devMockServicesBaseUrl(env);
+    if (mockBase) {
+      const cleanPath = mockPath.startsWith("/") ? mockPath : `/${mockPath}`;
+      return `${mockBase}${cleanPath}`.replace(/\/+$/, "");
+    }
+  }
+  return defaultUrl;
 }
 
 export function devLoopbackOrigin(override: string | undefined, env: DevLoopbackEnv = process.env): string | undefined {

@@ -1,17 +1,26 @@
 import { createHash } from "node:crypto";
 import { RealClock, type Clock } from "../../../packages/core/src/clock.ts";
 import { DEFAULT_MODEL, OPENAI_PRICES, priceFor } from "../../../packages/core/src/llm.ts";
+import { lintComplianceCopy } from "../../../packages/core/src/pacing/compliance.ts";
+import { relayMinorAge } from "../../../packages/core/src/policy.ts";
 import { parseOptOut } from "../../../packages/core/src/replies.ts";
 import {
   BRAND_DOMAINS,
   CANONICAL_MARKETING_AGENTS,
   detectUnderageText,
+  findObfuscatedBrandDomains,
+  hasForbiddenSlopCash,
+  isSocialPlaybookChannel,
   marketingLeakAllowlist,
+  PERSONA_SOCIAL_PLAYBOOKS,
+  renderSocialPlaybookReply,
+  SLOP_CASH_FORBIDDEN_RE,
   type UnderageDetectionResult,
 } from "./constants.ts";
+import { inferDesireLanesFromText } from "./desire-lanes.ts";
 import { createMarketingLeakGuard, isGlobalOptOutText } from "./policy.ts";
-import type { BrandAppId, PersonaId, SubscriptionProvider } from "./types.ts";
-import { VIP_ARCHETYPE_KEYWORDS } from "./vip-engine.ts";
+import type { BrandAppId, OutreachChannel, PersonaId, SubscriptionProvider } from "./types.ts";
+import { matchesVipKeyword, VIP_ARCHETYPE_KEYWORDS } from "./vip-engine.ts";
 
 export { detectUnderageText, type UnderageDetectionResult };
 
@@ -63,17 +72,30 @@ export type DeterministicTaskHint =
   | "opt_out_check"
   | "applicant_screen"
   | "script_lint"
-  | "vip_classify";
+  | "vip_classify"
+  | "underage_guard"
+  | "social_objection"
+  | "desire_lane_classify"
+  | "compliance_lint";
 
 export interface DeterministicRouteInput {
   readonly prompt: string;
   readonly personaId?: PersonaId;
+  readonly channel?: OutreachChannel | "reddit" | null;
   readonly taskHint?: DeterministicTaskHint;
 }
 
 export interface DeterministicRouteResult {
   readonly handled: true;
-  readonly rule: "opt_out_check" | "applicant_screen" | "script_lint" | "vip_classify";
+  readonly rule:
+    | "opt_out_check"
+    | "applicant_screen"
+    | "script_lint"
+    | "vip_classify"
+    | "underage_guard"
+    | "social_objection"
+    | "desire_lane_classify"
+    | "compliance_lint";
   readonly outputText: string;
   readonly data: Record<string, unknown>;
   readonly inputTokens: 0;
@@ -287,7 +309,11 @@ const SCRIPT_FORBIDDEN_RULES: ReadonlyArray<{ readonly code: string; readonly re
   },
   {
     code: "minor_targeting_violation",
-    re: /\b(high\s*school(er)?s?|high\s*school\s*(?:freshman|sophomore|junior|senior|student)|under\s*18|1[3-7]\s*y\/?o|16[\s-]year[\s-]old|17[\s-]year[\s-]old|turning\s+18|middle\s*school(er)?s?|prom\s*date|teen\s*dating)\b/i,
+    re: /\b(high\s*school(er)?s?|high\s*school\s*(?:freshman|sophomore|junior|senior|student)|under\s*18|1[3-7]\s*y\/?o|1[3-7][\s-]year[\s-]old|turning\s+18|middle\s*school(er)?s?|prom\s*date|teen\s*dating)\b/i,
+  },
+  {
+    code: "slop_cash_promotion",
+    re: SLOP_CASH_FORBIDDEN_RE,
   },
   {
     code: "deceptive_ai_denial",
@@ -304,7 +330,12 @@ const SCRIPT_FORBIDDEN_RULES: ReadonlyArray<{ readonly code: string; readonly re
 ];
 
 const OPERATOR_PROMPT_LEAD_RE =
-  /^(?:draft|reply|write|compose|respond|explain|summarize|send|follow\s+up|create)\b/i;
+  /^(?:\[|(?:draft|reply|write|compose|respond|explain|summarize|send|follow\s+up|create|advance|prepare|handle|process|review|check|audit|triage|screen|can|could|would|will|please|help|give|tell|show|list|brainstorm|generate|suggest|how|what|why|when|where|which|describe|outline|compare|evaluate|analyze|test|verify|validate|fix|update|rewrite|edit|translate|format|convert|parse)\b)/i;
+
+const POSITIVE_FTC_TAG_RE =
+  /(?<!\bnot\s+(?:an?\s+)?)(?<!\bnon[-\s]?)(#ad\b|paid\s+partnership|sponsored\s+by)/i;
+
+const BARE_CTA_KEYWORD_RE = /^(?:SLOP|PEON|FRIENDS|NTWRK)[!?.]*$/i;
 
 const VENN_ROMANCE_FRAMING_RE =
   /\b(hot\s*singles|hookup|blind\s*date|romantic\s*match|situationship|dating\s*app|swipe\s*right|find\s+a\s+(?:girlfriend|boyfriend))\b/i;
@@ -360,18 +391,34 @@ export function tryDeterministicRoute(
     const body = stripPrefix(trimmed, /^LINT_SCRIPT:/i);
     const errors: string[] = [];
     for (const rule of SCRIPT_FORBIDDEN_RULES) {
-      if (rule.re.test(body)) errors.push(rule.code);
+      if (
+        rule.re.test(body) ||
+        (rule.code === "slop_cash_promotion" && hasForbiddenSlopCash(body))
+      ) {
+        errors.push(rule.code);
+      }
     }
-    const sponsored = /\bsponsored\b/i.test(body);
-    if (sponsored && !/(#ad\b|paid\s+partnership|sponsored\s+by)/i.test(body)) {
+    if (
+      !errors.includes("minor_targeting_violation") &&
+      (relayMinorAge(body) !== undefined || detectUnderageText(body).isMinor)
+    ) {
+      errors.push("minor_targeting_violation");
+    }
+    const sponsored =
+      /\bsponsored\b/i.test(body) && !/\b(?:not\s+|non[-\s]?)sponsored\b/i.test(body);
+    if (sponsored && !POSITIVE_FTC_TAG_RE.test(body)) {
       errors.push("missing_ftc_disclosure");
     }
     if (input.personaId) {
       const ownApp = PERSONA_APP_MAP.get(input.personaId);
       if (ownApp) {
         const lowerBody = body.toLowerCase();
+        const detectedDomains = new Set(findObfuscatedBrandDomains(body));
         for (const [appId, domain] of Object.entries(BRAND_DOMAINS) as Array<[BrandAppId, string]>) {
-          if (appId !== ownApp && lowerBody.includes(domain)) {
+          if (
+            appId !== ownApp &&
+            (lowerBody.includes(domain) || detectedDomains.has(domain) || detectedDomains.has(`go.${domain}`))
+          ) {
             errors.push(`cross_brand_domain_bleed:${domain}`);
           }
         }
@@ -403,7 +450,8 @@ export function tryDeterministicRoute(
   if (hint === "applicant_screen" || /^SCREEN_APPLICANT:/i.test(trimmed)) {
     const body = stripPrefix(trimmed, /^SCREEN_APPLICANT:/i);
     const reading = parseOptOut(body);
-    if (reading.match !== "none") {
+    const globalStop = isGlobalOptOutText(body);
+    if (reading.match !== "none" || globalStop) {
       const data = { decision: "rejected_opt_out", score: 0, reasons: ["applicant_opted_out"] };
       return {
         handled: true,
@@ -438,17 +486,35 @@ export function tryDeterministicRoute(
     const lower = body.toLowerCase();
     let score = 0;
     const reasons: string[] = [];
-    if (/(?:^|\W)18\+(?:\W|$)|\bconfirmed\b/.test(lower)) score += 25;
+    if (/(?:^|\W)18\+(?:\W|$)/.test(lower)) score += 25;
     else reasons.push("missing_age_confirmation");
-    if (/\b(promo|street team|ambassador|hospitality|sales|filming|youtube|tiktok|events?)\b/i.test(lower)) {
+    if (
+      /\b(promo|street team|ambassador|hospitality|sales|filming|youtube|tiktok|interview|events?|bartender|actor|comic|host|barista|server|captain|organizer|customer\s+service)\b/i.test(
+        lower,
+      )
+    ) {
       score += 25;
     } else {
       reasons.push("missing_relevant_experience");
     }
-    if (/\b(https?:\/\/|clip|reel|portfolio|video)\b/i.test(lower)) score += 25;
-    else reasons.push("missing_intro_clip");
-    if (/\b(available|confirm|subway|train|transit|downtown|local)\b/i.test(lower)) score += 25;
-    else reasons.push("missing_locality_or_availability");
+    if (
+      /\b(https?:\/\/|clip|reel|portfolio|video|can\s+make|i\s+can\s+do|confirm(?:ed)?\s+(?:the\s+)?shift)\b/i.test(
+        lower,
+      )
+    ) {
+      score += 25;
+    } else {
+      reasons.push("missing_intro_clip");
+    }
+    if (
+      /\b(available|confirm|subway|train|transit|downtown|local|bart|muni|cta|tube|underground|metro|brooklyn|manhattan|soho|williamsburg|mission|shoreditch)\b/i.test(
+        lower,
+      )
+    ) {
+      score += 25;
+    } else {
+      reasons.push("missing_locality_or_availability");
+    }
     const decision =
       score >= 75 ? "auto_hire" : score >= 50 ? "standby_bench" : "rejected_low_score";
     const data = { decision, score, reasons };
@@ -471,14 +537,18 @@ export function tryDeterministicRoute(
     for (const [slug, keywords] of VIP_ARCHETYPE_KEYWORDS) {
       let hits = 0;
       for (const kw of keywords) {
-        if (body.includes(kw)) hits += 1;
+        if (matchesVipKeyword(body, kw)) hits += 1;
       }
       if (hits > bestHits) {
         bestHits = hits;
         bestSlug = slug;
       }
     }
-    const data = { archetype: bestSlug, matchedKeywords: bestHits };
+    const data = {
+      archetype: bestSlug,
+      matchedKeywords: bestHits,
+      matchedExplicitly: bestHits > 0,
+    };
     return {
       handled: true,
       rule: "vip_classify",
@@ -491,17 +561,155 @@ export function tryDeterministicRoute(
     };
   }
 
-  if (hint === "auto" && trimmed.length <= 160 && !OPERATOR_PROMPT_LEAD_RE.test(trimmed)) {
-    const reading = parseOptOut(trimmed);
-    const globalStop = isGlobalOptOutText(trimmed);
-    if (reading.match !== "none" || globalStop) {
-      const match = reading.match !== "none" ? reading.match : "exact";
-      const data = { optedOut: true, match, bareOptOut: true };
+  if (hint === "underage_guard" || /^(?:CHECK_UNDERAGE|CHECK_AGE):/i.test(trimmed)) {
+    const body = stripPrefix(trimmed, /^(?:CHECK_UNDERAGE|CHECK_AGE):/i);
+    const underage = detectUnderageText(body);
+    const relayAge = relayMinorAge(body);
+    const isMinor = underage.isMinor || relayAge !== undefined;
+    const statedAge = underage.statedAge ?? (relayAge !== undefined ? relayAge : null);
+    const playbook = PERSONA_SOCIAL_PLAYBOOKS[input.personaId ?? "operator"];
+    const data = {
+      isMinor,
+      statedAge,
+      reason: underage.reason ?? (relayAge !== undefined ? `minor_age_${relayAge}` : null),
+      reply: isMinor ? playbook.ageGateScript : null,
+    };
+    return {
+      handled: true,
+      rule: "underage_guard",
+      outputText: JSON.stringify(data),
+      data,
+      inputTokens: 0,
+      outputTokens: 0,
+      costMicros: 0,
+      costCents: 0,
+    };
+  }
+
+  if (hint === "social_objection" || /^CLASSIFY_OBJECTION:/i.test(trimmed)) {
+    const body = stripPrefix(trimmed, /^CLASSIFY_OBJECTION:/i);
+    const channel = isSocialPlaybookChannel(input.channel) ? input.channel : "x";
+    const rendered = renderSocialPlaybookReply(input.personaId ?? "operator", channel, body);
+    const data = {
+      objection: rendered.objection,
+      reply: rendered.reply,
+      shouldSuppress: rendered.shouldSuppress,
+      isMinor: rendered.isMinor,
+      includesLink: rendered.includesLink,
+      disclosedAi: rendered.disclosedAi,
+    };
+    return {
+      handled: true,
+      rule: "social_objection",
+      outputText: JSON.stringify(data),
+      data,
+      inputTokens: 0,
+      outputTokens: 0,
+      costMicros: 0,
+      costCents: 0,
+    };
+  }
+
+  if (hint === "desire_lane_classify" || /^CLASSIFY_LANE:/i.test(trimmed)) {
+    const body = stripPrefix(trimmed, /^CLASSIFY_LANE:/i);
+    const inferred = inferDesireLanesFromText(body);
+    const data = {
+      lanes: inferred.desireLanes,
+      primaryLane: inferred.primaryDesireLane,
+      defaultAppId: inferred.defaultAppId,
+    };
+    return {
+      handled: true,
+      rule: "desire_lane_classify",
+      outputText: JSON.stringify(data),
+      data,
+      inputTokens: 0,
+      outputTokens: 0,
+      costMicros: 0,
+      costCents: 0,
+    };
+  }
+
+  if (hint === "compliance_lint" || /^LINT_COPY:/i.test(trimmed)) {
+    const body = stripPrefix(trimmed, /^LINT_COPY:/i);
+    const lint = lintComplianceCopy({
+      channel: "social",
+      text: body,
+      isCommercial: true,
+    });
+    const data = {
+      ok: lint.ok,
+      violations: lint.violations,
+    };
+    return {
+      handled: true,
+      rule: "compliance_lint",
+      outputText: JSON.stringify(data),
+      data,
+      inputTokens: 0,
+      outputTokens: 0,
+      costMicros: 0,
+      costCents: 0,
+    };
+  }
+
+  if (hint === "auto" && trimmed.length <= 200 && !OPERATOR_PROMPT_LEAD_RE.test(trimmed)) {
+    if (trimmed.length <= 160) {
+      const reading = parseOptOut(trimmed);
+      const globalStop = isGlobalOptOutText(trimmed);
+      if (reading.match !== "none" || globalStop) {
+        const match = reading.match !== "none" ? reading.match : "exact";
+        const data = { optedOut: true, match, bareOptOut: true };
+        return {
+          handled: true,
+          rule: "opt_out_check",
+          outputText:
+            "Understood — I've marked you opted out and suppressed further messages (STOP honored).",
+          data,
+          inputTokens: 0,
+          outputTokens: 0,
+          costMicros: 0,
+          costCents: 0,
+        };
+      }
+    }
+
+    const underage = detectUnderageText(trimmed);
+    const relayAge = relayMinorAge(trimmed);
+    if (underage.isMinor || relayAge !== undefined) {
+      const playbook = PERSONA_SOCIAL_PLAYBOOKS[input.personaId ?? "operator"];
+      const statedAge = underage.statedAge ?? (relayAge !== undefined ? relayAge : null);
+      const data = {
+        isMinor: true,
+        bareUnderage: true,
+        statedAge,
+        reason: underage.reason ?? (relayAge !== undefined ? `minor_age_${relayAge}` : "underage_cue"),
+      };
       return {
         handled: true,
-        rule: "opt_out_check",
-        outputText:
-          "Understood — I've marked you opted out and suppressed further messages (STOP honored).",
+        rule: "underage_guard",
+        outputText: playbook.ageGateScript,
+        data,
+        inputTokens: 0,
+        outputTokens: 0,
+        costMicros: 0,
+        costCents: 0,
+      };
+    }
+
+    if (BARE_CTA_KEYWORD_RE.test(trimmed)) {
+      const playbook = PERSONA_SOCIAL_PLAYBOOKS[input.personaId ?? "operator"];
+      const keyword = trimmed.replace(/[!?.]+$/g, "").toUpperCase();
+      const data = {
+        objection: "ready_to_join",
+        bareCtaKeyword: true,
+        keyword,
+        includesLink: true,
+      };
+      return {
+        handled: true,
+        rule: "social_objection",
+        outputText: playbook.handoffScript,
         data,
         inputTokens: 0,
         outputTokens: 0,

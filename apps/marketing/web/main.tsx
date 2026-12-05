@@ -241,7 +241,7 @@ export function App() {
   const slopCash = s.summary?.overview?.slopCash;
 
   return (
-    <div className="flex min-h-screen flex-col bg-background text-foreground">
+    <div className="flex min-h-screen flex-col overflow-x-clip bg-background text-foreground">
       <TopBar
         brand={
           <span className="inline-flex items-center gap-2">
@@ -250,9 +250,9 @@ export function App() {
           </span>
         }
         end={
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex max-w-full flex-wrap items-center gap-2">
             {campaigns.length > 0 ? (
-              <div className="w-52">
+              <div className="w-full max-w-52 sm:w-52">
                 <Select
                   aria-label="Active campaign"
                   value={s.selectedCampaignId || campaigns[0]?.id || ""}
@@ -296,12 +296,14 @@ export function App() {
           </div>
         }
       >
-        <Segments
-          aria-label="Command Center workspace"
-          value={s.workspace}
-          onValueChange={(w) => marketingStore.setWorkspace(w as WorkspaceId)}
-          options={WORKSPACES}
-        />
+        <div className="max-w-full overflow-x-auto">
+          <Segments
+            aria-label="Command Center workspace"
+            value={s.workspace}
+            onValueChange={(w) => marketingStore.setWorkspace(w as WorkspaceId)}
+            options={WORKSPACES}
+          />
+        </div>
       </TopBar>
 
       {emergencyLockdown ? (
@@ -330,7 +332,7 @@ export function App() {
       ) : null}
 
       {s.simEnabled ? (
-        <div className="border-b border-border bg-background/95 px-4 py-2">
+        <div className="max-w-full overflow-x-auto border-b border-border bg-background/95 px-4 py-2">
           <SimControlBar
             running={simRunning}
             onToggleRun={() => void marketingStore.sendSimCommand({ type: simRunning ? "pause" : "play" })}

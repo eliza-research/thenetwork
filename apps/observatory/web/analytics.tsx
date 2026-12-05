@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  Alert, Button, CohortMatrix, DataCell, DataTable, EmptyState, FactLine, FunnelChart, HeatmapGrid, Input, InspectorSection, Kpi, KpiGrid, MeterBars, Segments, Select, SelectItem,
+  Alert, Button, CohortMatrix, DataCell, DataTable, EmptyState, FactLine, FunnelChart, HeatmapGrid, Input, InspectorSection, Kpi, KpiGrid, Label, MeterBars, Segments, Select, SelectItem,
   SliceExplorer, StatusMark, TableRow, TimeSeriesChart, TraceWaterfall,
   type CohortDriver, type CohortRow as UiCohortRow, type DataColumn, type FunnelStep as UiFunnelStep, type HeatmapMetric, type MeterRow, type SliceOption, type SliceQuery as UiSliceQuery,
   type SliceTableRow, type TimeSeriesSeries, type TraceSpan,
@@ -13,11 +13,36 @@ import { BiasMonitor, Growth, Scorecard } from "./admin.tsx";
 import { CostPanel, panelStaffOf } from "./ops.tsx";
 import {
   DAY, originLabel, originOf, store, useStore,
-  type AnalyticsAnomaliesResponse, type AnalyticsTimeseriesResponse, type MockChaosRule, type MockTrafficResponse, type TrajectoriesListResponse, type TrajectoryDetailResponse,
+  type AnalyticsAnomaliesResponse, type AnalyticsTimeseriesResponse, type EmulateControlFault, type EmulateControlRequestEntry,
+  type EmulatorManifestResponse, type MockChaosRule, type MockTrafficResponse, type TrajectoriesListResponse, type TrajectoryDetailResponse,
 } from "./store.ts";
 import { downloadTextFile, dur, humanize, num, pct, stamp } from "./ui.tsx";
 
 type AnalyticsSubTab = "overview" | "cohorts" | "heatmap" | "trajectories" | "explorer";
+
+function useThrottledVersion(version: number, delayMs = 1500): number {
+  const [settled, setSettled] = useState(version);
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const latestRef = useRef(version);
+  latestRef.current = version;
+
+  useEffect(() => {
+    if (version === settled || timerRef.current !== null) return;
+    timerRef.current = setTimeout(() => {
+      timerRef.current = null;
+      setSettled(latestRef.current);
+    }, delayMs);
+  }, [version, settled, delayMs]);
+
+  useEffect(() => () => {
+    if (timerRef.current !== null) {
+      clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+  }, []);
+
+  return settled;
+}
 
 function rowsOf(data: Record<string, number>, label: (k: string) => string = humanize): MeterRow[] {
   return Object.entries(data).map(([k, v]) => ({ key: k, label: label(k), value: v, title: k }));
@@ -40,13 +65,14 @@ export function PipelineFunnel() {
   const [funnel, setFunnel] = useState<FunnelResult | null>(null);
   const [selectedStep, setSelectedStep] = useState<string | null>(null);
   const city = s.selectedCity === "all" ? undefined : s.selectedCity;
+  const throttledVersion = useThrottledVersion(s.version);
   useEffect(() => {
-    let live = true;
-    void store.analyticsFunnel({ city, fromMs: Number.isFinite(s.rangeStart()) ? s.rangeStart() : undefined }).then(r => {
-      if (live && r.data) setFunnel(r.data);
+    const controller = new AbortController();
+    void store.analyticsFunnel({ city, fromMs: Number.isFinite(s.rangeStart()) ? s.rangeStart() : undefined }, controller.signal).then(r => {
+      if (!controller.signal.aborted && r.data) setFunnel(r.data);
     });
-    return () => { live = false; };
-  }, [s.app, s.mode, city, s.ui.filters.range, s.version]);
+    return () => { controller.abort(); };
+  }, [s.app, s.mode, city, s.ui.filters.range, throttledVersion]);
 
   const fallbackSteps: UiFunnelStep[] = useMemo(() => {
     if (!n) return [];
@@ -152,13 +178,14 @@ function OverviewTrends() {
   const [ts, setTs] = useState<AnalyticsTimeseriesResponse | null>(null);
   const [anomalies, setAnomalies] = useState<AnalyticsAnomaliesResponse | null>(null);
   const city = s.selectedCity === "all" ? undefined : s.selectedCity;
+  const throttledVersion = useThrottledVersion(s.version);
 
   useEffect(() => {
-    let live = true;
-    void store.analyticsTimeseries(granularity, { city }).then(r => { if (live && r.data) setTs(r.data); });
-    void store.analyticsAnomalies().then(r => { if (live && r.data) setAnomalies(r.data); });
-    return () => { live = false; };
-  }, [s.app, s.mode, city, granularity, s.version]);
+    const controller = new AbortController();
+    void store.analyticsTimeseries(granularity, { city }, controller.signal).then(r => { if (!controller.signal.aborted && r.data) setTs(r.data); });
+    void store.analyticsAnomalies({ city }, controller.signal).then(r => { if (!controller.signal.aborted && r.data) setAnomalies(r.data); });
+    return () => { controller.abort(); };
+  }, [s.app, s.mode, city, granularity, throttledVersion]);
 
   const weeks = Math.max(1 / 7, ((s.clock?.now ?? 0) - (s.clock?.start ?? 0)) / (7 * DAY));
   const staff = panelStaffOf(s);
@@ -261,15 +288,16 @@ function CohortsView() {
   const [data, setData] = useState<CoreCohortMatrix | null>(null);
   const [error, setError] = useState("");
   const city = s.selectedCity === "all" ? undefined : s.selectedCity;
+  const throttledVersion = useThrottledVersion(s.version);
   useEffect(() => {
-    let live = true;
-    void store.analyticsCohorts({ city }).then(r => {
-      if (!live) return;
+    const controller = new AbortController();
+    void store.analyticsCohorts({ city }, controller.signal).then(r => {
+      if (controller.signal.aborted) return;
       if (r.data) { setData(r.data); setError(""); }
-      else setError(r.error ?? "Could not load cohort matrix");
+      else if (r.error) setError(r.error);
     });
-    return () => { live = false; };
-  }, [s.app, s.mode, city, s.version]);
+    return () => { controller.abort(); };
+  }, [s.app, s.mode, city, throttledVersion]);
 
   if (error) return <Alert variant="destructive">{error}</Alert>;
   if (!data) return <p className="text-sm text-muted-foreground">Loading cohorts…</p>;
@@ -320,17 +348,18 @@ function DemandHeatmapView() {
   const [anomalies, setAnomalies] = useState<AnalyticsAnomaliesResponse | null>(null);
   const [error, setError] = useState("");
   const city = s.selectedCity === "all" ? undefined : s.selectedCity;
+  const throttledVersion = useThrottledVersion(s.version);
 
   useEffect(() => {
-    let live = true;
-    void store.analyticsHeatmap({ city }).then(r => {
-      if (!live) return;
+    const controller = new AbortController();
+    void store.analyticsHeatmap({ city }, controller.signal).then(r => {
+      if (controller.signal.aborted) return;
       if (r.data) { setHeatmap(r.data); setError(""); }
-      else setError(r.error ?? "Could not load heatmap");
+      else if (r.error) setError(r.error);
     });
-    void store.analyticsAnomalies().then(r => { if (live && r.data) setAnomalies(r.data); });
-    return () => { live = false; };
-  }, [s.app, s.mode, city, s.version]);
+    void store.analyticsAnomalies({ city }, controller.signal).then(r => { if (!controller.signal.aborted && r.data) setAnomalies(r.data); });
+    return () => { controller.abort(); };
+  }, [s.app, s.mode, city, throttledVersion]);
 
   if (error) return <Alert variant="destructive">{error}</Alert>;
   if (!heatmap) return <p className="text-sm text-muted-foreground">Loading heatmap…</p>;
@@ -421,26 +450,36 @@ function TrajectoriesView() {
   const [detail, setDetail] = useState<TrajectoryDetailResponse | null>(null);
   const [error, setError] = useState("");
 
-  const load = () => {
-    void store.trajectories({ kind, status, entityId: entityId.trim() || undefined, limit: 80 }).then(r => {
+  const listAbortRef = useRef<AbortController | null>(null);
+  const entityIdRef = useRef(entityId);
+  entityIdRef.current = entityId;
+  const load = useCallback(() => {
+    listAbortRef.current?.abort();
+    const controller = new AbortController();
+    listAbortRef.current = controller;
+    void store.trajectories({ kind, status, entityId: entityIdRef.current.trim() || undefined, limit: 80 }, controller.signal).then(r => {
+      if (controller.signal.aborted) return;
       if (r.data) {
         setList(r.data);
         setError("");
         setSelectedId(prev => prev && r.data!.traces.some(t => t.traceId === prev) ? prev : (r.data!.traces[0]?.traceId ?? null));
-      } else {
-        setError(r.error ?? "Could not load trajectories");
+      } else if (r.error) {
+        setError(r.error);
       }
     });
-  };
-  useEffect(() => { load(); }, [s.app, s.mode, kind, status]);
+  }, [kind, status]);
+  useEffect(() => {
+    load();
+    return () => { listAbortRef.current?.abort(); };
+  }, [s.app, s.mode, load]);
 
   useEffect(() => {
     if (!selectedId) { setDetail(null); return; }
-    let live = true;
-    void store.trajectoryDetail(selectedId).then(r => {
-      if (live) setDetail(r.data ?? null);
+    const controller = new AbortController();
+    void store.trajectoryDetail(selectedId, controller.signal).then(r => {
+      if (!controller.signal.aborted) setDetail(r.data ?? null);
     });
-    return () => { live = false; };
+    return () => { controller.abort(); };
   }, [selectedId, s.app, s.mode]);
 
   const spans: TraceSpan[] = useMemo(() => {
@@ -587,16 +626,17 @@ function ExplorerView() {
     filter: s.selectedCity === "all" ? undefined : { city: s.selectedCity },
   }), [query, s.selectedCity]);
 
+  const throttledVersion = useThrottledVersion(s.version);
   useEffect(() => {
-    let live = true;
+    const controller = new AbortController();
     setLoading(true);
-    void store.analyticsSlice(apiQuery).then(r => {
-      if (!live) return;
+    void store.analyticsSlice(apiQuery, controller.signal).then(r => {
+      if (controller.signal.aborted) return;
       setLoading(false);
       if (r.data && Array.isArray(r.data.rows)) setResult(r.data);
     });
-    return () => { live = false; };
-  }, [apiQuery, s.app, s.mode, s.version]);
+    return () => { controller.abort(); };
+  }, [apiQuery, s.app, s.mode, throttledVersion]);
 
   const { labels, series, rows } = useMemo(() => {
     const rawRows = result?.rows ?? [];
@@ -670,89 +710,539 @@ const trafficColumns: DataColumn[] = [
   { key: "at", label: "Time" },
   { key: "service", label: "Service" },
   { key: "req", label: "Request" },
+  { key: "fault", label: "Fault / Hook" },
   { key: "status", label: "Status", numeric: true },
   { key: "latency", label: "Latency", numeric: true },
 ];
 
+const controlReqColumns: DataColumn[] = [
+  { key: "at", label: "Time" },
+  { key: "req", label: "Request" },
+  { key: "fault", label: "Fault" },
+  { key: "status", label: "Status", numeric: true },
+  { key: "latency", label: "Duration", numeric: true },
+];
+
+const manifestColumns: DataColumn[] = [
+  { key: "service", label: "Service" },
+  { key: "kind", label: "Kind" },
+  { key: "status", label: "Status" },
+  { key: "env", label: "Base URL Env" },
+  { key: "aliases", label: "Aliases" },
+];
+
+const BASE_MOCK_SERVICES = [
+  "llm",
+  "blooio",
+  "twilio",
+  "venues",
+  "events",
+  "luma",
+  "discovery",
+  "email",
+  "social",
+  "ads",
+  "turnstile",
+  "workers_ai",
+  "cf_access",
+  "s3",
+  "stripe",
+  "tremendous",
+  "ops",
+] as const;
+
+const STATE_SLICE_OPTIONS = [
+  "llm",
+  "blooio",
+  "twilio",
+  "venues",
+  "events",
+  "email",
+  "social",
+  "ads",
+  "workers_ai",
+  "s3",
+  "stripe",
+  "ops",
+  "apollo",
+  "beacon",
+  "dub",
+  "cloud_auth",
+  "devices",
+  "wda",
+  "gmail_web",
+  "jobs",
+  "dating",
+  "exchange",
+  "rentahuman",
+  "webhooks_sink",
+  "layer2",
+] as const;
+
+const FAULT_SERVICE_PATHS: Record<string, string> = {
+  "*": "*",
+  llm: "/llm/*",
+  blooio: "/blooio/*",
+  twilio: "/twilio/*",
+  venues: "/venues/*",
+  events: "/events/*",
+  luma: "/ops/luma/*",
+  discovery: "/discovery/*",
+  email: "/email/*",
+  social: "/social/*",
+  ads: "/ads/*",
+  turnstile: "/turnstile/*",
+  workers_ai: "/cf/*",
+  cf_access: "/cf-access/*",
+  s3: "/s3/*",
+  stripe: "/ops/stripe/*",
+  tremendous: "/ops/tremendous/*",
+  ops: "/ops/*",
+};
+
+type EmulateSubTab = "traffic" | "requests" | "state" | "manifest";
+type FaultMode = "429" | "500" | "503" | "latency" | "stall";
+
 export function MockTrafficPanel() {
   const s = useStore();
+  const canWriteMocks = s.can("engineer");
+  const [subTab, setSubTab] = useState<EmulateSubTab>("traffic");
   const [service, setService] = useState("all");
   const [traffic, setTraffic] = useState<MockTrafficResponse | null>(null);
   const [rules, setRules] = useState<MockChaosRule[]>([]);
+  const [manifest, setManifest] = useState<EmulatorManifestResponse | null>(null);
+  const [controlReqs, setControlReqs] = useState<EmulateControlRequestEntry[]>([]);
+  const [controlReqsTotal, setControlReqsTotal] = useState<number | null>(null);
+  const [selectedReqKey, setSelectedReqKey] = useState<string | null>(null);
+  const [controlState, setControlState] = useState<unknown>(null);
+  const [stateSlice, setStateSlice] = useState("all");
+  const [armedFaults, setArmedFaults] = useState<EmulateControlFault[]>([]);
+  const [faultService, setFaultService] = useState("llm");
+  const [faultPath, setFaultPath] = useState("/llm/*");
+  const [faultMode, setFaultMode] = useState<FaultMode>("429");
+  const [faultDelayMs, setFaultDelayMs] = useState(500);
+  const [faultRetryAfter, setFaultRetryAfter] = useState(5);
+  const [faultCount, setFaultCount] = useState(1);
+  const [manifestFilter, setManifestFilter] = useState("");
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-
-  const load = () => {
-    void store.mockTraffic({ service, limit: 60 }).then(r => {
-      if (r.data) { setTraffic(r.data); setError(""); }
-      else setError(r.error ?? "");
-    });
-    void store.mockChaos().then(r => { if (r.data?.rules) setRules(r.data.rules); });
-  };
+  const [forbidden, setForbidden] = useState(false);
+  const abortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
+    setForbidden(false);
+  }, [s.app, s.mode, s.authEpoch]);
+
+  const load = useCallback(() => {
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+    const signal = controller.signal;
+    void store.mockTraffic({ service, limit: 60 }, signal).then(r => {
+      if (signal.aborted) return;
+      if (r.status === 403) {
+        setForbidden(true);
+        setError(r.error ?? "Mock traffic is unavailable for this role or mode");
+        return;
+      }
+      if (r.data) { setTraffic(r.data); setError(""); }
+      else if (r.error) setError(r.error);
+    });
+    void store.mockChaos(signal).then(r => {
+      if (!signal.aborted && r.data?.rules) setRules(r.data.rules);
+    });
+    void store.mockControlFaults(undefined, signal).then(r => {
+      if (!signal.aborted && Array.isArray(r.data?.armed)) setArmedFaults(r.data.armed);
+    });
+    void store.mockManifest(signal).then(r => {
+      if (!signal.aborted && r.data) setManifest(r.data);
+    });
+    if (subTab === "requests") {
+      const reqPathPrefix = service !== "all"
+        ? (FAULT_SERVICE_PATHS[service]?.replace(/\*+$/, "") || `/${service}/`)
+        : undefined;
+      void store.mockControlRequests({ ...(reqPathPrefix ? { path: reqPathPrefix } : {}), limit: 80 }, signal).then(r => {
+        if (!signal.aborted && Array.isArray(r.data?.requests)) {
+          setControlReqs(r.data.requests);
+          setControlReqsTotal(typeof r.data.total === "number" ? r.data.total : r.data.requests.length);
+        }
+      });
+    } else if (subTab === "state") {
+      void store.mockControlState({ service: stateSlice }, signal).then(r => {
+        if (!signal.aborted && r.data) setControlState(r.data.state ?? r.data);
+      });
+    }
+  }, [service, subTab, stateSlice]);
+
+  useEffect(() => {
+    if (forbidden) return;
     load();
     const h = setInterval(load, 2500);
-    return () => clearInterval(h);
-  }, [s.app, service]);
+    return () => {
+      clearInterval(h);
+      abortRef.current?.abort();
+    };
+  }, [s.app, s.mode, forbidden, load]);
+
+  const serviceOptions = useMemo(() => {
+    const set = new Set<string>(BASE_MOCK_SERVICES);
+    for (const key of Object.keys(traffic?.stats?.byService ?? {})) set.add(key);
+    for (const item of manifest?.services ?? []) set.add(item.service);
+    return [...set].sort();
+  }, [traffic?.stats?.byService, manifest?.services]);
 
   const removeRule = async (id: string) => {
     const r = await store.deleteMockChaos(id);
+    if (r.error) {
+      setError(r.error);
+      store.toast(r.error, "bad");
+      return;
+    }
     if (r.data?.rules) setRules(r.data.rules);
     else load();
+    store.toast(id === "all" ? "Cleared chaos rules" : `Removed chaos rule ${id}`, "good");
+  };
+
+  const handleRemoveArmedFault = async (id: string) => {
+    setBusy(true);
+    try {
+      const r = await store.clearMockControlFaults({ id });
+      if (r.error) {
+        setError(r.error);
+        store.toast(r.error, "bad");
+        return;
+      }
+      if (r.data?.armed) setArmedFaults(r.data.armed);
+      if (r.data?.chaosRules) setRules(r.data.chaosRules);
+      setError("");
+      store.toast(`Removed fault ${id}`, "good");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleArmFault = async () => {
+    setBusy(true);
+    try {
+      const trimmedPath = faultPath.trim();
+      const defaultPath = FAULT_SERVICE_PATHS[faultService];
+      const useServiceExpansion = faultService !== "*" && (!trimmedPath || trimmedPath === defaultPath);
+      const isInfinite = !Number.isFinite(faultCount) || faultCount <= 0;
+      const payload: Record<string, unknown> = {
+        ...(faultService !== "*" ? { service: faultService } : {}),
+        ...(!useServiceExpansion && trimmedPath ? { path: trimmedPath } : {}),
+        ...(isInfinite ? { remaining: 0, infinite: true } : { remaining: Math.floor(faultCount) }),
+      };
+      if (faultMode === "429") {
+        payload.status = 429;
+        if (faultRetryAfter > 0) payload.retryAfter = faultRetryAfter;
+      } else if (faultMode === "500") {
+        payload.status = 500;
+      } else if (faultMode === "503") {
+        payload.status = 503;
+      } else if (faultMode === "latency") {
+        payload.delayMs = Math.max(10, faultDelayMs);
+      } else if (faultMode === "stall") {
+        payload.stall = true;
+      }
+      const r = await store.armMockControlFault(payload);
+      if (r.data?.armed) setArmedFaults(r.data.armed);
+      if (r.data?.chaosRules) setRules(r.data.chaosRules);
+      if (r.error) {
+        setError(r.error);
+        store.toast(r.error, "bad");
+      } else {
+        setError("");
+        store.toast(`Armed ${faultMode} fault on ${faultService === "*" ? (trimmedPath || "*") : faultService}`, "good");
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleClearAllFaults = async () => {
+    setBusy(true);
+    try {
+      const r = await store.armMockControlFault({ clear: true });
+      if (r.data?.armed) setArmedFaults(r.data.armed);
+      if (r.data?.chaosRules) setRules(r.data.chaosRules);
+      if (r.error) {
+        setError(r.error);
+        store.toast(r.error, "bad");
+      } else {
+        setError("");
+        store.toast("Cleared all armed faults and chaos rules", "good");
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleResetTwins = async () => {
+    setBusy(true);
+    try {
+      const r = await store.resetMockControl({ all: true });
+      if (r.error) {
+        setError(r.error);
+        store.toast(r.error, "bad");
+      } else {
+        setError("");
+        setSelectedReqKey(null);
+        setArmedFaults([]);
+        setRules([]);
+        load();
+        store.toast("Reset all mock twins", "good");
+      }
+    } finally {
+      setBusy(false);
+    }
   };
 
   const entries = traffic?.entries ?? [];
   const total = traffic?.stats?.total ?? entries.length;
   const count429 = traffic?.stats?.byStatus?.["429"] ?? entries.filter(e => e.status === 429).length;
   const count5xx = Object.entries(traffic?.stats?.byStatus ?? {}).reduce((sum, [code, n]) => sum + (Number(code) >= 500 ? n : 0), 0);
+  const filteredManifest = useMemo(() => {
+    const rows = manifest?.services ?? [];
+    const q = manifestFilter.trim().toLowerCase();
+    if (!q) return rows;
+    return rows.filter(m =>
+      m.service.toLowerCase().includes(q)
+      || m.kind.toLowerCase().includes(q)
+      || (m.baseUrlEnv ?? "").toLowerCase().includes(q)
+      || (m.baseUrlEnvs ?? []).some(env => env.toLowerCase().includes(q))
+      || (m.aliases ?? []).some(a => a.toLowerCase().includes(q)));
+  }, [manifest?.services, manifestFilter]);
+  const keyOfReq = (req: EmulateControlRequestEntry, fallback: number): string =>
+    req.id ?? (req.seq !== undefined ? `seq:${req.seq}` : `${req.ts ?? req.at ?? fallback}:${req.method}:${req.path}`);
+  const selectedReq = selectedReqKey !== null
+    ? controlReqs.find((req, idx) => keyOfReq(req, idx) === selectedReqKey) ?? null
+    : null;
 
   return (
-    <InspectorSection
-      title="Mock HTTP traffic & chaos"
-      action={
-        <div className="flex flex-wrap items-center gap-2">
-          <Select className="h-8 w-36" aria-label="Mock service filter" value={service} onValueChange={setService}>
-            <SelectItem value="all">All services</SelectItem>
-            <SelectItem value="blooio">Blooio</SelectItem>
-            <SelectItem value="email">Email</SelectItem>
-            <SelectItem value="social">Social</SelectItem>
-            <SelectItem value="ads">Ads</SelectItem>
-            <SelectItem value="turnstile">Turnstile</SelectItem>
-            <SelectItem value="llm">LLM</SelectItem>
-          </Select>
-          {rules.length > 0 && <Button variant="outline" size="sm" onClick={() => void removeRule("all")}>Clear chaos</Button>}
+    <div className="flex flex-col gap-4">
+      <InspectorSection
+        title="Vibestack emulate control plane & fault armory"
+        action={
+          <div className="flex flex-wrap items-center gap-2">
+            <Select className="h-8 w-40" aria-label="Mock service filter" value={service} onValueChange={setService}>
+              <SelectItem value="all">All services</SelectItem>
+              {serviceOptions.map(opt => <SelectItem key={opt} value={opt}>{opt}</SelectItem>)}
+            </Select>
+            <Button variant="outline" size="sm" onClick={() => { setForbidden(false); load(); }}>Refresh</Button>
+            {canWriteMocks && (armedFaults.length > 0 || rules.length > 0) && (
+              <Button variant="outline" size="sm" disabled={busy} onClick={() => void handleClearAllFaults()}>
+                Clear faults
+              </Button>
+            )}
+            {canWriteMocks && (
+              <Button variant="outline" size="sm" disabled={busy} onClick={() => void handleResetTwins()}>
+                Reset twins
+              </Button>
+            )}
+          </div>
+        }
+      >
+        {error && <Alert variant="warn">{error}</Alert>}
+        <KpiGrid compact>
+          <Kpi label="emulator" value={manifest?.healthy ? "Healthy" : manifest ? "Offline" : "Starting"} tone={manifest?.healthy ? "ok" : "warn"} />
+          <Kpi label="manifest twins" value={manifest ? `${manifest.summary.verified}/${manifest.summary.total} verified` : "–"} />
+          <Kpi label="mock requests" value={num(total)} />
+          <Kpi label="429 rate-limited" value={num(count429)} tone={count429 > 0 ? "warn" : "ok"} />
+          <Kpi label="5xx errors" value={num(count5xx)} tone={count5xx > 0 ? "destructive" : "ok"} />
+          <Kpi label="armed faults" value={num(armedFaults.length + rules.filter(r => r.enabled).length)} tone={(armedFaults.length > 0 || rules.some(r => r.enabled)) ? "warn" : "ok"} />
+        </KpiGrid>
+
+        <div className="flex flex-col gap-2.5 rounded-md border border-border bg-muted/30 p-3 text-sm">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="font-medium">Fault Armory (/__control/fault)</span>
+            {manifest?.baseUrl && <span className="font-mono text-xs text-muted-foreground">{manifest.baseUrl}</span>}
+          </div>
+          <div className="flex flex-wrap items-end gap-2">
+            <Label className="flex flex-col gap-1 font-normal">
+              <span className="text-xs text-muted-foreground">Service</span>
+              <Select
+                className="h-8 w-36"
+                aria-label="Fault target service"
+                value={faultService}
+                onValueChange={next => {
+                  setFaultService(next);
+                  setFaultPath(FAULT_SERVICE_PATHS[next] ?? `/${next}/*`);
+                }}
+              >
+                <SelectItem value="*">Any (*)</SelectItem>
+                {serviceOptions.map(opt => <SelectItem key={opt} value={opt}>{opt}</SelectItem>)}
+              </Select>
+            </Label>
+            <Label className="flex flex-col gap-1 font-normal">
+              <span className="text-xs text-muted-foreground">Path prefix</span>
+              <Input className="h-8 w-52 font-mono text-xs" aria-label="Fault path prefix" value={faultPath} onChange={e => setFaultPath(e.target.value)} placeholder="/llm/*" />
+            </Label>
+            <Label className="flex flex-col gap-1 font-normal">
+              <span className="text-xs text-muted-foreground">Fault mode</span>
+              <Select className="h-8 w-40" aria-label="Fault mode" value={faultMode} onValueChange={v => setFaultMode(v as FaultMode)}>
+                <SelectItem value="429">429 Rate limit</SelectItem>
+                <SelectItem value="500">500 Server error</SelectItem>
+                <SelectItem value="503">503 Unavailable</SelectItem>
+                <SelectItem value="latency">Latency (delayMs)</SelectItem>
+                <SelectItem value="stall">Stall (hang)</SelectItem>
+              </Select>
+            </Label>
+            {faultMode === "429" && (
+              <Label className="flex flex-col gap-1 font-normal">
+                <span className="text-xs text-muted-foreground">Retry-After (s)</span>
+                <Input type="number" min={1} max={300} className="h-8 w-24" value={faultRetryAfter} onChange={e => setFaultRetryAfter(Number(e.target.value))} />
+              </Label>
+            )}
+            {faultMode === "latency" && (
+              <Label className="flex flex-col gap-1 font-normal">
+                <span className="text-xs text-muted-foreground">Delay (ms)</span>
+                <Input type="number" min={10} max={30000} className="h-8 w-24" value={faultDelayMs} onChange={e => setFaultDelayMs(Number(e.target.value))} />
+              </Label>
+            )}
+            <Label className="flex flex-col gap-1 font-normal">
+              <span className="text-xs text-muted-foreground">Hits (0=∞)</span>
+              <Input type="number" min={0} max={1000} className="h-8 w-20" value={faultCount} onChange={e => setFaultCount(Number(e.target.value))} />
+            </Label>
+            <Button variant="primary" size="sm" disabled={busy || !canWriteMocks} onClick={() => void handleArmFault()}>Arm fault</Button>
+          </div>
+          {(armedFaults.length > 0 || rules.length > 0) && (
+            <div className="flex flex-wrap items-center gap-2">
+              {armedFaults.map((f, idx) => (
+                <span key={f.id ?? `${f.path ?? f.service ?? "fault"}-${idx}`} className="inline-flex items-center gap-1.5 rounded-md border border-border bg-card px-2 py-1 text-xs">
+                  <StatusMark tone="warn" label={f.service ?? f.path ?? "*"} showLabel />
+                  <span className="font-mono">
+                    {f.stall ? "stall" : f.status ? `HTTP ${f.status}` : f.delayMs ? `${f.delayMs}ms` : "fault"}
+                    {f.infinite || f.remaining === 0 ? " ×∞" : f.remaining !== undefined ? ` ×${f.remaining}` : ""}
+                  </span>
+                  {canWriteMocks && f.id && (
+                    <Button variant="ghost" size="sm" className="h-5 px-1" aria-label={`Remove fault ${f.id}`} disabled={busy} onClick={() => void handleRemoveArmedFault(f.id!)}>×</Button>
+                  )}
+                </span>
+              ))}
+              {rules.map(rule => (
+                <span key={rule.id} className="inline-flex items-center gap-1.5 rounded-md border border-border bg-muted px-2 py-1 text-xs">
+                  <StatusMark tone={rule.enabled ? "warn" : "neutral"} label={rule.service} showLabel />
+                  <span>{String(rule.fault.kind ?? rule.id)}</span>
+                  {canWriteMocks && (
+                    <Button variant="ghost" size="sm" className="h-5 px-1" aria-label={`Remove ${rule.id}`} onClick={() => void removeRule(rule.id)}>×</Button>
+                  )}
+                </span>
+              ))}
+            </div>
+          )}
         </div>
-      }
-    >
-      {error && <Alert variant="warn">{error}</Alert>}
-      <KpiGrid compact>
-        <Kpi label="mock requests" value={num(total)} />
-        <Kpi label="429 rate-limited" value={num(count429)} tone={count429 > 0 ? "warn" : "ok"} />
-        <Kpi label="5xx errors" value={num(count5xx)} tone={count5xx > 0 ? "destructive" : "ok"} />
-        <Kpi label="active chaos rules" value={num(rules.filter(r => r.enabled).length)} tone={rules.some(r => r.enabled) ? "warn" : "ok"} />
-      </KpiGrid>
-      {rules.length > 0 && (
-        <div className="flex flex-wrap items-center gap-2 text-sm">
-          {rules.map(rule => (
-            <span key={rule.id} className="inline-flex items-center gap-1.5 rounded-md border border-border bg-muted px-2 py-1">
-              <StatusMark tone={rule.enabled ? "warn" : "neutral"} label={rule.service} showLabel />
-              <span>{String(rule.fault.kind ?? rule.id)}</span>
-              <Button variant="ghost" size="sm" className="h-5 px-1" aria-label={`Remove ${rule.id}`} onClick={() => void removeRule(rule.id)}>×</Button>
-            </span>
-          ))}
-        </div>
-      )}
-      <DataTable columns={trafficColumns} empty="No mock HTTP traffic recorded yet.">
-        {entries.slice(0, 40).map((e, i) => (
-          <TableRow key={e.id ?? `${e.ts}-${i}`}>
-            <DataCell muted>{stamp(e.ts)}</DataCell>
-            <DataCell>{e.service}{e.webhook ? " · hook" : ""}</DataCell>
-            <DataCell className="font-mono text-xs">{e.method} {e.path}</DataCell>
-            <DataCell numeric className={e.status >= 500 ? "text-destructive" : e.status === 429 ? "text-warn" : "text-ok"}>{e.status}</DataCell>
-            <DataCell numeric muted>{e.latencyMs}ms</DataCell>
-          </TableRow>
-        ))}
-      </DataTable>
-    </InspectorSection>
+
+        <Segments
+          aria-label="Emulate control view"
+          value={subTab}
+          onValueChange={v => setSubTab(v as EmulateSubTab)}
+          options={[
+            { value: "traffic", label: `Traffic (${total})` },
+            { value: "requests", label: `Control Requests (${controlReqsTotal ?? controlReqs.length})` },
+            { value: "state", label: "Twin State" },
+            { value: "manifest", label: `Manifest (${manifest?.summary.total ?? 0})` },
+          ]}
+        />
+
+        {subTab === "traffic" && (
+          <DataTable columns={trafficColumns} empty="No mock HTTP traffic recorded yet.">
+            {entries.slice(0, 60).map((e, i) => (
+              <TableRow key={e.id ?? `${e.ts}-${i}`}>
+                <DataCell muted>{e.ts ? stamp(e.ts) : "–"}</DataCell>
+                <DataCell>{e.service}</DataCell>
+                <DataCell className="font-mono text-xs">{e.method} {e.path}</DataCell>
+                <DataCell>
+                  <div className="flex flex-wrap items-center gap-1">
+                    {(e.chaosApplied || e.chaosRuleId) && <StatusMark tone="warn" label={e.chaosApplied ?? e.chaosRuleId!} showLabel />}
+                    {(e.webhookTriggered?.length || e.webhook) && (
+                      <StatusMark tone="ok" label={e.webhookTriggered?.length ? `hook:${e.webhookTriggered.join(",")}` : "hook"} showLabel />
+                    )}
+                    {!e.chaosApplied && !e.chaosRuleId && !e.webhook && !(e.webhookTriggered?.length) && <span className="text-muted-foreground">–</span>}
+                  </div>
+                </DataCell>
+                <DataCell numeric className={e.status >= 500 ? "text-destructive" : e.status === 429 ? "text-warn" : "text-ok"}>{e.status}</DataCell>
+                <DataCell numeric muted>{e.latencyMs}ms</DataCell>
+              </TableRow>
+            ))}
+          </DataTable>
+        )}
+
+        {subTab === "requests" && (
+          <div className="flex flex-col gap-3">
+            <DataTable columns={controlReqColumns} empty="No control requests recorded yet.">
+              {controlReqs.slice().reverse().slice(0, 60).map((req, i) => {
+                const origIdx = controlReqs.length - 1 - i;
+                const rowKey = keyOfReq(req, origIdx);
+                const reqTs = req.ts ?? req.at;
+                const reqStatus = typeof req.status === "number" ? req.status : undefined;
+                const reqDuration = typeof req.durationMs === "number" ? `${req.durationMs}ms` : "–";
+                return (
+                  <TableRow
+                    key={rowKey}
+                    className={selectedReqKey === rowKey ? "bg-accent" : "cursor-pointer"}
+                    onClick={() => setSelectedReqKey(prev => (prev === rowKey ? null : rowKey))}
+                  >
+                    <DataCell muted>{reqTs ? stamp(reqTs) : "–"}</DataCell>
+                    <DataCell className="font-mono text-xs">{req.method} {req.path}</DataCell>
+                    <DataCell>{req.faultApplied ? <StatusMark tone="warn" label={req.faultApplied} showLabel /> : <span className="text-muted-foreground">–</span>}</DataCell>
+                    <DataCell numeric className={reqStatus !== undefined ? (reqStatus >= 500 ? "text-destructive" : reqStatus === 429 ? "text-warn" : "text-ok") : "text-muted-foreground"}>{reqStatus ?? "–"}</DataCell>
+                    <DataCell numeric muted>{reqDuration}</DataCell>
+                  </TableRow>
+                );
+              })}
+            </DataTable>
+            {selectedReq && (
+              <pre className="max-h-64 overflow-auto rounded-md border border-border bg-muted/40 p-3 font-mono text-xs">
+                {JSON.stringify(selectedReq, null, 2)}
+              </pre>
+            )}
+          </div>
+        )}
+
+        {subTab === "state" && (
+          <div className="flex flex-col gap-2">
+            <div className="flex items-center gap-2">
+              <Select className="h-8 w-40" aria-label="Twin state service slice" value={stateSlice} onValueChange={setStateSlice}>
+                <SelectItem value="all">All slices</SelectItem>
+                {STATE_SLICE_OPTIONS.map(opt => <SelectItem key={opt} value={opt}>{opt}</SelectItem>)}
+              </Select>
+              <Button variant="outline" size="sm" onClick={load}>Reload state</Button>
+            </div>
+            <pre className="max-h-96 overflow-auto rounded-md border border-border bg-muted/40 p-3 font-mono text-xs">
+              {controlState !== null ? JSON.stringify(controlState, null, 2) : "Loading twin state…"}
+            </pre>
+          </div>
+        )}
+
+        {subTab === "manifest" && (
+          <div className="flex flex-col gap-2">
+            <Input
+              className="h-8 w-64"
+              aria-label="Filter manifest services"
+              placeholder="Filter services, env, alias…"
+              value={manifestFilter}
+              onChange={e => setManifestFilter(e.target.value)}
+            />
+            <DataTable columns={manifestColumns} empty="No emulator manifest entries found.">
+              {filteredManifest.map(m => {
+                const envVars = [m.baseUrlEnv, ...(m.baseUrlEnvs ?? [])].filter((v): v is string => Boolean(v));
+                return (
+                  <TableRow key={m.service}>
+                    <DataCell className="font-mono text-xs">{m.service}</DataCell>
+                    <DataCell muted>{m.kind}</DataCell>
+                    <DataCell>
+                      <StatusMark tone={m.status === "verified" ? "ok" : m.status === "stale" ? "destructive" : "warn"} label={m.status} showLabel />
+                    </DataCell>
+                    <DataCell className="font-mono text-xs">{envVars.length ? [...new Set(envVars)].join(", ") : "–"}</DataCell>
+                    <DataCell muted className="text-xs">{m.aliases?.join(", ") || "–"}</DataCell>
+                  </TableRow>
+                );
+              })}
+            </DataTable>
+          </div>
+        )}
+      </InspectorSection>
+    </div>
   );
 }

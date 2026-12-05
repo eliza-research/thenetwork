@@ -1,9 +1,57 @@
 import { jsonResponse, numField, parseJsonBody, strField, type ServiceContext, type ServiceResult } from "../http-helpers.ts";
 import type { WdaActionRecord } from "../state.ts";
+import { getDevicesTwinState, type TwinDeviceRecord } from "./devices.ts";
 
 const WDA_RATE_LIMIT = { limit: 120, windowMs: 60_000 };
 const VALID_1X1_PNG_BASE64 =
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+
+function primaryIosDevice(ctx: ServiceContext): TwinDeviceRecord | undefined {
+  const st = getDevicesTwinState(ctx.state);
+  const preferred = st.devices.get("IOS-TWIN-0001");
+  if (preferred) return preferred;
+  for (const d of st.devices.values()) {
+    if (d.platform === "ios") return d;
+  }
+  return undefined;
+}
+
+function wdaDeviceGate(
+  ios: TwinDeviceRecord | undefined,
+  headers: Record<string, string>,
+  rateMeta: { limit: number; remaining: number; resetAtSec: number },
+): ServiceResult | null {
+  if (!ios) return null;
+  if (!ios.online) {
+    return {
+      service: "wda",
+      response: jsonResponse(
+        { ok: false, error: "device_offline", value: { error: "device_offline", message: `iOS device ${ios.serial} is offline` } },
+        503,
+        headers,
+      ),
+      rateLimit: rateMeta,
+    };
+  }
+  if (ios.captchaActive) {
+    return {
+      service: "wda",
+      response: jsonResponse(
+        {
+          ok: false,
+          status: "needs_takeover",
+          challenge_required: true,
+          value: { error: "challenge_required", message: `iOS device ${ios.serial} requires human CAPTCHA takeover` },
+        },
+        403,
+        headers,
+      ),
+      rateLimit: rateMeta,
+      chaosApplied: "device_captcha_active",
+    };
+  }
+  return null;
+}
 
 function recordAction(
   ctx: ServiceContext,
@@ -69,13 +117,18 @@ export async function handleWdaRequest(
     };
   }
 
+  const ios = primaryIosDevice(ctx);
+
   if (req.method === "GET" && subPath === "/status") {
     const activeSessionId = [...ctx.state.wda.sessions.keys()].at(-1) ?? null;
+    const online = ios?.online ?? true;
     const payload = {
       sessionId: activeSessionId,
       value: {
-        state: "success",
-        ready: true,
+        state: online ? "success" : "offline",
+        ready: online,
+        online,
+        ...(ios ? { tempC: ios.tempC, batteryPct: ios.batteryPct, charging: ios.charging, captchaActive: ios.captchaActive } : {}),
         os: {
           name: "iOS",
           version: ctx.state.wda.osVersion,
@@ -92,7 +145,7 @@ export async function handleWdaRequest(
     return {
       service: "wda",
       response: jsonResponse(payload, 200, headers),
-      responseSummary: { ready: true, sessionId: activeSessionId, osVersion: ctx.state.wda.osVersion },
+      responseSummary: { ready: online, online, sessionId: activeSessionId, osVersion: ctx.state.wda.osVersion, ...(ios ? { tempC: ios.tempC } : {}) },
       rateLimit: rateMeta,
     };
   }
@@ -173,23 +226,36 @@ export async function handleWdaRequest(
 
     if (req.method === "GET" && actionPath === "/wda/batteryInfo") {
       recordAction(ctx, sessionId, "battery_info");
+      const level = ios ? Number((ios.batteryPct / 100).toFixed(2)) : ctx.state.wda.batteryLevel;
+      ctx.state.wda.batteryLevel = level;
+      const stateCode = ios?.charging === false ? 1 : 2;
       return {
         service: "wda",
         response: jsonResponse(
-          { sessionId, value: { level: ctx.state.wda.batteryLevel, state: 2 } },
+          {
+            sessionId,
+            value: {
+              level,
+              state: stateCode,
+              ...(ios ? { tempC: ios.tempC, online: ios.online, captchaActive: ios.captchaActive } : {}),
+            },
+          },
           200,
           headers,
         ),
-        responseSummary: { sessionId, level: ctx.state.wda.batteryLevel },
+        responseSummary: { sessionId, level, ...(ios ? { tempC: ios.tempC, online: ios.online } : {}) },
         rateLimit: rateMeta,
       };
     }
 
     if (req.method === "POST" && actionPath === "/wda/tap/0") {
+      const blocked = wdaDeviceGate(ios, headers, rateMeta);
+      if (blocked) return blocked;
       const body = await parseJsonBody(req);
       const x = Math.round(numField(body, "x", 0));
       const y = Math.round(numField(body, "y", 0));
       recordAction(ctx, sessionId, "tap", { x, y });
+      ios?.actionLog.push({ atMs: nowMs, kind: "tap", detail: { sessionId, x, y } });
       return {
         service: "wda",
         response: jsonResponse({ sessionId, value: null }, 200, headers),
@@ -200,10 +266,13 @@ export async function handleWdaRequest(
     }
 
     if (req.method === "POST" && actionPath === "/wda/keys") {
+      const blocked = wdaDeviceGate(ios, headers, rateMeta);
+      if (blocked) return blocked;
       const body = await parseJsonBody(req);
       const rawChars = Array.isArray(body.value) ? body.value.map(String) : [];
       const text = rawChars.join("");
       recordAction(ctx, sessionId, "keys", { value: rawChars, text });
+      ios?.actionLog.push({ atMs: nowMs, kind: "keys", detail: { sessionId, textLen: text.length } });
       return {
         service: "wda",
         response: jsonResponse({ sessionId, value: null }, 200, headers),
@@ -214,6 +283,8 @@ export async function handleWdaRequest(
     }
 
     if (req.method === "POST" && actionPath === "/wda/apps/launch") {
+      const blocked = wdaDeviceGate(ios, headers, rateMeta);
+      if (blocked) return blocked;
       const body = await parseJsonBody(req);
       const bundleId = strField(body, "bundleId");
       if (!bundleId) {
@@ -228,6 +299,10 @@ export async function handleWdaRequest(
         };
       }
       session.activeBundleId = bundleId;
+      if (ios) {
+        ios.lastBundleOrPackage = bundleId;
+        ios.actionLog.push({ atMs: nowMs, kind: "apps_launch", detail: { sessionId, bundleId } });
+      }
       recordAction(ctx, sessionId, "apps_launch", { bundleId });
       return {
         service: "wda",

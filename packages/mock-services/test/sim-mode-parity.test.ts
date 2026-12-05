@@ -380,6 +380,6 @@ describe("Unified Simulation Mode & Split-Brain Parity", () => {
     });
     expect(execRes.ok, `execRes failed: ${execRes.reason}`).toBe(true);
     expect(execRes.executed).toBe(true);
-    expect(execRes.reason).toContain("loopback ADB twin");
+    expect(execRes.reason).toMatch(/loopback ADB twin|emulated Android twin/i);
   });
 });

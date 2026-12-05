@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { closeSync, copyFileSync, cpSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, utimesSync, watch, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, watch, writeFileSync } from "node:fs";
 import { enableCompileCache } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -263,120 +263,9 @@ async function checkBrowser(nightly: boolean): Promise<number> {
   }
 }
 
-function latestMtimeMs(targetPath: string, excludeDir?: string): number {
-  const stat = lstatSync(targetPath, { throwIfNoEntry: false });
-  if (!stat) return 0;
-  if (stat.isFile()) return stat.mtimeMs;
-  if (!stat.isDirectory()) return 0;
-  let newest = 0;
-  for (const entry of readdirSync(targetPath, { withFileTypes: true })) {
-    const child = join(targetPath, entry.name);
-    if (excludeDir && child === excludeDir) continue;
-    const childMtime = latestMtimeMs(child, excludeDir);
-    if (childMtime > newest) newest = childMtime;
-  }
-  return newest;
-}
-
-function connectorCssIsStale(): boolean {
-  const generatedDir = join(root, "packages/mcp/src/pages/generated");
-  const cssFile = join(generatedDir, "connector.css");
-  const cssStat = lstatSync(cssFile, { throwIfNoEntry: false });
-  if (!cssStat || !cssStat.isFile() || cssStat.size === 0) return true;
-  const inputs = [
-    join(root, "packages/design-system/generated/brands.css"),
-    join(root, "packages/design-system/generated/theme.css"),
-    join(root, "packages/design-system/fonts.css"),
-    join(root, "packages/design-system/build.ts"),
-    join(root, "packages/design-system/brands"),
-    join(root, "packages/design-system/src"),
-    join(root, "packages/ui/src/styles"),
-    join(root, "packages/mcp/src/pages"),
-    join(root, "packages/mcp/src/pages.ts"),
-  ];
-  for (const input of inputs) {
-    if (latestMtimeMs(input, generatedDir) > cssStat.mtimeMs) return true;
-  }
-  return false;
-}
-
-async function acquireLockFile(lockPath: string, timeoutMs = 120_000): Promise<() => void> {
-  mkdirSync(dirname(lockPath), { recursive: true });
-  const deadline = Date.now() + timeoutMs;
-  for (;;) {
-    try {
-      const fd = openSync(lockPath, "wx");
-      try {
-        writeFileSync(fd, `${process.pid}\n`, "utf8");
-      } finally {
-        closeSync(fd);
-      }
-      return () => { rmSync(lockPath, { force: true }); };
-    } catch (error) {
-      if (!(error instanceof Error && "code" in error && error.code === "EEXIST")) throw error;
-      let stale = false;
-      try {
-        const stat = statSync(lockPath);
-        const ownerPid = Number.parseInt(readFileSync(lockPath, "utf8").trim(), 10);
-        if (Number.isInteger(ownerPid) && ownerPid > 0) {
-          try {
-            process.kill(ownerPid, 0);
-          } catch (killErr) {
-            if (killErr instanceof Error && "code" in killErr && killErr.code === "ESRCH") stale = true;
-          }
-        } else if (Date.now() - stat.mtimeMs > timeoutMs) {
-          stale = true;
-        }
-      } catch {
-        stale = false;
-      }
-      if (stale) {
-        rmSync(lockPath, { force: true });
-        continue;
-      }
-      if (Date.now() >= deadline) throw new Error(`Timed out waiting for lock ${lockPath}`);
-      await new Promise((resolve) => setTimeout(resolve, 100));
-    }
-  }
-}
-
-async function ensureConnectorCss(): Promise<number> {
-  if (!connectorCssIsStale()) return 0;
-  const cssFile = join(root, "packages/mcp/src/pages/generated/connector.css");
-  const release = await acquireLockFile(join(root, ".cache/qa/connector-css.lock"));
-  try {
-    if (!connectorCssIsStale()) return 0;
-    const code = await new Promise<number>((done, fail) => {
-      const child = spawn("corepack", ["pnpm@10.24.0", "run", "connector:css"], {
-        cwd: root,
-        stdio: ["ignore", "pipe", "pipe"],
-      });
-      let output = "";
-      child.stdout?.on("data", (chunk: Buffer) => { output += chunk.toString("utf8"); });
-      child.stderr?.on("data", (chunk: Buffer) => { output += chunk.toString("utf8"); });
-      child.once("error", fail);
-      child.once("exit", (exitCode) => {
-        if ((exitCode ?? 1) !== 0 && output.trim()) process.stderr.write(output);
-        done(exitCode ?? 1);
-      });
-    });
-    if (code === 0 && existsSync(cssFile)) {
-      const now = new Date();
-      utimesSync(cssFile, now, now);
-    }
-    return code;
-  } finally {
-    release();
-  }
-}
-
 async function runQa(args: string[]): Promise<number> {
-  if (args[0] === "run") {
-    const built = await ensureConnectorCss();
-    if (built !== 0) return built;
-  }
-  const { runQaCommand } = await import("../tools/vibestack/vibestack/qa/cli.ts");
-  return await runQaCommand(args, root);
+  const { runMonorepoQaCommand } = await import("./vibestack-qa.ts");
+  return await runMonorepoQaCommand(args, root);
 }
 
 async function main([command, ...args]: string[]) {

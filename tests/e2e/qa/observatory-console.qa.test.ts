@@ -40,6 +40,7 @@ import {
   auditPageState,
   COLOR_SCHEMES,
   DESKTOP_VIEWPORT,
+  installOfflineFirewall,
   launchQaBrowser,
   MOBILE_VIEWPORT,
   type PlaywrightBrowserLike,
@@ -92,11 +93,10 @@ describe("QA Suite 3: Observatory staff console (real server + real Chromium + p
     });
     expect([401, 403]).toContain(analystConfigMutation.status);
 
-    // Browser sign-in gate flow.
     const context = await browser.newContext({ viewport: DESKTOP_VIEWPORT, colorScheme: "light" });
+    const firewall = await installOfflineFirewall(context);
     const page = await context.newPage();
     page.setDefaultTimeout(15_000);
-    // Unauthenticated initial /api/me and /api/state return 401 by design until token is entered.
     const probes = attachQaProbes(page, {
       ignoreUrlPatterns: ["/api/me", "/api/state"],
       ignoreConsolePatterns: ["status of 401", "WebSocket connection"],
@@ -118,32 +118,34 @@ describe("QA Suite 3: Observatory staff console (real server + real Chromium + p
       expect(gateAudit.bundle.pageErrors).toEqual([]);
       expect(gateAudit.horizontalOverflows).toEqual([]);
 
-      // Submit valid admin token and verify console loads cleanly.
       await page.getByLabel("Observatory token").fill(ADMIN_TOKEN);
       await page.getByRole("button", { name: "Use", exact: true }).click();
       await page.locator("#obs-search").waitFor({ state: "visible", timeout: 30_000 });
+      firewall.assertZeroExternalRequests("observatory-signin-gate");
     } finally {
       probes.detach();
       await context.close();
     }
   }, TIMEOUT_MS);
 
-  test("keyboard nav, search, and all drawer tabs (Review, Feed, Pipeline, Requests, Runs, Safety, Metrics, Lab, Config, Game) across desktop light/dark", async () => {
+  test("keyboard nav, search, local SVG tiles, and all drawer tabs (Review, Feed, Pipeline, Requests, Runs, Safety, Metrics, Lab, Config, Game) across desktop light/dark", async () => {
     for (const colorScheme of COLOR_SCHEMES) {
       const context = await browser.newContext({ viewport: DESKTOP_VIEWPORT, colorScheme });
+      const firewall = await installOfflineFirewall(context);
       const page = await context.newPage();
       page.setDefaultTimeout(15_000);
-      const probes = attachQaProbes(page, {
-        // Real-mode-only optional endpoints may return 404/503 in pure game mode without Postgres.
-        ignoreUrlPatterns: ["/api/costs", "/api/safety", "/api/audit", "/api/bias", "/api/held", "/api/reports", "/api/cases"],
-        ignoreConsolePatterns: ["status of 404", "status of 503"],
+      const tileResponses: Array<{ url: string; status: number }> = [];
+      page.on("response", (res) => {
+        if (res.url().includes("/api/tiles/")) {
+          tileResponses.push({ url: res.url(), status: res.status() });
+        }
       });
+      const probes = attachQaProbes(page);
 
       try {
         await page.goto(`${server.url}/#token=${ADMIN_TOKEN}`, { waitUntil: "domcontentloaded" });
         await page.locator("#obs-search").waitFor({ state: "visible", timeout: 30_000 });
 
-        // Step 1 day once so Review queue, Feed, Runs, Metrics, and Game have real simulation data.
         if (colorScheme === "light") {
           const stepRes = await fetch(`${server.url}/api/control`, {
             method: "POST",
@@ -155,7 +157,9 @@ describe("QA Suite 3: Observatory staff console (real server + real Chromium + p
           await page.locator("#obs-search").waitFor({ state: "visible", timeout: 30_000 });
         }
 
-        // Keyboard navigation: `/` focuses search, `Escape` blurs, `g` switches Map <-> Graph, `?` toggles help.
+        await page.waitForLoadState("networkidle", { timeout: 15_000 }).catch(() => {});
+        expect(tileResponses.some((t) => t.status === 200)).toBe(true);
+
         await page.locator("body").click();
         await page.keyboard.press("/");
         const searchFocused = await page.evaluate?.<boolean>(() => document.activeElement?.id === "obs-search");
@@ -168,7 +172,6 @@ describe("QA Suite 3: Observatory staff console (real server + real Chromium + p
         await page.keyboard.press("?");
         await page.keyboard.press("Escape");
 
-        // Walk every visible drawer tab and audit probes + horizontal overflow.
         const tabs = ["Review", "Feed", "Pipeline", "Requests", "Runs", "Safety", "Metrics", "Lab", "Config", "Game"];
         for (const tabName of tabs) {
           const tab = page.getByRole("tab", { name: new RegExp(`^${tabName}\\b`, "i") }).first();
@@ -176,11 +179,11 @@ describe("QA Suite 3: Observatory staff console (real server + real Chromium + p
 
           probes.reset();
           await tab.click();
-          // Ensure drawer is open (clicking an already-open tab toggles it closed; reopen if aria-selected became false).
           const selected = await tab.getAttribute("aria-selected");
           if (selected === "false") {
             await tab.click();
           }
+          await page.waitForLoadState("networkidle", { timeout: 10_000 }).catch(() => {});
 
           const audit = await auditPageState({
             page,
@@ -198,6 +201,7 @@ describe("QA Suite 3: Observatory staff console (real server + real Chromium + p
           expect(audit.bundle.failedRequests, `tab=${tabName} ${colorScheme} failedRequests`).toEqual([]);
           expect(uiOverflows, `tab=${tabName} ${colorScheme} horizontalOverflows`).toEqual([]);
         }
+        firewall.assertZeroExternalRequests(`observatory-desktop-${colorScheme}`);
       } finally {
         probes.detach();
         await context.close();
@@ -207,16 +211,15 @@ describe("QA Suite 3: Observatory staff console (real server + real Chromium + p
 
   test("mobile viewport (390x844) renders Observatory without console/page errors or horizontal overflow", async () => {
     const context = await browser.newContext({ viewport: MOBILE_VIEWPORT, colorScheme: "dark" });
+    const firewall = await installOfflineFirewall(context);
     const page = await context.newPage();
     page.setDefaultTimeout(15_000);
-    const probes = attachQaProbes(page, {
-      ignoreUrlPatterns: ["/api/costs", "/api/safety", "/api/audit", "/api/bias", "/api/held", "/api/reports", "/api/cases"],
-      ignoreConsolePatterns: ["status of 404", "status of 503"],
-    });
+    const probes = attachQaProbes(page);
 
     try {
       await page.goto(`${server.url}/#token=${ADMIN_TOKEN}`, { waitUntil: "domcontentloaded" });
       await page.locator("#obs-search").waitFor({ state: "visible", timeout: 30_000 });
+      await page.waitForLoadState("networkidle", { timeout: 10_000 }).catch(() => {});
 
       const audit = await auditPageState({
         page,
@@ -233,6 +236,7 @@ describe("QA Suite 3: Observatory staff console (real server + real Chromium + p
       expect(audit.bundle.failedRequests).toEqual([]);
       expect(uiOverflows).toEqual([]);
       expect(audit.bundle.ariaSnapshot?.trim().length ?? 0).toBeGreaterThan(40);
+      firewall.assertZeroExternalRequests("observatory-mobile-dark");
     } finally {
       probes.detach();
       await context.close();

@@ -37,40 +37,6 @@ function resolveNeighborhoodCenter(area: string, city?: City): L.LatLngExpressio
   return legacy ? [legacy.lat, legacy.lng] : undefined;
 }
 
-const DEFAULT_OSM_TILE_URL = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
-
-function isLoopbackHost(hostname: string): boolean {
-  const lower = hostname.trim().toLowerCase();
-  return lower === "127.0.0.1" || lower === "localhost" || lower === "::1" || lower === "[::1]";
-}
-
-export function resolveObservatoryTileUrl(doc: Document = document): { url: string; attribution: string } {
-  const configured = doc.querySelector<HTMLMetaElement>('meta[name="observatory-tile-url"]')?.content.trim() ?? "";
-  const pageHost = doc.defaultView?.location?.hostname ?? (typeof location !== "undefined" ? location.hostname : "");
-  if (configured && isLoopbackHost(pageHost)) {
-    if (configured.startsWith("/") && !configured.startsWith("//")) {
-      return { url: configured, attribution: "Offline simulation tiles" };
-    }
-    try {
-      const parsed = new URL(configured.replace(/\{[zxy]\}/g, "0"));
-      if (
-        (parsed.protocol === "http:" || parsed.protocol === "https:") &&
-        isLoopbackHost(parsed.hostname) &&
-        !parsed.username &&
-        !parsed.password
-      ) {
-        return { url: configured, attribution: "Offline simulation tiles" };
-      }
-    } catch {
-      // Fall back to canonical OSM tiles.
-    }
-  }
-  return {
-    url: DEFAULT_OSM_TILE_URL,
-    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
-  };
-}
-
 export class MapView {
   private el: HTMLElement;
   private destroyed = false;
@@ -92,6 +58,8 @@ export class MapView {
   private lastFocusKey = "";
   private lastBorough = "all";
   private lastCity: City;
+  private tileUrl: string;
+  private tileLayer: L.TileLayer;
   private raf = 0;
   private last = 0;
   private stopObservingSize: () => void;
@@ -100,11 +68,8 @@ export class MapView {
     this.el = el;
     this.lastCity = store.activeCity();
     this.map = L.map(el, { zoomControl: true, preferCanvas: true, attributionControl: true }).setView(cityCenter(this.lastCity), 12);
-    const tileCfg = resolveObservatoryTileUrl(el.ownerDocument);
-    L.tileLayer(tileCfg.url, {
-      maxZoom: 19, className: "tiles-dark",
-      attribution: tileCfg.attribution,
-    }).addTo(this.map);
+    this.tileUrl = store.env?.tileUrl || "/api/tiles/{z}/{x}/{y}.svg";
+    this.tileLayer = this.createTileLayer(this.tileUrl).addTo(this.map);
     this.edgeLayer.addTo(this.map); this.oppLayer.addTo(this.map); this.meetLayer.addTo(this.map); this.venueLayer.addTo(this.map); this.pulseLayer.addTo(this.map);
     this.syncVenues(readPalette());
     if (store.pendingFly) { this.map.setView([store.pendingFly.lat, store.pendingFly.lng], 15); store.pendingFly = null; this.lastFocusKey = focusKey(store.ui.focus); }
@@ -112,6 +77,17 @@ export class MapView {
       if (this.canDraw()) this.map.invalidateSize({ animate: false, debounceMoveend: true });
     });
     this.raf = requestAnimationFrame(this.frame);
+  }
+
+  private createTileLayer(tileUrl: string): L.TileLayer {
+    const attribution = tileUrl.includes("openstreetmap")
+      ? '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+      : "Offline local grid";
+    return L.tileLayer(tileUrl, {
+      maxZoom: 19,
+      className: "tiles-dark",
+      attribution,
+    });
   }
 
   private canDraw(): boolean {
@@ -236,6 +212,13 @@ export class MapView {
   }
 
   private sync() {
+    const nextTileUrl = store.env?.tileUrl || "/api/tiles/{z}/{x}/{y}.svg";
+    if (nextTileUrl !== this.tileUrl) {
+      this.tileUrl = nextTileUrl;
+      this.tileLayer.remove();
+      this.tileLayer = this.createTileLayer(nextTileUrl).addTo(this.map);
+      this.tileLayer.bringToBack();
+    }
     const ui = store.ui;
     const f = ui.focus;
     const sel = f?.kind === "member" ? f.id : null;

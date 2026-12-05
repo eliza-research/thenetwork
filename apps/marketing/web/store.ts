@@ -10,6 +10,10 @@ import type {
   CompliancePayload,
   CoreCohortMatrix,
   DirectoryPayload,
+  EmulatorFaultRule,
+  EmulatorManifestPayload,
+  EmulatorRequestEntry,
+  EmulatorStatusPayload,
   FunnelResult,
   GmailActionReceipt,
   GmailPollResult,
@@ -104,6 +108,11 @@ export interface MarketingStoreState {
   anomalies: AnomaliesApiPayload | null;
   sliceResult: SliceResult | null;
   simState: SimStateApiPayload | null;
+  emulatorManifest: EmulatorManifestPayload | null;
+  emulatorStatus: EmulatorStatusPayload | null;
+  emulatorRequests: EmulatorRequestEntry[];
+  emulatorFaults: EmulatorFaultRule[];
+  emulatorServiceFilter: string;
   lastLaunchSim: {
     digest?: string;
     seeds?: number[];
@@ -155,6 +164,7 @@ class MarketingStore {
   private sseReconnectAttempt = 0;
   private pollInterval: ReturnType<typeof setInterval> | null = null;
   private refreshTimer: ReturnType<typeof setTimeout> | null = null;
+  private pendingSseEvents = new Set<string>();
   private gmailRequest = 0;
   readonly api: MarketingApi;
 
@@ -200,6 +210,11 @@ class MarketingStore {
       anomalies: null,
       sliceResult: null,
       simState: null,
+      emulatorManifest: null,
+      emulatorStatus: null,
+      emulatorRequests: [],
+      emulatorFaults: [],
+      emulatorServiceFilter: "all",
       lastLaunchSim: null,
       lastAgentTick: {},
       datasets: emptyDatasets(),
@@ -344,6 +359,7 @@ class MarketingStore {
 
   async loadCore() {
     const cid = this.state.selectedCampaignId || undefined;
+    const skipFunnelInCore = this.state.workspace === "analytics";
     try {
       const [summary, campaignsRes, agentsRes, devicesRes, directory, funnel, anomalies, simRes, compliance] =
         await Promise.all([
@@ -352,7 +368,9 @@ class MarketingStore {
           this.api.getAgents().catch(() => ({ agents: [] })),
           this.api.getDevices().catch(() => ({ devices: [] })),
           this.api.getDirectory(this.state.selectedCity).catch(() => null),
-          this.api.getAnalyticsFunnel({ campaignId: cid }).catch(() => null),
+          skipFunnelInCore
+            ? Promise.resolve(null)
+            : this.api.getAnalyticsFunnel({ campaignId: cid }).catch(() => null),
           this.api.getAnalyticsAnomalies({ campaignId: cid }).catch(() => null),
           this.api.getSimState().catch(() => ({ state: null, forbidden: false })),
           this.api.getCompliance().catch(() => null),
@@ -502,6 +520,7 @@ class MarketingStore {
           this.api.getLlmTrajectories().catch(() => ({ trajectories: [] })),
           this.api.getTrajectories().catch(() => null),
           this.api.getMockTraffic().catch(() => null),
+          this.loadEmulators(),
         ]);
         const traces = trajRes?.traces ?? [];
         const hasCurrent = traces.some((t) => t.traceId === this.state.datasets.selectedTraceId);
@@ -655,12 +674,92 @@ class MarketingStore {
     }
   }
 
-  private scheduleRefresh() {
+  setEmulatorServiceFilter(service: string) {
+    const normalized = service.trim() || "all";
+    this.update({ emulatorServiceFilter: normalized });
+    void this.loadEmulators(normalized === "all" ? "" : normalized);
+  }
+
+  async loadEmulators(serviceFilter?: string) {
+    if (!this.state.token) return;
+    const activeFilter =
+      serviceFilter !== undefined
+        ? serviceFilter.trim()
+        : this.state.emulatorServiceFilter === "all"
+          ? ""
+          : this.state.emulatorServiceFilter;
+    const [manifest, status, reqs, faults] = await Promise.all([
+      this.api.getEmulatorManifest().catch(() => null),
+      this.api.getEmulatorStatus().catch(() => null),
+      this.api.getEmulatorRequests({ service: activeFilter || undefined, limit: 80 }).catch(() => null),
+      this.api.listEmulatorFaults().catch(() => null),
+    ]);
+    const requestList = Array.isArray(reqs?.requests)
+      ? reqs.requests
+      : Array.isArray(reqs?.entries)
+        ? reqs.entries
+        : this.state.emulatorRequests;
+    const faultList = Array.isArray(faults?.armed)
+      ? faults.armed
+      : Array.isArray(faults?.faults)
+        ? faults.faults
+        : Array.isArray(faults?.rules)
+          ? faults.rules
+          : Array.isArray(status?.activeFaults)
+            ? status.activeFaults
+            : this.state.emulatorFaults;
+    this.update({
+      emulatorManifest: manifest ?? this.state.emulatorManifest,
+      emulatorStatus: status ?? this.state.emulatorStatus,
+      emulatorRequests: requestList,
+      emulatorFaults: faultList,
+    });
+  }
+
+  private scheduleRefresh(eventTypes?: readonly string[]) {
+    if (eventTypes && eventTypes.length > 0) {
+      for (const t of eventTypes) this.pendingSseEvents.add(t);
+    } else {
+      this.pendingSseEvents.add("*");
+    }
     if (this.refreshTimer) return;
     this.refreshTimer = setTimeout(() => {
       this.refreshTimer = null;
-      void this.loadCore();
-      void this.loadWorkspaceData(this.state.workspace);
+      const events = new Set(this.pendingSseEvents);
+      this.pendingSseEvents.clear();
+      const ws = this.state.workspace;
+      const wildcard = events.has("*") || events.size === 0;
+      const needsCore =
+        wildcard ||
+        events.has("overview") ||
+        events.has("campaign") ||
+        events.has("agent") ||
+        events.has("device") ||
+        events.has("daemon") ||
+        events.has("compliance") ||
+        events.has("bandit") ||
+        events.has("sim");
+      const needsWorkspace =
+        wildcard ||
+        (ws === "analytics" && (events.has("analytics") || events.has("attribution") || events.has("bandit") || events.has("overview"))) ||
+        (ws === "outreach" && (events.has("outreach") || events.has("bd_deal") || events.has("vip_prospect") || events.has("video_asset") || events.has("qr_batch") || events.has("campaign"))) ||
+        (ws === "trust" && (events.has("task") || events.has("proof") || events.has("antifraud") || events.has("compliance") || events.has("human"))) ||
+        (ws === "fleet" && (events.has("agent") || events.has("device") || events.has("compliance") || events.has("sim") || events.has("outreach") || events.has("overview")));
+      if (events.size === 1 && events.has("sim")) {
+        void this.api.getSimState().then((simRes) => {
+          if (simRes.state) this.update({ simState: simRes.state });
+        }).catch(() => undefined);
+        if (ws === "fleet") {
+          void this.loadEmulators();
+        }
+        return;
+      }
+      if (needsCore) {
+        void this.loadCore();
+      }
+      if (needsWorkspace) {
+        void this.loadWorkspaceData(ws);
+      }
     }, 350);
   }
 
@@ -730,11 +829,29 @@ class MarketingStore {
           buffer += decoder.decode(value, { stream: true });
           const frames = buffer.split("\n\n");
           buffer = frames.pop() ?? "";
-          if (frames.some((frame) => frame.includes("data:"))) {
-            this.scheduleRefresh();
+          const eventTypes: string[] = [];
+          for (const frame of frames) {
+            const dataLines = frame
+              .split("\n")
+              .filter((line) => line.startsWith("data:"))
+              .map((line) => line.slice(5).trim());
+            if (dataLines.length === 0) continue;
+            try {
+              const parsed = JSON.parse(dataLines.join("\n")) as { type?: unknown };
+              if (typeof parsed.type === "string" && parsed.type.trim()) {
+                eventTypes.push(parsed.type.trim());
+              } else {
+                eventTypes.push("*");
+              }
+            } catch {
+              eventTypes.push("*");
+            }
+          }
+          if (eventTypes.length > 0) {
+            this.scheduleRefresh(eventTypes);
             if (
               this.state.gmailStatus !== null &&
-              frames.some((frame) => frame.includes("outreach") || frame.includes("compliance"))
+              eventTypes.some((t) => t === "outreach" || t === "compliance" || t === "*")
             ) {
               void this.refreshGmailConnection(false);
             }

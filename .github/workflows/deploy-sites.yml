@@ -7,8 +7,8 @@
 #                   GitHub environment (required reviewers set by founder): inspect live production
 #                   bindings and Turnstile hostname coverage, build, pre-warm Wrangler, and run a
 #                   single-pass Alchemy v2 deploy with post-deploy deploy/smoke.ts verification.
-#   pull request -> typecheck, production build, and offline workerd verification only. No PR previews:
-#                   PR code never runs next to deploy tokens or production proxy secrets.
+#   pull request -> nothing here: ci.yml's fast job typechecks, builds the sites for production and verifies
+#                   the router in offline workerd. No PR previews: PR code never runs next to deploy tokens.
 #
 # Secrets (environment "production"): CLOUDFLARE_API_TOKEN (Cloudflare Pages: Edit).
 # Manual repair-proxy-and-deploy additionally uses the production environment PLATFORM_PROXY_SECRET,
@@ -20,7 +20,7 @@ name: deploy-sites
 on:
   push:
     branches: [main]
-    paths: &site-paths
+    paths:
       - 'alchemy.run.ts'
       - 'apps/site/**'
       - 'sites/**'
@@ -51,8 +51,6 @@ on:
       - '.nvmrc'
       - '.github/actions/setup-pnpm-cache/**'
       - '.github/workflows/deploy-sites.yml'
-  pull_request:
-    paths: *site-paths
   workflow_dispatch:
     inputs:
       pages_operation:
@@ -66,17 +64,23 @@ permissions:
 
 concurrency:
   group: deploy-sites-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: false
 
 env:
   # Keep in step with WRANGLER_VERSION in scripts/wrangler.sh and deploy/alchemy-sites.ts.
   WRANGLER_VERSION: "4.136.3"
   ALCHEMY_FAST_DISTILLED: "1"
+  TURBO_TELEMETRY_DISABLED: "1"
 
 jobs:
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    env:
+      TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
+      TURBO_API: ${{ vars.TURBO_API }}
+      TURBO_TEAM: ${{ vars.TURBO_TEAM }}
+      TURBO_CACHE: ${{ secrets.TURBO_TOKEN != '' && (github.event_name == 'push' && github.ref == 'refs/heads/main' && 'local:rw,remote:rw' || 'local:rw,remote:r') || 'local:rw' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -86,11 +90,20 @@ jobs:
           node-version-file: .nvmrc
       - uses: ./.github/actions/setup-pnpm-cache
       - run: pnpm install --frozen-lockfile
-      - name: Typecheck sites, router, scripts, and Alchemy stack
+      - name: Typecheck sites, router, scripts, and Alchemy stack (parallel)
+        shell: bash
         run: |
-          pnpm exec tsc --noEmit -p sites/tsconfig.json
-          pnpm --filter @thenetwork/site run typecheck
-          pnpm exec tsc --noEmit -p deploy/tsconfig.alchemy.json
+          pnpm exec tsc --noEmit -p sites/tsconfig.json &
+          p1=$!
+          pnpm --filter @thenetwork/site run typecheck &
+          p2=$!
+          pnpm exec tsc --noEmit -p deploy/tsconfig.alchemy.json &
+          p3=$!
+          s1=0; s2=0; s3=0
+          wait "$p1" || s1=$?
+          wait "$p2" || s2=$?
+          wait "$p3" || s3=$?
+          (( s1 == 0 && s2 == 0 && s3 == 0 ))
       - name: Production build (refuses draft legal text and unfilled placeholders)
         run: pnpm run sites:build
         env:

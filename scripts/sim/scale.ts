@@ -1,3 +1,8 @@
+import { spawn } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { APP_IDS, hash32, Rng, type AppId } from "../../packages/core/src/index.ts";
 import { inSearchWindow, searchTouchesPerCheck, unseenValueBound } from "../../packages/core/src/generated/candidateSearch.ts";
 import {
@@ -244,6 +249,90 @@ export function runLadder(app: AppId, world: PlantedWorld, sizes: readonly numbe
   return rungs;
 }
 
+interface RungSpec { readonly app: AppId; readonly world: PlantedWorld; readonly lane: MatchLane; readonly n: number }
+
+function serializeRung(r: Rung): Record<string, unknown> {
+  return { ...r, sample: { ...r.sample, refusals: [...r.sample.refusals.entries()] } };
+}
+
+function deserializeRung(raw: Record<string, unknown>): Rung {
+  const sample = raw.sample as Record<string, unknown>;
+  return {
+    ...(raw as unknown as Rung),
+    sample: {
+      ...(sample as unknown as Rung["sample"]),
+      refusals: new Map(sample.refusals as [string, number][]),
+    },
+  };
+}
+
+function runRungWorker(scriptPath: string, spec: RungSpec, outFile: string): Promise<Rung> {
+  return new Promise((resolve, reject) => {
+    const args = [
+      ...process.execArgv,
+      scriptPath,
+      "--rung-json", outFile,
+      "--app", spec.app,
+      "--world", spec.world,
+      "--lane", spec.lane,
+      "--n", String(spec.n),
+    ];
+    const child = spawn(process.execPath, args, { env: process.env, stdio: ["ignore", "pipe", "pipe"] });
+    const errChunks: Buffer[] = [];
+    child.stderr.on("data", (chunk: Buffer) => errChunks.push(chunk));
+    child.on("error", reject);
+    child.on("close", (code, signal) => {
+      if (code !== 0 || !existsSync(outFile)) {
+        const stderr = Buffer.concat(errChunks).toString("utf8").trim();
+        reject(new Error(`scale rung worker failed (${spec.app}/${spec.world}/${spec.lane}/N=${spec.n}, exit=${code}, signal=${signal}): ${stderr}`));
+        return;
+      }
+      try {
+        resolve(deserializeRung(JSON.parse(readFileSync(outFile, "utf8")) as Record<string, unknown>));
+      } catch (error) {
+        reject(error);
+      }
+    });
+  });
+}
+
+async function runRungsParallel(specs: readonly RungSpec[], concurrency: number): Promise<Rung[]> {
+  if (concurrency <= 1 || specs.length <= 1) {
+    return specs.map(spec => {
+      console.log(`  ${spec.app}: ${spec.world} ${spec.lane} ladder N ${spec.n}`);
+      return measureRung(spec.app, spec.lane, spec.n, spec.world);
+    });
+  }
+  const scriptPath = fileURLToPath(import.meta.url);
+  const tmpDir = mkdtempSync(join(tmpdir(), "thenetwork-scale-"));
+  const results = new Array<Rung>(specs.length);
+  const order = specs.map((spec, idx) => ({ spec, idx })).sort((a, b) => b.spec.n - a.spec.n || a.idx - b.idx);
+  let cursor = 0;
+  try {
+    const workers = Math.min(concurrency, order.length);
+    await Promise.all(Array.from({ length: workers }, async () => {
+      while (cursor < order.length) {
+        const item = order[cursor++]!;
+        console.log(`  ${item.spec.app}: ${item.spec.world} ${item.spec.lane} ladder N ${item.spec.n}`);
+        const outFile = join(tmpDir, `rung-${item.idx}.json`);
+        results[item.idx] = await runRungWorker(scriptPath, item.spec, outFile);
+      }
+    }));
+    return results;
+  } finally {
+    rmSync(tmpDir, { recursive: true, force: true });
+  }
+}
+
+export async function runLadderAsync(app: AppId, world: PlantedWorld, sizes: readonly number[], lanes = lanesOf(packOf(app)), concurrency = 1): Promise<Rung[]> {
+  const specs: RungSpec[] = [];
+  for (const n of sizes) for (const lane of lanes) {
+    if (n > EVERY_LANE_UP_TO && lane !== PRIMARY_LANE[app] && lanes.length > 1) continue;
+    specs.push({ app, world, lane, n });
+  }
+  return runRungsParallel(specs, concurrency);
+}
+
 interface Slope { slope: number; residual: number }
 function logSlope(points: readonly (readonly [number, number])[]): Slope {
   const xs = points.map(([x]) => Math.log(x)), ys = points.map(([, y]) => Math.log1p(y));
@@ -368,8 +457,54 @@ export function hardWorlds(b: Block, apps: readonly AppId[]): void {
   }
 }
 
+export async function hardWorldsAsync(b: Block, apps: readonly AppId[], concurrency: number): Promise<void> {
+  if (concurrency <= 1) {
+    hardWorlds(b, apps);
+    return;
+  }
+  const ladder = LADDER_QUICK.filter(n => n <= 5_000);
+  const selectedApps = HARD_PACKS.filter(x => apps.includes(x));
+  const worlds: readonly PlantedWorld[] = [...HARD_WORLDS, ...WORST_WORLDS];
+  const groups: { app: AppId; world: PlantedWorld; start: number; end: number }[] = [];
+  const specs: RungSpec[] = [];
+  for (const app of selectedApps) {
+    const lanes = lanesOf(packOf(app));
+    for (const world of worlds) {
+      const sizes = HARD_WORLDS.includes(world) ? ladder : [1_000, 2_000];
+      const start = specs.length;
+      for (const n of sizes) for (const lane of lanes) {
+        if (n > EVERY_LANE_UP_TO && lane !== PRIMARY_LANE[app] && lanes.length > 1) continue;
+        specs.push({ app, world, lane, n });
+      }
+      groups.push({ app, world, start, end: specs.length });
+    }
+  }
+  const allRungs = await runRungsParallel(specs, concurrency);
+  for (const group of groups) {
+    const rungs = allRungs.slice(group.start, group.end);
+    printLadder(rungs);
+    ladderGates(b, `matching ${group.app} ${group.world}`, rungs);
+    const cost = merged(rungs, r => r.faults.cost);
+    b.track(`matching ${group.app} ${group.world}: each search stays within searchBudget checks and ${searchTouchesPerCheck} × searchBudget touches`, cost.count === 0, show(cost));
+  }
+}
+
 if (import.meta.main) {
   const argv = process.argv.slice(2);
+  const valueOf = (k: string): string | undefined => {
+    const idx = argv.indexOf(`--${k}`);
+    return idx >= 0 ? argv[idx + 1] : undefined;
+  };
+  const rungOut = valueOf("rung-json");
+  if (rungOut) {
+    const app = valueOf("app") as AppId;
+    const world = valueOf("world") as PlantedWorld;
+    const lane = valueOf("lane") as MatchLane;
+    const n = Number(valueOf("n"));
+    const rung = measureRung(app, lane, n, world);
+    writeFileSync(rungOut, JSON.stringify(serializeRung(rung)));
+    process.exit(0);
+  }
   const list = (k: string): string[] => argv.flatMap((x, i) => (x === `--${k}` ? (argv[i + 1] ?? "").split(",") : [])).filter(Boolean);
   const packs = list("packs"), worlds = list("worlds"), sizes = list("sizes").map(Number), lanes = list("lanes");
   const apps = APP_IDS.filter(app => packs.includes(app));

@@ -930,6 +930,44 @@ create table if not exists marketing.ad_campaigns (
 create index if not exists idx_ad_campaigns_platform_status
   on marketing.ad_campaigns (platform, status, created_at desc);
 
+-- Pass 5 query & inbox lookup indexes
+create index if not exists idx_bd_deals_city_lower_stage
+  on marketing.bd_deals (lower(city), stage);
+create index if not exists idx_bd_deals_contact_email_lower
+  on marketing.bd_deals (lower(btrim(contact_email))) where contact_email is not null;
+create index if not exists idx_vip_prospects_city_lower_status
+  on marketing.vip_prospects (lower(city), status);
+create index if not exists idx_vip_prospects_contact_email_lower
+  on marketing.vip_prospects (lower(btrim(contact_email))) where contact_email is not null;
+create index if not exists idx_campaigns_city_lower
+  on marketing.campaigns (lower(city));
+create index if not exists idx_tasks_city_lower
+  on marketing.tasks (lower(city));
+create index if not exists idx_qr_batches_city_lower
+  on marketing.qr_batches (lower(city));
+create index if not exists idx_attribution_city_lower_event
+  on marketing.attribution_events (lower(city), event_type);
+create index if not exists idx_campaigns_desire_lane
+  on marketing.campaigns (desire_lane) where desire_lane is not null;
+create index if not exists idx_tasks_desire_lane
+  on marketing.tasks (desire_lane) where desire_lane is not null;
+create index if not exists idx_bandit_arms_desire_lane
+  on marketing.bandit_arms (desire_lane) where desire_lane is not null;
+create index if not exists idx_bd_deals_desire_lane
+  on marketing.bd_deals (desire_lane) where desire_lane is not null;
+create index if not exists idx_vip_prospects_desire_lane
+  on marketing.vip_prospects (desire_lane) where desire_lane is not null;
+create index if not exists idx_video_assets_desire_lane
+  on marketing.video_assets (desire_lane) where desire_lane is not null;
+create index if not exists idx_attribution_desire_lane
+  on marketing.attribution_events (desire_lane) where desire_lane is not null;
+create index if not exists idx_humans_contact_email_lower_btrim
+  on marketing.humans (lower(btrim(contact_email))) where contact_email is not null;
+create index if not exists idx_outreach_messages_external_message_id
+  on marketing.outreach_messages (external_message_id) where external_message_id is not null;
+create index if not exists idx_qr_batches_code_lower
+  on marketing.qr_batches (lower(batch_code));
+
 -- Pass 4 idempotent CHECK constraint upgrades for 10 canonical platforms, discord, gmail_local, apollo source, city_packs stages, and touchpoint surfaces
 do $$
 declare

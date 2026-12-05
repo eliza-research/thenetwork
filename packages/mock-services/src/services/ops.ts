@@ -1,10 +1,10 @@
 import { createWavFixture } from "../../../../tools/vibestack/vibestack/emulate/fixtures.ts";
-import { jsonResponse, md5Hex, numField, sha256Hex, strField, type ServiceContext, type ServiceResult } from "../http-helpers.ts";
+import { jsonResponse, md5Hex, numField, parseJsonBody, sha256Hex, strField, type ServiceContext, type ServiceResult } from "../http-helpers.ts";
 import { getLayer2State } from "../seeds/index.ts";
-import type { RentAHumanBountyRecord } from "../state.ts";
-import { handleCfAccessRequest } from "./cf-access.ts";
+import type { MockSessionState, RentAHumanBountyRecord } from "../state.ts";
 import { dispatchRentAHumanWebhook, syncRentAHumanBountyState } from "./rentahuman.ts";
 import { handleEventsRequest } from "./events.ts";
+import { getWebhooksSinkTwinState } from "./webhooks-sink.ts";
 
 /** Minimal valid ISO-BMFF (MP4) ftyp+moov stub bytes written to S3 so generated video asset URLs return HTTP 200. */
 const STUB_MP4_BYTES = new Uint8Array([
@@ -37,6 +37,435 @@ function storeStubMediaMp4(ctx: ServiceContext, key: string): string {
     lastModifiedIso: ctx.registry.clock.iso(),
   });
   return `${ctx.baseUrl}/s3/sim-media/${key}`;
+}
+
+interface CfRsaKeyEntry {
+  kid: string;
+  privateKey: CryptoKey;
+  publicJwk: JsonWebKey & { kid: string; alg: "RS256"; use: "sig" };
+  certPem: string;
+}
+
+interface CfAccessKeyring {
+  domain: string;
+  issuer: string;
+  aud: string;
+  keySeq: number;
+  keys: Map<string, CfRsaKeyEntry>;
+  currentKey: CfRsaKeyEntry;
+  rogueKey: CfRsaKeyEntry;
+}
+
+export interface MockCfAccessMintOptions {
+  email: string;
+  aud?: string | string[];
+  team?: string;
+  iss?: string;
+  expSec?: number;
+  iatSec?: number;
+  nbfSec?: number;
+  amr?: string[];
+  kid?: string;
+  forge?: boolean;
+  tamperSignature?: boolean;
+}
+
+const cfAccessKeyrings = new WeakMap<MockSessionState, CfAccessKeyring>();
+
+const b64urlEncode = (input: Uint8Array | string): string =>
+  Buffer.from(typeof input === "string" ? Buffer.from(input, "utf8") : input)
+    .toString("base64")
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
+    .replace(/=+$/g, "");
+
+function derLength(len: number): Uint8Array {
+  if (len < 0x80) return Uint8Array.from([len]);
+  const bytes: number[] = [];
+  let rem = len;
+  while (rem > 0) {
+    bytes.unshift(rem & 0xff);
+    rem >>= 8;
+  }
+  return Uint8Array.from([0x80 | bytes.length, ...bytes]);
+}
+
+function derTag(tag: number, content: Uint8Array): Uint8Array {
+  const len = derLength(content.byteLength);
+  const out = new Uint8Array(1 + len.byteLength + content.byteLength);
+  out[0] = tag;
+  out.set(len, 1);
+  out.set(content, 1 + len.byteLength);
+  return out;
+}
+
+function derConcat(...parts: Uint8Array[]): Uint8Array {
+  const total = parts.reduce((sum, p) => sum + p.byteLength, 0);
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const p of parts) {
+    out.set(p, offset);
+    offset += p.byteLength;
+  }
+  return out;
+}
+
+function derSequence(...items: Uint8Array[]): Uint8Array {
+  return derTag(0x30, derConcat(...items));
+}
+
+function derInteger(bytes: Uint8Array): Uint8Array {
+  const needsPad = bytes.byteLength === 0 || (bytes[0]! & 0x80) !== 0;
+  const content = needsPad ? derConcat(Uint8Array.from([0x00]), bytes) : bytes;
+  return derTag(0x02, content);
+}
+
+function derBitString(bytes: Uint8Array): Uint8Array {
+  return derTag(0x03, derConcat(Uint8Array.from([0x00]), bytes));
+}
+
+function derUtcTime(date: Date): Uint8Array {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const s =
+    `${String(date.getUTCFullYear()).slice(-2)}${pad(date.getUTCMonth() + 1)}${pad(date.getUTCDate())}` +
+    `${pad(date.getUTCHours())}${pad(date.getUTCMinutes())}${pad(date.getUTCSeconds())}Z`;
+  return derTag(0x17, new TextEncoder().encode(s));
+}
+
+function derCommonName(cn: string): Uint8Array {
+  const oidCn = derTag(0x06, Uint8Array.from([0x55, 0x04, 0x03]));
+  const value = derTag(0x0c, new TextEncoder().encode(cn));
+  return derSequence(derTag(0x31, derSequence(oidCn, value)));
+}
+
+function derPositiveInt(n: number): Uint8Array {
+  const bytes: number[] = [];
+  let rem = Math.max(1, Math.floor(n));
+  while (rem > 0) {
+    bytes.unshift(rem & 0xff);
+    rem = Math.floor(rem / 256);
+  }
+  return derInteger(Uint8Array.from(bytes));
+}
+
+async function buildSelfSignedCertPem(
+  pair: CryptoKeyPair,
+  cn: string,
+  serialNum: number,
+  nowMs: number,
+): Promise<string> {
+  const spkiDer = new Uint8Array(await crypto.subtle.exportKey("spki", pair.publicKey));
+  const sha256WithRsaAlg = derSequence(
+    derTag(0x06, Uint8Array.from([0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x0b])),
+    derTag(0x05, new Uint8Array(0)),
+  );
+  const version = derTag(0xa0, derInteger(Uint8Array.from([0x02])));
+  const serial = derPositiveInt(serialNum);
+  const name = derCommonName(cn);
+  const validity = derSequence(
+    derUtcTime(new Date(nowMs - 86_400_000)),
+    derUtcTime(new Date(nowMs + 365 * 86_400_000)),
+  );
+  const tbs = derSequence(version, serial, sha256WithRsaAlg, name, validity, name, spkiDer);
+  const sig = new Uint8Array(await crypto.subtle.sign("RSASSA-PKCS1-v1_5", pair.privateKey, new Uint8Array(tbs)));
+  const certDer = derSequence(tbs, sha256WithRsaAlg, derBitString(sig));
+  const b64 = Buffer.from(certDer).toString("base64");
+  const lines = b64.match(/.{1,64}/g) ?? [];
+  return `-----BEGIN CERTIFICATE-----\n${lines.join("\n")}\n-----END CERTIFICATE-----\n`;
+}
+
+async function generateCfRsaKeyEntry(
+  kid: string,
+  domain: string,
+  serialNum: number,
+  nowMs: number,
+): Promise<CfRsaKeyEntry> {
+  const pair = await crypto.subtle.generateKey(
+    {
+      name: "RSASSA-PKCS1-v1_5",
+      modulusLength: 2048,
+      publicExponent: new Uint8Array([1, 0, 1]),
+      hash: "SHA-256",
+    },
+    true,
+    ["sign", "verify"],
+  );
+  const jwk = await crypto.subtle.exportKey("jwk", pair.publicKey);
+  const certPem = await buildSelfSignedCertPem(pair, domain, serialNum, nowMs);
+  return {
+    kid,
+    privateKey: pair.privateKey,
+    publicJwk: {
+      kty: jwk.kty,
+      n: jwk.n,
+      e: jwk.e,
+      kid,
+      alg: "RS256",
+      use: "sig",
+    },
+    certPem,
+  };
+}
+
+async function signCfRs256Jwt(
+  privateKey: CryptoKey,
+  kid: string,
+  claims: Record<string, unknown>,
+  tamperSignature = false,
+): Promise<string> {
+  const headerPart = b64urlEncode(JSON.stringify({ alg: "RS256", typ: "JWT", kid }));
+  const payloadPart = b64urlEncode(JSON.stringify(claims));
+  const signingInput = `${headerPart}.${payloadPart}`;
+  const sigBuf = new Uint8Array(
+    await crypto.subtle.sign("RSASSA-PKCS1-v1_5", privateKey, new TextEncoder().encode(signingInput)),
+  );
+  if (tamperSignature && sigBuf.byteLength > 0) {
+    sigBuf[0] = (sigBuf[0]! ^ 0xff) & 0xff;
+  }
+  return `${signingInput}.${b64urlEncode(sigBuf)}`;
+}
+
+function normalizeCfDomain(team?: string): string {
+  const raw = (team ?? "twin-team").trim().replace(/^https?:\/\//, "").replace(/\/.*$/, "").toLowerCase();
+  if (!raw) return "twin-team.cloudflareaccess.com";
+  return raw.includes(".") ? raw : `${raw}.cloudflareaccess.com`;
+}
+
+async function ensureCfAccessKeyring(
+  state: MockSessionState,
+  nowMs: number,
+  team?: string,
+  aud?: string,
+): Promise<CfAccessKeyring> {
+  let ring = cfAccessKeyrings.get(state);
+  if (!ring) {
+    const domain = normalizeCfDomain(team);
+    const currentKey = await generateCfRsaKeyEntry("twin-cf-access-kid-1", domain, 1, nowMs);
+    const rogueKey = await generateCfRsaKeyEntry("twin-cf-access-rogue", domain, 9999, nowMs);
+    const keys = new Map<string, CfRsaKeyEntry>([[currentKey.kid, currentKey]]);
+    ring = {
+      domain,
+      issuer: `https://${domain}`,
+      aud: aud?.trim() || "twin-observatory-aud-tag",
+      keySeq: 2,
+      keys,
+      currentKey,
+      rogueKey,
+    };
+    cfAccessKeyrings.set(state, ring);
+  }
+  return ring;
+}
+
+export async function getCfAccessJwks(
+  state: MockSessionState,
+  nowMs: number,
+): Promise<{
+  keys: Array<JsonWebKey & { kid: string; alg: "RS256"; use: "sig" }>;
+  public_cert: { kid: string; cert: string };
+  public_certs: Array<{ kid: string; cert: string }>;
+}> {
+  const ring = await ensureCfAccessKeyring(state, nowMs);
+  const entries = [...ring.keys.values()];
+  return {
+    keys: entries.map((k) => k.publicJwk),
+    public_cert: { kid: ring.currentKey.kid, cert: ring.currentKey.certPem },
+    public_certs: entries.map((k) => ({ kid: k.kid, cert: k.certPem })),
+  };
+}
+
+export async function mintCfAccessJwt(
+  state: MockSessionState,
+  nowMs: number,
+  opts: MockCfAccessMintOptions,
+): Promise<{ token: string; kid: string; issuer: string; aud: string | string[]; email: string }> {
+  const ring = await ensureCfAccessKeyring(state, nowMs, opts.team, typeof opts.aud === "string" ? opts.aud : undefined);
+  const issuer = opts.iss ?? (opts.team ? `https://${normalizeCfDomain(opts.team)}` : ring.issuer);
+  const aud = opts.aud ?? [ring.aud];
+  const nowSec = Math.floor(nowMs / 1000);
+  const claims: Record<string, unknown> = {
+    aud,
+    email: opts.email,
+    iss: issuer,
+    iat: opts.iatSec ?? nowSec,
+    exp: opts.expSec ?? nowSec + 3600,
+    ...(opts.nbfSec !== undefined ? { nbf: opts.nbfSec } : {}),
+    amr: opts.amr ?? ["mfa", "pwd"],
+    type: "app",
+  };
+  const entry = opts.kid ? ring.keys.get(opts.kid) : ring.currentKey;
+  if (!entry && !opts.forge) {
+    throw new Error(`Unknown CF Access kid: ${opts.kid}`);
+  }
+  const targetKid = opts.kid ?? ring.currentKey.kid;
+  const signingKey = opts.forge ? ring.rogueKey.privateKey : entry!.privateKey;
+  const token = await signCfRs256Jwt(signingKey, targetKid, claims, Boolean(opts.tamperSignature));
+  return { token, kid: targetKid, issuer, aud, email: opts.email };
+}
+
+export async function rotateCfAccessKey(
+  state: MockSessionState,
+  nowMs: number,
+  opts: { keepPrevious?: boolean; team?: string } = {},
+): Promise<{ kid: string; kids: string[]; keyCount: number }> {
+  const ring = await ensureCfAccessKeyring(state, nowMs, opts.team);
+  const domain = opts.team ? normalizeCfDomain(opts.team) : ring.domain;
+  const nextKid = `twin-cf-access-kid-${ring.keySeq++}`;
+  const next = await generateCfRsaKeyEntry(nextKid, domain, ring.keySeq, nowMs);
+  if (opts.keepPrevious === false) ring.keys.clear();
+  ring.keys.set(next.kid, next);
+  ring.currentKey = next;
+  return { kid: next.kid, kids: [...ring.keys.keys()], keyCount: ring.keys.size };
+}
+
+export async function handleCfAccessControlRequest(
+  ctx: ServiceContext,
+  req: Request,
+  url: URL,
+): Promise<Response | null> {
+  const path = url.pathname.replace(/\/+$/, "") || "/";
+  const nowMs = ctx.registry.clock.now();
+  if (path === "/_mock/cf-access/mint" && req.method === "POST") {
+    const body = await parseJsonBody(req);
+    const email = strField(body, "email").trim();
+    if (!email || !email.includes("@")) {
+      return jsonResponse({ ok: false, error: "valid email is required" }, 400);
+    }
+    const aud = Array.isArray(body.aud)
+      ? body.aud.map(String)
+      : typeof body.aud === "string" && body.aud.trim()
+        ? body.aud.trim()
+        : undefined;
+    const amr = Array.isArray(body.amr) ? body.amr.map(String) : undefined;
+    try {
+      const minted = await mintCfAccessJwt(ctx.state, nowMs, {
+        email,
+        aud,
+        team: strField(body, "team") || undefined,
+        iss: strField(body, "iss") || undefined,
+        expSec: typeof body.expSec === "number" ? body.expSec : undefined,
+        iatSec: typeof body.iatSec === "number" ? body.iatSec : undefined,
+        nbfSec: typeof body.nbfSec === "number" ? body.nbfSec : undefined,
+        amr,
+        kid: strField(body, "kid") || undefined,
+        forge: body.forge === true,
+        tamperSignature: body.tamperSignature === true,
+      });
+      return jsonResponse({ ok: true, ...minted }, 200);
+    } catch (err) {
+      return jsonResponse({ ok: false, error: err instanceof Error ? err.message : String(err) }, 400);
+    }
+  }
+  if (path === "/_mock/cf-access/rotate" && req.method === "POST") {
+    const body = await parseJsonBody(req);
+    const rotated = await rotateCfAccessKey(ctx.state, nowMs, {
+      keepPrevious: body.keepPrevious !== false,
+      team: strField(body, "team") || undefined,
+    });
+    return jsonResponse({ ok: true, ...rotated }, 200);
+  }
+  return null;
+}
+
+export async function handleWebhooksSinkRequest(
+  ctx: ServiceContext,
+  req: Request,
+  url: URL,
+): Promise<ServiceResult | null> {
+  const path = url.pathname.replace(/\/+$/, "") || "/";
+  if (!path.startsWith("/webhooks-sink/")) return null;
+  const nowMs = ctx.registry.clock.now();
+
+  if (req.method === "POST" && (path === "/webhooks-sink/ops/alert" || path === "/webhooks-sink/alerts")) {
+    const raw = await req.text();
+    let parsed: Record<string, unknown>;
+    try {
+      const val: unknown = JSON.parse(raw);
+      if (!val || typeof val !== "object" || Array.isArray(val)) {
+        return { service: "webhooks_sink", response: jsonResponse({ ok: false, error: "invalid_json" }, 400) };
+      }
+      parsed = val as Record<string, unknown>;
+    } catch {
+      return { service: "webhooks_sink", response: jsonResponse({ ok: false, error: "invalid_json" }, 400) };
+    }
+    const keys = Object.keys(parsed);
+    const format = keys.length === 1 && keys[0] === "text" ? "slack" : "json";
+    ctx.state.webhooksSink.alerts.push({ receivedAtMs: nowMs, format, body: parsed });
+    getWebhooksSinkTwinState(ctx.state).events.push({
+      kind: "alert",
+      method: req.method,
+      path,
+      receivedAtMs: nowMs,
+      bodyText: raw,
+      bodyJson: parsed,
+    });
+    return { service: "webhooks_sink", response: jsonResponse({ ok: true }, 200), responseSummary: { format } };
+  }
+
+  if ((req.method === "GET" || req.method === "POST") && path === "/webhooks-sink/ops/heartbeat") {
+    ctx.state.webhooksSink.opsHeartbeats.push({
+      receivedAtMs: nowMs,
+      method: req.method,
+      path,
+      query: url.search,
+    });
+    getWebhooksSinkTwinState(ctx.state).events.push({
+      kind: "ops_heartbeat",
+      method: req.method,
+      path,
+      receivedAtMs: nowMs,
+      bodyText: url.search,
+      bodyJson: { query: url.search },
+    });
+    return { service: "webhooks_sink", response: new Response(null, { status: 204 }) };
+  }
+
+  if ((req.method === "GET" || req.method === "POST") && path === "/webhooks-sink/backup/heartbeat") {
+    ctx.state.webhooksSink.backupHeartbeats.push({
+      receivedAtMs: nowMs,
+      method: req.method,
+      path,
+      query: url.search,
+    });
+    getWebhooksSinkTwinState(ctx.state).events.push({
+      kind: "backup_heartbeat",
+      method: req.method,
+      path,
+      receivedAtMs: nowMs,
+      bodyText: url.search,
+      bodyJson: { query: url.search },
+    });
+    return { service: "webhooks_sink", response: new Response(null, { status: 204 }) };
+  }
+
+  if (req.method === "POST" && path === "/webhooks-sink/marketing/attribution") {
+    const raw = await req.text();
+    let parsed: Record<string, unknown>;
+    try {
+      const val: unknown = JSON.parse(raw);
+      if (!val || typeof val !== "object" || Array.isArray(val)) {
+        return { service: "webhooks_sink", response: jsonResponse({ ok: false, error: "invalid_json" }, 400) };
+      }
+      parsed = val as Record<string, unknown>;
+    } catch {
+      return { service: "webhooks_sink", response: jsonResponse({ ok: false, error: "invalid_json" }, 400) };
+    }
+    ctx.state.webhooksSink.attributions.push({ receivedAtMs: nowMs, body: parsed });
+    getWebhooksSinkTwinState(ctx.state).events.push({
+      kind: "marketing_attribution",
+      method: req.method,
+      path,
+      receivedAtMs: nowMs,
+      bodyText: raw,
+      bodyJson: parsed,
+    });
+    return { service: "webhooks_sink", response: jsonResponse({ ok: true }, 200) };
+  }
+
+  return {
+    service: "webhooks_sink",
+    response: jsonResponse({ ok: false, error: `Unknown sink path: ${req.method} ${path}` }, 404),
+  };
 }
 
 function parseBodyText(rawText: string, contentType: string): Record<string, unknown> {
@@ -84,8 +513,13 @@ export async function handleOpsRequest(
   const path = url.pathname.replace(/\/+$/, "") || "/";
   const nowMs = ctx.registry.clock.now();
 
-  if (path === "/cf-access/cdn-cgi/access/certs" || path === "/cdn-cgi/access/certs") {
-    return handleCfAccessRequest(ctx, req, url);
+  if ((path === "/cf-access/cdn-cgi/access/certs" || path === "/cdn-cgi/access/certs") && req.method === "GET") {
+    const jwks = await getCfAccessJwks(ctx.state, nowMs);
+    return {
+      service: "cf_access",
+      response: jsonResponse(jwks),
+      responseSummary: { keyCount: jwks.keys.length },
+    };
   }
 
   if (path === "/turnstile/v0/api.js" && req.method === "GET") {
@@ -162,7 +596,6 @@ export async function handleOpsRequest(
       ctx.state.turnstileUsedTokens.add(replayKey);
     }
 
-    // Real Turnstile returns the site's configured hostname and never echoes untrusted client-supplied hostname.
     const hostname = configuredSite?.hostname ?? "ntwrk.party";
     const body = {
       success: true,
@@ -180,7 +613,6 @@ export async function handleOpsRequest(
 
   if (!path.startsWith("/ops/")) return null;
 
-  // Delegate Luma v1 calendar/events endpoints to handleEventsRequest while preserving /ops/luma/public/v1/event/*
   if (path.startsWith("/ops/luma/v1/")) {
     const delegatedUrl = new URL(url.toString());
     delegatedUrl.pathname = `/events/luma${path.slice("/ops/luma".length)}`;

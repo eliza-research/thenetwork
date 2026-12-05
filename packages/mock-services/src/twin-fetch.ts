@@ -382,7 +382,7 @@ export const BUILTIN_TWIN_REWRITE_RULES: readonly TwinFetchRewriteRule[] = [
   {
     id: "luma_web",
     match: (u) => u.hostname.toLowerCase() === "lu.ma",
-    rewrite: (u, base) => `${base}/discovery/luma${suffix(u)}`,
+    rewrite: (u, base) => `${base}/web/luma${suffix(u)}`,
   },
   {
     id: "eventbrite_api",
@@ -391,8 +391,8 @@ export const BUILTIN_TWIN_REWRITE_RULES: readonly TwinFetchRewriteRule[] = [
   },
   {
     id: "eventbrite_web",
-    match: (u) => u.hostname.toLowerCase() === "www.eventbrite.com" || u.hostname.toLowerCase() === "eventbrite.com",
-    rewrite: (u, base) => `${base}/discovery/eventbrite${suffix(u)}`,
+    match: (u) => /^(?:www\.)?eventbrite\.[a-z.]+$/i.test(u.hostname),
+    rewrite: (u, base) => `${base}/web/eventbrite${suffix(u)}`,
   },
   {
     id: "partiful_web",
@@ -666,29 +666,31 @@ export function createTwinFetch(opts: CreateTwinFetchOptions = {}): typeof fetch
   }) as typeof fetch;
 }
 
+export type InstalledTwinFetch = (() => void) & {
+  fetch: typeof fetch;
+  restore: () => void;
+};
+
 /**
  * Install `createTwinFetch` on `globalThis.fetch` (defaulting to `strict: true`)
  * so ANY unrewritten external HTTP call throws `TwinExternalLeakError` immediately.
- * Returns a disposer that restores the original `globalThis.fetch`.
+ * Returns a callable disposer function that also exposes `.restore()` and `.fetch`.
  */
-export function installTwinFetch(opts: CreateTwinFetchOptions = {}): {
-  fetch: typeof fetch;
-  restore: () => void;
-} {
-  const original = globalThis.fetch;
+export function installTwinFetch(opts: CreateTwinFetchOptions = {}): InstalledTwinFetch {
+  const previousFetch = globalThis.fetch;
   const wrapped = createTwinFetch({
     strict: true,
     ...opts,
-    baseFetch: opts.baseFetch ?? original,
+    baseFetch: opts.baseFetch ?? previousFetch,
   });
   globalThis.fetch = wrapped;
   let restored = false;
-  return {
-    fetch: wrapped,
-    restore: () => {
-      if (restored) return;
-      restored = true;
-      globalThis.fetch = original;
-    },
+  const restore = (): void => {
+    if (restored) return;
+    restored = true;
+    if (globalThis.fetch === wrapped) {
+      globalThis.fetch = previousFetch;
+    }
   };
+  return Object.assign(restore, { fetch: wrapped, restore });
 }
