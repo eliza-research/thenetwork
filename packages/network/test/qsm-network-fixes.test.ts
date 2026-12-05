@@ -232,7 +232,7 @@ describe("QSM ported network & core fixes", () => {
 
     await w.say("b", "1");
     expect(w.meetings.filter(m => m.proposalId === "second-opp")).toHaveLength(0);
-    expect(w.logs.some(l => l.kind === "send_refused" && l.detail.reason === "booked_elsewhere")).toBe(true);
+    expect(w.net.opps.get("second-opp")).toMatchObject({ stage: "closed", closedReason: "no common time" });
   });
 
   test("SD-048: replaceOrClose clears awaiting slot on replaced-out member", async () => {

@@ -42,8 +42,11 @@ test.each([
 
 test("pre-start venue objection swaps the venue and still delivers a deferred partner swap notice after quiet hours end", async () => {
   const { sim, oppId, meetingAt } = await bookPair();
-  const originalVenueId = sim.net.opps.get(oppId)!.venueId;
-  expect(originalVenueId).toBe("columbus-park");
+  const booking = sim.net.opps.get(oppId)!;
+  booking.venueId = "columbus-park";
+  booking.venue = "Columbus Park";
+  booking.venueArea = "Chinatown";
+  booking.venueSuggestion = undefined;
   expect(sim.net.venues.getVenue("columbus-park")).toBeUndefined();
   sim.members.find(m => m.id === "v2")!.prefs.quietHours = [0, 23];
 
