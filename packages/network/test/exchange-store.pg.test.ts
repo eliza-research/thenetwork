@@ -14,7 +14,7 @@ import {
   writeExchangeStaffAudit,
   type ExchangeStaffDeps,
 } from "../service/exchange-store.ts";
-import type { ParsedExchangeDraft } from "../src/exchange.ts";
+import { parseExchangeCommand, type ParsedExchangeDraft } from "../src/exchange.ts";
 
 const NOW = Date.UTC(2026, 10, 15, 16, 0, 0);
 
@@ -312,6 +312,77 @@ describe.skipIf(!pgAvailable)("exchange-store Postgres hardening", () => {
       await sql`insert into platform.person_minor_signals (person_id, at) values (${bannedPersonId}::uuid, now()) on conflict do nothing`;
       const safetyBlocked = await sql.begin(tx => exchangeMemberSafetyProblem(tx as unknown as SQL, bannedPersonId));
       expect(safetyBlocked).toBe("quarantined");
+    } finally {
+      await sql.close();
+      await dropDb(url);
+    }
+  });
+
+  test("polite exchange lifecycle commands manage real listings and reject questions", async () => {
+    const url = await migratedDb("exchange_store_courtesy");
+    const sql = new SQL({ url, max: 4 });
+    const ctx = { age: 29, source: "thread", defaultCity: "nyc" } as const;
+    try {
+      await sql`insert into network.members (app_id, id, name, home_city, age) values ('ntwrk', 'mem_ex_polite', 'Mina', 'nyc', 29)`;
+      const created = await sql.begin(tx =>
+        createExchangeItem(tx as unknown as SQL, {
+          memberId: "mem_ex_polite",
+          memberAge: 29,
+          qualityBand: "Q2Standard",
+          draft: BASE_DRAFT,
+          now: NOW,
+        }),
+      );
+      if (!created.ok) throw new Error("expected polite exchange item");
+      const ref = created.item.ref;
+
+      const listPolite = ["my listings please", "show my listings, thanks", "list my listings please", "please show my listings?"];
+      for (const text of listPolite) {
+        expect(parseExchangeCommand(text, ctx), text).toEqual({ kind: "command", command: { kind: "list_mine" } });
+      }
+
+      const pauseRef = parseExchangeCommand(`please pause ${ref}`, ctx);
+      expect(pauseRef).toEqual({ kind: "command", command: { kind: "pause", ref } });
+      const paused = await sql.begin(tx => updateExchangeItemStatus(tx as unknown as SQL, ref, "mem_ex_polite", "paused", NOW + 1000, "Q2Standard"));
+      expect(paused.ok && paused.item.status).toBe("paused");
+
+      const resumeRef = parseExchangeCommand(`resume ${ref}, thank you`, ctx);
+      expect(resumeRef).toEqual({ kind: "command", command: { kind: "resume", ref } });
+      const resumed = await sql.begin(tx => updateExchangeItemStatus(tx as unknown as SQL, ref, "mem_ex_polite", "active", NOW + 2000, "Q2Standard"));
+      expect(resumed.ok && resumed.item.status).toBe("active");
+
+      const keepRef = parseExchangeCommand(`keep ${ref} please`, ctx);
+      expect(keepRef).toEqual({ kind: "command", command: { kind: "keep", ref } });
+      const renewed = await sql.begin(tx => renewExchangeItem(tx as unknown as SQL, ref, "mem_ex_polite", NOW + 3000, "Q2Standard"));
+      expect(renewed.ok).toBe(true);
+
+      const closeRef = parseExchangeCommand(`close ${ref}, thanks`, ctx);
+      expect(closeRef).toEqual({ kind: "command", command: { kind: "close", ref } });
+      const closed = await sql.begin(tx => updateExchangeItemStatus(tx as unknown as SQL, ref, "mem_ex_polite", "closed", NOW + 4000, "Q2Standard"));
+      expect(closed.ok && closed.item.status).toBe("closed");
+
+      expect(parseExchangeCommand("pause 1 please", ctx)).toEqual({ kind: "command", command: { kind: "pause", index: 1 } });
+      expect(parseExchangeCommand("keep my bike listing please", ctx)).toEqual({ kind: "command", command: { kind: "keep", query: "bike" } });
+      expect(parseExchangeCommand("pause 1 thanks so much", ctx)).toEqual({ kind: "command", command: { kind: "pause", index: 1 } });
+      expect(parseExchangeCommand("thanks, pause 1", ctx)).toEqual({ kind: "command", command: { kind: "pause", index: 1 } });
+      expect(parseExchangeCommand("thank you, close 1", ctx)).toEqual({ kind: "command", command: { kind: "close", index: 1 } });
+      expect(parseExchangeCommand("thanks so much, resume 2", ctx)).toEqual({ kind: "command", command: { kind: "resume", index: 2 } });
+
+      for (const text of [
+        "thanks",
+        "please",
+        "thank you",
+        "she said pause 1 please",
+        "pause please",
+        "don't pause 1 please",
+        "pause 1 please?",
+        "please pause 1?",
+        "thanks, close 1?",
+        `please close ${ref}?`,
+        "pause my bike listing please?",
+      ]) {
+        expect(parseExchangeCommand(text, ctx), text).toEqual({ kind: "none" });
+      }
     } finally {
       await sql.close();
       await dropDb(url);

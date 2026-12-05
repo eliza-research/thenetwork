@@ -313,7 +313,11 @@ export function parseExchangeCommand(text: string, ctx: ExchangeParseContext): E
   const raw = text.normalize("NFKC").trim().replace(/\s+/g, " ");
   if (!raw) return { kind: "none" };
 
-  if (/^(?:my|list|show)\s+(?:local\s+)?(?:exchange\s+)?listings[.!?]?$/i.test(raw)) {
+  const command = raw
+    .replace(/^(?:please|(?:thanks|thank you)(?: (?:so much|very much|a lot))?)[, ]+/i, "")
+    .replace(/[, ]+(?:please|(?:thanks|thank you)(?: (?:so much|very much|a lot))?)([.!?]?)$/i, "$1");
+
+  if (/^(?:my|(?:list|show)(?:\s+my)?)\s+(?:local\s+)?(?:exchange\s+)?listings[.!?]?$/i.test(command)) {
     if (!exchangeCommandAllowed(ctx.source)) {
       return {
         kind: "refused",
@@ -331,7 +335,7 @@ export function parseExchangeCommand(text: string, ctx: ExchangeParseContext): E
     return { kind: "command", command: { kind: "list_mine" } };
   }
 
-  const lifecycle = /^(pause|resume|unpause|close|take\s+down|remove|keep|renew)\s+(?:(?:my|the)\s+)?(?:listing\s+)?(EX-[A-Pa-p]{12})[.!?]?$/i.exec(raw);
+  const lifecycle = /^(pause|resume|unpause|close|take\s+down|remove|keep|renew)\s+(?:(?:my|the)\s+)?(?:listing\s+)?(EX-[A-Pa-p]{12})[.!]?$/i.exec(command);
   const normalizeAction = (verb: string): ExchangeLifecycleAction => {
     const v = verb.toLowerCase().replace(/\s+/g, " ");
     if (v === "unpause") return "resume";
@@ -365,7 +369,7 @@ export function parseExchangeCommand(text: string, ctx: ExchangeParseContext): E
     return { kind: "command", command: { kind: action, ref } };
   }
 
-  const indexLifecycle = /^(pause|resume|unpause|close|take\s+down|remove|keep|renew)\s+(?:(?:my|the)\s+)?(?:listing\s+)?#?(\d{1,2})[.!?]?$/i.exec(raw);
+  const indexLifecycle = /^(pause|resume|unpause|close|take\s+down|remove|keep|renew)\s+(?:(?:my|the)\s+)?(?:listing\s+)?#?(\d{1,2})[.!]?$/i.exec(command);
   if (indexLifecycle) {
     const idx = Number(indexLifecycle[2]);
     if (Number.isInteger(idx) && idx >= 1 && idx <= 20) {
@@ -375,7 +379,7 @@ export function parseExchangeCommand(text: string, ctx: ExchangeParseContext): E
     }
   }
 
-  const naturalLifecycle = /^(pause|resume|unpause|close|take\s+down|remove|keep|renew)\s+(?:(?:my|the)\s+)?([a-z0-9][a-z0-9 '&/-]{1,40}?)\s+(?:listing|post)[.!?]?$/i.exec(raw);
+  const naturalLifecycle = /^(pause|resume|unpause|close|take\s+down|remove|keep|renew)\s+(?:(?:my|the)\s+)?([a-z0-9][a-z0-9 '&/-]{1,40}?)\s+(?:listing|post)[.!]?$/i.exec(command);
   if (naturalLifecycle) {
     const query = naturalLifecycle[2]!.trim();
     if (query.length >= 2) {
