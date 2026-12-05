@@ -108,31 +108,31 @@ jobs:
           HIT_opportunity: ${{ steps.probe-opportunity.outputs.cache-hit }}
           HIT_other: ${{ steps.probe-other.outputs.cache-hit }}
         run: |
-          node -e '
-            const fs = require("node:fs");
-            const raw = process.env.RAW_SHARDS || "[]";
-            const shards = JSON.parse(raw);
-            const hits = {
-              candidate_pool: process.env.HIT_candidate_pool === "true",
-              oauth_mcp: process.env.HIT_oauth_mcp === "true",
-              opportunity: process.env.HIT_opportunity === "true",
-              other: process.env.HIT_other === "true",
-            };
-            let out = shards.map((s) => ({ ...s, restoreAll: false }));
-            if (shards.length > 1) {
-              const cached = shards.filter((s) => hits[s.name]);
-              const cold = shards.filter((s) => !hits[s.name]);
-              if (cached.length > 1) {
-                const combined = {
-                  name: cold.length === 0 ? "cached" : "cached-shards",
-                  models: cached.map((s) => s.models).join(" "),
-                  restoreAll: true,
-                };
-                out = [combined, ...cold.map((s) => ({ ...s, restoreAll: false }))];
-              }
+          node <<'NODE'
+          const fs = require("node:fs");
+          const raw = process.env.RAW_SHARDS || "[]";
+          const shards = JSON.parse(raw);
+          const hits = {
+            candidate_pool: process.env.HIT_candidate_pool === "true",
+            oauth_mcp: process.env.HIT_oauth_mcp === "true",
+            opportunity: process.env.HIT_opportunity === "true",
+            other: process.env.HIT_other === "true",
+          };
+          let out = shards.map((s) => ({ ...s, restoreAll: false }));
+          if (shards.length > 1) {
+            const cached = shards.filter((s) => hits[s.name]);
+            const cold = shards.filter((s) => !hits[s.name]);
+            if (cached.length > 1) {
+              const combined = {
+                name: cold.length === 0 ? "cached" : "cached-shards",
+                models: cached.map((s) => s.models).join(" "),
+                restoreAll: true,
+              };
+              out = [combined, ...cold.map((s) => ({ ...s, restoreAll: false }))];
             }
-            fs.appendFileSync(process.env.GITHUB_OUTPUT, `shards=${JSON.stringify(out)}\n`);
-          '
+          }
+          fs.appendFileSync(process.env.GITHUB_OUTPUT, `shards=${JSON.stringify(out)}\n`);
+          NODE
 
   model-check:
     name: whole-flow (${{ matrix.name }})

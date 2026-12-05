@@ -333,14 +333,18 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
+      - name: Identify simulation inputs
+        id: sim-inputs
+        if: github.event_name != 'schedule' && github.event_name != 'workflow_dispatch'
+        run: printf 'tree=%s\n' "$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"
       - name: Restore content-addressed network sim receipt
         id: sim-cache
-        if: github.event_name != 'schedule' && github.event_name != 'workflow_dispatch'
+        if: steps.sim-inputs.outputs.tree != ''
         continue-on-error: true
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: .cache/sim-pass/network.json
-          key: sim-network-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.nvmrc', 'pnpm-lock.yaml', 'package.json', 'eliza.lock.json', 'packages/core/src/**', 'packages/engine/src/**', 'packages/network/src/**', 'packages/network/service/**', 'packages/sim/src/**', 'evals/**', 'scripts/sim.ts', 'scripts/sim/network.ts', 'scripts/sim/gate.ts') }}
+          key: sim-network-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.sim-inputs.outputs.tree }}
       - name: Report cached network sim pass
         if: steps.sim-cache.outputs.cache-hit == 'true'
         run: cat .cache/sim-pass/network.json
@@ -367,20 +371,19 @@ jobs:
           printf '{"block":"network","sha":"%s","passedAt":"%s"}\n' "${GITHUB_SHA}" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > .cache/sim-pass/network.json
         timeout-minutes: 20
       - name: Save content-addressed network sim receipt
-        if: steps.sim-cache.outputs.cache-hit != 'true'
+        if: steps.sim-inputs.outputs.tree != '' && steps.sim-cache.outputs.cache-hit != 'true'
         continue-on-error: true
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: .cache/sim-pass/network.json
-          key: sim-network-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.nvmrc', 'pnpm-lock.yaml', 'package.json', 'eliza.lock.json', 'packages/core/src/**', 'packages/engine/src/**', 'packages/network/src/**', 'packages/network/service/**', 'packages/sim/src/**', 'evals/**', 'scripts/sim.ts', 'scripts/sim/network.ts', 'scripts/sim/gate.ts') }}
+          key: sim-network-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.sim-inputs.outputs.tree }}
 
   matching:
-    # Parallelized matching packs across 4 cores per runner, splitting slop into core-1, core-2, and hard phases, with content-addressed receipt caching.
     name: matching (${{ matrix.label }})
     needs: plan
     if: needs.plan.outputs.matching == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: ${{ matrix.label == 'peon-core' && 90 || 40 }}
     strategy:
       fail-fast: false
       matrix:
@@ -397,9 +400,12 @@ jobs:
           - label: slop-hard
             pack: slop
             phase: hard
-          - label: peon
+          - label: peon-core
             pack: peon
-            phase: ""
+            phase: core
+          - label: peon-hard
+            pack: peon
+            phase: hard
           - label: friends
             pack: friends
             phase: ""
@@ -407,14 +413,18 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
+      - name: Identify simulation inputs
+        id: sim-inputs
+        if: github.event_name != 'schedule' && github.event_name != 'workflow_dispatch'
+        run: printf 'tree=%s\n' "$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"
       - name: Restore content-addressed matching sim receipt
         id: sim-cache
-        if: github.event_name != 'schedule' && github.event_name != 'workflow_dispatch'
+        if: steps.sim-inputs.outputs.tree != ''
         continue-on-error: true
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: .cache/sim-pass/matching-${{ matrix.label }}.json
-          key: sim-matching-v1-${{ runner.os }}-${{ runner.arch }}-${{ matrix.label }}-${{ hashFiles('.nvmrc', 'pnpm-lock.yaml', 'package.json', 'packages/core/src/**', 'packages/engine/src/**', 'packages/network/service/packs.ts', 'packages/sim/src/**', 'scripts/sim.ts', 'scripts/sim/matching.ts', 'scripts/sim/scale.ts', 'scripts/sim/gate.ts') }}
+          key: sim-matching-v2-${{ runner.os }}-${{ runner.arch }}-${{ matrix.label }}-${{ steps.sim-inputs.outputs.tree }}
       - name: Report cached matching sim pass
         if: steps.sim-cache.outputs.cache-hit == 'true'
         run: cat ".cache/sim-pass/matching-${{ matrix.label }}.json"
@@ -444,14 +454,14 @@ jobs:
             pnpm run sim --only matching --matching-pack "$PACK" "${phase_args[@]}"
           mkdir -p .cache/sim-pass
           printf '{"block":"matching","label":"%s","sha":"%s","passedAt":"%s"}\n' "$LABEL" "${GITHUB_SHA}" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > ".cache/sim-pass/matching-${LABEL}.json"
-        timeout-minutes: 25
+        timeout-minutes: ${{ matrix.label == 'peon-core' && 80 || 35 }}
       - name: Save content-addressed matching sim receipt
-        if: steps.sim-cache.outputs.cache-hit != 'true'
+        if: steps.sim-inputs.outputs.tree != '' && steps.sim-cache.outputs.cache-hit != 'true'
         continue-on-error: true
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: .cache/sim-pass/matching-${{ matrix.label }}.json
-          key: sim-matching-v1-${{ runner.os }}-${{ runner.arch }}-${{ matrix.label }}-${{ hashFiles('.nvmrc', 'pnpm-lock.yaml', 'package.json', 'packages/core/src/**', 'packages/engine/src/**', 'packages/network/service/packs.ts', 'packages/sim/src/**', 'scripts/sim.ts', 'scripts/sim/matching.ts', 'scripts/sim/scale.ts', 'scripts/sim/gate.ts') }}
+          key: sim-matching-v2-${{ runner.os }}-${{ runner.arch }}-${{ matrix.label }}-${{ steps.sim-inputs.outputs.tree }}
 
   ci:
     # One check for branch protection: every selected job passed; a job the plan did not select is skipped.
