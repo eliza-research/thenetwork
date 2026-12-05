@@ -114,7 +114,6 @@ export function workEmailTransportFromEnv(
       const payload = {
         from,
         to: [req.candidateEmail, req.managerEmail],
-        cc: [req.managerEmail],
         subject: req.subject,
         text: bodyText,
         opportunityId: req.oppId,
