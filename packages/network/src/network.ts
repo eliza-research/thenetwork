@@ -166,7 +166,7 @@ import { draftUsesMatchingSlot, newMatchCategoryAllowed, newMatchParticipationAl
 import { allDesireById, DESIRES, desireById, INTERESTS, skillFirstPerson, SKILLS, type DesireDef } from "@thenetwork/engine/src/packs/network/vocabulary.ts";
 import { JOB_INTENT } from "@thenetwork/engine/src/packs/peon/schema.ts";
 import { birthdayRecorded, minorNoticeFor, minorScopeNoticeDue, scopeNoticeTurnOpens, soloTeenApp, statedAgeNow, teenBirthDateContradicted, type MinorNotice } from "../../core/src/generated/textEnrollment.ts";
-import { ageAnswer, agesStated, allergyRetracted, availabilityTags, birthDateAnswer, birthDateStated, classify, classifyStructuredTags, counterTimeChoices, explicitlyBusyThisWeek, explicitRepeatRequest, EXACT_COUNTER_DAY, extractCofounderDetails, extractProfile, extractRedLineTags, feedbackOf, isCompleteParticipationRefusal, isNamedProbeTime, isProbeCounterTime, NOBODY_CAME, consentOf, normText, parseProbeReply, planAgainOf, plansPlaceQuestionFor, plansPlaceQuestionForCity, probeCounterTimeDecision, publicPlanLocation, sentencesOf, statedAge, unclearBirthDateAnswer, type Classified, type CofounderDetails, type TimeOption } from "./classify.ts";
+import { ageAnswer, agesStated, allergyRetracted, availabilityTags, birthChoiceAnswer, birthDateAnswer, birthDateStated, classify, classifyStructuredTags, counterTimeChoices, explicitlyBusyThisWeek, explicitRepeatRequest, EXACT_COUNTER_DAY, extractCofounderDetails, extractProfile, extractRedLineTags, feedbackOf, isCompleteParticipationRefusal, isNamedProbeTime, isProbeCounterTime, NOBODY_CAME, consentOf, normText, parseProbeReply, planAgainOf, plansPlaceQuestionFor, plansPlaceQuestionForCity, probeCounterTimeDecision, publicPlanLocation, sentencesOf, statedAge, unclearBirthDateAnswer, type BirthChoice, type Classified, type CofounderDetails, type TimeOption } from "./classify.ts";
 import { mergeConsent, type Understand, type Understood } from "./extract.ts";
 import {
   directInviteVouch, inviteReviewContactToken, inviteReviewReference, inviteVouchEvidence, inviteVouchRisk, isMemberInvitationLink,
@@ -784,6 +784,7 @@ interface MemberState {
     probeReceiptId?: string; probeInboundCount?: number; crewOfferReceiptId?: string; engineQuestionDeliveryId?: string;
     bookedCheckIn?: { meetingAt: number; revision: number };
     counterBody?: string;
+    birthChoice?: BirthChoice;
   };
   endedProbe?: { oppId: string; sentAt: number; endedAt: number; receiptKey: string; receiptId?: string; plan?: boolean; told: boolean; voided?: boolean };
   pendingSafety?: PendingWho | PendingCheckInSafety;
@@ -1239,7 +1240,7 @@ interface SendOpts {
   minorClose?: true;
 }
 type SendHook =
-  | { t: "interview" } | { t: "age" } | { t: "suggested"; venues: string[] } | { t: "retry_found"; oppId: string }
+  | { t: "interview" } | { t: "age"; birthChoice?: BirthChoice } | { t: "suggested"; venues: string[] } | { t: "retry_found"; oppId: string }
   | { t: "none_yet"; requestId: string; growth?: boolean }
   | { t: "probe"; oppId: string; id: MemberId; roster?: number } | { t: "reveal"; oppId: string; id: MemberId } | { t: "times"; oppId: string; id: MemberId }
   | { t: "drop_notice"; oppId: string; meetingAt?: number; keep?: boolean } | { t: "feedback"; oppId: string } | { t: "work_bounce"; oppId: string }
@@ -1856,16 +1857,18 @@ export class ConsentNetwork implements NetworkUnderTest {
     const parsed = classify(body);
     let c = this.withUnderstanding(parsed, this.understood);
     const minDay = earliestDayKeyOf(now), maxDay = latestDayKeyOf(now);
+    let chosenBirth: number | undefined;
     if (m.awaiting?.kind === "age") {
       const a = ageAnswer(body);
       if (a !== undefined) c = { ...c, statedAge: lowestAge(a, c.statedAge) ?? a, explicitAge: a, oldestAge: Math.max(a, c.oldestAge ?? a), minorSignal: c.minorSignal || isMinor(a) };
-      const unclear = a === undefined && !currentDanger ? unclearBirthDateAnswer(body, minDay) : undefined;
+      chosenBirth = a === undefined && !currentDanger && m.awaiting.birthChoice ? birthChoiceAnswer(body, m.awaiting.birthChoice, minDay) : undefined;
+      const unclear = a === undefined && chosenBirth === undefined && !currentDanger ? unclearBirthDateAnswer(body, minDay) : undefined;
       if (unclear) {
-        this.send(m, this.copy.birthdayWhich(unclear.monthFirst, unclear.dayFirst), { type: "onboarding", proactive: false }, "interview", { hook: { t: "age" } });
+        this.send(m, this.copy.birthdayWhich(unclear.monthFirst, unclear.dayFirst), { type: "onboarding", proactive: false }, "interview", { hook: { t: "age", birthChoice: { monthFirstKey: unclear.monthFirstKey, dayFirstKey: unclear.dayFirstKey } } });
         return;
       }
     }
-    const birthDate = (m.awaiting?.kind === "age" ? birthDateAnswer(body, minDay) : undefined) ?? birthDateStated(body, minDay);
+    const birthDate = chosenBirth ?? ((m.awaiting?.kind === "age" ? birthDateAnswer(body, minDay) : undefined) ?? birthDateStated(body, minDay));
     const birthAge = birthDate === undefined ? undefined : ageOnDay(birthDate, minDay);
     if (birthAge !== undefined) {
       c = { ...c, statedAge: lowestAge(birthAge, c.statedAge) ?? birthAge, explicitAge: lowestAge(birthAge, c.explicitAge) ?? birthAge,
@@ -11247,7 +11250,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     const now = () => this.now();
     switch (h.t) {
       case "interview": return { onSent: () => { m.awaiting = { kind: "interview", at: now() }; } };
-      case "age": return { onSent: () => { m.awaiting = { kind: "age", at: now() }; } };
+      case "age": return { onSent: () => { m.awaiting = { kind: "age", at: now(), ...(h.birthChoice ? { birthChoice: h.birthChoice } : {}) }; } };
       case "suggested": return { onSent: () => this.suggested(m, h.venues) };
       case "retry_found": return { valid: () => !!o && OPEN_STAGES.has(o.stage) && o.stage !== "review"
         && this.requests.some(r => r.oppId === o.id && r.memberId === m.id && !r.withdrawn) };

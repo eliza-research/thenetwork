@@ -167,6 +167,38 @@ describe.skipIf(!pgAvailable)("text join by birthday (Postgres)", () => {
     await expectExactBirth(ida, 20091201);
   }, T);
 
+  test("the month as a word alone answers the birthday question and is stored", async () => {
+    const clock = new SimClock(START);
+    const { s, directs } = service(clock);
+    await s.start();
+    const uma = newPhone();
+    const id = await agelessMember(s, clock, "friends", uma, "Uma");
+    await text(s, clock, uma, "hi");
+    await s.runtimeFor("friends")!.deliver();
+    await text(s, clock, uma, "01/12/2009");
+    expect((await outbound(id)).at(-1)).toBe(friendsCopy.birthdayWhich("January 12, 2009", "December 1, 2009"));
+    expect((await birthRowOf(uma)).birth_date).toBeNull();
+    await s.runtimeFor("friends")!.deliver();
+    await text(s, clock, uma, "December");
+    await expectExactBirth(uma, 20091201);
+
+    const bea = newPhone();
+    expect(await text(s, clock, bea, "friends.help")).toBe("join_asked");
+    expect(await text(s, clock, bea, "Bea, 01/12/2009")).toBe("join_asked");
+    expect(directs.at(-1)!.body).toBe(friendsCopy.birthdayWhich("January 12, 2009", "December 1, 2009"));
+    expect(await personOf(bea)).toBeUndefined();
+    expect(await text(s, clock, bea, "December")).toBe("joined");
+    await expectExactBirth(bea, 20091201);
+    const beaPersonId = (await personOf(bea))!;
+    expect((await s.people.getMembership(beaPersonId, "friends"))?.firstName).toBe("Bea");
+
+    const zed = newPhone();
+    expect(await text(s, clock, zed, "friends.help")).toBe("join_asked");
+    expect(await text(s, clock, zed, "Zed, 01/12/2009")).toBe("join_asked");
+    expect(await text(s, clock, zed, "29")).toBe("joined");
+    expect((await birthRowOf(zed)).birth_date).toBeNull();
+  }, T);
+
   test("a past date in a join answer that a typed age or another number contradicts is no birthday: nothing is declined or stored, and the line asks again", async () => {
     const clock = new SimClock(START);
     const { s, directs } = service(clock);
