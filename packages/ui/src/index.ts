@@ -31,7 +31,6 @@ export * from "./components/CodeInput.tsx";
 export * from "./components/CodeStep.tsx";
 export * from "./components/ConnectedAssistantsView.tsx";
 export * from "./components/ConsentView.tsx";
-export * from "./components/console/AppSwitcher.tsx";
 export * from "./components/console/AuditRow.tsx";
 export * from "./components/console/CaseCard.tsx";
 export * from "./components/console/CohortMatrix.tsx";

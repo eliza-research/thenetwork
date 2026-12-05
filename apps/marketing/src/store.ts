@@ -842,6 +842,7 @@ export interface MarketingStore {
   readonly clock: Clock;
   close(): Promise<void>;
   getSql(): SQL | null;
+  hasVerifiedFiatDestinations?(): boolean;
 
   createCampaign(input: CreateCampaignInput): Promise<Campaign>;
   getCampaign(id: string): Promise<Campaign | null>;
@@ -5209,6 +5210,10 @@ export class PgMarketingStore implements MarketingStore {
 
   async close(): Promise<void> {
     if (this.owned) await (this.sql as unknown as { close(): Promise<void> }).close();
+  }
+
+  hasVerifiedFiatDestinations(): boolean {
+    return this.verifiedFiatDestinations !== undefined;
   }
 
   private async hasMinorWorkerDecision(tx: SQL, human: HumanPartner | null): Promise<boolean> {

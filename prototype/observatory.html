@@ -1920,7 +1920,7 @@
           const mid = e.target.getAttribute("data-say-send");
           if (!state.memberSayText.trim()) return;
           if (!state.memberEvents[mid]) state.memberEvents[mid] = [];
-          state.memberEvents[mid].unshift(`${state.simClock} · Said: “${state.memberSayText.trim()}”`);
+          state.memberEvents[mid].unshift(`${state.simClock} · Said: “${P.escapeHtml(state.memberSayText.trim())}”`);
           state.memberSayText = "";
           render();
         });

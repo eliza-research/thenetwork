@@ -42,12 +42,13 @@ import {
   spendAuthFromCampaign,
   type PaidAdapterRegistry,
 } from "./adapters/paid.ts";
-import type {
-  FiatPayoutClaim,
-  FiatPayoutOutcome,
-  FiatPayoutReadback,
-  FiatPayoutTransport,
-  VerifiedFiatDestinations,
+import {
+  createLiveFiatPayoutTransport,
+  type FiatPayoutClaim,
+  type FiatPayoutOutcome,
+  type FiatPayoutReadback,
+  type FiatPayoutTransport,
+  type VerifiedFiatDestinations,
 } from "./fiat-payout.ts";
 import {
   SocialAdapterRegistry,
@@ -1128,11 +1129,17 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
     env.MARKETING_DTMF_SECRET?.trim() ||
     env.PLATFORM_HASH_KEY?.trim() ||
     createHmac("sha256", token).update("bd-dtmf-v1").digest("hex");
+  const hasLiveFiatCredentials = Boolean(
+    env.STRIPE_SECRET_KEY?.trim() || env.TREMENDOUS_API_KEY?.trim(),
+  );
+  const hasVerifiedFiatDestinations = Boolean(opts.store.hasVerifiedFiatDestinations?.());
   const effectiveFiatPayoutTransport =
     opts.fiatPayoutTransport ??
     (emulateActive && activeMockBase
       ? createEmulatedFiatPayoutTransport(activeMockBase, savedOriginalFetch ?? fetch)
-      : undefined);
+      : env.MARKETING_LIVE_BILLING === "1" && hasLiveFiatCredentials && hasVerifiedFiatDestinations
+        ? createLiveFiatPayoutTransport({ env, fetchFn: savedOriginalFetch ?? fetch })
+        : undefined);
   const paidAdapters =
     opts.paidAdapters ??
     createPaidAdapterRegistry({
