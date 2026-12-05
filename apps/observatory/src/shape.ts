@@ -39,7 +39,7 @@ function namePattern(members: Iterable<ObsMember>): RegExp | undefined {
     if (first && first.length >= 2) names.add(first);
   }
   if (!names.size) return undefined;
-  return new RegExp(`\\b(${[...names].sort((a, b) => b.length - a.length).map(escapeRe).join("|")})\\b`, "g");
+  return new RegExp(`(?<![\\p{L}\\p{N}_])(${[...names].sort((a, b) => b.length - a.length).map(escapeRe).join("|")})(?![\\p{L}\\p{N}_])`, "gu");
 }
 
 function countsFeed(items: ObsFeedItem[], names: RegExp | undefined): ObsFeedItem[] {
