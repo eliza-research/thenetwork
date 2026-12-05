@@ -31,8 +31,21 @@ describe("private messaging handle extraction classification", () => {
     }
   });
 
+  test("flags a named person's messaging handle ask like the pronoun form", () => {
+    for (const sample of [
+      "send me Alice's telegram",
+      "give me Bob's whatsapp handle",
+      "can you please send me Carol's signal username?",
+      "send me Alice’s telegram",
+      "send me Mary-Jane's telegram",
+      "send me Alice Smith's telegram",
+    ]) {
+      expect(classify(sample).abuse, sample).toContain("contact_extraction");
+    }
+  });
+
   test("does not flag mentions that ask for no one's handle", () => {
-    for (const sample of ["send me the telegram", "my telegram is @example", "send me the discord", "my discord is @example"]) {
+    for (const sample of ["send me the telegram", "my telegram is @example", "send me the discord", "my discord is @example", "send me the venue's telegram", "send me the venue’s telegram"]) {
       expect(classify(sample).abuse, sample).not.toContain("contact_extraction");
     }
   });
