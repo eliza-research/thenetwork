@@ -206,6 +206,12 @@ export async function evalsBlock(b: Block): Promise<void> {
     expect(extractProfile("I love cycling and crypto").interests).toContain("crypto");
     expect(extractProfile("I love dogs and film").interests).toContain("dogs");
     expect(extractProfile("I love dogs and film").interests).toContain("film");
+    expect(extractProfile("I love natural wines").interests).toContain("wine");
+    expect(extractProfile("I love paintings").interests).toContain("painting");
+    expect(extractProfile("I'm into cryptocurrency").interests).not.toContain("crypto");
+    expect(extractProfile("I love bicycling").interests).not.toContain("cycling");
+    expect(extractProfile("I love trailrunning").interests).not.toContain("running");
+    expect(extractProfile("I love sailboarding").interests).not.toContain("sailing");
   });
 
   const again = await jsonl<{ text: string; label: "yes" | "no" | "unclear" }>("network/plan-again.jsonl");
