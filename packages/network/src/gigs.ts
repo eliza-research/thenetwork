@@ -128,15 +128,15 @@ export function isGigCommand(body: string): boolean {
 }
 
 function parseRateCents(text: string): { unit: GigRateUnitSlug; minCents: number; maxCents: number } | undefined {
-  const range = /\$\s*(\d{1,5}(?:,\d{3})*(?:\.\d{1,2})?)\s*(?:(?:-|–|—|to)\s*\$?\s*(\d{1,5}(?:,\d{3})*(?:\.\d{1,2})?))?\s*(?:\/\s*(hr|hour|day)|per\s+(hour|day)|(hourly|daily|fixed|flat|total))?/i.exec(text);
+  const range = /\$\s*(\d{1,5}(?:,\d{3})*(?:\.\d{1,2})?)\s*(?:(?:-|–|—|to)\s*\$?\s*(\d{1,5}(?:,\d{3})*(?:\.\d{1,2})?))?\s*(?:\/\s*(hr|hour|day)|per\s+(hrs?|hours?|days?)|an?\s+(hour|day)\b|(hourly|daily|fixed|flat|total))?/i.exec(text);
   if (!range) return undefined;
   const lo = Math.round(Number(range[1]!.replaceAll(",", "")) * 100);
   const hi = Math.round(Number((range[2] ?? range[1]!).replaceAll(",", "")) * 100);
   if (!Number.isSafeInteger(lo) || !Number.isSafeInteger(hi) || hi < lo) return undefined;
-  const unitToken = (range[3] ?? range[4] ?? range[5] ?? "").toLowerCase();
-  const unit: GigRateUnitSlug = unitToken === "hr" || unitToken === "hour" || unitToken === "hourly"
+  const unitToken = (range[3] ?? range[4] ?? range[5] ?? range[6] ?? "").toLowerCase();
+  const unit: GigRateUnitSlug = ["hr", "hrs", "hour", "hours", "hourly"].includes(unitToken)
     ? "hourly"
-    : unitToken === "day" || unitToken === "daily"
+    : ["day", "days", "daily"].includes(unitToken)
       ? "daily"
       : "fixed";
   return { unit, minCents: lo, maxCents: hi };
