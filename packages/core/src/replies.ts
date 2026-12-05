@@ -672,6 +672,7 @@ const DIRECT_RECEIVING = `${BOUNDED_LEAD}${RECEIVING_REQUEST}`;
 const CLOCK_RECEIVING = new RegExp(`^${DIRECT_RECEIVING} (?:after|before) ${BOUNDED_TIME}\\b`);
 const TEMPORARY_RECEIVING = new RegExp(`^(?:${DIRECT_RECEIVING} ${SCOPED_WINDOW}|${SCOPED_WINDOW} ${DIRECT_RECEIVING})(?: ${BOUNDED_COURTESY_WORD})*$`);
 const AMBIGUOUS_RECEIVING_CLOCK = new RegExp(`^${DIRECT_RECEIVING} (?:after|before) (?:[01]?\\d|2[0-3])(?: ${BOUNDED_COURTESY_WORD})*$`);
+const AMBIGUOUS_BOUNDED = new RegExp(`^${BOUNDED_REQUEST}\\s+${BOUND_DIRECTION}\\s+(?:[01]?\\d|2[0-3])(?:\\s+(?:or|and)\\s+(?:after|before)\\s+(?:${BOUNDED_TIME}|(?:[01]?\\d|2[0-3])))?(?:\\s+${BOUNDED_COURTESY_WORD})*$`);
 
 const UNBOUNDED_RECEIVING = new RegExp(`^${DIRECT_RECEIVING}$`);
 
@@ -730,7 +731,7 @@ export function readClockBoundedRefusal(text: string): ClockBoundedRefusal | und
     const spanishScopes = clauses.map((clause, index) => spanishRefusalScope(clause, clauses[index - 1]));
     const reported = clauses.map((_, index) => isIndirectReporter(clauses[index - 1] ?? ""));
     const boundedIndex = clauses.findIndex((clause, index) => !reported[index]
-      && (BOUNDED_CLAUSE.test(clause) || scopes[index] !== undefined || spanishScopes[index] !== undefined));
+      && (BOUNDED_CLAUSE.test(clause) || scopes[index] !== undefined || spanishScopes[index] !== undefined || AMBIGUOUS_BOUNDED.test(clause)));
     if (boundedIndex === -1) {
       if (hasScopedRefusal && isStopKeyword(sentence)) return undefined;
       if (clauses.some((clause, index) => boundedClauseRefuses(clause)
@@ -753,7 +754,7 @@ export function readClockBoundedRefusal(text: string): ClockBoundedRefusal | und
       if (reported[boundedIndex + index]) continue;
       const scope = scopes[boundedIndex + index];
       if (index > 0 && scopes[boundedIndex + index - 1]?.combinesNext) continue;
-      const kind = scope?.kind ?? spanishScopes[boundedIndex + index];
+      const kind = scope?.kind ?? spanishScopes[boundedIndex + index] ?? (AMBIGUOUS_BOUNDED.test(clause) ? "ambiguous_clock" : undefined);
       if (kind === "temporary") {
         askScoped = true;
         continue;
