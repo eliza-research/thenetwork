@@ -22,6 +22,7 @@ import { createPublicApi } from "../../packages/platform/src/api.ts";
 import { APPS, keywordApp, lookingFor, lookingForReading, type AppId } from "../../packages/platform/src/apps.ts";
 import { parseJoinText } from "../../packages/network/service/service.ts";
 import { phoneChangeLinkRequest } from "../../packages/network/service/phone-change-link.ts";
+import { travelPresenceCommand } from "../../packages/network/service/travel-presence.ts";
 import { MemoryPeopleStore } from "../../packages/platform/src/store.ts";
 import { outputLeaks } from "../../packages/mcp/src/leaks.ts";
 import { packetSuspect, parseReviewJudgeReply, type ReviewPacket } from "../../packages/engine/src/reviewJudge.ts";
@@ -203,6 +204,13 @@ export async function evalsBlock(b: Block): Promise<void> {
   const phoneLinkMiss = phoneLink.filter(l => phoneChangeLinkRequest(l.text) !== l.request || (l.request && (detectKeyword(l.text) !== undefined || leaveTarget(l.text) !== undefined)))
     .map(l => `${JSON.stringify(l.text)} -> ${phoneChangeLinkRequest(l.text)} (want ${l.request})`);
   b.gate(`phone change link requests (n ${phoneLink.length}): every row read as labelled, and no request is a carrier keyword or an app leave`, phoneLink.length >= 25 && phoneLinkMiss.length === 0, phoneLinkMiss.slice(0, 5).join("; "));
+
+  const travelRows = await jsonl<{ text: string; city: string | null }>("network/travel-statements.jsonl");
+  const travelMiss = travelRows.map(row => ({ row, city: travelPresenceCommand(row.text)?.city ?? null }))
+    .filter(({ row, city }) => city !== row.city)
+    .map(({ row, city }) => `${JSON.stringify(row.text)} -> ${city}`);
+  b.gate(`travel statements (n ${travelRows.length}): a trip names its city and then any time or trip words; a name or venue after the city ("LA Fitness", "SF MoMA", "LA traffic") is not a trip`,
+    travelRows.length >= 60 && travelMiss.length === 0, travelMiss.slice(0, 5).join("; "));
 
   // ---- core reply parser -------------------------------------------------------------------------
   const replies = await jsonl<{ text: string; label: ReplyAnswer }>("replies.jsonl");

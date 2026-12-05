@@ -319,6 +319,11 @@ test("signed travel stores one coarse trip in the routed app and never guesses m
   expect(unclear.status).toBe(200);
   expect((await unclear.json()).replies[0]).toContain("YYYY-MM-DD");
   expect(await trips()).toHaveLength(0);
+  for (const [id, text] of [["travel-gym", "I'm going to LA Fitness"], ["travel-beach", "I'm visiting La Jolla next week"], ["travel-museum", "I'm heading to SF MoMA"]]) {
+    const place = await declare(id!, text!);
+    expect(place.status).toBe(200);
+    expect((await place.json()).reason).not.toBe("travel_presence");
+  }
   const statement = "I will be in San Francisco from 2026-10-31 until 2026-11-02.";
   const stranger = await post(turn("travel-not-member", "+12125550156", statement, "friends"));
   expect(stranger.status).toBe(200);
