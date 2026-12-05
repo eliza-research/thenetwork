@@ -118,11 +118,14 @@ const commandText = (body: string) => body.replace(/[‘’]/g, "'");
 
 const BARE_HIRING = /^\s*hiring\s+(?:an?\s+|\d+\s+)?[a-z]/i;
 
-/** A bare hiring text that states a title and a pay range ("Hiring a data analyst, $90k-$120k, remote"). */
+/** A bare hiring text that states a title and a yearly pay range ("Hiring a data analyst, $90k-$120k, remote"). */
 function isBareHiringPost(t: string): boolean {
-  if (!BARE_HIRING.test(t)) return false;
+  if (!BARE_HIRING.test(t) || t.includes("?") || /\bhiring\s+freeze\b/i.test(t)) return false;
   const d = parsePosting(t);
-  return !!d.title && !/\b(?:is|was|are|were)\b/.test(d.title) && d.payMin !== undefined && d.payMax !== undefined;
+  if (!d.title || /\b(?:is|was|are|were)\b/.test(d.title) || d.payMin === undefined || d.payMax === undefined) return false;
+  const titleAt = t.toLowerCase().indexOf(d.title);
+  const afterTitle = titleAt >= 0 ? t.slice(titleAt + d.title.length) : "";
+  return /^\s*(?:,|:|;|—|–|-)/.test(afterTitle);
 }
 
 /** A text that starts, updates or closes a job post (a posting command). */
