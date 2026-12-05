@@ -37,6 +37,15 @@ describe("signing", () => {
   });
 });
 
+describe("app host map", () => {
+  test("a host that names an Object prototype member is no app", () => {
+    expect(appForHost("constructor")).toBeUndefined();
+    expect(appForHost("__proto__")).toBeUndefined();
+    expect(appForHost("unknown.example")).toBeUndefined();
+    expect(appForHost("slop.date")).toBe("slop");
+  });
+});
+
 describe("a site router in front of the backend", () => {
   let server: HttpServer;
   let sent = 0;
