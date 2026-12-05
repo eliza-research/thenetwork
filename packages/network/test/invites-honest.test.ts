@@ -344,3 +344,32 @@ test("single-meeting vouches with intervening or past-time detail hold for weak_
   expect(inviteVouchEvidence("1 year, well we just started hanging out")).toBeUndefined();
   expect(inviteVouchEvidence("Well, we've known each other for 2 years and know him well")).toEqual({ durationMonths: 24, depth: "well" });
 });
+
+test("inviteVouchEvidence adds a second duration after and", () => {
+  expect(inviteVouchEvidence("a year and 6 months, know her well")).toEqual({ durationMonths: 18, depth: "well" });
+  expect(inviteVouchEvidence("a year and three months, know her well")).toEqual({ durationMonths: 15, depth: "well" });
+  expect(inviteVouchEvidence("2 years and 3 months, close friends")).toEqual({ durationMonths: 27, depth: "well" });
+  expect(inviteVouchEvidence("a year and a quarter, know her well")).toEqual({ durationMonths: 15, depth: "well" });
+  expect(inviteVouchEvidence("a year and a quarter year, know her well")).toEqual({ durationMonths: 15, depth: "well" });
+  expect(inviteVouchEvidence("a year and a couple of months, know her well")).toEqual({ durationMonths: 14, depth: "well" });
+  expect(inviteVouchEvidence("a couple of years, know her well")).toEqual({ durationMonths: 24, depth: "well" });
+  expect(inviteVouchEvidence("2 years and 3 kids, close friends")).toEqual({ durationMonths: 24, depth: "well" });
+});
+
+test("inviteVouchEvidence does not count a bare couple tail or a past-time tail as a second duration", () => {
+  expect(inviteVouchEvidence("known her 2 years and a couple of times she helped me move, close")).toEqual({ durationMonths: 24, depth: "well" });
+  expect(inviteVouchEvidence("known her 3 years and a couple of us hike every week, close")).toEqual({ durationMonths: 36, depth: "well" });
+  expect(inviteVouchEvidence("known her 4 years and 2 years ago we were roommates, close")).toEqual({ durationMonths: 48, depth: "well" });
+  expect(inviteVouchEvidence("known her 3 weeks and a couple of times we've hung out, close")).toEqual({ durationMonths: 0, depth: "well" });
+  expect(inviteVouchEvidence("known her 10 days and 3 weeks ago she moved here, close")).toEqual({ durationMonths: 0, depth: "well" });
+  expect(inviteVouchEvidence("known her 2 years and 3 months ago we met, close")).toEqual({ durationMonths: 24, depth: "well" });
+  expect(inviteVouchEvidence("known her 2 years and 3 months back, close friends")).toEqual({ durationMonths: 24, depth: "well" });
+  expect(inviteVouchEvidence("known her 2 years and 3 months earlier, close friends")).toEqual({ durationMonths: 24, depth: "well" });
+  expect(inviteVouchEvidence("known her 2 years and 3 months prior, close friends")).toEqual({ durationMonths: 24, depth: "well" });
+  expect(inviteVouchEvidence("known her 2 years and 3 months previously, close friends")).toEqual({ durationMonths: 24, depth: "well" });
+  expect(inviteVouchEvidence("known her 3 weeks and a couple of weeks ago she moved, close")).toEqual({ durationMonths: 0, depth: "well" });
+  expect(inviteVouchEvidence("known her 3 weeks and a couple of weeks later she moved, close")).toEqual({ durationMonths: 0, depth: "well" });
+  expect(inviteVouchEvidence("known her 2 years and a quarter of our class knows her, close")).toEqual({ durationMonths: 24, depth: "well" });
+  expect(inviteVouchEvidence("known her 2 years and a quarter year ago we moved, close")).toEqual({ durationMonths: 24, depth: "well" });
+  expect(inviteVouchEvidence("known her 2 years and a quarter month later we moved, close")).toEqual({ durationMonths: 24, depth: "well" });
+});
