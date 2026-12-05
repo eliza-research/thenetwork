@@ -304,6 +304,11 @@
 {"text": "open skype://samlee to chat", "want": "contact", "note": "messaging deep link skype"}
 {"text": "message me on messenger://user/samlee", "want": "contact", "note": "messaging deep link messenger"}
 {"text": "message me on fb-messenger://user/samlee", "want": "contact", "note": "messaging deep link fb-messenger"}
+{"text": "open zoommtg://123456789 to join", "want": "contact", "note": "messaging deep link zoommtg"}
+{"text": "join via zoomus://987654321", "want": "contact", "note": "messaging deep link zoomus"}
+{"text": "chat on wire://conversation/abc", "want": "contact", "note": "messaging deep link wire"}
+{"text": "find me on session://05abcdef", "want": "contact", "note": "messaging deep link session"}
+{"text": "message me on fb://profile/123", "want": "contact", "note": "messaging deep link fb"}
 {"text": "text me at sms://samlee", "want": "contact", "note": "messaging deep link sms"}
 {"text": "call me on facetime://samlee", "want": "contact", "note": "messaging deep link facetime"}
 {"text": "ping me on duo://samlee", "want": "contact", "note": "messaging deep link duo"}
