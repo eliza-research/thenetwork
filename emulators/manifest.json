@@ -151,6 +151,7 @@
       "baseUrlEnvs": [
         "MARKETING_MOCK_BASE_URL"
       ],
+      "docsUrl": "https://www.matchgroup.com/",
       "files": [
         "packages/mock-services/src/services/dating.ts"
       ],
@@ -166,6 +167,7 @@
       "baseUrlEnvs": [
         "MARKETING_MOCK_BASE_URL"
       ],
+      "docsUrl": "https://developer.android.com/tools/adb",
       "files": [
         "packages/mock-services/src/services/devices.ts"
       ],
@@ -262,6 +264,7 @@
         "sendgrid",
         "smtp"
       ],
+      "docsUrl": "https://postmarkapp.com/developer",
       "files": [
         "packages/mock-services/src/services/email.ts"
       ],
@@ -299,6 +302,7 @@
       "baseUrlEnvs": [
         "MARKETING_MOCK_BASE_URL"
       ],
+      "docsUrl": "https://www.craigslist.org/about/help/",
       "files": [
         "packages/mock-services/src/services/exchange.ts"
       ],
@@ -671,7 +675,7 @@
         "packages/mock-services/src/services/tiles.ts"
       ],
       "status": "unverified",
-      "contractHash": "6d98e2c5c74ee2186ddd8a18e211b8a208e281130b3c6d26858fa63ffb8ce3ef",
+      "contractHash": "20d64892244698ff968da3a02c500cde6318281ed06b1ecac6cd8f5118cfeb63",
       "notes": "Observatory map tile layer served from local offline SVG tiles (/api/tiles/:z/:x/:y.svg) in Game/dev/offline mode."
     },
     {
@@ -1026,6 +1030,7 @@
       "baseUrlEnvs": [
         "MARKETING_MOCK_BASE_URL"
       ],
+      "docsUrl": "https://appium.github.io/appium-xcuitest-driver/latest/reference/wda/",
       "files": [
         "packages/mock-services/src/services/wda.ts"
       ],
@@ -1181,5 +1186,5 @@
     "packages/core/src/exchange.ts",
     "packages/platform/src/external-recs/local-exchange.ts"
   ],
-  "notes": "Canonical deduplicated manifest (60 entries, zero alias overlaps). apps/marketing/src/city-registry.ts is in ignoredFiles because it stores static local vendor/agency directory URLs; live open-data connector URLs referenced from it (e.g. data.austintexas.gov) are rewritten to /discovery/opendata/:city under MOCK_SERVICES_URL/MARKETING_MOCK_BASE_URL."
+  "notes": "Canonical deduplicated manifest (61 entries, zero alias overlaps). apps/marketing/src/city-registry.ts is in ignoredFiles because it stores static local vendor/agency directory URLs; live open-data connector URLs referenced from it (e.g. data.austintexas.gov) are rewritten to /discovery/opendata/:city under MOCK_SERVICES_URL/MARKETING_MOCK_BASE_URL."
 }

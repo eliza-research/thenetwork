@@ -694,7 +694,7 @@ describe.skipIf(!pgAvailable || !isQaPlaywrightAvailable())(
             const emuHeading = activePage.getByRole("heading", { name: "Vibestack Emulators & Fault Armory", exact: true });
             await emuHeading.waitFor({ state: "visible", timeout: 15_000 });
             await activePage.getByText("Embedded Twin Active", { exact: true }).waitFor({ state: "visible", timeout: 15_000 });
-            await activePage.getByText("Manifest Coverage (60 services)", { exact: true }).waitFor({ state: "visible", timeout: 15_000 });
+            await activePage.getByText("Manifest Coverage (61 services)", { exact: true }).waitFor({ state: "visible", timeout: 15_000 });
 
             await activePage.evaluate(() => {
               const heading = Array.from(document.querySelectorAll("h2")).find(

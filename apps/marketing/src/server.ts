@@ -4103,7 +4103,7 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
             detail: { state: snapshot.state },
           });
           eventHub.publish("compliance", { action: "breaker_reset", scope });
-          return jsonResponse({ ok: true, scope, snapshot });
+          return jsonResponse({ ok: true, scope, status: snapshot.state, snapshot });
         }
 
         if (method === "GET" && path === "/api/analytics/overview") {
@@ -8429,11 +8429,28 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
           const q = parsePaginationQuery(url.searchParams);
           let rows: Record<string, unknown>[];
           if (entity === "campaigns") {
-            rows = (await opts.store.listCampaigns({ city: q.city, limit: q.limit, offset: q.offset })) as unknown as Record<string, unknown>[];
+            rows = (await opts.store.listCampaigns({ city: q.city, limit: q.limit, offset: q.offset })).map((c) => ({
+              id: c.id,
+              slug: c.slug,
+              name: c.name,
+              city: c.city,
+              appId: c.appId,
+              desireLane: c.desireLane ?? null,
+              riskZone: c.riskZone,
+              riskDial: c.riskDial,
+              monthlyBudgetCents: c.monthlyBudgetCents,
+              dailyCapCents: c.dailyCapCents,
+              maxTaskCents: c.maxTaskCents,
+              reservedCents: c.reservedCents,
+              spentCents: c.spentCents,
+              dailySpentCents: c.dailySpentCents,
+              status: c.status,
+              createdAt: c.createdAt,
+              updatedAt: c.updatedAt,
+            }));
           } else if (entity === "humans") {
             rows = (await opts.store.listHumans({ city: q.city, limit: q.limit, offset: q.offset })).map((h) => ({
               id: h.id,
-              displayLabel: h.displayLabel,
               channel: h.channel,
               role: h.role,
               city: h.city,
@@ -8443,36 +8460,155 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
               dailySendsToday: h.dailySendsToday,
               createdAt: h.createdAt,
             }));
-          } else if (entity === "tasks") {
-            rows = (await opts.store.listTasks({ campaignId: q.campaignId, city: q.city, limit: q.limit, offset: q.offset })) as unknown as Record<string, unknown>[];
+          } else if (entity === "tasks" || entity === "bounties") {
+            rows = (await opts.store.listTasks({ campaignId: q.campaignId, city: q.city, limit: q.limit, offset: q.offset })).map((t) => ({
+              id: t.id,
+              campaignId: t.campaignId,
+              tier: t.tier,
+              taskKind: t.taskKind,
+              city: t.city,
+              desireLane: t.desireLane ?? null,
+              title: t.title,
+              vendorChannel: t.vendorChannel,
+              amountCents: t.amountCents,
+              qrBatchCode: t.qrBatchCode,
+              payoutRail: t.payoutRail,
+              proofVerified: t.proofVerified,
+              status: t.status,
+              createdAt: t.createdAt,
+              paidAt: t.paidAt,
+            }));
           } else if (entity === "proofs") {
-            rows = (await opts.store.listProofs({ limit: q.limit, offset: q.offset })) as unknown as Record<string, unknown>[];
+            rows = (await opts.store.listProofs({ limit: q.limit, offset: q.offset })).map((p) => ({
+              id: p.id,
+              taskId: p.taskId,
+              proofKind: p.proofKind,
+              qrScansCount: p.qrScansCount,
+              verifiedSignupsCount: p.verifiedSignupsCount,
+              ftcDisclosed: p.ftcDisclosed,
+              geoTimeValid: p.geoTimeValid,
+              likenessReleaseOk: p.likenessReleaseOk,
+              verdict: p.verdict,
+              createdAt: p.createdAt,
+            }));
           } else if (entity === "outreach") {
-            rows = (await opts.store.listOutreachMessages({ campaignId: q.campaignId, limit: q.limit, offset: q.offset })) as unknown as Record<string, unknown>[];
+            rows = (await opts.store.listOutreachMessages({ campaignId: q.campaignId, limit: q.limit, offset: q.offset })).map((m) => ({
+              id: m.id,
+              campaignId: m.campaignId,
+              agentId: m.agentId,
+              channel: m.channel,
+              direction: m.direction ?? "outbound",
+              tier: m.tier,
+              leakCheckPass: m.leakCheckPass,
+              status: m.status,
+              sentAt: m.sentAt ?? null,
+              createdAt: m.createdAt,
+            }));
           } else if (entity === "attribution") {
-            rows = (await opts.store.listAttributionEvents({ campaignId: q.campaignId, limit: q.limit, offset: q.offset })) as unknown as Record<string, unknown>[];
+            rows = (await opts.store.listAttributionEvents({ campaignId: q.campaignId, limit: q.limit, offset: q.offset })).map((e) => ({
+              id: e.id,
+              campaignId: e.campaignId,
+              taskId: e.taskId,
+              armId: e.armId ?? null,
+              desireLane: e.desireLane ?? null,
+              qrBatchCode: e.qrBatchCode,
+              eventKind: e.eventKind,
+              city: e.city,
+              appId: e.appId,
+              count: e.count,
+              createdAt: e.createdAt,
+            }));
           } else if (entity === "budget" || entity === "budget-ledger") {
             rows = (await opts.store.listBudgetLedger({ campaignId: q.campaignId, limit: q.limit, offset: q.offset })) as unknown as Record<string, unknown>[];
-          } else if (entity === "bandit") {
+          } else if (entity === "bandit" || entity === "experiments") {
             rows = (await opts.store.listBanditArms({ campaignId: q.campaignId, limit: q.limit, offset: q.offset })) as unknown as Record<string, unknown>[];
-          } else if (entity === "bd" || entity === "bd-deals") {
-            rows = (await opts.store.listBdDeals({ campaignId: q.campaignId, city: q.city, limit: q.limit, offset: q.offset })) as unknown as Record<string, unknown>[];
+          } else if (entity === "bd" || entity === "bd-deals" || entity === "deals") {
+            rows = (await opts.store.listBdDeals({ campaignId: q.campaignId, city: q.city, limit: q.limit, offset: q.offset })).map((d) => ({
+              id: d.id,
+              campaignId: d.campaignId,
+              city: d.city,
+              desireLane: d.desireLane ?? null,
+              venueName: d.venueName,
+              vertical: d.vertical,
+              stage: d.stage,
+              offeredCents: d.offeredCents,
+              phoneCallbackVerified: d.phoneCallbackVerified,
+              qrBatchId: d.qrBatchId,
+              createdAt: d.createdAt,
+              updatedAt: d.updatedAt,
+            }));
           } else if (entity === "vips" || entity === "vip-prospects") {
-            rows = (await opts.store.listVipProspects({ campaignId: q.campaignId, city: q.city, limit: q.limit, offset: q.offset })) as unknown as Record<string, unknown>[];
+            rows = (await opts.store.listVipProspects({ campaignId: q.campaignId, city: q.city, limit: q.limit, offset: q.offset })).map((v) => ({
+              id: v.id,
+              campaignId: v.campaignId,
+              city: v.city,
+              desireLane: v.desireLane ?? null,
+              archetype: v.archetype,
+              organization: v.organization,
+              publicSource: v.publicSource,
+              prestigeScore: v.prestigeScore,
+              status: v.status,
+              createdAt: v.createdAt,
+              updatedAt: v.updatedAt,
+            }));
           } else if (entity === "videos" || entity === "video-assets") {
             rows = (await opts.store.listVideoAssets({ campaignId: q.campaignId, limit: q.limit, offset: q.offset })) as unknown as Record<string, unknown>[];
           } else if (entity === "qr" || entity === "qr-batches") {
             rows = (await opts.store.listQrBatches({ campaignId: q.campaignId, city: q.city, limit: q.limit, offset: q.offset })) as unknown as Record<string, unknown>[];
           } else if (entity === "antifraud") {
-            rows = (await opts.store.listAntiFraudClaims({ campaignId: q.campaignId, limit: q.limit, offset: q.offset })) as unknown as Record<string, unknown>[];
+            rows = (await opts.store.listAntiFraudClaims({ campaignId: q.campaignId, limit: q.limit, offset: q.offset })).map((c) => ({
+              id: c.id,
+              campaignId: c.campaignId,
+              phoneLineType: c.phoneLineType,
+              vestingTier: c.vestingTier,
+              amountCents: c.amountCents,
+              status: c.status,
+              createdAt: c.createdAt,
+            }));
           } else if (entity === "suppressions") {
             rows = (await opts.store.listContactSuppressions(q.limit, q.offset)) as unknown as Record<string, unknown>[];
           } else if (entity === "audit") {
-            rows = (await opts.store.listOperatorAudit(q.limit)) as unknown as Record<string, unknown>[];
+            rows = (await opts.store.listOperatorAudit(q.limit)).map((a) => ({
+              id: a.id,
+              actor: a.actor,
+              action: a.action,
+              targetType: a.targetType,
+              targetId: a.targetId,
+              createdAt: a.createdAt,
+            }));
           } else if (entity === "intake") {
-            rows = (await opts.store.listIntakeCandidates({ campaignId: q.campaignId, city: q.city, limit: q.limit, offset: q.offset })) as unknown as Record<string, unknown>[];
+            rows = (await opts.store.listIntakeCandidates({ campaignId: q.campaignId, city: q.city, limit: q.limit, offset: q.offset })).map((i) => ({
+              id: i.id,
+              campaignId: i.campaignId,
+              city: i.city,
+              targetAppId: i.targetAppId,
+              desireLane: i.desireLane,
+              sourcePlatform: i.sourcePlatform,
+              qualityScore: i.qualityScore,
+              valueDelivered: i.valueDelivered,
+              explicitPositiveSignal: i.explicitPositiveSignal,
+              inviteAttempts: i.inviteAttempts,
+              status: i.status,
+              createdAt: i.createdAt,
+              updatedAt: i.updatedAt,
+            }));
           } else if (entity === "channels") {
-            rows = (await opts.store.listChannelAccounts({ limit: q.limit, offset: q.offset })) as unknown as Record<string, unknown>[];
+            rows = (await opts.store.listChannelAccounts({ limit: q.limit, offset: q.offset })).map((ch) => ({
+              id: ch.id,
+              agentId: ch.agentId,
+              channel: ch.channel,
+              city: ch.city,
+              warmupDay: ch.warmupDay,
+              dailyOutreachCap: ch.dailyOutreachCap,
+              sentToday: ch.sentToday,
+              status: ch.status,
+              createdAt: ch.createdAt,
+            }));
+          } else if (entity === "supply_demand" || entity === "supply-demand") {
+            rows = (await analytics.getSupplyDemandCells(bridge, q.city)) as unknown as Record<string, unknown>[];
+          } else if (entity === "funnel") {
+            const funnel = await analytics.getFunnel(parseAnalyticsFilter(url.searchParams));
+            rows = funnel.steps as unknown as Record<string, unknown>[];
           } else {
             throw new HttpValidationError(400, "UNKNOWN_EXPORT_ENTITY", `Unsupported export entity: ${entity}`);
           }
@@ -8487,7 +8623,15 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
               },
             });
           }
-          return jsonResponse({ entity, count: rows.length, rows });
+          return new Response(JSON.stringify({ entity, count: rows.length, rows }), {
+            status: 200,
+            headers: {
+              "Content-Type": "application/json; charset=utf-8",
+              "Content-Disposition": `attachment; filename="marketing-${entity}.json"`,
+              "Cache-Control": "no-store",
+              "X-Content-Type-Options": "nosniff",
+            },
+          });
         }
 
         return jsonResponse({ error: `Route not found: ${method} ${path}` }, 404);

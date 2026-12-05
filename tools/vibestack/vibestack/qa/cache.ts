@@ -653,7 +653,7 @@ export function readQaReceipts(root: string): QaReceiptStore {
     const store = parsed as QaReceiptStore;
     return {
       version: QA_SCHEMA_VERSION,
-      defaultBranch: typeof store.defaultBranch === "string" && store.defaultBranch ? store.defaultBranch : defaultBranch,
+      defaultBranch,
       branches: store.branches,
     };
   } catch {
@@ -675,6 +675,7 @@ function lookupReceipt(store: QaReceiptStore, storyId: string, branch: string): 
 export function recordQaReceipt(root: string, input: RecordQaReceiptInput): QaReceipt {
   const resolvedRoot = path.resolve(root);
   const store = readQaReceipts(resolvedRoot);
+  store.defaultBranch = getDefaultBranch(resolvedRoot);
   const branch = input.branch?.trim() || getCurrentBranch(resolvedRoot);
   const receipt: QaReceipt = {
     storyId: input.storyId,

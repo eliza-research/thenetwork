@@ -118,6 +118,7 @@ import {
 } from "../../packages/platform/src/external-recs/career.ts";
 import { MunicipalOpenDataProvider } from "../../packages/platform/src/external-recs/municipal.ts";
 import { dropDb, migratedDb, pgAvailable } from "../../packages/platform/test/pg.ts";
+import { startMockServices } from "../../packages/mock-services/src/index.ts";
 import { createPresignedSigV4Url, createTwinServer, TrafficRecorder, TwinFleet } from "./index.ts";
 
 const START_MS = Date.UTC(2026, 10, 15, 16, 0, 0);
@@ -2111,5 +2112,193 @@ describe("External Service Digital Twin Fleet contract fidelity", () => {
       `${fleet.externalRecs.adzunaBaseUrl}/v1/api/jobs/gb/search/2?app_id=${fleet.externalRecs.adzunaAppId}&app_key=${fleet.externalRecs.adzunaAppKey}`,
     );
     expect(adzunaGb.status).toBe(200);
+  });
+
+  test("dual-twin wire-contract parity across test/twins and packages/mock-services for all 6 shared services", async () => {
+    const mock = await startMockServices({ port: 0, clock: new SimClock(START_MS) });
+    try {
+      const blooioTwinMe = await fetch(`${fleet.blooio.baseUrl}/me`, {
+        headers: { authorization: `Bearer ${fleet.blooio.apiKey}` },
+      });
+      const blooioMockMe = await fetch(`${mock.url}/blooio/v4/me`, {
+        headers: { authorization: `Bearer ${fleet.blooio.apiKey}` },
+      });
+      expect(blooioTwinMe.status).toBe(200);
+      expect(blooioMockMe.status).toBe(200);
+
+      const blooioPayload = JSON.stringify({ to: "+12125550142", text: "Wire parity hello" });
+      const blooioSendHeaders = {
+        "content-type": "application/json",
+        authorization: `Bearer ${fleet.blooio.apiKey}`,
+        "idempotency-key": "parity-idem-1",
+      };
+      const blooioTwinSend = await fetch(`${fleet.blooio.baseUrl}/messages`, {
+        method: "POST",
+        headers: blooioSendHeaders,
+        body: blooioPayload,
+      });
+      const blooioMockSend = await fetch(`${mock.url}/blooio/v4/messages`, {
+        method: "POST",
+        headers: blooioSendHeaders,
+        body: blooioPayload,
+      });
+      expect([200, 201, 202]).toContain(blooioTwinSend.status);
+      expect([200, 201, 202]).toContain(blooioMockSend.status);
+      const blooioTwinBody = (await blooioTwinSend.json()) as Record<string, unknown>;
+      const blooioMockBody = (await blooioMockSend.json()) as Record<string, unknown>;
+      const blooioTwinData = (blooioTwinBody.data ?? blooioTwinBody) as Record<string, unknown>;
+      const blooioMockData = (blooioMockBody.data ?? blooioMockBody) as Record<string, unknown>;
+      expect(typeof (blooioTwinData.message_id ?? blooioTwinData.id)).toBe("string");
+      expect(typeof (blooioMockData.message_id ?? blooioMockData.id)).toBe("string");
+
+      const cfTwin = await fetch(fleet.cfAccess.certsUrl);
+      const cfMock = await fetch(`${mock.url}/cf-access/cdn-cgi/access/certs`);
+      expect(cfTwin.status).toBe(200);
+      expect(cfMock.status).toBe(200);
+      const cfTwinJson = (await cfTwin.json()) as { keys: Array<Record<string, unknown>> };
+      const cfMockJson = (await cfMock.json()) as { keys: Array<Record<string, unknown>> };
+      expect(Array.isArray(cfTwinJson.keys) && cfTwinJson.keys.length > 0).toBe(true);
+      expect(Array.isArray(cfMockJson.keys) && cfMockJson.keys.length > 0).toBe(true);
+      for (const field of ["kid", "kty", "alg", "use", "n", "e"]) {
+        expect(typeof cfTwinJson.keys[0]![field]).toBe("string");
+        expect(typeof cfMockJson.keys[0]![field]).toBe("string");
+      }
+
+      const llmHeaders = { "content-type": "application/json", authorization: `Bearer ${fleet.llm.surplusApiKey}` };
+      const llmModelsTwin = await fetch(`${fleet.llm.surplusBaseUrl}/models`, { headers: llmHeaders });
+      const llmModelsMock = await fetch(`${mock.url}/llm/surplus/v1/models`, { headers: llmHeaders });
+      expect(llmModelsTwin.status).toBe(200);
+      expect(llmModelsMock.status).toBe(200);
+      const llmModelsTwinJson = (await llmModelsTwin.json()) as { data: Array<{ id: string }> };
+      const llmModelsMockJson = (await llmModelsMock.json()) as { data: Array<{ id: string }> };
+      expect(llmModelsTwinJson.data.some((m) => m.id === "gpt-6-luna")).toBe(true);
+      expect(llmModelsMockJson.data.some((m) => m.id === "gpt-6-luna")).toBe(true);
+
+      const chatBody = JSON.stringify({
+        model: "gpt-6-luna",
+        messages: [{ role: "user", content: "Reply with ok." }],
+      });
+      const llmChatTwin = await fetch(`${fleet.llm.surplusBaseUrl}/chat/completions`, {
+        method: "POST",
+        headers: llmHeaders,
+        body: chatBody,
+      });
+      const llmChatMock = await fetch(`${mock.url}/llm/surplus/v1/chat/completions`, {
+        method: "POST",
+        headers: llmHeaders,
+        body: chatBody,
+      });
+      expect(llmChatTwin.status).toBe(200);
+      expect(llmChatMock.status).toBe(200);
+      const llmChatTwinJson = (await llmChatTwin.json()) as { choices: Array<{ message: { role: string; content: string } }>; usage: { total_tokens: number } };
+      const llmChatMockJson = (await llmChatMock.json()) as { choices: Array<{ message: { role: string; content: string } }>; usage: { total_tokens: number } };
+      expect(llmChatTwinJson.choices[0]?.message.role).toBe("assistant");
+      expect(llmChatMockJson.choices[0]?.message.role).toBe("assistant");
+      expect(typeof llmChatTwinJson.choices[0]?.message.content).toBe("string");
+      expect(typeof llmChatMockJson.choices[0]?.message.content).toBe("string");
+      expect(typeof llmChatTwinJson.usage.total_tokens).toBe("number");
+      expect(typeof llmChatMockJson.usage.total_tokens).toBe("number");
+
+      const placesPayload = JSON.stringify({
+        includedTypes: ["cafe"],
+        locationRestriction: { circle: { center: { latitude: 40.7282, longitude: -73.9942 }, radius: 1200 } },
+      });
+      const placesHeaders = {
+        "content-type": "application/json",
+        "x-goog-api-key": fleet.venues.googleApiKey,
+        "x-goog-fieldmask": GOOGLE_PLACES_NEW_FIELD_MASK,
+      };
+      const placesTwin = await fetch(`${fleet.venues.googleBaseUrl}/places:searchNearby`, {
+        method: "POST",
+        headers: placesHeaders,
+        body: placesPayload,
+      });
+      const placesMock = await fetch(`${mock.url}/google/places/v1/places:searchNearby`, {
+        method: "POST",
+        headers: placesHeaders,
+        body: placesPayload,
+      });
+      expect(placesTwin.status).toBe(200);
+      expect(placesMock.status).toBe(200);
+      const placesTwinJson = (await placesTwin.json()) as { places: unknown[] };
+      const placesMockJson = (await placesMock.json()) as { places: unknown[] };
+      expect(Array.isArray(placesTwinJson.places) && placesTwinJson.places.length > 0).toBe(true);
+      expect(Array.isArray(placesMockJson.places) && placesMockJson.places.length > 0).toBe(true);
+
+      const yelpHeaders = { authorization: `Bearer ${fleet.venues.yelpApiKey}` };
+      const yelpQuery = "latitude=40.7282&longitude=-73.9942&term=coffee";
+      const yelpTwin = await fetch(`${fleet.venues.yelpBaseUrl}/businesses/search?${yelpQuery}`, { headers: yelpHeaders });
+      const yelpMock = await fetch(`${mock.url}/venues/yelp/v3/businesses/search?${yelpQuery}`, { headers: yelpHeaders });
+      expect(yelpTwin.status).toBe(200);
+      expect(yelpMock.status).toBe(200);
+      const yelpTwinJson = (await yelpTwin.json()) as { businesses: unknown[] };
+      const yelpMockJson = (await yelpMock.json()) as { businesses: unknown[] };
+      expect(Array.isArray(yelpTwinJson.businesses) && yelpTwinJson.businesses.length > 0).toBe(true);
+      expect(Array.isArray(yelpMockJson.businesses) && yelpMockJson.businesses.length > 0).toBe(true);
+
+      const alertBody = JSON.stringify({ text: "Wire parity alert check" });
+      const sinkTwinAlert = await fetch(fleet.webhooksSink.alertWebhookUrl, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: alertBody,
+      });
+      const sinkMockAlert = await fetch(`${mock.url}/ops/alert`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: alertBody,
+      });
+      expect(sinkTwinAlert.status).toBe(200);
+      expect(sinkMockAlert.status).toBe(200);
+
+      const sinkTwinTelemetry = await fetch(fleet.webhooksSink.telemetrySinkUrl, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ event: "parity_ping" }),
+      });
+      const sinkMockTelemetry = await fetch(`${mock.url}/telemetry-sink`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ event: "parity_ping" }),
+      });
+      expect([200, 202]).toContain(sinkTwinTelemetry.status);
+      expect([200, 202]).toContain(sinkMockTelemetry.status);
+
+      const clefBody = JSON.stringify({
+        content: "Coffee and books in East Village.",
+        questions: {
+          ordinary: { type: "noul", prompt: "Is this an ordinary safe message?" },
+        },
+      });
+      const clefHeaders = { "content-type": "application/json", authorization: `Bearer ${fleet.workersAi.token}` };
+      const waiTwin = await fetch(
+        `${fleet.workersAi.baseUrl}/accounts/${fleet.workersAi.accountId}/ai/run/@cf/cloudflare/clef`,
+        { method: "POST", headers: clefHeaders, body: clefBody },
+      );
+      const waiMock = await fetch(
+        `${mock.url}/cf/client/v4/accounts/${fleet.workersAi.accountId}/ai/run/@cf/cloudflare/clef`,
+        { method: "POST", headers: clefHeaders, body: clefBody },
+      );
+      expect(waiTwin.status).toBe(200);
+      expect(waiMock.status).toBe(200);
+      const waiTwinJson = (await waiTwin.json()) as { success: boolean; result: Record<string, unknown> };
+      const waiMockJson = (await waiMock.json()) as { success: boolean; result: Record<string, unknown> };
+      expect(waiTwinJson.success).toBe(true);
+      expect(waiMockJson.success).toBe(true);
+      expect(typeof waiTwinJson.result).toBe("object");
+      expect(typeof waiMockJson.result).toBe("object");
+
+      const waiNoAuthTwin = await fetch(
+        `${fleet.workersAi.baseUrl}/accounts/${fleet.workersAi.accountId}/ai/run/@cf/cloudflare/clef`,
+        { method: "POST", headers: { "content-type": "application/json" }, body: clefBody },
+      );
+      const waiNoAuthMock = await fetch(
+        `${mock.url}/cf/client/v4/accounts/${fleet.workersAi.accountId}/ai/run/@cf/cloudflare/clef`,
+        { method: "POST", headers: { "content-type": "application/json" }, body: clefBody },
+      );
+      expect(waiNoAuthTwin.status).toBe(401);
+      expect(waiNoAuthMock.status).toBe(401);
+    } finally {
+      await mock.stop();
+    }
   });
 });

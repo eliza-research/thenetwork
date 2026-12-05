@@ -1101,4 +1101,64 @@ describe("qa CLI commands", () => {
     const cachedChangedJson = JSON.parse(cachedChangedNoCache.stdout);
     expect(cachedChangedJson.ranTestFiles).toEqual(["test/create.test.ts"]);
   });
+
+  it("syncs stale defaultBranch in receipts.json to the repository default branch on read and record", () => {
+    const root = makeTwoStoryProject();
+    const run = (args: string[]) => {
+      const res = spawnSync("git", args, { cwd: root, encoding: "utf8" });
+      if (res.status !== 0) throw new Error(`git ${args.join(" ")} failed: ${res.stderr}`);
+    };
+    run(["init", "-b", "develop"]);
+    run(["config", "user.email", "qa-test@example.com"]);
+    run(["config", "user.name", "QA Test"]);
+    run(["add", "-A"]);
+    run(["commit", "-m", "initial"]);
+
+    const stories = discoverStories(root);
+    const createStory = stories[0];
+    const fp = computeStoryFingerprint(root, createStory).fingerprint;
+
+    writeFile(
+      root,
+      QA_RECEIPTS_FILE,
+      JSON.stringify(
+        {
+          version: 1,
+          defaultBranch: "main",
+          branches: {
+            develop: {
+              [createStory.id]: {
+                storyId: createStory.id,
+                fingerprint: fp,
+                status: "pass",
+                recordedAt: "2026-12-01T00:00:00.000Z",
+                branch: "develop",
+              },
+            },
+          },
+        },
+        null,
+        2,
+      ),
+    );
+
+    expect(getDefaultBranch(root)).toBe("develop");
+    const readStore = readQaReceipts(root);
+    expect(readStore.defaultBranch).toBe("develop");
+
+    run(["checkout", "-b", "feat/sync-default-branch"]);
+    const plan = planQa(root);
+    const entry = plan.stories.find((e) => e.story.id === createStory.id);
+    expect(plan.defaultBranch).toBe("develop");
+    expect(entry?.status).toBe("cached");
+
+    recordQaReceipt(root, {
+      storyId: stories[1].id,
+      fingerprint: computeStoryFingerprint(root, stories[1]).fingerprint,
+      status: "pass",
+      branch: "feat/sync-default-branch",
+    });
+    const persisted = JSON.parse(fs.readFileSync(path.join(root, QA_RECEIPTS_FILE), "utf8")) as { defaultBranch: string };
+    expect(persisted.defaultBranch).toBe("develop");
+  });
 });

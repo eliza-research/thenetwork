@@ -1561,14 +1561,42 @@ begin
   end if;
 end $$;
 
--- Least privilege: only the service login reads or writes marketing data.
 revoke all on schema marketing from public;
 revoke all on all tables in schema marketing from public;
 do $$
+declare
+  tbl record;
 begin
+  for tbl in
+    select tablename
+    from pg_tables
+    where schemaname = 'marketing'
+  loop
+    execute format('alter table marketing.%I enable row level security', tbl.tablename);
+    execute format('alter table marketing.%I force row level security', tbl.tablename);
+    if exists (select 1 from pg_roles where rolname = 'network_service') then
+      execute format('drop policy if exists service_all on marketing.%I', tbl.tablename);
+      execute format('create policy service_all on marketing.%I for all to network_service using (true) with check (true)', tbl.tablename);
+    end if;
+    if exists (select 1 from pg_roles where rolname = 'platform_service') then
+      execute format('drop policy if exists platform_service_all on marketing.%I', tbl.tablename);
+      execute format('create policy platform_service_all on marketing.%I for all to platform_service using (true) with check (true)', tbl.tablename);
+    end if;
+  end loop;
   if exists (select 1 from pg_roles where rolname = 'network_service') then
     grant usage on schema marketing to network_service;
     grant select, insert, update, delete on all tables in schema marketing to network_service;
     grant usage, select on all sequences in schema marketing to network_service;
+  end if;
+  if exists (select 1 from pg_roles where rolname = 'platform_service') then
+    grant usage on schema marketing to platform_service;
+    grant select, insert, update, delete on all tables in schema marketing to platform_service;
+    grant usage, select on all sequences in schema marketing to platform_service;
+  end if;
+  if exists (select 1 from pg_roles where rolname = 'network_prospect_replay_reader')
+    and to_regclass('marketing.pending_platform_stops') is not null then
+    drop policy if exists replay_reader_select on marketing.pending_platform_stops;
+    create policy replay_reader_select on marketing.pending_platform_stops
+      for select to network_prospect_replay_reader using (true);
   end if;
 end $$;
