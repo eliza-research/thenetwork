@@ -283,6 +283,8 @@ const BLOCK_WORD = /\bblock\b/i;
 const REFUSAL = /\b(?:not|never|no|nor|don'?t|do not|doesn'?t|won'?t|wouldn'?t|shouldn'?t|can'?t|cannot)\b/i;
 const CHOICE_JOIN = /\b(?:or|and)\b|[&/+]/i;
 const CHOOSER = /\b(?:just|only|instead|rather|please)\b/i;
+const TRAILING_CHOOSER = /\b(?:instead|rather|please)\b\s*$/i;
+const ANSWER_ENDS_WITH_CHOOSER = /\b(?:instead|rather|please)\b[.,;!?\s]*$/i;
 const BOTH_ANSWER = /^(?:both|both of them|both please|both pls|do both|both thanks)$/i;
 const NEITHER_ANSWER = /^(?:neither|neither please|neither one|none|nothing|no thanks|no thank you|never ?mind|nvm|forget it|leave it|no need)$/i;
 
@@ -299,6 +301,7 @@ function choiceClauses(text: string): { clause: string; asks: boolean }[] {
 }
 
 export function checkInSafetyChoice(text: string): { report: boolean; block: boolean; declines: boolean; namesChoice: boolean } {
+  const answerEndsWithChooser = ANSWER_ENDS_WITH_CHOOSER.test(folded(text));
   let askedReport = false, askedBlock = false, refusedReport = false, refusedBlock = false, refusal = false, namesChoice = false;
   for (const { clause, asks } of choiceClauses(text)) {
     const r = REPORT_WORD.exec(clause), b = BLOCK_WORD.exec(clause);
@@ -316,8 +319,9 @@ export function checkInSafetyChoice(text: string): { report: boolean; block: boo
       const between = clause.slice(from, word.index);
       const next = words[i + 1]?.index ?? clause.length;
       const after = clause.slice(word.index + word[0].length, next);
+      const trailingChooser = answerEndsWithChooser && TRAILING_CHOOSER.test(after);
       const refused = REFUSAL.test(between) ||
-        (previousRefused && CHOICE_JOIN.test(between) && !CHOOSER.test(between) && !CHOOSER.test(after));
+        (previousRefused && CHOICE_JOIN.test(between) && !CHOOSER.test(between) && !trailingChooser);
       previousRefused = refused;
       if (word === r) { if (refused) refusedReport = true; else askedReport = true; }
       else if (refused) refusedBlock = true;
