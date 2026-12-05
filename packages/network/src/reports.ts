@@ -314,7 +314,10 @@ export function checkInSafetyChoice(text: string): { report: boolean; block: boo
     words.forEach((word, i) => {
       const from = i ? words[i - 1]!.index + words[i - 1]![0].length : 0;
       const between = clause.slice(from, word.index);
-      const refused = REFUSAL.test(between) || (previousRefused && CHOICE_JOIN.test(between) && !CHOOSER.test(between));
+      const next = words[i + 1]?.index ?? clause.length;
+      const after = clause.slice(word.index + word[0].length, next);
+      const refused = REFUSAL.test(between) ||
+        (previousRefused && CHOICE_JOIN.test(between) && !CHOOSER.test(between) && !CHOOSER.test(after));
       previousRefused = refused;
       if (word === r) { if (refused) refusedReport = true; else askedReport = true; }
       else if (refused) refusedBlock = true;
