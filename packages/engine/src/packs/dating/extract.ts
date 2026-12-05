@@ -1094,7 +1094,7 @@ export function finalize(p: SlopOnboarding, changed = false): SlopOnboarding {
   if (!p.seeks && p.gender && p.gender.value !== "nonbinary" && !p.orientation && (p.askCounts.slop_seeks ?? 0) >= MAX_ASKS_PER_QUESTION) {
     p.seeks = { value: [p.gender.value === "woman" ? "man" : "woman"], confidence: 0.6, evidence: p.gender.evidence, source: "rules" };
   }
-  if (changed) p.confirmed = false;
+  if (changed) { p.confirmed = false; p.askCounts = { ...p.askCounts, slop_readback: 0 }; }
   p.matchable = !p.minor && !p.declined && canBeMatched(p.age?.value) && hardFilled(p) === HARD_FIELDS.length && p.confirmed;
   return p;
 }

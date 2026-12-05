@@ -76,7 +76,7 @@ export function applyCorrection(p: SlopOnboarding, text: string, o: ExtractOptio
   const reply = parseReply(text);
   const affirmed = readbackAffirmed(reply.answer === "yes", reply.answer === "no",
     reply.constraints.length > 0 || readbackQualified(text, p.age?.value), BARE_AFFIRMATION.test(text));
-  return finalize({ ...next, confirmed: confirmationAfterAnswer(changed, affirmed, next.minor || next.declined) });
+  return finalize({ ...next, ...(changed ? { askCounts: { ...next.askCounts, slop_readback: 0 } } : {}), confirmed: confirmationAfterAnswer(changed, affirmed, next.minor || next.declined) });
 }
 const BARE_AFFIRMATION = /^\s*(?:(?:yes|yeah|yep|yup|ya|ye)[,!\s]+)?(?:right|correct|exactly|that['’]?s (?:it|right)|you got it|perfect|spot on|nailed it|looks? (?:good|right)|sounds? (?:good|right)|pretty much|mostly|basically|yup|yep|ya|ye|bet|indeed|certainly|absolutely|of course|s[ií]|claro|vale|dale|perfecto|100%?|👍)[.!\s]*$/i;
 const BENIGN_READBACK_NEGATION = /\b(?:why (?:the (?:hell|heck) )?not|not a problem|no (?:problem|probs?|worries|doubt|question))\b/g;
