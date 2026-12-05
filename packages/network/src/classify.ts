@@ -3102,9 +3102,10 @@ export function availabilityTags(body: string, now?: number, tz: string = "Ameri
     || /^\s*(?:usually\s+|generally\s+)?(?:mornings|afternoons|evenings|nights)[.!]*\s*$/.test(t)
   );
   if (!out.size && !toks.some(k => k.days) && bareDaypartGeneral) {
-    const weekdayWords = [/\b(?:weekdays?|weeknights?)\b/g, ...DAY_WORDS.slice(1, 6).map(([re]) => re)];
-    if (!weekdayWords.some(re => [...t.matchAll(re)].some(m => negatedAt(t, m.index!, m[0].length)))) {
-      for (const p of lead) give([1, 2, 3, 4, 5], p);
+    const groupRefused = [...t.matchAll(/\b(?:weekdays?|weeknights?)\b/g)]
+      .some(m => negatedAt(t, m.index!, m[0].length));
+    if (!groupRefused) {
+      for (const p of lead) give([1, 2, 3, 4, 5].filter(d => !refusedDays.has(d)), p);
     }
   }
   // Subtract refusals after defaults, so an omitted part cannot restore a refused window.
