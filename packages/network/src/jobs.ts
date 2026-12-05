@@ -117,13 +117,14 @@ const FILLED_POSTING = /^\s*we\s+(?:filled|hired\s+for)\s+(?:(?:the|our|my)\s+([
 const commandText = (body: string) => body.replace(/[‘’]/g, "'");
 const UPDATE_POSTING_FIELD = /^\s*(?:please\s+)?(?:update|change|edit)\s+(?:the\s+)?(?:pay|salary|openings?|mode|details?)\s+(?:on|for)\s+/i;
 
-/** An update command that names a posting title, or a field on a posting. A bare "change my job" is not one. */
+/** An update command that names a posting title, a field on a posting, or the update verb itself. A bare "change my job" is not one. */
 function updatePosting(t: string): RegExpExecArray | undefined {
   const update = UPDATE_POSTING.exec(t) ?? undefined;
   if (!update) return undefined;
   const after = t.slice(update[0].length);
   if (after.startsWith("-") || after.startsWith("–") || after.startsWith("—")) return undefined;
-  if (!update[1]!.trim() && !UPDATE_POSTING_FIELD.test(t)) return undefined;
+  const isUpdateVerb = /^\s*(?:please\s+)?update\b/i.test(t);
+  if (!update[1]!.trim() && !isUpdateVerb && !UPDATE_POSTING_FIELD.test(t)) return undefined;
   return update;
 }
 
