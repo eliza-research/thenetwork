@@ -284,6 +284,7 @@ export const RETIRED_ENV = ["STOP_HELP_OWNER", "STOP_HELP_GATEWAY_SECRET"] as co
 class AgentStandingRefused extends Error {
   constructor(readonly reason: "texts_off" | "not_member" | "adults_only" | "unknown_ref" | "posting" | "closed") { super(`agent_standing_${reason}`); }
 }
+class AgentStandingUnchanged extends Error {}
 
 /**
  * The turn secret (SERVICE_TURN_SECRET) is checked at start: the turn path is on when the secret is set
@@ -3660,6 +3661,8 @@ export class NetworkService implements RuntimeHost {
             if (!(await memberCommandOwner(tx, this.accountsFor(tx), { app, memberId, e164 }))?.member) throw new AgentStandingRefused("not_member");
             const safetyProblem = await exchangeMemberSafetyProblem(tx, own.person.id);
             if (safetyProblem) throw new AgentStandingRefused(refuseExchange(safetyProblem));
+            await tx`select pg_advisory_xact_lock(hashtext(${`exchange:${memberId}`}))`;
+            if ((await getExchangeItemByRef(tx, exRef, memberId))?.status === target) throw new AgentStandingUnchanged();
             const qualityBand = await resolveMemberQualityBand(tx, memberId);
             const updated = await updateExchangeItemStatus(tx, exRef, memberId, target, now, qualityBand);
             if (!updated.ok) throw new AgentStandingRefused(refuseExchange(updated.reason));
@@ -3667,6 +3670,7 @@ export class NetworkService implements RuntimeHost {
           return { kind: "applied", entry: entryOf(target), notice: body } as const;
         });
       } catch (e) {
+        if (e instanceof AgentStandingUnchanged) return { kind: "unchanged", entry: entryOf(target) };
         if (e instanceof AgentStandingRefused) return { kind: "refused", reason: e.reason };
         throw e;
       }

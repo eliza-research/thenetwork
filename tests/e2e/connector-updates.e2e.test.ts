@@ -193,8 +193,10 @@ describe.skipIf(!pgAvailable)("connector updates and grant cleanup", () => {
     const confirmations = async () => (await sql`select body from network.messages where member_id = ${m.id} and type = 'agent_standing_confirmation'`).map(r => r.body as string);
     const status = async () => (await sql`select status from network.exchange_items where ref = ${ref}`)[0].status as string;
 
-    const paused = await tool("pause_looking_for", { ref });
-    expect(paused).toMatchObject({ app: "ntwrk", changed: true, reason: null, item: { ref, status: "paused" } });
+    const pauses = await Promise.all([tool("pause_looking_for", { ref }), tool("pause_looking_for", { ref })]);
+    expect(pauses.filter(p => p.changed)).toHaveLength(1);
+    expect(pauses.filter(p => !p.changed)).toHaveLength(1);
+    expect(pauses.find(p => p.changed)).toMatchObject({ app: "ntwrk", changed: true, reason: null, item: { ref, status: "paused" } });
     expect(await status()).toBe("paused");
     const sent = await confirmations();
     expect(sent).toHaveLength(1);
