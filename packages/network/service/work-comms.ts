@@ -262,11 +262,13 @@ export function videoMeetingTransportFromEnv(
               ? data.join_url.trim()
               : "";
         if (!url || !isValidWorkVideoLink(url)) return { ok: false, error: "invalid_video_url" };
-        const id = typeof data.id === "string"
-          ? data.id
-          : typeof data.name === "string"
-            ? data.name
-            : undefined;
+        const id = dailyMode && typeof data.name === "string"
+          ? data.name
+          : typeof data.id === "string"
+            ? data.id
+            : typeof data.name === "string"
+              ? data.name
+              : undefined;
         return { ok: true, ...(id ? { id } : {}), url };
       } catch (err) {
         return { ok: false, error: err instanceof Error ? err.message : "network_error" };
@@ -321,11 +323,13 @@ export function videoMeetingTransportFromEnv(
               ? data.join_url.trim()
               : "";
         if (!url || !isValidWorkVideoLink(url)) return { ok: false, error: "invalid_video_url" };
-        const id = typeof data.id === "string"
-          ? data.id
-          : typeof data.name === "string"
-            ? data.name
-            : req.meetingId;
+        const id = dailyMode && typeof data.name === "string"
+          ? data.name
+          : typeof data.id === "string"
+            ? data.id
+            : typeof data.name === "string"
+              ? data.name
+              : req.meetingId;
         return { ok: true, ...(id ? { id } : {}), url };
       } catch (err) {
         return { ok: false, error: err instanceof Error ? err.message : "network_error" };
