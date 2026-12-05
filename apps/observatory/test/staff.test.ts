@@ -1279,4 +1279,23 @@ describe("tokens, Access keys and the lab (OBS-11)", () => {
     expect(shaped.review?.judgeExplanation).toBeUndefined();
     expect(shaped.review?.reviewer).toBeUndefined();
   });
+
+  test("counts feed redacts a member name that starts or ends with a non-ASCII letter", async () => {
+    const { shapeDelta } = await import("../src/shape.ts");
+    const member = (id: string, name: string) => ({
+      id, name, city: "nyc" as const, state: "normal" as const, joined: true, minor: false,
+      counters: { msgsIn: 0, msgsOut: 0, proactive: 0, proposals: 0, accepted: 0, meetings: 0, enjoymentSum: 0, enjoymentN: 0 },
+    });
+    const shaped = shapeDelta(
+      {
+        version: 1,
+        clock: { now: 0, start: 0, day: 1, playing: false, speed: 1, waitingForPlayer: false },
+        feed: [{ seq: 1, t: 0, kind: "join", text: "José arrived, Émile left, Ana stayed, Joséanne waved" }],
+      },
+      "counts",
+      false,
+      () => [member("m1", "José Ruiz"), member("m2", "Émile Zola"), member("m3", "Ana Lee")],
+    );
+    expect(shaped.feed?.[0]?.text).toBe("a member arrived, a member left, a member stayed, Joséanne waved");
+  });
 });
