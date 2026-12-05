@@ -267,6 +267,14 @@ function identityOf(adj: string, w: string): string | undefined {
 }
 const ORIENT_WORDS: Record<string, string> = { straight: "straight", gay: "gay", lesbian: "lesbian", bi: "bisexual", bisexual: "bisexual", pan: "pansexual", pansexual: "pansexual", queer: "queer", ace: "asexual", asexual: "asexual" };
 
+const PARENT_GENDER: Record<string, Gender> = { mom: "woman", mother: "woman", mum: "woman", mommy: "woman", momma: "woman", mummy: "woman", dad: "man", father: "man", daddy: "man", papa: "man", dada: "man", pops: "man" };
+function oppositeParentAfter(after: string, g: Gender): boolean {
+  for (const m of after.matchAll(/\b(mom|mother|mum|mommy|momma|mummy|dad|father|daddy|papa|dada|pops)\b/gi)) {
+    if (PARENT_GENDER[m[1]!.toLowerCase()] !== g) return true;
+  }
+  return false;
+}
+
 interface GenderReading { gender?: Cand<Gender>; identity?: Cand<string>; orientation?: Cand<string>; hasKids?: Cand<"yes"> }
 function readGender(t: string, asked?: OnboardField): GenderReading {
   const out: GenderReading = {};
@@ -282,6 +290,7 @@ function readGender(t: string, asked?: OnboardField): GenderReading {
       const adj = (m[1] ?? "").trim(), w = m[2]!;
       const g = genderOfWord(w);
       if (!g) continue;
+      if (STATEMENT_RULES.includes(rx) && oppositeParentAfter(s.text.slice(m.index + m[0].length), g)) continue;
       out.gender = cand(g, s, m, 0.95, { at: m.index + lead, len: m[0].length - lead });
       const id = identityOf(adj, w);
       if (id) out.identity = cand(id, s, m, 0.95, { at: m.index + lead, len: m[0].length - lead });
