@@ -271,8 +271,11 @@ from The Network root.
 | | `pnpm run spec:check-generated` | Compare checked-in TypeScript and VibeLang output with fresh generation. |
 | | `pnpm run spec:conformance <module>` | Run one spec's simulation and compare it with the app through its driver or recorded trace. |
 | | `pnpm run spec:explore` | Explore the real Peon signup page in Chromium. |
+| | `pnpm run spec:emulate <audit\|status\|capture\|verify>` | Audit, check status, capture, and verify stateful external-service emulators (`emulators/manifest.json`). |
+| | `pnpm run spec:qa <plan\|run\|record\|status\|clean>` | Run change-scoped, cached story-driven QA keyed to `spec/**/*.md` stories. |
+| | `pnpm run mocks:dev` | Start the local loopback Digital Twins server (`packages/mock-services`). |
 | | `pnpm run quint:check` | Exercise the action-based flows in `spec/models/`. |
-| | `pnpm run typecheck`, `pnpm run test:integration`, `pnpm run test:e2e`, `pnpm run sim` | Check the application and the live-code seams. |
+| | `pnpm run typecheck`, `pnpm run test:integration`, `pnpm run test:e2e`, `pnpm run test:qa`, `pnpm run test:browser-agents`, `pnpm run sim`, `pnpm run sim:full` | Check the application, QA and browser-agent suites, and simulation harnesses. |
 
 <details>
 <summary>Conformance journeys and browser exploration</summary>

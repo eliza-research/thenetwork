@@ -137,14 +137,18 @@ pnpm run check                 # check the selected compiler inputs
 pnpm run spec:check-generated  # compare the published copies with fresh output
 pnpm run spec:emulate <audit|status|capture|verify>   # audit, check status, capture, and verify stateful external-service emulators
 pnpm run spec:qa <plan|run|record|status|clean>       # change-scoped, cached story-driven QA keyed to spec/**/*.md stories
-pnpm run sim                  # the validation layer: evals, onboard, network, slop, relay, peon, friends, clef, safety, ops, pipeline, audit (pinned seeds; exits 1 on a blocking gate)
+pnpm run sim                  # the validation layer: evals, onboard, network, matching, slop, relay, peon, peon-seats, exchange, fallback, friends, meetup, clef, five-city, safety, ops, pipeline, pipeline-slop, audit, marketing, journeys, full-app (pinned seeds; exits 1 on a blocking gate)
 pnpm run sim --only network   # one block (the names above, or capital); repeatable
 pnpm run sim --quick          # fewer seeds, shorter runs; quality gates become tracked
 pnpm run sim --with-capital   # adds the network-capital block (32 paired seeds; nightly)
+pnpm run sim:full             # Full-App Simulation Mode against loopback Digital Twins (needs Postgres)
+pnpm run mocks:dev            # local loopback Digital Twins server (packages/mock-services)
 pnpm run typecheck
 node --import tsx --env-file-if-exists=.env plugins/build.ts --check
 pnpm run test:integration     # integration suite incl. the security files (real Postgres on :54339 via dev-pg; docs/tests-policy.md)
 pnpm run test:e2e             # e2e: the full service and platform through HTTP (tests/e2e; needs Postgres)
+pnpm run test:qa              # Vitest story-driven QA suite (tests/qa; needs Postgres)
+pnpm run test:browser-agents  # Playwright browser-agent e2e suite (--install installs Chromium)
 pnpm run security             # the security subset of the integration suite (12 files; list below)
 pnpm run clef <fit|calibrate|features|audit|synth>   # P2 Clef weight fitting (docs/results/2026-10-09-clef-fitting.md); only `features --live` calls Workers AI
 pnpm run relay-eval [rules|fit] [--live]   # the relay classifier report; only --live calls Workers AI
