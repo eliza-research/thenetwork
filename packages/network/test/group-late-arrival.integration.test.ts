@@ -90,6 +90,7 @@ test("future-tense late warnings, 'late by N min', and 3-digit ETAs reach the bo
     "I’m running behind",
     "I’m running an hour late",
     "I’ll be half an hour late",
+    "I’m running an hour and a half late",
     "sorry, running late by an hour",
   ]) {
     const { world, oppId, meetingAt } = await booked();
@@ -105,6 +106,8 @@ test("future-tense late warnings, 'late by N min', and 3-digit ETAs reach the bo
 
   expect(parseLateArrivalReport("I’m running an hour late")).toEqual({ isLate: true, etaMinutes: 60 });
   expect(parseLateArrivalReport("I’ll be half an hour late")).toEqual({ isLate: true, etaMinutes: 30 });
+  expect(parseLateArrivalReport("I’m running an hour and a half late")).toEqual({ isLate: true, etaMinutes: 90 });
+  expect(parseLateArrivalReport("I’m running an hour and 30 minutes late")).toEqual({ isLate: true, etaMinutes: 90 });
   expect(parseLateArrivalReport("I’ll be there in an hour")).toEqual({ isLate: false });
   const { world, meetingAt } = await booked();
   const mark = world.mark();
