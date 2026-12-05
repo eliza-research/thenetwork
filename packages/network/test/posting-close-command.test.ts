@@ -45,6 +45,34 @@ describe("posting close command", () => {
     }
   });
 
+  test("an ordinary filled text that names no active posting does not start a close", () => {
+    for (const text of [
+      "Hired for the summer, can't do more",
+      "filled my calendar this week",
+      "Filled my tank, heading over now",
+      "I hired someone for my kitchen remodel",
+      "filled the form",
+      "I filled the other role",
+      "Filled the data analyst role?",
+      "I filled the data analyst role, but keep it open",
+      "I hired for the data analyst role last year",
+    ]) {
+      expect(readPostingText(text, ctx), text).toBeUndefined();
+    }
+  });
+
+  test("a filled text from a member with no job post gets no posting reply", () => {
+    const noPost = { ...ctx, postings: [] };
+    for (const text of [
+      "filled it",
+      "I filled the data analyst role",
+      "filled my calendar this week",
+      "Hired for the summer, can't do more",
+    ]) {
+      expect(readPostingText(text, noPost), text).toBeUndefined();
+    }
+  });
+
   test("a negation or a question about filling does not start a close", () => {
     for (const text of [
       "we haven't filled the data analyst role",
