@@ -86,7 +86,7 @@ export class LocalFsTrajectoryBlobStore implements TrajectoryBlobStore {
   private pathFor(key: string): string {
     const clean = safeKey(key);
     const target = resolve(this.root, clean);
-    if (target !== this.root && !target.startsWith(`${this.root}${sep}`)) {
+    if (!target.startsWith(`${this.root}${sep}`)) {
       throw new Error(`trajectory key escapes root: ${key}`);
     }
     return target;
