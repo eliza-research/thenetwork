@@ -238,6 +238,50 @@ describe("first-person block requests", () => {
     expect(opp()?.stage).toBe("closed");
   });
 
+  test.each([
+    ["block my date pls", false],
+    ["block my match thx", false],
+    ["block my date thanks", false],
+    ["can you block my match ty", false],
+    ["report my date thank you", true],
+    ["block that guy pls", false],
+    ["block the person thx", false],
+    ["Report that guy thanks!", true],
+    ["can you block the person ty", false],
+    ["report this woman thank you", true],
+    ["block my date thanks so much", false],
+    ["block my match thank you very much", false],
+    ["report my date thanks a lot!", true],
+    ["report that guy thank you so much", true],
+    ["block the person thx so much", false],
+    ["block that guy thanks a lot", false],
+    ["report this person thank you very much", true],
+  ])("a counterpart reference with a courtesy tail acts on the booked counterpart: %s", async (text, reported) => {
+    const { w, opp } = await bookedPair();
+    await w.say("a", text);
+    expect(w.net.exportState().blocks).toEqual(["a|b"]);
+    expect(w.net.safetyReports().map(r => [r.reporterId, r.subjectId])).toEqual(reported ? [["a", "b"]] : []);
+    expect(opp()?.stage).toBe("closed");
+  });
+
+  test.each([
+    "block my date tomorrow thanks",
+    "if he texts again, block my date thanks",
+    "block the meeting thanks",
+    "report the meeting pls",
+    "block my date tomorrow thanks so much",
+    "if he texts again, report that guy thank you so much",
+    "block the meeting thanks a lot",
+    "report the bug thank you very much",
+  ])(
+    "a delayed, conditional or non-person courtesy form acts on nobody: %s", async text => {
+      const { w, opp } = await bookedPair();
+      await w.say("a", text);
+      expect(w.net.exportState().blocks).toEqual([]);
+      expect(w.net.safetyReports()).toEqual([]);
+      expect(opp()?.stage).toBe("scheduled");
+    });
+
   test("conditional and non-person determiner report forms do not report", async () => {
     const { w, opp } = await bookedPair();
     await w.say("a", "if he texts again, report that guy");
