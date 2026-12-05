@@ -221,7 +221,8 @@ const FREE_OFFER_RE =
   /\b(?:for\s+free|free\s+to\s+a\s+good\s+home|it(?:['’]s| is)\s+free|no\s+charge(?!\s+for\s+(?:delivery|shipping)\b)|(?<![-\w])free\s+(?!to\b|parking\b|delivery\b|shipping\b)[a-z][a-z'-]*)\b/i;
 const QUALIFIED_PRICE_BEFORE_RE =
   /\b(?:originally|original|retail|value|was|paid|bought|worth|delivery|shipping)\b[^$]*$/i;
-const QUALIFIED_PRICE_AFTER_RE = /^\s*(?:for\s+)?(?:delivery|shipping|value)\b/i;
+const QUALIFIED_PRICE_AFTER_RE =
+  /^\s*(?:(?:for\s+)?(?:delivery|shipping|value)\b|[^$]{0,24}\b(?:delivery|shipping)\b)/i;
 
 function onlyQualifiedPrices(text: string): boolean {
   const prices = [...text.matchAll(/\$\s*\d[\d,]*(?:\.\d{1,2})?k?\b/gi)];
