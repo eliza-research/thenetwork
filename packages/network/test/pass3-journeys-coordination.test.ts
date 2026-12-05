@@ -563,6 +563,12 @@ describe("Pass 3 Wave 2: MCP red-lines, anti-double-ping, reschedule, survey, an
     expect(participationCommand("don't text me after 10:30 pm")).toEqual({ kind: "quiet", start: 22.5 });
     expect(participationCommand("don't text me before 7:30 am")).toEqual({ kind: "quiet", end: 7.5 });
     expect(participationCommand("don't text me after 22:30")).toEqual({ kind: "quiet", start: 22.5 });
+    expect(participationCommand("don't text me after 10")).toEqual({ kind: "quiet", ask: "whole" });
+    expect(participationCommand("don't text me before 7")).toEqual({ kind: "quiet", ask: "whole" });
+    expect(participationCommand("don't text me after 22")).toEqual({ kind: "quiet", ask: "whole" });
+    expect(participationCommand("stop receiving texts after 10")).toEqual({ kind: "quiet", ask: "whole" });
+    expect(participationCommand("don't text me after 10?")).toBeUndefined();
+    expect(participationCommand("she said don't text me after 10")).toBeUndefined();
     expect(participationCommand("pause me for a week")).toEqual({ kind: "mode", pause: true, durationDays: 7 });
     expect(participationCommand("pause for five days")).toEqual({ kind: "mode", pause: true, durationDays: 5 });
     expect(participationCommand("take a break for six weeks")).toEqual({ kind: "mode", pause: true, durationDays: 42 });
