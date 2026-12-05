@@ -1192,3 +1192,17 @@ describe("QSM regression fixes", () => {
     expect(res.status).toBe(200);
   });
 });
+
+describe("in-memory audit rows limit", () => {
+    test("a zero, negative or NaN limit reads no rows, as the Postgres LIMIT does", async () => {
+      const store = new MemoryOAuthStore();
+      await store.audit({ at: 1, kind: "client_registered", clientId: "c1", grantId: null, app: null, detail: null });
+      await store.audit({ at: 2, kind: "consent_granted", clientId: "c1", grantId: "g1", app: "peon", detail: null });
+      await store.audit({ at: 3, kind: "token_issued", clientId: "c1", grantId: "g1", app: "peon", detail: null });
+      expect((await store.auditRows()).map(r => r.kind)).toEqual(["client_registered", "consent_granted", "token_issued"]);
+      expect((await store.auditRows(2)).map(r => r.kind)).toEqual(["consent_granted", "token_issued"]);
+      expect(await store.auditRows(0)).toEqual([]);
+      expect(await store.auditRows(-1)).toEqual([]);
+      expect(await store.auditRows(Number.NaN)).toEqual([]);
+    });
+});
