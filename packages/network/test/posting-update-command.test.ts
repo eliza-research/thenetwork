@@ -23,6 +23,8 @@ describe("posting update command", () => {
       ["Change the salary on my data analyst posting to $100k-$130k", { payMin: 100, payMax: 130 }],
       ["Update my data analyst posting — now remote", { mode: "remote" }],
       ["Edit my data analyst posting: $100k-$130k", { payMin: 100, payMax: 130 }],
+      ["Update my job post: 3 openings", { openings: 3 }],
+      ["Update my job post", { payMin: 90, payMax: 120, openings: 2 }],
     ];
     for (const [text, fields] of cases) {
       const step = readPostingText(text, ctx);
