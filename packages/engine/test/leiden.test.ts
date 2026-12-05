@@ -1,0 +1,62 @@
+import { describe, expect, test } from "vitest";
+import { buildAdultCsrGraph, type AdultGraphMemberInput, type CsrAdultGraph } from "../src/leiden.ts";
+
+const ringWeight = (n: number) => 0.22 / (1 + Math.log(1 + n));
+
+const members = (n: number): AdultGraphMemberInput[] =>
+  Array.from({ length: n }, (_, i) => ({ id: `m${i}`, age: 30, city: "nyc", desireTags: ["hiking"] }));
+
+const graph = (n: number) => buildAdultCsrGraph(members(n), new Map(), new Set(), new Set());
+
+function edgeWeight(g: CsrAdultGraph, a: string, b: string): number | undefined {
+  const u = g.idToIdx.get(a)!;
+  const v = g.idToIdx.get(b)!;
+  for (let p = g.rowPtr[u]!; p < g.rowPtr[u + 1]!; p++) if (g.colIdx[p] === v) return g.weights[p]!;
+  return undefined;
+}
+
+function edgeCount(g: CsrAdultGraph): number {
+  let directed = 0;
+  for (let u = 0; u < g.ids.length; u++) directed += g.rowPtr[u + 1]! - g.rowPtr[u]!;
+  return directed / 2;
+}
+
+describe("buildAdultCsrGraph city+tag ring", () => {
+  test("six members sharing a city and tag form the complete ring (wrap edge included)", () => {
+    const g = graph(6);
+    const w = ringWeight(6);
+    expect(edgeCount(g)).toBe(15);
+    for (let i = 0; i < 6; i++) for (let j = i + 1; j < 6; j++) {
+      expect(edgeWeight(g, `m${i}`, `m${j}`)).toBeCloseTo(w, 5);
+    }
+    expect(g.totalEdgeWeight).toBeCloseTo(15 * w, 5);
+  });
+
+  test("seven members form the complete ring", () => {
+    const g = graph(7);
+    const w = ringWeight(7);
+    expect(edgeCount(g)).toBe(21);
+    for (let i = 0; i < 7; i++) for (let j = i + 1; j < 7; j++) {
+      expect(edgeWeight(g, `m${i}`, `m${j}`)).toBeCloseTo(w, 5);
+    }
+    expect(g.totalEdgeWeight).toBeCloseTo(21 * w, 5);
+  });
+
+  test("ten members link to their four cyclic neighbours on each side, not the opposite member", () => {
+    const g = graph(10);
+    const w = ringWeight(10);
+    expect(edgeCount(g)).toBe(40);
+    for (let i = 0; i < 10; i++) for (let j = i + 1; j < 10; j++) {
+      const cyclic = Math.min(j - i, 10 - (j - i));
+      if (cyclic <= 4) expect(edgeWeight(g, `m${i}`, `m${j}`)).toBeCloseTo(w, 5);
+      else expect(edgeWeight(g, `m${i}`, `m${j}`)).toBeUndefined();
+    }
+    expect(g.totalEdgeWeight).toBeCloseTo(40 * w, 5);
+  });
+
+  test("five members stay complete (small-group path)", () => {
+    const g = graph(5);
+    expect(edgeCount(g)).toBe(10);
+    expect(g.totalEdgeWeight).toBeCloseTo(10 * ringWeight(5), 5);
+  });
+});
