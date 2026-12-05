@@ -815,6 +815,18 @@ describe("local exchange parser & marketing supply-gap bridge", () => {
     expect(validateExchangeTierEligibility("Q3HighSignal", { category: "housing", priceCents: 200_000 }, 2).allowed).toBe(true);
   });
 
+  test("parseExchangeCommand keeps the member's city when a city name or alias sits inside another word", () => {
+    const cityOf = (text: string, defaultCity: City) => {
+      const parsed = parseExchangeCommand(text, { age: 30, source: "thread", defaultCity });
+      return parsed.kind === "command" && parsed.command.kind === "create" ? parsed.command.draft.city : parsed.kind;
+    };
+    expect(cityOf("LIST The New Yorker back issues 2019-2024 $15", "sf")).toBe("sf");
+    expect(cityOf("ISO sober roommate for a shared 2br, $1100/mo", "nyc")).toBe("nyc");
+    expect(cityOf("LIST Chicagoan deep dish pan $20", "nyc")).toBe("nyc");
+    expect(cityOf("LIST road bike $300, pickup in Brooklyn", "sf")).toBe("nyc");
+    expect(cityOf("LIST road bike $300, pickup in Chicago", "nyc")).toBe("chicago");
+  });
+
   test("marketing city-registry aligns with core externalSlugs", async () => {
     const cities: City[] = ["nyc", "sf", "la", "chicago", "miami"];
     for (const code of cities) {

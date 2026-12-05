@@ -1573,9 +1573,9 @@ export function resolveCity(text: string): CityId | undefined {
   const uniqueHoodOwner = globalNeighborhoodOwner.get(q);
   if (uniqueHoodOwner) return uniqueHoodOwner;
   for (const idx of indexRegistry.values()) {
-    if (idx.normName && q.includes(idx.normName)) return idx.spec.id;
+    if (idx.normName && new RegExp(`\\b${idx.normName}\\b`).test(q)) return idx.spec.id;
     for (let i = 0; i < idx.longNormAliases.length; i++) {
-      if (q.includes(idx.longNormAliases[i]!)) return idx.spec.id;
+      if (new RegExp(`\\b${idx.longNormAliases[i]!}\\b`).test(q)) return idx.spec.id;
     }
   }
   return undefined;
