@@ -23,6 +23,7 @@ import {CONTEXT_UNAVAILABLE_REPLY, lookingForAsk, NetworkService} from "../servi
 import {inboxKeepMs} from "../../core/src/generated/platformRetention.ts";
 import {turnTombstoneKeepMs} from "../../core/src/generated/signedInbox.ts";
 import { slopOnboarding } from "../service/packs.ts";
+import { loadSnapshot } from "../service/snapshot.ts";
 import type { NetworkState } from "../src/network.ts";
 import {networkRoutePolicy, routeEnvelopeAllowed} from "../service/route-authority.ts";
 import { importPublicEvents } from "../service/import-public-events.ts";
@@ -2580,4 +2581,77 @@ test("a corrected return date replaces the saved trip instead of leaving the old
   expect((await (await declare("travel-correct-separate", statement(date(17), date(19)))).json()).replies[0]).toContain("Saved in friends.help");
   expect(await trips()).toHaveLength(3);
   expect(await otherTrips()).toEqual([{ city: "sf", from_at: at(start), to_at: at(end) }]);
+}, 60_000);
+
+test("a member who turns Local Exchange off on the lanes page leaves exchange matching", async () => {
+  const before = escaped;
+  const api = (path: string, body: unknown, cookie?: string) => fetchWithHost(new URL(path, server.url), {
+    method: "POST", headers: { host: "localhost:5101", "content-type": "application/json", ...(cookie ? { cookie } : {}) }, body: JSON.stringify(body),
+  });
+  const member = async (phone: string, name: string) => {
+    const say = async (id: string, text: string) => {
+      clock.advance(MINUTE);
+      const response = await post(turn(`${phone}-${id}`, phone, text));
+      expect(response.status).toBe(200);
+      return response.json() as Promise<any>;
+    };
+    expect(await say("start", "hello")).toMatchObject({ app: "ntwrk", reason: "onboarding_asked" });
+    const joined = await say("join", name);
+    expect(joined).toMatchObject({ app: "ntwrk", reason: "joined" });
+    expect(await say("apps", "friends")).toMatchObject({ app: "ntwrk", outcome: "handled" });
+    expect((await api("/api/auth/otp/start", { phone })).status).toBe(200);
+    const login = await api("/api/auth/otp/verify", { phone, code });
+    expect(login.status).toBe(200);
+    const cookie = login.headers.get("set-cookie")!.split(";")[0]!;
+    const lanes = async (body: Record<string, unknown>) => {
+      const saved = await api("/api/me/domains", body, cookie);
+      expect(saved.status).toBe(200);
+      expect(await saved.json()).toMatchObject({ ok: true });
+    };
+    return { say, lanes, memberId: joined.memberId as string };
+  };
+  const ines = await member("+12125550281", "Ines, 34"), omar = await member("+12125550282", "Omar, 36");
+  const matched = async () => {
+    const [all, city] = (await Promise.all([loadSnapshot(sql, clock.now()), loadSnapshot(sql, clock.now(), { app: "ntwrk", city: "nyc" })]))
+      .map(snap => snap.exchangeItems?.filter(item => item.memberId === ines.memberId || item.memberId === omar.memberId).map(item => item.title).sort() ?? []);
+    expect(all).toEqual(city);
+    return city;
+  };
+  await ines.lanes({ exchangeEnabled: true });
+  await omar.lanes({ exchangeEnabled: true });
+  expect(await ines.say("post", "free bookshelf, pickup in Astoria")).toMatchObject({ reason: "exchange" });
+  expect(await omar.say("post", "ISO a bookshelf in Astoria")).toMatchObject({ reason: "exchange" });
+  expect(await matched()).toEqual(["a bookshelf in Astoria", "free bookshelf, pickup in Astoria"]);
+  await ines.lanes({ exchangeEnabled: false });
+  expect(await matched()).toEqual(["a bookshelf in Astoria"]);
+  await ines.lanes({ exchangeEnabled: true });
+  await omar.lanes({ tags: [] });
+  expect(await matched()).toEqual(["a bookshelf in Astoria", "free bookshelf, pickup in Astoria"]);
+  const lena = await member("+12125550283", "Lena, 29");
+  const lenaPerson = (await service.accounts.personFor("+12125550283"))!;
+  const lenaRow = async (app: "friends" | "ntwrk", lanesPreferences: Record<string, unknown>) => {
+    const row = (await service.people.getMembership(lenaPerson.id, app))!;
+    await service.people.putMembership({ ...row, profile: { ...row.profile, lanesPreferences } });
+  };
+  const lenaListed = async () => (await loadSnapshot(sql, clock.now(), { app: "ntwrk", city: "nyc" })).exchangeItems
+    ?.filter(item => item.memberId === lena.memberId).map(item => item.title) ?? [];
+  await lenaRow("friends", { publicTags: [] });
+  await lena.lanes({ exchangeEnabled: true });
+  expect(await lena.say("post", "free desk lamp, pickup in Astoria")).toMatchObject({ reason: "exchange" });
+  expect(await lenaListed()).toEqual(["free desk lamp, pickup in Astoria"]);
+  await lena.lanes({ exchangeEnabled: false });
+  expect((await service.people.getMembership(lenaPerson.id, "friends"))!.profile.lanesPreferences).toEqual({ exchangeEnabled: false, publicTags: [] });
+  expect(await lenaListed()).toEqual([]);
+  await lena.lanes({ exchangeEnabled: true });
+  expect(await lenaListed()).toEqual(["free desk lamp, pickup in Astoria"]);
+  await lenaRow("ntwrk", { exchangeEnabled: false, publicTags: [] });
+  expect(await lenaListed()).toEqual(["free desk lamp, pickup in Astoria"]);
+  const lenaFriends = (await service.people.getMembership(lenaPerson.id, "friends"))!;
+  await service.people.putMembership({ ...lenaFriends, state: "removed" });
+  expect(await lenaListed()).toEqual([]);
+  await service.people.putMembership({ ...lenaFriends, state: "removed", profile: { ...lenaFriends.profile, lanesPreferences: { exchangeEnabled: false, publicTags: [] } } });
+  await lenaRow("ntwrk", { exchangeEnabled: true, publicTags: [] });
+  expect(await lenaListed()).toEqual(["free desk lamp, pickup in Astoria"]);
+  expect(await matched()).toEqual(["a bookshelf in Astoria", "free bookshelf, pickup in Astoria"]);
+  expect(escaped).toBe(before);
 }, 60_000);
