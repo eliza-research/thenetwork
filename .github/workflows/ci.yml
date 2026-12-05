@@ -360,6 +360,10 @@ jobs:
         if: steps.sim-cache.outputs.cache-hit != 'true'
         run: pnpm install --frozen-lockfile
         timeout-minutes: 5
+      - name: Generate design and connector CSS
+        if: steps.sim-cache.outputs.cache-hit != 'true'
+        run: pnpm run connector:css
+        timeout-minutes: 5
       - name: Network simulation (parallelized across 4 cores)
         if: steps.sim-cache.outputs.cache-hit != 'true'
         shell: bash
@@ -385,7 +389,7 @@ jobs:
     needs: plan
     if: needs.plan.outputs.matching == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: ${{ matrix.label == 'peon' && 90 || 40 }}
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
@@ -453,7 +457,7 @@ jobs:
             pnpm run sim --only matching --matching-pack "$PACK" "${phase_args[@]}"
           mkdir -p .cache/sim-pass
           printf '{"block":"matching","label":"%s","sha":"%s","passedAt":"%s"}\n' "$LABEL" "${GITHUB_SHA}" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > ".cache/sim-pass/matching-${LABEL}.json"
-        timeout-minutes: ${{ matrix.label == 'peon' && 80 || 35 }}
+        timeout-minutes: 35
       - name: Save content-addressed matching sim receipt
         if: steps.sim-inputs.outputs.tree != '' && steps.sim-cache.outputs.cache-hit != 'true'
         continue-on-error: true
