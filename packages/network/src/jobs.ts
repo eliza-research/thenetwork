@@ -109,6 +109,7 @@ const AREAS = [...new Set([...BOROUGHS, ...NEIGHBORHOODS.map(n => n.name.toLower
   .filter(a => a.length >= 3)
   .sort((a, b) => b.length - a.length);
 const AREA_IDS = new Set(AREAS.map(slug));
+const AREA_TEXT = new RegExp(`\\b(?:${AREAS.map(area => area.split(/[^a-z0-9']+/).filter(Boolean).join("[\\s_-]+")).join("|")})\\b`, "gi");
 
 const START_POSTING = /^\s*(?:(?:we(?:'| a)?re|i(?:'| a)?m|we are|i am|now)\s+hiring\b|hiring\s*:|post(?:ing)?\s+(?:a\s+)?(?:new\s+)?job\b|new\s+job\s+post|job\s+post(?:ing)?\s*:)/i;
 const UPDATE_POSTING = /^\s*update\s+(?:my|our|the)\s+(.*?)\b(?:job(?:\s+post(?:ing)?)?|posting|post|role)\b(?=\s*(?:[:;,.!?]|$|[0-9]|to\b))/i;
@@ -189,8 +190,9 @@ export function parsePosting(body: string): PostingDraft {
     d.payMin = undefined;
     d.payMax = undefined;
   }
-  for (const [re, n] of SENIORITY) if (re.test(roleText)) { d.seniority = n; break; }
-  const lvl = /\blevel\s*([1-5])\b/i.exec(roleText);
+  const levelText = roleText.replace(AREA_TEXT, " ");
+  for (const [re, n] of SENIORITY) if (re.test(levelText)) { d.seniority = n; break; }
+  const lvl = /\blevel\s*([1-5])\b/i.exec(levelText);
   if (lvl) d.seniority = Number(lvl[1]);
   // A refusal ("no sponsorship available") is read before an offer ("sponsorship available").
   if (/\bno (?:visa )?sponsorship\b|\b(?:can(?:'|no)?t|cannot|won'?t|don'?t) sponsor\b/i.test(t)) d.sponsors = false;
