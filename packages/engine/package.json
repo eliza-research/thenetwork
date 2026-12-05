@@ -1,9 +1,0 @@
-{
-  "name": "@thenetwork/engine",
-  "version": "0.0.0",
-  "type": "module",
-  "main": "src/index.ts",
-  "dependencies": {
-    "@thenetwork/core": "workspace:*"
-  }
-}

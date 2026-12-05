@@ -206,6 +206,8 @@ test.each([
   ["don't report him and instead block him", true],
   ["don't report him or rather block him", true],
   ["don't report him and please block him", true],
+  ["don't report him or block him instead", true],
+  ["don't report him or block him please", true],
 ])("a refusal of one choice does not refuse the other choice after it: %s", async (answer, blocks) => {
   const w = new Mini([climber("a", "Ana Diaz"), climber("b", "Ben Ito")]);
   await meetAndWaitForFeedback(w);
