@@ -672,7 +672,7 @@ const DIRECT_RECEIVING = `${BOUNDED_LEAD}${RECEIVING_REQUEST}`;
 const CLOCK_RECEIVING = new RegExp(`^${DIRECT_RECEIVING} (?:after|before) ${BOUNDED_TIME}\\b`);
 const TEMPORARY_RECEIVING = new RegExp(`^(?:${DIRECT_RECEIVING} ${SCOPED_WINDOW}|${SCOPED_WINDOW} ${DIRECT_RECEIVING})(?: ${BOUNDED_COURTESY_WORD})*$`);
 const AMBIGUOUS_RECEIVING_CLOCK = new RegExp(`^${DIRECT_RECEIVING} (?:after|before) (?:[01]?\\d|2[0-3])(?: ${BOUNDED_COURTESY_WORD})*$`);
-const AMBIGUOUS_BOUNDED = new RegExp(`^${BOUNDED_REQUEST}\\s+${BOUND_DIRECTION}\\s+(?:[01]?\\d|2[0-3])(?:\\s+(?:or|and)\\s+(?:after|before)\\s+(?:${BOUNDED_TIME}|(?:[01]?\\d|2[0-3])))?(?:\\s+${BOUNDED_COURTESY_WORD})*$`);
+const AMBIGUOUS_BOUNDED = new RegExp(`^${BOUNDED_REQUEST}\\s+${BOUND_DIRECTION}\\s+(?:[01]?\\d|2[0-3])(?:\\s+(?:(?:or|and|o|y)\\s+)?(?:${BOUNDED_REQUEST}\\s+)?${BOUND_DIRECTION}\\s+(?:${BOUNDED_TIME}|(?:[01]?\\d|2[0-3])))?(?:\\s+${BOUNDED_COURTESY_WORD})*$`);
 
 const UNBOUNDED_RECEIVING = new RegExp(`^${DIRECT_RECEIVING}$`);
 
