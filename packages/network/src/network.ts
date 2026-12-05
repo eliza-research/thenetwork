@@ -12862,10 +12862,15 @@ export class ConsentNetwork implements NetworkUnderTest {
   relayRequest(ask: RelayAsk, o: RelayCallOptions): Promise<RelayOutcome> { return this.relayDesk.request(ask, o); }
   relayCancelSwap(memberId: MemberId): number { const n = this.relayDesk.cancelSwaps(memberId); if (n) this.dirty = true; return n; }
   relayMatch(memberId: MemberId, matchId?: string, targetName?: string): RelayMatch | undefined { return this.relayDesk.matchFor(memberId, matchId, targetName).match; }
-  relayLiveMatches(memberId: MemberId): { match: RelayMatch; otherFirstName: string; meeting: boolean }[] {
+  relayLiveMatches(memberId: MemberId): { match: RelayMatch; otherFirstName: string; meeting: boolean; dayAt: number }[] {
     return this.relayDesk.liveMatches(memberId).map(match => {
       const other = this.relayHost().member(match.participants.find(p => p !== memberId)!);
-      return { match, otherFirstName: (other?.firstName ?? "").trim().split(/\s+/)[0] ?? "", meeting: this.opps.get(match.id)?.meetingAt !== undefined };
+      const opp = this.opps.get(match.id);
+      const meeting = opp?.workIntro ? opp.workIntro.videoSlotAt !== undefined : opp?.meetingAt !== undefined;
+      const bookedTimes = opp?.bookedAt ? Object.values(opp.bookedAt) : [];
+      const toldAt = bookedTimes.length ? Math.min(...bookedTimes) : undefined;
+      const dayAt = opp?.workIntro && opp.workIntro.videoSlotAt === undefined ? (opp.workIntro.emailSentAt ?? toldAt ?? opp.createdAt) : match.at;
+      return { match, otherFirstName: (other?.firstName ?? "").trim().split(/\s+/)[0] ?? "", meeting, dayAt };
     });
   }
   photoReviewExpired(itemId: string): void {

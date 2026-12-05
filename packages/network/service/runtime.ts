@@ -2722,7 +2722,7 @@ export class NetworkRuntime {
       const tz = CITY_TZ[isCity(this.city) ? this.city : "nyc"];
       const dayFmt = new Intl.DateTimeFormat("en-US", { timeZone: tz, month: "short", day: "numeric" });
       const live = this.net.relayLiveMatches(memberId as MemberId).map(x => ({ ...x,
-        day: `${x.meeting ? "meeting" : "introduced"} ${dayFmt.format(x.match.at)}` }));
+        day: `${x.meeting ? "meeting" : "introduced"} ${dayFmt.format(x.dayAt)}` }));
       const shown = live.flatMap(({ match, otherFirstName, day }) => {
         const sameName = live.filter(x => x.otherFirstName.toLowerCase() === otherFirstName.toLowerCase());
         const label = contextItemLabel(sameName.length, sameName.filter(x => x.day === day).length);
