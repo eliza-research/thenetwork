@@ -116,3 +116,47 @@ test("CLOSE to a pause text that named no introduction asks first when an introd
     expect(x.net.exportState().opps.find(o => o.id === oppId)!.stage).toBe("probing");
   }
 });
+
+test("polite standing commands manage the request they name and reject questions", async () => {
+  const x = new Mini([climber, belayer], { inlineJudge: holdEveryItem.inline, onboardingRequests: false });
+  await x.onboard("a", "b");
+  await x.say("a", "Find me a climbing partner.");
+  const request = x.net.exportState().requests.at(-1)!;
+  const oppId = request.oppId!;
+  await x.net.tick(x.clock.now());
+  expect(x.net.review(oppId, "approve", { reviewer: "sim_staff" })).toBe(true);
+  expect(await x.runUntil(() => x.probed("a"))).toBe(true);
+  await x.say("a", "Yes, that works for me.");
+  expect(await x.runUntil(() => x.probed("b"))).toBe(true);
+  await x.until(22);
+  await x.say("b", "No, thanks.");
+  expect(x.net.exportState().opps.find(o => o.id === oppId)!.stage).toBe("closed");
+
+  expect(command(x, "what am I looking for please?", "list-1").kind).toBe("reply");
+  expect(command(x, "pause 1 please", "pause-1").kind).toBe("reply");
+  expect(x.net.exportState().requests.find(r => r.id === request.id)!).toMatchObject({ withdrawn: true, closed: true });
+
+  expect(standingIntentCommand("please pause 1")).toEqual({ kind: "PauseIntent", target: { kind: "position", position: 1 } });
+  expect(standingIntentCommand("resume 1, thanks")).toEqual({ kind: "ResumeIntent", target: { kind: "position", position: 1 } });
+  expect(standingIntentCommand("close 1 thank you")).toEqual({ kind: "CloseIntent", target: { kind: "position", position: 1 } });
+  expect(standingIntentCommand("undo please")).toEqual({ kind: "UndoIntent" });
+  expect(standingIntentCommand("keep please")).toEqual({ kind: "KeepIntent", target: { kind: "pending" } });
+  expect(standingIntentCommand("thanks, pause 1")).toEqual({ kind: "PauseIntent", target: { kind: "position", position: 1 } });
+  expect(standingIntentCommand("thank you, close 1")).toEqual({ kind: "CloseIntent", target: { kind: "position", position: 1 } });
+  expect(standingIntentCommand("thanks so much, resume 1")).toEqual({ kind: "ResumeIntent", target: { kind: "position", position: 1 } });
+  expect(standingIntentCommand("list my intents 2, thanks")).toEqual({ kind: "ListIntents", page: 2 });
+  expect(standingIntentCommand("please list my intents")).toEqual({ kind: "ListIntents", page: 1 });
+  for (const text of [
+    "thanks",
+    "please",
+    "she said pause 1 please",
+    "pause please",
+    "pause 1 please?",
+    "close 1 please?",
+    "please close 1?",
+    "undo please?",
+    "keep please?",
+  ]) {
+    expect(standingIntentCommand(text), text).toBeUndefined();
+  }
+});
