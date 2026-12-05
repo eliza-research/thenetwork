@@ -12225,7 +12225,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       for (const id of o.participants) {
         if (id === o.seat.manager || o.status.get(id) !== "available") continue;
         const m = this.members.get(id);
-        if (m) this.send(m, SEAT_COPY.postingClosed, { type: "info", proposalId: o.id }, "cancellation");
+        if (m) this.send(m, SEAT_COPY.postingClosed, { type: "cancellation", proposalId: o.id }, "cancellation", { key: `opportunity-release:${o.id}:${id}` });
       }
       this.ctx.log("seat_ended", { oppId: o.id, seat: seatId, reason });
       this.close(o, reason);

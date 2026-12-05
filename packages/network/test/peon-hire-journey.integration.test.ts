@@ -270,3 +270,30 @@ test.skipIf(!pgAvailable)("a Peon member whose age the platform does not know is
   await runtime().deliver();
   expect(await db`select id from network.messages where app_id = 'peon' and member_id = ${unknown} and opportunity_id is not null`).toEqual([]);
 }, 300_000);
+
+test.skipIf(!pgAvailable)("a candidate who said yes hears that the posting closed before the manager answered", async () => {
+  expect((await staff("/matching", { on: true })).status).toBe(200);
+  const role = "sales rep", employerPhone = "+12125550230", candidatePhone = "+12125550231";
+  const employer = (await join(employerPhone, "My name is Emi. I am 41 years old.")).id!;
+  await postOnLine(employerPhone, role);
+  await verify(employer, "Company 7");
+  const candidate = (await join(candidatePhone, "My name is Cai. I am 31 years old.")).id!;
+  expect(await saveSearch(candidatePhone, role)).toEqual(["I saved your Peon job search. I'll ask you before any introduction."]);
+  const item = pairOf(await matchingDay([employerPhone, candidatePhone]), candidate, employer)!;
+  expect(await decide(item)).toEqual({ ok: true });
+  await runtime().deliver();
+  await turn(candidatePhone, "Yes");
+  await runtime().deliver();
+  expect((await messagesOf(item.oppId)).find(m => m.to === employer)).toMatchObject({ type: "probe", status: "sent" });
+
+  expect((await turn(employerPhone, "We filled it.")).body.replies[0]).toMatch(/^Close your sales rep post\?/);
+  expect((await turn(employerPhone, "yes")).body.replies[0]).toMatch(/^Closed: sales rep\./);
+  await runtime().deliver();
+  const after = await messagesOf(item.oppId);
+  expect(after.filter(m => m.to === candidate && m.type !== "probe")).toEqual([
+    expect.objectContaining({ body: expect.stringContaining("That job is no longer open"), status: "sent" }),
+  ]);
+  expect(after.filter(m => m.type === "proposal")).toEqual([]);
+  expect(after.some(m => /Emi|Cai/.test(m.body))).toBe(false);
+  expect(await stateOf(item.oppId)).toBe("SKIPPED");
+}, 300_000);
