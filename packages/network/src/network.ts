@@ -166,7 +166,7 @@ import { draftUsesMatchingSlot, newMatchCategoryAllowed, newMatchParticipationAl
 import { allDesireById, DESIRES, desireById, INTERESTS, skillFirstPerson, SKILLS, type DesireDef } from "@thenetwork/engine/src/packs/network/vocabulary.ts";
 import { JOB_INTENT } from "@thenetwork/engine/src/packs/peon/schema.ts";
 import { birthdayRecorded, minorNoticeFor, minorScopeNoticeDue, scopeNoticeTurnOpens, soloTeenApp, statedAgeNow, teenBirthDateContradicted, type MinorNotice } from "../../core/src/generated/textEnrollment.ts";
-import { ageAnswer, agesStated, allergyRetracted, availabilityTags, birthChoiceAnswer, birthDateAnswer, birthDateStated, classify, classifyStructuredTags, counterTimeChoices, explicitlyBusyThisWeek, explicitRepeatRequest, EXACT_COUNTER_DAY, extractCofounderDetails, extractProfile, extractRedLineTags, feedbackOf, isCompleteParticipationRefusal, isNamedProbeTime, isProbeCounterTime, NOBODY_CAME, consentOf, normText, parseProbeReply, planAgainOf, plansPlaceQuestionFor, plansPlaceQuestionForCity, probeCounterTimeDecision, publicPlanLocation, sentencesOf, statedAge, unclearBirthDateAnswer, type BirthChoice, type Classified, type CofounderDetails, type TimeOption } from "./classify.ts";
+import { againDeclineForCounterpart, ageAnswer, agesStated, allergyRetracted, availabilityTags, birthChoiceAnswer, birthDateAnswer, birthDateStated, classify, classifyStructuredTags, counterTimeChoices, explicitlyBusyThisWeek, explicitRepeatRequest, EXACT_COUNTER_DAY, extractCofounderDetails, extractProfile, extractRedLineTags, feedbackOf, isCompleteParticipationRefusal, isNamedProbeTime, isProbeCounterTime, NOBODY_CAME, consentOf, normText, parseProbeReply, planAgainOf, plansPlaceQuestionFor, plansPlaceQuestionForCity, probeCounterTimeDecision, publicPlanLocation, sentencesOf, statedAge, unclearBirthDateAnswer, type BirthChoice, type Classified, type CofounderDetails, type TimeOption } from "./classify.ts";
 import { mergeConsent, type Understand, type Understood } from "./extract.ts";
 import {
   directInviteVouch, inviteReviewContactToken, inviteReviewReference, inviteVouchEvidence, inviteVouchRisk, isMemberInvitationLink,
@@ -2361,7 +2361,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     const answersFeedback = aw?.kind === "feedback" && c.kind !== "invite_friend" &&
       (!isRequest || (c.kind === "people_request" && !c.directPeopleAsk && feedbackOpp &&
         !feedbackOpp.plan && !feedbackOpp.seat && feedbackOpp.participants.length === 2 &&
-        explicitRepeatRequest(body, { requireCounterpart: true })));
+        (explicitRepeatRequest(body, { requireCounterpart: true }) || this.namedRepeatRequest(body, feedbackOpp, m.id, true))));
     if (answersFeedback || ((c.kind === "feedback_like" || factualFeedback) && aw?.kind !== "interview")) {
       // spec/meetingSettlement.md, "A feedback reply needs receipt of its exact prompt"
       const o = aw?.kind === "feedback" ? feedbackOpp : this.feedbackDue(m, now);
@@ -7196,6 +7196,43 @@ export class ConsentNetwork implements NetworkUnderTest {
     return o.meetingAt !== undefined && meetingFeedbackCandidate(o.stage === "done", o.status.get(id) === "yes", o.feedbackFrom.has(id), now - o.meetingAt);
   }
 
+  private namedRepeatRequest(body: string, o: Opp, id: MemberId, requireCounterpart = false): boolean {
+    if (o.plan || o.participants.length !== 2) return false;
+    const other = o.participants.find(p => p !== id);
+    const counterpart = other ? this.members.get(other) : undefined;
+    if (!counterpart) return false;
+    let text = body.toLowerCase().replace(/[‘’ʼ]/g, "'");
+    if (text.includes("?")) return false;
+    const before = text;
+    const meet = requireCounterpart ? "meet them again" : "meet again";
+    const see = requireCounterpart ? "meet them again" : "see them again";
+    const hang = requireCounterpart ? "meet them again" : "hang out again";
+    const together = requireCounterpart ? "meet them again" : "get together again";
+    for (const name of [counterpart.first, counterpart.display]) {
+      const key = name.trim().toLowerCase();
+      if (key.length < 2) continue;
+      const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      text = text
+        .replace(new RegExp(`\\bmeet up with ${escaped} again\\b`, "g"), meet)
+        .replace(new RegExp(`\\bmeet ${escaped} again\\b`, "g"), meet)
+        .replace(new RegExp(`\\bsee ${escaped} again\\b`, "g"), see)
+        .replace(new RegExp(`\\bhang out with ${escaped} again\\b`, "g"), hang)
+        .replace(new RegExp(`\\bget together with ${escaped} again\\b`, "g"), together)
+        .replace(new RegExp(`\\bmeet up again with ${escaped}\\b`, "g"), meet)
+        .replace(new RegExp(`\\bmeet again with ${escaped}\\b`, "g"), meet)
+        .replace(new RegExp(`\\bhang out again with ${escaped}\\b`, "g"), hang)
+        .replace(new RegExp(`\\bget together again with ${escaped}\\b`, "g"), together);
+    }
+    return text !== before && (requireCounterpart ? explicitRepeatRequest(text, { requireCounterpart: true }) : explicitRepeatRequest(text));
+  }
+
+  private namedAgainDecline(body: string, o: Opp, id: MemberId): boolean {
+    if (o.plan || o.participants.length !== 2) return false;
+    const other = o.participants.find(p => p !== id);
+    const counterpart = other ? this.members.get(other) : undefined;
+    return counterpart ? againDeclineForCounterpart(body, [counterpart.first, counterpart.display]) : false;
+  }
+
   private feedbackDue(m: MemberState, now: number): Opp | undefined {
     let latest: Opp | undefined;
     let latestStart = -Infinity;
@@ -7254,6 +7291,7 @@ export class ConsentNetwork implements NetworkUnderTest {
   private onFeedback(m: MemberState, o: Opp, body: string, f: ReturnType<typeof feedbackOf>, attendanceOpen: boolean) {
     o.feedbackFrom.add(m.id);
     const now = this.now();
+    if (this.namedAgainDecline(body, o, m.id)) f.again = false;
     this.ctx.log("feedback", {
       memberId: m.id, proposalId: o.id, sentiment: f.sentiment, selfNoShow: f.selfNoShow, otherNoShow: f.otherNoShow, again: f.again,
       ...(f.notInterested ? { notInterested: true } : {}),
@@ -7335,7 +7373,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     }
     const repeatConsent = !o.plan && !o.seat && o.participants.length === 2 && recordsRepeatConsent(
       deliveredInvitee(o.status.get(m.id) === "yes", o.bookedAt?.[m.id] !== undefined),
-      explicitRepeatRequest(body), f.sentiment === "negative", f.selfNoShow || otherMissing,
+      explicitRepeatRequest(body) || this.namedRepeatRequest(body, o, m.id), f.sentiment === "negative", f.selfNoShow || otherMissing,
     );
     const cue = checkInReport(body) ?? (f.otherNoShow ? "no_show" : undefined);
     const subject = !o.plan && others.length === 1 ? this.members.get(others[0]!) : undefined;
