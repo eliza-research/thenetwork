@@ -95,6 +95,9 @@ test("future-tense late warnings, 'late by N min', and 3-digit ETAs reach the bo
     "I’ll be an hour and 30 minutes late",
     "I’m running 1 hour 30 minutes late",
     "sorry, running late by an hour and a half",
+    "I’m running an hour and a quarter late",
+    "sorry, running late by an hour and a quarter",
+    "I’ll be 1 and a half hours late",
   ]) {
     const { world, oppId, meetingAt } = await booked();
     const mark = world.mark();
@@ -113,8 +116,14 @@ test("future-tense late warnings, 'late by N min', and 3-digit ETAs reach the bo
   expect(parseLateArrivalReport("I’ll be an hour and 30 minutes late")).toEqual({ isLate: true, etaMinutes: 90 });
   expect(parseLateArrivalReport("I’m running 1 hour 30 minutes late")).toEqual({ isLate: true, etaMinutes: 90 });
   expect(parseLateArrivalReport("I’m running an hour and 5 minutes late")).toEqual({ isLate: true, etaMinutes: 65 });
+  expect(parseLateArrivalReport("I’m running an hour and a quarter late")).toEqual({ isLate: true, etaMinutes: 75 });
+  expect(parseLateArrivalReport("sorry, running late by an hour and a quarter")).toEqual({ isLate: true, etaMinutes: 75 });
+  expect(parseLateArrivalReport("I’ll be 1 and a half hours late")).toEqual({ isLate: true, etaMinutes: 90 });
+  expect(parseLateArrivalReport("I’m running 2 and a half hours late")).toEqual({ isLate: true, etaMinutes: 90 });
   expect(parseLateArrivalReport("I’ll be there in an hour")).toEqual({ isLate: false });
   expect(parseLateArrivalReport("I’ll be there in an hour and a half")).toEqual({ isLate: false });
+  expect(parseLateArrivalReport("I’ll be there in an hour and a quarter")).toEqual({ isLate: false });
+  expect(parseLateArrivalReport("I’ll be there in 1 and a half hours")).toEqual({ isLate: false });
   const { world, meetingAt } = await booked();
   const mark = world.mark();
   world.clock.set(meetingAt - HOUR);
