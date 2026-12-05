@@ -46,7 +46,7 @@ import { cancelTravelPresence, saveTravelPresence, travelCancellationCommand, tr
 import { soloReplyReplayAllowed } from "../../core/src/generated/soloConcierge.ts";
 import { readSoloConciergePlan, soloConciergeReply, soloConciergeRequest, soloVenueFallbacks } from "./solo-concierge.ts";
 import { purgeExpiredVenueCache } from "../../platform/src/venue-store.ts";
-import { applyPeonGigSearchCommand, peonGigSearchCommand, purgePeonGigDrafts } from "./peon-gig-search.ts";
+import { applyPeonGigSearchCommand, namesPeonGigSearch, peonGigSearchCommand, peonGigSearchReplyCurrent, purgePeonGigDrafts } from "./peon-gig-search.ts";
 import { canonicalExchangeRef, defaultExchangeTtlMs, EXCHANGE_REF_RE, parseExchangeCommand, resolveMemberExchangeTarget } from "../src/exchange.ts";
 import { createExchangeItem, exchangeMemberSafetyProblem, getExchangeItemByRef, handleExchangeStaff, listMemberExchangeItems, purgeExpiredExchangeItems, renewExchangeItem, resolveMemberQualityBand, updateExchangeItemStatus, writeExchangeStaffAudit } from "./exchange-store.ts";
 import { ExternalFallbackOrchestrator, parseFallbackSmsCommand, purgeExpiredExternalRecCache, recordSupplyGapSignalToMarketing, type SupplyGapPocketSignal } from "./fallback.ts";
@@ -3116,7 +3116,7 @@ export class NetworkService implements RuntimeHost {
 
   /** A standalone app keyword, a prepared Peon signup, or an explicitly app-named Peon command. */
   namedApp(text: string): AppId | undefined {
-    if (namesPeonSearch(text)) return "peon";
+    if (namesPeonSearch(text) || namesPeonGigSearch(text)) return "peon";
     const lineBreak = text.indexOf("\n");
     if (lineBreak >= 0) {
       const header = text.slice(0, lineBreak).replace(/\r$/, "");
@@ -6182,8 +6182,11 @@ export class NetworkService implements RuntimeHost {
         const memberId = handled.memberId;
         const rt = handled.app && isBusinessDomain(handled.app) && memberId ? await this.runtimeOfMember(handled.app, memberId) : undefined;
         const command = peonSearchCommand(input.text);
-        const current = rt && memberId && command && handled.replies.length === 1 && await rt.scoped(tx =>
-          peonSearchReplyCurrent(tx, this.accountsFor(tx), { app: rt.app, memberId, e164: input.from }, command, handled.replies[0]!, this.clock.now()));
+        const gigCommand = command ? undefined : peonGigSearchCommand(input.text);
+        const current = rt && memberId && (command || gigCommand) && handled.replies.length === 1 && await rt.scoped(tx =>
+          command
+            ? peonSearchReplyCurrent(tx, this.accountsFor(tx), { app: rt.app, memberId, e164: input.from }, command, handled.replies[0]!, this.clock.now())
+            : peonGigSearchReplyCurrent(tx, this.accountsFor(tx), { app: rt.app, memberId, e164: input.from }, gigCommand!, handled.replies[0]!, this.clock.now()));
         if (!current) return json({error: "turn_peon_search_changed", retryable: false}, 409);
       }
       if (handled.reason === "travel_presence" && handled.replies.length) {
