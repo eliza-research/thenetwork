@@ -579,6 +579,8 @@ export class World {
 
   get(id: MemberId): MemberIndex | undefined { return this.members.get(id); }
 
+  activeFacetsOf(id: MemberId): readonly Facet[] { return this.allFacetsByMember.get(this.canonical(id)) ?? []; }
+
   /** Where a member is during [start,end): city -> intervals. Temporary presence overrides home (ME-011). Delegates to the pack's geo model. */
   location(id: MemberId, start: number, end: number): Map<City, Interval[]> {
     return this.pack.geo.location(this, id, start, end);
