@@ -997,7 +997,7 @@ export function extractRedLineTags(body: string): string[] {
   const noAllergies = /\bno\s+(?:food\s+)?allergies\b|\bno\s+dietary\s+restrictions\b/i.test(t);
   for (const s of sentencesOf(t)) {
     for (const [tag, rx, selfNegative] of RED_LINE_RULES) {
-      if (tag === "severe_allergen" && noAllergies && !/\b(?:peanut|nut|shellfish|sesame|dairy|egg|fish|soy|anaphylac|epi[- ]?pen|allergic\s+to)\b/i.test(s.text)) continue;
+      if (tag === "severe_allergen" && noAllergies && !/\b(?:peanuts?|nuts?|shellfish|sesame|dairy|eggs?|fish|soy|anaphylac\w*|epi[- ]?pen|allergic\s+to|allerg(?:y|ies)\s+to)\b/i.test(s.text)) continue;
       const m = rx.exec(s.text);
       if (!m) continue;
       const before = s.text.slice(0, m.index).split(/[,;:]|\b(?:but|though|however)\b/).pop() ?? "";
