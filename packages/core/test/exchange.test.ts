@@ -77,6 +77,10 @@ describe("Local Exchange contraband, childcare & rideshare safe boundaries", () 
     expect(checkExchangeContraband("Cats for sale").reasons).toContain("live_animal_sale");
     expect(checkExchangeContraband("Dog toy for sale, like new").ok).toBe(true);
     expect(checkExchangeContraband("Hot dogs for sale at the fair").ok).toBe(true);
+    expect(checkExchangeContraband("Corn dogs for sale at the fair").ok).toBe(true);
+    expect(checkExchangeContraband("Chili dogs for sale").ok).toBe(true);
+    expect(checkExchangeContraband("Hot  dogs for sale").ok).toBe(true);
+    expect(checkExchangeContraband("hot-dogs for sale").ok).toBe(true);
     expect(checkExchangeContraband("Send Zelle deposit to hold apartment before viewing").reasons).toContain("financial_scam");
     expect(checkExchangeContraband("Clean road bike 56cm aluminum frame, cash in person").ok).toBe(true);
   });
