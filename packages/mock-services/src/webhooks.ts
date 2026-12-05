@@ -1,6 +1,38 @@
-import { createHmac } from "node:crypto";
+import { createHmac, createSign, generateKeyPairSync, type KeyObject } from "node:crypto";
 import { DELIVERY_HEADER, SIGNATURE_HEADER, signBlooioPayload } from "@thenetwork/blooio";
 import type { MockClockAdapter, MockSessionState, WebhookSubscription } from "./state.ts";
+
+let cachedSendGridKeys: { privateKey: KeyObject; publicKeyPem: string } | undefined;
+
+function getSendGridKeys(): { privateKey: KeyObject; publicKeyPem: string } {
+  if (!cachedSendGridKeys) {
+    const { privateKey, publicKey } = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
+    cachedSendGridKeys = {
+      privateKey,
+      publicKeyPem: publicKey.export({ type: "spki", format: "pem" }).toString(),
+    };
+  }
+  return cachedSendGridKeys;
+}
+
+export function getSendGridWebhookPublicKeyPem(): string {
+  return getSendGridKeys().publicKeyPem;
+}
+
+export function signSendGridPayload(
+  timestampSec: number,
+  rawBody: string,
+  privateKeyPem?: string,
+): string {
+  const key =
+    privateKeyPem && privateKeyPem.includes("PRIVATE KEY")
+      ? privateKeyPem
+      : getSendGridKeys().privateKey;
+  const signer = createSign("sha256");
+  signer.update(`${timestampSec}${rawBody}`, "utf8");
+  signer.end();
+  return signer.sign(key, "base64");
+}
 
 export interface DispatchedWebhookResult {
   deliveryId: string;
@@ -80,7 +112,7 @@ export class WebhookDispatcher {
     state: MockSessionState,
     service: WebhookSubscription["service"],
     eventType: string,
-    payload: Record<string, unknown>,
+    payload: Record<string, unknown> | readonly Record<string, unknown>[],
   ): Promise<DispatchedWebhookResult[]> {
     const subs = [...state.webhooks.values()].filter(
       (sub) =>
@@ -175,11 +207,11 @@ export class WebhookDispatcher {
     sub: WebhookSubscription,
     service: WebhookSubscription["service"],
     eventType: string,
-    payload: Record<string, unknown>,
+    payload: Record<string, unknown> | readonly Record<string, unknown>[],
   ): Promise<DispatchedWebhookResult> {
     this.deliverySeq += 1;
     const deliveryId = `whd_${state.seed}_${this.deliverySeq.toString(36).padStart(6, "0")}`;
-    const rawBody = JSON.stringify(payload);
+    let wireBody = JSON.stringify(payload);
     const tsSec = this.clock.unixSec();
     const headers: Record<string, string> = {
       "content-type": "application/json",
@@ -187,42 +219,47 @@ export class WebhookDispatcher {
     };
 
     if (service === "blooio") {
-      headers[SIGNATURE_HEADER] = signBlooioPayload(sub.secret, rawBody, tsSec);
+      headers[SIGNATURE_HEADER] = signBlooioPayload(sub.secret, wireBody, tsSec);
       headers[DELIVERY_HEADER] = deliveryId;
     } else if (service === "resend") {
       headers["svix-id"] = deliveryId;
       headers["svix-timestamp"] = String(tsSec);
-      headers["svix-signature"] = signSvixPayload(sub.secret, deliveryId, tsSec, rawBody);
+      headers["svix-signature"] = signSvixPayload(sub.secret, deliveryId, tsSec, wireBody);
     } else if (service === "luma") {
-      headers["x-luma-signature"] = signLumaPayload(sub.secret, rawBody);
+      headers["x-luma-signature"] = signLumaPayload(sub.secret, wireBody);
       headers["x-luma-timestamp"] = String(tsSec);
     } else if (service === "dub") {
-      headers["dub-signature"] = signDubPayload(sub.secret, rawBody);
+      headers["dub-signature"] = signDubPayload(sub.secret, wireBody);
     } else if (service === "stripe") {
-      headers["stripe-signature"] = signStripePayload(sub.secret, tsSec, rawBody);
+      headers["stripe-signature"] = signStripePayload(sub.secret, tsSec, wireBody);
     } else if (service === "twilio") {
       const formParams: Record<string, string> = {};
-      for (const [k, v] of Object.entries(payload)) {
-        formParams[k] = typeof v === "string" ? v : String(v ?? "");
+      if (!Array.isArray(payload)) {
+        for (const [k, v] of Object.entries(payload)) {
+          formParams[k] = typeof v === "string" ? v : String(v ?? "");
+        }
       }
+      wireBody = new URLSearchParams(formParams).toString();
+      headers["content-type"] = "application/x-www-form-urlencoded";
       headers["x-twilio-signature"] = signTwilioSignature(sub.secret, sub.url, formParams);
     } else if (service === "sendgrid") {
+      if (!Array.isArray(payload)) {
+        wireBody = JSON.stringify([payload]);
+      }
       headers["x-twilio-email-event-webhook-timestamp"] = String(tsSec);
-      headers["x-twilio-email-event-webhook-signature"] = createHmac("sha256", sub.secret)
-        .update(`${tsSec}${rawBody}`)
-        .digest("base64");
+      headers["x-twilio-email-event-webhook-signature"] = signSendGridPayload(tsSec, wireBody, sub.secret);
     } else if (service === "postmark") {
       headers["x-postmark-signature"] = createHmac("sha256", sub.secret)
-        .update(rawBody)
+        .update(wireBody)
         .digest("hex");
     } else if (service === "rentahuman") {
-      headers["x-rentahuman-signature"] = signGenericHmacPayload(sub.secret, rawBody);
+      headers["x-rentahuman-signature"] = signGenericHmacPayload(sub.secret, wireBody);
       headers["x-webhook-signature"] = headers["x-rentahuman-signature"];
     } else if (service === "tremendous") {
-      headers["tremendous-webhook-signature"] = signTremendousPayload(sub.secret, rawBody);
+      headers["tremendous-webhook-signature"] = signTremendousPayload(sub.secret, wireBody);
       headers["x-webhook-signature"] = headers["tremendous-webhook-signature"];
     } else {
-      headers["x-webhook-signature"] = signGenericHmacPayload(sub.secret, rawBody);
+      headers["x-webhook-signature"] = signGenericHmacPayload(sub.secret, wireBody);
       headers["x-webhook-timestamp"] = String(tsSec);
     }
 
@@ -233,7 +270,7 @@ export class WebhookDispatcher {
       const res = await this.fetchFn(sub.url, {
         method: "POST",
         headers,
-        body: rawBody,
+        body: wireBody,
         signal: AbortSignal.timeout(5_000),
       });
       status = res.status;

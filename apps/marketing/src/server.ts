@@ -6,7 +6,7 @@ import {
   startMockServices,
   type MockServicesServer,
 } from "../../../packages/mock-services/src/index.ts";
-import { createTwinFetch } from "../../../packages/mock-services/src/twin-fetch.ts";
+import { installTwinFetch } from "../../../packages/mock-services/src/twin-fetch.ts";
 import {
   SIGNATURE_HEADER as BLOOIO_SIGNATURE_HEADER,
   verifyBlooioSignature,
@@ -982,6 +982,7 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
   const emulateActive = Boolean(emulateRequested && !isDeployedEnvironment(baseEnv));
   let embeddedMock: MockServicesServer | null = null;
   let savedOriginalFetch: typeof fetch | null = null;
+  let restoreTwinFetch: (() => void) | null = null;
   const cleanupSteps: Array<() => Promise<void> | void> = [];
   const runBootCleanup = async (): Promise<void> => {
     for (let i = cleanupSteps.length - 1; i >= 0; i -= 1) {
@@ -1014,17 +1015,20 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
     env.MARKETING_GMAIL_BASE_URL = `${embeddedMock.url}/gmail`;
     env.MARKETING_WDA_URL = `${embeddedMock.url}/wda`;
     savedOriginalFetch = globalThis.fetch;
-    globalThis.fetch = createTwinFetch({
+    const installed = installTwinFetch({
       mockBaseUrl: embeddedMock.url,
       strict: true,
       baseFetch: savedOriginalFetch,
       env,
     });
+    restoreTwinFetch = installed.restore;
     cleanupSteps.push(() => {
-      if (savedOriginalFetch) {
-        globalThis.fetch = savedOriginalFetch;
-        savedOriginalFetch = null;
+      if (restoreTwinFetch) {
+        const restore = restoreTwinFetch;
+        restoreTwinFetch = null;
+        restore();
       }
+      savedOriginalFetch = null;
     });
   }
   const activeMockBase = embeddedMock?.url ?? resolveMockBaseUrl(env);
@@ -1044,6 +1048,50 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
   const compliance =
     opts.compliance ?? new MarketingComplianceRuntime({ env, clock });
   await compliance.hydrateFromStore(opts.store).catch(() => undefined);
+
+  const WEBHOOK_REPLAY_STATE_KEY = "webhooks:replay_dedupe";
+  const WEBHOOK_REPLAY_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+  const WEBHOOK_REPLAY_MAX_ENTRIES = 4_096;
+  const webhookReplaySeen = new Map<string, number>();
+  const hydratedReplays = await opts.store
+    .getRuntimeState<Record<string, unknown>>(WEBHOOK_REPLAY_STATE_KEY)
+    .catch(() => null);
+  if (hydratedReplays && typeof hydratedReplays === "object") {
+    const cutoff = clock.now() - WEBHOOK_REPLAY_TTL_MS;
+    for (const [key, val] of Object.entries(hydratedReplays)) {
+      if (typeof val === "number" && Number.isFinite(val) && val >= cutoff) {
+        webhookReplaySeen.set(key, val);
+      }
+    }
+  }
+  const pruneWebhookReplays = (nowMs: number): void => {
+    const cutoff = nowMs - WEBHOOK_REPLAY_TTL_MS;
+    for (const [k, ts] of webhookReplaySeen) {
+      if (ts < cutoff) webhookReplaySeen.delete(k);
+    }
+    while (webhookReplaySeen.size > WEBHOOK_REPLAY_MAX_ENTRIES) {
+      const oldest = webhookReplaySeen.keys().next().value;
+      if (oldest === undefined) break;
+      webhookReplaySeen.delete(oldest);
+    }
+  };
+  const isWebhookReplayed = (dedupeKey: string): boolean => {
+    const prev = webhookReplaySeen.get(dedupeKey);
+    if (prev === undefined) return false;
+    if (clock.now() - prev > WEBHOOK_REPLAY_TTL_MS) {
+      webhookReplaySeen.delete(dedupeKey);
+      return false;
+    }
+    return true;
+  };
+  const markWebhookProcessed = async (dedupeKey: string): Promise<void> => {
+    const nowMs = clock.now();
+    webhookReplaySeen.set(dedupeKey, nowMs);
+    pruneWebhookReplays(nowMs);
+    await opts.store
+      .setRuntimeState(WEBHOOK_REPLAY_STATE_KEY, Object.fromEntries(webhookReplaySeen))
+      .catch(() => undefined);
+  };
   const analytics = new MarketingAnalyticsRuntime({ store: opts.store, clock, env });
   cleanupSteps.push(() => analytics.shutdown().catch(() => undefined));
   await analytics.hydrateFromStore().catch(() => undefined);
@@ -2258,6 +2306,16 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
                 },
               );
             if (digits && dealId) {
+              const dtmfSid =
+                request.headers.get("i-twilio-idempotency-token")?.trim() ||
+                (formParams.CallSid ?? formParams.MessageSid ?? "").trim();
+              const dtmfDedupeKey = dtmfSid ? `twilio:dtmf:${dtmfSid}:${dealId}:${digits}` : null;
+              if (dtmfDedupeKey && isWebhookReplayed(dtmfDedupeKey)) {
+                if (wantsTwiml) {
+                  return twimlResponse("Thank you. Your venue phone number is now verified. Goodbye.");
+                }
+                return jsonResponse({ ok: true, source: "twilio", verified: true, dealId, dedupeKey: dtmfDedupeKey, replayed: true });
+              }
               const deal = await opts.store.getBdDeal(dealId);
               if (!deal) {
                 return wantsTwiml
@@ -2275,6 +2333,7 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
                   detail: { callSid: formParams.CallSid ?? null },
                 });
                 eventHub.publish("bd_deal", { action: "callback_verified", id: updated.id });
+                if (dtmfDedupeKey) await markWebhookProcessed(dtmfDedupeKey);
                 if (wantsTwiml) {
                   return twimlResponse("Thank you. Your venue phone number is now verified. Goodbye.");
                 }
@@ -2297,6 +2356,23 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
             const isStop = isGlobalOptOutText(bodyText) || optOutType === "STOP";
             const rawFrom = (formParams.From ?? formParams.from ?? "").trim();
             const normalizedPhone = rawFrom ? normalizeE164Phone(rawFrom) : null;
+            const twilioSid =
+              request.headers.get("i-twilio-idempotency-token")?.trim() ||
+              (formParams.MessageSid ?? formParams.SmsSid ?? formParams.CallSid ?? "").trim();
+            const twilioDedupeKey = twilioSid
+              ? `twilio:sid:${twilioSid}`
+              : `twilio:sha256:${createHash("sha256").update(rawText).digest("hex").slice(0, 32)}`;
+            if (isWebhookReplayed(twilioDedupeKey)) {
+              return jsonResponse({
+                ok: true,
+                source: "twilio",
+                provider: "twilio",
+                isStop: isStop || isMinorSignal,
+                isMinor: isMinorSignal,
+                dedupeKey: twilioDedupeKey,
+                replayed: true,
+              });
+            }
             if ((isStop || isMinorSignal) && normalizedPhone) {
               const phoneHash = keyedContactHash("phone", normalizedPhone, env) ?? normalizedPhone;
               const legacyPhoneHash = env.PLATFORM_HASH_KEY
@@ -2359,6 +2435,7 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
                   503,
                 );
               }
+              await markWebhookProcessed(twilioDedupeKey);
               return jsonResponse({
                 ok: true,
                 source: "twilio",
@@ -2367,10 +2444,12 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
                 isMinor: isMinorSignal,
                 cancelledOutreach: cancelledCount,
                 platformSuppression,
+                dedupeKey: twilioDedupeKey,
               });
             }
             eventHub.publish("outreach", { action: "webhook_twilio", callSid: formParams.CallSid ?? null });
-            return jsonResponse({ ok: true, source: "twilio", isStop: false });
+            await markWebhookProcessed(twilioDedupeKey);
+            return jsonResponse({ ok: true, source: "twilio", isStop: false, dedupeKey: twilioDedupeKey });
           }
 
           if (path === "/api/webhooks/stripe") {
@@ -2802,6 +2881,171 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
             });
           }
 
+          if (path === "/api/webhooks/network-attribution" || path === "/api/webhooks/attribution") {
+            const sigHeader =
+              request.headers.get("x-network-attribution-signature") ??
+              request.headers.get("x-attribution-signature") ??
+              request.headers.get("x-webhook-signature");
+            const authHeader = request.headers.get("authorization");
+            const expectedBearer = (env.MARKETING_ATTRIBUTION_TOKEN ?? env.MARKETING_TOKEN)?.trim();
+            const bearerOk =
+              Boolean(expectedBearer) &&
+              Boolean(authHeader) &&
+              authHeader!.startsWith("Bearer ") &&
+              (() => {
+                const supplied = Buffer.from(authHeader!.slice("Bearer ".length).trim(), "utf8");
+                const target = Buffer.from(expectedBearer!, "utf8");
+                return supplied.length === target.length && timingSafeEqual(supplied, target);
+              })();
+            const secret = env.MARKETING_ATTRIBUTION_SECRET ?? env.MARKETING_WEBHOOK_SECRET;
+            const hmacOk = verifyWebhookHmac(rawText, sigHeader, secret, deployedEnv);
+            if (!hmacOk && !bearerOk) {
+              return jsonResponse({ error: "Invalid network attribution signature" }, 401);
+            }
+            if (payload.isAdultVerified !== true) {
+              return jsonResponse({ ok: true, ignored: "not_adult_verified" });
+            }
+            const appId = parseBrandAppId(payload.app ?? payload.appId, "ntwrk");
+            const memberId =
+              typeof payload.memberId === "string" && payload.memberId.trim()
+                ? payload.memberId.trim().slice(0, 128)
+                : "";
+            const attrObj =
+              payload.attribution && typeof payload.attribution === "object" && !Array.isArray(payload.attribution)
+                ? (payload.attribution as Record<string, unknown>)
+                : {};
+            const qrBatchCode =
+              (typeof attrObj.qrCode === "string" && attrObj.qrCode.trim()) ||
+              (typeof attrObj.qrBatch === "string" && attrObj.qrBatch.trim()) ||
+              null;
+            const utmCampaign =
+              typeof attrObj.utmCampaign === "string" && attrObj.utmCampaign.trim()
+                ? attrObj.utmCampaign.trim()
+                : null;
+            const utmSource =
+              typeof attrObj.utmSource === "string" && attrObj.utmSource.trim()
+                ? attrObj.utmSource.trim()
+                : null;
+            const utmMedium =
+              typeof attrObj.utmMedium === "string" && attrObj.utmMedium.trim()
+                ? attrObj.utmMedium.trim()
+                : null;
+            const desireLaneRaw =
+              typeof attrObj.desireLane === "string" && attrObj.desireLane.trim()
+                ? attrObj.desireLane.trim()
+                : null;
+            const rawCity =
+              (typeof payload.city === "string" && payload.city.trim()) ||
+              (typeof attrObj.city === "string" && attrObj.city.trim()) ||
+              "nyc";
+            const city = rawCity.toLowerCase();
+            const rawDedupe =
+              (typeof payload.dedupeKey === "string" && payload.dedupeKey.trim()) ||
+              request.headers.get("x-idempotency-key")?.trim() ||
+              "";
+            const dedupeKey = rawDedupe
+              ? `net-attr:${rawDedupe.slice(0, 120)}`
+              : memberId
+                ? `net-attr:${appId}:${memberId}`
+                : `net-attr:sha256:${createHash("sha256").update(rawText).digest("hex").slice(0, 32)}`;
+
+            const activeCampaigns = await opts.store.listCampaigns({ status: "active", limit: 50 });
+            const matchedCampaign =
+              (utmCampaign
+                ? activeCampaigns.find(
+                    (c) => c.id === utmCampaign || c.slug.toLowerCase() === utmCampaign.toLowerCase(),
+                  )
+                : undefined) ??
+              activeCampaigns.find((c) => c.city.toLowerCase() === city && (c.appId === appId || c.appId === "all")) ??
+              activeCampaigns.find((c) => c.city.toLowerCase() === city) ??
+              activeCampaigns[0];
+            const campaignId = matchedCampaign?.id ?? null;
+
+            let armId: string | null = null;
+            if (campaignId && typeof opts.store.listBanditArms === "function") {
+              const arms = await opts.store.listBanditArms(campaignId);
+              const matchedArm =
+                (utmSource
+                  ? arms.find((a) => a.armKey === utmSource || a.track === utmSource)
+                  : undefined) ??
+                (desireLaneRaw
+                  ? arms.find((a) => a.desireLane === desireLaneRaw)
+                  : undefined) ??
+                arms[0];
+              armId = matchedArm?.id ?? null;
+            }
+
+            let replayed = false;
+            let banditApplied = false;
+            if (campaignId) {
+              const attrEv = await opts.store.recordAttributionEvent({
+                campaignId,
+                armId,
+                desireLane: desireLaneRaw,
+                qrBatchCode,
+                eventKind: "signup_verified_adult",
+                city,
+                appId,
+                count: 1,
+                dedupeKey,
+                metadata: {
+                  source: "network_attribution_webhook",
+                  memberId: memberId ? createHash("sha256").update(memberId).digest("hex").slice(0, 16) : "",
+                  utmSource: utmSource ?? "",
+                  utmMedium: utmMedium ?? "",
+                  utmCampaign: utmCampaign ?? "",
+                  entrySurface: typeof attrObj.entrySurface === "string" ? attrObj.entrySurface : "web",
+                },
+              });
+              replayed = attrEv.replayed === true;
+              if (!replayed) {
+                if (qrBatchCode) {
+                  await opts.store.incrementQrBatchStats(qrBatchCode, { verifiedSignups: 1 });
+                }
+                const applied = await applyAttributionToBandit(opts.store, attrEv, clock).catch(() => false);
+                banditApplied = Boolean(applied);
+                analytics.invalidateCache();
+              } else {
+                banditApplied = attrEv.banditApplied === true;
+              }
+            } else {
+              if (qrBatchCode) {
+                await opts.store.incrementQrBatchStats(qrBatchCode, { verifiedSignups: 1 });
+              }
+              analytics.ingestFunnelEvent({
+                eventId: dedupeKey,
+                actorKey: memberId ? createHash("sha256").update(memberId).digest("hex").slice(0, 16) : dedupeKey,
+                stage: "signup_verified",
+                occurredAt: clock.now(),
+                appId,
+                city,
+                channel: qrBatchCode ? "qr" : utmSource ?? "network",
+                campaignId,
+              });
+            }
+            if (!replayed) {
+              eventHub.publish("attribution", {
+                action: "webhook_network_attribution",
+                appId,
+                city,
+                campaignId,
+                qrBatchCode,
+                dedupeKey,
+              });
+            }
+            return jsonResponse({
+              ok: true,
+              recorded: !replayed,
+              source: "network_attribution",
+              appId,
+              city,
+              campaignId,
+              dedupeKey,
+              banditApplied,
+              ...(replayed ? { replayed: true } : {}),
+            });
+          }
+
           if (path === "/api/webhooks/dub") {
             const sigHeader = request.headers.get("dub-signature") ?? request.headers.get("x-webhook-signature");
             if (!verifyWebhookHmac(rawText, sigHeader, env.DUB_WEBHOOK_SECRET ?? env.MARKETING_WEBHOOK_SECRET, deployedEnv)) {
@@ -3042,6 +3286,26 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
               (typeof dataObj.message_id === "string" && dataObj.message_id) ||
               (typeof dataObj.id === "string" && dataObj.id) ||
               null;
+            const rawBlooioEventId =
+              (typeof payload.id === "string" && payload.id.trim()) ||
+              (typeof dataObj.event_id === "string" && dataObj.event_id.trim()) ||
+              request.headers.get("x-webhook-id")?.trim() ||
+              request.headers.get("svix-id")?.trim() ||
+              "";
+            const blooioDedupeKey = rawBlooioEventId
+              ? `blooio:evt:${rawBlooioEventId}`
+              : messageId
+                ? `blooio:${eventType}:${messageId}`
+                : `blooio:sha256:${createHash("sha256").update(rawText).digest("hex").slice(0, 32)}`;
+            if (isWebhookReplayed(blooioDedupeKey)) {
+              return jsonResponse({
+                ok: true,
+                provider: "blooio",
+                eventType,
+                dedupeKey: blooioDedupeKey,
+                replayed: true,
+              });
+            }
             const isMinorSignal = text.length > 0 && detectUnderageText(text).isMinor;
             const isStop = isGlobalOptOutText(text) || eventType.includes("stop") || eventType.includes("opt_out");
             const nowMs = clock.now();
@@ -3132,7 +3396,8 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
                 503,
               );
             }
-            return jsonResponse({ ok: true, provider: "blooio", eventType, isStop: isStop || isMinorSignal, isMinor: isMinorSignal, platformSuppression });
+            await markWebhookProcessed(blooioDedupeKey);
+            return jsonResponse({ ok: true, provider: "blooio", eventType, isStop: isStop || isMinorSignal, isMinor: isMinorSignal, platformSuppression, dedupeKey: blooioDedupeKey });
           }
 
           if (path === "/api/webhooks/tremendous") {
@@ -3252,6 +3517,25 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
               (typeof dataObj.taskId === "string" && dataObj.taskId.trim()) ||
               (typeof payload.taskId === "string" && payload.taskId.trim()) ||
               null;
+            const rawRahEventId =
+              (typeof payload.id === "string" && payload.id.trim()) ||
+              request.headers.get("x-webhook-id")?.trim() ||
+              request.headers.get("svix-id")?.trim() ||
+              "";
+            const rahDedupeKey = rawRahEventId
+              ? `rentahuman:evt:${rawRahEventId}`
+              : `rentahuman:${eventType}:${bountyId}:${normalizedStatus || "none"}`;
+            if (isWebhookReplayed(rahDedupeKey)) {
+              return jsonResponse({
+                ok: true,
+                provider: "rentahuman",
+                eventType,
+                bountyId,
+                status,
+                dedupeKey: rahDedupeKey,
+                replayed: true,
+              });
+            }
             let reconciledEntity: string | null = null;
             if (normalizedStatus === "completed" || normalizedStatus === "approved") {
               if (dealIdHint) {
@@ -3285,7 +3569,8 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
               detail: { eventType, status, reconciledEntity },
             });
             eventHub.publish("task", { action: "webhook_rentahuman", eventType, bountyId, status, reconciledEntity });
-            return jsonResponse({ ok: true, provider: "rentahuman", eventType, bountyId, status, reconciledEntity });
+            await markWebhookProcessed(rahDedupeKey);
+            return jsonResponse({ ok: true, provider: "rentahuman", eventType, bountyId, status, reconciledEntity, dedupeKey: rahDedupeKey });
           }
 
           if (path === "/api/webhooks/beacon") {
@@ -8307,9 +8592,10 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
       await analytics.shutdown();
       eventHub.closeAll();
       await server.stop(true);
-      if (savedOriginalFetch) {
-        globalThis.fetch = savedOriginalFetch;
-        savedOriginalFetch = null;
+      if (restoreTwinFetch) {
+        const restore = restoreTwinFetch;
+        restoreTwinFetch = null;
+        restore();
       }
       if (embeddedMock) {
         await embeddedMock.stop(true).catch(() => undefined);

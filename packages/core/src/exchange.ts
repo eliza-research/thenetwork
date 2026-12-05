@@ -87,11 +87,45 @@ export interface ExchangeItem {
   readonly priceCents: number | null;
   readonly tags: readonly string[];
   readonly sharedRoommateGenderPref?: string | null;
+  readonly availableFrom?: number;
+  readonly availableTo?: number;
+  readonly eventDate?: number;
   readonly status: ExchangeItemStatus;
   readonly renewalCount: number;
   readonly expiresAt: number;
   readonly createdAt: number;
   readonly updatedAt: number;
+}
+
+/** Minimum plausible monthly rent/sublet price in cents per city to block advance-fee housing scams. */
+export const EXCHANGE_HOUSING_MIN_MONTHLY_CENTS: Readonly<Record<string, number>> = {
+  nyc: 70_000,
+  sf: 65_000,
+  la: 55_000,
+  chicago: 45_000,
+  miami: 50_000,
+};
+
+const HOUSING_MONTHLY_SUBCATEGORIES: ReadonlySet<ExchangeSubCategorySlug> = new Set([
+  "housing_apt",
+  "housing_room_shared",
+  "housing_sublet",
+]);
+
+/** Returns false when a paid monthly housing listing falls below the city's anti-scam floor. */
+export function exchangeHousingPricePlausible(item: {
+  readonly category: ExchangeCategorySlug;
+  readonly subCategory: ExchangeSubCategorySlug;
+  readonly mode: ExchangeModeSlug;
+  readonly city: City;
+  readonly priceCents: number | null;
+}): boolean {
+  if (item.category !== "housing") return true;
+  if (item.mode !== "paid_in_person") return true;
+  if (!HOUSING_MONTHLY_SUBCATEGORIES.has(item.subCategory)) return true;
+  if (item.priceCents === null || item.priceCents <= 0) return true;
+  const minMonthly = EXCHANGE_HOUSING_MIN_MONTHLY_CENTS[item.city] ?? 45_000;
+  return item.priceCents >= minMonthly;
 }
 
 const CATEGORY_TO_SPEC: Readonly<Record<ExchangeCategorySlug, SpecExchangeCategory>> = {

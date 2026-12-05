@@ -2,6 +2,7 @@ import type { MemberId, StructuredTagRecord } from "@thenetwork/core";
 import {
   boundedTagDeltaPm,
   buildTagIdfTable,
+  DAY,
   directedTagAffinityPm,
   projectTagsForLane,
   type TagIdfTable,
@@ -153,8 +154,8 @@ function workStylePaceDelta(c: CandidateProfile, j: JobProfile): number {
   let delta = 0;
   if (j.mode && c.modes.has(j.mode)) delta += 15;
   if (c.startWeeks !== undefined && j.urgency > 1) {
-    if (c.startWeeks <= 2) delta += 25;
-    else if (c.startWeeks >= 8) delta -= 25;
+    if (c.startWeeks <= 2) delta += j.urgency >= 3 ? 80 : 40;
+    else if (c.startWeeks >= 8) delta -= j.urgency >= 3 ? 60 : 35;
   }
   return delta;
 }
@@ -185,11 +186,38 @@ function hireIdfOf(w: World): TagIdfTable | undefined {
   });
 }
 
+function employerResponsivenessDelta(w: World, jobId: MemberId): number {
+  const cache = worldScratch(w, "employerResponsiveness", () => {
+    const stats = new Map<MemberId, { sent: number; answered: number }>();
+    for (const r of w.interactions) {
+      if (r.at > w.now || w.now - r.at > 60 * DAY) continue;
+      const seat = r.participants.find(id => jobOf(w, id) !== null);
+      const cand = r.participants.find(id => candidateOf(w, id) !== null);
+      if (!seat || !cand) continue;
+      const candAccepted = r.acceptedBy?.includes(cand) === true;
+      const empAnswered = r.acceptedBy?.includes(seat) === true || r.declinedBy?.includes(seat) === true;
+      const countsAsSent = candAccepted || empAnswered || r.outcome === "completed" || r.outcome === "expired";
+      if (!countsAsSent) continue;
+      let cur = stats.get(seat);
+      if (!cur) { cur = { sent: 0, answered: 0 }; stats.set(seat, cur); }
+      cur.sent++;
+      if (empAnswered) cur.answered++;
+    }
+    return stats;
+  });
+  const st = cache.get(jobId);
+  if (!st || st.sent < 2) return 0;
+  const rate = st.answered / st.sent;
+  if (rate >= 0.7) return 20;
+  if (rate < 0.5) return -Math.round((60 * (0.5 - rate)) / 0.5);
+  return 0;
+}
+
 function hireBasePackValue(w: World, a: MatchProfile, b: MatchProfile): number {
   const ja = jobOf(w, a.memberId), cb = candidateOf(w, b.memberId);
   if (ja && cb) return clampValue(payFit(ja.payMin!, ja.payMax!, cb.floor!) + workStylePaceDelta(cb, ja));
   const ca = candidateOf(w, a.memberId), jb = jobOf(w, b.memberId);
-  return ca && jb ? clampValue(payHeadroom(ca.floor!, jb.payMax!) + workStylePaceDelta(ca, jb)) : 0;
+  return ca && jb ? clampValue(payHeadroom(ca.floor!, jb.payMax!) + workStylePaceDelta(ca, jb) + employerResponsivenessDelta(w, jb.id)) : 0;
 }
 
 function packValue(w: World, a: MatchProfile, b: MatchProfile): number {
@@ -232,10 +260,10 @@ const packClasses = {
     if (a.lane === "Hire") return pairValueScale;
     const clsA = a.packClass ?? 0;
     const bothStructured = (clsA & 1) !== 0 && (packClass & 1) !== 0;
-    if (untouched) return bothStructured ? 80 : 0;
     if (a.lane === "Cofounder") {
       return Math.min(pairValueScale, cofounderMaxBasePackCap(w, a, (packClass & 2) !== 0) + (bothStructured ? 80 : 0));
     }
+    if (untouched) return bothStructured ? 80 : 0;
     if ((clsA & 2) !== 0 || (packClass & 2) !== 0) return pairValueScale;
     return bothStructured ? pairValueScale : 920;
   },

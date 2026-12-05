@@ -3,13 +3,13 @@ import { profileSuggestionWithdrawalEndpoint } from "./profile-suggestion-withdr
 import type { SuggestionWithdrawalOwnerResolver } from "./profile-review-factory.ts";
 import { PROFILE_REVIEW_DISCONNECT_PATH, parseProfileReviewDisconnectProof } from "../../core/src/svc/profile-review-disconnect.ts";
 import { profileSuggestionDisconnectEndpoint, type SuggestionRevokedOwnerResolver } from "./profile-suggestion-disconnect-endpoint.ts";
-import { createHash, createSecretKey, hkdfSync, randomUUID, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, createSecretKey, hkdfSync, randomUUID, timingSafeEqual } from "node:crypto";
 import { SQL } from "../../core/src/runtime/postgres.ts";
 import { signCalendarToken, verifyCalendarToken } from "../../core/src/runtime/calendar-token.ts";
 import { isDeepStrictEqual } from "node:util";
 import {
-  APP_TO_DOMAIN, buildMeetupIcs, canonicalizeTagInput, checkChildcareOrRideshareBoundary, checkExternalEventT24Quorum, DAY, DOMAIN_LABELS, DOMAIN_TO_APP, formatAnchorOrQuorumCancel, getCityIds, HOUR, isBusinessDomain, isCity, isDatingDomain, isDevLoopbackUrl, isLoopbackHostname, isMinor, isTagAllowedInContext, judgeLLM, judgeModelOf, LAUNCH_CITIES, LLMBudget, MeetupIcsLeakError, normalizeLumaWebhookEvent, privacyScopeForTag, providerKeyPresent, RealClock, recommenderLLM, resolvePublicHttpsUrl, TAG_BY_ID, UNDER_MIN_AGE_DECLINE, verifyLumaProviderWebhookSignature, verifyLumaWebhookSignature,
-  type City, type CityId, type Clock, type DomainId, type ExchangeSubCategory, type Intent, type LLM, type MemberId, type MemberWorkModes, type PersonaHealthStatus, type StructuredTagRecord, type TagLaneContext, type VenueStatus,
+  APP_TO_DOMAIN, buildMeetupIcs, canonicalizeTagInput, checkChildcareOrRideshareBoundary, checkExternalEventT24Quorum, DAY, dispatchLumaCreateEvent, dispatchLumaUpdateGuestStatus, dispatchMeetupCreateEvent, dispatchMeetupPollRsvps, DOMAIN_LABELS, DOMAIN_TO_APP, evaluateOpportunityRoute, externalDefaultMinInNetwork, formatAnchorOrQuorumCancel, getCityIds, HOUR, isBusinessDomain, isCity, isDatingDomain, isDevLoopbackUrl, isFriendshipDomain, isLoopbackHostname, isMinor, isTagAllowedInContext, judgeLLM, judgeModelOf, LAUNCH_CITIES, LLMBudget, MeetupIcsLeakError, normalizeLumaWebhookEvent, privacyScopeForTag, providerKeyPresent, RealClock, recommenderLLM, resolvePublicHttpsUrl, TAG_BY_ID, timeZoneOf, UNDER_MIN_AGE_DECLINE, verifyLumaProviderWebhookSignature, verifyLumaWebhookSignature,
+  type City, type CityId, type Clock, type DomainId, type ExchangeSubCategory, type ExternalEventDraft, type ExternalRecDomain, type ExternalRecKind, type Intent, type LLM, type MemberId, type MemberWorkModes, type PersonaHealthStatus, type StructuredTagRecord, type TagLaneContext, type VenueStatus,
 } from "@thenetwork/core";
 import type { BufferedTrajectoryWriter } from "../../core/src/trajectory/index.ts";
 import { isProtectedCulturalFacet, TAG_FACET_TO_SPEC } from "../../core/src/tags/ontology.ts";
@@ -49,7 +49,15 @@ import { purgeExpiredVenueCache } from "../../platform/src/venue-store.ts";
 import { applyPeonGigSearchCommand, peonGigSearchCommand, purgePeonGigDrafts } from "./peon-gig-search.ts";
 import { canonicalExchangeRef, defaultExchangeTtlMs, EXCHANGE_REF_RE, parseExchangeCommand, resolveMemberExchangeTarget } from "../src/exchange.ts";
 import { createExchangeItem, exchangeMemberSafetyProblem, getExchangeItemByRef, handleExchangeStaff, listMemberExchangeItems, purgeExpiredExchangeItems, renewExchangeItem, resolveMemberQualityBand, updateExchangeItemStatus, writeExchangeStaffAudit } from "./exchange-store.ts";
-import { ExternalFallbackOrchestrator, parseFallbackSmsCommand, purgeExpiredExternalRecCache } from "./fallback.ts";
+import { ExternalFallbackOrchestrator, parseFallbackSmsCommand, purgeExpiredExternalRecCache, recordSupplyGapSignalToMarketing, type SupplyGapPocketSignal } from "./fallback.ts";
+import {
+  parseWorkEmailBounceWebhook,
+  videoMeetingTransportFromEnv,
+  workEmailTransportFromEnv,
+  type VideoMeetingTransport,
+  type WorkEmailBounceEvent,
+  type WorkEmailTransport,
+} from "./work-comms.ts";
 import type { ExternalFeedbackInput, PublicUpdate, SubmitProfileExtras } from "../../mcp/src/hooks.ts";
 import { NetworkRuntime, type RuntimeHost, type StagedMemberInvitation } from "./runtime.ts";
 import { isMemberInvitationLink, memberInvitationLink, type InviteRelationship, type MemberInviteEvidence, type MemberInviteRequest } from "../src/invitation.ts";
@@ -258,6 +266,7 @@ export const CONTEXT_UNAVAILABLE_REPLY = "Sorry, I can't help with that right no
 const contextUnavailableReply = (id: string): CollectedReply => ({id: `sys:${id}:context`, body: CONTEXT_UNAVAILABLE_REPLY, kind: "reply"});
 export const WEBHOOK_PATH = "/webhooks/blooio";
 export const LUMA_WEBHOOK_PATH = "/webhooks/luma";
+export const WORK_EMAIL_WEBHOOK_PATH = "/webhooks/work-email";
 
 export function resolveMarketingAttributionUrl(
   raw: string | undefined,
@@ -402,6 +411,11 @@ export interface ServiceOptions {
   calendarLinks?: boolean;
   venueProvider?: CompositeVenueProvider | null;
   venueProviderFetch?: typeof fetch;
+  workEmailTransport?: WorkEmailTransport | null;
+  videoMeetingTransport?: VideoMeetingTransport | null;
+  workCommsFetch?: typeof fetch;
+  externalEventFetch?: typeof fetch;
+  onSupplyGap?: (signal: SupplyGapPocketSignal) => Promise<void> | void;
   fallback?: ExternalFallbackOrchestrator;
   log?: (line: string) => void;
 }
@@ -559,6 +573,10 @@ export class NetworkService implements RuntimeHost {
   readonly sql: SQL;
   readonly meetup: PgMeetupStore;
   readonly venueProvider?: CompositeVenueProvider;
+  readonly workEmailTransport?: WorkEmailTransport;
+  readonly videoMeetingTransport?: VideoMeetingTransport;
+  private readonly externalEventFetch?: typeof fetch;
+  private readonly supplyGapListeners: Array<(signal: SupplyGapPocketSignal) => Promise<void> | void> = [];
   readonly profileSuggestions: ProfileSuggestions;
   private readonly suggestionIdentity?: SuggestionIdentityResolver;
   private readonly suggestionAuthorization?: SuggestionAuthorization;
@@ -628,6 +646,7 @@ export class NetworkService implements RuntimeHost {
   private readonly calendarScheduling?: CalendarSchedulingBridge;
   readonly trajectoryWriter?: BufferedTrajectoryWriter;
   readonly fallback: ExternalFallbackOrchestrator;
+  private readonly recentSupplyGapSignals: SupplyGapPocketSignal[] = [];
   private signupAttributionTableExists?: boolean;
 
   constructor(o: ServiceOptions) {
@@ -678,11 +697,22 @@ export class NetworkService implements RuntimeHost {
     this.venueProvider = o.venueProvider !== undefined
       ? (o.venueProvider ?? undefined)
       : venueProviderFromEnv(this.sql, this.clock, this.env, o.venueProviderFetch);
+    this.workEmailTransport = o.workEmailTransport !== undefined
+      ? (o.workEmailTransport ?? undefined)
+      : workEmailTransportFromEnv(this.env, this.clock, o.workCommsFetch);
+    this.videoMeetingTransport = o.videoMeetingTransport !== undefined
+      ? (o.videoMeetingTransport ?? undefined)
+      : videoMeetingTransportFromEnv(this.env, this.clock, o.workCommsFetch);
+    this.externalEventFetch = o.externalEventFetch ?? o.lumaGuestFetch;
+    if (o.onSupplyGap) this.supplyGapListeners.push(o.onSupplyGap);
     this.fallback = o.fallback ?? new ExternalFallbackOrchestrator({
       clock: this.clock,
       sql: this.sql,
       env: this.env,
       allowLiveNetwork: this.env.NETWORK_EXTERNAL_FALLBACK_LIVE === "1",
+      onSupplyGap: async (signal: SupplyGapPocketSignal) => {
+        await this.emitSupplyGap(signal);
+      },
     });
     const profileReview = profileReviewFromEnv(this.env, () => this.clock.now());
     this.suggestionIdentity = o.profileSuggestionIdentity ?? profileReview.profileSuggestionIdentity;
@@ -743,7 +773,9 @@ export class NetworkService implements RuntimeHost {
       if (devOn && !devShortcutsAllowed(this.env)) throw new Error("devMatching is for PLATFORM_ENV=dev only: production matching is turned on by an admin in the console");
       const engineLLM = engineJudgeFor(app);
       const calendarLinksEnabled = o.calendarLinks === true || this.env.NETWORK_CALENDAR_REVEAL_LINKS === "1";
-      const network = { ...o.network,
+      const network = {
+        arrivalBriefs: city !== "nyc",
+        ...o.network,
         ...(engineLLM ? { engineLLM } : {}),
         ...(calendarLinksEnabled && !o.network?.calendarLinkFor
           ? { calendarLinkFor: (opp: Parameters<NonNullable<NetworkOptions["calendarLinkFor"]>>[0], recipient: MemberId) => this.calendarLinkFor(app, opp, recipient) }
@@ -1211,7 +1243,210 @@ export class NetworkService implements RuntimeHost {
       if (expired) this.log(`[alert] review SLA ${rt.id}: ${expired} selected photo(s) expired unsent before a review`);
     }
     if (PHOTO_APPS.includes(rt.app.id)) await this.weeklyBias(rt);
+    if (this.externalFallbackEnabled()) {
+      await this.proactiveColdStartFallbackTick(rt).catch(e => this.log(`[fallback] proactive cold-start pass waits (${rt.id}): ${(e as Error).message}`));
+    }
+    if (this.env.MEETUP_OAUTH_ACCESS_TOKEN?.trim() && this.runtimeFor(rt.app.id) === rt) {
+      await this.pollMeetupExternalEvents(rt.app.id).catch(e => this.log(`[external-events] meetup poll waits (${rt.id}): ${(e as Error).message}`));
+    }
     for (const f of this.tickListeners) await f().catch(e => this.log(`[tick] after-tick listener failed: ${(e as Error).message}`));
+  }
+
+  private externalFallbackEnabled(): boolean {
+    const raw = this.env.NETWORK_EXTERNAL_FALLBACK?.trim().toLowerCase();
+    return raw === "1" || raw === "true";
+  }
+
+  private fallbackDomainAndKind(appId: AppId, minor: boolean): { domain: ExternalRecDomain; kind: ExternalRecKind } {
+    if (minor) return { domain: "friendship", kind: "ExtPublicMunicipalEvent" };
+    if (appId === "slop") return { domain: "dating", kind: "ExtDatingSingles" };
+    if (appId === "peon") return { domain: "business", kind: "ExtJobOrGig" };
+    return { domain: "friendship", kind: "ExtPublicEvent" };
+  }
+
+  private async emitSupplyGap(signal: SupplyGapPocketSignal): Promise<void> {
+    this.recentSupplyGapSignals.push(signal);
+    if (this.recentSupplyGapSignals.length > 100) this.recentSupplyGapSignals.shift();
+    this.log(`[supply-gap] ${signal.city}:${signal.domain} adults=${signal.distinctAdults} tags=${signal.tags.join(",")}`);
+    await recordSupplyGapSignalToMarketing(this.sql, signal).catch(err =>
+      this.log(`[supply-gap] failed to persist signal (${signal.city}/${signal.domain}): ${(err as Error).message}`),
+    );
+    for (const listener of this.supplyGapListeners) {
+      await listener(signal);
+    }
+  }
+
+  async proactiveColdStartFallbackTick(rt: NetworkRuntime): Promise<number> {
+    if (!this.externalFallbackEnabled() || !isCity(rt.city)) return 0;
+    const now = this.clock.now();
+    const city = rt.city as City;
+    const appId = rt.app.id;
+    const activeMembers = await rt.scoped(tx => tx<{
+      id: string;
+      age: number | null;
+      home_area: string | null;
+      joined_at: Date;
+    }[]>`
+      select m.id, coalesce(a.age, m.age) as age, m.home_area, m.joined_at
+      from network.members m
+      left join platform.matching_ages a on a.app_id = m.app_id and a.member_id = m.id
+      where m.app_id = ${appId}
+        and m.home_city = ${city}
+        and m.account_status = 'active'
+        and not m.opted_out
+      order by m.joined_at asc, m.id asc
+    `);
+    if (activeMembers.length === 0) return 0;
+    const inNetworkCount = Math.max(0, activeMembers.length - 1);
+    if (inNetworkCount >= externalDefaultMinInNetwork) return 0;
+    const activePersonas = (appId === "slop" || appId === "friends")
+      ? (await this.meetup.listMatchmakerPersonas(city, appId).catch(() => [])).filter(p => p.status === "active")
+      : [];
+    const activeOppMembers = new Set<string>();
+    for (const opp of rt.net.opps.values()) {
+      if (opp.stage === "probing" || opp.stage === "scheduled") {
+        for (const p of opp.participants) activeOppMembers.add(p);
+      }
+    }
+    let delivered = 0;
+    const adultGapTags = new Set<string>();
+    let waitingAdults = 0;
+    for (const member of activeMembers) {
+      const memberId = member.id as MemberId;
+      const age = member.age ?? 0;
+      if (!canJoin(age)) continue;
+      const hoursWaited = Math.floor((now - member.joined_at.getTime()) / HOUR);
+      if (hoursWaited < 24) continue;
+      if (activeOppMembers.has(memberId)) continue;
+      const minor = isMinor(age);
+      const { domain, kind } = this.fallbackDomainAndKind(appId, minor);
+      const facets = await rt.scoped(tx => tx<{ tags: string[] }[]>`
+        select tags from network.facets
+        where app_id = ${appId} and member_id = ${memberId}
+          and kind in ('interest', 'preference', 'intent')
+          and status = 'confirmed' and privacy_scope in ('matchable', 'shareable')
+      `).catch(() => []);
+      const tags = [...new Set(facets.flatMap(f => f.tags ?? []).filter(Boolean))].slice(0, 8);
+      if (!minor) {
+        waitingAdults++;
+        for (const tag of tags) adultGapTags.add(tag);
+      }
+      const routeDecision = evaluateOpportunityRoute({
+        app: appId,
+        age,
+        isMinor: minor,
+        qualifiedLocalCount: inNetworkCount,
+        bestInNetworkScore: 0,
+        waitHours: hoursWaited,
+        externalSourcingEligible: !minor && (appId === "slop" || appId === "friends") && activePersonas.length > 0,
+        bestExternalProspectScore: 0,
+        externalRecAllowed: true,
+        bestExternalRecScore: 600,
+      });
+      if (routeDecision.proactiveExternalSunset) continue;
+      const ext = await rt.scoped(tx => this.fallback.fetchRecommendations(tx, {
+        appId,
+        memberId,
+        memberAge: age,
+        city,
+        domain,
+        kind,
+        candidateTags: tags,
+        ...(member.home_area ? { memberNeighborhood: member.home_area } : {}),
+        inNetworkCount,
+        hoursWaited,
+        limit: 3,
+      })).catch(() => undefined);
+      if (ext?.triggered && ext.recs.length > 0 && ext.body) {
+        const leakReasons = rt.checkProactiveExternalFallback(memberId, ext.body, ext.publicLinks);
+        if (leakReasons.length === 0) {
+          const sendId = `coldstart:${appId}:${memberId}:${Math.floor(now / DAY)}`;
+          rt.registerColdStartLinks(sendId, ext.publicLinks);
+          await rt.unitOfWork(() => {
+            rt.system(memberId, sendId, ext.body!, "proactive", "external_fallback");
+          }).catch(() => {});
+          delivered++;
+        } else {
+          this.log(`[alert] proactive external fallback blocked by leak guard (${rt.id} ${memberId}): ${leakReasons.join(",")}`);
+        }
+      }
+      if (!minor && (appId === "slop" || appId === "friends") && activePersonas.length > 0) {
+        const canSource = rt.net.canTriggerExternalSourcingFor(memberId, {
+          eligibleLocalPairs: inNetworkCount,
+          topScoreScaled: 0,
+          strongThresholdScaled: 600,
+          externalScoutOptIn: true,
+          activeSourcingTickets: 0,
+        });
+        if (canSource) {
+          const persona = activePersonas[0]!;
+          await this.meetup.upsertSourcingTicket(appId, {
+            id: `sourcing:${appId}:${city}:${memberId}`,
+            appId,
+            city,
+            memberId,
+            assignedPersonaId: persona.id,
+            state: "member_sparse",
+            nowMs: now,
+          }).catch(() => {});
+        }
+      }
+    }
+    if (waitingAdults > 0) {
+      const { domain } = this.fallbackDomainAndKind(appId, false);
+      await this.emitSupplyGap({
+        city,
+        domain,
+        tags: [...adultGapTags].sort().slice(0, 8),
+        distinctAdults: waitingAdults,
+        engagementCount: delivered,
+        observedAt: now,
+      });
+    }
+    return delivered;
+  }
+
+  private async pollMeetupExternalEvents(appId?: AppId): Promise<number> {
+    const token = this.env.MEETUP_OAUTH_ACCESS_TOKEN?.trim();
+    if (!token) return 0;
+    const now = this.clock.now();
+    const events = (await this.meetup.listActiveMeetupExternalEvents(now))
+      .filter(e => (!appId || e.appId === appId) && !!e.externalEventId);
+    let recorded = 0;
+    for (const ev of events) {
+      const polled = await dispatchMeetupPollRsvps(ev.externalEventId!, token, {
+        fetchImpl: this.externalEventFetch,
+        allowLiveNetwork: true,
+        env: this.env,
+        fallbackIso: new Date(now).toISOString(),
+      }).catch(() => undefined);
+      if (!polled?.ok) continue;
+      if (polled.poll.cancelled) {
+        await this.sql`
+          update platform.external_events
+          set status = 'cancelled', updated_at = ${new Date(now)}
+          where id = ${ev.id} and status in ('published', 'active')
+        `;
+        await this.meetup.releaseVenueConcurrentHold(`ext_event:${ev.id}`).catch(() => {});
+        await this.notifyExternalEventCancellation(ev, "anchor_drop", now);
+        continue;
+      }
+      for (const rsvp of polled.poll.rsvps) {
+        const res = await this.meetup.recordExternalEventRsvp({
+          eventId: ev.id,
+          externalEventId: ev.externalEventId!,
+          platform: "meetup",
+          guestExternalId: rsvp.guestExternalId,
+          firstName: rsvp.firstName,
+          confirmedAdult18Plus: rsvp.confirmedAdult18Plus,
+          screeningAnswer: rsvp.screeningAnswerText,
+          providerStatus: rsvp.status,
+          nowMs: now,
+        }).catch(() => undefined);
+        if (res?.ok) recorded++;
+      }
+    }
+    return recorded;
   }
 
   onTick(fn: () => Promise<unknown>) { this.tickListeners.push(fn); }
@@ -1306,54 +1541,76 @@ export class NetworkService implements RuntimeHost {
     return flag !== "0" && flag !== "false" && flag !== "off";
   }
 
-  async runExternalEventT24QuorumHook(now = this.clock.now()): Promise<{ checked: number; cancelledNoAnchor: string[]; cancelledLowQuorum: string[]; kept: string[] }> {
-    if (!this.externalEventsEnabled()) return { checked: 0, cancelledNoAnchor: [], cancelledLowQuorum: [], kept: [] };
-    const swept = await this.meetup.sweepExternalEventT24Quorum(now, tx => this.accountsFor(tx));
-    for (const id of swept.cancelledNoAnchor) this.log(`[external-events] T-24h quorum check ${id} -> cancel_no_anchor`);
-    for (const id of swept.cancelledLowQuorum) this.log(`[external-events] T-24h quorum check ${id} -> cancel_low_quorum`);
+  private async notifyExternalEventCancellation(
+    event: { id: string; appId: AppId; title: string; startAt: number },
+    reason: "anchor_drop" | "low_quorum",
+    atMs: number,
+    explicitMemberIds?: readonly string[],
+  ): Promise<number> {
     const notify = this.notify;
-    if (!notify) return swept;
-
-    const events = await this.sql<{
-      id: string; app_id: string; title: string; anchor_member_id: string; start_at: Date; updated_at: Date;
-      status: "cancelled_no_anchor" | "cancelled_low_quorum";
-    }[]>`select id, app_id, title, anchor_member_id, start_at, updated_at, status from platform.external_events
-      where status in ('cancelled_no_anchor', 'cancelled_low_quorum')
-        and anchor_member_id is not null and start_at > ${new Date(now)}
-      order by start_at, id`;
-    for (const event of events) {
-      if (!isAppId(event.app_id)) continue;
-      const app = event.app_id;
-      const rt = this.runtimeFor(app);
-      if (!rt) continue;
+    if (!notify) return 0;
+    const rt = this.runtimeFor(event.appId);
+    if (!rt) return 0;
+    const memberIds = explicitMemberIds
+      ? [...new Set(explicitMemberIds)]
+      : await this.meetup.listConfirmedExternalEventParticipants(event.appId, event.id).catch(() => []);
+    if (memberIds.length === 0) return 0;
+    let sent = 0;
+    for (const memberId of memberIds) {
       await rt.scoped(async tx => {
-        const [anchor] = await tx<{ person_id: string }[]>`select enrollment.person_id::text as person_id
+        const [member] = await tx<{ person_id: string }[]>`select enrollment.person_id::text as person_id
           from network.members member
           join platform.memberships enrollment
             on enrollment.app_id = member.app_id and enrollment.member_id = member.id and enrollment.person_id = member.person_id
-          where member.app_id = ${app} and member.id = ${event.anchor_member_id}
+          where member.app_id = ${event.appId} and member.id = ${memberId}
             and member.account_status <> 'removed' and enrollment.state <> 'removed'
           for share of enrollment`;
-        if (!anchor) return;
-        const reason = event.status === "cancelled_no_anchor" ? "anchor_drop" : "low_quorum";
+        if (!member) return;
         const notice = {
-          personId: anchor.person_id,
-          app,
+          personId: member.person_id,
+          app: event.appId,
           eventType: "external_event_quorum_cancel",
           subjectId: `ext_quorum:${event.id}`,
           urgency: "urgent" as const,
           summary: formatAnchorOrQuorumCancel(reason, { activity: event.title }),
-          expiresAt: event.start_at.getTime(),
+          expiresAt: event.startAt,
         };
         if (notify.store instanceof PgNotifyStore) {
           const exists = await tx`select 1 from notify.inbox_items where dedupe_key = ${dedupeKey(notice)}`;
           if (exists.length) return;
           const inbox = new Notifier(new PgNotifyStore(tx), { get: async () => undefined }, notify.cfg);
-          await inbox.add(notice, event.updated_at.getTime());
+          await inbox.add(notice, atMs);
         } else {
-          await notify.add(notice, event.updated_at.getTime());
+          await notify.add(notice, atMs);
         }
-      }).catch(() => this.log(`[external-events] quorum notice waits for retry (${event.id})`));
+        sent++;
+      }).catch(() => this.log(`[external-events] cancel notice waits for retry (${event.id}:${memberId})`));
+    }
+    return sent;
+  }
+
+  async runExternalEventT24QuorumHook(now = this.clock.now()): Promise<{ checked: number; cancelledNoAnchor: string[]; cancelledLowQuorum: string[]; kept: string[] }> {
+    if (!this.externalEventsEnabled()) return { checked: 0, cancelledNoAnchor: [], cancelledLowQuorum: [], kept: [] };
+    const swept = await this.meetup.sweepExternalEventT24Quorum(now, tx => this.accountsFor(tx));
+    for (const id of swept.cancelledNoAnchor) this.log(`[external-events] T-24h quorum check ${id} -> cancel_no_anchor`);
+    for (const id of swept.cancelledLowQuorum) this.log(`[external-events] T-24h quorum check ${id} -> cancel_low_quorum`);
+    if (!this.notify) return swept;
+
+    const events = await this.sql<{
+      id: string; app_id: string; title: string; anchor_member_id: string | null; start_at: Date; updated_at: Date;
+      status: "cancelled_no_anchor" | "cancelled_low_quorum";
+    }[]>`select id, app_id, title, anchor_member_id, start_at, updated_at, status from platform.external_events
+      where status in ('cancelled_no_anchor', 'cancelled_low_quorum')
+        and start_at > ${new Date(now)}
+      order by start_at, id`;
+    for (const event of events) {
+      if (!isAppId(event.app_id)) continue;
+      const reason = event.status === "cancelled_no_anchor" ? "anchor_drop" : "low_quorum";
+      await this.notifyExternalEventCancellation(
+        { id: event.id, appId: event.app_id, title: event.title, startAt: event.start_at.getTime() },
+        reason,
+        event.updated_at.getTime(),
+      );
     }
     return swept;
   }
@@ -2019,39 +2276,100 @@ export class NetworkService implements RuntimeHost {
       if (!webhookUrl) {
         this.log(`[attribution] marketing webhook skipped: invalid url`);
       } else {
+        const rawBody = JSON.stringify({
+          app: appId,
+          memberId: ctx.memberId,
+          dedupeKey: `net-signup:${appId}:${ctx.memberId}`,
+          isAdultVerified: true,
+          attribution: {
+            utmSource: clip(ctx.attribution.utmSource),
+            utmMedium: clip(ctx.attribution.utmMedium),
+            utmCampaign: clip(ctx.attribution.utmCampaign),
+            utmContent: clip(ctx.attribution.utmContent),
+            qrCode,
+            mcCode: clip(ctx.attribution.mcCode),
+            desireLane: clip(ctx.attribution.desireLane),
+            entrySurface,
+            landingPath: clip(ctx.attribution.landingPath, 256),
+          },
+          at: at.toISOString(),
+        });
+        const headers: Record<string, string> = { "content-type": "application/json" };
+        const signingSecret = (this.env.MARKETING_ATTRIBUTION_SECRET ?? this.env.MARKETING_WEBHOOK_SECRET)?.trim();
+        if (signingSecret) {
+          const sig = createHmac("sha256", signingSecret).update(rawBody, "utf8").digest("hex");
+          headers["x-webhook-signature"] = sig;
+          headers["x-network-attribution-signature"] = `sha256=${sig}`;
+        }
+        const bearerToken = this.env.MARKETING_ATTRIBUTION_TOKEN?.trim();
+        if (bearerToken) {
+          headers["authorization"] = `Bearer ${bearerToken}`;
+        }
         void fetch(webhookUrl, {
           method: "POST",
           redirect: "error",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({
-            app: appId,
-            memberId: ctx.memberId,
-            isAdultVerified: true,
-            attribution: {
-              utmSource: clip(ctx.attribution.utmSource),
-              utmMedium: clip(ctx.attribution.utmMedium),
-              utmCampaign: clip(ctx.attribution.utmCampaign),
-              utmContent: clip(ctx.attribution.utmContent),
-              qrCode,
-              mcCode: clip(ctx.attribution.mcCode),
-              desireLane: clip(ctx.attribution.desireLane),
-              entrySurface,
-              landingPath: clip(ctx.attribution.landingPath, 256),
-            },
-            at: at.toISOString(),
-          }),
+          headers,
+          body: rawBody,
           signal: AbortSignal.timeout(3_000),
         }).catch(e => this.log(`[attribution] marketing webhook skipped: ${(e as Error).message}`));
       }
     }
   }
 
-  /** A web join (POST /api/join): the member row, then the welcome through the normal send path. */
+  private async convertExternalOnJoin(rt: NetworkRuntime, e164: string, memberId: MemberId, age: number): Promise<void> {
+    if (!canBeMatched(age) || isBusinessDomain(rt.app.id)) return;
+    const phoneHash = this.accounts.phoneHash(e164);
+    const now = this.clock.now();
+    const conv = await this.meetup.convertExternalProspectByPhoneHash(phoneHash, memberId, rt.app.id, now).catch(() => undefined);
+    if (!conv) return;
+    if (conv.convertedProspectIds.length || conv.closedTicketIds.length || conv.matchedEvents.length) {
+      this.log(`[conversion] ${rt.app.id}:${memberId} prospects=${conv.convertedProspectIds.length} tickets=${conv.closedTicketIds.length} events=${conv.matchedEvents.length}`);
+    }
+    const notify = this.notify;
+    if (!notify) return;
+    for (const waiting of conv.waitingMembers) {
+      const targetRt = this.runtimeFor(waiting.appId);
+      if (!targetRt || waiting.memberId === memberId) continue;
+      await targetRt.scoped(async tx => {
+        const [row] = await tx<{ person_id: string }[]>`
+          select enrollment.person_id::text as person_id
+          from network.members member
+          join platform.memberships enrollment
+            on enrollment.app_id = member.app_id and enrollment.member_id = member.id and enrollment.person_id = member.person_id
+          where member.app_id = ${waiting.appId} and member.id = ${waiting.memberId}
+            and member.account_status <> 'removed' and enrollment.state <> 'removed'
+        `;
+        if (!row) return;
+        const notice = {
+          personId: row.person_id,
+          app: waiting.appId,
+          eventType: "external_prospect_converted",
+          subjectId: `ext_conv:${waiting.ticketId}`,
+          urgency: "normal" as const,
+          summary: "Someone we scouted for your match request just joined the Network and is queued for review.",
+          expiresAt: now + 7 * DAY,
+        };
+        if (notify.store instanceof PgNotifyStore) {
+          const exists = await tx`select 1 from notify.inbox_items where dedupe_key = ${dedupeKey(notice)}`;
+          if (exists.length) return;
+          const inbox = new Notifier(new PgNotifyStore(tx), { get: async () => undefined }, notify.cfg);
+          await inbox.add(notice, now);
+        } else {
+          await notify.add(notice, now);
+        }
+      }).catch(() => {});
+    }
+  }
+
+  getRecentSupplyGapSignals(): readonly SupplyGapPocketSignal[] {
+    return [...this.recentSupplyGapSignals];
+  }
   private async joined(ctx: JoinHookContext) {
     const rt = this.runtimeForHome(ctx.app.id, ctx.input.homeCity ?? this.runtimeFor(ctx.app.id)?.city ?? "");
     if (!rt) throw new Error(`no network runs for ${ctx.app.id}`);
-    if (ctx.membership.state !== "active") return; // waitlist or a recycled number: staff first
+    if (ctx.membership.state !== "active") return;
     if (!await this.createMember(rt, ctx.membership, { ...ctx.input, age: ctx.age, recordedAge: ctx.recordedAge })) throw new JoinReviewRequired();
+    await this.convertExternalOnJoin(rt, ctx.e164, ctx.membership.memberId as MemberId, ctx.age);
     await this.welcomeBrowserJoin(rt, ctx);
   }
 
@@ -2066,6 +2384,7 @@ export class NetworkService implements RuntimeHost {
       if (!await store.saveSignupBirth(ctx.membership, ctx.e164, phoneHash, ctx.signupBirth, consent.at, tx)) throw new JoinReviewRequired();
       if (!canBeMatched(ctx.age)) await this.removeMinorMediaForSignup(tx, ctx.person.id);
     });
+    await this.convertExternalOnJoin(rt, ctx.e164, ctx.membership.memberId as MemberId, ctx.age);
     await this.welcomeBrowserJoin(rt, ctx).catch(() => this.log(`[join] browser welcome waits for inbound (${rt.id})`));
   }
 
@@ -2280,10 +2599,26 @@ export class NetworkService implements RuntimeHost {
   onBan(fn: (phoneHashes: readonly string[]) => Promise<unknown> | unknown) { this.banListeners.push(fn); }
   eraseHooksRegistered(): boolean { return this.accountEraseListeners.length > 0; }
 
-  /** Leave one app: the Network forgets the member, then the save deletes every row that names them (the forget path). */
+  async handleExternalEventAnchorDrop(appId: AppId, memberId: MemberId) {
+    const at = this.clock.now();
+    const outcomes = await this.meetup.handleExternalEventAnchorDrop(appId, memberId, at).catch(() => []);
+    for (const outcome of outcomes) {
+      if (outcome.action === "cancelled_no_anchor") {
+        await this.notifyExternalEventCancellation(
+          { id: outcome.eventId, appId, title: outcome.title, startAt: outcome.startAt },
+          "anchor_drop",
+          at,
+          outcome.participantIds,
+        );
+      }
+    }
+    return outcomes;
+  }
+
   private async forget(app: AppInfo, memberId: MemberId, ordinaryLeavePersonId?: string) {
     const rt = await this.runtimeOfMember(app.id, memberId) ?? this.runtimeFor(app.id);
     if (!rt) return;
+    await this.handleExternalEventAnchorDrop(app.id, memberId);
     let quarantineReason: string | undefined;
     const at = this.clock.now();
     await rt.unitOfWork(async n => {
@@ -3149,8 +3484,16 @@ export class NetworkService implements RuntimeHost {
     recipientId: MemberId,
   ): string | undefined {
     const app = this.apps[appId];
-    if (!app || opp.stage !== "scheduled" || opp.meetingAt === undefined || !opp.venue?.trim() || opp.workIntro || opp.seat) return undefined;
-    const exp = Math.floor(opp.meetingAt) + 4 * HOUR;
+    if (!app || opp.stage !== "scheduled") return undefined;
+    const isVideo = opp.workIntro?.channel === "ScheduledVideo";
+    const startMs = isVideo ? (opp.workIntro?.videoSlotAt ?? opp.meetingAt) : opp.meetingAt;
+    if (startMs === undefined) return undefined;
+    if (isVideo) {
+      if (!opp.workIntro?.videoUrl?.trim()) return undefined;
+    } else if (!opp.venue?.trim() || opp.workIntro || opp.seat) {
+      return undefined;
+    }
+    const exp = Math.floor(startMs) + 4 * HOUR;
     const token = signCalendarToken({
       app: appId,
       oppId: opp.id,
@@ -3178,8 +3521,8 @@ export class NetworkService implements RuntimeHost {
     if (payload.rev !== undefined && event.revision !== payload.rev) return notFound();
     if (now >= event.startMs + 4 * HOUR) return notFound();
     const uid = `${createHash("sha256").update(`${payload.app}:${payload.oppId}:${payload.memberId}`).digest("hex").slice(0, 32)}@${app.domain}`;
-    const summary = `${app.name} meetup`;
-    const location = [event.venue, event.venueArea].filter(Boolean).join(", ");
+    const summary = event.videoUrl ? `${app.name} video intro` : `${app.name} meetup`;
+    const location = event.videoUrl ?? [event.venue, event.venueArea].filter(Boolean).join(", ");
     const description = "Reply in your message thread if your plans change.";
     let ics: string;
     try {
@@ -4279,6 +4622,7 @@ export class NetworkService implements RuntimeHost {
     const effectiveJoinAge = Math.min(age, check.effective ?? age);
     if (!await this.createMember(rt, membership, { age: effectiveJoinAge,
       recordedAge: Math.min(age, known.independent ?? age), firstName: name, homeCity })) return "held";
+    await this.convertExternalOnJoin(rt, e164, membership.memberId as MemberId, effectiveJoinAge);
     if (!optedIn) { await this.stopped(app, who.id, "app", undefined, e164); return "joined"; }
     if (effectiveJoinAge < ADULT_AGE) {
       await this.people.disableMemberDomains(who.id, ["dating", "business"], "age_lowered", t);
@@ -5619,7 +5963,17 @@ export class NetworkService implements RuntimeHost {
         const rt = handled.app && handled.memberId ? await this.runtimeOfMember(handled.app, handled.memberId) : undefined;
         const memberId = handled.memberId;
         const period = soloConciergeRequest(input.text);
-        const live = rt && memberId && period && await rt.scoped(tx => soloConciergeReply(tx, this.accountsFor(tx), { app: rt.app, memberId, e164: input.from }, period, this.clock.now(), input.receivedAt)).catch(() => null);
+        const useFallback = this.externalFallbackEnabled() ? this.fallback : undefined;
+        const live = rt && memberId && period && await rt.scoped(tx => soloConciergeReply(
+          tx,
+          this.accountsFor(tx),
+          { app: rt.app, memberId, e164: input.from },
+          period,
+          this.clock.now(),
+          input.receivedAt,
+          useFallback,
+          { replay: true },
+        )).catch(() => null);
         if (live === null) return json({error: "concierge_unavailable", retryable: true}, 503);
         const available = typeof live === "object" && live !== null;
         if (!soloReplyReplayAllowed(available, available && handled.replies.length === 1 && handled.replies[0] === live.body)) {
@@ -5786,6 +6140,10 @@ export class NetworkService implements RuntimeHost {
       if (path === LUMA_WEBHOOK_PATH) {
         if (req.method !== "POST") return json({ ok: false, error: "method_not_allowed" }, 405);
         return await this.lumaWebhook(req);
+      }
+      if (path === WORK_EMAIL_WEBHOOK_PATH) {
+        if (req.method !== "POST") return json({ ok: false, error: "method_not_allowed" }, 405);
+        return await this.workEmailWebhook(req);
       }
       if (path === WEBHOOK_PATH || path.startsWith(`${WEBHOOK_PATH}/`)) {
         if (req.method !== "POST") return json({ ok: false, error: "method_not_allowed" }, 405);
@@ -6078,9 +6436,17 @@ export class NetworkService implements RuntimeHost {
           return json({ ok: false, error: reviewed.reason }, reviewed.reason === "not_found" ? 404 : 409);
         }
         let published: Awaited<ReturnType<PgMeetupStore["publishExternalEvent"]>> | undefined;
-        if (approved && publish) published = await this.meetup.publishExternalEvent(rt.app.id, eventId, this.clock.now());
+        let finalEvent = reviewed.event;
+        if (approved && publish) {
+          published = await this.meetup.publishExternalEvent(rt.app.id, eventId, this.clock.now());
+          if (published.ok) {
+            finalEvent = published.event;
+            const synced = await this.dispatchExternalEventCreateIfConfigured(rt.app.id, finalEvent);
+            if (synced) finalEvent = synced;
+          }
+        }
         await this.audit.write({ at: this.clock.now(), actor: user.id, roles: user.roles, action: "review_external_event", targetType: "case", targetId: eventId, mode: "real", ok: true, app: rt.app.id, detail: { approved, publish, published: published?.ok ?? false } });
-        return json({ ok: true, event: published?.ok ? published.event : reviewed.event, ...(published && !published.ok ? { publishError: published.reason } : {}) });
+        return json({ ok: true, event: finalEvent, ...(published && !published.ok ? { publishError: published.reason } : {}) });
       }
       if (path === "/matchmakers") {
         if (req.method !== "GET") return json({ ok: false, error: "method_not_allowed" }, 405);
@@ -6281,8 +6647,168 @@ export class NetworkService implements RuntimeHost {
   /** The console's token may name the signed-in staff member (X-Network-Staff-Id); any other token may not. */
   private reviewerOfRecord(req: Request, user: StaffUser): { user: StaffUser; actor: StepActor } { return reviewerOfRecord(req, user, this.consoleToken); }
 
-  private reviewExternalRsvp(rt: NetworkRuntime, eventId: string, guestId: string, action: Parameters<typeof reviewLumaRsvp>[0]["action"]) {
-    return rt.scoped(tx => {
+  private async dispatchExternalEventCreateIfConfigured(
+    appId: AppId,
+    event: Awaited<ReturnType<PgMeetupStore["listExternalEvents"]>>[number],
+  ) {
+    if (event.externalEventId) return undefined;
+    const now = this.clock.now();
+    const venues = await this.meetup.listVenues(event.city).catch(() => []);
+    const venue = venues.find(v => v.id === event.venueId);
+    const city: CityId = isCity(event.city) ? event.city : "nyc";
+    const capacity = venue?.walkInGroupCapacity ?? Math.max(6, event.confirmedNetworkTotal + event.approvedExternalCap);
+    const draft: ExternalEventDraft = {
+      id: event.id,
+      city,
+      platform: event.platform === "meetup" ? "meetup" : "luma",
+      source: event.source,
+      title: event.title,
+      interest: event.interest || "social",
+      description: event.description || event.title,
+      venueName: venue?.name ?? event.venueId,
+      venueAddress: venue?.address ?? "",
+      arrivalLandmark: venue?.arrivalLandmark ?? "near the main entrance",
+      isPublicVenue: event.isPublic,
+      venueWalkInCapacity: capacity,
+      startIso: new Date(event.startAt).toISOString(),
+      endIso: new Date(event.endAt).toISOString(),
+      timezone: timeZoneOf(city),
+      anchorFirstName: "Host",
+      confirmedNetworkAnchors: event.confirmedNetworkAnchors,
+      confirmedNetworkTotal: event.confirmedNetworkTotal,
+      targetRoomSize: Math.max(event.confirmedNetworkTotal + event.approvedExternalCap, event.confirmedNetworkTotal),
+      reviewApproved: event.reviewApproved,
+      allParticipantsAdult: true,
+      hideGuestList: event.hideGuestList,
+      approvalRequired: event.approvalRequired,
+      externalCrowdDisclosed: event.externalCrowdDisclosed,
+    };
+    const lumaKey = this.env.LUMA_API_KEY?.trim();
+    if (event.platform === "luma" && lumaKey) {
+      const created = await dispatchLumaCreateEvent(draft, lumaKey, {
+        fetchImpl: this.externalEventFetch,
+        allowLiveNetwork: true,
+        env: this.env,
+      }).catch(() => undefined);
+      if (created?.ok && created.eventExternalId) {
+        return (await this.meetup.setExternalEventProviderIds(appId, event.id, created.eventExternalId, created.eventUrl, now)) ?? undefined;
+      }
+      return undefined;
+    }
+    const meetupToken = this.env.MEETUP_OAUTH_ACCESS_TOKEN?.trim();
+    if (event.platform === "meetup" && meetupToken) {
+      const groupUrlname = this.env.MEETUP_GROUP_URLNAME?.trim() || "thenetwork";
+      const created = await dispatchMeetupCreateEvent(draft, groupUrlname, meetupToken, {
+        fetchImpl: this.externalEventFetch,
+        allowLiveNetwork: true,
+        env: this.env,
+      }).catch(() => undefined);
+      if (created?.ok && created.eventExternalId) {
+        return (await this.meetup.setExternalEventProviderIds(appId, event.id, created.eventExternalId, created.eventUrl, now)) ?? undefined;
+      }
+    }
+    return undefined;
+  }
+
+  async recordWorkEmailBounce(event: WorkEmailBounceEvent): Promise<{ ok: boolean; oppId?: string }> {
+    const targetEmail = event.email?.trim().toLowerCase();
+    for (const rt of this.runtimes.values()) {
+      if (event.oppId) {
+        const has = await rt.readState(n => n.opps.has(event.oppId!));
+        if (has) {
+          const updated = await rt.unitOfWork(n => n.recordWorkEmailBounce(event.oppId!, event.reason));
+          if (updated) return { ok: true, oppId: event.oppId };
+        }
+      } else if (targetEmail) {
+        const matchedOppId = await rt.readState(n => {
+          const candidates = [...n.opps.values()]
+            .filter(o => o.workIntro?.channel === "WarmEmail" && !o.workIntro.emailBounced)
+            .sort((a, b) => (b.workIntro?.emailSentAt ?? 0) - (a.workIntro?.emailSentAt ?? 0));
+          for (const o of candidates) {
+            const cEmail = rt.emailOf(o.workIntro!.candidateId)?.toLowerCase();
+            const mEmail = rt.emailOf(o.workIntro!.managerId)?.toLowerCase();
+            if (cEmail === targetEmail || mEmail === targetEmail) return o.id;
+          }
+          return undefined;
+        });
+        if (matchedOppId) {
+          const updated = await rt.unitOfWork(n => n.recordWorkEmailBounce(matchedOppId, event.reason));
+          if (updated) return { ok: true, oppId: matchedOppId };
+        }
+      }
+    }
+    return { ok: false };
+  }
+
+  private verifyResendSvixSignature(rawBody: Uint8Array, headers: Headers, secret: string): boolean {
+    const svixId = headers.get("svix-id")?.trim() || headers.get("webhook-id")?.trim();
+    const svixTimestamp = headers.get("svix-timestamp")?.trim() || headers.get("webhook-timestamp")?.trim();
+    const svixSignature = headers.get("svix-signature")?.trim() || headers.get("webhook-signature")?.trim();
+    if (!svixId || !svixTimestamp || !svixSignature) return false;
+    if (!/^\d+$/.test(svixTimestamp)) return false;
+    const tsSec = Number(svixTimestamp);
+    const nowSec = Math.floor(this.clock.now() / 1000);
+    if (!Number.isFinite(tsSec) || Math.abs(nowSec - tsSec) > 300) return false;
+    const keyBytes = secret.startsWith("whsec_")
+      ? Buffer.from(secret.slice(6), "base64")
+      : Buffer.from(secret, "utf8");
+    if (keyBytes.length === 0) return false;
+    const signedContent = `${svixId}.${svixTimestamp}.${new TextDecoder().decode(rawBody)}`;
+    const expected = createHmac("sha256", keyBytes).update(signedContent, "utf8").digest("base64");
+    for (const part of svixSignature.split(/\s+/)) {
+      const comma = part.indexOf(",");
+      if (comma <= 0) continue;
+      const version = part.slice(0, comma);
+      const sig = part.slice(comma + 1);
+      if (version === "v1" && sig && safeEqual(sig, expected)) return true;
+    }
+    return false;
+  }
+
+  private async workEmailWebhook(req: Request): Promise<Response> {
+    const dev = devShortcutsAllowed(this.env);
+    const webhookSecret = this.env.WORK_EMAIL_WEBHOOK_SECRET?.trim();
+    // In deployed environments, NEVER fall back to outbound API keys as an inbound webhook secret.
+    const expectedSecret = webhookSecret || (dev ? this.env.WORK_EMAIL_API_KEY?.trim() : undefined);
+    if (!expectedSecret && !dev) {
+      return json({ ok: false, error: "work_email_webhook_secret_missing" }, 503);
+    }
+    const bytes = await readCapped(req, MAX_BODY_BYTES);
+    if (bytes === "too_large") return json({ ok: false, error: "payload_too_large" }, 413);
+    if (expectedSecret) {
+      const hasSvixHeaders = Boolean(
+        req.headers.get("svix-signature") || req.headers.get("webhook-signature"),
+      );
+      if (hasSvixHeaders) {
+        if (!this.verifyResendSvixSignature(bytes, req.headers, expectedSecret)) {
+          return json({ ok: false, error: "invalid_signature" }, 401);
+        }
+      } else if (expectedSecret.startsWith("whsec_")) {
+        return json({ ok: false, error: "invalid_signature" }, 401);
+      } else {
+        const auth = req.headers.get("authorization")?.trim() ?? "";
+        const provided = auth.toLowerCase().startsWith("bearer ")
+          ? auth.slice(7).trim()
+          : (req.headers.get("x-work-email-secret")?.trim() ?? "");
+        if (!provided || !safeEqual(provided, expectedSecret)) {
+          return json({ ok: false, error: "invalid_signature" }, 401);
+        }
+      }
+    }
+    let payload: unknown;
+    try {
+      payload = JSON.parse(new TextDecoder().decode(bytes));
+    } catch {
+      return json({ ok: false, error: "invalid_json" }, 400);
+    }
+    const bounce = parseWorkEmailBounceWebhook(payload);
+    if (!bounce) return json({ ok: true, ignored: true });
+    const res = await this.recordWorkEmailBounce(bounce);
+    return json({ ok: true, bounced: res.ok, ...(res.oppId ? { oppId: res.oppId } : {}) });
+  }
+
+  private async reviewExternalRsvp(rt: NetworkRuntime, eventId: string, guestId: string, action: Parameters<typeof reviewLumaRsvp>[0]["action"]) {
+    const review = await rt.scoped(tx => {
       const nowMs = this.clock.now();
       return reviewLumaRsvp({
         tx, accounts: this.accountsFor(tx), scope: { app: rt.app.id, city: rt.city, eventId }, guestId, now: () => this.clock.now(), action,
@@ -6291,6 +6817,20 @@ export class NetworkService implements RuntimeHost {
         }),
       });
     });
+    const lumaKey = this.env.LUMA_API_KEY?.trim();
+    if (lumaKey && review.ok && action.kind !== "webhook" && (review.status === "approved" || review.status === "declined")) {
+      const [ev] = await this.sql<{ external_event_id: string | null }[]>`
+        select external_event_id from platform.external_events where id = ${eventId} and platform = 'luma'
+      `.catch(() => []);
+      if (ev?.external_event_id) {
+        await dispatchLumaUpdateGuestStatus(ev.external_event_id, guestId, review.status, lumaKey, {
+          fetchImpl: this.externalEventFetch,
+          allowLiveNetwork: true,
+          env: this.env,
+        }).catch(() => {});
+      }
+    }
+    return review;
   }
 
   /** POST /webhooks/luma: verify HMAC-SHA256 signature on raw body, normalize, and persist adult-screened RSVPs. */
@@ -6328,6 +6868,12 @@ export class NetworkService implements RuntimeHost {
         where id = ${event.id} and platform = 'luma' and external_event_id = ${normalized.eventExternalId}
           and status in ('draft', 'pending_review', 'published', 'active')
       `;
+      await this.meetup.releaseVenueConcurrentHold(`ext_event:${event.id}`).catch(() => {});
+      await this.notifyExternalEventCancellation(
+        { id: event.id, appId: event.appId, title: event.title, startAt: event.startAt },
+        "anchor_drop",
+        nowMs,
+      );
       return json({ ok: true, kind: "cancellation", eventId: event.id });
     }
     const rt = this.runtimeFor(event.appId, event.city);

@@ -1,7 +1,10 @@
 import {
+  DAY,
   devLoopbackUrl,
+  extractTagsDeterministic,
   getCity,
   resolveDevLoopbackUrl,
+  tagSubsumes,
   type City,
   type ExternalRecDomain,
   type ExternalRecKind,
@@ -132,6 +135,184 @@ function parseAtsBoardsFromEnv(raw: string | undefined): AtsBoardConfig[] {
   return out;
 }
 
+const CAREER_ROLE_PATTERNS: ReadonlyArray<readonly [RegExp, string]> = [
+  [/\b(?:ml\s+engineer|machine\s+learning|pytorch|tensorflow|deep\s+learning|llm|ai\s+engineer)\b/i, "skill:ml_engineering"],
+  [/\b(?:backend|back[- ]?end|postgres|postgresql|sql|api\s+engineer|microservices)\b/i, "skill:backend_postgres"],
+  [/\b(?:frontend|front[- ]?end|react|typescript|next\.?js|javascript|web\s+engineer)\b/i, "skill:frontend_react"],
+  [/\b(?:distributed\s+systems|systems\s+engineer|infrastructure|kubernetes|rust|golang|c\+\+)\b/i, "skill:systems_engineer"],
+  [/\b(?:software\s+engineer|product\s+engineer|full[- ]?stack|staff\s+engineer|senior\s+engineer|swe|platform\s+engineer)\b/i, "skill:software_eng"],
+  [/\b(?:founding\s+engineer)\b/i, "job_type:founding_engineer"],
+  [/\b(?:engineering|engineer|developer)\b/i, "job_type:engineering"],
+  [/\b(?:product\s+manager|product\s+management|group\s+pm)\b/i, "job_type:product_management"],
+  [/\b(?:product\s+designer|ux\s+designer|ui\/ux|design\s+systems|figma)\b/i, "skill:design"],
+  [/\b(?:operations|ops\s+lead|chief\s+of\s+staff)\b/i, "job_type:operations"],
+  [/\b(?:account\s+executive|sales|gtm|go[- ]to[- ]market|business\s+development)\b/i, "job_type:sales_gtm"],
+  [/\b(?:finance|controller|accountant|fp&a)\b/i, "job_type:finance"],
+  [/\b(?:hardware\s+engineer|embedded|firmware|robotics)\b/i, "skill:hardware_eng"],
+  [/\b(?:furniture\s+assembly|wall\s+mounting|ikea)\b/i, "service_type:furniture_assembly"],
+  [/\b(?:moving|movers|packing)\b/i, "service_type:moving_help"],
+  [/\b(?:electrician|electrical|lighting)\b/i, "service_type:electrical"],
+  [/\b(?:plumber|plumbing)\b/i, "service_type:plumbing"],
+  [/\b(?:handyman|repairs?)\b/i, "service_type:handyman"],
+  [/\b(?:cleaning|housekeeping)\b/i, "service_type:house_cleaning"],
+  [/\b(?:remote)\b/i, "work_mode:remote"],
+  [/\b(?:hybrid)\b/i, "work_mode:hybrid"],
+];
+
+const MAX_EXTERNAL_GIG_PRICE_CENTS = 5_000_000;
+const HN_MAX_RECENCY_MS = 45 * DAY;
+const HN_HIRING_STORY_RE = /\b(?:who\s+is\s+hiring|who'?s\s+hiring|freelancer|seeking\s+freelancer)\b/i;
+const HN_HIRING_COMMENT_RE = /\b(?:hiring|engineer|developer|designer|manager|remote|onsite|hybrid|full[- ]?time|salary|role|position|apply)\b/i;
+
+export function extractCareerTags(
+  parts: readonly (string | undefined)[],
+  fallbackTag: string,
+  lane: "Hire" | "Gig" = "Hire",
+): string[] {
+  const text = parts
+    .filter((p): p is string => typeof p === "string" && p.trim().length > 0)
+    .join(" ");
+  const out = new Set<string>();
+  if (text) {
+    for (const rec of extractTagsDeterministic(text, { lane, isMinor: false, maxTags: 8 }).tags) {
+      if (rec.polarity !== "avoids") out.add(rec.tagId);
+    }
+    for (const [pattern, tagId] of CAREER_ROLE_PATTERNS) {
+      if (pattern.test(text)) out.add(tagId);
+    }
+  }
+  if (out.size > 0) return [...out];
+  const cleanFallback = fallbackTag.trim().toLowerCase();
+  return cleanFallback ? [cleanFallback] : [];
+}
+
+function parseDollarToken(raw: string, hasKSuffix: boolean): number | undefined {
+  const num = Number(raw.replace(/,/g, ""));
+  if (!Number.isFinite(num) || num <= 0) return undefined;
+  return hasKSuffix ? num * 1000 : num;
+}
+
+export function parseCompensationCents(text: string): number | undefined {
+  if (!text.trim()) return undefined;
+  const rangeRe = /\$\s*([\d,]+(?:\.\d+)?)\s*([kK])?\s*(?:-|–|—|to)\s*\$?\s*([\d,]+(?:\.\d+)?)\s*([kK])?(?:\s*(?:\/|\bper\s+)(hr|hour|day|mo|month|yr|year)\b)?/i;
+  const rangeMatch = rangeRe.exec(text);
+  let midpointDollars: number | undefined;
+  let unit = "";
+  let impliedK = false;
+  if (rangeMatch) {
+    const k2 = Boolean(rangeMatch[4]);
+    const k1 = Boolean(rangeMatch[2]) || (k2 && !rangeMatch[1]!.includes(",") && Number(rangeMatch[1]) < 1000);
+    const low = parseDollarToken(rangeMatch[1]!, k1);
+    const high = parseDollarToken(rangeMatch[3]!, k2);
+    if (low !== undefined && high !== undefined && high >= low) {
+      midpointDollars = (low + high) / 2;
+      unit = (rangeMatch[5] ?? "").toLowerCase();
+      impliedK = k1 || k2;
+    }
+  } else {
+    const singleRe = /\$\s*([\d,]+(?:\.\d+)?)\s*([kK])?(?:\s*(?:\/|\bper\s+)(hr|hour|day|mo|month|yr|year)\b)?/i;
+    const singleMatch = singleRe.exec(text);
+    if (singleMatch) {
+      const hasK = Boolean(singleMatch[2]);
+      const val = parseDollarToken(singleMatch[1]!, hasK);
+      if (val !== undefined) {
+        midpointDollars = val;
+        unit = (singleMatch[3] ?? "").toLowerCase();
+        impliedK = hasK;
+      }
+    }
+  }
+  if (midpointDollars === undefined || midpointDollars <= 0) return undefined;
+  const isHourlyOrDaily = unit === "hr" || unit === "hour" || unit === "day";
+  const isMonthly = unit === "mo" || unit === "month";
+  const isAnnual = unit === "yr" || unit === "year" || (!isHourlyOrDaily && !isMonthly && (impliedK || midpointDollars >= 30_000));
+  const rawCents = isAnnual
+    ? Math.round((midpointDollars * 100) / 12)
+    : Math.round(midpointDollars * 100);
+  if (!Number.isFinite(rawCents) || rawCents <= 0 || rawCents > MAX_EXTERNAL_GIG_PRICE_CENTS) return undefined;
+  return rawCents;
+}
+
+function parseTimestampMs(raw: unknown): number | undefined {
+  if (typeof raw === "number" && Number.isFinite(raw) && raw > 0) {
+    return raw < 100_000_000_000 ? raw * 1000 : raw;
+  }
+  if (typeof raw === "string" && raw.trim()) {
+    const parsed = Date.parse(raw.trim());
+    return Number.isFinite(parsed) ? parsed : undefined;
+  }
+  return undefined;
+}
+
+function extractDepartmentName(job: Record<string, unknown>, categories?: { team?: unknown; department?: unknown }): string {
+  if (typeof job.department === "string" && job.department.trim()) return job.department.trim();
+  if (typeof job.team === "string" && job.team.trim()) return job.team.trim();
+  if (Array.isArray(job.departments) && job.departments.length > 0) {
+    const first = job.departments[0] as { name?: unknown } | string | undefined;
+    if (typeof first === "string" && first.trim()) return first.trim();
+    if (first && typeof first === "object" && typeof first.name === "string" && first.name.trim()) return first.name.trim();
+  }
+  if (typeof categories?.department === "string" && categories.department.trim()) return categories.department.trim();
+  if (typeof categories?.team === "string" && categories.team.trim()) return categories.team.trim();
+  return "";
+}
+
+function extractAshbyCompCents(job: Record<string, unknown>, compSummary: string, bodyText: string): number | undefined {
+  const fromSummary = parseCompensationCents(compSummary);
+  if (fromSummary !== undefined) return fromSummary;
+  const comp = job.compensation && typeof job.compensation === "object"
+    ? (job.compensation as Record<string, unknown>)
+    : undefined;
+  const components = Array.isArray(comp?.summaryComponents)
+    ? (comp.summaryComponents as Array<Record<string, unknown>>)
+    : [];
+  for (const item of components) {
+    const minVal = typeof item.minValue === "number" && Number.isFinite(item.minValue) ? item.minValue : undefined;
+    const maxVal = typeof item.maxValue === "number" && Number.isFinite(item.maxValue) ? item.maxValue : undefined;
+    if (minVal === undefined && maxVal === undefined) continue;
+    const mid = minVal !== undefined && maxVal !== undefined ? (minVal + maxVal) / 2 : (minVal ?? maxVal)!;
+    const interval = typeof item.interval === "string" ? item.interval.toLowerCase() : "";
+    const isAnnual = interval.includes("year") || (!interval.includes("hour") && !interval.includes("month") && mid >= 30_000);
+    const cents = isAnnual ? Math.round((mid * 100) / 12) : Math.round(mid * 100);
+    if (cents > 0 && cents <= MAX_EXTERNAL_GIG_PRICE_CENTS) return cents;
+  }
+  return parseCompensationCents(bodyText);
+}
+
+function scoreJobTagRelevance(
+  jobTags: readonly string[],
+  titleText: string,
+  bodyText: string,
+  queryTags: readonly string[],
+): number {
+  if (queryTags.length === 0) return 0;
+  const titleLower = titleText.toLowerCase();
+  const bodyLower = bodyText.toLowerCase();
+  let total = 0;
+  for (const qTag of queryTags) {
+    if (jobTags.includes(qTag)) {
+      total += 100;
+      continue;
+    }
+    if (jobTags.some(jTag => tagSubsumes(qTag, jTag) || tagSubsumes(jTag, qTag))) {
+      total += 75;
+      continue;
+    }
+    const slug = qTag.split(":").pop()!.replace(/_/g, " ").trim().toLowerCase();
+    const tokens = slug.split(/\s+/).filter(t => t.length >= 2);
+    if (slug && titleLower.includes(slug)) {
+      total += 65;
+    } else if (tokens.length > 0 && tokens.some(tok => tok.length >= 3 && titleLower.includes(tok))) {
+      total += 55;
+    } else if (slug && bodyLower.includes(slug)) {
+      total += 40;
+    } else if (tokens.length > 0 && tokens.some(tok => tok.length >= 3 && bodyLower.includes(tok))) {
+      total += 30;
+    }
+  }
+  return total;
+}
+
 function extractAshbyCompSummary(job: Record<string, unknown>): string {
   const direct = typeof job.compensationTierSummary === "string" ? job.compensationTierSummary.trim() : "";
   if (direct) return direct;
@@ -209,10 +390,16 @@ export class PublicAtsJobsProvider implements ExternalRecProvider {
     );
 
     const fetchFn = ctx.fetchImpl ?? fetch;
-    const candidates: RawExternalCandidate[] = [];
+    const nowMs = ctx.clock.now();
+    const scored: Array<{
+      readonly candidate: RawExternalCandidate;
+      readonly relevance: number;
+      readonly postedAt: number;
+      readonly order: number;
+    }> = [];
     let lastStatus = 200;
+    let orderCounter = 0;
     for (const board of boards) {
-      if (candidates.length >= query.limit) break;
       const endpoint =
         board.system === "greenhouse"
           ? `${ghBase}/v1/boards/${encodeURIComponent(board.slug)}/jobs`
@@ -262,7 +449,7 @@ export class PublicAtsJobsProvider implements ExternalRecProvider {
         const title = stripInlineContacts(cleanExternalSnippet(job.title ?? job.text ?? "", 120));
         if (!title) continue;
         const locObj = job.location as { name?: unknown } | string | undefined;
-        const categories = job.categories as { location?: unknown; team?: unknown } | undefined;
+        const categories = job.categories as { location?: unknown; team?: unknown; department?: unknown } | undefined;
         const location = cleanExternalSnippet(
           typeof locObj === "string" ? locObj : (locObj?.name ?? categories?.location ?? ""),
           100,
@@ -276,29 +463,55 @@ export class PublicAtsJobsProvider implements ExternalRecProvider {
             : board.system === "lever"
               ? `https://jobs.lever.co/${encodeURIComponent(board.slug)}/${encodeURIComponent(rawId)}`
               : `https://jobs.ashbyhq.com/${encodeURIComponent(board.slug)}/${encodeURIComponent(rawId)}`;
+        const department = extractDepartmentName(job, categories);
         const compSummary = board.system === "ashby" ? extractAshbyCompSummary(job) : "";
+        const descriptionText = stripInlineContacts(
+          cleanExternalSnippet(job.descriptionPlain ?? job.description ?? "", 400),
+        );
         const baseSummary = stripInlineContacts(
-          cleanExternalSnippet(job.descriptionPlain ?? categories?.team ?? `${title} at ${company}${location ? ` (${location})` : ""}`, 200),
+          cleanExternalSnippet(job.descriptionPlain ?? (department || `${title} at ${company}${location ? ` (${location})` : ""}`), 200),
         );
         const summary = compSummary
           ? stripInlineContacts(cleanExternalSnippet(`${baseSummary} — ${compSummary}`, 240))
           : (baseSummary || `${title} at ${company}`);
-        candidates.push({
-          id: `ats:${board.system}:${board.slug}:${rawId}`,
-          provider: this.id,
-          kind: "ExtJobOrGig",
-          domain: "business",
-          title: `${title} at ${company}`,
-          summary,
-          url: canonicalUrl,
-          venue: company,
-          tags: query.publicTags,
-          vettedAllAges: false,
-          ttlMs: this.pacing.cacheTtlMs,
+        const tags = extractCareerTags([title, department, descriptionText || baseSummary, location], board.system, "Hire");
+        const relevance = scoreJobTagRelevance(tags, title, `${department} ${descriptionText || baseSummary}`, query.publicTags);
+        if (query.publicTags.length > 0 && relevance <= 0) continue;
+        const priceCents = board.system === "ashby"
+          ? extractAshbyCompCents(job, compSummary, descriptionText)
+          : parseCompensationCents(`${compSummary} ${descriptionText}`);
+        const postedAt = parseTimestampMs(
+          job.publishedAt ?? job.updated_at ?? job.first_published ?? job.updatedAt ?? job.createdAt ?? job.created_at,
+        );
+        const clampedPostedAt = postedAt !== undefined ? Math.min(postedAt, nowMs) : 0;
+        scored.push({
+          candidate: {
+            id: `ats:${board.system}:${board.slug}:${rawId}`,
+            provider: this.id,
+            kind: "ExtJobOrGig",
+            domain: "business",
+            title: `${title} at ${company}`,
+            summary,
+            url: canonicalUrl,
+            venue: company,
+            ...(priceCents !== undefined ? { priceCents } : {}),
+            tags,
+            vettedAllAges: false,
+            ttlMs: this.pacing.cacheTtlMs,
+          },
+          relevance,
+          postedAt: clampedPostedAt,
+          order: orderCounter++,
         });
-        if (candidates.length >= query.limit) break;
       }
     }
+
+    scored.sort((a, b) => {
+      if (b.relevance !== a.relevance) return b.relevance - a.relevance;
+      if (b.postedAt !== a.postedAt) return b.postedAt - a.postedAt;
+      return a.order - b.order;
+    });
+    const candidates = scored.slice(0, query.limit).map(item => item.candidate);
 
     return { ok: true, provider: this.id, candidates, status: lastStatus };
   }
@@ -437,6 +650,7 @@ export class IndeedMcpJobsProvider implements ExternalRecProvider {
       const summary = comp
         ? `${desc || `${title}${company ? ` at ${company}` : ""}`} (${comp})`
         : (desc || `${title}${company ? ` at ${company}` : ""} in ${citySpec?.name ?? query.city}`);
+      const priceCents = parseCompensationCents(comp || desc);
       candidates.push({
         id: `indeed-mcp:${rawId}`,
         provider: this.id,
@@ -446,7 +660,8 @@ export class IndeedMcpJobsProvider implements ExternalRecProvider {
         summary: summary.slice(0, 240),
         url: canonicalUrl,
         ...(company ? { venue: company } : {}),
-        tags: [...new Set([...query.publicTags, "indeed"])],
+        ...(priceCents !== undefined ? { priceCents } : {}),
+        tags: extractCareerTags([title, desc, company], "indeed", "Hire"),
         vettedAllAges: false,
         ttlMs: this.pacing.cacheTtlMs,
       });
@@ -519,6 +734,7 @@ export class IndeedMcpJobsProvider implements ExternalRecProvider {
       const desc = stripInlineContacts(cleanExternalSnippet(row.description ?? "", 240));
       const canonicalUrl = rawId ? `https://www.adzuna.com/details/${encodeURIComponent(rawId)}` : "";
       if (!rawId || !title || !canonicalUrl) continue;
+      const priceCents = parseCompensationCents(desc);
       candidates.push({
         id: `adzuna:${rawId}`,
         provider: "adzuna",
@@ -528,7 +744,8 @@ export class IndeedMcpJobsProvider implements ExternalRecProvider {
         summary: desc || `${title}${company ? ` at ${company}` : ""} in ${citySpec?.name ?? query.city}`,
         url: canonicalUrl,
         ...(company ? { venue: company } : {}),
-        tags: [...new Set([...query.publicTags, "adzuna"])],
+        ...(priceCents !== undefined ? { priceCents } : {}),
+        tags: extractCareerTags([title, desc, company], "adzuna", "Hire"),
         vettedAllAges: false,
         ttlMs: this.pacing.cacheTtlMs,
       });
@@ -598,10 +815,13 @@ export class HnHiringProvider implements ExternalRecProvider {
       mockBase ? `${mockBase}/discovery/hn` : HN_ALGOLIA_SEARCH_URL,
       ctx.env,
     );
+    const nowMs = ctx.clock.now();
+    const minCreatedSec = Math.max(0, Math.floor((nowMs - HN_MAX_RECENCY_MS) / 1000));
     const url = new URL(baseUrl);
     url.searchParams.set("tags", "comment");
     url.searchParams.set("query", terms);
-    url.searchParams.set("hitsPerPage", String(Math.min(query.limit, 15)));
+    url.searchParams.set("numericFilters", `created_at_i>${minCreatedSec}`);
+    url.searchParams.set("hitsPerPage", String(Math.min(Math.max(query.limit * 2, 10), 25)));
 
     const fetchFn = ctx.fetchImpl ?? fetch;
     const res = await fetchFn(url.toString(), {
@@ -640,7 +860,18 @@ export class HnHiringProvider implements ExternalRecProvider {
       const objectId = String(hit.objectID ?? "").replace(/[^0-9]/g, "");
       const comment = stripInlineContacts(cleanExternalSnippet(hit.comment_text ?? "", 260));
       if (!objectId || !comment) continue;
+      const createdAtMs = parseTimestampMs(hit.created_at_i ?? hit.created_at);
+      if (createdAtMs !== undefined && (nowMs - createdAtMs > HN_MAX_RECENCY_MS || createdAtMs > nowMs + DAY)) {
+        continue;
+      }
+      const storyTitle = typeof hit.story_title === "string" ? hit.story_title.trim() : "";
+      if (storyTitle) {
+        if (!HN_HIRING_STORY_RE.test(storyTitle)) continue;
+      } else if (!comment.includes("|") && !HN_HIRING_COMMENT_RE.test(comment)) {
+        continue;
+      }
       const firstLine = comment.split("|").slice(0, 2).join(" | ").slice(0, 110).trim();
+      const priceCents = parseCompensationCents(comment);
       candidates.push({
         id: `hn-hiring:${objectId}`,
         provider: this.id,
@@ -649,7 +880,8 @@ export class HnHiringProvider implements ExternalRecProvider {
         title: firstLine || `HN Who's Hiring (${citySpec?.shortName ?? query.city})`,
         summary: comment,
         url: `https://news.ycombinator.com/item?id=${objectId}`,
-        tags: query.publicTags,
+        ...(priceCents !== undefined ? { priceCents } : {}),
+        tags: extractCareerTags([firstLine, comment], "hn_hiring", "Hire"),
         vettedAllAges: false,
         ttlMs: this.pacing.cacheTtlMs,
       });
@@ -780,7 +1012,7 @@ export class TaskRabbitThumbtackGigProvider implements ExternalRecProvider {
                 summary: desc || `TaskRabbit verified local service in ${citySpec?.name ?? query.city}`,
                 url: `https://www.taskrabbit.com/services/${slug || "featured-tasks"}`,
                 ...(hourlyCents !== undefined ? { priceCents: hourlyCents } : {}),
-                tags: [...new Set([...query.publicTags, "taskrabbit", "services"])],
+                tags: [...new Set([...extractCareerTags([title, desc, slug], "taskrabbit", "Gig"), "services"])],
                 vettedAllAges: false,
                 ttlMs: this.pacing.cacheTtlMs,
               });
@@ -843,7 +1075,7 @@ export class TaskRabbitThumbtackGigProvider implements ExternalRecProvider {
                 summary: desc || `Thumbtack vetted local pro in ${citySpec?.name ?? query.city}`,
                 url: `https://www.thumbtack.com/k/${slug || "handyman"}/near-me/`,
                 ...(quoteCents !== undefined ? { priceCents: quoteCents } : {}),
-                tags: [...new Set([...query.publicTags, "thumbtack", "services"])],
+                tags: [...new Set([...extractCareerTags([title, desc, slug], "thumbtack", "Gig"), "services"])],
                 vettedAllAges: false,
                 ttlMs: this.pacing.cacheTtlMs,
               });

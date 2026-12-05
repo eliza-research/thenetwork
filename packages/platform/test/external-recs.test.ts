@@ -1,4 +1,6 @@
 import { describe, expect, test } from "vitest";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import {
   getCity,
   screenExternalRecommendation,
@@ -8,6 +10,8 @@ import {
   type ExternalRecKind,
   type ExternalRecProviderId,
 } from "@thenetwork/core";
+import { SQL } from "../../core/src/runtime/postgres.ts";
+import { dropDb, migratedDb, pgAvailable } from "./pg.ts";
 import {
   CompositeExternalRecProvider,
   CraigslistProvider,
@@ -25,11 +29,16 @@ import {
   SinglesCuratedEventsProvider,
   TaskRabbitThumbtackGigProvider,
   createCareerExternalProviders,
+  eventPassesRedLines,
   filterExcludedEmployers,
   normalizeVerifiedPartifulUrl,
+  parameterizeLocalExchangeUrl,
+  parseCompensationCents,
   parseEventbriteCityJsonLd,
   parseLumaPublicCityHtml,
   parseMunicipalOpenDataRows,
+  rankExternalRecommendations,
+  scoreExternalRecommendation,
   singlesEventPassesRedLines,
   type ExternalRecFetchFn,
   type ExternalRecProvider,
@@ -806,6 +815,18 @@ describe("local exchange parser & marketing supply-gap bridge", () => {
     expect(validateExchangeTierEligibility("Q3HighSignal", { category: "housing", priceCents: 200_000 }, 2).allowed).toBe(true);
   });
 
+  test("parseExchangeCommand keeps the member's city when a city name or alias sits inside another word", () => {
+    const cityOf = (text: string, defaultCity: City) => {
+      const parsed = parseExchangeCommand(text, { age: 30, source: "thread", defaultCity });
+      return parsed.kind === "command" && parsed.command.kind === "create" ? parsed.command.draft.city : parsed.kind;
+    };
+    expect(cityOf("LIST The New Yorker back issues 2019-2024 $15", "sf")).toBe("sf");
+    expect(cityOf("ISO sober roommate for a shared 2br, $1100/mo", "nyc")).toBe("nyc");
+    expect(cityOf("LIST Chicagoan deep dish pan $20", "nyc")).toBe("nyc");
+    expect(cityOf("LIST road bike $300, pickup in Brooklyn", "sf")).toBe("nyc");
+    expect(cityOf("LIST road bike $300, pickup in Chicago", "nyc")).toBe("chicago");
+  });
+
   test("marketing city-registry aligns with core externalSlugs", async () => {
     const cities: City[] = ["nyc", "sf", "la", "chicago", "miami"];
     for (const code of cities) {
@@ -962,5 +983,777 @@ describe("local exchange parser & marketing supply-gap bridge", () => {
     expect(nanAgeResult.ok).toBe(false);
     expect(nanAgeResult.blockedReason).toBe("age_ineligible");
     expect(nanAgeResult.items).toHaveLength(0);
+  });
+});
+
+describe("external-recs: Wave 3A accuracy, real tags, past-event filtering, universal red lines, local ranking, and migration 0126", () => {
+  test("zero tag falsification across Meetup, Luma, Eventbrite, and Partiful: extracts real tags and never copies unrelated query.publicTags", async () => {
+    const clock = new SimClock(START_MS);
+    const fetchMock: ExternalRecFetchFn = async (input) => {
+      const url = String(input);
+      if (url.includes("meetup.com")) {
+        return jsonResponse({
+          data: {
+            keywordSearch: {
+              edges: [
+                {
+                  node: {
+                    result: {
+                      id: "m-books",
+                      title: "Sunday Book Club & Espresso",
+                      description: "Morning reading and coffee chat in Brooklyn",
+                      eventUrl: "https://www.meetup.com/nyc-books/events/m-books/",
+                      dateTime: "2026-11-22T15:00:00Z",
+                      venue: { name: "McNally Jackson Cafe" },
+                    },
+                  },
+                },
+                {
+                  node: {
+                    result: {
+                      id: "m-generic",
+                      title: "Quarterly Logistics Briefing",
+                      description: "Open neighborhood scheduling updates",
+                      eventUrl: "https://www.meetup.com/nyc-briefing/events/m-generic/",
+                      dateTime: "2026-11-23T15:00:00Z",
+                      venue: { name: "Westside Room 4B" },
+                    },
+                  },
+                },
+              ],
+            },
+          },
+        });
+      }
+      if (url.includes("/v1/calendar/list-events")) {
+        return jsonResponse({
+          entries: [
+            {
+              event: {
+                api_id: "luma-chess",
+                name: "Park Slope Chess Club",
+                description: "Casual rapid chess matches",
+                url: "https://lu.ma/park-slope-chess",
+                start_at: "2026-11-22T16:00:00Z",
+                geo_address_info: { city: "New York", full_address: "Park Slope, New York, NY" },
+              },
+            },
+          ],
+        });
+      }
+      if (url.includes("www.eventbrite.com/d/ny--new-york/")) {
+        return textResponse(
+          `<html><script type="application/ld+json">${JSON.stringify({
+            "@type": "Event",
+            name: "Williamsburg Pottery & Ceramics Workshop",
+            description: "Beginner wheel pottery class in Williamsburg",
+            url: "https://www.eventbrite.com/e/williamsburg-pottery-101",
+            startDate: "2026-11-23T18:00:00Z",
+            location: { name: "Clay Studio" },
+          })}</script></html>`,
+        );
+      }
+      if (url.includes("partiful.com")) {
+        return textResponse(
+          `<html><script type="application/ld+json">${JSON.stringify({
+            "@type": "Event",
+            name: "Sunday Board Games Afternoon",
+            description: "Bring a tabletop eurogame to play",
+            url: "https://partiful.com/e/gameNight99",
+            startDate: "2026-11-24T17:00:00Z",
+            location: { name: "Cobble Hill Lounge" },
+          })}</script></html>`,
+        );
+      }
+      return jsonResponse({}, 404);
+    };
+
+    const ctx = {
+      clock,
+      allowLiveNetwork: true,
+      fetchImpl: fetchMock,
+      timeoutMs: 5000,
+      maxResponseBytes: 256 * 1024,
+      userAgent: "test-agent",
+      env: {
+        MEETUP_OAUTH_ACCESS_TOKEN: "m-tok",
+        LUMA_API_KEY: "l-key",
+        EVENTBRITE_PUBLIC_CITY_DISCOVERY: "1",
+      },
+    };
+    const unrelatedQuery = {
+      city: "nyc" as const,
+      domain: "friendship" as const,
+      kind: "ExtPublicEvent" as const,
+      publicTags: ["interest:sailing", "interest:jazz"],
+      audienceCeiling: "AudienceAdult18" as const,
+      limit: 5,
+    };
+
+    const meetupRes = await new MeetupEventsProvider().fetchCandidates(unrelatedQuery, ctx);
+    expect(meetupRes.candidates).toHaveLength(2);
+    expect(meetupRes.candidates[0]!.tags).toContain("interest:books");
+    expect(meetupRes.candidates[0]!.tags).not.toContain("interest:sailing");
+    expect(meetupRes.candidates[0]!.tags).not.toContain("interest:jazz");
+    expect(meetupRes.candidates[1]!.tags).toEqual(["meetup"]);
+
+    const lumaRes = await new LumaEventsProvider().fetchCandidates(unrelatedQuery, ctx);
+    expect(lumaRes.candidates).toHaveLength(1);
+    expect(lumaRes.candidates[0]!.tags).toContain("interest:chess");
+    expect(lumaRes.candidates[0]!.tags).not.toContain("interest:sailing");
+
+    const ebRes = await new EventbriteEventsProvider().fetchCandidates(unrelatedQuery, ctx);
+    expect(ebRes.candidates).toHaveLength(1);
+    expect(ebRes.candidates[0]!.tags).toContain("interest:ceramics");
+    expect(ebRes.candidates[0]!.tags).not.toContain("interest:sailing");
+
+    const partifulRes = await new PartifulMemberEventsProvider({
+      submittedUrlsByCity: { nyc: ["https://partiful.com/e/gameNight99"] },
+    }).fetchCandidates(unrelatedQuery, ctx);
+    expect(partifulRes.candidates).toHaveLength(1);
+    expect(partifulRes.candidates[0]!.tags).toContain("interest:board_games");
+    expect(partifulRes.candidates[0]!.tags).not.toContain("interest:sailing");
+  });
+
+  test("past events (startsAt <= nowMs) are filtered out in Luma, Eventbrite, Meetup, Partiful, and cached composite reads", async () => {
+    const clock = new SimClock(START_MS);
+    const lumaHtml = `<html><script type="application/ld+json">${JSON.stringify([
+      {
+        "@type": "Event",
+        name: "Yesterday Coffee Chat",
+        description: "Already ended",
+        url: "https://lu.ma/past-coffee",
+        startDate: "2026-11-14T15:00:00Z",
+        location: { name: "West Village Cafe" },
+      },
+      {
+        "@type": "Event",
+        name: "Tomorrow Coffee Chat",
+        description: "Upcoming morning coffee",
+        url: "https://lu.ma/future-coffee",
+        startDate: "2026-11-16T15:00:00Z",
+        location: { name: "West Village Cafe" },
+      },
+    ])}</script></html>`;
+
+    const ebHtml = `<html><script type="application/ld+json">${JSON.stringify([
+      {
+        "@type": "Event",
+        name: "Ended Pottery Session",
+        description: "Ended an hour ago",
+        url: "https://www.eventbrite.com/e/past-pottery-1",
+        startDate: "2026-11-15T13:00:00Z",
+        location: { name: "Clay Studio" },
+      },
+      {
+        "@type": "Event",
+        name: "Next Week Pottery Session",
+        description: "Upcoming ceramics class",
+        url: "https://www.eventbrite.com/e/future-pottery-2",
+        startDate: "2026-11-20T18:00:00Z",
+        location: { name: "Clay Studio" },
+      },
+    ])}</script></html>`;
+
+    const baseQuery = {
+      city: "nyc" as const,
+      domain: "friendship" as const,
+      kind: "ExtPublicEvent" as const,
+      publicTags: [],
+      audienceCeiling: "AudienceAdult18" as const,
+      limit: 5,
+    };
+
+    const lumaParsed = parseLumaPublicCityHtml(lumaHtml, "nyc", baseQuery, 3_600_000, START_MS);
+    expect(lumaParsed.map(c => c.url)).toEqual(["https://lu.ma/future-coffee"]);
+
+    const ebParsed = parseEventbriteCityJsonLd(ebHtml, "nyc", baseQuery, 3_600_000, START_MS);
+    expect(ebParsed.map(c => c.url)).toEqual(["https://www.eventbrite.com/e/future-pottery-2"]);
+
+    const fetchMock: ExternalRecFetchFn = async (input) => {
+      const url = String(input);
+      if (url.includes("/v1/calendar/list-events")) {
+        return jsonResponse({
+          entries: [
+            {
+              event: {
+                api_id: "past-1",
+                name: "Expired Luma Mixer",
+                description: "Old event",
+                url: "https://lu.ma/expired-1",
+                start_at: "2026-11-10T18:00:00Z",
+                geo_address_info: { city: "New York" },
+              },
+            },
+            {
+              event: {
+                api_id: "soon-2",
+                name: "Soon Luma Coffee",
+                description: "Starts in two hours",
+                url: "https://lu.ma/soon-2",
+                start_at: "2026-11-15T16:00:00Z",
+                geo_address_info: { city: "New York" },
+              },
+            },
+          ],
+        });
+      }
+      if (url.includes("/v3/organizations/org-1/events/")) {
+        return jsonResponse({
+          events: [
+            {
+              id: "eb-past",
+              name: { text: "Past Org Event" },
+              description: { text: "Already happened" },
+              url: "https://www.eventbrite.com/e/eb-past-1",
+              start: { utc: "2026-11-15T14:00:00Z" },
+              venue: { name: "SoHo Hall", address: { city: "New York" } },
+            },
+            {
+              id: "eb-future",
+              name: { text: "Future Org Event" },
+              description: { text: "Upcoming reading club" },
+              url: "https://www.eventbrite.com/e/eb-future-2",
+              start: { utc: "2026-11-18T16:00:00Z" },
+              venue: { name: "SoHo Hall", address: { city: "New York" } },
+            },
+          ],
+        });
+      }
+      return jsonResponse({}, 404);
+    };
+
+    const composite = new CompositeExternalRecProvider({
+      clock,
+      providers: [new LumaEventsProvider(), new EventbriteEventsProvider()],
+      fetchImpl: fetchMock,
+      allowLiveNetwork: true,
+      env: {
+        LUMA_API_KEY: "l-key",
+        EVENTBRITE_API_TOKEN: "eb-tok",
+        EVENTBRITE_ORG_ID: "org-1",
+      },
+    });
+
+    const first = await composite.query({
+      appId: "friends",
+      city: "nyc",
+      domain: "friendship",
+      kind: "ExtPublicEvent",
+      memberAge: 28,
+      candidateTags: [],
+      limit: 5,
+    });
+    expect(first.items.map(i => i.url).sort()).toEqual([
+      "https://lu.ma/soon-2",
+      "https://www.eventbrite.com/e/eb-future-2",
+    ]);
+
+    clock.advance(3 * 3_600_000);
+    const afterStart = await composite.query({
+      appId: "friends",
+      city: "nyc",
+      domain: "friendship",
+      kind: "ExtPublicEvent",
+      memberAge: 28,
+      candidateTags: [],
+      limit: 5,
+    });
+    expect(afterStart.cacheHit).toBe(true);
+    expect(afterStart.items.map(i => i.url)).toEqual(["https://www.eventbrite.com/e/eb-future-2"]);
+  });
+
+  test("eventPassesRedLines uses local city timezone for isAfterDark and CompositeExternalRecProvider enforces red lines on ExtPublicEvent and ExtPublicMunicipalEvent", async () => {
+    const utcEveningNycAfternoonSf = Date.parse("2026-11-20T01:30:00Z");
+    const utcDaytimeNyc = Date.parse("2026-11-20T18:00:00Z");
+
+    expect(
+      eventPassesRedLines(
+        { title: "Reading Club", summary: "Book swap", startsAt: utcEveningNycAfternoonSf },
+        { daytimeOnly: true },
+        "nyc",
+      ),
+    ).toBe(false);
+    expect(
+      eventPassesRedLines(
+        { title: "Reading Club", summary: "Book swap", startsAt: utcEveningNycAfternoonSf },
+        { daytimeOnly: true },
+        "sf",
+      ),
+    ).toBe(true);
+    expect(
+      eventPassesRedLines(
+        { title: "Reading Club", summary: "Book swap", startsAt: utcDaytimeNyc },
+        { daytimeOnly: true },
+        "nyc",
+      ),
+    ).toBe(true);
+    expect(
+      eventPassesRedLines(
+        { title: "Evening Mixer", summary: "Starts at 9pm" },
+        { daytimeOnly: true },
+        "nyc",
+      ),
+    ).toBe(false);
+
+    const clock = new SimClock(START_MS);
+    const customEventsProvider: ExternalRecProvider = {
+      id: "luma",
+      supportedDomains: ["friendship"],
+      supportedKinds: ["ExtPublicEvent"],
+      allowsMinors: false,
+      pacing: {
+        complianceMode: "public_open_data",
+        cacheTtlMs: 3_600_000,
+        staleWhileRevalidateMs: 7_200_000,
+        providerLimitPerHour: 100,
+        cityLimitPerHour: 50,
+        burst: 5,
+        maxConcurrency: 2,
+        maxResponseBytes: 64_000,
+        timeoutMs: 3_000,
+      },
+      isConfigured: () => true,
+      fetchCandidates: async () => ({
+        ok: true,
+        provider: "luma",
+        status: 200,
+        candidates: [
+          {
+            id: "pub-bar-crawl",
+            provider: "luma",
+            kind: "ExtPublicEvent",
+            domain: "friendship",
+            title: "East Village Bar Crawl",
+            summary: "Craft beer taproom crawl with drinks",
+            url: "https://lu.ma/ev-bar-crawl",
+            venue: "St Marks Taproom",
+            startsAt: utcDaytimeNyc,
+            tags: ["luma"],
+          },
+          {
+            id: "pub-after-dark-books",
+            provider: "luma",
+            kind: "ExtPublicEvent",
+            domain: "friendship",
+            title: "Quiet Reading Room",
+            summary: "Silent book club",
+            url: "https://lu.ma/late-reading-room",
+            venue: "SoHo Library Annex",
+            startsAt: utcEveningNycAfternoonSf,
+            tags: ["interest:books"],
+          },
+          {
+            id: "pub-hike",
+            provider: "luma",
+            kind: "ExtPublicEvent",
+            domain: "friendship",
+            title: "Hudson Trail 5k Hike",
+            summary: "Brisk morning trail hike",
+            url: "https://lu.ma/hudson-trail-hike",
+            venue: "Riverside Trailhead",
+            startsAt: utcDaytimeNyc,
+            tags: ["interest:hiking"],
+          },
+          {
+            id: "pub-daytime-coffee",
+            provider: "luma",
+            kind: "ExtPublicEvent",
+            domain: "friendship",
+            title: "Morning Coffee & Sketchbook Meetup",
+            summary: "Calm daytime cafe drawing session",
+            url: "https://lu.ma/daytime-sketch",
+            venue: "Flatiron Cafe",
+            startsAt: utcDaytimeNyc,
+            tags: ["interest:coffee", "art_type:visual_art"],
+          },
+        ],
+      }),
+    };
+
+    const composite = new CompositeExternalRecProvider({
+      clock,
+      providers: [customEventsProvider],
+      allowLiveNetwork: true,
+    });
+
+    const filtered = await composite.query({
+      appId: "friends",
+      city: "nyc",
+      domain: "friendship",
+      kind: "ExtPublicEvent",
+      memberAge: 29,
+      candidateTags: [],
+      redLines: { strictSober: true, daytimeOnly: true, lowWalking: true },
+      limit: 5,
+    });
+    expect(filtered.ok).toBe(true);
+    expect(filtered.items.map(i => i.id)).toEqual(["pub-daytime-coffee"]);
+  });
+
+  test("PublicAtsJobsProvider extracts real role/skill tags, filters unrelated roles, parses compensation into priceCents, and prefers recent postings; HnHiringProvider filters stale and non-hiring hits", async () => {
+    const clock = new SimClock(START_MS);
+    expect(parseCompensationCents("$210k - $250k + equity")).toBe(Math.round((230_000 * 100) / 12));
+    expect(parseCompensationCents("$80 - $100/hr")).toBe(9_000);
+    expect(parseCompensationCents("$12,000/mo")).toBe(1_200_000);
+
+    const seenHnUrls: string[] = [];
+    const fetchMock: ExternalRecFetchFn = async (input) => {
+      const url = String(input);
+      if (url.includes("api.ashbyhq.com/posting-api/job-board/acme")) {
+        return jsonResponse({
+          jobs: [
+            {
+              id: "sales-1",
+              title: "Enterprise Account Executive",
+              department: "Sales",
+              location: "New York, NY",
+              publishedAt: "2026-11-14T10:00:00Z",
+              descriptionPlain: "Close enterprise SaaS deals",
+              compensation: { compensationTierSummary: "$180k - $220k OTE" },
+            },
+            {
+              id: "be-old",
+              title: "Backend Engineer",
+              department: "Engineering",
+              location: "New York, NY",
+              publishedAt: "2026-09-01T10:00:00Z",
+              descriptionPlain: "Build Postgres API services",
+              compensation: { compensationTierSummary: "$170k - $190k" },
+            },
+            {
+              id: "be-new",
+              title: "Senior Backend Postgres Engineer",
+              department: "Infrastructure",
+              location: "New York, NY",
+              publishedAt: "2026-11-13T10:00:00Z",
+              descriptionPlain: "Distributed Postgres storage and TypeScript backend services",
+              compensation: { compensationTierSummary: "$210k - $250k + equity" },
+            },
+          ],
+        });
+      }
+      if (url.includes("hn.algolia.com")) {
+        seenHnUrls.push(url);
+        const nowSec = Math.floor(START_MS / 1000);
+        return jsonResponse({
+          hits: [
+            {
+              objectID: "9000001",
+              created_at_i: nowSec - 60 * 86_400,
+              story_title: "Ask HN: Who is hiring? (September 2026)",
+              comment_text: "OldCo | Senior Backend Engineer | NYC | Postgres",
+            },
+            {
+              objectID: "9000002",
+              created_at_i: nowSec - 3 * 86_400,
+              story_title: "Show HN: My weekend sourdough recipe",
+              comment_text: "I baked this in NYC and loved the crust",
+            },
+            {
+              objectID: "9000003",
+              created_at_i: nowSec - 5 * 86_400,
+              story_title: "Ask HN: Who is hiring? (November 2026)",
+              comment_text: "FreshLabs | Staff Backend Engineer | NYC Hybrid | $200k - $240k | Postgres & distributed systems",
+            },
+          ],
+        });
+      }
+      return jsonResponse({}, 404);
+    };
+
+    const ctx = {
+      clock,
+      allowLiveNetwork: true,
+      fetchImpl: fetchMock,
+      timeoutMs: 5000,
+      maxResponseBytes: 256 * 1024,
+      userAgent: "test-agent",
+      env: {},
+    };
+
+    const atsRes = await new PublicAtsJobsProvider([
+      { system: "ashby", slug: "acme", companyName: "Acme" },
+    ]).fetchCandidates(
+      {
+        city: "nyc",
+        domain: "business",
+        kind: "ExtJobOrGig",
+        publicTags: ["skill:backend_postgres"],
+        audienceCeiling: "AudienceAdult18",
+        limit: 5,
+      },
+      ctx,
+    );
+    expect(atsRes.ok).toBe(true);
+    expect(atsRes.candidates.map(c => c.id)).toEqual([
+      "ats:ashby:acme:be-new",
+      "ats:ashby:acme:be-old",
+    ]);
+    expect(atsRes.candidates[0]!.priceCents).toBe(Math.round((230_000 * 100) / 12));
+    expect(atsRes.candidates[0]!.tags).toContain("skill:backend_postgres");
+    expect(atsRes.candidates[0]!.tags).not.toContain("job_type:sales_gtm");
+
+    const hnRes = await new HnHiringProvider().fetchCandidates(
+      {
+        city: "nyc",
+        domain: "business",
+        kind: "ExtJobOrGig",
+        publicTags: ["skill:backend_postgres"],
+        audienceCeiling: "AudienceAdult18",
+        limit: 5,
+      },
+      ctx,
+    );
+    expect(seenHnUrls[0]).toContain("numericFilters=created_at_i%3E");
+    expect(hnRes.ok).toBe(true);
+    expect(hnRes.candidates.map(c => c.id)).toEqual(["hn-hiring:9000003"]);
+    expect(hnRes.candidates[0]!.tags).toContain("skill:backend_postgres");
+    expect(hnRes.candidates[0]!.priceCents).toBe(Math.round((220_000 * 100) / 12));
+  });
+
+  test("MunicipalOpenDataProvider extracts real activity tags and ranks matching interests ahead of unrelated rows; LocalExchangeDeepLinkProvider parameterizes URLs safely with zero PII", async () => {
+    const rows = [
+      {
+        event_id: "m-1",
+        event_name: "Park Stewardship Permit Notice",
+        description: "General community pavilion hours",
+        location: "Central Park",
+        start_time: "2026-11-17T15:00:00Z",
+      },
+      {
+        event_id: "m-2",
+        event_name: "Washington Square Saturday Chess Meetup",
+        description: "Free outdoor rapid chess boards for all ages",
+        location: "Washington Square Park",
+        start_time: "2026-11-18T16:00:00Z",
+      },
+      {
+        event_id: "m-3",
+        event_name: "Prospect Park Guided Birding & Nature Walk",
+        description: "Morning botanical walk with park rangers",
+        location: "Prospect Park",
+        start_time: "2026-11-19T14:00:00Z",
+      },
+    ];
+    const rankedMuni = parseMunicipalOpenDataRows(rows, "nyc", START_MS, 2, ["interest:chess"]);
+    expect(rankedMuni).toHaveLength(2);
+    expect(rankedMuni[0]!.id).toBe("muni_nyc_m-2");
+    expect(rankedMuni[0]!.tags).toContain("interest:chess");
+    expect(rankedMuni[0]!.vettedAllAges).toBe(true);
+
+    const parameterized = parameterizeLocalExchangeUrl("https://streeteasy.com/for-rent/nyc?sort_by=listed_desc", {
+      city: "nyc",
+      neighborhood: "Williamsburg",
+      maxBudgetCents: 280_000,
+      publicTags: ["housing_type:sublet"],
+    });
+    expect(parameterized).toContain("area=williamsburg");
+    expect(parameterized).toContain("price=-2800");
+    expect(validateExternalUrl(parameterized)).toBe(parameterized);
+
+    const piiIgnored = parameterizeLocalExchangeUrl("https://streeteasy.com/for-rent/nyc?sort_by=listed_desc", {
+      city: "nyc",
+      neighborhood: "Jane Doe 212-555-0199",
+      maxBudgetCents: 250_000,
+    });
+    expect(piiIgnored).not.toContain("jane");
+    expect(piiIgnored).not.toContain("555");
+    expect(piiIgnored).toContain("price=-2500");
+    expect(validateExternalUrl(piiIgnored)).toBe(piiIgnored);
+
+    const clock = new SimClock(START_MS);
+    const composite = new CompositeExternalRecProvider({
+      clock,
+      providers: [new LocalExchangeDeepLinkProvider()],
+      allowLiveNetwork: false,
+    });
+    const exchangeRes = await composite.query({
+      appId: "ntwrk",
+      city: "nyc",
+      domain: "exchange",
+      kind: "ExtClassifiedExchange",
+      category: "housing_apt",
+      memberAge: 28,
+      candidateTags: ["housing_type:studio"],
+      memberNeighborhood: "Williamsburg",
+      maxBudgetCents: 300_000,
+      limit: 5,
+    });
+    expect(exchangeRes.ok).toBe(true);
+    const se = exchangeRes.items.find(i => i.url.includes("streeteasy.com"));
+    expect(se?.url).toContain("area=williamsburg");
+    expect(se?.url).toContain("price=-3000");
+    expect(exchangeRes.items.every(i => validateExternalUrl(i.url) !== null)).toBe(true);
+  });
+
+  test("CompositeExternalRecProvider ranks multi-provider results by tag + neighborhood + schedule + budget relevance and interleaves providers", async () => {
+    const clock = new SimClock(START_MS);
+    const seenQueries: unknown[] = [];
+
+    const providerA: ExternalRecProvider = {
+      id: "meetup",
+      supportedDomains: ["friendship"],
+      supportedKinds: ["ExtPublicEvent"],
+      allowsMinors: false,
+      pacing: {
+        complianceMode: "public_open_data",
+        cacheTtlMs: 3_600_000,
+        staleWhileRevalidateMs: 7_200_000,
+        providerLimitPerHour: 100,
+        cityLimitPerHour: 50,
+        burst: 5,
+        maxConcurrency: 2,
+        maxResponseBytes: 64_000,
+        timeoutMs: 3_000,
+      },
+      isConfigured: () => true,
+      fetchCandidates: async (q) => {
+        seenQueries.push(q);
+        return {
+          ok: true,
+          provider: "meetup",
+          status: 200,
+          candidates: [
+            {
+              id: "meetup-generic-far",
+              provider: "meetup",
+              kind: "ExtPublicEvent",
+              domain: "friendship",
+              title: "General Networking Mixer",
+              summary: "Paid mixer in Midtown",
+              url: "https://www.meetup.com/nyc-mix/events/1/",
+              venue: "Midtown Tower",
+              startsAt: START_MS + 10 * 24 * 3_600_000,
+              priceCents: 6_500,
+              tags: ["meetup"],
+            },
+            {
+              id: "meetup-chess-a",
+              provider: "meetup",
+              kind: "ExtPublicEvent",
+              domain: "friendship",
+              title: "Williamsburg Chess Social One",
+              summary: "Free weekend chess boards in Williamsburg",
+              url: "https://www.meetup.com/nyc-chess/events/2/",
+              venue: "Williamsburg Cafe",
+              startsAt: Date.parse("2026-11-21T16:00:00Z"),
+              priceCents: 0,
+              tags: ["interest:chess"],
+            },
+            {
+              id: "meetup-chess-b",
+              provider: "meetup",
+              kind: "ExtPublicEvent",
+              domain: "friendship",
+              title: "Williamsburg Chess Social Two",
+              summary: "Another free chess session in Williamsburg",
+              url: "https://www.meetup.com/nyc-chess/events/3/",
+              venue: "Williamsburg Commons",
+              startsAt: Date.parse("2026-11-21T17:00:00Z"),
+              priceCents: 0,
+              tags: ["interest:chess"],
+            },
+          ],
+        };
+      },
+    };
+
+    const providerB: ExternalRecProvider = {
+      id: "luma",
+      supportedDomains: ["friendship"],
+      supportedKinds: ["ExtPublicEvent"],
+      allowsMinors: false,
+      pacing: providerA.pacing,
+      isConfigured: () => true,
+      fetchCandidates: async (q) => {
+        seenQueries.push(q);
+        return {
+          ok: true,
+          provider: "luma",
+          status: 200,
+          candidates: [
+            {
+              id: "luma-chess-best",
+              provider: "luma",
+              kind: "ExtPublicEvent",
+              domain: "friendship",
+              title: "Williamsburg Rapid Chess & Coffee",
+              summary: "Free Saturday morning chess club in Williamsburg",
+              url: "https://lu.ma/williamsburg-rapid-chess",
+              venue: "Williamsburg Coffee Roasters",
+              startsAt: Date.parse("2026-11-21T16:00:00Z"),
+              priceCents: 0,
+              tags: ["interest:chess", "interest:coffee"],
+            },
+          ],
+        };
+      },
+    };
+
+    const composite = new CompositeExternalRecProvider({
+      clock,
+      providers: [providerA, providerB],
+      allowLiveNetwork: true,
+    });
+
+    const queryOpts = {
+      appId: "friends" as const,
+      city: "nyc" as const,
+      domain: "friendship" as const,
+      kind: "ExtPublicEvent" as const,
+      memberAge: 29,
+      candidateTags: ["interest:chess", "interest:coffee"],
+      memberName: "Alex Secret",
+      memberNeighborhood: "Williamsburg",
+      freeSlots: [{ weekday: 5, startHour: 10, endHour: 13 }],
+      maxBudgetCents: 2_000,
+      limit: 3,
+    };
+
+    const res = await composite.query(queryOpts);
+    expect(res.ok).toBe(true);
+    expect(res.items).toHaveLength(3);
+    expect(res.items[0]!.id).toBe("luma-chess-best");
+    expect(res.items.some(i => i.id === "meetup-generic-far")).toBe(false);
+    expect(new Set(res.items.map(i => i.provider)).size).toBe(2);
+
+    const outboundJson = JSON.stringify(seenQueries).toLowerCase();
+    expect(outboundJson).not.toContain("secret");
+    expect(outboundJson).not.toContain("williamsburg");
+
+    const topScore = scoreExternalRecommendation(res.items[0]!, queryOpts, START_MS);
+    const secondScore = scoreExternalRecommendation(res.items[1]!, queryOpts, START_MS);
+    expect(topScore).toBeGreaterThanOrEqual(secondScore);
+    const directRanked = rankExternalRecommendations(res.items, queryOpts, START_MS, 2);
+    expect(directRanked[0]!.id).toBe("luma-chess-best");
+  });
+
+  test.skipIf(!pgAvailable)("migration 0126_external_prospect_recontact_count.sql is idempotent and enforces recontact_count >= 0 on platform.external_prospects", async () => {
+    const migrationPath = resolve(import.meta.dirname, "../../db/migrations/0126_external_prospect_recontact_count.sql");
+    const sqlText = readFileSync(migrationPath, "utf8");
+    expect(sqlText.toLowerCase()).toContain("add column if not exists recontact_count");
+    expect(sqlText.toLowerCase()).toContain("check (recontact_count >= 0)");
+
+    const pgUrl = await migratedDb("external_prospect_recontact");
+    const db = new SQL({ url: pgUrl, max: 1 });
+    try {
+      await db.unsafe(sqlText);
+      await db.unsafe(sqlText);
+      const cols = (await db`
+        select column_name, data_type, is_nullable, column_default
+        from information_schema.columns
+        where table_schema = 'platform'
+          and table_name = 'external_prospects'
+          and column_name = 'recontact_count'
+      `) as Array<{ column_name: string; data_type: string; is_nullable: string; column_default: string | null }>;
+      expect(cols).toHaveLength(1);
+      expect(cols[0]!.data_type).toBe("integer");
+      expect(cols[0]!.is_nullable).toBe("NO");
+      expect(cols[0]!.column_default).toBe("0");
+    } finally {
+      await db.close();
+      await dropDb(pgUrl);
+    }
   });
 });

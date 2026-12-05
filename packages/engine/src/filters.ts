@@ -153,10 +153,44 @@ export function memberReliabilityTier(w: World, id: MemberId): ReliabilityTier {
   const computedStrikes = legacyNoShowStrikes
     + Math.max(0, Math.round(rel.lateCancels4h ?? 0)) * lateCancel4hStrikes
     + Math.max(0, Math.round(rel.lateCancels24h ?? 0)) * lateCancel24hStrikes
-    + Math.max(0, Math.round(rel.rescheduleChurn ?? 0)) * rescheduleChurnStrikes;
+    + Math.max(0, Math.round(rel.rescheduleChurn ?? 0)) * rescheduleChurnStrikes
+    + Math.max(0, Math.round(rel.lateArrivals ?? 0)) * rescheduleChurnStrikes
+    + Math.max(0, Math.round(rel.ghostAfterYes ?? 0)) * lateCancel4hStrikes;
   const rawStrikes = rel.strikes !== undefined ? Math.max(0, Math.round(rel.strikes)) : computedStrikes;
   const effective = reliabilityEffectiveStrikes(rawStrikes, Math.max(0, Math.round(rel.completedSinceLastNoShow)));
   return reliabilityTier(effective, rel.provisionalNoShow === true);
+}
+
+/**
+ * Continuous newcomer-safe Bayesian reliability multiplier in [0.50, 1.00].
+ * Returns exact 1.00 when a member has zero adverse reliability events (newcomer grace).
+ */
+export function memberReliabilityMultiplier(w: World, id: MemberId): number {
+  const rel = w.reliability[id];
+  if (!rel) return 1;
+  const noShows = Math.max(0, rel.noShows ?? 0);
+  const ghostAfterYes = Math.max(0, rel.ghostAfterYes ?? 0);
+  const lateCancels4h = Math.max(0, rel.lateCancels4h ?? 0);
+  const lateCancels24h = Math.max(0, rel.lateCancels24h ?? 0);
+  const lateArrivals = Math.max(0, rel.lateArrivals ?? 0);
+  const rescheduleChurn = Math.max(0, rel.rescheduleChurn ?? 0);
+  const provisional = rel.provisionalNoShow === true ? 1 : 0;
+  const hasExplicitStrikes = (rel.strikes ?? 0) > 0;
+  if (
+    noShows === 0 && ghostAfterYes === 0 && lateCancels4h === 0 && lateCancels24h === 0
+    && lateArrivals === 0 && rescheduleChurn === 0 && provisional === 0 && !hasExplicitStrikes
+  ) {
+    return 1;
+  }
+  const completed = Math.max(0, rel.completed90d ?? rel.completedSinceLastNoShow ?? 0);
+  const weightedAdverse =
+    1.5 * (noShows + provisional)
+    + 0.6 * (ghostAfterYes + lateCancels4h)
+    + 0.35 * (lateArrivals + lateCancels24h + rescheduleChurn);
+  const effectiveAdverse = weightedAdverse > 0
+    ? weightedAdverse
+    : Math.max(0, (rel.strikes ?? 0) / 100);
+  return Math.max(0.5, Math.min(1, (completed + 5) / (completed + effectiveAdverse + 5)));
 }
 
 export function memberQualityBandOf(w: World, id: MemberId): QualityBand {

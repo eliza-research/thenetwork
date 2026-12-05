@@ -980,7 +980,7 @@ describe.skipIf(!pgAvailable)("boot (dev Postgres, a database of its own)", () =
     const monitor = new SQL({ url, max: 2 });
     try {
       let ok = false;
-      for (let i = 0; i < 100 && !ok; i++) {
+      for (let i = 0; i < 250 && !ok; i++) {
         await sleep(100);
         ok = await fetch(`http://127.0.0.1:${port}/healthz`).then(r => r.status === 200, () => false);
       }

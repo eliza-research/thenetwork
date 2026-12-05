@@ -29,7 +29,8 @@ function entryOf(result: Awaited<ReturnType<typeof build>>): string {
   return entry.fileName;
 }
 
-/** Puts one prerendered page into the template. A page without the page script loses the script tag. */
+export const TURNSTILE_SCRIPT_URL_PLACEHOLDER = "{{TURNSTILE_SCRIPT_URL}}";
+
 export function assemble(template: string, rendered: RenderedPage): string {
   const filled = template
     .replace('<html lang="en">', `<html lang="en" data-brand="${rendered.brandId}">`)

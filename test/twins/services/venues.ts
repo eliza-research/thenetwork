@@ -2,6 +2,7 @@ import { SimClock, type Clock } from "../../../packages/core/src/clock.ts";
 import {
   createTwinServer,
   jsonResponse,
+  NamespaceStore,
   type FaultRule,
   type TrafficRecorder,
   type TwinServer,
@@ -222,41 +223,56 @@ export async function createVenuesTwin(opts: VenuesTwinOptions = {}): Promise<Ve
   const googleApiKey = opts.googleApiKey ?? "twin-google-places-api-key";
   const yelpApiKey = opts.yelpApiKey ?? "twin-yelp-fusion-api-key";
 
-  const googlePlaces = new Map<string, GooglePlaceRecord>();
-  const yelpBusinesses = new Map<string, YelpBusinessRecord>();
-  const yelpMcpSignals = new Map<string, YelpMcpSignalsRecord>();
+  interface VenuesState {
+    googlePlaces: Map<string, GooglePlaceRecord>;
+    yelpBusinesses: Map<string, YelpBusinessRecord>;
+    yelpMcpSignals: Map<string, YelpMcpSignalsRecord>;
+  }
 
-  const seedGoogle = () => {
-    googlePlaces.clear();
-    for (const p of defaultGooglePlaces()) googlePlaces.set(p.id, structuredClone(p));
+  const makeGoogleMap = (): Map<string, GooglePlaceRecord> => {
+    const map = new Map<string, GooglePlaceRecord>();
+    for (const p of defaultGooglePlaces()) map.set(p.id, structuredClone(p));
+    return map;
   };
 
-  const seedYelp = () => {
-    yelpBusinesses.clear();
-    yelpMcpSignals.clear();
-    for (const b of defaultYelpBusinesses()) yelpBusinesses.set(b.id, structuredClone(b));
+  const makeYelpMap = (): Map<string, YelpBusinessRecord> => {
+    const map = new Map<string, YelpBusinessRecord>();
+    for (const b of defaultYelpBusinesses()) map.set(b.id, structuredClone(b));
+    return map;
   };
 
-  const seed = () => {
-    seedGoogle();
-    seedYelp();
-  };
-  seed();
+  const store = new NamespaceStore<VenuesState>(() => ({
+    googlePlaces: makeGoogleMap(),
+    yelpBusinesses: makeYelpMap(),
+    yelpMcpSignals: new Map(),
+  }));
 
   let google!: TwinServer;
   google = await createTwinServer({
     service: "venues-google",
     clock,
     traffic: opts.traffic,
-    onReset: () => seedGoogle(),
-    getState: () => ({
-      service: "venues-google",
-      recordedRequests: google.records().length,
-      armedFaults: google.faults.list().length,
-      googlePlaces: googlePlaces.size,
-      placeIds: [...googlePlaces.keys()].sort(),
-    }),
-    handler: async ({ req, url, bodyText }) => {
+    onReset: (ns) => {
+      if (!ns) {
+        store.reset();
+        return;
+      }
+      store.get(ns).googlePlaces = makeGoogleMap();
+    },
+    listNamespaces: () => store.namespaces(),
+    getState: (ns) => {
+      const st = store.get(ns);
+      return {
+        service: "venues-google",
+        namespace: ns ?? "default",
+        recordedRequests: google.records().length,
+        armedFaults: google.faults.list().length,
+        googlePlaces: st.googlePlaces.size,
+        placeIds: [...st.googlePlaces.keys()].sort(),
+      };
+    },
+    handler: async ({ req, url, bodyText, namespace }) => {
+      const st = store.get(namespace);
       const key = req.headers.get("x-goog-api-key") ?? "";
       if (key !== googleApiKey) {
         return jsonResponse(
@@ -273,7 +289,6 @@ export async function createVenuesTwin(opts: VenuesTwinOptions = {}): Promise<Ve
         );
       }
 
-      // POST /v1/places:searchNearby
       if (req.method === "POST" && url.pathname === "/v1/places:searchNearby") {
         let body: Record<string, unknown>;
         try {
@@ -285,17 +300,16 @@ export async function createVenuesTwin(opts: VenuesTwinOptions = {}): Promise<Ve
           typeof body.maxResultCount === "number" && Number.isFinite(body.maxResultCount)
             ? Math.max(1, Math.min(20, Math.floor(body.maxResultCount)))
             : 20;
-        const projected = [...googlePlaces.values()]
+        const projected = [...st.googlePlaces.values()]
           .slice(0, maxCount)
           .map((p) => projectGoogleFields(p as unknown as Record<string, unknown>, fieldMask, "places"));
         return jsonResponse({ places: projected });
       }
 
-      // GET /v1/places/:placeId
       const detailMatch = /^\/v1\/places\/([^/]+)$/.exec(url.pathname);
       if (req.method === "GET" && detailMatch) {
         const placeId = decodeURIComponent(detailMatch[1]!);
-        const place = googlePlaces.get(placeId);
+        const place = st.googlePlaces.get(placeId);
         if (!place) {
           return jsonResponse({ error: { code: 404, message: "Place not found", status: "NOT_FOUND" } }, 404);
         }
@@ -311,16 +325,30 @@ export async function createVenuesTwin(opts: VenuesTwinOptions = {}): Promise<Ve
     service: "venues-yelp",
     clock,
     traffic: opts.traffic,
-    onReset: () => seedYelp(),
-    getState: () => ({
-      service: "venues-yelp",
-      recordedRequests: yelp.records().length,
-      armedFaults: yelp.faults.list().length,
-      yelpBusinesses: yelpBusinesses.size,
-      businessIds: [...yelpBusinesses.keys()].sort(),
-      yelpMcpSignals: yelpMcpSignals.size,
-    }),
-    handler: async ({ req, url, bodyText }) => {
+    onReset: (ns) => {
+      if (!ns) {
+        store.reset();
+        return;
+      }
+      const st = store.get(ns);
+      st.yelpBusinesses = makeYelpMap();
+      st.yelpMcpSignals.clear();
+    },
+    listNamespaces: () => store.namespaces(),
+    getState: (ns) => {
+      const st = store.get(ns);
+      return {
+        service: "venues-yelp",
+        namespace: ns ?? "default",
+        recordedRequests: yelp.records().length,
+        armedFaults: yelp.faults.list().length,
+        yelpBusinesses: st.yelpBusinesses.size,
+        businessIds: [...st.yelpBusinesses.keys()].sort(),
+        yelpMcpSignals: st.yelpMcpSignals.size,
+      };
+    },
+    handler: async ({ req, url, bodyText, namespace }) => {
+      const st = store.get(namespace);
       const auth = req.headers.get("authorization") ?? "";
       if (auth !== `Bearer ${yelpApiKey}`) {
         return jsonResponse(
@@ -342,8 +370,8 @@ export async function createVenuesTwin(opts: VenuesTwinOptions = {}): Promise<Ve
         const args = rpc.params?.arguments ?? {};
         const yelpId = typeof args.yelpId === "string" ? args.yelpId : "";
         const venueId = typeof args.venueId === "string" ? args.venueId : "";
-        const override = yelpMcpSignals.get(yelpId) ?? yelpMcpSignals.get(venueId);
-        const biz = yelpId ? yelpBusinesses.get(yelpId) : undefined;
+        const override = st.yelpMcpSignals.get(yelpId) ?? st.yelpMcpSignals.get(venueId);
+        const biz = yelpId ? st.yelpBusinesses.get(yelpId) : undefined;
         const aliases = (biz?.categories ?? []).map((c) => c.alias.toLowerCase());
         const inferredAlcohol = aliases.some((a) => a.includes("bar") || a.includes("brewer") || a.includes("cocktail"));
         const payload: YelpMcpSignalsRecord = {
@@ -367,19 +395,17 @@ export async function createVenuesTwin(opts: VenuesTwinOptions = {}): Promise<Ve
         });
       }
 
-      // GET /v3/businesses/search
       if (req.method === "GET" && url.pathname === "/v3/businesses/search") {
         const limitRaw = Number(url.searchParams.get("limit") ?? "20");
         const limit = Number.isFinite(limitRaw) && limitRaw > 0 ? Math.min(50, Math.floor(limitRaw)) : 20;
-        const list = [...yelpBusinesses.values()].slice(0, limit);
+        const list = [...st.yelpBusinesses.values()].slice(0, limit);
         return jsonResponse({ businesses: list, total: list.length });
       }
 
-      // GET /v3/businesses/:id
       const detailMatch = /^\/v3\/businesses\/([^/]+)$/.exec(url.pathname);
       if (req.method === "GET" && detailMatch) {
         const id = decodeURIComponent(detailMatch[1]!);
-        const biz = yelpBusinesses.get(id);
+        const biz = st.yelpBusinesses.get(id);
         if (!biz) {
           return jsonResponse({ error: { code: "BUSINESS_NOT_FOUND", description: "Business not found" } }, 404);
         }
@@ -409,10 +435,10 @@ export async function createVenuesTwin(opts: VenuesTwinOptions = {}): Promise<Ve
       yelp.clearFaults();
     },
     upsertGooglePlace(place) {
-      googlePlaces.set(place.id, structuredClone(place));
+      store.defaultState.googlePlaces.set(place.id, structuredClone(place));
     },
     setGoogleStatus(placeId, status, openNow) {
-      const p = googlePlaces.get(placeId);
+      const p = store.defaultState.googlePlaces.get(placeId);
       if (!p) throw new Error(`Unknown Google Place: ${placeId}`);
       p.businessStatus = status;
       if (p.currentOpeningHours) {
@@ -420,10 +446,10 @@ export async function createVenuesTwin(opts: VenuesTwinOptions = {}): Promise<Ve
       }
     },
     upsertYelpBusiness(biz) {
-      yelpBusinesses.set(biz.id, structuredClone(biz));
+      store.defaultState.yelpBusinesses.set(biz.id, structuredClone(biz));
     },
     setYelpClosed(businessId, isClosed, isOpenNow) {
-      const b = yelpBusinesses.get(businessId);
+      const b = store.defaultState.yelpBusinesses.get(businessId);
       if (!b) throw new Error(`Unknown Yelp Business: ${businessId}`);
       b.is_closed = isClosed;
       if (b.hours?.[0]) {
@@ -431,14 +457,14 @@ export async function createVenuesTwin(opts: VenuesTwinOptions = {}): Promise<Ve
       }
     },
     setYelpMcpSignals(venueOrYelpId, signals) {
-      yelpMcpSignals.set(venueOrYelpId, structuredClone(signals));
+      store.defaultState.yelpMcpSignals.set(venueOrYelpId, structuredClone(signals));
     },
     reset() {
       google.clearFaults();
       google.clearTraffic();
       yelp.clearFaults();
       yelp.clearTraffic();
-      seed();
+      store.reset();
     },
     async stop() {
       await Promise.all([google.stop(), yelp.stop()]);

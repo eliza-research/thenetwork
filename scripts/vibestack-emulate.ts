@@ -27,13 +27,13 @@ export const PRODUCTION_SCAN_DIRS: readonly string[] = [
   "packages/network/service",
   "packages/notify/src",
   "packages/platform/src",
+  "packages/ui/src",
   "apps/marketing/src",
   "apps/marketing/web",
   "apps/observatory/src",
   "apps/observatory/web",
   "apps/site/src",
-  "deploy/backend",
-  "deploy/backup",
+  "deploy",
 ];
 
 /** Source files containing static browse-link catalogs, generated prompt URLs, or simulator fixtures rather than outbound HTTP calls. */
@@ -126,15 +126,22 @@ const SERVICE_ALIASES: Readonly<Record<string, string>> = {
   postmark: "email",
   sendgrid: "email",
   "observatory-cf-access": "cf-access",
-  "alert": "webhooks-sink",
-  "ops": "webhooks-sink",
-  "backup": "webhooks-sink",
+  "observatory-tile": "openstreetmap",
+  openstreetmap: "openstreetmap",
+  "osm-tiles": "openstreetmap",
+  "tile-openstreetmap": "openstreetmap",
+  "telemetry-sink": "webhooks-sink",
+  telemetry: "webhooks-sink",
+  alert: "webhooks-sink",
+  ops: "webhooks-sink",
+  backup: "webhooks-sink",
   "marketing-attribution": "webhooks-sink",
   "public-events": "public-events",
   "turnstile-verify": "turnstile",
   "turnstile-script": "turnstile",
-  "osm-tiles": "openstreetmap",
-  "tile-openstreetmap": "openstreetmap",
+  daily: "work-comms",
+  "work-email": "work-comms",
+  "video-meeting": "work-comms",
 };
 
 const EXTENDED_ENV_RE =
@@ -222,6 +229,8 @@ function canonicalizeService(ref: ExternalServiceReference): string {
     if (lower.includes("ads-api.x.com") || lower.includes("api.x.com") || lower.includes("api.twitter.com")) return "x";
     if (lower.includes("cloudflareaccess.com")) return "cf-access";
     if (lower.includes("r2.cloudflarestorage.com")) return "r2";
+    if (lower.includes("openstreetmap.org")) return "openstreetmap";
+    if (lower.includes("api.daily.co")) return "work-comms";
   }
   return SERVICE_ALIASES[ref.service] ?? ref.service;
 }

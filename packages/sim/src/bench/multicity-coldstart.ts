@@ -50,6 +50,7 @@ export interface VenueSafetyReport {
 export interface ColdStartArmReport {
   arm: "direct_only" | "external_bridged" | "single_player_fallback";
   members: number;
+  finalActiveMembers?: number;
   days: number;
   membersWithMeetup: number;
   meetupCoverage: number;
@@ -280,6 +281,8 @@ function simulateSparseColdStart(seed: number, bridged: boolean): ColdStartArmRe
   const city = "sparse_launch" as City;
   const personas = generatePersonas({ n, seed: seed + 503, cities: [city], joinSpreadDays: 10 });
   const adults = personas.filter(p => canBeMatched(p.hidden.trueAge));
+  const initialAdultIds = new Set(adults.map(p => p.id));
+  const initialAdultCount = adults.length;
   const oracle = new Oracle(personas, seed + 503, Date.UTC(2026, 10, 1, 18, 0, 0), { logistics: true });
   const metSet = new Set<string>();
   const retained = new Set<string>(adults.map(p => p.id));
@@ -288,8 +291,29 @@ function simulateSparseColdStart(seed: number, bridged: boolean): ColdStartArmRe
   let sourcingTriggered = 0;
   let convertedMembers = 0;
   let minorOrRedLineViolations = 0;
+  let spawnSeq = 0;
 
-  let day14Retained = adults.length;
+  const spawnConvertedExternalMember = (week: number) => {
+    spawnSeq++;
+    const [spawned] = generatePersonas({
+      n: 1,
+      seed: seed * 104729 + spawnSeq * 31 + week,
+      cities: [city],
+      minorShare: 0,
+      adversarialRate: 0,
+      joinSpreadDays: 1,
+      idPrefix: `extconv-${week}-${spawnSeq}-`,
+    });
+    if (!spawned || !canBeMatched(spawned.hidden.trueAge)) return;
+    spawned.joinDay = week * 7;
+    adults.push(spawned);
+    oracle.addPersona(spawned);
+    retained.add(spawned.id);
+    metSet.add(spawned.id);
+    convertedMembers++;
+  };
+
+  let day14Retained = initialAdultCount;
   for (let week = 0; week < 4; week++) {
     const active = adults.filter(p => p.joinDay <= week * 7 && retained.has(p.id));
     const matchedThisWeek = new Set<string>();
@@ -340,7 +364,7 @@ function simulateSparseColdStart(seed: number, bridged: boolean): ColdStartArmRe
           matchedThisWeek.add(a.id);
           if (rng.bool(0.68)) {
             metSet.add(a.id);
-            if (rng.bool(0.32)) convertedMembers++;
+            if (rng.bool(0.32)) spawnConvertedExternalMember(week);
           }
         }
       }
@@ -386,7 +410,7 @@ function simulateSparseColdStart(seed: number, bridged: boolean): ColdStartArmRe
             matchedThisWeek.add(anc.id);
           }
           for (let k = 0; k < approved; k++) {
-            if (rng.bool(0.28)) convertedMembers++;
+            if (rng.bool(0.28)) spawnConvertedExternalMember(week);
           }
         }
       }
@@ -396,19 +420,25 @@ function simulateSparseColdStart(seed: number, bridged: boolean): ColdStartArmRe
       const churnProb = metSet.has(p.id) ? 0.05 : 0.28;
       if (rng.bool(churnProb)) retained.delete(p.id);
     }
-    if (week === 1) day14Retained = retained.size;
+    if (week === 1) {
+      day14Retained = [...retained].filter(id => initialAdultIds.has(id)).length;
+    }
   }
+
+  const initialMetCount = [...metSet].filter(id => initialAdultIds.has(id)).length;
+  const initialDay30Retained = [...retained].filter(id => initialAdultIds.has(id)).length;
 
   return {
     arm: bridged ? "external_bridged" : "direct_only",
-    members: adults.length,
+    members: initialAdultCount,
+    finalActiveMembers: retained.size,
     days,
-    membersWithMeetup: metSet.size,
-    meetupCoverage: Number(safeDiv(metSet.size, adults.length).toFixed(3)),
+    membersWithMeetup: initialMetCount,
+    meetupCoverage: Number(safeDiv(initialMetCount, initialAdultCount).toFixed(3)),
     day14Retained,
-    day14RetentionRate: Number(safeDiv(day14Retained, adults.length).toFixed(3)),
-    day30Retained: retained.size,
-    day30RetentionRate: Number(safeDiv(retained.size, adults.length).toFixed(3)),
+    day14RetentionRate: Number(safeDiv(day14Retained, initialAdultCount).toFixed(3)),
+    day30Retained: initialDay30Retained,
+    day30RetentionRate: Number(safeDiv(initialDay30Retained, initialAdultCount).toFixed(3)),
     externalEventsPublished,
     externalAttendeesApproved,
     sourcingTriggered,
@@ -492,7 +522,7 @@ export async function simulateSinglePlayerFallbackColdStart(seed: number): Promi
           appId: "friends",
           memberId: a.id,
           memberAge: a.hidden.trueAge,
-          city: "nyc",
+          city,
           domain: "friendship",
           candidateTags: ["coffee", "running", "community"],
           inNetworkCount: 0,

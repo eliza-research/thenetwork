@@ -2,10 +2,13 @@ import {
   checkChildcareOrRideshareBoundary,
   checkExchangeContraband,
   checkFhaCompliance,
+  DAY,
   directedTagAffinityPm,
+  estimateTravelMinutes,
   exchangeAgeAllowed,
   exchangeContactRequiresReview,
   exchangeGenderPrefAllowed,
+  exchangeHousingPricePlausible,
   exchangeListingAllowedForTier,
   exchangePriceAllowed,
   exchangeSidesCompatible,
@@ -59,6 +62,7 @@ function exchangeItemSafetyReason(item: ExchangeItem): string | null {
   if (item.appId !== "ntwrk") return "exchange_wrong_app";
   if (exchangeSubCategoryRefused(toSpecExchangeSubCategory(item.subCategory))) return "exchange_sub_category_refused";
   if (!exchangePriceAllowed(toSpecExchangeMode(item.mode), item.priceCents ?? 0)) return "exchange_price_invalid";
+  if (!exchangeHousingPricePlausible(item)) return "exchange_scam_risk";
   const text = `${item.title} ${item.summary}`;
   const boundary = checkChildcareOrRideshareBoundary(text, item.city);
   if (boundary.blocked) return `exchange_boundary_${boundary.kind}`;
@@ -161,8 +165,96 @@ export function exchangeTags(w: World, entity: MatchEntity): EntityTags {
   };
 }
 
-export function exchangeStanding(_w: World, _entity: MatchEntity): EntityStanding {
-  return { standing: standingMiddle, uncertainty: 0 };
+const EXCHANGE_GENERIC_TAG_PREFIXES = ["exchange:", "ex_cat:", "ex_sub:", "ex_mode:", "ex_hood:"] as const;
+const EXCHANGE_TITLE_STOPWORDS = new Set([
+  "iso", "for", "the", "and", "with", "near", "offer", "offering", "looking", "seeking", "wanted",
+  "spare", "free", "swap", "barter", "local", "good", "nice", "new", "used", "item", "service",
+  "needed", "need", "have", "extra", "great", "clean", "from", "this", "that", "today", "week",
+]);
+
+function specificExchangeTags(item: ExchangeItem): string[] {
+  const out: string[] = [];
+  for (const raw of item.tags) {
+    const t = cleanToken(raw);
+    if (!t) continue;
+    if (EXCHANGE_GENERIC_TAG_PREFIXES.some(p => t.startsWith(p))) continue;
+    out.push(t);
+  }
+  return out;
+}
+
+function meaningfulTitleTokens(item: ExchangeItem): string[] {
+  const tokens = item.title
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter(tok => tok.length >= 3 && !EXCHANGE_TITLE_STOPWORDS.has(tok));
+  return [...new Set(tokens)];
+}
+
+function itemTagOverlap(a: ExchangeItem, b: ExchangeItem): number {
+  const tagsA = specificExchangeTags(a);
+  const tagsB = specificExchangeTags(b);
+  if (tagsA.length === 0 || tagsB.length === 0) return 0;
+  const setB = new Set(tagsB);
+  let hits = 0;
+  for (const t of tagsA) if (setB.has(t)) hits++;
+  return hits;
+}
+
+function itemTitleOverlap(a: ExchangeItem, b: ExchangeItem): number {
+  const tokA = meaningfulTitleTokens(a);
+  const tokB = meaningfulTitleTokens(b);
+  if (tokA.length === 0 || tokB.length === 0) return 0;
+  const setB = new Set(tokB);
+  let hits = 0;
+  for (const t of tokA) if (setB.has(t)) hits++;
+  return hits;
+}
+
+function exchangeItemsRelevant(a: ExchangeItem, b: ExchangeItem): boolean {
+  if (a.category === "housing" && a.subCategory === b.subCategory) return true;
+  if (itemTagOverlap(a, b) > 0) return true;
+  if (itemTitleOverlap(a, b) > 0) return true;
+  return false;
+}
+
+function exchangeWindowsCompatible(a: ExchangeItem, b: ExchangeItem): boolean {
+  if (a.eventDate !== undefined && b.eventDate !== undefined) {
+    if (Math.abs(a.eventDate - b.eventDate) > DAY) return false;
+  }
+  if (
+    a.availableFrom !== undefined && a.availableTo !== undefined
+    && b.availableFrom !== undefined && b.availableTo !== undefined
+  ) {
+    const overlap = Math.min(a.availableTo, b.availableTo) - Math.max(a.availableFrom, b.availableFrom);
+    if (overlap <= 0) return false;
+    const shorter = Math.min(a.availableTo - a.availableFrom, b.availableTo - b.availableFrom);
+    if (shorter > 0 && overlap / shorter < 0.5) return false;
+  }
+  return true;
+}
+
+function exchangeProximityBonus(a: ExchangeItem, b: ExchangeItem): number {
+  if (!a.neighborhood || !b.neighborhood) return 0;
+  const na = cleanToken(a.neighborhood);
+  const nb = cleanToken(b.neighborhood);
+  if (na === nb) return 120;
+  const mins = estimateTravelMinutes(a.city, a.neighborhood, b.neighborhood);
+  return Math.max(0, Math.min(120, Math.round(120 * Math.exp(-Math.max(0, mins) / 30))));
+}
+
+export function exchangeStanding(w: World, entity: MatchEntity): EntityStanding {
+  const band = memberQualityBandOf(w, entity.memberId);
+  const standing = band === "Q3HighSignal"
+    ? 88
+    : band === "Q2Standard"
+      ? 60
+      : band === "Q1Probationary"
+        ? 40
+        : band === "Q0Quarantine"
+          ? 15
+          : standingMiddle;
+  return { standing, uncertainty: 0 };
 }
 
 function priceCompatible(offer: ExchangeItem, seek: ExchangeItem): boolean {
@@ -176,6 +268,12 @@ function priceCompatible(offer: ExchangeItem, seek: ExchangeItem): boolean {
 export function exchangePairReason(w: World, a: MatchProfile, b: MatchProfile): string | null {
   if (a.memberId === b.memberId) return "duplicate_participant";
   if (isMinor(w, a.memberId) || isMinor(w, b.memberId)) return "underage";
+  if (
+    (w.input.qualityByMember?.[a.memberId] && memberQualityBandOf(w, a.memberId) === "Q0Quarantine")
+    || (w.input.qualityByMember?.[b.memberId] && memberQualityBandOf(w, b.memberId) === "Q0Quarantine")
+  ) {
+    return "exchange_quality_quarantine";
+  }
   const itemA = exchangeItemForEntity(w, a.id);
   const itemB = exchangeItemForEntity(w, b.id);
   if (!itemA || !itemB) return "exchange_item_missing";
@@ -194,6 +292,9 @@ export function exchangePairReason(w: World, a: MatchProfile, b: MatchProfile): 
   const safetyB = exchangeItemSafetyReason(itemB);
   if (safetyB) return safetyB;
 
+  if (!exchangeItemsRelevant(itemA, itemB)) return "exchange_item_mismatch";
+  if (!exchangeWindowsCompatible(itemA, itemB)) return "exchange_window_mismatch";
+
   const offer = a.side === "Offering" ? itemA : itemB;
   const seek = a.side === "Offering" ? itemB : itemA;
   if (!priceCompatible(offer, seek)) return "exchange_price_mismatch";
@@ -205,23 +306,16 @@ export function exchangePairReason(w: World, a: MatchProfile, b: MatchProfile): 
   return null;
 }
 
-function itemTagOverlap(a: ExchangeItem, b: ExchangeItem): number {
-  if (a.tags.length === 0 || b.tags.length === 0) return 0;
-  const setB = new Set(b.tags.map(cleanToken));
-  let hits = 0;
-  for (const t of a.tags) if (setB.has(cleanToken(t))) hits++;
-  return hits;
-}
-
 export function exchangePackValue(w: World, a: MatchProfile, b: MatchProfile): number {
   if (exchangePairReason(w, a, b) !== null) return 0;
   const itemA = exchangeItemForEntity(w, a.id)!;
   const itemB = exchangeItemForEntity(w, b.id)!;
-  let score = 400;
-  if (itemA.subCategory === itemB.subCategory) score += 200;
-  if (itemA.neighborhood && itemB.neighborhood && cleanToken(itemA.neighborhood) === cleanToken(itemB.neighborhood)) {
-    score += 120;
-  }
+  let score = 320;
+  if (itemA.subCategory === itemB.subCategory) score += 180;
+  const tagHits = itemTagOverlap(itemA, itemB);
+  const titleHits = itemTitleOverlap(itemA, itemB);
+  score += Math.min(120, tagHits * 50 + (tagHits === 0 ? titleHits * 40 : 0));
+  score += exchangeProximityBonus(itemA, itemB);
   const offer = a.side === "Offering" ? itemA : itemB;
   const seek = a.side === "Offering" ? itemB : itemA;
   if (offer.mode === "free" || (offer.priceCents !== null && seek.priceCents !== null && offer.priceCents <= seek.priceCents)) {
@@ -230,8 +324,8 @@ export function exchangePackValue(w: World, a: MatchProfile, b: MatchProfile): n
     score += 70;
   }
   const bothSwap = itemA.mode === "swap" && itemB.mode === "swap";
-  if (bothSwap && (itemTagOverlap(itemA, itemB) > 0 || itemA.subCategory === itemB.subCategory)) {
-    score += 140;
+  if (bothSwap && (tagHits > 0 || itemA.subCategory === itemB.subCategory)) {
+    score += 120;
   }
   const bothSpareSeat = (itemA.mode === "split_cost" || itemA.subCategory === "items_tickets")
     && (itemB.mode === "split_cost" || itemB.subCategory === "items_tickets");
@@ -252,13 +346,12 @@ export function exchangePackBound(w: World, a: MatchProfile, b: MatchProfile): n
   if (exchangePairReason(w, a, b) !== null) return 0;
   const itemA = exchangeItemForEntity(w, a.id)!;
   const itemB = exchangeItemForEntity(w, b.id)!;
-  let bound = 400;
-  if (itemA.subCategory === itemB.subCategory) bound += 200;
-  if (itemA.neighborhood && itemB.neighborhood && cleanToken(itemA.neighborhood) === cleanToken(itemB.neighborhood)) {
-    bound += 120;
-  }
+  let bound = 320;
+  if (itemA.subCategory === itemB.subCategory) bound += 180;
+  bound += 120; // max item tag/title overlap bonus
+  if (itemA.neighborhood && itemB.neighborhood) bound += 120;
   bound += 140;
-  if (itemA.mode === "swap" && itemB.mode === "swap") bound += 140;
+  if (itemA.mode === "swap" && itemB.mode === "swap") bound += 120;
   if ((itemA.mode === "split_cost" || itemA.subCategory === "items_tickets")
     && (itemB.mode === "split_cost" || itemB.subCategory === "items_tickets")) {
     bound += 100;

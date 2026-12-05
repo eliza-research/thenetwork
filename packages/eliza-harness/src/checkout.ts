@@ -388,7 +388,7 @@ async function buildBase(at: ElizaCheckout): Promise<void> {
   mustRun("git", ["checkout", "--force", "--detach", at.commit], { cwd: at.root, inherit: true });
 
   const env = isolatedEnv();
-  mustRun(pnpmCommand(), ["install", "--frozen-lockfile", "--prefer-offline"], {
+  mustRun(pnpmCommand(), ["install", "--frozen-lockfile", "--prefer-offline", "--ignore-scripts"], {
     cwd: at.root,
     env,
     inherit: true,

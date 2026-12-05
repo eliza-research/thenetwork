@@ -3,6 +3,7 @@ import { publicEventScanMaxBytes } from "../../../packages/core/src/generated/pu
 import {
   createTwinServer,
   jsonResponse,
+  NamespaceStore,
   type FaultRule,
   type TrafficRecorder,
   type TwinServer,
@@ -131,6 +132,89 @@ const SOCRATA_PATH_TO_CITY: Readonly<Record<string, MunicipalCity>> = {
   "/resource/4ijn-s7e5.json": "chicago",
   "/resource/miami-events.json": "miami",
 };
+
+function makeOpenDataDatasetRows(clock: Clock): Record<string, Array<Record<string, unknown>>> {
+  const isoDate = new Date(clock.now() - 2 * DAY).toISOString();
+  return {
+    "/resource/ecmv-9xxi.json": [
+      {
+        restaurant_name: "Radio Coffee & Beer",
+        address: "4204 Manchaca Rd, Austin, TX 78704",
+        zip_code: "78704",
+        inspection_date: isoDate,
+        score: "98",
+        facility_id: "atx-fac-101",
+      },
+      {
+        restaurant_name: "Lazarus Brewing Co",
+        address: "1902 E 6th St, Austin, TX 78702",
+        zip_code: "78702",
+        inspection_date: isoDate,
+        score: "96",
+        facility_id: "atx-fac-102",
+      },
+    ],
+    "/resource/43nn-pn8j.json": [
+      {
+        camis: "50123456",
+        dba: "MACDOUGAL ROASTERS CAFE",
+        boro: "Manhattan",
+        building: "112",
+        street: "MACDOUGAL ST",
+        zipcode: "10012",
+        cuisine_description: "Coffee/Tea",
+        inspection_date: isoDate,
+        grade: "A",
+        score: "7",
+        latitude: "40.7298",
+        longitude: "-74.0005",
+      },
+      {
+        camis: "50123457",
+        dba: "PARK SLOPE BOOKSHOP TEA",
+        boro: "Brooklyn",
+        building: "245",
+        street: "7TH AVE",
+        zipcode: "11215",
+        cuisine_description: "Cafe/Coffee/Tea",
+        inspection_date: isoDate,
+        grade: "A",
+        score: "9",
+        latitude: "40.6701",
+        longitude: "-73.9803",
+      },
+    ],
+    "/resource/9s3h-dpkz.json": [
+      {
+        licensepermitid: "0340-26-10001",
+        legacyserialnumber: "1340001",
+        premisesname: "WEST VILLAGE WINE SALON LLC",
+        dba: "WEST VILLAGE WINE SALON",
+        actualaddressofpremises: "184 BLEECKER ST",
+        city: "NEW YORK",
+        state: "NY",
+        zipcode: "10012",
+        premisescounty: "NEW YORK",
+        county_name_desc: "NEW YORK",
+        licenseclassname: "On-Premises Liquor",
+      },
+    ],
+    "/resource/hrvs-fxs2.json": [
+      {
+        license_serial_number: "1349001",
+        premises_name: "GREENPOINT LISTENING BAR INC",
+        dba: "GREENPOINT LISTENING BAR",
+        address: "88 FRANKLIN ST",
+        city: "BROOKLYN",
+        state: "NY",
+        zip: "11222",
+        county_name_desc: "KINGS",
+        principal_name: "Alex Rivera",
+        application_status: "Pending",
+      },
+    ],
+  };
+}
 
 function makeDefaultMunicipalRows(clock: Clock): Record<MunicipalCity, MunicipalOpenDataRow[]> {
   const start = new Date(clock.now() + 2 * DAY).toISOString();
@@ -287,7 +371,6 @@ function applySocrataParams(rows: Array<Record<string, unknown>>, url: URL): Arr
 
 export async function createPublicEventsTwin(opts: PublicEventsTwinOptions = {}): Promise<PublicEventsTwin> {
   const clock = opts.clock ?? new SimClock();
-  let rows: NycParkFeedRow[] = opts.rows ? structuredClone(opts.rows) : makeDefaultRows(clock);
   const initMunicipal = (): Record<MunicipalCity, MunicipalOpenDataRow[]> => {
     const base = makeDefaultMunicipalRows(clock);
     if (opts.municipalRows) {
@@ -297,66 +380,83 @@ export async function createPublicEventsTwin(opts: PublicEventsTwinOptions = {})
     }
     return base;
   };
-  let municipalRows = initMunicipal();
-  let faultMode: PublicEventsFaultMode = "none";
 
-  const resetState = () => {
-    rows = opts.rows ? structuredClone(opts.rows) : makeDefaultRows(clock);
-    municipalRows = initMunicipal();
-    faultMode = "none";
-  };
+  interface PublicEventsState {
+    rows: NycParkFeedRow[];
+    municipalRows: Record<MunicipalCity, MunicipalOpenDataRow[]>;
+    datasetRows: Record<string, Array<Record<string, unknown>>>;
+    faultMode: PublicEventsFaultMode;
+  }
+
+  const store = new NamespaceStore<PublicEventsState>(() => ({
+    rows: opts.rows ? structuredClone(opts.rows) : makeDefaultRows(clock),
+    municipalRows: initMunicipal(),
+    datasetRows: makeOpenDataDatasetRows(clock),
+    faultMode: "none",
+  }));
 
   let server!: TwinServer;
   server = await createTwinServer({
     service: "public-events",
     clock,
     traffic: opts.traffic,
-    onReset: () => resetState(),
-    getState: () => ({
-      service: "public-events",
-      recordedRequests: server.records().length,
-      armedFaults: server.faults.list().length,
-      rows: rows.length,
-      municipalCounts: {
-        nyc: municipalRows.nyc.length,
-        sf: municipalRows.sf.length,
-        la: municipalRows.la.length,
-        chicago: municipalRows.chicago.length,
-        miami: municipalRows.miami.length,
-      },
-      faultMode,
-    }),
-    handler: async ({ req, url }) => {
+    onReset: (ns) => store.reset(ns),
+    listNamespaces: () => store.namespaces(),
+    getState: (ns) => {
+      const st = store.get(ns);
+      return {
+        service: "public-events",
+        namespace: ns ?? "default",
+        recordedRequests: server.records().length,
+        armedFaults: server.faults.list().length,
+        rows: st.rows.length,
+        municipalCounts: {
+          nyc: st.municipalRows.nyc.length,
+          sf: st.municipalRows.sf.length,
+          la: st.municipalRows.la.length,
+          chicago: st.municipalRows.chicago.length,
+          miami: st.municipalRows.miami.length,
+        },
+        faultMode: st.faultMode,
+      };
+    },
+    handler: async ({ req, url, namespace }) => {
+      const st = store.get(namespace);
       if (req.method !== "GET") {
         return jsonResponse({ error: `Unknown path ${url.pathname}` }, 404);
+      }
+
+      const extraDataset = st.datasetRows[url.pathname];
+      if (extraDataset) {
+        return jsonResponse(applySocrataParams(extraDataset, url), 200);
       }
 
       const muniMatch = /^\/municipal\/(nyc|sf|la|chicago|miami)\.json$/.exec(url.pathname);
       const socrataCity = SOCRATA_PATH_TO_CITY[url.pathname];
       const muniCity = (muniMatch?.[1] as MunicipalCity | undefined) ?? socrataCity;
       if (muniCity) {
-        return jsonResponse(applySocrataParams(municipalRows[muniCity], url), 200);
+        return jsonResponse(applySocrataParams(st.municipalRows[muniCity], url), 200);
       }
 
       if (url.pathname !== "/resource/w3wp-dpdi.json") {
         return jsonResponse({ error: `Unknown path ${url.pathname}` }, 404);
       }
 
-      if (faultMode === "redirect") {
+      if (st.faultMode === "redirect") {
         return new Response(null, {
           status: 302,
           headers: { location: `${url.origin}/resource/redirected.json` },
         });
       }
 
-      if (faultMode === "invalid_utf8") {
+      if (st.faultMode === "invalid_utf8") {
         return new Response(new Uint8Array([0x5b, 0xff, 0xfe, 0xfd, 0x5d]), {
           status: 200,
           headers: { "content-type": "application/json; charset=utf-8" },
         });
       }
 
-      if (faultMode === "oversized") {
+      if (st.faultMode === "oversized") {
         const padding = "x".repeat(publicEventScanMaxBytes + 4096);
         const huge = JSON.stringify([{ guid: "999999", title: padding }]);
         return new Response(huge, {
@@ -365,8 +465,8 @@ export async function createPublicEventsTwin(opts: PublicEventsTwinOptions = {})
         });
       }
 
-      const outRows: Array<Record<string, unknown>> = rows.map((r) => structuredClone(r));
-      if (faultMode === "conflicting_duplicate" && outRows.length > 0) {
+      const outRows: Array<Record<string, unknown>> = st.rows.map((r) => structuredClone(r));
+      if (st.faultMode === "conflicting_duplicate" && outRows.length > 0) {
         const dup = structuredClone(outRows[0]!);
         dup.title = `${String(dup.title)} (Conflicting Duplicate)`;
         outRows.push(dup);
@@ -374,7 +474,7 @@ export async function createPublicEventsTwin(opts: PublicEventsTwinOptions = {})
 
       const projected = applySocrataParams(outRows, url);
       const headers: Record<string, string> = {};
-      if (faultMode === "content_range") {
+      if (st.faultMode === "content_range") {
         headers["content-range"] = `items 0-${Math.max(0, projected.length - 1)}/1000`;
       }
 
@@ -390,20 +490,20 @@ export async function createPublicEventsTwin(opts: PublicEventsTwinOptions = {})
     fault: (rule) => server.fault(rule),
     clearFaults: () => server.clearFaults(),
     setRows(next) {
-      rows = structuredClone(next);
+      store.defaultState.rows = structuredClone(next);
     },
-    getRows: () => structuredClone(rows),
+    getRows: () => structuredClone(store.defaultState.rows),
     setMunicipalRows(city, next) {
-      municipalRows[city] = structuredClone(next);
+      store.defaultState.municipalRows[city] = structuredClone(next);
     },
-    getMunicipalRows: (city) => structuredClone(municipalRows[city]),
+    getMunicipalRows: (city) => structuredClone(store.defaultState.municipalRows[city]),
     setFaultMode(mode) {
-      faultMode = mode;
+      store.defaultState.faultMode = mode;
     },
     reset() {
       server.clearFaults();
       server.clearTraffic();
-      resetState();
+      store.reset();
     },
     stop: () => server.stop(),
   };

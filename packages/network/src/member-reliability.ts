@@ -4,7 +4,15 @@ import {
   reliabilityEffectiveStrikes, repeatNoShowStrikes, rescheduleChurnStrikes,
 } from "../../core/src/generated/qualityAndLeague.ts";
 
-export type ReliabilityChangeKind = "provisional_no_show" | "confirmed_no_show" | "clean_attendance" | "late_cancel_4h" | "late_cancel_24h";
+export type ReliabilityChangeKind =
+  | "provisional_no_show"
+  | "reverse_provisional_no_show"
+  | "confirmed_no_show"
+  | "clean_attendance"
+  | "late_cancel_4h"
+  | "late_cancel_24h"
+  | "late_arrival"
+  | "ghost_after_yes";
 
 export type MemberReliabilityChange = {
   memberId: MemberId;
@@ -15,7 +23,42 @@ export type MemberReliabilityChange = {
 function rawStrikes(evidence: ReliabilityEvidence) {
   const absent = evidence.noShows > 0 ? firstNoShowStrikes + (evidence.noShows - 1) * repeatNoShowStrikes : 0;
   return evidence.strikes ?? absent + (evidence.lateCancels4h ?? 0) * lateCancel4hStrikes
-    + (evidence.lateCancels24h ?? 0) * lateCancel24hStrikes + (evidence.rescheduleChurn ?? 0) * rescheduleChurnStrikes;
+    + (evidence.lateCancels24h ?? 0) * lateCancel24hStrikes
+    + (evidence.rescheduleChurn ?? 0) * rescheduleChurnStrikes
+    + (evidence.lateArrivals ?? 0) * rescheduleChurnStrikes
+    + (evidence.ghostAfterYes ?? 0) * lateCancel4hStrikes;
+}
+
+/**
+ * Continuous newcomer-safe Bayesian reliability multiplier in [0.50, 1.00].
+ * Returns exact 1.00 when a member has zero adverse reliability events (respecting newcomer grace).
+ */
+export function memberReliabilityMultiplier(evidence: ReliabilityEvidence | undefined): number {
+  if (!evidence) return 1;
+  const noShows = Math.max(0, evidence.noShows ?? 0);
+  const ghostAfterYes = Math.max(0, evidence.ghostAfterYes ?? 0);
+  const lateCancels4h = Math.max(0, evidence.lateCancels4h ?? 0);
+  const lateCancels24h = Math.max(0, evidence.lateCancels24h ?? 0);
+  const lateArrivals = Math.max(0, evidence.lateArrivals ?? 0);
+  const rescheduleChurn = Math.max(0, evidence.rescheduleChurn ?? 0);
+  const provisional = evidence.provisionalNoShow === true ? 1 : 0;
+  const hasExplicitStrikes = (evidence.strikes ?? 0) > 0;
+  if (
+    noShows === 0 && ghostAfterYes === 0 && lateCancels4h === 0 && lateCancels24h === 0
+    && lateArrivals === 0 && rescheduleChurn === 0 && provisional === 0 && !hasExplicitStrikes
+  ) {
+    return 1;
+  }
+  const completed = Math.max(0, evidence.completed90d ?? evidence.completedSinceLastNoShow ?? 0);
+  const weightedAdverse =
+    1.5 * (noShows + provisional)
+    + 0.6 * (ghostAfterYes + lateCancels4h)
+    + 0.35 * (lateArrivals + lateCancels24h + rescheduleChurn);
+  const effectiveAdverse = weightedAdverse > 0
+    ? weightedAdverse
+    : Math.max(0, (evidence.strikes ?? 0) / 100);
+  const score = (completed + 5) / (completed + effectiveAdverse + 5);
+  return Math.max(0.5, Math.min(1, score));
 }
 
 export function reliabilityEvidenceMoreRestrictive(a: ReliabilityEvidence, b: ReliabilityEvidence): boolean {
@@ -31,6 +74,11 @@ export function recordReliabilityChange(before: ReliabilityEvidence, kind: Relia
     case "confirmed_no_show":
       return { ...before, strikes: strikes + (strikes > 0 ? repeatNoShowStrikes : firstNoShowStrikes),
         completedSinceLastNoShow: 0, provisionalNoShow: kind === "provisional_no_show" || !!before.provisionalNoShow };
+    case "reverse_provisional_no_show": {
+      if (!before.provisionalNoShow) return before;
+      const reduced = strikes <= firstNoShowStrikes ? 0 : Math.max(0, strikes - repeatNoShowStrikes);
+      return { ...before, strikes: reduced, provisionalNoShow: false };
+    }
     case "clean_attendance": {
       const clean = before.completedSinceLastNoShow + 1;
       return { ...before, strikes, completedSinceLastNoShow: clean,
@@ -42,5 +90,11 @@ export function recordReliabilityChange(before: ReliabilityEvidence, kind: Relia
     case "late_cancel_24h":
       return { ...before, strikes: strikes + lateCancel24hStrikes, completedSinceLastNoShow: 0,
         lateCancels24h: (before.lateCancels24h ?? 0) + 1 };
+    case "late_arrival":
+      return { ...before, strikes: strikes + rescheduleChurnStrikes, completedSinceLastNoShow: 0,
+        lateArrivals: (before.lateArrivals ?? 0) + 1 };
+    case "ghost_after_yes":
+      return { ...before, strikes: strikes + lateCancel4hStrikes, completedSinceLastNoShow: 0,
+        ghostAfterYes: (before.ghostAfterYes ?? 0) + 1 };
   }
 }

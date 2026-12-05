@@ -68,7 +68,11 @@ export class MapView {
     this.el = el;
     this.lastCity = store.activeCity();
     this.map = L.map(el, { zoomControl: true, preferCanvas: true, attributionControl: true }).setView(cityCenter(this.lastCity), 12);
-    this.tileUrl = store.env?.tileUrl || "/api/tiles/{z}/{x}/{y}.svg";
+    const configuredTileUrl =
+      typeof window !== "undefined"
+        ? (window as unknown as { __OBS_TILE_URL__?: string }).__OBS_TILE_URL__?.trim()
+        : undefined;
+    this.tileUrl = configuredTileUrl || store.env?.tileUrl || "/api/tiles/{z}/{x}/{y}.svg";
     this.tileLayer = this.createTileLayer(this.tileUrl).addTo(this.map);
     this.edgeLayer.addTo(this.map); this.oppLayer.addTo(this.map); this.meetLayer.addTo(this.map); this.venueLayer.addTo(this.map); this.pulseLayer.addTo(this.map);
     this.syncVenues(readPalette());

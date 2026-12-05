@@ -169,7 +169,14 @@ export async function startStack(o: StartStackOptions = {}): Promise<Stack | Twi
 
   if (o.twins) {
     const fleet = await TwinFleet.start({ clock });
-    const { NETWORK_CLOUD_AUTH_SERVER_TOKEN: _cloudAuthToken, ...fleetEnv } = fleet.env();
+    const {
+      NETWORK_CLOUD_AUTH_MODE: _cloudAuthMode,
+      NETWORK_CLOUD_AUTH_LOGIN_ORIGIN: _cloudAuthLoginOrigin,
+      NETWORK_CLOUD_AUTH_API_ORIGIN: _cloudAuthApiOrigin,
+      NETWORK_CLOUD_AUTH_SITE_ORIGIN: _cloudAuthSiteOrigin,
+      NETWORK_CLOUD_AUTH_SERVER_TOKEN: _cloudAuthToken,
+      ...fleetEnv
+    } = fleet.env();
     const env: Record<string, string | undefined> = {
       ...fleetEnv,
       PLATFORM_ENV: "dev",

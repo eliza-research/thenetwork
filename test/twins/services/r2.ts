@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { SimClock, type Clock } from "../../../packages/core/src/clock.ts";
 import {
   createTwinServer,
+  NamespaceStore,
   type FaultRule,
   type TrafficRecorder,
   type TwinServer,
@@ -145,42 +146,52 @@ export async function createR2Twin(opts: R2TwinOptions = {}): Promise<R2Twin> {
 
   const initialBuckets = opts.buckets ?? [photosBucket, backupsBucket, trajectoriesBucket];
 
-  const bucketConfigs = new Map<string, R2BucketConfig>();
-  const store = new Map<string, Map<string, R2StoredObject>>();
-  const uploads = new Map<string, MultipartUploadState>();
+  interface R2State {
+    bucketConfigs: Map<string, R2BucketConfig>;
+    objects: Map<string, Map<string, R2StoredObject>>;
+    uploads: Map<string, MultipartUploadState>;
+  }
 
-  const initBuckets = () => {
-    bucketConfigs.clear();
-    store.clear();
-    uploads.clear();
+  const makeState = (): R2State => {
+    const bucketConfigs = new Map<string, R2BucketConfig>();
+    const objects = new Map<string, Map<string, R2StoredObject>>();
     for (const cfg of initialBuckets) {
       bucketConfigs.set(cfg.bucket, { ...cfg });
-      store.set(cfg.bucket, new Map());
+      objects.set(cfg.bucket, new Map());
     }
+    return {
+      bucketConfigs,
+      objects,
+      uploads: new Map(),
+    };
   };
-  initBuckets();
+
+  const nsStore = new NamespaceStore<R2State>(makeState);
 
   let server!: TwinServer;
   server = await createTwinServer({
     service: "r2",
     clock,
     traffic: opts.traffic,
-    onReset: () => initBuckets(),
-    getState: () => {
+    onReset: (ns) => nsStore.reset(ns),
+    listNamespaces: () => nsStore.namespaces(),
+    getState: (ns) => {
+      const st = nsStore.get(ns);
       const buckets: Record<string, string[]> = {};
-      for (const [name, objs] of store.entries()) {
+      for (const [name, objs] of st.objects.entries()) {
         buckets[name] = [...objs.keys()].sort();
       }
       return {
         service: "r2",
+        namespace: ns ?? "default",
         recordedRequests: server.records().length,
         armedFaults: server.faults.list().length,
         buckets,
-        activeUploads: uploads.size,
+        activeUploads: st.uploads.size,
       };
     },
-    handler: async ({ req, url, bodyBytes, bodyText }) => {
-      // Path-style S3: /{bucket} or /{bucket}/{key...}
+    handler: async ({ req, url, bodyBytes, bodyText, namespace }) => {
+      const st = nsStore.get(namespace);
       const trimmed = url.pathname.replace(/^\/+/, "");
       const slashIdx = trimmed.indexOf("/");
       const bucketName = decodeURIComponent(slashIdx === -1 ? trimmed : trimmed.slice(0, slashIdx));
@@ -191,7 +202,7 @@ export async function createR2Twin(opts: R2TwinOptions = {}): Promise<R2Twin> {
         return s3ErrorXml("InvalidBucketName", "Bucket name is required", 400);
       }
 
-      const bucketCfg = bucketConfigs.get(bucketName);
+      const bucketCfg = st.bucketConfigs.get(bucketName);
       if (!bucketCfg) {
         return s3ErrorXml("NoSuchBucket", `The specified bucket does not exist: ${bucketName}`, 404);
       }
@@ -201,10 +212,9 @@ export async function createR2Twin(opts: R2TwinOptions = {}): Promise<R2Twin> {
         url.searchParams.has("X-Amz-Algorithm") ||
         url.searchParams.has("X-Amz-Signature");
 
-      // Handle unauthenticated GET (privacy probe / public-leak toggle).
       if (!hasAuth) {
         if ((req.method === "GET" || req.method === "HEAD") && bucketCfg.publicLeak && key) {
-          const obj = store.get(bucketName)?.get(key);
+          const obj = st.objects.get(bucketName)?.get(key);
           if (!obj) return s3ErrorXml("NoSuchKey", "The specified key does not exist.", 404);
           return new Response(req.method === "HEAD" ? null : new Uint8Array(obj.body), {
             status: 200,
@@ -219,7 +229,6 @@ export async function createR2Twin(opts: R2TwinOptions = {}): Promise<R2Twin> {
         return r2UnauthenticatedXml();
       }
 
-      // Verify real AWS SigV4 against THIS bucket's credentials (strict multi-bucket credential isolation).
       const bucketCred: SigV4Credentials = {
         accessKeyId: bucketCfg.accessKeyId,
         secretAccessKey: bucketCfg.secretAccessKey,
@@ -238,9 +247,8 @@ export async function createR2Twin(opts: R2TwinOptions = {}): Promise<R2Twin> {
         return s3ErrorXml(code, `SigV4 verification failed: ${verified.reason}`, 403);
       }
 
-      const bucketObjects = store.get(bucketName)!;
+      const bucketObjects = st.objects.get(bucketName)!;
 
-      // 1. ListObjectsV2: GET /{bucket}?list-type=2
       if (req.method === "GET" && !key && url.searchParams.get("list-type") === "2") {
         const prefix = url.searchParams.get("prefix") ?? "";
         const startAfter = url.searchParams.get("start-after") ?? url.searchParams.get("continuation-token") ?? "";
@@ -283,10 +291,9 @@ export async function createR2Twin(opts: R2TwinOptions = {}): Promise<R2Twin> {
         return s3ErrorXml("InvalidRequest", "Object key is required", 400);
       }
 
-      // 2. Multipart Upload: Initiate (POST /{bucket}/{key}?uploads)
       if (req.method === "POST" && url.searchParams.has("uploads")) {
         const uploadId = `up_${randomUUID().replace(/-/g, "")}`;
-        uploads.set(uploadId, {
+        st.uploads.set(uploadId, {
           uploadId,
           bucket: bucketName,
           key,
@@ -304,11 +311,10 @@ export async function createR2Twin(opts: R2TwinOptions = {}): Promise<R2Twin> {
         );
       }
 
-      // 3. Multipart Upload: UploadPart (PUT /{bucket}/{key}?partNumber=N&uploadId=ID)
       const uploadId = url.searchParams.get("uploadId");
       if (req.method === "PUT" && uploadId) {
         const partNumber = Number(url.searchParams.get("partNumber"));
-        const state = uploads.get(uploadId);
+        const state = st.uploads.get(uploadId);
         if (!state || state.bucket !== bucketName || state.key !== key) {
           return s3ErrorXml("NoSuchUpload", "The specified multipart upload does not exist.", 404);
         }
@@ -321,9 +327,8 @@ export async function createR2Twin(opts: R2TwinOptions = {}): Promise<R2Twin> {
         return new Response(null, { status: 200, headers: { etag } });
       }
 
-      // 4. Multipart Upload: Complete (POST /{bucket}/{key}?uploadId=ID)
       if (req.method === "POST" && uploadId) {
-        const state = uploads.get(uploadId);
+        const state = st.uploads.get(uploadId);
         if (!state || state.bucket !== bucketName || state.key !== key) {
           return s3ErrorXml("NoSuchUpload", "The specified multipart upload does not exist.", 404);
         }
@@ -353,7 +358,7 @@ export async function createR2Twin(opts: R2TwinOptions = {}): Promise<R2Twin> {
           etag,
           lastModifiedMs: clock.now(),
         });
-        uploads.delete(uploadId);
+        st.uploads.delete(uploadId);
         return xmlResponse(
           `<?xml version="1.0" encoding="UTF-8"?>` +
             `<CompleteMultipartUploadResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/">` +
@@ -366,13 +371,11 @@ export async function createR2Twin(opts: R2TwinOptions = {}): Promise<R2Twin> {
         );
       }
 
-      // 5. Multipart Upload: Abort (DELETE /{bucket}/{key}?uploadId=ID)
       if (req.method === "DELETE" && uploadId) {
-        uploads.delete(uploadId);
+        st.uploads.delete(uploadId);
         return new Response(null, { status: 204 });
       }
 
-      // 6. Standard PutObject
       if (req.method === "PUT") {
         const decoded = decodeAwsChunkedIfNeeded(req, bodyBytes);
         const contentType = req.headers.get("content-type") ?? "application/octet-stream";
@@ -387,7 +390,6 @@ export async function createR2Twin(opts: R2TwinOptions = {}): Promise<R2Twin> {
         return new Response(null, { status: 200, headers: { etag } });
       }
 
-      // 7. Standard GetObject / HeadObject
       if (req.method === "GET" || req.method === "HEAD") {
         const obj = bucketObjects.get(key);
         if (!obj) {
@@ -406,7 +408,6 @@ export async function createR2Twin(opts: R2TwinOptions = {}): Promise<R2Twin> {
         });
       }
 
-      // 8. Standard DeleteObject
       if (req.method === "DELETE") {
         bucketObjects.delete(key);
         return new Response(null, { status: 204 });
@@ -425,21 +426,22 @@ export async function createR2Twin(opts: R2TwinOptions = {}): Promise<R2Twin> {
     fault: (rule) => server.fault(rule),
     clearFaults: () => server.clearFaults(),
     addBucket(config) {
-      bucketConfigs.set(config.bucket, { ...config });
-      if (!store.has(config.bucket)) store.set(config.bucket, new Map());
+      const st = nsStore.defaultState;
+      st.bucketConfigs.set(config.bucket, { ...config });
+      if (!st.objects.has(config.bucket)) st.objects.set(config.bucket, new Map());
     },
     setPublicLeak(bucket, leak) {
-      const cfg = bucketConfigs.get(bucket);
+      const cfg = nsStore.defaultState.bucketConfigs.get(bucket);
       if (!cfg) throw new Error(`Unknown R2 bucket: ${bucket}`);
       cfg.publicLeak = leak;
     },
     objects(bucket) {
-      return new Map(store.get(bucket) ?? []);
+      return new Map(nsStore.defaultState.objects.get(bucket) ?? []);
     },
     reset() {
       server.clearFaults();
       server.clearTraffic();
-      initBuckets();
+      nsStore.reset();
     },
     stop: () => server.stop(),
   };

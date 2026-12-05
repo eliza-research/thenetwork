@@ -218,7 +218,8 @@ export function keywordApp(text: string, apps: Record<AppId, Pick<AppInfo, "id" 
 export function lookingForReading(text: string): LookingForReading {
   // "I work at a bank" describes the person, not what they want.
   const t = ` ${text.normalize("NFKC").toLowerCase().replace(/[‘’]/g, "'").replace(/[,;.!?]+/g, " , ").replace(/[^\p{L}', ]+/gu, " ").replace(/\s+/g, " ")} `
-    .replace(/ (i|i'm|im|i am) (work|working|worked|date|dating|dated) /g, " ");
+    .replace(/ (i|i'm|im|i am) (work|working|worked|date|dating|dated) /g, " ")
+    .replace(/ (?:(?:at|from|after|before|outside(?: of)?) work|work out(?! of)) /g, " ");
   const friends = "friends?|friendship|friendships|new people|people to hang out with|hanging out|hang out|social life|crew";
   const dating = "dating|date|dates|for love|find love|in love|romance|romantic|relationship|partner|boyfriend|girlfriend";
   const work = "work|business|job|jobs|hiring|hire|cofounders?|co-founders?|career|employment|recruiting|clients|gigs?";

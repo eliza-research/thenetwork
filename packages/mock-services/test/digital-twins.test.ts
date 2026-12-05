@@ -299,16 +299,30 @@ describe("Digital Twin wire contracts", () => {
     assert.equal(parsedUsage.usage.cachedPromptTokens, 60);
     assert.equal(parsedUsage.costKnown, true);
 
+    const surplusBody = JSON.stringify({
+      model: "gpt-6-luna",
+      prompt_cache_key: "mkt-cache-1",
+      reasoning_effort: "medium",
+      response_format: { type: "json_object" },
+      messages: [{ role: "user", content: "Evaluate outreach copy and return json" }],
+    });
+    const surplusMiss = await fetch(`${mock.url}/llm/surplus/v1/chat/completions`, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: "Bearer surplus-test" },
+      body: surplusBody,
+    });
+    assert.equal(surplusMiss.status, 200);
+    const surplusMissData = (await surplusMiss.json()) as {
+      choices: Array<{ message: { content: string } }>;
+      usage: { buyer_cost_micro: number; prompt_tokens_details: { cached_tokens: number } };
+    };
+    assert.ok(surplusMissData.usage.buyer_cost_micro > 0);
+    assert.equal(surplusMissData.usage.prompt_tokens_details.cached_tokens, 0);
+
     const surplusOk = await fetch(`${mock.url}/llm/surplus/v1/chat/completions`, {
       method: "POST",
       headers: { "content-type": "application/json", authorization: "Bearer surplus-test" },
-      body: JSON.stringify({
-        model: "gpt-6-luna",
-        prompt_cache_key: "mkt-cache-1",
-        reasoning_effort: "medium",
-        response_format: { type: "json_object" },
-        messages: [{ role: "user", content: "Evaluate outreach copy and return json" }],
-      }),
+      body: surplusBody,
     });
     assert.equal(surplusOk.status, 200);
     const surplusData = (await surplusOk.json()) as {

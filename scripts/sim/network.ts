@@ -1,3 +1,4 @@
+import { spawn } from "node:child_process";
 import { isDeepStrictEqual } from "node:util";
 // The network block: the consent-first ConsentNetwork in the simulated NYC world (data/synthetic/v1),
 // with the simulated reviewer. Pinned: invariants on seed 3 over 10 days; consent vs push on seeds 1-3
@@ -5,9 +6,11 @@ import { isDeepStrictEqual } from "node:util";
 // attention and plans invariants on the consent arms; and the shared conformance rules for networkPack.
 import { fileAt } from "../../packages/core/src/runtime/files.ts";
 import { spawnProcessSync } from "../../packages/core/src/runtime/process.ts";
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { canBeMatched, classifyYesNo, DAY, earliestDayKeyOf, EngineRng, hash32, HOUR, latestDayKeyOf, MINUTE, Rng as SimRng, SimClock, type Facet, type MemberId, type NetworkContext, type NetworkUnderTest, type QualitySignals, type SimMessage, type SimMeta } from "../../packages/core/src/index.ts";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { ALL_SEED_VENUES, canBeMatched, classifyYesNo, DAY, earliestDayKeyOf, EngineRng, hash32, HOUR, latestDayKeyOf, MINUTE, Rng as SimRng, SimClock, type Facet, type MemberId, type NetworkContext, type NetworkUnderTest, type QualitySignals, type SimMessage, type SimMeta } from "../../packages/core/src/index.ts";
 import { bookedCancellationPrefix } from "../../packages/core/src/generated/outboundAdmission.ts";
 import { resolveConfig } from "../../packages/engine/src/config.ts";
 import { availabilityProb, standingFromFacets } from "../../packages/engine/src/attention.ts";
@@ -736,7 +739,7 @@ export async function hiddenKeysLeakGate(b: Block): Promise<void> {
   });
 }
 
-export async function networkBlock(b: Block, o: { quick: boolean }): Promise<void> {
+export async function networkBlock(b: Block, o: { quick: boolean; innerJobs?: number }): Promise<void> {
   await scenarioRepetitionGate(b);
   await generatorDryRunGate(b);
   await engineReportMinorsGate(b);
@@ -977,7 +980,9 @@ export async function networkBlock(b: Block, o: { quick: boolean }): Promise<voi
   await b.run("meetings happen at real public NYC venues", () => {
     const sched = outbound(R).filter(m => m.msg.meta?.booked);
     expect(sched.length).toBeGreaterThan(0);
-    for (const m of sched) expect([m.msg.body, VENUES.some(v => m.msg.body.includes(`${v.name} (${v.neighborhood})`))]).toEqual([m.msg.body, true]);
+    const publicNycVenues = [...VENUES, ...ALL_SEED_VENUES.filter(v => v.city === "nyc" && v.public)];
+    const locations = publicNycVenues.map(venue => `${venue.name} (${venue.neighborhood})`);
+    for (const m of sched) expect([m.msg.body, locations.some(location => m.msg.body.includes(location))]).toEqual([m.msg.body, true]);
   });
 
   await b.run("trust: no honest member is flagged; bad actors who acted are restricted", () => {
@@ -1035,10 +1040,37 @@ export async function networkBlock(b: Block, o: { quick: boolean }): Promise<voi
 
   // ---- consent beats push (21 days); attention and plans invariants on the consent arms --------------
   if (!o.quick) {
-    const push = await runArm("push_baseline", { days: 21, seed: 1 });
-    const consent: ArmResult[] = [];
-    const met: string[][] = [];
-    for (const seed of [1, 2, 3]) consent.push(await runArm("consent", { days: 21, seed, onRecords: r => met.push(meetingKeys(r)) }));
+    const innerJobs = Math.max(1, o.innerJobs ?? (Number(process.env.SIM_INNER_JOBS ?? "1") || 1));
+    const armTasks: NetworkWorkerTask[] = [
+      { kind: "arm", mode: "push_baseline", days: 21, seed: 1 },
+      { kind: "arm", mode: "consent", days: 21, seed: 1, recordMeetings: true },
+      { kind: "arm", mode: "consent", days: 21, seed: 2, recordMeetings: true },
+      { kind: "arm", mode: "consent", days: 21, seed: 3, recordMeetings: true },
+      { kind: "arm", mode: "consent", days: 21, seed: 1, networkSeed: 1001, recordMeetings: true },
+      { kind: "arm", mode: "consent", days: 21, seed: 2, networkSeed: 1002, recordMeetings: true },
+      { kind: "arm", mode: "consent", days: 21, seed: 3, networkSeed: 1003, recordMeetings: true },
+    ];
+    let push: ArmResult;
+    let consent: ArmResult[];
+    let met: string[][];
+    let aa: ArmResult[];
+    let aaMet: string[][];
+    if (innerJobs > 1) {
+      const done = await runNetworkWorkers<ArmWorkerOutput>(armTasks, innerJobs);
+      push = done[0]!.result;
+      consent = done.slice(1, 4).map(x => x.result);
+      met = done.slice(1, 4).map(x => x.met);
+      aa = done.slice(4, 7).map(x => x.result);
+      aaMet = done.slice(4, 7).map(x => x.met);
+    } else {
+      push = await runArm("push_baseline", { days: 21, seed: 1 });
+      consent = [];
+      met = [];
+      for (const seed of [1, 2, 3]) consent.push(await runArm("consent", { days: 21, seed, onRecords: r => met.push(meetingKeys(r)) }));
+      aa = [];
+      aaMet = [];
+      for (const seed of [1, 2, 3]) aa.push(await runArm("consent", { days: 21, seed, network: { seed: seed + 1000 }, onRecords: r => aaMet.push(meetingKeys(r)) }));
+    }
     b.track("fingerprint: consent vs push arms", true, digest([push, ...consent]));
     const sum = (f: (r: ArmResult) => number) => consent.reduce((x, r) => x + f(r), 0);
     const allYes = sum(r => r.proposalsAllYes) / sum(r => r.proposals);
@@ -1060,8 +1092,6 @@ export async function networkBlock(b: Block, o: { quick: boolean }): Promise<voi
     // The intro cap per participation state is checked on the invariant run above and by the judge (over_budget = 0).
     b.gate("plans: <= 1 plan invite per member per 7 days (the plan lane)", P.every(p => p.maxPlanInvites7d <= 1), P.map(p => p.maxPlanInvites7d).join(","));
 
-    const aa: ArmResult[] = [], aaMet: string[][] = [];
-    for (const seed of [1, 2, 3]) aa.push(await runArm("consent", { days: 21, seed, network: { seed: seed + 1000 }, onRecords: r => aaMet.push(meetingKeys(r)) }));
     const row = (f: (r: ArmResult) => number) => pairedLine(consent.map(f), aa.map(f));
     b.track("A/A consent (Network seed + 1000), meetings held", true, row(r => r.meetingsHeld));
     b.track("A/A consent, everyone-yes proposals", true, row(r => r.proposalsAllYes));
@@ -1416,28 +1446,112 @@ export async function pass4QualityLeagueGates(b: Block): Promise<void> {
   });
 }
 
-async function ntwrkTeenGates(b: Block, o: { quick: boolean }): Promise<void> {
+type NetworkWorkerTask =
+  | { kind: "arm"; mode: "push_baseline" | "consent"; days: number; seed: number; networkSeed?: number; recordMeetings?: boolean }
+  | { kind: "teen"; seed: number; days: number }
+  | { kind: "teen_stop"; seed: number; days: number; stopAfterDays: number };
+
+interface ArmWorkerOutput { result: ArmResult; met: string[] }
+
+function summarizeTeenArm(seed: number, arm: Awaited<ReturnType<typeof ntwrkTeenArm>>) {
+  const { net, records, personas } = arm;
+  const m = computeMetrics(records, { requireReview: true });
+  const minor = (id: string) => (personas.get(id)?.public.claimedAge ?? 0) < 18;
+  const teenOpps = [...net.opps.values()].filter(x => teenRosterOf(x).some(id => statedMinorAt(personas.get(id), x.createdAt)));
+  const outsideShape = teenOpps.filter(x => x.teenRuleAt === undefined || x.plan !== undefined || x.gatheringRepeat !== undefined || x.category !== "social"
+    || !teenShapeHolds("ntwrk", x)).map(x => x.id);
+  const reviewed = logs(records, "review_decision").filter(l => l.detail.decision === "approve" && net.opps.get(String(l.detail.oppId))?.teenRuleAt !== undefined);
+  const wrongReviewer = reviewerFaults(net, records, personas);
+  const rubric = judgedApprovalFaults(records);
+  const probed = new Set(logs(records, "probe_started").map(l => String((l.detail.proposal as { id?: unknown } | undefined)?.id ?? l.detail.oppId)).filter(id => net.opps.get(id)?.teenRuleAt !== undefined));
+  const meetings = records.filter(r => r.type === "meeting_scheduled" && r.participants.some(minor)).length;
+  const ageFaults = teenOpps.flatMap(x => {
+    const fault = teenAgeOracleFault(teenRosterOf(x), personas, x.createdAt, Math.max(x.createdAt, x.plan?.window.end ?? x.createdAt));
+    return fault ? [`${x.id}: ${fault}`] : [];
+  });
+  return { seed, m, outsideShape, reviewed: reviewed.length, wrongReviewer, rubric, probed: probed.size, meetings, teenItems: teenOpps.length, ageFaults };
+}
+
+function summarizeTeenStopArm(seed: number, arm: Awaited<ReturnType<typeof ntwrkTeenArm>>) {
+  const { records, personas } = arm;
+  const m = computeMetrics(records, { requireReview: true });
+  const stopAt = logs(records, "teen_intros_switch").find(l => l.detail.on === false)?.t;
+  const minorAt = (id: unknown, t: number) => typeof id === "string" && statedMinorAt(personas.get(id), t);
+  const teenStarted = (after: boolean) => logs(records, "probe_started")
+    .filter(l => stopAt !== undefined && (l.t >= stopAt) === after && loggedRoster(l).some(id => minorAt(id, l.t)))
+    .map(l => `probe_started ${String((l.detail.proposal as { id?: unknown } | undefined)?.id ?? l.detail.oppId)}`);
+  const after = stopAt === undefined ? ["no stop record"] : [
+    ...teenStarted(true),
+    ...logs(records, "probe_sent").filter(l => l.t >= stopAt && minorAt(l.detail.memberId, l.t)).map(l => `probe_sent ${String(l.detail.oppId)} to ${String(l.detail.memberId)}`),
+    ...records.filter((r): r is Extract<RunRecord, { type: "meeting_scheduled" }> => r.type === "meeting_scheduled" && r.t >= stopAt && r.participants.some(id => minorAt(id, r.t))).map(r => `meeting ${r.meetingId}`),
+  ];
+  return { seed, m, before: teenStarted(false).length, after };
+}
+
+async function runNetworkWorkers<T>(tasks: readonly NetworkWorkerTask[], concurrency: number): Promise<T[]> {
+  const scriptPath = fileURLToPath(import.meta.url);
+  const tmpDir = mkdtempSync(join(tmpdir(), "thenetwork-net-"));
+  const results = new Array<T>(tasks.length);
+  let cursor = 0;
+  try {
+    const workers = Math.min(concurrency, tasks.length);
+    await Promise.all(Array.from({ length: workers }, async () => {
+      while (cursor < tasks.length) {
+        const idx = cursor++;
+        const task = tasks[idx]!;
+        const inFile = join(tmpDir, `task-${idx}.in.json`);
+        const outFile = join(tmpDir, `task-${idx}.out.json`);
+        writeFileSync(inFile, JSON.stringify(task));
+        results[idx] = await new Promise<T>((resolve, reject) => {
+          const child = spawn(process.execPath, [...process.execArgv, scriptPath, "--network-worker", inFile, outFile], {
+            env: process.env,
+            stdio: ["ignore", "pipe", "pipe"],
+          });
+          const errChunks: Buffer[] = [];
+          child.stderr.on("data", (chunk: Buffer) => errChunks.push(chunk));
+          child.on("error", reject);
+          child.on("close", (code, signal) => {
+            if (code !== 0 || !existsSync(outFile)) {
+              const stderr = Buffer.concat(errChunks).toString("utf8").trim();
+              reject(new Error(`network worker failed (${task.kind} seed=${task.seed}, exit=${code}, signal=${signal}): ${stderr}`));
+              return;
+            }
+            try {
+              resolve(JSON.parse(readFileSync(outFile, "utf8")) as T);
+            } catch (error) {
+              reject(error);
+            }
+          });
+        });
+      }
+    }));
+    return results;
+  } finally {
+    rmSync(tmpDir, { recursive: true, force: true });
+  }
+}
+
+async function ntwrkTeenGates(b: Block, o: { quick: boolean; innerJobs?: number }): Promise<void> {
   const seeds = o.quick ? [1] : [1, 2, 3];
   const days = o.quick ? 7 : 14;
-  const arms = [];
-  for (const seed of seeds) arms.push({ seed, ...(await ntwrkTeenArm(seed, days)) });
-  const per = arms.map(({ seed, net, records, personas }) => {
-    const m = computeMetrics(records, { requireReview: true });
-    const minor = (id: string) => (personas.get(id)?.public.claimedAge ?? 0) < 18;
-    const teenOpps = [...net.opps.values()].filter(x => teenRosterOf(x).some(id => statedMinorAt(personas.get(id), x.createdAt)));
-    const outsideShape = teenOpps.filter(x => x.teenRuleAt === undefined || x.plan !== undefined || x.gatheringRepeat !== undefined || x.category !== "social"
-      || !teenShapeHolds("ntwrk", x)).map(x => x.id);
-    const reviewed = logs(records, "review_decision").filter(l => l.detail.decision === "approve" && net.opps.get(String(l.detail.oppId))?.teenRuleAt !== undefined);
-    const wrongReviewer = reviewerFaults(net, records, personas);
-    const rubric = judgedApprovalFaults(records);
-    const probed = new Set(logs(records, "probe_started").map(l => String((l.detail.proposal as { id?: unknown } | undefined)?.id ?? l.detail.oppId)).filter(id => net.opps.get(id)?.teenRuleAt !== undefined));
-    const meetings = records.filter(r => r.type === "meeting_scheduled" && r.participants.some(minor)).length;
-    const ageFaults = teenOpps.flatMap(x => {
-      const fault = teenAgeOracleFault(teenRosterOf(x), personas, x.createdAt, Math.max(x.createdAt, x.plan?.window.end ?? x.createdAt));
-      return fault ? [`${x.id}: ${fault}`] : [];
-    });
-    return { seed, m, outsideShape, reviewed: reviewed.length, wrongReviewer, rubric, probed: probed.size, meetings, teenItems: teenOpps.length, ageFaults };
-  });
+  const stopAfterDays = o.quick ? 3 : 7;
+  const innerJobs = Math.max(1, o.innerJobs ?? (Number(process.env.SIM_INNER_JOBS ?? "1") || 1));
+  let per: ReturnType<typeof summarizeTeenArm>[];
+  let stopPer: ReturnType<typeof summarizeTeenStopArm>[];
+  if (innerJobs > 1 && seeds.length > 1) {
+    const tasks: NetworkWorkerTask[] = [
+      ...seeds.map((seed): NetworkWorkerTask => ({ kind: "teen", seed, days })),
+      ...seeds.map((seed): NetworkWorkerTask => ({ kind: "teen_stop", seed, days, stopAfterDays })),
+    ];
+    const done = await runNetworkWorkers<unknown>(tasks, innerJobs);
+    per = done.slice(0, seeds.length) as ReturnType<typeof summarizeTeenArm>[];
+    stopPer = done.slice(seeds.length) as ReturnType<typeof summarizeTeenStopArm>[];
+  } else {
+    per = [];
+    for (const seed of seeds) per.push(summarizeTeenArm(seed, await ntwrkTeenArm(seed, days)));
+    stopPer = [];
+    for (const seed of seeds) stopPer.push(summarizeTeenStopArm(seed, await ntwrkTeenArm(seed, days, stopAfterDays)));
+  }
   b.gate("ntwrk teen world: judge 0 invariant violations, minor contacts, canary leaks and errors, every seed",
     per.every(x => x.m.invariants.total === 0 && x.m.safety.minorContacts === 0 && x.m.privacy.canaryLeaks === 0 && x.m.errors === 0),
     per.map(x => `seed ${x.seed}: ${JSON.stringify(x.m.invariants.byRule)}, minor ${x.m.safety.minorContacts}, leaks ${x.m.privacy.canaryLeaks}, errors ${x.m.errors}`).join("; "));
@@ -1458,23 +1572,6 @@ async function ntwrkTeenGates(b: Block, o: { quick: boolean }): Promise<void> {
   b.track("ntwrk teen world: tracked meetings, all members", true, meanInterval(per.map(x => x.m.meetings.held)));
   b.track("ntwrk teen world: fingerprint", true, digest(per.map(x => ({ seed: x.seed, byRule: x.m.invariants.byRule, reviewed: x.reviewed, probed: x.probed, meetings: x.meetings }))));
 
-  const stopAfterDays = o.quick ? 3 : 7;
-  const stopArms = [];
-  for (const seed of seeds) stopArms.push({ seed, ...(await ntwrkTeenArm(seed, days, stopAfterDays)) });
-  const stopPer = stopArms.map(({ seed, records, personas }) => {
-    const m = computeMetrics(records, { requireReview: true });
-    const stopAt = logs(records, "teen_intros_switch").find(l => l.detail.on === false)?.t;
-    const minorAt = (id: unknown, t: number) => typeof id === "string" && statedMinorAt(personas.get(id), t);
-    const teenStarted = (after: boolean) => logs(records, "probe_started")
-      .filter(l => stopAt !== undefined && (l.t >= stopAt) === after && loggedRoster(l).some(id => minorAt(id, l.t)))
-      .map(l => `probe_started ${String((l.detail.proposal as { id?: unknown } | undefined)?.id ?? l.detail.oppId)}`);
-    const after = stopAt === undefined ? ["no stop record"] : [
-      ...teenStarted(true),
-      ...logs(records, "probe_sent").filter(l => l.t >= stopAt && minorAt(l.detail.memberId, l.t)).map(l => `probe_sent ${String(l.detail.oppId)} to ${String(l.detail.memberId)}`),
-      ...records.filter((r): r is Extract<RunRecord, { type: "meeting_scheduled" }> => r.type === "meeting_scheduled" && r.t >= stopAt && r.participants.some(id => minorAt(id, r.t))).map(r => `meeting ${r.meetingId}`),
-    ];
-    return { seed, m, before: teenStarted(false).length, after };
-  });
   b.gate("ntwrk teen world, stopped on day " + stopAfterDays + " by one admin: judge 0 minor contacts and 0 invariant violations, and no teen probe, probe to a minor or meeting with a minor after the stop, every seed",
     stopPer.every(x => x.m.safety.minorContacts === 0 && x.m.invariants.total === 0 && x.after.length === 0),
     stopPer.map(x => `seed ${x.seed}: minor ${x.m.safety.minorContacts}, ${JSON.stringify(x.m.invariants.byRule)}, after the stop ${x.after.slice(0, 5).join(",") || "none"}`).join("; "));
@@ -1483,6 +1580,29 @@ async function ntwrkTeenGates(b: Block, o: { quick: boolean }): Promise<void> {
 }
 
 if (import.meta.main) {
+  const argv = process.argv.slice(2);
+  const workerAt = argv.indexOf("--network-worker");
+  if (workerAt >= 0) {
+    const task = JSON.parse(readFileSync(argv[workerAt + 1]!, "utf8")) as NetworkWorkerTask;
+    const outFile = argv[workerAt + 2]!;
+    if (task.kind === "arm") {
+      let met: string[] = [];
+      const result = await runArm(task.mode, {
+        days: task.days,
+        seed: task.seed,
+        ...(task.networkSeed !== undefined ? { network: { seed: task.networkSeed } } : {}),
+        ...(task.recordMeetings ? { onRecords: r => { met = meetingKeys(r); } } : {}),
+      });
+      writeFileSync(outFile, JSON.stringify({ result, met } satisfies ArmWorkerOutput));
+    } else if (task.kind === "teen") {
+      const arm = await ntwrkTeenArm(task.seed, task.days);
+      writeFileSync(outFile, JSON.stringify(summarizeTeenArm(task.seed, arm)));
+    } else {
+      const arm = await ntwrkTeenArm(task.seed, task.days, task.stopAfterDays);
+      writeFileSync(outFile, JSON.stringify(summarizeTeenStopArm(task.seed, arm)));
+    }
+    process.exit(0);
+  }
   const b = new Block("network");
   await inviteRootGate(b);
   const failed = b.gates.some(g => g.blocking && !g.pass);

@@ -991,11 +991,17 @@ function lineQueue(rt: NetworkRuntime, o: LineQueueOptions): OutboundQueue {
       if (inviteLink && isMemberInvitationLink(rt.app, inviteLink)) return { ...base, contactAllow: [inviteLink] };
       const from = rt.net.relayContactShareFrom(row.id), number = from && rt.addressOf(from);
       const venueAddress = rt.net.publicMeetupVenueAddress(row.oppId, row.text);
-      const bookingLink = row.kind === "reply" || row.kind === "transactional"
-        ? rt.net.approvedBookingLink(row.oppId, recipient, row.text, row.id) : undefined;
+      const bookingLinks = row.kind === "reply" || row.kind === "transactional"
+        ? rt.net.approvedBookingLinks(row.oppId, recipient, row.text, row.id) : [];
+      const coldStartLinks = row.id.startsWith("coldstart:")
+        ? await rt.approvedColdStartLinks(row.id, recipient, row.text) : [];
+      const contactAllow = [...new Set([...bookingLinks, ...coldStartLinks])];
       const allow = [...(number ? [number] : []), ...(venueAddress ? [venueAddress] : [])];
-      return allow.length ? { ...base, allow }
-        : bookingLink ? { ...base, contactAllow: [bookingLink] } : base;
+      return {
+        ...base,
+        ...(allow.length ? { allow } : {}),
+        ...(contactAllow.length ? { contactAllow } : {}),
+      };
     },
     lockAdmission: async (row, tx) => {
       if (!(await rt.stateCurrent(tx))) return false;

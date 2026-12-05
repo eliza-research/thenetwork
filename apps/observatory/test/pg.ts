@@ -5,16 +5,17 @@
 import { findExecutable } from "../../../packages/core/src/runtime/process.ts";
 import { existsSync } from "node:fs";
 import { SQL } from "../../../packages/core/src/runtime/postgres.ts";
-import { applySchema, DEV_PG_PORT, devPgUp } from "../../../packages/db/dev-pg.ts";
+import { cloneTestDb, DEV_PG_PORT } from "../../../packages/db/dev-pg.ts";
 
+const USER = process.env.USER?.trim() || "postgres";
 const DB = `network_test_${process.pid}`;
-const ADMIN_URL = `postgres://${process.env.USER ?? "postgres"}@localhost:${DEV_PG_PORT}/postgres`;
-export const TEST_PG_URL = `postgres://${process.env.USER ?? "postgres"}@localhost:${DEV_PG_PORT}/${DB}`;
+const ADMIN_URL = `postgres://${encodeURIComponent(USER)}@localhost:${DEV_PG_PORT}/postgres`;
+export const TEST_PG_URL = `postgres://${encodeURIComponent(USER)}@localhost:${DEV_PG_PORT}/${DB}`;
 
 export const pgAvailable = ["16", "17", "18"].some(v => existsSync(`/opt/homebrew/opt/postgresql@${v}/bin/pg_ctl`)) || !!findExecutable("pg_ctl");
 
 async function admin<T>(fn: (sql: SQL) => Promise<T>): Promise<T> {
-  const sql = new SQL({ url: ADMIN_URL, max: 1 });
+  const sql = new SQL({ url: ADMIN_URL, max: 1, idleTimeout: 5 });
   try {
     await sql.unsafe("set lock_timeout = '5s'");
     return await fn(sql);
@@ -25,13 +26,7 @@ async function admin<T>(fn: (sql: SQL) => Promise<T>): Promise<T> {
 
 /** Create (if needed) and reset this process's test database. Returns its URL. */
 export async function testDb(): Promise<string> {
-  if (process.env.OBSERVATORY_TEST_REQUIRE_RUNNING_PG !== "1") await devPgUp();
-  await admin(async sql => {
-    const exists = await sql`select 1 from pg_database where datname = ${DB}`;
-    if (!exists.length) await sql.unsafe(`create database ${DB}`);
-  });
-  await applySchema(TEST_PG_URL, { reset: true, lockTimeout: "5s" });
-  return TEST_PG_URL;
+  return cloneTestDb(DB, { skipUp: process.env.OBSERVATORY_TEST_REQUIRE_RUNNING_PG === "1" });
 }
 
 /** Drop this process's test database (open connections are closed by force). */

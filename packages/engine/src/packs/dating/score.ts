@@ -3,6 +3,7 @@ import {
   DAYTIME_ONLY_TOKENS,
   directedTagAffinityPm,
   DRINKING_VALUE_NON_DRINKER_TOKENS,
+  estimateTravelMinutes,
   evaluateDateActivityAllowed,
   LOW_NOISE_TOKENS,
   LOW_WALKING_TOKENS,
@@ -18,6 +19,8 @@ import { humanVectorOf, spendTierCompatible, spendTierRank } from "../../humanVe
 import type { World } from "../../world.ts";
 import type { SlopPackOptions } from "./options.ts";
 import type { SlopProfile, SlopProfileRedLines } from "./profile.ts";
+import { limitMiles, mutualMarkets } from "./geo.ts";
+import { cellMiles } from "./zips.ts";
 
 export interface DateActivityRedLines {
   anyStrictSober: boolean;
@@ -66,16 +69,52 @@ export function slopRedLinesOf(
 export const datingRedLinesOf = slopRedLinesOf;
 
 function dealbreakerHit(d: string, v: SlopProfile["values"]): boolean | undefined {
-  switch (d) {
+  const key = d.trim().toLowerCase();
+  const relStyle = v.relationshipStyle?.trim().toLowerCase();
+  const cannabis = v.cannabis?.trim().toLowerCase();
+  const drinking = v.drinking?.trim().toLowerCase();
+  const kidsTimeline = v.kidsTimeline?.trim().toLowerCase();
+  const pets = (v.pets ?? []).map(p => p.trim().toLowerCase());
+  switch (key) {
     case "smoker": return v.smoking === undefined ? undefined : v.smoking === "regular";
-    case "heavy_drinker": return v.drinking === undefined ? undefined : v.drinking === "regular";
+    case "heavy_drinker": return drinking === undefined ? undefined : drinking === "regular";
+    case "strict_sober":
+    case "no_drinking":
+    case "non_drinker_only":
+      return drinking === undefined ? undefined : (drinking === "social" || drinking === "regular");
     case "has_kids": return v.hasKids === undefined ? undefined : v.hasKids === "yes";
     case "wants_kids": return v.wantsKids === undefined ? undefined : v.wantsKids === "yes";
     case "no_kids_ever": return v.wantsKids === undefined ? undefined : v.wantsKids === "no";
+    case "wants_kids_soon":
+      return kidsTimeline !== undefined
+        ? (kidsTimeline === "never" || kidsTimeline === "later_5y" || kidsTimeline === "no")
+        : (v.wantsKids === undefined ? undefined : v.wantsKids === "no");
     case "religious": return v.religionImportance === undefined ? undefined : v.religionImportance >= 2;
     case "nonreligious": return v.religionImportance === undefined ? undefined : v.religionImportance === 0;
     case "right_politics": return v.politics === undefined ? undefined : v.politics === "right";
     case "left_politics": return v.politics === undefined ? undefined : v.politics === "left";
+    case "non_monogamous":
+    case "enm":
+    case "polyamorous":
+    case "monogamy_only":
+      return relStyle === undefined ? undefined : (relStyle === "non_monogamous" || relStyle === "enm" || relStyle === "polyamorous" || relStyle === "open_relationship");
+    case "monogamous":
+      return relStyle === undefined ? undefined : relStyle === "monogamous";
+    case "420":
+    case "no_420":
+    case "cannabis":
+    case "drugs":
+    case "no_drugs":
+      return cannabis === undefined ? undefined : (cannabis === "yes" || cannabis === "regular" || cannabis === "sometimes" || cannabis === "420_friendly");
+    case "cat_allergy":
+    case "no_cats":
+      return pets.length === 0 ? undefined : pets.some(p => p.includes("cat"));
+    case "dog_allergy":
+    case "no_dogs":
+      return pets.length === 0 ? undefined : pets.some(p => p.includes("dog"));
+    case "pet_allergy":
+    case "no_pets":
+      return pets.length === 0 ? undefined : pets.some(p => p !== "none" && p !== "no_pets");
     default: return undefined;
   }
 }
@@ -116,13 +155,27 @@ export function isNonDrinkerProfile(p: SlopProfile): boolean {
   return DRINKING_VALUE_NON_DRINKER_TOKENS.has(drink);
 }
 
+/** Soft borough/river transit friction multiplier in [0.85, 1.00] (preserves formal datingRadius mile gate). */
+export function datingTransitFrictionMultiplier(w: World, a: MemberId, b: MemberId): number {
+  const ma = w.get(a);
+  const mb = w.get(b);
+  if (!ma || !mb || ma.m.homeCity !== mb.m.homeCity) return 1;
+  const areaA = ma.presence.find(p => p.city === ma.m.homeCity && p.areas?.length)?.areas?.[0];
+  const areaB = mb.presence.find(p => p.city === mb.m.homeCity && p.areas?.length)?.areas?.[0];
+  if (!areaA || !areaB || areaA === areaB) return 1;
+  const mins = estimateTravelMinutes(ma.m.homeCity, areaA, areaB);
+  if (mins <= 45) return 1;
+  return Math.max(0.85, 1 - 0.004 * (mins - 45));
+}
+
 export function slopHorizontalCompatibility(w: World, a: MemberId, b: MemberId): number {
   const va = humanVectorOf(w, a);
   const vb = humanVectorOf(w, b);
-  if (!va || !vb) return 1;
+  const transitMult = datingTransitFrictionMultiplier(w, a, b);
+  if (!va || !vb) return transitMult;
   const ea = va.explicitSignals;
   const eb = vb.explicitSignals;
-  let mult = 1;
+  let mult = transitMult;
   if (ea.spendTier || eb.spendTier) {
     const tierA = va.horizontal.lifestyle.spendComfortTier;
     const tierB = vb.horizontal.lifestyle.spendComfortTier;
@@ -249,6 +302,32 @@ function cheapOf(a: SlopProfile, b: SlopProfile, t: string | undefined): DatePac
 
 const EMPTY_DATE_IDF: TagIdfTable = { totalProfiles: 0, idfPm: new Map() };
 
+export function slotGradientPermille(a: SlopProfile, b: SlopProfile): number {
+  if (!a.free.length || !b.free.length) return datePackScale;
+  let shared = 0;
+  for (let i = 0; i < a.free.length; i++) {
+    if (b.free.includes(a.free[i]!)) shared++;
+  }
+  if (shared === 1 && (a.free.length >= 2 || b.free.length >= 2)) return 960;
+  return datePackScale;
+}
+
+export function dateDistanceDecayPermille(a: SlopProfile, b: SlopProfile, o: SlopPackOptions): number {
+  let miles: number | undefined;
+  if (a.cell && b.cell && a.homeMarket === b.homeMarket) {
+    miles = cellMiles(a.cell, b.cell);
+  } else if (a.cell || b.cell) {
+    const markets = mutualMarkets(a, b, o, [...new Set([a.homeMarket, ...a.visiting])]);
+    if (markets.length > 0) miles = markets[0]!.miles;
+  }
+  if (miles === undefined || !Number.isFinite(miles) || miles <= 2) return datePackScale;
+  const limA = limitMiles(a, o);
+  const limB = limitMiles(b, o);
+  const maxR = limA !== undefined && limB !== undefined ? Math.max(2, Math.min(limA, limB)) : 15;
+  const ratio = Math.max(0, Math.min(1, (miles - 2) / Math.max(1, maxR - 2)));
+  return Math.round(datePackScale - 120 * ratio);
+}
+
 export function datePackValue(a: SlopProfile, b: SlopProfile, o: SlopPackOptions): number {
   const t = ratedBodyType(b, o);
   const base = datePackValueOf(datePackSeekerOf(a, o), datePackAnswersOf(b), {
@@ -257,10 +336,15 @@ export function datePackValue(a: SlopProfile, b: SlopProfile, o: SlopPackOptions
     taste: o.learned.enabled ? expPermille(revealedTaste(a, b)) : datePackScale,
     bodyLearned: t && !a.wantsBody.length ? bodyLearnedPermille(a, t, o) : datePackScale,
   });
-  if (!a.structuredTags?.length || !b.structuredTags?.length) return base;
+  const slotScale = slotGradientPermille(a, b);
+  const distScale = dateDistanceDecayPermille(a, b, o);
+  const scaled = slotScale === datePackScale && distScale === datePackScale
+    ? base
+    : Math.floor((base * slotScale * distScale) / (datePackScale * datePackScale));
+  if (!a.structuredTags?.length || !b.structuredTags?.length) return scaled;
   const aff = directedTagAffinityPm(a.structuredTags, b.structuredTags, a.tagIdf ?? b.tagIdf ?? EMPTY_DATE_IDF, "Date");
   const tagBonus = boundedTagDeltaPm(aff, "Date");
-  return tagBonus === 0 ? base : Math.min(datePackScale, base + tagBonus);
+  return tagBonus === 0 ? scaled : Math.min(datePackScale, scaled + tagBonus);
 }
 
 export function responsiveness(p: SlopProfile): number {

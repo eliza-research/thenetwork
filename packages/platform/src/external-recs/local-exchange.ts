@@ -1,6 +1,8 @@
 import {
+  findNeighborhood,
   getCity,
   HOUR,
+  validateExternalUrl,
   type City,
   type ExternalRecKind,
   type ExternalRecProviderId,
@@ -145,6 +147,110 @@ function sanitizeSearchTerms(publicTags: readonly string[]): string {
   return words.join(" ").slice(0, 48).trim();
 }
 
+function resolveTaskRabbitServiceSlug(publicTags: readonly string[]): string {
+  const joined = publicTags.join(" ").toLowerCase();
+  if (joined.includes("furniture_assembly") || joined.includes("assembly")) return "furniture-assembly";
+  if (joined.includes("moving")) return "help-moving";
+  if (joined.includes("house_cleaning") || joined.includes("cleaning")) return "cleaning";
+  if (joined.includes("electrical")) return "electrical-help";
+  if (joined.includes("plumbing")) return "plumbing";
+  if (joined.includes("handyman") || joined.includes("home_repair")) return "minor-home-repairs";
+  return "featured-tasks";
+}
+
+function resolveThumbtackCategorySlug(publicTags: readonly string[]): string {
+  const joined = publicTags.join(" ").toLowerCase();
+  if (joined.includes("electrical")) return "electricians";
+  if (joined.includes("plumbing")) return "plumbers";
+  if (joined.includes("house_cleaning") || joined.includes("cleaning")) return "house-cleaning";
+  if (joined.includes("moving")) return "movers";
+  if (joined.includes("furniture_assembly") || joined.includes("assembly")) return "furniture-assembly";
+  return "handyman";
+}
+
+function resolvePeerspaceActivity(publicTags: readonly string[], category?: string): string {
+  const joined = `${category ?? ""} ${publicTags.join(" ")}`.toLowerCase();
+  if (joined.includes("photo")) return "photo-shoot";
+  if (joined.includes("music") || joined.includes("audio") || joined.includes("podcast")) return "recording";
+  if (joined.includes("event") || joined.includes("gathering")) return "event";
+  return "meeting";
+}
+
+function normalizeNeighborhoodSlug(city: City, rawNeighborhood?: string): { readonly label: string; readonly slug: string } | null {
+  if (!rawNeighborhood || !rawNeighborhood.trim()) return null;
+  const canonical = findNeighborhood(city, rawNeighborhood.trim());
+  if (!canonical) return null;
+  const cleanLabel = canonical.name.replace(/[^a-zA-Z0-9 -]/g, "").trim();
+  const slug = cleanLabel.toLowerCase().replace(/\s+/g, "-").replace(/[^a-z0-9-]/g, "");
+  if (!cleanLabel || !slug) return null;
+  return { label: cleanLabel, slug };
+}
+
+function normalizeBudgetDollars(maxBudgetCents?: number): number | null {
+  if (typeof maxBudgetCents !== "number" || !Number.isFinite(maxBudgetCents) || maxBudgetCents <= 0) return null;
+  const dollars = Math.round(maxBudgetCents / 100);
+  if (dollars < 1 || dollars > 50_000) return null;
+  return dollars;
+}
+
+export interface LocalExchangeUrlParams {
+  readonly city: City;
+  readonly category?: string;
+  readonly neighborhood?: string;
+  readonly maxBudgetCents?: number;
+  readonly publicTags?: readonly string[];
+}
+
+export function parameterizeLocalExchangeUrl(rawUrl: string, params: LocalExchangeUrlParams): string {
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    return rawUrl;
+  }
+  const host = parsed.hostname.toLowerCase();
+  const hood = normalizeNeighborhoodSlug(params.city, params.neighborhood);
+  const maxDollars = normalizeBudgetDollars(params.maxBudgetCents);
+  const terms = sanitizeSearchTerms(params.publicTags ?? []);
+
+  if (host.endsWith("streeteasy.com")) {
+    if (hood && !parsed.searchParams.has("area")) parsed.searchParams.set("area", hood.slug);
+    if (maxDollars !== null && !parsed.searchParams.has("price")) parsed.searchParams.set("price", `-${maxDollars}`);
+    if (terms && !parsed.searchParams.has("q")) parsed.searchParams.set("q", terms);
+  } else if (host.endsWith("zillow.com") || host.endsWith("hotpads.com")) {
+    if (hood && !parsed.searchParams.has("neighborhood")) parsed.searchParams.set("neighborhood", hood.slug);
+    if (maxDollars !== null && !parsed.searchParams.has("maxPrice")) parsed.searchParams.set("maxPrice", String(maxDollars));
+    if (terms && !parsed.searchParams.has("keywords") && !parsed.searchParams.has("q")) {
+      parsed.searchParams.set(host.endsWith("hotpads.com") ? "keywords" : "q", terms);
+    }
+  } else if (host.endsWith("spareroom.com")) {
+    if (hood && !parsed.searchParams.has("neighborhood")) parsed.searchParams.set("neighborhood", hood.slug);
+    if (maxDollars !== null && !parsed.searchParams.has("max_rent")) parsed.searchParams.set("max_rent", String(maxDollars));
+    if (terms && !parsed.searchParams.has("search")) parsed.searchParams.set("search", terms);
+  } else if (host.endsWith("furnishedfinder.com")) {
+    if (maxDollars !== null && !parsed.searchParams.has("maxPrice")) parsed.searchParams.set("maxPrice", String(maxDollars));
+  } else if (host.endsWith("leasebreak.com")) {
+    if (hood && !parsed.searchParams.has("neighborhood")) parsed.searchParams.set("neighborhood", hood.slug);
+    if (maxDollars !== null && !parsed.searchParams.has("max_price")) parsed.searchParams.set("max_price", String(maxDollars));
+  } else if (host.endsWith("peerspace.com")) {
+    if (hood && !parsed.searchParams.has("neighborhood")) parsed.searchParams.set("neighborhood", hood.slug);
+    if (maxDollars !== null && !parsed.searchParams.has("max_price")) parsed.searchParams.set("max_price", String(maxDollars));
+  } else if (host.endsWith("craigslist.org")) {
+    if (maxDollars !== null && !parsed.searchParams.has("max_price")) parsed.searchParams.set("max_price", String(maxDollars));
+    if (hood && !parsed.searchParams.has("query")) parsed.searchParams.set("query", hood.label);
+  } else if (host.endsWith("facebook.com") && parsed.pathname.startsWith("/marketplace/")) {
+    if (maxDollars !== null && !parsed.searchParams.has("maxPrice")) parsed.searchParams.set("maxPrice", String(maxDollars));
+  } else if (host.endsWith("offerup.com")) {
+    if (maxDollars !== null && !parsed.searchParams.has("price_max")) parsed.searchParams.set("price_max", String(maxDollars));
+  } else if (host.endsWith("taskrabbit.com") || host.endsWith("thumbtack.com")) {
+    if (maxDollars !== null && !parsed.searchParams.has("max_price")) parsed.searchParams.set("max_price", String(maxDollars));
+    if (hood && !parsed.searchParams.has("area")) parsed.searchParams.set("area", hood.slug);
+  }
+
+  const candidate = parsed.toString();
+  return validateExternalUrl(candidate) ?? rawUrl;
+}
+
 function buildDeepLinksForQuery(
   query: SanitizedExternalQuery,
   spec: LocalExchangeCategorySpec,
@@ -154,6 +260,15 @@ function buildDeepLinksForQuery(
   const querySuffix = searchTerms ? ` (${searchTerms})` : "";
   const encodedQuery = searchTerms ? encodeURIComponent(searchTerms) : "";
   const clSlug = craigslistSlugForCity(query.city) ?? slugs.craigslist;
+  const relevantTagPattern =
+    spec.exchangeCategory.startsWith("housing")
+      ? /^housing_type:/
+      : spec.exchangeCategory === "services"
+        ? /^(?:service_type|gig_type):/
+        : spec.exchangeCategory === "rentals"
+          ? /^rental_category:/
+          : /^(?:interest|rental_category):/;
+  const relevantTags = query.publicTags.filter((t) => relevantTagPattern.test(t));
   const out: RawExternalCandidate[] = [];
 
   const pushLink = (
@@ -172,7 +287,7 @@ function buildDeepLinksForQuery(
       title,
       summary,
       url,
-      tags: [...new Set([...query.publicTags, spec.exchangeCategory, ...extraTags])],
+      tags: [...new Set([spec.exchangeCategory, ...extraTags, ...relevantTags])],
       vettedAllAges: false,
       ttlMs: 12 * HOUR,
     });
@@ -180,27 +295,36 @@ function buildDeepLinksForQuery(
 
   if (spec.exchangeCategory === "housing" || spec.exchangeCategory === "housing_apt") {
     if (slugs.hasStreetEasy) {
+      const seUrl = encodedQuery
+        ? `https://streeteasy.com/for-rent/nyc?sort_by=listed_desc&q=${encodedQuery}`
+        : `https://streeteasy.com/for-rent/nyc?sort_by=listed_desc`;
       pushLink(
         "streeteasy",
         `StreetEasy ${slugs.label} Apartment Rentals${querySuffix}`,
         `Verified NYC rental search on StreetEasy with broker-fee disclosures. Tour in person before paying any deposit.`,
-        `https://streeteasy.com/for-rent/nyc?sort_by=listed_desc`,
+        seUrl,
         ["streeteasy", "housing"],
       );
     }
+    const zillowUrl = encodedQuery
+      ? `https://www.zillow.com/${slugs.zillow}/rentals/?q=${encodedQuery}`
+      : `https://www.zillow.com/${slugs.zillow}/rentals/`;
     pushLink(
       "zillow",
       `Zillow ${slugs.label} Apartment Rentals${querySuffix}`,
       `Browse active ${slugs.label} apartments and homes for rent on Zillow. Never wire money before an in-person tour.`,
-      `https://www.zillow.com/${slugs.zillow}/rentals/`,
+      zillowUrl,
       ["zillow", "housing"],
     );
     if (!slugs.hasStreetEasy) {
+      const hotpadsUrl = encodedQuery
+        ? `https://hotpads.com/${slugs.hotpads}/apartments-for-rent?keywords=${encodedQuery}`
+        : `https://hotpads.com/${slugs.hotpads}/apartments-for-rent`;
       pushLink(
         "hotpads",
         `HotPads ${slugs.label} Map-Based Rentals${querySuffix}`,
         `Map-first apartment and room rentals in ${slugs.label} on HotPads.`,
-        `https://hotpads.com/${slugs.hotpads}/apartments-for-rent`,
+        hotpadsUrl,
         ["hotpads", "housing"],
       );
     }
@@ -223,11 +347,14 @@ function buildDeepLinksForQuery(
       ["craigslist", "housing"],
     );
   } else if (spec.exchangeCategory === "housing_roommate_search") {
+    const spareRoomUrl = encodedQuery
+      ? `https://www.spareroom.com/rooms-for-rent/${slugs.spareroom}?search=${encodedQuery}`
+      : `https://www.spareroom.com/rooms-for-rent/${slugs.spareroom}`;
     pushLink(
       "spareroom",
       `SpareRoom ${slugs.label} Rooms & Roommates${querySuffix}`,
       `Moderated rooms for rent and roommate searches across ${slugs.label} on SpareRoom.`,
-      `https://www.spareroom.com/rooms-for-rent/${slugs.spareroom}`,
+      spareRoomUrl,
       ["spareroom", "roommates"],
     );
     if (slugs.listingsProject) {
@@ -284,30 +411,41 @@ function buildDeepLinksForQuery(
       ["craigslist", "sublet"],
     );
   } else if (spec.exchangeCategory === "services") {
+    const trSlug = resolveTaskRabbitServiceSlug(query.publicTags);
+    const ttSlug = resolveThumbtackCategorySlug(query.publicTags);
+    const trUrl = encodedQuery
+      ? `https://www.taskrabbit.com/services/${trSlug}?q=${encodedQuery}`
+      : `https://www.taskrabbit.com/services/${trSlug}`;
+    const ttUrl = encodedQuery
+      ? `https://www.thumbtack.com/k/${ttSlug}/near-me/?q=${encodedQuery}`
+      : `https://www.thumbtack.com/k/${ttSlug}/near-me/`;
     pushLink(
       "taskrabbit",
       `TaskRabbit ${slugs.label} Local Help & Handyman${querySuffix}`,
       `Book background-checked local Taskers in ${slugs.label} for assembly, moving, mounting, and errands.`,
-      `https://www.taskrabbit.com/services/featured-tasks`,
+      trUrl,
       ["taskrabbit", "services"],
     );
     pushLink(
       "thumbtack",
       `Thumbtack ${slugs.label} Vetted Local Pros${querySuffix}`,
       `Compare quotes from reviewed local service professionals in ${slugs.label} on Thumbtack.`,
-      `https://www.thumbtack.com/k/handyman/near-me/`,
+      ttUrl,
       ["thumbtack", "services"],
     );
   } else if (spec.exchangeCategory === "rentals") {
+    const activity = resolvePeerspaceActivity(query.publicTags, query.category);
+    const psUrl = encodedQuery
+      ? `https://www.peerspace.com/s/?a=${encodeURIComponent(activity)}&location=${encodeURIComponent(slugs.peerspace)}&q=${encodedQuery}`
+      : `https://www.peerspace.com/s/?a=${encodeURIComponent(activity)}&location=${encodeURIComponent(slugs.peerspace)}`;
     pushLink(
       "peerspace",
       `Peerspace ${slugs.label} Hourly Studios, Lofts & Coworking${querySuffix}`,
       `Book verified hourly event spaces, studios, meeting rooms, and coworking lofts in ${slugs.label}.`,
-      `https://www.peerspace.com/s/?a=meeting&location=${encodeURIComponent(slugs.peerspace)}`,
+      psUrl,
       ["peerspace", "spaces"],
     );
   } else {
-    // Local Buy / Sell & Free Stuff
     const fbUrl = encodedQuery
       ? `https://www.facebook.com/marketplace/${slugs.facebookMarketplace}/search/?query=${encodedQuery}`
       : `https://www.facebook.com/marketplace/${slugs.facebookMarketplace}/`;

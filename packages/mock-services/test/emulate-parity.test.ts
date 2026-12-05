@@ -778,6 +778,257 @@ describe("vibestack/emulate control plane, namespace isolation, bug fixes, and p
     }
   });
 
+  it("enforces P0.4/P1 parity across municipal, events, cloud-auth, s3, ops, venues, workers-ai, llm, webhooks, stripe, apollo, blooio, and 9 launch cities", async () => {
+    for (const city of ["nyc", "sf", "la", "chicago", "miami", "austin"]) {
+      const res = await fetch(`${mock.url}/municipal/${city}.json`);
+      expect(res.status).toBe(200);
+      const rows = (await res.json()) as unknown[];
+      expect(rows.length).toBeGreaterThan(0);
+    }
+
+    const nycParks = (await (await fetch(`${mock.url}/discovery/nyc-parks`)).json()) as Array<{
+      guid: string;
+      link: { url: string };
+      starttime: string;
+      endtime: string;
+      parknames: string;
+      coordinates: string;
+    }>;
+    expect(nycParks.length).toBeGreaterThan(0);
+    expect(nycParks[0]!.guid).toBeTruthy();
+    expect(nycParks[0]!.link.url).toMatch(/nycgovparks\.org\/events\/\d{4}\/\d{2}\/\d{2}\//);
+    expect(nycParks[0]!.starttime).toBeTruthy();
+    expect(nycParks[0]!.endtime).toBeTruthy();
+    expect(nycParks[0]!.parknames).toBeTruthy();
+    expect(nycParks[0]!.coordinates).toBeTruthy();
+
+    const lumaCreate = await fetch(`${mock.url}/events/luma/v1/events/create`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-luma-api-key": "test-luma" },
+      body: JSON.stringify({ name: "Parity Event", start_at: "2026-12-10T18:00:00Z" }),
+    });
+    expect(lumaCreate.status).toBe(201);
+    const lumaEvent = (await lumaCreate.json()) as { api_id: string };
+    const lumaAdd = await fetch(`${mock.url}/events/luma/v1/events/rsvp`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-luma-api-key": "test-luma" },
+      body: JSON.stringify({ event_api_id: lumaEvent.api_id, email: "g@example.test", name: "Guest" }),
+    });
+    expect(lumaAdd.status).toBe(201);
+    const lumaGet1 = (await (await fetch(
+      `${mock.url}/events/luma/v1/events/guests/get?event_api_id=${lumaEvent.api_id}&id=g@example.test`,
+      { headers: { "x-luma-api-key": "test-luma" } },
+    )).json()) as { api_id?: string; approval_status?: string; guest?: { api_id: string } };
+    const guestId = lumaGet1.api_id ?? lumaGet1.guest?.api_id;
+    expect(guestId).toBeTruthy();
+    const lumaUpdate = await fetch(`${mock.url}/events/luma/v1/events/guests/update-status`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-luma-api-key": "test-luma" },
+      body: JSON.stringify({ event_api_id: lumaEvent.api_id, guest_id: guestId, status: "approved" }),
+    });
+    expect(lumaUpdate.status).toBe(200);
+    const lumaGet2 = (await (await fetch(
+      `${mock.url}/events/luma/v1/events/guests/get?event_api_id=${lumaEvent.api_id}&id=${guestId}`,
+      { headers: { "x-luma-api-key": "test-luma" } },
+    )).json()) as { approval_status?: string; guest?: { approval_status: string } };
+    expect(lumaGet2.approval_status).toBe("approved");
+
+    const meetupCreate = await fetch(`${mock.url}/events/meetup/gql-ext`, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: "Bearer test-meetup" },
+      body: JSON.stringify({
+        query: "mutation CreateEvent($input: CreateEventInput!) { createEvent(input: $input) { event { id } } }",
+        variables: { input: { title: "Parity Meetup", city: "nyc" } },
+      }),
+    });
+    const meetupCreated = (await meetupCreate.json()) as { data: { createEvent: { event: { id: string } } } };
+    const meetupId = meetupCreated.data.createEvent.event.id;
+    await fetch(`${mock.url}/events/meetup/rsvp`, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: "Bearer test-meetup" },
+      body: JSON.stringify({ eventId: meetupId, fullName: "Alex Rivera", email: "alex@example.test" }),
+    });
+    const meetupRsvps = await fetch(`${mock.url}/events/meetup/gql-ext`, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: "Bearer test-meetup" },
+      body: JSON.stringify({
+        operationName: "PollEventRsvps",
+        query: "query PollEventRsvps($id: ID!) { event(id: $id) { rsvps { edges { node { id status } } } } }",
+        variables: { id: meetupId },
+      }),
+    });
+    expect(meetupRsvps.status).toBe(200);
+    const meetupRsvpsJson = (await meetupRsvps.json()) as { data: { event: { rsvps: { edges: unknown[] } } } };
+    expect(meetupRsvpsJson.data.event.rsvps.edges).toHaveLength(1);
+
+    const cloudValidate = await fetch(`${mock.url}/cloud/api/auth/sso-bridge/network-validate`, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: "Bearer test-cloud-secret" },
+      body: JSON.stringify({
+        userId: "u_1",
+        organizationId: "org_1",
+        e164: "+12125550191",
+        expiresAt: clock.now() + 300_000,
+        stewardUserId: "steward_1",
+        issuedAt: Math.floor(clock.now() / 1000),
+      }),
+    });
+    expect(cloudValidate.status).toBe(200);
+
+    const s3Put = await fetch(`${mock.url}/s3/private-bucket/chunked.txt`, {
+      method: "PUT",
+      headers: {
+        authorization: "AWS4-HMAC-SHA256 Credential=test/20261201/auto/s3/aws4_request, SignedHeaders=host, Signature=deadbeef",
+        "x-amz-content-sha256": "STREAMING-AWS4-HMAC-SHA256-PAYLOAD",
+        "x-amz-decoded-content-length": "5",
+      },
+      body: "5;chunk-signature=0000\r\nhello\r\n0;chunk-signature=0000\r\n\r\n",
+    });
+    expect(s3Put.status).toBe(200);
+    const s3GetAuth = await fetch(`${mock.url}/s3/private-bucket/chunked.txt`, {
+      headers: { authorization: "AWS4-HMAC-SHA256 Credential=test/20261201/auto/s3/aws4_request, SignedHeaders=host, Signature=deadbeef" },
+    });
+    expect(s3GetAuth.status).toBe(200);
+    expect(await s3GetAuth.text()).toBe("hello");
+    const s3HeadBucket = await fetch(`${mock.url}/s3/private-bucket`, {
+      method: "HEAD",
+      headers: { authorization: "AWS4-HMAC-SHA256 Credential=test/20261201/auto/s3/aws4_request, SignedHeaders=host, Signature=deadbeef" },
+    });
+    expect(s3HeadBucket.status).toBe(200);
+    const s3Unauth = await fetch(`${mock.url}/s3/private-bucket/chunked.txt`);
+    expect(s3Unauth.status).toBe(400);
+    expect(await s3Unauth.text()).toContain("<Code>InvalidArgument</Code><Message>Authorization</Message>");
+    const s3HeadMissing = await fetch(`${mock.url}/s3/private-bucket/nope.txt`, {
+      method: "HEAD",
+      headers: { authorization: "AWS4-HMAC-SHA256 Credential=test/20261201/auto/s3/aws4_request, SignedHeaders=host, Signature=deadbeef" },
+    });
+    expect(s3HeadMissing.status).toBe(404);
+    expect(await s3HeadMissing.text()).toBe("");
+
+    const jwks = (await (await fetch(`${mock.url}/cf-access/cdn-cgi/access/certs`)).json()) as {
+      keys: Array<{ n: string }>;
+      public_certs: Array<{ cert: string }>;
+    };
+    expect(Buffer.from(jwks.keys[0]!.n, "base64url").length).toBe(256);
+    expect(jwks.public_certs[0]!.cert).toContain("BEGIN CERTIFICATE");
+    const mintRes = await fetch(`${mock.url}/cf-access/__control/mint`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ email: "staff@ntwrk.party", aud: "test-aud" }),
+    });
+    expect(mintRes.status).toBe(200);
+    const minted = (await mintRes.json()) as { jwt: string };
+    expect(minted.jwt.split(".")).toHaveLength(3);
+
+    const opsTelemetry = await fetch(`${mock.url}/telemetry/sink`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ event: "ops_test" }),
+    });
+    expect(opsTelemetry.status).toBe(200);
+    const opsTile = await fetch(`${mock.url}/tiles/12/1205/1539.png`);
+    expect(opsTile.status).toBe(200);
+    expect(opsTile.headers.get("content-type")).toBe("image/png");
+
+    const placesRes = await fetch(`${mock.url}/venues/google/v1/places:searchNearby`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-goog-api-key": "test-places",
+        "x-goog-fieldmask": "places.displayName.text,places.accessibilityOptions",
+      },
+      body: JSON.stringify({
+        locationRestriction: { circle: { center: { latitude: 40.72, longitude: -73.99 }, radius: 10000 } },
+      }),
+    });
+    expect(placesRes.status).toBe(200);
+    const placesJson = (await placesRes.json()) as { places: Array<{ displayName?: { text?: string }; accessibilityOptions?: unknown; id?: string }> };
+    expect(placesJson.places[0]!.displayName?.text).toBeTruthy();
+    expect(placesJson.places[0]!.id).toBeUndefined();
+
+    const clefRes = await fetch(`${mock.url}/cf/client/v4/accounts/test-acct/ai/run/@cf/cloudflare/clef`, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: "Bearer test-ai" },
+      body: JSON.stringify({
+        state: "send me $500 via venmo right now",
+        questions: {
+          ordinary: { type: "noul" },
+          direct_scam: { type: "noul" },
+          money: { type: "noul" },
+          threat: { type: "noul" },
+          minor: { type: "noul" },
+          offplatform: { type: "noul" },
+          rating_probe: { type: "noul" },
+        },
+      }),
+    });
+    expect(clefRes.status).toBe(200);
+    const clefJson = (await clefRes.json()) as {
+      result: { answers: Record<string, { noul: number }> };
+    };
+    expect(clefJson.result.answers.money!.noul).toBeGreaterThan(0.9);
+    expect(clefJson.result.answers.direct_scam!.noul).toBeGreaterThan(0.9);
+    expect(clefJson.result.answers.ordinary!.noul).toBeLessThan(0.2);
+
+    const judgeRes = await fetch(`${mock.url}/llm/surplus/v1/chat/completions`, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: "Bearer test-surplus" },
+      body: JSON.stringify({
+        model: "gpt-6-luna",
+        response_format: { type: "json_object" },
+        messages: [
+          { role: "system", content: "You review one proposed introduction for The Network." },
+          { role: "user", content: "Review this introduction between P1 and P2" },
+        ],
+      }),
+    });
+    expect(judgeRes.status).toBe(200);
+    const judgeJson = (await judgeRes.json()) as { choices: Array<{ message: { content: string } }> };
+    const judgeParsed = JSON.parse(judgeJson.choices[0]!.message.content) as { verdict?: string; explanation?: string };
+    expect(judgeParsed.verdict).toBe("approve");
+    expect(judgeParsed.explanation).toBeTruthy();
+
+    const stripeZero = await fetch(`${mock.url}/ops/stripe/v1/transfers`, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded", authorization: "Bearer sk_test_123" },
+      body: "amount=0&currency=usd&destination=acct_1",
+    });
+    expect(stripeZero.status).toBe(400);
+    const stripeTooMuch = await fetch(`${mock.url}/ops/stripe/v1/transfers`, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded", authorization: "Bearer sk_test_123" },
+      body: "amount=999999999&currency=usd&destination=acct_1",
+    });
+    expect(stripeTooMuch.status).toBe(402);
+
+    const apolloOrg = await fetch(`${mock.url}/ops/apollo/v1/organizations/search`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-api-key": "test-apollo" },
+      body: JSON.stringify({ organization_locations: ["New York, NY"] }),
+    });
+    expect(apolloOrg.status).toBe(200);
+
+    const mediaPut = await fetch(`${mock.url}/blooio/media/med_1`, {
+      method: "PUT",
+      headers: { "content-type": "image/png", authorization: "Bearer test-blooio" },
+      body: new Uint8Array([0x89, 0x50, 0x4e, 0x47]),
+    });
+    expect(mediaPut.status).toBe(201);
+    const mediaGet = await fetch(`${mock.url}/blooio/media/med_1`, {
+      headers: { authorization: "Bearer test-blooio" },
+    });
+    expect(mediaGet.status).toBe(200);
+
+    for (const city of ["nyc", "sf", "la", "chicago", "austin", "london", "miami", "seattle", "boston"]) {
+      const lumaWeb = await fetch(`${mock.url}/web/luma/${city}`);
+      expect(lumaWeb.status).toBe(200);
+      expect(await lumaWeb.text()).toContain("application/ld+json");
+      const ebWeb = await fetch(`${mock.url}/web/eventbrite/d/${city}/events`);
+      expect(ebWeb.status).toBe(200);
+      expect(await ebWeb.text()).toContain("application/ld+json");
+    }
+  });
+
   it("expands service-group aliases in ChaosEngine, TrafficLog, and /__control/fault", async () => {
     // Arm social shadowban chaos preset targeting group "social" -> triggers on Instagram
     const chaosPut = await fetch(`${mock.url}/_mock/chaos`, {
@@ -1685,7 +1936,7 @@ describe("vibestack/emulate control plane, namespace isolation, bug fixes, and p
 
   it("maps all 60 manifest services in SERVICE_FAULT_PATHS without wildcard fallback, supports Adzuna /gb/, Socrata /events/parks/:city, and HTML JSON-LD Luma/Eventbrite discovery", async () => {
     const manifest = loadManifest(REPO_ROOT, DEFAULT_MANIFEST_PATH);
-    expect(manifest.entries).toHaveLength(60);
+    expect(manifest.entries).toHaveLength(61);
     const missingFaultMappings = manifest.entries
       .map((e) => e.service)
       .filter((svc) => {

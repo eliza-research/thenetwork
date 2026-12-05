@@ -508,6 +508,14 @@ export interface VipPrestigeSignals {
   readonly recentWithin18Months?: boolean;
   readonly inTargetCity?: boolean;
   readonly proofOfWorkHook?: string | null;
+  /** Optional demand-gap urgency multiplier (0.2..2.0) from city supply/demand deficits. */
+  readonly demandUrgency?: number;
+  /** Optional estimated compatibility fit probability (0..1) against open internal requests. */
+  readonly estimatedFitProb?: number;
+  /** Optional reply likelihood (0..1) from channel/recency/reciprocity signals. */
+  readonly replyLikelihood?: number;
+  /** Optional channel ban/report risk pressure (>= 0). */
+  readonly channelBanRisk?: number;
 }
 
 export interface VipPrestigeScoreResult {
@@ -521,7 +529,9 @@ export interface VipPrestigeScoreResult {
     readonly recency: number;
     readonly locality: number;
     readonly hookSpecificity: number;
+    readonly demandAdjustment?: number;
   };
+  readonly priorityScore?: number;
 }
 
 export type VipOfferMode = "bilateral_intro" | "curated_table";
@@ -713,22 +723,55 @@ export function scoreVipProspect(signals: VipPrestigeSignals): VipPrestigeScoreR
       ? 10
       : 5;
 
-  const score = Math.max(
+  const baseScore = Math.max(
     0,
     Math.min(100, sourceAuthority + impact + recency + locality + hookSpecificity),
   );
+
+  const hasDemandContext =
+    signals.demandUrgency !== undefined
+    || signals.estimatedFitProb !== undefined
+    || signals.replyLikelihood !== undefined
+    || signals.channelBanRisk !== undefined;
+
+  if (!hasDemandContext) {
+    return {
+      score: baseScore,
+      archetype,
+      matchedExplicitly,
+      desireLane: archetype.desireLane,
+      breakdown: {
+        sourceAuthority,
+        impact,
+        recency,
+        locality,
+        hookSpecificity,
+      },
+    };
+  }
+
+  const urgency = Math.max(0.2, Math.min(2.0, signals.demandUrgency ?? 1.0));
+  const fit = Math.max(0, Math.min(1, signals.estimatedFitProb ?? 0.6));
+  const reply = Math.max(0.05, Math.min(1, signals.replyLikelihood ?? 0.5));
+  const banRisk = Math.max(0, signals.channelBanRisk ?? 0);
+  const priorityRaw = ((baseScore / 100) * 0.45 + 0.55 * (urgency / 2) * fit * (0.4 + 0.6 * reply)) / (1 + 0.35 * banRisk);
+  const priorityScore = Math.max(0, Math.min(100, Math.round(priorityRaw * 100)));
+  const demandAdjustment = Math.max(-25, Math.min(20, Math.round((priorityScore - baseScore) * 0.4)));
+  const score = Math.max(0, Math.min(100, baseScore + demandAdjustment));
 
   return {
     score,
     archetype,
     matchedExplicitly,
     desireLane: archetype.desireLane,
+    priorityScore,
     breakdown: {
       sourceAuthority,
       impact,
       recency,
       locality,
       hookSpecificity,
+      demandAdjustment,
     },
   };
 }

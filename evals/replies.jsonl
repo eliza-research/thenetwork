@@ -253,3 +253,15 @@
 {"text": "No way I'm missing out", "label": "yes"}
 {"text": "No way I'd miss out on it", "label": "yes"}
 {"text": "No way I can't make it", "label": "no"}
+{"text":"I will have to pass","label":"no"}
+{"text":"I'll have to pass","label":"no"}
+{"text":"I have to pass","label":"no"}
+{"text":"sorry, I have to pass","label":"no"}
+{"text":"I'd have to pass","label":"no"}
+{"text":"gonna have to pass","label":"no"}
+{"text":"I'll have to pass on this one","label":"no"}
+{"text":"I'll have to pass this time","label":"no"}
+{"text":"I have to pass the bar exam, but yes count me in","label":"yes"}
+{"text":"I have to pass by the office first, but count me in","label":"yes"}
+{"text":"I'll have to pass by home first, then yes","label":"yes"}
+{"text":"yes! I have to pass by the store on the way","label":"yes"}

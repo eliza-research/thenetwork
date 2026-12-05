@@ -10,18 +10,22 @@ import {
   fullJitterDelayMs,
   HierarchicalGcraLimiter,
   MultiSignalCircuitBreaker,
+  rankExternalRecs,
   screenExternalRecommendation,
   type AimdSnapshot,
   type BreakerSnapshot,
   type Clock,
+  type ExternalRecKind,
   type ExternalRecProviderId,
+  type ExternalRecRankContext,
   type ExternalRecommendation,
   type RuntimeEnvironment,
   type SanitizedExternalQuery,
 } from "@thenetwork/core";
 import type { SQL } from "../../../core/src/runtime/postgres.ts";
 import { filterExcludedEmployers } from "./career.ts";
-import { singlesEventPassesRedLines } from "./events.ts";
+import { eventPassesRedLines } from "./events.ts";
+import { parameterizeLocalExchangeUrl } from "./local-exchange.ts";
 import {
   toDbAudienceCeiling,
   type CompositeExternalRecResult,
@@ -56,6 +60,61 @@ interface CacheEntry {
 export type QuarantineKind = "rec_id" | "simhash" | "domain";
 
 const DEFAULT_USER_AGENT = "TheNetworkExternalDiscovery/1.0 (+https://ntwrk.party)";
+const PROVIDER_DIVERSITY_PENALTY = 85;
+const EVENT_REC_KINDS: ReadonlySet<ExternalRecKind> = new Set([
+  "ExtPublicEvent",
+  "ExtPublicMunicipalEvent",
+  "ExtDatingSingles",
+]);
+
+function toCanonicalRankContext(opts: ExternalRecQueryOptions, limit?: number, allowExpired = false): ExternalRecRankContext {
+  return {
+    city: opts.city,
+    age: opts.memberAge,
+    appId: opts.appId,
+    domain: opts.domain,
+    tags: opts.candidateTags,
+    ...(opts.memberNeighborhood ? { neighborhood: opts.memberNeighborhood } : {}),
+    ...(opts.maxTravelMinutes !== undefined ? { maxTravelMinutes: opts.maxTravelMinutes } : {}),
+    ...(opts.maxBudgetCents !== undefined ? { maxBudgetCents: opts.maxBudgetCents } : {}),
+    ...(opts.freeSlots?.length ? { structuredFreeSlots: opts.freeSlots } : {}),
+    ...(opts.requestedWindow ? { requestedWindow: { start: opts.requestedWindow.startMs, end: opts.requestedWindow.endMs } } : {}),
+    ...(opts.redLines ? {
+      redLines: {
+        ...(opts.redLines.strictSober !== undefined ? { strictSober: opts.redLines.strictSober } : {}),
+        ...(opts.redLines.nonDrinker !== undefined ? { nonDrinker: opts.redLines.nonDrinker } : {}),
+        ...(opts.redLines.lowWalking !== undefined ? { lowWalking: opts.redLines.lowWalking } : {}),
+        ...(opts.redLines.lowNoise !== undefined ? { lowNoiseRequired: opts.redLines.lowNoise } : {}),
+        ...(opts.redLines.daytimeOnly !== undefined ? { daytimeOnly: opts.redLines.daytimeOnly } : {}),
+      },
+    } : {}),
+    providerDiversityPenalty: PROVIDER_DIVERSITY_PENALTY,
+    allowNoStartTimeEvents: true,
+    ...(allowExpired ? { allowExpired: true } : {}),
+    ...(limit !== undefined ? { limit } : {}),
+  };
+}
+
+export function scoreExternalRecommendation(
+  rec: ExternalRecommendation,
+  opts: ExternalRecQueryOptions,
+  nowMs: number,
+): number {
+  const ranked = rankExternalRecs([rec], toCanonicalRankContext(opts, 1), nowMs);
+  return ranked[0]?.score ?? 0;
+}
+
+export function rankExternalRecommendations(
+  items: readonly ExternalRecommendation[],
+  opts: ExternalRecQueryOptions,
+  nowMs: number,
+  limit?: number,
+  allowExpired = false,
+): ExternalRecommendation[] {
+  const cap = limit !== undefined ? Math.max(0, Math.min(items.length, limit)) : items.length;
+  if (cap === 0 || items.length === 0) return [];
+  return rankExternalRecs(items, toCanonicalRankContext(opts, cap, allowExpired), nowMs).map(r => r.rec);
+}
 
 function buildCacheKey(appId: string, query: SanitizedExternalQuery): string {
   return [
@@ -270,7 +329,7 @@ export class CompositeExternalRecProvider {
 
     const cached = this.readL1(cacheKey) ?? (await this.readL2(cacheKey));
     if (cached && now < cached.expiresAt) {
-      const finalItems = this.applyCallerFilters(cached.items, opts).slice(0, query.limit);
+      const finalItems = this.applyCallerFilters(cached.items, opts, query);
       return {
         ok: true,
         items: finalItems,
@@ -293,7 +352,7 @@ export class CompositeExternalRecProvider {
     }
 
     const result = await pending;
-    const finalItems = this.applyCallerFilters(result.items, opts).slice(0, query.limit);
+    const finalItems = this.applyCallerFilters(result.items, opts, query, result.staleServed);
 
     if (result.staleServed) {
       return {
@@ -310,7 +369,7 @@ export class CompositeExternalRecProvider {
     if (result.providersCalled.length === 0 && cached && opts.allowStaleOnError !== false && now <= cached.staleUntil) {
       return {
         ok: true,
-        items: this.applyCallerFilters(cached.items, opts).slice(0, query.limit),
+        items: this.applyCallerFilters(cached.items, opts, query, true),
         cacheHit: true,
         staleServed: true,
         providersCalled: [],
@@ -322,7 +381,7 @@ export class CompositeExternalRecProvider {
     if (result.blockedReason && finalItems.length === 0 && cached && opts.allowStaleOnError !== false && now <= cached.staleUntil) {
       return {
         ok: true,
-        items: this.applyCallerFilters(cached.items, opts).slice(0, query.limit),
+        items: this.applyCallerFilters(cached.items, opts, query, true),
         cacheHit: true,
         staleServed: true,
         providersCalled: result.providersCalled,
@@ -549,17 +608,40 @@ export class CompositeExternalRecProvider {
   private applyCallerFilters(
     items: readonly ExternalRecommendation[],
     opts: ExternalRecQueryOptions,
+    query: SanitizedExternalQuery,
+    allowExpired = false,
   ): ExternalRecommendation[] {
+    const nowMs = this.clock.now();
     let filtered = this.filterQuarantinedItems(items).filter((rec) =>
       externalRecAllowedForAge(rec.kind, rec.audienceCeiling, rec.vettedAllAges, opts.memberAge),
     );
-    if (opts.kind === "ExtDatingSingles" && opts.redLines) {
-      filtered = filtered.filter((rec) => singlesEventPassesRedLines(rec, opts.redLines));
+    if (EVENT_REC_KINDS.has(opts.kind)) {
+      filtered = filtered.filter((rec) => rec.startsAt === undefined || rec.startsAt > nowMs);
+      if (opts.redLines) {
+        filtered = filtered.filter((rec) => eventPassesRedLines(rec, opts.redLines, opts.city));
+      }
     }
     if (opts.kind === "ExtJobOrGig" && opts.excludedEmployers && opts.excludedEmployers.length > 0) {
       filtered = filterExcludedEmployers(filtered, opts.excludedEmployers);
     }
-    return filtered;
+    if (opts.kind !== "ExtJobOrGig" && opts.maxBudgetCents !== undefined && Number.isFinite(opts.maxBudgetCents)) {
+      const cap = opts.maxBudgetCents;
+      filtered = filtered.filter((rec) => rec.priceCents === undefined || rec.priceCents === null || rec.priceCents <= cap);
+    }
+    if (opts.kind === "ExtClassifiedExchange") {
+      filtered = filtered.map((rec) => {
+        if (rec.provider !== "local_exchange_deeplink") return rec;
+        const nextUrl = parameterizeLocalExchangeUrl(rec.url, {
+          city: opts.city,
+          category: opts.category,
+          neighborhood: opts.memberNeighborhood,
+          maxBudgetCents: opts.maxBudgetCents,
+          publicTags: query.publicTags,
+        });
+        return nextUrl === rec.url ? rec : { ...rec, url: nextUrl };
+      });
+    }
+    return rankExternalRecommendations(filtered, opts, nowMs, query.limit, allowExpired);
   }
 
   private readL1(cacheKey: string): CacheEntry | null {

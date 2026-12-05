@@ -11,6 +11,7 @@ import {
   isMinor,
   isNameOnlyVenueListing,
   isVenueAllAges,
+  isVenueOpenAt,
   latestDayKeyOf,
   LeakGuard,
   MINUTE,
@@ -100,6 +101,17 @@ export interface ProvisionalNoShowEvent {
 export interface MeetupCoordHost {
   venues: VenueManager;
   backupVenueForPivot?(id: string): VenueRecord | undefined;
+  validateBackupVenue?(meetupId: string, venue: VenueRecord, nowMs: number): boolean;
+  fallbackBackupVenue?(meetupId: string, nowMs: number): VenueRecord | undefined;
+  onArrivalRecorded?(ev: {
+    meetupId: string;
+    memberId: MemberId;
+    state: ArrivalState;
+    etaMinutes?: number;
+    safeOutfitCue?: string;
+    backupVenueId?: string;
+    at: number;
+  }): void;
   party(meetupId: string, id: MemberId): MeetupPartyInfo | undefined;
   blocked(a: MemberId, b: MemberId): boolean;
   panicTriggered?(meetupId: string, senderId: MemberId, recipientId: MemberId): boolean;
@@ -166,6 +178,7 @@ export interface ArrivalHandleResult {
   relayedTo: MemberId[];
   queuedDigest?: boolean;
   pivotedToVenueId?: string;
+  notifiedNoBackup?: boolean;
   blockedReason?: string;
 }
 
@@ -497,6 +510,24 @@ export class MeetupCoordinator {
     return true;
   }
 
+  updateVenue(
+    meetupId: string,
+    venue: { id: string; name: string; address?: string; arrivalLandmark?: string; backupVenueId?: string },
+  ): boolean {
+    const meetup = this.meetups.get(meetupId);
+    if (!meetup || meetup.closed || meetup.met) return false;
+    meetup.primaryVenueId = venue.id;
+    meetup.activeVenueId = venue.id;
+    meetup.venueName = venue.name;
+    if (venue.address !== undefined) meetup.venueAddress = venue.address;
+    else delete meetup.venueAddress;
+    if (venue.arrivalLandmark !== undefined) meetup.arrivalLandmark = venue.arrivalLandmark;
+    else delete meetup.arrivalLandmark;
+    if (venue.backupVenueId !== undefined) meetup.backupVenueId = venue.backupVenueId;
+    else delete meetup.backupVenueId;
+    return true;
+  }
+
   addMember(meetupId: string, memberId: MemberId): void {
     const meetup = this.meetups.get(meetupId);
     if (!meetup || meetup.closed || meetup.met) return;
@@ -506,13 +537,24 @@ export class MeetupCoordinator {
   }
 
   activeMeetupFor(memberId: MemberId, nowMs: number): MeetupCoordRecord | undefined {
+    let best: MeetupCoordRecord | undefined;
+    let bestDist = Infinity;
     for (const m of this.meetups.values()) {
       if (m.closed || m.met) continue;
       if (!m.confirmed.includes(memberId)) continue;
       const phase = evaluateMeetupPhase(nowMs, m.startMs, m.met);
-      if (phase === "active_arrival" || phase === "pre_brief") return m;
+      if (phase !== "active_arrival" && phase !== "pre_brief") continue;
+      const dist = Math.abs(m.startMs - nowMs);
+      if (
+        !best
+        || dist < bestDist
+        || (dist === bestDist && (m.startMs < best.startMs || (m.startMs === best.startMs && m.meetupId.localeCompare(best.meetupId) < 0)))
+      ) {
+        best = m;
+        bestDist = dist;
+      }
     }
-    return undefined;
+    return best;
   }
 
   /** Record a late check-in handled by the existing groupLateArrival path without duplicating its relay. */
@@ -654,6 +696,22 @@ export class MeetupCoordinator {
     return this.host.backupVenueForPivot ? this.host.backupVenueForPivot(id) : this.host.venues.getVenue(id);
   }
 
+  private validBackupForMeetup(meetup: MeetupCoordRecord, candidate: VenueRecord | undefined, nowMs: number, requireAllAges: boolean): candidate is VenueRecord {
+    if (!candidate || candidate.status !== "active" || isNameOnlyVenueListing(candidate)) return false;
+    if (requireAllAges && !isVenueAllAges(candidate)) return false;
+    if (candidate.hours.length > 0 && !isVenueOpenAt(candidate, tzForCity(meetup.city), nowMs, 60).open) return false;
+    if (this.host.validateBackupVenue && !this.host.validateBackupVenue(meetup.meetupId, candidate, nowMs)) return false;
+    return true;
+  }
+
+  private resolveValidatedBackup(meetup: MeetupCoordRecord, nowMs: number, requireAllAges: boolean): VenueRecord | undefined {
+    const primaryBackup = this.resolveBackupVenue(meetup.backupVenueId);
+    if (this.validBackupForMeetup(meetup, primaryBackup, nowMs, requireAllAges)) return primaryBackup;
+    const fallback = this.host.fallbackBackupVenue?.(meetup.meetupId, nowMs);
+    if (this.validBackupForMeetup(meetup, fallback, nowMs, requireAllAges)) return fallback;
+    return undefined;
+  }
+
   handleInbound(senderId: MemberId, body: string, nowMs: number, meetupId?: string): ArrivalHandleResult {
     const meetup = meetupId ? this.meetups.get(meetupId) : this.activeMeetupFor(senderId, nowMs);
     if (!meetup || meetup.closed || meetup.met) {
@@ -687,9 +745,8 @@ export class MeetupCoordinator {
         if (evaluateVenueQuarantine(reportedClosed, reportedFull)) {
           this.host.venues.quarantineVenue(meetup.activeVenueId, senderId, nowMs);
         }
-        const backup = this.resolveBackupVenue(meetup.backupVenueId);
-        const teenSafeBackup = !!backup && backup.status === "active" && !isNameOnlyVenueListing(backup) && isVenueAllAges(backup);
-        const canPivot = canPivotBackup(reportedClosed, reportedFull, teenSafeBackup, nowMs, meetup.startMs, meetup.pivoted);
+        const backup = this.resolveValidatedBackup(meetup, nowMs, true);
+        const canPivot = canPivotBackup(reportedClosed, reportedFull, !!backup, nowMs, meetup.startMs, meetup.pivoted);
         if (canPivot && backup) {
           const primaryName = this.resolveVenue(meetup.primaryVenueId, meetup).name;
           this.host.venues.upsertVenue(backup);
@@ -748,6 +805,15 @@ export class MeetupCoordinator {
       ...(parsed.spotLandmark ? { spotLandmark: parsed.spotLandmark } : {}),
     };
     meetup.updates.push(update);
+    this.host.onArrivalRecorded?.({
+      meetupId: meetup.meetupId,
+      memberId: senderId,
+      state: parsed.state,
+      ...(parsed.etaMinutes !== undefined ? { etaMinutes: parsed.etaMinutes } : {}),
+      ...(parsed.safeOutfitCue ? { safeOutfitCue: parsed.safeOutfitCue } : {}),
+      ...(meetup.backupVenueId ? { backupVenueId: meetup.backupVenueId } : {}),
+      at: nowMs,
+    });
     if (!meetup.checkedInIds.includes(senderId)) meetup.checkedInIds.push(senderId);
     if ((parsed.state === "arrived" || parsed.state === "seated") && !meetup.arrivedIds.includes(senderId)) {
       meetup.arrivedIds.push(senderId);
@@ -762,11 +828,11 @@ export class MeetupCoordinator {
       if (evaluateVenueQuarantine(reportedClosed, reportedFull)) {
         this.host.venues.quarantineVenue(meetup.activeVenueId, senderId, nowMs);
       }
-      const backup = this.resolveBackupVenue(meetup.backupVenueId);
+      const backup = this.resolveValidatedBackup(meetup, nowMs, false);
       const canPivot = canPivotBackup(
         reportedClosed,
         reportedFull,
-        !!backup && backup.status === "active" && !isNameOnlyVenueListing(backup),
+        !!backup,
         nowMs,
         meetup.startMs,
         meetup.pivoted,
@@ -829,7 +895,7 @@ export class MeetupCoordinator {
         this.host.send(recipientId, noBackupMsg, { meetupId: meetup.meetupId, kind: "backup_pivot" });
         relayedTo.push(recipientId);
       }
-      return { handled: true, meetupId: meetup.meetupId, phase, state: parsed.state, relayedTo };
+      return { handled: true, meetupId: meetup.meetupId, phase, state: parsed.state, relayedTo, notifiedNoBackup: true };
     }
 
     if (parsed.state === "met") {
@@ -1026,7 +1092,22 @@ export class MeetupCoordinator {
         continue;
       }
 
-      if (this.meetupHasMinor(meetup)) continue;
+      if (this.meetupHasMinor(meetup)) {
+        if (proactiveBriefs && phase === "pre_brief" && !meetup.preBriefSent && this.teenOnlyFriendMeetup(meetup, nowMs)) {
+          meetup.preBriefSent = true;
+          const v = this.resolveVenue(meetup.activeVenueId, meetup);
+          const when = whenPhrase(meetup.startMs, tzForCity(meetup.city));
+          const addr = v.address ? ` (${v.address})` : "";
+          for (const id of meetup.confirmed) {
+            const rec = this.host.party(meetup.meetupId, id);
+            if (!rec || rec.optedOut || !canJoin(rec.age) || (!isMinor(rec.age) && rec.age !== ADULT_AGE)) continue;
+            const brief = `Heads up for ${when}: ${v.name}${addr}. Meet ${v.landmark}.`;
+            this.host.send(id, brief, { meetupId: meetup.meetupId, kind: "pre_brief" });
+          }
+          summary.preBriefs.push(meetup.meetupId);
+        }
+        continue;
+      }
 
       if (proactiveBriefs && phase === "pre_brief" && !meetup.preBriefSent) {
         meetup.preBriefSent = true;

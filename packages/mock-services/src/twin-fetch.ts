@@ -252,6 +252,26 @@ export const BUILTIN_TWIN_REWRITE_RULES: readonly TwinFetchRewriteRule[] = [
     match: (u) => u.hostname.toLowerCase() === "api.klingai.com",
     rewrite: (u, base) => `${base}/ops/kling${suffix(u)}`,
   },
+  {
+    id: "runway",
+    match: (u) => u.hostname.toLowerCase() === "api.dev.runwayml.com" || u.hostname.toLowerCase() === "api.runwayml.com",
+    rewrite: (u, base) => `${base}/ops/runway${suffix(u)}`,
+  },
+  {
+    id: "heygen",
+    match: (u) => u.hostname.toLowerCase() === "api.heygen.com",
+    rewrite: (u, base) => `${base}/ops/heygen${suffix(u)}`,
+  },
+  {
+    id: "osm_tiles",
+    match: (u) => u.hostname.toLowerCase() === "tile.openstreetmap.org",
+    rewrite: (u, base) => `${base}/tiles${suffix(u)}`,
+  },
+  {
+    id: "work_comms_daily",
+    match: (u) => u.hostname.toLowerCase() === "api.daily.co",
+    rewrite: (u, base) => `${base}/work-comms${suffix(u)}`,
+  },
   // ---- Eliza Cloud SSO / Delegation ----
   {
     id: "eliza_cloud",
@@ -348,11 +368,20 @@ export const BUILTIN_TWIN_REWRITE_RULES: readonly TwinFetchRewriteRule[] = [
     match: (u) => u.hostname.toLowerCase() === "pro-api.thumbtack.com",
     rewrite: (u, base) => `${base}/exchange/thumbtack${suffix(u)}`,
   },
-  // ---- Events & Public Discovery (16+ hosts) ----
+  {
+    id: "yelp_mcp",
+    match: (u) => u.hostname.toLowerCase() === "mcp.yelp.com",
+    rewrite: (u, base) => `${base}/mcp/yelp${u.search}`,
+  },
+  {
+    id: "indeed_mcp",
+    match: (u) => u.hostname.toLowerCase() === "mcp.indeed.com",
+    rewrite: (u, base) => `${base}/mcp/jobs${u.search}`,
+  },
   {
     id: "meetup_graphql",
     match: (u) => u.hostname.toLowerCase() === "api.meetup.com",
-    rewrite: (u, base) => `${base}/discovery/meetup${suffix(u)}`,
+    rewrite: (u, base) => `${base}/events/meetup${suffix(u)}`,
   },
   {
     id: "luma_api",
@@ -366,7 +395,10 @@ export const BUILTIN_TWIN_REWRITE_RULES: readonly TwinFetchRewriteRule[] = [
   },
   {
     id: "luma_web",
-    match: (u) => u.hostname.toLowerCase() === "lu.ma",
+    match: (u) => {
+      const h = u.hostname.toLowerCase();
+      return h === "lu.ma" || h === "luma.com" || h === "www.luma.com";
+    },
     rewrite: (u, base) => `${base}/web/luma${suffix(u)}`,
   },
   {
@@ -392,7 +424,10 @@ export const BUILTIN_TWIN_REWRITE_RULES: readonly TwinFetchRewriteRule[] = [
   {
     id: "nyc_opendata",
     match: (u) => u.hostname.toLowerCase() === "data.cityofnewyork.us",
-    rewrite: (u, base) => `${base}/discovery/opendata/nyc${u.search}`,
+    rewrite: (u, base) =>
+      u.pathname.includes("fudw-fenu")
+        ? `${base}/municipal/nyc.json${u.search}`
+        : `${base}/discovery/opendata/nyc${u.search}`,
   },
   {
     id: "nys_sla",
@@ -415,7 +450,10 @@ export const BUILTIN_TWIN_REWRITE_RULES: readonly TwinFetchRewriteRule[] = [
   {
     id: "chicago_opendata",
     match: (u) => u.hostname.toLowerCase() === "data.cityofchicago.org",
-    rewrite: (u, base) => `${base}/discovery/opendata/chicago${u.search}`,
+    rewrite: (u, base) =>
+      u.pathname.includes("nrmj-3kcf")
+        ? `${base}/municipal/chicago.json${u.search}`
+        : `${base}/discovery/opendata/chicago${u.search}`,
   },
   {
     id: "austin_opendata",
@@ -423,9 +461,17 @@ export const BUILTIN_TWIN_REWRITE_RULES: readonly TwinFetchRewriteRule[] = [
     rewrite: (u, base) => `${base}/discovery/opendata/austin${u.search}`,
   },
   {
+    id: "miami_opendata",
+    match: (u) => {
+      const h = u.hostname.toLowerCase();
+      return h === "miamidade.gov" || h.endsWith(".miamidade.gov");
+    },
+    rewrite: (u, base) => `${base}/municipal/miami.json${u.search}`,
+  },
+  {
     id: "discovery_hn",
     match: (u) => u.hostname.toLowerCase() === "hn.algolia.com",
-    rewrite: (u, base) => `${base}/discovery/hn${u.search}`,
+    rewrite: (u, base) => `${base}/jobs/hn/api/v1/search_by_date${u.search}`,
   },
   {
     id: "discovery_github",
@@ -643,19 +689,31 @@ export function createTwinFetch(opts: CreateTwinFetchOptions = {}): typeof fetch
   }) as typeof fetch;
 }
 
-export function installTwinFetch(opts: CreateTwinFetchOptions = {}): () => void {
+export type InstalledTwinFetch = (() => void) & {
+  fetch: typeof fetch;
+  restore: () => void;
+};
+
+/**
+ * Install `createTwinFetch` on `globalThis.fetch` (defaulting to `strict: true`)
+ * so ANY unrewritten external HTTP call throws `TwinExternalLeakError` immediately.
+ * Returns a callable disposer function that also exposes `.restore()` and `.fetch`.
+ */
+export function installTwinFetch(opts: CreateTwinFetchOptions = {}): InstalledTwinFetch {
   const previousFetch = globalThis.fetch;
   const wrapped = createTwinFetch({
+    strict: true,
     ...opts,
     baseFetch: opts.baseFetch ?? previousFetch,
   });
   globalThis.fetch = wrapped;
   let restored = false;
-  return () => {
+  const restore = (): void => {
     if (restored) return;
     restored = true;
     if (globalThis.fetch === wrapped) {
       globalThis.fetch = previousFetch;
     }
   };
+  return Object.assign(restore, { fetch: wrapped, restore });
 }

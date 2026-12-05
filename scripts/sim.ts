@@ -57,7 +57,7 @@ import { fileURLToPath } from "node:url";
 import { writePath } from "../packages/core/src/runtime/files.ts";
 import { Block, type Gate } from "./sim/gate.ts";
 
-type Opts = { quick: boolean; llm: boolean; transcripts: boolean; matchingPack?: string; maxCostUsd?: number; maxRequests?: number };
+type Opts = { quick: boolean; llm: boolean; transcripts: boolean; matchingPack?: string; matchingPhase?: "core" | "hard"; innerJobs?: number; maxCostUsd?: number; maxRequests?: number };
 const BLOCKS: Record<string, (b: Block, o: Opts) => Promise<void>> = {
   evals: async (b) => (await import("./sim/evals.ts")).evalsBlock(b),
   network: async (b, o) => (await import("./sim/network.ts")).networkBlock(b, o),
@@ -80,9 +80,10 @@ const BLOCKS: Record<string, (b: Block, o: Opts) => Promise<void>> = {
   audit: async (b) => (await import("./sim/audit.ts")).auditBlock(b),
   marketing: async (b, o) => (await import("./sim/marketing.ts")).marketingBlock(b, o),
   journeys: async (b, o) => (await import("./sim/journeys.ts")).journeysBlock(b, o),
+  "full-app": async (b, o) => (await import("./sim/full-app.ts")).fullAppBlock(b, o),
   capital: async (b, o) => (await import("./sim/capital.ts")).capitalBlock(b, o),
 };
-const DEFAULT = ["evals", "onboard", "network", "matching", "slop", "relay", "peon", "peon-seats", "exchange", "fallback", "friends", "meetup", "clef", "five-city", "safety", "ops", "pipeline", "pipeline-slop", "audit", "marketing", "journeys"];
+const DEFAULT = ["evals", "onboard", "network", "matching", "slop", "relay", "peon", "peon-seats", "exchange", "fallback", "friends", "meetup", "clef", "five-city", "safety", "ops", "pipeline", "pipeline-slop", "audit", "marketing", "journeys", "full-app"];
 const DISPATCH_WEIGHT: Readonly<Record<string, number>> = {
   capital: 100,
   "matching:ntwrk": 95,
@@ -101,6 +102,7 @@ const DISPATCH_WEIGHT: Readonly<Record<string, number>> = {
   ops: 30,
   meetup: 28,
   "five-city": 25,
+  "full-app": 24,
   marketing: 22,
   onboard: 20,
   relay: 15,
@@ -129,6 +131,17 @@ const run = only.length ? only : [...DEFAULT, ...(argv.includes("--with-capital"
 if (!run.length) { console.error("Select at least one simulation block."); process.exit(2); }
 const matchingPacks = values("matching-pack").filter(Boolean);
 const matchingPack = matchingPacks[0];
+const matchingPhases = values("matching-phase").filter(Boolean);
+const matchingPhaseRaw = matchingPhases[0];
+const matchingPhase = matchingPhaseRaw === "core" || matchingPhaseRaw === "hard" ? matchingPhaseRaw : undefined;
+if (argv.some(arg => arg === "--matching-phase" || arg.startsWith("--matching-phase="))) {
+  if (matchingPhases.length !== 1 || !matchingPhase || !run.includes("matching")) {
+    console.error("--matching-phase requires the matching block and one of core, hard.");
+    process.exit(2);
+  }
+}
+const envInnerJobs = Number(process.env.SIM_INNER_JOBS ?? "1");
+const innerJobs = Number.isInteger(envInnerJobs) && envInnerJobs > 1 ? envInnerJobs : 1;
 const parsePosNum = (flag: string): number | undefined => {
   const raw = values(flag).find(Boolean);
   if (raw === undefined) return undefined;
@@ -152,7 +165,7 @@ if (hasJobsFlag) {
     process.exit(2);
   }
 }
-const opts: Opts = { quick: argv.includes("--quick"), llm: argv.includes("--llm"), transcripts: argv.includes("--transcripts"), matchingPack, maxCostUsd, maxRequests };
+const opts: Opts = { quick: argv.includes("--quick"), llm: argv.includes("--llm"), transcripts: argv.includes("--transcripts"), matchingPack, matchingPhase, innerJobs, maxCostUsd, maxRequests };
 
 // Simulations never call a model: fail fast if any code path tries. The one exception is --llm
 // arms (onboard / journeys), which keep provider keys and emit tracked gates only.
@@ -196,6 +209,7 @@ function runWorkerTask(scriptPath: string, task: WorkerTask, outFile: string): P
   return new Promise(resolve => {
     const args = [...process.execArgv, scriptPath, "--only", task.block, "--sim-worker", outFile];
     if (task.pack) args.push("--matching-pack", task.pack);
+    if (opts.matchingPhase) args.push("--matching-phase", opts.matchingPhase);
     if (opts.quick) args.push("--quick");
     if (opts.llm) args.push("--llm");
     if (opts.transcripts) args.push("--transcripts");

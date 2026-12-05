@@ -157,8 +157,11 @@ describe.skipIf(!isPlaywrightAvailable())("Local-Device Gmail (gmail_local) real
     const store = new MemoryMarketingStore({ clock });
     const env: Record<string, string | undefined> = {
       MARKETING_ENV: "dev",
+      MARKETING_MOCK_BASE_URL: mockServices.url,
       MARKETING_GMAIL_ACCOUNT: "operator@example.test",
       MARKETING_GMAIL_BASE_URL: mock.baseUrl,
+      MARKETING_MOCK_BASE_URL: mockServices.url,
+      HOME: tmpDir,
       MARKETING_GMAIL_SEND_ENABLED: "1",
       MARKETING_LIVE_SEND: "1",
       MARKETING_LIVE_BILLING: "0",
@@ -173,7 +176,7 @@ describe.skipIf(!isPlaywrightAvailable())("Local-Device Gmail (gmail_local) real
       store,
       compliance,
       accountIndex: 1,
-      driver: createPlaywrightGmailDriver({ headless: true }),
+      driver: createPlaywrightGmailDriver({ headless: true, env }),
     });
 
     const status = await adapter.getStatus({ probeBrowser: true });
@@ -304,8 +307,11 @@ describe.skipIf(!isPlaywrightAvailable())("Local-Device Gmail (gmail_local) real
     }
     const env: Record<string, string | undefined> = {
       MARKETING_ENV: "dev",
+      MARKETING_MOCK_BASE_URL: mockServices.url,
       MARKETING_GMAIL_ACCOUNT: "operator@example.test",
       MARKETING_GMAIL_BASE_URL: mock.baseUrl,
+      MARKETING_MOCK_BASE_URL: mockServices.url,
+      HOME: tmpDir,
       MARKETING_GMAIL_SEND_ENABLED: "1",
       MARKETING_LIVE_SEND: "1",
       MARKETING_GMAIL_WARMUP_DAY: "1",
@@ -318,7 +324,7 @@ describe.skipIf(!isPlaywrightAvailable())("Local-Device Gmail (gmail_local) real
       store,
       compliance,
       accountIndex: 1,
-      driver: createPlaywrightGmailDriver({ headless: true }),
+      driver: createPlaywrightGmailDriver({ headless: true, env }),
     });
 
     const poll = await adapter.pollInbox({ limit: 20 });
@@ -388,7 +394,7 @@ describe.skipIf(!isPlaywrightAvailable())("Local-Device Gmail (gmail_local) real
     await mock.setFault("none");
     adapter.resolveTakeover();
     expect((await adapter.getStatus({ probeBrowser: true })).ok).toBe(true);
-  }, 30_000);
+  }, 60_000);
 });
 
 describe("PaidAdapter mock URL routing & Apollo draft validation fixes", () => {

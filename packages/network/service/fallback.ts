@@ -99,6 +99,10 @@ export interface ExternalFallbackFetchInput {
     readonly lowNoise?: boolean;
     readonly daytimeOnly?: boolean;
   };
+  readonly requestedWindow?: { readonly from: number; readonly to: number };
+  readonly maxBudgetCents?: number;
+  readonly replay?: boolean;
+  readonly replayReceivedAt?: number;
   readonly offset?: number;
 }
 
@@ -125,12 +129,64 @@ export interface ExternalFeedbackRecordInput {
 }
 
 export interface SupplyGapPocketSignal {
+  readonly appId?: AppId;
   readonly city: City;
   readonly domain: ExternalRecDomain;
   readonly tags: readonly string[];
   readonly distinctAdults: number;
   readonly engagementCount: number;
+  readonly explicitColdStart?: boolean;
   readonly observedAt: number;
+}
+
+function desireLaneForSupplyGap(appId: AppId | undefined, domain: ExternalRecDomain): string {
+  if (domain === "dating" || appId === "slop") return "soulmate_dating";
+  if (domain === "business" || appId === "peon") return "money_work";
+  if (domain === "exchange") return "local_exchange";
+  return "ideal_friends";
+}
+
+/**
+ * Persists an anonymized adult-only k>=5 (or explicit cold-start) supply-gap pocket into
+ * marketing.supply_gap_signals when the marketing schema is installed. Never stores member IDs or PII.
+ */
+export async function recordSupplyGapSignalToMarketing(
+  tx: SQL | null,
+  signal: SupplyGapPocketSignal,
+): Promise<boolean> {
+  if (!tx) return false;
+  const distinctAdults = Math.max(0, Math.floor(signal.distinctAdults));
+  const explicitColdStart = signal.explicitColdStart === true;
+  if (distinctAdults < 5 && !explicitColdStart) return false;
+  try {
+    const [reg] = await tx<{ rel: string | null }[]>`
+      select to_regclass('marketing.supply_gap_signals') as rel`;
+    if (!reg?.rel) return false;
+    const appId: AppId = signal.appId ?? (signal.domain === "dating" ? "slop" : signal.domain === "business" ? "peon" : "friends");
+    const city = signal.city.trim().toLowerCase();
+    const desireLane = desireLaneForSupplyGap(appId, signal.domain);
+    const cleanTags = [...new Set(signal.tags.map(t => t.trim().toLowerCase()).filter(t => t.length > 0 && t.length <= 40))].slice(0, 8);
+    const observedAt = new Date(signal.observedAt);
+    await tx`
+      insert into marketing.supply_gap_signals (
+        city, app_id, domain, desire_lane, distinct_adults, engagement_count, top_tags, explicit_cold_start, observed_at, updated_at
+      ) values (
+        ${city}, ${appId}, ${signal.domain}, ${desireLane}, ${distinctAdults}, ${Math.max(1, Math.floor(signal.engagementCount))},
+        ${tx.array(cleanTags, "TEXT")}, ${explicitColdStart}, ${observedAt}, ${observedAt}
+      )
+      on conflict (city, app_id, domain, desire_lane) do update set
+        distinct_adults = greatest(marketing.supply_gap_signals.distinct_adults, excluded.distinct_adults),
+        engagement_count = greatest(marketing.supply_gap_signals.engagement_count, excluded.engagement_count),
+        top_tags = case when coalesce(array_length(excluded.top_tags, 1), 0) > 0 then excluded.top_tags else marketing.supply_gap_signals.top_tags end,
+        explicit_cold_start = marketing.supply_gap_signals.explicit_cold_start or excluded.explicit_cold_start,
+        observed_at = greatest(marketing.supply_gap_signals.observed_at, excluded.observed_at),
+        updated_at = excluded.updated_at`;
+    return true;
+  } catch (err) {
+    const code = (err as { code?: string })?.code;
+    if (code === "42P01" || code === "42501" || code === "3F000") return false;
+    throw err;
+  }
 }
 
 export const FALLBACK_SMS_SESSION_TTL_MS = 2 * HOUR;
@@ -292,8 +348,24 @@ const SKIP_CMD_RE = /^\s*(?:skip|pass|not\s+interested)\s*[.!?]*\s*$/i;
 const SAVE_CMD_RE = /^\s*(?:save|bookmark|like|going\s+to|interested\s+in)\s+#?(\d{1,2})\s*[.!?]*\s*$/i;
 const REPORT_CMD_RE = /^\s*(?:report|flag|scam)\s+#?(\d{1,2})\s*[.!?]*\s*$/i;
 
+const FALLBACK_LEADING_FILLER_RE = /^(?:hey|hi|hello|please|pls|ok|okay|sorry|actually|wait|thanks|thank\s+you)[,\s]+/i;
+const FALLBACK_POLITE_FRAME_RE = /^(?:can|could|would|will)\s+you\s+(?!(?:(?:please|pls)[,\s]+)?like\b)/i;
+const FALLBACK_TRAILING_PLEASE_RE = /(?:^|[\s,]+)(?:please|pls)[.!?]*$/i;
+
+function fallbackCommandText(text: string): string {
+  let trimmed = text.trim().replace(/\s+/g, " ");
+  for (;;) {
+    const next = trimmed
+      .replace(FALLBACK_TRAILING_PLEASE_RE, "")
+      .replace(FALLBACK_LEADING_FILLER_RE, "")
+      .replace(FALLBACK_POLITE_FRAME_RE, "");
+    if (next === trimmed) return trimmed;
+    trimmed = next;
+  }
+}
+
 export function parseFallbackSmsCommand(text: string): FallbackSmsCommand | undefined {
-  const trimmed = text.trim();
+  const trimmed = fallbackCommandText(text);
   if (!trimmed) return undefined;
   if (MORE_CMD_RE.test(trimmed)) return { kind: "more" };
   if (SKIP_CMD_RE.test(trimmed)) return { kind: "skip" };
@@ -473,7 +545,7 @@ export class ExternalFallbackOrchestrator {
       return { triggered: false, blockedReason: "age_disallowed", recs: [], publicLinks: [] };
     }
 
-    const budgetOk = await this.checkBudget(tx, input.appId, input.memberId, now);
+    const budgetOk = input.replay ? true : await this.checkBudget(tx, input.appId, input.memberId, now);
     if (!budgetOk) {
       return { triggered: false, blockedReason: "budget_exceeded", recs: [], publicLinks: [] };
     }
@@ -497,6 +569,8 @@ export class ExternalFallbackOrchestrator {
       ...(input.privateFacts ? { privateFacts: input.privateFacts } : {}),
       ...(input.excludedEmployers ? { excludedEmployers: input.excludedEmployers } : {}),
       ...(input.redLines ? { redLines: input.redLines } : {}),
+      ...(input.maxBudgetCents !== undefined ? { maxBudgetCents: input.maxBudgetCents } : {}),
+      ...(input.requestedWindow ? { requestedWindow: { startMs: input.requestedWindow.from, endMs: input.requestedWindow.to } } : {}),
     });
 
     if (!res.ok) {
@@ -504,50 +578,60 @@ export class ExternalFallbackOrchestrator {
     }
 
     const session = this.sessions.get(this.sessionKey(input.appId, input.memberId));
-    const dismissed = await this.memberHiddenRecIds(tx, input.appId, input.memberId);
-    const filtered = res.items.filter(item => {
-      if (dismissed.has(item.id)) return false;
-      if (session && offset > 0 && session.shownIds.has(item.id)) return false;
+    const excludeShownBeforeMs = input.replay
+      ? Math.min(now, (input.replayReceivedAt ?? now)) - 1
+      : undefined;
+    const hidden = await this.memberHiddenRecIds(tx, input.appId, input.memberId, now, excludeShownBeforeMs);
+    const baseFiltered = res.items.filter(item => {
+      if (hidden.has(item.id)) return false;
+      if (!input.replay && session && offset > 0 && session.shownIds.has(item.id)) return false;
+      if (input.maxBudgetCents !== undefined && item.priceCents !== undefined && item.priceCents !== null && item.priceCents > input.maxBudgetCents) return false;
       if (isMinor && (item.audienceCeiling !== "AudienceAllAges" || !item.vettedAllAges)) return false;
       return externalRecAllowedForAge(item.kind, item.audienceCeiling, item.vettedAllAges, input.memberAge)
         && externalRecAllowedInApp(input.appId, item.kind);
     });
+    const inWindow = input.requestedWindow
+      ? baseFiltered.filter(item => item.startsAt === undefined || (item.startsAt >= input.requestedWindow!.from && item.startsAt <= input.requestedWindow!.to))
+      : baseFiltered;
+    const filtered = inWindow.length > 0 ? inWindow : baseFiltered;
 
     const page = filtered.slice(0, limit);
     if (page.length === 0) {
       return { triggered: true, recs: [], publicLinks: [] };
     }
 
-    for (const rec of page) {
-      await this.recordFeedback(tx, {
+    if (!input.replay) {
+      for (const rec of page) {
+        await this.recordFeedback(tx, {
+          appId: input.appId,
+          memberId: input.memberId,
+          memberAge: input.memberAge,
+          recId: rec.id,
+          provider: rec.provider,
+          domain,
+          city: input.city,
+          tags: rec.tags,
+          action: "shown",
+          simHashHex: rec.simHashHex,
+          now,
+        });
+      }
+
+      const shownIds = new Set(session?.shownIds ?? []);
+      for (const rec of page) shownIds.add(rec.id);
+      this.sessions.set(this.sessionKey(input.appId, input.memberId), {
         appId: input.appId,
-        memberId: input.memberId,
-        memberAge: input.memberAge,
-        recId: rec.id,
-        provider: rec.provider,
-        domain,
         city: input.city,
-        tags: rec.tags,
-        action: "shown",
-        simHashHex: rec.simHashHex,
-        now,
+        domain,
+        kind,
+        candidateTags: [...input.candidateTags],
+        ...(input.category ? { category: input.category } : {}),
+        shownIds,
+        lastShown: page,
+        offset: offset + page.length,
+        updatedAt: now,
       });
     }
-
-    const shownIds = new Set(session?.shownIds ?? []);
-    for (const rec of page) shownIds.add(rec.id);
-    this.sessions.set(this.sessionKey(input.appId, input.memberId), {
-      appId: input.appId,
-      city: input.city,
-      domain,
-      kind,
-      candidateTags: [...input.candidateTags],
-      ...(input.category ? { category: input.category } : {}),
-      shownIds,
-      lastShown: page,
-      offset: offset + page.length,
-      updatedAt: now,
-    });
 
     const formatted = formatExternalRecsSms(page);
     return {
@@ -558,13 +642,28 @@ export class ExternalFallbackOrchestrator {
     };
   }
 
-  private async memberHiddenRecIds(tx: SQL | null, appId: AppId, memberId: MemberId): Promise<Set<string>> {
+  private async memberHiddenRecIds(
+    tx: SQL | null,
+    appId: AppId,
+    memberId: MemberId,
+    now = this.clock.now(),
+    excludeShownBeforeMs?: number,
+  ): Promise<Set<string>> {
     if (!tx) return new Set();
     try {
+      const shownCutoff = new Date(now - 14 * DAY);
+      const shownUpper = excludeShownBeforeMs !== undefined ? new Date(excludeShownBeforeMs) : null;
       const rows = await tx<{ rec_id: string }[]>`
         select distinct rec_id from network.external_rec_feedback
         where app_id = ${appId} and member_id = ${memberId}
-          and action in ('dismissed', 'reported_scam')`;
+          and (
+            action in ('dismissed', 'reported_scam', 'went')
+            or (
+              action = 'shown'
+              and created_at >= ${shownCutoff}
+              and (${shownUpper}::timestamptz is null or created_at < ${shownUpper})
+            )
+          )`;
       return new Set(rows.map(r => r.rec_id));
     } catch (err) {
       if (isMissingRelation(err)) return new Set();
@@ -670,12 +769,13 @@ export class ExternalFallbackOrchestrator {
       && this.onSupplyGap
       && (input.action === "clicked" || input.action === "liked" || input.action === "saved" || input.action === "went")
     ) {
-      await this.maybeEmitSupplyGapPocket(tx, input.city, input.domain, input.tags ?? [], now);
+      await this.maybeEmitSupplyGapPocket(tx, input.appId, input.city, input.domain, input.tags ?? [], now);
     }
   }
 
   private async maybeEmitSupplyGapPocket(
     tx: SQL,
+    appId: AppId,
     city: City,
     domain: ExternalRecDomain,
     tags: readonly string[],
@@ -699,6 +799,7 @@ export class ExternalFallbackOrchestrator {
       const engagements = Number(row?.engagements ?? 0);
       if (adults >= 5) {
         await this.onSupplyGap({
+          appId,
           city,
           domain,
           tags: [...tags].slice(0, 6),

@@ -12,6 +12,28 @@ export function isDevLoopbackAllowed(env: DevLoopbackEnv = process.env): boolean
   return true;
 }
 
+/**
+ * True when local Simulation Mode or dev/test loopback twins are permitted.
+ * Strictly fails closed if ANY environment variable indicates staging or production,
+ * or when no explicit non-deployed signal (`PLATFORM_ENV=dev|test|local`, `NODE_ENV=test`,
+ * or `SIMULATION_MODE=1`) is set.
+ */
+export function isSimulationLoopbackAllowed(env: DevLoopbackEnv = process.env): boolean {
+  const candidates = [env.PLATFORM_ENV, env.MARKETING_ENV, env.NETWORK_ENV, env.NODE_ENV]
+    .map((v) => v?.trim().toLowerCase() ?? "")
+    .filter(Boolean);
+  if (candidates.some((v) => DEPLOYED_ENV_VALUES.has(v))) return false;
+  if (isDevLoopbackAllowed(env)) return true;
+  if (env.SIMULATION_MODE?.trim() === "1") return true;
+  const platformEnv = env.PLATFORM_ENV?.trim().toLowerCase();
+  const nodeEnv = env.NODE_ENV?.trim().toLowerCase();
+  return platformEnv === "test" || platformEnv === "local" || nodeEnv === "test";
+}
+
+function loopbackOverrideAllowed(env: DevLoopbackEnv): boolean {
+  return isDevLoopbackAllowed(env) || (env.SIMULATION_MODE?.trim() === "1" && isSimulationLoopbackAllowed(env));
+}
+
 export function isLoopbackHostname(hostname: string): boolean {
   const normalized = hostname.trim().toLowerCase();
   return normalized === "127.0.0.1" || normalized === "localhost" || normalized === "[::1]" || normalized === "::1";
@@ -156,7 +178,7 @@ export function publicHttpsUrl(raw: string | undefined): string | undefined {
 }
 
 export function devLoopbackUrl(override: string | undefined, env: DevLoopbackEnv = process.env): string | undefined {
-  if (!isDevLoopbackAllowed(env)) return undefined;
+  if (!loopbackOverrideAllowed(env)) return undefined;
   const trimmed = override?.trim();
   if (!trimmed) return undefined;
   let parsed: URL;
@@ -194,7 +216,7 @@ export function resolveDevLoopbackUrl(
 }
 
 export function devLoopbackOrigin(override: string | undefined, env: DevLoopbackEnv = process.env): string | undefined {
-  if (!isDevLoopbackAllowed(env)) return undefined;
+  if (!loopbackOverrideAllowed(env)) return undefined;
   const trimmed = override?.trim();
   if (!trimmed) return undefined;
   let parsed: URL;

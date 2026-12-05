@@ -229,10 +229,8 @@ export function matchesCityTransitOrLocality(
 ): boolean {
   const config = getCityConfig(city);
   const lower = replyText.toLowerCase();
-  if (lower.includes(config.code) || lower.includes(config.label.toLowerCase())) {
-    return true;
-  }
-  return config.transitKeywords.some((kw) => lower.includes(kw));
+  return [config.code, config.label.toLowerCase(), ...config.transitKeywords]
+    .some((kw) => new RegExp(`\\b${kw}\\b`).test(lower));
 }
 
 export function checkCityHiringCompliance(

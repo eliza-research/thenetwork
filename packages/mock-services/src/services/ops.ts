@@ -1,8 +1,48 @@
 import { createWavFixture } from "../../../../tools/vibestack/vibestack/emulate/fixtures.ts";
-import { jsonResponse, numField, parseJsonBody, sha256Hex, strField, type ServiceContext, type ServiceResult } from "../http-helpers.ts";
+import { jsonResponse, md5Hex, numField, parseJsonBody, sha256Hex, strField, type ServiceContext, type ServiceResult } from "../http-helpers.ts";
+import { getLayer2State } from "../seeds/index.ts";
 import type { MockSessionState, RentAHumanBountyRecord } from "../state.ts";
 import { dispatchRentAHumanWebhook, syncRentAHumanBountyState } from "./rentahuman.ts";
 import { handleEventsRequest } from "./events.ts";
+import { getWebhooksSinkTwinState } from "./webhooks-sink.ts";
+
+/** Minimal valid ISO-BMFF (MP4) ftyp+moov stub bytes written to S3 so generated video asset URLs return HTTP 200. */
+const STUB_MP4_BYTES = new Uint8Array([
+  0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d,
+  0x00, 0x00, 0x02, 0x00, 0x69, 0x73, 0x6f, 0x6d, 0x69, 0x73, 0x6f, 0x32,
+  0x00, 0x00, 0x00, 0x08, 0x6d, 0x6f, 0x6f, 0x76,
+]);
+
+/** Minimal valid MPEG-1 Layer 3 (MP3) frame sync header + silent frame payload. */
+const STUB_MP3_FRAME = (() => {
+  const buf = new Uint8Array(417);
+  buf[0] = 0xff;
+  buf[1] = 0xfb;
+  buf[2] = 0x90;
+  buf[3] = 0x00;
+  return buf;
+})();
+
+function storeStubMediaMp4(ctx: ServiceContext, key: string): string {
+  let bucket = ctx.state.s3Buckets.get("sim-media");
+  if (!bucket) {
+    bucket = new Map();
+    ctx.state.s3Buckets.set("sim-media", bucket);
+  }
+  bucket.set(key, {
+    key,
+    body: new Uint8Array(STUB_MP4_BYTES),
+    etag: `"${md5Hex(STUB_MP4_BYTES)}"`,
+    contentType: "video/mp4",
+    lastModifiedIso: ctx.registry.clock.iso(),
+  });
+  return `${ctx.baseUrl}/s3/sim-media/${key}`;
+}
+
+const TRANSPARENT_1X1_PNG = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+  "base64",
+);
 
 interface CfRsaKeyEntry {
   kid: string;
@@ -356,6 +396,14 @@ export async function handleWebhooksSinkRequest(
     const keys = Object.keys(parsed);
     const format = keys.length === 1 && keys[0] === "text" ? "slack" : "json";
     ctx.state.webhooksSink.alerts.push({ receivedAtMs: nowMs, format, body: parsed });
+    getWebhooksSinkTwinState(ctx.state).events.push({
+      kind: "alert",
+      method: req.method,
+      path,
+      receivedAtMs: nowMs,
+      bodyText: raw,
+      bodyJson: parsed,
+    });
     return { service: "webhooks_sink", response: jsonResponse({ ok: true }, 200), responseSummary: { format } };
   }
 
@@ -366,6 +414,14 @@ export async function handleWebhooksSinkRequest(
       path,
       query: url.search,
     });
+    getWebhooksSinkTwinState(ctx.state).events.push({
+      kind: "ops_heartbeat",
+      method: req.method,
+      path,
+      receivedAtMs: nowMs,
+      bodyText: url.search,
+      bodyJson: { query: url.search },
+    });
     return { service: "webhooks_sink", response: new Response(null, { status: 204 }) };
   }
 
@@ -375,6 +431,14 @@ export async function handleWebhooksSinkRequest(
       method: req.method,
       path,
       query: url.search,
+    });
+    getWebhooksSinkTwinState(ctx.state).events.push({
+      kind: "backup_heartbeat",
+      method: req.method,
+      path,
+      receivedAtMs: nowMs,
+      bodyText: url.search,
+      bodyJson: { query: url.search },
     });
     return { service: "webhooks_sink", response: new Response(null, { status: 204 }) };
   }
@@ -392,6 +456,14 @@ export async function handleWebhooksSinkRequest(
       return { service: "webhooks_sink", response: jsonResponse({ ok: false, error: "invalid_json" }, 400) };
     }
     ctx.state.webhooksSink.attributions.push({ receivedAtMs: nowMs, body: parsed });
+    getWebhooksSinkTwinState(ctx.state).events.push({
+      kind: "marketing_attribution",
+      method: req.method,
+      path,
+      receivedAtMs: nowMs,
+      bodyText: raw,
+      bodyJson: parsed,
+    });
     return { service: "webhooks_sink", response: jsonResponse({ ok: true }, 200) };
   }
 
@@ -446,12 +518,57 @@ export async function handleOpsRequest(
   const path = url.pathname.replace(/\/+$/, "") || "/";
   const nowMs = ctx.registry.clock.now();
 
-  if (path === "/cf-access/cdn-cgi/access/certs" && req.method === "GET") {
+  if ((path === "/cf-access/cdn-cgi/access/certs" || path === "/cdn-cgi/access/certs") && req.method === "GET") {
     const jwks = await getCfAccessJwks(ctx.state, nowMs);
     return {
       service: "cf_access",
       response: jsonResponse(jwks),
       responseSummary: { keyCount: jwks.keys.length },
+    };
+  }
+
+  if (path === "/cf-access/__control/mint" && req.method === "POST") {
+    const rawText = await req.text();
+    const body = parseBodyText(rawText, req.headers.get("content-type") ?? "");
+    const nowSec = Math.floor(nowMs / 1000);
+    const email = strField(body, "email", "staff@ntwrk.party");
+    const aud = Array.isArray(body.aud) ? (body.aud as string[]) : [strField(body, "aud", "twin-observatory-aud-tag")];
+    const iss = strField(body, "iss", "https://twin-team.cloudflareaccess.com");
+    const iat = typeof body.iatSec === "number" ? body.iatSec : nowSec;
+    const exp = typeof body.expSec === "number" ? body.expSec : nowSec + 3600;
+    const amr = Array.isArray(body.amr) ? (body.amr as string[]) : ["mfa", "pwd"];
+    const minted = await mintCfAccessJwt(ctx.state, nowMs, { aud, email, iss, iatSec: iat, expSec: exp, amr });
+    return {
+      service: "cf_access",
+      response: jsonResponse({ ok: true, jwt: minted.token, kid: minted.kid }),
+      responseSummary: { minted: true },
+    };
+  }
+
+  if (path === "/telemetry/sink" && req.method === "POST") {
+    const rawText = await req.text();
+    const body = parseBodyText(rawText, req.headers.get("content-type") ?? "");
+    return {
+      service: "telemetry",
+      response: jsonResponse({ ok: true, receivedAtMs: nowMs }),
+      requestSummary: { event: strField(body, "event", "unknown") },
+    };
+  }
+
+  const tileMatch = /^\/tiles\/(\d+)\/(\d+)\/(\d+)\.png$/.exec(path);
+  if (tileMatch && (req.method === "GET" || req.method === "HEAD")) {
+    return {
+      service: "osm_tiles",
+      response: new Response(req.method === "HEAD" ? null : new Uint8Array(TRANSPARENT_1X1_PNG), {
+        status: 200,
+        headers: {
+          "content-type": "image/png",
+          "content-length": String(TRANSPARENT_1X1_PNG.byteLength),
+          "cache-control": "public, max-age=86400",
+          "access-control-allow-origin": "*",
+        },
+      }),
+      requestSummary: { z: Number(tileMatch[1]), x: Number(tileMatch[2]), y: Number(tileMatch[3]) },
     };
   }
 
@@ -611,15 +728,40 @@ export async function handleOpsRequest(
 
   if (path === "/ops/luma/public/v1/event/create" && req.method === "POST") {
     const id = ctx.registry.nextId(ctx.state, "evt_luma");
+    const name = strField(body, "name", "Community Gathering");
+    const startAt = strField(body, "start_at", new Date(nowMs + 86_400_000).toISOString());
+    const endAt = strField(body, "end_at", new Date(nowMs + 93_600_000).toISOString());
     const rec = {
       api_id: id,
       id,
-      name: strField(body, "name", "Community Gathering"),
-      start_at: strField(body, "start_at", new Date(nowMs + 86_400_000).toISOString()),
-      end_at: strField(body, "end_at", new Date(nowMs + 93_600_000).toISOString()),
+      name,
+      start_at: startAt,
+      end_at: endAt,
       url: `https://lu.ma/${id}`,
     };
     ctx.state.opsRecords.set(id, { id, provider: "luma", kind: "event", idempotencyKey, payload: rec, createdAtMs: nowMs });
+    // Mirror into shared layer2.events store so Luma discovery & guest readback stay in sync.
+    const l2 = getLayer2State(ctx.state);
+    const parsedStart = Date.parse(startAt);
+    const parsedEnd = Date.parse(endAt);
+    l2.events.set(id, {
+      id,
+      site: "luma",
+      city: "nyc",
+      neighborhood: "West Village",
+      title: name,
+      description: strField(body, "description", `Luma event: ${name}`),
+      venueName: strField(body, "geo_address_json") || "Community Venue",
+      venueAddress: "New York, NY",
+      startsAtMs: Number.isFinite(parsedStart) ? parsedStart : nowMs + 86_400_000,
+      endsAtMs: Number.isFinite(parsedEnd) ? parsedEnd : nowMs + 93_600_000,
+      priceCents: 0,
+      audienceCeiling: "adult_18",
+      vettedAllAges: false,
+      tags: ["luma", "community"],
+      url: rec.url,
+      guests: [],
+    });
     saveIdem(rec);
     return { service: "luma", response: jsonResponse(rec, 200), responseSummary: { api_id: id } };
   }
@@ -990,7 +1132,7 @@ export async function handleOpsRequest(
         responseSummary: { bytes: wav.byteLength, format: "wav", characterCost: text.length },
       };
     }
-    const syntheticMp3 = Buffer.from(`ID3\x03\x00\x00\x00\x00\x00\x00MOCK_AUDIO:${text.slice(0, 64)}`);
+    const syntheticMp3 = new Uint8Array(STUB_MP3_FRAME);
     return {
       service: "ops",
       response: new Response(syntheticMp3, {
@@ -1008,8 +1150,9 @@ export async function handleOpsRequest(
 
   if (path === "/ops/hedra/web-app/public/generations" && req.method === "POST") {
     const id = ctx.registry.nextId(ctx.state, "hedra");
-    const resp = { id, status: "queued", asset_url: `${ctx.baseUrl}/s3/sim-media/${id}.mp4` };
-    ctx.state.opsRecords.set(id, { id, provider: "hedra", kind: "video", idempotencyKey, payload: resp, createdAtMs: nowMs });
+    const assetUrl = storeStubMediaMp4(ctx, `${id}.mp4`);
+    const resp = { id, status: "queued", asset_url: assetUrl };
+    ctx.state.opsRecords.set(id, { id, provider: "hedra", kind: "video", idempotencyKey, payload: { ...resp, polls: 0 }, createdAtMs: nowMs });
     saveIdem(resp);
     return { service: "ops", response: jsonResponse(resp, 200), responseSummary: { id } };
   }
@@ -1021,13 +1164,17 @@ export async function handleOpsRequest(
     if (!rec || rec.provider !== "hedra") {
       return { service: "ops", response: jsonResponse({ error: "generation_not_found" }, 404) };
     }
-    return { service: "ops", response: jsonResponse({ ...rec.payload, status: "complete" }, 200) };
+    const polls = (typeof rec.payload.polls === "number" ? rec.payload.polls : 0) + 1;
+    rec.payload.polls = polls;
+    const status = polls >= 1 ? "complete" : "processing";
+    return { service: "ops", response: jsonResponse({ id, asset_url: rec.payload.asset_url, status }, 200) };
   }
 
   if (path === "/ops/kling/v1/videos/text2video" && req.method === "POST") {
     const id = ctx.registry.nextId(ctx.state, "kling");
+    const assetUrl = storeStubMediaMp4(ctx, `${id}.mp4`);
     const resp = { code: 0, message: "SUCCEED", data: { task_id: id, task_status: "submitted" } };
-    ctx.state.opsRecords.set(id, { id, provider: "kling", kind: "video", idempotencyKey, payload: resp, createdAtMs: nowMs });
+    ctx.state.opsRecords.set(id, { id, provider: "kling", kind: "video", idempotencyKey, payload: { ...resp, assetUrl }, createdAtMs: nowMs });
     saveIdem(resp);
     return { service: "ops", response: jsonResponse(resp, 200), responseSummary: { task_id: id } };
   }
@@ -1039,6 +1186,7 @@ export async function handleOpsRequest(
     if (!rec || rec.provider !== "kling") {
       return { service: "ops", response: jsonResponse({ code: 404, message: "task_not_found" }, 404) };
     }
+    const assetUrl = typeof rec.payload.assetUrl === "string" ? rec.payload.assetUrl : `${ctx.baseUrl}/s3/sim-media/${id}.mp4`;
     return {
       service: "ops",
       response: jsonResponse({
@@ -1047,9 +1195,52 @@ export async function handleOpsRequest(
         data: {
           task_id: id,
           task_status: "succeed",
-          task_result: { videos: [{ id, url: `${ctx.baseUrl}/s3/sim-media/${id}.mp4`, duration: "5" }] },
+          task_result: { videos: [{ id, url: assetUrl, duration: "5" }] },
         },
       }),
+    };
+  }
+
+  if (path === "/ops/runway/v1/image_to_video" && req.method === "POST") {
+    const id = ctx.registry.nextId(ctx.state, "rwy");
+    const assetUrl = storeStubMediaMp4(ctx, `${id}.mp4`);
+    const resp = { id, status: "PENDING" };
+    ctx.state.opsRecords.set(id, { id, provider: "runway", kind: "video", idempotencyKey, payload: { id, assetUrl, status: "SUCCEEDED" }, createdAtMs: nowMs });
+    saveIdem(resp);
+    return { service: "ops", response: jsonResponse(resp, 200), responseSummary: { id } };
+  }
+
+  const runwayGetMatch = /^\/ops\/runway\/v1\/tasks\/([^/]+)$/.exec(path);
+  if (runwayGetMatch && req.method === "GET") {
+    const id = decodeURIComponent(runwayGetMatch[1]!);
+    const rec = ctx.state.opsRecords.get(id);
+    if (!rec || rec.provider !== "runway") {
+      return { service: "ops", response: jsonResponse({ error: "task_not_found" }, 404) };
+    }
+    return {
+      service: "ops",
+      response: jsonResponse({ id, status: "SUCCEEDED", output: [rec.payload.assetUrl] }, 200),
+    };
+  }
+
+  if (path === "/ops/heygen/v2/video/generate" && req.method === "POST") {
+    const id = ctx.registry.nextId(ctx.state, "hyg");
+    const assetUrl = storeStubMediaMp4(ctx, `${id}.mp4`);
+    const resp = { error: null, data: { video_id: id } };
+    ctx.state.opsRecords.set(id, { id, provider: "heygen", kind: "video", idempotencyKey, payload: { id, assetUrl }, createdAtMs: nowMs });
+    saveIdem(resp);
+    return { service: "ops", response: jsonResponse(resp, 200), responseSummary: { video_id: id } };
+  }
+
+  if (path === "/ops/heygen/v1/video_status.get" && req.method === "GET") {
+    const id = url.searchParams.get("video_id") ?? "";
+    const rec = ctx.state.opsRecords.get(id);
+    if (!rec || rec.provider !== "heygen") {
+      return { service: "ops", response: jsonResponse({ error: { code: "not_found", message: "Video not found" } }, 404) };
+    }
+    return {
+      service: "ops",
+      response: jsonResponse({ error: null, data: { id, status: "completed", video_url: rec.payload.assetUrl, duration: 5 } }, 200),
     };
   }
 

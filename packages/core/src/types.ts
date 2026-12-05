@@ -226,6 +226,8 @@ export interface ReliabilityEvidence {
   readonly lateCancels4h?: number;
   readonly lateCancels24h?: number;
   readonly rescheduleChurn?: number;
+  readonly lateArrivals?: number;
+  readonly ghostAfterYes?: number;
   readonly resolved90d?: number;
   readonly completed90d?: number;
   readonly provisionalNoShow?: boolean;

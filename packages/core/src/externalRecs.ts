@@ -1,4 +1,5 @@
-import type { Clock } from "./clock.ts";
+import { DAY, type Clock } from "./clock.ts";
+import { estimateTravelMinutes, findNeighborhood, getCity } from "./cities.ts";
 import { checkExchangeContraband, checkFhaCompliance } from "./exchange.ts";
 import {
   detectExternalPromptInjection,
@@ -7,6 +8,7 @@ import {
   MEETUP_GRAPHQL_ENDPOINT,
 } from "./externalEvents.ts";
 import { fenceUntrusted } from "./fence.ts";
+import { emptyIntentDefaultWaitDays } from "./generated/emptyIntentFollowup.ts";
 import {
   externalAttributionLabel,
   externalDailyMemberCap,
@@ -21,11 +23,32 @@ import {
   type AudienceCeiling,
   type ExternalRecKind,
 } from "./generated/externalFallback.ts";
+import { computeDensityTier } from "./generated/suggestionFlow.ts";
 import { LeakGuard } from "./guard.ts";
 import { hammingDistance64, simHash64 } from "./pacing/compliance.ts";
 import { listedEventMinimumAge } from "./public-event-age.ts";
-import { getTagNode, isKnownTagId, isProtectedCulturalFacet, TAG_FACET_TO_SPEC } from "./tags/ontology.ts";
-import type { AppId, City, MemberId } from "./types.ts";
+import type { MemberRedLines } from "./redLines.ts";
+import { directedTagAffinityPm } from "./tags/affinity.ts";
+import { extractTagsDeterministic } from "./tags/extract.ts";
+import {
+  getTagNode,
+  isKnownTagId,
+  isProtectedCulturalFacet,
+  TAG_FACET_TO_SPEC,
+  type StructuredTagRecord,
+  type TagLaneContext,
+} from "./tags/ontology.ts";
+import { localParts, timeZoneOf } from "./time.ts";
+import {
+  isBusinessDomain,
+  isDatingDomain,
+  isFriendshipDomain,
+  type AppId,
+  type City,
+  type DomainId,
+  type MemberId,
+} from "./types.ts";
+import { evaluateDateActivityAllowed } from "./venues.ts";
 
 export {
   detectExternalPromptInjection,
@@ -564,4 +587,532 @@ export function screenExternalRecommendation(
       expiresAt: now + ttlMs,
     },
   };
+}
+
+export interface ExternalRecRankContext {
+  readonly city: City;
+  readonly age: number;
+  readonly isMinor?: boolean;
+  readonly appId?: AppId;
+  readonly domain?: ExternalRecDomain;
+  readonly tags?: readonly string[];
+  readonly structuredTags?: readonly StructuredTagRecord[];
+  readonly neighborhood?: string;
+  readonly maxTravelMinutes?: number;
+  readonly maxBudgetCents?: number;
+  readonly freeSlots?: readonly string[];
+  /** Structured local slots using ISO weekday (0=Mon .. 6=Sun, matching localParts().weekday). */
+  readonly structuredFreeSlots?: readonly {
+    readonly weekday: number;
+    readonly startHour: number;
+    readonly endHour: number;
+  }[];
+  readonly requestedWindow?: { readonly start: number; readonly end: number };
+  readonly preferredGroupSize?: number;
+  readonly redLines?: Partial<MemberRedLines>;
+  readonly excludedRecIds?: ReadonlySet<string>;
+  readonly feedbackHistory?: readonly Pick<ExternalRecFeedback, "recId" | "action" | "createdAt">[];
+  readonly providerDiversityPenalty?: number;
+  readonly allowNoStartTimeEvents?: boolean;
+  readonly allowExpired?: boolean;
+  readonly limit?: number;
+}
+
+export interface RankedExternalRecComponents {
+  readonly tagAffinity: number;
+  readonly scheduleOverlap: number;
+  readonly proximity: number;
+  readonly freshness: number;
+  readonly priceAndGroupFit: number;
+}
+
+export interface RankedExternalRec {
+  readonly rec: ExternalRecommendation & { readonly groupSize?: number };
+  readonly score: number;
+  readonly components: RankedExternalRecComponents;
+}
+
+const PROVIDER_TAGS: ReadonlySet<string> = new Set([
+  "municipal_opendata", "meetup", "luma", "eventbrite", "partiful_member",
+  "local_exchange_deeplink", "craigslist", "public_ats", "indeed_mcp",
+  "adzuna", "hn_hiring", "taskrabbit_thumbtack", "singles_curated", "simulated",
+]);
+
+const REC_ALCOHOL_RE = /\b(?:bar\s*crawl|wine\s*bar|cocktail|brewery|taproom|happy\s*hour|pub\s*crawl|beer\s*tasting|whiskey|vodka|spirits|drinks\s+mixer|open\s+bar)\b/i;
+const REC_HIKE_RE = /\b(?:hike|hiking|trail\s*run|rock\s*climbing|bouldering|long\s*walk|trekking|backpacking)\b/i;
+const REC_LOUD_RE = /\b(?:live\s*music|concert|comedy\s*(?:club|show)|nightclub|club\s*night|dj\s*set|rave|stand[- ]?up\s+comedy)\b/i;
+
+const REC_SLOT_DAYS: Readonly<Record<string, readonly number[]>> = {
+  sun: [0], sunday: [0],
+  mon: [1], monday: [1],
+  tue: [2], tues: [2], tuesday: [2],
+  wed: [3], wednesday: [3],
+  thu: [4], thur: [4], thurs: [4], thursday: [4],
+  fri: [5], friday: [5],
+  sat: [6], saturday: [6],
+  weekday: [1, 2, 3, 4, 5], weekdays: [1, 2, 3, 4, 5],
+  weekend: [0, 6], weekends: [0, 6],
+};
+
+const REC_SLOT_PARTS: Readonly<Record<string, readonly number[]>> = {
+  am: [0], morning: [0],
+  pm: [1], afternoon: [1],
+  day: [0, 1], daytime: [0, 1],
+  eve: [2], evening: [2], night: [2],
+  any: [0, 1, 2], all: [0, 1, 2],
+};
+
+function parseRecSlotMask(slots: readonly string[]): number {
+  let mask = 0;
+  for (const raw of slots) {
+    let token = raw.trim().toLowerCase();
+    for (const prefix of ["friends:free:", "friendship:free:", "slop:free:", "free:", "slot:"]) {
+      if (token.startsWith(prefix)) {
+        token = token.slice(prefix.length);
+        break;
+      }
+    }
+    const parts = token.split(/[\s_:,-]+/).filter(Boolean);
+    for (let i = 0; i < parts.length; i++) {
+      const days = REC_SLOT_DAYS[parts[i]!];
+      if (!days) continue;
+      const nextPart = parts[i + 1] ? REC_SLOT_PARTS[parts[i + 1]!] : undefined;
+      const dayParts = nextPart ?? [0, 1, 2];
+      for (const d of days) for (const p of dayParts) mask |= 1 << (d * 3 + p);
+      if (nextPart) i++;
+    }
+  }
+  return mask;
+}
+
+function inferRecActivityKind(rec: ExternalRecommendation): string {
+  const text = `${rec.title} ${rec.summary} ${rec.venue ?? ""} ${rec.tags.join(" ")}`;
+  if (REC_ALCOHOL_RE.test(text)) return "drinks";
+  if (REC_HIKE_RE.test(text)) return "hike";
+  if (REC_LOUD_RE.test(text)) return "live_music";
+  return "general";
+}
+
+function recTagLane(domain: ExternalRecDomain): TagLaneContext {
+  if (domain === "dating") return "Date";
+  if (domain === "business") return "Hire";
+  if (domain === "exchange") return "Exchange";
+  return "Friend";
+}
+
+function resolveRecNeighborhood(city: City, rec: ExternalRecommendation): string | undefined {
+  if (rec.venue) {
+    const direct = findNeighborhood(city, rec.venue);
+    if (direct) return direct.name;
+  }
+  const spec = getCity(city);
+  if (!spec) return undefined;
+  const hay = `${rec.venue ?? ""} ${rec.title} ${rec.summary}`.toLowerCase();
+  for (const n of spec.neighborhoods) {
+    if (hay.includes(n.name.toLowerCase())) return n.name;
+    for (const alias of n.aliases) {
+      if (alias.length >= 4 && hay.includes(alias.toLowerCase())) return n.name;
+    }
+  }
+  return undefined;
+}
+
+function isEventRecKind(kind: ExternalRecKind): boolean {
+  return kind === "ExtPublicEvent" || kind === "ExtPublicMunicipalEvent" || kind === "ExtDatingSingles";
+}
+
+export function rankExternalRecs(
+  candidates: readonly (ExternalRecommendation & { readonly groupSize?: number })[],
+  memberCtx: ExternalRecRankContext,
+  nowMs: number,
+): RankedExternalRec[] {
+  const minor = memberCtx.isMinor === true || memberCtx.age < 18;
+  const dedup = new Set<string>(memberCtx.excludedRecIds ?? []);
+  for (const fb of memberCtx.feedbackHistory ?? []) {
+    if (fb.action === "dismissed" || fb.action === "reported_scam" || fb.action === "went") {
+      dedup.add(fb.recId);
+    } else if (fb.action === "shown" && nowMs - fb.createdAt < 14 * DAY) {
+      dedup.add(fb.recId);
+    }
+  }
+
+  const memberRawTags = (memberCtx.tags ?? []).map(t => t.trim().toLowerCase()).filter(Boolean);
+  const memberTagSet = new Set(memberRawTags);
+  const memberSlotMask = memberCtx.freeSlots?.length ? parseRecSlotMask(memberCtx.freeSlots) : 0;
+  const memberHood = memberCtx.neighborhood ? findNeighborhood(memberCtx.city, memberCtx.neighborhood) : undefined;
+  const rl = memberCtx.redLines;
+  const hasAnyRedLines = Boolean(
+    rl?.strictSober || rl?.nonDrinker || rl?.lowWalking || rl?.lowNoiseRequired || rl?.daytimeOnly
+  );
+  const tz = timeZoneOf(memberCtx.city);
+
+  const memberStructuredByLane = new Map<TagLaneContext, readonly StructuredTagRecord[]>();
+  const getMemberStructured = (lane: TagLaneContext): readonly StructuredTagRecord[] => {
+    const existing = memberStructuredByLane.get(lane);
+    if (existing) return existing;
+    if (memberCtx.structuredTags && memberCtx.structuredTags.length > 0) {
+      memberStructuredByLane.set(lane, memberCtx.structuredTags);
+      return memberCtx.structuredTags;
+    }
+    const extracted = memberRawTags.length > 0
+      ? extractTagsDeterministic(memberRawTags.join(", "), { lane, isMinor: minor }).tags
+      : [];
+    memberStructuredByLane.set(lane, extracted);
+    return extracted;
+  };
+
+  const scored: RankedExternalRec[] = [];
+  for (const rec of candidates) {
+    if (rec.city !== memberCtx.city) continue;
+    if (!memberCtx.allowExpired && rec.expiresAt <= nowMs) continue;
+    if (dedup.has(rec.id)) continue;
+    if (isEventRecKind(rec.kind) || rec.startsAt !== undefined) {
+      if (rec.startsAt === undefined) {
+        if (!memberCtx.allowNoStartTimeEvents) continue;
+      } else if (rec.startsAt <= nowMs) {
+        continue;
+      }
+    }
+    if (!externalRecAllowedForAge(rec.kind, rec.audienceCeiling, rec.vettedAllAges, memberCtx.age)) continue;
+    if (memberCtx.appId && !externalRecAllowedInApp(memberCtx.appId, rec.kind)) continue;
+    if (rec.kind !== "ExtJobOrGig" && memberCtx.maxBudgetCents !== undefined && rec.priceCents !== undefined && rec.priceCents !== null && rec.priceCents > memberCtx.maxBudgetCents) {
+      continue;
+    }
+    if (hasAnyRedLines) {
+      const localHour = rec.startsAt !== undefined ? localParts(rec.startsAt, tz).hour : 14;
+      const isAfterDark = rec.startsAt !== undefined ? (localHour >= 19 || localHour < 6) : false;
+      const actKind = inferRecActivityKind(rec);
+      const allowed = evaluateDateActivityAllowed(
+        actKind,
+        Boolean(rl?.strictSober),
+        Boolean(rl?.nonDrinker),
+        Boolean(rl?.lowWalking),
+        Boolean(rl?.lowNoiseRequired),
+        Boolean(rl?.daytimeOnly),
+        isAfterDark,
+      );
+      if (!allowed) continue;
+    }
+
+    const lane = recTagLane(rec.domain);
+    const extractedRec = extractTagsDeterministic(`${rec.title} ${rec.summary} ${rec.venue ?? ""}`, { lane, isMinor: minor }).tags;
+    const memberStruct = getMemberStructured(lane);
+    const recCleanTags = new Set<string>();
+    for (const st of extractedRec) {
+      recCleanTags.add(st.tagId.toLowerCase());
+      const colon = st.tagId.indexOf(":");
+      if (colon >= 0) recCleanTags.add(st.tagId.slice(colon + 1).toLowerCase());
+    }
+    for (const rawTag of rec.tags) {
+      const low = rawTag.trim().toLowerCase();
+      if (!low || PROVIDER_TAGS.has(low)) continue;
+      const textHay = `${rec.title} ${rec.summary} ${rec.venue ?? ""}`.toLowerCase();
+      const slug = low.includes(":") ? low.slice(low.indexOf(":") + 1) : low;
+      if (textHay.includes(slug.replace(/_/g, " ")) || textHay.includes(slug) || isKnownTagId(low)) {
+        recCleanTags.add(low);
+        recCleanTags.add(slug);
+      }
+    }
+
+    let tagAffinity = 500;
+    if (memberStruct.length > 0 && extractedRec.length > 0) {
+      const ontoPm = directedTagAffinityPm(memberStruct, extractedRec, undefined, lane).scorePm;
+      let lexMatches = 0;
+      for (const mt of memberTagSet) {
+        const slug = mt.includes(":") ? mt.slice(mt.indexOf(":") + 1) : mt;
+        if (recCleanTags.has(mt) || recCleanTags.has(slug)) lexMatches++;
+      }
+      const lexPm = memberTagSet.size > 0 ? Math.round((1000 * lexMatches) / memberTagSet.size) : 0;
+      tagAffinity = Math.max(0, Math.min(1000, Math.max(ontoPm, Math.round(0.6 * ontoPm + 0.4 * lexPm))));
+    } else if (memberTagSet.size > 0) {
+      let matches = 0;
+      const textHay = `${rec.title} ${rec.summary} ${rec.venue ?? ""}`.toLowerCase();
+      for (const mt of memberTagSet) {
+        const slug = mt.includes(":") ? mt.slice(mt.indexOf(":") + 1) : mt;
+        if (recCleanTags.has(mt) || recCleanTags.has(slug) || textHay.includes(slug.replace(/_/g, " "))) matches++;
+      }
+      tagAffinity = Math.round((1000 * matches) / memberTagSet.size);
+    }
+
+    let scheduleOverlap = 500;
+    if (rec.startsAt !== undefined) {
+      const lp = localParts(rec.startsAt, tz);
+      const jsDay = (lp.weekday + 1) % 7;
+      const dayPart = lp.hour < 12 ? 0 : lp.hour < 17 ? 1 : 2;
+      const bit = 1 << (jsDay * 3 + dayPart);
+      const dayMask = 7 << (jsDay * 3);
+      const win = memberCtx.requestedWindow;
+      if (win) {
+        const inWin = rec.startsAt >= win.start && rec.startsAt <= win.end;
+        if (inWin) scheduleOverlap = 1000;
+        else if (memberSlotMask !== 0 && (memberSlotMask & bit) !== 0) scheduleOverlap = 750;
+        else if (memberCtx.structuredFreeSlots?.some(s => s.weekday === lp.weekday && lp.hour >= s.startHour && lp.hour < s.endHour)) scheduleOverlap = 750;
+        else scheduleOverlap = 100;
+      } else if (memberCtx.structuredFreeSlots && memberCtx.structuredFreeSlots.length > 0) {
+        const matches = memberCtx.structuredFreeSlots.some(
+          s => s.weekday === lp.weekday && lp.hour >= s.startHour && lp.hour < s.endHour,
+        );
+        const sameDay = memberCtx.structuredFreeSlots.some(s => s.weekday === lp.weekday);
+        scheduleOverlap = matches ? 1000 : sameDay ? 600 : 100;
+      } else if (memberSlotMask !== 0) {
+        if ((memberSlotMask & bit) !== 0) scheduleOverlap = 1000;
+        else if ((memberSlotMask & dayMask) !== 0) scheduleOverlap = 600;
+        else scheduleOverlap = 100;
+      }
+    }
+
+    let proximity = 500;
+    if (memberCtx.neighborhood) {
+      const candHoodName = resolveRecNeighborhood(rec.city, rec);
+      if (memberHood && candHoodName) {
+        const minutes = estimateTravelMinutes(rec.city, memberHood.name, candHoodName);
+        const maxMin = Math.max(10, memberCtx.maxTravelMinutes ?? 45);
+        proximity = minutes <= 10
+          ? 1000
+          : Math.max(0, Math.min(1000, Math.round(1000 * (1 - minutes / (maxMin * 1.5)))));
+      } else if (rec.venue && rec.venue.toLowerCase().includes(memberCtx.neighborhood.trim().toLowerCase())) {
+        proximity = 1000;
+      }
+    }
+
+    let freshness = 500;
+    if (rec.startsAt !== undefined) {
+      const leadDays = (rec.startsAt - nowMs) / DAY;
+      if (leadDays >= 1 && leadDays <= 7) freshness = 1000;
+      else if (leadDays > 0 && leadDays < 1) freshness = 750;
+      else if (leadDays > 7 && leadDays <= 14) freshness = Math.round(1000 - ((leadDays - 7) / 7) * 400);
+      else freshness = 400;
+    } else {
+      const ageDays = Math.max(0, (nowMs - rec.fetchedAt) / DAY);
+      freshness = ageDays <= 14 ? Math.round(1000 * (1 - ageDays / 28)) : 250;
+    }
+
+    let priceScore = 750;
+    if (rec.priceCents === 0 || rec.priceCents === null) {
+      priceScore = 1000;
+    } else if (rec.priceCents !== undefined) {
+      if (memberCtx.maxBudgetCents !== undefined && memberCtx.maxBudgetCents > 0) {
+        priceScore = Math.max(200, Math.min(1000, 1000 - Math.round((500 * rec.priceCents) / memberCtx.maxBudgetCents)));
+      } else {
+        priceScore = rec.priceCents <= 2000 ? 900 : rec.priceCents <= 5000 ? 700 : 450;
+      }
+    }
+    let priceAndGroupFit = priceScore;
+    if (memberCtx.preferredGroupSize !== undefined && rec.groupSize !== undefined && rec.groupSize > 0) {
+      const diff = Math.abs(memberCtx.preferredGroupSize - rec.groupSize);
+      const groupFit = Math.max(200, 1000 - diff * 120);
+      priceAndGroupFit = Math.round(0.7 * priceScore + 0.3 * groupFit);
+    }
+
+    const totalScore = Math.max(
+      0,
+      Math.min(
+        1000,
+        Math.round(
+          0.3 * tagAffinity
+          + 0.2 * scheduleOverlap
+          + 0.2 * proximity
+          + 0.15 * freshness
+          + 0.15 * priceAndGroupFit
+        ),
+      ),
+    );
+
+    scored.push({
+      rec,
+      score: totalScore,
+      components: {
+        tagAffinity,
+        scheduleOverlap,
+        proximity,
+        freshness,
+        priceAndGroupFit,
+      },
+    });
+  }
+
+  const remaining = [...scored];
+  const ordered: RankedExternalRec[] = [];
+  const seenProviders = new Map<ExternalRecProviderId, number>();
+  const maxOut = memberCtx.limit !== undefined ? Math.max(0, Math.floor(memberCtx.limit)) : remaining.length;
+
+  const diversityPenalty = memberCtx.providerDiversityPenalty ?? 40;
+  while (remaining.length > 0 && ordered.length < maxOut) {
+    let bestIdx = 0;
+    let bestEff = -Infinity;
+    for (let i = 0; i < remaining.length; i++) {
+      const item = remaining[i]!;
+      const eff = item.score - (seenProviders.get(item.rec.provider) ?? 0) * diversityPenalty;
+      const curBest = remaining[bestIdx]!;
+      if (
+        eff > bestEff
+        || (eff === bestEff && item.score > curBest.score)
+        || (eff === bestEff && item.score === curBest.score && item.rec.id < curBest.rec.id)
+      ) {
+        bestEff = eff;
+        bestIdx = i;
+      }
+    }
+    const chosen = remaining.splice(bestIdx, 1)[0]!;
+    seenProviders.set(chosen.rec.provider, (seenProviders.get(chosen.rec.provider) ?? 0) + 1);
+    ordered.push(chosen);
+  }
+
+  return ordered;
+}
+
+export type OpportunityRouteKind =
+  | "in_network"
+  | "clarifying_ask"
+  | "hybrid_external_event"
+  | "external_prospect_warm_invite"
+  | "external_recs_concierge"
+  | "honest_wait";
+
+export interface OpportunityRouteInput {
+  readonly app: AppId | DomainId;
+  readonly lane?: string;
+  readonly age: number;
+  readonly isMinor?: boolean;
+  readonly qualifiedLocalCount: number;
+  readonly potentialLocalCount?: number;
+  readonly bestInNetworkScore: number;
+  readonly inNetworkEligible?: boolean;
+  readonly utilityFloor?: number;
+  readonly strongThreshold?: number;
+  readonly waitHours: number;
+  readonly emptyWaitDays?: number;
+  readonly directConciergeRequest?: boolean;
+  readonly missingCriticalFacts?: boolean;
+  readonly canAskClarifying?: boolean;
+  readonly canPublishExternalEvent?: boolean;
+  readonly anchorOptIn?: boolean;
+  readonly supplyGapPocketCount?: number;
+  readonly externalSourcingEligible?: boolean;
+  readonly bestExternalProspectScore?: number;
+  readonly externalRecAllowed?: boolean;
+  readonly bestExternalRecScore?: number;
+  readonly externalRecFloor?: number;
+}
+
+export interface OpportunityRouteDecision {
+  readonly route: OpportunityRouteKind;
+  readonly expectedUtility: number;
+  readonly densityTier: "sparse" | "medium" | "dense";
+  readonly strongThreshold: number;
+  readonly utilityFloor: number;
+  readonly proactiveExternalSunset: boolean;
+  readonly reason: string;
+}
+
+function defaultStrongThresholdFor(app: AppId | DomainId, lane?: string): number {
+  const normLane = lane?.trim().toLowerCase() ?? "";
+  if (normLane === "friend" || normLane === "gig" || normLane === "exchange") return 450;
+  if (normLane === "date" || normLane === "hire" || normLane === "cofounder" || normLane === "intro" || normLane === "mentor" || normLane === "invest") return 550;
+  if (isFriendshipDomain(app)) return 450;
+  return 550;
+}
+
+function defaultUtilityFloorFor(app: AppId | DomainId, lane?: string): number {
+  const normLane = lane?.trim().toLowerCase() ?? "";
+  if (normLane === "friend") return 150;
+  if (normLane === "date" || normLane === "intro" || normLane === "mentor") return 350;
+  if (normLane === "hire" || normLane === "cofounder" || normLane === "invest") return 400;
+  if (normLane === "gig") return 300;
+  if (normLane === "exchange") return 250;
+  if (isFriendshipDomain(app)) return 150;
+  if (isBusinessDomain(app)) return 400;
+  return 350;
+}
+
+export function evaluateOpportunityRoute(input: OpportunityRouteInput): OpportunityRouteDecision {
+  const clamp1000 = (n: number) => Math.max(0, Math.min(1000, Math.round(Number.isFinite(n) ? n : 0)));
+  const minor = input.isMinor === true || input.age < 18;
+  const adult = !minor && input.age >= 18 && input.age <= 120;
+  const isDating = isDatingDomain(input.app) || input.lane?.toLowerCase() === "date";
+  const isFriends = isFriendshipDomain(input.app) || input.lane?.toLowerCase() === "friend";
+  const isNtwrk = input.app === "ntwrk";
+  const isBusiness = isBusinessDomain(input.app);
+  const appKind = isDating ? "slop" : isFriends ? "friends" : isBusiness ? "peon" : "ntwrk";
+
+  const nQ = Math.max(0, Math.floor(input.qualifiedLocalCount));
+  const densityTier = computeDensityTier(appKind, nQ) as "sparse" | "medium" | "dense";
+  const strongThreshold = clamp1000(input.strongThreshold ?? defaultStrongThresholdFor(input.app, input.lane));
+  const utilityFloor = clamp1000(input.utilityFloor ?? defaultUtilityFloorFor(input.app, input.lane));
+  const uIn = input.inNetworkEligible === false ? 0 : clamp1000(input.bestInNetworkScore);
+  const uExt = clamp1000(input.bestExternalRecScore ?? 0);
+  const uProspect = clamp1000(input.bestExternalProspectScore ?? 0);
+  const extFloor = clamp1000(input.externalRecFloor ?? 300);
+  const waitHours = Math.max(0, Number.isFinite(input.waitHours) ? input.waitHours : 0);
+  const proactiveExternalSunset = densityTier === "dense" && uIn >= utilityFloor;
+
+  const decide = (route: OpportunityRouteKind, expectedUtility: number, reason: string): OpportunityRouteDecision => ({
+    route,
+    expectedUtility: clamp1000(expectedUtility),
+    densityTier,
+    strongThreshold,
+    utilityFloor,
+    proactiveExternalSunset,
+    reason,
+  });
+
+  if (input.directConciergeRequest && input.externalRecAllowed !== false && uExt >= extFloor) {
+    return decide("external_recs_concierge", uExt, "direct_concierge_request");
+  }
+
+  if (uIn >= strongThreshold) {
+    return decide("in_network", uIn, "strong_in_network_match");
+  }
+  if (densityTier === "dense" && uIn >= utilityFloor) {
+    return decide("in_network", uIn, "dense_market_in_network_priority");
+  }
+
+  const potentialCount = Math.max(nQ, Math.floor(input.potentialLocalCount ?? nQ));
+  if (adult && input.canAskClarifying === true && input.missingCriticalFacts === true && potentialCount > 0) {
+    return decide("clarifying_ask", Math.max(uIn, utilityFloor), "clarify_before_external");
+  }
+
+  const hybridAllowedApp = isFriends || isNtwrk;
+  const hybridPocketTrigger = (nQ >= 1 && nQ < 6) || (input.supplyGapPocketCount ?? 0) >= 5;
+  if (
+    adult
+    && hybridAllowedApp
+    && input.canPublishExternalEvent === true
+    && input.anchorOptIn === true
+    && hybridPocketTrigger
+    && !(densityTier === "dense" && uIn >= 450)
+  ) {
+    return decide("hybrid_external_event", Math.max(uIn, 500), "sparse_medium_hybrid_event");
+  }
+
+  const prospectAllowedApp = (isDating || isFriends) && !isBusiness;
+  const prospectDenseSunset = (isDating ? nQ >= 3 : nQ >= 6) && uIn >= strongThreshold;
+  const prospectWaitThreshold = nQ === 0 ? 24 : 72;
+  if (
+    adult
+    && prospectAllowedApp
+    && !prospectDenseSunset
+    && input.externalSourcingEligible === true
+    && uProspect >= 500
+    && waitHours >= prospectWaitThreshold
+  ) {
+    return decide("external_prospect_warm_invite", uProspect, nQ === 0 ? "cold_start_prospect_sourcing" : "weak_supply_prospect_sourcing");
+  }
+
+  if (input.externalRecAllowed !== false && !proactiveExternalSunset && uExt >= extFloor) {
+    if (nQ === 0 && waitHours >= 24) {
+      return decide("external_recs_concierge", uExt, "day1_cold_start_external_recs");
+    }
+    const margin = densityTier === "sparse" ? 150 : 300;
+    if (uIn < strongThreshold && uExt >= uIn + margin && waitHours >= 48) {
+      return decide("external_recs_concierge", uExt, "external_recs_margin_win");
+    }
+  }
+
+  if (uIn >= utilityFloor) {
+    return decide("in_network", uIn, "in_network_above_floor");
+  }
+
+  const emptyWaitHours = (input.emptyWaitDays ?? emptyIntentDefaultWaitDays) * 24;
+  return decide("honest_wait", 0, waitHours >= emptyWaitHours ? "empty_intent_followup_ready" : "awaiting_supply");
 }

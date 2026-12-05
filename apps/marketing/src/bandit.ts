@@ -42,6 +42,24 @@ export const VALID_BANDIT_TRACKS: ReadonlySet<string> = new Set<BanditTrack>([
   "organic_play",
 ]);
 
+/** Canonical bandit arm IDs shared across the marketing engine, game session, and unified sim. */
+export const CANONICAL_GAME_BANDIT_ARMS: readonly string[] = [
+  "creator_video",
+  "vip_salon",
+  "street_fliering",
+  "bd_venue",
+  "event_activation",
+  "video_factory",
+  "social_organic",
+  "paid_meta",
+  "paid_tiktok",
+  "paid_google",
+  "cold_email",
+  "print_qr",
+  "agency_reserve",
+  "organic_play",
+];
+
 export type BanditArmState =
   | "active"
   | "scaled"
@@ -187,7 +205,35 @@ export interface BanditRebalanceInput {
   readonly weeksElapsed?: number;
   readonly dayOfCampaign?: number;
   readonly directNoShowRate?: number;
+  readonly demandMultipliers?: Readonly<Record<string, number>>;
   readonly policy?: Partial<BanditPolicyParams>;
+}
+
+/**
+ * Resolves an optional bounded supply-deficit demand multiplier in [0.5, 2.5] for a bandit arm.
+ * Returns 1 when no demand multipliers are supplied so baseline allocations stay bit-identical.
+ */
+export function resolveArmDemandMultiplier(
+  arm: Pick<BanditArm, "armKey" | "city" | "appId" | "desireLane" | "track">,
+  demandMultipliers?: Readonly<Record<string, number>>,
+): number {
+  if (!demandMultipliers) return 1;
+  const city = arm.city.trim().toLowerCase();
+  const lane = arm.desireLane?.trim().toLowerCase() ?? null;
+  const app = arm.appId;
+  const candidateKeys = [
+    arm.armKey,
+    ...(lane ? [`${city}:${lane}`, lane] : []),
+    `${city}:${app}`,
+    `${city}:${arm.track}`,
+  ];
+  for (const key of candidateKeys) {
+    const raw = demandMultipliers[key];
+    if (typeof raw === "number" && Number.isFinite(raw) && raw > 0) {
+      return Math.max(0.5, Math.min(2.5, raw));
+    }
+  }
+  return 1;
 }
 
 export interface BanditArmDecision {
@@ -720,7 +766,8 @@ export function computeBanditAllocations(
         : arm.verifiedT3Matches > 0
           ? policy.t3QualityWeight
           : 1;
-    const efficiency = (posterior * qualityRatio) / unitCostUsd;
+    const demandMultiplier = resolveArmDemandMultiplier(arm, input.demandMultipliers);
+    const efficiency = (posterior * qualityRatio * demandMultiplier) / unitCostUsd;
     sampledByKey.set(arm.armKey, {
       posterior,
       efficiency,

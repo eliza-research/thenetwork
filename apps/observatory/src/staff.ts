@@ -1,3 +1,4 @@
+import { RealClock, type Clock } from "@thenetwork/core";
 import { createHash, timingSafeEqual } from "node:crypto";
 import { appendFile, mkdir, readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
@@ -160,7 +161,8 @@ export class PgStaffRoles implements StaffRoleSource {
   private loadedAt = -Infinity;
   private failed = false;
   private skipped = new Set<string>();
-  constructor(private sql: SQL, private everyMs = 60_000, private staleMs = 5 * 60_000, private now: () => number = () => Date.now()) {}
+  private static readonly defaultClock: Clock = new RealClock();
+  constructor(private sql: SQL, private everyMs = 60_000, private staleMs = 5 * 60_000, private now: () => number = () => PgStaffRoles.defaultClock.now()) {}
   async start() {
     await this.load();
     this.timer = setInterval(() => { void this.load(); }, this.everyMs);
@@ -230,7 +232,8 @@ export class AccessVerifier {
     this.certsUrl = c.certsUrl ?? `${this.issuer}/cdn-cgi/access/certs`;
   }
 
-  private now() { return this.c.now?.() ?? Date.now(); }
+  private static readonly defaultClock: Clock = new RealClock();
+  private now() { return this.c.now?.() ?? AccessVerifier.defaultClock.now(); }
 
   private async key(kid: string): Promise<CryptoKey | undefined> {
     const age = this.now() - this.fetchedAt;

@@ -259,7 +259,16 @@ describe("External Service Digital Twin Fleet contract fidelity", () => {
     expect(env.ADZUNA_API_BASE_URL).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/jobs\/adzuna$/);
     expect(env.HN_ALGOLIA_BASE_URL).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/discovery\/hn$/);
     expect(env.TASKRABBIT_API_BASE_URL).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/exchange\/taskrabbit\/v1$/);
-    expect(env.THUMBTACK_API_BASE_URL).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/exchange\/thumbtack\/v1$/);
+    expect(env.THUMBTACK_API_BASE_URL).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/exchange\/thumbtack\/v2$/);
+    expect(env.PLATFORM_ENV).toBe("dev");
+    expect(env.OTP_PROVIDER).toBe("twilio");
+    expect(env.NETWORK_CLOUD_AUTH_MODE).toBe("staging-local");
+    expect(env.NETWORK_CLOUD_AUTH_API_ORIGIN).toBe(fleet.elizaCloud.origin);
+    expect(env.NETWORK_CLOUD_AUTH_LOGIN_ORIGIN).toBe(fleet.elizaCloud.origin);
+    expect(env.YELP_MCP_API_KEY).toBe(fleet.venues.yelpApiKey);
+    expect(env.TELEMETRY_SINK_URL).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/telemetry\/sink$/);
+    expect(env.WORK_EMAIL_API_URL).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/work-email$/);
+    expect(env.VIDEO_MEETING_API_URL).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/video$/);
     expect(env.NODE_EXTRA_CA_CERTS).toBe(fleet.tls.caCertPath);
 
     const futureMs = clock.now() + 60_000;
@@ -1440,7 +1449,7 @@ describe("External Service Digital Twin Fleet contract fidelity", () => {
       { system: "lever", slug: "plaid", companyName: "Plaid" },
       { system: "ashby", slug: "ramp", companyName: "Ramp" },
     ]).fetchCandidates(
-      { city: "nyc", domain: "business", kind: "ExtJobOrGig", publicTags: ["skill:typescript"], audienceCeiling: "AudienceAdult18", limit: 6 },
+      { city: "nyc", domain: "business", kind: "ExtJobOrGig", publicTags: [], audienceCeiling: "AudienceAdult18", limit: 6 },
       makeCtx(),
     );
     expect(atsRes.ok).toBe(true);
@@ -1500,7 +1509,7 @@ describe("External Service Digital Twin Fleet contract fidelity", () => {
     for (const platformEnv of ["staging", "production", undefined] as const) {
       const nonDev: Record<string, string | undefined> = {
         ...fleet.env(),
-        ...(platformEnv ? { PLATFORM_ENV: platformEnv } : {}),
+        PLATFORM_ENV: platformEnv,
         OTP_PROVIDER: "twilio",
       };
 
@@ -1956,5 +1965,151 @@ describe("External Service Digital Twin Fleet contract fidelity", () => {
       requests: Array<{ path: string; faultApplied?: string }>;
     };
     expect(tlsReqs.requests.some((r) => r.path === "/backup/heartbeat" && r.faultApplied === "timeout")).toBe(true);
+  });
+
+  test("exposes complete offline env vars, stateful work-comms/telemetry/tiles twins, true namespace isolation, and parity endpoints", async () => {
+    const env = fleet.env();
+    expect(env.PLATFORM_ENV).toBe("dev");
+    expect(env.OTP_PROVIDER).toBe("twilio");
+    expect(env.NETWORK_CLOUD_AUTH_MODE).toBe("staging-local");
+    expect(env.NETWORK_CLOUD_AUTH_API_ORIGIN).toBe(fleet.elizaCloud.origin);
+    expect(env.NETWORK_CLOUD_AUTH_LOGIN_ORIGIN).toBe(fleet.elizaCloud.origin);
+    expect(env.TELEMETRY_SINK_URL).toBe(fleet.webhooksSink.telemetrySinkUrl);
+    expect(env.OBS_TILE_URL).toBe(fleet.webhooksSink.tileUrlTemplate);
+    expect(env.YELP_MCP_API_KEY).toBeTruthy();
+    expect(env.WORK_EMAIL_API_URL).toBe(fleet.workComms.workEmailApiUrl);
+    expect(env.WORK_EMAIL_API_KEY).toBe(fleet.workComms.workEmailApiKey);
+    expect(env.VIDEO_MEETING_API_URL).toBe(fleet.workComms.videoMeetingApiUrl);
+    expect(env.VIDEO_MEETING_API_KEY).toBe(fleet.workComms.videoMeetingApiKey);
+
+    const unauthEmail = await fetch(`${fleet.workComms.workEmailApiUrl}/send`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ to: "a@example.test", subject: "Intro", text: "Hi" }),
+    });
+    expect(unauthEmail.status).toBe(401);
+
+    const sendEmail = await fetch(`${fleet.workComms.workEmailApiUrl}/send`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        authorization: `Bearer ${fleet.workComms.workEmailApiKey}`,
+        "x-vibestack-namespace": "ns-alpha",
+      },
+      body: JSON.stringify({ to: "alice@example.test", subject: "Warm intro", text: "Meet Bob" }),
+    });
+    expect(sendEmail.status).toBe(200);
+    const emailData = (await sendEmail.json()) as { ok: boolean; id: string; messageId: string };
+    expect(emailData.ok).toBe(true);
+    expect(emailData.id).toBeTruthy();
+
+    const bounceRes = await fetch(`${fleet.workComms.workEmailApiUrl}/bounce`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        authorization: `Bearer ${fleet.workComms.workEmailApiKey}`,
+        "x-vibestack-namespace": "ns-alpha",
+      },
+      body: JSON.stringify({ id: emailData.id, reason: "mailbox_full" }),
+    });
+    expect(bounceRes.status).toBe(200);
+
+    const createMeeting = await fetch(`${fleet.workComms.videoMeetingApiUrl}/meetings`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        authorization: `Bearer ${fleet.workComms.videoMeetingApiKey}`,
+        "x-vibestack-namespace": "ns-beta",
+      },
+      body: JSON.stringify({ title: "Intro chat", durationMinutes: 30 }),
+    });
+    expect(createMeeting.status).toBe(201);
+    const meeting = (await createMeeting.json()) as { ok: boolean; id: string; url: string };
+    expect(meeting.ok).toBe(true);
+    expect(meeting.url).toMatch(/^https:\/\/meet\.ntwrk\.party\/room\//);
+
+    const patchMeeting = await fetch(`${fleet.workComms.videoMeetingApiUrl}/meetings/${meeting.id}`, {
+      method: "PATCH",
+      headers: {
+        "content-type": "application/json",
+        authorization: `Bearer ${fleet.workComms.videoMeetingApiKey}`,
+        "x-vibestack-namespace": "ns-beta",
+      },
+      body: JSON.stringify({ title: "Intro chat (updated)" }),
+    });
+    expect(patchMeeting.status).toBe(200);
+
+    await fetch(`${fleet.workComms.origin}/__control/reset?namespace=ns-alpha`, { method: "POST" });
+    const alphaSent = (await (await fetch(`${fleet.workComms.workEmailApiUrl}/sent`, {
+      headers: {
+        authorization: `Bearer ${fleet.workComms.workEmailApiKey}`,
+        "x-vibestack-namespace": "ns-alpha",
+      },
+    })).json()) as { emails: unknown[] };
+    expect(alphaSent.emails).toHaveLength(0);
+
+    const betaMeetings = (await (await fetch(`${fleet.workComms.videoMeetingApiUrl}/meetings`, {
+      headers: {
+        authorization: `Bearer ${fleet.workComms.videoMeetingApiKey}`,
+        "x-vibestack-namespace": "ns-beta",
+      },
+    })).json()) as { meetings: Array<{ id: string; title: string }> };
+    expect(betaMeetings.meetings).toHaveLength(1);
+    expect(betaMeetings.meetings[0]!.title).toBe("Intro chat (updated)");
+
+    const workAllState = (await (await fetch(`${fleet.workComms.origin}/__control/state?all=1`)).json()) as {
+      ok: boolean;
+      namespaces: Record<string, { meetings: number }>;
+    };
+    expect(workAllState.ok).toBe(true);
+    expect(workAllState.namespaces["ns-beta"]?.meetings).toBe(1);
+
+    const telemetryRes = await fetch(fleet.webhooksSink.telemetrySinkUrl, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-vibestack-namespace": "ns-beta" },
+      body: JSON.stringify({ event: "site_visit", path: "/" }),
+    });
+    expect(telemetryRes.status).toBe(200);
+
+    const tileRes = await fetch(
+      fleet.webhooksSink.tileUrlTemplate.replace("{z}", "12").replace("{x}", "1205").replace("{y}", "1539"),
+    );
+    expect(tileRes.status).toBe(200);
+    expect(tileRes.headers.get("content-type")).toBe("image/png");
+    const pngBytes = new Uint8Array(await tileRes.arrayBuffer());
+    expect(Array.from(pngBytes.slice(0, 4))).toEqual([0x89, 0x50, 0x4e, 0x47]);
+
+    const legacySend = await fetch(`${fleet.blooio.server.origin}/v1/api/send-message`, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Bearer ${fleet.blooio.apiKey}` },
+      body: JSON.stringify({ to: "+12125550199", text: "Legacy send check" }),
+    });
+    expect(legacySend.status).toBe(201);
+
+    const modelsRes = await fetch(`${fleet.llm.surplusBaseUrl}/models`, {
+      headers: { authorization: `Bearer ${fleet.llm.surplusApiKey}` },
+    });
+    expect(modelsRes.status).toBe(200);
+    const modelsJson = (await modelsRes.json()) as { data: Array<{ id: string }> };
+    expect(modelsJson.data.some((m) => m.id === "gpt-6-luna")).toBe(true);
+
+    for (const ds of ["ecmv-9xxi.json", "43nn-pn8j.json", "9s3h-dpkz.json", "hrvs-fxs2.json"]) {
+      const dsRes = await fetch(`${fleet.publicEvents.server.origin}/resource/${ds}`);
+      expect(dsRes.status).toBe(200);
+      const rows = (await dsRes.json()) as unknown[];
+      expect(rows.length).toBeGreaterThan(0);
+    }
+
+    const ttNoAuth = await fetch(`${fleet.externalRecs.thumbtackBaseUrl}/pros`);
+    expect(ttNoAuth.status).toBe(401);
+    const ttV2 = await fetch(`${fleet.externalRecs.thumbtackBaseUrl}/pros`, {
+      headers: { authorization: `Bearer ${fleet.externalRecs.thumbtackApiToken}` },
+    });
+    expect(ttV2.status).toBe(200);
+
+    const adzunaGb = await fetch(
+      `${fleet.externalRecs.adzunaBaseUrl}/v1/api/jobs/gb/search/2?app_id=${fleet.externalRecs.adzunaAppId}&app_key=${fleet.externalRecs.adzunaAppKey}`,
+    );
+    expect(adzunaGb.status).toBe(200);
   });
 });

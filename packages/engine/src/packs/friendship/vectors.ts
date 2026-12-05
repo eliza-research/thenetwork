@@ -22,10 +22,61 @@ const MIDDLE_ENERGY = 1;
 const KM_PER_DEGREE_NORTH = 111;
 const KM_PER_DEGREE_EAST = 84;
 
-function weekendLean(w: World, id: MemberId): number {
-  const days = (friendsInfo(w).get(id)?.standing ?? []).flatMap(s => s.byDay);
-  if (days.length === 0) return 500;
-  return Math.floor((1000 * days.filter(d => d === 0 || d === 6).length) / days.length);
+function popcount21(x: number): number {
+  let v = x & 0x1fffff;
+  let c = 0;
+  while (v) {
+    v &= v - 1;
+    c++;
+  }
+  return c;
+}
+
+const slotMasksByWorld = new WeakMap<World, Map<MemberId, number>>();
+
+const WEEKEND_BITMASK = (7 << 0) | (7 << 18);
+
+function slotMaskMap(w: World): Map<MemberId, number> {
+  let map = slotMasksByWorld.get(w);
+  if (!map) {
+    map = new Map();
+    for (const [id, info] of friendsInfo(w)) {
+      let mask = 0;
+      for (const s of info.standing) {
+        const am = s.startHour < 12;
+        const pm = s.startHour >= 12 && s.startHour < 17;
+        const eve = s.startHour >= 17;
+        for (const d of s.byDay) {
+          if (d < 0 || d > 6) continue;
+          if (am) mask |= 1 << (d * 3);
+          if (pm) mask |= 1 << (d * 3 + 1);
+          if (eve) mask |= 1 << (d * 3 + 2);
+        }
+      }
+      map.set(id, mask);
+    }
+    slotMasksByWorld.set(w, map);
+  }
+  return map;
+}
+
+function slotMaskCadenceTrait(mask: number): number {
+  const total = popcount21(mask);
+  if (total === 0) return 500;
+  return Math.floor((pairValueScale * popcount21(mask & WEEKEND_BITMASK)) / total);
+}
+
+export function weeklySlotBitmask(w: World, id: MemberId): number {
+  return slotMaskMap(w).get(id) ?? 0;
+}
+
+export function weeklySlotJaccardPm(maskA: number, maskB: number): number {
+  const a = maskA & 0x1fffff;
+  const b = maskB & 0x1fffff;
+  if (a === 0 || b === 0) return 500;
+  const union = popcount21(a | b);
+  if (union === 0) return 500;
+  return Math.floor((pairValueScale * popcount21(a & b)) / union);
 }
 
 const homeOf = (w: World, id: MemberId) => friendsInfo(w).get(id)?.home;
@@ -64,15 +115,15 @@ function lifeStageKey(w: World, id: MemberId, v: HumanVector): string | undefine
   return friendsInfo(w).get(id)?.lifeStage?.trim().toLowerCase() || undefined;
 }
 
-function baseFriendUtility(a: MatchProfile, b: MatchProfile): number {
+function baseFriendUtility(w: World, a: MatchProfile, b: MatchProfile): number {
   const ta = a.traits, tb = b.traits;
   const d0 = Math.abs(ta[0]! - tb[0]!) * 50;
   const d1 = Math.abs(ta[1]! - tb[1]!) * 50;
-  const d2 = Math.abs(ta[2]! - tb[2]!);
   const d3 = Math.abs(ta[3]! - tb[3]!) * 250;
   const c0 = d0 < pairValueScale ? pairValueScale - d0 : 0;
   const c1 = d1 < pairValueScale ? pairValueScale - d1 : 0;
-  const c2 = d2 < pairValueScale ? pairValueScale - d2 : 0;
+  const masks = slotMaskMap(w);
+  const c2 = weeklySlotJaccardPm(masks.get(a.memberId) ?? 0, masks.get(b.memberId) ?? 0);
   const c3 = d3 < pairValueScale ? pairValueScale - d3 : 0;
   const closeness = (c0 + c1 + c2 + c3) >> 2;
   const comp = a.seeks.length > 0 ? Math.floor((pairValueScale * intersectCount(a.seeks, b.offers)) / a.seeks.length) : 0;
@@ -89,15 +140,85 @@ function friendsTagBonus(w: World, a: MatchProfile, b: MatchProfile): number {
   return boundedTagDeltaPm(aff, "Friend");
 }
 
+const warmNeighborsCache = new WeakMap<World, Map<MemberId, ReadonlySet<MemberId>>>();
+
+function warmNeighborsOf(w: World): Map<MemberId, ReadonlySet<MemberId>> {
+  let cached = warmNeighborsCache.get(w);
+  if (cached) return cached;
+  const mutable = new Map<MemberId, Set<MemberId>>();
+  const add = (x: MemberId, y: MemberId) => {
+    if (x === y) return;
+    let s = mutable.get(x);
+    if (!s) { s = new Set(); mutable.set(x, s); }
+    s.add(y);
+  };
+  for (const e of w.input.edges ?? []) {
+    if (
+      e.type !== "vouched_for" && e.type !== "knows" && e.type !== "met"
+      && e.type !== "enjoyed" && e.type !== "would_interact_again" && e.type !== "invited_by"
+    ) continue;
+    const from = w.canonical(e.from);
+    const to = w.canonical(e.to);
+    if (!w.get(from) || !w.get(to)) continue;
+    add(from, to);
+    add(to, from);
+  }
+  cached = mutable;
+  warmNeighborsCache.set(w, cached);
+  return cached;
+}
+
+const FRIEND_TWO_HOP_CAP = 60;
+const FRIEND_SLOT_OVERLAP_CAP = 20;
+
+function twoHopWarmthBonus(w: World, a: MemberId, b: MemberId): number {
+  const map = warmNeighborsOf(w);
+  const na = map.get(a);
+  const nb = map.get(b);
+  if (!na || !nb || na.size === 0 || nb.size === 0) return 0;
+  const [small, large] = na.size <= nb.size ? [na, nb] : [nb, na];
+  let shared = 0;
+  for (const u of small) {
+    if (u !== a && u !== b && large.has(u)) shared++;
+  }
+  if (shared === 0) return 0;
+  return Math.min(FRIEND_TWO_HOP_CAP, Math.round(25 * Math.log(1 + shared)));
+}
+
+function scheduleSlotOverlapBonus(w: World, a: MemberId, b: MemberId): number {
+  const sa = friendsInfo(w).get(a)?.standing;
+  const sb = friendsInfo(w).get(b)?.standing;
+  if (!sa?.length || !sb?.length) return 0;
+  const keysA = new Set<string>();
+  for (const s of sa) for (const d of s.byDay) keysA.add(`${d}:${s.startHour}`);
+  let overlap = 0;
+  const seenB = new Set<string>();
+  for (const s of sb) {
+    for (const d of s.byDay) {
+      const k = `${d}:${s.startHour}`;
+      if (seenB.has(k)) continue;
+      seenB.add(k);
+      if (keysA.has(k)) overlap++;
+    }
+  }
+  if (overlap === 0) return 0;
+  return Math.min(FRIEND_SLOT_OVERLAP_CAP, Math.round((FRIEND_SLOT_OVERLAP_CAP * Math.min(3, overlap)) / 3));
+}
+
 function friendsPackValue(w: World, a: MatchProfile, b: MatchProfile): number {
-  const base = baseFriendUtility(a, b);
+  const base = baseFriendUtility(w, a, b);
   const tagBonus = friendsTagBonus(w, a, b);
+  const sharedContextBonus = twoHopWarmthBonus(w, a.memberId, b.memberId) + scheduleSlotOverlapBonus(w, a.memberId, b.memberId);
   if (isMinor(w, a.memberId) || isMinor(w, b.memberId)) {
-    return tagBonus === 0 ? base : Math.min(pairValueScale, base + tagBonus);
+    const total = tagBonus + sharedContextBonus;
+    return total === 0 ? base : Math.min(pairValueScale, base + total);
   }
   const va = humanVectorOf(w, a.memberId);
   const vb = humanVectorOf(w, b.memberId);
-  if (!va || !vb) return tagBonus === 0 ? base : Math.min(pairValueScale, base + tagBonus);
+  if (!va || !vb) {
+    const total = tagBonus + sharedContextBonus;
+    return total === 0 ? base : Math.min(pairValueScale, base + total);
+  }
 
   const ea = va.explicitSignals;
   const eb = vb.explicitSignals;
@@ -122,7 +243,7 @@ function friendsPackValue(w: World, a: MatchProfile, b: MatchProfile): number {
     if (!discOk) return 0;
   }
 
-  let delta = tagBonus;
+  let delta = tagBonus + sharedContextBonus;
   if (ea.spendTier || eb.spendTier) {
     const tierA = va.horizontal.lifestyle.spendComfortTier;
     const tierB = vb.horizontal.lifestyle.spendComfortTier;
@@ -156,18 +277,21 @@ const FRIEND_UNTOUCHED_BASE_CAP = directedUtility([
 ]);
 
 function friendsPackBound(w: World, a: MatchProfile, b: MatchProfile): number {
-  const base = baseFriendUtility(a, b);
+  const base = baseFriendUtility(w, a, b);
   const clsA = a.packClass ?? 0;
   const clsB = b.packClass ?? 0;
   const tagCap = ((clsA & 2) !== 0 && (clsB & 2) !== 0) ? TAG_DELTA_CAP_BY_LANE.Friend : 0;
-  if ((clsA & 1) === 0 && (clsB & 1) === 0) return tagCap === 0 ? base : Math.min(pairValueScale, base + tagCap);
-  if (isMinor(w, a.memberId) || isMinor(w, b.memberId)) return tagCap === 0 ? base : Math.min(pairValueScale, base + tagCap);
+  const sharedCap = (((clsA & 4) !== 0 && (clsB & 4) !== 0) ? FRIEND_TWO_HOP_CAP : 0)
+    + (((clsA & 8) !== 0 && (clsB & 8) !== 0) ? FRIEND_SLOT_OVERLAP_CAP : 0);
+  const commonCap = tagCap + sharedCap;
+  if ((clsA & 1) === 0 && (clsB & 1) === 0) return commonCap === 0 ? base : Math.min(pairValueScale, base + commonCap);
+  if (isMinor(w, a.memberId) || isMinor(w, b.memberId)) return commonCap === 0 ? base : Math.min(pairValueScale, base + commonCap);
   const va = humanVectorOf(w, a.memberId);
   const vb = humanVectorOf(w, b.memberId);
-  if (!va || !vb) return tagCap === 0 ? base : Math.min(pairValueScale, base + tagCap);
+  if (!va || !vb) return commonCap === 0 ? base : Math.min(pairValueScale, base + commonCap);
   const ea = va.explicitSignals;
   const eb = vb.explicitSignals;
-  let bonus = tagCap;
+  let bonus = commonCap;
   if (ea.spendTier || eb.spendTier) bonus += 240;
   if (lifeStageKey(w, a.memberId, va) && lifeStageKey(w, b.memberId, vb)) bonus += 110;
   if (ea.depth && eb.depth) bonus += 100;
@@ -185,6 +309,8 @@ function friendsPackClass(w: World, entity: MatchEntity): number {
     }
   }
   if (memberStructuredTags(w, entity.memberId, "Friend").length > 0) cls |= 2;
+  if ((warmNeighborsOf(w).get(entity.memberId)?.size ?? 0) > 0) cls |= 4;
+  if ((friendsInfo(w).get(entity.memberId)?.standing.length ?? 0) > 0) cls |= 8;
   return cls;
 }
 
@@ -192,15 +318,18 @@ function friendsPackClassCap(w: World, a: MatchProfile, partnerClass: number, un
   if (!untouched) return pairValueScale;
   const clsA = a.packClass ?? 0;
   const tagCap = ((clsA & 2) !== 0 && (partnerClass & 2) !== 0) ? TAG_DELTA_CAP_BY_LANE.Friend : 0;
-  if ((clsA & 1) === 0 && (partnerClass & 1) === 0) return Math.min(pairValueScale, FRIEND_UNTOUCHED_BASE_CAP + tagCap);
-  if (isMinor(w, a.memberId)) return Math.min(pairValueScale, FRIEND_UNTOUCHED_BASE_CAP + tagCap);
+  const sharedCap = (((clsA & 4) !== 0 && (partnerClass & 4) !== 0) ? FRIEND_TWO_HOP_CAP : 0)
+    + (((clsA & 8) !== 0 && (partnerClass & 8) !== 0) ? FRIEND_SLOT_OVERLAP_CAP : 0);
+  const commonCap = tagCap + sharedCap;
+  if ((clsA & 1) === 0 && (partnerClass & 1) === 0) return Math.min(pairValueScale, FRIEND_UNTOUCHED_BASE_CAP + commonCap);
+  if (isMinor(w, a.memberId)) return Math.min(pairValueScale, FRIEND_UNTOUCHED_BASE_CAP + commonCap);
   const va = humanVectorOf(w, a.memberId);
-  if (!va) return Math.min(pairValueScale, FRIEND_UNTOUCHED_BASE_CAP + tagCap);
+  if (!va) return Math.min(pairValueScale, FRIEND_UNTOUCHED_BASE_CAP + commonCap);
   const ea = va.explicitSignals;
   if ((partnerClass & 1) === 0) {
-    return Math.min(pairValueScale, FRIEND_UNTOUCHED_BASE_CAP + tagCap + (ea.spendTier ? 240 : 0));
+    return Math.min(pairValueScale, FRIEND_UNTOUCHED_BASE_CAP + commonCap + (ea.spendTier ? 240 : 0));
   }
-  let bonus = 240 + tagCap;
+  let bonus = 240 + commonCap;
   if (lifeStageKey(w, a.memberId, va)) bonus += 110;
   if (ea.depth) bonus += 100;
   if (ea.humor) bonus += 100;
@@ -245,7 +374,7 @@ export const friendshipVectors: PackVectors = {
       return [
         Math.round(home.lat * KM_PER_DEGREE_NORTH),
         Math.round(home.lng * KM_PER_DEGREE_EAST),
-        weekendLean(w, id),
+        slotMaskCadenceTrait(weeklySlotBitmask(w, id)),
         ENERGY.get(friendsInfo(w).get(id)?.energy ?? "") ?? MIDDLE_ENERGY,
       ];
     },

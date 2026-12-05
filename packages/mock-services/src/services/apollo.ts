@@ -385,8 +385,9 @@ export async function handleApolloRequest(
         return false;
       }
       if (locations.length > 0) {
-        const loc = `${org.city} ${org.state} ${org.country}`.toLowerCase();
-        if (!locations.some((l) => loc.includes(l))) return false;
+        const normalizeLoc = (value: string): string => value.toLowerCase().replace(/,/g, " ").replace(/\s+/g, " ").trim();
+        const loc = normalizeLoc(`${org.city} ${org.state} ${org.country}`);
+        if (!locations.some((l) => loc.includes(normalizeLoc(l)))) return false;
       }
       return true;
     });

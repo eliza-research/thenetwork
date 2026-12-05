@@ -1379,11 +1379,183 @@ begin
     end;
     $fn$;
 
+    create table if not exists marketing.supply_gap_signals (
+      city                text not null,
+      app_id              text not null,
+      domain              text not null,
+      desire_lane         text not null,
+      distinct_adults     integer not null default 0,
+      engagement_count    integer not null default 0,
+      top_tags            text[] not null default '{}',
+      explicit_cold_start boolean not null default false,
+      observed_at         timestamptz not null default now(),
+      updated_at          timestamptz not null default now(),
+      primary key (city, app_id, domain, desire_lane)
+    );
+
+    create index if not exists idx_marketing_supply_gap_signals_city
+      on marketing.supply_gap_signals (city, observed_at desc);
+
+    create or replace function marketing.supply_deficit_k5(
+      p_city text default null
+    ) returns table (
+      app_id text,
+      city text,
+      domain text,
+      desire_lane text,
+      active_adult_bucket integer,
+      unmet_adult_bucket integer,
+      deficit_ratio_bps integer,
+      top_tags text[],
+      signal_source text
+    )
+    language plpgsql
+    security definer
+    set search_path = pg_catalog
+    as $fn$
+    declare
+      v_city text := nullif(lower(btrim(p_city)), '');
+      v_has_intents boolean := to_regclass('network.intents') is not null;
+      v_has_participations boolean := to_regclass('network.participations') is not null;
+      v_has_ext_feedback boolean := to_regclass('network.external_rec_feedback') is not null;
+    begin
+      if v_has_intents and v_has_participations then
+        return query
+        with adult_members as (
+          select m.app_id, lower(m.home_city) as city, m.id as member_id
+          from network.members m
+          left join platform.people p on p.id = m.person_id
+          where m.account_status = 'active'
+            and (
+              (m.age is not null and m.age >= 18)
+              or (p.lowest_age is not null and p.lowest_age >= 18)
+            )
+            and (m.age is null or m.age >= 18)
+            and (p.lowest_age is null or p.lowest_age >= 18)
+            and not exists (
+              select 1 from platform.person_minor_signals ms where ms.person_id = m.person_id
+            )
+            and (v_city is null or lower(m.home_city) = v_city)
+        ),
+        active_by_net as (
+          select am.app_id, am.city, count(*)::integer as adult_cnt
+          from adult_members am
+          group by am.app_id, am.city
+        ),
+        unmet_by_net as (
+          select am.app_id, am.city, count(distinct am.member_id)::integer as unmet_cnt
+          from adult_members am
+          where exists (
+            select 1 from network.intents i
+            where i.app_id = am.app_id and i.member_id = am.member_id and i.status = 'active'
+          )
+            and not exists (
+              select 1 from network.participations pa
+              where pa.app_id = am.app_id
+                and pa.member_id = am.member_id
+                and pa.status in ('yes', 'booked', 'attended')
+            )
+          group by am.app_id, am.city
+        ),
+        network_deficits as (
+          select
+            n.app_id,
+            n.city,
+            case
+              when n.app_id = 'slop' then 'dating'
+              when n.app_id = 'peon' then 'business'
+              else 'friendship'
+            end as domain,
+            case
+              when n.app_id = 'slop' then 'soulmate_dating'
+              when n.app_id = 'peon' then 'money_work'
+              else 'ideal_friends'
+            end as desire_lane,
+            case
+              when coalesce(ac.adult_cnt, 0) < 5 then 0
+              else (floor(ac.adult_cnt / 5.0)::integer * 5)
+            end as active_adult_bucket,
+            case
+              when coalesce(uc.unmet_cnt, 0) < 5 then 0
+              else (floor(uc.unmet_cnt / 5.0)::integer * 5)
+            end as unmet_adult_bucket,
+            case
+              when coalesce(ac.adult_cnt, 0) >= 5 and coalesce(uc.unmet_cnt, 0) >= 5
+                then least(10000, round((uc.unmet_cnt::numeric / greatest(1, ac.adult_cnt)) * 10000)::integer)
+              when coalesce(ac.adult_cnt, 0) < 5 and n.matching_enabled
+                then 10000
+              else 0
+            end as deficit_ratio_bps,
+            '{}'::text[] as top_tags,
+            'network_live'::text as signal_source
+          from platform.networks n
+          left join active_by_net ac on ac.app_id = n.app_id and ac.city = n.city
+          left join unmet_by_net uc on uc.app_id = n.app_id and uc.city = n.city
+          where v_city is null or n.city = v_city
+        ),
+        signal_deficits as (
+          select
+            s.app_id,
+            lower(s.city) as city,
+            s.domain,
+            s.desire_lane,
+            coalesce(ac.adult_cnt / 5 * 5, 0)::integer as active_adult_bucket,
+            case
+              when s.distinct_adults >= 5 then (floor(s.distinct_adults / 5.0)::integer * 5)
+              when s.explicit_cold_start then 5
+              else 0
+            end as unmet_adult_bucket,
+            case
+              when s.distinct_adults >= 5 or s.explicit_cold_start
+                then least(10000, greatest(2500, round((greatest(s.distinct_adults, 5)::numeric / greatest(5, coalesce(ac.adult_cnt, 5))) * 10000)::integer))
+              else 0
+            end as deficit_ratio_bps,
+            coalesce(s.top_tags, '{}'::text[]) as top_tags,
+            case when s.explicit_cold_start then 'cold_start_signal' else 'fallback_pocket_k5' end as signal_source
+          from marketing.supply_gap_signals s
+          left join active_by_net ac on ac.app_id = s.app_id and ac.city = lower(s.city)
+          where (s.distinct_adults >= 5 or s.explicit_cold_start)
+            and (v_city is null or lower(s.city) = v_city)
+        )
+        select nd.* from network_deficits nd
+        where nd.unmet_adult_bucket >= 5 or nd.deficit_ratio_bps >= 5000
+        union all
+        select sd.* from signal_deficits sd
+        order by 2, 1, 4;
+      else
+        return query
+        select
+          s.app_id,
+          lower(s.city) as city,
+          s.domain,
+          s.desire_lane,
+          0::integer as active_adult_bucket,
+          case
+            when s.distinct_adults >= 5 then (floor(s.distinct_adults / 5.0)::integer * 5)
+            when s.explicit_cold_start then 5
+            else 0
+          end as unmet_adult_bucket,
+          case
+            when s.distinct_adults >= 5 or s.explicit_cold_start then 10000
+            else 0
+          end as deficit_ratio_bps,
+          coalesce(s.top_tags, '{}'::text[]) as top_tags,
+          case when s.explicit_cold_start then 'cold_start_signal' else 'fallback_pocket_k5' end as signal_source
+        from marketing.supply_gap_signals s
+        where (s.distinct_adults >= 5 or s.explicit_cold_start)
+          and (v_city is null or lower(s.city) = v_city)
+        order by 2, 1, 4;
+      end if;
+    end;
+    $fn$;
+
     revoke all on function marketing.contact_fence(text, text, date) from public;
     revoke all on function marketing.supply_demand_k5(text) from public;
+    revoke all on function marketing.supply_deficit_k5(text) from public;
     if exists (select 1 from pg_roles where rolname = 'network_service') then
       grant execute on function marketing.contact_fence(text, text, date) to network_service;
       grant execute on function marketing.supply_demand_k5(text) to network_service;
+      grant execute on function marketing.supply_deficit_k5(text) to network_service;
     end if;
     end if;
   end if;

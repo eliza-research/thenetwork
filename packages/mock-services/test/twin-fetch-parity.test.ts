@@ -191,6 +191,12 @@ const RULE_PROBES: Readonly<Record<string, RuleProbe>> = {
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ prompt: "West Village coffee salon" }),
   },
+  work_comms_daily: {
+    url: "https://api.daily.co/v1/rooms",
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: "Bearer daily-twin-key" },
+    body: JSON.stringify({ name: "peon-parity-room", privacy: "private" }),
+  },
   eliza_cloud: {
     url: "https://cloud-staging.eliza.app/authorize?challenge=abc&state=st1&networkSite=http://127.0.0.1:5103",
     method: "GET",
@@ -277,6 +283,22 @@ const RULE_PROBES: Readonly<Record<string, RuleProbe>> = {
     url: "https://pro-api.thumbtack.com/v1/pros?city=nyc",
     method: "GET",
   },
+  yelp_mcp: {
+    url: "https://mcp.yelp.com/mcp",
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "yelp_venue_tiebreak", arguments: { venueId: "v_1" } } }),
+  },
+  indeed_mcp: {
+    url: "https://mcp.indeed.com/mcp",
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "search_jobs", arguments: { city: "nyc", keywords: "engineer" } } }),
+  },
+  osm_tiles: {
+    url: "https://tile.openstreetmap.org/12/1205/1539.png",
+    method: "GET",
+  },
   meetup_graphql: {
     url: "https://api.meetup.com/gql",
     method: "POST",
@@ -330,6 +352,22 @@ const RULE_PROBES: Readonly<Record<string, RuleProbe>> = {
   austin_opendata: {
     url: "https://data.austintexas.gov/resource/ecmv-9xxi.json?$limit=5",
     method: "GET",
+  },
+  miami_opendata: {
+    url: "https://opendata.miamidade.gov/resource/events.json?$limit=5",
+    method: "GET",
+  },
+  runway: {
+    url: "https://api.dev.runwayml.com/v1/image_to_video",
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ promptText: "probe clip" }),
+  },
+  heygen: {
+    url: "https://api.heygen.com/v2/video/generate",
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ title: "probe avatar" }),
   },
   discovery_hn: {
     url: "https://hn.algolia.com/api/v1/search?query=nyc",

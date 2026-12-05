@@ -17,3 +17,4 @@ export * from "./services/public-events.ts";
 export * from "./services/cf-access.ts";
 export * from "./services/webhooks-sink.ts";
 export * from "./services/external-recs.ts";
+export * from "./services/work-comms.ts";

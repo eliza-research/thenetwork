@@ -16,6 +16,8 @@ import { serveHttp, type HttpServer } from "../../packages/core/src/runtime/http
 import { SQL } from "../../packages/core/src/runtime/postgres.ts";
 import type { AppId } from "../../packages/platform/src/apps.ts";
 import { REVIEW_JUDGE_PROMPT_VERSION, SIM_REVIEW_JUDGE, type ReviewPacket } from "../../packages/engine/src/reviewJudge.ts";
+import { ALL_SEED_VENUES } from "../../packages/core/src/cities.ts";
+import { isVenueAllAges } from "../../packages/core/src/venues.ts";
 import { VENUES } from "../../packages/network/src/geo.ts";
 import { Browser, newPhone, pgAvailable, signIn, startStack, TURN_SECRET, webJoin, type Stack } from "./harness.ts";
 
@@ -203,7 +205,9 @@ describe.skipIf(!pgAvailable)("spec/friendIntroAge.md and spec/teenIntroSwitch.m
     const startMinute = meeting.hour * 60 + meeting.minute;
     expect(startMinute).toBeGreaterThanOrEqual(10 * 60);
     expect(startMinute + 2 * 60).toBeLessThanOrEqual(19 * 60);
-    expect(VENUES.find(place => place.id === booked?.venueId)?.allAges).toBe(true);
+    const bookedVenue = VENUES.find(place => place.id === booked?.venueId);
+    const seededVenue = ALL_SEED_VENUES.find(place => place.id === booked?.venueId);
+    expect(bookedVenue ? bookedVenue.allAges === true : seededVenue ? isVenueAllAges(seededVenue) : false).toBe(true);
     expect(secondYes.replies.join("\n")).toMatch(/\bLena\b/);
     expect(secondYes.replyIds).not.toHaveLength(0);
     const ack: TurnReceiptRequest = { channel: "blooio", messageId, replyIds: secondYes.replyIds, outcome: "accepted",

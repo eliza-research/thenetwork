@@ -553,8 +553,30 @@ export async function handleStripeRequest(
       };
     }
     if (req.method === "POST") {
+      const amount = Math.round(numField(body, "amount", 0));
+      if (!Number.isFinite(amount) || amount <= 0) {
+        return {
+          service: "stripe",
+          response: jsonResponse(
+            { error: { type: "invalid_request_error", code: "parameter_invalid_integer", message: "Transfer amount must be positive" } },
+            400,
+            headers,
+          ),
+          rateLimit: rateMeta,
+        };
+      }
+      if (amount > ctx.state.stripeBalanceCents) {
+        return {
+          service: "stripe",
+          response: jsonResponse(
+            { error: { type: "invalid_request_error", code: "insufficient_funds", message: "Insufficient funds in balance for transfer" } },
+            402,
+            headers,
+          ),
+          rateLimit: rateMeta,
+        };
+      }
       const id = ctx.registry.nextId(ctx.state, "tr");
-      const amount = Math.max(0, Math.round(numField(body, "amount", 0)));
       const currency = strField(body, "currency", "usd").toLowerCase();
       const destination = strField(body, "destination", "acct_mock");
       const description = strField(body, "description") || undefined;
@@ -587,7 +609,7 @@ export async function handleStripeRequest(
       };
       ctx.state.stripeTransfers.set(id, transfer);
       st.transfers.set(id, transfer);
-      ctx.state.stripeBalanceCents = Math.max(0, ctx.state.stripeBalanceCents - amount);
+      ctx.state.stripeBalanceCents -= amount;
       const resp: Record<string, unknown> = {
         id: transfer.id,
         object: transfer.object,
