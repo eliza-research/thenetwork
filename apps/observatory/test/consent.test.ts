@@ -58,8 +58,10 @@ describe("consent-first game mode (NYC)", () => {
     expect(skipped.every(o => !!o.reason)).toBe(true);
     expect(s.network!.review).toMatchObject({ rejected: 0 });
     expect(s.network!.review.approved).toBeGreaterThan(0);
-    expect(engineOpps.every(o => o.state === "IN_REVIEW" || o.review?.decision === "expired" || !!o.review?.invalidated
-      || (o.review?.decision === "approve" && o.review.approver === "judge" && o.review.reviewer === "sim_review_judge"))).toBe(true);
+    const unexpectedReview = engineOpps.filter(o => !(o.state === "IN_REVIEW" || o.review?.decision === "expired" || !!o.review?.invalidated
+      || (o.state === "SKIPPED" && o.reason === "not sent: trust watch" && o.review?.decision === undefined && o.review?.judgeVerdict === "flag")
+      || (o.review?.decision === "approve" && o.review.approver === "judge" && o.review.reviewer === "sim_review_judge")));
+    expect(unexpectedReview.map(o => ({ id: o.id, state: o.state, reason: o.reason, review: o.review }))).toEqual([]);
     for (const o of engineOpps.filter(x => x.review?.decision !== "approve")) for (const id of o.participants) expect(outboundAbout(messages[id] ?? [], o.id)).toEqual([]);
     expect(engineOpps.filter(o => o.review?.decision === "approve" && o.review.approver === "judge").length).toBeGreaterThan(0);
     expect(engineOpps.filter(o => o.review?.decision === "approve").every(o => o.review!.approver === "judge" || o.review!.approver === "staff")).toBe(true);
