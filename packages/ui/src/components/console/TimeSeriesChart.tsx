@@ -1,4 +1,4 @@
-import { type ComponentProps, type ReactNode, useState } from "react";
+import { type ComponentProps, type KeyboardEvent, type ReactNode, useState } from "react";
 import { cn, focusRing } from "../../lib/cn.ts";
 
 /** One of the six categorical chart color tokens. */
@@ -116,7 +116,7 @@ export function TimeSeriesChart({
 
   const width = 640;
   const height = 220;
-  const padLeft = 48;
+  const padLeft = 60;
   const padRight = 16;
   const padTop = 12;
   const padBottom = 28;
@@ -145,6 +145,24 @@ export function TimeSeriesChart({
   const activeIndex = hoverIndex !== null && hoverIndex < labels.length ? hoverIndex : null;
   const slotWidth = plotW / labels.length;
 
+  const handlePlotKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.key === "ArrowRight") {
+      event.preventDefault();
+      setHoverIndex((prev) => (prev === null ? 0 : Math.min(labels.length - 1, prev + 1)));
+    } else if (event.key === "ArrowLeft") {
+      event.preventDefault();
+      setHoverIndex((prev) => (prev === null ? labels.length - 1 : Math.max(0, prev - 1)));
+    } else if (event.key === "Home") {
+      event.preventDefault();
+      setHoverIndex(0);
+    } else if (event.key === "End") {
+      event.preventDefault();
+      setHoverIndex(labels.length - 1);
+    } else if (event.key === "Escape") {
+      setHoverIndex(null);
+    }
+  };
+
   return (
     <div className={cn("flex flex-col gap-3 rounded-md border border-border bg-card p-3 text-card-foreground", className)} {...props}>
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -166,24 +184,36 @@ export function TimeSeriesChart({
             </button>
           ))}
         </div>
-        {activeIndex !== null ? (
-          <div className="flex flex-wrap items-center gap-3 rounded-sm bg-muted/60 px-2.5 py-1 text-xs tabular-nums">
-            <span className="font-medium text-foreground">{labels[activeIndex]}</span>
-            {visibleSeries.map((item) => {
-              const val = item.values[activeIndex];
-              return (
-                <span key={item.id} className="inline-flex items-center gap-1 text-muted-foreground">
-                  <span aria-hidden className={cn("size-1.5 rounded-sm", swatchClass[item.token])} />
-                  <span>{item.label}:</span>
-                  <span className="font-medium text-foreground">{val == null || !Number.isFinite(val) ? "—" : (item.format ?? yFormat)(val)}</span>
-                </span>
-              );
-            })}
-          </div>
-        ) : null}
+        <div aria-live="polite">
+          {activeIndex !== null ? (
+            <div className="flex flex-wrap items-center gap-3 rounded-sm bg-muted/60 px-2.5 py-1 text-xs tabular-nums">
+              <span className="font-medium text-foreground">{labels[activeIndex]}</span>
+              {visibleSeries.map((item) => {
+                const val = item.values[activeIndex];
+                return (
+                  <span key={item.id} className="inline-flex items-center gap-1 text-muted-foreground">
+                    <span aria-hidden className={cn("size-1.5 rounded-sm", swatchClass[item.token])} />
+                    <span>{item.label}:</span>
+                    <span className="font-medium text-foreground">{val == null || !Number.isFinite(val) ? "—" : (item.format ?? yFormat)(val)}</span>
+                  </span>
+                );
+              })}
+            </div>
+          ) : null}
+        </div>
       </div>
 
-      <div className="relative w-full" onMouseLeave={() => setHoverIndex(null)}>
+      <div
+        tabIndex={0}
+        role="group"
+        aria-label={`${label} plot`}
+        className={cn(focusRing, "relative w-full rounded-sm")}
+        onMouseLeave={() => setHoverIndex(null)}
+        onPointerLeave={() => setHoverIndex(null)}
+        onFocus={() => setHoverIndex((prev) => (prev === null ? 0 : prev))}
+        onBlur={() => setHoverIndex(null)}
+        onKeyDown={handlePlotKeyDown}
+      >
         <svg role="img" aria-label={label} viewBox={`0 0 ${width} ${height}`} className="h-56 w-full overflow-visible">
           {yTicks.map((tick) => (
             <g key={tick.y}>
@@ -196,7 +226,13 @@ export function TimeSeriesChart({
 
           {buckets.map((bucket) =>
             bucket.index % xStep === 0 || bucket.index === buckets.length - 1 ? (
-              <text key={bucket.key} x={xOf(bucket.index)} y={height - 6} textAnchor="middle" className="fill-muted-foreground text-xs tabular-nums">
+              <text
+                key={bucket.key}
+                x={xOf(bucket.index)}
+                y={height - 6}
+                textAnchor={buckets.length === 1 ? "middle" : bucket.index === 0 ? "start" : bucket.index === buckets.length - 1 ? "end" : "middle"}
+                className="fill-muted-foreground text-xs tabular-nums"
+              >
                 {bucket.text}
               </text>
             ) : null,
@@ -281,6 +317,8 @@ export function TimeSeriesChart({
               height={plotH}
               className="fill-transparent"
               onMouseEnter={() => setHoverIndex(bucket.index)}
+              onPointerMove={() => setHoverIndex(bucket.index)}
+              onPointerDown={() => setHoverIndex(bucket.index)}
             />
           ))}
         </svg>

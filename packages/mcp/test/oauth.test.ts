@@ -1,10 +1,11 @@
 // OAuth 2.1 against the handler with the real platform OTP and a fake provider (no texts are sent).
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import type { PeopleStore } from "@thenetwork/platform";
 import { APPS } from "@thenetwork/platform";
 import { signProxyHeaders } from "@thenetwork/platform/src/proxy.ts";
 import { redirectUriAllowed, TTL } from "../src/handler.ts";
 import { platformHooks } from "../src/hooks.ts";
+import { resolveMcpTurnstileScript, SIGNUP_LANE_AGE_SCRIPT } from "../src/pages.ts";
 import { CLIENT_UNUSED_MS, GRANT_KEEP_MS, MemoryOAuthStore, type Grant } from "../src/store.ts";
 import { addMember, browserFlow, call, CHALLENGE, connect, origin, PHONE_A, PHONE_B, register, rpc, setup, tokenRequest, VERIFIER, type Env } from "./harness.ts";
 
@@ -1190,5 +1191,137 @@ describe("QSM regression fixes", () => {
       headers: { cookie: "__Host-sid=%E0%A4%A" },
     }));
     expect(res.status).toBe(200);
+  });
+
+  test("resolveMcpTurnstileScript strictly requires http loopback and exact /turnstile/v0/api.js path", () => {
+    const prodFallback = {
+      origin: "https://challenges.cloudflare.com",
+      scriptSrc: "https://challenges.cloudflare.com/turnstile/v0/api.js",
+    };
+
+    expect(
+      resolveMcpTurnstileScript({
+        PLATFORM_ENV: "dev",
+        NODE_ENV: "development",
+        TURNSTILE_SCRIPT_URL: "http://127.0.0.1:41234/turnstile/v0/api.js",
+      }),
+    ).toEqual({
+      origin: "http://127.0.0.1:41234",
+      scriptSrc: "http://127.0.0.1:41234/turnstile/v0/api.js",
+    });
+
+    for (const badUrl of [
+      "https://127.0.0.1:41234/turnstile/v0/api.js",
+      "http://127.0.0.1:41234/other/api.js",
+      "http://127.0.0.1:41234/turnstile/v0/api.js?x=1",
+      "http://127.0.0.1:41234/turnstile/v0/api.js#frag",
+      "https://evil.example/turnstile/v0/api.js",
+    ]) {
+      expect(
+        resolveMcpTurnstileScript({
+          PLATFORM_ENV: "dev",
+          NODE_ENV: "development",
+          TURNSTILE_SCRIPT_URL: badUrl,
+        }),
+        `dev: ${badUrl}`,
+      ).toEqual(prodFallback);
+      expect(
+        resolveMcpTurnstileScript({
+          NETWORK_SIMULATION_MODE: "1",
+          NODE_ENV: "test",
+          TURNSTILE_SCRIPT_URL: badUrl,
+        }),
+        `sim: ${badUrl}`,
+      ).toEqual(prodFallback);
+    }
+  });
+
+  test("SIGNUP_LANE_AGE_SCRIPT enforces UTC-12 birthday boundaries for 17->18 and leaves <13 submittable", () => {
+    const listeners = new Map<string, Array<() => void>>();
+    const birthInput = {
+      value: "",
+      addEventListener(type: string, fn: () => void) {
+        const list = listeners.get(type) ?? [];
+        list.push(fn);
+        listeners.set(type, list);
+      },
+      dispatch(type: string) {
+        for (const fn of listeners.get(type) ?? []) fn();
+      },
+    };
+    const makeRow = () => {
+      const classes = new Set<string>(["cursor-pointer"]);
+      return {
+        classList: {
+          toggle(name: string, force?: boolean) {
+            if (force) classes.add(name);
+            else classes.delete(name);
+          },
+        },
+      };
+    };
+    const makeCheckbox = (value: string) => {
+      const row = makeRow();
+      return {
+        value,
+        disabled: false,
+        checked: true,
+        closest: (sel: string) => (sel === "[data-lane-row]" ? row : null),
+      };
+    };
+    const friendship = makeCheckbox("friendship");
+    const dating = makeCheckbox("dating");
+    const business = makeCheckbox("business");
+    const note = { hidden: true };
+    const adultTags: Record<string, { hidden: boolean }> = {
+      dating: { hidden: true },
+      business: { hidden: true },
+    };
+    const fakeDocument = {
+      querySelector(sel: string) {
+        if (sel === 'input[name="birthdate"]') return birthInput;
+        if (sel === "[data-minor-lane-note]") return note;
+        const m = /^\[data-lane-adult-only="(.+)"\]$/.exec(sel);
+        if (m) return adultTags[m[1]!] ?? null;
+        return null;
+      },
+      querySelectorAll(sel: string) {
+        if (sel === "input[data-lane-checkbox]") return [friendship, dating, business];
+        return [];
+      },
+    };
+    const nowSpy = vi.spyOn(Date, "now");
+    try {
+      nowSpy.mockReturnValue(Date.UTC(2026, 4, 10, 6, 0, 0));
+      new Function("document", SIGNUP_LANE_AGE_SCRIPT)(fakeDocument);
+
+      birthInput.value = "2008-05-10";
+      birthInput.dispatch("input");
+      expect(dating.disabled).toBe(true);
+      expect(dating.checked).toBe(false);
+      expect(business.disabled).toBe(true);
+      expect(business.checked).toBe(false);
+      expect(friendship.disabled).toBe(false);
+      expect(note.hidden).toBe(false);
+      expect(adultTags.dating!.hidden).toBe(false);
+      expect(adultTags.business!.hidden).toBe(false);
+
+      nowSpy.mockReturnValue(Date.UTC(2026, 4, 10, 12, 0, 0));
+      birthInput.dispatch("change");
+      expect(dating.disabled).toBe(false);
+      expect(business.disabled).toBe(false);
+      expect(note.hidden).toBe(true);
+      expect(adultTags.dating!.hidden).toBe(true);
+      expect(adultTags.business!.hidden).toBe(true);
+
+      nowSpy.mockReturnValue(Date.UTC(2026, 4, 10, 6, 0, 0));
+      birthInput.value = "2014-05-10";
+      birthInput.dispatch("input");
+      expect(dating.disabled).toBe(false);
+      expect(business.disabled).toBe(false);
+      expect(note.hidden).toBe(true);
+    } finally {
+      nowSpy.mockRestore();
+    }
   });
 });

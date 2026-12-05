@@ -1,6 +1,6 @@
 // spec/consoleNavigation.md, "Each drawer tab shows only where it applies"
 // spec/consoleNavigation.md, "A tab choice opens the drawer, and the open tab collapses it"
-import { useState, type ComponentProps, type ReactNode } from "react";
+import { useEffect, useState, type ComponentProps, type ReactNode } from "react";
 import { type ConsoleNav, type DrawerTab, factsOf, tabNow, tabVisible } from "../../../../core/src/generated/consoleNavigation.ts";
 import { cn } from "../../lib/cn.ts";
 import { Button } from "../Button.tsx";
@@ -107,15 +107,29 @@ export function DrawerTabs({
   const tabs = drawerTabOrder.filter((tab) => tabVisible(tab, facts));
   const shown = tabNow(nav);
   const open = nav.drawerOpen;
+  const isFull = open && activeSize === "full";
+  useEffect(() => {
+    if (!isFull) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      if (size === undefined) setInnerSize("compact");
+      onSizeChange?.("compact");
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [isFull, size, onSizeChange]);
   return (
     <section
       aria-label={label}
+      role={isFull ? "dialog" : undefined}
+      aria-modal={isFull ? true : undefined}
       data-drawer-size={open ? activeSize : "closed"}
       className={cn("relative z-20 flex flex-col border-t border-border bg-background", open ? drawerSizeClass[activeSize] : "", className)}
       {...props}
     >
       <Tabs value={open ? shown : ""} activationMode="manual" className="min-h-0 flex-1 gap-0">
-        <div className="flex items-center gap-2 px-2">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 px-2 sm:flex-nowrap">
           <TabsList aria-label={label} className="min-w-0 flex-1 overflow-x-auto border-b-0">
             {tabs.map((tab) => {
               const count = counts[tab];
@@ -132,25 +146,27 @@ export function DrawerTabs({
               );
             })}
           </TabsList>
-          {open && resizable ? (
-            <div role="group" aria-label="Drawer height" className="flex shrink-0 items-center gap-0.5">
-              {drawerSizeOptions.map((option) => (
-                <Button
-                  key={option.value}
-                  variant={activeSize === option.value ? "secondary" : "ghost"}
-                  size="sm"
-                  aria-label={option.label}
-                  aria-pressed={activeSize === option.value}
-                  onClick={() => setSize(option.value)}
-                >
-                  {option.short}
-                </Button>
-              ))}
-            </div>
-          ) : null}
-          <Button variant="ghost" size="icon" aria-label={open ? collapseLabel : expandLabel} aria-expanded={open} onClick={onToggleDrawer}>
-            <Icon name="chevronDown" className={cn("transition-transform duration-fast", open ? "" : "rotate-180")} />
-          </Button>
+          <div className="ml-auto flex shrink-0 items-center gap-1">
+            {open && resizable ? (
+              <div role="group" aria-label="Drawer height" className="flex shrink-0 items-center gap-0.5">
+                {drawerSizeOptions.map((option) => (
+                  <Button
+                    key={option.value}
+                    variant={activeSize === option.value ? "secondary" : "ghost"}
+                    size="sm"
+                    aria-label={option.label}
+                    aria-pressed={activeSize === option.value}
+                    onClick={() => setSize(option.value)}
+                  >
+                    {option.short}
+                  </Button>
+                ))}
+              </div>
+            ) : null}
+            <Button variant="ghost" size="icon" aria-label={open ? collapseLabel : expandLabel} aria-expanded={open} onClick={onToggleDrawer}>
+              <Icon name="chevronDown" className={cn("transition-transform duration-fast", open ? "" : "rotate-180")} />
+            </Button>
+          </div>
         </div>
         {open ? (
           <TabsContent value={shown} className="min-h-0 flex-1 overflow-y-auto border-t border-border p-4">

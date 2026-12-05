@@ -73,6 +73,9 @@ describe("Interactive HTML prototypes", () => {
     for (const file of [...ALL_HTML_FILES, "tokens.css", "shared.js"]) {
       expect(existsSync(resolve(PROTO_DIR, file)), `${file} should exist`).toBe(true);
     }
+    for (const file of ALL_HTML_FILES) {
+      expect(readProto(file), `${file} must contain a <main> landmark`).toContain("<main");
+    }
   });
 
   it("compiles all inline <script> blocks and shared.js with zero JS syntax errors", () => {
@@ -585,6 +588,11 @@ describe("Interactive HTML prototypes", () => {
     expect(keydownBlock![0]).toContain('e.key === "s" && canReviewAct()');
 
     // join.html /phone normalizes 11-digit +1 numbers and routes PhoneStartAgain / PhoneNumberInUse to PhoneNewNumber
+    expect(obsHtml).toContain("function cityOpsTabs()");
+    expect(obsHtml).toContain('if (isAdmin()) tabs.push("Cities")');
+    expect(obsHtml).toContain('if (isAdmin() || can("safety")) tabs.push("Venues")');
+    expect(obsHtml).toContain('if (isAdmin() || can("reviewer")) tabs.push("Events")');
+
     const joinHtml = readProto("join.html");
     const phoneSendBlock = joinHtml.match(/querySelector\("\[data-phone-send-new\]"\)\?\.addEventListener\("click",[\s\S]*?\n        \}\);/);
     expect(phoneSendBlock).not.toBeNull();

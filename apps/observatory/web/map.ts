@@ -12,6 +12,22 @@ import { pickMember } from "./ui.tsx";
 
 const MEETING_STATES = new Set(["SCHEDULED", "COMPLETED", "FEEDBACK_COLLECTED"]);
 
+export function resolveTileUrl(envTileUrl?: string): string {
+  const configured =
+    typeof window !== "undefined"
+      ? (window as unknown as { __OBS_TILE_URL__?: string }).__OBS_TILE_URL__?.trim()
+      : undefined;
+  return configured || envTileUrl || "/api/tiles/{z}/{x}/{y}.svg";
+}
+
+export function isDarkTheme(): boolean {
+  if (typeof document === "undefined") return false;
+  const cl = document.documentElement.classList;
+  if (cl.contains("dark")) return true;
+  if (cl.contains("light")) return false;
+  return typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(prefers-color-scheme: dark)").matches;
+}
+
 function cityCenter(city: City): L.LatLngExpression {
   const c = (getCity(city) ?? CITIES.nyc).center;
   return [c.lat, c.lng];
@@ -59,6 +75,7 @@ export class MapView {
   private lastBorough = "all";
   private lastCity: City;
   private tileUrl: string;
+  private darkTiles: boolean;
   private tileLayer: L.TileLayer;
   private raf = 0;
   private last = 0;
@@ -68,12 +85,9 @@ export class MapView {
     this.el = el;
     this.lastCity = store.activeCity();
     this.map = L.map(el, { zoomControl: true, preferCanvas: true, attributionControl: true }).setView(cityCenter(this.lastCity), 12);
-    const configuredTileUrl =
-      typeof window !== "undefined"
-        ? (window as unknown as { __OBS_TILE_URL__?: string }).__OBS_TILE_URL__?.trim()
-        : undefined;
-    this.tileUrl = configuredTileUrl || store.env?.tileUrl || "/api/tiles/{z}/{x}/{y}.svg";
-    this.tileLayer = this.createTileLayer(this.tileUrl).addTo(this.map);
+    this.tileUrl = resolveTileUrl(store.env?.tileUrl);
+    this.darkTiles = isDarkTheme();
+    this.tileLayer = this.createTileLayer(this.tileUrl, this.darkTiles).addTo(this.map);
     this.edgeLayer.addTo(this.map); this.oppLayer.addTo(this.map); this.meetLayer.addTo(this.map); this.venueLayer.addTo(this.map); this.pulseLayer.addTo(this.map);
     this.syncVenues(readPalette());
     if (store.pendingFly) { this.map.setView([store.pendingFly.lat, store.pendingFly.lng], 15); store.pendingFly = null; this.lastFocusKey = focusKey(store.ui.focus); }
@@ -83,13 +97,13 @@ export class MapView {
     this.raf = requestAnimationFrame(this.frame);
   }
 
-  private createTileLayer(tileUrl: string): L.TileLayer {
+  private createTileLayer(tileUrl: string, dark: boolean): L.TileLayer {
     const attribution = tileUrl.includes("openstreetmap")
       ? '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
       : "Offline local grid";
     return L.tileLayer(tileUrl, {
       maxZoom: 19,
-      className: "tiles-dark",
+      className: dark ? "tiles-dark" : "",
       attribution,
     });
   }
@@ -216,12 +230,17 @@ export class MapView {
   }
 
   private sync() {
-    const nextTileUrl = store.env?.tileUrl || "/api/tiles/{z}/{x}/{y}.svg";
+    const nextTileUrl = resolveTileUrl(store.env?.tileUrl);
+    const nextDark = isDarkTheme();
     if (nextTileUrl !== this.tileUrl) {
       this.tileUrl = nextTileUrl;
+      this.darkTiles = nextDark;
       this.tileLayer.remove();
-      this.tileLayer = this.createTileLayer(nextTileUrl).addTo(this.map);
+      this.tileLayer = this.createTileLayer(nextTileUrl, nextDark).addTo(this.map);
       this.tileLayer.bringToBack();
+    } else if (nextDark !== this.darkTiles) {
+      this.darkTiles = nextDark;
+      this.tileLayer.getContainer()?.classList.toggle("tiles-dark", nextDark);
     }
     const ui = store.ui;
     const f = ui.focus;

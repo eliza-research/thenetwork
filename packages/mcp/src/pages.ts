@@ -26,16 +26,24 @@ export function resolveMcpTurnstileScript(env: DevLoopbackEnv = process.env): { 
   const devLoopback = devLoopbackUrl(raw, env);
   if (devLoopback) {
     const parsed = new URL(devLoopback);
-    return { origin: parsed.origin, scriptSrc: devLoopback };
+    if (
+      parsed.protocol === "http:" &&
+      !parsed.search &&
+      !parsed.hash &&
+      parsed.pathname === "/turnstile/v0/api.js"
+    ) {
+      return { origin: parsed.origin, scriptSrc: `${parsed.origin}${parsed.pathname}` };
+    }
   }
   if (raw && isSimulationLoopbackAllowed(env)) {
     try {
       const parsed = new URL(raw);
       if (
-        (parsed.protocol === "http:" || parsed.protocol === "https:") &&
+        parsed.protocol === "http:" &&
         isLoopbackHostname(parsed.hostname) &&
         !parsed.username &&
         !parsed.password &&
+        !parsed.search &&
         !parsed.hash &&
         parsed.pathname === "/turnstile/v0/api.js"
       ) {
@@ -52,7 +60,7 @@ export function resolveMcpTurnstileScript(env: DevLoopbackEnv = process.env): { 
  * Progressive-enhancement script for AuthSignupView: disables adult-only lanes (dating, business)
  * when the entered birthday indicates age 13-17 (UTC-12), while leaving < 13 submittable to the server.
  */
-const SIGNUP_LANE_AGE_SCRIPT =
+export const SIGNUP_LANE_AGE_SCRIPT =
   '(function(){var b=document.querySelector(\'input[name="birthdate"]\');if(!b)return;var note=document.querySelector(\'[data-minor-lane-note]\');var serverMinor=!!(note&&!note.hidden);var u=function(){var m=/^(\\d{4})-(\\d{2})-(\\d{2})$/.exec(b.value.trim());var minor=serverMinor;if(!minor&&m){var y=+m[1],mo=+m[2],da=+m[3],dt=new Date(Date.UTC(y,mo-1,da));if(dt.getUTCFullYear()===y&&dt.getUTCMonth()+1===mo&&dt.getUTCDate()===da){var t=new Date(Date.now()-43200000),ty=t.getUTCFullYear(),tm=t.getUTCMonth()+1,td=t.getUTCDate();var age=ty-y-(tm<mo||(tm===mo&&td<da)?1:0);minor=age>=13&&age<18;}}document.querySelectorAll(\'input[data-lane-checkbox]\').forEach(function(cb){if(cb.value==="friendship")return;cb.disabled=minor;if(minor)cb.checked=false;var row=cb.closest(\'[data-lane-row]\');if(row){row.classList.toggle("opacity-50",minor);row.classList.toggle("cursor-not-allowed",minor);row.classList.toggle("cursor-pointer",!minor);}var tag=document.querySelector(\'[data-lane-adult-only="\'+cb.value+\'"]\');if(tag)tag.hidden=!minor;});if(note)note.hidden=!minor;};b.addEventListener("input",u);b.addEventListener("change",u);u();})();';
 
 const SIGNUP_LANE_AGE_SCRIPT_HASH = `'sha256-${createHash("sha256").update(SIGNUP_LANE_AGE_SCRIPT, "utf8").digest("base64")}'`;
