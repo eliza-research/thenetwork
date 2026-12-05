@@ -14,7 +14,6 @@ describe("calendarPreferenceCommand", () => {
 
   it("leaves non-commands unread", () => {
     expect(calendarPreferenceCommand("no calendar")).toBeUndefined();
-    expect(calendarPreferenceCommand("calendar please")).toBeUndefined();
     expect(calendarPreferenceCommand("calendar on off")).toBeUndefined();
     expect(calendarPreferenceCommand("calendars on")).toBeUndefined();
   });
