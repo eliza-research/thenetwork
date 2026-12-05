@@ -57,6 +57,16 @@ describe("Local Exchange contraband, childcare & rideshare safe boundaries", () 
   test("blocks weapons, controlled substances, counterfeit/stolen items, live animal sales, and payment scams", () => {
     expect(checkExchangeContraband("Selling a Glock 19 with ammo").reasons).toContain("weapons_firearms");
     expect(checkExchangeContraband("Selling weed and edibles in Williamsburg").reasons).toContain("controlled_substances");
+    expect(checkExchangeContraband("Weed for sale $50").reasons).toContain("controlled_substances");
+    expect(checkExchangeContraband("Cannabis for sale $50").reasons).toContain("controlled_substances");
+    expect(checkExchangeContraband("Marijuana for sale $50").reasons).toContain("controlled_substances");
+    expect(checkExchangeContraband("Edibles for sale $40").reasons).toContain("controlled_substances");
+    expect(checkExchangeContraband("THC carts for sale $60").reasons).toContain("controlled_substances");
+    expect(checkExchangeContraband("Selling marijuana $50").reasons).toContain("controlled_substances");
+    expect(checkExchangeContraband("Weed killer for sale $10").ok).toBe(true);
+    expect(checkExchangeContraband("Weed eater for sale $80").ok).toBe(true);
+    expect(checkExchangeContraband("THC-free gummies for sale $12").ok).toBe(true);
+    expect(checkExchangeContraband("Edible arrangements for sale $30").ok).toBe(true);
     expect(checkExchangeContraband("Replica Rolex watch brand new").reasons).toContain("stolen_or_counterfeit");
     expect(checkExchangeContraband("French bulldog puppies for sale $1200").reasons).toContain("live_animal_sale");
     expect(checkExchangeContraband("French bulldog puppy for sale $1200").reasons).toContain("live_animal_sale");
