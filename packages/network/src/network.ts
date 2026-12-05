@@ -4854,6 +4854,7 @@ export class ConsentNetwork implements NetworkUnderTest {
    * in a row get different places each time, and nothing once the nearby ideas are used up.
    */
   private concierge(m: MemberState, mentionedTopic?: string) {
+    if (!this.inNyc(m.id, this.now(), this.now() + 1)) return "open" as const;
     const topic = mentionedTopic ?? [...m.learned.interests][0];
     const exclude = new Set([...this.recentVenues(m), ...this.venues.excludedIdsFor([m.id])]);
     const v = nearbyVenues(m.area, topic ? [topic] : [], 2, exclude, this.networkCity(), m.minor);
