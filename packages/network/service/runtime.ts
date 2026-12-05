@@ -1553,12 +1553,13 @@ export class NetworkRuntime {
     return guard;
   }
 
-  guardedSystemReply(memberId: MemberId, id: string, body: string, type: string): boolean {
-    if (this.cachedReplyGuard(memberId).check(body, { exceptOwner: memberId, contacts: true }).length) {
+  guardedSystemReply(memberId: MemberId, id: string, body: string, type: string, publicLinks: readonly string[] = []): boolean {
+    if (this.cachedReplyGuard(memberId).check(body, { exceptOwner: memberId, contacts: true, contactAllow: publicLinks }).length) {
       this.host.log(`[alert] a ${type} text failed the leak guard (${this.id}, ${id})`);
       return false;
     }
     this.system(memberId, id, body, "reply", type);
+    if (publicLinks.length) (this.unit.collectedPublicLinks ??= new Map()).set(id, publicLinks);
     return true;
   }
 

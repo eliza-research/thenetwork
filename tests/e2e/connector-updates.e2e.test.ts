@@ -175,4 +175,40 @@ describe.skipIf(!pgAvailable)("connector updates and grant cleanup", () => {
     expect(await confirmations()).toHaveLength(1);
     expect((await tool("list_looking_for")).looking_for).toEqual([]);
   }, T);
+
+  test("spec/connectorTools.md, \"The agent can list the person's standing things and pause or resume one, but never close one\": an exchange pause texts one confirmation, and a repeat pause changes nothing", async () => {
+    const phone = newPhone();
+    expect((await st.staff("/apps/ntwrk/invite", { phone })).status).toBe(200);
+    const { b, res } = await webJoin(st, "ntwrk", phone, { age: 30, homeCity: "nyc" });
+    expect(res.status).toBe(200);
+    const m = await member("ntwrk", phone);
+    const ref = "EX-ABCDABCDABCD";
+    const now = new Date(st.clock.now());
+    const expires = new Date(st.clock.now() + 7 * 24 * 3600 * 1000);
+    await sql`insert into network.exchange_items (id, ref, app_id, member_id, side, category, sub_category, mode, title, summary, city, neighborhood, price_cents, tags, shared_roommate_gender_pref, status, renewal_count, expires_at, created_at, updated_at)
+      values (gen_random_uuid(), ${ref}, 'ntwrk', ${m.id}, 'offering', 'items', 'items_free', 'free', 'Spare climbing chalk bag', 'Clean chalk bag ready for pickup.', 'nyc', null, 0, '{}'::text[], null, 'active', 0, ${expires}, ${now}, ${now})`;
+    const c = await connectMcp(st, "ntwrk", phone, { browser: b, scope: "membership:read profile:write profile:read" });
+    const token = c.token!.access_token as string;
+    const tool = async (name: string, args: Record<string, unknown> = {}) => toolData(await rpc(st, "ntwrk", "/mcp", "tools/call", { name, arguments: args }, token));
+    const confirmations = async () => (await sql`select body from network.messages where member_id = ${m.id} and type = 'agent_standing_confirmation'`).map(r => r.body as string);
+    const status = async () => (await sql`select status from network.exchange_items where ref = ${ref}`)[0].status as string;
+
+    const paused = await tool("pause_looking_for", { ref });
+    expect(paused).toMatchObject({ app: "ntwrk", changed: true, reason: null, item: { ref, status: "paused" } });
+    expect(await status()).toBe("paused");
+    const sent = await confirmations();
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toContain(ref);
+    expect(sent[0]).toContain(`resume ${ref}`);
+    expect(await tool("pause_looking_for", { ref })).toMatchObject({ app: "ntwrk", changed: false, reason: null });
+    expect(await confirmations()).toHaveLength(1);
+    expect(await tool("resume_looking_for", { ref })).toMatchObject({ app: "ntwrk", changed: true, reason: null, item: { ref, status: "active" } });
+    expect(await status()).toBe("active");
+    expect(await confirmations()).toHaveLength(2);
+    expect(await tool("pause_looking_for", { ref })).toMatchObject({ app: "ntwrk", changed: true, reason: null });
+    expect(await confirmations()).toHaveLength(3);
+    expect(await tool("resume_looking_for", { ref })).toMatchObject({ app: "ntwrk", changed: false, item: null, reason: "daily_limit" });
+    expect(await status()).toBe("paused");
+    expect(await confirmations()).toHaveLength(3);
+  }, T);
 });

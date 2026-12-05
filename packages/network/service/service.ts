@@ -282,7 +282,7 @@ export function resolveMarketingAttributionUrl(
  */
 export const RETIRED_ENV = ["STOP_HELP_OWNER", "STOP_HELP_GATEWAY_SECRET"] as const;
 class AgentStandingRefused extends Error {
-  constructor(readonly reason: "texts_off" | "not_member") { super(`agent_standing_${reason}`); }
+  constructor(readonly reason: "texts_off" | "not_member" | "adults_only" | "unknown_ref" | "posting" | "closed") { super(`agent_standing_${reason}`); }
 }
 
 /**
@@ -3617,41 +3617,59 @@ export class NetworkService implements RuntimeHost {
     if (exRef && appId === "ntwrk") {
       if (!adult) return { kind: "refused", reason: "adults_only" };
       if (await this.accounts.hasActiveSafetyHoldOrQuarantine(personId)) return { kind: "refused", reason: "closed" };
+      const refuseExchange = (reason: string): AgentStandingRefused["reason"] => reason === "minor_signal"
+        ? "adults_only"
+        : reason === "not_found"
+          ? "unknown_ref"
+          : reason === "draft_requires_thread_publish"
+            ? "posting"
+            : "closed";
       const now = this.clock.now();
-      const updated = await rt.scoped(async tx => {
+      const target = change === "pause" ? "paused" : "active";
+      const found = await rt.scoped(async tx => {
         const safetyProblem = await exchangeMemberSafetyProblem(tx, own.person.id);
         if (safetyProblem) return { ok: false as const, reason: safetyProblem };
         const existing = await getExchangeItemByRef(tx, exRef, memberId);
         if (!existing) return { ok: false as const, reason: "not_found" };
-        if (existing.status === "draft") return { ok: false as const, reason: "draft_requires_thread_publish" };
-        const qualityBand = await resolveMemberQualityBand(tx, memberId);
-        return updateExchangeItemStatus(tx, exRef, memberId, change === "pause" ? "paused" : "active", now, qualityBand);
+        return { ok: true as const, item: existing };
       });
-      if (!updated.ok) {
-        return {
-          kind: "refused",
-          reason: updated.reason === "minor_signal"
-            ? "adults_only"
-            : updated.reason === "not_found"
-              ? "unknown_ref"
-              : updated.reason === "draft_requires_thread_publish"
-                ? "posting"
-                : "closed",
-        };
+      if (!found.ok) return { kind: "refused", reason: refuseExchange(found.reason) };
+      const entryOf = (status: "paused" | "active") => ({
+        ref: found.item.ref,
+        number: 1,
+        kind: "posting" as const,
+        summary: found.item.title,
+        status,
+        inProgress: false,
+        endsAt: found.item.expiresAt,
+      });
+      if (found.item.status === "draft") return { kind: "refused", reason: "posting" };
+      if (found.item.status === target) return { kind: "unchanged", entry: entryOf(target) };
+      if (found.item.status !== "active" && found.item.status !== "paused") return { kind: "refused", reason: "closed" };
+      const body = change === "pause"
+        ? `Your assistant paused listing ${exRef}. Reply "resume ${exRef}" to turn it back on.`
+        : `Your assistant turned listing ${exRef} back on. Reply "pause ${exRef}" to pause it again.`;
+      try {
+        return await rt.unitOfWork(n => {
+          if (n.memberList().find(m => m.id === memberId)?.optedOut) return { kind: "refused", reason: "texts_off" } as const;
+          if (!n.claimAgentChange(memberId, change)) return { kind: "refused", reason: "daily_limit" } as const;
+          if (!rt.guardedSystemReply(memberId, rt.uniqueId(`agent-standing:${grantId}:${ref}:${change}:${this.clock.now()}`), body, "agent_standing_confirmation", [exRef]))
+            throw new AgentStandingRefused("texts_off");
+          rt.unit.memberCommand = async tx => {
+            if (await ledgerOptedOut(tx, e164, appId)) throw new AgentStandingRefused("texts_off");
+            if (!(await memberCommandOwner(tx, this.accountsFor(tx), { app, memberId, e164 }))?.member) throw new AgentStandingRefused("not_member");
+            const safetyProblem = await exchangeMemberSafetyProblem(tx, own.person.id);
+            if (safetyProblem) throw new AgentStandingRefused(refuseExchange(safetyProblem));
+            const qualityBand = await resolveMemberQualityBand(tx, memberId);
+            const updated = await updateExchangeItemStatus(tx, exRef, memberId, target, now, qualityBand);
+            if (!updated.ok) throw new AgentStandingRefused(refuseExchange(updated.reason));
+          };
+          return { kind: "applied", entry: entryOf(target), notice: body } as const;
+        });
+      } catch (e) {
+        if (e instanceof AgentStandingRefused) return { kind: "refused", reason: e.reason };
+        throw e;
       }
-      return {
-        kind: "applied",
-        entry: {
-          ref: updated.item.ref,
-          number: 1,
-          kind: "posting",
-          summary: updated.item.title,
-          status: updated.item.status === "paused" ? "paused" : "active",
-          inProgress: false,
-          endsAt: updated.item.expiresAt,
-        },
-        notice: `Updated listing ${updated.item.ref} (${updated.item.title}) to ${updated.item.status}.`,
-      };
     }
     try {
       return await rt.unitOfWork(n => {

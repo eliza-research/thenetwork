@@ -4062,6 +4062,17 @@ export class ConsentNetwork implements NetworkUnderTest {
     return { kind: "applied", entry, notice };
   }
 
+  claimAgentChange(memberId: MemberId, change: "pause" | "resume"): boolean {
+    const m = this.members.get(memberId);
+    if (!m || !this.record(memberId) || m.optedOut) return false;
+    const now = this.now();
+    m.agentStandingChanges = (m.agentStandingChanges ?? []).filter(at => at <= now && now - at < DAY);
+    if (standingChangeOutcome("MemberAgent", change === "pause" ? "PauseStanding" : "ResumeStanding", false, false, m.agentStandingChanges.length, -1) !== "ApplyNow") return false;
+    m.agentStandingChanges = [...m.agentStandingChanges, now];
+    this.dirty = true;
+    return true;
+  }
+
   private standingSourceOfTurn(): StandingSource {
     return this.turnSource === "thread" ? "MemberThread" : "AssistantProfile";
   }

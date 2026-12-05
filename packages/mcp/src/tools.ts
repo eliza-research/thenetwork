@@ -1517,6 +1517,7 @@ export async function callTool(name: ToolName, args: unknown, c: CallContext): P
       const changed = callLookingForTool(connection, connectorTool[name], true, result.kind === "applied").lastResult === "LookingForChanged";
       return { kind: "ok", data: { app: a.id, changed, item: item ?? null, reason: null,
         next_step: result.kind === "unchanged" ? "No change: it was already in that state."
+          : change === "pause" && chk.ref!.startsWith("EX-") ? `Paused. ${a.name} texted the person a confirmation. They can reply "resume ${chk.ref}" to turn it back on.`
           : change === "pause" ? `Paused. ${a.name} texted the person a confirmation. They can reply UNDO to turn it back on, or CLOSE to close it for good.`
           : `Turned back on. ${a.name} texted the person a confirmation.` } };
     }
