@@ -41,7 +41,7 @@ export function solveChooSiowIPFP(
   const damp = Math.max(0.05, Math.min(1, Number.isFinite(damping) ? damping : 0.5));
   const inv2Temp = 1 / (2 * temp);
 
-  const deduped = new Map<string, { a: MemberId; b: MemberId; kSym: number; kOnA: number; kOnB: number }>();
+  const deduped = new Map<string, { a: MemberId; b: MemberId; kSym: number; skewOnA: number }>();
   for (const e of edges) {
     if (e.a === e.b) continue;
     const bA = budget.get(e.a) ?? 0;
@@ -51,19 +51,16 @@ export function solveChooSiowIPFP(
     const hasSurplus = Number.isFinite(e.surplus);
     const avgDir = hasDirected ? 0.5 * (e.uA! + e.uB!) : 0;
     const effS = hasDirected ? (hasSurplus ? 0.5 * (e.surplus + avgDir) : avgDir) : (hasSurplus ? e.surplus : 0);
-    const skew = hasDirected ? 0.5 * (e.uA! - e.uB!) : 0;
-    const sOnRawA = effS - skew;
-    const sOnRawB = effS + skew;
+    // Demand skew from raw A's perspective: uB - uA (positive when B desires A more than A desires B).
+    const skewRawA = hasDirected ? (e.uB! - e.uA!) : 0;
     const kSym = Math.exp(Math.max(-20, Math.min(20, effS * inv2Temp)));
-    const kOnRawA = Math.exp(Math.max(-20, Math.min(20, sOnRawA * inv2Temp)));
-    const kOnRawB = Math.exp(Math.max(-20, Math.min(20, sOnRawB * inv2Temp)));
     const k = pairKey(e.a, e.b);
     const prev = deduped.get(k);
     if (!prev || kSym > prev.kSym) {
       if (e.a < e.b) {
-        deduped.set(k, { a: e.a, b: e.b, kSym, kOnA: kOnRawA, kOnB: kOnRawB });
+        deduped.set(k, { a: e.a, b: e.b, kSym, skewOnA: skewRawA });
       } else {
-        deduped.set(k, { a: e.b, b: e.a, kSym, kOnA: kOnRawB, kOnB: kOnRawA });
+        deduped.set(k, { a: e.b, b: e.a, kSym, skewOnA: -skewRawA });
       }
     }
   }
@@ -97,8 +94,7 @@ export function solveChooSiowIPFP(
   const eU = new Int32Array(keys.length);
   const eV = new Int32Array(keys.length);
   const eK = new Float64Array(keys.length);
-  const eKOnU = new Float64Array(keys.length);
-  const eKOnV = new Float64Array(keys.length);
+  const eSkewOnU = new Float64Array(keys.length);
   for (let i = 0; i < keys.length; i++) {
     const e = deduped.get(keys[i]!)!;
     const u = idxOf.get(e.a)!;
@@ -106,8 +102,7 @@ export function solveChooSiowIPFP(
     eU[i] = u;
     eV[i] = v;
     eK[i] = e.kSym;
-    eKOnU[i] = e.kOnA;
-    eKOnV[i] = e.kOnB;
+    eSkewOnU[i] = e.skewOnA;
     deg[u] = deg[u]! + 1;
     deg[v] = deg[v]! + 1;
   }
@@ -119,14 +114,14 @@ export function solveChooSiowIPFP(
   const colK = new Float64Array(totalEntries);
   const cursor = rowPtr.slice(0, n);
   for (let i = 0; i < keys.length; i++) {
-    const u = eU[i]!, v = eV[i]!;
+    const u = eU[i]!, v = eV[i]!, kVal = eK[i]!;
     const pu = cursor[u]!;
     colIdx[pu] = v;
-    colK[pu] = eKOnU[i]!;
+    colK[pu] = kVal;
     cursor[u] = pu + 1;
     const pv = cursor[v]!;
     colIdx[pv] = u;
-    colK[pv] = eKOnV[i]!;
+    colK[pv] = kVal;
     cursor[v] = pv + 1;
   }
 
@@ -160,6 +155,19 @@ export function solveChooSiowIPFP(
     if (maxRelDiff < 1e-4) break;
   }
 
+  const mu = new Map<string, number>();
+  const netSkew = new Float64Array(n);
+  for (let i = 0; i < keys.length; i++) {
+    const u = eU[i]!, v = eV[i]!;
+    const mass = eK[i]! * aArr[u]! * aArr[v]!;
+    mu.set(keys[i]!, mass);
+    const sk = eSkewOnU[i]!;
+    if (sk !== 0) {
+      netSkew[u] = netSkew[u]! + mass * sk;
+      netSkew[v] = netSkew[v]! - mass * sk;
+    }
+  }
+
   const shadowPrice = new Map<MemberId, number>();
   const unmatchedMass = new Map<MemberId, number>();
   const potentialA = new Map<MemberId, number>();
@@ -168,7 +176,8 @@ export function solveChooSiowIPFP(
   for (let i = 0; i < n; i++) {
     const id = ids[i]!;
     const ai = aArr[i]!;
-    const lam = neg2Temp * Math.log(ai);
+    const bi = bArr[i]!;
+    const lam = neg2Temp * Math.log(ai) + netSkew[i]! / (2 * bi);
     potentialA.set(id, ai);
     shadowPrice.set(id, lam);
     unmatchedMass.set(id, ai * ai);
@@ -179,11 +188,6 @@ export function solveChooSiowIPFP(
   const medIdx = Math.min(n - 1, Math.floor(0.5 * n));
   const p80ShadowPrice = lambdas[p80Idx] ?? 0;
   const medianShadowPrice = lambdas[medIdx] ?? 0;
-
-  const mu = new Map<string, number>();
-  for (let i = 0; i < keys.length; i++) {
-    mu.set(keys[i]!, eK[i]! * aArr[eU[i]!]! * aArr[eV[i]!]!);
-  }
 
   return {
     mu,

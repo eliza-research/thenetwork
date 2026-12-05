@@ -56,6 +56,7 @@ jobs:
     outputs:
       formal: ${{ steps.filter.outputs.formal }}
       browser: ${{ steps.filter.outputs.browser }}
+      cold: ${{ steps.shards.outputs.enabled || 'false' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -97,6 +98,57 @@ jobs:
             esac
           done
           printf 'formal=%s\nbrowser=%s\n' "$formal" "$browser" >> "$GITHUB_OUTPUT"
+      - &formal-keys
+        name: Identify formal action archives
+        id: formal-keys
+        if: github.job != 'changes' || github.event_name != 'schedule'
+        shell: bash
+        env:
+          TOOLS: ${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.nvmrc', 'tools/vibestack/pnpm-lock.yaml') }}
+          PROFILE: ${{ github.event_name == 'schedule' && 'nightly' || 'normal' }}
+          FORMAL_INPUTS: ${{ hashFiles('spec/**', 'scripts/vibestack.ts', 'scripts/precompute-formal-shard.ts', 'scripts/formal-shard-weights.json', 'tools/vibestack/vibestack/**', '.github/actions/setup-quint/action.yml') }}
+          RESTORE: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && !inputs.cold_formal_cache) || (github.event_name == 'push' && (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main')) || (github.event_name == 'pull_request' && (github.base_ref == 'develop' || github.base_ref == 'main')) }}
+        run: |
+          printf '%s\n' "restore=$RESTORE" "profile=$PROFILE" "complete=formal-full-complete-v5-$TOOLS-$PROFILE-$FORMAL_INPUTS-" \
+            "previous=formal-full-complete-v5-$TOOLS-$PROFILE-" "complete_v5=formal-full-complete-v5-$TOOLS-" \
+            "complete_v4=formal-full-complete-v4-$TOOLS-" "complete_v3=formal-full-complete-v3-$TOOLS-" "complete_v2=formal-full-complete-v2-$TOOLS-" \
+            "checkpoint=formal-full-checkpoint-v2-$TOOLS-" "legacy=formal-full-actions-v1-$TOOLS-" >> "$GITHUB_OUTPUT"
+      - &formal-retry
+        name: Restore a previous attempt of this full check
+        id: formal-retry
+        if: (github.job != 'changes' || github.event_name != 'schedule') && steps.formal-keys.outputs.restore == 'true' && github.run_attempt != '1'
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: .spec-cache/formal
+          lookup-only: ${{ github.job == 'changes' || github.job == 'formal-shard' }}
+          key: ${{ steps.formal-keys.outputs.complete }}${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            ${{ steps.formal-keys.outputs.complete }}${{ github.run_id }}-
+            ${{ steps.formal-keys.outputs.checkpoint }}${{ github.run_id }}-
+      - &formal-complete
+        name: Restore actions from a successful full check
+        id: formal-complete
+        if: (github.job != 'changes' || github.event_name != 'schedule') && steps.formal-keys.outputs.restore == 'true' && !steps.formal-retry.outputs.cache-matched-key
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: .spec-cache/formal
+          lookup-only: ${{ github.job == 'changes' || github.job == 'formal-shard' }}
+          key: ${{ steps.formal-keys.outputs.complete }}${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: ${{ steps.formal-keys.outputs.complete }}
+      - &select-formal-shards
+        name: Determine whether to precompute formal actions
+        id: shards
+        if: github.job != 'changes' || github.event_name != 'schedule'
+        shell: bash
+        env:
+          ENABLED: ${{ github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main')) || (github.event_name == 'pull_request' && (github.base_ref == 'develop' || github.base_ref == 'main')) }}
+          COLD: ${{ github.event_name == 'workflow_dispatch' && inputs.cold_formal_cache }}
+          MATCHED: ${{ steps.formal-retry.outputs.cache-matched-key || steps.formal-complete.outputs.cache-matched-key }}
+          COMPLETE: ${{ steps.formal-keys.outputs.complete }}
+        run: |
+          if [[ "$ENABLED" == true && ( "$COLD" == true || "$MATCHED" != "$COMPLETE"* ) ]]; then
+            echo 'enabled=true' >> "$GITHUB_OUTPUT"
+          fi
 
   formal-shard:
     name: formal-shard (${{ matrix.shard }}/4)
@@ -104,6 +156,7 @@ jobs:
     if: >-
       github.event_name != 'schedule' &&
       needs.changes.outputs.formal == 'true' &&
+      needs.changes.outputs.cold == 'true' &&
       (github.event_name == 'workflow_dispatch' ||
        (github.event_name == 'push' && (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main')) ||
        (github.event_name == 'pull_request' && (github.base_ref == 'develop' || github.base_ref == 'main')))
@@ -120,55 +173,10 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version-file: .nvmrc
-      - &formal-keys
-        name: Identify formal action archives
-        id: formal-keys
-        shell: bash
-        env:
-          TOOLS: ${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.nvmrc', 'tools/vibestack/pnpm-lock.yaml') }}
-          PROFILE: ${{ github.event_name == 'schedule' && 'nightly' || 'normal' }}
-          FORMAL_INPUTS: ${{ hashFiles('spec/**', 'scripts/vibestack.ts', 'scripts/precompute-formal-shard.ts', 'scripts/formal-shard-weights.json', 'tools/vibestack/vibestack/**', '.github/actions/setup-quint/action.yml') }}
-          RESTORE: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && !inputs.cold_formal_cache) || (github.event_name == 'push' && (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main')) || (github.event_name == 'pull_request' && (github.base_ref == 'develop' || github.base_ref == 'main')) }}
-        run: |
-          printf '%s\n' "restore=$RESTORE" "profile=$PROFILE" "complete=formal-full-complete-v5-$TOOLS-$PROFILE-$FORMAL_INPUTS-" \
-            "previous=formal-full-complete-v5-$TOOLS-$PROFILE-" "complete_v5=formal-full-complete-v5-$TOOLS-" \
-            "complete_v4=formal-full-complete-v4-$TOOLS-" "complete_v3=formal-full-complete-v3-$TOOLS-" "complete_v2=formal-full-complete-v2-$TOOLS-" \
-            "checkpoint=formal-full-checkpoint-v2-$TOOLS-" "legacy=formal-full-actions-v1-$TOOLS-" >> "$GITHUB_OUTPUT"
-      - &formal-retry
-        name: Restore a previous attempt of this full check
-        id: formal-retry
-        if: steps.formal-keys.outputs.restore == 'true' && github.run_attempt != '1'
-        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
-        with:
-          path: .spec-cache/formal
-          lookup-only: ${{ github.job == 'formal-shard' }}
-          key: ${{ steps.formal-keys.outputs.complete }}${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: |
-            ${{ steps.formal-keys.outputs.complete }}${{ github.run_id }}-
-            ${{ steps.formal-keys.outputs.checkpoint }}${{ github.run_id }}-
-      - &formal-complete
-        name: Restore actions from a successful full check
-        id: formal-complete
-        if: steps.formal-keys.outputs.restore == 'true' && !steps.formal-retry.outputs.cache-matched-key
-        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
-        with:
-          path: .spec-cache/formal
-          lookup-only: ${{ github.job == 'formal-shard' }}
-          key: ${{ steps.formal-keys.outputs.complete }}${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: ${{ steps.formal-keys.outputs.complete }}
-      - &select-formal-shards
-        name: Determine whether to precompute formal actions
-        id: shards
-        shell: bash
-        env:
-          ENABLED: ${{ github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main')) || (github.event_name == 'pull_request' && (github.base_ref == 'develop' || github.base_ref == 'main')) }}
-          COLD: ${{ github.event_name == 'workflow_dispatch' && inputs.cold_formal_cache }}
-          MATCHED: ${{ steps.formal-retry.outputs.cache-matched-key || steps.formal-complete.outputs.cache-matched-key }}
-          COMPLETE: ${{ steps.formal-keys.outputs.complete }}
-        run: |
-          if [[ "$ENABLED" == true && ( "$COLD" == true || "$MATCHED" != "$COMPLETE"* ) ]]; then
-            echo 'enabled=true' >> "$GITHUB_OUTPUT"
-          fi
+      - *formal-keys
+      - *formal-retry
+      - *formal-complete
+      - *select-formal-shards
       - uses: ./.github/actions/setup-pnpm-cache
         if: steps.shards.outputs.enabled == 'true'
       - name: Install Quint toolkit for shard

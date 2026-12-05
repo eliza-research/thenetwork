@@ -1570,8 +1570,8 @@
                   <thead><tr><th>Platform &amp; City</th><th>Target App</th><th>Score</th><th>Status</th><th>Action</th></tr></thead>
                   <tbody>
                     ${state.intakeCandidates.map((c) => `<tr>
-                      <td>${c.platform} · ${c.city.toUpperCase()}</td>
-                      <td class="muted">${c.targetApp}</td>
+                      <td>${P.escapeHtml(c.platform)} · ${P.escapeHtml(String(c.city || "").toUpperCase())}</td>
+                      <td class="muted">${P.escapeHtml(c.targetApp)}</td>
                       <td class="tabular">${c.score}</td>
                       <td>${P.statusMarkHtml(c.isMinor ? "destructive" : c.status === "promoted" ? "ok" : "neutral", c.isMinor ? "Minor blocked" : c.status)}</td>
                       <td>${!c.isMinor && c.status !== "promoted" ? `<button type="button" class="btn btn-outline btn-sm" data-promote-intake="${c.id}">Promote</button>` : `<span class="muted">—</span>`}</td>

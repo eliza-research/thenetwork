@@ -212,6 +212,181 @@ function indexCitations(rows: readonly Citation[]): Map<string, Set<string>> {
   return byTarget;
 }
 
+const SOURCE_FILE_EXTS = new Set([".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs", ".vibe"]);
+const SKIP_SCAN_DIRS = new Set([
+  ".git",
+  ".cache",
+  ".spec-cache",
+  ".studio",
+  ".eliza",
+  "node_modules",
+  "dist",
+  "build",
+  "coverage",
+  "gen",
+  "runs",
+  "prototype",
+  "tools",
+  "test",
+  "tests",
+  "__tests__",
+  "evals",
+  "fixtures",
+]);
+const IMPORT_SPECIFIER_RE = /(?:from\s+|import\s*\(\s*|import\s+)["']([^"']+)["']/g;
+
+function walkProdSourceFiles(root: string, startAbs: string, out: string[], visitedDirs: Set<string>): void {
+  let realDir: string;
+  try {
+    realDir = fs.realpathSync(startAbs);
+  } catch {
+    return;
+  }
+  if (visitedDirs.has(realDir)) return;
+  visitedDirs.add(realDir);
+
+  let entries: fs.Dirent[];
+  try {
+    entries = fs.readdirSync(startAbs, { withFileTypes: true });
+  } catch {
+    return;
+  }
+  for (const entry of entries) {
+    if (entry.name.startsWith(".") && entry.name !== ".vibe") continue;
+    const full = path.join(startAbs, entry.name);
+    if (entry.isDirectory()) {
+      if (SKIP_SCAN_DIRS.has(entry.name)) continue;
+      walkProdSourceFiles(root, full, out, visitedDirs);
+      continue;
+    }
+    if (!entry.isFile()) continue;
+    const ext = path.extname(entry.name);
+    if (!SOURCE_FILE_EXTS.has(ext)) continue;
+    if (entry.name.endsWith(".d.ts")) continue;
+    const rel = toPosix(path.relative(root, full));
+    if (rel.startsWith("..") || path.isAbsolute(rel)) continue;
+    if (rel.startsWith("packages/core/src/generated/") || rel.startsWith("packages/core/src/vibe/generated/")) continue;
+    if (rel.startsWith("packages/core/src/vibe/") && ext === ".js") continue;
+    if (isQaPath(rel) || isRunnableTestPath(rel)) continue;
+    out.push(rel);
+  }
+}
+
+function indexGeneratedAndVibeImports(
+  root: string,
+  dirs: readonly string[],
+  specNames: ReadonlySet<string>,
+): Map<string, Set<string>> {
+  const bySpecName = new Map<string, Set<string>>();
+  const add = (specName: string, relFile: string) => {
+    if (!specNames.has(specName)) return;
+    let set = bySpecName.get(specName);
+    if (!set) {
+      set = new Set<string>();
+      bySpecName.set(specName, set);
+    }
+    set.add(relFile);
+  };
+
+  // Map each packages/core/src/vibe/<shell>.vibe to the generated spec(s) it imports.
+  const vibeShellToSpecs = new Map<string, Set<string>>();
+  const vibeDirAbs = path.join(root, "packages/core/src/vibe");
+  if (fs.existsSync(vibeDirAbs)) {
+    for (const entry of fs.readdirSync(vibeDirAbs, { withFileTypes: true })) {
+      if (!entry.isFile() || !entry.name.endsWith(".vibe")) continue;
+      const shellBase = entry.name.slice(0, -".vibe".length);
+      const relVibe = `packages/core/src/vibe/${entry.name}`;
+      let text = "";
+      try {
+        text = fs.readFileSync(path.join(vibeDirAbs, entry.name), "utf8");
+      } catch {
+        continue;
+      }
+      for (const m of text.matchAll(IMPORT_SPECIFIER_RE)) {
+        const specPath = m[1];
+        const eff = /(?:^|\/)generated\/([A-Za-z0-9_-]+)(?:\.effect)?(?:\.[a-z]+)?$/.exec(specPath);
+        if (!eff) continue;
+        const targetSpec = eff[1];
+        if (!specNames.has(targetSpec)) continue;
+        let targets = vibeShellToSpecs.get(shellBase);
+        if (!targets) {
+          targets = new Set<string>();
+          vibeShellToSpecs.set(shellBase, targets);
+        }
+        targets.add(targetSpec);
+        add(targetSpec, relVibe);
+      }
+    }
+  }
+
+  const scanRoots = new Set<string>();
+  for (const dir of dirs) {
+    const clean = dir.replace(/\/+$/, "");
+    if (!clean || clean === ".") {
+      for (const top of ["apps", "packages", "deploy", "scripts", "sites", "plugins"]) {
+        const candidate = path.join(root, top);
+        if (fs.existsSync(candidate)) scanRoots.add(candidate);
+      }
+    } else {
+      const candidate = path.join(root, clean);
+      if (fs.existsSync(candidate)) scanRoots.add(candidate);
+    }
+  }
+
+  const prodFiles: string[] = [];
+  const visitedDirs = new Set<string>();
+  for (const scanRoot of [...scanRoots].sort()) {
+    walkProdSourceFiles(root, scanRoot, prodFiles, visitedDirs);
+  }
+
+  const genPrefix = "packages/core/src/generated/";
+  const vibePrefix = "packages/core/src/vibe/";
+
+  for (const rel of prodFiles) {
+    let text = "";
+    try {
+      text = fs.readFileSync(path.join(root, rel), "utf8");
+    } catch {
+      continue;
+    }
+    if (!text.includes("generated/") && !text.includes("vibe/")) continue;
+    const fromDir = path.dirname(path.join(root, rel));
+    for (const m of text.matchAll(IMPORT_SPECIFIER_RE)) {
+      const specPath = m[1];
+      if (!specPath.startsWith(".") && !specPath.includes("packages/core/src/")) continue;
+      if (!specPath.includes("generated/") && !specPath.includes("vibe/")) continue;
+      const resolvedAbs = specPath.startsWith(".")
+        ? path.resolve(fromDir, specPath)
+        : path.resolve(root, specPath);
+      const resolvedRel = toPosix(path.relative(root, resolvedAbs));
+
+      if (resolvedRel.startsWith(genPrefix)) {
+        const tail = resolvedRel.slice(genPrefix.length);
+        const modName = tail.replace(/(?:\.effect)?\.(?:ts|tsx|mts|cts|js|mjs|cjs|vibe)$/, "");
+        if (!modName.includes("/")) add(modName, rel);
+        continue;
+      }
+
+      if (resolvedRel.startsWith(vibePrefix)) {
+        const tail = resolvedRel.slice(vibePrefix.length);
+        const stripped = tail.replace(/\.(?:ts|tsx|mts|cts|js|mjs|cjs|vibe)$/, "");
+        if (stripped.startsWith("generated/")) {
+          const modName = stripped.slice("generated/".length).replace(/\.effect$/, "");
+          if (!modName.includes("/")) add(modName, rel);
+        } else if (!stripped.includes("/")) {
+          const mappedSpecs = vibeShellToSpecs.get(stripped);
+          if (mappedSpecs) {
+            for (const targetSpec of mappedSpecs) add(targetSpec, rel);
+          }
+          add(stripped, rel);
+        }
+      }
+    }
+  }
+
+  return bySpecName;
+}
+
 /** Discover every `## Story:` heading across formal specs and join citing files across all workspace packages. */
 export function discoverMonorepoStories(root: string, options: { specs?: readonly Spec[] } = {}): QaStory[] {
   const resolvedRoot = fs.realpathSync(path.resolve(root));
@@ -221,6 +396,7 @@ export function discoverMonorepoStories(root: string, options: { specs?: readonl
   const byName = new Map(specs.map((spec) => [spec.name, spec]));
   const dirs = discoverMonorepoCodeDirs(resolvedRoot);
   const citedByTarget = indexCitations(citations(resolvedRoot, dirs));
+  const prodImportersBySpec = indexGeneratedAndVibeImports(resolvedRoot, dirs, new Set(byName.keys()));
 
   const usedSlugs = new Map<string, number>();
   const stories: QaStory[] = [];
@@ -229,6 +405,7 @@ export function discoverMonorepoStories(root: string, options: { specs?: readonl
     if (isStd(spec.file) || isKind(spec)) continue;
     const specOwner = owner(resolvedRoot, spec.file);
     const importedSpecs = transitiveImportedSpecs(spec, byName);
+    const importedSpecSrcFiles = prodImportersBySpec.get(spec.name);
 
     for (const story of spec.stories) {
       if (!STORY_HEADING.test(story.title)) continue;
@@ -246,13 +423,19 @@ export function discoverMonorepoStories(root: string, options: { specs?: readonl
       const testFiles: string[] = [];
       const qaFiles: string[] = [];
 
+      const srcSet = new Set<string>();
+      if (importedSpecSrcFiles) {
+        for (const file of importedSpecSrcFiles) srcSet.add(file);
+      }
+
       for (const file of [...citingFiles].sort()) {
         const qa = isQaPath(file);
         const test = isRunnableTestPath(file);
         if (qa) qaFiles.push(file);
         if (test) testFiles.push(file);
-        if (!qa && !test) srcFiles.push(file);
+        if (!qa && !test) srcSet.add(file);
       }
+      for (const file of [...srcSet].sort()) srcFiles.push(file);
 
       const baseSlug = slugifyStory(spec.file, story.title);
       const count = usedSlugs.get(baseSlug) ?? 0;

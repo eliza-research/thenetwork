@@ -7,11 +7,12 @@ import { join } from "node:path";
 import { HOUR } from "../../packages/core/src/clock.ts";
 import { createServer } from "../../apps/observatory/src/server.ts";
 import type { ObsState } from "../../apps/observatory/src/types.ts";
+import { importE2ePlaywright, runBrowserE2e } from "./playwright.ts";
 
-const browserTest = process.env.PLAYWRIGHT_MODULE ? test : test.skip;
+const browserTest = runBrowserE2e ? test : test.skip;
 
 browserTest("Space on the focused +1h button steps one hour and leaves play alone", async () => {
-  const { chromium } = await import(process.env.PLAYWRIGHT_MODULE!);
+  const { chromium } = await importE2ePlaywright();
   const dir = await mkdtemp(join(tmpdir(), "obs-space-step-"));
   const token = "space-step-local-test-0123456789abcdef";
   const headers = { authorization: `Bearer ${token}`, "content-type": "application/json" };

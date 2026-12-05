@@ -564,7 +564,7 @@ const NYC_SPEC: CitySpec = {
       priceTier: 4, ageMin: 21, isBarOnly: false, alcoholOptional: true, servesVegetarian: true, servesVegan: false,
       wheelchairAccessible: true, separateChecks: false, walkInGroupCapacity: 2, reservationRequired: true,
       noiseLevel: "conversational", liveMusicAtNight: false, indoor: true, outdoor: true, weatherSensitive: false,
-      arrivalLandmark: "At the 70 Pine St Art Deco lobby elevator host desk",
+      arrivalLandmark: "At the Art Deco lobby elevator host desk on Pine Street",
       hours: dailyHours(17 * 60, 24 * 60), yelpRating: 4.7, safetyScore: 10, transitScore: 5,
       personaPriors: { romantic: { alpha: 10, beta: 1 }, upscale: { alpha: 10, beta: 1 } },
     }),
@@ -1574,9 +1574,9 @@ export function resolveCity(text: string): CityId | undefined {
   const uniqueHoodOwner = globalNeighborhoodOwner.get(q);
   if (uniqueHoodOwner) return uniqueHoodOwner;
   for (const idx of indexRegistry.values()) {
-    if (idx.normName && q.includes(idx.normName)) return idx.spec.id;
+    if (idx.normName && new RegExp(`\\b${idx.normName}\\b`).test(q)) return idx.spec.id;
     for (let i = 0; i < idx.longNormAliases.length; i++) {
-      if (q.includes(idx.longNormAliases[i]!)) return idx.spec.id;
+      if (new RegExp(`\\b${idx.longNormAliases[i]!}\\b`).test(q)) return idx.spec.id;
     }
   }
   return undefined;

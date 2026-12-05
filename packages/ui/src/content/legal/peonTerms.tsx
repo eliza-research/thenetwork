@@ -6,7 +6,7 @@ import { PrivacyLink, SupportEmail } from "./parts.tsx";
 /** The terms of peon.biz. peon.biz keeps its join page, so a person opts in there or by text. */
 export const peonTerms: LegalText = {
   title: "Terms of service",
-  effective: "Effective October 8, 2026.",
+  effective: "Effective November 22, 2026.",
   intro: 'These terms cover your use of peon.biz, operated by Eliza Research Corporation ("we"). When you join, you agree to them.',
   sections: [
     {
@@ -26,7 +26,7 @@ export const peonTerms: LegalText = {
         },
         optInNote: <strong>Consent is not a condition of any purchase.</strong>,
         items: {
-          SmsProgram: <><strong>Program:</strong> peon.biz sends conversational text messages (SMS and iMessage): questions about the work you want or the role you are filling, matching updates, introductions you agree to, interview scheduling and reminders.</>,
+          SmsProgram: <><strong>Program:</strong> peon.biz sends conversational text messages (SMS and iMessage): questions about the work you want or the role you are filling, waitlist updates, introductions you agree to, interview scheduling and reminders.</>,
           SmsFrequency: <><strong>Frequency:</strong> message frequency varies with how you use peon.biz. Unprompted messages are limited (two a week by default), and we do not text during quiet hours in your time zone.</>,
           SmsStopEverything: <><strong>Stop:</strong> reply <strong>STOP</strong> to stop every text from our number, for peon.biz and every other app on the same number. You get one confirmation and nothing else.</>,
           SmsLeaveOne: <><strong>Leave:</strong> to stop peon.biz only, text <strong>leave peon.biz</strong>.</>,
@@ -39,7 +39,7 @@ export const peonTerms: LegalText = {
     },
     {
       heading: "Hiring",
-      body: <p>peon.biz suggests work introductions between opted-in adult candidates and verified hiring teams. It does not make hiring decisions, it is not an employer, and it is not an employment agency. Teams that hire are responsible for following employment law. An automated review check approves each introduction, with staff reviewing held exceptions. We never charge candidates a fee.</p>,
+      body: <p>peon.biz suggests introductions between candidates and teams. It does not make hiring decisions, it is not an employer, and it is not an employment agency. Teams that hire are responsible for following employment law. Every proposed introduction is checked by an automated review judge (gpt-6-luna) before anyone is contacted, and staff review only items that the judge holds as exceptions. We never charge candidates a fee.</p>,
     },
     {
       heading: "Acceptable use",
@@ -47,7 +47,7 @@ export const peonTerms: LegalText = {
     },
     {
       heading: "The service",
-      body: <p>peon.biz is new and provided as it is. Features may change. Suggestions come from software and from people, so they can be wrong. To the extent the law allows, we are not liable for indirect or consequential damages from your use of peon.biz or from meetings with other members.</p>,
+      body: <p>peon.biz is new and provided as it is. Features may change. Suggestions come from software and an automated review judge (with staff reviewing held exceptions only), so they can be wrong. To the extent the law allows, we are not liable for indirect or consequential damages from your use of peon.biz or from meetings with other members.</p>,
     },
     {
       heading: "Leaving",

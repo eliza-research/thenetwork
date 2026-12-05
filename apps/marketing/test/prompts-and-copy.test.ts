@@ -43,6 +43,7 @@ import {
   buildPlatformDraft,
   evaluateReportRisk,
 } from "../src/platform-playbooks.ts";
+import { createMarketingServer } from "../src/server.ts";
 import { MemoryMarketingStore } from "../src/store.ts";
 import {
   buildVideoScriptPrompt,
@@ -542,6 +543,41 @@ describe("Marketing prompts, copy, compliance, and deterministic router regressi
     expect(badProof.task.proofVerified).toBe(false);
   });
 
+  test("applicant screening reads a city transit word only as a whole word", async () => {
+    const clock = new SimClock(START_MS);
+    const store = new MemoryMarketingStore({ clock });
+    const token = "applicant-transit-test-bearer-token-32b";
+    const server = await createMarketingServer({ store, clock, port: 0, hostname: "127.0.0.1", token, env: { MARKETING_ENV: "test" } });
+    const screen = async (city: string, replyText: string) => {
+      const human = await store.upsertHuman({
+        handleOrEmailHmac: `hash-transit-${city}-${replyText.length}`,
+        displayLabel: "Applicant",
+        channel: "email",
+        role: "street_worker",
+        city,
+        lowestAge: 27,
+      });
+      const res = await fetch(`${server.url}/api/humans/${human.id}/screen`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+        body: JSON.stringify({ replyText, statedAge: 27, assign: false }),
+      });
+      const body = await res.json() as { screen: { decision: string; reasons: string[] } };
+      return [body.screen.decision, body.screen.reasons.includes("missing_local_transit_confirmation")];
+    };
+    try {
+      expect(await screen("sf", "18+, bartender for four years, I live in Sacramento.")).toEqual(["standby_bench", true]);
+      expect(await screen("sf", "18+, I host community nights, I live in Fresno.")).toEqual(["standby_bench", true]);
+      expect(await screen("la", "18+, server for two years, I live in Atlanta.")).toEqual(["standby_bench", true]);
+      expect(await screen("nyc", "18+, I host training nights for a gym in Boston.")).toEqual(["standby_bench", true]);
+      expect(await screen("sf", "18+, bartender for four years, I take BART from the Mission.")).toEqual(["auto_hire", false]);
+      expect(await screen("la", "18+, server for two years, I moved here from Manila.")).toEqual(["standby_bench", true]);
+      expect(await screen("la", "18+, server for two years, I live in LA.")).toEqual(["auto_hire", false]);
+    } finally {
+      await server.stop();
+    }
+  });
+
   test("Bumble BFF draft passes role disclosure, slop.cash fails report risk, and dating follow-up preserves recipient name and prompt detail", () => {
     const bffDraft = buildPlatformDraft({
       platform: "bumble",
@@ -754,6 +790,21 @@ describe("Marketing prompts, copy, compliance, and deterministic router regressi
     expect(matchSocialObjection("Sounds like AI slop honestly")).not.toBe("ready_to_join");
     expect(matchSocialObjection("I already have plenty of friends")).not.toBe("ready_to_join");
     expect(matchSocialObjection("Are you free Thursday? Send the link!")).toBe("ready_to_join");
+    expect(matchSocialObjection("Is this free?")).toBe("is_it_free");
+    expect(matchSocialObjection("Is that free?")).toBe("is_it_free");
+    expect(matchSocialObjection("Is it free?")).toBe("is_it_free");
+    expect(matchSocialObjection("Are you free Thursday?")).not.toBe("is_it_free");
+    expect(matchSocialObjection("Is it a bot?")).toBe("are_you_ai");
+    expect(matchSocialObjection("Is that a bot?")).toBe("are_you_ai");
+    expect(matchSocialObjection("Is it AI?")).toBe("are_you_ai");
+    expect(matchSocialObjection("is that an AI?")).toBe("are_you_ai");
+    expect(matchSocialObjection("Is it automated?")).toBe("are_you_ai");
+    expect(matchSocialObjection("Is this a bot?")).toBe("are_you_ai");
+    expect(matchSocialObjection("Is it a bottle?")).not.toBe("are_you_ai");
+    expect(matchSocialObjection("Is it about AI?")).not.toBe("are_you_ai");
+    expect(matchSocialObjection("Is it aimed at me?")).not.toBe("are_you_ai");
+    expect(matchSocialObjection("What is an AI agent?")).not.toBe("are_you_ai");
+    expect(matchSocialObjection("Is it legit?")).toBe("is_this_spam_or_scam");
     expect(matchSocialObjection("SLOP!")).toBe("ready_to_join");
 
     for (const persona of Object.values(PERSONA_SOCIAL_PLAYBOOKS)) {

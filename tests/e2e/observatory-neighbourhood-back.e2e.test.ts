@@ -5,8 +5,9 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "../../apps/observatory/src/server.ts";
+import { importE2ePlaywright, runBrowserE2e } from "./playwright.ts";
 
-const browserTest = process.env.PLAYWRIGHT_MODULE ? test : test.skip;
+const browserTest = runBrowserE2e ? test : test.skip;
 
 const appSnapshot = (app: string) => (response: { url(): string; ok(): boolean }) => {
   const url = new URL(response.url());
@@ -14,7 +15,7 @@ const appSnapshot = (app: string) => (response: { url(): string; ok(): boolean }
 };
 
 browserTest("Back from a legacy app URL reopens the neighbourhood detail from the hash", async () => {
-  const { chromium } = await import(process.env.PLAYWRIGHT_MODULE!);
+  const { chromium } = await importE2ePlaywright();
   const dir = await mkdtemp(join(tmpdir(), "obs-neighbourhood-back-"));
   const token = "neighbourhood-back-local-test-0123456789abcdef";
   const headers = { authorization: `Bearer ${token}`, "content-type": "application/json" };
@@ -60,7 +61,7 @@ browserTest("Back from a legacy app URL reopens the neighbourhood detail from th
 }, 180_000);
 
 browserTest("Back within one app reopens the earlier neighbourhood from the hash", async () => {
-  const { chromium } = await import(process.env.PLAYWRIGHT_MODULE!);
+  const { chromium } = await importE2ePlaywright();
   const dir = await mkdtemp(join(tmpdir(), "obs-neighbourhood-back-same-app-"));
   const token = "neighbourhood-back-same-app-local-test-0123456789abcdef";
   const headers = { authorization: `Bearer ${token}`, "content-type": "application/json" };
@@ -94,7 +95,7 @@ browserTest("Back within one app reopens the earlier neighbourhood from the hash
 }, 180_000);
 
 browserTest("Back from a legacy app URL drops a member focus from the hash", async () => {
-  const { chromium } = await import(process.env.PLAYWRIGHT_MODULE!);
+  const { chromium } = await importE2ePlaywright();
   const dir = await mkdtemp(join(tmpdir(), "obs-member-back-"));
   const token = "member-back-local-test-0123456789abcdef";
   const headers = { authorization: `Bearer ${token}`, "content-type": "application/json" };

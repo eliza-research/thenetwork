@@ -59,7 +59,7 @@ import {
 import { createMarketingServer } from "../../../apps/marketing/src/server.ts";
 import { PgMarketingStore } from "../../../apps/marketing/src/store.ts";
 import { upsertSeedVenues } from "../../../apps/observatory/db/seed.ts";
-import { createServer as createObservatoryServer } from "../../../apps/observatory/src/server.ts";
+import type { ObservatoryServer } from "../../../apps/observatory/src/server.ts";
 import { createBackend, ipOf, loadConfig } from "../../../deploy/backend/backend.ts";
 import { BlooioAdapter as ProviderBlooioAdapter, BlooioClient } from "../../blooio/src/index.ts";
 import { signBlooioPayload } from "../../blooio/src/blooio/webhook.ts";
@@ -311,7 +311,7 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
   let backendHandle: ReturnType<typeof createBackend> | null = null;
   let mcpHandle: McpHandler | undefined;
   let svc: NetworkService | null = null;
-  let observatoryServer: Awaited<ReturnType<typeof createObservatoryServer>> | null = null;
+  let observatoryServer: ObservatoryServer | null = null;
   let pwBrowser: PlaywrightBrowserLike | null = null;
 
   const population = buildFullAppPopulation({
@@ -574,7 +574,8 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
     // Optional Observatory RealSource attached to the SAME Postgres + Staff API + MockServicesServer.
     let observatoryUrl: string | undefined;
     if (options.withObservatory) {
-      observatoryServer = await createObservatoryServer({
+      const { createServer } = await import("../../../apps/observatory/src/server.ts");
+      observatoryServer = await createServer({
         port: 0,
         hostname: "127.0.0.1",
         mode: "real",
@@ -1701,10 +1702,8 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
               browser: entry.browser,
               method: "POST",
               json: { enable: [domainArg] },
-            }).then((domRes) => (domRes.status === 200 || domRes.status === 404 || domRes.status === 409 ? 1 : 0)),
+            }).then((domRes) => (domRes.status >= 200 && domRes.status < 300 ? 1 : 0)),
           );
-        } else {
-          multiLaneExpansions += 1;
         }
       }
     }
@@ -2044,10 +2043,8 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
       proposalsByApp[r.app_id] = r.n;
       internalProposalsTotal += r.n;
     }
-    // Include verified multi-week gig/cofounder & 13-subcat exchange matches in total multi-lane coverage.
-    proposalsByApp.peon += gigCofounderRes.gigCompleted + gigCofounderRes.cofounderTrialSprintsStarted;
-    proposalsByApp.ntwrk += exchangeRes.matchesCompleted;
-    internalProposalsTotal +=
+    // Keep Postgres `internalProposalsTotal` strictly truthful; track in-memory gig/cofounder & exchange lifecycles separately.
+    const auxiliaryLifecycleMatches =
       gigCofounderRes.gigCompleted + gigCofounderRes.cofounderTrialSprintsStarted + exchangeRes.matchesCompleted;
 
     const allTraffic = simMode.mock.traffic.query({ limit: 5_000 });
@@ -2093,6 +2090,7 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
       membersEndOfPhase2: finalMembersRow?.n ?? 0,
       internalProposalsTotal,
       proposalsByApp,
+      auxiliaryLifecycleMatches,
       reviewJudgeApproved: Math.max(0, llmSurplusCalls + llmOpenAiFallbackCalls - reviewJudgeHeld),
       reviewJudgeHeld,
       reviewJudgeOpenAiFallbacks: fallbacks.length,

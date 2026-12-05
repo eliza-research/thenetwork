@@ -861,11 +861,15 @@
       "provider": "vibestack-custom",
       "baseUrlEnv": "MARKETING_MOCK_BASE_URL",
       "baseUrlEnvs": [
-        "MOCK_SERVICES_URL"
+        "MOCK_SERVICES_URL",
+        "STRIPE_API_BASE_URL"
       ],
       "envVars": [
         "STRIPE_SECRET_KEY",
         "STRIPE_WEBHOOK_SECRET"
+      ],
+      "aliases": [
+        "stripe-api"
       ],
       "docsUrl": "https://docs.stripe.com/api",
       "files": [
@@ -967,11 +971,15 @@
       "provider": "vibestack-custom",
       "baseUrlEnv": "MARKETING_MOCK_BASE_URL",
       "baseUrlEnvs": [
-        "MOCK_SERVICES_URL"
+        "MOCK_SERVICES_URL",
+        "TREMENDOUS_API_BASE_URL"
       ],
       "envVars": [
         "TREMENDOUS_API_KEY",
         "TREMENDOUS_WEBHOOK_SECRET"
+      ],
+      "aliases": [
+        "tremendous-api"
       ],
       "docsUrl": "https://developers.tremendous.com/",
       "files": [
@@ -1062,7 +1070,6 @@
       ],
       "envVars": [
         "WORK_EMAIL_API_KEY",
-        "WORK_EMAIL_WEBHOOK_SECRET",
         "VIDEO_MEETING_API_KEY"
       ],
       "aliases": [
@@ -1076,7 +1083,7 @@
         "test/twins/services/work-comms.ts"
       ],
       "status": "unverified",
-      "contractHash": "a8d71c60880e96889b8bdf1df51fc27cbcfe9f20cac6aeb49b1488d6fb803e6c",
+      "contractHash": "fc76d173b02b30bdae364eca9a619b23054d9c1b9f9b148832586fa0bbf61114",
       "notes": "Stateful work-intro email and video-meeting twin."
     },
     {
@@ -1183,5 +1190,5 @@
     "packages/core/src/exchange.ts",
     "packages/platform/src/external-recs/local-exchange.ts"
   ],
-  "notes": "Canonical deduplicated manifest (61 entries, zero alias overlaps). apps/marketing/src/city-registry.ts is in ignoredFiles because it stores static local vendor/agency directory URLs; live open-data connector URLs referenced from it (e.g. data.austintexas.gov) are rewritten to /discovery/opendata/:city under MOCK_SERVICES_URL/MARKETING_MOCK_BASE_URL."
+  "notes": "Canonical deduplicated manifest (60 entries, zero alias overlaps). apps/marketing/src/city-registry.ts is in ignoredFiles because it stores static local vendor/agency directory URLs; live open-data connector URLs referenced from it (e.g. data.austintexas.gov) are rewritten to /discovery/opendata/:city under MOCK_SERVICES_URL/MARKETING_MOCK_BASE_URL."
 }

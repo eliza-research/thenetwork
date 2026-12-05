@@ -85,7 +85,7 @@ interface StartedTwins {
 }
 
 /**
- * Orchestrates all 15 external-service digital twins on ephemeral loopback ports (127.0.0.1:0)
+ * Orchestrates all 14 external-service digital twins on ephemeral loopback ports (127.0.0.1:0)
  * sharing one deterministic Clock, one TrafficRecorder, and one ephemeral loopback TLS CA.
  */
 export class TwinFleet {
@@ -324,6 +324,7 @@ export class TwinFleet {
       MARKETING_ATTRIBUTION_URL: s.webhooksSink.marketingAttributionUrl,
       TELEMETRY_SINK_URL: s.webhooksSink.telemetrySinkUrl,
       OBSERVATORY_TILE_URL: s.webhooksSink.tileUrlTemplate,
+      OBS_TILE_URL: s.webhooksSink.tileUrlTemplate,
 
       WORK_EMAIL_API_URL: s.workComms.workEmailApiUrl,
       WORK_EMAIL_API_KEY: s.workComms.workEmailApiKey,

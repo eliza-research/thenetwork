@@ -1225,8 +1225,9 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
           if (parsed instanceof Response) return parsed;
           let cmd = parsed.body;
           if (!cmd || typeof cmd.type !== "string") return json({ ok: false, error: "bad command" }, 400);
-          const need = Object.hasOwn(CONTROL_ROLES, cmd.type) ? CONTROL_ROLES[cmd.type] : undefined;
-          if (!need) return json({ ok: false, error: "unknown command" }, 400);
+          const baseNeed = Object.hasOwn(CONTROL_ROLES, cmd.type) ? CONTROL_ROLES[cmd.type] : undefined;
+          if (!baseNeed) return json({ ok: false, error: "unknown command" }, 400);
+          const need: readonly StaffRole[] = cmd.type === "teen_stop" && !cmd.stop ? [] : baseNeed;
           const target = "oppId" in cmd ? { targetType: "opportunity" as const, targetId: cmd.oppId } : "memberId" in cmd ? { targetType: "member" as const, targetId: cmd.memberId } : cmd.type === "matching" ? { targetType: "config" as const, targetId: cmd.type } : {};
           const detail = auditDetail(cmd);
           if (!allowed(u, need, app, seen)) {

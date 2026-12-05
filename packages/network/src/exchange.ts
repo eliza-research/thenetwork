@@ -215,6 +215,10 @@ export interface ExchangeParseContext {
 }
 
 const CREATE_PREFIX_RE = /^(?:(?:list|post|offer|sell(?:ing)?|giving away|free|iso|in search of|looking for|wanted|swap(?:ping)?|barter|trade|spare seat|spare ticket|extra ticket|rent(?:ing)? out|borrow(?:ing)?|sublet(?:ting)?|roommate)\b)/i;
+const FREE_DAY = "(?:mon|tues?|wed(?:nes)?|thu(?:rs?)?|fri|sat(?:ur)?|sun)(?:day)?s?|weekends?|weekdays?";
+const FREE_TIME = `(?:now|rn|today|tonight|tomorrow|tmrw|tmr|later|anytime|after|before|until|till|${FREE_DAY}|mornings|afternoons|evenings|nights|(?:this|next|most|all|any|every)\\s+(?:${FREE_DAY}|(?:morning|afternoon|evening|night|day|week)s?|time)|(?:at|around|from)\\s+\\d|on\\s+(?:${FREE_DAY}|the\\s+weekend)|in\\s+the\\s+(?:morning|afternoon|evening)|in\\s+(?:an?\\s+(?:hour|bit|sec|min(?:ute)?)|(?:a\\s+)?(?:few|couple)(?:\\s+(?:of\\s+)?(?:minutes|mins|hours|hrs))?|\\d{1,3}\\s*(?:minutes?|mins?|hours?|hrs?))|\\d{1,2}(?::[0-5]\\d)?\\s*(?:am|pm)|\\d{1,2}:[0-5]\\d)\\b`;
+const FREE_TAIL_TIME = `(?:\\s+(?:\\d{1,2}(?::[0-5]\\d)?\\s*(?:am|pm)?|${FREE_DAY}|(?:morning|afternoon|evening|night|day|week)s?|and|or|&|ish|too|again|lol|rn|now|today|tonight|tomorrow|tmrw|work|this|next|all|after|before|until|till|at|on|the|in|an?|hours?|mins?|minutes|bit|few))*`;
+const FREE_TIME_REPLY_RE = new RegExp(`^free(?:\\s*[.!?]*$|\\s+${FREE_TIME}${FREE_TAIL_TIME}\\s*[.!?]*$)`, "i");
 const SPARE_SEAT_RE = /\b(?:spare\s+(?:seat|ticket)|extra\s+(?:seat|ticket)|plus[\s-]?one|face\s+value\s+ticket)\b/i;
 const SWAP_RE = /\b(?:swap(?:ping)?|barter(?:ing)?|trade\s+(?:my|for)|skill\s+swap|house\s+swap|apartment\s+swap)\b/i;
 const ISO_RE = /^(?:iso\b|in\s+search\s+of\b|wanted\b|looking\s+for\b|need\s+(?:a|an|some)\b|anyone\s+(?:selling|giving|renting|have|got)\b)/i;
@@ -222,6 +226,8 @@ const FREE_RE = /\b(?:free\b|giving\s+away|curb\s+alert|no\s+charge|\$0\b)/i;
 const SPLIT_COST_RE = /\b(?:split(?:ting)?\s+(?:the\s+)?(?:cost|court|studio|space|block|tab|rental)|group\s+buy)\b/i;
 const PRICE_RE = /\$\s*(\d{1,5}(?:,\d{3})*(?:\.\d{1,2})?)(k)?\b/i;
 const SHARED_GENDER_PREF_RE = /\b(?:(?:female|women|woman)\s+(?:roommate|housemate|only)|(?:male|men|man)\s+(?:roommate|housemate|only)|same[- ]gender\s+(?:roommate|housemate))\b/i;
+const VERB_DAY = "(?:mon|tues|wednes|thurs|fri|satur|sun)day|today|tonight|tomorrow";
+const VERB_USE_RE = new RegExp(`^(?:(?:list|post|sell|wanted|offer)\\s+(?:(?:it|me|you|them|us|him)\\b|(?:this|that|her)(?:\\s+(?:in|on|for)\\b|\\s*[?.!]*$))|(?:free|wanted|swap(?:ping)?|offer|sell|post)\\s+to\\s+(?!(?:a|an|the|any|anyone|anybody|someone|somebody|whoever|good|take|collect|pick|buy|rent|borrow|purchase|adopt|sell|lease|sublet|trade|swap|give)\\b)|(?:swap|trade)\\s+(?:(?:for|to)\\s+)?(?:${VERB_DAY})(?:\\s+(?:for|to)\\s+(?:${VERB_DAY}))?\\s*(?:[?.!,]|$))`, "i");
 
 function parsePriceCents(text: string): number | null {
   if (FREE_RE.test(text) && !PRICE_RE.test(text)) return 0;
@@ -394,9 +400,11 @@ export function parseExchangeCommand(text: string, ctx: ExchangeParseContext): E
     };
   }
 
-  if (!CREATE_PREFIX_RE.test(raw) && !SPARE_SEAT_RE.test(raw) && !SWAP_RE.test(raw) && !ISO_RE.test(raw)) {
+  if ((!CREATE_PREFIX_RE.test(raw) || FREE_TIME_REPLY_RE.test(raw)) && !SPARE_SEAT_RE.test(raw) && !SWAP_RE.test(raw) && !ISO_RE.test(raw)) {
     return { kind: "none" };
   }
+
+  if (VERB_USE_RE.test(raw) && !PRICE_RE.test(raw)) return { kind: "none" };
 
   if (!exchangeCommandAllowed(ctx.source)) {
     return {

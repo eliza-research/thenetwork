@@ -295,6 +295,16 @@ describe("externalEvents outbound executor and Luma/Meetup dispatchers", () => {
     expect(result).toMatchObject({ ok: false, reason: "meetup_event_not_found", status: 200 });
   });
 
+  test("dispatchMeetupCreateEvent reports success without an event id as a failure", async () => {
+    const meetupDraft: ExternalEventDraft = { ...VALID_DRAFT, platform: "meetup" };
+    const result = await dispatchMeetupCreateEvent(meetupDraft, "nyc-games", "oauth_tok_1", {
+      fetchImpl: async () =>
+        Response.json({ data: { createEvent: { event: { title: meetupDraft.title }, errors: [] } } }),
+    });
+
+    expect(result).toMatchObject({ ok: false, reason: "meetup_event_not_found", status: 200 });
+  });
+
   test.each(["CANCELLED", "AUTOSCHED_CANCELLED", "CANCELLED_PERM"])(
     "dispatchMeetupPollRsvps recognizes official cancellation status %s",
     async (status) => {

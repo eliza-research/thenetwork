@@ -11,9 +11,9 @@ import { pkceS256 } from "../../packages/mcp/src/util.ts";
 import { APPS, type AppId } from "../../packages/platform/src/apps.ts";
 import { newMemberInvitation, storeMemberInvitation } from "../../packages/platform/src/invite-links.ts";
 import { newPhone, pgAvailable, REDIRECT, startStack, VERIFIER, webJoin, type Stack } from "./harness.ts";
+import { importE2ePlaywright, runBrowserE2e } from "./playwright.ts";
 
 const timeoutMs = 120_000;
-const playwright = process.env.PLAYWRIGHT_MODULE;
 const evidence = process.env.CONNECTOR_SIGNUP_BROWSER_EVIDENCE_DIR;
 const signupPath = "/oauth/authorize/signup";
 const birthdayDisclosure = "If you are under 18, we never match you for dates or for work. Friendship introductions on friends.help and the ntwrk Friend lane are only with people aged 13 to 18 within 2 years of your birthday, and may be paused by staff.";
@@ -32,11 +32,8 @@ interface BrowserResponse {
 if (!pgAvailable && process.env.REQUIRE_PG === "1") {
   throw new Error("tests/e2e/browser-connector-signup.e2e.test.ts needs Postgres (REQUIRE_PG=1)");
 }
-if (!playwright && process.env.REQUIRE_BROWSER_AGENTS === "1") {
-  throw new Error("tests/e2e/browser-connector-signup.e2e.test.ts needs PLAYWRIGHT_MODULE (REQUIRE_BROWSER_AGENTS=1)");
-}
 
-describe.skipIf(!pgAvailable || !playwright)("LT-SITE-05 real browser connector signup", () => {
+describe.skipIf(!pgAvailable || !runBrowserE2e)("LT-SITE-05 real browser connector signup", () => {
   let stack: Stack;
   let sql: SQL;
 
@@ -63,7 +60,7 @@ describe.skipIf(!pgAvailable || !playwright)("LT-SITE-05 real browser connector 
       code_challenge: pkceS256(VERIFIER), code_challenge_method: "S256",
     });
 
-    const { chromium } = await import(playwright!);
+    const { chromium } = await importE2ePlaywright();
     const browser = await chromium.launch({ headless: true });
     try {
       const viewport = { width: 900, height: 700 };

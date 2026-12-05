@@ -32,7 +32,7 @@ Authorize a staff member to create individually attributable invites with city a
 
 Require phone verification, current app consent, age and a valid invite where required. Joining from a new verified number goes through identity linking or staff recovery. Duplicate joins attach to the existing person without exposing other memberships. A banned number cannot join, and an under-13 join creates no membership. Ask for the birth date (year, month and day), not only an age, so that the age rises on each birthday by Clock time. The youngest reading wins: a later birth date, or a lower stated age, replaces an older reading, and two readings that disagree are an age conflict that never clears by itself (owner decision 2026-11-22). The looking-for question offers a member aged 13 to 17 friends only; "work" or "dating" from a minor enrolls nothing. A member of slop.date or peon.biz aged 13 to 17 stays a member with solo help and is told once what they get (owner decision 2026-11-22, answer A5).
 
-Models: [generated site enrollment](../siteEnrollment.md), [join and age](../models/join_age.md), [identity lifecycle](../models/identity_sagas.md), [phone identity](../models/phone_identity.md), [member age rules](../memberAge.md), [phone verification limits](../otpLimits.md).
+Models: [generated site enrollment](../siteEnrollment.md), [join and age](../models/join_age.md), [signup age eligibility](../models/signup_age_eligibility.md), [identity lifecycle](../models/identity_sagas.md), [phone identity](../models/phone_identity.md), [member age rules](../memberAge.md), [phone verification limits](../otpLimits.md).
 
 ## Story F4 — Onboard in conversation
 
@@ -120,7 +120,7 @@ Models: [solo event recommendations](../soloConcierge.md), [signed solo concierg
 
 Approve a proposal before any contact. Check budget and eligibility again at dispatch. The first person gets an anonymous text-only probe with a shareable reason, time or effort and an easy decline. Ask the second person only after the first says yes. Both must opt in independently before first names or a relay are revealed. A decline stays private. Expire generic probes after the configured window, normally 48 hours. Slop probes and scheduling each use a 24-hour window.
 
-Models: [opportunity lifecycle](../opportunityLifecycle.md), [opportunity](../models/opportunity.md), [matching engine](../models/matching_engine.md), [review desk](../models/review_desk.md), [outbound queue](../models/outbound_queue.md).
+Models: [opportunity lifecycle](../opportunityLifecycle.md), [opportunity](../models/opportunity.md), [matching engine](../models/matching_engine.md), [engine rules](../models/engine_rules.md), [review desk](../models/review_desk.md), [outbound queue](../models/outbound_queue.md).
 
 ### A proposed pair is a good exchange in both directions
 
@@ -896,7 +896,7 @@ Acceptance:
 - Hiring and gig introductions require explicit candidate or gig-taker consent before revealing identity to the poster.
 - `peon.biz` remains strictly isolated from `slop.date` photos, ratings, and dating signals.
 
-Models: [Peon gigs](../peonGig.md), [Peon cofounder matching](../peonCofounder.md), [Peon job search](../peonCandidateSearch.md), [Peon hiring dispatch](../peonHireDispatch.md), [work introduction channel](../workIntroChannel.md).
+Models: [Peon gigs](../peonGig.md), [Peon cofounder matching](../peonCofounder.md), [Peon job search](../peonCandidateSearch.md), [Peon hiring dispatch](../peonHireDispatch.md), [Peon manager questions](../models/peon_manager_questions.md), [work introduction channel](../workIntroChannel.md).
 
 ## Story F63 — Exchange local items, services, and housing drafts safely for adults
 

@@ -519,14 +519,19 @@ function packGates(b: Block, pack: AppPack, lanes: readonly LaneStats[], plan: P
   }
 }
 
-export async function matchingBlock(b: Block, o: { quick: boolean; matchingPack?: string; matchingPhase?: "core" | "hard"; innerJobs?: number }): Promise<void> {
+export type MatchingPhase = "core" | "core-1" | "core-2" | "hard";
+
+export async function matchingBlock(b: Block, o: { quick: boolean; matchingPack?: string; matchingPhase?: MatchingPhase; innerJobs?: number }): Promise<void> {
   const plan = o.quick ? MATCHING_QUICK : MATCHING_PINNED;
   const packs = MATCHING_PACKS.filter(app => o.matchingPack === undefined || app === o.matchingPack);
   if (!packs.length) throw new RangeError(`Unknown matching pack: ${o.matchingPack}`);
   const innerJobs = Math.max(1, o.innerJobs ?? (Number(process.env.SIM_INNER_JOBS ?? "1") || 1));
-  const runCore = o.matchingPhase !== "hard";
-  const runHard = o.matchingPhase !== "core";
-  if (runCore) {
+  const phase = o.matchingPhase;
+  const runCoreMain = phase === undefined || phase === "core" || phase === "core-1";
+  const runCorePeakOnly = phase === "core-2";
+  const runHard = phase === undefined || phase === "hard";
+  if (runCoreMain) {
+    const ladderSizes = phase === "core-1" ? plan.ladder.filter(n => n <= 20_000) : plan.ladder;
     for (const app of packs) {
       const pack = packOf(app);
       const lanes = lanesOf(pack).map(laneStats);
@@ -547,12 +552,21 @@ export async function matchingBlock(b: Block, o: { quick: boolean; matchingPack?
       for (const seed of plan.seeds) for (const s of lanes) {
         if (laneLimits(s.lane).circleMaximum >= 3) oracleRun(pack, seed, plan.oracleN, s);
       }
-      const ladder = await runLadderAsync(app, "planted", plan.ladder, lanesOf(pack), innerJobs);
+      const ladder = await runLadderAsync(app, "planted", ladderSizes, lanesOf(pack), innerJobs);
       printTable(pack, lanes, plan);
       printLadder(ladder);
       packGates(b, pack, lanes, plan, ladder);
       ladderGates(b, `matching ${pack.id}`, ladder);
       await tagGraphMatchingGates(b, pack);
+    }
+  }
+  if (runCorePeakOnly) {
+    const peakSizes = plan.ladder.filter(n => n >= 20_000);
+    for (const app of packs) {
+      const pack = packOf(app);
+      const ladder = await runLadderAsync(app, "planted", peakSizes, lanesOf(pack), innerJobs);
+      printLadder(ladder);
+      ladderGates(b, `matching ${pack.id}`, ladder);
     }
   }
   if (runHard) {

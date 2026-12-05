@@ -8,6 +8,9 @@
  *   that has no rewrite rule throws `TwinExternalLeakError` instead of touching the real internet.
  */
 
+import http from "node:http";
+import https from "node:https";
+
 const LOOPBACK_HOSTS: ReadonlySet<string> = new Set([
   "127.0.0.1",
   "localhost",
@@ -48,6 +51,8 @@ export interface CreateTwinFetchOptions {
   readonly namespace?: string;
   /** Additional custom rewrite rules checked before built-in rules. */
   readonly extraRules?: readonly TwinFetchRewriteRule[];
+  /** Opt-in: also guard raw Node `http`/`https` requests so non-loopback calls fail closed. */
+  readonly guardNodeHttp?: boolean;
 }
 
 export function isLoopbackUrl(rawUrl: string): boolean {
@@ -267,6 +272,11 @@ export const BUILTIN_TWIN_REWRITE_RULES: readonly TwinFetchRewriteRule[] = [
     match: (u) => u.hostname.toLowerCase() === "tile.openstreetmap.org",
     rewrite: (u, base) => `${base}/tiles${suffix(u)}`,
   },
+  {
+    id: "work_comms_daily",
+    match: (u) => u.hostname.toLowerCase() === "api.daily.co",
+    rewrite: (u, base) => `${base}/work-comms${suffix(u)}`,
+  },
   // ---- Eliza Cloud SSO / Delegation ----
   {
     id: "eliza_cloud",
@@ -372,11 +382,6 @@ export const BUILTIN_TWIN_REWRITE_RULES: readonly TwinFetchRewriteRule[] = [
     id: "indeed_mcp",
     match: (u) => u.hostname.toLowerCase() === "mcp.indeed.com",
     rewrite: (u, base) => `${base}/mcp/jobs${u.search}`,
-  },
-  {
-    id: "work_comms_daily",
-    match: (u) => u.hostname.toLowerCase() === "api.daily.co",
-    rewrite: (u, base) => `${base}/work-comms/video${suffix(u)}`,
   },
   {
     id: "meetup_graphql",
@@ -689,6 +694,161 @@ export function createTwinFetch(opts: CreateTwinFetchOptions = {}): typeof fetch
   }) as typeof fetch;
 }
 
+export interface InstallNodeHttpEgressGuardOptions {
+  /** Optional environment map (defaults to process.env). */
+  readonly env?: Record<string, string | undefined>;
+  /** Additional hostnames allowed in addition to loopback hosts. */
+  readonly allowHosts?: readonly string[];
+}
+
+export type InstalledNodeHttpEgressGuard = (() => void) & {
+  restore: () => void;
+};
+
+function normalizeHostCandidate(raw: string): string {
+  const trimmed = raw.trim().toLowerCase();
+  if (!trimmed) return "";
+  if (trimmed.startsWith("[")) {
+    const end = trimmed.indexOf("]");
+    return end >= 0 ? trimmed.slice(0, end + 1) : trimmed;
+  }
+  // Strip :port on IPv4 or hostnames (leave bare IPv6 like ::1 intact)
+  const colonIdx = trimmed.lastIndexOf(":");
+  if (colonIdx > 0 && trimmed.indexOf(":") === colonIdx && /^\d+$/.test(trimmed.slice(colonIdx + 1))) {
+    return trimmed.slice(0, colonIdx);
+  }
+  return trimmed;
+}
+
+function resolveNodeHttpTarget(
+  defaultProtocol: "http:" | "https:",
+  first: unknown,
+  second: unknown,
+): { url: string; hostname: string; isSocketPath: boolean } {
+  const optsObj =
+    first && typeof first === "object" && !(first instanceof URL)
+      ? (first as http.RequestOptions)
+      : second && typeof second === "object"
+        ? (second as http.RequestOptions)
+        : undefined;
+
+  if (typeof first === "string" || first instanceof URL) {
+    const rawUrl = typeof first === "string" ? first : first.href;
+    let parsedHost = "";
+    try {
+      const parsed = new URL(rawUrl);
+      parsedHost = normalizeHostCandidate(parsed.hostname);
+    } catch {
+      parsedHost = normalizeHostCandidate(rawUrl);
+    }
+    const overrideRaw =
+      (typeof optsObj?.hostname === "string" && optsObj.hostname.trim()) ||
+      (typeof optsObj?.host === "string" && optsObj.host.trim()) ||
+      "";
+    const hostname = overrideRaw ? normalizeHostCandidate(overrideRaw) : parsedHost;
+    return { url: rawUrl, hostname, isSocketPath: false };
+  }
+
+  if (optsObj?.socketPath) {
+    return { url: `unix://${optsObj.socketPath}`, hostname: "localhost", isSocketPath: true };
+  }
+
+  const rawHost =
+    (typeof optsObj?.hostname === "string" && optsObj.hostname.trim()) ||
+    (typeof optsObj?.host === "string" && optsObj.host.trim()) ||
+    "localhost";
+  const hostname = normalizeHostCandidate(rawHost);
+  const protocol = typeof optsObj?.protocol === "string" && optsObj.protocol ? optsObj.protocol : defaultProtocol;
+  const portPart = optsObj?.port !== undefined && optsObj?.port !== null ? `:${optsObj.port}` : "";
+  const pathPart = typeof optsObj?.path === "string" && optsObj.path ? optsObj.path : "/";
+  return { url: `${protocol}//${hostname}${portPart}${pathPart}`, hostname, isSocketPath: false };
+}
+
+/**
+ * Opt-in loopback-only egress guard for raw Node `http.request`, `http.get`,
+ * `https.request`, and `https.get`.
+ *
+ * Refuses to activate in `staging` or `production` environments (`isDeployedTwinEnv`).
+ * Any non-loopback request throws `TwinExternalLeakError` synchronously before a socket opens.
+ */
+export function installNodeHttpEgressGuard(
+  opts: InstallNodeHttpEgressGuardOptions = {},
+): InstalledNodeHttpEgressGuard {
+  const env = opts.env ?? process.env;
+  if (isDeployedTwinEnv(env)) {
+    const noop = (): void => {};
+    return Object.assign(noop, { restore: noop });
+  }
+
+  const allowed = new Set<string>(LOOPBACK_HOSTS);
+  for (const host of opts.allowHosts ?? []) {
+    const norm = normalizeHostCandidate(host);
+    if (norm) allowed.add(norm);
+  }
+
+  const origHttpRequest = http.request;
+  const origHttpGet = http.get;
+  const origHttpsRequest = https.request;
+  const origHttpsGet = https.get;
+
+  const assertLoopback = (defaultProtocol: "http:" | "https:", args: unknown[]): void => {
+    const target = resolveNodeHttpTarget(defaultProtocol, args[0], args[1]);
+    if (target.isSocketPath) return;
+    if (!target.hostname || !allowed.has(target.hostname)) {
+      throw new TwinExternalLeakError(target.url, target.hostname || target.url);
+    }
+  };
+
+  const wrappedHttpRequest = function guardedHttpRequest(
+    this: unknown,
+    ...args: Parameters<typeof http.request>
+  ): ReturnType<typeof http.request> {
+    assertLoopback("http:", args);
+    return origHttpRequest.apply(this, args);
+  } as typeof http.request;
+
+  const wrappedHttpGet = function guardedHttpGet(
+    this: unknown,
+    ...args: Parameters<typeof http.get>
+  ): ReturnType<typeof http.get> {
+    assertLoopback("http:", args);
+    return origHttpGet.apply(this, args);
+  } as typeof http.get;
+
+  const wrappedHttpsRequest = function guardedHttpsRequest(
+    this: unknown,
+    ...args: Parameters<typeof https.request>
+  ): ReturnType<typeof https.request> {
+    assertLoopback("https:", args);
+    return origHttpsRequest.apply(this, args);
+  } as typeof https.request;
+
+  const wrappedHttpsGet = function guardedHttpsGet(
+    this: unknown,
+    ...args: Parameters<typeof https.get>
+  ): ReturnType<typeof https.get> {
+    assertLoopback("https:", args);
+    return origHttpsGet.apply(this, args);
+  } as typeof https.get;
+
+  http.request = wrappedHttpRequest;
+  http.get = wrappedHttpGet;
+  https.request = wrappedHttpsRequest;
+  https.get = wrappedHttpsGet;
+
+  let restored = false;
+  const restore = (): void => {
+    if (restored) return;
+    restored = true;
+    if (http.request === wrappedHttpRequest) http.request = origHttpRequest;
+    if (http.get === wrappedHttpGet) http.get = origHttpGet;
+    if (https.request === wrappedHttpsRequest) https.request = origHttpsRequest;
+    if (https.get === wrappedHttpsGet) https.get = origHttpsGet;
+  };
+
+  return Object.assign(restore, { restore });
+}
+
 export type InstalledTwinFetch = (() => void) & {
   fetch: typeof fetch;
   restore: () => void;
@@ -697,6 +857,7 @@ export type InstalledTwinFetch = (() => void) & {
 /**
  * Install `createTwinFetch` on `globalThis.fetch` (defaulting to `strict: true`)
  * so ANY unrewritten external HTTP call throws `TwinExternalLeakError` immediately.
+ * When `guardNodeHttp: true`, also installs `installNodeHttpEgressGuard`.
  * Returns a callable disposer function that also exposes `.restore()` and `.fetch`.
  */
 export function installTwinFetch(opts: CreateTwinFetchOptions = {}): InstalledTwinFetch {
@@ -707,10 +868,12 @@ export function installTwinFetch(opts: CreateTwinFetchOptions = {}): InstalledTw
     baseFetch: opts.baseFetch ?? previousFetch,
   });
   globalThis.fetch = wrapped;
+  const nodeGuard = opts.guardNodeHttp ? installNodeHttpEgressGuard({ env: opts.env }) : null;
   let restored = false;
   const restore = (): void => {
     if (restored) return;
     restored = true;
+    nodeGuard?.restore();
     if (globalThis.fetch === wrapped) {
       globalThis.fetch = previousFetch;
     }

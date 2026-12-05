@@ -469,7 +469,7 @@ export class PhotoRelayFlow {
     const pick: PhotoPick = result.pick;
     if (purpose === "delete") {
       if (!all.length) return { text: PHOTO_RELAY_TEXT.noneToDelete };
-      if (pick === "ProposePhotos") return { text: chosen.length === 1 ? PHOTO_RELAY_TEXT.deleteAsk(lines(chosen)) : PHOTO_RELAY_TEXT.deleteAskSet(lines(chosen)), draft: draft(chosen, chosen, false) };
+      if (pick === "ProposePhotos" || (pick === "ListPhotos" && all.length === 1)) return { text: chosen.length === 1 ? PHOTO_RELAY_TEXT.deleteAsk(lines(chosen)) : PHOTO_RELAY_TEXT.deleteAskSet(lines(chosen)), draft: draft(chosen, chosen, false) };
       const shown = chosen.length ? chosen : all;
       return { text: PHOTO_RELAY_TEXT.whichOne(lines(shown)), draft: draft(shown, [], true) };
     }

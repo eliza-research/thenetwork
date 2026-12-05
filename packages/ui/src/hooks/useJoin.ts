@@ -42,6 +42,8 @@ export interface JoinOptions {
   returnPath?: string;
   /** Optional clock provider override (defaults to `Date.now`). */
   now?: () => number;
+  /** Optional server-derived calendar day for age cutoff (falls back to client clock when omitted). */
+  today?: CalendarDate;
 }
 
 /** The join page state and the actions that change it. The names match the `JoinView` props. */
@@ -56,6 +58,7 @@ export interface JoinController {
   failure: ApiError | undefined;
   checkRound: number;
   siteKey: string;
+  today?: CalendarDate;
   onPhoneChange: (phone: string) => void;
   onSubmitPhone: () => void;
   onCodeChange: (code: string) => void;
@@ -70,7 +73,7 @@ export interface JoinController {
   onCheckExpired: () => void;
 }
 
-type JoinData = Omit<JoinController, `on${string}` | "siteKey">;
+type JoinData = Omit<JoinController, `on${string}` | "siteKey" | "today">;
 
 const cloudReceiptKey = "peon-cloud-join-receipt";
 const attributionStorageKey = "tn_attr_v1";
@@ -163,7 +166,7 @@ const calendarDateOf = (text: string): CalendarDate => {
 };
 
 /** Runs the browser join flow: each API answer becomes one event of the generated machine, and nothing here decides what the machine decides. */
-export function useJoin({ app = "Peon", siteKey, pageMinAge, pageInviteOnly = false, returnPath = "/join", now = Date.now }: JoinOptions): JoinController {
+export function useJoin({ app = "Peon", siteKey, pageMinAge, pageInviteOnly = false, returnPath = "/join", now = Date.now, today: serverToday }: JoinOptions): JoinController {
   const defaultDomains = defaultLanesForApp(app);
   const blankValues: ProfileValues = { firstName: "", birthdate: "", domains: defaultDomains, consent: false };
   const start: JoinData = {
@@ -299,7 +302,7 @@ export function useJoin({ app = "Peon", siteKey, pageMinAge, pageInviteOnly = fa
         const view = signupView.current;
         const firstName = values.firstName.trim();
         const birthdate = values.birthdate.trim();
-        const today = calendarDateOfDay(signupClockDay(now()));
+        const today = serverToday ?? calendarDateOfDay(signupClockDay(now()));
         const birthday = calendarDateOf(birthdate);
         const next = send({ type: "submitProfile", form: { nameGiven: firstName !== "", birthday, today, consentTicked: values.consent } });
         if (!next || !canAnswerJoin(next)) return;
@@ -351,6 +354,7 @@ export function useJoin({ app = "Peon", siteKey, pageMinAge, pageInviteOnly = fa
   return {
     ...data,
     siteKey,
+    ...(serverToday ? { today: serverToday } : {}),
     onPhoneChange: actions.onPhoneChange,
     onSubmitPhone: () => void actions.onSubmitPhone(),
     onCodeChange: actions.onCodeChange,

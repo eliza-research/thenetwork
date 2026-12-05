@@ -24,22 +24,37 @@ function pageOn(st: Stack, app: AppId, browser: Browser): void {
     typeof input === "string" && input.startsWith("/") ? st.site(app, input, { ...init, browser }) : realFetch(input, init)) as typeof fetch;
 }
 
-async function until(done: () => boolean, what: string): Promise<void> {
-  for (let i = 0; i < 400; i++) {
-    if (done()) return;
-    await new Promise((resolve) => setTimeout(resolve, 25));
-  }
-  throw new Error(`the page did not reach: ${what}`);
-}
-
 /** The phone page as usePhonePage runs it, without React. */
 function phonePage() {
   let page: PhonePage = initial;
   let fields: SignInFields = { ...emptySignInFields };
+  const listeners = new Set<() => void>();
   const send = (event: Event): PhonePage | undefined => {
     if (!enabled(page, event)) return undefined;
     page = step(page, event);
+    for (const listener of [...listeners]) listener();
     return page;
+  };
+  const waitFor = (done: () => boolean, what: string, timeoutMs = 10_000): Promise<void> => {
+    if (done()) return Promise.resolve();
+    return new Promise<void>((resolve, reject) => {
+      const signal = AbortSignal.timeout(timeoutMs);
+      const cleanup = () => {
+        listeners.delete(check);
+        signal.removeEventListener("abort", onAbort);
+      };
+      const check = () => {
+        if (!done()) return;
+        cleanup();
+        resolve();
+      };
+      const onAbort = () => {
+        cleanup();
+        reject(new Error(`the page did not reach: ${what}`));
+      };
+      listeners.add(check);
+      signal.addEventListener("abort", onAbort, { once: true });
+    });
   };
   const signIn = createSignIn({
     siteKey: "",
@@ -54,6 +69,7 @@ function phonePage() {
     get page() { return page; },
     get lastStart() { return last; },
     send,
+    waitFor,
     signIn,
     type: (more: Partial<SignInFields>) => { fields = { ...fields, ...more }; },
     async open() {
@@ -86,10 +102,10 @@ async function signInOnPage(st: Stack, page: ReturnType<typeof phonePage>, phone
   st.clock.advance(31_000);
   page.type({ phone });
   page.signIn.onSubmitPhone();
-  await until(() => page.page.signIn.stage === "SignInCode", "the sign-in code step");
+  await page.waitFor(() => page.page.signIn.stage === "SignInCode", "the sign-in code step");
   page.type({ code: st.otp.last(phone)! });
   page.signIn.onSubmitCode();
-  await until(() => page.page.screen !== "PhoneSignIn" && page.page.screen !== "PhoneChecking", "the step after the sign-in");
+  await page.waitFor(() => page.page.screen !== "PhoneSignIn" && page.page.screen !== "PhoneChecking", "the step after the sign-in");
 }
 
 describe.skipIf(!pgAvailable)("the /phone page on a text-code sign-in site", () => {

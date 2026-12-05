@@ -32,13 +32,13 @@ export type ProfileStepProps = Omit<ComponentProps<"section">, "children" | "tit
   consentText: string;
   /** Lanes offered on this surface (defaults to all three). */
   availableLanes?: readonly DomainId[];
+  /** Optional server-derived calendar day for age cutoff (falls back to client clock when omitted). */
+  today?: CalendarDate;
   /** A request runs: the controls refuse input but keep focus, and the button shows its busy label. */
   loading?: boolean;
   /** Why the page did not send the profile, or why the server refused it. */
   error?: string;
   birthdateError?: string;
-  /** Optional clock date override (defaults to current UTC clock day). */
-  today?: CalendarDate;
   /** Optional clock provider override (defaults to `Date.now`). */
   now?: () => number;
   onSubmitProfile: () => void;
@@ -64,10 +64,10 @@ export function ProfileStep({
   minJoinAge,
   consentText,
   availableLanes,
+  today,
   loading = false,
   error,
   birthdateError,
-  today,
   now,
   onSubmitProfile,
   ...props

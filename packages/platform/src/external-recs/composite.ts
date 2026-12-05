@@ -19,11 +19,11 @@ import {
   type ExternalRecProviderId,
   type ExternalRecRankContext,
   type ExternalRecommendation,
-  type MemberRedLines,
   type RuntimeEnvironment,
   type SanitizedExternalQuery,
 } from "@thenetwork/core";
 import type { SQL } from "../../../core/src/runtime/postgres.ts";
+import { platformEnv } from "../env.ts";
 import { filterExcludedEmployers } from "./career.ts";
 import { eventPassesRedLines } from "./events.ts";
 import { parameterizeLocalExchangeUrl } from "./local-exchange.ts";
@@ -68,36 +68,7 @@ const EVENT_REC_KINDS: ReadonlySet<ExternalRecKind> = new Set([
   "ExtDatingSingles",
 ]);
 
-const SLOT_DAY_TOKENS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"] as const;
-
-function freeSlotTokensOf(
-  slots: ExternalRecQueryOptions["freeSlots"],
-): string[] | undefined {
-  if (!slots || slots.length === 0) return undefined;
-  const out = new Set<string>();
-  for (const s of slots) {
-    const day = SLOT_DAY_TOKENS[s.weekday];
-    if (!day) continue;
-    const start = Math.max(0, Math.min(24, s.startHour));
-    const end = Math.max(start, Math.min(24, s.endHour));
-    if (start < 12 && end > 0) out.add(`${day}_am`);
-    if (start < 17 && end > 12) out.add(`${day}_pm`);
-    if (end > 17) out.add(`${day}_eve`);
-  }
-  return out.size > 0 ? [...out] : undefined;
-}
-
-function toRankContext(opts: ExternalRecQueryOptions): ExternalRecRankContext {
-  const redLines: Partial<MemberRedLines> | undefined = opts.redLines
-    ? {
-        ...(opts.redLines.strictSober ? { strictSober: true } : {}),
-        ...(opts.redLines.nonDrinker ? { nonDrinker: true } : {}),
-        ...(opts.redLines.lowWalking ? { lowWalking: true } : {}),
-        ...(opts.redLines.lowNoise ? { lowNoiseRequired: true } : {}),
-        ...(opts.redLines.daytimeOnly ? { daytimeOnly: true } : {}),
-      }
-    : undefined;
-  const freeSlots = freeSlotTokensOf(opts.freeSlots);
+function toCanonicalRankContext(opts: ExternalRecQueryOptions, limit?: number, allowExpired = false): ExternalRecRankContext {
   return {
     city: opts.city,
     age: opts.memberAge,
@@ -107,44 +78,22 @@ function toRankContext(opts: ExternalRecQueryOptions): ExternalRecRankContext {
     ...(opts.memberNeighborhood ? { neighborhood: opts.memberNeighborhood } : {}),
     ...(opts.maxTravelMinutes !== undefined ? { maxTravelMinutes: opts.maxTravelMinutes } : {}),
     ...(opts.maxBudgetCents !== undefined ? { maxBudgetCents: opts.maxBudgetCents } : {}),
-    ...(freeSlots ? { freeSlots } : {}),
-    ...(opts.requestedWindow
-      ? { requestedWindow: { start: opts.requestedWindow.startMs, end: opts.requestedWindow.endMs } }
-      : {}),
-    ...(redLines ? { redLines } : {}),
+    ...(opts.freeSlots?.length ? { structuredFreeSlots: opts.freeSlots } : {}),
+    ...(opts.requestedWindow ? { requestedWindow: { start: opts.requestedWindow.startMs, end: opts.requestedWindow.endMs } } : {}),
+    ...(opts.redLines ? {
+      redLines: {
+        ...(opts.redLines.strictSober !== undefined ? { strictSober: opts.redLines.strictSober } : {}),
+        ...(opts.redLines.nonDrinker !== undefined ? { nonDrinker: opts.redLines.nonDrinker } : {}),
+        ...(opts.redLines.lowWalking !== undefined ? { lowWalking: opts.redLines.lowWalking } : {}),
+        ...(opts.redLines.lowNoise !== undefined ? { lowNoiseRequired: opts.redLines.lowNoise } : {}),
+        ...(opts.redLines.daytimeOnly !== undefined ? { daytimeOnly: opts.redLines.daytimeOnly } : {}),
+      },
+    } : {}),
+    providerDiversityPenalty: PROVIDER_DIVERSITY_PENALTY,
+    allowNoStartTimeEvents: true,
+    ...(allowExpired ? { allowExpired: true } : {}),
+    ...(limit !== undefined ? { limit } : {}),
   };
-}
-
-function computeMetadataBonus(rec: ExternalRecommendation): number {
-  let bonus = 0;
-  if (rec.venue) bonus += 20;
-  if (rec.startsAt !== undefined || (rec.priceCents !== undefined && rec.priceCents !== null)) bonus += 15;
-  if (rec.tags.some(t => t.includes(":"))) bonus += 15;
-  return bonus;
-}
-
-function scoreWithCoreRanker(
-  items: readonly ExternalRecommendation[],
-  opts: ExternalRecQueryOptions,
-  nowMs: number,
-): Map<string, number> {
-  const ctx = toRankContext(opts);
-  const normalized = items.map((rec) => ({
-    ...rec,
-    expiresAt: Math.max(rec.expiresAt, nowMs + 1),
-    ...(EVENT_REC_KINDS.has(rec.kind) && rec.startsAt === undefined
-      ? { startsAt: nowMs + 72 * 3_600_000 }
-      : {}),
-  }));
-  const ranked = rankExternalRecs(normalized, ctx, nowMs);
-  const scores = new Map<string, number>();
-  const rawById = new Map(items.map(r => [r.id, r]));
-  for (const entry of ranked) {
-    const raw = rawById.get(entry.rec.id) ?? entry.rec;
-    const total = Math.max(0, Math.min(1000, entry.score + computeMetadataBonus(raw)));
-    scores.set(entry.rec.id, total);
-  }
-  return scores;
 }
 
 export function scoreExternalRecommendation(
@@ -152,7 +101,8 @@ export function scoreExternalRecommendation(
   opts: ExternalRecQueryOptions,
   nowMs: number,
 ): number {
-  return scoreWithCoreRanker([rec], opts, nowMs).get(rec.id) ?? 0;
+  const ranked = rankExternalRecs([rec], toCanonicalRankContext(opts, 1), nowMs);
+  return ranked[0]?.score ?? 0;
 }
 
 export function rankExternalRecommendations(
@@ -160,54 +110,11 @@ export function rankExternalRecommendations(
   opts: ExternalRecQueryOptions,
   nowMs: number,
   limit?: number,
+  allowExpired = false,
 ): ExternalRecommendation[] {
   const cap = limit !== undefined ? Math.max(0, Math.min(items.length, limit)) : items.length;
   if (cap === 0 || items.length === 0) return [];
-  const scores = scoreWithCoreRanker(items, opts, nowMs);
-  const pool = items
-    .filter((rec) => scores.has(rec.id))
-    .map((rec) => ({
-      rec,
-      baseScore: scores.get(rec.id)!,
-      startsAt: rec.startsAt ?? Number.MAX_SAFE_INTEGER,
-    }));
-  const picked: ExternalRecommendation[] = [];
-  const used = new Array<boolean>(pool.length).fill(false);
-  const providerCounts = new Map<ExternalRecProviderId, number>();
-
-  for (let slot = 0; slot < Math.min(cap, pool.length); slot++) {
-    let bestIdx = -1;
-    let bestEffective = Number.NEGATIVE_INFINITY;
-    for (let i = 0; i < pool.length; i++) {
-      if (used[i]) continue;
-      const entry = pool[i]!;
-      const count = providerCounts.get(entry.rec.provider) ?? 0;
-      const effective = entry.baseScore - count * PROVIDER_DIVERSITY_PENALTY;
-      if (bestIdx === -1) {
-        bestIdx = i;
-        bestEffective = effective;
-        continue;
-      }
-      const best = pool[bestIdx]!;
-      if (
-        effective > bestEffective ||
-        (effective === bestEffective &&
-          (entry.baseScore > best.baseScore ||
-            (entry.baseScore === best.baseScore &&
-              (entry.startsAt < best.startsAt ||
-                (entry.startsAt === best.startsAt && entry.rec.id < best.rec.id)))))
-      ) {
-        bestIdx = i;
-        bestEffective = effective;
-      }
-    }
-    if (bestIdx === -1) break;
-    used[bestIdx] = true;
-    const chosen = pool[bestIdx]!.rec;
-    picked.push(chosen);
-    providerCounts.set(chosen.provider, (providerCounts.get(chosen.provider) ?? 0) + 1);
-  }
-  return picked;
+  return rankExternalRecs(items, toCanonicalRankContext(opts, cap, allowExpired), nowMs).map(r => r.rec);
 }
 
 function buildCacheKey(appId: string, query: SanitizedExternalQuery): string {
@@ -227,9 +134,7 @@ function resolveRuntimeEnv(
   env: Record<string, string | undefined>,
 ): RuntimeEnvironment {
   if (explicit) return explicit;
-  const raw = (env.NETWORK_ENV ?? env.NODE_ENV ?? "dev").trim().toLowerCase();
-  if (raw === "production" || raw === "staging" || raw === "test") return raw;
-  return "dev";
+  return platformEnv(env) ?? "dev";
 }
 
 export class CompositeExternalRecProvider {
@@ -446,7 +351,7 @@ export class CompositeExternalRecProvider {
     }
 
     const result = await pending;
-    const finalItems = this.applyCallerFilters(result.items, opts, query);
+    const finalItems = this.applyCallerFilters(result.items, opts, query, result.staleServed);
 
     if (result.staleServed) {
       return {
@@ -463,7 +368,7 @@ export class CompositeExternalRecProvider {
     if (result.providersCalled.length === 0 && cached && opts.allowStaleOnError !== false && now <= cached.staleUntil) {
       return {
         ok: true,
-        items: this.applyCallerFilters(cached.items, opts, query),
+        items: this.applyCallerFilters(cached.items, opts, query, true),
         cacheHit: true,
         staleServed: true,
         providersCalled: [],
@@ -475,7 +380,7 @@ export class CompositeExternalRecProvider {
     if (result.blockedReason && finalItems.length === 0 && cached && opts.allowStaleOnError !== false && now <= cached.staleUntil) {
       return {
         ok: true,
-        items: this.applyCallerFilters(cached.items, opts, query),
+        items: this.applyCallerFilters(cached.items, opts, query, true),
         cacheHit: true,
         staleServed: true,
         providersCalled: result.providersCalled,
@@ -703,6 +608,7 @@ export class CompositeExternalRecProvider {
     items: readonly ExternalRecommendation[],
     opts: ExternalRecQueryOptions,
     query: SanitizedExternalQuery,
+    allowExpired = false,
   ): ExternalRecommendation[] {
     const nowMs = this.clock.now();
     let filtered = this.filterQuarantinedItems(items).filter((rec) =>
@@ -734,7 +640,7 @@ export class CompositeExternalRecProvider {
         return nextUrl === rec.url ? rec : { ...rec, url: nextUrl };
       });
     }
-    return rankExternalRecommendations(filtered, opts, nowMs, query.limit);
+    return rankExternalRecommendations(filtered, opts, nowMs, query.limit, allowExpired);
   }
 
   private readL1(cacheKey: string): CacheEntry | null {

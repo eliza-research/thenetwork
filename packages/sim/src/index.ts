@@ -34,4 +34,26 @@ export * from "./scenarios/unified.ts";
 export * from "./unifiedWorld.ts";
 export * from "./fullAppTypes.ts";
 export * from "./fullAppActors.ts";
-export { runFullAppSimulation } from "./fullAppSim.ts";
+export { runFullAppSimulation, signTestAttributionHeader } from "./fullAppWorldSim.ts";
+export {
+  ALL_TWENTY_NETWORKS,
+  CORE_TWIN_SERVICES,
+  FullAppSimBrowser,
+  SIM_PHASE_DAY_BUDGET,
+  SimElizaGateway,
+  makeSyntheticPng,
+  runFullAppLifecycle,
+  simPhone,
+  startFullAppSim,
+  type AdvanceOptions,
+  type FullAppLifecycleStackOptions,
+  type FullAppLifecycleSummary,
+  type FullAppSimSiteHandle,
+  type FullAppSimStack,
+  type JoinViaWebOptions,
+  type JoinViaWebResult,
+  type RunFullAppLifecycleOptions,
+  type SimElizaTurnInput,
+  type SimElizaTurnResult,
+  type TwinTrafficSnapshot,
+} from "./fullAppSim.ts";

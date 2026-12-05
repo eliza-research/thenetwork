@@ -590,6 +590,61 @@ export interface MockSessionState {
   turnstileSites: Map<string, { hostname: string; singleUse?: boolean }>;
   turnstileUsedTokens: Set<string>;
   webhooksSink: WebhooksSinkState;
+  workComms: WorkCommsState;
+}
+
+export interface WorkCommsEmailRecord {
+  id: string;
+  to: string[];
+  cc: string[];
+  from: string;
+  subject: string;
+  text?: string;
+  html?: string;
+  oppId?: string;
+  app?: string;
+  idempotencyKey?: string;
+  status: "sent" | "bounced";
+  createdAtMs: number;
+  bouncedAtMs?: number;
+  bounceReason?: string;
+}
+
+export interface WorkCommsMeetingRecord {
+  id: string;
+  title: string;
+  oppId?: string;
+  app?: string;
+  startAtMs: number;
+  durationMinutes: number;
+  participants: string[];
+  timezone?: string;
+  joinUrl: string;
+  hostUrl: string;
+  status: "scheduled" | "rescheduled" | "cancelled";
+  idempotencyKey?: string;
+  createdAtMs: number;
+  updatedAtMs: number;
+}
+
+export interface DailyRoomRecord {
+  id: string;
+  name: string;
+  privacy: "public" | "private";
+  url: string;
+  createdAtMs: number;
+  updatedAtMs: number;
+  config: Record<string, unknown>;
+}
+
+export interface WorkCommsState {
+  emails: WorkCommsEmailRecord[];
+  emailsById: Map<string, WorkCommsEmailRecord>;
+  emailsByIdempotency: Map<string, WorkCommsEmailRecord>;
+  bouncedRecipients: Set<string>;
+  meetings: Map<string, WorkCommsMeetingRecord>;
+  meetingsByIdempotency: Map<string, WorkCommsMeetingRecord>;
+  dailyRooms: Map<string, DailyRoomRecord>;
 }
 
 export const DEFAULT_MOCK_EPOCH_MS = Date.UTC(2026, 10, 1, 14, 0, 0);
@@ -704,6 +759,15 @@ export function createSessionState(sessionId: string, seed: number, startMs: num
       opsHeartbeats: [],
       backupHeartbeats: [],
       attributions: [],
+    },
+    workComms: {
+      emails: [],
+      emailsById: new Map(),
+      emailsByIdempotency: new Map(),
+      bouncedRecipients: new Set(),
+      meetings: new Map(),
+      meetingsByIdempotency: new Map(),
+      dailyRooms: new Map(),
     },
   };
 }

@@ -697,7 +697,8 @@ function buildAdapter<TInput>(
     const readiness = computeReadiness(providerStatuses, env);
     const executionMode = resolvePaidExecutionMode(active, env);
     const needsPayoutBinding =
-      def.id === "payouts" && !(opts.payoutTransportWired && executionMode === "mock_twin");
+      def.id === "payouts" &&
+      !(opts.payoutTransportWired && (executionMode === "mock_twin" || executionMode === "live_billing"));
     return {
       id: def.id,
       label: def.label,

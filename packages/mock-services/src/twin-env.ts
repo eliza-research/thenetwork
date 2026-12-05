@@ -10,10 +10,6 @@ import {
   DEFAULT_CLOUD_SERVICE_SECRET,
   DEFAULT_CLOUD_STAGING_TOKEN,
 } from "./services/cloud-auth.ts";
-import {
-  DEFAULT_VIDEO_MEETING_API_KEY,
-  DEFAULT_WORK_EMAIL_API_KEY,
-} from "./services/work-comms.ts";
 
 export interface BuildMockServicesEnvOptions {
   cfAccessTeam?: string;
@@ -204,18 +200,19 @@ export function buildMockServicesEnv(
     MARKETING_WDA_URL: `${base}/wda`,
     MARKETING_ADB_MOCK_URL: `${base}/wda/adb`,
 
+    // Work-Comms (Work-Intro Email + Video Meetings / Daily.co)
+    WORK_EMAIL_API_URL: `${base}/work-comms/work-email`,
+    WORK_EMAIL_API_KEY: "sim-work-email-api-key",
+    WORK_EMAIL_WEBHOOK_SECRET: "sim-work-email-webhook-secret-32b",
+    VIDEO_MEETING_API_URL: `${base}/work-comms/video`,
+    VIDEO_MEETING_API_KEY: "sim-video-meeting-api-key",
+
     // Webhooks, Heartbeats & Telemetry Sinks
     ALERT_WEBHOOK_URL: `${base}/webhooks-sink/ops/alert`,
     OPS_HEARTBEAT_URL: `${base}/webhooks-sink/ops/heartbeat`,
     BACKUP_HEARTBEAT_URL: `${base}/webhooks-sink/backup/heartbeat`,
     MARKETING_ATTRIBUTION_URL: `${base}/webhooks-sink/marketing/attribution`,
     TELEMETRY_SINK_URL: `${base}/telemetry-sink`,
-
-    WORK_EMAIL_API_URL: `${base}/work-comms/work-email`,
-    WORK_EMAIL_API_KEY: DEFAULT_WORK_EMAIL_API_KEY,
-    WORK_EMAIL_WEBHOOK_SECRET: DEFAULT_WORK_EMAIL_API_KEY,
-    VIDEO_MEETING_API_URL: `${base}/work-comms/video`,
-    VIDEO_MEETING_API_KEY: DEFAULT_VIDEO_MEETING_API_KEY,
 
     ...(opts.extra ?? {}),
   };

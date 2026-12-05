@@ -211,7 +211,11 @@ const ALLOWED_TELEMETRY_KEYS = new Set([
 
 const SHORTLINK_SLUG_RE = /^[A-Za-z0-9_-]{1,64}$/;
 const SAFE_RELATIVE_PATH_RE = /^\/[A-Za-z0-9._~/-]{0,200}$/;
-const PII_LIKE_RE = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}|\+?\d[\d\s().-]{7,}\d/i;
+const EMAIL_LIKE_RE = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i;
+const DIGIT_RUN_RE = /\+?\d[\d\s().-]{7,}\d/g;
+const DATE_RUN_RE = /^(?:19|20)\d{2}([-.])(?:0[1-9]|1[0-2])\1(?:0[1-9]|[12]\d|3[01])(?:-\d)?$/;
+const piiLike = (value: string): boolean =>
+  EMAIL_LIKE_RE.test(value) || (value.match(DIGIT_RUN_RE) ?? []).some(run => !DATE_RUN_RE.test(run));
 
 function strictNoStoreHeaders(extra: Record<string, string> = {}): Record<string, string> {
   return {
@@ -283,7 +287,7 @@ function parseTelemetryPayload(raw: string): Record<string, string> | null {
     if (typeof value !== "string") return null;
     const trimmed = value.trim();
     if (!trimmed) continue;
-    if (trimmed.length > 128 || /[\r\n\0]/.test(trimmed) || PII_LIKE_RE.test(trimmed)) return null;
+    if (trimmed.length > 128 || /[\r\n\0]/.test(trimmed) || piiLike(trimmed)) return null;
     if (key === "path" && (!SAFE_RELATIVE_PATH_RE.test(trimmed) || trimmed.includes(".."))) return null;
     clean[key] = trimmed;
   }

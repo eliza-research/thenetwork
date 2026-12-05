@@ -437,12 +437,15 @@
           : `This privacy policy applies to ${b.name} (${b.domain}).`;
         const inner = `<article class="prose" data-proto-id="privacy-doc">
           <h1>Privacy Policy</h1>
+          <p class="muted">Effective November 22, 2026.</p>
           <p>${P.escapeHtml(scopeLine)}</p>
           <h2>What we collect</h2>
           <ul>
             <li>Your phone number, first name, birthday, home city, and conversation preferences.</li>
+            <li>Verified birth dates are kept privately in our age authority to check teen readiness, update your age on your birthday, and apply age rules; profiles, review packets, and other members never see your birth date.</li>
             <li>No standalone website account portal exists. Controls happen in conversation, OAuth consent, or one-step links sent directly to you.</li>
             <li>Private standing and internal matching notes are never disclosed to other members.</li>
+            <li>An automated review judge (gpt-6-luna, with a stricter rubric whenever a minor is included) checks every proposed introduction before anyone is contacted. Staff do not read approved introductions and review only held exceptions.</li>
           </ul>
           <h2>Data export &amp; deletion</h2>
           <p>Email <a href="mailto:help@ntwrk.party">help@ntwrk.party</a> to request an export or full deletion of your records. Text <span class="mono">STOP</span> at any time to halt messages.</p>
@@ -456,16 +459,20 @@
         const optInCopy = b.id === "peon"
           ? `You opt in by completing the browser join page on ${b.domain}/join or by texting “join ${b.keyword}” to ${b.phoneDisplay}.`
           : `You opt in by connecting through the ${b.domain} agent skill or by texting “join ${b.keyword}” to ${b.phoneDisplay}.`;
+        const teenRuleCopy = b.id === "friends" || b.id === "network"
+          ? "Members aged 13 to 17 receive friendship introductions only, with people aged 13 to 18 born at most 2 years apart, after an automated review judge (gpt-6-luna) approves each one. Staff review only held exceptions."
+          : "Every proposed introduction is checked by an automated review judge (gpt-6-luna) before anyone is contacted, and staff review only held exceptions.";
         const inner = `<article class="prose" data-proto-id="terms-doc">
           <h1>Terms of Service</h1>
-          <p>Use of ${P.escapeHtml(b.name)} requires age 13 or older. Dating and work introductions are strictly 18+ only.</p>
+          <p class="muted">Effective November 22, 2026.</p>
+          <p>Use of ${P.escapeHtml(b.name)} requires age 13 or older. Dating and work introductions are strictly 18+ only. ${P.escapeHtml(teenRuleCopy)}</p>
           <section id="sms" class="sms-box" data-proto-id="sms-terms-section">
             <h2 style="margin-top:0">SMS &amp; Text Messaging Terms (#sms)</h2>
             <ul>
               <li><strong>Program:</strong> ${P.escapeHtml(b.name)} recurring text updates, introductions, and plans.</li>
               <li><strong>Opt-in:</strong> ${P.escapeHtml(optInCopy)}</li>
               <li><strong>Frequency:</strong> Message frequency varies based on your activity and open introductions.</li>
-              <li><strong>Stop all:</strong> Reply <span class="mono">STOP</span> or <span class="mono">STOP ALL</span> to stop messages across the shared line.</li>
+              <li><strong>Stop all:</strong> Reply <span class="mono">STOP</span> to stop messages across the shared line.</li>
               <li><strong>Leave one app:</strong> Text <span class="mono">leave ${P.escapeHtml(b.domain)}</span> to leave only ${P.escapeHtml(b.domain)}.</li>
               <li><strong>Resume:</strong> Text <span class="mono">START</span> to resume messages.</li>
               <li><strong>Help:</strong> Text <span class="mono">HELP</span> or email <a href="mailto:help@ntwrk.party">help@ntwrk.party</a>.</li>

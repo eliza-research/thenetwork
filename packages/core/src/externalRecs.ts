@@ -601,11 +601,20 @@ export interface ExternalRecRankContext {
   readonly maxTravelMinutes?: number;
   readonly maxBudgetCents?: number;
   readonly freeSlots?: readonly string[];
+  /** Structured local slots using ISO weekday (0=Mon .. 6=Sun, matching localParts().weekday). */
+  readonly structuredFreeSlots?: readonly {
+    readonly weekday: number;
+    readonly startHour: number;
+    readonly endHour: number;
+  }[];
   readonly requestedWindow?: { readonly start: number; readonly end: number };
   readonly preferredGroupSize?: number;
   readonly redLines?: Partial<MemberRedLines>;
   readonly excludedRecIds?: ReadonlySet<string>;
   readonly feedbackHistory?: readonly Pick<ExternalRecFeedback, "recId" | "action" | "createdAt">[];
+  readonly providerDiversityPenalty?: number;
+  readonly allowNoStartTimeEvents?: boolean;
+  readonly allowExpired?: boolean;
   readonly limit?: number;
 }
 
@@ -701,6 +710,9 @@ function resolveRecNeighborhood(city: City, rec: ExternalRecommendation): string
   const hay = `${rec.venue ?? ""} ${rec.title} ${rec.summary}`.toLowerCase();
   for (const n of spec.neighborhoods) {
     if (hay.includes(n.name.toLowerCase())) return n.name;
+    for (const alias of n.aliases) {
+      if (alias.length >= 4 && hay.includes(alias.toLowerCase())) return n.name;
+    }
   }
   return undefined;
 }
@@ -752,14 +764,18 @@ export function rankExternalRecs(
   const scored: RankedExternalRec[] = [];
   for (const rec of candidates) {
     if (rec.city !== memberCtx.city) continue;
-    if (rec.expiresAt <= nowMs) continue;
+    if (!memberCtx.allowExpired && rec.expiresAt <= nowMs) continue;
     if (dedup.has(rec.id)) continue;
     if (isEventRecKind(rec.kind) || rec.startsAt !== undefined) {
-      if (rec.startsAt === undefined || rec.startsAt <= nowMs) continue;
+      if (rec.startsAt === undefined) {
+        if (!memberCtx.allowNoStartTimeEvents) continue;
+      } else if (rec.startsAt <= nowMs) {
+        continue;
+      }
     }
     if (!externalRecAllowedForAge(rec.kind, rec.audienceCeiling, rec.vettedAllAges, memberCtx.age)) continue;
     if (memberCtx.appId && !externalRecAllowedInApp(memberCtx.appId, rec.kind)) continue;
-    if (memberCtx.maxBudgetCents !== undefined && rec.priceCents !== undefined && rec.priceCents !== null && rec.priceCents > memberCtx.maxBudgetCents) {
+    if (rec.kind !== "ExtJobOrGig" && memberCtx.maxBudgetCents !== undefined && rec.priceCents !== undefined && rec.priceCents !== null && rec.priceCents > memberCtx.maxBudgetCents) {
       continue;
     }
     if (hasAnyRedLines) {
@@ -830,7 +846,14 @@ export function rankExternalRecs(
         const inWin = rec.startsAt >= win.start && rec.startsAt <= win.end;
         if (inWin) scheduleOverlap = 1000;
         else if (memberSlotMask !== 0 && (memberSlotMask & bit) !== 0) scheduleOverlap = 750;
+        else if (memberCtx.structuredFreeSlots?.some(s => s.weekday === lp.weekday && lp.hour >= s.startHour && lp.hour < s.endHour)) scheduleOverlap = 750;
         else scheduleOverlap = 100;
+      } else if (memberCtx.structuredFreeSlots && memberCtx.structuredFreeSlots.length > 0) {
+        const matches = memberCtx.structuredFreeSlots.some(
+          s => s.weekday === lp.weekday && lp.hour >= s.startHour && lp.hour < s.endHour,
+        );
+        const sameDay = memberCtx.structuredFreeSlots.some(s => s.weekday === lp.weekday);
+        scheduleOverlap = matches ? 1000 : sameDay ? 600 : 100;
       } else if (memberSlotMask !== 0) {
         if ((memberSlotMask & bit) !== 0) scheduleOverlap = 1000;
         else if ((memberSlotMask & dayMask) !== 0) scheduleOverlap = 600;
@@ -913,12 +936,13 @@ export function rankExternalRecs(
   const seenProviders = new Map<ExternalRecProviderId, number>();
   const maxOut = memberCtx.limit !== undefined ? Math.max(0, Math.floor(memberCtx.limit)) : remaining.length;
 
+  const diversityPenalty = memberCtx.providerDiversityPenalty ?? 40;
   while (remaining.length > 0 && ordered.length < maxOut) {
     let bestIdx = 0;
     let bestEff = -Infinity;
     for (let i = 0; i < remaining.length; i++) {
       const item = remaining[i]!;
-      const eff = item.score - (seenProviders.get(item.rec.provider) ?? 0) * 40;
+      const eff = item.score - (seenProviders.get(item.rec.provider) ?? 0) * diversityPenalty;
       const curBest = remaining[bestIdx]!;
       if (
         eff > bestEff

@@ -10,6 +10,7 @@ import { APPS } from "../../platform/src/apps.ts";
 import { dropDb, migratedDb, pgAvailable } from "../../platform/test/pg.ts";
 import { seedCity } from "../../../scripts/city-seed.ts";
 import { NetworkService, WORK_EMAIL_WEBHOOK_PATH } from "../service/service.ts";
+import { ConsentNetwork } from "../src/network.ts";
 import { parseWorkEmailBounceWebhook, videoMeetingTransportFromEnv, workEmailTransportFromEnv } from "../service/work-comms.ts";
 import { Mini } from "./mini.ts";
 
@@ -357,17 +358,131 @@ describe("Coordination P0/P1/P2 pure network regressions", () => {
       subject: "Intro",
       at: WED_14_NYC,
     });
-    expect(emailPayloads[0]?.to).toEqual(["cand@example.com", "mgr@example.com"]);
-    expect("cc" in (emailPayloads[0] ?? {})).toBe(false);
+    expect(emailPayloads[0]?.to).toEqual(["cand@example.com"]);
+    expect(emailPayloads[0]?.cc).toEqual(["mgr@example.com"]);
 
     expect(parseWorkEmailBounceWebhook({
       type: "email.bounced",
-      data: { opportunityId: "opp-123", to: ["Alice@Example.com"], reason: "hard_bounce" },
+      data: { tags: [{ name: "opportunity_id", value: "opp-tag-9" }], to: ["Bob@Example.com"], reason: "bounce" },
     })).toEqual({
-      oppId: "opp-123",
-      email: "alice@example.com",
-      reason: "hard_bounce",
+      oppId: "opp-tag-9",
+      email: "bob@example.com",
+      reason: "bounce",
     });
+  });
+
+  test("work-comms deduplicates recipients, sends Resend tags, supports Daily.co /rooms, and enforces LeakGuard", async () => {
+    const clock = new SimClock(WED_14_NYC);
+    const seen: Array<{ url: string; method: string; body: Record<string, unknown> }> = [];
+    const mockFetch: typeof fetch = async (input, init) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {};
+      seen.push({ url, method: init?.method ?? "GET", body });
+      if (url.endsWith("/rooms")) {
+        return new Response(JSON.stringify({ name: "room-daily-1", url: "https://ntwrk.daily.co/room-daily-1" }), { status: 200 });
+      }
+      return new Response(JSON.stringify({ id: "em-1" }), { status: 200 });
+    };
+
+    const emailTransport = workEmailTransportFromEnv({
+      PLATFORM_ENV: "dev",
+      WORK_EMAIL_API_URL: "http://127.0.0.1:4100/work-email",
+      WORK_EMAIL_API_KEY: "test-email-key",
+    }, clock, mockFetch)!;
+
+    // LeakGuard blocks canary tokens in subject before HTTP fetch is ever called.
+    const blocked = await emailTransport.send({
+      oppId: "opp-leak",
+      app: "peon",
+      candidateId: "cand",
+      managerId: "mgr",
+      candidateEmail: "cand@example.com",
+      managerEmail: "mgr@example.com",
+      subject: "Role intro QX-4821-ORCHID",
+      at: clock.now(),
+    });
+    expect(blocked).toEqual({ ok: false, error: "leak_guard_blocked" });
+    expect(seen).toHaveLength(0);
+
+    const okEmail = await emailTransport.send({
+      oppId: "opp-ok",
+      app: "peon",
+      candidateId: "cand",
+      managerId: "mgr",
+      candidateEmail: "cand@example.com",
+      managerEmail: "mgr@example.com",
+      subject: "Staff Engineer intro",
+      at: clock.now(),
+    });
+    expect(okEmail.ok).toBe(true);
+    expect(seen).toHaveLength(1);
+    expect(seen[0]!.body.to).toEqual(["cand@example.com"]);
+    expect(seen[0]!.body.cc).toEqual(["mgr@example.com"]);
+    expect(seen[0]!.body.tags).toEqual([
+      { name: "opportunity_id", value: "opp-ok" },
+      { name: "app", value: "peon" },
+    ]);
+
+    const dailyTransport = videoMeetingTransportFromEnv({
+      PLATFORM_ENV: "dev",
+      VIDEO_MEETING_PROVIDER: "daily",
+      VIDEO_MEETING_API_URL: "http://127.0.0.1:4100/v1",
+      VIDEO_MEETING_API_KEY: "test-daily-key",
+    }, clock, mockFetch)!;
+    const blockedVideo = await dailyTransport.create({
+      oppId: "opp-vid-leak",
+      app: "peon",
+      candidateId: "cand",
+      managerId: "mgr",
+      startAt: clock.now() + 2 * HOUR,
+      title: "Call me at 212-555-0199",
+    });
+    expect(blockedVideo).toEqual({ ok: false, error: "leak_guard_blocked" });
+
+    const createdRoom = await dailyTransport.create({
+      oppId: "opp-vid-ok",
+      app: "peon",
+      candidateId: "cand",
+      managerId: "mgr",
+      startAt: clock.now() + 2 * HOUR,
+      title: "Staff Engineer chat",
+    });
+    expect(createdRoom.ok).toBe(true);
+    expect(createdRoom.id).toBe("room-daily-1");
+    expect(createdRoom.url).toBe("https://ntwrk.daily.co/room-daily-1");
+    expect(seen[1]!.url).toBe("http://127.0.0.1:4100/v1/rooms");
+  });
+
+  test("approvedBookingLinks returns both workVideoLink and calendarLink for ScheduledVideo reveals", () => {
+    const net = new ConsentNetwork({ app: "peon", city: "nyc", probes: false, workIntroEmailOf: () => undefined });
+    const now = WED_14_NYC;
+    const slot = now + 24 * HOUR;
+    const videoUrl = "https://ntwrk.daily.co/room-abc123";
+    const calUrl = "https://peon.biz/cal/abc123.def456.ics";
+    net.opps.set("opp-vid-cal", {
+      id: "opp-vid-cal",
+      origin: "engine",
+      kind: "intro",
+      category: "work",
+      lane: "Hire",
+      objective: "Staff Engineer video intro",
+      participants: ["m1", "m2"],
+      status: new Map([["m1", "yes"], ["m2", "yes"]]),
+      stage: "scheduled",
+      createdAt: now,
+      meetingAt: slot,
+      primed: new Set(["m1", "m2"]),
+      workIntro: {
+        channel: "ScheduledVideo",
+        videoSlotAt: slot,
+        videoUrl,
+        followupDueAt: slot + 48 * HOUR,
+      },
+    } as never);
+    const body = `You're booked for a video call: ${videoUrl} Add to calendar: ${calUrl}`;
+    const links = net.approvedBookingLinks("opp-vid-cal", "m1", body, "msg-1");
+    expect(links).toContain(videoUrl);
+    expect(links).toContain(calUrl);
   });
 });
 
@@ -1040,6 +1155,94 @@ describe.skipIf(!pgAvailable)("Coordination P0/P1/P2 Postgres & HTTP integration
     } finally {
       await svc2.close();
       await stub.stop();
+    }
+  }, T);
+
+  test("/webhooks/work-email verifies Resend Svix HMAC signatures and never falls back to API keys outside dev", async () => {
+    const clock = new SimClock(WED_14_NYC);
+    const rawSecret = Buffer.from("super-secret-svix-signing-key-32b").toString("base64");
+    const whsec = `whsec_${rawSecret}`;
+    const svc = new NetworkService({
+      url: dbUrl,
+      clock,
+      env: {
+        PLATFORM_HASH_KEY: "test-hash-key-for-production-svix-test-32bytes",
+        WORK_EMAIL_WEBHOOK_SECRET: whsec,
+        WORK_EMAIL_API_KEY: "outbound-api-key-only",
+      },
+      networks: [{ id: "peon:nyc" }],
+    });
+    const svcNoSecret = new NetworkService({
+      url: dbUrl,
+      clock,
+      env: {
+        PLATFORM_HASH_KEY: "test-hash-key-for-production-svix-test-32bytes",
+        WORK_EMAIL_API_KEY: "outbound-api-key-only",
+        RESEND_API_KEY: "re_outbound_only",
+      },
+      networks: [{ id: "peon:nyc" }],
+    });
+    try {
+      await svc.start();
+      await svcNoSecret.start();
+
+      // Outside dev, missing WORK_EMAIL_WEBHOOK_SECRET MUST fail closed (503) even when API keys exist.
+      const noSecretRes = await svcNoSecret.fetch(new Request(`http://localhost${WORK_EMAIL_WEBHOOK_PATH}`, {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: "Bearer outbound-api-key-only" },
+        body: JSON.stringify({ type: "email.bounced", data: { opportunityId: "opp-x" } }),
+      }));
+      expect(noSecretRes.status).toBe(503);
+
+      // Plain Bearer with whsec_ secret is rejected (Svix HMAC headers required).
+      const bearerRes = await svc.fetch(new Request(`http://localhost${WORK_EMAIL_WEBHOOK_PATH}`, {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: `Bearer ${whsec}` },
+        body: JSON.stringify({ type: "email.bounced", data: { opportunityId: "opp-x" } }),
+      }));
+      expect(bearerRes.status).toBe(401);
+
+      const payloadStr = JSON.stringify({
+        type: "email.bounced",
+        data: { tags: [{ name: "opportunity_id", value: "opp-svix-1" }], reason: "hard_bounce" },
+      });
+      const svixId = "msg_svix_1";
+      const svixTs = String(Math.floor(clock.now() / 1000));
+      const sig = createHmac("sha256", Buffer.from(rawSecret, "base64"))
+        .update(`${svixId}.${svixTs}.${payloadStr}`, "utf8")
+        .digest("base64");
+
+      const validRes = await svc.fetch(new Request(`http://localhost${WORK_EMAIL_WEBHOOK_PATH}`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "svix-id": svixId,
+          "svix-timestamp": svixTs,
+          "svix-signature": `v1,${sig}`,
+        },
+        body: payloadStr,
+      }));
+      expect(validRes.status).toBe(200);
+
+      // Stale Svix timestamp (> 5 min) fails closed with 401.
+      const staleTs = String(Math.floor(clock.now() / 1000) - 600);
+      const staleSig = createHmac("sha256", Buffer.from(rawSecret, "base64"))
+        .update(`${svixId}.${staleTs}.${payloadStr}`, "utf8")
+        .digest("base64");
+      const staleRes = await svc.fetch(new Request(`http://localhost${WORK_EMAIL_WEBHOOK_PATH}`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "svix-id": svixId,
+          "svix-timestamp": staleTs,
+          "svix-signature": `v1,${staleSig}`,
+        },
+        body: payloadStr,
+      }));
+      expect(staleRes.status).toBe(401);
+    } finally {
+      await svc.close();
+      await svcNoSecret.close();
     }
   }, T);
 });

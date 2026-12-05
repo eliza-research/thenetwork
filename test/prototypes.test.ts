@@ -106,4 +106,21 @@ describe("Prototype design-system parity and Studio asset resolution", () => {
     expect(mktHtml).toContain("fleet-emulator-control");
     expect(mktHtml).toContain("SimClock");
   });
+
+  test("escapes memberSayText and intake candidate fields and syncs legal copy in prototype/index.html", () => {
+    const obsHtml = readFileSync(join(PROTO_DIR, "observatory.html"), "utf8");
+    expect(obsHtml).toContain("P.escapeHtml(state.memberSayText.trim())");
+
+    const mktHtml = readFileSync(join(PROTO_DIR, "marketing.html"), "utf8");
+    expect(mktHtml).toContain("${P.escapeHtml(c.platform)}");
+    expect(mktHtml).toContain('${P.escapeHtml(String(c.city || "").toUpperCase())}');
+    expect(mktHtml).toContain("${P.escapeHtml(c.targetApp)}");
+
+    const indexHtml = readFileSync(join(PROTO_DIR, "index.html"), "utf8");
+    expect(indexHtml).toContain("Effective November 22, 2026.");
+    expect(indexHtml).toContain("age authority");
+    expect(indexHtml).toContain("gpt-6-luna");
+    expect(indexHtml).toContain("held exceptions");
+    expect(indexHtml).not.toContain("STOP ALL");
+  });
 });

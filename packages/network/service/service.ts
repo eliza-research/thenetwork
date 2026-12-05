@@ -282,8 +282,9 @@ export function resolveMarketingAttributionUrl(
  */
 export const RETIRED_ENV = ["STOP_HELP_OWNER", "STOP_HELP_GATEWAY_SECRET"] as const;
 class AgentStandingRefused extends Error {
-  constructor(readonly reason: "texts_off" | "not_member") { super(`agent_standing_${reason}`); }
+  constructor(readonly reason: "texts_off" | "not_member" | "adults_only" | "unknown_ref" | "posting" | "closed") { super(`agent_standing_${reason}`); }
 }
+class AgentStandingUnchanged extends Error {}
 
 /**
  * The turn secret (SERVICE_TURN_SECRET) is checked at start: the turn path is on when the secret is set
@@ -711,13 +712,7 @@ export class NetworkService implements RuntimeHost {
       env: this.env,
       allowLiveNetwork: this.env.NETWORK_EXTERNAL_FALLBACK_LIVE === "1",
       onSupplyGap: async (signal: SupplyGapPocketSignal) => {
-        this.recentSupplyGapSignals.push(signal);
-        if (this.recentSupplyGapSignals.length > 100) this.recentSupplyGapSignals.shift();
-        await recordSupplyGapSignalToMarketing(this.sql, signal).catch(err =>
-          this.log(`[supply-gap] failed to persist signal (${signal.city}/${signal.domain}): ${(err as Error).message}`),
-        );
-        for (const listener of this.supplyGapListeners) await listener(signal);
-        if (o.onSupplyGap) await o.onSupplyGap(signal);
+        await this.emitSupplyGap(signal);
       },
     });
     const profileReview = profileReviewFromEnv(this.env, () => this.clock.now());
@@ -1271,7 +1266,12 @@ export class NetworkService implements RuntimeHost {
   }
 
   private async emitSupplyGap(signal: SupplyGapPocketSignal): Promise<void> {
+    this.recentSupplyGapSignals.push(signal);
+    if (this.recentSupplyGapSignals.length > 100) this.recentSupplyGapSignals.shift();
     this.log(`[supply-gap] ${signal.city}:${signal.domain} adults=${signal.distinctAdults} tags=${signal.tags.join(",")}`);
+    await recordSupplyGapSignalToMarketing(this.sql, signal).catch(err =>
+      this.log(`[supply-gap] failed to persist signal (${signal.city}/${signal.domain}): ${(err as Error).message}`),
+    );
     for (const listener of this.supplyGapListeners) {
       await listener(signal);
     }
@@ -1474,11 +1474,16 @@ export class NetworkService implements RuntimeHost {
           limit: 3,
         })).catch(() => undefined);
         if (ext?.triggered && ext.recs.length > 0 && ext.body) {
-          if (memberGuard.check(ext.body, { exceptOwner: memberId }).length === 0) {
+          const leakReasons = rt.checkProactiveExternalFallback(memberId, ext.body, ext.publicLinks);
+          if (leakReasons.length === 0 && memberGuard.check(ext.body, { exceptOwner: memberId }).length === 0) {
+            const sendId = `coldstart:${appId}:${memberId}:${Math.floor(now / DAY)}`;
+            rt.registerColdStartLinks(sendId, ext.publicLinks);
             await rt.unitOfWork(() => {
-              rt.system(memberId, `coldstart:${appId}:${memberId}:${Math.floor(now / DAY)}`, ext.body!, "proactive", "external_fallback");
+              rt.system(memberId, sendId, ext.body!, "proactive", "external_fallback");
             }).catch(() => {});
             delivered++;
+          } else if (leakReasons.length > 0) {
+            this.log(`[alert] proactive external fallback blocked by leak guard (${rt.id} ${memberId}): ${leakReasons.join(",")}`);
           }
         }
       }
@@ -3760,41 +3765,62 @@ export class NetworkService implements RuntimeHost {
     if (exRef && appId === "ntwrk") {
       if (!adult) return { kind: "refused", reason: "adults_only" };
       if (await this.accounts.hasActiveSafetyHoldOrQuarantine(personId)) return { kind: "refused", reason: "closed" };
+      const refuseExchange = (reason: string): AgentStandingRefused["reason"] => reason === "minor_signal"
+        ? "adults_only"
+        : reason === "not_found"
+          ? "unknown_ref"
+          : reason === "draft_requires_thread_publish"
+            ? "posting"
+            : "closed";
       const now = this.clock.now();
-      const updated = await rt.scoped(async tx => {
+      const target = change === "pause" ? "paused" : "active";
+      const found = await rt.scoped(async tx => {
         const safetyProblem = await exchangeMemberSafetyProblem(tx, own.person.id);
         if (safetyProblem) return { ok: false as const, reason: safetyProblem };
         const existing = await getExchangeItemByRef(tx, exRef, memberId);
         if (!existing) return { ok: false as const, reason: "not_found" };
-        if (existing.status === "draft") return { ok: false as const, reason: "draft_requires_thread_publish" };
-        const qualityBand = await resolveMemberQualityBand(tx, memberId);
-        return updateExchangeItemStatus(tx, exRef, memberId, change === "pause" ? "paused" : "active", now, qualityBand);
+        return { ok: true as const, item: existing };
       });
-      if (!updated.ok) {
-        return {
-          kind: "refused",
-          reason: updated.reason === "minor_signal"
-            ? "adults_only"
-            : updated.reason === "not_found"
-              ? "unknown_ref"
-              : updated.reason === "draft_requires_thread_publish"
-                ? "posting"
-                : "closed",
-        };
+      if (!found.ok) return { kind: "refused", reason: refuseExchange(found.reason) };
+      const entryOf = (status: "paused" | "active") => ({
+        ref: found.item.ref,
+        number: 1,
+        kind: "posting" as const,
+        summary: found.item.title,
+        status,
+        inProgress: false,
+        endsAt: found.item.expiresAt,
+      });
+      if (found.item.status === "draft") return { kind: "refused", reason: "posting" };
+      if (found.item.status === target) return { kind: "unchanged", entry: entryOf(target) };
+      if (found.item.status !== "active" && found.item.status !== "paused") return { kind: "refused", reason: "closed" };
+      const body = change === "pause"
+        ? `Your assistant paused listing ${exRef}. Reply "resume ${exRef}" to turn it back on.`
+        : `Your assistant turned listing ${exRef} back on. Reply "pause ${exRef}" to pause it again.`;
+      try {
+        return await rt.unitOfWork(n => {
+          if (n.memberList().find(m => m.id === memberId)?.optedOut) return { kind: "refused", reason: "texts_off" } as const;
+          if (!n.claimAgentChange(memberId, change)) return { kind: "refused", reason: "daily_limit" } as const;
+          if (!rt.guardedSystemReply(memberId, rt.uniqueId(`agent-standing:${grantId}:${ref}:${change}:${this.clock.now()}`), body, "agent_standing_confirmation", [exRef]))
+            throw new AgentStandingRefused("texts_off");
+          rt.unit.memberCommand = async tx => {
+            if (await ledgerOptedOut(tx, e164, appId)) throw new AgentStandingRefused("texts_off");
+            if (!(await memberCommandOwner(tx, this.accountsFor(tx), { app, memberId, e164 }))?.member) throw new AgentStandingRefused("not_member");
+            const safetyProblem = await exchangeMemberSafetyProblem(tx, own.person.id);
+            if (safetyProblem) throw new AgentStandingRefused(refuseExchange(safetyProblem));
+            await tx`select pg_advisory_xact_lock(hashtext(${`exchange:${memberId}`}))`;
+            if ((await getExchangeItemByRef(tx, exRef, memberId))?.status === target) throw new AgentStandingUnchanged();
+            const qualityBand = await resolveMemberQualityBand(tx, memberId);
+            const updated = await updateExchangeItemStatus(tx, exRef, memberId, target, now, qualityBand);
+            if (!updated.ok) throw new AgentStandingRefused(refuseExchange(updated.reason));
+          };
+          return { kind: "applied", entry: entryOf(target), notice: body } as const;
+        });
+      } catch (e) {
+        if (e instanceof AgentStandingUnchanged) return { kind: "unchanged", entry: entryOf(target) };
+        if (e instanceof AgentStandingRefused) return { kind: "refused", reason: e.reason };
+        throw e;
       }
-      return {
-        kind: "applied",
-        entry: {
-          ref: updated.item.ref,
-          number: 1,
-          kind: "posting",
-          summary: updated.item.title,
-          status: updated.item.status === "paused" ? "paused" : "active",
-          inProgress: false,
-          endsAt: updated.item.expiresAt,
-        },
-        notice: `Updated listing ${updated.item.ref} (${updated.item.title}) to ${updated.item.status}.`,
-      };
     }
     try {
       return await rt.unitOfWork(n => {
@@ -4149,7 +4175,7 @@ export class NetworkService implements RuntimeHost {
         };
         return reason;
       }
-      if (commandText && signedDirect && rt.app.id === "ntwrk" && rt.signedMemberTurn(memberId, rowId)) {
+      if (commandText && signedDirect && rt.app.id === "ntwrk" && standingIntentCommand(ev.text)?.kind !== "ListIntents" && rt.signedMemberTurn(memberId, rowId)) {
         const previewCity: City = isCity(rt.city) ? rt.city : "nyc";
         const previewEx = parseExchangeCommand(ev.text, { age: ADULT_AGE, source: "thread", defaultCity: previewCity });
         if (previewEx.kind !== "none") {
@@ -6887,53 +6913,56 @@ export class NetworkService implements RuntimeHost {
     return { ok: false };
   }
 
-  private verifySvixWebhookSignature(
-    secret: string,
-    svixId: string,
-    svixTimestamp: string,
-    svixSignature: string,
-    rawBody: string,
-  ): boolean {
-    if (!svixId || !svixTimestamp || !svixSignature || !/^\d+$/.test(svixTimestamp)) return false;
+  private verifyResendSvixSignature(rawBody: Uint8Array, headers: Headers, secret: string): boolean {
+    const svixId = headers.get("svix-id")?.trim() || headers.get("webhook-id")?.trim();
+    const svixTimestamp = headers.get("svix-timestamp")?.trim() || headers.get("webhook-timestamp")?.trim();
+    const svixSignature = headers.get("svix-signature")?.trim() || headers.get("webhook-signature")?.trim();
+    if (!svixId || !svixTimestamp || !svixSignature) return false;
+    if (!/^\d+$/.test(svixTimestamp)) return false;
     const tsSec = Number(svixTimestamp);
-    if (!Number.isSafeInteger(tsSec)) return false;
     const nowSec = Math.floor(this.clock.now() / 1000);
-    if (Math.abs(nowSec - tsSec) > 300) return false;
+    if (!Number.isFinite(tsSec) || Math.abs(nowSec - tsSec) > 300) return false;
     const keyBytes = secret.startsWith("whsec_")
-      ? Buffer.from(secret.slice("whsec_".length), "base64")
+      ? Buffer.from(secret.slice(6), "base64")
       : Buffer.from(secret, "utf8");
     if (keyBytes.length === 0) return false;
-    const expectedB64 = createHmac("sha256", keyBytes)
-      .update(`${svixId}.${svixTimestamp}.${rawBody}`, "utf8")
-      .digest("base64");
-    for (const token of svixSignature.trim().split(/\s+/)) {
-      const comma = token.indexOf(",");
+    const signedContent = `${svixId}.${svixTimestamp}.${new TextDecoder().decode(rawBody)}`;
+    const expected = createHmac("sha256", keyBytes).update(signedContent, "utf8").digest("base64");
+    for (const part of svixSignature.split(/\s+/)) {
+      const comma = part.indexOf(",");
       if (comma <= 0) continue;
-      const version = token.slice(0, comma);
-      const sig = token.slice(comma + 1);
-      if (version === "v1" && sig && safeEqual(sig, expectedB64)) return true;
+      const version = part.slice(0, comma);
+      const sig = part.slice(comma + 1);
+      if (version === "v1" && sig && safeEqual(sig, expected)) return true;
     }
     return false;
   }
 
   private async workEmailWebhook(req: Request): Promise<Response> {
-    const expectedSecret = this.env.WORK_EMAIL_WEBHOOK_SECRET?.trim();
-    if (!expectedSecret && !devShortcutsAllowed(this.env)) {
+    const dev = devShortcutsAllowed(this.env);
+    const webhookSecret = this.env.WORK_EMAIL_WEBHOOK_SECRET?.trim();
+    // In deployed environments, NEVER fall back to outbound API keys as an inbound webhook secret.
+    const expectedSecret = webhookSecret || (dev ? this.env.WORK_EMAIL_API_KEY?.trim() : undefined);
+    if (!expectedSecret && !dev) {
       return json({ ok: false, error: "work_email_webhook_secret_missing" }, 503);
     }
     const bytes = await readCapped(req, MAX_BODY_BYTES);
     if (bytes === "too_large") return json({ ok: false, error: "payload_too_large" }, 413);
-    const raw = new TextDecoder().decode(bytes);
     if (expectedSecret) {
-      const svixId = req.headers.get("svix-id")?.trim() ?? "";
-      const svixTimestamp = req.headers.get("svix-timestamp")?.trim() ?? "";
-      const svixSignature = req.headers.get("svix-signature")?.trim() ?? "";
-      const svixOk = svixId || svixTimestamp || svixSignature
-        ? this.verifySvixWebhookSignature(expectedSecret, svixId, svixTimestamp, svixSignature, raw)
-        : false;
-      if (!svixOk) {
+      const hasSvixHeaders = Boolean(
+        req.headers.get("svix-signature") || req.headers.get("webhook-signature"),
+      );
+      if (hasSvixHeaders) {
+        if (!this.verifyResendSvixSignature(bytes, req.headers, expectedSecret)) {
+          return json({ ok: false, error: "invalid_signature" }, 401);
+        }
+      } else if (expectedSecret.startsWith("whsec_")) {
+        return json({ ok: false, error: "invalid_signature" }, 401);
+      } else {
         const auth = req.headers.get("authorization")?.trim() ?? "";
-        const provided = auth.toLowerCase().startsWith("bearer ") ? auth.slice(7).trim() : (req.headers.get("x-work-email-secret")?.trim() ?? "");
+        const provided = auth.toLowerCase().startsWith("bearer ")
+          ? auth.slice(7).trim()
+          : (req.headers.get("x-work-email-secret")?.trim() ?? "");
         if (!provided || !safeEqual(provided, expectedSecret)) {
           return json({ ok: false, error: "invalid_signature" }, 401);
         }
@@ -6941,7 +6970,7 @@ export class NetworkService implements RuntimeHost {
     }
     let payload: unknown;
     try {
-      payload = JSON.parse(raw);
+      payload = JSON.parse(new TextDecoder().decode(bytes));
     } catch {
       return json({ ok: false, error: "invalid_json" }, 400);
     }

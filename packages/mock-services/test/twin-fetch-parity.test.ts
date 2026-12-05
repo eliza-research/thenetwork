@@ -191,6 +191,12 @@ const RULE_PROBES: Readonly<Record<string, RuleProbe>> = {
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ prompt: "West Village coffee salon" }),
   },
+  work_comms_daily: {
+    url: "https://api.daily.co/v1/rooms",
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: "Bearer daily-twin-key" },
+    body: JSON.stringify({ name: "peon-parity-room", privacy: "private" }),
+  },
   eliza_cloud: {
     url: "https://cloud-staging.eliza.app/authorize?challenge=abc&state=st1&networkSite=http://127.0.0.1:5103",
     method: "GET",
@@ -398,12 +404,6 @@ const RULE_PROBES: Readonly<Record<string, RuleProbe>> = {
   discovery_clinicaltrials: {
     url: "https://clinicaltrials.gov/api/v2/studies?query.term=longevity",
     method: "GET",
-  },
-  work_comms_daily: {
-    url: "https://api.daily.co/v1/rooms",
-    method: "POST",
-    headers: { "content-type": "application/json", authorization: "Bearer sim-video-meeting-api-key" },
-    body: JSON.stringify({ name: "parity-room" }),
   },
 };
 

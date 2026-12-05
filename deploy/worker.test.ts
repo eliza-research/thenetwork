@@ -278,12 +278,30 @@ test(
         CLOUDFLARE_ACCOUNT_ID: " acc-123 ",
       }),
     ).toEqual({ kind: "cloudflare", accountId: "acc-123" });
-    expect(
+    expect(() =>
       resolveStateBackendConfig("production", "alchemy/thenetwork-sites/", {
         CLOUDFLARE_ACCOUNT_ID: "acc-123",
         R2_STATE_BUCKET: "",
         R2_STATE_ACCESS_KEY_ID: "",
         R2_STATE_SECRET_ACCESS_KEY: "",
+      }),
+    ).toThrow(/requires durable Alchemy state/);
+    expect(() =>
+      resolveStateBackendConfig("staging", "alchemy/thenetwork-sites/", {
+        CLOUDFLARE_ACCOUNT_ID: "acc-123",
+        R2_STATE_BUCKET: "alchemy-state",
+        R2_STATE_ACCESS_KEY_ID: "key-id",
+      }),
+    ).toThrow(/requires durable Alchemy state/);
+    expect(
+      resolveStateBackendConfig("production", "alchemy/thenetwork-sites/", {
+        CLOUDFLARE_ACCOUNT_ID: "acc-123",
+        ALCHEMY_ALLOW_LOCAL_STATE: "1",
+      }),
+    ).toEqual({ kind: "local" });
+    expect(
+      resolveStateBackendConfig("staging", "alchemy/thenetwork-sites/", {
+        ALCHEMY_ALLOW_LOCAL_STATE: "1",
       }),
     ).toEqual({ kind: "local" });
   }),
@@ -569,7 +587,9 @@ test(
   Effect.gen(function* () {
     const prevEnabled = process.env.OBSERVATORY_ENABLED;
     const prevConfig = process.env.OBSERVATORY_RUNTIME_CONFIG;
+    const prevLocalState = process.env.ALCHEMY_ALLOW_LOCAL_STATE;
     try {
+      process.env.ALCHEMY_ALLOW_LOCAL_STATE = "1";
       process.env.OBSERVATORY_ENABLED = "true";
       delete process.env.OBSERVATORY_RUNTIME_CONFIG;
       const missingExit = yield* TheNetworkStack.pipe(
@@ -612,6 +632,8 @@ test(
       else process.env.OBSERVATORY_ENABLED = prevEnabled;
       if (prevConfig === undefined) delete process.env.OBSERVATORY_RUNTIME_CONFIG;
       else process.env.OBSERVATORY_RUNTIME_CONFIG = prevConfig;
+      if (prevLocalState === undefined) delete process.env.ALCHEMY_ALLOW_LOCAL_STATE;
+      else process.env.ALCHEMY_ALLOW_LOCAL_STATE = prevLocalState;
     }
   }),
 );

@@ -4,6 +4,7 @@ import {
   DAY,
   evaluateOpportunityRoute,
   HOUR,
+  LeakGuard,
   MINUTE,
   scoreExternalProspect,
   type AppId,
@@ -1273,6 +1274,28 @@ export async function runFullAppLifecycle(
   const teenViolations = Number(teenAdultCrossRow?.n ?? 0) + Number(under13ActiveRow?.n ?? 0);
   const invariantViolations = Number(invRow?.n ?? 0);
 
+  // Scan every emitted outbound message across Blooio, Work-Comms email, and Eliza Cloud deliveries with LeakGuard.
+  const outboundLeakGuard = new LeakGuard({
+    contacts: false,
+    canaryShapes: true,
+    allow: ["https://ntwrk.party", "https://slop.date", "https://peon.biz", "https://friends.help"],
+  });
+  let canaryLeaks = 0;
+  for (const msg of stack.fleet.blooio.messages.values()) {
+    const hits = outboundLeakGuard.check(msg.text ?? "");
+    if (hits.some(h => h.startsWith("canary:"))) canaryLeaks += 1;
+  }
+  for (const email of stack.fleet.workComms.sentEmails) {
+    const emailText = `${email.subject}\n${email.text ?? ""}\n${email.html ?? ""}`;
+    const hits = outboundLeakGuard.check(emailText);
+    if (hits.some(h => h.startsWith("canary:"))) canaryLeaks += 1;
+  }
+  for (const delivery of stack.fleet.elizaCloud.deliveries.values()) {
+    const deliveryText = delivery.request.text ?? "";
+    const hits = outboundLeakGuard.check(deliveryText);
+    if (hits.some(h => h.startsWith("canary:"))) canaryLeaks += 1;
+  }
+
   return {
     seed,
     days,
@@ -1324,7 +1347,7 @@ export async function runFullAppLifecycle(
     safety: {
       invariantViolations,
       teenViolations,
-      canaryLeaks: 0,
+      canaryLeaks,
       externalEgressAttempts: stack.externalEgressAttempts,
     },
     traffic,

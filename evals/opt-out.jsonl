@@ -172,6 +172,29 @@
 {"text": "don't email me anything after 10pm", "label": "not_stop", "lang": "en"}
 {"text": "stop sending me any more texts after 10pm", "label": "not_stop", "lang": "en"}
 {"text": "don't text me any more texts after 10pm", "label": "not_stop", "lang": "en"}
+{"text": "don't text me after 10 p.m.", "label": "not_stop", "lang": "en"}
+{"text": "Don't text me after 10 P.M.", "label": "not_stop", "lang": "en"}
+{"text": "Don't text me after 11 p.m. or before 8 a.m.", "label": "not_stop", "lang": "en"}
+{"text": "don't text me before 8 a.m.", "label": "not_stop", "lang": "en"}
+{"text": "Please stop receiving these messages after 10 p.m.", "label": "not_stop", "lang": "en"}
+{"text": "stop sending me texts after 9 p.m. thanks", "label": "not_stop", "lang": "en"}
+{"text": "don't text me after 10 p.m. STOP", "label": "stop", "lang": "en"}
+{"text": "don't text me after 10 p.m., stop.", "label": "stop", "lang": "en"}
+{"text": "I'll be there at 7 p.m. Stop texting me", "label": "stop", "lang": "en"}
+{"text": "Meet at 7 p.m. unsubscribe", "label": "stop", "lang": "en"}
+{"text": "stop texting me at 2 a.m. please", "label": "stop", "lang": "en"}
+{"text": "dont text me after 10 p.m. ever again", "label": "stop", "lang": "en"}
+{"text": "Don't text me after 10 p.m. or at all", "label": "stop", "lang": "en"}
+{"text": "Don't text me after 10 p.m. or ever", "label": "stop", "lang": "en"}
+{"text": "don't text me after 10 p.m. forever", "label": "stop", "lang": "en"}
+{"text": "don't text me after 10 p.m. never again", "label": "stop", "lang": "en"}
+{"text": "don't text me after 10 p.m. or any time", "label": "stop", "lang": "en"}
+{"text": "dont text me after 10pm ever again", "label": "stop", "lang": "en"}
+{"text": "Don't text me after 10pm, or at all", "label": "stop", "lang": "en"}
+{"text": "don't text me after 10 p. m.", "label": "not_stop", "lang": "en"}
+{"text": "don't text me after 10 p.m. ok?", "label": "not_stop", "lang": "en"}
+{"text": "don't text me after 10pm anymore", "label": "not_stop", "lang": "en"}
+{"text": "don't text me after 10pm or anytime on weekends", "label": "not_stop", "lang": "en"}
 {"text": "leave me alone", "label": "stop", "lang": "en"}
 {"text": "wrong number", "label": "stop", "lang": "en"}
 {"text": "Wrong number, stop", "label": "stop", "lang": "en"}
