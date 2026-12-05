@@ -116,4 +116,29 @@ describe("plans request reading", () => {
       expect(classify(sample).kind, sample).toBe("plans_request");
     }
   });
+
+  test("reads 'the coming week/weekend' and 'this coming' going-on asks as plans requests", () => {
+    for (const sample of [
+      "what's going on this coming week?",
+      "what's going on this coming weekend?",
+      "plans for the coming weekend?",
+      "plans for the coming week?",
+      "any ideas for the coming week?",
+      "any ideas for the coming weekend?",
+      "any suggestions for the coming week?",
+    ]) {
+      expect(classify(sample).kind, sample).toBe("plans_request");
+    }
+  });
+
+  test("keeps negated 'the coming week' ideas asks out of plans requests", () => {
+    for (const sample of [
+      "don't have any ideas for the coming week yet",
+      "I don't have any ideas for the coming weekend",
+      "any ideas for the coming week's grocery list?",
+      "plans for the coming weekend sale at my shop?",
+    ]) {
+      expect(classify(sample).kind, sample).not.toBe("plans_request");
+    }
+  });
 });
