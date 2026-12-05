@@ -427,9 +427,30 @@ test("a quiet hours text updates the saved quiet hours", async () => {
   const quoted = await say("quiet-quoted", "my sister said \"don't text me after 8 pm\"");
   expect((((await quoted.json()).replies ?? []) as string[]).join(" ")).not.toContain("Quiet hours are");
   expect(await quiet()).toEqual([23, 8]);
+  const dotted = await say("quiet-dotted-pm", "Don't text me after 10 p.m.");
+  expect(((await dotted.json()).replies as string[]).join(" ")).toContain("22:00 to 08:00");
+  expect(await quiet()).toEqual([22, 8]);
+  const dottedBoth = await say("quiet-dotted-both", "Don't text me after 10 p.m. or before 7 a.m.");
+  expect(((await dottedBoth.json()).replies as string[]).join(" ")).toContain("22:00 to 07:00");
+  expect(await quiet()).toEqual([22, 7]);
+  const dottedBack = await say("quiet-dotted-back", "Don't text me after 11 p.m. or before 8 a.m.");
+  expect(((await dottedBack.json()).replies as string[]).join(" ")).toContain("23:00 to 08:00");
+  expect(await quiet()).toEqual([23, 8]);
+  const spaced = await say("quiet-spaced-pm", "don't text me after 10 p. m.");
+  expect(((await spaced.json()).replies as string[]).join(" ")).toContain("22:00 to 08:00");
+  expect(await quiet()).toEqual([22, 8]);
+  const tagged = await say("quiet-tagged-pm", "don't text me after 9 p.m. ok?");
+  expect(((await tagged.json()).replies as string[]).join(" ")).toContain("21:00 to 08:00");
+  expect(await quiet()).toEqual([21, 8]);
   const separate = await say("quiet-separate-stop", "Don't text me after 10pm, stop.");
   expect(((await separate.json()).replies as string[]).join(" ")).toContain("unsubscribed");
-  expect(await quiet()).toEqual([23, 8]);
+  expect(await quiet()).toEqual([21, 8]);
+  const refuser = "+12125550491";
+  await joinFriendsByText(refuser, "quiet-ever-again");
+  clock.advance(MINUTE);
+  const everAgain = await post(turn("quiet-ever-again-stop", refuser, "dont text me after 10 p.m. ever again", "friends"));
+  expect(await everAgain.json()).toMatchObject({ consent: { state: "opted_out", app: null, scope: "all" } });
+  expect(await sql`select app_id from platform.consent_events where e164=${refuser} and state='opted_out'`).toEqual([{ app_id: null }]);
 }, 60_000);
 
 test("a saved travel window keeps its exact signed reply after the runtime stops", async () => {
