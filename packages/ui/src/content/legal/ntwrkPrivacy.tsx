@@ -14,7 +14,7 @@ export const ntwrkPrivacy: LegalText = {
         <>
           <ul>
             <li><strong>Your phone number</strong> and the channel you use (iMessage or SMS), to verify you and to text you.</li>
-            <li><strong>Your age</strong>. You type your birth date on the signup page, or you tell us your age. We count your age from the birth date and keep the age, not the birth date. We use it only to apply the age rules: who can join, and that members under 18 are never matched on dates or for work. Other members never see it.</li>
+            <li><strong>Your age</strong>. You type your birth date on the signup page, or you tell us your age. We derive your age from your birth date and keep the birth date privately in our age authority to enforce age rules and teen eligibility. We use it only to apply the age rules: who can join, and that members under 18 are never matched on dates or for work. Other members never see it.</li>
             <li><strong>What you tell The Network</strong> in conversation: your interests, what you're looking for, your availability, your city and neighbourhood, and your preferences about how often to hear from us.</li>
             <li><strong>What you choose to share from elsewhere</strong>, such as profile text you paste, a summary from your AI assistant, or calendar free/busy times if you connect a calendar. We read free/busy only, never event details.</li>
             <li><strong>Vouch notes</strong> written by the member who invited you. They are not used for matching until you accept, and are deleted if you decline or after 30 days.</li>
@@ -46,7 +46,7 @@ export const ntwrkPrivacy: LegalText = {
             <li><strong>Shareable</strong>: may be mentioned to someone you're being introduced to, when relevant.</li>
           </ul>
           <p>Every outgoing message is checked automatically for anything that would reveal a private fact. Other members see only a coarse area, such as a neighbourhood or a travel time, never your exact location. Your phone number is shared with another member only when you both agree to swap contacts.</p>
-          <p>During our early pilot, a small team reviews proposed introductions before they are sent. Reviewers see the information needed to judge the fit, with phone numbers and other direct identifiers removed.</p>
+          <p>An automated review check approves proposed introductions before they are sent, and safety staff review only held exceptions and reports, with phone numbers and other direct identifiers removed.</p>
         </>
       ),
     },

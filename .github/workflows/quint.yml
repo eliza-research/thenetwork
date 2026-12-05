@@ -106,7 +106,7 @@ jobs:
           pnpm run quint:check --tangle-only
           /usr/bin/time -p pnpm run quint:check --jobs 4 --cache "${models[@]}"
       - name: Save per-model Quint result cache
-        if: steps.quint-cache.outputs.cache-hit != 'true'
+        if: steps.quint-cache.outputs.cache-hit != 'true' && (github.event_name == 'push' || github.event_name == 'schedule')
         continue-on-error: true
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:

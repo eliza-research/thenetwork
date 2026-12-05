@@ -2,7 +2,7 @@
 import { randomBytes } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { parseArgs } from "node:util";
-import { CITY_IDS, devLoopbackUrl, isCity, isDevLoopbackAllowed, isLoopbackHostname, isSimulationLoopbackAllowed, resolveDevLoopbackUrl, type City, type Clock, type TrajectoryKind, type TrajectoryQuery, type TrajectoryStatus } from "@thenetwork/core";
+import { CITY_IDS, devLoopbackUrl, isCity, isDevLoopbackAllowed, isLoopbackHostname, isSimulationLoopbackAllowed, RealClock, resolveDevLoopbackUrl, type City, type Clock, type TrajectoryKind, type TrajectoryQuery, type TrajectoryStatus } from "@thenetwork/core";
 import type { UnifiedChaosRule } from "@thenetwork/sim";
 import {
   exportAnalyticsPayload, normalizeSliceQuery, normalizeTimeSeriesGranularity, parseAnalyticsFilter, validateReadOnlyAnalyticsSql,
@@ -308,6 +308,7 @@ function hostnameOf(hostOrUrl: string): string | undefined {
 }
 
 export async function createServer(opts: ServerOptions = {}): Promise<ObservatoryServer> {
+  const clock: Clock = opts.clock ?? opts.real?.clock ?? new RealClock();
   const realOnly = opts.realOnly ?? process.env.OBSERVATORY_REAL_ONLY === "1";
   let mode: Mode = realOnly ? "real" : opts.mode ?? "game";
   let modeRevision = 0;
@@ -339,11 +340,11 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
     clearExpiryTimer(ws);
     const exp = ws.data.user.expiresAt;
     if (exp === undefined) return;
-    const delay = Math.min(Math.max(0, exp - Date.now()) + 50, MAX_TIMEOUT_MS);
+    const delay = Math.min(Math.max(0, exp - clock.now()) + 50, MAX_TIMEOUT_MS);
     const timer = setTimeout(() => {
       expiryTimers.delete(ws);
       if (!sockets.has(ws)) return;
-      if (recheck(ws) !== "closed" && ws.data.user.expiresAt !== undefined && ws.data.user.expiresAt > Date.now()) {
+      if (recheck(ws) !== "closed" && ws.data.user.expiresAt !== undefined && ws.data.user.expiresAt > clock.now()) {
         scheduleExpiry(ws);
       }
     }, delay);
@@ -403,7 +404,7 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
         ? new (await import("./sources/game.ts")).GameSource({ ...opts.game, app })
         : new RealSource({
             ...opts.real,
-            ...(opts.real?.clock || opts.clock ? { clock: opts.real?.clock ?? opts.clock } : {}),
+            clock,
             app,
             ...(opts.real?.appUrls?.[app] ? { appUrl: opts.real.appUrls[app] } : {}),
           });
@@ -478,6 +479,7 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
     ...opts.cfAccess,
     team: opts.cfAccess?.team ?? process.env.OBSERVATORY_CF_ACCESS_TEAM ?? "",
     aud: opts.cfAccess?.aud ?? process.env.OBSERVATORY_CF_ACCESS_AUD ?? "",
+    now: opts.cfAccess?.now ?? (() => clock.now()),
     ...(cfAccessCertsUrl ? { certsUrl: cfAccessCertsUrl } : {}),
   }) : undefined;
   const development = opts.development ?? process.env.NODE_ENV !== "production";
@@ -516,11 +518,11 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
   }
   const rolesUrl = opts.staffRolesUrl === false ? undefined : opts.staffRolesUrl ?? (trustCfAccess && (realOnly || mode === "real") ? opts.real?.url ?? process.env.NETWORK_DATABASE_URL ?? process.env.DATABASE_URL : undefined);
   const rolesSql = rolesUrl ? new SQL({ url: rolesUrl, max: 1, idleTimeout: 30, connection: { default_transaction_read_only: "on", application_name: "network-observatory-roles" } }) : undefined;
-  const stored = rolesSql ? new PgStaffRoles(rolesSql, opts.staffRolesEveryMs) : undefined;
+  const stored = rolesSql ? new PgStaffRoles(rolesSql, opts.staffRolesEveryMs, undefined, () => clock.now()) : undefined;
   await stored?.start();
   const auth = { tokens, trustCfAccess, roles, access, stored };
   const audit: AuditSink = opts.audit && "write" in opts.audit ? opts.audit : createAudit(opts.audit as { url?: string; dir?: string } | undefined);
-  const lab = new Lab({ ...opts.lab, disabled: realOnly });
+  const lab = new Lab({ ...opts.lab, clock, disabled: realOnly });
   const pUrl = opts.peopleUrl === false ? undefined : opts.peopleUrl ?? opts.real?.url ?? peopleUrl();
   let people: PeopleView | undefined;
   const costs = new CostView();
@@ -553,7 +555,7 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
     if (site) return site;
     const a = await authenticateStaff(req, auth);
     if (!("user" in a)) return json({ error: a.error }, a.status, a.status === 401 ? { "www-authenticate": "Bearer" } : undefined);
-    if (a.user.expiresAt !== undefined && a.user.expiresAt <= Date.now()) return json({ error: "sign-in expired" }, 401);
+    if (a.user.expiresAt !== undefined && a.user.expiresAt <= clock.now()) return json({ error: "sign-in expired" }, 401);
     if (!identityCheck && !identityServed(a.user.via === "sso", a.user.secondFactor === true)) {
       return json({ error: "sign in again through Cloudflare Access with a second factor", code: "second_factor_required" }, 403);
     }
@@ -561,7 +563,7 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
   }
   function recheck(ws: ServerWebSocket<WsData>, update?: ObsDelta): "ok" | "reset" | "closed" {
     const w = ws.data;
-    if (w.user.expiresAt !== undefined && w.user.expiresAt <= Date.now()) {
+    if (w.user.expiresAt !== undefined && w.user.expiresAt <= clock.now()) {
       clearExpiryTimer(ws);
       try { ws.close(WS_EXPIRED, "sign-in expired"); } catch {}
       sockets.delete(ws);
@@ -808,7 +810,7 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
 
   const lastRead = new Map<string, number>();
   async function record(u: StaffUser, app: AppId | undefined, e: Omit<AuditEntry, "at" | "actor" | "roles" | "mode" | "app">, m: Mode = mode): Promise<Response | undefined> {
-    const at = Date.now();
+    const at = clock.now();
     const k = staffReadMayDedupe(DEDUPED_READS.has(e.action) && e.ok, e.detail?.revealed === true)
       ? `${u.id}|${e.action}|${app}|${e.targetId}|${m}` : undefined;
     if (k && at - (lastRead.get(k) ?? -Infinity) < READ_AUDIT_DEDUPE_MS) return undefined;
@@ -835,7 +837,7 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
   };
   const SAFETY_REPORT_EVENTS: ReadonlySet<string> = new Set(["report_received", "minor_reported"]);
   function revealCurrent(u: StaffUser, app: AppId, readMode: Mode, until: number): boolean {
-    const now = Date.now();
+    const now = clock.now();
     return staffRevealMayDisclose(readMode === mode, currentSafety(u, app, readMode), u.expiresAt === undefined || u.expiresAt > now, until - now);
   }
   function revealFor(u: StaffUser, app: AppId, memberId: string, readMode = mode): RevealGrant | undefined {
@@ -1051,7 +1053,7 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
       }),
       "/api/ws-ticket": {
         POST: guard((_r, u, app) => {
-          const now = Date.now();
+          const now = clock.now();
           for (const [t, x] of tickets) if (x.until <= now) tickets.delete(t);
           const ticket = randomBytes(24).toString("base64url");
           tickets.set(ticket, { user: u, app, until: now + WS_TICKET_MS });
@@ -1195,12 +1197,12 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
             if (no) return no;
             return json({ ok: false, error: "a reveal lasts 5, 10 or 15 minutes", code: "bad_minutes" }, 400);
           }
-          const at = Date.now(), grant: RevealGrant = { memberId, reason, at, until: at + minutes * 60_000 };
+          const at = clock.now(), grant: RevealGrant = { memberId, reason, at, until: at + minutes * 60_000 };
           const no = await record(u, app, { action: "reveal", targetType: "member", targetId: memberId, reason, ok: true, detail: { minutes } });
           if (no) return no;
           if (revision !== modeRevision) return modeChanged();
           if (!revealCurrent(u, app, readMode, grant.until)) return forbidden("the reveal is no longer active");
-          const now = Date.now();
+          const now = clock.now();
           for (const [k, v] of reveals) if (v.until <= now) reveals.delete(k);
           reveals.set(revealKey(u, app, memberId, readMode), grant);
           return json({ ok: true, ...grant });
@@ -1322,7 +1324,7 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
             for (const [k, v] of Object.entries(SECURITY_HEADERS)) headers.set(k, v);
             return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
           }
-          const now = Date.now();
+          const now = clock.now();
           if (!token || !Number.isSafeInteger(until) || until <= now) { await response.body?.cancel(); return json({ error: "This photo preview expired. Load it again." }, 409); }
           if (revision !== modeRevision) { await response.body?.cancel(); return modeChanged(); }
           for (const [k, v] of photoPreviews) if (v.until <= now) photoPreviews.delete(k);
@@ -1368,7 +1370,7 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
           if (!src.heldDecision) return json({ ok: false, error: "held texts exist on real data only", code: "real_only" }, 404);
           const photo = b.queue === "relay";
           const preview = photo ? photoPreviews.get(revealKey(u, app, `relay-photo:${b.id}`, seen)) : undefined;
-          if (photo && b.decision === "release" && (b.photoReviewed !== true || !preview || preview.until <= Date.now())) {
+          if (photo && b.decision === "release" && (b.photoReviewed !== true || !preview || preview.until <= clock.now())) {
             return json({ ok: false, error: "Load and review this selected photo before releasing it.", code: "photo_preview_required" }, 409);
           }
           const target = { targetType: "case" as const, targetId: `${b.queue}:${b.id}` };
@@ -1400,7 +1402,7 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
         const revision = modeRevision;
         if (seen !== "real") return json({ ok: false, error: "costs are recorded on real data only", code: "real_only" }, 404);
         const days = Number(new URL(req.url).searchParams.get("days")) || 14;
-        const r = await costs.summary(app, Date.now(), { days, everyApp: hasEverywhere(u, "admin") || hasEverywhere(u, "analyst") });
+        const r = await costs.summary(app, clock.now(), { days, everyApp: hasEverywhere(u, "admin") || hasEverywhere(u, "analyst") });
         if (revision !== modeRevision) return modeChanged();
         return r ? json({ ok: true, ...r }) : json({ ok: false, error: "no database configured", code: "not_configured" }, 503);
       }, ["analyst"]),
@@ -1906,11 +1908,11 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
         if (ticket !== null) {
           const t = tickets.get(ticket);
           tickets.delete(ticket);
-          u = t && t.until > Date.now() && t.app === app ? t.user : json({ error: "bad or expired ticket" }, 401);
+          u = t && t.until > clock.now() && t.app === app ? t.user : json({ error: "bad or expired ticket" }, 401);
           if (!(u instanceof Response)) {
             // The ticket holds who asked up to 30 s ago: the sign-in may have expired, or a role may
             // have been taken away since. Check both again, as identify and recheck do.
-            if (u.expiresAt !== undefined && u.expiresAt <= Date.now()) return json({ error: "sign-in expired" }, 401);
+            if (u.expiresAt !== undefined && u.expiresAt <= clock.now()) return json({ error: "sign-in expired" }, 401);
             if (u.via === "sso") u = { ...staffUser(u.id, ssoGrants(u.id, auth), "sso"), ...(u.expiresAt !== undefined ? { expiresAt: u.expiresAt } : {}), secondFactor: u.secondFactor === true };
           }
         } else u = await identify(req);

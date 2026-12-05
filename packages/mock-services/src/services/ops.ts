@@ -39,11 +39,6 @@ function storeStubMediaMp4(ctx: ServiceContext, key: string): string {
   return `${ctx.baseUrl}/s3/sim-media/${key}`;
 }
 
-const TRANSPARENT_1X1_PNG = Buffer.from(
-  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
-  "base64",
-);
-
 interface CfRsaKeyEntry {
   kid: string;
   privateKey: CryptoKey;
@@ -552,23 +547,6 @@ export async function handleOpsRequest(
       service: "telemetry",
       response: jsonResponse({ ok: true, receivedAtMs: nowMs }),
       requestSummary: { event: strField(body, "event", "unknown") },
-    };
-  }
-
-  const tileMatch = /^\/tiles\/(\d+)\/(\d+)\/(\d+)\.png$/.exec(path);
-  if (tileMatch && (req.method === "GET" || req.method === "HEAD")) {
-    return {
-      service: "osm_tiles",
-      response: new Response(req.method === "HEAD" ? null : new Uint8Array(TRANSPARENT_1X1_PNG), {
-        status: 200,
-        headers: {
-          "content-type": "image/png",
-          "content-length": String(TRANSPARENT_1X1_PNG.byteLength),
-          "cache-control": "public, max-age=86400",
-          "access-control-allow-origin": "*",
-        },
-      }),
-      requestSummary: { z: Number(tileMatch[1]), x: Number(tileMatch[2]), y: Number(tileMatch[3]) },
     };
   }
 

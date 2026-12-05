@@ -6,7 +6,7 @@ import { SupportEmail } from "./parts.tsx";
 export const friendsPrivacy: LegalText = {
   title: "Privacy policy",
   effective: "Effective October 8, 2026.",
-  intro: "friends.help offers friend-finding by text: small groups and plans at public places. Only adults 18 and older are matched or put in groups. This policy says what we collect, how we use it, who can see it, and what you can do about it.",
+  intro: "friends.help offers friend-finding by text: small groups and plans at public places. Anyone 13 or older may join; members aged 13 to 17 receive peer friendship introductions and small all-ages groups under the 2-year age rule. This policy says what we collect, how we use it, who can see it, and what you can do about it.",
   sections: [
     {
       heading: "What we collect",
@@ -14,7 +14,7 @@ export const friendsPrivacy: LegalText = {
         <>
           <ul>
             <li><strong>Your phone number</strong>, to check that it is yours and to text you.</li>
-            <li><strong>Your age</strong>. You type your birth date on the signup page, or you tell us your age. We count your age from the birth date and keep the age, not the birth date. We use it only to apply the age rules: who can join, and that members under 18 are never matched on dates or for work. Other members never see it.</li>
+            <li><strong>Your age</strong>. You type your birth date on the signup page, or you tell us your age. We derive your age from your birth date and keep the birth date privately in our age authority to enforce age rules and teen eligibility. We use it only to apply the age rules: who can join, and that members under 18 are never matched on dates or for work. Other members never see it.</li>
             <li><strong>Your short profile</strong>: first name, area (neighbourhood or ZIP code), interests and one line about you.</li>
             <li><strong>What you tell the friends.help agent</strong> by text.</li>
             <li><strong>Plans and availability</strong>: the kinds of plans you like, the times you are usually free, and plans you accepted or skipped.</li>
@@ -37,7 +37,7 @@ export const friendsPrivacy: LegalText = {
     },
     {
       heading: "Who can see what",
-      body: <p>Other members see only what you agree to share, and only a coarse area, never your exact location. Your phone number is shared with another member only when you both agree. A small team reviews introductions before we send them. Reviewers see what they need to judge the fit, without your phone number.</p>,
+      body: <p>Other members see only what you agree to share, and only a coarse area, never your exact location. Your phone number is shared with another member only when you both agree. An automated review check approves introductions before we send them, and safety staff decide only held exceptions and reports without seeing your phone number.</p>,
     },
     {
       heading: "Kept apart from our other services",

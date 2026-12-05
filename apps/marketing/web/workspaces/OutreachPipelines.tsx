@@ -25,6 +25,7 @@ import { ApiError } from "../api.ts";
 import { GmailConnectionPanel, gmailBrowserReady } from "../GmailConnectionPanel.tsx";
 import { formatUsdCents, humanize } from "../format.ts";
 import { marketingStore, useMarketingStore } from "../store.ts";
+import { OutreachOperatorTools } from "./OperatorTools.tsx";
 import type { AdCampaignRecord, AdPlatform, VideoLintResult } from "../types.ts";
 
 type SubView = "bd" | "vip" | "video" | "inbox" | "ads";
@@ -148,7 +149,7 @@ function GmailDraftActions({ message, gmailEnabled, browserReady, sendReady }: {
       if (action === "open") {
         const res = await marketingStore.api.openGmailDraft(message.id);
         marketingStore.recordGmailReceipt({
-          at: new Date().toISOString(),
+          at: marketingStore.nowIso(),
           action: "draft",
           ok: res.ok !== false,
           to: message.gmailRecipient ?? message.humanId,
@@ -161,7 +162,7 @@ function GmailDraftActions({ message, gmailEnabled, browserReady, sendReady }: {
       } else if (action === "send") {
         const res = await marketingStore.api.sendGmailOutreach(message.id);
         marketingStore.recordGmailReceipt({
-          at: new Date().toISOString(),
+          at: marketingStore.nowIso(),
           action: "send",
           ok: res.ok !== false,
           to: message.gmailRecipient ?? message.humanId,
@@ -825,7 +826,7 @@ export function OutreachPipelinesWorkspace() {
                 expectedEmail: true,
               });
         marketingStore.recordGmailReceipt({
-          at: new Date().toISOString(),
+          at: marketingStore.nowIso(),
           action: mode,
           ok: res.ok !== false,
           to: effectiveDirectTo,
@@ -849,7 +850,7 @@ export function OutreachPipelinesWorkspace() {
       } catch (err) {
         const msg = err instanceof Error ? err.message : "Local Gmail action blocked";
         marketingStore.recordGmailReceipt({
-          at: new Date().toISOString(),
+          at: marketingStore.nowIso(),
           action: mode,
           ok: false,
           to: effectiveDirectTo,
@@ -896,7 +897,7 @@ export function OutreachPipelinesWorkspace() {
           expectedEmail,
         });
         marketingStore.recordGmailReceipt({
-          at: new Date().toISOString(),
+          at: marketingStore.nowIso(),
           action: "send",
           ok: res.ok !== false,
           to: recipient.contactEmail,
@@ -944,7 +945,7 @@ export function OutreachPipelinesWorkspace() {
       const msg = err instanceof Error ? err.message : "Outreach send/queue blocked";
       if (isGmailDirectSend && recipient?.contactEmail) {
         marketingStore.recordGmailReceipt({
-          at: new Date().toISOString(),
+          at: marketingStore.nowIso(),
           action: "send",
           ok: false,
           to: recipient.contactEmail,
@@ -1122,7 +1123,7 @@ export function OutreachPipelinesWorkspace() {
                                       mode: "draft",
                                     });
                                     marketingStore.recordGmailReceipt({
-                                      at: new Date().toISOString(),
+                                      at: marketingStore.nowIso(),
                                       action: "bd_draft",
                                       ok: res.ok !== false,
                                       to: deal.contactEmail ?? deal.venueName,
@@ -1322,7 +1323,7 @@ export function OutreachPipelinesWorkspace() {
                     });
                     const resMode = typeof res.mode === "string" ? res.mode : mode;
                     marketingStore.recordGmailReceipt({
-                      at: new Date().toISOString(),
+                      at: marketingStore.nowIso(),
                       action: mode === "send" ? "vip_send" : "vip_draft",
                       ok: res.ok !== false,
                       to: recipientEmail,
@@ -2313,6 +2314,8 @@ export function OutreachPipelinesWorkspace() {
           </form>
         </DialogContent>
       </Dialog>
+
+      <OutreachOperatorTools />
 
       <Dialog open={metricsVideo !== null} onOpenChange={(open) => !open && setMetricsVideo(null)}>
         <DialogContent>

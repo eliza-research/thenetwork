@@ -17,7 +17,7 @@ const marked = (word: string) => async ({ canvasElement }: Context) => {
 };
 
 export const meta: ComponentMeta<KpiProps> = {
-  args: { label: "In review", value: "12", title: "Waiting for a human reviewer before anyone is contacted" },
+  args: { label: "In review", value: "12", title: "Held by the automated review judge for staff decision before anyone is contacted" },
   examples: {
     Clickable: { onSelect: fn() },
     Static: { onSelect: undefined },

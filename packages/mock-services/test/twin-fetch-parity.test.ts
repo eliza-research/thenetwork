@@ -399,6 +399,12 @@ const RULE_PROBES: Readonly<Record<string, RuleProbe>> = {
     url: "https://clinicaltrials.gov/api/v2/studies?query.term=longevity",
     method: "GET",
   },
+  work_comms_daily: {
+    url: "https://api.daily.co/v1/rooms",
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: "Bearer sim-video-meeting-api-key" },
+    body: JSON.stringify({ name: "parity-room" }),
+  },
 };
 
 describe("BUILTIN_TWIN_REWRITE_RULES exhaustive route-parity contract", () => {

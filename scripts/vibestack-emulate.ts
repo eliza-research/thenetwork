@@ -142,10 +142,12 @@ const SERVICE_ALIASES: Readonly<Record<string, string>> = {
   daily: "work-comms",
   "work-email": "work-comms",
   "video-meeting": "work-comms",
+  "marketing-wda": "wda",
+  "marketing-adb-mock": "devices",
 };
 
 const EXTENDED_ENV_RE =
-  /\b([A-Z][A-Z0-9_]{1,40}_(?:CERTS_URL|WEBHOOK_URL|HEARTBEAT_URL|ENDPOINT|MCP_URL|GRAPHQL_URL|FEED_URL|ATTRIBUTION_URL))\b/g;
+  /\b([A-Z][A-Z0-9_]{1,40}_(?:CERTS_URL|WEBHOOK_URL|HEARTBEAT_URL|ENDPOINT|MCP_URL|GRAPHQL_URL|FEED_URL|ATTRIBUTION_URL|WDA_URL|ADB_MOCK_URL))\b/g;
 
 const SKIP_WALK_DIRS = new Set(["node_modules", "dist", "gen", ".git", ".cache", ".spec-cache", ".studio", "coverage", "emulators", "test", "tests", "__tests__"]);
 const SOURCE_EXT_RE = /\.(?:[mc]?ts|tsx|[mc]?jsx?|vibex?)$/;
@@ -165,6 +167,8 @@ function walkFilesForExtendedEnv(root: string, relDir: string, out: string[]): v
 }
 
 function inferServiceFromExtendedEnv(envName: string): string {
+  if (envName.endsWith("_WDA_URL")) return "wda";
+  if (envName.endsWith("_ADB_MOCK_URL")) return "devices";
   const stripped = envName.replace(
     /_(?:CERTS_URL|WEBHOOK_URL|HEARTBEAT_URL|ENDPOINT|MCP_URL|GRAPHQL_URL|FEED_URL|ATTRIBUTION_URL)$/,
     "",

@@ -25,6 +25,7 @@ import {
 import type { DiscoveredLead } from "../../src/types.ts";
 import { formatDurationMs, formatMicrosUsd, formatPct, formatUsdCents, humanize } from "../format.ts";
 import { marketingStore, useMarketingStore } from "../store.ts";
+import { CommandOperatorTools } from "./OperatorTools.tsx";
 
 const riskDials = [
   { value: "conservative", label: "Conservative" },
@@ -683,6 +684,8 @@ export function CommandWorkspace() {
           )}
         </section>
       </div>
+
+      <CommandOperatorTools />
 
       <Dialog open={createOpen} onOpenChange={setCreateOpen}>
         <DialogContent>

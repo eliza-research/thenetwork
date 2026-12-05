@@ -1804,7 +1804,7 @@ describe("External Service Digital Twin Fleet contract fidelity", () => {
     expect(shapeDiff.ok).toBe(true);
   });
 
-  test("TwinFleet wires onReset and getState in all 14 services, isolates default reset, supports state?all=true, exact fault paths, times<=0 skip, ring cap, and TLS abort", async () => {
+  test("TwinFleet wires onReset and getState in all 15 services, isolates default reset, supports state?all=true, exact fault paths, times<=0 skip, ring cap, and TLS abort", async () => {
     const sendRes = await fetch(`${fleet.blooio.baseUrl}/messages`, {
       method: "POST",
       headers: {
@@ -1864,6 +1864,7 @@ describe("External Service Digital Twin Fleet contract fidelity", () => {
       fleet.venues.google.origin,
       fleet.venues.yelp.origin,
       fleet.webhooksSink.server.origin,
+      fleet.workComms.server.origin,
       fleet.workersAi.server.origin,
     ];
     for (const origin of serviceOrigins) {
@@ -1975,7 +1976,7 @@ describe("External Service Digital Twin Fleet contract fidelity", () => {
     expect(env.NETWORK_CLOUD_AUTH_API_ORIGIN).toBe(fleet.elizaCloud.origin);
     expect(env.NETWORK_CLOUD_AUTH_LOGIN_ORIGIN).toBe(fleet.elizaCloud.origin);
     expect(env.TELEMETRY_SINK_URL).toBe(fleet.webhooksSink.telemetrySinkUrl);
-    expect(env.OBS_TILE_URL).toBe(fleet.webhooksSink.tileUrlTemplate);
+    expect(env.OBSERVATORY_TILE_URL).toBe(fleet.webhooksSink.tileUrlTemplate);
     expect(env.YELP_MCP_API_KEY).toBeTruthy();
     expect(env.WORK_EMAIL_API_URL).toBe(fleet.workComms.workEmailApiUrl);
     expect(env.WORK_EMAIL_API_KEY).toBe(fleet.workComms.workEmailApiKey);
@@ -2038,6 +2039,57 @@ describe("External Service Digital Twin Fleet contract fidelity", () => {
       body: JSON.stringify({ title: "Intro chat (updated)" }),
     });
     expect(patchMeeting.status).toBe(200);
+
+    const idemSend1 = await fetch(`${fleet.workComms.workEmailApiUrl}/send`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        authorization: `Bearer ${fleet.workComms.workEmailApiKey}`,
+        "idempotency-key": "wc-idem-1",
+        "x-vibestack-namespace": "ns-alpha",
+      },
+      body: JSON.stringify({ to: "idem@example.test", subject: "Idem", text: "First" }),
+    });
+    const idemSend2 = await fetch(`${fleet.workComms.workEmailApiUrl}/send`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        authorization: `Bearer ${fleet.workComms.workEmailApiKey}`,
+        "idempotency-key": "wc-idem-1",
+        "x-vibestack-namespace": "ns-alpha",
+      },
+      body: JSON.stringify({ to: "idem@example.test", subject: "Idem", text: "Second" }),
+    });
+    expect(idemSend1.status).toBe(200);
+    expect(idemSend2.status).toBe(200);
+    expect(((await idemSend1.json()) as { id: string }).id).toBe(((await idemSend2.json()) as { id: string }).id);
+
+    fleet.workComms.markRecipientBounced("bounced@example.test", "ns-alpha");
+    const bouncedSend = await fetch(`${fleet.workComms.workEmailApiUrl}/send`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        authorization: `Bearer ${fleet.workComms.workEmailApiKey}`,
+        "x-vibestack-namespace": "ns-alpha",
+      },
+      body: JSON.stringify({ to: "bounced@example.test", subject: "Will bounce", text: "Hi" }),
+    });
+    const bouncedJson = (await bouncedSend.json()) as { ok: boolean; bounced: boolean; status: string };
+    expect(bouncedJson.ok).toBe(false);
+    expect(bouncedJson.bounced).toBe(true);
+    expect(bouncedJson.status).toBe("bounced");
+
+    fleet.fault("work-comms", { path: "/work-email/send", status: 503, times: 1 });
+    const faultedWorkEmail = await fetch(`${fleet.workComms.workEmailApiUrl}/send`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        authorization: `Bearer ${fleet.workComms.workEmailApiKey}`,
+      },
+      body: JSON.stringify({ to: "retry@example.test", subject: "Faulted", text: "Hi" }),
+    });
+    expect(faultedWorkEmail.status).toBe(503);
+    fleet.clearFaults("work-comms");
 
     await fetch(`${fleet.workComms.origin}/__control/reset?namespace=ns-alpha`, { method: "POST" });
     const alphaSent = (await (await fetch(`${fleet.workComms.workEmailApiUrl}/sent`, {

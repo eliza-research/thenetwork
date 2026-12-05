@@ -200,6 +200,10 @@ async function assertNoBrokenLocalLinks(page: PwPage, baseUrl: string): Promise<
   }
 }
 
+if (!isQaPlaywrightAvailable() && process.env.REQUIRE_BROWSER_AGENTS === "1") {
+  throw new Error("tests/qa/prototypes.qa.test.ts needs Playwright (REQUIRE_BROWSER_AGENTS=1)");
+}
+
 describe.skipIf(!isQaPlaywrightAvailable())("Interactive HTML Prototypes Real-Browser QA (1440x900)", () => {
   let staticServer!: { url: string; close: () => Promise<void> };
   let browser!: PwBrowser;

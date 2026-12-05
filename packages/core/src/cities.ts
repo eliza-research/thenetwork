@@ -1161,6 +1161,7 @@ const MIAMI_SPEC: CitySpec = {
     luma: "miami",
     meetupLocation: "us--fl--miami",
     eventbrite: "fl--miami",
+    openDataSocrata: "https://opendata.miamidade.gov/resource/d37g-2f2y.json",
   },
   zones: [
     { id: "mainland_core", name: "Brickell & Downtown" },

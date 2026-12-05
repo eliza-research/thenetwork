@@ -288,7 +288,7 @@ export function ReviewActions({ o, ctl, onDone, planPreview }: { o: Opp; ctl?: R
 }
 
 /**
- * The human review queue (PRD 32.8, PRD 35 review module). Every network-composed opportunity waits here before any member is contacted. Cards sort by deadline; the selected card opens.
+ * The exception review queue (F27, owner decisions D15–D17). Items held by the automated review judge wait here for staff decision before any member is contacted. Cards sort by deadline; the selected card opens.
  * Keys, while the Review tab is open and no field has focus: j and k move, a approves, r then 1 to 8 rejects with a reason, e edits what each person is told, s then 1 to n swaps a person, n goes to the note, x opens the score, Enter opens the opportunity, Esc leaves the mode. The queue reads the keys in the capture phase, so Esc leaves a mode before the global keys see it. The time from opening a card to the decision goes with the decision.
  */
 export function ReviewQueue() {

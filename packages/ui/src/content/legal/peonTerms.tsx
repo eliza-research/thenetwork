@@ -26,7 +26,7 @@ export const peonTerms: LegalText = {
         },
         optInNote: <strong>Consent is not a condition of any purchase.</strong>,
         items: {
-          SmsProgram: <><strong>Program:</strong> peon.biz sends conversational text messages (SMS and iMessage): questions about the work you want or the role you are filling, waitlist updates, introductions you agree to, interview scheduling and reminders.</>,
+          SmsProgram: <><strong>Program:</strong> peon.biz sends conversational text messages (SMS and iMessage): questions about the work you want or the role you are filling, matching updates, introductions you agree to, interview scheduling and reminders.</>,
           SmsFrequency: <><strong>Frequency:</strong> message frequency varies with how you use peon.biz. Unprompted messages are limited (two a week by default), and we do not text during quiet hours in your time zone.</>,
           SmsStopEverything: <><strong>Stop:</strong> reply <strong>STOP</strong> to stop every text from our number, for peon.biz and every other app on the same number. You get one confirmation and nothing else.</>,
           SmsLeaveOne: <><strong>Leave:</strong> to stop peon.biz only, text <strong>leave peon.biz</strong>.</>,
@@ -39,7 +39,7 @@ export const peonTerms: LegalText = {
     },
     {
       heading: "Hiring",
-      body: <p>You can join peon.biz now. Introductions have not started yet. When they start, peon.biz suggests introductions. It does not make hiring decisions, it is not an employer, and it is not an employment agency. Teams that hire are responsible for following employment law. Software only suggests. A person reviews every introduction. We never charge candidates a fee.</p>,
+      body: <p>peon.biz suggests work introductions between opted-in adult candidates and verified hiring teams. It does not make hiring decisions, it is not an employer, and it is not an employment agency. Teams that hire are responsible for following employment law. An automated review check approves each introduction, with staff reviewing held exceptions. We never charge candidates a fee.</p>,
     },
     {
       heading: "Acceptable use",

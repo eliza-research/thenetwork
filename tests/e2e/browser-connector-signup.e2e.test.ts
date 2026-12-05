@@ -29,6 +29,13 @@ interface BrowserResponse {
   request(): BrowserRequest;
 }
 
+if (!pgAvailable && process.env.REQUIRE_PG === "1") {
+  throw new Error("tests/e2e/browser-connector-signup.e2e.test.ts needs Postgres (REQUIRE_PG=1)");
+}
+if (!playwright && process.env.REQUIRE_BROWSER_AGENTS === "1") {
+  throw new Error("tests/e2e/browser-connector-signup.e2e.test.ts needs PLAYWRIGHT_MODULE (REQUIRE_BROWSER_AGENTS=1)");
+}
+
 describe.skipIf(!pgAvailable || !playwright)("LT-SITE-05 real browser connector signup", () => {
   let stack: Stack;
   let sql: SQL;

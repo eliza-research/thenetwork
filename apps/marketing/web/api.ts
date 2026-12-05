@@ -752,6 +752,111 @@ export function createApiClient(getToken: () => string) {
       request<Record<string, unknown>>("POST", "/api/emulators/simulate/llm-script", payload),
     simulateDeviceTelemetry: (payload: Record<string, unknown>) =>
       request<Record<string, unknown>>("POST", "/api/emulators/simulate/device-telemetry", payload),
+    simulateClock: (payload: { advanceMs?: number; setMs?: number; reset?: boolean }) =>
+      request<Record<string, unknown>>("POST", "/api/emulators/simulate/clock", payload),
+
+    runVipPipeline: (payload: { campaignId?: string; city?: string; limit?: number; dryRun?: boolean }) =>
+      request<Record<string, unknown>>("POST", "/api/vips/pipeline/run", payload),
+    apolloSearch: (payload: {
+      city?: string;
+      titles?: string[];
+      query?: string;
+      limit?: number;
+      dryRun?: boolean;
+    }) => request<Record<string, unknown>>("POST", "/api/apollo/search", payload),
+    apolloEnrich: (payload: {
+      name?: string;
+      email?: string;
+      linkedinUrl?: string;
+      domain?: string;
+      city?: string;
+      dryRun?: boolean;
+    }) => request<Record<string, unknown>>("POST", "/api/apollo/enrich", payload),
+    apolloCredits: () => requestOptional<{ ok?: boolean; usage?: Record<string, unknown> }>("GET", "/api/apollo/credits"),
+
+    playbooksDispatch: (payload: {
+      platform: string;
+      city?: string;
+      contactIdentifier: string;
+      identifierKind?: "handle" | "email" | "phone";
+      interactionKind?: string;
+      text?: string;
+      campaignId?: string;
+    }) => request<Record<string, unknown>>("POST", "/api/playbooks/dispatch", payload),
+    playbooksLint: async (payload: {
+      platform: string;
+      text: string;
+      isFirstTouch?: boolean;
+      hasRecipientSpecificReference?: boolean;
+      isBff?: boolean;
+    }) => {
+      const { res, rec } = await rawFetch("POST", "/api/playbooks/lint", payload);
+      if (res.ok || (res.status === 400 && "risk" in rec)) {
+        return rec;
+      }
+      throw new ApiError(res.status, extractErrorMessage(rec, res.status), typeof rec.code === "string" ? rec.code : undefined, rec);
+    },
+    playbooksInteract: (payload: {
+      platform: string;
+      contactIdentifier: string;
+      interactionKind: string;
+      direction?: "outbound" | "inbound";
+      text?: string;
+      campaignId?: string;
+      outcome?: string;
+    }) => request<Record<string, unknown>>("POST", "/api/playbooks/interact", payload),
+
+    getBudgetLedger: (params?: { campaignId?: string; limit?: number }) => {
+      const qs = new URLSearchParams();
+      if (params?.campaignId) qs.set("campaignId", params.campaignId);
+      qs.set("limit", String(params?.limit ?? 30));
+      return requestOptional<{ entries?: Array<Record<string, unknown>> }>("GET", `/api/budget-ledger?${qs.toString()}`);
+    },
+    recordBudgetSpend: (payload: {
+      campaignId: string;
+      adapterId: string;
+      tier?: number;
+      amountCents: number;
+      entryType?: "commit" | "reserve" | "release" | "refund";
+      idempotencyKey: string;
+    }) => request<Record<string, unknown>>("POST", "/api/budget-ledger/spend", payload),
+    getVideosPacing: (campaignId?: string) =>
+      requestOptional<{ ok?: boolean; pacing?: Record<string, unknown> }>(
+        "GET",
+        campaignId ? `/api/videos/pacing?campaignId=${encodeURIComponent(campaignId)}` : "/api/videos/pacing",
+      ),
+    printFliers: (payload: {
+      campaignId?: string;
+      quantity: number;
+      productSpec: string;
+      shipToName: string;
+      shipToAddress: string;
+      shipToCity: string;
+      shipToState: string;
+      shipToPostalCode: string;
+      unitCostCents?: number;
+    }) => request<Record<string, unknown>>("POST", "/api/print/fliers", payload),
+    createLumaEvent: (payload: {
+      campaignId?: string;
+      title: string;
+      description: string;
+      city: string;
+      startIso: string;
+      endIso?: string;
+    }) => request<Record<string, unknown>>("POST", "/api/events/luma", payload),
+    getAdapters: () =>
+      requestOptional<{ liveBillingEnabled?: boolean; adapters?: Array<Record<string, unknown>> }>("GET", "/api/adapters"),
+    launchAdCampaign: (payload: {
+      campaignId?: string;
+      platform: AdPlatform;
+      city: string;
+      campaignName: string;
+      objective: string;
+      dailyBudgetCents: number;
+      destinationUrl: string;
+      adCopy: string;
+      tier?: 3 | 4;
+    }) => request<Record<string, unknown>>("POST", "/api/ads/launch", payload),
   };
 }
 

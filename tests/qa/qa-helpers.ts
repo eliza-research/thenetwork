@@ -20,6 +20,7 @@ import {
   type StoryFlow,
 } from "../../tools/vibestack/vibestack/qa/evidence.ts";
 import { discoverStories, findStories, slugifyStory } from "../../tools/vibestack/vibestack/qa/stories.ts";
+import { discoverMonorepoStories, getRepoDefaultBranch } from "../../scripts/vibestack-qa.ts";
 
 import {
   installOfflineFirewall,
@@ -252,7 +253,8 @@ export async function runBrowserStoryFlow<TContext>(
 }
 
 export function stampStoryReceipts(citations: readonly string[], note: string): number {
-  const stories = discoverStories(QA_ROOT);
+  const stories = discoverMonorepoStories(QA_ROOT);
+  const branch = getRepoDefaultBranch(QA_ROOT);
   let count = 0;
   for (const citation of citations) {
     const matched = findStories(stories, citation);
@@ -265,6 +267,7 @@ export function stampStoryReceipts(citations: readonly string[], note: string): 
       status: "pass",
       testFiles: story.testFiles,
       note,
+      branch,
     });
     count += 1;
   }

@@ -298,7 +298,7 @@ describe("Coordination P0/P1/P2 pure network regressions", () => {
     expect(opp.scheduleRevision).toBe(1);
   });
 
-  test("work-comms transports fail closed outside dev for loopback and parse bounce webhooks", () => {
+  test("work-comms transports fail closed outside dev for loopback, default video to Daily.co /rooms, omit duplicate cc, and parse bounce webhooks", async () => {
     const clock = new SimClock(WED_14_NYC);
     expect(workEmailTransportFromEnv({
       PLATFORM_ENV: "production",
@@ -310,6 +310,56 @@ describe("Coordination P0/P1/P2 pure network regressions", () => {
       VIDEO_MEETING_API_URL: "http://127.0.0.1:9999/video",
       VIDEO_MEETING_API_KEY: "test-key",
     }, clock)).toBeUndefined();
+
+    const dailyReqs: Array<{ url: string; method: string; body: Record<string, unknown> }> = [];
+    const dailyTransport = videoMeetingTransportFromEnv(
+      { PLATFORM_ENV: "production", VIDEO_MEETING_API_KEY: "daily-key" },
+      clock,
+      async (input, init) => {
+        dailyReqs.push({
+          url: String(input),
+          method: init?.method ?? "GET",
+          body: JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>,
+        });
+        return Response.json({ name: "tn-opp-1", url: "https://thenetwork.daily.co/tn-opp-1" });
+      },
+    );
+    expect(dailyTransport).toBeDefined();
+    const createdRoom = await dailyTransport!.create({
+      oppId: "opp-daily-1",
+      app: "peon",
+      candidateId: "m1" as never,
+      managerId: "m2" as never,
+      startAt: WED_14_NYC + HOUR,
+      title: "Staff Eng Intro",
+    });
+    expect(createdRoom).toEqual({ ok: true, id: "tn-opp-1", url: "https://thenetwork.daily.co/tn-opp-1" });
+    expect(dailyReqs[0]?.url).toBe("https://api.daily.co/v1/rooms");
+    expect(dailyReqs[0]?.body.privacy).toBe("private");
+
+    const emailPayloads: Array<Record<string, unknown>> = [];
+    const emailTransport = workEmailTransportFromEnv(
+      { PLATFORM_ENV: "production", WORK_EMAIL_API_KEY: "resend-key" },
+      clock,
+      async (_input, init) => {
+        emailPayloads.push(JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>);
+        return Response.json({ id: "em_resend_1" });
+      },
+    );
+    expect(emailTransport).toBeDefined();
+    await emailTransport!.send({
+      oppId: "opp-em-1",
+      app: "peon",
+      candidateId: "m1" as never,
+      managerId: "m2" as never,
+      candidateEmail: "cand@example.com",
+      managerEmail: "mgr@example.com",
+      subject: "Intro",
+      at: WED_14_NYC,
+    });
+    expect(emailPayloads[0]?.to).toEqual(["cand@example.com", "mgr@example.com"]);
+    expect("cc" in (emailPayloads[0] ?? {})).toBe(false);
+
     expect(parseWorkEmailBounceWebhook({
       type: "email.bounced",
       data: { opportunityId: "opp-123", to: ["Alice@Example.com"], reason: "hard_bounce" },
@@ -399,7 +449,7 @@ describe.skipIf(!pgAvailable)("Coordination P0/P1/P2 Postgres & HTTP integration
       url: dbUrl,
       clock,
       env: { PLATFORM_ENV: "dev" },
-      networks: [{ id: "slop:nyc" }],
+      networks: [{ id: "slop:nyc" }, { id: "friends:nyc" }],
       reviewJudge: simulatedServiceJudge({ exceptions: true }),
       log: () => {},
     });
@@ -483,6 +533,47 @@ describe.skipIf(!pgAvailable)("Coordination P0/P1/P2 Postgres & HTTP integration
         select state, closed_reason from platform.external_sourcing_tickets where id = 'tkt-conv-1'
       `;
       expect(ticketRow).toEqual({ state: "closed", closed_reason: "converted" });
+
+      const invitedPhone = "+12125550223";
+      const invitedPhoneHash = svc.accounts.phoneHash(invitedPhone);
+      const upsertedInvited = await svc.meetup.upsertExternalProspect("slop", {
+        id: "ep-conv-invited-1",
+        city: "nyc",
+        sourcePlatform: "hinge",
+        assignedPersonaId: "nyc-f",
+        dedupeHash: "dedupe-conv-invited-1",
+        phoneHash: invitedPhoneHash,
+        firstName: "Noel",
+        statedAge: 32,
+        consentState: "intro_future_optin",
+        expiresAt: clock.now() + 7 * DAY,
+        recontactCount: 0,
+      });
+      expect(upsertedInvited.ok).toBe(true);
+      await svc.meetup.upsertSourcingTicket("slop", {
+        id: "tkt-conv-invited-1",
+        appId: "slop",
+        city: "nyc",
+        memberId: requester.membership.memberId,
+        prospectId: "ep-conv-invited-1",
+        prospectDedupeHash: "dedupe-conv-invited-1",
+        assignedPersonaId: "nyc-f",
+        state: "member_sparse",
+        nowMs: clock.now(),
+      });
+      const ntwrkOnly = await svc.accounts.join(APPS.friends, { e164: invitedPhone, personId: null }, {
+        firstName: "Noel", age: 32, homeCity: "nyc", consent: { sms: true, wording: APPS.friends.consent.text },
+      });
+      expect(ntwrkOnly.ok).toBe(true);
+      if (!ntwrkOnly.ok) return;
+      const [invitedRow] = await sql<{ converted_member_id: string | null }[]>`
+        select converted_member_id from platform.external_prospects where id = 'ep-conv-invited-1'
+      `;
+      expect(invitedRow?.converted_member_id).toBe(ntwrkOnly.membership.memberId);
+      const [invitedTicketRow] = await sql<{ state: string; closed_reason: string | null }[]>`
+        select state, closed_reason from platform.external_sourcing_tickets where id = 'tkt-conv-invited-1'
+      `;
+      expect(invitedTicketRow).toEqual({ state: "closed", closed_reason: "converted" });
     } finally {
       await svc.close();
     }
@@ -510,6 +601,8 @@ describe.skipIf(!pgAvailable)("Coordination P0/P1/P2 Postgres & HTTP integration
     });
     const base = `http://127.0.0.1:${stub.port}`;
     const clock = new SimClock(WED_14_NYC);
+    const webhookKeyBytes = Buffer.from("work-email-webhook-secret-32byte");
+    const webhookSecret = `whsec_${webhookKeyBytes.toString("base64")}`;
     const svc = new NetworkService({
       url: dbUrl,
       clock,
@@ -517,6 +610,7 @@ describe.skipIf(!pgAvailable)("Coordination P0/P1/P2 Postgres & HTTP integration
         PLATFORM_ENV: "dev",
         WORK_EMAIL_API_URL: `${base}/work-email`,
         WORK_EMAIL_API_KEY: "work-email-secret",
+        WORK_EMAIL_WEBHOOK_SECRET: webhookSecret,
         VIDEO_MEETING_API_URL: `${base}/video`,
         VIDEO_MEETING_API_KEY: "video-secret",
       },
@@ -587,17 +681,36 @@ describe.skipIf(!pgAvailable)("Coordination P0/P1/P2 Postgres & HTTP integration
 
       expect(emailCalls).toHaveLength(1);
       expect(emailCalls[0]?.opportunityId).toBe("opp-work-email-async");
+      expect(emailCalls[0]?.to).toEqual(["sam@example.com", "alex@example.com"]);
+      expect("cc" in (emailCalls[0] ?? {})).toBe(false);
       const afterEmail = await rt.readState(n => n.opps.get("opp-work-email-async")?.workIntro);
       expect(afterEmail?.channel).toBe("WarmEmail");
       expect(afterEmail?.emailSentAt).toBe(WED_14_NYC + 1000);
 
-      const bounceRes = await svc.fetch(new Request(`http://localhost${WORK_EMAIL_WEBHOOK_PATH}`, {
+      const bounceBody = JSON.stringify({ type: "email.bounced", data: { opportunityId: "opp-work-email-async", reason: "mailbox_full" } });
+      const rejectedApiKeyRes = await svc.fetch(new Request(`http://localhost${WORK_EMAIL_WEBHOOK_PATH}`, {
         method: "POST",
         headers: {
           "content-type": "application/json",
           authorization: "Bearer work-email-secret",
         },
-        body: JSON.stringify({ type: "email.bounced", data: { opportunityId: "opp-work-email-async", reason: "mailbox_full" } }),
+        body: bounceBody,
+      }));
+      expect(rejectedApiKeyRes.status).toBe(401);
+
+      const svixId = "msg_svix_1";
+      const svixTs = String(Math.floor(clock.now() / 1000));
+      const { createHmac } = await import("node:crypto");
+      const svixSig = `v1,${createHmac("sha256", webhookKeyBytes).update(`${svixId}.${svixTs}.${bounceBody}`, "utf8").digest("base64")}`;
+      const bounceRes = await svc.fetch(new Request(`http://localhost${WORK_EMAIL_WEBHOOK_PATH}`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "svix-id": svixId,
+          "svix-timestamp": svixTs,
+          "svix-signature": svixSig,
+        },
+        body: bounceBody,
       }));
       expect(bounceRes.status).toBe(200);
       expect(await bounceRes.json()).toEqual({ ok: true, bounced: true, oppId: "opp-work-email-async" });
@@ -738,6 +851,195 @@ describe.skipIf(!pgAvailable)("Coordination P0/P1/P2 Postgres & HTTP integration
       expect(hold?.status).toBe("released");
     } finally {
       await svc.close();
+    }
+  }, T);
+
+  test("proactiveColdStartFallbackTick routes sparse opted-in adults to cached prospects, increments recontact_count, and respects opt-out", async () => {
+    await seedCity(sql, "sf");
+    const clock = new SimClock(WED_14_NYC);
+    const svc = new NetworkService({
+      url: dbUrl,
+      clock,
+      env: {
+        PLATFORM_ENV: "dev",
+        NETWORK_EXTERNAL_FALLBACK: "1",
+      },
+      networks: [{ id: "slop:sf" }],
+      reviewJudge: simulatedServiceJudge({ exceptions: true }),
+      notify: false,
+      log: () => {},
+    });
+    await svc.start();
+    try {
+      const rt = svc.runtimeFor("slop")!;
+      const joined = await svc.accounts.join(APPS.slop, { e164: "+12125550211", personId: null }, {
+        firstName: "Claire", age: 29, homeCity: "sf", neighborhood: "Hayes Valley", consent: { sms: true, wording: APPS.slop.consent.text },
+      });
+      expect(joined.ok).toBe(true);
+      if (!joined.ok) return;
+      const memberId = joined.membership.memberId;
+
+      await rt.scoped(async tx => {
+        await tx`
+          insert into network.facets (id, app_id, member_id, kind, value, tags, status, privacy_scope, source, provenance)
+          values
+            ('fac-optin', 'slop', ${memberId}, 'preference', 'open to external matchmaker scouting', array['external_scout_opt_in', 'slop:gender:woman', 'slop:seeks:man', 'interest:jazz'], 'confirmed', 'matchable', 'member', 'said'),
+            ('fac-priv', 'slop', ${memberId}, 'preference', 'secret-diary-phrase-xyz', array['private_note'], 'confirmed', 'agent_private', 'member', 'said')
+          on conflict do nothing
+        `;
+      });
+
+      await rt.unitOfWork(n => {
+        const net = n as unknown as { members: Map<string, { stage: string; verified?: boolean }>; dirty: boolean };
+        const m = net.members.get(memberId);
+        if (m) {
+          m.stage = "active";
+          m.verified = true;
+          net.dirty = true;
+        }
+      });
+
+      const prospectUpsert = await svc.meetup.upsertExternalProspect("slop", {
+        id: "ep-cold-1",
+        city: "sf",
+        sourcePlatform: "hinge",
+        assignedPersonaId: "sf-m",
+        dedupeHash: "dedupe-cold-1",
+        firstName: "Owen",
+        statedAge: 30,
+        gender: "man",
+        seeks: ["woman"],
+        neighborhood: "Hayes Valley",
+        facets: { interest: "jazz" },
+        consentState: "intro_future_optin",
+        expiresAt: clock.now() + 20 * DAY,
+        recontactCount: 0,
+      });
+      expect(prospectUpsert.ok).toBe(true);
+
+      clock.advance(36 * HOUR);
+      const delivered = await svc.proactiveColdStartFallbackTick(rt);
+      expect(delivered).toBeGreaterThanOrEqual(1);
+
+      const [ticket] = await sql<{ prospect_id: string | null; assigned_persona_id: string; state: string }[]>`
+        select prospect_id, assigned_persona_id, state
+        from platform.external_sourcing_tickets
+        where id = ${`sourcing:slop:sf:${memberId}`}
+      `;
+      expect(ticket).toEqual({
+        prospect_id: "ep-cold-1",
+        assigned_persona_id: "sf-m",
+        state: "member_sparse",
+      });
+
+      const [prospectRow] = await sql<{ recontact_count: number }[]>`
+        select recontact_count from platform.external_prospects where id = 'ep-cold-1'
+      `;
+      expect(prospectRow?.recontact_count).toBe(1);
+    } finally {
+      await svc.close();
+    }
+  }, T);
+
+  test("persisted video_update recovers across restart and updates scheduled video URL", async () => {
+    const updateCalls: Array<{ method: string; path: string; body: Record<string, unknown> }> = [];
+    const stub = await serveHttp({
+      port: 0,
+      hostname: "127.0.0.1",
+      fetch: async req => {
+        const u = new URL(req.url);
+        const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
+        if (u.pathname.startsWith("/video/meetings")) {
+          updateCalls.push({ method: req.method, path: u.pathname, body });
+          return Response.json({ ok: true, id: "vid_restarted", url: "https://meet.example.com/rescheduled-room-2" });
+        }
+        return Response.json({ ok: false }, { status: 404 });
+      },
+    });
+    const base = `http://127.0.0.1:${stub.port}`;
+    const clock = new SimClock(WED_14_NYC);
+    const makeSvc = () => new NetworkService({
+      url: dbUrl,
+      clock,
+      env: {
+        PLATFORM_ENV: "dev",
+        VIDEO_MEETING_API_URL: `${base}/video`,
+        VIDEO_MEETING_API_KEY: "video-secret",
+      },
+      networks: [{ id: "peon:nyc" }],
+      reviewJudge: simulatedServiceJudge({ exceptions: true }),
+      notify: false,
+      log: () => {},
+    });
+    const svc1 = makeSvc();
+    await svc1.start();
+    try {
+      const rt1 = svc1.runtimeFor("peon")!;
+      const c = await svc1.accounts.join(APPS.peon, { e164: "+12125550215", personId: null }, {
+        firstName: "Rin", age: 30, homeCity: "nyc", consent: { sms: true, wording: APPS.peon.consent.text },
+      });
+      const m = await svc1.accounts.join(APPS.peon, { e164: "+12125550216", personId: null }, {
+        firstName: "Sol", age: 35, homeCity: "nyc", consent: { sms: true, wording: APPS.peon.consent.text },
+      });
+      expect(c.ok && m.ok).toBe(true);
+      if (!c.ok || !m.ok) return;
+      await rt1.unitOfWork(n => {
+        const opp = {
+          id: "opp-video-restart",
+          kind: "intro",
+          participants: [c.membership.memberId, m.membership.memberId],
+          alternates: [],
+          objective: "Rescheduled interview",
+          category: "professional",
+          city: "nyc",
+          window: { start: clock.now(), end: clock.now() + 7 * DAY },
+          score: 0.9,
+          components: { fit: 0.9, mutualBenefit: 0.9, warmPath: 0, novelty: 0.9, timingFit: 0.9, activationCost: 0, interruptionCost: 0, load: 0, repetition: 0, socialRisk: 0, confidence: 0.9 },
+          exploration: false,
+          explanations: { [c.membership.memberId]: "fit", [m.membership.memberId]: "fit" },
+          generator: "test",
+          createdAt: clock.now(),
+        };
+        const net = n as unknown as {
+          fromProposal(p: Record<string, unknown>, origin: string, now: number): void;
+          dirty: boolean;
+        };
+        net.fromProposal(opp, "player", clock.now());
+        const savedOpp = n.opps.get("opp-video-restart") as unknown as Record<string, unknown>;
+        savedOpp.stage = "scheduled";
+        savedOpp.workIntro = {
+          channel: "ScheduledVideo",
+          candidateId: c.membership.memberId,
+          managerId: m.membership.memberId,
+          videoSlotAt: clock.now() + 48 * HOUR,
+          videoUrl: "https://meet.example.com/old-room",
+        };
+        savedOpp.workIntroVideoMeetingId = "vid_orig";
+        savedOpp.workIntroPendingUpdate = {
+          oppId: "opp-video-restart",
+          meetingId: "vid_orig",
+          startAt: clock.now() + 72 * HOUR,
+          title: "Rescheduled interview",
+        };
+        net.dirty = true;
+      });
+    } finally {
+      await svc1.close();
+    }
+
+    const svc2 = makeSvc();
+    await svc2.start();
+    try {
+      const rt2 = svc2.runtimeFor("peon")!;
+      await rt2.readState(() => {});
+      await rt2.flushPendingWorkIntros();
+      expect(updateCalls.some(c => c.method === "PATCH" && c.path === "/video/meetings/vid_orig")).toBe(true);
+      const after = await rt2.readState(n => n.opps.get("opp-video-restart") as unknown as { workIntro?: { videoUrl?: string }; workIntroPendingUpdate?: unknown });
+      expect(after?.workIntro?.videoUrl).toBe("https://meet.example.com/rescheduled-room-2");
+      expect(after?.workIntroPendingUpdate).toBeUndefined();
+    } finally {
+      await svc2.close();
+      await stub.stop();
     }
   }, T);
 });

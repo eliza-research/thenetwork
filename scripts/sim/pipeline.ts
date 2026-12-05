@@ -30,11 +30,19 @@ export async function pipelineBlock(b: Block): Promise<void> {
     expect(configuredChannel({ ...line, NETWORK_CHANNEL: "blooio" }, [])).toBe("blooio");
   });
   if (!H.pgInstalled()) {
+    if (process.env.REQUIRE_PG === "1") {
+      b.gate("pipeline: Postgres required when REQUIRE_PG=1", false, "no Postgres installed");
+      return;
+    }
     b.track("pipeline: skipped, no Postgres installed (the dev cluster on :54339 is needed)", false, "install postgresql@16 and run pnpm run sim --only pipeline");
     return;
   }
   let url: string;
   try { url = await H.throwawayDb(); } catch (e) {
+    if (process.env.REQUIRE_PG === "1") {
+      b.gate("pipeline: Postgres required when REQUIRE_PG=1", false, (e as Error).message);
+      return;
+    }
     b.track("pipeline: skipped, the dev Postgres on :54339 did not start", false, (e as Error).message);
     return;
   }

@@ -22,6 +22,10 @@ import {
 
 const TIMEOUT_MS = 180_000;
 
+if (!pgAvailable && process.env.REQUIRE_PG === "1") {
+  throw new Error("tests/e2e/qa/connector-oauth.qa.test.ts needs Postgres (REQUIRE_PG=1)");
+}
+
 describe.skipIf(!pgAvailable)("QA Suite 2: Connector OAuth, phone handoff, consent & revocation (real Chromium + probes)", () => {
   let st: Stack;
   let browser: PlaywrightBrowserLike;

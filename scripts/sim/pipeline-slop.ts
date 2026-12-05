@@ -63,11 +63,19 @@ interface World {
 
 export async function pipelineSlopBlock(b: Block): Promise<void> {
   if (!H.pgInstalled()) {
+    if (process.env.REQUIRE_PG === "1") {
+      b.gate("pipeline-slop: Postgres required when REQUIRE_PG=1", false, "no Postgres installed");
+      return;
+    }
     b.track("pipeline-slop: skipped, no Postgres installed (the dev cluster on :54339 is needed)", false, "install postgresql@16 and run pnpm run sim --only pipeline-slop");
     return;
   }
   let url: string;
   try { url = await H.throwawayDb(); } catch (e) {
+    if (process.env.REQUIRE_PG === "1") {
+      b.gate("pipeline-slop: Postgres required when REQUIRE_PG=1", false, (e as Error).message);
+      return;
+    }
     b.track("pipeline-slop: skipped, the dev Postgres on :54339 did not start", false, (e as Error).message);
     return;
   }

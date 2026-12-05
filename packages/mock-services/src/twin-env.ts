@@ -10,6 +10,10 @@ import {
   DEFAULT_CLOUD_SERVICE_SECRET,
   DEFAULT_CLOUD_STAGING_TOKEN,
 } from "./services/cloud-auth.ts";
+import {
+  DEFAULT_VIDEO_MEETING_API_KEY,
+  DEFAULT_WORK_EMAIL_API_KEY,
+} from "./services/work-comms.ts";
 
 export interface BuildMockServicesEnvOptions {
   cfAccessTeam?: string;
@@ -206,6 +210,12 @@ export function buildMockServicesEnv(
     BACKUP_HEARTBEAT_URL: `${base}/webhooks-sink/backup/heartbeat`,
     MARKETING_ATTRIBUTION_URL: `${base}/webhooks-sink/marketing/attribution`,
     TELEMETRY_SINK_URL: `${base}/telemetry-sink`,
+
+    WORK_EMAIL_API_URL: `${base}/work-comms/work-email`,
+    WORK_EMAIL_API_KEY: DEFAULT_WORK_EMAIL_API_KEY,
+    WORK_EMAIL_WEBHOOK_SECRET: DEFAULT_WORK_EMAIL_API_KEY,
+    VIDEO_MEETING_API_URL: `${base}/work-comms/video`,
+    VIDEO_MEETING_API_KEY: DEFAULT_VIDEO_MEETING_API_KEY,
 
     ...(opts.extra ?? {}),
   };

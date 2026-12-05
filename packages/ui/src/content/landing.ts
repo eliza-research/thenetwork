@@ -5,6 +5,6 @@ import type { AppKey } from "../../../core/src/generated/brandIdentity.ts";
 export const landingDescriptionFor: Record<AppKey, string> = {
   Ntwrk: "Build your network. Your agent knows you: let it find you friends, dates and work.",
   Slop: "Your agent knows you. Let it find you the perfect date. Matching is for adults 18 and older.",
-  Peon: "Your agent knows your work. Let it find you the perfect job. A person reviews every introduction.",
+  Peon: "Your agent knows your work. Let it find you the perfect job. Candidate-first introductions with automated review.",
   Friends: "Your agent knows what you like. Let it find your best friends: small groups, public places.",
 };

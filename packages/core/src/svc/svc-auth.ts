@@ -67,12 +67,12 @@ export async function svcSign(
     path: string;
     id: string;
     body: string;
-    nowS?: number;
+    nowS: number;
   },
 ): Promise<Record<string, string>> {
   assertSecret(secret);
   assertRequestId(req.id);
-  const ts = req.nowS ?? Math.floor(Date.now() / 1000);
+  const ts = req.nowS;
   const sig = await hmacHex(
     secret,
     await svcCanonical(req.method, req.path, ts, req.id, req.body),
@@ -95,7 +95,7 @@ export async function svcVerify(
     path: string;
     headers: { get(name: string): string | null };
     body: string;
-    nowS?: number;
+    nowS: number;
   },
 ): Promise<SvcVerify> {
   if (!hasValidSecret(secret)) return { ok: false, reason: "no_secret" };
@@ -104,7 +104,7 @@ export async function svcVerify(
   const sig = req.headers.get(SVC_SIG_HEADER);
   if (!Number.isFinite(ts) || !isValidRequestId(id) || !sig)
     return { ok: false, reason: "missing" };
-  const now = req.nowS ?? Math.floor(Date.now() / 1000);
+  const now = req.nowS;
   if (Math.abs(now - ts) > SVC_MAX_SKEW_S)
     return { ok: false, reason: "stale" };
   const want = await hmacHex(

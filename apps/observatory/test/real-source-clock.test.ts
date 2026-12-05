@@ -1,9 +1,10 @@
 import { describe, expect, test } from "vitest";
-import { DAY, HOUR, SimClock } from "@thenetwork/core";
+import { DAY, HOUR, MINUTE, SimClock } from "@thenetwork/core";
+import { createServer } from "../src/server.ts";
 import { RealSource } from "../src/sources/real.ts";
 import { dropDb, migratedDb, pgAvailable } from "../../../packages/platform/test/pg.ts";
 
-describe("Observatory RealSource SimClock injection", () => {
+describe("Observatory RealSource & createServer SimClock injection", () => {
   test("tracks injected SimClock instead of wall clock without database", () => {
     const startMs = Date.UTC(2026, 9, 10, 14, 0, 0);
     const clock = new SimClock(startMs);
@@ -16,6 +17,60 @@ describe("Observatory RealSource SimClock injection", () => {
     const next = src.state();
     expect(next.clock.now).toBe(startMs + 2 * DAY + 3 * HOUR);
     expect(next.clock.day).toBe(3);
+  });
+
+  test("createServer uses injected SimClock for reveals, audit timestamps, and WS tickets", async ({ onTestFinished }) => {
+    const startMs = Date.UTC(2026, 10, 5, 12, 0, 0);
+    const clock = new SimClock(startMs);
+    const audits: { at: number; action: string }[] = [];
+    const token = "simclock-test-admin-token-0123456789abcdef";
+    const srv = await createServer({
+      port: 0,
+      mode: "real",
+      clock,
+      token,
+      real: { service: false, url: undefined },
+      peopleUrl: false,
+      staffRolesUrl: false,
+      audit: {
+        kind: "file",
+        write: async (e) => { audits.push({ at: e.at, action: e.action }); },
+        list: async () => [],
+        close: async () => {},
+      },
+    });
+    onTestFinished(() => srv.stop());
+    const authHeaders = { authorization: `Bearer ${token}`, "content-type": "application/json" };
+
+    const revealRes = await fetch(`${srv.url}/api/reveal`, {
+      method: "POST",
+      headers: authHeaders,
+      body: JSON.stringify({ memberId: "m-clock-1", reason: "audit clock check", minutes: 5 }),
+    });
+    expect(revealRes.status).toBe(404);
+    expect(audits.some((a) => a.action === "reveal" && a.at === startMs)).toBe(true);
+
+    clock.advance(2 * MINUTE);
+    const revealRes2 = await fetch(`${srv.url}/api/reveal`, {
+      method: "POST",
+      headers: authHeaders,
+      body: JSON.stringify({ memberId: "m-clock-2", reason: "audit clock check two", minutes: 5 }),
+    });
+    expect(revealRes2.status).toBe(404);
+    expect(audits.some((a) => a.action === "reveal" && a.at === startMs + 2 * MINUTE)).toBe(true);
+
+    const ticketRes = await fetch(`${srv.url}/api/ws-ticket`, { method: "POST", headers: authHeaders });
+    expect(ticketRes.status).toBe(200);
+    const ticketBody = await ticketRes.json() as { ticket: string };
+    expect(typeof ticketBody.ticket).toBe("string");
+
+    clock.advance(31_000);
+    const expiredWsRes = await fetch(`${srv.url}/ws?ticket=${encodeURIComponent(ticketBody.ticket)}`);
+    expect(expiredWsRes.status).toBe(401);
+
+    clock.advance(6 * MINUTE);
+    const costRes = await fetch(`${srv.url}/api/ops/cost?days=7`, { headers: { authorization: `Bearer ${token}` } });
+    expect([200, 503]).toContain(costRes.status);
   });
 
   test.skipIf(!pgAvailable)("loads Postgres state at simulated time when initialized with SimClock", async ({ onTestFinished }) => {

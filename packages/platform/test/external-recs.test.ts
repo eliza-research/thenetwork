@@ -1742,4 +1742,50 @@ describe("external-recs: Wave 3A accuracy, real tags, past-event filtering, univ
       await db.close();
     }
   });
+
+  test("MunicipalOpenDataProvider resolves Miami open-data endpoint and parses Miami all-ages events", async () => {
+    const provider = new MunicipalOpenDataProvider();
+    const seenUrls: string[] = [];
+    const fetchImpl = async (input: string | URL | Request) => {
+      seenUrls.push(String(input));
+      return new Response(
+        JSON.stringify([
+          {
+            id: "mia-1",
+            title: "Bayfront Park Community Yoga",
+            description: "Free all ages morning yoga by the bay.",
+            location: "Bayfront Park, Downtown Miami",
+            starttime: new Date(START_MS + 24 * 3_600_000).toISOString(),
+            categories: "Fitness|All Ages",
+          },
+        ]),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+    };
+    const res = await provider.fetchCandidates(
+      {
+        city: "miami",
+        domain: "friendship",
+        kind: "ExtPublicMunicipalEvent",
+        audienceCeiling: "AudienceAllAges",
+        publicTags: ["interest:yoga"],
+        limit: 5,
+      },
+      {
+        clock: new SimClock(START_MS),
+        fetchImpl,
+        allowLiveNetwork: true,
+        timeoutMs: 5_000,
+        maxResponseBytes: 1_000_000,
+        userAgent: "TestAgent/1.0",
+        env: {},
+      },
+    );
+    expect(res.ok).toBe(true);
+    expect(res.errorReason).toBeUndefined();
+    expect(seenUrls[0]).toContain("opendata.miamidade.gov");
+    expect(res.candidates).toHaveLength(1);
+    expect(res.candidates[0]!.vettedAllAges).toBe(true);
+    expect(res.candidates[0]!.tags).toContain("interest:yoga");
+  });
 });

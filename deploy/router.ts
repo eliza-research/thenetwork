@@ -240,17 +240,30 @@ function isSameOriginTelemetry(req: Request, url: URL, siteHost: string): boolea
   return parsed.host === url.host || parsed.hostname === siteHost;
 }
 
+async function deriveTelemetryVisitKey(env: Pick<Env, "TELEMETRY_SALT" | "PLATFORM_PROXY_SECRET">): Promise<CryptoKey> {
+  const enc = new TextEncoder();
+  const explicitSalt = env.TELEMETRY_SALT?.trim();
+  const proxySecret = env.PLATFORM_PROXY_SECRET?.trim();
+  const rawMaterial = explicitSalt
+    ? enc.encode(`telemetry-salt-v1|${explicitSalt}`)
+    : proxySecret
+      ? await crypto.subtle.digest("SHA-256", enc.encode(`telemetry-visit-v1|${proxySecret}`))
+      : enc.encode("telemetry-anon-v1");
+  return crypto.subtle.importKey("raw", rawMaterial, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+}
+
 async function rotatingVisitHash(
   siteHost: string,
-  salt: string,
+  env: Pick<Env, "TELEMETRY_SALT" | "PLATFORM_PROXY_SECRET">,
   ip: string,
   userAgent: string,
   nowMs: number,
 ): Promise<string> {
   const dayBucket = Math.floor(nowMs / 86_400_000);
   const uaCoarse = userAgent.slice(0, 64);
-  const payload = `v1|${siteHost}|${dayBucket}|${salt}|${ip}|${uaCoarse}`;
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(payload));
+  const payload = `v1|${siteHost}|${dayBucket}|${ip}|${uaCoarse}`;
+  const key = await deriveTelemetryVisitKey(env);
+  const digest = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(payload));
   return Array.from(new Uint8Array(digest).slice(0, 16), (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
@@ -363,7 +376,7 @@ async function handleTelemetryEndpoint(
     const ip = req.headers.get("cf-connecting-ip") || UNKNOWN_IP;
     const visitHash = await rotatingVisitHash(
       env.SITE_HOST,
-      env.TELEMETRY_SALT ?? env.PLATFORM_PROXY_SECRET ?? "anon",
+      env,
       ip,
       req.headers.get("user-agent") ?? "",
       nowMs,
@@ -401,7 +414,7 @@ async function handleTelemetryEndpoint(
     const ip = req.headers.get("cf-connecting-ip") || UNKNOWN_IP;
     const visitHash = await rotatingVisitHash(
       env.SITE_HOST,
-      env.TELEMETRY_SALT ?? env.PLATFORM_PROXY_SECRET ?? "anon",
+      env,
       ip,
       req.headers.get("user-agent") ?? "",
       nowMs,

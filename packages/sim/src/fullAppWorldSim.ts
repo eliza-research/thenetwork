@@ -1,4 +1,4 @@
-// Canonical Full-App Simulation Mode Harness (`packages/sim/src/fullAppSim.ts`).
+// Full-App World Simulation Mode Harness (packages/sim/src/fullAppWorldSim.ts).
 //
 // Boots the REAL application stack against ONE shared throwaway Postgres (:54339) and ONE
 // loopback Digital Twins gateway (`bootSimulationMode` + `installTwinFetch({ strict: true })`),

@@ -1,29 +1,25 @@
 import {
   AimdController,
-  ancestorsOf,
   buildHierarchySpecs,
   buildSanitizedExternalQuery,
   canBeMatched,
   canJoin,
-  CITY_TZ,
-  estimateTravelMinutes,
   evaluateComplianceGate,
   externalRecAllowedForAge,
   externalRecAllowedInApp,
-  findNeighborhood,
   fullJitterDelayMs,
-  getCity,
   HierarchicalGcraLimiter,
-  localParts,
   MultiSignalCircuitBreaker,
+  rankExternalRecs,
   screenExternalRecommendation,
-  tagSubsumes,
   type AimdSnapshot,
   type BreakerSnapshot,
   type Clock,
   type ExternalRecKind,
   type ExternalRecProviderId,
+  type ExternalRecRankContext,
   type ExternalRecommendation,
+  type MemberRedLines,
   type RuntimeEnvironment,
   type SanitizedExternalQuery,
 } from "@thenetwork/core";
@@ -72,112 +68,83 @@ const EVENT_REC_KINDS: ReadonlySet<ExternalRecKind> = new Set([
   "ExtDatingSingles",
 ]);
 
-function sharedOntologyAncestor(a: string, b: string): boolean {
-  const ancA = ancestorsOf(a);
-  if (ancA.length === 0) return false;
-  const ancB = new Set(ancestorsOf(b).map(x => x.tagId));
-  return ancA.some(x => ancB.has(x.tagId));
+const SLOT_DAY_TOKENS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"] as const;
+
+function freeSlotTokensOf(
+  slots: ExternalRecQueryOptions["freeSlots"],
+): string[] | undefined {
+  if (!slots || slots.length === 0) return undefined;
+  const out = new Set<string>();
+  for (const s of slots) {
+    const day = SLOT_DAY_TOKENS[s.weekday];
+    if (!day) continue;
+    const start = Math.max(0, Math.min(24, s.startHour));
+    const end = Math.max(start, Math.min(24, s.endHour));
+    if (start < 12 && end > 0) out.add(`${day}_am`);
+    if (start < 17 && end > 12) out.add(`${day}_pm`);
+    if (end > 17) out.add(`${day}_eve`);
+  }
+  return out.size > 0 ? [...out] : undefined;
 }
 
-function computeTagAffinityScore(rec: ExternalRecommendation, candidateTags: readonly string[]): number {
-  if (candidateTags.length === 0) return 175;
-  const haystack = `${rec.title} ${rec.summary} ${rec.venue ?? ""}`.toLowerCase();
-  let sum = 0;
-  for (const qTag of candidateTags) {
-    let best = 0;
-    if (rec.tags.includes(qTag)) {
-      best = 1;
-    } else if (rec.tags.some(rTag => tagSubsumes(qTag, rTag) || tagSubsumes(rTag, qTag))) {
-      best = 0.7;
-    } else if (rec.tags.some(rTag => sharedOntologyAncestor(qTag, rTag))) {
-      best = 0.45;
-    }
-    if (best < 0.5) {
-      const slug = qTag.split(":").pop()!.replace(/_/g, " ").trim().toLowerCase();
-      if (slug.length >= 3 && haystack.includes(slug)) {
-        best = 0.5;
+function toRankContext(opts: ExternalRecQueryOptions): ExternalRecRankContext {
+  const redLines: Partial<MemberRedLines> | undefined = opts.redLines
+    ? {
+        ...(opts.redLines.strictSober ? { strictSober: true } : {}),
+        ...(opts.redLines.nonDrinker ? { nonDrinker: true } : {}),
+        ...(opts.redLines.lowWalking ? { lowWalking: true } : {}),
+        ...(opts.redLines.lowNoise ? { lowNoiseRequired: true } : {}),
+        ...(opts.redLines.daytimeOnly ? { daytimeOnly: true } : {}),
       }
-    }
-    sum += best;
-  }
-  const ratio = Math.min(1, sum / candidateTags.length);
-  return Math.round(ratio * 350);
+    : undefined;
+  const freeSlots = freeSlotTokensOf(opts.freeSlots);
+  return {
+    city: opts.city,
+    age: opts.memberAge,
+    appId: opts.appId,
+    domain: opts.domain,
+    tags: opts.candidateTags,
+    ...(opts.memberNeighborhood ? { neighborhood: opts.memberNeighborhood } : {}),
+    ...(opts.maxTravelMinutes !== undefined ? { maxTravelMinutes: opts.maxTravelMinutes } : {}),
+    ...(opts.maxBudgetCents !== undefined ? { maxBudgetCents: opts.maxBudgetCents } : {}),
+    ...(freeSlots ? { freeSlots } : {}),
+    ...(opts.requestedWindow
+      ? { requestedWindow: { start: opts.requestedWindow.startMs, end: opts.requestedWindow.endMs } }
+      : {}),
+    ...(redLines ? { redLines } : {}),
+  };
 }
 
-function computeScheduleScore(rec: ExternalRecommendation, opts: ExternalRecQueryOptions, nowMs: number): number {
-  if (rec.startsAt === undefined) return 140;
-  const hoursAhead = (rec.startsAt - nowMs) / 3_600_000;
-  let imminence = 60;
-  if (hoursAhead >= 12 && hoursAhead <= 168) imminence = 150;
-  else if (hoursAhead > 2 && hoursAhead < 12) imminence = 120;
-  else if (hoursAhead > 168 && hoursAhead <= 336) imminence = 110;
-  else if (hoursAhead > 0 && hoursAhead <= 2) imminence = 75;
-
-  let slotFit = 60;
-  if (opts.requestedWindow) {
-    slotFit = rec.startsAt >= opts.requestedWindow.startMs && rec.startsAt <= opts.requestedWindow.endMs ? 100 : 0;
-  } else if (opts.freeSlots && opts.freeSlots.length > 0) {
-    const parts = localParts(rec.startsAt, CITY_TZ[opts.city]);
-    const matches = opts.freeSlots.some(
-      slot => slot.weekday === parts.weekday && parts.hour >= slot.startHour && parts.hour < slot.endHour,
-    );
-    slotFit = matches ? 100 : 10;
-  }
-  return imminence + slotFit;
+function computeMetadataBonus(rec: ExternalRecommendation): number {
+  let bonus = 0;
+  if (rec.venue) bonus += 20;
+  if (rec.startsAt !== undefined || (rec.priceCents !== undefined && rec.priceCents !== null)) bonus += 15;
+  if (rec.tags.some(t => t.includes(":"))) bonus += 15;
+  return bonus;
 }
 
-function computeNeighborhoodScore(rec: ExternalRecommendation, opts: ExternalRecQueryOptions): number {
-  const memberArea = opts.memberNeighborhood?.trim();
-  if (!memberArea) return 100;
-  const haystack = `${rec.venue ?? ""} ${rec.title} ${rec.summary}`.toLowerCase();
-  const memberHood = findNeighborhood(opts.city, memberArea);
-  const directTerms = memberHood
-    ? [memberHood.name, ...memberHood.aliases].map(t => t.toLowerCase())
-    : [memberArea.toLowerCase()];
-  if (directTerms.some(term => term.length >= 3 && haystack.includes(term))) {
-    return 200;
+function scoreWithCoreRanker(
+  items: readonly ExternalRecommendation[],
+  opts: ExternalRecQueryOptions,
+  nowMs: number,
+): Map<string, number> {
+  const ctx = toRankContext(opts);
+  const normalized = items.map((rec) => ({
+    ...rec,
+    expiresAt: Math.max(rec.expiresAt, nowMs + 1),
+    ...(EVENT_REC_KINDS.has(rec.kind) && rec.startsAt === undefined
+      ? { startsAt: nowMs + 72 * 3_600_000 }
+      : {}),
+  }));
+  const ranked = rankExternalRecs(normalized, ctx, nowMs);
+  const scores = new Map<string, number>();
+  const rawById = new Map(items.map(r => [r.id, r]));
+  for (const entry of ranked) {
+    const raw = rawById.get(entry.rec.id) ?? entry.rec;
+    const total = Math.max(0, Math.min(1000, entry.score + computeMetadataBonus(raw)));
+    scores.set(entry.rec.id, total);
   }
-  const citySpec = getCity(opts.city);
-  if (!citySpec) return 90;
-  const fromName = memberHood?.name ?? memberArea;
-  let closestMinutes = Number.POSITIVE_INFINITY;
-  for (const hood of citySpec.neighborhoods) {
-    const names = [hood.name, ...hood.aliases];
-    if (names.some(n => n.length >= 4 && haystack.includes(n.toLowerCase()))) {
-      const mins = estimateTravelMinutes(opts.city, fromName, hood.name);
-      if (mins < closestMinutes) closestMinutes = mins;
-    }
-  }
-  if (!Number.isFinite(closestMinutes)) return 90;
-  const maxTravel = Math.max(15, opts.maxTravelMinutes ?? 45);
-  if (closestMinutes <= 15) return 185;
-  if (closestMinutes <= maxTravel) {
-    return Math.max(30, Math.round(170 * (1 - closestMinutes / (maxTravel * 1.35))));
-  }
-  return 20;
-}
-
-function computeBudgetScore(rec: ExternalRecommendation, opts: ExternalRecQueryOptions): number {
-  if (rec.kind === "ExtJobOrGig") {
-    return rec.priceCents !== undefined && rec.priceCents !== null && rec.priceCents > 0 ? 110 : 75;
-  }
-  if (rec.priceCents === 0) return 120;
-  if (rec.priceCents === undefined || rec.priceCents === null) return 75;
-  if (opts.maxBudgetCents !== undefined && Number.isFinite(opts.maxBudgetCents)) {
-    if (rec.priceCents > opts.maxBudgetCents) return 0;
-    return Math.round(60 + 60 * (1 - rec.priceCents / Math.max(1, opts.maxBudgetCents)));
-  }
-  if (rec.priceCents <= 2_500) return 100;
-  if (rec.priceCents <= 6_000) return 80;
-  return 60;
-}
-
-function computeMetadataQualityScore(rec: ExternalRecommendation): number {
-  let score = 0;
-  if (rec.venue) score += 30;
-  if (rec.startsAt !== undefined || (rec.priceCents !== undefined && rec.priceCents !== null)) score += 25;
-  if (rec.tags.some(t => t.includes(":"))) score += 25;
-  return score;
+  return scores;
 }
 
 export function scoreExternalRecommendation(
@@ -185,13 +152,7 @@ export function scoreExternalRecommendation(
   opts: ExternalRecQueryOptions,
   nowMs: number,
 ): number {
-  const total =
-    computeTagAffinityScore(rec, opts.candidateTags) +
-    computeScheduleScore(rec, opts, nowMs) +
-    computeNeighborhoodScore(rec, opts) +
-    computeBudgetScore(rec, opts) +
-    computeMetadataQualityScore(rec);
-  return Math.max(0, Math.min(1000, total));
+  return scoreWithCoreRanker([rec], opts, nowMs).get(rec.id) ?? 0;
 }
 
 export function rankExternalRecommendations(
@@ -202,16 +163,19 @@ export function rankExternalRecommendations(
 ): ExternalRecommendation[] {
   const cap = limit !== undefined ? Math.max(0, Math.min(items.length, limit)) : items.length;
   if (cap === 0 || items.length === 0) return [];
-  const pool = items.map((rec) => ({
-    rec,
-    baseScore: scoreExternalRecommendation(rec, opts, nowMs),
-    startsAt: rec.startsAt ?? Number.MAX_SAFE_INTEGER,
-  }));
+  const scores = scoreWithCoreRanker(items, opts, nowMs);
+  const pool = items
+    .filter((rec) => scores.has(rec.id))
+    .map((rec) => ({
+      rec,
+      baseScore: scores.get(rec.id)!,
+      startsAt: rec.startsAt ?? Number.MAX_SAFE_INTEGER,
+    }));
   const picked: ExternalRecommendation[] = [];
   const used = new Array<boolean>(pool.length).fill(false);
   const providerCounts = new Map<ExternalRecProviderId, number>();
 
-  for (let slot = 0; slot < cap; slot++) {
+  for (let slot = 0; slot < Math.min(cap, pool.length); slot++) {
     let bestIdx = -1;
     let bestEffective = Number.NEGATIVE_INFINITY;
     for (let i = 0; i < pool.length; i++) {

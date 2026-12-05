@@ -1378,6 +1378,10 @@
                   ${P.statusMarkHtml(state.heldStatus === "Pending" ? "warn" : "ok", state.heldStatus)}
                 </div>
                 <div class="muted">Release requires ≥5-char reason + explicit image load + review confirmation (consoleWorkspace.md).</div>
+                ${state.heldPhotoLoaded ? `<div class="stat-tile row-between" data-proto-id="held-photo-preview-card">
+                  <span><strong>Held photo preview</strong> · #ph-882 (EXIF stripped · adult verified · preview TTL 5m)</span>
+                  ${P.statusMarkHtml("ok", "Preview active")}
+                </div>` : ""}
                 <div class="chip-row">
                   <button type="button" class="btn btn-outline btn-sm" data-load-held-photo>${state.heldPhotoLoaded ? "Photo loaded ✓" : "Load photo for review"}</button>
                   <label style="display:inline-flex;align-items:center;gap:0.3rem"><input type="checkbox" ${state.heldPhotoConfirmed ? "checked" : ""} ${!state.heldPhotoLoaded ? "disabled" : ""} data-confirm-held-photo /> Reviewed safely</label>
@@ -1517,10 +1521,24 @@
                 <div class="kpi-card"><div class="kpi-val">${state.strikes}/3</div><div class="kpi-label">Safety strikes</div></div>
                 <div class="kpi-card"><div class="kpi-val">Level 2</div><div class="kpi-label">Balanced City</div></div>
               </div>`
-            : `<table class="data-table"><thead><tr><th>Service</th><th>Route</th><th>Status</th><th>Latency</th></tr></thead><tbody>
-                <tr><td>Blooio</td><td class="mono">POST /v1/messages</td><td>${P.statusMarkHtml(state.chaosActive.has("429") ? "destructive" : "ok", state.chaosActive.has("429") ? "429" : "200")}</td><td class="tabular">42ms</td></tr>
-                <tr><td>Google Places</td><td class="mono">GET /v1/venues/open</td><td>${P.statusMarkHtml("ok", "200")}</td><td class="tabular">118ms</td></tr>
-              </tbody></table>`}
+            : `<div class="stack-sm" data-proto-id="obs-emulate-control-plane">
+                <div class="review-card stack-sm">
+                  <div class="row-between">
+                    <strong>Vibestack Emulate Control Plane &amp; Fault Armory</strong>
+                    <span class="mono muted">${state.chaosActive.size} armed fault(s)</span>
+                  </div>
+                  <div class="chip-row">
+                    <button type="button" class="btn ${state.chaosActive.has("429") ? "btn-destructive" : "btn-outline"} btn-sm" data-chaos="429">Blooio 429</button>
+                    <button type="button" class="btn ${state.chaosActive.has("503") ? "btn-destructive" : "btn-outline"} btn-sm" data-chaos="503">Surplus 503</button>
+                    <button type="button" class="btn ${state.chaosActive.has("timeout") ? "btn-destructive" : "btn-outline"} btn-sm" data-chaos="timeout">Places Timeout</button>
+                  </div>
+                </div>
+                <table class="data-table"><thead><tr><th>Service</th><th>Route</th><th>Status</th><th>Latency</th></tr></thead><tbody>
+                  <tr><td>Blooio</td><td class="mono">POST /v1/messages</td><td>${P.statusMarkHtml(state.chaosActive.has("429") ? "destructive" : "ok", state.chaosActive.has("429") ? "429" : "200")}</td><td class="tabular">42ms</td></tr>
+                  <tr><td>Surplus LLM</td><td class="mono">POST /v1/chat/completions</td><td>${P.statusMarkHtml(state.chaosActive.has("503") ? "destructive" : "ok", state.chaosActive.has("503") ? "503" : "200")}</td><td class="tabular">214ms</td></tr>
+                  <tr><td>Google Places</td><td class="mono">GET /v1/venues/open</td><td>${P.statusMarkHtml(state.chaosActive.has("timeout") ? "warn" : "ok", state.chaosActive.has("timeout") ? "504" : "200")}</td><td class="tabular">118ms</td></tr>
+                </tbody></table>
+              </div>`}
         </div>`;
       }
 

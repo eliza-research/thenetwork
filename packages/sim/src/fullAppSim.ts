@@ -491,7 +491,7 @@ export async function startFullAppSim(opts: FullAppSimOptions = {}): Promise<Ful
       OPS_HEARTBEAT_URL: fleet.webhooksSink.opsHeartbeatUrl,
       ALERT_WEBHOOK_URL: fleet.webhooksSink.alertWebhookUrl,
       TELEMETRY_SINK_URL: fleet.webhooksSink.telemetrySinkUrl,
-      OBS_TILE_URL: fleet.webhooksSink.tileUrlTemplate,
+      OBSERVATORY_TILE_URL: fleet.webhooksSink.tileUrlTemplate,
       WORK_EMAIL_WEBHOOK_SECRET: fleet.workComms.workEmailApiKey,
     };
 

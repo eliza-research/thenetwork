@@ -85,6 +85,14 @@ import {
 import { handleS3Request, registerS3Bucket, setS3BucketPublicLeak } from "./services/s3.ts";
 import { handleTilesRequest } from "./services/tiles.ts";
 import { getWebhooksSinkTwinState, handleWebhooksSinkRequest, summarizeWebhooksSinkState } from "./services/webhooks-sink.ts";
+import {
+  DEFAULT_VIDEO_MEETING_API_KEY,
+  DEFAULT_WORK_EMAIL_API_KEY,
+  getWorkCommsTwinState,
+  handleWorkCommsRequest,
+  markWorkEmailRecipientBounced,
+  summarizeWorkCommsState,
+} from "./services/work-comms.ts";
 import { advanceSocialEngagement, handleSocialRequest, triggerSocialInbound } from "./services/social.ts";
 import {
   getStripeTwinState,
@@ -147,6 +155,17 @@ export {
 export { summarizeCfAccessState } from "./services/cf-access.ts";
 export { registerS3Bucket, setS3BucketPublicLeak } from "./services/s3.ts";
 export { getWebhooksSinkTwinState, summarizeWebhooksSinkState } from "./services/webhooks-sink.ts";
+export {
+  DEFAULT_VIDEO_MEETING_API_KEY,
+  DEFAULT_WORK_EMAIL_API_KEY,
+  getWorkCommsTwinState,
+  handleWorkCommsRequest,
+  markWorkEmailRecipientBounced,
+  summarizeWorkCommsState,
+  type VideoMeetingRecord,
+  type WorkCommsTwinState,
+  type WorkEmailRecord,
+} from "./services/work-comms.ts";
 export { createMockGmailClient, type MockGmailClient } from "./services/gmail-web.ts";
 export { triggerSocialInbound } from "./services/social.ts";
 export { triggerTwilioDtmf, triggerTwilioInboundSms } from "./services/twilio.ts";
@@ -250,6 +269,11 @@ function detectServiceFromPath(pathname: string): MockServiceName | null {
   if (pathname.startsWith("/cf-access/")) return "cf_access";
   if (pathname.startsWith("/google/places/") || pathname.startsWith("/venues/") || pathname === "/mcp/yelp") return "venues";
   if (pathname.startsWith("/cloud/")) return "cloud_auth";
+  if (
+    pathname.startsWith("/work-comms/") ||
+    pathname.startsWith("/work-email/") ||
+    pathname.startsWith("/video/")
+  ) return "work_comms";
   if (pathname.startsWith("/wda/adb/")) return "devices";
   if (pathname.startsWith("/wda")) return "wda";
   if (pathname.startsWith("/web/")) return "web";
@@ -317,6 +341,7 @@ function summarizeServiceState(state: MockSessionState, service: string): Record
       workersAi: summarizeWorkersAiState(state),
       venues: summarizeVenuesState(state),
       cloudAuth: summarizeCloudAuthState(state),
+      workComms: summarizeWorkCommsState(state),
       devices: summarizeDevicesState(state),
       layer2: summarizeLayer2State(state),
     };
@@ -324,6 +349,7 @@ function summarizeServiceState(state: MockSessionState, service: string): Record
   if (service === "workers_ai" || service === "workers-ai") return summarizeWorkersAiState(state);
   if (service === "venues") return { ...summarizeVenuesState(state), layer2: summarizeLayer2State(state, "venues") };
   if (service === "cloud_auth" || service === "cloud-auth") return summarizeCloudAuthState(state);
+  if (service === "work_comms" || service === "work-comms") return summarizeWorkCommsState(state);
   if (service === "cf_access" || service === "cf-access") return summarizeCfAccessState(state);
   if (service === "webhooks_sink" || service === "webhooks-sink") {
     return {
@@ -549,7 +575,7 @@ export const SERVICE_FAULT_PATHS: Readonly<Record<string, readonly string[]>> = 
   yelp: ["/venues/yelp/*", "/mcp/yelp"],
   cloud_auth: ["/cloud/*"],
   eliza_cloud: ["/cloud/*"],
-  work_comms: ["/work-comms/*"],
+  work_comms: ["/work-comms/*", "/work-email/*", "/video/*"],
   devices: ["/wda/adb/*"],
   wda: ["/wda*"],
   jobs: ["/ats/*", "/jobs/*", "/mcp/jobs", "/exchange/taskrabbit/*", "/exchange/thumbtack/*"],
@@ -567,8 +593,8 @@ export const SERVICE_FAULT_PATHS: Readonly<Record<string, readonly string[]>> = 
   dating: ["/dating/*"],
   exchange: ["/exchange/*"],
   discovery: ["/discovery/*", "/municipal/*"],
-  hn_algolia: ["/discovery/hn*"],
-  algolia: ["/discovery/hn*"],
+  hn_algolia: ["/discovery/hn*", "/jobs/hn*"],
+  algolia: ["/discovery/hn*", "/jobs/hn*"],
   github: ["/discovery/github*"],
   arxiv: ["/discovery/arxiv*"],
   youtube: ["/discovery/youtube*"],
@@ -585,8 +611,8 @@ export const SERVICE_FAULT_PATHS: Readonly<Record<string, readonly string[]>> = 
     "/discovery/nys*",
     "/events/parks/*",
   ],
-  openstreetmap: ["/api/tiles/*"],
-  webhooks_sink: ["/webhooks-sink/*"],
+  openstreetmap: ["/tiles/*", "/_mock/tiles/*", "/api/tiles/*"],
+  webhooks_sink: ["/webhooks-sink/*", "/telemetry-sink"],
 };
 
 export interface MockFaultRule extends FaultRule {
@@ -1662,6 +1688,12 @@ export function createMockHandler(opts: MockServicesOptions = {}): MockHandlerRu
     } else if (p.startsWith("/tiles/")) {
       result = handleTilesRequest(ctx, req, url);
     } else if (
+      p.startsWith("/work-comms/") ||
+      p.startsWith("/work-email/") ||
+      p.startsWith("/video/")
+    ) {
+      result = await handleWorkCommsRequest(ctx, req, url);
+    } else if (
       p === "/ops/alert" ||
       p === "/ops/heartbeat" ||
       p === "/backup/heartbeat" ||
@@ -1698,8 +1730,7 @@ export function createMockHandler(opts: MockServicesOptions = {}): MockHandlerRu
       p.startsWith("/turnstile/") ||
       p.startsWith("/cf-access/") ||
       p === "/cdn-cgi/access/certs" ||
-      p === "/telemetry/sink" ||
-      p.startsWith("/tiles/")
+      p === "/telemetry/sink"
     ) {
       result = await handleOpsRequest(ctx, req, url);
     } else if (p.startsWith("/webhooks-sink/")) {

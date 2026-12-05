@@ -66,6 +66,10 @@ async function twinJoin(
   return { browser, res, body: (await res.json()) as Record<string, unknown> };
 }
 
+if (!pgAvailable && process.env.REQUIRE_PG === "1") {
+  throw new Error("tests/e2e/qa/backend-sms-lifecycle.qa.test.ts needs Postgres (REQUIRE_PG=1)");
+}
+
 describe.skipIf(!pgAvailable)("QA Suite 4: Backend health, age-gate, matching/review, venues, relay, STOP/START & fault recovery", () => {
   let st: TwinStack;
   let sql: SQL;

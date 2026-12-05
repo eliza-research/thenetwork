@@ -258,6 +258,7 @@ export interface RuntimeOptions {
    */
   cities: readonly CityId[];
   matchingAllowed: boolean;
+  capitalLeversEnabled?: boolean;
   network?: Omit<NetworkOptions, "store" | "onEngineRun" | "app">;
   calendarScheduling?: CalendarSchedulingBridge;
   adapter?: ChannelAdapter | ((net: ConsentNetwork, rt: NetworkRuntime) => ChannelAdapter);
@@ -274,8 +275,7 @@ export class NetworkRuntime {
   readonly store: NetworkStore;
   readonly view: StateView;
   readonly adapter: ChannelAdapter;
-  /** The network capital ledger (packages/capital): every event the Network emits is recorded here and stored in network.capital_events. Its levers are not read yet. */
-  readonly capital = capitalWiring(undefined, { reader: false });
+  readonly capital: ReturnType<typeof capitalWiring>;
   matchingAllowed: boolean;
   /** This app's engine pack, its engine config and its hooks (packs.ts). */
   readonly wiring: AppWiring;
@@ -338,6 +338,7 @@ export class NetworkRuntime {
 
   constructor(private readonly host: RuntimeHost, o: RuntimeOptions) {
     this.id = o.id; this.app = o.app; this.city = o.city; this.cities = o.cities; this.matchingAllowed = o.matchingAllowed;
+    this.capital = capitalWiring(undefined, { reader: o.capitalLeversEnabled !== false });
     this.pg = new PgStore(host.sql, o.id);
     this.meetup = host.meetup ?? new PgMeetupStore(host.sql, host.clock);
     this.view = new StateView(o.id);
@@ -368,6 +369,7 @@ export class NetworkRuntime {
     } : undefined);
     this.net = new ConsentNetwork({
       matchingEnabled: false,
+      ...(this.capital.capital ? { capital: this.capital.capital } : {}),
       ...(w.pack ? { pack: w.pack } : {}), ...(w.hooks ? { hooks: w.hooks } : {}), ...(w.plansConfig ? { plansConfig: w.plansConfig } : {}), ...(w.plans !== undefined ? { plans: w.plans } : {}),
       ...o.network,
       ...(venueProviderAdapter ? { venueProvider: venueProviderAdapter } : {}),
@@ -383,6 +385,8 @@ export class NetworkRuntime {
         },
         stageVideoMeetingUpdate: req => {
           this.unit.pendingWorkIntros.push({ kind: "video_update", req });
+          const opp = this.net.opps.get(req.oppId) as (Record<string, unknown> | undefined);
+          if (opp) opp.workIntroPendingUpdate = { ...req };
         },
       } : {}),
       onVenueVisit: visit => { this.unit.venueVisits.push(visit); },
@@ -2384,6 +2388,19 @@ export class NetworkRuntime {
             .catch(e => this.host.log(`[work-comms] fallback completion failed (${this.id} ${o.id}): ${(e as Error).message}`));
         }
       }
+      for (const o of this.net.opps.values()) {
+        if (o.stage !== "scheduled" || o.workIntro?.channel !== "ScheduledVideo") continue;
+        const pendingUpdate = (o as unknown as { workIntroPendingUpdate?: VideoMeetingUpdateRequest }).workIntroPendingUpdate;
+        if (!pendingUpdate) continue;
+        if (this.host.videoMeetingTransport) {
+          this.pendingWorkIntros.push({ kind: "video_update", req: { ...pendingUpdate } });
+        } else {
+          await this.unitOfWork(n => {
+            const target = n.opps.get(o.id) as unknown as { workIntroPendingUpdate?: VideoMeetingUpdateRequest } | undefined;
+            if (target) delete target.workIntroPendingUpdate;
+          }).catch(e => this.host.log(`[work-comms] clear pending video update failed (${this.id} ${o.id}): ${(e as Error).message}`));
+        }
+      }
     }
     if (!this.pendingWorkIntros.length) return;
     this.flushingWorkIntros = true;
@@ -2415,10 +2432,17 @@ export class NetworkRuntime {
           const transport = this.host.videoMeetingTransport;
           if (!transport) continue;
           const res = transport.update
-            ? await transport.update(item.req).catch(() => ({ ok: false as const }))
-            : { ok: false as const };
+            ? await transport.update(item.req).catch(e => ({ ok: false as const, error: e instanceof Error ? e.message : "update_failed" }))
+            : { ok: false as const, error: "update_unsupported" };
           if (res.ok && "url" in res && res.url) {
-            await this.unitOfWork(n => n.updateWorkIntroVideoUrl(item.req.oppId, res.url!, "id" in res ? res.id : undefined));
+            await this.unitOfWork(n => {
+              const updated = n.updateWorkIntroVideoUrl(item.req.oppId, res.url!, "id" in res ? res.id : undefined);
+              const target = n.opps.get(item.req.oppId) as unknown as { workIntroPendingUpdate?: VideoMeetingUpdateRequest } | undefined;
+              if (target) delete target.workIntroPendingUpdate;
+              return updated;
+            });
+          } else {
+            this.host.log(`[work-comms] video meeting update failed (${this.id} ${item.req.oppId}): ${"error" in res && res.error ? res.error : "update_failed"}`);
           }
         }
       }
@@ -2436,6 +2460,12 @@ export class NetworkRuntime {
     await this.flushPendingWorkIntros().catch(e => this.host.log(`[work-comms] dispatch after tick failed (${this.id}): ${(e as Error).message}`));
     await this.storeStatuses(await this.adapter.flush());
     if (tickRepairsProjection(ran, !!this.adapter.enqueue)) await this.projectNotifications();
+    if (ran && this.capital.capital?.flags) {
+      const flags = this.capital.capital.flags(this.clock.now());
+      if (flags.length > 0) {
+        this.host.log(`[capital] gaming flags (${this.id}): ${flags.length} (${flags.slice(0, 3).map(f => f.kind).join(",")})`);
+      }
+    }
     if (tickRunsFollowup(ran, !!this.host.afterTick)) await this.host.afterTick?.(this).catch(e => this.host.log(`[tick] after-tick work failed (${this.id}): ${(e as Error).message}`));
     return ran;
   }

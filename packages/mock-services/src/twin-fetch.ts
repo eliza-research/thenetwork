@@ -374,9 +374,9 @@ export const BUILTIN_TWIN_REWRITE_RULES: readonly TwinFetchRewriteRule[] = [
     rewrite: (u, base) => `${base}/mcp/jobs${u.search}`,
   },
   {
-    id: "osm_tiles",
-    match: (u) => u.hostname.toLowerCase() === "tile.openstreetmap.org",
-    rewrite: (u, base) => `${base}/tiles${u.pathname}${u.search}`,
+    id: "work_comms_daily",
+    match: (u) => u.hostname.toLowerCase() === "api.daily.co",
+    rewrite: (u, base) => `${base}/work-comms/video${suffix(u)}`,
   },
   {
     id: "meetup_graphql",

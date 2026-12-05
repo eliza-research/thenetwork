@@ -8,6 +8,7 @@ import { clefRun } from "../../engine/src/packs/dating/clef.ts";
 import { RELAY_CLEF_QUESTIONS, relayClefState } from "../../engine/src/relayClef.ts";
 import { resolveMcpTurnstileScript } from "../../mcp/src/pages.ts";
 import { calendarSchedulingBridgeFromEnv } from "../../network/service/calendar-scheduling.ts";
+import { videoMeetingTransportFromEnv, workEmailTransportFromEnv } from "../../network/service/work-comms.ts";
 import { MunicipalOpenDataProvider } from "../../platform/src/external-recs/municipal.ts";
 import { MeetupEventsProvider } from "../../platform/src/external-recs/events.ts";
 import { DeviceBridge } from "../../../apps/marketing/src/devices/bridge.ts";
@@ -57,6 +58,11 @@ describe("Unified Simulation Mode & Split-Brain Parity", () => {
     expect(env.TELEMETRY_SINK_URL).toBe(`${sim.mock.url}/telemetry-sink`);
     expect(env.MARKETING_WDA_URL).toBe(`${sim.mock.url}/wda`);
     expect(env.MARKETING_ADB_MOCK_URL).toBe(`${sim.mock.url}/wda/adb`);
+    expect(env.WORK_EMAIL_API_URL).toBe(`${sim.mock.url}/work-comms/work-email`);
+    expect(env.WORK_EMAIL_API_KEY).toBeTruthy();
+    expect(env.WORK_EMAIL_WEBHOOK_SECRET).toBeTruthy();
+    expect(env.VIDEO_MEETING_API_URL).toBe(`${sim.mock.url}/work-comms/video`);
+    expect(env.VIDEO_MEETING_API_KEY).toBeTruthy();
 
     // Unmapped external host must throw TwinExternalLeakError in strict Simulation Mode
     await expect(fetch("https://unmapped-external-leak.example/secret")).rejects.toThrow(TwinExternalLeakError);
@@ -381,5 +387,56 @@ describe("Unified Simulation Mode & Split-Brain Parity", () => {
     expect(execRes.ok, `execRes failed: ${execRes.reason}`).toBe(true);
     expect(execRes.executed).toBe(true);
     expect(execRes.reason).toMatch(/loopback ADB twin|emulated Android twin/i);
+  });
+
+  test("WorkComms transports and api.daily.co rewrite work offline through MockServicesServer", async () => {
+    const emailTx = workEmailTransportFromEnv(sim.env, clock);
+    expect(emailTx).toBeDefined();
+    const sent = await emailTx!.send({
+      oppId: "opp_wc_sim_1",
+      app: "peon",
+      candidateId: "m_cand",
+      managerId: "m_mgr",
+      candidateEmail: "cand@example.test",
+      managerEmail: "mgr@example.test",
+      subject: "Senior Systems Intro",
+      at: clock.now(),
+    });
+    expect(sent.ok).toBe(true);
+    expect(sent.id).toBeTruthy();
+
+    const videoTx = videoMeetingTransportFromEnv(sim.env, clock);
+    expect(videoTx).toBeDefined();
+    const created = await videoTx!.create({
+      oppId: "opp_wc_sim_1",
+      app: "peon",
+      candidateId: "m_cand",
+      managerId: "m_mgr",
+      startAt: clock.now() + 3_600_000,
+      durationMinutes: 30,
+      title: "Intro Sync",
+    });
+    expect(created.ok).toBe(true);
+    expect(created.url).toMatch(/^https:\/\/meet\.ntwrk\.party\/room\//);
+
+    const updated = await videoTx!.update!({
+      oppId: "opp_wc_sim_1",
+      meetingId: created.id,
+      startAt: clock.now() + 7_200_000,
+      durationMinutes: 45,
+      title: "Intro Sync (Moved)",
+    });
+    expect(updated.ok).toBe(true);
+
+    const dailyRes = await fetch("https://api.daily.co/v1/rooms", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        authorization: `Bearer ${sim.env.VIDEO_MEETING_API_KEY}`,
+      },
+      body: JSON.stringify({ name: "daily-rewrite-room" }),
+    });
+    expect(dailyRes.status).toBe(201);
+    expect(((await dailyRes.json()) as { ok: boolean; url: string }).ok).toBe(true);
   });
 });

@@ -355,11 +355,6 @@ const ALLOWED_SOURCING_TRANSITIONS: Record<ExternalSourcingState, readonly Exter
   closed: [],
 };
 
-function isUndefinedColumnError(err: unknown): boolean {
-  const e = err as { code?: string; errno?: string } | undefined;
-  return e?.code === "42703" || e?.errno === "42703";
-}
-
 function appCodeOf(appId: AppId): number {
   if (isDatingDomain(appId)) return matchmakerAppSlop;
   if (isBusinessDomain(appId)) return matchmakerAppPeon;
@@ -1698,100 +1693,53 @@ export async function upsertExternalProspect(
     const initialRecontact = Math.max(0, Math.floor(prospect.recontactCount ?? 0));
     const incRecontact = prospect.incrementRecontactCount === true;
     const explicitRecontact = prospect.recontactCount !== undefined ? initialRecontact : null;
-    let saved: { id: string } | undefined;
-    try {
-      [saved] = await tx<{ id: string }[]>`
-        insert into platform.external_prospects (
-          id, city, source_platform, assigned_persona_id, dedupe_hash, phone_hash,
-          first_name, stated_age, gender, seeks, neighborhood, facets,
-          consent_state, expires_at,
-          converted_member_id, held, red_flagged, recontact_count, created_at, updated_at
-        ) values (
-          ${id}, ${normalizedCity}, ${prospect.sourcePlatform}, ${prospect.assignedPersonaId},
-          ${prospect.dedupeHash}, ${normalizedPhoneHash},
-          ${(prospect.firstName ?? "").slice(0, 80)}, ${prospect.statedAge},
-          ${prospect.gender ?? "unknown"}, ${JSON.stringify(prospect.seeks ?? [])}::jsonb,
-          ${(prospect.neighborhood ?? "").slice(0, 120)}, ${JSON.stringify(cleanFacets)}::jsonb,
-          ${consentState}, ${expiresAt},
-          ${prospect.convertedMemberId ?? null}, ${prospect.held === true}, false, ${initialRecontact},
-          ${nowRef}, ${nowRef}
-        )
-        on conflict (city, dedupe_hash) do update set
-          phone_hash = coalesce(excluded.phone_hash, platform.external_prospects.phone_hash),
-          first_name = excluded.first_name,
-          stated_age = excluded.stated_age,
-          gender = excluded.gender,
-          seeks = excluded.seeks,
-          neighborhood = excluded.neighborhood,
-          facets = excluded.facets,
-          consent_state = excluded.consent_state,
-          expires_at = least(
-            excluded.expires_at,
-            platform.external_prospects.created_at + make_interval(secs => ${ttlMs / 1000}),
-            case
-              when platform.external_prospects.consent_state = excluded.consent_state
-              then platform.external_prospects.expires_at
-              else excluded.expires_at
-            end
-          ),
-          converted_member_id = coalesce(excluded.converted_member_id, platform.external_prospects.converted_member_id),
-          held = excluded.held,
-          recontact_count = case
-            when ${incRecontact} then platform.external_prospects.recontact_count + 1
-            when ${explicitRecontact}::int is not null then greatest(platform.external_prospects.recontact_count, ${explicitRecontact}::int)
-            else platform.external_prospects.recontact_count
-          end,
-          updated_at = excluded.updated_at
-        where platform.external_prospects.assigned_persona_id = excluded.assigned_persona_id
-          and platform.external_prospects.expires_at > excluded.updated_at
-          and platform.external_prospects.created_at > ${prospectConsentCutoff(tx, nowMs)}
-        returning id
-      `;
-    } catch (err) {
-      if (!isUndefinedColumnError(err)) throw err;
-      [saved] = await tx<{ id: string }[]>`
-        insert into platform.external_prospects (
-          id, city, source_platform, assigned_persona_id, dedupe_hash, phone_hash,
-          first_name, stated_age, gender, seeks, neighborhood, facets,
-          consent_state, expires_at,
-          converted_member_id, held, red_flagged, created_at, updated_at
-        ) values (
-          ${id}, ${normalizedCity}, ${prospect.sourcePlatform}, ${prospect.assignedPersonaId},
-          ${prospect.dedupeHash}, ${normalizedPhoneHash},
-          ${(prospect.firstName ?? "").slice(0, 80)}, ${prospect.statedAge},
-          ${prospect.gender ?? "unknown"}, ${JSON.stringify(prospect.seeks ?? [])}::jsonb,
-          ${(prospect.neighborhood ?? "").slice(0, 120)}, ${JSON.stringify(cleanFacets)}::jsonb,
-          ${consentState}, ${expiresAt},
-          ${prospect.convertedMemberId ?? null}, ${prospect.held === true}, false,
-          ${nowRef}, ${nowRef}
-        )
-        on conflict (city, dedupe_hash) do update set
-          phone_hash = coalesce(excluded.phone_hash, platform.external_prospects.phone_hash),
-          first_name = excluded.first_name,
-          stated_age = excluded.stated_age,
-          gender = excluded.gender,
-          seeks = excluded.seeks,
-          neighborhood = excluded.neighborhood,
-          facets = excluded.facets,
-          consent_state = excluded.consent_state,
-          expires_at = least(
-            excluded.expires_at,
-            platform.external_prospects.created_at + make_interval(secs => ${ttlMs / 1000}),
-            case
-              when platform.external_prospects.consent_state = excluded.consent_state
-              then platform.external_prospects.expires_at
-              else excluded.expires_at
-            end
-          ),
-          converted_member_id = coalesce(excluded.converted_member_id, platform.external_prospects.converted_member_id),
-          held = excluded.held,
-          updated_at = excluded.updated_at
-        where platform.external_prospects.assigned_persona_id = excluded.assigned_persona_id
-          and platform.external_prospects.expires_at > excluded.updated_at
-          and platform.external_prospects.created_at > ${prospectConsentCutoff(tx, nowMs)}
-        returning id
-      `;
-    }
+    const [saved] = await tx<{ id: string }[]>`
+      insert into platform.external_prospects (
+        id, city, source_platform, assigned_persona_id, dedupe_hash, phone_hash,
+        first_name, stated_age, gender, seeks, neighborhood, facets,
+        consent_state, expires_at,
+        converted_member_id, held, red_flagged, recontact_count, created_at, updated_at
+      ) values (
+        ${id}, ${normalizedCity}, ${prospect.sourcePlatform}, ${prospect.assignedPersonaId},
+        ${prospect.dedupeHash}, ${normalizedPhoneHash},
+        ${(prospect.firstName ?? "").slice(0, 80)}, ${prospect.statedAge},
+        ${prospect.gender ?? "unknown"}, ${JSON.stringify(prospect.seeks ?? [])}::jsonb,
+        ${(prospect.neighborhood ?? "").slice(0, 120)}, ${JSON.stringify(cleanFacets)}::jsonb,
+        ${consentState}, ${expiresAt},
+        ${prospect.convertedMemberId ?? null}, ${prospect.held === true}, false, ${initialRecontact},
+        ${nowRef}, ${nowRef}
+      )
+      on conflict (city, dedupe_hash) do update set
+        phone_hash = coalesce(excluded.phone_hash, platform.external_prospects.phone_hash),
+        first_name = excluded.first_name,
+        stated_age = excluded.stated_age,
+        gender = excluded.gender,
+        seeks = excluded.seeks,
+        neighborhood = excluded.neighborhood,
+        facets = excluded.facets,
+        consent_state = excluded.consent_state,
+        expires_at = least(
+          excluded.expires_at,
+          platform.external_prospects.created_at + make_interval(secs => ${ttlMs / 1000}),
+          case
+            when platform.external_prospects.consent_state = excluded.consent_state
+            then platform.external_prospects.expires_at
+            else excluded.expires_at
+          end
+        ),
+        converted_member_id = coalesce(excluded.converted_member_id, platform.external_prospects.converted_member_id),
+        held = excluded.held,
+        recontact_count = case
+          when ${incRecontact} then platform.external_prospects.recontact_count + 1
+          when ${explicitRecontact}::int is not null then greatest(platform.external_prospects.recontact_count, ${explicitRecontact}::int)
+          else platform.external_prospects.recontact_count
+        end,
+        updated_at = excluded.updated_at
+      where platform.external_prospects.assigned_persona_id = excluded.assigned_persona_id
+        and platform.external_prospects.expires_at > excluded.updated_at
+        and platform.external_prospects.created_at > ${prospectConsentCutoff(tx, nowMs)}
+      returning id
+    `;
     if (saved) return { ok: true, id: saved.id };
 
     const [locked] = await tx<{ assigned_persona_id: string }[]>`
@@ -1836,57 +1784,48 @@ export async function listEligibleExternalProspects(
       createdAt: toMs(r.created_at as Date | string, nowMs),
       updatedAt: toMs(r.updated_at as Date | string, nowMs),
     });
-    try {
-      const rows = await tx<Record<string, unknown>[]>`
-        select id, city, source_platform, assigned_persona_id, dedupe_hash, phone_hash,
-               first_name, stated_age, gender, seeks, neighborhood, facets,
-               consent_state, invite_attempts, recontact_count, expires_at, created_at, updated_at
-        from platform.external_prospects
-        where city = ${normalizedCity}
-          and converted_member_id is null
-          and not held
-          and not red_flagged
-          and stated_age >= 18 and stated_age <= 120
-          and consent_state not in ('declined', 'stopped', 'banned')
-          and recontact_count < ${maxRecontacts}
-          and expires_at > ${nowDate}
-          and created_at > ${prospectConsentCutoff(tx, nowMs)}
-          and (phone_hash is null or not platform.is_suppressed_phone_hash(phone_hash))
-          and not exists (
-            select 1 from platform.external_prospect_suppressions s
-            where s.dedupe_hash = platform.external_prospects.dedupe_hash
-              and (s.permanent or (s.suppress_until is not null and s.suppress_until > ${nowDate}))
-          )
-        order by updated_at desc, id asc
-        limit ${limit}
-      `;
-      return rows.map(mapRow);
-    } catch (err) {
-      if (!isUndefinedColumnError(err)) throw err;
-      const rows = await tx<Record<string, unknown>[]>`
-        select id, city, source_platform, assigned_persona_id, dedupe_hash, phone_hash,
-               first_name, stated_age, gender, seeks, neighborhood, facets,
-               consent_state, invite_attempts, 0 as recontact_count, expires_at, created_at, updated_at
-        from platform.external_prospects
-        where city = ${normalizedCity}
-          and converted_member_id is null
-          and not held
-          and not red_flagged
-          and stated_age >= 18 and stated_age <= 120
-          and consent_state not in ('declined', 'stopped', 'banned')
-          and expires_at > ${nowDate}
-          and created_at > ${prospectConsentCutoff(tx, nowMs)}
-          and (phone_hash is null or not platform.is_suppressed_phone_hash(phone_hash))
-          and not exists (
-            select 1 from platform.external_prospect_suppressions s
-            where s.dedupe_hash = platform.external_prospects.dedupe_hash
-              and (s.permanent or (s.suppress_until is not null and s.suppress_until > ${nowDate}))
-          )
-        order by updated_at desc, id asc
-        limit ${limit}
-      `;
-      return rows.map(mapRow);
-    }
+    const rows = await tx<Record<string, unknown>[]>`
+      select id, city, source_platform, assigned_persona_id, dedupe_hash, phone_hash,
+             first_name, stated_age, gender, seeks, neighborhood, facets,
+             consent_state, invite_attempts, recontact_count, expires_at, created_at, updated_at
+      from platform.external_prospects
+      where city = ${normalizedCity}
+        and converted_member_id is null
+        and not held
+        and not red_flagged
+        and stated_age >= 18 and stated_age <= 120
+        and consent_state not in ('declined', 'stopped', 'banned')
+        and recontact_count < ${maxRecontacts}
+        and expires_at > ${nowDate}
+        and created_at > ${prospectConsentCutoff(tx, nowMs)}
+        and (phone_hash is null or not platform.is_suppressed_phone_hash(phone_hash))
+        and not exists (
+          select 1 from platform.external_prospect_suppressions s
+          where s.dedupe_hash = platform.external_prospects.dedupe_hash
+            and (s.permanent or (s.suppress_until is not null and s.suppress_until > ${nowDate}))
+        )
+      order by updated_at desc, id asc
+      limit ${limit}
+    `;
+    return rows.map(mapRow);
+  });
+}
+
+export async function countOpenSourcingTickets(
+  sql: SQL,
+  appId: AppId,
+  memberId: string,
+): Promise<number> {
+  if (appId !== "slop" && appId !== "friends" && appId !== "ntwrk") return 0;
+  return withAppScope(sql, "slop", async tx => {
+    const [row] = await tx<{ n: number }[]>`
+      select count(*)::int as n
+      from platform.external_sourcing_tickets
+      where app_id = ${appId}
+        and member_id = ${memberId}
+        and state <> 'closed'
+    `;
+    return Number(row?.n ?? 0);
   });
 }
 
@@ -2384,6 +2323,9 @@ export class PgMeetupStore {
   }
   upsertSourcingTicket(appId: AppId, ticket: UpsertSourcingTicketInput) {
     return upsertSourcingTicket(this.sql, appId, { ...ticket, nowMs: ticket.nowMs ?? this.clock.now() });
+  }
+  countOpenSourcingTickets(appId: AppId, memberId: string) {
+    return countOpenSourcingTickets(this.sql, appId, memberId);
   }
   cityReadinessSnapshot(city?: string) {
     return cityReadinessSnapshot(this.sql, city);

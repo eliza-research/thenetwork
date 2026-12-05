@@ -50,6 +50,10 @@ const BRAND_APPS: ReadonlyArray<{ app: AppId; key: AppKey; domain: string }> = [
   { app: "friends", key: "Friends", domain: "friends.help" },
 ];
 
+if (!pgAvailable && process.env.REQUIRE_PG === "1") {
+  throw new Error("tests/e2e/qa/public-sites.qa.test.ts needs Postgres (REQUIRE_PG=1)");
+}
+
 describe.skipIf(!pgAvailable)("QA Suite 1: Public brand sites (real Chromium + built sites + probes)", () => {
   let st: Stack;
   let browser: PlaywrightBrowserLike;

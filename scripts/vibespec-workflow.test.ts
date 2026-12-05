@@ -233,3 +233,57 @@ test("formal-shard publishes complete receipts after a precompute timeout and re
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("every external GitHub Action in workflows and composite actions is pinned by 40-char commit SHA", () => {
+  const root = new URL("../.github/", import.meta.url);
+  const files: string[] = [];
+  const walk = (dir: URL) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const child = new URL(`${entry.name}${entry.isDirectory() ? "/" : ""}`, dir);
+      if (entry.isDirectory()) walk(child);
+      else if (entry.name.endsWith(".yml") || entry.name.endsWith(".yaml")) files.push(child.pathname);
+    }
+  };
+  walk(root);
+  expect(files.length).toBeGreaterThan(0);
+
+  const unpinned: string[] = [];
+  for (const file of files) {
+    const content = readFileSync(file, "utf8");
+    for (const match of content.matchAll(/^\s*-?\s*uses:\s*([^\s#]+)/gm)) {
+      const ref = match[1]!.replace(/^['"]|['"]$/g, "");
+      if (ref.startsWith("./")) continue;
+      if (!/@[0-9a-f]{40}$/.test(ref)) {
+        unpinned.push(`${file}: ${ref}`);
+      }
+    }
+  }
+  expect(unpinned).toEqual([]);
+});
+
+test("turbo.json typecheck inputs cover tsconfig.json and Alchemy dependencies, and quint.yml saves cache only on push or schedule", () => {
+  const tsconfig = JSON.parse(readFileSync(new URL("../tsconfig.json", import.meta.url), "utf8")) as { include: string[] };
+  const turbo = JSON.parse(readFileSync(new URL("../turbo.json", import.meta.url), "utf8")) as {
+    tasks: Record<string, { inputs?: string[]; outputs?: string[] }>;
+  };
+
+  const rootTask = turbo.tasks["//#typecheck:root"];
+  expect(rootTask?.outputs).toContain(".cache/typecheck/root.tsbuildinfo");
+  for (const pattern of tsconfig.include) {
+    expect(rootTask?.inputs, `turbo.json //#typecheck:root missing tsconfig include: ${pattern}`).toContain(pattern);
+  }
+
+  const alchemyTask = turbo.tasks["//#typecheck:alchemy"];
+  expect(alchemyTask?.outputs).toContain(".cache/typecheck/alchemy.tsbuildinfo");
+  for (const dep of ["deploy/router.ts", "deploy/smoke.ts", "packages/platform/src/apps.ts", "packages/core/src/**", "packages/notify/src/reference.ts"]) {
+    expect(alchemyTask?.inputs, `turbo.json //#typecheck:alchemy missing dependency: ${dep}`).toContain(dep);
+  }
+
+  const quintWorkflow = parseDocument(readFileSync(new URL("../.github/workflows/quint.yml", import.meta.url), "utf8"));
+  const quintSteps = quintWorkflow.getIn(["jobs", "model-check", "steps"], true);
+  if (!isSeq(quintSteps)) throw new Error("Missing quint.yml model-check steps");
+  const saveStep = quintSteps.items.filter(isMap).find(s => s.get("name") === "Save per-model Quint result cache");
+  const saveIf = String(saveStep?.get("if") ?? "");
+  expect(saveIf).toContain("github.event_name == 'push'");
+  expect(saveIf).toContain("github.event_name == 'schedule'");
+});

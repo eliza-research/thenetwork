@@ -40,6 +40,8 @@ export interface JoinOptions {
   pageInviteOnly?: boolean;
   /** Where the cloud sign-in returns to. */
   returnPath?: string;
+  /** Optional clock provider override (defaults to `Date.now`). */
+  now?: () => number;
 }
 
 /** The join page state and the actions that change it. The names match the `JoinView` props. */
@@ -161,7 +163,7 @@ const calendarDateOf = (text: string): CalendarDate => {
 };
 
 /** Runs the browser join flow: each API answer becomes one event of the generated machine, and nothing here decides what the machine decides. */
-export function useJoin({ app = "Peon", siteKey, pageMinAge, pageInviteOnly = false, returnPath = "/join" }: JoinOptions): JoinController {
+export function useJoin({ app = "Peon", siteKey, pageMinAge, pageInviteOnly = false, returnPath = "/join", now = Date.now }: JoinOptions): JoinController {
   const defaultDomains = defaultLanesForApp(app);
   const blankValues: ProfileValues = { firstName: "", birthdate: "", domains: defaultDomains, consent: false };
   const start: JoinData = {
@@ -297,7 +299,7 @@ export function useJoin({ app = "Peon", siteKey, pageMinAge, pageInviteOnly = fa
         const view = signupView.current;
         const firstName = values.firstName.trim();
         const birthdate = values.birthdate.trim();
-        const today = calendarDateOfDay(signupClockDay(Date.now()));
+        const today = calendarDateOfDay(signupClockDay(now()));
         const birthday = calendarDateOf(birthdate);
         const next = send({ type: "submitProfile", form: { nameGiven: firstName !== "", birthday, today, consentTicked: values.consent } });
         if (!next || !canAnswerJoin(next)) return;

@@ -37,14 +37,17 @@ export type ProfileStepProps = Omit<ComponentProps<"section">, "children" | "tit
   /** Why the page did not send the profile, or why the server refused it. */
   error?: string;
   birthdateError?: string;
+  /** Optional clock date override (defaults to current UTC clock day). */
+  today?: CalendarDate;
+  /** Optional clock provider override (defaults to `Date.now`). */
+  now?: () => number;
   onSubmitProfile: () => void;
 };
 
-function minorAgeFromBirthdate(text: string): boolean {
+function minorAgeFromBirthdate(text: string, today: CalendarDate): boolean {
   const parts = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text.trim());
   if (!parts) return false;
   const birth: CalendarDate = { year: Number(parts[1]), month: Number(parts[2]), day: Number(parts[3]) };
-  const today = calendarDateOfDay(signupClockDay(Date.now()));
   if (!birthdateAccepted(birth, today)) return false;
   const age = ageOnDate(birth, today);
   return age >= 13 && age < 18;
@@ -64,12 +67,15 @@ export function ProfileStep({
   loading = false,
   error,
   birthdateError,
+  today,
+  now,
   onSubmitProfile,
   ...props
 }: ProfileStepProps) {
   const consentId = useId();
   const errorId = useId();
-  const minorOnly = minorAgeFromBirthdate(values.birthdate);
+  const clockToday = today ?? calendarDateOfDay(signupClockDay((now ?? Date.now)()));
+  const minorOnly = minorAgeFromBirthdate(values.birthdate, clockToday);
   const selectedDomains = values.domains ?? defaultLanesForApp(app, availableLanes);
   const startingLane = primaryLaneLabel(app);
   const submit = (event: FormEvent<HTMLFormElement>) => {
