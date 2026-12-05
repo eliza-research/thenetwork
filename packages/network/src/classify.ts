@@ -9,7 +9,7 @@
 // sentences (audit 2026-10-08, network-consent-1, -2, -8, -9, -10, matching-e2e-1, -M1).
 import { AGE_AND_CLAUSE, AGE_BIRTHDAY_AFTER_AGE, AGE_BIRTHDAY_END, AGE_CURRENT_ADVERB, AGE_DISTANT_BIRTHDAY_AFTER_AGE, AGE_LOOSE_TAIL, AGE_PART, AGE_STATED_BIRTHDAY, ARTICLE_AGE_END, CITIES, CITY_IDS, NOT_DISTANT_BIRTHDAY, SHARED_DOUBLE_NEGATIVE_RE, SHARED_NO_WAY_MISS_RE, SPANISH_MONTHS, ageBeforeConjunction, agePartEvidenceOf, extractTagsDeterministic, findNeighborhood, getCity, localParts, normalizeReplyText, quoteOpenByLength, quoteStillOpen, canJoin, directAgreementIdiom, isMinor, birthKeyOfParts, normalizeAgeInitialism, ownYouthCue, parseReply, readParticipationWithdrawal, relayMinorAge, seedVenuesForCity, unquotedOwnAgeEvidence, validAge, type Category, type City, type CityId, type StructuredTagRecord, type TagLaneContext } from "@thenetwork/core";
 import { ageOnDay, birthKeyUsable, precedingBirthdayAge } from "../../core/src/generated/memberAge.ts";
-import { attendanceAbsences, otherAgeStated } from "./reports.ts";
+import { absenceAboutDifferentPerson, attendanceAbsences, otherAgeStated } from "./reports.ts";
 import { hasOrElseThreat } from "../../core/src/abuse.ts";
 import type { TimeOption } from "@thenetwork/core";
 import { clarifiedBroadTimeChoiceAllowed, historicalProbeTimeClause, mayRetryCounter, neitherQualifierRefusal, pickedTimes, probeExclusionAlternative, probeGroupIncludes, probeOrdinalIndex, unboundProbeTimeNeedsClarification, untimedProbeTimeRejectionNeedsClarification, yesBooksRefusedRemainder } from "../../core/src/generated/probeReply.ts";
@@ -1300,7 +1300,7 @@ export function venueFeedbackOf(body: string): VenueFeedbackExtracted {
  * Sentiment of a feedback reply (for edges and reliability). Negations are checked first: "not
  * great", "wasn't great" and "didn't click" contain positive words but are bad meetings.
  */
-export function feedbackOf(body: string): {
+export function feedbackOf(body: string, counterpartNames: readonly string[] = [], knownOtherNames: readonly string[] = []): {
   sentiment: "positive" | "neutral" | "negative";
   selfNoShow: boolean;
   otherNoShow: boolean;
@@ -1312,7 +1312,9 @@ export function feedbackOf(body: string): {
   venueSentiment?: "liked" | "neutral" | "disliked";
 } {
   const t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
-  const { self: selfNoShow, other: otherNoShow } = attendanceAbsences(t);
+  const absences = attendanceAbsences(t);
+  const selfNoShow = absences.self;
+  const otherNoShow = absences.other && !absenceAboutDifferentPerson(body, counterpartNames, knownOtherNames);
   const negative = otherNoShow || negativeFeedback(t);
   const positive = POSITIVE_FEEDBACK.test(t) || /^we hit it off[.!]*$/.test(t.trim());
   const sentiment = negative ? "negative" : positive ? "positive" : "neutral";

@@ -2365,9 +2365,16 @@ export class ConsentNetwork implements NetworkUnderTest {
         (explicitRepeatRequest(body, { requireCounterpart: true }) || this.namedRepeatRequest(body, feedbackOpp, m.id, true))));
     if (answersFeedback || ((c.kind === "feedback_like" || factualFeedback) && aw?.kind !== "interview")) {
       // spec/meetingSettlement.md, "A feedback reply needs receipt of its exact prompt"
-      const o = aw?.kind === "feedback" ? feedbackOpp : this.feedbackDue(m, now);
+      let o = aw?.kind === "feedback" ? feedbackOpp : this.feedbackDue(m, now);
+      if (o && !o.plan && o.participants.length === 2 && !o.participants.some(p => p !== m.id && this.rerouteNamedIn(body, p))) {
+        const named = [...this.opps.values()].filter(x => x.id !== o!.id && !x.plan && x.participants.length === 2
+          && this.feedbackCandidate(m.id, x, now) && x.participants.some(p => p !== m.id && this.rerouteNamedIn(body, p)));
+        if (named.length === 1) o = named[0];
+      }
       if (o && this.feedbackCandidate(m.id, o, now)) {
-        const f = feedbackOf(body);
+        const counterpartIds = o.participants.filter(p => p !== m.id);
+        const f = feedbackOf(body, counterpartIds.flatMap(p => { const x = this.members.get(p); return x ? [x.first, x.display] : []; }),
+          this.knownOtherCounterpartNames(m.id, counterpartIds));
         const ack = c.kind === "ack" && f.sentiment === "neutral" && !f.selfNoShow && !f.otherNoShow && !(o.plan && planAgainOf(body) !== "unclear");
         const receiptAt = this.feedbackReceiptAt(o, m.id);
         const receivedAt = msg.signedReceivedAt ?? msg.ts;
@@ -7531,7 +7538,8 @@ export class ConsentNetwork implements NetworkUnderTest {
     const others = othersOf(o);
     if (!o.feedbackFrom.has(m.id)) {
       m.awaiting = undefined;
-      this.onFeedback(m, o, body, feedbackOf(body), meetingFeedbackCanSettle(!!o.finalized, receivedAt - o.meetingAt!, now - o.meetingAt!));
+      this.onFeedback(m, o, body, feedbackOf(body, others.flatMap(p => { const x = this.members.get(p); return x ? [x.first, x.display] : []; }),
+        this.knownOtherCounterpartNames(m.id, others)), meetingFeedbackCanSettle(!!o.finalized, receivedAt - o.meetingAt!, now - o.meetingAt!));
       return true;
     }
     for (const other of others) this.recordMeetingSafetyReport(m.id, o, other, kind);
@@ -9124,6 +9132,65 @@ export class ConsentNetwork implements NetworkUnderTest {
     const t = ` ${text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ")} `;
     const x = this.members.get(id);
     return !!x && x.first.length >= 2 && t.includes(` ${x.first.toLowerCase()} `);
+  }
+
+  private knownOtherCounterpartNames(memberId: MemberId, excludeIds: readonly MemberId[]): string[] {
+    const exclude = new Set<MemberId>([memberId, ...excludeIds]);
+    const otherIds = new Set<MemberId>();
+    for (const opp of this.opps.values()) {
+      if (!opp.participants.includes(memberId)) continue;
+      if (opp.stage !== "scheduled" && opp.stage !== "done" && opp.bookedAt?.[memberId] === undefined) continue;
+      for (const participant of opp.participants) {
+        if (!exclude.has(participant)) otherIds.add(participant);
+      }
+    }
+    return [...otherIds].flatMap(id => {
+      const member = this.members.get(id);
+      return member ? [member.first, member.display] : [];
+    });
+  }
+
+  private rerouteNamedIn(text: string, id: MemberId): boolean {
+    const x = this.members.get(id);
+    if (!x || x.first.length < 2) return false;
+    const first = x.first.toLowerCase();
+    const matches = [...text.matchAll(/[\p{L}\p{N}]+(?:'[\p{L}]+)?/gu)];
+    const tokens = matches.map(match => match[0]);
+    const lower = tokens.map(token => token.toLowerCase().replace(/'s$/, ""));
+    const predicate = new Set(["was", "were", "is", "are", "seemed", "seems", "didn't", "couldn't", "showed", "arrived", "came", "ghosted", "bailed", "stood", "cancelled", "canceled", "flaked"]);
+    const noShow = new Set(["didn't", "couldn't", "showed", "arrived", "came", "ghosted", "bailed", "stood", "cancelled", "canceled", "flaked"]);
+    const neverVerb = new Set([...noShow, "made"]);
+    const adverb = new Set(["really", "literally", "totally", "just", "actually", "also", "still", "even", "definitely", "probably", "simply", "basically", "seriously", "finally"]);
+    const objectAfter = new Set(["with", "see", "saw", "seeing", "met", "meet", "meeting", "about", "dated", "dating"]);
+    const determiner = new Set(["the", "a", "an", "my", "his", "her", "their", "our", "your", "its", "this", "that", "these", "those"]);
+    const linking = new Set(["was", "were", "is", "are", "seemed", "seems"]);
+    for (let i = 0; i < lower.length; i++) {
+      if (lower[i] !== first) continue;
+      if (i > 0 && determiner.has(lower[i - 1]!)) continue;
+      if (/'s$/i.test(tokens[i]!) && /^\p{Lu}/u.test(tokens[i]!)) return true;
+      const capital = /^\p{Lu}/u.test(tokens[i]!);
+      if (capital && i > 0 && objectAfter.has(lower[i - 1]!)) return true;
+      const sentenceStart = i === 0 || /[.!?]/.test(text.slice(matches[i - 1]!.index + matches[i - 1]![0].length, matches[i]!.index));
+      let j = i + 1;
+      while (j < lower.length && adverb.has(lower[j]!)) j++;
+      if (lower[j] === "never") {
+        let k = j + 1;
+        while (k < lower.length && adverb.has(lower[k]!)) k++;
+        if (capital && k < lower.length && neverVerb.has(lower[k]!)) return true;
+        continue;
+      }
+      if (capital && j < lower.length && predicate.has(lower[j]!)) {
+        if (sentenceStart && linking.has(lower[j]!)) {
+          let k = j + 1;
+          while (k < lower.length && adverb.has(lower[k]!)) k++;
+          const after = lower[k] ?? "";
+          const personPredicate = new Set(["great", "good", "bad", "terrible", "nice", "kind", "fun", "there", "present", "absent", "late", "early"]);
+          if (personPredicate.has(after)) return true;
+        } else return true;
+      }
+      if (capital && lower[j] === "and" && j + 1 < lower.length && /^\p{Lu}/u.test(tokens[j + 1]!)) return true;
+    }
+    return false;
   }
 
   private crewApart(ids: readonly MemberId[]): MemberId[] {

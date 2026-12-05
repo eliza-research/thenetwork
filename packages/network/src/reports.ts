@@ -230,6 +230,35 @@ export function directFeedbackAbsence(text: string, counterpartNames: readonly s
   return subject !== undefined && (DIRECT_COUNTERPART.test(subject) || counterpartNames.some(name => normalize(name) === subject));
 }
 
+export function absenceAboutDifferentPerson(text: string, counterpartNames: readonly string[], knownOtherNames: readonly string[] = []): boolean {
+  const t = text.normalize("NFKC").replace(/[‘’ʼ]/g, "'");
+  const names = counterpartNames.map(name => name.normalize("NFKC").trim().toLowerCase()).filter(Boolean);
+  const nameWords = new Set(names.flatMap(name => name.split(/\s+/)));
+  const knownNames = knownOtherNames.map(name => name.normalize("NFKC").trim().toLowerCase()).filter(Boolean);
+  const knownWords = new Set(knownNames.flatMap(name => name.split(/\s+/)));
+  const generic = /^(?:he|she|they|it|that|this|there|nobody|no one|my (?:date|match|partner|buddy|guy|girl|man|woman|person|other half)|your (?:date|match|partner|buddy)|the (?:guy|girl|man|woman|person|other person|match|date|partner|buddy)|the other person|the person (?:i|we) (?:met|was supposed to meet|were supposed to meet))$/;
+  const otherRole = /^(?:my|the|a|an|our|his|her|their|your) (?:driver|cab driver|uber driver|lyft driver|coworker|colleague|boss|manager|brother|sister|mother|father|mom|dad|mum|roommate|neighbor|neighbour|teacher|doctor|waiter|waitress|server|host|hostess|babysitter|landlord|plumber|electrician|mechanic|coach|trainer|assistant|secretary|client|customer|passenger|conductor|pilot|captain|officer|guard|clerk|cashier|bartender|chef|photographer|dj|singer|guide|bus|train|flight|plane|taxi|cab|car|ride|shuttle)$/;
+  const stripAdverbs = (value: string): string => value
+    .replace(/^(?:(?:and|but|so|then|sorry|well|actually|sadly|honestly|unfortunately|fortunately|luckily|apparently|basically|seriously|literally|totally|really|just|even|also|still)[\s,]+)+/i, "")
+    .replace(/(?:\s+(?:really|just|actually|also|still|even|literally|totally|definitely|probably|simply|basically|seriously|finally))+$/i, "")
+    .replace(/[\s,]+$/, "");
+  let sawOther = false;
+  for (const match of t.matchAll(ABSENCE_PHRASE)) {
+    const prefix = reportClauseBefore(t, match.index);
+    if (ACTIVE_DENIAL.test(prefix)) continue;
+    if (FIRST_PERSON_ABSENCE.test(prefix) || (IMPLIED_FIRST_PERSON.test(prefix) && MISSED_MEETING.test(match[0]))) continue;
+    sawOther = true;
+    const subject = stripAdverbs(prefix.trim());
+    const lower = subject.toLowerCase();
+    if (!subject || DIRECT_COUNTERPART.test(lower) || generic.test(lower)) return false;
+    const words = lower.split(/\s+/).map(word => word.replace(/'s$/, ""));
+    if (words.some(word => nameWords.has(word) || [...nameWords].some(name => (name.length >= 3 && word.startsWith(name)) || (word.length >= 3 && name.startsWith(word))))) return false;
+    const knownDifferent = knownNames.includes(lower) || words.some(word => knownWords.has(word));
+    if (!knownDifferent && !otherRole.test(lower)) return false;
+  }
+  return sawOther;
+}
+
 /** Read each direct named absence in a group reply. Resolve each name against the booked roster. */
 export function groupFeedbackAbsence(text: string, attendees: readonly { id: MemberId; names: readonly string[] }[]): MemberId[] {
   const report = text.normalize("NFKC").replace(/[‘’ʼ]/g, "'").replace(/[“”]/g, '"').replace(/"[^"]*(?:"|$)/g, "");
