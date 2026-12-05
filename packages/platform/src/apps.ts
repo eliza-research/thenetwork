@@ -326,7 +326,8 @@ export const DEV_HOST_MAP: Record<string, AppId> = {
 
 export function appForHost(host: string | null | undefined, map: Record<string, AppId> = DEFAULT_HOST_MAP): AppId | undefined {
   if (!host) return undefined;
-  return map[host.trim().toLowerCase().replace(/\.$/, "")];
+  const key = host.trim().toLowerCase().replace(/\.$/, "");
+  return Object.hasOwn(map, key) ? map[key] : undefined;
 }
 
 /** Public facts about an app (GET /api/app): the join keyword, the ages and the opt-in wording the site must show. */
