@@ -385,7 +385,7 @@ jobs:
     needs: plan
     if: needs.plan.outputs.matching == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: ${{ matrix.label == 'peon-core' && 90 || 40 }}
+    timeout-minutes: ${{ matrix.label == 'peon' && 90 || 40 }}
     strategy:
       fail-fast: false
       matrix:
@@ -402,12 +402,9 @@ jobs:
           - label: slop-hard
             pack: slop
             phase: hard
-          - label: peon-core
+          - label: peon
             pack: peon
-            phase: core
-          - label: peon-hard
-            pack: peon
-            phase: hard
+            phase: ""
           - label: friends
             pack: friends
             phase: ""
@@ -456,7 +453,7 @@ jobs:
             pnpm run sim --only matching --matching-pack "$PACK" "${phase_args[@]}"
           mkdir -p .cache/sim-pass
           printf '{"block":"matching","label":"%s","sha":"%s","passedAt":"%s"}\n' "$LABEL" "${GITHUB_SHA}" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > ".cache/sim-pass/matching-${LABEL}.json"
-        timeout-minutes: ${{ matrix.label == 'peon-core' && 80 || 35 }}
+        timeout-minutes: ${{ matrix.label == 'peon' && 80 || 35 }}
       - name: Save content-addressed matching sim receipt
         if: steps.sim-inputs.outputs.tree != '' && steps.sim-cache.outputs.cache-hit != 'true'
         continue-on-error: true
