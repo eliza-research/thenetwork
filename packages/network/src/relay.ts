@@ -191,7 +191,8 @@ export class RelayDesk {
   }
 
   liveMatches(from: MemberId): RelayMatch[] {
-    return this.host.matchesOf(from).filter(m => relayThreadOpen(m.status === "mutual", m.participants.every(p => m.acceptedBy.includes(p)), m.negativeFeedback))
+    return this.host.matchesOf(from).filter(m => relayThreadOpen(m.status === "mutual", m.participants.every(p => m.acceptedBy.includes(p)), m.negativeFeedback)
+      && !this.host.blocked(m.participants[0], m.participants[1]))
       .sort((a, b) => b.at - a.at || (a.id < b.id ? -1 : 1));
   }
 

@@ -78,7 +78,7 @@ beforeAll(async()=>{
   await admin.unsafe(`create database ${db}`);await applySchema(url,{lockTimeout:"5s"});sql=new SQL({url,max:4});
   cloud=await serveHttp({hostname:"127.0.0.1",port:0,fetch:async req=>{
     const path=new URL(req.url).pathname,raw=await req.text(),auth=await svcVerify(secret,{method:req.method,path,headers:req.headers,body:raw,nowS:Math.floor(clock.now()/1000)});
-    expect(auth.ok).toBe(true);const input=JSON.parse(raw);expect([a,b,c,"+12125550214","+12125550215","+12125550216","+12125550217","+12125550218","+12125550219","+12125550220","+12125550221","+12125550222","+12125550227","+12125550228","+12125550229","+12125550230","+12125550231","+12125550232"]).toContain(input.to);
+    expect(auth.ok).toBe(true);const input=JSON.parse(raw);expect([a,b,c,"+12125550214","+12125550215","+12125550216","+12125550217","+12125550218","+12125550219","+12125550220","+12125550221","+12125550222","+12125550227","+12125550228","+12125550229","+12125550230","+12125550231","+12125550232","+12125550233","+12125550234","+12125550235"]).toContain(input.to);
     if(input.kind==="relay"){if(path===DELIVER_PATH){
       posts++;sent.push(input);
     }else{expect(path).toBe(DELIVER_RECEIPT_PATH);polls++;}}
@@ -739,4 +739,76 @@ test("blocks an unnamed app-switch proposal before the meeting and keeps a neutr
   expect(sent.slice(before).map(({ to, text }) => ({ to, text }))).toEqual(
     [...mentions, proposal].map(body => ({ to: recipient, text: `Nia says: "${body}"` })),
   );
+}, 60_000);
+
+test("blocking a finished match removes it from live context and relay in both directions without revealing the block", async () => {
+  clock.advance(11 * MINUTE);
+  const maya = "+12125550233", owen = "+12125550234", lina = "+12125550235";
+  const mayaId = await joinFriends(maya, "Maya", "relay-block-done");
+  const owenId = await joinFriends(owen, "Owen", "relay-block-done");
+  const linaId = await joinFriends(lina, "Lina", "relay-block-done");
+  const pairOwen = "friends.done-maya-owen";
+  const pairLina = "friends.done-maya-lina";
+  await fixturePair(false, "friends", [mayaId, owenId], pairOwen);
+  await fixturePair(false, "friends", [mayaId, linaId], pairLina);
+  await service.runtimeFor("friends")!.unitOfWork(network => {
+    const state = network.exportState();
+    for (const id of [pairOwen, pairLina]) {
+      const match = state.opps.find(op => op.id === id);
+      if (!match) throw new Error(`Missing fixture match ${id}`);
+      match.stage = "done";
+      match.meetingAt = clock.now() - 4 * HOUR;
+    }
+    network.importState(state);
+  });
+
+  clock.advance(MINUTE);
+  expect((await post(TURN_PATH, turn(maya, "relay-block-owen", "block Owen"))).status).toBe(200);
+
+  const beforeSent = sent.length;
+  const unnamed = await open("relay-block-unnamed-lina", "tell her thanks for earlier", maya);
+  const [mayaCtx] = await sql`select response from platform.inbound where id=${"msg:blooio:relay-block-unnamed-lina"}`;
+  expect(JSON.stringify(mayaCtx.response.context.activeItems)).not.toContain("Owen");
+  expect(JSON.stringify(mayaCtx.response.context.activeItems)).toContain("Lina");
+  const linaRes = await post(RELAY_PATH, unnamed);
+  expect(linaRes.status).toBe(200);
+  expect(await linaRes.json()).toEqual({ decision: "pass", senderNotice: "Sent.", delivered: true, replayed: false });
+  expect(sent.slice(beforeSent)).toHaveLength(1);
+  expect(sent.at(-1)).toMatchObject({ to: lina, text: 'Maya says: "thanks for earlier"' });
+
+  const closedNotice = {
+    decision: "block",
+    senderNotice: "I can only pass messages on to someone you've matched with, and you don't have an open match right now.",
+    delivered: false,
+    replayed: false,
+  };
+  const callsBeforeOwen = classifications;
+  const owenReq = await open("relay-block-owen-to-maya", "tell Maya hey", owen);
+  const [owenCtx] = await sql`select response from platform.inbound where id=${"msg:blooio:relay-block-owen-to-maya"}`;
+  expect(owenCtx.response.context.activeItems).toBeNull();
+  const owenRes = await post(RELAY_PATH, owenReq);
+  expect(owenRes.status).toBe(200);
+  expect(await owenRes.json()).toEqual(closedNotice);
+  expect(classifications).toBe(callsBeforeOwen);
+
+  clock.advance(MINUTE);
+  expect((await post(TURN_PATH, turn(lina, "relay-block-maya", "block Maya"))).status).toBe(200);
+
+  const callsBeforeMaya = classifications;
+  const mayaReq = await open("relay-block-maya-to-lina", "tell Lina thanks again", maya);
+  const [mayaAfterCtx] = await sql`select response from platform.inbound where id=${"msg:blooio:relay-block-maya-to-lina"}`;
+  expect(mayaAfterCtx.response.context.activeItems).toBeNull();
+  const mayaRes = await post(RELAY_PATH, mayaReq);
+  expect(mayaRes.status).toBe(200);
+  expect(await mayaRes.json()).toEqual(closedNotice);
+  expect(classifications).toBe(callsBeforeMaya);
+
+  const callsBeforeLina = classifications;
+  const linaAfterReq = await open("relay-block-lina-to-maya", "tell Maya goodbye", lina);
+  const [linaAfterCtx] = await sql`select response from platform.inbound where id=${"msg:blooio:relay-block-lina-to-maya"}`;
+  expect(linaAfterCtx.response.context.activeItems).toBeNull();
+  const linaAfterRes = await post(RELAY_PATH, linaAfterReq);
+  expect(linaAfterRes.status).toBe(200);
+  expect(await linaAfterRes.json()).toEqual(closedNotice);
+  expect(classifications).toBe(callsBeforeLina);
 }, 60_000);
