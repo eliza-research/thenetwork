@@ -1500,6 +1500,8 @@ describe.skipIf(!pgAvailable)("network service, several apps (Postgres)", () => 
     expect(await count(sql`select count(*)::int as n from platform.expected_member_invitations where ciphertext is not null and queued_at is null`)).toBe(1);
     const wrongCode = first.input.text.endsWith("p") ? "a" : "p";
     await send({ ...first.input, messageId: "expected-invite-wrong-code", text: first.input.text.slice(0, -1) + wrongCode });
+    await send({ ...first.input, messageId: "expected-invite-double-dot", text: `${first.input.text}..` });
+    await send({ ...first.input, messageId: "expected-invite-question", text: `${first.input.text}?` });
     await send({ ...first.input, messageId: "expected-invite-bare-yes", text: "yes" });
     await rt.tick();
     expect(recipientSends()).toEqual([]);
@@ -1558,10 +1560,10 @@ describe.skipIf(!pgAvailable)("network service, several apps (Postgres)", () => 
 
     clock.advance(MINUTE);
     const second = await prepare("expected-invite-decline", "Dara", declinePhone);
-    expect((await send(second.input)).status).toBe(200);
+    expect((await send({ ...second.input, text: `${second.input.text}.` })).status).toBe(200);
     await rt.adapter.deliver([]);
     expect(sent.filter(request => request.to === declinePhone)).toHaveLength(1);
-    const declined = await send(turn(declinePhone, "expected-invite-decline-target", "DECLINE INVITE"));
+    const declined = await send(turn(declinePhone, "expected-invite-decline-target", "Decline invite."));
     expect(declined.status).toBe(200);
     expect((await declined.json()).replies ?? []).toEqual([]);
     const declinedSession = await authenticate(declinePhone);
