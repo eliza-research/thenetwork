@@ -61,6 +61,14 @@ describe("Local Exchange contraband, childcare & rideshare safe boundaries", () 
     expect(checkExchangeContraband("French bulldog puppies for sale $1200").reasons).toContain("live_animal_sale");
     expect(checkExchangeContraband("Send Zelle deposit to hold apartment before viewing").reasons).toContain("financial_scam");
     expect(checkExchangeContraband("Clean road bike 56cm aluminum frame, cash in person").ok).toBe(true);
+    expect(checkExchangeContraband("Gun for sale, cash in person").reasons).toContain("weapons_firearms");
+    expect(checkExchangeContraband("Selling a gun, barely used").reasons).toContain("weapons_firearms");
+    expect(checkExchangeContraband("Selling my guns").reasons).toContain("weapons_firearms");
+    expect(checkExchangeContraband("Want to buy a gun").reasons).toContain("weapons_firearms");
+    expect(checkExchangeContraband("Selling a glue gun for crafts").ok).toBe(true);
+    expect(checkExchangeContraband("Water gun for sale").ok).toBe(true);
+    expect(checkExchangeContraband("Selling a staple gun").ok).toBe(true);
+    expect(checkExchangeContraband("Top Gun poster for sale").ok).toBe(true);
   });
 
   test("refuses childcare with licensed city directory pointer and adult parent-group offer", () => {
