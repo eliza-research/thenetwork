@@ -18,8 +18,9 @@ import { computeCitySupplyDemand, runEngine } from "../src/engine.ts";
 import { exchangePackBound, exchangePackValue, exchangePairReason, exchangeStanding } from "../src/exchange.ts";
 import { memberReliabilityMultiplier, memberReliabilityTier } from "../src/filters.ts";
 import { PEON_ENGINE_CONFIG, peonPack } from "../src/packs/business/index.ts";
+import { cofounderBasePackValue, cofounderMaxBasePackCap } from "../src/packs/business/cofounder.ts";
 import { gigRateOk, type GigProfile, type GigWorkerProfile } from "../src/packs/business/gig.ts";
-import { timezoneOk } from "../src/packs/business/rules.ts";
+import { ianaUtcOffsetHours, timezoneOk } from "../src/packs/business/rules.ts";
 import { GIG_INTENT, GIG_SEARCH_INTENT, T } from "../src/packs/business/schema.ts";
 import type { CandidateProfile, JobProfile } from "../src/packs/business/profile.ts";
 import { DATING_ENGINE_CONFIG, makeDatingPack, slopProfiles } from "../src/packs/dating/index.ts";
@@ -341,6 +342,45 @@ describe("Wave 1B P0/P1 Matchmaking Upgrades", () => {
       expect(timezoneOk(cand, job("America/Chicago"))).toBe(true);
       expect(timezoneOk(cand, job("America/Denver"))).toBe(true);
       expect(timezoneOk(cand, job("Europe/London"))).toBe(false);
+      expect(ianaUtcOffsetHours("constructor")).toBeUndefined();
+      expect(ianaUtcOffsetHours("toString")).toBeUndefined();
+      expect(ianaUtcOffsetHours("__proto__")).toBeUndefined();
+    });
+
+    it("does not double-count cofounder complementarity bonus and keeps max cap >= base value", () => {
+      const mkCf = (id: MemberId, extraTags: string[]): { m: Member; f: Facet; i: Intent } => ({
+        m: baseMember(id, { apps: ["peon"] }),
+        f: {
+          id: `f-${id}`, memberId: id, app: "peon", kind: "skill", value: "cofounder",
+          tags: ["cofounder:commitment:full_time_now", "cofounder:stage:prototype", "cofounder:role:technical", ...extraTags],
+          scope: "matchable", provenance: "said", confidence: 1, confirmedByMember: true,
+        },
+        i: {
+          id: `i-${id}`, memberId: id, app: "peon", category: "professional",
+          objective: cofounderIntentObjective, details: cofounderIntentDetails,
+          status: "active", createdAt: NOW - DAY, horizonDays: 60,
+        },
+      });
+      const a = mkCf("cf_comp_a", ["cofounder:domain:climate", "cofounder:skill:engineering", "typescript"]);
+      const b = {
+        ...mkCf("cf_comp_b", ["cofounder:domain:climate", "cofounder:skill:sales", "growth"]),
+      };
+      b.f = {
+        ...b.f,
+        tags: ["cofounder:commitment:full_time_now", "cofounder:stage:prototype", "cofounder:role:gtm", "cofounder:domain:climate", "cofounder:skill:sales", "growth"],
+      };
+      const w = new World(
+        emptyInput({ members: [a.m, b.m], facets: [a.f, b.f], intents: [a.i, b.i] }),
+        resolveConfig(PEON_ENGINE_CONFIG),
+        localEmbed,
+        peonPack,
+      );
+      const pa = w.match.profiles.find(p => p.memberId === "cf_comp_a")!;
+      const pb = w.match.profiles.find(p => p.memberId === "cf_comp_b")!;
+      const val = cofounderBasePackValue(w, pa, pb);
+      expect(val).toBe(830);
+      expect(cofounderMaxBasePackCap(w, pa, false)).toBeGreaterThanOrEqual(val);
+      expect(cofounderMaxBasePackCap(w, pb, false)).toBeGreaterThanOrEqual(val);
     });
 
     it("blocks cofounder pairs with disjoint explicit domains or incompatible equity models", async () => {

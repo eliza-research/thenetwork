@@ -641,5 +641,30 @@ describe.skipIf(!pgAvailable)("migrations (Postgres)", () => {
         await store.close();
       }
     });
+
+    test("0127 catalog: zero RLS-enabled tables lack FORCE ROW LEVEL SECURITY and marketing tables enforce RLS", async () => {
+      const missingForce = await sql<{ fqname: string }[]>`
+        select n.nspname || '.' || c.relname as fqname
+        from pg_class c
+        join pg_namespace n on n.oid = c.relnamespace
+        where c.relkind in ('r', 'p')
+          and n.nspname not in ('pg_catalog', 'information_schema')
+          and c.relrowsecurity = true
+          and c.relforcerowsecurity = false
+        order by 1
+      `;
+      expect(missingForce).toEqual([]);
+
+      const unprotectedMarketing = await sql<{ fqname: string }[]>`
+        select n.nspname || '.' || c.relname as fqname
+        from pg_class c
+        join pg_namespace n on n.oid = c.relnamespace
+        where c.relkind in ('r', 'p')
+          and n.nspname = 'marketing'
+          and (c.relrowsecurity = false or c.relforcerowsecurity = false)
+        order by 1
+      `;
+      expect(unprotectedMarketing).toEqual([]);
+    });
   });
 });

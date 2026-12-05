@@ -154,7 +154,7 @@ function warmNeighborsOf(w: World): Map<MemberId, ReadonlySet<MemberId>> {
   };
   for (const e of w.input.edges ?? []) {
     if (
-      e.type !== "vouched_for" && e.type !== "knows" && e.type !== "met"
+      e.type !== "vouched_for" && e.type !== "knows"
       && e.type !== "enjoyed" && e.type !== "would_interact_again" && e.type !== "invited_by"
     ) continue;
     const from = w.canonical(e.from);
@@ -169,7 +169,6 @@ function warmNeighborsOf(w: World): Map<MemberId, ReadonlySet<MemberId>> {
 }
 
 const FRIEND_TWO_HOP_CAP = 60;
-const FRIEND_SLOT_OVERLAP_CAP = 20;
 
 function twoHopWarmthBonus(w: World, a: MemberId, b: MemberId): number {
   const map = warmNeighborsOf(w);
@@ -185,30 +184,10 @@ function twoHopWarmthBonus(w: World, a: MemberId, b: MemberId): number {
   return Math.min(FRIEND_TWO_HOP_CAP, Math.round(25 * Math.log(1 + shared)));
 }
 
-function scheduleSlotOverlapBonus(w: World, a: MemberId, b: MemberId): number {
-  const sa = friendsInfo(w).get(a)?.standing;
-  const sb = friendsInfo(w).get(b)?.standing;
-  if (!sa?.length || !sb?.length) return 0;
-  const keysA = new Set<string>();
-  for (const s of sa) for (const d of s.byDay) keysA.add(`${d}:${s.startHour}`);
-  let overlap = 0;
-  const seenB = new Set<string>();
-  for (const s of sb) {
-    for (const d of s.byDay) {
-      const k = `${d}:${s.startHour}`;
-      if (seenB.has(k)) continue;
-      seenB.add(k);
-      if (keysA.has(k)) overlap++;
-    }
-  }
-  if (overlap === 0) return 0;
-  return Math.min(FRIEND_SLOT_OVERLAP_CAP, Math.round((FRIEND_SLOT_OVERLAP_CAP * Math.min(3, overlap)) / 3));
-}
-
 function friendsPackValue(w: World, a: MatchProfile, b: MatchProfile): number {
   const base = baseFriendUtility(w, a, b);
   const tagBonus = friendsTagBonus(w, a, b);
-  const sharedContextBonus = twoHopWarmthBonus(w, a.memberId, b.memberId) + scheduleSlotOverlapBonus(w, a.memberId, b.memberId);
+  const sharedContextBonus = twoHopWarmthBonus(w, a.memberId, b.memberId);
   if (isMinor(w, a.memberId) || isMinor(w, b.memberId)) {
     const total = tagBonus + sharedContextBonus;
     return total === 0 ? base : Math.min(pairValueScale, base + total);
@@ -281,8 +260,7 @@ function friendsPackBound(w: World, a: MatchProfile, b: MatchProfile): number {
   const clsA = a.packClass ?? 0;
   const clsB = b.packClass ?? 0;
   const tagCap = ((clsA & 2) !== 0 && (clsB & 2) !== 0) ? TAG_DELTA_CAP_BY_LANE.Friend : 0;
-  const sharedCap = (((clsA & 4) !== 0 && (clsB & 4) !== 0) ? FRIEND_TWO_HOP_CAP : 0)
-    + (((clsA & 8) !== 0 && (clsB & 8) !== 0) ? FRIEND_SLOT_OVERLAP_CAP : 0);
+  const sharedCap = ((clsA & 4) !== 0 && (clsB & 4) !== 0) ? FRIEND_TWO_HOP_CAP : 0;
   const commonCap = tagCap + sharedCap;
   if ((clsA & 1) === 0 && (clsB & 1) === 0) return commonCap === 0 ? base : Math.min(pairValueScale, base + commonCap);
   if (isMinor(w, a.memberId) || isMinor(w, b.memberId)) return commonCap === 0 ? base : Math.min(pairValueScale, base + commonCap);
@@ -310,7 +288,6 @@ function friendsPackClass(w: World, entity: MatchEntity): number {
   }
   if (memberStructuredTags(w, entity.memberId, "Friend").length > 0) cls |= 2;
   if ((warmNeighborsOf(w).get(entity.memberId)?.size ?? 0) > 0) cls |= 4;
-  if ((friendsInfo(w).get(entity.memberId)?.standing.length ?? 0) > 0) cls |= 8;
   return cls;
 }
 
@@ -318,8 +295,7 @@ function friendsPackClassCap(w: World, a: MatchProfile, partnerClass: number, un
   if (!untouched) return pairValueScale;
   const clsA = a.packClass ?? 0;
   const tagCap = ((clsA & 2) !== 0 && (partnerClass & 2) !== 0) ? TAG_DELTA_CAP_BY_LANE.Friend : 0;
-  const sharedCap = (((clsA & 4) !== 0 && (partnerClass & 4) !== 0) ? FRIEND_TWO_HOP_CAP : 0)
-    + (((clsA & 8) !== 0 && (partnerClass & 8) !== 0) ? FRIEND_SLOT_OVERLAP_CAP : 0);
+  const sharedCap = ((clsA & 4) !== 0 && (partnerClass & 4) !== 0) ? FRIEND_TWO_HOP_CAP : 0;
   const commonCap = tagCap + sharedCap;
   if ((clsA & 1) === 0 && (partnerClass & 1) === 0) return Math.min(pairValueScale, FRIEND_UNTOUCHED_BASE_CAP + commonCap);
   if (isMinor(w, a.memberId)) return Math.min(pairValueScale, FRIEND_UNTOUCHED_BASE_CAP + commonCap);

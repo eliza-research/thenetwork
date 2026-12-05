@@ -676,10 +676,9 @@ export function planFriendshipWeek(w: World, inp: FriendshipWeekInput, pol: Frie
     const lowest = new Map<MemberId, number>(), total = new Map<MemberId, number>(), warm = new Map<MemberId, boolean>();
     const before = (x: MemberId, y: MemberId) => {
       if (warm.get(x) !== warm.get(y)) return warm.get(x)!;
-      const sx = lowest.get(x)! + energyBalanceBonus(members, x);
-      const sy = lowest.get(y)! + energyBalanceBonus(members, y);
-      if (sx !== sy) return sx > sy;
-      return total.get(x)! > total.get(y)!;
+      if (lowest.get(x) !== lowest.get(y)) return lowest.get(x)! > lowest.get(y)!;
+      if (total.get(x) !== total.get(y)) return total.get(x)! > total.get(y)!;
+      return energyBalanceBonus(members, x) > energyBalanceBonus(members, y);
     };
     let counted = 0;
     while (members.length < invite) {

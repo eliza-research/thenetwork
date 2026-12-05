@@ -26,6 +26,7 @@ import {
 import { computeDensityTier } from "./generated/suggestionFlow.ts";
 import { LeakGuard } from "./guard.ts";
 import { hammingDistance64, simHash64 } from "./pacing/compliance.ts";
+import { canBeMatched, isMinor } from "./policy.ts";
 import { listedEventMinimumAge } from "./public-event-age.ts";
 import type { MemberRedLines } from "./redLines.ts";
 import { directedTagAffinityPm } from "./tags/affinity.ts";
@@ -714,7 +715,7 @@ export function rankExternalRecs(
   memberCtx: ExternalRecRankContext,
   nowMs: number,
 ): RankedExternalRec[] {
-  const minor = memberCtx.isMinor === true || memberCtx.age < 18;
+  const minor = memberCtx.isMinor === true || isMinor(memberCtx.age);
   const dedup = new Set<string>(memberCtx.excludedRecIds ?? []);
   for (const fb of memberCtx.feedbackHistory ?? []) {
     if (fb.action === "dismissed" || fb.action === "reported_scam" || fb.action === "went") {
@@ -1003,8 +1004,8 @@ function defaultUtilityFloorFor(app: AppId | DomainId, lane?: string): number {
 
 export function evaluateOpportunityRoute(input: OpportunityRouteInput): OpportunityRouteDecision {
   const clamp1000 = (n: number) => Math.max(0, Math.min(1000, Math.round(Number.isFinite(n) ? n : 0)));
-  const minor = input.isMinor === true || input.age < 18;
-  const adult = !minor && input.age >= 18 && input.age <= 120;
+  const minor = input.isMinor === true || isMinor(input.age);
+  const adult = !minor && canBeMatched(input.age);
   const isDating = isDatingDomain(input.app) || input.lane?.toLowerCase() === "date";
   const isFriends = isFriendshipDomain(input.app) || input.lane?.toLowerCase() === "friend";
   const isNtwrk = input.app === "ntwrk";

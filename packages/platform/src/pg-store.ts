@@ -1086,9 +1086,11 @@ export class PgPeopleStore implements PeopleStore {
         `;
       }
       if (hash || memberIds.length) {
-        const [privs] = await tx<{ can_del_cal: boolean; can_del_wi: boolean }[]>`
+        const [privs] = await tx<{ can_del_cal: boolean; can_del_wi: boolean; can_del_seed_attr: boolean; can_upd_mkt_humans: boolean }[]>`
           select (to_regclass('platform.calendar_invites') is not null and has_table_privilege('platform.calendar_invites', 'DELETE')) as can_del_cal,
-                 (to_regclass('network.work_intros') is not null and has_table_privilege('network.work_intros', 'DELETE')) as can_del_wi
+                 (to_regclass('network.work_intros') is not null and has_table_privilege('network.work_intros', 'DELETE')) as can_del_wi,
+                 (to_regclass('platform.seed_invitation_attributions') is not null and has_table_privilege('platform.seed_invitation_attributions', 'DELETE')) as can_del_seed_attr,
+                 (to_regclass('marketing.humans') is not null and has_table_privilege('marketing.humans', 'UPDATE')) as can_upd_mkt_humans
         `;
         if (privs?.can_del_cal) {
           await tx`
@@ -1097,7 +1099,26 @@ export class PgPeopleStore implements PeopleStore {
                or (${memberIds.length > 0} and member_id = any(${tx.array(memberIds, "TEXT")}))
           `;
         }
-        if (privs?.can_del_wi && memberRows.length) {
+        if (hash && privs?.can_upd_mkt_humans) {
+          await tx`
+            update marketing.humans
+            set display_name = '[erased]',
+                email = null,
+                contact_email = null,
+                handle = null,
+                profile_url = null,
+                payout_account_ref = null,
+                phone_hash = case when ${releaseHeldPhone} then null else phone_hash end,
+                platform_phone_hash = case when ${releaseHeldPhone} then null else platform_phone_hash end,
+                stopped = true,
+                stop_reason = coalesce(stop_reason, 'erasure_requested'),
+                stopped_at = coalesce(stopped_at, ${ts(at)}),
+                metadata = '{}'::jsonb,
+                updated_at = ${ts(at)}
+            where phone_hash = ${hash} or platform_phone_hash = ${hash}
+          `;
+        }
+        if ((privs?.can_del_wi || privs?.can_del_seed_attr) && memberRows.length) {
           const [prevAppScope] = await tx<{ app_id: string | null }[]>`
             select current_setting('app.app_id', true) as app_id
           `;
@@ -1110,15 +1131,24 @@ export class PgPeopleStore implements PeopleStore {
           try {
             for (const [appId, appMemberIds] of membersByApp) {
               await tx`select set_config('app.app_id', ${appId}, true)`;
-              await tx`
-                delete from network.work_intros
-                where app_id = ${appId}
-                  and opportunity_id in (
-                    select opportunity_id from network.participations
-                    where app_id = ${appId}
-                      and member_id = any(${tx.array(appMemberIds, "TEXT")})
-                  )
-              `;
+              if (privs.can_del_wi) {
+                await tx`
+                  delete from network.work_intros
+                  where app_id = ${appId}
+                    and opportunity_id in (
+                      select opportunity_id from network.participations
+                      where app_id = ${appId}
+                        and member_id = any(${tx.array(appMemberIds, "TEXT")})
+                    )
+                `;
+              }
+              if (privs.can_del_seed_attr) {
+                await tx`
+                  delete from platform.seed_invitation_attributions
+                  where app_id = ${appId}
+                    and member_id = any(${tx.array(appMemberIds, "TEXT")})
+                `;
+              }
             }
           } finally {
             await tx`select set_config('app.app_id', ${prevAppScope?.app_id ?? ""}, true)`;

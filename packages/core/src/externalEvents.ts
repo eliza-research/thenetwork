@@ -25,6 +25,8 @@ export const LUMA_CREATE_EVENT_URL = `${LUMA_API_BASE}${LUMA_CREATE_EVENT_PATH}`
 export const LUMA_CREATE_OUTCOME_UNKNOWN = "luma_create_outcome_unknown";
 export const LUMA_UPDATE_GUEST_STATUS_PATH = "/v1/events/guests/update-status";
 export const LUMA_UPDATE_GUEST_STATUS_URL = `${LUMA_API_BASE}${LUMA_UPDATE_GUEST_STATUS_PATH}`;
+export const LUMA_CANCEL_EVENT_PATH = "/v1/events/cancel";
+export const LUMA_CANCEL_EVENT_URL = `${LUMA_API_BASE}${LUMA_CANCEL_EVENT_PATH}`;
 export const MEETUP_GRAPHQL_ENDPOINT = "https://api.meetup.com/gql-ext";
 
 export function resolveLumaApiBase(env: DevLoopbackEnv = process.env): string {
@@ -1384,4 +1386,123 @@ export async function dispatchMeetupPollRsvps(
     poll,
     data: executed.data,
   };
+}
+
+const MEETUP_CANCEL_EVENT_MUTATION = `mutation CancelEvent($input: CancelEventInput!) {
+  cancelEvent(input: $input) {
+    event {
+      id
+      status
+    }
+    errors {
+      code
+      message
+      field
+    }
+  }
+}`;
+
+export interface DispatchLumaCancelEventOptions {
+  apiKey: string;
+  eventId: string;
+  baseUrl?: string;
+  env?: Record<string, string | undefined>;
+  fetchFn?: typeof fetch;
+  allowLiveNetwork?: boolean;
+}
+
+export interface DispatchMeetupCancelEventOptions {
+  accessToken: string;
+  eventId: string;
+  graphqlUrl?: string;
+  env?: Record<string, string | undefined>;
+  fetchFn?: typeof fetch;
+  allowLiveNetwork?: boolean;
+}
+
+export interface DispatchCancelEventResult {
+  ok: boolean;
+  status?: number;
+  error?: string;
+}
+
+export async function dispatchLumaCancelEvent(
+  opts: DispatchLumaCancelEventOptions
+): Promise<DispatchCancelEventResult> {
+  if (!opts.apiKey.trim() || !opts.eventId.trim()) {
+    return { ok: false, error: "missing_luma_credentials" };
+  }
+  const base = opts.baseUrl?.trim() ? opts.baseUrl.trim().replace(/\/+$/, "") : resolveLumaApiBase(opts.env);
+  const request: HttpRequestSpec = {
+    url: `${base}${LUMA_CANCEL_EVENT_PATH}`,
+    method: "POST",
+    headers: {
+      "x-luma-api-key": opts.apiKey,
+      "content-type": "application/json",
+    },
+    body: {
+      event_api_id: opts.eventId,
+    },
+  };
+  const executed = await executeExternalEventRequest(request, {
+    fetchImpl: opts.fetchFn,
+    allowLiveNetwork: opts.allowLiveNetwork,
+    env: opts.env,
+  });
+  if (!executed.ok) {
+    return {
+      ok: false,
+      ...(executed.status ? { status: executed.status } : {}),
+      error: executed.reason,
+    };
+  }
+  return { ok: true, status: executed.status };
+}
+
+export async function dispatchMeetupCancelEvent(
+  opts: DispatchMeetupCancelEventOptions
+): Promise<DispatchCancelEventResult> {
+  if (!opts.accessToken.trim() || !opts.eventId.trim()) {
+    return { ok: false, error: "missing_meetup_credentials" };
+  }
+  const url = opts.graphqlUrl?.trim() || resolveMeetupGraphqlUrl(opts.env);
+  const request: HttpRequestSpec = {
+    url,
+    method: "POST",
+    headers: {
+      authorization: `Bearer ${opts.accessToken}`,
+      "content-type": "application/json",
+    },
+    body: {
+      query: MEETUP_CANCEL_EVENT_MUTATION,
+      variables: { input: { eventId: opts.eventId } },
+    },
+  };
+  const executed = await executeExternalEventRequest(request, {
+    fetchImpl: opts.fetchFn,
+    allowLiveNetwork: opts.allowLiveNetwork,
+    env: opts.env,
+  });
+  if (!executed.ok) {
+    return {
+      ok: false,
+      ...(executed.status ? { status: executed.status } : {}),
+      error: executed.reason,
+    };
+  }
+  if (Array.isArray(executed.data.errors) && executed.data.errors.length > 0) {
+    return { ok: false, status: executed.status, error: "graphql_error" };
+  }
+  const dataObj =
+    executed.data.data && typeof executed.data.data === "object"
+      ? (executed.data.data as Record<string, unknown>)
+      : {};
+  const cancelEvent =
+    dataObj.cancelEvent && typeof dataObj.cancelEvent === "object"
+      ? (dataObj.cancelEvent as Record<string, unknown>)
+      : {};
+  if (Array.isArray(cancelEvent.errors) && cancelEvent.errors.length > 0) {
+    return { ok: false, status: executed.status, error: "meetup_cancel_event_error" };
+  }
+  return { ok: true, status: executed.status };
 }
