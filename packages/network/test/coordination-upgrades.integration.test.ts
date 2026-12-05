@@ -366,8 +366,8 @@ describe("Coordination P0/P1/P2 pure network regressions", () => {
     });
     expect(okEmail.ok).toBe(true);
     expect(seen).toHaveLength(1);
-    expect(seen[0]!.body.to).toEqual(["cand@example.com", "mgr@example.com"]);
-    expect(seen[0]!.body.cc).toBeUndefined();
+    expect(seen[0]!.body.to).toEqual(["cand@example.com"]);
+    expect(seen[0]!.body.cc).toEqual(["mgr@example.com"]);
     expect(seen[0]!.body.tags).toEqual([
       { name: "opportunity_id", value: "opp-ok" },
       { name: "app", value: "peon" },

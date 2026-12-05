@@ -23,6 +23,7 @@ import {
   type SanitizedExternalQuery,
 } from "@thenetwork/core";
 import type { SQL } from "../../../core/src/runtime/postgres.ts";
+import { platformEnv } from "../env.ts";
 import { filterExcludedEmployers } from "./career.ts";
 import { eventPassesRedLines } from "./events.ts";
 import { parameterizeLocalExchangeUrl } from "./local-exchange.ts";
@@ -133,9 +134,7 @@ function resolveRuntimeEnv(
   env: Record<string, string | undefined>,
 ): RuntimeEnvironment {
   if (explicit) return explicit;
-  const raw = (env.NETWORK_ENV ?? env.NODE_ENV ?? "dev").trim().toLowerCase();
-  if (raw === "production" || raw === "staging" || raw === "test") return raw;
-  return "dev";
+  return platformEnv(env) ?? "dev";
 }
 
 export class CompositeExternalRecProvider {
