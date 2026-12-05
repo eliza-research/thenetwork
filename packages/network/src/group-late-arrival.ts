@@ -19,11 +19,18 @@ export function isLateArrivalAdmitted(opts: { panicTriggered?: boolean; blocked?
   return !opts.panicTriggered && !opts.blocked;
 }
 
-const LATE_ARRIVAL_REPORT_RX = /^(?:(?:sorry[,!\s]+)?(?:(?:i['’]m|i am|im)\s+)?(?:running\s+(?:(?:about|like)\s+)?(?:(?:a\s+few\s+(?:min|mins|minutes?)|(?:half\s+an?|an?|\d+(?:\.\d+)?)\s*(?:hours?|hrs?)|\d{1,3}\s*(?:min|mins|minutes?))\s+)?(?:late|behind)|(?:about\s+|like\s+)?(?:a\s+few\s+(?:min|mins|minutes?)|(?:half\s+an?|an?|\d+(?:\.\d+)?)\s*(?:hours?|hrs?)|\d{1,3}\s*(?:min|mins|minutes?))\s+(?:late|behind)|(?:(?:i['’]ll|i will)\s+be|(?:going to|gonna)\s+be)\s+(?:(?:about|like)\s+)?(?:(?:a\s+few\s+(?:min|mins|minutes?)|(?:half\s+an?|an?|\d+(?:\.\d+)?)\s*(?:hours?|hrs?)|\d{1,3}\s*(?:min|mins|minutes?))\s+)?(?:late|behind))(?:\s*[,(-]?\s*(?:about\s+|like\s+|in\s+|by\s+)?(?:a\s+few\s+(?:min|mins|minutes?)|(?:half\s+an?|an?|\d+(?:\.\d+)?)\s*(?:hours?|hrs?)|\d{1,3}\s*(?:min|mins|minutes?))\s*\)?)?)[.!]*$/i;
+const LATE_ARRIVAL_REPORT_RX = /^(?:(?:sorry[,!\s]+)?(?:(?:i['’]m|i am|im)\s+)?(?:running\s+(?:(?:about|like)\s+)?(?:(?:(?:an?|\d+(?:\.\d+)?)\s+hours?\s+and\s+(?:(?:a\s+)?half|\d{1,3}\s*(?:min|mins|minutes?))|a\s+few\s+(?:min|mins|minutes?)|(?:half\s+an?|an?|\d+(?:\.\d+)?)\s*(?:hours?|hrs?)|\d{1,3}\s*(?:min|mins|minutes?))\s+)?(?:late|behind)|(?:about\s+|like\s+)?(?:(?:an?|\d+(?:\.\d+)?)\s+hours?\s+and\s+(?:(?:a\s+)?half|\d{1,3}\s*(?:min|mins|minutes?))|a\s+few\s+(?:min|mins|minutes?)|(?:half\s+an?|an?|\d+(?:\.\d+)?)\s*(?:hours?|hrs?)|\d{1,3}\s*(?:min|mins|minutes?))\s+(?:late|behind)|(?:(?:i['’]ll|i will)\s+be|(?:going to|gonna)\s+be)\s+(?:(?:about|like)\s+)?(?:(?:(?:an?|\d+(?:\.\d+)?)\s+hours?\s+and\s+(?:(?:a\s+)?half|\d{1,3}\s*(?:min|mins|minutes?))|a\s+few\s+(?:min|mins|minutes?)|(?:half\s+an?|an?|\d+(?:\.\d+)?)\s*(?:hours?|hrs?)|\d{1,3}\s*(?:min|mins|minutes?))\s+)?(?:late|behind))(?:\s*[,(-]?\s*(?:about\s+|like\s+|in\s+|by\s+)?(?:(?:an?|\d+(?:\.\d+)?)\s+hours?\s+and\s+(?:(?:a\s+)?half|\d{1,3}\s*(?:min|mins|minutes?))|a\s+few\s+(?:min|mins|minutes?)|(?:half\s+an?|an?|\d+(?:\.\d+)?)\s*(?:hours?|hrs?)|\d{1,3}\s*(?:min|mins|minutes?))\s*\)?)?)[.!]*$/i;
 const LATE_ARRIVAL_ETA_RX = /\b(half\s+an?|an?|\d+(?:\.\d+)?)\s*(min|mins|minutes?|hours?|hrs?)\b/i;
+const LATE_ARRIVAL_COMPOUND_ETA_RX = /\b((?:an?|\d+(?:\.\d+)?))\s+hours?\s+and\s+(?:(?:a\s+)?half|(\d{1,3})\s*(?:min|mins|minutes?))\b/i;
 
 /** Extract a bounded ETA in minutes from a direct late-arrival text, if present. */
 export function parseLateArrivalEtaMinutes(body: string): number | undefined {
+  const c = LATE_ARRIVAL_COMPOUND_ETA_RX.exec(body.trim());
+  if (c) {
+    const hours = c[1]!.toLowerCase() === "a" || c[1]!.toLowerCase() === "an" ? 1 : Number(c[1]);
+    const minutes = c[2] ? hours * 60 + Number(c[2]) : hours * 60 + 30;
+    return Number.isFinite(minutes) ? Math.min(90, Math.max(1, Math.round(minutes))) : undefined;
+  }
   const m = LATE_ARRIVAL_ETA_RX.exec(body.trim());
   if (!m) return undefined;
   const stated = m[1]!.toLowerCase();
