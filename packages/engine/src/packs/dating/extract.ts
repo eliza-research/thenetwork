@@ -291,7 +291,7 @@ function readGender(t: string, asked?: OnboardField): GenderReading {
     for (const m of all(ORIENT_ALONE_RX, s.text)) {
       out.orientation = cand(ORIENT_WORDS[(m[1] ?? m[2] ?? m[3])!]!, s, m, 0.95);
     }
-    for (const m of all(new RegExp(`\\b${ME}\\s+(?:a\\s+)?(trans|transgender|cis|cisgender)(?=\\s*(?:$|[,.!?;:)]|(?:and|btw|fwiw|here|too|myself|lol)\\b))`), s.text)) {
+    for (const m of all(new RegExp(`\\b${ME}\\s+(?:an\\s+openly\\s+|a\\s+(?:proudly\\s+)?|(?:openly\\s+|proudly\\s+)(?:a\\s+)?)?(trans|transgender|cis|cisgender)(?=\\s*(?:$|[,.!?;:)])|\\s+(?:and|btw|fwiw|here|too|myself|lol|person|human)\\b(?!'))`), s.text)) {
       if (!out.identity) out.identity = cand(m[1]!.startsWith("trans") ? "trans" : "cis", s, m, 0.95);
     }
   }

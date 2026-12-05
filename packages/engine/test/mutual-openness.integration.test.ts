@@ -113,6 +113,23 @@ describe("Date onboarding never infers who a member seeks", () => {
     expect(orientTag("I'm an ace at chess")).toBeUndefined();
     expect(orientTag("I'm openly an ace pilot")).toBeUndefined();
   });
+
+  it("reads stated trans status from plain person wording", () => {
+    const transTag = (text: string) => slopOnboardTags(extractSlopProfile([text])).tags.find(t => t.tag.startsWith("romance:trans:"))?.tag;
+    expect(transTag("I'm a trans person")).toBe("romance:trans:yes");
+    expect(transTag("I'm openly trans")).toBe("romance:trans:yes");
+    expect(transTag("I'm openly a trans person")).toBe("romance:trans:yes");
+    expect(transTag("I'm an openly trans person")).toBe("romance:trans:yes");
+    expect(transTag("I'm a cis person")).toBe("romance:trans:no");
+    expect(transTag("I'm proudly a cis person")).toBe("romance:trans:no");
+    expect(transTag("I'm a trans human")).toBe("romance:trans:yes");
+    expect(transTag("I'm open to trans people")).toBeUndefined();
+    expect(transTag("I'm not trans")).toBeUndefined();
+    expect(transTag("I'm a transhuman")).toBeUndefined();
+    expect(transTag("I'm a trans person's partner")).toBeUndefined();
+    expect(transTag("I'm a cis person's partner")).toBeUndefined();
+    expect(transTag("I'm a trans human's partner")).toBeUndefined();
+  });
 });
 
 describe("Friend openness", () => {
