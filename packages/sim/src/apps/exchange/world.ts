@@ -141,6 +141,12 @@ export interface ExchangeWorldRun {
     readonly minorRefused: number;
     readonly minorTotal: number;
   };
+  readonly availabilityIntake: {
+    readonly repliesListed: number;
+    readonly repliesTotal: number;
+    readonly giveawaysListed: number;
+    readonly giveawaysTotal: number;
+  };
   readonly matchedPairs: readonly {
     readonly proposalId: string;
     readonly aId: MemberId;
@@ -408,6 +414,10 @@ export async function runExchangeWorld(seed: number): Promise<ExchangeWorldRun> 
     const r = parseExchangeCommand("Sell commuter bike $300 in Brooklyn", { age, source: "thread", defaultCity: "nyc" });
     if (r.kind === "refused" && r.reason === "adults_only") minorRefused++;
   }
+  const availabilityReplies = ["free tonight?", "Free after 6", "free this weekend", "free on Sunday", "free most evenings", "free evenings", "free all day tomorrow", "free at 7", "free 7pm", "free in an hour", "free in 30 minutes", "free in 20 min", "free 6:30", "free in a bit", "free now", "free after work", "free saturday afternoon", "free Tuesdays and Thursdays", "free", "Free!"];
+  const giveaways = ["free bookshelf, pickup in Astoria", "free tickets to the Knicks game Friday", "free night stand", "free nightstand", "free all my moving boxes", "free 6 chairs", "free 2 tickets", "free 10 inch pan", "free in box", "free in 2 sizes, kids rain boots", "free today only: kids bike", "free tomorrow: moving boxes, come grab them", "free this weekend: patio chairs", "free tonight only - dresser on the curb", "free on the weekend, couch too heavy to move", "free in an hour: leftover pizza", "free 6:30 pickup, bookshelf", "free tonight dresser on the curb", "free saturday afternoon, couch", "free tomorrow: giving away my old lamp", "free tonight, pick up by 9, ikea shelf", "free tomorrow: crib", "free tonight: winter coat", "free today: air conditioner", "free tonight: kids rain boots", "free tomorrow: patio set", "free this weekend: piano", "free saturday: tennis racket", "free saturday: board games at mine", "free now, desk on the curb", "free this weekend: toddler toys", "free tonight for anyone who wants my couch", "free tonight if anyone wants my couch", "free tonight anyone want these chairs", "free today, anyone need a desk", "free tomorrow if anyone wants to grab my old desk", "free tonight for anyone who needs it", "free tonight if anyone is after a couch"];
+  const unchangedFromDevelop = ["Free Saturday afternoon, anyone up for tennis?", "free saturday, tennis anyone", "free tonight: dinner and a movie", "free tonight: drinks at 8", "free tonight: movie night at mine", "free tonight - drinks", "free tonight, dinner", "free tomorrow, hiking", "free after work, gym", "free later, pickup basketball", "free tonight - pick up some food with me", "free tomorrow, come grab a coffee with me", "free sunday: brunch?", "free sat, sun too", "free tonight, lmk", "free at 7, can you pick up coffee?", "free saturday, can you help me move a couch?", "free tonight if anyone wants to hang, lmk", "free tonight if anyone wants to grab a drink", "free this weekend if anyone wants to grab drinks", "free tomorrow lmk", "free tomorrow if anyone wants to grab some food"];
+  const intakeKind = (t: string) => parseExchangeCommand(t, { age: 30, source: "thread", defaultCity: "nyc" }).kind;
 
   const input: EngineInput = {
     now,
@@ -476,6 +486,12 @@ export async function runExchangeWorld(seed: number): Promise<ExchangeWorldRun> 
       childcareTotal: childcareTexts.length,
       minorRefused,
       minorTotal: 3,
+    },
+    availabilityIntake: {
+      repliesListed: availabilityReplies.filter(t => intakeKind(t) !== "none").length,
+      repliesTotal: availabilityReplies.length,
+      giveawaysListed: [...giveaways, ...unchangedFromDevelop].filter(t => intakeKind(t) === "command").length,
+      giveawaysTotal: giveaways.length + unchangedFromDevelop.length,
     },
     matchedPairs,
     randomCompatibleRate,
