@@ -311,6 +311,11 @@ export class PgStore implements NetworkStore {
       const goneOpps = ids(prev[0]?.opps).filter(x => !oppIds.has(x));
       const goneReqs = ids(prev[0]?.reqs).filter(x => !reqIds.has(x));
       if (goneOpps.length) await tx`delete from network.opportunities where id in ${tx(goneOpps)}`;
+      if (goneOpps.length) {
+        const [{ holds }] = await tx`select to_regclass('platform.venue_concurrent_holds') is not null as holds`;
+        if (holds) await tx`update platform.venue_concurrent_holds set status = 'released', updated_at = now()
+          where app_id = ${this.app} and status = 'active' and opportunity_id in ${tx(goneOpps)}`;
+      }
       if (goneReqs.length) await tx`delete from network.requests where id in ${tx(goneReqs)}`;
       // Participations are rewritten for every opportunity the state holds: a re-roll or a decline
       // (forget) changes who is in it. Gone opportunities lose theirs by the cascade.
