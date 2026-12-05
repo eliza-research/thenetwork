@@ -328,6 +328,7 @@ import {
   GmailComposeNotStarted,
   GmailLocalAdapter,
   type GmailLocalStatus,
+  isBareNoReply,
   isGmailMailbox,
   openGmailDraft,
 } from "./adapters/gmail-draft.ts";
@@ -1385,6 +1386,7 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
     fallbackCampaignId?: string;
     allVips?: VipProspect[];
     campaignById?: Map<string, Campaign>;
+    answered?: boolean;
   }): Promise<void> => {
     const normalizedEmail = input.senderEmail.trim().toLowerCase();
     const emailHash = keyedContactHash("email", normalizedEmail, env) ?? normalizedEmail;
@@ -1394,7 +1396,7 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
         campaignId: input.existing?.campaignId ?? input.fallbackCampaignId ?? null,
         surface: "outreach",
         isCold: false,
-        answered: true,
+        answered: input.answered ?? true,
       })
       .catch(() => undefined);
     const vips = input.allVips ?? (await opts.store.listVipProspects({ status: "invited", limit: 500 }));
@@ -1514,6 +1516,7 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
               fallbackCampaignId: pollOpts?.campaignId,
               allVips,
               campaignById,
+              answered: !isBareNoReply(msg.snippet),
             });
           }
         }
