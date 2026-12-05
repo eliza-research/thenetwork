@@ -12,11 +12,12 @@ import { fileAt } from "../../packages/core/src/runtime/files.ts";
 import { createPublicApi } from "../../packages/platform/src/api.ts";
 import { MemoryPeopleStore } from "../../packages/platform/src/store.ts";
 import { buildSite, site } from "../../sites/sites.ts";
+import { importE2ePlaywright, runBrowserE2e } from "./playwright.ts";
 
-const browserTest = process.env.PLAYWRIGHT_MODULE ? test : test.skip;
+const browserTest = runBrowserE2e ? test : test.skip;
 
 browserTest("failed security checks give recovery feedback, a passed check clears only that feedback, and no code is sent without a passed check", async () => {
-  const { chromium } = await import(process.env.PLAYWRIGHT_MODULE!);
+  const { chromium } = await importE2ePlaywright();
   const out = mkdtempSync(join(tmpdir(), "auth-feedback-build-"));
   const built = await buildSite(site("peon"), out, { ...process.env, TURNSTILE_SITE_KEY: "sdk-callback-fixture" });
   expect(built).toMatchObject({ ok: true });

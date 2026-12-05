@@ -14,11 +14,12 @@ import { createPublicApi } from "../../packages/platform/src/api.ts";
 import { APPS } from "../../packages/platform/src/apps.ts";
 import { MemoryPeopleStore } from "../../packages/platform/src/store.ts";
 import { buildSite, site } from "../../sites/sites.ts";
+import { importE2ePlaywright, runBrowserE2e } from "./playwright.ts";
 
-const browserTest = process.env.PLAYWRIGHT_MODULE ? test : test.skip;
+const browserTest = runBrowserE2e ? test : test.skip;
 
 browserTest("the built Peon join page keeps an invitation in the same verified account's consent request", async () => {
-  const { chromium } = await import(process.env.PLAYWRIGHT_MODULE!);
+  const { chromium } = await importE2ePlaywright();
   const out = mkdtempSync(join(tmpdir(), "peon-invitation-"));
   const built = await buildSite(site("peon"), out, { PLATFORM_ENV: "dev" });
   expect(built).toMatchObject({ ok: true });

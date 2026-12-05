@@ -1,6 +1,6 @@
 // spec/photoUploadLink.md, "Story: Add my photos with a private one-time link"
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import { SQL } from "../../packages/core/src/runtime/postgres.ts";
 import { svcSign } from "../../packages/core/src/svc/svc-auth.ts";
 import { TURN_PATH, type TurnRequest } from "../../packages/core/src/svc/contract.ts";
@@ -165,12 +165,10 @@ describe.skipIf(!pgAvailable)("spec/photoUploadLink.md, \"Story: Add my photos w
     await sql.begin(async tx => {
       await tx`update platform.memberships set state = 'restricted' where person_id = ${personId}::uuid and app_id = 'slop'`;
       result = act();
-      for (let i = 0; i < 100; i++) {
+      await vi.waitFor(async () => {
         const [{ n }] = await sql`select count(*)::int as n from pg_stat_activity where wait_event_type = 'Lock' and datname = current_database() and query ilike '%platform.memberships%'`;
-        if ((n as number) > 0) return;
-        await new Promise(r => setTimeout(r, 50));
-      }
-      throw new Error("the consent write never waited on the membership row");
+        expect(n, "the consent write never waited on the membership row").toBeGreaterThan(0);
+      }, { timeout: 5_000, interval: 50 });
     });
     return result;
   };
