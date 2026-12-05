@@ -59,7 +59,7 @@ import {
 import { createMarketingServer } from "../../../apps/marketing/src/server.ts";
 import { PgMarketingStore } from "../../../apps/marketing/src/store.ts";
 import { upsertSeedVenues } from "../../../apps/observatory/db/seed.ts";
-import { createServer as createObservatoryServer } from "../../../apps/observatory/src/server.ts";
+import type { ObservatoryServer } from "../../../apps/observatory/src/server.ts";
 import { createBackend, ipOf, loadConfig } from "../../../deploy/backend/backend.ts";
 import { BlooioAdapter as ProviderBlooioAdapter, BlooioClient } from "../../blooio/src/index.ts";
 import { signBlooioPayload } from "../../blooio/src/blooio/webhook.ts";
@@ -311,7 +311,7 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
   let backendHandle: ReturnType<typeof createBackend> | null = null;
   let mcpHandle: McpHandler | undefined;
   let svc: NetworkService | null = null;
-  let observatoryServer: Awaited<ReturnType<typeof createObservatoryServer>> | null = null;
+  let observatoryServer: ObservatoryServer | null = null;
   let pwBrowser: PlaywrightBrowserLike | null = null;
 
   const population = buildFullAppPopulation({
@@ -574,7 +574,8 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
     // Optional Observatory RealSource attached to the SAME Postgres + Staff API + MockServicesServer.
     let observatoryUrl: string | undefined;
     if (options.withObservatory) {
-      observatoryServer = await createObservatoryServer({
+      const { createServer } = await import("../../../apps/observatory/src/server.ts");
+      observatoryServer = await createServer({
         port: 0,
         hostname: "127.0.0.1",
         mode: "real",

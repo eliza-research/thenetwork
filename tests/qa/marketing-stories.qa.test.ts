@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { stat } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { createEmulatedFiatDestinations, createMarketingServer } from "../../apps/marketing/src/server.ts";
@@ -60,6 +60,7 @@ import {
   installOfflineFirewall,
   isQaPlaywrightAvailable,
   loadQaPlaywright,
+  QA_ROOT,
   QA_SCREENSHOT_DIR,
   runBrowserStoryFlow,
   type OfflineFirewallHandle,
@@ -694,7 +695,9 @@ describe.skipIf(!pgAvailable || !isQaPlaywrightAvailable())(
             const emuHeading = activePage.getByRole("heading", { name: "Vibestack Emulators & Fault Armory", exact: true });
             await emuHeading.waitFor({ state: "visible", timeout: 15_000 });
             await activePage.getByText("Embedded Twin Active", { exact: true }).waitFor({ state: "visible", timeout: 15_000 });
-            await activePage.getByText("Manifest Coverage (60 services)", { exact: true }).waitFor({ state: "visible", timeout: 15_000 });
+            const manifest = JSON.parse(await readFile(join(QA_ROOT, "emulators", "manifest.json"), "utf8")) as { entries: unknown[] };
+            expect(manifest.entries.length).toBeGreaterThan(0);
+            await activePage.getByText(`Manifest Coverage (${manifest.entries.length} services)`, { exact: true }).waitFor({ state: "visible", timeout: 15_000 });
 
             await activePage.evaluate(() => {
               const heading = Array.from(document.querySelectorAll("h2")).find(
