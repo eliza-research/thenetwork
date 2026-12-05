@@ -20,7 +20,7 @@ describe("notify assertSendableUrl hardening", () => {
   test("rejects whitespace and control characters the URL parser would strip or encode", () => {
     expect(() => assertSendableUrl("https://ntwrk.party/t/AbCdEfGhIjKl\nhttps://evil.example/")).toThrow(/whitespace/i);
     expect(() => assertSendableUrl("https://ntwrk.party/t/AbCd EfGhIjKl")).toThrow(/whitespace/i);
-    expect(() => assertSendableUrl("https://ntwrk.party/t/AbCdEfGhIjKl\t")).toThrow(/whitespace/i);
+    expect(() => assertSendableUrl("https://ntwrk.party/t/AbCdEfGhIjKl\t")).toThrow(/whitespace/i); expect(() => assertSendableUrl("https://ntwrk.party/t/Ab\u0001CdEfGhIjKl")).toThrow(/whitespace/i);
   });
 
   test("composeText refuses button-page base URLs carrying userinfo or non-default ports", () => {
