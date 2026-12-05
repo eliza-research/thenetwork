@@ -115,11 +115,22 @@ const UPDATE_POSTING = /^\s*(?:please\s+)?(?:update|change|edit)\s+(?:(?:the\s+)
 const CLOSE_POSTING = /^\s*(?:please\s+)?(?:close|take\s+down|remove)\s+(?:my|our|the)\s+(.*?)\b(?:job(?:\s+post(?:ing)?)?|posting|post|role)\b(?=\s*(?:[:;,.!?]|$|\b(?:please|thanks|thank\s+you)\b\s*[.!?]*\s*$))/i;
 const FILLED_POSTING = /^\s*we\s+(?:filled|hired\s+for)\s+(?:(?:the|our|my)\s+([^!?.]+)|it\s*[.!]?\s*$)/i;
 const commandText = (body: string) => body.replace(/[‘’]/g, "'");
+const UPDATE_POSTING_FIELD = /^\s*(?:please\s+)?(?:update|change|edit)\s+(?:the\s+)?(?:pay|salary|openings?|mode|details?)\s+(?:on|for)\s+/i;
+
+/** An update command that names a posting title, or a field on a posting. A bare "change my job" is not one. */
+function updatePosting(t: string): RegExpExecArray | undefined {
+  const update = updatePosting(t);
+  if (!update) return undefined;
+  const after = t.slice(update[0].length);
+  if (after.startsWith("-") || after.startsWith("–") || after.startsWith("—")) return undefined;
+  if (!update[1]!.trim() && !UPDATE_POSTING_FIELD.test(t)) return undefined;
+  return update;
+}
 
 /** A text that starts, updates or closes a job post (a posting command). */
 export function isPostingCommand(body: string): boolean {
   const t = commandText(body);
-  return START_POSTING.test(t) || UPDATE_POSTING.test(t) || CLOSE_POSTING.test(t) || FILLED_POSTING.test(t);
+  return START_POSTING.test(t) || updatePosting(t) !== undefined || CLOSE_POSTING.test(t) || FILLED_POSTING.test(t);
 }
 
 // The location immediately named for a work mode takes priority over unrelated places.
