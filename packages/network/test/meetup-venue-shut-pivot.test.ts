@@ -8,9 +8,13 @@ describe("venue shut report pivots the meetup", () => {
   test("a direct 'is shut' report reads as venue_closed and pivots with quarantine", () => {
     expect(parseArrivalText("The cafe is shut.")?.state).toBe("venue_closed");
     expect(parseArrivalText("It's shut, nobody is inside.")?.state).toBe("venue_closed");
+    expect(parseArrivalText("They are shut.")?.state).toBe("venue_closed");
+    expect(parseArrivalText("they shut down.")?.state).toBe("venue_closed");
     expect(parseArrivalText("it's not shut")).toBeUndefined();
     expect(parseArrivalText("if it's shut we can move")).toBeUndefined();
     expect(parseArrivalText("it was shut yesterday")).toBeUndefined();
+    expect(parseArrivalText("they shut the kitchen early but the bar is open")).toBeUndefined();
+    expect(parseArrivalText("they shut at 9pm")).toBeUndefined();
 
     const startMs = START + 2 * HOUR;
     const sfVenues = ALL_SEED_VENUES.filter(v => v.city === "sf");
