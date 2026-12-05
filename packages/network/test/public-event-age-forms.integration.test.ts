@@ -102,3 +102,28 @@ test("listedEventMinimumAge gates 18-to-20 adults out of ampersand, range, and m
   expect(listedEventMinimumAge({ title: "Craft Market with 21 plus vendors", tags: ["market"] })).toBe(0);
   expect(listedEventMinimumAge({ title: "Book Swap — 100 plus books", tags: ["books"] })).toBe(0);
 });
+
+test("listedEventMinimumAge reads must-be-over and to-get-in forms", () => {
+  const cases: [string, number][] = [
+    ["Must be over 21", 21],
+    ["must be over 21 to get in", 21],
+    ["must be over 21 to enter", 21],
+    ["you must be 21 to get in", 21],
+    ["must be at least 21 to get in", 21],
+    ["Guests must be over 18 to attend", 18],
+    ["Must be over 18", 18],
+    ["must be above 21 to enter", 21],
+    ["Must be over 21, ID required", 21],
+    ["Must be over 21 years old", 21],
+  ];
+  for (const [title, want] of cases) {
+    expect(listedEventMinimumAge({ title, tags: [] })).toBe(want);
+  }
+  expect(listedEventMinimumAge({ title: "Must be 21 to enter", tags: [] })).toBe(21);
+  expect(listedEventMinimumAge({ title: "Over 21 people expected", tags: [] })).toBe(0);
+  expect(listedEventMinimumAge({ title: "Must be over 21 people", tags: [] })).toBe(0);
+  expect(listedEventMinimumAge({ title: "Must be 21 characters", tags: [] })).toBe(0);
+  expect(listedEventMinimumAge({ title: "Must be over 50%", tags: [] })).toBe(0);
+  expect(listedEventMinimumAge({ title: "Temperature must be above 60 degrees", tags: [] })).toBe(0);
+  expect(listedEventMinimumAge({ title: "Must be over 10 miles", tags: [] })).toBe(0);
+});

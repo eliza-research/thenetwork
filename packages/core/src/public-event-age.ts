@@ -8,7 +8,8 @@ const EXPLICIT_EVENT_MIN_AGES = [
   /\bover[ -](\d{1,3})s\b/gi,
   /\b(\d{1,3})s[\s-]+(?:and|or|&)[\s-]*(?:older|upwards?|up|over)\b/gi,
   /\bno\s+under[ -](\d{1,3})s?\b/gi,
-  /\bmust\s+be\s+(?:at\s+least\s+)?(\d{1,3})(?:\s+years?(?:\s+old|\s+of\s+age)?)?\s+to\s+(?:enter|attend)\b/gi,
+  /\bmust\s+be\s+(?:at\s+least\s+)?(?:over\s+|above\s+)?(\d{1,3})(?:\s+years?(?:\s+old|\s+of\s+age)?)?\s+to\s+(?:enter|attend|get\s+in(?:side)?)(?!\s+line\b)/gi,
+  /\bmust\s+be\s+(?:at\s+least\s+)?(?:over|above)\s+(\d{1,3})\b(?!\s*%|\s+(?:people|guests?|attendees|characters?|items?|songs?|books?|tickets?|vendors?|minutes?|hours?|dollars?|percent|degrees?|miles?|km|ft|feet|inches?|lbs?|kg|words?)\b)/gi,
 ];
 const EVENT_AGE_RANGE = /\bages?\s*:?\s*(\d{1,3})\s*(?:[-–—]|\bto\b)\s*(\d{1,3})\b/gi;
 const ADULT_21_CUES = /\b(?:21\s*\+|cocktail\s*(?:bar|lounge|hour|night|party)|wine\s*(?:bar|tasting|crawl|mixer)|beer\s*(?:garden|crawl|tasting)|brewery|taproom|pub\s*crawl|bar\s*crawl|dive\s*bar|sports\s*bar|rooftop\s*bar|speakeasy|nightclub|burlesque|open\s*bar|boozy\s*brunch|(?:whiskey|bourbon|mezcal|tequila|gin|spirits)\s*tasting)\b/i;
