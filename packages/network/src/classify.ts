@@ -676,13 +676,36 @@ function calendarKey(form: DateForm, g: DateGroups): number | undefined {
 const usableKey = (key: number | undefined, dayKey: number): number | undefined =>
   key !== undefined && birthKeyUsable(key, dayKey) ? key : undefined;
 
-export type UnclearBirthDate = { monthFirst: string; dayFirst: string };
+export type UnclearBirthDate = { monthFirst: string; dayFirst: string; monthFirstKey: number; dayFirstKey: number };
 
 function unclearOf(form: DateForm, g: DateGroups, dayKey: number): UnclearBirthDate | undefined {
   const first = Number(g[1]), second = Number(g[2]), year = Number(g[3]);
   if (!form.numeric || !numericDateAmbiguous(first, second)) return undefined;
-  if (usableKey(birthKeyOfParts(year, first, second), dayKey) === undefined || usableKey(birthKeyOfParts(year, second, first), dayKey) === undefined) return undefined;
-  return { monthFirst: `${MONTH_WORDS[first - 1]} ${second}, ${year}`, dayFirst: `${MONTH_WORDS[second - 1]} ${first}, ${year}` };
+  const monthFirstKey = usableKey(birthKeyOfParts(year, first, second), dayKey);
+  const dayFirstKey = usableKey(birthKeyOfParts(year, second, first), dayKey);
+  if (monthFirstKey === undefined || dayFirstKey === undefined) return undefined;
+  return { monthFirst: `${MONTH_WORDS[first - 1]} ${second}, ${year}`, dayFirst: `${MONTH_WORDS[second - 1]} ${first}, ${year}`, monthFirstKey, dayFirstKey };
+}
+
+export type BirthChoice = { monthFirstKey: number; dayFirstKey: number };
+
+const CHOICE_MONTH_FIRST_RX = new RegExp(`^\\s*(?:(?:hi|hey|hello|yo|ok|okay|sure)[\\s,!.]+)?(?:the\\s+)?(${MONTH_NAME})\\.?\\s*(\\d{1,2})?(?:st|nd|rd|th)?(?:\\s+one)?\\s*[.!]*\\s*$`, "i");
+const CHOICE_DAY_FIRST_RX = new RegExp(`^\\s*(?:(?:hi|hey|hello|yo|ok|okay|sure)[\\s,!.]+)?(\\d{1,2})(?:st|nd|rd|th)?\\s+(?:(?:of|de)\\s+)?(${MONTH_NAME})\\.?\\s*[.!]*\\s*$`, "i");
+
+export function birthChoiceAnswer(body: string, choice: BirthChoice, dayKey: number): number | undefined {
+  const t = normText(body);
+  let month = 0, day: number | undefined;
+  const mf = CHOICE_MONTH_FIRST_RX.exec(t);
+  if (mf) { month = monthOf(mf[1]); day = mf[2] === undefined ? undefined : Number(mf[2]); }
+  else {
+    const df = CHOICE_DAY_FIRST_RX.exec(t);
+    if (!df) return undefined;
+    day = Number(df[1]); month = monthOf(df[2]);
+  }
+  if (!month) return undefined;
+  const matches = [choice.monthFirstKey, choice.dayFirstKey].filter(key =>
+    Math.floor(key / 100) % 100 === month && (day === undefined || key % 100 === day));
+  return matches.length === 1 ? usableKey(matches[0], dayKey) : undefined;
 }
 
 export function unclearBirthDateAnswer(body: string, dayKey: number): UnclearBirthDate | undefined {
