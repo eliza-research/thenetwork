@@ -46,4 +46,27 @@ describe("withLLMCache non-finite option guards", () => {
     }
     expect(cached.cacheStats().size).toBeLessThanOrEqual(2048);
   });
+
+  test("clamps -Infinity maxEntries and ttlMs to 1 like finite negative values", async () => {
+    const clock = new SimClock(1_000);
+    let calls = 0;
+    const llm: LLM = {
+      async chat() {
+        calls += 1;
+        return `reply-${calls}`;
+      },
+    };
+
+    const cached = withLLMCache(llm, {
+      clock,
+      maxEntries: Number.NEGATIVE_INFINITY,
+      ttlMs: Number.NEGATIVE_INFINITY,
+    });
+    expect(await cached.chat([{ role: "user", content: "a" }])).toBe("reply-1");
+    expect(await cached.chat([{ role: "user", content: "b" }])).toBe("reply-2");
+    expect(cached.cacheStats().size).toBe(1);
+
+    clock.advance(1);
+    expect(await cached.chat([{ role: "user", content: "b" }])).toBe("reply-3");
+  });
 });
