@@ -553,6 +553,21 @@ describe.skipIf(!pgAvailable)("Coordination P0/P1/P2 Postgres & HTTP integration
       expect(replay.status).toBe(200);
       const replayJson = (await replay.json()) as { replies: string[] };
       expect(replayJson.replies).toEqual(firstJson.replies);
+
+      const courtesyReplies: Array<[string, string]> = [];
+      for (const [i, text] of ["save 1, thanks!", "more thanks", "report 2 thank you", "skip thx"].entries()) {
+        clock.advance(5_000);
+        const turn = await signTurn({ ...reqPayload, messageId: `turn-fallback-courtesy-${i}`, text, receivedAt: clock.now() });
+        const res = await svc.fetch(new Request(`http://localhost${TURN_PATH}`, { method: "POST", headers: turn.headers, body: turn.body }));
+        expect(res.status).toBe(200);
+        courtesyReplies.push([text, ((await res.json()) as { replies: string[] }).replies.join(" | ")]);
+      }
+      expect(courtesyReplies.map(([text, reply]) => [text, /^Saved #1 |^Found outside The Network|^That's all the public options|^Thanks — reported and hidden #2 |^Got it — skipped/.test(reply)])).toEqual([
+        ["save 1, thanks!", true],
+        ["more thanks", true],
+        ["report 2 thank you", true],
+        ["skip thx", true],
+      ]);
     } finally {
       await svc.close();
     }
