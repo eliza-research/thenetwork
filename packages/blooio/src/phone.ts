@@ -39,6 +39,8 @@ export function normalizeAddress(raw: string): string {
   if (s.includes("@")) return s.toLowerCase();
   const e164 = toE164(s);
   if (e164) return e164;
+    // A misplaced plus was refused by toE164; do not resurrect it as a sendable +digits key (555+1234567 must not become +5551234567).
+    if (s.includes("+") && !/^\+[^+]*$/.test(s)) return s.toLowerCase();
   // Not a valid E.164 number (e.g. a short test number): still strip formatting so variants compare equal.
   if (/^[\d\s+().\-]+$/.test(s)) {
     const digits = s.replace(/\D/g, "");
