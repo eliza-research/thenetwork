@@ -111,15 +111,27 @@ const AREAS = [...new Set([...BOROUGHS, ...NEIGHBORHOODS.map(n => n.name.toLower
 const AREA_IDS = new Set(AREAS.map(slug));
 
 const START_POSTING = /^\s*(?:(?:we(?:'| a)?re|i(?:'| a)?m|we are|i am|now)\s+hiring\b|hiring\s*:|post(?:ing)?\s+(?:a\s+)?(?:new\s+)?job\b|new\s+job\s+post|job\s+post(?:ing)?\s*:)/i;
-const UPDATE_POSTING = /^\s*update\s+(?:my|our|the)\s+(.*?)\b(?:job(?:\s+post(?:ing)?)?|posting|post|role)\b(?=\s*(?:[:;,.!?]|$|[0-9]|to\b))/i;
+const UPDATE_POSTING = /^\s*(?:please\s+)?(?:update|change|edit)\s+(?:(?:the\s+)?(?:pay|salary|openings?|mode|details?)\s+(?:on|for)\s+)?(?:my|our|the)\s+(?!minds?\b|subject\b|opinion\b|stance\b)(.*?)\b(?:job(?:\s+post(?:ing)?)?|posting|post|role)\b(?=\s*(?:[:;,.!?—–-]|$|[0-9]|to\b)|'s\b)/i;
 const CLOSE_POSTING = /^\s*(?:please\s+)?(?:close|take\s+down|remove)\s+(?:my|our|the)\s+(.*?)\b(?:job(?:\s+post(?:ing)?)?|posting|post|role)\b(?=\s*(?:[:;,.!?]|$|\b(?:please|thanks|thank\s+you)\b\s*[.!?]*\s*$))/i;
 const FILLED_POSTING = /^\s*we\s+(?:filled|hired\s+for)\s+(?:(?:the|our|my)\s+([^!?.]+)|it\s*[.!]?\s*$)/i;
 const commandText = (body: string) => body.replace(/[‘’]/g, "'");
+const UPDATE_POSTING_FIELD = /^\s*(?:please\s+)?(?:update|change|edit)\s+(?:the\s+)?(?:pay|salary|openings?|mode|details?)\s+(?:on|for)\s+/i;
+
+/** An update command that names a posting title, a field on a posting, or the update verb itself. A bare "change my job" is not one. */
+function updatePosting(t: string): RegExpExecArray | undefined {
+  const update = UPDATE_POSTING.exec(t) ?? undefined;
+  if (!update) return undefined;
+  const after = t.slice(update[0].length);
+  if (after.startsWith("-") || after.startsWith("–") || after.startsWith("—")) return undefined;
+  const isUpdateVerb = /^\s*(?:please\s+)?update\b/i.test(t);
+  if (!update[1]!.trim() && !isUpdateVerb && !UPDATE_POSTING_FIELD.test(t)) return undefined;
+  return update;
+}
 
 /** A text that starts, updates or closes a job post (a posting command). */
 export function isPostingCommand(body: string): boolean {
   const t = commandText(body);
-  return START_POSTING.test(t) || UPDATE_POSTING.test(t) || CLOSE_POSTING.test(t) || FILLED_POSTING.test(t);
+  return START_POSTING.test(t) || updatePosting(t) !== undefined || CLOSE_POSTING.test(t) || FILLED_POSTING.test(t);
 }
 
 // The location immediately named for a work mode takes priority over unrelated places.
@@ -367,7 +379,7 @@ export function readPostingText(body: string, ctx: {
   storedPosting: (id: string) => JobPosting | undefined;
 }): IntakeStep | undefined {
   const t = commandText(body);
-  const update = UPDATE_POSTING.exec(t);
+  const update = updatePosting(t);
   const close = CLOSE_POSTING.exec(t);
   const filled = FILLED_POSTING.exec(t);
   const newPost = START_POSTING.test(t);
