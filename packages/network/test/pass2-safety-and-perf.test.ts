@@ -926,6 +926,8 @@ describe("Pass 2 safety, routing, and performance regressions", () => {
     expect(parseArrivalText("It's shut, nobody is inside.")?.state).toBe("venue_closed");
     expect(parseArrivalText("They are shut.")?.state).toBe("venue_closed");
     expect(parseArrivalText("they shut down.")?.state).toBe("venue_closed");
+    expect(parseArrivalText("they shut up shop")?.state).toBe("venue_closed");
+    expect(parseArrivalText("they're shut up shop for good")?.state).toBe("venue_closed");
     expect(parseArrivalText("it's not shut")).toBeUndefined();
     expect(parseArrivalText("if it's shut we can move")).toBeUndefined();
     expect(parseArrivalText("it was shut yesterday")).toBeUndefined();
@@ -934,6 +936,7 @@ describe("Pass 2 safety, routing, and performance regressions", () => {
     expect(parseArrivalText("they're shut out of the game")).toBeUndefined();
     expect(parseArrivalText("they are shut out")).toBeUndefined();
     expect(parseArrivalText("it's shut up in here")).toBeUndefined();
+    expect(parseArrivalText("they shut up shop last week")).toBeUndefined();
 
     const startMs = Date.UTC(2026, 9, 5, 18);
     const sfVenues = ALL_SEED_VENUES.filter(v => v.city === "sf");
