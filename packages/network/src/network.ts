@@ -166,7 +166,7 @@ import { draftUsesMatchingSlot, newMatchCategoryAllowed, newMatchParticipationAl
 import { allDesireById, DESIRES, desireById, INTERESTS, skillFirstPerson, SKILLS, type DesireDef } from "@thenetwork/engine/src/packs/network/vocabulary.ts";
 import { JOB_INTENT } from "@thenetwork/engine/src/packs/peon/schema.ts";
 import { birthdayRecorded, minorNoticeFor, minorScopeNoticeDue, scopeNoticeTurnOpens, soloTeenApp, statedAgeNow, teenBirthDateContradicted, type MinorNotice } from "../../core/src/generated/textEnrollment.ts";
-import { ageAnswer, agesStated, availabilityTags, birthDateAnswer, birthDateStated, classify, classifyStructuredTags, counterTimeChoices, explicitlyBusyThisWeek, explicitRepeatRequest, EXACT_COUNTER_DAY, extractCofounderDetails, extractProfile, extractRedLineTags, feedbackOf, isCompleteParticipationRefusal, isNamedProbeTime, isProbeCounterTime, NOBODY_CAME, consentOf, normText, parseProbeReply, planAgainOf, plansPlaceQuestionFor, plansPlaceQuestionForCity, probeCounterTimeDecision, publicPlanLocation, sentencesOf, statedAge, unclearBirthDateAnswer, type Classified, type CofounderDetails, type TimeOption } from "./classify.ts";
+import { ageAnswer, agesStated, allergyRetracted, availabilityTags, birthDateAnswer, birthDateStated, classify, classifyStructuredTags, counterTimeChoices, explicitlyBusyThisWeek, explicitRepeatRequest, EXACT_COUNTER_DAY, extractCofounderDetails, extractProfile, extractRedLineTags, feedbackOf, isCompleteParticipationRefusal, isNamedProbeTime, isProbeCounterTime, NOBODY_CAME, consentOf, normText, parseProbeReply, planAgainOf, plansPlaceQuestionFor, plansPlaceQuestionForCity, probeCounterTimeDecision, publicPlanLocation, sentencesOf, statedAge, unclearBirthDateAnswer, type Classified, type CofounderDetails, type TimeOption } from "./classify.ts";
 import { mergeConsent, type Understand, type Understood } from "./extract.ts";
 import {
   directInviteVouch, inviteReviewContactToken, inviteReviewReference, inviteVouchEvidence, inviteVouchRisk, isMemberInvitationLink,
@@ -2454,6 +2454,10 @@ export class ConsentNetwork implements NetworkUnderTest {
         return this.concierge(m, extracted.interests[0] ?? mentionedTags[0]);
       }
     }
+    if (!m.optedOut && m.learned.redLines?.has("severe_allergen") && !extractRedLineTags(body).includes("severe_allergen") && allergyRetracted(body)) {
+      m.learned.redLines.delete("severe_allergen");
+      this.dirty = true;
+    }
     if (ACK_ONLY.test(body)) return;
     return "open" as const;
   }
@@ -3144,6 +3148,9 @@ export class ConsentNetwork implements NetworkUnderTest {
     if (redLines.length) {
       m.learned.redLines ??= new Set();
       redLines.forEach(t => m.learned.redLines!.add(t));
+    }
+    if (!redLines.includes("severe_allergen") && allergyRetracted(body)) {
+      m.learned.redLines?.delete("severe_allergen");
     }
     x.desireIds.filter(t => !x.notWanted.includes(t)).forEach(t => { if (this.standingAddGate(m, { desireId: t, tags: [] }, false, true)) m.learned.desires.set(t, now); });
     if (x.area && findCityNeighborhood(x.area, city)) { m.learned.area = x.area; m.area = x.area; m.areaUnknown = false; }

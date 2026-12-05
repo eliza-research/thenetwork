@@ -37,7 +37,7 @@ import { standingIntentPhaseAt } from "../../core/src/standing-intent.ts";
 import { homeHelpOfferChangeAllowed } from "../../core/src/generated/boundedHelp.ts";
 import { projectInvitationWelcome, projectRemoteInvitationNotice } from "../../core/src/generated/invitationJoinProjection.ts";
 import { forgetEndsAppAccess, profileAgeCounts, publicSignupUsesBrowser } from "../../core/src/generated/siteEnrollment.ts";
-import { ageAnswer, agesStated, birthDateIn, classify, extractRedLineTags, type UnclearBirthDate } from "../src/classify.ts";
+import { ageAnswer, agesStated, allergyRetracted, birthDateIn, classify, extractRedLineTags, type UnclearBirthDate } from "../src/classify.ts";
 import * as BirthDay from "../../core/src/birth-date.ts";
 import { standingIntentCommand } from "../src/standing-intents.ts";
 import { contributionHistoryReply, contributionHistoryRequest } from "./contribution-history.ts";
@@ -3452,8 +3452,12 @@ export class NetworkService implements RuntimeHost {
     if (await this.accounts.banned(e164)) return "not_member";
     const t = this.clock.now(), rowId = `agent_${randomUUID()}`;
     const redLines = extractRedLineTags(text);
+    let storedRedLines: readonly string[] | undefined;
     if (redLines.length) {
-      await this.persistMcpRedLines(rt, m, redLines, t);
+      storedRedLines = await this.persistMcpRedLines(rt, m, redLines, t);
+    }
+    if (!redLines.includes("severe_allergen") && allergyRetracted(text)) {
+      await this.clearMcpAllergyRedLine(rt, m, storedRedLines);
     }
     const extras = options?.extras;
     if (extras && (extras.tags?.length || extras.removeTags?.length || extras.listingDraft)) {
@@ -3529,10 +3533,11 @@ export class NetworkService implements RuntimeHost {
     return "accepted";
   }
 
-  private async persistMcpRedLines(rt: NetworkRuntime, m: Membership, redLines: readonly string[], at: number): Promise<void> {
+  private async persistMcpRedLines(rt: NetworkRuntime, m: Membership, redLines: readonly string[], at: number): Promise<string[]> {
     const now = new Date(at);
     const unique = [...new Set(redLines.map(t => t.trim().toLowerCase()).filter(Boolean))].sort();
-    if (!unique.length) return;
+    const prior = Array.isArray(m.profile.redLines) ? m.profile.redLines.filter((x): x is string => typeof x === "string") : [];
+    if (!unique.length) return prior;
     await rt.scoped(async tx => {
       for (const tag of unique) {
         const facetId = `${m.memberId}:mcp:redline:${tag}`;
@@ -3541,10 +3546,21 @@ export class NetworkService implements RuntimeHost {
           on conflict (id) do update set value=excluded.value, tags=excluded.tags, privacy_scope='agent_private', provenance='said', source='ai_memory', status='confirmed', valid_to=null, observed_at=${now}`;
       }
     });
-    const prior = Array.isArray(m.profile.redLines) ? m.profile.redLines.filter((x): x is string => typeof x === "string") : [];
     const merged = [...new Set([...prior, ...unique])].sort();
     if (merged.length !== prior.length || merged.some((v, i) => v !== prior[i])) {
       await this.people.putMembership({ ...m, profile: { ...m.profile, redLines: merged } });
+    }
+    return merged;
+  }
+
+  private async clearMcpAllergyRedLine(rt: NetworkRuntime, m: Membership, storedRedLines?: readonly string[]): Promise<void> {
+    await rt.scoped(async tx => {
+      await tx`delete from network.facets where app_id=${rt.app.id} and member_id=${m.memberId} and id=${`${m.memberId}:mcp:redline:severe_allergen`}`;
+    });
+    const prior = storedRedLines ? [...storedRedLines] : Array.isArray(m.profile.redLines) ? m.profile.redLines.filter((x): x is string => typeof x === "string") : [];
+    const next = prior.filter(tag => tag !== "severe_allergen");
+    if (next.length !== prior.length) {
+      await this.people.putMembership({ ...m, profile: { ...m.profile, redLines: next } });
     }
   }
 
@@ -3871,6 +3887,13 @@ export class NetworkService implements RuntimeHost {
     }
     // Not from the thread: a profile from the member's AI assistant, learned but never an answer (InboundMessage.source).
     const out = await this.memberUnit(rt, memberId, ev, rowId, kw, systemReply, !fromThread, reportReply, allowOnboardingReply);
+    if (fromThread && (out === "handled" || out === "open") && !kw && !extractRedLineTags(ev.text).includes("severe_allergen") && allergyRetracted(ev.text)) {
+      const personId = await this.personOfMember(rt, memberId);
+      const membership = personId ? await this.people.getMembership(personId, rt.app.id) : undefined;
+      if (membership && ["active", "onboarding"].includes(membership.state)) {
+        await this.clearMcpAllergyRedLine(rt, membership);
+      }
+    }
     if (out === "handled") {
       await this.syncAutoSafetyQuarantine(rt, memberId).catch(e => this.log(`[safety] quarantine sync failed (${rt.id}): ${(e as Error).message}`));
     }
