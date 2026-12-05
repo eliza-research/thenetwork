@@ -140,15 +140,85 @@ function friendsTagBonus(w: World, a: MatchProfile, b: MatchProfile): number {
   return boundedTagDeltaPm(aff, "Friend");
 }
 
+const warmNeighborsCache = new WeakMap<World, Map<MemberId, ReadonlySet<MemberId>>>();
+
+function warmNeighborsOf(w: World): Map<MemberId, ReadonlySet<MemberId>> {
+  let cached = warmNeighborsCache.get(w);
+  if (cached) return cached;
+  const mutable = new Map<MemberId, Set<MemberId>>();
+  const add = (x: MemberId, y: MemberId) => {
+    if (x === y) return;
+    let s = mutable.get(x);
+    if (!s) { s = new Set(); mutable.set(x, s); }
+    s.add(y);
+  };
+  for (const e of w.input.edges ?? []) {
+    if (
+      e.type !== "vouched_for" && e.type !== "knows" && e.type !== "met"
+      && e.type !== "enjoyed" && e.type !== "would_interact_again" && e.type !== "invited_by"
+    ) continue;
+    const from = w.canonical(e.from);
+    const to = w.canonical(e.to);
+    if (!w.get(from) || !w.get(to)) continue;
+    add(from, to);
+    add(to, from);
+  }
+  cached = mutable;
+  warmNeighborsCache.set(w, cached);
+  return cached;
+}
+
+const FRIEND_TWO_HOP_CAP = 60;
+const FRIEND_SLOT_OVERLAP_CAP = 20;
+
+function twoHopWarmthBonus(w: World, a: MemberId, b: MemberId): number {
+  const map = warmNeighborsOf(w);
+  const na = map.get(a);
+  const nb = map.get(b);
+  if (!na || !nb || na.size === 0 || nb.size === 0) return 0;
+  const [small, large] = na.size <= nb.size ? [na, nb] : [nb, na];
+  let shared = 0;
+  for (const u of small) {
+    if (u !== a && u !== b && large.has(u)) shared++;
+  }
+  if (shared === 0) return 0;
+  return Math.min(FRIEND_TWO_HOP_CAP, Math.round(25 * Math.log(1 + shared)));
+}
+
+function scheduleSlotOverlapBonus(w: World, a: MemberId, b: MemberId): number {
+  const sa = friendsInfo(w).get(a)?.standing;
+  const sb = friendsInfo(w).get(b)?.standing;
+  if (!sa?.length || !sb?.length) return 0;
+  const keysA = new Set<string>();
+  for (const s of sa) for (const d of s.byDay) keysA.add(`${d}:${s.startHour}`);
+  let overlap = 0;
+  const seenB = new Set<string>();
+  for (const s of sb) {
+    for (const d of s.byDay) {
+      const k = `${d}:${s.startHour}`;
+      if (seenB.has(k)) continue;
+      seenB.add(k);
+      if (keysA.has(k)) overlap++;
+    }
+  }
+  if (overlap === 0) return 0;
+  return Math.min(FRIEND_SLOT_OVERLAP_CAP, Math.round((FRIEND_SLOT_OVERLAP_CAP * Math.min(3, overlap)) / 3));
+}
+
 function friendsPackValue(w: World, a: MatchProfile, b: MatchProfile): number {
   const base = baseFriendUtility(w, a, b);
   const tagBonus = friendsTagBonus(w, a, b);
+  const sharedContextBonus = twoHopWarmthBonus(w, a.memberId, b.memberId) + scheduleSlotOverlapBonus(w, a.memberId, b.memberId);
   if (isMinor(w, a.memberId) || isMinor(w, b.memberId)) {
-    return tagBonus === 0 ? base : Math.min(pairValueScale, base + tagBonus);
+    const total = tagBonus + sharedContextBonus;
+    return total === 0 ? base : Math.min(pairValueScale, base + total);
   }
   const va = humanVectorOf(w, a.memberId);
   const vb = humanVectorOf(w, b.memberId);
-  if (!va || !vb) return tagBonus === 0 ? base : Math.min(pairValueScale, base + tagBonus);
+  if (!va || !vb) {
+    const total = tagBonus + sharedContextBonus;
+    return total === 0 ? base : Math.min(pairValueScale, base + total);
+  }
 
   const ea = va.explicitSignals;
   const eb = vb.explicitSignals;
@@ -173,7 +243,7 @@ function friendsPackValue(w: World, a: MatchProfile, b: MatchProfile): number {
     if (!discOk) return 0;
   }
 
-  let delta = tagBonus;
+  let delta = tagBonus + sharedContextBonus;
   if (ea.spendTier || eb.spendTier) {
     const tierA = va.horizontal.lifestyle.spendComfortTier;
     const tierB = vb.horizontal.lifestyle.spendComfortTier;
@@ -211,14 +281,17 @@ function friendsPackBound(w: World, a: MatchProfile, b: MatchProfile): number {
   const clsA = a.packClass ?? 0;
   const clsB = b.packClass ?? 0;
   const tagCap = ((clsA & 2) !== 0 && (clsB & 2) !== 0) ? TAG_DELTA_CAP_BY_LANE.Friend : 0;
-  if ((clsA & 1) === 0 && (clsB & 1) === 0) return tagCap === 0 ? base : Math.min(pairValueScale, base + tagCap);
-  if (isMinor(w, a.memberId) || isMinor(w, b.memberId)) return tagCap === 0 ? base : Math.min(pairValueScale, base + tagCap);
+  const sharedCap = (((clsA & 4) !== 0 && (clsB & 4) !== 0) ? FRIEND_TWO_HOP_CAP : 0)
+    + (((clsA & 8) !== 0 && (clsB & 8) !== 0) ? FRIEND_SLOT_OVERLAP_CAP : 0);
+  const commonCap = tagCap + sharedCap;
+  if ((clsA & 1) === 0 && (clsB & 1) === 0) return commonCap === 0 ? base : Math.min(pairValueScale, base + commonCap);
+  if (isMinor(w, a.memberId) || isMinor(w, b.memberId)) return commonCap === 0 ? base : Math.min(pairValueScale, base + commonCap);
   const va = humanVectorOf(w, a.memberId);
   const vb = humanVectorOf(w, b.memberId);
-  if (!va || !vb) return tagCap === 0 ? base : Math.min(pairValueScale, base + tagCap);
+  if (!va || !vb) return commonCap === 0 ? base : Math.min(pairValueScale, base + commonCap);
   const ea = va.explicitSignals;
   const eb = vb.explicitSignals;
-  let bonus = tagCap;
+  let bonus = commonCap;
   if (ea.spendTier || eb.spendTier) bonus += 240;
   if (lifeStageKey(w, a.memberId, va) && lifeStageKey(w, b.memberId, vb)) bonus += 110;
   if (ea.depth && eb.depth) bonus += 100;
@@ -236,6 +309,8 @@ function friendsPackClass(w: World, entity: MatchEntity): number {
     }
   }
   if (memberStructuredTags(w, entity.memberId, "Friend").length > 0) cls |= 2;
+  if ((warmNeighborsOf(w).get(entity.memberId)?.size ?? 0) > 0) cls |= 4;
+  if ((friendsInfo(w).get(entity.memberId)?.standing.length ?? 0) > 0) cls |= 8;
   return cls;
 }
 
@@ -243,15 +318,18 @@ function friendsPackClassCap(w: World, a: MatchProfile, partnerClass: number, un
   if (!untouched) return pairValueScale;
   const clsA = a.packClass ?? 0;
   const tagCap = ((clsA & 2) !== 0 && (partnerClass & 2) !== 0) ? TAG_DELTA_CAP_BY_LANE.Friend : 0;
-  if ((clsA & 1) === 0 && (partnerClass & 1) === 0) return Math.min(pairValueScale, FRIEND_UNTOUCHED_BASE_CAP + tagCap);
-  if (isMinor(w, a.memberId)) return Math.min(pairValueScale, FRIEND_UNTOUCHED_BASE_CAP + tagCap);
+  const sharedCap = (((clsA & 4) !== 0 && (partnerClass & 4) !== 0) ? FRIEND_TWO_HOP_CAP : 0)
+    + (((clsA & 8) !== 0 && (partnerClass & 8) !== 0) ? FRIEND_SLOT_OVERLAP_CAP : 0);
+  const commonCap = tagCap + sharedCap;
+  if ((clsA & 1) === 0 && (partnerClass & 1) === 0) return Math.min(pairValueScale, FRIEND_UNTOUCHED_BASE_CAP + commonCap);
+  if (isMinor(w, a.memberId)) return Math.min(pairValueScale, FRIEND_UNTOUCHED_BASE_CAP + commonCap);
   const va = humanVectorOf(w, a.memberId);
-  if (!va) return Math.min(pairValueScale, FRIEND_UNTOUCHED_BASE_CAP + tagCap);
+  if (!va) return Math.min(pairValueScale, FRIEND_UNTOUCHED_BASE_CAP + commonCap);
   const ea = va.explicitSignals;
   if ((partnerClass & 1) === 0) {
-    return Math.min(pairValueScale, FRIEND_UNTOUCHED_BASE_CAP + tagCap + (ea.spendTier ? 240 : 0));
+    return Math.min(pairValueScale, FRIEND_UNTOUCHED_BASE_CAP + commonCap + (ea.spendTier ? 240 : 0));
   }
-  let bonus = 240 + tagCap;
+  let bonus = 240 + commonCap;
   if (lifeStageKey(w, a.memberId, va)) bonus += 110;
   if (ea.depth) bonus += 100;
   if (ea.humor) bonus += 100;

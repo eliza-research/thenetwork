@@ -130,9 +130,11 @@ const SERVICE_ALIASES: Readonly<Record<string, string>> = {
   openstreetmap: "openstreetmap",
   "osm-tiles": "openstreetmap",
   "tile-openstreetmap": "openstreetmap",
-  "alert": "webhooks-sink",
-  "ops": "webhooks-sink",
-  "backup": "webhooks-sink",
+  "telemetry-sink": "webhooks-sink",
+  telemetry: "webhooks-sink",
+  alert: "webhooks-sink",
+  ops: "webhooks-sink",
+  backup: "webhooks-sink",
   "marketing-attribution": "webhooks-sink",
   "public-events": "public-events",
   "turnstile-verify": "turnstile",
@@ -140,8 +142,6 @@ const SERVICE_ALIASES: Readonly<Record<string, string>> = {
   daily: "work-comms",
   "work-email": "work-comms",
   "video-meeting": "work-comms",
-  "telemetry-sink": "webhooks-sink",
-  telemetry: "webhooks-sink",
 };
 
 const EXTENDED_ENV_RE =

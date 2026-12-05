@@ -405,7 +405,7 @@ function gigEstimatedHours(g: GigProfile): number {
   if (g.windowStart !== undefined && g.windowEnd !== undefined && g.windowEnd > g.windowStart) {
     return Math.max(1, Math.min(40, (g.windowEnd - g.windowStart) / HOUR));
   }
-  return 8;
+  return g.rateUnit === "GigFixed" ? 4 : 8;
 }
 
 function effectiveWorkerFloorCents(wk: GigWorkerProfile, g: GigProfile): number | undefined {
@@ -690,11 +690,13 @@ export function gigBasePackValue(w: World, a: MatchProfile, b: MatchProfile): nu
   if (workerRel === "RelCoolOff" || workerRel === "RelSuspended" || posterRel === "RelCoolOff" || posterRel === "RelSuspended") {
     return 0;
   }
-  const relScore = workerRel === "RelConfirmRequired" || posterRel === "RelConfirmRequired"
-    ? 0
-    : worker.completedGigs >= 3 && (worker.onTimePct ?? 100) >= 90
-      ? 150
-      : 100;
+  const completed = Math.max(0, worker.completedGigs);
+  const onTimeRate = Math.max(0, Math.min(1, (worker.onTimePct ?? 100) / 100));
+  const bayesianTrack = Math.round(150 * ((completed * onTimeRate + 2 * 0.85) / (completed + 2)));
+  const relScore =
+    workerRel === "RelConfirmRequired" || posterRel === "RelConfirmRequired"
+      ? 0
+      : Math.max(0, Math.min(150, bayesianTrack));
 
   return Math.max(0, Math.min(920, Math.round(rateScore + timingScore + relScore)));
 }

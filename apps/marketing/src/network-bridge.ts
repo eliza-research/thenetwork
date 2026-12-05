@@ -1,6 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { getCity } from "../../../packages/core/src/cities.ts";
 import { RealClock, type Clock } from "../../../packages/core/src/clock.ts";
+import {
+  scoreExternalProspect,
+  type ExternalProspectScoreResult,
+  type ExternalProspectScoringInput,
+} from "../../../packages/core/src/externalMatchmaker.ts";
 import { discardPendingPlatformStop, lockPlatformSuppression } from "../../../packages/core/src/runtime/platform-suppression.ts";
 import type { SQL } from "../../../packages/core/src/runtime/postgres.ts";
 import { isDeployedEnvironment } from "./compliance-runtime.ts";
@@ -88,18 +93,110 @@ export interface NetworkBridgePing {
   bridgeFunctionsPresent: boolean;
 }
 
+export interface SupplyDeficitSignal {
+  readonly appId: BrandAppId;
+  readonly city: string;
+  readonly domain: string;
+  readonly desireLane: string;
+  readonly activeAdultBucket: number;
+  readonly unmetAdultBucket: number;
+  readonly deficitRatioBps: number;
+  readonly topTags: readonly string[];
+  readonly signalSource: string;
+  readonly urgencyScore: number;
+}
+
 export interface NetworkCoreBridge {
   checkContactFence(input: ContactFenceInput): Promise<ContactFenceVerdict>;
   forwardPlatformStop?(input: PlatformStopForwardInput, db?: SQL): Promise<boolean>;
   retryPendingPlatformStops?(): Promise<void>;
   getDemandAndPressure(city?: string | null): Promise<CityAppDemandSignal[]>;
   getSupplyDemandK5(city?: string | null): Promise<NetworkSupplyDemandSnapshot>;
+  getSupplyDeficits?(city?: string | null): Promise<SupplyDeficitSignal[]>;
   shouldThrottleIntake(city: string, appId: BrandAppId): Promise<ThrottleIntakeResult>;
   getVenueClosureSignals(city?: string | null): Promise<VenueClosureSignal[]>;
   recordOperationalCost(entry: CostLedgerWriteInput): Promise<boolean>;
   projectPendingApolloCosts?(holdId?: string): Promise<void>;
   recordCostLedgerEntry(entry: CostLedgerWriteInput): Promise<boolean>;
   ping(): Promise<NetworkBridgePing>;
+}
+
+/**
+ * Converts anonymized k>=5 Network supply-deficit signals into bounded bandit steering multipliers
+ * keyed by `${city}:${desireLane}`, `${city}:${appId}`, and `${desireLane}` (range [0.75, 2.25]).
+ */
+export function computeDemandSteeringWeights(
+  deficits: readonly SupplyDeficitSignal[],
+): Readonly<Record<string, number>> {
+  const weights: Record<string, number> = {};
+  for (const d of deficits) {
+    const city = d.city.trim().toLowerCase();
+    const lane = d.desireLane.trim().toLowerCase();
+    const app = d.appId;
+    const urgency = Math.max(0, Math.min(1, Number.isFinite(d.urgencyScore) ? d.urgencyScore : 0));
+    if (urgency <= 0) continue;
+    const mult = Number((1 + urgency * 1.25).toFixed(4));
+    const keys = [
+      `${city}:${lane}`,
+      `${city}:${app}`,
+      lane,
+    ];
+    for (const k of keys) {
+      weights[k] = Math.max(weights[k] ?? 1, mult);
+    }
+  }
+  return weights;
+}
+
+export interface DeficitRankedProspect<T> {
+  readonly prospect: T;
+  readonly pps: ExternalProspectScoreResult;
+}
+
+/**
+ * Scores and ranks external prospects using Wave 1B's deterministic 6-dimension PPS scorer
+ * informed by live Network supply-deficit signals, filtering out fail-closed blocked prospects.
+ */
+export function rankProspectsWithDeficitPps<T>(
+  prospects: readonly T[],
+  deficits: readonly SupplyDeficitSignal[],
+  buildInput: (prospect: T, matchedDeficit: SupplyDeficitSignal | undefined) => ExternalProspectScoringInput,
+  matchKey: (prospect: T) => { city: string; appId: BrandAppId; desireLane?: string | null },
+): DeficitRankedProspect<T>[] {
+  const byCityApp = new Map<string, SupplyDeficitSignal>();
+  const byCityLane = new Map<string, SupplyDeficitSignal>();
+  for (const d of deficits) {
+    const c = d.city.trim().toLowerCase();
+    const prevApp = byCityApp.get(`${c}:${d.appId}`);
+    if (!prevApp || d.urgencyScore > prevApp.urgencyScore) byCityApp.set(`${c}:${d.appId}`, d);
+    const l = d.desireLane.trim().toLowerCase();
+    const prevLane = byCityLane.get(`${c}:${l}`);
+    if (!prevLane || d.urgencyScore > prevLane.urgencyScore) byCityLane.set(`${c}:${l}`, d);
+  }
+  const ranked: DeficitRankedProspect<T>[] = [];
+  for (const prospect of prospects) {
+    const mk = matchKey(prospect);
+    const c = mk.city.trim().toLowerCase();
+    const laneKey = mk.desireLane?.trim().toLowerCase();
+    const deficit = (laneKey ? byCityLane.get(`${c}:${laneKey}`) : undefined) ?? byCityApp.get(`${c}:${mk.appId}`);
+    const baseInput = buildInput(prospect, deficit);
+    const mergedInput: ExternalProspectScoringInput = deficit && !baseInput.supplyGap
+      ? {
+          ...baseInput,
+          supplyGap: {
+            unmetRequests: Math.max(5, deficit.unmetAdultBucket),
+            activeSupply: Math.max(1, deficit.activeAdultBucket),
+            medianWaitWeeks: deficit.urgencyScore >= 0.7 ? 2.5 : 1.0,
+          },
+        }
+      : baseInput;
+    const pps = scoreExternalProspect(mergedInput);
+    if (pps.eligible && pps.admitted) {
+      ranked.push({ prospect, pps });
+    }
+  }
+  ranked.sort((a, b) => b.pps.pps - a.pps.pps);
+  return ranked;
 }
 
 export async function checkLinkedHumanContactFence(
@@ -383,6 +480,10 @@ export class NullNetworkCoreBridge implements NetworkCoreBridge {
     });
   }
 
+  getSupplyDeficits(): Promise<SupplyDeficitSignal[]> {
+    return Promise.resolve([]);
+  }
+
   shouldThrottleIntake(): Promise<ThrottleIntakeResult> {
     return Promise.resolve({ paused: false });
   }
@@ -434,6 +535,18 @@ interface SupplyDemandRow {
   outbound_waiting_count: number;
   line_restricted: boolean;
   closed_venue_count: number;
+}
+
+interface SupplyDeficitRow {
+  app_id: string;
+  city: string;
+  domain: string;
+  desire_lane: string;
+  active_adult_bucket: number;
+  unmet_adult_bucket: number;
+  deficit_ratio_bps: number;
+  top_tags: string[] | null;
+  signal_source: string;
 }
 
 interface VenueClosureRow {
@@ -679,6 +792,52 @@ export class PgNetworkCoreBridge implements NetworkCoreBridge {
           anyLineRestricted: false,
         };
       }
+      throw err;
+    }
+  }
+
+  async getSupplyDeficits(city?: string | null): Promise<SupplyDeficitSignal[]> {
+    const cityNorm = city?.trim().toLowerCase() || null;
+    try {
+      const rows = (await this.sql`
+        select
+          app_id,
+          city,
+          domain,
+          desire_lane,
+          active_adult_bucket,
+          unmet_adult_bucket,
+          deficit_ratio_bps,
+          top_tags,
+          signal_source
+        from marketing.supply_deficit_k5(${cityNorm})
+      `) as SupplyDeficitRow[];
+      const out: SupplyDeficitSignal[] = [];
+      for (const row of rows) {
+        if (!VALID_BRAND_APPS.has(row.app_id as BrandAppId)) continue;
+        const activeBucket = Math.max(0, Number(row.active_adult_bucket) || 0);
+        const unmetBucket = Math.max(0, Number(row.unmet_adult_bucket) || 0);
+        const ratioBps = Math.max(0, Math.min(10_000, Number(row.deficit_ratio_bps) || 0));
+        const coldStartBoost = row.signal_source === "cold_start_signal" ? 0.25 : 0;
+        const urgencyScore = Number(
+          Math.max(0, Math.min(1, ratioBps / 10_000 * 0.7 + Math.min(1, unmetBucket / 25) * 0.3 + coldStartBoost)).toFixed(4),
+        );
+        out.push({
+          appId: row.app_id as BrandAppId,
+          city: row.city.trim().toLowerCase(),
+          domain: row.domain,
+          desireLane: row.desire_lane,
+          activeAdultBucket: activeBucket,
+          unmetAdultBucket: unmetBucket,
+          deficitRatioBps: ratioBps,
+          topTags: Array.isArray(row.top_tags) ? row.top_tags.filter(t => typeof t === "string" && t.trim().length > 0) : [],
+          signalSource: row.signal_source,
+          urgencyScore,
+        });
+      }
+      return out;
+    } catch (err) {
+      if (isPgUndefinedObjectError(err)) return [];
       throw err;
     }
   }

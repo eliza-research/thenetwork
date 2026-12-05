@@ -651,7 +651,7 @@ describe("packages/mock-services external HTTP contracts", () => {
     const serviceFiles = readdirSync(path.join(repoRoot, "packages/mock-services/src/services"))
       .filter((f) => f.endsWith(".ts"))
       .map((f) => `packages/mock-services/src/services/${f}`);
-    expect(serviceFiles.length).toBe(23);
+    expect(serviceFiles.length).toBe(27);
     for (const file of serviceFiles) {
       expect(registeredFiles.has(file)).toBe(true);
     }

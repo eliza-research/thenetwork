@@ -2,6 +2,7 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve, sep } from "node:path";
 import { escapeXml, md5Hex, type ServiceContext, type ServiceResult } from "../http-helpers.ts";
 import type { MockSessionState, S3StoredObject } from "../state.ts";
+import { decodeAwsChunkedIfNeeded, verifySigV4, type SigV4Credentials } from "./sigv4.ts";
 
 const privateBucketsByState = new WeakMap<MockSessionState, Set<string>>();
 
@@ -33,49 +34,38 @@ function hasS3Auth(req: Request, url: URL): boolean {
   );
 }
 
+export interface S3BucketAuthConfig {
+  bucket: string;
+  accessKeyId: string;
+  secretAccessKey: string;
+  publicLeak?: boolean;
+}
+
+const bucketAuthConfigs = new WeakMap<MockSessionState, Map<string, S3BucketAuthConfig>>();
+
+function getBucketAuthMap(state: MockSessionState): Map<string, S3BucketAuthConfig> {
+  let map = bucketAuthConfigs.get(state);
+  if (!map) {
+    map = new Map();
+    bucketAuthConfigs.set(state, map);
+  }
+  return map;
+}
+
+export function registerS3Bucket(state: MockSessionState, config: S3BucketAuthConfig): void {
+  getBucketAuthMap(state).set(config.bucket, { ...config });
+}
+
+export function setS3BucketPublicLeak(state: MockSessionState, bucket: string, publicLeak: boolean): void {
+  const cfg = getBucketAuthMap(state).get(bucket);
+  if (cfg) cfg.publicLeak = publicLeak;
+}
+
 function r2UnauthenticatedXml(): Response {
   return new Response(
     `<?xml version="1.0" encoding="UTF-8"?><Error><Code>InvalidArgument</Code><Message>Authorization</Message></Error>`,
-    {
-      status: 400,
-      headers: { "content-type": "application/xml; charset=utf-8" },
-    },
+    { status: 400, headers: { "content-type": "application/xml; charset=utf-8" } },
   );
-}
-
-function decodeAwsChunkedIfNeeded(req: Request, raw: Uint8Array): Uint8Array {
-  const sha = req.headers.get("x-amz-content-sha256") ?? "";
-  if (!sha.startsWith("STREAMING-") || !req.headers.has("x-amz-decoded-content-length")) {
-    return raw;
-  }
-  const out: Uint8Array[] = [];
-  let offset = 0;
-  while (offset < raw.byteLength) {
-    let crlf = -1;
-    for (let i = offset; i < raw.byteLength - 1; i++) {
-      if (raw[i] === 0x0d && raw[i + 1] === 0x0a) {
-        crlf = i;
-        break;
-      }
-    }
-    if (crlf < 0) return raw;
-    const headerLine = new TextDecoder().decode(raw.subarray(offset, crlf));
-    const sizeHex = headerLine.split(";")[0]?.trim() ?? "";
-    const chunkLen = Number.parseInt(sizeHex, 16);
-    if (!Number.isFinite(chunkLen) || chunkLen < 0) return raw;
-    offset = crlf + 2;
-    if (chunkLen === 0) break;
-    out.push(raw.subarray(offset, offset + chunkLen));
-    offset += chunkLen + 2;
-  }
-  const total = out.reduce((n, b) => n + b.byteLength, 0);
-  const merged = new Uint8Array(total);
-  let pos = 0;
-  for (const part of out) {
-    merged.set(part, pos);
-    pos += part.byteLength;
-  }
-  return merged;
 }
 
 function s3XmlError(code: string, message: string, resource: string, status: number): Response {
@@ -139,9 +129,16 @@ export async function handleS3Request(
   ctx: ServiceContext,
   req: Request,
   url: URL,
+  opts: { rootMounted?: boolean } = {},
 ): Promise<ServiceResult | null> {
-  if (!url.pathname.startsWith("/s3/")) return null;
-  const rest = url.pathname.slice("/s3/".length);
+  let rest: string;
+  if (url.pathname.startsWith("/s3/")) {
+    rest = url.pathname.slice("/s3/".length);
+  } else if (opts.rootMounted && url.pathname.startsWith("/") && url.pathname.length > 1) {
+    rest = url.pathname.slice(1);
+  } else {
+    return null;
+  }
   const slashIdx = rest.indexOf("/");
   const bucket = decodeURIComponent(slashIdx < 0 ? rest : rest.slice(0, slashIdx));
   const rawKey = slashIdx < 0 ? "" : rest.slice(slashIdx + 1);
@@ -154,17 +151,58 @@ export async function handleS3Request(
     };
   }
 
+  const nowMs = ctx.registry.clock.now();
   const nowIso = ctx.registry.clock.iso();
-  const authed = hasS3Auth(req, url);
-  if (authed && (req.method === "PUT" || req.method === "POST")) {
-    privateBucketsOf(ctx.state).add(bucket);
-  }
-  if ((req.method === "GET" || req.method === "HEAD") && isBucketPrivate(ctx.state, bucket) && !authed) {
-    return {
-      service: "s3",
-      response: r2UnauthenticatedXml(),
-      requestSummary: { bucket, key, unauthenticated: true },
-    };
+  const bucketAuth = getBucketAuthMap(ctx.state).get(bucket);
+  const needsBody = req.method === "PUT" || req.method === "POST";
+  const rawBodyBytes = needsBody ? new Uint8Array(await req.arrayBuffer()) : new Uint8Array(0);
+  const decodedBodyBytes = needsBody ? decodeAwsChunkedIfNeeded(req, rawBodyBytes) : rawBodyBytes;
+
+  if (bucketAuth) {
+    const hasAuth = req.headers.has("authorization") || url.searchParams.has("X-Amz-Signature");
+    if (!hasAuth) {
+      if (!(bucketAuth.publicLeak && (req.method === "GET" || req.method === "HEAD") && key)) {
+        return {
+          service: "s3",
+          response: r2UnauthenticatedXml(),
+          requestSummary: { bucket, key, auth: "missing" },
+          responseSummary: { status: 400, code: "InvalidArgument" },
+        };
+      }
+    } else {
+      const creds: SigV4Credentials = {
+        accessKeyId: bucketAuth.accessKeyId,
+        secretAccessKey: bucketAuth.secretAccessKey,
+      };
+      const verified = verifySigV4(req, rawBodyBytes, creds, { service: "s3", nowMs });
+      if (!verified.ok) {
+        const status = verified.reason === "unknown_access_key" || verified.reason === "signature_mismatch" ? 403 : 400;
+        const code =
+          verified.reason === "signature_mismatch"
+            ? "SignatureDoesNotMatch"
+            : verified.reason === "unknown_access_key"
+              ? "InvalidAccessKeyId"
+              : "AccessDenied";
+        return {
+          service: "s3",
+          response: s3XmlError(code, `SigV4 verification failed: ${verified.reason}`, url.pathname, status),
+          requestSummary: { bucket, key, authFailed: verified.reason },
+          responseSummary: { status, code },
+        };
+      }
+    }
+  } else {
+    const authed = hasS3Auth(req, url);
+    if (authed && (req.method === "PUT" || req.method === "POST")) {
+      privateBucketsOf(ctx.state).add(bucket);
+    }
+    if ((req.method === "GET" || req.method === "HEAD") && isBucketPrivate(ctx.state, bucket) && !authed) {
+      return {
+        service: "s3",
+        response: r2UnauthenticatedXml(),
+        requestSummary: { bucket, key, unauthenticated: true },
+      };
+    }
   }
 
   if (req.method === "HEAD" && !key) {
@@ -237,7 +275,7 @@ export async function handleS3Request(
       return { service: "s3", response: s3XmlError("NoSuchUpload", "The specified upload does not exist.", url.pathname, 404) };
     }
     const partNumber = Number.parseInt(partNumberRaw, 10);
-    const bytes = decodeAwsChunkedIfNeeded(req, new Uint8Array(await req.arrayBuffer()));
+    const bytes = decodedBodyBytes;
     const etag = `"${md5Hex(bytes)}"`;
     mpu.parts.set(partNumber, { etag, body: bytes });
     return {
@@ -289,7 +327,7 @@ export async function handleS3Request(
   }
 
   if (req.method === "PUT" && key) {
-    const bytes = decodeAwsChunkedIfNeeded(req, new Uint8Array(await req.arrayBuffer()));
+    const bytes = decodedBodyBytes;
     const etag = `"${md5Hex(bytes)}"`;
     const contentType = req.headers.get("content-type") ?? "application/octet-stream";
     const stored: S3StoredObject = {

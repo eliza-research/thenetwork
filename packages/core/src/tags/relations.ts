@@ -140,7 +140,7 @@ export const TAG_RELATIONS: readonly TagRelationEdge[] = [
   { src: "lifestyle:420_friendly", dst: "lifestyle:no_drugs", kind: "conflicts_hard", weightPm: 1000, lanes: ["Date", "Housing"] },
 
   // ---- conflicts_soft (weightPm = multiplicative attenuation permille) ----
-  { src: "lifestyle:early_bird", dst: "lifestyle:night_owl", kind: "conflicts_soft", weightPm: 850, lanes: ["Housing", "Exchange"] },
+  { src: "lifestyle:early_bird", dst: "lifestyle:night_owl", kind: "conflicts_soft", weightPm: 850, lanes: ["Date", "Friend", "Housing", "Exchange"] },
   { src: "dating_preference:casual", dst: "dating_preference:marriage_minded", kind: "conflicts_soft", weightPm: 600, lanes: ["Date"] },
   { src: "dating_preference:casual", dst: "dating_preference:long_term", kind: "conflicts_soft", weightPm: 650, lanes: ["Date"] },
   { src: "housing_type:furnished", dst: "housing_type:unfurnished", kind: "conflicts_soft", weightPm: 800, lanes: ["Housing", "Exchange"] },

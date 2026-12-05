@@ -13,6 +13,7 @@ import type {
   TrajectoryStatus,
 } from "../../../packages/core/src/trajectory/types.ts";
 import { BufferedTrajectoryWriter } from "../../../packages/core/src/trajectory/writer.ts";
+import { CANONICAL_GAME_BANDIT_ARMS } from "./bandit.ts";
 import {
   startMockServices,
   type MockServicesServer,
@@ -155,16 +156,7 @@ const VALID_WORLD_EVENTS = new Set<string>([
   "venue_closure",
   "opt_out",
 ]);
-const VALID_BANDIT_ARMS = new Set<string>([
-  "creator_video",
-  "cold_email",
-  "street_fliering",
-  "bd_venue",
-  "vip_salon",
-  "community_reddit",
-  "event_luma",
-  "video_factory",
-]);
+const VALID_BANDIT_ARMS = new Set<string>(CANONICAL_GAME_BANDIT_ARMS);
 
 function describeVal(value: unknown): string {
   if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {

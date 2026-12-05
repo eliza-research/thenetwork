@@ -26,7 +26,7 @@ export const DATING_ENGINE_CONFIG: EngineConfigInput = {
   budgets: { normal: { limit: 2, periodDays: 7 }, open: { limit: 2, periodDays: 7 }, receiving: { limit: 2, periodDays: 7 } },
   thresholds: { byState: { open: 0, normal: 0, quiet: 0, receiving: 0 }, byCategory: { romance: 0, help: 0, growth: 0 }, useByGenerator: false, exploration: 0 },
   floors: { fit: 0, mutualBenefit: 0, confidence: 0, maxSocialRisk: 1, judgeDimension: 0 },
-  weights: { fit: 0, mutualBenefit: 1, warmPath: 0, novelty: 0, timingFit: 0, activationCost: 0, interruptionCost: 0, load: 0, repetition: 0, socialRisk: 0 },
+  weights: { fit: 0, mutualBenefit: 1, warmPath: 0, novelty: 0.03, timingFit: 0.04, activationCost: 0, interruptionCost: 0.04, load: 0, repetition: 0.05, socialRisk: 0.06 },
   generators: Object.fromEntries(GENERATOR_NAMES.map(g => [g, false])) as Record<(typeof GENERATOR_NAMES)[number], boolean>,
   exploration: { rate: 0, maxShare: 0.15 },
   romance: { requireStatedPrefs: true },

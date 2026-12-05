@@ -32,3 +32,6 @@ export * from "./marketingTemplates.ts";
 export * from "./responseEngine.ts";
 export * from "./scenarios/unified.ts";
 export * from "./unifiedWorld.ts";
+export * from "./fullAppTypes.ts";
+export * from "./fullAppActors.ts";
+export { runFullAppSimulation } from "./fullAppSim.ts";

@@ -2,7 +2,7 @@ import type { Facet, MemberId, ScoreComponents } from "@thenetwork/core";
 import { DAY, HOUR, isBusinessDomain, isDatingDomain } from "@thenetwork/core";
 import { pairValueScale } from "../../core/src/generated/pairValue.ts";
 import { reliabilityDownrankPermille } from "../../core/src/generated/qualityAndLeague.ts";
-import { isMinor, memberReliabilityTier, memberVampireTierOf, requiredPairValues } from "./filters.ts";
+import { isMinor, memberReliabilityMultiplier, memberReliabilityTier, memberVampireTierOf, requiredPairValues } from "./filters.ts";
 import { mfhgGeometricNsw } from "./group.ts";
 import { slopHorizontalCompatibility } from "./packs/slop/score.ts";
 import { worldStatusPairMultipliers } from "./status.ts";
@@ -220,6 +220,8 @@ function pairTerms(w: World, c: Candidate): { fit: number; mutualBenefit: number
     for (const id of ids) {
       const rTier = memberReliabilityTier(w, id);
       if (rTier !== "RelOk") relScale = Math.min(relScale, reliabilityDownrankPermille(rTier) / 1000);
+      const bayesianRel = memberReliabilityMultiplier(w, id);
+      if (bayesianRel < 1) relScale = Math.min(relScale, bayesianRel);
       const vTier = memberVampireTierOf(w, id);
       if (vTier === "VampireWatch") vampScale = Math.min(vampScale, 0.85);
       else if (vTier === "VampireThrottled") vampScale = Math.min(vampScale, 0.65);

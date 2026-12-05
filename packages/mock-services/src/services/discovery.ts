@@ -267,174 +267,46 @@ function buildCityOpenDataRows(
   });
 }
 
-const MUNICIPAL_CITY_FIXTURES: Record<string, Array<{
-  guid: string;
-  title: string;
-  description: string;
-  location: string;
-  parknames: string;
-  categories: string;
-  link: string;
-  coordinates: string;
-}>> = {
+const MUNICIPAL_CITY_EVENTS: Record<string, Array<{ id: string; title: string; venue: string; description: string; categories: string; link: string }>> = {
   nyc: [
-    {
-      guid: "muni-nyc-1",
-      title: "Bryant Park Chess & Sketch Afternoon",
-      description: "Free outdoor community chess and sketching tables in Bryant Park.",
-      location: "Bryant Park Lawn",
-      parknames: "Bryant Park",
-      categories: "Community|Arts & Culture",
-      link: "https://www.nycgovparks.org/events/bryant-park-chess",
-      coordinates: "40.7536,-73.9832",
-    },
-    {
-      guid: "muni-nyc-2",
-      title: "Central Park Birding Walk",
-      description: "Guided beginner bird watching walk along the Ramble.",
-      location: "Central Park Boathouse",
-      parknames: "Central Park",
-      categories: "Nature|Walking",
-      link: "https://www.nycgovparks.org/events/central-park-birding",
-      coordinates: "40.7751,-73.9688",
-    },
+    { id: "nyc-muni-1", title: "Prospect Park Saturday Community Run & Walk", venue: "Prospect Park Grand Army Plaza", description: "Free all-ages community morning run and coffee walk.", categories: "Fitness, Parks, Free", link: "https://www.nycgovparks.org/events/prospect-park-run" },
+    { id: "nyc-muni-2", title: "Bryant Park Reading Room Book Swap", venue: "Bryant Park Reading Room", description: "Public outdoor book exchange and reading circle.", categories: "Books, Community, Free", link: "https://www.nycgovparks.org/events/bryant-park-books" },
   ],
   sf: [
-    {
-      guid: "muni-sf-1",
-      title: "Golden Gate Park Botanical Stroll",
-      description: "All-ages neighborhood botanical walk through Strybing Arboretum.",
-      location: "Golden Gate Park Conservatory",
-      parknames: "Golden Gate Park",
-      categories: "Nature|Parks",
-      link: "https://data.sfgov.org/events/ggp-botanical-stroll",
-      coordinates: "37.7694,-122.4862",
-    },
-    {
-      guid: "muni-sf-2",
-      title: "Civic Center Public Library Book Swap",
-      description: "Community afternoon book exchange at San Francisco Main Library.",
-      location: "SF Main Library Plaza",
-      parknames: "Civic Center Plaza",
-      categories: "Books|Community",
-      link: "https://data.sfgov.org/events/main-library-book-swap",
-      coordinates: "37.7791,-122.4158",
-    },
+    { id: "sf-muni-1", title: "Golden Gate Park Botanical Stroll", venue: "Golden Gate Park Conservatory", description: "Guided weekend neighborhood walk through the gardens.", categories: "Outdoors, Community, Free", link: "https://data.sfgov.org/events/ggp-stroll" },
   ],
   la: [
-    {
-      guid: "muni-la-1",
-      title: "Griffith Observatory Sunset Astronomy Talk",
-      description: "Free public stargazing and astronomy lecture on the west lawn.",
-      location: "Griffith Observatory Lawn",
-      parknames: "Griffith Park",
-      categories: "Science|Outdoors",
-      link: "https://data.lacity.org/events/griffith-astronomy",
-      coordinates: "34.1184,-118.3004",
-    },
-    {
-      guid: "muni-la-2",
-      title: "Echo Park Lake Morning Paddle & Sketch",
-      description: "Community drawing circle and lakeside walk for all ages.",
-      location: "Echo Park Lake Boathouse",
-      parknames: "Echo Park",
-      categories: "Arts|Parks",
-      link: "https://data.lacity.org/events/echo-park-sketch",
-      coordinates: "34.0728,-118.2606",
-    },
+    { id: "la-muni-1", title: "Griffith Park Sunset Trail Meetup", venue: "Griffith Observatory Lawn", description: "All-ages community sunset walk with local trail volunteers.", categories: "Hiking, Outdoors, Free", link: "https://data.lacity.org/events/griffith-sunset" },
   ],
   chicago: [
-    {
-      guid: "muni-chi-1",
-      title: "Millennium Park Acoustic Courtyard Concert",
-      description: "Free all-ages chamber ensemble performance at Pritzker Pavilion.",
-      location: "Millennium Park Pritzker Pavilion",
-      parknames: "Millennium Park",
-      categories: "Music|Community",
-      link: "https://data.cityofchicago.org/events/millennium-park-concert",
-      coordinates: "41.8826,-87.6226",
-    },
-    {
-      guid: "muni-chi-2",
-      title: "Lincoln Park Conservatory Plant Tour",
-      description: "Guided afternoon tour of the fern room and orchid house.",
-      location: "Lincoln Park Conservatory",
-      parknames: "Lincoln Park",
-      categories: "Nature|Education",
-      link: "https://data.cityofchicago.org/events/lincoln-park-conservatory",
-      coordinates: "41.9244,-87.6355",
-    },
-  ],
-  miami: [
-    {
-      guid: "muni-mia-1",
-      title: "Bayfront Park Morning Yoga & Coffee Walk",
-      description: "Open-air community stretch and waterfront walk along Biscayne Bay.",
-      location: "Bayfront Park Amphitheater Lawn",
-      parknames: "Bayfront Park",
-      categories: "Fitness|Parks",
-      link: "https://www.miamidade.gov/events/bayfront-morning-walk",
-      coordinates: "25.7753,-80.1859",
-    },
-    {
-      guid: "muni-mia-2",
-      title: "Vizcaya Village Farmers Market & Crafts",
-      description: "All-ages Sunday market with local crafts and historic garden stroll.",
-      location: "Vizcaya Village Plaza",
-      parknames: "Vizcaya Museum & Gardens",
-      categories: "Community|Culture",
-      link: "https://www.miamidade.gov/events/vizcaya-village-market",
-      coordinates: "25.7444,-80.2105",
-    },
+    { id: "chi-muni-1", title: "Millennium Park Acoustic Lawn Concert", venue: "Jay Pritzker Pavilion", description: "Free civic summer evening lawn concert.", categories: "Music, Arts, Free", link: "https://data.cityofchicago.org/events/millennium-lawn" },
   ],
   austin: [
-    {
-      guid: "muni-atx-1",
-      title: "Zilker Botanical Garden Morning Walk",
-      description: "Free community walk and coffee meet at Zilker Park.",
-      location: "Zilker Botanical Garden",
-      parknames: "Zilker Metropolitan Park",
-      categories: "Nature|Community",
-      link: "https://data.austintexas.gov/events/zilker-botanical-walk",
-      coordinates: "30.2697,-97.7729",
-    },
-    {
-      guid: "muni-atx-2",
-      title: "Lady Bird Lake Trail Sketch Circle",
-      description: "All-ages outdoor sketching and trail meetup along Lady Bird Lake.",
-      location: "Auditorium Shores Lawn",
-      parknames: "Lady Bird Lake",
-      categories: "Arts|Parks",
-      link: "https://data.austintexas.gov/events/lady-bird-sketch",
-      coordinates: "30.2625,-97.7528",
-    },
+    { id: "atx-muni-1", title: "Zilker Park Zilker Hillside Community Picnic", venue: "Zilker Metropolitan Park", description: "Public all-ages neighborhood picnic and acoustic jam.", categories: "Parks, Community, Free", link: "https://data.austintexas.gov/events/zilker-picnic" },
+  ],
+  miami: [
+    { id: "mia-muni-1", title: "Bayfront Park Morning Yoga & Walk", venue: "Bayfront Park Lawn", description: "Free public waterfront stretch and community walk.", categories: "Wellness, Parks, Free", link: "https://www.miamidade.gov/events/bayfront-morning" },
   ],
 };
 
-function formatNyLocalIso(ms: number): string {
-  const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone: "America/New_York",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-    hourCycle: "h23",
-  }).formatToParts(new Date(ms));
-  const get = (t: string) => parts.find((p) => p.type === t)?.value ?? "00";
-  return `${get("year")}-${get("month")}-${get("day")}T${get("hour")}:${get("minute")}:${get("second")}.000`;
-}
-
-function formatNyDateSlash(ms: number): string {
-  const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone: "America/New_York",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).formatToParts(new Date(ms));
-  const get = (t: string) => parts.find((p) => p.type === t)?.value ?? "01";
-  return `${get("year")}/${get("month")}/${get("day")}`;
+function buildMunicipalEventRows(city: string, limit: number, nowMs: number): Array<Record<string, unknown>> {
+  const normalized = city.toLowerCase();
+  const base = MUNICIPAL_CITY_EVENTS[normalized] ?? MUNICIPAL_CITY_EVENTS.nyc!;
+  return base.slice(0, limit).map((ev, idx) => {
+    const startMs = nowMs + (idx + 2) * 86_400_000;
+    const endMs = startMs + 7_200_000;
+    return {
+      guid: ev.id,
+      event_id: ev.id,
+      title: ev.title,
+      description: ev.description,
+      location: ev.venue,
+      categories: ev.categories,
+      starttime: new Date(startMs).toISOString(),
+      endtime: new Date(endMs).toISOString(),
+      link: ev.link,
+    };
+  });
 }
 
 export async function handleDiscoveryRequest(
@@ -443,7 +315,9 @@ export async function handleDiscoveryRequest(
   url: URL,
 ): Promise<ServiceResult | null> {
   const path = url.pathname.replace(/\/+$/, "") || "/";
-  if (!path.startsWith("/discovery/") && !path.startsWith("/municipal/")) return null;
+  const isMunicipal = /^\/municipal\/([^/]+?)(?:\.json)?$/.test(path);
+  const isPublicEvents = path.startsWith("/public-events/");
+  if (!path.startsWith("/discovery/") && !isMunicipal && !isPublicEvents) return null;
 
   const nowMs = ctx.registry.clock.now();
   const rl = ctx.chaos.checkRateLimit(
@@ -644,7 +518,12 @@ export async function handleDiscoveryRequest(
     return { service: "discovery", response: jsonResponse(rows, 200, rateHeaders), rateLimit: rateMeta };
   }
 
-  if (path === "/discovery/nyc-parks" || path === "/discovery/nyc_parks") {
+  if (
+    path === "/discovery/nyc-parks" ||
+    path === "/discovery/nyc_parks" ||
+    path === "/public-events/nyc-parks.json" ||
+    path === "/public-events/resource/w3wp-dpdi.json"
+  ) {
     const parks = buildSocrataParkRows(ctx, "nyc", limit, nowMs);
     return { service: "discovery", response: jsonResponse(parks, 200, rateHeaders), rateLimit: rateMeta };
   }

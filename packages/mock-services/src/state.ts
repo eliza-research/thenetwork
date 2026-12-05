@@ -44,6 +44,7 @@ export type MockServiceName =
   | "web"
   | "telemetry"
   | "osm_tiles"
+  | "tiles"
   | "webhooks_sink";
 
 export type MockServiceGroupName = "social" | "email" | "ads";

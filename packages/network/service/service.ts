@@ -49,7 +49,7 @@ import { purgeExpiredVenueCache } from "../../platform/src/venue-store.ts";
 import { applyPeonGigSearchCommand, peonGigSearchCommand, purgePeonGigDrafts } from "./peon-gig-search.ts";
 import { canonicalExchangeRef, defaultExchangeTtlMs, EXCHANGE_REF_RE, parseExchangeCommand, resolveMemberExchangeTarget } from "../src/exchange.ts";
 import { createExchangeItem, exchangeMemberSafetyProblem, getExchangeItemByRef, handleExchangeStaff, listMemberExchangeItems, purgeExpiredExchangeItems, renewExchangeItem, resolveMemberQualityBand, updateExchangeItemStatus, writeExchangeStaffAudit } from "./exchange-store.ts";
-import { ExternalFallbackOrchestrator, parseFallbackSmsCommand, purgeExpiredExternalRecCache, type SupplyGapPocketSignal } from "./fallback.ts";
+import { ExternalFallbackOrchestrator, parseFallbackSmsCommand, purgeExpiredExternalRecCache, recordSupplyGapSignalToMarketing, type SupplyGapPocketSignal } from "./fallback.ts";
 import {
   parseWorkEmailBounceWebhook,
   videoMeetingTransportFromEnv,
@@ -646,6 +646,7 @@ export class NetworkService implements RuntimeHost {
   private readonly calendarScheduling?: CalendarSchedulingBridge;
   readonly trajectoryWriter?: BufferedTrajectoryWriter;
   readonly fallback: ExternalFallbackOrchestrator;
+  private readonly recentSupplyGapSignals: SupplyGapPocketSignal[] = [];
   private signupAttributionTableExists?: boolean;
 
   constructor(o: ServiceOptions) {
@@ -709,8 +710,14 @@ export class NetworkService implements RuntimeHost {
       sql: this.sql,
       env: this.env,
       allowLiveNetwork: this.env.NETWORK_EXTERNAL_FALLBACK_LIVE === "1",
-      onSupplyGap: async signal => {
+      onSupplyGap: async (signal: SupplyGapPocketSignal) => {
+        this.recentSupplyGapSignals.push(signal);
+        if (this.recentSupplyGapSignals.length > 100) this.recentSupplyGapSignals.shift();
+        await recordSupplyGapSignalToMarketing(this.sql, signal).catch(err =>
+          this.log(`[supply-gap] failed to persist signal (${signal.city}/${signal.domain}): ${(err as Error).message}`),
+        );
         for (const listener of this.supplyGapListeners) await listener(signal);
+        if (o.onSupplyGap) await o.onSupplyGap(signal);
       },
     });
     const profileReview = profileReviewFromEnv(this.env, () => this.clock.now());
@@ -2256,6 +2263,7 @@ export class NetworkService implements RuntimeHost {
         const rawBody = JSON.stringify({
           app: appId,
           memberId: ctx.memberId,
+          dedupeKey: `net-signup:${appId}:${ctx.memberId}`,
           isAdultVerified: true,
           attribution: {
             utmSource: clip(ctx.attribution.utmSource),
@@ -2271,9 +2279,15 @@ export class NetworkService implements RuntimeHost {
           at: at.toISOString(),
         });
         const headers: Record<string, string> = { "content-type": "application/json" };
-        const attrSecret = this.env.MARKETING_ATTRIBUTION_SECRET?.trim();
-        if (attrSecret) {
-          headers["x-webhook-signature"] = createHmac("sha256", attrSecret).update(rawBody, "utf8").digest("hex");
+        const signingSecret = (this.env.MARKETING_ATTRIBUTION_SECRET ?? this.env.MARKETING_WEBHOOK_SECRET)?.trim();
+        if (signingSecret) {
+          const sig = createHmac("sha256", signingSecret).update(rawBody, "utf8").digest("hex");
+          headers["x-webhook-signature"] = sig;
+          headers["x-network-attribution-signature"] = `sha256=${sig}`;
+        }
+        const bearerToken = this.env.MARKETING_ATTRIBUTION_TOKEN?.trim();
+        if (bearerToken) {
+          headers["authorization"] = `Bearer ${bearerToken}`;
         }
         void fetch(webhookUrl, {
           method: "POST",
@@ -2331,6 +2345,9 @@ export class NetworkService implements RuntimeHost {
     }
   }
 
+  getRecentSupplyGapSignals(): readonly SupplyGapPocketSignal[] {
+    return [...this.recentSupplyGapSignals];
+  }
   private async joined(ctx: JoinHookContext) {
     const rt = this.runtimeForHome(ctx.app.id, ctx.input.homeCity ?? this.runtimeFor(ctx.app.id)?.city ?? "");
     if (!rt) throw new Error(`no network runs for ${ctx.app.id}`);

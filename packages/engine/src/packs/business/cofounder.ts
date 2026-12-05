@@ -121,8 +121,18 @@ const RISK_TAG: Readonly<Record<CofounderRisk, string>> = {
 
 const EMPTY_STRUCTURED_TAGS: readonly StructuredTagRecord[] = [];
 
+type CofounderEquityModel = "equal" | "majority_lead" | "minority_joiner" | "dynamic" | "advisory";
+
+interface CofounderExtraSignals {
+  readonly domains: ReadonlySet<string>;
+  readonly domainAgnostic: boolean;
+  readonly equity?: CofounderEquityModel;
+  readonly skillBuckets: ReadonlySet<"technical" | "product_design" | "gtm_business">;
+}
+
 interface CofounderWorldCache {
   facts: Map<MemberId, CofounderFacts>;
+  extras: Map<MemberId, CofounderExtraSignals>;
   intents: Map<MemberId, Intent | null>;
   structuredTags: Map<MemberId, readonly StructuredTagRecord[]>;
   idf?: TagIdfTable | null;
@@ -133,10 +143,101 @@ const cofounderWorldCaches = new WeakMap<World, CofounderWorldCache>();
 function cofounderCacheOf(w: World): CofounderWorldCache {
   let cache = cofounderWorldCaches.get(w);
   if (!cache) {
-    cache = { facts: new Map(), intents: new Map(), structuredTags: new Map() };
+    cache = { facts: new Map(), extras: new Map(), intents: new Map(), structuredTags: new Map() };
     cofounderWorldCaches.set(w, cache);
   }
   return cache;
+}
+
+const EQUITY_MODEL: Readonly<Record<string, CofounderEquityModel>> = {
+  equal: "equal",
+  equal_50_50: "equal",
+  "50_50": "equal",
+  majority_lead: "majority_lead",
+  lead_founder_majority: "majority_lead",
+  minority_joiner: "minority_joiner",
+  technical_cofounder_15_35: "minority_joiner",
+  dynamic: "dynamic",
+  dynamic_vesting: "dynamic",
+  advisory: "advisory",
+  advisory_only: "advisory",
+};
+
+function cofounderExtrasOf(w: World, id: MemberId): CofounderExtraSignals {
+  const cache = cofounderCacheOf(w);
+  const existing = cache.extras.get(id);
+  if (existing) return existing;
+  const tags = (w.get(id)?.match ?? [])
+    .filter(f => isBusinessDomain(f.app ?? "peon")
+      && standingFacetReadable(f.scope, f.provenance, f.confirmedByMember === true, f.sensitive !== undefined, f.inferred === true))
+    .flatMap(f => f.tags)
+    .filter(t => !isBusinessFirewallBlockedTag(t));
+  const domains = new Set<string>();
+  let domainAgnostic = false;
+  let equity: CofounderEquityModel | undefined;
+  const skillBuckets = new Set<"technical" | "product_design" | "gtm_business">();
+  for (const raw of tags) {
+    const t = raw.trim().toLowerCase();
+    const domMatch = /^cofounder[_:]domain:(.+)$/.exec(t);
+    if (domMatch?.[1]) {
+      const dom = domMatch[1].trim();
+      if (dom === "agnostic" || dom === "any") domainAgnostic = true;
+      else domains.add(dom);
+    }
+    const eqMatch = /^cofounder[_:]equity:(.+)$/.exec(t);
+    if (eqMatch?.[1] && Object.hasOwn(EQUITY_MODEL, eqMatch[1])) {
+      equity = EQUITY_MODEL[eqMatch[1]];
+    }
+    if (/(?:^|[:_])(technical|engineer|engineering|backend|frontend|ml|ai|systems|fullstack|dev|cto)(?:$|[:_])/.test(t)) {
+      skillBuckets.add("technical");
+    }
+    if (/(?:^|[:_])(design|product|ux|ui|cpo)(?:$|[:_])/.test(t)) {
+      skillBuckets.add("product_design");
+    }
+    if (/(?:^|[:_])(business|gtm|sales|growth|marketing|fundraising|ops|operations|ceo|coo)(?:$|[:_])/.test(t)) {
+      skillBuckets.add("gtm_business");
+    }
+  }
+  const facts = businessCofounderFactsOf(w, id);
+  if (facts.role === "TechnicalCofounder" || facts.role === "BothRoles") skillBuckets.add("technical");
+  if (facts.role === "ProductDesignCofounder") skillBuckets.add("product_design");
+  if (facts.role === "BusinessCofounder" || facts.role === "GtmOpsCofounder" || facts.role === "BothRoles") skillBuckets.add("gtm_business");
+  const result: CofounderExtraSignals = { domains, domainAgnostic, equity, skillBuckets };
+  cache.extras.set(id, result);
+  return result;
+}
+
+function cofounderDomainsCompatible(ea: CofounderExtraSignals, eb: CofounderExtraSignals): boolean {
+  if (ea.domains.size === 0 || eb.domains.size === 0 || ea.domainAgnostic || eb.domainAgnostic) return true;
+  for (const d of ea.domains) if (eb.domains.has(d)) return true;
+  return false;
+}
+
+function cofounderEquityCompatible(ea: CofounderExtraSignals, eb: CofounderExtraSignals): boolean {
+  if (!ea.equity || !eb.equity) return true;
+  if (ea.equity === "majority_lead" && eb.equity === "majority_lead") return false;
+  if (ea.equity === "minority_joiner" && eb.equity === "minority_joiner") return false;
+  if ((ea.equity === "equal" && eb.equity === "advisory") || (ea.equity === "advisory" && eb.equity === "equal")) return false;
+  if ((ea.equity === "equal" && eb.equity === "majority_lead") || (ea.equity === "majority_lead" && eb.equity === "equal")) return false;
+  return true;
+}
+
+function cofounderEquityBonus(ea: CofounderExtraSignals, eb: CofounderExtraSignals): number {
+  if (!ea.equity || !eb.equity) return 0;
+  if (ea.equity === "equal" && eb.equity === "equal") return 80;
+  if ((ea.equity === "majority_lead" && eb.equity === "minority_joiner")
+    || (ea.equity === "minority_joiner" && eb.equity === "majority_lead")) return 80;
+  if (ea.equity === "dynamic" || eb.equity === "dynamic") return 50;
+  return 0;
+}
+
+function cofounderSkillComplementarityBonus(ea: CofounderExtraSignals, eb: CofounderExtraSignals): number {
+  if (ea.skillBuckets.size === 0 || eb.skillBuckets.size === 0) return 0;
+  const union = new Set([...ea.skillBuckets, ...eb.skillBuckets]);
+  let overlap = 0;
+  for (const b of ea.skillBuckets) if (eb.skillBuckets.has(b)) overlap++;
+  if (union.size >= 2 && overlap < union.size) return 70;
+  return 0;
 }
 
 export function businessCofounderFactsOf(w: World, id: MemberId): CofounderFacts {
@@ -252,22 +353,32 @@ export function peonCofounderMemberships(w: World, id: MemberId): Membership[] {
 export function peonCofounderPair(w: World, a: MemberId, b: MemberId): boolean {
   const fa = businessCofounderFactsOf(w, a);
   const fb = businessCofounderFactsOf(w, b);
+  const ea = cofounderExtrasOf(w, a);
+  const eb = cofounderExtrasOf(w, b);
   return peonCofounderMayPair(
     !!peonCofounderIntentOf(w, a),
     !!peonCofounderIntentOf(w, b),
     w.get(a)?.m.homeCity === w.get(b)?.m.homeCity,
     fa.remoteOk,
     fb.remoteOk,
-  ) && cofounderFactsFit(fa, fb);
+  ) && cofounderFactsFit(fa, fb) && cofounderDomainsCompatible(ea, eb) && cofounderEquityCompatible(ea, eb);
 }
 
 export function peonCofounderTags(w: World, id: MemberId): EntityTags {
   const intent = peonCofounderIntentOf(w, id)!;
   const want = intentWant(w, intent);
+  const extras = cofounderExtrasOf(w, id);
+  const hasExplicitDomains = extras.domains.size > 0;
   const facts = businessCofounderFactTags(businessCofounderFactsOf(w, id));
-  const offers: string[] = [...facts.offers];
-  const seeks = [...want.seeks.filter(t => !want.pools.includes(t)), ...facts.seeks];
+  const isMetaFactTag = (t: string) =>
+    t.startsWith("cofounder_commitment:") || t.startsWith("cofounder_stage:") || t.startsWith("cofounder_risk:");
+  const offers: string[] = hasExplicitDomains ? facts.offers.filter(t => !isMetaFactTag(t)) : [...facts.offers];
+  const seeks = [
+    ...want.seeks.filter(t => !want.pools.includes(t)),
+    ...(hasExplicitDomains ? facts.seeks.filter(t => !isMetaFactTag(t)) : facts.seeks),
+  ];
   const interests = [...want.interests];
+  for (const dom of extras.domains) interests.push(`cofounder_domain:${dom}`);
   for (const f of w.get(id)!.match) {
     if (!isBusinessDomain(f.app ?? "") || f.tags.some(t => {
       const low = t.toLowerCase();
@@ -324,6 +435,9 @@ function complementaryCofounderSkillsOrRoles(fa: CofounderFacts, fb: CofounderFa
 export function cofounderBasePackValue(w: World, a: MatchProfile, b: MatchProfile): number {
   const fa = businessCofounderFactsOf(w, a.memberId);
   const fb = businessCofounderFactsOf(w, b.memberId);
+  const ea = cofounderExtrasOf(w, a.memberId);
+  const eb = cofounderExtrasOf(w, b.memberId);
+  if (!cofounderDomainsCompatible(ea, eb) || !cofounderEquityCompatible(ea, eb)) return 0;
   let score = 0;
 
   if (fa.stage !== "StageUnstated" && fb.stage !== "StageUnstated") {
@@ -366,18 +480,24 @@ export function cofounderBasePackValue(w: World, a: MatchProfile, b: MatchProfil
     }
   }
 
+  score += cofounderEquityBonus(ea, eb);
+  score += cofounderSkillComplementarityBonus(ea, eb);
+
   if (score <= 0) return 0;
   return Math.min(920, score);
 }
 
 export function cofounderMaxBasePackCap(w: World, a: MatchProfile, partnerRemoteOk: boolean): number {
   const fa = businessCofounderFactsOf(w, a.memberId);
+  const ea = cofounderExtrasOf(w, a.memberId);
   let cap = 0;
   if (fa.stage !== "StageUnstated") cap += 350;
   if (fa.commitment !== "CommitmentUnstated") cap += 300;
   if (fa.risk !== "RiskUnstated") cap += 200;
   if (fa.role !== "RoleUnstated" || a.offers.length > 0) cap += 180;
   if (fa.remoteOk || partnerRemoteOk) cap += 70;
+  if (ea.equity) cap += 80;
+  if (ea.skillBuckets.size > 0) cap += 70;
   return Math.min(920, cap);
 }
 

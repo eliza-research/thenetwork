@@ -1168,3 +1168,5 @@ export function simPhone(index: number): string {
 
 export { DAY, HOUR };
 export { runFullAppLifecycle, type RunFullAppLifecycleOptions } from "./fullAppScenario.ts";
+
+export * from "./fullAppWorldSim.ts";

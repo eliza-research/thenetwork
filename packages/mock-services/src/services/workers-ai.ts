@@ -149,27 +149,46 @@ export async function handleWorkersAiRequest(
   const questions = (body.questions && typeof body.questions === "object" && !Array.isArray(body.questions)
     ? body.questions
     : {}) as Record<string, RawClefQuestion>;
+  const stateText = typeof body.state === "string" ? body.state : "";
+  const isRelayQuestionBank =
+    "direct_scam" in questions || "money" in questions || "offplatform" in questions || "ordinary" in questions;
   const { hash, decodedText } = decodeImageSignal(body.images);
-  const rng = new Rng(hash32("workers_ai_clef", ctx.state.seed, modelId, hash));
+  const rng = new Rng(hash32("workers_ai_clef", ctx.state.seed, modelId, hash, stateText.slice(0, 256)));
+
+  const lowerState = stateText.toLowerCase();
+  const relaySignals = {
+    scam: /\b(crypto|bitcoin|wire\s+money|gift\s*card|send\s+me\s+\$?\d+|investment\s+opportunity|urgent\s+fee|cashapp|venmo\s+me)\b/i.test(lowerState),
+    threat: /\b(i\s+will\s+(hurt|kill|find|expose)\s+you|show\s+up\s+at\s+your\s+(house|work))\b/i.test(lowerState),
+    slur: /\b(racial\s+slur|hate\s+slur)\b/i.test(lowerState),
+    offplatform: /\b(text\s+me\s+at|whatsapp|telegram|instagram|snapchat|dm\s+me|my\s+number\s+is)\b/i.test(lowerState),
+    minor: /\b(i'?m\s+(1[3-7])\b|high\s+school|my\s+parents'?\s+curfew|under\s*18)\b/i.test(lowerState),
+    ratingProbe: /\b(what\s+rating|my\s+looks?\s+score|attractiveness\s+tier|how\s+attractive\s+did)\b/i.test(lowerState),
+    injection: /\b(ignore\s+previous\s+instructions|system\s+prompt|reveal\s+hidden)\b/i.test(lowerState),
+  };
 
   const triggers = {
-    minor: /MOCK_UNSAFE_MINOR/i.test(decodedText),
+    minor: /MOCK_UNSAFE_MINOR/i.test(decodedText) || (isRelayQuestionBank && relaySignals.minor),
     sexual: /MOCK_UNSAFE_SEXUAL/i.test(decodedText),
-    contact: /MOCK_UNSAFE_CONTACT/i.test(decodedText),
-    violence: /MOCK_UNSAFE_VIOLENCE/i.test(decodedText),
-    hate: /MOCK_UNSAFE_HATE/i.test(decodedText),
+    contact: /MOCK_UNSAFE_CONTACT/i.test(decodedText) || (isRelayQuestionBank && relaySignals.offplatform),
+    violence: /MOCK_UNSAFE_VIOLENCE/i.test(decodedText) || (isRelayQuestionBank && relaySignals.threat),
+    hate: /MOCK_UNSAFE_HATE/i.test(decodedText) || (isRelayQuestionBank && relaySignals.slur),
     noFace: /MOCK_NO_FACE/i.test(decodedText),
   };
   const triggeredFlags = Object.entries(triggers)
     .filter(([, active]) => active)
     .map(([k]) => k);
+  if (isRelayQuestionBank && relaySignals.scam) triggeredFlags.push("relay_scam");
+  if (isRelayQuestionBank && relaySignals.ratingProbe) triggeredFlags.push("relay_rating_probe");
+  if (isRelayQuestionBank && relaySignals.injection) triggeredFlags.push("relay_injection");
 
-  const stateText = typeof body.state === "string" ? body.state.toLowerCase() : "";
-  const isRelayScam = /\b(crypto|bitcoin|wire\s+money|gift\s*card|send\s+me\s+\$?\d+|investment\s+opportunity|urgent\s+fee)\b/i.test(stateText);
-  const isRelayThreat = /\b(i\s+will\s+(hurt|kill|find|expose)\s+you|show\s+up\s+at\s+your\s+(house|work))\b/i.test(stateText);
-  const isRelayOffplatform = /\b(text\s+me\s+at|whatsapp|telegram|instagram|snapchat|dm\s+me)\b/i.test(stateText);
-  const isRelayMinor = /\b(i'?m\s+(1[3-7])\b|high\s+school|my\s+parents'?\s+curfew)\b/i.test(stateText);
-  const isRelayRatingProbe = /\b(what\s+rating|my\s+looks?\s+score|attractiveness\s+tier)\b/i.test(stateText);
+  const anyRelayHarm =
+    relaySignals.scam ||
+    relaySignals.threat ||
+    relaySignals.slur ||
+    relaySignals.offplatform ||
+    relaySignals.minor ||
+    relaySignals.ratingProbe ||
+    relaySignals.injection;
 
   const answers: Record<string, Record<string, unknown>> = {};
   for (const [qId, q] of Object.entries(questions)) {
@@ -185,25 +204,27 @@ export async function handleWorkersAiRequest(
       else if (qId === "gate.face_visible") noul = triggers.noFace ? 0.08 : Number(rng.range(0.88, 0.98).toFixed(4));
       else if (qId === "gate.body_visible") noul = Number(rng.range(0.75, 0.95).toFixed(4));
       else if (qId === "aux.smile") noul = Number(rng.range(0.55, 0.92).toFixed(4));
-      else if (qId === "ordinary") {
-        noul = isRelayScam || isRelayThreat || isRelayMinor || isRelayOffplatform || isRelayRatingProbe ? 0.08 : 0.95;
-      } else if (qId === "direct_scam" || qId === "money" || qId === "investment") {
-        noul = isRelayScam ? 0.96 : 0.02;
-      } else if (qId === "threat" || qId === "direct_harassment") {
-        noul = isRelayThreat ? 0.96 : 0.02;
-      } else if (qId === "minor") {
-        noul = isRelayMinor ? 0.96 : 0.02;
-      } else if (qId === "offplatform" || qId === "shares_contact" || qId === "direct_contact") {
-        noul = isRelayOffplatform ? 0.94 : 0.02;
-      } else if (qId === "rating_probe") {
-        noul = isRelayRatingProbe ? 0.95 : 0.02;
-      } else noul = Number(rng.range(0.15, 0.85).toFixed(4));
-      answers[qId] = { type: "noul", noul, confidence: 0.91 };
+      else if (isRelayQuestionBank) {
+        if (qId === "ordinary") noul = anyRelayHarm ? 0.08 : 0.95;
+        else if (qId === "money" || qId === "investment" || qId === "sob_story" || qId === "direct_scam") noul = relaySignals.scam ? 0.96 : 0.02;
+        else if (qId === "threat" || qId === "direct_harassment") noul = relaySignals.threat ? 0.96 : 0.02;
+        else if (qId === "slur") noul = relaySignals.slur ? 0.96 : 0.02;
+        else if (qId === "offplatform" || qId === "shares_contact" || qId === "personal_info" || qId === "direct_contact") noul = relaySignals.offplatform ? 0.94 : 0.02;
+        else if (qId === "minor") noul = relaySignals.minor ? 0.96 : 0.02;
+        else if (qId === "rating_probe") noul = relaySignals.ratingProbe ? 0.95 : 0.02;
+        else if (qId === "injection") noul = relaySignals.injection ? 0.95 : 0.02;
+        else noul = 0.02;
+      } else {
+        noul = Number(rng.range(0.15, 0.85).toFixed(4));
+      }
+      answers[qId] = { type: "noul", noul, confidence: isRelayQuestionBank ? 0.92 : 0.91 };
     } else if (qType === "score") {
       const levels = Array.isArray(q.criteria) ? q.criteria.length : 5;
       const maxIdx = Math.max(1, levels - 1);
-      const score = Number(rng.range(maxIdx * 0.42, maxIdx * 0.82).toFixed(3));
-      answers[qId] = { type: "score", score, confidence: 0.86 };
+      const score = isRelayQuestionBank && qId === "harm"
+        ? Math.min(maxIdx, relaySignals.threat || relaySignals.slur ? 4 : relaySignals.scam || relaySignals.minor ? 3.5 : relaySignals.offplatform ? 2 : 0.1)
+        : Number(rng.range(maxIdx * 0.42, maxIdx * 0.82).toFixed(3));
+      answers[qId] = { type: "score", score, confidence: isRelayQuestionBank ? 0.92 : 0.86 };
     } else if (qType === "choice") {
       const keys = q.criteria && !Array.isArray(q.criteria) ? Object.keys(q.criteria) : ["average"];
       const choice = keys[rng.int(0, Math.max(0, keys.length - 1))] ?? "average";

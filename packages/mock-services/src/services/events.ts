@@ -104,8 +104,8 @@ export async function handleEventsRequest(
   const l2 = getLayer2State(ctx.state);
   const nowMs = ctx.registry.clock.now();
 
-  // ── 1. Meetup GraphQL (/events/meetup/gql-ext) ──────────────────────────
-  if (path === "/events/meetup/gql-ext" && method === "POST") {
+  // ── 1. Meetup GraphQL (/events/meetup/gql-ext or /events/meetup/gql) ────
+  if ((path === "/events/meetup/gql-ext" || path === "/events/meetup/gql") && method === "POST") {
     const body = await parseJsonBody(req);
     const query = strField(body, "query", "");
     const variables = (body.variables && typeof body.variables === "object"
