@@ -548,8 +548,30 @@ function formatGooglePlacePayload(v: TwinVenueRecord, mask: Set<string> | null):
   };
   if (!mask) return full;
   const filtered: Record<string, unknown> = {};
-  for (const [k, val] of Object.entries(full)) {
-    if (mask.has(k)) filtered[k] = val;
+  for (const field of mask) {
+    if (field === "*") return full;
+    const dotIdx = field.indexOf(".");
+    if (dotIdx < 0) {
+      if (Object.hasOwn(full, field)) filtered[field] = full[field];
+      continue;
+    }
+    const topKey = field.slice(0, dotIdx);
+    const subKey = field.slice(dotIdx + 1);
+    const parentVal = full[topKey];
+    if (parentVal === undefined) continue;
+    if (subKey === "*" || !parentVal || typeof parentVal !== "object" || Array.isArray(parentVal)) {
+      filtered[topKey] = parentVal;
+      continue;
+    }
+    const subTop = subKey.split(".")[0]!;
+    const parentObj = parentVal as Record<string, unknown>;
+    if (!Object.hasOwn(parentObj, subTop)) continue;
+    const existing =
+      filtered[topKey] && typeof filtered[topKey] === "object" && !Array.isArray(filtered[topKey])
+        ? (filtered[topKey] as Record<string, unknown>)
+        : {};
+    existing[subTop] = parentObj[subTop];
+    filtered[topKey] = existing;
   }
   return filtered;
 }

@@ -2,6 +2,7 @@ import { SimClock, type Clock } from "../../../packages/core/src/clock.ts";
 import {
   createTwinServer,
   jsonResponse,
+  NamespaceStore,
   type FaultRule,
   type TrafficRecorder,
   type TwinServer,
@@ -62,34 +63,50 @@ export async function createMeetupTwin(opts: MeetupTwinOptions = {}): Promise<Me
   const clock = opts.clock ?? new SimClock();
   const oauthAccessToken = opts.oauthAccessToken ?? "twin-meetup-oauth-access-token";
 
-  const events = new Map<string, MeetupStoredEvent>();
-  let eventSeq = 1;
-  let nextTopErrors: { errors: MeetupGraphqlError[]; remaining: number } | undefined;
-  let nextCreateErrors: { errors: Array<{ code: string; message: string; field?: string }>; remaining: number } | undefined;
+  interface MeetupState {
+    events: Map<string, MeetupStoredEvent>;
+    eventSeq: number;
+    nextTopErrors: { errors: MeetupGraphqlError[]; remaining: number } | undefined;
+    nextCreateErrors: { errors: Array<{ code: string; message: string; field?: string }>; remaining: number } | undefined;
+  }
 
-  const resetState = () => {
-    events.clear();
-    eventSeq = 1;
-    nextTopErrors = undefined;
-    nextCreateErrors = undefined;
-  };
+  const store = new NamespaceStore<MeetupState>(
+    () => ({
+      events: new Map(),
+      eventSeq: 1,
+      nextTopErrors: undefined,
+      nextCreateErrors: undefined,
+    }),
+    (st) => {
+      st.events.clear();
+      st.eventSeq = 1;
+      st.nextTopErrors = undefined;
+      st.nextCreateErrors = undefined;
+    },
+  );
 
   let server!: TwinServer;
   server = await createTwinServer({
     service: "meetup",
     clock,
     traffic: opts.traffic,
-    onReset: () => resetState(),
-    getState: () => ({
-      service: "meetup",
-      recordedRequests: server.records().length,
-      armedFaults: server.faults.list().length,
-      events: events.size,
-      rsvps: [...events.values()].reduce((sum, ev) => sum + ev.rsvps.length, 0),
-      pendingGraphqlErrors: nextTopErrors?.remaining ?? 0,
-      pendingCreateEventErrors: nextCreateErrors?.remaining ?? 0,
-    }),
-    handler: async ({ req, url, bodyText }) => {
+    onReset: (ns) => store.reset(ns),
+    listNamespaces: () => store.namespaces(),
+    getState: (ns) => {
+      const st = store.get(ns);
+      return {
+        service: "meetup",
+        namespace: ns ?? "default",
+        recordedRequests: server.records().length,
+        armedFaults: server.faults.list().length,
+        events: st.events.size,
+        rsvps: [...st.events.values()].reduce((sum, ev) => sum + ev.rsvps.length, 0),
+        pendingGraphqlErrors: st.nextTopErrors?.remaining ?? 0,
+        pendingCreateEventErrors: st.nextCreateErrors?.remaining ?? 0,
+      };
+    },
+    handler: async ({ req, url, bodyText, namespace }) => {
+      const st = store.get(namespace);
       if (req.method !== "POST" || url.pathname !== "/gql-ext") {
         return jsonResponse({ errors: [{ message: `Unknown Meetup path: ${req.method} ${url.pathname}` }] }, 404);
       }
@@ -109,22 +126,21 @@ export async function createMeetupTwin(opts: MeetupTwinOptions = {}): Promise<Me
         return jsonResponse({ errors: [{ message: "Malformed GraphQL JSON payload" }] }, 400);
       }
 
-      if (nextTopErrors && nextTopErrors.remaining > 0) {
-        const errs = nextTopErrors.errors;
-        nextTopErrors.remaining--;
-        if (nextTopErrors.remaining <= 0) nextTopErrors = undefined;
+      if (st.nextTopErrors && st.nextTopErrors.remaining > 0) {
+        const errs = st.nextTopErrors.errors;
+        st.nextTopErrors.remaining--;
+        if (st.nextTopErrors.remaining <= 0) st.nextTopErrors = undefined;
         return jsonResponse({ data: null, errors: errs }, 200);
       }
 
       const query = typeof body.query === "string" ? body.query : "";
       const variables = (body.variables && typeof body.variables === "object" ? body.variables : {}) as Record<string, unknown>;
 
-      // Mutation: CreateImpromptuEvent
       if (query.includes("CreateImpromptuEvent") || query.includes("createEvent")) {
-        if (nextCreateErrors && nextCreateErrors.remaining > 0) {
-          const errs = nextCreateErrors.errors;
-          nextCreateErrors.remaining--;
-          if (nextCreateErrors.remaining <= 0) nextCreateErrors = undefined;
+        if (st.nextCreateErrors && st.nextCreateErrors.remaining > 0) {
+          const errs = st.nextCreateErrors.errors;
+          st.nextCreateErrors.remaining--;
+          if (st.nextCreateErrors.remaining <= 0) st.nextCreateErrors = undefined;
           return jsonResponse({ data: { createEvent: { event: null, errors: errs } } }, 200);
         }
 
@@ -136,7 +152,7 @@ export async function createMeetupTwin(opts: MeetupTwinOptions = {}): Promise<Me
           : {}) as Record<string, unknown>;
         const maxTickets = typeof rsvpSettings.rsvpLimit === "number" ? rsvpSettings.rsvpLimit : 10;
 
-        const id = `meetup_twin_${eventSeq++}`;
+        const id = `meetup_twin_${st.eventSeq++}`;
         const eventUrl = `https://www.meetup.com/${encodeURIComponent(groupUrlname)}/events/${id}/`;
         const stored: MeetupStoredEvent = {
           id,
@@ -147,7 +163,7 @@ export async function createMeetupTwin(opts: MeetupTwinOptions = {}): Promise<Me
           maxTickets,
           rsvps: [],
         };
-        events.set(id, stored);
+        st.events.set(id, stored);
 
         return jsonResponse({
           data: {
@@ -188,7 +204,7 @@ export async function createMeetupTwin(opts: MeetupTwinOptions = {}): Promise<Me
           },
         ];
         const allItems = [
-          ...[...events.values()].map((ev) => ({
+          ...[...st.events.values()].map((ev) => ({
             id: ev.id,
             title: ev.title,
             eventUrl: ev.eventUrl,
@@ -216,7 +232,7 @@ export async function createMeetupTwin(opts: MeetupTwinOptions = {}): Promise<Me
 
       if (query.includes("PollEventRsvps") || query.includes("rsvps")) {
         const eventId = typeof variables.eventId === "string" ? variables.eventId : "";
-        const stored = events.get(eventId);
+        const stored = st.events.get(eventId);
         if (!stored) {
           return jsonResponse({ data: { event: null } });
         }
@@ -269,29 +285,29 @@ export async function createMeetupTwin(opts: MeetupTwinOptions = {}): Promise<Me
     server,
     oauthAccessToken,
     graphqlUrl: `${server.origin}/gql-ext`,
-    events,
+    events: store.defaultState.events,
     fault: (rule) => server.fault(rule),
     clearFaults: () => server.clearFaults(),
     setEventStatus(eventId, status) {
-      const ev = events.get(eventId);
+      const ev = store.defaultState.events.get(eventId);
       if (!ev) throw new Error(`Unknown Meetup event: ${eventId}`);
       ev.status = status;
     },
     addRsvp(eventId, rsvp) {
-      const ev = events.get(eventId);
+      const ev = store.defaultState.events.get(eventId);
       if (!ev) throw new Error(`Unknown Meetup event: ${eventId}`);
       ev.rsvps.push(structuredClone(rsvp));
     },
     setNextGraphqlErrors(errors, times = 1) {
-      nextTopErrors = { errors: structuredClone(errors), remaining: times };
+      store.defaultState.nextTopErrors = { errors: structuredClone(errors), remaining: times };
     },
     setNextCreateEventErrors(errors, times = 1) {
-      nextCreateErrors = { errors: structuredClone(errors), remaining: times };
+      store.defaultState.nextCreateErrors = { errors: structuredClone(errors), remaining: times };
     },
     reset() {
       server.clearFaults();
       server.clearTraffic();
-      resetState();
+      store.reset();
     },
     stop: () => server.stop(),
   };

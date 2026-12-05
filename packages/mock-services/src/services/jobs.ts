@@ -434,8 +434,7 @@ export async function handleJobsRequest(
     };
   }
 
-  // ── 5. Adzuna US Jobs API ───────────────────────────────────────────────
-  const adzunaMatch = /^\/jobs\/adzuna\/v1\/api\/jobs\/us\/search\/(\d+)\/?$/.exec(path);
+  const adzunaMatch = /^\/jobs\/adzuna\/v1\/api\/jobs\/([a-z]{2})\/search\/(\d+)\/?$/.exec(path);
   if (adzunaMatch && method === "GET") {
     const where = url.searchParams.get("where") ?? "";
     const what = url.searchParams.get("what") ?? "";
@@ -605,6 +604,42 @@ export async function handleJobsRequest(
       service: "jobs",
       response: jsonResponse({ ok: true, quote: action, status: "sent" }, 201),
       requestSummary: { provider: "thumbtack", proId },
+    };
+  }
+
+  if (
+    (path === "/jobs/hn/api/v1/search_by_date" || path === "/jobs/hn/api/v1/search") &&
+    method === "GET"
+  ) {
+    const query = url.searchParams.get("query") ?? "NYC";
+    const hitsPerPage = Math.max(1, Math.min(50, Number(url.searchParams.get("hitsPerPage") ?? "10") || 10));
+    const createdAtI = Math.floor(nowMs / 1000) - 86_400;
+    const matched = filterJobs(l2.jobs.values(), { keywords: query, limit: hitsPerPage });
+    const hits =
+      matched.length > 0
+        ? matched.map((j, idx) => ({
+            objectID: String(43001900 + idx),
+            created_at_i: createdAtI - idx * 3600,
+            created_at: new Date((createdAtI - idx * 3600) * 1000).toISOString(),
+            author: `hn_hiring_${idx + 1}`,
+            story_title: "Ask HN: Who is hiring?",
+            comment_text: `${j.company} | ${j.title} | ${j.location} | ${j.description}`,
+          }))
+        : [
+            {
+              objectID: "43001988",
+              created_at_i: createdAtI,
+              created_at: new Date(createdAtI * 1000).toISOString(),
+              author: "hn_hiring_1",
+              story_title: "Ask HN: Who is hiring?",
+              comment_text: `Meridian Labs | Staff Systems Engineer | ${query} | Building distributed TypeScript and Postgres systems.`,
+            },
+          ];
+    return {
+      service: "jobs",
+      response: jsonResponse({ hits, nbHits: hits.length, page: 0, nbPages: 1 }),
+      requestSummary: { provider: "hn_algolia", query },
+      responseSummary: { count: hits.length },
     };
   }
 

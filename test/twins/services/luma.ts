@@ -3,6 +3,7 @@ import { SimClock, type Clock } from "../../../packages/core/src/clock.ts";
 import {
   createTwinServer,
   jsonResponse,
+  NamespaceStore,
   type FaultRule,
   type TrafficRecorder,
   type TwinServer,
@@ -95,12 +96,14 @@ export async function createLumaTwin(opts: LumaTwinOptions = {}): Promise<LumaTw
   const apiKey = opts.apiKey ?? "twin-luma-api-key";
   const webhookSecret = opts.webhookSecret ?? "twin-luma-webhook-secret-32bytes";
 
-  const events = new Map<string, LumaStoredEvent>();
-  const guests = new Map<string, LumaStoredGuest>();
-  const idempotency = new Map<string, { bodyText: string; response: Record<string, unknown> }>();
-  let eventSeq = 1;
+  interface LumaState {
+    events: Map<string, LumaStoredEvent>;
+    guests: Map<string, LumaStoredGuest>;
+    idempotency: Map<string, { bodyText: string; response: Record<string, unknown> }>;
+    eventSeq: number;
+  }
 
-  const seedCalendarEvents = () => {
+  const seedCalendarEventsInto = (target: Map<string, LumaStoredEvent>) => {
     const start1 = new Date(clock.now() + 2 * 86_400_000).toISOString();
     const end1 = new Date(clock.now() + 2 * 86_400_000 + 7_200_000).toISOString();
     const start2 = new Date(clock.now() + 3 * 86_400_000).toISOString();
@@ -143,45 +146,60 @@ export async function createLumaTwin(opts: LumaTwinOptions = {}): Promise<LumaTw
         createdAtMs: clock.now(),
       },
     ];
-    for (const ev of defaults) events.set(ev.id, ev);
+    for (const ev of defaults) target.set(ev.id, ev);
   };
-  seedCalendarEvents();
+
+  const makeState = (): LumaState => {
+    const events = new Map<string, LumaStoredEvent>();
+    seedCalendarEventsInto(events);
+    return {
+      events,
+      guests: new Map(),
+      idempotency: new Map(),
+      eventSeq: 1,
+    };
+  };
+
+  const store = new NamespaceStore<LumaState>(makeState, (st) => {
+    st.events.clear();
+    st.guests.clear();
+    st.idempotency.clear();
+    st.eventSeq = 1;
+    seedCalendarEventsInto(st.events);
+  });
 
   const guestKey = (eventId: string, guestId: string) => `${eventId}::${guestId}`;
-
-  const resetState = () => {
-    events.clear();
-    guests.clear();
-    idempotency.clear();
-    eventSeq = 1;
-    seedCalendarEvents();
-  };
 
   let server!: TwinServer;
   server = await createTwinServer({
     service: "luma",
     clock,
     traffic: opts.traffic,
-    onReset: () => resetState(),
-    getState: () => ({
-      service: "luma",
-      recordedRequests: server.records().length,
-      armedFaults: server.faults.list().length,
-      events: events.size,
-      guests: guests.size,
-      idempotencyKeys: idempotency.size,
-    }),
-    handler: async ({ req, url, bodyText }) => {
+    onReset: (ns) => store.reset(ns),
+    listNamespaces: () => store.namespaces(),
+    getState: (ns) => {
+      const st = store.get(ns);
+      return {
+        service: "luma",
+        namespace: ns ?? "default",
+        recordedRequests: server.records().length,
+        armedFaults: server.faults.list().length,
+        events: st.events.size,
+        guests: st.guests.size,
+        idempotencyKeys: st.idempotency.size,
+      };
+    },
+    handler: async ({ req, url, bodyText, namespace }) => {
+      const st = store.get(namespace);
       const key = req.headers.get("x-luma-api-key") ?? "";
       if (key !== apiKey) {
         return jsonResponse({ message: "Invalid or missing x-luma-api-key" }, 401);
       }
 
-      // POST /v1/events/create
       if (req.method === "POST" && url.pathname === "/v1/events/create") {
         const idemKey = req.headers.get("idempotency-key")?.trim();
         if (idemKey) {
-          const prior = idempotency.get(idemKey);
+          const prior = st.idempotency.get(idemKey);
           if (prior) {
             if (prior.bodyText !== bodyText) {
               return jsonResponse({ message: "Idempotency key conflict" }, 409);
@@ -202,7 +220,7 @@ export async function createLumaTwin(opts: LumaTwinOptions = {}): Promise<LumaTw
           return jsonResponse({ message: "name is required" }, 400);
         }
 
-        const id = `evt_luma_twin_${eventSeq++}`;
+        const id = `evt_luma_twin_${st.eventSeq++}`;
         const eventUrl = `https://lu.ma/${id}`;
         const rawGeo =
           (payload.geo_address_info && typeof payload.geo_address_info === "object"
@@ -235,7 +253,7 @@ export async function createLumaTwin(opts: LumaTwinOptions = {}): Promise<LumaTw
           payload,
           createdAtMs: clock.now(),
         };
-        events.set(id, stored);
+        st.events.set(id, stored);
 
         const responseBody = {
           id: stored.id,
@@ -252,12 +270,11 @@ export async function createLumaTwin(opts: LumaTwinOptions = {}): Promise<LumaTw
           },
         };
         if (idemKey) {
-          idempotency.set(idemKey, { bodyText, response: responseBody });
+          st.idempotency.set(idemKey, { bodyText, response: responseBody });
         }
         return jsonResponse(responseBody, 200);
       }
 
-      // POST /v1/events/guests/update-status
       if (req.method === "POST" && url.pathname === "/v1/events/guests/update-status") {
         let payload: Record<string, unknown>;
         try {
@@ -271,7 +288,7 @@ export async function createLumaTwin(opts: LumaTwinOptions = {}): Promise<LumaTw
         if (!eventId || !guestId || !status) {
           return jsonResponse({ message: "event_id, guest_id, and status are required" }, 400);
         }
-        const existing = guests.get(guestKey(eventId, guestId));
+        const existing = st.guests.get(guestKey(eventId, guestId));
         if (!existing) {
           return jsonResponse({ message: "Guest not found" }, 404);
         }
@@ -284,11 +301,10 @@ export async function createLumaTwin(opts: LumaTwinOptions = {}): Promise<LumaTw
         });
       }
 
-      // GET /v1/events/guests/get?event_id=...&id=...
       if (req.method === "GET" && url.pathname === "/v1/events/guests/get") {
         const eventId = url.searchParams.get("event_id") ?? "";
         const guestId = url.searchParams.get("id") ?? "";
-        const guest = guests.get(guestKey(eventId, guestId));
+        const guest = st.guests.get(guestKey(eventId, guestId));
         if (!guest) {
           return jsonResponse({ message: "Guest not found" }, 404);
         }
@@ -308,7 +324,7 @@ export async function createLumaTwin(opts: LumaTwinOptions = {}): Promise<LumaTw
         const calId = url.searchParams.get("calendar_api_id")?.trim() || undefined;
         const limitRaw = Number(url.searchParams.get("pagination_limit") ?? "20");
         const limit = Number.isFinite(limitRaw) && limitRaw > 0 ? Math.min(100, Math.floor(limitRaw)) : 20;
-        const matched = [...events.values()].filter((ev) => !calId || ev.calendar_api_id === calId);
+        const matched = [...st.events.values()].filter((ev) => !calId || ev.calendar_api_id === calId);
         const page = matched.slice(0, limit);
         return jsonResponse({
           entries: page.map((ev) => ({
@@ -368,7 +384,7 @@ export async function createLumaTwin(opts: LumaTwinOptions = {}): Promise<LumaTw
     apiKey,
     webhookSecret,
     baseUrl: server.origin,
-    events,
+    events: store.defaultState.events,
     fault: (rule) => server.fault(rule),
     clearFaults: () => server.clearFaults(),
     addCalendarEvent(event) {
@@ -377,16 +393,16 @@ export async function createLumaTwin(opts: LumaTwinOptions = {}): Promise<LumaTw
         payload: event.payload ?? {},
         createdAtMs: event.createdAtMs ?? clock.now(),
       });
-      events.set(stored.id, stored);
+      store.defaultState.events.set(stored.id, stored);
       return stored;
     },
     registerGuest(guest) {
       const copy = structuredClone(guest);
-      guests.set(guestKey(copy.event_id, copy.id), copy);
+      store.defaultState.guests.set(guestKey(copy.event_id, copy.id), copy);
       return copy;
     },
     getGuest(eventId, guestId) {
-      return guests.get(guestKey(eventId, guestId));
+      return store.defaultState.guests.get(guestKey(eventId, guestId));
     },
     buildWebhook,
     async emitWebhook(targetUrl, emitOpts) {
@@ -401,7 +417,7 @@ export async function createLumaTwin(opts: LumaTwinOptions = {}): Promise<LumaTw
     reset() {
       server.clearFaults();
       server.clearTraffic();
-      resetState();
+      store.reset();
     },
     stop: () => server.stop(),
   };

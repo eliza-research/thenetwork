@@ -1,6 +1,17 @@
 import { createHash } from "node:crypto";
 import { jsonResponse, numField, strField, type ServiceContext, type ServiceResult } from "../http-helpers.ts";
-import type { LlmScriptedReply } from "../state.ts";
+import type { LlmScriptedReply, MockSessionState } from "../state.ts";
+
+const promptCacheHitsByState = new WeakMap<MockSessionState, Map<string, number>>();
+
+function promptCacheHitsOf(state: MockSessionState): Map<string, number> {
+  let map = promptCacheHitsByState.get(state);
+  if (!map) {
+    map = new Map();
+    promptCacheHitsByState.set(state, map);
+  }
+  return map;
+}
 
 const LLM_RATE_LIMIT = { limit: 120, windowMs: 60_000 };
 
@@ -83,7 +94,71 @@ function findMatchingScript(
   return hit;
 }
 
-function buildDefaultContent(concatPrompt: string, wantsJson: boolean, model: string): string {
+function buildDefaultContent(
+  systemPrompt: string | undefined,
+  userPrompt: string | undefined,
+  concatPrompt: string,
+  wantsJson: boolean,
+  model: string,
+): string {
+  const sys = systemPrompt ?? "";
+  const user = userPrompt ?? "";
+
+  if (sys.includes("You review one proposed introduction for The Network")) {
+    const isMinor = sys.includes('The rubric of this proposal is "minor"');
+    const checks = isMinor
+      ? { fit: "pass", texts_safe: "pass", red_flags: "none", minor: "pass" }
+      : { fit: "pass", texts_safe: "pass", red_flags: "none" };
+    return JSON.stringify({
+      explanation: "Reviewed P1 and P2 facts; roles, venue, and wording match the rubric with no safety or leak concerns.",
+      checks,
+      verdict: "approve",
+      reason: "none",
+    });
+  }
+
+  if (sys.includes("steelman_for") && sys.includes("steelman_against")) {
+    const refs = [...new Set((user.match(/\bP\d+\b/g) ?? ["P1", "P2"]))];
+    const thank = Object.fromEntries(refs.map((r) => [r, "yes"]));
+    const why = Object.fromEntries(refs.map((r) => [r, "Strong overlap in goals and local schedule."]));
+    return JSON.stringify({
+      evidence_review: "Both members have active intents and compatible logistics.",
+      steelman_for: "Complementary backgrounds and mutual enthusiasm.",
+      steelman_against: "Schedule coordination may need a quick confirmation.",
+      rubric: {
+        mutual_benefit: 4,
+        reciprocity: 4,
+        intent_timing: 4,
+        logistics: 4,
+        stage_fit: 4,
+        values_energy: 4,
+        novelty: 4,
+        evidence_quality: 4,
+        risk_safety: 5,
+      },
+      would_thank_us: thank,
+      reasoning: "Evidence favors an introduction with low risk and clear shared value.",
+      cited_facts: [],
+      verdict: "yes",
+      match_probability: 0.84,
+      member_why: why,
+    });
+  }
+
+  if (sys.includes("dealbreaker") && sys.includes("match_probability")) {
+    const refs = [...new Set((user.match(/\bP\d+\b/g) ?? ["P1", "P2"]))];
+    const acc = Object.fromEntries(refs.map((r) => [r, 0.82]));
+    return JSON.stringify({
+      reasoning: "Compatible intents, neighborhood, and availability with no dealbreakers.",
+      cited_facts: [],
+      dealbreaker: false,
+      verdict: "yes",
+      match_probability: 0.82,
+      accept_probability: acc,
+      member_why: "You share overlapping interests and nearby availability.",
+    });
+  }
+
   if (wantsJson) {
     return JSON.stringify({
       ok: true,
@@ -279,12 +354,31 @@ export async function handleLlmRequest(
       };
     }
 
-    const content = scripted ? scripted.content : buildDefaultContent(concatPrompt, wantsJson, model);
+    const content = scripted
+      ? scripted.content
+      : buildDefaultContent(systemPrompt, userPrompt, concatPrompt, wantsJson, model);
     const finishReason = scripted?.finishReason ?? "stop";
     const promptTokens = scripted?.promptTokens ?? estimateTokens(concatPrompt);
-    const hasPromptCacheKey = Boolean(strField(body, "prompt_cache_key"));
-    const cachedTokens = scripted?.cachedTokens ?? (hasPromptCacheKey ? Math.floor(promptTokens * 0.5) : 0);
-    const cacheWriteTokens = scripted?.cacheWriteTokens ?? 0;
+    let computedCachedTokens = 0;
+    let computedCacheWriteTokens = 0;
+    if (promptCacheKey) {
+      const cacheKey = `${provider}:${promptCacheKey}`;
+      const hits = promptCacheHitsOf(ctx.state);
+      const prev = hits.get(cacheKey) ?? 0;
+      hits.set(cacheKey, prev + 1);
+      if (prev === 0) {
+        computedCacheWriteTokens = Math.floor(promptTokens * 0.6);
+      } else {
+        computedCachedTokens = Math.floor(promptTokens * 0.75);
+      }
+    }
+    const cachedTokens = scripted?.cachedTokens ?? computedCachedTokens;
+    const cacheWriteTokens =
+      scripted?.cacheWriteTokens !== undefined
+        ? scripted.cacheWriteTokens
+        : scripted?.cachedTokens !== undefined || scripted?.promptTokens !== undefined
+          ? 0
+          : computedCacheWriteTokens;
     const reasoningEffort = strField(body, "reasoning_effort");
     const reasoningTokens =
       scripted?.reasoningTokens !== undefined

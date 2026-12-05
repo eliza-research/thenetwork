@@ -1,8 +1,133 @@
+import { createSign, generateKeyPairSync, type KeyObject } from "node:crypto";
 import { createWavFixture } from "../../../../tools/vibestack/vibestack/emulate/fixtures.ts";
 import { jsonResponse, numField, sha256Hex, strField, type ServiceContext, type ServiceResult } from "../http-helpers.ts";
 import type { RentAHumanBountyRecord } from "../state.ts";
 import { dispatchRentAHumanWebhook, syncRentAHumanBountyState } from "./rentahuman.ts";
 import { handleEventsRequest } from "./events.ts";
+
+const TRANSPARENT_1X1_PNG = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+  "base64",
+);
+
+const b64url = (input: Uint8Array | string): string =>
+  Buffer.from(typeof input === "string" ? Buffer.from(input, "utf8") : input)
+    .toString("base64")
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
+    .replace(/=+$/g, "");
+
+function derLen(len: number): Uint8Array {
+  if (len < 0x80) return Uint8Array.from([len]);
+  const bytes: number[] = [];
+  let rem = len;
+  while (rem > 0) {
+    bytes.unshift(rem & 0xff);
+    rem >>= 8;
+  }
+  return Uint8Array.from([0x80 | bytes.length, ...bytes]);
+}
+
+function derTag(tag: number, content: Uint8Array): Uint8Array {
+  const len = derLen(content.byteLength);
+  const out = new Uint8Array(1 + len.byteLength + content.byteLength);
+  out[0] = tag;
+  out.set(len, 1);
+  out.set(content, 1 + len.byteLength);
+  return out;
+}
+
+function derConcat(...parts: Uint8Array[]): Uint8Array {
+  const total = parts.reduce((sum, p) => sum + p.byteLength, 0);
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const p of parts) {
+    out.set(p, offset);
+    offset += p.byteLength;
+  }
+  return out;
+}
+
+function derSeq(...items: Uint8Array[]): Uint8Array {
+  return derTag(0x30, derConcat(...items));
+}
+
+function derInt(bytes: Uint8Array): Uint8Array {
+  const needsPad = bytes.byteLength === 0 || (bytes[0]! & 0x80) !== 0;
+  return derTag(0x02, needsPad ? derConcat(Uint8Array.from([0x00]), bytes) : bytes);
+}
+
+function derUtc(date: Date): Uint8Array {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const s =
+    `${String(date.getUTCFullYear()).slice(-2)}${pad(date.getUTCMonth() + 1)}${pad(date.getUTCDate())}` +
+    `${pad(date.getUTCHours())}${pad(date.getUTCMinutes())}${pad(date.getUTCSeconds())}Z`;
+  return derTag(0x17, new TextEncoder().encode(s));
+}
+
+function buildSelfSignedPem(publicKey: KeyObject, privateKey: KeyObject, cn: string): string {
+  const spkiDer = new Uint8Array(publicKey.export({ type: "spki", format: "der" }) as Buffer);
+  const sha256WithRsa = derSeq(
+    derTag(0x06, Uint8Array.from([0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x0b])),
+    derTag(0x05, new Uint8Array(0)),
+  );
+  const version = derTag(0xa0, derInt(Uint8Array.from([0x02])));
+  const serial = derInt(Uint8Array.from([0x01]));
+  const name = derSeq(
+    derTag(0x31, derSeq(derTag(0x06, Uint8Array.from([0x55, 0x04, 0x03])), derTag(0x0c, new TextEncoder().encode(cn)))),
+  );
+  const validity = derSeq(derUtc(new Date(Date.UTC(2025, 0, 1))), derUtc(new Date(Date.UTC(2035, 0, 1))));
+  const tbs = derSeq(version, serial, sha256WithRsa, name, validity, name, spkiDer);
+  const signer = createSign("RSA-SHA256");
+  signer.update(tbs);
+  const sig = new Uint8Array(signer.sign(privateKey));
+  const certDer = derSeq(tbs, sha256WithRsa, derTag(0x03, derConcat(Uint8Array.from([0x00]), sig)));
+  const lines = Buffer.from(certDer).toString("base64").match(/.{1,64}/g) ?? [];
+  return `-----BEGIN CERTIFICATE-----\n${lines.join("\n")}\n-----END CERTIFICATE-----\n`;
+}
+
+interface CfAccessKeyBundle {
+  kid: string;
+  privateKey: KeyObject;
+  publicJwk: Record<string, unknown>;
+  certPem: string;
+}
+
+let cachedCfAccessKey: CfAccessKeyBundle | undefined;
+
+function getCfAccessKey(): CfAccessKeyBundle {
+  if (!cachedCfAccessKey) {
+    const kid = "twin-cf-access-kid-1";
+    const { publicKey, privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+    const jwk = publicKey.export({ format: "jwk" }) as Record<string, unknown>;
+    const certPem = buildSelfSignedPem(publicKey, privateKey, "twin-team.cloudflareaccess.com");
+    cachedCfAccessKey = {
+      kid,
+      privateKey,
+      publicJwk: {
+        kid,
+        kty: jwk.kty ?? "RSA",
+        alg: "RS256",
+        use: "sig",
+        e: jwk.e,
+        n: jwk.n,
+      },
+      certPem,
+    };
+  }
+  return cachedCfAccessKey;
+}
+
+function mintCfAccessJwt(claims: Record<string, unknown>): string {
+  const key = getCfAccessKey();
+  const headerPart = b64url(JSON.stringify({ alg: "RS256", typ: "JWT", kid: key.kid }));
+  const payloadPart = b64url(JSON.stringify(claims));
+  const input = `${headerPart}.${payloadPart}`;
+  const signer = createSign("RSA-SHA256");
+  signer.update(input);
+  const sig = signer.sign(key.privateKey);
+  return `${input}.${b64url(sig)}`;
+}
 
 function parseBodyText(rawText: string, contentType: string): Record<string, unknown> {
   if (!rawText.trim()) return {};
@@ -50,23 +175,60 @@ export async function handleOpsRequest(
   const nowMs = ctx.registry.clock.now();
 
   if (path === "/cf-access/cdn-cgi/access/certs" && req.method === "GET") {
+    const key = getCfAccessKey();
     return {
       service: "cf_access",
       response: jsonResponse({
-        keys: [
-          {
-            kid: "twin-cf-access-kid-1",
-            kty: "RSA",
-            alg: "RS256",
-            use: "sig",
-            e: "AQAB",
-            n: "sXchDaQebSXKcvLx2m3K2n6wJ8lJ8y3f6Q7B8A9C0D1E2F3G4H5I6J7K8L9M0N1O2P3Q4R5S6T7U8V9W0X1Y2Z3",
-          },
-        ],
-        public_cert: { kid: "twin-cf-access-kid-1", cert: "" },
-        public_certs: [{ kid: "twin-cf-access-kid-1", cert: "" }],
+        keys: [key.publicJwk],
+        public_cert: { kid: key.kid, cert: key.certPem },
+        public_certs: [{ kid: key.kid, cert: key.certPem }],
       }),
       responseSummary: { keyCount: 1 },
+    };
+  }
+
+  if (path === "/cf-access/__control/mint" && req.method === "POST") {
+    const rawText = await req.text();
+    const body = parseBodyText(rawText, req.headers.get("content-type") ?? "");
+    const nowSec = Math.floor(nowMs / 1000);
+    const email = strField(body, "email", "staff@ntwrk.party");
+    const aud = Array.isArray(body.aud) ? body.aud : [strField(body, "aud", "twin-observatory-aud-tag")];
+    const iss = strField(body, "iss", "https://twin-team.cloudflareaccess.com");
+    const iat = typeof body.iatSec === "number" ? body.iatSec : nowSec;
+    const exp = typeof body.expSec === "number" ? body.expSec : nowSec + 3600;
+    const amr = Array.isArray(body.amr) ? body.amr : ["mfa", "pwd"];
+    const jwt = mintCfAccessJwt({ aud, email, iss, iat, exp, amr, type: "app" });
+    return {
+      service: "cf_access",
+      response: jsonResponse({ ok: true, jwt, kid: getCfAccessKey().kid }),
+      responseSummary: { minted: true },
+    };
+  }
+
+  if (path === "/telemetry/sink" && req.method === "POST") {
+    const rawText = await req.text();
+    const body = parseBodyText(rawText, req.headers.get("content-type") ?? "");
+    return {
+      service: "telemetry",
+      response: jsonResponse({ ok: true, receivedAtMs: nowMs }),
+      requestSummary: { event: strField(body, "event", "unknown") },
+    };
+  }
+
+  const tileMatch = /^\/tiles\/(\d+)\/(\d+)\/(\d+)\.png$/.exec(path);
+  if (tileMatch && (req.method === "GET" || req.method === "HEAD")) {
+    return {
+      service: "osm_tiles",
+      response: new Response(req.method === "HEAD" ? null : new Uint8Array(TRANSPARENT_1X1_PNG), {
+        status: 200,
+        headers: {
+          "content-type": "image/png",
+          "content-length": String(TRANSPARENT_1X1_PNG.byteLength),
+          "cache-control": "public, max-age=86400",
+          "access-control-allow-origin": "*",
+        },
+      }),
+      requestSummary: { z: Number(tileMatch[1]), x: Number(tileMatch[2]), y: Number(tileMatch[3]) },
     };
   }
 

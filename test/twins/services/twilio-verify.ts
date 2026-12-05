@@ -2,6 +2,7 @@ import { SimClock, type Clock } from "../../../packages/core/src/clock.ts";
 import {
   createTwinServer,
   jsonResponse,
+  NamespaceStore,
   type FaultRule,
   type TrafficRecorder,
   type TwinServer,
@@ -62,27 +63,29 @@ export async function createTwilioVerifyTwin(opts: TwilioVerifyTwinOptions = {})
   const otpTtlMs = opts.otpTtlMs ?? VERIFY_OTP_TTL_MS;
   const expectedBasic = `Basic ${Buffer.from(`${accountSid}:${authToken}`).toString("base64")}`;
 
-  let rejectCustomFriendlyName = opts.rejectCustomFriendlyName ?? false;
-  let forcedNextCode: string | undefined;
-  let seq = 1;
-  const records: TwilioVerificationRecord[] = [];
-  const bySid = new Map<string, TwilioVerificationRecord>();
+  interface TwilioVerifyState {
+    rejectCustomFriendlyName: boolean;
+    forcedNextCode: string | undefined;
+    seq: number;
+    records: TwilioVerificationRecord[];
+    bySid: Map<string, TwilioVerificationRecord>;
+  }
 
-  const generateCode = (): string => {
-    if (forcedNextCode !== undefined) {
-      const code = forcedNextCode;
-      forcedNextCode = undefined;
+  const store = new NamespaceStore<TwilioVerifyState>(() => ({
+    rejectCustomFriendlyName: opts.rejectCustomFriendlyName ?? false,
+    forcedNextCode: undefined,
+    seq: 1,
+    records: [],
+    bySid: new Map(),
+  }));
+
+  const generateCode = (st: TwilioVerifyState): string => {
+    if (st.forcedNextCode !== undefined) {
+      const code = st.forcedNextCode;
+      st.forcedNextCode = undefined;
       return code;
     }
-    return String(100000 + ((seq * 13729) % 900000)).padStart(6, "0");
-  };
-
-  const resetState = () => {
-    rejectCustomFriendlyName = opts.rejectCustomFriendlyName ?? false;
-    forcedNextCode = undefined;
-    seq = 1;
-    records.length = 0;
-    bySid.clear();
+    return String(100000 + ((st.seq * 13729) % 900000)).padStart(6, "0");
   };
 
   let server!: TwinServer;
@@ -90,17 +93,23 @@ export async function createTwilioVerifyTwin(opts: TwilioVerifyTwinOptions = {})
     service: "twilio-verify",
     clock,
     traffic: opts.traffic,
-    onReset: () => resetState(),
-    getState: () => ({
-      service: "twilio-verify",
-      recordedRequests: server.records().length,
-      armedFaults: server.faults.list().length,
-      verifications: records.length,
-      pendingVerifications: records.filter((r) => r.status === "pending").length,
-      approvedVerifications: records.filter((r) => r.status === "approved").length,
-      rejectCustomFriendlyName,
-    }),
-    handler: async ({ req, url, bodyText }) => {
+    onReset: (ns) => store.reset(ns),
+    listNamespaces: () => store.namespaces(),
+    getState: (ns) => {
+      const st = store.get(ns);
+      return {
+        service: "twilio-verify",
+        namespace: ns ?? "default",
+        recordedRequests: server.records().length,
+        armedFaults: server.faults.list().length,
+        verifications: st.records.length,
+        pendingVerifications: st.records.filter((r) => r.status === "pending").length,
+        approvedVerifications: st.records.filter((r) => r.status === "approved").length,
+        rejectCustomFriendlyName: st.rejectCustomFriendlyName,
+      };
+    },
+    handler: async ({ req, url, bodyText, namespace }) => {
+      const st = store.get(namespace);
       const auth = req.headers.get("authorization") ?? "";
       if (auth !== expectedBasic) {
         return jsonResponse(
@@ -142,7 +151,7 @@ export async function createTwilioVerifyTwin(opts: TwilioVerifyTwinOptions = {})
           return jsonResponse({ code: 60200, message: "Invalid parameter: To and Channel are required", status: 400 }, 400);
         }
 
-        if (customFriendlyName && rejectCustomFriendlyName) {
+        if (customFriendlyName && st.rejectCustomFriendlyName) {
           return jsonResponse(
             {
               code: 60204,
@@ -154,8 +163,8 @@ export async function createTwilioVerifyTwin(opts: TwilioVerifyTwinOptions = {})
           );
         }
 
-        const sid = `VE${String(seq++).padStart(32, "0")}`;
-        const code = generateCode();
+        const sid = `VE${String(st.seq++).padStart(32, "0")}`;
+        const code = generateCode(st);
         const createdAtMs = clock.now();
         const record: TwilioVerificationRecord = {
           sid,
@@ -169,8 +178,8 @@ export async function createTwilioVerifyTwin(opts: TwilioVerifyTwinOptions = {})
           createdAtMs,
           expiresAtMs: createdAtMs + otpTtlMs,
         };
-        records.push(record);
-        bySid.set(sid, record);
+        st.records.push(record);
+        st.bySid.set(sid, record);
 
         return jsonResponse(
           {
@@ -188,7 +197,6 @@ export async function createTwilioVerifyTwin(opts: TwilioVerifyTwinOptions = {})
         );
       }
 
-      // VerificationCheck
       const verificationSid = form.get("VerificationSid")?.trim() || undefined;
       const to = form.get("To")?.trim() || undefined;
       const code = form.get("Code")?.trim() ?? "";
@@ -199,11 +207,11 @@ export async function createTwilioVerifyTwin(opts: TwilioVerifyTwinOptions = {})
 
       let record: TwilioVerificationRecord | undefined;
       if (verificationSid) {
-        record = bySid.get(verificationSid);
+        record = st.bySid.get(verificationSid);
       } else if (to) {
-        for (let i = records.length - 1; i >= 0; i--) {
-          if (records[i]!.to === to && records[i]!.status === "pending") {
-            record = records[i]!;
+        for (let i = st.records.length - 1; i >= 0; i--) {
+          if (st.records[i]!.to === to && st.records[i]!.status === "pending") {
+            record = st.records[i]!;
             break;
           }
         }
@@ -268,23 +276,24 @@ export async function createTwilioVerifyTwin(opts: TwilioVerifyTwinOptions = {})
     fault: (rule) => server.fault(rule),
     clearFaults: () => server.clearFaults(),
     setRejectCustomFriendlyName(reject) {
-      rejectCustomFriendlyName = reject;
+      store.defaultState.rejectCustomFriendlyName = reject;
     },
     setNextCode(code) {
-      forcedNextCode = code;
+      store.defaultState.forcedNextCode = code;
     },
     latestVerification(e164) {
+      const records = store.defaultState.records;
       if (!e164) return records[records.length - 1];
       for (let i = records.length - 1; i >= 0; i--) {
         if (records[i]!.to === e164) return records[i];
       }
       return undefined;
     },
-    verifications: () => [...records],
+    verifications: () => [...store.defaultState.records],
     reset() {
       server.clearFaults();
       server.clearTraffic();
-      resetState();
+      store.reset();
     },
     stop: () => server.stop(),
   };

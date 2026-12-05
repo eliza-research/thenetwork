@@ -561,4 +561,50 @@ describe("first-party telemetry /_t and shortlink /r/*", () => {
       "join_underage_declined",
     ]);
   });
+
+  test("substitutes {{TURNSTILE_SCRIPT_URL}} and widens CSP only in PLATFORM_ENV=dev with a loopback URL", async () => {
+    const htmlWithPlaceholder = `<!doctype html><html><head><meta name="turnstile-script-url" content="{{TURNSTILE_SCRIPT_URL}}"></head><body>ok</body></html>`;
+    const makeHtmlAssets = (cspHeader?: string) => ({
+      fetch: async () =>
+        new Response(htmlWithPlaceholder, {
+          status: 200,
+          headers: {
+            "content-type": "text/html; charset=utf-8",
+            ...(cspHeader ? { "content-security-policy": cspHeader } : {}),
+          },
+        }),
+    });
+    const baseCsp = "default-src 'self'; script-src 'self' https://challenges.cloudflare.com; frame-src 'self' https://challenges.cloudflare.com; connect-src 'self'";
+
+    const dev = setup({
+      ASSETS: makeHtmlAssets(baseCsp),
+      PLATFORM_ENV: "dev",
+      TURNSTILE_SCRIPT_URL: "http://127.0.0.1:41234/turnstile/v0/api.js",
+    });
+    const devRes = await dev.run("/");
+    expect(devRes.status).toBe(200);
+    expect(await devRes.text()).toContain('content="http://127.0.0.1:41234/turnstile/v0/api.js"');
+    const devCsp = devRes.headers.get("content-security-policy") ?? "";
+    expect(devCsp).toContain("script-src 'self' https://challenges.cloudflare.com http://127.0.0.1:41234");
+    expect(devCsp).toContain("frame-src 'self' https://challenges.cloudflare.com http://127.0.0.1:41234");
+    expect(devCsp).toContain("connect-src 'self' http://127.0.0.1:41234");
+
+    const prod = setup({
+      ASSETS: makeHtmlAssets(baseCsp),
+      PLATFORM_ENV: "production",
+      TURNSTILE_SCRIPT_URL: "http://127.0.0.1:41234/turnstile/v0/api.js",
+    });
+    const prodRes = await prod.run("/");
+    expect(await prodRes.text()).toContain('content=""');
+    expect(prodRes.headers.get("content-security-policy")).toBe(baseCsp);
+
+    const nonLoopback = setup({
+      ASSETS: makeHtmlAssets(baseCsp),
+      PLATFORM_ENV: "dev",
+      TURNSTILE_SCRIPT_URL: "https://evil.example.test/api.js",
+    });
+    const nonLoopbackRes = await nonLoopback.run("/");
+    expect(await nonLoopbackRes.text()).toContain('content=""');
+    expect(nonLoopbackRes.headers.get("content-security-policy")).toBe(baseCsp);
+  });
 });

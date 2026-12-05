@@ -262,15 +262,20 @@ export async function handleCloudAuthRequest(
     rec.consumed = true;
     ctx.state.seq += 1;
     const proof = makeDelegationProof(ctx.state.seed, ctx.state.seq);
-    const target = (body.target as Record<string, unknown> | undefined) ?? {};
+    const target =
+      body.target && typeof body.target === "object" && !Array.isArray(body.target)
+        ? (body.target as Record<string, unknown>)
+        : {};
     const identity = {
+      ...target,
+      version: 1,
       userId: rec.userId,
       organizationId: rec.organizationId,
       stewardUserId: rec.stewardUserId,
       e164: rec.e164,
+      agentId: `personal:${rec.userId}`,
       issuedAt: Math.floor(nowMs / 1000),
       expiresAt: nowMs + 300_000,
-      ...(Object.keys(target).length ? { target } : {}),
     };
     st.proofs.set(proof, {
       proof,
@@ -281,12 +286,11 @@ export async function handleCloudAuthRequest(
     });
     return {
       service: "cloud_auth",
-      response: jsonResponse({ ...identity, identity, proof }, 200),
+      response: jsonResponse({ ok: true, ...identity, identity, proof }, 200),
       responseSummary: { userId: rec.userId, issuedProof: true },
     };
   }
 
-  // ---- Delegation Validation ----
   if (
     (path === "/cloud/api/auth/sso-bridge/network-validate" ||
       path === "/cloud/api/auth/sso-bridge/network-delegation/validate") &&
@@ -294,13 +298,47 @@ export async function handleCloudAuthRequest(
   ) {
     const body = await parseJsonBody(req);
     const proof = strField(body, "proof");
-    const rec = st.proofs.get(proof);
-    if (!rec || rec.revoked || nowMs > rec.expiresAtMs) {
-      return { service: "cloud_auth", response: jsonResponse({ ok: false, error: "invalid_proof" }, 403) };
+    if (proof) {
+      const rec = st.proofs.get(proof);
+      if (!rec || rec.revoked || nowMs > rec.expiresAtMs) {
+        return { service: "cloud_auth", response: jsonResponse({ ok: false, error: "invalid_proof" }, 403) };
+      }
+      return {
+        service: "cloud_auth",
+        response: jsonResponse({ ok: true, identity: rec.identity }, 200),
+        responseSummary: { ok: true },
+      };
+    }
+
+    const userId = strField(body, "userId");
+    const organizationId = strField(body, "organizationId");
+    const e164 = strField(body, "e164");
+    const expiresAt = typeof body.expiresAt === "number" ? body.expiresAt : 0;
+    const stewardUserId = strField(body, "stewardUserId");
+    const issuedAt = typeof body.issuedAt === "number" ? body.issuedAt : 0;
+    if (!userId || !organizationId || !e164 || expiresAt <= nowMs) {
+      return { service: "cloud_auth", response: jsonResponse({ ok: false, error: "invalid_session" }, 403) };
+    }
+    const matching = [...st.proofs.values()].find((p) => p.identity.userId === userId);
+    if (matching && matching.revoked) {
+      return { service: "cloud_auth", response: jsonResponse({ ok: false, error: "revoked" }, 403) };
     }
     return {
       service: "cloud_auth",
-      response: jsonResponse({ ok: true, identity: rec.identity }, 200),
+      response: jsonResponse(
+        {
+          ok: true,
+          identity: {
+            userId,
+            organizationId,
+            e164,
+            expiresAt,
+            ...(stewardUserId ? { stewardUserId } : {}),
+            ...(issuedAt ? { issuedAt } : {}),
+          },
+        },
+        200,
+      ),
       responseSummary: { ok: true },
     };
   }

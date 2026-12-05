@@ -66,9 +66,14 @@ export class MapView {
     this.el = el;
     this.lastCity = store.activeCity();
     this.map = L.map(el, { zoomControl: true, preferCanvas: true, attributionControl: true }).setView(cityCenter(this.lastCity), 12);
-    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    const configuredTileUrl =
+      typeof window !== "undefined"
+        ? (window as unknown as { __OBS_TILE_URL__?: string }).__OBS_TILE_URL__?.trim()
+        : undefined;
+    const tileUrl = configuredTileUrl || "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
+    L.tileLayer(tileUrl, {
       maxZoom: 19, className: "tiles-dark",
-      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+      attribution: configuredTileUrl ? "Local Map Tiles" : '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
     }).addTo(this.map);
     this.edgeLayer.addTo(this.map); this.oppLayer.addTo(this.map); this.meetLayer.addTo(this.map); this.venueLayer.addTo(this.map); this.pulseLayer.addTo(this.map);
     this.syncVenues(readPalette());

@@ -2,6 +2,7 @@ import { SimClock, type Clock } from "../../../packages/core/src/clock.ts";
 import {
   createTwinServer,
   jsonResponse,
+  NamespaceStore,
   type FaultRule,
   type TrafficRecorder,
   type TwinServer,
@@ -56,39 +57,47 @@ export async function createTurnstileTwin(opts: TurnstileTwinOptions = {}): Prom
       ),
     );
 
-  let sites = makeDefaultSites();
-  const tokenOverrides = new Map<string, { success: boolean; hostname?: string; errorCodes?: string[] }>();
-  const usedTokens = new Set<string>();
-  let mode: "pass" | "fail" | "timeout" = "pass";
+  interface TurnstileState {
+    sites: Map<string, TurnstileSiteConfig>;
+    tokenOverrides: Map<string, { success: boolean; hostname?: string; errorCodes?: string[] }>;
+    usedTokens: Set<string>;
+    mode: "pass" | "fail" | "timeout";
+  }
 
-  const resetState = () => {
-    sites = makeDefaultSites();
-    tokenOverrides.clear();
-    usedTokens.clear();
-    mode = "pass";
-  };
+  const store = new NamespaceStore<TurnstileState>(() => ({
+    sites: makeDefaultSites(),
+    tokenOverrides: new Map(),
+    usedTokens: new Set(),
+    mode: "pass",
+  }));
 
   let server!: TwinServer;
   server = await createTwinServer({
     service: "turnstile",
     clock,
     traffic: opts.traffic,
-    onReset: () => resetState(),
-    getState: () => ({
-      service: "turnstile",
-      recordedRequests: server.records().length,
-      armedFaults: server.faults.list().length,
-      sites: sites.size,
-      tokenOverrides: tokenOverrides.size,
-      usedTokens: usedTokens.size,
-      mode,
-    }),
-    handler: async ({ req, url, bodyText }) => {
+    onReset: (ns) => store.reset(ns),
+    listNamespaces: () => store.namespaces(),
+    getState: (ns) => {
+      const st = store.get(ns);
+      return {
+        service: "turnstile",
+        namespace: ns ?? "default",
+        recordedRequests: server.records().length,
+        armedFaults: server.faults.list().length,
+        sites: st.sites.size,
+        tokenOverrides: st.tokenOverrides.size,
+        usedTokens: st.usedTokens.size,
+        mode: st.mode,
+      };
+    },
+    handler: async ({ req, url, bodyText, namespace }) => {
+      const st = store.get(namespace);
       if (req.method === "GET" && url.pathname === "/turnstile/v0/api.js") {
         const widgetScript = [
           "(function(){",
           "var seq=0;",
-          `var mode=${JSON.stringify(mode)};`,
+          `var mode=${JSON.stringify(st.mode)};`,
           "window.turnstile={",
           "render:function(el,o){",
           "var id='twin-widget-'+(++seq);",
@@ -123,7 +132,7 @@ export async function createTurnstileTwin(opts: TurnstileTwinOptions = {}): Prom
         return jsonResponse({ success: false, "error-codes": ["not-found"] }, 404);
       }
 
-      if (mode === "timeout") {
+      if (st.mode === "timeout") {
         await new Promise<void>((resolve) => {
           const timer = setTimeout(resolve, 10_000);
           req.signal.addEventListener("abort", () => {
@@ -154,7 +163,7 @@ export async function createTurnstileTwin(opts: TurnstileTwinOptions = {}): Prom
       if (!secret) {
         return jsonResponse({ success: false, "error-codes": ["missing-input-secret"] }, 200);
       }
-      const site = sites.get(secret);
+      const site = st.sites.get(secret);
       if (!site) {
         return jsonResponse({ success: false, "error-codes": ["invalid-input-secret"] }, 200);
       }
@@ -162,11 +171,11 @@ export async function createTurnstileTwin(opts: TurnstileTwinOptions = {}): Prom
         return jsonResponse({ success: false, "error-codes": ["missing-input-response"] }, 200);
       }
 
-      if (mode === "fail" || token.startsWith("fail-")) {
+      if (st.mode === "fail" || token.startsWith("fail-")) {
         return jsonResponse({ success: false, "error-codes": ["invalid-input-response"] }, 200);
       }
 
-      const override = tokenOverrides.get(token);
+      const override = st.tokenOverrides.get(token);
       if (override) {
         return jsonResponse(
           {
@@ -184,13 +193,12 @@ export async function createTurnstileTwin(opts: TurnstileTwinOptions = {}): Prom
 
       if (site.singleUse !== false) {
         const key = `${secret}:${token}`;
-        if (usedTokens.has(key)) {
+        if (st.usedTokens.has(key)) {
           return jsonResponse({ success: false, "error-codes": ["timeout-or-duplicate"] }, 200);
         }
-        usedTokens.add(key);
+        st.usedTokens.add(key);
       }
 
-      // Real Turnstile NEVER echoes a client-supplied hostname; it returns the configured site hostname.
       return jsonResponse(
         {
           success: true,
@@ -212,18 +220,18 @@ export async function createTurnstileTwin(opts: TurnstileTwinOptions = {}): Prom
     fault: (rule) => server.fault(rule),
     clearFaults: () => server.clearFaults(),
     registerSite(secret, config) {
-      sites.set(secret, { ...config });
+      store.defaultState.sites.set(secret, { ...config });
     },
     configureToken(token, result) {
-      tokenOverrides.set(token, { ...result });
+      store.defaultState.tokenOverrides.set(token, { ...result });
     },
     setMode(next) {
-      mode = next;
+      store.defaultState.mode = next;
     },
     reset() {
       server.clearFaults();
       server.clearTraffic();
-      resetState();
+      store.reset();
     },
     stop: () => server.stop(),
   };

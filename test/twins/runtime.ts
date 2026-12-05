@@ -171,15 +171,11 @@ export interface TwinServerOptions {
   readonly clock?: Clock;
   readonly traffic?: TrafficRecorder;
   readonly tls?: LoopbackTlsBundle;
-  /**
-   * "serveHttp" (default for plain HTTP) wraps packages/core/src/runtime/http.ts.
-   * "rawHttp" uses node:http directly (supports pre-header TCP RST on tcpDrop).
-   * When `tls` is provided, node:https is used automatically.
-   */
   readonly transport?: "serveHttp" | "rawHttp";
   readonly handler: TwinHandler;
   readonly onReset?: (namespace?: string) => void | Promise<void>;
   readonly getState?: (namespace?: string) => unknown;
+  readonly listNamespaces?: () => Iterable<string>;
 }
 
 export interface TwinServer {
@@ -329,6 +325,74 @@ function sanitizeNs(candidate: string | undefined): string | undefined {
   return trimmed;
 }
 
+function resolveTwinNamespace(
+  reqHeaders: Record<string, string>,
+  cookies: Record<string, string>,
+  url: URL,
+): { namespace: string; explicit?: string } {
+  const base = resolveNamespace(reqHeaders, cookies, "default");
+  if (base.explicit) return base;
+  const twinHeader = sanitizeNs(reqHeaders["x-twin-namespace"]);
+  if (twinHeader) return { namespace: twinHeader, explicit: twinHeader };
+  const queryNs = sanitizeNs(url.searchParams.get("namespace") ?? undefined);
+  if (queryNs) return { namespace: queryNs, explicit: queryNs };
+  return base;
+}
+
+export class NamespaceStore<T> {
+  private readonly states = new Map<string, T>();
+  private readonly factory: () => T;
+  private readonly resetDefault?: (state: T) => void;
+
+  constructor(factory: () => T, resetDefault?: (state: T) => void) {
+    this.factory = factory;
+    this.resetDefault = resetDefault;
+    this.states.set("default", factory());
+  }
+
+  get defaultState(): T {
+    return this.states.get("default")!;
+  }
+
+  get(namespace?: string): T {
+    const ns = sanitizeNs(namespace) ?? "default";
+    let st = this.states.get(ns);
+    if (!st) {
+      st = this.factory();
+      this.states.set(ns, st);
+    }
+    return st;
+  }
+
+  reset(namespace?: string): void {
+    const ns = sanitizeNs(namespace);
+    if (!ns) {
+      for (const key of [...this.states.keys()]) {
+        if (key !== "default") this.states.delete(key);
+      }
+      if (this.resetDefault) {
+        this.resetDefault(this.defaultState);
+      } else {
+        this.states.set("default", this.factory());
+      }
+      return;
+    }
+    if (ns === "default") {
+      if (this.resetDefault) {
+        this.resetDefault(this.defaultState);
+      } else {
+        this.states.set("default", this.factory());
+      }
+      return;
+    }
+    this.states.delete(ns);
+  }
+
+  namespaces(): string[] {
+    return [...this.states.keys()];
+  }
+}
+
 function queryToMap(url: URL): Record<string, string> {
   const out: Record<string, string> = {};
   for (const [k, v] of url.searchParams.entries()) {
@@ -379,7 +443,7 @@ export async function createTwinServer(options: TwinServerOptions): Promise<Twin
     const pathname = url.pathname.replace(/\/+$/, "") || "/";
     if (!pathname.startsWith("/__control/")) return null;
     const cookies = parseCookies(reqHeaders.cookie);
-    const { namespace, explicit: explicitNamespace } = resolveNamespace(reqHeaders, cookies, "default");
+    const { namespace, explicit: explicitNamespace } = resolveTwinNamespace(reqHeaders, cookies, url);
     const query = queryToMap(url);
     const body = req.method === "GET" || req.method === "HEAD" ? {} : parseControlJson(bodyText);
     const params: Record<string, unknown> = { ...query, ...body };
@@ -437,6 +501,11 @@ export async function createTwinServer(options: TwinServerOptions): Promise<Twin
             };
       if (asBoolean(query.all) === true) {
         const seen = new Set<string>(["default", targetNs]);
+        if (options.listNamespaces) {
+          for (const ns of options.listNamespaces()) {
+            if (ns && !FORBIDDEN_KEYS.has(ns)) seen.add(ns);
+          }
+        }
         for (const r of controlRequests.list()) {
           if (r.namespace && !FORBIDDEN_KEYS.has(r.namespace)) seen.add(r.namespace);
         }
@@ -521,7 +590,7 @@ export async function createTwinServer(options: TwinServerOptions): Promise<Twin
     if (controlRes) return controlRes;
 
     const cookies = parseCookies(reqHeaders.cookie);
-    const { namespace, explicit: explicitNamespace } = resolveNamespace(reqHeaders, cookies, "default");
+    const { namespace, explicit: explicitNamespace } = resolveTwinNamespace(reqHeaders, cookies, url);
     const parsedForLog: ParsedRequest = {
       method: req.method.toUpperCase(),
       url,

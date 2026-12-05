@@ -42,8 +42,8 @@ async function processEmailOutcome(
   const domain = getOrCreateDomain(ctx, extractDomain(msg.from));
   domain.sentCount += 1;
 
-  const storm = ctx.chaos.domainFaultOf(msg.provider, path, nowMs, "email_bounce_storm")
-    ?? ctx.chaos.domainFaultOf("resend", path, nowMs, "email_bounce_storm");
+  const storm = ctx.chaos.domainFaultOf(msg.provider, path, nowMs, "email_bounce_storm", ctx.state.sessionId)
+    ?? ctx.chaos.domainFaultOf("resend", path, nowMs, "email_bounce_storm", ctx.state.sessionId);
   const rng = ctx.registry.forkRng(ctx.state, "email_outcome", msg.id);
 
   const primaryTo = msg.to[0] ?? "";
@@ -113,12 +113,14 @@ async function processEmailOutcome(
               Subject: msg.subject,
               ReceivedAt: new Date(nowMs).toISOString(),
             }
-          : {
-              event: evType.replace("email.", ""),
-              sg_message_id: msg.id,
-              email: primaryTo,
-              timestamp: Math.floor(nowMs / 1000),
-            };
+          : [
+              {
+                event: evType.replace("email.", ""),
+                sg_message_id: msg.id,
+                email: primaryTo,
+                timestamp: Math.floor(nowMs / 1000),
+              },
+            ];
     const results = await ctx.webhooks.dispatch(ctx.state, hookService, evType, payload);
     for (const r of results) webhookIds.push(r.deliveryId);
   }

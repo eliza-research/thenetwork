@@ -164,6 +164,9 @@ export interface Env {
   BACKEND_ORIGIN: string;
   APP_ID: string;
   SITE_HOST: string;
+  PLATFORM_ENV?: string;
+  NODE_ENV?: string;
+  TURNSTILE_SCRIPT_URL?: string;
   PLATFORM_PROXY_SECRET?: string;
   ANALYTICS_ENGINE?: AnalyticsEngineLike;
   TELEMETRY_PIPELINE?: TelemetryPipelineLike;
@@ -431,6 +434,61 @@ export function proxyHeaders(o: { secret: string; method: string; url: URL; host
   return signProxyHeaders(o.secret, { method: o.method, path: signedPath(o.url), host: o.host, ip: o.ip || UNKNOWN_IP, ts: Math.floor(o.now / 1000) });
 }
 
+const TURNSTILE_SCRIPT_PLACEHOLDER = "{{TURNSTILE_SCRIPT_URL}}";
+
+function isRouterLoopbackHost(hostname: string): boolean {
+  const normalized = hostname.trim().toLowerCase();
+  return normalized === "127.0.0.1" || normalized === "localhost" || normalized === "::1" || normalized === "[::1]";
+}
+
+export function resolveRouterTurnstileScriptUrl(env: Pick<Env, "PLATFORM_ENV" | "NODE_ENV" | "TURNSTILE_SCRIPT_URL">): string {
+  if (env.PLATFORM_ENV !== "dev" || env.NODE_ENV === "production") return "";
+  const raw = env.TURNSTILE_SCRIPT_URL?.trim();
+  if (!raw) return "";
+  try {
+    const parsed = new URL(raw);
+    if (
+      (parsed.protocol !== "http:" && parsed.protocol !== "https:") ||
+      parsed.username ||
+      parsed.password ||
+      parsed.hash ||
+      !isRouterLoopbackHost(parsed.hostname)
+    ) {
+      return "";
+    }
+    return parsed.href.replace(/\/+$/, "");
+  } catch {
+    return "";
+  }
+}
+
+async function serveStaticAsset(req: Request, env: Env): Promise<Response> {
+  const res = await env.ASSETS.fetch(req);
+  const ct = (res.headers.get("content-type") ?? "").toLowerCase();
+  if (res.status !== 200 || !ct.includes("text/html") || req.method === "HEAD") {
+    return res;
+  }
+  const html = await res.text();
+  if (!html.includes(TURNSTILE_SCRIPT_PLACEHOLDER)) {
+    return new Response(html, res);
+  }
+  const scriptUrl = resolveRouterTurnstileScriptUrl(env);
+  const rewritten = html.replaceAll(TURNSTILE_SCRIPT_PLACEHOLDER, scriptUrl);
+  const out = new Response(rewritten, res);
+  if (scriptUrl) {
+    const csp = out.headers.get("content-security-policy");
+    if (csp) {
+      const origin = new URL(scriptUrl).origin;
+      const widened = csp
+        .replace(/script-src\s+([^;]+)/, (m, rest: string) => (rest.includes(origin) ? m : `script-src ${rest} ${origin}`))
+        .replace(/frame-src\s+([^;]+)/, (m, rest: string) => (rest.includes(origin) ? m : `frame-src ${rest} ${origin}`))
+        .replace(/connect-src\s+([^;]+)/, (m, rest: string) => (rest.includes(origin) ? m : `connect-src ${rest} ${origin}`));
+      out.headers.set("content-security-policy", widened);
+    }
+  }
+  return out;
+}
+
 export async function handle(
   req: Request,
   env: Env,
@@ -445,7 +503,7 @@ export async function handle(
   if (handoff) return handoff;
   const retired = retiredSitePage(req, env.APP_ID);
   if (retired) return retired;
-  if (workerRoute(req, env.APP_ID) !== "ForwardToBackend") return env.ASSETS.fetch(req);
+  if (workerRoute(req, env.APP_ID) !== "ForwardToBackend") return serveStaticAsset(req, env);
   const secret = env.PLATFORM_PROXY_SECRET;
   if (!secret || !env.BACKEND_ORIGIN || !env.APP_ID || !env.SITE_HOST) return jsonError(503, "proxy_not_configured");
 

@@ -114,7 +114,7 @@ export const render: RenderPage = (app, page, input) => {
     ...(page === "JoinPage" || page === "PhonePage" || page === "LanesPage" || page === "HomeHelpPage"
       ? [
           '<meta name="turnstile-sitekey" content="{{TURNSTILE_SITE_KEY}}">',
-          ...(input.turnstileScriptUrl ? [`<meta name="turnstile-script-url" content="${escapeText(input.turnstileScriptUrl)}">`] : []),
+          `<meta name="turnstile-script-url" content="${input.turnstileScriptUrl !== undefined ? escapeText(input.turnstileScriptUrl) : "{{TURNSTILE_SCRIPT_URL}}"}">`,
         ]
       : []),
     ...(isOneStepPage(page) ? ['<meta name="robots" content="noindex">'] : []),

@@ -348,11 +348,25 @@ export const BUILTIN_TWIN_REWRITE_RULES: readonly TwinFetchRewriteRule[] = [
     match: (u) => u.hostname.toLowerCase() === "pro-api.thumbtack.com",
     rewrite: (u, base) => `${base}/exchange/thumbtack${suffix(u)}`,
   },
-  // ---- Events & Public Discovery (16+ hosts) ----
+  {
+    id: "yelp_mcp",
+    match: (u) => u.hostname.toLowerCase() === "mcp.yelp.com",
+    rewrite: (u, base) => `${base}/mcp/yelp${u.search}`,
+  },
+  {
+    id: "indeed_mcp",
+    match: (u) => u.hostname.toLowerCase() === "mcp.indeed.com",
+    rewrite: (u, base) => `${base}/mcp/jobs${u.search}`,
+  },
+  {
+    id: "osm_tiles",
+    match: (u) => u.hostname.toLowerCase() === "tile.openstreetmap.org",
+    rewrite: (u, base) => `${base}/tiles${u.pathname}${u.search}`,
+  },
   {
     id: "meetup_graphql",
     match: (u) => u.hostname.toLowerCase() === "api.meetup.com",
-    rewrite: (u, base) => `${base}/discovery/meetup${suffix(u)}`,
+    rewrite: (u, base) => `${base}/events/meetup/gql-ext${u.search}`,
   },
   {
     id: "luma_api",
@@ -366,8 +380,11 @@ export const BUILTIN_TWIN_REWRITE_RULES: readonly TwinFetchRewriteRule[] = [
   },
   {
     id: "luma_web",
-    match: (u) => u.hostname.toLowerCase() === "lu.ma",
-    rewrite: (u, base) => `${base}/discovery/luma${suffix(u)}`,
+    match: (u) => {
+      const h = u.hostname.toLowerCase();
+      return h === "lu.ma" || h === "luma.com" || h === "www.luma.com";
+    },
+    rewrite: (u, base) => `${base}/web/luma${suffix(u)}`,
   },
   {
     id: "eventbrite_api",
@@ -376,8 +393,11 @@ export const BUILTIN_TWIN_REWRITE_RULES: readonly TwinFetchRewriteRule[] = [
   },
   {
     id: "eventbrite_web",
-    match: (u) => u.hostname.toLowerCase() === "www.eventbrite.com" || u.hostname.toLowerCase() === "eventbrite.com",
-    rewrite: (u, base) => `${base}/discovery/eventbrite${suffix(u)}`,
+    match: (u) => {
+      const h = u.hostname.toLowerCase();
+      return h === "www.eventbrite.com" || h === "eventbrite.com" || h === "www.eventbrite.co.uk" || h === "eventbrite.co.uk";
+    },
+    rewrite: (u, base) => `${base}/web/eventbrite${suffix(u)}`,
   },
   {
     id: "partiful_web",
@@ -392,7 +412,10 @@ export const BUILTIN_TWIN_REWRITE_RULES: readonly TwinFetchRewriteRule[] = [
   {
     id: "nyc_opendata",
     match: (u) => u.hostname.toLowerCase() === "data.cityofnewyork.us",
-    rewrite: (u, base) => `${base}/discovery/opendata/nyc${u.search}`,
+    rewrite: (u, base) =>
+      u.pathname.includes("fudw-fenu")
+        ? `${base}/municipal/nyc.json${u.search}`
+        : `${base}/discovery/opendata/nyc${u.search}`,
   },
   {
     id: "nys_sla",
@@ -415,7 +438,10 @@ export const BUILTIN_TWIN_REWRITE_RULES: readonly TwinFetchRewriteRule[] = [
   {
     id: "chicago_opendata",
     match: (u) => u.hostname.toLowerCase() === "data.cityofchicago.org",
-    rewrite: (u, base) => `${base}/discovery/opendata/chicago${u.search}`,
+    rewrite: (u, base) =>
+      u.pathname.includes("nrmj-3kcf")
+        ? `${base}/municipal/chicago.json${u.search}`
+        : `${base}/discovery/opendata/chicago${u.search}`,
   },
   {
     id: "austin_opendata",
@@ -425,7 +451,7 @@ export const BUILTIN_TWIN_REWRITE_RULES: readonly TwinFetchRewriteRule[] = [
   {
     id: "discovery_hn",
     match: (u) => u.hostname.toLowerCase() === "hn.algolia.com",
-    rewrite: (u, base) => `${base}/discovery/hn${u.search}`,
+    rewrite: (u, base) => `${base}/jobs/hn/api/v1/search_by_date${u.search}`,
   },
   {
     id: "discovery_github",

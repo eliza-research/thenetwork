@@ -3,6 +3,7 @@ import { OPENAI_PRICES, normalizeModelId } from "../../../packages/core/src/llm.
 import {
   createTwinServer,
   jsonResponse,
+  NamespaceStore,
   type FaultRule,
   type TrafficRecorder,
   type TwinServer,
@@ -145,13 +146,24 @@ export async function createLlmTwin(opts: LlmTwinOptions = {}): Promise<LlmTwin>
   const surplusApiKey = opts.surplusApiKey ?? "twin-surplus-api-key";
   const openaiApiKey = opts.openaiApiKey ?? "twin-openai-api-key";
 
-  let customResponder: LlmTwinResponder | undefined;
-  let truncateBelowMaxTokens: number | undefined;
-  const cacheMap: Record<LlmProviderName, Map<string, number>> = {
-    surplus: new Map(),
-    openai: new Map(),
-  };
-  let completionSeq = 1;
+  interface LlmState {
+    customResponder: LlmTwinResponder | undefined;
+    truncateBelowMaxTokens: number | undefined;
+    cacheMap: Record<LlmProviderName, Map<string, number>>;
+    completionSeq: number;
+  }
+
+  const store = new NamespaceStore<LlmState>(() => ({
+    customResponder: undefined,
+    truncateBelowMaxTokens: undefined,
+    cacheMap: {
+      surplus: new Map(),
+      openai: new Map(),
+    },
+    completionSeq: 1,
+  }));
+
+  const availableModels = Object.keys(OPENAI_PRICES);
 
   const makeProviderServer = async (provider: LlmProviderName, expectedKey: string) => {
     let srv!: TwinServer;
@@ -159,28 +171,25 @@ export async function createLlmTwin(opts: LlmTwinOptions = {}): Promise<LlmTwin>
       service: `llm-${provider}`,
       clock,
       traffic: opts.traffic,
-      onReset: () => {
-        customResponder = undefined;
-        truncateBelowMaxTokens = undefined;
-        cacheMap[provider].clear();
-        completionSeq = 1;
+      onReset: (ns) => store.reset(ns),
+      listNamespaces: () => store.namespaces(),
+      getState: (ns) => {
+        const st = store.get(ns);
+        return {
+          service: `llm-${provider}`,
+          namespace: ns ?? "default",
+          recordedRequests: srv.records().length,
+          armedFaults: srv.faults.list().length,
+          provider,
+          hasCustomResponder: st.customResponder !== undefined,
+          truncateBelowMaxTokens: st.truncateBelowMaxTokens ?? null,
+          cacheKeys: st.cacheMap[provider].size,
+          cacheHits: Object.fromEntries(st.cacheMap[provider]),
+          completionSeq: st.completionSeq,
+        };
       },
-      getState: () => ({
-        service: `llm-${provider}`,
-        recordedRequests: srv.records().length,
-        armedFaults: srv.faults.list().length,
-        provider,
-        hasCustomResponder: customResponder !== undefined,
-        truncateBelowMaxTokens: truncateBelowMaxTokens ?? null,
-        cacheKeys: cacheMap[provider].size,
-        cacheHits: Object.fromEntries(cacheMap[provider]),
-        completionSeq,
-      }),
-      handler: async ({ req, url, bodyText }) => {
-        if (req.method !== "POST" || url.pathname !== "/v1/chat/completions") {
-          return jsonResponse({ error: { message: `Unknown path ${url.pathname}`, type: "invalid_request_error" } }, 404);
-        }
-
+      handler: async ({ req, url, bodyText, namespace }) => {
+        const st = store.get(namespace);
         const auth = req.headers.get("authorization") ?? "";
         if (auth !== `Bearer ${expectedKey}`) {
           return jsonResponse(
@@ -193,6 +202,23 @@ export async function createLlmTwin(opts: LlmTwinOptions = {}): Promise<LlmTwin>
             },
             401,
           );
+        }
+
+        if (req.method === "GET" && url.pathname === "/v1/models") {
+          const created = Math.floor(clock.now() / 1000);
+          return jsonResponse({
+            object: "list",
+            data: availableModels.map((id) => ({
+              id,
+              object: "model",
+              created,
+              owned_by: provider,
+            })),
+          });
+        }
+
+        if (req.method !== "POST" || url.pathname !== "/v1/chat/completions") {
+          return jsonResponse({ error: { message: `Unknown path ${url.pathname}`, type: "invalid_request_error" } }, 404);
         }
 
         let body: LlmChatRequestBody;
@@ -209,13 +235,12 @@ export async function createLlmTwin(opts: LlmTwinOptions = {}): Promise<LlmTwin>
         const promptText = body.messages.map((m) => `${m.role}:${m.content}`).join("\n");
         const basePromptTokens = estimateTokens(promptText);
 
-        // Track prompt_cache_key hits vs first write.
         let cachedTokens = 0;
         let cacheWriteTokens = 0;
         if (typeof body.prompt_cache_key === "string" && body.prompt_cache_key.trim()) {
           const k = body.prompt_cache_key.trim();
-          const prev = cacheMap[provider].get(k) ?? 0;
-          cacheMap[provider].set(k, prev + 1);
+          const prev = st.cacheMap[provider].get(k) ?? 0;
+          st.cacheMap[provider].set(k, prev + 1);
           if (prev === 0) {
             cacheWriteTokens = Math.floor(basePromptTokens * 0.6);
           } else {
@@ -223,7 +248,7 @@ export async function createLlmTwin(opts: LlmTwinOptions = {}): Promise<LlmTwin>
           }
         }
 
-        const customResult = customResponder ? await customResponder(body, provider) : undefined;
+        const customResult = st.customResponder ? await st.customResponder(body, provider) : undefined;
         const resolved: LlmTwinResponderResult =
           customResult === undefined
             ? defaultDeterministicResponder(body)
@@ -234,7 +259,7 @@ export async function createLlmTwin(opts: LlmTwinOptions = {}): Promise<LlmTwin>
         const maxCompletionTokens = typeof body.max_completion_tokens === "number" ? body.max_completion_tokens : 4096;
         const shouldTruncate =
           resolved.finishReason === "length" ||
-          (truncateBelowMaxTokens !== undefined && maxCompletionTokens < truncateBelowMaxTokens);
+          (st.truncateBelowMaxTokens !== undefined && maxCompletionTokens < st.truncateBelowMaxTokens);
 
         const finishReason = shouldTruncate ? "length" : resolved.finishReason ?? "stop";
         const content = shouldTruncate ? "" : resolved.content;
@@ -268,7 +293,7 @@ export async function createLlmTwin(opts: LlmTwinOptions = {}): Promise<LlmTwin>
         }
 
         return jsonResponse({
-          id: `chatcmpl_twin_${provider}_${completionSeq++}`,
+          id: `chatcmpl_twin_${provider}_${st.completionSeq++}`,
           object: "chat.completion",
           created: Math.floor(clock.now() / 1000),
           model: body.model,
@@ -309,10 +334,10 @@ export async function createLlmTwin(opts: LlmTwinOptions = {}): Promise<LlmTwin>
       if (!provider || provider === "openai") openai.clearFaults();
     },
     setResponder(fn) {
-      customResponder = fn;
+      store.defaultState.customResponder = fn;
     },
     setTruncateBelowMaxTokens(threshold) {
-      truncateBelowMaxTokens = threshold;
+      store.defaultState.truncateBelowMaxTokens = threshold;
     },
     injectQuotaExhausted(provider, code = "insufficient_quota", times = 1) {
       (provider === "surplus" ? surplus : openai).fault({
@@ -329,9 +354,10 @@ export async function createLlmTwin(opts: LlmTwinOptions = {}): Promise<LlmTwin>
       });
     },
     cacheHits(provider) {
-      if (provider) return new Map(cacheMap[provider]);
+      const cm = store.defaultState.cacheMap;
+      if (provider) return new Map(cm[provider]);
       const combined = new Map<string, number>();
-      for (const map of [cacheMap.surplus, cacheMap.openai]) {
+      for (const map of [cm.surplus, cm.openai]) {
         for (const [k, v] of map) combined.set(k, (combined.get(k) ?? 0) + v);
       }
       return combined;
@@ -341,11 +367,7 @@ export async function createLlmTwin(opts: LlmTwinOptions = {}): Promise<LlmTwin>
       surplus.clearTraffic();
       openai.clearFaults();
       openai.clearTraffic();
-      customResponder = undefined;
-      truncateBelowMaxTokens = undefined;
-      cacheMap.surplus.clear();
-      cacheMap.openai.clear();
-      completionSeq = 1;
+      store.reset();
     },
     async stop() {
       await Promise.all([surplus.stop(), openai.stop()]);

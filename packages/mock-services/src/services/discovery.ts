@@ -123,13 +123,183 @@ function buildCityOpenDataRows(
   });
 }
 
+const MUNICIPAL_CITY_FIXTURES: Record<string, Array<{
+  guid: string;
+  title: string;
+  description: string;
+  location: string;
+  parknames: string;
+  categories: string;
+  link: string;
+  coordinates: string;
+}>> = {
+  nyc: [
+    {
+      guid: "muni-nyc-1",
+      title: "Bryant Park Chess & Sketch Afternoon",
+      description: "Free outdoor community chess and sketching tables in Bryant Park.",
+      location: "Bryant Park Lawn",
+      parknames: "Bryant Park",
+      categories: "Community|Arts & Culture",
+      link: "https://www.nycgovparks.org/events/bryant-park-chess",
+      coordinates: "40.7536,-73.9832",
+    },
+    {
+      guid: "muni-nyc-2",
+      title: "Central Park Birding Walk",
+      description: "Guided beginner bird watching walk along the Ramble.",
+      location: "Central Park Boathouse",
+      parknames: "Central Park",
+      categories: "Nature|Walking",
+      link: "https://www.nycgovparks.org/events/central-park-birding",
+      coordinates: "40.7751,-73.9688",
+    },
+  ],
+  sf: [
+    {
+      guid: "muni-sf-1",
+      title: "Golden Gate Park Botanical Stroll",
+      description: "All-ages neighborhood botanical walk through Strybing Arboretum.",
+      location: "Golden Gate Park Conservatory",
+      parknames: "Golden Gate Park",
+      categories: "Nature|Parks",
+      link: "https://data.sfgov.org/events/ggp-botanical-stroll",
+      coordinates: "37.7694,-122.4862",
+    },
+    {
+      guid: "muni-sf-2",
+      title: "Civic Center Public Library Book Swap",
+      description: "Community afternoon book exchange at San Francisco Main Library.",
+      location: "SF Main Library Plaza",
+      parknames: "Civic Center Plaza",
+      categories: "Books|Community",
+      link: "https://data.sfgov.org/events/main-library-book-swap",
+      coordinates: "37.7791,-122.4158",
+    },
+  ],
+  la: [
+    {
+      guid: "muni-la-1",
+      title: "Griffith Observatory Sunset Astronomy Talk",
+      description: "Free public stargazing and astronomy lecture on the west lawn.",
+      location: "Griffith Observatory Lawn",
+      parknames: "Griffith Park",
+      categories: "Science|Outdoors",
+      link: "https://data.lacity.org/events/griffith-astronomy",
+      coordinates: "34.1184,-118.3004",
+    },
+    {
+      guid: "muni-la-2",
+      title: "Echo Park Lake Morning Paddle & Sketch",
+      description: "Community drawing circle and lakeside walk for all ages.",
+      location: "Echo Park Lake Boathouse",
+      parknames: "Echo Park",
+      categories: "Arts|Parks",
+      link: "https://data.lacity.org/events/echo-park-sketch",
+      coordinates: "34.0728,-118.2606",
+    },
+  ],
+  chicago: [
+    {
+      guid: "muni-chi-1",
+      title: "Millennium Park Acoustic Courtyard Concert",
+      description: "Free all-ages chamber ensemble performance at Pritzker Pavilion.",
+      location: "Millennium Park Pritzker Pavilion",
+      parknames: "Millennium Park",
+      categories: "Music|Community",
+      link: "https://data.cityofchicago.org/events/millennium-park-concert",
+      coordinates: "41.8826,-87.6226",
+    },
+    {
+      guid: "muni-chi-2",
+      title: "Lincoln Park Conservatory Plant Tour",
+      description: "Guided afternoon tour of the fern room and orchid house.",
+      location: "Lincoln Park Conservatory",
+      parknames: "Lincoln Park",
+      categories: "Nature|Education",
+      link: "https://data.cityofchicago.org/events/lincoln-park-conservatory",
+      coordinates: "41.9244,-87.6355",
+    },
+  ],
+  miami: [
+    {
+      guid: "muni-mia-1",
+      title: "Bayfront Park Morning Yoga & Coffee Walk",
+      description: "Open-air community stretch and waterfront walk along Biscayne Bay.",
+      location: "Bayfront Park Amphitheater Lawn",
+      parknames: "Bayfront Park",
+      categories: "Fitness|Parks",
+      link: "https://www.miamidade.gov/events/bayfront-morning-walk",
+      coordinates: "25.7753,-80.1859",
+    },
+    {
+      guid: "muni-mia-2",
+      title: "Vizcaya Village Farmers Market & Crafts",
+      description: "All-ages Sunday market with local crafts and historic garden stroll.",
+      location: "Vizcaya Village Plaza",
+      parknames: "Vizcaya Museum & Gardens",
+      categories: "Community|Culture",
+      link: "https://www.miamidade.gov/events/vizcaya-village-market",
+      coordinates: "25.7444,-80.2105",
+    },
+  ],
+  austin: [
+    {
+      guid: "muni-atx-1",
+      title: "Zilker Botanical Garden Morning Walk",
+      description: "Free community walk and coffee meet at Zilker Park.",
+      location: "Zilker Botanical Garden",
+      parknames: "Zilker Metropolitan Park",
+      categories: "Nature|Community",
+      link: "https://data.austintexas.gov/events/zilker-botanical-walk",
+      coordinates: "30.2697,-97.7729",
+    },
+    {
+      guid: "muni-atx-2",
+      title: "Lady Bird Lake Trail Sketch Circle",
+      description: "All-ages outdoor sketching and trail meetup along Lady Bird Lake.",
+      location: "Auditorium Shores Lawn",
+      parknames: "Lady Bird Lake",
+      categories: "Arts|Parks",
+      link: "https://data.austintexas.gov/events/lady-bird-sketch",
+      coordinates: "30.2625,-97.7528",
+    },
+  ],
+};
+
+function formatNyLocalIso(ms: number): string {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/New_York",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(new Date(ms));
+  const get = (t: string) => parts.find((p) => p.type === t)?.value ?? "00";
+  return `${get("year")}-${get("month")}-${get("day")}T${get("hour")}:${get("minute")}:${get("second")}.000`;
+}
+
+function formatNyDateSlash(ms: number): string {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/New_York",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(new Date(ms));
+  const get = (t: string) => parts.find((p) => p.type === t)?.value ?? "01";
+  return `${get("year")}/${get("month")}/${get("day")}`;
+}
+
 export async function handleDiscoveryRequest(
   ctx: ServiceContext,
   req: Request,
   url: URL,
 ): Promise<ServiceResult | null> {
   const path = url.pathname.replace(/\/+$/, "") || "/";
-  if (!path.startsWith("/discovery/")) return null;
+  if (!path.startsWith("/discovery/") && !path.startsWith("/municipal/")) return null;
 
   const nowMs = ctx.registry.clock.now();
   const rl = ctx.chaos.checkRateLimit(
@@ -321,28 +491,48 @@ export async function handleDiscoveryRequest(
     return { service: "discovery", response: jsonResponse(rows, 200, rateHeaders), rateLimit: rateMeta };
   }
 
+  const municipalMatch = /^\/municipal\/(nyc|sf|la|chicago|miami|austin)\.json$/.exec(path);
+  if (municipalMatch) {
+    const city = municipalMatch[1]!;
+    const fixtures = MUNICIPAL_CITY_FIXTURES[city] ?? MUNICIPAL_CITY_FIXTURES.nyc!;
+    const rows = fixtures.slice(0, limit).map((f, idx) => {
+      const startMs = nowMs + (idx + 2) * 86_400_000;
+      const endMs = startMs + 7_200_000;
+      return {
+        guid: f.guid,
+        id: f.guid,
+        title: f.title,
+        description: f.description,
+        location: f.location,
+        parknames: f.parknames,
+        starttime: new Date(startMs).toISOString(),
+        endtime: new Date(endMs).toISOString(),
+        categories: f.categories,
+        coordinates: f.coordinates,
+        link: f.link,
+      };
+    });
+    return { service: "discovery", response: jsonResponse(rows, 200, rateHeaders), rateLimit: rateMeta };
+  }
+
   if (path === "/discovery/nyc-parks" || path === "/discovery/nyc_parks") {
     const l2 = getLayer2State(ctx.state);
     const parks = [...l2.events.values()]
       .filter((e) => e.site === "parks" && e.city === "nyc")
       .slice(0, limit)
-      .map((e) => {
-        const startIso = new Date(e.startsAtMs).toISOString();
-        const endIso = new Date(e.endsAtMs).toISOString();
+      .map((e, idx) => {
+        const slug = e.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || `park-event-${idx + 1}`;
         return {
-          event_id: e.id,
+          guid: String(900001 + idx),
+          link: { url: `https://www.nycgovparks.org/events/${formatNyDateSlash(e.startsAtMs)}/${slug}` },
           title: e.title,
           description: e.description,
           location: e.venueName,
-          location_description: `${e.venueAddress} (${e.neighborhood})`,
-          date: startIso.slice(0, 10),
-          start_time: startIso.slice(11, 16),
-          end_time: endIso.slice(11, 16),
-          cost_free: e.priceCents === 0 ? "1" : "0",
-          categories: e.tags.join(", "),
-          all_ages: e.vettedAllAges,
-          city: e.city,
-          url: e.url,
+          parknames: e.venueName,
+          starttime: formatNyLocalIso(e.startsAtMs),
+          endtime: formatNyLocalIso(e.endsAtMs),
+          categories: e.tags.join("|") || "Community|Parks",
+          coordinates: "40.7308,-73.9973",
         };
       });
     return { service: "discovery", response: jsonResponse(parks, 200, rateHeaders), rateLimit: rateMeta };

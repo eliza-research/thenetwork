@@ -15,6 +15,7 @@ import {
 import {
   createTwinServer,
   jsonResponse,
+  NamespaceStore,
   type FaultRule,
   type TrafficRecorder,
   type TwinServer,
@@ -149,16 +150,45 @@ export async function createBlooioTwin(opts: BlooioTwinOptions = {}): Promise<Bl
           },
         ];
 
-  let lines: BlooioLine[] = makeDefaultLines();
-  const messages = new Map<string, BlooioStoredMessage>();
-  const idempotencyStore = new Map<string, { fingerprint: string; responseBody: Record<string, unknown> }>();
-  const recipientErrors = new Map<string, BlooioRecipientRule & { remaining?: number }>();
-  const mediaStore = new Map<string, { bytes: Uint8Array; contentType: string }>();
-  const typingEvents: Array<{ chatId: string; action: "started" | "stopped"; at: number }> = [];
-  const readReceipts: Array<{ chatId: string; at: number }> = [];
-  let webhooks: BlooioWebhook[] = [];
-  let msgSeq = 1;
-  let inboundCount = 0;
+  interface BlooioState {
+    lines: BlooioLine[];
+    messages: Map<string, BlooioStoredMessage>;
+    idempotencyStore: Map<string, { fingerprint: string; responseBody: Record<string, unknown> }>;
+    recipientErrors: Map<string, BlooioRecipientRule & { remaining?: number }>;
+    mediaStore: Map<string, { bytes: Uint8Array; contentType: string }>;
+    typingEvents: Array<{ chatId: string; action: "started" | "stopped"; at: number }>;
+    readReceipts: Array<{ chatId: string; at: number }>;
+    webhooks: BlooioWebhook[];
+    msgSeq: number;
+    inboundCount: number;
+  }
+
+  const store = new NamespaceStore<BlooioState>(
+    () => ({
+      lines: makeDefaultLines(),
+      messages: new Map(),
+      idempotencyStore: new Map(),
+      recipientErrors: new Map(),
+      mediaStore: new Map(),
+      typingEvents: [],
+      readReceipts: [],
+      webhooks: [],
+      msgSeq: 1,
+      inboundCount: 0,
+    }),
+    (st) => {
+      st.lines = makeDefaultLines();
+      st.messages.clear();
+      st.idempotencyStore.clear();
+      st.recipientErrors.clear();
+      st.mediaStore.clear();
+      st.typingEvents.length = 0;
+      st.readReceipts.length = 0;
+      st.webhooks = [];
+      st.msgSeq = 1;
+      st.inboundCount = 0;
+    },
+  );
 
   const checkAuth = (req: Request): Response | undefined => {
     const auth = req.headers.get("authorization") ?? "";
@@ -168,11 +198,11 @@ export async function createBlooioTwin(opts: BlooioTwinOptions = {}): Promise<Bl
     return undefined;
   };
 
-  const serveMedia = (pathname: string): Response | undefined => {
+  const serveMedia = (st: BlooioState, pathname: string): Response | undefined => {
     const mediaMatch = /^\/media\/([^/]+)$/.exec(pathname);
     if (!mediaMatch) return undefined;
     const id = decodeURIComponent(mediaMatch[1]!);
-    const entry = mediaStore.get(id);
+    const entry = st.mediaStore.get(id);
     if (!entry) return new Response("Not Found", { status: 404 });
     return new Response(new Uint8Array(entry.bytes), {
       status: 200,
@@ -184,28 +214,15 @@ export async function createBlooioTwin(opts: BlooioTwinOptions = {}): Promise<Bl
     });
   };
 
-  const takeErrorRule = (target: string): BlooioRecipientRule | undefined => {
-    const key = recipientErrors.has(target) ? target : recipientErrors.has("*") ? "*" : undefined;
+  const takeErrorRule = (st: BlooioState, target: string): BlooioRecipientRule | undefined => {
+    const key = st.recipientErrors.has(target) ? target : st.recipientErrors.has("*") ? "*" : undefined;
     if (!key) return undefined;
-    const rule = recipientErrors.get(key)!;
+    const rule = st.recipientErrors.get(key)!;
     if (rule.remaining !== undefined) {
       rule.remaining--;
-      if (rule.remaining <= 0) recipientErrors.delete(key);
+      if (rule.remaining <= 0) st.recipientErrors.delete(key);
     }
     return rule;
-  };
-
-  const resetState = () => {
-    lines = makeDefaultLines();
-    messages.clear();
-    idempotencyStore.clear();
-    recipientErrors.clear();
-    mediaStore.clear();
-    typingEvents.length = 0;
-    readReceipts.length = 0;
-    webhooks = [];
-    msgSeq = 1;
-    inboundCount = 0;
   };
 
   let server!: TwinServer;
@@ -213,24 +230,30 @@ export async function createBlooioTwin(opts: BlooioTwinOptions = {}): Promise<Bl
     service: "blooio",
     clock,
     traffic: opts.traffic,
-    onReset: () => resetState(),
-    getState: () => ({
-      service: "blooio",
-      recordedRequests: server.records().length,
-      armedFaults: server.faults.list().length,
-      lines: lines.length,
-      messages: messages.size,
-      idempotencyKeys: idempotencyStore.size,
-      recipientErrors: recipientErrors.size,
-      hostedMedia: mediaStore.size,
-      typingEvents: typingEvents.length,
-      readReceipts: readReceipts.length,
-      webhooks: webhooks.length,
-      inboundCount,
-    }),
-    handler: async ({ req, url, bodyText }) => {
+    onReset: (ns) => store.reset(ns),
+    listNamespaces: () => store.namespaces(),
+    getState: (ns) => {
+      const st = store.get(ns);
+      return {
+        service: "blooio",
+        namespace: ns ?? "default",
+        recordedRequests: server.records().length,
+        armedFaults: server.faults.list().length,
+        lines: st.lines.length,
+        messages: st.messages.size,
+        idempotencyKeys: st.idempotencyStore.size,
+        recipientErrors: st.recipientErrors.size,
+        hostedMedia: st.mediaStore.size,
+        typingEvents: st.typingEvents.length,
+        readReceipts: st.readReceipts.length,
+        webhooks: st.webhooks.length,
+        inboundCount: st.inboundCount,
+      };
+    },
+    handler: async ({ req, url, bodyText, namespace }) => {
+      const st = store.get(namespace);
       if (req.method === "GET") {
-        const mediaRes = serveMedia(url.pathname);
+        const mediaRes = serveMedia(st, url.pathname);
         if (mediaRes) return mediaRes;
       }
 
@@ -238,6 +261,89 @@ export async function createBlooioTwin(opts: BlooioTwinOptions = {}): Promise<Bl
       if (authErr) return authErr;
 
       const p = url.pathname;
+
+      if (req.method === "POST" && p === "/v1/api/send-message") {
+        let payload: Record<string, unknown>;
+        try {
+          payload = JSON.parse(bodyText) as Record<string, unknown>;
+        } catch {
+          return jsonResponse({ error: { code: "invalid_json", message: "Malformed JSON body" } }, 400);
+        }
+        const to =
+          (typeof payload.identifier === "string" && payload.identifier.trim()) ||
+          (typeof payload.to === "string" && payload.to.trim()) ||
+          "";
+        const text =
+          (typeof payload.message === "string" ? payload.message : undefined) ??
+          (typeof payload.text === "string" ? payload.text : "");
+        const from = typeof payload.from === "string" && payload.from.trim() ? payload.from.trim() : defaultLine;
+        const attachments = Array.isArray(payload.attachments)
+          ? payload.attachments.filter((a): a is string => typeof a === "string")
+          : [];
+        if (!to || (!text && attachments.length === 0)) {
+          return jsonResponse({ error: { code: "invalid_request", message: "identifier and message required" } }, 400);
+        }
+
+        const idemKey = req.headers.get("idempotency-key")?.trim();
+        const fingerprint = `${p}:${canonicalJson(payload)}`;
+        if (idemKey) {
+          const prior = st.idempotencyStore.get(idemKey);
+          if (prior) {
+            if (prior.fingerprint !== fingerprint) {
+              return jsonResponse(
+                { error: { code: "idempotency_conflict", message: "Idempotency-Key reused with a different body" } },
+                409,
+              );
+            }
+            return jsonResponse(prior.responseBody, 200);
+          }
+        }
+
+        const errRule = takeErrorRule(st, to);
+        if (errRule) {
+          const headers: Record<string, string> = {};
+          if (errRule.retryAfterSec !== undefined) headers["retry-after"] = String(errRule.retryAfterSec);
+          return jsonResponse(
+            {
+              error: {
+                ...(errRule.code ? { code: errRule.code } : {}),
+                message: errRule.message ?? errRule.code ?? `Error ${errRule.status}`,
+              },
+            },
+            errRule.status,
+            headers,
+          );
+        }
+
+        const id = `msg_twin_${st.msgSeq++}`;
+        const chatId = `chat_${to.replace(/^\+/, "")}`;
+        const now = clock.now();
+        const stored: BlooioStoredMessage = {
+          id,
+          chatId,
+          to,
+          from,
+          text,
+          attachments,
+          protocol: "imessage",
+          status: "queued",
+          idempotencyKey: idemKey ?? id,
+          createdAt: now,
+          updatedAt: now,
+        };
+        st.messages.set(id, stored);
+        const responseBody = {
+          status: "queued",
+          message_id: stored.id,
+          id: stored.id,
+          chat_id: stored.chatId,
+          to: stored.to,
+          from: stored.from,
+          created_at: stored.createdAt,
+        };
+        if (idemKey) st.idempotencyStore.set(idemKey, { fingerprint, responseBody });
+        return jsonResponse(responseBody, 201);
+      }
 
       if (req.method === "GET" && p === "/v4/me") {
         return jsonResponse({
@@ -251,22 +357,22 @@ export async function createBlooioTwin(opts: BlooioTwinOptions = {}): Promise<Bl
               country_code: "US",
               created_at: clock.now(),
             },
-            devices: lines,
+            devices: st.lines,
             usage: {
-              inbound_messages: inboundCount,
-              outbound_messages: messages.size,
-              last_message_sent: messages.size ? clock.now() : undefined,
+              inbound_messages: st.inboundCount,
+              outbound_messages: st.messages.size,
+              last_message_sent: st.messages.size ? clock.now() : undefined,
             },
           },
         });
       }
 
       if (req.method === "GET" && p === "/v4/me/numbers") {
-        return jsonResponse({ data: lines });
+        return jsonResponse({ data: st.lines });
       }
 
       if (req.method === "GET" && p === "/v4/channels") {
-        const channels: BlooioChannel[] = lines.map((l, idx) => ({
+        const channels: BlooioChannel[] = st.lines.map((l, idx) => ({
           id: `ch_${idx + 1}`,
           type: "blooio",
           address: l.phone_number,
@@ -316,7 +422,7 @@ export async function createBlooioTwin(opts: BlooioTwinOptions = {}): Promise<Bl
       }
 
       if (req.method === "GET" && p === "/v4/webhooks") {
-        return jsonResponse({ data: webhooks, has_more: false, next_cursor: null });
+        return jsonResponse({ data: st.webhooks, has_more: false, next_cursor: null });
       }
 
       if (req.method === "GET" && p === "/v4/webhooks/versions") {
@@ -327,7 +433,7 @@ export async function createBlooioTwin(opts: BlooioTwinOptions = {}): Promise<Bl
       if (req.method === "GET" && statusMatch) {
         const chatId = decodeURIComponent(statusMatch[1]!);
         const msgId = decodeURIComponent(statusMatch[2]!);
-        const stored = messages.get(msgId);
+        const stored = st.messages.get(msgId);
         if (!stored || stored.chatId !== chatId) {
           return jsonResponse({ error: { code: "not_found", message: "Message not found" } }, 404);
         }
@@ -347,14 +453,14 @@ export async function createBlooioTwin(opts: BlooioTwinOptions = {}): Promise<Bl
       const typingMatch = /^\/v4\/chats\/([^/]+)\/typing$/.exec(p);
       if (typingMatch && (req.method === "POST" || req.method === "DELETE")) {
         const chatId = decodeURIComponent(typingMatch[1]!);
-        typingEvents.push({ chatId, action: req.method === "POST" ? "started" : "stopped", at: clock.now() });
+        st.typingEvents.push({ chatId, action: req.method === "POST" ? "started" : "stopped", at: clock.now() });
         return jsonResponse({ ok: true }, 200);
       }
 
       const readMatch = /^\/v4\/chats\/([^/]+)\/read$/.exec(p);
       if (readMatch && req.method === "POST") {
         const chatId = decodeURIComponent(readMatch[1]!);
-        readReceipts.push({ chatId, at: clock.now() });
+        st.readReceipts.push({ chatId, at: clock.now() });
         return jsonResponse({ ok: true }, 200);
       }
 
@@ -385,7 +491,7 @@ export async function createBlooioTwin(opts: BlooioTwinOptions = {}): Promise<Bl
         }
 
         const fingerprint = `${p}:${canonicalJson(payload)}`;
-        const prior = idempotencyStore.get(idemKey);
+        const prior = st.idempotencyStore.get(idemKey);
         if (prior) {
           if (prior.fingerprint !== fingerprint) {
             return jsonResponse(
@@ -393,12 +499,10 @@ export async function createBlooioTwin(opts: BlooioTwinOptions = {}): Promise<Bl
               409,
             );
           }
-          // Exact replay returns HTTP 200 with original receipt.
           return jsonResponse(prior.responseBody, 200);
         }
 
-        // Check programmable per-recipient or global errors (wait codes, block codes, 429 w/ & w/o Retry-After, 5xx).
-        const errRule = takeErrorRule(targetChatId ? `chat:${targetChatId}` : to);
+        const errRule = takeErrorRule(st, targetChatId ? `chat:${targetChatId}` : to);
         if (errRule) {
           const headers: Record<string, string> = {};
           if (errRule.retryAfterSec !== undefined) headers["retry-after"] = String(errRule.retryAfterSec);
@@ -414,7 +518,7 @@ export async function createBlooioTwin(opts: BlooioTwinOptions = {}): Promise<Bl
           );
         }
 
-        const id = `msg_twin_${msgSeq++}`;
+        const id = `msg_twin_${st.msgSeq++}`;
         const chatId = targetChatId ?? `chat_${to.replace(/^\+/, "")}`;
         const now = clock.now();
         const stored: BlooioStoredMessage = {
@@ -430,7 +534,7 @@ export async function createBlooioTwin(opts: BlooioTwinOptions = {}): Promise<Bl
           createdAt: now,
           updatedAt: now,
         };
-        messages.set(id, stored);
+        st.messages.set(id, stored);
 
         const responseBody = {
           data: {
@@ -444,7 +548,7 @@ export async function createBlooioTwin(opts: BlooioTwinOptions = {}): Promise<Bl
             created_at: stored.createdAt,
           },
         };
-        idempotencyStore.set(idemKey, { fingerprint, responseBody });
+        st.idempotencyStore.set(idemKey, { fingerprint, responseBody });
         return jsonResponse(responseBody, 201);
       }
 
@@ -459,18 +563,20 @@ export async function createBlooioTwin(opts: BlooioTwinOptions = {}): Promise<Bl
         clock,
         traffic: opts.traffic,
         tls: opts.tls,
-        onReset: () => {
-          mediaStore.clear();
+        onReset: (ns) => {
+          store.get(ns).mediaStore.clear();
         },
-        getState: () => ({
+        listNamespaces: () => store.namespaces(),
+        getState: (ns) => ({
           service: "blooio-media-https",
+          namespace: ns ?? "default",
           recordedRequests: mediaHttpsServer?.records().length ?? 0,
           armedFaults: mediaHttpsServer?.faults.list().length ?? 0,
-          hostedMedia: mediaStore.size,
+          hostedMedia: store.get(ns).mediaStore.size,
         }),
-        handler: async ({ req, url }) => {
+        handler: async ({ req, url, namespace }) => {
           if (req.method === "GET") {
-            const mediaRes = serveMedia(url.pathname);
+            const mediaRes = serveMedia(store.get(namespace), url.pathname);
             if (mediaRes) return mediaRes;
           }
           return new Response("Not Found", { status: 404 });
@@ -532,7 +638,7 @@ export async function createBlooioTwin(opts: BlooioTwinOptions = {}): Promise<Bl
 
   const emitWebhook: BlooioTwin["emitWebhook"] = async (targetUrl, emitOpts) => {
     const built = buildWebhook(emitOpts);
-    if (emitOpts.type === "message.received") inboundCount++;
+    if (emitOpts.type === "message.received") store.defaultState.inboundCount++;
     const fetchFn = emitOpts.fetchImpl ?? fetch;
     return fetchFn(targetUrl, {
       method: "POST",
@@ -551,20 +657,20 @@ export async function createBlooioTwin(opts: BlooioTwinOptions = {}): Promise<Bl
     baseUrl: `${server.origin}/v4`,
     mediaBaseUrl: `${server.origin}/media`,
     mediaHttpsBaseUrl: mediaHttpsServer ? `${mediaHttpsServer.origin}/media` : undefined,
-    messages,
-    typingEvents,
-    readReceipts,
+    messages: store.defaultState.messages,
+    typingEvents: store.defaultState.typingEvents,
+    readReceipts: store.defaultState.readReceipts,
     fault: (rule) => server.fault(rule),
     clearFaults: () => server.clearFaults(),
     setSendError(target, rule) {
       if (!rule) {
-        recipientErrors.delete(target);
+        store.defaultState.recipientErrors.delete(target);
       } else {
-        recipientErrors.set(target, { ...rule, remaining: rule.times });
+        store.defaultState.recipientErrors.set(target, { ...rule, remaining: rule.times });
       }
     },
     async advanceMessageStatus(messageId, status, advOpts = {}) {
-      const stored = messages.get(messageId);
+      const stored = store.defaultState.messages.get(messageId);
       if (!stored) throw new Error(`Unknown Blooio message: ${messageId}`);
       stored.status = status;
       stored.updatedAt = clock.now();
@@ -585,7 +691,7 @@ export async function createBlooioTwin(opts: BlooioTwinOptions = {}): Promise<Bl
       return stored;
     },
     hostMedia(id, bytes, contentType) {
-      mediaStore.set(id, { bytes: new Uint8Array(bytes), contentType });
+      store.defaultState.mediaStore.set(id, { bytes: new Uint8Array(bytes), contentType });
       const encoded = encodeURIComponent(id);
       return {
         httpUrl: `${server.origin}/media/${encoded}`,
@@ -599,7 +705,7 @@ export async function createBlooioTwin(opts: BlooioTwinOptions = {}): Promise<Bl
       server.clearTraffic();
       mediaHttpsServer?.clearFaults();
       mediaHttpsServer?.clearTraffic();
-      resetState();
+      store.reset();
     },
     async stop() {
       await Promise.all([server.stop(), mediaHttpsServer?.stop()]);

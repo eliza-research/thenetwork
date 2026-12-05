@@ -39,6 +39,7 @@ import { DELIVER_RECEIPT_PATH } from "../../../packages/network/service/cloud-ch
 import {
   createTwinServer,
   jsonResponse,
+  NamespaceStore,
   type FaultRule,
   type TrafficRecorder,
   type TwinServer,
@@ -129,29 +130,64 @@ export async function createElizaCloudTwin(opts: ElizaCloudTwinOptions = {}): Pr
     throw new Error("ElizaCloudTwin requires distinct serviceSecret and calendarSecret of >= 32 chars");
   }
 
-  const deliveries = new Map<string, ElizaCloudDeliveryRecord>();
-  const optedOutPhones = new Set<string>();
-  const loginCodes = new Map<string, ElizaCloudLoginCodeEntry>();
-  const issuedProofs = new Map<string, NetworkDelegation>();
-  const revokedTokens = new Set<string>();
-  const profileIdentities = new Map<string, ElizaCloudProfileIdentity>();
-  const calendarBusyByMember = new Map<string, { busy: CalendarInterval[]; connectionId: string }>();
-  let deliverySeq = 1;
+  interface ElizaCloudState {
+    deliveries: Map<string, ElizaCloudDeliveryRecord>;
+    optedOutPhones: Set<string>;
+    loginCodes: Map<string, ElizaCloudLoginCodeEntry>;
+    issuedProofs: Map<string, NetworkDelegation>;
+    revokedTokens: Set<string>;
+    profileIdentities: Map<string, ElizaCloudProfileIdentity>;
+    calendarBusyByMember: Map<string, { busy: CalendarInterval[]; connectionId: string }>;
+    deliverySeq: number;
+  }
 
-  const identityFor = (memberId: string): ElizaCloudProfileIdentity =>
-    profileIdentities.get(memberId) ?? {
+  const store = new NamespaceStore<ElizaCloudState>(
+    () => ({
+      deliveries: new Map(),
+      optedOutPhones: new Set(),
+      loginCodes: new Map(),
+      issuedProofs: new Map(),
+      revokedTokens: new Set(),
+      profileIdentities: new Map(),
+      calendarBusyByMember: new Map(),
+      deliverySeq: 1,
+    }),
+    (st) => {
+      st.deliveries.clear();
+      st.optedOutPhones.clear();
+      st.loginCodes.clear();
+      st.issuedProofs.clear();
+      st.revokedTokens.clear();
+      st.profileIdentities.clear();
+      st.calendarBusyByMember.clear();
+      st.deliverySeq = 1;
+    },
+  );
+
+  const identityFor = (st: ElizaCloudState, memberId: string): ElizaCloudProfileIdentity =>
+    st.profileIdentities.get(memberId) ?? {
       userId: DEFAULT_USER_ID,
       organizationId: DEFAULT_ORG_ID,
       chatId: `personal:${DEFAULT_AGENT_UUID}`,
       connectionId: DEFAULT_CONN_ID,
     };
 
-  const handleRequest = async (req: Request, url: URL, bodyText: string): Promise<Response> => {
+  const handleRequest = async (req: Request, url: URL, bodyText: string, namespace: string): Promise<Response> => {
+    const st = store.get(namespace);
     const p = url.pathname;
     const nowMs = clock.now();
     const nowS = Math.floor(nowMs / 1000);
 
-    // ------------------------------------------------------------------ Surface 1: Deliver & Deliver Receipt
+    if (req.method === "GET" && (p === "/authorize" || p === "/network/sign-in")) {
+      const state = url.searchParams.get("state") ?? "";
+      const redirectUri = url.searchParams.get("redirect_uri") ?? url.searchParams.get("callback") ?? "";
+      const html = `<!doctype html><html><head><meta charset="utf-8"><title>Eliza Cloud Sign In</title></head><body><h1>Eliza Cloud Sign In</h1><form method="GET" action="${redirectUri.replace(/"/g, "&quot;")}"><input type="hidden" name="state" value="${state.replace(/"/g, "&quot;")}" /><button type="submit">Continue</button></form></body></html>`;
+      return new Response(html, {
+        status: 200,
+        headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" },
+      });
+    }
+
     if (req.method === "POST" && (p === DELIVER_PATH || p === DELIVER_RECEIPT_PATH)) {
       const auth = await svcVerify(serviceSecret, { method: "POST", path: p, headers: req.headers, body: bodyText, nowS });
       if (!auth.ok) {
@@ -168,11 +204,9 @@ export async function createElizaCloudTwin(opts: ElizaCloudTwinOptions = {}): Pr
         return jsonResponse({ ok: false, error: "invalid", retryable: false }, 400);
       }
 
-      const existing = deliveries.get(payload.id);
+      const existing = st.deliveries.get(payload.id);
       if (p === DELIVER_RECEIPT_PATH) {
         if (!existing) {
-          // Exact contract from spec/cloudDeliveryReceipt.md (cloudLookupConfirmsAbsence):
-          // HTTP 422 { ok: false, error: "rejected", retryable: true }.
           return jsonResponse({ ok: false, error: "rejected", retryable: true }, 422);
         }
         return jsonResponse({
@@ -194,18 +228,18 @@ export async function createElizaCloudTwin(opts: ElizaCloudTwinOptions = {}): Pr
         });
       }
 
-      if (optedOutPhones.has(payload.to)) {
+      if (st.optedOutPhones.has(payload.to)) {
         return jsonResponse({ ok: false, error: "opted_out", retryable: false }, 403);
       }
 
       const record: ElizaCloudDeliveryRecord = {
         id: payload.id,
         request: payload,
-        providerMessageIds: [`msg_cloud_twin_${deliverySeq++}`],
+        providerMessageIds: [`msg_cloud_twin_${st.deliverySeq++}`],
         acceptedAt: new Date(nowMs).toISOString(),
         history: true,
       };
-      deliveries.set(payload.id, record);
+      st.deliveries.set(payload.id, record);
       return jsonResponse({
         ok: true,
         replayed: false,
@@ -215,7 +249,6 @@ export async function createElizaCloudTwin(opts: ElizaCloudTwinOptions = {}): Pr
       });
     }
 
-    // ------------------------------------------------------------------ Surface 2a: Prod Login Exchange & Validate (svcVerify)
     const isProdExchange = p === `${NETWORK_LOGIN_PATH}/exchange` || p === "/api/internal/network/login/exchange";
     const isProdValidate = p === `${NETWORK_LOGIN_PATH}/validate` || p === "/api/internal/network/login/validate";
     if (req.method === "POST" && (isProdExchange || isProdValidate)) {
@@ -237,7 +270,7 @@ export async function createElizaCloudTwin(opts: ElizaCloudTwinOptions = {}): Pr
       if (isProdExchange) {
         const code = typeof payload.code === "string" ? payload.code : "";
         const codeVerifier = typeof payload.codeVerifier === "string" ? payload.codeVerifier : "";
-        const entry = loginCodes.get(code);
+        const entry = st.loginCodes.get(code);
         const verifierMatches = entry
           ? (entry.codeChallenge
             ? createHash("sha256").update(codeVerifier).digest("hex") === entry.codeChallenge
@@ -246,7 +279,7 @@ export async function createElizaCloudTwin(opts: ElizaCloudTwinOptions = {}): Pr
         if (!entry || !verifierMatches) {
           return jsonResponse({ ok: false, error: "invalid_grant" }, 403);
         }
-        loginCodes.delete(code);
+        st.loginCodes.delete(code);
         const identity: NetworkDelegation = {
           ...target,
           version: 1,
@@ -259,20 +292,18 @@ export async function createElizaCloudTwin(opts: ElizaCloudTwinOptions = {}): Pr
           expiresAt: nowMs + (entry.ttlMs ?? 3600_000),
         };
         const proof = `ensd_${randomBytes(24).toString("hex")}`;
-        issuedProofs.set(proof, identity);
+        st.issuedProofs.set(proof, identity);
         return jsonResponse({ ok: true, identity, proof });
       }
 
-      // Prod validate
       const proof = typeof payload.proof === "string" ? payload.proof : "";
-      const stored = issuedProofs.get(proof);
-      if (!stored || revokedTokens.has(proof) || revokedTokens.has(stored.userId) || stored.expiresAt <= nowMs) {
+      const stored = st.issuedProofs.get(proof);
+      if (!stored || st.revokedTokens.has(proof) || st.revokedTokens.has(stored.userId) || stored.expiresAt <= nowMs) {
         return jsonResponse({ ok: false }, 403);
       }
       return jsonResponse({ ok: true, identity: stored });
     }
 
-    // ------------------------------------------------------------------ Surface 2b: Staging-Local SSO Bridge (Bearer)
     if (req.method === "POST" && (p === "/api/auth/sso-bridge/network-exchange" || p === "/api/auth/sso-bridge/network-validate")) {
       const auth = req.headers.get("authorization") ?? "";
       if (auth !== `Bearer ${stagingServerToken}`) {
@@ -288,7 +319,7 @@ export async function createElizaCloudTwin(opts: ElizaCloudTwinOptions = {}): Pr
       if (p === "/api/auth/sso-bridge/network-exchange") {
         const code = typeof payload.code === "string" ? payload.code : "";
         const codeVerifier = typeof payload.codeVerifier === "string" ? payload.codeVerifier : "";
-        const entry = loginCodes.get(code);
+        const entry = st.loginCodes.get(code);
         const verifierMatches = entry
           ? (entry.codeChallenge
             ? createHash("sha256").update(codeVerifier).digest("hex") === entry.codeChallenge
@@ -297,7 +328,7 @@ export async function createElizaCloudTwin(opts: ElizaCloudTwinOptions = {}): Pr
         if (!entry || !verifierMatches) {
           return jsonResponse({ ok: false }, 403);
         }
-        loginCodes.delete(code);
+        st.loginCodes.delete(code);
         return jsonResponse({
           userId: entry.userId ?? DEFAULT_USER_ID,
           organizationId: entry.organizationId ?? DEFAULT_ORG_ID,
@@ -308,16 +339,14 @@ export async function createElizaCloudTwin(opts: ElizaCloudTwinOptions = {}): Pr
         });
       }
 
-      // Staging validate
       const userId = typeof payload.userId === "string" ? payload.userId : "";
       const expiresAt = typeof payload.expiresAt === "number" ? payload.expiresAt : 0;
-      if (!userId || revokedTokens.has(userId) || expiresAt <= nowMs) {
+      if (!userId || st.revokedTokens.has(userId) || expiresAt <= nowMs) {
         return jsonResponse({ ok: false }, 403);
       }
       return jsonResponse({ ok: true });
     }
 
-    // ------------------------------------------------------------------ Surface 3: Profile-Review Proofs (bidirectional svcSign/svcVerify)
     if (
       req.method === "POST" &&
       (p === PROFILE_REVIEW_OWNER_PATH ||
@@ -340,7 +369,7 @@ export async function createElizaCloudTwin(opts: ElizaCloudTwinOptions = {}): Pr
       if (p === PROFILE_REVIEW_OWNER_PATH) {
         const reqObj = parseProfileReviewOwnerRequest(parsed);
         if (!reqObj) return jsonResponse({ error: "invalid_owner_request" }, 400);
-        const ident = identityFor(reqObj.memberId);
+        const ident = identityFor(st, reqObj.memberId);
         proofObj = {
           ...reqObj,
           purpose: "network-profile-review-owner-v1",
@@ -354,7 +383,7 @@ export async function createElizaCloudTwin(opts: ElizaCloudTwinOptions = {}): Pr
       } else if (p === PROFILE_REVIEW_SOURCE_PATH) {
         const reqObj = parseProfileReviewSourceRequest(parsed);
         if (!reqObj) return jsonResponse({ error: "invalid_source_request" }, 400);
-        const ident = identityFor(reqObj.review.memberId);
+        const ident = identityFor(st, reqObj.review.memberId);
         proofObj = {
           version: 1,
           purpose: "network-profile-learning-source-v1",
@@ -372,7 +401,7 @@ export async function createElizaCloudTwin(opts: ElizaCloudTwinOptions = {}): Pr
       } else if (p === PROFILE_REVIEW_DISCONNECT_PROOF_PATH) {
         const reqObj = parseProfileReviewDisconnectProofRequest(parsed);
         if (!reqObj) return jsonResponse({ error: "invalid_disconnect_request" }, 400);
-        const ident = identityFor(reqObj.request.memberId);
+        const ident = identityFor(st, reqObj.request.memberId);
         proofObj = {
           ...reqObj.request,
           purpose: "network-profile-review-revoked-owner-v1",
@@ -388,7 +417,7 @@ export async function createElizaCloudTwin(opts: ElizaCloudTwinOptions = {}): Pr
       } else if (p === PROFILE_REVIEW_WITHDRAWAL_PROOF_PATH) {
         const reqObj = parseProfileReviewWithdrawalProofRequest(parsed);
         if (!reqObj) return jsonResponse({ error: "invalid_withdrawal_request" }, 400);
-        const ident = identityFor(reqObj.request.memberId);
+        const ident = identityFor(st, reqObj.request.memberId);
         proofObj = {
           ...reqObj.request,
           purpose: "network-profile-review-withdrawal-v2",
@@ -423,7 +452,6 @@ export async function createElizaCloudTwin(opts: ElizaCloudTwinOptions = {}): Pr
       });
     }
 
-    // ------------------------------------------------------------------ Surface 4: Calendar Preload (bidirectional svcSign/svcVerify + SHA-256 binding)
     if (req.method === "POST" && p === calendarPreloadPath) {
       const auth = await svcVerify(calendarSecret, { method: "POST", path: p, headers: req.headers, body: bodyText, nowS });
       if (!auth.ok) {
@@ -447,8 +475,8 @@ export async function createElizaCloudTwin(opts: ElizaCloudTwinOptions = {}): Pr
         return jsonResponse({ error: "invalid_calendar_request" }, 400);
       }
 
-      const calState = calendarBusyByMember.get(memberId);
-      const connectionId = calState?.connectionId ?? identityFor(memberId).connectionId ?? DEFAULT_CONN_ID;
+      const calState = st.calendarBusyByMember.get(memberId);
+      const connectionId = calState?.connectionId ?? identityFor(st, memberId).connectionId ?? DEFAULT_CONN_ID;
       const busy = (calState?.busy ?? []).filter((b) => b.start >= coverage.start && b.end <= coverage.end);
 
       const replyObj = {
@@ -502,38 +530,32 @@ export async function createElizaCloudTwin(opts: ElizaCloudTwinOptions = {}): Pr
     return jsonResponse({ error: `Unknown Eliza Cloud path: ${req.method} ${p}` }, 404);
   };
 
-  const resetState = () => {
-    deliveries.clear();
-    optedOutPhones.clear();
-    loginCodes.clear();
-    issuedProofs.clear();
-    revokedTokens.clear();
-    profileIdentities.clear();
-    calendarBusyByMember.clear();
-    deliverySeq = 1;
+  const stateSnapshot = (service: string, srv: TwinServer | undefined, ns?: string) => {
+    const st = store.get(ns);
+    return {
+      service,
+      namespace: ns ?? "default",
+      recordedRequests: srv?.records().length ?? 0,
+      armedFaults: srv?.faults.list().length ?? 0,
+      deliveries: st.deliveries.size,
+      optedOutPhones: st.optedOutPhones.size,
+      loginCodes: st.loginCodes.size,
+      issuedProofs: st.issuedProofs.size,
+      revokedTokens: st.revokedTokens.size,
+      profileIdentities: st.profileIdentities.size,
+      calendarBusyMembers: st.calendarBusyByMember.size,
+    };
   };
-
-  const stateSnapshot = (service: string, srv: TwinServer | undefined) => ({
-    service,
-    recordedRequests: srv?.records().length ?? 0,
-    armedFaults: srv?.faults.list().length ?? 0,
-    deliveries: deliveries.size,
-    optedOutPhones: optedOutPhones.size,
-    loginCodes: loginCodes.size,
-    issuedProofs: issuedProofs.size,
-    revokedTokens: revokedTokens.size,
-    profileIdentities: profileIdentities.size,
-    calendarBusyMembers: calendarBusyByMember.size,
-  });
 
   let server!: TwinServer;
   server = await createTwinServer({
     service: "eliza-cloud",
     clock,
     traffic: opts.traffic,
-    onReset: () => resetState(),
-    getState: () => stateSnapshot("eliza-cloud", server),
-    handler: ({ req, url, bodyText }) => handleRequest(req, url, bodyText),
+    onReset: (ns) => store.reset(ns),
+    listNamespaces: () => store.namespaces(),
+    getState: (ns) => stateSnapshot("eliza-cloud", server, ns),
+    handler: ({ req, url, bodyText, namespace }) => handleRequest(req, url, bodyText, namespace),
   });
 
   let httpsServer: TwinServer | undefined;
@@ -543,9 +565,10 @@ export async function createElizaCloudTwin(opts: ElizaCloudTwinOptions = {}): Pr
         clock,
         traffic: opts.traffic,
         tls: opts.tls,
-        onReset: () => resetState(),
-        getState: () => stateSnapshot("eliza-cloud-https", httpsServer),
-        handler: ({ req, url, bodyText }) => handleRequest(req, url, bodyText),
+        onReset: (ns) => store.reset(ns),
+        listNamespaces: () => store.namespaces(),
+        getState: (ns) => stateSnapshot("eliza-cloud-https", httpsServer, ns),
+        handler: ({ req, url, bodyText, namespace }) => handleRequest(req, url, bodyText, namespace),
       })
     : undefined;
 
@@ -557,7 +580,7 @@ export async function createElizaCloudTwin(opts: ElizaCloudTwinOptions = {}): Pr
     serviceSecret,
     calendarSecret,
     stagingServerToken,
-    deliveries,
+    deliveries: store.defaultState.deliveries,
     fault(rule) {
       server.fault(rule);
       httpsServer?.fault(rule);
@@ -567,20 +590,20 @@ export async function createElizaCloudTwin(opts: ElizaCloudTwinOptions = {}): Pr
       httpsServer?.clearFaults();
     },
     setOptedOut(e164, optedOut) {
-      if (optedOut) optedOutPhones.add(e164);
-      else optedOutPhones.delete(e164);
+      if (optedOut) store.defaultState.optedOutPhones.add(e164);
+      else store.defaultState.optedOutPhones.delete(e164);
     },
     registerLoginCode(entry) {
-      loginCodes.set(entry.code, { ...entry });
+      store.defaultState.loginCodes.set(entry.code, { ...entry });
     },
     revokeLogin(proofOrUserId) {
-      revokedTokens.add(proofOrUserId);
+      store.defaultState.revokedTokens.add(proofOrUserId);
     },
     setProfileIdentity(memberId, identity) {
-      profileIdentities.set(memberId, { ...identity });
+      store.defaultState.profileIdentities.set(memberId, { ...identity });
     },
     setCalendarBusy(memberId, busy, connectionId = DEFAULT_CONN_ID) {
-      calendarBusyByMember.set(memberId, { busy: busy.map((b) => ({ ...b })), connectionId });
+      store.defaultState.calendarBusyByMember.set(memberId, { busy: busy.map((b) => ({ ...b })), connectionId });
     },
     async sendSignedTurn(targetOrigin, turn, sendOpts = {}) {
       const path = sendOpts.path ?? TURN_PATH;
@@ -609,7 +632,7 @@ export async function createElizaCloudTwin(opts: ElizaCloudTwinOptions = {}): Pr
       server.clearTraffic();
       httpsServer?.clearFaults();
       httpsServer?.clearTraffic();
-      resetState();
+      store.reset();
     },
     async stop() {
       await Promise.all([server.stop(), httpsServer?.stop()]);

@@ -41,7 +41,9 @@ export type MockServiceName =
   | "dating"
   | "events"
   | "exchange"
-  | "web";
+  | "web"
+  | "telemetry"
+  | "osm_tiles";
 
 export type SocialPlatform = "x" | "instagram" | "tiktok" | "reddit" | "linkedin" | "discord";
 

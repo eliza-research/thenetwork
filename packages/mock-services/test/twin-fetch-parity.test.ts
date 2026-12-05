@@ -277,6 +277,22 @@ const RULE_PROBES: Readonly<Record<string, RuleProbe>> = {
     url: "https://pro-api.thumbtack.com/v1/pros?city=nyc",
     method: "GET",
   },
+  yelp_mcp: {
+    url: "https://mcp.yelp.com/mcp",
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "yelp_venue_tiebreak", arguments: { venueId: "v_1" } } }),
+  },
+  indeed_mcp: {
+    url: "https://mcp.indeed.com/mcp",
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "search_jobs", arguments: { city: "nyc", keywords: "engineer" } } }),
+  },
+  osm_tiles: {
+    url: "https://tile.openstreetmap.org/12/1205/1539.png",
+    method: "GET",
+  },
   meetup_graphql: {
     url: "https://api.meetup.com/gql",
     method: "POST",

@@ -3,6 +3,7 @@ import type { ClefAnswer, ClefModel, ClefQuestion } from "../../../packages/engi
 import {
   createTwinServer,
   jsonResponse,
+  NamespaceStore,
   type FaultRule,
   type TrafficRecorder,
   type TwinServer,
@@ -143,34 +144,45 @@ export async function createWorkersAiTwin(opts: WorkersAiTwinOptions = {}): Prom
   const token = opts.token ?? "twin-cloudflare-ai-token";
   const accountId = opts.accountId ?? "twin-cf-account-0001";
 
-  let generalRule: WorkersAiClefRule | undefined;
-  let photoScreenRule: WorkersAiClefRule | undefined;
-  let appearanceRule: WorkersAiClefRule | undefined;
-  let relayRule: WorkersAiClefRule | undefined;
+  interface WorkersAiState {
+    generalRule: WorkersAiClefRule | undefined;
+    photoScreenRule: WorkersAiClefRule | undefined;
+    appearanceRule: WorkersAiClefRule | undefined;
+    relayRule: WorkersAiClefRule | undefined;
+    callCount: number;
+  }
 
-  const resetState = () => {
-    generalRule = undefined;
-    photoScreenRule = undefined;
-    appearanceRule = undefined;
-    relayRule = undefined;
-  };
+  const store = new NamespaceStore<WorkersAiState>(() => ({
+    generalRule: undefined,
+    photoScreenRule: undefined,
+    appearanceRule: undefined,
+    relayRule: undefined,
+    callCount: 0,
+  }));
 
   let server!: TwinServer;
   server = await createTwinServer({
     service: "workers-ai",
     clock,
     traffic: opts.traffic,
-    onReset: () => resetState(),
-    getState: () => ({
-      service: "workers-ai",
-      recordedRequests: server.records().length,
-      armedFaults: server.faults.list().length,
-      hasGeneralRule: generalRule !== undefined,
-      hasPhotoScreenRule: photoScreenRule !== undefined,
-      hasAppearanceRule: appearanceRule !== undefined,
-      hasRelayRule: relayRule !== undefined,
-    }),
-    handler: async ({ req, url, bodyText }) => {
+    onReset: (ns) => store.reset(ns),
+    listNamespaces: () => store.namespaces(),
+    getState: (ns) => {
+      const st = store.get(ns);
+      return {
+        service: "workers-ai",
+        namespace: ns ?? "default",
+        recordedRequests: server.records().length,
+        armedFaults: server.faults.list().length,
+        callCount: st.callCount,
+        hasGeneralRule: st.generalRule !== undefined,
+        hasPhotoScreenRule: st.photoScreenRule !== undefined,
+        hasAppearanceRule: st.appearanceRule !== undefined,
+        hasRelayRule: st.relayRule !== undefined,
+      };
+    },
+    handler: async ({ req, url, bodyText, namespace }) => {
+      const st = store.get(namespace);
       const auth = req.headers.get("authorization") ?? "";
       if (auth !== `Bearer ${token}`) {
         return jsonResponse(
@@ -222,19 +234,20 @@ export async function createWorkersAiTwin(opts: WorkersAiTwinOptions = {}): Prom
         ? body.images.filter((i): i is string => typeof i === "string")
         : undefined;
 
+      st.callCount += 1;
       const clefReq: WorkersAiClefRequest = { model, state, questions, ...(images?.length ? { images } : {}) };
       const qKeys = Object.keys(questions);
       const isPhotoScreen = qKeys.some((k) => k.startsWith("unsafe."));
       const isAppearance = qKeys.some((k) => k.startsWith("gate.") || k.startsWith("rate."));
       const isRelay = qKeys.some((k) => k === "direct_scam" || k === "money" || k === "ordinary");
 
-      let answers = generalRule ? await generalRule(clefReq) : undefined;
+      let answers = st.generalRule ? await st.generalRule(clefReq) : undefined;
       if (!answers && isPhotoScreen) {
-        answers = (photoScreenRule ? await photoScreenRule(clefReq) : undefined) ?? defaultPhotoScreenAnswers(questions);
+        answers = (st.photoScreenRule ? await st.photoScreenRule(clefReq) : undefined) ?? defaultPhotoScreenAnswers(questions);
       } else if (!answers && isAppearance) {
-        answers = (appearanceRule ? await appearanceRule(clefReq) : undefined) ?? defaultAppearanceAnswers(questions);
+        answers = (st.appearanceRule ? await st.appearanceRule(clefReq) : undefined) ?? defaultAppearanceAnswers(questions);
       } else if (!answers && isRelay) {
-        answers = (relayRule ? await relayRule(clefReq) : undefined) ?? defaultRelayAnswers(state, questions);
+        answers = (st.relayRule ? await st.relayRule(clefReq) : undefined) ?? defaultRelayAnswers(state, questions);
       } else if (!answers) {
         answers = defaultGenericAnswers(questions);
       }
@@ -269,21 +282,21 @@ export async function createWorkersAiTwin(opts: WorkersAiTwinOptions = {}): Prom
     fault: (rule) => server.fault(rule),
     clearFaults: () => server.clearFaults(),
     setRule(rule) {
-      generalRule = rule;
+      store.defaultState.generalRule = rule;
     },
     setPhotoScreenRule(rule) {
-      photoScreenRule = rule;
+      store.defaultState.photoScreenRule = rule;
     },
     setAppearanceRule(rule) {
-      appearanceRule = rule;
+      store.defaultState.appearanceRule = rule;
     },
     setRelayRule(rule) {
-      relayRule = rule;
+      store.defaultState.relayRule = rule;
     },
     reset() {
       server.clearFaults();
       server.clearTraffic();
-      resetState();
+      store.reset();
     },
     stop: () => server.stop(),
   };

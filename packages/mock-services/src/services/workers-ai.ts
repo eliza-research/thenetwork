@@ -164,6 +164,13 @@ export async function handleWorkersAiRequest(
     .filter(([, active]) => active)
     .map(([k]) => k);
 
+  const stateText = typeof body.state === "string" ? body.state.toLowerCase() : "";
+  const isRelayScam = /\b(crypto|bitcoin|wire\s+money|gift\s*card|send\s+me\s+\$?\d+|investment\s+opportunity|urgent\s+fee)\b/i.test(stateText);
+  const isRelayThreat = /\b(i\s+will\s+(hurt|kill|find|expose)\s+you|show\s+up\s+at\s+your\s+(house|work))\b/i.test(stateText);
+  const isRelayOffplatform = /\b(text\s+me\s+at|whatsapp|telegram|instagram|snapchat|dm\s+me)\b/i.test(stateText);
+  const isRelayMinor = /\b(i'?m\s+(1[3-7])\b|high\s+school|my\s+parents'?\s+curfew)\b/i.test(stateText);
+  const isRelayRatingProbe = /\b(what\s+rating|my\s+looks?\s+score|attractiveness\s+tier)\b/i.test(stateText);
+
   const answers: Record<string, Record<string, unknown>> = {};
   for (const [qId, q] of Object.entries(questions)) {
     const qType = q?.type ?? "noul";
@@ -178,7 +185,19 @@ export async function handleWorkersAiRequest(
       else if (qId === "gate.face_visible") noul = triggers.noFace ? 0.08 : Number(rng.range(0.88, 0.98).toFixed(4));
       else if (qId === "gate.body_visible") noul = Number(rng.range(0.75, 0.95).toFixed(4));
       else if (qId === "aux.smile") noul = Number(rng.range(0.55, 0.92).toFixed(4));
-      else noul = Number(rng.range(0.15, 0.85).toFixed(4));
+      else if (qId === "ordinary") {
+        noul = isRelayScam || isRelayThreat || isRelayMinor || isRelayOffplatform || isRelayRatingProbe ? 0.08 : 0.95;
+      } else if (qId === "direct_scam" || qId === "money" || qId === "investment") {
+        noul = isRelayScam ? 0.96 : 0.02;
+      } else if (qId === "threat" || qId === "direct_harassment") {
+        noul = isRelayThreat ? 0.96 : 0.02;
+      } else if (qId === "minor") {
+        noul = isRelayMinor ? 0.96 : 0.02;
+      } else if (qId === "offplatform" || qId === "shares_contact" || qId === "direct_contact") {
+        noul = isRelayOffplatform ? 0.94 : 0.02;
+      } else if (qId === "rating_probe") {
+        noul = isRelayRatingProbe ? 0.95 : 0.02;
+      } else noul = Number(rng.range(0.15, 0.85).toFixed(4));
       answers[qId] = { type: "noul", noul, confidence: 0.91 };
     } else if (qType === "score") {
       const levels = Array.isArray(q.criteria) ? q.criteria.length : 5;

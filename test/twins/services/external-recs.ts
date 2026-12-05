@@ -2,6 +2,7 @@ import { DAY, HOUR, SimClock, type Clock } from "../../../packages/core/src/cloc
 import {
   createTwinServer,
   jsonResponse,
+  NamespaceStore,
   type FaultRule,
   type TrafficRecorder,
   type TwinServer,
@@ -90,39 +91,52 @@ export async function createExternalRecsTwin(opts: ExternalRecsTwinOptions = {})
   const taskrabbitApiToken = opts.taskrabbitApiToken ?? "twin-taskrabbit-token";
   const thumbtackApiToken = opts.thumbtackApiToken ?? "twin-thumbtack-token";
 
-  const partifulEvents = new Map<string, PartifulTwinEvent>();
-  const seedPartiful = () => {
-    partifulEvents.clear();
+  interface ExternalRecsState {
+    partifulEvents: Map<string, PartifulTwinEvent>;
+  }
+
+  const makeDefaultPartiful = (): Map<string, PartifulTwinEvent> => {
+    const map = new Map<string, PartifulTwinEvent>();
     const startIso = new Date(clock.now() + 2 * DAY).toISOString();
-    partifulEvents.set("twinBoardGames123", {
+    map.set("twinBoardGames123", {
       slug: "twinBoardGames123",
       name: "West Village Board Games & Tea Night",
       description: "Member-hosted tabletop board game evening near Washington Square.",
       startDate: startIso,
     });
-    partifulEvents.set("twinSfRunClub456", {
+    map.set("twinSfRunClub456", {
       slug: "twinSfRunClub456",
       name: "Embarcadero 5K Morning Run & Espresso",
       description: "Friendly waterfront jog ending at Ferry Building coffee.",
       startDate: startIso,
     });
+    return map;
   };
-  seedPartiful();
+
+  const store = new NamespaceStore<ExternalRecsState>(() => ({
+    partifulEvents: makeDefaultPartiful(),
+  }));
 
   let server!: TwinServer;
   server = await createTwinServer({
     service: "external-recs",
     clock,
     traffic: opts.traffic,
-    onReset: () => seedPartiful(),
-    getState: () => ({
-      service: "external-recs",
-      recordedRequests: server.records().length,
-      armedFaults: server.faults.list().length,
-      partifulEvents: partifulEvents.size,
-      partifulSlugs: [...partifulEvents.keys()].sort(),
-    }),
-    handler: async ({ req, url, bodyText }) => {
+    onReset: (ns) => store.reset(ns),
+    listNamespaces: () => store.namespaces(),
+    getState: (ns) => {
+      const st = store.get(ns);
+      return {
+        service: "external-recs",
+        namespace: ns ?? "default",
+        recordedRequests: server.records().length,
+        armedFaults: server.faults.list().length,
+        partifulEvents: st.partifulEvents.size,
+        partifulSlugs: [...st.partifulEvents.keys()].sort(),
+      };
+    },
+    handler: async ({ req, url, bodyText, namespace }) => {
+      const st = store.get(namespace);
       const startIso = new Date(clock.now() + 2 * DAY).toISOString();
       const endIso = new Date(clock.now() + 2 * DAY + 2 * HOUR).toISOString();
 
@@ -206,7 +220,7 @@ export async function createExternalRecsTwin(opts: ExternalRecsTwinOptions = {})
       const partifulMatch = /^\/web\/partiful\/e\/([A-Za-z0-9_-]{4,64})\/?$/.exec(url.pathname);
       if (req.method === "GET" && partifulMatch) {
         const slug = partifulMatch[1]!;
-        const stored = partifulEvents.get(slug);
+        const stored = st.partifulEvents.get(slug);
         if (!stored) {
           return new Response("Not Found", { status: 404 });
         }
@@ -267,7 +281,7 @@ export async function createExternalRecsTwin(opts: ExternalRecsTwinOptions = {})
 
       if (req.method === "POST" && url.pathname === "/mcp/jobs") {
         const auth = req.headers.get("authorization") ?? "";
-        if (auth && auth !== `Bearer ${indeedMcpToken}`) {
+        if (auth !== `Bearer ${indeedMcpToken}`) {
           return jsonResponse({ error: "unauthorized" }, 401);
         }
         let rpc: { id?: unknown; method?: unknown; params?: { name?: unknown; arguments?: Record<string, unknown> } };
@@ -301,17 +315,20 @@ export async function createExternalRecsTwin(opts: ExternalRecsTwinOptions = {})
         });
       }
 
-      if (req.method === "GET" && url.pathname === "/jobs/adzuna/v1/api/jobs/us/search/1") {
+      const adzunaMatch = /^\/jobs\/adzuna\/v1\/api\/jobs\/([a-z]{2})\/search\/(\d+)$/.exec(url.pathname);
+      if (req.method === "GET" && adzunaMatch) {
         const appId = url.searchParams.get("app_id");
         const appKey = url.searchParams.get("app_key");
         if (appId !== adzunaAppId || appKey !== adzunaAppKey) {
           return jsonResponse({ error: "Invalid Adzuna credentials" }, 401);
         }
-        const where = url.searchParams.get("where") ?? "New York City";
+        const country = adzunaMatch[1]!;
+        const page = adzunaMatch[2]!;
+        const where = url.searchParams.get("where") ?? (country === "gb" ? "London" : "New York City");
         return jsonResponse({
           results: [
             {
-              id: "adz_twin_501",
+              id: page === "1" ? "adz_twin_501" : `adz_twin_501_${country}_p${page}`,
               title: "Operations Strategy Manager",
               company: { display_name: "Northstar Logistics" },
               description: `Lead regional operations planning in ${where}.`,
@@ -322,10 +339,13 @@ export async function createExternalRecsTwin(opts: ExternalRecsTwinOptions = {})
 
       if (req.method === "GET" && url.pathname === "/discovery/hn") {
         const q = url.searchParams.get("query") ?? "NYC";
+        const createdAtI = Math.floor(clock.now() / 1000) - 86_400;
         return jsonResponse({
           hits: [
             {
               objectID: "43001988",
+              created_at_i: createdAtI,
+              created_at: new Date(createdAtI * 1000).toISOString(),
               comment_text: `Meridian Labs | Staff Systems Engineer | ${q} | Building verifiable software tools in TypeScript and Postgres.`,
             },
           ],
@@ -334,7 +354,7 @@ export async function createExternalRecsTwin(opts: ExternalRecsTwinOptions = {})
 
       if (req.method === "GET" && url.pathname === "/exchange/taskrabbit/v1/taskers") {
         const auth = req.headers.get("authorization") ?? "";
-        if (auth && auth !== `Bearer ${taskrabbitApiToken}`) {
+        if (auth !== `Bearer ${taskrabbitApiToken}`) {
           return jsonResponse({ error: "unauthorized" }, 401);
         }
         const city = url.searchParams.get("city") ?? "nyc";
@@ -352,9 +372,12 @@ export async function createExternalRecsTwin(opts: ExternalRecsTwinOptions = {})
         });
       }
 
-      if (req.method === "GET" && url.pathname === "/exchange/thumbtack/v1/pros") {
+      if (
+        req.method === "GET" &&
+        (url.pathname === "/exchange/thumbtack/v2/pros" || url.pathname === "/exchange/thumbtack/v1/pros")
+      ) {
         const auth = req.headers.get("authorization") ?? "";
-        if (auth && auth !== `Bearer ${thumbtackApiToken}`) {
+        if (auth !== `Bearer ${thumbtackApiToken}`) {
           return jsonResponse({ error: "unauthorized" }, 401);
         }
         const city = url.searchParams.get("city") ?? "nyc";
@@ -396,17 +419,17 @@ export async function createExternalRecsTwin(opts: ExternalRecsTwinOptions = {})
     hnAlgoliaUrl: `${server.origin}/discovery/hn`,
     taskrabbitBaseUrl: `${server.origin}/exchange/taskrabbit/v1`,
     taskrabbitApiToken,
-    thumbtackBaseUrl: `${server.origin}/exchange/thumbtack/v1`,
+    thumbtackBaseUrl: `${server.origin}/exchange/thumbtack/v2`,
     thumbtackApiToken,
     registerPartifulEvent(event) {
-      partifulEvents.set(event.slug, structuredClone(event));
+      store.defaultState.partifulEvents.set(event.slug, structuredClone(event));
     },
     fault: (rule) => server.fault(rule),
     clearFaults: () => server.clearFaults(),
     reset() {
       server.clearFaults();
       server.clearTraffic();
-      seedPartiful();
+      store.reset();
     },
     stop: () => server.stop(),
   };

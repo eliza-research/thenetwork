@@ -553,8 +553,30 @@ export async function handleStripeRequest(
       };
     }
     if (req.method === "POST") {
+      const amount = Math.round(numField(body, "amount", 0));
+      if (!Number.isFinite(amount) || amount <= 0) {
+        return {
+          service: "stripe",
+          response: jsonResponse(
+            { error: { type: "invalid_request_error", code: "parameter_invalid_integer", message: "Transfer amount must be positive" } },
+            400,
+            headers,
+          ),
+          rateLimit: rateMeta,
+        };
+      }
+      if (amount > ctx.state.stripeBalanceCents) {
+        return {
+          service: "stripe",
+          response: jsonResponse(
+            { error: { type: "invalid_request_error", code: "insufficient_funds", message: "Insufficient funds in balance for transfer" } },
+            402,
+            headers,
+          ),
+          rateLimit: rateMeta,
+        };
+      }
       const id = ctx.registry.nextId(ctx.state, "tr");
-      const amount = Math.max(0, Math.round(numField(body, "amount", 0)));
       const currency = strField(body, "currency", "usd").toLowerCase();
       const destination = strField(body, "destination", "acct_mock");
       const description = strField(body, "description") || undefined;
@@ -587,7 +609,7 @@ export async function handleStripeRequest(
       };
       ctx.state.stripeTransfers.set(id, transfer);
       st.transfers.set(id, transfer);
-      ctx.state.stripeBalanceCents = Math.max(0, ctx.state.stripeBalanceCents - amount);
+      ctx.state.stripeBalanceCents -= amount;
       const resp: Record<string, unknown> = {
         id: transfer.id,
         object: transfer.object,
@@ -611,15 +633,7 @@ export async function handleStripeRequest(
       });
       recordIdempotent(200, resp);
 
-      const deliveries = await ctx.webhooks.dispatch(ctx.state, "stripe", "transfer.created", {
-        id: ctx.registry.nextId(ctx.state, "evt"),
-        object: "event",
-        type: "transfer.created",
-        created,
-        data: { object: resp },
-      });
-      const hooks = await emitStripeEvent(ctx, "transfer.created", resp);
-      const triggered = [...deliveries.map((d) => d.deliveryId), ...hooks];
+      const triggered = await emitStripeEvent(ctx, "transfer.created", resp);
 
       return {
         service: "stripe",
@@ -695,15 +709,7 @@ export async function handleStripeRequest(
     const revObj = rev as unknown as Record<string, unknown>;
     recordIdempotent(200, revObj);
 
-    const deliveries = await ctx.webhooks.dispatch(ctx.state, "stripe", "transfer.reversed", {
-      id: ctx.registry.nextId(ctx.state, "evt"),
-      object: "event",
-      type: "transfer.reversed",
-      created,
-      data: { object: transfer },
-    });
-    const hooks = await emitStripeEvent(ctx, "transfer.reversed", transfer as unknown as Record<string, unknown>);
-    const triggered = [...deliveries.map((d) => d.deliveryId), ...hooks];
+    const triggered = await emitStripeEvent(ctx, "transfer.reversed", transfer as unknown as Record<string, unknown>);
 
     return {
       service: "stripe",

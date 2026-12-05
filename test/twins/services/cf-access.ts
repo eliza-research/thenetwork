@@ -2,6 +2,7 @@ import { SimClock, type Clock } from "../../../packages/core/src/clock.ts";
 import {
   createTwinServer,
   jsonResponse,
+  NamespaceStore,
   type FaultRule,
   type TrafficRecorder,
   type TwinServer,
@@ -213,37 +214,46 @@ export async function createCfAccessTwin(opts: CfAccessTwinOptions = {}): Promis
   const aud = opts.aud ?? "twin-observatory-aud-tag";
 
   let keySeq = 1;
-  const keys = new Map<string, RsaKeyEntry>();
-  let currentKey = await generateRsaKeyEntry(`twin-cf-key-${keySeq++}`, domain, keySeq, clock.now());
-  keys.set(currentKey.kid, currentKey);
+  const initialKey = await generateRsaKeyEntry(`twin-cf-key-${keySeq++}`, domain, keySeq, clock.now());
   const rogueKey = await generateRsaKeyEntry("twin-rogue-key", domain, 9999, clock.now());
 
-  const resetState = () => {
-    keys.clear();
-    keys.set(currentKey.kid, currentKey);
-  };
+  interface CfAccessState {
+    keys: Map<string, RsaKeyEntry>;
+    currentKey: RsaKeyEntry;
+  }
+
+  const store = new NamespaceStore<CfAccessState>(() => ({
+    keys: new Map([[initialKey.kid, initialKey]]),
+    currentKey: initialKey,
+  }));
 
   let server!: TwinServer;
   server = await createTwinServer({
     service: "cf-access",
     clock,
     traffic: opts.traffic,
-    onReset: () => resetState(),
-    getState: () => ({
-      service: "cf-access",
-      recordedRequests: server.records().length,
-      armedFaults: server.faults.list().length,
-      team: domain,
-      aud,
-      activeKid: currentKey.kid,
-      keyCount: keys.size,
-      kids: [...keys.keys()],
-    }),
-    handler: async ({ req, url }) => {
+    onReset: (ns) => store.reset(ns),
+    listNamespaces: () => store.namespaces(),
+    getState: (ns) => {
+      const st = store.get(ns);
+      return {
+        service: "cf-access",
+        namespace: ns ?? "default",
+        recordedRequests: server.records().length,
+        armedFaults: server.faults.list().length,
+        team: domain,
+        aud,
+        activeKid: st.currentKey.kid,
+        keyCount: st.keys.size,
+        kids: [...st.keys.keys()],
+      };
+    },
+    handler: async ({ req, url, namespace }) => {
+      const st = store.get(namespace);
       if (req.method === "GET" && url.pathname === "/cdn-cgi/access/certs") {
         return jsonResponse({
-          keys: [...keys.values()].map((k) => k.publicJwk),
-          public_certs: [...keys.values()].map((k) => ({ kid: k.kid, cert: k.certPem })),
+          keys: [...st.keys.values()].map((k) => k.publicJwk),
+          public_certs: [...st.keys.values()].map((k) => ({ kid: k.kid, cert: k.certPem })),
         });
       }
       return jsonResponse({ error: `Unknown CF Access path: ${url.pathname}` }, 404);
@@ -272,31 +282,33 @@ export async function createCfAccessTwin(opts: CfAccessTwinOptions = {}): Promis
     certsUrl: `${server.origin}/cdn-cgi/access/certs`,
     fault: (rule) => server.fault(rule),
     clearFaults: () => server.clearFaults(),
-    activeKid: () => currentKey.kid,
+    activeKid: () => store.defaultState.currentKey.kid,
     async mintJwt(mintOpts) {
-      const entry = mintOpts.kid ? keys.get(mintOpts.kid) : currentKey;
+      const st = store.defaultState;
+      const entry = mintOpts.kid ? st.keys.get(mintOpts.kid) : st.currentKey;
       if (!entry) throw new Error(`Unknown CF Access kid: ${mintOpts.kid}`);
       return signRs256Jwt(entry.privateKey, entry.kid, buildClaims(mintOpts), false);
     },
     async forgeJwt(mintOpts) {
-      const targetKid = mintOpts.kid ?? currentKey.kid;
+      const st = store.defaultState;
+      const targetKid = mintOpts.kid ?? st.currentKey.kid;
       if (mintOpts.tamperSignature) {
-        return signRs256Jwt(currentKey.privateKey, targetKid, buildClaims(mintOpts), true);
+        return signRs256Jwt(st.currentKey.privateKey, targetKid, buildClaims(mintOpts), true);
       }
-      // Signed with rogue private key not in JWKS, claiming either active kid or rogue kid.
       return signRs256Jwt(rogueKey.privateKey, targetKid, buildClaims(mintOpts), false);
     },
     async rotateKey(keepPrevious = true) {
+      const st = store.defaultState;
       const next = await generateRsaKeyEntry(`twin-cf-key-${keySeq++}`, domain, keySeq, clock.now());
-      if (!keepPrevious) keys.clear();
-      keys.set(next.kid, next);
-      currentKey = next;
+      if (!keepPrevious) st.keys.clear();
+      st.keys.set(next.kid, next);
+      st.currentKey = next;
       return next.kid;
     },
     async reset() {
       server.clearFaults();
       server.clearTraffic();
-      resetState();
+      store.reset();
     },
     stop: () => server.stop(),
   };

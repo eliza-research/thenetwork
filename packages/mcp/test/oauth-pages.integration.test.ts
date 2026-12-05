@@ -1,7 +1,7 @@
 // The OAuth pages: CSP form targets, the retry link and escaping, through the real handler and renderers.
 import { describe, expect, test } from "vitest";
 import { defaultApps } from "../src/apps.ts";
-import { codePage, consentPage, messagePage } from "../src/pages.ts";
+import { codePage, consentPage, messagePage, phonePage } from "../src/pages.ts";
 import { CHALLENGE, connect, origin, PHONE_A, register, setup } from "./harness.ts";
 
 const PEON = "peon.biz";
@@ -179,5 +179,60 @@ describe("hub /oauth/consents unnamed assistant label", () => {
     expect(html).not.toContain("An unnamed assistant (The Network)</strong> (as it calls itself)");
     expect(html).not.toContain("An unnamed assistant (The Network) (as it calls itself)");
     expect(html).toContain("<strong>Custom Helper (The Network)</strong> (as it calls itself)");
+  });
+});
+
+describe("dev-only loopback Turnstile script and CIMD gating", () => {
+  test("phonePage uses TURNSTILE_SCRIPT_URL and widens CSP only when PLATFORM_ENV=dev with loopback URL", async () => {
+    const devRes = phonePage(app, "rid", {
+      turnstileSiteKey: "1x00000000000000000000AA",
+      env: { PLATFORM_ENV: "dev", TURNSTILE_SCRIPT_URL: "http://127.0.0.1:45555/turnstile/v0/api.js" },
+    });
+    const devHtml = await devRes.text();
+    const devCsp = csp(devRes);
+    expect(devHtml).toContain('src="http://127.0.0.1:45555/turnstile/v0/api.js"');
+    expect(devCsp).toContain("script-src http://127.0.0.1:45555");
+    expect(devCsp).toContain("frame-src http://127.0.0.1:45555");
+    expect(devCsp).not.toContain("challenges.cloudflare.com");
+
+    const prodRes = phonePage(app, "rid", {
+      turnstileSiteKey: "1x00000000000000000000AA",
+      env: { PLATFORM_ENV: "production", TURNSTILE_SCRIPT_URL: "http://127.0.0.1:45555/turnstile/v0/api.js" },
+    });
+    const prodHtml = await prodRes.text();
+    const prodCsp = csp(prodRes);
+    expect(prodHtml).toContain('src="https://challenges.cloudflare.com/turnstile/v0/api.js"');
+    expect(prodCsp).toContain("script-src https://challenges.cloudflare.com");
+    expect(prodCsp).not.toContain("127.0.0.1");
+  });
+
+  test("loopback CIMD client_id fetch is allowed only when dev and PLATFORM_ENV=dev", async () => {
+    const clientId = "http://127.0.0.1:45556/client.json";
+    const cimdFetch: typeof fetch = async () =>
+      new Response(
+        JSON.stringify({
+          client_id: clientId,
+          client_name: "Loopback CIMD Client",
+          redirect_uris: ["http://127.0.0.1:45556/callback"],
+          token_endpoint_auth_method: "none",
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+
+    const devEnv = setup({ env: { PLATFORM_ENV: "dev" }, cimdFetch });
+    const q = new URLSearchParams({
+      response_type: "code",
+      client_id: clientId,
+      redirect_uri: "http://127.0.0.1:45556/callback",
+      code_challenge: CHALLENGE,
+      code_challenge_method: "S256",
+      state: "cimd-dev",
+    });
+    const devRes = await devEnv.fetch(new Request(`${origin(PEON)}/oauth/authorize?${q}`));
+    expect(devRes.status).toBe(200);
+
+    const prodEnv = setup({ env: { PLATFORM_ENV: "production" }, cimdFetch });
+    const prodRes = await prodEnv.fetch(new Request(`${origin(PEON)}/oauth/authorize?${q}`));
+    expect(prodRes.status).toBe(400);
   });
 });

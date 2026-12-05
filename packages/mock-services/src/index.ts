@@ -1265,9 +1265,15 @@ export function createMockHandler(opts: MockServicesOptions = {}): MockHandlerRu
       result = await handleStripeRequest(ctx, req, url);
     } else if (p.startsWith("/ops/rentahuman/") && p !== "/ops/rentahuman/api/mcp") {
       result = await handleRentAHumanRequest(ctx, req, url);
-    } else if (p.startsWith("/ops/") || p.startsWith("/turnstile/") || p.startsWith("/cf-access/")) {
+    } else if (
+      p.startsWith("/ops/") ||
+      p.startsWith("/turnstile/") ||
+      p.startsWith("/cf-access/") ||
+      p === "/telemetry/sink" ||
+      p.startsWith("/tiles/")
+    ) {
       result = await handleOpsRequest(ctx, req, url);
-    } else if (p.startsWith("/discovery/")) {
+    } else if (p.startsWith("/discovery/") || p.startsWith("/municipal/")) {
       result = await handleDiscoveryRequest(ctx, req, url);
     }
 

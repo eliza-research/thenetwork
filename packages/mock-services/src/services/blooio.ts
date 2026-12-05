@@ -1,5 +1,25 @@
 import { jsonResponse, parseJsonBody, sha256Hex, strField, type ServiceContext, type ServiceResult } from "../http-helpers.ts";
-import type { BlooioConversationState, BlooioLineState, BlooioMessageRecord } from "../state.ts";
+import type { BlooioConversationState, BlooioLineState, BlooioMessageRecord, MockSessionState } from "../state.ts";
+
+const blooioMediaByState = new WeakMap<MockSessionState, Map<string, { bytes: Uint8Array; contentType: string }>>();
+
+function mediaStoreOf(state: MockSessionState): Map<string, { bytes: Uint8Array; contentType: string }> {
+  let store = blooioMediaByState.get(state);
+  if (!store) {
+    store = new Map();
+    blooioMediaByState.set(state, store);
+  }
+  return store;
+}
+
+export function hostBlooioMockMedia(
+  state: MockSessionState,
+  id: string,
+  bytes: Uint8Array,
+  contentType: string,
+): void {
+  mediaStoreOf(state).set(id, { bytes: new Uint8Array(bytes), contentType });
+}
 
 const BLOOIO_RATE_LIMIT = { limit: 120, windowMs: 60_000 };
 const MAX_UNANSWERED_STREAK = 3;
@@ -132,6 +152,44 @@ export async function handleBlooioRequest(
     };
   }
 
+  const mediaMatch = /^\/blooio\/media\/([^/]+)$/.exec(path);
+  if (mediaMatch) {
+    const mediaId = decodeURIComponent(mediaMatch[1]!);
+    if (req.method === "PUT" || req.method === "POST") {
+      const bytes = new Uint8Array(await req.arrayBuffer());
+      const contentType = req.headers.get("content-type") ?? "application/octet-stream";
+      mediaStoreOf(ctx.state).set(mediaId, { bytes, contentType });
+      return {
+        service: "blooio",
+        response: jsonResponse({ ok: true, id: mediaId, url: `${ctx.baseUrl}/blooio/media/${encodeURIComponent(mediaId)}` }, 201, rateHeaders),
+        rateLimit: rateMeta,
+      };
+    }
+    if (req.method === "GET") {
+      const entry = mediaStoreOf(ctx.state).get(mediaId);
+      if (!entry) {
+        return {
+          service: "blooio",
+          response: new Response("Not Found", { status: 404, headers: rateHeaders }),
+          rateLimit: rateMeta,
+        };
+      }
+      return {
+        service: "blooio",
+        response: new Response(new Uint8Array(entry.bytes), {
+          status: 200,
+          headers: {
+            "content-type": entry.contentType,
+            "content-length": String(entry.bytes.byteLength),
+            "cache-control": "no-store",
+            ...rateHeaders,
+          },
+        }),
+        rateLimit: rateMeta,
+      };
+    }
+  }
+
   if (path === "/blooio/v1/api/send-message" && req.method === "POST") {
     const auth = req.headers.get("authorization") ?? "";
     if (!auth.startsWith("Bearer ") || auth.slice(7).trim().length === 0) {
@@ -255,9 +313,10 @@ export async function handleBlooioRequest(
 
   const statusMatch = /^\/chats\/([^/]+)\/messages\/([^/]+)\/status$/.exec(subPath);
   if (req.method === "GET" && statusMatch) {
+    const chatId = decodeURIComponent(statusMatch[1]!);
     const msgId = decodeURIComponent(statusMatch[2]!);
     const msg = ctx.state.blooioMessages.get(msgId);
-    if (!msg) {
+    if (!msg || msg.chatId !== chatId) {
       return { service: "blooio", response: jsonResponse({ error: { code: "not_found", message: "Message not found" } }, 404, rateHeaders), rateLimit: rateMeta };
     }
     return { service: "blooio", response: jsonResponse({ data: { id: msg.id, chat_id: msg.chatId, status: msg.status, protocol: msg.protocol } }, 200, rateHeaders), rateLimit: rateMeta };
@@ -281,7 +340,7 @@ export async function handleBlooioRequest(
       return { service: "blooio", response: jsonResponse({ error: { code: "invalid_request", message: "recipient and text/attachments required" } }, 400, rateHeaders), rateLimit: rateMeta };
     }
 
-    const bodyHash = sha256Hex(JSON.stringify({ to, from: from ?? null, text, attachments }));
+    const bodyHash = sha256Hex(JSON.stringify({ path: subPath, to, from: from ?? null, text, attachments }));
     if (idempotencyKey) {
       const prev = ctx.state.blooioIdempotency.get(idempotencyKey);
       if (prev) {

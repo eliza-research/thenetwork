@@ -14,6 +14,7 @@ import { createTurnstileTwin, type TurnstileTwin, type TurnstileTwinOptions } fr
 import { createTwilioVerifyTwin, type TwilioVerifyTwin, type TwilioVerifyTwinOptions } from "./services/twilio-verify.ts";
 import { createVenuesTwin, type VenuesTwin, type VenuesTwinOptions } from "./services/venues.ts";
 import { createWebhooksSinkTwin, type WebhooksSinkTwin } from "./services/webhooks-sink.ts";
+import { createWorkCommsTwin, type WorkCommsTwin, type WorkCommsTwinOptions } from "./services/work-comms.ts";
 import { createWorkersAiTwin, type WorkersAiTwin, type WorkersAiTwinOptions } from "./services/workers-ai.ts";
 
 export type TwinServiceName =
@@ -37,7 +38,14 @@ export type TwinServiceName =
   | "cf-access"
   | "webhooks-sink"
   | "webhooks-sink-https"
-  | "external-recs";
+  | "external-recs"
+  | "work-comms";
+
+export interface TwinFleetEnvOptions {
+  otpProvider?: "twilio" | "blooio" | "dev_console";
+  cloudAuthMode?: string;
+  cloudAuthSiteOrigin?: string;
+}
 
 export interface TwinFleetOptions {
   clock?: Clock;
@@ -54,6 +62,7 @@ export interface TwinFleetOptions {
   publicEvents?: Omit<PublicEventsTwinOptions, "clock" | "traffic">;
   cfAccess?: Omit<CfAccessTwinOptions, "clock" | "traffic">;
   externalRecs?: Omit<ExternalRecsTwinOptions, "clock" | "traffic">;
+  workComms?: Omit<WorkCommsTwinOptions, "clock" | "traffic">;
 }
 
 interface StartedTwins {
@@ -72,6 +81,7 @@ interface StartedTwins {
   cfAccess: CfAccessTwin;
   webhooksSink: WebhooksSinkTwin;
   externalRecs: ExternalRecsTwin;
+  workComms: WorkCommsTwin;
 }
 
 /**
@@ -120,6 +130,7 @@ export class TwinFleet {
   get cfAccess(): CfAccessTwin { return this.req().cfAccess; }
   get webhooksSink(): WebhooksSinkTwin { return this.req().webhooksSink; }
   get externalRecs(): ExternalRecsTwin { return this.req().externalRecs; }
+  get workComms(): WorkCommsTwin { return this.req().workComms; }
 
   async start(): Promise<this> {
     if (this.started) return this;
@@ -142,6 +153,7 @@ export class TwinFleet {
         cfAccess,
         webhooksSink,
         externalRecs,
+        workComms,
       ] = await Promise.all([
         createBlooioTwin({ ...this.opts.blooio, ...shared, tls }),
         createTwilioVerifyTwin({ ...this.opts.twilioVerify, ...shared }),
@@ -157,6 +169,7 @@ export class TwinFleet {
         createCfAccessTwin({ ...this.opts.cfAccess, ...shared }),
         createWebhooksSinkTwin({ ...shared, tls }),
         createExternalRecsTwin({ ...this.opts.externalRecs, ...shared }),
+        createWorkCommsTwin({ ...this.opts.workComms, ...shared }),
       ]);
 
       this.started = {
@@ -175,6 +188,7 @@ export class TwinFleet {
         cfAccess,
         webhooksSink,
         externalRecs,
+        workComms,
       };
       return this;
     } catch (err) {
@@ -202,6 +216,7 @@ export class TwinFleet {
       s.cfAccess.stop(),
       s.webhooksSink.stop(),
       s.externalRecs.stop(),
+      s.workComms.stop(),
     ]);
     s.tls.cleanup();
   }
@@ -222,46 +237,42 @@ export class TwinFleet {
     await s.cfAccess.reset();
     s.webhooksSink.reset();
     s.externalRecs.reset();
+    s.workComms.reset();
     this.recorder.clear();
   }
 
-  /** Complete environment variable dictionary pointing every supported client at the loopback TwinFleet. */
-  env(): Record<string, string> {
+  env(options: TwinFleetEnvOptions = {}): Record<string, string> {
     const s = this.req();
     return {
+      PLATFORM_ENV: "dev",
       ...s.tls.env(),
 
-      // 1. Blooio v4
       BLOOIO_API_BASE: s.blooio.baseUrl,
       BLOOIO_API_KEY: s.blooio.apiKey,
       BLOOIO_WEBHOOK_SECRET: s.blooio.webhookSecret,
       BLOOIO_FROM: s.blooio.defaultLine,
       BLOOIO_PHONE_NUMBER: s.blooio.defaultLine,
 
-      // 2. Twilio Verify v2
+      OTP_PROVIDER: options.otpProvider ?? "twilio",
       TWILIO_VERIFY_BASE_URL: s.twilioVerify.baseUrl,
       TWILIO_ACCOUNT_SID: s.twilioVerify.accountSid,
       TWILIO_AUTH_TOKEN: s.twilioVerify.authToken,
       TWILIO_VERIFY_SERVICE_SID: s.twilioVerify.serviceSid,
 
-      // 3. Cloudflare Turnstile
       TURNSTILE_VERIFY_URL: s.turnstile.verifyUrl,
       TURNSTILE_SECRET_KEY: s.turnstile.defaultSecret,
       TURNSTILE_SITE_KEY: s.turnstile.defaultSiteKey,
       TURNSTILE_SCRIPT_URL: s.turnstile.scriptUrl,
 
-      // 4. Surplus Intelligence + OpenAI LLM
       SURPLUS_BASE_URL: s.llm.surplusBaseUrl,
       SURPLUS_API_KEY: s.llm.surplusApiKey,
       OPENAI_BASE_URL: s.llm.openaiBaseUrl,
       OPENAI_API_KEY: s.llm.openaiApiKey,
 
-      // 5. Cloudflare Workers AI (Clef / Clef-Flash)
       CLOUDFLARE_AI_BASE_URL: s.workersAi.baseUrl,
       CLOUDFLARE_AI_TOKEN: s.workersAi.token,
       CLOUDFLARE_ACCOUNT_ID: s.workersAi.accountId,
 
-      // 6. Cloudflare R2 / S3 (3 isolated buckets)
       R2_ENDPOINT: s.r2.endpoint,
       R2_BUCKET: s.r2.photosBucket.bucket,
       R2_ACCESS_KEY_ID: s.r2.photosBucket.accessKeyId,
@@ -277,29 +288,29 @@ export class TwinFleet {
       TRAJECTORY_R2_ACCESS_KEY_ID: s.r2.trajectoriesBucket.accessKeyId,
       TRAJECTORY_R2_SECRET_ACCESS_KEY: s.r2.trajectoriesBucket.secretAccessKey,
 
-      // 7. Google Places API v1 + Yelp Fusion v3
       GOOGLE_PLACES_BASE_URL: s.venues.googleBaseUrl,
       GOOGLE_PLACES_API_KEY: s.venues.googleApiKey,
       YELP_API_BASE_URL: s.venues.yelpBaseUrl,
       YELP_API_KEY: s.venues.yelpApiKey,
       YELP_MCP_URL: s.venues.yelpMcpUrl,
+      YELP_MCP_API_KEY: s.venues.yelpApiKey,
 
-      // 8. Luma API v1
       LUMA_API_BASE_URL: s.luma.baseUrl,
       LUMA_API_KEY: s.luma.apiKey,
       LUMA_WEBHOOK_SECRET: s.luma.webhookSecret,
 
-      // 9. Meetup GraphQL
       MEETUP_GRAPHQL_URL: s.meetup.graphqlUrl,
       MEETUP_OAUTH_ACCESS_TOKEN: s.meetup.oauthAccessToken,
 
-      // 10. Eliza Cloud
       NETWORK_CLOUD_DELIVERY_ORIGIN: s.elizaCloud.origin,
+      NETWORK_CLOUD_AUTH_MODE: options.cloudAuthMode ?? "staging-local",
+      NETWORK_CLOUD_AUTH_LOGIN_ORIGIN: s.elizaCloud.origin,
+      NETWORK_CLOUD_AUTH_API_ORIGIN: s.elizaCloud.origin,
+      NETWORK_CLOUD_AUTH_SITE_ORIGIN: options.cloudAuthSiteOrigin ?? "http://127.0.0.1:5101",
       SERVICE_TURN_SECRET: s.elizaCloud.serviceSecret,
       NETWORK_CALENDAR_FREE_BUSY_SECRET: s.elizaCloud.calendarSecret,
       NETWORK_CLOUD_AUTH_SERVER_TOKEN: s.elizaCloud.stagingServerToken,
 
-      // 11. NYC Parks Public Events
       PUBLIC_EVENTS_FEED_URL: s.publicEvents.feedUrl,
       MUNICIPAL_OPENDATA_BASE_URL: s.publicEvents.municipalBaseUrl,
 
@@ -311,6 +322,13 @@ export class TwinFleet {
       OPS_HEARTBEAT_URL: s.webhooksSink.opsHeartbeatUrl,
       BACKUP_HEARTBEAT_URL: s.webhooksSink.backupHeartbeatUrl,
       MARKETING_ATTRIBUTION_URL: s.webhooksSink.marketingAttributionUrl,
+      TELEMETRY_SINK_URL: s.webhooksSink.telemetrySinkUrl,
+      OBS_TILE_URL: s.webhooksSink.tileUrlTemplate,
+
+      WORK_EMAIL_API_URL: s.workComms.workEmailApiUrl,
+      WORK_EMAIL_API_KEY: s.workComms.workEmailApiKey,
+      VIDEO_MEETING_API_URL: s.workComms.videoMeetingApiUrl,
+      VIDEO_MEETING_API_KEY: s.workComms.videoMeetingApiKey,
 
       LUMA_WEB_BASE_URL: s.externalRecs.lumaWebBaseUrl,
       EVENTBRITE_API_BASE_URL: s.externalRecs.eventbriteApiBaseUrl,
@@ -401,6 +419,9 @@ export class TwinFleet {
       case "external-recs":
         s.externalRecs.fault(rule);
         break;
+      case "work-comms":
+        s.workComms.fault(rule);
+        break;
     }
   }
 
@@ -422,6 +443,7 @@ export class TwinFleet {
       s.cfAccess.clearFaults();
       s.webhooksSink.clearFaults();
       s.externalRecs.clearFaults();
+      s.workComms.clearFaults();
       return;
     }
     switch (service) {
@@ -446,6 +468,7 @@ export class TwinFleet {
       case "webhooks-sink": s.webhooksSink.server.clearFaults(); break;
       case "webhooks-sink-https": s.webhooksSink.httpsServer.clearFaults(); break;
       case "external-recs": s.externalRecs.clearFaults(); break;
+      case "work-comms": s.workComms.clearFaults(); break;
     }
   }
 
