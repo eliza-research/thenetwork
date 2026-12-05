@@ -114,13 +114,21 @@ const AREA_TEXT = new RegExp(`\\b(?:${AREAS.map(area => area.split(/[^a-z0-9']+/
 const START_POSTING = /^\s*(?:(?:we(?:'| a)?re|i(?:'| a)?m|we are|i am|now)\s+hiring\b|hiring\s*:|post(?:ing)?\s+(?:a\s+)?(?:new\s+)?job\b|new\s+job\s+post|job\s+post(?:ing)?\s*:)/i;
 const UPDATE_POSTING = /^\s*update\s+(?:my|our|the)\s+(.*?)\b(?:job(?:\s+post(?:ing)?)?|posting|post|role)\b(?=\s*(?:[:;,.!?]|$|[0-9]|to\b))/i;
 const CLOSE_POSTING = /^\s*(?:please\s+)?(?:close|take\s+down|remove)\s+(?:my|our|the)\s+(.*?)\b(?:job(?:\s+post(?:ing)?)?|posting|post|role)\b(?=\s*(?:[:;,.!?]|$|\b(?:please|thanks|thank\s+you)\b\s*[.!?]*\s*$))/i;
-const FILLED_POSTING = /^\s*we\s+(?:filled|hired\s+for)\s+(?:(?:the|our|my)\s+([^!?.]+)|it\s*[.!]?\s*$)/i;
+const FILLED_POSTING = /^\s*(?:(?:i|we)\s+)?(?:filled|hired\s+(?:someone\s+)?for)\s+(?:(?:the|our|my)\s+([^!?.]+)|it\s*[.!]?\s*$)/i;
 const commandText = (body: string) => body.replace(/[‘’]/g, "'");
+
+function filledPosting(t: string): RegExpExecArray | undefined {
+  const filled = FILLED_POSTING.exec(t);
+  if (!filled) return undefined;
+  if (/\?\s*$/.test(t.trim()) || /\bkeep (?:it|this|that|the post) open\b/i.test(t)
+    || /\b(?:last year|years? ago|months ago|last month)\b/i.test(t)) return undefined;
+  return filled;
+}
 
 /** A text that starts, updates or closes a job post (a posting command). */
 export function isPostingCommand(body: string): boolean {
   const t = commandText(body);
-  return START_POSTING.test(t) || UPDATE_POSTING.test(t) || CLOSE_POSTING.test(t) || FILLED_POSTING.test(t);
+  return START_POSTING.test(t) || UPDATE_POSTING.test(t) || CLOSE_POSTING.test(t) || filledPosting(t) !== undefined;
 }
 
 // The location immediately named for a work mode takes priority over unrelated places.
@@ -371,7 +379,14 @@ export function readPostingText(body: string, ctx: {
   const t = commandText(body);
   const update = UPDATE_POSTING.exec(t);
   const close = CLOSE_POSTING.exec(t);
-  const filled = FILLED_POSTING.exec(t);
+  let filled = filledPosting(t);
+  if (filled && !close && !/^\s*we\s+/i.test(t)) {
+    const open = ctx.postings.filter(p => p.active);
+    const target = filled[1]?.replace(/\s+(?:job|post|posting|role)\s*$/i, "") ?? "";
+    const readBack = filled[1] === undefined && ctx.draft?.close && ctx.draft.id !== undefined
+      && open.some(p => p.id === ctx.draft!.id);
+    if (!readBack && pickPosting(target, open) === undefined) filled = undefined;
+  }
   const newPost = START_POSTING.test(t);
   const pending = !update && !close && !filled && !newPost ? ctx.draft : undefined;
   if (!update && !close && !filled && !newPost && !pending) return undefined;
