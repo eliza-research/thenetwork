@@ -846,6 +846,10 @@ export class NetworkService implements RuntimeHost {
         },
         report: (recipientPersonId, app, offerId) => this.photoRelayFlow.report(recipientPersonId, app, offerId),
       },
+      timeZoneOf: async (personId, app) => {
+        const memberId = await this.photoMember(personId, app);
+        return memberId ? this.photoRelayFlow.memberZone(app, memberId) : undefined;
+      },
     });
     this.photoLinks = new PhotoUploadLinks({
       sql: this.sql, photos: this.photos, hashKey: this.hashKey, now: () => this.clock.now(), log: this.log,

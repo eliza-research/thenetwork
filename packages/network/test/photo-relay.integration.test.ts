@@ -21,7 +21,7 @@ const observatoryToken = "synthetic-held-photo-console-safety-token";
 const phones={ari:"+12125550301",maya:"+12125550302",jordan:"+12125550303",teo:"+12125550304",nia:"+12125550305",omar:"+12125550306",
   lee:"+12125550307",kim:"+12125550308",rosa:"+12125550309",tao:"+12125550310",sam:"+12125550311",una:"+12125550312",
   vic:"+12125550313",wes:"+12125550314",patA:"+12125550315",patB:"+12125550316",caleb:"+12125550317",dara:"+12125550318",tess:"+12125550319",
-  retentionSender:"+12125550320",retentionReceiver:"+12125550321"} as const;
+  retentionSender:"+12125550320",retentionReceiver:"+12125550321",lena:"+13105550322",milo:"+13105550323"} as const;
 type Who=keyof typeof phones;
 let url:string,sql:SQL,service:NetworkService,server:HttpServer,cloud:HttpServer,seq=0,storageReads=0,failPreviewAudit=false,screenMode:"clean"|"flagged"|"down"="clean",screenCalls=0;
 const people:Record<Who,{personId:string;memberId:string}>={} as never;
@@ -43,8 +43,8 @@ const say=async(who:Who,text:string,messageId=`photo-turn-${++seq}`)=>{
   const body=await r.json() as {outcome:string;replies?:string[]};
   return {...body,messageId,request,reply:(body.replies??[]).join(" ")};
 };
-const join=async(who:Who,name:string,age:number)=>{
-  for(const text of ["slop.date",`${name}, ${age}`,"I enjoy hiking and cooking","Saturday afternoons work for me","Small groups are good"]) await say(who,text);
+const join=async(who:Who,name:string,age:number,home="")=>{
+  for(const text of ["slop.date",`${name}, ${age}${home}`,"I enjoy hiking and cooking","Saturday afternoons work for me","Small groups are good"]) await say(who,text);
   const person=(await service.accounts.personFor(phones[who]))!;
   people[who]={personId:person.id,memberId:(await service.people.getMembership(person.id,"slop"))!.memberId};
 };
@@ -53,7 +53,7 @@ const onboard=async(who:Who,lines:string[])=>{
   for(const text of lines) q=(await say(who,text)).reply;
   for(let i=0;i<8&&/\?/.test(q);i++) q=(await say(who,/right\?/.test(q)?"Yes, that's right.":/shown to people/.test(q)?"Anyone, please":/trans people/.test(q)?"Yes":"Coffee or a walk.")).reply;
 };
-const pair=async(threadId:string,x:Who,y:Who)=>service.runtimeFor("slop")!.unitOfWork(n=>{
+const pair=async(threadId:string,x:Who,y:Who,city?:string)=>service.runtimeFor("slop",city)!.unitOfWork(n=>{
   const st=n.exportState(),now=clock.now(),ids=[people[x].memberId,people[y].memberId];st.opps=st.opps.filter(op=>op.id!==threadId);
   st.opps.push({id:threadId,origin:"engine",kind:"intro",category:"social",objective:"coffee",detail:"coffee",participants:ids,alternates:[],primed:[],status:ids.map(id=>[id,"yes"]),explanations:{},stage:"scheduled",deadline:now+60*DAY,createdAt:now,score:.8,generator:"fixture",components:{fit:0,mutualBenefit:0,warmPath:0,novelty:0,timingFit:0,activationCost:0,interruptionCost:0,load:0,repetition:0,socialRisk:0,confidence:0},exploration:false,review:{queuedAt:now,deadline:now+60*DAY,decision:"approve",approver:"staff",reviewer:"fixture"},sameDay:false,contacted:ids,reminded:[],feedbackFrom:[],tags:[],replacements:0} as NetworkState["opps"][number]);
   n.importState(st);
@@ -84,7 +84,7 @@ beforeAll(async()=>{
       if(failPreviewAudit&&entry.action==="read_relay_photo"&&entry.detail?.phase==="requested")throw Error("synthetic preview audit write failure");
       await audit.write(entry);
     }},
-    networks:[{id:"slop:nyc",matchingEnabled:false}],log:()=>{},relayClassifier:async()=>({flags:[],source:"clef" as const}),
+    networks:[{id:"slop:nyc",matchingEnabled:false},{id:"slop:la",matchingEnabled:false}],log:()=>{},relayClassifier:async()=>({flags:[],source:"clef" as const}),
     photoScreen:simulatedPhotoScreen(()=>{screenCalls++;return screenMode==="clean"?{kind:"answered",riskPerMille:0}:screenMode==="flagged"?{kind:"answered",riskPerMille:800}:{kind:"unanswered"};}),
     adapter:(_net,rt)=>new CloudChannelAdapter({app:rt.app.id,clock,city:rt.city,from:"+12125550300",origin:cloud.url.origin,secret,env:{PLATFORM_ENV:"dev"}})});
   await service.start();server=await serveHttp({hostname:"127.0.0.1",port:0,fetch:req=>service.fetch(req)});
@@ -346,6 +346,29 @@ test.skipIf(!pgAvailable)("a connected agent can only ask: the proposal is texte
   expect(staffResolve.status).toBe(404);
   expect(await staffResolve.json()).toEqual({ok:false,error:"not_found"});
 },120_000);
+
+test.skipIf(!pgAvailable)("the check and photo list pages date a Los Angeles member's photo on the same local day as the conversation",async()=>{
+  await join("lena","Lena",29,", Los Angeles");await join("milo","Milo",30,", Los Angeles");
+  expect((await sql`select home_city from network.members where app_id='slop' and id=${people.lena.memberId}`)[0]!.home_city).toBe("la");
+  await pair("photo-lena-milo","lena","milo","la");
+  clock.advance(((6*HOUR-clock.now()%DAY)%DAY+DAY)%DAY);
+  await upload("lena",31);
+  const proposed=await say("lena","send Milo photo 1");
+  expect(proposed.reply).toContain("Send Milo photo 1");
+  const open=async(purpose:"check"|"mine",reply:string)=>{
+    const token=new RegExp(`/photos/${purpose}#([A-Za-z0-9_-]{43})`).exec(reply)![1]!;
+    const opened=await service.publicFetch(new Request("https://slop.date/api/photos/page/open",{method:"POST",
+      headers:{"content-type":"application/json","x-photo-page-purpose":purpose,origin:"https://slop.date"},body:JSON.stringify({token})}));
+    expect(opened.status).toBe(200);
+    return (await opened.json() as {photos:{n:number;addedOn:string}[]}).photos[0];
+  };
+  const day=new Date(clock.now()-8*HOUR).toISOString().slice(0,10);
+  expect((await service.photoHoldings(people.lena.personId,"slop",phones.lena))?.photos[0]).toMatchObject({number:1,addedOn:day});
+  expect(await open("check",proposed.reply)).toMatchObject({n:1,addedOn:day});
+  const listed=await say("lena","my photos");
+  expect(listed.reply).toContain("You have 1 photo with me: 1 (today).");
+  expect(await open("mine",listed.reply)).toMatchObject({n:1,addedOn:day});
+},180_000);
 
 test.skipIf(!pgAvailable)("a take-back with no match named takes that photo back from every open offer, and an unnamed take-back with two open offers asks which match",async()=>{
   midday();
