@@ -794,6 +794,17 @@ describe("Marketing prompts, copy, compliance, and deterministic router regressi
     expect(matchSocialObjection("Is that free?")).toBe("is_it_free");
     expect(matchSocialObjection("Is it free?")).toBe("is_it_free");
     expect(matchSocialObjection("Are you free Thursday?")).not.toBe("is_it_free");
+    expect(matchSocialObjection("Is it a bot?")).toBe("are_you_ai");
+    expect(matchSocialObjection("Is that a bot?")).toBe("are_you_ai");
+    expect(matchSocialObjection("Is it AI?")).toBe("are_you_ai");
+    expect(matchSocialObjection("is that an AI?")).toBe("are_you_ai");
+    expect(matchSocialObjection("Is it automated?")).toBe("are_you_ai");
+    expect(matchSocialObjection("Is this a bot?")).toBe("are_you_ai");
+    expect(matchSocialObjection("Is it a bottle?")).not.toBe("are_you_ai");
+    expect(matchSocialObjection("Is it about AI?")).not.toBe("are_you_ai");
+    expect(matchSocialObjection("Is it aimed at me?")).not.toBe("are_you_ai");
+    expect(matchSocialObjection("What is an AI agent?")).not.toBe("are_you_ai");
+    expect(matchSocialObjection("Is it legit?")).toBe("is_this_spam_or_scam");
     expect(matchSocialObjection("SLOP!")).toBe("ready_to_join");
 
     for (const persona of Object.values(PERSONA_SOCIAL_PLAYBOOKS)) {

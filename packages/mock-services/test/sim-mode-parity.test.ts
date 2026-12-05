@@ -8,6 +8,7 @@ import { clefRun } from "../../engine/src/packs/dating/clef.ts";
 import { RELAY_CLEF_QUESTIONS, relayClefState } from "../../engine/src/relayClef.ts";
 import { resolveMcpTurnstileScript } from "../../mcp/src/pages.ts";
 import { calendarSchedulingBridgeFromEnv } from "../../network/service/calendar-scheduling.ts";
+import { videoMeetingTransportFromEnv } from "../../network/service/work-comms.ts";
 import { MunicipalOpenDataProvider } from "../../platform/src/external-recs/municipal.ts";
 import { MeetupEventsProvider } from "../../platform/src/external-recs/events.ts";
 import { DeviceBridge } from "../../../apps/marketing/src/devices/bridge.ts";
@@ -448,6 +449,19 @@ describe("Unified Simulation Mode & Split-Brain Parity", () => {
     const dailyBody = (await dailyRes.json()) as { name: string; url: string };
     expect(dailyBody.name).toBe("sim-daily-room-1");
     expect(dailyBody.url).toBe("https://ntwrk.daily.co/sim-daily-room-1");
+
+    const daily = videoMeetingTransportFromEnv({ PLATFORM_ENV: "dev", DAILY_API_KEY: "daily-test-key" }, clock)!;
+    const firstAt = clock.now() + 24 * 3_600_000;
+    const room = await daily.create({ oppId: "opp-wc-daily", app: "peon", candidateId: "c1", managerId: "m1", startAt: firstAt, title: "Video intro" });
+    expect(room).toMatchObject({ ok: true, url: "https://ntwrk.daily.co/ntwrk-opp-wc-daily" });
+    let meetingId = room.ok ? room.id : undefined;
+    for (const startAt of [firstAt + 24 * 3_600_000, firstAt + 48 * 3_600_000]) {
+      const moved = await daily.update!({ oppId: "opp-wc-daily", ...(meetingId ? { meetingId } : {}), startAt, title: "Video intro" });
+      expect(moved).toMatchObject({ ok: true, url: "https://ntwrk.daily.co/ntwrk-opp-wc-daily" });
+      meetingId = moved.ok ? moved.id : undefined;
+      const read = await fetch("https://api.daily.co/v1/rooms/ntwrk-opp-wc-daily", { headers: { authorization: "Bearer daily-test-key" } });
+      expect(((await read.json()) as { config: { nbf: number } }).config.nbf).toBe(Math.floor(startAt / 1000) - 600);
+    }
 
     // 4. OpenStreetMap fault path matches /tiles/*
     const faultRes = await fetch(`${sim.mock.url}/__control/fault`, {
