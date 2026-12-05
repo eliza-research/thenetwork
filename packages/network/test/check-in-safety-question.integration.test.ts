@@ -179,6 +179,46 @@ test.each([
   expect(pending(w)).toBeUndefined();
 }, T);
 
+test.each([
+  ["don't report just block him", true],
+  ["no need to report him, just block", true],
+  ["I don't want to report him I just want to block him", true],
+  ["don't report him or block him", false],
+  ["don't report and block him", false],
+  ["i don't want to report or to block him", false],
+  ["don't report or even block him", false],
+  ["I don't want to report him or even block him", false],
+  ["don't report him or just block him", true],
+  ["don't report him to anyone or block him", false],
+  ["don't report him to the police or block him", false],
+  ["don't report him to the app or block him", false],
+  ["don't report this one or block him", false],
+  ["don't report the guy or block him", false],
+  ["don't report him yet or block him", false],
+  ["don't report him right now or block him", false],
+  ["don't report him for now or block him", false],
+  ["don't report him and also block him", false],
+  ["don't report & block him", false],
+  ["don't report/block him", false],
+  ["don't report him + block him", false],
+  ["I don't want to report him I want to block him", true],
+  ["don't report him and only block him", true],
+  ["don't report him and instead block him", true],
+  ["don't report him or rather block him", true],
+  ["don't report him and please block him", true],
+])("a refusal of one choice does not refuse the other choice after it: %s", async (answer, blocks) => {
+  const w = new Mini([climber("a", "Ana Diaz"), climber("b", "Ben Ito")]);
+  await meetAndWaitForFeedback(w);
+  const mark = w.mark();
+  await w.say("a", "He made me really uncomfortable.");
+  expect(questions(w, mark)).toHaveLength(1);
+  await w.say("a", answer);
+  expect(reports(w)).toEqual([]);
+  expect(blocked(w)).toBe(blocks);
+  expect(pending(w)).toBeUndefined();
+  if (blocks) expect(w.sent.at(-1)).toMatchObject({ to: "a", body: copy.blocked });
+}, T);
+
 test("a report that names someone else goes to the ordinary flow and files nothing about the person asked about", async () => {
   const w = new Mini([climber("a", "Ana Diaz"), climber("b", "Ben Ito")]);
   await meetAndWaitForFeedback(w);
