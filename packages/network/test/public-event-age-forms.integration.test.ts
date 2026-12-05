@@ -114,6 +114,19 @@ test("listedEventMinimumAge gates 18-to-20 adults out of ampersand, range, and m
   expect(listedEventMinimumAge({ title: "18+ drinks specials", tags: ["music"] })).toBe(18);
   expect(listedEventMinimumAge({ title: "21 plus drinks specials", tags: ["music"] })).toBe(21);
   expect(listedEventMinimumAge({ title: "Street Fair with 21 plus guests expected", tags: ["market"] })).toBe(0);
+  expect(listedEventMinimumAge({ title: "Late Lounge — No one under 21 admitted", tags: ["nightlife"] })).toBe(21);
+  expect(listedEventMinimumAge({ title: "Open Mic — Nobody under 18", tags: ["comedy"] })).toBe(18);
+  expect(listedEventMinimumAge({ title: "Gallery Late", tags: ["art", "Guests under 21 will not be admitted"] })).toBe(21);
+  expect(listedEventMinimumAge({ title: "Trivia Night", tags: ["games", "Under 21 not allowed"] })).toBe(21);
+  expect(listedEventMinimumAge({ title: "Community Dinner — No one under 21 admitted free", tags: ["food"] })).toBe(0);
+  expect(listedEventMinimumAge({ title: "Community Dinner — No one under 21 admitted for free", tags: ["food"] })).toBe(0);
+  expect(listedEventMinimumAge({ title: "Community Dinner — No one under 21 gets in free", tags: ["food"] })).toBe(0);
+  expect(listedEventMinimumAge({ title: "Family Matinee — Under 21 welcome", tags: ["film"] })).toBe(0);
+  expect(listedEventMinimumAge({ title: "Cinema Late — Under 21 will never be admitted", tags: ["film"] })).toBe(21);
+  expect(listedEventMinimumAge({ title: "Community Dinner — Under 21 not admitted free", tags: ["food"] })).toBe(0);
+  expect(listedEventMinimumAge({ title: "Community Dinner — Under 21 not admitted for free", tags: ["food"] })).toBe(0);
+  expect(listedEventMinimumAge({ title: "Roller Coaster — No one under 48 inches allowed", tags: ["park"] })).toBe(0);
+  expect(listedEventMinimumAge({ title: "Zip Line — No one under 5 feet allowed", tags: ["park"] })).toBe(0);
 });
 
 test("listedEventMinimumAge reads must-be-over and to-get-in forms", () => {
