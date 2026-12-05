@@ -203,6 +203,8 @@ test("late reports with a trailing apology reach the booked group", async () => 
     "I’ll be late, sorry",
     "I’m running late, sorry!",
     "running late, so sorry",
+    "running late, really sorry",
+    "I’m late, very sorry",
   ]) {
     const { world, oppId, meetingAt } = await booked();
     const mark = world.mark();
