@@ -414,21 +414,28 @@ export async function loadSnapshot(sql: SQL, now: number, scope: SnapshotScope =
           from network.members m
           join platform.member_work_modes w on w.person_id = m.person_id
           where m.app_id = ${app} and m.account_status not in ('invited', 'removed') order by m.id`),
-    scope.console || app !== "ntwrk" ? [] : optionalQuery(() => scope.city
+    scope.console || app !== "ntwrk" ? [] : optionalQuery(() => {
+      const exchangeOn = sql`and not exists (select 1 from network.members m cross join lateral (
+          select ms.profile->'lanesPreferences'->'exchangeEnabled' as enabled from platform.memberships ms
+          where ms.person_id = m.person_id and ms.state not in ('removed', 'invited') and jsonb_typeof(ms.profile->'lanesPreferences') = 'object'
+          order by ms.app_id limit 1) host
+        where m.app_id = 'ntwrk' and m.id = network.exchange_items.member_id and host.enabled = 'false'::jsonb)`;
+      return scope.city
       ? sql<Record<string, any>[]>`
           select id::text as id, ref, app_id, member_id, side, category, sub_category, mode, title, summary,
             city, neighborhood, price_cents, tags, shared_roommate_gender_pref, status, renewal_count,
             expires_at, created_at, updated_at
           from network.exchange_items
-          where app_id = 'ntwrk' and status = 'active' and expires_at > ${nowDate} and city = ${scope.city}
+          where app_id = 'ntwrk' and status = 'active' and expires_at > ${nowDate} and city = ${scope.city} ${exchangeOn}
           order by created_at desc, id`
       : sql<Record<string, any>[]>`
           select id::text as id, ref, app_id, member_id, side, category, sub_category, mode, title, summary,
             city, neighborhood, price_cents, tags, shared_roommate_gender_pref, status, renewal_count,
             expires_at, created_at, updated_at
           from network.exchange_items
-          where app_id = 'ntwrk' and status = 'active' and expires_at > ${nowDate}
-          order by created_at desc, id`),
+          where app_id = 'ntwrk' and status = 'active' and expires_at > ${nowDate} ${exchangeOn}
+          order by created_at desc, id`;
+    }),
   ]);
   // Runtime conversation ownership takes precedence; it never creates or changes physical presence.
   const joined = new Set(members.map(r => r.id as string));
