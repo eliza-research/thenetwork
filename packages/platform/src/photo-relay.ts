@@ -347,8 +347,8 @@ export class PhotoRelayService {
   }
 
   private async listed(o: PhotoOfferRow, seen: PhotoSenderView, tx?: SQL): Promise<{ photoId: string; seen: PhotoSenderView }[]> {
-    if (seen === "SeesNothing") return [];
     const taken = o.takenBackIds.map(photoId => ({ photoId, seen: photoListedAs(seen, true) }));
+    if (seen === "SeesNothing") return taken;
     if (seen === "SeesTakenBack") return taken;
     const live = o.photoIds.filter(id => !o.takenBackIds.includes(id));
     if (seen === "SeesAsked") return [...live.map(photoId => ({ photoId, seen: photoListedAs(seen, false) })), ...taken];
