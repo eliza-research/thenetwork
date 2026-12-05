@@ -303,3 +303,40 @@ test.skipIf(!pgAvailable)("a posting displaces the queued manager question and a
   await turn("manager-yes-after-fresh-delivery", manager, "Yes");
   expect(opportunity()?.stage).toBe("scheduled");
 });
+
+test.skipIf(!pgAvailable)("a signed Peon gig read-back reaches the member, rejects double marks, blocks stale replay, and saves on confirmation", async () => {
+  expect(await turn("join-gig", candidate, "join peon\nMy name is Rae. I am 29 years old."))
+    .toMatchObject({ status: 200, body: { outcome: "handled", reason: "joined", app: "peon" } });
+  const [owner] = await service.memberApps(candidate);
+  const baseDraft = "PEON GIG SEARCH photography; rate $75/hr; mode onsite; areas manhattan, brooklyn; skills portraits";
+  for (const [id, text] of [
+    ["gig-bare-dot", "PEON GIG SEARCH."],
+    ["gig-bare-bang", "PEON GIG SEARCH!"],
+    ["gig-double-dot", `${baseDraft}..`],
+    ["gig-dot-bang", `${baseDraft}.!`],
+    ["gig-question", `${baseDraft}?`],
+  ] as const) {
+    const res = await turn(id, candidate, text);
+    expect(res).toMatchObject({ status: 200, body: { reason: "peon_candidate_search", app: "peon" } });
+    expect(res.body.replies[0]).not.toContain("CONFIRM PEON GIG SEARCH");
+  }
+  expect(await db`select reference from network.peon_gig_drafts where member_id=${owner!.memberId}`).toHaveLength(0);
+
+  const proposed = await turn("gig-draft", candidate, `${baseDraft}.`);
+  expect(proposed).toMatchObject({ status: 200, body: { reason: "peon_candidate_search", app: "peon", memberId: owner!.memberId } });
+  const firstBody: string = proposed.body.replies[0];
+  expect(firstBody).toContain("Gig search: photography.");
+  expect(firstBody).toMatch(/CONFIRM PEON GIG SEARCH gig_[a-p]{16}/);
+
+  const replaced = await turn("gig-draft-bang", candidate, `${baseDraft}!`);
+  expect(replaced).toMatchObject({ status: 200, body: { reason: "peon_candidate_search", app: "peon", memberId: owner!.memberId } });
+  const secondBody: string = replaced.body.replies[0];
+  const confirmation = secondBody.match(/CONFIRM PEON GIG SEARCH gig_[a-p]{16}/)![0];
+  expect(await db`select reference from network.peon_gig_drafts where member_id=${owner!.memberId}`).toHaveLength(1);
+
+  const staleReplay = await turn("gig-draft", candidate, `${baseDraft}.`);
+  expect(staleReplay).toMatchObject({ status: 409, body: { error: "turn_peon_search_changed", retryable: false } });
+
+  const saved = await turn("gig-confirm", candidate, confirmation);
+  expect(saved.body.replies).toEqual(["I saved your Peon gig search. I'll ask you before any introduction."]);
+});
