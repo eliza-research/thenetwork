@@ -119,7 +119,7 @@ const UPDATE_POSTING_FIELD = /^\s*(?:please\s+)?(?:update|change|edit)\s+(?:the\
 
 /** An update command that names a posting title, or a field on a posting. A bare "change my job" is not one. */
 function updatePosting(t: string): RegExpExecArray | undefined {
-  const update = updatePosting(t);
+  const update = UPDATE_POSTING.exec(t) ?? undefined;
   if (!update) return undefined;
   const after = t.slice(update[0].length);
   if (after.startsWith("-") || after.startsWith("–") || after.startsWith("—")) return undefined;
@@ -378,7 +378,7 @@ export function readPostingText(body: string, ctx: {
   storedPosting: (id: string) => JobPosting | undefined;
 }): IntakeStep | undefined {
   const t = commandText(body);
-  const update = UPDATE_POSTING.exec(t);
+  const update = updatePosting(t);
   const close = CLOSE_POSTING.exec(t);
   const filled = FILLED_POSTING.exec(t);
   const newPost = START_POSTING.test(t);
