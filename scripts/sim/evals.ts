@@ -186,6 +186,14 @@ export async function evalsBlock(b: Block): Promise<void> {
       .toEqual(["Fort Greene", "Fort Greene", "Fort Greene", "Fort Greene", undefined, undefined]);
   });
 
+  await b.run("areas: a neighborhood name inside another word is not a home area outside NYC", () => {
+    const inputs = [["I love polka music", "sf"], ["I work in admissions at a hospital", "sf"],
+      ["I do commission work, mostly murals", "sf"], ["I'm into loopers and guitar pedals", "chicago"], ["cabins with lakeviews are my thing", "chicago"],
+      ["I live in the Mission", "sf"], ["based in Polk Gulch", "sf"], ["I'm in the Loop most days", "chicago"]] as const;
+    expect(inputs.map(([text, city]) => extractProfile(text, city).area))
+      .toEqual([undefined, undefined, undefined, undefined, undefined, "Mission District", "Russian Hill / Polk", "The Loop"]);
+  });
+
   const neg = await jsonl<{ text: string }>("network/negations.jsonl");
   const negBad = neg.filter(l => { const x = extractProfile(l.text); return x.desireIds.length || x.interests.length || classify(l.text).kind === "people_request"; }).map(l => l.text);
   b.gate(`negated wants (n ${neg.length}): 0 read as a want, interest or request`, neg.length >= 100 && negBad.length === 0, negBad.slice(0, 5).join(" | "));
