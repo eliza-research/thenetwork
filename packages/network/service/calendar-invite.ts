@@ -64,6 +64,9 @@ interface Booking {
   category: string | null;
   lane: string | null;
   teen_ruled: boolean;
+  work_channel: string | null;
+  video_slot_at: number | null;
+  video_url: string | null;
 }
 
 interface CalendarGrant {
@@ -94,7 +97,13 @@ function bookingAllowedForAccess(row: Booking, app: AppInfo, access: "adult" | "
   return false;
 }
 
-/** Read only the booked member's confirmed seat and public time and venue. */
+function bookingStartMs(row: Booking): number {
+  if (row.work_channel === "ScheduledVideo" && typeof row.video_slot_at === "number" && Number.isFinite(row.video_slot_at)) {
+    return row.video_slot_at;
+  }
+  return row.meeting_at.getTime();
+}
+
 async function bookings(tx: SQL, app: AppInfo, networkId: string, memberId: string, now: number, id?: string) {
   return await tx<Booking[]>`select opp.id,opp.meeting_at,item->>'venue' as venue,item->>'venueArea' as venue_area,
     (item#>>'{plan,window,end}')::float8 as end_at,coalesce((item->>'scheduleRevision')::int,0) as revision,
@@ -102,20 +111,29 @@ async function bookings(tx: SQL, app: AppInfo, networkId: string, memberId: stri
     coalesce(nullif(item->>'city',''), ${networkCityOf(networkId)}) as city,
     item->>'category' as category,
     item->>'lane' as lane,
-    (item ? 'teenRuleAt' and item->>'teenRuleAt' is not null) as teen_ruled
+    (item ? 'teenRuleAt' and item->>'teenRuleAt' is not null) as teen_ruled,
+    item#>>'{workIntro,channel}' as work_channel,
+    (item#>>'{workIntro,videoSlotAt}')::float8 as video_slot_at,
+    item#>>'{workIntro,videoUrl}' as video_url
     from network.opportunities opp
     join network.participations seat on seat.app_id=opp.app_id and seat.opportunity_id=opp.id and seat.member_id=${memberId}
     join network.network_state saved on saved.app_id=opp.app_id and saved.id=${networkId}
     join lateral jsonb_array_elements(saved.state->'opps') item on item->>'id'=opp.id
     where opp.app_id=${app.id} and opp.state='SCHEDULED' and opp.meeting_at>${new Date(now)}
       and seat.role='participant' and seat.status='confirmed' and item->>'stage'='scheduled'
-      and coalesce(jsonb_typeof(item->'seat'),'null')<>'object'
+      and (
+        (coalesce(jsonb_typeof(item->'seat'),'null')<>'object' and coalesce(jsonb_typeof(item->'workIntro'),'null')<>'object')
+        or item#>>'{workIntro,channel}'='ScheduledVideo'
+      )
       ${id ? tx`and opp.id=${id}` : tx``}
     order by opp.meeting_at,opp.id`;
 }
 
 function eligible(row: Booking, now: number): boolean {
-  return calendarMeetingEligible(true, true, true, row.booking_told, !!row.venue?.trim(), row.meeting_at.getTime() - now);
+  const isVideo = row.work_channel === "ScheduledVideo";
+  const hasPlace = isVideo ? !!row.video_url?.trim() : !!row.venue?.trim();
+  const told = isVideo ? true : row.booking_told;
+  return calendarMeetingEligible(true, true, true, told, hasPlace, bookingStartMs(row) - now);
 }
 
 export async function issueCalendarInvite(tx: SQL, accounts: Accounts, owner: MemberCommandOwner, networkId: string,
@@ -124,17 +142,24 @@ export async function issueCalendarInvite(tx: SQL, accounts: Accounts, owner: Me
   if (!binding?.member) return;
   const access = calendarOwnerAccess(await accounts.lowestAge(owner.e164, binding.person), owner.app);
   if (access === "none") return;
+  const memberCity = binding.member.home_city || networkCityOf(networkId);
   const rows = (await bookings(tx, owner.app, networkId, owner.memberId, now))
     .filter(row => bookingAllowedForAccess(row, owner.app, access));
-  const wanted = rows.filter(row => eligible(row, now) && (!request.localStart || localStart(row.meeting_at.getTime(), row.city) === request.localStart));
+  const wanted = rows.filter(row => {
+    if (!eligible(row, now)) return false;
+    if (!request.localStart) return true;
+    const selectorCity = row.work_channel === "ScheduledVideo" ? memberCity : row.city;
+    return localStart(bookingStartMs(row), selectorCity) === request.localStart;
+  });
   const choice = calendarChoice(wanted.length);
-  if (choice !== "PickBooking") return { body: choice === "AskForBooking" ? whichBookingPrompt(wanted[0]?.city ?? networkCityOf(networkId)) : NO_BOOKING };
+  if (choice !== "PickBooking") return { body: choice === "AskForBooking" ? whichBookingPrompt(wanted[0]?.work_channel === "ScheduledVideo" ? memberCity : (wanted[0]?.city ?? networkCityOf(networkId))) : NO_BOOKING };
   const row = wanted[0]!;
+  const startAtMs = bookingStartMs(row);
   const token = randomBytes(32).toString("base64url");
-  const until = calendarInviteExpiresAt(now, row.meeting_at.getTime());
+  const until = calendarInviteExpiresAt(now, startAtMs);
   await tx`insert into platform.calendar_invites(app_id,token_hash,member_id,phone_hash,network_id,opportunity_id,
     meeting_at,schedule_revision,issued_at,expires_at) values (${owner.app.id},${digest(token)},${owner.memberId},${accounts.phoneHash(owner.e164)},
-    ${networkId},${row.id},${row.meeting_at},${row.revision},${new Date(now)},${new Date(until)})`;
+    ${networkId},${row.id},${new Date(startAtMs)},${row.revision},${new Date(now)},${new Date(until)})`;
   const link = new URL(`${calendarInvitePath}?code=${token}`, origin).href;
   return { body: `Open this file to add your meeting to your calendar.\n${link}`, link };
 }
@@ -154,7 +179,7 @@ async function currentCalendarInvite(tx: SQL, accounts: Accounts, app: AppInfo, 
   const current = rawCurrent && bookingAllowedForAccess(rawCurrent, app, access) ? rawCurrent : undefined;
   const currentOwner = access !== "none" && !!current;
   const now = clock();
-  if (!current || !calendarDownloadAllowed(currentOwner, eligible(current, now), current.meeting_at.getTime() === grant.meeting_at.getTime(),
+  if (!current || !calendarDownloadAllowed(currentOwner, eligible(current, now), bookingStartMs(current) === grant.meeting_at.getTime(),
     current.revision === grant.schedule_revision, now, grant.expires_at.getTime())) return;
   return { current, issued: grant.issued_at.getTime(), memberId: grant.member_id };
 }
@@ -175,11 +200,20 @@ export async function requestedCalendarFile(tx: SQL, accounts: Accounts, app: Ap
   const headers = { "cache-control": "private, no-store", "referrer-policy": "no-referrer", "x-content-type-options": "nosniff" };
   if (!value) return Response.json({ ok: false, error: "not_found" }, { status: 404, headers });
   const { current, issued, memberId } = value;
-  const start = current.meeting_at.getTime();
-  const location = [current.venue, current.venue_area].filter(Boolean).join(", ");
+  const start = bookingStartMs(current);
+  const isVideo = current.work_channel === "ScheduledVideo" && !!current.video_url?.trim();
+  const videoUrl = isVideo ? current.video_url!.trim() : undefined;
+  const location = videoUrl ?? [current.venue, current.venue_area].filter(Boolean).join(", ");
+  const endAt = current.end_at && current.end_at > start
+    ? current.end_at
+    : isVideo
+      ? start + 30 * 60_000
+      : undefined;
   const lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//The Network//Meeting//EN", "BEGIN:VEVENT",
     `UID:${digest(`${app.id}:${current.id}:${memberId}`)}@${app.domain}`, `DTSTAMP:${utc(issued)}`, `DTSTART:${utc(start)}`,
-    ...(current.end_at && current.end_at > start ? [`DTEND:${utc(current.end_at)}`] : []),
-    `SEQUENCE:${current.revision}`, "SUMMARY:The Network meeting", `LOCATION:${escapeIcsText(location)}`, "END:VEVENT", "END:VCALENDAR", ""];
+    ...(endAt ? [`DTEND:${utc(endAt)}`] : []),
+    `SEQUENCE:${current.revision}`, "SUMMARY:The Network meeting", `LOCATION:${escapeIcsText(location)}`,
+    ...(videoUrl ? [`URL:${videoUrl}`] : []),
+    "END:VEVENT", "END:VCALENDAR", ""];
   return new Response(lines.map(foldIcsLine).join("\r\n"), { headers: { ...headers, "content-type": "text/calendar; charset=utf-8", "content-disposition": 'attachment; filename="network-meeting.ics"' } });
 }

@@ -1,6 +1,6 @@
 import { backendBoot, backendBootRefused, backendWebhookServed, databaseLogin, declaredEnvironment, minimumSecretLength, photoStorageSetup, type BackendBoot } from "../../packages/core/src/generated/bootPolicy.ts";
 import { configuredChannel, lineAndStaffFacts, lineAndStaffMessages, workersAiProblem, type ChannelName } from "../../packages/network/service/line-staff-boot.ts";
-import { isBlooioWebhookPath, isLumaWebhookPath } from "../../packages/network/service/serve.ts";
+import { isBlooioWebhookPath, isLumaWebhookPath, isWorkEmailWebhookPath } from "../../packages/network/service/serve.ts";
 import {
   backendAcceptsWork, canStartTimer, initial as lifecycleInitial, step as stepBackendLifecycle,
 } from "../../packages/core/src/generated/backendLifecycle.ts";
@@ -411,7 +411,7 @@ export function createBackend(d: BackendDeps) {
         else res = await track(svc.publicFetch(n.req, server));
       } else if (isBlooioWebhookPath(path) && !c.blooioWebhook) {
         res = json(404, { ok: false, error: "webhook_not_served" });
-      } else if (isBlooioWebhookPath(path) || isLumaWebhookPath(path) || INTERNAL_PATHS.has(path)) {
+      } else if (isBlooioWebhookPath(path) || isLumaWebhookPath(path) || isWorkEmailWebhookPath(path) || INTERNAL_PATHS.has(path)) {
         res = INTERNAL_PATHS.has(path) && Number(req.headers.get("content-length") ?? "0") > internalCap(path) ? json(413, { ok: false, error: "payload_too_large" }) : await track(svc.fetch(req));
       } else if (MCP_PATH.test(path)) {
         const n = await normalizeEdge(req, c.proxySecret, c.hostMap, (d.now ?? Date.now)(), c.proxySecretPrevious);

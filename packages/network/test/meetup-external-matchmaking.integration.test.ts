@@ -1401,11 +1401,21 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
     expect(cleanedUp.status).toBe(200);
     expect.soft(await sql`select status, updated_at from platform.external_events where id = 'ev-http-low-quorum'`)
       .toEqual([lowRow]);
-    expect(providerReads.length).toBeGreaterThanOrEqual(quorumGuests.length * 2);
+    const guestReads = providerReads.filter(read => new URL(read.href).pathname === "/v1/events/guests/get");
+    const statusUpdates = providerReads.filter(read => new URL(read.href).pathname === "/v1/events/guests/update-status");
+    expect(guestReads.length).toBeGreaterThanOrEqual(quorumGuests.length * 2);
+    expect(statusUpdates.length).toBeGreaterThan(0);
     for (const read of providerReads) {
       const endpoint = new URL(read.href);
-      expect(`${endpoint.origin}${endpoint.pathname}`).toBe("https://public-api.luma.com/v1/events/guests/get");
-      expect(read).toMatchObject({ method: "GET", authenticated: true });
+      const fullPath = `${endpoint.origin}${endpoint.pathname}`;
+      expect([
+        "https://public-api.luma.com/v1/events/guests/get",
+        "https://public-api.luma.com/v1/events/guests/update-status",
+      ]).toContain(fullPath);
+      expect(read).toMatchObject({
+        method: fullPath.endsWith("/update-status") ? "POST" : "GET",
+        authenticated: true,
+      });
     }
     const persistedAndLogged = JSON.stringify([...reviewLogs, ...confirmedRows]);
     for (const privateValue of [adultPhone, providerEmail, lumaApiKey, ...quorumGuests.map(guest => guest.phone), overflowGuest.phone]) {

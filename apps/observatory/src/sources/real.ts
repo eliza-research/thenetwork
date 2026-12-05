@@ -6,7 +6,7 @@ import {
   ALL_SEED_VENUES, BufferedTrajectoryWriter, canBeMatched, CITY_IDS, DAY, earliestDayKeyOf, getCity, groupVenueRubricScore, HOUR, isCity, isMinor, latestDayKeyOf, listCities,
   MemoryHotCache, MemoryTrajectoryBlobStore, MemoryTrajectoryManifestStore, PgTrajectoryKeyRing, PgTrajectoryManifestStore, RealClock, seedVenuesForCity,
   trajectoryBlobStoreFromEnv, validAge,
-  type AgeSide, type AnalyticsFilter, type City, type CohortMatrix, type EdgeType, type FunnelEvent, type FunnelResult, type OutreachHeatmap,
+  type AgeSide, type AnalyticsFilter, type City, type Clock, type CohortMatrix, type EdgeType, type FunnelEvent, type FunnelResult, type OutreachHeatmap,
   type OutreachTelemetryRecord, type SliceQuery, type SliceResult, type TrajectoryQuery, type VenuePriceTier, type VenueRecord, type VenueStatus,
   type WorkIntroChannel, type WorldSnapshot,
 } from "@thenetwork/core";
@@ -51,6 +51,7 @@ export interface RealOptions {
   revealPii?: boolean;
   pushMs?: number;
   service?: ServiceConfig | false;
+  clock?: Clock;
 }
 
 const HELD = ["COMPLETED", "FEEDBACK_COLLECTED"];
@@ -284,7 +285,8 @@ export class RealSource implements DataSource {
   private ages: AgeInfo = { latest: new Map(), changes: new Map(), optIns: new Map(), teenHistory: new Map(), flags: new Map() };
   private recordAges = new Map<string, number | null>();
   private firstNames = new Map<string, string>();
-  private readonly hotCache = new MemoryHotCache({ clock: new RealClock(), maxEntries: 256 });
+  private readonly clock: Clock;
+  private readonly hotCache: MemoryHotCache;
   private trajectoryWriter?: BufferedTrajectoryWriter;
   private trajectoryManifest?: PgTrajectoryManifestStore | MemoryTrajectoryManifestStore;
   private trajectoryKeyRing?: PgTrajectoryKeyRing;
@@ -301,6 +303,8 @@ export class RealSource implements DataSource {
   private isolation: "rls_role" | "app_filter";
 
   constructor(private opts: RealOptions = {}) {
+    this.clock = opts.clock ?? new RealClock();
+    this.hotCache = new MemoryHotCache({ clock: this.clock, maxEntries: 256 });
     this.app = opts.app ?? DEFAULT_APP;
     const appUrl = opts.appUrl ?? process.env[appUrlEnv(this.app)];
     this.isolation = appUrl ? "rls_role" : "app_filter";
@@ -314,7 +318,7 @@ export class RealSource implements DataSource {
     this.revealRefused = want && !this.reveal;
     const svc = opts.service === false ? undefined : opts.service ?? serviceFromEnv();
     if (svc) this.service = new ServiceClient({ ...svc, app: this.app });
-    const now = Date.now();
+    const now = this.clock.now();
     this.store = new Store(this.env(), { now, start: now, day: 1, playing: false, speed: 0, waitingForPlayer: false });
   }
 
@@ -381,7 +385,7 @@ export class RealSource implements DataSource {
     const manifest = new PgTrajectoryManifestStore(sql);
     const masterKey = process.env.TRAJECTORY_MASTER_KEY;
     const keyRing = masterKey && Buffer.byteLength(masterKey, "utf8") >= 32
-      ? new PgTrajectoryKeyRing({ sql, masterKey, clock: new RealClock() })
+      ? new PgTrajectoryKeyRing({ sql, masterKey, clock: this.clock })
       : undefined;
     this.trajectoryManifest = manifest;
     this.trajectoryKeyRing = keyRing;
@@ -389,10 +393,14 @@ export class RealSource implements DataSource {
       blobStore,
       manifestStore: manifest,
       ...(keyRing ? { keyRing } : {}),
-      clock: new RealClock(),
+      clock: this.clock,
       workerId: `obs-real-${this.app}`,
       flushIntervalMs: 0,
     });
+  }
+
+  async sync(): Promise<void> {
+    await this.refresh();
   }
 
   private async refresh() {
@@ -441,7 +449,7 @@ export class RealSource implements DataSource {
 
   private tickClock() {
     const c = this.store.clock;
-    c.now = Math.max(Date.now(), this.lastActivity);
+    c.now = Math.max(this.clock.now(), this.lastActivity);
     c.day = Math.floor((c.now - c.start) / DAY) + 1;
   }
 
@@ -533,7 +541,7 @@ export class RealSource implements DataSource {
     const t = totals[0]!;
     this.lastActivity = ms(t.last_activity) ?? 0;
     const start = ms(t.first_join);
-    if (start) this.store.clock.start = Math.min(start, Date.now());
+    if (start) this.store.clock.start = Math.min(start, this.clock.now());
     this.tickClock();
 
     const msgBy = new Map(msgAgg.map((r: any) => [r.member_id, r]));
@@ -896,7 +904,7 @@ export class RealSource implements DataSource {
       reviewExpired: (expired as any[])[0]?.n ?? 0, deferred: this.netState?.deferred ?? null, refusals, guardBlocked,
       lastEngineRun: ms(lastRun[0]?.at), expectEngine: !!this.netState || s.runs.some(r => !r.shadow), matchingEnabled: this.netState?.matchingEnabled ?? false,
       invariants: s.counts.invariantViolations, canaryLeaks: leaks, minorContacts,
-      extra: [...teenAlert, ...(service ? serviceAlerts(service, Date.now()) : [])],
+      extra: [...teenAlert, ...(service ? serviceAlerts(service, this.clock.now()) : [])],
     });
     // Scorecard and growth.
     const inviteRows = all.filter(e => e.type === "invite");

@@ -152,7 +152,7 @@ export async function fiveCityBlock(b: Block, opts: { quick?: boolean; transcrip
     await w.say("p2", "yes");
     const rescheduled = w.net.opps.get(oppId)!;
     expect(rescheduled.meetingAt).toBe(oldMeetingAt + HOUR);
-    expect(rescheduled.scheduleRevision).toBe(1);
+    expect(rescheduled.scheduleRevision).toBe(2);
 
     // 3. On-site arrival relay sends direct arrival_ack to sender + relay to partner with 0 guard_blocked
     w.clock.set(rescheduled.meetingAt! - 15 * MINUTE);

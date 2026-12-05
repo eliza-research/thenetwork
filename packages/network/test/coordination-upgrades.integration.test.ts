@@ -1,0 +1,743 @@
+import { createHmac } from "node:crypto";
+import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { ALL_SEED_VENUES, DAY, HOUR, MINUTE, SimClock } from "@thenetwork/core";
+import { serveHttp } from "../../core/src/runtime/http.ts";
+import { SQL } from "../../core/src/runtime/postgres.ts";
+import { TURN_PATH, type TurnRequest } from "../../core/src/svc/contract.ts";
+import { svcSign } from "../../core/src/svc/svc-auth.ts";
+import { simulatedServiceJudge } from "../../engine/src/reviewJudge.ts";
+import { APPS } from "../../platform/src/apps.ts";
+import { dropDb, migratedDb, pgAvailable } from "../../platform/test/pg.ts";
+import { seedCity } from "../../../scripts/city-seed.ts";
+import { NetworkService, WORK_EMAIL_WEBHOOK_PATH } from "../service/service.ts";
+import { parseWorkEmailBounceWebhook, videoMeetingTransportFromEnv, workEmailTransportFromEnv } from "../service/work-comms.ts";
+import { Mini } from "./mini.ts";
+
+const T = 60_000;
+const WED_14_NYC = Date.UTC(2026, 9, 14, 18, 0, 0);
+const TURN_SECRET = "coordination-upgrades-turn-secret-0123456789";
+
+async function signTurn(req: TurnRequest): Promise<{ body: string; headers: Record<string, string> }> {
+  const body = JSON.stringify(req);
+  const sig = await svcSign(TURN_SECRET, {
+    method: "POST",
+    path: TURN_PATH,
+    id: req.messageId,
+    body,
+    nowS: Math.floor(req.receivedAt / 1000),
+  });
+  return {
+    body,
+    headers: {
+      "content-type": "application/json",
+      ...sig,
+    },
+  };
+}
+
+describe("Coordination P0/P1/P2 pure network regressions", () => {
+  test("bookedNear excludes WarmEmail work intros and timeOptionsFor filters already-booked slots", async () => {
+    const w = new Mini([], { city: "nyc" });
+    for (const [id, name, area] of [
+      ["a", "Ava Chen", "East Village"],
+      ["b", "Ben Ortiz", "East Village"],
+      ["c", "Cara Patel", "East Village"],
+    ] as const) {
+      w.members.push({
+        id,
+        name,
+        homeCity: "nyc",
+        state: "normal",
+        joinedAt: w.clock.now(),
+        age: 29,
+        unansweredProactive: 0,
+        prefs: {
+          categoriesOptIn: ["social", "hobby", "professional"],
+          quietHours: [23, 7],
+          romanceOptIn: false,
+          formats: ["one_to_one"],
+          maxTravelMinutes: 45,
+          onlyWhenAsked: false,
+        },
+      });
+      w.presence.push({ memberId: id, city: "nyc", type: "home", areas: [area] });
+    }
+    await w.onboard("a", "b", "c");
+
+    const opp1 = w.propose(["a", "b"], { category: "social", objective: "Coffee chat" });
+    await w.runUntil(() => w.net.opps.has(opp1), 2 * DAY);
+    await w.answerProbes(["a", "b"]);
+    const booked1 = w.net.opps.get(opp1)!;
+    expect(booked1.stage).toBe("scheduled");
+    const firstSlot = booked1.meetingAt!;
+
+    const fakeOpp2 = {
+      ...booked1,
+      id: "opp-second-check",
+      participants: ["a", "c"],
+      status: new Map([["a", "probing"], ["c", "queued"]]),
+      meetingAt: undefined,
+      offered: undefined,
+      picks: undefined,
+    };
+    const offeredA = (w.net as unknown as {
+      timeOptionsFor(o: typeof fakeOpp2, id: string, now: number): Array<{ start: number; end: number }>;
+    }).timeOptionsFor(fakeOpp2, "a", w.clock.now());
+    expect(offeredA.length).toBeGreaterThan(0);
+    for (const opt of offeredA) {
+      expect(Math.abs(opt.start - firstSlot)).toBeGreaterThanOrEqual(4 * HOUR);
+    }
+
+    const fakeWork = {
+      ...booked1,
+      id: "opp-warm-email-non-blocking",
+      participants: ["a", "c"],
+      stage: "scheduled" as const,
+      status: new Map([["a", "yes" as const], ["c", "yes" as const]]),
+      meetingAt: w.clock.now() + 24 * HOUR,
+      workIntro: {
+        introId: "opp-warm-email-non-blocking",
+        app: "ntwrk" as const,
+        candidateId: "a",
+        managerId: "c",
+        candidateOptIn: true,
+        managerOptIn: true,
+        channel: "WarmEmail" as const,
+        emailSentAt: w.clock.now(),
+        followupDueAt: w.clock.now() + 24 * HOUR,
+      },
+    };
+    w.net.opps.set(fakeWork.id, fakeWork);
+    expect((w.net as unknown as { bookedNear(id: string, t: number): boolean }).bookedNear("a", fakeWork.meetingAt)).toBe(false);
+  });
+
+  test("venue swap preserves meetup state, increments scheduleRevision, sets peer.awaiting, and invokes onVenueRejection", async () => {
+    const rejections: Array<{ venueId: string; memberId: string; reason: string; rejectedAt: number }> = [];
+    const w = new Mini([], {
+      city: "sf",
+      engine: { cities: ["sf"] },
+      arrivalBriefs: true,
+      onVenueRejection: r => { rejections.push(r); },
+    });
+    for (const [id, name, area] of [["s1", "Ana Diaz", "Mission"], ["s2", "Ben Ito", "Hayes Valley"]] as const) {
+      w.members.push({
+        id,
+        name,
+        homeCity: "sf",
+        state: "normal",
+        joinedAt: w.clock.now(),
+        age: 30,
+        unansweredProactive: 0,
+        prefs: {
+          categoriesOptIn: ["social", "hobby"],
+          quietHours: [23, 7],
+          romanceOptIn: false,
+          formats: ["one_to_one"],
+          maxTravelMinutes: 45,
+          onlyWhenAsked: false,
+        },
+      });
+      w.presence.push({ memberId: id, city: "sf", type: "home", areas: [area] });
+    }
+    await w.onboard("s1", "s2");
+    const oppId = w.propose(["s1", "s2"], { category: "social", objective: "Coffee hangout" });
+    await w.runUntil(() => w.net.opps.has(oppId), 2 * DAY);
+    await w.answerProbes(["s1", "s2"]);
+    const opp = w.net.opps.get(oppId)!;
+    expect(opp.stage).toBe("scheduled");
+    const revBefore = opp.scheduleRevision ?? 0;
+    const oldVenueId = opp.venueId;
+    const meetupBefore = w.net.meetups.getMeetup(oppId)!;
+    meetupBefore.preBriefSent = true;
+    meetupBefore.checkedInIds.push("s2");
+
+    await w.say("s1", "Can we pick a different spot? That place is too loud.");
+    const oppAfter = w.net.opps.get(oppId)!;
+    expect(oppAfter.venueId).not.toBe(oldVenueId);
+    expect(oppAfter.scheduleRevision).toBe(revBefore + 1);
+    const meetupAfter = w.net.meetups.getMeetup(oppId)!;
+    expect(meetupAfter.preBriefSent).toBe(true);
+    expect(meetupAfter.checkedInIds).toContain("s2");
+    const s2AfterSwap = w.net.exportState().members.find(m => m.id === "s2");
+    expect(s2AfterSwap?.awaiting?.kind).toBe("booked");
+    expect(s2AfterSwap?.awaiting?.oppId).toBe(oppId);
+    expect(rejections).toHaveLength(1);
+    expect(rejections[0]?.venueId).toBe(oldVenueId);
+  });
+
+  test("finalize reverses false provisional no-show strikes when attendance is confirmed", async () => {
+    const reliabilityEvents: Array<{ memberId: string; kind: string }> = [];
+    const w = new Mini([], {
+      city: "sf",
+      engine: { cities: ["sf"] },
+      arrivalBriefs: true,
+      onReliabilityChange: c => {
+        reliabilityEvents.push({ memberId: c.memberId, kind: c.kind });
+        return true;
+      },
+    });
+    for (const [id, name, area] of [["s1", "Ana Diaz", "Mission"], ["s2", "Ben Ito", "Hayes Valley"]] as const) {
+      w.members.push({
+        id,
+        name,
+        homeCity: "sf",
+        state: "normal",
+        joinedAt: w.clock.now(),
+        age: 30,
+        unansweredProactive: 0,
+        prefs: {
+          categoriesOptIn: ["social", "hobby"],
+          quietHours: [23, 7],
+          romanceOptIn: false,
+          formats: ["one_to_one"],
+          maxTravelMinutes: 45,
+          onlyWhenAsked: false,
+        },
+      });
+      w.presence.push({ memberId: id, city: "sf", type: "home", areas: [area] });
+    }
+    await w.onboard("s1", "s2");
+    const oppId = w.propose(["s1", "s2"], { category: "social", objective: "Coffee hangout" });
+    await w.runUntil(() => w.net.opps.has(oppId), 2 * DAY);
+    await w.answerProbes(["s1", "s2"]);
+    const opp = w.net.opps.get(oppId)!;
+
+    w.clock.set(opp.meetingAt! + 5 * MINUTE);
+    await w.say("s1", "I am here!");
+    w.clock.set(opp.meetingAt! + 50 * MINUTE);
+    await w.net.tick(w.clock.now());
+    const s2AfterProvisional = w.net.exportState().members.find(m => m.id === "s2")!;
+    expect(s2AfterProvisional.provisionalNoShow).toBe(true);
+    expect(s2AfterProvisional.strikes).toBeGreaterThan(0);
+
+    w.clock.set(opp.meetingAt! + 24 * HOUR);
+    await w.net.tick(w.clock.now());
+    await w.say("s1", "It was great meeting Ben!");
+    await w.say("s2", "Had a great time meeting Ana!");
+    w.clock.set(opp.meetingAt! + 5 * DAY);
+    await w.net.tick(w.clock.now());
+
+    const s2AfterFinalize = w.net.exportState().members.find(m => m.id === "s2")!;
+    expect(s2AfterFinalize.provisionalNoShow).toBe(false);
+    expect(s2AfterFinalize.strikes).toBe(0);
+    expect(reliabilityEvents.some(e => e.memberId === "s2" && e.kind === "reverse_provisional_no_show")).toBe(true);
+  });
+
+  test("ScheduledVideo supports reschedule, calendarEventFor, and updating video URL", async () => {
+    let createdCount = 0;
+    const w = new Mini([], {
+      app: "peon",
+      city: "nyc",
+      engine: { cities: ["nyc"] },
+    });
+    const origCtx = (w.net as unknown as { ctx: Record<string, unknown> }).ctx;
+    origCtx.createVideoMeeting = (req: { oppId: string; startAt: number }) => {
+      createdCount++;
+      return { url: `https://meet.example.com/room-${req.oppId}-${createdCount}` };
+    };
+    for (const [id, name, area] of [["c1", "Chris Lin", "Midtown"], ["m1", "Maya Ross", "Midtown"]] as const) {
+      w.members.push({
+        id,
+        name,
+        homeCity: "nyc",
+        state: "normal",
+        joinedAt: w.clock.now(),
+        age: 31,
+        unansweredProactive: 0,
+        prefs: {
+          categoriesOptIn: ["professional"],
+          quietHours: [23, 7],
+          romanceOptIn: false,
+          formats: ["one_to_one"],
+          maxTravelMinutes: 45,
+          onlyWhenAsked: false,
+        },
+      });
+      w.presence.push({ memberId: id, city: "nyc", type: "home", areas: [area] });
+    }
+    await w.onboard("c1", "m1");
+    const oppId = w.propose(["c1", "m1"], { category: "professional", objective: "Video intro for founding engineer" });
+    await w.runUntil(() => w.net.opps.has(oppId), 2 * DAY);
+    await w.answerProbes(["c1", "m1"]);
+    const opp = w.net.opps.get(oppId)!;
+    expect(opp.stage).toBe("scheduled");
+    expect(opp.workIntro?.channel).toBe("ScheduledVideo");
+    expect(opp.workIntro?.videoUrl).toContain("https://meet.example.com/room-");
+    const initialUrl = opp.workIntro!.videoUrl!;
+
+    const calEvent = w.net.calendarEventFor(oppId, "c1");
+    expect(calEvent).toBeDefined();
+    expect(calEvent?.videoUrl).toBe(initialUrl);
+    expect(calEvent?.startMs).toBe(opp.workIntro!.videoSlotAt);
+
+    const nextSlot = opp.meetingAt! + 24 * HOUR;
+    const viable = (w.net as unknown as {
+      rescheduleSlotViable(o: typeof opp, roster: readonly string[], start: number, now: number): boolean;
+    }).rescheduleSlotViable(opp, ["c1", "m1"], nextSlot, w.clock.now());
+    expect(viable).toBe(true);
+
+    (w.net as unknown as {
+      commitMeetingReschedule(o: typeof opp, draft: {
+        ref: string; revision: number; originalAt: number; proposedAt: number; expiresAt: number;
+        roster: string[]; offered: string[]; accepted: string[];
+      }, now: number): void;
+    }).commitMeetingReschedule(opp, {
+      ref: "vid-resched-1",
+      revision: opp.scheduleRevision ?? 0,
+      originalAt: opp.meetingAt!,
+      proposedAt: nextSlot,
+      expiresAt: nextSlot - 2 * HOUR,
+      roster: ["c1", "m1"],
+      offered: ["c1", "m1"],
+      accepted: ["c1", "m1"],
+    }, w.clock.now());
+
+    expect(opp.meetingAt).toBe(nextSlot);
+    expect(opp.workIntro?.videoSlotAt).toBe(nextSlot);
+    expect(opp.workIntro?.videoUrl).not.toBe(initialUrl);
+    expect(opp.scheduleRevision).toBe(1);
+  });
+
+  test("work-comms transports fail closed outside dev for loopback and parse bounce webhooks", () => {
+    const clock = new SimClock(WED_14_NYC);
+    expect(workEmailTransportFromEnv({
+      PLATFORM_ENV: "production",
+      WORK_EMAIL_API_URL: "http://127.0.0.1:9999/work-email",
+      WORK_EMAIL_API_KEY: "test-key",
+    }, clock)).toBeUndefined();
+    expect(videoMeetingTransportFromEnv({
+      PLATFORM_ENV: "production",
+      VIDEO_MEETING_API_URL: "http://127.0.0.1:9999/video",
+      VIDEO_MEETING_API_KEY: "test-key",
+    }, clock)).toBeUndefined();
+    expect(parseWorkEmailBounceWebhook({
+      type: "email.bounced",
+      data: { opportunityId: "opp-123", to: ["Alice@Example.com"], reason: "hard_bounce" },
+    })).toEqual({
+      oppId: "opp-123",
+      email: "alice@example.com",
+      reason: "hard_bounce",
+    });
+  });
+});
+
+describe.skipIf(!pgAvailable)("Coordination P0/P1/P2 Postgres & HTTP integration regressions", () => {
+  let dbUrl = "";
+  let sql!: SQL;
+
+  beforeAll(async () => {
+    dbUrl = await migratedDb("coord_upgrades");
+    sql = new SQL({ url: dbUrl, max: 6 });
+    await seedCity(sql, "nyc");
+  }, T);
+
+  afterAll(async () => {
+    await sql?.close();
+    if (dbUrl) await dropDb(dbUrl);
+  }, T);
+
+  test("/internal/turn replay with NETWORK_EXTERNAL_FALLBACK=1 returns 200 with identical body", async () => {
+    const clock = new SimClock(WED_14_NYC);
+    const svc = new NetworkService({
+      url: dbUrl,
+      clock,
+      env: {
+        PLATFORM_ENV: "dev",
+        SERVICE_TURN_SECRET: TURN_SECRET,
+        NETWORK_EXTERNAL_FALLBACK: "1",
+      },
+      networks: [{ id: "friends:nyc" }],
+      reviewJudge: simulatedServiceJudge({ exceptions: true }),
+      notify: false,
+      log: () => {},
+    });
+    await svc.start();
+    try {
+      const phone = "+12125550191";
+      const joined = await svc.accounts.join(APPS.friends, { e164: phone, personId: null }, {
+        firstName: "Nora", age: 29, homeCity: "nyc", consent: { sms: true, wording: APPS.friends.consent.text },
+      });
+      expect(joined.ok).toBe(true);
+      const reqPayload: TurnRequest = {
+        messageId: "turn-fallback-replay-1",
+        app: "friends",
+        from: phone,
+        to: null,
+        channel: "blooio",
+        transport: "imessage",
+        text: "anything fun tonight",
+        receivedAt: clock.now(),
+      };
+      const signed = await signTurn(reqPayload);
+      const first = await svc.fetch(new Request(`http://localhost${TURN_PATH}`, {
+        method: "POST",
+        headers: signed.headers,
+        body: signed.body,
+      }));
+      expect(first.status).toBe(200);
+      const firstJson = (await first.json()) as { replies: string[] };
+      expect(firstJson.replies).toHaveLength(1);
+      expect(firstJson.replies[0]).toContain("Found outside The Network");
+
+      clock.advance(5_000);
+      const replay = await svc.fetch(new Request(`http://localhost${TURN_PATH}`, {
+        method: "POST",
+        headers: signed.headers,
+        body: signed.body,
+      }));
+      expect(replay.status).toBe(200);
+      const replayJson = (await replay.json()) as { replies: string[] };
+      expect(replayJson.replies).toEqual(firstJson.replies);
+    } finally {
+      await svc.close();
+    }
+  }, T);
+
+  test("join converts matching external prospect, closes sourcing ticket, enforces ALLOWED_SOURCING_TRANSITIONS, and tracks recontact_count", async () => {
+    const clock = new SimClock(WED_14_NYC);
+    const svc = new NetworkService({
+      url: dbUrl,
+      clock,
+      env: { PLATFORM_ENV: "dev" },
+      networks: [{ id: "slop:nyc" }],
+      reviewJudge: simulatedServiceJudge({ exceptions: true }),
+      log: () => {},
+    });
+    await svc.start();
+    try {
+      const requester = await svc.accounts.join(APPS.slop, { e164: "+12125550192", personId: null }, {
+        firstName: "Maya", age: 30, homeCity: "nyc", consent: { sms: true, wording: APPS.slop.consent.text },
+      });
+      expect(requester.ok).toBe(true);
+      if (!requester.ok) return;
+      const prospectPhone = "+12125550193";
+      const prospectPhoneHash = svc.accounts.phoneHash(prospectPhone);
+
+      const upserted = await svc.meetup.upsertExternalProspect("slop", {
+        id: "ep-conv-1",
+        city: "nyc",
+        sourcePlatform: "bumble",
+        assignedPersonaId: "nyc-f",
+        dedupeHash: "dedupe-conv-1",
+        phoneHash: prospectPhoneHash,
+        firstName: "Liam",
+        statedAge: 31,
+        consentState: "intro_future_optin",
+        expiresAt: clock.now() + 7 * DAY,
+        recontactCount: 1,
+      });
+      expect(upserted).toEqual({ ok: true, id: "ep-conv-1" });
+
+      const eligible = await svc.meetup.listEligibleExternalProspects("nyc", "slop", clock.now());
+      const found = eligible.find(p => p.id === "ep-conv-1");
+      expect(found?.recontactCount).toBe(1);
+
+      expect(await svc.meetup.upsertSourcingTicket("slop", {
+        id: "tkt-conv-1",
+        appId: "slop",
+        city: "nyc",
+        memberId: requester.membership.memberId,
+        prospectId: "ep-conv-1",
+        prospectDedupeHash: "dedupe-conv-1",
+        assignedPersonaId: "nyc-f",
+        state: "member_sparse",
+        nowMs: clock.now(),
+      })).toEqual({ ok: true, id: "tkt-conv-1" });
+
+      expect(await svc.meetup.upsertSourcingTicket("slop", {
+        id: "tkt-conv-1",
+        appId: "slop",
+        city: "nyc",
+        memberId: requester.membership.memberId,
+        prospectId: "ep-conv-1",
+        prospectDedupeHash: "dedupe-conv-1",
+        assignedPersonaId: "nyc-f",
+        state: "quality_gate",
+        nowMs: clock.now(),
+      })).toEqual({ ok: false, reason: "invalid_transition" });
+
+      expect(await svc.meetup.upsertSourcingTicket("slop", {
+        id: "tkt-conv-1",
+        appId: "slop",
+        city: "nyc",
+        memberId: requester.membership.memberId,
+        prospectId: "ep-conv-1",
+        prospectDedupeHash: "dedupe-conv-1",
+        assignedPersonaId: "nyc-f",
+        state: "brief_review",
+        nowMs: clock.now(),
+      })).toEqual({ ok: true, id: "tkt-conv-1" });
+
+      const joinedProspect = await svc.accounts.join(APPS.slop, { e164: prospectPhone, personId: null }, {
+        firstName: "Liam", age: 31, homeCity: "nyc", consent: { sms: true, wording: APPS.slop.consent.text },
+      });
+      expect(joinedProspect.ok).toBe(true);
+      if (!joinedProspect.ok) return;
+
+      const [prospectRow] = await sql<{ converted_member_id: string | null }[]>`
+        select converted_member_id from platform.external_prospects where id = 'ep-conv-1'
+      `;
+      expect(prospectRow?.converted_member_id).toBe(joinedProspect.membership.memberId);
+
+      const [ticketRow] = await sql<{ state: string; closed_reason: string | null }[]>`
+        select state, closed_reason from platform.external_sourcing_tickets where id = 'tkt-conv-1'
+      `;
+      expect(ticketRow).toEqual({ state: "closed", closed_reason: "converted" });
+    } finally {
+      await svc.close();
+    }
+  }, T);
+
+  test("WarmEmail and ScheduledVideo async transports dispatch over HTTP and ingest bounce webhook", async () => {
+    const emailCalls: Array<Record<string, unknown>> = [];
+    const videoCalls: Array<{ method: string; path: string; body: Record<string, unknown> }> = [];
+    const stub = await serveHttp({
+      port: 0,
+      hostname: "127.0.0.1",
+      fetch: async req => {
+        const u = new URL(req.url);
+        const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
+        if (u.pathname === "/work-email/send") {
+          emailCalls.push(body);
+          return Response.json({ ok: true, id: "em_1", sentAt: WED_14_NYC + 1000 });
+        }
+        if (u.pathname.startsWith("/video/meetings")) {
+          videoCalls.push({ method: req.method, path: u.pathname, body });
+          return Response.json({ ok: true, id: "vid_1", url: "https://meet.example.com/async-room-1" });
+        }
+        return Response.json({ ok: false }, { status: 404 });
+      },
+    });
+    const base = `http://127.0.0.1:${stub.port}`;
+    const clock = new SimClock(WED_14_NYC);
+    const svc = new NetworkService({
+      url: dbUrl,
+      clock,
+      env: {
+        PLATFORM_ENV: "dev",
+        WORK_EMAIL_API_URL: `${base}/work-email`,
+        WORK_EMAIL_API_KEY: "work-email-secret",
+        VIDEO_MEETING_API_URL: `${base}/video`,
+        VIDEO_MEETING_API_KEY: "video-secret",
+      },
+      networks: [{ id: "peon:nyc" }],
+      reviewJudge: simulatedServiceJudge({ exceptions: true }),
+      notify: false,
+      log: () => {},
+    });
+    await svc.start();
+    try {
+      const rt = svc.runtimeFor("peon")!;
+      const cand = await svc.accounts.join(APPS.peon, { e164: "+12125550194", personId: null }, {
+        firstName: "Sam", age: 30, homeCity: "nyc", consent: { sms: true, wording: APPS.peon.consent.text },
+      });
+      const mgr = await svc.accounts.join(APPS.peon, { e164: "+12125550195", personId: null }, {
+        firstName: "Alex", age: 35, homeCity: "nyc", consent: { sms: true, wording: APPS.peon.consent.text },
+      });
+      expect(cand.ok && mgr.ok).toBe(true);
+      if (!cand.ok || !mgr.ok) return;
+      const candId = cand.membership.memberId;
+      const mgrId = mgr.membership.memberId;
+      await rt.scoped(async tx => {
+        await tx`insert into network.channel_identities (app_id, member_id, channel, address, is_primary)
+          values ('peon', ${candId}, 'email', 'sam@example.com', true), ('peon', ${mgrId}, 'email', 'alex@example.com', true)
+          on conflict do nothing`;
+      });
+      await rt.identities();
+      await rt.unitOfWork(n => {
+        const net = n as unknown as {
+          members: Map<string, { stage: string; verified?: boolean }>;
+          fromProposal(p: Record<string, unknown>, origin: string, now: number): void;
+          reveal(o: ReturnType<typeof n.opps.get>): void;
+        };
+        for (const id of [candId, mgrId]) {
+          const m = net.members.get(id);
+          if (m) {
+            m.stage = "active";
+            m.verified = true;
+          }
+        }
+        net.fromProposal({
+          id: "opp-work-email-async",
+          kind: "intro",
+          participants: [candId, mgrId],
+          alternates: [],
+          objective: "Staff engineer intro",
+          category: "professional",
+          city: "nyc",
+          window: { start: clock.now(), end: clock.now() + 7 * DAY },
+          score: 0.9,
+          components: { fit: 0.9, mutualBenefit: 0.9, warmPath: 0, novelty: 0.9, timingFit: 0.9, activationCost: 0, interruptionCost: 0, load: 0, repetition: 0, socialRisk: 0, confidence: 0.9 },
+          exploration: false,
+          explanations: { [candId]: "good fit", [mgrId]: "good fit" },
+          generator: "test",
+          createdAt: clock.now(),
+        }, "player", clock.now());
+        const opp = n.opps.get("opp-work-email-async")!;
+        n.review(opp.id, "approve", { reviewer: "test-rev", revision: 0 });
+        opp.stage = "probing";
+        opp.primed.add(candId);
+        opp.primed.add(mgrId);
+        opp.contacted.add(candId);
+        opp.contacted.add(mgrId);
+        opp.status.set(candId, "available");
+        opp.status.set(mgrId, "available");
+        net.reveal(opp);
+      });
+
+      expect(emailCalls).toHaveLength(1);
+      expect(emailCalls[0]?.opportunityId).toBe("opp-work-email-async");
+      const afterEmail = await rt.readState(n => n.opps.get("opp-work-email-async")?.workIntro);
+      expect(afterEmail?.channel).toBe("WarmEmail");
+      expect(afterEmail?.emailSentAt).toBe(WED_14_NYC + 1000);
+
+      const bounceRes = await svc.fetch(new Request(`http://localhost${WORK_EMAIL_WEBHOOK_PATH}`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          authorization: "Bearer work-email-secret",
+        },
+        body: JSON.stringify({ type: "email.bounced", data: { opportunityId: "opp-work-email-async", reason: "mailbox_full" } }),
+      }));
+      expect(bounceRes.status).toBe(200);
+      expect(await bounceRes.json()).toEqual({ ok: true, bounced: true, oppId: "opp-work-email-async" });
+      const afterBounce = await rt.readState(n => n.opps.get("opp-work-email-async")?.workIntro);
+      expect(afterBounce?.emailBounced).toBe(true);
+
+      const cand2 = await svc.accounts.join(APPS.peon, { e164: "+12125550199", personId: null }, {
+        firstName: "Taylor", age: 31, homeCity: "nyc", consent: { sms: true, wording: APPS.peon.consent.text },
+      });
+      const mgr2 = await svc.accounts.join(APPS.peon, { e164: "+12125550198", personId: null }, {
+        firstName: "Jordan", age: 34, homeCity: "nyc", consent: { sms: true, wording: APPS.peon.consent.text },
+      });
+      expect(cand2.ok && mgr2.ok).toBe(true);
+      if (!cand2.ok || !mgr2.ok) return;
+      const cand2Id = cand2.membership.memberId;
+      const mgr2Id = mgr2.membership.memberId;
+      await rt.identities();
+      await rt.unitOfWork(n => {
+        const net = n as unknown as {
+          members: Map<string, { stage: string; verified?: boolean }>;
+          fromProposal(p: Record<string, unknown>, origin: string, now: number): void;
+          reveal(o: ReturnType<typeof n.opps.get>): void;
+        };
+        for (const id of [cand2Id, mgr2Id]) {
+          const m = net.members.get(id);
+          if (m) {
+            m.stage = "active";
+            m.verified = true;
+          }
+        }
+        net.fromProposal({
+          id: "opp-work-video-async",
+          kind: "intro",
+          participants: [cand2Id, mgr2Id],
+          alternates: [],
+          objective: "Video intro for founding engineer",
+          category: "professional",
+          city: "nyc",
+          window: { start: clock.now(), end: clock.now() + 7 * DAY },
+          score: 0.9,
+          components: { fit: 0.9, mutualBenefit: 0.9, warmPath: 0, novelty: 0.9, timingFit: 0.9, activationCost: 0, interruptionCost: 0, load: 0, repetition: 0, socialRisk: 0, confidence: 0.9 },
+          exploration: false,
+          explanations: { [cand2Id]: "good fit", [mgr2Id]: "good fit" },
+          generator: "test",
+          createdAt: clock.now(),
+        }, "player", clock.now());
+        const opp = n.opps.get("opp-work-video-async")!;
+        n.review(opp.id, "approve", { reviewer: "test-rev", revision: 0 });
+        const videoSlot = clock.now() + 24 * HOUR;
+        opp.stage = "probing";
+        opp.tags = ["video"];
+        opp.picks = { [cand2Id]: [videoSlot], [mgr2Id]: [videoSlot] };
+        opp.primed.add(cand2Id);
+        opp.primed.add(mgr2Id);
+        opp.contacted.add(cand2Id);
+        opp.contacted.add(mgr2Id);
+        opp.status.set(cand2Id, "available");
+        opp.status.set(mgr2Id, "available");
+        net.reveal(opp);
+      });
+      expect(videoCalls.length).toBeGreaterThanOrEqual(1);
+      expect(videoCalls[0]?.path).toBe("/video/meetings");
+      const afterVideo = await rt.readState(n => n.opps.get("opp-work-video-async")?.workIntro);
+      expect(afterVideo?.channel).toBe("ScheduledVideo");
+      expect(afterVideo?.videoUrl).toBe("https://meet.example.com/async-room-1");
+    } finally {
+      await svc.close();
+      await stub.stop();
+    }
+  }, T);
+
+  test("external event anchor drop promotes co-anchor when backup exists and notifies all participants when cancelled", async () => {
+    const clock = new SimClock(WED_14_NYC);
+    const svc = new NetworkService({
+      url: dbUrl,
+      clock,
+      env: { PLATFORM_ENV: "dev" },
+      networks: [{ id: "friends:nyc" }],
+      reviewJudge: simulatedServiceJudge({ exceptions: true }),
+      log: () => {},
+    });
+    await svc.start();
+    try {
+      const m1 = await svc.accounts.join(APPS.friends, { e164: "+12125550196", personId: null }, {
+        firstName: "Eva", age: 28, homeCity: "nyc", consent: { sms: true, wording: APPS.friends.consent.text },
+      });
+      const m2 = await svc.accounts.join(APPS.friends, { e164: "+12125550197", personId: null }, {
+        firstName: "Dan", age: 29, homeCity: "nyc", consent: { sms: true, wording: APPS.friends.consent.text },
+      });
+      expect(m1.ok && m2.ok).toBe(true);
+      if (!m1.ok || !m2.ok) return;
+      const venue = ALL_SEED_VENUES.find(v => v.city === "nyc" && v.walkInGroupCapacity >= 8)!;
+      await svc.meetup.upsertVenue(venue);
+      const startAt = clock.now() + 48 * HOUR;
+      await svc.meetup.upsertExternalEvent({
+        id: "ev-failover-1",
+        city: "nyc",
+        appId: "friends",
+        source: "host_native",
+        platform: "luma",
+        title: "East Village Coffee Meetup",
+        venueId: venue.id,
+        startAt,
+        endAt: startAt + 2 * HOUR,
+        anchorMemberId: m1.membership.memberId,
+        confirmedNetworkAnchors: 1,
+        confirmedNetworkTotal: 2,
+        approvedExternalCap: 4,
+        externalCrowdDisclosed: true,
+        reviewApproved: true,
+        status: "draft",
+      });
+      const pub = await svc.meetup.publishExternalEvent("friends", "ev-failover-1", clock.now());
+      expect(pub.ok).toBe(true);
+      await svc.meetup.upsertMeetupArrival("friends", {
+        opportunityId: "ev-failover-1",
+        memberId: m2.membership.memberId,
+        state: "en_route",
+        updatedAt: clock.now(),
+      });
+      await sql`
+        insert into platform.external_event_rsvps (id, event_id, platform, guest_external_id, first_name, stated_age, status)
+        values ('rsvp-fo-1', 'ev-failover-1', 'luma', 'g-fo-1', 'G1', 27, 'approved'),
+               ('rsvp-fo-2', 'ev-failover-1', 'luma', 'g-fo-2', 'G2', 28, 'approved')
+      `;
+
+      const promoted = await svc.handleExternalEventAnchorDrop("friends", m1.membership.memberId);
+      expect(promoted).toHaveLength(1);
+      expect(promoted[0]?.action).toBe("promoted_co_anchor");
+      expect(promoted[0]?.newAnchorMemberId).toBe(m2.membership.memberId);
+
+      const cancelled = await svc.handleExternalEventAnchorDrop("friends", m2.membership.memberId);
+      expect(cancelled).toHaveLength(1);
+      expect(cancelled[0]?.action).toBe("cancelled_no_anchor");
+      const [hold] = await sql<{ status: string }[]>`
+        select status from platform.venue_concurrent_holds where opportunity_id = 'ext_event:ev-failover-1'
+      `;
+      expect(hold?.status).toBe("released");
+    } finally {
+      await svc.close();
+    }
+  }, T);
+});

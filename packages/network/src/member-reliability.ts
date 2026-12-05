@@ -4,7 +4,13 @@ import {
   reliabilityEffectiveStrikes, repeatNoShowStrikes, rescheduleChurnStrikes,
 } from "../../core/src/generated/qualityAndLeague.ts";
 
-export type ReliabilityChangeKind = "provisional_no_show" | "confirmed_no_show" | "clean_attendance" | "late_cancel_4h" | "late_cancel_24h";
+export type ReliabilityChangeKind =
+  | "provisional_no_show"
+  | "reverse_provisional_no_show"
+  | "confirmed_no_show"
+  | "clean_attendance"
+  | "late_cancel_4h"
+  | "late_cancel_24h";
 
 export type MemberReliabilityChange = {
   memberId: MemberId;
@@ -31,6 +37,11 @@ export function recordReliabilityChange(before: ReliabilityEvidence, kind: Relia
     case "confirmed_no_show":
       return { ...before, strikes: strikes + (strikes > 0 ? repeatNoShowStrikes : firstNoShowStrikes),
         completedSinceLastNoShow: 0, provisionalNoShow: kind === "provisional_no_show" || !!before.provisionalNoShow };
+    case "reverse_provisional_no_show": {
+      if (!before.provisionalNoShow) return before;
+      const reduced = strikes <= firstNoShowStrikes ? 0 : Math.max(0, strikes - repeatNoShowStrikes);
+      return { ...before, strikes: reduced, provisionalNoShow: false };
+    }
     case "clean_attendance": {
       const clean = before.completedSinceLastNoShow + 1;
       return { ...before, strikes, completedSinceLastNoShow: clean,

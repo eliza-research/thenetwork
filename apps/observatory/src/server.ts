@@ -1,7 +1,7 @@
 #!/usr/bin/env -S node --import=tsx
 import { randomBytes } from "node:crypto";
 import { parseArgs } from "node:util";
-import { CITY_IDS, isCity, resolveDevLoopbackUrl, type City, type TrajectoryKind, type TrajectoryQuery, type TrajectoryStatus } from "@thenetwork/core";
+import { CITY_IDS, isCity, resolveDevLoopbackUrl, type City, type Clock, type TrajectoryKind, type TrajectoryQuery, type TrajectoryStatus } from "@thenetwork/core";
 import type { UnifiedChaosRule } from "@thenetwork/sim";
 import {
   exportAnalyticsPayload, normalizeSliceQuery, normalizeTimeSeriesGranularity, parseAnalyticsFilter, validateReadOnlyAnalyticsSql,
@@ -50,6 +50,7 @@ export interface ServerOptions {
   lab?: LabOptions;
   allowedOrigins?: string[];
   mode?: Mode;
+  clock?: Clock;
   game?: GameOptions;
   real?: RealOptions & { appUrls?: Partial<Record<AppId, string>> };
   peopleUrl?: string | false;
@@ -254,7 +255,12 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
     const start = (async () => {
       const s: DataSource = m === "game"
         ? new (await import("./sources/game.ts")).GameSource({ ...opts.game, app })
-        : new RealSource({ ...opts.real, app, ...(opts.real?.appUrls?.[app] ? { appUrl: opts.real.appUrls[app] } : {}) });
+        : new RealSource({
+            ...opts.real,
+            ...(opts.real?.clock || opts.clock ? { clock: opts.real?.clock ?? opts.clock } : {}),
+            app,
+            ...(opts.real?.appUrls?.[app] ? { appUrl: opts.real.appUrls[app] } : {}),
+          });
       await s.init();
       syncKnown(k, s.state().members);
       sources.set(k, s);

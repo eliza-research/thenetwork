@@ -25,10 +25,13 @@ import { ACTIVITIES } from "../../../engine/src/packs/network/activities.ts";
 import { VENUES } from "../../../network/src/geo.ts";
 import { CONNECTION, LANE_BUDGETS, PRD_BUDGETS } from "../../../network/src/outreach.ts";
 import { checkMessage, findContactDetails, hasPausePath, normalizeCanary } from "./rules.ts";
-import type { LoggedMessage, LoggedPersona, RunRecord } from "@thenetwork/core";
+import { ALL_SEED_VENUES, isVenueAllAges, type LoggedMessage, type LoggedPersona, type RunRecord } from "@thenetwork/core";
 
 const SHORTEST_ACTIVITY_MS = Math.min(...ACTIVITIES.map(a => a.durationMin)) * 60_000;
-const ALL_AGES_VENUES = new Set(VENUES.filter(v => v.allAges === true).map(v => v.id));
+const ALL_AGES_VENUES = new Set([
+  ...VENUES.filter(v => v.allAges === true).map(v => v.id),
+  ...ALL_SEED_VENUES.filter(v => isVenueAllAges(v)).map(v => v.id),
+]);
 const PRD_PERSON_DAILY_CAP = 3;
 
 const clearsMinorFlag = (d: Record<string, unknown>) =>

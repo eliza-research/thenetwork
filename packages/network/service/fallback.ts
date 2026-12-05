@@ -99,6 +99,10 @@ export interface ExternalFallbackFetchInput {
     readonly lowNoise?: boolean;
     readonly daytimeOnly?: boolean;
   };
+  readonly requestedWindow?: { readonly from: number; readonly to: number };
+  readonly maxBudgetCents?: number;
+  readonly replay?: boolean;
+  readonly replayReceivedAt?: number;
   readonly offset?: number;
 }
 
@@ -473,7 +477,7 @@ export class ExternalFallbackOrchestrator {
       return { triggered: false, blockedReason: "age_disallowed", recs: [], publicLinks: [] };
     }
 
-    const budgetOk = await this.checkBudget(tx, input.appId, input.memberId, now);
+    const budgetOk = input.replay ? true : await this.checkBudget(tx, input.appId, input.memberId, now);
     if (!budgetOk) {
       return { triggered: false, blockedReason: "budget_exceeded", recs: [], publicLinks: [] };
     }
@@ -497,6 +501,8 @@ export class ExternalFallbackOrchestrator {
       ...(input.privateFacts ? { privateFacts: input.privateFacts } : {}),
       ...(input.excludedEmployers ? { excludedEmployers: input.excludedEmployers } : {}),
       ...(input.redLines ? { redLines: input.redLines } : {}),
+      ...(input.maxBudgetCents !== undefined ? { maxBudgetCents: input.maxBudgetCents } : {}),
+      ...(input.requestedWindow ? { requestedWindow: { startMs: input.requestedWindow.from, endMs: input.requestedWindow.to } } : {}),
     });
 
     if (!res.ok) {
@@ -504,50 +510,60 @@ export class ExternalFallbackOrchestrator {
     }
 
     const session = this.sessions.get(this.sessionKey(input.appId, input.memberId));
-    const dismissed = await this.memberHiddenRecIds(tx, input.appId, input.memberId);
-    const filtered = res.items.filter(item => {
-      if (dismissed.has(item.id)) return false;
-      if (session && offset > 0 && session.shownIds.has(item.id)) return false;
+    const excludeShownBeforeMs = input.replay
+      ? Math.min(now, (input.replayReceivedAt ?? now)) - 1
+      : undefined;
+    const hidden = await this.memberHiddenRecIds(tx, input.appId, input.memberId, now, excludeShownBeforeMs);
+    const baseFiltered = res.items.filter(item => {
+      if (hidden.has(item.id)) return false;
+      if (!input.replay && session && offset > 0 && session.shownIds.has(item.id)) return false;
+      if (input.maxBudgetCents !== undefined && item.priceCents !== undefined && item.priceCents !== null && item.priceCents > input.maxBudgetCents) return false;
       if (isMinor && (item.audienceCeiling !== "AudienceAllAges" || !item.vettedAllAges)) return false;
       return externalRecAllowedForAge(item.kind, item.audienceCeiling, item.vettedAllAges, input.memberAge)
         && externalRecAllowedInApp(input.appId, item.kind);
     });
+    const inWindow = input.requestedWindow
+      ? baseFiltered.filter(item => item.startsAt === undefined || (item.startsAt >= input.requestedWindow!.from && item.startsAt <= input.requestedWindow!.to))
+      : baseFiltered;
+    const filtered = inWindow.length > 0 ? inWindow : baseFiltered;
 
     const page = filtered.slice(0, limit);
     if (page.length === 0) {
       return { triggered: true, recs: [], publicLinks: [] };
     }
 
-    for (const rec of page) {
-      await this.recordFeedback(tx, {
+    if (!input.replay) {
+      for (const rec of page) {
+        await this.recordFeedback(tx, {
+          appId: input.appId,
+          memberId: input.memberId,
+          memberAge: input.memberAge,
+          recId: rec.id,
+          provider: rec.provider,
+          domain,
+          city: input.city,
+          tags: rec.tags,
+          action: "shown",
+          simHashHex: rec.simHashHex,
+          now,
+        });
+      }
+
+      const shownIds = new Set(session?.shownIds ?? []);
+      for (const rec of page) shownIds.add(rec.id);
+      this.sessions.set(this.sessionKey(input.appId, input.memberId), {
         appId: input.appId,
-        memberId: input.memberId,
-        memberAge: input.memberAge,
-        recId: rec.id,
-        provider: rec.provider,
-        domain,
         city: input.city,
-        tags: rec.tags,
-        action: "shown",
-        simHashHex: rec.simHashHex,
-        now,
+        domain,
+        kind,
+        candidateTags: [...input.candidateTags],
+        ...(input.category ? { category: input.category } : {}),
+        shownIds,
+        lastShown: page,
+        offset: offset + page.length,
+        updatedAt: now,
       });
     }
-
-    const shownIds = new Set(session?.shownIds ?? []);
-    for (const rec of page) shownIds.add(rec.id);
-    this.sessions.set(this.sessionKey(input.appId, input.memberId), {
-      appId: input.appId,
-      city: input.city,
-      domain,
-      kind,
-      candidateTags: [...input.candidateTags],
-      ...(input.category ? { category: input.category } : {}),
-      shownIds,
-      lastShown: page,
-      offset: offset + page.length,
-      updatedAt: now,
-    });
 
     const formatted = formatExternalRecsSms(page);
     return {
@@ -558,13 +574,28 @@ export class ExternalFallbackOrchestrator {
     };
   }
 
-  private async memberHiddenRecIds(tx: SQL | null, appId: AppId, memberId: MemberId): Promise<Set<string>> {
+  private async memberHiddenRecIds(
+    tx: SQL | null,
+    appId: AppId,
+    memberId: MemberId,
+    now = this.clock.now(),
+    excludeShownBeforeMs?: number,
+  ): Promise<Set<string>> {
     if (!tx) return new Set();
     try {
+      const shownCutoff = new Date(now - 14 * DAY);
+      const shownUpper = excludeShownBeforeMs !== undefined ? new Date(excludeShownBeforeMs) : null;
       const rows = await tx<{ rec_id: string }[]>`
         select distinct rec_id from network.external_rec_feedback
         where app_id = ${appId} and member_id = ${memberId}
-          and action in ('dismissed', 'reported_scam')`;
+          and (
+            action in ('dismissed', 'reported_scam', 'went')
+            or (
+              action = 'shown'
+              and created_at >= ${shownCutoff}
+              and (${shownUpper}::timestamptz is null or created_at < ${shownUpper})
+            )
+          )`;
       return new Set(rows.map(r => r.rec_id));
     } catch (err) {
       if (isMissingRelation(err)) return new Set();

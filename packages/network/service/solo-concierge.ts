@@ -1,6 +1,6 @@
 import {
   DAY, MINUTE, estimateTravelMinutes, extractMemberRedLines, findNeighborhood, fromLocal, isCity, isMinor, isVenueAllAges, LAUNCH_CITIES, localParts, rankVenuesForMatch, seedVenuesForCity, temporaryPresenceWindow, timeZoneOf, validAge,
-  type CityId, type FacetKind, type MemberVenuePrefs, type NetworkEvent, type VenueRankRequest,
+  type AppId, type CityId, type ExternalRecDomain, type ExternalRecKind, type FacetKind, type MemberVenuePrefs, type NetworkEvent, type VenuePriceTier, type VenueRankRequest,
 } from "@thenetwork/core";
 import {
   soloReplyHasRoom, soloEventAgeAllowed, soloEventCityAllowed, soloEventEligible, soloEventPrecedes,
@@ -15,7 +15,7 @@ import { plansPlaceQuestionForCity, publicPlanLocation } from "../src/classify.t
 import { NEIGHBORHOOD, travelMinutes } from "../src/geo.ts";
 import { statedWindows } from "../src/plans.ts";
 import { memberCommandOwner, type MemberCommandOwner } from "./member-command.ts";
-import { listVenues } from "./meetup-store.ts";
+import { listMemberVenueHistory, listVenues } from "./meetup-store.ts";
 import { readPublicEvents } from "./public-events.ts";
 import { automatedFacetPredicate, presenceOf } from "./snapshot.ts";
 import type { ExternalFallbackOrchestrator } from "./fallback.ts";
@@ -24,7 +24,34 @@ type Period = "today" | "tonight" | "tomorrow" | "this weekend" | "this week" | 
 interface SoloRequest { period: Period; area?: string; mentioned?: boolean; placeText?: string }
 type Option = { event: NetworkEvent & { listing: NonNullable<NetworkEvent["listing"]> }; fit: number; minutes?: number; scheduled: boolean };
 interface SoloReply { body: string; publicLinks: string[] }
-type SoloConciergePlan = { kind: "reply"; reply: SoloReply } | { kind: "venue"; request: VenueRankRequest; emptyPrefix: string };
+type SoloConciergePlan =
+  | { kind: "reply"; reply: SoloReply }
+  | { kind: "venue"; request: VenueRankRequest; emptyPrefix: string; requestedWindow: PresenceWindow; inNetworkCount: number };
+
+const EXCHANGE_TAG_RE = /\b(?:exchange|swap|barter|borrow|lend|classified|housing|sublet|furniture|gear)\b/i;
+
+function resolveSoloFallbackDomainAndKind(
+  appId: AppId,
+  minor: boolean,
+  hobbies: readonly string[],
+): { domain: ExternalRecDomain; kind: ExternalRecKind } {
+  if (minor) return { domain: "friendship", kind: "ExtPublicMunicipalEvent" };
+  if (appId === "slop") return { domain: "dating", kind: "ExtDatingSingles" };
+  if (appId === "peon") return { domain: "business", kind: "ExtJobOrGig" };
+  if (appId === "friends") return { domain: "friendship", kind: "ExtPublicEvent" };
+  if (hobbies.some(tag => EXCHANGE_TAG_RE.test(tag))) {
+    return { domain: "exchange", kind: "ExtClassifiedExchange" };
+  }
+  return { domain: "friendship", kind: "ExtPublicEvent" };
+}
+
+function budgetTierToMaxCents(tier: VenuePriceTier | undefined): number | undefined {
+  if (tier === 0) return 0;
+  if (tier === 1) return 2_500;
+  if (tier === 2) return 7_500;
+  if (tier === 3) return 15_000;
+  return undefined;
+}
 const whenFmtCache = new Map<string, Intl.DateTimeFormat>();
 function formatWhen(ts: number, tz: string): string {
   let f = whenFmtCache.get(tz);
@@ -176,19 +203,31 @@ export async function readSoloConciergePlan(tx: SQL, accounts: Pick<Accounts, "a
   const savedRedLines = binding.membership.profile.redLines;
   const redLines = extractMemberRedLines(facets.filter(f => f.kind !== "availability_pattern"),
     Array.isArray(savedRedLines) ? savedRedLines.filter(tag => typeof tag === "string") : []);
+  const rawBudget = (member.prefs as { maxBudgetTier?: unknown }).maxBudgetTier;
+  const maxBudgetTier: VenuePriceTier = typeof rawBudget === "number" && Number.isInteger(rawBudget) && rawBudget >= 0 && rawBudget <= 4
+    ? rawBudget as VenuePriceTier
+    : 2;
+  const [historyMap, peerCountRows] = await Promise.all([
+    listMemberVenueHistory(tx, app, [id]).catch(() => new Map()),
+    tx<{ n: number }[]>`select count(*)::int as n from network.members
+      where app_id = ${app} and home_city = ${fallbackCity} and id <> ${id}
+        and account_status = 'active' and not opted_out`.catch(() => [{ n: 0 }]),
+  ]);
+  const history = historyMap.get(id);
+  const inNetworkCount = Number(peerCountRows[0]?.n ?? 0);
   const soloPrefs: MemberVenuePrefs = {
     ...redLines,
     memberId: id,
     age,
     drinksAlcohol: !isMinor(age) && !redLines.nonDrinker,
     strictSober: isMinor(age) || redLines.strictSober === true,
-    maxBudgetTier: 2,
+    maxBudgetTier,
     ...(limit !== undefined ? { maxTravelMinutes: limit } : {}),
-    visitedVenueIds: [],
-    rejectedVenueIds: [],
+    visitedVenueIds: history?.visitedVenueIds ?? [],
+    rejectedVenueIds: history?.rejectedVenueIds ?? [],
     hobbies: [...interest],
   };
-  return { kind: "venue", emptyPrefix, request: {
+  return { kind: "venue", emptyPrefix, requestedWindow: requested, inNetworkCount, request: {
     city: fallbackCity,
     memberAreas: namedPlace?.area ? [namedPlace.area] : fallbackCity === city && member.home_area ? [member.home_area] : [],
     members: [soloPrefs],
@@ -212,6 +251,7 @@ export async function soloConciergeReply(
   now: number,
   receivedAt: number,
   fallback?: ExternalFallbackOrchestrator,
+  opts?: { replay?: boolean },
 ): Promise<SoloReply | undefined> {
   const plan = await readSoloConciergePlan(tx, accounts, owner, request, now, receivedAt);
   if (!plan) return;
@@ -220,17 +260,30 @@ export async function soloConciergeReply(
   const member = plan.request.members[0]!;
   const minor = isMinor(member.age);
   if (fallback && isCity(city)) {
+    const { domain, kind } = resolveSoloFallbackDomainAndKind(owner.app.id, minor, member.hobbies ?? []);
+    const maxBudgetCents = budgetTierToMaxCents(member.maxBudgetTier);
     const ext = await fallback.fetchRecommendations(tx, {
       appId: owner.app.id,
       memberId: owner.memberId,
       memberAge: member.age,
       city,
-      domain: "friendship",
-      kind: minor ? "ExtPublicMunicipalEvent" : "ExtPublicEvent",
+      domain,
+      kind,
       candidateTags: [...(member.hobbies ?? [])],
-      inNetworkCount: 0,
+      ...(plan.request.memberAreas[0] ? { memberNeighborhood: plan.request.memberAreas[0] } : {}),
+      redLines: {
+        ...(member.strictSober !== undefined ? { strictSober: member.strictSober } : {}),
+        nonDrinker: !member.drinksAlcohol,
+        ...(member.lowWalking !== undefined ? { lowWalking: member.lowWalking } : {}),
+        ...(member.lowNoiseRequired !== undefined ? { lowNoise: member.lowNoiseRequired } : {}),
+        ...(member.daytimeOnly !== undefined ? { daytimeOnly: member.daytimeOnly } : {}),
+      },
+      requestedWindow: plan.requestedWindow,
+      ...(maxBudgetCents !== undefined ? { maxBudgetCents } : {}),
+      inNetworkCount: plan.inNetworkCount,
       hoursWaited: 48,
       memberRequested: true,
+      ...(opts?.replay ? { replay: true, replayReceivedAt: receivedAt } : {}),
       limit: 3,
     }).catch(() => undefined);
     if (ext && ext.recs.length > 0 && ext.body) {
