@@ -3663,7 +3663,7 @@ export class NetworkService implements RuntimeHost {
         };
         return reason;
       }
-      if (commandText && signedDirect && rt.app.id === "ntwrk" && rt.signedMemberTurn(memberId, rowId)) {
+      if (commandText && signedDirect && rt.app.id === "ntwrk" && standingIntentCommand(ev.text)?.kind !== "ListIntents" && rt.signedMemberTurn(memberId, rowId)) {
         const previewCity: City = isCity(rt.city) ? rt.city : "nyc";
         const previewEx = parseExchangeCommand(ev.text, { age: ADULT_AGE, source: "thread", defaultCity: previewCity });
         if (previewEx.kind !== "none") {
