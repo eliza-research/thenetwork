@@ -626,3 +626,13 @@ test("reschedule votes accept a single trailing period or exclamation mark but r
   expect(parseRescheduleCommand(`RESCHEDULE YES ${ref}`)).toEqual({ kind: "vote", accepted: true, ref });
   expect(parseRescheduleCommand(`RESCHEDULE YES ${ref}?`)?.kind).not.toBe("vote");
 });
+
+test("explicit reschedule requests accept a single trailing period or exclamation mark but reject questions", () => {
+  const expected = { kind: "request", originalAt, proposedAt };
+  expect(parseRescheduleCommand(request)).toEqual(expected);
+  expect(parseRescheduleCommand(`${request}.`)).toEqual(expected);
+  expect(parseRescheduleCommand(`${request}!`)).toEqual(expected);
+  expect(parseRescheduleCommand(`${request}?`)?.kind).not.toBe("request");
+  expect(parseRescheduleCommand(`${request}..`)?.kind).not.toBe("request");
+  expect(parseRescheduleCommand(`${request} please`)?.kind).not.toBe("request");
+});
