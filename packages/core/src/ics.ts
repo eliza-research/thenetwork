@@ -1,4 +1,4 @@
-import { LeakGuard, type LeakGuardOptions } from "./guard.ts";
+import { LeakGuard, type LeakCheckOptions, type LeakGuardOptions } from "./guard.ts";
 
 export const CALENDAR_ICS_PATH_PREFIX = "/cal/";
 export const CALENDAR_DEFAULT_DURATION_MS = 90 * 60_000;
@@ -15,7 +15,7 @@ export interface MeetupIcsInput {
   location: string;
   description?: string;
   sequence?: number;
-  leakOptions?: LeakGuardOptions;
+  leakOptions?: LeakGuardOptions & Pick<LeakCheckOptions, "contactAllow">;
 }
 
 export class MeetupIcsLeakError extends Error {
@@ -78,13 +78,15 @@ export function checkMeetupIcsLeaks(input: Pick<MeetupIcsInput, "summary" | "des
     ...input.leakOptions,
   });
   const fields = [input.summary, ...(input.location ? [input.location] : []), ...(input.description ? [input.description] : [])];
+  const contactAllow = input.leakOptions?.contactAllow;
+  const checkOptions = contactAllow ? { contactAllow } : {};
   const reasons = new Set<string>();
   for (const field of fields) {
-    for (const reason of guard.check(field)) reasons.add(reason);
+    for (const reason of guard.check(field, checkOptions)) reasons.add(reason);
     if (INTERNAL_ID_RE.test(field)) reasons.add("internal:id");
   }
   if (fields.length > 1) {
-    for (const reason of guard.check(fields.join(" "))) reasons.add(reason);
+    for (const reason of guard.check(fields.join(" "), checkOptions)) reasons.add(reason);
   }
   return [...reasons];
 }

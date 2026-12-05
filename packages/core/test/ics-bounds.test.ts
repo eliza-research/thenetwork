@@ -36,6 +36,16 @@ describe("ics bounds and calendar URL hardening", () => {
     expect(ics).toContain("LOCATION:123 Bedford Ave");
   });
 
+  it('keeps a confirmed video link and still checks private data (spec/calendarInvite.md, "Story: Add my booked meeting to my calendar")', () => {
+    const startMs = 1_700_000_000_000;
+    const videoUrl = "https://meet.ntwrk.party/room/vmt_2";
+    const invite = { uid: "meetup-1", dtstampMs: startMs, startMs, summary: "Video intro", location: videoUrl };
+    const leakOptions = { contactAllow: [videoUrl] };
+    expect(buildMeetupIcs({ ...invite, leakOptions })).toContain(`LOCATION:${videoUrl}`);
+    expect(() => buildMeetupIcs({ ...invite, location: `${videoUrl}0`, leakOptions })).toThrow(MeetupIcsLeakError);
+    expect(() => buildMeetupIcs({ ...invite, leakOptions: { ...leakOptions, exact: [videoUrl] } })).toThrow(MeetupIcsLeakError);
+  });
+
   it("rejects userinfo credentials and empty domains in isOwnCalendarIcsUrl", () => {
     expect(isOwnCalendarIcsUrl("https://slop.date/cal/abc.def.ics", "slop.date")).toBe(true);
     expect(isOwnCalendarIcsUrl("https://app.slop.date/cal/abc.def.ics", "slop.date")).toBe(true);
