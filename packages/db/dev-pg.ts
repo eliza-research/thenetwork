@@ -91,10 +91,11 @@ export async function applySchema(url: string, opts: { reset?: boolean; lockTime
   await migrate(url, opts);
 }
 
-export async function ensureTestTemplate(opts: { skipUp?: boolean } = {}): Promise<string> {
-  if (!opts.skipUp) await devPgUp();
+const TEMPLATE_LOCK = "hashtext('thenetwork:dev-pg:test-template')";
+
+async function withTestTemplate<T>(use: (admin: SQL) => Promise<T>): Promise<T> {
   const fp = migrationFingerprint();
-  const admin = new SQL({ url: `${DEV_PG_SERVER}/postgres`, max: 1, idleTimeout: 5 });
+  const admin = new SQL({ url: `${DEV_PG_SERVER}/postgres`, max: 1 });
   const current = async () => {
     const rows = await admin<{ description: string | null }[]>`
       select shobj_description(oid, 'pg_database') as description
@@ -103,36 +104,45 @@ export async function ensureTestTemplate(opts: { skipUp?: boolean } = {}): Promi
     return rows[0]?.description === fp;
   };
   try {
-    if (await current()) return TEST_TEMPLATE_DB;
-    await admin`select pg_advisory_lock(hashtext('thenetwork:dev-pg:test-template'))`;
-    if (await current()) return TEST_TEMPLATE_DB;
-    await admin.unsafe(`drop database if exists ${TEST_TEMPLATE_DB} with (force)`);
-    await admin.unsafe(`create database ${TEST_TEMPLATE_DB}`);
-    await migrate(`${DEV_PG_SERVER}/${TEST_TEMPLATE_DB}`, { lockTimeout: "5s" });
-    await admin.unsafe(`comment on database ${TEST_TEMPLATE_DB} is '${fp}'`);
-    return TEST_TEMPLATE_DB;
+    await admin.unsafe(`select pg_advisory_lock_shared(${TEMPLATE_LOCK})`);
+    if (await current()) return await use(admin);
+    await admin.unsafe(`select pg_advisory_unlock_shared(${TEMPLATE_LOCK})`);
+    await admin.unsafe(`select pg_advisory_lock(${TEMPLATE_LOCK})`);
+    if (!(await current())) {
+      await admin.unsafe(`drop database if exists ${TEST_TEMPLATE_DB} with (force)`);
+      await admin.unsafe(`create database ${TEST_TEMPLATE_DB}`);
+      await migrate(`${DEV_PG_SERVER}/${TEST_TEMPLATE_DB}`, { lockTimeout: "5s" });
+      await admin.unsafe(`comment on database ${TEST_TEMPLATE_DB} is '${fp}'`);
+    }
+    return await use(admin);
   } finally {
     await admin.close();
   }
 }
 
+export async function ensureTestTemplate(): Promise<string> {
+  await devPgUp();
+  return withTestTemplate(async () => TEST_TEMPLATE_DB);
+}
+
 export async function cloneTestDb(dbName: string, opts: { skipUp?: boolean } = {}): Promise<string> {
   if (!/^[a-z0-9_]+$/.test(dbName)) throw new Error(`Invalid test database name: ${dbName}`);
+  if (!opts.skipUp) await devPgUp();
   const url = `${DEV_PG_SERVER}/${dbName}`;
-  const admin = new SQL({ url: `${DEV_PG_SERVER}/postgres`, max: 1, idleTimeout: 5 });
+  const create = (admin: SQL, from: string) => admin.unsafe(`drop database if exists ${dbName} with (force)`)
+    .then(() => admin.unsafe(`create database ${dbName}${from}`));
   try {
-    const template = await ensureTestTemplate(opts);
-    await admin.unsafe(`drop database if exists ${dbName} with (force)`);
-    await admin.unsafe(`create database ${dbName} template ${template}`);
-    return url;
+    await withTestTemplate(admin => create(admin, ` template ${TEST_TEMPLATE_DB}`));
   } catch {
-    await admin.unsafe(`drop database if exists ${dbName} with (force)`);
-    await admin.unsafe(`create database ${dbName}`);
+    const admin = new SQL({ url: `${DEV_PG_SERVER}/postgres`, max: 1 });
+    try {
+      await create(admin, "");
+    } finally {
+      await admin.close();
+    }
     await migrate(url, { lockTimeout: "5s" });
-    return url;
-  } finally {
-    await admin.close();
   }
+  return url;
 }
 
 export async function devPgDown() {
