@@ -339,6 +339,47 @@ describe.skipIf(!pgAvailable)("peon postings: text intake, restart, staff API (N
     } finally { await s.close(); }
   }, T);
 
+  test("a worksite named Mid-Wilshire or Mid-Beach does not set the role level", async () => {
+    const clock = new SimClock(START);
+    const s = service(clock);
+    await s.start();
+    try {
+      const manager = "+12125550176";
+      await text(s, clock, manager, "peon");
+      await text(s, clock, manager, "Nora, 38");
+      const id = (await memberId(manager))!;
+      const roleTags = async (objective: string) => {
+        const job = (await postings(id)).find(p => p.objective === objective)!;
+        return (await sql`select tags from network.facets where app_id='peon' and member_id=${id} and ${`peon:posting:${job.id}`} = any(tags)`).flatMap(row => row.tags as string[]);
+      };
+      const level = (tags: string[]) => tags.filter(t => t.startsWith("peon:seniority:"));
+
+      await text(s, clock, manager, "We're hiring a senior data analyst, $120k-$150k, onsite in Mid-Wilshire");
+      expect(await last(id)).toMatch(/^Here's your job post: Senior data analyst, 1 opening, \$120k-\$150k a year, onsite in Mid wilshire\./);
+      await text(s, clock, manager, "yes");
+      const senior = await roleTags("Hire: senior data analyst");
+      expect(senior).toContain("peon:area:mid_wilshire");
+      expect(level(senior)).toEqual(["peon:seniority:3"]);
+
+      await text(s, clock, manager, "We're hiring a principal engineer, $220k-$260k");
+      expect(await last(id)).toBe(POSTING_COPY.askArea);
+      await text(s, clock, manager, "Mid Beach");
+      expect(await last(id)).toMatch(/^Here's your job post: Principal engineer, 1 opening, \$220k-\$260k a year, onsite in Mid beach\./);
+      await text(s, clock, manager, "yes");
+      const principal = await roleTags("Hire: principal engineer");
+      expect(principal).toContain("peon:area:mid_beach");
+      expect(level(principal)).toEqual(["peon:seniority:5"]);
+
+      await text(s, clock, manager, "We're hiring a line cook, $40k-$50k, hybrid in mid-beach");
+      await text(s, clock, manager, "yes");
+      expect(level(await roleTags("Hire: line cook"))).toEqual([]);
+
+      await text(s, clock, manager, "We're hiring a mid-level designer, $80k-$90k, onsite in Mid-Wilshire");
+      await text(s, clock, manager, "yes");
+      expect(level(await roleTags("Hire: mid-level designer"))).toEqual(["peon:seniority:2"]);
+    } finally { await s.close(); }
+  }, T);
+
   test("staff gig routes go through applyGigPosting, enforce adults-only, update gig seat, and reject reopening closed gigs", async () => {
     const clock = new SimClock(START);
     const s = service(clock);
