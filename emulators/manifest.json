@@ -861,7 +861,8 @@
       "provider": "vibestack-custom",
       "baseUrlEnv": "MARKETING_MOCK_BASE_URL",
       "baseUrlEnvs": [
-        "MOCK_SERVICES_URL"
+        "MOCK_SERVICES_URL",
+        "STRIPE_API_BASE_URL"
       ],
       "envVars": [
         "STRIPE_SECRET_KEY",
@@ -967,7 +968,8 @@
       "provider": "vibestack-custom",
       "baseUrlEnv": "MARKETING_MOCK_BASE_URL",
       "baseUrlEnvs": [
-        "MOCK_SERVICES_URL"
+        "MOCK_SERVICES_URL",
+        "TREMENDOUS_API_BASE_URL"
       ],
       "envVars": [
         "TREMENDOUS_API_KEY",

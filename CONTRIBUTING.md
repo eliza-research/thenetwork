@@ -170,15 +170,21 @@ integration tests, and end-to-end tests. Follow the
 | `pnpm run quint:check` | Check the whole-flow Quint models, traces, safety, and reachability. | [Quint toolchain](spec/models/README.md#run-the-models) |
 | `pnpm run spec:check-generated` | Verify the checked-in TypeScript and VibeLang outputs against their sources. | Vibestack toolchain |
 | `pnpm run spec:explore` | Run Bombadil on the Peon signup flow. | [Chromium and the local platform](SPEC.md#exploring-the-page) |
-| `pnpm run sim` | Every simulation block on pinned seeds: the `evals/` corpora, onboarding, the Network, slop, relay, peon, friends, Clef, safety, ops, pipeline, pipeline-slop and audit. Exits 1 when a blocking gate fails. Offline. No LLM. | Dev Postgres for the safety, ops, pipeline, pipeline-slop and audit blocks (they skip without it) |
+| `pnpm run spec:emulate <audit\|status\|capture\|verify>` | Audit, check status, capture, and verify stateful external-service emulators (`emulators/manifest.json`). | |
+| `pnpm run spec:qa <plan\|run\|record\|status\|clean>` | Run change-scoped, cached story-driven QA keyed to `spec/**/*.md` stories. | Dev Postgres |
+| `pnpm run sim` | Every default simulation block on pinned seeds: `evals`, `onboard`, `network`, `matching`, `slop`, `relay`, `peon`, `peon-seats`, `exchange`, `fallback`, `friends`, `meetup`, `clef`, `five-city`, `safety`, `ops`, `pipeline`, `pipeline-slop`, `audit`, `marketing`, `journeys`, and `full-app`. Exits 1 when a blocking gate fails. Offline. No LLM. | Dev Postgres for `safety`, `ops`, `pipeline`, `pipeline-slop`, `audit`, and `full-app` (they skip without it) |
 | `pnpm run sim --only <block>` | One block. You can repeat `--only`. Use it while you work. | |
 | `pnpm run sim --quick` | Fewer seeds and shorter runs. Quality gates become tracked. | |
 | `pnpm run sim --with-capital` | Adds the slow network-capital block. | |
+| `pnpm run sim:full` | Full-App Simulation Mode: boots the platform, network, marketing, and MCP stack against loopback Digital Twins. | Dev Postgres |
+| `pnpm run mocks:dev` | Run the local loopback Digital Twins server (`packages/mock-services`). | |
 | `pnpm run check:mirror` | Check the pinned Eliza v4 checkout (`eliza.lock.json`), wire contract parity, and `@elizaos/plugin-network` exports. | `pnpm eliza` |
 | `pnpm run typecheck` | TypeScript for the packages, deploy, tests, scripts and sites. | `pnpm eliza` |
 | `pnpm run test:integration` | Real Postgres, real HTTP servers, the full service. Includes the security suite. | Dev Postgres, `pnpm eliza` |
 | `pnpm run security` | The security suite alone (the file list is in AGENTS.md). | Dev Postgres |
 | `pnpm run test:e2e` | `tests/e2e`: the platform and notify through the running service. | Dev Postgres |
+| `pnpm run test:qa` | `tests/qa`: Vitest story-driven QA suite against loopback emulators and local Postgres. | Dev Postgres |
+| `pnpm run test:browser-agents` | Playwright browser-agent end-to-end flows (`--install` installs Chromium). | Dev Postgres, Chromium |
 | `node --import tsx --env-file-if-exists=.env plugins/build.ts --check` | The plugin snapshots match `sites/skills`. | |
 | `pnpm run sites:build` | The production build of the four sites. | |
 

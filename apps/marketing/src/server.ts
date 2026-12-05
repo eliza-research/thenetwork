@@ -42,12 +42,13 @@ import {
   spendAuthFromCampaign,
   type PaidAdapterRegistry,
 } from "./adapters/paid.ts";
-import type {
-  FiatPayoutClaim,
-  FiatPayoutOutcome,
-  FiatPayoutReadback,
-  FiatPayoutTransport,
-  VerifiedFiatDestinations,
+import {
+  createLiveFiatPayoutTransport,
+  type FiatPayoutClaim,
+  type FiatPayoutOutcome,
+  type FiatPayoutReadback,
+  type FiatPayoutTransport,
+  type VerifiedFiatDestinations,
 } from "./fiat-payout.ts";
 import {
   SocialAdapterRegistry,
@@ -328,6 +329,7 @@ import {
   GmailComposeNotStarted,
   GmailLocalAdapter,
   type GmailLocalStatus,
+  isBareNoReply,
   isGmailMailbox,
   openGmailDraft,
 } from "./adapters/gmail-draft.ts";
@@ -1128,11 +1130,17 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
     env.MARKETING_DTMF_SECRET?.trim() ||
     env.PLATFORM_HASH_KEY?.trim() ||
     createHmac("sha256", token).update("bd-dtmf-v1").digest("hex");
+  const hasLiveFiatCredentials = Boolean(
+    env.STRIPE_SECRET_KEY?.trim() || env.TREMENDOUS_API_KEY?.trim(),
+  );
+  const hasVerifiedFiatDestinations = Boolean(opts.store.hasVerifiedFiatDestinations?.());
   const effectiveFiatPayoutTransport =
     opts.fiatPayoutTransport ??
     (emulateActive && activeMockBase
       ? createEmulatedFiatPayoutTransport(activeMockBase, savedOriginalFetch ?? fetch)
-      : undefined);
+      : env.MARKETING_LIVE_BILLING === "1" && hasLiveFiatCredentials && hasVerifiedFiatDestinations
+        ? createLiveFiatPayoutTransport({ env, fetchFn: savedOriginalFetch ?? fetch })
+        : undefined);
   const paidAdapters =
     opts.paidAdapters ??
     createPaidAdapterRegistry({
@@ -1433,6 +1441,7 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
     fallbackCampaignId?: string;
     allVips?: VipProspect[];
     campaignById?: Map<string, Campaign>;
+    answered?: boolean;
   }): Promise<void> => {
     const normalizedEmail = input.senderEmail.trim().toLowerCase();
     const emailHash = keyedContactHash("email", normalizedEmail, env) ?? normalizedEmail;
@@ -1442,7 +1451,7 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
         campaignId: input.existing?.campaignId ?? input.fallbackCampaignId ?? null,
         surface: "outreach",
         isCold: false,
-        answered: true,
+        answered: input.answered ?? true,
       })
       .catch(() => undefined);
     const vips = input.allVips ?? (await opts.store.listVipProspects({ status: "invited", limit: 500 }));
@@ -1562,6 +1571,7 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
               fallbackCampaignId: pollOpts?.campaignId,
               allVips,
               campaignById,
+              answered: !isBareNoReply(msg.snippet),
             });
           }
         }

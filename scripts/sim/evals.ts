@@ -14,6 +14,7 @@ import {
 } from "../../packages/core/src/index.ts";
 import { ageAnswer, birthDateAnswer, birthDateStated, classify, extractProfile, feedbackOf, isPitchSlapMessage, isProbeCounterTime, otherAgeStated, parseProbeReply } from "../../packages/network/src/classify.ts";
 import { mergeConsent } from "../../packages/network/src/extract.ts";
+import { parseExchangeCommand } from "../../packages/network/src/exchange.ts";
 import { classifyVenueRejection } from "../../packages/network/src/network.ts";
 import { parseNaturalReschedule } from "../../packages/network/src/rescheduling.ts";
 import { contactOrCode } from "../../packages/mcp/src/tools.ts";
@@ -22,6 +23,7 @@ import { createPublicApi } from "../../packages/platform/src/api.ts";
 import { APPS, keywordApp, lookingFor, lookingForReading, type AppId } from "../../packages/platform/src/apps.ts";
 import { parseJoinText } from "../../packages/network/service/service.ts";
 import { phoneChangeLinkRequest } from "../../packages/network/service/phone-change-link.ts";
+import { travelPresenceCommand } from "../../packages/network/service/travel-presence.ts";
 import { MemoryPeopleStore } from "../../packages/platform/src/store.ts";
 import { outputLeaks } from "../../packages/mcp/src/leaks.ts";
 import { packetSuspect, parseReviewJudgeReply, type ReviewPacket } from "../../packages/engine/src/reviewJudge.ts";
@@ -204,6 +206,13 @@ export async function evalsBlock(b: Block): Promise<void> {
     .map(l => `${JSON.stringify(l.text)} -> ${phoneChangeLinkRequest(l.text)} (want ${l.request})`);
   b.gate(`phone change link requests (n ${phoneLink.length}): every row read as labelled, and no request is a carrier keyword or an app leave`, phoneLink.length >= 25 && phoneLinkMiss.length === 0, phoneLinkMiss.slice(0, 5).join("; "));
 
+  const travelRows = await jsonl<{ text: string; city: string | null }>("network/travel-statements.jsonl");
+  const travelMiss = travelRows.map(row => ({ row, city: travelPresenceCommand(row.text)?.city ?? null }))
+    .filter(({ row, city }) => city !== row.city)
+    .map(({ row, city }) => `${JSON.stringify(row.text)} -> ${city}`);
+  b.gate(`travel statements (n ${travelRows.length}): a trip names its city and then any time or trip words; a name or venue after the city ("LA Fitness", "SF MoMA", "LA traffic") is not a trip`,
+    travelRows.length >= 60 && travelMiss.length === 0, travelMiss.slice(0, 5).join("; "));
+
   // ---- core reply parser -------------------------------------------------------------------------
   const replies = await jsonl<{ text: string; label: ReplyAnswer }>("replies.jsonl");
   const replyMiss = replies.filter(r => classifyYesNo(r.text) !== r.label).map(r => `${JSON.stringify(r.text)} -> ${classifyYesNo(r.text)} (want ${r.label})`);
@@ -273,6 +282,13 @@ export async function evalsBlock(b: Block): Promise<void> {
   const routingKinds = (["first", "join", "lookingFor"] as const).map(kind => routing.filter(row => row.kind === kind).length);
   b.gate(`shared-line routing readings (n ${routing.length}): every row read as labelled`,
     routing.length >= 60 && routingKinds.every(n => n >= 15) && routingMiss.length === 0, routingMiss.slice(0, 5).join("; "));
+
+  const exchangeRows = await jsonl<{ text: string; listing: boolean }>("network/exchange-intake.jsonl");
+  const exchangeMiss = exchangeRows.map(row => ({ row, kind: parseExchangeCommand(row.text, { age: 30, source: "thread", defaultCity: "nyc" }).kind }))
+    .filter(({ row, kind }) => kind !== (row.listing ? "command" : "none"))
+    .map(({ row, kind }) => `${JSON.stringify(row.text)} -> ${kind}`);
+  b.gate(`Local Exchange intake (n ${exchangeRows.length}): a listing verb used as an ordinary verb posts nothing, a listing still posts`,
+    exchangeRows.length >= 40 && exchangeMiss.length === 0, exchangeMiss.slice(0, 5).join("; "));
   await birthdayBlock(b);
   await photoReferenceBlock(b);
 

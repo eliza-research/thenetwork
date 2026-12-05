@@ -61,6 +61,8 @@ describe("plans request reading", () => {
       "plans for next weekend?",
       "plans next weekend?",
       "plans this coming weekend?",
+      "plans for this coming weekend?",
+      "hey, plans for this coming weekend?",
       "plans for tomorrow?",
       "plans tomorrow?",
       "plans for next week?",

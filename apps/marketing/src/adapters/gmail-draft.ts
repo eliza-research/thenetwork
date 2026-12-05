@@ -1573,6 +1573,20 @@ export function stripQuotedEmailText(rawText: string): string {
   return cleaned.replace(/\s+/g, " ").trim();
 }
 
+const OUTREACH_REFUSAL_RE =
+  /\b(?:not\s+interested|no\s+thanks?(?!\s+(?:needed|necessary))|no\s+thank\s+you|not\s+a\s+(?:good\s+)?fit|wrong\s+(?:person|contact)|don'?t\s+(?:contact|email))\b/i;
+const BARE_NO_REPLY_RE = /^(?:no|nope|nah)(?:[\s,.!-]+not\s+(?:now|right\s+now|today|yet))?[\s.!]*$/i;
+
+function isOutreachRefusal(cleanedSnippet: string): boolean {
+  const text = cleanedSnippet.replace(/\u2019/g, "'");
+  if (/\bbut\b[^.!?]*\byes\b/i.test(text)) return false;
+  return OUTREACH_REFUSAL_RE.test(text.replace(/[^.!?]*\?/g, " "));
+}
+
+export function isBareNoReply(snippet: string): boolean {
+  return BARE_NO_REPLY_RE.test(stripQuotedEmailText(snippet));
+}
+
 function extractBouncedRecipient(raw: GmailDriverRawMessage, senderAccount: string | null): string | null {
   if (raw.bouncedRecipient && isGmailMailbox(raw.bouncedRecipient)) {
     return raw.bouncedRecipient.toLowerCase();
@@ -1638,7 +1652,11 @@ export function classifyPolledGmailMessage(
   const cleanedSnippet = stripQuotedEmailText(raw.snippet);
   const optOut = parseOptOut(cleanedSnippet);
   const subjectOptOut = isGlobalOptOutText(raw.subject);
-  const isStop = optOut.match !== "none" || isGlobalOptOutText(cleanedSnippet) || subjectOptOut;
+  const isStop =
+    optOut.match !== "none" ||
+    isGlobalOptOutText(cleanedSnippet) ||
+    subjectOptOut ||
+    isOutreachRefusal(cleanedSnippet);
   if (isStop) {
     return {
       threadId: raw.threadId,

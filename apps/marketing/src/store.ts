@@ -842,6 +842,7 @@ export interface MarketingStore {
   readonly clock: Clock;
   close(): Promise<void>;
   getSql(): SQL | null;
+  hasVerifiedFiatDestinations?(): boolean;
 
   createCampaign(input: CreateCampaignInput): Promise<Campaign>;
   getCampaign(id: string): Promise<Campaign | null>;
@@ -4081,13 +4082,11 @@ export class MemoryMarketingStore implements MarketingStore {
     for (const tp of matching) {
       const ts = Date.parse(tp.touchedAt);
       if (!Number.isFinite(ts)) continue;
+      if (tp.replied) streakBroken = true;
       if (tp.isCold) {
         if (lastColdMs === null) lastColdMs = ts;
         if (ts >= cutoff30d && ts <= nowMs) coldTouches30d += 1;
-        if (!streakBroken) {
-          if (tp.replied) streakBroken = true;
-          else unansweredColdStreak += 1;
-        }
+        if (!streakBroken) unansweredColdStreak += 1;
       } else if (ts >= dayStartMs && ts <= nowMs) {
         opTouchesToday += 1;
       }
@@ -5209,6 +5208,10 @@ export class PgMarketingStore implements MarketingStore {
 
   async close(): Promise<void> {
     if (this.owned) await (this.sql as unknown as { close(): Promise<void> }).close();
+  }
+
+  hasVerifiedFiatDestinations(): boolean {
+    return this.verifiedFiatDestinations !== undefined;
   }
 
   private async hasMinorWorkerDecision(tx: SQL, human: HumanPartner | null): Promise<boolean> {
@@ -8926,14 +8929,11 @@ export class PgMarketingStore implements MarketingStore {
       const ts = Date.parse(iso);
       if (!Number.isFinite(ts)) continue;
       const isCold = asBool(row.is_cold);
-      const replied = asBool(row.replied);
+      if (asBool(row.replied)) streakBroken = true;
       if (isCold) {
         if (lastColdMs === null) lastColdMs = ts;
         if (ts >= cutoff30d && ts <= nowMs) coldTouches30d += 1;
-        if (!streakBroken) {
-          if (replied) streakBroken = true;
-          else unansweredColdStreak += 1;
-        }
+        if (!streakBroken) unansweredColdStreak += 1;
       } else if (ts >= dayStartMs && ts <= nowMs) {
         opTouchesToday += 1;
       }

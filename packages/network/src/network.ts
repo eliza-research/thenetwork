@@ -2807,7 +2807,8 @@ export class ConsentNetwork implements NetworkUnderTest {
   }
 
   private weeklyOptIn(m: MemberState, body: string): boolean {
-    const k = /^\W*(?:yes,?\s+)?weekly(\s+(?:check-?in\s+)?off)?\W*$/i.exec(body);
+    const k = /^\W*(?:yes,?\s+)?weekly(\s+(?:check-?in\s+)?off)?\W*$/i.exec(body)
+      ?? /^\W*(?:please\s+)?(?:yes,?\s+)?weekly(\s+(?:check-?in\s+)?off)(?:[,\s]+(?:please|pls|thanks|thank you)(?:\s+(?:so much|very much|a lot))?)?[.!]*$/i.exec(body);
     if (!k) return false;
     const off = !!k[1];
     // Members aged 13-17 never get the weekly check-in (it exists to find times to meet people).
@@ -4060,6 +4061,17 @@ export class ConsentNetwork implements NetworkUnderTest {
     const entry = this.standingEntryView(m, current, Math.max(0, after.indexOf(current)), now);
     const notice = change === "pause" ? STANDING_COPY.agentPaused(e.summary, this.app.name, inProgress) : STANDING_COPY.agentResumed(e.summary, this.app.name);
     return { kind: "applied", entry, notice };
+  }
+
+  claimAgentChange(memberId: MemberId, change: "pause" | "resume"): boolean {
+    const m = this.members.get(memberId);
+    if (!m || !this.record(memberId) || m.optedOut) return false;
+    const now = this.now();
+    m.agentStandingChanges = (m.agentStandingChanges ?? []).filter(at => at <= now && now - at < DAY);
+    if (standingChangeOutcome("MemberAgent", change === "pause" ? "PauseStanding" : "ResumeStanding", false, false, m.agentStandingChanges.length, -1) !== "ApplyNow") return false;
+    m.agentStandingChanges = [...m.agentStandingChanges, now];
+    this.dirty = true;
+    return true;
   }
 
   private standingSourceOfTurn(): StandingSource {
@@ -12225,7 +12237,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       for (const id of o.participants) {
         if (id === o.seat.manager || o.status.get(id) !== "available") continue;
         const m = this.members.get(id);
-        if (m) this.send(m, SEAT_COPY.postingClosed, { type: "info", proposalId: o.id }, "cancellation");
+        if (m) this.send(m, SEAT_COPY.postingClosed, { type: "cancellation", proposalId: o.id }, "cancellation", { key: `opportunity-release:${o.id}:${id}` });
       }
       this.ctx.log("seat_ended", { oppId: o.id, seat: seatId, reason });
       this.close(o, reason);

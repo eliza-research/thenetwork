@@ -1,0 +1,213 @@
+import { describe, expect, test } from "vitest";
+import {
+  createLiveFiatPayoutTransport,
+  type FiatPayoutClaim,
+} from "../src/fiat-payout.ts";
+import { createMarketingServer } from "../src/server.ts";
+import { MemoryMarketingStore } from "../src/store.ts";
+
+const stripeClaim: FiatPayoutClaim = {
+  taskId: "task-stripe-1",
+  proofId: "proof-stripe-1",
+  workerId: "worker-1",
+  version: "live-v1",
+  rail: "fiat_stripe",
+  realm: "live",
+  providerAccount: "acct_live_platform",
+  fundingRef: "ba_live_default",
+  destinationRef: "acct_dest_worker1",
+  amountCents: 2_500,
+  currency: "usd",
+  correlation: "fiat-task:task-stripe-1:proof-stripe-1",
+};
+
+const tremendousClaim: FiatPayoutClaim = {
+  taskId: "task-trm-1",
+  proofId: "proof-trm-1",
+  workerId: "worker-2",
+  version: "live-v1",
+  rail: "fiat_tremendous",
+  realm: "live",
+  providerAccount: "trm_live_org",
+  fundingRef: "FUND_LIVE_1",
+  destinationRef: "worker2@example.test",
+  amountCents: 3_000,
+  currency: "usd",
+  correlation: "fiat-task:task-trm-1:proof-trm-1",
+};
+
+describe("createLiveFiatPayoutTransport", () => {
+  test("Stripe Transfers dispatch sends idempotency key, metadata, and settles; cold lookup reconciles via transfer_group", async () => {
+    const calls: Array<{ url: string; method: string; headers: Headers; body: string | null }> = [];
+    const fakeFetch: typeof fetch = (input, init) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      const method = init?.method ?? "GET";
+      const headers = new Headers(init?.headers);
+      const body = typeof init?.body === "string" ? init.body : null;
+      calls.push({ url, method, headers, body });
+
+      if (method === "POST" && url === "https://api.stripe.com/v1/transfers") {
+        return Promise.resolve(new Response(JSON.stringify({ id: "tr_live_abc123" }), { status: 200 }));
+      }
+      if (method === "GET" && url.startsWith("https://api.stripe.com/v1/transfers?transfer_group=")) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              data: [
+                {
+                  id: "tr_live_abc123",
+                  destination: stripeClaim.destinationRef,
+                  amount: stripeClaim.amountCents,
+                  currency: "usd",
+                  metadata: { correlation: stripeClaim.correlation, taskId: stripeClaim.taskId },
+                },
+              ],
+            }),
+            { status: 200 },
+          ),
+        );
+      }
+      return Promise.resolve(new Response("not found", { status: 404 }));
+    };
+
+    const transport = createLiveFiatPayoutTransport({
+      env: { STRIPE_SECRET_KEY: "sk_live_test_key" },
+      fetchFn: fakeFetch,
+    });
+    const outcome = await transport.dispatch(stripeClaim);
+    expect(outcome).toEqual({ kind: "settled", claim: stripeClaim, externalRef: "tr_live_abc123" });
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.headers.get("authorization")).toBe("Bearer sk_live_test_key");
+    expect(calls[0]?.headers.get("idempotency-key")).toBe(stripeClaim.correlation);
+    expect(calls[0]?.body).toContain("amount=2500");
+    expect(calls[0]?.body).toContain("destination=acct_dest_worker1");
+    expect(calls[0]?.body).toContain(`metadata%5Bcorrelation%5D=${encodeURIComponent(stripeClaim.correlation)}`);
+
+    // Cold transport (simulating process restart) reconciles via readback lookup.
+    const coldTransport = createLiveFiatPayoutTransport({
+      env: { STRIPE_SECRET_KEY: "sk_live_test_key" },
+      fetchFn: fakeFetch,
+    });
+    const readback = await coldTransport.lookup(stripeClaim);
+    expect(readback).toEqual({ kind: "settled", claim: stripeClaim, externalRef: "tr_live_abc123" });
+    expect(calls).toHaveLength(2);
+    expect(calls[1]?.method).toBe("GET");
+  });
+
+  test("Tremendous Orders dispatch sends idempotency key & external_id; cold lookup reconciles via external_id", async () => {
+    const calls: Array<{ url: string; method: string; headers: Headers; body: string | null }> = [];
+    const fakeFetch: typeof fetch = (input, init) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      const method = init?.method ?? "GET";
+      const headers = new Headers(init?.headers);
+      const body = typeof init?.body === "string" ? init.body : null;
+      calls.push({ url, method, headers, body });
+
+      if (method === "POST" && url === "https://api.tremendous.com/api/v2/orders") {
+        return Promise.resolve(new Response(JSON.stringify({ order: { id: "ORD_LIVE_999" } }), { status: 200 }));
+      }
+      if (method === "GET" && url.startsWith("https://api.tremendous.com/api/v2/orders?external_id=")) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({ orders: [{ id: "ORD_LIVE_999", external_id: tremendousClaim.correlation }] }),
+            { status: 200 },
+          ),
+        );
+      }
+      return Promise.resolve(new Response("not found", { status: 404 }));
+    };
+
+    const transport = createLiveFiatPayoutTransport({
+      env: { TREMENDOUS_API_KEY: "trm_live_test_key" },
+      fetchFn: fakeFetch,
+    });
+    const outcome = await transport.dispatch(tremendousClaim);
+    expect(outcome).toEqual({ kind: "settled", claim: tremendousClaim, externalRef: "ORD_LIVE_999" });
+    expect(calls[0]?.headers.get("authorization")).toBe("Bearer trm_live_test_key");
+    expect(calls[0]?.headers.get("idempotency-key")).toBe(tremendousClaim.correlation);
+    const parsed = JSON.parse(calls[0]?.body ?? "{}") as { external_id?: string; reward?: { value?: { denomination?: number } } };
+    expect(parsed.external_id).toBe(tremendousClaim.correlation);
+    expect(parsed.reward?.value?.denomination).toBe(30);
+
+    const coldTransport = createLiveFiatPayoutTransport({
+      env: { TREMENDOUS_API_KEY: "trm_live_test_key" },
+      fetchFn: fakeFetch,
+    });
+    const readback = await coldTransport.lookup(tremendousClaim);
+    expect(readback).toEqual({ kind: "settled", claim: tremendousClaim, externalRef: "ORD_LIVE_999" });
+  });
+
+  test("classifies 4xx/429 and missing credentials as no_effect, and 408/5xx/network errors as unknown", async () => {
+    const missing = createLiveFiatPayoutTransport({ env: {} });
+    expect((await missing.dispatch(stripeClaim)).kind).toBe("no_effect");
+    expect((await missing.dispatch(tremendousClaim)).kind).toBe("no_effect");
+
+    const t429 = createLiveFiatPayoutTransport({
+      env: { TREMENDOUS_API_KEY: "k" },
+      fetchFn: () => Promise.resolve(new Response("rate limited", { status: 429 })),
+    });
+    expect((await t429.dispatch(tremendousClaim)).kind).toBe("no_effect");
+
+    const t502 = createLiveFiatPayoutTransport({
+      env: { STRIPE_SECRET_KEY: "k" },
+      fetchFn: () => Promise.resolve(new Response("bad gateway", { status: 502 })),
+    });
+    expect((await t502.dispatch(stripeClaim)).kind).toBe("unknown");
+
+    const tNet = createLiveFiatPayoutTransport({
+      env: { STRIPE_SECRET_KEY: "k" },
+      fetchFn: () => Promise.reject(new Error("socket hang up")),
+    });
+    expect((await tNet.dispatch(stripeClaim)).kind).toBe("unknown");
+  });
+
+  test("createMarketingServer wires live fiat transport only when MARKETING_LIVE_BILLING=1, credentials, and verified destinations are all present", async () => {
+    const baseStore = new MemoryMarketingStore();
+    const srvOff = await createMarketingServer({
+      store: baseStore,
+      port: 0,
+      token: "test-token-fiat-off-1234567890",
+      env: {
+        MARKETING_LIVE_BILLING: "1",
+        STRIPE_SECRET_KEY: "sk_live_x",
+        PLATFORM_HASH_KEY: "test-hash-key-for-fiat-payout",
+      },
+    });
+    try {
+      const res = await fetch(`${srvOff.url}/api/overview`, {
+        headers: { authorization: "Bearer test-token-fiat-off-1234567890" },
+      });
+      expect(res.status).toBe(200);
+      const json = (await res.json()) as { adapters?: Array<{ id?: string; readiness?: string }> };
+      const payout = json.adapters?.find((a) => a.id === "payouts");
+      expect(payout?.readiness).toBe("blocked");
+    } finally {
+      await srvOff.stop();
+    }
+
+    const verifiedStore = Object.assign(new MemoryMarketingStore(), {
+      hasVerifiedFiatDestinations: () => true,
+    });
+    const srvOn = await createMarketingServer({
+      store: verifiedStore,
+      port: 0,
+      token: "test-token-fiat-on-1234567890",
+      env: {
+        MARKETING_LIVE_BILLING: "1",
+        STRIPE_SECRET_KEY: "sk_live_x",
+        PLATFORM_HASH_KEY: "test-hash-key-for-fiat-payout",
+      },
+    });
+    try {
+      const res = await fetch(`${srvOn.url}/api/overview`, {
+        headers: { authorization: "Bearer test-token-fiat-on-1234567890" },
+      });
+      expect(res.status).toBe(200);
+      const json = (await res.json()) as { adapters?: Array<{ id?: string; readiness?: string }> };
+      const payout = json.adapters?.find((a) => a.id === "payouts");
+      expect(payout?.readiness).toBe("ready");
+    } finally {
+      await srvOn.stop();
+    }
+  });
+});

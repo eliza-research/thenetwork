@@ -564,7 +564,7 @@ const NYC_SPEC: CitySpec = {
       priceTier: 4, ageMin: 21, isBarOnly: false, alcoholOptional: true, servesVegetarian: true, servesVegan: false,
       wheelchairAccessible: true, separateChecks: false, walkInGroupCapacity: 2, reservationRequired: true,
       noiseLevel: "conversational", liveMusicAtNight: false, indoor: true, outdoor: true, weatherSensitive: false,
-      arrivalLandmark: "At the 70 Pine St Art Deco lobby elevator host desk",
+      arrivalLandmark: "At the Art Deco lobby elevator host desk on Pine Street",
       hours: dailyHours(17 * 60, 24 * 60), yelpRating: 4.7, safetyScore: 10, transitScore: 5,
       personaPriors: { romantic: { alpha: 10, beta: 1 }, upscale: { alpha: 10, beta: 1 } },
     }),

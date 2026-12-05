@@ -71,13 +71,13 @@ export function foldIcsLine(line: string): string {
   return [...parts, part].join("\r\n");
 }
 
-export function checkMeetupIcsLeaks(input: Pick<MeetupIcsInput, "summary" | "description" | "leakOptions">): string[] {
+export function checkMeetupIcsLeaks(input: Pick<MeetupIcsInput, "summary" | "description" | "leakOptions"> & { readonly location?: string }): string[] {
   const guard = new LeakGuard({
     contacts: true,
     canaryShapes: true,
     ...input.leakOptions,
   });
-  const fields = [input.summary, ...(input.description ? [input.description] : [])];
+  const fields = [input.summary, ...(input.location ? [input.location] : []), ...(input.description ? [input.description] : [])];
   const reasons = new Set<string>();
   for (const field of fields) {
     for (const reason of guard.check(field)) reasons.add(reason);
