@@ -127,6 +127,12 @@ describe("metadata strip: an allowlist", () => {
     expect(sniffType(enc("<svg onload=alert(1)>"))).toBeUndefined();
     expect(() => stripMetadata(cat([0xff, 0xd8, 0xff, 0xe1, 0x40, 0x00]), "image/jpeg")).toThrow();
   });
+  test("a JPEG with no scan data is refused, with or without frame and scan headers", () => {
+    expect(sniffType(Uint8Array.of(0xff, 0xd8, 0xff, 0xd9))).toBe("image/jpeg");
+    const empty = [cat([0xff, 0xd8, 0xff, 0xd9]), cat([0xff, 0xd8], seg(0xc0, new Uint8Array(15)), [0xff, 0xd9]),
+      cat([0xff, 0xd8], seg(0xda, new Uint8Array(10)), [0xff, 0xd9])];
+    for (const b of empty) expect(() => stripMetadata(b, "image/jpeg")).toThrow(BadImage);
+  });
 });
 
 describe.skipIf(!pgAvailable)("PhotoService on Postgres", () => {
