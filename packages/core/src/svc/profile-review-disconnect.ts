@@ -20,8 +20,9 @@ export function parseProfileReviewDisconnectRequest(value: unknown): ProfileRevi
   if (!value || typeof value !== "object" || Array.isArray(value)) return;
   const v = value as Record<string, unknown>;
   if (Object.keys(v).length !== keys.length || Object.keys(v).some(k => !keys.includes(k))
-    || v.version !== 1 || !["disconnect", "delete", "readback"].includes(String(v.operation))
-    || !["ntwrk", "slop", "friends", "peon"].includes(String(v.app))
+    || v.version !== 1
+    || typeof v.operation !== "string" || !["disconnect", "delete", "readback"].includes(v.operation)
+    || typeof v.app !== "string" || !["ntwrk", "slop", "friends", "peon"].includes(v.app)
     || !uuid(v.personId) || !bounded(v.memberId) || !uuid(v.connectionId)
     || !bounded(v.revokedEventId) || !uuid(v.requestNonce)) return;
   return value as ProfileReviewDisconnectRequest;
