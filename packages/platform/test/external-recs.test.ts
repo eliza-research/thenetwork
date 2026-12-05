@@ -11,6 +11,7 @@ import {
   type ExternalRecProviderId,
 } from "@thenetwork/core";
 import { SQL } from "../../core/src/runtime/postgres.ts";
+import { dropDb, migratedDb, pgAvailable } from "./pg.ts";
 import {
   CompositeExternalRecProvider,
   CraigslistProvider,
@@ -1716,13 +1717,13 @@ describe("external-recs: Wave 3A accuracy, real tags, past-event filtering, univ
     expect(directRanked[0]!.id).toBe("luma-chess-best");
   });
 
-  test("migration 0126_external_prospect_recontact_count.sql is idempotent and enforces recontact_count >= 0 on platform.external_prospects", async () => {
+  test.skipIf(!pgAvailable)("migration 0126_external_prospect_recontact_count.sql is idempotent and enforces recontact_count >= 0 on platform.external_prospects", async () => {
     const migrationPath = resolve(import.meta.dirname, "../../db/migrations/0126_external_prospect_recontact_count.sql");
     const sqlText = readFileSync(migrationPath, "utf8");
     expect(sqlText.toLowerCase()).toContain("add column if not exists recontact_count");
     expect(sqlText.toLowerCase()).toContain("check (recontact_count >= 0)");
 
-    const pgUrl = process.env.NETWORK_DATABASE_URL?.trim() || "postgres://nubs@localhost:54339/network";
+    const pgUrl = await migratedDb("external_prospect_recontact");
     const db = new SQL({ url: pgUrl, max: 1 });
     try {
       await db.unsafe(sqlText);
@@ -1740,6 +1741,7 @@ describe("external-recs: Wave 3A accuracy, real tags, past-event filtering, univ
       expect(cols[0]!.column_default).toBe("0");
     } finally {
       await db.close();
+      await dropDb(pgUrl);
     }
   });
 });
