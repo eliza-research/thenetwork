@@ -206,7 +206,11 @@ export const OPENAI_PRICES: Record<string, { input: number; cachedInput: number;
 export function normalizeModelId(model: string): string {
   return model.trim().toLowerCase().replace(/^[\w.-]+\//, "").replace(/-(\d{4}-\d{2}-\d{2}|\d{8})$/, "");
 }
-export const priceFor = (model: unknown) => (typeof model === "string" ? OPENAI_PRICES[normalizeModelId(model)] : undefined);
+export const priceFor = (model: unknown) => {
+  if (typeof model !== "string") return undefined;
+  const id = normalizeModelId(model);
+  return Object.hasOwn(OPENAI_PRICES, id) ? OPENAI_PRICES[id] : undefined;
+};
 
 /**
  * Usage + cost from an OpenAI-compatible response body (provider-reported cost, else OPENAI_PRICES
