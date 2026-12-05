@@ -27,6 +27,10 @@ describe("exchange free-mode parsing", () => {
       mode: "free",
       priceCents: 0,
     });
+    expect(draft("offer couch, it's free, $20 if you want delivery")).toMatchObject({
+      mode: "free",
+      priceCents: 0,
+    });
     expect(draft("list couch, it's free, $20 delivery")).toMatchObject({
       mode: "free",
       priceCents: 0,
