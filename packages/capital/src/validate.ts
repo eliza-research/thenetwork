@@ -74,6 +74,6 @@ export function validateCapitalEvent(ev: unknown): string | undefined {
     case "state_changed":
       return need(str(e.member), "member") ?? need(STATES.has(e.state as string), "state");
     default:
-      return `unknown type ${JSON.stringify(e.type)}`;
+      return `unknown type ${typeof e.type === "string" ? JSON.stringify(e.type) : typeof e.type}`;
   }
 }
