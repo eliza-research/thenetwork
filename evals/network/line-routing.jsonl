@@ -65,6 +65,19 @@
 {"kind": "lookingFor", "text": "everything, just not friends", "reading": {"friends": "MentionRefused", "dating": "MentionAbsent", "work": "MentionAbsent", "everything": true}, "decision": {"apps": ["slop", "peon"]}}
 {"kind": "lookingFor", "text": "not dating, just friends", "reading": {"friends": "MentionWanted", "dating": "MentionRefused", "work": "MentionAbsent", "everything": false}, "decision": {"apps": ["friends"]}}
 {"kind": "lookingFor", "text": "I work at a bank, looking for friends", "reading": {"friends": "MentionWanted", "dating": "MentionAbsent", "work": "MentionAbsent", "everything": false}, "decision": {"apps": ["friends"]}}
+{"kind": "lookingFor", "text": "friends to work out with", "reading": {"friends": "MentionWanted", "dating": "MentionAbsent", "work": "MentionAbsent", "everything": false}, "decision": {"apps": ["friends"]}}
+{"kind": "lookingFor", "text": "a crew to work out with", "reading": {"friends": "MentionWanted", "dating": "MentionAbsent", "work": "MentionAbsent", "everything": false}, "decision": {"apps": ["friends"]}}
+{"kind": "lookingFor", "text": "friends from work", "reading": {"friends": "MentionWanted", "dating": "MentionAbsent", "work": "MentionAbsent", "everything": false}, "decision": {"apps": ["friends"]}}
+{"kind": "lookingFor", "text": "friends to hang out with after work", "reading": {"friends": "MentionWanted", "dating": "MentionAbsent", "work": "MentionAbsent", "everything": false}, "decision": {"apps": ["friends"]}}
+{"kind": "lookingFor", "text": "new people, outside of work", "reading": {"friends": "MentionWanted", "dating": "MentionAbsent", "work": "MentionAbsent", "everything": false}, "decision": {"apps": ["friends"]}}
+{"kind": "lookingFor", "text": "friends outside work", "reading": {"friends": "MentionWanted", "dating": "MentionAbsent", "work": "MentionAbsent", "everything": false}, "decision": {"apps": ["friends"]}}
+{"kind": "lookingFor", "text": "friends at work", "reading": {"friends": "MentionWanted", "dating": "MentionAbsent", "work": "MentionAbsent", "everything": false}, "decision": {"apps": ["friends"]}}
+{"kind": "lookingFor", "text": "friends before work, gym crew", "reading": {"friends": "MentionWanted", "dating": "MentionAbsent", "work": "MentionAbsent", "everything": false}, "decision": {"apps": ["friends"]}}
+{"kind": "lookingFor", "text": "work", "reading": {"friends": "MentionAbsent", "dating": "MentionAbsent", "work": "MentionWanted", "everything": false}, "decision": {"apps": ["peon"]}}
+{"kind": "lookingFor", "text": "work and friends to work out with", "reading": {"friends": "MentionWanted", "dating": "MentionAbsent", "work": "MentionWanted", "everything": false}, "decision": {"apps": ["friends", "peon"]}}
+{"kind": "lookingFor", "text": "remote work out of my apartment", "reading": {"friends": "MentionAbsent", "dating": "MentionAbsent", "work": "MentionWanted", "everything": false}, "decision": {"apps": ["peon"]}}
+{"kind": "lookingFor", "text": "freelance work outside of tech", "reading": {"friends": "MentionAbsent", "dating": "MentionAbsent", "work": "MentionWanted", "everything": false}, "decision": {"apps": ["peon"]}}
+{"kind": "lookingFor", "text": "a second job for after work", "reading": {"friends": "MentionAbsent", "dating": "MentionAbsent", "work": "MentionWanted", "everything": false}, "decision": {"apps": ["peon"]}}
 {"kind": "lookingFor", "text": "I'm dating someone, so just friends", "reading": {"friends": "MentionWanted", "dating": "MentionAbsent", "work": "MentionAbsent", "everything": false}, "decision": {"apps": ["friends"]}}
 {"kind": "lookingFor", "text": "nothing right now", "reading": {"friends": "MentionAbsent", "dating": "MentionAbsent", "work": "MentionAbsent", "everything": false}, "decision": {"apps": []}}
 {"kind": "lookingFor", "text": "no dating", "reading": {"friends": "MentionAbsent", "dating": "MentionRefused", "work": "MentionAbsent", "everything": false}, "decision": {"apps": []}}
