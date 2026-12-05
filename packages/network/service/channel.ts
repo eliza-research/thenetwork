@@ -39,7 +39,7 @@ import { lockPeerOpportunityContact, peerOpportunityContactRestricted } from "./
 import { approvedVenueBookingLink, venueBookingNoticeBase, venueBookingNoticeKey } from "../src/venue-booking-link.ts";
 import { friendsPlanOfferedWindows, friendsPlanProbeDeliveryKey, friendsPlanTimeOptions } from "../src/friends-plan-time-choice.ts";
 import { BOOKING_GAP } from "../src/plans.ts";
-import { localDateParts, NY, tzForCity } from "../src/outreach.ts";
+import { localDateParts, tzForCity } from "../src/outreach.ts";
 
 /** The apps' own domains: the Network's fixed copy names them ("you're in friends.help and peon.biz"), so the contact check allows them. */
 const OWN_DOMAINS = Object.values(APPS).flatMap(a => [`https://${a.domain}`, `www.${a.domain}`, a.domain]);
@@ -669,7 +669,7 @@ function claimPresent(presence: ClaimPresence, id: MemberId, from: number, to: n
 }
 
 /** A previously rendered offer can only go out with the exact, still-permitted choices. */
-function reviewedFriendPlanProbe(current: StoredPlanProbe, row: QueueRow, exactMessage: boolean, now: number, slotPresent: (slot: { start: number; end: number }) => boolean): RecipientCheck {
+function reviewedFriendPlanProbe(current: StoredPlanProbe, row: QueueRow, exactMessage: boolean, now: number, city: City, slotPresent: (slot: { start: number; end: number }) => boolean): RecipientCheck {
   const refused = { ok: false, reason: "plan_probe_changed" } as const;
   const invited = Array.isArray(current.invited) ? current.invited : [];
   const [first, second] = invited;
@@ -690,7 +690,7 @@ function reviewedFriendPlanProbe(current: StoredPlanProbe, row: QueueRow, exactM
     && !bookedNear(current.recipient_booked_starts, slot.start)
     && !bookedNear(current.peer_booked_starts, slot.start)
     && slotPresent(slot));
-  const currentOptions = friendsPlanTimeOptions(reviewed, allowed, NY);
+  const currentOptions = friendsPlanTimeOptions(reviewed, allowed, tzForCity(city));
   let reviewedIndex = -1;
   for (const option of offered) {
     const index = currentOptions.findIndex(candidate => sameTimeOption(candidate, option));
@@ -800,7 +800,7 @@ async function probeAdmission(tx: SQL, row: QueueRow, rt: NetworkRuntime, now: n
   if (current.reviewed_offer || reviewedKey) {
     if (!reviewedKey || !current.reviewed_offer) return refused;
     const presence = await claimPresence(tx, row.app, [row.memberId, ...(current.peer_id ? [current.peer_id] : [])]);
-    return reviewedFriendPlanProbe(current, row, probe.exact_message === true, now,
+    return reviewedFriendPlanProbe(current, row, probe.exact_message === true, now, city,
       slot => claimPresent(presence, row.memberId!, now, now + 1, city)
         && claimPresent(presence, row.memberId!, slot.start, slot.end, city)
         && (!current.peer_id || claimPresent(presence, current.peer_id, slot.start, slot.end, city)));
