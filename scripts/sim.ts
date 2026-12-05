@@ -57,7 +57,8 @@ import { fileURLToPath } from "node:url";
 import { writePath } from "../packages/core/src/runtime/files.ts";
 import { Block, type Gate } from "./sim/gate.ts";
 
-type Opts = { quick: boolean; llm: boolean; transcripts: boolean; matchingPack?: string; matchingPhase?: "core" | "hard"; innerJobs?: number; maxCostUsd?: number; maxRequests?: number };
+type MatchingPhase = "core" | "core-1" | "core-2" | "hard";
+type Opts = { quick: boolean; llm: boolean; transcripts: boolean; matchingPack?: string; matchingPhase?: MatchingPhase; innerJobs?: number; maxCostUsd?: number; maxRequests?: number };
 const BLOCKS: Record<string, (b: Block, o: Opts) => Promise<void>> = {
   evals: async (b) => (await import("./sim/evals.ts")).evalsBlock(b),
   network: async (b, o) => (await import("./sim/network.ts")).networkBlock(b, o),
@@ -133,10 +134,13 @@ const matchingPacks = values("matching-pack").filter(Boolean);
 const matchingPack = matchingPacks[0];
 const matchingPhases = values("matching-phase").filter(Boolean);
 const matchingPhaseRaw = matchingPhases[0];
-const matchingPhase = matchingPhaseRaw === "core" || matchingPhaseRaw === "hard" ? matchingPhaseRaw : undefined;
+const matchingPhase: MatchingPhase | undefined =
+  matchingPhaseRaw === "core" || matchingPhaseRaw === "core-1" || matchingPhaseRaw === "core-2" || matchingPhaseRaw === "hard"
+    ? matchingPhaseRaw
+    : undefined;
 if (argv.some(arg => arg === "--matching-phase" || arg.startsWith("--matching-phase="))) {
   if (matchingPhases.length !== 1 || !matchingPhase || !run.includes("matching")) {
-    console.error("--matching-phase requires the matching block and one of core, hard.");
+    console.error("--matching-phase requires the matching block and one of core, core-1, core-2, hard.");
     process.exit(2);
   }
 }
