@@ -569,6 +569,32 @@ test("reconciles legacy intent controls for the current app and owner once and p
   expect(escaped).toBe(before);
 }, 60_000);
 
+test("a Network member's list command shows the standing list and posts no Local Exchange listing", async () => {
+  const phone = "+12125550361", before = escaped;
+  const say = async (id: string, text: string) => {
+    clock.advance(MINUTE);
+    const response = await post(turn(id, phone, text));
+    expect(response.status).toBe(200);
+    return response.json() as Promise<any>;
+  };
+  expect(await say("standing-list-start", "hello")).toMatchObject({ app: "ntwrk", reason: "onboarding_asked" });
+  const joined = await say("standing-list-join", "Ines, 34");
+  expect(joined).toMatchObject({ app: "ntwrk", reason: "joined" });
+  const person = (await service.accounts.personFor(phone))!;
+  const membership = (await service.people.getMembership(person.id, "ntwrk"))!;
+  await service.people.putMembership({ ...membership, profile: { ...membership.profile, lanesPreferences: { exchangeEnabled: true, publicTags: [] } } });
+  const listings = () => sql`select title from network.exchange_items where member_id=${joined.memberId} order by created_at`;
+  for (const [id, text] of [["standing-list-mine", "list my intents"], ["standing-list-standing", "List my standing intents."], ["standing-list-page", "list my intents 2"], ["standing-list-please", "list my intents please"], ["standing-list-thanks", "list my intents, thanks"]]) {
+    expect(await say(id!, text!)).toMatchObject({ reason: "standing_intents", replies: [expect.stringMatching(/^Nothing is active for you in /)] });
+  }
+  expect(await listings()).toEqual([]);
+  expect(await say("standing-list-sell", "Sell commuter bike $300 in Brooklyn")).toMatchObject({ reason: "exchange", replies: [expect.stringMatching(/^Posted EX-/)] });
+  expect(await listings()).toEqual([{ title: "Sell commuter bike $300 in Brooklyn" }]);
+  expect(await say("standing-list-sell-please", "Sell commuter bike $300 please")).toMatchObject({ reason: "exchange", replies: [expect.stringMatching(/^Posted EX-/)] });
+  expect(await listings()).toEqual([{ title: "Sell commuter bike $300 in Brooklyn" }, { title: "Sell commuter bike $300 please" }]);
+  expect(escaped).toBe(before);
+}, 60_000);
+
 // spec/soloConcierge.md, "Story: Get ideas for my own time"
 test("signed solo concierge offers current public listings without recruiting another member", async () => {
   await server.stop(true);
