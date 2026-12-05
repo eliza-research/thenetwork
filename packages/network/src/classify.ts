@@ -1430,6 +1430,7 @@ const COUNTER_RX = /\b(?:different (?:day|time|week)|another (?:day|time|week)|n
 const HARMLESS_NO = /\bno (?:problem|prob|probs|worries|worry|rush|pressure|biggie|doubt|plans?|stress|sweat|complaints|te preocupes)\b/g;
 const POSITIVE_NO_YEAH = /\b(?:no|nah),?\s+yeah(?!\s*,?\s*(?:no|nah|nope)\b)\b/g;
 const POSITIVE_NO_WAY_MISS = new RegExp(SHARED_NO_WAY_MISS_RE.source, "g");
+const POSITIVE_POR_QUE_NO = /(?<=^|[.!?;,¿]\s*|(?:^|\s)(?:si|claro|dale|bueno|vale|ok|okay|obvio|seguro|pues|va|y)\s+)\bpor que no\b(?=\s*(?:$|[^\w\s']))/g;
 const DOUBLE_NEG_MASK = new RegExp(SHARED_DOUBLE_NEGATIVE_RE.source, "g");
 const COUNTER_STANDALONE_INTEREST_RX = /^(?:i'?m |i am )?interested[.!]?\s*$/;
 
@@ -1442,7 +1443,8 @@ function consentScan(body: string): Consent & { separateYes?: boolean } {
   const t = normalizeReplyText(withdrawal.text)
     .replace(HARMLESS_NO, " ")
     .replace(POSITIVE_NO_YEAH, " yes ")
-    .replace(POSITIVE_NO_WAY_MISS, " yes ");
+    .replace(POSITIVE_NO_WAY_MISS, " yes ")
+    .replace(POSITIVE_POR_QUE_NO, " yes ");
   const wordsIn = (t.match(/[a-z]+/g) ?? []).length;
   let refusalAt = Infinity, affirmAt = Infinity, counterAt = Infinity, cond = false, hedge = false, question = false;
   for (const s of sentencesOf(t)) {

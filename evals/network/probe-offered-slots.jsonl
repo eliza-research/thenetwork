@@ -538,3 +538,7 @@
 {"text": "Saturday at 11 works, Sunday at 2 works", "answer": "yes", "keys": ["b", "c"]}
 {"text": "Sunday at 2 is great, Saturday at 11 works", "answer": "yes", "keys": ["b", "c"]}
 {"text": "Saturday at 11am works, Sunday at 2 doesn't", "answer": "unclear", "keys": []}
+{"text": "por qué no", "answer": "yes", "keys": ["a", "b", "c"]}
+{"text": "claro, por qué no", "answer": "yes", "keys": ["a", "b", "c"]}
+{"text": "no voy por que no puedo", "answer": "no", "keys": []}
+{"text": "dime por qué no", "answer": "no", "keys": []}
