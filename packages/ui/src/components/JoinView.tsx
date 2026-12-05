@@ -73,6 +73,7 @@ export function JoinView({
   failure,
   checkRound,
   siteKey,
+  today,
   onPhoneChange,
   onSubmitPhone,
   onCodeChange,
@@ -156,6 +157,7 @@ export function JoinView({
               onValuesChange={onValuesChange}
               minJoinAge={minJoinAge}
               consentText={consentText}
+              today={today}
               loading={loading}
               error={birthdateErrorShown(page) ? undefined : error}
               birthdateError={birthdateErrorShown(page) ? error : undefined}

@@ -14,6 +14,7 @@
 // spec/databaseRestore.md, "Story: Check a backup by restoring it into a new database"
 import { createHash } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
+import { importE2ePlaywright, runBrowserE2e } from "./playwright.ts";
 import { attachQaProbes, OVERFLOW_CHECK_SCRIPT } from "../../tools/vibestack/vibestack/qa/evidence.ts";
 import { createOps, opsConfigFromEnv, PgAlertStore, runtimeProbe, webhookPoster } from "../../deploy/backend/ops.ts";
 import { assertBucketPrivate } from "../../deploy/backup/lib.ts";
@@ -146,8 +147,8 @@ describe.skipIf(!pgAvailable)("Full-stack E2E over real Postgres + real HTTP + T
       expect(widgetRes.status).toBe(200);
       expect(await widgetRes.text()).toContain("window.turnstile");
 
-      if (process.env.PLAYWRIGHT_MODULE) {
-        const { chromium } = await import(process.env.PLAYWRIGHT_MODULE);
+      if (runBrowserE2e) {
+        const { chromium } = await importE2ePlaywright();
         const pwBrowser = await chromium.launch({ headless: true });
         const pwContext = await pwBrowser.newContext();
         try {

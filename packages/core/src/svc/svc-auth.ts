@@ -1,3 +1,5 @@
+import { RealClock, type Clock } from "../clock.ts";
+
 export const SVC_TS_HEADER = "x-ntwrk-svc-ts";
 export const SVC_ID_HEADER = "x-ntwrk-svc-id";
 export const SVC_SIG_HEADER = "x-ntwrk-svc-sig";
@@ -60,6 +62,8 @@ function assertRequestId(id: string): void {
     throw new Error(`${SVC_ID_HEADER} must be non-empty and single-line`);
 }
 
+const defaultClock: Clock = new RealClock();
+
 export async function svcSign(
   secret: string | undefined,
   req: {
@@ -68,11 +72,12 @@ export async function svcSign(
     id: string;
     body: string;
     nowS?: number;
+    clock?: Clock;
   },
 ): Promise<Record<string, string>> {
   assertSecret(secret);
   assertRequestId(req.id);
-  const ts = req.nowS ?? Math.floor(Date.now() / 1000);
+  const ts = req.nowS ?? Math.floor((req.clock ?? defaultClock).now() / 1000);
   const sig = await hmacHex(
     secret,
     await svcCanonical(req.method, req.path, ts, req.id, req.body),
@@ -96,6 +101,7 @@ export async function svcVerify(
     headers: { get(name: string): string | null };
     body: string;
     nowS?: number;
+    clock?: Clock;
   },
 ): Promise<SvcVerify> {
   if (!hasValidSecret(secret)) return { ok: false, reason: "no_secret" };
@@ -104,7 +110,7 @@ export async function svcVerify(
   const sig = req.headers.get(SVC_SIG_HEADER);
   if (!Number.isFinite(ts) || !isValidRequestId(id) || !sig)
     return { ok: false, reason: "missing" };
-  const now = req.nowS ?? Math.floor(Date.now() / 1000);
+  const now = req.nowS ?? Math.floor((req.clock ?? defaultClock).now() / 1000);
   if (Math.abs(now - ts) > SVC_MAX_SKEW_S)
     return { ok: false, reason: "stale" };
   const want = await hmacHex(

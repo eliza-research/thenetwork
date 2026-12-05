@@ -335,16 +335,37 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
+      - name: Identify simulation inputs
+        id: sim-inputs
+        if: github.event_name != 'schedule' && github.event_name != 'workflow_dispatch'
+        run: printf 'tree=%s\n' "$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"
+      - name: Restore content-addressed network sim receipt
+        id: sim-cache
+        if: steps.sim-inputs.outputs.tree != ''
+        continue-on-error: true
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: .cache/sim-pass/network.json
+          key: sim-network-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.sim-inputs.outputs.tree }}
+      - name: Report cached network sim pass
+        if: steps.sim-cache.outputs.cache-hit == 'true'
+        run: cat .cache/sim-pass/network.json
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        if: steps.sim-cache.outputs.cache-hit != 'true'
         with:
           node-version-file: .nvmrc
       - uses: ./.github/actions/setup-pnpm-cache
+        if: steps.sim-cache.outputs.cache-hit != 'true'
       - name: Install
+        if: steps.sim-cache.outputs.cache-hit != 'true'
         run: pnpm install --frozen-lockfile
         timeout-minutes: 5
       - name: Generate design and connector CSS
+        if: steps.sim-cache.outputs.cache-hit != 'true'
         run: pnpm run connector:css
+        timeout-minutes: 5
       - name: Network simulation (parallelized across 4 cores)
+        if: steps.sim-cache.outputs.cache-hit != 'true'
         shell: bash
         env:
           SIM_INNER_JOBS: "4"
@@ -352,10 +373,18 @@ jobs:
           if [ -n "${LIVE_TESTS:-}" ]; then echo "LIVE_TESTS must be unset in CI"; exit 1; fi
           /usr/bin/time -f 'elapsed=%e user=%U sys=%S rss_kib=%M' \
             pnpm run sim --only network
+          mkdir -p .cache/sim-pass
+          printf '{"block":"network","sha":"%s","passedAt":"%s"}\n' "${GITHUB_SHA}" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > .cache/sim-pass/network.json
         timeout-minutes: 20
+      - name: Save content-addressed network sim receipt
+        if: steps.sim-inputs.outputs.tree != '' && steps.sim-cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: .cache/sim-pass/network.json
+          key: sim-network-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.sim-inputs.outputs.tree }}
 
   matching:
-    # Parallelized matching packs across 4 cores per runner, splitting slop into core + hard phases.
     name: matching (${{ matrix.label }})
     needs: plan
     if: needs.plan.outputs.matching == 'true'
@@ -368,9 +397,12 @@ jobs:
           - label: ntwrk
             pack: ntwrk
             phase: ""
-          - label: slop-core
+          - label: slop-core-1
             pack: slop
-            phase: core
+            phase: core-1
+          - label: slop-core-2
+            pack: slop
+            phase: core-2
           - label: slop-hard
             pack: slop
             phase: hard
@@ -384,18 +416,38 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
+      - name: Identify simulation inputs
+        id: sim-inputs
+        if: github.event_name != 'schedule' && github.event_name != 'workflow_dispatch'
+        run: printf 'tree=%s\n' "$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"
+      - name: Restore content-addressed matching sim receipt
+        id: sim-cache
+        if: steps.sim-inputs.outputs.tree != ''
+        continue-on-error: true
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: .cache/sim-pass/matching-${{ matrix.label }}.json
+          key: sim-matching-v2-${{ runner.os }}-${{ runner.arch }}-${{ matrix.label }}-${{ steps.sim-inputs.outputs.tree }}
+      - name: Report cached matching sim pass
+        if: steps.sim-cache.outputs.cache-hit == 'true'
+        run: cat ".cache/sim-pass/matching-${{ matrix.label }}.json"
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        if: steps.sim-cache.outputs.cache-hit != 'true'
         with:
           node-version-file: .nvmrc
       - uses: ./.github/actions/setup-pnpm-cache
+        if: steps.sim-cache.outputs.cache-hit != 'true'
       - name: Install
+        if: steps.sim-cache.outputs.cache-hit != 'true'
         run: pnpm install --frozen-lockfile
         timeout-minutes: 5
       - name: Pinned matching simulations (parallelized across 4 cores)
+        if: steps.sim-cache.outputs.cache-hit != 'true'
         shell: bash
         env:
           PACK: ${{ matrix.pack }}
           PHASE: ${{ matrix.phase }}
+          LABEL: ${{ matrix.label }}
           SIM_INNER_JOBS: "4"
         run: |
           if [ -n "${LIVE_TESTS:-}" ]; then echo "LIVE_TESTS must be unset in CI"; exit 1; fi
@@ -403,7 +455,16 @@ jobs:
           if [ -n "$PHASE" ]; then phase_args=(--matching-phase "$PHASE"); fi
           /usr/bin/time -f 'elapsed=%e user=%U sys=%S rss_kib=%M' \
             pnpm run sim --only matching --matching-pack "$PACK" "${phase_args[@]}"
+          mkdir -p .cache/sim-pass
+          printf '{"block":"matching","label":"%s","sha":"%s","passedAt":"%s"}\n' "$LABEL" "${GITHUB_SHA}" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > ".cache/sim-pass/matching-${LABEL}.json"
         timeout-minutes: 35
+      - name: Save content-addressed matching sim receipt
+        if: steps.sim-inputs.outputs.tree != '' && steps.sim-cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: .cache/sim-pass/matching-${{ matrix.label }}.json
+          key: sim-matching-v2-${{ runner.os }}-${{ runner.arch }}-${{ matrix.label }}-${{ steps.sim-inputs.outputs.tree }}
 
   ci:
     # One check for branch protection: every selected job passed; a job the plan did not select is skipped.

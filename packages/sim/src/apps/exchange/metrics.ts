@@ -16,6 +16,8 @@ export interface ExchangeMetrics {
   readonly randomCompatibleRate: number;
   readonly mutualYesLift: number;
   readonly intakePositiveControlsOk: boolean;
+  readonly availabilityRepliesListed: number;
+  readonly newMissesVsDevelop: number;
 }
 
 export function exchangeMetrics(run: ExchangeWorldRun): ExchangeMetrics {
@@ -69,5 +71,7 @@ export function exchangeMetrics(run: ExchangeWorldRun): ExchangeMetrics {
     randomCompatibleRate: run.randomCompatibleRate,
     mutualYesLift,
     intakePositiveControlsOk,
+    availabilityRepliesListed: run.availabilityIntake.repliesListed,
+    newMissesVsDevelop: run.availabilityIntake.giveawaysTotal - run.availabilityIntake.giveawaysListed,
   };
 }

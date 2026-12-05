@@ -578,6 +578,19 @@ describe("Pass 3 Wave 2: MCP red-lines, anti-double-ping, reschedule, survey, an
     expect(participationCommand("she said pause my texts until Monday")).toBeUndefined();
     expect(participationCommand("pause my texts until Monday?")).toBeUndefined();
     expect(participationCommand("no more work stuff")).toEqual({ kind: "category", category: "professional", enable: false });
+    expect(participationCommand("No more dating suggestions, thank you.")).toEqual({ kind: "category", category: "romance", enable: false });
+    expect(participationCommand("turn off hobby suggestions please")).toEqual({ kind: "category", category: "hobby", enable: false });
+    expect(participationCommand("Quiet hours 10 pm to 8 am please")).toEqual({ kind: "quiet", hours: [22, 8] });
+    expect(participationCommand("take a break for two weeks, thanks")).toEqual({ kind: "mode", pause: true, durationDays: 14 });
+    expect(participationCommand("Pause matching, thanks so much")).toEqual({ kind: "mode", pause: true });
+    expect(participationCommand("turn off hobby suggestions, thank you very much")).toEqual({ kind: "category", category: "hobby", enable: false });
+    expect(participationCommand("Resume matching, thanks a lot!")).toEqual({ kind: "mode", pause: false });
+    expect(participationCommand("thanks so much")).toBeUndefined();
+    expect(participationCommand("no thanks")).toBeUndefined();
+    expect(participationCommand("thank you")).toBeUndefined();
+    expect(participationCommand("she said pause matching, thanks")).toBeUndefined();
+    expect(participationCommand("can you look at my resume please")).toBeUndefined();
+    expect(participationCommand("pause matching please?")).toBeUndefined();
 
     expect(memberFactCommand("what do you know about me")).toEqual({ kind: "list", page: 1 });
     expect(memberFactCommand("edit fact 2 to coffee in Mission")).toEqual({

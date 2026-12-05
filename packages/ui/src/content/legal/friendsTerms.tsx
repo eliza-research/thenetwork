@@ -5,7 +5,7 @@ import { PrivacyLink, SupportEmail } from "./parts.tsx";
 /** The terms of friends.help. friends.help has no join page, so a person opts in through the agent or by text. */
 export const friendsTerms: LegalText = {
   title: "Terms of service",
-  effective: "Effective October 8, 2026.",
+  effective: "Effective November 22, 2026.",
   intro: 'These terms cover your use of friends.help, operated by Eliza Research Corporation ("we"). When you join, you agree to them.',
   sections: [
     {
@@ -46,7 +46,7 @@ export const friendsTerms: LegalText = {
     },
     {
       heading: "The service",
-      body: <p>friends.help is new and provided as it is. Features may change. Suggestions come from software and from people, so they can be wrong. To the extent the law allows, we are not liable for indirect or consequential damages from your use of friends.help or from meetings with other members.</p>,
+      body: <p>friends.help is new and provided as it is. Features may change. Suggestions come from software and an automated review judge (with staff reviewing held exceptions only), so they can be wrong. To the extent the law allows, we are not liable for indirect or consequential damages from your use of friends.help or from meetings with other members.</p>,
     },
     {
       heading: "Leaving",

@@ -53,3 +53,211 @@ export function sameFiatPayoutClaim(a: FiatPayoutClaim, b: FiatPayoutClaim): boo
     a.destinationRef === b.destinationRef && a.amountCents === b.amountCents &&
     a.currency === b.currency && a.correlation === b.correlation;
 }
+
+export interface LiveFiatPayoutTransportOptions {
+  env: Record<string, string | undefined>;
+  fetchFn?: typeof fetch;
+  stripeBaseUrl?: string;
+  tremendousBaseUrl?: string;
+  timeoutMs?: number;
+}
+
+const DEFAULT_LIVE_FIAT_TIMEOUT_MS = 15_000;
+const MAX_TRACKED_CORRELATIONS = 2_000;
+
+function classifyLiveHttpFailure(claim: FiatPayoutClaim, status: number): FiatPayoutOutcome {
+  if (status >= 400 && status < 500 && status !== 408) {
+    return {
+      kind: "no_effect",
+      claim,
+      externalRef: `rejected:${claim.rail}:http_${status}`,
+    };
+  }
+  return { kind: "unknown" };
+}
+
+/**
+ * Live fiat payout transport for Stripe Transfers and Tremendous Orders.
+ * Uses idempotency keys on every dispatch and provider readback on lookup so
+ * in-doubt payouts can be reconciled safely across restarts.
+ */
+export function createLiveFiatPayoutTransport(
+  opts: LiveFiatPayoutTransportOptions,
+): FiatPayoutTransport {
+  const fetchFn = opts.fetchFn ?? fetch;
+  const stripeKey = opts.env.STRIPE_SECRET_KEY?.trim() ?? "";
+  const tremendousKey = opts.env.TREMENDOUS_API_KEY?.trim() ?? "";
+  const stripeBase = (opts.stripeBaseUrl ?? opts.env.STRIPE_API_BASE_URL ?? "https://api.stripe.com").replace(/\/+$/, "");
+  const tremendousBase = (opts.tremendousBaseUrl ?? opts.env.TREMENDOUS_API_BASE_URL ?? "https://api.tremendous.com").replace(/\/+$/, "");
+  const timeoutMs = opts.timeoutMs ?? DEFAULT_LIVE_FIAT_TIMEOUT_MS;
+  const settledByCorrelation = new Map<string, string>();
+
+  const rememberSettled = (correlation: string, ref: string): void => {
+    if (settledByCorrelation.size >= MAX_TRACKED_CORRELATIONS) {
+      const oldest = settledByCorrelation.keys().next().value;
+      if (oldest !== undefined) settledByCorrelation.delete(oldest);
+    }
+    settledByCorrelation.set(correlation, ref);
+  };
+
+  return {
+    async dispatch(claim: FiatPayoutClaim): Promise<FiatPayoutOutcome> {
+      const existing = settledByCorrelation.get(claim.correlation);
+      if (existing) return { kind: "settled", claim, externalRef: existing };
+
+      if (claim.rail === "fiat_tremendous") {
+        if (!tremendousKey) {
+          return {
+            kind: "no_effect",
+            claim,
+            externalRef: "rejected:fiat_tremendous:missing_credentials",
+          };
+        }
+        let res: Response;
+        try {
+          res = await fetchFn(`${tremendousBase}/api/v2/orders`, {
+            method: "POST",
+            headers: {
+              "content-type": "application/json",
+              authorization: `Bearer ${tremendousKey}`,
+              "idempotency-key": claim.correlation,
+            },
+            body: JSON.stringify({
+              external_id: claim.correlation,
+              payment: { funding_source_id: claim.fundingRef },
+              reward: {
+                value: { denomination: Number((claim.amountCents / 100).toFixed(2)), currency_code: "USD" },
+                delivery: { method: "EMAIL" },
+                recipient: { email: claim.destinationRef, name: claim.workerId },
+              },
+            }),
+            redirect: "error",
+            signal: AbortSignal.timeout(timeoutMs),
+          });
+        } catch {
+          return { kind: "unknown" };
+        }
+        if (!res.ok) return classifyLiveHttpFailure(claim, res.status);
+        const body = (await res.json().catch(() => ({}))) as { id?: string; order?: { id?: string } };
+        const ref = (typeof body.order?.id === "string" ? body.order.id : typeof body.id === "string" ? body.id : "").trim();
+        if (!ref) return { kind: "unknown" };
+        rememberSettled(claim.correlation, ref);
+        return { kind: "settled", claim, externalRef: ref };
+      }
+
+      if (!stripeKey) {
+        return {
+          kind: "no_effect",
+          claim,
+          externalRef: "rejected:fiat_stripe:missing_credentials",
+        };
+      }
+      const form = new URLSearchParams({
+        amount: String(claim.amountCents),
+        currency: claim.currency,
+        destination: claim.destinationRef,
+        transfer_group: claim.taskId,
+        "metadata[taskId]": claim.taskId,
+        "metadata[proofId]": claim.proofId,
+        "metadata[workerId]": claim.workerId,
+        "metadata[correlation]": claim.correlation,
+      });
+      let res: Response;
+      try {
+        res = await fetchFn(`${stripeBase}/v1/transfers`, {
+          method: "POST",
+          headers: {
+            "content-type": "application/x-www-form-urlencoded",
+            authorization: `Bearer ${stripeKey}`,
+            "idempotency-key": claim.correlation,
+          },
+          body: form.toString(),
+          redirect: "error",
+          signal: AbortSignal.timeout(timeoutMs),
+        });
+      } catch {
+        return { kind: "unknown" };
+      }
+      if (!res.ok) return classifyLiveHttpFailure(claim, res.status);
+      const body = (await res.json().catch(() => ({}))) as { id?: string };
+      const ref = typeof body.id === "string" ? body.id.trim() : "";
+      if (!ref) return { kind: "unknown" };
+      rememberSettled(claim.correlation, ref);
+      return { kind: "settled", claim, externalRef: ref };
+    },
+
+    async lookup(claim: FiatPayoutClaim): Promise<FiatPayoutReadback> {
+      const cached = settledByCorrelation.get(claim.correlation);
+      if (cached) return { kind: "settled", claim, externalRef: cached };
+
+      if (claim.rail === "fiat_tremendous") {
+        if (!tremendousKey) return { kind: "unknown" };
+        let res: Response;
+        try {
+          res = await fetchFn(
+            `${tremendousBase}/api/v2/orders?external_id=${encodeURIComponent(claim.correlation)}`,
+            {
+              method: "GET",
+              headers: { authorization: `Bearer ${tremendousKey}` },
+              redirect: "error",
+              signal: AbortSignal.timeout(timeoutMs),
+            },
+          );
+        } catch {
+          return { kind: "unknown" };
+        }
+        if (!res.ok) return { kind: "unknown" };
+        const body = (await res.json().catch(() => ({}))) as {
+          orders?: Array<{ id?: string; external_id?: string }>;
+        };
+        const match = Array.isArray(body.orders)
+          ? body.orders.find((o) => o.external_id === claim.correlation && typeof o.id === "string" && o.id.trim().length > 0)
+          : undefined;
+        if (!match?.id) return { kind: "unknown" };
+        const ref = match.id.trim();
+        rememberSettled(claim.correlation, ref);
+        return { kind: "settled", claim, externalRef: ref };
+      }
+
+      if (!stripeKey) return { kind: "unknown" };
+      let res: Response;
+      try {
+        res = await fetchFn(
+          `${stripeBase}/v1/transfers?transfer_group=${encodeURIComponent(claim.taskId)}&limit=100`,
+          {
+            method: "GET",
+            headers: { authorization: `Bearer ${stripeKey}` },
+            redirect: "error",
+            signal: AbortSignal.timeout(timeoutMs),
+          },
+        );
+      } catch {
+        return { kind: "unknown" };
+      }
+      if (!res.ok) return { kind: "unknown" };
+      const body = (await res.json().catch(() => ({}))) as {
+        data?: Array<{
+          id?: string;
+          destination?: string;
+          amount?: number;
+          currency?: string;
+          metadata?: Record<string, string>;
+        }>;
+      };
+      const match = Array.isArray(body.data)
+        ? body.data.find(
+            (t) =>
+              typeof t.id === "string" &&
+              t.id.trim().length > 0 &&
+              t.metadata?.correlation === claim.correlation &&
+              t.destination === claim.destinationRef &&
+              t.amount === claim.amountCents,
+          )
+        : undefined;
+      if (!match?.id) return { kind: "unknown" };
+      const ref = match.id.trim();
+      rememberSettled(claim.correlation, ref);
+      return { kind: "settled", claim, externalRef: ref };
+    },
+  };
+}

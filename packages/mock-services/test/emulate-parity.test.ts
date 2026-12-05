@@ -1,5 +1,7 @@
 import { createHash } from "node:crypto";
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import http from "node:http";
+import https from "node:https";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -28,11 +30,13 @@ import {
   buildMockServicesEnv,
   createTwinFetch,
   getStripeTwinState,
+  installNodeHttpEgressGuard,
   installTwinFetch,
   normalizeMockServiceTag,
   rewriteUrlToTwin,
   SERVICE_FAULT_PATHS,
   startMockServices,
+  TwinExternalLeakError,
   type MockServicesServer,
 } from "../src/index.ts";
 
@@ -2016,5 +2020,72 @@ describe("vibestack/emulate control plane, namespace isolation, bug fixes, and p
     );
     expect(ebRes.ok).toBe(true);
     expect(ebRes.candidates.length).toBeGreaterThan(0);
+  });
+
+  it("blocks non-loopback Node http.request and https.request when installNodeHttpEgressGuard is enabled", async () => {
+    const guard = installNodeHttpEgressGuard({ env: { NODE_ENV: "test" } });
+    try {
+      expect(() => http.request("http://example.invalid/ping")).toThrow(TwinExternalLeakError);
+      expect(() => http.get("http://api.openai.com/v1/models")).toThrow(TwinExternalLeakError);
+      expect(() => https.request("https://example.invalid/v1/ping")).toThrow(TwinExternalLeakError);
+      expect(() => https.get(new URL("https://api.resend.com/emails"))).toThrow(TwinExternalLeakError);
+      expect(() => http.request({ hostname: "evil.example", port: 80, path: "/" })).toThrow(TwinExternalLeakError);
+      expect(() => https.request({ host: "api.daily.co:443", path: "/v1/rooms" })).toThrow(TwinExternalLeakError);
+
+      // Loopback Node http.request to the running mock server still succeeds
+      const statusCode = await new Promise<number>((resolve, reject) => {
+        const req = http.request(`${mock.url}/__control/state`, { method: "GET" }, (res) => {
+          res.resume();
+          res.on("end", () => resolve(res.statusCode ?? 0));
+        });
+        req.on("error", reject);
+        req.end();
+      });
+      expect(statusCode).toBe(200);
+    } finally {
+      guard.restore();
+    }
+
+    // Opt-in guardNodeHttp via installTwinFetch also fails closed on raw https.request and restores cleanly
+    const restoreTwin = installTwinFetch({
+      mockBaseUrl: mock.url,
+      env: { NODE_ENV: "test" },
+      guardNodeHttp: true,
+    });
+    try {
+      expect(() => https.request("https://api.example.invalid/blocked")).toThrow(TwinExternalLeakError);
+    } finally {
+      restoreTwin.restore();
+    }
+
+    // work-comms mirror endpoints (/emails, /v1/rooms, /meetings) with namespace isolation
+    const emailRes = await fetch(`${mock.url}/work-comms/emails`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-vibestack-namespace": "wc-ns-a" },
+      body: JSON.stringify({ to: ["eng@example.test"], subject: "Intro", text: "Hello" }),
+    });
+    expect(emailRes.status).toBe(200);
+
+    const roomRes = await fetch(`${mock.url}/work-comms/v1/rooms`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-vibestack-namespace": "wc-ns-a" },
+      body: JSON.stringify({ name: "intro-room-1", privacy: "private" }),
+    });
+    expect(roomRes.status).toBe(200);
+    expect(((await roomRes.json()) as { name: string }).name).toBe("intro-room-1");
+
+    const meetingRes = await fetch(`${mock.url}/work-comms/meetings`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-vibestack-namespace": "wc-ns-a" },
+      body: JSON.stringify({ title: "Hiring sync", participants: ["u1", "u2"] }),
+    });
+    expect(meetingRes.status).toBe(201);
+
+    const nsBState = (await (
+      await fetch(`${mock.url}/__control/state?namespace=wc-ns-b`)
+    ).json()) as {
+      state: { workComms: { emails: number; bouncedRecipients: string[]; meetings: number; dailyRooms: number } };
+    };
+    expect(nsBState.state.workComms).toEqual({ emails: 0, bouncedRecipients: [], meetings: 0, dailyRooms: 0 });
   });
 });

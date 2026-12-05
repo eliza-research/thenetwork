@@ -32,6 +32,8 @@ export type ProfileStepProps = Omit<ComponentProps<"section">, "children" | "tit
   consentText: string;
   /** Lanes offered on this surface (defaults to all three). */
   availableLanes?: readonly DomainId[];
+  /** Optional server-derived calendar day for age cutoff (falls back to client clock when omitted). */
+  today?: CalendarDate;
   /** A request runs: the controls refuse input but keep focus, and the button shows its busy label. */
   loading?: boolean;
   /** Why the page did not send the profile, or why the server refused it. */
@@ -40,11 +42,11 @@ export type ProfileStepProps = Omit<ComponentProps<"section">, "children" | "tit
   onSubmitProfile: () => void;
 };
 
-function minorAgeFromBirthdate(text: string): boolean {
+function minorAgeFromBirthdate(text: string, serverToday?: CalendarDate): boolean {
   const parts = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text.trim());
   if (!parts) return false;
   const birth: CalendarDate = { year: Number(parts[1]), month: Number(parts[2]), day: Number(parts[3]) };
-  const today = calendarDateOfDay(signupClockDay(Date.now()));
+  const today = serverToday ?? calendarDateOfDay(signupClockDay(Date.now()));
   if (!birthdateAccepted(birth, today)) return false;
   const age = ageOnDate(birth, today);
   return age >= 13 && age < 18;
@@ -61,6 +63,7 @@ export function ProfileStep({
   minJoinAge,
   consentText,
   availableLanes,
+  today,
   loading = false,
   error,
   birthdateError,
@@ -69,7 +72,7 @@ export function ProfileStep({
 }: ProfileStepProps) {
   const consentId = useId();
   const errorId = useId();
-  const minorOnly = minorAgeFromBirthdate(values.birthdate);
+  const minorOnly = minorAgeFromBirthdate(values.birthdate, today);
   const selectedDomains = values.domains ?? defaultLanesForApp(app, availableLanes);
   const startingLane = primaryLaneLabel(app);
   const submit = (event: FormEvent<HTMLFormElement>) => {

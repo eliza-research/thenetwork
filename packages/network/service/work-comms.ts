@@ -94,6 +94,19 @@ function videoMeetingsEndpoint(base: string, dailyMode: boolean): string {
   return `${clean}/meetings`;
 }
 
+function isResendEndpoint(url: string): boolean {
+  try {
+    return new URL(url).hostname.toLowerCase() === "api.resend.com";
+  } catch {
+    return false;
+  }
+}
+
+function dailyRoomName(oppId: string): string {
+  const slug = oppId.replace(/[^A-Za-z0-9_-]/g, "-").replace(/^-+|-+$/g, "").slice(0, 64);
+  return slug ? `ntwrk-${slug}` : "ntwrk-room";
+}
+
 function isDailyVideoProvider(url: string, env: Record<string, string | undefined>): boolean {
   if (env.VIDEO_MEETING_PROVIDER?.trim().toLowerCase() === "daily") return true;
   try {
@@ -129,6 +142,7 @@ export function workEmailTransportFromEnv(
   } else {
     endpoint = workEmailEndpoint(DEFAULT_RESEND_URL);
   }
+  const resendMode = isResendEndpoint(endpoint);
   const from = env.WORK_EMAIL_FROM?.trim() || DEFAULT_WORK_EMAIL_FROM;
   return {
     async send(req: WorkEmailDispatchRequest): Promise<WorkEmailDispatchResult> {
@@ -139,18 +153,19 @@ export function workEmailTransportFromEnv(
       }
       const cand = req.candidateEmail.trim();
       const mgr = req.managerEmail.trim();
-      const to = cand.toLowerCase() === mgr.toLowerCase() ? [cand] : [cand, mgr];
+      const sameRecipient = cand.toLowerCase() === mgr.toLowerCase();
+      const idempotencyKey = `work-email:${req.app}:${req.oppId}`;
       const payload = {
         from,
-        to,
+        to: [cand],
+        ...(sameRecipient ? {} : { cc: [mgr] }),
         subject: req.subject,
         text: bodyText,
         tags: [
           { name: "opportunity_id", value: req.oppId },
           { name: "app", value: req.app },
         ],
-        opportunityId: req.oppId,
-        idempotencyKey: `work-email:${req.app}:${req.oppId}`,
+        ...(resendMode ? {} : { opportunityId: req.oppId, idempotencyKey }),
       };
       try {
         const res = await fetchImpl(endpoint, {
@@ -159,7 +174,7 @@ export function workEmailTransportFromEnv(
           headers: {
             "content-type": "application/json",
             authorization: `Bearer ${apiKey}`,
-            "idempotency-key": payload.idempotencyKey,
+            "idempotency-key": idempotencyKey,
           },
           body: JSON.stringify(payload),
           signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
@@ -190,10 +205,9 @@ export function videoMeetingTransportFromEnv(
   _clock: Clock,
   fetchImpl: typeof fetch = fetch,
 ): VideoMeetingTransport | undefined {
-  const apiKey = env.VIDEO_MEETING_API_KEY?.trim();
-  const explicitDaily = env.VIDEO_MEETING_PROVIDER?.trim().toLowerCase() === "daily";
-  const rawUrl = env.VIDEO_MEETING_API_URL?.trim() || (explicitDaily ? DEFAULT_VIDEO_URL : "");
-  if (!apiKey || !rawUrl) return undefined;
+  const apiKey = env.VIDEO_MEETING_API_KEY?.trim() || env.DAILY_API_KEY?.trim();
+  const rawUrl = env.VIDEO_MEETING_API_URL?.trim() || DEFAULT_VIDEO_URL;
+  if (!apiKey) return undefined;
   const validated = resolvePublicHttpsUrl(rawUrl, { allowDevLoopback: true, env });
   if (!validated) return undefined;
   const resolvedBase = resolveDevLoopbackUrl(validated, validated, env);
@@ -209,14 +223,12 @@ export function videoMeetingTransportFromEnv(
       const startSec = Math.floor(req.startAt / 1000);
       const payload = dailyMode
         ? {
+            name: dailyRoomName(req.oppId),
             privacy: "private",
             properties: {
               nbf: Math.max(0, startSec - 600),
               exp: startSec + durationMinutes * 60 + 1800,
             },
-            title: req.title,
-            opportunityId: req.oppId,
-            idempotencyKey,
           }
         : {
             title: req.title,
@@ -277,8 +289,6 @@ export function videoMeetingTransportFromEnv(
               nbf: Math.max(0, startSec - 600),
               exp: startSec + durationMinutes * 60 + 1800,
             },
-            title: req.title,
-            opportunityId: req.oppId,
           }
         : {
             title: req.title,

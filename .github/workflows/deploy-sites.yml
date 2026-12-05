@@ -10,11 +10,14 @@
 #   pull request -> nothing here: ci.yml's fast job typechecks, builds the sites for production and verifies
 #                   the router in offline workerd. No PR previews: PR code never runs next to deploy tokens.
 #
-# Secrets (environment "production"): CLOUDFLARE_API_TOKEN (Cloudflare Pages: Edit).
+# Secrets (environment "production"): CLOUDFLARE_API_TOKEN (Cloudflare Pages: Edit),
+# R2_STATE_ACCESS_KEY_ID and R2_STATE_SECRET_ACCESS_KEY (durable Alchemy R2 state).
 # Manual repair-proxy-and-deploy additionally uses the production environment PLATFORM_PROXY_SECRET,
 # supplied by the owner, only to rotate this exact Pages binding.
 # Variables: CLOUDFLARE_ACCOUNT_ID, BACKEND_ORIGIN (default https://api.ntwrk.party),
-# TURNSTILE_SITE_KEY, BACKEND_LIVE ("true" adds /api/app to the smoke check).
+# TURNSTILE_SITE_KEY, BACKEND_LIVE ("true" adds /api/app to the smoke check),
+# ALCHEMY_STATE_STORE ("cloudflare" alternative to R2), R2_STATE_BUCKET, R2_STATE_PREFIX,
+# ALCHEMY_ALLOW_LOCAL_STATE ("1" explicitly opts in to ephemeral GitHub cache fallback).
 name: deploy-sites
 
 on:
@@ -230,7 +233,10 @@ jobs:
       - name: Pre-warm pinned Wrangler CLI
         if: github.event_name != 'workflow_dispatch' || inputs.pages_operation != 'inspect'
         run: pnpm dlx "wrangler@${WRANGLER_VERSION}" --version
-      - name: Restore Alchemy sites state
+      # Ephemeral cache fallback is only used when ALCHEMY_ALLOW_LOCAL_STATE=1 is explicitly set.
+      # Production deploys default to durable R2_STATE_* or ALCHEMY_STATE_STORE=cloudflare.
+      - name: Restore Alchemy sites state (local fallback only)
+        if: vars.ALCHEMY_ALLOW_LOCAL_STATE == '1'
         id: alchemy-state
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
@@ -250,6 +256,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
           ALCHEMY_STATE_STORE: ${{ vars.ALCHEMY_STATE_STORE }}
+          ALCHEMY_ALLOW_LOCAL_STATE: ${{ vars.ALCHEMY_ALLOW_LOCAL_STATE }}
           R2_STATE_BUCKET: ${{ vars.R2_STATE_BUCKET }}
           R2_STATE_PREFIX: ${{ vars.R2_STATE_PREFIX }}
           R2_STATE_ACCESS_KEY_ID: ${{ secrets.R2_STATE_ACCESS_KEY_ID }}
@@ -264,6 +271,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
           ALCHEMY_STATE_STORE: ${{ vars.ALCHEMY_STATE_STORE }}
+          ALCHEMY_ALLOW_LOCAL_STATE: ${{ vars.ALCHEMY_ALLOW_LOCAL_STATE }}
           R2_STATE_BUCKET: ${{ vars.R2_STATE_BUCKET }}
           R2_STATE_PREFIX: ${{ vars.R2_STATE_PREFIX }}
           R2_STATE_ACCESS_KEY_ID: ${{ secrets.R2_STATE_ACCESS_KEY_ID }}
@@ -272,8 +280,8 @@ jobs:
           BACKEND_LIVE: ${{ (vars.BACKEND_LIVE == 'true' || (github.event_name == 'workflow_dispatch' && (inputs.pages_operation == 'repair-and-deploy' || inputs.pages_operation == 'repair-proxy-and-deploy'))) && 'true' || 'false' }}
           NTWRK_ALLOW_DEPLOY: "1"
         run: bash scripts/alchemy.sh deploy --config deploy/sites.alchemy.ts --stage production --adopt --yes --no-input
-      - name: Save Alchemy sites state
-        if: (github.event_name == 'push' || inputs.pages_operation != 'inspect') && !cancelled() && steps.deploy.outcome != 'skipped'
+      - name: Save Alchemy sites state (local fallback only)
+        if: vars.ALCHEMY_ALLOW_LOCAL_STATE == '1' && (github.event_name == 'push' || inputs.pages_operation != 'inspect') && !cancelled() && steps.deploy.outcome != 'skipped'
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: .alchemy/state

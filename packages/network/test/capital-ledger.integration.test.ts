@@ -39,6 +39,26 @@ test.skipIf(!pgAvailable)("a restart replays the stored capital events into the 
     const replayed = restarted.runtimes.get("friends:nyc")!.capital;
     expect(replayed.ledger.all().map(e => [e.member, e.category, e.amount])).toEqual(live);
     expect(replayed.rejects()).toEqual([]);
+
+    // Live capital reader is wired into ConsentNetwork and reflects recorded capital across restarts.
+    const liveRt = restarted.runtimes.get("friends:nyc")!;
+    expect(liveRt.capital.capital).toBeDefined();
+    const baseCap = liveRt.capital.capital!.vouchCapacity("cap_nobody", t2);
+    const voucherCap = liveRt.capital.capital!.vouchCapacity("cap_voucher", t2);
+    expect(voucherCap).toBeGreaterThan(baseCap);
+    const beforeReach = liveRt.capital.capital!.organizingReach("cap_provider", t2);
+    const beforeEffort = liveRt.capital.capital!.effort("cap_provider", t2);
+    expect(beforeReach.max).toBeGreaterThanOrEqual(8);
+    expect(beforeEffort.conciergeResearchDepth).toBeGreaterThanOrEqual(3);
+    // Recording a confirmed abuse penalty immediately enforces the lever lock (vouchCapacity -> 0).
+    await liveRt.unitOfWork(() => {
+      liveRt.unit.capital.push(
+        { id: "member_activated:cap_voucher", t: t2 + 500, type: "member_activated", member: "cap_voucher" },
+        { id: "abuse:cap_voucher", t: t2 + 1000, type: "abuse_confirmed", member: "cap_voucher", kind: "spam" },
+      );
+    });
+    expect(liveRt.capital.capital!.vouchCapacity("cap_voucher", t2 + 2000)).toBe(0);
+    expect(liveRt.capital.capital!.organizingReach("cap_voucher", t2 + 2000).max).toBeLessThan(beforeReach.max);
   } finally {
     await first.close();
     await restarted?.close();
