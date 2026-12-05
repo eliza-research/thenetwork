@@ -28,4 +28,10 @@ describe("LocalFsTrajectoryBlobStore root path containment", () => {
     const loaded = await store.get("runs/2026/a.bin");
     expect(loaded).toEqual(new Uint8Array([9, 8, 7]));
   });
+
+  test("preserves valid keys when rooted at filesystem root '/' while still rejecting '.'", async () => {
+    const rootStore = new LocalFsTrajectoryBlobStore("/");
+    await expect(rootStore.get(".")).rejects.toThrow("escapes root");
+    await expect(rootStore.get("nonexistent-trajectory-blob-store-key-xyz")).resolves.toBeUndefined();
+  });
 });
