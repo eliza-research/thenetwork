@@ -128,7 +128,13 @@ export class AimdController {
     this.lastUpdatedAtMs = nowMs;
 
     const retryFromHeader = parseRetryAfterHeader(feedback.retryAfterHeader, nowMs);
-    const retryMs = Math.max(feedback.retryAfterMs ?? 0, retryFromHeader ?? 0);
+    const explicitRetryMs =
+      typeof feedback.retryAfterMs === "number" &&
+      Number.isFinite(feedback.retryAfterMs) &&
+      feedback.retryAfterMs > 0
+        ? Math.min(MAX_RETRY_AFTER_MS, Math.ceil(feedback.retryAfterMs))
+        : 0;
+    const retryMs = Math.max(explicitRetryMs, retryFromHeader ?? 0);
     if (retryMs > 0) {
       this.nextAllowedAtMs = Math.max(this.nextAllowedAtMs, nowMs + retryMs);
     }
