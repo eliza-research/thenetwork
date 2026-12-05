@@ -11,6 +11,7 @@ import {
   type ExternalRecProviderId,
 } from "@thenetwork/core";
 import { SQL } from "../../core/src/runtime/postgres.ts";
+import { dropDb, migratedDb, pgAvailable } from "./pg.ts";
 import {
   CompositeExternalRecProvider,
   CraigslistProvider,
@@ -51,6 +52,7 @@ import {
   validateExchangeTierEligibility,
 } from "../../network/src/exchange.ts";
 import { getCityPack } from "../../../apps/marketing/src/city-registry.ts";
+import { ExternalFallbackOrchestrator } from "../../network/service/fallback.ts";
 
 const START_MS = Date.UTC(2026, 10, 15, 14, 0, 0);
 
@@ -723,6 +725,69 @@ describe("external-recs: Pareto providers (LocalExchangeDeepLink, Luma/Eventbrit
     expect(filterExcludedEmployers([], ["Acme"])).toEqual([]);
   });
 
+  test("solo concierge fallback lists only events in the member's city when the city term sits inside another place name", async () => {
+    const clock = new SimClock(START_MS);
+    const fetchMock: ExternalRecFetchFn = async (input) => {
+      const url = String(input);
+      if (url.includes("/v1/calendar/list-events")) {
+        return jsonResponse({
+          entries: [
+            ["evt-la", "Silver Lake Pottery Night", "Clay Hall, Los Angeles, CA"],
+            ["evt-atl", "Midtown Film Club", "Peachtree Cinema, Atlanta, GA"],
+            ["evt-lv", "Desert Sunrise Hike", "Red Rock Visitor Center, Las Vegas, NV"],
+            ["evt-mnl", "Makati Jazz Evening", "Ayala Triangle, Manila, Philippines"],
+          ].map(([id, name, address]) => ({
+            event: {
+              api_id: id,
+              name,
+              description: "Open to newcomers",
+              url: `https://lu.ma/${id}`,
+              start_at: "2026-11-22T16:00:00Z",
+              geo_address_info: { full_address: address },
+            },
+          })),
+        });
+      }
+      if (url.includes("/v3/organizations/org-99/events/")) {
+        return jsonResponse({
+          events: [{
+            id: "eb-orl",
+            name: { text: "Lake Eola Board Game Social" },
+            description: { text: "Casual games by the lake" },
+            url: "https://www.eventbrite.com/e/lake-eola-games-5501",
+            start: { utc: "2026-11-22T17:00:00Z" },
+            venue: { name: "Lakeside Pavilion", address: { city: "Orlando" } },
+          }],
+        });
+      }
+      return jsonResponse({}, 404);
+    };
+    const fallback = new ExternalFallbackOrchestrator({
+      clock,
+      provider: new CompositeExternalRecProvider({
+        clock,
+        providers: [new LumaEventsProvider(), new EventbriteEventsProvider()],
+        allowLiveNetwork: true,
+        fetchImpl: fetchMock,
+        env: { LUMA_API_KEY: "l-key", EVENTBRITE_API_TOKEN: "eb-tok", EVENTBRITE_ORG_ID: "org-99" },
+      }),
+    });
+    const res = await fallback.fetchRecommendations(null, {
+      appId: "friends",
+      memberId: "m-la" as never,
+      memberAge: 30,
+      city: "la",
+      domain: "friendship",
+      kind: "ExtPublicEvent",
+      candidateTags: [],
+      inNetworkCount: 0,
+      hoursWaited: 48,
+      memberRequested: true,
+      limit: 5,
+    });
+    expect(res.recs.map(r => r.url)).toEqual(["https://lu.ma/evt-la"]);
+  });
+
   test("SimulatedExternalProvider supports all 5 launch cities cleanly with zero network", async () => {
     const clock = new SimClock(START_MS);
     const cities: City[] = ["nyc", "sf", "la", "chicago", "miami"];
@@ -812,6 +877,18 @@ describe("local exchange parser & marketing supply-gap bridge", () => {
     expect(canRenewExchangeItem({ status: "active", renewalCount: 3 })).toBe(false);
     expect(validateExchangeTierEligibility("Q0Quarantine", { category: "items", priceCents: 1000 }, 0).allowed).toBe(false);
     expect(validateExchangeTierEligibility("Q3HighSignal", { category: "housing", priceCents: 200_000 }, 2).allowed).toBe(true);
+  });
+
+  test("parseExchangeCommand keeps the member's city when a city name or alias sits inside another word", () => {
+    const cityOf = (text: string, defaultCity: City) => {
+      const parsed = parseExchangeCommand(text, { age: 30, source: "thread", defaultCity });
+      return parsed.kind === "command" && parsed.command.kind === "create" ? parsed.command.draft.city : parsed.kind;
+    };
+    expect(cityOf("LIST The New Yorker back issues 2019-2024 $15", "sf")).toBe("sf");
+    expect(cityOf("ISO sober roommate for a shared 2br, $1100/mo", "nyc")).toBe("nyc");
+    expect(cityOf("LIST Chicagoan deep dish pan $20", "nyc")).toBe("nyc");
+    expect(cityOf("LIST road bike $300, pickup in Brooklyn", "sf")).toBe("nyc");
+    expect(cityOf("LIST road bike $300, pickup in Chicago", "nyc")).toBe("chicago");
   });
 
   test("marketing city-registry aligns with core externalSlugs", async () => {
@@ -1716,13 +1793,13 @@ describe("external-recs: Wave 3A accuracy, real tags, past-event filtering, univ
     expect(directRanked[0]!.id).toBe("luma-chess-best");
   });
 
-  test("migration 0126_external_prospect_recontact_count.sql is idempotent and enforces recontact_count >= 0 on platform.external_prospects", async () => {
+  test.skipIf(!pgAvailable)("migration 0126_external_prospect_recontact_count.sql is idempotent and enforces recontact_count >= 0 on platform.external_prospects", async () => {
     const migrationPath = resolve(import.meta.dirname, "../../db/migrations/0126_external_prospect_recontact_count.sql");
     const sqlText = readFileSync(migrationPath, "utf8");
     expect(sqlText.toLowerCase()).toContain("add column if not exists recontact_count");
     expect(sqlText.toLowerCase()).toContain("check (recontact_count >= 0)");
 
-    const pgUrl = process.env.NETWORK_DATABASE_URL?.trim() || "postgres://nubs@localhost:54339/network";
+    const pgUrl = await migratedDb("external_prospect_recontact");
     const db = new SQL({ url: pgUrl, max: 1 });
     try {
       await db.unsafe(sqlText);
@@ -1740,6 +1817,7 @@ describe("external-recs: Wave 3A accuracy, real tags, past-event filtering, univ
       expect(cols[0]!.column_default).toBe("0");
     } finally {
       await db.close();
+      await dropDb(pgUrl);
     }
   });
 });

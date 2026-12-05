@@ -10,7 +10,7 @@ import { dropDb, migratedDb, pgAvailable } from "../../platform/test/pg.ts";
 import { BlooioAdapter } from "../service/channel.ts";
 import { NetworkService } from "../service/service.ts";
 import { lateArrivalNotice } from "../../core/src/generated/groupLateArrival.ts";
-import { lateArrivalDeliveryId, parseLateArrivalDeliveryId } from "../src/group-late-arrival.ts";
+import { lateArrivalDeliveryId, parseLateArrivalDeliveryId, parseLateArrivalReport } from "../src/group-late-arrival.ts";
 import { storedLateArrivalCurrent } from "../src/network.ts";
 import { copy } from "../src/copy.ts";
 import { Mini, START } from "./mini.ts";
@@ -88,6 +88,9 @@ test("future-tense late warnings, 'late by N min', and 3-digit ETAs reach the bo
     "I’m running 120 minutes late",
     "I’m running 10 minutes behind",
     "I’m running behind",
+    "I’m running an hour late",
+    "I’ll be half an hour late",
+    "sorry, running late by an hour",
   ]) {
     const { world, oppId, meetingAt } = await booked();
     const mark = world.mark();
@@ -100,6 +103,9 @@ test("future-tense late warnings, 'late by N min', and 3-digit ETAs reach the bo
     expect(notices.every(notice => !notice.reply && notice.meta.proposalId === oppId), body).toBe(true);
   }
 
+  expect(parseLateArrivalReport("I’m running an hour late")).toEqual({ isLate: true, etaMinutes: 60 });
+  expect(parseLateArrivalReport("I’ll be half an hour late")).toEqual({ isLate: true, etaMinutes: 30 });
+  expect(parseLateArrivalReport("I’ll be there in an hour")).toEqual({ isLate: false });
   const { world, meetingAt } = await booked();
   const mark = world.mark();
   world.clock.set(meetingAt - HOUR);

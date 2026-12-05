@@ -693,15 +693,17 @@ function nameOf(t: string, original: string, ctx: ReaderContext): PhotoReading |
 
 function deleteOf(t: string, original: string, ctx: ReaderContext): PhotoReading | null {
   const core = t.replace(/^please,?\s+/, "").replace(/,?\s+please$/, "");
-  const m = /^(?:delete|remove) (.+)$/.exec(core);
+  const m = /^(?:delete|remove|erase) (.+)$/.exec(core);
   if (!m) return null;
-  const words = wordsOf(m[1]!);
+  const words = wordsOf(m[1]!.replace(/(?<=^(?:(?:my|the|a|an|this|that) )?(?:photo|pic|picture))[,.!]? (?:please|pls|thanks|thank you|thx)$/, ""));
   const toks = numberLists(words);
   const listed = toks.length === 1 && toks[0]!.nums !== undefined;
   const described = words.length >= 3 && words[0] === "the" && (NOUNS.has(words[words.length - 1]!) || words[words.length - 1] === "one");
-  if (!listed && !described) return null;
+  const unnamed = /^(?:(?:my|the|a|an|this|that) )?(?:photo|pic|picture)$/.test(words.join(" "));
+  if (!listed && !described && !unnamed) return null;
   const s = scopeOf(ctx, null, false);
-  const r = resolve(words, s, flagsOf(words.join(" "), original, s), 1);
+  const ref = unnamed ? ["photo"] : words;
+  const r = resolve(ref, s, flagsOf(ref.join(" "), original, s), 1);
   return { kind: "delete", result: r.result, numbers: numbersOf(r.result.chosen) };
 }
 
@@ -735,7 +737,14 @@ function splitFromTarget(tail: string[], ctx: ReaderContext): Target | null {
 }
 
 function takeBackOf(t: string, original: string, ctx: ReaderContext): PhotoReading | null {
-  const core = t.replace(/^please,?\s+/, "").replace(/,?\s+please$/, "");
+  const plain = t.replace(/^please,?\s+/, "").replace(/,?\s+please$/, "");
+  let core = t.replace(/\?+$/, "").replace(/,?\s+please$/, "");
+  for (;;) {
+    const stripped = core.replace(/^(?:hey|sorry|actually|ok|okay|wait|please|pls),?\s+/, "").replace(/^(?:can|could|would|will) you\s+/, "");
+    if (stripped === core) break;
+    core = stripped;
+  }
+  if (core !== plain && (/^take (?:it|that|them) back$/.test(core) || /^(?:unsend|take back) (?:it|that|them|those)$/.test(core))) return null;
   const back = /^take back (.+)$/.exec(core);
   const split = /^take (.+) back(?: from (.+))?$/.exec(core);
   const splitTarget = split && split[2] !== undefined ? splitFromTarget(wordsOf(split[2]), ctx) : null;

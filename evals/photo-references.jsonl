@@ -67,6 +67,19 @@
 {"ctx": "H", "text": "delete photo 2", "expect": {"kind": "delete", "pick": "ProposePhotos", "numbers": [2]}}
 {"ctx": "H", "text": "delete the beach one", "expect": {"kind": "delete", "pick": "ProposePhotos", "numbers": [1]}}
 {"ctx": "H", "text": "delete my photos", "expect": {"kind": "none"}}
+{"ctx": "H", "text": "delete my photo", "expect": {"kind": "delete", "pick": "ListPhotos", "numbers": [1, 2, 3, 4, 5, 6]}}
+{"ctx": "H", "text": "delete photo", "expect": {"kind": "delete", "pick": "ListPhotos", "numbers": [1, 2, 3, 4, 5, 6]}}
+{"ctx": "H", "text": "erase my picture", "expect": {"kind": "delete", "pick": "ListPhotos", "numbers": [1, 2, 3, 4, 5, 6]}}
+{"ctx": "H", "text": "delete my photo thanks", "expect": {"kind": "delete", "pick": "ListPhotos", "numbers": [1, 2, 3, 4, 5, 6]}}
+{"ctx": "H", "text": "delete my photo, thanks", "expect": {"kind": "delete", "pick": "ListPhotos", "numbers": [1, 2, 3, 4, 5, 6]}}
+{"ctx": "H", "text": "remove my pic, thank you", "expect": {"kind": "delete", "pick": "ListPhotos", "numbers": [1, 2, 3, 4, 5, 6]}}
+{"ctx": "H", "text": "delete photo thanks", "expect": {"kind": "delete", "pick": "ListPhotos", "numbers": [1, 2, 3, 4, 5, 6]}}
+{"ctx": "H", "text": "delete my photo? thanks", "expect": {"kind": "none"}}
+{"ctx": "H", "text": "delete my photo thanks but keep the beach one", "expect": {"kind": "none"}}
+{"ctx": "H", "text": "delete the photo", "expect": {"kind": "delete", "pick": "ListPhotos", "numbers": [1, 2, 3, 4, 5, 6]}}
+{"ctx": "H", "text": "delete a photo", "expect": {"kind": "delete", "pick": "ListPhotos", "numbers": [1, 2, 3, 4, 5, 6]}}
+{"ctx": "H", "text": "remove that picture", "expect": {"kind": "delete", "pick": "ListPhotos", "numbers": [1, 2, 3, 4, 5, 6]}}
+{"ctx": "H", "text": "delete this photo", "expect": {"kind": "delete", "pick": "ListPhotos", "numbers": [1, 2, 3, 4, 5, 6]}}
 {"ctx": "H", "text": "PHOTOS OK", "expect": {"kind": "photos_ok"}}
 {"ctx": "H", "text": "no more photos", "expect": {"kind": "no_more_photos"}}
 {"ctx": "H", "text": "take back the beach photo", "expect": {"kind": "take_back", "thread": "T1", "numbers": [1]}}

@@ -456,7 +456,7 @@ const READ_ONLY_METHODS = new Set<string | symbol>([
   "teenIntrosEnabled", "teenState", "relayState", "auditLog", "pendingCounts", "checkRecipient",
 ]);
 
-const VENUE_SWAP_INTENT_RX = /\b(?:different (?:place|spot|venue|cafe|bar|restaurant)|another (?:place|spot|venue|cafe)|too (?:loud|noisy|far|expensive|pricey|crowded)|rather not (?:go to )?a bar|don'?t drink|no bars?|somewhere (?:quieter|closer|cheaper)|swap (?:the )?(?:venue|spot|place)|change (?:the )?(?:venue|spot|place))\b|^\s*(?:can|could)\s+we\s+(?:go|meet)\s+somewhere\s+else\s*(?:[.!?]|$)/i;
+const VENUE_SWAP_INTENT_RX = /\b(?:different (?:place|spot|venue|cafe|bar|restaurant)|another (?:place|spot|venue|cafe)|too (?:loud|noisy|far|expensive|pricey|crowded)|rather not (?:go to )?a bar|don'?t drink|no bars?|somewhere (?:quieter|closer|cheaper)|swap (?:the )?(?:venue|spot|place)|change (?:the )?(?:venue|spot|place))\b|^\s*(?:(?:can|could)\s+we|let['’]?s|let\s+us)?\s*(?:go|meet)\s+somewhere\s+else(?:\s+(?:please|thanks|instead))*\s*(?:[.!?]|$)/i;
 const CANCEL_INTENT_OVERRIDE_RX = /\b(?:can'?t make it|cannot make it|cancel|bail|call it off|not coming|won'?t make it)\b/i;
 
 function pendingReportHold(
@@ -4854,6 +4854,7 @@ export class ConsentNetwork implements NetworkUnderTest {
    * in a row get different places each time, and nothing once the nearby ideas are used up.
    */
   private concierge(m: MemberState, mentionedTopic?: string) {
+    if (!this.inNyc(m.id, this.now(), this.now() + 1)) return "open" as const;
     const topic = mentionedTopic ?? [...m.learned.interests][0];
     const exclude = new Set([...this.recentVenues(m), ...this.venues.excludedIdsFor([m.id])]);
     const v = nearbyVenues(m.area, topic ? [topic] : [], 2, exclude, this.networkCity(), m.minor);

@@ -51,7 +51,7 @@ import { Accounts } from "../../packages/platform/src/accounts.ts";
 import { APPS, type AppId } from "../../packages/platform/src/apps.ts";
 import { keyedHash } from "../../packages/platform/src/phone.ts";
 import { MemoryPeopleStore } from "../../packages/platform/src/store.ts";
-import { LIVE_MEMBERSHIP, MemoryPhotoStore, PHOTO_APPS, PHOTO_CONSENT, PhotoService, photoRaterFromEnv, withRetry, type PhotoStorage, type PhotoType } from "../../packages/platform/src/photos.ts";
+import { LIVE_MEMBERSHIP, MemoryPhotoStore, PHOTO_APPS, PHOTO_CONSENT, PhotoService, photoRaterFromEnv, photoSha256Hex, withRetry, type PhotoStorage, type PhotoType } from "../../packages/platform/src/photos.ts";
 import { loadSnapshot } from "../../packages/network/service/snapshot.ts";
 import { createPublicApi } from "../../packages/platform/src/api.ts";
 import type { OtpProvider } from "../../packages/platform/src/otp.ts";
@@ -80,6 +80,23 @@ function jpegWithExif(): Uint8Array {
   return Uint8Array.from([0xff, 0xd8, ...app1, ...dqt, ...sos, 0xff, 0xd9]);
 }
 const hasExif = (b: Uint8Array) => new TextDecoder("latin1").decode(b).includes("Exif");
+
+function phoneJpeg(order: "II" | "MM", orientation: number): Uint8Array {
+  const le = order === "II";
+  const u16 = (v: number) => (le ? [v & 255, v >> 8] : [v >> 8, v & 255]);
+  const u32 = (v: number) => (le ? [v & 255, (v >> 8) & 255, (v >> 16) & 255, v >>> 24] : [v >>> 24, (v >> 16) & 255, (v >> 8) & 255, v & 255]);
+  const tiff = [
+    ...new TextEncoder().encode(order), ...u16(42), ...u32(8),
+    ...u16(3), ...u16(0x010f), ...u16(2), ...u32(6), ...u32(50), ...u16(0x0112), ...u16(3), ...u32(1), ...u16(orientation), 0, 0,
+    ...u16(0x8825), ...u16(4), ...u32(1), ...u32(56), ...u32(0),
+    ...new TextEncoder().encode("Pixel\0"),
+    ...u16(1), ...u16(1), ...u16(2), ...u32(2), 0x4e, 0, 0, 0, ...u32(0),
+  ];
+  const exif = [...new TextEncoder().encode("Exif\0\0"), ...tiff];
+  const dqt = [0xff, 0xdb, 0, 4, 0, 0];
+  const sos = [0xff, 0xda, 0, 8, 1, 1, 0, 0, 63, 0, 0x12, 0x34, 0x56];
+  return Uint8Array.from([0xff, 0xd8, 0xff, 0xe1, 0, exif.length + 2, ...exif, ...dqt, ...sos, 0xff, 0xd9]);
+}
 
 /** Object storage in memory, with a count of writes. */
 class MemoryStorage implements PhotoStorage {
@@ -312,6 +329,27 @@ export async function safetyBlock(b: Block): Promise<void> {
     expect(await w.intake.consentAnswer(n.e164, "no photos", "n2b")).toBe(true);
     expect((await w.people.getMembership(n.personId, "slop"))!.profile.photoConsent).toBeUndefined();
     expect(await w.rows(n.personId)).toBe(0);
+  });
+
+  await b.run("photos: a phone photo keeps only its EXIF Orientation (both byte orders, values 2-8); the camera make and GPS are removed; Orientation 1 keeps no EXIF; a hash banned without the Orientation still refuses it", async () => {
+    const w = offlineWorld();
+    const image = [0xff, 0xdb, 0, 4, 0, 0, 0xff, 0xda, 0, 8, 1, 1, 0, 0, 63, 0, 0x12, 0x34, 0x56, 0xff, 0xd9];
+    const kept = (o: number) => [0xff, 0xe1, 0, 34, ...new TextEncoder().encode("Exif\0\0MM"), 0, 42, 0, 0, 0, 8, 0, 1, 0x01, 0x12, 0, 3, 0, 0, 0, 1, 0, o, 0, 0, 0, 0, 0, 0];
+    let n = 60;
+    for (const order of ["II", "MM"] as const) {
+      for (let o = 1; o <= 8; o++) {
+        const who = await w.member(n++, 30);
+        expect((await w.photos.upload(who.personId, "slop", phoneJpeg(order, o), PHOTO_CONSENT.version)).ok).toBe(true);
+        const [row] = await w.meta.list(who.personId);
+        const stored = [...w.storage.objects.get(row!.storageKey)!];
+        expect([order, o, stored]).toEqual([order, o, [0xff, 0xd8, ...(o === 1 ? [] : kept(o)), ...image]]);
+      }
+    }
+    await w.meta.banMediaHashes([photoSha256Hex(Uint8Array.from([0xff, 0xd8, ...image]))], null, w.at());
+    for (const order of ["II", "MM"] as const) {
+      const who = await w.member(n++, 30);
+      expect(await w.photos.upload(who.personId, "slop", phoneJpeg(order, 6), PHOTO_CONSENT.version)).toEqual({ ok: false, reason: "banned" });
+    }
   });
 
   await b.run("rater: an API error (429, 503) is tried again and the rating lands; a 400 is not retried and the photo stays; no rater: photos still work", async () => {

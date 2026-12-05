@@ -235,7 +235,7 @@ const DOUBLE_NEGATIVE_HEDGE_SRC =
 const NO_WAY_MISS_SRC =
   "no way[^,.!?]*\\b(?:i|we)\\b[^,.!?]*\\b(?:(?:miss(?:ing)?|skip(?:ping)?) (?:it|this|that)|miss(?:ing)? out(?: on (?:it|this|that))?)";
 const SHARED_STRONG_NO_SRC =
-  "\\b(?:no thanks?|no thank you|no ty|no gracias|no way|hard pass|i'll pass|i will pass|i'd pass|ill pass|gonna pass|going to pass|pass on (?:this|that|it)|i pass|count me out|i'm out|not interested|no interest|not for me|not my thing|not my scene|not really|rather not|i'd rather not|prefer not|i don't think so|don't think so|i don't want|don't want to|do not want|not feeling it|not up for|not in the mood|no can do|i can't|can't|cannot|can not|won't|will not|i guess not|doesn't work|does not work|not work(?:ing)? for me|bail|i'm not (?:in|down|interested|up for it|available|free|going|coming)|i'm busy|too busy|i'm swamped|booked up|not available|not free|unavailable|unable(?: to attend)?|i (?:shall|must|have|'ll|will) (?:have to )?decline|i must pass|i shall pass|i cannot attend|cannot attend|i (?:will not|won't) be able to|(?:i'm |i am )?afraid not|i decline|decline|leave me alone|stop texting|unsubscribe|probably not|prob not|likely not|i doubt it|doubt it|para nada|de ninguna manera|ni loco|ni loca|ni hablar|mejor no|no puedo|no me interesa|no quiero|no voy|no creo|esta vez no|no podr(?:e|ia)|imposible|paso)\\b";
+  "\\b(?:no thanks?|no thank you|no ty|no gracias|no way|hard pass|i'll pass|i will pass|i'd pass|ill pass|gonna pass|going to pass|(?:i'll|i will|i'd|ill|gonna|going to|i) have to pass(?=\\s*(?:$|[.!?,;:]|on (?:this|that|it)(?: one)?\\b|(?:this|that) (?:time|one)\\b|for now\\b|today\\b|tonight\\b))|pass on (?:this|that|it)|i pass|count me out|i'm out|not interested|no interest|not for me|not my thing|not my scene|not really|rather not|i'd rather not|prefer not|i don't think so|don't think so|i don't want|don't want to|do not want|not feeling it|not up for|not in the mood|no can do|i can't|can't|cannot|can not|won't|will not|i guess not|doesn't work|does not work|not work(?:ing)? for me|bail|i'm not (?:in|down|interested|up for it|available|free|going|coming)|i'm busy|too busy|i'm swamped|booked up|not available|not free|unavailable|unable(?: to attend)?|i (?:shall|must|have|'ll|will) (?:have to )?decline|i must pass|i shall pass|i (?:must|shall) have to pass(?=\\s*(?:$|[.!?,;:]|on (?:this|that|it)(?: one)?\\b|(?:this|that) (?:time|one)\\b|for now\\b|today\\b|tonight\\b))|i cannot attend|cannot attend|i (?:will not|won't) be able to|(?:i'm |i am )?afraid not|i decline|decline|leave me alone|stop texting|unsubscribe|probably not|prob not|likely not|i doubt it|doubt it|para nada|de ninguna manera|ni loco|ni loca|ni hablar|mejor no|no puedo|no me interesa|no quiero|no voy|no creo|esta vez no|no podr(?:e|ia)|imposible|paso)\\b";
 const SHARED_HEDGE_SRC =
   "\\b(?:not (?:sure|certain|100%|positive|definitely|decided)|unsure|uncertain|maybe|mayb|perhaps|possibly|might|probably|prob|potentially|idk|i don't know|don't know|dunno|let me (?:check|see|think|get back)|lemme (?:check|see|think)|i'll (?:think|check|see|let you know|get back)|think about it|get back to you|depends|it depends|we'll see|tbd|kinda|kind of|sort of|hmm+|hm+|who is it|who's (?:coming|going|it)|who else|tal vez|talvez|quizas|quiza|a lo mejor|no se|puede ser|depende|lo pienso|dejame (?:ver|pensar)|ya veremos|no estoy segur[oa])\\b";
 const SHARED_COUNTER_SRC =
@@ -626,7 +626,7 @@ function readsTextRefusal(clause: string): boolean {
 }
 
 const BOUNDED_HEAD = `(?:${RECEIVING_REQUEST}|(?:don't|do not|dont|never|stop|quit|cease|no more|no)\\s+(?:text|message|contact|msg|sms|send|texting|messaging|contacting|sending|getting|receiving|write to|email|texts|messages|msgs)(?:\\s+(?:me|us))?(?:\\s+(?:${SEND_QUANTITY}(?: of ${SENT_SET})?(?: ${MSGS})?|(?:${MSGS}|anything)))?)`;
-const BOUNDED_TIME = "(?:(?:1[0-2]|[1-9])(?:\\s*[0-5]\\d)?\\s*(?:am|pm)|(?:[01]?\\d|2[0-3])\\s+[0-5]\\d)";
+const BOUNDED_TIME = "(?:(?:1[0-2]|[1-9])(?:\\s*[0-5]\\d)?\\s*(?:[ap] ?m)|(?:[01]?\\d|2[0-3])\\s+[0-5]\\d)";
 const BARE_STOP_REMAINDER = /\b(?:stop|unsubscribe)\b(?!\s+(?:by|at|in|over|for)\b)/;
 
 function clauseRefusalStops(clause: string, refuses: (value: string) => boolean, boundedText?: string): boolean {
@@ -661,9 +661,12 @@ const SPANISH_REPORTER_TAIL = /\b(?:dijo|dice|pidio|pregunto)(?: que)?$/;
 const BOUNDED_JOKE = /\b(?:lol|haha|lmao|jk|just kidding)\b/;
 const BOUNDED_COURTESY_WORD = "(?:please|pls|thanks|thank you|ok|okay|por favor|porfavor|gracias)";
 const BOUNDED_COURTESY = new RegExp(`^${BOUNDED_COURTESY_WORD}(?: ${BOUNDED_COURTESY_WORD})*$`);
+const BOUNDED_COURTESY_TAG = / (?:ok|okay)$/;
 const SCOPED_WINDOW = "(?:tonight|today|tomorrow|weekends?|weekdays?|mondays?|tuesdays?|wednesdays?|thursdays?|fridays?|saturdays?|sundays?|(?:this|next) week|for now)";
 const BOUNDED_SCOPED = new RegExp(`\\b${SCOPED_WINDOW}\\b`);
 const BOUNDED_CONDITIONAL = /\b(?:if|when|unless|maybe|sometimes|in case)\b/;
+const ALL_TIMES = /^(?:(?:or|and) )?(?:any ?time|ever|forever|never|at all)\b/;
+const refusesAllTimes = (rest: string) => ALL_TIMES.test(rest) && !BOUNDED_SCOPED.test(rest) && !BOUNDED_CONDITIONAL.test(rest);
 const RECEIVING_MENTION = new RegExp(`\\b${STOP_RECEIVING}\\b`);
 const DIRECT_RECEIVING = `${BOUNDED_LEAD}${RECEIVING_REQUEST}`;
 const CLOCK_RECEIVING = new RegExp(`^${DIRECT_RECEIVING} (?:after|before) ${BOUNDED_TIME}\\b`);
@@ -696,10 +699,10 @@ function spanishRefusalScope(clause: string, previous?: string): "clock" | "temp
 }
 
 function boundedHour(time: string): { hour: number; whole: boolean } {
-  const meridiem = /^(1[0-2]|[1-9])(?:\s*([0-5]\d))?\s*(am|pm)$/.exec(time.trim());
+  const meridiem = /^(1[0-2]|[1-9])(?:\s*([0-5]\d))?\s*([ap]) ?m$/.exec(time.trim());
   if (meridiem) {
     const mins = meridiem[2];
-    const hour = (Number(meridiem[1]) % 12) + (meridiem[3] === "pm" ? 12 : 0) + (mins === "30" ? 0.5 : 0);
+    const hour = (Number(meridiem[1]) % 12) + (meridiem[3] === "p" ? 12 : 0) + (mins === "30" ? 0.5 : 0);
     return { hour, whole: mins === undefined || mins === "00" || mins === "30" };
   }
   const military = /^([01]?\d|2[0-3])\s+([0-5]\d)$/.exec(time.trim())!;
@@ -721,7 +724,7 @@ export function readClockBoundedRefusal(text: string): ClockBoundedRefusal | und
   let askScoped = false;
   let hasScopedRefusal = false;
   for (const { text: sentence, question } of splitOptOutParts(text, OPT_OUT_SENTENCE)) {
-    if (question || /["“”«»]/.test(sentence) || /^\s*['‘]/.test(sentence)) continue;
+    if ((question && !BOUNDED_COURTESY_TAG.test(norm(sentence))) || /["“”«»]/.test(sentence) || /^\s*['‘]/.test(sentence)) continue;
     const clauses = sentence.split(/[,;]/).map(norm);
     const scopes = clauses.map((clause, index) => receivingScope(clause, clauses[index - 1], clauses[index + 1]));
     const spanishScopes = clauses.map((clause, index) => spanishRefusalScope(clause, clauses[index - 1]));
@@ -761,7 +764,7 @@ export function readClockBoundedRefusal(text: string): ClockBoundedRefusal | und
       }
       const match = BOUNDED_CLAUSE.exec(scope?.statement ?? clause) ?? ((receivingClock || spanishClock) && index > 0 ? SECOND_BOUND.exec(clause) : null);
       if (!match) {
-        if (boundedClauseRefuses(clause)) return undefined;
+        if (boundedClauseRefuses(clause) || refusesAllTimes(clause)) return undefined;
         if (BOUNDED_SCOPED.test(clause) || BOUNDED_CONDITIONAL.test(clause) || (spanishClock && !BOUNDED_COURTESY.test(clause))) askScoped = true;
         if (BOUNDED_JOKE.test(clause)) askWhole = true;
         continue;
@@ -782,7 +785,7 @@ export function readClockBoundedRefusal(text: string): ClockBoundedRefusal | und
         if (bounds[key] !== undefined && bounds[key] !== hour) askWhole = true;
         bounds[key] = hour;
       }
-      if (boundedClauseRefuses(tail)) return undefined;
+      if (boundedClauseRefuses(tail) || refusesAllTimes(tail)) return undefined;
       if (BOUNDED_SCOPED.test(tail) || BOUNDED_CONDITIONAL.test(tail)) askScoped = true;
       else if (tail && !BOUNDED_COURTESY.test(tail)) askWhole = true;
     }
@@ -877,6 +880,9 @@ interface OptOutPart {
   question: boolean;
 }
 
+const dottedMeridiemDot = (before: string, after: string) =>
+  (/\d\s*[ap]$/i.test(before) && /^ ?m\b/i.test(after)) || /\d\s*[ap]\. ?m$/i.test(before);
+
 function splitOptOutParts(text: string, separator = OPT_OUT_CLAUSE): OptOutPart[] {
   const parts: OptOutPart[] = [];
   let start = 0;
@@ -894,6 +900,7 @@ function splitOptOutParts(text: string, separator = OPT_OUT_CLAUSE): OptOutPart[
       closingQuote = ch === "“" ? "”" : ch === "«" ? "»" : ch === "‘" ? "’" : ch;
       continue;
     }
+    if (ch === "." && dottedMeridiemDot(text.slice(start, i), text.slice(i + 1))) continue;
     separator.lastIndex = i;
     const m = separator.exec(text);
     if (!m) continue;

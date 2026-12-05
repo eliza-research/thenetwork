@@ -198,16 +198,19 @@ function sampleProfile(w: World, r: Rung, p: MatchProfile, result: SearchResult)
   if (result.exact && !same) fault(r.faults.oracle, `${at} ${p.id}: exact search differs from brute force`);
 }
 
-function measureRung(app: AppId, lane: MatchLane, n: number, world: PlantedWorld, seed = 1): Rung {
+function measureRung(app: AppId, lane: MatchLane, n: number, world: PlantedWorld, seed = 1, sliceIndex = 0, sliceCount = 1): Rung {
   const pack = packOf(app);
   const { input } = plantedEngineInput({ seed: `matching-${seed}`, n, lanes: [lane], app, world });
   const w = new World(input, resolveConfig(shippedConfig(pack, seed)), flatEmbed, pack);
   const profiles = w.match.profiles;
+  const start = sliceCount > 1 ? Math.floor((profiles.length * sliceIndex) / sliceCount) : 0;
+  const end = sliceCount > 1 ? Math.floor((profiles.length * (sliceIndex + 1)) / sliceCount) : profiles.length;
   const t = performance.now();
-  const results = profiles.map(p => w.match.candidates(p));
+  const results = new Array<SearchResult | undefined>(profiles.length);
+  for (let i = start; i < end; i++) results[i] = w.match.candidates(profiles[i]!);
   const ms = Math.round(performance.now() - t);
   const r: Rung = {
-    world, app, lane, n, profiles: profiles.length, exact: 0, checkClosed: 0, touchClosed: 0, checks: 0, touches: 0, segmentShare: 0, ms,
+    world, app, lane, n, profiles: end - start, exact: 0, checkClosed: 0, touchClosed: 0, checks: 0, touches: 0, segmentShare: 0, ms,
     core: w.match.tally(), gaps: [], notFull: 0, budgeted: { window: 0, ranges: 0, shortest: 0, partnerSegments: 0 },
     sample: { profiles: 0, window: 0, feasible: 0, touches: 0, bounds: 0, checks: 0, capped: 0, cappedChecks: 0, cappedNeed: 0, maskRefused: 0, refusals: new Map(), exact: noOracle(), budgeted: noOracle() },
     faults: { cost: noFaults(), oracle: noFaults(), bound: noFaults(), segment: noFaults(), mask: noFaults(), replica: noFaults() },
@@ -215,7 +218,8 @@ function measureRung(app: AppId, lane: MatchLane, n: number, world: PlantedWorld
   const at = `${world} N ${n} ${lane}`;
   if (!profiles.length) fault(r.faults.cost, `${at}: no ${lane} profiles`);
   const { searchBudget, searchLimit } = laneLimits(lane);
-  for (const [i, p] of profiles.entries()) {
+  for (let i = start; i < end; i++) {
+    const p = profiles[i]!;
     const result = results[i]!;
     checkSearchCost(r.faults.cost, p, result, at);
     r.checks += result.checks; r.touches += result.touches;
@@ -235,8 +239,89 @@ function measureRung(app: AppId, lane: MatchLane, n: number, world: PlantedWorld
     fault(r.faults.cost, `${at}: tally ${r.core.checks} checks / ${r.core.touches} touches differs from ${r.checks} / ${r.touches}`);
   }
   const order = new Rng(hash32("scale-sample", world, app, lane, n)).shuffle(profiles.map((_, i) => i));
-  for (const i of order.slice(0, SAMPLE)) sampleProfile(w, r, profiles[i]!, results[i]!);
+  for (const i of order.slice(0, SAMPLE)) {
+    if (i >= start && i < end) sampleProfile(w, r, profiles[i]!, results[i]!);
+  }
   return r;
+}
+
+function mergeRungSlices(slices: readonly Rung[]): Rung {
+  const first = slices[0]!;
+  const refusals = new Map<string, number>();
+  const coreRefusals: Record<string, number> = {};
+  const gaps: number[] = [];
+  for (const s of slices) {
+    gaps.push(...s.gaps);
+    for (const [k, v] of s.sample.refusals) refusals.set(k, (refusals.get(k) ?? 0) + v);
+    for (const [k, v] of Object.entries(s.core.refusals ?? {})) coreRefusals[k] = (coreRefusals[k] ?? 0) + v;
+  }
+  const sum = (pick: (s: Rung) => number): number => slices.reduce((t, s) => t + pick(s), 0);
+  const mergeOracle = (pick: (s: Rung) => Oracle): Oracle => ({
+    searches: sum(s => pick(s).searches),
+    hits: sum(s => pick(s).hits),
+    wanted: sum(s => pick(s).wanted),
+    regret: sum(s => pick(s).regret),
+  });
+  return {
+    world: first.world, app: first.app, lane: first.lane, n: first.n,
+    profiles: sum(s => s.profiles),
+    exact: sum(s => s.exact),
+    checkClosed: sum(s => s.checkClosed),
+    touchClosed: sum(s => s.touchClosed),
+    checks: sum(s => s.checks),
+    touches: sum(s => s.touches),
+    segmentShare: sum(s => s.segmentShare),
+    ms: Math.max(...slices.map(s => s.ms)),
+    core: {
+      members: sum(s => s.core.members),
+      checks: sum(s => s.core.checks),
+      touches: sum(s => s.core.touches),
+      exact: sum(s => s.core.exact),
+      budgeted: sum(s => s.core.budgeted),
+      empty: sum(s => s.core.empty),
+      largestUnseenBound: Math.max(...slices.map(s => s.core.largestUnseenBound)),
+      bounds: sum(s => s.core.bounds),
+      checksAfterSettled: sum(s => s.core.checksAfterSettled),
+      boundViolations: sum(s => s.core.boundViolations),
+      packBoundViolations: sum(s => s.core.packBoundViolations),
+      classCapViolations: sum(s => s.core.classCapViolations),
+      touchClosed: sum(s => s.core.touchClosed),
+      checkClosed: sum(s => s.core.checkClosed),
+      memoHits: sum(s => s.core.memoHits),
+      refusals: coreRefusals,
+    },
+    gaps,
+    notFull: sum(s => s.notFull),
+    budgeted: {
+      window: sum(s => s.budgeted.window),
+      ranges: sum(s => s.budgeted.ranges),
+      shortest: sum(s => s.budgeted.shortest),
+      partnerSegments: sum(s => s.budgeted.partnerSegments),
+    },
+    sample: {
+      profiles: sum(s => s.sample.profiles),
+      window: sum(s => s.sample.window),
+      feasible: sum(s => s.sample.feasible),
+      touches: sum(s => s.sample.touches),
+      bounds: sum(s => s.sample.bounds),
+      checks: sum(s => s.sample.checks),
+      capped: sum(s => s.sample.capped),
+      cappedChecks: sum(s => s.sample.cappedChecks),
+      cappedNeed: sum(s => s.sample.cappedNeed),
+      maskRefused: sum(s => s.sample.maskRefused),
+      refusals,
+      exact: mergeOracle(s => s.sample.exact),
+      budgeted: mergeOracle(s => s.sample.budgeted),
+    },
+    faults: {
+      cost: mergeFaults(slices.map(s => s.faults.cost)),
+      oracle: mergeFaults(slices.map(s => s.faults.oracle)),
+      bound: mergeFaults(slices.map(s => s.faults.bound)),
+      segment: mergeFaults(slices.map(s => s.faults.segment)),
+      mask: mergeFaults(slices.map(s => s.faults.mask)),
+      replica: mergeFaults(slices.map(s => s.faults.replica)),
+    },
+  };
 }
 
 export function runLadder(app: AppId, world: PlantedWorld, sizes: readonly number[], lanes = lanesOf(packOf(app))): Rung[] {
@@ -266,7 +351,7 @@ function deserializeRung(raw: Record<string, unknown>): Rung {
   };
 }
 
-function runRungWorker(scriptPath: string, spec: RungSpec, outFile: string): Promise<Rung> {
+function runRungWorker(scriptPath: string, spec: RungSpec, outFile: string, sliceIndex = 0, sliceCount = 1): Promise<Rung> {
   return new Promise((resolve, reject) => {
     const args = [
       ...process.execArgv,
@@ -276,6 +361,7 @@ function runRungWorker(scriptPath: string, spec: RungSpec, outFile: string): Pro
       "--world", spec.world,
       "--lane", spec.lane,
       "--n", String(spec.n),
+      ...(sliceCount > 1 ? ["--slice-index", String(sliceIndex), "--slice-count", String(sliceCount)] : []),
     ];
     const child = spawn(process.execPath, args, { env: process.env, stdio: ["ignore", "pipe", "pipe"] });
     const errChunks: Buffer[] = [];
@@ -284,7 +370,7 @@ function runRungWorker(scriptPath: string, spec: RungSpec, outFile: string): Pro
     child.on("close", (code, signal) => {
       if (code !== 0 || !existsSync(outFile)) {
         const stderr = Buffer.concat(errChunks).toString("utf8").trim();
-        reject(new Error(`scale rung worker failed (${spec.app}/${spec.world}/${spec.lane}/N=${spec.n}, exit=${code}, signal=${signal}): ${stderr}`));
+        reject(new Error(`scale rung worker failed (${spec.app}/${spec.world}/${spec.lane}/N=${spec.n}${sliceCount > 1 ? ` slice ${sliceIndex + 1}/${sliceCount}` : ""}, exit=${code}, signal=${signal}): ${stderr}`));
         return;
       }
       try {
@@ -297,7 +383,7 @@ function runRungWorker(scriptPath: string, spec: RungSpec, outFile: string): Pro
 }
 
 async function runRungsParallel(specs: readonly RungSpec[], concurrency: number): Promise<Rung[]> {
-  if (concurrency <= 1 || specs.length <= 1) {
+  if (concurrency <= 1 || (specs.length <= 1 && !specs.some(s => s.n >= 50_000))) {
     return specs.map(spec => {
       console.log(`  ${spec.app}: ${spec.world} ${spec.lane} ladder N ${spec.n}`);
       return measureRung(spec.app, spec.lane, spec.n, spec.world);
@@ -306,18 +392,36 @@ async function runRungsParallel(specs: readonly RungSpec[], concurrency: number)
   const scriptPath = fileURLToPath(import.meta.url);
   const tmpDir = mkdtempSync(join(tmpdir(), "thenetwork-scale-"));
   const results = new Array<Rung>(specs.length);
-  const order = specs.map((spec, idx) => ({ spec, idx })).sort((a, b) => b.spec.n - a.spec.n || a.idx - b.idx);
-  let cursor = 0;
+  const largeSpecs = specs.map((spec, idx) => ({ spec, idx })).filter(x => x.spec.n >= 50_000).sort((a, b) => b.spec.n - a.spec.n || a.idx - b.idx);
+  const smallSpecs = specs.map((spec, idx) => ({ spec, idx })).filter(x => x.spec.n < 50_000).sort((a, b) => b.spec.n - a.spec.n || a.idx - b.idx);
   try {
-    const workers = Math.min(concurrency, order.length);
-    await Promise.all(Array.from({ length: workers }, async () => {
-      while (cursor < order.length) {
-        const item = order[cursor++]!;
-        console.log(`  ${item.spec.app}: ${item.spec.world} ${item.spec.lane} ladder N ${item.spec.n}`);
-        const outFile = join(tmpDir, `rung-${item.idx}.json`);
-        results[item.idx] = await runRungWorker(scriptPath, item.spec, outFile);
+    // Run large rungs (N >= 50k, ~3-4 GB RSS each) sequentially across rungs, sliced across at most 2 workers so 16 GB runners never OOM-thrash.
+    const largeSlices = Math.min(2, concurrency);
+    for (const item of largeSpecs) {
+      console.log(`  ${item.spec.app}: ${item.spec.world} ${item.spec.lane} ladder N ${item.spec.n}${largeSlices > 1 ? ` (${largeSlices} slices)` : ""}`);
+      if (largeSlices <= 1) {
+        const outFile = join(tmpDir, `rung-${item.idx}-0.json`);
+        results[item.idx] = await runRungWorker(scriptPath, item.spec, outFile, 0, 1);
+      } else {
+        const slices = await Promise.all(
+          Array.from({ length: largeSlices }, (_, s) =>
+            runRungWorker(scriptPath, item.spec, join(tmpDir, `rung-${item.idx}-${s}.json`), s, largeSlices)),
+        );
+        results[item.idx] = mergeRungSlices(slices);
       }
-    }));
+    }
+    if (smallSpecs.length > 0) {
+      let cursor = 0;
+      const workers = Math.min(concurrency, smallSpecs.length);
+      await Promise.all(Array.from({ length: workers }, async () => {
+        while (cursor < smallSpecs.length) {
+          const item = smallSpecs[cursor++]!;
+          console.log(`  ${item.spec.app}: ${item.spec.world} ${item.spec.lane} ladder N ${item.spec.n}`);
+          const outFile = join(tmpDir, `rung-${item.idx}.json`);
+          results[item.idx] = await runRungWorker(scriptPath, item.spec, outFile);
+        }
+      }));
+    }
     return results;
   } finally {
     rmSync(tmpDir, { recursive: true, force: true });
@@ -501,7 +605,9 @@ if (import.meta.main) {
     const world = valueOf("world") as PlantedWorld;
     const lane = valueOf("lane") as MatchLane;
     const n = Number(valueOf("n"));
-    const rung = measureRung(app, lane, n, world);
+    const sliceIndex = Number(valueOf("slice-index") ?? "0");
+    const sliceCount = Number(valueOf("slice-count") ?? "1");
+    const rung = measureRung(app, lane, n, world, 1, sliceIndex, sliceCount);
     writeFileSync(rungOut, JSON.stringify(serializeRung(rung)));
     process.exit(0);
   }

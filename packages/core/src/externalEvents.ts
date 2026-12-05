@@ -1340,6 +1340,9 @@ export async function dispatchMeetupCreateEvent(
       ? (createEvent.event as Record<string, unknown>)
       : {};
   const eventExternalId = String(eventObj.id ?? "");
+  if (!eventExternalId) {
+    return { ok: false, status: executed.status, reason: "meetup_event_not_found", data: executed.data };
+  }
   const eventUrl = typeof eventObj.eventUrl === "string" ? eventObj.eventUrl : undefined;
   return {
     ok: true,

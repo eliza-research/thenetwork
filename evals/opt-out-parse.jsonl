@@ -31,6 +31,13 @@
 {"text":"don't send me anything ever again","match":"likely"}
 {"text":"don't send me any more texts after 10pm","match":"none"}
 {"text":"stop sending me any more texts after 10pm","match":"none"}
+{"text":"don't text me after 10 p.m.","match":"none"}
+{"text":"Don't text me after 11 p.m. or before 8 a.m.","match":"none"}
+{"text":"don't text me after 10 p.m. STOP","match":"likely"}
+{"text":"dont text me after 10 p.m. ever again","match":"likely"}
+{"text":"Don't text me after 10 p.m. or at all","match":"likely"}
+{"text":"don't text me after 10 p. m.","match":"none"}
+{"text":"don't text me after 10 p.m. ok?","match":"none"}
 {"text":"pls stop","match":"likely"}
 {"text":"STOP!!!","match":"exact"}
 {"text":"stop it","match":"likely"}
