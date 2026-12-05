@@ -40,6 +40,10 @@ function effectiveKFloor(requested?: number): number {
   return Math.max(K_ANONYMITY_FLOOR, requested ?? K_ANONYMITY_FLOOR);
 }
 
+function suppressedCount(sensitiveSlice: boolean, raw: number, kFloor: number): boolean {
+  return sensitiveSlice && raw > 0 && raw < kFloor;
+}
+
 function median(values: number[]): number | null {
   if (values.length === 0) return null;
   const sorted = [...values].sort((a, b) => a - b);
@@ -434,18 +438,21 @@ export class AnalyticsEngine {
     const steps: FunnelStep[] = FUNNEL_STAGES.map((stage, idx) => {
       const rawCount = counts.get(stage) ?? 0;
       const prevRaw = idx > 0 ? (counts.get(FUNNEL_STAGES[idx - 1]!) ?? 0) : rawCount;
-      const suppressed = sensitiveSlice && rawCount > 0 && rawCount < kFloor;
+      const suppressed = suppressedCount(sensitiveSlice, rawCount, kFloor);
+      const prevSuppressed = suppressedCount(sensitiveSlice, prevRaw, kFloor);
+      const stageDeltas = deltas.get(stage)!;
       return {
         stage,
         count: suppressed ? 0 : rawCount,
         suppressed,
-        conversionFromPrev: suppressed || prevRaw === 0 ? 0 : round4(rawCount / prevRaw),
-        conversionFromStart: suppressed || firstNonZero === 0 ? 0 : round4(rawCount / firstNonZero),
-        medianTimeFromPrevMs: suppressed ? null : median(deltas.get(stage)!),
+        conversionFromPrev: suppressed || prevRaw === 0 || prevSuppressed ? 0 : round4(rawCount / prevRaw),
+        conversionFromStart: suppressed || firstNonZero === 0 || suppressedCount(sensitiveSlice, firstNonZero, kFloor) ? 0 : round4(rawCount / firstNonZero),
+        medianTimeFromPrevMs: suppressed || prevSuppressed || (sensitiveSlice && stageDeltas.length < kFloor) ? null : median(stageDeltas),
       };
     });
 
     const totalDrops = [...dropOffCounts.values()].reduce((s, n) => s + n, 0);
+    const anyDropSuppressed = [...dropOffCounts.values()].some(raw => suppressedCount(sensitiveSlice, raw, kFloor));
     const dropOffReasons: DropOffReasonCount[] = CHURN_REASON_CODES
       .filter(code => (dropOffCounts.get(code) ?? 0) > 0)
       .map(reason => {
@@ -454,13 +461,14 @@ export class AnalyticsEngine {
         return {
           reason,
           count: suppressed ? 0 : raw,
-          share: suppressed || totalDrops === 0 ? 0 : round4(raw / totalDrops),
+          share: suppressed || anyDropSuppressed || totalDrops === 0 ? 0 : round4(raw / totalDrops),
           suppressed,
         };
       })
       .sort((a, b) => b.count - a.count || a.reason.localeCompare(b.reason));
 
-    return { steps, dropOffReasons, totalActors: actorStages.size, kFloor };
+    const totalActors = steps.some(step => step.suppressed) || anyDropSuppressed || suppressedCount(sensitiveSlice, actorStages.size, kFloor) ? 0 : actorStages.size;
+    return { steps, dropOffReasons, totalActors, kFloor };
   }
 
   private computeFunnelFromRollups(filter: AnalyticsFilter, kFloor: number, sensitiveSlice: boolean): FunnelResult {
@@ -495,17 +503,19 @@ export class AnalyticsEngine {
     const steps: FunnelStep[] = FUNNEL_STAGES.map((stage, idx) => {
       const raw = counts.get(stage) ?? 0;
       const prevRaw = idx > 0 ? (counts.get(FUNNEL_STAGES[idx - 1]!) ?? 0) : raw;
-      const suppressed = sensitiveSlice && raw > 0 && raw < kFloor;
+      const suppressed = suppressedCount(sensitiveSlice, raw, kFloor);
+      const prevSuppressed = suppressedCount(sensitiveSlice, prevRaw, kFloor);
       return {
         stage,
         count: suppressed ? 0 : raw,
         suppressed,
-        conversionFromPrev: suppressed || prevRaw === 0 ? 0 : round4(raw / prevRaw),
-        conversionFromStart: suppressed || firstNonZero === 0 ? 0 : round4(raw / firstNonZero),
-        medianTimeFromPrevMs: suppressed ? null : median(medians.get(stage)!),
+        conversionFromPrev: suppressed || prevRaw === 0 || prevSuppressed ? 0 : round4(raw / prevRaw),
+        conversionFromStart: suppressed || firstNonZero === 0 || suppressedCount(sensitiveSlice, firstNonZero, kFloor) ? 0 : round4(raw / firstNonZero),
+        medianTimeFromPrevMs: suppressed || prevSuppressed ? null : median(medians.get(stage)!),
       };
     });
-    return { steps, dropOffReasons: [], totalActors: firstNonZero, kFloor };
+    const totalActors = steps.some(step => step.suppressed) || suppressedCount(sensitiveSlice, firstNonZero, kFloor) ? 0 : firstNonZero;
+    return { steps, dropOffReasons: [], totalActors, kFloor };
   }
 
   computeCohortMatrix(filter: AnalyticsFilter = {}): CohortMatrix {

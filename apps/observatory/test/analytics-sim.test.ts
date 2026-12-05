@@ -3,12 +3,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
+  AnalyticsEngine,
   DAY,
   HOUR,
   K_ANONYMITY_FLOOR,
   OpenAILLM,
   SimClock,
   setGlobalTrajectoryRecorder,
+  type FunnelEvent,
+  type FunnelResult,
   type TrajectorySpan,
 } from "@thenetwork/core";
 import { createServer, MODE_HEADER, type ObservatoryServer } from "../src/server.ts";
@@ -426,5 +429,125 @@ describe("Observatory analytics, trajectories, mocks, and unified sim backend", 
     });
     expect(ctrlR.status).toBe(403);
     expect((await ctrlR.json() as { code: string }).code).toBe("real_only");
+  });
+
+  it("suppresses funnel totalActors, ratios, shares, and medianTimeFromPrevMs on sensitive slices without k-anonymity leaks", async () => {
+    const server = await startGameServer();
+    expect((await fetch(`${server.url}/api/control`, {
+      method: "POST",
+      headers: authHeaders(ADMIN_TOKEN, { "content-type": "application/json", [MODE_HEADER]: "game" }),
+      body: JSON.stringify({ type: "step", ms: 2 * DAY }),
+    })).status).toBe(200);
+
+    const sensitiveRes = await fetch(`${server.url}/api/analytics/funnel?ageBand=13-17`, {
+      headers: authHeaders(ANALYST_TOKEN),
+    });
+    expect(sensitiveRes.status).toBe(200);
+    const liveFunnel = await sensitiveRes.json() as FunnelResult;
+    if (liveFunnel.steps.some(s => s.suppressed) || liveFunnel.dropOffReasons.some(r => r.suppressed)) {
+      expect(liveFunnel.totalActors).toBe(0);
+    }
+    for (let i = 0; i < liveFunnel.steps.length; i++) {
+      const step = liveFunnel.steps[i]!;
+      const prev = i > 0 ? liveFunnel.steps[i - 1]! : step;
+      if (step.suppressed || prev.suppressed) {
+        expect(step.conversionFromPrev).toBe(0);
+        expect(step.medianTimeFromPrevMs).toBeNull();
+      }
+    }
+
+    const start = Date.UTC(2026, 9, 5, 12);
+    const teenEvent = (id: number, stage: FunnelEvent["stage"], actorKey: string, offsetMs = 0): FunnelEvent => ({
+      eventId: `ev_${id}`,
+      occurredAt: start + offsetMs,
+      appId: "friends",
+      city: "nyc",
+      stage,
+      actorKey,
+      ageBand: "13-17",
+    });
+
+    const engine = new AnalyticsEngine({ clock: new SimClock(start) });
+    const events: FunnelEvent[] = [];
+    for (let i = 0; i < 3; i++) {
+      events.push(teenEvent(i, "site_visit", `teen_${i}`, 0));
+      events.push(teenEvent(10 + i, "cta_triggered", `teen_${i}`, 1_000));
+    }
+    for (let i = 0; i < 3; i++) events.push(teenEvent(20 + i, "cta_triggered", `actor_${i}`, 2_000));
+    engine.ingestEvents(events);
+
+    const funnel = engine.computeFunnel({ appId: "friends", ageBand: "13-17" });
+    const siteVisit = funnel.steps.find(s => s.stage === "site_visit")!;
+    const cta = funnel.steps.find(s => s.stage === "cta_triggered")!;
+    expect(siteVisit.suppressed).toBe(true);
+    expect(siteVisit.count).toBe(0);
+    expect(cta.count).toBe(6);
+    expect(cta.conversionFromPrev).toBe(0);
+    expect(cta.conversionFromStart).toBe(0);
+    expect(cta.medianTimeFromPrevMs).toBeNull();
+    expect(funnel.totalActors).toBe(0);
+
+    const sparseDeltaEngine = new AnalyticsEngine({ clock: new SimClock(start) });
+    const sparseEvents: FunnelEvent[] = [];
+    for (let i = 0; i < 6; i++) sparseEvents.push(teenEvent(100 + i, "site_visit", `sv_${i}`, 0));
+    for (let i = 0; i < 3; i++) sparseEvents.push(teenEvent(110 + i, "cta_triggered", `sv_${i}`, 1_500));
+    for (let i = 0; i < 3; i++) sparseEvents.push(teenEvent(120 + i, "cta_triggered", `only_cta_${i}`, 2_500));
+    sparseDeltaEngine.ingestEvents(sparseEvents);
+    const sparseFunnel = sparseDeltaEngine.computeFunnel({ appId: "friends", ageBand: "13-17" });
+    const sparseCta = sparseFunnel.steps.find(s => s.stage === "cta_triggered")!;
+    expect(sparseCta.suppressed).toBe(false);
+    expect(sparseCta.count).toBe(6);
+    expect(sparseCta.medianTimeFromPrevMs).toBeNull();
+
+    const rollupEngine = new AnalyticsEngine({ clock: new SimClock(start) });
+    rollupEngine.ingestRollups([
+      {
+        day: "2026-10-05",
+        appId: "friends",
+        city: "nyc",
+        desireLane: null,
+        channel: null,
+        campaignId: null,
+        ageBand: "13-17",
+        stage: "site_visit",
+        eventCount: 3,
+        uniqueActors: 3,
+        medianTtfvMs: 500,
+      },
+      {
+        day: "2026-10-05",
+        appId: "friends",
+        city: "nyc",
+        desireLane: null,
+        channel: null,
+        campaignId: null,
+        ageBand: "13-17",
+        stage: "cta_triggered",
+        eventCount: 6,
+        uniqueActors: 6,
+        medianTtfvMs: 1_200,
+      },
+    ]);
+    const rollupFunnel = rollupEngine.computeFunnel({ appId: "friends", ageBand: "13-17" });
+    expect(rollupFunnel.steps.find(s => s.stage === "site_visit")?.suppressed).toBe(true);
+    const rollupCta = rollupFunnel.steps.find(s => s.stage === "cta_triggered")!;
+    expect(rollupCta.conversionFromPrev).toBe(0);
+    expect(rollupCta.conversionFromStart).toBe(0);
+    expect(rollupCta.medianTimeFromPrevMs).toBeNull();
+    expect(rollupFunnel.totalActors).toBe(0);
+
+    const dropEngine = new AnalyticsEngine({ clock: new SimClock(start) });
+    const dropEvents: FunnelEvent[] = [];
+    for (let i = 0; i < 6; i++) dropEvents.push({ ...teenEvent(200 + i, "site_visit", `actor_${i}`), churnReason: "drop_pre_verify" });
+    for (let i = 0; i < 2; i++) dropEvents.push({ ...teenEvent(210 + i, "site_visit", `teen_${i}`), churnReason: "churn_explicit_stop" });
+    dropEngine.ingestEvents(dropEvents);
+    const dropFunnel = dropEngine.computeFunnel({ appId: "friends", ageBand: "13-17" });
+    const shown = dropFunnel.dropOffReasons.find(r => r.reason === "drop_pre_verify")!;
+    const hidden = dropFunnel.dropOffReasons.find(r => r.reason === "churn_explicit_stop")!;
+    expect(hidden.suppressed).toBe(true);
+    expect(hidden.count).toBe(0);
+    expect(shown.count).toBe(6);
+    expect(shown.share).toBe(0);
+    expect(dropFunnel.totalActors).toBe(0);
   });
 });
