@@ -21,7 +21,6 @@ describe("posting update command", () => {
       ["Change the pay on my data analyst posting to $100k-$130k", { payMin: 100, payMax: 130 }],
       ["Change my data analyst posting's pay to $100k-$130k", { payMin: 100, payMax: 130 }],
       ["Change the salary on my data analyst posting to $100k-$130k", { payMin: 100, payMax: 130 }],
-      ["Change the salary on my data analyst posting to $100k", {}],
       ["Update my data analyst posting — now remote", { mode: "remote" }],
       ["Edit my data analyst posting: $100k-$130k", { payMin: 100, payMax: 130 }],
     ];
@@ -33,6 +32,15 @@ describe("posting update command", () => {
     }
   });
 
+  test("a single salary amount asks for the pay range instead of reading back the stored range", () => {
+    const step = readPostingText("Change the salary on my data analyst posting to $100k", ctx);
+    expect(step?.ready).toBe(false);
+    expect(step?.text).toBe(POSTING_COPY.askPay);
+    expect(step?.draft).toMatchObject({ id: "job-1", title: "data analyst" });
+    expect(step?.draft?.payMin).toBeUndefined();
+    expect(step?.draft?.payMax).toBeUndefined();
+  });
+
   test("a refusal, a question, or an idiom about updating does not start an update", () => {
     for (const text of [
       "don't update my data analyst posting",
@@ -42,8 +50,13 @@ describe("posting update command", () => {
       "change our minds about the data analyst posting",
       "change the subject of my data analyst posting",
       "change my opinion about the data analyst posting",
+      "change my job, I hate it",
+      "change my post-work plans",
+      "change my job",
+      "edit my post",
     ]) {
       expect(readPostingText(text, ctx), text).toBeUndefined();
+      expect(readPostingText(text, { ...ctx, postings: [] }), text).toBeUndefined();
     }
   });
 });
