@@ -910,7 +910,7 @@ export function isSocialPlaybookChannel(
   );
 }
 
-const OBJECTION_AI_RE = /\b(are\s+you\s+(?:an?\s+)?(?:ai|bot|robot|automated|human|real)|is\s+(?:it|this|that)\s+(?:an?\s+)?(?:ai|bot|automated)|bot\?|ai\?)\b/i;
+const OBJECTION_AI_RE = /\b(are\s+you\s+(?:an?\s+)?(?:ai|bot|robot|automated|human|real)|is\s+(?:it|this|that)\s+(?:an?\s+)?(?:ai|bot|robot|automated|human)|bot\?|ai\?)\b/i;
 const OBJECTION_SPAM_RE = /\b(spam|scam|mlm|pyramid|phishing|legit|fake|sketchy|cold\s+pitch)\b/i;
 const OBJECTION_PRIVACY_RE = /\b(privacy|data|sell\s+my\s+info|phone\s+number|scrape|tracking|private)\b/i;
 const OBJECTION_FREE_RE =
