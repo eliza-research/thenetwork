@@ -21,7 +21,8 @@ export function parseProfileReviewWithdrawalRequest(value: unknown): ProfileRevi
   if (!value || typeof value !== "object" || Array.isArray(value)) return;
   const v = value as Record<string, unknown>;
   if (Object.keys(v).length !== keys.length || Object.keys(v).some(k => !keys.includes(k)) || v.version !== 2
-    || !["withdraw", "delete", "readback"].includes(String(v.operation)) || !["ntwrk", "slop", "friends", "peon"].includes(String(v.app))
+    || typeof v.operation !== "string" || !["withdraw", "delete", "readback"].includes(v.operation)
+    || typeof v.app !== "string" || !["ntwrk", "slop", "friends", "peon"].includes(v.app)
     || !uuid(v.personId) || !id(v.memberId) || !uuid(v.connectionId) || !uuid(v.withdrawalId) || !uuid(v.requestNonce)) return;
   return value as ProfileReviewWithdrawalRequest;
 }
@@ -45,7 +46,7 @@ export function parseProfileReviewWithdrawalProof(value: unknown, request: Profi
     || (v.cutoffAt as number) < 0 || (v.cutoffAt as number) > (v.issuedAt as number)
     || (v.issuedAt as number) > now || (v.expiresAt as number) <= now || (v.expiresAt as number) <= (v.issuedAt as number)
     || (v.expiresAt as number) - (v.issuedAt as number) > 30_000
-    || !["blooio", "twilio"].includes(String(v.channel))
+    || typeof v.channel !== "string" || !["blooio", "twilio"].includes(v.channel)
     || typeof v.messageId !== "string" || !/^[A-Za-z0-9_:.-]{1,200}$/u.test(v.messageId) || !digest(v.commandSha256)) return;
   return value as ProfileReviewWithdrawalProof;
 }
