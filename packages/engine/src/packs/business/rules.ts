@@ -76,9 +76,105 @@ export function jobTypeOk(c: CandidateProfile, j: JobProfile): boolean {
   return c.jobTypes.has(j.jobType);
 }
 
-export function timezoneOk(c: CandidateProfile, j: JobProfile): boolean {
+const IANA_UTC_OFFSET_HOURS: Readonly<Record<string, number>> = {
+  "utc": 0,
+  "gmt": 0,
+  "etc/utc": 0,
+  "etc/gmt": 0,
+  "pacific/honolulu": -10,
+  "america/anchorage": -9,
+  "america/los_angeles": -8,
+  "america/vancouver": -8,
+  "america/tijuana": -8,
+  "us/pacific": -8,
+  "pst": -8,
+  "pdt": -7,
+  "america/denver": -7,
+  "america/phoenix": -7,
+  "america/edmonton": -7,
+  "us/mountain": -7,
+  "mst": -7,
+  "mdt": -6,
+  "america/chicago": -6,
+  "america/mexico_city": -6,
+  "america/winnipeg": -6,
+  "us/central": -6,
+  "cst": -6,
+  "cdt": -5,
+  "america/new_york": -5,
+  "america/toronto": -5,
+  "america/detroit": -5,
+  "america/miami": -5,
+  "america/bogota": -5,
+  "us/eastern": -5,
+  "est": -5,
+  "edt": -4,
+  "america/halifax": -4,
+  "america/santiago": -4,
+  "america/sao_paulo": -3,
+  "america/argentina/buenos_aires": -3,
+  "europe/london": 0,
+  "europe/dublin": 0,
+  "europe/lisbon": 0,
+  "europe/paris": 1,
+  "europe/berlin": 1,
+  "europe/madrid": 1,
+  "europe/rome": 1,
+  "europe/amsterdam": 1,
+  "europe/zurich": 1,
+  "europe/stockholm": 1,
+  "europe/warsaw": 1,
+  "cet": 1,
+  "cest": 2,
+  "europe/athens": 2,
+  "europe/helsinki": 2,
+  "europe/bucharest": 2,
+  "europe/istanbul": 3,
+  "asia/dubai": 4,
+  "asia/kolkata": 5.5,
+  "asia/calcutta": 5.5,
+  "ist": 5.5,
+  "asia/bangkok": 7,
+  "asia/singapore": 8,
+  "asia/hong_kong": 8,
+  "asia/shanghai": 8,
+  "asia/taipei": 8,
+  "asia/tokyo": 9,
+  "asia/seoul": 9,
+  "australia/sydney": 10,
+  "australia/melbourne": 10,
+  "pacific/auckland": 12,
+};
+
+const UTC_OFFSET_RE = /^(?:utc|gmt)\s*([+-])\s*(\d{1,2})(?::(\d{2}))?$/i;
+
+export function ianaUtcOffsetHours(tz: string): number | undefined {
+  const norm = tz.trim().toLowerCase();
+  if (!norm) return undefined;
+  const known = IANA_UTC_OFFSET_HOURS[norm];
+  if (known !== undefined) return known;
+  const m = UTC_OFFSET_RE.exec(norm);
+  if (m) {
+    const sign = m[1] === "-" ? -1 : 1;
+    const hrs = Number(m[2]);
+    const mins = m[3] ? Number(m[3]) : 0;
+    if (Number.isFinite(hrs) && Number.isFinite(mins) && hrs <= 14 && mins < 60) {
+      return sign * (hrs + mins / 60);
+    }
+  }
+  return undefined;
+}
+
+export function timezoneOk(c: CandidateProfile, j: JobProfile, maxTzDiffHours = 3): boolean {
   if (j.mode !== "remote" || !j.timezone || c.timezones.size === 0) return true;
-  return c.timezones.has(j.timezone) || c.timezones.has("UTC") || j.timezone === "UTC";
+  if (c.timezones.has(j.timezone) || c.timezones.has("UTC") || j.timezone === "UTC") return true;
+  const jobOffset = ianaUtcOffsetHours(j.timezone);
+  if (jobOffset === undefined) return false;
+  for (const tz of c.timezones) {
+    const candOffset = ianaUtcOffsetHours(tz);
+    if (candOffset !== undefined && Math.abs(candOffset - jobOffset) <= maxTzDiffHours) return true;
+  }
+  return false;
 }
 
 /** Onsite / hybrid: same market and a site area the candidate said they will commute to. Remote: the candidate wants remote. */

@@ -1,9 +1,11 @@
 import {
   DAY,
   devLoopbackUrl,
+  extractTagsDeterministic,
   getCity,
   HOUR,
   resolveDevLoopbackUrl,
+  tagSubsumes,
   type City,
   type RawExternalCandidate,
   type SanitizedExternalQuery,
@@ -51,23 +53,103 @@ function parseTimestamp(value: unknown): number | undefined {
   return Number.isFinite(parsed) ? parsed : undefined;
 }
 
+const MUNICIPAL_TOPIC_PATTERNS: ReadonlyArray<readonly [RegExp, string]> = [
+  [/\b(?:sketch|sketching|drawing|painting|watercolor|art\s+workshop|art\s+class)\b/i, "art_type:visual_art"],
+  [/\b(?:birding|bird\s+walk|botanical|nature\s+walk|wildlife|arboretum|park\s+tour)\b/i, "interest:outdoors"],
+  [/\b(?:hike|hiking|trail\s+walk|guided\s+walk|walking\s+tour)\b/i, "interest:hiking"],
+  [/\b(?:5k|10k|run\s+club|running|jogging)\b/i, "interest:running"],
+  [/\b(?:yoga|pilates|tai\s+chi)\b/i, "interest:yoga"],
+  [/\b(?:meditation|mindfulness)\b/i, "interest:meditation"],
+  [/\b(?:chess)\b/i, "interest:chess"],
+  [/\b(?:board\s+games?|tabletop)\b/i, "interest:board_games"],
+  [/\b(?:book\s+club|reading|library|author\s+talk|poetry|storytelling)\b/i, "interest:books"],
+  [/\b(?:concert|jazz|orchestra|symphony|music|acoustic)\b/i, "interest:music"],
+  [/\b(?:volunteer|volunteering|cleanup|stewardship|park\s+care)\b/i, "interest:volunteering"],
+  [/\b(?:garden|gardening|planting|compost)\b/i, "interest:gardening"],
+  [/\b(?:bike|bicycle|cycling)\b/i, "interest:cycling"],
+  [/\b(?:movie|film|cinema|screening)\b/i, "interest:film"],
+  [/\b(?:photo|photography)\b/i, "interest:photography"],
+  [/\b(?:pottery|ceramics?|clay)\b/i, "interest:ceramics"],
+  [/\b(?:dance|dancing|salsa|swing)\b/i, "interest:dancing"],
+];
+
+function extractMunicipalTags(
+  parts: readonly (string | undefined)[],
+  rawCategories: readonly string[],
+  isAllAgesSafe: boolean,
+): string[] {
+  const text = parts
+    .filter((p): p is string => typeof p === "string" && p.trim().length > 0)
+    .join(" ");
+  const out = new Set<string>();
+  if (isAllAgesSafe) out.add("all_ages");
+  out.add("event_type:municipal_public");
+  if (text) {
+    for (const rec of extractTagsDeterministic(text, { lane: "Friend", isMinor: isAllAgesSafe, maxTags: 8 }).tags) {
+      if (rec.polarity !== "avoids") out.add(rec.tagId);
+    }
+    for (const [pattern, tagId] of MUNICIPAL_TOPIC_PATTERNS) {
+      if (pattern.test(text)) out.add(tagId);
+    }
+  }
+  for (const cat of rawCategories.slice(0, 5)) {
+    out.add(cat);
+  }
+  return [...out];
+}
+
+function scoreMunicipalCandidate(
+  candidate: RawExternalCandidate,
+  queryTags: readonly string[],
+  nowMs: number,
+): number {
+  const tags = candidate.tags ?? [];
+  const haystack = `${candidate.title} ${candidate.summary} ${candidate.venue ?? ""}`.toLowerCase();
+  let tagScore = 0;
+  for (const qTag of queryTags) {
+    if (tags.includes(qTag)) {
+      tagScore += 100;
+      continue;
+    }
+    if (tags.some(t => tagSubsumes(qTag, t) || tagSubsumes(t, qTag))) {
+      tagScore += 65;
+      continue;
+    }
+    const slug = qTag.split(":").pop()!.replace(/_/g, " ").trim().toLowerCase();
+    if (slug.length >= 3 && haystack.includes(slug)) {
+      tagScore += 45;
+    }
+  }
+  let imminenceScore = 20;
+  if (candidate.startsAt !== undefined) {
+    const hoursAhead = (candidate.startsAt - nowMs) / HOUR;
+    if (hoursAhead >= 12 && hoursAhead <= 168) imminenceScore = 50;
+    else if (hoursAhead > 0 && hoursAhead < 12) imminenceScore = 35;
+    else if (hoursAhead > 168) imminenceScore = 25;
+  }
+  return tagScore + imminenceScore;
+}
+
 export function parseMunicipalOpenDataRows(
   rows: readonly Record<string, unknown>[],
   city: City,
   nowMs: number,
   limit: number,
+  queryTags?: readonly string[],
 ): RawExternalCandidate[] {
   const out: RawExternalCandidate[] = [];
   const horizonMs = nowMs + 14 * DAY;
+  const shouldRank = Boolean(queryTags && queryTags.length > 0);
 
   for (const row of rows) {
-    if (out.length >= limit) break;
+    if (!shouldRank && out.length >= limit) break;
     const rawId = row.guid ?? row.id ?? row.event_id ?? row.objectid;
     const idPart = typeof rawId === "string" || typeof rawId === "number" ? String(rawId).trim() : "";
     const title = stripInlineContacts(cleanExternalSnippet(row.title ?? row.event_name ?? row.name, 140));
     if (!title) continue;
 
     const rawDesc = cleanExternalSnippet(row.description ?? row.summary ?? row.categories ?? "", 220);
+    const parkNames = cleanExternalSnippet(row.parknames ?? "", 120);
     const venue = stripInlineContacts(
       cleanExternalSnippet(row.location ?? row.parknames ?? row.venue ?? row.site_name ?? "", 120),
     );
@@ -99,16 +181,25 @@ export function parseMunicipalOpenDataRows(
       ...(startsAt !== undefined ? { startsAt } : {}),
       ...(endsAt !== undefined && startsAt !== undefined && endsAt > startsAt ? { endsAt } : {}),
       priceCents: 0,
-      tags: [...new Set([
-        ...(isAllAgesSafe ? ["all_ages"] : []),
-        "event_type:municipal_public",
-        ...rawCategories.slice(0, 5),
-      ])],
+      tags: extractMunicipalTags([title, summary, venue, parkNames, rawCategories.join(" ")], rawCategories, isAllAgesSafe),
       vettedAllAges: isAllAgesSafe,
       ttlMs: 24 * HOUR,
     });
   }
-  return out;
+
+  if (!shouldRank) return out.slice(0, limit);
+  const scored = out.map((candidate, index) => ({
+    candidate,
+    score: scoreMunicipalCandidate(candidate, queryTags!, nowMs),
+    startsAt: candidate.startsAt ?? Number.MAX_SAFE_INTEGER,
+    index,
+  }));
+  scored.sort((a, b) => {
+    if (b.score !== a.score) return b.score - a.score;
+    if (a.startsAt !== b.startsAt) return a.startsAt - b.startsAt;
+    return a.index - b.index;
+  });
+  return scored.slice(0, limit).map(item => item.candidate);
 }
 
 export class MunicipalOpenDataProvider implements ExternalRecProvider {
@@ -184,7 +275,7 @@ export class MunicipalOpenDataProvider implements ExternalRecProvider {
       const rows = Array.isArray(parsed)
         ? parsed.filter((r): r is Record<string, unknown> => Boolean(r) && typeof r === "object" && !Array.isArray(r))
         : [];
-      const candidates = parseMunicipalOpenDataRows(rows, query.city, ctx.clock.now(), query.limit);
+      const candidates = parseMunicipalOpenDataRows(rows, query.city, ctx.clock.now(), query.limit, query.publicTags);
       return { ok: true, provider: this.id, candidates, status: res.status };
     } catch (err) {
       return {

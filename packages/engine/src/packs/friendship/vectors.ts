@@ -22,10 +22,61 @@ const MIDDLE_ENERGY = 1;
 const KM_PER_DEGREE_NORTH = 111;
 const KM_PER_DEGREE_EAST = 84;
 
-function weekendLean(w: World, id: MemberId): number {
-  const days = (friendsInfo(w).get(id)?.standing ?? []).flatMap(s => s.byDay);
-  if (days.length === 0) return 500;
-  return Math.floor((1000 * days.filter(d => d === 0 || d === 6).length) / days.length);
+function popcount21(x: number): number {
+  let v = x & 0x1fffff;
+  let c = 0;
+  while (v) {
+    v &= v - 1;
+    c++;
+  }
+  return c;
+}
+
+const slotMasksByWorld = new WeakMap<World, Map<MemberId, number>>();
+
+const WEEKEND_BITMASK = (7 << 0) | (7 << 18);
+
+function slotMaskMap(w: World): Map<MemberId, number> {
+  let map = slotMasksByWorld.get(w);
+  if (!map) {
+    map = new Map();
+    for (const [id, info] of friendsInfo(w)) {
+      let mask = 0;
+      for (const s of info.standing) {
+        const am = s.startHour < 12;
+        const pm = s.startHour >= 12 && s.startHour < 17;
+        const eve = s.startHour >= 17;
+        for (const d of s.byDay) {
+          if (d < 0 || d > 6) continue;
+          if (am) mask |= 1 << (d * 3);
+          if (pm) mask |= 1 << (d * 3 + 1);
+          if (eve) mask |= 1 << (d * 3 + 2);
+        }
+      }
+      map.set(id, mask);
+    }
+    slotMasksByWorld.set(w, map);
+  }
+  return map;
+}
+
+function slotMaskCadenceTrait(mask: number): number {
+  const total = popcount21(mask);
+  if (total === 0) return 500;
+  return Math.floor((pairValueScale * popcount21(mask & WEEKEND_BITMASK)) / total);
+}
+
+export function weeklySlotBitmask(w: World, id: MemberId): number {
+  return slotMaskMap(w).get(id) ?? 0;
+}
+
+export function weeklySlotJaccardPm(maskA: number, maskB: number): number {
+  const a = maskA & 0x1fffff;
+  const b = maskB & 0x1fffff;
+  if (a === 0 || b === 0) return 500;
+  const union = popcount21(a | b);
+  if (union === 0) return 500;
+  return Math.floor((pairValueScale * popcount21(a & b)) / union);
 }
 
 const homeOf = (w: World, id: MemberId) => friendsInfo(w).get(id)?.home;
@@ -64,15 +115,15 @@ function lifeStageKey(w: World, id: MemberId, v: HumanVector): string | undefine
   return friendsInfo(w).get(id)?.lifeStage?.trim().toLowerCase() || undefined;
 }
 
-function baseFriendUtility(a: MatchProfile, b: MatchProfile): number {
+function baseFriendUtility(w: World, a: MatchProfile, b: MatchProfile): number {
   const ta = a.traits, tb = b.traits;
   const d0 = Math.abs(ta[0]! - tb[0]!) * 50;
   const d1 = Math.abs(ta[1]! - tb[1]!) * 50;
-  const d2 = Math.abs(ta[2]! - tb[2]!);
   const d3 = Math.abs(ta[3]! - tb[3]!) * 250;
   const c0 = d0 < pairValueScale ? pairValueScale - d0 : 0;
   const c1 = d1 < pairValueScale ? pairValueScale - d1 : 0;
-  const c2 = d2 < pairValueScale ? pairValueScale - d2 : 0;
+  const masks = slotMaskMap(w);
+  const c2 = weeklySlotJaccardPm(masks.get(a.memberId) ?? 0, masks.get(b.memberId) ?? 0);
   const c3 = d3 < pairValueScale ? pairValueScale - d3 : 0;
   const closeness = (c0 + c1 + c2 + c3) >> 2;
   const comp = a.seeks.length > 0 ? Math.floor((pairValueScale * intersectCount(a.seeks, b.offers)) / a.seeks.length) : 0;
@@ -90,7 +141,7 @@ function friendsTagBonus(w: World, a: MatchProfile, b: MatchProfile): number {
 }
 
 function friendsPackValue(w: World, a: MatchProfile, b: MatchProfile): number {
-  const base = baseFriendUtility(a, b);
+  const base = baseFriendUtility(w, a, b);
   const tagBonus = friendsTagBonus(w, a, b);
   if (isMinor(w, a.memberId) || isMinor(w, b.memberId)) {
     return tagBonus === 0 ? base : Math.min(pairValueScale, base + tagBonus);
@@ -156,7 +207,7 @@ const FRIEND_UNTOUCHED_BASE_CAP = directedUtility([
 ]);
 
 function friendsPackBound(w: World, a: MatchProfile, b: MatchProfile): number {
-  const base = baseFriendUtility(a, b);
+  const base = baseFriendUtility(w, a, b);
   const clsA = a.packClass ?? 0;
   const clsB = b.packClass ?? 0;
   const tagCap = ((clsA & 2) !== 0 && (clsB & 2) !== 0) ? TAG_DELTA_CAP_BY_LANE.Friend : 0;
@@ -245,7 +296,7 @@ export const friendshipVectors: PackVectors = {
       return [
         Math.round(home.lat * KM_PER_DEGREE_NORTH),
         Math.round(home.lng * KM_PER_DEGREE_EAST),
-        weekendLean(w, id),
+        slotMaskCadenceTrait(weeklySlotBitmask(w, id)),
         ENERGY.get(friendsInfo(w).get(id)?.energy ?? "") ?? MIDDLE_ENERGY,
       ];
     },

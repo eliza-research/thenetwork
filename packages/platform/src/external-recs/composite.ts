@@ -1,19 +1,27 @@
 import {
   AimdController,
+  ancestorsOf,
   buildHierarchySpecs,
   buildSanitizedExternalQuery,
   canBeMatched,
   canJoin,
+  CITY_TZ,
+  estimateTravelMinutes,
   evaluateComplianceGate,
   externalRecAllowedForAge,
   externalRecAllowedInApp,
+  findNeighborhood,
   fullJitterDelayMs,
+  getCity,
   HierarchicalGcraLimiter,
+  localParts,
   MultiSignalCircuitBreaker,
   screenExternalRecommendation,
+  tagSubsumes,
   type AimdSnapshot,
   type BreakerSnapshot,
   type Clock,
+  type ExternalRecKind,
   type ExternalRecProviderId,
   type ExternalRecommendation,
   type RuntimeEnvironment,
@@ -21,7 +29,8 @@ import {
 } from "@thenetwork/core";
 import type { SQL } from "../../../core/src/runtime/postgres.ts";
 import { filterExcludedEmployers } from "./career.ts";
-import { singlesEventPassesRedLines } from "./events.ts";
+import { eventPassesRedLines } from "./events.ts";
+import { parameterizeLocalExchangeUrl } from "./local-exchange.ts";
 import {
   toDbAudienceCeiling,
   type CompositeExternalRecResult,
@@ -56,6 +65,186 @@ interface CacheEntry {
 export type QuarantineKind = "rec_id" | "simhash" | "domain";
 
 const DEFAULT_USER_AGENT = "TheNetworkExternalDiscovery/1.0 (+https://ntwrk.party)";
+const PROVIDER_DIVERSITY_PENALTY = 85;
+const EVENT_REC_KINDS: ReadonlySet<ExternalRecKind> = new Set([
+  "ExtPublicEvent",
+  "ExtPublicMunicipalEvent",
+  "ExtDatingSingles",
+]);
+
+function sharedOntologyAncestor(a: string, b: string): boolean {
+  const ancA = ancestorsOf(a);
+  if (ancA.length === 0) return false;
+  const ancB = new Set(ancestorsOf(b).map(x => x.tagId));
+  return ancA.some(x => ancB.has(x.tagId));
+}
+
+function computeTagAffinityScore(rec: ExternalRecommendation, candidateTags: readonly string[]): number {
+  if (candidateTags.length === 0) return 175;
+  const haystack = `${rec.title} ${rec.summary} ${rec.venue ?? ""}`.toLowerCase();
+  let sum = 0;
+  for (const qTag of candidateTags) {
+    let best = 0;
+    if (rec.tags.includes(qTag)) {
+      best = 1;
+    } else if (rec.tags.some(rTag => tagSubsumes(qTag, rTag) || tagSubsumes(rTag, qTag))) {
+      best = 0.7;
+    } else if (rec.tags.some(rTag => sharedOntologyAncestor(qTag, rTag))) {
+      best = 0.45;
+    }
+    if (best < 0.5) {
+      const slug = qTag.split(":").pop()!.replace(/_/g, " ").trim().toLowerCase();
+      if (slug.length >= 3 && haystack.includes(slug)) {
+        best = 0.5;
+      }
+    }
+    sum += best;
+  }
+  const ratio = Math.min(1, sum / candidateTags.length);
+  return Math.round(ratio * 350);
+}
+
+function computeScheduleScore(rec: ExternalRecommendation, opts: ExternalRecQueryOptions, nowMs: number): number {
+  if (rec.startsAt === undefined) return 140;
+  const hoursAhead = (rec.startsAt - nowMs) / 3_600_000;
+  let imminence = 60;
+  if (hoursAhead >= 12 && hoursAhead <= 168) imminence = 150;
+  else if (hoursAhead > 2 && hoursAhead < 12) imminence = 120;
+  else if (hoursAhead > 168 && hoursAhead <= 336) imminence = 110;
+  else if (hoursAhead > 0 && hoursAhead <= 2) imminence = 75;
+
+  let slotFit = 60;
+  if (opts.requestedWindow) {
+    slotFit = rec.startsAt >= opts.requestedWindow.startMs && rec.startsAt <= opts.requestedWindow.endMs ? 100 : 0;
+  } else if (opts.freeSlots && opts.freeSlots.length > 0) {
+    const parts = localParts(rec.startsAt, CITY_TZ[opts.city]);
+    const matches = opts.freeSlots.some(
+      slot => slot.weekday === parts.weekday && parts.hour >= slot.startHour && parts.hour < slot.endHour,
+    );
+    slotFit = matches ? 100 : 10;
+  }
+  return imminence + slotFit;
+}
+
+function computeNeighborhoodScore(rec: ExternalRecommendation, opts: ExternalRecQueryOptions): number {
+  const memberArea = opts.memberNeighborhood?.trim();
+  if (!memberArea) return 100;
+  const haystack = `${rec.venue ?? ""} ${rec.title} ${rec.summary}`.toLowerCase();
+  const memberHood = findNeighborhood(opts.city, memberArea);
+  const directTerms = memberHood
+    ? [memberHood.name, ...memberHood.aliases].map(t => t.toLowerCase())
+    : [memberArea.toLowerCase()];
+  if (directTerms.some(term => term.length >= 3 && haystack.includes(term))) {
+    return 200;
+  }
+  const citySpec = getCity(opts.city);
+  if (!citySpec) return 90;
+  const fromName = memberHood?.name ?? memberArea;
+  let closestMinutes = Number.POSITIVE_INFINITY;
+  for (const hood of citySpec.neighborhoods) {
+    const names = [hood.name, ...hood.aliases];
+    if (names.some(n => n.length >= 4 && haystack.includes(n.toLowerCase()))) {
+      const mins = estimateTravelMinutes(opts.city, fromName, hood.name);
+      if (mins < closestMinutes) closestMinutes = mins;
+    }
+  }
+  if (!Number.isFinite(closestMinutes)) return 90;
+  const maxTravel = Math.max(15, opts.maxTravelMinutes ?? 45);
+  if (closestMinutes <= 15) return 185;
+  if (closestMinutes <= maxTravel) {
+    return Math.max(30, Math.round(170 * (1 - closestMinutes / (maxTravel * 1.35))));
+  }
+  return 20;
+}
+
+function computeBudgetScore(rec: ExternalRecommendation, opts: ExternalRecQueryOptions): number {
+  if (rec.kind === "ExtJobOrGig") {
+    return rec.priceCents !== undefined && rec.priceCents !== null && rec.priceCents > 0 ? 110 : 75;
+  }
+  if (rec.priceCents === 0) return 120;
+  if (rec.priceCents === undefined || rec.priceCents === null) return 75;
+  if (opts.maxBudgetCents !== undefined && Number.isFinite(opts.maxBudgetCents)) {
+    if (rec.priceCents > opts.maxBudgetCents) return 0;
+    return Math.round(60 + 60 * (1 - rec.priceCents / Math.max(1, opts.maxBudgetCents)));
+  }
+  if (rec.priceCents <= 2_500) return 100;
+  if (rec.priceCents <= 6_000) return 80;
+  return 60;
+}
+
+function computeMetadataQualityScore(rec: ExternalRecommendation): number {
+  let score = 0;
+  if (rec.venue) score += 30;
+  if (rec.startsAt !== undefined || (rec.priceCents !== undefined && rec.priceCents !== null)) score += 25;
+  if (rec.tags.some(t => t.includes(":"))) score += 25;
+  return score;
+}
+
+export function scoreExternalRecommendation(
+  rec: ExternalRecommendation,
+  opts: ExternalRecQueryOptions,
+  nowMs: number,
+): number {
+  const total =
+    computeTagAffinityScore(rec, opts.candidateTags) +
+    computeScheduleScore(rec, opts, nowMs) +
+    computeNeighborhoodScore(rec, opts) +
+    computeBudgetScore(rec, opts) +
+    computeMetadataQualityScore(rec);
+  return Math.max(0, Math.min(1000, total));
+}
+
+export function rankExternalRecommendations(
+  items: readonly ExternalRecommendation[],
+  opts: ExternalRecQueryOptions,
+  nowMs: number,
+  limit?: number,
+): ExternalRecommendation[] {
+  const cap = limit !== undefined ? Math.max(0, Math.min(items.length, limit)) : items.length;
+  if (cap === 0 || items.length === 0) return [];
+  const pool = items.map((rec) => ({
+    rec,
+    baseScore: scoreExternalRecommendation(rec, opts, nowMs),
+    startsAt: rec.startsAt ?? Number.MAX_SAFE_INTEGER,
+  }));
+  const picked: ExternalRecommendation[] = [];
+  const used = new Array<boolean>(pool.length).fill(false);
+  const providerCounts = new Map<ExternalRecProviderId, number>();
+
+  for (let slot = 0; slot < cap; slot++) {
+    let bestIdx = -1;
+    let bestEffective = Number.NEGATIVE_INFINITY;
+    for (let i = 0; i < pool.length; i++) {
+      if (used[i]) continue;
+      const entry = pool[i]!;
+      const count = providerCounts.get(entry.rec.provider) ?? 0;
+      const effective = entry.baseScore - count * PROVIDER_DIVERSITY_PENALTY;
+      if (bestIdx === -1) {
+        bestIdx = i;
+        bestEffective = effective;
+        continue;
+      }
+      const best = pool[bestIdx]!;
+      if (
+        effective > bestEffective ||
+        (effective === bestEffective &&
+          (entry.baseScore > best.baseScore ||
+            (entry.baseScore === best.baseScore &&
+              (entry.startsAt < best.startsAt ||
+                (entry.startsAt === best.startsAt && entry.rec.id < best.rec.id)))))
+      ) {
+        bestIdx = i;
+        bestEffective = effective;
+      }
+    }
+    if (bestIdx === -1) break;
+    used[bestIdx] = true;
+    const chosen = pool[bestIdx]!.rec;
+    picked.push(chosen);
+    providerCounts.set(chosen.provider, (providerCounts.get(chosen.provider) ?? 0) + 1);
+  }
+  return picked;
+}
 
 function buildCacheKey(appId: string, query: SanitizedExternalQuery): string {
   return [
@@ -270,7 +459,7 @@ export class CompositeExternalRecProvider {
 
     const cached = this.readL1(cacheKey) ?? (await this.readL2(cacheKey));
     if (cached && now < cached.expiresAt) {
-      const finalItems = this.applyCallerFilters(cached.items, opts).slice(0, query.limit);
+      const finalItems = this.applyCallerFilters(cached.items, opts, query);
       return {
         ok: true,
         items: finalItems,
@@ -293,7 +482,7 @@ export class CompositeExternalRecProvider {
     }
 
     const result = await pending;
-    const finalItems = this.applyCallerFilters(result.items, opts).slice(0, query.limit);
+    const finalItems = this.applyCallerFilters(result.items, opts, query);
 
     if (result.staleServed) {
       return {
@@ -310,7 +499,7 @@ export class CompositeExternalRecProvider {
     if (result.providersCalled.length === 0 && cached && opts.allowStaleOnError !== false && now <= cached.staleUntil) {
       return {
         ok: true,
-        items: this.applyCallerFilters(cached.items, opts).slice(0, query.limit),
+        items: this.applyCallerFilters(cached.items, opts, query),
         cacheHit: true,
         staleServed: true,
         providersCalled: [],
@@ -322,7 +511,7 @@ export class CompositeExternalRecProvider {
     if (result.blockedReason && finalItems.length === 0 && cached && opts.allowStaleOnError !== false && now <= cached.staleUntil) {
       return {
         ok: true,
-        items: this.applyCallerFilters(cached.items, opts).slice(0, query.limit),
+        items: this.applyCallerFilters(cached.items, opts, query),
         cacheHit: true,
         staleServed: true,
         providersCalled: result.providersCalled,
@@ -549,17 +738,39 @@ export class CompositeExternalRecProvider {
   private applyCallerFilters(
     items: readonly ExternalRecommendation[],
     opts: ExternalRecQueryOptions,
+    query: SanitizedExternalQuery,
   ): ExternalRecommendation[] {
+    const nowMs = this.clock.now();
     let filtered = this.filterQuarantinedItems(items).filter((rec) =>
       externalRecAllowedForAge(rec.kind, rec.audienceCeiling, rec.vettedAllAges, opts.memberAge),
     );
-    if (opts.kind === "ExtDatingSingles" && opts.redLines) {
-      filtered = filtered.filter((rec) => singlesEventPassesRedLines(rec, opts.redLines));
+    if (EVENT_REC_KINDS.has(opts.kind)) {
+      filtered = filtered.filter((rec) => rec.startsAt === undefined || rec.startsAt > nowMs);
+      if (opts.redLines) {
+        filtered = filtered.filter((rec) => eventPassesRedLines(rec, opts.redLines, opts.city));
+      }
     }
     if (opts.kind === "ExtJobOrGig" && opts.excludedEmployers && opts.excludedEmployers.length > 0) {
       filtered = filterExcludedEmployers(filtered, opts.excludedEmployers);
     }
-    return filtered;
+    if (opts.kind !== "ExtJobOrGig" && opts.maxBudgetCents !== undefined && Number.isFinite(opts.maxBudgetCents)) {
+      const cap = opts.maxBudgetCents;
+      filtered = filtered.filter((rec) => rec.priceCents === undefined || rec.priceCents === null || rec.priceCents <= cap);
+    }
+    if (opts.kind === "ExtClassifiedExchange") {
+      filtered = filtered.map((rec) => {
+        if (rec.provider !== "local_exchange_deeplink") return rec;
+        const nextUrl = parameterizeLocalExchangeUrl(rec.url, {
+          city: opts.city,
+          category: opts.category,
+          neighborhood: opts.memberNeighborhood,
+          maxBudgetCents: opts.maxBudgetCents,
+          publicTags: query.publicTags,
+        });
+        return nextUrl === rec.url ? rec : { ...rec, url: nextUrl };
+      });
+    }
+    return rankExternalRecommendations(filtered, opts, nowMs, query.limit);
   }
 
   private readL1(cacheKey: string): CacheEntry | null {

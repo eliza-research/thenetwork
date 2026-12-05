@@ -5,8 +5,8 @@ export interface SparsePairEdge {
   readonly a: MemberId;
   readonly b: MemberId;
   readonly surplus: number;
-  readonly uA: number;
-  readonly uB: number;
+  readonly uA?: number;
+  readonly uB?: number;
 }
 
 export interface MarketEquilibrium {
@@ -41,21 +41,30 @@ export function solveChooSiowIPFP(
   const damp = Math.max(0.05, Math.min(1, Number.isFinite(damping) ? damping : 0.5));
   const inv2Temp = 1 / (2 * temp);
 
-  const deduped = new Map<string, { a: MemberId; b: MemberId; K: number }>();
+  const deduped = new Map<string, { a: MemberId; b: MemberId; kSym: number; kOnA: number; kOnB: number }>();
   for (const e of edges) {
     if (e.a === e.b) continue;
     const bA = budget.get(e.a) ?? 0;
     const bB = budget.get(e.b) ?? 0;
     if (!(bA > 0) || !(bB > 0)) continue;
-    const s = Number.isFinite(e.surplus) ? e.surplus : 0;
-    const expArg = Math.max(-20, Math.min(20, s * inv2Temp));
-    const K = Math.exp(expArg);
+    const hasDirected = typeof e.uA === "number" && Number.isFinite(e.uA) && typeof e.uB === "number" && Number.isFinite(e.uB);
+    const hasSurplus = Number.isFinite(e.surplus);
+    const avgDir = hasDirected ? 0.5 * (e.uA! + e.uB!) : 0;
+    const effS = hasDirected ? (hasSurplus ? 0.5 * (e.surplus + avgDir) : avgDir) : (hasSurplus ? e.surplus : 0);
+    const skew = hasDirected ? 0.5 * (e.uA! - e.uB!) : 0;
+    const sOnRawA = effS - skew;
+    const sOnRawB = effS + skew;
+    const kSym = Math.exp(Math.max(-20, Math.min(20, effS * inv2Temp)));
+    const kOnRawA = Math.exp(Math.max(-20, Math.min(20, sOnRawA * inv2Temp)));
+    const kOnRawB = Math.exp(Math.max(-20, Math.min(20, sOnRawB * inv2Temp)));
     const k = pairKey(e.a, e.b);
     const prev = deduped.get(k);
-    if (!prev || K > prev.K) {
-      const a = e.a < e.b ? e.a : e.b;
-      const b = e.a < e.b ? e.b : e.a;
-      deduped.set(k, { a, b, K });
+    if (!prev || kSym > prev.kSym) {
+      if (e.a < e.b) {
+        deduped.set(k, { a: e.a, b: e.b, kSym, kOnA: kOnRawA, kOnB: kOnRawB });
+      } else {
+        deduped.set(k, { a: e.b, b: e.a, kSym, kOnA: kOnRawB, kOnB: kOnRawA });
+      }
     }
   }
 
@@ -88,13 +97,17 @@ export function solveChooSiowIPFP(
   const eU = new Int32Array(keys.length);
   const eV = new Int32Array(keys.length);
   const eK = new Float64Array(keys.length);
+  const eKOnU = new Float64Array(keys.length);
+  const eKOnV = new Float64Array(keys.length);
   for (let i = 0; i < keys.length; i++) {
     const e = deduped.get(keys[i]!)!;
     const u = idxOf.get(e.a)!;
     const v = idxOf.get(e.b)!;
     eU[i] = u;
     eV[i] = v;
-    eK[i] = e.K;
+    eK[i] = e.kSym;
+    eKOnU[i] = e.kOnA;
+    eKOnV[i] = e.kOnB;
     deg[u] = deg[u]! + 1;
     deg[v] = deg[v]! + 1;
   }
@@ -106,14 +119,14 @@ export function solveChooSiowIPFP(
   const colK = new Float64Array(totalEntries);
   const cursor = rowPtr.slice(0, n);
   for (let i = 0; i < keys.length; i++) {
-    const u = eU[i]!, v = eV[i]!, kVal = eK[i]!;
+    const u = eU[i]!, v = eV[i]!;
     const pu = cursor[u]!;
     colIdx[pu] = v;
-    colK[pu] = kVal;
+    colK[pu] = eKOnU[i]!;
     cursor[u] = pu + 1;
     const pv = cursor[v]!;
     colIdx[pv] = u;
-    colK[pv] = kVal;
+    colK[pv] = eKOnV[i]!;
     cursor[v] = pv + 1;
   }
 

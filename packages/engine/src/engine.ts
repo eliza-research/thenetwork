@@ -2,7 +2,7 @@
 // (snapshot, config, deps): no clock reads, no Math.random, deterministic ordering; the run log
 // carries everything needed to replay it (ME-004). Nothing is emitted unless the whole run
 // completes (ME-010: no partial proposals).
-import type { LLM, MemberId, WorldSnapshot } from "@thenetwork/core";
+import { computeDensityTier, isDatingDomain, type LLM, type MemberId, type WorldSnapshot } from "@thenetwork/core";
 import { configHash, ENGINE_VERSION, resolveConfig, type EngineConfig, type EngineConfigInput } from "./config.ts";
 import { localEmbed, type EmbedFn } from "./embed.ts";
 import { explain, privateVocabulary } from "./explain.ts";
@@ -484,7 +484,7 @@ export interface CitySupplyDemandSignal {
   readonly selectedProposals: number;
   readonly unmatchedIntents: number;
   readonly fillRate: number;
-  readonly densityTier: "sparse" | "growing" | "dense";
+  readonly densityTier: "sparse" | "medium" | "dense";
 }
 
 export function computeCitySupplyDemand(
@@ -536,8 +536,8 @@ export function computeCitySupplyDemand(
     const unmatched = unmatchedByCity.get(city) ?? 0;
     const denom = intents > 0 ? intents : Math.max(1, adults);
     const fillRate = round(Math.min(1, picked / denom));
-    const densityTier: CitySupplyDemandSignal["densityTier"] =
-      adults < 80 ? "sparse" : adults < 400 ? "growing" : "dense";
+    const appKind = isDatingDomain(w.pack.id) ? "slop" : w.pack.id;
+    const densityTier = computeDensityTier(appKind, eligible) as CitySupplyDemandSignal["densityTier"];
     return {
       city,
       activeAdults: adults,

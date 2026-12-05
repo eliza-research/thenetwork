@@ -85,6 +85,17 @@ export interface ExternalRecQueryOptions {
     readonly lowNoise?: boolean;
     readonly daytimeOnly?: boolean;
   };
+  readonly maxBudgetCents?: number;
+  readonly maxTravelMinutes?: number;
+  readonly requestedWindow?: {
+    readonly startMs: number;
+    readonly endMs: number;
+  };
+  readonly freeSlots?: readonly {
+    readonly weekday: number;
+    readonly startHour: number;
+    readonly endHour: number;
+  }[];
   readonly allowStaleOnError?: boolean;
   readonly hitlSyndicatedApproved?: boolean;
 }

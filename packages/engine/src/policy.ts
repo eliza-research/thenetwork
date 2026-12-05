@@ -1,4 +1,4 @@
-import { gini } from "@thenetwork/core";
+import { gini, isBusinessDomain, isDatingDomain } from "@thenetwork/core";
 import type { EngineRng as Rng, MemberId } from "@thenetwork/core";
 import { countPublishedQuestions, initial as initialAskRun, questionSubjectAllowed, step as stepAskRun } from "../../core/src/generated/engineAsks.ts";
 import {
@@ -218,6 +218,35 @@ function optionsFingerprint(opts: SelectOptions): string {
   return `${ex}|${extra}`;
 }
 
+export function chooSiowShrinkageWeight(adultCount: number): number {
+  return Math.max(0, Math.min(1, (adultCount - 6) / 14));
+}
+
+function bridgingBonusPm(w: World, x: Scored, mesoLookup: () => ReadonlyMap<MemberId, number> | undefined): number {
+  if (isBusinessDomain(w.pack.id) || isDatingDomain(w.pack.id)) return 0;
+  if (x.c.participants.length !== 2) return 0;
+  const lane = x.c.lane;
+  const isSocialOrIntro = lane === "Friend" || lane === "Intro"
+    || (!lane && (x.c.category === "social" || x.c.category === "hobby" || x.c.category === "events"));
+  if (!isSocialOrIntro) return 0;
+  const [a, b] = x.c.participants as [MemberId, MemberId];
+  if (w.minors.has(a) || w.minors.has(b) || isMinor(w, a) || isMinor(w, b)) return 0;
+  const ma = w.get(a);
+  const mb = w.get(b);
+  if (!ma || !mb) return 0;
+  const distinctInviter = (ma.inviterRoot !== a || mb.inviterRoot !== b) && ma.inviterRoot !== mb.inviterRoot;
+  if (distinctInviter) return 30;
+  if (w.positive.size > 0 && ma.degree > 0 && mb.degree > 0) {
+    const meso = mesoLookup();
+    if (meso) {
+      const ca = meso.get(a);
+      const cb = meso.get(b);
+      if (ca !== undefined && cb !== undefined && ca !== cb) return 30;
+    }
+  }
+  return 0;
+}
+
 export function marketContextFor(w: World, scored: readonly Scored[], opts: SelectOptions): MarketContext {
   const optsKey = optionsFingerprint(opts);
   const cached = marketCache.get(scored);
@@ -226,13 +255,14 @@ export function marketContextFor(w: World, scored: readonly Scored[], opts: Sele
   const values = new Map<Scored, number>();
   let eqByCity = new Map<string, MarketEquilibrium>();
   const adultCount = w.ids.length - w.minors.size;
+  const eqWeight = chooSiowShrinkageWeight(adultCount);
   let eq: MarketEquilibrium | undefined;
 
   const priorWorldEq = opts.reuseEquilibrium ? worldEqCache.get(w) : undefined;
   if (priorWorldEq && priorWorldEq.optsKey === optsKey) {
     eq = priorWorldEq.eq;
     eqByCity = new Map(priorWorldEq.eqByCity);
-  } else if (adultCount >= 20) {
+  } else if (eqWeight > 0) {
     const remBudget = new Map<MemberId, number>();
     for (const id of w.ids) {
       if (w.minors.has(id)) continue;
@@ -306,17 +336,28 @@ export function marketContextFor(w: World, scored: readonly Scored[], opts: Sele
     worldEqCache.set(w, { optsKey, eq, eqByCity });
   }
 
+  let mesoLoaded = false;
+  let mesoMap: ReadonlyMap<MemberId, number> | undefined;
+  const mesoLookup = (): ReadonlyMap<MemberId, number> | undefined => {
+    if (!mesoLoaded) {
+      mesoLoaded = true;
+      mesoMap = w.adultGraph.ids.length >= 2 ? w.leidenMeso.communityOf : undefined;
+    }
+    return mesoMap;
+  };
+
   for (const x of scored) {
     if (!x.eligible || x.c.exploration || !Number.isFinite(x.score)) continue;
     let v = valueOf(x);
     const city = x.c.city ?? (x.c.participants[0] ? w.get(x.c.participants[0]!)?.m.homeCity : undefined);
     const cityEq = (city ? eqByCity.get(city) : undefined) ?? eq;
-    if (cityEq && x.c.participants.length >= 2 && x.c.participants.every(id => !w.minors.has(id))) {
+    if (cityEq && eqWeight > 0 && x.c.participants.length >= 2 && x.c.participants.every(id => !w.minors.has(id))) {
       let excess = 0;
       for (const id of x.c.participants) excess += (cityEq.shadowPrice.get(id) ?? cityEq.medianShadowPrice) - cityEq.medianShadowPrice;
       excess /= x.c.participants.length;
-      v += Math.max(-50, Math.min(50, Math.round(-35 * excess)));
+      v += Math.max(-50, Math.min(50, Math.round(-35 * eqWeight * excess)));
     }
+    v += bridgingBonusPm(w, x, mesoLookup);
     values.set(x, v);
   }
 
@@ -568,15 +609,84 @@ export function selectProposals(w: World, scored: Scored[], rng: Rng, debt: Reco
 
   advance({ type: "beginGreedy" });
   const refused = new Set<MemberId>();
-  for (const { x, value } of greedy) {
-    if (x.c.participants.some(id => refused.has(id))) continue;
-    const choice = shell.choiceFor(x);
-    if (!shell.limitsOpen(use, choice)) continue;
-    const blocked = choice.members.find(m => shell.full(use, m));
-    if (!blocked) { tryReserve(x, false, 1, value); continue; }
-    if (!shell.timeFree(use, x) || !shell.packAllows(use, x)) continue;
-    advance({ type: "refuseSelection", choice, value, blockedMember: blocked });
-    refused.add(blocked.id);
+  const runLoadPen = cfg.selection.runLoadPenalty;
+  const runLoadPenaltyPm = (x: Scored, u: Use): number => {
+    if (!(runLoadPen > 0)) return 0;
+    let load = 0;
+    for (const id of x.c.participants) load += u.proactive.get(id) ?? 0;
+    return Math.round((runLoadPen * 1000 * load) / Math.max(1, x.c.participants.length));
+  };
+  if (!(runLoadPen > 0)) {
+    for (const { x, value } of greedy) {
+      if (x.c.participants.some(id => refused.has(id))) continue;
+      const choice = shell.choiceFor(x);
+      if (!shell.limitsOpen(use, choice)) continue;
+      const blocked = choice.members.find(m => shell.full(use, m));
+      if (!blocked) { tryReserve(x, false, 1, value); continue; }
+      if (!shell.timeFree(use, x) || !shell.packAllows(use, x)) continue;
+      advance({ type: "refuseSelection", choice, value, blockedMember: blocked });
+      refused.add(blocked.id);
+    }
+  } else {
+    type HeapItem = { x: Scored; base: number; value: number };
+    const better = (a: HeapItem, b: HeapItem) => a.value > b.value || (a.value === b.value && a.x.c.key < b.x.c.key);
+    const heap: HeapItem[] = greedy.map(({ x, value }) => ({ x, base: value, value: value - runLoadPenaltyPm(x, use) }));
+    const siftDown = (idx: number) => {
+      let i = idx;
+      const n = heap.length;
+      while (true) {
+        const l = (i << 1) + 1;
+        const r = l + 1;
+        let best = i;
+        if (l < n && better(heap[l]!, heap[best]!)) best = l;
+        if (r < n && better(heap[r]!, heap[best]!)) best = r;
+        if (best === i) break;
+        const tmp = heap[i]!;
+        heap[i] = heap[best]!;
+        heap[best] = tmp;
+        i = best;
+      }
+    };
+    for (let i = (heap.length >> 1) - 1; i >= 0; i--) siftDown(i);
+    const popMax = (): HeapItem | undefined => {
+      if (heap.length === 0) return undefined;
+      const top = heap[0]!;
+      const last = heap.pop()!;
+      if (heap.length > 0) {
+        heap[0] = last;
+        siftDown(0);
+      }
+      return top;
+    };
+    const pushHeap = (item: HeapItem) => {
+      heap.push(item);
+      let i = heap.length - 1;
+      while (i > 0) {
+        const p = (i - 1) >> 1;
+        if (!better(heap[i]!, heap[p]!)) break;
+        const tmp = heap[p]!;
+        heap[p] = heap[i]!;
+        heap[i] = tmp;
+        i = p;
+      }
+    };
+    while (heap.length > 0) {
+      const top = popMax()!;
+      const { x, base } = top;
+      if (x.c.participants.some(id => refused.has(id))) continue;
+      const cur = base - runLoadPenaltyPm(x, use);
+      if (cur < top.value) {
+        pushHeap({ x, base, value: cur });
+        continue;
+      }
+      const choice = shell.choiceFor(x);
+      if (!shell.limitsOpen(use, choice)) continue;
+      const blocked = choice.members.find(m => shell.full(use, m));
+      if (!blocked) { tryReserve(x, false, 1, cur); continue; }
+      if (!shell.timeFree(use, x) || !shell.packAllows(use, x)) continue;
+      advance({ type: "refuseSelection", choice, value: cur, blockedMember: blocked });
+      refused.add(blocked.id);
+    }
   }
   advance({ type: "completeRun" });
   let budgetSkips = 0;
@@ -642,12 +752,19 @@ export function blockingPairs(w: World, selected: readonly Selected[], scored: r
     if (s.value === undefined) continue;
     for (const id of s.s.c.participants) lowest.set(id, Math.min(lowest.get(id) ?? Infinity, s.value));
   }
+  const runLoadPen = w.cfg.selection.runLoadPenalty;
   let n = 0;
   for (const x of scored) {
     if (!x.eligible || x.c.exploration || !Number.isFinite(x.score)) continue;
     const choice = shell.choiceFor(x);
     if (!shell.limitsOpen(use, choice) || !shell.timeFree(use, x) || !shell.packAllows(use, x)) continue;
-    const value = mkt.values.get(x) ?? valueOf(x);
+    let penalty = 0;
+    if (runLoadPen > 0) {
+      let load = 0;
+      for (const id of x.c.participants) load += use.proactive.get(id) ?? 0;
+      penalty = Math.round((runLoadPen * 1000 * load) / Math.max(1, x.c.participants.length));
+    }
+    const value = (mkt.values.get(x) ?? valueOf(x)) - penalty;
     if (choice.members.every(m => !shell.full(use, m) || (lowest.get(m.id) ?? Infinity) < value)) n++;
   }
   return n;

@@ -394,13 +394,52 @@ export function gigWindowOk(wk: GigWorkerProfile, g: GigProfile, now: number): b
   return true;
 }
 
+export function toHourlyEquivalentCents(unit: GigRateUnit, cents: number, estimatedHours = 8): number {
+  if (unit === "GigHourly") return cents;
+  if (unit === "GigDaily") return Math.round(cents / 8);
+  const hours = Math.max(1, Math.min(40, Number.isFinite(estimatedHours) ? estimatedHours : 8));
+  return Math.round(cents / hours);
+}
+
+function gigEstimatedHours(g: GigProfile): number {
+  if (g.windowStart !== undefined && g.windowEnd !== undefined && g.windowEnd > g.windowStart) {
+    return Math.max(1, Math.min(40, (g.windowEnd - g.windowStart) / HOUR));
+  }
+  return 8;
+}
+
+function effectiveWorkerFloorCents(wk: GigWorkerProfile, g: GigProfile): number | undefined {
+  if (!g.rateUnit) return undefined;
+  const direct = wk.floors[g.rateUnit];
+  if (direct !== undefined) return direct;
+  const estHours = gigEstimatedHours(g);
+  let maxHourly = -1;
+  for (const unit of ["GigHourly", "GigDaily", "GigFixed"] as const) {
+    const val = wk.floors[unit];
+    if (val === undefined) continue;
+    const hourly = toHourlyEquivalentCents(unit, val, estHours);
+    if (hourly > maxHourly) maxHourly = hourly;
+  }
+  if (maxHourly < 0) return undefined;
+  if (g.rateUnit === "GigHourly") return maxHourly;
+  if (g.rateUnit === "GigDaily") return maxHourly * 8;
+  return Math.round(maxHourly * estHours);
+}
+
 export function gigRateOk(wk: GigWorkerProfile, g: GigProfile): boolean {
   if (!g.rateUnit || g.rateMinCents === undefined || g.rateMaxCents === undefined) return false;
   if (!gigRateAllowed(g.rateUnit, g.rateMinCents) || !gigRateAllowed(g.rateUnit, g.rateMaxCents) || g.rateMaxCents < g.rateMinCents) {
     return false;
   }
-  const floor = wk.floors[g.rateUnit];
-  return floor === undefined || g.rateMaxCents >= floor;
+  const direct = wk.floors[g.rateUnit];
+  if (direct !== undefined) return g.rateMaxCents >= direct;
+  const estHours = gigEstimatedHours(g);
+  const gigHourlyMax = toHourlyEquivalentCents(g.rateUnit, g.rateMaxCents, estHours);
+  for (const unit of ["GigHourly", "GigDaily", "GigFixed"] as const) {
+    const floor = wk.floors[unit];
+    if (floor !== undefined && gigHourlyMax < toHourlyEquivalentCents(unit, floor, estHours)) return false;
+  }
+  return true;
 }
 
 export function gigMemberReason(w: World, id: MemberId): string | null {
@@ -621,7 +660,7 @@ export function gigBasePackValue(w: World, a: MatchProfile, b: MatchProfile): nu
   if (!gig.rateUnit || gig.rateMinCents === undefined || gig.rateMaxCents === undefined) return 0;
 
   let rateScore = 400;
-  const floor = worker.floors[gig.rateUnit];
+  const floor = effectiveWorkerFloorCents(worker, gig);
   if (floor !== undefined && floor > 0) {
     if (a.memberId === gig.id) {
       rateScore = floor <= gig.rateMinCents
@@ -646,8 +685,12 @@ export function gigBasePackValue(w: World, a: MatchProfile, b: MatchProfile): nu
     timingScore = 225;
   }
 
-  const rel = memberReliabilityTier(w, worker.id);
-  const relScore = rel === "RelConfirmRequired"
+  const workerRel = memberReliabilityTier(w, worker.id);
+  const posterRel = memberReliabilityTier(w, gig.ownerId);
+  if (workerRel === "RelCoolOff" || workerRel === "RelSuspended" || posterRel === "RelCoolOff" || posterRel === "RelSuspended") {
+    return 0;
+  }
+  const relScore = workerRel === "RelConfirmRequired" || posterRel === "RelConfirmRequired"
     ? 0
     : worker.completedGigs >= 3 && (worker.onTimePct ?? 100) >= 90
       ? 150

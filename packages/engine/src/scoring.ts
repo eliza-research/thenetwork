@@ -1,5 +1,5 @@
 import type { Facet, MemberId, ScoreComponents } from "@thenetwork/core";
-import { DAY, HOUR, isDatingDomain } from "@thenetwork/core";
+import { DAY, HOUR, isBusinessDomain, isDatingDomain } from "@thenetwork/core";
 import { pairValueScale } from "../../core/src/generated/pairValue.ts";
 import { reliabilityDownrankPermille } from "../../core/src/generated/qualityAndLeague.ts";
 import { isMinor, memberReliabilityTier, memberVampireTierOf, requiredPairValues } from "./filters.ts";
@@ -16,6 +16,175 @@ export interface Scored {
 }
 
 const clamp = (x: number, lo = 0, hi = 1) => Math.max(lo, Math.min(hi, Number.isFinite(x) ? x : lo));
+
+const SLOT_DAYS: Readonly<Record<string, readonly number[]>> = {
+  sun: [0], sunday: [0],
+  mon: [1], monday: [1],
+  tue: [2], tues: [2], tuesday: [2],
+  wed: [3], wednesday: [3],
+  thu: [4], thur: [4], thurs: [4], thursday: [4],
+  fri: [5], friday: [5],
+  sat: [6], saturday: [6],
+  weekday: [1, 2, 3, 4, 5], weekdays: [1, 2, 3, 4, 5],
+  weekend: [0, 6], weekends: [0, 6],
+};
+
+const SLOT_PARTS: Readonly<Record<string, readonly number[]>> = {
+  am: [0], morning: [0],
+  pm: [1], afternoon: [1],
+  day: [0, 1], daytime: [0, 1],
+  eve: [2], evening: [2], night: [2],
+  any: [0, 1, 2], all: [0, 1, 2],
+};
+
+function parseSlotTokenMask(raw: string): number {
+  let token = raw.trim().toLowerCase();
+  if (!token) return 0;
+  for (const prefix of ["friends:free:", "friendship:free:", "slop:free:", "free_slots:", "free_slot:", "free:", "avail:", "slot:"]) {
+    if (token.startsWith(prefix)) {
+      token = token.slice(prefix.length);
+      break;
+    }
+  }
+  const parts = token.split(/[\s_:,-]+/).filter(Boolean);
+  let mask = 0;
+  for (let i = 0; i < parts.length; i++) {
+    const days = SLOT_DAYS[parts[i]!];
+    if (!days) continue;
+    const nextPart = parts[i + 1] ? SLOT_PARTS[parts[i + 1]!] : undefined;
+    const dayParts = nextPart ?? [0, 1, 2];
+    for (const d of days) for (const p of dayParts) mask |= 1 << (d * 3 + p);
+    if (nextPart) i++;
+  }
+  return mask;
+}
+
+function popcount21(x: number): number {
+  let v = x & 0x1fffff;
+  let c = 0;
+  while (v) {
+    v &= v - 1;
+    c++;
+  }
+  return c;
+}
+
+const slotMaskCache = new WeakMap<World, Map<MemberId, number>>();
+
+function memberSlotMask(w: World, id: MemberId): number {
+  let cache = slotMaskCache.get(w);
+  if (!cache) {
+    cache = new Map();
+    for (const f of w.input.facets) {
+      if (f.validTo !== undefined && f.validTo < w.now) continue;
+      if (f.validFrom !== undefined && f.validFrom > w.now) continue;
+      if (f.scope === "opportunity_specific") continue;
+      const isAvail = f.kind === "availability_pattern";
+      const hasSlotTag = f.tags.some(t => {
+        const low = t.toLowerCase();
+        return low.startsWith("friends:free:") || low.startsWith("friendship:free:") || low.startsWith("free_slot:")
+          || low.startsWith("free_slots:") || low.startsWith("free:") || low.startsWith("avail:")
+          || (isDatingDomain(w.pack.id) && low.startsWith("slop:free:"));
+      });
+      if (!isAvail && !hasSlotTag) continue;
+      const cid = w.canonical(f.memberId);
+      let m = cache.get(cid) ?? 0;
+      for (const t of f.tags) m |= parseSlotTokenMask(t);
+      if (isAvail && f.value) m |= parseSlotTokenMask(f.value);
+      if (m !== 0) cache.set(cid, m);
+    }
+    slotMaskCache.set(w, cache);
+  }
+  return cache.get(id) ?? 0;
+}
+
+export function slotOverlapScore(w: World, ids: readonly MemberId[]): number | undefined {
+  if (ids.length < 2 || isBusinessDomain(w.pack.id)) return undefined;
+  const masks: number[] = [];
+  for (const id of ids) {
+    const m = memberSlotMask(w, id);
+    if (m === 0) return undefined;
+    masks.push(m);
+  }
+  let sum = 0;
+  let count = 0;
+  for (let i = 0; i < masks.length; i++) {
+    for (let j = i + 1; j < masks.length; j++) {
+      const a = masks[i]!, b = masks[j]!;
+      const union = popcount21(a | b);
+      sum += union > 0 ? popcount21(a & b) / union : 0;
+      count++;
+    }
+  }
+  return count > 0 ? clamp(sum / count) : undefined;
+}
+
+const THEME_STOP_WORDS = new Set([
+  "small", "group", "around", "intro", "meet", "meetup", "another", "first", "week",
+  "welcome", "with", "for", "and", "the", "about", "find", "looking", "want", "someone",
+]);
+
+function extractThemeTokens(text: string): Set<string> {
+  const out = new Set<string>();
+  for (const raw of text.toLowerCase().split(/[^a-z0-9_]+/)) {
+    if (raw.length >= 3 && !THEME_STOP_WORDS.has(raw)) out.add(raw);
+  }
+  return out;
+}
+
+interface RecentThemeEntry {
+  readonly at: number;
+  readonly objective: string;
+  readonly tokens: ReadonlySet<string>;
+}
+
+const recentThemeCache = new WeakMap<World, Map<MemberId, RecentThemeEntry[]>>();
+
+function recentThemesFor(w: World, id: MemberId): readonly RecentThemeEntry[] {
+  let cache = recentThemeCache.get(w);
+  if (!cache) {
+    cache = new Map();
+    for (const p of w.input.recentProposals) {
+      if (p.createdAt > w.now || w.now - p.createdAt >= 14 * DAY) continue;
+      const obj = p.objective.trim().toLowerCase();
+      if (!obj) continue;
+      const entry: RecentThemeEntry = { at: p.createdAt, objective: obj, tokens: extractThemeTokens(obj) };
+      for (const rawId of p.participants) {
+        const cid = w.canonical(rawId);
+        let list = cache.get(cid);
+        if (!list) { list = []; cache.set(cid, list); }
+        list.push(entry);
+      }
+    }
+    recentThemeCache.set(w, cache);
+  }
+  return cache.get(id) ?? [];
+}
+
+function sameThemeRepetitionDecay(w: World, c: Candidate): number {
+  if (c.kind === "second_encounter" || isBusinessDomain(w.pack.id)) return 0;
+  const obj = c.objective.trim().toLowerCase();
+  const anchorLabel = c.anchor?.label?.trim().toLowerCase() ?? "";
+  const candTokens = extractThemeTokens(`${anchorLabel} ${obj}`);
+  if (!obj && candTokens.size === 0) return 0;
+  let decay = 0;
+  for (const id of c.participants) {
+    for (const prev of recentThemesFor(w, id)) {
+      const exactMatch = Boolean(obj) && prev.objective === obj;
+      const anchorMatch = anchorLabel.length >= 3 && (prev.tokens.has(anchorLabel) || prev.objective.includes(anchorLabel));
+      let shared = 0;
+      if (!exactMatch && !anchorMatch && candTokens.size > 0 && prev.tokens.size > 0) {
+        for (const t of candTokens) if (prev.tokens.has(t)) shared++;
+      }
+      if (exactMatch || anchorMatch || (shared >= 1 && shared >= Math.min(candTokens.size, prev.tokens.size))) {
+        const ageMs = Math.max(0, w.now - prev.at);
+        const pen = 0.1 - 0.02 * (ageMs / (14 * DAY));
+        if (pen > decay) decay = pen;
+      }
+    }
+  }
+  return decay;
+}
 
 function pairTerms(w: World, c: Candidate): { fit: number; mutualBenefit: number } {
   const ids = c.participants;
@@ -102,6 +271,10 @@ export function computeComponents(w: World, c: Candidate, verdict?: JudgeVerdict
     if (c.fixedWindow && lead < 12 * HOUR) timingFit *= 0.6;
     if (c.fixedWindow && lead > 10 * DAY) timingFit *= 0.8;
   }
+  const slotOverlap = slotOverlapScore(w, ids);
+  if (slotOverlap !== undefined) {
+    timingFit = clamp(0.5 * timingFit + 0.5 * slotOverlap);
+  }
 
   const shareArea = w.pack.geo.sharesArea(w, ids, c.city, c.window);
   let activationCost = ids.length === 1 ? 0.05 : shareArea ? 0.1 : 0.3;
@@ -136,6 +309,8 @@ export function computeComponents(w: World, c: Candidate, verdict?: JudgeVerdict
   }
   const clusters = new Set(ids.map(id => w.get(id)!.cluster));
   if (ids.length > 2 && clusters.size === 1) repetition = Math.max(repetition, 0.15);
+  const themeDecay = sameThemeRepetitionDecay(w, c);
+  if (themeDecay > 0) repetition = clamp(repetition + themeDecay);
   repetition = clamp(repetition);
 
   const fmt = c.format;
@@ -146,7 +321,7 @@ export function computeComponents(w: World, c: Candidate, verdict?: JudgeVerdict
   if (S.socialRisk) socialRisk = S.socialRisk(c, socialRisk);
 
   const evFacets: Facet[] = ids.flatMap(id => (c.evidence[id] ?? []).map(fid => w.get(id)!.match.find(f => f.id === fid)).filter((f): f is Facet => !!f));
-  const evidence = c.confidenceHint ?? (evFacets.length ? evFacets.reduce((s, f) => s + provenanceWeight(f), 0) / evFacets.length : 0.7);
+  const evidence = c.confidenceHint ?? (evFacets.length ? evFacets.reduce((s, f) => s + provenanceWeight(f), 0) / evFacets.length : 0.55);
   const agreement = clamp(0.75 + 0.1 * (c.channels.size - 1), 0.5, 1);
   const multiHome = ids.some(id => w.get(id)!.presence.some(p => p.type === "home" && p.city !== w.get(id)!.m.homeCity && p.from === undefined));
   let confidence = clamp(evidence * agreement * (multiHome ? 0.9 : 1));

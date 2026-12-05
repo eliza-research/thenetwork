@@ -57,7 +57,7 @@ import { activityById, type ActivityType, type Venue } from "../network/activiti
 import { familiarCircle } from "./generators.ts";
 import { chooseVenueForCity, cityNeighborhoods, cityZones, FRIENDS_CITY, hoodForCity, NEIGHBORHOODS, transitMinutes, transitMinutesInCity, type Neighborhood } from "./geo.ts";
 import { friendsInfo } from "./info.ts";
-import { friendsRosterVerified, friendsSeatVerified } from "./rules.ts";
+import { attendedGroup, friendsRosterVerified, friendsSeatVerified, isSparseFriendsZone } from "./rules.ts";
 
 /** friends.help plans config (its own version; DEFAULT_PLANS is unchanged). */
 export const FRIENDSHIP_PLANS: PlansConfig = {
@@ -190,11 +190,14 @@ export type FriendsWeekInput = FriendshipWeekInput;
 export interface FriendshipWeek { sessions: FriendshipPlan[]; offers: { crew: Crew; first: FriendshipPlan }[]; repeats: FriendshipPlan[]; plans: FriendshipPlan[]; partners: FriendshipPlan[] }
 export type FriendsWeek = FriendshipWeek;
 
-/** The activity a pair shares that allows two (both fit; the first by id). */
-function pairActivity(w: World, a: MemberId, b: MemberId, pcfg: PlansConfig, teen: boolean) {
+function pairActivity(w: World, a: MemberId, b: MemberId, pcfg: PlansConfig, teen: boolean, sparseFallback = false) {
   const fa = activityFit(w, a, pcfg), fb = activityFit(w, b, pcfg);
-  return (w.pack.plans?.activities ?? []).filter(x => x.groupSize[0] <= 2 && planActivityOffered(teen, x) && (fa.get(x.id) ?? 0) >= 1 && (fb.get(x.id) ?? 0) >= 1)
+  const acts = w.pack.plans?.activities ?? [];
+  const exact = acts.filter(x => x.groupSize[0] <= 2 && planActivityOffered(teen, x) && (fa.get(x.id) ?? 0) >= 1 && (fb.get(x.id) ?? 0) >= 1)
     .sort((x, y) => (x.id < y.id ? -1 : 1))[0];
+  if (exact || !sparseFallback) return exact;
+  return acts.filter(x => x.groupSize[0] <= 3 && planActivityOffered(teen, x) && (fa.get(x.id) ?? 0) >= pcfg.familyFit && (fb.get(x.id) ?? 0) >= pcfg.familyFit)
+    .sort((x, y) => ((fa.get(y.id) ?? 0) + (fb.get(y.id) ?? 0)) - ((fa.get(x.id) ?? 0) + (fb.get(x.id) ?? 0)) || (x.id < y.id ? -1 : 1))[0];
 }
 
 /** The same local weekday and time as `at`, at least `minLeadHours` after now (weekly cadence). */
@@ -219,8 +222,15 @@ function retainedCrewHost(crew: Crew, invited: readonly MemberId[]): MemberId {
 }
 
 /** Current pack eligibility for an activity partner, including prior group attendance on both sides. */
-export function friendshipPartnerEligible(w: World, first: MemberId, second: MemberId, category: Category = "hobby"): boolean {
+export function friendshipPartnerEligible(
+  w: World,
+  first: MemberId,
+  second: MemberId,
+  category: Category = "hobby",
+  opts?: { requireGroupAttendance?: boolean },
+): boolean {
   const check = { category, role: "peer", format: "one_to_one", timeSensitive: false } as const;
+  if (opts?.requireGroupAttendance && (!attendedGroup(w, first) || !attendedGroup(w, second))) return false;
   return friendsRosterVerified(w, [first, second]) && memberReason(w, first, check) === null && memberReason(w, second, check) === null
     && pairReason(w, first, second, category) === null;
 }
@@ -792,7 +802,8 @@ export function planFriendshipWeek(w: World, inp: FriendshipWeekInput, pol: Frie
       if (!canReservePartner(week, pair, pol.partnerIntros)) continue;
       if (!friendsPartnerEligible(w, a, b)) continue;
       const teen = hasMinor([a, b]);
-      const act = pairActivity(w, a, b, pcfg, teen);
+      const sparsePair = isSparseFriendsZone(w, a) && isSparseFriendsZone(w, b);
+      const act = pairActivity(w, a, b, pcfg, teen, sparsePair);
       if (!act) continue;
       const slots = slotsFor(act).filter(sl => venueOpenFor(act, sl, teen) && (!teen || teenPlanWindowAllowed(sl, tz)))
         .map(sl => ({ sl, p: Math.min(freeAt(a, sl), freeAt(b, sl)) }))

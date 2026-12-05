@@ -18,6 +18,8 @@ import { humanVectorOf, spendTierCompatible, spendTierRank } from "../../humanVe
 import type { World } from "../../world.ts";
 import type { SlopPackOptions } from "./options.ts";
 import type { SlopProfile, SlopProfileRedLines } from "./profile.ts";
+import { limitMiles, mutualMarkets } from "./geo.ts";
+import { cellMiles } from "./zips.ts";
 
 export interface DateActivityRedLines {
   anyStrictSober: boolean;
@@ -249,6 +251,32 @@ function cheapOf(a: SlopProfile, b: SlopProfile, t: string | undefined): DatePac
 
 const EMPTY_DATE_IDF: TagIdfTable = { totalProfiles: 0, idfPm: new Map() };
 
+export function slotGradientPermille(a: SlopProfile, b: SlopProfile): number {
+  if (!a.free.length || !b.free.length) return datePackScale;
+  let shared = 0;
+  for (let i = 0; i < a.free.length; i++) {
+    if (b.free.includes(a.free[i]!)) shared++;
+  }
+  if (shared === 1 && (a.free.length >= 2 || b.free.length >= 2)) return 960;
+  return datePackScale;
+}
+
+export function dateDistanceDecayPermille(a: SlopProfile, b: SlopProfile, o: SlopPackOptions): number {
+  let miles: number | undefined;
+  if (a.cell && b.cell && a.homeMarket === b.homeMarket) {
+    miles = cellMiles(a.cell, b.cell);
+  } else if (a.cell || b.cell) {
+    const markets = mutualMarkets(a, b, o, [...new Set([a.homeMarket, ...a.visiting])]);
+    if (markets.length > 0) miles = markets[0]!.miles;
+  }
+  if (miles === undefined || !Number.isFinite(miles) || miles <= 2) return datePackScale;
+  const limA = limitMiles(a, o);
+  const limB = limitMiles(b, o);
+  const maxR = limA !== undefined && limB !== undefined ? Math.max(2, Math.min(limA, limB)) : 15;
+  const ratio = Math.max(0, Math.min(1, (miles - 2) / Math.max(1, maxR - 2)));
+  return Math.round(datePackScale - 120 * ratio);
+}
+
 export function datePackValue(a: SlopProfile, b: SlopProfile, o: SlopPackOptions): number {
   const t = ratedBodyType(b, o);
   const base = datePackValueOf(datePackSeekerOf(a, o), datePackAnswersOf(b), {
@@ -257,10 +285,15 @@ export function datePackValue(a: SlopProfile, b: SlopProfile, o: SlopPackOptions
     taste: o.learned.enabled ? expPermille(revealedTaste(a, b)) : datePackScale,
     bodyLearned: t && !a.wantsBody.length ? bodyLearnedPermille(a, t, o) : datePackScale,
   });
-  if (!a.structuredTags?.length || !b.structuredTags?.length) return base;
+  const slotScale = slotGradientPermille(a, b);
+  const distScale = dateDistanceDecayPermille(a, b, o);
+  const scaled = slotScale === datePackScale && distScale === datePackScale
+    ? base
+    : Math.floor((base * slotScale * distScale) / (datePackScale * datePackScale));
+  if (!a.structuredTags?.length || !b.structuredTags?.length) return scaled;
   const aff = directedTagAffinityPm(a.structuredTags, b.structuredTags, a.tagIdf ?? b.tagIdf ?? EMPTY_DATE_IDF, "Date");
   const tagBonus = boundedTagDeltaPm(aff, "Date");
-  return tagBonus === 0 ? base : Math.min(datePackScale, base + tagBonus);
+  return tagBonus === 0 ? scaled : Math.min(datePackScale, scaled + tagBonus);
 }
 
 export function responsiveness(p: SlopProfile): number {

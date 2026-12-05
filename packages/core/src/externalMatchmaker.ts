@@ -1,4 +1,6 @@
+import { estimateTravelMinutes, findNeighborhood } from "./cities.ts";
 import { detectExternalPromptInjection, parseAdult18PlusAnswer, type ParseAdult18PlusOptions } from "./externalEvents.ts";
+import { km } from "./geo.ts";
 import {
   canContactExternalProspect,
   canInviteExternalProspectToNetwork,
@@ -1667,4 +1669,281 @@ export function buildQualityGatedNetworkInviteScript(
     return { ok: false, reason: `style_violation:${violations.join(",")}` };
   }
   return { ok: true, text };
+}
+
+export const EXTERNAL_PROSPECT_QUALITY_FLOOR = 500;
+
+export interface ExternalProspectMemberCriteria {
+  readonly app: AppId | DomainId;
+  readonly city: CityId | string;
+  readonly age: number;
+  readonly gender?: MemberGender;
+  readonly seeks?: readonly MemberGender[];
+  readonly ageMin?: number;
+  readonly ageMax?: number;
+  readonly neighborhood?: string;
+  readonly maxMiles?: number;
+  readonly maxTravelMinutes?: number;
+  readonly goal?: string;
+  readonly tags?: readonly string[];
+  readonly dealbreakers?: readonly string[];
+  readonly values?: {
+    readonly smoking?: string;
+    readonly drinking?: string;
+    readonly hasKids?: string;
+    readonly wantsKids?: string;
+    readonly politics?: string;
+  };
+}
+
+export interface ExternalProspectScoreComponents {
+  readonly compatibility: number;
+  readonly proximity: number;
+  readonly freshness: number;
+  readonly recontactMultiplier: number;
+}
+
+export interface ExternalProspectScoreResult {
+  readonly admissible: boolean;
+  readonly score: number;
+  readonly reasons: readonly string[];
+  readonly components: ExternalProspectScoreComponents;
+}
+
+function normalizeFacetToken(raw: string): string {
+  return raw.trim().toLowerCase();
+}
+
+function prospectFacetTokens(facets: Readonly<Record<string, string | boolean>>): string[] {
+  const out: string[] = [];
+  for (const [rawKey, val] of Object.entries(facets)) {
+    const k = normalizeFacetToken(rawKey);
+    if (!k) continue;
+    if (val === true) {
+      out.push(k);
+    } else if (typeof val === "string") {
+      const v = normalizeFacetToken(val);
+      if (!v) continue;
+      if (k === "interest" || k === "activity") {
+        for (const piece of v.split(/[,;/]+/)) {
+          const item = piece.trim();
+          if (item) {
+            out.push(`${k}:${item}`);
+            out.push(item);
+          }
+        }
+      } else {
+        out.push(`${k}:${v}`);
+        if (k === "smoking" || k === "drinking" || k === "wants_kids" || k === "has_kids" || k === "politics" || k === "religion" || k === "goal") {
+          out.push(`slop:${k}:${v}`);
+        }
+      }
+    }
+  }
+  return out;
+}
+
+function extractProspectFacetValues(tokens: readonly string[], prefix: string): string[] {
+  const out: string[] = [];
+  for (const raw of tokens) {
+    const t = normalizeFacetToken(raw);
+    if (t.startsWith(prefix)) {
+      const rest = t.slice(prefix.length).trim();
+      if (rest) out.push(rest);
+    }
+  }
+  return out;
+}
+
+function extractProspectInterestTags(tokens: readonly string[]): Set<string> {
+  const out = new Set<string>();
+  for (const raw of tokens) {
+    const t = normalizeFacetToken(raw);
+    if (!t) continue;
+    if (t.startsWith("slop:interest:")) {
+      const rest = t.slice("slop:interest:".length);
+      if (rest) out.add(rest);
+    } else if (t.startsWith("friends:interest:")) {
+      const rest = t.slice("friends:interest:".length);
+      if (rest) out.add(rest);
+    } else if (t.startsWith("interest:")) {
+      const rest = t.slice("interest:".length);
+      if (rest) out.add(rest);
+    } else if (t.startsWith("activity:")) {
+      const rest = t.slice("activity:".length);
+      if (rest) out.add(rest);
+    } else if (!t.includes(":")) {
+      out.add(t);
+    }
+  }
+  return out;
+}
+
+function checkProspectDealbreakers(
+  member: ExternalProspectMemberCriteria,
+  prospectFacets: readonly string[],
+): string[] {
+  const clashes: string[] = [];
+  const pSet = new Set(prospectFacets.map(normalizeFacetToken));
+  const pSmoking = extractProspectFacetValues(prospectFacets, "slop:smoking:")[0];
+  const pDrinking = extractProspectFacetValues(prospectFacets, "slop:drinking:")[0];
+  const pHasKids = extractProspectFacetValues(prospectFacets, "slop:has_kids:")[0];
+  const pWantsKids = extractProspectFacetValues(prospectFacets, "slop:wants_kids:")[0];
+  const pPolitics = extractProspectFacetValues(prospectFacets, "slop:politics:")[0];
+
+  for (const rawDb of member.dealbreakers ?? []) {
+    const db = normalizeFacetToken(rawDb);
+    if (!db) continue;
+    if (db === "smoker" && pSmoking === "regular") clashes.push("dealbreaker_clash:smoker");
+    else if ((db === "heavy_drinker" || db === "strict_sober" || db === "non_drinker" || db === "sober") && pDrinking === "regular") {
+      clashes.push(`dealbreaker_clash:${db}`);
+    } else if (db === "has_kids" && pHasKids === "yes") clashes.push("dealbreaker_clash:has_kids");
+    else if (db === "no_kids_ever" && pWantsKids === "yes") clashes.push("dealbreaker_clash:no_kids_ever");
+    else if (db === "wants_kids" && pWantsKids === "no") clashes.push("dealbreaker_clash:wants_kids");
+    else if (db === "right_politics" && pPolitics === "right") clashes.push("dealbreaker_clash:right_politics");
+    else if (db === "left_politics" && pPolitics === "left") clashes.push("dealbreaker_clash:left_politics");
+    else if (pSet.has(db)) clashes.push(`dealbreaker_clash:${db}`);
+  }
+
+  const mTags = new Set((member.tags ?? []).map(normalizeFacetToken));
+  const mv = member.values;
+  for (const pdb of extractProspectFacetValues(prospectFacets, "slop:dealbreaker:")) {
+    if (pdb === "smoker" && mv?.smoking === "regular") clashes.push("prospect_dealbreaker_clash:smoker");
+    else if ((pdb === "heavy_drinker" || pdb === "strict_sober" || pdb === "non_drinker") && mv?.drinking === "regular") {
+      clashes.push(`prospect_dealbreaker_clash:${pdb}`);
+    } else if (pdb === "has_kids" && mv?.hasKids === "yes") clashes.push("prospect_dealbreaker_clash:has_kids");
+    else if (pdb === "no_kids_ever" && mv?.wantsKids === "yes") clashes.push("prospect_dealbreaker_clash:no_kids_ever");
+    else if (pdb === "wants_kids" && mv?.wantsKids === "no") clashes.push("prospect_dealbreaker_clash:wants_kids");
+    else if (pdb === "right_politics" && mv?.politics === "right") clashes.push("prospect_dealbreaker_clash:right_politics");
+    else if (pdb === "left_politics" && mv?.politics === "left") clashes.push("prospect_dealbreaker_clash:left_politics");
+    else if (mTags.has(pdb)) clashes.push(`prospect_dealbreaker_clash:${pdb}`);
+  }
+
+  return clashes;
+}
+
+export function scoreExternalProspect(
+  member: ExternalProspectMemberCriteria,
+  prospect: ExternalProspectRecord,
+  nowMs: number,
+): ExternalProspectScoreResult {
+  const zeroResult = (reasons: readonly string[]): ExternalProspectScoreResult => ({
+    admissible: false,
+    score: 0,
+    reasons,
+    components: { compatibility: 0, proximity: 0, freshness: 0, recontactMultiplier: 0 },
+  });
+
+  const hardReasons: string[] = [];
+  if (!canReadExternalProspectInApp(appToCoreCode(member.app))) hardReasons.push("app_disallowed");
+  if (!Number.isFinite(member.age) || !canBeMatched(member.age) || member.age > 120) hardReasons.push("member_age_disallowed");
+  if (!Number.isFinite(prospect.statedAge) || !canBeMatched(prospect.statedAge) || prospect.statedAge > 120) hardReasons.push("prospect_age_disallowed");
+  if (prospect.redFlagged) hardReasons.push("red_flagged");
+  if (prospect.held) hardReasons.push("held");
+  if (prospect.convertedMemberId) hardReasons.push("already_converted");
+  if (prospect.consentState === "declined" || prospect.consentState === "stopped" || prospect.consentState === "banned") {
+    hardReasons.push(`consent_${prospect.consentState}`);
+  }
+  if (prospect.recontactCount >= 2) hardReasons.push("recontact_cap_exceeded");
+  if (nowMs >= prospect.expiresAtMs) hardReasons.push("expired");
+
+  const memberCity = member.city.trim().toLowerCase();
+  const prospectCity = prospect.city.trim().toLowerCase();
+  if (!memberCity || memberCity !== prospectCity) hardReasons.push("city_mismatch");
+
+  if (member.seeks && member.seeks.length > 0 && prospect.gender !== "unknown" && !member.seeks.includes(prospect.gender)) {
+    hardReasons.push("gender_mismatch");
+  }
+  if (prospect.seeks.length > 0 && member.gender && member.gender !== "unknown" && !prospect.seeks.includes(member.gender)) {
+    hardReasons.push("mutual_gender_mismatch");
+  }
+  if (member.ageMin !== undefined && prospect.statedAge < member.ageMin) hardReasons.push("age_below_member_min");
+  if (member.ageMax !== undefined && prospect.statedAge > member.ageMax) hardReasons.push("age_above_member_max");
+
+  const facetTokens = prospectFacetTokens(prospect.facets);
+  const pAgeMinRaw = Number(extractProspectFacetValues(facetTokens, "slop:age_min:")[0]);
+  const pAgeMaxRaw = Number(extractProspectFacetValues(facetTokens, "slop:age_max:")[0]);
+  if (Number.isFinite(pAgeMinRaw) && pAgeMinRaw >= ADULT_AGE && member.age < pAgeMinRaw) {
+    hardReasons.push("age_below_prospect_min");
+  }
+  if (Number.isFinite(pAgeMaxRaw) && pAgeMaxRaw >= ADULT_AGE && member.age > pAgeMaxRaw) {
+    hardReasons.push("age_above_prospect_max");
+  }
+
+  const dbClashes = checkProspectDealbreakers(member, facetTokens);
+  for (const clash of dbClashes) hardReasons.push(clash);
+
+  let proximity = 650;
+  if (member.neighborhood && prospect.neighborhood) {
+    const normM = member.neighborhood.trim().toLowerCase();
+    const normP = prospect.neighborhood.trim().toLowerCase();
+    if (normM === normP) {
+      proximity = 1000;
+    } else {
+      const hoodA = findNeighborhood(memberCity as CityId, member.neighborhood);
+      const hoodB = findNeighborhood(memberCity as CityId, prospect.neighborhood);
+      if (hoodA && hoodB) {
+        const miles = km(hoodA, hoodB) * 0.621371;
+        const travelMin = estimateTravelMinutes(memberCity as CityId, hoodA.name, hoodB.name);
+        if (member.maxMiles !== undefined && miles > member.maxMiles) {
+          hardReasons.push("exceeds_max_miles");
+        }
+        if (member.maxTravelMinutes !== undefined && travelMin > member.maxTravelMinutes) {
+          hardReasons.push("exceeds_max_travel_minutes");
+        }
+        const radius = Math.max(1, member.maxMiles ?? 15);
+        proximity = Math.max(200, Math.min(1000, Math.round(1000 * (1 - miles / (radius * 1.15)))));
+      }
+    }
+  }
+
+  if (hardReasons.length > 0) return zeroResult(hardReasons);
+
+  let compatibility = 520;
+  const pGoal = extractProspectFacetValues(facetTokens, "slop:goal:")[0];
+  const mGoal = member.goal?.trim().toLowerCase();
+  if (mGoal && pGoal) {
+    if (mGoal === pGoal) compatibility += 200;
+    else if ((mGoal === "casual" && pGoal === "long_term") || (mGoal === "long_term" && pGoal === "casual")) compatibility -= 220;
+    else compatibility += 80;
+  } else {
+    compatibility += 80;
+  }
+
+  const memberTags = new Set((member.tags ?? []).map(normalizeFacetToken).filter(Boolean));
+  const prospectTags = extractProspectInterestTags(facetTokens);
+  if (memberTags.size > 0 && prospectTags.size > 0) {
+    let shared = 0;
+    for (const t of memberTags) if (prospectTags.has(t)) shared++;
+    const union = memberTags.size + prospectTags.size - shared;
+    const jaccard = union > 0 ? shared / union : 0;
+    const coverage = shared / Math.min(memberTags.size, prospectTags.size);
+    const fitRatio = 0.5 * jaccard + 0.5 * coverage;
+    compatibility += Math.round(320 * fitRatio);
+  }
+  compatibility = Math.max(0, Math.min(1000, compatibility));
+
+  const configuredTtlDays = Math.max(1, prospectCacheTtlDays(consentStateToCoreCode(prospect.consentState)));
+  const spanDays = (prospect.expiresAtMs - prospect.createdAtMs) / DAY_MS;
+  const ttlDays = spanDays > 0 ? Math.min(configuredTtlDays, spanDays) : configuredTtlDays;
+  const ageDays = Math.max(0, (nowMs - prospect.createdAtMs) / DAY_MS);
+  const freshness = Math.max(0, Math.min(1, 1 - ageDays / Math.max(1, ttlDays)));
+  const recontactMultiplier = prospect.recontactCount === 1 ? 0.75 : 1;
+
+  const baseScore = Math.round(0.65 * compatibility + 0.35 * proximity);
+  const score = Math.max(0, Math.min(1000, Math.round(baseScore * freshness * recontactMultiplier)));
+  const reasons: string[] = [];
+  if (score < EXTERNAL_PROSPECT_QUALITY_FLOOR) reasons.push("below_quality_floor");
+
+  return {
+    admissible: score >= EXTERNAL_PROSPECT_QUALITY_FLOOR,
+    score,
+    reasons,
+    components: {
+      compatibility,
+      proximity,
+      freshness: Math.round(freshness * 1000) / 1000,
+      recontactMultiplier,
+    },
+  };
 }

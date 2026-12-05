@@ -5,6 +5,7 @@ import {
   directedTagAffinityPm,
   isBusinessDomain,
   projectTagsForLane,
+  timeZoneOf,
   type City,
   type Intent,
   type MemberId,
@@ -31,13 +32,13 @@ import { peonCofounderMayPair, peonCofounderMayProfile } from "../../../../core/
 import { standingIntentLive } from "../../../../core/src/standing-intent.ts";
 import { memberReason } from "../../filters.ts";
 import { pairCandidate } from "../../genkit.ts";
-import { sharesTag } from "../../match/pair.ts";
 import type { EntityTags, MatchProfile, Membership } from "../../match/profile.ts";
 import type { GeneratorSpec } from "../../pack.ts";
 import type { Candidate } from "../../types.ts";
 import { pairKey, type World } from "../../world.ts";
 import { intentWant } from "../network/vectors.ts";
 import { jobOf, workModeAllows } from "./profile.ts";
+import { ianaUtcOffsetHours } from "./rules.ts";
 import { isBusinessFirewallBlockedTag } from "./schema.ts";
 import { isAnyBusinessSeatId } from "./seats.ts";
 
@@ -308,6 +309,18 @@ function cofounderIdfOf(w: World): TagIdfTable | undefined {
   return table;
 }
 
+function complementaryCofounderSkillsOrRoles(fa: CofounderFacts, fb: CofounderFacts, a: MatchProfile, b: MatchProfile): boolean {
+  if (fa.role !== "RoleUnstated" && fb.role !== "RoleUnstated") {
+    if (fa.role === "BothRoles" || fb.role === "BothRoles" || fa.role !== fb.role) return true;
+  }
+  if (a.offers.length > 0 && b.offers.length > 0) {
+    const aHasDistinct = a.offers.some(s => !b.offers.includes(s));
+    const bHasDistinct = b.offers.some(s => !a.offers.includes(s));
+    if (aHasDistinct || bHasDistinct) return true;
+  }
+  return false;
+}
+
 export function cofounderBasePackValue(w: World, a: MatchProfile, b: MatchProfile): number {
   const fa = businessCofounderFactsOf(w, a.memberId);
   const fb = businessCofounderFactsOf(w, b.memberId);
@@ -330,11 +343,30 @@ export function cofounderBasePackValue(w: World, a: MatchProfile, b: MatchProfil
     else if (fa.risk === "EitherRisk" || fb.risk === "EitherRisk") score += 150;
   }
 
-  if ((fa.remoteOk || fb.remoteOk) && w.get(a.memberId)?.m.homeCity === w.get(b.memberId)?.m.homeCity) {
-    score += 70;
+  if (complementaryCofounderSkillsOrRoles(fa, fb, a, b)) {
+    score += 180;
   }
 
-  if (score <= 0 || !sharesTag(a, b)) return 0;
+  if (fa.remoteOk || fb.remoteOk) {
+    const cityA = w.get(a.memberId)?.m.homeCity;
+    const cityB = w.get(b.memberId)?.m.homeCity;
+    if (cityA && cityB && cityA === cityB) {
+      score += 70;
+    } else if (cityA && cityB) {
+      const tzA = w.cfg.timezones[cityA] ?? timeZoneOf(cityA);
+      const tzB = w.cfg.timezones[cityB] ?? timeZoneOf(cityB);
+      const offA = ianaUtcOffsetHours(tzA);
+      const offB = ianaUtcOffsetHours(tzB);
+      if (offA !== undefined && offB !== undefined) {
+        const diff = Math.abs(offA - offB);
+        if (diff === 0) score += 50;
+        else if (diff <= 3) score += 30;
+        else score = Math.max(0, score - Math.min(120, Math.round((diff - 3) * 30)));
+      }
+    }
+  }
+
+  if (score <= 0) return 0;
   return Math.min(920, score);
 }
 
@@ -344,6 +376,7 @@ export function cofounderMaxBasePackCap(w: World, a: MatchProfile, partnerRemote
   if (fa.stage !== "StageUnstated") cap += 350;
   if (fa.commitment !== "CommitmentUnstated") cap += 300;
   if (fa.risk !== "RiskUnstated") cap += 200;
+  if (fa.role !== "RoleUnstated" || a.offers.length > 0) cap += 180;
   if (fa.remoteOk || partnerRemoteOk) cap += 70;
   return Math.min(920, cap);
 }

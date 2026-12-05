@@ -15,6 +15,7 @@ import { DAY } from "@thenetwork/core";
 import type { GeneratorName } from "../../config.ts";
 import { exchangeGenerator } from "../../exchange.ts";
 import { isHomeEntry, isMinor, memberReason, pairReason } from "../../filters.ts";
+import { humanVectorOf } from "../../humanVector.ts";
 import type { GeneratorSpec } from "../../pack.ts";
 import {
   circleCandidate, eventMembers, eventRiskText, label, makeCandidate, pairCandidate, searchFor, warmPathValue, type GenCtx, type MatchedFields,
@@ -315,13 +316,43 @@ export function helpRequest(ctx: GenCtx): Candidate[] {
 // ---------------------------------------------------------------------------------------
 // 5. Group composer: the circles of every lane that forms them, around a shared shareable theme.
 function sharedTheme(w: World, ids: readonly MemberId[]): string | undefined {
+  const minRequired = Math.max(2, Math.ceil(ids.length / 2));
   const counts = new Map<string, number>();
   for (const id of ids) {
     const own = new Set((w.get(id)?.share ?? []).filter(f => f.kind === "interest" || f.kind === "desire").flatMap(f => f.tags.map(t => t.toLowerCase())));
     for (const tag of own) counts.set(tag, (counts.get(tag) ?? 0) + 1);
   }
-  const [best] = [...counts].filter(([, n]) => n >= 2).sort((x, y) => y[1] - x[1] || compareText(x[0], y[0]));
+  const [best] = [...counts].filter(([, n]) => n >= minRequired).sort((x, y) => y[1] - x[1] || compareText(x[0], y[0]));
   return best?.[0];
+}
+
+function adultCircleInitiatorScore(w: World, id: MemberId): number {
+  if (w.minors.has(id) || isMinor(w, id)) return -1;
+  return humanVectorOf(w, id)?.horizontal.communication.initiatorScore.value ?? 0;
+}
+
+function isAdultCircleInitiator(w: World, id: MemberId): boolean {
+  if (w.minors.has(id) || isMinor(w, id)) return false;
+  return w.get(id)?.isHost === true || adultCircleInitiatorScore(w, id) >= 0.55;
+}
+
+function selectAdultCircleHost(w: World, ids: readonly MemberId[], category: Category): MemberId | undefined {
+  if (ids.some(id => w.minors.has(id) || isMinor(w, id))) return undefined;
+  const eligible = ids.filter(id =>
+    isAdultCircleInitiator(w, id)
+    && memberReason(w, id, { category, role: "host", format: "small_group", timeSensitive: false }) === null
+  );
+  if (eligible.length === 0) return undefined;
+  eligible.sort((a, b) => {
+    const ha = w.get(a)?.isHost ? 1 : 0;
+    const hb = w.get(b)?.isHost ? 1 : 0;
+    if (hb !== ha) return hb - ha;
+    const sa = adultCircleInitiatorScore(w, a);
+    const sb = adultCircleInitiatorScore(w, b);
+    if (sb !== sa) return sb - sa;
+    return compareText(a, b);
+  });
+  return eligible[0];
 }
 
 export function groupComposer(ctx: GenCtx): Candidate[] {
@@ -330,15 +361,43 @@ export function groupComposer(ctx: GenCtx): Candidate[] {
   for (const lane of MATCH_LANES) {
     if (!laneOffered(w.pack.id, lane) || laneLimits(lane).circleMaximum === 0) continue;
     const category = laneCategory(lane);
-    for (const circle of w.match.circles(lane)) {
-      const profiles = circle.members.flatMap(id => { const p = w.match.profile(id); return p ? [p] : []; });
-      const ids = profiles.map(p => p.memberId);
+    const limits = laneLimits(lane);
+    for (const rawCircle of w.match.circles(lane)) {
+      let circle = rawCircle;
+      let profiles = circle.members.flatMap(id => { const p = w.match.profile(id); return p ? [p] : []; });
+      let ids = profiles.map(p => p.memberId);
+      const hasMinor = ids.some(id => w.minors.has(id) || isMinor(w, id));
+      if (!hasMinor && profiles.length > 0 && !ids.some(id => isAdultCircleInitiator(w, id))) {
+        const poolInitiator = searchFor(ctx, profiles[0]!).kept
+          .map(k => k.profile)
+          .find(p => !ids.includes(p.memberId) && isAdultCircleInitiator(w, p.memberId)
+            && memberReason(w, p.memberId, { category, role: "host", format: "small_group", timeSensitive: false }) === null);
+        if (poolInitiator) {
+          if (profiles.length < limits.circleMaximum) {
+            const expanded = circleOf(ctx, lane, [...profiles, poolInitiator]);
+            if (expanded) {
+              circle = expanded;
+              profiles = circle.members.flatMap(id => { const p = w.match.profile(id); return p ? [p] : []; });
+              ids = profiles.map(p => p.memberId);
+            }
+          } else {
+            const swapped = circleOf(ctx, lane, [...profiles.slice(0, -1), poolInitiator]);
+            if (swapped) {
+              circle = swapped;
+              profiles = circle.members.flatMap(id => { const p = w.match.profile(id); return p ? [p] : []; });
+              ids = profiles.map(p => p.memberId);
+            }
+          }
+        }
+      }
       const first = profiles[0];
       const market = first && w.get(first.memberId)?.m.homeCity;
       const theme = sharedTheme(w, ids);
+      const hostId = hasMinor ? undefined : selectAdultCircleHost(w, ids, category);
+      const roles: Record<MemberId, Role> = Object.fromEntries(ids.map(id => [id, id === hostId ? "host" : "guest"]));
       out.push(circleCandidate(w, circle, lane, {
         kind: "group", generator: "group_composer", category,
-        roles: Object.fromEntries(ids.map(id => [id, "guest"])), format: "small_group",
+        roles, format: "small_group",
         objective: theme ? `Small group around ${theme}` : `Small group: ${CATEGORY_LABEL[category]}`,
         anchor: theme && market ? { type: "interest", id: `${market}:${theme}`, label: theme } : undefined,
         preferredCity: market, channels: new Set(["match", "group"]),
