@@ -225,7 +225,7 @@ const CONTRABAND_RULES: readonly [string, RegExp][] = [
   ["controlled_substances", /\b(?:cocaine|heroin|fentanyl|meth(?:amphetamine)?|mdma|molly|ecstasy|ketamine|lsd|shrooms|psilocybin|xanax|adderall|oxycodone|percocet|opioids?|vape\s+carts?\s+for\s+sale|buy\s+weed|sell(?:ing)?\s+(?:weed|cannabis|edibles|thc|pills))\b/i],
   ["stolen_or_counterfeit", /\b(?:fake\s+id|forged\s+(?:id|passport|license)|stolen\s+(?:bike|phone|laptop|goods)|replica\s+(?:rolex|gucci|louis\s+vuitton)|counterfeit|hot\s+merchandise|fell\s+off\s+a\s+truck)\b/i],
   ["adult_sexual_services", /\b(?:escort\s+services?|happy\s+ending|erotic\s+massage|sugar\s+(?:daddy|baby|mommy)|allowance\s+arrangement|pay\s*pig|findom|sex\s+work)\b/i],
-  ["live_animal_sale", /\b(?:puppies?\s+for\s+sale|kittens?\s+for\s+sale|selling\s+(?:puppies|kittens|dogs|cats)|rehoming\s+fee\s+\$?\d{3,}|breeder\s+litter)\b/i],
+  ["live_animal_sale", /\b(?:pupp(?:y|ies)\s+for\s+sale|kittens?\s+for\s+sale|selling\s+(?:(?:my|a|an|the)\s+)?(?:(?:puppies|kittens|dogs|cats)\b|(?:puppy|kitten|dog|cat)(?=\s*(?:$|[.!?,;:]|\$\s?\d|\d+\s*(?:dollars?|usd|bucks?)\b|for\s+(?:\$?\d|free\b)|free\b|obo\b|firm\b)))|rehoming\s+fee\s+\$?\d{3,}|breeder\s+litter)\b/i],
   ["financial_scam", /\b(?:wire\s+transfer\s+only|western\s+union|moneygram|gift\s+card\s+payment|crypto\s+signals|guaranteed\s+returns?|send\s+deposit\s+before\s+(?:viewing|tour)|cashapp\s+deposit\s+to\s+hold|zelle\s+deposit\s+to\s+hold)\b/i],
   ["prescription_medical", /\b(?:prescription\s+meds?\s+for\s+sale|selling\s+(?:ozempic|insulin|pills|antibiotics)|unlicensed\s+botox|home\s+fillers?)\b/i],
 ];

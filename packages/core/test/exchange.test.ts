@@ -59,6 +59,18 @@ describe("Local Exchange contraband, childcare & rideshare safe boundaries", () 
     expect(checkExchangeContraband("Selling weed and edibles in Williamsburg").reasons).toContain("controlled_substances");
     expect(checkExchangeContraband("Replica Rolex watch brand new").reasons).toContain("stolen_or_counterfeit");
     expect(checkExchangeContraband("French bulldog puppies for sale $1200").reasons).toContain("live_animal_sale");
+    expect(checkExchangeContraband("French bulldog puppy for sale $1200").reasons).toContain("live_animal_sale");
+    expect(checkExchangeContraband("Puppy toy for sale, like new").ok).toBe(true);
+    expect(checkExchangeContraband("Selling puppies in Brooklyn").reasons).toContain("live_animal_sale");
+    expect(checkExchangeContraband("Selling my puppy").reasons).toContain("live_animal_sale");
+    expect(checkExchangeContraband("Selling a puppy $300").reasons).toContain("live_animal_sale");
+    expect(checkExchangeContraband("Selling my kitten").reasons).toContain("live_animal_sale");
+    expect(checkExchangeContraband("Selling dog").reasons).toContain("live_animal_sale");
+    expect(checkExchangeContraband("Selling my dog crate").ok).toBe(true);
+    expect(checkExchangeContraband("Selling a cat tree").ok).toBe(true);
+    expect(checkExchangeContraband("Selling dog food").ok).toBe(true);
+    expect(checkExchangeContraband("Selling my puppy's bed").ok).toBe(true);
+    expect(checkExchangeContraband("Selling puppy pads").ok).toBe(true);
     expect(checkExchangeContraband("Send Zelle deposit to hold apartment before viewing").reasons).toContain("financial_scam");
     expect(checkExchangeContraband("Clean road bike 56cm aluminum frame, cash in person").ok).toBe(true);
   });
