@@ -796,8 +796,8 @@ describe.skipIf(!pgAvailable)("Coordination P0/P1/P2 Postgres & HTTP integration
 
       expect(emailCalls).toHaveLength(1);
       expect(emailCalls[0]?.opportunityId).toBe("opp-work-email-async");
-      expect(emailCalls[0]?.to).toEqual(["sam@example.com", "alex@example.com"]);
-      expect("cc" in (emailCalls[0] ?? {})).toBe(false);
+      expect(emailCalls[0]?.to).toEqual(["sam@example.com"]);
+      expect(emailCalls[0]?.cc).toEqual(["alex@example.com"]);
       const afterEmail = await rt.readState(n => n.opps.get("opp-work-email-async")?.workIntro);
       expect(afterEmail?.channel).toBe("WarmEmail");
       expect(afterEmail?.emailSentAt).toBe(WED_14_NYC + 1000);
