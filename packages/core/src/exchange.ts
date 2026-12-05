@@ -221,7 +221,7 @@ export interface ContrabandCheckResult {
 }
 
 const CONTRABAND_RULES: readonly [string, RegExp][] = [
-  ["weapons_firearms", /\b(?:firearms?|handguns?|pistols?|rifles?|shotguns?|ammo|ammunition|ghost\s+gun|switchblade|brass\s+knuckles|taser|silencer|ar[- ]?15|glock)\b/i],
+  ["weapons_firearms", /\b(?:firearms?|handguns?|pistols?|rifles?|shotguns?|ammo|ammunition|ghost\s+gun|switchblade|brass\s+knuckles|taser|silencer|ar[- ]?15|glock|(?<!water\s)(?<!toy\s)(?<!nerf\s)guns?\s+for\s+sale|selling\s+(?:(?:my|a|an|the)\s+)?guns?(?=\s*(?:$|[.!?,;:]|\$\s?\d|\d+\s*(?:dollars?|usd|bucks?)\b|for\s+(?:\$?\d|free\b)|free\b|obo\b|firm\b)))\b/i],
   ["controlled_substances", /\b(?:cocaine|heroin|fentanyl|meth(?:amphetamine)?|mdma|molly|ecstasy|ketamine|lsd|shrooms|psilocybin|xanax|adderall|oxycodone|percocet|opioids?|vape\s+carts?\s+for\s+sale|buy\s+weed|sell(?:ing)?\s+(?:weed|cannabis|edibles|thc|pills))\b/i],
   ["stolen_or_counterfeit", /\b(?:fake\s+id|forged\s+(?:id|passport|license)|stolen\s+(?:bike|phone|laptop|goods)|replica\s+(?:rolex|gucci|louis\s+vuitton)|counterfeit|hot\s+merchandise|fell\s+off\s+a\s+truck)\b/i],
   ["adult_sexual_services", /\b(?:escort\s+services?|happy\s+ending|erotic\s+massage|sugar\s+(?:daddy|baby|mommy)|allowance\s+arrangement|pay\s*pig|findom|sex\s+work)\b/i],

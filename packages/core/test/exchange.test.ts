@@ -56,6 +56,14 @@ describe("Local Exchange Fair Housing (FHA) compliance", () => {
 describe("Local Exchange contraband, childcare & rideshare safe boundaries", () => {
   test("blocks weapons, controlled substances, counterfeit/stolen items, live animal sales, and payment scams", () => {
     expect(checkExchangeContraband("Selling a Glock 19 with ammo").reasons).toContain("weapons_firearms");
+    expect(checkExchangeContraband("Gun for sale $200").reasons).toContain("weapons_firearms");
+    expect(checkExchangeContraband("Guns for sale").reasons).toContain("weapons_firearms");
+    expect(checkExchangeContraband("Selling a gun").reasons).toContain("weapons_firearms");
+    expect(checkExchangeContraband("Selling my gun $300").reasons).toContain("weapons_firearms");
+    expect(checkExchangeContraband("Water gun for sale, like new").ok).toBe(true);
+    expect(checkExchangeContraband("Nerf gun for sale").ok).toBe(true);
+    expect(checkExchangeContraband("Selling a gun safe").ok).toBe(true);
+    expect(checkExchangeContraband("Selling a gun case").ok).toBe(true);
     expect(checkExchangeContraband("Selling weed and edibles in Williamsburg").reasons).toContain("controlled_substances");
     expect(checkExchangeContraband("Replica Rolex watch brand new").reasons).toContain("stolen_or_counterfeit");
     expect(checkExchangeContraband("French bulldog puppies for sale $1200").reasons).toContain("live_animal_sale");
