@@ -10,7 +10,8 @@ import { APPS } from "../../platform/src/apps.ts";
 import { dropDb, migratedDb, pgAvailable } from "../../platform/test/pg.ts";
 import { seedCity } from "../../../scripts/city-seed.ts";
 import { NetworkService, WORK_EMAIL_WEBHOOK_PATH } from "../service/service.ts";
-import { parseWorkEmailBounceWebhook, videoMeetingTransportFromEnv, workEmailTransportFromEnv } from "../service/work-comms.ts";
+import { parseWorkEmailBounceWebhook, verifySvixWebhookSignature, videoMeetingTransportFromEnv, workEmailTransportFromEnv } from "../service/work-comms.ts";
+import { memberReliabilityMultiplier, recordReliabilityChange } from "../src/member-reliability.ts";
 import { Mini } from "./mini.ts";
 
 const T = 60_000;
@@ -223,6 +224,26 @@ describe("Coordination P0/P1/P2 pure network regressions", () => {
     expect(reliabilityEvents.some(e => e.memberId === "s2" && e.kind === "reverse_provisional_no_show")).toBe(true);
   });
 
+  test("provisional_no_show -> confirmed_no_show preserves strike and multiplier parity without double penalty", () => {
+    const clean = { noShows: 0, completedSinceLastNoShow: 0, strikes: 0, provisionalNoShow: false };
+    const afterProvisional = recordReliabilityChange(clean, "provisional_no_show");
+    expect(afterProvisional.provisionalNoShow).toBe(true);
+    expect(afterProvisional.noShows).toBe(0);
+    expect(afterProvisional.strikes).toBeGreaterThan(0);
+
+    const afterConfirmed = recordReliabilityChange(afterProvisional, "confirmed_no_show");
+    expect(afterConfirmed.provisionalNoShow).toBe(false);
+    expect(afterConfirmed.noShows).toBe(1);
+    expect(afterConfirmed.strikes).toBe(afterProvisional.strikes);
+    expect(memberReliabilityMultiplier(afterConfirmed)).toBe(memberReliabilityMultiplier(afterProvisional));
+
+    const directConfirmed = recordReliabilityChange(clean, "confirmed_no_show");
+    expect(directConfirmed.provisionalNoShow).toBe(false);
+    expect(directConfirmed.noShows).toBe(1);
+    expect(directConfirmed.strikes).toBe(afterConfirmed.strikes);
+    expect(memberReliabilityMultiplier(directConfirmed)).toBe(memberReliabilityMultiplier(afterConfirmed));
+  });
+
   test("ScheduledVideo supports reschedule, calendarEventFor, and updating video URL", async () => {
     let createdCount = 0;
     const w = new Mini([], {
@@ -310,6 +331,18 @@ describe("Coordination P0/P1/P2 pure network regressions", () => {
       VIDEO_MEETING_API_URL: "http://127.0.0.1:9999/video",
       VIDEO_MEETING_API_KEY: "test-key",
     }, clock)).toBeUndefined();
+    expect(videoMeetingTransportFromEnv({
+      PLATFORM_ENV: "production",
+      VIDEO_MEETING_API_KEY: "test-key",
+    }, clock)).toBeDefined();
+    const svixSecret = `whsec_${Buffer.from("svix-test-secret-bytes-0123456789").toString("base64")}`;
+    const svixId = "msg_test_1";
+    const svixTs = String(Math.floor(WED_14_NYC / 1000));
+    const svixBody = JSON.stringify({ type: "email.bounced", data: { opportunityId: "opp-123" } });
+    const svixSig = `v1,${createHmac("sha256", Buffer.from("svix-test-secret-bytes-0123456789")).update(`${svixId}.${svixTs}.${svixBody}`).digest("base64")}`;
+    expect(verifySvixWebhookSignature(svixSecret, svixBody, { svixId, svixTimestamp: svixTs, svixSignature: svixSig }, WED_14_NYC)).toBe(true);
+    expect(verifySvixWebhookSignature(svixSecret, svixBody, { svixId, svixTimestamp: svixTs, svixSignature: svixSig }, WED_14_NYC + 301_000)).toBe(false);
+    expect(verifySvixWebhookSignature(svixSecret, svixBody, { svixId, svixTimestamp: svixTs, svixSignature: "v1,invalid" }, WED_14_NYC)).toBe(false);
     expect(parseWorkEmailBounceWebhook({
       type: "email.bounced",
       data: { opportunityId: "opp-123", to: ["Alice@Example.com"], reason: "hard_bounce" },
@@ -517,6 +550,7 @@ describe.skipIf(!pgAvailable)("Coordination P0/P1/P2 Postgres & HTTP integration
         PLATFORM_ENV: "dev",
         WORK_EMAIL_API_URL: `${base}/work-email`,
         WORK_EMAIL_API_KEY: "work-email-secret",
+        WORK_EMAIL_WEBHOOK_SECRET: "work-email-secret",
         VIDEO_MEETING_API_URL: `${base}/video`,
         VIDEO_MEETING_API_KEY: "video-secret",
       },
@@ -587,6 +621,8 @@ describe.skipIf(!pgAvailable)("Coordination P0/P1/P2 Postgres & HTTP integration
 
       expect(emailCalls).toHaveLength(1);
       expect(emailCalls[0]?.opportunityId).toBe("opp-work-email-async");
+      expect(emailCalls[0]?.cc).toBeUndefined();
+      expect(emailCalls[0]?.to).toEqual(["sam@example.com", "alex@example.com"]);
       const afterEmail = await rt.readState(n => n.opps.get("opp-work-email-async")?.workIntro);
       expect(afterEmail?.channel).toBe("WarmEmail");
       expect(afterEmail?.emailSentAt).toBe(WED_14_NYC + 1000);

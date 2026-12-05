@@ -117,16 +117,13 @@ function printSummary(res: FullAppSimResult): void {
 }
 
 async function loadRunner(): Promise<FullAppSimRunner> {
-  // Resolved dynamically so Wave 2B compiles cleanly before Wave 3 adds fullAppSim.ts.
-  const harnessPath = "../packages/sim/src/fullAppSim.ts";
+  const harnessPath = "../packages/sim/src/fullAppWorldSim.ts";
   let mod: { runFullAppSimulation?: FullAppSimRunner };
   try {
     mod = (await import(harnessPath)) as { runFullAppSimulation?: FullAppSimRunner };
   } catch (err) {
     const detail = err instanceof Error ? err.message : String(err);
-    throw new Error(
-      `Full-App Simulation harness (${harnessPath}) is not installed yet (pending Wave 3): ${detail}`,
-    );
+    throw new Error(`Failed to load Full-App Simulation harness (${harnessPath}): ${detail}`);
   }
   if (typeof mod.runFullAppSimulation !== "function") {
     throw new Error(`Module ${harnessPath} does not export runFullAppSimulation()`);

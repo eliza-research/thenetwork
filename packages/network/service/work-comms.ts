@@ -1,3 +1,4 @@
+import { createHmac, timingSafeEqual } from "node:crypto";
 import {
   resolveDevLoopbackUrl,
   resolvePublicHttpsUrl,
@@ -111,10 +112,12 @@ export function workEmailTransportFromEnv(
     async send(req: WorkEmailDispatchRequest): Promise<WorkEmailDispatchResult> {
       const bodyText = req.text?.trim()
         || `Hi both — connecting you on ${req.subject}. Reply all on this thread to coordinate next steps.`;
+      const recipients = req.candidateEmail.toLowerCase() === req.managerEmail.toLowerCase()
+        ? [req.candidateEmail]
+        : [req.candidateEmail, req.managerEmail];
       const payload = {
         from,
-        to: [req.candidateEmail, req.managerEmail],
-        cc: [req.managerEmail],
+        to: recipients,
         subject: req.subject,
         text: bodyText,
         opportunityId: req.oppId,
@@ -159,8 +162,8 @@ export function videoMeetingTransportFromEnv(
   fetchImpl: typeof fetch = fetch,
 ): VideoMeetingTransport | undefined {
   const apiKey = env.VIDEO_MEETING_API_KEY?.trim();
-  const rawUrl = env.VIDEO_MEETING_API_URL?.trim();
-  if (!apiKey || !rawUrl) return undefined;
+  if (!apiKey) return undefined;
+  const rawUrl = env.VIDEO_MEETING_API_URL?.trim() || DEFAULT_VIDEO_URL;
   const validated = resolvePublicHttpsUrl(rawUrl, { allowDevLoopback: true, env });
   if (!validated) return undefined;
   const meetingsUrl = videoMeetingsEndpoint(resolveDevLoopbackUrl(validated, validated, env));
@@ -303,4 +306,47 @@ export function parseWorkEmailBounceWebhook(payload: unknown): WorkEmailBounceEv
     ...(messageId ? { messageId } : {}),
     ...(reason ? { reason } : {}),
   };
+}
+
+export function verifySvixWebhookSignature(
+  secret: string,
+  rawBody: string,
+  headers: {
+    svixId: string | null;
+    svixTimestamp: string | null;
+    svixSignature: string | null;
+  },
+  nowMs: number,
+  toleranceSeconds = 300,
+): boolean {
+  const svixId = headers.svixId?.trim() ?? "";
+  const svixTimestamp = headers.svixTimestamp?.trim() ?? "";
+  const svixSignature = headers.svixSignature?.trim() ?? "";
+  if (!svixId || !svixTimestamp || !svixSignature || !/^\d+$/.test(svixTimestamp)) return false;
+  const tsSeconds = Number.parseInt(svixTimestamp, 10);
+  if (!Number.isFinite(tsSeconds)) return false;
+  const nowSeconds = Math.floor(nowMs / 1000);
+  if (Math.abs(nowSeconds - tsSeconds) > toleranceSeconds) return false;
+  const trimmedSecret = secret.trim();
+  if (!trimmedSecret) return false;
+  const keyBytes = trimmedSecret.startsWith("whsec_")
+    ? Buffer.from(trimmedSecret.slice(6), "base64")
+    : Buffer.from(trimmedSecret, "utf8");
+  if (keyBytes.length === 0) return false;
+  const expected = createHmac("sha256", keyBytes)
+    .update(`${svixId}.${svixTimestamp}.${rawBody}`)
+    .digest("base64");
+  const expectedBuf = Buffer.from(expected, "utf8");
+  for (const part of svixSignature.split(/\s+/)) {
+    const comma = part.indexOf(",");
+    if (comma <= 0) continue;
+    const version = part.slice(0, comma);
+    const sig = part.slice(comma + 1);
+    if (version !== "v1" || !sig) continue;
+    const providedBuf = Buffer.from(sig, "utf8");
+    if (providedBuf.length === expectedBuf.length && timingSafeEqual(providedBuf, expectedBuf)) {
+      return true;
+    }
+  }
+  return false;
 }

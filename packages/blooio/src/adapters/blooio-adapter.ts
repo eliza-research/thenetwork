@@ -14,6 +14,12 @@ export class BlooioAdapter implements ChannelAdapter {
   markRead(chatId: string) { return this.client.markRead(chatId); }
 }
 
+function maskDestination(to: string): string {
+  const digits = to.replace(/\D/g, "");
+  if (digits.length >= 4) return `***${digits.slice(-4)}`;
+  return "***";
+}
+
 export class DryRunAdapter implements ChannelAdapter {
   readonly kind;
   readonly sent: SendRequest[] = [];
@@ -21,7 +27,8 @@ export class DryRunAdapter implements ChannelAdapter {
   constructor(inner: ChannelAdapter, private log: (line: string) => void = console.log) { this.kind = inner.kind; }
   async send(req: SendRequest): Promise<SendReceipt> {
     this.sent.push(req);
-    this.log(`[dry-run] would send to ${req.to}: ${JSON.stringify(req.text).slice(0, 120)} (key ${req.idempotencyKey})`);
+    const len = req.text?.length ?? 0;
+    this.log(`[dry-run] would send to ${maskDestination(req.to)} len=${len} (key ${req.idempotencyKey})`);
     return { providerMessageId: `dry_${++this.#n}`, status: "queued" };
   }
 }

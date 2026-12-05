@@ -90,13 +90,21 @@ describe("Wave 2A: Cold-Start Fixes, UnifiedWorld Teen Guards, and Realism Modul
   });
 
   it("calibratedWorld realism primitives are deterministic and enforce quiet hours, pivots, skews, and minor boundaries", () => {
-    // Temporal rhythms: NYC 3am EST is quiet; NYC Thu 7pm EST is peak
-    const quietUtc = Date.UTC(2026, 10, 5, 8, 0, 0); // 03:00 EST
-    const peakThuUtc = Date.UTC(2026, 10, 5, 24, 0, 0); // Thu 19:00 EST
+    const quietUtc = Date.UTC(2026, 10, 5, 8, 0, 0);
+    const quietEveningUtc = Date.UTC(2026, 10, 6, 2, 30, 0);
+    const quietMorningUtc = Date.UTC(2026, 10, 5, 13, 30, 0);
+    const awakeMorningUtc = Date.UTC(2026, 10, 5, 14, 0, 0);
+    const peakThuUtc = Date.UTC(2026, 10, 5, 24, 0, 0);
     const qRes = computeTemporalActivityFactor(quietUtc, "nyc", "sms");
+    const qEveRes = computeTemporalActivityFactor(quietEveningUtc, "nyc", "sms");
+    const qMornRes = computeTemporalActivityFactor(quietMorningUtc, "nyc", "sms");
+    const aMornRes = computeTemporalActivityFactor(awakeMorningUtc, "nyc", "sms");
     const pRes = computeTemporalActivityFactor(peakThuUtc, "nyc", "dating");
     expect(qRes.isQuietHours).toBe(true);
     expect(qRes.activityMultiplier).toBe(0);
+    expect(qEveRes.isQuietHours).toBe(true);
+    expect(qMornRes.isQuietHours).toBe(true);
+    expect(aMornRes.isQuietHours).toBe(false);
     expect(pRes.isQuietHours).toBe(false);
     expect(pRes.activityMultiplier).toBeGreaterThan(1.2);
 

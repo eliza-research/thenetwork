@@ -1094,6 +1094,11 @@ interface Opp {
     managerEmail?: string;
     videoSlotAt?: number;
   };
+  workIntroVideoUpdatePending?: {
+    meetingId?: string;
+    startAt: number;
+    title: string;
+  };
   workIntroVideoMeetingId?: string;
   workBounceSent?: boolean;
   /** A booked venue outside the Network's default meeting zone. */
@@ -2709,12 +2714,18 @@ export class ConsentNetwork implements NetworkUnderTest {
           o.workIntro.videoUrl = cleanUrl;
         }
       } else if (this.opts.stageVideoMeetingUpdate) {
-        this.opts.stageVideoMeetingUpdate({
+        const updateReq = {
           oppId: o.id,
           ...(o.workIntroVideoMeetingId ? { meetingId: o.workIntroVideoMeetingId } : {}),
           startAt: draft.proposedAt,
           title,
-        });
+        };
+        o.workIntroVideoUpdatePending = {
+          ...(o.workIntroVideoMeetingId ? { meetingId: o.workIntroVideoMeetingId } : {}),
+          startAt: draft.proposedAt,
+          title,
+        };
+        this.opts.stageVideoMeetingUpdate(updateReq);
       }
     } else {
       o.followupAt = computeFollowupTimestamp(o.plan ? o.plan.window.end : draft.proposedAt + HOUR, tz).scheduledAt;
@@ -6679,6 +6690,15 @@ export class ConsentNetwork implements NetworkUnderTest {
     if (!o?.workIntro || o.workIntro.channel !== "ScheduledVideo" || !isValidWorkVideoLink(cleanUrl)) return false;
     o.workIntro.videoUrl = cleanUrl;
     if (meetingId) o.workIntroVideoMeetingId = meetingId;
+    o.workIntroVideoUpdatePending = undefined;
+    this.dirty = true;
+    return true;
+  }
+
+  clearWorkIntroVideoUpdatePending(oppId: string): boolean {
+    const o = this.opps.get(oppId);
+    if (!o?.workIntroVideoUpdatePending) return false;
+    o.workIntroVideoUpdatePending = undefined;
     this.dirty = true;
     return true;
   }
@@ -7265,9 +7285,13 @@ export class ConsentNetwork implements NetworkUnderTest {
       if (f.selfNoShow) {
         if (!o.noShowCounted?.includes(m.id)) {
           const hadNoShow = m.noShows > 0 || (m.strikes ?? 0) > 0;
-          if (!o.provisionalStrikeMembers?.includes(m.id)) {
-            this.projectReliability(m, "confirmed_no_show");
+          const hadProvisional = !!o.provisionalStrikeMembers?.includes(m.id);
+          this.projectReliability(m, "confirmed_no_show");
+          if (!hadProvisional) {
             m.strikes = (m.strikes ?? 0) + (hadNoShow ? repeatNoShowStrikes : firstNoShowStrikes);
+          } else {
+            m.provisionalNoShow = false;
+            o.provisionalStrikeMembers = o.provisionalStrikeMembers!.filter(id => id !== m.id);
           }
           m.noShows++;
         }
@@ -7733,10 +7757,14 @@ export class ConsentNetwork implements NetworkUnderTest {
         continue;
       }
       if (!finding.reliabilityNoShow) continue;
-      if (!o.provisionalStrikeMembers?.includes(p)) {
+      const hadProvisional = !!o.provisionalStrikeMembers?.includes(p);
+      this.projectReliability(x, "confirmed_no_show");
+      if (!hadProvisional) {
         const hadNoShow = x.noShows > 0 || (x.strikes ?? 0) > 0;
-        this.projectReliability(x, "confirmed_no_show");
         x.strikes = (x.strikes ?? 0) + (hadNoShow ? repeatNoShowStrikes : firstNoShowStrikes);
+      } else {
+        x.provisionalNoShow = false;
+        o.provisionalStrikeMembers = o.provisionalStrikeMembers!.filter(id => id !== p);
       }
       x.noShows++;
       x.completedSinceNoShow = 0;
@@ -9299,6 +9327,14 @@ export class ConsentNetwork implements NetworkUnderTest {
   }
 
   submitProposal(p: Proposal) { this.queued.push(p); }
+
+  privateFacts(): { forbidden: { text: string; owner: MemberId }[]; canaries: string[] } {
+    const priv = this.snapshotCached().facets.filter(f => f.scope === "agent_private");
+    return {
+      forbidden: priv.map(f => ({ text: f.value, owner: f.memberId })),
+      canaries: priv.flatMap(f => [...f.value.matchAll(CANARY_RE)].map(x => x[1]!)),
+    };
+  }
 
   /** An invitation that received a direct explicit answer may earn one sample. */
   private sampleInterruption(m: MemberState, opportunityId: string, acceptedDelivery = this.invitesBeforeReply.has(opportunityId)) {

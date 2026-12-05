@@ -2137,6 +2137,16 @@ export class NetworkRuntime {
       await tx`delete from network.channel_identities where app_id = ${app} and member_id = ${id}`;
       await tx`delete from platform.member_invitations where app_id=${app} and (inviter_member_id=${id} or redeemed_member_id=${id})`;
       await tx`delete from platform.member_invitation_reviews where app_id=${app} and inviter_member_id=${id}`;
+      await tx`savepoint sp_forget_seed_attr`;
+      try {
+        await tx`delete from platform.seed_invitation_attributions where app_id=${app} and member_id=${id}`;
+        await tx`release savepoint sp_forget_seed_attr`;
+      } catch (err) {
+        await tx`rollback to savepoint sp_forget_seed_attr`;
+        await tx`release savepoint sp_forget_seed_attr`;
+        const code = (err as { code?: string })?.code;
+        if (code !== "42501" && code !== "42P01") throw err;
+      }
       const linkedNotices = await tx`select id,inbound_id,booking_roster_member_ids is not null as booking from network.messages where app_id=${app}
         and (${id}=any(invite_join_members) or ${id}=any(booking_roster_member_ids))`;
       if (linkedNotices.length) {
@@ -2382,6 +2392,25 @@ export class NetworkRuntime {
         } else {
           await this.unitOfWork(n => n.completeWorkIntroDispatch(o.id, { ok: false, error: "transport_unconfigured" }))
             .catch(e => this.host.log(`[work-comms] fallback completion failed (${this.id} ${o.id}): ${(e as Error).message}`));
+        }
+      }
+      const recoveredUpdates = [...this.net.opps.values()]
+        .filter(o => o.stage === "scheduled" && o.workIntro && o.workIntroVideoUpdatePending);
+      for (const o of recoveredUpdates) {
+        const u = o.workIntroVideoUpdatePending!;
+        if (this.host.videoMeetingTransport) {
+          this.pendingWorkIntros.push({
+            kind: "video_update",
+            req: {
+              oppId: o.id,
+              ...(u.meetingId ? { meetingId: u.meetingId } : {}),
+              startAt: u.startAt,
+              title: u.title,
+            },
+          });
+        } else {
+          await this.unitOfWork(n => n.clearWorkIntroVideoUpdatePending(o.id))
+            .catch(e => this.host.log(`[work-comms] video update cleanup failed (${this.id} ${o.id}): ${(e as Error).message}`));
         }
       }
     }

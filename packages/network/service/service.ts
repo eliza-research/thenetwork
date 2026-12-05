@@ -8,7 +8,7 @@ import { SQL } from "../../core/src/runtime/postgres.ts";
 import { signCalendarToken, verifyCalendarToken } from "../../core/src/runtime/calendar-token.ts";
 import { isDeepStrictEqual } from "node:util";
 import {
-  APP_TO_DOMAIN, buildMeetupIcs, canonicalizeTagInput, checkChildcareOrRideshareBoundary, checkExternalEventT24Quorum, DAY, dispatchLumaCreateEvent, dispatchLumaUpdateGuestStatus, dispatchMeetupCreateEvent, dispatchMeetupPollRsvps, DOMAIN_LABELS, DOMAIN_TO_APP, externalDefaultMinInNetwork, formatAnchorOrQuorumCancel, getCityIds, HOUR, isBusinessDomain, isCity, isDatingDomain, isDevLoopbackUrl, isFriendshipDomain, isLoopbackHostname, isMinor, isTagAllowedInContext, judgeLLM, judgeModelOf, LAUNCH_CITIES, LeakGuard, LLMBudget, MeetupIcsLeakError, normalizeLumaWebhookEvent, privacyScopeForTag, providerKeyPresent, RealClock, recommenderLLM, resolvePublicHttpsUrl, TAG_BY_ID, timeZoneOf, UNDER_MIN_AGE_DECLINE, verifyLumaProviderWebhookSignature, verifyLumaWebhookSignature,
+  APP_TO_DOMAIN, buildMeetupIcs, canonicalizeTagInput, checkChildcareOrRideshareBoundary, checkExternalEventT24Quorum, DAY, dispatchLumaCancelEvent, dispatchLumaCreateEvent, dispatchLumaUpdateGuestStatus, dispatchMeetupCancelEvent, dispatchMeetupCreateEvent, dispatchMeetupPollRsvps, DOMAIN_LABELS, DOMAIN_TO_APP, externalDefaultMinInNetwork, formatAnchorOrQuorumCancel, getCityIds, HOUR, isBusinessDomain, isCity, isDatingDomain, isDevLoopbackUrl, isFriendshipDomain, isLoopbackHostname, isMinor, isTagAllowedInContext, judgeLLM, judgeModelOf, LAUNCH_CITIES, LeakGuard, LLMBudget, MeetupIcsLeakError, normalizeLumaWebhookEvent, privacyScopeForTag, providerKeyPresent, RealClock, recommenderLLM, resolvePublicHttpsUrl, TAG_BY_ID, timeZoneOf, UNDER_MIN_AGE_DECLINE, verifyLumaProviderWebhookSignature, verifyLumaWebhookSignature,
   type City, type CityId, type Clock, type DomainId, type ExchangeSubCategory, type ExternalEventDraft, type ExternalRecDomain, type ExternalRecKind, type Intent, type LLM, type MemberId, type MemberWorkModes, type PersonaHealthStatus, type StructuredTagRecord, type TagLaneContext, type VenueStatus,
 } from "@thenetwork/core";
 import type { BufferedTrajectoryWriter } from "../../core/src/trajectory/index.ts";
@@ -52,6 +52,7 @@ import { createExchangeItem, exchangeMemberSafetyProblem, getExchangeItemByRef, 
 import { ExternalFallbackOrchestrator, parseFallbackSmsCommand, purgeExpiredExternalRecCache, recordSupplyGapSignalToMarketing, type SupplyGapPocketSignal } from "./fallback.ts";
 import {
   parseWorkEmailBounceWebhook,
+  verifySvixWebhookSignature,
   videoMeetingTransportFromEnv,
   workEmailTransportFromEnv,
   type VideoMeetingTransport,
@@ -711,13 +712,7 @@ export class NetworkService implements RuntimeHost {
       env: this.env,
       allowLiveNetwork: this.env.NETWORK_EXTERNAL_FALLBACK_LIVE === "1",
       onSupplyGap: async (signal: SupplyGapPocketSignal) => {
-        this.recentSupplyGapSignals.push(signal);
-        if (this.recentSupplyGapSignals.length > 100) this.recentSupplyGapSignals.shift();
-        await recordSupplyGapSignalToMarketing(this.sql, signal).catch(err =>
-          this.log(`[supply-gap] failed to persist signal (${signal.city}/${signal.domain}): ${(err as Error).message}`),
-        );
-        for (const listener of this.supplyGapListeners) await listener(signal);
-        if (o.onSupplyGap) await o.onSupplyGap(signal);
+        await this.emitSupplyGap(signal);
       },
     });
     const profileReview = profileReviewFromEnv(this.env, () => this.clock.now());
@@ -1271,7 +1266,12 @@ export class NetworkService implements RuntimeHost {
   }
 
   private async emitSupplyGap(signal: SupplyGapPocketSignal): Promise<void> {
+    this.recentSupplyGapSignals.push(signal);
+    if (this.recentSupplyGapSignals.length > 100) this.recentSupplyGapSignals.shift();
     this.log(`[supply-gap] ${signal.city}:${signal.domain} adults=${signal.distinctAdults} tags=${signal.tags.join(",")}`);
+    await recordSupplyGapSignalToMarketing(this.sql, signal).catch(err =>
+      this.log(`[supply-gap] failed to persist signal (${signal.city}/${signal.domain}): ${(err as Error).message}`),
+    );
     for (const listener of this.supplyGapListeners) {
       await listener(signal);
     }
@@ -1287,8 +1287,9 @@ export class NetworkService implements RuntimeHost {
       age: number | null;
       home_area: string | null;
       joined_at: Date;
+      prefs: Record<string, unknown> | null;
     }[]>`
-      select m.id, coalesce(a.age, m.age) as age, m.home_area, m.joined_at
+      select m.id, coalesce(a.age, m.age) as age, m.home_area, m.joined_at, m.prefs
       from network.members m
       left join platform.matching_ages a on a.app_id = m.app_id and a.member_id = m.id
       where m.app_id = ${appId}
@@ -1346,8 +1347,16 @@ export class NetworkService implements RuntimeHost {
         limit: 3,
       })).catch(() => undefined);
       if (ext?.triggered && ext.recs.length > 0 && ext.body) {
-        const guard = new LeakGuard({ forbidden: [], canaries: [], contacts: false });
-        if (guard.check(ext.body, { exceptOwner: memberId }).length === 0) {
+        const facts = rt.net.privateFacts();
+        const guard = new LeakGuard({
+          forbidden: facts.forbidden,
+          canaries: facts.canaries,
+          contacts: true,
+        });
+        const checkOpts = ext.publicLinks.length
+          ? { exceptOwner: memberId, contactAllow: ext.publicLinks }
+          : { exceptOwner: memberId };
+        if (guard.check(ext.body, checkOpts).length === 0) {
           await rt.unitOfWork(() => {
             rt.system(memberId, `coldstart:${appId}:${memberId}:${Math.floor(now / DAY)}`, ext.body!, "proactive", "external_fallback");
           }).catch(() => {});
@@ -1355,12 +1364,21 @@ export class NetworkService implements RuntimeHost {
         }
       }
       if (!minor && (appId === "slop" || appId === "friends") && activePersonas.length > 0) {
+        const prefs = (member.prefs && typeof member.prefs === "object" ? member.prefs : {}) as Record<string, unknown>;
+        const externalScoutOptIn = prefs.externalScoutOptIn === true || prefs.external_scout_opt_in === true;
+        const [ticketRow] = await rt.scoped(tx => tx<{ cnt: number }[]>`
+          select count(*)::int as cnt
+          from platform.external_sourcing_tickets
+          where app_id = ${appId} and member_id = ${memberId}
+            and state not in ('converted', 'closed', 'exhausted', 'suppressed')
+        `).catch(() => [{ cnt: 0 }]);
+        const activeSourcingTickets = ticketRow?.cnt ?? 0;
         const canSource = rt.net.canTriggerExternalSourcingFor(memberId, {
           eligibleLocalPairs: inNetworkCount,
           topScoreScaled: 0,
           strongThresholdScaled: 600,
-          externalScoutOptIn: true,
-          activeSourcingTickets: 0,
+          externalScoutOptIn,
+          activeSourcingTickets,
         });
         if (canSource) {
           const persona = activePersonas[0]!;
@@ -1376,14 +1394,61 @@ export class NetworkService implements RuntimeHost {
         }
       }
     }
+    const sharedPeers = await rt.scoped(tx => this.fallback.findWarmSharedExternalEventPeers(tx, {
+      appId,
+      city,
+      minPeers: 2,
+    })).catch(() => []);
+    for (const group of sharedPeers) {
+      const eligible = group.memberIds.filter(id => !activeOppMembers.has(id)).slice(0, 4);
+      if (eligible.length < 2) continue;
+      const proposalId = `shared_ext:${appId}:${group.recId}:${eligible.slice(0, 2).join("_")}`;
+      if (rt.net.opps.has(proposalId)) continue;
+      const category = appId === "slop" ? "romance" : appId === "peon" ? "professional" : "social";
+      await rt.unitOfWork(net => {
+        if (net.opps.has(proposalId)) return;
+        const explanations: Record<string, string> = {};
+        for (const id of eligible) explanations[id] = "Both saved the same local event";
+        net.submitProposal({
+          id: proposalId,
+          kind: eligible.length > 2 ? "group" : "intro",
+          participants: [...eligible],
+          alternates: [],
+          objective: `Co-attend shared event (${group.tags.slice(0, 2).join(", ") || group.domain})`,
+          category,
+          city,
+          window: { start: now, end: now + 7 * DAY },
+          score: 0.78,
+          components: {
+            fit: 0.8,
+            mutualBenefit: 0.8,
+            warmPath: 0.6,
+            novelty: 0.7,
+            timingFit: 0.8,
+            activationCost: 0.1,
+            interruptionCost: 0.1,
+            load: 0,
+            repetition: 0,
+            socialRisk: 0,
+            confidence: 0.8,
+          },
+          exploration: false,
+          explanations,
+          generator: "shared_external_event",
+          createdAt: now,
+        });
+      }).catch(() => {});
+    }
     if (waitingAdults > 0) {
       const { domain } = this.fallbackDomainAndKind(appId, false);
       await this.emitSupplyGap({
+        appId,
         city,
         domain,
         tags: [...adultGapTags].sort().slice(0, 8),
         distinctAdults: waitingAdults,
-        engagementCount: delivered,
+        engagementCount: Math.max(1, delivered),
+        explicitColdStart: true,
         observedAt: now,
       });
     }
@@ -1578,6 +1643,37 @@ export class NetworkService implements RuntimeHost {
     const swept = await this.meetup.sweepExternalEventT24Quorum(now, tx => this.accountsFor(tx));
     for (const id of swept.cancelledNoAnchor) this.log(`[external-events] T-24h quorum check ${id} -> cancel_no_anchor`);
     for (const id of swept.cancelledLowQuorum) this.log(`[external-events] T-24h quorum check ${id} -> cancel_low_quorum`);
+
+    const newlyCancelled = [...new Set([...swept.cancelledNoAnchor, ...swept.cancelledLowQuorum])];
+    if (newlyCancelled.length > 0) {
+      const lumaKey = this.env.LUMA_API_KEY?.trim();
+      const meetupToken = this.env.MEETUP_OAUTH_ACCESS_TOKEN?.trim();
+      const extRows = await this.sql<{ id: string; platform: string; external_event_id: string | null }[]>`
+        select id, platform, external_event_id from platform.external_events
+        where id in ${this.sql(newlyCancelled)} and external_event_id is not null
+      `.catch(() => []);
+      for (const row of extRows) {
+        if (!row.external_event_id) continue;
+        if (row.platform === "luma" && lumaKey) {
+          await dispatchLumaCancelEvent({
+            apiKey: lumaKey,
+            eventId: row.external_event_id,
+            env: this.env,
+            fetchFn: this.externalEventFetch,
+            allowLiveNetwork: true,
+          }).catch(() => {});
+        } else if (row.platform === "meetup" && meetupToken) {
+          await dispatchMeetupCancelEvent({
+            accessToken: meetupToken,
+            eventId: row.external_event_id,
+            env: this.env,
+            fetchFn: this.externalEventFetch,
+            allowLiveNetwork: true,
+          }).catch(() => {});
+        }
+      }
+    }
+
     if (!this.notify) return swept;
 
     const events = await this.sql<{
@@ -2310,10 +2406,54 @@ export class NetworkService implements RuntimeHost {
       this.log(`[conversion] ${rt.app.id}:${memberId} prospects=${conv.convertedProspectIds.length} tickets=${conv.closedTicketIds.length} events=${conv.matchedEvents.length}`);
     }
     const notify = this.notify;
-    if (!notify) return;
+    const summary = "Someone we scouted for your match request just joined the Network and is queued for review.";
     for (const waiting of conv.waitingMembers) {
       const targetRt = this.runtimeFor(waiting.appId);
       if (!targetRt || waiting.memberId === memberId) continue;
+      const proposalId = `ext_conv:${waiting.ticketId}`;
+      const category = waiting.appId === "slop" ? "romance" : "social";
+      if (waiting.appId === rt.app.id && isCity(targetRt.city)) {
+        await targetRt.unitOfWork(net => {
+          if (net.opps.has(proposalId)) return;
+          net.submitProposal({
+            id: proposalId,
+            kind: "intro",
+            participants: [waiting.memberId as MemberId, memberId],
+            alternates: [],
+            objective: "Priority match with newly joined scouted prospect",
+            category,
+            city: targetRt.city as City,
+            window: { start: now, end: now + 7 * DAY },
+            score: 0.85,
+            components: {
+              fit: 0.85,
+              mutualBenefit: 0.85,
+              warmPath: 0.7,
+              novelty: 0.8,
+              timingFit: 0.85,
+              activationCost: 0.1,
+              interruptionCost: 0.1,
+              load: 0,
+              repetition: 0,
+              socialRisk: 0,
+              confidence: 0.85,
+            },
+            exploration: false,
+            explanations: {
+              [waiting.memberId]: "Scouted match candidate just joined",
+              [memberId]: "Waiting member matched your profile",
+            },
+            generator: "external_prospect_conversion",
+            createdAt: now,
+          });
+        }).catch(() => {});
+      }
+      if (!notify) {
+        await targetRt.unitOfWork(() => {
+          targetRt.system(waiting.memberId as MemberId, proposalId, summary, "proactive", "external_prospect_converted");
+        }).catch(() => {});
+        continue;
+      }
       await targetRt.scoped(async tx => {
         const [row] = await tx<{ person_id: string }[]>`
           select enrollment.person_id::text as person_id
@@ -2328,9 +2468,9 @@ export class NetworkService implements RuntimeHost {
           personId: row.person_id,
           app: waiting.appId,
           eventType: "external_prospect_converted",
-          subjectId: `ext_conv:${waiting.ticketId}`,
+          subjectId: proposalId,
           urgency: "normal" as const,
-          summary: "Someone we scouted for your match request just joined the Network and is queued for review.",
+          summary,
           expiresAt: now + 7 * DAY,
         };
         if (notify.store instanceof PgNotifyStore) {
@@ -6725,24 +6865,39 @@ export class NetworkService implements RuntimeHost {
   }
 
   private async workEmailWebhook(req: Request): Promise<Response> {
-    const expectedSecret = this.env.WORK_EMAIL_WEBHOOK_SECRET?.trim()
-      || this.env.WORK_EMAIL_API_KEY?.trim()
-      || this.env.RESEND_API_KEY?.trim();
+    const expectedSecret = this.env.WORK_EMAIL_WEBHOOK_SECRET?.trim();
     if (!expectedSecret && !devShortcutsAllowed(this.env)) {
       return json({ ok: false, error: "work_email_webhook_secret_missing" }, 503);
     }
-    if (expectedSecret) {
-      const auth = req.headers.get("authorization")?.trim() ?? "";
-      const provided = auth.toLowerCase().startsWith("bearer ") ? auth.slice(7).trim() : (req.headers.get("x-work-email-secret")?.trim() ?? "");
-      if (!provided || !safeEqual(provided, expectedSecret)) {
-        return json({ ok: false, error: "invalid_signature" }, 401);
-      }
-    }
     const bytes = await readCapped(req, MAX_BODY_BYTES);
     if (bytes === "too_large") return json({ ok: false, error: "payload_too_large" }, 413);
+    const rawBody = new TextDecoder().decode(bytes);
+    if (expectedSecret) {
+      const svixId = req.headers.get("svix-id");
+      const svixTimestamp = req.headers.get("svix-timestamp");
+      const svixSignature = req.headers.get("svix-signature");
+      const hasSvix = svixId !== null || svixTimestamp !== null || svixSignature !== null;
+      if (hasSvix) {
+        const validSvix = verifySvixWebhookSignature(
+          expectedSecret,
+          rawBody,
+          { svixId, svixTimestamp, svixSignature },
+          this.clock.now(),
+        );
+        if (!validSvix) {
+          return json({ ok: false, error: "invalid_signature" }, 401);
+        }
+      } else {
+        const auth = req.headers.get("authorization")?.trim() ?? "";
+        const provided = auth.toLowerCase().startsWith("bearer ") ? auth.slice(7).trim() : (req.headers.get("x-work-email-secret")?.trim() ?? "");
+        if (!provided || !safeEqual(provided, expectedSecret)) {
+          return json({ ok: false, error: "invalid_signature" }, 401);
+        }
+      }
+    }
     let payload: unknown;
     try {
-      payload = JSON.parse(new TextDecoder().decode(bytes));
+      payload = JSON.parse(rawBody);
     } catch {
       return json({ ok: false, error: "invalid_json" }, 400);
     }
@@ -6763,12 +6918,19 @@ export class NetworkService implements RuntimeHost {
       });
     });
     const lumaKey = this.env.LUMA_API_KEY?.trim();
-    if (lumaKey && review.ok && action.kind !== "webhook" && (review.status === "approved" || review.status === "declined")) {
+    const targetLumaStatus = review.ok && action.kind !== "webhook"
+      ? (action.kind === "prepare" && review.status === "reserved")
+        ? "approved"
+        : (review.status === "approved" || review.status === "declined")
+          ? review.status
+          : undefined
+      : undefined;
+    if (lumaKey && targetLumaStatus) {
       const [ev] = await this.sql<{ external_event_id: string | null }[]>`
         select external_event_id from platform.external_events where id = ${eventId} and platform = 'luma'
       `.catch(() => []);
       if (ev?.external_event_id) {
-        await dispatchLumaUpdateGuestStatus(ev.external_event_id, guestId, review.status, lumaKey, {
+        await dispatchLumaUpdateGuestStatus(ev.external_event_id, guestId, targetLumaStatus, lumaKey, {
           fetchImpl: this.externalEventFetch,
           allowLiveNetwork: true,
           env: this.env,

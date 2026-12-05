@@ -1,4 +1,4 @@
-// Canonical Full-App Simulation Mode Harness (`packages/sim/src/fullAppSim.ts`).
+// Canonical Full-App Simulation Mode Harness (`packages/sim/src/fullAppWorldSim.ts`).
 //
 // Boots the REAL application stack against ONE shared throwaway Postgres (:54339) and ONE
 // loopback Digital Twins gateway (`bootSimulationMode` + `installTwinFetch({ strict: true })`),
@@ -459,6 +459,7 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
     const blooioWebhookSecret = simMode.env.BLOOIO_WEBHOOK_SECRET!;
     const blooioLine = simMode.env.BLOOIO_FROM!;
 
+    const adaptersByRuntime = new Map<string, BlooioAdapter>();
     svc = await NetworkService.fromDatabase({
       url: dbUrl,
       clock,
@@ -491,8 +492,8 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
         otpLimits: { perIpPerHour: 100_000, verifyPerIpPerHour: 100_000 },
         cloudValidationTtlMs: 0,
       },
-      adapter: (_net, rt) =>
-        new BlooioAdapter({
+      adapter: (_net, rt) => {
+        const adapter = new BlooioAdapter({
           clock,
           provider: new ProviderBlooioAdapter(
             new BlooioClient({ apiKey: simMode!.env.BLOOIO_API_KEY!, env: netEnv }),
@@ -503,7 +504,10 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
           city: rt.city,
           env: netEnv,
           log: () => {},
-        }),
+        });
+        adaptersByRuntime.set(rt.id, adapter);
+        return adapter;
+      },
     });
     await svc.start();
 
@@ -1744,7 +1748,10 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
         advanceTo(startMs + spec.startDay * DAY + 2 * HOUR);
 
         if (spec.id === "rate_limit_429_llm_503") {
-          // Arm FaultArmory: 1x Blooio 429 + 2x Surplus LLM 503 -> verify retry + OpenAI fallback!
+          const friendsRt = svc.runtimeFor("friends");
+          const friendsAdapter = friendsRt ? adaptersByRuntime.get(friendsRt.id) : undefined;
+          if (friendsAdapter) await friendsAdapter.deliver([]);
+
           await fetch(`${simMode.mock.url}/__control/fault`, {
             method: "POST",
             headers: { "content-type": "application/json" },
@@ -1757,7 +1764,6 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
           });
 
           const fbBefore = fallbacks.length;
-          // Trigger Surplus 503 -> OpenAI fallback through real `judgeLLM`.
           const fallbackLlm = buildTwinJudgeLLM(netEnv, (info) => fallbacks.push(info));
           let llmFallbackOk = false;
           try {
@@ -1767,29 +1773,45 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
             llmFallbackOk = false;
           }
 
-          // Trigger Blooio 429 then retry with same Idempotency-Key -> succeeds without duplicate!
-          const idempKey = `chaos-429-key-${seed}`;
-          const firstBlooio = await fetch(`${simMode.mock.url}/blooio/v4/messages`, {
-            method: "POST",
-            headers: {
-              authorization: `Bearer ${simMode.env.BLOOIO_API_KEY}`,
-              "content-type": "application/json",
-              "idempotency-key": idempKey,
-            },
-            body: JSON.stringify({ to: u1.phone, text: "Quick coffee reminder for Saturday." }),
-          });
-          const retryBlooio = await fetch(`${simMode.mock.url}/blooio/v4/messages`, {
-            method: "POST",
-            headers: {
-              authorization: `Bearer ${simMode.env.BLOOIO_API_KEY}`,
-              "content-type": "application/json",
-              "idempotency-key": idempKey,
-            },
-            body: JSON.stringify({ to: u1.phone, text: "Quick coffee reminder for Saturday." }),
-          });
+          const targetEntry = [...memberIdsByActor.values()].find(e => e.app === "friends");
+          const chaosMsgId = `chaos-429-msg-${seed}`;
+          let firstStatus = "missing";
+          let retryStatus = "missing";
+          let retryAttempts = 0;
+          let providerMessageId: string | null = null;
+          if (friendsRt && friendsAdapter && targetEntry) {
+            await friendsRt.unitOfWork(() => {
+              friendsRt.system(
+                targetEntry.memberId as MemberId,
+                chaosMsgId,
+                "Quick coffee reminder for Saturday.",
+                "transactional",
+                "reminder",
+              );
+            });
+            const [afterFirst] = await mktSql<{ status: string; attempts: number; next_attempt_at: Date }[]>`
+              select status, attempts, next_attempt_at from platform.outbound where app_id = 'friends' and id = ${chaosMsgId}
+            `;
+            firstStatus = afterFirst?.status ?? "missing";
+            const waitMs = afterFirst?.next_attempt_at
+              ? Math.max(5 * MINUTE, afterFirst.next_attempt_at.getTime() - clock.now() + 5_000)
+              : 5 * MINUTE;
+            clock.advance(waitMs);
+            await friendsAdapter.deliver([]);
+            const [afterRetry] = await mktSql<{ status: string; attempts: number; provider_message_id: string | null }[]>`
+              select status, attempts, provider_message_id from platform.outbound where app_id = 'friends' and id = ${chaosMsgId}
+            `;
+            retryStatus = afterRetry?.status ?? "missing";
+            retryAttempts = afterRetry?.attempts ?? 0;
+            providerMessageId = afterRetry?.provider_message_id ?? null;
+          }
 
-          const passed = firstBlooio.status === 429 && retryBlooio.status === 201 && llmFallbackOk;
-          // Clear any remaining fault rules so Wave 1 faults never bleed into later waves.
+          const passed =
+            firstStatus === "retry_scheduled"
+            && (retryStatus === "accepted" || retryStatus === "sent" || retryStatus === "delivered")
+            && retryAttempts >= 2
+            && !!providerMessageId
+            && llmFallbackOk;
           await fetch(`${simMode.mock.url}/__control/fault`, {
             method: "POST",
             headers: { "content-type": "application/json" },
@@ -1800,13 +1822,25 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
             label: spec.label,
             executed: true,
             passed,
-            detail: `blooio429=${firstBlooio.status}->retry=${retryBlooio.status}, openAiFallback=${llmFallbackOk}`,
-            metrics: { firstStatus: firstBlooio.status, retryStatus: retryBlooio.status, openAiFallback: llmFallbackOk },
+            detail: `outbound=${firstStatus}->${retryStatus}(attempts=${retryAttempts}), openAiFallback=${llmFallbackOk}`,
+            metrics: { firstStatus, retryStatus, retryAttempts, openAiFallback: llmFallbackOk },
           });
         } else if (spec.id === "venue_closed_pivot") {
-          const [seedVenue] = await mktSql<{ id: string; name: string }[]>`
-            select id, name from platform.venues where city = ${primaryCity} and status = 'active' limit 1
+          const activeVenues = await mktSql<{
+            id: string;
+            name: string;
+            neighborhood: string | null;
+            address: string | null;
+            all_ages: boolean | null;
+          }[]>`
+            select id, name, neighborhood, address, all_ages
+            from platform.venues
+            where city = ${primaryCity} and status = 'active'
+            order by id asc
+            limit 2
           `;
+          const seedVenue = activeVenues[0];
+          const backupVenueRow = activeVenues[1];
           if (seedVenue) {
             setTwinVenueStatus(defaultMockState, seedVenue.id, "CLOSED_PERMANENTLY");
             await staffCall(`/apps/friends/venues/${encodeURIComponent(seedVenue.id)}/status`, {
@@ -1816,24 +1850,166 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
             venueClosuresTriggered += 1;
           }
           const closureSignals = await bridge.getVenueClosureSignals(primaryCity);
-          const weather = sampleWeatherShock(seed, primaryCity, spec.startDay);
-          const pivot = evaluateWeatherAndClosurePivot({
-            primaryVenue: {
-              id: seedVenue?.id ?? "v_primary",
-              weatherSensitive: true,
-              status: "closed_permanent",
-            },
-            backupVenue: {
-              id: "v_backup_indoor",
-              weatherSensitive: false,
-              status: "active",
-            },
-            weather,
-            reportedClosed: true,
-            nowMs: clock.now(),
-            meetingStartMs: clock.now() + 45 * MINUTE,
-          });
-          if (pivot.shouldPivot && pivot.resolvedVenueId === "v_backup_indoor") {
+          const friendsRt = svc.runtimeFor("friends");
+          const friendsAdapter = friendsRt ? adaptersByRuntime.get(friendsRt.id) : undefined;
+          let pivotedToVenueId: string | undefined;
+          let relayedCount = 0;
+          if (friendsRt && seedVenue && backupVenueRow) {
+            const adultMembers = friendsRt.net.exportState().members
+              .filter(m => !m.optedOut && canBeMatched(m.age ?? 0))
+              .slice(0, 2);
+            if (adultMembers.length >= 2) {
+              const p1 = adultMembers[0]!.id as MemberId;
+              const p2 = adultMembers[1]!.id as MemberId;
+              const pivotOppId = `chaos_pivot_opp_${seed}`;
+              const startAt = clock.now() + 30 * MINUTE;
+              await friendsRt.unitOfWork(net => {
+                const primaryRec = {
+                  id: seedVenue.id,
+                  name: seedVenue.name,
+                  city: primaryCity,
+                  neighborhood: seedVenue.neighborhood ?? "Midtown",
+                  address: seedVenue.address ?? "100 Main St",
+                  lat: 40.73,
+                  lng: -73.99,
+                  category: "coffee_shop" as const,
+                  public: true as const,
+                  status: "active" as const,
+                  priceTier: 2 as const,
+                  allAges: seedVenue.all_ages ?? true,
+                  isBarOnly: false,
+                  alcoholOptional: true,
+                  servesVegetarian: true,
+                  servesVegan: true,
+                  wheelchairAccessible: true,
+                  separateChecks: true,
+                  walkInGroupCapacity: 8,
+                  reservationRequired: false,
+                  noiseLevel: "quiet" as const,
+                  liveMusicAtNight: false,
+                  indoor: true,
+                  outdoor: false,
+                  weatherSensitive: false,
+                  arrivalLandmark: "Main entrance",
+                  hours: [],
+                  source: "curated" as const,
+                  lastVerifiedAt: clock.now(),
+                  closureReports: 0,
+                  personaPriors: {},
+                };
+                const backupRec = {
+                  id: backupVenueRow.id,
+                  name: backupVenueRow.name,
+                  city: primaryCity,
+                  neighborhood: backupVenueRow.neighborhood ?? "Midtown",
+                  address: backupVenueRow.address ?? "200 Main St",
+                  lat: 40.731,
+                  lng: -73.991,
+                  category: "coffee_shop" as const,
+                  public: true as const,
+                  status: "active" as const,
+                  priceTier: 2 as const,
+                  allAges: backupVenueRow.all_ages ?? true,
+                  isBarOnly: false,
+                  alcoholOptional: true,
+                  servesVegetarian: true,
+                  servesVegan: true,
+                  wheelchairAccessible: true,
+                  separateChecks: true,
+                  walkInGroupCapacity: 8,
+                  reservationRequired: false,
+                  noiseLevel: "quiet" as const,
+                  liveMusicAtNight: false,
+                  indoor: true,
+                  outdoor: false,
+                  weatherSensitive: false,
+                  arrivalLandmark: "Main entrance",
+                  hours: [],
+                  source: "curated" as const,
+                  lastVerifiedAt: clock.now(),
+                  closureReports: 0,
+                  personaPriors: {},
+                };
+                net.venues.upsertVenue(primaryRec);
+                net.venues.upsertVenue(backupRec);
+                const netInternal = net as unknown as {
+                  members: Map<string, { stage: string; verified?: boolean }>;
+                  fromProposal(p: Record<string, unknown>, origin: string, now: number): void;
+                };
+                for (const id of [p1, p2]) {
+                  const m = netInternal.members.get(id);
+                  if (m) {
+                    m.stage = "active";
+                    m.verified = true;
+                  }
+                }
+                netInternal.fromProposal({
+                  id: pivotOppId,
+                  kind: "intro",
+                  participants: [p1, p2],
+                  alternates: [],
+                  objective: "Coffee hangout",
+                  category: "social",
+                  city: primaryCity,
+                  window: { start: startAt, end: startAt + 2 * HOUR },
+                  score: 0.85,
+                  components: {
+                    fit: 0.85,
+                    mutualBenefit: 0.85,
+                    warmPath: 0,
+                    novelty: 0.85,
+                    timingFit: 0.85,
+                    activationCost: 0,
+                    interruptionCost: 0,
+                    load: 0,
+                    repetition: 0,
+                    socialRisk: 0,
+                    confidence: 0.85,
+                  },
+                  exploration: false,
+                  explanations: { [p1]: "Coffee", [p2]: "Coffee" },
+                  generator: "chaos_wave_2",
+                  createdAt: clock.now() - HOUR,
+                }, "player", clock.now() - HOUR);
+                const opp = net.opps.get(pivotOppId);
+                if (opp) {
+                  opp.stage = "scheduled";
+                  opp.primed.add(p1);
+                  opp.primed.add(p2);
+                  opp.contacted.add(p1);
+                  opp.contacted.add(p2);
+                  opp.status.set(p1, "yes");
+                  opp.status.set(p2, "yes");
+                  opp.venueId = primaryRec.id;
+                  opp.venue = primaryRec.name;
+                  opp.venueArea = primaryRec.neighborhood;
+                  opp.backupVenueId = backupRec.id;
+                  opp.backupPivoted = false;
+                  opp.meetingAt = startAt;
+                }
+                net.meetups.registerMeetup({
+                  meetupId: pivotOppId,
+                  oppId: pivotOppId,
+                  app: "friends",
+                  city: primaryCity,
+                  startMs: startAt,
+                  participants: [p1, p2],
+                  confirmed: [p1, p2],
+                  primaryVenueId: primaryRec.id,
+                  backupVenueId: backupRec.id,
+                  venueName: primaryRec.name,
+                  venueAddress: primaryRec.address,
+                });
+                const pivotRes = net.meetups.handleInbound(p1, "The cafe is closed!", clock.now(), pivotOppId);
+                if (pivotRes.handled && pivotRes.pivotedToVenueId) {
+                  pivotedToVenueId = pivotRes.pivotedToVenueId;
+                  relayedCount = pivotRes.relayedTo.length;
+                }
+              });
+              if (friendsAdapter) await friendsAdapter.deliver([]);
+            }
+          }
+          if (pivotedToVenueId && backupVenueRow && pivotedToVenueId === backupVenueRow.id && relayedCount >= 1) {
             venueBackupPivots += 1;
           }
           const passed = venueClosuresTriggered >= 1 && closureSignals.length >= 1 && venueBackupPivots >= 1;
@@ -1842,8 +2018,8 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
             label: spec.label,
             executed: true,
             passed,
-            detail: `closures=${closureSignals.length}, pivoted=${pivot.shouldPivot}, selected=${pivot.resolvedVenueId ?? "none"}`,
-            metrics: { closures: closureSignals.length, pivoted: pivot.shouldPivot },
+            detail: `closures=${closureSignals.length}, pivoted=${Boolean(pivotedToVenueId)}, selected=${pivotedToVenueId ?? "none"}, relayed=${relayedCount}`,
+            metrics: { closures: closureSignals.length, pivoted: Boolean(pivotedToVenueId), relayedCount },
           });
         } else if (spec.id === "captcha_zero_click") {
           await fetch(`${simMode.mock.url}/_mock/chaos`, {

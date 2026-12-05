@@ -12,6 +12,7 @@ import {
   type City,
   type VenueRecord,
 } from "@thenetwork/core";
+import { DEFAULT_QUIET, isQuietAt } from "../../../blooio/src/quiet-hours.ts";
 
 export type RealismChannel =
   | "sms"
@@ -29,10 +30,6 @@ export interface TemporalActivityResult {
   readonly activityMultiplier: number; // 0 (quiet) .. 1.65 (peak)
 }
 
-/**
- * Deterministic weekday/weekend + circadian waking-hour rhythm model.
- * Quiet hours (22:00 - 08:00 local) suppress outbound proactive touches cleanly.
- */
 export function computeTemporalActivityFactor(
   nowMs: number,
   city: City,
@@ -43,7 +40,7 @@ export function computeTemporalActivityFactor(
   const hour = parts.hour;
   const weekday = parts.weekday;
   const isWeekend = weekday === 0 || weekday === 6;
-  const isQuietHours = hour >= 22 || hour < 8;
+  const isQuietHours = isQuietAt(nowMs, tz, DEFAULT_QUIET);
 
   if (isQuietHours) {
     return {

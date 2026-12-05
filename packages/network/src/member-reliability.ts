@@ -71,9 +71,22 @@ export function recordReliabilityChange(before: ReliabilityEvidence, kind: Relia
   const strikes = rawStrikes(before);
   switch (kind) {
     case "provisional_no_show":
+      return {
+        ...before,
+        strikes: strikes + (strikes > 0 ? repeatNoShowStrikes : firstNoShowStrikes),
+        completedSinceLastNoShow: 0,
+        provisionalNoShow: true,
+      };
     case "confirmed_no_show":
-      return { ...before, strikes: strikes + (strikes > 0 ? repeatNoShowStrikes : firstNoShowStrikes),
-        completedSinceLastNoShow: 0, provisionalNoShow: kind === "provisional_no_show" || !!before.provisionalNoShow };
+      return {
+        ...before,
+        noShows: (before.noShows ?? 0) + 1,
+        strikes: before.provisionalNoShow
+          ? strikes
+          : strikes + (strikes > 0 ? repeatNoShowStrikes : firstNoShowStrikes),
+        completedSinceLastNoShow: 0,
+        provisionalNoShow: false,
+      };
     case "reverse_provisional_no_show": {
       if (!before.provisionalNoShow) return before;
       const reduced = strikes <= firstNoShowStrikes ? 0 : Math.max(0, strikes - repeatNoShowStrikes);
