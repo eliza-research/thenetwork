@@ -8,6 +8,8 @@ const EXPLICIT_EVENT_MIN_AGES = [
   /\bover[ -](\d{1,3})s\b/gi,
   /\b(\d{1,3})s[\s-]+(?:and|or|&)[\s-]*(?:older|upwards?|up|over)\b/gi,
   /\bno\s+under[ -](\d{1,3})s?\b/gi,
+  /\b(?:no\s+one|nobody)\s+under[ -](\d{1,3})s?\b(?!\s*(?:feet|ft|inches?|in\b|lbs?|pounds?|kg|cm|m\b|meters?|miles?|km)\b)(?!\s+(?:admitted\s+(?:for\s+)?free|(?:gets?\s+in|is|are)\s+free|free\b))/gi,
+  /\bunder[ -](\d{1,3})s?\s+(?:will\s+)?(?:not|never)\s+(?:be\s+)?(?:admitted|allowed|permitted)\b(?!\s+(?:for\s+)?free\b)/gi,
   /\bmust\s+be\s+(?:at\s+least\s+)?(?:over\s+|above\s+)?(\d{1,3})(?:\s+years?(?:\s+old|\s+of\s+age)?)?\s+to\s+(?:enter|attend|get\s+in(?:side)?)(?!\s+line\b)/gi,
   /\bmust\s+be\s+(?:at\s+least\s+)?(?:over|above)\s+(\d{1,3})\b(?!\s*%|\s+(?:people|guests?|attendees|characters?|items?|songs?|books?|tickets?|vendors?|minutes?|hours?|dollars?|percent|degrees?|miles?|km|ft|feet|inches?|lbs?|kg|words?)\b)/gi,
 ];
