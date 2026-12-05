@@ -799,6 +799,11 @@ describe("Marketing prompts, copy, compliance, and deterministic router regressi
     expect(matchSocialObjection("Is it AI?")).toBe("are_you_ai");
     expect(matchSocialObjection("is that an AI?")).toBe("are_you_ai");
     expect(matchSocialObjection("Is it automated?")).toBe("are_you_ai");
+    expect(matchSocialObjection("Is it a robot?")).toBe("are_you_ai");
+    expect(matchSocialObjection("Is that a robot?")).toBe("are_you_ai");
+    expect(matchSocialObjection("Is this a robot?")).toBe("are_you_ai");
+    expect(matchSocialObjection("Is it human?")).toBe("are_you_ai");
+    expect(matchSocialObjection("Is it robotic?")).not.toBe("are_you_ai");
     expect(matchSocialObjection("Is this a bot?")).toBe("are_you_ai");
     expect(matchSocialObjection("Is it a bottle?")).not.toBe("are_you_ai");
     expect(matchSocialObjection("Is it about AI?")).not.toBe("are_you_ai");
