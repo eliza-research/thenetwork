@@ -101,6 +101,19 @@ test("listedEventMinimumAge gates 18-to-20 adults out of ampersand, range, and m
   expect(listedEventMinimumAge({ title: "Street Fair with 50 plus vendors", tags: ["market"] })).toBe(0);
   expect(listedEventMinimumAge({ title: "Craft Market with 21 plus vendors", tags: ["market"] })).toBe(0);
   expect(listedEventMinimumAge({ title: "Book Swap — 100 plus books", tags: ["books"] })).toBe(0);
+  expect(listedEventMinimumAge({ title: "Community Dinner — $21+ tax", tags: ["food"] })).toBe(0);
+  expect(listedEventMinimumAge({ title: "Tickets $18+ fees", tags: ["music"] })).toBe(0);
+  expect(listedEventMinimumAge({ title: "Gallery $25+ suggested donation", tags: ["art"] })).toBe(0);
+  expect(listedEventMinimumAge({ title: "Craft Market with 21+ vendors", tags: ["market"] })).toBe(0);
+  expect(listedEventMinimumAge({ title: "Rooftop Jazz (21+)", tags: ["music"] })).toBe(21);
+  expect(listedEventMinimumAge({ title: "21+ guests only", tags: ["music"] })).toBe(21);
+  expect(listedEventMinimumAge({ title: "Open to 21+ guests", tags: ["music"] })).toBe(21);
+  expect(listedEventMinimumAge({ title: "18+ guests welcome", tags: ["music"] })).toBe(18);
+  expect(listedEventMinimumAge({ title: "21+ drinks specials, ID required", tags: ["music"] })).toBe(21);
+  expect(listedEventMinimumAge({ title: "Rooftop Jazz — 21+ drinks", tags: ["music"] })).toBe(21);
+  expect(listedEventMinimumAge({ title: "18+ drinks specials", tags: ["music"] })).toBe(18);
+  expect(listedEventMinimumAge({ title: "21 plus drinks specials", tags: ["music"] })).toBe(21);
+  expect(listedEventMinimumAge({ title: "Street Fair with 21 plus guests expected", tags: ["market"] })).toBe(0);
 });
 
 test("listedEventMinimumAge reads must-be-over and to-get-in forms", () => {
