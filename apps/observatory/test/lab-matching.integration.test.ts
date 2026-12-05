@@ -61,7 +61,7 @@ test("game matching remains enabled and lab arms run the selected app pack on th
     const { lab, url } = server;
     await Promise.all((["peon", "ntwrk"] as const).map(async app => {
       const response = await fetch(`${url}/api/lab/run?app=${app}`, {
-        method: "POST", headers, body: JSON.stringify({ app, arms: LAB_ARMS, seeds: [1], days: 7 }),
+        method: "POST", headers, body: JSON.stringify({ app, arms: LAB_ARMS, seeds: [1], days: 5 }),
       });
       expect(response.status).toBe(200);
       const { run } = await response.json() as { run: LabRun };

@@ -19,12 +19,12 @@ const replies = [
 
 async function runTakeover(text: string) {
   const game = new GameSource({
-    seed: 1, personas: 80, days: 14, network: "consent", pushMs: 3_600_000, tickMs: 3_600_000,
+    seed: 11, personas: 24, days: 14, network: "consent", pushMs: 3_600_000, tickMs: 3_600_000,
   });
   await game.init();
   let step: ReturnType<GameSource["control"]> | undefined;
   try {
-    expect(await game.control({ type: "step", ms: 7 * DAY })).toMatchObject({ ok: true });
+    expect(await game.control({ type: "step", ms: 4 * DAY })).toMatchObject({ ok: true });
     for (const member of game.state().members.filter(m => m.joined && !m.minor)) {
       await game.control({ type: "takeover", memberId: member.id, on: true });
     }

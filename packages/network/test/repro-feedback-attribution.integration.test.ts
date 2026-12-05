@@ -6,7 +6,7 @@ import { DAY, MINUTE, SimClock } from "@thenetwork/core";
 import { TURN_PATH, type TurnRequest, type TurnResponse } from "../../core/src/svc/contract.ts";
 import { svcSign } from "../../core/src/svc/svc-auth.ts";
 import { OutboundQueue, recipientWindowHasher } from "../../blooio/src/outbound-queue.ts";
-import { applySchema, DEV_PG_PORT, devPgUp } from "../../db/dev-pg.ts";
+import { cloneTestDb, DEV_PG_PORT, devPgUp } from "../../db/dev-pg.ts";
 import { APPS } from "../../platform/src/apps.ts";
 import { DryRunAdapter } from "../service/channel.ts";
 import { NetworkService } from "../service/service.ts";
@@ -41,10 +41,6 @@ async function signedText(s: NetworkService, clock: SimClock, secret: string, fr
 describe.skipIf(!pgAvailable)("feedback attribution to the exact connection", () => {
   beforeAll(async () => {
     await devPgUp();
-    await admin(`drop database if exists ${DB} with (force)`);
-    await admin(`create database ${DB}`);
-    sql = new SQL({ url: URL_ });
-    await applySchema(URL_, { reset: true });
   }, T);
   afterAll(async () => {
     await svc?.close();
@@ -54,7 +50,9 @@ describe.skipIf(!pgAvailable)("feedback attribution to the exact connection", ()
 
   async function setup(earlierName = "Cy", latestName = "Sam", strangerName?: string) {
     await svc?.close();
-    await applySchema(URL_, { reset: true, lockTimeout: "5s" });
+    await sql?.close();
+    await cloneTestDb(DB, { skipUp: true });
+    sql = new SQL({ url: URL_ });
     const clock = new SimClock(START + 7 * DAY);
     const secret = "synthetic-feedback-attribution-turn-signing-secret";
     const service = svc = new NetworkService({

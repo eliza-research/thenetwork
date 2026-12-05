@@ -12,7 +12,7 @@ import { DAY, HOUR, MINUTE, SimClock } from "@thenetwork/core";
 import { signBlooioPayload } from "../../blooio/src/blooio/webhook.ts";
 import type { SendRequest } from "../../blooio/src/types.ts";
 import { GENERATOR_NAMES } from "../../engine/src/config.ts";
-import { applySchema, DEV_PG_PORT, devPgUp } from "../../db/dev-pg.ts";
+import { cloneTestDb, DEV_PG_PORT, devPgUp } from "../../db/dev-pg.ts";
 import { BlooioAdapter } from "../service/channel.ts";
 import { importPublicEvents } from "../service/import-public-events.ts";
 import { NetworkService, WEBHOOK_PATH, type ServiceOptions } from "../service/service.ts";
@@ -50,7 +50,9 @@ const open: NetworkService[] = [];
 
 /** A clean schema with the five members: rows in network.members, their phones, facets, wants and home area. */
 async function reset() {
-  await applySchema(URL_, { reset: true, lockTimeout: "5s" });
+  await sql?.close();
+  await cloneTestDb(DB, { skipUp: true });
+  sql = new SQL({ url: URL_, max: 2 });
   const joined = new Date(START - 30 * 24 * HOUR);
   const prefs = { categoriesOptIn: ["social", "hobby", "professional", "events", "growth", "help"], quietHours: [21, 9], romanceOptIn: false, formats: ["one_to_one", "small_group", "event"], maxTravelMinutes: 45, onlyWhenAsked: false };
   for (const p of PEOPLE) {

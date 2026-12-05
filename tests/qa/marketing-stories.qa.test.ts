@@ -52,7 +52,7 @@ import {
 } from "../../packages/core/src/generated/marketingPolicy.ts";
 import { SQL } from "../../packages/core/src/runtime/postgres.ts";
 import { findExecutable } from "../../packages/core/src/runtime/process.ts";
-import { applySchema, DEV_PG_PORT, devPgUp } from "../../packages/db/dev-pg.ts";
+import { cloneTestDb, DEV_PG_PORT } from "../../packages/db/dev-pg.ts";
 import {
   checkViewportOverflow,
   defineStoryFlow,
@@ -196,12 +196,7 @@ describe.skipIf(!pgAvailable || !isQaPlaywrightAvailable())(
       }
 
       await ensureScreenshotDir();
-      await devPgUp();
-      await runAdmin(async (admin) => {
-        await admin.unsafe(`drop database if exists ${DB_NAME} with (force)`);
-        await admin.unsafe(`create database ${DB_NAME}`);
-      });
-      await applySchema(DB_URL, { reset: true, lockTimeout: "5s" });
+      await cloneTestDb(DB_NAME);
       sql = new SQL({ url: DB_URL, max: 6 });
       const clock = new SimClock(Date.UTC(2026, 11, 4, 15, 0, 0));
       store = new PgMarketingStore(sql, {

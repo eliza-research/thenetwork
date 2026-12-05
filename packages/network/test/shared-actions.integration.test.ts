@@ -4,15 +4,15 @@ import {afterAll,beforeAll,expect,test} from "vitest";
 import {randomUUID} from "node:crypto";
 import {SQL} from "../../core/src/runtime/postgres.ts";
 import {SimClock,MINUTE} from "@thenetwork/core";
-import {applySchema} from "../../db/dev-pg.ts";
+import {cloneTestDb,DEV_PG_PORT} from "../../db/dev-pg.ts";
 import {svcSign} from "../../core/src/svc/svc-auth.ts";
 import {TURN_PATH,SET_STATE_PATH,SIGNALS_PATH,UPDATES_PATH,type TurnRequest} from "../../core/src/svc/contract.ts";
 import {DryRunAdapter} from "../service/channel.ts";
 import {NetworkService} from "../service/service.ts";
 
 const db=`network_signed_actions_${randomUUID().replaceAll("-","")}`;
-const admin=new SQL({url:`postgres://${process.env.USER??"postgres"}@127.0.0.1:54339/postgres`,max:1});
-const url=`postgres://${process.env.USER??"postgres"}@127.0.0.1:54339/${db}`;
+const admin=new SQL({url:`postgres://${process.env.USER??"postgres"}@127.0.0.1:${DEV_PG_PORT}/postgres`,max:1});
+const url=`postgres://${process.env.USER??"postgres"}@127.0.0.1:${DEV_PG_PORT}/${db}`;
 const secret="synthetic-signed-actions-fixture-20261009",clock=new SimClock(Date.UTC(2026,9,9,16));
 const phone="+12125550181";
 let sql:SQL,service:NetworkService,server:HttpServer,memberId:string,personId:string;
@@ -32,7 +32,7 @@ const turn=(messageId:string,text:string):TurnRequest=>({messageId,channel:"bloo
 const action=(messageId="action-open")=>({channel:"blooio",messageId,app:"friends",memberId});
 const state=(key:string,extra:Record<string,unknown>={})=>({...action(),idempotencyKey:key,state:"busy",from:null,until:null,note:null,...extra});
 beforeAll(async()=>{
-  await admin.unsafe(`create database ${db}`);await applySchema(url,{lockTimeout:"5s"});sql=new SQL({url,max:4});await start();
+  await cloneTestDb(db,{skipUp:true});sql=new SQL({url,max:4});await start();
   for(const [index,text] of ["friends.help","Ari, 29","I enjoy hiking and cooking","Saturday afternoons work for me","Small groups are good"].entries()){
     clock.advance(MINUTE);expect((await post(TURN_PATH,turn(`setup-${index}`,text))).status).toBe(200);
   }

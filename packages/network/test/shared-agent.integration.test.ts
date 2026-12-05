@@ -12,7 +12,7 @@ import type { CapitalEvent } from "../../capital/src/index.ts";
 import {ALL_SEED_VENUES, CITY_TZ, SimClock, MINUTE, DAY, computeProspectHmacHash, fromLocal} from "@thenetwork/core";
 import { PgNetworkCoreBridge } from "../../../apps/marketing/src/network-bridge.ts";
 import { PgMarketingStore } from "../../../apps/marketing/src/store.ts";
-import {applySchema, DEV_PG_PORT} from "../../db/dev-pg.ts";
+import {cloneTestDb, DEV_PG_PORT} from "../../db/dev-pg.ts";
 import {APPS, type AppInfo} from "../../platform/src/apps.ts";
 import {upsertVenue} from "../../platform/src/venue-store.ts";
 import {svcSign} from "../../core/src/svc/svc-auth.ts";
@@ -74,7 +74,7 @@ const receipt = async (input:TurnReceiptRequest) => {
   const body=JSON.stringify(input);
   return fetch(new URL(TURN_RECEIPT_PATH,server.url),{method:"POST",headers:{"content-type":"application/json",...await svcSign(secret,{method:"POST",path:TURN_RECEIPT_PATH,id:`${input.messageId}:receipt`,body,nowS:Math.floor(clock.now()/1000)})},body});
 };
-beforeAll(async()=>{await admin.unsafe(`create database ${db}`);console.info(`[owned-db] ${db}`);await applySchema(url,{lockTimeout:"5s"});sql=new SQL({url,max:2});await start();},120_000);
+beforeAll(async()=>{await cloneTestDb(db,{skipUp:true});console.info(`[owned-db] ${db}`);sql=new SQL({url,max:2});await start();},120_000);
 afterAll(async () => {
   try {
     await server?.stop(true);

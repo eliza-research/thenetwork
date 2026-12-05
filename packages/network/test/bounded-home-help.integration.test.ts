@@ -6,7 +6,7 @@ import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { HOUR, MINUTE, SimClock } from "@thenetwork/core";
 import { findExecutable } from "../../core/src/runtime/process.ts";
 import { SQL } from "../../core/src/runtime/postgres.ts";
-import { applySchema, DEV_PG_PORT, devPgUp } from "../../db/dev-pg.ts";
+import { cloneTestDb, DEV_PG_PORT } from "../../db/dev-pg.ts";
 import { BoundedHomeHelp, type HomeHelpDraft } from "../src/bounded-help.ts";
 
 const pgAvailable = ["16", "17", "18"].some(v => existsSync(`/opt/homebrew/opt/postgresql@${v}/bin/pg_ctl`)) || !!findExecutable("pg_ctl");
@@ -47,10 +47,7 @@ describe.skipIf(!pgAvailable)("bounded home-help intake and review (Postgres)", 
   }, () => clock.now());
 
   beforeAll(async () => {
-    await devPgUp();
-    const admin = new SQL(`${base}/postgres`);
-    try { await admin.unsafe(`create database ${db}`); } finally { await admin.close(); }
-    await applySchema(`${base}/${db}`);
+    await cloneTestDb(db);
     sql = new SQL({ url: `${base}/${db}`, max: 3 });
     const people = [
       { app: "ntwrk", member: "requester", age: 34, person: "7a457330-6b92-49b3-a7bd-2156f9801fa1" },

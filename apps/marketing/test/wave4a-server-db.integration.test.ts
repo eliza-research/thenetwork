@@ -5,7 +5,7 @@ import { signBlooioPayload, SIGNATURE_HEADER as BLOOIO_SIGNATURE_HEADER } from "
 import { SimClock } from "../../../packages/core/src/clock.ts";
 import { SQL } from "../../../packages/core/src/runtime/postgres.ts";
 import { findExecutable } from "../../../packages/core/src/runtime/process.ts";
-import { applySchema, DEV_PG_PORT, devPgUp } from "../../../packages/db/dev-pg.ts";
+import { cloneTestDb, DEV_PG_PORT } from "../../../packages/db/dev-pg.ts";
 import { startMockServices, type MockServicesServer } from "../../../packages/mock-services/src/index.ts";
 import { CrowdsourcingEngine } from "../src/crowdsourcing.ts";
 import { createIntakeBridge } from "../src/intake-bridge.ts";
@@ -965,21 +965,12 @@ describe("Wave 4A Marketing Server, Persistence, Webhooks, Adapters & Copy Hygie
       ["16", "17", "18"].some((v) => existsSync(`/opt/homebrew/opt/postgresql@${v}/bin/pg_ctl`)) ||
       Boolean(findExecutable("pg_ctl"));
     if (!pgAvailable) return;
-    await devPgUp();
     const pgUser = process.env.USER ?? "postgres";
     const adminUrl = `postgres://${encodeURIComponent(pgUser)}@localhost:${DEV_PG_PORT}/postgres`;
     const dbName = `network_mkt_w4a_${process.pid}`;
-    const dbUrl = `postgres://${encodeURIComponent(pgUser)}@localhost:${DEV_PG_PORT}/${dbName}`;
-    const admin = new SQL({ url: adminUrl, max: 1 });
-    try {
-      await admin.unsafe(`drop database if exists ${dbName} with (force)`);
-      await admin.unsafe(`create database ${dbName}`);
-    } finally {
-      await admin.close();
-    }
+    const dbUrl = await cloneTestDb(dbName);
     const sql = new SQL({ url: dbUrl, max: 4 });
     try {
-      await applySchema(dbUrl);
       const pgStore1 = new PgMarketingStore(sql, { clock, hashKey: "wave4a-pg-key" });
       await pgStore1.upsertAnalyticsRollup({
         rollupKey: "w4a:test:rollup",
