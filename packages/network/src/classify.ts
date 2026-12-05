@@ -1357,6 +1357,21 @@ function againDecline(t: string): boolean {
 }
 
 
+export function againDeclineForCounterpart(body: string, names: string[]): boolean {
+  let t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  for (const name of names) {
+    const key = name.trim().toLowerCase();
+    if (key.length < 2) continue;
+    const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    t = t
+      .replace(new RegExp(`\\bmeet up with ${escaped} again\\b`, "g"), "meet again")
+      .replace(new RegExp(`\\b(meet|see)\\s+${escaped}\\s+again\\b`, "g"), "$1 them again")
+      .replace(new RegExp(`\\b(meeting|seeing)\\s+${escaped}\\s+again\\b`, "g"), "$1 them again")
+      .replace(new RegExp(`\\b(hang out|get together)\\s+with\\s+${escaped}\\s+again\\b`, "g"), "$1 again");
+  }
+  return againDecline(t);
+}
+
 // ------------------------------------------------------------------ consent: yes, no or unclear
 // Founder rule: a member is booked or revealed only on a clear yes. The reply is read sentence by
 // sentence, refusals first. A conditional ("sure, but only with a woman") or a hedge ("who is it?
