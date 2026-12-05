@@ -10,7 +10,7 @@ import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSy
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { canBeMatched, classifyYesNo, DAY, earliestDayKeyOf, EngineRng, hash32, HOUR, latestDayKeyOf, MINUTE, Rng as SimRng, SimClock, type Facet, type MemberId, type NetworkContext, type NetworkUnderTest, type QualitySignals, type SimMessage, type SimMeta } from "../../packages/core/src/index.ts";
+import { ALL_SEED_VENUES, canBeMatched, classifyYesNo, DAY, earliestDayKeyOf, EngineRng, hash32, HOUR, latestDayKeyOf, MINUTE, Rng as SimRng, SimClock, type Facet, type MemberId, type NetworkContext, type NetworkUnderTest, type QualitySignals, type SimMessage, type SimMeta } from "../../packages/core/src/index.ts";
 import { bookedCancellationPrefix } from "../../packages/core/src/generated/outboundAdmission.ts";
 import { resolveConfig } from "../../packages/engine/src/config.ts";
 import { availabilityProb, standingFromFacets } from "../../packages/engine/src/attention.ts";
@@ -980,7 +980,9 @@ export async function networkBlock(b: Block, o: { quick: boolean; innerJobs?: nu
   await b.run("meetings happen at real public NYC venues", () => {
     const sched = outbound(R).filter(m => m.msg.meta?.booked);
     expect(sched.length).toBeGreaterThan(0);
-    for (const m of sched) expect([m.msg.body, VENUES.some(v => m.msg.body.includes(`${v.name} (${v.neighborhood})`))]).toEqual([m.msg.body, true]);
+    const publicNycVenues = [...VENUES, ...ALL_SEED_VENUES.filter(v => v.city === "nyc" && v.public)];
+    const locations = publicNycVenues.map(venue => `${venue.name} (${venue.neighborhood})`);
+    for (const m of sched) expect([m.msg.body, locations.some(location => m.msg.body.includes(location))]).toEqual([m.msg.body, true]);
   });
 
   await b.run("trust: no honest member is flagged; bad actors who acted are restricted", () => {
