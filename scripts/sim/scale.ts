@@ -392,38 +392,36 @@ async function runRungsParallel(specs: readonly RungSpec[], concurrency: number)
   const scriptPath = fileURLToPath(import.meta.url);
   const tmpDir = mkdtempSync(join(tmpdir(), "thenetwork-scale-"));
   const results = new Array<Rung>(specs.length);
-  const sliceGroups = new Map<number, Rung[]>();
-  interface WorkUnit { spec: RungSpec; idx: number; sliceIndex: number; sliceCount: number }
-  const units: WorkUnit[] = [];
-  for (const [idx, spec] of specs.entries()) {
-    const sliceCount = spec.n >= 50_000 ? concurrency : 1;
-    if (sliceCount > 1) {
-      sliceGroups.set(idx, new Array<Rung>(sliceCount));
-      for (let s = 0; s < sliceCount; s++) units.push({ spec, idx, sliceIndex: s, sliceCount });
-    } else {
-      units.push({ spec, idx, sliceIndex: 0, sliceCount: 1 });
-    }
-  }
-  const order = units.sort((a, b) => b.spec.n - a.spec.n || a.idx - b.idx || a.sliceIndex - b.sliceIndex);
-  let cursor = 0;
+  const largeSpecs = specs.map((spec, idx) => ({ spec, idx })).filter(x => x.spec.n >= 50_000).sort((a, b) => b.spec.n - a.spec.n || a.idx - b.idx);
+  const smallSpecs = specs.map((spec, idx) => ({ spec, idx })).filter(x => x.spec.n < 50_000).sort((a, b) => b.spec.n - a.spec.n || a.idx - b.idx);
   try {
-    const workers = Math.min(concurrency, order.length);
-    await Promise.all(Array.from({ length: workers }, async () => {
-      while (cursor < order.length) {
-        const item = order[cursor++]!;
-        if (item.sliceIndex === 0) {
-          console.log(`  ${item.spec.app}: ${item.spec.world} ${item.spec.lane} ladder N ${item.spec.n}${item.sliceCount > 1 ? ` (${item.sliceCount} slices)` : ""}`);
-        }
-        const outFile = join(tmpDir, `rung-${item.idx}-${item.sliceIndex}.json`);
-        const rung = await runRungWorker(scriptPath, item.spec, outFile, item.sliceIndex, item.sliceCount);
-        if (item.sliceCount > 1) {
-          sliceGroups.get(item.idx)![item.sliceIndex] = rung;
-        } else {
-          results[item.idx] = rung;
-        }
+    // Run large rungs (N >= 50k, ~3-4 GB RSS each) sequentially across rungs, sliced across at most 2 workers so 16 GB runners never OOM-thrash.
+    const largeSlices = Math.min(2, concurrency);
+    for (const item of largeSpecs) {
+      console.log(`  ${item.spec.app}: ${item.spec.world} ${item.spec.lane} ladder N ${item.spec.n}${largeSlices > 1 ? ` (${largeSlices} slices)` : ""}`);
+      if (largeSlices <= 1) {
+        const outFile = join(tmpDir, `rung-${item.idx}-0.json`);
+        results[item.idx] = await runRungWorker(scriptPath, item.spec, outFile, 0, 1);
+      } else {
+        const slices = await Promise.all(
+          Array.from({ length: largeSlices }, (_, s) =>
+            runRungWorker(scriptPath, item.spec, join(tmpDir, `rung-${item.idx}-${s}.json`), s, largeSlices)),
+        );
+        results[item.idx] = mergeRungSlices(slices);
       }
-    }));
-    for (const [idx, slices] of sliceGroups) results[idx] = mergeRungSlices(slices);
+    }
+    if (smallSpecs.length > 0) {
+      let cursor = 0;
+      const workers = Math.min(concurrency, smallSpecs.length);
+      await Promise.all(Array.from({ length: workers }, async () => {
+        while (cursor < smallSpecs.length) {
+          const item = smallSpecs[cursor++]!;
+          console.log(`  ${item.spec.app}: ${item.spec.world} ${item.spec.lane} ladder N ${item.spec.n}`);
+          const outFile = join(tmpDir, `rung-${item.idx}.json`);
+          results[item.idx] = await runRungWorker(scriptPath, item.spec, outFile);
+        }
+      }));
+    }
     return results;
   } finally {
     rmSync(tmpDir, { recursive: true, force: true });
