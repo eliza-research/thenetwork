@@ -826,7 +826,7 @@ const QUESTION_ABOUT_OPT_OUT_WORD = new RegExp(`\\b(?:(?:how|what|where|when|why
 const OPT_OUT_SENTENCE = /[.!?\n]+/y;
 const OPT_OUT_CLAUSE = /[,;.!?\n]+|\b(?:but|however|though|so)\b/iy;
 const OPT_OUT_COORDINATION = /\band\b/i;
-const LEAVE_COURTESY = / (?:please|pls|thanks|thank you|now|right now|for now|asap|today|immediately)$/;
+const LEAVE_COURTESY = / (?:please|pls|plz|thanks|thx|ty|thank you|now|right now|rn|for now|asap|today|immediately)$/;
 
 interface AppLeaveName {
   name: string;
@@ -835,14 +835,14 @@ interface AppLeaveName {
 
 export function readAppLeaveName(text: string): AppLeaveName | undefined {
   const folded = foldKeywordText(text).toLowerCase().replace(/[^\p{L}\p{N}. ]+/gu, " ").replace(/\s+/g, " ").trim().replace(/\.$/, "");
-  const m = /^(?:please )?(?:(?:(?:i (?:want|need) to|i d like to|id like to) )?(leave|quit|exit|stop|cancel|unsubscribe(?: from| me from)?|remove me from)|(?:can|could) you (?:please )?(remove me from|unsubscribe me from)) (.+)$/.exec(folded);
+  const m = /^(?:please |pls |plz )?(?:(?:(?:i (?:want|need) to|i d like to|id like to) )?(leave|quit|exit|stop|cancel|unsubscribe(?: from| me from)?|remove me from)|(?:can|could) you (?:please )?(remove me from|unsubscribe me from)) (.+)$/.exec(folded);
   if (!m) return undefined;
   const verb = (m[1] ?? m[2])!;
   const app = m[3]!;
   const ambiguousArticle = app.startsWith("the ") && !verb.startsWith("unsubscribe");
   let name = app.replace(/^the /, "").trim();
   for (let i = 0; i < 3; i++) {
-    const next = name.replace(LEAVE_COURTESY, "").trim();
+    const next = name.replace(LEAVE_COURTESY, "").trim().replace(/\.$/, "").replace(/ app$/, "");
     if (next === name) break;
     name = next;
   }
