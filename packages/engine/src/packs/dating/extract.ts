@@ -269,6 +269,10 @@ const ORIENT_WORDS: Record<string, string> = { straight: "straight", gay: "gay",
 
 const PARENT_GENDER: Record<string, Gender> = { mom: "woman", mother: "woman", mum: "woman", mommy: "woman", momma: "woman", mummy: "woman", dad: "man", father: "man", daddy: "man", papa: "man", dada: "man", pops: "man" };
 function oppositeParentAfter(after: string, g: Gender): boolean {
+  const pair = /^\s+and\s+(?:a\s+|an\s+)?(boy|girl|man|woman|guy|gal|dude|lady|gentleman|bloke|chick)\b/i.exec(after);
+  if (pair && genderOfWord(pair[1]!.toLowerCase()) !== g) return true;
+  const of = /^\s*,?\s*([a-z]+)\s+of\s+(?:two|three|four|five|six|seven|eight|nine|ten|\d+)\b/i.exec(after);
+  if (of && PARENT_GENDER[of[1]!.toLowerCase()] !== g) return true;
   for (const m of after.matchAll(/\b(mom|mother|mum|mommy|momma|mummy|dad|father|daddy|papa|dada|pops)\b/gi)) {
     if (PARENT_GENDER[m[1]!.toLowerCase()] !== g) return true;
   }
