@@ -692,7 +692,7 @@ function nameOf(t: string, original: string, ctx: ReaderContext): PhotoReading |
 }
 
 function deleteOf(t: string, original: string, ctx: ReaderContext): PhotoReading | null {
-  const core = t.replace(/^please,?\s+/, "").replace(/,?\s+please$/, "");
+  const core = t.replace(/^(?:(?:please|kindly),?\s+|(?:could|can|would|will) you\s+)+/, "").replace(/(?<!\?)(?:,?\s+(?:please|thanks|thank you))+$/, "");
   const m = /^(?:delete|remove|erase) (.+)$/.exec(core);
   if (!m) return null;
   const words = wordsOf(m[1]!.replace(/(?<=^(?:(?:my|the|a|an|this|that) )?(?:photo|pic|picture))[,.!]? (?:please|pls|thanks|thank you|thx)$/, ""));
