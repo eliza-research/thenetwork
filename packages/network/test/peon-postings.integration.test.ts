@@ -16,6 +16,8 @@ import { SQL } from "../../core/src/runtime/postgres.ts";
 import { DAY, HOUR, MINUTE, SimClock } from "@thenetwork/core";
 import { businessSeats } from "@thenetwork/engine";
 import { signBlooioPayload } from "../../blooio/src/blooio/webhook.ts";
+import { TURN_PATH, type TurnRequest } from "../../core/src/svc/contract.ts";
+import { svcSign } from "../../core/src/svc/svc-auth.ts";
 import { applySchema, DEV_PG_PORT, devPgUp } from "../../db/dev-pg.ts";
 import { DryRunAdapter } from "../service/channel.ts";
 import { businessHooks } from "../service/packs.ts";
@@ -34,6 +36,7 @@ const URL_ = `postgres://${USER}@localhost:${DEV_PG_PORT}/${DB}`;
 async function admin(q: string) { const sql = new SQL({ url: ADMIN_URL, max: 1 }); try { await sql.unsafe("set lock_timeout = '5s'"); await sql.unsafe(q); } finally { await sql.close(); } }
 
 const SECRET = "whsec_peon_postings";
+const TURN_SECRET = "peon-postings-signed-turn-fixture";
 const ROWAN = "+12125550171", KAI = "+12125550172";
 
 let sql: SQL;
@@ -47,6 +50,18 @@ async function text(s: NetworkService, clock: SimClock, from: string, body: stri
   expect(res.status).toBe(200);
   clock.advance(MINUTE);
 }
+async function turn(s: NetworkService, clock: SimClock, from: string, body: string) {
+  const messageId = `turn_${++evt}`;
+  const payload: TurnRequest = { messageId, from, text: body, receivedAt: clock.now(), channel: "blooio", to: null, transport: "sms" };
+  const raw = JSON.stringify(payload);
+  const res = await s.fetch(new Request(`http://127.0.0.1${TURN_PATH}`, { method: "POST", body: raw, headers: {
+    "content-type": "application/json",
+    ...await svcSign(TURN_SECRET, { method: "POST", path: TURN_PATH, id: messageId, body: raw, nowS: Math.floor(clock.now() / 1000) }),
+  } }));
+  expect(res.status).toBe(200);
+  clock.advance(MINUTE);
+  return (await res.json() as { replies: string[] }).replies;
+}
 const memberId = async (e164: string) =>
   ((await sql`select m.id from network.members m join platform.phone_identities ph on ph.person_id = m.person_id where m.app_id = 'peon' and ph.e164 = ${e164}`)[0] as { id: string } | undefined)?.id;
 const last = async (id: string) =>
@@ -55,7 +70,7 @@ const postings = async (id: string) => (await sql`select id, status, objective, 
 
 function service(clock: SimClock) {
   return new NetworkService({
-    url: URL_, clock, instance: "peon-postings", log: () => {}, env: { PLATFORM_ENV: "dev" }, networks: [{ id: "ntwrk:nyc" }, { id: "peon:nyc" }],
+    url: URL_, clock, instance: "peon-postings", log: () => {}, env: { PLATFORM_ENV: "dev", SERVICE_TURN_SECRET: TURN_SECRET }, networks: [{ id: "ntwrk:nyc" }, { id: "peon:nyc" }],
     tokens: "admin:adm-tok,reviewer:rev-tok", webhookSecret: SECRET, network: { seed: 1 }, photoStorage: null, notify: false,
     adapter: () => new DryRunAdapter(() => {}),
   });
@@ -488,10 +503,9 @@ describe.skipIf(!pgAvailable)("peon postings: text intake, restart, staff API (N
       const gigId = created.body.gig.id as string;
       const gigSeat = `gig:${gigId}`;
 
-      await text(s, clock, workerPhone, "PEON GIG SEARCH photography; rate $50/hr; mode onsite; areas brooklyn; skills event_photo");
-      const draftReply = await last(worker);
-      const confirm = draftReply.match(/CONFIRM PEON GIG SEARCH gig_[a-p]{16}/)![0];
-      await text(s, clock, workerPhone, confirm);
+      const [draftReply] = await turn(s, clock, workerPhone, "PEON GIG SEARCH photography; rate $50/hr; mode onsite; areas brooklyn; skills event_photo");
+      const confirm = draftReply!.match(/CONFIRM PEON GIG SEARCH gig_[a-p]{16}/)![0];
+      expect(await turn(s, clock, workerPhone, confirm)).toEqual(["I saved your Peon gig search. I'll ask you before any introduction."]);
 
       const snap = await loadSnapshot(sql, clock.now(), { app: "peon", city: "nyc" });
       const unverifiedSnap = businessSeats({
