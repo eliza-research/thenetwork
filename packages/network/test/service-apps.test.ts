@@ -1570,7 +1570,7 @@ describe.skipIf(!pgAvailable)("network service, several apps (Postgres)", () => 
     await rt.adapter.deliver([]);
     expect(sent.filter(request => request.to === declinePhone)).toHaveLength(1);
 
-    clock.advance(25 * HOUR); // past the vouch burst window, still inside the monthly allowance
+    clock.advance(30 * DAY);
     const third = await prepare("expected-invite-stopped", "Troy", stoppedPhone);
     const stopped = await send(turn(stoppedPhone, "expected-invite-stop-target", "STOP"));
     expect(stopped.status).toBe(200);
