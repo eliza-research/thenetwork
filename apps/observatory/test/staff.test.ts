@@ -1279,4 +1279,35 @@ describe("tokens, Access keys and the lab (OBS-11)", () => {
     expect(shaped.review?.judgeExplanation).toBeUndefined();
     expect(shaped.review?.reviewer).toBeUndefined();
   });
+
+  test("teen_stop resume (!cmd.stop) in game mode requires admin role while safety can stop", async () => {
+    const safetyTok = long("safety-teen-stop");
+    const adminTok = long("admin-teen-stop");
+    const srv = await createServer({
+      port: 0,
+      development: false,
+      tokens: `safety:${safetyTok},admin:${adminTok}`,
+      audit: { dir: join(dir, "audit-teen-stop-rbac") },
+      lab: { dir: join(dir, "lab-teen-stop-rbac") },
+      game: { personas: 12, seed: 1, pushMs: 3_600_000, tickMs: 3_600_000 },
+    });
+    try {
+      const post = (tok: string, body: unknown) =>
+        fetch(`${srv.url}/api/control`, {
+          method: "POST",
+          headers: { authorization: `Bearer ${tok}`, "content-type": "application/json" },
+          body: JSON.stringify(body),
+        });
+      // Safety role can stop teen introductions.
+      expect((await post(safetyTok, { type: "teen_stop", stop: true, reason: "precaution" })).status).toBe(200);
+      // Safety role cannot resume teen introductions (admin-only, matching web/admin.tsx).
+      const refused = await post(safetyTok, { type: "teen_stop", stop: false, reason: "try resume" });
+      expect(refused.status).toBe(403);
+      expect(((await refused.json()) as { error?: string }).error).toContain("admin");
+      // Admin role can resume teen introductions.
+      expect((await post(adminTok, { type: "teen_stop", stop: false, reason: "all clear" })).status).toBe(200);
+    } finally {
+      await srv.stop();
+    }
+  }, T);
 });

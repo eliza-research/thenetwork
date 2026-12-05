@@ -595,4 +595,21 @@ describe("Interactive HTML prototypes", () => {
     expect(phoneErrPresetBlock![0]).toContain('state.phoneScreen = "PhoneNewNumber";');
     expect(phoneErrPresetBlock![0]).not.toContain('"PhoneCode"');
   });
+
+  it("escapes memberSayText and intake candidate fields and syncs legal copy in prototype/index.html", () => {
+    const obsHtml = readProto("observatory.html");
+    expect(obsHtml).toContain("P.escapeHtml(state.memberSayText.trim())");
+
+    const mktHtml = readProto("marketing.html");
+    expect(mktHtml).toContain("${P.escapeHtml(c.platform)}");
+    expect(mktHtml).toContain('${P.escapeHtml(String(c.city || "").toUpperCase())}');
+    expect(mktHtml).toContain("${P.escapeHtml(c.targetApp)}");
+
+    const indexHtml = readProto("index.html");
+    expect(indexHtml).toContain("Effective November 22, 2026.");
+    expect(indexHtml).toContain("age authority");
+    expect(indexHtml).toContain("gpt-6-luna");
+    expect(indexHtml).toContain("held exceptions");
+    expect(indexHtml).not.toContain("STOP ALL");
+  });
 });

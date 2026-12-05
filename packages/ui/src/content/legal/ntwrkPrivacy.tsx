@@ -5,7 +5,7 @@ import { SupportEmail } from "./parts.tsx";
 /** The privacy policy of The Network. */
 export const ntwrkPrivacy: LegalText = {
   title: "Privacy policy",
-  effective: "Effective October 7, 2026",
+  effective: "Effective November 22, 2026.",
   intro: "The Network learns what you tell it so it can introduce you to people and plans that fit. This policy explains what we collect, how we use it, who can see it, and the choices you have. In short: you decide what other people see, we never sell your data, and you can export or delete it at any time.",
   sections: [
     {
@@ -14,7 +14,7 @@ export const ntwrkPrivacy: LegalText = {
         <>
           <ul>
             <li><strong>Your phone number</strong> and the channel you use (iMessage or SMS), to verify you and to text you.</li>
-            <li><strong>Your age</strong>. You type your birth date on the signup page, or you tell us your age. We count your age from the birth date and keep the age, not the birth date. We use it only to apply the age rules: who can join, and that members under 18 are never matched on dates or for work. Other members never see it.</li>
+            <li><strong>Your age</strong>. You type your birth date on the signup page, or you tell us your age. When you verify your birth date during signup, we keep your exact birth date privately in our age authority to check teen readiness, update your age on your birthday, and apply the age rules: who can join, and that members under 18 are never matched on dates or for work. Profiles, review packets and other members never see your birth date.</li>
             <li><strong>What you tell The Network</strong> in conversation: your interests, what you're looking for, your availability, your city and neighbourhood, and your preferences about how often to hear from us.</li>
             <li><strong>What you choose to share from elsewhere</strong>, such as profile text you paste, a summary from your AI assistant, or calendar free/busy times if you connect a calendar. We read free/busy only, never event details.</li>
             <li><strong>Vouch notes</strong> written by the member who invited you. They are not used for matching until you accept, and are deleted if you decline or after 30 days.</li>
@@ -46,7 +46,7 @@ export const ntwrkPrivacy: LegalText = {
             <li><strong>Shareable</strong>: may be mentioned to someone you're being introduced to, when relevant.</li>
           </ul>
           <p>Every outgoing message is checked automatically for anything that would reveal a private fact. Other members see only a coarse area, such as a neighbourhood or a travel time, never your exact location. Your phone number is shared with another member only when you both agree to swap contacts.</p>
-          <p>During our early pilot, a small team reviews proposed introductions before they are sent. Reviewers see the information needed to judge the fit, with phone numbers and other direct identifiers removed.</p>
+          <p>An automated review judge (gpt-6-luna, with a stricter rubric whenever a minor is included) checks every proposed introduction before anyone is contacted. Staff do not read approved introductions; staff only review items that the automated judge holds as exceptions, and see only what is needed to judge the item, with phone numbers and other direct identifiers removed.</p>
         </>
       ),
     },

@@ -6,7 +6,7 @@ import { PrivacyLink, SupportEmail } from "./parts.tsx";
 /** The terms of peon.biz. peon.biz keeps its join page, so a person opts in there or by text. */
 export const peonTerms: LegalText = {
   title: "Terms of service",
-  effective: "Effective October 8, 2026.",
+  effective: "Effective November 22, 2026.",
   intro: 'These terms cover your use of peon.biz, operated by Eliza Research Corporation ("we"). When you join, you agree to them.',
   sections: [
     {
@@ -39,7 +39,7 @@ export const peonTerms: LegalText = {
     },
     {
       heading: "Hiring",
-      body: <p>You can join peon.biz now. Introductions have not started yet. When they start, peon.biz suggests introductions. It does not make hiring decisions, it is not an employer, and it is not an employment agency. Teams that hire are responsible for following employment law. Software only suggests. A person reviews every introduction. We never charge candidates a fee.</p>,
+      body: <p>peon.biz suggests introductions between candidates and teams. It does not make hiring decisions, it is not an employer, and it is not an employment agency. Teams that hire are responsible for following employment law. Every proposed introduction is checked by an automated review judge (gpt-6-luna) before anyone is contacted, and staff review only items that the judge holds as exceptions. We never charge candidates a fee.</p>,
     },
     {
       heading: "Acceptable use",
@@ -47,7 +47,7 @@ export const peonTerms: LegalText = {
     },
     {
       heading: "The service",
-      body: <p>peon.biz is new and provided as it is. Features may change. Suggestions come from software and from people, so they can be wrong. To the extent the law allows, we are not liable for indirect or consequential damages from your use of peon.biz or from meetings with other members.</p>,
+      body: <p>peon.biz is new and provided as it is. Features may change. Suggestions come from software and an automated review judge (with staff reviewing held exceptions only), so they can be wrong. To the extent the law allows, we are not liable for indirect or consequential damages from your use of peon.biz or from meetings with other members.</p>,
     },
     {
       heading: "Leaving",
