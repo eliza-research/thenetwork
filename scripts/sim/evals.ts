@@ -197,6 +197,17 @@ export async function evalsBlock(b: Block): Promise<void> {
     expect(extractProfile("anything but dating").notWanted).toContain("dating");
   });
 
+  await b.run("taxonomy labels match only as whole words, not inside longer words", () => {
+    expect(extractProfile("I care about recycling").interests).not.toContain("cycling");
+    expect(extractProfile("I study cryptography").interests).not.toContain("crypto");
+    expect(extractProfile("I love hotdogs").interests).not.toContain("dogs");
+    expect(extractProfile("I'm repainting my apartment").interests).not.toContain("painting");
+    expect(extractProfile("I love cycling and crypto").interests).toContain("cycling");
+    expect(extractProfile("I love cycling and crypto").interests).toContain("crypto");
+    expect(extractProfile("I love dogs and film").interests).toContain("dogs");
+    expect(extractProfile("I love dogs and film").interests).toContain("film");
+  });
+
   const again = await jsonl<{ text: string; label: "yes" | "no" | "unclear" }>("network/plan-again.jsonl");
   const againMiss = again.filter(l => planAgainOf(l.text) !== l.label).map(l => `${JSON.stringify(l.text)} -> ${planAgainOf(l.text)} (want ${l.label})`);
   b.gate(`plan again answers (n ${again.length}): every row read as labelled`, again.length >= 40 && againMiss.length === 0, againMiss.slice(0, 5).join("; "));
