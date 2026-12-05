@@ -2717,7 +2717,7 @@ export class NetworkRuntime {
     };
     for (let i = 0; i < snapshot.members.length; i++) {
       const m = snapshot.members[i]!;
-      mix(m.id); mix("|"); mix(m.name); mix("\n");
+      mix(m.id); mix("|"); mix(m.name); mix("|"); mix(m.homeCity ?? ""); mix("\n");
     }
     for (let i = 0; i < snapshot.facets.length; i++) {
       const f = snapshot.facets[i]!;
