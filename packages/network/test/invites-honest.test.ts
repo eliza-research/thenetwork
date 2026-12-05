@@ -478,6 +478,9 @@ test("directInviteVouch reads coworker and roommate synonyms as the same relatio
   expect(directInviteVouch("Invite my colleague Alex")).toEqual({ firstName: "Alex", relationship: "coworker" });
   expect(directInviteVouch("Invite my housemate Sam")).toEqual({ firstName: "Sam", relationship: "roommate" });
   expect(directInviteVouch("Invite my flatmate Sam")).toEqual({ firstName: "Sam", relationship: "roommate" });
+  expect(directInviteVouch("Invite my co-worker Alex")).toEqual({ firstName: "Alex", relationship: "coworker" });
+  expect(directInviteVouch("Invite my house-mate Sam")).toEqual({ firstName: "Sam", relationship: "roommate" });
+  expect(directInviteVouch("Invite my flat-mate Sam")).toEqual({ firstName: "Sam", relationship: "roommate" });
   expect(directInviteVouch("Don't invite my colleague Alex.")).toBeUndefined();
   expect(directInviteVouch("My colleague Alex would love this.")).toBeUndefined();
   expect(directInviteVouch("Should I invite my colleague Alex?")).toBeUndefined();
