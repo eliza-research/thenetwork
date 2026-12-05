@@ -342,6 +342,8 @@ jobs:
       - name: Install
         run: pnpm install --frozen-lockfile
         timeout-minutes: 5
+      - name: Generate design and connector CSS
+        run: pnpm run connector:css
       - name: Network simulation (parallelized across 4 cores)
         shell: bash
         env:
