@@ -1,9 +1,9 @@
 # CI in tiers (docs/tests-policy.md). scripts/ci-plan.ts decides what each event runs:
-#   pull request into develop -> nothing for documentation-only changes; otherwise fast checks; the simulations; the integration, e2e and story QA tests the change
-#                                reaches (vitest --changed, two shards), or all of them when a changed file is in
-#                                scripts/ci-triggers.ts; the matching packs when matching inputs change.
-#                                A draft runs the fast checks only.
-#   push to develop           -> fast checks. The scheduled develop run (every four hours) runs everything.
+#   pull request into develop -> nothing for documentation-only changes; otherwise fast checks and the integration, e2e and
+#                                story QA tests the change reaches (vitest --changed, two shards), or all of them when a
+#                                changed file is in scripts/ci-triggers.ts. A draft runs the fast checks only.
+#   push to develop           -> fast checks, the simulations and the matching packs. A newer push replaces a waiting run.
+#                                The scheduled develop run (every four hours) runs everything.
 #   push to main, pull request into main, schedule, dispatch -> everything, with the test suites in four shards.
 # Run everything on a branch: `gh workflow run ci.yml --ref <branch>`.
 # No secrets are given to CI, and LIVE_TESTS is never set, so no paid LLM call, Blooio or Twilio call,
