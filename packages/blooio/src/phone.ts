@@ -15,6 +15,7 @@ export function toE164(raw: string): string | null {
   const s = raw.normalize("NFKC").trim();
   if (!s || s.includes("@") || /^chat:/i.test(s)) return null;
   if (/[^\d\s+().\-]/.test(s)) return null; // letters or other symbols: not a phone number
+  if (s.includes("+") && !/^\+[^+]*$/.test(s)) return null; // a plus is only the single leading country-code marker
   const plus = s.startsWith("+") || s.startsWith("00");
   let digits = s.replace(/\D/g, "");
   if (s.startsWith("00")) digits = digits.slice(2);
