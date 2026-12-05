@@ -80,6 +80,48 @@ test.each([
   expect(sim.log("venue_pivoted")).toEqual([]);
 });
 
+test.each([
+  "please don't change the spot",
+  "Don’t change venue",
+  "let's not change the venue",
+  "never change the place lol",
+  "no need to swap the spot, see you there",
+  "no  need to change the venue",
+  "no need  to swap the spot",
+  "please don't  change the spot",
+  "don't change the spot, change the time",
+])("a negated venue change %s does not swap the booked venue", async text => {
+  const { sim, oppId, meetingAt } = await bookPair();
+  const originalVenueId = sim.net.opps.get(oppId)!.venueId;
+
+  sim.clock.set(meetingAt - 30 * MINUTE);
+  await sim.say("v1", text);
+
+  expect(sim.net.opps.get(oppId)!.venueId).toBe(originalVenueId);
+  expect(sim.net.opps.get(oppId)!.stage).toBe("scheduled");
+  expect(sim.log("venue_pivoted")).toEqual([]);
+});
+
+test.each([
+  "why not change the venue?",
+  "why  not change the venue?",
+  "Why   not swap the spot?",
+  "why \tnot change the place",
+  "if not change the venue",
+  "If  not, swap the spot",
+  "don't mind, change the place",
+  "not a fan, change the spot please",
+])("a venue change after a negation elsewhere %s swaps the booked venue", async text => {
+  const { sim, oppId, meetingAt } = await bookPair();
+  const originalVenueId = sim.net.opps.get(oppId)!.venueId;
+
+  sim.clock.set(meetingAt - 30 * MINUTE);
+  await sim.say("v1", text);
+
+  expect(sim.net.opps.get(oppId)!.venueId).not.toBe(originalVenueId);
+  expect(sim.net.opps.get(oppId)!.stage).toBe("scheduled");
+});
+
 test("a somewhere-else request with no reason does not move a group plan venue", async () => {
   const ids = ["g1", "g2", "g3", "g4"];
   const member = (id: string) => ({
