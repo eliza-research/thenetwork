@@ -6781,7 +6781,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     const whereBase = `${o.venue} (${o.venueArea})`;
     const where = venueRec?.arrivalLandmark ? `${whereBase} — ${venueRec.arrivalLandmark}` : whereBase;
     const when = whenPhrase(o.meetingAt, o.meetingTimeZone ?? this.cityTz());
-    const { text: baseText, fallback: baseFallback } = this.revealCopy(o, id, others, where, when, unchangedRoster);
+    const { text: baseText, fallback: baseFallback } = this.revealCopy(o, id, others, where, when, unchangedRoster, whereBase);
     const currentReliability = this.memberReliability(m, this.ctx.snapshot().reliability?.[id]);
     const effStrikes = reliabilityEffectiveStrikes(currentReliability.strikes ?? 0, currentReliability.completedSinceLastNoShow);
     const relTier = reliabilityTier(effStrikes, !!currentReliability.provisionalNoShow);
@@ -6803,14 +6803,14 @@ export class ConsentNetwork implements NetworkUnderTest {
       hook: { t: "reveal", oppId: o.id, id }, ...(curatedLink && o.venueId ? { key: venueBookingNoticeKey(o.id, id, o.venueId) } : {}) });
   }
 
-  private revealCopy(o: Opp, id: MemberId, others: string[], where: string, when: string, unchangedRoster = true): { text: string; fallback: string } {
+  private revealCopy(o: Opp, id: MemberId, others: string[], where: string, when: string, unchangedRoster = true, fallbackWhere = where): { text: string; fallback: string } {
     const m = this.member(id);
     const priorCompleted = m.completedSinceNoShow > 0 || this.interactions.some(x => x.participants.includes(id) && x.outcome === "completed");
     const offer = !m.offerMade && !m.minor && priorCompleted;
     const why = capitalize((unchangedRoster ? o.explanations[id] : undefined) ?? GOOD_FIT);
     const text = (unchangedRoster && o.teenRuleAt === undefined ? this.opts.hooks?.booked?.(this.hookOpp(o), id, { others, where, when }) : undefined) ?? copy.booked(others, why, where, when, offer);
     const fallback = this.isPeonHireSeat(o) ? this.workIntroFallback(o, others[0] ?? "them")
-      : copy.booked(others, capitalize(GOOD_FIT), where, when, offer);
+      : copy.booked(others, capitalize(GOOD_FIT), fallbackWhere, when, offer);
     return { text, fallback };
   }
 
