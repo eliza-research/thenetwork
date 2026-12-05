@@ -15,7 +15,7 @@ import type { BufferedTrajectoryWriter } from "../../core/src/trajectory/index.t
 import { isProtectedCulturalFacet, TAG_FACET_TO_SPEC } from "../../core/src/tags/ontology.ts";
 import { modelReviewJudge, REVIEW_JUDGE_REVIEWER, type ReviewJudge } from "../../engine/src/reviewJudge.ts";
 import { engineJudgeLimitsFromEnv, llmUsageForDay, ReviewJudgeWorker, reviewJudgeLimitsFromEnv } from "./review-judge.ts";
-import { pendingReportReplyNames, storedInviterCurrent, type ActionResult, type AgentStandingResult, type NetworkOptions, type NetworkState, type PendingReportChoice, type ReviewDecision, type ReviewOptions, type StandingView } from "../src/network.ts";
+import { isValidWorkVideoLink, pendingReportReplyNames, storedInviterCurrent, type ActionResult, type AgentStandingResult, type NetworkOptions, type NetworkState, type PendingReportChoice, type ReviewDecision, type ReviewOptions, type StandingView } from "../src/network.ts";
 import { brandOf, copy as ntwrkCopy, copyFor, ELIZA_NOTICE, type Copy } from "../src/copy.ts";
 import { personDailyCap } from "../../core/src/generated/outreachPolicy.ts";
 import { personMinorSignalEndsEverywhere, sharedReportRoute } from "../../core/src/generated/safetyCase.ts";
@@ -3668,6 +3668,7 @@ export class NetworkService implements RuntimeHost {
     if (!event) return notFound();
     if (payload.rev !== undefined && event.revision !== payload.rev) return notFound();
     if (now >= event.startMs + 4 * HOUR) return notFound();
+    if (event.videoUrl && !isValidWorkVideoLink(event.videoUrl)) return notFound();
     const uid = `${createHash("sha256").update(`${payload.app}:${payload.oppId}:${payload.memberId}`).digest("hex").slice(0, 32)}@${app.domain}`;
     const summary = event.videoUrl ? `${app.name} video intro` : `${app.name} meetup`;
     const location = event.videoUrl ?? [event.venue, event.venueArea].filter(Boolean).join(", ");
@@ -3683,7 +3684,7 @@ export class NetworkService implements RuntimeHost {
         location,
         description,
         sequence: event.revision,
-        leakOptions: { ...event.leakSources, allow: [location] },
+        leakOptions: { ...event.leakSources, ...(event.videoUrl ? { contactAllow: [event.videoUrl] } : { allow: [location] }) },
       });
     } catch (err) {
       if (err instanceof MeetupIcsLeakError) return notFound();

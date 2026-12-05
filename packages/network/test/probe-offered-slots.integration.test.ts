@@ -61,6 +61,7 @@ type Scenario = {
   picked: number[];
   legacyClarification?: true;
   generalPrelude?: true;
+  guardedLandmark?: true;
   followUp?: { text: string; picked: number[]; closeReason?: string; restart?: true; general?: true; unqualified?: string[] };
 } & (
   | { catalogCity: City; venueRerank: "accepted" | "live" }
@@ -79,6 +80,8 @@ const scenarios: Scenario[] = [
     slots: three, text: "Saturday works.", picked: [saturday.start], venueRerank: "unlisted" },
   { scene: "only one verified venue remains and ranking bypasses the model",
     slots: three, text: "Saturday works.", picked: [saturday.start], venueRerank: "single" },
+  { scene: 'an optional landmark fails the contact guard (spec/meetingSettlement.md, "Confirmation needs an accepted invitation and a delivered booking")',
+    slots: three, text: "Saturday works.", picked: [saturday.start], venueRerank: "single", guardedLandmark: true },
   { scene: "a 25-point clear winner bypasses the model",
     slots: three, text: "Saturday works.", picked: [saturday.start], venueRerank: "clear-winner" },
   { scene: "the selected venue is the only survivor and retains no backup",
@@ -489,7 +492,7 @@ const scenarios: Scenario[] = [
     followUp: { text: "Sunday works.", picked: [sunday.start] } },
 ];
 
-async function verifySignedProbe({ slots, text, picked, followUp, legacyClarification, generalPrelude, venueRerank, catalogCity }: Scenario) {
+async function verifySignedProbe({ slots, text, picked, followUp, legacyClarification, generalPrelude, venueRerank, catalogCity, guardedLandmark }: Scenario) {
   const clock = new SimClock(Date.UTC(2026, 9, 12, 16));
   const app = APPS.friends;
   const city = catalogCity ?? "nyc";
@@ -605,7 +608,8 @@ async function verifySignedProbe({ slots, text, picked, followUp, legacyClarific
           safetyScore: 7, transitScore: 3, personaPriors: { default: { alpha: 1, beta: 4 } },
         } : {};
         await runtime().meetup.upsertVenue({ ...template, ...lessSuitable, id: "fixture-venue-" + index, name: "Fixture Cafe " + index,
-          neighborhood: "Williamsburg", halalFriendly: true, lastVerifiedAt: now, arrivalLandmark: "At the courtyard gate",
+          neighborhood: "Williamsburg", halalFriendly: true, lastVerifiedAt: now,
+          arrivalLandmark: guardedLandmark ? "At the 70 Pine St lobby entrance" : "At the courtyard gate",
           hours: Array.from({ length: 7 }, (_, weekday) => ({ weekday, openMin: 0, closeMin: 1440 })) });
       }
     }
@@ -750,7 +754,8 @@ async function verifySignedProbe({ slots, text, picked, followUp, legacyClarific
       const meetup = (await runtime().pg.load())?.meetups?.meetups.find(meeting => meeting.meetupId === id);
       expect.soft(meetup?.activeVenueId).toBe(expectedId);
       expect.soft(reply).toMatchObject({ outcome: "handled", replies: expect.arrayContaining([expect.stringContaining(expectedName)]) });
-      expect.soft(reply).toMatchObject({ replies: expect.arrayContaining([expect.stringContaining(catalogPick?.arrivalLandmark ?? "At the courtyard gate")]) });
+      if (guardedLandmark) expect.soft(JSON.stringify(reply)).not.toContain("70 Pine St");
+      else expect.soft(reply).toMatchObject({ replies: expect.arrayContaining([expect.stringContaining(catalogPick?.arrivalLandmark ?? "At the courtyard gate")]) });
       if (catalog) {
         expect(meetup?.city).toBe(city);
         const shortlist = saved?.venueSuggestion?.candidates.slice(0, 5) ?? [];
