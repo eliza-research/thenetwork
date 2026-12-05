@@ -15,6 +15,9 @@ describe("venue shut report pivots the meetup", () => {
     expect(parseArrivalText("it was shut yesterday")).toBeUndefined();
     expect(parseArrivalText("they shut the kitchen early but the bar is open")).toBeUndefined();
     expect(parseArrivalText("they shut at 9pm")).toBeUndefined();
+    expect(parseArrivalText("they're shut out of the game")).toBeUndefined();
+    expect(parseArrivalText("they are shut out")).toBeUndefined();
+    expect(parseArrivalText("it's shut up in here")).toBeUndefined();
 
     const startMs = START + 2 * HOUR;
     const sfVenues = ALL_SEED_VENUES.filter(v => v.city === "sf");
