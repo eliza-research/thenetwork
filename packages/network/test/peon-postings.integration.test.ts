@@ -13,13 +13,16 @@ import { findExecutable } from "../../core/src/runtime/process.ts";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { existsSync } from "node:fs";
 import { SQL } from "../../core/src/runtime/postgres.ts";
-import { MINUTE, SimClock } from "@thenetwork/core";
+import { DAY, HOUR, MINUTE, SimClock } from "@thenetwork/core";
+import { businessSeats } from "@thenetwork/engine";
 import { signBlooioPayload } from "../../blooio/src/blooio/webhook.ts";
 import { applySchema, DEV_PG_PORT, devPgUp } from "../../db/dev-pg.ts";
 import { DryRunAdapter } from "../service/channel.ts";
+import { businessHooks } from "../service/packs.ts";
 import { NetworkService, WEBHOOK_PATH } from "../service/service.ts";
 import { loadSnapshot } from "../service/snapshot.ts";
 import { POSTING_COPY } from "../src/jobs.ts";
+import { readHireEvidence } from "../src/peon-hire-dispatch.ts";
 import { START } from "./mini.ts";
 
 const T = 300_000;
@@ -439,6 +442,136 @@ describe.skipIf(!pgAvailable)("peon postings: text intake, restart, staff API (N
 
       const reopen = await call("POST", "/gigs", { id: gigId, ownerId: rowan, title: "Landing page audit" });
       expect(reopen).toMatchObject({ status: 409, body: { ok: false, reason: "gig_closed" } });
+    } finally { await s.close(); }
+  }, T);
+
+  test("a gig worker's yes shows the poster the gig, formats business tags, and enforces projected phone verification", async () => {
+    const clock = new SimClock(START);
+    const s = service(clock);
+    await s.start();
+    try {
+      const posterPhone = "+12125550178", workerPhone = "+12125550179";
+      for (const [phone, name] of [[posterPhone, "Pat, 34"], [workerPhone, "Wren, 29"]] as const) {
+        await text(s, clock, phone, "peon");
+        await text(s, clock, phone, name);
+        await text(s, clock, phone, "Work, mostly.");
+        await text(s, clock, phone, "Weekday evenings.");
+        await text(s, clock, phone, "One-on-one is good.");
+      }
+      const poster = (await memberId(posterPhone))!;
+      const worker = (await memberId(workerPhone))!;
+      const call = async (method: string, path: string, b?: unknown) => {
+        const res = await s.fetch(new Request(`http://127.0.0.1/apps/peon${path}`, {
+          method,
+          headers: { authorization: "Bearer adm-tok", ...(b ? { "content-type": "application/json" } : {}) },
+          ...(b ? { body: JSON.stringify(b) } : {}),
+        }));
+        return { status: res.status, body: await res.json() as any };
+      };
+
+      const now = clock.now();
+      const created = await call("POST", "/gigs", {
+        ownerId: poster,
+        title: "Event photography in Brooklyn",
+        category: "photography",
+        rateUnit: "hourly",
+        rateMinCents: 6000,
+        rateMaxCents: 8000,
+        mode: "onsite",
+        area: "brooklyn",
+        skills: ["event_photo"],
+        windowStart: now + 2 * DAY,
+        windowEnd: now + 5 * DAY,
+        turnaround: "this_week",
+      });
+      expect(created).toMatchObject({ status: 200, body: { ok: true } });
+      const gigId = created.body.gig.id as string;
+      const gigSeat = `gig:${gigId}`;
+
+      await text(s, clock, workerPhone, "PEON GIG SEARCH photography; rate $50/hr; mode onsite; areas brooklyn; skills event_photo");
+      const draftReply = await last(worker);
+      const confirm = draftReply.match(/CONFIRM PEON GIG SEARCH gig_[a-p]{16}/)![0];
+      await text(s, clock, workerPhone, confirm);
+
+      const snap = await loadSnapshot(sql, clock.now(), { app: "peon", city: "nyc" });
+      const unverifiedSnap = businessSeats({
+        ...snap,
+        members: snap.members.filter(m => m.id !== gigSeat),
+        intents: snap.intents.map(i => i.id === gigId ? { ...i, memberId: poster } : i),
+        facets: [
+          ...snap.facets.filter(f => f.memberId !== gigSeat),
+          ...snap.facets.filter(f => f.memberId === gigSeat && f.id !== `${gigSeat}:openings`).map(f => ({ ...f, memberId: poster })),
+          {
+            id: `${poster}-phone-unverified`,
+            memberId: poster,
+            kind: "fact",
+            value: "Phone unverified",
+            tags: ["peon:gig_phone_unverified"],
+            scope: "agent_private",
+            provenance: "said",
+            confidence: 1,
+            source: "chat",
+          },
+        ],
+      });
+      expect(readHireEvidence(unverifiedSnap, { id: gigSeat, manager: poster }, worker, clock.now(), true).verified).toBe(false);
+
+      const businessTaggedSnap = {
+        ...snap,
+        facets: snap.facets.map(f => f.memberId === gigSeat
+          ? { ...f, tags: f.tags.map(t => t.replace(/^peon:(gig_rate|area|mode):/, "business:$1:")) }
+          : f),
+      };
+      const hooks = businessHooks();
+      const bizWorkerCopy = hooks.probe!(
+        { id: "biz-probe", participants: [poster, worker], seat: { id: gigSeat, manager: poster, title: "Event photography in Brooklyn" } } as any,
+        worker,
+        { input: () => businessTaggedSnap as any } as any,
+      );
+      expect(bizWorkerCopy).toContain("Event photography in Brooklyn");
+      expect(bizWorkerCopy).toContain("$60-$80/hr");
+      expect(bizWorkerCopy).toContain("brooklyn");
+
+      expect((await call("POST", "/matching", { on: true })).status).toBe(200);
+      const runtime = s.runtimeFor("peon")!;
+      let reviewItem: any;
+      for (let i = 0; i < 72 && !reviewItem; i++) {
+        clock.advance(HOUR);
+        await runtime.tick();
+        const queue = await runtime.readState(n => n.reviewQueue());
+        reviewItem = queue.find(q => q.proposal.participants.includes(poster) && q.proposal.participants.includes(worker));
+      }
+      expect(reviewItem).toBeDefined();
+      const approved = await s.fetch(new Request(`http://127.0.0.1/apps/peon/review/${encodeURIComponent(reviewItem.oppId)}`, {
+        method: "POST",
+        headers: { authorization: "Bearer rev-tok", "content-type": "application/json" },
+        body: JSON.stringify({ decision: "approve", revision: reviewItem.revision }),
+      }));
+      expect(approved.status).toBe(200);
+
+      for (let i = 0; i < 48; i++) {
+        clock.advance(HOUR);
+        await runtime.tick();
+        await runtime.deliver();
+        if ((await last(worker)).includes("Event photography in Brooklyn")) break;
+      }
+      const workerProbe = await last(worker);
+      expect(workerProbe).toContain("Event photography in Brooklyn");
+      expect(workerProbe).toContain("$60-$80/hr");
+      expect(workerProbe).not.toContain("hourly 6000-8000");
+
+      await text(s, clock, workerPhone, "yes");
+      for (let i = 0; i < 48; i++) {
+        clock.advance(HOUR);
+        await runtime.tick();
+        await runtime.deliver();
+        if ((await last(poster)).includes("Event photography in Brooklyn")) break;
+      }
+      const posterProbe = await last(poster);
+      expect(posterProbe).toContain("Event photography in Brooklyn");
+      expect(posterProbe).toContain("event photo");
+      expect(posterProbe).not.toContain("[object Object]");
+      expect(posterProbe).not.toContain("a role gig");
     } finally { await s.close(); }
   }, T);
 });
