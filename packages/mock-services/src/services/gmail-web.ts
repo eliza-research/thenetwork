@@ -17,15 +17,18 @@ function buildInjectedRow(ctx: ServiceContext, body: Record<string, unknown>): G
   const threadId = strField(body, "threadId") || ctx.registry.nextId(ctx.state, "thr");
   const receivedLabel = strField(body, "receivedLabel") || new Date(nowMs).toUTCString();
 
+  const explicitFrom = strField(body, "fromEmail") || strField(body, "from");
+  const explicitSnippet = strField(body, "snippet") || strField(body, "body");
+
   if (kind === "bounce") {
     const bounced = strField(body, "bouncedRecipient") || strField(body, "to") || "bounced@example.test";
     return {
       id,
       bucket: "bounce",
-      fromEmail: strField(body, "fromEmail", "mailer-daemon@googlemail.com"),
+      fromEmail: explicitFrom || "mailer-daemon@googlemail.com",
       fromName: strField(body, "fromName", "Mail Delivery Subsystem"),
       subject: strField(body, "subject", "Delivery Status Notification (Failure)"),
-      snippet: strField(body, "snippet", `Address not found. Your message wasn't delivered to ${bounced} because the address couldn't be found.`),
+      snippet: explicitSnippet || `Address not found. Your message wasn't delivered to ${bounced} because the address couldn't be found.`,
       threadId,
       receivedLabel,
       bouncedRecipient: bounced,
@@ -35,14 +38,14 @@ function buildInjectedRow(ctx: ServiceContext, body: Record<string, unknown>): G
   }
 
   if (kind === "stop") {
-    const fromEmail = strField(body, "fromEmail", "optout@example.test");
+    const fromEmail = explicitFrom || "optout@example.test";
     return {
       id,
       bucket: "inbox",
       fromEmail,
       fromName: strField(body, "fromName", "Prospect"),
       subject: strField(body, "subject", "Re: Partnership intro"),
-      snippet: strField(body, "snippet", "STOP - please unsubscribe me and remove me from your list."),
+      snippet: explicitSnippet || "STOP - please unsubscribe me and remove me from your list.",
       threadId,
       receivedLabel,
       kind: "stop",
@@ -51,14 +54,14 @@ function buildInjectedRow(ctx: ServiceContext, body: Record<string, unknown>): G
   }
 
   if (kind === "minor") {
-    const fromEmail = strField(body, "fromEmail", "student@example.test");
+    const fromEmail = explicitFrom || "student@example.test";
     return {
       id,
       bucket: "inbox",
       fromEmail,
       fromName: strField(body, "fromName", "High Schooler"),
       subject: strField(body, "subject", "Re: Local event invite"),
-      snippet: strField(body, "snippet", "Thanks, I am 16 years old in high school so probably not the right fit."),
+      snippet: explicitSnippet || "Thanks, I am 16 years old in high school so probably not the right fit.",
       threadId,
       receivedLabel,
       kind: "minor",
@@ -67,14 +70,14 @@ function buildInjectedRow(ctx: ServiceContext, body: Record<string, unknown>): G
   }
 
   if (kind === "newsletter") {
-    const fromEmail = strField(body, "fromEmail", "digest@newsletter.example.test");
+    const fromEmail = explicitFrom || "digest@newsletter.example.test";
     return {
       id,
       bucket: "inbox",
       fromEmail,
       fromName: strField(body, "fromName", "Weekly City Digest"),
       subject: strField(body, "subject", "This Week in NYC Events"),
-      snippet: strField(body, "snippet", "View in browser. Manage newsletter preferences or unsubscribe anytime."),
+      snippet: explicitSnippet || "View in browser. Manage newsletter preferences or unsubscribe anytime.",
       threadId,
       receivedLabel,
       kind: "newsletter",
@@ -85,14 +88,14 @@ function buildInjectedRow(ctx: ServiceContext, body: Record<string, unknown>): G
   const bucketRaw = strField(body, "bucket", "inbox");
   const bucket: GmailWebRowRecord["bucket"] =
     bucketRaw === "bounce" || bucketRaw === "sent" ? bucketRaw : "inbox";
-  const fromEmail = strField(body, "fromEmail", "lead@venue.example.test");
+  const fromEmail = explicitFrom || "lead@venue.example.test";
   return {
     id,
     bucket,
     fromEmail,
     fromName: strField(body, "fromName", fromEmail),
     subject: strField(body, "subject", "Re: Quick intro"),
-    snippet: strField(body, "snippet", "Sounds interesting — let's chat Thursday afternoon."),
+    snippet: explicitSnippet || "Sounds interesting — let's chat Thursday afternoon.",
     threadId,
     receivedLabel,
     ...(strField(body, "bouncedRecipient") ? { bouncedRecipient: strField(body, "bouncedRecipient") } : {}),

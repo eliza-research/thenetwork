@@ -1,9 +1,11 @@
 import {
   DAY,
+  DEFAULT_MODEL,
   HOUR,
   LLMBudget,
   LeakGuard,
   MINUTE,
+  OpenAILLM,
   Rng,
   SimClock,
   UNDER_MIN_AGE_DECLINE,
@@ -886,11 +888,43 @@ export class UnifiedSimCoordinator {
       network = new StubNetwork({ seed: hash32("stub", preset.id, this.seed), randomIntros: false });
     }
 
+    const responseBudget = opts.llmBudget ?? new LLMBudget({ maxCostMicro: 500_000, maxRequests: 500 });
+    const useMockLlm = Boolean(this.mockBaseUrl) && !opts.llmEnv && process.env.OBSERVATORY_LIVE_LLM !== "1";
+    const mockBase = this.mockBaseUrl?.replace(/\/+$/, "");
+    const mockLlmEnv = useMockLlm && mockBase
+      ? {
+          PLATFORM_ENV: "dev",
+          SURPLUS_BASE_URL: `${mockBase}/llm/surplus/v1`,
+          SURPLUS_API_KEY: "mock-surplus-key",
+          OPENAI_BASE_URL: `${mockBase}/llm/openai/v1`,
+          OPENAI_API_KEY: "mock-openai-key",
+        }
+      : undefined;
+    const mockLlmRng = useMockLlm ? new Rng(hash32("unified-mock-llm", preset.id, this.seed)) : undefined;
+    const mockLlmClient = useMockLlm && mockBase && mockLlmRng
+      ? new OpenAILLM(
+          "mock-surplus-key",
+          DEFAULT_MODEL,
+          `${mockBase}/llm/surplus/v1`,
+          {
+            budget: responseBudget,
+            maxRetries: 1,
+            retryBaseMs: 25,
+            timeoutMs: 8_000,
+            deadlineMs: 12_000,
+            seed: hash32("unified-mock-llm-seed", preset.id, this.seed),
+            rand: () => mockLlmRng.next(),
+          },
+          [{ baseUrl: `${mockBase}/llm/openai/v1`, apiKey: "mock-openai-key" }],
+        )
+      : undefined;
+
     this.responseEngine = new DualResponseEngine({
       mode: opts.responseMode ?? preset.defaultResponseMode,
-      budget: opts.llmBudget ?? new LLMBudget({ maxCostMicro: 500_000, maxRequests: 500 }),
+      budget: responseBudget,
       seed: hash32("response-engine", preset.id, this.seed),
-      env: opts.llmEnv,
+      ...(mockLlmClient ? { llm: mockLlmClient } : {}),
+      env: opts.llmEnv ?? mockLlmEnv,
       cassettePath: opts.cassettePath,
       allowLinks: ["https://ntwrk.party", "https://go.ntwrk.party"],
       onTurn: (turn: ResponseTurnSpan) => {

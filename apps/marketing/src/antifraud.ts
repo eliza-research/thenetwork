@@ -315,7 +315,9 @@ export function evaluateTripleFtc(input: TripleFtcCheckInput): TripleFtcCheckRes
   if (
     input.captionOrTranscript &&
     input.captionOrTranscript.trim().length > 0 &&
-    !/(#ad\b|paid\s+partnership|sponsored\s+by)/i.test(input.captionOrTranscript)
+    !/(?<!\bnot\s+(?:an?\s+)?)(?<!\bnon[-\s]?)(#ad\b|paid\s+partnership|sponsored\s+by)/i.test(
+      input.captionOrTranscript,
+    )
   ) {
     missingSignals.push("transcript_missing_explicit_ad_or_sponsored_tag");
   }

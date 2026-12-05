@@ -30,8 +30,8 @@ import { plantedPeonGig } from "../../packages/sim/src/planted-peon.ts";
 import { bestPacking, packingValue } from "./circleOracle.ts";
 import { Block } from "./gate.ts";
 import {
-  checkSearchCost, fault, fixed, hardWorlds, LADDER_FULL, LADDER_QUICK, ladderGates, lanesOf, mergeFaults, noFaults, packOf, pct, PRIMARY_LANE, printLadder,
-  runLadder, shippedConfig, show, type Faults, type Rung,
+  checkSearchCost, fault, fixed, hardWorldsAsync, LADDER_FULL, LADDER_QUICK, ladderGates, lanesOf, mergeFaults, noFaults, packOf, pct, PRIMARY_LANE, printLadder,
+  runLadderAsync, shippedConfig, show, type Faults, type Rung,
 } from "./scale.ts";
 
 interface Plan {
@@ -519,38 +519,45 @@ function packGates(b: Block, pack: AppPack, lanes: readonly LaneStats[], plan: P
   }
 }
 
-export async function matchingBlock(b: Block, o: { quick: boolean; matchingPack?: string }): Promise<void> {
+export async function matchingBlock(b: Block, o: { quick: boolean; matchingPack?: string; matchingPhase?: "core" | "hard"; innerJobs?: number }): Promise<void> {
   const plan = o.quick ? MATCHING_QUICK : MATCHING_PINNED;
   const packs = MATCHING_PACKS.filter(app => o.matchingPack === undefined || app === o.matchingPack);
   if (!packs.length) throw new RangeError(`Unknown matching pack: ${o.matchingPack}`);
-  for (const app of packs) {
-    const pack = packOf(app);
-    const lanes = lanesOf(pack).map(laneStats);
-    for (const n of plan.exactN) {
-      console.log(`  ${pack.id}: exactness N ${n}, ${plan.seeds.length} seeds${n === plan.engineN ? " and engine gates" : ""}`);
-      for (const seed of plan.seeds) for (const s of lanes) {
-        const mixed = n === plan.engineN && seed === plan.seeds[0] && pack.id === "ntwrk" && s.lane === "Intro";
-        const { input, truth } = plantedEngineInput({ seed: `matching-${seed}`, n, lanes: mixed ? ["Intro", "Friend"] : [s.lane], app: pack.id });
-        const canonical = canonicalInput(input);
-        const shippedCfg = shippedConfig(pack, seed);
-        const resolvedShipped = resolveConfig(shippedCfg);
-        const w = new World(canonical, resolvedShipped, localEmbed, pack);
-        const st = statedOf(canonical, s.lane);
-        exactness(w, s, `N ${n} seed ${seed}`, st);
-        if (n === plan.engineN) await engineGates(pack, seed, canonical, truth, w, s, st, shippedCfg, resolvedShipped);
+  const innerJobs = Math.max(1, o.innerJobs ?? (Number(process.env.SIM_INNER_JOBS ?? "1") || 1));
+  const runCore = o.matchingPhase !== "hard";
+  const runHard = o.matchingPhase !== "core";
+  if (runCore) {
+    for (const app of packs) {
+      const pack = packOf(app);
+      const lanes = lanesOf(pack).map(laneStats);
+      for (const n of plan.exactN) {
+        console.log(`  ${pack.id}: exactness N ${n}, ${plan.seeds.length} seeds${n === plan.engineN ? " and engine gates" : ""}`);
+        for (const seed of plan.seeds) for (const s of lanes) {
+          const mixed = n === plan.engineN && seed === plan.seeds[0] && pack.id === "ntwrk" && s.lane === "Intro";
+          const { input, truth } = plantedEngineInput({ seed: `matching-${seed}`, n, lanes: mixed ? ["Intro", "Friend"] : [s.lane], app: pack.id });
+          const canonical = canonicalInput(input);
+          const shippedCfg = shippedConfig(pack, seed);
+          const resolvedShipped = resolveConfig(shippedCfg);
+          const w = new World(canonical, resolvedShipped, localEmbed, pack);
+          const st = statedOf(canonical, s.lane);
+          exactness(w, s, `N ${n} seed ${seed}`, st);
+          if (n === plan.engineN) await engineGates(pack, seed, canonical, truth, w, s, st, shippedCfg, resolvedShipped);
+        }
       }
+      for (const seed of plan.seeds) for (const s of lanes) {
+        if (laneLimits(s.lane).circleMaximum >= 3) oracleRun(pack, seed, plan.oracleN, s);
+      }
+      const ladder = await runLadderAsync(app, "planted", plan.ladder, lanesOf(pack), innerJobs);
+      printTable(pack, lanes, plan);
+      printLadder(ladder);
+      packGates(b, pack, lanes, plan, ladder);
+      ladderGates(b, `matching ${pack.id}`, ladder);
+      await tagGraphMatchingGates(b, pack);
     }
-    for (const seed of plan.seeds) for (const s of lanes) {
-      if (laneLimits(s.lane).circleMaximum >= 3) oracleRun(pack, seed, plan.oracleN, s);
-    }
-    const ladder = runLadder(app, "planted", plan.ladder);
-    printTable(pack, lanes, plan);
-    printLadder(ladder);
-    packGates(b, pack, lanes, plan, ladder);
-    ladderGates(b, `matching ${pack.id}`, ladder);
-    await tagGraphMatchingGates(b, pack);
   }
-  hardWorlds(b, packs);
+  if (runHard) {
+    await hardWorldsAsync(b, packs, innerJobs);
+  }
 }
 
 const PUBLIC_TAG_POOL = [

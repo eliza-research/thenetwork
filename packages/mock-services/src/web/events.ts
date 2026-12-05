@@ -290,7 +290,7 @@ export async function handleEventsWeb(
   if (ebCityMatch) {
     cityFilter = normalizeCitySlug(ebCityMatch[1]!);
     isSinglesListing = ebCityMatch[2] === "singles";
-  } else if (sub && Object.hasOwn(LAUNCH_CITIES, normalizeCitySlug(sub))) {
+  } else if (sub && !sub.includes("/")) {
     cityFilter = normalizeCitySlug(sub);
   }
 

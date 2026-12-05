@@ -13,7 +13,12 @@ import { craigslistOutboundAllowed } from "../../../packages/core/src/generated/
 import type { LeakGuard } from "../../../packages/core/src/guard.ts";
 import { requireCityPack } from "./city-registry.ts";
 import type { MarketingComplianceRuntime } from "./compliance-runtime.ts";
-import { marketingLeakAllowlist } from "./constants.ts";
+import {
+  detectUnderageText,
+  extractVipSalutation,
+  hasForbiddenSlopCash,
+  marketingLeakAllowlist,
+} from "./constants.ts";
 import { checkContactEmailFence, type NetworkCoreBridge } from "./network-bridge.ts";
 import {
   createMarketingLeakGuard,
@@ -250,16 +255,16 @@ export interface ReportRiskEvaluationResult {
 }
 
 const PITCH_SLAP_PATTERN =
-  /\b(check\s+out\s+(?:our|my)\s+app|limited\s+spots?|exclusive\s+community|sign\s+up\s+(?:today|now|here)|revolutioniz(?:e|ing)|pick\s+your\s+brain|synerg(?:y|ies)|quick\s+15[\s-]?min(?:ute)?\s+call|calendly|cal\.com|book\s+a\s+demo|referral\s+code|promo\s+code|act\s+now|free\s+trial|guaranteed\s+matches|opportunity\s+for\s+you)\b/i;
+  /\b(check\s+out\s+(?:our|my)\s+app|limited\s+spots?|exclusive\s+community|sign\s+up\s+(?:today|now|here)|revolutioniz(?:e|ing)|pick\s+your\s+brain|synerg(?:y|ies)|quick\s+15[\s-]?min(?:ute)?\s+call|calendly|cal\.com|book\s+a\s+demo|referral\s+code|promo\s+code|act\s+now|free\s+trial|guaranteed\s+matches|opportunity\s+for\s+you|zero\s+strings|delve\s+into|rich\s+tapestry|game[\s-]changer|just\s+checking\s+in|hope\s+this\s+finds\s+you\s+well|bumping\s+this)\b/i;
 
 const INTERNAL_RANKING_OR_CLEF_PATTERN =
   /\b(clef\s*score|clef\s*rating|attractiveness\s*score|looks\s*rating|rated\s+a\s+\d(?:\.\d)?\/10|league\s+tier|status\s+percentile|wealth\s+score)\b/i;
 
 const MINOR_CUE_PATTERN =
-  /\b(high\s*school(?:er)?s?|middle\s*school|under\s*18|15[\s-]?year[\s-]?old|16[\s-]?year[\s-]?old|17[\s-]?year[\s-]?old|prom\s*date|teen\s*dating)\b/i;
+  /\b(high\s*school(?:er)?s?|hs\s+(?:freshman|sophomore|junior|senior|student)|middle\s*school|under\s*18|1[3-7][\s-]?year[\s-]?old|turning\s+18|prom\s*date|teen\s*dating)\b/i;
 
 const ROLE_DISCLOSURE_PATTERN =
-  /\b(matchmaker|setting\s+up|not\s+dating(?:\s+on\s+here)?\s+myself|not\s+looking\s+for\s+myself|not\s+(?:a\s+)?recruit(?:ing(?:\s+agency)?|er)|not\s+selling|organize\s+small)\b/i;
+  /\b(matchmaker|setting\s+up|not\s+dating(?:\s+on\s+here)?\s+myself|not\s+looking\s+for\s+myself|not\s+(?:a\s+)?recruit(?:ing(?:\s+agency)?|er)|not\s+selling|(?:organize|host)\s+small)\b/i;
 
 const SOCIAL_ALLOWED_BRAND_NAME_PATTERN = /\bthe\s+network\b/gi;
 
@@ -305,10 +310,14 @@ export function evaluateReportRisk(input: ReportRiskEvaluationInput): ReportRisk
   }
 
   const hasExplicitMinorAge =
-    /(?:\bi\s*(?:'m|am)\s*|\bage[d]?\s*[:=]?\s*)(?:[5-9]|1[0-7])\b|\b1[3-7]\s*(?:yo|y\/o|yrs?|years?\s*old)\b/i.test(
+    /(?:\bi\s*(?:'m|am)\s*|\bim\s+|\bage[d]?\s*[:=]?\s*)(?:[5-9]|1[0-7])\b|\b1[3-7]\s*(?:yo|y\/o|yrs?|years?\s*old)\b/i.test(
       fullText,
     );
-  if (MINOR_CUE_PATTERN.test(fullText) || (hasExplicitMinorAge && !parseAdult18PlusAnswer(fullText))) {
+  if (
+    MINOR_CUE_PATTERN.test(fullText) ||
+    detectUnderageText(fullText).isMinor ||
+    (hasExplicitMinorAge && !parseAdult18PlusAnswer(fullText))
+  ) {
     score += 35;
     flags.push("minor_or_underage_cue");
   }
@@ -335,6 +344,11 @@ export function evaluateReportRisk(input: ReportRiskEvaluationInput): ReportRisk
   if (PITCH_SLAP_PATTERN.test(fullText)) {
     score += 25;
     flags.push("pitch_slap_or_hype_phrase");
+  }
+
+  if (hasForbiddenSlopCash(fullText)) {
+    score += 40;
+    flags.push("slop_cash_promotion");
   }
 
   if (spec.requiresUpfrontRoleDisclosure && isFirstTouch && !ROLE_DISCLOSURE_PATTERN.test(fullText)) {
@@ -464,7 +478,7 @@ export function buildPlatformDraft(input: PlatformDraftInput): PlatformDraftResu
   assertNotCraigslistOutbound(input.platform, true);
   const pack = requireCityPack(input.city);
   const spec = getPlatformPlaybook(input.platform);
-  const firstName = input.recipientName.trim().split(/\s+/)[0] || "there";
+  const firstName = extractVipSalutation(input.recipientName).firstName;
   const context = input.specificContext.trim().replace(/\.+$/, "");
   const hood = input.neighborhood?.trim() || pack.corridors[0]?.neighborhood || pack.label;
   const sender = input.senderName?.trim() || "";
@@ -489,16 +503,16 @@ export function buildPlatformDraft(input: PlatformDraftInput): PlatformDraftResu
       body =
         input.mode === "opt_in_dm"
           ? `Hey ${firstName} — thanks for replying on the thread about ${context}. We keep a small 4-5 person hangout in ${hood} (${day} around ${time}, public cafe, everyone covers their own tab). Happy to save you a spot if timing fits — no pressure either way.`
-          : `If you're looking for a low-key small group around ${context}, showing up to a consistent 4-5 person public hang in ${hood} beats giant mixers every time. I help organize a quiet table ${day} around ${time} — reply if you ever want details, totally fine to pass.`;
+          : `Smaller 4-5 person public hangs around ${context} in ${hood} usually click way faster than giant mixers — picking one consistent weeknight spot and capping the table makes it easy for newcomers to actually talk.`;
       break;
     case "x":
       body =
         input.mode === "opt_in_dm"
-          ? `Awesome ${firstName} — quick context before connecting you: ${peer} is tackling ${context}. Still want me to put you both on a quick thread? Totally fine either way.`
-          : `Really sharp point on ${context}. Know ${peer} working on the same problem in ${pack.label} — happy to intro you two if a 20-min coffee sounds useful.`;
+          ? `${firstName === "there" ? "Awesome" : `Awesome ${firstName}`} — quick context before connecting you: ${peer} is focused on ${context}. Still want me to put you both on a quick thread? Totally fine either way.`
+          : `Good point on ${context}. Know ${peer} in ${pack.label} working in the same space — happy to connect you two if a quick coffee sounds useful.`;
       break;
     case "linkedin":
-      body = `Hi ${firstName} — read your note on ${context}. Not recruiting or selling anything; happy to connect you with ${peer} in ${hood} if useful, no pressure.`;
+      body = `Hi ${firstName} — saw your work on ${context}. Not recruiting or selling anything; happy to connect you with ${peer} in ${hood} if useful, no pressure.`;
       break;
     case "tinder":
       body = buildDatingOpenerScript({
@@ -526,25 +540,25 @@ export function buildPlatformDraft(input: PlatformDraftInput): PlatformDraftResu
           });
       break;
     case "hinge":
-      body = `Heads up ${firstName}: I'm a local ${pack.label} matchmaker (not dating myself) — your prompt about ${context} fits someone great I'm setting up. Open to an intro?`;
+      body = `${firstName === "there" ? "Heads up" : `Heads up ${firstName}`}: I'm a local ${pack.label} matchmaker (not dating myself) — your prompt about ${context} fits someone great I'm setting up. Open to an intro?`;
       break;
     case "meetup":
       subject = `${hood} ${activity} group`;
-      body = `Hi ${firstName},\n\nSaw your ${hood} Meetup around ${context}. We have a few reliable locals in ${pack.label} who always show up and cover their own tab — happy to send 2-3 great regulars your way if you ever want fresh faces.${signOff}`;
+      body = `Hi ${firstName},\n\nSaw your ${hood} Meetup around ${context}. A few neighborhood regulars in ${pack.label} are looking for a consistent ${activity} group and always cover their own tab — happy to send 2-3 friendly faces your way if you have room.${signOff}`;
       break;
     case "eventbrite":
       subject = `Small ${hood} regular crew`;
-      body = `Hi ${firstName},\n\nCaught your ${hood} Eventbrite session on ${context} — love keeping the room small and real. If you ever want 4-6 reliable ${pack.label} regulars paying their own way on a quieter night, happy to send a great crew.${signOff}`;
+      body = `Hi ${firstName},\n\nCaught your ${hood} Eventbrite session on ${context} — love keeping the room small and real. If you ever have open spots on a quieter weeknight, happy to send 4-6 engaged ${pack.label} guests paying their own way.${signOff}`;
       break;
     case "luma":
       subject = `Seat note for your ${hood} salon`;
-      body = `Hi ${firstName},\n\nSaw your ${hood} Luma session on ${context} — appreciate keeping it sharp and sales-free. If you ever have 1-2 open seats, I know ${peer} who would add a lot to the room. Happy to intro them anytime.${signOff}`;
+      body = `Hi ${firstName},\n\nSaw your ${hood} Luma session on ${context} — appreciate keeping it sharp and sales-free. If you have 1-2 open seats, I know ${peer} who would add a lot to the table. Happy to intro them anytime.${signOff}`;
       break;
     case "partiful": {
       const rawBody =
         input.mode === "event_listing"
-          ? `Small neighborhood hangout in ${hood} (${day} ${time}) focused on ${context}. Public cafe, everyone grabs their own refreshments at the counter. Approval required to keep the table balanced.`
-          : `Hi ${firstName}, saw your ${hood} gathering around ${context}. Happy to send 2 reliable locals who bring warm conversation and always show up on time if you ever want extra company — no pressure.`;
+          ? `Small neighborhood hangout in ${hood} (${day} ${time}) focused on ${context}. Public cafe, everyone grabs their own coffee or food at the counter. Approval required to keep the table balanced.`
+          : `Hi ${firstName}, saw your ${hood} gathering around ${context}. Happy to send 2 friendly neighbors who show up on time and bring great conversation if you want extra company — no pressure.`;
       body = scrubPartifulTelecomCopy(rawBody).text;
       break;
     }

@@ -19,6 +19,7 @@ import {
   isDeployedEnvironment,
   isLoopbackHttpUrl,
   MarketingComplianceRuntime,
+  resolveMockBaseUrl,
 } from "../compliance-runtime.ts";
 import { detectUnderageText, marketingLeakAllowlist } from "../constants.ts";
 import { checkContactEmailFence, type NetworkCoreBridge } from "../network-bridge.ts";
@@ -378,7 +379,12 @@ function resolveGmailOrigin(
   explicitBaseUrl: string | undefined,
   env: Record<string, string | undefined>,
 ): string {
-  const candidate = explicitBaseUrl?.trim() || env["MARKETING_GMAIL_BASE_URL"]?.trim() || env["MARKETING_GMAIL_ORIGIN"]?.trim();
+  const mockBase = resolveMockBaseUrl(env);
+  const candidate =
+    explicitBaseUrl?.trim() ||
+    env["MARKETING_GMAIL_BASE_URL"]?.trim() ||
+    env["MARKETING_GMAIL_ORIGIN"]?.trim() ||
+    (mockBase ? `${mockBase}/gmail` : undefined);
   if (!candidate) return DEFAULT_GMAIL_ORIGIN;
   const cleaned = candidate.replace(/\/+$/, "");
   if (cleaned === DEFAULT_GMAIL_ORIGIN) return cleaned;
@@ -1754,7 +1760,7 @@ export class GmailLocalAdapter {
       this.driver = opts.driver;
     } else if (
       this.env["MARKETING_GMAIL_DRIVER"] === "playwright_cdp" ||
-      (isLoopbackHttpUrl(this.baseUrl) && !localUvx(this.env))
+      (isLoopbackHttpUrl(this.baseUrl) && this.env["MARKETING_GMAIL_DRIVER"] !== "browser_use")
     ) {
       this.driver = createPlaywrightGmailDriver({ cdpUrl, env: this.env });
     } else {
@@ -1916,7 +1922,14 @@ export class GmailLocalAdapter {
     const allowlistMode = this.env["LIVE_TEST_CONFIRM_LIVE_SEND"] === "ALLOWLIST_ONLY";
 
     await this.refreshDebugEndpoint();
-    if (opts.probeBrowser && this.account && this.debugEndpoint !== null &&
+    const headlessLoopback =
+      this.debugEndpoint === null &&
+      resolveMockBaseUrl(this.env) !== null &&
+      isLoopbackHttpUrl(this.baseUrl) &&
+      !isDeployedEnvironment(this.env) &&
+      this.driver.kind === "playwright_cdp" &&
+      !this.env["MARKETING_GMAIL_CDP_URL"]?.trim();
+    if (opts.probeBrowser && this.account && (this.debugEndpoint !== null || headlessLoopback) &&
       (this.driver.kind !== "browser_use" || uvxAvailable)) {
       this.checking ??= this.checkBrowser(this.account).finally(() => { this.checking = null; });
       await this.checking;
@@ -1924,7 +1937,8 @@ export class GmailLocalAdapter {
     let status: GmailLocalStatus["status"];
     if (!this.account) status = "unconfigured";
     else if (this.driver.kind === "browser_use" && !uvxAvailable) status = "uvx_missing";
-    else if (this.debugEndpoint === null) status = "local_chrome_required";
+    else if (this.debugEndpoint === null && !headlessLoopback) status = "local_chrome_required";
+    else if (headlessLoopback && !this.lastCheck && !this.needsTakeover) status = "ready";
     else status = this.lastCheck?.result.status ?? (this.needsTakeover ? "needs_takeover" : "unchecked");
     const detectedAccounts = [
       ...new Set(
@@ -2468,30 +2482,47 @@ export class GmailLocalAdapter {
         };
       }
 
-      const knownContactEmails = new Set<string>();
-      let hasStoreTrackingData = false;
-      if (this.store) {
-        const [humans, vips, deals, recentOutreach] = await Promise.all([
-          this.store.listHumans({ limit: 500 }).catch(() => []),
-          this.store.listVipProspects({ limit: 500 }).catch(() => []),
-          this.store.listBdDeals({ limit: 500 }).catch(() => []),
-          this.store.listOutreachMessages({ limit: 1 }).catch(() => []),
-        ]);
-        for (const h of humans) {
-          if (h.contactEmail) knownContactEmails.add(h.contactEmail.trim().toLowerCase());
-        }
-        for (const v of vips) {
-          if (v.contactEmail) knownContactEmails.add(v.contactEmail.trim().toLowerCase());
-        }
-        for (const d of deals) {
-          if (d.contactEmail) knownContactEmails.add(d.contactEmail.trim().toLowerCase());
-        }
-        hasStoreTrackingData = knownContactEmails.size > 0 || recentOutreach.length > 0;
-      }
-
       const rawClassified = (response.messages ?? []).map((raw) =>
         classifyPolledGmailMessage(raw, this.account),
       );
+      const knownContactEmails = new Set<string>();
+      let hasStoreTrackingData = false;
+      if (this.store) {
+        const candidateEmails = new Set<string>();
+        for (const baseMsg of rawClassified) {
+          const email =
+            baseMsg.kind === "bounce"
+              ? (baseMsg.bouncedRecipient ?? "").trim().toLowerCase()
+              : baseMsg.fromEmail.trim().toLowerCase();
+          if (email && email.includes("@")) candidateEmails.add(email);
+        }
+        if (typeof this.store.hasKnownContactEmails === "function") {
+          const [matchedEmails, recentOutreach] = await Promise.all([
+            this.store.hasKnownContactEmails([...candidateEmails]).catch(() => new Set<string>()),
+            this.store.listOutreachMessages({ limit: 1 }).catch(() => []),
+          ]);
+          for (const email of matchedEmails) knownContactEmails.add(email);
+          hasStoreTrackingData = knownContactEmails.size > 0 || recentOutreach.length > 0;
+        } else {
+          const [humans, vips, deals, recentOutreach] = await Promise.all([
+            this.store.listHumans({ limit: 500 }).catch(() => []),
+            this.store.listVipProspects({ limit: 500 }).catch(() => []),
+            this.store.listBdDeals({ limit: 500 }).catch(() => []),
+            this.store.listOutreachMessages({ limit: 1 }).catch(() => []),
+          ]);
+          for (const h of humans) {
+            if (h.contactEmail) knownContactEmails.add(h.contactEmail.trim().toLowerCase());
+          }
+          for (const v of vips) {
+            if (v.contactEmail) knownContactEmails.add(v.contactEmail.trim().toLowerCase());
+          }
+          for (const d of deals) {
+            if (d.contactEmail) knownContactEmails.add(d.contactEmail.trim().toLowerCase());
+          }
+          hasStoreTrackingData = knownContactEmails.size > 0 || recentOutreach.length > 0;
+        }
+      }
+
       const classified: GmailPolledMessage[] = [];
       let repliesCount = 0;
       let bouncesCount = 0;

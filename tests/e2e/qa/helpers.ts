@@ -1,6 +1,14 @@
 import { existsSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+export {
+  installOfflineFirewall,
+  isLoopbackOrLocalUrl,
+  type OfflineFirewallBlockedRequest,
+  type OfflineFirewallContextLike,
+  type OfflineFirewallHandle,
+  type OfflineFirewallRouteLike,
+} from "../../qa/offline-firewall.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 export const REPO_ROOT = resolve(HERE, "../../..");

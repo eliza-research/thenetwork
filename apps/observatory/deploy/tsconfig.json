@@ -6,6 +6,8 @@
     "strict": true,
     "skipLibCheck": true,
     "noEmit": true,
+    "incremental": true,
+    "tsBuildInfoFile": "../../../.cache/typecheck/observatory-deploy.tsbuildinfo",
     "allowImportingTsExtensions": true,
     "types": ["@cloudflare/workers-types"],
     "lib": ["ES2022"]

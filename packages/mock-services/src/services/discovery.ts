@@ -3,6 +3,150 @@ import { getLayer2State } from "../seeds/index.ts";
 
 const DISCOVERY_RATE_LIMIT = { limit: 120, windowMs: 60_000 };
 
+const NY_PARTS_FMT = new Intl.DateTimeFormat("en-US", {
+  timeZone: "America/New_York",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+  hour: "2-digit",
+  minute: "2-digit",
+  second: "2-digit",
+  hour12: false,
+});
+
+function formatNyLocalTimestamp(ms: number): { localIso: string; datePath: string; dateStr: string; timeStr: string } {
+  const parts = Object.fromEntries(
+    NY_PARTS_FMT.formatToParts(new Date(ms)).map((p) => [p.type, p.value]),
+  );
+  const year = parts.year ?? "2026";
+  const month = parts.month ?? "11";
+  const day = parts.day ?? "01";
+  const hour = parts.hour === "24" ? "00" : (parts.hour ?? "14");
+  const minute = parts.minute ?? "00";
+  const second = parts.second ?? "00";
+  return {
+    localIso: `${year}-${month}-${day}T${hour}:${minute}:${second}.000`,
+    datePath: `${year}/${month}/${day}`,
+    dateStr: `${year}-${month}-${day}`,
+    timeStr: `${hour}:${minute}`,
+  };
+}
+
+const MUNICIPAL_CITY_COORDS: Readonly<Record<string, string>> = {
+  nyc: "40.7308, -73.9973",
+  sf: "37.7694, -122.4862",
+  la: "34.0837, -118.2702",
+  chicago: "41.8826, -87.6226",
+  miami: "25.7999, -80.1995",
+  austin: "30.2669, -97.7729",
+  london: "51.5245, -0.0754",
+};
+
+const MUNICIPAL_CITY_FALLBACK_LINKS: Readonly<Record<string, string>> = {
+  nyc: "https://www.nycgovparks.org/events",
+  sf: "https://data.sfgov.org/events",
+  la: "https://data.lacity.org/events",
+  chicago: "https://data.cityofchicago.org/events",
+  miami: "https://www.miamidade.gov/events",
+  austin: "https://data.austintexas.gov/events",
+  london: "https://www.london.gov.uk/events",
+};
+
+function slugifyParkTitle(title: string, idx: number): string {
+  const slug = title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 48);
+  return slug || `park-event-${idx + 1}`;
+}
+
+function buildSocrataParkRows(
+  ctx: ServiceContext,
+  city: string,
+  limit: number,
+  nowMs: number,
+): Array<Record<string, unknown>> {
+  const normalized = city.toLowerCase();
+  const l2 = getLayer2State(ctx.state);
+  const seededParks = [...l2.events.values()].filter((e) => e.site === "parks" && e.city === normalized);
+  const coords = MUNICIPAL_CITY_COORDS[normalized] ?? MUNICIPAL_CITY_COORDS.nyc!;
+  const linkBase = MUNICIPAL_CITY_FALLBACK_LINKS[normalized] ?? MUNICIPAL_CITY_FALLBACK_LINKS.nyc!;
+
+  if (seededParks.length > 0) {
+    return seededParks.slice(0, limit).map((e, i) => {
+      const startMs =
+        e.startsAtMs > nowMs && e.startsAtMs <= nowMs + 13 * 86_400_000
+          ? e.startsAtMs
+          : nowMs + (i + 2) * 86_400_000;
+      const endMs = e.endsAtMs > startMs ? e.endsAtMs : startMs + 7_200_000;
+      const startFmt = formatNyLocalTimestamp(startMs);
+      const endFmt = formatNyLocalTimestamp(endMs);
+      const guid = String(900_000 + ctx.state.seed * 100 + i + 1);
+      const slug = slugifyParkTitle(e.title, i);
+      const officialUrl =
+        normalized === "nyc"
+          ? `https://www.nycgovparks.org/events/${startFmt.datePath}/${slug}`
+          : `${linkBase}/${slug}`;
+      const cats = e.tags.length > 0 ? e.tags.join("|") : "Free|Outdoors|Community";
+      const desc = `Open to all ages. ${e.description}`;
+      return {
+        guid,
+        event_id: e.id,
+        link: { url: officialUrl },
+        title: e.title,
+        description: desc,
+        location: e.venueName,
+        parknames: e.venueName,
+        location_description: `${e.venueAddress} (${e.neighborhood})`,
+        starttime: startFmt.localIso,
+        endtime: endFmt.localIso,
+        date: startFmt.dateStr,
+        start_time: startFmt.timeStr,
+        end_time: endFmt.timeStr,
+        cost_free: e.priceCents === 0 ? "1" : "0",
+        categories: cats,
+        coordinates: coords,
+        all_ages: e.vettedAllAges,
+        city: e.city,
+        url: officialUrl,
+      };
+    });
+  }
+
+  const venues = CITY_VENUES[normalized] ?? CITY_VENUES.nyc!;
+  return venues.slice(0, limit).map((v, i) => {
+    const startMs = nowMs + (i + 2) * 86_400_000;
+    const endMs = startMs + 7_200_000;
+    const startFmt = formatNyLocalTimestamp(startMs);
+    const endFmt = formatNyLocalTimestamp(endMs);
+    const guid = String(910_000 + ctx.state.seed * 100 + i + 1);
+    const title = `${v.neighborhood} Community Park Walk & Coffee #${i + 1}`;
+    const slug = slugifyParkTitle(title, i);
+    const officialUrl =
+      normalized === "nyc"
+        ? `https://www.nycgovparks.org/events/${startFmt.datePath}/${slug}`
+        : `${linkBase}/${slug}`;
+    return {
+      guid,
+      event_id: `muni_${normalized}_${i + 1}`,
+      link: { url: officialUrl },
+      title,
+      description: `Open to all ages. Free public gathering near ${v.name} in ${v.neighborhood}.`,
+      location: v.name,
+      parknames: `${v.neighborhood} Public Plaza`,
+      location_description: `${v.address} (${v.neighborhood})`,
+      starttime: startFmt.localIso,
+      endtime: endFmt.localIso,
+      date: startFmt.dateStr,
+      start_time: startFmt.timeStr,
+      end_time: endFmt.timeStr,
+      cost_free: "1",
+      categories: "Free|Outdoors|Community",
+      coordinates: coords,
+      all_ages: true,
+      city: normalized,
+      url: officialUrl,
+    };
+  });
+}
+
 const CITY_VENUES: Record<string, Array<{ name: string; neighborhood: string; address: string; category: string }>> = {
   nyc: [
     { name: "Bleecker Roasters", neighborhood: "West Village", address: "148 Bleecker St", category: "coffee_shop" },
@@ -452,9 +596,11 @@ export async function handleDiscoveryRequest(
 
   if (path === "/discovery/arxiv") {
     const q = url.searchParams.get("search_query") ?? "cs.AI";
-    const entries = Array.from({ length: Math.min(limit, 3) }, (_, i) =>
-      `<entry><id>http://arxiv.org/abs/2611.000${i + 1}</id><title>${escapeXml(`Local Graph Coordination ${i + 1} (${q})`)}</title><author><name>Dr. Maya Patel ${i + 1}</name></author><summary>Research paper summary for ${escapeXml(q)}.</summary></entry>`,
-    ).join("");
+    const entries = Array.from({ length: Math.min(limit, 3) }, (_, i) => {
+      const entryIso = new Date(nowMs - (i + 1) * 86_400_000).toISOString();
+      const entryUrl = `http://arxiv.org/abs/2611.000${i + 1}`;
+      return `<entry><id>${entryUrl}</id><updated>${entryIso}</updated><published>${entryIso}</published><title>${escapeXml(`Local Graph Coordination ${i + 1} (${q})`)}</title><author><name>Dr. Maya Patel ${i + 1}</name></author><summary>Research paper summary for ${escapeXml(q)}.</summary><link href="${entryUrl}" rel="alternate" type="text/html"/></entry>`;
+    }).join("");
     const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<feed xmlns="http://www.w3.org/2005/Atom">${entries}</feed>`;
     return {
       service: "discovery",
@@ -491,50 +637,15 @@ export async function handleDiscoveryRequest(
     return { service: "discovery", response: jsonResponse(rows, 200, rateHeaders), rateLimit: rateMeta };
   }
 
-  const municipalMatch = /^\/municipal\/(nyc|sf|la|chicago|miami|austin)\.json$/.exec(path);
+  const municipalMatch = /^\/municipal\/([^/]+?)(?:\.json)?$/.exec(path);
   if (municipalMatch) {
-    const city = municipalMatch[1]!;
-    const fixtures = MUNICIPAL_CITY_FIXTURES[city] ?? MUNICIPAL_CITY_FIXTURES.nyc!;
-    const rows = fixtures.slice(0, limit).map((f, idx) => {
-      const startMs = nowMs + (idx + 2) * 86_400_000;
-      const endMs = startMs + 7_200_000;
-      return {
-        guid: f.guid,
-        id: f.guid,
-        title: f.title,
-        description: f.description,
-        location: f.location,
-        parknames: f.parknames,
-        starttime: new Date(startMs).toISOString(),
-        endtime: new Date(endMs).toISOString(),
-        categories: f.categories,
-        coordinates: f.coordinates,
-        link: f.link,
-      };
-    });
+    const city = decodeURIComponent(municipalMatch[1]!).toLowerCase();
+    const rows = buildSocrataParkRows(ctx, city, limit, nowMs);
     return { service: "discovery", response: jsonResponse(rows, 200, rateHeaders), rateLimit: rateMeta };
   }
 
   if (path === "/discovery/nyc-parks" || path === "/discovery/nyc_parks") {
-    const l2 = getLayer2State(ctx.state);
-    const parks = [...l2.events.values()]
-      .filter((e) => e.site === "parks" && e.city === "nyc")
-      .slice(0, limit)
-      .map((e, idx) => {
-        const slug = e.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || `park-event-${idx + 1}`;
-        return {
-          guid: String(900001 + idx),
-          link: { url: `https://www.nycgovparks.org/events/${formatNyDateSlash(e.startsAtMs)}/${slug}` },
-          title: e.title,
-          description: e.description,
-          location: e.venueName,
-          parknames: e.venueName,
-          starttime: formatNyLocalIso(e.startsAtMs),
-          endtime: formatNyLocalIso(e.endsAtMs),
-          categories: e.tags.join("|") || "Community|Parks",
-          coordinates: "40.7308,-73.9973",
-        };
-      });
+    const parks = buildSocrataParkRows(ctx, "nyc", limit, nowMs);
     return { service: "discovery", response: jsonResponse(parks, 200, rateHeaders), rateLimit: rateMeta };
   }
 

@@ -268,12 +268,10 @@ export async function handleCloudAuthRequest(
         : {};
     const identity = {
       ...target,
-      version: 1,
       userId: rec.userId,
       organizationId: rec.organizationId,
       stewardUserId: rec.stewardUserId,
       e164: rec.e164,
-      agentId: `personal:${rec.userId}`,
       issuedAt: Math.floor(nowMs / 1000),
       expiresAt: nowMs + 300_000,
     };
@@ -286,7 +284,7 @@ export async function handleCloudAuthRequest(
     });
     return {
       service: "cloud_auth",
-      response: jsonResponse({ ok: true, ...identity, identity, proof }, 200),
+      response: jsonResponse({ ...identity, identity, proof }, 200),
       responseSummary: { userId: rec.userId, issuedProof: true },
     };
   }

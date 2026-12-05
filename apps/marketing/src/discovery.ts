@@ -2269,7 +2269,11 @@ export async function discoverCityLeads(options: DiscoveryOptions): Promise<Disc
     });
   }
   if (enabled.has("meetup")) {
-    const meetupOAuthToken = opts.meetupOAuthToken ?? meetupOAuthConfigFromEnv(effectiveEnv).accessToken;
+    const mockBase = resolveMockBaseUrl(effectiveEnv);
+    const meetupOAuthToken =
+      opts.meetupOAuthToken ??
+      meetupOAuthConfigFromEnv(effectiveEnv).accessToken ??
+      (mockBase ? "mock-meetup-token" : undefined);
     if (meetupOAuthToken?.trim()) {
       addSingle("meetup", PUBLIC_DISCOVERY_ENDPOINTS.meetupGraphqlEndpoint, () =>
         fetchMeetupOfficialEvents({ ...opts, city, meetupOAuthToken }),

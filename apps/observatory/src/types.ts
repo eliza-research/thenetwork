@@ -62,6 +62,8 @@ export interface EnvInfo {
   matchingLocked?: boolean;
   /** Real mode: how rows are kept to this app: the app's own read login (row-level security), or a filter on app_id. */
   appIsolation?: "rls_role" | "app_filter";
+  tileUrl?: string;
+  mockBaseUrl?: string;
 }
 
 export interface ClockInfo {
@@ -626,6 +628,7 @@ export interface ConfigInfo {
   /** Every change, oldest first, numbered from 1. */
   history: ConfigChange[];
   canChange: boolean;
+  tileUrl?: string;
 }
 
 // ---------------------------------------------------------------- simulation lab (gap 12)

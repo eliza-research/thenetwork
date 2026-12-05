@@ -1,5 +1,5 @@
 import { setTimeout as sleepMs } from "node:timers/promises";
-import type { Clock } from "@thenetwork/core";
+import { hash32, Rng, type Clock } from "@thenetwork/core";
 import {
   asBoolean,
   asNumber,
@@ -10,6 +10,8 @@ import {
   parseCookies,
   RequestLog,
   resolveNamespace,
+  type FaultRule,
+  type FaultRuleInput,
   type ParsedRequest,
 } from "../../../tools/vibestack/vibestack/emulate/server.ts";
 import {
@@ -48,7 +50,15 @@ import {
 } from "./services/gmail-web.ts";
 import { handleJobsRequest } from "./services/jobs.ts";
 import { addLlmScript, clearLlmScripts, handleLlmRequest } from "./services/llm.ts";
-import { handleOpsRequest } from "./services/ops.ts";
+import {
+  getCfAccessJwks,
+  handleCfAccessControlRequest,
+  handleOpsRequest,
+  handleWebhooksSinkRequest,
+  mintCfAccessJwt,
+  rotateCfAccessKey,
+  type MockCfAccessMintOptions,
+} from "./services/ops.ts";
 import {
   getRentAHumanTwinState,
   handleRentAHumanRequest,
@@ -74,7 +84,9 @@ import {
 import { getWorkersAiTwinState, handleWorkersAiRequest, summarizeWorkersAiState } from "./services/workers-ai.ts";
 import {
   DEFAULT_MOCK_EPOCH_MS,
+  mockServiceMatches,
   MockStateRegistry,
+  normalizeMockServiceTag,
   type MockServiceName,
   type MockSessionState,
   type SocialPlatform,
@@ -116,6 +128,7 @@ export { getRentAHumanTwinState, signRentAHumanPayload, summarizeRentAHumanState
 export { getStripeTwinState, registerStripeWebhook, summarizeStripeState } from "./services/stripe.ts";
 export { getVenuesTwinState, setTwinVenueStatus, summarizeVenuesState } from "./services/venues.ts";
 export { getWorkersAiTwinState, summarizeWorkersAiState } from "./services/workers-ai.ts";
+export { getCfAccessJwks, mintCfAccessJwt, rotateCfAccessKey, type MockCfAccessMintOptions };
 
 export interface MockServicesOptions {
   port?: number;
@@ -207,7 +220,8 @@ function detectServiceFromPath(pathname: string): MockServiceName | null {
   if (pathname.startsWith("/gmail")) return "gmail_web";
   if (pathname.startsWith("/llm/")) return "llm";
   if (pathname.startsWith("/turnstile/")) return "turnstile";
-  if (pathname.startsWith("/discovery/")) return "discovery";
+  if (pathname.startsWith("/discovery/") || pathname.startsWith("/municipal/")) return "discovery";
+  if (pathname.startsWith("/webhooks-sink/")) return "webhooks_sink";
   return null;
 }
 
@@ -247,6 +261,12 @@ function summarizeServiceState(state: MockSessionState, service: string): Record
       wdaSessions: state.wda.sessions.size,
       wdaActions: state.wda.actions.length,
       webhooks: state.webhooks.size,
+      webhooksSink: {
+        alerts: state.webhooksSink.alerts.length,
+        opsHeartbeats: state.webhooksSink.opsHeartbeats.length,
+        backupHeartbeats: state.webhooksSink.backupHeartbeats.length,
+        attributions: state.webhooksSink.attributions.length,
+      },
       stripe: summarizeStripeState(state),
       workersAi: summarizeWorkersAiState(state),
       venues: summarizeVenuesState(state),
@@ -365,10 +385,18 @@ function summarizeServiceState(state: MockSessionState, service: string): Record
   if (service === "stripe") {
     return summarizeStripeState(state);
   }
+  if (service === "webhooks_sink" || service === "webhooks-sink") {
+    return {
+      alerts: state.webhooksSink.alerts,
+      opsHeartbeats: state.webhooksSink.opsHeartbeats,
+      backupHeartbeats: state.webhooksSink.backupHeartbeats,
+      attributions: state.webhooksSink.attributions,
+    };
+  }
   return {
     opsRecords: [...state.opsRecords.values()],
     rentahumanBounties: [...state.rentahumanBounties.values()],
-    webhooks: [...state.webhooks.values()],
+    webhooks: [...state.webhooks.values()].map(({ secret: _s, ...rest }) => rest),
   };
 }
 
@@ -412,36 +440,301 @@ function queryToRecord(url: URL): Record<string, string> {
   return query;
 }
 
+export const SERVICE_FAULT_PATHS: Readonly<Record<string, readonly string[]>> = {
+  social: ["/social/*"],
+  x: ["/social/x/*"],
+  instagram: ["/social/instagram/*"],
+  tiktok: ["/social/tiktok/*"],
+  reddit: ["/social/reddit/*"],
+  linkedin: ["/social/linkedin/*"],
+  discord: ["/social/discord/*"],
+  email: ["/email/*", "/gmail*"],
+  resend: ["/email/resend/*"],
+  sendgrid: ["/email/sendgrid/*"],
+  postmark: ["/email/postmark/*"],
+  agentmail: ["/email/agentmail/*"],
+  smtp: ["/email/smtp/*"],
+  gmail_web: ["/gmail*"],
+  ads: ["/ads/*"],
+  meta_ads: ["/ads/meta/*"],
+  google_ads: ["/ads/google/*"],
+  tiktok_ads: ["/ads/tiktok/*"],
+  reddit_ads: ["/ads/reddit/*"],
+  x_ads: ["/ads/x/*"],
+  blooio: ["/blooio/*"],
+  twilio: ["/twilio/*"],
+  llm: ["/llm/*"],
+  surplus: ["/llm/surplus/*"],
+  openai: ["/llm/openai/*"],
+  stripe: ["/ops/stripe/*"],
+  apollo: ["/ops/apollo/*", "/apollo/*"],
+  dub: ["/ops/dub/*", "/go/*"],
+  beacon: ["/beacon/*", "/ops/dub/*"],
+  luma: ["/ops/luma/*", "/events/luma/*", "/discovery/luma*", "/web/luma*", "/web/events/luma*"],
+  rentahuman: ["/ops/rentahuman/*"],
+  tremendous: ["/ops/tremendous/*"],
+  printful: ["/ops/printful/*"],
+  fourover: ["/ops/fourover/*"],
+  "4over": ["/ops/fourover/*"],
+  lob: ["/ops/lob/*"],
+  elevenlabs: ["/ops/elevenlabs/*"],
+  hedra: ["/ops/hedra/*"],
+  kling: ["/ops/kling/*"],
+  klingai: ["/ops/kling/*"],
+  ops: ["/ops/*"],
+  s3: ["/s3/*"],
+  r2: ["/s3/*"],
+  cloudflare: ["/turnstile/*", "/cf/*", "/cf-access/*"],
+  workers_ai: ["/cf/*"],
+  cf_access: ["/cf-access/*"],
+  turnstile: ["/turnstile/*"],
+  venues: ["/venues/*", "/google/places/*", "/mcp/yelp"],
+  google_places: ["/google/places/*", "/venues/google/*"],
+  yelp: ["/venues/yelp/*", "/mcp/yelp"],
+  cloud_auth: ["/cloud/*"],
+  eliza_cloud: ["/cloud/*"],
+  work_comms: ["/work-comms/*"],
+  devices: ["/wda/adb/*"],
+  wda: ["/wda*"],
+  jobs: ["/ats/*", "/jobs/*", "/mcp/jobs", "/exchange/taskrabbit/*", "/exchange/thumbtack/*"],
+  greenhouse: ["/ats/greenhouse/*"],
+  lever: ["/ats/lever/*"],
+  ashby: ["/ats/ashby/*"],
+  adzuna: ["/jobs/adzuna/*"],
+  indeed: ["/mcp/jobs", "/jobs/indeed/*"],
+  taskrabbit: ["/exchange/taskrabbit/*"],
+  thumbtack: ["/exchange/thumbtack/*"],
+  events: ["/events/*"],
+  eventbrite: ["/events/eventbrite/*", "/discovery/eventbrite*", "/web/eventbrite*", "/web/events/eventbrite*"],
+  partiful: ["/discovery/partiful*", "/events/partiful/*", "/web/partiful*", "/web/events/partiful*"],
+  meetup: ["/discovery/meetup*", "/events/meetup/*", "/web/meetup*", "/web/events/meetup*"],
+  dating: ["/dating/*"],
+  exchange: ["/exchange/*"],
+  discovery: ["/discovery/*", "/municipal/*"],
+  hn_algolia: ["/discovery/hn*"],
+  algolia: ["/discovery/hn*"],
+  github: ["/discovery/github*"],
+  arxiv: ["/discovery/arxiv*"],
+  youtube: ["/discovery/youtube*"],
+  openalex: ["/discovery/openalex*"],
+  sec: ["/discovery/sec*"],
+  propublica: ["/discovery/propublica*"],
+  clinicaltrials: ["/discovery/clinicaltrials*"],
+  public_events: [
+    "/municipal/*",
+    "/discovery/nyc-parks*",
+    "/discovery/nyc_parks*",
+    "/discovery/opendata/*",
+    "/discovery/city_open_data*",
+    "/discovery/nys*",
+    "/events/parks/*",
+  ],
+  openstreetmap: ["/api/tiles/*"],
+  webhooks_sink: ["/webhooks-sink/*"],
+};
+
+export interface MockFaultRule extends FaultRule {
+  readonly id: string;
+  readonly service?: string;
+  readonly infinite?: boolean;
+  readonly probability?: number;
+}
+
+export type MockFaultRuleInput = FaultRuleInput & {
+  readonly id?: string;
+  readonly service?: string;
+  readonly infinite?: boolean;
+  readonly probability?: number;
+};
+
+export function safeMatchesPathGlob(pattern: string, pathname: string): boolean {
+  if (pattern === "*" || pattern === "**") return true;
+  if (!pattern.includes("*") && !pattern.includes("?")) return pathname === pattern;
+  let pi = 0;
+  let si = 0;
+  let starIdx = -1;
+  let matchIdx = 0;
+  while (si < pathname.length) {
+    const pc = pattern[pi];
+    if (pc === "*") {
+      while (pattern[pi] === "*") pi += 1;
+      starIdx = pi - 1;
+      matchIdx = si;
+    } else if (pc === "?" || pc === pathname[si]) {
+      pi += 1;
+      si += 1;
+    } else if (starIdx !== -1) {
+      pi = starIdx + 1;
+      matchIdx += 1;
+      si = matchIdx;
+    } else {
+      return false;
+    }
+  }
+  while (pattern[pi] === "*") pi += 1;
+  return pi === pattern.length;
+}
+
+class MockFaultArmory extends FaultArmory {
+  readonly #rules: MockFaultRule[] = [];
+  #seq = 0;
+  #evalCounter = 0;
+
+  override arm(rule: MockFaultRuleInput): MockFaultRule {
+    const infinite = rule.infinite === true || rule.remaining === 0;
+    const rawRemaining = rule.remaining ?? (infinite ? 0 : 1);
+    const remaining = infinite ? 0 : Math.max(0, Math.min(10_000, Math.floor(rawRemaining)));
+    const probability =
+      rule.probability === undefined
+        ? 1
+        : Math.max(0, Math.min(1, Number.isFinite(rule.probability) ? rule.probability : 1));
+    const normalized: MockFaultRule = {
+      id: rule.id?.trim() || `flt_${++this.#seq}`,
+      ...(rule.service ? { service: rule.service } : {}),
+      method: rule.method?.toUpperCase(),
+      path: rule.path,
+      namespace: rule.namespace ? sanitizeNamespace(rule.namespace) : undefined,
+      status: rule.status,
+      retryAfter: rule.retryAfter,
+      body: rule.body,
+      remaining,
+      ...(infinite ? { infinite: true } : {}),
+      ...(probability < 1 ? { probability } : {}),
+      delayMs: rule.delayMs !== undefined && rule.delayMs > 0 ? Math.min(30_000, Math.floor(rule.delayMs)) : undefined,
+      stall: rule.stall,
+    };
+    if (infinite || normalized.remaining > 0) this.#rules.push(normalized);
+    return normalized;
+  }
+
+  override consume(method: string, pathname: string, namespace?: string, seed = 1): MockFaultRule | undefined {
+    const upper = method.toUpperCase();
+    for (let index = 0; index < this.#rules.length; index += 1) {
+      const rule = this.#rules[index]!;
+      if (!rule.infinite && rule.remaining <= 0) {
+        this.#rules.splice(index, 1);
+        index -= 1;
+        continue;
+      }
+      const methodOk = !rule.method || rule.method === upper;
+      const namespaceOk = !rule.namespace || rule.namespace === namespace;
+      if (methodOk && namespaceOk && safeMatchesPathGlob(rule.path, pathname)) {
+        const prob = rule.probability ?? 1;
+        if (prob < 1) {
+          this.#evalCounter += 1;
+          const rng = new Rng(hash32("fault_armory", seed, rule.id, upper, pathname, this.#evalCounter));
+          if (!rng.bool(prob)) continue;
+        }
+        const matched = { ...rule };
+        if (!rule.infinite) {
+          rule.remaining -= 1;
+          if (rule.remaining <= 0) this.#rules.splice(index, 1);
+        }
+        return matched;
+      }
+    }
+    return undefined;
+  }
+
+  deleteById(id: string): boolean {
+    const idx = this.#rules.findIndex((rule) => rule.id === id);
+    if (idx < 0) return false;
+    this.#rules.splice(idx, 1);
+    return true;
+  }
+
+  override list(namespace?: string): readonly MockFaultRule[] {
+    const matching = namespace
+      ? this.#rules.filter((rule) => !rule.namespace || rule.namespace === namespace)
+      : this.#rules;
+    return matching.map((rule) => ({ ...rule }));
+  }
+
+  override clear(namespace?: string, options?: { readonly includeUnscoped?: boolean }): void {
+    if (!namespace) {
+      this.#rules.length = 0;
+      return;
+    }
+    const includeUnscoped = options?.includeUnscoped ?? false;
+    for (let i = this.#rules.length - 1; i >= 0; i -= 1) {
+      const ruleNs = this.#rules[i]!.namespace;
+      if (ruleNs === namespace || (includeUnscoped && ruleNs === undefined)) {
+        this.#rules.splice(i, 1);
+      }
+    }
+  }
+}
+
 function armFaultsFromParams(
   params: Readonly<Record<string, unknown>>,
-  faults: FaultArmory,
+  faults: MockFaultArmory,
   explicitNamespace?: string,
-): void {
+): { ok: true } | { ok: false; error: string } {
   if (asBoolean(params.clear) === true) {
     faults.clear(sanitizeNamespace(asString(params.namespace)) ?? explicitNamespace);
-    return;
+    return { ok: true };
   }
   const rulesRaw = Array.isArray(params.rules) ? params.rules : [params];
+  if (rulesRaw.length > 20) {
+    return { ok: false, error: "at most 20 fault rules per request" };
+  }
+  const prepared: MockFaultRuleInput[] = [];
   for (const item of rulesRaw) {
     const rec = asRecord(item);
     if (!rec) continue;
-    const faultPath = asString(rec.path) ?? "*";
+    const explicitPath = asString(rec.path)?.trim();
+    if (explicitPath && explicitPath.length > 512) {
+      return { ok: false, error: "path exceeds 512 characters" };
+    }
+    const serviceTag = asString(rec.service)?.trim();
+    const paths = explicitPath
+      ? [explicitPath]
+      : serviceTag && serviceTag !== "*"
+        ? (SERVICE_FAULT_PATHS[normalizeMockServiceTag(serviceTag)] ?? ["*"])
+        : ["*"];
     const delayMs = asNumber(rec.delayMs ?? rec.delay_ms);
+    if (delayMs !== undefined && (delayMs < 0 || delayMs > 30_000)) {
+      return { ok: false, error: "delayMs must be between 0 and 30000" };
+    }
     const stall = asBoolean(rec.stall);
     const rawStatus = asNumber(rec.status);
+    if (rawStatus !== undefined && (!Number.isInteger(rawStatus) || rawStatus < 100 || rawStatus > 599)) {
+      return { ok: false, error: "status must be an integer between 100 and 599" };
+    }
+    const rawRemaining = asNumber(rec.remaining ?? rec.count);
+    if (rawRemaining !== undefined && (rawRemaining < 0 || rawRemaining > 10_000)) {
+      return { ok: false, error: "remaining must be between 0 and 10000" };
+    }
+    const rawProb = asNumber(rec.probability);
+    if (rawProb !== undefined && (rawProb < 0 || rawProb > 1)) {
+      return { ok: false, error: "probability must be between 0 and 1" };
+    }
+    const infinite = asBoolean(rec.infinite) === true || rawRemaining === 0;
     const status = rawStatus ?? (delayMs === undefined && !stall ? 503 : undefined);
-    faults.arm({
-      method: asString(rec.method),
-      path: faultPath,
-      namespace: sanitizeNamespace(asString(rec.namespace)) ?? explicitNamespace,
-      status,
-      retryAfter: asNumber(rec.retryAfter ?? rec.retry_after),
-      body: rec.body,
-      remaining: asNumber(rec.remaining ?? rec.count) ?? 1,
-      delayMs,
-      stall,
-    });
+    const ruleId = asString(rec.id)?.trim();
+    for (let i = 0; i < paths.length; i += 1) {
+      const faultPath = paths[i]!;
+      prepared.push({
+        ...(ruleId ? { id: paths.length > 1 ? `${ruleId}:${i + 1}` : ruleId } : {}),
+        ...(serviceTag && serviceTag !== "*" ? { service: serviceTag } : {}),
+        method: asString(rec.method),
+        path: faultPath,
+        namespace: sanitizeNamespace(asString(rec.namespace)) ?? explicitNamespace,
+        status,
+        retryAfter: asNumber(rec.retryAfter ?? rec.retry_after),
+        body: rec.body,
+        remaining: rawRemaining ?? (infinite ? 0 : 1),
+        ...(infinite ? { infinite: true } : {}),
+        ...(rawProb !== undefined ? { probability: rawProb } : {}),
+        delayMs,
+        stall,
+      });
+    }
   }
+  for (const input of prepared) {
+    faults.arm(input);
+  }
+  return { ok: true };
 }
 
 export function createMockHandler(opts: MockServicesOptions = {}): MockHandlerRuntime {
@@ -454,7 +747,7 @@ export function createMockHandler(opts: MockServicesOptions = {}): MockHandlerRu
   const chaos = new ChaosEngine();
   const traffic = new TrafficLog(opts.maxTrafficEntries ?? 10_000);
   const webhooks = new WebhookDispatcher(registry.clock, opts.webhookFetch);
-  const faults = new FaultArmory();
+  const faults = new MockFaultArmory();
   const requests = new RequestLog(opts.maxRequestLog ?? 500);
   const pendingTimers = new Set<() => void>();
   let stopped = false;
@@ -542,16 +835,17 @@ export function createMockHandler(opts: MockServicesOptions = {}): MockHandlerRu
         queryNs === "*"
           ? undefined
           : (sanitizeNamespace(queryNs) ?? explicitNamespace);
-      let list = requests.list({
+      const allList = requests.list({
         path: query.path,
         method: query.method,
         namespace: namespaceFilter,
       });
+      let list = allList;
       const rawLimit = query.limit !== undefined ? Number(query.limit) : undefined;
       if (rawLimit !== undefined && Number.isFinite(rawLimit) && rawLimit > 0) {
-        list = list.slice(-Math.floor(rawLimit));
+        list = allList.slice(-Math.floor(rawLimit));
       }
-      return jsonResponse({ ok: true, requests: list });
+      return jsonResponse({ ok: true, total: allList.length, requests: list });
     }
 
     if (path === "/__control/state" && req.method === "GET") {
@@ -587,12 +881,20 @@ export function createMockHandler(opts: MockServicesOptions = {}): MockHandlerRu
         faults.clear(targetNs);
         chaos.clear(targetNs);
       } else {
-        armFaultsFromParams(params, faults, explicitNamespace);
+        const armedRes = armFaultsFromParams(params, faults, explicitNamespace);
+        if (!armedRes.ok) {
+          return jsonResponse({ ok: false, error: armedRes.error }, 400);
+        }
       }
       return jsonResponse({ ok: true, armed: faults.list(), chaosRules: chaos.listRules() });
     }
 
     if (path === "/__control/fault" && req.method === "DELETE") {
+      const targetId = (asString(query.id) ?? asString(params.id))?.trim();
+      if (targetId) {
+        const deleted = faults.deleteById(targetId);
+        return jsonResponse({ ok: true, deleted, armed: faults.list(), chaosRules: chaos.listRules() });
+      }
       const queryNs = query.namespace ?? asString(params.namespace);
       const targetNs =
         queryNs === "*"
@@ -621,6 +923,10 @@ export function createMockHandler(opts: MockServicesOptions = {}): MockHandlerRu
     if (path.startsWith("/_mock/devices/")) {
       const devRes = await handleDevicesRequest(ctx, req, url);
       if (devRes) return devRes.response;
+    }
+    if (path.startsWith("/_mock/cf-access/")) {
+      const cfRes = await handleCfAccessControlRequest(ctx, req, url);
+      if (cfRes) return cfRes;
     }
 
     if (path === "/_mock/health" && req.method === "GET") {
@@ -692,13 +998,44 @@ export function createMockHandler(opts: MockServicesOptions = {}): MockHandlerRu
       }
       if (req.method === "PUT" || req.method === "POST") {
         const body = await parseJsonBody(req);
+        const validateChaosFault = (fault: unknown): string | null => {
+          if (!fault || typeof fault !== "object" || Array.isArray(fault)) {
+            return "rule.fault must be an object";
+          }
+          const f = fault as Record<string, unknown>;
+          if (typeof f.kind !== "string" || !f.kind) {
+            return "rule.fault.kind is required";
+          }
+          if (f.kind === "http_error") {
+            const st = f.status;
+            if (typeof st !== "number" || !Number.isInteger(st) || st < 100 || st > 599) {
+              return "http_error status must be an integer between 100 and 599";
+            }
+          }
+          return null;
+        };
         if (Array.isArray(body.rules)) {
+          for (const item of body.rules) {
+            if (!item || typeof item !== "object" || Array.isArray(item)) {
+              return jsonResponse({ ok: false, error: "each rule must be an object" }, 400);
+            }
+            const r = item as Record<string, unknown>;
+            if (typeof r.id !== "string" || !r.id.trim()) {
+              return jsonResponse({ ok: false, error: "rule.id is required" }, 400);
+            }
+            const faultErr = validateChaosFault(r.fault);
+            if (faultErr) return jsonResponse({ ok: false, error: faultErr }, 400);
+          }
           const rules = chaos.replaceRules(body.rules as ChaosRule[]);
           return jsonResponse({ ok: true, rules });
         }
         const rule = body as unknown as ChaosRule & { sessionId?: string };
         if (!rule.id || !rule.fault) {
           return jsonResponse({ ok: false, error: "rule.id and rule.fault are required" }, 400);
+        }
+        const faultErr = validateChaosFault(rule.fault);
+        if (faultErr) {
+          return jsonResponse({ ok: false, error: faultErr }, 400);
         }
         const scopedNs = sanitizeNamespace(rule.namespace ?? rule.sessionId);
         chaos.upsertRule({
@@ -1006,28 +1343,31 @@ export function createMockHandler(opts: MockServicesOptions = {}): MockHandlerRu
     };
     const recorded = requests.record(parsedForLog) as ReturnType<RequestLog["record"]> & {
       status?: number;
+      durationMs?: number;
       faultApplied?: string;
     };
+    const finishRecorded = (status: number, faultApplied?: string): void => {
+      recorded.status = status;
+      recorded.durationMs = Math.round(performance.now() - t0);
+      if (faultApplied) recorded.faultApplied = faultApplied;
+    };
 
-    const armedFault = faults.consume(req.method, p, sessionId);
+    const armedFault = faults.consume(req.method, p, sessionId, ctx.state.seed);
     if (armedFault) {
       if (armedFault.delayMs !== undefined && armedFault.delayMs > 0) {
         const alive = await sleepCancellable(armedFault.delayMs, req.signal);
         if (!alive) {
-          recorded.status = 499;
-          recorded.faultApplied = "control_fault_aborted";
+          finishRecorded(499, "control_fault_aborted");
           return jsonResponse({ ok: false, error: "fault_aborted" }, 499);
         }
       }
       if (armedFault.stall) {
         await waitUntilAbortedOrStopped(req.signal);
-        recorded.status = 499;
-        recorded.faultApplied = "control_fault_stall";
+        finishRecorded(499, "control_fault_stall");
         return jsonResponse({ ok: false, error: "fault_stalled" }, 499);
       }
       if (armedFault.status !== undefined) {
-        recorded.status = armedFault.status;
-        recorded.faultApplied = `fault_armory:${armedFault.path}`;
+        finishRecorded(armedFault.status, `fault_armory:${armedFault.path}`);
         const extraHeaders: Record<string, string> = {};
         if (armedFault.retryAfter !== undefined) {
           extraHeaders["retry-after"] = String(armedFault.retryAfter);
@@ -1059,6 +1399,7 @@ export function createMockHandler(opts: MockServicesOptions = {}): MockHandlerRu
         if (rule.fault.kind === "latency" && delayMs) {
           await sleepMs(Math.min(delayMs, 5_000));
         } else if (rule.fault.kind === "tcp_drop") {
+          finishRecorded(502, rule.id);
           traffic.record({
             simTimeMs: registry.clock.now(),
             sessionId,
@@ -1073,6 +1414,7 @@ export function createMockHandler(opts: MockServicesOptions = {}): MockHandlerRu
           });
           throw new Error("Simulated TCP connection reset");
         } else if (rule.fault.kind === "malformed_json") {
+          finishRecorded(200, rule.id);
           const res = new Response("{malformed_json_payload", {
             status: 200,
             headers: { ...CORS_HEADERS, "content-type": "application/json" },
@@ -1091,6 +1433,7 @@ export function createMockHandler(opts: MockServicesOptions = {}): MockHandlerRu
           });
           return res;
         } else if (rule.fault.kind === "twilio_rate_limit") {
+          finishRecorded(429, rule.id);
           const retryAfter = rule.fault.retryAfterSec ?? 60;
           const errPayload = { code: 20429, message: "Too Many Requests (simulated twilio_rate_limit)", status: 429 };
           const res = jsonResponse(errPayload, 429, { "retry-after": String(retryAfter) });
@@ -1111,6 +1454,7 @@ export function createMockHandler(opts: MockServicesOptions = {}): MockHandlerRu
           if (rule.fault.delayMs && rule.fault.delayMs > 0) {
             await sleepMs(Math.min(rule.fault.delayMs, 500));
           }
+          finishRecorded(504, rule.id);
           const errPayload = { error: { message: "Simulated upstream LLM timeout", type: "timeout_error", code: "llm_timeout" } };
           const res = jsonResponse(errPayload, 504);
           traffic.record({
@@ -1127,6 +1471,7 @@ export function createMockHandler(opts: MockServicesOptions = {}): MockHandlerRu
           });
           return res;
         } else if (rule.fault.kind === "http_error") {
+          finishRecorded(rule.fault.status, rule.id);
           const extraHeaders: Record<string, string> = {};
           if (rule.fault.retryAfterSec !== undefined) {
             extraHeaders["retry-after"] = String(rule.fault.retryAfterSec);
@@ -1175,7 +1520,7 @@ export function createMockHandler(opts: MockServicesOptions = {}): MockHandlerRu
     if (detected && ctx.state.scripts.length > 0) {
       const idemHeader = req.headers.get("idempotency-key") ?? "";
       const idx = ctx.state.scripts.findIndex((s) => {
-        if (s.service !== "*" && s.service !== detected) return false;
+        if (s.service !== "*" && !mockServiceMatches(s.service, detected)) return false;
         if (s.pathPrefix && !p.startsWith(s.pathPrefix)) return false;
         if (s.match && !capturedBodyText.includes(s.match) && !idemHeader.includes(s.match)) return false;
         return true;
@@ -1191,6 +1536,7 @@ export function createMockHandler(opts: MockServicesOptions = {}): MockHandlerRu
                 headers: { ...CORS_HEADERS, "content-type": hit.contentType ?? "application/json; charset=utf-8" },
               })
             : jsonResponse(hit.body ?? {}, status);
+        finishRecorded(status, `script:${hit.id}`);
         traffic.record({
           simTimeMs: registry.clock.now(),
           sessionId,
@@ -1273,14 +1619,18 @@ export function createMockHandler(opts: MockServicesOptions = {}): MockHandlerRu
       p.startsWith("/tiles/")
     ) {
       result = await handleOpsRequest(ctx, req, url);
+    } else if (p.startsWith("/webhooks-sink/")) {
+      result = await handleWebhooksSinkRequest(ctx, req, url);
     } else if (p.startsWith("/discovery/") || p.startsWith("/municipal/")) {
       result = await handleDiscoveryRequest(ctx, req, url);
     }
 
     if (!result) {
+      finishRecorded(404);
       return jsonResponse({ ok: false, error: `No mock service route for ${req.method} ${url.pathname}` }, 404);
     }
 
+    finishRecorded(result.response.status, result.chaosApplied);
     const entry: Omit<MockTrafficEntry, "seq"> = {
       simTimeMs: registry.clock.now(),
       sessionId,
@@ -1344,6 +1694,88 @@ export async function startMockServices(opts: MockServicesOptions = {}): Promise
       runtime.cancelPendingTimers?.();
       await server.stop(force);
     },
+  };
+}
+
+export interface BuildMockServicesEnvOptions {
+  cfAccessTeam?: string;
+  cfAccessAud?: string;
+  blooioApiKey?: string;
+  surplusApiKey?: string;
+  openaiApiKey?: string;
+  turnstileSecret?: string;
+}
+
+export function buildMockServicesEnv(
+  baseUrl: string,
+  opts: BuildMockServicesEnvOptions = {},
+): Record<string, string> {
+  const base = baseUrl.replace(/\/+$/, "");
+  const team = opts.cfAccessTeam ?? "twin-team";
+  const aud = opts.cfAccessAud ?? "twin-observatory-aud-tag";
+  return {
+    PLATFORM_ENV: "dev",
+    NODE_ENV: "development",
+    MARKETING_ENV: "development",
+    NETWORK_ENV: "dev",
+    MOCK_SERVICES_URL: base,
+    MARKETING_MOCK_BASE_URL: base,
+    MARKETING_MOCK_LLM: "1",
+    SURPLUS_BASE_URL: `${base}/llm/surplus/v1`,
+    SURPLUS_API_KEY: opts.surplusApiKey ?? "mock-surplus-key",
+    OPENAI_BASE_URL: `${base}/llm/openai/v1`,
+    OPENAI_API_KEY: opts.openaiApiKey ?? "mock-openai-key",
+    CLOUDFLARE_AI_BASE_URL: `${base}/cf/client/v4`,
+    CLOUDFLARE_ACCOUNT_ID: "mock-cf-account",
+    CLOUDFLARE_AI_TOKEN: "mock-cf-ai-token",
+    TURNSTILE_VERIFY_URL: `${base}/turnstile/v0/siteverify`,
+    TURNSTILE_SCRIPT_URL: `${base}/turnstile/v0/api.js`,
+    TURNSTILE_SECRET_KEY: opts.turnstileSecret ?? "mock-turnstile-secret",
+    BLOOIO_API_BASE: `${base}/blooio`,
+    BLOOIO_API_KEY: opts.blooioApiKey ?? "mock-blooio-key",
+    BLOOIO_WEBHOOK_SECRET: "mock-blooio-webhook-secret",
+    TWILIO_VERIFY_BASE_URL: `${base}/twilio/verify`,
+    TWILIO_ACCOUNT_SID: "ACmock00000000000000000000000000",
+    TWILIO_AUTH_TOKEN: "mock-twilio-auth-token",
+    TWILIO_VERIFY_SERVICE_SID: "VAmock00000000000000000000000000",
+    GOOGLE_PLACES_BASE_URL: `${base}/google/places/v1`,
+    GOOGLE_PLACES_API_KEY: "mock-google-places-key",
+    YELP_API_BASE_URL: `${base}/venues/yelp/v3`,
+    YELP_API_KEY: "mock-yelp-key",
+    YELP_MCP_URL: `${base}/mcp/yelp`,
+    YELP_MCP_API_KEY: "mock-yelp-mcp-key",
+    YELP_MCP_USE_MOCK: "1",
+    LUMA_API_BASE_URL: `${base}/events/luma`,
+    LUMA_WEB_BASE_URL: `${base}/web/luma`,
+    LUMA_API_KEY: "mock-luma-key",
+    MEETUP_GRAPHQL_URL: `${base}/discovery/meetup`,
+    MEETUP_OAUTH_ACCESS_TOKEN: "mock-meetup-token",
+    EVENTBRITE_API_BASE_URL: `${base}/events/eventbrite`,
+    EVENTBRITE_WEB_BASE_URL: `${base}/web/eventbrite`,
+    PARTIFUL_WEB_BASE_URL: `${base}/discovery/partiful`,
+    PUBLIC_EVENTS_FEED_URL: `${base}/discovery/nyc-parks`,
+    MUNICIPAL_OPENDATA_BASE_URL: `${base}/municipal`,
+    ATS_GREENHOUSE_BASE_URL: `${base}/ats/greenhouse`,
+    ATS_LEVER_BASE_URL: `${base}/ats/lever`,
+    ATS_ASHBY_BASE_URL: `${base}/ats/ashby`,
+    INDEED_MCP_URL: `${base}/mcp/jobs`,
+    ADZUNA_API_BASE_URL: `${base}/jobs/adzuna`,
+    HN_ALGOLIA_BASE_URL: `${base}/discovery/hn`,
+    TASKRABBIT_API_BASE_URL: `${base}/exchange/taskrabbit`,
+    THUMBTACK_API_BASE_URL: `${base}/exchange/thumbtack`,
+    R2_ENDPOINT: `${base}/s3`,
+    BACKUP_R2_ENDPOINT: `${base}/s3`,
+    TRAJECTORY_R2_ENDPOINT: `${base}/s3`,
+    NETWORK_CLOUD_DELIVERY_ORIGIN: `${base}/cloud`,
+    OBSERVATORY_CF_ACCESS_CERTS_URL: `${base}/cf-access/cdn-cgi/access/certs`,
+    OBSERVATORY_CF_ACCESS_TEAM: team,
+    OBSERVATORY_CF_ACCESS_AUD: aud,
+    MARKETING_GMAIL_BASE_URL: `${base}/gmail`,
+    FOUROVER_ENDPOINT: `${base}/ops/fourover/orders`,
+    ALERT_WEBHOOK_URL: `${base}/webhooks-sink/ops/alert`,
+    OPS_HEARTBEAT_URL: `${base}/webhooks-sink/ops/heartbeat`,
+    BACKUP_HEARTBEAT_URL: `${base}/webhooks-sink/backup/heartbeat`,
+    MARKETING_ATTRIBUTION_URL: `${base}/webhooks-sink/marketing/attribution`,
   };
 }
 

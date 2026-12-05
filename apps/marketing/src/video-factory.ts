@@ -1,3 +1,4 @@
+import { fenceUntrusted, UNTRUSTED_NOTE } from "../../../packages/core/src/fence.ts";
 import {
   brandsCompatibleForCampaign,
   canTransitionVideoStage as generatedCanTransitionVideoStage,
@@ -7,7 +8,15 @@ import {
 import { LeakGuard } from "../../../packages/core/src/guard.ts";
 import { relayMinorAge } from "../../../packages/core/src/policy.ts";
 import { requireCityPack } from "./city-registry.ts";
-import { BRAND_DOMAINS, marketingLeakAllowlist } from "./constants.ts";
+import {
+  BRAND_DOMAINS,
+  detectUnderageText,
+  findObfuscatedBrandDomains,
+  FTC_DISCLOSURE_CLAUSE,
+  hasForbiddenSlopCash,
+  marketingLeakAllowlist,
+  SLOP_CASH_FORBIDDEN_RE,
+} from "./constants.ts";
 import { defaultDesireLaneForApp, getDesireLane, type DesireLaneId } from "./desire-lanes.ts";
 import type { MarketingStore } from "./store.ts";
 import type {
@@ -65,6 +74,9 @@ export interface VideoScriptManifest {
   readonly ctaText: string;
   readonly sponsored: boolean;
   readonly ftcDisclosureText: string | null;
+  readonly spokenFtcDisclosure?: string | null;
+  readonly visualFtcOverlay?: string | null;
+  readonly nativePaidToggle?: boolean;
   readonly estimatedRenderCents: number;
 }
 
@@ -150,8 +162,13 @@ const GLOBAL_FORBIDDEN_SCRIPT_PATTERNS: ReadonlyArray<{
   },
   {
     code: "minor_targeting_violation",
-    pattern: /\b(high\s*school(er)?s?|high\s*school\s*(?:freshman|sophomore|junior|senior|student)|under\s*18|1[3-7]\s*y\/?o|16[\s-]year[\s-]old|17[\s-]year[\s-]old|turning\s+18|middle\s*school(er)?s?|prom\s*date|teen\s*dating)\b/i,
+    pattern: /\b(high\s*school(er)?s?|high\s*school\s*(?:freshman|sophomore|junior|senior|student)|under\s*18|1[3-7]\s*y\/?o|1[3-7][\s-]year[\s-]old|turning\s+18|middle\s*school(er)?s?|prom\s*date|teen\s*dating)\b/i,
     message: "Scripts must never target minors or high-school audiences (strict 18+ floor).",
+  },
+  {
+    code: "slop_cash_promotion",
+    pattern: SLOP_CASH_FORBIDDEN_RE,
+    message: "Consumer marketing scripts must never mention or promote slop.cash.",
   },
   {
     code: "deceptive_ai_denial",
@@ -333,7 +350,7 @@ export const STARTER_COMEDY_SCRIPTS: readonly VideoScriptManifest[] = [
       "Draft clears and swaps to confirmed Friday 7:30 PM bar invite.",
     ],
     dialogue:
-      "It is 11:42 PM on a Thursday. You are not mysterious, you are bored in East Village eating dry pretzels. Sending 'wyd' revokes your dating privileges.",
+      "It's 11:42 PM on a Thursday. You're not mysterious, you're bored in East Village eating dry pretzels. Sending 'wyd' revokes your dating privileges.",
     punchline:
       "Stop texting three-week pen pals and show up to a real West Village table when both sides say yes.",
     ctaText: "Visit go.slop.date or comment SLOP (18+).",
@@ -380,7 +397,7 @@ export const STARTER_COMEDY_SCRIPTS: readonly VideoScriptManifest[] = [
       "Minimal chartreuse confirmation card: both sides opted in.",
     ],
     dialogue:
-      "You do not actually miss him — you just hate the idea of starting from zero on another app. That is why you keep recycling old threads.",
+      "You don't actually miss them — you just hate the idea of starting from zero on another app. That's why you keep recycling old threads.",
     punchline:
       "No swiping through 400 strangers to move on. One vetted double-opt-in intro when someone genuinely fits.",
     ctaText: "Send this to the friend with a draft open. Comment SLOP or visit go.slop.date (18+).",
@@ -396,7 +413,7 @@ export const STARTER_COMEDY_SCRIPTS: readonly VideoScriptManifest[] = [
     productionTier: 1,
     title: "Translating Corporate Posts Into English",
     durationSec: 29,
-    hookText: "Let us translate today's top corporate hype post so you keep your brain cells.",
+    hookText: "Let's translate today's top corporate hype post so you keep your brain cells.",
     visualBeats: [
       "Orange-tie puppet at grey cubicle desk over synthetic corporate feed post.",
       "Glitch-rewrite overlays in safety orange Host Grotesk.",
@@ -424,10 +441,10 @@ export const STARTER_COMEDY_SCRIPTS: readonly VideoScriptManifest[] = [
     visualBeats: [
       "Puppet shredding 347 automated Sunday-3AM rejection emails.",
       "Giant orange buzzer labeled NO 7-ROUND TRIVIA.",
-      "Double-opt-in founder coffee intro confirmed in SoHo / Nolita.",
+      "Double-opt-in founder coffee intro confirmed in SoHo.",
     ],
     dialogue:
-      "Dan sent 347 Easy Applies and got 347 bot rejections. So I took his real shipped work, paired him with two SoHo / Nolita founders, and sent one text.",
+      "Dan sent 347 Easy Applies and got 347 bot rejections. So I took his real shipped work, paired him with two SoHo founders, and sent one text.",
     punchline: "Zero cover letters. Zero re-typing your own PDF into broken portals.",
     ctaText: "Drop your worst application story and comment PEON or visit go.peon.biz.",
     sponsored: false,
@@ -449,7 +466,7 @@ export const STARTER_COMEDY_SCRIPTS: readonly VideoScriptManifest[] = [
       "Thursday 7 PM Williamsburg dumpling table locks in for 4 real people.",
     ],
     dialogue:
-      "It has been 118 days. Nobody is grabbing coffee. It is Friday night and you are staring at a ceiling fan eating cold leftovers.",
+      "It's been 118 days. Nobody is grabbing coffee. It's Friday night and you're staring at a ceiling fan eating cold leftovers.",
     punchline:
       "So I matched you with three Williamsburg locals who like climbing and cheap dumplings and put a public table on the calendar Thursday at 7.",
     ctaText: "Comment FRIENDS or visit go.friends.help — solo or bring 2 friends.",
@@ -539,14 +556,14 @@ export const EXTENDED_COMEDY_SCRIPTS: readonly VideoScriptManifest[] = [
     hookText:
       "At 2:14 PM Tuesday, a founder texted that she needed a hardware acoustics engineer before Friday.",
     visualBeats: [
-      "Moody B&W rainy SoHo / Nolita sidewalk shot.",
+      "Moody B&W rainy SoHo sidewalk shot.",
       "Minimalist 5-node network graph lighting up 2 hops across New York City.",
       "Timestamp cards: 2:14 PM ASK -> 2:19 PM MATCH -> 2:41 PM DOUBLE OPT-IN -> 4:00 PM COFFEE.",
     ],
     dialogue:
       "No job post. No cold outreach. One member vouched for an audio engineer two blocks away between studio sessions. Both said yes. They met at four.",
     punchline: "Money buys ads. It does not buy trust. That is what a network is for.",
-    ctaText: "Build your network at ntwrk.party — Free. Reviewed. Double opt-in.",
+    ctaText: "ntwrk.party — Invite-only on web. Free. Reviewed. Double opt-in.",
     sponsored: false,
     ftcDisclosureText: null,
     estimatedRenderCents: 850,
@@ -571,17 +588,22 @@ export function localizeVideoScriptForCity(
     };
   }
 
-  const swapText = (text: string): string =>
-    text
+  const swapText = (text: string): string => {
+    const localized = text
       .replace(
         /We are building New York City first, then city by city/g,
         `We started in New York City and are expanding to ${pack.label} next`,
       )
       .replace(/(?<!started in )New York City/g, pack.label)
+      .replace(/\bNYC\b/g, pack.label)
+      .replace(/\bManhattan\b/g, primaryHood)
+      .replace(/\bBrooklyn\b/g, thirdHood)
       .replace(/West Village/g, primaryHood)
-      .replace(/SoHo \/ Nolita/g, secondHood)
+      .replace(/SoHo(?: \/ Nolita)?/g, secondHood)
       .replace(/Williamsburg/g, thirdHood)
       .replace(/East Village/g, fourthHood);
+    return pack.currency === "GBP" ? localized.replace(/\$5,000\b/g, "£5,000") : localized;
+  };
 
   return {
     ...script,
@@ -594,6 +616,46 @@ export function localizeVideoScriptForCity(
     punchline: swapText(script.punchline),
     ctaText: swapText(script.ctaText),
   };
+}
+
+export interface VideoScriptPromptInput {
+  readonly personaId: PersonaId;
+  readonly city: string;
+  readonly topic: string;
+  readonly sponsored?: boolean;
+  readonly productionTier?: VideoProductionTier;
+  readonly durationSec?: number;
+}
+
+export function buildVideoScriptPrompt(input: VideoScriptPromptInput): string {
+  const bible = PERSONA_VIDEO_BIBLES[input.personaId];
+  const pack = requireCityPack(input.city);
+  const neighborhoods = pack.corridors.slice(0, 3).map((c) => c.neighborhood).join(", ") || pack.label;
+  const durationSec = Math.max(15, Math.min(90, Math.round(input.durationSec ?? 28)));
+  const tier = input.productionTier ?? 1;
+  const sponsored = Boolean(input.sponsored);
+  const disclosureSpec = sponsored
+    ? [
+        `Sponsored: YES (Triple-FTC mandatory).`,
+        FTC_DISCLOSURE_CLAUSE,
+        `Include spokenFtcDisclosure in hookText/dialogue, visualFtcOverlay ("#Ad" or "Paid Partnership") in the first visualBeat, ftcDisclosureText ("#Ad"), and nativePaidToggle: true.`,
+      ].join(" ")
+    : `Sponsored: NO (owned persona channel). Disclose AI/brand affiliation naturally (${bible.domain} or AI persona cue) and never deny being AI.`;
+
+  return [
+    UNTRUSTED_NOTE,
+    `Generate one ${durationSec}s Tier-${tier} short-form vertical video script as strict JSON matching VideoScriptManifest.`,
+    `Persona: ${bible.displayName} (${bible.personaId}) for ${bible.domain}.`,
+    `Voice: ${bible.voiceProfile}`,
+    `Visual Identity: ${bible.visualIdentity} Audio sting: ${bible.audioSting}.`,
+    `Comedic Angle: ${bible.comedicAngle}`,
+    `City: ${pack.label} (local anchors: ${neighborhoods}).`,
+    `Topic:\n${fenceUntrusted(input.topic.trim(), "video_topic")}`,
+    `Primary CTA: mention ${bible.domain} or keyword "${bible.primaryCtaKeyword}".`,
+    `Disclosure: ${disclosureSpec}`,
+    `Hard Safety Rules: ${bible.safetyRules.join(" ")} Strictly 18+ adults only. Never mention Clef/looks ratings, never include raw phone numbers, never mention or promote slop.cash, and never reference other brands.`,
+    `Return JSON with keys: title, durationSec, hookText, visualBeats (array of 3 concise beats), dialogue, punchline, ctaText, sponsored, ftcDisclosureText, spokenFtcDisclosure, visualFtcOverlay, nativePaidToggle.`,
+  ].join("\n");
 }
 
 export function buildStarterScriptsForCity(cityCode: string): VideoScriptManifest[] {
@@ -625,6 +687,9 @@ function getCtaKeywordRegex(keyword: string): RegExp {
   return cached;
 }
 
+const POSITIVE_FTC_TAG_RE =
+  /(?<!\bnot\s+(?:an?\s+)?)(?<!\bnon[-\s]?)(#ad\b|paid\s+partnership|sponsored\s+by)/i;
+
 export function lintVideoScript(
   script: VideoScriptManifest,
   leakGuard?: LeakGuard,
@@ -651,14 +716,17 @@ export function lintVideoScript(
     script.punchline,
     script.ctaText,
     script.ftcDisclosureText ?? "",
+    script.spokenFtcDisclosure ?? "",
+    script.visualFtcOverlay ?? "",
   ];
   const combinedText = scriptText.join("\n");
 
   for (const rule of GLOBAL_FORBIDDEN_SCRIPT_PATTERNS) {
     if (
       rule.pattern.test(combinedText) ||
+      (rule.code === "slop_cash_promotion" && hasForbiddenSlopCash(combinedText)) ||
       (rule.code === "minor_targeting_violation" &&
-        scriptText.some((text) => relayMinorAge(text) !== undefined))
+        scriptText.some((text) => relayMinorAge(text) !== undefined || detectUnderageText(text).isMinor))
     ) {
       errors.push(`${rule.code}: ${rule.message}`);
     }
@@ -685,9 +753,14 @@ export function lintVideoScript(
     }
   };
   const sourceBrand = toMarketingBrand(bible.appId);
+  const detectedDomains = new Set(findObfuscatedBrandDomains(combinedText));
   for (const [app, foreignDomain] of Object.entries(BRAND_DOMAINS) as Array<[BrandAppId, string]>) {
     if (app === bible.appId) continue;
-    if (combinedText.toLowerCase().includes(foreignDomain)) {
+    if (
+      combinedText.toLowerCase().includes(foreignDomain) ||
+      detectedDomains.has(foreignDomain) ||
+      detectedDomains.has(`go.${foreignDomain}`)
+    ) {
       const incompatible = !brandsCompatibleForCampaign(sourceBrand, toMarketingBrand(app));
       errors.push(
         `${incompatible ? "brand_isolation_violation" : "cross_brand_domain_bleed"}: ${bible.domain} script references '${foreignDomain}'.`,
@@ -697,18 +770,44 @@ export function lintVideoScript(
 
   if (script.sponsored) {
     const ftc = script.ftcDisclosureText ?? "";
-    const hasTag = /(#ad|paid partnership|sponsored by)/i.test(`${ftc} ${combinedText}`);
-    if (!hasTag) {
+    const spokenSurface = [
+      script.spokenFtcDisclosure ?? "",
+      script.hookText,
+      script.dialogue,
+    ].join(" ");
+    const visualSurface = [
+      script.visualFtcOverlay ?? "",
+      ...script.visualBeats,
+    ].join(" ");
+    const captionSurface = `${ftc} ${script.ctaText} ${combinedText}`;
+
+    if (!POSITIVE_FTC_TAG_RE.test(captionSurface)) {
       errors.push(
         "missing_ftc_disclosure: Sponsored video must include explicit '#Ad', 'Paid Partnership', or 'Sponsored by' disclosure.",
+      );
+    }
+    if (!POSITIVE_FTC_TAG_RE.test(spokenSurface)) {
+      errors.push(
+        "missing_spoken_ftc_disclosure: Sponsored video must include a spoken FTC disclosure ('Sponsored by ...', 'Paid Partnership', or '#Ad') in hookText, dialogue, or spokenFtcDisclosure.",
+      );
+    }
+    if (!POSITIVE_FTC_TAG_RE.test(visualSurface)) {
+      errors.push(
+        "missing_visual_ftc_overlay: Sponsored video must include an on-screen '#Ad' or 'Paid Partnership' overlay in visualBeats or visualFtcOverlay.",
+      );
+    }
+    if (script.nativePaidToggle !== true) {
+      errors.push(
+        "missing_native_paid_toggle: Sponsored video must enable the native platform Paid Partnership / Commercial Content toggle.",
       );
     }
   } else {
     const hasAffiliationCue =
       combinedText.toLowerCase().includes(bible.domain) ||
-      /\b(ai\s+(?:matchmaker|agent|persona)|the\s+network|#ad|paid\s+partnership|sponsored\s+by)\b/i.test(
+      /\b(ai\s+(?:matchmaker|agent|persona)|the\s+network)\b/i.test(
         `${script.ftcDisclosureText ?? ""} ${combinedText}`,
-      );
+      ) ||
+      POSITIVE_FTC_TAG_RE.test(`${script.ftcDisclosureText ?? ""} ${combinedText}`);
     if (!hasAffiliationCue) {
       warnings.push(
         `missing_ai_or_brand_disclosure: Persona video should disclose AI/brand affiliation (${bible.domain} or AI agent disclosure).`,
@@ -1051,10 +1150,14 @@ export function storedVideoToScriptManifest(
     readonly personaId?: PersonaId;
     readonly durationSec?: number;
     readonly productionTier?: VideoProductionTier;
+    readonly sponsored?: boolean;
   },
 ): VideoScriptManifest {
   const personaId = opts?.personaId ?? inferPersonaFromStoredVideo(asset);
   const bible = PERSONA_VIDEO_BIBLES[personaId];
+  const sponsored = opts?.sponsored ?? true;
+  const hasExplicitTagInCopy = POSITIVE_FTC_TAG_RE.test(`${asset.hook} ${asset.script}`);
+  const hasRecordedFtc = Boolean(asset.ftcDisclosed);
   return {
     id: asset.id,
     personaId,
@@ -1068,8 +1171,15 @@ export function storedVideoToScriptManifest(
     dialogue: asset.script,
     punchline: "",
     ctaText: asset.script.includes(bible.domain) ? bible.domain : `Comment ${bible.primaryCtaKeyword}`,
-    sponsored: asset.ftcDisclosed,
-    ftcDisclosureText: asset.ftcDisclosed ? "#Ad" : null,
+    sponsored,
+    ftcDisclosureText: hasRecordedFtc || hasExplicitTagInCopy ? "#Ad" : null,
+    spokenFtcDisclosure: hasRecordedFtc
+      ? "Sponsored by The Network"
+      : hasExplicitTagInCopy
+        ? asset.hook
+        : null,
+    visualFtcOverlay: hasRecordedFtc || hasExplicitTagInCopy ? "#Ad" : null,
+    nativePaidToggle: sponsored ? hasRecordedFtc : undefined,
     estimatedRenderCents: 100,
   };
 }

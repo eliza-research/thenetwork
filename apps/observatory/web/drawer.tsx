@@ -478,7 +478,10 @@ function Game() {
   const [resetJudge, setResetJudge] = useState(true);
   const panels = gamePanelsOf(s);
   const view = gameView(panels.game);
-  if (view === "NoGameView" || !g) return <EmptyState title="The game runs in the simulated world only." />;
+  if (view === "NoGameView" || !g) {
+    if (s.env?.mockBaseUrl) return <MockTrafficPanel />;
+    return <EmptyState title="The game runs in the simulated world only." />;
+  }
   const resetWith = (engine: "engine-v1" | "random" | "off") => {
     void store.controlRaw({
       type: "reset",
@@ -488,25 +491,28 @@ function Game() {
       personas: resetPersonas,
       network: resetNetwork,
       timeAware: resetTimeAware,
-      judge: resetJudge,
+      judge: resetJudge ? "stand-in" : "hold-every-item",
       responseMode: resetResponseMode,
     });
   };
+  const mockBaseUrl = g.unified?.mockBaseUrl ?? s.env?.mockBaseUrl;
+  const canViewMocks = s.canSim();
+  const activeSub = canViewMocks ? sub : "overview";
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <Segments
           aria-label="Game section"
-          value={sub}
+          value={activeSub}
           onValueChange={v => setSub(v as "overview" | "traffic")}
           options={[
             { value: "overview", label: "World & Levels" },
-            { value: "traffic", label: "Mock HTTP Traffic & Chaos" },
+            ...(canViewMocks ? [{ value: "traffic", label: "Mock HTTP Traffic & Chaos" }] : []),
           ]}
         />
-        {g.unified?.mockBaseUrl && <span className="font-mono text-xs text-muted-foreground">mock: {g.unified.mockBaseUrl}</span>}
+        {mockBaseUrl && <span className="font-mono text-xs text-muted-foreground">mock: {mockBaseUrl}</span>}
       </div>
-      {sub === "traffic" ? (
+      {activeSub === "traffic" ? (
         <MockTrafficPanel />
       ) : (
         <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">

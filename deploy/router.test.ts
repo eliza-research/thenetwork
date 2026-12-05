@@ -76,10 +76,10 @@ describe("which paths reach the backend", () => {
     const workflow = parseYaml(readFileSync(join(import.meta.dirname, "../.github/workflows/deploy-sites.yml"), "utf8")) as { on: Record<string, { paths: string[] }> };
     const sources = Object.keys(built.metafile!.inputs).filter(input => !input.startsWith("node_modules/"));
     expect(sources).toContain("deploy/pages-worker.ts");
-    for (const trigger of ["push", "pull_request"]) {
-      const paths = workflow.on[trigger]!.paths;
-      expect(sources.filter(file => !paths.some(pattern => posix.matchesGlob(file, pattern))).sort(), trigger).toEqual([]);
-    }
+    expect(sources.filter(file => !workflow.on.push!.paths.some(pattern => posix.matchesGlob(file, pattern))).sort(), "deploy-sites push").toEqual([]);
+    const ci = parseYaml(readFileSync(join(import.meta.dirname, "../.github/workflows/ci.yml"), "utf8")) as { on: { pull_request: { "paths-ignore"?: string[] } } };
+    const ignored = ci.on.pull_request["paths-ignore"] ?? [];
+    expect(sources.filter(file => ignored.some(pattern => posix.matchesGlob(file, pattern))), "ci.yml pull_request").toEqual([]);
     for (const s of SITES) {
       const toml = parseToml(readFileSync(join(import.meta.dirname, "../sites", s.domain, "wrangler.toml"), "utf8")) as { name: string; pages_build_output_dir: string; main?: string; assets?: unknown; routes?: unknown; account_id?: string; vars: Record<string, string> };
       expect(toml.name, s.domain).toBe(s.project);

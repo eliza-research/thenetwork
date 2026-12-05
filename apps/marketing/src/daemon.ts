@@ -130,6 +130,7 @@ export interface MarketingAutopilotDaemonOptions {
   readonly hysteresisResumeRatio?: number;
   readonly followUpDays?: number;
   readonly gmailPollIntervalMs?: number;
+  readonly venueClosureSyncIntervalMs?: number;
   readonly runCampaignTick?: (campaign: Campaign) => Promise<void>;
   readonly onFollowUpDue?: (item: DaemonFollowUpItem) => Promise<void>;
   readonly pollGmailInbox?: () => Promise<unknown>;
@@ -167,6 +168,7 @@ export class MarketingAutopilotDaemon {
   private readonly hysteresisResumeRatio: number;
   private readonly followUpDays: number;
   private readonly gmailPollIntervalMs: number;
+  private readonly venueClosureSyncIntervalMs: number;
   private readonly runCampaignTick?: (campaign: Campaign) => Promise<void>;
   private readonly onFollowUpDue?: (item: DaemonFollowUpItem) => Promise<void>;
   private readonly pollGmailInbox?: () => Promise<unknown>;
@@ -180,6 +182,7 @@ export class MarketingAutopilotDaemon {
   private tickCount = 0;
   private lastResetUtcDay: string | null = null;
   private lastGmailPollMs: number | null = null;
+  private lastVenueClosureSyncMs: number | null = null;
   private runtimeStateHydrated = false;
   private startedAt: string | null = null;
   private lastTickAt: string | null = null;
@@ -210,6 +213,10 @@ export class MarketingAutopilotDaemon {
     this.gmailPollIntervalMs = Math.max(
       1_000,
       Math.floor(opts.gmailPollIntervalMs ?? DEFAULT_GMAIL_POLL_INTERVAL_MS),
+    );
+    this.venueClosureSyncIntervalMs = Math.max(
+      1_000,
+      Math.floor(opts.venueClosureSyncIntervalMs ?? 15 * 60_000),
     );
     this.runCampaignTick = opts.runCampaignTick;
     this.onFollowUpDue = opts.onFollowUpDue;
@@ -496,17 +503,22 @@ export class MarketingAutopilotDaemon {
       (this.lastGmailPollMs === null || startMs - this.lastGmailPollMs >= this.gmailPollIntervalMs)
     ) {
       try {
-        this.lastGmailPollMs = startMs;
         const result = await this.pollGmailInbox();
+        this.lastGmailPollMs = startMs;
         this.emit("gmail_inbox_polled", { result: result ?? null });
       } catch (err) {
         errors.push(`gmail_inbox_poll: ${err instanceof Error ? err.message : String(err)}`);
       }
     }
 
-    if (this.syncVenueClosures) {
+    if (
+      this.syncVenueClosures &&
+      (this.lastVenueClosureSyncMs === null ||
+        startMs - this.lastVenueClosureSyncMs >= this.venueClosureSyncIntervalMs)
+    ) {
       try {
         const result = await this.syncVenueClosures();
+        this.lastVenueClosureSyncMs = startMs;
         this.emit("venue_closures_synced", { result: result ?? null });
       } catch (err) {
         errors.push(`venue_closures_sync: ${err instanceof Error ? err.message : String(err)}`);
@@ -739,13 +751,20 @@ export class MarketingAutopilotDaemon {
                   : "active";
             const weight = Number((updated.allocatedShareBps / 10_000).toFixed(4));
             if (orig && this.store.updateBanditArmsBatch) {
-              batchUpdates.push({
-                id: orig.id,
-                alpha: updated.alpha,
-                beta: updated.beta,
-                weight,
-                status: mappedStatus,
-              });
+              const unchanged =
+                orig.alpha === updated.alpha &&
+                orig.beta === updated.beta &&
+                orig.weight === weight &&
+                orig.status === mappedStatus;
+              if (!unchanged) {
+                batchUpdates.push({
+                  id: orig.id,
+                  alpha: updated.alpha,
+                  beta: updated.beta,
+                  weight,
+                  status: mappedStatus,
+                });
+              }
             } else if (this.store.upsertBanditArm) {
               await this.store.upsertBanditArm({
                 id: orig?.id ?? updated.id,

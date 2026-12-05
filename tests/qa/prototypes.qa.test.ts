@@ -116,6 +116,7 @@ import {
 import {
   defineStoryFlow,
   ensureScreenshotDir,
+  installOfflineFirewall,
   isQaPlaywrightAvailable,
   loadQaPlaywright,
   QA_ROOT,
@@ -217,6 +218,7 @@ describe.skipIf(!isQaPlaywrightAvailable())("Interactive HTML Prototypes Real-Br
 
   test("prototype/index.html satisfies landingEntry, sitePages, and brandIdentity with 0 errors and 0 overflow", async () => {
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    const firewall = await installOfflineFirewall(ctx);
     const page = await ctx.newPage();
     try {
       const flow = defineStoryFlow<{ page: PwPage }>({
@@ -276,6 +278,7 @@ describe.skipIf(!isQaPlaywrightAvailable())("Interactive HTML Prototypes Real-Br
       const shot = join(QA_SCREENSHOT_DIR, "proto-index.png");
       await runBrowserStoryFlow(flow, { page }, { page, screenshotPath: shot });
       expect((await stat(shot)).size).toBeGreaterThan(5_000);
+      firewall.assertZeroExternalRequests("prototype-qa");
     } finally {
       await page.close();
       await ctx.close();
@@ -284,6 +287,7 @@ describe.skipIf(!isQaPlaywrightAvailable())("Interactive HTML Prototypes Real-Br
 
   test("prototype/auth.html satisfies authorizationPages stories with 0 errors and 0 overflow", async () => {
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    const firewall = await installOfflineFirewall(ctx);
     const page = await ctx.newPage();
     try {
       const flow = defineStoryFlow<{ page: PwPage }>({
@@ -317,6 +321,7 @@ describe.skipIf(!isQaPlaywrightAvailable())("Interactive HTML Prototypes Real-Br
       const shot = join(QA_SCREENSHOT_DIR, "proto-auth.png");
       await runBrowserStoryFlow(flow, { page }, { page, screenshotPath: shot });
       expect((await stat(shot)).size).toBeGreaterThan(5_000);
+      firewall.assertZeroExternalRequests("prototype-qa");
     } finally {
       await page.close();
       await ctx.close();
@@ -325,6 +330,7 @@ describe.skipIf(!isQaPlaywrightAvailable())("Interactive HTML Prototypes Real-Br
 
   test("prototype/join.html satisfies browserJoin and all 7 one-step page specs with 0 errors and 0 overflow", async () => {
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    const firewall = await installOfflineFirewall(ctx);
     const page = await ctx.newPage();
     try {
       const flow = defineStoryFlow<{ page: PwPage }>({
@@ -417,6 +423,7 @@ describe.skipIf(!isQaPlaywrightAvailable())("Interactive HTML Prototypes Real-Br
       const shot = join(QA_SCREENSHOT_DIR, "proto-join.png");
       await runBrowserStoryFlow(flow, { page }, { page, screenshotPath: shot });
       expect((await stat(shot)).size).toBeGreaterThan(5_000);
+      firewall.assertZeroExternalRequests("prototype-qa");
     } finally {
       await page.close();
       await ctx.close();
@@ -425,6 +432,7 @@ describe.skipIf(!isQaPlaywrightAvailable())("Interactive HTML Prototypes Real-Br
 
   test("prototype/observatory.html satisfies consoleNavigation, consolePanels, consoleWorkspace, and consoleMemberView with 0 errors and 0 overflow", async () => {
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    const firewall = await installOfflineFirewall(ctx);
     const page = await ctx.newPage();
     try {
       const flow = defineStoryFlow<{ page: PwPage }>({
@@ -493,6 +501,7 @@ describe.skipIf(!isQaPlaywrightAvailable())("Interactive HTML Prototypes Real-Br
       const shot = join(QA_SCREENSHOT_DIR, "proto-observatory.png");
       await runBrowserStoryFlow(flow, { page }, { page, screenshotPath: shot });
       expect((await stat(shot)).size).toBeGreaterThan(5_000);
+      firewall.assertZeroExternalRequests("prototype-qa");
     } finally {
       await page.close();
       await ctx.close();
@@ -501,6 +510,7 @@ describe.skipIf(!isQaPlaywrightAvailable())("Interactive HTML Prototypes Real-Br
 
   test("prototype/marketing.html renders Growth Command Center across workspaces with 0 errors and 0 overflow", async () => {
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    const firewall = await installOfflineFirewall(ctx);
     const page = await ctx.newPage();
     try {
       const flow = defineStoryFlow<{ page: PwPage }>({
@@ -528,6 +538,7 @@ describe.skipIf(!isQaPlaywrightAvailable())("Interactive HTML Prototypes Real-Br
       const shot = join(QA_SCREENSHOT_DIR, "proto-marketing.png");
       await runBrowserStoryFlow(flow, { page }, { page, screenshotPath: shot });
       expect((await stat(shot)).size).toBeGreaterThan(5_000);
+      firewall.assertZeroExternalRequests("prototype-qa");
     } finally {
       await page.close();
       await ctx.close();

@@ -80,6 +80,21 @@ export async function handleDevicesRequest(
   const nowMs = ctx.registry.clock.now();
   const st = getDevicesTwinState(ctx.state);
 
+  if (path === "/_mock/devices/telemetry" && req.method === "GET") {
+    const serial = url.searchParams.get("serial")?.trim();
+    if (serial) {
+      const dev = st.devices.get(serial);
+      if (!dev) {
+        return { service: "devices", response: jsonResponse({ ok: false, error: `Device ${serial} not found` }, 404) };
+      }
+      return { service: "devices", response: jsonResponse({ ok: true, device: dev, wdaBatteryLevel: ctx.state.wda.batteryLevel }, 200) };
+    }
+    return {
+      service: "devices",
+      response: jsonResponse({ ok: true, devices: [...st.devices.values()], wdaBatteryLevel: ctx.state.wda.batteryLevel }, 200),
+    };
+  }
+
   if (path === "/_mock/devices/telemetry" && req.method === "POST") {
     const body = await parseJsonBody(req);
     const serial = strField(body, "serial") || (strField(body, "platform").toLowerCase() === "android" ? "ANDROID-TWIN-0001" : "IOS-TWIN-0001");
@@ -125,6 +140,9 @@ export async function handleDevicesRequest(
     const dev = st.devices.get(serial);
     if (!dev) {
       return { service: "devices", response: jsonResponse({ error: `ADB device ${serial} not found` }, 404) };
+    }
+    if (!dev.online) {
+      return { service: "devices", response: jsonResponse({ ok: false, error: "device_offline" }, 503) };
     }
     if (dev.captchaActive) {
       return {

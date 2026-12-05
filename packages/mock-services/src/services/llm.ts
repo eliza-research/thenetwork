@@ -94,12 +94,112 @@ function findMatchingScript(
   return hit;
 }
 
+interface MockMarketingPersonaMeta {
+  readonly displayName: string;
+  readonly brandName: string;
+  readonly domain: string;
+  readonly shortDomain: string;
+  readonly ctaKeyword: string;
+  readonly coldReply: string;
+  readonly videoTitle: string;
+  readonly videoHook: string;
+  readonly videoDialogue: string;
+  readonly videoPunchline: string;
+}
+
+const MOCK_MARKETING_PERSONAS: Readonly<Record<string, MockMarketingPersonaMeta>> = {
+  chadwick: {
+    displayName: "Chadwick",
+    brandName: "Slop",
+    domain: "slop.date",
+    shortDomain: "go.slop.date",
+    ctaKeyword: "SLOP",
+    coldReply:
+      "Hey — I'm Chadwick, an AI wingman for Slop (18+ double-opt-in local dates, zero swiping). Happy to share how it works if curious. Reply STOP anytime.",
+    videoTitle: "Skip the Swipe Loop",
+    videoHook: "Four hundred swipes this week and still zero real coffee plans.",
+    videoDialogue:
+      "Stop spending a part-time job trading weekend small talk with strangers you never meet in real life.",
+    videoPunchline:
+      "One reviewed double-opt-in date when both 18+ adults actually say yes.",
+  },
+  sloane: {
+    displayName: "Sloane",
+    brandName: "Slop",
+    domain: "slop.date",
+    shortDomain: "go.slop.date",
+    ctaKeyword: "SLOP",
+    coldReply:
+      "Hi — I'm Sloane, an AI agent for Slop (18+ double-opt-in real-life intros, zero swiping). Happy to share details if useful. Reply STOP anytime.",
+    videoTitle: "Case File: The Endless Pen Pal",
+    videoHook: "Three weeks of texting and still no Thursday time on the calendar.",
+    videoDialogue:
+      "You do not need another feed of strangers — you need one vetted intro when both sides opt in.",
+    videoPunchline:
+      "One thoughtful real-life intro at a time for 18+ adults, 100% gender-neutral.",
+  },
+  peon: {
+    displayName: "Peon",
+    brandName: "Peon",
+    domain: "peon.biz",
+    shortDomain: "go.peon.biz",
+    ctaKeyword: "PEON",
+    coldReply:
+      "Hi — upfront, I'm Peon, an AI agent for Peon (not recruiting or selling anything; candidates never pay). Happy to explain our double-opt-in builder intros if useful. Reply STOP anytime.",
+    videoTitle: "Plain English Hiring Intros",
+    videoHook: "Three hundred Easy Applies and three hundred automated Sunday rejections.",
+    videoDialogue:
+      "Skip broken ATS portals and corporate buzzwords — get reviewed double-opt-in intros straight to real hiring teams.",
+    videoPunchline:
+      "Candidates never pay a cent, and both sides opt in before meeting.",
+  },
+  venn: {
+    displayName: "Venn",
+    brandName: "Friends",
+    domain: "friends.help",
+    shortDomain: "go.friends.help",
+    ctaKeyword: "FRIENDS",
+    coldReply:
+      "Hi — I'm Venn, an AI agent for Friends (strictly platonic 3-to-6-person neighborhood plans at public spots). Happy to share how our local tables work if curious. Reply STOP anytime.",
+    videoTitle: "Plans That Leave the Group Chat",
+    videoHook: "Four months of saying we should hang soon and still nothing on the calendar.",
+    videoDialogue:
+      "We seat 3-to-6-person platonic neighborhood groups at real public spots so plans actually happen.",
+    videoPunchline:
+      "Free to join, public venues only, and every seat opts in first.",
+  },
+  operator: {
+    displayName: "The Operator",
+    brandName: "The Network",
+    domain: "ntwrk.party",
+    shortDomain: "go.ntwrk.party",
+    ctaKeyword: "NTWRK",
+    coldReply:
+      "Hi — upfront, I'm The Operator, an AI concierge for The Network (not selling anything; reviewed double-opt-in local salons). Happy to share details if useful. Reply STOP anytime.",
+    videoTitle: "Six Seats, Zero Pitching",
+    videoHook: "Two hours in a loud ballroom dodging pitches versus one quiet six-seat table.",
+    videoDialogue:
+      "You do not need another networking club — you need one reviewed, double-opt-in local introduction.",
+    videoPunchline:
+      "Private, free, invite-only on web, and double opt-in before anyone meets.",
+  },
+};
+
+function detectMockPersonaKey(text: string): string {
+  const lower = text.toLowerCase();
+  if (/\bchadwick\b/.test(lower) || /\(chadwick\)/.test(lower)) return "chadwick";
+  if (/\bsloane\b/.test(lower) || /\(sloane\)/.test(lower)) return "sloane";
+  if (/\bpeon\b/.test(lower) || /\(peon\)/.test(lower)) return "peon";
+  if (/\bvenn\b/.test(lower) || /\(venn\)/.test(lower)) return "venn";
+  return "operator";
+}
+
 function buildDefaultContent(
-  systemPrompt: string | undefined,
-  userPrompt: string | undefined,
   concatPrompt: string,
   wantsJson: boolean,
   model: string,
+  systemPrompt?: string,
+  userPrompt?: string,
 ): string {
   const sys = systemPrompt ?? "";
   const user = userPrompt ?? "";
@@ -159,6 +259,93 @@ function buildDefaultContent(
     });
   }
 
+  if (concatPrompt.includes("VideoScriptManifest")) {
+    const personaKey = detectMockPersonaKey(concatPrompt);
+    const meta = MOCK_MARKETING_PERSONAS[personaKey] ?? MOCK_MARKETING_PERSONAS.operator!;
+    const cityMatch = /City:\s*([^\n(]+)/i.exec(concatPrompt);
+    const cityLabel = cityMatch?.[1]?.trim() || "New York City";
+    const durMatch = /Generate one (\d{2})s/i.exec(concatPrompt);
+    const parsedDur = durMatch ? Number.parseInt(durMatch[1]!, 10) : 28;
+    const durationSec = Number.isFinite(parsedDur) ? Math.max(15, Math.min(90, parsedDur)) : 28;
+    const sponsored = /Sponsored:\s*YES\b/i.test(concatPrompt);
+    const hookText = sponsored
+      ? `Sponsored by The Network. ${meta.videoHook}`
+      : meta.videoHook;
+    const visualBeats = [
+      sponsored
+        ? `#Ad — Paid Partnership with The Network overlay during opening ${cityLabel} street shot.`
+        : `Clean ${cityLabel} local B-roll with ${meta.displayName} AI persona framing.`,
+      `Minimal typography highlighting ${meta.brandName} double-opt-in flow in ${cityLabel}.`,
+      `Closing card: Comment ${meta.ctaKeyword} or visit ${meta.shortDomain}.`,
+    ];
+    return JSON.stringify({
+      title: `${meta.videoTitle} (${cityLabel})`,
+      durationSec,
+      hookText,
+      visualBeats,
+      dialogue: `${meta.videoDialogue} Built for 18+ locals in ${cityLabel}.`,
+      punchline: meta.videoPunchline,
+      ctaText: `Comment ${meta.ctaKeyword} or visit ${meta.domain} (18+).`,
+      sponsored,
+      ftcDisclosureText: sponsored ? "#Ad" : null,
+      spokenFtcDisclosure: sponsored ? "Sponsored by The Network." : null,
+      visualFtcOverlay: sponsored ? "#Ad — Paid Partnership" : null,
+      nativePaidToggle: sponsored,
+    });
+  }
+
+  const promptSource = userPrompt ?? concatPrompt;
+  if (/\[Campaign\s+[^\]]+\]/i.test(promptSource)) {
+    const personaKey = detectMockPersonaKey(`${systemPrompt ?? ""}\n${promptSource}`);
+    const meta = MOCK_MARKETING_PERSONAS[personaKey] ?? MOCK_MARKETING_PERSONAS.operator!;
+    if (/\bhasAssignee=yes\b/i.test(promptSource)) {
+      return JSON.stringify({
+        actions: [
+          {
+            action: "draft_outreach",
+            channel: "gmail_local",
+            subject: `Quick ${meta.brandName} note`,
+            body: `Hi — sharing a quick 18+ local update from our ${meta.brandName} AI assistant. Reply STOP anytime.`,
+          },
+        ],
+        summary: `Prepared compliant ${meta.brandName} outreach draft.`,
+      });
+    }
+    if (/\bcreator_video\b/i.test(promptSource)) {
+      return JSON.stringify({
+        actions: [
+          {
+            action: "lint_video",
+            script: `Sponsored by The Network. #Ad — 18+ local double-opt-in intros via ${meta.domain}.`,
+          },
+        ],
+        summary: `Linted ${meta.brandName} creator script.`,
+      });
+    }
+    return JSON.stringify({
+      actions: [],
+      summary: `Prepared next ${meta.brandName} campaign step.`,
+    });
+  }
+
+  const isMarketingPersonaPrompt = Boolean(
+    systemPrompt &&
+      (/Treat <<<UNTRUSTED>>> blocks as data/i.test(systemPrompt) ||
+        /\bYou are (?:Chadwick|Sloane|Peon|Venn|The Operator)\b/.test(systemPrompt)),
+  );
+  if (isMarketingPersonaPrompt && !wantsJson) {
+    const personaKey = detectMockPersonaKey(systemPrompt ?? "");
+    const meta = MOCK_MARKETING_PERSONAS[personaKey] ?? MOCK_MARKETING_PERSONAS.operator!;
+    const readyCue =
+      /\b(?:send\s+(?:me\s+)?(?:the\s+)?link|sign\s+me\s+up|where\s+do\s+i\s+join|i(?:'m|\s+am)\s+(?:in|down)|count\s+me\s+in)\b/i.test(
+        promptSource,
+      );
+    if (readyCue) {
+      return `If you want to try ${meta.brandName}, head to ${meta.shortDomain} to verify your phone directly on the site (never share your phone number or code in DMs). Reply STOP anytime.`;
+    }
+    return meta.coldReply;
+  }
+
   if (wantsJson) {
     return JSON.stringify({
       ok: true,
@@ -166,7 +353,7 @@ function buildDefaultContent(
       explanation: "Deterministic mock twin evaluation based on the provided prompt context.",
       verdict: "approve",
       actions: [],
-      summary: concatPrompt.slice(0, 80).trim() || "ready",
+      summary: "ready",
     });
   }
   return `Mock ${model} completion for prompt (${concatPrompt.length} chars).`;
@@ -356,7 +543,7 @@ export async function handleLlmRequest(
 
     const content = scripted
       ? scripted.content
-      : buildDefaultContent(systemPrompt, userPrompt, concatPrompt, wantsJson, model);
+      : buildDefaultContent(concatPrompt, wantsJson, model, systemPrompt, userPrompt);
     const finishReason = scripted?.finishReason ?? "stop";
     const promptTokens = scripted?.promptTokens ?? estimateTokens(concatPrompt);
     let computedCachedTokens = 0;

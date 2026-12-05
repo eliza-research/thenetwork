@@ -393,10 +393,7 @@ export const BUILTIN_TWIN_REWRITE_RULES: readonly TwinFetchRewriteRule[] = [
   },
   {
     id: "eventbrite_web",
-    match: (u) => {
-      const h = u.hostname.toLowerCase();
-      return h === "www.eventbrite.com" || h === "eventbrite.com" || h === "www.eventbrite.co.uk" || h === "eventbrite.co.uk";
-    },
+    match: (u) => /^(?:www\.)?eventbrite\.[a-z.]+$/i.test(u.hostname),
     rewrite: (u, base) => `${base}/web/eventbrite${suffix(u)}`,
   },
   {
@@ -667,4 +664,21 @@ export function createTwinFetch(opts: CreateTwinFetchOptions = {}): typeof fetch
 
     throw new TypeError(`Too many redirects (exceeded ${MAX_REDIRECT_HOPS} hops)`);
   }) as typeof fetch;
+}
+
+export function installTwinFetch(opts: CreateTwinFetchOptions = {}): () => void {
+  const previousFetch = globalThis.fetch;
+  const wrapped = createTwinFetch({
+    ...opts,
+    baseFetch: opts.baseFetch ?? previousFetch,
+  });
+  globalThis.fetch = wrapped;
+  let restored = false;
+  return () => {
+    if (restored) return;
+    restored = true;
+    if (globalThis.fetch === wrapped) {
+      globalThis.fetch = previousFetch;
+    }
+  };
 }

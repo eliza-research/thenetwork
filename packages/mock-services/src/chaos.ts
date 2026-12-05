@@ -1,5 +1,5 @@
 import { hash32, Rng } from "@thenetwork/core";
-import type { MockServiceName } from "./state.ts";
+import { mockServiceMatches, type MockServiceGroupName, type MockServiceName } from "./state.ts";
 
 export type ChaosFaultKind =
   | { kind: "latency"; medianMs: number; sigma?: number }
@@ -17,7 +17,7 @@ export type ChaosFaultKind =
 
 export interface ChaosRule {
   id: string;
-  service: MockServiceName | "*";
+  service: MockServiceName | MockServiceGroupName | "*";
   pathPattern?: string;
   namespace?: string;
   probability: number;
@@ -155,7 +155,7 @@ export class ChaosEngine {
     for (const rule of this.rules.values()) {
       if (!rule.enabled) continue;
       if (rule.namespace && rule.namespace !== namespace) continue;
-      if (rule.service !== "*" && rule.service !== service) continue;
+      if (!mockServiceMatches(rule.service, service)) continue;
       if (!matchesPath(rule.pathPattern, path)) continue;
       if (rule.startsAtSimMs !== undefined && nowMs < rule.startsAtSimMs) continue;
       if (rule.expiresAtSimMs !== undefined && nowMs > rule.expiresAtSimMs) continue;
