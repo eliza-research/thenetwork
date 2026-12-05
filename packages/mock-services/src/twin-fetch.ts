@@ -267,6 +267,11 @@ export const BUILTIN_TWIN_REWRITE_RULES: readonly TwinFetchRewriteRule[] = [
     match: (u) => u.hostname.toLowerCase() === "tile.openstreetmap.org",
     rewrite: (u, base) => `${base}/tiles${suffix(u)}`,
   },
+  {
+    id: "work_comms_daily",
+    match: (u) => u.hostname.toLowerCase() === "api.daily.co",
+    rewrite: (u, base) => `${base}/work-comms${suffix(u)}`,
+  },
   // ---- Eliza Cloud SSO / Delegation ----
   {
     id: "eliza_cloud",
@@ -372,11 +377,6 @@ export const BUILTIN_TWIN_REWRITE_RULES: readonly TwinFetchRewriteRule[] = [
     id: "indeed_mcp",
     match: (u) => u.hostname.toLowerCase() === "mcp.indeed.com",
     rewrite: (u, base) => `${base}/mcp/jobs${u.search}`,
-  },
-  {
-    id: "osm_tiles",
-    match: (u) => u.hostname.toLowerCase() === "tile.openstreetmap.org",
-    rewrite: (u, base) => `${base}/tiles${u.pathname}${u.search}`,
   },
   {
     id: "meetup_graphql",

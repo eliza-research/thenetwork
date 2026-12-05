@@ -90,6 +90,11 @@ describe("core engine matchmaking criteria upgrades", () => {
     const flipped = solveChooSiowIPFP([{ a: "b", b: "a", surplus: 0.55, uA: 0.15, uB: 0.95 }], budget);
     expect(flipped.shadowPrice.get("b")!).toBeCloseTo(asym.shadowPrice.get("b")!, 6);
     expect(flipped.shadowPrice.get("a")!).toBeCloseTo(asym.shadowPrice.get("a")!, 6);
+
+    // Exact Choo-Siow budget / mass conservation even under strong uA != uB asymmetry.
+    const muAB = asym.mu.get("a|b") ?? 0;
+    expect((asym.unmatchedMass.get("a") ?? 0) + muAB).toBeCloseTo(budget.get("a")!, 3);
+    expect((asym.unmatchedMass.get("b") ?? 0) + muAB).toBeCloseTo(budget.get("b")!, 3);
   });
 
   test("chooSiowShrinkageWeight ramps smoothly over N=6..20 and marketContextFor applies smooth equilibrium", () => {

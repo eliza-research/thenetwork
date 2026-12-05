@@ -206,7 +206,7 @@ export interface TwinTrafficSnapshot {
   readonly blockedEgressUrls: readonly string[];
 }
 
-export interface FullAppSimOptions {
+export interface FullAppLifecycleStackOptions {
   readonly startMs?: number;
   readonly seed?: number;
   readonly otpProvider?: "twilio" | "blooio";
@@ -317,7 +317,7 @@ function hostOfUrl(rawUrl: string): string {
 
 let fullAppSimSeq = 0;
 
-export async function startFullAppSim(opts: FullAppSimOptions = {}): Promise<FullAppSimStack> {
+export async function startFullAppSim(opts: FullAppLifecycleStackOptions = {}): Promise<FullAppSimStack> {
   if (!pgAvailable) {
     throw new Error("startFullAppSim requires local Postgres on :54339");
   }
@@ -482,8 +482,9 @@ export async function startFullAppSim(opts: FullAppSimOptions = {}): Promise<Ful
       NETWORK_CALENDAR_REVEAL_LINKS: "1",
       NETWORK_CALENDAR_FREE_BUSY_SECRET: fleet.elizaCloud.calendarSecret,
       NETWORK_CLOUD_DELIVERY_ORIGIN: fleet.elizaCloud.httpsOrigin,
-      MARKETING_ATTRIBUTION_URL: `${marketing.url}/api/webhooks/attribution`,
+      MARKETING_ATTRIBUTION_URL: `${marketing.url}/api/webhooks/network-attribution`,
       MARKETING_ATTRIBUTION_SECRET: FULL_APP_SIM_ATTRIBUTION_SECRET,
+      MARKETING_ATTRIBUTION_TOKEN: FULL_APP_SIM_MARKETING_TOKEN,
       JUDGE_PROVIDER: "surplus",
       JUDGE_MODEL: "gpt-6-luna",
       RECOMMENDER_PROVIDER: "surplus",
@@ -491,6 +492,7 @@ export async function startFullAppSim(opts: FullAppSimOptions = {}): Promise<Ful
       OPS_HEARTBEAT_URL: fleet.webhooksSink.opsHeartbeatUrl,
       ALERT_WEBHOOK_URL: fleet.webhooksSink.alertWebhookUrl,
       TELEMETRY_SINK_URL: fleet.webhooksSink.telemetrySinkUrl,
+      OBSERVATORY_TILE_URL: fleet.webhooksSink.tileUrlTemplate,
       OBS_TILE_URL: fleet.webhooksSink.tileUrlTemplate,
       WORK_EMAIL_WEBHOOK_SECRET: fleet.workComms.workEmailApiKey,
     };
@@ -1168,5 +1170,4 @@ export function simPhone(index: number): string {
 
 export { DAY, HOUR };
 export { runFullAppLifecycle, type RunFullAppLifecycleOptions } from "./fullAppScenario.ts";
-
-export * from "./fullAppWorldSim.ts";
+export { runFullAppSimulation, signTestAttributionHeader } from "./fullAppWorldSim.ts";

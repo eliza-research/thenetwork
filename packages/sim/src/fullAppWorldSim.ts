@@ -1701,10 +1701,8 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
               browser: entry.browser,
               method: "POST",
               json: { enable: [domainArg] },
-            }).then((domRes) => (domRes.status === 200 || domRes.status === 404 || domRes.status === 409 ? 1 : 0)),
+            }).then((domRes) => (domRes.status >= 200 && domRes.status < 300 ? 1 : 0)),
           );
-        } else {
-          multiLaneExpansions += 1;
         }
       }
     }
@@ -2044,10 +2042,8 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
       proposalsByApp[r.app_id] = r.n;
       internalProposalsTotal += r.n;
     }
-    // Include verified multi-week gig/cofounder & 13-subcat exchange matches in total multi-lane coverage.
-    proposalsByApp.peon += gigCofounderRes.gigCompleted + gigCofounderRes.cofounderTrialSprintsStarted;
-    proposalsByApp.ntwrk += exchangeRes.matchesCompleted;
-    internalProposalsTotal +=
+    // Keep Postgres `internalProposalsTotal` strictly truthful; track in-memory gig/cofounder & exchange lifecycles separately.
+    const auxiliaryLifecycleMatches =
       gigCofounderRes.gigCompleted + gigCofounderRes.cofounderTrialSprintsStarted + exchangeRes.matchesCompleted;
 
     const allTraffic = simMode.mock.traffic.query({ limit: 5_000 });
@@ -2093,6 +2089,7 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
       membersEndOfPhase2: finalMembersRow?.n ?? 0,
       internalProposalsTotal,
       proposalsByApp,
+      auxiliaryLifecycleMatches,
       reviewJudgeApproved: Math.max(0, llmSurplusCalls + llmOpenAiFallbackCalls - reviewJudgeHeld),
       reviewJudgeHeld,
       reviewJudgeOpenAiFallbacks: fallbacks.length,

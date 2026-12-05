@@ -200,6 +200,13 @@ export function buildMockServicesEnv(
     MARKETING_WDA_URL: `${base}/wda`,
     MARKETING_ADB_MOCK_URL: `${base}/wda/adb`,
 
+    // Work-Comms (Work-Intro Email + Video Meetings / Daily.co)
+    WORK_EMAIL_API_URL: `${base}/work-comms/work-email`,
+    WORK_EMAIL_API_KEY: "sim-work-email-api-key",
+    WORK_EMAIL_WEBHOOK_SECRET: "sim-work-email-webhook-secret-32b",
+    VIDEO_MEETING_API_URL: `${base}/work-comms/video`,
+    VIDEO_MEETING_API_KEY: "sim-video-meeting-api-key",
+
     // Webhooks, Heartbeats & Telemetry Sinks
     ALERT_WEBHOOK_URL: `${base}/webhooks-sink/ops/alert`,
     OPS_HEARTBEAT_URL: `${base}/webhooks-sink/ops/heartbeat`,

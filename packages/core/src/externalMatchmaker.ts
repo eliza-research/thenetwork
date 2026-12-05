@@ -1775,15 +1775,15 @@ function normalizeFacetToken(raw: string): string {
   return raw.trim().toLowerCase();
 }
 
-function prospectFacetTokens(facets: Readonly<Record<string, string | boolean>>): string[] {
+function prospectFacetTokens(facets: Readonly<Record<string, string | number | boolean>>): string[] {
   const out: string[] = [];
   for (const [rawKey, val] of Object.entries(facets)) {
     const k = normalizeFacetToken(rawKey);
     if (!k) continue;
     if (val === true) {
       out.push(k);
-    } else if (typeof val === "string") {
-      const v = normalizeFacetToken(val);
+    } else if (typeof val === "string" || (typeof val === "number" && Number.isFinite(val))) {
+      const v = normalizeFacetToken(String(val));
       if (!v) continue;
       if (k === "interest" || k === "activity") {
         for (const piece of v.split(/[,;/]+/)) {
@@ -1793,9 +1793,27 @@ function prospectFacetTokens(facets: Readonly<Record<string, string | boolean>>)
             out.push(item);
           }
         }
+      } else if (k === "dealbreaker" || k === "slop:dealbreaker") {
+        for (const piece of v.split(/[,;/]+/)) {
+          const item = piece.trim();
+          if (item) {
+            out.push(`dealbreaker:${item}`);
+            out.push(`slop:dealbreaker:${item}`);
+          }
+        }
       } else {
         out.push(`${k}:${v}`);
-        if (k === "smoking" || k === "drinking" || k === "wants_kids" || k === "has_kids" || k === "politics" || k === "religion" || k === "goal") {
+        if (
+          k === "smoking"
+          || k === "drinking"
+          || k === "wants_kids"
+          || k === "has_kids"
+          || k === "politics"
+          || k === "religion"
+          || k === "goal"
+          || k === "age_min"
+          || k === "age_max"
+        ) {
           out.push(`slop:${k}:${v}`);
         }
       }

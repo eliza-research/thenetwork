@@ -1,9 +1,58 @@
 import { describe, expect, test } from "vitest";
 import { DAY, HOUR, SimClock } from "@thenetwork/core";
+import { scopeAnalyticsSqlToApp, validateReadOnlyAnalyticsSql } from "../src/analytics.ts";
+import { createServer } from "../src/server.ts";
 import { RealSource } from "../src/sources/real.ts";
 import { dropDb, migratedDb, pgAvailable } from "../../../packages/platform/test/pg.ts";
 
 describe("Observatory RealSource SimClock injection", () => {
+  test("scopeAnalyticsSqlToApp aligns with migration 0124 shared/all visibility", () => {
+    const q1 = validateReadOnlyAnalyticsSql("SELECT count(*) FROM analytics.trajectory_manifests");
+    expect(q1.ok).toBe(true);
+    if (q1.ok) {
+      const scoped = scopeAnalyticsSqlToApp(q1.sql, "friends");
+      expect(scoped).toContain("app_id IN ('friends', 'shared')");
+    }
+    const q2 = validateReadOnlyAnalyticsSql("SELECT count(*) FROM analytics.outreach_hourly");
+    expect(q2.ok).toBe(true);
+    if (q2.ok) {
+      const scoped = scopeAnalyticsSqlToApp(q2.sql, "slop");
+      expect(scoped).toContain("app_id IN ('slop', 'all')");
+    }
+  });
+
+  test("createServer uses injected SimClock for audit timestamps and WS ticket expiry", async () => {
+    const startMs = Date.UTC(2026, 9, 10, 14, 0, 0);
+    const clock = new SimClock(startMs);
+    const auditEntries: Array<{ at: number; action: string }> = [];
+    const srv = await createServer({
+      port: 0,
+      mode: "game",
+      clock,
+      token: "simclock-test-token-12345678901234567890",
+      peopleUrl: false,
+      staffRolesUrl: false,
+      audit: {
+        kind: "file",
+        write: async (entry) => { auditEntries.push({ at: entry.at, action: entry.action }); },
+        list: async () => [],
+        close: async () => {},
+      },
+    });
+    try {
+      const res = await fetch(`${srv.url}/api/ws-ticket`, {
+        method: "POST",
+        headers: { authorization: "Bearer simclock-test-token-12345678901234567890" },
+      });
+      expect(res.status).toBe(200);
+      const body = (await res.json()) as { ticket?: string };
+      expect(body.ticket).toBeTruthy();
+      expect(auditEntries.every(e => e.at === startMs)).toBe(true);
+    } finally {
+      await srv.stop();
+    }
+  });
+
   test("tracks injected SimClock instead of wall clock without database", () => {
     const startMs = Date.UTC(2026, 9, 10, 14, 0, 0);
     const clock = new SimClock(startMs);

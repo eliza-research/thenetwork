@@ -265,6 +265,7 @@ export interface Phase2Metrics {
   readonly membersEndOfPhase2: number;
   readonly internalProposalsTotal: number;
   readonly proposalsByApp: Readonly<Record<AppId, number>>;
+  readonly auxiliaryLifecycleMatches?: number;
   readonly reviewJudgeApproved: number;
   readonly reviewJudgeHeld: number;
   readonly reviewJudgeOpenAiFallbacks: number;

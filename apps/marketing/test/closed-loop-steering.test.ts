@@ -337,4 +337,140 @@ describe("Wave 2A: Closed-Loop Network <-> Marketing Steering & Attribution", ()
       await sql.close();
     }
   });
+
+  it("delegates /api/webhooks/attribution to canonical /network-attribution (hashed memberId + cross-route dedupe) and dedupes blooio/twilio/rentahuman replays", async () => {
+    const clock = new SimClock(EPOCH_MS);
+    const store = new MemoryMarketingStore({ clock });
+    const camp = await store.createCampaign({
+      slug: "nyc-attr-dedupe",
+      name: "NYC Attribution Dedupe",
+      city: "nyc",
+      appId: "friends",
+    });
+    const secret = "webhook-dedupe-secret-0123456789abcdef";
+    const blooioSecret = "blooio-dedupe-secret-0123456789abcdef";
+    const srv = await createMarketingServer({
+      store,
+      clock,
+      port: 0,
+      hostname: "127.0.0.1",
+      token: "dedupe-token-0123456789abcdef",
+      env: {
+        NODE_ENV: "test",
+        MARKETING_ENV: "dev",
+        PLATFORM_ENV: "dev",
+        MARKETING_ATTRIBUTION_SECRET: secret,
+        MARKETING_WEBHOOK_SECRET: secret,
+        BLOOIO_WEBHOOK_SECRET: blooioSecret,
+        TWILIO_AUTH_TOKEN: secret,
+        RENTAHUMAN_WEBHOOK_SECRET: secret,
+      },
+    });
+    try {
+      // 1. /api/webhooks/attribution hashes memberId and dedupes cross-route with /api/webhooks/network-attribution
+      const rawMemberId = "mbr_raw_sensitive_999";
+      const attrBody = JSON.stringify({
+        app: "friends",
+        city: "nyc",
+        memberId: rawMemberId,
+        isAdultVerified: true,
+        attribution: { utmCampaign: camp.slug, utmSource: "qr" },
+      });
+      const attrSig = `sha256=${createHmac("sha256", secret).update(attrBody, "utf8").digest("hex")}`;
+      const r1 = await fetch(`${srv.url}/api/webhooks/attribution`, {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-attribution-signature": attrSig },
+        body: attrBody,
+      });
+      expect(r1.status).toBe(200);
+      const j1 = (await r1.json()) as { ok: boolean; recorded: boolean; replayed?: boolean; campaignId: string };
+      expect(j1.ok).toBe(true);
+      expect(j1.recorded).toBe(true);
+      expect(j1.campaignId).toBe(camp.id);
+
+      // Replaying the same payload to /api/webhooks/network-attribution must dedupe!
+      const r2 = await fetch(`${srv.url}/api/webhooks/network-attribution`, {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-network-attribution-signature": attrSig },
+        body: attrBody,
+      });
+      expect(r2.status).toBe(200);
+      const j2 = (await r2.json()) as { ok: boolean; recorded: boolean; replayed?: boolean };
+      expect(j2.replayed).toBe(true);
+      expect(j2.recorded).toBe(false);
+
+      const events = await store.listAttributionEvents({ campaignId: camp.id });
+      expect(events).toHaveLength(1);
+      expect(JSON.stringify(events[0].metadata)).not.toContain(rawMemberId);
+
+      // 2. Blooio replay dedupe
+      const blooioBody = JSON.stringify({
+        id: "evt_blooio_replay_1",
+        type: "message.received",
+        data: { message_id: "msg_blooio_1", from: "+12125550191", text: "Hello there" },
+      });
+      const blooioTs = Math.floor(clock.now() / 1000);
+      const blooioSig = `t=${blooioTs},v1=${createHmac("sha256", blooioSecret).update(`${blooioTs}.${blooioBody}`).digest("hex")}`;
+      const b1 = await fetch(`${srv.url}/api/webhooks/blooio`, {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-blooio-signature": blooioSig },
+        body: blooioBody,
+      });
+      expect(b1.status).toBe(200);
+      const b2 = await fetch(`${srv.url}/api/webhooks/blooio`, {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-blooio-signature": blooioSig },
+        body: blooioBody,
+      });
+      expect(b2.status).toBe(200);
+      expect(((await b2.json()) as { replayed?: boolean }).replayed).toBe(true);
+
+      // 3. RentAHuman replay dedupe
+      const rahBody = JSON.stringify({
+        id: "evt_rah_replay_1",
+        event: "bounty.updated",
+        data: { bounty_id: "bty_99", status: "completed" },
+      });
+      const rahSig = `sha256=${createHmac("sha256", secret).update(rahBody, "utf8").digest("hex")}`;
+      const rah1 = await fetch(`${srv.url}/api/webhooks/rentahuman`, {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-rentahuman-signature": rahSig },
+        body: rahBody,
+      });
+      expect(rah1.status).toBe(200);
+      const rah2 = await fetch(`${srv.url}/api/webhooks/rentahuman`, {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-rentahuman-signature": rahSig },
+        body: rahBody,
+      });
+      expect(rah2.status).toBe(200);
+      expect(((await rah2.json()) as { replayed?: boolean }).replayed).toBe(true);
+
+      // 4. Twilio SMS replay dedupe
+      const twilioUrl = `${srv.url}/api/webhooks/twilio`;
+      const twilioParams: Record<string, string> = {
+        MessageSid: "SM_REPLAY_0001",
+        From: "+12125550192",
+        Body: "Interested in the meetup",
+      };
+      const twilioBase = twilioUrl + Object.keys(twilioParams).sort().map((k) => `${k}${twilioParams[k]}`).join("");
+      const twilioSig = createHmac("sha1", secret).update(twilioBase, "utf8").digest("base64");
+      const twilioForm = new URLSearchParams(twilioParams).toString();
+      const tw1 = await fetch(twilioUrl, {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded", "x-twilio-signature": twilioSig },
+        body: twilioForm,
+      });
+      expect(tw1.status).toBe(200);
+      const tw2 = await fetch(twilioUrl, {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded", "x-twilio-signature": twilioSig },
+        body: twilioForm,
+      });
+      expect(tw2.status).toBe(200);
+      expect(((await tw2.json()) as { replayed?: boolean }).replayed).toBe(true);
+    } finally {
+      await srv.stop();
+    }
+  });
 });

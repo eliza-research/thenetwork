@@ -7,7 +7,7 @@ import { ALL_TEEN_GATE_NAMES } from "../../packages/sim/src/fullAppTypes.ts";
 import { pgAvailable, runFullAppSimulation } from "../../packages/sim/src/fullAppSim.ts";
 
 if (!pgAvailable && process.env.REQUIRE_PG === "1") {
-  throw new Error("tests/e2e/full-app-sim.e2e.test.ts needs Postgres (REQUIRE_PG=1)");
+  throw new Error("tests/e2e/full-app-world-sim.e2e.test.ts needs Postgres (REQUIRE_PG=1)");
 }
 
 const TIMEOUT_MS = 120_000;
