@@ -34,6 +34,10 @@ describe("calendar invite request", () => {
     }
     expect(calendarInviteRequest("I want a calendar invite on 2026-12-10 at 18:30"))
       .toEqual({ localStart: "2026-12-10 18:30" });
+    expect(calendarInviteRequest("I want a calendar invite on 2026-12-10 at 18:30 for my meeting"))
+      .toEqual({ localStart: "2026-12-10 18:30" });
+    expect(calendarInviteRequest("I want a calendar invite for our meeting"))
+      .toEqual({});
   });
 
   test("a refusal, a quote or a question about invites does not ask for one", () => {
