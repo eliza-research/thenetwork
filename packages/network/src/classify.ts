@@ -1012,7 +1012,7 @@ function areaMatchRejected(sentence: string, matchIndex: number, matchLength: nu
   const before = sentence.slice(0, matchIndex);
   if (/\b(?:anywhere|anything|everywhere|everything)\s+(?:but|except)\s*$/i.test(before)) return true;
   const clause = (before.split(/[,;:]|\b(?:but|though|however)\b/).pop() ?? "")
-    .replace(/\bnot only\b/gi, " ").replace(/\bcan'?t wait\b/gi, " ").replace(/\bno wait\b/gi, " ");
+    .replace(/\bnot only\b/gi, " ").replace(/\bcan'?t wait\b/gi, " ").replace(/\bno (?:wait|doubt|worries|problem)\b/gi, " ");
   if (/\b(?:not|never|no longer|no more|don't|do not|doesn't|does not|didn't|did not|can't|cannot|won't|wouldn't|no)\b/i.test(clause)) return true;
   const after = sentence.slice(matchIndex + matchLength).split(/[,;:]/)[0] ?? "";
   return /\b(?:anymore|no longer|no more)\b|\bnot\s+(?:for me|anymore|where)\b|\bisn'?t\s+for me\b/i.test(after);
