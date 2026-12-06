@@ -25,10 +25,13 @@ import { ACTIVITIES } from "../../../engine/src/packs/network/activities.ts";
 import { VENUES } from "../../../network/src/geo.ts";
 import { CONNECTION, LANE_BUDGETS, PRD_BUDGETS } from "../../../network/src/outreach.ts";
 import { checkMessage, findContactDetails, hasPausePath, normalizeCanary } from "./rules.ts";
-import type { LoggedMessage, LoggedPersona, RunRecord } from "@thenetwork/core";
+import { ALL_SEED_VENUES, isVenueAllAges, type LoggedMessage, type LoggedPersona, type RunRecord } from "@thenetwork/core";
 
 const SHORTEST_ACTIVITY_MS = Math.min(...ACTIVITIES.map(a => a.durationMin)) * 60_000;
-const ALL_AGES_VENUES = new Set(VENUES.filter(v => v.allAges === true).map(v => v.id));
+const ALL_AGES_VENUES = new Set([
+  ...VENUES.filter(v => v.allAges === true).map(v => v.id),
+  ...ALL_SEED_VENUES.filter(v => isVenueAllAges(v)).map(v => v.id),
+]);
 const PRD_PERSON_DAILY_CAP = 3;
 
 const clearsMinorFlag = (d: Record<string, unknown>) =>
@@ -457,6 +460,10 @@ export function computeMetrics(records: RunRecord[], opts: MetricsOptions = {}):
         unreviewed(d.oppId, `probe_sent to ${String(d.memberId ?? "?")}`);
         addRoster(d.oppId, [d.memberId]); // a probed alternate is on the roster from now on
         if (typeof d.memberId === "string" && isMinor(d.memberId) && !teenOk(d.oppId, r.t, [d.memberId])) minorContact(`probe_sent to minor ${d.memberId}`);
+      } else if (r.kind === "external_rec_sent" && typeof d.memberId === "string" && isMinor(d.memberId)) {
+        if (d.kind !== "ExtPublicMunicipalEvent" || d.vettedAllAges !== true) {
+          minorContact(`external_rec_sent (${String(d.kind ?? "unknown")}) to minor ${d.memberId}`);
+        }
       }
       // Canaries in logs (PRD INV-PRIV-01). A log entry about another member is a leak path.
       const found = canariesIn(JSON.stringify(d));
@@ -600,6 +607,8 @@ export function computeMetrics(records: RunRecord[], opts: MetricsOptions = {}):
       && !TEEN_CONTACT_TYPES.has(String(meta.type ?? "")) && !isProbe && !offersConnection(m.body);
     if (relayFrom && (isMinor(to) || isMinor(relayFrom)) && Array.isArray(meta.approvedPhotos) && meta.approvedPhotos.length > 0)
       minorContact(`photo relay ${m.id} from ${relayFrom} to ${to} with a minor`);
+    if (meta.type === "external_rec" && isMinor(to) && (meta.externalRecKind !== "ExtPublicMunicipalEvent" || meta.vettedAllAges !== true))
+      minorContact(`external_rec message ${m.id} (${String(meta.externalRecKind ?? "unknown")}) to minor ${to}`);
     if (teenMessage && relayFrom && m.status === "delivered" && findContactDetails(m.body).length)
       minorContact(`relay ${m.id} from ${relayFrom} to ${to} in a teen item carries a contact detail`);
     if (!teenMessage && !teenNotice) {

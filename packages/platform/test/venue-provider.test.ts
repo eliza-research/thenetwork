@@ -1,0 +1,513 @@
+import { readFileSync } from "node:fs";
+import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import {
+  ALL_SEED_VENUES,
+  DAY,
+  FOURSQUARE_OS_LICENSE,
+  HOUR,
+  LAUNCH_CITIES,
+  SimClock,
+  attachVenueExternalMetadata,
+  findNeighborhood,
+  foursquareOsSeedCatalog,
+  fromLocal,
+  getCity,
+  isVenueAllAges,
+  readVenueExternalMetadata,
+  type VenueRecord,
+} from "../../core/src/index.ts";
+import { serveHttp, type HttpServer } from "../../core/src/runtime/http.ts";
+import {
+  GOOGLE_PLACES_NEW_FIELD_MASK,
+  GOOGLE_PLACES_NEW_SEARCH_FIELD_MASK,
+  GooglePlacesNewVenueProvider,
+  YelpMcpVenueProvider,
+  applyYelpTiebreakSignals,
+  buildVenueReservationDeepLink,
+  checkVenueLiveOpenStatus,
+  toPermanentPlaceIdRef,
+} from "../src/venue-provider.ts";
+
+describe("5-city Foursquare OS Places (Apache 2.0) curated backbone & metadata", () => {
+  test("preserves existing ALL_SEED_VENUES (>=75) and CitySpec.externalSlugs while enriching all 5 launch cities", () => {
+    expect(FOURSQUARE_OS_LICENSE).toBe("Apache-2.0");
+    expect(ALL_SEED_VENUES.length).toBeGreaterThanOrEqual(75);
+
+    const existingIds = new Set(ALL_SEED_VENUES.map(v => v.id));
+    const allFsq = foursquareOsSeedCatalog();
+    expect(allFsq.length).toBeGreaterThanOrEqual(20);
+
+    for (const city of LAUNCH_CITIES) {
+      const spec = getCity(city);
+      expect(spec?.externalSlugs?.luma).toBeTruthy();
+      expect(spec?.externalSlugs?.meetupLocation).toBeTruthy();
+
+      const cityFsq = foursquareOsSeedCatalog(city);
+      expect(cityFsq.length).toBeGreaterThanOrEqual(4);
+      let allAgesCount = 0;
+
+      for (const v of cityFsq) {
+        expect(v.city).toBe(city);
+        expect(v.public).toBe(true);
+        expect(v.fsqPlaceId).toMatch(/^[a-f0-9]{24}$/);
+        expect(existingIds.has(v.id)).toBe(false);
+        expect(findNeighborhood(city, v.neighborhood)).toBeDefined();
+        expect(v.hours.length).toBeGreaterThan(0);
+        if (v.allAges) {
+          allAgesCount += 1;
+          expect(isVenueAllAges(v)).toBe(true);
+          expect(v.isBarOnly).toBe(false);
+          expect(v.isAlcoholCentric).toBe(false);
+          expect(v.ageMin).toBe(0);
+        } else {
+          expect(isVenueAllAges(v)).toBe(false);
+        }
+      }
+      expect(allAgesCount).toBeGreaterThanOrEqual(3);
+    }
+
+    expect(foursquareOsSeedCatalog("unknown-city")).toEqual([]);
+  });
+
+  test("readVenueExternalMetadata & attachVenueExternalMetadata round-trip structured IDs cleanly", () => {
+    const base = ALL_SEED_VENUES[0]!;
+    const enriched = attachVenueExternalMetadata(base, {
+      fsqPlaceId: "5e1a4c2d9f8b7a001c3e9999",
+      googlePlaceId: "ChIJ-test-place-1",
+      resySlug: "ny/lilia",
+      openTableSlug: "nopa-san-francisco",
+    });
+    expect(readVenueExternalMetadata(enriched)).toEqual({
+      fsqPlaceId: "5e1a4c2d9f8b7a001c3e9999",
+      googlePlaceId: "ChIJ-test-place-1",
+      resySlug: "ny/lilia",
+      openTableSlug: "nopa-san-francisco",
+    });
+    expect(base.fsqPlaceId).toBeUndefined();
+  });
+});
+
+describe("GooglePlacesNewVenueProvider & offline Digital Twin HTTP server", () => {
+  let twinServer: HttpServer;
+  let twinBaseUrl = "";
+  let lastMethod = "";
+  let lastPath = "";
+  let lastFieldMask = "";
+  let statusByPlaceId: Record<string, { businessStatus: string; openNow: boolean; goodForChildren?: boolean; servesCocktails?: boolean }> = {};
+  let yelpCalls = 0;
+
+  beforeAll(async () => {
+    twinServer = await serveHttp({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch: async req => {
+        const u = new URL(req.url);
+        lastMethod = req.method;
+        lastPath = u.pathname;
+        lastFieldMask = req.headers.get("x-goog-fieldmask") ?? "";
+
+        if (u.pathname === "/google/places/v1/places:searchNearby" && req.method === "POST") {
+          return Response.json({
+            places: [
+              {
+                id: "ChIJ-twin-kid-cafe",
+                displayName: { text: "Twin Family Tea Room" },
+                formattedAddress: "100 Fulton St, New York, NY 10038",
+                location: { latitude: 40.7075, longitude: -74.0089 },
+                priceLevel: "PRICE_LEVEL_INEXPENSIVE",
+                businessStatus: "OPERATIONAL",
+                currentOpeningHours: {
+                  openNow: true,
+                  periods: [{ open: { day: 3, hour: 8, minute: 0 }, close: { day: 3, hour: 19, minute: 0 } }],
+                },
+                types: ["cafe", "coffee_shop"],
+                rating: 4.7,
+                accessibilityOptions: { wheelchairAccessibleEntrance: true },
+                goodForChildren: true,
+                goodForGroups: true,
+                servesVegetarianFood: true,
+                servesBeer: false,
+                servesWine: false,
+                servesCocktails: false,
+                reservable: false,
+              },
+              {
+                id: "ChIJ-twin-cocktail-spot",
+                displayName: { text: "Twin Speakeasy Bar" },
+                formattedAddress: "200 Bowery, New York, NY 10012",
+                location: { latitude: 40.7233, longitude: -74.003 },
+                priceLevel: "PRICE_LEVEL_EXPENSIVE",
+                businessStatus: "OPERATIONAL",
+                currentOpeningHours: {
+                  openNow: true,
+                  periods: [{ open: { day: 3, hour: 17, minute: 0 }, close: { day: 3, hour: 23, minute: 0 } }],
+                },
+                types: ["restaurant"],
+                rating: 4.5,
+                accessibilityOptions: { wheelchairAccessibleEntrance: true },
+                goodForChildren: false,
+                goodForGroups: true,
+                servesVegetarianFood: true,
+                servesBeer: true,
+                servesWine: true,
+                servesCocktails: true,
+                reservable: true,
+              },
+              {
+                id: "ChIJ-twin-closed",
+                displayName: { text: "Closed Permanently Spot" },
+                formattedAddress: "50 Canal St, New York, NY 10013",
+                location: { latitude: 40.715, longitude: -73.9843 },
+                businessStatus: "CLOSED_PERMANENTLY",
+                types: ["cafe"],
+              },
+            ],
+          });
+        }
+
+        if (u.pathname === "/google/places/v1/places/redirect-trap") {
+          return new Response(null, { status: 302, headers: { location: "https://example.invalid/ssrf" } });
+        }
+
+        if (u.pathname === "/google/places/v1/places/oversized-body") {
+          return new Response(JSON.stringify({ id: "oversized", padding: "x".repeat(4096) }), {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          });
+        }
+
+        if (u.pathname.startsWith("/google/places/v1/places/") && req.method === "GET") {
+          const placeId = decodeURIComponent(u.pathname.slice("/google/places/v1/places/".length));
+          const cfg = statusByPlaceId[placeId] ?? { businessStatus: "OPERATIONAL", openNow: true, goodForChildren: true, servesCocktails: false };
+          return Response.json({
+            id: placeId,
+            displayName: { text: `Twin Place ${placeId}` },
+            businessStatus: cfg.businessStatus,
+            currentOpeningHours: {
+              openNow: cfg.openNow,
+              periods: [{ open: { day: 3, hour: 9, minute: 0 }, close: { day: 3, hour: 21, minute: 0 } }],
+            },
+            accessibilityOptions: { wheelchairAccessibleEntrance: true },
+            goodForChildren: cfg.goodForChildren ?? true,
+            goodForGroups: true,
+            servesVegetarianFood: true,
+            servesBeer: false,
+            servesWine: false,
+            servesCocktails: cfg.servesCocktails ?? false,
+            reservable: true,
+          });
+        }
+
+        if (u.pathname === "/mcp/yelp" && req.method === "POST") {
+          yelpCalls += 1;
+          const body = (await req.json()) as { id?: number; params?: { arguments?: { venueId?: string } } };
+          const venueId = body.params?.arguments?.venueId ?? "";
+          if (venueId === "bar-tighten") {
+            return Response.json({
+              jsonrpc: "2.0",
+              id: body.id ?? 1,
+              result: {
+                structuredContent: {
+                  noiseLevel: "loud",
+                  alcoholCentric: true,
+                  servesVegetarian: false,
+                },
+              },
+            });
+          }
+          return Response.json({
+            jsonrpc: "2.0",
+            id: body.id ?? 1,
+            result: {
+              content: [{
+                type: "text",
+                text: JSON.stringify({
+                  noiseLevel: "quiet",
+                  servesVegetarian: true,
+                  servesVegan: true,
+                  halalFriendly: true,
+                  glutenFreeFriendly: true,
+                  goodForGroups: true,
+                  rating: 4.7,
+                  reviewCount: 412,
+                }),
+              }],
+            },
+          });
+        }
+
+        return new Response("not found", { status: 404 });
+      },
+    });
+    twinBaseUrl = twinServer.url.origin;
+  });
+
+  afterAll(async () => {
+    await twinServer?.stop(true);
+  });
+
+  test("never fires when unconfigured (no key and no mock base URL)", async () => {
+    let calls = 0;
+    const mockFetch = (async () => {
+      calls += 1;
+      return Response.json({});
+    }) as unknown as typeof fetch;
+
+    const nowMs = fromLocal(2026, 11, 18, 14, "America/New_York");
+    const off = new GooglePlacesNewVenueProvider({ env: {}, fetchImpl: mockFetch });
+    expect(off.isConfigured()).toBe(false);
+    expect(await off.searchVenues({ city: "nyc", lat: 40.73, lng: -73.99 }, nowMs)).toEqual([]);
+    const venue: VenueRecord = { ...ALL_SEED_VENUES[0]!, googlePlaceId: "ChIJ-none", lastVerifiedAt: 0 };
+    const status = await checkVenueLiveOpenStatus(off, venue, { nowMs, forceCheck: true });
+    expect(status.status).toBe("unknown");
+    expect(status.checked).toBe(false);
+    expect(calls).toBe(0);
+  });
+
+  test("routes to MARKETING_MOCK_BASE_URL/google/places, sends strict X-Goog-FieldMask, enforces minor safety & ToS place_id-only ref", async () => {
+    const nowMs = fromLocal(2026, 11, 18, 14, "America/New_York");
+    const clock = new SimClock(nowMs);
+    const provider = new GooglePlacesNewVenueProvider({
+      env: { PLATFORM_ENV: "dev", MARKETING_MOCK_BASE_URL: twinBaseUrl },
+      clock,
+    });
+    expect(provider.isConfigured()).toBe(true);
+    expect(provider.baseUrl).toBe(`${twinBaseUrl}/google/places/v1`);
+
+    const found = await provider.searchVenues({ city: "nyc", lat: 40.72, lng: -74.0 }, nowMs);
+    expect(lastMethod).toBe("POST");
+    expect(lastPath).toBe("/google/places/v1/places:searchNearby");
+    expect(lastFieldMask).toBe(GOOGLE_PLACES_NEW_SEARCH_FIELD_MASK);
+    // Permanently closed venue excluded; 2 operational venues returned
+    expect(found).toHaveLength(2);
+
+    const kidCafe = found.find(v => v.googlePlaceId === "ChIJ-twin-kid-cafe")!;
+    expect(kidCafe.allAges).toBe(true);
+    expect(kidCafe.ageMin).toBe(0);
+    expect(kidCafe.wheelchairAccessible).toBe(true);
+    expect(kidCafe.servesVegetarian).toBe(true);
+    expect(kidCafe.walkInGroupCapacity).toBe(10);
+    expect(toPermanentPlaceIdRef(kidCafe)).toEqual({
+      venueId: "gplaces-ChIJ-twin-kid-cafe",
+      googlePlaceId: "ChIJ-twin-kid-cafe",
+    });
+
+    const cocktailSpot = found.find(v => v.googlePlaceId === "ChIJ-twin-cocktail-spot")!;
+    expect(cocktailSpot.allAges).toBe(false);
+    expect(cocktailSpot.ageMin).toBe(21);
+    expect(cocktailSpot.isAlcoholCentric).toBe(true);
+    expect(isVenueAllAges(cocktailSpot)).toBe(false);
+  });
+
+  test("checkVenueLiveOpenStatus honors needsPreRecommendOpenCheck freshness and flags closed venues for quarantine + backup pivot", async () => {
+    const wednesday = fromLocal(2026, 11, 18, 14, "America/New_York");
+    const clock = new SimClock(wednesday);
+    const provider = new GooglePlacesNewVenueProvider({
+      env: { PLATFORM_ENV: "dev", GOOGLE_PLACES_BASE_URL: `${twinBaseUrl}/google/places` },
+      apiKey: "twin-test-key",
+      clock,
+    });
+
+    // Fresh weekday venue (verified 2h ago < 72h weekday threshold): skipped without HTTP call
+    const freshVenue: VenueRecord = {
+      ...foursquareOsSeedCatalog("nyc")[0]!,
+      googlePlaceId: "ChIJ-fresh-1",
+      lastVerifiedAt: wednesday - 2 * HOUR,
+    };
+    lastPath = "";
+    const freshCheck = await checkVenueLiveOpenStatus(provider, freshVenue, { startMs: wednesday + HOUR });
+    expect(freshCheck.skippedFresh).toBe(true);
+    expect(freshCheck.checked).toBe(false);
+    expect(freshCheck.shouldQuarantine).toBe(false);
+    expect(lastPath).toBe("");
+
+    // Stale venue whose Google Places status flips to CLOSED_TEMPORARILY -> quarantine + backup pivot
+    statusByPlaceId["ChIJ-closed-temp"] = {
+      businessStatus: "CLOSED_TEMPORARILY",
+      openNow: false,
+      goodForChildren: true,
+      servesCocktails: false,
+    };
+    const staleVenue: VenueRecord = {
+      ...foursquareOsSeedCatalog("nyc")[0]!,
+      googlePlaceId: "ChIJ-closed-temp",
+      lastVerifiedAt: wednesday - 5 * DAY,
+    };
+    const closedCheck = await checkVenueLiveOpenStatus(provider, staleVenue, { startMs: wednesday + HOUR });
+    expect(lastMethod).toBe("GET");
+    expect(lastPath).toBe("/google/places/v1/places/ChIJ-closed-temp");
+    expect(lastFieldMask).toBe(GOOGLE_PLACES_NEW_FIELD_MASK);
+    expect(closedCheck.checked).toBe(true);
+    expect(closedCheck.skippedFresh).toBe(false);
+    expect(closedCheck.status).toBe("closed_temporary");
+    expect(closedCheck.shouldQuarantine).toBe(true);
+    expect(closedCheck.shouldPivotBackup).toBe(true);
+    expect(closedCheck.attributes?.minorSafe).toBe(true);
+
+    // Operational venue with servesCocktails: true -> minorSafe: false
+    statusByPlaceId["ChIJ-cocktail-check"] = {
+      businessStatus: "OPERATIONAL",
+      openNow: true,
+      goodForChildren: false,
+      servesCocktails: true,
+    };
+    const barVenue: VenueRecord = {
+      ...foursquareOsSeedCatalog("nyc")[3]!,
+      googlePlaceId: "ChIJ-cocktail-check",
+      lastVerifiedAt: 0,
+    };
+    const barCheck = await checkVenueLiveOpenStatus(provider, barVenue, { forceCheck: true });
+    expect(barCheck.status).toBe("operational");
+    expect(barCheck.shouldQuarantine).toBe(false);
+    expect(barCheck.attributes?.minorSafe).toBe(false);
+    expect(barCheck.attributes?.reservable).toBe(true);
+
+    // Daytime check (>2h before an evening startMs) for an operational bar with openNow=false must NOT false-pivot when open at startMs.
+    const wedMorning = fromLocal(2026, 11, 18, 10, "America/New_York");
+    const wedEvening = fromLocal(2026, 11, 18, 19, "America/New_York");
+    statusByPlaceId["ChIJ-evening-bar"] = {
+      businessStatus: "OPERATIONAL",
+      openNow: false,
+      goodForChildren: false,
+      servesCocktails: true,
+    };
+    const eveningBarVenue: VenueRecord = {
+      ...foursquareOsSeedCatalog("nyc")[3]!,
+      googlePlaceId: "ChIJ-evening-bar",
+      lastVerifiedAt: 0,
+    };
+    const futureCheck = await checkVenueLiveOpenStatus(provider, eveningBarVenue, {
+      nowMs: wedMorning,
+      startMs: wedEvening,
+      forceCheck: true,
+    });
+    expect(futureCheck.status).toBe("operational");
+    expect(futureCheck.isOpenNow).toBe(false);
+    expect(futureCheck.shouldQuarantine).toBe(false);
+    expect(futureCheck.shouldPivotBackup).toBe(false);
+  });
+
+  test("refuses HTTP redirects (redirect: error) and oversized streaming responses", async () => {
+    const nowMs = fromLocal(2026, 11, 18, 14, "America/New_York");
+    const provider = new GooglePlacesNewVenueProvider({
+      baseUrl: `${twinBaseUrl}/google/places`,
+      apiKey: "twin-test-key",
+      maxResponseBytes: 512,
+    });
+
+    const redirectVenue: VenueRecord = { ...ALL_SEED_VENUES[0]!, googlePlaceId: "redirect-trap", lastVerifiedAt: 0 };
+    await expect(checkVenueLiveOpenStatus(provider, redirectVenue, { nowMs, forceCheck: true })).rejects.toThrow();
+
+    const oversizedVenue: VenueRecord = { ...ALL_SEED_VENUES[0]!, googlePlaceId: "oversized-body", lastVerifiedAt: 0 };
+    const oversizedResult = await checkVenueLiveOpenStatus(provider, oversizedVenue, { nowMs, forceCheck: true });
+    expect(oversizedResult.status).toBe("unknown");
+  });
+
+  test("YelpMcpVenueProvider is disabled by default and enforces <= 24h Clock-based cache TTL & monotonic safety", async () => {
+    yelpCalls = 0;
+    const nowMs = fromLocal(2026, 11, 18, 14, "America/New_York");
+    const clock = new SimClock(nowMs);
+
+    const off = new YelpMcpVenueProvider({ env: {}, clock });
+    expect(off.isConfigured()).toBe(false);
+    expect(await off.getVenueTiebreakSignals(ALL_SEED_VENUES[0]!)).toBeNull();
+    expect(yelpCalls).toBe(0);
+
+    // Attempt to set 72h TTL -> strictly clamped to 24h
+    const on = new YelpMcpVenueProvider({
+      env: { PLATFORM_ENV: "dev", YELP_MCP_URL: `${twinBaseUrl}/mcp/yelp` },
+      clock,
+      cacheTtlMs: 72 * HOUR,
+    });
+    expect(on.isConfigured()).toBe(true);
+    expect(on.effectiveCacheTtlMs).toBe(24 * HOUR);
+
+    const venue = foursquareOsSeedCatalog("nyc")[0]!;
+    const first = await on.getVenueTiebreakSignals(venue);
+    expect(first).toMatchObject({
+      venueId: venue.id,
+      noiseLevel: "quiet",
+      servesVegetarian: true,
+      servesVegan: true,
+      halalFriendly: true,
+      glutenFreeFriendly: true,
+      cacheHit: false,
+      fetchedAt: nowMs,
+      expiresAt: nowMs + 24 * HOUR,
+    });
+    expect(yelpCalls).toBe(1);
+
+    // 23h later -> cache hit (0 extra network calls)
+    clock.advance(23 * HOUR);
+    const second = await on.getVenueTiebreakSignals(venue);
+    expect(second?.cacheHit).toBe(true);
+    expect(yelpCalls).toBe(1);
+
+    // 25h after initial fetch -> cache expired, re-fetches cleanly
+    clock.advance(2 * HOUR);
+    const third = await on.getVenueTiebreakSignals(venue);
+    expect(third?.cacheHit).toBe(false);
+    expect(yelpCalls).toBe(2);
+
+    // Alcohol-centric signal tightens minor safety monotonically
+    const tightenVenue: VenueRecord = { ...venue, id: "bar-tighten" };
+    const tightSig = await on.getVenueTiebreakSignals(tightenVenue);
+    expect(tightSig?.alcoholCentric).toBe(true);
+    const tightened = applyYelpTiebreakSignals(tightenVenue, tightSig!);
+    expect(tightened.isAlcoholCentric).toBe(true);
+    expect(tightened.allAges).toBe(false);
+    expect(tightened.ageMin).toBeGreaterThanOrEqual(21);
+  });
+});
+
+describe("buildVenueReservationDeepLink (Resy & OpenTable deep-links ONLY, zero scraping)", () => {
+  test("builds validated Resy and OpenTable deep-links from venue metadata and explicit slugs", () => {
+    const nycStart = fromLocal(2026, 11, 20, 19, "America/New_York");
+    const lilia = foursquareOsSeedCatalog("nyc").find(v => v.resySlug === "ny/lilia")!;
+    const resyLink = buildVenueReservationDeepLink({ venue: lilia, startMs: nycStart, partySize: 2 });
+    expect(resyLink).toEqual({
+      provider: "resy",
+      url: "https://resy.com/cities/ny/lilia?date=2026-11-20&seats=2",
+    });
+
+    const sfStart = fromLocal(2026, 11, 20, 19, "America/Los_Angeles");
+    const nopa = foursquareOsSeedCatalog("sf").find(v => v.openTableSlug === "nopa-san-francisco")!;
+    const otLink = buildVenueReservationDeepLink({ venue: nopa, startMs: sfStart, partySize: 4 });
+    expect(otLink).toEqual({
+      provider: "opentable",
+      url: "https://www.opentable.com/r/nopa-san-francisco?covers=4&dateTime=2026-11-20T19%3A00",
+    });
+
+    // City-inferred Resy slug without prefix
+    const inferred = buildVenueReservationDeepLink({ provider: "resy", city: "miami", slug: "mandolin-aegean-bistro", partySize: 99 });
+    expect(inferred).toEqual({
+      provider: "resy",
+      url: "https://resy.com/cities/mia/mandolin-aegean-bistro?seats=12",
+    });
+  });
+
+  test("rejects traversal, smuggling, invalid hosts, and malformed slugs", () => {
+    const badInputs = [
+      { provider: "resy" as const, city: "nyc", slug: "../evil" },
+      { provider: "resy" as const, city: "nyc", slug: "ny/lilia?evil=1" },
+      { provider: "resy" as const, city: "nyc", slug: "ny/lilia#frag" },
+      { provider: "resy" as const, city: "nyc", slug: "https://evil.com/lilia" },
+      { provider: "resy" as const, city: "nyc", slug: "evil@resy.com/lilia" },
+      { provider: "resy" as const, city: "unknown", slug: "lilia" },
+      { provider: "opentable" as const, slug: "foo/bar" },
+      { provider: "opentable" as const, slug: "bad slug with spaces" },
+      { provider: "opentable" as const, slug: "" },
+    ];
+    for (const input of badInputs) {
+      expect(buildVenueReservationDeepLink(input), JSON.stringify(input)).toBeUndefined();
+    }
+  });
+});
+
+describe("venue-provider invariants", () => {
+  test("contains zero Date.now() or zero-arg new Date() calls", () => {
+    const src = readFileSync(new URL("../src/venue-provider.ts", import.meta.url), "utf8");
+    expect(src).not.toMatch(/\bDate\.now\s*\(/);
+    expect(src).not.toMatch(/\bnew\s+Date\s*\(\s*\)/);
+  });
+});

@@ -88,6 +88,17 @@ describe("HierarchicalGcraLimiter", () => {
     expect(restored.prune(DAY)).toBe(1);
     expect(restored.snapshot()).toEqual({});
   });
+
+  test("preserves remaining pacing window across backward clock steps without spurious lockout", () => {
+    let now = Date.UTC(2026, 10, 27, 18, 5, 0);
+    const limiter = new HierarchicalGcraLimiter({ clock: { now: () => now } });
+    const specs = buildHierarchySpecs({
+      platform: { key: "route:api_global", limit: 600, windowMs: MINUTE, burst: 10 },
+    });
+    expect(limiter.tryReserve(specs).allowed).toBe(true);
+    now = Date.UTC(2026, 10, 27, 18, 0, 0);
+    expect(limiter.tryReserve(specs).allowed).toBe(true);
+  });
 });
 
 describe("AimdController", () => {
@@ -327,6 +338,37 @@ describe("ComplianceGate, CopyLinter, SimHash & SuppressionSync", () => {
     expect(goodEmail.ok).toBe(true);
     expect(goodEmail.violations).toEqual([]);
 
+    const goodGmailLocal = lintComplianceCopy({
+      channel: "email",
+      transport: "gmail_local",
+      subject: "Quick intro in SoHo",
+      text: [
+        "Hi Elena, read your distributed systems paper and wanted to connect.",
+        "---",
+        "Sent by The Network's AI assistant on behalf of The Network.",
+        "The Network Ops, 228 Park Ave S Suite 49120, New York, NY 10003",
+        "Unsubscribe instantly: https://ops.ntwrk.party/api/unsubscribe?token=abc or reply STOP.",
+      ].join("\n"),
+      isCommercial: true,
+      isAiGenerated: true,
+    });
+    expect(goodGmailLocal.ok).toBe(true);
+    expect(goodGmailLocal.violations).toEqual([]);
+
+    const badGmailLocal = lintComplianceCopy({
+      channel: "email",
+      transport: "gmail_local",
+      subject: "Quick intro",
+      text: "Hello from SoHo without a footer or sender note.",
+      isCommercial: true,
+      isAiGenerated: true,
+    });
+    expect(badGmailLocal.ok).toBe(false);
+    expect(badGmailLocal.violations).toContain("missing_postal_address");
+    expect(badGmailLocal.violations).toContain("missing_unsubscribe_copy");
+    expect(badGmailLocal.violations).toContain("missing_ai_disclosure");
+    expect(badGmailLocal.violations).not.toContain("missing_rfc8058_headers");
+
     const badCreator = lintComplianceCopy({
       channel: "creator",
       text: "Check out this cool dating event in Soho",
@@ -388,5 +430,77 @@ describe("ComplianceGate, CopyLinter, SimHash & SuppressionSync", () => {
     const closed = noKeySync.check({ kind: "email", value: "a@example.com" });
     expect(closed.suppressed).toBe(true);
     expect(closed.failClosed).toBe(true);
+  });
+
+  test("preserves distinct non-global opt-out scopes for the same contact across suppress and mergeDelta", () => {
+    const clock = new SimClock(Date.UTC(2026, 10, 27, 12, 0, 0));
+    const keyV1 = { version: "v1", secret: "first-secret-key-at-least-32-bytes-long!" };
+    const syncA = new SuppressionSync({ clock, keys: [keyV1] });
+
+    syncA.suppress({
+      kind: "phone",
+      value: "+12125550199",
+      scope: "sms",
+      reason: "stop_keyword",
+      source: "sms_gateway",
+    });
+    clock.advance(MINUTE);
+    syncA.suppress({
+      kind: "phone",
+      value: "+12125550199",
+      scope: "email",
+      reason: "unsubscribe_link",
+      source: "email_gateway",
+    });
+
+    const smsHit = syncA.check({ kind: "phone", value: "+12125550199", scope: "sms" });
+    expect(smsHit.suppressed).toBe(true);
+    expect(smsHit.record?.scope).toBe("sms");
+
+    const emailHit = syncA.check({ kind: "phone", value: "+12125550199", scope: "email" });
+    expect(emailHit.suppressed).toBe(true);
+    expect(emailHit.record?.scope).toBe("email");
+
+    expect(syncA.check({ kind: "phone", value: "+12125550199", scope: "social" }).suppressed).toBe(false);
+
+    const syncB = new SuppressionSync({ clock, keys: [keyV1] });
+    expect(syncB.mergeDelta(syncA.exportDelta(0))).toBe(2);
+    expect(syncB.check({ kind: "phone", value: "+12125550199", scope: "sms" }).suppressed).toBe(true);
+    expect(syncB.check({ kind: "phone", value: "+12125550199", scope: "email" }).suppressed).toBe(true);
+  });
+
+  test("mergeDelta is idempotent and does not overwrite a newer minor suppression with an older non-minor delta", () => {
+    const clock = new SimClock(Date.UTC(2026, 10, 27, 12, 0, 0));
+    const keyV1 = { version: "v1", secret: "first-secret-key-at-least-32-bytes-long!" };
+    const olderSync = new SuppressionSync({ clock, keys: [keyV1] });
+    olderSync.suppress({
+      kind: "phone",
+      value: "+12125550188",
+      scope: "global",
+      reason: "older_stop",
+      source: "sms_gateway",
+      isMinor: false,
+    });
+    const olderDelta = olderSync.exportDelta(0);
+
+    clock.advance(10 * MINUTE);
+    const newerSync = new SuppressionSync({ clock, keys: [keyV1] });
+    newerSync.suppress({
+      kind: "phone",
+      value: "+12125550188",
+      scope: "global",
+      reason: "underage_block",
+      source: "age_authority",
+      isMinor: true,
+    });
+
+    // Replaying the older non-minor delta must be a no-op and keep newer reason/source + isMinor=true.
+    expect(newerSync.mergeDelta(olderDelta)).toBe(0);
+    expect(newerSync.mergeDelta(olderDelta)).toBe(0);
+    const kept = newerSync.check({ kind: "phone", value: "+12125550188", scope: "sms" });
+    expect(kept.suppressed).toBe(true);
+    expect(kept.record?.isMinor).toBe(true);
+    expect(kept.record?.reason).toBe("underage_block");
+    expect(kept.record?.source).toBe("age_authority");
   });
 });

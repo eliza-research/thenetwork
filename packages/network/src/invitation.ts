@@ -24,10 +24,13 @@ export interface MemberInviteRequest extends MemberInviteEvidence {
 export type MemberInviteResult = { status: "issued"; url: string } | { status: "review"; reviewId?: string };
 
 const personalRelationships = {
-  friend: "friend", buddy: "friend", pal: "friend", coworker: "coworker", roommate: "roommate", cousin: "family",
+  friend: "friend", "best friend": "friend", buddy: "friend", pal: "friend", coworker: "coworker", roommate: "roommate",
+  cousin: "family", sister: "family", brother: "family", mother: "family", mom: "family", father: "family", dad: "family",
+  parent: "family", daughter: "family", son: "family", aunt: "family", uncle: "family", niece: "family", nephew: "family",
+  grandmother: "family", grandma: "family", grandfather: "family", grandpa: "family", wife: "family", husband: "family", spouse: "family",
 } as const satisfies Record<string, InviteRelationship>;
 
-const namedVouch = /\b[Mm]y (friend|buddy|pal|coworker|roommate|cousin) (\p{Lu}[\p{L}\p{M}'’-]{0,39})(?=$|[^\p{L}\p{M}'’-])/u;
+const namedVouch = /\b[Mm]y (best friend|friend|buddy|pal|coworker|roommate|cousin|sister|brother|mother|mom|father|dad|parent|daughter|son|aunt|uncle|niece|nephew|grandmother|grandma|grandfather|grandpa|wife|husband|spouse) (\p{Lu}[\p{L}\p{M}'’-]{0,39})(?=$|[^\p{L}\p{M}'’-])/u;
 const requestBeforeVouch = /^(?:please\s+)?(?:invite|i (?:want|would like) to invite|i['’]d like to invite|(?:can|could|would) you (?:please )?invite|(?:please )?send me an invite link for)\s*$/i;
 const requestAfterVouch = /(?:^|,\s*|\band\s+)(?:can|could|would) you (?:please )?invite (?:them|her|him)\s*$/i;
 const restOfRequest = /^\s*(?:to (?:the network|join))?\s*(?:please)?\s*$/i;
@@ -48,7 +51,7 @@ export function directInviteVouch(body: string): Pick<MemberInviteRequest, "firs
   return undefined;
 }
 
-const inviteDuration = /(?<![\d.])\b(\d{1,4}(?:\.\d{1,2})?|an?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s*(day|week|month|year)s?\b/i;
+const inviteDuration = /(?<![\d.])\b(half\s+an?|(?:\d{1,4}(?:\.\d{1,2})?|an?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|couple(?:\s+of)?)(?:\s+and\s+a\s+half)?)\s*(day|week|month|year)s?(\s+and\s+a\s+half)?\b/i;
 const durationWords = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"];
 const durationPerMonth: Record<string, number> = { day: 1 / 30, week: 7 / 30, month: 1, year: 12 };
 const recurringAfterOnce = String.raw`\s+(?:(?:per|every)\s+(?:(?:\d+|two|three|four|few|couple(?:\s+of)?|other)\s+)?(?:day|week|weekend|fortnight|month|quarter|semester|year)s?\b|a\s+(?:day|week|weekend|fortnight|month|quarter|semester|year)\b(?![^.!?;,\n]{0,30}\b(?:ago|back|earlier|before|prior|previously)\b)|or\s+twice\b)`;
@@ -56,7 +59,8 @@ const singleMeetingDepth = new RegExp(
   String.raw`\b(?:(?<!not )(?<!not just )(?<!not only )(?:met|spoken|talked|hung out)\b[^.!?;,\n]{0,30}(?<!more than )\bonce\b(?!${recurringAfterOnce})|(?:met|spoken|talked|hung out)(?: (?:them|her|him|\p{Lu}[\p{L}\p{M}'’-]{0,39}))? (?:just |only )?(?<!\bat\s)(?:one|a single) time(?!\s+or\s+another\b))\b`,
   "iu",
 );
-const negatedStrongDepth = /\b(?:(?:not|never|hardly|barely) (?:(?:really|very|super|all that|particularly|especially|too|that) )?(?:close|well)|(?:aren['’]?t|are not|isn['’]?t|is not|weren['’]?t|were not) (?:(?:really|very|super|all that|too|that) )?close|(?:don['’]?t|do not|wouldn['’]?t|would not) (?:really )?(?:know (?:them|her|him|\p{Lu}[\p{L}\p{M}'’-]{0,39}) (?:very |super |all that |too )?well|say we(?:['’]?re| are) (?:very |super |that )?close))\b/iu;
+const negatedStrongDepth = /\b(?:(?:not|never|hardly|barely) (?:(?:really|very|super|all that|particularly|especially|too|that) )?(?:close|well)|(?:aren['’]?t|are not|isn['’]?t|is not|weren['’]?t|were not) (?:(?:really|very|super|all that|too|that) )?close|(?:don['’]?t|do not|wouldn['’]?t|would not) (?:really )?(?:know (?:them|her|him|each other|one another|\p{Lu}[\p{L}\p{M}'’-]{0,39}) (?:very |super |all that |too )?well|say (?:we(?:['’]?re| are) (?:very |super |that )?close|i know (?:them|her|him|\p{Lu}[\p{L}\p{M}'’-]{0,39}) (?:very |super |all that |too )?well)))\b/iu;
+const discourseFillerWell = /(^|[.!?;,\n,]\s*)well(?:\s*,\s*|\s+)(?=(?:i(?:['’]?(?:ve|m|d))?|we(?:['’]?(?:ve|re|d))?|he(?:['’]?s)?|she(?:['’]?s)?|they(?:['’]?(?:ve|re))?|it(?:['’]?s)?|honestly|actually|basically|mostly|to be honest)\b)/gi;
 const individualDepths = [
   [singleMeetingDepth, "met_once"],
   [negatedStrongDepth, "somewhat"],
@@ -68,11 +72,29 @@ const individualDepths = [
 export function inviteVouchEvidence(body: string): MemberInviteEvidence | undefined {
   const text = body.normalize("NFKC");
   const duration = inviteDuration.exec(text);
-  const depth = individualDepths.find(([pattern]) => pattern.test(text))?.[1];
+  const depthText = text.replace(discourseFillerWell, "$1");
+  const depth = individualDepths.find(([pattern]) => pattern.test(depthText))?.[1];
   if (!duration || !depth) return;
   const stated = duration[1]!.toLowerCase();
-  const amount = /^\d/.test(stated) ? Number(stated) : stated === "a" || stated === "an" ? 1 : durationWords.indexOf(stated);
-  return { durationMonths: Math.floor(amount * durationPerMonth[duration[2]!.toLowerCase()]!), depth };
+  const head = stated.split(/\s+/)[0]!;
+  const base = head === "half" ? 0.5 : /^\d/.test(head) ? Number(head) : head === "a" || head === "an" ? 1 : head === "couple" ? 2 : durationWords.indexOf(head);
+  const addHalf = head !== "half" && !head.includes(".") && (/\band\s+a\s+half\b/.test(stated) || Boolean(duration[3]));
+  let amount = base + (addHalf ? 0.5 : 0);
+  const unitMonths = durationPerMonth[duration[2]!.toLowerCase()]!;
+  const rest = text.slice(duration.index! + duration[0].length);
+  const secondWithUnit = /^\s*,?\s*and\s+(\d{1,4}(?:\.\d{1,2})?|an?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s+(day|week|month|year)s?\b(?!\s+(?:ago|back|earlier|before|prior|previously|later)\b)/i.exec(rest);
+  const secondBare = secondWithUnit === null
+    ? (/^\s*,?\s*and\s+(a\s+quarter)(?:\s+(day|week|month|year)s?\b|(?=\s*(?:[,.!?;]|$)))(?!\s+(?:ago|back|earlier|before|prior|previously|later)\b)/i.exec(rest)
+      ?? /^\s*,?\s*and\s+(a\s+couple(?:\s+of)?)\s+(day|week|month|year)s?\b(?!\s+(?:ago|back|earlier|before|prior|previously|later)\b)/i.exec(rest))
+    : null;
+  const second = secondWithUnit ?? secondBare;
+  if (second) {
+    const sHead = second[1]!.toLowerCase();
+    const sAmount = sHead === "a quarter" ? 0.25 : /^a\s+couple\b/.test(sHead) ? 2 : /^\d/.test(sHead) ? Number(sHead) : sHead === "a" || sHead === "an" ? 1 : durationWords.indexOf(sHead);
+    amount = amount * unitMonths + sAmount * durationPerMonth[(second[2] ?? duration[2])!.toLowerCase()]!;
+    return { durationMonths: Math.floor(amount), depth };
+  }
+  return { durationMonths: Math.floor(amount * unitMonths), depth };
 }
 
 const unusualInviteLanguage = /\b(?:strangers?|met online|underage|minors?|pay(?:ing|ment)?|paid|cash|money|deposit|investment|recruit(?:ing|ment)?|mass invit(?:e|es|ing)|promot(?:e|ion|ing)|pitch(?:ing)?)\b/i;
@@ -83,6 +105,10 @@ export function inviteVouchRisk(body: string): boolean {
 
 export function inviteReviewReference(value: string | undefined): string | undefined {
   return value?.length === 36 && /^mir_[a-f0-9]{32}$/.test(value) ? value : undefined;
+}
+
+export function inviteReviewCommand(text: string): string | undefined {
+  return /^check invite (mir_[0-9a-f]{32})[.!]?$/i.exec(text.trim())?.[1]?.toLowerCase();
 }
 
 /** The one exact review token the contact scan may omit from the issuer's private reply. */

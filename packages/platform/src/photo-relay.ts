@@ -196,11 +196,12 @@ const draftRow = (r: Record<string, any>): PhotoDraft => ({
 });
 export interface PhotoPageLink {
   id: string; personId: string; app: AppId; purpose: PhotoPagePurpose; draftId: string | null; draftRevision: number | null;
-  offerId: string | null; issuedAt: number; expiresAt: number | null; deviceHash: string | null;
+  offerId: string | null; issuedAt: number; expiresAt: number | null; deviceHash: string | null; viewItemIds: string[] | null;
 }
 const linkRow = (r: Record<string, any>): PhotoPageLink => ({
   id: r.id, personId: r.person_id, app: r.app_id, purpose: r.purpose, draftId: r.draft_id ?? null, draftRevision: r.draft_revision ?? null,
   offerId: r.offer_id ?? null, issuedAt: ms(r.issued_at)!, expiresAt: ms(r.expires_at), deviceHash: r.device_hash ?? null,
+  viewItemIds: r.view_item_ids ? [...r.view_item_ids] : null,
 });
 export interface PreparedOffer {
   admission: OfferAdmission; recipientMemberId: string; recipientPersonId: string; firstName: string; firstAsk: boolean; count: number; threadId: string;
@@ -259,6 +260,9 @@ export class PhotoRelayService {
   async bindDevice(tx: SQL, linkId: string, deviceHash: string): Promise<boolean> {
     return (await tx`update platform.photo_page_links set device_hash = ${deviceHash} where id = ${linkId} and device_hash is null returning id`).length === 1;
   }
+  async snapshotView(tx: SQL, linkId: string, itemIds: readonly string[]): Promise<void> {
+    await tx`update platform.photo_page_links set view_item_ids = ${[...itemIds]}::text[] where id = ${linkId} and purpose = 'view'`;
+  }
   linkLive(link: PhotoPageLink, deviceHash: string | null, sameRevision: boolean): boolean {
     return photoPageLinkLive(link.issuedAt, this.now(), link.deviceHash !== null, link.deviceHash !== null && link.deviceHash === deviceHash, sameRevision);
   }
@@ -306,7 +310,7 @@ export class PhotoRelayService {
   }
 
   private async offerParties(o: PhotoOfferRow, tx?: SQL): Promise<boolean> {
-    return await this.partiesCurrent(o, tx) && (await this.currentPhotoIds(o, tx)).length === o.photoIds.length;
+    return await this.partiesCurrent(o, tx) && (await this.currentPhotoIds(o, tx)).length > 0;
   }
 
   private async offerAlive(o: PhotoOfferRow, tx: SQL): Promise<boolean> {
@@ -347,8 +351,8 @@ export class PhotoRelayService {
   }
 
   private async listed(o: PhotoOfferRow, seen: PhotoSenderView, tx?: SQL): Promise<{ photoId: string; seen: PhotoSenderView }[]> {
-    if (seen === "SeesNothing") return [];
     const taken = o.takenBackIds.map(photoId => ({ photoId, seen: photoListedAs(seen, true) }));
+    if (seen === "SeesNothing") return taken;
     if (seen === "SeesTakenBack") return taken;
     const live = o.photoIds.filter(id => !o.takenBackIds.includes(id));
     if (seen === "SeesAsked") return [...live.map(photoId => ({ photoId, seen: photoListedAs(seen, false) })), ...taken];
@@ -595,12 +599,14 @@ export class PhotoRelayService {
     if (answer === "no") return canAnswerNo(m) ? { outcome: "declined", offer: await this.move(tx, o, answerNo(m)) } : { outcome: "not_open" };
     if (!canAnswerYes(m, at)) return { outcome: "not_open" };
     if (!(await this.offerParties(o, tx))) return { outcome: "ended", offer: await this.move(tx, o, endOffer(m)) };
+    const current = new Set(await this.currentPhotoIds(o, tx));
     let made = 0;
     for (const i of o.photoIds.keys()) {
+      if (!current.has(o.photoIds[i]!)) continue;
       const prepared = await this.prepareItem(o, i, tx);
       if (prepared && await this.recordItem(prepared, tx)) made++;
     }
-    if (made !== o.photoIds.length) { await this.revokeItems(tx, o.id, null); return { outcome: "ended", offer: await this.move(tx, o, endOffer(m)) }; }
+    if (made !== current.size) { await this.revokeItems(tx, o.id, null); return { outcome: "ended", offer: await this.move(tx, o, endOffer(m)) }; }
     return { outcome: "taken", offer: await this.move(tx, o, answerYes(m, at)) };
   }
 
@@ -814,15 +820,16 @@ export class PhotoRelayService {
     return current?.phase === "ready" && !current.partyEnded;
   }
 
-  async viewBytes(o: PhotoOfferRow, n: number) {
-    const item = (await this.viewItems(o))[n - 1];
+  async viewBytes(o: PhotoOfferRow, n: number, snapshotItemIds?: readonly string[] | null) {
+    const items = await this.viewItems(o);
+    const item = snapshotItemIds ? items.find(i => i.id === snapshotItemIds[n - 1]) : items[n - 1];
     if (!item) return;
     const image = await this.o.photos.relayBytes(item.senderPersonId, item.app, item.photoId, item);
     if (!image) return;
     const offer = await this.offer(o.id);
     if (offer?.phase !== "ready" || offer.partyEnded) return;
-    const current = (await this.viewItems(offer))[n - 1];
-    return current?.id === item.id ? image : undefined;
+    const current = await this.viewItems(offer);
+    return (snapshotItemIds ? current.some(i => i.id === item.id) : current[n - 1]?.id === item.id) ? image : undefined;
   }
 
   async ownBytes(personId: string, app: AppId, n: number, expectedSetSha?: string) {

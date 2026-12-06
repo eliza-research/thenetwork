@@ -356,7 +356,7 @@ The gap analysis found 28 places where the PRD, the docs and the code disagreed.
 | 22 | deploy.md against admin-console, runbook-real and the service README: what is live | deploy.md is the one place; the sites are on Pages and the backend is pending. |
 | 23 | `docs/compliance/a2p-10dlc.md`, the deleted prototypes and test-plan docs | a2p-10dlc carries a superseded note (PRD 40.7); the others were deleted in the cleanup. |
 | 24 | GTM docs: ID verification before any date; minors revealed to each other | Deleted in the cleanup. |
-| 25 | runbook-simulation: slop and peon lab runs use `--max-new 0` "because their matching is off" | Fixed: the packs are wired; switching the lab to `slopPack` is still code work (item 6). |
+| 25 | runbook-simulation: slop and peon lab runs use `--max-new 0` "because their matching is off" | The lab runs the selected app's pack on the shared NYC world and checks each child's reported app and pack. |
 | 26 | Audit test plan SITE-10: only ntwrk and slop deploy | Superseded note: all four sites are on Pages. |
 | 27 | observatory.md: `buddies` | Fixed: `friends`. |
 | 28 | sites/PRODUCT.md: "and San Francisco for The Network" | Fixed: NYC only. |

@@ -332,7 +332,7 @@ export async function opsBlock(b: Block): Promise<void> {
   });
 
   await b.run("image: the backend and the real-only console import nothing from the simulator; the Dockerfile prunes exactly those packages", async () => {
-    const FORBIDDEN = ["packages/sim/", "packages/judge/", "packages/evals/", "packages/worlds/", "packages/plugin-network/", "scripts/", "evals/"];
+    const FORBIDDEN = ["packages/sim/", "packages/judge/", "packages/evals/", "packages/worlds/", "packages/plugin-network/", "packages/mock-services/", "scripts/", "evals/"];
     const backend = await importGraph(`${REPO}/deploy/backend/server.ts`, true);
     // The console: its static graph (game mode and the scenario list are dynamic imports, never taken in real-only mode) and the web bundle.
     const consoleGraph = new Set([...(await importGraph(`${REPO}/apps/observatory/src/server.ts`, false)), ...(await importGraph(`${REPO}/apps/observatory/web/main.tsx`, true))]);
@@ -344,15 +344,20 @@ export async function opsBlock(b: Block): Promise<void> {
     expect(pruned.sort()).toEqual(FORBIDDEN.filter(p => p.startsWith("packages/")).sort());
   });
 
-  // ---------------------------------------------------------------- Postgres (tracked)
-  const admin = `postgres://${process.env.USER ?? "postgres"}@localhost:54339/postgres`;
+  const { DEV_PG_PORT } = await import("../../packages/db/dev-pg.ts");
+  const admin = `postgres://${process.env.USER ?? "postgres"}@localhost:${DEV_PG_PORT}/postgres`;
+  const pgBlocking = process.env.REQUIRE_PG === "1";
   const up = await pgUp(admin);
   if (!up) {
-    b.track("ops tables on Postgres (dev :54339)", false, "skipped: the dev Postgres is not running (pnpm run observatory:db)");
+    if (pgBlocking) {
+      b.gate(`ops tables on Postgres (dev :${DEV_PG_PORT}) required when REQUIRE_PG=1`, false, "dev Postgres unavailable");
+      b.gate("backup drill: dump and restore into a new database, row counts equal", false, "dev Postgres unavailable");
+      return;
+    }
+    b.track(`ops tables on Postgres (dev :${DEV_PG_PORT})`, false, "skipped: the dev Postgres is not running (pnpm run observatory:db)");
     b.track("backup drill: dump and restore into a new database, row counts equal", false, "skipped: the dev Postgres is not running");
     return;
   }
-  const pgBlocking = process.env.REQUIRE_PG === "1";
   const src = `ops_drill_src_${process.pid}`, dst = `ops_drill_dst_${process.pid}`;
   const a = new SQL({ url: admin, max: 1 });
   await a.unsafe(`drop database if exists ${dst}`); await a.unsafe(`drop database if exists ${src}`);

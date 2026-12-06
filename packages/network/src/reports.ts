@@ -89,8 +89,15 @@ const POLITE_AFRAID_AFTER = /^\s*(?:(?:not|so)\b|(?:that\s+)?(?:we\s+(?:didn'?t|
 const AFRAID_SAFETY_CONCERN = /\b(?:safe(?:ty)?|danger|get away|escape|leave|police|911|emergency|help|report|hurt|harm|follow(?:ing|ed)?|threat(?:en)?|stalk|attack|alone|cornered|trapped)\b/i;
 const NON_PERSON_FEAR_AFTER = /^\s+of\s+(?:heights|dogs|cats|spiders|bugs|insects|snakes|flying|planes|needles|water|the\s+dark|roller\s*coasters|(?:scary|horror)\s+movies?)\b/i;
 const CORRECTED_MARRIAGE = /\b(?:not married|isn't married|wasn't married)\s*[,;]?\s*but\s+(?:he|she|they)\s+(?:is|was|are|were)\s*(?:$|[.!?,;])/i;
+const FEEL_UNSAFE_PATTERNS: RegExp[] = [
+  /^\s*(?:help[,!\s]+)?(?:(?:i(?:'m| am)|we(?:'re| are))\s+(?:feeling\s+(?:unsafe|not\s+safe)|not\s+feeling\s+safe)|(?:i|we)\s+(?:feel\s+(?:unsafe|not\s+safe)|(?:don'?t|do\s+not)\s+feel\s+safe))(?:\s+(?:here|now|right\s+now))?\s*$/i,
+  /^\s*(?:feel|feeling)\s+(?:unsafe|not\s+safe)(?:\s+(?:here|now|right\s+now))?\s*$/i,
+  /^\s*(?:don'?t|do\s+not)\s+feel\s+safe(?:\s+(?:here|now|right\s+now))?\s*$/i,
+  /^\s*not\s+feeling\s+safe(?:\s+(?:here|now|right\s+now))?\s*$/i,
+];
 const CURRENT_DANGER_PATTERNS: RegExp[] = [
   /\b(?:i(?:'m| am)|we(?:'re| are))\s+(?:in\s+(?:immediate\s+)?danger|(?:feeling\s+)?(?:unsafe|not\s+safe)\s+(?:right\s+now|now|here)|being\s+(?:threatened|attacked|followed|chased|held|cornered))\b/i,
+  ...FEEL_UNSAFE_PATTERNS,
   /\b(?:in\s+immediate\s+danger|(?:unsafe|not\s+safe)\s+(?:right\s+now|here\s+right\s+now))\b/i,
   /\b(?:need|send)\s+emergency\s+help\b/i,
   /\b(?:call|dial)\s+(?:911|the\s+police|emergency\s+services)\b/i,
@@ -108,22 +115,42 @@ const CURRENT_DANGER_PATTERNS: RegExp[] = [
 const COUNTERPART_SUBJECT = /^(?:he|she|they|my date|the person i met)\b/i;
 const DIRECT_CHOKING_REPORT = /^(?:he|she|they|my date|the person i met) choked me[.!]?$/i;
 
-function directClauses(text: string): string[] {
-  return (text.normalize("NFKC").replace(/[‘’ʼ]/g, "'").replace(/[“”]/g, '"').replace(/"[^"]*(?:"|$)/g, "")
-    .match(/[^.!?,;:\n—]+[!?]?/g) ?? []).map(clause => clause.trim());
+const LEADING_CONDITION = /\b(?:if|when|whenever|sometimes|unless|suppose|whether|imagine|hypothetically)\b/i;
+const FIRST_PERSON_UNSAFE_FEELING = /^\s*(?:help[,!\s]+)?(?:(?:i(?:'m| am)|we(?:'re| are))\s+(?:(?:feeling\s+)?(?:unsafe|not\s+safe)|not\s+feeling\s+safe)|(?:i|we)\s+(?:feel\s+(?:unsafe|not\s+safe)|(?:don'?t|do\s+not)\s+feel\s+safe)|(?:feel|feeling)\s+(?:unsafe|not\s+safe)|(?:don'?t|do\s+not)\s+feel\s+safe|not\s+feeling\s+safe)(?:\s+(?:here|now|right\s+now))?\s*$/i;
+
+interface DangerClause { text: string; question: boolean; earlier: string; colonBefore: boolean }
+
+function dangerClauses(text: string): DangerClause[] {
+  const normalized = text.normalize("NFKC").replace(/[‘’ʼ]/g, "'").replace(/[“”]/g, '"').replace(/"[^"]*(?:"|$)/g, "");
+  const clauses: DangerClause[] = [];
+  for (const chunk of normalized.match(/[^.!?\n]+[.!?]?/g) ?? []) {
+    const parts = chunk.replace(/[.!?]$/, "").split(/([,;:—])/);
+    const texts = parts.filter((_, i) => i % 2 === 0).map(part => part.trim());
+    let last = -1;
+    texts.forEach((part, i) => { if (part) last = i; });
+    texts.forEach((part, i) => {
+      if (!part) return;
+      clauses.push({
+        text: part,
+        question: chunk.endsWith("?") && i === last,
+        earlier: texts.slice(0, i).join(", "),
+        colonBefore: parts.slice(0, i * 2).includes(":"),
+      });
+    });
+  }
+  return clauses;
 }
 
 /** A direct present-tense disclosure, without treating a report category as proof of danger now. */
 export function statesImmediateDanger(text: string): boolean {
-  for (const clause of directClauses(text)) {
-    const clean = clause.replace(/[!?]+$/, "").trim();
-    if (!clean) continue;
+  for (const clause of dangerClauses(text)) {
     for (const pattern of CURRENT_DANGER_PATTERNS) {
-      const m = pattern.exec(clean);
+      const m = pattern.exec(clause.text);
       if (!m) continue;
-      const before = clean.slice(0, m.index);
+      const before = clause.text.slice(0, m.index);
       if (ACTIVE_DENIAL.test(before) || AGE_REPORT_CONDITION.test(before)) continue;
-      if (clause.endsWith("?") && !/\b(?:call|dial)\s+(?:911|the\s+police|emergency\s+services)\b/i.test(m[0])) continue;
+      if (FEEL_UNSAFE_PATTERNS.includes(pattern) && (clause.colonBefore || LEADING_CONDITION.test(clause.earlier))) continue;
+      if (clause.question && !/\b(?:call|dial)\s+(?:911|the\s+police|emergency\s+services)\b/i.test(m[0])) continue;
       return true;
     }
   }
@@ -132,10 +159,14 @@ export function statesImmediateDanger(text: string): boolean {
 
 /** Keep a first-person disclosure separate from an attributable reply about the meeting. */
 export function emergencyCheckInReportKind(text: string): ReportKind | undefined {
-  for (const clause of directClauses(text)) {
-    if (!COUNTERPART_SUBJECT.test(clause) || clause.endsWith("?")) continue;
-    const kind = checkInReport(clause);
-    if (kind) return kind;
+  for (const clause of dangerClauses(text)) {
+    if (clause.question) continue;
+    if (COUNTERPART_SUBJECT.test(clause.text)) {
+      const kind = checkInReport(clause.text);
+      if (kind) return kind;
+      continue;
+    }
+    if (!clause.colonBefore && !LEADING_CONDITION.test(clause.earlier) && FIRST_PERSON_UNSAFE_FEELING.test(clause.text)) return "unsafe";
   }
 }
 
@@ -199,6 +230,35 @@ export function directFeedbackAbsence(text: string, counterpartNames: readonly s
   return subject !== undefined && (DIRECT_COUNTERPART.test(subject) || counterpartNames.some(name => normalize(name) === subject));
 }
 
+export function absenceAboutDifferentPerson(text: string, counterpartNames: readonly string[], knownOtherNames: readonly string[] = []): boolean {
+  const t = text.normalize("NFKC").replace(/[‘’ʼ]/g, "'");
+  const names = counterpartNames.map(name => name.normalize("NFKC").trim().toLowerCase()).filter(Boolean);
+  const nameWords = new Set(names.flatMap(name => name.split(/\s+/)));
+  const knownNames = knownOtherNames.map(name => name.normalize("NFKC").trim().toLowerCase()).filter(Boolean);
+  const knownWords = new Set(knownNames.flatMap(name => name.split(/\s+/)));
+  const generic = /^(?:he|she|they|it|that|this|there|nobody|no one|my (?:date|match|partner|buddy|guy|girl|man|woman|person|other half)|your (?:date|match|partner|buddy)|the (?:guy|girl|man|woman|person|other person|match|date|partner|buddy)|the other person|the person (?:i|we) (?:met|was supposed to meet|were supposed to meet))$/;
+  const otherRole = /^(?:my|the|a|an|our|his|her|their|your) (?:driver|cab driver|uber driver|lyft driver|coworker|colleague|boss|manager|brother|sister|mother|father|mom|dad|mum|roommate|neighbor|neighbour|teacher|doctor|waiter|waitress|server|host|hostess|babysitter|landlord|plumber|electrician|mechanic|coach|trainer|assistant|secretary|client|customer|passenger|conductor|pilot|captain|officer|guard|clerk|cashier|bartender|chef|photographer|dj|singer|guide|bus|train|flight|plane|taxi|cab|car|ride|shuttle)$/;
+  const stripAdverbs = (value: string): string => value
+    .replace(/^(?:(?:and|but|so|then|sorry|well|actually|sadly|honestly|unfortunately|fortunately|luckily|apparently|basically|seriously|literally|totally|really|just|even|also|still)[\s,]+)+/i, "")
+    .replace(/(?:\s+(?:really|just|actually|also|still|even|literally|totally|definitely|probably|simply|basically|seriously|finally))+$/i, "")
+    .replace(/[\s,]+$/, "");
+  let sawOther = false;
+  for (const match of t.matchAll(ABSENCE_PHRASE)) {
+    const prefix = reportClauseBefore(t, match.index);
+    if (ACTIVE_DENIAL.test(prefix)) continue;
+    if (FIRST_PERSON_ABSENCE.test(prefix) || (IMPLIED_FIRST_PERSON.test(prefix) && MISSED_MEETING.test(match[0]))) continue;
+    sawOther = true;
+    const subject = stripAdverbs(prefix.trim());
+    const lower = subject.toLowerCase();
+    if (!subject || DIRECT_COUNTERPART.test(lower) || generic.test(lower)) return false;
+    const words = lower.split(/\s+/).map(word => word.replace(/'s$/, ""));
+    if (words.some(word => nameWords.has(word) || [...nameWords].some(name => (name.length >= 3 && word.startsWith(name)) || (word.length >= 3 && name.startsWith(word))))) return false;
+    const knownDifferent = knownNames.includes(lower) || words.some(word => knownWords.has(word));
+    if (!knownDifferent && !otherRole.test(lower)) return false;
+  }
+  return sawOther;
+}
+
 /** Read each direct named absence in a group reply. Resolve each name against the booked roster. */
 export function groupFeedbackAbsence(text: string, attendees: readonly { id: MemberId; names: readonly string[] }[]): MemberId[] {
   const report = text.normalize("NFKC").replace(/[‘’ʼ]/g, "'").replace(/[“”]/g, '"').replace(/"[^"]*(?:"|$)/g, "");
@@ -250,6 +310,8 @@ const CONCERN = /\b(?:uncomfortable|uneasy|unsettl(?:ed|ing)|sketchy|red flags?|
 const REPORT_WORD = /\b(?:report|flag)\b/i;
 const BLOCK_WORD = /\bblock\b/i;
 const REFUSAL = /\b(?:not|never|no|nor|don'?t|do not|doesn'?t|won'?t|wouldn'?t|shouldn'?t|can'?t|cannot)\b/i;
+const CHOICE_JOIN = /\b(?:or|and)\b|[&/+]/i;
+const CHOOSER = /\b(?:just|only|instead|rather|please)\b/i;
 const BOTH_ANSWER = /^(?:both|both of them|both please|both pls|do both|both thanks)$/i;
 const NEITHER_ANSWER = /^(?:neither|neither please|neither one|none|nothing|no thanks|no thank you|never ?mind|nvm|forget it|leave it|no need)$/i;
 
@@ -276,8 +338,17 @@ export function checkInSafetyChoice(text: string): { report: boolean; block: boo
       else if (NEITHER_ANSWER.test(clause) || (clause.split(/\s+/).length <= 3 && classifyYesNo(clause) === "no")) refusal = true;
       continue;
     }
-    if (r) { if (REFUSAL.test(clause.slice(0, r.index))) refusedReport = true; else askedReport = true; }
-    if (b) { if (REFUSAL.test(clause.slice(0, b.index))) refusedBlock = true; else askedBlock = true; }
+    const words = [r, b].filter((m): m is RegExpExecArray => m !== null).sort((x, y) => x.index - y.index);
+    let previousRefused = false;
+    words.forEach((word, i) => {
+      const from = i ? words[i - 1]!.index + words[i - 1]![0].length : 0;
+      const between = clause.slice(from, word.index);
+      const refused = REFUSAL.test(between) || (previousRefused && CHOICE_JOIN.test(between) && !CHOOSER.test(between));
+      previousRefused = refused;
+      if (word === r) { if (refused) refusedReport = true; else askedReport = true; }
+      else if (refused) refusedBlock = true;
+      else askedBlock = true;
+    });
   }
   const wantsReport = askedReport && !refusedReport, wantsBlock = askedBlock && !refusedBlock;
   return {

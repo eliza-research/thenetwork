@@ -23,8 +23,12 @@
   },
   "include": [
     "vibestack/alchemy.ts",
+    "vibestack/vite.ts",
     "vibestack/spec.ts",
+    "vibestack/gen-fast.ts",
     "vibestack/formal.ts",
+    "vibestack/lsc-worker.ts",
+    "vibestack/conform-worker.ts",
     "vibestack/studio/src/main.vibe",
     "vibestack/studio/gen/*.vibe",
     "vibestack/testing/index.ts",
@@ -32,6 +36,10 @@
     "vibestack/stories/meta.ts",
     "vibestack/stories/storybook.ts",
     "vibestack/design/eslint.ts",
+    "vibestack/emulate/index.ts",
+    "vibestack/emulate/cli.ts",
+    "vibestack/qa/index.ts",
+    "vibestack/qa/cli.ts",
     "vibestack/eslint.ts"
   ],
   "vibe": {

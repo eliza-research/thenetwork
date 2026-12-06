@@ -14,18 +14,46 @@ import { AuthSignupView, type AuthSignupViewProps } from "../../ui/src/component
 import { ConnectedAssistantsView } from "../../ui/src/components/ConnectedAssistantsView.tsx";
 import { ConsentView } from "../../ui/src/components/ConsentView.tsx";
 import { Link } from "../../ui/src/components/Link.tsx";
+import { devLoopbackUrl, isLoopbackHostname, isSimulationLoopbackAllowed, type DevLoopbackEnv } from "../../core/src/dev-loopback.ts";
 import { connectorApp, type McpApp } from "./apps.ts";
 import { connectorCss, styleSource } from "./pages/styles.ts";
 import type { Grant, Scope } from "./store.ts";
 
 const TURNSTILE = "https://challenges.cloudflare.com";
 
+export function resolveMcpTurnstileScript(env: DevLoopbackEnv = process.env): { origin: string; scriptSrc: string } {
+  const raw = env.TURNSTILE_SCRIPT_URL?.trim();
+  const devLoopback = devLoopbackUrl(raw, env);
+  if (devLoopback) {
+    const parsed = new URL(devLoopback);
+    return { origin: parsed.origin, scriptSrc: devLoopback };
+  }
+  if (raw && isSimulationLoopbackAllowed(env)) {
+    try {
+      const parsed = new URL(raw);
+      if (
+        (parsed.protocol === "http:" || parsed.protocol === "https:") &&
+        isLoopbackHostname(parsed.hostname) &&
+        !parsed.username &&
+        !parsed.password &&
+        !parsed.hash &&
+        parsed.pathname === "/turnstile/v0/api.js"
+      ) {
+        return { origin: parsed.origin, scriptSrc: `${parsed.origin}${parsed.pathname}` };
+      }
+    } catch {
+      return { origin: TURNSTILE, scriptSrc: `${TURNSTILE}/turnstile/v0/api.js` };
+    }
+  }
+  return { origin: TURNSTILE, scriptSrc: `${TURNSTILE}/turnstile/v0/api.js` };
+}
+
 /**
  * Progressive-enhancement script for AuthSignupView: disables adult-only lanes (dating, business)
  * when the entered birthday indicates age 13-17 (UTC-12), while leaving < 13 submittable to the server.
  */
 const SIGNUP_LANE_AGE_SCRIPT =
-  '(function(){var b=document.querySelector(\'input[name="birthdate"]\');if(!b)return;var u=function(){var m=/^(\\d{4})-(\\d{2})-(\\d{2})$/.exec(b.value.trim());var minor=false;if(m){var y=+m[1],mo=+m[2],da=+m[3],dt=new Date(Date.UTC(y,mo-1,da));if(dt.getUTCFullYear()===y&&dt.getUTCMonth()+1===mo&&dt.getUTCDate()===da){var t=new Date(Date.now()-43200000),ty=t.getUTCFullYear(),tm=t.getUTCMonth()+1,td=t.getUTCDate();var age=ty-y-(tm<mo||(tm===mo&&td<da)?1:0);minor=age>=13&&age<18;}}document.querySelectorAll(\'input[data-lane-checkbox]\').forEach(function(cb){if(cb.value==="friendship")return;cb.disabled=minor;if(minor)cb.checked=false;var row=cb.closest(\'[data-lane-row]\');if(row){row.classList.toggle("opacity-50",minor);row.classList.toggle("cursor-not-allowed",minor);row.classList.toggle("cursor-pointer",!minor);}var tag=document.querySelector(\'[data-lane-adult-only="\'+cb.value+\'"]\');if(tag)tag.hidden=!minor;});var note=document.querySelector(\'[data-minor-lane-note]\');if(note)note.hidden=!minor;};b.addEventListener("input",u);b.addEventListener("change",u);u();})();';
+  '(function(){var b=document.querySelector(\'input[name="birthdate"]\');if(!b)return;var note=document.querySelector(\'[data-minor-lane-note]\');var serverMinor=!!(note&&!note.hidden);var u=function(){var m=/^(\\d{4})-(\\d{2})-(\\d{2})$/.exec(b.value.trim());var minor=serverMinor;if(!minor&&m){var y=+m[1],mo=+m[2],da=+m[3],dt=new Date(Date.UTC(y,mo-1,da));if(dt.getUTCFullYear()===y&&dt.getUTCMonth()+1===mo&&dt.getUTCDate()===da){var t=new Date(Date.now()-43200000),ty=t.getUTCFullYear(),tm=t.getUTCMonth()+1,td=t.getUTCDate();var age=ty-y-(tm<mo||(tm===mo&&td<da)?1:0);minor=age>=13&&age<18;}}document.querySelectorAll(\'input[data-lane-checkbox]\').forEach(function(cb){if(cb.value==="friendship")return;cb.disabled=minor;if(minor)cb.checked=false;var row=cb.closest(\'[data-lane-row]\');if(row){row.classList.toggle("opacity-50",minor);row.classList.toggle("cursor-not-allowed",minor);row.classList.toggle("cursor-pointer",!minor);}var tag=document.querySelector(\'[data-lane-adult-only="\'+cb.value+\'"]\');if(tag)tag.hidden=!minor;});if(note)note.hidden=!minor;};b.addEventListener("input",u);b.addEventListener("change",u);u();})();';
 
 const SIGNUP_LANE_AGE_SCRIPT_HASH = `'sha256-${createHash("sha256").update(SIGNUP_LANE_AGE_SCRIPT, "utf8").digest("base64")}'`;
 
@@ -46,13 +74,14 @@ interface Respond {
   inlineScript?: { code: string; hash: string };
   formTargets?: string[];
   status?: number;
+  env?: Record<string, string | undefined>;
 }
 
-/** One server-rendered page: the shared React view in a document with the brand on <html>, the design-system CSS and a strict CSP. */
 function respond(app: McpApp, title: string, view: ReactElement, o: Respond = {}): Response {
-  const ts = o.turnstileSiteKey ? ` ${TURNSTILE}` : "";
+  const turnstile = o.turnstileSiteKey ? resolveMcpTurnstileScript(o.env ?? process.env) : undefined;
+  const ts = turnstile ? ` ${turnstile.origin}` : "";
   const scriptTokens = [
-    ...(o.turnstileSiteKey ? [TURNSTILE] : []),
+    ...(turnstile ? [turnstile.origin] : []),
     ...(o.inlineScript ? [o.inlineScript.hash] : []),
   ];
   const scriptSrc = scriptTokens.length > 0 ? ` ${scriptTokens.join(" ")}` : " 'none'";
@@ -68,7 +97,7 @@ function respond(app: McpApp, title: string, view: ReactElement, o: Respond = {}
       h("meta", { name: "referrer", content: "no-referrer" }),
       h("title", null, `${title} · ${app.name}`),
       connectorCss ? h("style", { dangerouslySetInnerHTML: { __html: connectorCss } }) : null,
-      o.turnstileSiteKey ? h("script", { src: `${TURNSTILE}/turnstile/v0/api.js`, async: true, defer: true }) : null),
+      turnstile ? h("script", { src: turnstile.scriptSrc, async: true, defer: true }) : null),
     h("body", null,
       view,
       o.inlineScript ? h("script", { dangerouslySetInnerHTML: { __html: o.inlineScript.code } }) : null));
@@ -78,13 +107,13 @@ function respond(app: McpApp, title: string, view: ReactElement, o: Respond = {}
   });
 }
 
-/** The page model after the server reply. */
 const pageFor = (reply: Reply, turnstileOn = false): AuthPage => showReply(reply, { ...initial, turnstileOn });
 
 export type PhoneError = Extract<Reply, "ReplyCheckFailed" | "ReplyPhoneInvalid" | "ReplyTooManyCodes" | "ReplySendUnavailable">;
 
-/** A failed security check is shown only when the page has the check. */
-export type PhonePageOptions = { reply: "ReplyCheckFailed"; turnstileSiteKey: string; redirectOrigin?: string } | { reply?: Exclude<PhoneError, "ReplyCheckFailed">; turnstileSiteKey?: string; redirectOrigin?: string };
+export type PhonePageOptions =
+  | { reply: "ReplyCheckFailed"; turnstileSiteKey: string; redirectOrigin?: string; env?: Record<string, string | undefined> }
+  | { reply?: Exclude<PhoneError, "ReplyCheckFailed">; turnstileSiteKey?: string; redirectOrigin?: string; env?: Record<string, string | undefined> };
 
 const phoneSendErrors = ["ReplyPhoneInvalid", "ReplyTooManyCodes", "ReplySendUnavailable"] as const satisfies readonly PhoneError[];
 
@@ -97,10 +126,9 @@ export function phoneSendError(reply: Reply): Exclude<PhoneError, "ReplyCheckFai
 export function phonePage(at: PageApp, rid: string, o: PhonePageOptions = {}) {
   const { app, siteOrigin } = pageAppOf(at);
   const shown = pageFor(o.reply ?? "ReplyPhone", o.turnstileSiteKey !== undefined);
-  // spec/authorizationPages.md, "The server reply selects the page view"
   if (!alwaysFieldErrorStaysOnItsPage(shown)) throw new Error(`The phone page cannot show ${o.reply} without the security check`);
   const view = h(AuthPhoneView, { app: appKeyOf(app), siteOrigin, rid, fieldError: shown.fieldError as PhoneFieldError, turnstileSiteKey: o.turnstileSiteKey });
-  return respond(app, "Sign in", view, { turnstileSiteKey: o.turnstileSiteKey, formTargets: o.redirectOrigin ? [o.redirectOrigin] : [], status: o.reply ? 400 : 200 });
+  return respond(app, "Sign in", view, { turnstileSiteKey: o.turnstileSiteKey, formTargets: o.redirectOrigin ? [o.redirectOrigin] : [], status: o.reply ? 400 : 200, env: o.env });
 }
 
 export type CodeReply = Extract<Reply, "ReplyCode" | "ReplyCodeRejected" | "ReplyCodeResent" | "ReplyCodeResendRateLimited" | "ReplyCodeResendFailed">;

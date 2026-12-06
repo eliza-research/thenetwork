@@ -1,10 +1,25 @@
 // Generated from spec/webhookInbox.md via Vibestack and VibeLang. Run pnpm run spec:sync.
 import { Context, Effect, Layer, Stream } from "effect";
 export type * from "./webhookInbox.ts";
+import type * as T from "./webhookInbox.ts";
+import type * as adapter_runtime from "./_machine.ts";
 import { webhookScanLimit, initial, webhookAttemptLimit, inv, webhookArrival, chooseWebhook, lawComplianceGoesFirst, canStartWebhook, startWebhook, canRecordHandled, recordHandled, canRecordCompletion, recordCompletion, stepDoneRequiresCompletion, sometimesCanCompleteWebhook, earlierWebhookCancellable, lawNeverCancelCompliance, canRecordFailure, recordFailure, alwaysStopNeverDropped, lawStopNeverDrops, sometimesCanRetryWebhook, webhookAnswer, enabled, step, parseEvent, parseState } from "./webhookInbox.effect.vibe.pure.js";
 export { webhookScanLimit, initial, webhookAttemptLimit, inv, webhookArrival, chooseWebhook, lawComplianceGoesFirst, canStartWebhook, startWebhook, canRecordHandled, recordHandled, canRecordCompletion, recordCompletion, stepDoneRequiresCompletion, sometimesCanCompleteWebhook, earlierWebhookCancellable, lawNeverCancelCompliance, canRecordFailure, recordFailure, alwaysStopNeverDropped, lawStopNeverDrops, sometimesCanRetryWebhook, webhookAnswer, enabled, step, parseEvent, parseState };
+import * as adapter_codec from "effect/Schema";
+/**
+ * A Schema for each type of gen/webhookInbox.ts, by the type's name: a value of that type as `parseEvent` and `parseState`
+ * take one (whole numbers held exactly, sets that hold nothing twice), to decode, encode or generate. A state also
+ * satisfies every `always` rule, which only `decodeState` checks.
+ */
+export declare const Schemas: {
+    ArrivalResult: adapter_codec.Codec<T.ArrivalResult, T.ArrivalResult, never, never>;
+    QueueChoice: adapter_codec.Codec<T.QueueChoice, T.QueueChoice, never, never>;
+    WebhookPhase: adapter_codec.Codec<T.WebhookPhase, T.WebhookPhase, never, never>;
+    WebhookTurn: adapter_codec.Codec<T.WebhookTurn, T.WebhookTurn, never, never>;
+    WebhookAnswer: adapter_codec.Codec<T.WebhookAnswer, T.WebhookAnswer, never, never>;
+    Event: adapter_codec.Codec<T.Event, T.Event, never, never>;
+};
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
-import type * as T from "./webhookInbox.ts";
 declare const Rejected_base: new <A extends Record<string, any> = {}>(args: import("effect/Types").VoidIfEmpty<{ readonly [P in keyof A as P extends "_tag" ? never : P]: A[P]; }>) => import("effect/Cause").YieldableError & {
     readonly _tag: "Rejected";
 } & Readonly<A>;
@@ -34,18 +49,18 @@ export declare class NotAState extends NotAState_base<{
 export declare function decodeEvent(input: unknown): Effect.Effect<T.Event, NotAnEvent>;
 /** `parseState`, failing where it returns undefined. */
 export declare function decodeState(input: unknown): Effect.Effect<T.WebhookTurn, NotAState>;
-/** `step`, failing where `enabled` refuses the event instead of leaving the state unchanged. */
-export declare function apply(current: T.WebhookTurn, event: T.Event): Effect.Effect<T.WebhookTurn, Rejected>;
+/** `step`, failing where `enabled` refuses the event instead of leaving the state unchanged. What it returns proves the event was accepted. */
+export declare function apply<E extends T.Event>(current: T.WebhookTurn, event: E): Effect.Effect<adapter_runtime.Proven<T.WebhookTurn, "webhookInbox", E>, Rejected>;
 type Machine_shape = {
     /** The state the Machine was made with, or the last one an event sent to it led to; then each one an event sent to it leads to. */
     readonly changes: Stream.Stream<T.WebhookTurn>;
     /** The state as it is kept now. */
     get(): Effect.Effect<T.WebhookTurn>;
     /** An event already parsed. An optional source check runs under the writer immediately before saving. A value from outside goes through `receive`. */
-    send(event: T.Event, isCurrent?: 
+    send<E extends T.Event>(event: E, isCurrent?: 
     /** @throws {never} */
-    (state: T.WebhookTurn) => boolean): Effect.Effect<T.WebhookTurn, Rejected>;
-    receive(input: unknown): Effect.Effect<T.WebhookTurn, NotAnEvent | Rejected>;
+    (state: T.WebhookTurn) => boolean): Effect.Effect<adapter_runtime.Proven<T.WebhookTurn, "webhookInbox", E>, Rejected>;
+    receive(input: unknown): Effect.Effect<adapter_runtime.Proven<T.WebhookTurn, "webhookInbox", T.Event>, NotAnEvent | Rejected>;
 };
 declare const Machine_base: Context.ServiceClass<Machine, "thenetwork/spec/webhookInbox.md#Machine", Machine_shape>;
 /** The state, and the one way to change it: an event the rules allow, applied before the next is looked at. */

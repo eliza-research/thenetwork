@@ -311,7 +311,7 @@ describe("Pass 3 Wave 1: marketing cache isolation, retry accounting, determinis
     const manager = new AgentLifecycleManager({
       store,
       clock,
-      env: {},
+      env: { NODE_ENV: "test" },
       dryRun: false,
       cliRunner,
       autopilotConcurrency: 3,
@@ -391,7 +391,8 @@ describe("Pass 3 Wave 1: marketing cache isolation, retry accounting, determinis
     const opener = renderSocialPlaybookReply("peon", "linkedin", "");
     expect(opener.disclosedAi).toBe(true);
     expect(opener.includesLink).toBe(false);
-    expect(opener.reply).toContain("peon.biz");
+    expect(opener.reply).toContain("Peon");
+    expect(opener.reply).not.toContain("peon.biz");
     expect(opener.reply).toContain("STOP");
     expect(leakGuard.check(opener.reply)).toEqual([]);
 

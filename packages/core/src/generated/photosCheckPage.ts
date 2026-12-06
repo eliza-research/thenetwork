@@ -17,6 +17,10 @@ export interface CheckOpenAnswer { kind: CheckOpenAnswerKind; photoCount: number
 export type CheckAnswerKind = "CheckOffered" | "CheckProposed" | "CheckChanged" | "CheckLapsed" | "CheckRefused" | "CheckClosed" | "CheckOtherDevice" | "CheckInvalid" | "CheckUnreachable";
 /** Story: Check my photo before it goes to my match / The answer to "Send" or "Choose these" decides between sent, a new proposal, changed, timed out, refused and closed (spec/photosCheckPage.md) */
 export interface CheckAnswer { kind: CheckAnswerKind; proposedCount: number }
+/** Story: Check my photo before it goes to my match / The page reads the token from the fragment once and opens the link only for a well-formed token (spec/photosCheckPage.md) */
+export type ProposalEndedProposalScreen = Extract<ProposalScreen, "ProposalBadLink" | "ProposalSent" | "ProposalClosed" | "ProposalLapsed" | "ProposalChanged" | "ProposalRefused" | "ProposalOtherDevice">;
+/** Story: Check my photo before it goes to my match / The answer to "Send" or "Choose these" decides between sent, a new proposal, changed, timed out, refused and closed (spec/photosCheckPage.md) */
+export type AnswerEndsTheStepCheckAnswerKind = Extract<CheckAnswerKind, "CheckChanged" | "CheckLapsed" | "CheckRefused" | "CheckClosed" | "CheckOtherDevice">;
 
 /** One variant per transition in the spec. */
 export type Event =
@@ -654,7 +658,8 @@ export function parseEvent(x: unknown): Event | undefined {
 //@ skip
 export function parseState(x: unknown): PhotoCheck | undefined {
   try {
-    const parsed: PhotoCheck | undefined = ((v0: unknown): PhotoCheck | undefined => { if (typeof v0 !== "object" || v0 === null || Array.isArray(v0)) return undefined; const o0 = v0 as Record<string, unknown>; if (Object.keys(o0).length !== 8) return undefined; const f0_r0 = Object.hasOwn(o0, "screen") ? o0["screen"] : undefined; const f0_v0 = (f0_r0 === "ProposalOpening" || f0_r0 === "ProposalBadLink" || f0_r0 === "ProposalOpenFailed" || f0_r0 === "ProposalShown" || f0_r0 === "ProposalPicking" || f0_r0 === "ProposalSent" || f0_r0 === "ProposalClosed" || f0_r0 === "ProposalLapsed" || f0_r0 === "ProposalChanged" || f0_r0 === "ProposalRefused" || f0_r0 === "ProposalOtherDevice") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "pending") ? o0["pending"] : undefined; const f0_v1 = (f0_r1 === "ProposalIdle" || f0_r1 === "ProposalLoading" || f0_r1 === "ProposalSending" || f0_r1 === "ProposalChoosing") ? f0_r1 : undefined; if (f0_v1 === undefined) return undefined; const f0_r2 = Object.hasOwn(o0, "error") ? o0["error"] : undefined; const f0_v2 = (f0_r2 === "ProposalNoError" || f0_r2 === "ProposalPickCount" || f0_r2 === "ProposalUnreachable" || f0_r2 === "ProposalRequestFailed") ? f0_r2 : undefined; if (f0_v2 === undefined) return undefined; const f0_r3 = Object.hasOwn(o0, "linkOpen") ? o0["linkOpen"] : undefined; const f0_v3 = typeof f0_r3 === "boolean" ? f0_r3 : undefined; if (f0_v3 === undefined) return undefined; const f0_r4 = Object.hasOwn(o0, "photoCount") ? o0["photoCount"] : undefined; const f0_v4 = typeof f0_r4 === "number" && Number.isSafeInteger(f0_r4) ? f0_r4 + 0 : undefined; if (f0_v4 === undefined) return undefined; const f0_r5 = Object.hasOwn(o0, "proposedCount") ? o0["proposedCount"] : undefined; const f0_v5 = typeof f0_r5 === "number" && Number.isSafeInteger(f0_r5) ? f0_r5 + 0 : undefined; if (f0_v5 === undefined) return undefined; const f0_r6 = Object.hasOwn(o0, "picked") ? o0["picked"] : undefined; const f0_v6 = typeof f0_r6 === "number" && Number.isSafeInteger(f0_r6) ? f0_r6 + 0 : undefined; if (f0_v6 === undefined) return undefined; const f0_r7 = Object.hasOwn(o0, "seen") ? o0["seen"] : undefined; const f0_v7 = typeof f0_r7 === "boolean" ? f0_r7 : undefined; if (f0_v7 === undefined) return undefined; return { screen: f0_v0, pending: f0_v1, error: f0_v2, linkOpen: f0_v3, photoCount: f0_v4, proposedCount: f0_v5, picked: f0_v6, seen: f0_v7 }; })(x);
+    const parse_PhotoCheck = (v: unknown): PhotoCheck | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Object.keys(o0).length !== 8) return undefined; const f0_r0 = Object.hasOwn(o0, "screen") ? o0["screen"] : undefined; const f0_v0 = (f0_r0 === "ProposalOpening" || f0_r0 === "ProposalBadLink" || f0_r0 === "ProposalOpenFailed" || f0_r0 === "ProposalShown" || f0_r0 === "ProposalPicking" || f0_r0 === "ProposalSent" || f0_r0 === "ProposalClosed" || f0_r0 === "ProposalLapsed" || f0_r0 === "ProposalChanged" || f0_r0 === "ProposalRefused" || f0_r0 === "ProposalOtherDevice") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "pending") ? o0["pending"] : undefined; const f0_v1 = (f0_r1 === "ProposalIdle" || f0_r1 === "ProposalLoading" || f0_r1 === "ProposalSending" || f0_r1 === "ProposalChoosing") ? f0_r1 : undefined; if (f0_v1 === undefined) return undefined; const f0_r2 = Object.hasOwn(o0, "error") ? o0["error"] : undefined; const f0_v2 = (f0_r2 === "ProposalNoError" || f0_r2 === "ProposalPickCount" || f0_r2 === "ProposalUnreachable" || f0_r2 === "ProposalRequestFailed") ? f0_r2 : undefined; if (f0_v2 === undefined) return undefined; const f0_r3 = Object.hasOwn(o0, "linkOpen") ? o0["linkOpen"] : undefined; const f0_v3 = typeof f0_r3 === "boolean" ? f0_r3 : undefined; if (f0_v3 === undefined) return undefined; const f0_r4 = Object.hasOwn(o0, "photoCount") ? o0["photoCount"] : undefined; const f0_v4 = typeof f0_r4 === "number" && Number.isSafeInteger(f0_r4) ? f0_r4 + 0 : undefined; if (f0_v4 === undefined) return undefined; const f0_r5 = Object.hasOwn(o0, "proposedCount") ? o0["proposedCount"] : undefined; const f0_v5 = typeof f0_r5 === "number" && Number.isSafeInteger(f0_r5) ? f0_r5 + 0 : undefined; if (f0_v5 === undefined) return undefined; const f0_r6 = Object.hasOwn(o0, "picked") ? o0["picked"] : undefined; const f0_v6 = typeof f0_r6 === "number" && Number.isSafeInteger(f0_r6) ? f0_r6 + 0 : undefined; if (f0_v6 === undefined) return undefined; const f0_r7 = Object.hasOwn(o0, "seen") ? o0["seen"] : undefined; const f0_v7 = typeof f0_r7 === "boolean" ? f0_r7 : undefined; if (f0_v7 === undefined) return undefined; return { screen: f0_v0, pending: f0_v1, error: f0_v2, linkOpen: f0_v3, photoCount: f0_v4, proposedCount: f0_v5, picked: f0_v6, seen: f0_v7 }; };
+    const parsed: PhotoCheck | undefined = parse_PhotoCheck(x);
     return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {
     return undefined;
@@ -669,8 +674,15 @@ export function initialHolds(): PhotoCheck {
 
 /** Equality by structure, as Quint and the proof compare records, lists, maps and variants (none holds a set). */
 export function equal_photosCheckPage(a: unknown, b: unknown): boolean {
-  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return a === b;
+  if (a === b) return true;
+  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;
+  if (Array.isArray(a)) {
+    if (!Array.isArray(b) || a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) if (!equal_photosCheckPage(a[i], b[i])) return false;
+    return true;
+  }
+  if (Array.isArray(b)) return false;
   const keys = Object.keys(a);
-  return Array.isArray(a) === Array.isArray(b) && keys.length === Object.keys(b).length
+  return keys.length === Object.keys(b).length
     && keys.every((k) => Object.hasOwn(b, k) && equal_photosCheckPage((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]));
 }

@@ -49,8 +49,8 @@ export function lawDirectRequestPassesInterview(interviewPending: boolean, initi
 
 /** Story: Ask to meet someone and change my mind while the search is open / A repeat ask keeps the newest matching request (spec/memberRequest.md) */
 //@ pure
-export function sameStandingRequest(sameMember: boolean, people: boolean, sameWant: boolean, withdrawn: boolean, status: string): boolean {
-  return sameMember && people && sameWant && !withdrawn && status !== "booked" && status !== "fulfilled";
+export function sameStandingRequest(sameMember: boolean, people: boolean, sameWant: boolean, withdrawn: boolean, closed: boolean, status: string): boolean {
+  return sameMember && people && sameWant && !withdrawn && !closed && status !== "booked" && status !== "fulfilled";
 }
 
 /** Story: Ask to meet someone and change my mind while the search is open / A repeat ask keeps the newest matching request (spec/memberRequest.md) */
@@ -339,7 +339,8 @@ export function parseEvent(x: unknown): Event | undefined {
 //@ skip
 export function parseState(x: unknown): MemberRequestFlow | undefined {
   try {
-    const parsed: MemberRequestFlow | undefined = ((v0: unknown): MemberRequestFlow | undefined => { if (typeof v0 !== "object" || v0 === null || Array.isArray(v0)) return undefined; const o0 = v0 as Record<string, unknown>; if (Object.keys(o0).length !== 1) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "RequestStarting" || f0_r0 === "RequestRepeated" || f0_r0 === "RequestAdmitted" || f0_r0 === "RequestOutOfScope" || f0_r0 === "RequestQuietRepeat" || f0_r0 === "RequestAlreadyProbing" || f0_r0 === "RequestMatchingPaused" || f0_r0 === "CheckingImmediateRetry" || f0_r0 === "RequestOnHold" || f0_r0 === "RequestMemberBusy" || f0_r0 === "CheckingScheduledMember" || f0_r0 === "RequestDeferred" || f0_r0 === "RequestSearching" || f0_r0 === "RequestAwaitingReview" || f0_r0 === "RequestWithoutCandidate" || f0_r0 === "RequestWithdrawn" || f0_r0 === "RequestKept") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; return { phase: f0_v0 }; })(x);
+    const parse_MemberRequestFlow = (v: unknown): MemberRequestFlow | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Object.keys(o0).length !== 1) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "RequestStarting" || f0_r0 === "RequestRepeated" || f0_r0 === "RequestAdmitted" || f0_r0 === "RequestOutOfScope" || f0_r0 === "RequestQuietRepeat" || f0_r0 === "RequestAlreadyProbing" || f0_r0 === "RequestMatchingPaused" || f0_r0 === "CheckingImmediateRetry" || f0_r0 === "RequestOnHold" || f0_r0 === "RequestMemberBusy" || f0_r0 === "CheckingScheduledMember" || f0_r0 === "RequestDeferred" || f0_r0 === "RequestSearching" || f0_r0 === "RequestAwaitingReview" || f0_r0 === "RequestWithoutCandidate" || f0_r0 === "RequestWithdrawn" || f0_r0 === "RequestKept") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; return { phase: f0_v0 }; };
+    const parsed: MemberRequestFlow | undefined = parse_MemberRequestFlow(x);
     return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {
     return undefined;

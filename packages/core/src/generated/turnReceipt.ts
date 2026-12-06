@@ -222,7 +222,8 @@ export function parseEvent(x: unknown): Event | undefined {
 //@ skip
 export function parseState(x: unknown): TurnReceipt | undefined {
   try {
-    const parsed: TurnReceipt | undefined = ((v0: unknown): TurnReceipt | undefined => { if (typeof v0 !== "object" || v0 === null || Array.isArray(v0)) return undefined; const o0 = v0 as Record<string, unknown>; if (Object.keys(o0).length !== 1) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "ReadingTurn" || f0_r0 === "CheckingAuthority" || f0_r0 === "CheckingPrevious" || f0_r0 === "CheckingScope" || f0_r0 === "CheckingDelivery" || f0_r0 === "AwaitingEmptyWrite" || f0_r0 === "AwaitingReplyWrite" || f0_r0 === "Stored" || f0_r0 === "Replayed" || f0_r0 === "TurnUnavailable" || f0_r0 === "AuthorityInvalid" || f0_r0 === "Conflict" || f0_r0 === "ScopeInvalid" || f0_r0 === "DeliveryInvalid") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; return { phase: f0_v0 }; })(x);
+    const parse_TurnReceipt = (v: unknown): TurnReceipt | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Object.keys(o0).length !== 1) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "ReadingTurn" || f0_r0 === "CheckingAuthority" || f0_r0 === "CheckingPrevious" || f0_r0 === "CheckingScope" || f0_r0 === "CheckingDelivery" || f0_r0 === "AwaitingEmptyWrite" || f0_r0 === "AwaitingReplyWrite" || f0_r0 === "Stored" || f0_r0 === "Replayed" || f0_r0 === "TurnUnavailable" || f0_r0 === "AuthorityInvalid" || f0_r0 === "Conflict" || f0_r0 === "ScopeInvalid" || f0_r0 === "DeliveryInvalid") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; return { phase: f0_v0 }; };
+    const parsed: TurnReceipt | undefined = parse_TurnReceipt(x);
     return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {
     return undefined;
@@ -237,8 +238,15 @@ export function initialHolds(): TurnReceipt {
 
 /** Equality by structure, as Quint and the proof compare records, lists, maps and variants (none holds a set). */
 export function equal_turnReceipt(a: unknown, b: unknown): boolean {
-  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return a === b;
+  if (a === b) return true;
+  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;
+  if (Array.isArray(a)) {
+    if (!Array.isArray(b) || a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) if (!equal_turnReceipt(a[i], b[i])) return false;
+    return true;
+  }
+  if (Array.isArray(b)) return false;
   const keys = Object.keys(a);
-  return Array.isArray(a) === Array.isArray(b) && keys.length === Object.keys(b).length
+  return keys.length === Object.keys(b).length
     && keys.every((k) => Object.hasOwn(b, k) && equal_turnReceipt((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]));
 }

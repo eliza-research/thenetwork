@@ -753,7 +753,8 @@ export function parseEvent(x: unknown): Event | undefined {
 //@ skip
 export function parseState(x: unknown): PhotoOffer | undefined {
   try {
-    const parsed: PhotoOffer | undefined = ((v0: unknown): PhotoOffer | undefined => { if (typeof v0 !== "object" || v0 === null || Array.isArray(v0)) return undefined; const o0 = v0 as Record<string, unknown>; if (Object.keys(o0).length !== 2) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "Asking" || f0_r0 === "Reviewing" || f0_r0 === "Ready" || f0_r0 === "Declined" || f0_r0 === "Lapsed" || f0_r0 === "Rejected" || f0_r0 === "CheckTimedOut" || f0_r0 === "Revoked" || f0_r0 === "Ended" || f0_r0 === "Reported") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "answerBy") ? o0["answerBy"] : undefined; const f0_v1 = typeof f0_r1 === "number" && Number.isSafeInteger(f0_r1) ? f0_r1 + 0 : undefined; if (f0_v1 === undefined) return undefined; return { phase: f0_v0, answerBy: f0_v1 }; })(x);
+    const parse_PhotoOffer = (v: unknown): PhotoOffer | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Object.keys(o0).length !== 2) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "Asking" || f0_r0 === "Reviewing" || f0_r0 === "Ready" || f0_r0 === "Declined" || f0_r0 === "Lapsed" || f0_r0 === "Rejected" || f0_r0 === "CheckTimedOut" || f0_r0 === "Revoked" || f0_r0 === "Ended" || f0_r0 === "Reported") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "answerBy") ? o0["answerBy"] : undefined; const f0_v1 = typeof f0_r1 === "number" && Number.isSafeInteger(f0_r1) ? f0_r1 + 0 : undefined; if (f0_v1 === undefined) return undefined; return { phase: f0_v0, answerBy: f0_v1 }; };
+    const parsed: PhotoOffer | undefined = parse_PhotoOffer(x);
     return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {
     return undefined;
@@ -774,9 +775,16 @@ export function exact_photoRelayItem(n: number): number {
 
 /** Equality by structure, as Quint and the proof compare records, lists, maps and variants (none holds a set). */
 export function equal_photoRelayItem(a: unknown, b: unknown): boolean {
-  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return a === b;
+  if (a === b) return true;
+  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;
+  if (Array.isArray(a)) {
+    if (!Array.isArray(b) || a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) if (!equal_photoRelayItem(a[i], b[i])) return false;
+    return true;
+  }
+  if (Array.isArray(b)) return false;
   const keys = Object.keys(a);
-  return Array.isArray(a) === Array.isArray(b) && keys.length === Object.keys(b).length
+  return keys.length === Object.keys(b).length
     && keys.every((k) => Object.hasOwn(b, k) && equal_photoRelayItem((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]));
 }
 

@@ -6,9 +6,14 @@ import {
   w9AnnualThresholdCents,
 } from "./constants.ts";
 import { evaluateAntiFraudPayout } from "./policy.ts";
+import {
+  spendAuthFromCampaign,
+  type PaidAdapterRegistry,
+} from "./adapters/paid.ts";
 import type {
   AntiFraudClaim,
   AntiFraudClaimStatus,
+  Campaign,
   Clock,
   PhoneLineType,
 } from "./types.ts";
@@ -105,7 +110,11 @@ export interface AntiFraudEvaluationInput {
   readonly requireTripleFtc?: boolean;
   readonly qrScansCount?: number;
   readonly verifiedSignupsCount?: number;
+  readonly phoneLookupBlocked?: boolean;
+  readonly smsPumpingRiskScore?: number | null;
 }
+
+export type AntiFraudClaimInput = AntiFraudEvaluationInput;
 
 export interface AntiFraudEvaluationResult {
   readonly status: AntiFraudClaimStatus;
@@ -194,6 +203,59 @@ export function classifyTwilioLookupLineType(
   };
 }
 
+export interface VerifiedPhoneLookupResult extends TwilioLookupClassification {
+  readonly lookupExecuted: boolean;
+  readonly providerMode: string | null;
+  readonly externalRef: string | null;
+  readonly reason?: string;
+}
+
+export async function verifyPhoneLineTypeViaTwilio(input: {
+  readonly phoneE164: string;
+  readonly paidAdapters: PaidAdapterRegistry;
+  readonly campaign: Campaign;
+  readonly idempotencyKey: string;
+  readonly env?: Record<string, string | undefined>;
+}): Promise<VerifiedPhoneLookupResult> {
+  const receipt = await input.paidAdapters.execute(
+    "sms_voice",
+    {
+      action: "lookup",
+      toE164: input.phoneE164,
+      optedIn: true,
+    },
+    {
+      spend: spendAuthFromCampaign(input.campaign, 1, {
+        tier: 3,
+        useSlopCash: false,
+        env: input.env,
+      }),
+      idempotencyKey: input.idempotencyKey,
+      campaignId: input.campaign.id,
+      preferredProvider: "twilio",
+    },
+  );
+  if (!receipt.ok || receipt.mode !== "live" || !receipt.data) {
+    return {
+      phoneLineType: "unknown",
+      carrierName: null,
+      smsPumpingRiskScore: null,
+      blocked: false,
+      lookupExecuted: false,
+      providerMode: receipt.mode,
+      externalRef: receipt.externalRef,
+      reason: receipt.reason,
+    };
+  }
+  const classified = classifyTwilioLookupLineType(receipt.data);
+  return {
+    ...classified,
+    lookupExecuted: true,
+    providerMode: receipt.mode,
+    externalRef: receipt.externalRef,
+  };
+}
+
 export function validatePublicVideoUrl(
   rawUrl: string | null | undefined,
 ): VideoUrlValidationResult {
@@ -253,7 +315,9 @@ export function evaluateTripleFtc(input: TripleFtcCheckInput): TripleFtcCheckRes
   if (
     input.captionOrTranscript &&
     input.captionOrTranscript.trim().length > 0 &&
-    !/(#ad\b|paid\s+partnership|sponsored\s+by)/i.test(input.captionOrTranscript)
+    !/(?<!\bnot\s+(?:an?\s+)?)(?<!\bnon[-\s]?)(#ad\b|paid\s+partnership|sponsored\s+by)/i.test(
+      input.captionOrTranscript,
+    )
   ) {
     missingSignals.push("transcript_missing_explicit_ad_or_sponsored_tag");
   }
@@ -306,7 +370,6 @@ export function detectSybilCluster(
     }
   };
 
-  const byWorker = new Map<string, number[]>();
   const byMedia = new Map<string, number[]>();
   const bySubnet = new Map<string, number[]>();
   const byPayoutRef = new Map<string, number[]>();
@@ -323,14 +386,12 @@ export function detectSybilCluster(
   for (let i = 0; i < claims.length; i += 1) {
     const c = claims[i];
     if (!c) continue;
-    pushTo(byWorker, c.workerId, i);
     pushTo(byMedia, c.mediaHash, i);
     pushTo(bySubnet, c.subnetPrefix, i);
     pushTo(byPayoutRef, c.payoutAccountRef, i);
     pushTo(byPerson, c.personKey, i);
   }
 
-  linkBucket(byWorker);
   linkBucket(byMedia);
   linkBucket(bySubnet);
   linkBucket(byPayoutRef);
@@ -507,12 +568,15 @@ export class AntiFraudEngine {
       }
     }
 
+    let tripleFtcFailed = false;
     if (input.requireTripleFtc && input.tripleFtc) {
       const ftcCheck = evaluateTripleFtc(input.tripleFtc);
       if (!ftcCheck.passed) {
+        tripleFtcFailed = true;
         reasons.push(...ftcCheck.missingSignals);
       }
     } else if (input.requireTripleFtc && !input.tripleFtc) {
+      tripleFtcFailed = true;
       reasons.push("missing_triple_ftc_check");
     }
 
@@ -541,17 +605,42 @@ export class AntiFraudEngine {
       reasons.push(policyDecision.reason);
     }
 
+    const phoneLookupBlocked =
+      input.phoneLookupBlocked === true ||
+      (typeof input.smsPumpingRiskScore === "number" &&
+        Number.isFinite(input.smsPumpingRiskScore) &&
+        input.smsPumpingRiskScore >= 75);
+    if (phoneLookupBlocked) {
+      reasons.push(
+        typeof input.smsPumpingRiskScore === "number" && input.smsPumpingRiskScore >= 75
+          ? `sms_pumping_risk_high (${input.smsPumpingRiskScore})`
+          : "twilio_phone_lookup_blocked",
+      );
+    }
+
     let status: AntiFraudClaimStatus = "approved";
     let adjudicationDueIso: string | null = null;
 
     if (
+      phoneLookupBlocked ||
       input.phoneLineType === "voip" ||
       mediaDuplicate ||
-      reasons.some((r) => r.startsWith("missing_video_url") || r.startsWith("private_or_invalid_host") || r.startsWith("https_required") || r.startsWith("prepaid_mvno_cap") || r.startsWith("lifetime_person_cap"))
+      reasons.some(
+        (r) =>
+          r.startsWith("missing_video_url") ||
+          r.startsWith("malformed_video_url") ||
+          r.startsWith("credentials_in_url_forbidden") ||
+          r.startsWith("invalid_video_url") ||
+          r.startsWith("private_or_invalid_host") ||
+          r.startsWith("https_required") ||
+          r.startsWith("prepaid_mvno_cap") ||
+          r.startsWith("lifetime_person_cap"),
+      )
     ) {
       status = "rejected";
     } else if (
       clusterQuarantined ||
+      tripleFtcFailed ||
       reasons.some((r) => r.startsWith("qr_conversion_anomaly") || r.startsWith("w9_required") || r.includes("ftc"))
     ) {
       status = "quarantined";

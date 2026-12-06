@@ -90,9 +90,10 @@ describe("roles per app", () => {
     expect(healthAlerts({ ...base, reviewOpen: [item], sla: { app: "ntwrk", hours: 12 } }).find(a => a.key === "review_app_sla")).toBeUndefined();
   });
 
-  test("lab runs match for the Slop pack and for Peon (spec/runtimeUnit.md: a lab run is a local simulation)", () => {
+  test("lab passes the selected app through to its local simulation", () => {
     for (const app of ["peon", "slop"] as const) {
       const args = labArgs({ arms: ["consent"], seeds: [1], days: 3, app }, 1);
+      expect(args.slice(0, 2)).toEqual(["--app", app]);
       expect(args).not.toContain("--max-new");
       expect(args).not.toContain("--matching-off");
     }

@@ -1,3 +1,14 @@
+// spec/sitePages.md, "Story: Read the pages of the site"
+// spec/sitePages.md, "Story: Let my agent read the signup skill from the site"
+// spec/siteEnrollment.md, "Story: Find the app's public signup entry"
+// spec/brandIdentity.md, "Story: Know which app I am joining"
+// spec/brandIdentity.md, "Story: Each site keeps its own brand"
+// spec/accountPrivacy.md, "Story: Leave one app and keep my other memberships"
+// spec/carrierConsent.md, "Story: Leave the app I name without stopping the other apps"
+// spec/webSession.md, "Story: Keep an earlier holder's sign-in away from my new account"
+// spec/savedProfileRead.md, "Story: Read my saved profile"
+// spec/savedProfileJourney.md, "Story: See only my saved profile for the app I use"
+// spec/sharedLineConsentJourney.md, "Story: Stop the shared line and resume one app"
 // End to end: the four sites through the production router code, the shared backend, the platform
 // API, the MCP server and Postgres, in one process (harness.ts). Needs the dev Postgres (:54339); it
 // skips with a message without one, and CI (REQUIRE_PG=1) fails instead of skipping.
@@ -608,15 +619,25 @@ describe.skipIf(!pgAvailable)("the platform end to end (sites -> router -> backe
         const c = await connectMcp(pilot, "ntwrk", phone, { browser, path: "/mcp/slop/openai", redirect: "https://chatgpt.com/connector_platform_oauth_redirect" });
         expect(c.token?.access_token, c.html).toEqual(expect.any(String));
         const submit = (about: string) => rpc(pilot, "ntwrk", "/mcp/slop/openai", "tools/call", { name: "submit_profile", arguments: { app: "slop", about } }, c.token!.access_token);
-        for (const about of ["My phone number is 11211 12345.", "My phone is 41555 50102.", "My verification code is 12 34 56.", "Please keep this private: 41555 50102.", "Please keep this private: 12 34 56.", "Please keep this private: 12-34 56.", "Reach me at cell2125550142."]) {
-          expect(toolData(await submit(about)).error).toMatch(/phone numbers, codes and email/);
+        const agentProfiles = async () => (await db`select id from network.messages where member_id=${member.id} and direction='inbound' and type='agent_profile'`).length;
+        const profilesBeforeRefusals = await agentProfiles();
+        for (const about of [
+          "My phone number is 11211 12345.", "My phone is 41555 50102.", "My verification code is 12 34 56.",
+          ...["1121", "11211", "112111", "1121111", "11211111", "112111111", "1121111111"]
+            .map(code => `My verification code is ${code}.`),
+          'My OTP is "11211".',
+          "Please keep this private: 41555 50102.", "Please keep this private: 12 34 56.",
+          "Please keep this private: 12-34 56.", "Reach me at cell2125550142.",
+        ]) {
+          expect(toolData(await submit(about))).toMatchObject({ error: expect.stringMatching(/phone numbers, codes and email/) });
           expect((await db`select id from network.messages where body=${about}`).length).toBe(0);
         }
-        const agentProfiles = async () => (await db`select id from network.messages where member_id=${member.id} and direction='inbound' and type='agent_profile'`).length;
+        expect(await agentProfiles()).toBe(profilesBeforeRefusals);
         for (const about of [
           "I'm Rae, 30, in 11211. Seeking men 28-35 within 5 miles for a long-term relationship. I like climbing and live music.",
           "I'm Rae, 30, near (11237), seeking men 28-35 within 5 miles. I like climbing and live music.",
           "I'm Rae, 30, in 11211. I like 1990s music, climbing and live shows.",
+          "I'm Rae and my ZIP code is 11211. I enjoy board games and live music.",
         ]) {
           const profilesBefore = await agentProfiles();
           expect(toolData(await submit(about))).toMatchObject({ app: "slop", submitted: true });
@@ -1128,7 +1149,7 @@ describe.skipIf(!pgAvailable)("the platform end to end (sites -> router -> backe
     test("an authorize form from another site is refused, and Origin: null without Sec-Fetch-Site same-origin too", async () => {
       const reg = (await (await st.site("peon", "/oauth/register", { json: { client_name: "X", redirect_uris: ["https://client.example/callback"], token_endpoint_auth_method: "none" } })).json()) as { client_id: string };
       const b = new Browser();
-      const q = new URLSearchParams({ response_type: "code", client_id: reg.client_id, redirect_uri: "https://client.example/callback", code_challenge: "x".repeat(43), code_challenge_method: "S256", state: "s" });
+      const q = new URLSearchParams({ response_type: "code", client_id: reg.client_id, redirect_uri: "https://client.example/callback", code_challenge: pkceS256(VERIFIER), code_challenge_method: "S256", state: "s" });
       const html = await (await st.site("peon", `/oauth/authorize?${q}`, { browser: b })).text();
       const rid = /name="rid" value="([^"]+)"/.exec(html)![1]!;
       for (const headers of [{ origin: "https://evil.example" }, { origin: "null", "sec-fetch-site": "cross-site" }, { origin: "null" }] as Record<string, string>[]) {
@@ -1144,12 +1165,12 @@ describe.skipIf(!pgAvailable)("the platform end to end (sites -> router -> backe
       // submit_profile also takes the person's own approved text ("about"), which refuses phone numbers and codes;
       // get_updates takes an update reference (T-XXXXXX), never a verification code.
       const expectedProps: Record<string, string[]> = {
-        submit_profile: ["app", "about"],
-        get_updates: ["app", "update_token"],
+        submit_profile: ["app", "about", "tags", "remove_tags"],
+        get_updates: ["app", "update_token", "feedback"],
         get_context: ["app", "include", "update_token"],
         set_availability: ["app", "days", "windows", "quietHours", "timezone", "notes"],
         set_red_lines: ["app", "redLines", "mode"],
-        manage_domains: ["app", "enable", "disable"],
+        manage_domains: ["app", "enable", "disable", "work_modes"],
         prepare_signup: ["app", "firstName", "homeCity", "domains"],
         pause_looking_for: ["app", "ref"],
         resume_looking_for: ["app", "ref"],

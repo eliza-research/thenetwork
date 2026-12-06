@@ -102,7 +102,7 @@ export function effectivePersonaOutboundCap(personaStatus: number, dailyOutbound
 /** Story: Enforce outreach safety, privacy retention, quality-gated onboarding, and app isolation / Gate every external contact on adult age, recorded review, transparency, consent, kill-switch health, and TTL (spec/externalMatchmaker.md) */
 //@ pure
 export function canContactExternalProspect(req: ContactExternalProspectInput): boolean {
-  const local_3 = req.consentState === prospectConsentFutureOptin ? 60 : 30;
+  const local_3 = req.consentState === prospectConsentNone ? 14 : (req.consentState === prospectConsentFutureOptin ? 60 : 30);
   const local_4 = effectivePersonaOutboundCap(req.personaStatus, req.dailyOutboundCap);
   return req.statedAge >= 18 && req.statedAge <= 120 && req.reviewApproved && req.personaDisclosed && !req.containsUrlOrBrandSpam && req.passedLeakAndClefGuard && !req.optedOut && !req.declined && !req.suppressed && (!req.isSmsHandoff || req.hasLoggedOffAppConsent) && (req.personaStatus === personaStatusActive || req.personaStatus === personaStatusDegraded) && local_4 > 0 && req.dailyOutboundCount >= 0 && req.dailyOutboundCount < local_4 && !req.evasionAttempt && !req.memberHeld && !req.prospectHeld && !req.memberBanned && !req.prospectBanned && req.personaMatchesLock && req.consentState >= prospectConsentNone && req.consentState <= prospectConsentSmsLogistics && req.cacheAgeDays >= 0 && req.cacheAgeDays <= local_3;
 }
@@ -136,7 +136,7 @@ export function lawSuspendedOrSpamOrColdSmsNeverContacted(personaStatus: number,
 export function lawContactEnforcesTtlAndNoEvasionOrBans(consentState: number, cacheAgeDays: number, evasionAttempt: boolean, prospectBanned: boolean): boolean {
   //@ ensures \result === true
   const local_8 = canContactExternalProspect(({ statedAge: 29, reviewApproved: true, personaDisclosed: true, containsUrlOrBrandSpam: false, passedLeakAndClefGuard: true, optedOut: false, declined: false, suppressed: false, isSmsHandoff: false, hasLoggedOffAppConsent: false, personaStatus: personaStatusActive, dailyOutboundCount: 0, dailyOutboundCap: 10, evasionAttempt: evasionAttempt, memberHeld: false, prospectHeld: false, memberBanned: false, prospectBanned: prospectBanned, personaMatchesLock: true, consentState: consentState, cacheAgeDays: cacheAgeDays } as ContactExternalProspectInput));
-  return (!local_8 || (!evasionAttempt && !prospectBanned && consentState >= 0 && consentState <= 3)) && (!(local_8 && consentState === prospectConsentFutureOptin) || (cacheAgeDays >= 0 && cacheAgeDays <= 60)) && (!(local_8 && consentState !== prospectConsentFutureOptin) || (cacheAgeDays >= 0 && cacheAgeDays <= 30));
+  return (!local_8 || (!evasionAttempt && !prospectBanned && consentState >= 0 && consentState <= 3)) && (!(local_8 && consentState === prospectConsentNone) || (cacheAgeDays >= 0 && cacheAgeDays <= 14)) && (!(local_8 && consentState === prospectConsentFutureOptin) || (cacheAgeDays >= 0 && cacheAgeDays <= 60)) && (!(local_8 && consentState !== prospectConsentNone && consentState !== prospectConsentFutureOptin) || (cacheAgeDays >= 0 && cacheAgeDays <= 30));
 }
 
 /** Story: Enforce outreach safety, privacy retention, quality-gated onboarding, and app isolation / Reconsider a cached prospect only with explicit future opt-in, 30-day cooldown, and review approval (spec/externalMatchmaker.md) */
@@ -162,15 +162,15 @@ export function prospectCacheTtlDays(consentState: number): number {
 /** Story: Enforce outreach safety, privacy retention, quality-gated onboarding, and app isolation / Purge prospect data immediately on opt-out, decline, underage, red flag, or TTL expiry (spec/externalMatchmaker.md) */
 //@ pure
 export function prospectRetentionDecision(req: ProspectRetentionInput): string {
-  return req.stopped || req.declined || req.blocked || req.deletionRequested || req.underageDetected || req.redFlagged || req.expired || req.cacheAgeDays < 0 || req.maxTtlDays <= 0 || req.maxTtlDays > 60 || req.cacheAgeDays > req.maxTtlDays ? "purge_with_suppression" : "keep";
+  return req.stopped || req.declined || req.blocked || req.deletionRequested || req.underageDetected || req.redFlagged || req.expired || req.cacheAgeDays < 0 || req.maxTtlDays <= 0 || req.maxTtlDays > 60 || req.cacheAgeDays >= req.maxTtlDays ? "purge_with_suppression" : "keep";
 }
 
 /** Story: Enforce outreach safety, privacy retention, quality-gated onboarding, and app isolation / Purge prospect data immediately on opt-out, decline, underage, red flag, or TTL expiry (spec/externalMatchmaker.md) */
 //@ pure
-export function lawStopUnderageOrExpiredPurgesWithSuppression(stopped: boolean, underageDetected: boolean, cacheAgeDays: number, maxTtlDays: number): boolean {
+export function lawStopUnderageOrExpiredPurgesWithSuppression(stopped: boolean, underageDetected: boolean, retentionAgeDays: number, maxTtlDays: number): boolean {
   //@ ensures \result === true
-  const local_10 = prospectRetentionDecision(({ stopped: stopped, declined: false, blocked: false, deletionRequested: false, underageDetected: underageDetected, redFlagged: false, expired: false, cacheAgeDays: cacheAgeDays, maxTtlDays: maxTtlDays } as ProspectRetentionInput));
-  return (!(stopped || underageDetected || cacheAgeDays < 0 || maxTtlDays <= 0 || maxTtlDays > 60 || cacheAgeDays > maxTtlDays) || local_10 === "purge_with_suppression") && (!(local_10 === "keep") || (!stopped && !underageDetected && cacheAgeDays >= 0 && maxTtlDays > 0 && maxTtlDays <= 60 && cacheAgeDays <= maxTtlDays));
+  const local_10 = prospectRetentionDecision(({ stopped: stopped, declined: false, blocked: false, deletionRequested: false, underageDetected: underageDetected, redFlagged: false, expired: false, cacheAgeDays: retentionAgeDays, maxTtlDays: maxTtlDays } as ProspectRetentionInput));
+  return (!(stopped || underageDetected || retentionAgeDays < 0 || maxTtlDays <= 0 || maxTtlDays > 60 || retentionAgeDays >= maxTtlDays) || local_10 === "purge_with_suppression") && (!(local_10 === "keep") || (!stopped && !underageDetected && retentionAgeDays >= 0 && maxTtlDays > 0 && maxTtlDays <= 60 && retentionAgeDays < maxTtlDays));
 }
 
 /** Story: Enforce outreach safety, privacy retention, quality-gated onboarding, and app isolation / Invite an external prospect to the Network only after a positive attended meetup (spec/externalMatchmaker.md) */

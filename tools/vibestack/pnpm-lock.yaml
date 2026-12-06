@@ -63,6 +63,9 @@ catalogs:
     clsx:
       specifier: ^2.1.1
       version: 2.1.1
+    esbuild:
+      specifier: ^0.28.2
+      version: 0.28.2
     eslint:
       specifier: ^10.14.0
       version: 10.14.0
@@ -123,6 +126,9 @@ catalogs:
     typescript-eslint:
       specifier: ^8.72.2
       version: 8.72.2
+    uqr:
+      specifier: ^0.1.3
+      version: 0.1.3
     vite:
       specifier: 8.3.5
       version: 8.3.5
@@ -150,7 +156,7 @@ importers:
         specifier: 4.1.1
         version: 4.1.1
       lemmascript:
-        specifier: ^0.6.8
+        specifier: 0.6.9
         version: 0.6.9(zod@4.6.7)
       playwright:
         specifier: 'catalog:'
@@ -447,6 +453,9 @@ importers:
       '@vitejs/plugin-react':
         specifier: 'catalog:'
         version: 6.3.0(vite@8.3.5(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
+      esbuild:
+        specifier: 'catalog:'
+        version: 0.28.2
       playwright:
         specifier: 'catalog:'
         version: 1.65.0
@@ -459,6 +468,15 @@ importers:
       tailwindcss:
         specifier: 'catalog:'
         version: 4.3.5
+      uqr:
+        specifier: 'catalog:'
+        version: 0.1.3
+      vibelang:
+        specifier: 0.0.13
+        version: 0.0.13(@babel/core@7.29.13)(effect@4.1.1)(typescript@6.0.3)
+      vibelang-vite:
+        specifier: 0.0.13
+        version: 0.0.13(vibelang@0.0.13(@babel/core@7.29.13)(effect@4.1.1)(typescript@6.0.3))(vite@8.3.5(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
       vite:
         specifier: 'catalog:'
         version: 8.3.5(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)
@@ -4776,6 +4794,9 @@ packages:
     hasBin: true
     peerDependencies:
       browserslist: '>= 4.21.0'
+
+  uqr@0.1.3:
+    resolution: {integrity: sha512-0rjE8iEJe4YmT9TOhwsZtqCMRLc5DXZUI2UEYUUg63ikBkqqE5EYWaI0etFe/5KUcmcYwLih2RND1kq+hrUJXA==}
 
   uri-js@4.4.1:
     resolution: {integrity: sha512-7rKUyy33Q1yc98pQ1DAmLtwX109F7TIfWlW1Ydo8Wl1ii1SeHieeh0HHfPeL2fMXK6z0s8ecKs9frCuLJvndBg==}
@@ -9558,6 +9579,8 @@ snapshots:
       browserslist: 4.29.5
       escalade: 3.2.0
       picocolors: 1.1.1
+
+  uqr@0.1.3: {}
 
   uri-js@4.4.1:
     dependencies:

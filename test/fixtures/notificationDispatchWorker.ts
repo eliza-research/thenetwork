@@ -7,7 +7,7 @@ import { PgPeopleStore } from "../../packages/platform/src/pg-store.ts";
 import { deliveryIdFor, Notifier, type OutboundSink, type Recipient, type SendPlan } from "../../packages/notify/src/scheduler.ts";
 import type { NotifyStore } from "../../packages/notify/src/store.ts";
 import { withConformanceDatabase } from "./conformanceDatabase.ts";
-import { serveJourney } from "./serveJourney.ts";
+import { serveJourney, type FiledReceipt } from "./serveJourney.ts";
 
 const START = Date.UTC(2026, 9, 9, 16);
 
@@ -23,6 +23,8 @@ type Flow = {
   arrived?: () => void;
   rebuilt: boolean;
   enqueued: number;
+  recordDeliveryCalls: number;
+  lastRecordDeliveryResult?: boolean;
   deliveryId?: string;
   run?: Promise<unknown>;
   result?: { kind: "dispatch"; sent: SendPlan[]; cancelled: string[] } | { kind: "revalidate"; needed: boolean };
@@ -64,12 +66,17 @@ await withConformanceDatabase("notification_dispatch_conformance", async sql => 
         return async (...args: unknown[]) => {
           if (name === "signals" && flow.armed.has("signals")) flow.rebuilt = true;
           await gate(flow, name);
-          return value.apply(target, args);
+          const out = await value.apply(target, args);
+          if (name === "record") {
+            flow.recordDeliveryCalls++;
+            flow.lastRecordDeliveryResult = Boolean(out);
+          }
+          return out;
         };
       },
     });
     const flow: Flow = {
-      personId: "", itemIds: [], armed: new Set(), rebuilt: false, enqueued: 0, store,
+      personId: "", itemIds: [], armed: new Set(), rebuilt: false, enqueued: 0, recordDeliveryCalls: 0, store,
       notifier: new Notifier(store, { get: personId => personId === flow.personId ? flow.recipient : undefined }, { isQuiet: () => false }),
     };
     flows.set(key, flow);
@@ -183,17 +190,32 @@ await withConformanceDatabase("notification_dispatch_conformance", async sql => 
         case "rereadItems":
           if (phase !== "DigestStarting") return "refused";
           return startDispatch(flow, event);
-        case "recordDigest":
+        case "recordDigest": {
           if (phase !== "ReusingDigest" && phase !== "RebuildingDigest") return "refused";
           if (flow.waiting?.gate === "signals") await progress(flow);
           if (flow.waiting?.gate !== "record") throw new Error("The rebuilt digest was not recorded");
           if (!event.recorded) await flow.store.markSeen(flow.personId, "imessage", START);
+          const beforeCalls = flow.recordDeliveryCalls;
           await progress(flow);
-          return "accepted";
-        case "enqueueDigest":
+          const receipts: FiledReceipt[] = [];
+          if (flow.recordDeliveryCalls > beforeCalls && flow.lastRecordDeliveryResult === event.recorded) {
+            const recordedRows = await sql`select delivery_id from notify.deliveries where person_id = ${flow.personId}`;
+            const persisted = event.recorded ? recordedRows.length === 1 : recordedRows.length === 0;
+            if (persisted) {
+              receipts.push({ spec: "notificationDispatch", effect: "record-notification-digest", step: event.type, event });
+            }
+          }
+          return { outcome: "accepted", receipts };
+        }
+        case "enqueueDigest": {
           if (phase !== "EnqueueingDigest") return "refused";
+          const beforeEnqueued = flow.enqueued;
           await progress(flow);
-          return "accepted";
+          const receipts: FiledReceipt[] = flow.enqueued > beforeEnqueued
+            ? [{ spec: "notificationDispatch", effect: "enqueue-notification-digest", step: event.type, event }]
+            : [];
+          return { outcome: "accepted", receipts };
+        }
         case "readQueuedDigest":
           if (phase !== "DigestStarting") return "refused";
           await startRevalidation(flow, event);

@@ -19,7 +19,7 @@ import {
   type TurnRequest,
 } from "../../core/src/svc/contract.ts";
 import { svcSign, svcVerify } from "../../core/src/svc/svc-auth.ts";
-import { applySchema, DEV_PG_PORT } from "../../db/dev-pg.ts";
+import { cloneTestDb, DEV_PG_PORT } from "../../db/dev-pg.ts";
 import { CloudChannelAdapter } from "../service/cloud-channel.ts";
 import { NetworkService } from "../service/service.ts";
 import type { NetworkState } from "../src/network.ts";
@@ -136,8 +136,7 @@ async function sendSetupTurn(phone: string, messageId: string, text: string): Pr
 
 beforeAll(async () => {
   vi.useFakeTimers({ toFake: ["Date"], now: fixedNow });
-  await admin.unsafe(`create database ${dbName}`);
-  await applySchema(dbUrl, { lockTimeout: "5s" });
+  await cloneTestDb(dbName, { skipUp: true });
   sql = new SQL({ url: dbUrl, max: 4 });
   await sql`update platform.settings set value='staging' where key='environment'`;
 

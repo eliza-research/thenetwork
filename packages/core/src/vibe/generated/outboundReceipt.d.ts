@@ -7,6 +7,8 @@ export interface ReceiptLifecycle {
 }
 /** Story: Know whether a queued message reached the provider / A provider failure either waits or ends the send (spec/outboundReceipt.md) */
 export type FailureKind = "UnknownResult" | "Retryable" | "NeedReply" | "BlockedNumber" | "TerminalError";
+/** Story: Know whether a queued message reached the provider / A send that may have reached the person keeps its person-cap slot (spec/outboundReceipt.md) */
+export type ReturnsPersonSlotReceiptPhase = Extract<ReceiptPhase, "ProviderFailed" | "ProviderBlocked">;
 /** One variant per transition in the spec. */
 export type Event = {
     type: "recordAcceptance";

@@ -38,9 +38,9 @@ function hourOf(text: string): number | undefined {
 
 function durationDaysOf(text: string | undefined): number | undefined {
   if (!text) return undefined;
-  const m = /^(?:for )?(a|an|one|two|three|four|\d{1,2}) (day|days|week|weeks|month|months)$/.exec(text.trim());
+  const m = /^(?:for )?(a|an|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|\d{1,2}) (day|days|week|weeks|month|months)$/.exec(text.trim());
   if (!m) return undefined;
-  const words: Record<string, number> = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4 };
+  const words: Record<string, number> = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12 };
   const n = words[m[1]!] ?? Number(m[1]);
   if (!Number.isSafeInteger(n) || n < 1 || n > 90) return undefined;
   const unit = m[2]!;
@@ -49,10 +49,10 @@ function durationDaysOf(text: string | undefined): number | undefined {
 }
 
 export function participationCommand(text: string): ParticipationCommand | undefined {
-  const line = text.normalize("NFKC").trim().toLowerCase().replace(/[.!]$/, "").replace(/\s+/g, " ").replace(/^please /, "");
+  const line = text.normalize("NFKC").trim().toLowerCase().replace(/[.!]$/, "").replace(/\s+/g, " ").replace(/^please /, "").replace(/,? (?:please|(?:thanks|thank you)(?: (?:so much|very much|a lot))?)$/, "");
   const mode = /^(pause|resume) (?:my )?(?:matching|introductions|matches)$/.exec(line);
   if (mode) return { kind: "mode", pause: mode[1] === "pause" };
-  const naturalPause = /^(?:(?:pause(?: me| my matching| matching| my matches| matches| my introductions| introductions)?|put me on pause)(?: (?:(for (?:a|an|one|two|three|four|\d{1,2}) (?:days?|weeks?|months?))|until (?:next )?(monday|tuesday|wednesday|thursday|friday|saturday|sunday|tomorrow)))?|pause(?: my texts| texts| my messages| messages) until (?:next )?(monday|tuesday|wednesday|thursday|friday|saturday|sunday|tomorrow)|(?:i need to |let me )?take a break(?: (?:(for (?:a|an|one|two|three|four|\d{1,2}) (?:days?|weeks?|months?))|until (?:next )?(monday|tuesday|wednesday|thursday|friday|saturday|sunday|tomorrow)))?)$/.exec(line);
+  const naturalPause = /^(?:(?:pause(?: me| my matching| matching| my matches| matches| my introductions| introductions)?|put me on pause)(?: (?:(for (?:a|an|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|\d{1,2}) (?:days?|weeks?|months?))|until (?:next )?(monday|tuesday|wednesday|thursday|friday|saturday|sunday|tomorrow)))?|pause(?: my texts| texts| my messages| messages) until (?:next )?(monday|tuesday|wednesday|thursday|friday|saturday|sunday|tomorrow)|(?:i need to |let me )?take a break(?: (?:(for (?:a|an|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|\d{1,2}) (?:days?|weeks?|months?))|until (?:next )?(monday|tuesday|wednesday|thursday|friday|saturday|sunday|tomorrow)))?)$/.exec(line);
   if (naturalPause) {
     const durationDays = durationDaysOf(naturalPause[1] ?? naturalPause[4]);
     const untilWord = naturalPause[2] ?? naturalPause[3] ?? naturalPause[5];
@@ -60,7 +60,7 @@ export function participationCommand(text: string): ParticipationCommand | undef
       ...(durationDays !== undefined ? { durationDays } : {}),
       ...(untilWord === "tomorrow" ? { untilTomorrow: true } : untilWord ? { untilWeekday: WEEKDAYS[untilWord] } : {}) };
   }
-  if (/^(?:unpause(?: me| my matching| matching)?|resume me)$/.test(line)) return { kind: "mode", pause: false };
+  if (/^(?:unpause(?: me| my matching| matching)?|resume(?: me)?)$/.test(line)) return { kind: "mode", pause: false };
   if (/^(?:quiet hours off|(?:turn off|clear) (?:my )?quiet hours)$/.test(line)) return { kind: "quiet", hours: [quietHoursOffHour, quietHoursOffHour] };
   const quiet = /^(?:set )?(?:my )?quiet hours(?: (.*))?$/.exec(line);
   if (quiet) {
@@ -85,7 +85,7 @@ const displayHour = (hour: number) => {
   return `${String(whole).padStart(2, "0")}:${String(mins).padStart(2, "0")}`;
 };
 
-export async function saveParticipationControl(tx: SQL, accounts: Pick<Accounts, "activeMembership" | "lowestAge">,
+export async function saveParticipationControl(tx: SQL, accounts: Pick<Accounts, "activeMembership" | "lowestAge" | "store">,
   owner: MemberCommandOwner, command: ParticipationCommand, appCategories: readonly string[], now: number): Promise<string | undefined> {
   const binding = await memberCommandOwner(tx, accounts, owner);
   const member = binding?.member;
@@ -139,8 +139,11 @@ export async function saveParticipationControl(tx: SQL, accounts: Pick<Accounts,
     reply = quietHoursEmpty(...hours) ? "Quiet hours are off for this app." : `Quiet hours are ${displayHour(hours[0])} to ${displayHour(hours[1])} local time for this app.`;
   } else {
     const { category, enable } = command;
+    const minorSignal = category === "romance" && enable && binding.person
+      ? await accounts.store.minorSignalOpen(binding.person.id)
+      : false;
     const age = category === "romance" && enable ? await accounts.lowestAge(e164, binding.person) : undefined;
-    if (!participationCategoryAllowed(category, enable, appCategories.includes(category), canMatchInApp(age, app))) {
+    if (!participationCategoryAllowed(category, enable, appCategories.includes(category), !minorSignal && canMatchInApp(age, app))) {
       return `${CATEGORY_LABELS[category]} suggestions are unavailable for this membership.`;
     }
     const current = Array.isArray(prefs.categoriesOptIn) ? prefs.categoriesOptIn : [];

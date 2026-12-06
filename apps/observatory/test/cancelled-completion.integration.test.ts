@@ -9,7 +9,7 @@ import type { ObsState } from "../src/types.ts";
 import { dropTestDb, pgAvailable, testDb } from "./pg.ts";
 
 test.runIf(pgAvailable)("cancelled bookings enter completion statistics when their meeting time arrives", async () => {
-  // spec/product/stories.md, "F35 — Inspect a member's experience as staff"
+  // spec/observatoryRoster.md, "Story: F35 — Inspect a member's experience as staff"
   const url = await testDb(), sql = new SQL(url);
   vi.useFakeTimers({ toFake: ["Date"] });
   let server: ObservatoryServer | undefined;

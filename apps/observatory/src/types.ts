@@ -62,6 +62,8 @@ export interface EnvInfo {
   matchingLocked?: boolean;
   /** Real mode: how rows are kept to this app: the app's own read login (row-level security), or a filter on app_id. */
   appIsolation?: "rls_role" | "app_filter";
+  tileUrl?: string;
+  mockBaseUrl?: string;
 }
 
 export interface ClockInfo {
@@ -626,17 +628,21 @@ export interface ConfigInfo {
   /** Every change, oldest first, numbered from 1. */
   history: ConfigChange[];
   canChange: boolean;
+  tileUrl?: string;
 }
 
 // ---------------------------------------------------------------- simulation lab (gap 12)
 export type LabArm = "push_baseline" | "push_v2" | "consent";
 export interface LabRequest {
   arms: LabArm[]; seeds: number[]; days: number;
-  /** The app the run is for (default ntwrk). slop and peon run with matching off until their packs ship. */
+  /** The app the run is for (default ntwrk). */
   app?: string;
 }
 export interface LabArmResult {
   arm: string; seed: number;
+  /** The verified app and pack of this result. Older saved runs have no execution provenance. */
+  app?: AppId;
+  pack?: AppId;
   /** Share of proposals where every invited participant said yes. */
   everyoneYes: number | null;
   /** Invitation accept rate. */

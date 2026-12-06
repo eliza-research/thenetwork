@@ -51,6 +51,7 @@ export interface MarketingSimOptions {
   cities?: readonly string[];
   dailyLlmTokenCap?: number;
   dailyLlmCostCapMicros?: number;
+  monthlyBudgetCents?: number;
   quick?: boolean;
 }
 
@@ -359,7 +360,12 @@ export async function runMarketingSim(
 
   const citySummaries: MarketingSimCitySummary[] = [];
   const seededCampaignIds: string[] = [];
-  const dailyBudgetPerCityCents = 42_000;
+  const dailyBudgetPerCityCents =
+    opts.monthlyBudgetCents && opts.monthlyBudgetCents > 0
+      ? Math.max(5_000, Math.round(opts.monthlyBudgetCents / Math.max(1, days)))
+      : 42_000;
+  let totalUniformSignups = 0;
+  let totalUniformSpentCents = 0;
 
   for (const cityCode of cities) {
     requireCityPack(cityCode);
@@ -375,6 +381,8 @@ export async function runMarketingSim(
       rng: rootRng.fork("bandit-world", cityCode),
       clock,
     });
+    totalUniformSignups += banditOutcome.uniformSignups;
+    totalUniformSpentCents += banditOutcome.uniformSpentCents;
 
     const scripts = buildStarterScriptsForCity(cityCode);
     let scriptsLintedClean = 0;
@@ -1024,7 +1032,8 @@ export async function runMarketingSim(
   ];
   const tick3 = await daemon.tickNow();
   const primarySummary3 = tick3.campaignsProcessed.find((c) => c.campaignId === primaryCampaignId);
-  if (primarySummary3?.queuePressurePaused || !primarySummary3?.customTickExecuted) {
+  const primaryExecCount = executedCampaignIds.filter((id) => id === primaryCampaignId).length;
+  if (primarySummary3?.queuePressurePaused || !primarySummary3?.customTickExecuted || primaryExecCount !== 1) {
     backpressureIgnoredSends += 1;
   }
 
@@ -1428,12 +1437,8 @@ export async function runMarketingSim(
   const totalSpentCents = citySummaries.reduce((s, c) => s + c.totalSpentCents, 0);
   const blendedCpaCents =
     totalVerifiedSignups > 0 ? Math.round(totalSpentCents / totalVerifiedSignups) : 99_999;
-  const totalUniformSpent = citySummaries.reduce(
-    (s, c) => s + c.uniformCpaCents * Math.max(1, c.verifiedSignups),
-    0,
-  );
   const uniformBlendedCpaCents =
-    totalVerifiedSignups > 0 ? Math.round(totalUniformSpent / totalVerifiedSignups) : 99_999;
+    totalUniformSignups > 0 ? Math.round(totalUniformSpentCents / totalUniformSignups) : 99_999;
   const banditCpaImprovementPct =
     uniformBlendedCpaCents > 0
       ? Number(

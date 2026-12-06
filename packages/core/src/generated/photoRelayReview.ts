@@ -13,6 +13,8 @@ export type ScreenVerdict = "ScreenClean" | "ScreenFlagged" | "ScreenUnusable" |
 export type ScreenOutcome = "ReleasePhoto" | "HoldForStaff" | "RetryScreen";
 /** Story: Let an automatic check clear each photo of my offer / A safety staff member can approve a current pending item (spec/photoRelayReview.md) */
 export type ReviewChoice = "ApprovePhoto" | "RejectPhoto" | "KeepPending";
+/** Story: Let an automatic check clear each photo of my offer / A safety staff member can approve a current pending item (spec/photoRelayReview.md) */
+export type ReviewNeedsCurrentReviewChoice = Extract<ReviewChoice, "ApprovePhoto">;
 
 /** One variant per transition in the spec. */
 export type Event =
@@ -432,7 +434,8 @@ export function parseEvent(x: unknown): Event | undefined {
 //@ skip
 export function parseState(x: unknown): PhotoSelection | undefined {
   try {
-    const parsed: PhotoSelection | undefined = ((v0: unknown): PhotoSelection | undefined => { if (typeof v0 !== "object" || v0 === null || Array.isArray(v0)) return undefined; const o0 = v0 as Record<string, unknown>; if (Object.keys(o0).length !== 2) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "Selecting" || f0_r0 === "CheckingParties" || f0_r0 === "CheckingPhoto" || f0_r0 === "ResolvingNotice" || f0_r0 === "ReadyToStore" || f0_r0 === "StoredSelection" || f0_r0 === "SelectionRefused") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "review") ? o0["review"] : undefined; const f0_v1 = (f0_r1 === "ScreeningReview" || f0_r1 === "PendingReview" || f0_r1 === "ApprovedReview" || f0_r1 === "RejectedReview" || f0_r1 === "RevokedReview" || f0_r1 === "ExpiredReview") ? f0_r1 : undefined; if (f0_v1 === undefined) return undefined; return { phase: f0_v0, review: f0_v1 }; })(x);
+    const parse_PhotoSelection = (v: unknown): PhotoSelection | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Object.keys(o0).length !== 2) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "Selecting" || f0_r0 === "CheckingParties" || f0_r0 === "CheckingPhoto" || f0_r0 === "ResolvingNotice" || f0_r0 === "ReadyToStore" || f0_r0 === "StoredSelection" || f0_r0 === "SelectionRefused") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "review") ? o0["review"] : undefined; const f0_v1 = (f0_r1 === "ScreeningReview" || f0_r1 === "PendingReview" || f0_r1 === "ApprovedReview" || f0_r1 === "RejectedReview" || f0_r1 === "RevokedReview" || f0_r1 === "ExpiredReview") ? f0_r1 : undefined; if (f0_v1 === undefined) return undefined; return { phase: f0_v0, review: f0_v1 }; };
+    const parsed: PhotoSelection | undefined = parse_PhotoSelection(x);
     return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {
     return undefined;

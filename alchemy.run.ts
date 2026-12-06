@@ -1,6 +1,7 @@
 import * as Cloudflare from "@alchemy.run/cloudflare";
 import * as Alchemy from "alchemy";
 import * as Effect from "effect/Effect";
+import * as Redacted from "effect/Redacted";
 import {
   PRODUCTION_BUCKETS,
   PRODUCTION_DOMAINS,
@@ -34,6 +35,7 @@ export default Alchemy.Stack(
         ? "network-observatory-staging"
         : `network-observatory-${stageSlug}`;
     const observatoryEnabled = process.env.OBSERVATORY_ENABLED === "true";
+    const observatoryRuntimeConfig = process.env.OBSERVATORY_RUNTIME_CONFIG?.trim() || undefined;
     const observatoryDomain =
       isProduction && observatoryEnabled
         ? process.env.OBSERVATORY_DOMAIN?.trim() || "console.ntwrk.party"
@@ -82,6 +84,9 @@ export default Alchemy.Stack(
     }).pipe(Alchemy.AdoptPolicy.adopt(true), Alchemy.RemovalPolicy.retain());
 
     const includeObservatory = !isDev || process.env.OBSERVATORY_DEV === "true";
+    if (includeObservatory && !isDev && observatoryEnabled && !observatoryRuntimeConfig) {
+      throw new Error("OBSERVATORY_RUNTIME_CONFIG is required when OBSERVATORY_ENABLED=true");
+    }
     const observatory = includeObservatory
       ? yield* Cloudflare.Worker("Observatory", {
           name: observatoryWorkerName,
@@ -104,6 +109,9 @@ export default Alchemy.Stack(
             PLATFORM_ENV: isProduction ? "production" : "staging",
             OBSERVATORY_ENABLED: observatoryEnabled ? "true" : "false",
             BUILD_ID: commitSha,
+            ...(observatoryRuntimeConfig
+              ? { OBSERVATORY_RUNTIME_CONFIG: Redacted.make(observatoryRuntimeConfig) }
+              : {}),
           },
         }).pipe(Alchemy.AdoptPolicy.adopt(true), Alchemy.RemovalPolicy.retain())
       : undefined;

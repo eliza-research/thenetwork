@@ -71,7 +71,7 @@ pure val travelMinutesValues = Set(List(), List(5, 15), List(10, 25), List(-1, 1
 
 ### Require public active open venues that honor age, all-ages teen rules, diet, mobility, budget, and group walk-in rules
 
-Every recommended venue must be public, active, verified open with at least 90 minutes buffer (120 minutes for groups of 3 or more), within budget and travel ceilings, and neither visited nor rejected. When a minor is present, the venue must be all-ages (`venueAllAges`, not bar-only, alcohol-optional, age minimum at most 13), and multi-person rosters require `teenFriendAllowed` and at most 6 people. Groups of 3 or more require separate checks, sufficient walk-in capacity, no live night music, and either no reservation required or a confirmed reservation (`hasReservation`).
+Every recommended venue must be public, active, verified open with at least 90 minutes buffer (120 minutes for groups of 3 or more), within budget and travel ceilings, and neither visited nor rejected. When a minor is present, the venue must be all-ages (`venueAllAges`, not bar-only, not alcohol-centric, alcohol-optional, age minimum at most 13), and multi-person rosters require `teenFriendAllowed` and at most 6 people. Groups of 3 or more require separate checks, sufficient walk-in capacity, no live night music, and either no reservation required or a confirmed reservation (`hasReservation`).
 
 ```quint
 type VenueHardEligibilityInput = {
@@ -83,6 +83,7 @@ type VenueHardEligibilityInput = {
   teenFriendAllowed: bool,
   anyNonDrinker: bool,
   isBarOnly: bool,
+  isAlcoholCentric: bool,
   alcoholOptional: bool,
   anyVegetarian: bool,
   servesVegetarian: bool,
@@ -115,7 +116,7 @@ pure def venueHardEligible(v: VenueHardEligibilityInput): bool =
     and v.minParticipantAge >= 13
     and v.minParticipantAge <= 120
     and v.minParticipantAge >= v.venueAgeMin
-    and (v.minParticipantAge >= 18 or (v.venueAllAges and not(v.isBarOnly) and v.alcoholOptional and v.venueAgeMin <= 13))
+    and (v.minParticipantAge >= 18 or (v.venueAllAges and not(v.isBarOnly) and not(v.isAlcoholCentric) and v.alcoholOptional and v.venueAgeMin <= 13))
     and ((v.groupSize < 2 or v.minParticipantAge >= 18) or (v.teenFriendAllowed and v.groupSize <= 6))
     and (not(v.anyNonDrinker) or (not(v.isBarOnly) and v.alcoholOptional))
     and (not(v.anyVegetarian) or v.servesVegetarian)
@@ -142,7 +143,7 @@ pure def lawNoVisitedOrRejectedRecommended(v: VenueHardEligibilityInput): bool =
 
 pure def lawMinorVenueRequiresAllAgesAndTeenRule(v: VenueHardEligibilityInput): bool =
   (venueHardEligible(v) and v.minParticipantAge < 18) implies
-    (v.venueAllAges and not(v.isBarOnly) and v.alcoholOptional and v.venueAgeMin <= 13 and (v.groupSize < 2 or (v.teenFriendAllowed and v.groupSize <= 6)))
+    (v.venueAllAges and not(v.isBarOnly) and not(v.isAlcoholCentric) and v.alcoholOptional and v.venueAgeMin <= 13 and (v.groupSize < 2 or (v.teenFriendAllowed and v.groupSize <= 6)))
 
 pure def lawNonDrinkerNeverBarHard(v: VenueHardEligibilityInput): bool =
   (venueHardEligible(v) and v.anyNonDrinker) implies (not(v.isBarOnly) and v.alcoholOptional)
@@ -159,7 +160,7 @@ pure def lawGroupReservationRequirementHonored(v: VenueHardEligibilityInput): bo
 pure val vValues = Set(
   {
     isPublic: true, venueStatus: "active", minParticipantAge: 28, venueAgeMin: 0, venueAllAges: true, teenFriendAllowed: false,
-    anyNonDrinker: false, isBarOnly: false, alcoholOptional: true, anyVegetarian: true, servesVegetarian: true,
+    anyNonDrinker: false, isBarOnly: false, isAlcoholCentric: false, alcoholOptional: true, anyVegetarian: true, servesVegetarian: true,
     anyVegan: false, servesVegan: true, anyWheelchairNeeded: false, wheelchairAccessible: true,
     anyVisited: false, anyRejected: false, priceTier: 2, maxBudgetTier: 2, maxTravelMin: 15, travelLimitMin: 25,
     verifiedOpen: true, openBufferMin: 120, groupSize: 2, reservationRequired: false, hasReservation: false, separateChecks: true,
@@ -167,7 +168,7 @@ pure val vValues = Set(
   },
   {
     isPublic: false, venueStatus: "active", minParticipantAge: 28, venueAgeMin: 0, venueAllAges: true, teenFriendAllowed: false,
-    anyNonDrinker: false, isBarOnly: false, alcoholOptional: true, anyVegetarian: false, servesVegetarian: true,
+    anyNonDrinker: false, isBarOnly: false, isAlcoholCentric: false, alcoholOptional: true, anyVegetarian: false, servesVegetarian: true,
     anyVegan: false, servesVegan: true, anyWheelchairNeeded: false, wheelchairAccessible: true,
     anyVisited: false, anyRejected: false, priceTier: 1, maxBudgetTier: 2, maxTravelMin: 10, travelLimitMin: 25,
     verifiedOpen: true, openBufferMin: 120, groupSize: 2, reservationRequired: false, hasReservation: false, separateChecks: true,
@@ -175,15 +176,23 @@ pure val vValues = Set(
   },
   {
     isPublic: true, venueStatus: "active", minParticipantAge: 16, venueAgeMin: 0, venueAllAges: true, teenFriendAllowed: true,
-    anyNonDrinker: true, isBarOnly: false, alcoholOptional: true, anyVegetarian: false, servesVegetarian: true,
+    anyNonDrinker: true, isBarOnly: false, isAlcoholCentric: false, alcoholOptional: true, anyVegetarian: false, servesVegetarian: true,
     anyVegan: false, servesVegan: true, anyWheelchairNeeded: false, wheelchairAccessible: true,
     anyVisited: false, anyRejected: false, priceTier: 1, maxBudgetTier: 2, maxTravelMin: 12, travelLimitMin: 25,
     verifiedOpen: true, openBufferMin: 120, groupSize: 4, reservationRequired: false, hasReservation: false, separateChecks: true,
     walkInCapacity: 10, isNightLiveMusic: false, isOutdoorOnly: false, badWeatherOrAfterDark: false
   },
   {
+    isPublic: true, venueStatus: "active", minParticipantAge: 16, venueAgeMin: 0, venueAllAges: true, teenFriendAllowed: true,
+    anyNonDrinker: true, isBarOnly: false, isAlcoholCentric: true, alcoholOptional: true, anyVegetarian: false, servesVegetarian: true,
+    anyVegan: false, servesVegan: true, anyWheelchairNeeded: false, wheelchairAccessible: true,
+    anyVisited: false, anyRejected: false, priceTier: 1, maxBudgetTier: 2, maxTravelMin: 12, travelLimitMin: 25,
+    verifiedOpen: true, openBufferMin: 120, groupSize: 2, reservationRequired: false, hasReservation: false, separateChecks: true,
+    walkInCapacity: 10, isNightLiveMusic: false, isOutdoorOnly: false, badWeatherOrAfterDark: false
+  },
+  {
     isPublic: true, venueStatus: "active", minParticipantAge: 16, venueAgeMin: 21, venueAllAges: false, teenFriendAllowed: false,
-    anyNonDrinker: true, isBarOnly: true, alcoholOptional: false, anyVegetarian: false, servesVegetarian: false,
+    anyNonDrinker: true, isBarOnly: true, isAlcoholCentric: true, alcoholOptional: false, anyVegetarian: false, servesVegetarian: false,
     anyVegan: false, servesVegan: false, anyWheelchairNeeded: false, wheelchairAccessible: true,
     anyVisited: false, anyRejected: false, priceTier: 2, maxBudgetTier: 2, maxTravelMin: 12, travelLimitMin: 25,
     verifiedOpen: true, openBufferMin: 120, groupSize: 2, reservationRequired: false, hasReservation: false, separateChecks: true,
@@ -191,7 +200,7 @@ pure val vValues = Set(
   },
   {
     isPublic: true, venueStatus: "active", minParticipantAge: 28, venueAgeMin: 0, venueAllAges: true, teenFriendAllowed: false,
-    anyNonDrinker: false, isBarOnly: false, alcoholOptional: true, anyVegetarian: false, servesVegetarian: true,
+    anyNonDrinker: false, isBarOnly: false, isAlcoholCentric: false, alcoholOptional: true, anyVegetarian: false, servesVegetarian: true,
     anyVegan: false, servesVegan: true, anyWheelchairNeeded: false, wheelchairAccessible: true,
     anyVisited: false, anyRejected: false, priceTier: 2, maxBudgetTier: 3, maxTravelMin: 12, travelLimitMin: 25,
     verifiedOpen: true, openBufferMin: 120, groupSize: 4, reservationRequired: true, hasReservation: true, separateChecks: true,
@@ -199,7 +208,7 @@ pure val vValues = Set(
   },
   {
     isPublic: true, venueStatus: "active", minParticipantAge: 28, venueAgeMin: 0, venueAllAges: true, teenFriendAllowed: false,
-    anyNonDrinker: false, isBarOnly: false, alcoholOptional: true, anyVegetarian: false, servesVegetarian: true,
+    anyNonDrinker: false, isBarOnly: false, isAlcoholCentric: false, alcoholOptional: true, anyVegetarian: false, servesVegetarian: true,
     anyVegan: false, servesVegan: true, anyWheelchairNeeded: false, wheelchairAccessible: true,
     anyVisited: false, anyRejected: false, priceTier: 2, maxBudgetTier: 3, maxTravelMin: 12, travelLimitMin: 25,
     verifiedOpen: true, openBufferMin: 120, groupSize: 4, reservationRequired: true, hasReservation: false, separateChecks: true,
@@ -339,18 +348,45 @@ pure def lawNoExternalSearchWhenSufficient(localQualifiedCount: int): bool =
 
 ### Verify live opening status after 24 hours on weekdays or 6 hours on weekends and holidays
 
-Require a pre-recommendation open check whenever the freshness age is negative or reaches the window limit.
+Require a pre-recommendation open check whenever the freshness age is negative or reaches the window limit. Classify the requested start in the venue's local time. For the launch cities, weekends and the recurring nationwide U.S. federal holidays use the six-hour window. A fixed holiday on Saturday also counts on Friday. A fixed holiday on Sunday also counts on Monday. Honor an explicit weekend or holiday flag. [U.S. federal holiday calendar](https://www.opm.gov/policy-data-oversight/pay-leave/federal-holidays/)
 
 Send a Google Place ID only to Google Places and a Yelp business ID only to Yelp. A provider with no ID for the venue uses no request from the open-check budget.
 
-Use current coordinates and observed hours for provider recommendations. Discovery must preserve an existing quarantine. A later closure for the same provider ID can supersede an earlier open check. An open check cannot restore a quarantined venue.
+Use current coordinates and observed hours for provider recommendations. [Google current opening hours](https://developers.google.com/maps/documentation/places/web-service/reference/rest/v1/places) apply to the seven local days starting on the observation date. An hours check for a later start needs hours that apply to that start. Discovery must preserve an existing quarantine. A later closure for the same provider ID can supersede an earlier open check. An open check cannot restore a quarantined venue.
 
-Live search keeps only provider IDs in the search cache. Use provider hours in the current check. Store the result for the requested start, mode, and required opening buffer. The result applies only while the catalog has the same open venue and provider IDs. Keep the catalog's first-party venue fields. Purge expired search and open-check cache entries on the normal retention pass.
+Live search keeps only provider IDs in the search cache. Use provider hours in the current check. Store the result for the requested start, mode, and required opening buffer. The result applies only while the catalog has the same open venue and provider IDs. Keep the catalog's first-party venue fields. Accept a stored observation only while its age satisfies the current freshness window. Purge expired search and open-check cache entries on the normal retention pass.
 
 ```quint
+type VenueCalendarDay = { year: int, month: int, day: int, weekday: int }
+
+pure def fixedVenueHoliday(year: int, month: int, day: int): bool =
+  (month == 1 and day == 1)
+  or (year >= 2021 and month == 6 and day == 19)
+  or (month == 7 and day == 4)
+  or (month == 11 and day == 11)
+  or (month == 12 and day == 25)
+
+pure def venueShortFreshnessDay(date: VenueCalendarDay, federalCalendarApplies: bool): bool =
+  val mondayHoliday = date.weekday == 0 and (
+    (date.month == 1 and date.day >= 15 and date.day <= 21)
+    or (date.month == 2 and date.day >= 15 and date.day <= 21)
+    or (date.month == 5 and date.day >= 25)
+    or (date.month == 9 and date.day <= 7)
+    or (date.month == 10 and date.day >= 8 and date.day <= 14)
+  )
+  val thanksgiving = date.weekday == 3 and date.month == 11 and date.day >= 22 and date.day <= 28
+  val observesSaturday = date.weekday == 4 and (
+    fixedVenueHoliday(date.year, date.month, date.day + 1) or (date.month == 12 and date.day == 31)
+  )
+  val observesSunday = date.weekday == 0 and fixedVenueHoliday(date.year, date.month, date.day - 1)
+  date.weekday >= 5 or (federalCalendarApplies and (fixedVenueHoliday(date.year, date.month, date.day)
+    or mondayHoliday or thanksgiving or observesSaturday or observesSunday))
+
+pure def venueOpenCheckFreshHours(isWeekendOrHoliday: bool): int =
+  if (isWeekendOrHoliday) 6 else 24
+
 pure def needsPreRecommendOpenCheck(ageHours: int, isWeekendOrHoliday: bool): bool =
-  val maxFreshHours = if (isWeekendOrHoliday) 6 else 24
-  ageHours < 0 or ageHours >= maxFreshHours
+  ageHours < 0 or ageHours >= venueOpenCheckFreshHours(isWeekendOrHoliday)
 
 pure def lawFreshnessThresholdMatchesDayType(ageHours: int, isWeekendOrHoliday: bool): bool =
   if (isWeekendOrHoliday)

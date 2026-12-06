@@ -14,6 +14,7 @@ import {
   ON_SITE_RELEASE_FORM_COPY,
   SUPPORTED_SUBSCRIPTION_PROVIDERS,
   renderMarketingEmailTemplate,
+  shouldDefaultToSurplus,
   type AutomatedEmailTemplate,
   type EmailTemplateId,
 } from "./constants.ts";
@@ -52,6 +53,7 @@ export {
   ON_SITE_RELEASE_FORM_COPY,
   SUPPORTED_SUBSCRIPTION_PROVIDERS,
   renderMarketingEmailTemplate,
+  shouldDefaultToSurplus,
   type AutomatedEmailTemplate,
   type EmailTemplateId,
 };
@@ -256,6 +258,8 @@ export interface BuildCityLaunchSeedOptions {
   readonly monthlyBudgetCents?: number;
   readonly dailyCapCents?: number;
   readonly maxTaskCents?: number;
+  readonly env?: Record<string, string | undefined>;
+  readonly preserveCliDefaults?: boolean;
 }
 
 export interface SeedCityLaunchOptions extends BuildCityLaunchSeedOptions {
@@ -300,19 +304,36 @@ export const CANONICAL_SEED_AGENTS: readonly SeedAgentConfig[] = CANONICAL_MARKE
   }),
 );
 
-export function createCitySeedAgents(overrides?: AgentOverrideMap): SeedAgentConfig[] {
+export function createCitySeedAgents(
+  overrides?: AgentOverrideMap,
+  opts?: { readonly env?: Record<string, string | undefined>; readonly preserveCliDefaults?: boolean },
+): SeedAgentConfig[] {
+  const useSurplus = !opts?.preserveCliDefaults && shouldDefaultToSurplus(opts?.env ?? process.env);
   return CANONICAL_SEED_AGENTS.map((agent) => {
     const patch = overrides?.[agent.personaId];
-    if (!patch) return { ...agent };
-    const provider = patch.provider ?? agent.provider;
-    const failoverProvider = patch.failoverProvider ?? agent.failoverProvider;
+    const baseProvider = useSurplus ? "surplus" : agent.provider;
+    const baseFailover = useSurplus ? "surplus" : agent.failoverProvider;
+    const baseAuthMode = useSurplus ? "api" : agent.authMode;
+    const baseSessionRef = useSurplus ? `api:surplus:${agent.personaId}` : agent.sessionRef;
+    if (!patch) {
+      return {
+        ...agent,
+        provider: baseProvider,
+        failoverProvider: baseFailover,
+        authMode: baseAuthMode,
+        sessionRef: baseSessionRef,
+      };
+    }
+    const provider = patch.provider ?? baseProvider;
+    const failoverProvider = patch.failoverProvider ?? baseFailover;
+    const authMode = patch.authMode ?? baseAuthMode;
     return {
       ...agent,
       provider,
       failoverProvider,
-      authMode: patch.authMode ?? agent.authMode,
+      authMode,
       dailyTurnCap: patch.dailyTurnCap ?? agent.dailyTurnCap,
-      sessionRef: `sub:${provider}:${agent.personaId}`,
+      sessionRef: authMode === "api" ? `api:${provider}:${agent.personaId}` : `sub:${provider}:${agent.personaId}`,
     };
   });
 }
@@ -787,7 +808,10 @@ export function buildCityLaunchSeed(
     platformActive: pack.platformActive,
     legal: pack.legal,
     campaign,
-    agents: createCitySeedAgents(opts?.agentOverrides),
+    agents: createCitySeedAgents(opts?.agentOverrides, {
+      env: opts?.env,
+      preserveCliDefaults: opts?.preserveCliDefaults,
+    }),
     devices: buildTier2DeviceSlots(code),
     starterTasks,
     banditArms,
@@ -893,6 +917,9 @@ export async function seedCityLaunch(
     if (existing) {
       agenciesPersisted.push(existing);
     } else {
+      const emailMatch = /[^\s@,;()<>]+@[^\s@,;()<>]+\.[^\s@,;()<>]+/.exec(
+        agency.contactEmailOrIntake,
+      );
       agenciesPersisted.push(
         await store.upsertHuman({
           handleOrEmailHmac: hmac,
@@ -900,6 +927,7 @@ export async function seedCityLaunch(
           channel: "email",
           role: "agency",
           city: seed.city,
+          contactEmail: emailMatch?.[0]?.toLowerCase() ?? null,
           lowestAge: null,
           stopped: false,
           banned: false,

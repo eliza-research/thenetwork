@@ -1,5 +1,6 @@
 // Generated from spec/backendHealth.md via Vibestack and VibeLang. Run pnpm run spec:sync.
 import * as M from "./backendHealth.js";
+import * as adapter_runtime from "./_machine.js";
 /** Story: Tell operators when a backend cannot serve / Admit the check before reading the database (spec/backendHealth.md) @throws {never} */
 export const initial = M.initial;
 /** Every `always` rule at once. Holds initially and after every transition. @throws {never} */
@@ -86,6 +87,31 @@ function snapshot_copy_backendHealth(value, seen) {
 export function snapshot_in_backendHealth(value) {
     if (value === null || typeof value !== "object" || snapshot_frozen_backendHealth.has(value))
         return value;
+    if (!Array.isArray(value)) {
+        const keys = Object.keys(value);
+        let flat = true;
+        for (let i = 0; i < keys.length; i++) {
+            const item = value[keys[i]];
+            if (item !== null && typeof item === "object" && !snapshot_frozen_backendHealth.has(item)) {
+                flat = false;
+                break;
+            }
+        }
+        if (flat) {
+            const copy = {};
+            for (let i = 0; i < keys.length; i++) {
+                const key = keys[i];
+                const item = value[key];
+                if (key === "__proto__")
+                    Object.defineProperty(copy, key, { value: item, enumerable: true, configurable: true, writable: true });
+                else
+                    copy[key] = item;
+            }
+            Object.freeze(copy);
+            snapshot_frozen_backendHealth.add(copy);
+            return copy;
+        }
+    }
     return snapshot_copy_backendHealth(value, new WeakMap());
 }
 /** @throws {never} */
@@ -98,3 +124,5 @@ export function snapshot_cache_set_backendHealth(cache, key, raw, state) {
             cache.delete(oldest);
     }
 }
+/** @throws {never} */
+export function adapter_prove_backendHealth(state, event) { return adapter_runtime.prove("backendHealth", state, event); }

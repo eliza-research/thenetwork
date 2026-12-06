@@ -7,8 +7,19 @@ import { orDie } from "effect/Effect";
 import { $schemaErrorMatcher, TaggedError } from "vibelang-runtime/internal";
 import * as Effect_1 from "effect/Effect";
 import * as runtime from "vibelang-runtime/internal";
-import { initial, inv, inboxItemStillPending, inboxItemExpired, inboxItemDigestible, lawExpiredItemLeavesTheDigest, inboxItemAllowedForRecipient, rereadCountsPossible, canRereadItems, rereadItems, lawMissingRecipientCancels, digestItemSetCanBeRecorded, digestWithinWeeklyCap, lawRecordedCountingDigestStaysUnderCap, canRecordDigest, recordDigest, canEnqueueDigest, enqueueDigest, stepQueueRequiresRecordedDigest, sometimesQueuesDigest, sometimesCancelsDigest, canReadQueuedDigest, readQueuedDigest, canRevalidateQueuedItems, revalidateQueuedItems, sometimesKeepsQueuedDigest, sometimesSuppressesQueuedDigest, queuedDigestClaimAllowed, lawUnreadableQueuedLinkCannotSend, lawForeignQueuedDigestCannotSend, enabled, step, parseEvent, parseState, snapshot_notificationDispatch, snapshot_in_notificationDispatch, snapshot_cache_set_notificationDispatch } from "./notificationDispatch.effect.vibe.pure.js";
+import { initial, inv, inboxItemStillPending, inboxItemExpired, inboxItemDigestible, lawExpiredItemLeavesTheDigest, inboxItemAllowedForRecipient, rereadCountsPossible, canRereadItems, rereadItems, lawMissingRecipientCancels, digestItemSetCanBeRecorded, digestWithinWeeklyCap, lawRecordedCountingDigestStaysUnderCap, canRecordDigest, recordDigest, canEnqueueDigest, enqueueDigest, stepQueueRequiresRecordedDigest, sometimesQueuesDigest, sometimesCancelsDigest, canReadQueuedDigest, readQueuedDigest, canRevalidateQueuedItems, revalidateQueuedItems, sometimesKeepsQueuedDigest, sometimesSuppressesQueuedDigest, queuedDigestClaimAllowed, lawUnreadableQueuedLinkCannotSend, lawForeignQueuedDigestCannotSend, enabled, step, parseEvent, parseState, snapshot_notificationDispatch, snapshot_in_notificationDispatch, snapshot_cache_set_notificationDispatch, adapter_prove_notificationDispatch } from "./notificationDispatch.effect.vibe.pure.js";
 export { initial, inv, inboxItemStillPending, inboxItemExpired, inboxItemDigestible, lawExpiredItemLeavesTheDigest, inboxItemAllowedForRecipient, rereadCountsPossible, canRereadItems, rereadItems, lawMissingRecipientCancels, digestItemSetCanBeRecorded, digestWithinWeeklyCap, lawRecordedCountingDigestStaysUnderCap, canRecordDigest, recordDigest, canEnqueueDigest, enqueueDigest, stepQueueRequiresRecordedDigest, sometimesQueuesDigest, sometimesCancelsDigest, canReadQueuedDigest, readQueuedDigest, canRevalidateQueuedItems, revalidateQueuedItems, sometimesKeepsQueuedDigest, sometimesSuppressesQueuedDigest, queuedDigestClaimAllowed, lawUnreadableQueuedLinkCannotSend, lawForeignQueuedDigestCannotSend, enabled, step, parseEvent, parseState };
+import * as adapter_codec from "effect/Schema";
+const adapter_int = adapter_codec.Int.check(adapter_codec.isBetween({ minimum: Number.MIN_SAFE_INTEGER, maximum: Number.MAX_SAFE_INTEGER }));
+const adapter_schema_DigestPhase = adapter_codec.Literals(["DigestStarting", "ReusingDigest", "RebuildingDigest", "EnqueueingDigest", "DigestQueued", "DigestCancelled", "ReadingQueuedItems", "QueuedDigestNeeded", "QueuedDigestObsolete"]);
+const adapter_schema_DigestFlow = adapter_codec.Struct({ phase: adapter_schema_DigestPhase });
+const adapter_schema_Event = adapter_codec.Union([adapter_codec.Struct({ type: adapter_codec.Literal("rereadItems"), plannedCount: adapter_int, remainingCount: adapter_int, recipientAvailable: adapter_codec.Boolean, destinationChanged: adapter_codec.Boolean }), adapter_codec.Struct({ type: adapter_codec.Literal("recordDigest"), recorded: adapter_codec.Boolean }), adapter_codec.Struct({ type: adapter_codec.Literal("enqueueDigest") }), adapter_codec.Struct({ type: adapter_codec.Literal("readQueuedDigest"), sameDigest: adapter_codec.Boolean }), adapter_codec.Struct({ type: adapter_codec.Literal("revalidateQueuedItems"), allPresent: adapter_codec.Boolean, anyExpired: adapter_codec.Boolean, anyUnseen: adapter_codec.Boolean })]);
+/**
+ * A Schema for each type of gen/notificationDispatch.ts, by the type's name: a value of that type as `parseEvent` and `parseState`
+ * take one (whole numbers held exactly, sets that hold nothing twice), to decode, encode or generate. A state also
+ * satisfies every `always` rule, which only `decodeState` checks.
+ */
+export const Schemas = { DigestPhase: adapter_schema_DigestPhase, DigestFlow: adapter_schema_DigestFlow, Event: adapter_schema_Event };
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import { PreventSchedulerYield } from "effect/References";
 /** The rules do not allow this event in this state. */
@@ -47,25 +58,19 @@ export function decodeState(input) {
         return snapshot_notificationDispatch(parsed);
     });
 }
-/** `step`, failing where `enabled` refuses the event instead of leaving the state unchanged. */
+/** `step`, failing where `enabled` refuses the event instead of leaving the state unchanged. What it returns proves the event was accepted. */
 export function apply(current, event) {
     return Effect_1.gen(function* apply() {
         if (!enabled(current, event))
             return yield* Effect_1.fail(new Rejected({ event, state: current }));
-        return step(current, event);
+        return adapter_prove_notificationDispatch(step(current, event), event);
     });
 }
 /** The state, and the one way to change it: an event the rules allow, applied before the next is looked at. */
 export class Machine extends runtime.$service("thenetwork/spec/notificationDispatch.md#Machine") {
 }
-/**
- * A Machine over a state kept elsewhere: `load` reads it and `keep` writes it. Each event is applied to what `load`
- * reads when it is sent, so that a state another writer kept since is stepped from, never written over, and the state
- * it leads to goes to `keep` before `send` returns. It fails as the first `load` does; where a later `load` fails
- * or `keep` dies, `send` dies and the state stays as it was. It never shares a state with its callers.
- */
-export function machineOver(load, keep) {
-    return Effect_1.gen(function* machineOver() {
+function snapshot_machine_notificationDispatch(load, keep, peek) {
+    return Effect_1.gen(function* snapshot_machine_notificationDispatch() {
         const shown = yield* SubscriptionRef.make(snapshot_in_notificationDispatch(yield* load()));
         function send(event, isCurrent) {
             return Effect_1.gen(function* send() {
@@ -76,7 +81,9 @@ export function machineOver(load, keep) {
                         completion_1 = { kind: "return", value: yield* SubscriptionRef.modifyEffect(shown, () => {
                                 return Effect_1.gen(function* () {
                                     const current = snapshot_in_notificationDispatch(yield* orDie(load()));
-                                    const next = snapshot_notificationDispatch(yield* apply(current, input.event));
+                                    if (!enabled(current, input.event))
+                                        return yield* Effect_1.fail(new Rejected({ ...input, state: current }));
+                                    const next = snapshot_notificationDispatch(step(current, input.event));
                                     const nextState = next;
                                     const save = Effect_1.gen(function* save() {
                                         if (isCurrent && !isCurrent(current))
@@ -84,7 +91,7 @@ export function machineOver(load, keep) {
                                         yield* keep(nextState);
                                     });
                                     yield* (isCurrent ? Effect.provideService(save, PreventSchedulerYield, true) : save);
-                                    return [next, nextState];
+                                    return [snapshot_notificationDispatch(adapter_prove_notificationDispatch(next, input.event)), nextState];
                                 });
                             }) };
                         return completion_1.value;
@@ -97,13 +104,24 @@ export function machineOver(load, keep) {
         return {
             changes: SubscriptionRef.changes(shown),
             get() {
-                return Effect_1.gen({ *"get"() { return snapshot_in_notificationDispatch(yield* orDie(load())); } }["get"]);
+                return Effect_1.gen({ *"get"() { return snapshot_in_notificationDispatch(yield* orDie(peek())); } }["get"]);
             },
             send,
             receive(input) {
                 return Effect_1.gen(function* receive() { return yield* send(yield* decodeEvent(input)); });
             }
         };
+    });
+}
+/**
+ * A Machine over a state kept elsewhere: `load` reads it and `keep` writes it. Each event is applied to what `load`
+ * reads when it is sent, so that a state another writer kept since is stepped from, never written over, and the state
+ * it leads to goes to `keep` before `send` returns. It fails as the first `load` does; where a later `load` fails
+ * or `keep` dies, `send` dies and the state stays as it was. It never shares a state with its callers.
+ */
+export function machineOver(load, keep) {
+    return Effect_1.gen(function* machineOver() {
+        return yield* snapshot_machine_notificationDispatch(load, keep, load);
     });
 }
 /** A Machine in memory, from `initial` or a state `decodeState` returned. */
@@ -132,26 +150,34 @@ export function stored(key, start = initial) {
         }
         const cache = entries;
         let loadedRaw = undefined;
-        function load() {
-            return Effect_1.gen(function* load() {
+        function readEntry() {
+            return Effect_1.gen(function* readEntry() {
                 const found = yield* store.get(key);
                 if (found === undefined) {
-                    loadedRaw = undefined;
                     cache.delete(key);
-                    return fallback;
+                    return { raw: undefined, state: fallback };
                 }
                 const cached = cache.get(key);
                 if (cached !== undefined && cached.raw === found) {
-                    loadedRaw = found;
                     snapshot_cache_set_notificationDispatch(cache, key, found, cached.state);
-                    return cached.state;
+                    return { raw: found, state: cached.state };
                 }
-                loadedRaw = undefined;
                 cache.delete(key);
                 const decoded = yield* decodeState(yield* Effect.try({ try: () => JSON.parse(found), catch: () => new NotAState({ input: found }) }));
-                loadedRaw = found;
                 snapshot_cache_set_notificationDispatch(cache, key, found, decoded);
-                return decoded;
+                return { raw: found, state: decoded };
+            });
+        }
+        function load() {
+            return Effect_1.gen(function* load() {
+                const entry = yield* readEntry();
+                loadedRaw = entry.raw;
+                return entry.state;
+            });
+        }
+        function peek() {
+            return Effect_1.gen(function* peek() {
+                return (yield* readEntry()).state;
             });
         }
         function keep(next) {
@@ -169,6 +195,6 @@ export function stored(key, start = initial) {
                 snapshot_cache_set_notificationDispatch(cache, key, raw, next);
             });
         }
-        return yield* machineOver(load, keep);
+        return yield* snapshot_machine_notificationDispatch(load, keep, peek);
     }));
 }

@@ -1,7 +1,7 @@
 // Hard filters (Section 33.5). Hard constraints are never traded for score (33.1): a candidate
 // failing any of these is dropped before scoring, and the reason is counted in the run funnel.
 import type { Category, Member, MemberId } from "@thenetwork/core";
-import { ADULT_AGE as CORE_ADULT_AGE, ageSideOf, canBeMatched, DAY, HOUR, isBusinessDomain, isDatingDomain, isFriendshipDomain, latestDayKeyOf, type AgeSide } from "@thenetwork/core";
+import { ADULT_AGE as CORE_ADULT_AGE, ageSideOf, canBeMatched, DAY, evaluateTagHardFilters, HOUR, isBusinessDomain, isDatingDomain, isFriendshipDomain, latestDayKeyOf, type AgeSide } from "@thenetwork/core";
 import { candidateBackfillAllowed, initial, step, type CheckPhase } from "../../core/src/generated/candidateScreening.ts";
 import {
   groupAgeAllowed, rosterHasMinor, teenFriendCandidate, teenFriendFormat, teenFriendRole, teenIntroShape, teenRosterSizeAllowed, viaAllowedForRoster,
@@ -17,6 +17,7 @@ import {
 import type { EngineConfig } from "./config.ts";
 import { humanVectorOf } from "./humanVector.ts";
 import type { MatchProfile } from "./match/profile.ts";
+import { cofounderRemoteOk } from "./packs/network/cofounderFacts.ts";
 import type { Candidate } from "./types.ts";
 import { pairKey, type MemberIndex, type World } from "./world.ts";
 
@@ -34,6 +35,8 @@ export type FilterReason =
   | "no_presence_overlap" | "group_size" | "romance_group" | "duplicate_participant"
   | "no_lane" | "no_pair_value"
   | "quality_quarantine" | "vampire_quarantine" | "vampire_target_blocked" | "league_gap_uncompensated"
+  | "tag_must_not_have" | "tag_must_have_missing" | "tag_hard_conflict"
+  | "fair_housing_violation" | "exchange_scam_risk"
   | (string & {});
 
 import type { MemberCheck } from "./pack.ts";
@@ -150,10 +153,44 @@ export function memberReliabilityTier(w: World, id: MemberId): ReliabilityTier {
   const computedStrikes = legacyNoShowStrikes
     + Math.max(0, Math.round(rel.lateCancels4h ?? 0)) * lateCancel4hStrikes
     + Math.max(0, Math.round(rel.lateCancels24h ?? 0)) * lateCancel24hStrikes
-    + Math.max(0, Math.round(rel.rescheduleChurn ?? 0)) * rescheduleChurnStrikes;
+    + Math.max(0, Math.round(rel.rescheduleChurn ?? 0)) * rescheduleChurnStrikes
+    + Math.max(0, Math.round(rel.lateArrivals ?? 0)) * rescheduleChurnStrikes
+    + Math.max(0, Math.round(rel.ghostAfterYes ?? 0)) * lateCancel4hStrikes;
   const rawStrikes = rel.strikes !== undefined ? Math.max(0, Math.round(rel.strikes)) : computedStrikes;
   const effective = reliabilityEffectiveStrikes(rawStrikes, Math.max(0, Math.round(rel.completedSinceLastNoShow)));
   return reliabilityTier(effective, rel.provisionalNoShow === true);
+}
+
+/**
+ * Continuous newcomer-safe Bayesian reliability multiplier in [0.50, 1.00].
+ * Returns exact 1.00 when a member has zero adverse reliability events (newcomer grace).
+ */
+export function memberReliabilityMultiplier(w: World, id: MemberId): number {
+  const rel = w.reliability[id];
+  if (!rel) return 1;
+  const noShows = Math.max(0, rel.noShows ?? 0);
+  const ghostAfterYes = Math.max(0, rel.ghostAfterYes ?? 0);
+  const lateCancels4h = Math.max(0, rel.lateCancels4h ?? 0);
+  const lateCancels24h = Math.max(0, rel.lateCancels24h ?? 0);
+  const lateArrivals = Math.max(0, rel.lateArrivals ?? 0);
+  const rescheduleChurn = Math.max(0, rel.rescheduleChurn ?? 0);
+  const provisional = rel.provisionalNoShow === true ? 1 : 0;
+  const hasExplicitStrikes = (rel.strikes ?? 0) > 0;
+  if (
+    noShows === 0 && ghostAfterYes === 0 && lateCancels4h === 0 && lateCancels24h === 0
+    && lateArrivals === 0 && rescheduleChurn === 0 && provisional === 0 && !hasExplicitStrikes
+  ) {
+    return 1;
+  }
+  const completed = Math.max(0, rel.completed90d ?? rel.completedSinceLastNoShow ?? 0);
+  const weightedAdverse =
+    1.5 * (noShows + provisional)
+    + 0.6 * (ghostAfterYes + lateCancels4h)
+    + 0.35 * (lateArrivals + lateCancels24h + rescheduleChurn);
+  const effectiveAdverse = weightedAdverse > 0
+    ? weightedAdverse
+    : Math.max(0, (rel.strikes ?? 0) / 100);
+  return Math.max(0.5, Math.min(1, (completed + 5) / (completed + effectiveAdverse + 5)));
 }
 
 export function memberQualityBandOf(w: World, id: MemberId): QualityBand {
@@ -195,10 +232,12 @@ const LEAGUE_LANE_MAP: Readonly<Record<MatchLane, LeagueLane>> = {
   Friend: "LeagueFriend",
   Date: "LeagueDate",
   Hire: "LeagueHire",
+  Gig: "LeagueGig",
   Cofounder: "LeagueCofounder",
   Mentor: "LeagueMentor",
   Invest: "LeagueInvest",
   Intro: "LeagueIntro",
+  Exchange: "LeagueExchange",
 };
 
 export function toLeagueLane(lane: MatchLane): LeagueLane {
@@ -286,10 +325,10 @@ export function pairLeagueAndVampireReason(
   standingA?: number,
   standingB?: number,
 ): FilterReason | null {
-  if (w.minors.has(a) || w.minors.has(b) || isMinor(w, a) || isMinor(w, b)) return null;
   if (memberQualityBandOf(w, a) === "Q0Quarantine" || memberQualityBandOf(w, b) === "Q0Quarantine") {
     return "quality_quarantine";
   }
+  if (w.minors.has(a) || w.minors.has(b) || isMinor(w, a) || isMinor(w, b)) return null;
   const vtA = memberVampireTierOf(w, a);
   const vtB = memberVampireTierOf(w, b);
   if (vtA === "VampireQuarantined" || vtB === "VampireQuarantined") return "vampire_quarantine";
@@ -336,6 +375,18 @@ export function pairReason(
     if (reason) return reason;
   }
   if (lane !== undefined) {
+    const entityTags = w.input.entityTags;
+    if (entityTags) {
+      const aTags = entityTags[a];
+      const bTags = entityTags[b];
+      if ((aTags && aTags.length > 0) || (bTags && bTags.length > 0)) {
+        const tagReason = evaluateTagHardFilters(aTags ?? [], bTags ?? [], lane, {
+          isMinorA: w.minors.has(a) || isMinor(w, a),
+          isMinorB: w.minors.has(b) || isMinor(w, b),
+        });
+        if (tagReason) return tagReason;
+      }
+    }
     const leagueOrVampire = pairLeagueAndVampireReason(w, a, b, lane, standings?.[0], standings?.[1]);
     if (leagueOrVampire) return leagueOrVampire;
   }
@@ -358,10 +409,19 @@ const CHILD = "(?:" + CHILD_NOUN + "|" + CHILD_AGE + ")(?![a-z0-9])";
 const CHILD_COUNT = "(?:(?:\\d+|one|two|three|four|five|six|seven|eight|nine|ten)\\s+)?";
 const CHILD_PICKUP = "(?:my|our|your|their|his|her|the)\\s+" + CHILD_COUNT
   + CHILD + "(?:\\s+" + CHILD_NOUN + ")?";
+const REQUEST_FOR_OTHER = "(?:"
+  + "\\b(?:find(?:ing)?|look(?:ing)?\\s+for|search(?:ing)?\\s+for|seek(?:ing)?|connect(?:\\s+(?:me|us))?\\s+with|intro(?:duce)?(?:\\s+(?:me|us))?\\s+to|match(?:\\s+(?:me|us))?\\s+with|know)\\s+"
+    + "(?:some(?:one|body)|any(?:one|body)|people|folks|an?\\s+(?!time|way|chance|minute|moment|break|reason|place|spot|car|ride)\\w+(?:\\s+\\w+){0,2})(?:\\s+(?:who|that)\\s+[^.?!,;]{1,40})?\\s+"
+    + "(?:(?:available|free|willing|able|down)\\s+to|to|who\\s+(?:can|could|would|will))"
+  + "|\\b(?:need|want)(?:s|ing)?\\s+(?:some(?:one|body)|any(?:one|body))(?:\\s+(?:who|that)\\s+[^.?!,;]{1,40})?\\s+(?:(?:available|free|willing|able|down)\\s+to|to|who\\s+(?:can|could|would|will))"
+  + "|\\b(?:(?:can|could|would|will)\\s+(?:you|some(?:one|body)|any(?:one|body))|(?:any(?:one|body)|some(?:one|body))\\s+(?:(?:here|around)\\s+)?(?:available|free|willing|able|down)\\s+to|who\\s+(?:can|could|would|will))"
+  + ")\\s+";
+const CHILD_TRANSPORT_REQUEST = `(?:${REQUEST_FOR_OTHER}|\\b(?:help(?:\\s+(?:me|us))?\\s+(?:to\\s+)?|(?:some(?:one|body)|any(?:one|body)|who|that)(?:\\s+(?:i|we)\\s+(?:want|need))?\\s+to\\s+))(?:take|bring|walk|fetch|escort)\\b(?:\\W+(?!(?:of|with)\\b)\\w+){0,3}?\\W+(?:my|our|your|their|his|her)\\s+${CHILD_COUNT}${CHILD}(?!')`;
 export const SAFETY_RISK_PATTERNS: readonly string[] = [
   // Care, transport or time alone with someone's child; a child's age may be written as digits or
   // words ("my 6 year old", "my 8yo", "15 y/o", "twelve-year-old").
-  `\\b(watch(ing)?|sit(ting)?|mind(ing)?|look(ing)? after|care for|caring for|stay with|hang out with|pick(ing)? up|drop(ping)? off|tutor\\w*|mentor\\w*|teach\\w*|coach\\w*|alone with)\\b(\\W+\\w+){0,3}?\\W+(my|our|your|their|his|her)\\s+${CHILD}`,
+  `\\b(watch(ing)?|sit(ting)?|mind(ing)?|look(ing)? after|care for|caring for|take care of|stay with|hang out with|pick(ing)? up|drop(ping)? off|tutor\\w*|mentor\\w*|teach\\w*|coach\\w*|alone with)\\b(\\W+\\w+){0,3}?\\W+(my|our|your|their|his|her)\\s+${CHILD}`,
+  CHILD_TRANSPORT_REQUEST,
   "\\b(?:pick(?:ing)?\\s+" + CHILD_PICKUP + "\\s+up|drop(?:ping)?\\s+" + CHILD_PICKUP + "\\s+off)\\b",
   `\\b(my|our|your|their)\\s+${CHILD_COUNT}${CHILD}\\b(\\W+\\w+){0,4}?\\W+(a )?(ride|lift|sitter|nanny|tutor|mentor|coach)\\b`,
   `\\b(ride|rides|lift|sitter|nanny)\\s+(for|to)\\s+(my|our|your|their)\\s+${CHILD_COUNT}${CHILD}`,
@@ -390,16 +450,9 @@ export const HOME_ENTRY_PATTERNS: readonly string[] = [
 ];
 
 const SAFETY_RES = SAFETY_RISK_PATTERNS.map(p => new RegExp(p));
-const CHILD_CARE_VERB = "(?:watch|baby[\\s-]?sit|mind|look after|care for|stay with|pick up|drop off|drive|tutor|teach|coach|mentor)";
-const REQUEST_FOR_OTHER = "(?:"
-  + "\\b(?:find(?:ing)?|look(?:ing)?\\s+for|search(?:ing)?\\s+for|seek(?:ing)?|connect(?:\\s+(?:me|us))?\\s+with|intro(?:duce)?(?:\\s+(?:me|us))?\\s+to|match(?:\\s+(?:me|us))?\\s+with|know)\\s+"
-    + "(?:some(?:one|body)|any(?:one|body)|people|folks|an?\\s+(?!time|way|chance|minute|moment|break|reason|place|spot|car|ride)\\w+(?:\\s+\\w+){0,2})(?:\\s+(?:who|that)\\s+[^.?!,;]{1,40})?\\s+"
-    + "(?:(?:available|free|willing|able|down)\\s+to|to|who\\s+(?:can|could|would|will))"
-  + "|\\b(?:need|want)(?:s|ing)?\\s+(?:some(?:one|body)|any(?:one|body))(?:\\s+(?:who|that)\\s+[^.?!,;]{1,40})?\\s+(?:(?:available|free|willing|able|down)\\s+to|to|who\\s+(?:can|could|would|will))"
-  + "|\\b(?:(?:can|could|would|will)\\s+(?:you|some(?:one|body)|any(?:one|body))|(?:any(?:one|body)|some(?:one|body))\\s+(?:(?:here|around)\\s+)?(?:available|free|willing|able|down)\\s+to|who\\s+(?:can|could|would|will))"
-  + ")\\s+";
+const CHILD_CARE_VERB = "(?:watch|baby[\\s-]?sit|mind|look after|care for|take care of|stay with|pick up|drop off|drive|take|bring|walk|fetch|escort|tutor|teach|coach|mentor)";
 const CHILD_TASK_RES = [
-  `${REQUEST_FOR_OTHER}${CHILD_CARE_VERB}\\b(?:\\W+(?!(?:to|with|at|for|from)\\b)\\w+){0,2}?\\W+(?:my|our|your|their|his|her)\\s+${CHILD_COUNT}${CHILD}(?!')`,
+  `${REQUEST_FOR_OTHER}(?:help(?:\\s+(?:me|us))?\\s+(?:to\\s+)?)?${CHILD_CARE_VERB}\\b(?:\\W+(?!(?:to|with|at|for|from|of)\\b)\\w+){0,2}?\\W+(?:my|our|your|their|his|her)\\s+${CHILD_COUNT}${CHILD}(?!')`,
   `${REQUEST_FOR_OTHER}(?:pick\\s+${CHILD_PICKUP}(?!')\\s+up|drop\\s+${CHILD_PICKUP}(?!')\\s+off)\\b`,
   `\\b(?:find(?:ing)?|look(?:ing)?\\s+for|search(?:ing)?\\s+for|seek(?:ing)?|need(?:ing)?|want(?:ing)?)\\s+(?:a\\s+)?(?:baby[\\s-]?sitters?|nann(?:y|ies)|(?<!(?:dog|pet|cat|plant|house|bird|rabbit)\\s+)sitters?)\\b`,
 ].map(p => new RegExp(p));
@@ -424,8 +477,9 @@ function riskMatchers(cfg: EngineConfig): RegExp[] {
  * Whole-word terms plus context rules (see config.highRiskPatterns), so "parents with young
  * kids" or "lend a hand" pass while "babysit my kids" or "lend me cash" do not.
  */
+const STRUCTURED_420_TAG_RE = /\blifestyle:(?:420_friendly|no_420)\b/gi;
 export function riskTerms(cfg: EngineConfig, text: string): string[] {
-  const norm = normalized(text);
+  const norm = normalized(text.replace(STRUCTURED_420_TAG_RE, " "));
   const out: string[] = [];
   for (const re of riskMatchers(cfg)) {
     const m = norm.match(re);
@@ -607,7 +661,17 @@ function presenceReason(w: World, c: Candidate): FilterReason | null {
   const end = c.fixedWindow?.end ?? w.now + cfg.windowDays * DAY;
   if (end <= w.now) return "no_presence_overlap";
   const ov = w.overlap(c.participants, Math.max(start, w.now), end, c.preferredCity);
-  if (!ov) return "no_presence_overlap";
+  if (!ov) {
+    if (c.lane === "Cofounder" && c.participants.length === 2) {
+      const app = isBusinessDomain(w.pack.id) ? "peon" : "ntwrk";
+      if (cofounderRemoteOk(w, c.participants[0]!, app) && cofounderRemoteOk(w, c.participants[1]!, app)) {
+        c.city = c.preferredCity ?? w.get(c.participants[0]!)?.m.homeCity;
+        c.window = { start: Math.max(start, w.now), end };
+        return null;
+      }
+    }
+    return "no_presence_overlap";
+  }
   if (c.preferredCity && c.fixedWindow && ov.city !== c.preferredCity) return "no_presence_overlap";
   c.city = ov.city;
   const first = ov.intervals[0]!;

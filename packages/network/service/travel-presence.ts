@@ -29,7 +29,19 @@ const NATURAL_TWO_MONTHS = new RegExp(
   "i",
 );
 const EMPTY_WINDOW: PresenceWindow = { from: 0, to: 0 };
+const TRIP_WORD = new RegExp(`^(?:${MONTH_RX}|(?:mon|tues?|weds?(?:nes)?|thu(?:rs?)?|fri|sat(?:ur)?|sun)(?:day)?s?|a|about|after|again|all|almost|alone|already|also|an|and|any|around|as|asap|at|autumn|back|bc|because|before|beginning|between|both|briefly|btw|but|by|christmas|couple|currently|cuz|day|days|during|early|easter|end|every|fall|few|first|five|for|four|from|fyi|haha|halloween|hanukkah|here|hopefully|i|i['’]ll|i['’]m|if|im|in|independence|just|labor|last|late|later|lol|maybe|meeting|memorial|mid|mlk|month|most|my|new|next|night|nights|not|now|nye|ok|omg|on|once|one|only|or|over|plus|presidents?|probably|right|rn|seeing|since|so|solo|soon|spring|start|starting|staying|still|summer|tbh|thanksgiving|that|the|then|there|these|this|tho|though|three|through|thru|['’]?til|till|tmr|tmrw|tmw|tn|to|today|tomorrow|tonight|tonite|too|two|until|visiting|w|w/|we|week|weekend|weekends|weeks|well|when|while|winter|with|wkend|wkends|wknd|wknds|working|xmas|yay|year|yes)$`, "i");
+const NOT_TRIP_WORD = /^(?:ballet|bulls|fitness|galaxy|giants|hell|jazz|jolla|la|marathon|moma|mode|mood|pride|style|tech|traffic)$/i;
+const DIGIT_WORD = /^\d+(?:st|nd|rd|th|am|pm|ish|s|d|days?|nights?|wks?|weeks?|h|hrs?|morrow|mrw|nite)?$/i;
+const OTHER_REQUEST = /(?:,|\b(?:and|but|so)\b)\s*(?:i(?:['’]m| am)?\s+)?(?:looking for|want|wanna|would love|need|anyone|any|who|where|what|is there|are there|can (?:you|someone|anyone)|could (?:you|someone|anyone)|let me know|lmk|recommend)\b/i;
 type TravelCommand = { city: City; dates?: { from: string; to: string; window: PresenceWindow } };
+
+function tripTail(tail: string): boolean {
+  const word = /^[\p{L}\d'’/&]+/u.exec(tail)?.[0].replace(/['’]s$/i, "");
+  if (!word) return true;
+  if (/^\d/.test(word)) return DIGIT_WORD.test(word) || !/^\d+\p{L}/u.test(word);
+  if (NOT_TRIP_WORD.test(word)) return false;
+  return word[0] === word[0]!.toLowerCase() || TRIP_WORD.test(word);
+}
 
 function isoDate(year: number, month: number, day: number): string | undefined {
   const iso = `${String(year).padStart(4, "0")}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
@@ -69,7 +81,7 @@ function parseNaturalDates(tail: string, city: City, now?: number): TravelComman
     if (two![3]) explicitStartYear = Number(two![3]);
     if (two![6]) explicitEndYear = Number(two![6]);
   }
-  const wrapsYear = endMonth < startMonth || (endMonth === startMonth && endDay < startDay);
+  const wrapsYear = endMonth < startMonth;
   const baseYear = explicitStartYear
     ?? (explicitEndYear !== undefined ? (wrapsYear ? explicitEndYear - 1 : explicitEndYear) : undefined)
     ?? (now !== undefined ? localParts(now, CITY_TZ[city]).year : undefined);
@@ -87,8 +99,10 @@ function parseNaturalDates(tail: string, city: City, now?: number): TravelComman
     return { from: fromIso, to: toIso, window: { from: start, to: end } };
   };
   let resolved = resolveForYear(explicitStartYear ?? baseYear);
-  if (resolved && explicitStartYear === undefined && explicitEndYear === undefined && now !== undefined && resolved.window.to <= now) {
-    resolved = resolveForYear(baseYear + 1);
+  if (explicitStartYear === undefined && explicitEndYear === undefined && now !== undefined) {
+    const current = endMonth < startMonth && endMonth + 12 - startMonth <= 6 ? resolveForYear(baseYear - 1) : undefined;
+    if (current && current.window.to > now) resolved = current;
+    else if (resolved && resolved.window.to <= now) resolved = resolveForYear(baseYear + 1);
   }
   return resolved;
 }
@@ -103,14 +117,18 @@ export function travelPresenceCommand(text: string, now?: number): TravelCommand
   const city: City | undefined = isCity(resolved) ? resolved : undefined;
   if (!city) return;
   const tail = (declaration[2] ?? "").trim();
-  const dates = /^from ([1-9]\d{3}-\d{2}-\d{2}) (?:until|to) ([1-9]\d{3}-\d{2}-\d{2})$/i.exec(tail);
+  if (tail && !tripTail(tail)) return;
+  const request = OTHER_REQUEST.exec(tail);
+  const tripText = request ? tail.slice(0, request.index).trim() : tail;
+  const dates = /^from ([1-9]\d{3}-\d{2}-\d{2}) (?:until|to) ([1-9]\d{3}-\d{2}-\d{2})$/i.exec(tripText);
   if (dates) {
     const from = dates[1]!, to = dates[2]!;
     const start = localMidnight(from, city), end = localMidnight(to, city);
     return start === undefined || end === undefined ? { city } : { city, dates: { from, to, window: { from: start, to: end } } };
   }
-  const natural = tail ? parseNaturalDates(tail, city, now) : undefined;
-  return natural ? { city, dates: natural } : { city };
+  const natural = tripText ? parseNaturalDates(tripText, city, now) : undefined;
+  if (natural) return { city, dates: natural };
+  return request ? undefined : { city };
 }
 
 const CITY_RX = "(new york city|new york|nyc|san francisco|bay area|sf|los angeles|la|chicago|chi|miami|mia)";

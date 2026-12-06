@@ -1,14 +1,15 @@
+// spec/opsAlertDispatch.md, "Story: Report the result of each operations round"
 import { expect, test } from "vitest";
 import { serveHttp } from "../../packages/core/src/runtime/http.ts";
 import { SQL } from "../../packages/core/src/runtime/postgres.ts";
-import { DAY, HOUR, SimClock } from "../../packages/core/src/index.ts";
+import { DAY, HOUR, MINUTE, SimClock } from "../../packages/core/src/index.ts";
 import { NetworkService } from "../../packages/network/service/service.ts";
 import { rowsFromGame, writeRows } from "../../apps/observatory/db/writer.ts";
 import { GameSource } from "../../apps/observatory/src/sources/game.ts";
 import type { ControlCommand } from "../../apps/observatory/src/types.ts";
 import { dropTestDb, pgAvailable, testDb } from "../../apps/observatory/test/pg.ts";
 import { createBackend, jsonLogger, loadConfig } from "./backend.ts";
-import { createOps, PgAlertStore, runtimeProbe, type OpsMetrics } from "./ops.ts";
+import { catalogMetrics, createOps, PgAlertStore, runtimeProbe, type OpsMetrics } from "./ops.ts";
 
 test.skipIf(!pgAvailable)("ops metrics publishes completed alerts into the current HTTP cache, including a refresh during dispatch", async () => {
   const g = new GameSource({ seed: 1, scenario: "spam_wave", judge: "hold-every-item", pushMs: HOUR, tickMs: HOUR });
@@ -95,6 +96,69 @@ test.skipIf(!pgAvailable)("ops metrics publishes completed alerts into the curre
     await service?.close();
     await sql?.close();
     await g.dispose();
+    await dropTestDb();
+  }
+}, 120_000);
+
+test.skipIf(!pgAvailable)("an unaccepted alert POST retries on the next round and a successful POST ends the retry", async () => {
+  const clock = new SimClock(Date.UTC(2026, 10, 26, 12));
+  const requests: string[] = [];
+  const batches: unknown[] = [];
+  let acceptAlert = false;
+  let sql: SQL | undefined;
+  const receiver = await serveHttp({
+    hostname: "127.0.0.1", port: 0,
+    async fetch(request) {
+      const path = new URL(request.url).pathname;
+      requests.push(`${request.method} ${path}`);
+      if (request.method === "POST" && path === "/alerts") {
+        const body: unknown = await request.json();
+        batches.push(body);
+        if (!acceptAlert) return new Response(null, { status: 302, headers: { location: "/landing" } });
+      }
+      return new Response(null, { status: 204 });
+    },
+  });
+  try {
+    const url = await testDb();
+    const db = new SQL({ url, max: 2 });
+    sql = db;
+    await db`insert into network.public_event_imports (source, checked_at)
+      values ('nyc-parks', ${new Date(clock.now() - 26 * HOUR)})`;
+    const config = loadConfig({
+      PLATFORM_ENV: "dev", DATABASE_URL: url,
+      ALERT_WEBHOOK_URL: new URL("/alerts", receiver.url).href,
+      OPS_HEARTBEAT_URL: new URL("/heartbeat", receiver.url).href,
+    });
+    const ops = createOps({
+      config: config.ops, probes: () => [], catalog: now => catalogMetrics(db, now),
+      store: new PgAlertStore(db), now: () => clock.now(), log: jsonLogger(() => {}),
+    });
+    const posts = () => db`select ok from network.ops_alert_posts order by at`;
+    const episode = () => db`select open, last_sent_at is not null as confirmed
+      from network.ops_alerts where key = 'catalog_stale'`;
+
+    expect(await ops.tick()).toMatchObject({ posted: true, ok: false });
+    expect(await posts()).toEqual([{ ok: false }]);
+    expect(await episode()).toEqual([{ open: true, confirmed: false }]);
+    expect(requests).toEqual(["POST /alerts", "GET /heartbeat"]);
+
+    acceptAlert = true;
+    clock.advance(MINUTE);
+    expect(await ops.tick()).toMatchObject({ posted: true, ok: true });
+    expect(await posts()).toEqual([{ ok: false }, { ok: true }]);
+    expect(await episode()).toEqual([{ open: true, confirmed: true }]);
+    expect(batches[0]).toMatchObject({ alerts: [{ key: "catalog_stale", state: "firing" }] });
+    expect(batches[1]).toEqual(batches[0]);
+
+    clock.advance(MINUTE);
+    expect(await ops.tick()).toMatchObject({ posted: false });
+    expect(requests).toEqual([
+      "POST /alerts", "GET /heartbeat", "POST /alerts", "GET /heartbeat", "GET /heartbeat",
+    ]);
+  } finally {
+    await receiver.stop(true);
+    await sql?.close();
     await dropTestDb();
   }
 }, 120_000);

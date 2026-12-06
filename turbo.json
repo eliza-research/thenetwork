@@ -1,0 +1,176 @@
+{
+  "$schema": "https://turborepo.dev/schema.json",
+  "globalPassThroughEnv": [
+    "CI",
+    "NODE_OPTIONS",
+    "TURBO_API",
+    "TURBO_CACHE",
+    "TURBO_TEAM",
+    "TURBO_TOKEN"
+  ],
+  "globalDependencies": [
+    ".nvmrc",
+    "pnpm-workspace.yaml",
+    "pnpm-lock.yaml",
+    "eliza.lock.json",
+    "tsconfig.json"
+  ],
+  "tasks": {
+    "build": {
+      "dependsOn": ["^build"],
+      "outputs": ["dist/**", "generated/**"]
+    },
+    "build:css": {
+      "dependsOn": ["@thenetwork/design-system#build"],
+      "outputs": ["src/pages/generated/**"]
+    },
+    "check": {
+      "outputs": []
+    },
+    "gen": {
+      "outputs": ["generated/**"]
+    },
+    "test": {
+      "dependsOn": ["@thenetwork/design-system#build", "gen"],
+      "outputs": []
+    },
+    "typecheck": {
+      "dependsOn": ["^build"],
+      "outputs": []
+    },
+    "//#typecheck:root": {
+      "inputs": [
+        "design/**/*.ts",
+        "packages/**/*.ts",
+        "packages/ui/src/**/*.tsx",
+        "deploy/**/*.ts",
+        "test/prototypes.test.ts",
+        "test/twins/**/*.ts",
+        "tests/**/*.ts",
+        "scripts/platform-dev.ts",
+        "scripts/sim.ts",
+        "scripts/sim-full.ts",
+        "scripts/sim-full-app.ts",
+        "scripts/sim/**/*.ts",
+        "scripts/clef-fit.ts",
+        "scripts/relay-eval.ts",
+        "scripts/relay-clef-lib.ts",
+        "scripts/review-eval.ts",
+        "scripts/journey-eval.ts",
+        "scripts/ci-plan.ts",
+        "scripts/ci-triggers.ts",
+        "scripts/typecheck.ts",
+        "scripts/check-verdict.ts",
+        "scripts/quint-check.ts",
+        "scripts/quint-ci-plan.ts",
+        "scripts/check-contract-mirror.ts",
+        "scripts/live-test/**/*.ts",
+        "scripts/test-browser-agents.ts",
+        "tsconfig.json",
+        "!deploy/alchemy-sites.ts",
+        "!deploy/sites.alchemy.ts",
+        "!deploy/worker.test.ts",
+        "!deploy/vitest.config.ts"
+      ],
+      "outputs": [".cache/typecheck/root.tsbuildinfo"]
+    },
+    "//#typecheck:sites": {
+      "inputs": [
+        "sites/**/*.ts",
+        "!sites/**/dist/**",
+        "scripts/sites-dev.ts",
+        "packages/**/*.ts",
+        "sites/tsconfig.json"
+      ],
+      "outputs": []
+    },
+    "//#typecheck:observatory": {
+      "inputs": [
+        "apps/observatory/src/**/*.ts",
+        "apps/observatory/web/**/*.{ts,tsx}",
+        "apps/observatory/db/**/*.ts",
+        "apps/observatory/test/**/*.{ts,tsx}",
+        "apps/observatory/tsconfig.json",
+        "packages/**/*.ts"
+      ],
+      "outputs": [".cache/typecheck/observatory.tsbuildinfo"]
+    },
+    "//#typecheck:observatory-deploy": {
+      "inputs": [
+        "apps/observatory/deploy/worker.ts",
+        "apps/observatory/deploy/settings.ts",
+        "apps/observatory/deploy/tsconfig.json"
+      ],
+      "outputs": [".cache/typecheck/observatory-deploy.tsbuildinfo"]
+    },
+    "//#typecheck:alchemy": {
+      "inputs": [
+        "alchemy.run.ts",
+        "deploy/alchemy-sites.ts",
+        "deploy/sites.alchemy.ts",
+        "deploy/router.ts",
+        "deploy/smoke.ts",
+        "deploy/worker.test.ts",
+        "deploy/vitest.config.ts",
+        "deploy/tsconfig.alchemy.json",
+        "packages/platform/src/apps.ts",
+        "packages/core/src/**",
+        "packages/notify/src/reference.ts",
+        "tools/vibestack/vibestack/alchemy.ts"
+      ],
+      "outputs": [".cache/typecheck/alchemy.tsbuildinfo"]
+    },
+    "//#typecheck:marketing": {
+      "inputs": [
+        "apps/marketing/src/**/*.ts",
+        "apps/marketing/test/**/*.ts",
+        "apps/marketing/web/**/*.{ts,tsx}",
+        "apps/marketing/tsconfig.json",
+        "packages/**/*.ts"
+      ],
+      "outputs": [".cache/typecheck/marketing.tsbuildinfo"]
+    },
+    "//#lint:ui": {
+      "dependsOn": ["@thenetwork/design-system#build"],
+      "inputs": [
+        "packages/ui/**/*.{ts,tsx}",
+        "apps/**/*.{ts,tsx}",
+        "packages/mcp/src/pages/**/*.{ts,tsx}",
+        "packages/mcp/src/pages.ts",
+        "packages/design-system/**",
+        "eslint.config.js"
+      ],
+      "outputs": []
+    },
+    "//#sites:build": {
+      "dependsOn": ["@thenetwork/design-system#build"],
+      "inputs": [
+        "sites/**",
+        "!sites/**/dist/**",
+        "apps/site/**",
+        "packages/design-system/**",
+        "packages/ui/**",
+        "packages/core/src/**",
+        "packages/platform/src/**",
+        "deploy/router.ts",
+        "deploy/pages-worker.ts"
+      ],
+      "env": [
+        "DEPLOY_TARGET",
+        "BACKEND_ORIGIN",
+        "MCP_URL",
+        "TURNSTILE_SITE_KEY"
+      ],
+      "outputs": ["sites/*/dist/**"]
+    },
+    "//#check:mirror": {
+      "inputs": [
+        "scripts/check-contract-mirror.ts",
+        "eliza.lock.json",
+        "packages/eliza-harness/**",
+        "packages/core/src/**"
+      ],
+      "outputs": []
+    }
+  }
+}

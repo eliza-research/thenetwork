@@ -1,3 +1,4 @@
+// spec/profileSuggestionSource.md, "Story: Stop collection or remove data from one connector"
 /** Real SQL + service route integration; only the external Cloud revoked-owner proof is synthetic. */
 import { serveHttp } from "../../core/src/runtime/http.ts";
 import { afterAll, beforeAll, beforeEach, expect, test } from "vitest";
@@ -5,7 +6,7 @@ import { SQL } from "../../core/src/runtime/postgres.ts";
 import { createHash, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { applySchema, devPgUp, DEV_PG_PORT } from "../../db/dev-pg.ts";
+import { cloneTestDb, devPgUp, DEV_PG_PORT } from "../../db/dev-pg.ts";
 import { MIGRATIONS_DIR } from "../../db/migrate.ts";
 import { SimClock } from "@thenetwork/core";
 import { svcSign, svcVerify } from "../../core/src/svc/svc-auth.ts";
@@ -20,12 +21,9 @@ const base = `postgres://${process.env.USER ?? "postgres"}@localhost:${DEV_PG_PO
 const db = `profile_disconnect_${process.pid}`;
 let sql: SQL, owner: SuggestionOwner, connectionId: string;
 const sha = (text: string) => createHash("sha256").update(text).digest("hex");
-beforeAll(async () => {
-  await devPgUp(); const admin = new SQL(`${base}/postgres`);
-  await admin.unsafe(`create database ${db}`); await admin.close(); sql = new SQL(`${base}/${db}`);
-});
+beforeAll(async () => { await devPgUp(); });
 beforeEach(async () => {
-  await applySchema(`${base}/${db}`, { reset: true });
+  await sql?.close(); sql = new SQL(await cloneTestDb(db, { skipUp: true }));
   owner = { personId: randomUUID(), app: "friends", userId: randomUUID(), organizationId: randomUUID(), chatId: `personal:${randomUUID()}` };
   connectionId = randomUUID();
   await sql`insert into platform.people(id,lowest_age,phone_hash) values(${owner.personId},30,'disconnect-fixture-phone')`;

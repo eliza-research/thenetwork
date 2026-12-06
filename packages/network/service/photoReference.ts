@@ -29,7 +29,8 @@ const THIS_BATCH_MS = 15 * 60_000;
 const LABEL_MAX = 24;
 
 const NOUNS = new Set(["photo", "pic", "picture", "selfie", "image", "shot"]);
-const PLURALS = new Set(["photos", "pics", "pix", "pictures", "selfies", "images", "shots"]);
+const PHOTO_PLURALS = ["photos", "pics", "pix", "pictures", "selfies", "images"];
+const PLURALS = new Set([...PHOTO_PLURALS, "shots"]);
 const STOP = new Set([
   "a", "an", "the", "but", "my", "mine", "me", "i", "one", "ones", "of", "with", "in", "on", "at", "from", "to", "for", "where", "which",
   "that", "this", "it", "is", "was", "am", "are", "please", "now", "just", "again", "also", "too",
@@ -61,7 +62,8 @@ const NUM_PREFIX = new Set(["photo", "photos", "pic", "pics", "picture", "pictur
 const NUMERAL = /^#?(\d{1,2})$/;
 const LOOKS = /\b(?:hot|hotter|hottest|sexy|sexier|sexiest|cute|cuter|cutest|pretty|prettier|prettiest|attractive|best|rated|rating|ratings|score|scored|scores)\b|\b(?:good|best)[- ]looking\b/;
 const CODES = [/\bp(?:h|ri|of|dr)_[a-z0-9]+/, /\b[0-9a-f]{16,}\b/, /https?:\/\//, /\bwww\./];
-const NO_MORE = /^(?:no more (?:photos|pics)|(?:don't|dont|do not) send me (?:any )?(?:more )?(?:photos|pics)|stop sending me (?:photos|pics)|no (?:photos|pics) from matches|i (?:don't|dont|do not) want (?:any )?(?:more )?(?:photos|pics)(?: from matches)?)$/;
+const PLURAL = `(?:${PHOTO_PLURALS.join("|")})`;
+const NO_MORE = new RegExp(`^(?:no more ${PLURAL}|(?:don't|dont|do not) send me (?:any )?(?:more )?${PLURAL}|stop sending me ${PLURAL}|no ${PLURAL} from matches|i (?:don't|dont|do not) want (?:any )?(?:more )?${PLURAL}(?: from matches)?)$`);
 const HEDGE_START = /^(?:should i|do you think|is it ok (?:to|if)|would it be|what if|maybe|if)\b/;
 const HEDGE_WORDS = /\b(?:later|eventually|at some point|one day|tomorrow|after (?:the date|we meet)|or not)\b/;
 const HEDGE_QUESTION = /^(?:should|would|could i|is it|do you|can i)\b/;
@@ -692,15 +694,18 @@ function nameOf(t: string, original: string, ctx: ReaderContext): PhotoReading |
 }
 
 function deleteOf(t: string, original: string, ctx: ReaderContext): PhotoReading | null {
-  const m = /^(?:delete|remove) (.+)$/.exec(t);
+  const core = t.replace(/^(?:(?:please|kindly),?\s+|(?:could|can|would|will) you\s+)+/, "").replace(/(?<!\?)(?:,?\s+(?:please|thanks|thank you))+$/, "");
+  const m = /^(?:delete|remove|erase) (.+)$/.exec(core);
   if (!m) return null;
-  const words = wordsOf(m[1]!);
+  const words = wordsOf(m[1]!.replace(/(?<=^(?:(?:my|the|a|an|this|that) )?(?:photo|pic|picture))[,.!]? (?:please|pls|thanks|thank you|thx)$/, ""));
   const toks = numberLists(words);
   const listed = toks.length === 1 && toks[0]!.nums !== undefined;
   const described = words.length >= 3 && words[0] === "the" && (NOUNS.has(words[words.length - 1]!) || words[words.length - 1] === "one");
-  if (!listed && !described) return null;
+  const unnamed = /^(?:(?:my|the|a|an|this|that) )?(?:photo|pic|picture)$/.test(words.join(" "));
+  if (!listed && !described && !unnamed) return null;
   const s = scopeOf(ctx, null, false);
-  const r = resolve(words, s, flagsOf(words.join(" "), original, s), 1);
+  const ref = unnamed ? ["photo"] : words;
+  const r = resolve(ref, s, flagsOf(ref.join(" "), original, s), 1);
   return { kind: "delete", result: r.result, numbers: numbersOf(r.result.chosen) };
 }
 
@@ -734,7 +739,14 @@ function splitFromTarget(tail: string[], ctx: ReaderContext): Target | null {
 }
 
 function takeBackOf(t: string, original: string, ctx: ReaderContext): PhotoReading | null {
-  const core = t.replace(/^please,?\s+/, "").replace(/,?\s+please$/, "");
+  const plain = t.replace(/^please,?\s+/, "").replace(/,?\s+please$/, "");
+  let core = t.replace(/\?+$/, "").replace(/,?\s+please$/, "");
+  for (;;) {
+    const stripped = core.replace(/^(?:hey|sorry|actually|ok|okay|wait|please|pls),?\s+/, "").replace(/^(?:can|could|would|will) you\s+/, "");
+    if (stripped === core) break;
+    core = stripped;
+  }
+  if (core !== plain && (/^take (?:it|that|them) back$/.test(core) || /^(?:unsend|take back) (?:it|that|them|those)$/.test(core))) return null;
   const back = /^take back (.+)$/.exec(core);
   const split = /^take (.+) back(?: from (.+))?$/.exec(core);
   const splitTarget = split && split[2] !== undefined ? splitFromTarget(wordsOf(split[2]), ctx) : null;

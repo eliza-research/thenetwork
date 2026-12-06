@@ -6,6 +6,7 @@ import type { Candidate } from "../../types.ts";
 import type { World } from "../../world.ts";
 import { privateVocabulary } from "../../explain.ts";
 import { checkMemberFacing } from "../../judgeCommon.ts";
+import { gigSides, plantedGigSides, type GigProfile, type GigWorkerProfile } from "./gig.ts";
 import { mustChecks } from "./match.ts";
 import { sides, type CandidateProfile, type JobProfile } from "./profile.ts";
 
@@ -26,9 +27,43 @@ export function peonProbeText(activity: string): string {
   return `A verified employer is hiring for ${activity}. Want me to put you forward? They see only a summary you approve, never your name, until they say yes too. ${NEVER_ASKS}`;
 }
 
-/** Explanation lead bits (ExplainPack.leadBits): candidates hear about the job, employers get the must-have checklist. */
+const formatGigRate = (g: GigProfile): string => {
+  if (g.rateMinCents === undefined || g.rateMaxCents === undefined || !g.rateUnitSlug) return "rate posted";
+  const lo = Math.round(g.rateMinCents / 100), hi = Math.round(g.rateMaxCents / 100);
+  const unit = g.rateUnitSlug === "hourly" ? "/hr" : g.rateUnitSlug === "daily" ? "/day" : " fixed";
+  return lo === hi ? `$${lo}${unit}` : `$${lo}-$${hi}${unit}`;
+};
+
+const gigWhere = (g: GigProfile): string =>
+  g.mode === "remote" ? "remote" : `${g.mode ?? "onsite"} in ${(g.area ?? g.market ?? "").replace(/_/g, " ")}`.trim();
+
+function gigWorkerSummary(worker: GigWorkerProfile, gig: GigProfile): string[] {
+  const matched = gig.skills.filter(s => worker.skills.has(s)).map(human);
+  const skillLine = matched.length ? `Lists ${formatSkillList(matched)}.` : "Matches your gig category.";
+  const trackLine = worker.completedGigs > 0 ? `Completed ${worker.completedGigs} gig${worker.completedGigs === 1 ? "" : "s"} here.` : "New to gigs here.";
+  return ["A member who opted in for your gig.", skillLine, trackLine];
+}
+
+/** Explanation lead bits (ExplainPack.leadBits): candidates/workers hear about the role/gig, posters get criteria summaries. */
 export function peonLeadBits(w: World, c: Candidate, me: MemberId): string[] | undefined {
   if (c.lane === "Cofounder") return ["You both asked to meet a potential cofounder."];
+  if (c.lane === "Gig") {
+    const gs = gigSides(w, c.participants);
+    const vocab = privateVocabulary(w, c.participants);
+    const keep = (xs: string[], fallback: string) => { const ok = xs.filter(x => checkMemberFacing(x, vocab).ok); return ok.length ? ok : [fallback]; };
+    if (gs) {
+      if (me === gs.worker.id) {
+        return keep([`${gs.gig.title}: ${formatGigRate(gs.gig)}, ${gigWhere(gs.gig)}.`, "It fits the gig work and rate you asked for.", NEVER_ASKS], "A new gig fit for you.");
+      }
+      return keep(gigWorkerSummary(gs.worker, gs.gig), "A new yes for your gig.");
+    }
+    const ps = plantedGigSides(w, c.participants);
+    if (!ps) return undefined;
+    if (me === ps.seeking.id) {
+      return keep(["It fits the gig work you asked for.", NEVER_ASKS], "A new gig fit for you.");
+    }
+    return keep(["A member who opted in for your gig."], "A new yes for your gig.");
+  }
   const s = sides(w, c.participants);
   if (!s) return undefined;
   // Fixed copy can collide with words in someone's private facets: each sentence must pass the

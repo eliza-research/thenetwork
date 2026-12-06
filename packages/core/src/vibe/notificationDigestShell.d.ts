@@ -33,9 +33,7 @@ interface DispatchEffects<P extends DigestPlan, I extends DigestItem, R extends 
     /** @throws {never} */
     rebuild(recipient: R, items: I[]): Promise<P>;
     /** @throws {never} */
-    record(plan: P): Promise<boolean>;
-    /** @throws {never} */
-    enqueue(plan: P): Promise<unknown>;
+    commit(plan: P): Promise<boolean>;
 }
 interface RevalidationEffects<R extends DigestRecord, I extends DigestItem> {
     /** @throws {never} */

@@ -482,6 +482,9 @@ importers:
       '@thenetwork/sim':
         specifier: workspace:*
         version: link:../sim
+      effect:
+        specifier: 4.1.1
+        version: 4.1.1
     devDependencies:
       '@elizaos/core':
         specifier: link:../../.eliza/packages/core

@@ -1,3 +1,4 @@
+// spec/currentPairRestrictions.md, "Story: A blocked or avoided pair stays apart"
 import { expect, test } from "vitest";
 import { DAY, HOUR } from "@thenetwork/core";
 import { Mini, type Spec } from "./mini.ts";

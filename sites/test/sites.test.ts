@@ -1,3 +1,9 @@
+// spec/brandIdentity.md, "Story: One component set for every brand"
+// spec/landingEntry.md, "Story: Take the signup prompt to my agent"
+// spec/landingEntry.md, "Story: Open my agent from its tile"
+// spec/landingEntry.md, "Story: Start in Messages instead"
+// spec/landingEntry.md, "Story: See only what I need to start"
+// spec/agentEntry.md, "Story: Get from an app site or a text into my own agent"
 // Builds the four app sites from the one site app (apps/site) and checks what carriers, members and
 // agents rely on: titles, legal and support links, the consent wording (equal to the platform's
 // canonical text), the 10DLC sentence, the age rules (equal to the platform registry), STOP copy, the
@@ -14,7 +20,7 @@ import { createHash } from "node:crypto";
 import { verifyProxyHeaders } from "../../packages/platform/src/proxy.ts";
 import { APPS, keywordApp } from "../../packages/platform/src/apps.ts";
 import { TEXT_LINE } from "../skills.config.ts";
-import { SITES, SKILLS_DIR, TURNSTILE_ORIGIN, buildSite, fill, walk, skillDescription, skillVersion, type Site } from "../sites.ts";
+import { SITES, SKILLS_DIR, TURNSTILE_ORIGIN, buildSite, fill, walk, skillDescription, skillVersion, securityHeaders, turnstileScriptUrl, type Site } from "../sites.ts";
 import { serveHttp } from "../../packages/core/src/runtime/http.ts";
 import { fileAt } from "../../packages/core/src/runtime/files.ts";
 import { serveSite } from "../../scripts/sites-dev.ts";
@@ -41,6 +47,7 @@ import {
   tileKindFor,
 } from "../../packages/core/src/generated/landingEntry.ts";
 import { renderJoin, renderLanding } from "../../apps/site/test/render.tsx";
+import { orderedLanesForApp, filterLanesForAge } from "../../packages/ui/src/components/LanePicker.tsx";
 import { OPENAI_EXCLUDED, OPENAI_MCP_URL, PLUGINS, build as buildPlugins, openAiExcludedFiles } from "../../plugins/build.ts";
 import { toolDefs } from "../../packages/mcp/src/tools.ts";
 import { defaultApps as connectorApps } from "../../packages/mcp/src/apps.ts";
@@ -607,6 +614,34 @@ test("peon.biz says an automatic check approves every introduction and the hirin
   }
 });
 
+test("legal pages align with 2026-11-22 birth-date retention, automated review (D15-D17), and friends/peon launch rules", () => {
+  const bannedAll = [
+    "keep the age, not the birth date",
+    "A person reviews every introduction",
+    "A small team reviews introductions before we send them",
+    "a small team reviews proposed introductions before they are sent",
+    "Introductions have not started yet",
+    "from software and human reviewers",
+    "from software and from people",
+  ];
+  for (const s of SITES) {
+    const privacy = text(read(s, "privacy.html"));
+    const terms = text(read(s, "terms.html"));
+    expect(privacy, `${s.domain} privacy effective date`).toContain("Effective November 22, 2026.");
+    expect(terms, `${s.domain} terms effective date`).toContain("Effective November 22, 2026.");
+    expect(privacy, `${s.domain} privacy age authority`).toContain("age authority");
+    expect(privacy, `${s.domain} privacy automated review`).toContain("gpt-6-luna");
+    expect(terms, `${s.domain} terms automated review`).toContain("automated review judge");
+    for (const phrase of bannedAll) {
+      expect(privacy, `${s.domain} privacy stale phrase: ${phrase}`).not.toContain(phrase);
+      expect(terms, `${s.domain} terms stale phrase: ${phrase}`).not.toContain(phrase);
+    }
+    if (s.app === "friends") {
+      expect(privacy, "friends.help privacy intro").not.toContain("Only adults 18 and older are matched");
+    }
+  }
+});
+
 test("the production build refuses draft legal text, and today's pages pass it", async () => {
   const dir = mkdtempSync(join(tmpdir(), "sites-prod-"));
   try {
@@ -888,4 +923,48 @@ test("retired Join URLs return to the agent landing and never expose a cached fo
       } finally {await server.stop(true);}
     }
   } finally {rmSync(dir,{recursive:true,force:true});}
+});
+
+test("landing pages stay minimal (< 45 words) and lanes page hides adult controls from minors", () => {
+  for (const s of SITES) {
+    const landingWords = text(renderLanding(s.key, mounted("OtherDesktop"), { textLine: TEXT_LINE })).split(/\s+/).filter(Boolean).length;
+    expect(landingWords, s.domain).toBeLessThan(45);
+    expect(landingWordsAllowed(landingWords), s.domain).toBe(true);
+    const lanesHtml = read(s, "lanes.html");
+    expect(lanesHtml, s.domain).toContain('id="root"');
+    expect(filterLanesForAge(orderedLanesForApp(s.key), 15)).toEqual(["friendship"]);
+    expect(filterLanesForAge(orderedLanesForApp(s.key), 25)).toHaveLength(3);
+  }
+  const lanesViewSrc = readFileSync(join(REPO, "packages/ui/src/components/LanesPageView.tsx"), "utf8");
+  expect(lanesViewSrc).toContain("data-work-modes");
+  expect(lanesViewSrc).toContain("data-lanes-disclosure");
+  expect(lanesViewSrc).toContain("data-exchange-toggle");
+  expect(lanesViewSrc).toContain("isTagVisibleForAge");
+  expect(lanesViewSrc).toContain("node.sensitive || node.adultSubstance || isProtectedCulturalFacet");
+  expect(lanesViewSrc).toContain("node.teenAllowed && node.allAgesSafe");
+});
+
+test("turnstileScriptUrl enforces isDevLoopbackAllowed and refuses loopback when NODE_ENV=production", () => {
+  const localUrl = "http://127.0.0.1:4900/turnstile/v0/api.js";
+  expect(turnstileScriptUrl({ PLATFORM_ENV: "dev", NODE_ENV: "production", TURNSTILE_SCRIPT_URL: localUrl })).toBe("");
+  expect(turnstileScriptUrl({ PLATFORM_ENV: "production", TURNSTILE_SCRIPT_URL: localUrl })).toBe("");
+  expect(turnstileScriptUrl({ PLATFORM_ENV: "dev", TURNSTILE_SCRIPT_URL: localUrl })).toBe(localUrl);
+  const prodHeaders = securityHeaders("Ntwrk", { PLATFORM_ENV: "dev", NODE_ENV: "production", TURNSTILE_SCRIPT_URL: localUrl });
+  expect(prodHeaders["Content-Security-Policy"]).toContain(`script-src 'self' ${TURNSTILE_ORIGIN}`);
+  expect(prodHeaders["Content-Security-Policy"]).not.toContain("127.0.0.1");
+});
+
+test("legal and landing copy reflects 2026-11-22 automated review, age authority, and teen friend rules", () => {
+  for (const s of SITES) {
+    const pages = ["index.html", "privacy.html", "terms.html"].map((f) => text(read(s, f))).join("\n");
+    expect(pages, s.domain).not.toContain("A person reviews every introduction");
+    expect(pages, s.domain).not.toContain("a small team reviews");
+    expect(pages, s.domain).not.toContain("A small team reviews");
+    expect(pages, s.domain).not.toContain("keep the age, not the birth date");
+    expect(pages, s.domain).not.toContain("Introductions have not started yet");
+    expect(pages, s.domain).not.toContain("software and human reviewers");
+    if (s.app === "friends") {
+      expect(text(read(s, "privacy.html"))).not.toContain("Only adults 18 and older are matched or put in groups");
+    }
+  }
 });

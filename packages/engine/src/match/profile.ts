@@ -1,13 +1,20 @@
-import { isBusinessDomain, isDatingDomain, isFriendshipDomain, type Category, type City, type MemberId } from "@thenetwork/core";
+import {
+  ALLOW_USER_STATED_CULTURAL_PREF, buildTagBitmasks, buildTagIdfTable, isBusinessDomain, isDatingDomain,
+  isFriendshipDomain, projectTagsForLane, tagComplementPostings,
+  type Category, type City, type EntityMask, type MemberId, type StructuredTagRecord, type TagIdfTable, type TagLaneContext,
+} from "@thenetwork/core";
 import {
   laneOffered, laneShape, laneSidesCompatible, standingCeiling, standingUncertaintyCeiling,
   type LaneSide, type MatchLane,
 } from "../../../core/src/generated/matchLane.ts";
 import { planProfileCapacityAllows } from "../../../core/src/generated/planDecision.ts";
-import { sendTimeReason } from "../filters.ts";
+import { isMinor, sendTimeReason } from "../filters.ts";
 import type { MemberStandingRow } from "../types.ts";
 import type { World } from "../world.ts";
 import { standingObservations } from "./standing.ts";
+
+export type { EntityMask };
+export type TagBitmaskTuple = readonly [EntityMask, EntityMask];
 
 export type EntityId = string & { readonly __brand: "EntityId" };
 export const isEntityId = (value: string): value is EntityId => value.length > 0;
@@ -33,7 +40,6 @@ export interface EntityStanding {
   readonly evidenceIds?: readonly string[];
 }
 export interface EntitySegment { readonly own: string; readonly partners: readonly string[] }
-interface EntityMask { readonly own: number; readonly accepts: number }
 interface MatchSegment { readonly own: string; readonly partners: ReadonlySet<string> }
 interface PackTraits {
   readonly costs: readonly number[];
@@ -77,7 +83,7 @@ export interface MatchProfile {
 
 const LANE_CATEGORY: Readonly<Record<MatchLane, Category>> = {
   Friend: "social", Date: "romance", Cofounder: "professional", Intro: "professional",
-  Hire: "professional", Mentor: "professional", Invest: "professional",
+  Hire: "professional", Gig: "professional", Mentor: "professional", Invest: "professional", Exchange: "help",
 };
 export const laneCategory = (lane: MatchLane): Category => LANE_CATEGORY[lane];
 
@@ -133,11 +139,90 @@ const maskBits = (bits: number): number => {
   return bits;
 };
 
+const EMPTY_STRUCTURED_TAGS: readonly StructuredTagRecord[] = [];
+const worldTagsFlagCache = new WeakMap<World, boolean>();
+const worldProjectedTagCache = new WeakMap<World, Map<TagLaneContext, Map<MemberId, readonly StructuredTagRecord[]>>>();
+const worldIdfCache = new WeakMap<World, Map<TagLaneContext, TagIdfTable>>();
+
+export const tagLaneOf = (lane: MatchLane): TagLaneContext => lane;
+
+export function worldHasEntityTags(w: World): boolean {
+  const cached = worldTagsFlagCache.get(w);
+  if (cached !== undefined) return cached;
+  const map = w.input.entityTags;
+  let has = false;
+  if (map) {
+    for (const list of Object.values(map)) {
+      if (list && list.length > 0) { has = true; break; }
+    }
+  }
+  worldTagsFlagCache.set(w, has);
+  return has;
+}
+
+export function memberStructuredTags(
+  w: World,
+  memberId: MemberId,
+  lane: TagLaneContext,
+  culturalOptIn: boolean = ALLOW_USER_STATED_CULTURAL_PREF,
+): readonly StructuredTagRecord[] {
+  if (!worldHasEntityTags(w)) return EMPTY_STRUCTURED_TAGS;
+  if (culturalOptIn !== ALLOW_USER_STATED_CULTURAL_PREF) {
+    const raw = w.input.entityTags?.[memberId];
+    return raw && raw.length > 0 ? projectTagsForLane(raw, lane, isMinor(w, memberId), culturalOptIn) : EMPTY_STRUCTURED_TAGS;
+  }
+  let byLane = worldProjectedTagCache.get(w);
+  if (!byLane) { byLane = new Map(); worldProjectedTagCache.set(w, byLane); }
+  let byMember = byLane.get(lane);
+  if (!byMember) { byMember = new Map(); byLane.set(lane, byMember); }
+  const cached = byMember.get(memberId);
+  if (cached !== undefined) return cached;
+  const raw = w.input.entityTags?.[memberId];
+  const projected = raw && raw.length > 0 ? projectTagsForLane(raw, lane, isMinor(w, memberId), ALLOW_USER_STATED_CULTURAL_PREF) : EMPTY_STRUCTURED_TAGS;
+  byMember.set(memberId, projected);
+  return projected;
+}
+
+export function tagIdfTableFor(w: World, lane: TagLaneContext): TagIdfTable {
+  let byLane = worldIdfCache.get(w);
+  if (!byLane) { byLane = new Map(); worldIdfCache.set(w, byLane); }
+  const cached = byLane.get(lane);
+  if (cached) return cached;
+  const lists: (readonly StructuredTagRecord[])[] = [];
+  if (worldHasEntityTags(w)) {
+    for (const id of w.ids) {
+      const tags = memberStructuredTags(w, id, lane);
+      if (tags.length > 0) lists.push(tags);
+    }
+  }
+  const table = buildTagIdfTable(lists, lane);
+  byLane.set(lane, table);
+  return table;
+}
+
+export function projectCanonicalTags(
+  tags: readonly StructuredTagRecord[],
+  lane: TagLaneContext,
+  minor: boolean,
+): EntityTags {
+  if (tags.length === 0) return { offers: [], seeks: [], interests: [] };
+  const filtered = projectTagsForLane(tags, lane, minor, ALLOW_USER_STATED_CULTURAL_PREF);
+  if (filtered.length === 0) return { offers: [], seeks: [], interests: [] };
+  const comp = tagComplementPostings(filtered, lane, minor);
+  const interests: string[] = [];
+  for (const t of filtered) {
+    if (t.privacyScope === "agent_private") continue;
+    if (t.polarity === "has" || t.polarity === "wants") interests.push(t.tagId);
+  }
+  return { offers: comp.offers, seeks: comp.seeks, interests };
+}
+
 export function buildProfiles(w: World, standingUpdates?: MemberStandingRow[], mode: "discovery" | "existingFriendPlan" = "discovery"): readonly MatchProfile[] {
   const vectors = w.pack.vectors;
   if (!vectors) return [];
   const existingFriendPlan = mode === "existingFriendPlan";
   const traitCount = vectors.traits?.costs.length ?? 0;
+  const attachTagMasks = worldHasEntityTags(w);
   let maskCount: number | undefined;
   const drafts: Draft[] = [];
   const seen = new Set<string>();
@@ -164,7 +249,12 @@ export function buildProfiles(w: World, standingUpdates?: MemberStandingRow[], m
       const traits = vectors.traits ? vectors.traits.of(w, entity).map(t => wholeNumber(t, "trait")) : [];
       if (traits.length !== traitCount) throw new Error(`entity ${id} has ${traits.length} traits, the pack declares ${traitCount}`);
       const segment = vectors.segment?.(w, entity);
-      const masks = vectors.masks?.(w, entity).map(m => ({ own: maskBits(m.own), accepts: maskBits(m.accepts) }));
+      const packMasks = vectors.masks?.(w, entity);
+      const tagMasks = attachTagMasks
+        ? buildTagBitmasks(memberStructuredTags(w, memberId, tagLaneOf(lane)), tagLaneOf(lane), isMinor(w, memberId))
+        : undefined;
+      const combinedMasks = packMasks && tagMasks ? [...packMasks, ...tagMasks] : (packMasks ?? tagMasks);
+      const masks = combinedMasks?.map(m => ({ own: maskBits(m.own), accepts: maskBits(m.accepts) }));
       if (masks && masks.length !== (maskCount ??= masks.length)) throw new Error(`entity ${id} has ${masks.length} masks, another has ${maskCount}`);
       const packClass = vectors.packClasses ? wholeNumber(vectors.packClasses.of(w, entity), "pack class") : undefined;
       drafts.push({

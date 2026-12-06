@@ -132,7 +132,7 @@ export async function migrate(url: string, opts: { reset?: boolean; lockTimeout?
       // Fail fast instead of waiting forever when another process holds a lock on the schema.
       if (opts.lockTimeout) await tx.unsafe(`set local lock_timeout = '${opts.lockTimeout.replace(/[^0-9a-z]/gi, "")}'`);
       await lockDatabaseMigrations(tx);
-      if (opts.reset) await tx.unsafe("drop schema if exists network cascade; drop schema if exists platform cascade; drop schema if exists notify cascade; drop schema if exists marketing cascade; drop table if exists public.__migrations");
+      if (opts.reset) await tx.unsafe("drop schema if exists network cascade; drop schema if exists platform cascade; drop schema if exists notify cascade; drop schema if exists marketing cascade; drop schema if exists analytics cascade; drop table if exists public.__migrations");
       await tx.unsafe(`create table if not exists public.__migrations (
         id text primary key, checksum text not null, repeatable boolean not null default false, applied_at timestamptz not null default now())`);
       for (const [from, to] of RENUMBERED.slice().reverse()) {

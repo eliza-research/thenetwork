@@ -1,5 +1,6 @@
 // Generated from spec/opsAlertDispatch.md via Vibestack and VibeLang. Run pnpm run spec:sync.
 import * as M from "./opsAlertDispatch.js";
+import * as adapter_runtime from "./_machine.js";
 /** Story: Receive useful operations alerts without duplicate notices / One batch consumes one attempt in the rolling hour (spec/opsAlertDispatch.md) @throws {never} */
 export const alertPostWindowMs = M.alertPostWindowMs;
 /** Story: Receive useful operations alerts without duplicate notices / One batch consumes one attempt in the rolling hour (spec/opsAlertDispatch.md) @throws {never} */
@@ -170,6 +171,31 @@ function snapshot_copy_opsAlertDispatch(value, seen) {
 export function snapshot_in_opsAlertDispatch(value) {
     if (value === null || typeof value !== "object" || snapshot_frozen_opsAlertDispatch.has(value))
         return value;
+    if (!Array.isArray(value)) {
+        const keys = Object.keys(value);
+        let flat = true;
+        for (let i = 0; i < keys.length; i++) {
+            const item = value[keys[i]];
+            if (item !== null && typeof item === "object" && !snapshot_frozen_opsAlertDispatch.has(item)) {
+                flat = false;
+                break;
+            }
+        }
+        if (flat) {
+            const copy = {};
+            for (let i = 0; i < keys.length; i++) {
+                const key = keys[i];
+                const item = value[key];
+                if (key === "__proto__")
+                    Object.defineProperty(copy, key, { value: item, enumerable: true, configurable: true, writable: true });
+                else
+                    copy[key] = item;
+            }
+            Object.freeze(copy);
+            snapshot_frozen_opsAlertDispatch.add(copy);
+            return copy;
+        }
+    }
     return snapshot_copy_opsAlertDispatch(value, new WeakMap());
 }
 /** @throws {never} */
@@ -182,3 +208,5 @@ export function snapshot_cache_set_opsAlertDispatch(cache, key, raw, state) {
             cache.delete(oldest);
     }
 }
+/** @throws {never} */
+export function adapter_prove_opsAlertDispatch(state, event) { return adapter_runtime.prove("opsAlertDispatch", state, event); }

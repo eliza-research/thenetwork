@@ -1,24 +1,45 @@
-# CI: install, typecheck, `pnpm run sim` (the simulations and their gates, with a real Postgres so the
-# pipeline, safety, ops and audit Postgres gates block), the plugin build check and the sites production build; plus the integration and e2e suites (security suite included) with a
-# real Postgres. Validation policy: simulations + integration + e2e, no unit or smoke tests
-# (docs/tests-policy.md). No
-# secrets are given to CI, and LIVE_TESTS is never set, so no paid LLM call, Blooio or Twilio call,
+# CI in tiers (docs/tests-policy.md). scripts/ci-plan.ts decides what each event runs:
+#   pull request into develop -> nothing for documentation-only changes; otherwise fast checks and the integration, e2e and
+#                                story QA tests the change reaches (vitest --changed, two shards), or all of them when a
+#                                changed file is in scripts/ci-triggers.ts. A draft runs the fast checks only.
+#   push to develop           -> fast checks, the simulations and the matching packs. A newer push replaces a waiting run.
+#                                The scheduled develop run (every four hours) runs everything.
+#   push to main, pull request into main, schedule, dispatch -> everything, with the test suites in four shards.
+# Run everything on a branch: `gh workflow run ci.yml --ref <branch>`.
+# No secrets are given to CI, and LIVE_TESTS is never set, so no paid LLM call, Blooio or Twilio call,
 # or Cloudflare deploy can happen here. Deploys live in deploy-sites.yml. Actions and the Postgres image are pinned by digest.
+# Caches are saved only by pushes and scheduled runs, into the branch scope that every pull request reads.
 name: ci
 
 on:
-  # Pull requests cover feature commits; pushes validate both maintained branches.
   push:
     branches: [main, develop]
+    paths-ignore:
+      - '*.md'
+      - 'docs/*'
+      - 'docs/audit/**'
+      - 'docs/compliance/**'
+      - 'docs/design/**'
+      - 'docs/readme/**'
+      - 'docs/research/**'
+      - 'docs/results/**'
+      - 'docs/testing/**'
+      - 'research/**'
+      - '.agents/**'
+      - '.claude/**'
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  schedule:
+    - cron: '23 */4 * * *'
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  # One run per pull request, newest wins. Pushes queue: the running one finishes, a newer push replaces a waiting one.
+  group: ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   # Blank every provider key and leave LIVE_TESTS unset: live tests skip themselves.
@@ -34,13 +55,217 @@ env:
   # Any accidental LLM call fails fast instead of hanging.
   LLM_TIMEOUT_MS: "10000"
   LLM_MAX_RETRIES: "0"
+  TURBO_TELEMETRY_DISABLED: "1"
 
 jobs:
-  offline-core:
-    # "offline" means no network calls and no secrets. The simulations get the same pinned Postgres as
-    # the integration job, so the Postgres blocks (pipeline, pipeline-slop, safety, ops, audit) run and block.
+  plan:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 5
+    outputs:
+      fast: ${{ steps.plan.outputs.fast }}
+      integration: ${{ steps.plan.outputs.integration }}
+      shards: ${{ steps.plan.outputs.shards }}
+      total: ${{ steps.plan.outputs.total }}
+      sims: ${{ steps.plan.outputs.sims }}
+      matching: ${{ steps.plan.outputs.matching }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: .nvmrc
+      - name: Select the tiers for this event
+        id: plan
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+          DRAFT: ${{ github.event.pull_request.draft }}
+        run: node scripts/ci-plan.ts
+      - name: The retired domain is gone (the hub is ntwrk.party; the old domain only redirects)
+        run: |
+          if git grep -n -I -E 'ntwrk[.]love' -- .; then echo "use ntwrk.party / api.ntwrk.party instead"; exit 1; fi
+
+  fast:
+    # Typecheck, the design system and component stories, lint, plugin packages, the sites build and the offline
+    # edge router. No Postgres.
+    needs: plan
+    if: needs.plan.outputs.fast == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
+      TURBO_API: ${{ vars.TURBO_API }}
+      TURBO_TEAM: ${{ vars.TURBO_TEAM }}
+      TURBO_CACHE: ${{ secrets.TURBO_TOKEN != '' && (github.event_name == 'push' && (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main') && 'local:rw,remote:rw' || 'local:rw,remote:r') || 'local:rw' }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: .nvmrc
+      - uses: ./.github/actions/setup-pnpm-cache
+        with:
+          save: true
+      - name: Install
+        run: pnpm install --frozen-lockfile
+        timeout-minutes: 5
+      - name: Install the toolkit (tools/vibestack)
+        run: pnpm --dir tools/vibestack --filter vibestack install --frozen-lockfile --ignore-scripts
+        timeout-minutes: 5
+      - name: Prepare pinned Eliza v4 checkout
+        uses: ./.github/actions/setup-eliza
+        timeout-minutes: 15
+      - name: Verify Eliza v4 pin and wire contract parity
+        run: pnpm run check:mirror
+        timeout-minutes: 5
+      - name: Generate design and connector CSS
+        run: pnpm run connector:css
+        timeout-minutes: 5
+      - name: Restore TypeScript incremental state
+        id: type-cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: .cache/typecheck
+          key: typecheck-v3-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.nvmrc', 'pnpm-lock.yaml', 'eliza.lock.json', 'tsconfig.json', 'sites/tsconfig.json', 'apps/observatory/tsconfig.json', 'deploy/tsconfig.alchemy.json', 'apps/observatory/deploy/tsconfig.json', 'apps/site/tsconfig.json', 'packages/ui/tsconfig.json', 'apps/marketing/tsconfig.json') }}-${{ github.sha }}
+          restore-keys: typecheck-v3-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.nvmrc', 'pnpm-lock.yaml', 'eliza.lock.json', 'tsconfig.json', 'sites/tsconfig.json', 'apps/observatory/tsconfig.json', 'deploy/tsconfig.alchemy.json', 'apps/observatory/deploy/tsconfig.json', 'apps/site/tsconfig.json', 'packages/ui/tsconfig.json', 'apps/marketing/tsconfig.json') }}-
+      - name: Typecheck (all workspace targets in parallel)
+        run: pnpm run typecheck
+        timeout-minutes: 10
+      - name: Save TypeScript incremental state
+        if: steps.type-cache.outputs.cache-hit != 'true' && (github.event_name == 'push' || github.event_name == 'schedule')
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: .cache/typecheck
+          key: ${{ steps.type-cache.outputs.cache-primary-key }}
+      - name: Design tokens agree with design.md (design:check)
+        run: pnpm run design:check
+      - name: Generated stories are current and the component stories pass (ui:test)
+        run: pnpm run ui:test
+        timeout-minutes: 10
+      - name: ESLint for packages/ui, apps and the console and connector pages (lint:ui)
+        run: pnpm run lint:ui
+      - name: Plugin packages match their sources (OpenAI and Claude manifests, SKILL.md snapshots)
+        run: node --import tsx plugins/build.ts --check
+      - name: Production build of the four sites (refuses draft legal text and unfilled placeholders)
+        run: node --import tsx --env-file-if-exists=.env sites/sites.ts
+        env:
+          DEPLOY_TARGET: production
+          BACKEND_ORIGIN: ${{ vars.BACKEND_ORIGIN }}
+          MCP_URL: "https://{domain}/mcp"
+          TURNSTILE_SITE_KEY: ${{ vars.TURNSTILE_SITE_KEY }}
+      - name: Offline edge router verification in workerd (test:deploy)
+        run: pnpm exec vitest run --config deploy/vitest.config.ts
+        timeout-minutes: 5
+
+  integration:
+    # The integration suite (real Postgres, real HTTP servers, several packages together, the full service; the
+    # security files are part of it), the e2e suite (tests/e2e, the browser-agent Digital Twins included) and the
+    # story QA suite (tests/qa) in one vitest run. A pull request into develop runs the tests its change reaches.
+    # Sends are dry-run and OTP providers are fakes: nothing leaves the runner.
+    name: integration (${{ matrix.shard }}/${{ needs.plan.outputs.total }})
+    needs: plan
+    if: needs.plan.outputs.integration != 'none'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.plan.outputs.shards) }}
+    services:
+      # The dev Postgres port (54339). The test helpers clone a pre-migrated template database per test.
+      postgres:
+        image: postgres:16@sha256:ca0bd484cb98bf4b24eb1010e73fb3fcbd6714d240fbc1a10eea5b7dbecb641d
+        env:
+          POSTGRES_USER: runner
+          POSTGRES_DB: postgres
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 54339:5432
+        options: >-
+          --health-cmd "pg_isready -U runner -d postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      # Postgres suites and the browser-agent suites must run, not skip.
+      REQUIRE_PG: "1"
+      REQUIRE_BROWSER_AGENTS: "1"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: .nvmrc
+      - uses: ./.github/actions/setup-pnpm-cache
+      - name: Put the Postgres client tools on PATH
+        # The test helpers call initdb, pg_isready and pg_ctl (packages/db/dev-pg.ts).
+        run: |
+          bin="$(find /usr/lib/postgresql -mindepth 2 -maxdepth 2 -type d -name bin | sort -V | tail -n 1)"
+          test -x "$bin/pg_ctl"
+          echo "$bin" >> "$GITHUB_PATH"
+      - name: Install
+        run: pnpm install --frozen-lockfile
+        timeout-minutes: 5
+      - name: Prepare pinned Eliza v4 checkout
+        uses: ./.github/actions/setup-eliza
+        timeout-minutes: 15
+      - name: Initialize, tune, and pre-warm template Postgres
+        # Install cluster-wide roles and build thenetwork_test_template once before workers clone it.
+        run: |
+          pg_isready -h localhost -p 54339 -U runner -d postgres
+          psql -h localhost -p 54339 -U runner -d postgres -v ON_ERROR_STOP=1 -c "ALTER SYSTEM SET synchronous_commit = off" -c "ALTER SYSTEM SET full_page_writes = off" -c "ALTER SYSTEM SET checkpoint_timeout = '30min'" -c "SELECT pg_reload_conf()"
+          node --import tsx scripts/require-pg.ts
+          node --import tsx packages/db/dev-pg.ts up
+          node --import tsx packages/db/dev-pg.ts template
+      - name: Generate design and connector CSS
+        run: pnpm run connector:css
+        timeout-minutes: 5
+      - name: Build the four brand sites for real-browser QA
+        run: pnpm run sites:build
+        timeout-minutes: 5
+      - name: Restore Playwright Chromium
+        id: playwright-cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-chromium-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml', 'packages/ui/package.json') }}
+      - name: Install Playwright Chromium and its OS dependencies before the suites that launch it
+        run: |
+          pnpm --filter @thenetwork/ui exec playwright install-deps chromium
+          if [ "${{ steps.playwright-cache.outputs.cache-hit }}" != "true" ]; then
+            pnpm --filter @thenetwork/ui exec playwright install chromium
+          fi
+        timeout-minutes: 5
+      - name: Save Playwright Chromium
+        if: steps.playwright-cache.outputs.cache-hit != 'true' && (github.event_name == 'push' || github.event_name == 'schedule')
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ steps.playwright-cache.outputs.cache-primary-key }}
+      - name: Integration, e2e and story QA suites
+        shell: bash
+        env:
+          MODE: ${{ needs.plan.outputs.integration }}
+          SHARD: ${{ matrix.shard }}/${{ needs.plan.outputs.total }}
+        run: |
+          if [ -n "${LIVE_TESTS:-}" ]; then echo "LIVE_TESTS must be unset in CI"; exit 1; fi
+          args=(--project integration --project e2e --project qa --maxWorkers=4 --shard="$SHARD")
+          if [[ "$MODE" == changed ]]; then args+=(--changed HEAD^1 --passWithNoTests); fi
+          node --env-file-if-exists=.env node_modules/vitest/vitest.mjs run "${args[@]}"
+        timeout-minutes: 45
+
+  sims:
+    # "offline" means no network calls and no secrets. The simulations get the pinned Postgres, so the Postgres blocks
+    # (pipeline, pipeline-slop, safety, ops, audit) run and block.
+    needs: plan
+    if: needs.plan.outputs.sims == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
     services:
       postgres:
         image: postgres:16@sha256:ca0bd484cb98bf4b24eb1010e73fb3fcbd6714d240fbc1a10eea5b7dbecb641d
@@ -51,7 +276,7 @@ jobs:
         ports:
           - 54339:5432
         options: >-
-          --health-cmd "pg_isready -U runner"
+          --health-cmd "pg_isready -U runner -d postgres"
           --health-interval 5s
           --health-timeout 5s
           --health-retries 20
@@ -75,253 +300,183 @@ jobs:
         run: pnpm install --frozen-lockfile
         timeout-minutes: 5
       - name: Prepare pinned Eliza v4 checkout
-        run: pnpm eliza
+        uses: ./.github/actions/setup-eliza
         timeout-minutes: 15
-      - name: Verify Eliza v4 pin and wire contract parity
-        run: pnpm run check:mirror
-        timeout-minutes: 5
-      - name: Install the toolkit (tools/vibestack)
-        run: pnpm --dir tools/vibestack --filter vibestack install --frozen-lockfile --ignore-scripts
-        timeout-minutes: 5
-      - name: Require Postgres
+      - name: Require, tune, and pre-warm template CI Postgres
         run: |
-          pg_isready -h localhost -p 54339
+          pg_isready -h localhost -p 54339 -U runner -d postgres
+          psql -h localhost -p 54339 -U runner -d postgres -v ON_ERROR_STOP=1 -c "ALTER SYSTEM SET synchronous_commit = off" -c "ALTER SYSTEM SET full_page_writes = off" -c "ALTER SYSTEM SET checkpoint_timeout = '30min'" -c "SELECT pg_reload_conf()"
           node --import tsx scripts/require-pg.ts
+          node --import tsx packages/db/dev-pg.ts up
+          node --import tsx packages/db/dev-pg.ts template
       - name: Generate design and connector CSS
         run: pnpm run connector:css
         timeout-minutes: 5
-      - name: Restore TypeScript incremental state
-        id: type-cache
-        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
-        with:
-          path: .cache/typecheck
-          key: typecheck-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.nvmrc', 'pnpm-lock.yaml', 'eliza.lock.json', 'tsconfig.json', 'sites/tsconfig.json', 'apps/observatory/tsconfig.json', 'deploy/tsconfig.alchemy.json', 'apps/observatory/deploy/tsconfig.json', 'apps/site/tsconfig.json', 'packages/ui/tsconfig.json') }}-${{ github.sha }}
-          restore-keys: typecheck-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.nvmrc', 'pnpm-lock.yaml', 'eliza.lock.json', 'tsconfig.json', 'sites/tsconfig.json', 'apps/observatory/tsconfig.json', 'deploy/tsconfig.alchemy.json', 'apps/observatory/deploy/tsconfig.json', 'apps/site/tsconfig.json', 'packages/ui/tsconfig.json') }}-
-      - name: Typecheck (all workspace targets)
-        run: pnpm run typecheck
-        timeout-minutes: 10
-      - name: Save TypeScript incremental state
-        if: steps.type-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
-        with:
-          path: .cache/typecheck
-          key: ${{ steps.type-cache.outputs.cache-primary-key }}
-      - name: Simulations other than matching
-        # Run the in-memory NYC world alongside the other blocks on the same runner.
+      - name: Simulations other than matching and network (parallelized across 4 cores)
         shell: bash
         run: |
           if [ -n "${LIVE_TESTS:-}" ]; then echo "LIVE_TESTS must be unset in CI"; exit 1; fi
-          (pnpm run sim --only network | sed -u 's/^/[network] /') &
-          network_pid=$!
-          core_status=0
-          pnpm run sim --skip matching,network --json sim-gates.json || core_status=$?
-          network_status=0
-          wait "$network_pid" || network_status=$?
-          if (( core_status || network_status )); then
-            echo "Simulation failure (core=$core_status, network=$network_status)"
-            exit 1
-          fi
-        timeout-minutes: 30
+          pnpm run sim --skip matching,network --jobs 4 --json sim-gates.json
+        timeout-minutes: 20
       - name: No Postgres gate was skipped
         # A Postgres block that cannot reach Postgres records a tracked "skipped" gate. With REQUIRE_PG=1
         # that is a failure.
         run: |
-          skipped="$(jq -r '.gates[] | select((.blocking | not) and (.block | IN("pipeline", "pipeline-slop", "safety", "ops", "audit")) and (((.name + " " + (.detail // "")) | test("skipped"; "i")))) | "[\(.block)] \(.name)"' sim-gates.json)"
+          skipped="$(jq -r '.gates[] | select((.blocking | not) and (.block | IN("pipeline", "pipeline-slop", "safety", "ops", "audit", "full-app")) and (((.name + " " + (.detail // "")) | test("skipped"; "i")))) | "[\(.block)] \(.name)"' sim-gates.json)"
           if [ -n "$skipped" ]; then echo "Postgres gates skipped with REQUIRE_PG=1:"; echo "$skipped"; exit 1; fi
-      - name: Plugin packages match their sources (OpenAI and Claude manifests, SKILL.md snapshots)
-        run: node --import tsx plugins/build.ts --check
-      - name: The retired domain is gone (the hub is ntwrk.party; the old domain only redirects)
-        run: |
-          if git grep -n -I -E 'ntwrk[.]love' -- .; then echo "use ntwrk.party / api.ntwrk.party instead"; exit 1; fi
-      - name: Production build of the four sites (refuses draft legal text and unfilled placeholders)
-        run: node --import tsx --env-file-if-exists=.env sites/sites.ts
-        env:
-          DEPLOY_TARGET: production
-      - name: Offline edge router verification in workerd (test:deploy)
-        run: pnpm exec vitest run --config deploy/vitest.config.ts
-        timeout-minutes: 5
 
-  matching-pack:
-    name: matching (${{ matrix.pack }})
+  sim-network:
+    name: sim (network)
+    needs: plan
+    if: needs.plan.outputs.sims == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 55
-    strategy:
-      fail-fast: false
-      matrix:
-        pack: [ntwrk, slop, peon, friends]
-    outputs:
-      ntwrk: ${{ steps.gates.outputs.ntwrk }}
-      slop: ${{ steps.gates.outputs.slop }}
-      peon: ${{ steps.gates.outputs.peon }}
-      friends: ${{ steps.gates.outputs.friends }}
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
+      - name: Identify simulation inputs
+        id: sim-inputs
+        if: github.event_name != 'schedule' && github.event_name != 'workflow_dispatch'
+        run: printf 'tree=%s\n' "$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"
+      - name: Restore content-addressed network sim receipt
+        id: sim-cache
+        if: steps.sim-inputs.outputs.tree != ''
+        continue-on-error: true
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: .cache/sim-pass/network.json
+          key: sim-network-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.sim-inputs.outputs.tree }}
+      - name: Report cached network sim pass
+        if: steps.sim-cache.outputs.cache-hit == 'true'
+        run: cat .cache/sim-pass/network.json
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        if: steps.sim-cache.outputs.cache-hit != 'true'
         with:
           node-version-file: .nvmrc
       - uses: ./.github/actions/setup-pnpm-cache
+        if: steps.sim-cache.outputs.cache-hit != 'true'
       - name: Install
+        if: steps.sim-cache.outputs.cache-hit != 'true'
         run: pnpm install --frozen-lockfile
         timeout-minutes: 5
-      - name: Pinned matching simulations
-        id: gates
+      - name: Generate design and connector CSS
+        if: steps.sim-cache.outputs.cache-hit != 'true'
+        run: pnpm run connector:css
+        timeout-minutes: 5
+      - name: Network simulation (parallelized across 4 cores)
+        if: steps.sim-cache.outputs.cache-hit != 'true'
         shell: bash
         env:
-          PACK: ${{ matrix.pack }}
+          SIM_INNER_JOBS: "4"
         run: |
           if [ -n "${LIVE_TESTS:-}" ]; then echo "LIVE_TESTS must be unset in CI"; exit 1; fi
           /usr/bin/time -f 'elapsed=%e user=%U sys=%S rss_kib=%M' \
-            pnpm run sim --only matching --matching-pack "$PACK"
-          printf '%s=success\n' "$PACK" >> "$GITHUB_OUTPUT"
-        timeout-minutes: ${{ matrix.pack == 'slop' && 45 || 30 }}
+            pnpm run sim --only network
+          mkdir -p .cache/sim-pass
+          printf '{"block":"network","sha":"%s","passedAt":"%s"}\n' "${GITHUB_SHA}" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > .cache/sim-pass/network.json
+        timeout-minutes: 20
+      - name: Save content-addressed network sim receipt
+        if: steps.sim-inputs.outputs.tree != '' && steps.sim-cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: .cache/sim-pass/network.json
+          key: sim-network-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.sim-inputs.outputs.tree }}
 
   matching:
-    # The matrix is successful only when each runner finishes its own pack successfully.
-    if: ${{ always() }}
-    needs: [matching-pack]
+    name: matching (${{ matrix.label }})
+    needs: plan
+    if: needs.plan.outputs.matching == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    outputs:
-      ntwrk: ${{ steps.gates.outputs.ntwrk }}
-      slop: ${{ steps.gates.outputs.slop }}
-      peon: ${{ steps.gates.outputs.peon }}
-      friends: ${{ steps.gates.outputs.friends }}
-    steps:
-      - name: All matching packs completed and passed
-        id: gates
-        env:
-          MATCHING: ${{ needs.matching-pack.result }}
-          NTWRK: ${{ needs.matching-pack.outputs.ntwrk }}
-          SLOP: ${{ needs.matching-pack.outputs.slop }}
-          PEON: ${{ needs.matching-pack.outputs.peon }}
-          FRIENDS: ${{ needs.matching-pack.outputs.friends }}
-        run: |
-          for gate in MATCHING NTWRK SLOP PEON FRIENDS; do
-            if [ "${!gate}" != success ]; then
-              echo "Matching simulations did not pass: $gate (${!gate:-missing})"
-              exit 1
-            fi
-          done
-          for pack in ntwrk slop peon friends; do
-            printf '%s=success\n' "$pack" >> "$GITHUB_OUTPUT"
-          done
-
-  offline:
-    # Preserve the required check name and require positive completion from every matching pack.
-    if: ${{ always() }}
-    needs: [offline-core, matching]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    steps:
-      - name: All offline gates completed and passed
-        env:
-          CORE: ${{ needs.offline-core.result }}
-          MATCHING: ${{ needs.matching.result }}
-          NTWRK: ${{ needs.matching.outputs.ntwrk }}
-          SLOP: ${{ needs.matching.outputs.slop }}
-          PEON: ${{ needs.matching.outputs.peon }}
-          FRIENDS: ${{ needs.matching.outputs.friends }}
-        run: |
-          for gate in CORE MATCHING NTWRK SLOP PEON FRIENDS; do
-            if [ "${!gate}" != success ]; then
-              echo "Offline validation did not pass: $gate (${!gate:-missing})"
-              exit 1
-            fi
-          done
-
-  ui:
-    # The design system and the component library: the brand tokens agree with design.md, the generated stories
-    # are current, the stories pass in happy-dom, and ESLint (tokens-only styling) passes with no warnings.
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: ntwrk
+            pack: ntwrk
+            phase: ""
+          - label: slop-core-1
+            pack: slop
+            phase: core-1
+          - label: slop-core-2
+            pack: slop
+            phase: core-2
+          - label: slop-hard
+            pack: slop
+            phase: hard
+          - label: peon
+            pack: peon
+            phase: ""
+          - label: friends
+            pack: friends
+            phase: ""
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
+      - name: Identify simulation inputs
+        id: sim-inputs
+        if: github.event_name != 'schedule' && github.event_name != 'workflow_dispatch'
+        run: printf 'tree=%s\n' "$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"
+      - name: Restore content-addressed matching sim receipt
+        id: sim-cache
+        if: steps.sim-inputs.outputs.tree != ''
+        continue-on-error: true
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: .cache/sim-pass/matching-${{ matrix.label }}.json
+          key: sim-matching-v2-${{ runner.os }}-${{ runner.arch }}-${{ matrix.label }}-${{ steps.sim-inputs.outputs.tree }}
+      - name: Report cached matching sim pass
+        if: steps.sim-cache.outputs.cache-hit == 'true'
+        run: cat ".cache/sim-pass/matching-${{ matrix.label }}.json"
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        if: steps.sim-cache.outputs.cache-hit != 'true'
         with:
           node-version-file: .nvmrc
       - uses: ./.github/actions/setup-pnpm-cache
+        if: steps.sim-cache.outputs.cache-hit != 'true'
       - name: Install
+        if: steps.sim-cache.outputs.cache-hit != 'true'
         run: pnpm install --frozen-lockfile
         timeout-minutes: 5
-      - name: Install the toolkit (tools/vibestack)
-        run: pnpm --dir tools/vibestack --filter vibestack install --frozen-lockfile --ignore-scripts
-        timeout-minutes: 5
-      - name: Design tokens agree with design.md (design:check)
-        run: pnpm run design:check
-      - name: Generate design CSS, check generated stories and run component stories (ui:test)
-        run: pnpm run ui:test
-        timeout-minutes: 10
-      - name: ESLint for packages/ui, apps and the console and connector pages (lint:ui)
-        run: pnpm run lint:ui
-
-  integration:
-    # The integration suite (real Postgres, real HTTP servers, several packages together, the full
-    # service; the security files are part of it: platform row-level security and composite keys, CSRF
-    # and enumeration limits, MCP OAuth PKCE, the backend's "two logins" RLS check) and the e2e suite
-    # (tests/e2e). Sends are dry-run and OTP providers are fakes: nothing leaves the runner.
-    name: integration
-    runs-on: ubuntu-24.04
-    timeout-minutes: 55
-    services:
-      # The dev Postgres port (54339). The test helpers create one database per test process.
-      postgres:
-        image: postgres:16@sha256:ca0bd484cb98bf4b24eb1010e73fb3fcbd6714d240fbc1a10eea5b7dbecb641d
+      - name: Pinned matching simulations (parallelized across 4 cores)
+        if: steps.sim-cache.outputs.cache-hit != 'true'
+        shell: bash
         env:
-          POSTGRES_USER: runner
-          POSTGRES_DB: postgres
-          POSTGRES_HOST_AUTH_METHOD: trust
-        ports:
-          - 54339:5432
-        options: >-
-          --health-cmd "pg_isready -U runner"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 20
-    env:
-      # Postgres suites must run, not skip: the check step below fails the job without Postgres.
-      REQUIRE_PG: "1"
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        with:
-          node-version-file: .nvmrc
-      - uses: ./.github/actions/setup-pnpm-cache
-      - name: Put the Postgres client tools on PATH
-        # The test helpers call initdb, pg_isready and pg_ctl (packages/db/dev-pg.ts).
-        run: |
-          bin="$(find /usr/lib/postgresql -mindepth 2 -maxdepth 2 -type d -name bin | sort -V | tail -n 1)"
-          test -x "$bin/pg_ctl"
-          echo "$bin" >> "$GITHUB_PATH"
-      - name: Install
-        run: pnpm install --frozen-lockfile
-        timeout-minutes: 5
-      - name: Prepare pinned Eliza v4 checkout
-        run: pnpm eliza
-        timeout-minutes: 15
-      - name: Initialize integration Postgres
-        # Install cluster-wide roles once before workers migrate their separate databases.
-        run: |
-          pg_isready -h localhost -p 54339
-          node --import tsx scripts/require-pg.ts
-          node --import tsx packages/db/dev-pg.ts up
-      - name: Generate design and connector CSS
-        run: pnpm run connector:css
-        timeout-minutes: 5
-      # Use the four hosted CPUs. Keep the package default for local runs.
-      - name: Integration suite (includes the security suite)
+          PACK: ${{ matrix.pack }}
+          PHASE: ${{ matrix.phase }}
+          LABEL: ${{ matrix.label }}
+          SIM_INNER_JOBS: "4"
         run: |
           if [ -n "${LIVE_TESTS:-}" ]; then echo "LIVE_TESTS must be unset in CI"; exit 1; fi
-          node --env-file-if-exists=.env node_modules/vitest/vitest.mjs run --project integration --maxWorkers=4
-        timeout-minutes: 40
-      - name: E2E suite (tests/e2e)
-        run: |
-          if [ -n "${LIVE_TESTS:-}" ]; then echo "LIVE_TESTS must be unset in CI"; exit 1; fi
-          node --env-file-if-exists=.env node_modules/vitest/vitest.mjs run --project e2e --maxWorkers=4
-        timeout-minutes: 10
+          phase_args=()
+          if [ -n "$PHASE" ]; then phase_args=(--matching-phase "$PHASE"); fi
+          /usr/bin/time -f 'elapsed=%e user=%U sys=%S rss_kib=%M' \
+            pnpm run sim --only matching --matching-pack "$PACK" "${phase_args[@]}"
+          mkdir -p .cache/sim-pass
+          printf '{"block":"matching","label":"%s","sha":"%s","passedAt":"%s"}\n' "$LABEL" "${GITHUB_SHA}" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > ".cache/sim-pass/matching-${LABEL}.json"
+        timeout-minutes: 35
+      - name: Save content-addressed matching sim receipt
+        if: steps.sim-inputs.outputs.tree != '' && steps.sim-cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: .cache/sim-pass/matching-${{ matrix.label }}.json
+          key: sim-matching-v2-${{ runner.os }}-${{ runner.arch }}-${{ matrix.label }}-${{ steps.sim-inputs.outputs.tree }}
 
+  ci:
+    # One check for branch protection: every selected job passed; a job the plan did not select is skipped.
+    if: ${{ always() }}
+    needs: [plan, fast, integration, sims, sim-network, matching]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Every selected job passed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          for result in $RESULTS; do
+            case "$result" in success|skipped) ;; *) echo "A CI job did not pass: $RESULTS"; exit 1 ;; esac
+          done

@@ -1,3 +1,4 @@
+// spec/crewOffer.md, "Story: Opt in to a recurring crew"
 import { expect, test } from "vitest";
 import { DAY, HOUR, SimClock } from "@thenetwork/core";
 import { crewOfferWindowMs } from "../../core/src/generated/crewOffer.ts";

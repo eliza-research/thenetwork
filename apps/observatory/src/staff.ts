@@ -1,3 +1,4 @@
+import { RealClock, type Clock } from "@thenetwork/core";
 import { createHash, timingSafeEqual } from "node:crypto";
 import { appendFile, mkdir, readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
@@ -160,7 +161,8 @@ export class PgStaffRoles implements StaffRoleSource {
   private loadedAt = -Infinity;
   private failed = false;
   private skipped = new Set<string>();
-  constructor(private sql: SQL, private everyMs = 60_000, private staleMs = 5 * 60_000, private now: () => number = () => Date.now()) {}
+  private static readonly defaultClock: Clock = new RealClock();
+  constructor(private sql: SQL, private everyMs = 60_000, private staleMs = 5 * 60_000, private now: () => number = () => PgStaffRoles.defaultClock.now()) {}
   async start() {
     await this.load();
     this.timer = setInterval(() => { void this.load(); }, this.everyMs);
@@ -230,7 +232,8 @@ export class AccessVerifier {
     this.certsUrl = c.certsUrl ?? `${this.issuer}/cdn-cgi/access/certs`;
   }
 
-  private now() { return this.c.now?.() ?? Date.now(); }
+  private static readonly defaultClock: Clock = new RealClock();
+  private now() { return this.c.now?.() ?? AccessVerifier.defaultClock.now(); }
 
   private async key(kid: string): Promise<CryptoKey | undefined> {
     const age = this.now() - this.fetchedAt;
@@ -249,7 +252,7 @@ export class AccessVerifier {
     const ms = this.c.timeoutMs ?? 5_000;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const r = await Promise.race([
-      (this.c.fetch ?? ((u: string) => fetch(u, { signal: AbortSignal.timeout(ms) })))(this.certsUrl),
+      (this.c.fetch ?? ((u: string) => fetch(u, { redirect: "error", signal: AbortSignal.timeout(ms) })))(this.certsUrl),
       new Promise<never>((_, no) => { timer = setTimeout(() => no(new Error(`certs request timed out after ${ms} ms`)), ms); }),
     ]).finally(() => clearTimeout(timer));
     if (!r.ok) throw new Error(`certs request failed: HTTP ${r.status}`);
@@ -299,17 +302,23 @@ export interface AuditSink {
 export class FileAudit implements AuditSink {
   readonly kind = "file" as const;
   readonly file: string;
-  private ready?: Promise<unknown>;
+  private ready?: Promise<string | undefined>;
   private chain: Promise<void> = Promise.resolve();
   private warnedLines = new Set<number>();
-  constructor(dir = process.env.OBSERVATORY_AUDIT_DIR ?? join(REPO, "runs", "audit")) { this.file = join(dir, "audit.jsonl"); this.ready = mkdir(dir, { recursive: true }); }
+  constructor(private readonly dir = process.env.OBSERVATORY_AUDIT_DIR ?? join(REPO, "runs", "audit")) {
+    this.file = join(dir, "audit.jsonl");
+  }
   private warnLine(line: number, why: string) {
     if (this.warnedLines.has(line)) return;
     this.warnedLines.add(line);
     console.warn(`Observatory: audit file ${this.file} line ${line} skipped (${why})`);
   }
   write(e: AuditEntry): Promise<void> {
-    const next = this.chain.then(async () => { await this.ready; await appendFile(this.file, JSON.stringify(e) + "\n"); });
+    const next = this.chain.then(async () => {
+      this.ready ??= mkdir(this.dir, { recursive: true });
+      await this.ready;
+      await appendFile(this.file, JSON.stringify(e) + "\n");
+    });
     this.chain = next.catch(() => {});
     return next;
   }

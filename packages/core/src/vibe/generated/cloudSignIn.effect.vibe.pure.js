@@ -1,5 +1,6 @@
 // Generated from spec/cloudSignIn.md via Vibestack and VibeLang. Run pnpm run spec:sync.
 import * as M from "./cloudSignIn.js";
+import * as adapter_runtime from "./_machine.js";
 /** Story: Use my Cloud identity to sign in to this app / The callback requires a live handoff for this app (spec/cloudSignIn.md) @throws {never} */
 export const initial = M.initial;
 /** Story: Use my Cloud identity to sign in to this app / The callback requires a live handoff for this app (spec/cloudSignIn.md) @throws {never} */
@@ -130,6 +131,31 @@ function snapshot_copy_cloudSignIn(value, seen) {
 export function snapshot_in_cloudSignIn(value) {
     if (value === null || typeof value !== "object" || snapshot_frozen_cloudSignIn.has(value))
         return value;
+    if (!Array.isArray(value)) {
+        const keys = Object.keys(value);
+        let flat = true;
+        for (let i = 0; i < keys.length; i++) {
+            const item = value[keys[i]];
+            if (item !== null && typeof item === "object" && !snapshot_frozen_cloudSignIn.has(item)) {
+                flat = false;
+                break;
+            }
+        }
+        if (flat) {
+            const copy = {};
+            for (let i = 0; i < keys.length; i++) {
+                const key = keys[i];
+                const item = value[key];
+                if (key === "__proto__")
+                    Object.defineProperty(copy, key, { value: item, enumerable: true, configurable: true, writable: true });
+                else
+                    copy[key] = item;
+            }
+            Object.freeze(copy);
+            snapshot_frozen_cloudSignIn.add(copy);
+            return copy;
+        }
+    }
     return snapshot_copy_cloudSignIn(value, new WeakMap());
 }
 /** @throws {never} */
@@ -142,3 +168,5 @@ export function snapshot_cache_set_cloudSignIn(cache, key, raw, state) {
             cache.delete(oldest);
     }
 }
+/** @throws {never} */
+export function adapter_prove_cloudSignIn(state, event) { return adapter_runtime.prove("cloudSignIn", state, event); }

@@ -1,0 +1,2937 @@
+<!doctype html>
+<html lang="en" data-brand="network">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Global Growth Command Center</title>
+  <link rel="stylesheet" href="tokens.css" />
+  <style>
+    .mkt-shell {
+      min-height: 100dvh;
+      display: flex;
+      flex-direction: column;
+      background: var(--background);
+      color: var(--foreground);
+      font-size: 0.8125rem;
+    }
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.625rem;
+      padding: 0.5rem 1rem;
+      border-bottom: 1px solid var(--border);
+      background: var(--card);
+      flex-wrap: wrap;
+    }
+    .simbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.5rem;
+      padding: 0.45rem 1rem;
+      border-bottom: 1px solid var(--border);
+      background: var(--background);
+      flex-wrap: wrap;
+    }
+    .mkt-main {
+      width: 100%;
+      max-width: 80rem;
+      margin: 0 auto;
+      padding: 1rem 1rem 3rem;
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 1rem;
+    }
+    .ws-heading {
+      margin: 0;
+      font-size: 1.125rem;
+      font-weight: 600;
+      letter-spacing: -0.015em;
+    }
+    .kpi-grid-4 {
+      display: grid;
+      gap: 0.75rem;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    @media (min-width: 64rem) {
+      .kpi-grid-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    }
+    .grid-12 {
+      display: grid;
+      gap: 1rem;
+      grid-template-columns: minmax(0, 1fr);
+    }
+    @media (min-width: 64rem) {
+      .grid-12 { grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); }
+    }
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(22rem, 1fr));
+      gap: 1rem;
+    }
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr));
+      gap: 1rem;
+    }
+    .grid-4 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+      gap: 0.5rem;
+    }
+    .stack { display: flex; flex-direction: column; gap: 0.75rem; }
+    .stack-sm { display: flex; flex-direction: column; gap: 0.4rem; }
+    .row-between { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; flex-wrap: wrap; }
+    .chip-row { display: flex; flex-wrap: wrap; gap: 0.375rem; align-items: center; }
+    .camp-select { width: 13rem; height: 2rem; font-size: 0.75rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .brand-select { width: 7.5rem; height: 2rem; font-size: 0.75rem; }
+    .funnel-step {
+      display: flex;
+      flex-direction: column;
+      gap: 0.25rem;
+      padding: 0.3rem 0;
+    }
+    .funnel-main {
+      display: grid;
+      grid-template-columns: 10.5rem 1fr 6rem;
+      align-items: center;
+      gap: 0.625rem;
+    }
+    .funnel-meta {
+      padding-left: 11.125rem;
+      display: flex;
+      align-items: center;
+      gap: 0.625rem;
+      font-size: 0.75rem;
+      color: var(--muted-foreground);
+    }
+    .meter-row {
+      display: grid;
+      grid-template-columns: 10.5rem 1fr 4rem;
+      align-items: center;
+      gap: 0.5rem;
+      padding: 0.2rem 0;
+    }
+    .mini-grid-3 {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 0.5rem;
+    }
+    .stat-tile {
+      border-radius: var(--radius-sm);
+      background: var(--muted);
+      padding: 0.5rem;
+    }
+    .stat-tile-k { font-size: 0.75rem; color: var(--muted-foreground); }
+    .stat-tile-v { font-weight: 600; font-size: 0.8125rem; }
+    .heatmap-grid {
+      display: grid;
+      grid-template-columns: 2.25rem repeat(24, minmax(0, 1fr));
+      gap: 2px;
+      align-items: center;
+    }
+    .heat-cell {
+      aspect-ratio: 1 / 1;
+      border-radius: 3px;
+      background: var(--chart-1);
+    }
+    .receipt-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.5rem;
+      flex-wrap: wrap;
+      border-radius: var(--radius-md);
+      border: 1px solid var(--border);
+      background: var(--card);
+      padding: 0.5rem 0.75rem;
+      font-size: 0.75rem;
+    }
+    .code-chip {
+      border-radius: var(--radius-sm);
+      background: var(--muted);
+      padding: 0.125rem 0.375rem;
+      font-family: var(--font-mono);
+      font-size: 0.75rem;
+    }
+    .table-wrap {
+      overflow-x: auto;
+      border-radius: var(--radius-md);
+      border: 1px solid var(--border);
+      background: var(--card);
+    }
+    .toaster-bottom-left {
+      position: fixed;
+      bottom: 1rem;
+      left: 1rem;
+      z-index: 60;
+      display: flex;
+      flex-direction: column;
+      gap: 0.5rem;
+      width: min(22rem, calc(100vw - 2rem));
+      pointer-events: none;
+    }
+    .chaos-wrap { position: relative; display: inline-flex; }
+    .chaos-menu {
+      position: absolute;
+      top: calc(100% + 0.35rem);
+      right: 0;
+      z-index: 55;
+      min-width: 13rem;
+      border-radius: var(--radius-md);
+      border: 1px solid var(--border);
+      background: var(--popover);
+      color: var(--popover-foreground);
+      box-shadow: var(--shadow-lg);
+      padding: 0.5rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.35rem;
+    }
+    .toast-item {
+      pointer-events: auto;
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 0.5rem;
+      border-radius: var(--radius-md);
+      border-left: 4px solid var(--ok);
+      background: var(--popover);
+      color: var(--popover-foreground);
+      box-shadow: var(--shadow-lg);
+      padding: 0.625rem 0.75rem;
+      font-size: 0.8125rem;
+    }
+    .toast-item.destructive { border-left-color: var(--destructive); }
+    .toast-item.info { border-left-color: var(--info); }
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: var(--overlay);
+      display: grid;
+      place-items: center;
+      padding: 1rem;
+      z-index: 70;
+    }
+    .modal-card {
+      width: 100%;
+      max-width: 30rem;
+      max-height: 85vh;
+      overflow-y: auto;
+      border-radius: var(--radius-lg);
+      border: 1px solid var(--border);
+      background: var(--popover);
+      color: var(--popover-foreground);
+      box-shadow: var(--shadow-lg);
+      padding: 1.25rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.875rem;
+    }
+    .waterfall-row {
+      display: grid;
+      grid-template-columns: 11rem 1fr 4.5rem;
+      gap: 0.5rem;
+      align-items: center;
+      padding: 0.3rem 0;
+      border-bottom: 1px solid var(--border);
+      font-size: 0.75rem;
+    }
+    .wf-track {
+      position: relative;
+      height: 0.625rem;
+      border-radius: 9999px;
+      background: var(--muted);
+    }
+    .wf-bar {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      border-radius: 9999px;
+      background: var(--chart-1);
+    }
+    .wf-bar.ok { background: var(--ok); }
+    .wf-bar.warn { background: var(--warn); }
+    .wf-bar.destructive { background: var(--destructive); }
+    .mkt-footer {
+      border-top: 1px solid var(--border);
+      padding: 0.625rem 1rem;
+      font-size: 0.75rem;
+      color: var(--muted-foreground);
+      display: flex;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+    }
+    .gate-center { display: grid; place-items: center; min-height: 100dvh; padding: 1rem; }
+    .truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .link-primary { color: var(--info); text-decoration: underline; text-underline-offset: 2px; }
+  </style>
+</head>
+<body>
+  <div id="app"></div>
+
+  <script src="shared.js"></script>
+  <script>
+    (function () {
+      "use strict";
+      const P = window.NetworkProto;
+
+      const CITIES = [
+        { code: "nyc", label: "New York City", stage: "Live Matching", waitlist: 412, venues: 18, targetCpaCents: 858, cpaCents: 740, blockers: [] },
+        { code: "sf", label: "San Francisco", stage: "Live Matching", waitlist: 294, venues: 12, targetCpaCents: 920, cpaCents: 890, blockers: [] },
+        { code: "la", label: "Los Angeles", stage: "Seed Waitlist", waitlist: 168, venues: 6, targetCpaCents: 950, cpaCents: null, blockers: ["30d CPA is unmeasured (target $9.50)."] },
+        { code: "chicago", label: "Chicago", stage: "Warming", waitlist: 94, venues: 3, targetCpaCents: 880, cpaCents: null, blockers: ["Need 106 more verified 18+ waitlist members."] },
+        { code: "miami", label: "Miami", stage: "Warming", waitlist: 82, venues: 2, targetCpaCents: 910, cpaCents: null, blockers: ["Need 3 more signed venues."] },
+        { code: "austin", label: "Austin", stage: "Researching", waitlist: 41, venues: 1, targetCpaCents: 840, cpaCents: null, blockers: ["Seed launch pack to open waitlist."] },
+        { code: "london", label: "London", stage: "Researching", waitlist: 28, venues: 0, targetCpaCents: 980, cpaCents: null, blockers: ["Seed launch pack to open waitlist."] },
+      ];
+
+      const state = {
+        authenticated: true,
+        brand: P.BRANDS.network,
+        workspace: "command",
+        toasts: [],
+        toastSeq: 0,
+
+        simRunning: false,
+        simDay: 4,
+        simHour: 14,
+        simMin: 15,
+        simSpeed: "60x",
+        simScenario: "City Launch",
+        simMode: "Hybrid",
+        simBudgetSpent: 0.14,
+        simBudgetLimit: 0.50,
+        simScore: 164,
+        chaos: new Set(),
+        chaosOpen: false,
+
+        campaigns: [
+          { id: "camp-nyc", name: "New York City Month-1 Full-Stack Acquisition Launch", city: "nyc", appId: "all", riskDial: "balanced", billingArmed: true, status: "active", monthlyBudgetCents: 1000000, spentCents: 184000, reservedCents: 42000 },
+          { id: "camp-sf", name: "SF Founders & Salons Q4", city: "sf", appId: "ntwrk", riskDial: "conservative", billingArmed: false, status: "active", monthlyBudgetCents: 800000, spentCents: 92000, reservedCents: 18000 },
+          { id: "camp-la", name: "LA Arts District Venues", city: "la", appId: "slop", riskDial: "conservative", billingArmed: false, status: "paused", monthlyBudgetCents: 600000, spentCents: 0, reservedCents: 0 },
+        ],
+        selectedCampaignId: "camp-nyc",
+        selectedCity: "nyc",
+        autopilotOn: true,
+        daemonTicks: 12,
+        dropOffFocus: null,
+        discoveredLeads: [
+          { id: "ld1", title: "Devoción Williamsburg", category: "venue", score: 92, source: "nyc_open_data", contactHint: "events@devocion.example" },
+          { id: "ld2", title: "Dr. Priya Nair · AI Systems Lead", category: "vip", score: 89, source: "github_nyc", contactHint: "priya@nairlabs.example" },
+        ],
+
+        analyticsCity: "all",
+        analyticsApp: "all",
+        analyticsFrom: "",
+        analyticsTo: "",
+        analyticsGran: "1d",
+        tsVariant: "line",
+        attribution: "last_touch",
+        heatmapMetric: "reply",
+        sliceMetric: "verified_signups",
+        sliceDim: "channel",
+
+        banditArms: [
+          { id: "arm1", label: "Direct Street Teams (NYC)", track: "street_team", signups: 68, spendCents: 52000, stopEvents: 1, totalContacts: 240, targetCpaCents: 2500, ftcFailCount: 0, weight: 0.34, status: "active" },
+          { id: "arm2", label: "Creator Shorts & Reels", track: "creators", signups: 54, spendCents: 48000, stopEvents: 2, totalContacts: 180, targetCpaCents: 2500, ftcFailCount: 1, weight: 0.28, status: "active" },
+          { id: "arm3", label: "Local Gmail VIP Salons", track: "gmail_local", signups: 41, spendCents: 21000, stopEvents: 0, totalContacts: 118, targetCpaCents: 2500, ftcFailCount: 0, weight: 0.22, status: "active" },
+          { id: "arm4", label: "Serialized 4x6 QR Postcards", track: "qr_print", signups: 29, spendCents: 31000, stopEvents: 0, totalContacts: 210, targetCpaCents: 2500, ftcFailCount: 0, weight: 0.16, status: "paused" },
+        ],
+        adCampaigns: [
+          { id: "ad1", platform: "meta", appId: "friends", city: "nyc", name: "NYC Friends Walk-In Launch", dailyBudgetCents: 12000, destinationUrl: "https://friends.help", status: "active" },
+          { id: "ad2", platform: "google", appId: "peon", city: "nyc", name: "NYC Peon Engineering Roles", dailyBudgetCents: 15000, destinationUrl: "https://peon.biz", status: "paused" },
+        ],
+        supplyDemandCells: [
+          { city: "nyc", lane: "ideal_friends", supply: 64, demand: 82, suppressed: false },
+          { city: "nyc", lane: "soulmate_dating", supply: 48, demand: 59, suppressed: false },
+          { city: "nyc", lane: "money_work", supply: 31, demand: 44, suppressed: false },
+          { city: "sf", lane: "local_exchange", supply: null, demand: null, suppressed: true },
+        ],
+
+        gmailState: "direct_send",
+        gmailDriver: "browser_use",
+        gmailAccount: "shawmakesmagic@gmail.com",
+        gmailDetectedAccounts: ["shawgotbags@gmail.com", "ops@ntwrk.party"],
+        gmailWarmupDay: 1,
+        gmailWarmupUsed: 2,
+        gmailWarmupCap: 5,
+        gmailAllowlistMode: true,
+        lastGmailPoll: { replies: 1, bounces: 0, stops: 0, minors: 0 },
+        lastGmailReceipt: {
+          at: "2026-12-03T14:08:22Z",
+          action: "send",
+          ok: true,
+          to: "shawmakesmagic@gmail.com",
+          status: "sent",
+          externalRef: "gmail:thread:19ad7c2f91e04b12",
+          reason: "Email sent locally via Gmail Chrome session.",
+        },
+
+        outreachSub: "inbox",
+        recipientMode: "contact",
+        deliveryMode: "gmail_send",
+        outreachContactId: "h1",
+        directEmail: "",
+        outreachChannel: "gmail_local",
+        outreachAgentId: "ag-operator",
+        outreachSubject: "",
+        outreachBody: "",
+        expectedEmailConfirmed: false,
+        outreachFilter: "all",
+        outreachMessages: [
+          { id: "m1", humanId: "h1", recipient: "Elena Vance", email: "elena@heliossystems.example", channel: "gmail_local", direction: "outbound", subject: "SoHo Builder Dinner Local Gmail", body: "Hi Elena, hosting a 6-seat NYC builder dinner Thursday in SoHo — happy to save a seat.", status: "sent", externalRef: "gmail:thread:19ad7c2f91e04b12", leakCheckPass: true, at: "2026-12-03 14:05" },
+          { id: "m2", humanId: "h2", recipient: "Marcus Chen", email: "marcus@lacabra.example", channel: "email", direction: "outbound", subject: "Thursday Venue Walkthrough", body: "Hi Marcus, confirming Thursday 2pm walkthrough for QR table cards.", status: "gmail_review", externalRef: null, leakCheckPass: true, at: "2026-12-03 13:40" },
+          { id: "m3", humanId: "h1", recipient: "Elena Vance", email: "elena@heliossystems.example", channel: "gmail_local", direction: "inbound", subject: "Re: SoHo Builder Dinner Local Gmail", body: "Sounds great — count me in for 7pm Thursday!", status: "replied", externalRef: "gmail:thread:19ad7c2f91e04b12", leakCheckPass: true, at: "2026-12-03 14:11" },
+          { id: "m4", humanId: "h3", recipient: "Devon Okafor", email: "devon@fieldcrew.example", channel: "gmail_local", direction: "outbound", subject: "SoHo Flier Shift Confirmation", body: "Shift details for West Village QR drop.", status: "failed", externalRef: "timeout:chrome_tab_busy", leakCheckPass: true, at: "2026-12-03 12:18" },
+        ],
+
+        deals: [
+          { id: "bd1", venueName: "La Cabra East Village", city: "nyc", vertical: "ntwrk", contactEmail: "marcus@lacabra.example", phone: "+12125550141", offeredCents: 42000, stage: "contracted", dtmf: true, contractHash: "9f2a4c8e1b" },
+          { id: "bd2", venueName: "Sightglass Coffee SoMa", city: "sf", vertical: "slop", contactEmail: "gm@sightglass.example", phone: "+14155550188", offeredCents: 35000, stage: "pitched", dtmf: false, contractHash: null },
+          { id: "bd3", venueName: "Maru Coffee Arts District", city: "la", vertical: "friends", contactEmail: "hello@marucoffee.example", phone: "+13105550129", offeredCents: 30000, stage: "prospect", dtmf: false, contractHash: null },
+        ],
+        qrBatches: [
+          { id: "qr1", code: "NYC-EV-01", printQty: 250, scans: 142, verified: 38, dealId: "bd1" },
+          { id: "qr2", code: "SF-SOMA-02", printQty: 200, scans: 64, verified: 14, dealId: null },
+        ],
+        vips: [
+          { id: "vip1", name: "Elena Vance", archetype: "founder_builder", org: "Helios Systems", city: "nyc", score: 94, status: "invited", email: "elena@heliossystems.example", hook: "Distributed Raft consensus benchmark release", draft: "Hi Elena,\n\nRead your recent Raft consensus benchmark release in NYC and wanted to pass along one concrete intro to a principal storage engineer in Brooklyn.\n\n— The Operator", followUp: "" },
+          { id: "vip2", name: "Dr. Maya Lin", archetype: "research_lead", org: "Civic Studio", city: "nyc", score: 91, status: "drafted", email: "maya@civicstudio.example", hook: "Open-source urban transit dataset launch", draft: "Hi Maya,\n\nLoved your urban transit dataset release — hosting an intimate 6-person NYC builders dinner next Thursday if you want a seat.\n\n— The Operator", followUp: "" },
+        ],
+        videos: [
+          { id: "vid1", title: "NYC Founder Coffee Hook #12", hook: "We matched 6 NYC strangers over espresso without a single swipe.", script: "#Ad Paid partnership with The Network. Watch what happened when 6 verified 18+ NYC builders met in SoHo.", platform: "tiktok", stage: "qa", views: 18400, ret3s: 61, signups: 22, ftc: true, lint: null, lintPass: false },
+          { id: "vid2", title: "Brooklyn Street Interview #4", hook: "Asking West Village founders what broke dating apps.", script: "#Ad Paid partnership with slop.date. Real 18+ singles comparing swiping vs agent intros.", platform: "instagram_reels", stage: "script", views: 0, ret3s: 0, signups: 0, ftc: true, lint: null, lintPass: false },
+        ],
+
+        trustTab: "ops",
+        tasks: [
+          { id: "t1", title: "SoHo Street Interview Shoot #1", kind: "creator_video", vendor: "creator_direct", rail: "fiat_stripe", amountCents: 25000, status: "proof_verified", proofVerified: true, assignee: "Devon Okafor", hasW9: true },
+          { id: "t2", title: "Print Batch NYC-001 (5,000 4x6 QR Postcards)", kind: "print_order", vendor: "print_api", rail: "fiat_stripe", amountCents: 60000, status: "drafted", proofVerified: false, assignee: "Devon Okafor", hasW9: false },
+          { id: "t3", title: "West Village Street Team Shift (4 hrs, 18+)", kind: "street_fliering", vendor: "craigslist", rail: "fiat_stripe", amountCents: 8800, status: "proof_submitted", proofVerified: false, assignee: "Devon Okafor", hasW9: true },
+        ],
+        proofs: [
+          { id: "p1", taskTitle: "SoHo Street Interview Shoot #1", kind: "creator_video", ftc: true, geo: true, release: true, signups: 14, verdict: "verified", notes: "FTC #Ad in first 2s; signed release on file." },
+          { id: "p2", taskTitle: "West Village Street Team Shift (4 hrs, 18+)", kind: "street_shift", ftc: true, geo: true, release: true, signups: 9, verdict: "pending", notes: "" },
+          { id: "p3", taskTitle: "Brooklyn Reel Draft #9 (missing #Ad)", kind: "creator_video", ftc: false, geo: true, release: true, signups: 6, verdict: "pending", notes: "Missing visible #Ad disclosure." },
+        ],
+        sybilScanned: false,
+        claims: [
+          { id: "cl1", claimant: "hash:7f2e…91c0", lineType: "mobile_postpaid", cluster: "—", amountCents: 55000, status: "pending", hasW9: false, reason: "W-9 required over $500/yr" },
+          { id: "cl2", claimant: "hash:4a11…03d9", lineType: "voip", cluster: "ring-01", amountCents: 1500, status: "quarantined", hasW9: true, reason: "voip_blocked" },
+        ],
+        humans: [
+          { id: "h1", displayLabel: "Elena Vance", role: "vip", email: "elena@heliossystems.example", age: 29, stopped: false, banned: false },
+          { id: "h2", displayLabel: "Marcus Chen", role: "venue", email: "marcus@lacabra.example", age: 34, stopped: false, banned: false },
+          { id: "h3", displayLabel: "Devon Okafor", role: "creator", email: "devon@fieldcrew.example", age: 25, stopped: false, banned: false },
+        ],
+        suppressions: [
+          { hash: "8f2a9c41e0b731d5", channel: "email", reason: "inbound_stop", isMinor: false },
+          { hash: "3c19b280fa6404e2", channel: "sms_opted_in", reason: "underage_fence", isMinor: true },
+        ],
+        supInput: "",
+        supReason: "operator_stop",
+        supMinor: false,
+        breakers: [
+          { scope: "paid:email:gmail_local", state: "closed", trips: 0 },
+          { scope: "social:tiktok", state: "closed", trips: 0 },
+          { scope: "ads:meta", state: "half_open", trips: 1 },
+        ],
+        auditLog: [
+          { at: "2026-12-03 14:08:22", actor: "operator", action: "gmail_local_send", target: "gmail_local:thread-19ad", detail: "ok=true · mode=send · status=sent · allowlist=true" },
+          { at: "2026-12-03 13:55:04", actor: "operator", action: "proof_verified", target: "proof:p1", detail: "verdict=verified · ftc=true · geo=true · release=true" },
+          { at: "2026-12-03 13:41:19", actor: "daemon", action: "bandit_rebalance", target: "campaign:camp-nyc", detail: "arms=4 · maxDeltaBps=2000 · stopGatePass=true" },
+        ],
+        intakeCandidates: [
+          { id: "ic1", platform: "reddit", city: "nyc", targetApp: "ntwrk", score: 88, status: "qualified", isMinor: false },
+          { id: "ic2", platform: "tiktok", city: "nyc", targetApp: "slop", score: 76, status: "scored", isMinor: true },
+        ],
+        playbooks: [
+          { platform: "gmail_local", sent: 14, replyRate: 0.286, stopRate: 0.0, status: "healthy" },
+          { platform: "instagram", sent: 42, replyRate: 0.143, stopRate: 0.012, status: "healthy" },
+          { platform: "tiktok", sent: 31, replyRate: 0.097, stopRate: 0.019, status: "healthy" },
+          { platform: "x", sent: 28, replyRate: 0.107, stopRate: 0.021, status: "healthy" },
+        ],
+
+        fleetTickMode: "live",
+        fleetPrompt: "",
+        fleetTestTo: "shawmakesmagic@gmail.com",
+        fleetTestSubject: "Local Gmail session check",
+        fleetTestBody: "Quick operational check from The Network Command Center.",
+        agents: [
+          { id: "ag-chadwick", name: "Chadwick", app: "slop", provider: "surplus", failover: "openai", turns: 12, cap: 60, paused: false, last: "Reviewed NYC dating funnel; queued 2 creator hooks (Clean · 410 tok · $0.0008)" },
+          { id: "ag-operator", name: "The Operator", app: "ntwrk", provider: "surplus", failover: "openai", turns: 19, cap: 80, paused: false, last: "Audited 4 SoHo coffee venues; drafted 1 VIP intro (Clean · 520 tok · $0.0011)" },
+          { id: "ag-peon", name: "Peon", app: "peon", provider: "surplus", failover: "openai", turns: 7, cap: 60, paused: false, last: "Scored 3 NYC engineering salon leads (Clean · 380 tok · $0.0007)" },
+          { id: "ag-sloane", name: "Sloane", app: "slop", provider: "surplus", failover: "openai", turns: 9, cap: 60, paused: false, last: "Linted TikTok Hook #12 — FTC #Ad pass (Clean · 340 tok · $0.0006)" },
+          { id: "ag-venn", name: "Venn", app: "friends", provider: "surplus", failover: "openai", turns: 5, cap: 60, paused: false, last: "Prepared SoHo group mixer QR batch (Clean · 290 tok · $0.0005)" },
+        ],
+        deviceLiveMode: false,
+        deviceDiagnostics: null,
+        devices: [
+          { id: "dev-1", label: "iPhone 15 · NYC-01", platform: "ios", host: "local-mac", day: 6, battery: 68, temp: 34, used: 7, cap: 12, status: "online" },
+          { id: "dev-2", label: "Pixel 9 · SF-02", platform: "android", host: "local-mac", day: 3, battery: 44, temp: 39, used: 4, cap: 5, status: "needs_takeover" },
+        ],
+        mockTraffic: [
+          { id: "mt1", service: "gmail_web", method: "POST", path: "/gmail/u/1/#sent", status: 200, ms: 42 },
+          { id: "mt2", service: "surplus_llm", method: "POST", path: "/llm/surplus/v1/chat/completions", status: 200, ms: 318 },
+          { id: "mt3", service: "apollo", method: "POST", path: "/ops/apollo/v1/mixed_people/search", status: 200, ms: 27 },
+          { id: "mt4", service: "blooio", method: "POST", path: "/blooio/v1/api/send-message", status: 200, ms: 19 },
+        ],
+        modal: null,
+      };
+
+      function hashContact(raw) {
+        const s = String(raw || "").trim().toLowerCase();
+        let h = 2166136261;
+        for (let i = 0; i < s.length; i++) {
+          h ^= s.charCodeAt(i);
+          h = Math.imul(h, 16777619) >>> 0;
+        }
+        return `${h.toString(16).padStart(8, "0")}e9a1b2c3`;
+      }
+
+      function isLockdownActive() {
+        return state.campaigns.some((c) => c.riskDial === "lockdown");
+      }
+
+      function isContactBlocked(emailOrContact, humanObj) {
+        if (humanObj && (humanObj.stopped || humanObj.banned || (Number.isFinite(humanObj.age) && humanObj.age < 18))) {
+          return true;
+        }
+        const norm = String(emailOrContact || "").trim().toLowerCase();
+        if (!norm) return false;
+        const matchedHuman = state.humans.find((h) => (h.email || "").trim().toLowerCase() === norm);
+        if (matchedHuman && (matchedHuman.stopped || matchedHuman.banned || (Number.isFinite(matchedHuman.age) && matchedHuman.age < 18))) {
+          return true;
+        }
+        const hashed = hashContact(norm);
+        return state.suppressions.some((s) => s.hash === hashed || (s.contact && s.contact.toLowerCase() === norm));
+      }
+
+      function proofApprovalBlockReason(pr) {
+        if (!pr) return "Proof not found.";
+        if (!pr.ftc) return "FTC disclosure required before approval.";
+        if (!pr.geo) return "Valid geolocation and time window required before approval.";
+        if (pr.kind === "creator_video" && !pr.release) return "Signed 18+ commercial likeness release required for creator video proofs.";
+        return "";
+      }
+
+      function claimApprovalBlockReason(c) {
+        if (!c) return "Claim not found.";
+        if (c.lineType === "voip") return "VoIP phone lines are permanently blocked from payouts (marketingPolicy.md).";
+        if (c.status === "quarantined") return "Sybil-quarantined cluster claims cannot be approved.";
+        if (c.amountCents > 50000 && !c.hasW9) return "Verified W-9 required for payouts over $500/yr.";
+        if (c.lineType === "prepaid_mvno" && c.amountCents > 200) return "Prepaid/MVNO bonuses are capped at $2.00.";
+        return "";
+      }
+
+      function bdAdvanceBlockReason(d, nextStage) {
+        if (!d || !nextStage) return "";
+        if (nextStage === "contracted" || nextStage === "kit_shipped" || nextStage === "live" || nextStage === "audited") {
+          if (!d.dtmf) return "DTMF business phone callback verification required before contracting, shipping kit, or going live.";
+          if (!d.contractHash) return "Signed clickwrap contract required before contracting, shipping kit, or going live.";
+        }
+        return "";
+      }
+
+      function videoAdvanceBlockReason(v, nextStage) {
+        if (!v || !nextStage) return "";
+        if (nextStage === "voice_render" || nextStage === "published") {
+          if (!v.ftc || !v.lintPass) return "Safety lint with FTC #Ad disclosure must pass before voice render or publishing.";
+        }
+        return "";
+      }
+
+      function renderToastsInner() {
+        return state.toasts.map((t) => `<div class="toast-item ${t.tone}"><span>${P.escapeHtml(t.message)}</span><button type="button" class="btn btn-ghost btn-sm" style="height:1.25rem;padding:0 0.25rem" data-dismiss-toast="${t.id}">×</button></div>`).join("");
+      }
+
+      function bindToasterDismiss(container) {
+        if (!container) return;
+        container.querySelectorAll("[data-dismiss-toast]").forEach((el) => el.addEventListener("click", () => {
+          const id = Number(el.getAttribute("data-dismiss-toast"));
+          state.toasts = state.toasts.filter((t) => t.id !== id);
+          syncToaster();
+        }));
+      }
+
+      function syncToaster() {
+        const toaster = document.querySelector('[data-proto-id="mkt-toaster"]');
+        if (!toaster) return;
+        toaster.innerHTML = renderToastsInner();
+        bindToasterDismiss(toaster);
+      }
+
+      function pushToast(tone, message, opts) {
+        const id = ++state.toastSeq;
+        state.toasts = [...state.toasts.slice(-1), { id, tone, message }];
+        if (opts && opts.toastOnly) {
+          syncToaster();
+        } else {
+          render();
+        }
+        setTimeout(() => {
+          state.toasts = state.toasts.filter((t) => t.id !== id);
+          syncToaster();
+        }, tone === "destructive" ? 4500 : 3000);
+      }
+
+      function activeCampaign() {
+        return state.campaigns.find((c) => c.id === state.selectedCampaignId) || state.campaigns[0];
+      }
+
+      function activeCityPack() {
+        return CITIES.find((c) => c.code === state.selectedCity) || CITIES[0];
+      }
+
+      function gmailFlags() {
+        const ready = state.gmailState === "direct_send" || state.gmailState === "drafts_only";
+        return {
+          ready,
+          sendReady: state.gmailState === "direct_send",
+          needsTakeover: state.gmailState === "needs_takeover",
+          mismatch: state.gmailState === "account_mismatch",
+          chromeOff: state.gmailState === "chrome_off",
+        };
+      }
+
+      function formatUsd(cents) {
+        const v = (cents || 0) / 100;
+        return "$" + v.toLocaleString("en-US", { minimumFractionDigits: v < 100 ? 2 : 0, maximumFractionDigits: 2 });
+      }
+
+      function renderGmailPanel(extraButtonsHtml) {
+        const g = gmailFlags();
+        const statusTone = g.ready ? "ok" : g.needsTakeover ? "destructive" : "warn";
+        const statusLabel = g.ready
+          ? "Gmail account verified"
+          : g.needsTakeover
+            ? "Complete verification in Chrome"
+            : g.mismatch
+              ? "Switch Gmail accounts"
+              : "Chrome remote debugging unavailable";
+        const driverLabel = state.gmailDriver === "playwright_cdp" ? "Playwright CDP" : "Browser Use";
+        return `<section class="card card-compact stack-sm" aria-label="Local Gmail connection" data-proto-id="gmail-connection-panel">
+          <div class="row-between">
+            <strong>Local Gmail connection</strong>
+            ${P.statusMarkHtml(statusTone, statusLabel)}
+          </div>
+          <div class="chip-row muted" style="font-size:0.75rem">
+            <span class="mono" style="color:var(--foreground)">${P.escapeHtml(state.gmailAccount)}</span>
+            <span>Driver: ${driverLabel}</span>
+            <span class="tabular">Warmup Day ${state.gmailWarmupDay} · today ${state.gmailWarmupUsed}/${state.gmailWarmupCap}</span>
+            <span>${g.sendReady ? "Direct send enabled" : "Drafts only"}</span>
+            ${state.gmailAllowlistMode ? P.statusMarkHtml("primary", "Allowlist only") : ""}
+          </div>
+          ${g.needsTakeover ? `<div class="alert alert-destructive" data-proto-id="gmail-takeover-alert"><strong>Chrome verification required:</strong> Google sign-in / 2FA challenge detected. Complete verification directly in Chrome, then click Check connection.</div>` : ""}
+          ${g.mismatch ? `<div class="stack-sm" data-proto-id="gmail-mismatch-box">
+            <div>Open Gmail in Chrome for <span class="mono">${P.escapeHtml(state.gmailAccount)}</span>, or set <span class="mono">MARKETING_GMAIL_ACCOUNT</span> to a signed-in Chrome account:</div>
+            <div class="chip-row">
+              <span class="muted">Signed in to Chrome as:</span>
+              ${state.gmailDetectedAccounts.map((a) => `<span class="code-chip">${P.escapeHtml(a)}</span>`).join("")}
+            </div>
+          </div>` : ""}
+          ${g.chromeOff ? `<p class="muted" style="margin:0">Open <span class="mono">chrome://inspect/#remote-debugging</span> and enable remote debugging, then click Check connection.</p>` : ""}
+          ${g.ready && !g.sendReady ? `<p class="muted" style="margin:0;font-size:0.75rem">Direct send is off (drafts only). Set MARKETING_GMAIL_SEND_ENABLED=1, MARKETING_LIVE_SEND=1, and LIVE_TEST_ALLOWLIST_EMAILS in .env to enable live sends.</p>` : ""}
+          <div class="chip-row">
+            ${g.chromeOff ? `<button type="button" class="btn btn-primary btn-sm" data-gmail-fix="direct_send">Open Chrome settings</button>` : ""}
+            ${g.mismatch || g.needsTakeover ? `<button type="button" class="btn btn-primary btn-sm" data-gmail-fix="direct_send">Open Gmail</button>` : ""}
+            <button type="button" class="btn btn-outline btn-sm" data-gmail-check data-proto-id="gmail-check-btn">Check connection</button>
+            <button type="button" class="btn btn-outline btn-sm" ${!g.ready ? "disabled" : ""} data-gmail-poll data-proto-id="gmail-poll-btn">Poll Gmail Replies</button>
+            ${extraButtonsHtml || ""}
+          </div>
+        </section>`;
+      }
+
+      function renderGmailReceipt() {
+        const r = state.lastGmailReceipt;
+        if (!r) return "";
+        const threadShort = (r.externalRef || "").replace(/^gmail:thread:/, "");
+        return `<div class="receipt-bar" data-proto-id="gmail-receipt">
+          <div class="chip-row">
+            ${P.statusMarkHtml(r.ok ? "ok" : "destructive", `Last Gmail ${r.action} · ${r.status}`)}
+            <span class="mono">${P.escapeHtml(r.to)}</span>
+            ${r.externalRef ? `<a class="mono link-primary" href="#thread=${encodeURIComponent(threadShort)}" data-open-thread="h1">${P.escapeHtml(r.externalRef)}</a>` : ""}
+            ${r.reason ? `<span class="${r.ok ? "muted" : "tone-destructive"}">${P.escapeHtml(r.reason)}</span>` : ""}
+          </div>
+          <span class="muted tabular">${P.escapeHtml(r.at.slice(11, 19))}Z</span>
+        </div>`;
+      }
+
+      function renderGate() {
+        return `<div class="gate-center" data-proto-id="mkt-auth-gate">
+          <div class="card stack" style="width:100%;max-width:26rem">
+            <div class="wordmark">${P.brandMarkSvg(state.brand.logo, 28)}<span>Global Growth Command Center</span></div>
+            <div class="field">
+              <label class="field-label" for="mkt-tok">Bearer token required</label>
+              <input id="mkt-tok" class="input mono" type="password" value="mkt_live_demo_token" placeholder="Paste MARKETING_TOKEN" />
+            </div>
+            <button type="button" class="btn btn-primary btn-md" data-mkt-connect data-proto-id="mkt-connect-btn">Connect</button>
+          </div>
+        </div>`;
+      }
+
+      function renderCommand() {
+        const camp = activeCampaign();
+        const city = activeCityPack();
+        const lockdown = camp.riskDial === "lockdown";
+        const backpressure = state.chaos.has("Core Backlog") || state.chaos.has("Blooio Safety");
+        const spendPct = Math.round(((camp.spentCents + camp.reservedCents) / Math.max(1, camp.monthlyBudgetCents)) * 100);
+        const funnel = [
+          ["Outreach Sent", 1420],
+          ["Link Click", 488],
+          ["Site Visit", 412],
+          ["CTA Triggered", 274],
+          ["Signup Verified", 192],
+          ["Onboarding Completed", 168],
+          ["First Proposal", 114],
+          ["First IRL Meeting", 62],
+          ["Retained D30", 62],
+        ];
+        const tracks = [
+          ["Direct Street Teams", 3200],
+          ["Creator Shorts & Reels", 3300],
+          ["In-Person Events & Venues", 1700],
+          ["Serialized 4x6 QR Print", 800],
+          ["VIP Salons & Local Gmail", 1000],
+        ];
+        return `<div class="stack" data-proto-id="mkt-ws-command">
+          <div class="kpi-grid-4" data-proto-id="cmd-kpis">
+            <div class="kpi-card"><div class="kpi-top"><span class="kpi-val">${formatUsd(camp.spentCents)}</span><span class="kpi-delta">${spendPct}% of ${formatUsd(camp.monthlyBudgetCents)}</span></div><div class="kpi-label">Spend Velocity</div></div>
+            <div class="kpi-card"><div class="kpi-top"><span class="kpi-val">${city.cpaCents ? formatUsd(city.cpaCents) : "—"}</span>${P.statusMarkHtml("ok", `Target ${formatUsd(city.targetCpaCents)}`)}</div><div class="kpi-label">Blended CPA</div></div>
+            <div class="kpi-card"><div class="kpi-top"><span class="kpi-val">192</span><span class="kpi-delta">412 visits</span></div><div class="kpi-label">Verified 18+ Signups</div></div>
+            <div class="kpi-card"><div class="kpi-top"><span class="kpi-val">${backpressure ? "4 open" : "0 open"}</span>${P.statusMarkHtml(backpressure ? "destructive" : "ok", backpressure ? "2 overdue · paused" : "0 overdue · 0 queued")}</div><div class="kpi-label">Core Queue Pressure</div></div>
+          </div>
+
+          ${lockdown || backpressure ? `<div class="alert alert-destructive" data-proto-id="cmd-breaker-alert"><strong>Fail-closed safety gate:</strong> ${lockdown ? "Campaign in Lockdown (Tier 3/4 spend blocked)." : "Core queue backpressure paused paid intake."}</div>` : ""}
+
+          <div class="grid-12">
+            <section class="card card-compact stack-sm" data-proto-id="cmd-funnel">
+              <div class="row-between">
+                <strong>9-Stage Acquisition &amp; Consent Funnel</strong>
+                <span class="muted tabular">1,420 actors · k≥5</span>
+              </div>
+              ${funnel.map(([label, count], idx) => {
+                const prev = idx > 0 ? funnel[idx - 1] : null;
+                const pct = Math.round((count / funnel[0][1]) * 100);
+                const drop = prev ? Math.max(0, prev[1] - count) : 0;
+                const stepPct = prev ? Math.round((count / Math.max(1, prev[1])) * 100) : 100;
+                return `<div class="funnel-step">
+                  ${prev ? `<div class="funnel-meta tabular">
+                    <span>${stepPct}% step</span>
+                    <span>${drop > 0 ? `−${drop.toLocaleString()} dropped` : "0 dropped"}</span>
+                    ${drop > 0 ? `<button type="button" class="btn btn-ghost btn-sm" style="height:1.35rem;padding:0 0.375rem;font-size:0.75rem" data-inspect-drop="${prev[0]}→${label}:${drop}">Inspect drop-off</button>` : ""}
+                  </div>` : ""}
+                  <div class="funnel-main">
+                    <span>${label}</span>
+                    <div class="progress-track"><div class="progress-fill" style="width:${pct}%"></div></div>
+                    <span class="tabular" style="text-align:right"><strong>${count.toLocaleString()}</strong> <span class="muted">${pct}%</span></span>
+                  </div>
+                </div>`;
+              }).join("")}
+              ${state.dropOffFocus ? `<div class="receipt-bar" data-proto-id="cmd-dropoff-detail">
+                <span>Drop-off ${P.escapeHtml(state.dropOffFocus)} · Top reason: Incomplete phone verify (k≥5)</span>
+                <button type="button" class="btn btn-ghost btn-sm" data-clear-drop>Clear</button>
+              </div>` : ""}
+            </section>
+
+            <div class="stack">
+              <section class="card card-compact stack-sm" data-proto-id="cmd-bandit">
+                <div class="row-between">
+                  <strong>Bandit Allocation</strong>
+                  <button type="button" class="btn btn-outline btn-sm" data-rebalance ${state.banditArms.length === 0 ? "disabled" : ""}>Rebalance</button>
+                </div>
+                <div class="table-wrap">
+                  <table class="data-table">
+                    <thead><tr><th>Arm</th><th>Wt</th><th>CPA / Target</th><th>STOP%</th><th>FTC</th></tr></thead>
+                    <tbody>
+                      ${state.banditArms.map((a) => {
+                        const cpa = a.signups > 0 ? Math.round(a.spendCents / a.signups) : null;
+                        const targetCpa = a.targetCpaCents || 2500;
+                        const stopPct = a.totalContacts > 0 ? ((a.stopEvents / a.totalContacts) * 100).toFixed(1) : "0.0";
+                        const ftcFails = a.ftcFailCount || 0;
+                        return `<tr>
+                          <td><strong>${P.escapeHtml(a.label)}</strong><div class="muted" style="font-size:0.75rem">${P.escapeHtml(a.track)}${a.status !== "active" ? ` · ${a.status}` : ""}</div></td>
+                          <td class="tabular">${Math.round(a.weight * 100)}%</td>
+                          <td class="tabular">${cpa !== null ? formatUsd(cpa) : "—"} <span class="muted">/ ${formatUsd(targetCpa)}</span></td>
+                          <td class="tabular">${stopPct}%</td>
+                          <td>${P.statusMarkHtml(ftcFails > 0 ? "destructive" : "ok", ftcFails > 0 ? `${ftcFails} fail` : "Pass")}</td>
+                        </tr>`;
+                      }).join("")}
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+
+              <section class="card card-compact stack-sm" data-proto-id="cmd-budget-tracks">
+                <div class="row-between">
+                  <strong>City Budget Tracks</strong>
+                  <span class="muted tabular">${formatUsd(camp.monthlyBudgetCents)}</span>
+                </div>
+                ${tracks.map(([label, usd]) => `<div class="meter-row">
+                  <span class="truncate">${label}</span>
+                  <div class="progress-track"><div class="progress-fill" style="width:${Math.round((usd / 3300) * 100)}%"></div></div>
+                  <span class="tabular" style="text-align:right">$${usd.toLocaleString()}</span>
+                </div>`).join("")}
+              </section>
+            </div>
+          </div>
+
+          <div class="grid-3">
+            <section class="card card-compact stack-sm" data-proto-id="cmd-city-readiness">
+              <div class="row-between">
+                <strong>City Readiness</strong>
+                <select class="select" style="width:9.5rem;height:2rem;font-size:0.75rem" data-cmd-city>
+                  ${CITIES.map((c) => `<option value="${c.code}"${state.selectedCity === c.code ? " selected" : ""}>${c.label}</option>`).join("")}
+                </select>
+              </div>
+              <div class="mini-grid-3 tabular">
+                <div class="stat-tile"><div class="stat-tile-k">Stage</div><div class="stat-tile-v">${city.stage}</div></div>
+                <div class="stat-tile"><div class="stat-tile-k">Waitlist 18+</div><div class="stat-tile-v">${city.waitlist}</div></div>
+                <div class="stat-tile"><div class="stat-tile-k">Signed venues</div><div class="stat-tile-v">${city.venues}</div></div>
+              </div>
+              ${city.blockers.length > 0
+                ? `<div class="alert alert-warn" style="padding:0.5rem 0.75rem;font-size:0.75rem">${P.escapeHtml(city.blockers[0])}</div>`
+                : P.statusMarkHtml("ok", "Ready for scale")}
+              <div class="chip-row">
+                <button type="button" class="btn btn-primary btn-sm" data-seed-city>Seed ${city.code.toUpperCase()}</button>
+                <button type="button" class="btn btn-outline btn-sm" data-discover-leads>Discover Leads</button>
+              </div>
+              ${state.discoveredLeads.length > 0 ? `<div class="stack-sm" style="border-top:1px solid var(--border);padding-top:0.5rem" data-proto-id="cmd-discovered-leads">
+                <span class="muted" style="font-size:0.75rem">Latest Discovered Leads (${state.discoveredLeads.length})</span>
+                ${state.discoveredLeads.map((ld) => `<div class="row-between" style="background:var(--muted);padding:0.35rem 0.5rem;border-radius:var(--radius-sm)">
+                  <div style="min-width:0"><div class="truncate" style="font-weight:500">${P.escapeHtml(ld.title)}</div><div class="muted" style="font-size:0.75rem">${ld.source} · ${ld.score}</div></div>
+                  <div class="chip-row">
+                    <button type="button" class="btn btn-outline btn-sm" data-convert-lead="${ld.id}:bd">→ BD</button>
+                    <button type="button" class="btn btn-outline btn-sm" data-convert-lead="${ld.id}:vip">→ VIP</button>
+                  </div>
+                </div>`).join("")}
+              </div>` : ""}
+            </section>
+
+            <section class="card card-compact stack-sm" data-proto-id="cmd-llm-burn">
+              <div class="row-between">
+                <strong>LLM Burn &amp; Sim Digest</strong>
+                ${P.statusMarkHtml("ok", "Within cap")}
+              </div>
+              <div class="row-between muted tabular" style="font-size:0.75rem">
+                <span>18 calls · 7 cached (38.9%)</span>
+                <span class="mono" style="color:var(--foreground)">$0.04 / $5.00</span>
+              </div>
+              <div class="progress-track"><div class="progress-fill ok" style="width:12%"></div></div>
+              <div class="row-between" style="border-top:1px solid var(--border);padding-top:0.5rem">
+                <span class="mono muted" style="font-size:0.75rem">Digest 25e02d40 · seed 11</span>
+                <button type="button" class="btn btn-outline btn-sm" data-run-launch-sim>Dry-Run Sim</button>
+              </div>
+            </section>
+
+            <section class="card card-compact stack-sm" data-proto-id="cmd-campaign-controls">
+              <div class="row-between">
+                <strong>Campaign Controls</strong>
+                <div class="chip-row">
+                  ${P.statusMarkHtml(state.autopilotOn ? "ok" : "neutral", state.autopilotOn ? "Autopilot on" : "Autopilot idle")}
+                  <button type="button" class="btn btn-outline btn-sm" data-open-modal="new-campaign" data-proto-id="new-campaign-btn">New Campaign</button>
+                </div>
+              </div>
+              <div class="row-between" style="font-size:0.75rem">
+                <span class="truncate" style="font-weight:500">${P.escapeHtml(camp.name)}</span>
+                ${P.statusMarkHtml(camp.status === "active" ? "ok" : "warn", camp.status === "active" ? "Active" : "Paused")}
+              </div>
+              <div class="segments" role="radiogroup" aria-label="Campaign risk dial">
+                ${[["conservative", "Conservative"], ["balanced", "Balanced"], ["blitz", "Blitz"], ["lockdown", "Lockdown"]].map(([v, l]) => `<button type="button" class="segment${camp.riskDial === v ? " active" : ""}" data-risk="${v}">${l}</button>`).join("")}
+              </div>
+              <div class="chip-row">
+                <button type="button" class="btn ${camp.billingArmed ? "btn-destructive" : "btn-outline"} btn-sm" data-toggle-billing>${camp.billingArmed ? "Disarm Billing" : "Arm Billing"}</button>
+                <button type="button" class="btn btn-outline btn-sm" data-toggle-camp-status>${camp.status === "paused" ? "Resume Campaign" : "Pause Campaign"}</button>
+                <button type="button" class="btn btn-outline btn-sm" data-toggle-autopilot>${state.autopilotOn ? "Stop Autopilot" : "Start Autopilot"}</button>
+                <button type="button" class="btn btn-secondary btn-sm" data-run-daemon-tick ${isLockdownActive() ? 'disabled title="Blocked: emergency lockdown halts autopilot dispatch."' : ""}>Run Autopilot Tick</button>
+              </div>
+              <div class="muted tabular" style="font-size:0.75rem">Ticks: ${state.daemonTicks} · Last: 14:12:04Z</div>
+            </section>
+          </div>
+
+          <div class="grid-2" data-proto-id="cmd-closed-loop">
+            <section class="card card-compact stack-sm" data-proto-id="cmd-core-pressure">
+              <div class="row-between">
+                <strong>Core Pressure &amp; Backpressure</strong>
+                ${P.statusMarkHtml("ok", "Nominal")}
+              </div>
+              <div class="muted" style="font-size:0.75rem">Paused queues: none · 0 overdue reviews · 2 outbound waiting · <span class="mono">GET /api/core-pressure</span></div>
+            </section>
+            <section class="card card-compact stack-sm" data-proto-id="cmd-attribution-webhook">
+              <div class="row-between">
+                <strong>Network Attribution Webhook</strong>
+                ${P.statusMarkHtml("ok", "HMAC Verified")}
+              </div>
+              <div class="muted" style="font-size:0.75rem">Closed-loop 18+ verified signups synced into Thompson bandit · <span class="mono">POST /api/webhooks/network-attribution</span></div>
+            </section>
+          </div>
+        </div>`;
+      }
+
+      function renderGrowth() {
+        const pts = [18, 26, 34, 41, 53, 62, 74];
+        const svgPoints = pts.map((v, i) => `${30 + i * 75},${110 - v}`).join(" ");
+        const days = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+        const cohorts = [
+          { week: "2026-11-10", size: 42, d1: 76, d3: 64, d7: 55, d14: 48, d30: 41, driver: "Local Gmail VIP Salons" },
+          { week: "2026-11-17", size: 58, d1: 81, d3: 69, d7: 60, d14: 52, d30: 45, driver: "La Cabra QR Table Cards" },
+          { week: "2026-11-24", size: 64, d1: 78, d3: 67, d7: 58, d14: 50, d30: null, driver: "Creator Shorts #12" },
+          { week: "2026-12-01", size: 39, d1: 84, d3: 72, d7: null, d14: null, d30: null, driver: "SoHo Builder Dinner" },
+        ];
+        const sliceCatalog = {
+          channel: [
+            { label: "Local Gmail", verified_signups: 41, spend_cents: 21000, meetings: 24, stop_events: 0 },
+            { label: "QR Print", verified_signups: 68, spend_cents: 52000, meetings: 28, stop_events: 1 },
+            { label: "Creator Video", verified_signups: 54, spend_cents: 48000, meetings: 18, stop_events: 2 },
+            { label: "Street Teams", verified_signups: 29, spend_cents: 31000, meetings: 12, stop_events: 0 },
+          ],
+          city: [
+            { label: "NYC", verified_signups: 112, spend_cents: 84000, meetings: 49, stop_events: 2 },
+            { label: "SF", verified_signups: 54, spend_cents: 44000, meetings: 23, stop_events: 1 },
+            { label: "LA", verified_signups: 26, spend_cents: 24000, meetings: 10, stop_events: 0 },
+          ],
+          desire_lane: [
+            { label: "Soulmate & Dating", verified_signups: 68, spend_cents: 51000, meetings: 27, stop_events: 1 },
+            { label: "Ideal Friends", verified_signups: 54, spend_cents: 38000, meetings: 25, stop_events: 1 },
+            { label: "Money & Work", verified_signups: 41, spend_cents: 35000, meetings: 18, stop_events: 1 },
+            { label: "Elite Serendipity", verified_signups: 29, spend_cents: 28000, meetings: 12, stop_events: 0 },
+          ],
+          app: [
+            { label: "ntwrk.party", verified_signups: 74, spend_cents: 56000, meetings: 36, stop_events: 1 },
+            { label: "slop.date", verified_signups: 62, spend_cents: 49000, meetings: 24, stop_events: 1 },
+            { label: "friends.help", verified_signups: 34, spend_cents: 27000, meetings: 14, stop_events: 1 },
+            { label: "peon.biz", verified_signups: 22, spend_cents: 20000, meetings: 8, stop_events: 0 },
+          ],
+        };
+        const sliceRows = sliceCatalog[state.sliceDim] || sliceCatalog.channel;
+        const maxSliceVal = Math.max(1, ...sliceRows.map((r) => r[state.sliceMetric] || 0));
+        const fmtSlice = (val) => state.sliceMetric === "spend_cents" ? formatUsd(val) : String(val);
+
+        return `<div class="stack" data-proto-id="mkt-ws-growth">
+          <section class="card card-compact row-between" data-proto-id="growth-filters">
+            <div class="chip-row">
+              <select class="select" style="width:9rem;height:2rem;font-size:0.75rem" data-an-city aria-label="Filter by city">
+                <option value="all"${state.analyticsCity === "all" ? " selected" : ""}>All Cities</option>
+                ${CITIES.map((c) => `<option value="${c.code}"${state.analyticsCity === c.code ? " selected" : ""}>${c.label}</option>`).join("")}
+              </select>
+              <select class="select" style="width:8.5rem;height:2rem;font-size:0.75rem" data-an-app aria-label="Filter by app">
+                ${[["all", "All Apps"], ["ntwrk", "ntwrk.party"], ["slop", "slop.date"], ["peon", "peon.biz"], ["friends", "friends.help"]].map(([v, l]) => `<option value="${v}"${state.analyticsApp === v ? " selected" : ""}>${l}</option>`).join("")}
+              </select>
+              <input class="input" type="date" style="width:8.5rem;height:2rem;font-size:0.75rem" aria-label="From date" value="${P.escapeHtml(state.analyticsFrom)}" data-an-from />
+              <input class="input" type="date" style="width:8.5rem;height:2rem;font-size:0.75rem" aria-label="To date" value="${P.escapeHtml(state.analyticsTo)}" data-an-to />
+              <div class="segments">
+                ${["1h", "1d", "1w"].map((g) => `<button type="button" class="segment${state.analyticsGran === g ? " active" : ""}" data-an-gran="${g}">${g}</button>`).join("")}
+              </div>
+            </div>
+            <div class="chip-row">
+              <button type="button" class="btn btn-ghost btn-sm" data-an-reset>Reset</button>
+              <button type="button" class="btn btn-outline btn-sm" data-export="CSV">Export Attribution CSV</button>
+              <button type="button" class="btn btn-outline btn-sm" data-export="JSON">Export Attribution JSON</button>
+            </div>
+          </section>
+
+          <section class="card card-compact stack-sm" data-proto-id="growth-velocity">
+            <div class="row-between">
+              <strong>Growth Velocity &amp; Spend</strong>
+              <div class="segments">
+                ${[["line", "Line"], ["area", "Area"], ["bar", "Bar"]].map(([v, l]) => `<button type="button" class="segment${state.tsVariant === v ? " active" : ""}" data-ts-var="${v}">${l}</button>`).join("")}
+              </div>
+            </div>
+            <svg viewBox="0 0 540 130" style="width:100%;height:8.5rem" role="img" aria-label="Growth velocity trend chart">
+              ${state.tsVariant === "bar"
+                ? pts.map((v, i) => `<rect x="${18 + i * 75}" y="${115 - v}" width="32" height="${v}" rx="3" fill="var(--chart-1)"/>`).join("")
+                : `${state.tsVariant === "area" ? `<polygon points="30,115 ${svgPoints} 480,115" fill="var(--chart-1)" opacity="0.18"/>` : ""}
+                   <polyline points="${svgPoints}" fill="none" stroke="var(--chart-1)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+                   ${pts.map((v, i) => `<circle cx="${30 + i * 75}" cy="${110 - v}" r="3.5" fill="var(--chart-1)"/>`).join("")}`}
+            </svg>
+          </section>
+
+          <section class="stack-sm" data-proto-id="growth-bandit-tuner">
+            <div class="row-between">
+              <strong>Bandit Arm Controls &amp; Weight Tuner</strong>
+              <div class="chip-row">
+                <button type="button" class="btn btn-primary btn-sm" data-open-modal="add-arm" data-proto-id="add-arm-btn">Add Bandit Arm</button>
+                <button type="button" class="btn btn-outline btn-sm" data-rebalance ${state.banditArms.length === 0 ? "disabled" : ""}>Rebalance Thompson Weights</button>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead><tr><th>Arm</th><th>Track</th><th>Signups</th><th>Spend</th><th>STOPs</th><th>Weight %</th><th>Status</th><th>Controls</th></tr></thead>
+                <tbody>
+                  ${state.banditArms.map((a) => `<tr>
+                    <td><strong>${P.escapeHtml(a.label)}</strong></td>
+                    <td class="muted">${P.escapeHtml(a.track)}</td>
+                    <td class="tabular">${a.signups}</td>
+                    <td class="tabular">${formatUsd(a.spendCents)}</td>
+                    <td class="tabular">${a.stopEvents}</td>
+                    <td><div class="chip-row"><input class="input tabular" style="width:4rem;height:1.75rem;font-size:0.75rem" type="number" min="0" max="100" value="${Math.round(a.weight * 100)}" data-arm-w="${a.id}" /><button type="button" class="btn btn-outline btn-sm" data-set-arm-w="${a.id}">Set</button></div></td>
+                    <td>${P.statusMarkHtml(a.status === "killed" ? "destructive" : a.status === "paused" ? "warn" : "ok", a.status)}</td>
+                    <td><div class="chip-row">
+                      <button type="button" class="btn btn-outline btn-sm" data-toggle-arm="${a.id}">${a.status === "paused" ? "Resume" : "Pause"}</button>
+                      <button type="button" class="btn ${a.status === "killed" ? "btn-outline" : "btn-destructive"} btn-sm" data-kill-arm="${a.id}">${a.status === "killed" ? "Revive" : "Kill"}</button>
+                    </div></td>
+                  </tr>`).join("")}
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <section class="stack-sm" data-proto-id="growth-attribution">
+            <div class="row-between">
+              <strong>Channel Attribution &amp; ROI</strong>
+              <div class="segments">
+                ${[["first_touch", "First touch"], ["last_touch", "Last touch"], ["linear", "Linear"]].map(([v, l]) => `<button type="button" class="segment${state.attribution === v ? " active" : ""}" data-attr="${v}">${l}</button>`).join("")}
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead><tr><th>Channel</th><th>Desire Lane</th><th>Visits</th><th>Verified 18+</th><th>Meetings</th><th>Retained D30</th><th>Spend</th><th>CAC</th><th>Visit → 18+</th></tr></thead>
+                <tbody>
+                  <tr><td>Local Gmail</td><td class="muted">Elite Serendipity</td><td class="tabular">118</td><td class="tabular">41</td><td class="tabular">24</td><td class="tabular">19</td><td class="tabular">$210</td><td class="tabular">$5.12</td><td class="tabular">34.7%</td></tr>
+                  <tr><td>QR Print</td><td class="muted">Soulmate &amp; Dating</td><td class="tabular">210</td><td class="tabular">68</td><td class="tabular">28</td><td class="tabular">21</td><td class="tabular">$520</td><td class="tabular">$7.65</td><td class="tabular">32.4%</td></tr>
+                  <tr><td>Creator Video</td><td class="muted">Ideal Friends</td><td class="tabular">184</td><td class="tabular">54</td><td class="tabular">18</td><td class="tabular">14</td><td class="tabular">$480</td><td class="tabular">$8.89</td><td class="tabular">29.3%</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <div class="grid-2">
+            <section class="card card-compact stack-sm" data-proto-id="growth-heatmap">
+              <div class="row-between">
+                <strong>7×24 Outreach Timing Heatmap</strong>
+                <div class="segments">
+                  ${[["reply", "Reply %"], ["click", "Click %"], ["stop", "STOP %"], ["sent", "Sent"]].map(([v, l]) => `<button type="button" class="segment${state.heatmapMetric === v ? " active" : ""}" data-hm="${v}">${l}</button>`).join("")}
+                </div>
+              </div>
+              <div class="heatmap-grid">
+                ${days.map((d, di) => `<span class="muted" style="font-size:0.6875rem">${d}</span>` + Array.from({ length: 24 }, (_, h) => {
+                  const quiet = h < 9 || h > 20;
+                  const op = quiet ? 0.06 : (0.18 + (((di * 5 + h * 3) % 7) * 0.11)).toFixed(2);
+                  return `<div class="heat-cell" style="opacity:${op}" title="${d} ${String(h).padStart(2, "0")}:00"></div>`;
+                }).join("")).join("")}
+              </div>
+            </section>
+
+            <section class="stack-sm" data-proto-id="growth-desire-lanes">
+              <strong>Desire-Lane Pipeline &amp; Air-Gap</strong>
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead><tr><th>Lane</th><th>Air-Gap</th><th>Verified</th><th>Venues</th><th>VIPs</th><th>Videos</th></tr></thead>
+                  <tbody>
+                    <tr><td>Soulmate &amp; Dating</td><td class="muted">Romance (isolated)</td><td class="tabular">68</td><td class="tabular">4</td><td class="tabular">2</td><td class="tabular">3</td></tr>
+                    <tr><td>Money &amp; Work</td><td class="muted">Economic Work (isolated)</td><td class="tabular">41</td><td class="tabular">2</td><td class="tabular">5</td><td class="tabular">1</td></tr>
+                    <tr><td>Ideal Friends</td><td class="muted">Social General</td><td class="tabular">54</td><td class="tabular">8</td><td class="tabular">3</td><td class="tabular">2</td></tr>
+                    <tr><td>Elite Serendipity</td><td class="muted">High Trust Curated</td><td class="tabular">29</td><td class="tabular">4</td><td class="tabular">6</td><td class="tabular">1</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          </div>
+
+          <section class="stack-sm" data-proto-id="growth-supply-demand">
+            <div class="row-between">
+              <strong>Supply vs Demand (k ≥ 5)</strong>
+              ${P.statusMarkHtml("primary", "Privacy-safe k ≥ 5 floor")}
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead><tr><th>City</th><th>Desire Lane</th><th>Supply</th><th>Demand</th><th>Privacy Status</th></tr></thead>
+                <tbody>
+                  ${state.supplyDemandCells.map((cell) => {
+                    const suppressed = cell.suppressed || cell.supply === null || cell.demand === null || (cell.supply > 0 && cell.supply < 5) || (cell.demand > 0 && cell.demand < 5);
+                    return `<tr>
+                      <td class="mono">${P.escapeHtml(cell.city.toUpperCase())}</td>
+                      <td class="muted">${P.escapeHtml(cell.lane)}</td>
+                      <td class="tabular${suppressed ? " muted" : ""}">${suppressed ? "&lt; 5 (suppressed)" : cell.supply}</td>
+                      <td class="tabular${suppressed ? " muted" : ""}">${suppressed ? "&lt; 5 (suppressed)" : cell.demand}</td>
+                      <td>${P.statusMarkHtml(suppressed ? "warn" : "ok", suppressed ? "< 5 (suppressed)" : "k ≥ 5 visible")}</td>
+                    </tr>`;
+                  }).join("")}
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <div class="grid-2">
+            <section class="stack-sm" data-proto-id="growth-cohorts">
+              <div class="row-between">
+                <strong>Cohort Retention &amp; Drivers</strong>
+                <span class="muted" style="font-size:0.75rem">Privacy floor: k ≥ 5</span>
+              </div>
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead><tr><th>Cohort</th><th>Size</th><th>D1</th><th>D3</th><th>D7</th><th>D14</th><th>D30</th><th>Top Driver</th></tr></thead>
+                  <tbody>
+                    ${cohorts.map((c) => `<tr>
+                      <td class="mono">${c.week}</td>
+                      <td class="tabular">${c.size}</td>
+                      <td class="tabular">${c.d1}%</td>
+                      <td class="tabular">${c.d3}%</td>
+                      <td class="tabular">${c.d7 != null ? `${c.d7}%` : "—"}</td>
+                      <td class="tabular">${c.d14 != null ? `${c.d14}%` : "—"}</td>
+                      <td class="tabular">${c.d30 != null ? `${c.d30}%` : "—"}</td>
+                      <td class="muted">${P.escapeHtml(c.driver)}</td>
+                    </tr>`).join("")}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+
+            <section class="card card-compact stack-sm" data-proto-id="growth-slice">
+              <div class="row-between">
+                <strong>Slice &amp; Dice Explorer</strong>
+                <div class="chip-row">
+                  <select class="select" style="width:9.5rem;height:2rem;font-size:0.75rem" aria-label="Slice metric" data-slice-metric>
+                    ${[["verified_signups", "Verified 18+"], ["spend_cents", "Spend USD"], ["meetings", "Meetings"], ["stop_events", "STOP Events"]].map(([v, l]) => `<option value="${v}"${state.sliceMetric === v ? " selected" : ""}>${l}</option>`).join("")}
+                  </select>
+                  <select class="select" style="width:8rem;height:2rem;font-size:0.75rem" aria-label="Slice dimension" data-slice-dim>
+                    ${[["channel", "Channel"], ["city", "City"], ["desire_lane", "Desire Lane"], ["app", "App"]].map(([v, l]) => `<option value="${v}"${state.sliceDim === v ? " selected" : ""}>${l}</option>`).join("")}
+                  </select>
+                </div>
+              </div>
+              <div class="stack-sm">
+                ${sliceRows.map((r) => {
+                  const val = r[state.sliceMetric] || 0;
+                  const pct = Math.round((val / maxSliceVal) * 100);
+                  return `<div class="stack-sm" style="gap:0.2rem">
+                    <div class="row-between" style="font-size:0.75rem">
+                      <span>${P.escapeHtml(r.label)}</span>
+                      <span class="mono tabular">${fmtSlice(val)}</span>
+                    </div>
+                    <div class="progress-track"><div class="progress-fill" style="width:${pct}%"></div></div>
+                  </div>`;
+                }).join("")}
+              </div>
+            </section>
+          </div>
+        </div>`;
+      }
+
+      function renderOutreach() {
+        const g = gmailFlags();
+        const isEmail = state.outreachChannel === "gmail_local" || state.outreachChannel === "email";
+        const isDirect = isEmail && state.recipientMode === "direct";
+        const isReview = isEmail && state.deliveryMode === "gmail_draft";
+        const isDirectSend = isEmail && state.deliveryMode === "gmail_send";
+        const sentCount = state.outreachMessages.filter((m) => m.status === "sent" || m.status === "replied").length;
+        const repliedCount = state.outreachMessages.filter((m) => m.status === "replied").length;
+        const blockedCount = state.outreachMessages.filter((m) => m.status.startsWith("blocked") || m.status === "failed").length;
+        const filtered = state.outreachMessages.filter((m) => {
+          if (state.outreachFilter === "pending") return m.status === "queued" || m.status === "drafted" || m.status.startsWith("gmail_");
+          if (state.outreachFilter === "sent") return m.status === "sent";
+          if (state.outreachFilter === "replied") return m.status === "replied";
+          if (state.outreachFilter === "blocked") return m.status.startsWith("blocked") || m.status === "failed";
+          return true;
+        });
+
+        const lockdown = isLockdownActive();
+        const selectedContact = state.humans.find((h) => h.id === state.outreachContactId);
+        const composerTargetEmail = isDirect ? (state.directEmail.trim() || state.gmailAccount) : (selectedContact ? selectedContact.email : state.gmailAccount);
+        const composerContactBlocked = isContactBlocked(composerTargetEmail, isDirect ? null : selectedContact);
+        const warmupExhausted = isDirectSend && state.gmailWarmupUsed >= state.gmailWarmupCap;
+        const outreachBlockReason = lockdown
+          ? "Emergency lockdown active — outreach dispatch is halted."
+          : composerContactBlocked
+            ? "Recipient is STOPped, banned, or suppressed."
+            : warmupExhausted
+              ? `Daily Gmail warm-up cap reached (${state.gmailWarmupUsed}/${state.gmailWarmupCap}).`
+              : (isDirectSend && !g.sendReady)
+                ? "Direct send is off (drafts only) — switch to Prepare Gmail draft, or enable MARKETING_GMAIL_SEND_ENABLED=1 + allowlist."
+                : (isDirect && isReview && !g.ready)
+                  ? "Local Gmail connection is not ready."
+                  : "";
+        const bdOrder = ["prospect", "enriched", "pitched", "negotiating", "contracted", "kit_shipped", "live", "audited"];
+        const vidStages = ["trend", "script", "voice_render", "qa", "published", "measured"];
+
+        return `<div class="stack" data-proto-id="mkt-ws-outreach">
+          <div class="row-between">
+            <div class="segments" role="radiogroup" aria-label="Outreach pipeline section" data-proto-id="outreach-subtabs">
+              ${[["bd", "Venues & BD"], ["vip", "VIP Salons"], ["video", "Video Factory"], ["inbox", "Outreach & Local Gmail"], ["ads", "Paid Ads"]].map(([v, l]) => `<button type="button" class="segment${state.outreachSub === v ? " active" : ""}" data-outreach-sub="${v}" data-proto-id="sub-${v}">${l}</button>`).join("")}
+            </div>
+            <div class="chip-row">
+              <button type="button" class="btn btn-outline btn-sm" data-dispatch-pending ${lockdown ? 'disabled title="Blocked: emergency lockdown halts outreach dispatch."' : ""}>Dispatch Pending</button>
+            </div>
+          </div>
+
+          ${state.outreachSub === "inbox" || state.outreachSub === "vip" ? renderGmailPanel() : ""}
+
+          ${state.outreachSub === "bd" ? `<div class="stack" data-proto-id="outreach-bd">
+            <div class="row-between">
+              <strong>Venue Business Development Pipeline</strong>
+              <button type="button" class="btn btn-primary btn-sm" data-open-modal="new-bd">New BD Deal</button>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead><tr><th>Venue</th><th>Stage</th><th>Offer</th><th>DTMF Callback</th><th>Contract</th><th>Actions</th></tr></thead>
+                <tbody>
+                  ${state.deals.map((d) => {
+                    const nextStage = bdOrder[bdOrder.indexOf(d.stage) + 1];
+                    const bdBlock = bdAdvanceBlockReason(d, nextStage);
+                    return `<tr>
+                    <td><div><strong>${P.escapeHtml(d.venueName)}</strong></div><div class="muted" style="font-size:0.75rem">${P.escapeHtml(d.vertical)} · ${P.escapeHtml(d.contactEmail)}</div></td>
+                    <td class="muted">${P.escapeHtml(d.stage)}</td>
+                    <td class="tabular">${formatUsd(d.offeredCents)}</td>
+                    <td>${d.dtmf ? P.statusMarkHtml("ok", "Verified") : `<button type="button" class="btn btn-outline btn-sm" data-open-dtmf="${d.id}" data-proto-id="dtmf-btn-${d.id}">DTMF Verify</button>`}</td>
+                    <td>${d.contractHash ? `<span class="mono muted">${P.escapeHtml(d.contractHash)}</span>` : `<button type="button" class="btn btn-outline btn-sm" data-gen-contract="${d.id}">Generate</button>`}</td>
+                    <td><div class="chip-row">
+                      <button type="button" class="btn btn-outline btn-sm" data-email-bd="${d.id}">Email</button>
+                      ${d.stage !== "audited" && d.stage !== "closed_lost" ? `<button type="button" class="btn btn-secondary btn-sm" data-adv-bd="${d.id}" ${bdBlock ? `disabled title="${P.escapeHtml(bdBlock)}"` : ""}>→ Advance</button>` : ""}
+                      ${d.stage !== "closed_lost" && d.stage !== "audited" ? `<button type="button" class="btn btn-ghost btn-sm" data-lost-bd="${d.id}">Close Lost</button>` : ""}
+                    </div></td>
+                  </tr>`;
+                  }).join("")}
+                </tbody>
+              </table>
+            </div>
+            <section class="card card-compact stack-sm" data-proto-id="outreach-qr-batches">
+              <div class="row-between">
+                <strong>Serialized QR Batches</strong>
+                <button type="button" class="btn btn-outline btn-sm" data-add-qr>New QR Batch</button>
+              </div>
+              <div class="grid-3">
+                ${state.qrBatches.map((b) => `<div class="stat-tile stack-sm">
+                  <div class="row-between"><span class="mono" style="font-weight:600">${P.escapeHtml(b.code)}</span><span class="muted tabular">${b.printQty} printed</span></div>
+                  <div class="row-between tabular"><span class="muted">${b.scans} scans</span><span class="tone-ok" style="font-weight:600">${b.verified} verified 18+</span></div>
+                  <div class="progress-track"><div class="progress-fill ok" style="width:${Math.round((b.verified / Math.max(1, b.scans)) * 100)}%"></div></div>
+                </div>`).join("")}
+              </div>
+            </section>
+          </div>` : ""}
+
+          ${state.outreachSub === "vip" ? `<div class="stack" data-proto-id="outreach-vip">
+            <div class="row-between">
+              <strong>VIP Salons &amp; High-Signal Invites (Local Gmail Primary)</strong>
+              <button type="button" class="btn btn-primary btn-sm" data-open-modal="new-vip">New VIP Prospect</button>
+            </div>
+            <div class="grid-2">
+              ${state.vips.map((v) => {
+                const vipBlocked = lockdown || isContactBlocked(v.email, null);
+                const vipSendBlocked = vipBlocked || !g.sendReady || state.gmailWarmupUsed >= state.gmailWarmupCap;
+                return `<div class="card card-compact stack-sm" data-proto-id="vip-card-${v.id}">
+                <div class="row-between">
+                  <div><strong>${P.escapeHtml(v.name)}</strong><div class="muted" style="font-size:0.75rem">${P.escapeHtml(v.archetype)} · ${P.escapeHtml(v.org)}</div></div>
+                  <div class="chip-row"><span class="tabular" style="font-weight:600">Score ${v.score}</span>${P.statusMarkHtml(v.status === "replied" ? "ok" : "primary", v.status)}</div>
+                </div>
+                <textarea class="textarea" style="min-height:4.5rem;font-size:0.75rem" aria-label="Editable invite draft for ${P.escapeHtml(v.name)}" data-vip-draft="${v.id}">${P.escapeHtml(v.draft)}</textarea>
+                <div class="chip-row">
+                  <input class="input" style="flex:1;height:2rem;font-size:0.75rem" value="${P.escapeHtml(v.email)}" data-vip-email="${v.id}" aria-label="VIP email" />
+                  <button type="button" class="btn btn-outline btn-sm" ${!g.ready || vipBlocked ? "disabled" : ""} data-vip-act="${v.id}:draft">Open Gmail Draft</button>
+                  <button type="button" class="btn btn-primary btn-sm" ${vipSendBlocked ? "disabled" : ""} data-vip-act="${v.id}:send">Send via Local Gmail</button>
+                  ${v.status === "invited" ? `<button type="button" class="btn btn-secondary btn-sm" data-vip-fu="${v.id}">Day-14 Follow-Up</button>` : ""}
+                </div>
+                ${v.followUp ? `<div class="alert alert-info" style="font-size:0.75rem">${P.escapeHtml(v.followUp)}</div>` : ""}
+              </div>`;
+              }).join("")}
+            </div>
+          </div>` : ""}
+
+          ${state.outreachSub === "video" ? `<div class="stack" data-proto-id="outreach-video">
+            <div class="row-between">
+              <strong>Video Factory &amp; FTC Script Linter</strong>
+              <button type="button" class="btn btn-primary btn-sm" data-open-modal="new-video">New Video Asset</button>
+            </div>
+            ${state.videos.map((v) => {
+              const nextVidStage = vidStages[vidStages.indexOf(v.stage) + 1];
+              const vidBlock = videoAdvanceBlockReason(v, nextVidStage);
+              return `<div class="card card-compact stack-sm" data-proto-id="video-card-${v.id}">
+              <div class="row-between">
+                <div class="chip-row"><strong>${P.escapeHtml(v.title)}</strong>${P.statusMarkHtml(v.stage === "published" ? "ok" : "primary", v.stage)}<span class="muted">${P.escapeHtml(v.platform)}</span></div>
+                <div class="chip-row">
+                  <span class="muted tabular">${v.views.toLocaleString()} views · ${v.ret3s}% 3s · ${v.signups} signups</span>
+                  ${P.statusMarkHtml(v.ftc ? "ok" : "warn", v.ftc ? "FTC #Ad" : "Missing FTC")}
+                  <button type="button" class="btn btn-outline btn-sm" data-lint-vid="${v.id}">Lint Script</button>
+                  <button type="button" class="btn btn-outline btn-sm" data-open-metrics="${v.id}">72h Metrics</button>
+                  ${v.stage !== "measured" ? `<button type="button" class="btn ${v.stage === "qa" ? "btn-primary" : "btn-secondary"} btn-sm" data-adv-vid="${v.id}" ${vidBlock ? `disabled title="${P.escapeHtml(vidBlock)}"` : ""}>${v.stage === "qa" ? "Approve and mark published" : "→ Advance"}</button>` : ""}
+                </div>
+              </div>
+              <div class="muted">${P.escapeHtml(v.hook)}</div>
+              <div class="stat-tile muted" style="font-size:0.75rem">${P.escapeHtml(v.script)}</div>
+              ${v.lint ? `<div class="alert ${v.lint.startsWith("FAIL") ? "alert-destructive" : "alert-ok"}" style="padding:0.5rem 0.75rem;font-size:0.75rem">${P.escapeHtml(v.lint)}</div>` : ""}
+            </div>`;
+            }).join("")}
+          </div>` : ""}
+
+          ${state.outreachSub === "inbox" ? `<div class="stack" data-proto-id="outreach-inbox">
+            <div class="kpi-grid-4">
+              <div class="kpi-card"><div class="kpi-top"><span class="kpi-val">${state.outreachMessages.length}</span></div><div class="kpi-label">Total Outreach</div></div>
+              <div class="kpi-card"><div class="kpi-top"><span class="kpi-val">${sentCount}</span>${P.statusMarkHtml("ok", "")}</div><div class="kpi-label">Sent &amp; Delivered</div></div>
+              <div class="kpi-card"><div class="kpi-top"><span class="kpi-val">${repliedCount}</span>${repliedCount > 0 ? P.statusMarkHtml("ok", "") : ""}</div><div class="kpi-label">Replies</div></div>
+              <div class="kpi-card"><div class="kpi-top"><span class="kpi-val">${blockedCount}</span>${blockedCount > 0 ? P.statusMarkHtml("warn", "") : ""}</div><div class="kpi-label">Blocked (STOP/Policy)</div></div>
+            </div>
+
+            <section class="card card-compact stack-sm" data-proto-id="outreach-composer">
+              <div class="row-between">
+                <div class="chip-row">
+                  <strong>Compose &amp; Dispatch Outreach</strong>
+                  <div class="segments" role="radiogroup" aria-label="Recipient input mode">
+                    <button type="button" class="segment${state.recipientMode === "contact" ? " active" : ""}" data-rec-mode="contact">Existing Contact</button>
+                    <button type="button" class="segment${state.recipientMode === "direct" ? " active" : ""}" data-rec-mode="direct" data-proto-id="direct-email-toggle">Direct / Self Email</button>
+                  </div>
+                  <button type="button" class="btn btn-ghost btn-sm" data-use-my-gmail data-proto-id="use-my-gmail-btn">Use my Gmail (${P.escapeHtml(state.gmailAccount)})</button>
+                </div>
+                <div class="segments" role="radiogroup" aria-label="Local Gmail delivery mode">
+                  <button type="button" class="segment${state.deliveryMode === "gmail_draft" ? " active" : ""}" data-del-mode="gmail_draft">Prepare Gmail draft</button>
+                  <button type="button" class="segment${state.deliveryMode === "gmail_send" ? " active" : ""}" data-del-mode="gmail_send">Send via Local Gmail</button>
+                  <button type="button" class="segment${state.deliveryMode === "standard" ? " active" : ""}" data-del-mode="standard">Queue Standard</button>
+                </div>
+              </div>
+              <div class="grid-4">
+                ${isDirect
+                  ? `<input class="input" style="height:2rem;font-size:0.75rem" aria-label="Direct recipient email" placeholder="${P.escapeHtml(state.gmailAccount)}" value="${P.escapeHtml(state.directEmail)}" data-direct-to />`
+                  : `<select class="select" style="height:2rem;font-size:0.75rem" aria-label="Contact" data-out-contact>
+                      ${state.humans.map((h) => `<option value="${h.id}"${state.outreachContactId === h.id ? " selected" : ""}>${P.escapeHtml(h.displayLabel)} (${P.escapeHtml(h.role)}) · ${P.escapeHtml(h.email)}${h.stopped ? " [STOP]" : h.banned ? " [BANNED]" : ""}</option>`).join("")}
+                    </select>`}
+                <select class="select" style="height:2rem;font-size:0.75rem" aria-label="Channel" data-out-channel>
+                  <option value="gmail_local"${state.outreachChannel === "gmail_local" ? " selected" : ""}>Local Gmail</option>
+                  <option value="email"${state.outreachChannel === "email" ? " selected" : ""}>Email</option>
+                  <option value="x"${state.outreachChannel === "x" ? " selected" : ""}>X</option>
+                </select>
+                <select class="select" style="height:2rem;font-size:0.75rem" aria-label="Sending agent" data-out-agent>
+                  ${state.agents.map((a) => `<option value="${a.id}"${state.outreachAgentId === a.id ? " selected" : ""}>${P.escapeHtml(a.name)}</option>`).join("")}
+                </select>
+                <input class="input" style="height:2rem;font-size:0.75rem" aria-label="Subject" placeholder="Subject" value="${P.escapeHtml(state.outreachSubject)}" data-out-subj />
+              </div>
+              <textarea class="textarea" aria-label="Outreach message body" placeholder="Write your email — CAN-SPAM AI disclosure, postal address, and unsubscribe footer are auto-appended." data-out-body>${P.escapeHtml(state.outreachBody)}</textarea>
+              <div class="${outreachBlockReason ? "tone-destructive" : "muted"}" style="font-size:0.75rem">
+                ${outreachBlockReason
+                  ? P.escapeHtml(outreachBlockReason)
+                  : "Auto-appended CAN-SPAM footer: AI disclosure · physical postal address · signed one-click unsubscribe + Reply STOP."}
+              </div>
+              <div class="row-between">
+                ${isReview && !isDirect
+                  ? `<label class="chip-row" style="font-size:0.75rem"><input type="checkbox" ${state.expectedEmailConfirmed ? "checked" : ""} data-exp-check /> Recipient expects this operational email.</label>`
+                  : `<span></span>`}
+                <button type="button" class="btn btn-primary btn-sm" data-submit-outreach data-proto-id="submit-outreach-btn" ${outreachBlockReason ? `disabled title="${P.escapeHtml(outreachBlockReason)}"` : ""}>
+                  ${isDirect ? (isDirectSend ? "Send Locally via Gmail" : "Open Draft in Chrome") : isDirectSend ? "Send Locally via Gmail" : isReview ? "Save for Chrome Draft" : "Queue Message"}
+                </button>
+              </div>
+            </section>
+
+            ${renderGmailReceipt()}
+
+            <div class="row-between">
+              <strong>Outreach Log (${filtered.length})</strong>
+              <div class="segments" role="radiogroup" aria-label="Filter outreach by status" data-proto-id="outreach-filter-chips">
+                ${[["all", "All"], ["pending", "Pending / Draft"], ["sent", "Sent"], ["replied", "Replied"], ["blocked", "Blocked / Failed"]].map(([v, l]) => `<button type="button" class="segment${state.outreachFilter === v ? " active" : ""}" data-out-filter="${v}">${l}</button>`).join("")}
+              </div>
+            </div>
+
+            <div class="table-wrap" data-proto-id="outreach-table">
+              <table class="data-table">
+                <thead><tr><th>Channel &amp; Dir</th><th>Recipient</th><th>Subject &amp; Summary</th><th>Status</th><th>Actions</th></tr></thead>
+                <tbody>
+                  ${filtered.map((m) => `<tr>
+                    <td><div><strong>${m.channel === "gmail_local" ? "Local Gmail" : "Email"}</strong></div><div class="muted" style="font-size:0.75rem">${m.direction}</div></td>
+                    <td><div><strong>${P.escapeHtml(m.recipient)}</strong></div><div class="muted" style="font-size:0.75rem">${P.escapeHtml(m.email)}</div></td>
+                    <td>
+                      <div style="font-weight:500">${P.escapeHtml(m.subject)}</div>
+                      <div class="muted truncate" style="max-width:22rem;font-size:0.75rem">${P.escapeHtml(m.body)}</div>
+                      <div class="chip-row muted" style="font-size:0.75rem;margin-top:0.15rem">
+                        <span>${P.escapeHtml(m.at)}</span>
+                        ${m.externalRef ? `<span class="mono">${P.escapeHtml(m.externalRef)}</span>` : ""}
+                      </div>
+                    </td>
+                    <td>${P.statusMarkHtml(m.status === "sent" || m.status === "replied" ? "ok" : m.status === "failed" || m.status.startsWith("blocked") ? "destructive" : "neutral", m.status === "gmail_review" ? "Open in Gmail" : m.status)}</td>
+                    <td><div class="chip-row">
+                      <button type="button" class="btn btn-ghost btn-sm" data-open-thread="${m.humanId}">Thread</button>
+                      ${m.status === "gmail_review" ? `<button type="button" class="btn btn-primary btn-sm" data-msg-act="${m.id}:sent">Confirm Sent</button><button type="button" class="btn btn-outline btn-sm" data-msg-act="${m.id}:gmail_discarded">Discarded</button>` : ""}
+                      ${m.status === "gmail_pending" || m.status === "queued" ? `<button type="button" class="btn btn-outline btn-sm" data-msg-act="${m.id}:gmail_review">Open Draft</button>` : ""}
+                      ${m.status === "failed" ? `<button type="button" class="btn btn-outline btn-sm" ${!g.sendReady || lockdown ? "disabled" : ""} data-msg-act="${m.id}:sent">Retry Send</button>` : ""}
+                    </div></td>
+                  </tr>`).join("")}
+                </tbody>
+              </table>
+            </div>
+          </div>` : ""}
+
+          ${state.outreachSub === "ads" ? `<div class="stack" data-proto-id="outreach-ads">
+            <div class="row-between">
+              <div>
+                <strong>Paid Ads Control</strong>
+                <div class="muted" style="font-size:0.75rem">Launch, pause, or resume paid acquisition campaigns across Meta, Google, TikTok, Reddit, and X.</div>
+              </div>
+              <button type="button" class="btn btn-primary btn-sm" data-open-modal="new-ad" data-proto-id="new-ad-btn" ${lockdown ? 'disabled title="Blocked: emergency lockdown halts paid ad creation."' : ""}>New Ad Campaign</button>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead><tr><th>Campaign</th><th>Platform</th><th>App &amp; City</th><th>Daily Budget</th><th>Status</th><th>Controls</th></tr></thead>
+                <tbody>
+                  ${state.adCampaigns.map((ad) => {
+                    const resumeBlocked = ad.status === "paused" && lockdown;
+                    return `<tr>
+                    <td><strong>${P.escapeHtml(ad.name)}</strong><div class="mono muted" style="font-size:0.75rem">${P.escapeHtml(ad.destinationUrl)}</div></td>
+                    <td>${P.escapeHtml(ad.platform.toUpperCase())}</td>
+                    <td class="muted">${P.escapeHtml(ad.appId)} · ${P.escapeHtml(ad.city.toUpperCase())}</td>
+                    <td class="tabular">${formatUsd(ad.dailyBudgetCents)}</td>
+                    <td>${P.statusMarkHtml(ad.status === "active" ? "ok" : ad.status === "failed" ? "destructive" : "warn", ad.status)}</td>
+                    <td><button type="button" class="btn btn-outline btn-sm" ${ad.status === "failed" || resumeBlocked ? `disabled title="${resumeBlocked ? "Blocked: emergency lockdown halts paid ads." : ""}"` : ""} data-toggle-ad="${ad.id}">${ad.status === "paused" ? "Resume" : "Pause"}</button></td>
+                  </tr>`;
+                  }).join("")}
+                </tbody>
+              </table>
+            </div>
+          </div>` : ""}
+        </div>`;
+      }
+
+      function renderFieldTrust() {
+        return `<div class="stack" data-proto-id="mkt-ws-fieldtrust">
+          <div class="segments" role="radiogroup" aria-label="Field and Trust section" data-proto-id="trust-subtabs">
+            ${[["ops", "Tasks, Proofs & Anti-Fraud"], ["humans", "Humans & STOP"], ["compliance", "Compliance & Audit Log"], ["intake", "Intake & Playbooks"]].map(([v, l]) => `<button type="button" class="segment${state.trustTab === v ? " active" : ""}" data-trust-tab="${v}" data-proto-id="trust-tab-${v}">${l}</button>`).join("")}
+          </div>
+
+          ${state.trustTab === "ops" ? `<div class="stack" data-proto-id="trust-ops">
+            <section class="stack-sm">
+              <div class="row-between">
+                <strong>Crowdsourcing Tasks</strong>
+                <div class="chip-row">
+                  <button type="button" class="btn btn-outline btn-sm" data-open-modal="hiring-packet">Hiring Packet</button>
+                  <button type="button" class="btn btn-primary btn-sm" data-open-modal="new-task">New Task</button>
+                </div>
+              </div>
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead><tr><th>Task</th><th>Kind &amp; Channel</th><th>Payout Rail</th><th>Budget</th><th>Status</th><th>Actions</th></tr></thead>
+                  <tbody>
+                    ${state.tasks.map((t) => `<tr>
+                      <td><strong>${P.escapeHtml(t.title)}</strong><div class="muted" style="font-size:0.75rem">${t.assignee ? `Assigned: ${P.escapeHtml(t.assignee)}` : "Unassigned"}</div></td>
+                      <td class="muted">${t.kind} · ${t.vendor}</td>
+                      <td><div class="chip-row"><span class="muted">${t.rail}</span>${t.rail !== "none" ? (t.hasW9 ? P.statusMarkHtml("ok", "W-9 on file") : t.amountCents > 50000 ? P.statusMarkHtml("warn", "W-9 required") : "") : ""}</div></td>
+                      <td class="tabular">${formatUsd(t.amountCents)}</td>
+                      <td>${P.statusMarkHtml(t.status === "paid" || t.status === "proof_verified" ? "ok" : "neutral", t.status)}</td>
+                      <td><div class="chip-row">
+                        ${t.proofVerified && t.status !== "paid" ? `<button type="button" class="btn btn-primary btn-sm" data-pay-task="${t.id}">Pay</button>` : `<span class="muted">—</span>`}
+                      </div></td>
+                    </tr>`).join("")}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+
+            <section class="stack-sm" data-proto-id="trust-proofs">
+              <div class="row-between">
+                <strong>Proof Review Queue</strong>
+                <button type="button" class="btn btn-outline btn-sm" data-open-modal="submit-proof">Submit Proof</button>
+              </div>
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead><tr><th>Task &amp; Proof</th><th>FTC / Geo / Release</th><th>Verified 18+</th><th>Verdict</th><th>Verifier Notes</th><th>Decision</th></tr></thead>
+                  <tbody>
+                    ${state.proofs.map((pr) => {
+                      const proofBlock = proofApprovalBlockReason(pr);
+                      return `<tr>
+                      <td><strong>${P.escapeHtml(pr.taskTitle)}</strong><div class="muted" style="font-size:0.75rem">${P.escapeHtml(pr.kind)}</div></td>
+                      <td><div class="chip-row">${P.statusMarkHtml(pr.ftc ? "ok" : "destructive", "FTC")}${P.statusMarkHtml(pr.geo ? "ok" : "warn", "Geo")}${P.statusMarkHtml(pr.release ? "ok" : "warn", "Release")}</div></td>
+                      <td class="tabular">${pr.signups}</td>
+                      <td>${P.statusMarkHtml(pr.verdict === "verified" ? "ok" : pr.verdict === "rejected" ? "destructive" : "warn", pr.verdict)}</td>
+                      <td>${pr.notes ? `<div style="font-size:0.75rem">${P.escapeHtml(pr.notes)}</div>` : `<span class="muted">—</span>`}</td>
+                      <td><div class="stack-sm">
+                        <div class="chip-row">
+                          <button type="button" class="btn btn-primary btn-sm" ${pr.verdict === "verified" || proofBlock ? "disabled" : ""} title="${P.escapeHtml(proofBlock)}" data-proof-act="${pr.id}:verified">Approve</button>
+                          <button type="button" class="btn btn-destructive btn-sm" ${pr.verdict === "rejected" ? "disabled" : ""} data-proof-act="${pr.id}:rejected">Reject</button>
+                        </div>
+                        ${proofBlock ? `<span class="tone-destructive" style="font-size:0.75rem">${P.escapeHtml(proofBlock)}</span>` : ""}
+                      </div></td>
+                    </tr>`;
+                    }).join("")}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+
+            <section class="stack-sm" data-proto-id="trust-antifraud">
+              <div class="row-between">
+                <strong>Anti-Fraud &amp; Sybil Ring Detection</strong>
+                <button type="button" class="btn btn-primary btn-sm" data-scan-sybil>Scan Sybil Rings</button>
+              </div>
+              ${state.sybilScanned ? `<div class="alert alert-warn">Quarantined 1 claim in ring-01 (VoIP carrier + shared device hash).</div>` : ""}
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead><tr><th>Claimant</th><th>Phone Line</th><th>Cluster</th><th>Amount</th><th>Status</th><th>Actions</th></tr></thead>
+                  <tbody>
+                    ${state.claims.map((c) => {
+                      const claimBlock = claimApprovalBlockReason(c);
+                      return `<tr>
+                      <td class="mono">${P.escapeHtml(c.claimant)}</td>
+                      <td class="muted">${P.escapeHtml(c.lineType)}</td>
+                      <td class="muted">${P.escapeHtml(c.cluster)}</td>
+                      <td class="tabular">${formatUsd(c.amountCents)}</td>
+                      <td><div class="chip-row">${P.statusMarkHtml(c.status === "approved" ? "ok" : c.status === "quarantined" || c.status === "rejected" ? "destructive" : "warn", c.status)}${!c.hasW9 && (c.amountCents > 50000 || /w-?9/i.test(c.reason || "")) ? P.statusMarkHtml("warn", "W-9 required") : c.hasW9 ? P.statusMarkHtml("ok", "W-9 on file") : ""}</div></td>
+                      <td><div class="stack-sm">
+                        <div class="chip-row">
+                          ${c.status !== "approved" ? `<button type="button" class="btn btn-outline btn-sm" ${claimBlock ? `disabled title="${P.escapeHtml(claimBlock)}"` : ""} data-claim-act="${c.id}:approved">Approve</button>` : ""}
+                          ${c.status !== "rejected" ? `<button type="button" class="btn btn-destructive btn-sm" data-claim-act="${c.id}:rejected">Reject</button>` : ""}
+                        </div>
+                        ${claimBlock && c.status !== "rejected" ? `<span class="tone-destructive" style="font-size:0.75rem">${P.escapeHtml(claimBlock)}</span>` : ""}
+                      </div></td>
+                    </tr>`;
+                    }).join("")}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          </div>` : ""}
+
+          ${state.trustTab === "humans" ? `<div class="grid-2" data-proto-id="trust-humans">
+            <section class="stack-sm">
+              <div class="row-between">
+                <strong>Human Partners</strong>
+                <button type="button" class="btn btn-primary btn-sm" data-open-modal="add-human">Add Human</button>
+              </div>
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead><tr><th>Partner</th><th>Role</th><th>Age</th><th>Fence &amp; Actions</th></tr></thead>
+                  <tbody>
+                    ${state.humans.map((h) => `<tr>
+                      <td><strong>${P.escapeHtml(h.displayLabel)}</strong><div class="muted" style="font-size:0.75rem">${P.escapeHtml(h.email)}${h.phone ? ` · <span class="mono">${P.escapeHtml(h.phone)}</span>` : ""}</div></td>
+                      <td class="muted">${P.escapeHtml(h.role)}</td>
+                      <td class="tabular">${h.age}</td>
+                      <td>${h.banned ? P.statusMarkHtml("destructive", "Banned") : h.stopped ? P.statusMarkHtml("destructive", "STOP") : `<div class="chip-row">
+                        <button type="button" class="btn btn-outline btn-sm" data-open-screen="${h.id}">Screen</button>
+                        <button type="button" class="btn btn-outline btn-sm" data-human-act="${h.id}:stop">STOP</button>
+                        <button type="button" class="btn btn-destructive btn-sm" data-human-act="${h.id}:ban">Ban</button>
+                      </div>`}</td>
+                    </tr>`).join("")}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+
+            <section class="stack-sm">
+              <strong>Global STOP Suppression Registry</strong>
+              <div class="card card-compact chip-row">
+                <input class="input" style="flex:1;height:2rem;font-size:0.75rem" placeholder="Email or E.164 phone (+1...)" value="${P.escapeHtml(state.supInput)}" data-sup-input />
+                <label class="chip-row" style="font-size:0.75rem"><input type="checkbox" ${state.supMinor ? "checked" : ""} data-sup-minor /> Minor</label>
+                <button type="button" class="btn btn-destructive btn-sm" data-add-sup>Suppress</button>
+              </div>
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead><tr><th>Contact Hash</th><th>Channel</th><th>Reason</th><th>Age Flag</th><th>Action</th></tr></thead>
+                  <tbody>
+                    ${state.suppressions.map((s) => `<tr>
+                      <td class="mono">${P.escapeHtml(s.hash)}</td>
+                      <td class="muted">${s.channel}</td>
+                      <td class="muted">${P.escapeHtml(s.reason)}</td>
+                      <td>${P.statusMarkHtml(s.isMinor ? "destructive" : "neutral", s.isMinor ? "Minor blocked" : "Adult STOP")}</td>
+                      <td>${!s.isMinor ? `<button type="button" class="btn btn-outline btn-sm" data-unsup="${s.hash}">Unsuppress</button>` : `<span class="muted">Permanent</span>`}</td>
+                    </tr>`).join("")}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          </div>` : ""}
+
+          ${state.trustTab === "compliance" ? `<div class="stack" data-proto-id="trust-compliance">
+            <section class="card card-compact stack-sm">
+              <div class="row-between">
+                <strong>Fail-Closed ComplianceGate &amp; Circuit Breakers</strong>
+                <span class="muted">local · Dry-run · GCRA + Warmup persisted</span>
+              </div>
+              <div class="chip-row">
+                ${state.breakers.map((b) => `<div class="stat-tile chip-row">
+                  ${P.statusMarkHtml(b.state === "open" ? "destructive" : b.state === "half_open" ? "warn" : "ok", b.state)}
+                  <span class="mono">${b.scope}${b.trips ? ` (${b.trips})` : ""}</span>
+                  <button type="button" class="btn btn-outline btn-sm" data-reset-breaker="${b.scope}">Reset</button>
+                </div>`).join("")}
+              </div>
+            </section>
+
+            <section class="stack-sm">
+              <strong>Operator Audit Log</strong>
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead><tr><th>Timestamp</th><th>Actor</th><th>Action</th><th>Target</th><th>Detail</th></tr></thead>
+                  <tbody>
+                    ${state.auditLog.map((e) => `<tr>
+                      <td class="mono muted">${e.at}</td>
+                      <td>${e.actor}</td>
+                      <td>${e.action}</td>
+                      <td class="muted">${e.target}</td>
+                      <td class="mono muted truncate" style="max-width:20rem" title="${P.escapeHtml(e.detail)}">${P.escapeHtml(e.detail)}</td>
+                    </tr>`).join("")}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          </div>` : ""}
+
+          ${state.trustTab === "intake" ? `<div class="grid-2" data-proto-id="trust-intake">
+            <section class="stack-sm">
+              <strong>Quality Intake Bridge</strong>
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead><tr><th>Platform &amp; City</th><th>Target App</th><th>Score</th><th>Status</th><th>Action</th></tr></thead>
+                  <tbody>
+                    ${state.intakeCandidates.map((c) => `<tr>
+                      <td>${P.escapeHtml(c.platform)} · ${P.escapeHtml(String(c.city || "").toUpperCase())}</td>
+                      <td class="muted">${P.escapeHtml(c.targetApp)}</td>
+                      <td class="tabular">${c.score}</td>
+                      <td>${P.statusMarkHtml(c.isMinor ? "destructive" : c.status === "promoted" ? "ok" : "neutral", c.isMinor ? "Minor blocked" : c.status)}</td>
+                      <td>${!c.isMinor && c.status !== "promoted" ? `<button type="button" class="btn btn-outline btn-sm" data-promote-intake="${c.id}">Promote</button>` : `<span class="muted">—</span>`}</td>
+                    </tr>`).join("")}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+
+            <section class="stack-sm">
+              <strong>10-Platform Playbooks Health</strong>
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead><tr><th>Platform</th><th>Sent</th><th>Reply %</th><th>STOP %</th><th>Status</th></tr></thead>
+                  <tbody>
+                    ${state.playbooks.map((p) => `<tr>
+                      <td>${p.platform}</td>
+                      <td class="tabular">${p.sent}</td>
+                      <td class="tabular">${(p.replyRate * 100).toFixed(1)}%</td>
+                      <td class="tabular">${(p.stopRate * 100).toFixed(1)}%</td>
+                      <td>${P.statusMarkHtml("ok", p.status)}</td>
+                    </tr>`).join("")}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+
+            <section class="card card-compact stack-sm" data-proto-id="field-luma-bridge">
+              <div class="row-between">
+                <strong>Luma Event Bridge &amp; Print Fliers</strong>
+                ${P.statusMarkHtml("ok", "Sanctioned API")}
+              </div>
+              <div class="muted" style="font-size:0.75rem">Syndicate sparse-zone walk-in friend meetups via Luma Plus (<span class="mono">POST /api/events/luma</span>) or queue QR flier print kits (<span class="mono">POST /api/print/fliers</span>).</div>
+            </section>
+          </div>` : ""}
+        </div>`;
+      }
+
+      function renderFleetOps() {
+        const g = gmailFlags();
+        const spans = [
+          { name: "agent.operator.tick", start: 0, width: 72, ms: "1840ms", tone: "ok" },
+          { name: "surplus.gpt-6-luna", start: 8, width: 52, ms: "1320ms", tone: "ok" },
+          { name: "guard.leak_check", start: 62, width: 10, ms: "14ms", tone: "ok" },
+          { name: "gmail_local.dispatch", start: 72, width: 26, ms: "690ms", tone: "ok" },
+        ];
+        return `<div class="stack" data-proto-id="mkt-ws-fleetops">
+          ${renderGmailPanel(`<button type="button" class="btn btn-ghost btn-sm" data-go-outreach-inbox>Open Full Outreach Composer</button>`)}
+
+          <section class="card card-compact stack-sm" data-proto-id="fleet-gmail-selftest">
+            <div class="row-between">
+              <strong>Quick Local Gmail Self-Test (Draft or Live Send)</strong>
+              <button type="button" class="btn btn-ghost btn-sm" data-fleet-use-self>Use my Gmail (${P.escapeHtml(state.gmailAccount)})</button>
+            </div>
+            <div class="grid-2">
+              <input class="input" style="height:2rem;font-size:0.75rem" aria-label="Test email recipient" value="${P.escapeHtml(state.fleetTestTo)}" data-ft-to />
+              <input class="input" style="height:2rem;font-size:0.75rem" aria-label="Test email subject" value="${P.escapeHtml(state.fleetTestSubject)}" data-ft-subj />
+            </div>
+            <textarea class="textarea" aria-label="Test email body" data-ft-body>${P.escapeHtml(state.fleetTestBody)}</textarea>
+            <div class="row-between">
+              <span class="muted" style="font-size:0.75rem">${g.sendReady ? "Auto-appended CAN-SPAM footer: AI disclosure · postal address · one-click unsubscribe + Reply STOP." : "Draft-only mode — enable MARKETING_GMAIL_SEND_ENABLED=1 + allowlist to unlock Send Test Email."}</span>
+              <div class="chip-row">
+                <button type="button" class="btn btn-outline btn-sm" ${!g.ready ? "disabled" : ""} data-ft-run="draft">Open Test Draft</button>
+                <button type="button" class="btn btn-primary btn-sm" ${!g.sendReady ? "disabled" : ""} data-ft-run="send">Send Test Email</button>
+              </div>
+            </div>
+          </section>
+
+          ${renderGmailReceipt()}
+
+          <section class="stack-sm" data-proto-id="fleet-agents">
+            <div class="row-between">
+              <strong>5-Agent Fleet</strong>
+              <div class="chip-row">
+                <input class="input" style="width:18rem;height:2rem;font-size:0.75rem" placeholder="Prompt (default: Review NYC funnel pressure...)" value="${P.escapeHtml(state.fleetPrompt)}" data-fleet-prompt />
+                <div class="segments" role="radiogroup" aria-label="Agent tick mode">
+                  <button type="button" class="segment${state.fleetTickMode === "live" ? " active" : ""}" data-tick-mode="live">Live LLM</button>
+                  <button type="button" class="segment${state.fleetTickMode === "dry_run" ? " active" : ""}" data-tick-mode="dry_run">Dry-Run</button>
+                </div>
+              </div>
+            </div>
+            <div class="grid-3">
+              ${state.agents.map((ag) => `<div class="card card-compact stack-sm" data-proto-id="agent-${ag.id}">
+                <div class="row-between">
+                  <div><strong>${P.escapeHtml(ag.name)}</strong><div class="muted" style="font-size:0.75rem">${ag.app} · failover ${ag.failover}</div></div>
+                  ${P.statusMarkHtml(ag.paused ? "warn" : "ok", ag.paused ? "Paused" : "Idle")}
+                </div>
+                <div class="row-between muted tabular" style="font-size:0.75rem"><span>Daily turns</span><span class="mono">${ag.turns}/${ag.cap}</span></div>
+                <div class="progress-track"><div class="progress-fill" style="width:${Math.round((ag.turns / ag.cap) * 100)}%"></div></div>
+                <div class="chip-row">
+                  <select class="select" style="width:6.5rem;height:2rem;font-size:0.75rem" data-ag-prov="${ag.id}">
+                    ${["surplus", "claude", "chatgpt", "gemini"].map((pr) => `<option value="${pr}"${ag.provider === pr ? " selected" : ""}>${pr}</option>`).join("")}
+                  </select>
+                  <button type="button" class="btn btn-primary btn-sm" data-tick-agent="${ag.id}" ${isLockdownActive() || ag.paused || ag.turns >= ag.cap ? `disabled title="${P.escapeHtml(isLockdownActive() ? "Blocked: emergency lockdown halts agent turns." : ag.paused ? "Agent is paused." : "Daily turn cap reached.")}"` : ""}>Tick</button>
+                  <button type="button" class="btn btn-outline btn-sm" data-pause-agent="${ag.id}">${ag.paused ? "Resume" : "Pause"}</button>
+                </div>
+                <div class="stat-tile muted" style="font-size:0.75rem">${P.escapeHtml(ag.last)}</div>
+              </div>`).join("")}
+            </div>
+          </section>
+
+          <section class="card card-compact stack-sm" data-proto-id="fleet-trajectory">
+            <div class="row-between"><strong>Trajectory Inspector</strong><span class="mono muted" style="font-size:0.75rem">trace:live-e2e · 4 spans · $0.0011</span></div>
+            ${spans.map((sp) => `<div class="waterfall-row">
+              <span class="mono">${sp.name}</span>
+              <div class="wf-track"><div class="wf-bar ${sp.tone}" style="left:${sp.start}%;width:${sp.width}%"></div></div>
+              <span class="mono muted tabular" style="text-align:right">${sp.ms}</span>
+            </div>`).join("")}
+          </section>
+
+          <section class="stack-sm" data-proto-id="fleet-devices">
+            <div class="row-between">
+              <strong>Device Telemetry</strong>
+              <div class="chip-row">
+                <div class="segments" role="radiogroup" aria-label="Device action mode">
+                  <button type="button" class="segment${!state.deviceLiveMode ? " active" : ""}" data-dev-mode="dry">Dry-Run</button>
+                  <button type="button" class="segment${state.deviceLiveMode ? " active" : ""}" data-dev-mode="live">Live</button>
+                </div>
+                <button type="button" class="btn btn-outline btn-sm" data-scan-devices>Scan Devices</button>
+                <button type="button" class="btn btn-primary btn-sm" data-open-modal="add-device">Add Device</button>
+              </div>
+            </div>
+            ${state.deviceDiagnostics ? `<div class="stat-tile mono muted" style="font-size:0.75rem" data-proto-id="device-diag">${P.escapeHtml(state.deviceDiagnostics)}</div>` : ""}
+            <div class="grid-2">
+              ${state.devices.map((d) => `<div class="card card-compact stack-sm" data-proto-id="device-${d.id}">
+                <div class="row-between">
+                  <div><strong>${P.escapeHtml(d.label)}</strong><div class="muted" style="font-size:0.75rem">${P.escapeHtml(String(d.platform || "").toUpperCase())} · ${P.escapeHtml(d.host)} · Day ${Number(d.day) || 0}</div></div>
+                  ${P.statusMarkHtml(d.status === "needs_takeover" ? "destructive" : "ok", d.status === "needs_takeover" ? "Needs Takeover" : "Online")}
+                </div>
+                <div class="mini-grid-3 tabular">
+                  <div class="stat-tile"><div class="stat-tile-k">Battery</div><div class="stat-tile-v">${d.battery}%</div></div>
+                  <div class="stat-tile"><div class="stat-tile-k">Temp</div><div class="stat-tile-v">${d.temp}°C</div></div>
+                  <div class="stat-tile"><div class="stat-tile-k">Actions</div><div class="stat-tile-v">${d.used}/${d.cap}</div></div>
+                </div>
+                <div class="chip-row">
+                  <button type="button" class="btn btn-outline btn-sm" data-dev-tap="${d.id}">${d.platform === "ios" ? "WDA Tap" : "ADB Tap"}</button>
+                  ${d.status === "needs_takeover" ? `<button type="button" class="btn btn-destructive btn-sm" data-resolve-takeover="${d.id}">Resolve Takeover</button>` : ""}
+                </div>
+              </div>`).join("")}
+            </div>
+          </section>
+
+          <div class="grid-2" data-proto-id="fleet-adapters">
+            <section class="stack-sm">
+              <strong>Core &amp; Paid Adapter Readiness</strong>
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead><tr><th>Adapter</th><th>Active Provider</th><th>Readiness</th></tr></thead>
+                  <tbody>
+                    <tr><td>Email</td><td class="muted">gmail_local (primary; Resend optional)</td><td>${P.statusMarkHtml(g.ready ? "ok" : "warn", g.ready ? "Ready" : "Connection unverified")}</td></tr>
+                    <tr><td>SMS / Phone</td><td class="muted">blooio (Digital Twin mock)</td><td>${P.statusMarkHtml("warn", "Mock HTTP")}</td></tr>
+                    <tr><td>Payouts</td><td class="muted">stripe_connect (dry-run)</td><td>${P.statusMarkHtml("warn", "Configured (dry-run)")}</td></tr>
+                    <tr><td>Lead Enrichment</td><td class="muted">apollo (Digital Twin mock)</td><td>${P.statusMarkHtml("warn", "Mock HTTP")}</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </section>
+
+            <section class="stack-sm">
+              <strong>Social &amp; Paid Ad Adapters</strong>
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead><tr><th>Kind</th><th>Platform</th><th>Status</th></tr></thead>
+                  <tbody>
+                    <tr><td class="muted">Social</td><td>Instagram / X / TikTok / Discord</td><td>${P.statusMarkHtml("warn", "Mock HTTP")}</td></tr>
+                    <tr><td class="muted">Paid Ads</td><td>Meta / Google / TikTok / Reddit / X</td><td>${P.statusMarkHtml("warn", "Mock HTTP")}</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          </div>
+
+          <section class="stack-sm" data-proto-id="fleet-mock-traffic">
+            <div class="row-between">
+              <strong>External HTTP Mock Traffic</strong>
+              <button type="button" class="btn btn-outline btn-sm" data-refresh-mock-traffic>Refresh Log</button>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead><tr><th>Service</th><th>Method</th><th>Path</th><th>Status</th><th>Latency</th></tr></thead>
+                <tbody>
+                  ${state.mockTraffic.map((tr) => `<tr>
+                    <td><strong>${P.escapeHtml(tr.service)}</strong></td>
+                    <td class="mono muted">${P.escapeHtml(tr.method)}</td>
+                    <td class="mono muted">${P.escapeHtml(tr.path)}</td>
+                    <td>${P.statusMarkHtml(tr.status >= 200 && tr.status < 300 ? "ok" : "destructive", String(tr.status))}</td>
+                    <td class="mono tabular">${tr.ms}ms</td>
+                  </tr>`).join("")}
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <section class="card card-compact stack-sm" data-proto-id="fleet-emulator-control">
+            <div class="row-between">
+              <strong>Emulator Control Plane, SimClock &amp; Inbound Simulator</strong>
+              ${P.statusMarkHtml("ok", "Zero-Egress Emulate")}
+            </div>
+            <div class="muted" style="font-size:0.75rem">Advance deterministic <span class="mono">SimClock</span> (<span class="mono">POST /api/emulators/simulate/clock</span>), arm service faults, or inject inbound Webhook, Gmail, Twilio DTMF, and Social events.</div>
+          </section>
+        </div>`;
+      }
+
+      function renderModal() {
+        const m = state.modal;
+        if (!m) return "";
+        if (m.type === "dtmf") {
+          const deal = state.deals.find((d) => d.id === m.dealId);
+          if (!deal) return "";
+          return `<div class="modal-backdrop" data-proto-id="modal-dtmf"><div class="modal-card">
+            <div class="row-between"><strong>DTMF Callback: ${P.escapeHtml(deal.venueName)}</strong><button type="button" class="btn btn-ghost btn-sm" data-close-modal>Close</button></div>
+            <div class="chip-row">
+              <input class="input" style="flex:1" value="${P.escapeHtml(deal.phone)}" readonly />
+              <button type="button" class="btn btn-outline btn-sm" data-dtmf-issue>Call &amp; Issue PIN</button>
+            </div>
+            ${m.pinIssued ? `<div class="stat-tile mono">Sandbox DTMF PIN: 482916</div>
+              <div class="chip-row">
+                <input class="input mono" style="flex:1" placeholder="Enter spoken 6-digit PIN" inputmode="numeric" maxlength="6" pattern="\\d{6}" value="${P.escapeHtml(m.pin || "")}" data-dtmf-input />
+                <button type="button" class="btn btn-primary btn-sm" data-dtmf-verify="${deal.id}">Verify PIN</button>
+              </div>` : ""}
+          </div></div>`;
+        }
+        if (m.type === "thread") {
+          const msgs = state.outreachMessages.filter((x) => x.humanId === m.humanId);
+          const title = msgs[0] ? msgs[0].recipient : m.humanId;
+          return `<div class="modal-backdrop" data-proto-id="modal-thread"><div class="modal-card">
+            <div class="row-between"><strong>Conversation Thread: ${P.escapeHtml(title)}</strong><button type="button" class="btn btn-ghost btn-sm" data-close-modal>Close</button></div>
+            <div class="stack-sm">
+              ${msgs.map((msg) => `<div class="stat-tile stack-sm">
+                <div class="row-between"><strong>${msg.direction} · ${msg.channel}</strong>${P.statusMarkHtml(msg.status === "sent" || msg.status === "replied" ? "ok" : "neutral", msg.status)}</div>
+                <div>${P.escapeHtml(msg.subject)}</div>
+                <div class="muted">${P.escapeHtml(msg.body)}</div>
+                <div class="row-between muted" style="font-size:0.75rem"><span>${msg.at}</span>${msg.externalRef ? `<span class="mono">${P.escapeHtml(msg.externalRef)}</span>` : ""}</div>
+              </div>`).join("")}
+            </div>
+          </div></div>`;
+        }
+        if (m.type === "new-ad") {
+          return `<div class="modal-backdrop" data-proto-id="modal-new-ad"><div class="modal-card">
+            <div class="row-between"><strong>Create Paid Ad Campaign</strong><button type="button" class="btn btn-ghost btn-sm" data-close-modal>Close</button></div>
+            <input class="input" placeholder="NYC Friends Launch" data-nad-name />
+            <div class="grid-2">
+              <select class="select" data-nad-platform>
+                <option value="meta">Meta Ads</option>
+                <option value="google">Google Ads</option>
+                <option value="tiktok">TikTok Ads</option>
+                <option value="reddit">Reddit Ads</option>
+                <option value="x">X Ads</option>
+              </select>
+              <input class="input" type="number" min="1" value="100" placeholder="Daily $" data-nad-budget />
+            </div>
+            <input class="input" value="https://ntwrk.party" placeholder="Destination URL" data-nad-url />
+            <div class="chip-row" style="justify-content:flex-end">
+              <button type="button" class="btn btn-outline btn-sm" data-close-modal>Cancel</button>
+              <button type="button" class="btn btn-primary btn-sm" data-save-ad>Create Campaign</button>
+            </div>
+          </div></div>`;
+        }
+        if (m.type === "new-campaign") {
+          return `<div class="modal-backdrop" data-proto-id="modal-new-campaign"><div class="modal-card">
+            <div class="row-between"><strong>Create Marketing Campaign</strong><button type="button" class="btn btn-ghost btn-sm" data-close-modal>Close</button></div>
+            <input class="input" placeholder="NYC Spring Launch" data-nc-name />
+            <div class="row-between">
+              <button type="button" class="btn btn-outline btn-sm" data-close-modal>Cancel</button>
+              <button type="button" class="btn btn-primary btn-sm" data-save-campaign>Create Campaign</button>
+            </div>
+          </div></div>`;
+        }
+        if (m.type === "add-arm") {
+          return `<div class="modal-backdrop" data-proto-id="modal-add-arm"><div class="modal-card">
+            <div class="row-between"><strong>Add Bandit Arm</strong><button type="button" class="btn btn-ghost btn-sm" data-close-modal>Close</button></div>
+            <input class="input" placeholder="SoHo Local Gmail Salons" data-na-label />
+            <div class="row-between">
+              <button type="button" class="btn btn-outline btn-sm" data-close-modal>Cancel</button>
+              <button type="button" class="btn btn-primary btn-sm" data-save-arm>Add Arm</button>
+            </div>
+          </div></div>`;
+        }
+        if (m.type === "screen") {
+          const h = state.humans.find((x) => x.id === m.humanId);
+          return `<div class="modal-backdrop" data-proto-id="modal-screen"><div class="modal-card">
+            <div class="row-between"><strong>Screen Applicant: ${P.escapeHtml(h ? h.displayLabel : "")}</strong><button type="button" class="btn btn-ghost btn-sm" data-close-modal>Close</button></div>
+            <textarea class="textarea" placeholder="Paste applicant reply text (18+ age gate + STOP fence)..." data-scr-reply></textarea>
+            <input class="input" type="number" value="24" data-scr-age aria-label="Stated age" />
+            <div class="row-between">
+              <button type="button" class="btn btn-outline btn-sm" data-close-modal>Cancel</button>
+              <button type="button" class="btn btn-primary btn-sm" data-run-screen="${m.humanId}">Run Screening</button>
+            </div>
+          </div></div>`;
+        }
+        if (m.type === "new-bd") {
+          return `<div class="modal-backdrop" data-proto-id="modal-new-bd"><div class="modal-card">
+            <div class="row-between"><strong>New Venue BD Deal</strong><button type="button" class="btn btn-ghost btn-sm" data-close-modal>Close</button></div>
+            <input class="input" placeholder="Venue name (e.g. Abraco East Village)" aria-label="Venue name" data-bd-name />
+            <div class="grid-2">
+              <select class="select" aria-label="City" data-bd-city>
+                ${CITIES.map((c) => `<option value="${c.code}"${c.code === state.selectedCity ? " selected" : ""}>${c.label}</option>`).join("")}
+              </select>
+              <select class="select" aria-label="Vertical" data-bd-vert>
+                ${[["ntwrk", "ntwrk.party"], ["slop", "slop.date"], ["peon", "peon.biz"], ["friends", "friends.help"]].map(([v, l]) => `<option value="${v}">${l}</option>`).join("")}
+              </select>
+            </div>
+            <div class="grid-2">
+              <input class="input" type="email" placeholder="Contact email" aria-label="Contact email" data-bd-email />
+              <input class="input" type="tel" placeholder="+12125550199" aria-label="Contact phone" data-bd-phone />
+            </div>
+            <input class="input" type="number" min="0" value="350" placeholder="Offer USD" aria-label="Offer USD" data-bd-offer />
+            <div class="row-between">
+              <button type="button" class="btn btn-outline btn-sm" data-close-modal>Cancel</button>
+              <button type="button" class="btn btn-primary btn-sm" data-save-bd>Create BD Deal</button>
+            </div>
+          </div></div>`;
+        }
+        if (m.type === "new-vip") {
+          return `<div class="modal-backdrop" data-proto-id="modal-new-vip"><div class="modal-card">
+            <div class="row-between"><strong>New VIP Prospect</strong><button type="button" class="btn btn-ghost btn-sm" data-close-modal>Close</button></div>
+            <input class="input" placeholder="Full name (e.g. Jordan Reyes)" aria-label="VIP name" data-vip-name />
+            <div class="grid-2">
+              <select class="select" aria-label="Archetype" data-vip-arch>
+                <option value="founder_builder">Founder / Builder</option>
+                <option value="research_lead">Research Lead</option>
+                <option value="community_host">Community Host</option>
+              </select>
+              <input class="input" placeholder="Organization" aria-label="Organization" data-vip-org />
+            </div>
+            <div class="grid-2">
+              <input class="input" type="email" placeholder="vip@example.com" aria-label="VIP email" data-vip-new-email />
+              <select class="select" aria-label="VIP city" data-vip-city>
+                ${CITIES.map((c) => `<option value="${c.code}"${c.code === state.selectedCity ? " selected" : ""}>${c.label}</option>`).join("")}
+              </select>
+            </div>
+            <textarea class="textarea" placeholder="Personalization hook (recent launch, essay, or salon topic)" aria-label="Personalization hook" data-vip-hook></textarea>
+            <div class="row-between">
+              <button type="button" class="btn btn-outline btn-sm" data-close-modal>Cancel</button>
+              <button type="button" class="btn btn-primary btn-sm" data-save-vip>Create VIP Prospect</button>
+            </div>
+          </div></div>`;
+        }
+        if (m.type === "new-video") {
+          return `<div class="modal-backdrop" data-proto-id="modal-new-video"><div class="modal-card">
+            <div class="row-between"><strong>New Video Asset</strong><button type="button" class="btn btn-ghost btn-sm" data-close-modal>Close</button></div>
+            <input class="input" placeholder="Video title (e.g. SoHo Espresso Hook #14)" aria-label="Video title" data-vid-title />
+            <select class="select" aria-label="Platform" data-vid-platform>
+              <option value="tiktok">TikTok</option>
+              <option value="instagram_reels">Instagram Reels</option>
+              <option value="youtube_shorts">YouTube Shorts</option>
+            </select>
+            <input class="input" placeholder="Opening 3-second hook" aria-label="Video hook" data-vid-hook />
+            <textarea class="textarea" aria-label="Video script" data-vid-script>#Ad Paid partnership with The Network. Watch what happened when 6 verified 18+ NYC locals met in person.</textarea>
+            <div class="row-between">
+              <button type="button" class="btn btn-outline btn-sm" data-close-modal>Cancel</button>
+              <button type="button" class="btn btn-primary btn-sm" data-save-video>Create Video Asset</button>
+            </div>
+          </div></div>`;
+        }
+        if (m.type === "metrics-video") {
+          const vid = state.videos.find((x) => x.id === m.videoId);
+          if (!vid) return "";
+          return `<div class="modal-backdrop" data-proto-id="modal-metrics-video"><div class="modal-card">
+            <div class="row-between"><strong>72h Metrics: ${P.escapeHtml(vid.title)}</strong><button type="button" class="btn btn-ghost btn-sm" data-close-modal>Close</button></div>
+            <div class="grid-3">
+              <label class="stack-sm" style="font-size:0.75rem"><span class="muted">Views</span><input class="input tabular" type="number" min="0" value="${vid.views}" data-vm-views /></label>
+              <label class="stack-sm" style="font-size:0.75rem"><span class="muted">3s Retention %</span><input class="input tabular" type="number" min="0" max="100" value="${vid.ret3s}" data-vm-ret /></label>
+              <label class="stack-sm" style="font-size:0.75rem"><span class="muted">Verified Signups</span><input class="input tabular" type="number" min="0" value="${vid.signups}" data-vm-signups /></label>
+            </div>
+            <div class="row-between">
+              <button type="button" class="btn btn-outline btn-sm" data-close-modal>Cancel</button>
+              <button type="button" class="btn btn-primary btn-sm" data-save-metrics="${vid.id}">Save 72h Metrics</button>
+            </div>
+          </div></div>`;
+        }
+        if (m.type === "hiring-packet") {
+          return `<div class="modal-backdrop" data-proto-id="modal-hiring-packet"><div class="modal-card">
+            <div class="row-between"><strong>Generate Hiring Packet</strong><button type="button" class="btn btn-ghost btn-sm" data-close-modal>Close</button></div>
+            <div class="grid-2">
+              <select class="select" aria-label="City" data-hp-city>
+                ${CITIES.map((c) => `<option value="${c.code}"${c.code === (m.city || state.selectedCity) ? " selected" : ""}>${c.label}</option>`).join("")}
+              </select>
+              <select class="select" aria-label="Role" data-hp-role>
+                <option value="street_fliering"${m.role === "street_fliering" ? " selected" : ""}>Street Fliering (18+)</option>
+                <option value="event_activation"${m.role === "event_activation" ? " selected" : ""}>Event Activation</option>
+                <option value="creator_video"${m.role === "creator_video" ? " selected" : ""}>Creator Video Shoot</option>
+                <option value="agency_booking"${m.role === "agency_booking" ? " selected" : ""}>Agency Booking</option>
+                <option value="rentahuman_courier"${m.role === "rentahuman_courier" ? " selected" : ""}>RentAHuman Courier</option>
+              </select>
+            </div>
+            <input class="input" type="number" min="22" value="${m.rate || 28}" aria-label="Hourly rate USD" data-hp-rate />
+            ${m.preview ? `<div class="stat-tile stack-sm" style="font-size:0.75rem" data-proto-id="hiring-packet-preview">
+              <strong>Generated Compliance Packet</strong>
+              <div class="muted">${P.escapeHtml(m.preview)}</div>
+            </div>` : ""}
+            <div class="row-between">
+              <button type="button" class="btn btn-outline btn-sm" data-close-modal>Close</button>
+              <button type="button" class="btn btn-primary btn-sm" data-gen-packet>Generate Packet</button>
+            </div>
+          </div></div>`;
+        }
+        if (m.type === "new-task") {
+          return `<div class="modal-backdrop" data-proto-id="modal-new-task"><div class="modal-card">
+            <div class="row-between"><strong>Create Crowdsourcing Task</strong><button type="button" class="btn btn-ghost btn-sm" data-close-modal>Close</button></div>
+            <input class="input" placeholder="Task title (e.g. East Village QR Handout Shift)" aria-label="Task title" data-tk-title />
+            <div class="grid-2">
+              <select class="select" aria-label="Task kind" data-tk-kind>
+                <option value="street_fliering">Street Fliering</option>
+                <option value="creator_video">Creator Video</option>
+                <option value="print_order">Print Order</option>
+              </select>
+              <select class="select" aria-label="Payout rail" data-tk-rail>
+                <option value="fiat_stripe">Fiat (Stripe Connect)</option>
+                <option value="none">None (Volunteer / Internal)</option>
+              </select>
+            </div>
+            <div class="grid-2">
+              <input class="input" type="number" min="0" value="160" aria-label="Budget USD" data-tk-budget />
+              <input class="input" placeholder="Assignee name" aria-label="Assignee" value="Devon Okafor" data-tk-assignee />
+            </div>
+            <label class="chip-row" style="font-size:0.75rem"><input type="checkbox" checked data-tk-w9 /> W-9 verified on file (required above $500/yr)</label>
+            <div class="row-between">
+              <button type="button" class="btn btn-outline btn-sm" data-close-modal>Cancel</button>
+              <button type="button" class="btn btn-primary btn-sm" data-save-task>Create Task</button>
+            </div>
+          </div></div>`;
+        }
+        if (m.type === "submit-proof") {
+          const pfKind = m.kind || "street_shift";
+          return `<div class="modal-backdrop" data-proto-id="modal-submit-proof"><div class="modal-card">
+            <div class="row-between"><strong>Submit Task Proof</strong><button type="button" class="btn btn-ghost btn-sm" data-close-modal>Close</button></div>
+            <select class="select" aria-label="Task" data-pf-task>
+              ${state.tasks.map((t) => `<option value="${t.id}"${m.taskId === t.id ? " selected" : ""}>${P.escapeHtml(t.title)}</option>`).join("")}
+            </select>
+            <div class="grid-2">
+              <select class="select" aria-label="Proof kind" data-pf-kind>
+                <option value="street_shift"${pfKind === "street_shift" ? " selected" : ""}>Street Shift Photo + Geo</option>
+                <option value="creator_video"${pfKind === "creator_video" ? " selected" : ""}>Creator Video Link</option>
+                <option value="event_checkin"${pfKind === "event_checkin" ? " selected" : ""}>Event Check-in</option>
+                <option value="print_receipt"${pfKind === "print_receipt" ? " selected" : ""}>Print Receipt</option>
+              </select>
+              <input class="input tabular" type="number" min="0" value="12" aria-label="Verified 18+ signups" data-pf-signups />
+            </div>
+            <div class="chip-row" style="font-size:0.75rem">
+              <label class="chip-row"><input type="checkbox" checked data-pf-ftc /> FTC #Ad</label>
+              <label class="chip-row"><input type="checkbox" checked data-pf-geo /> Geo verified</label>
+              <label class="chip-row"><input type="checkbox" checked data-pf-rel /> 18+ Release</label>
+            </div>
+            ${pfKind === "creator_video" ? `<div class="stat-tile stack-sm" style="font-size:0.75rem" data-proto-id="proof-triple-ftc">
+              <strong>Structured Creator Disclosure (Triple-FTC)</strong>
+              <div class="chip-row">
+                <label class="chip-row"><input type="checkbox" checked data-pf-native /> Native Commercial Toggle</label>
+                <label class="chip-row"><input type="checkbox" checked data-pf-overlay /> Visual #Ad Overlay</label>
+                <label class="chip-row"><input type="checkbox" checked data-pf-spoken /> Spoken Disclosure</label>
+              </div>
+              <input class="input" value="#Ad Paid partnership with The Network" aria-label="Creator caption or transcript" data-pf-caption />
+            </div>` : ""}
+            <input class="input" placeholder="Verifier notes (optional)" aria-label="Verifier notes" data-pf-notes />
+            <div class="row-between">
+              <button type="button" class="btn btn-outline btn-sm" data-close-modal>Cancel</button>
+              <button type="button" class="btn btn-primary btn-sm" data-save-proof>Submit Proof</button>
+            </div>
+          </div></div>`;
+        }
+        if (m.type === "add-human") {
+          return `<div class="modal-backdrop" data-proto-id="modal-add-human"><div class="modal-card">
+            <div class="row-between"><strong>Add Human Partner (18+ Required)</strong><button type="button" class="btn btn-ghost btn-sm" data-close-modal>Close</button></div>
+            <input class="input" placeholder="Display name" aria-label="Display name" data-hm-name />
+            <div class="grid-2">
+              <select class="select" aria-label="Partner role" data-hm-role>
+                <option value="street_worker">Street Worker</option>
+                <option value="creator">Creator</option>
+                <option value="venue">Venue Contact</option>
+                <option value="vip">VIP</option>
+                <option value="agency">Agency</option>
+                <option value="applicant">Applicant</option>
+              </select>
+              <input class="input tabular" type="number" min="13" max="99" value="26" aria-label="Age" data-hm-age />
+            </div>
+            <div class="grid-2">
+              <input class="input" type="email" placeholder="partner@example.com" aria-label="Partner email" data-hm-email />
+              <input class="input" type="tel" placeholder="+12125550199 (optional)" aria-label="Partner phone" data-hm-phone />
+            </div>
+            <div class="row-between">
+              <button type="button" class="btn btn-outline btn-sm" data-close-modal>Cancel</button>
+              <button type="button" class="btn btn-primary btn-sm" data-save-human>Add Human</button>
+            </div>
+          </div></div>`;
+        }
+        if (m.type === "add-device") {
+          return `<div class="modal-backdrop" data-proto-id="modal-add-device"><div class="modal-card">
+            <div class="row-between"><strong>Register Fleet Device</strong><button type="button" class="btn btn-ghost btn-sm" data-close-modal>Close</button></div>
+            <input class="input" placeholder="Label (e.g. iPhone 16 · NYC-03)" aria-label="Device label" data-dv-label />
+            <div class="grid-2">
+              <select class="select" aria-label="Platform" data-dv-platform>
+                <option value="ios">iOS (WDA / devicectl)</option>
+                <option value="android">Android (ADB)</option>
+              </select>
+              <input class="input" value="local-mac" aria-label="Host" data-dv-host />
+            </div>
+            <input class="input tabular" type="number" min="1" max="50" value="10" aria-label="Daily action cap" data-dv-cap />
+            <div class="row-between">
+              <button type="button" class="btn btn-outline btn-sm" data-close-modal>Cancel</button>
+              <button type="button" class="btn btn-primary btn-sm" data-save-device>Register Device</button>
+            </div>
+          </div></div>`;
+        }
+        return "";
+      }
+
+      function render() {
+        P.setBrand(state.brand.id);
+        const root = document.getElementById("app");
+        if (!state.authenticated) {
+          root.innerHTML = renderGate();
+          root.querySelector("[data-mkt-connect]")?.addEventListener("click", () => { state.authenticated = true; render(); dock.refresh(); });
+          return;
+        }
+
+        const g = gmailFlags();
+        const wsLabels = { command: "Command", analytics: "Growth & Analytics", outreach: "Outreach & Pipelines", trust: "Field & Trust", fleet: "Fleet & Ops" };
+        const body = state.workspace === "command" ? renderCommand()
+          : state.workspace === "analytics" ? renderGrowth()
+          : state.workspace === "outreach" ? renderOutreach()
+          : state.workspace === "trust" ? renderFieldTrust()
+          : renderFleetOps();
+
+        const gmailPillText = g.needsTakeover ? "Gmail: Action needed" : g.ready ? (g.sendReady ? "Gmail: Direct send" : "Gmail: Drafts only") : "Set up local Gmail";
+
+        const emergencyLockdown = state.campaigns.some((c) => c.riskDial === "lockdown");
+
+        root.innerHTML = `<div class="mkt-shell" data-proto-id="mkt-console">
+          <header class="topbar" data-proto-id="mkt-topbar">
+            <div class="chip-row">
+              <a class="wordmark" style="font-size:0.9375rem" href="index.html">
+                ${P.brandMarkSvg(state.brand.logo, 22)}
+                <span>Command Center</span>
+              </a>
+              <div class="segments" role="radiogroup" aria-label="Command Center workspace" data-proto-id="mkt-ws-tabs">
+                ${Object.entries(wsLabels).map(([id, l]) => `<button type="button" class="segment${state.workspace === id ? " active" : ""}" data-ws="${id}" data-proto-id="ws-${id}">${l}</button>`).join("")}
+              </div>
+            </div>
+            <div class="chip-row">
+              <select class="select camp-select" aria-label="Active campaign" data-top-camp>
+                ${state.campaigns.map((c) => {
+                  const short = c.name.length > 24 ? `${c.name.slice(0, 23)}…` : c.name;
+                  return `<option value="${c.id}"${c.id === state.selectedCampaignId ? " selected" : ""}>${P.escapeHtml(short)} (${c.city.toUpperCase()})</option>`;
+                }).join("")}
+              </select>
+              <select class="select brand-select" aria-label="Brand theme" data-top-brand>
+                ${Object.values(P.BRANDS).map((b) => `<option value="${b.id}"${state.brand.id === b.id ? " selected" : ""}>${b.domain}</option>`).join("")}
+              </select>
+              ${P.statusMarkHtml("ok", "Live SSE")}
+              <button type="button" class="btn btn-outline btn-sm" data-go-outreach-inbox data-proto-id="topbar-gmail-pill">${gmailPillText}</button>
+              <button type="button" class="btn btn-outline btn-sm" data-refresh-all>Refresh</button>
+            </div>
+          </header>
+
+          ${emergencyLockdown ? `<div class="alert alert-destructive" role="alert" style="border-radius:0;border-left:0;border-right:0;margin:0;display:flex;justify-content:space-between;align-items:center;gap:0.75rem" data-proto-id="mkt-lockdown-banner">
+            <div class="chip-row">${P.statusMarkHtml("destructive", "EMERGENCY LOCKDOWN")}<span>Lockdown is active — automated outreach, paid ad spend, and autopilot dispatch are halted.</span></div>
+            <div class="chip-row">
+              ${state.workspace !== "command" ? `<button type="button" class="btn btn-destructive btn-sm" data-ws="command">Open Campaign Controls</button>` : ""}
+              ${state.workspace !== "trust" ? `<button type="button" class="btn btn-outline btn-sm" data-ws="trust">Compliance Audit</button>` : ""}
+            </div>
+          </div>` : ""}
+
+          <div class="simbar" data-proto-id="mkt-simbar">
+            <div class="chip-row">
+              <button type="button" class="btn btn-primary btn-sm" data-sim-toggle>${state.simRunning ? "Pause" : "Play"}</button>
+              <button type="button" class="btn btn-outline btn-sm" data-sim-step="15">+15m</button>
+              <button type="button" class="btn btn-outline btn-sm" data-sim-step="60">+1h</button>
+              <button type="button" class="btn btn-outline btn-sm" data-sim-step="1440">+1d</button>
+              <span class="mono muted tabular">Day ${state.simDay} · ${String(state.simHour).padStart(2, "0")}:${String(state.simMin).padStart(2, "0")}</span>
+              <div class="segments">
+                ${["1x", "10x", "60x", "360x", "1000x", "Turbo"].map((sp) => `<button type="button" class="segment${state.simSpeed === sp ? " active" : ""}" data-sim-speed="${sp}">${sp}</button>`).join("")}
+              </div>
+            </div>
+            <div class="chip-row">
+              <select class="select" style="width:9.5rem;height:2rem;font-size:0.75rem" data-sim-scen>
+                ${["City Launch", "Viral Spike", "Platform Crackdown", "Cold Start", "High Volume Stress"].map((sc) => `<option value="${sc}"${state.simScenario === sc ? " selected" : ""}>${sc}</option>`).join("")}
+              </select>
+              <div class="segments">
+                ${["Canned", "Hybrid", "LLM"].map((rm) => `<button type="button" class="segment${state.simMode === rm ? " active" : ""}" data-sim-mode="${rm}">${rm}</button>`).join("")}
+              </div>
+              <span class="mono muted tabular">$${state.simBudgetSpent.toFixed(2)}/$${state.simBudgetLimit.toFixed(2)}</span>
+              <div class="chaos-wrap">
+                <button type="button" class="btn ${state.chaos.size > 0 ? "btn-destructive" : "btn-outline"} btn-sm" data-toggle-chaos-menu data-proto-id="sim-chaos-btn" aria-expanded="${state.chaosOpen ? "true" : "false"}">Chaos${state.chaos.size > 0 ? ` (${state.chaos.size})` : ""}</button>
+                ${state.chaosOpen ? `<div class="chaos-menu" data-proto-id="sim-chaos-menu">
+                  ${["429 Spike", "Shadowban Wave", "Gmail Bounce Storm", "STOP Storm", "Blooio Safety", "Meta Ads Latency", "Core Backlog"].map((ch) => `<button type="button" class="proto-pill${state.chaos.has(ch) ? " active" : ""}" style="justify-content:flex-start;text-align:left" data-chaos="${ch}">${state.chaos.has(ch) ? "✓ " : ""}${ch}</button>`).join("")}
+                </div>` : ""}
+              </div>
+              <span class="tabular">Score <strong>${state.simScore}</strong></span>
+              ${P.statusMarkHtml("ok", "Safe · 0")}
+            </div>
+          </div>
+
+          <main class="mkt-main">
+            <h1 class="ws-heading">${wsLabels[state.workspace]}</h1>
+            ${body}
+          </main>
+
+          <footer class="mkt-footer" data-proto-id="mkt-footer">
+            <span>slop.cash settlement hook · Locked off</span>
+            <span>marketingPolicy.md &amp; marketingDevice.md invariants enforced</span>
+          </footer>
+
+          <div class="toaster-bottom-left" role="status" data-proto-id="mkt-toaster">
+            ${renderToastsInner()}
+          </div>
+          ${renderModal()}
+        </div>`;
+
+        bindEvents(root);
+      }
+
+      function bindEvents(root) {
+        root.querySelectorAll("[data-ws]").forEach((el) => el.addEventListener("click", () => { state.workspace = el.getAttribute("data-ws"); render(); }));
+        root.querySelector("[data-top-camp]")?.addEventListener("change", (e) => {
+          state.selectedCampaignId = e.target.value;
+          const camp = activeCampaign();
+          if (camp) state.selectedCity = camp.city;
+          render();
+        });
+        root.querySelector("[data-top-brand]")?.addEventListener("change", (e) => { state.brand = P.setBrand(e.target.value); render(); dock.refresh(); });
+        root.querySelectorAll("[data-go-outreach-inbox]").forEach((el) => el.addEventListener("click", () => { state.workspace = "outreach"; state.outreachSub = "inbox"; render(); }));
+        root.querySelector("[data-refresh-all]")?.addEventListener("click", () => pushToast("ok", "Refreshed Command Center state."));
+
+        root.querySelector("[data-sim-toggle]")?.addEventListener("click", () => { state.simRunning = !state.simRunning; render(); });
+        root.querySelectorAll("[data-sim-step]").forEach((el) => el.addEventListener("click", () => {
+          const mins = Number(el.getAttribute("data-sim-step"));
+          const total = state.simDay * 1440 + state.simHour * 60 + state.simMin + mins;
+          state.simDay = Math.floor(total / 1440);
+          state.simHour = Math.floor((total % 1440) / 60);
+          state.simMin = total % 60;
+          state.simScore += 2;
+          render();
+        }));
+        root.querySelectorAll("[data-sim-speed]").forEach((el) => el.addEventListener("click", () => { state.simSpeed = el.getAttribute("data-sim-speed"); render(); }));
+        root.querySelector("[data-sim-scen]")?.addEventListener("change", (e) => { state.simScenario = e.target.value; pushToast("info", `Loaded ${state.simScenario}`); });
+        root.querySelectorAll("[data-sim-mode]").forEach((el) => el.addEventListener("click", () => { state.simMode = el.getAttribute("data-sim-mode"); render(); }));
+        root.querySelector("[data-toggle-chaos-menu]")?.addEventListener("click", () => { state.chaosOpen = !state.chaosOpen; render(); });
+        root.querySelectorAll("[data-chaos]").forEach((el) => el.addEventListener("click", () => {
+          const c = el.getAttribute("data-chaos");
+          if (state.chaos.has(c)) state.chaos.delete(c); else state.chaos.add(c);
+          render();
+        }));
+
+        root.querySelectorAll("[data-inspect-drop]").forEach((el) => el.addEventListener("click", () => { state.dropOffFocus = el.getAttribute("data-inspect-drop"); render(); }));
+        root.querySelector("[data-clear-drop]")?.addEventListener("click", () => { state.dropOffFocus = null; render(); });
+        root.querySelector("[data-cmd-city]")?.addEventListener("change", (e) => { state.selectedCity = e.target.value; render(); });
+        root.querySelector("[data-seed-city]")?.addEventListener("click", () => pushToast("ok", `Seeded ${state.selectedCity.toUpperCase()} launch pack & bandit arms.`));
+        root.querySelector("[data-discover-leads]")?.addEventListener("click", () => {
+          state.discoveredLeads.unshift({ id: `ld-${Date.now()}`, title: `${state.selectedCity.toUpperCase()} Indie Coffee Roasters`, category: "venue", score: 87, source: "socrata_open_data", contactHint: "team@roasters.example" });
+          pushToast("ok", `Discovered ${state.discoveredLeads.length} ${state.selectedCity.toUpperCase()} leads.`);
+        });
+        root.querySelectorAll("[data-convert-lead]").forEach((el) => el.addEventListener("click", () => {
+          const [id, target] = el.getAttribute("data-convert-lead").split(":");
+          const ld = state.discoveredLeads.find((x) => x.id === id);
+          if (!ld) return;
+          if (target === "bd") state.deals.unshift({ id: `bd-${Date.now()}`, venueName: ld.title, city: state.selectedCity, vertical: "ntwrk", contactEmail: ld.contactHint, phone: "+12125550199", offeredCents: 25000, stage: "prospect", dtmf: false, contractHash: null });
+          else state.vips.unshift({ id: `vip-${Date.now()}`, name: ld.title, archetype: "founder_builder", org: state.selectedCity.toUpperCase(), city: state.selectedCity, score: ld.score, status: "discovered", email: ld.contactHint, hook: "", draft: "", followUp: "" });
+          pushToast("ok", `Converted "${ld.title}" to ${target === "bd" ? "BD Deal" : "VIP Prospect"}.`);
+        }));
+        root.querySelector("[data-run-launch-sim]")?.addEventListener("click", () => pushToast("ok", `Simulated ${state.selectedCity.toUpperCase()} launch (15/15 blocking gates passed).`));
+        root.querySelectorAll("[data-risk]").forEach((el) => el.addEventListener("click", () => { activeCampaign().riskDial = el.getAttribute("data-risk"); pushToast("ok", `Risk dial set to ${activeCampaign().riskDial}`); }));
+        root.querySelector("[data-toggle-billing]")?.addEventListener("click", () => { activeCampaign().billingArmed = !activeCampaign().billingArmed; pushToast("ok", activeCampaign().billingArmed ? "Billing armed" : "Billing disarmed"); });
+        root.querySelector("[data-toggle-camp-status]")?.addEventListener("click", () => { const c = activeCampaign(); c.status = c.status === "paused" ? "active" : "paused"; pushToast("ok", `Campaign ${c.status}`); });
+        root.querySelector("[data-toggle-autopilot]")?.addEventListener("click", () => { state.autopilotOn = !state.autopilotOn; render(); });
+        root.querySelector("[data-run-daemon-tick]")?.addEventListener("click", () => {
+          if (isLockdownActive()) {
+            pushToast("destructive", "Blocked by policy: emergency lockdown halts autopilot dispatch.");
+            return;
+          }
+          state.daemonTicks += 1;
+          pushToast("ok", "Completed manual autopilot tick.");
+        });
+
+        root.querySelectorAll("[data-rebalance]").forEach((el) => el.addEventListener("click", () => pushToast("ok", "Rebalanced Thompson bandit weights.")));
+        root.querySelector("[data-an-city]")?.addEventListener("change", (e) => { state.analyticsCity = e.target.value; render(); });
+        root.querySelector("[data-an-app]")?.addEventListener("change", (e) => { state.analyticsApp = e.target.value; render(); });
+        root.querySelector("[data-an-from]")?.addEventListener("change", (e) => { state.analyticsFrom = e.target.value; render(); });
+        root.querySelector("[data-an-to]")?.addEventListener("change", (e) => { state.analyticsTo = e.target.value; render(); });
+        root.querySelectorAll("[data-an-gran]").forEach((el) => el.addEventListener("click", () => { state.analyticsGran = el.getAttribute("data-an-gran"); render(); }));
+        root.querySelector("[data-an-reset]")?.addEventListener("click", () => { state.analyticsCity = "all"; state.analyticsApp = "all"; state.analyticsFrom = ""; state.analyticsTo = ""; state.analyticsGran = "1d"; render(); });
+        root.querySelector("[data-slice-metric]")?.addEventListener("change", (e) => { state.sliceMetric = e.target.value; render(); });
+        root.querySelector("[data-slice-dim]")?.addEventListener("change", (e) => { state.sliceDim = e.target.value; render(); });
+        root.querySelectorAll("[data-export]").forEach((el) => el.addEventListener("click", () => pushToast("ok", `Exported attribution (${el.getAttribute("data-export")}).`)));
+        root.querySelectorAll("[data-ts-var]").forEach((el) => el.addEventListener("click", () => { state.tsVariant = el.getAttribute("data-ts-var"); render(); }));
+        root.querySelectorAll("[data-attr]").forEach((el) => el.addEventListener("click", () => { state.attribution = el.getAttribute("data-attr"); render(); }));
+        root.querySelectorAll("[data-hm]").forEach((el) => el.addEventListener("click", () => { state.heatmapMetric = el.getAttribute("data-hm"); render(); }));
+        root.querySelectorAll("[data-set-arm-w]").forEach((el) => el.addEventListener("click", () => {
+          const id = el.getAttribute("data-set-arm-w");
+          const inp = root.querySelector(`[data-arm-w="${id}"]`);
+          const arm = state.banditArms.find((a) => a.id === id);
+          if (arm && inp) { arm.weight = Math.max(0, Math.min(1, Number(inp.value) / 100)); pushToast("ok", `Updated "${arm.label}" weight.`); }
+        }));
+        root.querySelectorAll("[data-toggle-arm]").forEach((el) => el.addEventListener("click", () => {
+          const arm = state.banditArms.find((a) => a.id === el.getAttribute("data-toggle-arm"));
+          if (arm) { arm.status = arm.status === "paused" ? "active" : "paused"; render(); }
+        }));
+        root.querySelectorAll("[data-kill-arm]").forEach((el) => el.addEventListener("click", () => {
+          const arm = state.banditArms.find((a) => a.id === el.getAttribute("data-kill-arm"));
+          if (arm) { arm.status = arm.status === "killed" ? "active" : "killed"; if (arm.status === "killed") arm.weight = 0; render(); }
+        }));
+
+        root.querySelectorAll("[data-gmail-check]").forEach((el) => el.addEventListener("click", () => {
+          if (state.gmailState !== "direct_send" && state.gmailState !== "drafts_only") state.gmailState = "direct_send";
+          pushToast("ok", `Verified ${state.gmailAccount} in Chrome.`);
+        }));
+        root.querySelectorAll("[data-gmail-fix]").forEach((el) => el.addEventListener("click", () => { state.gmailState = el.getAttribute("data-gmail-fix"); pushToast("ok", "Chrome Local Gmail ready."); }));
+        root.querySelectorAll("[data-gmail-poll]").forEach((el) => el.addEventListener("click", () => {
+          state.lastGmailPoll.replies += 1;
+          pushToast("ok", `Polled Gmail: ${state.lastGmailPoll.replies} replies · 0 bounces · 0 STOPs · 0 minors`);
+        }));
+
+        root.querySelectorAll("[data-outreach-sub]").forEach((el) => el.addEventListener("click", () => { state.outreachSub = el.getAttribute("data-outreach-sub"); render(); }));
+        root.querySelector("[data-dispatch-pending]")?.addEventListener("click", () => {
+          if (isLockdownActive()) {
+            pushToast("destructive", "Blocked by policy: emergency lockdown halts outreach dispatch.");
+            return;
+          }
+          pushToast("ok", "Dispatched 1 live · 0 dry-run.");
+        });
+        root.querySelectorAll("[data-open-dtmf]").forEach((el) => el.addEventListener("click", () => { state.modal = { type: "dtmf", dealId: el.getAttribute("data-open-dtmf"), pinIssued: false, pin: "" }; render(); }));
+        root.querySelectorAll("[data-gen-contract]").forEach((el) => el.addEventListener("click", () => {
+          const d = state.deals.find((x) => x.id === el.getAttribute("data-gen-contract"));
+          if (d) { d.contractHash = "7c4e2b910a"; pushToast("ok", `Generated clickwrap contract for ${d.venueName}`); }
+        }));
+        root.querySelectorAll("[data-email-bd]").forEach((el) => el.addEventListener("click", () => {
+          const d = state.deals.find((x) => x.id === el.getAttribute("data-email-bd"));
+          if (d) {
+            state.outreachSub = "inbox";
+            state.recipientMode = "direct";
+            state.directEmail = d.contactEmail;
+            state.outreachSubject = `Venue partnership — ${d.venueName}`;
+            state.outreachBody = `Hi ${d.venueName} team, reaching out about hosting a curated ${d.city.toUpperCase()} gathering.`;
+            render();
+          }
+        }));
+        root.querySelectorAll("[data-adv-bd]").forEach((el) => el.addEventListener("click", () => {
+          const order = ["prospect", "enriched", "pitched", "negotiating", "contracted", "kit_shipped", "live", "audited"];
+          const d = state.deals.find((x) => x.id === el.getAttribute("data-adv-bd"));
+          if (d) {
+            const idx = order.indexOf(d.stage);
+            if (idx >= 0 && idx < order.length - 1) {
+              const nextStage = order[idx + 1];
+              const reason = bdAdvanceBlockReason(d, nextStage);
+              if (reason) {
+                pushToast("destructive", `Blocked: ${reason}`);
+                return;
+              }
+              d.stage = nextStage;
+              pushToast("ok", `Advanced ${d.venueName} to ${d.stage}`);
+            }
+          }
+        }));
+        root.querySelectorAll("[data-lost-bd]").forEach((el) => el.addEventListener("click", () => {
+          const d = state.deals.find((x) => x.id === el.getAttribute("data-lost-bd"));
+          if (d) { d.stage = "closed_lost"; pushToast("info", `Marked ${d.venueName} closed lost`); }
+        }));
+        root.querySelector("[data-add-qr]")?.addEventListener("click", () => {
+          state.qrBatches.unshift({ id: `qr-${Date.now()}`, code: `NYC-SOHO-0${state.qrBatches.length + 1}`, printQty: 250, scans: 0, verified: 0, dealId: null });
+          pushToast("ok", "Created serialized QR batch.");
+        });
+
+        root.querySelectorAll("[data-vip-draft]").forEach((el) => el.addEventListener("input", () => {
+          const v = state.vips.find((x) => x.id === el.getAttribute("data-vip-draft"));
+          if (v) v.draft = el.value;
+        }));
+        root.querySelectorAll("[data-vip-email]").forEach((el) => el.addEventListener("input", () => {
+          const v = state.vips.find((x) => x.id === el.getAttribute("data-vip-email"));
+          if (v) v.email = el.value;
+        }));
+        root.querySelectorAll("[data-vip-act]").forEach((el) => el.addEventListener("click", () => {
+          const [id, mode] = el.getAttribute("data-vip-act").split(":");
+          const v = state.vips.find((x) => x.id === id);
+          if (!v) return;
+          const g = gmailFlags();
+          if (isLockdownActive()) {
+            pushToast("destructive", "Blocked by policy: emergency lockdown halts VIP outreach.");
+            return;
+          }
+          if (isContactBlocked(v.email, null)) {
+            pushToast("destructive", "Blocked by policy: recipient is STOPped, banned, or suppressed.");
+            return;
+          }
+          if (mode === "send") {
+            if (!g.sendReady) {
+              pushToast("destructive", "Blocked by policy: Local Gmail direct send is not ready.");
+              return;
+            }
+            if (state.gmailWarmupUsed >= state.gmailWarmupCap) {
+              pushToast("destructive", `Blocked by policy: daily Gmail warm-up cap reached (${state.gmailWarmupUsed}/${state.gmailWarmupCap}).`);
+              return;
+            }
+            v.status = "invited";
+            state.gmailWarmupUsed += 1;
+          } else if (!g.ready) {
+            pushToast("destructive", "Blocked by policy: Local Gmail connection is not ready.");
+            return;
+          }
+          state.lastGmailReceipt = { at: new Date().toISOString(), action: mode === "send" ? "vip_send" : "vip_draft", ok: true, to: v.email, status: mode === "send" ? "sent" : "drafted", externalRef: "gmail:thread:19ad8b10cc42", reason: mode === "send" ? "Email sent locally via Gmail Chrome session." : "Opened draft in local Chrome." };
+          pushToast("ok", mode === "send" ? `VIP invite sent via Local Gmail to ${v.name}` : `Opened local Gmail draft for ${v.name}`);
+        }));
+        root.querySelectorAll("[data-vip-fu]").forEach((el) => el.addEventListener("click", () => {
+          const v = state.vips.find((x) => x.id === el.getAttribute("data-vip-fu"));
+          if (v) { v.followUp = `Day-14 Follow-Up drafted for ${v.name}: Quick note in case our NYC salon invite got buried — zero pressure.`; render(); }
+        }));
+
+        root.querySelectorAll("[data-lint-vid]").forEach((el) => el.addEventListener("click", () => {
+          const v = state.videos.find((x) => x.id === el.getAttribute("data-lint-vid"));
+          if (v) {
+            const text = `${v.title || ""} ${v.hook || ""} ${v.script || ""}`;
+            const hasFtc = Boolean(v.ftc) && /#ad|paid partnership/i.test(v.script || "");
+            const brandMix = /slop\.date/i.test(text) && /peon\.biz/i.test(text);
+            if (!hasFtc) {
+              v.ftc = false;
+              v.lintPass = false;
+              v.lint = "FAIL: Missing FTC #Ad / paid partnership disclosure.";
+              pushToast("destructive", `Lint failed for "${v.title}": missing FTC #Ad disclosure.`);
+            } else if (brandMix) {
+              v.lintPass = false;
+              v.lint = "FAIL: Brand isolation violation (cannot mix slop.date and peon.biz).";
+              pushToast("destructive", `Lint failed for "${v.title}": brand isolation violation.`);
+            } else {
+              v.ftc = true;
+              v.lintPass = true;
+              v.lint = "PASS: FTC #Ad disclosure present · 18+ adult-only copy · zero prohibited claims.";
+              pushToast("ok", `Lint passed for "${v.title}".`);
+            }
+          }
+        }));
+        root.querySelectorAll("[data-open-metrics]").forEach((el) => el.addEventListener("click", () => {
+          state.modal = { type: "metrics-video", videoId: el.getAttribute("data-open-metrics") };
+          render();
+        }));
+        root.querySelectorAll("[data-adv-vid]").forEach((el) => el.addEventListener("click", () => {
+          const stages = ["trend", "script", "voice_render", "qa", "published", "measured"];
+          const v = state.videos.find((x) => x.id === el.getAttribute("data-adv-vid"));
+          if (v) {
+            const i = stages.indexOf(v.stage);
+            if (i >= 0 && i < stages.length - 1) {
+              const nextStage = stages[i + 1];
+              const reason = videoAdvanceBlockReason(v, nextStage);
+              if (reason) {
+                pushToast("destructive", `Blocked: ${reason}`);
+                return;
+              }
+              v.stage = nextStage;
+              pushToast("ok", `Advanced "${v.title}" to ${v.stage}`);
+            }
+          }
+        }));
+
+        root.querySelectorAll("[data-rec-mode]").forEach((el) => el.addEventListener("click", () => { state.recipientMode = el.getAttribute("data-rec-mode"); render(); }));
+        root.querySelector("[data-use-my-gmail]")?.addEventListener("click", () => {
+          state.recipientMode = "direct";
+          state.outreachChannel = "gmail_local";
+          state.directEmail = state.gmailAccount;
+          if (!state.outreachSubject) state.outreachSubject = "Local Gmail self-test";
+          render();
+        });
+        root.querySelectorAll("[data-del-mode]").forEach((el) => el.addEventListener("click", () => { state.deliveryMode = el.getAttribute("data-del-mode"); render(); }));
+        root.querySelector("[data-direct-to]")?.addEventListener("input", (e) => { state.directEmail = e.target.value; });
+        root.querySelector("[data-out-contact]")?.addEventListener("change", (e) => { state.outreachContactId = e.target.value; render(); });
+        root.querySelector("[data-out-channel]")?.addEventListener("change", (e) => { state.outreachChannel = e.target.value; render(); });
+        root.querySelector("[data-out-agent]")?.addEventListener("change", (e) => { state.outreachAgentId = e.target.value; });
+        root.querySelector("[data-out-subj]")?.addEventListener("input", (e) => { state.outreachSubject = e.target.value; });
+        root.querySelector("[data-out-body]")?.addEventListener("input", (e) => { state.outreachBody = e.target.value; });
+        root.querySelector("[data-exp-check]")?.addEventListener("change", (e) => { state.expectedEmailConfirmed = e.target.checked; });
+        root.querySelector("[data-submit-outreach]")?.addEventListener("click", () => {
+          const g = gmailFlags();
+          const contact = state.humans.find((h) => h.id === state.outreachContactId);
+          const to = state.recipientMode === "direct" ? (state.directEmail.trim() || state.gmailAccount) : (contact ? contact.email : state.gmailAccount);
+          const subj = state.outreachSubject.trim() || "Local Gmail outreach";
+          const body = state.outreachBody.trim() || "Operational outreach check from The Network.";
+          const isSend = state.deliveryMode === "gmail_send";
+          const isReview = state.deliveryMode === "gmail_draft";
+          if (isLockdownActive()) {
+            state.lastGmailReceipt = { at: new Date().toISOString(), action: isSend ? "send" : "draft", ok: false, to, status: "blocked_lockdown", externalRef: null, reason: "Emergency lockdown active — outreach halted." };
+            pushToast("destructive", "Blocked by policy: emergency lockdown halts outreach dispatch.");
+            return;
+          }
+          if (isContactBlocked(to, state.recipientMode === "direct" ? null : contact)) {
+            state.lastGmailReceipt = { at: new Date().toISOString(), action: isSend ? "send" : "draft", ok: false, to, status: "blocked_stop", externalRef: null, reason: "Recipient is STOPped, banned, or suppressed." };
+            pushToast("destructive", "Blocked by policy: contact is STOPped, banned, or suppressed.");
+            return;
+          }
+          if (isSend && !g.sendReady) {
+            state.lastGmailReceipt = { at: new Date().toISOString(), action: "send", ok: false, to, status: "blocked_policy", externalRef: null, reason: "Local Gmail direct send is not enabled or requires verification." };
+            pushToast("destructive", "Blocked by policy: Local Gmail direct send is not ready.");
+            return;
+          }
+          if (isSend && state.gmailWarmupUsed >= state.gmailWarmupCap) {
+            state.lastGmailReceipt = { at: new Date().toISOString(), action: "send", ok: false, to, status: "blocked_cap", externalRef: null, reason: `Daily Gmail warm-up cap reached (${state.gmailWarmupUsed}/${state.gmailWarmupCap}).` };
+            pushToast("destructive", `Blocked by policy: daily Gmail warm-up cap reached (${state.gmailWarmupUsed}/${state.gmailWarmupCap}).`);
+            return;
+          }
+          if (!isSend && isReview && state.recipientMode === "direct" && !g.ready) {
+            pushToast("destructive", "Blocked by policy: Local Gmail connection is not ready.");
+            return;
+          }
+          if (isSend) state.gmailWarmupUsed += 1;
+          const ref = isSend ? `gmail:thread:19ad${String(Date.now()).slice(-6)}` : null;
+          state.outreachMessages.unshift({
+            id: `m-${Date.now()}`,
+            humanId: contact ? contact.id : "self",
+            recipient: state.recipientMode === "direct" ? to : (contact ? contact.displayLabel : to),
+            email: to,
+            channel: state.outreachChannel,
+            direction: "outbound",
+            subject: subj,
+            body,
+            status: isSend ? "sent" : (state.deliveryMode === "standard" ? "queued" : "gmail_review"),
+            externalRef: ref,
+            leakCheckPass: true,
+            at: "2026-12-03 14:16",
+          });
+          state.lastGmailReceipt = { at: new Date().toISOString(), action: isSend ? "send" : "draft", ok: true, to, status: isSend ? "sent" : "drafted", externalRef: ref, reason: isSend ? "Email sent locally via Gmail Chrome session." : "Draft opened in local Chrome." };
+          state.outreachSubject = "";
+          state.outreachBody = "";
+          pushToast("ok", isSend ? `Dispatched local Gmail to ${to}` : `Opened local Gmail draft to ${to}`);
+        });
+        root.querySelectorAll("[data-out-filter]").forEach((el) => el.addEventListener("click", () => { state.outreachFilter = el.getAttribute("data-out-filter"); render(); }));
+        root.querySelectorAll("[data-open-thread]").forEach((el) => el.addEventListener("click", (e) => { e.preventDefault(); state.modal = { type: "thread", humanId: el.getAttribute("data-open-thread") }; render(); }));
+        root.querySelectorAll("[data-msg-act]").forEach((el) => el.addEventListener("click", () => {
+          const [id, st] = el.getAttribute("data-msg-act").split(":");
+          const msg = state.outreachMessages.find((m) => m.id === id);
+          if (msg) {
+            if (st === "sent") {
+              if (isLockdownActive()) {
+                pushToast("destructive", "Blocked by policy: emergency lockdown halts outreach dispatch.");
+                return;
+              }
+              if (isContactBlocked(msg.email, state.humans.find((h) => h.id === msg.humanId))) {
+                pushToast("destructive", "Blocked by policy: recipient is STOPped, banned, or suppressed.");
+                return;
+              }
+              if (state.gmailWarmupUsed >= state.gmailWarmupCap) {
+                pushToast("destructive", `Blocked by policy: daily Gmail warm-up cap reached (${state.gmailWarmupUsed}/${state.gmailWarmupCap}).`);
+                return;
+              }
+              state.gmailWarmupUsed += 1;
+              msg.externalRef = "gmail:thread:19ad90aa11";
+            }
+            msg.status = st;
+            pushToast("ok", `Updated message status to ${st}.`);
+          }
+        }));
+
+        root.querySelectorAll("[data-trust-tab]").forEach((el) => el.addEventListener("click", () => { state.trustTab = el.getAttribute("data-trust-tab"); render(); }));
+        root.querySelectorAll("[data-pay-task]").forEach((el) => el.addEventListener("click", () => {
+          const t = state.tasks.find((x) => x.id === el.getAttribute("data-pay-task"));
+          if (t) {
+            if (isLockdownActive()) {
+              pushToast("destructive", "Blocked by policy: emergency lockdown halts payouts.");
+              return;
+            }
+            if (t.rail !== "none" && !activeCampaign().billingArmed) {
+              pushToast("destructive", "Blocked by policy: billing must be armed for paid payouts.");
+              return;
+            }
+            if (t.rail !== "none" && t.amountCents > 50000 && !t.hasW9) {
+              pushToast("destructive", "Blocked by policy: verified W-9 required over $500/yr.");
+              return;
+            }
+            if (!t.proofVerified) {
+              pushToast("destructive", "Blocked by policy: verified proof required before payout.");
+              return;
+            }
+            t.status = "paid";
+            pushToast("ok", `Recorded payout for "${t.title}".`);
+          }
+        }));
+        root.querySelectorAll("[data-proof-act]").forEach((el) => el.addEventListener("click", () => {
+          const [id, v] = el.getAttribute("data-proof-act").split(":");
+          const pr = state.proofs.find((x) => x.id === id);
+          if (pr) {
+            if (v === "verified") {
+              const reason = proofApprovalBlockReason(pr);
+              if (reason) {
+                pushToast("destructive", `Blocked: ${reason}`);
+                return;
+              }
+            }
+            pr.verdict = v; pr.notes = v === "verified" ? "Verified by operator." : "Rejected by operator."; pushToast("ok", `Proof marked ${v}.`);
+          }
+        }));
+        root.querySelectorAll("[data-toggle-ad]").forEach((el) => el.addEventListener("click", () => {
+          const ad = state.adCampaigns.find((x) => x.id === el.getAttribute("data-toggle-ad"));
+          if (ad) {
+            if (ad.status === "paused") {
+              if (isLockdownActive()) {
+                pushToast("destructive", "Blocked by policy: emergency lockdown halts paid ads.");
+                return;
+              }
+              if (!activeCampaign().billingArmed) {
+                pushToast("destructive", "Blocked by policy: billing must be armed to resume paid ads.");
+                return;
+              }
+            }
+            ad.status = ad.status === "paused" ? "active" : "paused";
+            pushToast("ok", `${ad.status === "active" ? "Resumed" : "Paused"} "${ad.name}".`);
+          }
+        }));
+        root.querySelector("[data-scan-sybil]")?.addEventListener("click", () => { state.sybilScanned = true; pushToast("info", "Sybil ring scan completed."); });
+        root.querySelectorAll("[data-claim-act]").forEach((el) => el.addEventListener("click", () => {
+          const [id, st] = el.getAttribute("data-claim-act").split(":");
+          const cl = state.claims.find((x) => x.id === id);
+          if (cl) {
+            if (st === "approved") {
+              const reason = claimApprovalBlockReason(cl);
+              if (reason) {
+                pushToast("destructive", `Blocked: ${reason}`);
+                return;
+              }
+            }
+            cl.status = st;
+            pushToast("ok", `Claim ${st}.`);
+          }
+        }));
+        root.querySelectorAll("[data-open-screen]").forEach((el) => el.addEventListener("click", () => { state.modal = { type: "screen", humanId: el.getAttribute("data-open-screen") }; render(); }));
+        root.querySelectorAll("[data-human-act]").forEach((el) => el.addEventListener("click", () => {
+          const [id, act] = el.getAttribute("data-human-act").split(":");
+          const h = state.humans.find((x) => x.id === id);
+          if (h) { if (act === "stop") h.stopped = true; else h.banned = true; pushToast("ok", `Updated ${h.displayLabel}: ${act.toUpperCase()}`); }
+        }));
+        root.querySelector("[data-sup-input]")?.addEventListener("input", (e) => { state.supInput = e.target.value; });
+        root.querySelector("[data-sup-minor]")?.addEventListener("change", (e) => { state.supMinor = e.target.checked; });
+        root.querySelector("[data-add-sup]")?.addEventListener("click", () => {
+          const raw = state.supInput.trim();
+          if (!raw) return;
+          state.suppressions.unshift({ hash: hashContact(raw), contact: raw.toLowerCase(), channel: raw.includes("@") ? "email" : "sms_opted_in", reason: state.supReason, isMinor: state.supMinor });
+          state.supInput = ""; state.supMinor = false;
+          pushToast("ok", "Added to global STOP suppression registry.");
+        });
+        root.querySelectorAll("[data-unsup]").forEach((el) => el.addEventListener("click", () => {
+          const hash = el.getAttribute("data-unsup");
+          state.suppressions = state.suppressions.filter((s) => s.hash !== hash);
+          pushToast("ok", "Removed non-minor suppression entry.");
+        }));
+        root.querySelectorAll("[data-reset-breaker]").forEach((el) => el.addEventListener("click", () => {
+          const b = state.breakers.find((x) => x.scope === el.getAttribute("data-reset-breaker"));
+          if (b) { b.state = "closed"; b.trips = 0; pushToast("ok", `Reset circuit breaker ${b.scope}`); }
+        }));
+        root.querySelectorAll("[data-promote-intake]").forEach((el) => el.addEventListener("click", () => {
+          const c = state.intakeCandidates.find((x) => x.id === el.getAttribute("data-promote-intake"));
+          if (c) { c.status = "promoted"; pushToast("ok", "Promoted intake candidate."); }
+        }));
+
+        root.querySelector("[data-fleet-use-self]")?.addEventListener("click", () => { state.fleetTestTo = state.gmailAccount; render(); });
+        root.querySelector("[data-ft-to]")?.addEventListener("input", (e) => { state.fleetTestTo = e.target.value; });
+        root.querySelector("[data-ft-subj]")?.addEventListener("input", (e) => { state.fleetTestSubject = e.target.value; });
+        root.querySelector("[data-ft-body]")?.addEventListener("input", (e) => { state.fleetTestBody = e.target.value; });
+        root.querySelectorAll("[data-ft-run]").forEach((el) => el.addEventListener("click", () => {
+          const mode = el.getAttribute("data-ft-run");
+          const g = gmailFlags();
+          const to = (state.fleetTestTo || state.gmailAccount).trim();
+          if (isLockdownActive()) {
+            pushToast("destructive", "Blocked by policy: emergency lockdown halts Local Gmail dispatch.");
+            return;
+          }
+          if (mode === "send") {
+            if (!g.sendReady) {
+              pushToast("destructive", "Blocked by policy: Local Gmail direct send is not ready.");
+              return;
+            }
+            if (state.gmailWarmupUsed >= state.gmailWarmupCap) {
+              pushToast("destructive", `Blocked by policy: daily Gmail warm-up cap reached (${state.gmailWarmupUsed}/${state.gmailWarmupCap}).`);
+              return;
+            }
+            state.gmailWarmupUsed += 1;
+          } else if (!g.ready) {
+            pushToast("destructive", "Blocked by policy: Local Gmail connection is not ready.");
+            return;
+          }
+          state.lastGmailReceipt = { at: new Date().toISOString(), action: mode, ok: true, to, status: mode === "send" ? "sent" : "drafted", externalRef: mode === "send" ? "gmail:thread:19adself01" : null, reason: mode === "send" ? "Email sent locally via Gmail Chrome session." : "Opened test draft in local Chrome." };
+          pushToast("ok", mode === "send" ? `Sent local Gmail test email to ${to}` : `Opened local Gmail test draft to ${to}`);
+        }));
+        root.querySelector("[data-fleet-prompt]")?.addEventListener("input", (e) => { state.fleetPrompt = e.target.value; });
+        root.querySelectorAll("[data-tick-mode]").forEach((el) => el.addEventListener("click", () => { state.fleetTickMode = el.getAttribute("data-tick-mode"); render(); }));
+        root.querySelectorAll("[data-ag-prov]").forEach((el) => el.addEventListener("change", (e) => {
+          const ag = state.agents.find((a) => a.id === el.getAttribute("data-ag-prov"));
+          if (ag) { ag.provider = e.target.value; pushToast("ok", `${ag.name} switched to ${ag.provider}`); }
+        }));
+        root.querySelectorAll("[data-tick-agent]").forEach((el) => el.addEventListener("click", () => {
+          const ag = state.agents.find((a) => a.id === el.getAttribute("data-tick-agent"));
+          if (ag) {
+            if (isLockdownActive()) {
+              pushToast("destructive", "Blocked by policy: emergency lockdown halts agent turns.");
+              return;
+            }
+            if (ag.paused) {
+              pushToast("destructive", `Blocked by policy: ${ag.name} is paused.`);
+              return;
+            }
+            if (ag.turns >= ag.cap) {
+              pushToast("destructive", `Blocked by policy: ${ag.name} reached daily turn cap (${ag.turns}/${ag.cap}).`);
+              return;
+            }
+            ag.turns += 1;
+            ag.last = `${state.fleetTickMode === "live" ? "surplus/gpt-6-luna" : "dry-run"} · Clean · 412 tok · $0.0009`;
+            pushToast("ok", `Ticked ${ag.name}`);
+          }
+        }));
+        root.querySelectorAll("[data-pause-agent]").forEach((el) => el.addEventListener("click", () => {
+          const ag = state.agents.find((a) => a.id === el.getAttribute("data-pause-agent"));
+          if (ag) { ag.paused = !ag.paused; render(); }
+        }));
+        root.querySelectorAll("[data-dev-mode]").forEach((el) => el.addEventListener("click", () => { state.deviceLiveMode = el.getAttribute("data-dev-mode") === "live"; render(); }));
+        root.querySelector("[data-scan-devices]")?.addEventListener("click", () => { state.deviceDiagnostics = "Scan diagnostics: adb=ok · devicectl=ok · android_found=1 · ios_found=1"; pushToast("ok", "Scanned connected devices (2 found)."); });
+        root.querySelectorAll("[data-dev-tap]").forEach((el) => el.addEventListener("click", () => pushToast("ok", `Ran ${state.deviceLiveMode ? "live" : "dry-run"} tap on ${el.getAttribute("data-dev-tap")}.`)));
+        root.querySelectorAll("[data-resolve-takeover]").forEach((el) => el.addEventListener("click", () => {
+          const d = state.devices.find((x) => x.id === el.getAttribute("data-resolve-takeover"));
+          if (d) { d.status = "online"; pushToast("ok", `Cleared takeover on ${d.label}`); }
+        }));
+        root.querySelector("[data-refresh-mock-traffic]")?.addEventListener("click", () => {
+          state.mockTraffic.unshift({ id: `mt-${Date.now()}`, service: "gmail_web", method: "GET", path: "/gmail/u/1/#inbox", status: 200, ms: 31 });
+          if (state.mockTraffic.length > 8) state.mockTraffic.pop();
+          pushToast("ok", "Refreshed External HTTP Mock Traffic log.");
+        });
+
+        root.querySelectorAll("[data-open-modal]").forEach((el) => el.addEventListener("click", () => { state.modal = { type: el.getAttribute("data-open-modal") }; render(); }));
+        root.querySelectorAll("[data-close-modal]").forEach((el) => el.addEventListener("click", () => { state.modal = null; render(); }));
+        root.querySelector("[data-dtmf-issue]")?.addEventListener("click", () => { if (state.modal) { state.modal.pinIssued = true; render(); } });
+        root.querySelector("[data-dtmf-input]")?.addEventListener("input", (e) => { if (state.modal) state.modal.pin = e.target.value.replace(/\D/g, "").slice(0, 6); });
+        root.querySelector("[data-dtmf-verify]")?.addEventListener("click", (e) => {
+          const pin = (state.modal && state.modal.pin ? String(state.modal.pin) : "").trim();
+          if (!/^\d{6}$/.test(pin)) {
+            pushToast("destructive", "Enter the 6-digit spoken DTMF PIN.", { toastOnly: true });
+            return;
+          }
+          const d = state.deals.find((x) => x.id === e.target.getAttribute("data-dtmf-verify"));
+          if (d) {
+            d.dtmf = true;
+            if (d.contractHash) d.stage = "contracted";
+          }
+          state.modal = null;
+          pushToast("ok", "Verified 6-digit DTMF callback PIN.");
+        });
+        root.querySelector("[data-save-ad]")?.addEventListener("click", () => {
+          if (isLockdownActive()) {
+            pushToast("destructive", "Blocked by policy: emergency lockdown halts paid ad creation.", { toastOnly: true });
+            return;
+          }
+          if (!activeCampaign().billingArmed) {
+            pushToast("destructive", "Blocked by policy: billing must be armed before creating paid ads.", { toastOnly: true });
+            return;
+          }
+          const nameEl = root.querySelector("[data-nad-name]");
+          const platEl = root.querySelector("[data-nad-platform]");
+          const budEl = root.querySelector("[data-nad-budget]");
+          const urlEl = root.querySelector("[data-nad-url]");
+          const name = (nameEl && nameEl.value.trim()) || "NYC Friends Launch";
+          const platform = (platEl && platEl.value) || "meta";
+          const dailyBudgetCents = Math.max(100, Math.round((Number(budEl ? budEl.value : 100) || 100) * 100));
+          const destinationUrl = (urlEl && urlEl.value.trim()) || "https://ntwrk.party";
+          state.adCampaigns.unshift({ id: `ad-${Date.now()}`, platform, appId: "ntwrk", city: state.selectedCity, name, dailyBudgetCents, destinationUrl, status: "active" });
+          state.modal = null;
+          pushToast("ok", `Created ${platform.toUpperCase()} ad campaign "${name}".`);
+        });
+        root.querySelector("[data-save-campaign]")?.addEventListener("click", () => {
+          const inp = root.querySelector("[data-nc-name]");
+          const name = (inp && inp.value.trim()) || "NYC Spring Launch";
+          const id = `camp-${Date.now()}`;
+          state.campaigns.unshift({ id, name, city: state.selectedCity, appId: "all", riskDial: "conservative", billingArmed: false, status: "active", monthlyBudgetCents: 1000000, spentCents: 0, reservedCents: 0 });
+          state.selectedCampaignId = id;
+          state.modal = null;
+          pushToast("ok", `Created campaign "${name}"`);
+        });
+        root.querySelector("[data-save-arm]")?.addEventListener("click", () => {
+          const inp = root.querySelector("[data-na-label]");
+          const label = (inp && inp.value.trim()) || "SoHo Local Gmail Salons";
+          state.banditArms.push({ id: `arm-${Date.now()}`, label, track: "gmail_local", signups: 0, spendCents: 0, stopEvents: 0, weight: 0.15, status: "active" });
+          state.modal = null;
+          pushToast("ok", `Added bandit arm "${label}"`);
+        });
+        root.querySelector("[data-run-screen]")?.addEventListener("click", (e) => {
+          const humanId = e.currentTarget.getAttribute("data-run-screen");
+          const h = state.humans.find((x) => x.id === humanId);
+          const reply = (root.querySelector("[data-scr-reply]")?.value || "").trim();
+          const ageInp = root.querySelector("[data-scr-age]");
+          const age = Number(ageInp ? ageInp.value : 24);
+          const minorReply = /\b(?:i am|i'm|im|age(?:d)?)\s*(1[0-7]|[1-9])\b|\b(minor|under\s*18|high school|teenager)\b/i.test(reply);
+          const stopReply = /\b(stop|unsubscribe|opt[\s-]*out|do not contact|remove me)\b/i.test(reply);
+          const isMinor = !Number.isFinite(age) || age < 18 || age > 120 || minorReply;
+          state.modal = null;
+          if (isMinor) {
+            if (h) {
+              h.banned = true;
+              h.stopped = true;
+              if (Number.isFinite(age) && age < 18) h.age = age;
+            }
+            const key = h ? (h.email || h.phone || h.id) : (reply || "applicant");
+            state.suppressions.unshift({ hash: hashContact(key), contact: key.toLowerCase(), channel: h && h.phone && !h.email ? "sms_opted_in" : "email", reason: "underage_fence", isMinor: true });
+            pushToast("destructive", "Blocked: paid participant must be 18+ (minor signal suppressed permanently).");
+            return;
+          }
+          if (stopReply) {
+            if (h) h.stopped = true;
+            const key = h ? (h.email || h.phone || h.id) : (reply || "applicant");
+            state.suppressions.unshift({ hash: hashContact(key), contact: key.toLowerCase(), channel: h && h.phone && !h.email ? "sms_opted_in" : "email", reason: "screening_stop", isMinor: false });
+            pushToast("destructive", "Blocked: STOP signal detected in applicant reply — contact suppressed.");
+            return;
+          }
+          if (h) h.age = age;
+          pushToast("ok", "Applicant passed 18+ and STOP screening.");
+        });
+        root.querySelector("[data-save-bd]")?.addEventListener("click", () => {
+          const name = (root.querySelector("[data-bd-name]")?.value || "").trim() || "Abraco East Village";
+          const city = root.querySelector("[data-bd-city]")?.value || state.selectedCity;
+          const vertical = root.querySelector("[data-bd-vert]")?.value || "ntwrk";
+          const email = (root.querySelector("[data-bd-email]")?.value || "").trim() || "ops@abraco.example";
+          const phone = (root.querySelector("[data-bd-phone]")?.value || "").trim() || "+12125550199";
+          const offerUsd = Number(root.querySelector("[data-bd-offer]")?.value || 350);
+          state.deals.unshift({ id: `bd-${Date.now()}`, venueName: name, city, vertical, contactEmail: email, phone, offeredCents: Math.max(0, Math.round(offerUsd * 100)), stage: "prospect", dtmf: false, contractHash: null });
+          state.modal = null;
+          pushToast("ok", `Created BD deal "${name}"`);
+        });
+        root.querySelector("[data-save-vip]")?.addEventListener("click", () => {
+          const name = (root.querySelector("[data-vip-name]")?.value || "").trim() || "Jordan Reyes";
+          const archetype = root.querySelector("[data-vip-arch]")?.value || "founder_builder";
+          const org = (root.querySelector("[data-vip-org]")?.value || "").trim() || "Lattice Labs";
+          const email = (root.querySelector("[data-vip-new-email]")?.value || "").trim() || "jordan@latticelabs.example";
+          const city = root.querySelector("[data-vip-city]")?.value || state.selectedCity;
+          const hook = (root.querySelector("[data-vip-hook]")?.value || "").trim() || "Recent NYC engineering salon keynote";
+          state.vips.unshift({ id: `vip-${Date.now()}`, name, archetype, org, city, score: 88, status: "drafted", email, hook, draft: `Hi ${name},\n\nLoved your work on ${hook} — saving a seat at our next ${city.toUpperCase()} builders salon if you're free.\n\n— The Operator`, followUp: "" });
+          state.modal = null;
+          pushToast("ok", `Added VIP prospect "${name}"`);
+        });
+        root.querySelector("[data-save-video]")?.addEventListener("click", () => {
+          const title = (root.querySelector("[data-vid-title]")?.value || "").trim() || "SoHo Espresso Hook #14";
+          const platform = root.querySelector("[data-vid-platform]")?.value || "tiktok";
+          const hook = (root.querySelector("[data-vid-hook]")?.value || "").trim() || "What happens when 6 verified NYC locals ditch swiping for one espresso.";
+          const script = (root.querySelector("[data-vid-script]")?.value || "").trim() || "#Ad Paid partnership with The Network.";
+          state.videos.unshift({ id: `vid-${Date.now()}`, title, hook, script, platform, stage: "script", views: 0, ret3s: 0, signups: 0, ftc: /#ad|paid partnership/i.test(script), lint: null, lintPass: false });
+          state.modal = null;
+          pushToast("ok", `Created video asset "${title}"`);
+        });
+        root.querySelector("[data-save-metrics]")?.addEventListener("click", (e) => {
+          const vid = state.videos.find((x) => x.id === e.target.getAttribute("data-save-metrics"));
+          if (vid) {
+            vid.views = Math.max(0, Number(root.querySelector("[data-vm-views]")?.value || 0));
+            vid.ret3s = Math.max(0, Math.min(100, Number(root.querySelector("[data-vm-ret]")?.value || 0)));
+            vid.signups = Math.max(0, Number(root.querySelector("[data-vm-signups]")?.value || 0));
+            if (vid.stage === "published") vid.stage = "measured";
+          }
+          state.modal = null;
+          pushToast("ok", "Recorded 72h video performance metrics.");
+        });
+        root.querySelector("[data-gen-packet]")?.addEventListener("click", () => {
+          const city = root.querySelector("[data-hp-city]")?.value || state.selectedCity;
+          const role = root.querySelector("[data-hp-role]")?.value || "street_fliering";
+          const rate = Math.max(22, Number(root.querySelector("[data-hp-rate]")?.value || 28));
+          state.modal = {
+            type: "hiring-packet",
+            city,
+            role,
+            rate,
+            preview: `${city.toUpperCase()} ${role} · $${rate}/hr · Clickwrap: https://ops.ntwrk.party/contractor-terms · Mandatory 18+ age verification, FTC #Ad disclosure script, geo-stamped shift proof, and W-9 collection above $500/yr.`,
+          };
+          render();
+        });
+        root.querySelector("[data-pf-kind]")?.addEventListener("change", (e) => {
+          if (state.modal && state.modal.type === "submit-proof") {
+            state.modal.kind = e.target.value;
+            state.modal.taskId = root.querySelector("[data-pf-task]")?.value;
+            render();
+          }
+        });
+        root.querySelector("[data-save-task]")?.addEventListener("click", () => {
+          const title = (root.querySelector("[data-tk-title]")?.value || "").trim() || "East Village QR Handout Shift";
+          const kind = root.querySelector("[data-tk-kind]")?.value || "street_fliering";
+          const rail = root.querySelector("[data-tk-rail]")?.value || "fiat_stripe";
+          const budget = Math.max(0, Number(root.querySelector("[data-tk-budget]")?.value || 160));
+          const assignee = (root.querySelector("[data-tk-assignee]")?.value || "").trim() || null;
+          const hasW9 = Boolean(root.querySelector("[data-tk-w9]")?.checked);
+          state.tasks.unshift({ id: `t-${Date.now()}`, title, kind, vendor: kind === "print_order" ? "print_api" : "creator_direct", rail, amountCents: Math.round(budget * 100), status: "drafted", proofVerified: false, assignee, hasW9 });
+          state.modal = null;
+          pushToast("ok", `Created task "${title}"`);
+        });
+        root.querySelector("[data-save-proof]")?.addEventListener("click", () => {
+          const taskId = root.querySelector("[data-pf-task]")?.value;
+          const task = state.tasks.find((t) => t.id === taskId);
+          const kind = root.querySelector("[data-pf-kind]")?.value || "street_shift";
+          const signups = Math.max(0, Number(root.querySelector("[data-pf-signups]")?.value || 0));
+          let ftc = Boolean(root.querySelector("[data-pf-ftc]")?.checked);
+          if (kind === "creator_video") {
+            const nat = Boolean(root.querySelector("[data-pf-native]")?.checked);
+            const ov = Boolean(root.querySelector("[data-pf-overlay]")?.checked);
+            const sp = Boolean(root.querySelector("[data-pf-spoken]")?.checked);
+            const cap = (root.querySelector("[data-pf-caption]")?.value || "").trim();
+            if (!nat || !ov || !sp || !/#ad|paid partnership/i.test(cap)) ftc = false;
+          }
+          const geo = Boolean(root.querySelector("[data-pf-geo]")?.checked);
+          const release = Boolean(root.querySelector("[data-pf-rel]")?.checked);
+          const notes = (root.querySelector("[data-pf-notes]")?.value || "").trim();
+          state.proofs.unshift({ id: `p-${Date.now()}`, taskTitle: task ? task.title : "Field Task", kind, ftc, geo, release, signups, verdict: "pending", notes });
+          if (task) task.status = "proof_submitted";
+          state.modal = null;
+          pushToast(ftc ? "ok" : "destructive", ftc ? "Submitted task proof for review." : "Submitted proof flagged: Triple-FTC disclosure incomplete.");
+        });
+        root.querySelector("[data-save-human]")?.addEventListener("click", () => {
+          const displayLabel = (root.querySelector("[data-hm-name]")?.value || "").trim() || "Samira Patel";
+          const role = root.querySelector("[data-hm-role]")?.value || "creator";
+          const age = Number(root.querySelector("[data-hm-age]")?.value || 26);
+          const email = (root.querySelector("[data-hm-email]")?.value || "").trim() || "samira@creators.example";
+          const phone = (root.querySelector("[data-hm-phone]")?.value || "").trim();
+          if (!Number.isFinite(age) || age < 18 || age > 120) {
+            state.modal = null;
+            pushToast("destructive", "Blocked: human partner must be 18+.");
+            return;
+          }
+          state.humans.unshift({ id: `h-${Date.now()}`, displayLabel, role, email, phone, age, stopped: false, banned: false });
+          state.modal = null;
+          pushToast("ok", `Added human partner "${displayLabel}"`);
+        });
+        root.querySelector("[data-save-device]")?.addEventListener("click", () => {
+          const label = (root.querySelector("[data-dv-label]")?.value || "").trim() || "iPhone 16 · NYC-03";
+          const platform = root.querySelector("[data-dv-platform]")?.value || "ios";
+          const host = (root.querySelector("[data-dv-host]")?.value || "").trim() || "local-mac";
+          const cap = Math.max(1, Number(root.querySelector("[data-dv-cap]")?.value || 10));
+          state.devices.push({ id: `dev-${Date.now()}`, label, platform, host, day: 1, battery: 96, temp: 31, used: 0, cap, status: "online" });
+          state.modal = null;
+          pushToast("ok", `Registered device "${label}"`);
+        });
+        bindToasterDismiss(root.querySelector('[data-proto-id="mkt-toaster"]'));
+      }
+
+      const dock = P.mountProtoDock({
+        pageId: "marketing",
+        initialTheme: "light",
+        onBrandChange(b) { state.brand = b; render(); },
+        renderExtra() {
+          return `<div class="proto-group">
+            <div class="proto-group-label">Auth Gate</div>
+            <div class="proto-pills">
+              <button type="button" class="proto-pill${state.authenticated ? " active" : ""}" data-mkt-auth="1">Console</button>
+              <button type="button" class="proto-pill${!state.authenticated ? " active" : ""}" data-mkt-auth="0">Token Gate</button>
+            </div>
+          </div>
+          <div class="proto-group">
+            <div class="proto-group-label">Local Gmail State</div>
+            <div class="proto-pills">
+              ${[["direct_send", "Direct Send"], ["drafts_only", "Drafts Only"], ["account_mismatch", "Mismatch"], ["needs_takeover", "Takeover"], ["chrome_off", "Chrome Off"]].map(([v, l]) => `<button type="button" class="proto-pill${state.gmailState === v ? " active" : ""}" data-gm-st="${v}">${l}</button>`).join("")}
+            </div>
+          </div>
+          <div class="proto-group">
+            <div class="proto-group-label">Local Gmail Driver</div>
+            <div class="proto-pills">
+              <button type="button" class="proto-pill${state.gmailDriver === "browser_use" ? " active" : ""}" data-gm-drv="browser_use">Browser Use</button>
+              <button type="button" class="proto-pill${state.gmailDriver === "playwright_cdp" ? " active" : ""}" data-gm-drv="playwright_cdp">Playwright CDP</button>
+            </div>
+          </div>`;
+        },
+        bindExtra(panel, refresh) {
+          panel.querySelectorAll("[data-mkt-auth]").forEach((btn) => btn.addEventListener("click", () => { state.authenticated = btn.getAttribute("data-mkt-auth") === "1"; render(); refresh(); }));
+          panel.querySelectorAll("[data-gm-st]").forEach((btn) => btn.addEventListener("click", () => { state.gmailState = btn.getAttribute("data-gm-st"); render(); refresh(); }));
+          panel.querySelectorAll("[data-gm-drv]").forEach((btn) => btn.addEventListener("click", () => { state.gmailDriver = btn.getAttribute("data-gm-drv"); render(); refresh(); }));
+        },
+      });
+
+      render();
+    })();
+  </script>
+</body>
+</html>

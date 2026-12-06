@@ -8,9 +8,13 @@ export type ReliabilityTier = "RelOk" | "RelConfirmRequired" | "RelCoolOff" | "R
 /** Story: Throttle extractive network vampires and pitch-slappers without harming newcomers / Vampire tiers use rolling 90-day reciprocity, pitch signals, and distinct self-promotion reports (spec/qualityAndLeague.md) */
 export type VampireTier = "VampireClean" | "VampireWatch" | "VampireThrottled" | "VampireQuarantined";
 /** Story: Block wide adult league gaps unless verified bilateral value compensates / Lane firewalls zero protected attributes before any gap or discretion check (spec/qualityAndLeague.md) */
-export type LeagueLane = "LeagueFriend" | "LeagueDate" | "LeagueHire" | "LeagueCofounder" | "LeagueMentor" | "LeagueInvest" | "LeagueIntro";
+export type LeagueLane = "LeagueFriend" | "LeagueDate" | "LeagueHire" | "LeagueGig" | "LeagueCofounder" | "LeagueMentor" | "LeagueInvest" | "LeagueIntro" | "LeagueExchange";
 /** Story: Block wide adult league gaps unless verified bilateral value compensates / Lane firewalls zero protected attributes before any gap or discretion check (spec/qualityAndLeague.md) */
 export interface LeagueAxisProfile { economic: number; socialCapital: number; domainRung: number; aesthetic: number; discretion: number; extractionRisk: number; publicity: number; verifiedEvidence: boolean; trajectory: number; crossCapitalOpen: boolean; sharedGuild: boolean }
+/** Story: Escalate repeat no-shows and late cancellations fairly across all apps / Weighted strikes preserve first-no-show grace and decay after two clean attendances (spec/qualityAndLeague.md) */
+export type ConfirmBeforeCommitRequiredReliabilityTier = Extract<ReliabilityTier, "RelConfirmRequired">;
+/** Story: Block wide adult league gaps unless verified bilateral value compensates / Lane firewalls zero protected attributes before any gap or discretion check (spec/qualityAndLeague.md) */
+export type FirewalledLaneLeagueLane = Extract<LeagueLane, "LeagueHire" | "LeagueGig" | "LeagueExchange">;
 
 /** Story: Curate member signal quality without penalizing terse high-status members / Signal quality depends on provenance, specificity, hygiene, and completion rather than word count (spec/qualityAndLeague.md) */
 export const qualityHighThreshold: number = 70;
@@ -168,6 +172,12 @@ export function lawHeldReporterCannotUnilaterallyHoldVictim(urgent: boolean, met
 
 /** Story: Block wide adult league gaps unless verified bilateral value compensates / Lane firewalls zero protected attributes before any gap or discretion check (spec/qualityAndLeague.md) */
 //@ pure
+export function isFirewalledLane(lane: LeagueLane): boolean {
+  return lane === "LeagueHire" || lane === "LeagueGig" || lane === "LeagueExchange";
+}
+
+/** Story: Block wide adult league gaps unless verified bilateral value compensates / Lane firewalls zero protected attributes before any gap or discretion check (spec/qualityAndLeague.md) */
+//@ pure
 export function absDiff(x: number, y: number): number {
   return x >= y ? exact_qualityAndLeague(x - y) : exact_qualityAndLeague(y - x);
 }
@@ -175,7 +185,7 @@ export function absDiff(x: number, y: number): number {
 /** Story: Block wide adult league gaps unless verified bilateral value compensates / Lane firewalls zero protected attributes before any gap or discretion check (spec/qualityAndLeague.md) */
 //@ pure
 export function effectiveLeagueProfile(lane: LeagueLane, a: LeagueAxisProfile): LeagueAxisProfile {
-  return lane === "LeagueHire" ? ({ economic: 0, socialCapital: 0, domainRung: clampRange(a.domainRung, 0, 100), aesthetic: 0, discretion: 100, extractionRisk: 0, publicity: 0, verifiedEvidence: a.verifiedEvidence, trajectory: clampRange(a.trajectory, 0, 100), crossCapitalOpen: a.crossCapitalOpen, sharedGuild: false } as LeagueAxisProfile) : ({ economic: clampRange(a.economic, 0, 100), socialCapital: clampRange(a.socialCapital, 0, 100), domainRung: clampRange(a.domainRung, 0, 100), aesthetic: lane === "LeagueDate" ? clampRange(a.aesthetic, 0, 100) : 0, discretion: clampRange(a.discretion, 0, 100), extractionRisk: clampRange(a.extractionRisk, 0, 100), publicity: clampRange(a.publicity, 0, 100), verifiedEvidence: a.verifiedEvidence, trajectory: clampRange(a.trajectory, 0, 100), crossCapitalOpen: a.crossCapitalOpen, sharedGuild: a.sharedGuild } as LeagueAxisProfile);
+  return isFirewalledLane(lane) ? ({ economic: 0, socialCapital: 0, domainRung: clampRange(a.domainRung, 0, 100), aesthetic: 0, discretion: 100, extractionRisk: 0, publicity: 0, verifiedEvidence: a.verifiedEvidence, trajectory: clampRange(a.trajectory, 0, 100), crossCapitalOpen: a.crossCapitalOpen, sharedGuild: false } as LeagueAxisProfile) : ({ economic: clampRange(a.economic, 0, 100), socialCapital: clampRange(a.socialCapital, 0, 100), domainRung: clampRange(a.domainRung, 0, 100), aesthetic: lane === "LeagueDate" ? clampRange(a.aesthetic, 0, 100) : 0, discretion: clampRange(a.discretion, 0, 100), extractionRisk: clampRange(a.extractionRisk, 0, 100), publicity: clampRange(a.publicity, 0, 100), verifiedEvidence: a.verifiedEvidence, trajectory: clampRange(a.trajectory, 0, 100), crossCapitalOpen: a.crossCapitalOpen, sharedGuild: a.sharedGuild } as LeagueAxisProfile);
 }
 
 /** Story: Block wide adult league gaps unless verified bilateral value compensates / Lane firewalls zero protected attributes before any gap or discretion check (spec/qualityAndLeague.md) */
@@ -190,13 +200,13 @@ export function bilateralValueCompensates(lane: LeagueLane, a: LeagueAxisProfile
   const local_4: LeagueAxisProfile = effectiveLeagueProfile(lane, a);
   const local_5: LeagueAxisProfile = effectiveLeagueProfile(lane, b);
   const local_6 = absDiff(local_4.domainRung, local_5.domainRung);
-  return lane === "LeagueHire" ? local_4.verifiedEvidence && local_5.verifiedEvidence && (local_4.trajectory >= 75 || local_5.trajectory >= 75) && local_6 <= 35 : (lane === "LeagueDate" ? false : (local_4.extractionRisk > 25 || local_5.extractionRisk > 25 ? false : (!discretionRespectsHighVisibility(local_4, local_5) || !discretionRespectsHighVisibility(local_5, local_4) ? false : (lane === "LeagueFriend" ? local_4.sharedGuild && local_5.sharedGuild && local_4.crossCapitalOpen && local_5.crossCapitalOpen : (lane === "LeagueMentor" ? local_6 >= 10 && local_6 <= 30 && local_4.crossCapitalOpen && local_5.crossCapitalOpen && ((local_4.domainRung < local_5.domainRung && local_4.verifiedEvidence && local_4.trajectory >= 65) || (local_5.domainRung < local_4.domainRung && local_5.verifiedEvidence && local_5.trajectory >= 65)) : (lane === "LeagueInvest" ? local_4.verifiedEvidence && local_5.verifiedEvidence && local_4.crossCapitalOpen && local_5.crossCapitalOpen && ((local_4.economic < local_5.economic && (local_4.domainRung >= 65 || local_4.trajectory >= 75)) || (local_5.economic < local_4.economic && (local_5.domainRung >= 65 || local_5.trajectory >= 75))) : local_4.verifiedEvidence && local_5.verifiedEvidence && local_4.crossCapitalOpen && local_5.crossCapitalOpen && ((local_4.domainRung >= 70 && (local_5.economic >= 70 || local_5.socialCapital >= 70)) || (local_5.domainRung >= 70 && (local_4.economic >= 70 || local_4.socialCapital >= 70)))))))));
+  return lane === "LeagueGig" || lane === "LeagueExchange" ? true : (lane === "LeagueHire" ? local_4.verifiedEvidence && local_5.verifiedEvidence && (local_4.trajectory >= 75 || local_5.trajectory >= 75) && local_6 <= 35 : (lane === "LeagueDate" ? false : (local_4.extractionRisk > 25 || local_5.extractionRisk > 25 ? false : (!discretionRespectsHighVisibility(local_4, local_5) || !discretionRespectsHighVisibility(local_5, local_4) ? false : (lane === "LeagueFriend" ? local_4.sharedGuild && local_5.sharedGuild && local_4.crossCapitalOpen && local_5.crossCapitalOpen : (lane === "LeagueMentor" ? local_6 >= 10 && local_6 <= 30 && local_4.crossCapitalOpen && local_5.crossCapitalOpen && ((local_4.domainRung < local_5.domainRung && local_4.verifiedEvidence && local_4.trajectory >= 65) || (local_5.domainRung < local_4.domainRung && local_5.verifiedEvidence && local_5.trajectory >= 65)) : (lane === "LeagueInvest" ? local_4.verifiedEvidence && local_5.verifiedEvidence && local_4.crossCapitalOpen && local_5.crossCapitalOpen && ((local_4.economic < local_5.economic && (local_4.domainRung >= 65 || local_4.trajectory >= 75)) || (local_5.economic < local_4.economic && (local_5.domainRung >= 65 || local_5.trajectory >= 75))) : local_4.verifiedEvidence && local_5.verifiedEvidence && local_4.crossCapitalOpen && local_5.crossCapitalOpen && ((local_4.domainRung >= 70 && (local_5.economic >= 70 || local_5.socialCapital >= 70)) || (local_5.domainRung >= 70 && (local_4.economic >= 70 || local_4.socialCapital >= 70))))))))));
 }
 
 /** Story: Block wide adult league gaps unless verified bilateral value compensates / Lane firewalls zero protected attributes before any gap or discretion check (spec/qualityAndLeague.md) */
 //@ pure
 export function leagueGapIsWide(lane: LeagueLane, a: LeagueAxisProfile, b: LeagueAxisProfile): boolean {
-  return lane === "LeagueDate" ? absDiff(a.aesthetic, b.aesthetic) > 28 : (lane === "LeagueHire" ? absDiff(a.domainRung, b.domainRung) > 25 : (lane === "LeagueFriend" ? absDiff(a.economic, b.economic) > 50 || absDiff(a.socialCapital, b.socialCapital) > 50 : absDiff(a.economic, b.economic) > 45 || absDiff(a.socialCapital, b.socialCapital) > 45 || absDiff(a.domainRung, b.domainRung) > 35));
+  return lane === "LeagueGig" || lane === "LeagueExchange" ? false : (lane === "LeagueDate" ? absDiff(a.aesthetic, b.aesthetic) > 28 : (lane === "LeagueHire" ? absDiff(a.domainRung, b.domainRung) > 25 : (lane === "LeagueFriend" ? absDiff(a.economic, b.economic) > 50 || absDiff(a.socialCapital, b.socialCapital) > 50 : absDiff(a.economic, b.economic) > 45 || absDiff(a.socialCapital, b.socialCapital) > 45 || absDiff(a.domainRung, b.domainRung) > 35)));
 }
 
 /** Story: Block wide adult league gaps unless verified bilateral value compensates / Lane firewalls zero protected attributes before any gap or discretion check (spec/qualityAndLeague.md) */
@@ -204,7 +214,7 @@ export function leagueGapIsWide(lane: LeagueLane, a: LeagueAxisProfile, b: Leagu
 export function leaguePairAllowed(lane: LeagueLane, anyMinor: boolean, a: LeagueAxisProfile, b: LeagueAxisProfile): boolean {
   const local_7: LeagueAxisProfile = effectiveLeagueProfile(lane, a);
   const local_8: LeagueAxisProfile = effectiveLeagueProfile(lane, b);
-  return anyMinor ? true : (lane !== "LeagueHire" && (local_7.extractionRisk > 65 || local_8.extractionRisk > 65 || !discretionRespectsHighVisibility(local_7, local_8) || !discretionRespectsHighVisibility(local_8, local_7)) ? false : (!leagueGapIsWide(lane, local_7, local_8) ? true : bilateralValueCompensates(lane, local_7, local_8)));
+  return anyMinor ? true : (!isFirewalledLane(lane) && (local_7.extractionRisk > 65 || local_8.extractionRisk > 65 || !discretionRespectsHighVisibility(local_7, local_8) || !discretionRespectsHighVisibility(local_8, local_7)) ? false : (!leagueGapIsWide(lane, local_7, local_8) ? true : bilateralValueCompensates(lane, local_7, local_8)));
 }
 
 /** Story: Block wide adult league gaps unless verified bilateral value compensates / Lane firewalls zero protected attributes before any gap or discretion check (spec/qualityAndLeague.md) */
@@ -225,11 +235,20 @@ export function lawPeonFirewallZeroesProtectedAxes(a: LeagueAxisProfile, b: Leag
 
 /** Story: Block wide adult league gaps unless verified bilateral value compensates / Lane firewalls zero protected attributes before any gap or discretion check (spec/qualityAndLeague.md) */
 //@ pure
+export function lawGigAndExchangeFirewallZeroesProtectedAxes(a: LeagueAxisProfile, b: LeagueAxisProfile, econA: number, econB: number, socA: number, socB: number, aesA: number, aesB: number, pubA: number, pubB: number): boolean {
+  //@ ensures \result === true
+  const local_11: LeagueAxisProfile = { economic: econA, socialCapital: socA, domainRung: a.domainRung, aesthetic: aesA, discretion: a.discretion, extractionRisk: a.extractionRisk, publicity: pubA, verifiedEvidence: a.verifiedEvidence, trajectory: a.trajectory, crossCapitalOpen: a.crossCapitalOpen, sharedGuild: a.sharedGuild };
+  const local_12: LeagueAxisProfile = { economic: econB, socialCapital: socB, domainRung: b.domainRung, aesthetic: aesB, discretion: b.discretion, extractionRisk: b.extractionRisk, publicity: pubB, verifiedEvidence: b.verifiedEvidence, trajectory: b.trajectory, crossCapitalOpen: b.crossCapitalOpen, sharedGuild: b.sharedGuild };
+  return leaguePairAllowed("LeagueGig", false, a, b) && leaguePairAllowed("LeagueGig", false, local_11, local_12) && leaguePairAllowed("LeagueExchange", false, a, b) && leaguePairAllowed("LeagueExchange", false, local_11, local_12);
+}
+
+/** Story: Block wide adult league gaps unless verified bilateral value compensates / Lane firewalls zero protected attributes before any gap or discretion check (spec/qualityAndLeague.md) */
+//@ pure
 export function lawAestheticWalledToDateOnly(lane: LeagueLane, a: LeagueAxisProfile, b: LeagueAxisProfile, aesA: number, aesB: number): boolean {
   //@ ensures \result === true
-  const local_11: LeagueAxisProfile = { economic: a.economic, socialCapital: a.socialCapital, domainRung: a.domainRung, aesthetic: aesA, discretion: a.discretion, extractionRisk: a.extractionRisk, publicity: a.publicity, verifiedEvidence: a.verifiedEvidence, trajectory: a.trajectory, crossCapitalOpen: a.crossCapitalOpen, sharedGuild: a.sharedGuild };
-  const local_12: LeagueAxisProfile = { economic: b.economic, socialCapital: b.socialCapital, domainRung: b.domainRung, aesthetic: aesB, discretion: b.discretion, extractionRisk: b.extractionRisk, publicity: b.publicity, verifiedEvidence: b.verifiedEvidence, trajectory: b.trajectory, crossCapitalOpen: b.crossCapitalOpen, sharedGuild: b.sharedGuild };
-  return !(lane !== "LeagueDate") || leaguePairAllowed(lane, false, a, b) === leaguePairAllowed(lane, false, local_11, local_12);
+  const local_13: LeagueAxisProfile = { economic: a.economic, socialCapital: a.socialCapital, domainRung: a.domainRung, aesthetic: aesA, discretion: a.discretion, extractionRisk: a.extractionRisk, publicity: a.publicity, verifiedEvidence: a.verifiedEvidence, trajectory: a.trajectory, crossCapitalOpen: a.crossCapitalOpen, sharedGuild: a.sharedGuild };
+  const local_14: LeagueAxisProfile = { economic: b.economic, socialCapital: b.socialCapital, domainRung: b.domainRung, aesthetic: aesB, discretion: b.discretion, extractionRisk: b.extractionRisk, publicity: b.publicity, verifiedEvidence: b.verifiedEvidence, trajectory: b.trajectory, crossCapitalOpen: b.crossCapitalOpen, sharedGuild: b.sharedGuild };
+  return !(lane !== "LeagueDate") || leaguePairAllowed(lane, false, a, b) === leaguePairAllowed(lane, false, local_13, local_14);
 }
 
 /** An integer result, which must be exact: past 2^53 a number is rounded, where Quint's and the proof's integers are not. */

@@ -1,12 +1,21 @@
 import {
+  ADULT_AGE,
   canBeMatched,
+  canJoin,
+  earliestDayKeyOf,
   evaluateArrivalRelaySafe,
   evaluateBackupPivotV2,
   evaluateNoShow,
   evaluateVenueQuarantine,
   formatBackupVenuePivot,
+  isMinor,
+  isNameOnlyVenueListing,
+  isVenueAllAges,
+  isVenueOpenAt,
+  latestDayKeyOf,
   LeakGuard,
   MINUTE,
+  quoteOpenByLength,
   shouldPivotToBackupV2,
   shouldQuarantineVenue,
   type AppId,
@@ -18,21 +27,33 @@ import {
   type Owned,
   type VenueRecord,
 } from "@thenetwork/core";
+import { groupAgeAllowed, rosterHasMinor, teenRosterMaximum } from "../../core/src/generated/friendIntroAge.ts";
 import { meetupPhase } from "../../core/src/generated/meetupCoordination.ts";
 import { RELAY_RULES } from "../../engine/src/relay.ts";
 import { appearanceLeak } from "../../engine/src/packs/slop/appearance.ts";
-import { whenPhrase } from "./copy.ts";
+import { copy, whenPhrase } from "./copy.ts";
 import { tzForCity } from "./outreach.ts";
 import type { VenueManager } from "./venue-manager.ts";
 
 const PRE_BRIEF_WIDE_START_MIN = -90;
 const LATE_NOTICE_EARLY_START_MIN = -60;
 
+export const arrivalDigestPrefix = "Arrival update: ";
 export const noShowPingDeliveryPrefix = "meetup-no-show:";
 export const noShowPingText = "Quick check: are you still able to make it? Let me know so I can update everyone.";
 
 export function noShowPingDeliveryKey(meetupId: string, memberId: MemberId, revision = 0): string {
   return `${noShowPingDeliveryPrefix}${encodeURIComponent(meetupId)}:${encodeURIComponent(memberId)}:${revision}`;
+}
+
+export function deferredNoShowPingKey(meetup: MeetupCoordRecord, memberId: MemberId, revision: number, nowMs: number): string | undefined {
+  if (meetup.closed || meetup.met || !meetup.noShowPingSent || meetup.waitingNotified || meetup.confirmed.length < 2
+    || !meetup.arrivedIds.length || !meetup.confirmed.includes(memberId) || meetup.checkedInIds.includes(memberId)
+    || evaluateMeetupPhase(nowMs, meetup.startMs, meetup.met) !== "active_arrival") return undefined;
+  const arrivedAt = meetup.firstArrivedAtMs ?? meetup.startMs;
+  if (evaluateNoShow(nowMs, arrivedAt, true, false, false, false) !== "ping_late"
+    || evaluateNoShow(nowMs, arrivedAt, true, false, true, false) !== "none") return undefined;
+  return `${noShowPingDeliveryKey(meetup.meetupId, memberId, revision)}:quiet:${encodeURIComponent(meetup.activeVenueId)}:${arrivedAt}`;
 }
 
 export function evaluateMeetupPhase(nowMs: number, startMs: number, allMet = false): MeetupPhase {
@@ -64,6 +85,10 @@ export interface MeetupPartyInfo {
   age: number | undefined;
   optedOut: boolean;
   confirmed: boolean;
+  /** Exact birth date key (YYYYMMDD) from the platform age authority when known. */
+  birthKey?: number;
+  /** True only when the participant passes canonical `teenReady` checks. */
+  teenReady?: boolean;
 }
 
 export interface ProvisionalNoShowEvent {
@@ -76,18 +101,33 @@ export interface ProvisionalNoShowEvent {
 export interface MeetupCoordHost {
   venues: VenueManager;
   backupVenueForPivot?(id: string): VenueRecord | undefined;
+  validateBackupVenue?(meetupId: string, venue: VenueRecord, nowMs: number): boolean;
+  fallbackBackupVenue?(meetupId: string, nowMs: number): VenueRecord | undefined;
+  onArrivalRecorded?(ev: {
+    meetupId: string;
+    memberId: MemberId;
+    state: ArrivalState;
+    etaMinutes?: number;
+    safeOutfitCue?: string;
+    backupVenueId?: string;
+    at: number;
+  }): void;
   party(meetupId: string, id: MemberId): MeetupPartyInfo | undefined;
   blocked(a: MemberId, b: MemberId): boolean;
   panicTriggered?(meetupId: string, senderId: MemberId, recipientId: MemberId): boolean;
+  /** Optional canonical teen-friend roster gate (enforces 2-year gap, teen readiness, !teenStopped, <= 6 cap). */
+  teenFriendRosterAllowed?(meetupId: string, participantIds: readonly MemberId[], atMs: number): boolean;
+  /** Optional teen-intros-stopped check. */
+  teenStopped?(): boolean;
   privateFacts(): { forbidden: Owned[]; canaries: string[] };
   ratesPhotos: boolean;
   send(
     to: MemberId,
     body: string,
-    meta: {
-      meetupId: string;
-      kind: "pre_brief" | "arrival_relay" | "arrival_ack" | "backup_pivot" | "no_show_ping" | "waiting_notice";
-    },
+    meta: { meetupId: string } & (
+      | { kind: "arrival_relay"; digest?: true }
+      | { kind: "pre_brief" | "arrival_ack" | "backup_pivot" | "no_show_ping" | "waiting_notice" }
+    ),
   ): "sent" | "deferred" | "refused" | void;
 }
 
@@ -108,6 +148,7 @@ export interface MeetupCoordRecord {
   arrivalLandmark?: string;
   pivoted: boolean;
   preBriefSent: boolean;
+  preBriefHeld?: MemberId[];
   met: boolean;
   closed: boolean;
   noShowPingSent: boolean;
@@ -121,12 +162,14 @@ export interface MeetupCoordRecord {
   lastDigestAt?: number;
 }
 
-export interface ParsedArrival {
-  state: ArrivalState;
+export type ParsedArrival = {
   etaMinutes?: number;
   safeOutfitCue?: string;
   spotLandmark?: string;
-}
+} & (
+  | { state: "met"; wholeRosterMet: boolean }
+  | { state: Exclude<ArrivalState, "met"> }
+);
 
 export interface ArrivalHandleResult {
   handled: boolean;
@@ -136,6 +179,7 @@ export interface ArrivalHandleResult {
   relayedTo: MemberId[];
   queuedDigest?: boolean;
   pivotedToVenueId?: string;
+  notifiedNoBackup?: boolean;
   blockedReason?: string;
 }
 
@@ -166,7 +210,50 @@ const OUTFIT_UNCOLORED_RX = new RegExp(
 const LANDMARK_RX =
   /\b((?:by|near|at|outside|inside|in front of|next to|under)\s+(?:the\s+)?(?:main\s+|front\s+|back\s+|side\s+|corner\s+|window\s+|patio\s+)?(?:entrance|door|bar|counter|window|patio|tables?|booths?|benches?|clock|arch(?:way)?|fountain|stairs|steps|host\s+stand|awning|sign|gate|lobby|courtyard|atrium|garden|bridge|overlook|plaza))\b/i;
 
-const ETA_RX = /\b(?:in\s+(?:about\s+|like\s+)?|about\s+|like\s+)?(\d{1,2})(?:\s*-\s*\d{1,2})?\s*(?:min|mins|minutes?|m(?=\s*(?:out|away|late|behind|$|[.,!?])))\b/i;
+const FIRST_PERSON_ARRIVAL_RX =
+  /\b(?:we're\s+(?:here|outside|out\s+front)|we\s+(?:are\s+(?:here|outside|out\s+front)|arrived)|(?:i|we)\s+(?:got\s+here|walked\s+in|pulled\s+up))\b/g;
+const DEPENDENT_ARRIVAL_LEAD = /\b(?:if|unless|when|whether|in\s+case)\b[^,]*$/;
+const PAST_ARRIVAL_TIME = String.raw`(?:yesterday|earlier\s+today|last\s+(?:night|week|month|year))\b`;
+const PAST_ARRIVAL_LEAD = new RegExp(String.raw`\b${PAST_ARRIVAL_TIME}\s*,?\s*$`);
+const PAST_ARRIVAL_TAIL = new RegExp(String.raw`^\s+${PAST_ARRIVAL_TIME}`);
+
+function hasCurrentFirstPersonArrival(text: string): boolean {
+  const quoted = quoteOpenByLength(text.replace(/[“”]/g, '"'));
+  for (const clause of text.matchAll(/[^.!?;\n]+\??/g)) {
+    if (clause[0].endsWith("?")) continue;
+    for (const cue of clause[0].matchAll(FIRST_PERSON_ARRIVAL_RX)) {
+      if (quoted[clause.index + cue.index]) continue;
+      const before = clause[0].slice(0, cue.index);
+      const after = clause[0].slice(cue.index + cue[0].length);
+      if (arrivalCueNegated(clause[0], cue.index) || DEPENDENT_ARRIVAL_LEAD.test(before) || PAST_ARRIVAL_LEAD.test(before) || PAST_ARRIVAL_TAIL.test(after)) continue;
+      return true;
+    }
+  }
+  return false;
+}
+
+const ETA_RX = /\b(?:in\s+(?:about\s+|like\s+)?|about\s+|like\s+)?(\d{1,3})(?:\s*-\s*(\d{1,3}))?\s*(?:min|mins|minutes?|m(?=\s*(?:out|away|late|behind|$|[.,!?])))\b/gi;
+const ETA_JOIN_RX = /^[\s,.;:!?-]*(?:by\s+)?/;
+
+function arrivalEtaMinutes(text: string, cue: RegExpExecArray | null): number | undefined {
+  const durations = [...text.matchAll(ETA_RX)];
+  let linked: RegExpMatchArray | undefined;
+  if (cue) {
+    const end = cue.index + cue[0].length;
+    const joinedEnd = end + (ETA_JOIN_RX.exec(text.slice(end))?.[0].length ?? 0);
+    linked = durations.find(match =>
+      match.index !== undefined && match.index <= joinedEnd && match.index + match[0].length > cue.index);
+  }
+  const eta = linked ?? durations.find(([, minutes, rangeEnd]) => minutes.length <= 2 && (!rangeEnd || rangeEnd.length <= 2));
+  return eta ? Math.min(90, Math.max(1, Number(eta[1]))) : undefined;
+}
+
+const GROUP_LOCATE_AFTER_PARTIAL_MET_RX =
+  /^(?:i(?:'m|\s+am)\s+with|i\s+found)\s+([a-z]+(?:[-'][a-z]+)*)(?:\s+now)?(?:\s*[.;\n]\s*|,?\s+but\s+)(?:i\s+)?(?:still\s+)?(?:can'?t|cannot)\s+(?:find|spot)\s+([a-z]+(?:[-'][a-z]+)*|the group)(?:\s+(?:yet|right\s+now))?[.!]*$/;
+
+function normalizeArrivalText(text: string): string {
+  return text.trim().toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+}
 
 function escapeRegex(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -186,80 +273,108 @@ export function sanitizeArrivalCue(text: string, lastNames: readonly string[] = 
   return out.replace(/\s+/g, " ").trim().slice(0, 80);
 }
 
+const historicalVenueTime = String.raw`(?:yesterday|earlier\s+today|last\s+(?:night|week|month|year))\b`;
+const historicalVenueLead = new RegExp(`^\\s*${historicalVenueTime}\\s*,?\\s*$`);
+const historicalVenueTail = new RegExp(`^\\s+${historicalVenueTime}`);
+
+const ARRIVAL_NEGATION = /^(?:\w+n't|not|never)$/;
+const ARRIVAL_NEGATION_ADVERBS = new Set(["yet", "quite", "really", "still", "just", "even", "actually"]);
+
+function arrivalCueNegated(t: string, index: number): boolean {
+  const prefix = t.slice(0, index);
+  const clause = prefix.slice(Math.max(prefix.lastIndexOf("."), prefix.lastIndexOf("!"), prefix.lastIndexOf("?"), prefix.lastIndexOf(";")) + 1);
+  const words = clause.trim().split(/\s+/).map(word => word.replace(/[^a-z']/g, ""));
+  const last = words[words.length - 1] ?? "";
+  if (ARRIVAL_NEGATION.test(last)) return true;
+  const before = words[words.length - 2] ?? "";
+  return ARRIVAL_NEGATION_ADVERBS.has(last) && ARRIVAL_NEGATION.test(before);
+}
+
+function hasCurrentVenueCue(text: string, cue: RegExp): boolean {
+  for (const clause of text.split(/[.!?;\n]+|\bbut\b/)) {
+    for (const match of clause.matchAll(cue)) {
+      const before = clause.slice(0, match.index);
+      const after = clause.slice(match.index + match[0].length);
+      if (arrivalCueNegated(clause, match.index) || /\b(?:if|unless|in\s+case)\b[^,]*$/.test(before) || historicalVenueLead.test(before) || historicalVenueTail.test(after)) continue;
+      return true;
+    }
+  }
+  return false;
+}
+
+function arrivalCueMatch(t: string, pattern: RegExp): RegExpExecArray | null {
+  const global = new RegExp(pattern.source, "gi");
+  let match: RegExpExecArray | null;
+  while ((match = global.exec(t)) !== null) {
+    if (!arrivalCueNegated(t, match.index)) return match;
+    if (match[0].length === 0) global.lastIndex++;
+  }
+  return null;
+}
+
+function arrivalCue(t: string, pattern: RegExp): boolean {
+  return arrivalCueMatch(t, pattern) !== null;
+}
+
 export function parseArrivalText(body: string, lastNames: readonly string[] = []): ParsedArrival | undefined {
   const raw = body.trim();
   if (!raw) return undefined;
   const cleanedRaw = sanitizeArrivalCue(raw, lastNames);
-  const t = raw.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  const t = normalizeArrivalText(raw);
 
   let state: ArrivalState | undefined;
+  let etaCue: RegExpExecArray | null = null;
   if (
-    /\b(?:it'?s|it is|(?:the\s+)?(?:place|spot|venue|cafe|coffee\s+shop|bar|restaurant|bakery|brewery|shop|store|park)\s+(?:is|was)|they(?:'re| are)?)\s+(?:permanently\s+|temporarily\s+)?(?:closed(?:\s+early|\s+today|\s+down)?|shut\s*down|shuttered|locked\s*up|boarded\s*up|not\s+open)\b|\b(?:closed\s+(?:for\s+a\s+private\s+event|early|today)|doors?\s+(?:are|is)\s+locked|sign\s+says\s+closed|boarded\s*up)\b/.test(
-      t,
-    )
+    hasCurrentVenueCue(t, /\b(?:(?:it'?s|it is|(?:the\s+)?(?:place|spot|venue|cafe|coffee\s+shop|bar|restaurant|bakery|brewery|shop|store|park)\s+(?:is|was)|they(?:'re| are))\s+(?:permanently\s+|temporarily\s+)?(?:closed(?:\s+early|\s+today|\s+down)?|shut(?!\s+(?:out|up)\b)(?:\s*down)?|shuttered|locked\s*up|boarded\s*up|not\s+open)|they\s+(?:permanently\s+|temporarily\s+)?(?:closed(?:\s+early|\s+today|\s+down)?|shut\s*down|shuttered|locked\s*up|boarded\s*up|not\s+open))\b|\b(?:closed\s+(?:for\s+a\s+private\s+event|early|today)|doors?\s+(?:are|is)\s+locked|sign\s+says\s+closed|boarded\s*up)\b/g)
   ) {
     state = "venue_closed";
   } else if (
-    /\b(?:(?:it'?s|it is|(?:the\s+)?(?:place|spot|venue|cafe|coffee\s+shop|bar|restaurant|bakery|brewery|shop|patio|room)\s+(?:is|was)|they(?:'re| are))\s+(?:completely\s+|totally\s+|super\s+|way\s+too\s+|too\s+)?(?:full|packed|at\s+capacity|over\s+capacity|sold\s+out|crowded\s+out)|no\s+(?:tables?|seats?|seating|space|room)\s+(?:left|available|open)|(?:long|huge|crazy|\d+\s*(?:min|mins|minute|minutes|hour|hours)|hour)\s+wait(?:\s+for\s+a\s+table)?|line\s+(?:is\s+)?(?:out\s+the\s+door|around\s+the\s+block|crazy)|fully\s+booked|packed\s+out|at\s+capacity)\b/.test(
-      t,
-    )
+    hasCurrentVenueCue(t, /\b(?:(?:it'?s|it is|(?:the\s+)?(?:place|spot|venue|cafe|coffee\s+shop|bar|restaurant|bakery|brewery|shop|patio|room)\s+(?:is|was)|they(?:'re| are))\s+(?:completely\s+|totally\s+|super\s+|way\s+too\s+|too\s+)?(?:full|packed|at\s+capacity|over\s+capacity|sold\s+out|crowded\s+out)|no\s+(?:tables?|seats?|seating|space|room)\s+(?:left|available|open)|(?:long|huge|crazy|\d+\s*(?:min|mins|minute|minutes|hour|hours)|hour)\s+wait(?:\s+for\s+a\s+table)?|line\s+(?:is\s+)?(?:out\s+the\s+door|around\s+the\s+block|crazy)|fully\s+booked|packed\s+out|at\s+capacity)\b/g)
   ) {
     state = "venue_full";
   } else if (
-    /\b(?:found\s+(?:each\s+other|them|him|her|everyone|the\s+group|you)|spotted\s+(?:them|him|her|everyone)|we\s+met|we'?re\s+together|i'?m\s+with\s+(?:them|him|her)|im\s+with\s+(?:them|him|her)|i\s+see\s+(?:them|him|her|you|everyone)|met\s+up|all\s+here\s+together|sitting\s+together|(?:i'?m\s+|im\s+)?with\s+(?!a\b|an\b|the\b|my\b|our\b|no\b|some\b|any\b)[a-z][a-z'-]+\s+now|sitting\s+with\s+(?!a\b|an\b|the\b|my\b|our\b|no\b|some\b|any\b)[a-z][a-z'-]+|(?:found|met)\s+(?!a\b|an\b|the\b|my\b|our\b|no\b|some\b|any\b|out\b|it\b)[a-z][a-z'-]+(?:\s+now)?(?=\s*(?:$|[.,!?;])))\b/.test(
-      t,
-    )
+    arrivalCue(t, /\b(?:found\s+(?:each\s+other|them|him|her|everyone|the\s+group|you)|spotted\s+(?:them|him|her|everyone)|we\s+met|we'?re\s+together|i'?m\s+with\s+(?:them|him|her)|im\s+with\s+(?:them|him|her)|i\s+see\s+(?:them|him|her|you|everyone)|met\s+up|all\s+here\s+together|sitting\s+together|(?:i'?m\s+|im\s+)?with\s+(?!a\b|an\b|the\b|my\b|our\b|no\b|some\b|any\b)[a-z][a-z'-]+\s+now|sitting\s+with\s+(?!a\b|an\b|the\b|my\b|our\b|no\b|some\b|any\b)[a-z][a-z'-]+|(?:found|met)\s+(?!a\b|an\b|the\b|my\b|our\b|no\b|some\b|any\b|out\b|it\b)[a-z][a-z'-]+(?:\s+now)?(?=\s*(?:$|[.,!?;])))\b/)
   ) {
     state = "met";
   } else if (
-    /\b(?:can'?t\s+(?:find|spot)|cant\s+(?:find|spot)|cannot\s+find|don'?t\s+see\s+(?:you|u|them|anyone)|dont\s+see\s+(?:you|u|them|anyone)|where\s+(?:are|r)\s+(?:you|u|y'?all|everyone)|looking\s+for\s+(?:you|u|them|everyone)|which\s+(?:entrance|table|door)|lost\s+trying\s+to\s+find)\b/.test(
+    /\b(?:can'?t\s+(?:find|spot)|cant\s+(?:find|spot)|cannot\s+find|don'?t\s+see\s+(?:you|u|them|anyone)|dont\s+see\s+(?:you|u|them|anyone)|didn'?t\s+see\s+(?:you|u|them|anyone)|(?:haven'?t|hasn'?t|didn'?t)\s+(?:(?:actually|yet|really|still|just|even|quite)\s+)?(?:found|spotted|seen|met)\s+(?:them|him|her|you|everyone|anyone|each\s+other|up|the\s+group)|where\s+(?:are|r)\s+(?:you|u|y'?all|everyone)|looking\s+for\s+(?:you|u|them|everyone)|which\s+(?:entrance|table|door)|lost\s+trying\s+to\s+find)\b/.test(
       t,
     )
   ) {
     state = "cannot_find";
   } else if (
-    /\b(?:seated|got\s+(?:us\s+)?a\s+(?:table|booth|spot)|grabbed\s+(?:a\s+table|seats?|a\s+booth)|at\s+a\s+(?:table|booth)|sitting\s+(?:at|by|near|on|outside|inside)|saved\s+a\s+table|found\s+(?:a\s+table|seats?))\b/.test(
-      t,
-    )
+    arrivalCue(t, /\b(?:seated|got\s+(?:us\s+)?a\s+(?:table|booth|spot)|grabbed\s+(?:a\s+table|seats?|a\s+booth)|at\s+a\s+(?:table|booth)|sitting\s+(?:at|by|near|on|outside|inside)|saved\s+a\s+table|found\s+(?:a\s+table|seats?))\b/)
   ) {
     state = "seated";
   } else if (
     /^\s*here[.!?\s]*$/.test(t) ||
-    /\b(?:i'?m\s+(?:here|outside|out\s+front)|im\s+(?:here|outside|out\s+front)|i\s+am\s+here|just\s+(?:arrived|got\s+here|walked\s+in|pulled\s+up|made\s+it)|made\s+it|here\s+now|i\s+arrived|waiting\s+(?:by|at|outside|inside|near|out\s+front)|standing\s+(?:by|at|outside|inside|near|out\s+front)|at\s+the\s+(?:entrance|door|bar|patio))\b/.test(
-      t,
-    )
+    arrivalCue(t, /\b(?:i'?m\s+(?:here|outside|out\s+front)|im\s+(?:here|outside|out\s+front)|i\s+am\s+(?:here|outside|out\s+front)|just\s+(?:arrived|got\s+here|walked\s+in|pulled\s+up|made\s+it)|made\s+it|here\s+now|i\s+arrived|waiting\s+(?:by|at|outside|inside|near|out\s+front)|standing\s+(?:by|at|outside|inside|near|out\s+front)|at\s+the\s+(?:entrance|door|bar|patio))\b/) ||
+    hasCurrentFirstPersonArrival(t)
   ) {
     state = "arrived";
-  } else if (
-    /\b(?:runn?i?n?g?\s+(?:(?:about|like)\s+)?(?:a\s+few\s+(?:min|mins|minutes?)\s+|\d+\s*(?:min|mins|minutes?|m)\s+)?(?:late|behind)|(?:gonna|going\s+to|gunna|will)\s+be\s+(?:a\s+few\s+(?:min|mins|minutes?)\s+|\d+\s*(?:min|mins|minutes?|m)\s+)?late|be\s+(?:a\s+few\s+mins?\s+|\d+\s*(?:min|mins|minutes?)\s+)?late|late\s+by\s+\d+|\d+\s*(?:min|mins|minutes?|m)\s+(?:late|behind)|delayed|stuck\s+in\s+traffic|traffic\s+is\s+(?:bad|crazy|awful)|(?:train|subway|bus)\s+(?:is\s+)?(?:delayed|stuck)|sorry\s+i'?m\s+late)\b/.test(
-      t,
-    )
-  ) {
-    state = "late";
-  } else if (
-    /^\s*(?:in\s+)?(?:about\s+|like\s+)?\d{1,2}\s*(?:min|mins|minutes?)(?:\s+(?:out|away))?[.!]*\s*$/.test(t) ||
-    /\b(?:on\s+(?:my|the)\s+way|omw|otw|en\s*route|head(?:ing|ed)\s+(?:over|there|now)|leaving\s+now|almost\s+there|\d+\s*(?:min|mins|minutes?|m)\s+(?:away|out)|(?:be\s+there|arriving|getting\s+there)\s+in\s+(?:about\s+)?\d{1,2}\s*(?:min|mins|minutes?)|walking\s+(?:over|there)|in\s+(?:an?\s+)?(?:uber|lyft|cab|taxi)|just\s+left)\b/.test(
-      t,
-    )
-  ) {
-    state = "en_route";
+  } else {
+    const late = arrivalCueMatch(t, /\b(?:runn?i?n?g?\s+(?:(?:about|like)\s+)?(?:a\s+few\s+(?:min|mins|minutes?)\s+|\d+\s*(?:min|mins|minutes?|m)\s+)?(?:late|behind)|(?:gonna|going\s+to|gunna|will)\s+be\s+(?:a\s+few\s+(?:min|mins|minutes?)\s+|\d+\s*(?:min|mins|minutes?|m)\s+)?late|be\s+(?:a\s+few\s+mins?\s+|\d+\s*(?:min|mins|minutes?)\s+)?late|late\s+by\s+\d+|\d+\s*(?:min|mins|minutes?|m)\s+(?:late|behind)|delayed|stuck\s+in\s+traffic|traffic\s+is\s+(?:bad|crazy|awful)|(?:train|subway|bus)\s+(?:is\s+)?(?:delayed|stuck)|sorry\s+i'?m\s+late)\b/);
+    etaCue = late ?? /^\s*(?:in\s+)?(?:about\s+|like\s+)?\d{1,3}\s*(?:min|mins|minutes?)(?:\s+(?:out|away))?[.!]*\s*$/.exec(t) ??
+      arrivalCueMatch(t, /\b(?:on\s+(?:my|the)\s+way|omw|otw|en\s*route|head(?:ing|ed)\s+(?:over|there|now)|leaving\s+now|almost\s+there|\d+\s*(?:min|mins|minutes?|m)\s+(?:away|out)|(?:be\s+there|arriving|getting\s+there)\s+in\s+(?:about\s+)?\d{1,3}\s*(?:min|mins|minutes?)|walking\s+(?:over|there)|in\s+(?:an?\s+)?(?:uber|lyft|cab|taxi)|just\s+left)\b/);
+    if (etaCue) state = late ? "late" : "en_route";
   }
 
   if (!state) return undefined;
 
-  const etaMatch = ETA_RX.exec(t);
-  const etaMinutes = etaMatch ? Math.min(90, Math.max(1, Number(etaMatch[1]))) : undefined;
+  const etaMinutes = arrivalEtaMinutes(t, etaCue);
   const outfitMatch = OUTFIT_RX.exec(cleanedRaw) ?? OUTFIT_UNCOLORED_RX.exec(cleanedRaw);
   const safeOutfitCue = outfitMatch ? sanitizeArrivalCue(outfitMatch[1]!, lastNames) : undefined;
   const landmarkMatch = LANDMARK_RX.exec(cleanedRaw);
   const spotLandmark = landmarkMatch ? sanitizeArrivalCue(landmarkMatch[1]!, lastNames) : undefined;
 
-  return {
-    state,
+  const cue = {
     ...(etaMinutes !== undefined ? { etaMinutes } : {}),
     ...(safeOutfitCue ? { safeOutfitCue } : {}),
     ...(spotLandmark ? { spotLandmark } : {}),
   };
+  if (state !== "met") return { state, ...cue };
+  const wholeRosterMet = /^(?:(?:(?:i|we)\s+)?found\s+everyone|(?:we(?:'re|\s+are)\s+)?all\s+here\s+together|we\s+all\s+found\s+each\s+other)[.!]*$/.test(t);
+  return { state, wholeRosterMet, ...cue };
 }
 
 function formatSingleUpdate(firstName: string, update: ArrivalUpdate): string {
@@ -396,6 +511,24 @@ export class MeetupCoordinator {
     return true;
   }
 
+  updateVenue(
+    meetupId: string,
+    venue: { id: string; name: string; address?: string; arrivalLandmark?: string; backupVenueId?: string },
+  ): boolean {
+    const meetup = this.meetups.get(meetupId);
+    if (!meetup || meetup.closed || meetup.met) return false;
+    meetup.primaryVenueId = venue.id;
+    meetup.activeVenueId = venue.id;
+    meetup.venueName = venue.name;
+    if (venue.address !== undefined) meetup.venueAddress = venue.address;
+    else delete meetup.venueAddress;
+    if (venue.arrivalLandmark !== undefined) meetup.arrivalLandmark = venue.arrivalLandmark;
+    else delete meetup.arrivalLandmark;
+    if (venue.backupVenueId !== undefined) meetup.backupVenueId = venue.backupVenueId;
+    else delete meetup.backupVenueId;
+    return true;
+  }
+
   addMember(meetupId: string, memberId: MemberId): void {
     const meetup = this.meetups.get(meetupId);
     if (!meetup || meetup.closed || meetup.met) return;
@@ -405,13 +538,24 @@ export class MeetupCoordinator {
   }
 
   activeMeetupFor(memberId: MemberId, nowMs: number): MeetupCoordRecord | undefined {
+    let best: MeetupCoordRecord | undefined;
+    let bestDist = Infinity;
     for (const m of this.meetups.values()) {
       if (m.closed || m.met) continue;
       if (!m.confirmed.includes(memberId)) continue;
       const phase = evaluateMeetupPhase(nowMs, m.startMs, m.met);
-      if (phase === "active_arrival" || phase === "pre_brief") return m;
+      if (phase !== "active_arrival" && phase !== "pre_brief") continue;
+      const dist = Math.abs(m.startMs - nowMs);
+      if (
+        !best
+        || dist < bestDist
+        || (dist === bestDist && (m.startMs < best.startMs || (m.startMs === best.startMs && m.meetupId.localeCompare(best.meetupId) < 0)))
+      ) {
+        best = m;
+        bestDist = dist;
+      }
     }
-    return undefined;
+    return best;
   }
 
   /** Record a late check-in handled by the existing groupLateArrival path without duplicating its relay. */
@@ -430,17 +574,45 @@ export class MeetupCoordinator {
     return false;
   }
 
-  /** True only when a teen meetup is on friends/ntwrk and every member is strictly aged 13-18 (zero adults 19+). */
-  private teenOnlyFriendMeetup(meetup: MeetupCoordRecord): boolean {
+  /** True only when a teen meetup is on friends/ntwrk and passes canonical teen-friend policy (2-year gap, teen readiness, !teenStopped, <= 6 cap). */
+  private teenOnlyFriendMeetup(meetup: MeetupCoordRecord, nowMs: number): boolean {
     if (meetup.app !== "friends" && meetup.app !== "ntwrk") return false;
-    if (meetup.participants.length < 2) return false;
+    if (this.host.teenStopped?.()) return false;
+    const uniqueIds = [...new Set(meetup.participants)];
+    if (uniqueIds.length < 2 || uniqueIds.length > teenRosterMaximum) return false;
     let hasMinor = false;
-    for (const id of meetup.participants) {
-      const age = this.host.party(meetup.meetupId, id)?.age;
-      if (age === undefined || age < 13 || age > 18) return false;
-      if (age < 18) hasMinor = true;
+    const parties: MeetupPartyInfo[] = [];
+    for (const id of uniqueIds) {
+      const p = this.host.party(meetup.meetupId, id);
+      if (!p || !canJoin(p.age) || (!isMinor(p.age) && p.age !== ADULT_AGE)) return false;
+      if (isMinor(p.age)) hasMinor = true;
+      parties.push(p);
     }
-    return hasMinor;
+    if (!hasMinor) return false;
+    if (this.host.teenFriendRosterAllowed) {
+      return this.host.teenFriendRosterAllowed(meetup.meetupId, uniqueIds, nowMs);
+    }
+    if (parties.some(p => p.teenReady !== true || typeof p.birthKey !== "number" || p.birthKey <= 0)) {
+      return false;
+    }
+    const minDay = earliestDayKeyOf(nowMs);
+    const maxDay = latestDayKeyOf(Math.max(nowMs, meetup.startMs));
+    const sides = parties.map(p => ({
+      adult: canBeMatched(p.age),
+      ready: p.teenReady === true,
+      birthKey: p.birthKey!,
+    }));
+    return rosterHasMinor(sides) && groupAgeAllowed(true, true, minDay, maxDay, sides);
+  }
+
+  private hasPanicWith(meetupId: string, a: MemberId, b: MemberId): boolean {
+    if (a === b) return false;
+    return this.host.panicTriggered?.(meetupId, a, b) === true
+      || this.host.panicTriggered?.(meetupId, b, a) === true;
+  }
+
+  private meetupHasPanicFor(meetup: MeetupCoordRecord, memberId: MemberId): boolean {
+    return meetup.confirmed.some(other => other !== memberId && this.hasPanicWith(meetup.meetupId, memberId, other));
   }
 
   private lastNamesFor(meetup: MeetupCoordRecord): string[] {
@@ -450,6 +622,18 @@ export class MeetupCoordinator {
       if (last) out.push(last);
     }
     return out;
+  }
+
+  private locatesGroupAfterPartialMet(meetup: MeetupCoordRecord, senderId: MemberId, body: string): boolean {
+    const [, found, missing] = GROUP_LOCATE_AFTER_PARTIAL_MET_RX.exec(normalizeArrivalText(body)) ?? [];
+    if (!found || !missing || found === missing) return false;
+
+    const peerNames = meetup.confirmed.filter(id => id !== senderId).flatMap(id => {
+      const party = this.host.party(meetup.meetupId, id);
+      return party?.confirmed ? [normalizeArrivalText(party.firstName)] : [];
+    });
+    return peerNames.filter(name => name === found).length === 1
+      && (missing === "the group" || peerNames.filter(name => name === missing).length === 1);
   }
 
   private buildSafetyGuards(): { rawGuard: LeakGuard; outGuard: LeakGuard } {
@@ -508,6 +692,27 @@ export class MeetupCoordinator {
     };
   }
 
+  private resolveBackupVenue(id?: string): VenueRecord | undefined {
+    if (!id) return undefined;
+    return this.host.backupVenueForPivot ? this.host.backupVenueForPivot(id) : this.host.venues.getVenue(id);
+  }
+
+  private validBackupForMeetup(meetup: MeetupCoordRecord, candidate: VenueRecord | undefined, nowMs: number, requireAllAges: boolean): candidate is VenueRecord {
+    if (!candidate || candidate.status !== "active" || isNameOnlyVenueListing(candidate)) return false;
+    if (requireAllAges && !isVenueAllAges(candidate)) return false;
+    if (candidate.hours.length > 0 && !isVenueOpenAt(candidate, tzForCity(meetup.city), nowMs, 60).open) return false;
+    if (this.host.validateBackupVenue && !this.host.validateBackupVenue(meetup.meetupId, candidate, nowMs)) return false;
+    return true;
+  }
+
+  private resolveValidatedBackup(meetup: MeetupCoordRecord, nowMs: number, requireAllAges: boolean): VenueRecord | undefined {
+    const primaryBackup = this.resolveBackupVenue(meetup.backupVenueId);
+    if (this.validBackupForMeetup(meetup, primaryBackup, nowMs, requireAllAges)) return primaryBackup;
+    const fallback = this.host.fallbackBackupVenue?.(meetup.meetupId, nowMs);
+    if (this.validBackupForMeetup(meetup, fallback, nowMs, requireAllAges)) return fallback;
+    return undefined;
+  }
+
   handleInbound(senderId: MemberId, body: string, nowMs: number, meetupId?: string): ArrivalHandleResult {
     const meetup = meetupId ? this.meetups.get(meetupId) : this.activeMeetupFor(senderId, nowMs);
     if (!meetup || meetup.closed || meetup.met) {
@@ -519,11 +724,15 @@ export class MeetupCoordinator {
       return { handled: false, meetupId: meetup.meetupId, phase, relayedTo: [] };
     }
 
-    const parsed = parseArrivalText(body, this.lastNamesFor(meetup));
-    if (!parsed) return { handled: false, meetupId: meetup.meetupId, phase, relayedTo: [] };
+    const arrival = parseArrivalText(body, this.lastNamesFor(meetup));
+    if (!arrival) return { handled: false, meetupId: meetup.meetupId, phase, relayedTo: [] };
 
     const sender = this.host.party(meetup.meetupId, senderId);
     if (!sender || !sender.confirmed) return { handled: false, meetupId: meetup.meetupId, phase, relayedTo: [] };
+
+    const locatingAfterPartialMet = phase === "active_arrival" && meetup.mode === "group"
+      && arrival.state === "met" && !arrival.wholeRosterMet && this.locatesGroupAfterPartialMet(meetup, senderId, body);
+    const parsed: ParsedArrival = locatingAfterPartialMet ? { state: "cannot_find" } : arrival;
 
     if (meetup.pivoted && (parsed.state === "venue_closed" || parsed.state === "venue_full")) {
       return { handled: true, meetupId: meetup.meetupId, phase, relayedTo: [] };
@@ -531,31 +740,38 @@ export class MeetupCoordinator {
 
     const anyMinorInEvent = this.meetupHasMinor(meetup);
     if (anyMinorInEvent) {
-      if ((parsed.state === "venue_closed" || parsed.state === "venue_full") && this.teenOnlyFriendMeetup(meetup)) {
+      if ((parsed.state === "venue_closed" || parsed.state === "venue_full") && this.teenOnlyFriendMeetup(meetup, nowMs)) {
         const reportedClosed = parsed.state === "venue_closed";
         const reportedFull = parsed.state === "venue_full";
         if (evaluateVenueQuarantine(reportedClosed, reportedFull)) {
           this.host.venues.quarantineVenue(meetup.activeVenueId, senderId, nowMs);
         }
-        const backup = meetup.backupVenueId ? this.host.venues.getVenue(meetup.backupVenueId) : undefined;
-        const teenSafeBackup = !!backup && backup.status === "active" && backup.ageMin === 0 && !backup.isBarOnly;
-        const canPivot = evaluateBackupPivotV2(reportedClosed, reportedFull, teenSafeBackup, nowMs, meetup.startMs, meetup.pivoted);
+        const backup = this.resolveValidatedBackup(meetup, nowMs, true);
+        const canPivot = canPivotBackup(reportedClosed, reportedFull, !!backup, nowMs, meetup.startMs, meetup.pivoted);
         if (canPivot && backup) {
           const primaryName = this.resolveVenue(meetup.primaryVenueId, meetup).name;
+          this.host.venues.upsertVenue(backup);
           this.applyBackupPivot(meetup.meetupId, backup);
           const relayedTo: MemberId[] = [];
           const reasonText = reportedFull ? "is full" : "is closed";
           const msg = `Quick pivot: ${primaryName} ${reasonText}, so the meetup moved to ${backup.name} (${backup.address}). Look for each other ${backup.arrivalLandmark}.`;
+          const facts = this.host.privateFacts();
+          const pivotGuard = new LeakGuard({
+            forbidden: facts.forbidden,
+            canaries: facts.canaries,
+            allow: backup.address ? [backup.address] : [],
+          });
           for (const recipientId of meetup.confirmed) {
             const rec = this.host.party(meetup.meetupId, recipientId);
-            if (!rec || rec.optedOut || rec.age === undefined || rec.age < 13 || rec.age > 18) continue;
+            if (!rec || rec.optedOut || !canJoin(rec.age) || (!isMinor(rec.age) && rec.age !== ADULT_AGE)) continue;
             if (
               recipientId !== senderId &&
               (this.host.blocked(senderId, recipientId) ||
-                this.host.panicTriggered?.(meetup.meetupId, senderId, recipientId))
+                this.hasPanicWith(meetup.meetupId, senderId, recipientId))
             ) {
               continue;
             }
+            if (pivotGuard.check(msg, { exceptOwner: recipientId }).length > 0) continue;
             this.host.send(recipientId, msg, { meetupId: meetup.meetupId, kind: "backup_pivot" });
             relayedTo.push(recipientId);
           }
@@ -590,10 +806,19 @@ export class MeetupCoordinator {
       ...(parsed.spotLandmark ? { spotLandmark: parsed.spotLandmark } : {}),
     };
     meetup.updates.push(update);
+    this.host.onArrivalRecorded?.({
+      meetupId: meetup.meetupId,
+      memberId: senderId,
+      state: parsed.state,
+      ...(parsed.etaMinutes !== undefined ? { etaMinutes: parsed.etaMinutes } : {}),
+      ...(parsed.safeOutfitCue ? { safeOutfitCue: parsed.safeOutfitCue } : {}),
+      ...(meetup.backupVenueId ? { backupVenueId: meetup.backupVenueId } : {}),
+      at: nowMs,
+    });
     if (!meetup.checkedInIds.includes(senderId)) meetup.checkedInIds.push(senderId);
     if ((parsed.state === "arrived" || parsed.state === "seated") && !meetup.arrivedIds.includes(senderId)) {
       meetup.arrivedIds.push(senderId);
-      if (meetup.firstArrivedAtMs === undefined) {
+      if (meetup.arrivedIds.length === 1 || meetup.firstArrivedAtMs === undefined) {
         meetup.firstArrivedAtMs = Math.max(meetup.startMs, nowMs);
       }
     }
@@ -604,13 +829,11 @@ export class MeetupCoordinator {
       if (evaluateVenueQuarantine(reportedClosed, reportedFull)) {
         this.host.venues.quarantineVenue(meetup.activeVenueId, senderId, nowMs);
       }
-      const backupId = meetup.backupVenueId;
-      const backup = backupId ? (this.host.backupVenueForPivot
-        ? this.host.backupVenueForPivot(backupId) : this.host.venues.getVenue(backupId)) : undefined;
+      const backup = this.resolveValidatedBackup(meetup, nowMs, false);
       const canPivot = canPivotBackup(
         reportedClosed,
         reportedFull,
-        !!backup && backup.status === "active",
+        !!backup,
         nowMs,
         meetup.startMs,
         meetup.pivoted,
@@ -624,16 +847,23 @@ export class MeetupCoordinator {
           address: backup.address,
           landmark: backup.arrivalLandmark,
         });
+        const facts = this.host.privateFacts();
+        const pivotGuard = new LeakGuard({
+          forbidden: facts.forbidden,
+          canaries: facts.canaries,
+          allow: backup.address ? [backup.address] : [],
+        });
         for (const recipientId of meetup.confirmed) {
           const rec = this.host.party(meetup.meetupId, recipientId);
           if (!rec || rec.optedOut || !canBeMatched(rec.age)) continue;
           if (
             recipientId !== senderId &&
             (this.host.blocked(senderId, recipientId) ||
-              this.host.panicTriggered?.(meetup.meetupId, senderId, recipientId))
+              this.hasPanicWith(meetup.meetupId, senderId, recipientId))
           ) {
             continue;
           }
+          if (pivotGuard.check(msg, { exceptOwner: recipientId }).length > 0) continue;
           this.host.send(recipientId, msg, { meetupId: meetup.meetupId, kind: "backup_pivot" });
           relayedTo.push(recipientId);
         }
@@ -650,22 +880,35 @@ export class MeetupCoordinator {
         ? `Heads up: ${primaryName} was reported full and I don't have a verified backup nearby right now. Let me know if you find space nearby or want to pick another public spot.`
         : `Heads up: ${primaryName} was reported closed and I don't have a verified backup nearby right now. Let me know if you pick another public spot nearby or want to reschedule.`;
       const relayedTo: MemberId[] = [];
+      const facts = this.host.privateFacts();
+      const noBackupGuard = new LeakGuard({ forbidden: facts.forbidden, canaries: facts.canaries });
       for (const recipientId of meetup.confirmed) {
         const rec = this.host.party(meetup.meetupId, recipientId);
         if (!rec || rec.optedOut || !canBeMatched(rec.age)) continue;
-        if (recipientId !== senderId && this.host.blocked(senderId, recipientId)) continue;
+        if (
+          recipientId !== senderId &&
+          (this.host.blocked(senderId, recipientId) ||
+            this.hasPanicWith(meetup.meetupId, senderId, recipientId))
+        ) {
+          continue;
+        }
+        if (noBackupGuard.check(noBackupMsg, { exceptOwner: recipientId }).length > 0) continue;
         this.host.send(recipientId, noBackupMsg, { meetupId: meetup.meetupId, kind: "backup_pivot" });
         relayedTo.push(recipientId);
       }
-      return { handled: true, meetupId: meetup.meetupId, phase, state: parsed.state, relayedTo };
+      return { handled: true, meetupId: meetup.meetupId, phase, state: parsed.state, relayedTo, notifiedNoBackup: true };
     }
 
     if (parsed.state === "met") {
-      meetup.met = true;
-      meetup.closed = true;
-      meetup.pendingDigest = [];
-      meetup.heldDigest = [];
-      return { handled: true, meetupId: meetup.meetupId, phase: "closed", state: "met", relayedTo: [] };
+      const allMet = meetup.mode === "one_to_one" || parsed.wholeRosterMet;
+      const nextPhase = evaluateMeetupPhase(nowMs, meetup.startMs, allMet);
+      if (nextPhase === "closed") {
+        meetup.met = allMet;
+        meetup.closed = true;
+        meetup.pendingDigest = [];
+        meetup.heldDigest = [];
+      }
+      return { handled: true, meetupId: meetup.meetupId, phase: nextPhase, state: "met", relayedTo: [] };
     }
 
     const deltaMin = Math.floor((nowMs - meetup.startMs) / MINUTE);
@@ -737,31 +980,27 @@ export class MeetupCoordinator {
         const flushed = this.flushGroupDigest(meetup, nowMs);
         const held = (meetup.heldDigest ?? []).some(h => h.updates.includes(update));
         if (!sender.optedOut && (flushed.length > 0 || held)) {
-          const ack = held ? "Got it — I'll pass that along to the group shortly." : "Got it — I've updated the group.";
-          this.host.send(senderId, ack, { meetupId: meetup.meetupId, kind: "arrival_ack" });
+          this.host.send(senderId, copy.arrivalUpdateQueued, { meetupId: meetup.meetupId, kind: "arrival_ack" });
         }
         return { handled: true, meetupId: meetup.meetupId, phase, state: parsed.state, relayedTo: flushed, ...(held ? { queuedDigest: true } : {}) };
       }
       if (!sender.optedOut) {
-        this.host.send(senderId, "Got it — I'll pass that along to the group shortly.", { meetupId: meetup.meetupId, kind: "arrival_ack" });
+        this.host.send(senderId, copy.arrivalUpdateQueued, { meetupId: meetup.meetupId, kind: "arrival_ack" });
       }
       return { handled: true, meetupId: meetup.meetupId, phase, state: parsed.state, relayedTo: [], queuedDigest: true };
     }
 
+    const relayedTo: MemberId[] = [];
+    let deferred = false;
     for (const recipientId of allowedRecipients) {
-      this.host.send(recipientId, rendered, { meetupId: meetup.meetupId, kind: "arrival_relay" });
+      const result = this.host.send(recipientId, rendered, { meetupId: meetup.meetupId, kind: "arrival_relay" });
+      if (result === "deferred") deferred = true;
+      else if (result !== "refused") relayedTo.push(recipientId);
     }
-    if (!sender.optedOut) {
-      const ack = parsed.state === "late"
-        ? "Got it — I let them know you're running late."
-        : parsed.state === "arrived" || parsed.state === "seated"
-          ? "Got it — I let them know you're there."
-          : parsed.state === "cannot_find"
-            ? "Got it — I let them know you're looking for them."
-            : "Got it — I've passed that along.";
-      this.host.send(senderId, ack, { meetupId: meetup.meetupId, kind: "arrival_ack" });
+    if (!sender.optedOut && !locatingAfterPartialMet && (relayedTo.length || deferred)) {
+      this.host.send(senderId, copy.arrivalUpdateQueued, { meetupId: meetup.meetupId, kind: "arrival_ack" });
     }
-    return { handled: true, meetupId: meetup.meetupId, phase, state: parsed.state, relayedTo: allowedRecipients };
+    return { handled: true, meetupId: meetup.meetupId, phase, state: parsed.state, relayedTo };
   }
 
   private flushGroupDigest(meetup: MeetupCoordRecord, nowMs: number): MemberId[] {
@@ -806,9 +1045,9 @@ export class MeetupCoordinator {
         if (ok) lines.push(line);
       }
       if (lines.length > 0) {
-        const digest = `Arrival update: ${lines.join(" ")}`;
-        const result = this.host.send(recipientId, digest, { meetupId: meetup.meetupId, kind: "arrival_relay" });
-        if (result === "refused") meetup.heldDigest.push({ memberId: recipientId, updates: batch });
+        const digest = `${arrivalDigestPrefix}${lines.join(" ")}`;
+        const result = this.host.send(recipientId, digest, { meetupId: meetup.meetupId, kind: "arrival_relay", digest: true });
+        if (result === "refused" || result === "deferred") meetup.heldDigest.push({ memberId: recipientId, updates: batch });
         else sentTo.push(recipientId);
       }
     }
@@ -854,15 +1093,31 @@ export class MeetupCoordinator {
         continue;
       }
 
-      if (this.meetupHasMinor(meetup)) continue;
+      if (this.meetupHasMinor(meetup)) {
+        if (proactiveBriefs && this.preBriefDue(meetup, phase, nowMs) && this.teenOnlyFriendMeetup(meetup, nowMs)) {
+          const v = this.resolveVenue(meetup.activeVenueId, meetup);
+          const when = whenPhrase(meetup.startMs, tzForCity(meetup.city));
+          const addr = v.address ? ` (${v.address})` : "";
+          const held: MemberId[] = [];
+          for (const id of this.preBriefRecipients(meetup)) {
+            const rec = this.host.party(meetup.meetupId, id);
+            if (!rec || rec.optedOut || !canJoin(rec.age) || (!isMinor(rec.age) && rec.age !== ADULT_AGE)) continue;
+            const brief = `Heads up for ${when}: ${v.name}${addr}. Meet ${v.landmark}.`;
+            if (this.host.send(id, brief, { meetupId: meetup.meetupId, kind: "pre_brief" }) === "deferred") held.push(id);
+          }
+          this.settlePreBrief(meetup, held);
+          summary.preBriefs.push(meetup.meetupId);
+        }
+        continue;
+      }
 
-      if (proactiveBriefs && phase === "pre_brief" && !meetup.preBriefSent) {
-        meetup.preBriefSent = true;
+      if (proactiveBriefs && this.preBriefDue(meetup, phase, nowMs)) {
         const v = this.resolveVenue(meetup.activeVenueId, meetup);
         const backup = meetup.backupVenueId ? this.host.venues.getVenue(meetup.backupVenueId) : undefined;
-        const backupNote = backup ? ` Backup: ${backup.name}.` : "";
+        const backupNote = backup && !isNameOnlyVenueListing(backup) ? ` Backup: ${backup.name}.` : "";
         const when = whenPhrase(meetup.startMs, tzForCity(meetup.city));
-        for (const id of meetup.confirmed) {
+        const held: MemberId[] = [];
+        for (const id of this.preBriefRecipients(meetup)) {
           const rec = this.host.party(meetup.meetupId, id);
           if (!rec || rec.optedOut || !canBeMatched(rec.age)) continue;
           const others = meetup.confirmed
@@ -872,8 +1127,9 @@ export class MeetupCoordinator {
           const withWho = others.length ? ` with ${others.join(", ")}` : "";
           const addr = v.address ? ` (${v.address})` : "";
           const brief = `Heads up for ${when}${withWho}: ${v.name}${addr}. Meet ${v.landmark}.${backupNote} Text me when you head over or arrive and I'll help you find each other.`;
-          this.host.send(id, brief, { meetupId: meetup.meetupId, kind: "pre_brief" });
+          if (this.host.send(id, brief, { meetupId: meetup.meetupId, kind: "pre_brief" }) === "deferred") held.push(id);
         }
+        this.settlePreBrief(meetup, held);
         summary.preBriefs.push(meetup.meetupId);
       }
 
@@ -902,6 +1158,7 @@ export class MeetupCoordinator {
           for (const id of missingIds) {
             const rec = this.host.party(meetup.meetupId, id);
             if (!rec || rec.optedOut || !canBeMatched(rec.age)) continue;
+            if (this.meetupHasPanicFor(meetup, id)) continue;
             this.host.send(id, noShowPingText, {
               meetupId: meetup.meetupId,
               kind: "no_show_ping",
@@ -913,6 +1170,7 @@ export class MeetupCoordinator {
           for (const id of meetup.arrivedIds) {
             const rec = this.host.party(meetup.meetupId, id);
             if (!rec || rec.optedOut || !canBeMatched(rec.age)) continue;
+            if (this.meetupHasPanicFor(meetup, id)) continue;
             this.host.send(
               id,
               "Still haven't heard back from the others. No pressure to keep waiting if you'd rather head out — let me know how it goes.",
@@ -925,6 +1183,22 @@ export class MeetupCoordinator {
     }
 
     return summary;
+  }
+
+  private preBriefDue(meetup: MeetupCoordRecord, phase: MeetupPhase, nowMs: number): boolean {
+    if (meetup.preBriefSent) return false;
+    return phase === "pre_brief" || (meetup.preBriefHeld !== undefined && phase === "active_arrival" && nowMs < meetup.startMs);
+  }
+
+  private preBriefRecipients(meetup: MeetupCoordRecord): MemberId[] {
+    const held = meetup.preBriefHeld;
+    return held ? meetup.confirmed.filter(id => held.includes(id) && !meetup.checkedInIds.includes(id)) : meetup.confirmed;
+  }
+
+  private settlePreBrief(meetup: MeetupCoordRecord, held: MemberId[]): void {
+    meetup.preBriefSent = held.length === 0;
+    if (held.length > 0) meetup.preBriefHeld = held;
+    else delete meetup.preBriefHeld;
   }
 
   close(meetupId: string): void {
@@ -941,7 +1215,30 @@ export class MeetupCoordinator {
       if (meetupId !== undefined && m.meetupId !== meetupId && m.oppId !== meetupId) continue;
       m.confirmed = m.confirmed.filter(id => id !== memberId);
       m.arrivedIds = m.arrivedIds.filter(id => id !== memberId);
-      if (m.confirmed.length < 2) m.closed = true;
+      m.checkedInIds = m.checkedInIds.filter(id => id !== memberId);
+      m.pendingDigest = m.pendingDigest.filter(u => u.memberId !== memberId);
+      if (m.heldDigest) {
+        m.heldDigest = m.heldDigest
+          .filter(entry => entry.memberId !== memberId)
+          .map(entry => ({ ...entry, updates: entry.updates.filter(u => u.memberId !== memberId) }))
+          .filter(entry => entry.updates.length > 0);
+      }
+      if (m.confirmed.length < 2) {
+        m.closed = true;
+        m.pendingDigest = [];
+        m.heldDigest = [];
+      }
+    }
+  }
+
+  forgetMembers(memberIds: ReadonlySet<MemberId>, keptOpps: ReadonlySet<string> = new Set()): void {
+    if (memberIds.size === 0) return;
+    for (const [id, meetup] of this.meetups) {
+      if (!meetup.participants.some(memberId => memberIds.has(memberId))) continue;
+      if (!meetup.oppId || !keptOpps.has(meetup.oppId)) { this.meetups.delete(id); continue; }
+      for (const memberId of memberIds) this.removeMember(memberId, id);
+      meetup.participants = meetup.participants.filter(memberId => !memberIds.has(memberId));
+      meetup.updates = meetup.updates.filter(update => !memberIds.has(update.memberId));
     }
   }
 

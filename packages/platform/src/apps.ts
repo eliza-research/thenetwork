@@ -81,10 +81,10 @@ const DOMAIN_LIST_PATTERNS = [
 const DOMAIN_DISABLE_CUE = /\b(?:disable|turn\s+off|switch\s+off|stop|pause|remove|opt\s+out(?:\s+of)?|leave|drop|deactivate|no\s+more)\b/;
 const DOMAIN_ENABLE_CUE = /\b(?:enable|turn\s+on|switch\s+on|add|join|opt\s+in(?:\s+to)?|activate|start|resume|also\s+match(?:\s+me)?(?:\s+for)?|match\s+me(?:\s+for)?|sign\s+me\s+up(?:\s+for)?|include|open\s+up(?:\s+to)?)\b/;
 
-const DOMAIN_ALIAS_PATTERNS: ReadonlyArray<{ domain: DomainId; re: RegExp }> = [
+export const DOMAIN_ALIAS_PATTERNS: ReadonlyArray<{ domain: DomainId; re: RegExp }> = [
   { domain: "dating", re: /\b(?:dating|dates?|romance|romantic|slop(?:\.date|\s+date)?)\b/ },
   { domain: "friendship", re: /\b(?:friendships?|friends?(?:\.help|\s+help)?|social|hang\s*out)\b/ },
-  { domain: "business", re: /\b(?:business|work|jobs?|hiring|hire|co[-\s]?founders?|career|recruiting|peon(?:\.biz|\s+biz)?)\b/ },
+  { domain: "business", re: /\b(?:business|work|jobs?|gigs?|freelance|side[\s-]?hustle|hiring|hire|co[-\s]?founders?|career|recruiting|peon(?:\.biz|\s+biz)?)\b/ },
 ];
 
 const PERSONAL_PAUSE_PREFIX_RE = /^(?:(?:please|can\s+you|could\s+you)\s+)?(?:pause|stop|resume)\s+me\b/;
@@ -218,22 +218,36 @@ export function keywordApp(text: string, apps: Record<AppId, Pick<AppInfo, "id" 
 export function lookingForReading(text: string): LookingForReading {
   // "I work at a bank" describes the person, not what they want.
   const t = ` ${text.normalize("NFKC").toLowerCase().replace(/[‘’]/g, "'").replace(/[,;.!?]+/g, " , ").replace(/[^\p{L}', ]+/gu, " ").replace(/\s+/g, " ")} `
-    .replace(/ (i|i'm|im|i am) (work|working|worked|date|dating|dated) /g, " ");
+    .replace(/ (i|i'm|im|i am) (work|working|worked|date|dating|dated) /g, " ")
+    .replace(/ (?:(?:at|from|after|before|outside(?: of)?) work|work out(?! of)) /g, " ");
   const friends = "friends?|friendship|friendships|new people|people to hang out with|hanging out|hang out|social life|crew";
-  const dating = "dating|date|dates|for love|find love|in love|romance|romantic|relationship|partner|boyfriend|girlfriend";
+  const dating = "dating|date|dates|for love|find love|in love|romance|romantic|relationship|(?<=(?:^|,| a| no| and| or| nor| not| but| except| excluding| minus| without| neither| life| long term| for| find| seeking| want| need| meet| an| committed| serious| ideal| loving| steady| romantic| real| right| good| great| loyal| caring| future| special) )partner|boyfriend|girlfriend";
   const work = "work|business|job|jobs|hiring|hire|cofounders?|co-founders?|career|employment|recruiting|clients|gigs?";
   const all = "all apps|all of (?:them|it|these|the apps)|everything|all three|anything (?:but|except)";
   const namesAll = new RegExp(` (?:${all}) `).test(t);
-  const neg = "not|no|never|nothing|none|neither|nor|without|except|excluding|other than|minus|don't want|dont want|do not want|don't need|dont need";
+  const neg = "not|no|never|nothing|none|neither|nor|without|except|excluding|other than|minus|don'?t(?=(?: really)? (?:want|need|do|like|love|enjoy|care (?:for|about)|date|work|hire|recruit|hang out)\\b)";
+  const quit = "(?:done with|tired of|sick of|fed up with|burn(?:ed|t) out on|a break from)(?: the)?";
   const negBut = `anything but|everything but|all but${namesAll ? "|but" : ""}`;
   const stops = "but|just|only|though|however|instead|rather|yes|yeah|yep|maybe|so|also";
   const clause = `(?: (?!(?:,|${stops}) )\\S+)*`;
   const butClause = `(?: (?!(?:,|${stops}|mostly|mainly|especially|particularly|primarily|ideally|preferably) )\\S+)*`;
   const list = `(?: , (?:or|nor)${clause})*`;
-  const after = "no|nope|nah|never|not really|no thanks|not for me";
-  const refused = (words: string) => new RegExp(` (?:(?:${neg})${clause}|(?:${negBut})${butClause})${list} (?:${words}) `).test(t);
+  const after = "(?:is|are) (?:a )?(?:hard )?no(?: for me)?|(?:is|are) not for me|isn't for me|aren't for me|no|nope|nah|never|not really|no thanks|not for me";
+  const myThing = "(?:is|are) (?:really )?not (?:really )?my thing|(?:isn't|aren't) (?:really )?my thing|not (?:really )?my thing";
+  const lingers = "rn|right now|for now|forever|lol";
+  const contrast = "but|though";
+  const wants = "want|wanna|looking|look|need|would like|i'd like|hoping|hope|open to|into|seeking";
+  const quits = (words: string) => {
+    const others = [friends, dating, work].filter(w => w !== words).join("|");
+    const ends = `(?=(?:(?:${lingers}) )*(?:$|(?:,|and|or|${stops}|${others}) ))`;
+    const later = `(?!(?:\\S+ )*(?:,|${stops}|and (?:i |i'm |im )?(?:${wants})) (?:\\S+ )*(?:${words}) )`;
+    const reversed = `(?!(?:, )?(?:${contrast}) (?!(?:\\S+ )*(?:${others}) ))`;
+    return ` ${quit}${list}(?: (?:${others}) (?:and|or))* (?:${words}) ${ends}${later}${reversed}`;
+  };
+  const refused = (words: string) => new RegExp(` (?:(?:${neg})${clause}|(?:${negBut})${butClause})${list} (?:${words}) |${quits(words)}`).test(t);
   const mention = (words: string): LookingForMention =>
     refused(words) || new RegExp(` (?:${words}) (?:, )?(?:${after}) (?:,|$)`).test(t)
+      || new RegExp(`(?:^| ,| (?:${stops})) (?:${words}) (?:, )?(?:${myThing}) (?:,|$)(?!.* (?:${words}) )`).test(t)
       ? "MentionRefused" : new RegExp(` (?:${words}) `).test(t) ? "MentionWanted" : "MentionAbsent";
   return {
     friends: mention(friends),
@@ -312,7 +326,8 @@ export const DEV_HOST_MAP: Record<string, AppId> = {
 
 export function appForHost(host: string | null | undefined, map: Record<string, AppId> = DEFAULT_HOST_MAP): AppId | undefined {
   if (!host) return undefined;
-  return map[host.trim().toLowerCase().replace(/\.$/, "")];
+  const key = host.trim().toLowerCase().replace(/\.$/, "");
+  return Object.hasOwn(map, key) ? map[key] : undefined;
 }
 
 /** Public facts about an app (GET /api/app): the join keyword, the ages and the opt-in wording the site must show. */

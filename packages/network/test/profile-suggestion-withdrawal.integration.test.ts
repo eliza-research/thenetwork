@@ -3,7 +3,7 @@ import { serveHttp } from "../../core/src/runtime/http.ts";
 import { afterAll, beforeAll, beforeEach, expect, test } from "vitest";
 import { SQL } from "../../core/src/runtime/postgres.ts";
 import { createHash, randomUUID } from "node:crypto";
-import { applySchema, devPgUp, DEV_PG_PORT } from "../../db/dev-pg.ts";
+import { cloneTestDb, devPgUp, DEV_PG_PORT } from "../../db/dev-pg.ts";
 import { SimClock } from "@thenetwork/core";
 import { svcSign, svcVerify } from "../../core/src/svc/svc-auth.ts";
 import { PROFILE_REVIEW_WITHDRAWAL_PATH, PROFILE_REVIEW_WITHDRAWAL_PROOF_PATH,
@@ -15,9 +15,9 @@ const now = Date.UTC(2026, 9, 20, 12), cutoffAt = now - 1000, secret = "syntheti
 const base = `postgres://${process.env.USER ?? "postgres"}@localhost:${DEV_PG_PORT}`, db = `profile_withdrawal_${process.pid}`;
 const sha = (s: string) => createHash("sha256").update(s).digest("hex");
 let sql: SQL, owner: SuggestionOwner, connectionId: string;
-beforeAll(async () => { await devPgUp(); const admin = new SQL(`${base}/postgres`); await admin.unsafe(`create database ${db}`); await admin.close(); sql = new SQL(`${base}/${db}`); });
+beforeAll(async () => { await devPgUp(); });
 beforeEach(async () => {
-  await applySchema(`${base}/${db}`, { reset: true });
+  await sql?.close(); sql = new SQL(await cloneTestDb(db, { skipUp: true }));
   owner = { personId: randomUUID(), app: "friends", userId: randomUUID(), organizationId: randomUUID(), chatId: `personal:${randomUUID()}` }; connectionId = randomUUID();
   await sql`insert into platform.people(id,lowest_age,phone_hash) values(${owner.personId},30,'withdrawal-fixture-phone')`;
   await sql`insert into platform.memberships(person_id,app_id,member_id,state,first_name,profile) values(${owner.personId},'friends','member-one','active','Alex','{}')`;

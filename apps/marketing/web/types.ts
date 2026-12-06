@@ -1,3 +1,4 @@
+import type { GmailLocalStatus } from "../src/adapters/gmail-draft.ts";
 import type {
   AnomalyAlert,
   AttributionModel,
@@ -52,6 +53,62 @@ export type {
 
 export type WorkspaceId = "command" | "analytics" | "outreach" | "trust" | "fleet";
 export type BrandTheme = "network" | "slop" | "peon" | "friends";
+export type AdPlatform = "meta" | "google" | "tiktok" | "reddit" | "x";
+
+export type AdCampaignRecord = {
+  id: string;
+  platform: string;
+  appId: string;
+  city: string;
+  name: string;
+  status: string;
+  dailyBudgetCents: number;
+  spentCents?: number;
+  destinationUrl?: string;
+  externalRef?: string | null;
+  externalCampaignId?: string | null;
+  mode?: string;
+  metadata?: {
+    adapterMode?: string;
+    objective?: string;
+    reason?: string;
+    accountId?: string | null;
+    lastAction?: string;
+    lastAdapterMode?: string;
+    lastReason?: string;
+    [key: string]: unknown;
+  };
+  createdAt?: string;
+  updatedAt?: string;
+};
+
+export type SupplyDemandCell = {
+  city: string;
+  lane: string;
+  supply: number | null;
+  demand: number | null;
+  suppressed: boolean;
+};
+
+export type AnalyticsOverviewPayload = {
+  supplyDemandCells?: SupplyDemandCell[];
+  kFloor?: number;
+};
+
+export type BanditArmView = BanditArm & {
+  cpaCents?: number | null;
+  stopRate?: number;
+  targetCpaCents?: number;
+  ftcFailCount?: number;
+};
+
+export type AnalyticsFilterState = {
+  city: string;
+  appId: string;
+  fromDate: string;
+  toDate: string;
+  granularity: "hour" | "day" | "week";
+};
 
 export type BudgetTrackItem = {
   id?: string;
@@ -71,22 +128,143 @@ export type BudgetTrackItem = {
 export type ComplianceGateSummary = {
   mode?: string;
   status?: "GREEN" | "AMBER" | "RED";
+  tier?: "GREEN" | "AMBER" | "RED";
   allowed?: boolean;
   reason?: string;
   reasons?: string[];
+};
+
+export type ComplianceAuditEntry = {
+  id?: string;
+  action?: string;
+  actor?: string;
+  targetType?: string | null;
+  targetId?: string | null;
+  createdAt?: string;
+  at?: string;
+  detail?: Record<string, unknown> | string | null;
 };
 
 export type CompliancePayload = {
   env?: string;
   liveBillingEnabled?: boolean;
   mockModeActive?: boolean;
+  mockBaseUrl?: string | null;
   gates?: Record<string, ComplianceGateSummary>;
   breakers?: Record<string, { state?: string; reason?: string; trips?: number }>;
-  audit?: Array<{ id?: string; action?: string; actor?: string; at?: string; detail?: string }>;
+  aimd?: Record<string, { concurrency?: number; healthyStreak?: number; backoffUntilMs?: number }>;
+  audit?: ComplianceAuditEntry[];
+  auditRecent?: ComplianceAuditEntry[];
+};
+
+export type AdapterProviderStatus = {
+  id: string;
+  label?: string;
+  configured: boolean;
+  missingEnv?: string[];
+  endpoint?: string;
+};
+
+export type PaidAdapterStatusItem = {
+  id: string;
+  label?: string;
+  tier?: number;
+  configured?: boolean;
+  live?: boolean;
+  liveBillingEnabled?: boolean;
+  activeProvider?: string | null;
+  readiness?: "ready" | "dry_run" | "missing_credentials" | (string & {});
+  status?: string;
+  mode?: string;
+  providers?: AdapterProviderStatus[];
+};
+
+export type SocialAdapterStatusItem = {
+  platform: string;
+  configured: boolean;
+  mockMode: boolean;
+  url?: string;
+};
+
+export type AdAdapterStatusItem = {
+  platform: string;
+  configured?: boolean;
+  mockMode?: boolean;
+  liveBillingEnabled?: boolean;
+  readiness?: string;
+  campaignUrl?: string;
+};
+
+export type GmailStatusPayload = Pick<GmailLocalStatus,
+  | "status"
+  | "account"
+  | "ok"
+  | "configured"
+  | "checkedAt"
+  | "cdpConnected"
+  | "cdpReachable"
+  | "sendEnabled"
+  | "driver"
+  | "warmupDay"
+  | "warmupStage"
+  | "warmupUsedToday"
+  | "warmupCapToday"
+  | "remainingToday"
+  | "allowlistMode"
+  | "lastPollAt"
+  | "needsTakeover"
+  | "takeoverReason"
+  | "setupHint"
+  | "instructions"
+> & {
+  detectedAccounts?: readonly string[];
+};
+
+export type GmailActionReceipt = {
+  at: string;
+  action: "draft" | "send" | "vip_draft" | "vip_send" | "bd_draft" | "bd_send";
+  ok: boolean;
+  to: string;
+  subject?: string;
+  mode?: string;
+  status?: string;
+  externalRef?: string | null;
+  threadId?: string | null;
+  outreachId?: string | null;
+  reason?: string | null;
+};
+
+export type OutreachComposePrefill = {
+  to: string;
+  subject: string;
+  body?: string;
+  mode?: "gmail_draft" | "gmail_send";
+};
+
+export type GmailPollResult = {
+  ok?: boolean;
+  status?: string;
+  account?: string | null;
+  checkedAt?: string;
+  polled?: number;
+  scanned?: number;
+  replies?: number | unknown[];
+  repliesCount?: number;
+  bounces?: number | unknown[];
+  bouncesCount?: number;
+  stops?: number | unknown[];
+  stopsCount?: number;
+  minors?: number | unknown[];
+  minorSignals?: number | unknown[];
+  minorsCount?: number;
+  messages?: Array<Record<string, unknown>>;
+  events?: Array<Record<string, unknown>>;
+  reason?: string;
 };
 
 export type OverviewPayload = {
   generatedAt?: string;
+  emergencyLockdown?: boolean;
   campaigns?: {
     total?: number;
     active?: number;
@@ -109,7 +287,7 @@ export type OverviewPayload = {
     needsTakeover?: number;
     actionsUsedToday?: number;
   };
-  banditArms?: BanditArm[];
+  banditArms?: BanditArmView[];
   budget?: {
     monthlyBudgetCents?: number;
     spentCents?: number;
@@ -151,15 +329,9 @@ export type OverviewPayload = {
     lastTickAt?: string | null;
     pausedQueues?: Record<string, string>;
   };
-  adapters?: Array<{
-    id: string;
-    label?: string;
-    configured?: boolean;
-    live?: boolean;
-    readiness?: string;
-    status?: string;
-    mode?: string;
-  }>;
+  adapters?: PaidAdapterStatusItem[];
+  socialAdapters?: SocialAdapterStatusItem[];
+  adAdapters?: AdAdapterStatusItem[];
   slopCash?: {
     enabled: boolean;
     reason?: string;
@@ -170,15 +342,23 @@ export type OverviewPayload = {
 
 export type CityReadinessPayload = {
   code: string;
-  name: string;
+  label?: string;
+  name?: string;
   stage: string;
   overrideStage?: string;
   platformActive?: boolean;
+  budgetDefaults?: {
+    targetCpaCents?: number;
+    monthlyBudgetCents?: number;
+  };
   readiness?: {
     currentStage?: string;
     nextStage?: string | null;
+    canPromote?: boolean;
     readyForNext?: boolean;
+    waitlistCount?: number;
     verifiedWaitlistAdults?: number;
+    signedVenuesCount?: number;
     signedVenues?: number;
     activeAdults?: number;
     blockers?: string[];
@@ -188,8 +368,10 @@ export type CityReadinessPayload = {
 export type DesireLaneItem = {
   id: string;
   label: string;
-  appId: string;
+  defaultAppId?: string;
+  appId?: string;
   airGapGroup?: string;
+  launchStatus?: string;
   status?: string;
 };
 
@@ -214,6 +396,12 @@ export type LlmUsagePayload = {
   usage: DailyLlmUsage;
   caps: { dailyTokenCap: number; dailyCostCapMicros: number };
   deterministicSkips?: number;
+  cacheStats?: {
+    hits?: number;
+    misses?: number;
+    size?: number;
+    deterministicSkips?: number;
+  };
   budgetDecision?: { allowed: boolean; reason?: string };
 };
 
@@ -227,6 +415,8 @@ export type CorePressurePayload = {
 };
 
 export type OpsSummaryPayload = {
+  simEnabled?: boolean;
+  gmailDraftsEnabled?: boolean;
   overview: OverviewPayload;
   cities: CityReadinessPayload[];
   desireLanes: DesireLanesPayload;
@@ -273,9 +463,11 @@ export type SimSnapshotDto = {
   playing?: boolean;
   running?: boolean;
   paused?: boolean;
-  speedPreset?: "1x" | "10x" | "60x" | "360x" | "1000x" | "turbo";
-  speed?: "1x" | "10x" | "60x" | "360x" | "1000x" | "turbo";
+  speedPreset?: "paused" | "1x" | "10x" | "60x" | "360x" | "1000x" | "turbo";
+  speed?: "paused" | "1x" | "10x" | "60x" | "360x" | "1000x" | "turbo";
   responseMode?: "canned" | "hybrid" | "llm";
+  effectiveResponseMode?: "canned" | "hybrid" | "llm";
+  llmUnavailableReason?: string | null;
   simTimeMs?: number;
   simDay?: number;
   simHour?: number;
@@ -292,7 +484,9 @@ export type SimSnapshotDto = {
   };
   responseStats?: {
     mode?: "canned" | "hybrid" | "llm";
+    effectiveMode?: "canned" | "hybrid" | "llm";
     costUsd?: number;
+    spentUsd?: number;
     budgetLimitUsd?: number;
   };
   scorecard?: {
@@ -334,8 +528,10 @@ export type MockTrafficEntry = {
 
 export type DirectoryPayload = {
   tracks?: BudgetTrackItem[];
-  agencies?: Array<{ name: string; focus?: string }>;
-  platforms?: Array<{ name: string; category?: string }>;
+  agencies?: Array<{ name: string; focus?: string; coreServices?: string; contactEmailOrIntake?: string }>;
+  platforms?: Array<{ name: string; category?: string; bestRoleFit?: string; url?: string }>;
+  printers?: Array<{ name: string; pickupLocation?: string; cost5k4x6PostcardsUsd?: string }>;
+  corridors?: Array<{ neighborhood: string; landmarks?: string; bestWindows?: string }>;
 };
 
 export type VideoLintResult = {
@@ -348,11 +544,88 @@ export type AgentTickResult = {
   ok: boolean;
   providerUsed?: string;
   failedOverFrom?: string | null;
-  outputText?: string;
+  model?: string;
+  outputText?: string | null;
   tokensUsed?: number;
+  inputTokens?: number;
+  outputTokens?: number;
+  costMicros?: number;
+  costUsd?: number;
+  latencyMs?: number;
   cached?: boolean;
+  dryRun?: boolean;
   leakBlocked?: boolean;
+  leakReasons?: string[];
+  blockedReason?: string;
   reason?: string;
+  actions?: Array<Record<string, unknown>>;
+};
+
+export type IntakeCandidateDto = {
+  id: string;
+  campaignId?: string | null;
+  city: string;
+  targetAppId: string;
+  desireLane?: string | null;
+  sourcePlatform: string;
+  contactIdentifier?: string;
+  contactHash?: string;
+  statedAge?: number | null;
+  qualityScore?: number;
+  score?: number;
+  status: string;
+  isMinorSignal?: boolean;
+  priorInviteCount?: number;
+  reasons?: string[];
+  createdAt?: string;
+};
+
+export type PlaybookHealthItem = {
+  platform: string;
+  status?: string;
+  healthy?: boolean;
+  totalInteractions?: number;
+  sent?: number;
+  replyRate?: number;
+  stopRate?: number;
+  reportRate?: number;
+  breakerOpen?: boolean;
+  warnings?: string[];
+};
+
+export type HiringPacketDto = {
+  role?: string;
+  city?: string;
+  budgetCents?: number;
+  craigslistTitle?: string;
+  craigslistBody?: string;
+  craigslistPost?: {
+    category?: string;
+    title?: string;
+    body?: string;
+    filterToken?: string;
+    estimatedPostFeeCents?: number;
+  };
+  rentAHumanPayload?: Record<string, unknown>;
+  agencyRfpEmail?: { subject?: string; body?: string; targetAgencies?: string[] };
+  creatorBrief?: {
+    subject?: string;
+    body?: string;
+    deliverables?: string[];
+    ftcClause?: string;
+    releaseClause?: string;
+    nyll191dTerms?: string;
+  };
+  compliance?: {
+    adultAgeFloor?: number;
+    ftcDisclosureRequired?: boolean;
+    nyCivilRightsReleaseRequired?: boolean;
+    nyll191dClickwrapIncluded?: boolean;
+    localLaborNote?: string;
+    antiPostingNotice?: string;
+    mtaExclusionNotice?: string;
+  };
+  [key: string]: unknown;
 };
 
 export type ToastItem = {
@@ -361,10 +634,85 @@ export type ToastItem = {
   message: string;
 };
 
+export type EmulatorManifestEntry = {
+  service?: string;
+  name?: string;
+  tier?: string;
+  emulator?: string;
+  status?: string;
+  verified?: boolean;
+  files?: string[];
+  [key: string]: unknown;
+};
+
+export type EmulatorManifestPayload = {
+  ok?: boolean;
+  emulateActive: boolean;
+  embedded: boolean;
+  mockBaseUrl: string | null;
+  manifest: {
+    version?: string | number;
+    entries?: EmulatorManifestEntry[];
+    services?: Record<string, EmulatorManifestEntry> | EmulatorManifestEntry[];
+    [key: string]: unknown;
+  };
+};
+
+export type EmulatorFaultRule = {
+  id?: string;
+  service?: string;
+  method?: string;
+  path?: string;
+  pathPattern?: string;
+  status?: number;
+  delayMs?: number;
+  remaining?: number;
+  probability?: number;
+  fault?: {
+    kind?: string;
+    status?: number;
+    delayMs?: number;
+    body?: unknown;
+    [key: string]: unknown;
+  };
+  enabled?: boolean;
+  [key: string]: unknown;
+};
+
+export type EmulatorRequestEntry = {
+  id?: string;
+  seq?: number;
+  atMs?: number;
+  at?: string;
+  service: string;
+  method: string;
+  path: string;
+  status: number;
+  latencyMs?: number;
+  durationMs?: number;
+  chaosApplied?: string | null;
+  webhookFired?: boolean;
+  [key: string]: unknown;
+};
+
+export type EmulatorStatusPayload = {
+  ok?: boolean;
+  emulateActive: boolean;
+  embedded: boolean;
+  mockBaseUrl: string | null;
+  activeFaults: EmulatorFaultRule[];
+  requestCount: number;
+  webhooks: Array<{ id: string; service: string; url: string; active?: boolean }>;
+};
+
 export type WorkspaceDatasets = {
   campaigns: Campaign[];
   agents: MarketingAgent[];
   devices: DeviceNode[];
+  banditArms: BanditArmView[];
+  adCampaigns: AdCampaignRecord[];
+  adAdapters: AdAdapterStatusItem[];
+  supplyDemandCells: SupplyDemandCell[];
   deals: BdDeal[];
   qrBatches: QrBatch[];
   vips: VipProspect[];
@@ -375,6 +723,8 @@ export type WorkspaceDatasets = {
   claims: AntiFraudClaim[];
   humans: HumanPartner[];
   suppressions: ContactSuppression[];
+  intakeCandidates: IntakeCandidateDto[];
+  playbookHealth: PlaybookHealthItem[];
   llmTrajectories: LlmTrajectory[];
   trajectories: TrajectoryManifestRow[];
   hotTail: TrajectorySpan[];

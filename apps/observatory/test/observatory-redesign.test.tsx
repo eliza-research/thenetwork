@@ -166,13 +166,38 @@ test("drawer resize modes, visual analytics sub-tabs, and mock traffic panel ren
       }
       if (u.pathname === "/api/mocks/traffic") {
         return Response.json({
-          entries: [{ id: "req1", ts: NOW, service: "blooio", method: "POST", path: "/v1/messages", status: 429, latencyMs: 42 }],
+          entries: [{ id: "req1", seq: 1, ts: NOW, service: "blooio", method: "POST", path: "/v1/messages", status: 429, latencyMs: 42, chaosApplied: "blooio_429", webhook: true, webhookTriggered: ["delivery"] }],
           stats: { total: 1, byService: { blooio: 1 }, byStatus: { "429": 1 } },
           baseUrl: "http://127.0.0.1:4999",
         });
       }
       if (u.pathname === "/api/mocks/chaos") {
         return Response.json({ rules: [{ id: "blooio_429", service: "blooio", probability: 1, fault: { kind: "rate_limit_spike" }, enabled: true }] });
+      }
+      if (u.pathname === "/api/mocks/manifest") {
+        return Response.json({
+          ok: true,
+          healthy: true,
+          mode: "game",
+          baseUrl: "http://127.0.0.1:4999",
+          summary: { total: 2, verified: 1, unverified: 1, stale: 0 },
+          services: [
+            { service: "blooio", kind: "http", provider: "vibestack-custom", status: "verified", baseUrlEnv: "BLOOIO_API_BASE_URL" },
+            { service: "surplus", kind: "llm", provider: "vibestack-custom", status: "unverified", baseUrlEnv: "SURPLUS_BASE_URL" },
+          ],
+        });
+      }
+      if (u.pathname === "/api/mocks/control/fault") {
+        return Response.json({ ok: true, armed: [{ path: "/llm/", status: 429, remaining: 1 }] });
+      }
+      if (u.pathname === "/api/mocks/control/requests") {
+        return Response.json({ ok: true, requests: [{ id: "cr1", ts: NOW, method: "POST", path: "/llm/surplus/v1/chat/completions", status: 200, durationMs: 18 }] });
+      }
+      if (u.pathname === "/api/mocks/control/state") {
+        return Response.json({ ok: true, namespace: "default", state: { blooio: { messages: 1 } } });
+      }
+      if (u.pathname === "/api/mocks/control/reset") {
+        return Response.json({ ok: true, reset: true });
       }
       if (u.pathname === "/api/levels") {
         return Response.json([{ id: "city_launch", title: "City Launch", description: "Launch NYC", days: 14, kind: "unified" }]);
@@ -346,11 +371,14 @@ test("Real Mode Review Judged + Stop-before-reveal, CityOpsConsole, TeenIntrosSw
         return Response.json({
           ok: true,
           app: "ntwrk",
-          days: [{ day: "2026-11-25", total: 0.42, byKind: { llm: 0.42 } }],
+          days: [{ day: "2026-11-25", total: 0.42, byKind: { llm: 0.30, otp_verify: 0.12 } }],
           today: { day: "2026-11-25", app: 0.42, shared: 0 },
-          budgets: [],
+          budgets: [
+            { scope: "total", usedUsd: 0.80, budgetUsd: 1, share: 0.80 },
+            { scope: "ntwrk", usedUsd: 0.42, budgetUsd: 0.42, share: 1 },
+          ],
           estimatedShare: 0,
-          quantities: { llm: 12 },
+          quantities: { llm: 12, otp_verify: 1 },
           llm: { calls: 12, promptTokens: 4800, cachedPromptTokens: 2400, cacheWriteTokens: 0, completionTokens: 900, reasoningTokens: 310, cacheHitRate: 0.5, fallbacks: 1, regrows: 0, latencyMs: { avg: 850, p50: 780, p95: 1920, max: 2100 } },
         });
       }
@@ -427,6 +455,15 @@ test("Real Mode Review Judged + Stop-before-reveal, CityOpsConsole, TeenIntrosSw
 
     await act(async () => { root.render(createElement(CostPanel)); });
     await wait(() => (box.textContent ?? "").includes("LLM calls") && (box.textContent ?? "").includes("p50 780ms") && (box.textContent ?? "").includes("310"), "cost panel llm telemetry");
+    expect([...box.querySelectorAll("thead th")].map(cell => cell.textContent)).toEqual(["Day", "Login codes", "LLM", "Total"]);
+    expect([...box.querySelectorAll("tbody td")].map(cell => cell.textContent)).toEqual(["2026-11-25", "$0.120", "$0.300", "$0.420"]);
+    expect(box.textContent).toContain("Login codes: 1 · LLM: 12");
+    const near = box.querySelector('[title="$0.800 used today (UTC day)"]');
+    const over = box.querySelector('[title="$0.420 used today (UTC day)"]');
+    expect(near?.textContent).toContain("80% of $1.00");
+    expect(near?.querySelector('[role="img"][aria-label="Warning"]')).toBeTruthy();
+    expect(over?.textContent).toContain("100% of $0.420");
+    expect(over?.querySelector('[role="img"][aria-label="Alert"]')).toBeTruthy();
   } finally {
     await act(async () => { root.unmount(); await sleep(30); });
     Object.assign(store, before);

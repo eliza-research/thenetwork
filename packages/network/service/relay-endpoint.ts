@@ -331,21 +331,19 @@ export async function relayEndpoint(d: RelayEndpointDeps, req: Request): Promise
           const match = net.relayMatch(memberId as MemberId, itemId ?? undefined, targetName);
           if (!match) return undefined;
           const state = net.exportState();
+          if (state.opps.some(opp => opp.id === match.id && opp.teenRuleAt !== undefined)) return undefined;
           if (state.relay?.log?.some(r => r.itemId === key)) return undefined;
           if (isPanicHaltedState(state.relay, match.participants, match.id)) return undefined;
           const members = net.memberList();
           const sender = members.find(m => m.id === memberId);
           const otherId = match.participants.find(p => p !== memberId);
           const recipient = otherId ? members.find(m => m.id === otherId) : undefined;
-          if (!sender || !recipient || sender.optedOut || recipient.optedOut) return undefined;
-          const teenPair = Boolean(sender.minor || recipient.minor);
-          const met = !teenPair && match.metAt !== undefined && match.metAt <= d.clock.now();
+          if (!sender || !recipient || sender.minor || recipient.minor || sender.optedOut || recipient.optedOut) return undefined;
+          const met = match.metAt !== undefined && match.metAt <= d.clock.now();
           if (trimmed.length > RELAY_LIMITS.maxChars) return undefined;
-          if (!teenPair) {
-            const ruled = classifyRelayText(trimmed);
-            const hasRuleBlock = ruled.minorSignal || ruled.codes.some(code => !(code.startsWith("offplatform:") && met));
-            if (hasRuleBlock || relayGuard().check(trimmed).length > 0) return undefined;
-          }
+          const ruled = classifyRelayText(trimmed);
+          const hasRuleBlock = ruled.minorSignal || ruled.codes.some(code => !(code.startsWith("offplatform:") && met));
+          if (hasRuleBlock || relayGuard().check(trimmed).length > 0) return undefined;
           const thread = state.relay?.threads?.find(t => t.id === match.id);
           const context = (thread?.messages ?? []).map(x => x.rendered).filter((x): x is string => !!x).slice(-4);
           return { text: trimmed, kind: "text" as const, context, met };

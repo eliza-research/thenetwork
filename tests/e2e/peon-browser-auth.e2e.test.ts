@@ -1,12 +1,14 @@
+// spec/authorizationPages.md, "Story: Prove my phone on this page"
+// spec/otpLimits.md, "Story: Prove ownership of my phone"
 import { mkdirSync, renameSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { pkceS256 } from "../../packages/mcp/src/util.ts";
 import { APPS } from "../../packages/platform/src/apps.ts";
 import { newPhone, pgAvailable, REDIRECT, startStack, VERIFIER, webJoin, type Stack } from "./harness.ts";
+import { importE2ePlaywright, runBrowserE2e } from "./playwright.ts";
 
 const timeoutMs = 120_000;
-const playwright = process.env.PLAYWRIGHT_MODULE;
 
 interface BrowserRequest {
   url(): string;
@@ -18,7 +20,7 @@ interface BrowserResponse {
   request(): BrowserRequest;
 }
 
-describe.skipIf(!pgAvailable || !playwright)("Peon built browser authentication through Pages and Postgres", () => {
+describe.skipIf(!pgAvailable || !runBrowserE2e)("Peon built browser authentication through Pages and Postgres", () => {
   let stack: Stack;
   let origin: string;
   const evidence = process.env.PEON_BROWSER_EVIDENCE_DIR;
@@ -31,7 +33,7 @@ describe.skipIf(!pgAvailable || !playwright)("Peon built browser authentication 
   afterAll(async () => { await stack?.close(); }, timeoutMs);
 
   async function openBrowser() {
-    const { chromium } = await import(playwright!);
+    const { chromium } = await importE2ePlaywright();
     const browser = await chromium.launch({ headless: true });
     return browser;
   }

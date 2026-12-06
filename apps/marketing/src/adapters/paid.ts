@@ -1,37 +1,27 @@
-// Tier-3/4 Credit-Card Plug-and-Play Paid Adapter Registry for @thenetwork/marketing (Node 26).
-// ("Put in credit card / API keys and it runs.")
-//
-// Supported adapters:
-//   1. email        (Resend RESEND_API_KEY / AgentMail AGENTMAIL_API_KEY / SMTP relay)
-//   2. sms_voice    (Twilio TWILIO_ACCOUNT_SID+TWILIO_AUTH_TOKEN / Blooio BLOOIO_API_KEY)
-//   3. rentahuman   (RentAHuman MCP RENTAHUMAN_API_KEY -> https://rentahuman.ai/api/mcp)
-//   4. print_fliers (Printful PRINTFUL_API_KEY / 4over FOUROVER_API_KEY / Lob LOB_API_KEY)
-//   5. qr_links     (Dub.co DUB_API_KEY — POST create & PATCH update)
-//   6. events       (Luma Plus LUMA_API_KEY)
-//   7. media_video  (ElevenLabs ELEVENLABS_API_KEY / Hedra HEDRA_API_KEY / Kling KLING_API_KEY)
-//   8. payouts      (Stripe Connect STRIPE_SECRET_KEY / Tremendous TREMENDOUS_API_KEY)
-//
-// Formal safety invariants:
-//   - EVERY billable execute(...) call checks Vibestack/Dafny-proved
-//     `canAuthorizeSpend(...)` from `packages/core/src/generated/marketingPolicy.ts`
-//     BEFORE any external dispatch (inv_budget_never_exceeded,
-//     inv_tier_billing_gate, inv_slop_cash_disabled).
-//   - Binds outbound charges strictly to authorized `context.spend.amountCents` (C-03).
-//   - Never makes a live paid network call unless BOTH the active provider's env
-//     key(s) are set AND `MARKETING_LIVE_BILLING === "1"`.
-
+import { BlooioClient } from "../../../../packages/blooio/src/blooio/client.ts";
 import { RealClock } from "../../../../packages/core/src/clock.ts";
+import { resolveDevLoopbackUrl } from "../../../../packages/core/src/dev-loopback.ts";
 import { buildLumaEventPayload, LUMA_CREATE_EVENT_URL, LUMA_CREATE_OUTCOME_UNKNOWN, parseLumaCreatedEvent } from "../../../../packages/core/src/externalEvents.ts";
 import { canAuthorizeSpend } from "../../../../packages/core/src/generated/marketingPolicy.ts";
 import { getCityPack, requireCityPack } from "../city-registry.ts";
 import {
   checkLiveSendAllowlist,
+  isDeployedEnvironment,
+  isExplicitDevOrTestEnvironment,
   isLoopbackHttpUrl,
   resolveMockBaseUrl,
   type MarketingComplianceRuntime,
 } from "../compliance-runtime.ts";
-import { DEFAULT_APOLLO_CENTS_PER_CREDIT, RENTAHUMAN_MCP_ENDPOINT } from "../constants.ts";
+import {
+  DEFAULT_APOLLO_CENTS_PER_CREDIT,
+  marketingLeakAllowlist,
+  RENTAHUMAN_BUYER_FEE_RATE,
+  RENTAHUMAN_MCP_ENDPOINT,
+} from "../constants.ts";
+import { createMarketingLeakGuard } from "../policy.ts";
 import type { Campaign, Clock, FetchFn, ImplementationTier } from "../types.ts";
+import { validatePublicHttpsUrl } from "../validation.ts";
+import { GmailLocalAdapter, isGmailMailbox, type GmailLocalMode } from "./gmail-draft.ts";
 
 export type { FetchFn };
 
@@ -60,9 +50,20 @@ export type PaidAdapterId =
   | "payouts"
   | "enrichment";
 
-export type AdapterReadiness = "ready" | "dry_run" | "missing_credentials";
+export type AdapterReadiness = "ready" | "dry_run" | "missing_credentials" | "blocked";
 
 export type AdapterExecutionMode = "live" | "dry_run" | "blocked_policy";
+
+export type PaidExecutionMode = "dry_run" | "mock_twin" | "live_billing";
+
+export interface BlooioOutboundBridge {
+  sendSms(input: {
+    toE164: string;
+    fromE164?: string;
+    body: string;
+    idempotencyKey: string;
+  }): Promise<{ externalRef: string | null; data: Record<string, unknown> }>;
+}
 
 export interface ProviderSpec {
   readonly id: string;
@@ -85,6 +86,7 @@ export interface AdapterStatus {
   label: string;
   tier: 3 | 4;
   readiness: AdapterReadiness;
+  executionMode?: PaidExecutionMode;
   activeProvider: string | null;
   liveBillingEnabled: boolean;
   providers: ProviderStatus[];
@@ -95,6 +97,7 @@ export interface AdapterReceipt<TResult = Record<string, unknown>> {
   adapterId: PaidAdapterId;
   provider: string;
   mode: AdapterExecutionMode;
+  executionMode?: PaidExecutionMode;
   authorized: boolean;
   amountCents: number;
   idempotencyKey: string;
@@ -122,11 +125,64 @@ export interface SpendRecorderStore {
     tier: ImplementationTier;
     amountCents: number;
     entryType: "dry_run" | "reserve" | "commit" | "release" | "refund";
+    adjustsEntryId?: string;
+    fromReserve?: boolean;
     idempotencyKey: string;
     externalRef?: string | null;
     useSlopCash?: boolean;
     slopCashEnvEnabled?: boolean;
   }): Promise<unknown>;
+  getSql?(): unknown;
+}
+
+const NUMERIC_LEDGER_ID_RE = /^[1-9]\d{0,17}$/;
+
+export async function releaseSpendReservation(
+  store: SpendRecorderStore,
+  input: {
+    campaignId: string;
+    taskId?: string | null;
+    adapterId: string;
+    tier: ImplementationTier;
+    amountCents: number;
+    idempotencyKey: string;
+    reserveEntryId?: string | null;
+    useSlopCash?: boolean;
+    slopCashEnvEnabled?: boolean;
+  },
+): Promise<void> {
+  const adjustsEntryId =
+    input.reserveEntryId && NUMERIC_LEDGER_ID_RE.test(input.reserveEntryId)
+      ? input.reserveEntryId
+      : undefined;
+  const base = {
+    campaignId: input.campaignId,
+    taskId: input.taskId ?? null,
+    adapterId: input.adapterId,
+    tier: input.tier,
+    amountCents: input.amountCents,
+    entryType: "release" as const,
+    idempotencyKey: input.idempotencyKey,
+    useSlopCash: input.useSlopCash,
+    slopCashEnvEnabled: input.slopCashEnvEnabled,
+  };
+  if (!adjustsEntryId) {
+    await store.authorizeSpend(base);
+    return;
+  }
+  try {
+    await store.authorizeSpend({ ...base, adjustsEntryId });
+  } catch (err) {
+    const code =
+      err && typeof err === "object" && "code" in err && typeof err.code === "string"
+        ? err.code
+        : "";
+    if (code === "INVALID_BUDGET_ADJUSTMENT" || code === "DURABLE_BUDGET_STORE_REQUIRED") {
+      await store.authorizeSpend(base);
+      return;
+    }
+    throw err;
+  }
 }
 
 export interface SpendAuthorizedEvent {
@@ -146,11 +202,18 @@ export type OnSpendAuthorizedHook = (event: SpendAuthorizedEvent) => Promise<voi
 export interface EmailSendInput {
   to: string;
   from?: string;
+  account?: string;
   subject: string;
   text: string;
   html?: string;
   inboxId?: string;
   headers?: Record<string, string>;
+  mode?: string;
+  attachments?: readonly string[];
+  isCommercial?: boolean;
+  isCold?: boolean;
+  city?: string;
+  humanId?: string;
 }
 
 export interface SmsVoiceInput {
@@ -158,6 +221,7 @@ export interface SmsVoiceInput {
   body?: string;
   fromE164?: string;
   twimlUrl?: string;
+  gatherActionUrl?: string;
   action?: "sms" | "lookup" | "voice";
   optedIn: boolean;
 }
@@ -201,6 +265,7 @@ export interface QrLinksInput {
   linkId?: string;
   domain?: string;
   slug?: string;
+  externalId?: string;
   qrBatchCode: string;
   tags?: string[];
 }
@@ -287,9 +352,13 @@ export interface PaidAdapterRegistryOptions {
   onSpendAuthorized?: OnSpendAuthorizedHook;
   endpointOverrides?: Partial<Record<string, string>>;
   compliance?: MarketingComplianceRuntime;
+  gmailLocal?: GmailLocalAdapter;
+  blooioOutbound?: BlooioOutboundBridge;
+  payoutTransportWired?: boolean;
 }
 
 const DEFAULT_HTTP_TIMEOUT_MS = 15_000;
+const RENTAHUMAN_MIN_ESCROW_CENTS = 100 + Math.round(100 * RENTAHUMAN_BUYER_FEE_RATE);
 const DEFAULT_TREMENDOUS_PRODUCTS = ["Q24BD9EZ332JT"];
 const E164_RE = /^\+[1-9]\d{6,14}$/;
 
@@ -354,7 +423,7 @@ const MOCK_PROVIDER_PATHS: Readonly<Record<string, string>> = {
   agentmail: "/email/agentmail/v0/inboxes",
   smtp: "/email/smtp/send",
   twilio: "/twilio/2010-04-01",
-  blooio: "/blooio/v1/api/send-message",
+  blooio: "/blooio/v4",
   rentahuman_mcp: "/ops/rentahuman/api/mcp",
   printful: "/ops/printful/orders",
   fourover: "/ops/fourover/orders",
@@ -366,6 +435,7 @@ const MOCK_PROVIDER_PATHS: Readonly<Record<string, string>> = {
   kling: "/ops/kling/v1/videos/text2video",
   stripe_connect: "/ops/stripe/v1/transfers",
   tremendous: "/ops/tremendous/api/v2/orders",
+  apollo: "/ops/apollo/v1/people/match",
 };
 
 function resolveProviderEndpoint(
@@ -376,6 +446,14 @@ function resolveProviderEndpoint(
   const override = endpointOverrides?.[spec.id];
   if (override) return { endpoint: override, mockActive: true };
   const mockBase = resolveMockBaseUrl(env);
+  if (mockBase && spec.id === "apollo") {
+    const customApollo = env["APOLLO_MOCK_PATH"]?.trim();
+    const apolloPrefix =
+      customApollo === "/apollo/api/v1" || customApollo === "/ops/apollo/v1"
+        ? customApollo
+        : "/ops/apollo/v1";
+    return { endpoint: `${mockBase}${apolloPrefix}/people/match`, mockActive: true };
+  }
   const mockPath = MOCK_PROVIDER_PATHS[spec.id];
   if (mockBase && mockPath) {
     return { endpoint: `${mockBase}${mockPath}`, mockActive: true };
@@ -387,8 +465,27 @@ function evaluateProviders(
   providers: readonly ProviderSpec[],
   env: Record<string, string | undefined>,
   endpointOverrides?: Partial<Record<string, string>>,
+  gmailLocal?: GmailLocalAdapter,
 ): ProviderStatus[] {
   return providers.map((spec) => {
+    if (spec.id === "gmail_local") {
+      const configured =
+        !isDeployedEnvironment(env) &&
+        Boolean(gmailLocal?.isConfigured() || isGmailMailbox(env["MARKETING_GMAIL_ACCOUNT"]?.trim()));
+      const mockBase = resolveMockBaseUrl(env);
+      const gmailEndpoint =
+        env["MARKETING_GMAIL_BASE_URL"]?.trim() ||
+        env["MARKETING_GMAIL_ORIGIN"]?.trim() ||
+        (mockBase ? `${mockBase}/gmail` : spec.endpoint);
+      return {
+        id: spec.id,
+        label: spec.label,
+        requiredEnv: spec.requiredEnv,
+        configured,
+        missingEnv: configured ? [] : [...spec.requiredEnv],
+        endpoint: gmailEndpoint,
+      };
+    }
     const resolved = resolveProviderEndpoint(spec, env, endpointOverrides);
     const missingEnv = resolved.mockActive
       ? []
@@ -419,12 +516,26 @@ function selectActiveProvider(
   return providers.find((p) => p.configured) ?? null;
 }
 
+export function resolvePaidExecutionMode(
+  active: ProviderStatus | null,
+  env: Record<string, string | undefined>,
+  forceDryRun?: boolean,
+): PaidExecutionMode {
+  if (forceDryRun || !active) return "dry_run";
+  if (isLoopbackHttpUrl(active.endpoint)) return "mock_twin";
+  return env["MARKETING_LIVE_BILLING"] === "1" ? "live_billing" : "dry_run";
+}
+
 function computeReadiness(
   providers: readonly ProviderStatus[],
   env: Record<string, string | undefined>,
 ): AdapterReadiness {
   const hasAnyConfigured = providers.some((p) => p.configured);
   if (!hasAnyConfigured) return "missing_credentials";
+  const localGmailConfigured = providers.some((p) => p.id === "gmail_local" && p.configured);
+  if (localGmailConfigured) return "ready";
+  const hasLoopbackMock = providers.some((p) => p.configured && isLoopbackHttpUrl(p.endpoint));
+  if (hasLoopbackMock) return "ready";
   return env["MARKETING_LIVE_BILLING"] === "1" ? "ready" : "dry_run";
 }
 
@@ -485,6 +596,7 @@ async function requestJson(
   url: string,
   headers: Record<string, string>,
   body: unknown,
+  opts?: { readonly redirect?: RequestRedirect },
 ): Promise<{ status: number; ok: boolean; json: Record<string, unknown> }> {
   const res = await fetchFn(url, {
     method,
@@ -493,10 +605,43 @@ async function requestJson(
       ...headers,
     },
     body: JSON.stringify(body),
+    redirect: opts?.redirect ?? "error",
     signal: AbortSignal.timeout(DEFAULT_HTTP_TIMEOUT_MS),
   });
   const json = await parseJsonSafe(res);
   return { status: res.status, ok: res.ok, json };
+}
+
+class UnsettledPaidDispatchError extends Error {
+  constructor(message: string, readonly externalRef: string) {
+    super(message);
+  }
+}
+
+class PreSettlementPaidDispatchError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "PreSettlementPaidDispatchError";
+  }
+}
+
+function throwProviderHttpError(providerLabel: string, status: number): never {
+  const message = `${providerLabel} HTTP ${status}`;
+  if ((status >= 400 && status < 500 && status !== 408) || status === 501 || status === 503) {
+    throw new PreSettlementPaidDispatchError(message);
+  }
+  throw new Error(message);
+}
+
+function isDefinitivePreSettlementFailure(err: unknown): boolean {
+  if (err instanceof UnsettledPaidDispatchError) return false;
+  if (err instanceof PreSettlementPaidDispatchError) return true;
+  if (err instanceof Error && err.name === "HttpValidationError") return true;
+  return false;
+}
+
+interface LiveDispatchRuntime {
+  readonly blooioOutbound?: BlooioOutboundBridge;
 }
 
 interface LiveDispatchFn<TInput> {
@@ -507,6 +652,7 @@ interface LiveDispatchFn<TInput> {
     idempotencyKey: string,
     env: Record<string, string | undefined>,
     fetchFn: FetchFn,
+    runtime?: LiveDispatchRuntime,
   ): Promise<{ externalRef: string | null; data: Record<string, unknown> }>;
 }
 
@@ -537,20 +683,30 @@ function buildAdapter<TInput>(
     onSpendAuthorized?: OnSpendAuthorizedHook;
     endpointOverrides?: Partial<Record<string, string>>;
     compliance?: MarketingComplianceRuntime;
+    gmailLocal?: GmailLocalAdapter;
+    blooioOutbound?: BlooioOutboundBridge;
+    payoutTransportWired?: boolean;
+    inFlightSpendByCampaign?: Map<string, number>;
   },
 ): PaidAdapter<TInput, Record<string, unknown>> {
   const getStatus = (
     env: Record<string, string | undefined>,
   ): AdapterStatus => {
-    const providerStatuses = evaluateProviders(def.providers, env, opts.endpointOverrides);
+    const providerStatuses = evaluateProviders(def.providers, env, opts.endpointOverrides, opts.gmailLocal);
     const active = selectActiveProvider(providerStatuses);
+    const readiness = computeReadiness(providerStatuses, env);
+    const executionMode = resolvePaidExecutionMode(active, env);
+    const needsPayoutBinding =
+      def.id === "payouts" &&
+      !(opts.payoutTransportWired && (executionMode === "mock_twin" || executionMode === "live_billing"));
     return {
       id: def.id,
       label: def.label,
       tier: def.tier,
-      readiness: computeReadiness(providerStatuses, env),
-      activeProvider: active?.id ?? null,
-      liveBillingEnabled: env["MARKETING_LIVE_BILLING"] === "1",
+      readiness: needsPayoutBinding && readiness === "ready" ? "blocked" : readiness,
+      executionMode,
+      activeProvider: needsPayoutBinding ? null : active?.id ?? null,
+      liveBillingEnabled: env["MARKETING_LIVE_BILLING"] === "1" || active?.id === "gmail_local",
       providers: providerStatuses,
     };
   };
@@ -564,7 +720,7 @@ function buildAdapter<TInput>(
     const executedAt = new Date(opts.clock.now()).toISOString();
     const requiredProvider = def.requiredProviderId?.(input);
     const desiredProvider = requiredProvider ?? preferredProvider;
-    const providerStatuses = evaluateProviders(def.providers, env, opts.endpointOverrides);
+    const providerStatuses = evaluateProviders(def.providers, env, opts.endpointOverrides, opts.gmailLocal);
     const active = selectActiveProvider(
       providerStatuses,
       desiredProvider,
@@ -591,10 +747,13 @@ function buildAdapter<TInput>(
       });
     }
 
-    const readiness = computeReadiness(providerStatuses, env);
+    const readiness = computeReadiness(
+      requiredProvider ? providerStatuses.filter(p => p.id === requiredProvider) : providerStatuses,
+      env,
+    );
     const reason =
       readiness === "missing_credentials"
-        ? `Dry-run receipt: no credentials configured for '${def.id}' (no network call made).`
+        ? `Dry-run receipt: no credentials configured for '${requiredProvider ?? def.id}' (no network call made).`
         : env["MARKETING_LIVE_BILLING"] !== "1"
           ? "Dry-run receipt: MARKETING_LIVE_BILLING is not '1' (no paid network call made)."
           : "Dry-run receipt requested by caller (no paid network call made).";
@@ -618,6 +777,7 @@ function buildAdapter<TInput>(
     receipt: AdapterReceipt<Record<string, unknown>>,
     context: AdapterExecuteContext,
     slopCashEnvEnabled: boolean,
+    fromReserve = false,
   ): Promise<void> => {
     if (!receipt.ok) return;
     if (opts.store && context.campaignId) {
@@ -625,9 +785,10 @@ function buildAdapter<TInput>(
         campaignId: context.campaignId,
         taskId: context.taskId ?? null,
         adapterId: `${def.id}:${receipt.provider}`,
-        tier: def.tier,
+        tier: (context.spend.tier || def.tier) as ImplementationTier,
         amountCents: receipt.amountCents,
         entryType: receipt.mode === "live" ? "commit" : "dry_run",
+        ...(fromReserve && receipt.mode === "live" ? { fromReserve: true } : {}),
         idempotencyKey: context.idempotencyKey,
         externalRef: receipt.externalRef,
         useSlopCash: context.spend.useSlopCash,
@@ -659,7 +820,7 @@ function buildAdapter<TInput>(
     const requiredProvider = def.requiredProviderId?.(input);
     const desiredProvider = requiredProvider ?? context.preferredProvider;
 
-    const providerStatuses = evaluateProviders(def.providers, opts.env, opts.endpointOverrides);
+    const providerStatuses = evaluateProviders(def.providers, opts.env, opts.endpointOverrides, opts.gmailLocal);
     const active = selectActiveProvider(
       providerStatuses,
       desiredProvider,
@@ -668,10 +829,110 @@ function buildAdapter<TInput>(
     const providerId =
       active?.id ?? desiredProvider ?? def.providers[0]?.id ?? def.id;
 
+    if (def.id === "email" && active?.id === "gmail_local") {
+      if (context.targetStopped) {
+        return {
+          ok: false,
+          adapterId: def.id,
+          provider: "gmail_local",
+          mode: "blocked_policy",
+          authorized: false,
+          amountCents: 0,
+          idempotencyKey: context.idempotencyKey,
+          externalRef: null,
+          reason: "Blocked by inv_stop_fence_respected: target contact is marked STOP.",
+          data: null,
+          executedAt,
+        };
+      }
+      if (context.spend.lockdown) {
+        return {
+          ok: false,
+          adapterId: def.id,
+          provider: "gmail_local",
+          mode: "blocked_policy",
+          authorized: false,
+          amountCents: 0,
+          idempotencyKey: context.idempotencyKey,
+          externalRef: null,
+          reason: "Campaign is in lockdown.",
+          data: null,
+          executedAt,
+        };
+      }
+      const inputError = def.validateInput?.(input) ?? null;
+      if (inputError) {
+        return {
+          ok: false,
+          adapterId: def.id,
+          provider: "gmail_local",
+          mode: "blocked_policy",
+          authorized: false,
+          amountCents: 0,
+          idempotencyKey: context.idempotencyKey,
+          externalRef: null,
+          reason: inputError,
+          data: null,
+          executedAt,
+        };
+      }
+      const emailInput = input as unknown as EmailSendInput;
+      const gmailAdapter =
+        opts.gmailLocal ??
+        new GmailLocalAdapter({
+          env: opts.env,
+          clock: opts.clock,
+          compliance: opts.compliance,
+        });
+      const resolvedMode: GmailLocalMode =
+        emailInput.mode === "send"
+          ? "send"
+          : emailInput.mode === "draft"
+            ? "draft"
+            : gmailAdapter.isSendEnabled()
+              ? "send"
+              : "draft";
+      const res = await gmailAdapter.dispatch({
+        account: emailInput.account ?? emailInput.from,
+        to: emailInput.to,
+        subject: emailInput.subject,
+        text: emailInput.text,
+        attachments: emailInput.attachments,
+        mode: resolvedMode,
+        isCommercial: emailInput.isCommercial,
+        isCold: emailInput.isCold,
+        city: emailInput.city,
+        humanId: emailInput.humanId,
+        campaignId: context.campaignId,
+        idempotencyKey: context.idempotencyKey,
+        targetStopped: context.targetStopped,
+        forceDryRun: context.forceDryRun,
+      });
+      return {
+        ok: res.ok,
+        adapterId: def.id,
+        provider: "gmail_local",
+        mode: res.mode === "dry_run" ? "dry_run" : res.ok ? "live" : "blocked_policy",
+        authorized: res.ok,
+        amountCents: 0,
+        idempotencyKey: context.idempotencyKey,
+        externalRef: res.externalRef,
+        reason: res.reason,
+        data: {
+          status: res.status,
+          gmailMode: res.mode,
+          account: res.account,
+          threadId: res.threadId,
+          ...(res.violations ? { violations: res.violations } : {}),
+        },
+        executedAt: res.executedAt,
+      };
+    }
+
     // C-03: Strictly bind outbound charge to authorized context.spend.amountCents.
     if (
       explicitChargeCents !== undefined &&
-      (!Number.isFinite(explicitChargeCents) || explicitChargeCents <= 0)
+      (!Number.isSafeInteger(explicitChargeCents) || explicitChargeCents <= 0)
     ) {
       return {
         ok: false,
@@ -682,7 +943,7 @@ function buildAdapter<TInput>(
         amountCents: 0,
         idempotencyKey: context.idempotencyKey,
         externalRef: null,
-        reason: "Explicit adapter charge amount must be a positive finite number.",
+        reason: "Explicit adapter charge must be a positive whole number of cents.",
         data: null,
         executedAt,
       };
@@ -690,8 +951,7 @@ function buildAdapter<TInput>(
 
     if (
       explicitChargeCents !== undefined &&
-      context.spend.amountCents > 0 &&
-      Math.round(explicitChargeCents) !== Math.round(context.spend.amountCents)
+      explicitChargeCents !== context.spend.amountCents
     ) {
       return {
         ok: false,
@@ -699,10 +959,10 @@ function buildAdapter<TInput>(
         provider: providerId,
         mode: "blocked_policy",
         authorized: false,
-        amountCents: Math.round(explicitChargeCents),
+        amountCents: explicitChargeCents,
         idempotencyKey: context.idempotencyKey,
         externalRef: null,
-        reason: `Charge mismatch blocked (C-03): input charge ${Math.round(explicitChargeCents)}c does not equal authorized spend ${Math.round(context.spend.amountCents)}c.`,
+        reason: `Charge mismatch blocked (C-03): input charge ${explicitChargeCents}c does not equal authorized spend ${context.spend.amountCents}c.`,
         data: null,
         executedAt,
       };
@@ -710,7 +970,7 @@ function buildAdapter<TInput>(
 
     const amountCents =
       explicitChargeCents !== undefined
-        ? Math.round(explicitChargeCents)
+        ? explicitChargeCents
         : context.spend.amountCents > 0
           ? Math.max(Math.round(context.spend.amountCents), estimatedCents)
           : estimatedCents;
@@ -785,16 +1045,16 @@ function buildAdapter<TInput>(
       };
     }
 
-    const mockActive = Boolean(active && isLoopbackHttpUrl(active.endpoint));
-    const liveBillingOn = opts.env["MARKETING_LIVE_BILLING"] === "1" || mockActive;
-    if (!active || !liveBillingOn || context.forceDryRun) {
+    const executionMode = resolvePaidExecutionMode(active, opts.env, context.forceDryRun);
+    const mockActive = executionMode === "mock_twin";
+    if (!active || executionMode === "dry_run") {
       const receipt = await dryRun(
         input,
         context.idempotencyKey,
         opts.env,
         desiredProvider,
       );
-      const boundedReceipt = { ...receipt, amountCents };
+      const boundedReceipt = { ...receipt, amountCents, executionMode: "dry_run" as const };
       await recordLedger(boundedReceipt, context, slopCashEnvEnabled);
       return boundedReceipt;
     }
@@ -892,8 +1152,100 @@ function buildAdapter<TInput>(
       }
     }
 
+    // Reserve in-flight spend synchronously per campaign BEFORE awaiting DB or external dispatch
+    // so concurrent in-process requests fail immediately, and back it with a durable DB reservation
+    // so cross-process requests cannot race past daily/monthly budget caps.
+    const inFlightMap = opts.inFlightSpendByCampaign;
+    const inFlightKey = context.campaignId && amountCents > 0 ? context.campaignId : null;
+    if (inFlightMap && inFlightKey) {
+      const currentInFlight = inFlightMap.get(inFlightKey) ?? 0;
+      const inFlightAuthorized = canAuthorizeSpend(
+        spendInput.tier,
+        spendInput.amountCents,
+        spendInput.perTaskCapCents,
+        spendInput.dailySpentCents + currentInFlight,
+        spendInput.dailyCapCents,
+        spendInput.monthlySpentCents + currentInFlight,
+        spendInput.monthlyCapCents,
+        spendInput.billingArmed,
+        spendInput.lockdown,
+        spendInput.useSlopCash,
+        spendInput.slopCashEnabled,
+      );
+      if (!inFlightAuthorized) {
+        return {
+          ok: false,
+          adapterId: def.id,
+          provider: active.id,
+          mode: "blocked_policy",
+          executionMode,
+          authorized: false,
+          amountCents,
+          idempotencyKey: context.idempotencyKey,
+          externalRef: null,
+          reason: `Concurrent in-flight spend (${currentInFlight}c) plus ${amountCents}c exceeds campaign budget cap.`,
+          data: null,
+          executedAt,
+        };
+      }
+      inFlightMap.set(inFlightKey, currentInFlight + amountCents);
+    }
+
+    let reserved = false;
+    let reserveEntryId: string | null = null;
     const startMs = opts.clock.now();
+    let liveRes: { externalRef: string | null; data: Record<string, unknown> };
     try {
+      if (opts.store && context.campaignId && amountCents > 0) {
+        try {
+          const reserveOut = (await opts.store.authorizeSpend({
+            campaignId: context.campaignId,
+            taskId: context.taskId ?? null,
+            adapterId: `${def.id}:${active.id}`,
+            tier: spendInput.tier as ImplementationTier,
+            amountCents,
+            entryType: "reserve",
+            idempotencyKey: `${context.idempotencyKey}:reserve`,
+            useSlopCash: spendInput.useSlopCash,
+            slopCashEnvEnabled,
+          })) as { entry?: { id?: string }; replayed?: boolean } | undefined;
+          if (reserveOut?.replayed === true) {
+            return {
+              ok: false,
+              adapterId: def.id,
+              provider: active.id,
+              mode: "blocked_policy",
+              executionMode,
+              authorized: false,
+              amountCents,
+              idempotencyKey: context.idempotencyKey,
+              externalRef: null,
+              reason: `Idempotency key '${context.idempotencyKey}' already reserved; refusing duplicate live dispatch.`,
+              data: null,
+              executedAt,
+            };
+          }
+          reserved = true;
+          reserveEntryId = typeof reserveOut?.entry?.id === "string" ? reserveOut.entry.id : null;
+        } catch (err) {
+          const message = err instanceof Error ? err.message : String(err);
+          return {
+            ok: false,
+            adapterId: def.id,
+            provider: active.id,
+            mode: "blocked_policy",
+            executionMode,
+            authorized: false,
+            amountCents,
+            idempotencyKey: context.idempotencyKey,
+            externalRef: null,
+            reason: message,
+            data: null,
+            executedAt,
+          };
+        }
+      }
+
       const wrappedFetch: FetchFn = opts.compliance
         ? async (url, init) => {
             const res = await opts.fetchFn(url, init);
@@ -911,43 +1263,79 @@ function buildAdapter<TInput>(
           }
         : opts.fetchFn;
 
-      const liveRes = await def.dispatchLive(
+      liveRes = await def.dispatchLive(
         active,
         input,
         amountCents,
         context.idempotencyKey,
         opts.env,
         wrappedFetch,
+        { blooioOutbound: opts.blooioOutbound },
       );
-      const receipt: AdapterReceipt<Record<string, unknown>> = {
-        ok: true,
-        adapterId: def.id,
-        provider: active.id,
-        mode: "live",
-        authorized: true,
-        amountCents,
-        idempotencyKey: context.idempotencyKey,
-        externalRef: liveRes.externalRef,
-        reason: `Executed live via ${active.label}.`,
-        data: liveRes.data,
-        executedAt,
-      };
-      await recordLedger(receipt, context, slopCashEnvEnabled);
-      return receipt;
     } catch (err) {
+      if (reserved && opts.store && context.campaignId && isDefinitivePreSettlementFailure(err)) {
+        await releaseSpendReservation(opts.store, {
+          campaignId: context.campaignId,
+          taskId: context.taskId ?? null,
+          adapterId: `${def.id}:${active.id}`,
+          tier: spendInput.tier as ImplementationTier,
+          amountCents,
+          idempotencyKey: `${context.idempotencyKey}:release`,
+          reserveEntryId,
+          useSlopCash: spendInput.useSlopCash,
+          slopCashEnvEnabled,
+        }).catch(() => undefined);
+      }
       const message = err instanceof Error ? err.message : String(err);
       return {
         ok: false,
         adapterId: def.id,
         provider: active.id,
         mode: "live",
+        executionMode,
         authorized: true,
         amountCents,
         idempotencyKey: context.idempotencyKey,
-        externalRef: null,
+        externalRef: err instanceof UnsettledPaidDispatchError ? err.externalRef : null,
         reason: `Live provider '${active.id}' error: ${message}`,
         data: null,
         executedAt,
+      };
+    } finally {
+      if (inFlightMap && inFlightKey) {
+        const remaining = (inFlightMap.get(inFlightKey) ?? 0) - amountCents;
+        if (remaining > 0) inFlightMap.set(inFlightKey, remaining);
+        else inFlightMap.delete(inFlightKey);
+      }
+    }
+
+    const receipt: AdapterReceipt<Record<string, unknown>> = {
+      ok: true,
+      adapterId: def.id,
+      provider: active.id,
+      mode: "live",
+      executionMode,
+      authorized: true,
+      amountCents,
+      idempotencyKey: context.idempotencyKey,
+      externalRef: liveRes.externalRef,
+      reason:
+        executionMode === "mock_twin"
+          ? `Executed via mock twin (${active.label}).`
+          : `Executed live via ${active.label}.`,
+      data: liveRes.data,
+      executedAt,
+    };
+    try {
+      await recordLedger(receipt, context, slopCashEnvEnabled, reserved);
+      return receipt;
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      return {
+        ...receipt,
+        ok: false,
+        reason: `Live provider '${active.id}' error: ${message}`,
+        data: null,
       };
     }
   };
@@ -970,24 +1358,30 @@ function buildAdapter<TInput>(
 
 const EMAIL_DEF: AdapterDefinition<EmailSendInput> = {
   id: "email",
-  label: "Email Outreach & Transactional (Resend / AgentMail / SMTP)",
+  label: "Email Outreach & Transactional (Local Gmail primary; legacy Resend / AgentMail / SMTP)",
   tier: 3,
   providers: [
     {
+      id: "gmail_local",
+      label: "Local-Device Gmail (Browser Use / Chrome CDP)",
+      requiredEnv: ["MARKETING_GMAIL_ACCOUNT"],
+      endpoint: "local://chrome/gmail",
+    },
+    {
       id: "resend",
-      label: "Resend",
+      label: "Resend (Legacy Fallback)",
       requiredEnv: ["RESEND_API_KEY"],
       endpoint: "https://api.resend.com/emails",
     },
     {
       id: "agentmail",
-      label: "AgentMail",
+      label: "AgentMail (Legacy Fallback)",
       requiredEnv: ["AGENTMAIL_API_KEY"],
       endpoint: "https://api.agentmail.to/v0/inboxes",
     },
     {
       id: "smtp",
-      label: "SMTP Relay",
+      label: "SMTP Relay (Legacy Fallback)",
       requiredEnv: ["SMTP_HOST", "SMTP_USER", "SMTP_PASS", "SMTP_RELAY_URL"],
       endpoint: "smtp://configured-host",
     },
@@ -1006,6 +1400,27 @@ const EMAIL_DEF: AdapterDefinition<EmailSendInput> = {
     estimatedCents: amountCents,
   }),
   async dispatchLive(provider, input, _amountCents, idempotencyKey, env, fetchFn) {
+    if (input.mode === "draft") {
+      return {
+        externalRef: `draft:email:${idempotencyKey}`,
+        data: { mode: "draft", to: input.to, subject: input.subject },
+      };
+    }
+    const postalAddress =
+      env["MARKETING_POSTAL_ADDRESS"]?.trim() ||
+      "The Network Ops, 228 Park Ave S Suite 49120, New York, NY 10003";
+    const escapedPostal = postalAddress.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const canonicalFooterRe = new RegExp(
+      `\\n+---\\nSent by [^\\n]{1,80} AI assistant on behalf of [^\\n]{1,80}\\.\\n${escapedPostal}\\n(?:Unsubscribe instantly: https?:\\/\\/[^\\s]+\\/api\\/unsubscribe\\?token=[A-Za-z0-9_~.%-]+ or reply STOP\\.|Reply STOP at any time or unsubscribe: https?:\\/\\/[^\\s]+\\/api\\/unsubscribe\\?token=[A-Za-z0-9_~.%-]+)\\s*$`,
+    );
+    const bodyForLeakCheck = input.text.replace(canonicalFooterRe, "");
+    const leakGuard = createMarketingLeakGuard(env, {
+      allow: [...marketingLeakAllowlist(input.from ? [input.from] : [], env)],
+    });
+    const leakReasons = leakGuard.check(`${input.subject}\n${bodyForLeakCheck}\n${input.html ?? ""}`);
+    if (leakReasons.length > 0) {
+      throw new Error(`leak_guard_blocked:${leakReasons.join(",")}`);
+    }
     if (provider.id === "resend") {
       const res = await requestJson(
         fetchFn,
@@ -1024,7 +1439,7 @@ const EMAIL_DEF: AdapterDefinition<EmailSendInput> = {
           ...(input.headers ? { headers: input.headers } : {}),
         },
       );
-      if (!res.ok) throw new Error(`Resend HTTP ${res.status}`);
+      if (!res.ok) throwProviderHttpError("Resend", res.status);
       const id = typeof res.json["id"] === "string" ? res.json["id"] : null;
       return { externalRef: id, data: res.json };
     }
@@ -1049,7 +1464,7 @@ const EMAIL_DEF: AdapterDefinition<EmailSendInput> = {
           ...(input.headers ? { headers: input.headers } : {}),
         },
       );
-      if (!res.ok) throw new Error(`AgentMail HTTP ${res.status}`);
+      if (!res.ok) throwProviderHttpError("AgentMail", res.status);
       const id =
         typeof res.json["message_id"] === "string"
           ? res.json["message_id"]
@@ -1059,12 +1474,18 @@ const EMAIL_DEF: AdapterDefinition<EmailSendInput> = {
       return { externalRef: id, data: res.json };
     }
 
-    const relayUrl = env["SMTP_RELAY_URL"]?.trim();
-    if (!relayUrl || !isValidHttpsUrl(relayUrl)) {
-      throw new Error(
-        "SMTP live dispatch requires SMTP_RELAY_URL (HTTP relay); configure RESEND_API_KEY or AGENTMAIL_API_KEY for direct API sending.",
+    const rawRelayUrl = isLoopbackHttpUrl(provider.endpoint)
+      ? provider.endpoint
+      : env["SMTP_RELAY_URL"]?.trim();
+    if (!rawRelayUrl) {
+      throw new PreSettlementPaidDispatchError(
+        "SMTP live dispatch requires SMTP_RELAY_URL (HTTPS relay); configure MARKETING_GMAIL_ACCOUNT for local Gmail or RESEND_API_KEY/AGENTMAIL_API_KEY for API fallback.",
       );
     }
+    const relayUrl =
+      isExplicitDevOrTestEnvironment(env) && isLoopbackHttpUrl(rawRelayUrl)
+        ? rawRelayUrl
+        : validatePublicHttpsUrl(rawRelayUrl, "SMTP_RELAY_URL");
     const relayAuth = `Basic ${Buffer.from(`${env["SMTP_USER"] ?? ""}:${env["SMTP_PASS"] ?? ""}`).toString("base64")}`;
     const res = await requestJson(
       fetchFn,
@@ -1083,7 +1504,7 @@ const EMAIL_DEF: AdapterDefinition<EmailSendInput> = {
         ...(input.html ? { html: input.html } : {}),
       },
     );
-    if (!res.ok) throw new Error(`SMTP Relay HTTP ${res.status}`);
+    if (!res.ok) throwProviderHttpError("SMTP Relay", res.status);
     const ref =
       typeof res.json["messageId"] === "string"
         ? res.json["messageId"]
@@ -1114,6 +1535,7 @@ const SMS_VOICE_DEF: AdapterDefinition<SmsVoiceInput> = {
   ],
   estimateCostCents: (input) =>
     input.action === "lookup" ? 2 : input.action === "voice" ? 15 : 5,
+  requiredProviderId: (input) => input.action === "lookup" ? "twilio" : undefined,
   validateInput: (input) => {
     if (!E164_RE.test(input.toE164)) {
       return `Phone number 'toE164' must be E.164 format (got '${input.toE164}').`;
@@ -1136,36 +1558,46 @@ const SMS_VOICE_DEF: AdapterDefinition<SmsVoiceInput> = {
     optedIn: input.optedIn,
     estimatedCents: amountCents,
   }),
-  async dispatchLive(provider, input, _amountCents, idempotencyKey, env, fetchFn) {
+  async dispatchLive(provider, input, _amountCents, idempotencyKey, env, fetchFn, runtime) {
     if (provider.id === "twilio") {
-      const sid = env["TWILIO_ACCOUNT_SID"] ?? "";
-      const token = env["TWILIO_AUTH_TOKEN"] ?? "";
+      const loopback = isLoopbackHttpUrl(provider.endpoint);
+      const sid = env["TWILIO_ACCOUNT_SID"]?.trim() || (loopback ? "AC_MOCK" : "");
+      const token = env["TWILIO_AUTH_TOKEN"]?.trim() || (loopback ? "mock-token" : "");
       const authHeader = `Basic ${Buffer.from(`${sid}:${token}`).toString("base64")}`;
 
       if (input.action === "lookup") {
-        const url = `https://lookups.twilio.com/v2/PhoneNumbers/${encodeURIComponent(input.toE164)}?Fields=line_type_intelligence,sms_pumping_risk`;
-        const res = await fetchFn(url, {
+        const url = new URL(loopback ? provider.endpoint : "https://lookups.twilio.com");
+        const pathPrefix = loopback
+          ? `${url.pathname.replace(/\/2010-04-01\/?$/, "").replace(/\/lookups\/v2\/?$/, "").replace(/\/+$/, "")}/lookups`
+          : "";
+        url.pathname = `${pathPrefix}/v2/PhoneNumbers/${encodeURIComponent(input.toE164)}`;
+        url.search = "";
+        url.searchParams.set("Fields", "line_type_intelligence,sms_pumping_risk");
+        const res = await fetchFn(url.href, {
           method: "GET",
           headers: { authorization: authHeader },
+          redirect: "error",
           signal: AbortSignal.timeout(DEFAULT_HTTP_TIMEOUT_MS),
         });
         const json = await parseJsonSafe(res);
-        if (!res.ok) throw new Error(`Twilio Lookup HTTP ${res.status}`);
+        if (!res.ok) throwProviderHttpError("Twilio Lookup", res.status);
         return { externalRef: `twilio-lookup:${idempotencyKey}`, data: json };
       }
 
-      const fromNumber = input.fromE164 ?? env["TWILIO_FROM_NUMBER"] ?? "";
+      const fromNumber =
+        input.fromE164 ?? env["TWILIO_FROM_NUMBER"] ?? (loopback ? "+14155550100" : "");
       if (!fromNumber) {
-        throw new Error("Twilio requires fromE164 or TWILIO_FROM_NUMBER.");
+        throw new PreSettlementPaidDispatchError("Twilio requires fromE164 or TWILIO_FROM_NUMBER.");
       }
 
       if (input.action === "voice") {
+        const twimlBody = input.gatherActionUrl
+          ? `<Response><Gather input="dtmf" numDigits="6" timeout="15" action="${escapeXml(input.gatherActionUrl)}" method="POST"><Say>${escapeXml(input.body ?? "")}</Say></Gather><Say>We did not receive your code. Goodbye.</Say></Response>`
+          : `<Response><Say>${escapeXml(input.body ?? "")}</Say></Response>`;
         const form = new URLSearchParams({
           To: input.toE164,
           From: fromNumber,
-          ...(input.twimlUrl
-            ? { Url: input.twimlUrl }
-            : { Twiml: `<Response><Say>${escapeXml(input.body ?? "")}</Say></Response>` }),
+          ...(input.twimlUrl ? { Url: input.twimlUrl } : { Twiml: twimlBody }),
         });
         const res = await fetchFn(
           `${provider.endpoint}/Accounts/${encodeURIComponent(sid)}/Calls.json`,
@@ -1176,11 +1608,12 @@ const SMS_VOICE_DEF: AdapterDefinition<SmsVoiceInput> = {
               "content-type": "application/x-www-form-urlencoded",
             },
             body: form.toString(),
+            redirect: "error",
             signal: AbortSignal.timeout(DEFAULT_HTTP_TIMEOUT_MS),
           },
         );
         const json = await parseJsonSafe(res);
-        if (!res.ok) throw new Error(`Twilio Voice HTTP ${res.status}`);
+        if (!res.ok) throwProviderHttpError("Twilio Voice", res.status);
         const ref = typeof json["sid"] === "string" ? json["sid"] : null;
         return { externalRef: ref, data: json };
       }
@@ -1199,48 +1632,158 @@ const SMS_VOICE_DEF: AdapterDefinition<SmsVoiceInput> = {
             "content-type": "application/x-www-form-urlencoded",
           },
           body: form.toString(),
+          redirect: "error",
           signal: AbortSignal.timeout(DEFAULT_HTTP_TIMEOUT_MS),
         },
       );
       const json = await parseJsonSafe(res);
-      if (!res.ok) throw new Error(`Twilio SMS HTTP ${res.status}`);
+      if (!res.ok) throwProviderHttpError("Twilio SMS", res.status);
       const ref = typeof json["sid"] === "string" ? json["sid"] : null;
       return { externalRef: ref, data: json };
     }
 
     if (input.action === "lookup" || input.action === "voice") {
-      throw new Error(`Blooio does not support action '${input.action}'; configure Twilio for lookup/voice.`);
+      throw new PreSettlementPaidDispatchError(
+        `Blooio does not support action '${input.action}'; configure Twilio for lookup/voice.`,
+      );
+    }
+
+    if (runtime?.blooioOutbound) {
+      return runtime.blooioOutbound.sendSms({
+        toE164: input.toE164,
+        fromE164: input.fromE164 ?? env["BLOOIO_FROM_NUMBER"],
+        body: input.body ?? "",
+        idempotencyKey,
+      });
     }
 
     if (!isLoopbackHttpUrl(provider.endpoint)) {
-      throw new Error(
+      throw new PreSettlementPaidDispatchError(
         "Direct Blooio v1 send is disabled; route SMS through the verified OutboundQueue boundary.",
       );
     }
 
-    const res = await requestJson(
-      fetchFn,
-      "POST",
-      provider.endpoint,
-      {
-        authorization: `Bearer ${env["BLOOIO_API_KEY"] ?? ""}`,
-        "idempotency-key": idempotencyKey,
+    const blooioKey = env["BLOOIO_API_KEY"]?.trim() || (resolveMockBaseUrl(env) ? "mock-blooio-key" : "");
+    if (provider.endpoint.includes("/v1/api/send-message")) {
+      const res = await requestJson(
+        fetchFn,
+        "POST",
+        provider.endpoint,
+        {
+          authorization: `Bearer ${blooioKey}`,
+          "idempotency-key": idempotencyKey,
+        },
+        {
+          identifier: input.toE164,
+          message: input.body ?? "",
+        },
+      );
+      if (!res.ok) throwProviderHttpError("Blooio", res.status);
+      const ref =
+        typeof res.json["message_id"] === "string"
+          ? res.json["message_id"]
+          : typeof res.json["id"] === "string"
+            ? res.json["id"]
+            : null;
+      return { externalRef: ref, data: res.json };
+    }
+
+    const v4Base = provider.endpoint.replace(/\/messages\/?$/, "");
+    const client = new BlooioClient({
+      apiKey: blooioKey,
+      baseUrl: v4Base,
+      fetch: (u, init) => fetchFn(u, init),
+      timeoutMs: DEFAULT_HTTP_TIMEOUT_MS,
+    });
+    const receipt = await client.send({
+      to: input.toE164,
+      from: input.fromE164 ?? env["BLOOIO_FROM_NUMBER"]?.trim() ?? undefined,
+      text: input.body ?? "",
+      idempotencyKey,
+    });
+    return {
+      externalRef: receipt.providerMessageId ?? null,
+      data: {
+        providerMessageId: receipt.providerMessageId ?? null,
+        chatId: receipt.chatId ?? null,
+        status: receipt.status,
+        transport: receipt.transport ?? null,
       },
-      {
-        identifier: input.toE164,
-        message: input.body ?? "",
-      },
-    );
-    if (!res.ok) throw new Error(`Blooio HTTP ${res.status}`);
-    const ref =
-      typeof res.json["message_id"] === "string"
-        ? res.json["message_id"]
-        : typeof res.json["id"] === "string"
-          ? res.json["id"]
-          : null;
-    return { externalRef: ref, data: res.json };
+    };
   },
 };
+
+function rentAHumanObject(value: unknown): Record<string, unknown> | undefined {
+  if (value && typeof value === "object" && !Array.isArray(value)) {
+    return value as Record<string, unknown>;
+  }
+  return undefined;
+}
+
+function rentAHumanToolPayload(result: Record<string, unknown>): Record<string, unknown> | undefined {
+  if ("structuredContent" in result) return rentAHumanObject(result.structuredContent);
+  const content: unknown = result.content;
+  if (!Array.isArray(content) || content.length !== 1) return undefined;
+  const block = rentAHumanObject(content[0]);
+  if (block?.type !== "text" || typeof block.text !== "string") return undefined;
+  try {
+    return rentAHumanObject(JSON.parse(block.text));
+  } catch {
+    return undefined;
+  }
+}
+
+function readRentAHumanReceipt(
+  rpc: Record<string, unknown>,
+  requestId: string,
+  authorizedAmountCents: number,
+): { externalRef: string; data: Record<string, unknown> } {
+  if (rpc.jsonrpc !== "2.0" || rpc.id !== requestId) {
+    throw new Error("RentAHuman MCP did not return a matching JSON-RPC reply.");
+  }
+  if (rpc.error != null) throw new PreSettlementPaidDispatchError("RentAHuman MCP JSON-RPC refusal.");
+  const result = rentAHumanObject(rpc.result);
+  if (!result) throw new Error("RentAHuman MCP reply has no tool result.");
+  if (result.isError === true) throw new PreSettlementPaidDispatchError("RentAHuman MCP tool refused the bounty.");
+  if (result.isError !== undefined && result.isError !== false) {
+    throw new Error("RentAHuman MCP returned an invalid tool result.");
+  }
+
+  const body = rentAHumanToolPayload(result);
+  if (!body || body.error != null || body.dryRun != null) {
+    throw new Error("RentAHuman MCP reply does not confirm a bounty.");
+  }
+  const externalRef = body.bountyId;
+  if (typeof externalRef !== "string" || !externalRef || externalRef.trim() !== externalRef) {
+    throw new Error("RentAHuman MCP reply has no valid bounty ID.");
+  }
+
+  const status = body.status;
+  if (status === "draft" && body.charge == null && body.isChargeUnread !== true) {
+    throw new UnsettledPaidDispatchError("RentAHuman returned an unfunded draft.", externalRef);
+  }
+  const charge = rentAHumanObject(body.charge);
+  if (
+    (status !== "open" &&
+      status !== "under_review" &&
+      status !== "paused" &&
+      status !== "completed" &&
+      status !== "closed") ||
+    (body.isChargeUnread !== undefined && body.isChargeUnread !== false) ||
+    charge?.currency !== "usd" ||
+    charge.amount !== authorizedAmountCents
+  ) {
+    throw new UnsettledPaidDispatchError(
+      "RentAHuman did not confirm the authorized wallet charge. Reconcile the bounty before retrying.",
+      externalRef,
+    );
+  }
+
+  return {
+    externalRef,
+    data: { bountyId: externalRef, status, charge: { amount: charge.amount, currency: charge.currency } },
+  };
+}
 
 const RENTAHUMAN_DEF: AdapterDefinition<RentAHumanInput> = {
   id: "rentahuman",
@@ -1254,14 +1797,14 @@ const RENTAHUMAN_DEF: AdapterDefinition<RentAHumanInput> = {
       endpoint: RENTAHUMAN_MCP_ENDPOINT,
     },
   ],
-  estimateCostCents: (input) => Math.max(100, Math.round(input.budgetCents)),
+  estimateCostCents: (input) => Math.max(0, Math.round(input.budgetCents)),
   explicitChargeCents: (input) => input.budgetCents,
   validateInput: (input) => {
     if (!input.title?.trim() || !input.brief?.trim()) {
       return "RentAHuman bounty requires title and brief.";
     }
-    if (!Number.isFinite(input.budgetCents) || input.budgetCents <= 0) {
-      return "RentAHuman bounty requires positive budgetCents.";
+    if (!Number.isSafeInteger(input.budgetCents) || input.budgetCents < RENTAHUMAN_MIN_ESCROW_CENTS) {
+      return `RentAHuman bounty budget must cover at least ${RENTAHUMAN_MIN_ESCROW_CENTS} cents for worker pay and fee.`;
     }
     return null;
   },
@@ -1277,8 +1820,8 @@ const RENTAHUMAN_DEF: AdapterDefinition<RentAHumanInput> = {
     estimatedCents: amountCents,
   }),
   async dispatchLive(provider, input, authorizedAmountCents, idempotencyKey, env, fetchFn) {
-    const payoutCents = Math.max(100, Math.floor(authorizedAmountCents / 1.18));
-    const buyerFeeCents = Math.max(0, authorizedAmountCents - payoutCents);
+    const payoutCents = Math.floor(authorizedAmountCents / (1 + RENTAHUMAN_BUYER_FEE_RATE));
+    const buyerFeeCents = authorizedAmountCents - payoutCents;
     const res = await requestJson(
       fetchFn,
       "POST",
@@ -1309,28 +1852,8 @@ const RENTAHUMAN_DEF: AdapterDefinition<RentAHumanInput> = {
         },
       },
     );
-    if (!res.ok) throw new Error(`RentAHuman MCP HTTP ${res.status}`);
-    if (res.json["error"] !== undefined && res.json["error"] !== null) {
-      const rpcErr = res.json["error"];
-      const detail =
-        typeof rpcErr === "object" && rpcErr !== null && "message" in rpcErr
-          ? String((rpcErr as Record<string, unknown>)["message"])
-          : JSON.stringify(rpcErr);
-      throw new Error(`RentAHuman MCP JSON-RPC error: ${detail}`);
-    }
-    const resultObj =
-      res.json["result"] && typeof res.json["result"] === "object"
-        ? (res.json["result"] as Record<string, unknown>)
-        : res.json;
-    const ref =
-      typeof resultObj["bounty_id"] === "string"
-        ? resultObj["bounty_id"]
-        : typeof resultObj["task_id"] === "string"
-          ? resultObj["task_id"]
-          : typeof resultObj["id"] === "string"
-            ? resultObj["id"]
-            : `rah:${idempotencyKey}`;
-    return { externalRef: ref, data: res.json };
+    if (!res.ok) throwProviderHttpError("RentAHuman MCP", res.status);
+    return readRentAHumanReceipt(res.json, idempotencyKey, authorizedAmountCents);
   },
 };
 
@@ -1401,7 +1924,7 @@ const PRINT_FLIERS_DEF: AdapterDefinition<PrintFliersInput> = {
     if (provider.id === "printful") {
       const variantId = input.variantId ?? Number(env["PRINTFUL_DEFAULT_VARIANT_ID"] || 13490);
       if (!Number.isInteger(variantId) || variantId <= 0) {
-        throw new Error("Printful requires a positive integer variantId.");
+        throw new PreSettlementPaidDispatchError("Printful requires a positive integer variantId.");
       }
       const res = await requestJson(
         fetchFn,
@@ -1435,7 +1958,7 @@ const PRINT_FLIERS_DEF: AdapterDefinition<PrintFliersInput> = {
           },
         },
       );
-      if (!res.ok) throw new Error(`Printful HTTP ${res.status}`);
+      if (!res.ok) throwProviderHttpError("Printful", res.status);
       const resultObj =
         res.json["result"] && typeof res.json["result"] === "object"
           ? (res.json["result"] as Record<string, unknown>)
@@ -1448,10 +1971,7 @@ const PRINT_FLIERS_DEF: AdapterDefinition<PrintFliersInput> = {
     }
 
     if (provider.id === "fourover") {
-      const endpoint = env["FOUROVER_ENDPOINT"]?.trim() || provider.endpoint;
-      if (!isValidHttpsUrl(endpoint)) {
-        throw new Error("FOUROVER_ENDPOINT must be a valid http(s) URL.");
-      }
+      const endpoint = resolveDevLoopbackUrl(env["FOUROVER_ENDPOINT"], provider.endpoint, env);
       const res = await requestJson(
         fetchFn,
         "POST",
@@ -1470,8 +1990,9 @@ const PRINT_FLIERS_DEF: AdapterDefinition<PrintFliersInput> = {
           shipping_recipient: recipient,
           rush: Boolean(input.rush),
         },
+        { redirect: "error" },
       );
-      if (!res.ok) throw new Error(`4over HTTP ${res.status}`);
+      if (!res.ok) throwProviderHttpError("4over", res.status);
       const ref =
         typeof res.json["order_id"] === "string"
           ? res.json["order_id"]
@@ -1523,7 +2044,7 @@ const PRINT_FLIERS_DEF: AdapterDefinition<PrintFliersInput> = {
         back: input.backArtworkUrl ?? input.artworkUrl,
       },
     );
-    if (!res.ok) throw new Error(`Lob HTTP ${res.status}`);
+    if (!res.ok) throwProviderHttpError("Lob", res.status);
     const ref = typeof res.json["id"] === "string" ? res.json["id"] : `lob:${idempotencyKey}`;
     return { externalRef: ref, data: res.json };
   },
@@ -1577,18 +2098,24 @@ const QR_LINKS_DEF: AdapterDefinition<QrLinksInput> = {
       {
         url: input.destinationUrl,
         ...(input.domain ? { domain: input.domain } : {}),
-        ...(input.linkId ? {} : { key: input.slug ?? input.qrBatchCode, externalId: idempotencyKey }),
+        ...(input.linkId
+          ? {}
+          : { key: input.slug ?? input.qrBatchCode, externalId: input.externalId ?? idempotencyKey }),
         ...(input.tags ? { tags: input.tags } : {}),
       },
     );
-    if (!res.ok) throw new Error(`Dub.co HTTP ${res.status}`);
-    const ref =
-      typeof res.json["shortLink"] === "string"
-        ? res.json["shortLink"]
-        : typeof res.json["id"] === "string"
-          ? res.json["id"]
-          : null;
-    return { externalRef: ref, data: res.json };
+    if (!res.ok) throwProviderHttpError("Dub.co", res.status);
+    const id = res.json["id"];
+    const shortLink = typeof res.json["shortLink"] === "string" ? res.json["shortLink"] : "";
+    const shortUrl = URL.parse(shortLink);
+    if (
+      typeof id !== "string" || !id.trim() || !shortUrl || shortUrl.username || shortUrl.password ||
+      (shortUrl.protocol !== "https:" &&
+       !(isLoopbackHttpUrl(provider.endpoint) && isLoopbackHttpUrl(shortLink)))
+    ) {
+      throw new Error("Dub.co link outcome is unknown. Check the link in Dub before retrying.");
+    }
+    return { externalRef: shortLink, data: res.json };
   },
 };
 
@@ -1640,7 +2167,7 @@ const EVENTS_DEF: AdapterDefinition<EventsInput> = {
         visibility: input.visibility,
       }),
     );
-    if (!res.ok) throw new Error(`Luma HTTP ${res.status}`);
+    if (!res.ok) throwProviderHttpError("Luma", res.status);
     const event = parseLumaCreatedEvent(res.json);
     if (!event) throw new Error(`${LUMA_CREATE_OUTCOME_UNKNOWN}. Check the calendar before retrying.`);
     return { externalRef: event.id, data: res.json };
@@ -1707,9 +2234,10 @@ const MEDIA_VIDEO_DEF: AdapterDefinition<MediaVideoInput> = {
           text: input.promptOrScript,
           model_id: input.modelName ?? "eleven_multilingual_v2",
         }),
+        redirect: "error",
         signal: AbortSignal.timeout(DEFAULT_HTTP_TIMEOUT_MS),
       });
-      if (!res.ok) throw new Error(`ElevenLabs HTTP ${res.status}`);
+      if (!res.ok) throwProviderHttpError("ElevenLabs", res.status);
       const buf = Buffer.from(await res.arrayBuffer());
       return {
         externalRef: `elevenlabs:${idempotencyKey}`,
@@ -1742,7 +2270,7 @@ const MEDIA_VIDEO_DEF: AdapterDefinition<MediaVideoInput> = {
           ...(input.audioId ? { audio_id: input.audioId } : {}),
         },
       );
-      if (!res.ok) throw new Error(`Hedra HTTP ${res.status}`);
+      if (!res.ok) throwProviderHttpError("Hedra", res.status);
       const ref =
         typeof res.json["id"] === "string"
           ? res.json["id"]
@@ -1765,7 +2293,7 @@ const MEDIA_VIDEO_DEF: AdapterDefinition<MediaVideoInput> = {
         aspect_ratio: input.aspectRatio ?? "9:16",
       },
     );
-    if (!res.ok) throw new Error(`Kling HTTP ${res.status}`);
+    if (!res.ok) throwProviderHttpError("Kling", res.status);
     const dataObj =
       res.json["data"] && typeof res.json["data"] === "object"
         ? (res.json["data"] as Record<string, unknown>)
@@ -1838,11 +2366,13 @@ const PAYOUTS_DEF: AdapterDefinition<PayoutInput> = {
           "content-type": "application/x-www-form-urlencoded",
         },
         body: form.toString(),
+        redirect: "error",
         signal: AbortSignal.timeout(DEFAULT_HTTP_TIMEOUT_MS),
       });
       const json = await parseJsonSafe(res);
-      if (!res.ok) throw new Error(`Stripe Connect HTTP ${res.status}`);
-      const ref = typeof json["id"] === "string" ? json["id"] : null;
+      if (!res.ok) throwProviderHttpError("Stripe Connect", res.status);
+      const ref = typeof json["id"] === "string" ? json["id"].trim() : "";
+      if (!ref) throw new Error("Stripe Connect payout receipt is missing a transfer ID.");
       return { externalRef: ref, data: json };
     }
 
@@ -1881,15 +2411,13 @@ const PAYOUTS_DEF: AdapterDefinition<PayoutInput> = {
         },
       },
     );
-    if (!res.ok) throw new Error(`Tremendous HTTP ${res.status}`);
+    if (!res.ok) throwProviderHttpError("Tremendous", res.status);
     const orderObj =
       res.json["order"] && typeof res.json["order"] === "object"
         ? (res.json["order"] as Record<string, unknown>)
         : res.json;
-    const ref =
-      typeof orderObj["id"] === "string"
-        ? orderObj["id"]
-        : `tremendous:${idempotencyKey}`;
+    const ref = typeof orderObj["id"] === "string" ? orderObj["id"].trim() : "";
+    if (!ref) throw new Error("Tremendous payout receipt is missing an order ID.");
     return { externalRef: ref, data: res.json };
   },
 };
@@ -1945,7 +2473,7 @@ const ENRICHMENT_DEF: AdapterDefinition<ApolloEnrichmentInput> = {
       "POST",
       provider.endpoint,
       {
-        "x-api-key": env["APOLLO_API_KEY"] ?? "",
+        "x-api-key": env["APOLLO_API_KEY"]?.trim() || (resolveMockBaseUrl(env) ? "mock-apollo-key" : ""),
         "cache-control": "no-cache",
       },
       {
@@ -1960,7 +2488,7 @@ const ENRICHMENT_DEF: AdapterDefinition<ApolloEnrichmentInput> = {
         reveal_phone_number: false,
       },
     );
-    if (!res.ok) throw new Error(`Apollo HTTP ${res.status}`);
+    if (!res.ok) throwProviderHttpError("Apollo", res.status);
     const person =
       res.json["person"] && typeof res.json["person"] === "object"
         ? (res.json["person"] as Record<string, unknown>)
@@ -1981,6 +2509,7 @@ const ENRICHMENT_DEF: AdapterDefinition<ApolloEnrichmentInput> = {
  */
 export class PaidAdapterRegistry {
   private readonly env: Record<string, string | undefined>;
+  private readonly gmailLocal?: GmailLocalAdapter;
   private readonly adapters: {
     [K in PaidAdapterId]: PaidAdapter<PaidAdapterInputMap[K], Record<string, unknown>>;
   };
@@ -1990,7 +2519,13 @@ export class PaidAdapterRegistry {
     const fetchFn = opts?.fetchFn ?? fetch;
     const clock = opts?.clock ?? createDefaultClock();
     this.env = env;
+    this.gmailLocal =
+      opts?.gmailLocal ??
+      (isGmailMailbox(env["MARKETING_GMAIL_ACCOUNT"]?.trim())
+        ? new GmailLocalAdapter({ env, clock, compliance: opts?.compliance })
+        : undefined);
 
+    const inFlightSpendByCampaign = new Map<string, number>();
     const runtime = {
       env,
       fetchFn,
@@ -1999,6 +2534,10 @@ export class PaidAdapterRegistry {
       onSpendAuthorized: opts?.onSpendAuthorized,
       endpointOverrides: opts?.endpointOverrides,
       compliance: opts?.compliance,
+      gmailLocal: this.gmailLocal,
+      blooioOutbound: opts?.blooioOutbound,
+      payoutTransportWired: opts?.payoutTransportWired,
+      inFlightSpendByCampaign,
     };
     this.adapters = {
       email: buildAdapter(EMAIL_DEF, runtime),
@@ -2015,6 +2554,10 @@ export class PaidAdapterRegistry {
 
   isLiveBillingEnabled(): boolean {
     return this.env["MARKETING_LIVE_BILLING"] === "1";
+  }
+
+  getGmailLocal(): GmailLocalAdapter | undefined {
+    return this.gmailLocal;
   }
 
   get<K extends PaidAdapterId>(

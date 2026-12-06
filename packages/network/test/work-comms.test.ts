@@ -1,0 +1,360 @@
+import { describe, expect, test } from "vitest";
+import { HOUR, SimClock } from "@thenetwork/core";
+import { videoMeetingTransportFromEnv, workEmailTransportFromEnv } from "../service/work-comms.ts";
+
+const START_MS = Date.UTC(2026, 10, 18, 19, 0, 0);
+
+describe("work-comms transports", () => {
+  test("Resend email sends to=[candidate], cc=[manager], deduplicates same email, strips non-Resend body fields, and keeps idempotency-key header", async () => {
+    const clock = new SimClock(START_MS);
+    const calls: Array<{ url: string; headers: Record<string, string>; body: Record<string, unknown> }> = [];
+    const mockFetch: typeof fetch = async (input, init) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      const headers = Object.fromEntries(new Headers(init?.headers).entries());
+      const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {};
+      calls.push({ url, headers, body });
+      return new Response(JSON.stringify({ id: "re_123" }), { status: 200 });
+    };
+
+    const transport = workEmailTransportFromEnv(
+      { PLATFORM_ENV: "production", RESEND_API_KEY: "re_live_key" },
+      clock,
+      mockFetch,
+    )!;
+    expect(transport).toBeDefined();
+
+    const sent = await transport.send({
+      oppId: "opp-resend-1",
+      app: "peon",
+      candidateId: "cand_1",
+      managerId: "mgr_1",
+      candidateEmail: "cand@example.com",
+      managerEmail: "mgr@example.com",
+      subject: "Staff Engineer intro",
+      at: START_MS,
+    });
+    expect(sent).toEqual({ ok: true, id: "re_123", sentAt: START_MS });
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.url).toBe("https://api.resend.com/emails");
+    expect(calls[0]!.headers["idempotency-key"]).toBe("work-email:peon:opp-resend-1");
+    expect(calls[0]!.headers.authorization).toBe("Bearer re_live_key");
+    expect(calls[0]!.body).toMatchObject({
+      from: "intros@peon.biz",
+      to: ["cand@example.com"],
+      cc: ["mgr@example.com"],
+      subject: "Staff Engineer intro",
+      tags: [
+        { name: "opportunity_id", value: "opp-resend-1" },
+        { name: "app", value: "peon" },
+      ],
+    });
+    expect(calls[0]!.body).not.toHaveProperty("opportunityId");
+    expect(calls[0]!.body).not.toHaveProperty("idempotencyKey");
+
+    // Same email for candidate and manager omits cc instead of duplicating the address.
+    const same = await transport.send({
+      oppId: "opp-resend-same",
+      app: "peon",
+      candidateId: "cand_1",
+      managerId: "mgr_1",
+      candidateEmail: "same@example.com",
+      managerEmail: "SAME@example.com",
+      subject: "Self check",
+      at: START_MS,
+    });
+    expect(same.ok).toBe(true);
+    expect(calls[1]!.body.to).toEqual(["same@example.com"]);
+    expect(calls[1]!.body.cc).toBeUndefined();
+  });
+
+  test("Custom email endpoint preserves opportunityId and idempotencyKey in body", async () => {
+    const clock = new SimClock(START_MS);
+    const calls: Array<{ url: string; body: Record<string, unknown> }> = [];
+    const mockFetch: typeof fetch = async (input, init) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {};
+      calls.push({ url, body });
+      return new Response(JSON.stringify({ id: "em_custom_1" }), { status: 200 });
+    };
+
+    const transport = workEmailTransportFromEnv(
+      {
+        PLATFORM_ENV: "dev",
+        WORK_EMAIL_API_URL: "http://127.0.0.1:4100/work-email",
+        WORK_EMAIL_API_KEY: "custom-key",
+      },
+      clock,
+      mockFetch,
+    )!;
+    const sent = await transport.send({
+      oppId: "opp-custom-1",
+      app: "peon",
+      candidateId: "cand_1",
+      managerId: "mgr_1",
+      candidateEmail: "cand@example.com",
+      managerEmail: "mgr@example.com",
+      subject: "Backend Engineer intro",
+      at: START_MS,
+    });
+    expect(sent.ok).toBe(true);
+    expect(calls[0]!.url).toBe("http://127.0.0.1:4100/work-email/send");
+    expect(calls[0]!.body.to).toEqual(["cand@example.com"]);
+    expect(calls[0]!.body.cc).toEqual(["mgr@example.com"]);
+    expect(calls[0]!.body.opportunityId).toBe("opp-custom-1");
+    expect(calls[0]!.body.idempotencyKey).toBe("work-email:peon:opp-custom-1");
+  });
+
+  test("Daily.co video transport defaults to api.daily.co/v1/rooms when VIDEO_MEETING_API_URL is unset and DAILY_API_KEY is set", async () => {
+    const clock = new SimClock(START_MS);
+    const calls: Array<{ url: string; method: string; headers: Record<string, string>; body: Record<string, unknown> }> = [];
+    const mockFetch: typeof fetch = async (input, init) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      const headers = Object.fromEntries(new Headers(init?.headers).entries());
+      const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {};
+      calls.push({ url, method: init?.method ?? "GET", headers, body });
+      return new Response(
+        JSON.stringify({ name: "ntwrk-opp-daily-1", url: "https://ntwrk.daily.co/ntwrk-opp-daily-1" }),
+        { status: 200 },
+      );
+    };
+
+    const transport = videoMeetingTransportFromEnv(
+      { PLATFORM_ENV: "production", DAILY_API_KEY: "daily_live_key" },
+      clock,
+      mockFetch,
+    )!;
+    expect(transport).toBeDefined();
+
+    const startAt = START_MS + 2 * HOUR;
+    const startSec = Math.floor(startAt / 1000);
+    const created = await transport.create({
+      oppId: "opp:daily/1",
+      app: "peon",
+      candidateId: "cand_1",
+      managerId: "mgr_1",
+      startAt,
+      durationMinutes: 45,
+      title: "Staff Engineer chat",
+    });
+    expect(created).toEqual({
+      ok: true,
+      id: "ntwrk-opp-daily-1",
+      url: "https://ntwrk.daily.co/ntwrk-opp-daily-1",
+    });
+    expect(calls[0]!.url).toBe("https://api.daily.co/v1/rooms");
+    expect(calls[0]!.method).toBe("POST");
+    expect(calls[0]!.headers.authorization).toBe("Bearer daily_live_key");
+    expect(calls[0]!.body).toEqual({
+      name: "ntwrk-opp-daily-1",
+      privacy: "private",
+      properties: {
+        nbf: startSec - 600,
+        exp: startSec + 45 * 60 + 1800,
+      },
+    });
+
+    const newStart = START_MS + 4 * HOUR;
+    const newStartSec = Math.floor(newStart / 1000);
+    const updated = await transport.update!({
+      oppId: "opp:daily/1",
+      meetingId: "ntwrk-opp-daily-1",
+      startAt: newStart,
+      durationMinutes: 30,
+      title: "Staff Engineer chat",
+    });
+    expect(updated.ok).toBe(true);
+    expect(calls[1]!.url).toBe("https://api.daily.co/v1/rooms/ntwrk-opp-daily-1");
+    expect(calls[1]!.method).toBe("POST");
+    expect(calls[1]!.body).toEqual({
+      properties: {
+        nbf: newStartSec - 600,
+        exp: newStartSec + 30 * 60 + 1800,
+      },
+    });
+  });
+
+  test("Custom VIDEO_MEETING_API_URL preserves /meetings POST create and PATCH update schema", async () => {
+    const clock = new SimClock(START_MS);
+    const calls: Array<{ url: string; method: string; body: Record<string, unknown> }> = [];
+    const mockFetch: typeof fetch = async (input, init) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {};
+      calls.push({ url, method: init?.method ?? "GET", body });
+      return new Response(
+        JSON.stringify({ id: "mtg-42", joinUrl: "https://meet.example.com/mtg-42" }),
+        { status: 200 },
+      );
+    };
+
+    const transport = videoMeetingTransportFromEnv(
+      {
+        PLATFORM_ENV: "dev",
+        VIDEO_MEETING_API_URL: "http://127.0.0.1:4100/video",
+        VIDEO_MEETING_API_KEY: "custom-video-key",
+      },
+      clock,
+      mockFetch,
+    )!;
+    const startAt = START_MS + 2 * HOUR;
+    const created = await transport.create({
+      oppId: "opp-custom-vid",
+      app: "peon",
+      candidateId: "cand_1",
+      managerId: "mgr_1",
+      startAt,
+      durationMinutes: 30,
+      title: "Systems interview",
+    });
+    expect(created).toEqual({ ok: true, id: "mtg-42", url: "https://meet.example.com/mtg-42" });
+    expect(calls[0]!.url).toBe("http://127.0.0.1:4100/video/meetings");
+    expect(calls[0]!.method).toBe("POST");
+    expect(calls[0]!.body).toEqual({
+      title: "Systems interview",
+      startAt,
+      durationMinutes: 30,
+      opportunityId: "opp-custom-vid",
+      idempotencyKey: `work-video:peon:opp-custom-vid:${startAt}`,
+    });
+
+    const nextStart = START_MS + 5 * HOUR;
+    const updated = await transport.update!({
+      oppId: "opp-custom-vid",
+      meetingId: "mtg-42",
+      startAt: nextStart,
+      durationMinutes: 45,
+      title: "Systems interview (moved)",
+    });
+    expect(updated.ok).toBe(true);
+    expect(calls[1]!.url).toBe("http://127.0.0.1:4100/video/meetings/mtg-42");
+    expect(calls[1]!.method).toBe("PATCH");
+    expect(calls[1]!.body).toEqual({
+      title: "Systems interview (moved)",
+      startAt: nextStart,
+      durationMinutes: 45,
+      opportunityId: "opp-custom-vid",
+    });
+  });
+
+  test("Daily.co video create recovers the existing room when a restart re-dispatches the same intro", async () => {
+    const clock = new SimClock(START_MS);
+    const rooms = new Map<string, { name: string; url: string; properties: Record<string, unknown> }>();
+    let refreshCalls = 0;
+    const mockFetch: typeof fetch = async (input, init) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      const method = init?.method ?? "GET";
+      const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {};
+      const roomMatch = /^https:\/\/api\.daily\.co\/v1\/rooms\/([^/]+)$/.exec(url);
+      if (method === "POST" && url === "https://api.daily.co/v1/rooms") {
+        const name = String(body.name);
+        if (name === "ntwrk-opp-other-400") {
+          return new Response(
+            JSON.stringify({ error: "invalid-request-error", info: "exp must be in the future" }),
+            { status: 400 },
+          );
+        }
+        if (rooms.has(name)) {
+          return new Response(
+            JSON.stringify({ error: "invalid-request-error", info: `Room ${name} already exists` }),
+            { status: 400 },
+          );
+        }
+        const room = {
+          name,
+          url: `https://ntwrk.daily.co/${name}`,
+          properties: (body.properties as Record<string, unknown>) ?? {},
+        };
+        rooms.set(name, room);
+        return new Response(JSON.stringify({ id: "drm-1", name: room.name, url: room.url }), { status: 200 });
+      }
+      if (roomMatch && method === "POST") {
+        refreshCalls++;
+        const room = rooms.get(decodeURIComponent(roomMatch[1]!));
+        if (!room) return new Response(JSON.stringify({ error: "not-found" }), { status: 404 });
+        room.properties = { ...room.properties, ...((body.properties as Record<string, unknown>) ?? {}) };
+        return new Response(JSON.stringify({ id: "drm-1", name: room.name, url: room.url }), { status: 200 });
+      }
+      if (roomMatch && method === "GET") {
+        const room = rooms.get(decodeURIComponent(roomMatch[1]!));
+        if (!room) return new Response(JSON.stringify({ error: "not-found" }), { status: 404 });
+        return new Response(JSON.stringify({ id: "drm-1", name: room.name, url: room.url }), { status: 200 });
+      }
+      return new Response(JSON.stringify({ error: "unknown" }), { status: 404 });
+    };
+
+    const transport = videoMeetingTransportFromEnv(
+      { PLATFORM_ENV: "production", DAILY_API_KEY: "daily_live_key" },
+      clock,
+      mockFetch,
+    )!;
+
+    const startAt = START_MS + 2 * HOUR;
+    const first = await transport.create({
+      oppId: "opp-restart-1",
+      app: "peon",
+      candidateId: "cand_1",
+      managerId: "mgr_1",
+      startAt,
+      durationMinutes: 30,
+      title: "Staff Engineer chat",
+    });
+    expect(first).toEqual({
+      ok: true,
+      id: "ntwrk-opp-restart-1",
+      url: "https://ntwrk.daily.co/ntwrk-opp-restart-1",
+    });
+
+    const recovered = await transport.create({
+      oppId: "opp-restart-1",
+      app: "peon",
+      candidateId: "cand_1",
+      managerId: "mgr_1",
+      startAt,
+      durationMinutes: 30,
+      title: "Staff Engineer chat",
+    });
+    expect(recovered).toEqual({
+      ok: true,
+      id: "ntwrk-opp-restart-1",
+      url: "https://ntwrk.daily.co/ntwrk-opp-restart-1",
+    });
+    const startSec = Math.floor(startAt / 1000);
+    expect(rooms.get("ntwrk-opp-restart-1")!.properties).toEqual({
+      nbf: startSec - 600,
+      exp: startSec + 30 * 60 + 1800,
+    });
+
+    const laterStartAt = startAt + HOUR;
+    const recoveredLater = await transport.create({
+      oppId: "opp-restart-1",
+      app: "peon",
+      candidateId: "cand_1",
+      managerId: "mgr_1",
+      startAt: laterStartAt,
+      durationMinutes: 30,
+      title: "Staff Engineer chat",
+    });
+    expect(recoveredLater).toEqual({
+      ok: true,
+      id: "ntwrk-opp-restart-1",
+      url: "https://ntwrk.daily.co/ntwrk-opp-restart-1",
+    });
+    const laterStartSec = Math.floor(laterStartAt / 1000);
+    expect(rooms.get("ntwrk-opp-restart-1")!.properties).toEqual({
+      nbf: laterStartSec - 600,
+      exp: laterStartSec + 30 * 60 + 1800,
+    });
+
+    const refreshBefore = refreshCalls;
+    const other = await transport.create({
+      oppId: "opp-other-400",
+      app: "peon",
+      candidateId: "cand_1",
+      managerId: "mgr_1",
+      startAt,
+      durationMinutes: 30,
+      title: "Staff Engineer chat",
+    });
+    expect(other).toEqual({ ok: false, error: "http_400" });
+    expect(refreshCalls).toBe(refreshBefore);
+  });
+});

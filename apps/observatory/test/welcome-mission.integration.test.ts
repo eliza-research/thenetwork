@@ -1,3 +1,4 @@
+// spec/simulatedWelcomeMission.md, "Story: Arrange a meeting for a newcomer"
 import { expect, test } from "vitest";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";

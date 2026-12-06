@@ -16,7 +16,7 @@ import { svcSign } from "../../core/src/svc/svc-auth.ts";
 import { earliestDayKeyOf } from "../../core/src/birth-date.ts";
 import { signBlooioPayload } from "../../blooio/src/blooio/webhook.ts";
 import type { SendRequest } from "../../blooio/src/types.ts";
-import { applySchema, DEV_PG_PORT, devPgUp } from "../../db/dev-pg.ts";
+import { cloneTestDb, DEV_PG_PORT, devPgUp } from "../../db/dev-pg.ts";
 import { APPS, type AppId } from "../../platform/src/apps.ts";
 import type { OtpProvider } from "../../platform/src/otp.ts";
 import { LocalDiskPhotoStorage, PHOTO_CONSENT, type PhotoRater } from "../../platform/src/photos.ts";
@@ -139,9 +139,6 @@ function jpeg() {
 describe.skipIf(!pgAvailable)("reports, holds, bans and photos through the service (Postgres)", () => {
   beforeAll(async () => {
     await devPgUp();
-    await admin(`drop database if exists ${DB} with (force)`);
-    await admin(`create database ${DB}`);
-    sql = new SQL({ url: URL_, max: 2 });
   }, T);
   afterEach(async () => { for (const s of open.splice(0)) await s.close().catch(() => {}); });
   afterAll(async () => {
@@ -151,7 +148,9 @@ describe.skipIf(!pgAvailable)("reports, holds, bans and photos through the servi
     for (const d of dirs) rmSync(d, { recursive: true, force: true });
   });
   const fresh = async () => {
-    await applySchema(URL_, { reset: true, lockTimeout: "5s" });
+    await sql?.close();
+    await cloneTestDb(DB, { skipUp: true });
+    sql = new SQL({ url: URL_, max: 2 });
     phoneSeq = 40;
   };
 
@@ -1225,9 +1224,12 @@ describe.skipIf(!pgAvailable)("reports, holds, bans and photos through the servi
       return { phone, id };
     };
     const ana = await joined("Ana");
-    expect(await text(s, clock, ana.phone, "DELETE PHOTOS")).toBe("handled");
-    expect(directs.filter(d => d.to === ana.phone).at(-1)?.body).toBe("I deleted your photo and the private rating made from it.");
-    expect([await photosOf(ana.id), await ratingsOf(ana.id)]).toEqual([0, 0]);
+    for (const body of ["DELETE PHOTOS", "Please delete my photos, thanks", "pls delete my pictures", "erase my photos please", "remove all photos, thank you", "delete my pics pls", "delete all my pics thx"]) {
+      if (body !== "DELETE PHOTOS") expect((await upload()).ok).toBe(true);
+      expect(await text(s, clock, ana.phone, body)).toBe("handled");
+      expect([body, directs.filter(d => d.to === ana.phone).at(-1)?.body]).toEqual([body, "I deleted your photo and the private rating made from it."]);
+      expect([await photosOf(ana.id), await ratingsOf(ana.id)]).toEqual([0, 0]);
+    }
     expect(await text(s, clock, ana.phone, "delete my photos")).toBe("handled");
     expect(directs.filter(d => d.to === ana.phone).at(-1)?.body).toBe("You have no photos with me.");
     expect(PHOTO_CONSENT.text).toContain("DELETE PHOTOS");
@@ -1470,7 +1472,7 @@ describe.skipIf(!pgAvailable)("reports, holds, bans and photos through the servi
         : { status: "suppressed_ineligible", attempts: 0, providerCalled: false });
   }, T);
 
-  // spec/travelPresence.md, "Use my travel dates for matching"
+  // spec/travelPresence.md, "Story: Use my travel dates for matching"
   test("friends matching uses bounded trips and drops them at the end", async () => {
     await fresh();
     const clock = new SimClock(START);

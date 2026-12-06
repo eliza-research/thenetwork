@@ -1,5 +1,6 @@
 // Generated from spec/outboundReceipt.md via Vibestack and VibeLang. Run pnpm run spec:sync.
-import type { ReceiptPhase, ReceiptLifecycle, FailureKind, Event } from "./outboundReceipt.ts";
+import * as adapter_runtime from "./_machine.ts";
+import type { ReceiptPhase, ReceiptLifecycle, FailureKind, ReturnsPersonSlotReceiptPhase, Event } from "./outboundReceipt.ts";
 /** Story: Know whether a queued message reached the provider / A provider receipt advances through acceptance, send, delivery, and read (spec/outboundReceipt.md) @throws {never} */
 export declare const initial: ReceiptLifecycle;
 /** Every `always` rule at once. Holds initially and after every transition. @throws {never} */
@@ -49,7 +50,7 @@ export declare function recordProviderError(outbound: ReceiptLifecycle, failure:
 /** Story: Know whether a queued message reached the provider / A provider failure either waits or ends the send (spec/outboundReceipt.md) @throws {never} */
 export declare function lawAnUnknownResultDoesNotRetry(hasAttemptsLeft: boolean): boolean;
 /** Story: Know whether a queued message reached the provider / A send that may have reached the person keeps its person-cap slot (spec/outboundReceipt.md) @throws {never} */
-export declare function returnsPersonSlot(phase: ReceiptPhase): boolean;
+export declare function returnsPersonSlot(phase: ReceiptPhase): phase is ReturnsPersonSlotReceiptPhase;
 /** Story: Know whether a queued message reached the provider / A send that may have reached the person keeps its person-cap slot (spec/outboundReceipt.md) @throws {never} */
 export declare function lawUncertainSendKeepsSlot(phase: ReceiptPhase): boolean;
 /** Story: Know whether a queued message reached the provider / An acceptance records a send time only for a send that went out (spec/outboundReceipt.md) @throws {never} */
@@ -101,3 +102,7 @@ export declare function snapshot_cache_set_outboundReceipt<S>(cache: Map<string,
     readonly raw: string;
     readonly state: S;
 }>, key: string, raw: string, state: S): void;
+/** @throws {never} */
+export declare function adapter_prove_outboundReceipt<A, B extends {
+    readonly type: string;
+}>(state: A, event: B): adapter_runtime.Proven<A, "outboundReceipt", B>;

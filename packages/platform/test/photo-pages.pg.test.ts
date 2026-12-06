@@ -32,7 +32,7 @@ function signal() {
 
 describe.skipIf(!pgAvailable)("photo pages: one step each, from a link, for the receiver's bound browser", () => {
   let url: string, sql: SQL, people: PgPeopleStore, dir: string;
-  beforeAll(async () => { url = await migratedDb("photo_pages"); sql = new SQL({ url, max: 2 }); people = new PgPeopleStore(url); dir = mkdtempSync(join(tmpdir(), "photo-pages-")); }, T);
+  beforeAll(async () => { url = await migratedDb("photo_pages"); sql = new SQL({ url, max: 6 }); people = new PgPeopleStore(url); dir = mkdtempSync(join(tmpdir(), "photo-pages-")); }, T);
   afterAll(async () => { await people?.close(); await sql?.close(); if (url) await dropDb(url); if (dir) rmSync(dir, { recursive: true, force: true }); });
 
   let k = 0;
@@ -423,6 +423,64 @@ describe.skipIf(!pgAvailable)("photo pages: one step each, from a link, for the 
     expect(await c.itemsOf(asked.offerId!)).toEqual([{ id: due!.itemId, state: "approved", attempts: 0, reviewer: "screen:simulated" }]);
   }, T);
 
+  test("deleting one photo of a two-photo offer drops only it from the list and the mine page in asking, checking and ready; deleting every photo leaves no list and a closed view", async () => {
+    const askedLine = [{ firstName: "Your match", state: "asked" }];
+    const checkingLine = [{ firstName: "Your match", state: "checking" }];
+    const readyLine = [{ firstName: "Your match", state: "ready" }];
+    const mineAccess = async (w: Awaited<ReturnType<typeof world>>) => {
+      const mine = await w.call("open", { token: w.token((await w.relay.mineLink(w.sender, "slop"))!) });
+      expect(mine).toMatchObject({ status: 200, body: { purpose: "mine" } });
+      return mine.body!.photos!.map(p => [p.n, p.access?.map(({ firstName, state }) => ({ firstName, state }))]);
+    };
+
+    const a = await world();
+    const asked = await a.ask([1, 2]);
+    expect(asked.phase).toBe("asking");
+    expect(await a.photos.remove(a.sender, "slop", a.ids[0]!)).toBe(true);
+    expect(await a.access()).toEqual([askedLine, []]);
+    expect(await mineAccess(a)).toEqual([[1, askedLine], [2, []]]);
+    await a.yes(asked.offerId!);
+    for (const d of await a.relay.screensDue("slop", asked.offerId)) await a.relay.screen(d.itemId);
+    expect(await a.settle(asked.offerId!)).toMatchObject({ phase: "ready", count: 1 });
+    expect(await a.access()).toEqual([readyLine, []]);
+    expect(await mineAccess(a)).toEqual([[1, readyLine], [2, []]]);
+
+    const c = await world();
+    c.screenAs(() => FLAGGED);
+    const checking = await c.ask([1, 2]);
+    await c.yes(checking.offerId!);
+    for (const d of await c.relay.screensDue("slop", checking.offerId)) expect(await c.relay.screen(d.itemId)).toBe("HoldForStaff");
+    expect(await c.settle(checking.offerId!)).toMatchObject({ phase: "reviewing" });
+    expect(await c.access()).toEqual([checkingLine, checkingLine, []]);
+    const items = await c.itemsOf(checking.offerId!);
+    expect(await c.photos.remove(c.sender, "slop", c.ids[0]!)).toBe(true);
+    expect(await c.access()).toEqual([checkingLine, []]);
+    expect(await mineAccess(c)).toEqual([[1, checkingLine], [2, []]]);
+    expect(await c.relay.review(items[1]!.id, { id: "staff_safety", roles: ["safety"] }, "safe")).toBe(true);
+    expect(await c.settle(checking.offerId!)).toMatchObject({ phase: "ready", count: 1 });
+    expect(await c.access()).toEqual([readyLine, []]);
+
+    const r = await world();
+    const ready = await r.ready([1, 2]);
+    expect(await r.photos.remove(r.sender, "slop", r.ids[0]!)).toBe(true);
+    expect(await r.access()).toEqual([readyLine, []]);
+    expect(await mineAccess(r)).toEqual([[1, readyLine], [2, []]]);
+    expect(await r.photos.remove(r.sender, "slop", r.ids[1]!)).toBe(true);
+    expect(await r.access()).toEqual([[]]);
+    expect(await r.call("open", { token: r.token(ready.link) })).toMatchObject({ status: 410, body: { error: "link_expired" } });
+    expect(await r.photos.remove(r.sender, "slop", r.ids[2]!)).toBe(true);
+    expect(await r.relay.holdings(r.sender, "slop")).toEqual([]);
+    expect(await mineAccess(r)).toEqual([]);
+
+    const e = await world();
+    const ended = await e.ask([1, 2]);
+    expect(ended.phase).toBe("asking");
+    expect(await e.photos.remove(e.sender, "slop", e.ids[0]!)).toBe(true);
+    expect(await e.photos.remove(e.sender, "slop", e.ids[1]!)).toBe(true);
+    expect((await sql.begin(tx => e.relay.answer(tx, ended.offerId!, e.recipient, "yes"))).outcome).toBe("ended");
+    expect(await e.itemsOf(ended.offerId!)).toEqual([]);
+  }, T);
+
   test("the photo list shows numbers, names, days and who has each, never ids or links; names are checked for format and are unique", async () => {
     const w = await world();
     await w.ready([1]);
@@ -489,6 +547,31 @@ describe.skipIf(!pgAvailable)("photo pages: one step each, from a link, for the 
     expect(await a.relay.offer(open.offerId!)).toMatchObject({ phase: "revoked", endedBySender: true, senderNotice: null });
     expect(await a.access()).toEqual([[], [{ firstName: "Your match", state: "taken_back" }], []]);
     expect(await a.sharedWith()).toEqual([[], [], []]);
+  }, T);
+
+  test("a photo taken back from a two-photo offer stays listed as taken back after the offer ends without ready", async () => {
+    const takenLine = [{ firstName: "Your match", state: "taken_back" }];
+    const askedLine = [{ firstName: "Your match", state: "asked" }];
+    const w = await world();
+    const declined = await w.ask([1, 2]);
+    expect(await sql.begin(tx => w.relay.answer(tx, declined.offerId!, w.recipient, "no"))).toMatchObject({ outcome: "declined" });
+    expect(await w.access()).toEqual([askedLine, askedLine, []]);
+    expect(await w.withdraw([w.ids[0]!])).toEqual({ revoked: 1, viewing: false });
+    expect(await w.access()).toEqual([takenLine, askedLine, []]);
+    w.tick(24 * HOUR);
+    expect(await w.noticesOf(declined.offerId!)).toEqual(["TellNotTaken"]);
+    expect(await w.access()).toEqual([takenLine, [], []]);
+
+    const r = await world();
+    r.screenAs(image => r.numberOf(image) === 2 ? FLAGGED : CLEAN);
+    const checked = await r.ask([1, 2]);
+    await r.yes(checked.offerId!);
+    expect(await r.withdraw([r.ids[0]!])).toEqual({ revoked: 1, viewing: false });
+    const [due] = await r.relay.screensDue("slop", checked.offerId);
+    expect(await r.relay.screen(due!.itemId)).toBe("HoldForStaff");
+    expect(await r.relay.review(due!.itemId, { id: "staff_safety", roles: ["safety"] }, "unsafe")).toBe(true);
+    expect(await r.settle(checked.offerId!)).toMatchObject({ phase: "rejected", notice: "TellNotApproved" });
+    expect(await r.access()).toEqual([takenLine, [], []]);
   }, T);
 
   test("from ready on the list and a take-back read the same whether the match opened it, reported it or the match ended; an unsent 'on its way' is dropped at the end", async () => {
@@ -613,5 +696,51 @@ describe.skipIf(!pgAvailable)("photo pages: one step each, from a link, for the 
     expect(await renewal).toEqual([]);
     expect(await viewLinks()).toEqual(before);
     await watcher.close();
+  }, T);
+
+  test("after the view opens, the photos shown are the offer's photos in order; a photo taken back before its turn is left out and the rest still show", async () => {
+    const shown = async (w: Awaited<ReturnType<typeof world>>, link: string, phone: string, count: number) => {
+      const out: number[] = [];
+      for (let n = 1; n <= count; n++) {
+        const image = await w.call("image", { token: w.token(link), n }, phone);
+        if (image.status === 200) out.push(w.numberOf({ bytes: image.bytes!, contentType: "image/jpeg" }));
+        else expect(image).toMatchObject({ status: 404, body: { error: "not_found" } });
+      }
+      return out;
+    };
+
+    const w = await world();
+    const open = await w.ready([1, 2, 3]);
+    const opened = await w.call("open", { token: w.token(open.link) });
+    expect(opened).toMatchObject({ status: 200, body: { purpose: "view", fromFirstName: "Your match", count: 3 } });
+    const phone = opened.cookie!;
+    expect(await shown(w, open.link, phone, 3)).toEqual([1, 2, 3]);
+    expect(await w.call("open", { token: w.token(open.link) }, phone)).toMatchObject({ status: 200, body: { count: 3 } });
+    expect(await shown(w, open.link, phone, 3)).toEqual([1, 2, 3]);
+
+    const mid = await world();
+    const midOpen = await mid.ready([1, 2, 3]);
+    const midPhone = (await mid.call("open", { token: mid.token(midOpen.link) })).cookie!;
+    const first = await mid.call("image", { token: mid.token(midOpen.link), n: 1 }, midPhone);
+    expect(mid.numberOf({ bytes: first.bytes!, contentType: "image/jpeg" })).toBe(1);
+    expect(await mid.withdraw([mid.ids[2]!])).toEqual({ revoked: 1, viewing: true });
+    const second = await mid.call("image", { token: mid.token(midOpen.link), n: 2 }, midPhone);
+    expect(mid.numberOf({ bytes: second.bytes!, contentType: "image/jpeg" })).toBe(2);
+    expect(await mid.call("image", { token: mid.token(midOpen.link), n: 3 }, midPhone)).toMatchObject({ status: 404, body: { error: "not_found" } });
+    expect(await mid.call("open", { token: mid.token(midOpen.link) }, midPhone)).toMatchObject({ status: 200, body: { count: 2 } });
+    expect(await shown(mid, midOpen.link, midPhone, 2)).toEqual([1, 2]);
+
+    const loaded = await world();
+    const loadedOpen = await loaded.ready([1, 2, 3]);
+    const loadedPhone = (await loaded.call("open", { token: loaded.token(loadedOpen.link) })).cookie!;
+    const loadedFirst = await loaded.call("image", { token: loaded.token(loadedOpen.link), n: 1 }, loadedPhone);
+    expect(loaded.numberOf({ bytes: loadedFirst.bytes!, contentType: "image/jpeg" })).toBe(1);
+    expect(await loaded.withdraw([loaded.ids[0]!])).toEqual({ revoked: 1, viewing: true });
+    const loadedSecond = await loaded.call("image", { token: loaded.token(loadedOpen.link), n: 2 }, loadedPhone);
+    expect(loadedSecond.status).toBe(200);
+    expect(loaded.numberOf({ bytes: loadedSecond.bytes!, contentType: "image/jpeg" })).toBe(2);
+    const loadedThird = await loaded.call("image", { token: loaded.token(loadedOpen.link), n: 3 }, loadedPhone);
+    expect(loadedThird.status).toBe(200);
+    expect(loaded.numberOf({ bytes: loadedThird.bytes!, contentType: "image/jpeg" })).toBe(3);
   }, T);
 });

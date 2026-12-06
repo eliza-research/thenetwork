@@ -309,7 +309,8 @@ export function parseEvent(x: unknown): Event | undefined {
 //@ skip
 export function parseState(x: unknown): AcknowledgementFlow | undefined {
   try {
-    const parsed: AcknowledgementFlow | undefined = ((v0: unknown): AcknowledgementFlow | undefined => { if (typeof v0 !== "object" || v0 === null || Array.isArray(v0)) return undefined; const o0 = v0 as Record<string, unknown>; if (Object.keys(o0).length !== 1) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "AcknowledgementStarting" || f0_r0 === "AwaitingReadToken" || f0_r0 === "MarkingInboxSeen" || f0_r0 === "InboxSeen" || f0_r0 === "NoInboxRead") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; return { phase: f0_v0 }; })(x);
+    const parse_AcknowledgementFlow = (v: unknown): AcknowledgementFlow | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Object.keys(o0).length !== 1) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "AcknowledgementStarting" || f0_r0 === "AwaitingReadToken" || f0_r0 === "MarkingInboxSeen" || f0_r0 === "InboxSeen" || f0_r0 === "NoInboxRead") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; return { phase: f0_v0 }; };
+    const parsed: AcknowledgementFlow | undefined = parse_AcknowledgementFlow(x);
     return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {
     return undefined;

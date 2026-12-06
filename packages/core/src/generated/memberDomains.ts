@@ -5,6 +5,8 @@
 export type Domain = "Dating" | "Friendship" | "Business";
 /** Story: Enable domains safely by brand and age / Each brand maps to its default set of domains (spec/memberDomains.md) */
 export type Brand = "NtwrkBrand" | "SlopBrand" | "PeonBrand" | "FriendsBrand";
+/** Story: Enable domains safely by brand and age / Photos apply only to adult dating and the business firewall applies only to business (spec/memberDomains.md) */
+export type DomainRequiresBusinessFirewallDomain = Extract<Domain, "Business">;
 
 
 /** Story: Enable domains safely by brand and age / Each brand maps to its default set of domains (spec/memberDomains.md) */

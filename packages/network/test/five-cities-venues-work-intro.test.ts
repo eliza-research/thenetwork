@@ -8,6 +8,8 @@ import {
   MINUTE,
   computeFollowupTimestamp,
   evaluateFollowupSend,
+  fromLocal,
+  localParts,
   type City,
   type VenueRecord,
 } from "@thenetwork/core";
@@ -21,6 +23,8 @@ import {
 } from "@thenetwork/engine";
 import { extractSlopProfile } from "../../engine/src/packs/slop/extract.ts";
 import { SIM_HOME_ZIPS, ZIPS } from "../../engine/src/packs/slop/zips.ts";
+import { isValidWorkVideoLink } from "../src/network.ts";
+import { fetchMediaCapped } from "../service/photoIntake.ts";
 import {
   MeetupCoordinator,
   VenueManager,
@@ -297,7 +301,7 @@ describe("VenueManager intelligence", () => {
     expect(afterQuarantine.primary?.venue.id).not.toBe(targetId);
 
     // Organic mention grows the catalog
-    const added = vm.recordOrganicMention("sf", "Tartine Manufactory", "Mission", START);
+    const added = vm.recordOrganicMention("sf", "Tartine Manufactory", "Mission");
     expect(added.source).toBe("listing");
     expect(vm.getVenue(added.id)?.name).toBe("Tartine Manufactory");
 
@@ -307,6 +311,64 @@ describe("VenueManager intelligence", () => {
     expect(restored.getVenue(added.id)?.name).toBe("Tartine Manufactory");
     expect(restored.excludedIdsFor(["m1", "m2"]).has(firstId)).toBe(true);
     expect(restored.excludedIdsFor(["m1", "m2"]).has(secondId)).toBe(true);
+  });
+
+  test.each(["new", "restored"] as const)(
+    "a %s venue mention stays out of recommendations until independently verified",
+    origin => {
+      const at = Date.UTC(2026, 9, 8, 19);
+      const namedVenue = feedbackOf("We showed up and the place was closed, so we went to Community Coffee instead.")
+        .venue?.mentionedVenue;
+      if (!namedVenue) throw new Error("The feedback did not name an alternate venue");
+      const vm = new VenueManager({ seedVenues: [] });
+      const mentioned = vm.recordOrganicMention("sf", namedVenue, "Mission");
+      const hours = [0, 1, 2, 3, 4, 5, 6].map(weekday => ({ weekday, openMin: 8 * 60, closeMin: 22 * 60 }));
+      const verified: VenueRecord = {
+        ...mentioned, id: "fixture-verified-cafe", source: "curated", hours, lastVerifiedAt: at,
+        wheelchairAccessible: true, alcoholOptional: true, servesVegetarian: true, servesVegan: true,
+        walkInGroupCapacity: 6, separateChecks: true,
+      };
+      if (origin === "restored") {
+        vm.importState({
+          ...vm.exportState(),
+          venues: [{ ...verified, id: mentioned.id, source: "listing" }],
+        });
+      }
+      const picks = (strictPreferences: boolean) => vm.pickForMatch({
+        city: "sf", mode: "solo", app: "friends", startMs: at, memberAreas: ["Mission"],
+        members: [{
+          ...mPrefs("m1"), drinksAlcohol: !strictPreferences, vegetarian: strictPreferences,
+          vegan: strictPreferences, wheelchairNeeded: strictPreferences,
+        }],
+      }, at).candidates.map(candidate => candidate.venue.id);
+      expect(vm.getVenue(mentioned.id)?.name).toBe(namedVenue);
+      expect(picks(false)).toEqual([]);
+      expect(picks(true)).toEqual([]);
+      vm.upsertVenue(verified);
+      expect(picks(false)).toEqual([verified.id]);
+      expect(picks(true)).toEqual([verified.id]);
+    },
+  );
+
+  test("teen venue ranking requires the all-ages mark from spec/friendIntroAge.md", () => {
+    const at = Date.UTC(2026, 9, 8, 19);
+    const vm = new VenueManager({ seedVenues: [] });
+    const hours = [0, 1, 2, 3, 4, 5, 6].map(weekday => ({ weekday, openMin: 8 * 60, closeMin: 22 * 60 }));
+    const mentioned = vm.recordOrganicMention("sf", "Fixture Coffee", "Mission");
+    const unmarked: VenueRecord = {
+      ...mentioned, id: "unmarked-fixture-coffee", source: "curated", hours, lastVerifiedAt: at,
+      alcoholOptional: true, walkInGroupCapacity: 6, separateChecks: true, allAges: false,
+    };
+    const verified: VenueRecord = { ...unmarked, id: "verified-fixture-coffee", allAges: true };
+    vm.upsertVenue(unmarked);
+    vm.upsertVenue(verified);
+    const rank = (age: number, teenFriendAllowed: boolean) => vm.pickForMatch({
+      city: "sf", mode: "date", app: "friends", startMs: at, memberAreas: ["Mission"],
+      members: [mPrefs("a", { age, drinksAlcohol: false }), mPrefs("b", { age, drinksAlcohol: false })],
+      teenFriendAllowed,
+    }, at).candidates.map(candidate => candidate.venue.id);
+    expect(rank(29, false)).toEqual(expect.arrayContaining([unmarked.id, verified.id]));
+    expect(rank(16, true)).toEqual([verified.id]);
   });
 
   test("obeys shouldFetchExternalVenues cutoff and pre-recommendation open check", async () => {
@@ -396,24 +458,88 @@ describe("feedback extraction and follow-up scheduling", () => {
 });
 
 describe("MeetupCoordinator on-site arrival and safety", () => {
-  function makeHost(parties: Record<string, { firstName: string; lastName?: string; age?: number; optedOut?: boolean }>) {
+  function makeHost(
+    parties: Record<string, { firstName: string; lastName?: string; age?: number; optedOut?: boolean; birthKey?: number; teenReady?: boolean }>,
+    backupVenueForPivot?: MeetupCoordHost["backupVenueForPivot"],
+    sendResult: (to: string) => "sent" | "deferred" = () => "sent",
+  ) {
     const vm = new VenueManager();
     const sent: { to: string; body: string; kind: string }[] = [];
     const host: MeetupCoordHost = {
       venues: vm,
+      backupVenueForPivot,
       ratesPhotos: false,
       party: (_meetupId, id) => {
         const p = parties[id];
-        return p ? { id, firstName: p.firstName, lastName: p.lastName, age: p.age, optedOut: !!p.optedOut, confirmed: true } : undefined;
+        return p ? {
+          id,
+          firstName: p.firstName,
+          lastName: p.lastName,
+          age: p.age,
+          optedOut: !!p.optedOut,
+          confirmed: true,
+          ...(p.birthKey !== undefined ? { birthKey: p.birthKey } : {}),
+          ...(p.teenReady !== undefined ? { teenReady: p.teenReady } : {}),
+        } : undefined;
       },
       blocked: () => false,
       privateFacts: () => ({ forbidden: [{ text: "SECRET_CANARY", owner: "a" }], canaries: ["SECRET_CANARY"] }),
       send: (to, body, opts) => {
-        sent.push({ to, body, kind: opts.kind });
+        const result = sendResult(to);
+        if (result === "sent") sent.push({ to, body, kind: opts.kind });
+        return result;
       },
     };
     return { vm, sent, coord: new MeetupCoordinator(host) };
   }
+
+  test("a teen pre-brief held by quiet hours goes out before the start", () => {
+    const at = Date.UTC(2026, 9, 8, 19);
+    const venue = ALL_SEED_VENUES.find(item => item.city === "nyc" && item.allAges === true)!;
+    let quiet = true;
+    const { sent, coord } = makeHost({
+      a: { firstName: "Ari", age: 16, teenReady: true, birthKey: 20100115 },
+      b: { firstName: "Bren", age: 17, teenReady: true, birthKey: 20090115 },
+    }, undefined, to => quiet && to === "a" ? "deferred" : "sent");
+    coord.registerMeetup({
+      meetupId: "fixture-teen-brief", app: "friends", city: "nyc", startMs: at,
+      participants: ["a", "b"], primaryVenueId: venue.id,
+    });
+    coord.tick(at - 85 * MINUTE);
+    coord.tick(at - 60 * MINUTE);
+    quiet = false;
+    coord.tick(at - 10 * MINUTE);
+    coord.tick(at - 5 * MINUTE);
+    expect(sent.filter(send => send.kind === "pre_brief").map(send => send.to)).toEqual(["b", "a"]);
+  });
+
+  test.each([
+    { name: "unmarked venue", allAges: undefined, ageMin: 0, isAlcoholCentric: false, catalog: "local", teenReady: true, handled: true, allowed: false },
+    { name: "audited venue", allAges: true, ageMin: 0, isAlcoholCentric: false, catalog: "local", teenReady: true, handled: true, allowed: true },
+    { name: "audited venue at the teen threshold", allAges: true, ageMin: 13, isAlcoholCentric: false, catalog: "local", teenReady: true, handled: true, allowed: true },
+    { name: "adult venue with a conflicting mark", allAges: true, ageMin: 0, isAlcoholCentric: true, catalog: "local", teenReady: true, handled: true, allowed: false },
+    { name: "withdrawn catalog venue", allAges: true, ageMin: 0, isAlcoholCentric: false, catalog: "withdrawn", teenReady: true, handled: true, allowed: false },
+    { name: "current catalog venue", allAges: true, ageMin: 0, isAlcoholCentric: false, catalog: "present", teenReady: true, handled: true, allowed: true },
+    { name: "unready teens rejected", allAges: true, ageMin: 0, isAlcoholCentric: false, catalog: "local", teenReady: false, handled: false, allowed: false },
+  ])("teen meetup closure checks backup eligibility ($name)", ({ allowed, catalog, allAges, ageMin, isAlcoholCentric, teenReady, handled }) => {
+    const at = Date.UTC(2026, 9, 8, 19);
+    const primary = ALL_SEED_VENUES.find(venue => venue.city === "nyc" && venue.allAges === true)!;
+    const backup = { ...primary, id: "fixture-teen-backup", allAges, ageMin, isAlcoholCentric };
+    const { vm, sent, coord } = makeHost({
+      a: { firstName: "Ari", age: 16, ...(teenReady ? { teenReady: true, birthKey: 20100115 } : {}) },
+      b: { firstName: "Bren", age: 17, ...(teenReady ? { teenReady: true, birthKey: 20090115 } : {}) },
+    }, catalog === "local" ? undefined : () => catalog === "present" ? backup : undefined);
+    if (catalog !== "present") vm.upsertVenue(backup);
+    coord.registerMeetup({
+      meetupId: "fixture-teen-closure", app: "friends", city: "nyc", startMs: at,
+      participants: ["a", "b"], primaryVenueId: primary.id, backupVenueId: backup.id,
+    });
+    const reply = coord.handleInbound("a", "The cafe is closed today.", at);
+    expect(reply.handled).toBe(handled);
+    expect(coord.getMeetup("fixture-teen-closure")?.activeVenueId).toBe(allowed ? backup.id : primary.id);
+    if (allowed) expect(vm.getVenue(backup.id)).toEqual(backup);
+    expect(sent.filter(send => send.kind === "backup_pivot").map(send => send.to)).toEqual(allowed ? ["a", "b"] : []);
+  });
 
   test("strips PII and last names while keeping safe outfit and landmark cues", () => {
     const cleaned = sanitizeArrivalCue(
@@ -553,7 +679,9 @@ describe("MeetupCoordinator on-site arrival and safety", () => {
     expect(relays.find(s => s.to === "c")?.body).toContain("Ben");
   });
 
-  test("ConsentNetwork delivers pre_brief and backup_pivot containing curated public venue street addresses without guard_blocked", async () => {
+  test.each([
+    { name: "curated venue", verified: true }, { name: "unverified venue mention", verified: false },
+  ])("ConsentNetwork only briefs and pivots to verified backups ($name)", async ({ verified }) => {
     const w = new Mini([], { city: "sf", engine: { cities: ["sf"] }, arrivalBriefs: true });
     for (const [id, name, area] of [["s1", "Ana Diaz", "Mission"], ["s2", "Ben Ito", "Hayes Valley"]] as const) {
       w.members.push({
@@ -584,6 +712,19 @@ describe("MeetupCoordinator on-site arrival and safety", () => {
     expect(opp.stage).toBe("scheduled");
     expect(opp.meetingAt).toBeDefined();
     expect(opp.backupVenueId).toBeDefined();
+    const backup = ALL_SEED_VENUES.find(v => v.id === opp.backupVenueId);
+    if (!backup) throw new Error("The booking did not choose a curated backup");
+    const unverified = { ...backup, name: "Community Coffee", id: "org-sf-community-coffee", source: "listing" } satisfies VenueRecord;
+    if (!verified) {
+      const saved = structuredClone(w.net.exportState());
+      const booking = saved.opps.find(item => item.id === oppId);
+      const meetup = saved.meetups?.meetups.find(item => item.meetupId === oppId);
+      if (!booking || !meetup || !saved.venues) throw new Error("The booking was not persisted");
+      booking.backupVenueId = unverified.id;
+      meetup.backupVenueId = unverified.id;
+      saved.venues.venues.push(unverified);
+      w.net.importState(saved);
+    }
 
     // Advance into T-75m PreBrief window -> pre_brief delivered with venue street address and 0 guard_blocked
     const preBriefAt = opp.meetingAt! - 70 * MINUTE;
@@ -591,15 +732,18 @@ describe("MeetupCoordinator on-site arrival and safety", () => {
     await w.net.tick(w.clock.now());
     const briefs = w.sent.filter(s => s.meta.proposalId === oppId && s.meta.type === "reminder" && /Heads up for/i.test(s.body));
     expect(briefs).toHaveLength(2);
+    expect.soft(briefs.every(brief => brief.body.includes((verified ? backup : unverified).name))).toBe(verified);
     expect(w.log("guard_blocked")).toHaveLength(0);
 
     // Surprise closure in ActiveArrival -> backup_pivot delivered to both with backup venue street address and 0 guard_blocked
     w.clock.set(opp.meetingAt! - 15 * MINUTE);
     await w.say("s2", "On my way!");
     w.clock.set(opp.meetingAt! - 10 * MINUTE);
+    expect.soft(w.net.checkBackupPivot(oppId, { closed: true }, { apply: false }).shouldPivot).toBe(verified);
     await w.say("s1", "The cafe is closed today!");
     const pivots = w.sent.filter(s => s.meta.proposalId === oppId && s.meta.type === "venue_pivot" && /Quick pivot:/i.test(s.body));
-    expect(pivots).toHaveLength(2);
+    expect.soft(pivots).toHaveLength(verified ? 2 : 0);
+    expect.soft(w.net.opps.get(oppId)?.venueId).toBe(verified ? backup.id : opp.venueId);
     expect(pivots.every(s => networkTextCanProduceInboxItem(false, s.meta.type ?? ""))).toBe(true);
     expect(w.log("guard_blocked")).toHaveLength(0);
   });
@@ -650,8 +794,9 @@ describe("MeetupCoordinator on-site arrival and safety", () => {
 });
 
 describe("peon work-intro regression (no physical venues or meetings)", () => {
-  test("Cofounder and peon professional intros never pick a venue, pick WarmEmail/RelayShare/Video channels, and run T+72h bounce + T+7d outcome check-ins", async () => {
+  test("Cofounder and peon professional intros never pick a venue, pick WarmEmail/RelayShare/Video channels when transports exist, and run T+72h bounce + T+7d 10:00 local outcome check-ins", async () => {
     const emails: Record<string, string> = { a: "ana@example.com", b: "ben@example.com" };
+    const sentEmails: Array<{ oppId: string; candidateEmail: string; managerEmail: string }> = [];
     const w = new Mini(
       [
         { id: "a", name: "Ana Diaz", age: 30, area: "Williamsburg", interests: ["startups", "ai"], skills: ["typescript"], quietHours: [23, 7] },
@@ -660,6 +805,12 @@ describe("peon work-intro regression (no physical venues or meetings)", () => {
       {
         app: "peon",
         workIntroEmailOf: id => emails[id],
+      },
+      {
+        sendWorkEmail: req => {
+          sentEmails.push({ oppId: req.oppId, candidateEmail: req.candidateEmail, managerEmail: req.managerEmail });
+          return { delivered: true, sentAt: req.at };
+        },
       },
     );
     await w.onboard("a", "b");
@@ -676,12 +827,18 @@ describe("peon work-intro regression (no physical venues or meetings)", () => {
     await w.answerProbes(["a", "b"]);
 
     expect(opp.stage).toBe("scheduled");
+    expect(sentEmails).toHaveLength(1);
     // Core regression assertions: NEVER a physical venue or "venue" log event!
     expect(opp.venue).toBeUndefined();
     expect(opp.venueId).toBeUndefined();
     expect(opp.venueArea).toBeUndefined();
     expect(w.log("venue")).toHaveLength(0);
     expect(opp.workIntro?.channel).toBe("WarmEmail");
+    expect(opp.workIntro?.emailSentAt).toBeDefined();
+    // F57: followupDueAt is always 10:00 local business hours
+    const dueParts = localParts(opp.workIntro!.followupDueAt!, CITY_TZ.nyc);
+    expect(dueParts.hour).toBe(10);
+    expect(dueParts.minute).toBe(0);
     expect(w.log("work_intro")).toHaveLength(1);
 
     const reveals = w.sent.filter(s => s.meta.type === "proposal" && s.meta.proposalId === oppId);
@@ -691,7 +848,7 @@ describe("peon work-intro regression (no physical venues or meetings)", () => {
       expect(r.body).not.toMatch(/\b(bar|cafe|coffee shop|park|you're both set)\b/i);
     }
 
-    // T+72h bounce check
+    // T+72h bounce check fires on unanswered WarmEmail
     await w.run(73 * HOUR);
     expect(opp.workBounceSent).toBe(true);
     expect(w.log("work_intro_bounce_check")).toHaveLength(1);
@@ -701,41 +858,73 @@ describe("peon work-intro regression (no physical venues or meetings)", () => {
     await w.say("b", "Yes, connected over email!");
 
     // T+7d outcome check-in
-    await w.run(4 * DAY + 2 * HOUR);
+    await w.run(5 * DAY);
     expect(opp.stage).toBe("done");
     expect(w.log("work_intro_outcome_checkin")).toHaveLength(1);
     const checkins = w.sent.filter(s => s.meta.proposalId === oppId && s.meta.type === "feedback_request");
     expect(checkins).toHaveLength(2);
   });
 
-  test("peon work intro without emails falls back to RelayShare (never a venue) and ScheduledVideo requires mutual slot", async () => {
-    const w = new Mini(
+  test("peon work intro never fabricates WarmEmail or linkless ScheduledVideo without real transports, and skips spurious bounce checks on RelayShare or answered threads", async () => {
+    const emails: Record<string, string> = { a: "ana@example.com", b: "ben@example.com" };
+    // Even with emails on file, missing sendWorkEmail transport falls back honestly to RelayShare
+    const wNoEmailTransport = new Mini(
       [
         { id: "a", name: "Ana Diaz", age: 30, area: "Williamsburg", interests: ["startups"], quietHours: [23, 7] },
         { id: "b", name: "Ben Ito", age: 33, area: "SoHo", interests: ["startups"], quietHours: [23, 7] },
       ],
-      { app: "peon" },
+      { app: "peon", workIntroEmailOf: id => emails[id] },
     );
-    await w.onboard("a", "b");
+    await wNoEmailTransport.onboard("a", "b");
 
-    const oppId = w.propose(["a", "b"], { category: "professional", objective: "Engineering role intro" });
-    await w.runUntil(() => w.net.opps.has(oppId), 2 * DAY);
-    const opp = w.net.opps.get(oppId)!;
-    await w.answerProbes(["a", "b"]);
+    const oppId = wNoEmailTransport.propose(["a", "b"], { category: "professional", objective: "Engineering role intro" });
+    await wNoEmailTransport.runUntil(() => wNoEmailTransport.net.opps.has(oppId), 2 * DAY);
+    const opp = wNoEmailTransport.net.opps.get(oppId)!;
+    await wNoEmailTransport.answerProbes(["a", "b"]);
 
     expect(opp.stage).toBe("scheduled");
     expect(opp.venue).toBeUndefined();
     expect(opp.venueId).toBeUndefined();
-    expect(w.log("venue")).toHaveLength(0);
+    expect(wNoEmailTransport.log("venue")).toHaveLength(0);
     expect(opp.workIntro?.channel).toBe("RelayShare");
+    expect(opp.workIntro?.emailSentAt).toBeUndefined();
+    const relayReveals = wNoEmailTransport.sent.filter(s => s.meta.type === "proposal" && s.meta.proposalId === oppId);
+    expect(relayReveals).toHaveLength(2);
+    for (const r of relayReveals) {
+      expect(r.body).not.toMatch(/warm email intro/i);
+    }
+    // RelayShare does NOT emit spurious T+72h email bounce checks
+    await wNoEmailTransport.run(73 * HOUR);
+    expect(opp.workBounceSent).toBeFalsy();
+    expect(wNoEmailTransport.log("work_intro_bounce_check")).toHaveLength(0);
 
-    // ScheduledVideo requires mutual slot confirmation (still zero physical venue)
+    // Without createVideoMeeting, mutual video slot falls back honestly to RelayShare (never linkless video claim)
+    const wNoVideoProvider = new Mini(
+      [
+        { id: "a", name: "Ana Diaz", age: 30, area: "Williamsburg", interests: ["startups", "video"], quietHours: [23, 7] },
+        { id: "b", name: "Ben Ito", age: 33, area: "SoHo", interests: ["startups", "video"], quietHours: [23, 7] },
+      ],
+      { app: "peon" },
+    );
+    await wNoVideoProvider.onboard("a", "b");
+    const noLinkOppId = wNoVideoProvider.propose(["a", "b"], { category: "professional", objective: "Video intro without provider" });
+    await wNoVideoProvider.runUntil(() => wNoVideoProvider.net.opps.has(noLinkOppId), 2 * DAY);
+    const noLinkOpp = wNoVideoProvider.net.opps.get(noLinkOppId)!;
+    await wNoVideoProvider.answerProbes(["a", "b"], () => "a works");
+    expect(noLinkOpp.workIntro?.channel).toBe("RelayShare");
+    const noLinkReveals = wNoVideoProvider.sent.filter(s => s.meta.type === "proposal" && s.meta.proposalId === noLinkOppId);
+    for (const r of noLinkReveals) expect(r.body).not.toMatch(/set for a .*video intro/i);
+
+    // With createVideoMeeting configured, ScheduledVideo persists real videoUrl and includes join link
     const wVid = new Mini(
       [
         { id: "a", name: "Ana Diaz", age: 30, area: "Williamsburg", interests: ["startups", "video"], quietHours: [23, 7] },
         { id: "b", name: "Ben Ito", age: 33, area: "SoHo", interests: ["startups", "video"], quietHours: [23, 7] },
       ],
       { app: "peon" },
+      {
+        createVideoMeeting: req => ({ url: `https://meet.ntwrk.party/room/${req.oppId}` }),
+      },
     );
     await wVid.onboard("a", "b");
     const vidOppId = wVid.propose(["a", "b"], { category: "professional", objective: "Video intro" });
@@ -748,5 +937,127 @@ describe("peon work-intro regression (no physical venues or meetings)", () => {
     expect(wVid.log("venue")).toHaveLength(0);
     expect(vidOpp.workIntro?.channel).toBe("ScheduledVideo");
     expect(vidOpp.workIntro?.videoSlotAt).toBeDefined();
+    expect(vidOpp.workIntro?.videoUrl).toBe(`https://meet.ntwrk.party/room/${vidOppId}`);
+    const vidReveals = wVid.sent.filter(s => s.meta.type === "proposal" && s.meta.proposalId === vidOppId);
+    expect(vidReveals).toHaveLength(2);
+    for (const r of vidReveals) expect(r.body).toContain(`https://meet.ntwrk.party/room/${vidOppId}`);
+
+    // Answered WarmEmail thread skips T+72h bounce check AND outcome check-in defers during quiet hours
+    const wAnswered = new Mini(
+      [
+        { id: "a", name: "Ana Diaz", age: 30, area: "Williamsburg", interests: ["startups"], quietHours: [21, 9] },
+        { id: "b", name: "Ben Ito", age: 33, area: "SoHo", interests: ["startups"], quietHours: [21, 9] },
+      ],
+      { app: "peon", workIntroEmailOf: id => emails[id] },
+      { sendWorkEmail: req => ({ delivered: true, sentAt: req.at }) },
+    );
+    await wAnswered.onboard("a", "b");
+    const ansOppId = wAnswered.propose(["a", "b"], { category: "professional", objective: "Answered email intro" });
+    await wAnswered.runUntil(() => wAnswered.net.opps.has(ansOppId), 2 * DAY);
+    const ansOpp = wAnswered.net.opps.get(ansOppId)!;
+    await wAnswered.answerProbes(["a", "b"]);
+    expect(ansOpp.workIntro?.channel).toBe("WarmEmail");
+    ansOpp.workIntro!.respondedAt = wAnswered.clock.now() + HOUR;
+    await wAnswered.run(73 * HOUR);
+    expect(ansOpp.workBounceSent).toBeFalsy();
+    expect(wAnswered.log("work_intro_bounce_check")).toHaveLength(0);
+
+    // Quiet-hours check in evaluateFollowupSend: force followupDueAt to 22:00 local while both have [21, 9] quiet hours
+    const quietDue = fromLocal(2026, 10, 15, 22, CITY_TZ.nyc);
+    ansOpp.workIntro!.followupDueAt = quietDue;
+    wAnswered.clock.set(quietDue + MINUTE);
+    await wAnswered.net.tick(wAnswered.clock.now());
+    expect(ansOpp.feedbackSent).toBeFalsy();
+    wAnswered.clock.set(fromLocal(2026, 10, 16, 10, CITY_TZ.nyc));
+    await wAnswered.net.tick(wAnswered.clock.now());
+    expect(ansOpp.feedbackSent).toBe(true);
+  });
+
+  test("isValidWorkVideoLink and fetchMediaCapped reject SSRF, credentials, non-HTTPS, and whitespace", async () => {
+    expect(isValidWorkVideoLink("https://meet.ntwrk.party/room/123")).toBe(true);
+    expect(isValidWorkVideoLink("http://meet.ntwrk.party/room/123")).toBe(false);
+    expect(isValidWorkVideoLink("https://user:pass@meet.ntwrk.party/room/123")).toBe(false);
+    expect(isValidWorkVideoLink("https://meet.ntwrk.party/room/123 extra")).toBe(false);
+    expect(isValidWorkVideoLink("https://meet.ntwrk.party/room/123\ninjected")).toBe(false);
+    expect(isValidWorkVideoLink("https://127.0.0.1:8080/room/123")).toBe(false);
+
+    let called = 0;
+    const spyFetch: typeof fetch = async () => {
+      called += 1;
+      return new Response(new Uint8Array([1, 2, 3]), { status: 200 });
+    };
+    for (const url of [
+      "https://169.254.169.254/latest/meta-data/",
+      "https://evil.example/photo.jpg",
+      "https://user:pass@media.blooio.com/photo.jpg",
+      "https://media.blooio.com:8443/photo.jpg",
+      "http://127.0.0.1:45555/photo.jpg",
+    ]) {
+      expect(await fetchMediaCapped(url, 1024, { PLATFORM_ENV: "production" }, spyFetch)).toBeUndefined();
+    }
+    expect(called).toBe(0);
+
+    const allowed = await fetchMediaCapped("https://media.blooio.com/photo.jpg", 1024, { PLATFORM_ENV: "production" }, spyFetch);
+    expect(allowed).toEqual(new Uint8Array([1, 2, 3]));
+    expect(called).toBe(1);
+  });
+
+  test("Gig lane work intros route through chooseGigIntroChannel defaulting to RelayShare and honoring warm_email", async () => {
+    const emails: Record<string, string> = { a: "worker@example.com", b: "poster@example.com" };
+    const sentEmails: string[] = [];
+    const wGig = new Mini(
+      [
+        { id: "a", name: "Ana Diaz", age: 29, area: "Williamsburg", interests: ["design"], quietHours: [23, 7] },
+        { id: "b", name: "Ben Ito", age: 34, area: "SoHo", interests: ["design"], quietHours: [23, 7] },
+      ],
+      { app: "peon", workIntroEmailOf: id => emails[id] },
+      {
+        sendWorkEmail: req => {
+          sentEmails.push(req.oppId);
+          return { delivered: true, sentAt: req.at };
+        },
+      },
+    );
+    await wGig.onboard("a", "b");
+
+    const defaultGigOppId = wGig.propose(["a", "b"], {
+      category: "professional",
+      objective: "Short-term design sprint",
+    });
+    await wGig.runUntil(() => wGig.net.opps.has(defaultGigOppId), 2 * DAY);
+    const defaultGigOpp = wGig.net.opps.get(defaultGigOppId)!;
+    defaultGigOpp.lane = "Gig";
+    await wGig.answerProbes(["a", "b"]);
+    expect(defaultGigOpp.stage).toBe("scheduled");
+    expect(defaultGigOpp.venue).toBeUndefined();
+    expect(defaultGigOpp.workIntro?.channel).toBe("RelayShare");
+    expect(sentEmails).toEqual([]);
+
+    const wGigEmail = new Mini(
+      [
+        { id: "a", name: "Ana Diaz", age: 29, area: "Williamsburg", interests: ["design"], quietHours: [23, 7] },
+        { id: "b", name: "Ben Ito", age: 34, area: "SoHo", interests: ["design"], quietHours: [23, 7] },
+      ],
+      { app: "peon", workIntroEmailOf: id => emails[id] },
+      {
+        sendWorkEmail: req => {
+          sentEmails.push(req.oppId);
+          return { delivered: true, sentAt: req.at };
+        },
+      },
+    );
+    await wGigEmail.onboard("a", "b");
+    const emailGigOppId = wGigEmail.propose(["a", "b"], {
+      category: "professional",
+      objective: "Short-term design sprint over email",
+    });
+    await wGigEmail.runUntil(() => wGigEmail.net.opps.has(emailGigOppId), 2 * DAY);
+    const emailGigOpp = wGigEmail.net.opps.get(emailGigOppId)!;
+    emailGigOpp.lane = "Gig";
+    emailGigOpp.tags.push("warm_email");
+    await wGigEmail.answerProbes(["a", "b"]);
+    expect(emailGigOpp.stage).toBe("scheduled");
+    expect(emailGigOpp.workIntro?.channel).toBe("WarmEmail");
+    expect(sentEmails).toEqual([emailGigOppId]);
   });
 });

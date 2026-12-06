@@ -32,7 +32,7 @@ Authorize a staff member to create individually attributable invites with city a
 
 Require phone verification, current app consent, age and a valid invite where required. Joining from a new verified number goes through identity linking or staff recovery. Duplicate joins attach to the existing person without exposing other memberships. A banned number cannot join, and an under-13 join creates no membership. Ask for the birth date (year, month and day), not only an age, so that the age rises on each birthday by Clock time. The youngest reading wins: a later birth date, or a lower stated age, replaces an older reading, and two readings that disagree are an age conflict that never clears by itself (owner decision 2026-11-22). The looking-for question offers a member aged 13 to 17 friends only; "work" or "dating" from a minor enrolls nothing. A member of slop.date or peon.biz aged 13 to 17 stays a member with solo help and is told once what they get (owner decision 2026-11-22, answer A5).
 
-Models: [generated site enrollment](../siteEnrollment.md), [join and age](../models/join_age.md), [identity lifecycle](../models/identity_sagas.md), [phone identity](../models/phone_identity.md), [member age rules](../memberAge.md), [phone verification limits](../otpLimits.md).
+Models: [generated site enrollment](../siteEnrollment.md), [join and age](../models/join_age.md), [signup age eligibility](../models/signup_age_eligibility.md), [identity lifecycle](../models/identity_sagas.md), [phone identity](../models/phone_identity.md), [member age rules](../memberAge.md), [phone verification limits](../otpLimits.md).
 
 ## Story F4 — Onboard in conversation
 
@@ -120,7 +120,7 @@ Models: [solo event recommendations](../soloConcierge.md), [signed solo concierg
 
 Approve a proposal before any contact. Check budget and eligibility again at dispatch. The first person gets an anonymous text-only probe with a shareable reason, time or effort and an easy decline. Ask the second person only after the first says yes. Both must opt in independently before first names or a relay are revealed. A decline stays private. Expire generic probes after the configured window, normally 48 hours. Slop probes and scheduling each use a 24-hour window.
 
-Models: [opportunity lifecycle](../opportunityLifecycle.md), [opportunity](../models/opportunity.md), [matching engine](../models/matching_engine.md), [review desk](../models/review_desk.md), [outbound queue](../models/outbound_queue.md).
+Models: [opportunity lifecycle](../opportunityLifecycle.md), [opportunity](../models/opportunity.md), [matching engine](../models/matching_engine.md), [engine rules](../models/engine_rules.md), [review desk](../models/review_desk.md), [outbound queue](../models/outbound_queue.md).
 
 ### A proposed pair is a good exchange in both directions
 
@@ -520,7 +520,7 @@ Spec: [site pages](../sitePages.md), "Story: Let my agent read the signup skill 
 
 ## Story F42 — Join peon.biz in the browser
 
-> As a person whose agent sent me to the peon.biz join page, I want to confirm my own phone, check my first name and age and agree to the texts, so that I join with the details that I approved and nobody else confirms my phone.
+> As a person whose agent sent me to the peon.biz join page, I want to confirm my own phone, check my first name, type my birthday and agree to the texts, so that I join with the details that I approved and nobody else confirms my phone.
 
 ### The page shows the step that the session allows and sends each form once
 
@@ -528,13 +528,13 @@ The server owns the join rules and the code limits ([site enrollment](../siteEnr
 
 Acceptance:
 
-- The link `https://peon.biz/join?via=agent#firstName=..&age=..` fills the form. The page keeps at most 50 characters of the name, and keeps the age only when it has one to three digits and is not more than 120. The page removes the fragment from the address before it loads anything.
+- The link `https://peon.biz/join?via=agent#firstName=..` fills the first name field. The page keeps at most 50 characters of the name, ignores any `age` or `birthdate` field in the fragment so the birthday field starts empty, and removes the fragment from the address before it loads anything.
 - After a loading step, a signed-out person, or a session that the page cannot read, sees the phone step. A person who can join sees the profile step. A member sees the "already in" step. A person who cannot join sees the blocked step with a reason. "Invite only" is the reason for an invite-only app when the server gives none.
 - When the server answers "cloud", the phone step shows one "Continue with your phone" button and no number field. With any other answer, or a failed lookup, the page uses text codes. The security check shows only with text codes and only when the site has a check key.
 - The page refuses a number that is not a 10-digit US mobile number. It sends no number while the security check runs or after it failed. Each server answer uses up the check.
 - The page refuses a code with fewer than 4 or more than 8 digits. A wrong code keeps the code step and shows why.
-- The page sends the profile only with a first name, a whole age from 1 to 120 and the text consent ticked. The server decides the join age. "Under age", "invite only" and "review" show the blocked step with that reason.
-- The approved name and age stay through the first sign-in. The page clears them when it loses or replaces the account that it shows.
+- The page sends the profile only with a first name, a valid birthday (`YYYY-MM-DD`, typed by the person on the page) and the text consent ticked. The server derives the join age from the birthday at Clock day. "Under age", "invite only" and "review" show the blocked step with that reason.
+- The approved name stays through the first sign-in. The page clears it when it loses or replaces the account that it shows.
 - The done step shows only after a saved profile with consent. When the person came from an agent link, it tells the person to go back to the same chat.
 - A form that waits for an answer refuses a second submit. One request runs at a time.
 
@@ -733,57 +733,57 @@ Acceptance:
 
 Spec: [console analysis panels](../consolePanels.md).
 
-## Story F53 — [DECIDE] Match across five launch cities, suggest one red-line-safe venue, and pivot cleanly
+## Story F53 — Match across five launch cities, suggest one red-line-safe venue, and pivot cleanly
 
 > As a matched member in San Francisco, New York, Los Angeles, Chicago, or Miami, I want one verified open public venue near a fair midpoint that honors my hard boundaries and lets me swap cleanly without endless back-and-forth.
 
 ### One five-city registry enforces barrier-aware midpoints, hard boundaries before ranking, and at most three venue pivots
 
-Expand launch venue intelligence across `sf`, `nyc`, `la`, `chicago`, and `miami` in one shared registry (`packages/core/src/cities.ts`) with local IANA time zones (`CITY_TZ`), barrier-aware minimax midpoints (`+5m/+10m` bounded relaxation), and Google Places API (New). Stop external search calls when at least ten qualified local venues exist. Enforce the union of all attendees' hard red lines before ranking. Check three-level alcohol boundaries (`drinks_ok`, `alcohol_optional`, `strict_sober`), severe allergens, religious diets, accessibility, low noise, and after-dark safety floors. Keep private red lines hidden from other attendees. Use strong interest-biased hobby venues for `friends` and classic low-commitment venues for `slop`. Keep all-ages public venue marks aligned with [teen friend introductions](../friendIntroAge.md) for in-network teen friend rosters.
+Five-city venue intelligence serves `sf`, `nyc`, `la`, `chicago`, and `miami` from one shared registry (`packages/core/src/cities.ts`) with local IANA time zones (`CITY_TZ`), barrier-aware minimax midpoints (`+5m/+10m` bounded relaxation), and live Google Places / Yelp open-status verification. Stop external search calls when at least ten qualified local venues exist. Enforce the union of all attendees' hard red lines before ranking (failing closed when venue attributes are unverified). Check three-level alcohol boundaries (`drinks_ok`, `alcohol_optional`, `strict_sober`), severe allergens, religious diets, accessibility, low noise, and after-dark safety floors. Keep private red lines hidden from other attendees. Use strong interest-biased hobby venues for `friends` and classic low-commitment venues for `slop`. For any roster with a minor, enforce strict sobriety (`not(isAlcoholCentric)`) and all-ages public venue marks aligned with [teen friend introductions](../friendIntroAge.md).
 
 Acceptance:
 
 - Present one top-ranked verified open public venue per match rather than a multi-option menu, with opening-hour verification (`24h` weekdays, `6h` weekends/holidays) and `>= 90m` (pair) / `>= 120m` (group) open buffer.
-- Never propose an alcohol-centric venue to a `strict_sober` member or an unverified kitchen to a member with severe allergen or religious-diet red lines.
+- Never propose an alcohol-centric venue to a `strict_sober` member or any roster containing a minor, and never propose an unverified kitchen to a member with severe allergen or religious-diet red lines.
 - Limit venue swaps to at most three pivots per scheduling round (`MAX_SUGGESTION_PIVOTS = 3`), then ask for a member-chosen public spot or pause.
 - Record rejected venues immediately, update newly revealed red lines, and never tell another attendee who rejected a spot.
-- Quarantine closed venues immediately and enforce overlapping two-hour concurrent walk-in capacity locks.
+- Quarantine closed venues immediately, enforce overlapping two-hour concurrent walk-in capacity locks, and release holds when a booking cancels, reschedules, or loses quorum.
 
 Models: [city travel and fair midpoints](../cityTravel.md), [venue selection](../venueSelection.md), [suggestion flow](../suggestionFlow.md), [venue lifecycle](../models/venue_lifecycle.md), [friend introductions with a minor](../friendIntroAge.md).
 
-## Story F54 — [DECIDE] Keep meetups on track with arrival pivots, panic halt, and quiet-hour follow-ups
+## Story F54 — Keep meetups on track with arrival pivots, panic halt, and quiet-hour follow-ups
 
 > As a booked meetup participant, I want safe arrival coordination, instant backup pivots if a venue is closed or full, a private safety exit, and respectful follow-up timing.
 
 ### Arrival coordination stays inside its timed window and halts immediately on panic or block
 
-Extend [booked meeting late arrivals](../groupLateArrival.md) with a `T-75m` pre-brief carrying an explicit arrival landmark and a pre-verified nearby backup venue. Open arrival relay from `T-30m` to `T+45m` for confirmed unblocked participants through the leak guard and Clef classifier. Keep teen friend threads strictly on moderated text-only rules. Trigger an immediate backup venue broadcast when a venue is reported closed or full, quarantining the venue only when closed. Check late arrivals at `T+12m` and release waiting participants at `T+18m`. Run a `T-3h` anchor check-in and promote a co-anchor or cancel cleanly if quorum fails.
+Extend [booked meeting late arrivals](../groupLateArrival.md) with a `T-75m` pre-brief carrying an explicit arrival landmark and a pre-verified nearby backup venue. Open arrival relay from `T-30m` to `T+45m` for confirmed unblocked participants through the leak guard and Clef classifier. Keep teen friend threads strictly on moderated text-only rules under `teenFriendAgeRule` with all-ages non-alcohol-centric backup venues. Trigger an immediate leak-checked backup venue broadcast when a venue is reported closed or full, quarantining the venue only when closed. Check late arrivals at `T+12m` first (`ping_late`) and release waiting participants at `T+18m` (`notify_waiting`) once the late ping has been sent. Run a `T-3h` anchor check-in and promote a co-anchor or cancel cleanly if quorum fails.
 
 Acceptance:
 
-- Halt arrival relay immediately on any panic signal, block, `STOP`, or `leave`, and never alert the other party to a safety exit.
+- Halt arrival relay, no-backup notices, and waiting-release notices immediately on any panic signal, block, `STOP`, or `leave`, and never alert the other party to a safety exit.
 - Keep `venue_full` spots active while logging crowded feedback; mark `venue_closed` spots `suspect_closed` immediately.
 - Send post-encounter follow-ups outside `20:30–09:00` local quiet hours within the three-per-day proactive cap and at most two attempts, updating first-party Bayesian venue priors on feedback.
 
 Models: [meetup coordination](../meetupCoordination.md), [meetup arrival coordination](../meetupArrival.md), [encounter follow-ups](../encounterFollowup.md), [late arrival in a booked meeting](../groupLateArrival.md), [meetup coordination flow](../models/meetup_coordination.md).
 
-## Story F55 — [DECIDE] Spin up density-aware impromptu friend meetups on sanctioned external event platforms
+## Story F55 — Spin up density-aware impromptu friend meetups on sanctioned external event platforms
 
 > As an adult member in a sparse interest cluster, I want the Network to organize a walk-in public meetup with screened local guests so I still get a real group hangout.
 
 ### External syndication uses sanctioned channels, adult screening, confirmed anchors, and post-event invite gating
 
-Route `friends` groups by local density. Dense zones stay 100% in-network, medium zones run small in-network groups first, and sparse adult zones may host walk-in interest meetups. Allow only sanctioned channels: Luma Plus official API, Meetup Pro official GraphQL API, and a human-assisted Partiful Event Kit. Scrub telecom-filtered terms from Partiful copy. Never scrape guest lists or run unofficial bots. Require at least one confirmed adult Network anchor, review approval, upfront external-crowd disclosure, hidden guest lists, and 18+ approval screening. Never admit a minor into any external syndicated event or external co-attendance.
+Route `friends` groups by local density. Dense zones stay 100% in-network, medium zones run small in-network groups first, and sparse adult zones may host walk-in interest meetups. Allow only sanctioned channels: Luma Plus official API, Meetup Pro official GraphQL API, and a human-assisted Partiful Event Kit. Scrub telecom-filtered terms from Partiful copy. Never scrape guest lists or run unofficial bots. Require at least one confirmed adult Network anchor verified against the platform age authority, app-scoped named staff review approval, upfront external-crowd disclosure, hidden guest lists, and 18+ approval screening. Never admit a minor into any external syndicated event or external co-attendance.
 
 Acceptance:
 
 - Clamp approved external RSVPs so total confirmed plus approved headcount never exceeds `min(15, venueWalkInCapacity)`.
-- Cancel a single-anchor sparse event cleanly at `T-24h` if fewer than three external RSVPs are approved.
+- Cancel a single-anchor sparse event cleanly at `T-24h` if fewer than three eligible external RSVPs remain approved across any sanctioned platform.
 - Invite an external guest to join The Network at most once, only after completed attendance, positive Network member feedback, and zero safety flags.
 
 Models: [external event bridge](../externalEventBridge.md), [public event catalog](../publicEventCatalog.md), [automated review](../automatedReview.md), [external event bridge flow](../models/external_event_bridge.md).
 
-## Story F56 — [DECIDE] Match sparse adult dating supply through per-city dual-persona matchmakers
+## Story F56 — Match sparse adult dating supply through per-city dual-persona matchmakers
 
 > As an opted-in adult dating member in a sparse local pool, I want a real city matchmaker to vet an outside match safely while protecting everyone's privacy and consent.
 
@@ -793,7 +793,7 @@ Register one female and one male human-operated matchmaker persona per launch ci
 
 Acceptance:
 
-- Cache only minimal 18+ conversation facets for the five launch cities with hard TTLs (`14d` uncontacted, `60d` explicit `intro_future_optin`).
+- Cache only minimal 18+ conversation facets for the five launch cities with hard TTLs (`14d` uncontacted, `30d` active single-intro/SMS consent, `60d` explicit `intro_future_optin`).
 - Purge all prospect PII immediately on `STOP`, decline, block, underage disclosure, red flag, or deletion request, keeping only a keyed HMAC suppression tombstone.
 - Never reuse a cached prospect for another member without explicit `intro_future_optin`, review approval, and a 30-day cooldown.
 - Send at most one Network join invite only after a completed meetup with positive or vouched member feedback and zero safety flags.
@@ -816,6 +816,119 @@ Acceptance:
 - Work follow-ups send a lightweight `T+72h` nudge only on email bounce or non-response, followed by one `T+7d` outcome check-in during local business hours (`10:00` local).
 
 Spec: [work introduction channel](../workIntroChannel.md). Model: [work introduction](../models/work_intro.md).
+
+## Story F58 — Manage my relationship lanes, work modes, tags, and local exchange from `/lanes`
+
+> As a member, I want one phone-verified `/lanes` page where I can turn relationship lanes on or off, set adult work modes and local exchange, and add or remove interest and skill tags without signing up again.
+
+### The `/lanes` page keeps eligibility, adult-only controls, and tag filters in step with the server
+
+The `/lanes` page runs on every site with no query token and uses a verified phone session. Adults can enable or pause `Dating`, `Friendship`, and `Business`, toggle Peon work modes (`Hiring`, `Seeking`, `Gigs Posting`, `Gigs Taking`), toggle adult-only `Local Exchange`, remove saved tags, and pick quick chips from the canonical `TAG_BY_ID` catalog. Minors aged 13 to 17 see `Friendship` and teen-allowed `TAG_BY_ID` quick chips only; adult domains, work modes, and `Local Exchange` stay hidden and server-blocked.
+
+Acceptance:
+
+- Changing any lane, work mode, `Local Exchange` toggle, or tag clears the prior saved notice and sends one `/api/me/domains` save at a time.
+- A minor cannot enable `Dating`, `Business`, Peon work modes, `Local Exchange`, or adult-only tags.
+- Partial blocks, full refusals, holds, removed memberships, and ended sessions match the server answer.
+
+Models: [manage my lanes page](../lanesPage.md), [member domains](../memberDomains.md), [one-step pages](../oneStepPage.md), [tag policy](../tagPolicy.md), [local exchange](../localExchange.md).
+
+## Story F59 — Enforce marketing policy, spend caps, anti-fraud, brand isolation, and Craigslist zero-outbound rules
+
+> As a campaign operator, I want marketing spend, human proofs, payouts, BD deals, bandit arms, supply reporting, and discovery channels to fail closed on every safety and compliance boundary.
+
+### Marketing operations stay inside adult-only, capped, FTC-verified, brand-isolated, and zero-outbound rules
+
+Paid marketing participants must be verified adults aged 18 to 120. Tier 3 and Tier 4 spend requires `billingArmed` and `lockdown == false`, and `slop.cash` stays locked off except for approved open-source developer bounties. Proof approval requires evidence, FTC `#Ad` disclosure, valid geolocation and time, verified signups or completed shift, and signed commercial likeness releases where required. Anti-fraud checks block VoIP lines, cap prepaid/MVNO and lifetime consumer bonuses, require W-9 above $500 annually, and quarantine duplicate media or Sybil clusters. BD venue deals require a 6-digit DTMF callback PIN and signed contract before shipping kits or going live. `slop.date` and `peon.biz` stay strictly air-gapped. Supply and demand reporting suppresses any cell with fewer than 5 adults or any minor (`k >= 5`). Craigslist stays strictly read-only with zero automated outbound contact.
+
+Acceptance:
+
+- Emergency lockdown halts Tier 3/4 spend, automated outreach, paid ad dispatch, and autopilot actions across the Command Center.
+- Proof approval stays disabled whenever FTC disclosure is missing.
+- Bandit arms report CPA against target CPA, STOP rate, and FTC fail counts, and stop spend when ceilings break.
+- Craigslist discovery never sends automated replies, emails, or scraped-contact outreach.
+
+Models: [marketing policy](../marketingPolicy.md), [marketing campaign flow](../models/marketing_campaign.md).
+
+## Story F60 — Keep local marketing devices and sessions safe under warm-up and human takeover rules
+
+> As an operator running local device and Gmail sessions, I want single-holder leases, progressive warm-up caps, thermal and battery guards, and zero-click human takeover so no device or account is abused or locked out.
+
+### Local devices obey lease ownership, progressive warm-up, thermal limits, and explicit takeover resolution
+
+Each registered device accepts one lease holder at a time, enforces a 14-day progressive daily action cap, and stops when battery drops below floor or temperature exceeds limit. Any CAPTCHA, 2FA challenge, security lock, or session failure pauses automation immediately into `needs_takeover` with zero automated bypass attempts. An operator clears takeover explicitly in live mode (`POST /api/devices/:id/resolve-takeover`) or simulation mode after resolving the prompt by hand.
+
+Acceptance:
+
+- No device runs automated actions while in `needs_takeover`, `thermal_cooldown`, or without an active lease.
+- No automated script attempts to click, solve, or bypass a CAPTCHA or anti-bot gate.
+- Resolving takeover persists the device state and logs an audit entry before resuming.
+
+Models: [marketing device safety](../marketingDevice.md), [marketing policy](../marketingPolicy.md), [marketing campaign flow](../models/marketing_campaign.md).
+
+## Story F61 — Capture and match interests, skills, and needs through the Universal Tag Graph
+
+> As a member, I want the agent to learn my interests, skills, and needs naturally during conversation and let me inspect or remove tags without a long questionnaire.
+
+### Canonical `TAG_BY_ID` tags stay age-filtered, bounded, and removable
+
+The Network maps member interests, skills, work modes, and needs to the canonical `TAG_BY_ID` ontology (`packages/core/src/tags/ontology.ts`). Tags are captured progressively from natural messages or `/lanes` quick chips and never exceed `maxActiveTagsPerMember`. Minors aged 13 to 17 receive only `teenAllowed` and `allAgesSafe` tags; adult-only facets never attach to a minor. Protected cultural traits stay excluded from work matching. A member can inspect or remove any saved tag in chat or on `/lanes`, and connected assistants with `profile:write` disclose tag and work-mode updates on the OAuth consent page.
+
+Acceptance:
+
+- Every persisted tag resolves to a valid `TAG_BY_ID` node or drops cleanly without polluting profiles.
+- Adult-only facets and substance tags are refused for minors at capture, `/lanes` save, and matching.
+- Removing a tag removes it from future candidate search immediately.
+
+Models: [tag policy](../tagPolicy.md), [profile learning](../models/profile_learning.md), [matching engine](../models/matching_engine.md).
+
+## Story F62 — Match adult jobs, gigs, and cofounders on peon.biz
+
+> As an adult member on peon.biz, I want clear separate modes for hiring, job seeking, posting or taking gigs, and finding cofounders, with candidate-first consent and non-in-person work introductions.
+
+### Peon work modes enforce adult-only eligibility, clear role separation, and double opt-in
+
+`peon.biz` supports distinct work modes: `Hiring`, `Seeking`, `Gigs Posting`, `Gigs Taking`, and `Cofounder`. Only verified adults aged 18 or older can match in any Peon mode; minors remain single-player. Multi-slot intake captures role, scope, compensation or budget band, and remote/city constraints concisely without repetition. Every introduction follows candidate-first double opt-in and uses `WarmEmail`, mutually confirmed `ScheduledVideo`, or leak-checked `RelayShare`, never a physical venue and never mixing with `slop.date` data.
+
+Acceptance:
+
+- Switching or toggling work modes on `/lanes` or in chat updates matching eligibility without creating duplicate accounts.
+- Hiring and gig introductions require explicit candidate or gig-taker consent before revealing identity to the poster.
+- `peon.biz` remains strictly isolated from `slop.date` photos, ratings, and dating signals.
+
+Models: [Peon gigs](../peonGig.md), [Peon cofounder matching](../peonCofounder.md), [Peon job search](../peonCandidateSearch.md), [Peon hiring dispatch](../peonHireDispatch.md), [Peon manager questions](../models/peon_manager_questions.md), [work introduction channel](../workIntroChannel.md).
+
+## Story F63 — Exchange local items, services, and housing drafts safely for adults
+
+> As an adult member, I want to draft and match local swaps, services, or housing needs through my agent while keeping listings private until I confirm them.
+
+### Local Exchange stays adult-only, draft-first, reviewed, and free of payment custody
+
+`Local Exchange` is available only to verified adults aged 18 or older who opt in on `/lanes` or in chat. A connected assistant with `profile:write` may prepare only draft listings; no listing publishes automatically without explicit member confirmation. Any cross-member exchange introduction passes automated or staff review, uses leak-checked relay, defaults to a public meeting place, and holds no money or escrow.
+
+Acceptance:
+
+- Minors cannot enable `Local Exchange`, create exchange drafts, or receive exchange introductions.
+- Assistant-prepared listings remain draft-only until the member explicitly confirms publication.
+- Opting out of `Local Exchange` pauses all open exchange drafts immediately.
+
+Models: [local exchange](../localExchange.md), [automated review](../automatedReview.md), [authorization pages](../authorizationPages.md).
+
+## Story F64 — Deliver out-of-network single-player fallback recommendations with clean attribution
+
+> As a member in a sparse city or niche interest, I want immediate verified outside-world options now and a warm handoff into in-network matches once compatible members appear.
+
+### Out-of-network fallback stays clearly labeled, time-bounded, age-safe, and cleanly attributed
+
+When in-network supply cannot yet clear the match bar, the agent returns 1 to 3 verified public options from permitted sources (such as local events, clubs, or public venues) without implying another Network member is attending. Minors receive only explicitly all-ages public options. Fallback SMS recommendations obey a bounded 2-hour response TTL (`2h`) and carry clean attribution so a member who engages can transition smoothly into an in-network adult peer introduction when local supply arrives, subject to review and mutual consent.
+
+Acceptance:
+
+- Fallback suggestions never invent fake members or imply in-network attendance.
+- Minors receive only verified all-ages public listings and never receive adult external bridges.
+- Engaging with a fallback option records attribution without spending a member's active introduction quota until a real reviewed match is proposed.
+
+Models: [external fallback](../externalFallback.md), [solo event recommendations](../soloConcierge.md), [public event catalog](../publicEventCatalog.md).
 
 ## Later stories
 

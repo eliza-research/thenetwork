@@ -1,13 +1,31 @@
 import { randomUUID } from "node:crypto";
+import { devLoopbackOrigin, devLoopbackUrl, isSimulationLoopbackAllowed, type DevLoopbackEnv } from "../../core/src/dev-loopback.ts";
 import { NETWORK_LOGIN_PATH, networkTarget, parseNetworkDelegation, type NetworkLoginRealm, type NetworkLoginApp, type NetworkDelegation } from "../../core/src/svc/network-delegation.ts";
 import { svcSign } from "../../core/src/svc/svc-auth.ts";
 import { readCapped } from "./body.ts";
 
-export function productionCloudDelegation(o: { secret: string; now: () => number; realm?: NetworkLoginRealm; fetch?: typeof fetch }) {
+function resolveCloudDelegationApiBase(raw: string | undefined, env: DevLoopbackEnv): string {
+  const exactOrigin = devLoopbackOrigin(raw, env);
+  if (exactOrigin) return exactOrigin;
+  if (isSimulationLoopbackAllowed(env)) {
+    const loopbackWithPath = devLoopbackUrl(raw, env);
+    if (loopbackWithPath) {
+      const parsed = new URL(loopbackWithPath);
+      if (parsed.pathname === "/" || parsed.pathname === "/cloud") {
+        return loopbackWithPath;
+      }
+    }
+  }
+  return "https://api.eliza.app";
+}
+
+export function productionCloudDelegation(o: { secret: string; now: () => number; realm?: NetworkLoginRealm; fetch?: typeof fetch; env?: DevLoopbackEnv; apiOrigin?: string }) {
   if (o.secret.length < 32) throw new Error("Cloud delegation requires the existing service authority");
+  const env = o.env ?? process.env;
+  const apiOrigin = resolveCloudDelegationApiBase(o.apiOrigin ?? env.NETWORK_CLOUD_AUTH_API_ORIGIN ?? env.NETWORK_CLOUD_DELIVERY_ORIGIN, env);
   async function post(app: NetworkLoginApp, action: "exchange" | "validate", fields: Record<string, unknown>) {
     const target=networkTarget(app,o.realm??"canonical"),path=`${NETWORK_LOGIN_PATH}/${action}`,body=JSON.stringify({target,...fields});
-    const response=await(o.fetch??fetch)(new Request(`https://api.eliza.app${path}`,{method:"POST",body,redirect:"error",cache:"no-store",signal:AbortSignal.timeout(5000),
+    const response=await(o.fetch??fetch)(new Request(`${apiOrigin}${path}`,{method:"POST",body,redirect:"error",cache:"no-store",signal:AbortSignal.timeout(5000),
       headers:{"Content-Type":"application/json",origin:target.origin,...await svcSign(o.secret,{method:"POST",path,id:randomUUID(),body,nowS:Math.floor(o.now()/1000)})}}));
     const bytes=await readCapped(response,16*1024);
     if(bytes==="too_large" || response.redirected) throw new Error("Cloud delegation response unavailable");
@@ -17,7 +35,8 @@ export function productionCloudDelegation(o: { secret: string; now: () => number
   return {
     async exchange(app:NetworkLoginApp,code:string,codeVerifier:string):Promise<(NetworkDelegation&{proof:string})|undefined>{
       const {response,value}=await post(app,"exchange",{code,codeVerifier});
-      if(!response.ok)return;
+      if(response.status===403 && value?.ok===false)return;
+      if(!response.ok)throw new Error("Cloud delegation response unavailable");
       const identity=parseNetworkDelegation(value?.identity,networkTarget(app,o.realm??"canonical"),o.now());
       if(!identity || typeof value.proof!=="string" || !value.proof.startsWith("ensd_") || value.proof.length>12000)return;
       return {...identity,proof:value.proof};

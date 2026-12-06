@@ -8,7 +8,7 @@ import { svcSign } from "../../packages/core/src/svc/svc-auth.ts";
 import { DryRunAdapter } from "../../packages/network/service/channel.ts";
 import { NetworkService } from "../../packages/network/service/service.ts";
 import { holdInboundRowUntilWaited, withConformanceDatabase } from "./conformanceDatabase.ts";
-import { serveJourney } from "./serveJourney.ts";
+import { serveJourney, type FiledReceipt } from "./serveJourney.ts";
 
 type Previous = Omit<Extract<Event, { type: "readPrevious" }>, "type">;
 type Scope = Omit<Extract<Event, { type: "checkScope" }>, "type">;
@@ -110,7 +110,7 @@ await withConformanceDatabase("turn_receipt_conformance", async (sql, url) => {
       return response;
     }
 
-    async function probe(facts: Facts): Promise<ReceiptPhase> {
+    async function probe(facts: Facts): Promise<{ phase: ReceiptPhase; persisted: boolean }> {
       const turn = await handledTurn();
       const body = receiptFor(facts, turn.messageId, turn.replyIds, cases);
       const raw = JSON.stringify(body);
@@ -145,14 +145,14 @@ await withConformanceDatabase("turn_receipt_conformance", async (sql, url) => {
         if (after?.receipt_hash !== digest || !isDeepStrictEqual(after.receipt, body)) throw new Error("A stored receipt is not the one the gateway sent");
         const changed = !isDeepStrictEqual(written, statuses);
         if (changed && written.some(status => status !== delivered(body.outcome))) throw new Error(`The replies were stored as ${written} for ${body.outcome}`);
-        if (facts.recorded) return "Stored";
-        return changed ? "AwaitingReplyWrite" : "AwaitingEmptyWrite";
+        if (facts.recorded) return { phase: "Stored", persisted: true };
+        return { phase: changed ? "AwaitingReplyWrite" : "AwaitingEmptyWrite", persisted: false };
       }
-      const failed = (open: boolean, waiting: ReceiptPhase, ended: ReceiptPhase) => open ? waiting : ended;
+      const failed = (open: boolean, waiting: ReceiptPhase, ended: ReceiptPhase) => ({ phase: open ? waiting : ended, persisted: false });
       if (response.status === 409 && answer.error === "turn_unavailable") return failed(facts.handled === undefined, "ReadingTurn", "TurnUnavailable");
       if (response.status === 403 && answer.error === "route_authority_invalid") return failed(facts.validAuthority === undefined, "CheckingAuthority", "AuthorityInvalid");
       if (response.status === 200 && answer.ok === true && answer.replayed === true) return failed(previous === undefined, "CheckingPrevious", "Replayed");
-      if (response.status === 409 && answer.error === "receipt_conflict" && previous) return "Conflict";
+      if (response.status === 409 && answer.error === "receipt_conflict" && previous) return { phase: "Conflict", persisted: false };
       if (response.status === 409 && answer.error === "receipt_scope_invalid") return failed(scope === undefined, "CheckingScope", "ScopeInvalid");
       if (response.status === 400 && answer.error === "invalid_receipt") return failed(delivery === undefined, "CheckingDelivery", "DeliveryInvalid");
       throw new Error(`Unexpected receipt answer ${response.status}: ${JSON.stringify(answer)}`);
@@ -165,7 +165,7 @@ await withConformanceDatabase("turn_receipt_conformance", async (sql, url) => {
     }
 
     async function phaseOf(receipt: Receipt): Promise<ReceiptPhase> {
-      receipt.phase ??= await probe(receipt.facts);
+      receipt.phase ??= (await probe(receipt.facts)).phase;
       return receipt.phase;
     }
 
@@ -199,6 +199,14 @@ await withConformanceDatabase("turn_receipt_conformance", async (sql, url) => {
         if (NEXT[await phaseOf(receipt)] !== event.type) return "refused";
         accept(receipt.facts, event);
         receipt.phase = undefined;
+        if (event.type === "recordReceipt") {
+          const probed = await probe(receipt.facts);
+          receipt.phase = probed.phase;
+          const filed: FiledReceipt[] = probed.persisted && probed.phase === "Stored"
+            ? [{ spec: "turnReceipt", effect: "persist-turn-receipt", step: event.type, event }]
+            : [];
+          return { outcome: "accepted", receipts: filed };
+        }
         return "accepted";
       },
       async observe(key): Promise<TurnReceipt> {

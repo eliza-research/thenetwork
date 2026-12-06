@@ -167,7 +167,12 @@ test("bounded help holds a home request privately and refuses an out-of-scope ta
   const unlabelled = ["Find someone to babysit my kid on Saturday.", "Find someone to watch my 6 year old on Saturday.",
     "Find someone to pick my two kids up from school.", "Find a climber to babysit my kid on Saturday.",
     "Find someone who likes climbing to watch my 6 year old on Saturday.", "Find someone to drive my kids to school.",
-    "Looking for someone to pick up my 2 kids after practice."];
+    "Looking for someone to pick up my 2 kids after practice.", "Find someone to take my kids to school.",
+    "Find someone to walk my kids to school.", "Find someone to bring my daughter home from practice.",
+    "Find someone to fetch my son from daycare.", "Find someone to help take my two kids to school.",
+    "Find someone to help bring my daughter home from practice.",
+    "Find someone to help me get my kids to school; someone I want to take my kids to school.",
+    "Find someone to help that I need to take my kids to school on Mondays."];
   const declined: string[] = [];
   for (const request of unlabelled) {
     await w.say("requester", request);
@@ -189,7 +194,37 @@ test("bounded help holds a home request privately and refuses an out-of-scope ta
   expect(cases()).toMatchObject([{ events: [{ kind: "home_entry_help", points: 0 }] }]);
   expect(w.net.reviewQueue()).toEqual([]);
   expect(w.net.exportState().requests).toEqual([]);
-  for (const request of ["Find someone to help me with a history paper on the opium wars.", "Find someone to help me find a dance movement therapist (DMT)."]) {
+  for (const request of ["Find someone to help me with a history paper on the opium wars.", "Find someone to help me find a dance movement therapist (DMT).",
+    "Find someone to help me with my resume at a cafe, I'll bring my son.",
+    "Find someone to help me fix my bike on Saturday, I can bring my daughter along.",
+    "Find someone to help me practice Spanish at the park while I walk my kids.",
+    "Find someone to help me move a couch Saturday while I take my kids to swim class.",
+    "Find someone to help me with my resume at a cafe, I might bring my son.",
+    "Find someone to help me fix my bike on Saturday, I want to bring my daughter along.",
+    "Find someone to help me practice Spanish at the park, we may bring our kids.",
+    "Find someone to help me with my resume at a cafe, I'll try to bring my son.",
+    "Find someone to help me with my resume at a cafe, I'll likely bring my son.",
+    "Find someone to help me with my resume at a cafe, I hope to bring my son.",
+    "Find someone to help me with my resume at a cafe, I'm going to bring my son.",
+    "Find someone to help me fix my bike on Saturday, my wife will bring our kids.",
+    "Find someone to help me with my resume at a cafe, I have to bring my son.",
+    "Find someone to help me with my resume at a cafe, I've got to bring my son.",
+    "Find someone to help me with my resume at a cafe, we're going to bring our kids.",
+    "Find someone to help me with my resume at a cafe because I'll bring my son.",
+    "Find someone to help me with my resume at a cafe since I'll bring my son.",
+    "Find someone to help me with my resume at a cafe as I'll bring my son.",
+    "Find someone to help me with my resume at a cafe, then I'll bring my son.",
+    "Find someone to help me with my resume at a cafe, I'd rather bring my son.",
+    "Find someone to help me with my resume at a cafe, I wanna bring my son.",
+    "Find someone to help me with my resume at a cafe, I prefer to bring my son.",
+    "Find someone to help me fix my bike on Saturday, my wife's going to bring our kids.",
+    "Find someone to help me fix my bike on Saturday, my mom will probably bring my son.",
+    "Find someone to help me with my resume after I take my kids to school.",
+    "Find someone to help me with my resume, then I'll go take my kids to school.",
+    "Find someone to help me fix my bike, happy to bring my son.",
+    "Find someone to help me fix my bike, will bring my son.",
+    "Find someone to help me with my resume at a cafe, I forgot to bring my son.",
+    "Find someone to help me fix my bike on Saturday, I promised to take my kids to swim class."]) {
     await w.say("requester", request);
     expect(w.sent.at(-1)?.body).not.toContain("won't look for it");
   }

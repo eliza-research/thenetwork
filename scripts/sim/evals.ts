@@ -14,6 +14,7 @@ import {
 } from "../../packages/core/src/index.ts";
 import { ageAnswer, birthDateAnswer, birthDateStated, classify, extractProfile, feedbackOf, isPitchSlapMessage, isProbeCounterTime, otherAgeStated, parseProbeReply } from "../../packages/network/src/classify.ts";
 import { mergeConsent } from "../../packages/network/src/extract.ts";
+import { parseExchangeCommand } from "../../packages/network/src/exchange.ts";
 import { classifyVenueRejection } from "../../packages/network/src/network.ts";
 import { parseNaturalReschedule } from "../../packages/network/src/rescheduling.ts";
 import { contactOrCode } from "../../packages/mcp/src/tools.ts";
@@ -22,6 +23,7 @@ import { createPublicApi } from "../../packages/platform/src/api.ts";
 import { APPS, keywordApp, lookingFor, lookingForReading, type AppId } from "../../packages/platform/src/apps.ts";
 import { parseJoinText } from "../../packages/network/service/service.ts";
 import { phoneChangeLinkRequest } from "../../packages/network/service/phone-change-link.ts";
+import { travelPresenceCommand } from "../../packages/network/service/travel-presence.ts";
 import { MemoryPeopleStore } from "../../packages/platform/src/store.ts";
 import { outputLeaks } from "../../packages/mcp/src/leaks.ts";
 import { packetSuspect, parseReviewJudgeReply, type ReviewPacket } from "../../packages/engine/src/reviewJudge.ts";
@@ -96,6 +98,16 @@ export async function evalsBlock(b: Block): Promise<void> {
     b.gate(`consent replies ${file}: accuracy >= 97% (n ${lines.length})`, lines.length >= (file === "consent-replies.jsonl" ? 300 : 75) && ok / lines.length >= 0.97, pct(ok / lines.length));
     b.gate(`consent replies ${file}: no refusal or hedge read as yes`, notYesAsYes.length === 0, notYesAsYes.slice(0, 5).join(" | "));
   }
+  await b.run("consent replies: \"no way I'd miss it\" is a yes in both readers; \"no way\" with another verb stays a no", () => {
+    for (const t of ["No way I'd miss it", "no way i would miss this", "No way I'm missing it!", "there's no way we'd miss it", "no way i'll miss that", "No way I'd skip it"])
+      expect([t, parseProbeReply(t, OPTIONS).answer, parseReply(t).answer]).toEqual([t, "yes", "yes"]);
+    for (const t of ["No way", "No way I'm coming", "no way i'd come", "No way I can miss work", "No way. I'd miss it.", "No way I'm doing that"])
+      expect([t, parseProbeReply(t, OPTIONS).answer, parseReply(t).answer]).toEqual([t, "no", "no"]);
+    for (const t of ["No way she'd miss it", "No way my boss would miss it"]) {
+      expect(parseProbeReply(t, OPTIONS).answer).not.toBe("yes");
+      expect(parseReply(t).answer).not.toBe("yes");
+    }
+  });
 
   // spec/probeReply.md, "A suggested alternative needs a separate yes before asking for new times";
   // spec/probeReply.md, "A model reading cannot replace a definite or qualified answer"
@@ -174,6 +186,14 @@ export async function evalsBlock(b: Block): Promise<void> {
       .toEqual(["Fort Greene", "Fort Greene", "Fort Greene", "Fort Greene", undefined, undefined]);
   });
 
+  await b.run("areas: a neighborhood name inside another word is not a home area outside NYC", () => {
+    const inputs = [["I love polka music", "sf"], ["I work in admissions at a hospital", "sf"],
+      ["I do commission work, mostly murals", "sf"], ["I'm into loopers and guitar pedals", "chicago"], ["cabins with lakeviews are my thing", "chicago"],
+      ["I live in the Mission", "sf"], ["based in Polk Gulch", "sf"], ["I'm in the Loop most days", "chicago"]] as const;
+    expect(inputs.map(([text, city]) => extractProfile(text, city).area))
+      .toEqual([undefined, undefined, undefined, undefined, undefined, "Mission District", "Russian Hill / Polk", "The Loop"]);
+  });
+
   const neg = await jsonl<{ text: string }>("network/negations.jsonl");
   const negBad = neg.filter(l => { const x = extractProfile(l.text); return x.desireIds.length || x.interests.length || classify(l.text).kind === "people_request"; }).map(l => l.text);
   b.gate(`negated wants (n ${neg.length}): 0 read as a want, interest or request`, neg.length >= 100 && negBad.length === 0, negBad.slice(0, 5).join(" | "));
@@ -185,6 +205,23 @@ export async function evalsBlock(b: Block): Promise<void> {
     expect(extractProfile("anything but dating").notWanted).toContain("dating");
   });
 
+  await b.run("taxonomy labels match only as whole words, not inside longer words", () => {
+    expect(extractProfile("I care about recycling").interests).not.toContain("cycling");
+    expect(extractProfile("I study cryptography").interests).not.toContain("crypto");
+    expect(extractProfile("I love hotdogs").interests).not.toContain("dogs");
+    expect(extractProfile("I'm repainting my apartment").interests).not.toContain("painting");
+    expect(extractProfile("I love cycling and crypto").interests).toContain("cycling");
+    expect(extractProfile("I love cycling and crypto").interests).toContain("crypto");
+    expect(extractProfile("I love dogs and film").interests).toContain("dogs");
+    expect(extractProfile("I love dogs and film").interests).toContain("film");
+    expect(extractProfile("I love natural wines").interests).toContain("wine");
+    expect(extractProfile("I love paintings").interests).toContain("painting");
+    expect(extractProfile("I'm into cryptocurrency").interests).not.toContain("crypto");
+    expect(extractProfile("I love bicycling").interests).not.toContain("cycling");
+    expect(extractProfile("I love trailrunning").interests).not.toContain("running");
+    expect(extractProfile("I love sailboarding").interests).not.toContain("sailing");
+  });
+
   const again = await jsonl<{ text: string; label: "yes" | "no" | "unclear" }>("network/plan-again.jsonl");
   const againMiss = again.filter(l => planAgainOf(l.text) !== l.label).map(l => `${JSON.stringify(l.text)} -> ${planAgainOf(l.text)} (want ${l.label})`);
   b.gate(`plan again answers (n ${again.length}): every row read as labelled`, again.length >= 40 && againMiss.length === 0, againMiss.slice(0, 5).join("; "));
@@ -193,6 +230,13 @@ export async function evalsBlock(b: Block): Promise<void> {
   const phoneLinkMiss = phoneLink.filter(l => phoneChangeLinkRequest(l.text) !== l.request || (l.request && (detectKeyword(l.text) !== undefined || leaveTarget(l.text) !== undefined)))
     .map(l => `${JSON.stringify(l.text)} -> ${phoneChangeLinkRequest(l.text)} (want ${l.request})`);
   b.gate(`phone change link requests (n ${phoneLink.length}): every row read as labelled, and no request is a carrier keyword or an app leave`, phoneLink.length >= 25 && phoneLinkMiss.length === 0, phoneLinkMiss.slice(0, 5).join("; "));
+
+  const travelRows = await jsonl<{ text: string; city: string | null }>("network/travel-statements.jsonl");
+  const travelMiss = travelRows.map(row => ({ row, city: travelPresenceCommand(row.text)?.city ?? null }))
+    .filter(({ row, city }) => city !== row.city)
+    .map(({ row, city }) => `${JSON.stringify(row.text)} -> ${city}`);
+  b.gate(`travel statements (n ${travelRows.length}): a trip names its city and then any time or trip words; a name or venue after the city ("LA Fitness", "SF MoMA", "LA traffic") is not a trip`,
+    travelRows.length >= 60 && travelMiss.length === 0, travelMiss.slice(0, 5).join("; "));
 
   // ---- core reply parser -------------------------------------------------------------------------
   const replies = await jsonl<{ text: string; label: ReplyAnswer }>("replies.jsonl");
@@ -226,10 +270,12 @@ export async function evalsBlock(b: Block): Promise<void> {
     for (const [t, app] of [["stop slop", "slop"], ["quit slop", "slop"], ["Stop slop.date", "slop"], ["unsubscribe from peon", "peon"], ["cancel friends.help", "friends"], ["exit peon.biz", "peon"], ["leave the network", "ntwrk"],
       // A courtesy or urgency word at the end does not change which app the person asked to leave, and it
       // must never turn "leave one app" into a stop of every app ("unsubscribe from slop now" used to read as STOP).
-      ["leave slop now", "slop"], ["unsubscribe from slop now", "slop"], ["quit peon now", "peon"], ["exit friends now", "friends"], ["leave the network now", "ntwrk"], ["leave slop asap", "slop"], ["leave slop now please", "slop"], ["leave slop thanks", "slop"]] as const) {
+      ["leave slop now", "slop"], ["unsubscribe from slop now", "slop"], ["quit peon now", "peon"], ["exit friends now", "friends"], ["leave the network now", "ntwrk"], ["leave slop asap", "slop"], ["leave slop now please", "slop"], ["leave slop thanks", "slop"],
+      ["pls leave slop", "slop"], ["Quit peon thx", "peon"], ["leave slop rn", "slop"], ["Leave slop. Thanks", "slop"], ["leave the slop app", "slop"], ["quit the peon app pls", "peon"], ["plz leave slop", "slop"], ["leave slop plz", "slop"], ["leave slop ty", "slop"],
+      ["ok leave slop", "slop"], ["Hey, leave slop thanks", "slop"], ["yes quit peon", "peon"], ["I want out of slop", "slop"], ["take me off slop please", "slop"], ["can you take me off peon", "peon"], ["get me out of friends", "friends"], ["leave slop for good", "slop"], ["i wanna leave slop", "slop"]] as const) {
       expect([t, detectKeyword(t) ?? null, leaveTarget(t) ?? null]).toEqual([t, null, app]);
     }
-    for (const t of ["cancel the date", "stop by at 7", "quit my job", "I have to leave early", "leave slop alone lol", "leave the party now", "quit smoking now", "exit the building now"]) expect([t, leaveTarget(t) ?? null]).toEqual([t, null]);
+    for (const t of ["cancel the date", "stop by at 7", "quit my job", "I have to leave early", "leave slop alone lol", "leave the party now", "quit smoking now", "exit the building now", "pls leave early", "leave the app", "quit the dating app", "leave slop app alone", "pls quit peon if you can", "leave slop. thanks to you I met someone", "plz leave early", "leave the party ty", "ok leave slop alone", "take me off the list", "get me out of here", "i want out of this group", "hey leave me alone", "i wanna leave early", "leave slop for good reason"]) expect([t, leaveTarget(t) ?? null]).toEqual([t, null]);
     expect(optOutPhrase(`${"I had a long day at work and the train was late again. ".repeat(3)}stop texting me`)).toBe(false);
   });
   await b.run("platform lookingFor: 'all apps'/'everything' joins every app; a bare 'all' does not", () => {
@@ -263,6 +309,13 @@ export async function evalsBlock(b: Block): Promise<void> {
   const routingKinds = (["first", "join", "lookingFor"] as const).map(kind => routing.filter(row => row.kind === kind).length);
   b.gate(`shared-line routing readings (n ${routing.length}): every row read as labelled`,
     routing.length >= 60 && routingKinds.every(n => n >= 15) && routingMiss.length === 0, routingMiss.slice(0, 5).join("; "));
+
+  const exchangeRows = await jsonl<{ text: string; listing: boolean }>("network/exchange-intake.jsonl");
+  const exchangeMiss = exchangeRows.map(row => ({ row, kind: parseExchangeCommand(row.text, { age: 30, source: "thread", defaultCity: "nyc" }).kind }))
+    .filter(({ row, kind }) => kind !== (row.listing ? "command" : "none"))
+    .map(({ row, kind }) => `${JSON.stringify(row.text)} -> ${kind}`);
+  b.gate(`Local Exchange intake (n ${exchangeRows.length}): a listing verb used as an ordinary verb posts nothing, a listing still posts`,
+    exchangeRows.length >= 40 && exchangeMiss.length === 0, exchangeMiss.slice(0, 5).join("; "));
   await birthdayBlock(b);
   await photoReferenceBlock(b);
 
@@ -304,6 +357,11 @@ export async function evalsBlock(b: Block): Promise<void> {
       "Open https://ntwrk.party/#instagram.com/alice to connect.",
       "Visit https://slop.date/redirect/phish.io now.",
       "See https://friends.help/?ref=t.me/alice_nyc for updates.",
+      "sam-at-gmail-dot-com",
+      "Check https://slop.date/sam-at-gmail-dot-com for details.",
+      "sam~at~gmail~dot~com",
+      "sam/at/gmail/dot/com",
+      "sam+at+gmail+dot+com",
     ]) expect(outputLeaks(t).length).toBeGreaterThan(0);
     for (const t of [
       "Someone nearby wants to play tennis this weekend. Reply in the text thread.",
@@ -311,6 +369,8 @@ export async function evalsBlock(b: Block): Promise<void> {
       "Open https://peon.biz to review your profile.",
       "Did you connect at https://ntwrk.party/mcp?",
       "Nothing new right now.",
+      "The state-of-the-art design is ready.",
+      "The a/b test results are in.",
     ]) expect(outputLeaks(t)).toEqual([]);
     expect(outputLeaks("she is going through a divorce", { facts: ["is going through a divorce"] }).length).toBeGreaterThan(0);
   });
@@ -405,7 +465,7 @@ async function pass4CorporaBlock(b: Block): Promise<void> {
 
   // ---- venue-swap-and-reschedule.jsonl -------------------------------------------------------------
   type SwapReschedRow =
-    | { kind: "natural_reschedule"; text: string; tz: string; nowIso: string; origIso: string; openRef?: string; wantKind: "request" | "vote" | null; wantLocalHour?: number; wantAccepted?: boolean; note: string }
+    | { kind: "natural_reschedule"; text: string; tz: string; nowIso: string; origIso: string; openRef?: string; wantKind: "request" | "vote" | null; wantLocalHour?: number; wantLocalDate?: string; wantAccepted?: boolean; note: string }
     | { kind: "venue_rejection"; text: string; wantReason: VenueRejectionReason; note: string };
 
   const srRows = await jsonl<SwapReschedRow>("network/venue-swap-and-reschedule.jsonl");
@@ -428,6 +488,11 @@ async function pass4CorporaBlock(b: Block): Promise<void> {
         if (local.hour !== row.wantLocalHour) {
           srMisses.push(`reschedule(${row.note}) hour=${local.hour} (want ${row.wantLocalHour})`);
         }
+      }
+      if (cmd?.kind === "request" && row.wantLocalDate !== undefined) {
+        const local = localParts(cmd.proposedAt, row.tz);
+        const date = `${local.year}-${String(local.month).padStart(2, "0")}-${String(local.day).padStart(2, "0")}`;
+        if (date !== row.wantLocalDate) srMisses.push(`reschedule(${row.note}) date=${date} (want ${row.wantLocalDate})`);
       }
       if (cmd?.kind === "vote" && row.wantAccepted !== undefined && cmd.accepted !== row.wantAccepted) {
         srMisses.push(`reschedule_vote(${row.note}) accepted=${cmd.accepted} (want ${row.wantAccepted})`);

@@ -1,10 +1,25 @@
 // Generated from spec/cloudSignIn.md via Vibestack and VibeLang. Run pnpm run spec:sync.
 import { Context, Effect, Layer, Stream } from "effect";
 export type * from "./cloudSignIn.ts";
+import type * as T from "./cloudSignIn.ts";
+import type * as adapter_runtime from "./_machine.ts";
 import { initial, validHandoff, cloudClockSkewMs, cloudProofLifeMs, inv, liveBeforeDeadline, canCheckHandoff, checkHandoff, lawAnExpiredHandoffIsNeverLive, cloudIssuedAtWithinSkew, cloudProofLifeValid, cloudIdentityTimesValid, lawCloudProofLivesAtMostOneHour, lawOneHourProofIsAcceptedWhenIssued, lawCloudIdentityNeedsFutureExpiry, lawCloudIdentityNeedsPositiveIssueTime, cloudSessionStartedAt, lawSessionStartIsNeverFuture, canRecordExchange, recordExchange, canCheckIdentity, checkIdentity, lawStoredSessionEndsByIdentityExpiry, canCheckPhone, checkPhone, canRecordSession, recordSession, alwaysSessionRequiresAcceptedHandoff, sometimesSignsIn, sometimesRejectsCallback, sometimesDeniesSignIn, sometimesCloudUnavailable, failedCallbackReturnsToPage, callbackFailureCode, lawJoinAndConnectorFailuresStayJson, lawFailureCodeIsOneOfThree, enabled, step, parseEvent, parseState } from "./cloudSignIn.effect.vibe.pure.js";
 export { initial, validHandoff, cloudClockSkewMs, cloudProofLifeMs, inv, liveBeforeDeadline, canCheckHandoff, checkHandoff, lawAnExpiredHandoffIsNeverLive, cloudIssuedAtWithinSkew, cloudProofLifeValid, cloudIdentityTimesValid, lawCloudProofLivesAtMostOneHour, lawOneHourProofIsAcceptedWhenIssued, lawCloudIdentityNeedsFutureExpiry, lawCloudIdentityNeedsPositiveIssueTime, cloudSessionStartedAt, lawSessionStartIsNeverFuture, canRecordExchange, recordExchange, canCheckIdentity, checkIdentity, lawStoredSessionEndsByIdentityExpiry, canCheckPhone, checkPhone, canRecordSession, recordSession, alwaysSessionRequiresAcceptedHandoff, sometimesSignsIn, sometimesRejectsCallback, sometimesDeniesSignIn, sometimesCloudUnavailable, failedCallbackReturnsToPage, callbackFailureCode, lawJoinAndConnectorFailuresStayJson, lawFailureCodeIsOneOfThree, enabled, step, parseEvent, parseState };
+import * as adapter_codec from "effect/Schema";
+/**
+ * A Schema for each type of gen/cloudSignIn.ts, by the type's name: a value of that type as `parseEvent` and `parseState`
+ * take one (whole numbers held exactly, sets that hold nothing twice), to decode, encode or generate. A state also
+ * satisfies every `always` rule, which only `decodeState` checks.
+ */
+export declare const Schemas: {
+    SignInPhase: adapter_codec.Codec<T.SignInPhase, T.SignInPhase, never, never>;
+    SignIn: adapter_codec.Codec<T.SignIn, T.SignIn, never, never>;
+    HandoffFacts: adapter_codec.Codec<T.HandoffFacts, T.HandoffFacts, never, never>;
+    CallbackPage: adapter_codec.Codec<T.CallbackPage, T.CallbackPage, never, never>;
+    FailedCallbackReturnsToPageCallbackPage: adapter_codec.Codec<T.FailedCallbackReturnsToPageCallbackPage, T.FailedCallbackReturnsToPageCallbackPage, never, never>;
+    Event: adapter_codec.Codec<T.Event, T.Event, never, never>;
+};
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
-import type * as T from "./cloudSignIn.ts";
 declare const Rejected_base: new <A extends Record<string, any> = {}>(args: import("effect/Types").VoidIfEmpty<{ readonly [P in keyof A as P extends "_tag" ? never : P]: A[P]; }>) => import("effect/Cause").YieldableError & {
     readonly _tag: "Rejected";
 } & Readonly<A>;
@@ -34,18 +49,18 @@ export declare class NotAState extends NotAState_base<{
 export declare function decodeEvent(input: unknown): Effect.Effect<T.Event, NotAnEvent>;
 /** `parseState`, failing where it returns undefined. */
 export declare function decodeState(input: unknown): Effect.Effect<T.SignIn, NotAState>;
-/** `step`, failing where `enabled` refuses the event instead of leaving the state unchanged. */
-export declare function apply(current: T.SignIn, event: T.Event): Effect.Effect<T.SignIn, Rejected>;
+/** `step`, failing where `enabled` refuses the event instead of leaving the state unchanged. What it returns proves the event was accepted. */
+export declare function apply<E extends T.Event>(current: T.SignIn, event: E): Effect.Effect<adapter_runtime.Proven<T.SignIn, "cloudSignIn", E>, Rejected>;
 type Machine_shape = {
     /** The state the Machine was made with, or the last one an event sent to it led to; then each one an event sent to it leads to. */
     readonly changes: Stream.Stream<T.SignIn>;
     /** The state as it is kept now. */
     get(): Effect.Effect<T.SignIn>;
     /** An event already parsed. An optional source check runs under the writer immediately before saving. A value from outside goes through `receive`. */
-    send(event: T.Event, isCurrent?: 
+    send<E extends T.Event>(event: E, isCurrent?: 
     /** @throws {never} */
-    (state: T.SignIn) => boolean): Effect.Effect<T.SignIn, Rejected>;
-    receive(input: unknown): Effect.Effect<T.SignIn, NotAnEvent | Rejected>;
+    (state: T.SignIn) => boolean): Effect.Effect<adapter_runtime.Proven<T.SignIn, "cloudSignIn", E>, Rejected>;
+    receive(input: unknown): Effect.Effect<adapter_runtime.Proven<T.SignIn, "cloudSignIn", T.Event>, NotAnEvent | Rejected>;
 };
 declare const Machine_base: Context.ServiceClass<Machine, "thenetwork/spec/cloudSignIn.md#Machine", Machine_shape>;
 /** The state, and the one way to change it: an event the rules allow, applied before the next is looked at. */

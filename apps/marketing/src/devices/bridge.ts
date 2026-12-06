@@ -12,6 +12,7 @@
 //   return `status: "needs_takeover"` for human operator intervention.
 
 import { RealClock } from "../../../../packages/core/src/clock.ts";
+import { type LeakGuard } from "../../../../packages/core/src/guard.ts";
 import {
   deviceBatterySafe,
   warmupDailyCap,
@@ -25,9 +26,12 @@ import {
 } from "../../../../packages/core/src/pacing/compliance.ts";
 import {
   isDeployedEnvironment,
+  resolveMockBaseUrl,
   resolveRuntimeEnvironment,
 } from "../compliance-runtime.ts";
+import { marketingLeakAllowlist } from "../constants.ts";
 import {
+  createMarketingLeakGuard,
   deriveDeviceTelemetryStatus,
   deriveWarmupStage,
   evaluateDeviceActionPolicy,
@@ -36,6 +40,7 @@ import {
 import type {
   Clock,
   DeviceNode,
+  DeviceOperatingTelemetry,
   DevicePlatform,
   DeviceStatus,
   DeviceWarmupStage,
@@ -79,6 +84,7 @@ export interface DeviceBridgeOptions {
   hostMachine?: string;
   wdaBaseUrl?: string;
   execTimeoutMs?: number;
+  leakGuard?: LeakGuard;
 }
 
 export interface ScannedDevice {
@@ -140,6 +146,7 @@ export interface DeviceActionContext {
   leaseHolder: string;
   lockdown: boolean;
   targetStopped: boolean;
+  reserveAction?: (telemetry: DeviceOperatingTelemetry | undefined) => Promise<{ allowed: boolean; reason?: string }>;
   dryRun?: boolean;
   wdaBaseUrl?: string;
   wdaSessionId?: string;
@@ -659,16 +666,7 @@ export function parsePymobiledeviceUsbmuxOutput(stdout: string): ScannedDevice[]
 }
 
 function normalizeAppleBatteryTempC(rawTemp: number): number | null {
-  if (!Number.isFinite(rawTemp)) return null;
-  // Apple IOPMPowerSource reports centi-degrees Celsius (e.g., 2950 => 29.5 C, 950 => 9.5 C).
-  if (rawTemp >= 500) {
-    return Math.round((rawTemp / 100) * 10) / 10;
-  }
-  // Deci-degrees Celsius fallback (e.g., 310 => 31.0 C).
-  if (rawTemp > 100) {
-    return Math.round((rawTemp / 10) * 10) / 10;
-  }
-  return Math.round(rawTemp * 10) / 10;
+  return Number.isFinite(rawTemp) ? rawTemp / 100 : null;
 }
 
 /** Parses `pymobiledevice3 diagnostics battery single` JSON or key-value output. */
@@ -968,8 +966,10 @@ export class DeviceBridge {
   private readonly clock: Clock;
   private readonly env: Record<string, string | undefined>;
   private readonly hostMachine: string;
+  private readonly mockBaseUrl: string | null;
   private readonly wdaBaseUrl: string;
   private readonly execTimeoutMs: number;
+  private readonly leakGuard: LeakGuard;
 
   constructor(opts?: DeviceBridgeOptions) {
     this.usingDefaultExec = opts?.exec === undefined;
@@ -979,10 +979,11 @@ export class DeviceBridge {
     this.clock = opts?.clock ?? createDefaultClock();
     this.env = opts?.env ?? process.env;
     this.hostMachine = opts?.hostMachine ?? "local-macbook";
+    this.mockBaseUrl = resolveMockBaseUrl(this.env);
     const candidateWda = (
       opts?.wdaBaseUrl ??
       this.env["MARKETING_WDA_URL"] ??
-      DEFAULT_WDA_URL
+      (this.mockBaseUrl ? `${this.mockBaseUrl}/wda` : DEFAULT_WDA_URL)
     ).replace(/\/+$/, "");
     this.wdaBaseUrl = isLoopbackUrl(candidateWda) ? candidateWda : DEFAULT_WDA_URL;
     this.execTimeoutMs =
@@ -991,14 +992,23 @@ export class DeviceBridge {
       opts.execTimeoutMs > 0
         ? Math.round(opts.execTimeoutMs)
         : DEFAULT_EXEC_TIMEOUT_MS;
+    this.leakGuard =
+      opts?.leakGuard ??
+      createMarketingLeakGuard(this.env, {
+        allow: [...marketingLeakAllowlist(undefined, this.env)],
+      });
   }
 
   private runCmd(cmd: string[], timeoutMs = this.execTimeoutMs): Promise<ExecResult> {
     return this.exec(cmd, { timeoutMs });
   }
 
+  private isEmulatedTransport(): boolean {
+    return this.mockBaseUrl !== null && this.usingDefaultExec;
+  }
+
   isLiveDeviceEnabled(): boolean {
-    return this.env["MARKETING_LIVE_DEVICE"] === "1";
+    return this.env["MARKETING_LIVE_DEVICE"] === "1" || this.isEmulatedTransport();
   }
 
   /** Probes WebDriverAgent `/status` endpoint on loopback. */
@@ -1039,14 +1049,117 @@ export class DeviceBridge {
     }
   }
 
-  /**
-   * Scans USB-attached Android (`adb devices -l`) and iOS (`xcrun devicectl list devices`
-   * + `pymobiledevice3 usbmux list` + WebDriverAgent `/status`) devices with graceful fallback.
-   */
+  private async fetchEmulatedDevicesState(): Promise<
+    Array<{
+      serial?: string;
+      platform?: string;
+      model?: string;
+      batteryPct?: number;
+      tempC?: number;
+      charging?: boolean;
+      online?: boolean;
+      captchaActive?: boolean;
+    }> | null
+  > {
+    const mockOrigin = this.wdaBaseUrl.replace(/\/wda$/, "");
+    if (!mockOrigin) return null;
+    try {
+      const res = await this.fetchFn(`${mockOrigin}/_mock/state/devices`, {
+        method: "GET",
+        signal: AbortSignal.timeout(DEFAULT_WDA_TIMEOUT_MS),
+      });
+      if (!res.ok) return null;
+      const body = (await res.json()) as {
+        devices?: Array<{
+          serial?: string;
+          platform?: string;
+          model?: string;
+          batteryPct?: number;
+          tempC?: number;
+          charging?: boolean;
+          online?: boolean;
+          captchaActive?: boolean;
+        }>;
+      };
+      return Array.isArray(body.devices) ? body.devices : null;
+    } catch {
+      return null;
+    }
+  }
+
   async scanConnectedDevices(): Promise<DeviceScanResult> {
     const scannedAt = new Date(this.clock.now()).toISOString();
     const warnings: string[] = [];
     const bySerial = new Map<string, ScannedDevice>();
+
+    if (this.isEmulatedTransport()) {
+      const [wdaStatus, twinDevices] = await Promise.all([
+        this.probeWdaStatus(),
+        this.fetchEmulatedDevicesState(),
+      ]);
+      try {
+        const res = await this.fetchFn(`${this.wdaBaseUrl}/adb/devices`, {
+          method: "GET",
+          signal: AbortSignal.timeout(DEFAULT_WDA_TIMEOUT_MS),
+        });
+        if (res.ok) {
+          const payload = (await res.json()) as {
+            devices?: Array<{ serial?: string; model?: string; online?: boolean }>;
+          };
+          for (const d of payload.devices ?? []) {
+            if (typeof d.serial !== "string" || !d.serial.trim()) continue;
+            bySerial.set(`android:${d.serial}`, {
+              platform: "android",
+              serialOrUdid: d.serial,
+              label: d.model ? `android-${d.model.toLowerCase().replace(/[^a-z0-9]+/g, "-")}` : `android-${d.serial}`,
+              model: d.model ?? "Android Twin",
+              connectionState: d.online === false ? "offline" : "online",
+              source: "adb",
+              transportDetails: { adbEndpoint: `${this.wdaBaseUrl}/adb` },
+            });
+          }
+        }
+      } catch {
+        warnings.push("emulated adb twin scan unavailable");
+      }
+      const twinIosDevices = (twinDevices ?? []).filter(
+        (d) => d.platform === "ios" && typeof d.serial === "string" && d.serial.trim().length > 0,
+      );
+      if (twinIosDevices.length > 0) {
+        for (const d of twinIosDevices) {
+          const serial = d.serial!.trim();
+          bySerial.set(`ios:${serial}`, {
+            platform: "ios",
+            serialOrUdid: serial,
+            label: d.model ? `iphone-${d.model.toLowerCase().replace(/[^a-z0-9]+/g, "-")}` : "iphone-wda-twin",
+            model: d.model ?? (wdaStatus.osVersion ? `iOS ${wdaStatus.osVersion}` : "iPhone Twin (WDA)"),
+            connectionState: d.online === false ? "offline" : "online",
+            source: "wda",
+            transportDetails: { wdaBaseUrl: this.wdaBaseUrl },
+          });
+        }
+      } else if (wdaStatus.reachable) {
+        bySerial.set("ios:IOS-TWIN-0001", {
+          platform: "ios",
+          serialOrUdid: "IOS-TWIN-0001",
+          label: "iphone-wda-twin",
+          model: wdaStatus.osVersion ? `iOS ${wdaStatus.osVersion}` : "iPhone Twin (WDA)",
+          connectionState: "online",
+          source: "wda",
+          transportDetails: { wdaBaseUrl: this.wdaBaseUrl },
+        });
+      }
+      const devices = Array.from(bySerial.values());
+      return {
+        hostMachine: this.hostMachine,
+        scannedAt,
+        devices,
+        androidCount: devices.filter((d) => d.platform === "android").length,
+        iosCount: devices.filter((d) => d.platform === "ios").length,
+        wdaReachable: wdaStatus.reachable,
+        warnings,
+      };
+    }
 
     const [adbRes, devicectlRes, pymdRes, wdaStatus] = await Promise.all([
       this.runCmd(["adb", "devices", "-l"]),
@@ -1116,6 +1229,131 @@ export class DeviceBridge {
     };
   }
 
+  private async readHostBattery(device: DeviceNode) {
+    const android = device.platform === "android";
+    if (this.isEmulatedTransport()) {
+      const okResult: ExecResult = { exitCode: 0, stdout: "", stderr: "" };
+      if (android) {
+        try {
+          const res = await this.fetchFn(`${this.wdaBaseUrl}/adb/devices`, {
+            method: "GET",
+            signal: AbortSignal.timeout(DEFAULT_WDA_TIMEOUT_MS),
+          });
+          if (res.ok) {
+            const body = (await res.json()) as {
+              devices?: Array<{ serial?: string; batteryPct?: number; tempC?: number; charging?: boolean }>;
+            };
+            const match =
+              (body.devices ?? []).find((d) => d.serial === device.serialOrUdid) ??
+              body.devices?.[0];
+            if (match && typeof match.batteryPct === "number") {
+              return {
+                source: "adb_dumpsys" as const,
+                readings: {
+                  batteryPct: Math.round(match.batteryPct),
+                  tempC: typeof match.tempC === "number" ? match.tempC : device.tempC,
+                  charging: typeof match.charging === "boolean" ? match.charging : true,
+                },
+                result: okResult,
+              };
+            }
+          }
+        } catch {
+          return { source: "adb_dumpsys" as const, readings: null, result: { ...okResult, exitCode: 1 } };
+        }
+        return { source: "adb_dumpsys" as const, readings: null, result: { ...okResult, exitCode: 1 } };
+      }
+      try {
+        const twinDevices = await this.fetchEmulatedDevicesState();
+        const twinIos =
+          (twinDevices ?? []).find(
+            (d) => d.platform === "ios" && d.serial === device.serialOrUdid,
+          ) ?? (twinDevices ?? []).find((d) => d.platform === "ios");
+        if (twinIos && twinIos.online === false) {
+          return { source: "pymobiledevice3" as const, readings: null, result: { ...okResult, exitCode: 1 } };
+        }
+        let sessionId = (await this.probeWdaStatus()).sessionId;
+        let createdSession = false;
+        if (!sessionId) {
+          const sessRes = await this.fetchFn(`${this.wdaBaseUrl}/session`, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ capabilities: {} }),
+            signal: AbortSignal.timeout(DEFAULT_WDA_TIMEOUT_MS),
+          });
+          if (sessRes.ok) {
+            const sessBody = (await sessRes.json()) as { sessionId?: string };
+            sessionId = typeof sessBody.sessionId === "string" ? sessBody.sessionId : null;
+            createdSession = Boolean(sessionId);
+          }
+        }
+        if (sessionId) {
+          const batRes = await this.fetchFn(
+            `${this.wdaBaseUrl}/session/${encodeURIComponent(sessionId)}/wda/batteryInfo`,
+            { method: "GET", signal: AbortSignal.timeout(DEFAULT_WDA_TIMEOUT_MS) },
+          );
+          if (createdSession) {
+            await this.fetchFn(`${this.wdaBaseUrl}/session/${encodeURIComponent(sessionId)}`, {
+              method: "DELETE",
+              signal: AbortSignal.timeout(DEFAULT_WDA_TIMEOUT_MS),
+            }).catch(() => undefined);
+          }
+          if (batRes.ok) {
+            const payload = (await batRes.json()) as {
+              value?: { level?: number; state?: number; tempC?: number; temperatureC?: number };
+            };
+            const level = payload.value?.level;
+            const liveTempC =
+              typeof payload.value?.tempC === "number" && Number.isFinite(payload.value.tempC)
+                ? payload.value.tempC
+                : typeof payload.value?.temperatureC === "number" && Number.isFinite(payload.value.temperatureC)
+                  ? payload.value.temperatureC
+                  : typeof twinIos?.tempC === "number" && Number.isFinite(twinIos.tempC)
+                    ? twinIos.tempC
+                    : device.tempC;
+            if (typeof level === "number" && Number.isFinite(level)) {
+              const batteryPct = level <= 1 ? Math.round(level * 100) : Math.min(100, Math.round(level));
+              return {
+                source: "pymobiledevice3" as const,
+                readings: {
+                  batteryPct,
+                  tempC: liveTempC,
+                  charging:
+                    typeof twinIos?.charging === "boolean"
+                      ? twinIos.charging
+                      : payload.value?.state === 2 || payload.value?.state === 3,
+                },
+                result: okResult,
+              };
+            }
+          }
+        }
+        if (twinIos && typeof twinIos.batteryPct === "number" && typeof twinIos.tempC === "number") {
+          return {
+            source: "pymobiledevice3" as const,
+            readings: {
+              batteryPct: Math.round(twinIos.batteryPct),
+              tempC: twinIos.tempC,
+              charging: typeof twinIos.charging === "boolean" ? twinIos.charging : true,
+            },
+            result: okResult,
+          };
+        }
+      } catch {
+        return { source: "pymobiledevice3" as const, readings: null, result: { ...okResult, exitCode: 1 } };
+      }
+      return { source: "pymobiledevice3" as const, readings: null, result: { ...okResult, exitCode: 1 } };
+    }
+    const result = await this.runCmd(android
+      ? ["adb", "-s", device.serialOrUdid, "shell", "dumpsys", "battery"]
+      : ["pymobiledevice3", "diagnostics", "battery", "single", "--udid", device.serialOrUdid]);
+    const source = android ? "adb_dumpsys" : "pymobiledevice3";
+    const readings = result.exitCode === 0
+      ? (android ? parseAdbBatteryOutput : parsePymobiledeviceBatteryOutput)(result.stdout)
+      : null;
+    return { source, readings, result } as const;
+  }
+
   /**
    * Polls real Android (`adb -s <serial> shell dumpsys battery`) or iOS
    * (`pymobiledevice3 diagnostics battery single` / WDA `/wda/batteryInfo`) telemetry
@@ -1147,110 +1385,32 @@ export class DeviceBridge {
       };
     }
 
-    if (device.platform === "android") {
-      const res = await this.runCmd([
-        "adb",
-        "-s",
-        device.serialOrUdid,
-        "shell",
-        "dumpsys",
-        "battery",
-      ]);
-
-      if (res.exitCode === 0) {
-        const parsed = parseAdbBatteryOutput(res.stdout);
-        if (parsed.batteryPct !== null) {
-          const batteryPct = parsed.batteryPct;
-          const tempC = parsed.tempC ?? device.tempC;
-          const batterySafe = deviceBatterySafe(batteryPct, tempC);
-          return {
-            deviceId: device.id,
-            serialOrUdid: device.serialOrUdid,
-            platform: device.platform,
-            reachable: true,
-            batteryPct,
-            tempC,
-            charging: parsed.charging,
-            batterySafe,
-            warmupDay: device.warmupDay,
-            warmupStage,
-            dailyActionCap,
-            recommendedStatus: deriveDeviceTelemetryStatus(
-              true,
-              batteryPct,
-              tempC,
-              device.status,
-            ),
-            polledAt,
-            source: "adb_dumpsys",
-            error: null,
-          };
-        }
-      }
-
-      const fallbackSafe = deviceBatterySafe(device.batteryPct, device.tempC);
+    const { source, readings, result } = await this.readHostBattery(device);
+    if (readings && readings.batteryPct !== null) {
+      const { batteryPct, charging } = readings;
+      const tempC = readings.tempC ?? device.tempC;
       return {
         deviceId: device.id,
         serialOrUdid: device.serialOrUdid,
         platform: device.platform,
-        reachable: false,
-        batteryPct: device.batteryPct,
-        tempC: device.tempC,
-        charging: null,
-        batterySafe: fallbackSafe,
+        reachable: true,
+        batteryPct,
+        tempC,
+        charging,
+        batterySafe: deviceBatterySafe(batteryPct, tempC),
         warmupDay: device.warmupDay,
         warmupStage,
         dailyActionCap,
-        recommendedStatus: "offline",
+        recommendedStatus: deriveDeviceTelemetryStatus(true, batteryPct, tempC, device.status),
         polledAt,
-        source: "cached_fallback",
-        error: res.stderr.trim() || `adb dumpsys battery failed (exit ${res.exitCode})`,
+        source,
+        error: null,
       };
     }
 
-    const pymdRes = await this.runCmd([
-      "pymobiledevice3",
-      "diagnostics",
-      "battery",
-      "single",
-      "--udid",
-      device.serialOrUdid,
-    ]);
-
-    if (pymdRes.exitCode === 0) {
-      const parsed = parsePymobiledeviceBatteryOutput(pymdRes.stdout);
-      if (parsed.batteryPct !== null) {
-        const batteryPct = parsed.batteryPct;
-        const tempC = parsed.tempC ?? device.tempC;
-        const batterySafe = deviceBatterySafe(batteryPct, tempC);
-        return {
-          deviceId: device.id,
-          serialOrUdid: device.serialOrUdid,
-          platform: device.platform,
-          reachable: true,
-          batteryPct,
-          tempC,
-          charging: parsed.charging,
-          batterySafe,
-          warmupDay: device.warmupDay,
-          warmupStage,
-          dailyActionCap,
-          recommendedStatus: deriveDeviceTelemetryStatus(
-            true,
-            batteryPct,
-            tempC,
-            device.status,
-          ),
-          polledAt,
-          source: "pymobiledevice3",
-          error: null,
-        };
-      }
-    }
-
     try {
-      const wdaStatus = await this.probeWdaStatus();
-      if (wdaStatus.reachable && wdaStatus.sessionId) {
+      const wdaStatus = source === "pymobiledevice3" ? await this.probeWdaStatus() : null;
+      if (wdaStatus?.reachable && wdaStatus.sessionId) {
         const wdaRes = await this.fetchFn(
           `${this.wdaBaseUrl}/session/${encodeURIComponent(wdaStatus.sessionId)}/wda/batteryInfo`,
           {
@@ -1317,8 +1477,9 @@ export class DeviceBridge {
       polledAt,
       source: "cached_fallback",
       error:
-        pymdRes.stderr.trim() ||
-        `iOS battery telemetry unavailable (pymobiledevice3 exit ${pymdRes.exitCode}, WDA unreachable)`,
+        result.stderr.trim() || (source === "adb_dumpsys"
+          ? `adb dumpsys battery failed (exit ${result.exitCode})`
+          : `iOS battery telemetry unavailable (pymobiledevice3 exit ${result.exitCode}, WDA unreachable)`),
     };
   }
 
@@ -1339,7 +1500,7 @@ export class DeviceBridge {
 
     const leasedByOther = isDeviceLeaseHeldByOther(device, context.leaseHolder, nowMs);
 
-    const safetyInput: DeviceActionInput = {
+    let safetyInput: DeviceActionInput = {
       deviceOnline: device.status === "online" || device.status === "leased",
       leasedByOther,
       batteryPct: device.batteryPct,
@@ -1396,6 +1557,27 @@ export class DeviceBridge {
       };
     }
 
+    if (action.kind === "text" || action.kind === "wda_type") {
+      const leakReasons = this.leakGuard.check(action.text);
+      if (leakReasons.length > 0) {
+        return {
+          ok: false,
+          executed: false,
+          dryRun: effectiveDryRun,
+          status: "blocked_safety",
+          deviceId: device.id,
+          serialOrUdid: device.serialOrUdid,
+          platform: device.platform,
+          action,
+          commandPreview: `${action.kind} (leak_guard_blocked)`,
+          output: null,
+          reason: `leak_guard_blocked:${leakReasons.join(",")}`,
+          safetyInput,
+          executedAt,
+        };
+      }
+    }
+
     if (isIosAction(action) && !isLoopbackUrl(wdaBase)) {
       return {
         ok: false,
@@ -1418,7 +1600,7 @@ export class DeviceBridge {
       ? buildAndroidCommand(device.serialOrUdid, action).join(" ")
       : `${action.kind} -> ${wdaBase}`;
 
-    const policyDecision = evaluateDeviceActionPolicy({
+    const checkPolicy = (device: DeviceNode) => evaluateDeviceActionPolicy({
       device,
       leaseHolder: context.leaseHolder,
       nowMs,
@@ -1427,6 +1609,7 @@ export class DeviceBridge {
       challengeDetected: context.challengeDetected,
     });
 
+    let policyDecision = checkPolicy(device);
     if (policyDecision.needsTakeover) {
       return {
         ok: false,
@@ -1468,22 +1651,44 @@ export class DeviceBridge {
       };
     }
 
+    const refuse = (reason: string): DeviceExecutionResult => ({
+      ok: false,
+      executed: false,
+      dryRun: effectiveDryRun,
+      status: "blocked_safety",
+      deviceId: device.id,
+      serialOrUdid: device.serialOrUdid,
+      platform: device.platform,
+      action,
+      commandPreview,
+      output: null,
+      reason,
+      safetyInput,
+      executedAt,
+    });
+    let telemetry: DeviceOperatingTelemetry | undefined;
+    if (liveAllowed) {
+      const battery = await this.readHostBattery(device).catch(() => null);
+      const readings = battery?.readings;
+      if (!readings || readings.batteryPct === null || readings.tempC === null) {
+        return refuse("fresh_device_telemetry_unavailable");
+      }
+      telemetry = { batteryPct: readings.batteryPct, tempC: readings.tempC };
+      safetyInput = { ...safetyInput, ...telemetry };
+      policyDecision = checkPolicy({ ...device, ...telemetry });
+    }
     if (!policyDecision.allowed) {
-      return {
-        ok: false,
-        executed: false,
-        dryRun: effectiveDryRun,
-        status: "blocked_safety",
-        deviceId: device.id,
-        serialOrUdid: device.serialOrUdid,
-        platform: device.platform,
-        action,
-        commandPreview,
-        output: null,
-        reason: policyDecision.reason ?? "blocked by device safety core",
-        safetyInput,
-        executedAt,
-      };
+      return refuse(policyDecision.reason ?? "blocked by device safety core");
+    }
+    const reserve = async (): Promise<DeviceExecutionResult | undefined> => {
+      const reservation = await context.reserveAction?.(telemetry);
+      if (reservation?.allowed === false) {
+        return refuse(reservation.reason ?? "device action reservation refused");
+      }
+    };
+    if (effectiveDryRun || isAndroidAction(action)) {
+      const refusal = await reserve();
+      if (refusal) return refusal;
     }
 
     if (effectiveDryRun) {
@@ -1508,6 +1713,85 @@ export class DeviceBridge {
     }
 
     if (isAndroidAction(action)) {
+      if (this.isEmulatedTransport()) {
+        try {
+          const res = await this.fetchFn(
+            `${this.wdaBaseUrl}/adb/${encodeURIComponent(device.serialOrUdid)}/action`,
+            {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify(action),
+              signal: AbortSignal.timeout(DEFAULT_WDA_TIMEOUT_MS),
+            },
+          );
+          const payload = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+          if (res.status === 403 && (payload["challenge_required"] === true || payload["status"] === "needs_takeover")) {
+            return {
+              ok: false,
+              executed: true,
+              dryRun: false,
+              status: "needs_takeover",
+              deviceId: device.id,
+              serialOrUdid: device.serialOrUdid,
+              platform: device.platform,
+              action,
+              commandPreview,
+              output: JSON.stringify(payload),
+              reason: "Device CAPTCHA or verification challenge detected on emulated Android twin.",
+              safetyInput,
+              executedAt,
+            };
+          }
+          if (!res.ok) {
+            return {
+              ok: false,
+              executed: true,
+              dryRun: false,
+              status: "failed",
+              deviceId: device.id,
+              serialOrUdid: device.serialOrUdid,
+              platform: device.platform,
+              action,
+              commandPreview,
+              output: JSON.stringify(payload),
+              reason: typeof payload["error"] === "string" ? payload["error"] : `Emulated ADB returned HTTP ${res.status}`,
+              safetyInput,
+              executedAt,
+            };
+          }
+          return {
+            ok: true,
+            executed: true,
+            dryRun: false,
+            status: "completed",
+            deviceId: device.id,
+            serialOrUdid: device.serialOrUdid,
+            platform: device.platform,
+            action,
+            commandPreview,
+            output: JSON.stringify(payload),
+            reason: "Executed on emulated Android twin.",
+            safetyInput,
+            executedAt,
+          };
+        } catch (err) {
+          return {
+            ok: false,
+            executed: true,
+            dryRun: false,
+            status: "failed",
+            deviceId: device.id,
+            serialOrUdid: device.serialOrUdid,
+            platform: device.platform,
+            action,
+            commandPreview,
+            output: null,
+            reason: err instanceof Error ? err.message : String(err),
+            safetyInput,
+            executedAt,
+          };
+        }
+      }
       const cmd = buildAndroidCommand(device.serialOrUdid, action);
       const res = await this.runCmd(cmd);
       if (res.exitCode !== 0) {
@@ -1552,6 +1836,7 @@ export class DeviceBridge {
       safetyInput,
       commandPreview,
       executedAt,
+      reserve,
     );
   }
 
@@ -1563,66 +1848,60 @@ export class DeviceBridge {
     safetyInput: DeviceActionInput,
     commandPreview: string,
     executedAt: string,
+    reserve: () => Promise<DeviceExecutionResult | undefined>,
   ): Promise<DeviceExecutionResult> {
+    const failed = (reason: string, executed: boolean, output: string | null = null): DeviceExecutionResult => ({
+      ok: false,
+      executed,
+      dryRun: false,
+      status: "failed",
+      deviceId: device.id,
+      serialOrUdid: device.serialOrUdid,
+      platform: device.platform,
+      action,
+      commandPreview,
+      output,
+      reason,
+      safetyInput,
+      executedAt,
+    });
+    const requestError = (error: unknown) =>
+      `WDA request error: ${error instanceof Error ? error.message : String(error)}`;
     let createdEphemeralSessionId: string | null = null;
     try {
       let sessionId = providedSessionId;
-      if (!sessionId) {
-        const status = await this.probeWdaStatus(wdaBase);
-        sessionId = status.sessionId;
-      }
-      if (!sessionId) {
-        const createRes = await this.fetchFn(`${wdaBase}/session`, {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ capabilities: {} }),
-          signal: AbortSignal.timeout(DEFAULT_WDA_TIMEOUT_MS),
-        });
-        if (!createRes.ok) {
-          return {
-            ok: false,
-            executed: true,
-            dryRun: false,
-            status: "failed",
-            deviceId: device.id,
-            serialOrUdid: device.serialOrUdid,
-            platform: device.platform,
-            action,
-            commandPreview,
-            output: null,
-            reason: `WDA session creation failed (HTTP ${createRes.status}).`,
-            safetyInput,
-            executedAt,
-          };
+      try {
+        if (!sessionId) {
+          const status = await this.probeWdaStatus(wdaBase);
+          sessionId = status.sessionId;
         }
-        const created = (await createRes.json()) as Record<string, unknown>;
-        sessionId =
-          typeof created["sessionId"] === "string"
-            ? created["sessionId"]
-            : created["value"] &&
-                typeof created["value"] === "object" &&
-                typeof (created["value"] as Record<string, unknown>)["sessionId"] === "string"
-              ? ((created["value"] as Record<string, unknown>)["sessionId"] as string)
-              : null;
-        createdEphemeralSessionId = sessionId;
+        if (!sessionId) {
+          const createRes = await this.fetchFn(`${wdaBase}/session`, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ capabilities: {} }),
+            signal: AbortSignal.timeout(DEFAULT_WDA_TIMEOUT_MS),
+          });
+          if (!createRes.ok) {
+            return failed(`WDA session creation failed (HTTP ${createRes.status}).`, false);
+          }
+          const created = (await createRes.json()) as Record<string, unknown>;
+          sessionId =
+            typeof created["sessionId"] === "string"
+              ? created["sessionId"]
+              : created["value"] &&
+                  typeof created["value"] === "object" &&
+                  typeof (created["value"] as Record<string, unknown>)["sessionId"] === "string"
+                ? ((created["value"] as Record<string, unknown>)["sessionId"] as string)
+                : null;
+          createdEphemeralSessionId = sessionId;
+        }
+      } catch (err) {
+        return failed(requestError(err), false);
       }
 
       if (!sessionId) {
-        return {
-          ok: false,
-          executed: true,
-          dryRun: false,
-          status: "failed",
-          deviceId: device.id,
-          serialOrUdid: device.serialOrUdid,
-          platform: device.platform,
-          action,
-          commandPreview,
-          output: null,
-          reason: "Unable to resolve WebDriverAgent sessionId.",
-          safetyInput,
-          executedAt,
-        };
+        return failed("Unable to resolve WebDriverAgent sessionId.", false);
       }
 
       const encodedSession = encodeURIComponent(sessionId);
@@ -1649,64 +1928,72 @@ export class DeviceBridge {
           break;
       }
 
-      const res = await this.fetchFn(endpoint, {
-        method,
-        headers: payload ? { "content-type": "application/json" } : undefined,
-        body: payload ? JSON.stringify(payload) : undefined,
-        signal: AbortSignal.timeout(DEFAULT_WDA_TIMEOUT_MS),
-      });
+      const refusal = await reserve();
+      if (refusal) return refusal;
 
-      const responseText = await res.text();
-      if (!res.ok) {
+      try {
+        const res = await this.fetchFn(endpoint, {
+          method,
+          headers: payload ? { "content-type": "application/json" } : undefined,
+          body: payload ? JSON.stringify(payload) : undefined,
+          signal: AbortSignal.timeout(DEFAULT_WDA_TIMEOUT_MS),
+        });
+        const responseText = await res.text();
+        if (!res.ok) {
+          if (res.status === 403) {
+            let parsedChallenge = false;
+            try {
+              const parsed = JSON.parse(responseText) as Record<string, unknown>;
+              const nested =
+                parsed["value"] && typeof parsed["value"] === "object" && !Array.isArray(parsed["value"])
+                  ? (parsed["value"] as Record<string, unknown>)
+                  : null;
+              parsedChallenge =
+                parsed["challenge_required"] === true ||
+                parsed["status"] === "needs_takeover" ||
+                nested?.["challenge_required"] === true ||
+                nested?.["status"] === "needs_takeover";
+            } catch {
+              parsedChallenge = false;
+            }
+            if (parsedChallenge) {
+              return {
+                ok: false,
+                executed: true,
+                dryRun: false,
+                status: "needs_takeover",
+                deviceId: device.id,
+                serialOrUdid: device.serialOrUdid,
+                platform: device.platform,
+                action,
+                commandPreview,
+                output: responseText || null,
+                reason: "Device CAPTCHA or verification challenge detected on iOS WDA twin.",
+                safetyInput,
+                executedAt,
+              };
+            }
+          }
+          return failed(`WDA ${action.kind} failed (HTTP ${res.status}).`, true, responseText || null);
+        }
         return {
-          ok: false,
+          ok: true,
           executed: true,
           dryRun: false,
-          status: "failed",
+          status: "completed",
           deviceId: device.id,
           serialOrUdid: device.serialOrUdid,
           platform: device.platform,
           action,
           commandPreview,
-          output: responseText || null,
-          reason: `WDA ${action.kind} failed (HTTP ${res.status}).`,
+          output: responseText.slice(0, 512) || "ok",
+          reason: "Executed on physical iOS device via WebDriverAgent.",
           safetyInput,
           executedAt,
         };
+      } catch (err) {
+        return failed(requestError(err), true);
       }
-
-      return {
-        ok: true,
-        executed: true,
-        dryRun: false,
-        status: "completed",
-        deviceId: device.id,
-        serialOrUdid: device.serialOrUdid,
-        platform: device.platform,
-        action,
-        commandPreview,
-        output: responseText.slice(0, 512) || "ok",
-        reason: "Executed on physical iOS device via WebDriverAgent.",
-        safetyInput,
-        executedAt,
-      };
-    } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      return {
-        ok: false,
-        executed: true,
-        dryRun: false,
-        status: "failed",
-        deviceId: device.id,
-        serialOrUdid: device.serialOrUdid,
-        platform: device.platform,
-        action,
-        commandPreview,
-        output: null,
-        reason: `WDA request error: ${message}`,
-        safetyInput,
-        executedAt,
-      };
     } finally {
       if (createdEphemeralSessionId) {
         try {
@@ -1730,6 +2017,43 @@ export class DeviceBridge {
    */
   async buildSetupDiagnostics(): Promise<SetupDiagnostics> {
     const checkedAt = new Date(this.clock.now()).toISOString();
+
+    if (this.isEmulatedTransport()) {
+      const wdaStatus = await this.probeWdaStatus();
+      const readyStatus = wdaStatus.reachable ? "ready" : "missing";
+      return {
+        hostMachine: this.hostMachine,
+        checkedAt,
+        liveDeviceEnabled: true,
+        androidReady: wdaStatus.reachable,
+        iosReady: wdaStatus.reachable,
+        wdaReachable: wdaStatus.reachable,
+        wdaBaseUrl: this.wdaBaseUrl,
+        tools: [
+          {
+            tool: "adb",
+            platform: "android",
+            required: true,
+            status: readyStatus,
+            path: `${this.wdaBaseUrl}/adb`,
+            version: "mock-services-adb-twin",
+            installHint: "Start mock-services emulator.",
+          },
+          {
+            tool: "xcrun",
+            platform: "ios",
+            required: true,
+            status: readyStatus,
+            path: this.wdaBaseUrl,
+            version: wdaStatus.osVersion ? `iOS ${wdaStatus.osVersion} twin` : "mock-services-wda-twin",
+            installHint: "Start mock-services emulator.",
+          },
+        ],
+        nextSteps: wdaStatus.reachable
+          ? ["Emulated WDA & ADB twins are online."]
+          : ["Verify mock-services is reachable at MARKETING_MOCK_BASE_URL."],
+      };
+    }
 
     const specs: Array<{
       tool: ToolDiagnostic["tool"];

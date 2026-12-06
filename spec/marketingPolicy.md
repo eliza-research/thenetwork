@@ -1,6 +1,6 @@
 # Marketing policy
 
-Pure campaign authorization, age eligibility, proof verification, anti-fraud payout caps, BD deal bounds, bandit arm eligibility, agent subscription quota, and consent fence rules shared by `@thenetwork/marketing`. Callers read campaign ledgers, proof verification metadata, anti-fraud registries, BD deal state, bandit telemetry, agent session health, and contact consent records, then pass explicit integers and booleans to these rules.
+Pure campaign authorization, age eligibility, proof verification, anti-fraud payout caps, BD deal bounds, bandit arm eligibility, agent subscription quota, consent fence, local-device Gmail safety, brand isolation, short-form video QA, and k-anonymous reporting rules shared by `@thenetwork/marketing`. Callers read campaign ledgers, proof verification metadata, anti-fraud registries, BD deal state, bandit telemetry, agent session health, local Gmail runtime state, video QA lint output, and contact consent records, then pass explicit integers, variants, and booleans to these rules.
 
 ## Story: Hire and pay only verified adult participants within campaign limits
 
@@ -401,6 +401,19 @@ pure def lawBanditKillsHighCpaOrStopRate(
   (cpaCents > maxCpaCents or stopRateBps > maxStopRateBps) implies not(banditArmEligible(
     cpaCents, maxCpaCents, stopRateBps, maxStopRateBps
   ))
+```
+
+### Campaigns and arms compare the exact STOP rate with the ceiling
+
+After the sampling guard allows a decision, a STOP spike occurs when the share of contacted people or arm exposures with STOP exceeds the configured ceiling. Equality stays within the ceiling. Compare the counts before rounding the displayed rate.
+
+```quint
+pure def stopRateExceedsCeiling(contactedCount: int, stoppedCount: int, maxStopRateBps: int): bool =
+  contactedCount > 0 and stoppedCount * 10000 > contactedCount * maxStopRateBps
+
+pure def lawStopRateAtCeilingDoesNotTrigger(contactedCount: int, stoppedCount: int, maxStopRateBps: int): bool =
+  (stoppedCount * 10000 == contactedCount * maxStopRateBps) implies
+    not(stopRateExceedsCeiling(contactedCount, stoppedCount, maxStopRateBps))
 ```
 
 ## Story: Enforce agent subscription caps and the global STOP fence
@@ -821,4 +834,405 @@ pure val reportRiskScoreValues = Set(-1, 0, 24, 25, 50)
 pure val statedAgeValues = Set(-1, 16, 17, 18, 30, 120, 121)
 pure val qualityScoreValues = Set(-1, 40, 69, 70, 95, 101)
 pure val priorInviteCountValues = Set(-1, 0, 1, 2)
+```
+
+## Story: Send and review local-device Gmail outreach safely
+
+> As an operator sending and reviewing emails through my signed-in local Chrome Gmail session, I want operator-reviewed operational drafts and direct local Gmail sends to obey progressive daily warm-up caps, takeover and allowlist fail-closed gates, and safe inbound poll classification so self-sends, quoted footers, and personal newsletters never trigger false STOP suppressions.
+
+### An operator can review an expected operational email in local Gmail
+
+The operator confirms that one recipient expects the operational or transactional message. The engine records the selected contact's email address and checks it again before it opens the draft. Existing contact, leak, campaign, and send limits apply. Batch dispatch processes no Gmail review states.
+
+The operator claims one pending draft. A verified compose window moves the claim to review. An uncertain handoff requires the operator to check Gmail and discard any partial draft before retrying. An interrupted claim has a five-minute recovery window. A recorded send requires the operator to confirm sending the reviewed draft. Only that transition records a contact touch. Discarding closes the review.
+
+```quint
+type GmailReviewState =
+  | GmailPending
+  | GmailOpening
+  | GmailReview
+  | GmailUncertain
+  | GmailSent
+  | GmailDiscarded
+
+pure val gmailOpeningRecoveryMinutes: int = 5
+
+pure def gmailDraftEligible(isEmail: bool, isOutbound: bool, expectedOperational: bool): bool =
+  isEmail and isOutbound and expectedOperational
+
+pure def canTransitionGmailReview(
+  fromState: GmailReviewState,
+  toState: GmailReviewState,
+  draftVerified: bool,
+  recoveryElapsed: bool,
+  partialDiscarded: bool,
+  operatorConfirmedSend: bool
+): bool =
+  if (fromState == GmailPending and toState == GmailOpening) true
+  else if (fromState == GmailOpening and toState == GmailReview) draftVerified
+  else if (fromState == GmailOpening and toState == GmailUncertain) true
+  else if (fromState == GmailOpening and toState == GmailPending) recoveryElapsed
+  else if (fromState == GmailUncertain and toState == GmailPending) partialDiscarded
+  else if (fromState == GmailReview and toState == GmailSent) operatorConfirmedSend
+  else if (fromState == GmailPending and toState == GmailDiscarded) true
+  else if (fromState == GmailReview and toState == GmailDiscarded) true
+  else if (fromState == GmailUncertain and toState == GmailDiscarded) partialDiscarded
+  else false
+
+pure def lawUnconfirmedEmailCannotUseGmail(isEmail: bool, isOutbound: bool): bool =
+  not(gmailDraftEligible(isEmail, isOutbound, false))
+
+pure def lawGmailSendRequiresReviewAndConfirmation(
+  fromState: GmailReviewState,
+  draftVerified: bool,
+  recoveryElapsed: bool,
+  partialDiscarded: bool,
+  operatorConfirmedSend: bool
+): bool =
+  canTransitionGmailReview(
+    fromState, GmailSent, draftVerified, recoveryElapsed, partialDiscarded, operatorConfirmedSend
+  ) implies (fromState == GmailReview and operatorConfirmedSend)
+
+pure def lawUncertainDraftRequiresDiscardBeforeRetry(
+  draftVerified: bool,
+  recoveryElapsed: bool,
+  operatorConfirmedSend: bool
+): bool =
+  not(canTransitionGmailReview(
+    GmailUncertain, GmailPending, draftVerified, recoveryElapsed, false, operatorConfirmedSend
+  ))
+```
+
+### Local-device Gmail warm-up caps ramp monotonically from 5 to 50 sends per day
+
+Direct local-device Gmail sends follow a monotone progressive warm-up ramp: 5 sends per day on days 1 through 3, 15 on days 4 through 7, 30 on days 8 through 14, and at most 50 sends per day (`gmailWarmupHardCap`) from day 15 onward. An optional positive operator override may tighten the cap, but never raise it above the staged warm-up cap or 50 sends per day.
+
+```quint
+pure val gmailWarmupHardCap: int = 50
+
+pure def gmailWarmupDailyCap(gmailWarmupDay: int): int =
+  if (gmailWarmupDay <= 3) 5
+  else if (gmailWarmupDay <= 7) 15
+  else if (gmailWarmupDay <= 14) 30
+  else gmailWarmupHardCap
+
+pure def effectiveGmailDailyCap(gmailWarmupDay: int, maxCapOverride: int): int =
+  val staged = gmailWarmupDailyCap(gmailWarmupDay)
+  if (maxCapOverride <= 0) staged
+  else if (maxCapOverride < staged) maxCapOverride
+  else staged
+
+pure def lawGmailWarmupMonotone(gmailDayA: int, gmailDayB: int): bool =
+  (gmailDayA <= gmailDayB) implies (gmailWarmupDailyCap(gmailDayA) <= gmailWarmupDailyCap(gmailDayB))
+
+pure def lawGmailWarmupBoundedByHardCap(gmailWarmupDay: int, maxCapOverride: int): bool =
+  val cap = effectiveGmailDailyCap(gmailWarmupDay, maxCapOverride)
+  cap > 0 and cap <= gmailWarmupHardCap
+```
+
+### Direct local Gmail sends fail closed on takeover, unconfigured session, allowlist miss, or cap exhaustion
+
+Opening a local Gmail draft or executing a live send requires a configured sender account, no active human-takeover halt (`needsTakeover == false`), clean contact safety, a passing LeakGuard check, and non-negative daily send counters. Live sends (`isSendMode == true`) additionally require `sendEnabled == true`, remaining daily warm-up quota (`gmailSentToday < gmailDailyCap`), and allowlist membership whenever `allowlistOnly` is true.
+
+```quint
+pure def canDispatchLocalGmail(
+  isSendMode: bool,
+  sendEnabled: bool,
+  accountConfigured: bool,
+  needsTakeover: bool,
+  allowlistOnly: bool,
+  recipientAllowlisted: bool,
+  contactSafe: bool,
+  leakCheckPass: bool,
+  gmailSentToday: int,
+  gmailDailyCap: int
+): bool =
+  accountConfigured
+    and not(needsTakeover)
+    and contactSafe
+    and leakCheckPass
+    and gmailSentToday >= 0
+    and gmailDailyCap >= 0
+    and (not(isSendMode) or (
+      sendEnabled
+        and gmailSentToday < gmailDailyCap
+        and (not(allowlistOnly) or recipientAllowlisted)
+    ))
+
+pure def lawLocalGmailTakeoverBlocksDispatch(
+  isSendMode: bool,
+  sendEnabled: bool,
+  accountConfigured: bool,
+  allowlistOnly: bool,
+  recipientAllowlisted: bool,
+  contactSafe: bool,
+  leakCheckPass: bool,
+  gmailSentToday: int,
+  gmailDailyCap: int
+): bool =
+  not(canDispatchLocalGmail(
+    isSendMode, sendEnabled, accountConfigured, true,
+    allowlistOnly, recipientAllowlisted, contactSafe, leakCheckPass,
+    gmailSentToday, gmailDailyCap
+  ))
+
+pure def lawLocalGmailAllowlistBlocksUnlistedSend(
+  sendEnabled: bool,
+  accountConfigured: bool,
+  needsTakeover: bool,
+  contactSafe: bool,
+  leakCheckPass: bool,
+  gmailSentToday: int,
+  gmailDailyCap: int
+): bool =
+  not(canDispatchLocalGmail(
+    true, sendEnabled, accountConfigured, needsTakeover,
+    true, false, contactSafe, leakCheckPass,
+    gmailSentToday, gmailDailyCap
+  ))
+
+pure def lawLocalGmailCapBlocksSend(
+  sendEnabled: bool,
+  accountConfigured: bool,
+  needsTakeover: bool,
+  allowlistOnly: bool,
+  recipientAllowlisted: bool,
+  contactSafe: bool,
+  leakCheckPass: bool,
+  gmailSentToday: int,
+  gmailDailyCap: int
+): bool =
+  (gmailSentToday >= gmailDailyCap) implies not(canDispatchLocalGmail(
+    true, sendEnabled, accountConfigured, needsTakeover,
+    allowlistOnly, recipientAllowlisted, contactSafe, leakCheckPass,
+    gmailSentToday, gmailDailyCap
+  ))
+```
+
+### Local Gmail inbox polling isolates self-sends, automated newsletters, and untracked senders from STOP suppression
+
+An inbound Gmail poll item triggers a contact suppression only when it is a delivery bounce, or when a tracked external human contact (neither self-authored nor an automated bulk newsletter sender) replies with an opt-out keyword or minor signal. Self-sent test emails containing CAN-SPAM footers, personal newsletters, and untracked inbox threads never record a suppression.
+
+```quint
+pure def shouldSuppressFromGmailPoll(
+  isBounce: bool,
+  isSelfAuthor: bool,
+  isBulkNewsletter: bool,
+  isTrackedContact: bool,
+  hasStopKeyword: bool,
+  hasMinorSignal: bool
+): bool =
+  isBounce or (
+    not(isSelfAuthor)
+      and not(isBulkNewsletter)
+      and isTrackedContact
+      and (hasStopKeyword or hasMinorSignal)
+  )
+
+pure def lawSelfSendNeverTriggersSuppression(
+  isBulkNewsletter: bool,
+  isTrackedContact: bool,
+  hasStopKeyword: bool,
+  hasMinorSignal: bool
+): bool =
+  not(shouldSuppressFromGmailPoll(false, true, isBulkNewsletter, isTrackedContact, hasStopKeyword, hasMinorSignal))
+
+pure def lawBulkNewsletterNeverTriggersSuppression(
+  isSelfAuthor: bool,
+  isTrackedContact: bool,
+  hasStopKeyword: bool,
+  hasMinorSignal: bool
+): bool =
+  not(shouldSuppressFromGmailPoll(false, isSelfAuthor, true, isTrackedContact, hasStopKeyword, hasMinorSignal))
+
+pure def lawUntrackedPersonalEmailNeverTriggersSuppression(
+  isSelfAuthor: bool,
+  isBulkNewsletter: bool,
+  hasStopKeyword: bool,
+  hasMinorSignal: bool
+): bool =
+  not(shouldSuppressFromGmailPoll(false, isSelfAuthor, isBulkNewsletter, false, hasStopKeyword, hasMinorSignal))
+```
+
+## Story: Enforce brand isolation, video QA gates, BD kit verification, bandit reallocation bounds, and k-anonymous demand reporting
+
+> As a platform operator, I want strict brand isolation between `slop.date` and `peon.biz`, mandatory safety lint and QA approval before publishing short-form videos, DTMF phone callback verification before shipping BD kits or activating venues, bounded bandit weight shifts and Day-15 agency reallocation, and k-anonymous (`k >= 5`) adult-only supply and demand reporting.
+
+### Brand isolation keeps slop.date and peon.biz strictly air-gapped
+
+Marketing campaigns, videos, and desire-lane cross-promotions never mix `slop.date` dating signals with `peon.biz` work signals.
+
+```quint
+type MarketingBrand = BrandSlop | BrandPeon | BrandFriends | BrandNtwrk
+
+pure def brandsCompatibleForCampaign(sourceBrand: MarketingBrand, targetBrand: MarketingBrand): bool =
+  not((sourceBrand == BrandSlop and targetBrand == BrandPeon) or (sourceBrand == BrandPeon and targetBrand == BrandSlop))
+
+pure def lawSlopAndPeonStrictlyIsolated(
+  sourceBrand: MarketingBrand,
+  targetBrand: MarketingBrand
+): bool =
+  ((sourceBrand == BrandSlop and targetBrand == BrandPeon)
+    or (sourceBrand == BrandPeon and targetBrand == BrandSlop)) implies
+    not(brandsCompatibleForCampaign(sourceBrand, targetBrand))
+```
+
+### Short-form video stage transitions require safety lint before voice render and both safety lint and QA approval before publish
+
+Short-form video assets advance along the allowed stage graph only. Moving into voice rendering requires a passing safety and brand-isolation lint check (`safetyLintPass == true`). Publishing requires both `safetyLintPass == true` and explicit QA approval (`qaApproved == true`) from the QA stage. Killed assets are terminal and never re-enter any stage.
+
+```quint
+type VideoStage =
+  | VideoTrend
+  | VideoScript
+  | VideoVoiceRender
+  | VideoQa
+  | VideoPublished
+  | VideoMeasured
+  | VideoKilled
+
+pure def canTransitionVideoStage(
+  fromStage: VideoStage,
+  toStage: VideoStage,
+  safetyLintPass: bool,
+  qaApproved: bool
+): bool =
+  if (fromStage == VideoTrend and (toStage == VideoScript or toStage == VideoKilled)) true
+  else if (fromStage == VideoScript and toStage == VideoVoiceRender) safetyLintPass
+  else if (fromStage == VideoScript and toStage == VideoKilled) true
+  else if (fromStage == VideoVoiceRender and (toStage == VideoQa or toStage == VideoKilled)) true
+  else if (fromStage == VideoQa and toStage == VideoPublished) (safetyLintPass and qaApproved)
+  else if (fromStage == VideoQa and (toStage == VideoScript or toStage == VideoKilled)) true
+  else if (fromStage == VideoPublished and (toStage == VideoMeasured or toStage == VideoKilled)) true
+  else if (fromStage == VideoMeasured and toStage == VideoKilled) true
+  else false
+
+pure def lawVideoPublishRequiresSafetyAndQa(
+  fromStage: VideoStage,
+  safetyLintPass: bool,
+  qaApproved: bool
+): bool =
+  canTransitionVideoStage(fromStage, VideoPublished, safetyLintPass, qaApproved) implies (
+    fromStage == VideoQa and safetyLintPass and qaApproved
+  )
+
+pure def lawVideoKilledIsTerminal(
+  toStage: VideoStage,
+  safetyLintPass: bool,
+  qaApproved: bool
+): bool =
+  not(canTransitionVideoStage(VideoKilled, toStage, safetyLintPass, qaApproved))
+```
+
+### BD physical kit shipping and live venue activation require DTMF callback verification, signed contract, and contact safety
+
+Shipping a physical QR kit or marking a BD venue live requires the venue offer to stay within bounds, a verified DTMF business phone callback, a signed clickwrap contract, and clean contact safety.
+
+```quint
+pure def canShipBdKitOrGoLive(
+  offeredCents: int,
+  maxVenueCents: int,
+  dtmfCallbackVerified: bool,
+  contractSigned: bool,
+  contactSafe: bool
+): bool =
+  bdDealWithinBounds(offeredCents, maxVenueCents, dtmfCallbackVerified, contractSigned)
+    and contactSafe
+
+pure def lawBdKitRequiresDtmfAndContract(
+  offeredCents: int,
+  maxVenueCents: int,
+  dtmfCallbackVerified: bool,
+  contractSigned: bool,
+  contactSafe: bool
+): bool =
+  (not(dtmfCallbackVerified) or not(contractSigned) or not(contactSafe)) implies
+    not(canShipBdKitOrGoLive(offeredCents, maxVenueCents, dtmfCallbackVerified, contractSigned, contactSafe))
+```
+
+### Bandit weight shifts stay within maxStepDeltaBps and Day-15 agency reserve unlocks when no-show rate stays at or below 15 percent
+
+Single-period bandit allocation weight adjustments stay inside `0..10000` bps and never change by more than `maxStepDeltaBps` (default 2,000 bps = 20 percentage points). Before day 15 of a campaign, a live agency reserve stays locked. From day 15 onward, the agency reserve stays locked only when direct street-team no-show rate exceeds 1,500 bps (15 percent).
+
+```quint
+pure val banditMaxStepDeltaBps: int = 2000
+pure val banditDay15NoShowThresholdBps: int = 1500
+
+pure def banditStepDeltaAllowed(
+  prevWeightBps: int,
+  nextWeightBps: int,
+  maxStepDeltaBps: int
+): bool =
+  prevWeightBps >= 0
+    and prevWeightBps <= 10000
+    and nextWeightBps >= 0
+    and nextWeightBps <= 10000
+    and maxStepDeltaBps >= 0
+    and nextWeightBps - prevWeightBps <= maxStepDeltaBps
+    and prevWeightBps - nextWeightBps <= maxStepDeltaBps
+
+pure def shouldLockAgencyReserve(
+  dayOfCampaign: int,
+  directNoShowBps: int,
+  agencyArmAlive: bool
+): bool =
+  agencyArmAlive and (dayOfCampaign < 15 or directNoShowBps > banditDay15NoShowThresholdBps)
+
+pure def lawBanditStepDeltaBounded(
+  prevWeightBps: int,
+  nextWeightBps: int,
+  maxStepDeltaBps: int
+): bool =
+  banditStepDeltaAllowed(prevWeightBps, nextWeightBps, maxStepDeltaBps) implies (
+    nextWeightBps - prevWeightBps <= maxStepDeltaBps
+      and prevWeightBps - nextWeightBps <= maxStepDeltaBps
+  )
+
+pure def lawDay15ReleasesAgencyReserveWhenNoShowLow(
+  dayOfCampaign: int,
+  directNoShowBps: int,
+  agencyArmAlive: bool
+): bool =
+  (dayOfCampaign >= 15 and directNoShowBps <= banditDay15NoShowThresholdBps) implies
+    not(shouldLockAgencyReserve(dayOfCampaign, directNoShowBps, agencyArmAlive))
+```
+
+### Supply and demand cells require at least k = 5 adult members before reporting
+
+Aggregate supply and demand buckets exported from the platform bridge suppress any cell containing fewer than 5 adult members (`supplyDemandKFloor`) or any minor.
+
+```quint
+pure val supplyDemandKFloor: int = 5
+
+pure def supplyDemandCellReportable(adultCount: int, includesMinor: bool): bool =
+  not(includesMinor) and adultCount >= supplyDemandKFloor
+
+pure def lawSmallOrMinorCellSuppressed(adultCount: int, includesMinor: bool): bool =
+  (adultCount < supplyDemandKFloor or includesMinor) implies
+    not(supplyDemandCellReportable(adultCount, includesMinor))
+```
+
+### Craigslist stays read-only with zero automated outbound messaging
+
+Craigslist is used strictly for read-only discovery and operator-prepared manual job-post packets. Automated outbound replies, emails, or scraped-contact outreach on Craigslist are never allowed (`craigslistOutboundAllowed`).
+
+```quint
+pure def craigslistOutboundAllowed(isCraigslistChannel: bool, isAutomatedOutbound: bool): bool =
+  not(isCraigslistChannel and isAutomatedOutbound)
+
+pure def lawCraigslistNeverSendsAutomatedOutbound(isAutomatedOutbound: bool): bool =
+  isAutomatedOutbound implies not(craigslistOutboundAllowed(true, isAutomatedOutbound))
+
+pure val gmailWarmupDayValues = Set(0, 1, 3, 4, 7, 8, 14, 15, 30)
+pure val gmailDayAValues = Set(0, 1, 3, 4, 7, 8, 14, 15, 30)
+pure val gmailDayBValues = Set(0, 1, 3, 4, 7, 8, 14, 15, 30)
+pure val maxCapOverrideValues = Set(-1, 0, 3, 10, 50, 80)
+pure val gmailSentTodayValues = Set(-1, 0, 4, 5, 50)
+pure val gmailDailyCapValues = Set(0, 5, 15, 50)
+pure val prevWeightBpsValues = Set(-1, 0, 2500, 5000, 10000)
+pure val nextWeightBpsValues = Set(-1, 0, 2500, 4500, 7500, 10000)
+pure val maxStepDeltaBpsValues = Set(-1, 0, 2000)
+pure val dayOfCampaignValues = Set(1, 14, 15, 30)
+pure val directNoShowBpsValues = Set(0, 1500, 1501, 3000)
+pure val adultCountValues = Set(-1, 0, 4, 5, 10)
 ```

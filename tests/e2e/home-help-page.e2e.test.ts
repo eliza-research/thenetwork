@@ -3,6 +3,9 @@
 // spec/homeHelpPage.md, "The server answer decides the result step"
 // spec/homeHelpPage.md, "The helper asks for the address, and only the answer to that request shows it"
 // spec/privateHomeHelpVenue.md, "The conversation points each participant to the private page"
+// spec/homeHelpPage.md, "Story: Confirm my number on the home-help page"
+// spec/homeHelpPage.md, "Story: Send each action only once"
+// spec/homeHelpPage.md, "Story: Reach every outcome"
 // The home-help page against the real service: the link from the conversation, the page's own parse, address check,
 // request body and answer map, and the generated page machine, on one NetworkService with PostgreSQL.
 import { expect, test } from "vitest";
@@ -22,6 +25,7 @@ import { dropDb, migratedDb, pgAvailable } from "../../packages/platform/test/pg
 import { addressCheckOf, helpStatusOf, type HomeHelpLink, parseHomeHelpLink, type VenueAction, venueAnswerOf, venueBody } from "../../packages/ui/src/api/homeHelp.ts";
 import type { StepAnswer } from "../../packages/ui/src/api/stepPages.ts";
 import { startStack } from "./harness.ts";
+import { importE2ePlaywright, runBrowserE2e } from "./playwright.ts";
 
 class FakeOtp implements OtpProvider {
   readonly name = "fake";
@@ -169,8 +173,8 @@ test("the page refuses a link that the conversation cannot send, and keeps a goo
   expect(venueAnswerOf("submit", { reached: true, status: 503, code: "proxy_not_configured", data: {}, retryAfterSeconds: undefined })).toEqual({ answer: "VenueUnreachable" });
 });
 
-test.skipIf(!pgAvailable || !process.env.PLAYWRIGHT_MODULE)("a missing or invalid Home Help link sends no browser API request", async ({ onTestFinished }) => {
-  const { chromium } = await import(process.env.PLAYWRIGHT_MODULE!);
+test.skipIf(!pgAvailable || !runBrowserE2e)("a missing or invalid Home Help link sends no browser API request", async ({ onTestFinished }) => {
+  const { chromium } = await importE2ePlaywright();
   const stack = await startStack();
   onTestFinished(() => stack.close());
   const browser = await chromium.launch({ headless: true });

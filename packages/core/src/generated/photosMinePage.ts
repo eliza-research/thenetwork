@@ -25,6 +25,12 @@ export type ImageKind = "ImageShown" | "ImageMissing" | "ImageTimedOut" | "Image
 export type PhotoTile = "TileLoading" | "TileShown" | "TileMissing";
 /** Story: See which matches have my photos and take one back / The person takes back one share at a time, and only the server's answer marks it taken back (spec/photosMinePage.md) */
 export type TakeBackKind = "TakeBackDone" | "TakeBackNothingOpen" | "TakeBackTimedOut" | "TakeBackUnavailable" | "TakeBackOtherPhone" | "TakeBackUnreachable" | "TakeBackFailed";
+/** Story: See which matches have my photos and take one back / The page reads the token from the fragment once and asks for the list only for a well-formed token (spec/photosMinePage.md) */
+export type HoldingsClosedHoldingsScreen = Extract<HoldingsScreen, "HoldingsEmpty" | "HoldingsTimedOut" | "HoldingsUnavailable" | "HoldingsOtherPhone">;
+/** Story: See which matches have my photos and take one back / Each share shows who has the photo and how far the offer is, and never whether it was opened (spec/photosMinePage.md) */
+export type GrantCanBeTakenBackGrantAccess = Extract<GrantAccess, "GrantAsked" | "GrantChecking" | "GrantReady" | "GrantShared">;
+/** Story: See which matches have my photos and take one back / Each photo shows its image only from its own answer (spec/photosMinePage.md) */
+export type ImageClosesThePageImageKind = Extract<ImageKind, "ImageTimedOut" | "ImageUnavailable" | "ImageOtherPhone">;
 
 /** One variant per transition in the spec. */
 export type Event =
@@ -623,7 +629,8 @@ export function parseEvent(x: unknown): Event | undefined {
 //@ skip
 export function parseState(x: unknown): PhotoHoldingsPage | undefined {
   try {
-    const parsed: PhotoHoldingsPage | undefined = ((v0: unknown): PhotoHoldingsPage | undefined => { if (typeof v0 !== "object" || v0 === null || Array.isArray(v0)) return undefined; const o0 = v0 as Record<string, unknown>; if (Object.keys(o0).length !== 7) return undefined; const f0_r0 = Object.hasOwn(o0, "screen") ? o0["screen"] : undefined; const f0_v0 = (f0_r0 === "HoldingsOpening" || f0_r0 === "HoldingsList" || f0_r0 === "HoldingsEmpty" || f0_r0 === "HoldingsTimedOut" || f0_r0 === "HoldingsUnavailable" || f0_r0 === "HoldingsOtherPhone" || f0_r0 === "HoldingsOpenFailed") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "pending") ? o0["pending"] : undefined; const f0_v1 = (f0_r1 === "HoldingsIdle" || f0_r1 === "HoldingsReading" || f0_r1 === "HoldingsTakingBack") ? f0_r1 : undefined; if (f0_v1 === undefined) return undefined; const f0_r2 = Object.hasOwn(o0, "notice") ? o0["notice"] : undefined; const f0_v2 = (f0_r2 === "HoldingsNoNotice" || f0_r2 === "HoldingsUnreachable" || f0_r2 === "HoldingsFailed") ? f0_r2 : undefined; if (f0_v2 === undefined) return undefined; const f0_r3 = Object.hasOwn(o0, "linkHeld") ? o0["linkHeld"] : undefined; const f0_v3 = typeof f0_r3 === "boolean" ? f0_r3 : undefined; if (f0_v3 === undefined) return undefined; const f0_r4 = Object.hasOwn(o0, "photos") ? o0["photos"] : undefined; const f0_v4 = typeof f0_r4 === "number" && Number.isSafeInteger(f0_r4) ? f0_r4 + 0 : undefined; if (f0_v4 === undefined) return undefined; const f0_r5 = Object.hasOwn(o0, "grants") ? o0["grants"] : undefined; const f0_v5 = typeof f0_r5 === "number" && Number.isSafeInteger(f0_r5) ? f0_r5 + 0 : undefined; if (f0_v5 === undefined) return undefined; const f0_r6 = Object.hasOwn(o0, "takenBack") ? o0["takenBack"] : undefined; const f0_v6 = typeof f0_r6 === "number" && Number.isSafeInteger(f0_r6) ? f0_r6 + 0 : undefined; if (f0_v6 === undefined) return undefined; return { screen: f0_v0, pending: f0_v1, notice: f0_v2, linkHeld: f0_v3, photos: f0_v4, grants: f0_v5, takenBack: f0_v6 }; })(x);
+    const parse_PhotoHoldingsPage = (v: unknown): PhotoHoldingsPage | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Object.keys(o0).length !== 7) return undefined; const f0_r0 = Object.hasOwn(o0, "screen") ? o0["screen"] : undefined; const f0_v0 = (f0_r0 === "HoldingsOpening" || f0_r0 === "HoldingsList" || f0_r0 === "HoldingsEmpty" || f0_r0 === "HoldingsTimedOut" || f0_r0 === "HoldingsUnavailable" || f0_r0 === "HoldingsOtherPhone" || f0_r0 === "HoldingsOpenFailed") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "pending") ? o0["pending"] : undefined; const f0_v1 = (f0_r1 === "HoldingsIdle" || f0_r1 === "HoldingsReading" || f0_r1 === "HoldingsTakingBack") ? f0_r1 : undefined; if (f0_v1 === undefined) return undefined; const f0_r2 = Object.hasOwn(o0, "notice") ? o0["notice"] : undefined; const f0_v2 = (f0_r2 === "HoldingsNoNotice" || f0_r2 === "HoldingsUnreachable" || f0_r2 === "HoldingsFailed") ? f0_r2 : undefined; if (f0_v2 === undefined) return undefined; const f0_r3 = Object.hasOwn(o0, "linkHeld") ? o0["linkHeld"] : undefined; const f0_v3 = typeof f0_r3 === "boolean" ? f0_r3 : undefined; if (f0_v3 === undefined) return undefined; const f0_r4 = Object.hasOwn(o0, "photos") ? o0["photos"] : undefined; const f0_v4 = typeof f0_r4 === "number" && Number.isSafeInteger(f0_r4) ? f0_r4 + 0 : undefined; if (f0_v4 === undefined) return undefined; const f0_r5 = Object.hasOwn(o0, "grants") ? o0["grants"] : undefined; const f0_v5 = typeof f0_r5 === "number" && Number.isSafeInteger(f0_r5) ? f0_r5 + 0 : undefined; if (f0_v5 === undefined) return undefined; const f0_r6 = Object.hasOwn(o0, "takenBack") ? o0["takenBack"] : undefined; const f0_v6 = typeof f0_r6 === "number" && Number.isSafeInteger(f0_r6) ? f0_r6 + 0 : undefined; if (f0_v6 === undefined) return undefined; return { screen: f0_v0, pending: f0_v1, notice: f0_v2, linkHeld: f0_v3, photos: f0_v4, grants: f0_v5, takenBack: f0_v6 }; };
+    const parsed: PhotoHoldingsPage | undefined = parse_PhotoHoldingsPage(x);
     return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {
     return undefined;
@@ -644,8 +651,15 @@ export function exact_photosMinePage(n: number): number {
 
 /** Equality by structure, as Quint and the proof compare records, lists, maps and variants (none holds a set). */
 export function equal_photosMinePage(a: unknown, b: unknown): boolean {
-  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return a === b;
+  if (a === b) return true;
+  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;
+  if (Array.isArray(a)) {
+    if (!Array.isArray(b) || a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) if (!equal_photosMinePage(a[i], b[i])) return false;
+    return true;
+  }
+  if (Array.isArray(b)) return false;
   const keys = Object.keys(a);
-  return Array.isArray(a) === Array.isArray(b) && keys.length === Object.keys(b).length
+  return keys.length === Object.keys(b).length
     && keys.every((k) => Object.hasOwn(b, k) && equal_photosMinePage((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]));
 }

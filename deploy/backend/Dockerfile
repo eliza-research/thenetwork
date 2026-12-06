@@ -22,6 +22,7 @@ COPY tsconfig.json ./
 COPY packages ./packages
 COPY apps/observatory ./apps/observatory
 COPY apps/marketing/db/schema.sql ./apps/marketing/db/schema.sql
+COPY apps/site/public/fonts/host-grotesk.woff2 ./apps/site/public/fonts/host-grotesk.woff2
 COPY deploy ./deploy
 COPY tools/vibestack/vibestack/design ./tools/vibestack/vibestack/design
 COPY tools/vibestack/vibestack/run.ts ./tools/vibestack/vibestack/run.ts
@@ -34,7 +35,7 @@ RUN node packages/design-system/build.ts build \
     && rm -rf tools
 # The simulator, the judges, the eval corpora, the synthetic worlds and the Eliza plugin never run here:
 # the backend and the real-only console import none of them (pnpm run sim, block ops, checks this line).
-RUN rm -rf packages/sim packages/judge packages/evals packages/worlds packages/plugin-network
+RUN rm -rf packages/sim packages/judge packages/evals packages/worlds packages/plugin-network packages/mock-services
 
 FROM ${NODE_IMAGE}
 WORKDIR /app

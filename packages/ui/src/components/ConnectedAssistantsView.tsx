@@ -12,12 +12,17 @@ import { EmptyState } from "./EmptyState.tsx";
 import { Link } from "./Link.tsx";
 import { type ScopeId, ScopeList } from "./ScopeList.tsx";
 
+/** Internal sentinel prefix for an unnamed assistant carrying a hub app label over string-only `clientName`. */
+export const UNNAMED_HUB_APP_PREFIX = "\0unnamed:";
+
 /** One live grant of the person's phone in this app. */
 export interface GrantSummary {
   /** The grant id that the remove forms send. */
   id: string;
   /** The name the assistant gave for itself, or null when it gave none. */
   clientName: string | null;
+  /** Optional app label shown after the assistant name on the hub consents page. */
+  appLabel?: string;
   /** The date of the approval, as `YYYY-MM-DD`. */
   allowedOn: string;
   /** The approved scopes. */
@@ -70,15 +75,20 @@ export function ConnectedAssistantsView({
       ) : (
         <ul className="flex flex-col gap-4">
           {grants.map((grant, index) => {
-            const card = grantCard(grant.clientName !== null);
+            const encodedUnnamed = grant.clientName?.startsWith(UNNAMED_HUB_APP_PREFIX) ?? false;
+            const named = grant.clientName !== null && !encodedUnnamed;
+            const card = grantCard(named);
+            const appLabel = encodedUnnamed ? grant.clientName!.slice(UNNAMED_HUB_APP_PREFIX.length) : grant.appLabel;
+            const assistantLabel = card.assistant === "NamedByItself" && named ? grant.clientName! : "An unnamed assistant";
+            const displayLabel = appLabel ? `${assistantLabel} (${appLabel})` : assistantLabel;
             const confirming = offers.confirmRemove && grant.id === confirmingGrantId;
             const assistantId = `${nameId}-${index}`;
             return (
               <li key={grant.id}>
                 <Card className="gap-3 p-4">
                   <p id={assistantId}>
-                    <strong>{card.assistant === "NamedByItself" && grant.clientName !== null ? grant.clientName : "An unnamed assistant"}</strong>
-                    {card.claimNote ? " (as it calls itself)" : null}
+                    <strong>{displayLabel}</strong>
+                    {card.claimNote && card.assistant === "NamedByItself" ? " (as it calls itself)" : null}
                   </p>
                   {card.allowedDate ? (
                     <p className="text-sm text-muted-foreground">

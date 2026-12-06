@@ -53,7 +53,11 @@ test.skipIf(!pgAvailable).each([
         await adapter.engaged(e164);
       }
       const ids = members.map(m => m.id) as [string, string];
-      const fixture = new Mini(members, { app: app.id, growth: false, workIntroEmailOf: id => emails[id] });
+      const fixture = new Mini(
+        members,
+        { app: app.id, growth: false, workIntroEmailOf: id => emails[id] },
+        { sendWorkEmail: req => ({ delivered: true, sentAt: req.at }) },
+      );
       fixture.clock.set(SENT_AT);
       await fixture.onboard(...ids);
       const oppId = fixture.propose(ids, { category: "professional", objective: "Staff backend intro" });

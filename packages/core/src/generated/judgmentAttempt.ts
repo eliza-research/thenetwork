@@ -180,7 +180,8 @@ export function parseEvent(x: unknown): Event | undefined {
 //@ skip
 export function parseState(x: unknown): JudgmentAttempt | undefined {
   try {
-    const parsed: JudgmentAttempt | undefined = ((v0: unknown): JudgmentAttempt | undefined => { if (typeof v0 !== "object" || v0 === null || Array.isArray(v0)) return undefined; const o0 = v0 as Record<string, unknown>; if (Object.keys(o0).length !== 1) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "LookupCache" || f0_r0 === "ReuseVerdict" || f0_r0 === "RequestVerdict" || f0_r0 === "StoreVerdict" || f0_r0 === "NewVerdict" || f0_r0 === "AttemptFailed") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; return { phase: f0_v0 }; })(x);
+    const parse_JudgmentAttempt = (v: unknown): JudgmentAttempt | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Object.keys(o0).length !== 1) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "LookupCache" || f0_r0 === "ReuseVerdict" || f0_r0 === "RequestVerdict" || f0_r0 === "StoreVerdict" || f0_r0 === "NewVerdict" || f0_r0 === "AttemptFailed") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; return { phase: f0_v0 }; };
+    const parsed: JudgmentAttempt | undefined = parse_JudgmentAttempt(x);
     return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {
     return undefined;
@@ -195,8 +196,15 @@ export function initialHolds(): JudgmentAttempt {
 
 /** Equality by structure, as Quint and the proof compare records, lists, maps and variants (none holds a set). */
 export function equal_judgmentAttempt(a: unknown, b: unknown): boolean {
-  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return a === b;
+  if (a === b) return true;
+  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;
+  if (Array.isArray(a)) {
+    if (!Array.isArray(b) || a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) if (!equal_judgmentAttempt(a[i], b[i])) return false;
+    return true;
+  }
+  if (Array.isArray(b)) return false;
   const keys = Object.keys(a);
-  return Array.isArray(a) === Array.isArray(b) && keys.length === Object.keys(b).length
+  return keys.length === Object.keys(b).length
     && keys.every((k) => Object.hasOwn(b, k) && equal_judgmentAttempt((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]));
 }

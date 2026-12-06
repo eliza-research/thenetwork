@@ -1,9 +1,25 @@
 import { RealClock } from "../../../packages/core/src/clock.ts";
 import { LeakGuard } from "../../../packages/core/src/guard.ts";
+import {
+  spendAuthFromCampaign,
+  type AdapterExecuteContext,
+  type PaidAdapterRegistry,
+} from "./adapters/paid.ts";
 import { requireCityPack } from "./city-registry.ts";
-import { marketingLeakAllowlist } from "./constants.ts";
+import {
+  stripTrailingSimpleStopLine,
+  type MarketingComplianceRuntime,
+} from "./compliance-runtime.ts";
+import {
+  extractVipSalutation,
+  hasForbiddenSlopCash,
+  marketingLeakAllowlist,
+  SLOP_CASH_FORBIDDEN_RE,
+  type VipSalutationResult,
+} from "./constants.ts";
+export { extractVipSalutation, type VipSalutationResult };
 import type { DesireLaneId } from "./desire-lanes.ts";
-import type { NetworkCoreBridge } from "./network-bridge.ts";
+import { checkContactEmailFence, type NetworkCoreBridge } from "./network-bridge.ts";
 import { evaluateReportRisk } from "./platform-playbooks.ts";
 import {
   evaluateContactHygiene,
@@ -57,7 +73,7 @@ export const VIP_ARCHETYPES: readonly VipArchetypeSpec[] = [
     preferredNight: "Thu",
     angleTag: "contrarian_thesis_salon",
     salutationPrefix: "",
-    antiAnnoyanceDisarm: "No cold decks, no pitch-slapping.",
+    antiAnnoyanceDisarm: "No cold decks, no pitches.",
     roomFraming: "a 6-seat thesis-first salon with frontier researchers and builders",
     bilateralValueProp: "a non-consensus technical researcher or pre-raise builder aligned with your thesis",
     apolloTitles: ["General Partner", "Managing Partner", "Partner", "Angel Investor"],
@@ -170,7 +186,7 @@ export const VIP_ARCHETYPES: readonly VipArchetypeSpec[] = [
     angleTag: "second_act_peak_performance_table",
     salutationPrefix: "",
     antiAnnoyanceDisarm: "Not an endorsement pitch, zero press.",
-    roomFraming: "a quiet 6-seat Tuesday table for builders and athletes outside the spotlight",
+    roomFraming: "a quiet 6-seat table for builders and athletes outside the spotlight",
     bilateralValueProp: "a sharp founder or fellow high-performer navigating a similar next chapter",
     apolloTitles: ["Head Coach", "Performance Director", "Olympic Athlete", "Athletic Director"],
     matchKeywords: ["olympian", "athlete", "marathon", "coach", "championship", "all-american"],
@@ -186,8 +202,8 @@ export const VIP_ARCHETYPES: readonly VipArchetypeSpec[] = [
     angleTag: "monday_off_night_hospitality_salon",
     salutationPrefix: "Chef ",
     antiAnnoyanceDisarm: "People from outside hospitality, no press, no shop talk.",
-    roomFraming: "a quiet 6-seat off-duty Monday dinner",
-    bilateralValueProp: "an architect or founder who deeply appreciates hospitality craft",
+    roomFraming: "a quiet 6-seat off-duty dinner",
+    bilateralValueProp: "an architect or founder who respects hospitality craft",
     apolloTitles: ["Executive Chef", "Chef Owner", "Culinary Director", "Restaurateur"],
     matchKeywords: ["chef", "michelin", "james beard", "sommelier", "restaurateur", "hospitality"],
   },
@@ -283,7 +299,7 @@ export const VIP_ARCHETYPES: readonly VipArchetypeSpec[] = [
     salutationPrefix: "",
     antiAnnoyanceDisarm: "Strictly zero fundraising or solicitation.",
     roomFraming: "an anti-gala 6-seat peer table where nobody is pitching",
-    bilateralValueProp: "a high-integrity scientist or artist aligned with your curiosity (zero ask)",
+    bilateralValueProp: "a high-integrity scientist or artist aligned with your curiosity",
     apolloTitles: ["Executive Director", "Museum Director", "Chief Curator", "Program Director"],
     matchKeywords: ["foundation", "museum", "nonprofit", "990", "philanthropist", "501(c)(3)"],
   },
@@ -298,7 +314,7 @@ export const VIP_ARCHETYPES: readonly VipArchetypeSpec[] = [
     angleTag: "intellectual_peerage_outside_billables",
     salutationPrefix: "",
     antiAnnoyanceDisarm: "Zero business development theater, off-the-record.",
-    roomFraming: "a 6-seat intellectual peerage dinner outside law firms",
+    roomFraming: "a 6-seat off-the-record dinner outside the legal circuit",
     bilateralValueProp: "a frontier founder or policy thinker debating an issue you care about",
     apolloTitles: ["Litigation Partner", "Appellate Counsel", "General Counsel", "M&A Partner"],
     matchKeywords: ["litigator", "appellate", "prosecutor", "sdny", "general counsel", "courtlistener"],
@@ -345,9 +361,9 @@ export const VIP_ARCHETYPES: readonly VipArchetypeSpec[] = [
     preferredNight: "Thu",
     angleTag: "hosts_who_dont_have_to_host_table",
     salutationPrefix: "",
-    antiAnnoyanceDisarm: "Zero ask — just happy to send great humans your way.",
+    antiAnnoyanceDisarm: "No ask — happy to send sharp guests your way.",
     roomFraming: "a 6-seat hosts-only dinner where you don't have to host",
-    bilateralValueProp: "one or two extraordinary vetted guests who genuinely elevate your next room",
+    bilateralValueProp: "one or two vetted guests who fit your next room",
     apolloTitles: ["Community Director", "Salon Host", "Head of Community", "Founder"],
     matchKeywords: ["super-connector", "super-host", "salon host", "community architect", "supper club"],
   },
@@ -427,7 +443,7 @@ export const VIP_ARCHETYPES: readonly VipArchetypeSpec[] = [
     salutationPrefix: "",
     antiAnnoyanceDisarm: "No cold art pitches, no commercial brokerage.",
     roomFraming: "a quiet 6-seat salon pairing collectors with architects, scientists, and artists",
-    bilateralValueProp: "a deeply curious founder, architect, or artist outside the repetitive fair circuit",
+    bilateralValueProp: "a sharp founder, architect, or artist outside the usual fair circuit",
     apolloTitles: ["Gallery Director", "Gallery Owner", "Art Advisor", "Managing Partner"],
     matchKeywords: ["gallery director", "gallery owner", "art advisor", "art collector", "contemporary art"],
   },
@@ -458,7 +474,7 @@ export const VIP_ARCHETYPES: readonly VipArchetypeSpec[] = [
     angleTag: "tuesday_high_discipline_table",
     salutationPrefix: "",
     antiAnnoyanceDisarm: "No supplement brands, no influencer asks.",
-    roomFraming: "a Tuesday 6-seat dinner for coaches, physicians, and disciplined founders",
+    roomFraming: "a 6-seat dinner for coaches, physicians, and disciplined founders",
     bilateralValueProp: "a sports-med physician or founder-athlete sharing your training standard",
     apolloTitles: ["Performance Coach", "Sports Medicine Physician", "Run Club Founder", "Strength Coach"],
     matchKeywords: ["run club", "running club", "endurance", "triathlon", "sports medicine", "strength coach", "captain"],
@@ -474,8 +490,8 @@ export const VIP_ARCHETYPES: readonly VipArchetypeSpec[] = [
     angleTag: "zero_solicitation_private_salon",
     salutationPrefix: "",
     antiAnnoyanceDisarm: "Strictly zero capital raising or solicitation.",
-    roomFraming: "an ultra-discreet 6-seat salon with scientists, artists, and operators",
-    bilateralValueProp: "a vetted scientist or cultural creator aligned with your intellectual interests (zero ask)",
+    roomFraming: "a private 6-seat salon with scientists, artists, and operators",
+    bilateralValueProp: "a vetted scientist or cultural creator aligned with your interests",
     apolloTitles: ["Family Office Principal", "Chief Investment Officer", "Managing Director"],
     matchKeywords: ["family office", "single family office", "private patron", "cio", "private foundation"],
   },
@@ -492,6 +508,14 @@ export interface VipPrestigeSignals {
   readonly recentWithin18Months?: boolean;
   readonly inTargetCity?: boolean;
   readonly proofOfWorkHook?: string | null;
+  /** Optional demand-gap urgency multiplier (0.2..2.0) from city supply/demand deficits. */
+  readonly demandUrgency?: number;
+  /** Optional estimated compatibility fit probability (0..1) against open internal requests. */
+  readonly estimatedFitProb?: number;
+  /** Optional reply likelihood (0..1) from channel/recency/reciprocity signals. */
+  readonly replyLikelihood?: number;
+  /** Optional channel ban/report risk pressure (>= 0). */
+  readonly channelBanRisk?: number;
 }
 
 export interface VipPrestigeScoreResult {
@@ -505,7 +529,9 @@ export interface VipPrestigeScoreResult {
     readonly recency: number;
     readonly locality: number;
     readonly hookSpecificity: number;
+    readonly demandAdjustment?: number;
   };
+  readonly priorityScore?: number;
 }
 
 export type VipOfferMode = "bilateral_intro" | "curated_table";
@@ -564,10 +590,33 @@ const VIP_SPAM_TRIGGER_PATTERNS: ReadonlyArray<{ readonly label: string; readonl
     re: /\b(cash\s+bounty|paid\s+vouch|referral\s+cash|usdc\s+reward)\b/i,
   },
   {
+    label: "slop_cash_promotion",
+    re: SLOP_CASH_FORBIDDEN_RE,
+  },
+  {
     label: "fake_social_proof_or_cliche",
-    re: /(sparked\s+a\s+real\s+debate|bubbling\s+this\s+up|rare\s+honesty\s+on\s+the\s+trade-offs|five\s+of\s+six\s+seats)/i,
+    re: /(sparked\s+a\s+real\s+debate|bubbling\s+this\s+up|rare\s+honesty\s+on\s+the\s+trade-offs|five\s+of\s+six\s+seats|zero\s+strings)/i,
   },
 ];
+
+const VIP_WRITTEN_HOOK_RE =
+  /\b(essay|paper|post|article|book|newsletter|substack|thread|piece|note|blog|preprint|arxiv|column|report|memo|write-?up|story|manifesto|booklet)\b|(?<!\b(?:podcast|video|radio|tv|youtube|street)\s+)\binterview\b/i;
+const VIP_ROLE_HOOK_RE =
+  /^(?:co-?founder|founder|ceo|cto|coo|cio|vp|head|chief|general\s+partner|managing\s+(?:partner|director)|partner|principal|staff|distinguished|executive\s+chef|chef|attending|professor|associate\s+professor|creative\s+director|editorial\s+director|gallery\s+director|research\s+scientist|member\s+of\s+technical\s+staff|lab\s+director|portfolio\s+manager|podcast\s+host|urban\s+planner|performance\s+coach)\b.+\bat\s+\S+/i;
+
+function formatVipHookOpener(hook: string, tail: string): string {
+  if (VIP_ROLE_HOOK_RE.test(hook)) {
+    return `Saw your work as ${hook} and ${tail}`;
+  }
+  if (VIP_WRITTEN_HOOK_RE.test(hook)) {
+    return `Read ${hook} and ${tail}`;
+  }
+  return `Came across ${hook} and ${tail}`;
+}
+
+function stripLeadingArticle(topic: string): string {
+  return topic.trim().replace(/^(?:a|an|the)\s+/i, "").trim();
+}
 
 export function isWeakOrFallbackProofOfWorkHook(hook: string): boolean {
   const trimmed = hook.trim();
@@ -614,6 +663,20 @@ export function getVipArchetype(slugOrNum: string | number): VipArchetypeSpec {
   return getVipArchetypeOrNull(slugOrNum) ?? VIP_ARCHETYPES[0];
 }
 
+const VIP_KEYWORD_RE_CACHE = new Map<string, RegExp>();
+
+export function matchesVipKeyword(lowerText: string, keyword: string): boolean {
+  const kw = keyword.trim().toLowerCase();
+  if (!kw) return false;
+  let re = VIP_KEYWORD_RE_CACHE.get(kw);
+  if (!re) {
+    const escaped = kw.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    re = new RegExp(`(?<![a-z0-9])${escaped}(?![a-z0-9])`, "i");
+    VIP_KEYWORD_RE_CACHE.set(kw, re);
+  }
+  return re.test(lowerText);
+}
+
 export function classifyVipArchetypeOrNull(text: string): VipArchetypeSpec | null {
   const lower = text.toLowerCase();
   let best: VipArchetypeSpec | null = null;
@@ -621,7 +684,7 @@ export function classifyVipArchetypeOrNull(text: string): VipArchetypeSpec | nul
   for (const arch of VIP_ARCHETYPES) {
     let hits = 0;
     for (const kw of arch.matchKeywords) {
-      if (lower.includes(kw)) hits += 1;
+      if (matchesVipKeyword(lower, kw)) hits += 1;
     }
     if (hits > bestHits) {
       bestHits = hits;
@@ -660,22 +723,55 @@ export function scoreVipProspect(signals: VipPrestigeSignals): VipPrestigeScoreR
       ? 10
       : 5;
 
-  const score = Math.max(
+  const baseScore = Math.max(
     0,
     Math.min(100, sourceAuthority + impact + recency + locality + hookSpecificity),
   );
+
+  const hasDemandContext =
+    signals.demandUrgency !== undefined
+    || signals.estimatedFitProb !== undefined
+    || signals.replyLikelihood !== undefined
+    || signals.channelBanRisk !== undefined;
+
+  if (!hasDemandContext) {
+    return {
+      score: baseScore,
+      archetype,
+      matchedExplicitly,
+      desireLane: archetype.desireLane,
+      breakdown: {
+        sourceAuthority,
+        impact,
+        recency,
+        locality,
+        hookSpecificity,
+      },
+    };
+  }
+
+  const urgency = Math.max(0.2, Math.min(2.0, signals.demandUrgency ?? 1.0));
+  const fit = Math.max(0, Math.min(1, signals.estimatedFitProb ?? 0.6));
+  const reply = Math.max(0.05, Math.min(1, signals.replyLikelihood ?? 0.5));
+  const banRisk = Math.max(0, signals.channelBanRisk ?? 0);
+  const priorityRaw = ((baseScore / 100) * 0.45 + 0.55 * (urgency / 2) * fit * (0.4 + 0.6 * reply)) / (1 + 0.35 * banRisk);
+  const priorityScore = Math.max(0, Math.min(100, Math.round(priorityRaw * 100)));
+  const demandAdjustment = Math.max(-25, Math.min(20, Math.round((priorityScore - baseScore) * 0.4)));
+  const score = Math.max(0, Math.min(100, baseScore + demandAdjustment));
 
   return {
     score,
     archetype,
     matchedExplicitly,
     desireLane: archetype.desireLane,
+    priorityScore,
     breakdown: {
       sourceAuthority,
       impact,
       recency,
       locality,
       hookSpecificity,
+      demandAdjustment,
     },
   };
 }
@@ -687,6 +783,7 @@ export interface VipSendGateInput {
   readonly clock?: Clock;
   readonly env?: Record<string, string | undefined>;
   readonly lockdown?: boolean;
+  readonly isCold?: boolean;
   readonly ignoreQuietHours?: boolean;
 }
 
@@ -714,10 +811,7 @@ export async function gateVipOutreach(input: VipSendGateInput): Promise<VipSendG
   let bridgeBanned = false;
   let bridgeReason: string | undefined;
   if (input.bridge) {
-    const verdict = await input.bridge.checkContactFence({
-      email: email || null,
-      handleHash: contactHash,
-    });
+    const verdict = await checkContactEmailFence(input.bridge, input.store, contactHash, email || null);
     if (!verdict.allowed) {
       bridgeMinor = verdict.knownMinor;
       bridgeStopped = verdict.globallyStopped;
@@ -739,7 +833,7 @@ export async function gateVipOutreach(input: VipSendGateInput): Promise<VipSendG
     isBanned,
     isKnownMinor,
     lockdown: Boolean(input.lockdown),
-    isCold: true,
+    isCold: input.isCold ?? true,
     isQuietHours: quiet,
     daysSinceCold: stats.daysSinceLastCold,
     coldTouches30d: stats.coldTouches30d,
@@ -799,10 +893,7 @@ export class VipDiscoveryEngine {
     const cityPack = requireCityPack(input.city);
     const desireLane = input.desireLane ?? archetype.desireLane;
     const offerMode: VipOfferMode = input.offerMode ?? "curated_table";
-    const firstName = input.firstName.trim() || "there";
-    const salutation = archetype.salutationPrefix
-      ? `Hi ${archetype.salutationPrefix}${firstName},`
-      : `Hi ${firstName},`;
+    const { salutation } = extractVipSalutation(input.firstName, archetype.salutationPrefix);
     const neighborhood =
       input.neighborhood?.trim() || cityPack.corridors[0]?.neighborhood || cityPack.label;
     const hook = input.proofOfWork1Line.trim().replace(/\.+$/, "");
@@ -822,24 +913,25 @@ export class VipDiscoveryEngine {
       subject = `Quick intro in ${neighborhood}`;
       body = [
         salutation,
-        `Read ${hook} and wanted to pass along one concrete intro.`,
+        formatVipHookOpener(hook, "wanted to pass along one concrete intro."),
         problem
           ? `Know ${peerDesc} in ${cityPack.label} working on ${problem}. ${archetype.antiAnnoyanceDisarm}`
           : `Know ${peerDesc} in ${cityPack.label} you might genuinely enjoy 20 minutes with. ${archetype.antiAnnoyanceDisarm}`,
-        `Happy to connect you two with zero strings — totally fine to pass.`,
+        `Happy to connect you two if useful — totally fine to pass.`,
         `— ${input.senderName}`,
         VIP_OPT_OUT_FOOTER,
       ].join("\n\n");
     } else {
+      const hasCustomDate = Boolean(input.dateLabel?.trim());
       subject =
         archetype.slug === "oss_maintainer" || archetype.slug === "senior_staff_engineer"
           ? `Quick note on your work (not recruiting)`
-          : archetype.slug === "michelin_chef_hospitality"
+          : archetype.slug === "michelin_chef_hospitality" && !hasCustomDate
             ? `Monday dinner in ${neighborhood}`
             : `${neighborhood} 6-seat dinner ${night}`;
       body = [
         salutation,
-        `Read ${hook} and thought you would enjoy the conversation in ${cityPack.label}.`,
+        formatVipHookOpener(hook, `thought you would enjoy the conversation in ${cityPack.label}.`),
         `Hosting ${archetype.roomFraming} ${night} in ${neighborhood}${confirmedSeatClause}. ${archetype.antiAnnoyanceDisarm}`,
         `Happy to save you a seat if timing works — totally fine to pass.`,
         `— ${input.senderName}`,
@@ -893,6 +985,9 @@ export class VipDiscoveryEngine {
         errors.push(rule.label);
       }
     }
+    if (hasForbiddenSlopCash(fullText) && !errors.includes("slop_cash_promotion")) {
+      errors.push("slop_cash_promotion");
+    }
 
     if (!VIP_OPT_OUT_PATTERN.test(body)) {
       errors.push("missing_can_spam_opt_out");
@@ -939,6 +1034,7 @@ export class VipDiscoveryEngine {
     daysSinceFirstTouch: number,
     topicLabel: string,
     senderName: string,
+    salutationPrefix = "",
   ): {
     readonly allowed: boolean;
     readonly touch: 2;
@@ -957,8 +1053,19 @@ export class VipDiscoveryEngine {
         reason: `cold_cooldown_window_active (${daysSinceFirstTouch}d < ${MIN_VIP_FOLLOWUP_DAYS}d)`,
       };
     }
-    const name = firstName.trim() || "there";
-    const body = `Hi ${name} — quick final note in case last month was packed. Still happy to connect you on the ${topicLabel} intro if useful; otherwise I will leave you be. — ${senderName}\n\n${VIP_OPT_OUT_FOOTER}`;
+    const { salutation } = extractVipSalutation(firstName, salutationPrefix);
+    const greeting = salutation.replace(/,$/, "");
+    const cleanTopic =
+      stripLeadingArticle(topicLabel)
+        .replace(/\s+(?:where|strictly\s+for|for\s+people|with\s+|outside\s+|bridging\s+|pairing\s+|on\s+real\s+).+$/i, "")
+        .trim() || "local";
+    const isGathering = /\b(?:dinner|table|salon)\b/i.test(cleanTopic);
+    const actionClause = isGathering
+      ? `save you a seat at that ${cleanTopic}`
+      : /\bintro\b/i.test(cleanTopic)
+        ? `connect you on that ${cleanTopic}`
+        : `connect you on the ${cleanTopic} intro`;
+    const body = `${greeting} — quick final note in case the last couple weeks were packed. Still happy to ${actionClause} if useful; otherwise I will leave you be. — ${senderName}\n\n${VIP_OPT_OUT_FOOTER}`;
     return {
       allowed: true,
       touch: 2,
@@ -1005,4 +1112,502 @@ export class VipDiscoveryEngine {
       updatedAt: nowIso,
     };
   }
+}
+
+export function buildCanSpamVipHeaders(opts: {
+  readonly unsubscribeUrl: string;
+  readonly contactEmail?: string;
+}): Record<string, string> {
+  const mailto = opts.contactEmail
+    ? `<mailto:ops@ntwrk.party?subject=unsubscribe-${encodeURIComponent(opts.contactEmail)}>, `
+    : "";
+  return {
+    "List-Unsubscribe": `${mailto}<${opts.unsubscribeUrl}>`,
+    "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
+  };
+}
+
+const ALLOWED_VIP_TRANSITIONS: Readonly<Record<VipProspectStatus, readonly VipProspectStatus[]>> = {
+  discovered: ["scored", "drafted", "declined"],
+  scored: ["drafted", "invited", "declined"],
+  drafted: ["invited", "replied", "declined"],
+  invited: ["replied", "onboarded", "declined"],
+  replied: ["onboarded", "declined"],
+  onboarded: [],
+  declined: ["scored"],
+};
+
+export interface VipStatusTransitionResult {
+  readonly allowed: boolean;
+  readonly prospect: VipProspect;
+  readonly reason?: string;
+}
+
+export function transitionVipStatus(
+  prospect: VipProspect,
+  nextStatus: VipProspectStatus | "enriched",
+  opts?: {
+    readonly contactEmail?: string | null;
+    readonly inviteDraft?: string | null;
+    readonly clock?: Clock;
+  },
+): VipStatusTransitionResult {
+  const normalizedNext: VipProspectStatus = nextStatus === "enriched" ? "scored" : nextStatus;
+  if (prospect.status === normalizedNext) {
+    return { allowed: false, prospect, reason: `vip_already_${normalizedNext}` };
+  }
+  const allowedNext = ALLOWED_VIP_TRANSITIONS[prospect.status] ?? [];
+  if (!allowedNext.includes(normalizedNext)) {
+    return {
+      allowed: false,
+      prospect,
+      reason: `illegal_vip_transition_${prospect.status}_to_${normalizedNext}`,
+    };
+  }
+  const nextEmail = opts?.contactEmail !== undefined ? opts.contactEmail : prospect.contactEmail;
+  if (normalizedNext === "invited" && (!nextEmail || !nextEmail.includes("@"))) {
+    return {
+      allowed: false,
+      prospect,
+      reason: "contact_email_required_before_vip_invite",
+    };
+  }
+  const clock = opts?.clock ?? new RealClock();
+  return {
+    allowed: true,
+    prospect: {
+      ...prospect,
+      contactEmail: nextEmail,
+      inviteDraft: opts?.inviteDraft !== undefined ? opts.inviteDraft : prospect.inviteDraft,
+      status: normalizedNext,
+      updatedAt: new Date(clock.now()).toISOString(),
+    },
+  };
+}
+
+export interface PrepareVipFollowUpResult {
+  readonly allowed: boolean;
+  readonly subject: string | null;
+  readonly body: string | null;
+  readonly wordCount: number;
+  readonly daysSinceFirstTouch: number;
+  readonly reportRiskScore: number;
+  readonly leakReasons: readonly string[];
+  readonly errors: readonly string[];
+}
+
+export async function resolveVipLastSentAtIso(
+  store: Pick<MarketingStore, "getHumanByHmac" | "listOutreachMessages">,
+  prospect: Pick<VipProspect, "campaignId" | "city" | "name" | "contactEmail" | "createdAt">,
+  env: Record<string, string | undefined> = process.env,
+): Promise<string | null> {
+  const email = prospect.contactEmail?.trim() ?? "";
+  const contactHash = email
+    ? keyedContactHash("email", email, env)
+    : keyedContactHash("handle", `${prospect.city}:${prospect.name}`, env);
+  if (!contactHash) return null;
+  const human = await store.getHumanByHmac(contactHash);
+  if (!human) return null;
+  const messages = await store.listOutreachMessages({
+    campaignId: prospect.campaignId,
+    humanId: human.id,
+    limit: 50,
+  });
+  let latestMs = -1;
+  let latestIso: string | null = null;
+  for (const m of messages) {
+    if (m.status !== "sent" && m.status !== "delivered" && m.status !== "replied" && m.status !== "bounced") {
+      continue;
+    }
+    const candidateIso = m.sentAt ?? m.createdAt;
+    const ms = Date.parse(candidateIso);
+    if (Number.isFinite(ms) && ms > latestMs) {
+      latestMs = ms;
+      latestIso = candidateIso;
+    }
+  }
+  return latestIso;
+}
+
+export function prepareVipFollowUp(
+  prospect: VipProspect,
+  opts: {
+    readonly senderName: string;
+    readonly topicLabel?: string;
+    readonly lastSentAtIso?: string | null;
+    readonly clock?: Clock;
+    readonly engine?: VipDiscoveryEngine;
+  },
+): PrepareVipFollowUpResult {
+  const clock = opts.clock ?? new RealClock();
+  const engine = opts.engine ?? new VipDiscoveryEngine({ clock });
+  const touchMs = Date.parse(opts.lastSentAtIso || prospect.createdAt);
+  const daysSinceFirstTouch = Number.isFinite(touchMs)
+    ? Math.floor((clock.now() - touchMs) / 86_400_000)
+    : 0;
+  const archetype = getVipArchetype(prospect.archetype);
+  const cityPack = requireCityPack(prospect.city);
+  const topicLabel = opts.topicLabel?.trim() || stripLeadingArticle(archetype.roomFraming);
+  const draft = engine.buildVipFollowUp(
+    prospect.name,
+    daysSinceFirstTouch,
+    topicLabel,
+    opts.senderName,
+    archetype.salutationPrefix,
+  );
+  if (!draft.allowed || !draft.body) {
+    return {
+      allowed: false,
+      subject: null,
+      body: null,
+      wordCount: 0,
+      daysSinceFirstTouch,
+      reportRiskScore: 0,
+      leakReasons: [],
+      errors: [draft.reason ?? "vip_followup_not_allowed"],
+    };
+  }
+  const subject = `Following up — ${cityPack.label} intro`;
+  const validated = engine.validateVipInvite(
+    subject,
+    draft.body,
+    archetype,
+    [],
+    prospect.desireLane ?? archetype.desireLane,
+    "bilateral_intro",
+  );
+  return {
+    allowed: validated.valid,
+    subject,
+    body: validated.body,
+    wordCount: validated.wordCount,
+    daysSinceFirstTouch,
+    reportRiskScore: validated.reportRiskScore,
+    leakReasons: validated.leakReasons,
+    errors: validated.errors,
+  };
+}
+
+export interface DispatchVipInviteInput {
+  readonly prospect: VipProspect;
+  readonly store: MarketingStore;
+  readonly agentId: string;
+  readonly subject: string;
+  readonly body: string;
+  readonly bridge?: NetworkCoreBridge;
+  readonly compliance?: MarketingComplianceRuntime;
+  readonly clock?: Clock;
+  readonly env?: Record<string, string | undefined>;
+  readonly lockdown?: boolean;
+  readonly ignoreQuietHours?: boolean;
+  readonly mode?: "draft" | "send";
+  readonly forceDryRun?: boolean;
+  readonly engine?: VipDiscoveryEngine;
+  readonly gmailLocal?: {
+    dispatch(input: {
+      to: string;
+      subject: string;
+      text: string;
+      mode?: "draft" | "send";
+      isCommercial?: boolean;
+      isAiGenerated?: boolean;
+      autoAppendCanSpamFooter?: boolean;
+      campaignId?: string;
+      appId?: string;
+      brandName?: string;
+      humanId?: string;
+      city?: string;
+      isCold?: boolean;
+      idempotencyKey?: string;
+      forceDryRun?: boolean;
+    }): Promise<{
+      ok: boolean;
+      mode?: string;
+      externalRef?: string | null;
+      externalId?: string;
+      messageId?: string;
+      draftId?: string;
+      reason?: string;
+      error?: string;
+    }>;
+  };
+  readonly paidAdapters?:
+    | PaidAdapterRegistry
+    | {
+        execute(
+          tool: "email",
+          payload: Record<string, unknown>,
+          opts?: Record<string, unknown>,
+        ): Promise<{
+          ok: boolean;
+          mode?: string;
+          data?: Record<string, unknown>;
+          externalRef?: string | null;
+          reason?: string;
+          error?: string;
+        }>;
+      };
+  readonly dryRun?: boolean;
+}
+
+export interface DispatchVipInviteResult {
+  readonly ok: boolean;
+  readonly prospect: VipProspect;
+  readonly mode?: "draft" | "send" | "dry_run";
+  readonly transport?: "gmail_local" | "email" | "dry_run";
+  readonly outreachMessageId?: string;
+  readonly externalRef?: string | null;
+  readonly contactHash?: string;
+  readonly blockedStatus?: "blocked_stop" | "blocked_policy";
+  readonly reason?: string;
+  readonly validationErrors?: readonly string[];
+}
+
+export async function dispatchVipInvite(
+  input: DispatchVipInviteInput,
+): Promise<DispatchVipInviteResult> {
+  const env = input.env ?? process.env;
+  const clock = input.clock ?? input.store.clock ?? new RealClock();
+  const engine = input.engine ?? new VipDiscoveryEngine({ clock });
+  const email = input.prospect.contactEmail?.trim() ?? "";
+  if (!email || !email.includes("@")) {
+    return { ok: false, prospect: input.prospect, reason: "missing_vip_contact_email" };
+  }
+
+  const gate = await gateVipOutreach({
+    prospect: input.prospect,
+    store: input.store,
+    bridge: input.bridge,
+    clock,
+    env,
+    lockdown: input.lockdown,
+    ignoreQuietHours: input.ignoreQuietHours,
+  });
+  if (!gate.allowed) {
+    return {
+      ok: false,
+      prospect: input.prospect,
+      contactHash: gate.contactHash,
+      reason: gate.reason ?? "vip_outreach_blocked",
+    };
+  }
+
+  const archetype = getVipArchetype(input.prospect.archetype);
+  const validation = engine.validateVipInvite(
+    input.subject,
+    input.body,
+    archetype,
+    [],
+    input.prospect.desireLane ?? archetype.desireLane,
+  );
+  if (!validation.valid) {
+    return {
+      ok: false,
+      prospect: input.prospect,
+      contactHash: gate.contactHash,
+      reason: validation.errors[0] ?? "vip_invite_validation_failed",
+      validationErrors: validation.errors,
+    };
+  }
+
+  const contactHash = gate.contactHash ?? keyedContactHash("email", email, env);
+  if (!contactHash) {
+    return {
+      ok: false,
+      prospect: input.prospect,
+      reason: "missing_vip_contact_hash",
+    };
+  }
+  const channel = input.gmailLocal ? "gmail_local" : "email";
+  const human = await input.store.upsertHuman({
+    handleOrEmailHmac: contactHash,
+    displayLabel: input.prospect.name,
+    channel,
+    role: "vip",
+    city: input.prospect.city,
+    contactEmail: email,
+  });
+
+  const mode = input.mode ?? "send";
+  const outreach = await input.store.createOutreachMessage({
+    campaignId: input.prospect.campaignId,
+    agentId: input.agentId,
+    humanId: human.id,
+    channel,
+    tier: 1,
+    subject: input.subject,
+    bodySummary: input.body,
+    leakCheckPass: true,
+    desiredStatus: "queued",
+  });
+
+  let dispatchOk = false;
+  let externalRef: string | null = null;
+  let dispatchError: string | undefined;
+  let dispatchMode: string = mode;
+  const dryRunActive = Boolean(input.dryRun || input.forceDryRun);
+
+  if (dryRunActive) {
+    dispatchOk = true;
+    dispatchMode = "dry_run";
+    externalRef = `dryrun:vip:${outreach.id}`;
+  } else if (input.gmailLocal) {
+    const cleanBody = stripTrailingSimpleStopLine(input.body) || input.body;
+    const res = await input.gmailLocal.dispatch({
+      to: email,
+      subject: input.subject,
+      text: cleanBody,
+      mode,
+      isCommercial: true,
+      isAiGenerated: true,
+      autoAppendCanSpamFooter: true,
+      campaignId: input.prospect.campaignId,
+      appId: "ntwrk",
+      humanId: human.id,
+      city: input.prospect.city,
+      isCold: true,
+      idempotencyKey: `vip:${input.prospect.id}:${outreach.id}`,
+      forceDryRun: input.forceDryRun,
+    });
+    dispatchOk = res.ok;
+    dispatchMode = res.mode ?? mode;
+    externalRef = res.externalRef ?? res.messageId ?? res.draftId ?? res.externalId ?? null;
+    dispatchError = res.reason ?? res.error;
+  } else if (mode === "draft") {
+    dispatchOk = true;
+    dispatchMode = "draft";
+    externalRef = `vip:draft:${outreach.id}`;
+  } else if (input.paidAdapters) {
+    const campaign = await input.store.getCampaign(input.prospect.campaignId);
+    const envelope = input.compliance?.buildCanSpamEmailEnvelope(email, "email", { appId: "ntwrk" });
+    const baseBody = envelope ? stripTrailingSimpleStopLine(input.body) || input.body : input.body;
+    const finalBody = envelope ? `${baseBody}\n\n${envelope.footerText}` : input.body;
+    const paidCtx: AdapterExecuteContext & { dryRun: boolean } = {
+      campaignId: input.prospect.campaignId,
+      idempotencyKey: `vip:${input.prospect.id}:${outreach.id}`,
+      spend: campaign
+        ? spendAuthFromCampaign(campaign, 0)
+        : {
+            tier: 3,
+            amountCents: 0,
+            perTaskCapCents: 25_000,
+            dailySpentCents: 0,
+            dailyCapCents: 25_000,
+            monthlySpentCents: 0,
+            monthlyCapCents: 500_000,
+            billingArmed: false,
+            lockdown: false,
+            useSlopCash: false,
+            slopCashEnabled: false,
+          },
+      forceDryRun: dryRunActive,
+      dryRun: dryRunActive,
+    };
+    const res = await (
+      input.paidAdapters as {
+        execute(
+          tool: "email",
+          payload: Record<string, unknown>,
+          ctx: AdapterExecuteContext & { dryRun: boolean },
+        ): Promise<{
+          ok: boolean;
+          mode?: string;
+          data?: Record<string, unknown> | null;
+          externalRef?: string | null;
+          reason?: string;
+          error?: string;
+        }>;
+      }
+    ).execute(
+      "email",
+      {
+        to: email,
+        subject: input.subject,
+        body: finalBody,
+        text: finalBody,
+        mode,
+        isCold: true,
+        city: input.prospect.city,
+        humanId: human.id,
+        ...(envelope ? { headers: envelope.headers } : {}),
+      },
+      paidCtx,
+    );
+    dispatchOk = res.ok;
+    dispatchMode = res.mode ?? mode;
+    const maybeRef = res.externalRef ?? res.data?.id ?? res.data?.messageId ?? res.data?.draftId;
+    externalRef = typeof maybeRef === "string" ? maybeRef : null;
+    dispatchError = res.reason ?? res.error;
+  } else {
+    dispatchError = "no_email_transport_configured";
+  }
+
+  if (!dispatchOk) {
+    const failStatus =
+      dispatchMode === "blocked_stop"
+        ? "blocked_stop"
+        : dispatchMode === "blocked_policy"
+          ? "blocked_policy"
+          : "failed";
+    const reasonRef =
+      externalRef ??
+      (dispatchError?.trim() ? `${failStatus}:${dispatchError.trim().slice(0, 180)}` : undefined);
+    await input.store.updateOutreachStatus(outreach.id, failStatus, reasonRef);
+    return {
+      ok: false,
+      prospect: input.prospect,
+      mode: mode === "draft" ? "draft" : "send",
+      transport: channel,
+      outreachMessageId: outreach.id,
+      contactHash,
+      ...(failStatus !== "failed" ? { blockedStatus: failStatus } : {}),
+      reason: dispatchError ?? "vip_invite_dispatch_failed",
+    };
+  }
+
+  if (mode === "draft" || dispatchMode === "draft" || dispatchMode === "dry_run" || dryRunActive) {
+    await input.store.updateOutreachStatus(
+      outreach.id,
+      "drafted",
+      externalRef ?? `vip:draft:${outreach.id}`,
+    );
+    const shouldMarkDrafted =
+      mode === "draft" &&
+      (input.prospect.status === "discovered" || input.prospect.status === "scored");
+    const updatedProspect = await input.store.updateVipProspect(input.prospect.id, {
+      inviteDraft: input.body,
+      ...(shouldMarkDrafted ? { status: "drafted" } : {}),
+    });
+    return {
+      ok: true,
+      prospect: updatedProspect,
+      mode: dispatchMode === "dry_run" || dryRunActive ? "dry_run" : "draft",
+      transport: dryRunActive ? "dry_run" : channel,
+      outreachMessageId: outreach.id,
+      externalRef,
+      contactHash,
+    };
+  }
+
+  await input.store.updateOutreachStatus(outreach.id, "sent", externalRef ?? undefined);
+  await recordVipOutreachTouch(input.store, {
+    contactHash,
+    campaignId: input.prospect.campaignId,
+    isCold: true,
+    answered: false,
+  });
+  const invited = await input.store.updateVipProspect(input.prospect.id, {
+    inviteDraft: input.body,
+    status: "invited",
+  });
+
+  return {
+    ok: true,
+    prospect: invited,
+    mode: "send",
+    transport: channel,
+    outreachMessageId: outreach.id,
+    externalRef,
+    contactHash,
+  };
 }

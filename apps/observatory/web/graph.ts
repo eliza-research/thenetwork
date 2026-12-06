@@ -4,6 +4,15 @@ import type { ObsMember, ObsOpportunity } from "../src/types.ts";
 import { type EDGE_TYPES, OPEN, store, type ColorLens } from "./store.ts";
 import { pickMember } from "./ui.tsx";
 
+function deterministicJitter(key: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < key.length; i++) {
+    h ^= key.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return (((h >>> 0) / 4294967295) - 0.5) * 80;
+}
+
 interface Node extends SimulationNodeDatum { id: string; community: string; ax: number; ay: number; r: number }
 interface Link extends SimulationLinkDatum<Node> { type: string }
 
@@ -173,7 +182,7 @@ export class GraphView {
       const [ax, ay] = anchor.get(community) ?? [0, 0];
       const prev = this.nodes.get(m.id);
       const r = nodeRadius(m);
-      next.set(m.id, prev ? Object.assign(prev, { ax, ay, r, community }) : { id: m.id, community, ax, ay, r, x: ax + (Math.random() - 0.5) * 80, y: ay + (Math.random() - 0.5) * 80 });
+      next.set(m.id, prev ? Object.assign(prev, { ax, ay, r, community }) : { id: m.id, community, ax, ay, r, x: ax + deterministicJitter(`${m.id}:x`), y: ay + deterministicJitter(`${m.id}:y`) });
     }
     const fresh = this.nodes.size === 0;
     this.nodes = next;

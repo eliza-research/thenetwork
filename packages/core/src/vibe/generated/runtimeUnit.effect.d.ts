@@ -1,10 +1,24 @@
 // Generated from spec/runtimeUnit.md via Vibestack and VibeLang. Run pnpm run spec:sync.
 import { Context, Effect, Layer, Stream } from "effect";
 export type * from "./runtimeUnit.ts";
+import type * as T from "./runtimeUnit.ts";
+import type * as adapter_runtime from "./_machine.ts";
 import { initial, maxEngineAttempts, inv, tickMayTryLock, tickMayEnter, lawBusyTickSkips, canRecordLoad, recordLoad, canRecordRestore, recordRestore, canRecordAction, recordAction, canRecordSave, recordSave, stepSaveFollowsAction, sometimesCanSave, tickMayStartBesideEngine, engineAttemptAllowed, lawComputingTickSkips, evidenceOwner, lawMemberEntryIsNeverShared, lawEventEntryIsItsOwnEvidence, preparedRunUsable, preparedItemCommits, lawChangedOwnerNeverCommits, lawUnchangedItemOfUsableRunCommits, lawStaleRunNeverCommits, matchingDisabledByRegistry, startupPlan, tickRepairsProjection, tickRunsFollowup, enabled, step, parseEvent, parseState } from "./runtimeUnit.effect.vibe.pure.js";
 export { initial, maxEngineAttempts, inv, tickMayTryLock, tickMayEnter, lawBusyTickSkips, canRecordLoad, recordLoad, canRecordRestore, recordRestore, canRecordAction, recordAction, canRecordSave, recordSave, stepSaveFollowsAction, sometimesCanSave, tickMayStartBesideEngine, engineAttemptAllowed, lawComputingTickSkips, evidenceOwner, lawMemberEntryIsNeverShared, lawEventEntryIsItsOwnEvidence, preparedRunUsable, preparedItemCommits, lawChangedOwnerNeverCommits, lawUnchangedItemOfUsableRunCommits, lawStaleRunNeverCommits, matchingDisabledByRegistry, startupPlan, tickRepairsProjection, tickRunsFollowup, enabled, step, parseEvent, parseState };
+import * as adapter_codec from "effect/Schema";
+/**
+ * A Schema for each type of gen/runtimeUnit.ts, by the type's name: a value of that type as `parseEvent` and `parseState`
+ * take one (whole numbers held exactly, sets that hold nothing twice), to decode, encode or generate. A state also
+ * satisfies every `always` rule, which only `decodeState` checks.
+ */
+export declare const Schemas: {
+    UnitPhase: adapter_codec.Codec<T.UnitPhase, T.UnitPhase, never, never>;
+    RuntimeUnit: adapter_codec.Codec<T.RuntimeUnit, T.RuntimeUnit, never, never>;
+    EvidenceOwner: adapter_codec.Codec<T.EvidenceOwner, T.EvidenceOwner, never, never>;
+    StartupPlan: adapter_codec.Codec<T.StartupPlan, T.StartupPlan, never, never>;
+    Event: adapter_codec.Codec<T.Event, T.Event, never, never>;
+};
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
-import type * as T from "./runtimeUnit.ts";
 declare const Rejected_base: new <A extends Record<string, any> = {}>(args: import("effect/Types").VoidIfEmpty<{ readonly [P in keyof A as P extends "_tag" ? never : P]: A[P]; }>) => import("effect/Cause").YieldableError & {
     readonly _tag: "Rejected";
 } & Readonly<A>;
@@ -34,18 +48,18 @@ export declare class NotAState extends NotAState_base<{
 export declare function decodeEvent(input: unknown): Effect.Effect<T.Event, NotAnEvent>;
 /** `parseState`, failing where it returns undefined. */
 export declare function decodeState(input: unknown): Effect.Effect<T.RuntimeUnit, NotAState>;
-/** `step`, failing where `enabled` refuses the event instead of leaving the state unchanged. */
-export declare function apply(current: T.RuntimeUnit, event: T.Event): Effect.Effect<T.RuntimeUnit, Rejected>;
+/** `step`, failing where `enabled` refuses the event instead of leaving the state unchanged. What it returns proves the event was accepted. */
+export declare function apply<E extends T.Event>(current: T.RuntimeUnit, event: E): Effect.Effect<adapter_runtime.Proven<T.RuntimeUnit, "runtimeUnit", E>, Rejected>;
 type Machine_shape = {
     /** The state the Machine was made with, or the last one an event sent to it led to; then each one an event sent to it leads to. */
     readonly changes: Stream.Stream<T.RuntimeUnit>;
     /** The state as it is kept now. */
     get(): Effect.Effect<T.RuntimeUnit>;
     /** An event already parsed. An optional source check runs under the writer immediately before saving. A value from outside goes through `receive`. */
-    send(event: T.Event, isCurrent?: 
+    send<E extends T.Event>(event: E, isCurrent?: 
     /** @throws {never} */
-    (state: T.RuntimeUnit) => boolean): Effect.Effect<T.RuntimeUnit, Rejected>;
-    receive(input: unknown): Effect.Effect<T.RuntimeUnit, NotAnEvent | Rejected>;
+    (state: T.RuntimeUnit) => boolean): Effect.Effect<adapter_runtime.Proven<T.RuntimeUnit, "runtimeUnit", E>, Rejected>;
+    receive(input: unknown): Effect.Effect<adapter_runtime.Proven<T.RuntimeUnit, "runtimeUnit", T.Event>, NotAnEvent | Rejected>;
 };
 declare const Machine_base: Context.ServiceClass<Machine, "thenetwork/spec/runtimeUnit.md#Machine", Machine_shape>;
 /** The state, and the one way to change it: an event the rules allow, applied before the next is looked at. */

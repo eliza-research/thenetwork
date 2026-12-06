@@ -3,7 +3,7 @@
 // (packages/network/service) and the simulator (packages/sim) both implement NetworkContext; the
 // Network may only reach members through ctx.send and only read the public snapshot.
 import type { Clock } from "./clock.ts";
-import type { Category, City, Intent, MemberId, OpportunityKind, Proposal, WorldSnapshot } from "./types.ts";
+import type { AppId, Category, City, Intent, MemberId, OpportunityKind, Proposal, WorldSnapshot } from "./types.ts";
 
 export type ChannelKind = "imessage" | "sms";
 export type Direction = "outbound" | "inbound";
@@ -145,6 +145,26 @@ export interface MeetingReport {
 
 export type InitialInviteReceipt = { kind: "accepted"; at: number } | { kind: "not_sent" };
 
+export interface WorkEmailIntroRequest {
+  readonly oppId: string;
+  readonly app: AppId;
+  readonly candidateId: MemberId;
+  readonly managerId: MemberId;
+  readonly candidateEmail: string;
+  readonly managerEmail: string;
+  readonly subject: string;
+  readonly at: number;
+}
+
+export interface WorkVideoMeetingRequest {
+  readonly oppId: string;
+  readonly app: AppId;
+  readonly candidateId: MemberId;
+  readonly managerId: MemberId;
+  readonly startAt: number;
+  readonly title: string;
+}
+
 export interface NetworkContext {
   clock: Clock;
   /**
@@ -177,6 +197,10 @@ export interface NetworkContext {
   /** Current verified cross-city join evidence, scoped to this inviter and app. Not a matching input. */
   verifiedJoinedInviteeName?(inviterId: MemberId, inviteeId: MemberId): string | undefined;
   queueStandingIntentChange?(change: { id: string; memberId: MemberId; previousStatus: Intent["status"]; status: "active" | "paused" | "closed" }): void;
+  /** Optional real warm-email delivery transport. Required before claiming a warm email intro was sent. */
+  sendWorkEmail?(req: WorkEmailIntroRequest): { delivered: boolean; sentAt?: number };
+  /** Optional real video-meeting link provider. Required before claiming a scheduled video intro with link. */
+  createVideoMeeting?(req: WorkVideoMeetingRequest): { url: string } | undefined;
 }
 
 export interface NetworkUnderTest {

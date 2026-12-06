@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { canBeMatched, isBusinessDomain } from "@thenetwork/core";
 import {
-  peonSearchAreas, peonSearchConfirmable, peonSearchDraftMs, peonSearchHorizonDays, peonSearchModes, peonSearchOwner,
+  peonSearchAreas, peonSearchConfirmable, peonSearchDraftMs, peonSearchHorizonDays, peonSearchJobTypeAllowed, peonSearchModes, peonSearchOwner,
   peonSearchRoles, peonSearchSkillAllowed, peonSearchSkills, peonSearchStartAllowed, peonSearchTermsAllowed,
   peonSearchTurnCurrent,
 } from "../../core/src/generated/peonCandidateSearch.ts";
@@ -20,6 +20,7 @@ interface CandidateTerms {
   areas: string[];
   skills: Skill[];
   exclude: string[];
+  jobType?: string;
   sponsor?: boolean;
   startWeeks?: number;
 }
@@ -43,10 +44,10 @@ function annualPayFloorCents(value: string): number | undefined {
 
 function fieldsOf(text: string): CandidateTerms | undefined {
   const [title, ...inputs] = text.split(";").map(part => part.trim());
-  if (!title || inputs.length > 8) return;
+  if (!title || inputs.length > 9) return;
   const role = idOf(title), fields = new Map<string, string>();
   for (const field of inputs) {
-    const match = /^(level|minimum|mode|areas|skills|exclude|sponsorship|start) (.+)$/.exec(field);
+    const match = /^(level|minimum|mode|areas|skills|exclude|sponsorship|start|type) (.+)$/.exec(field);
     if (!match || fields.has(match[1]!)) return;
     fields.set(match[1]!, match[2]!);
   }
@@ -73,10 +74,14 @@ function fieldsOf(text: string): CandidateTerms | undefined {
   if (skills.size > 6) return;
   const sponsorText = fields.get("sponsorship");
   if (sponsorText !== undefined && sponsorText !== "yes" && sponsorText !== "no") return;
+  const typeText = fields.get("type");
+  const jobType = typeText !== undefined ? idOf(typeText) : undefined;
+  if (jobType !== undefined && !peonSearchJobTypeAllowed(jobType)) return;
   const startText = fields.get("start");
   const start = startText !== undefined ? (/^\d{1,2}$/.test(startText) ? Number(startText) : NaN) : undefined;
   if (start !== undefined && (!Number.isInteger(start) || !peonSearchStartAllowed(start))) return;
   return { role, level, floorCents, modes, areas, skills: [...skills.values()], exclude,
+    ...(jobType !== undefined ? { jobType } : {}),
     ...(sponsorText !== undefined ? { sponsor: sponsorText === "yes" } : {}), ...(start !== undefined ? { startWeeks: start } : {}) };
 }
 
@@ -86,12 +91,13 @@ export function peonSearchCommand(text: string): SearchCommand | undefined {
     .replace(/^((?:confirm |cancel )?)peon job search(?=\s|$)/, "$1job search");
   const action = /^(confirm|cancel) job search (search_[a-p]{16})\.?$/.exec(normalized);
   if (action) return { kind: action[1] === "confirm" ? "confirm" : "cancel", reference: action[2]! };
-  if (normalized === "job search") return { kind: "draft" };
-  if (normalized.startsWith("job search ")) return { kind: "draft", terms: fieldsOf(normalized.slice("job search ".length)) };
+  const draftText = normalized.replace(/[.!]$/, "").replace(/^peon job search(?=\s|$)/, "job search");
+  if (draftText === "job search") return { kind: "draft" };
+  if (draftText.startsWith("job search ")) return { kind: "draft", terms: fieldsOf(draftText.slice("job search ".length)) };
 }
 
 /** The shared line recognizes the app name only as part of an explicit Peon command. */
-export const namesPeonSearch = (text: string) => /^(?:(?:confirm|cancel) )?peon job search(?:\s|$)/i.test(text.trim()) && !!peonSearchCommand(text);
+export const namesPeonSearch = (text: string) => /^(?:(?:confirm|cancel) )?peon job search(?:\s|$|[.!]$)/i.test(text.trim()) && !!peonSearchCommand(text);
 
 export async function peonSearchCurrentOwner(tx: SQL, accounts: SearchAccounts, owner: MemberCommandOwner): Promise<boolean> {
   if (!isBusinessDomain(owner.app.id)) return false;
@@ -120,6 +126,7 @@ function readBack(terms: CandidateTerms, reference: string): string {
   if (terms.skills.length) lines.push(`Stated skills: ${terms.skills.map(skill => `${label(skill.id)} level ${skill.level}`).join(", ")}.`);
   // The recipient is the verified owner. Never put these labels in a match explanation or another person's text.
   if (terms.exclude.length) lines.push(`Private company exclusions: ${terms.exclude.map(label).join(", ")}.`);
+  if (terms.jobType !== undefined) lines.push(`Employment type: ${label(terms.jobType)}.`);
   if (terms.sponsor !== undefined) lines.push(`Needs sponsorship: ${terms.sponsor ? "yes" : "no"}.`);
   if (terms.startWeeks !== undefined) lines.push(`Can start in ${terms.startWeeks} weeks.`);
   lines.push(`To save these details for matching, reply CONFIRM PEON JOB SEARCH ${reference}.`);
@@ -138,7 +145,10 @@ async function saveSearch(tx: SQL, memberId: string, draft: DraftRow, now: numbe
   const fact = (key: string, kind: string, value: string, tags: string[], scope = "matchable") => tx`insert into network.facets
     (app_id,id,member_id,kind,value,tags,privacy_scope,provenance,source,confidence,status,valid_from)
     values ('peon',${`${memberId}:peon:candidate:${key}`},${memberId},${kind},${value},${tx.array([...tags, candidateSearchTag], "TEXT")},${scope},'said','chat',0.9,'confirmed',${at})`;
-  await fact("role", "goal", `Work as a ${label(terms.role)}, level ${terms.level}`, [`${T.entity}candidate`, `${T.family}${terms.role}`, `${T.seniority}${terms.level}`]);
+  await fact("role", "goal", `Work as a ${label(terms.role)}, level ${terms.level}`, [
+    `${T.entity}candidate`, `${T.family}${terms.role}`, `${T.seniority}${terms.level}`,
+    ...(terms.jobType ? [`${T.jobType}${terms.jobType}`] : []),
+  ]);
   await fact("preference", "preference", "Confirmed work preferences", [
     `${T.floor}${terms.floorCents / 100_000}`,
     ...terms.modes.map(mode => `${T.mode}${mode}`), ...terms.areas.map(area => `${T.area}${area}`),

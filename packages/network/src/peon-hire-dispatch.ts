@@ -2,8 +2,12 @@ import { createHash } from "node:crypto";
 import { isBusinessDomain, type Facet, type Intent, type MemberId } from "@thenetwork/core";
 import { hireEvidenceCurrent } from "../../core/src/generated/peonHireDispatch.ts";
 import { standingIntentLive } from "../../core/src/standing-intent.ts";
-import { JOB_INTENT, SAFETY, SEARCH_INTENT, T } from "../../engine/src/packs/peon/schema.ts";
+import {
+  hasBusinessTagPrefix, isBusinessGigDetails, isBusinessGigSearchDetails, isBusinessJobDetails, isBusinessSearchDetails, isBusinessTagExact, SAFETY, stripBusinessTag, T,
+  type BusinessTagKey,
+} from "../../engine/src/packs/peon/schema.ts";
 import { isSeatId, postingIdOf } from "./jobs.ts";
+import { gigPostingIdOf, isGigSeatId } from "../../engine/src/packs/business/seats.ts";
 
 export interface HireSeat {
   id: MemberId;
@@ -25,40 +29,103 @@ const ordered = (items: readonly string[]) => [...new Set(items)].sort();
 const current = (fact: Facet, now: number) => (fact.validFrom === undefined || fact.validFrom <= now)
   && (fact.validTo === undefined || now <= fact.validTo);
 const matchable = (fact: Facet) => fact.scope === "matchable" || fact.scope === "shareable";
-const searchFields = [T.entity, T.family, T.seniority, T.skill, T.demonstrated, T.floor, T.mode, T.area, T.auth, T.needsSponsor, T.cred, T.start];
-const postingFields = [T.family, T.seniority, T.pay, T.mode, T.market, T.area, T.must, T.nice, T.sponsors, T.credRequired, T.fillBy];
+const searchFieldKeys: readonly BusinessTagKey[] = ["entity", "family", "jobType", "timezone", "seniority", "skill", "demonstrated", "floor", "mode", "area", "auth", "needsSponsor", "cred", "start"];
+const postingFieldKeys: readonly BusinessTagKey[] = ["family", "jobType", "timezone", "seniority", "pay", "mode", "market", "area", "must", "nice", "sponsors", "credRequired", "fillBy"];
+const gigSearchFieldKeys: readonly BusinessTagKey[] = ["entity", "gigCategory", "skill", "gigFloor", "gigWindow", "gigTurnaround", "mode", "area", "cred", "gigCompleted", "gigOnTimePct"];
+const gigPostingFieldKeys: readonly BusinessTagKey[] = ["gigCategory", "gigRate", "gigWindow", "gigTurnaround", "gigComplexity", "gigPrivateHome", "mode", "market", "area", "must", "nice", "skill", "credRequired"];
+const canonicalBusinessTag = (tag: string, keys: readonly BusinessTagKey[]): string | undefined => {
+  for (const key of keys) {
+    const val = stripBusinessTag(tag, key);
+    if (val !== undefined) return `${T[key]}${val}`;
+  }
+  return undefined;
+};
+
+function readGigEvidence(records: Records, seat: HireSeat, candidate: MemberId, now: number, projected: boolean): HireEvidence {
+  const postingId = gigPostingIdOf(seat.id), postingOwner = projected ? seat.id : seat.manager;
+  const exactApp = (row: Intent | Facet) => row.app === undefined || isBusinessDomain(row.app);
+  const posting = records.intents.find(intent => intent.id === postingId && intent.memberId === postingOwner && exactApp(intent)
+    && intent.category === "professional" && isBusinessGigDetails(intent.details) && standingIntentLive(intent, now));
+  const searches = records.intents.filter(intent => intent.memberId === candidate && exactApp(intent)
+    && intent.category === "professional" && isBusinessGigSearchDetails(intent.details) && standingIntentLive(intent, now));
+  const facts = records.facets.filter(fact => exactApp(fact) && current(fact, now));
+  const candidateFacts = facts.filter(fact => fact.memberId === candidate);
+  const candidateTags = candidateFacts.filter(matchable).flatMap(fact => fact.tags);
+  const goal = searches.length === 1 && candidateTags.some(tag => stripBusinessTag(tag, "entity") === "gig_worker") ? searches[0] : undefined;
+  const posterFacts = facts.filter(fact => fact.memberId === postingOwner);
+  const hasPostingTag = (fact: Facet) => fact.tags.some(tag => stripBusinessTag(tag, "posting") === postingId);
+  const approvedTerms = posterFacts.filter(fact => matchable(fact) && hasPostingTag(fact))
+    .flatMap(fact => fact.tags)
+    .map(tag => canonicalBusinessTag(tag, gigPostingFieldKeys))
+    .filter((v): v is string => v !== undefined);
+  const openings = posterFacts.filter(fact => matchable(fact) && (projected ? fact.id === `${seat.id}:openings` : hasPostingTag(fact)))
+    .flatMap(fact => fact.tags)
+    .map(tag => stripBusinessTag(tag, "openings"))
+    .filter((v): v is string => v !== undefined)
+    .map(v => `${T.openings}${v}`);
+  const canonicalCandidateTags = candidateTags
+    .map(tag => canonicalBusinessTag(tag, gigSearchFieldKeys))
+    .filter((v): v is string => v !== undefined);
+  const readable = (fact: Facet) => matchable(fact) || fact.scope === "agent_private";
+  const phoneUnverified = (rows: readonly Facet[]) => rows.some(fact => readable(fact)
+    && fact.tags.some(tag => tag === "peon:gig_phone_unverified" || tag === "business:gig_phone_unverified"));
+  const scamFree = (rows: readonly Facet[]) => !rows.some(fact => readable(fact) && fact.tags.includes(SAFETY.scam));
+  const privateHome = approvedTerms.includes(T.gigPrivateHome);
+  const establishedTrust = posterFacts.some(fact => readable(fact) && fact.tags.some(tag => isBusinessTagExact(tag, "gigEstablishedTrust")));
+  const workerClear = scamFree(candidateFacts) && !candidateFacts.some(fact => readable(fact) && fact.tags.includes(SAFETY.fakeCandidate));
+  return {
+    ...(goal ? { search: digest([goal.id, goal.createdAt, ordered(canonicalCandidateTags)]) } : {}),
+    ...(posting && approvedTerms.some(tag => hasBusinessTagPrefix(tag, "gigRate")) ? {
+      posting: digest([posting.id, posting.objective, posting.createdAt, ordered(approvedTerms), ordered(openings)]),
+    } : {}),
+    verified: scamFree(posterFacts) && !phoneUnverified(posterFacts) && workerClear && !phoneUnverified(candidateFacts)
+      && (!privateHome || establishedTrust),
+    companyAllowed: true,
+  };
+}
 
 /** Project review evidence from either the job seat snapshot or the manager's persisted rows. */
 export function readHireEvidence(records: Records, seat: HireSeat, candidate: MemberId, now: number, projected: boolean): HireEvidence {
   const absent = { verified: false, companyAllowed: false };
-  if (!isSeatId(seat.id) || seat.manager === candidate) return absent;
+  if (seat.manager === candidate) return absent;
+  if (isGigSeatId(seat.id)) return readGigEvidence(records, seat, candidate, now, projected);
+  if (!isSeatId(seat.id)) return absent;
   const postingId = postingIdOf(seat.id), postingOwner = projected ? seat.id : seat.manager;
   const exactApp = (row: Intent | Facet) => row.app === undefined || isBusinessDomain(row.app);
   const posting = records.intents.find(intent => intent.id === postingId && intent.memberId === postingOwner && exactApp(intent)
-    && intent.category === "professional" && intent.details?.startsWith(JOB_INTENT) && standingIntentLive(intent, now));
+    && intent.category === "professional" && isBusinessJobDetails(intent.details) && standingIntentLive(intent, now));
   const searches = records.intents.filter(intent => intent.memberId === candidate && exactApp(intent)
-    && intent.category === "professional" && intent.details?.startsWith(SEARCH_INTENT) && standingIntentLive(intent, now));
+    && intent.category === "professional" && isBusinessSearchDetails(intent.details) && standingIntentLive(intent, now));
   const facts = records.facets.filter(fact => exactApp(fact) && current(fact, now));
   const candidateFacts = facts.filter(fact => fact.memberId === candidate);
   const candidateTags = candidateFacts.filter(matchable).flatMap(fact => fact.tags);
-  const goal = searches.length === 1 && candidateTags.includes(`${T.entity}candidate`) ? searches[0] : undefined;
+  const goal = searches.length === 1 && candidateTags.some(tag => stripBusinessTag(tag, "entity") === "candidate") ? searches[0] : undefined;
   const employerFacts = facts.filter(fact => fact.memberId === postingOwner);
   const employerTags = employerFacts.filter(matchable).flatMap(fact => fact.tags);
-  const companies = ordered(employerTags.filter(tag => tag.startsWith(T.company)).map(tag => tag.slice(T.company.length)));
+  const companies = ordered(employerTags.map(tag => stripBusinessTag(tag, "company")).filter((v): v is string => v !== undefined));
   const company = companies.length === 1 ? companies[0] : undefined;
-  const approvedTerms = employerFacts.filter(fact => matchable(fact) && fact.tags.includes(`${T.posting}${postingId}`))
-    .flatMap(fact => fact.tags).filter(tag => postingFields.some(prefix => tag.startsWith(prefix)));
-  const openings = employerFacts.filter(fact => matchable(fact) && (projected ? fact.id === `${seat.id}:openings` : fact.tags.includes(`${T.posting}${postingId}`)))
-    .flatMap(fact => fact.tags).filter(tag => tag.startsWith(T.openings));
+  const hasPostingTag = (fact: Facet) => fact.tags.some(tag => stripBusinessTag(tag, "posting") === postingId);
+  const approvedTerms = employerFacts.filter(fact => matchable(fact) && hasPostingTag(fact))
+    .flatMap(fact => fact.tags)
+    .map(tag => canonicalBusinessTag(tag, postingFieldKeys))
+    .filter((v): v is string => v !== undefined);
+  const openings = employerFacts.filter(fact => matchable(fact) && (projected ? fact.id === `${seat.id}:openings` : hasPostingTag(fact)))
+    .flatMap(fact => fact.tags)
+    .map(tag => stripBusinessTag(tag, "openings"))
+    .filter((v): v is string => v !== undefined)
+    .map(v => `${T.openings}${v}`);
   // A private boundary can block contact but is never itself part of the posting or reveal.
   const excluded = !!company && candidateFacts.some(fact => (matchable(fact) || (fact.kind === "boundary" && fact.scope === "agent_private"))
-    && fact.tags.includes(`${T.exclude}${company}`));
+    && fact.tags.some(tag => stripBusinessTag(tag, "exclude") === company));
+  const canonicalCandidateTags = candidateTags
+    .map(tag => canonicalBusinessTag(tag, searchFieldKeys))
+    .filter((v): v is string => v !== undefined);
   return {
-    ...(goal ? { search: digest([goal.id, goal.createdAt, ordered(candidateTags.filter(tag => searchFields.some(prefix => tag.startsWith(prefix))))]) } : {}),
-    ...(posting && approvedTerms.some(tag => tag.startsWith(T.pay)) ? {
+    ...(goal ? { search: digest([goal.id, goal.createdAt, ordered(canonicalCandidateTags)]) } : {}),
+    ...(posting && approvedTerms.some(tag => hasBusinessTagPrefix(tag, "pay")) ? {
       posting: digest([posting.id, posting.objective, posting.createdAt, company, ordered(approvedTerms), ordered(openings)]),
     } : {}),
-    verified: !!company && employerTags.includes(T.verified)
+    verified: !!company && employerTags.some(tag => isBusinessTagExact(tag, "verified"))
       && !employerFacts.some(fact => (matchable(fact) || fact.scope === "agent_private") && fact.tags.includes(SAFETY.scam)),
     companyAllowed: !excluded,
   };

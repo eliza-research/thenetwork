@@ -1,3 +1,4 @@
+// spec/consoleWorkspace.md, "Story: Decide a held text with a reason"
 // Render the normal safety panel/store against controlled localhost HTTP. Image load/error events
 // are the DOM boundary here; this case does not claim real-photo, browser-pixel or provider acceptance.
 import { serveHttp } from "../../../packages/core/src/runtime/http.ts";

@@ -47,6 +47,7 @@ import type { SQL } from "../../core/src/runtime/postgres.ts";
 import { DAY, HOUR, MINUTE } from "../../core/src/clock.ts";
 import { LeakGuard } from "../../core/src/guard.ts";
 import { fullJitterDelayMs } from "../../core/src/pacing/jitter.ts";
+import { NUMBER_BLOCK_CODES } from "./blooio/client.ts";
 import { normalizeAddress } from "./phone.ts";
 import { DEFAULT_QUIET, isQuietAt, isValidTimeZone, nextAllowedAt, resolveTimeZone, type QuietWindow } from "./quiet-hours.ts";
 import { ChannelSendError, type ChannelAdapter, type Clock, type FailureClass, type StatusUpdate, type SendRequest, type SendReceipt } from "./types.ts";
@@ -90,6 +91,7 @@ export interface EnqueueInput {
   /** HTTPS links to attachments (photos). Blooio fetches them. */
   mediaUrls?: string[];
   oppId?: string;
+  admissionContextHash?: string;
   timeZone?: string;
   /** The member's city: its zone is the fallback for quiet hours. */
   city?: string;
@@ -116,6 +118,8 @@ export interface QueueRow {
   personCap: boolean;
   newConversation: boolean;
   reengagement: boolean;
+  quietHeld: boolean;
+  admissionContextHash?: string;
   /** Staff released this row from leak review (migration 0032): the leak guard does not park it again. */
   leakReleased?: boolean;
 }
@@ -318,6 +322,7 @@ export class OutboundQueue {
       const row = {
         id: i.id, app_id: this.app, ...(this.o.network ? { network_id: this.o.network } : {}), member_id: i.memberId ?? null, line: this.line, to_address: to, kind: i.kind, body: i.text,
         media_urls: tx.array(media, "TEXT"), fingerprint: fp, opportunity_id: i.oppId ?? null, time_zone: zone ?? "UTC", status,
+        ...(i.admissionContextHash ? { admission_context_hash: i.admissionContextHash } : {}),
         next_attempt_at: now, created_at: now, updated_at: now, ended_at: status === "pending" ? null : now,
         note: status === "parked_leak_review" ? `leak: ${i.leakReasons!.join(",")}` : null,
       };
@@ -411,6 +416,8 @@ export class OutboundQueue {
       id: r.id, app: r.app_id, memberId: r.member_id ?? undefined, line: r.line, to: r.to_address, kind: r.kind, text: r.body ?? "",
       mediaUrls: r.media_urls ?? [], oppId: r.opportunity_id ?? undefined, timeZone: r.time_zone, status: r.status, attempts: r.attempts,
       createdAt: ms(r.created_at)!, inDoubt: r.in_doubt, personCap: r.person_cap, newConversation: r.new_conversation, reengagement: r.reengagement,
+      quietHeld: r.quiet_held === true || r.status === "deferred_quiet_hours",
+      ...(typeof r.admission_context_hash === "string" ? { admissionContextHash: r.admission_context_hash } : {}),
       ...(r.leak_released_by ? { leakReleased: true } : {}),
     };
   }
@@ -456,8 +463,11 @@ export class OutboundQueue {
   private async wait(row: QueueRow, status: string, at: number, note: string): Promise<StatusChange>;
   private async wait(row: QueueRow, status: string, at: number, note: string, from: readonly string[]): Promise<StatusChange | undefined>;
   private async wait(row: QueueRow, status: string, at: number, note: string, from?: readonly string[]): Promise<StatusChange | undefined> {
+    const quiet = status === "deferred_quiet_hours";
     const wrote = await this.sql`update platform.outbound set status = ${status}, next_attempt_at = ${new Date(at)}, note = ${note}, updated_at = ${new Date(this.now)}, lease_owner = null, lease_until = null
-      where id = ${row.id} ${from ? this.sql`and status = any(${this.sql.array([...from], "TEXT")})` : this.sql``} returning id`;
+      ${quiet ? this.sql`, quiet_held = true` : this.sql``}
+      where id = ${row.id} ${from ? this.sql`and status = any(${this.sql.array([...from], "TEXT")})` : this.sql``}
+      ${quiet ? this.sql`and lease_until is null and to_address = ${row.to} and body = ${row.text}` : this.sql``} returning id`;
     if (!wrote.length && from) return undefined;
     return { id: row.id, app: row.app, memberId: row.memberId, status };
   }
@@ -557,7 +567,7 @@ export class OutboundQueue {
       }) : undefined;
       const timing = this.quietTiming(row, member, now);
       if (timing.kind === "invalid_zone") return this.end(row, "parked_invalid_timezone");
-      if (timing.kind === "quiet") return this.wait(row, "deferred_quiet_hours", timing.until, "quiet hours");
+      if (timing.kind === "quiet") return this.wait(row, "deferred_quiet_hours", timing.until, "quiet hours", [row.status]);
     }
     const quietFor = now - (ms(conv?.last_outbound_at) ?? -Infinity);
     const conversation = conversationPolicy(compliance || notice, !!conv && conv.unanswered >= this.opt("maxUnanswered", 3),
@@ -708,7 +718,7 @@ export class OutboundQueue {
         const timing = this.quietTiming(row, member, start);
         if (timing.kind === "invalid_zone") return "parked_invalid_timezone";
         if (timing.kind === "quiet") {
-          const deferred = await tx`update platform.outbound set status='deferred_quiet_hours',next_attempt_at=${new Date(timing.until)},
+          const deferred = await tx`update platform.outbound set status='deferred_quiet_hours',quiet_held=true,next_attempt_at=${new Date(timing.until)},
             note='quiet hours',updated_at=${new Date(start)},person_cap=false where ${pending} returning id`;
           if (deferred.length) return "deferred_quiet_hours";
         } else {
@@ -776,7 +786,7 @@ export class OutboundQueue {
       case "ProviderBlocked":
         status = "blocked";
         note = e.code;
-        alert = e.code ?? "blocked";
+        alert = e.code && (NUMBER_BLOCK_CODES.has(e.code) || e.code === "opted_out") ? e.code : "blocked";
         terminal = true;
         break;
       case "ProviderFailed":
@@ -1009,7 +1019,7 @@ export class OutboundQueue {
   async collectedLeaks(db: SQL, i: { id: string; memberId?: string; to: string; kind: MessageKind; text: string; contactAllow?: readonly string[] }): Promise<string[]> {
     const row: QueueRow = {
       id: i.id, app: this.app, ...(i.memberId ? { memberId: i.memberId } : {}), line: this.line, to: normalizeAddress(i.to), kind: i.kind, text: i.text, mediaUrls: [],
-      timeZone: "UTC", status: "collected", attempts: 0, createdAt: this.now, inDoubt: false, personCap: false, newConversation: false, reengagement: false,
+      timeZone: "UTC", status: "collected", attempts: 0, createdAt: this.now, inDoubt: false, personCap: false, newConversation: false, reengagement: false, quietHeld: false,
     };
     return this.leakReasons(row, db, i.contactAllow);
   }

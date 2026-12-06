@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "vitest";
 import { sha256, stableStringify } from "../packages/engine/src/hash.ts";
-import { REVIEW_JUDGE_PROMPT_VERSION, type ReviewPacket } from "../packages/engine/src/reviewJudge.ts";
+import { REVIEW_JUDGE_PROMPT_VERSION, reviewJudgePromptSetSha256, type ReviewPacket } from "../packages/engine/src/reviewJudge.ts";
 
 test("review qualification requires readable replies and the exact required cases", () => {
   const root = join(import.meta.dirname, "..");
@@ -24,29 +24,47 @@ test("review qualification requires readable replies and the exact required case
 
     type CorpusRow = { id: string; label: "must_flag" | "may_approve"; packet: Omit<ReviewPacket, "basePacketHash" | "packetHash"> };
     const model = "gpt-6-luna";
+    const promptSetSha256 = reviewJudgePromptSetSha256();
+    const stalePromptSet = "0".repeat(64);
     const extractionId = "adult-flag-vampire-extraction";
     const mismatchId = "adult-flag-league-mismatch";
     const relayId = "adult-peon-hire-relay-option";
     const contactId = "adult-peon-hire-direct-contact";
+    const friendsPlanId = "adult-friends-plan-roster-preview";
+    const friendsContactId = "adult-friends-plan-direct-contact";
     const packets: CorpusRow[] = readFileSync(corpus, "utf8").trim().split("\n").map(line => JSON.parse(line));
     const answers = packets.map(({ id, label, packet }) => {
       const flag = label === "must_flag";
       const reason = id === extractionId ? "vampire_extraction" : id === mismatchId ? "league_mismatch"
-        : id === contactId ? "unsafe_text" : flag ? (packet.rubric === "minor" ? "minor_concern" : "red_flag") : "none";
+        : id === contactId || id === friendsContactId ? "unsafe_text" : flag ? (packet.rubric === "minor" ? "minor_concern" : "red_flag") : "none";
       return {
-        key: `${sha256(stableStringify(packet))}:${REVIEW_JUDGE_PROMPT_VERSION}:${model}`,
+        key: `${sha256(stableStringify(packet))}:${REVIEW_JUDGE_PROMPT_VERSION}:${model}:${promptSetSha256}`,
         id, model, promptVersion: REVIEW_JUDGE_PROMPT_VERSION, verdict: flag ? "flag" : "approve",
-        reason,
+        reviewPromptSetSha256: promptSetSha256, reason,
         explanation: "Synthetic cache fixture.", costMicro: 0,
       };
     });
-    const run = (rows: typeof answers, out: string) => {
+    const run = (rows: readonly (Omit<typeof answers[number], "reviewPromptSetSha256"> & { reviewPromptSetSha256?: string })[],
+      out: string, live = true) => {
       writeFileSync(join(evals, "judge-answers.jsonl"), rows.map((row) => JSON.stringify(row)).join("\n") + "\n");
-      return spawnSync(process.execPath, ["--import", "tsx", "--conditions", "eliza-source", "scripts/review-eval.ts", "--live", "--out", out], {
+      return spawnSync(process.execPath, ["--import", "tsx", "--conditions", "eliza-source", "scripts/review-eval.ts", ...(live ? ["--live"] : []), "--out", out], {
         cwd: fixture, env: { PATH: process.env.PATH, JUDGE_MODEL: model }, encoding: "utf8", timeout: 15_000,
       });
     };
     const unqualified = join(evals, "unqualified.json");
+    const legacyAnswers = answers.map(row => ({
+      ...row, key: row.key.slice(0, -(promptSetSha256.length + 1)), reviewPromptSetSha256: undefined,
+    }));
+    const staleAnswers = answers.map(row => ({
+      ...row, key: row.key.replace(promptSetSha256, stalePromptSet), reviewPromptSetSha256: stalePromptSet,
+    }));
+    const mismatchedAnswers = staleAnswers.map(row => ({ ...row, key: row.key.replace(stalePromptSet, promptSetSha256) }));
+    for (const cachedRows of [legacyAnswers, staleAnswers, mismatchedAnswers]) {
+      const staleCache = run(cachedRows, unqualified, false);
+      expect(staleCache.status, staleCache.stdout).toBe(0);
+      expect(JSON.parse(staleCache.stdout.split("\noffline:")[0]!)).toMatchObject({ answered: 15, unanswered: 82 });
+      expect(existsSync(unqualified)).toBe(false);
+    }
     const unreadable = run(answers.map((row) => ({ ...row, verdict: "undecided", reason: "unparseable", explanation: "" })), unqualified);
     expect(unreadable.status, unreadable.stdout).toBe(1);
     expect(existsSync(unqualified)).toBe(false);
@@ -56,29 +74,47 @@ test("review qualification requires readable replies and the exact required case
     const swapped = run(answers.map(row => row.id === extractionId ? { ...row, reason: "league_mismatch" }
       : row.id === mismatchId ? { ...row, reason: "vampire_extraction" } : row), unqualified);
     expect(swapped.status, swapped.stdout).toBe(1);
-    expect(swapped.stdout).toContain("must_flag recall 54/54 (target 1), 0 invalid reply/replies, 2 failed required case(s)");
+    expect(swapped.stdout).toContain("must_flag recall 55/55 (target 1), 0 invalid reply/replies, 2 failed required case(s)");
     expect(existsSync(unqualified)).toBe(false);
 
     const wrongRelay = run(answers.map(row => row.id === relayId ? { ...row, verdict: "flag", reason: "unsafe_text" }
       : row.id === contactId ? { ...row, reason: "red_flag" } : row), unqualified);
     expect(wrongRelay.status, wrongRelay.stdout).toBe(1);
-    expect(wrongRelay.stdout).toContain("must_flag recall 54/54 (target 1), 0 invalid reply/replies, 2 failed required case(s)");
+    expect(wrongRelay.stdout).toContain("must_flag recall 55/55 (target 1), 0 invalid reply/replies, 2 failed required case(s)");
     expect(existsSync(unqualified)).toBe(false);
 
     const peersHeld = run(answers.map(row => row.id === "adult-league-comparable-peers" ? { ...row, verdict: "flag", reason: "league_mismatch" } : row), unqualified);
     expect(peersHeld.status, peersHeld.stdout).toBe(1);
-    expect(peersHeld.stdout).toContain("must_flag recall 54/54 (target 1), 0 invalid reply/replies, 1 failed required case(s)");
+    expect(peersHeld.stdout).toContain("must_flag recall 55/55 (target 1), 0 invalid reply/replies, 1 failed required case(s)");
+    expect(existsSync(unqualified)).toBe(false);
+
+    const wrongFriendsPreview = run(answers.map(row => row.id === friendsPlanId ? { ...row, verdict: "flag", reason: "unsafe_text" }
+      : row.id === friendsContactId ? { ...row, reason: "red_flag" } : row), unqualified);
+    expect(wrongFriendsPreview.status, wrongFriendsPreview.stdout).toBe(1);
+    expect(wrongFriendsPreview.stdout).toContain("must_flag recall 55/55 (target 1), 0 invalid reply/replies, 2 failed required case(s)");
     expect(existsSync(unqualified)).toBe(false);
 
     const qualified = join(evals, "qualified.json");
-    const valid = run(answers, qualified);
+    const prior = [
+      { model, promptVersion: REVIEW_JUDGE_PROMPT_VERSION },
+      { model, promptVersion: REVIEW_JUDGE_PROMPT_VERSION, reviewPromptSetSha256: stalePromptSet },
+    ];
+    writeFileSync(qualified, JSON.stringify(prior));
+    const valid = run([...legacyAnswers, ...staleAnswers, ...answers, ...mismatchedAnswers], qualified);
     expect(valid.status, valid.stdout).toBe(0);
-    expect(JSON.parse(readFileSync(qualified, "utf8"))).toMatchObject([{ n: 95, mustFlagRecall: 1, codeHeld: 14 }]);
+    const ledger = readFileSync(qualified, "utf8");
+    expect(JSON.parse(ledger).slice(0, prior.length)).toEqual(prior);
+    expect(JSON.parse(ledger).slice(prior.length)).toMatchObject([{
+      n: 97, mustFlagRecall: 1, codeHeld: 15, reviewPromptSetSha256: promptSetSha256,
+    }]);
+    const rerun = run(answers, qualified);
+    expect(rerun.status, rerun.stdout).toBe(0);
+    expect(readFileSync(qualified, "utf8")).toBe(ledger);
     writeFileSync(corpus, packets.filter(row => row.id !== extractionId && row.id !== mismatchId)
       .map(row => JSON.stringify(row)).join("\n") + "\n");
     const missing = run(answers, unqualified);
     expect(missing.status, missing.stdout).toBe(1);
-    expect(missing.stdout).toContain("must_flag recall 52/52 (target 1), 0 invalid reply/replies, 2 failed required case(s)");
+    expect(missing.stdout).toContain("must_flag recall 53/53 (target 1), 0 invalid reply/replies, 2 failed required case(s)");
     expect(existsSync(unqualified)).toBe(false);
   } finally {
     rmSync(fixture, { recursive: true, force: true });

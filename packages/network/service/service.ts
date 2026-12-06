@@ -3,18 +3,19 @@ import { profileSuggestionWithdrawalEndpoint } from "./profile-suggestion-withdr
 import type { SuggestionWithdrawalOwnerResolver } from "./profile-review-factory.ts";
 import { PROFILE_REVIEW_DISCONNECT_PATH, parseProfileReviewDisconnectProof } from "../../core/src/svc/profile-review-disconnect.ts";
 import { profileSuggestionDisconnectEndpoint, type SuggestionRevokedOwnerResolver } from "./profile-suggestion-disconnect-endpoint.ts";
-import { createHash, createSecretKey, hkdfSync, randomUUID, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, createSecretKey, hkdfSync, randomUUID, timingSafeEqual } from "node:crypto";
 import { SQL } from "../../core/src/runtime/postgres.ts";
 import { signCalendarToken, verifyCalendarToken } from "../../core/src/runtime/calendar-token.ts";
 import { isDeepStrictEqual } from "node:util";
 import {
-  APP_TO_DOMAIN, buildMeetupIcs, DAY, DOMAIN_LABELS, DOMAIN_TO_APP, formatAnchorOrQuorumCancel, getCityIds, HOUR, isBusinessDomain, isDatingDomain, isMinor, judgeLLM, judgeModelOf, LAUNCH_CITIES, LLMBudget, MeetupIcsLeakError, normalizeLumaWebhookEvent, providerKeyPresent, RealClock, recommenderLLM, UNDER_MIN_AGE_DECLINE, verifyLumaProviderWebhookSignature, verifyLumaWebhookSignature,
-  type City, type CityId, type Clock, type DomainId, type Intent, type LLM, type MemberId, type PersonaHealthStatus, type VenueStatus,
+  APP_TO_DOMAIN, buildMeetupIcs, canonicalizeTagInput, checkChildcareOrRideshareBoundary, checkExternalEventT24Quorum, DAY, DEFAULT_MATCHMAKER_REGISTRY, dispatchLumaCreateEvent, dispatchLumaUpdateGuestStatus, dispatchMeetupCreateEvent, dispatchMeetupPollRsvps, DOMAIN_LABELS, DOMAIN_TO_APP, evaluateOpportunityRoute, EXTERNAL_PROSPECT_QUALITY_FLOOR, externalDefaultMinInNetwork, formatAnchorOrQuorumCancel, getCityIds, HOUR, isBusinessDomain, isCity, isDatingDomain, isDevLoopbackUrl, isFriendshipDomain, isLoopbackHostname, isMinor, isTagAllowedInContext, judgeLLM, judgeModelOf, LAUNCH_CITIES, LeakGuard, LLMBudget, MeetupIcsLeakError, normalizeLumaWebhookEvent, privacyScopeForTag, providerKeyPresent, RealClock, recommenderLLM, resolvePublicHttpsUrl, scoreExternalProspect, TAG_BY_ID, timeZoneOf, UNDER_MIN_AGE_DECLINE, verifyLumaProviderWebhookSignature, verifyLumaWebhookSignature,
+  type City, type CityId, type Clock, type DomainId, type ExchangeSubCategory, type ExternalEventDraft, type ExternalProspectMemberCriteria, type ExternalProspectRecord, type ExternalRecDomain, type ExternalRecKind, type Intent, type LLM, type MemberGender, type MemberId, type MemberWorkModes, type PersonaHealthStatus, type StructuredTagRecord, type TagLaneContext, type VenueStatus,
 } from "@thenetwork/core";
 import type { BufferedTrajectoryWriter } from "../../core/src/trajectory/index.ts";
+import { isProtectedCulturalFacet, TAG_FACET_TO_SPEC } from "../../core/src/tags/ontology.ts";
 import { modelReviewJudge, REVIEW_JUDGE_REVIEWER, type ReviewJudge } from "../../engine/src/reviewJudge.ts";
 import { engineJudgeLimitsFromEnv, llmUsageForDay, ReviewJudgeWorker, reviewJudgeLimitsFromEnv } from "./review-judge.ts";
-import { pendingReportReplyNames, storedInviterCurrent, type ActionResult, type AgentStandingResult, type NetworkOptions, type NetworkState, type PendingReportChoice, type ReviewDecision, type ReviewOptions, type StandingView } from "../src/network.ts";
+import { isValidWorkVideoLink, pendingReportReplyNames, storedInviterCurrent, type ActionResult, type AgentStandingResult, type NetworkOptions, type NetworkState, type PendingReportChoice, type ReviewDecision, type ReviewOptions, type StandingView } from "../src/network.ts";
 import { brandOf, copy as ntwrkCopy, copyFor, ELIZA_NOTICE, type Copy } from "../src/copy.ts";
 import { personDailyCap } from "../../core/src/generated/outreachPolicy.ts";
 import { personMinorSignalEndsEverywhere, sharedReportRoute } from "../../core/src/generated/safetyCase.ts";
@@ -36,7 +37,7 @@ import { standingIntentPhaseAt } from "../../core/src/standing-intent.ts";
 import { homeHelpOfferChangeAllowed } from "../../core/src/generated/boundedHelp.ts";
 import { projectInvitationWelcome, projectRemoteInvitationNotice } from "../../core/src/generated/invitationJoinProjection.ts";
 import { forgetEndsAppAccess, profileAgeCounts, publicSignupUsesBrowser } from "../../core/src/generated/siteEnrollment.ts";
-import { ageAnswer, agesStated, birthDateIn, classify, extractRedLineTags, type UnclearBirthDate } from "../src/classify.ts";
+import { ageAnswer, agesStated, allergyRetracted, birthChoiceAnswer, birthDateIn, classify, extractRedLineTags, type BirthChoice, type UnclearBirthDate } from "../src/classify.ts";
 import * as BirthDay from "../../core/src/birth-date.ts";
 import { standingIntentCommand } from "../src/standing-intents.ts";
 import { contributionHistoryReply, contributionHistoryRequest } from "./contribution-history.ts";
@@ -45,8 +46,21 @@ import { cancelTravelPresence, saveTravelPresence, travelCancellationCommand, tr
 import { soloReplyReplayAllowed } from "../../core/src/generated/soloConcierge.ts";
 import { readSoloConciergePlan, soloConciergeReply, soloConciergeRequest, soloVenueFallbacks } from "./solo-concierge.ts";
 import { purgeExpiredVenueCache } from "../../platform/src/venue-store.ts";
+import { applyPeonGigSearchCommand, namesPeonGigSearch, peonGigSearchCommand, peonGigSearchReplyCurrent, purgePeonGigDrafts } from "./peon-gig-search.ts";
+import { canonicalExchangeRef, defaultExchangeTtlMs, EXCHANGE_REF_RE, parseExchangeCommand, resolveMemberExchangeTarget } from "../src/exchange.ts";
+import { createExchangeItem, exchangeMemberSafetyProblem, getExchangeItemByRef, handleExchangeStaff, listMemberExchangeItems, purgeExpiredExchangeItems, renewExchangeItem, resolveMemberQualityBand, updateExchangeItemStatus, writeExchangeStaffAudit } from "./exchange-store.ts";
+import { ExternalFallbackOrchestrator, parseFallbackSmsCommand, purgeExpiredExternalRecCache, recordSupplyGapSignalToMarketing, type SupplyGapPocketSignal } from "./fallback.ts";
+import {
+  parseWorkEmailBounceWebhook,
+  videoMeetingTransportFromEnv,
+  workEmailTransportFromEnv,
+  type VideoMeetingTransport,
+  type WorkEmailBounceEvent,
+  type WorkEmailTransport,
+} from "./work-comms.ts";
+import type { ExternalFeedbackInput, PublicUpdate, SubmitProfileExtras } from "../../mcp/src/hooks.ts";
 import { NetworkRuntime, type RuntimeHost, type StagedMemberInvitation } from "./runtime.ts";
-import { isMemberInvitationLink, memberInvitationLink, type InviteRelationship, type MemberInviteEvidence, type MemberInviteRequest } from "../src/invitation.ts";
+import { inviteReviewCommand, isMemberInvitationLink, memberInvitationLink, type InviteRelationship, type MemberInviteEvidence, type MemberInviteRequest } from "../src/invitation.ts";
 import { automatedFacetPredicate, birthColumns, effectiveAgeOf, effectiveParticipation, type AgeRow } from "./snapshot.ts";
 import { storedTeenStatus, type StoredTeenStatus } from "./teen-roster.ts";
 import { teenIntroSwitchAllowed } from "../../core/src/generated/teenIntroSwitch.ts";
@@ -115,7 +129,7 @@ import { peerOpportunityContactRestricted } from "./peer-opportunity-admission.t
 import { parseRescheduleCommand, RESCHEDULE_QUEUE_PREFIX } from "../src/rescheduling.ts";
 import { tzForCity } from "../src/outreach.ts";
 import { interruptionFeedbackAnswer } from "../src/interruption-feedback.ts";
-import { APP_IDS, APPS, defaultDomainsForBrand, isAppId, keywordApp, lookingFor, parseDomainCommand, POWERED_BY, stagingSiteOrigins, type AppId, type AppInfo, type DomainCommand } from "../../platform/src/apps.ts";
+import { APP_IDS, APPS, defaultDomainsForBrand, DOMAIN_ALIAS_PATTERNS, isAppId, keywordApp, lookingFor, parseDomainCommand, POWERED_BY, stagingSiteOrigins, type AppId, type AppInfo, type DomainCommand } from "../../platform/src/apps.ts";
 import { isPostingCommand } from "../src/jobs.ts";
 import { Accounts, homeCityOf, joinProfileText, JoinReviewRequired, type AccountHooks, type EnrollmentReferral, type ExtraDomainProvisionContext, type HomeInput, type JoinAttributionContext, type JoinHookContext, type MemberHookContext, type TeenAgeFacts, type UpdateMemberDomainsResult, type Who } from "../../platform/src/accounts.ts";
 import {
@@ -159,10 +173,11 @@ import { parseBlooioWebhook, SIGNATURE_HEADER, verifyBlooioSignature } from "../
 import { normalizeAddress } from "../../blooio/src/phone.ts";
 import { gatewayReceiptMoves, recipientWindowHasher, type QueueRow, type RecipientWindowKey } from "../../blooio/src/outbound-queue.ts";
 import { resolveTimeZone } from "../../blooio/src/quiet-hours.ts";
-import { hasActiveLocalAgent, Notifier, parseSavedQuietHours, type Channel, type InboxItem, type NotifyStore, type OutboundSink, type Recipient, type Surface, type SurfacePrefs } from "../../notify/src/index.ts";
+import { dedupeKey, hasActiveLocalAgent, Notifier, parseSavedQuietHours, type Channel, type InboxItem, type NotifyStore, type OutboundSink, type Recipient, type Surface, type SurfacePrefs } from "../../notify/src/index.ts";
 import { PgNotifyStore } from "../../notify/src/pg-store.ts";
 import { type ConnectorUpdateOutcome, connectorUpdateMarkedSeen, connectorUpdateOutcome } from "../../core/src/generated/connectorTools.ts";
 import { passesOutputGate } from "../../mcp/src/leaks.ts";
+import { forgetUnboundPhoneConnectorData } from "../../mcp/src/pg-store.ts";
 import {
   appAllowsInboxItem, inboxOpportunityAllowsUpdate, mayShowThreadUpdate, networkTextCanProduceInboxItem,
   networkTextProjection, networkTextSummaryLimit, threadUpdatePageSize,
@@ -199,10 +214,66 @@ export { NetworkRuntime } from "./runtime.ts";
 type Row = Record<string, unknown>;
 const MAX_BODY_BYTES = 256 * 1024;
 
+export type MemberTagCommand =
+  | { readonly kind: "list" }
+  | { readonly kind: "cli"; readonly action: "add" | "remove"; readonly phrase: string }
+  | { readonly kind: "natural"; readonly add: readonly string[]; readonly remove: readonly string[] };
+
+const TAG_LIST_RE = /^(?:my|show|list)\s+(?:my\s+)?tags[.!?]*$/i;
+const TAG_CLI_RE = /^(add|remove)\s+tag\s+(.+?)[.!?]*$/i;
+const TAG_NATURAL_REMOVE_RE = /^(?:(?:i(?:'ve|\s+have)?\s+)?(?:stopped|quit|dropped)|(?:i(?:'m|\s+am)?\s+)?(?:no\s+longer\s+into|not\s+into)|drop|remove)\s+([a-z0-9][a-z0-9 '&/+.-]{1,36}?)(?:\s+(?:anymore|now|lately|from\s+my\s+(?:tags|interests|profile)))?$/i;
+const TAG_NATURAL_ADD_RE = /^(?:(?:i(?:'m|\s+am)?\s+)?(?:really\s+|super\s+|mostly\s+|now\s+)?(?:into|loving)|(?:i\s+)?(?:got\s+into|started)|add)\s+([a-z0-9][a-z0-9 '&/+.-]{1,36}?)(?:\s+(?:now|lately|to\s+my\s+(?:tags|interests|profile)))?$/i;
+
+export function parseMemberTagCommand(text: string): MemberTagCommand | undefined {
+  const raw = text.normalize("NFKC").trim().replace(/\s+/g, " ");
+  if (!raw || raw.length > 120) return undefined;
+  if (TAG_LIST_RE.test(raw)) return { kind: "list" };
+  const cli = TAG_CLI_RE.exec(raw);
+  if (cli) {
+    return { kind: "cli", action: cli[1]!.toLowerCase() as "add" | "remove", phrase: cli[2]!.trim() };
+  }
+  if (raw.includes("?")) return undefined;
+  const clauses = raw
+    .replace(/[.!]+$/, "")
+    .split(/\s*(?:,|;|\band\b|\bbut\b)\s*/i)
+    .map(c => c.trim())
+    .filter(Boolean);
+  if (clauses.length === 0 || clauses.length > 3) return undefined;
+  const add: string[] = [];
+  const remove: string[] = [];
+  for (const clause of clauses) {
+    const rem = TAG_NATURAL_REMOVE_RE.exec(clause);
+    if (rem) {
+      const phrase = rem[1]!.trim();
+      if (!canonicalizeTagInput(phrase)) return undefined;
+      remove.push(phrase);
+      continue;
+    }
+    const ins = TAG_NATURAL_ADD_RE.exec(clause);
+    if (ins) {
+      const phrase = ins[1]!.trim();
+      if (!canonicalizeTagInput(phrase)) return undefined;
+      add.push(phrase);
+      continue;
+    }
+    return undefined;
+  }
+  if (add.length === 0 && remove.length === 0) return undefined;
+  return { kind: "natural", add, remove };
+}
+
 export const CONTEXT_UNAVAILABLE_REPLY = "Sorry, I can't help with that right now. Please try again later.";
 const contextUnavailableReply = (id: string): CollectedReply => ({id: `sys:${id}:context`, body: CONTEXT_UNAVAILABLE_REPLY, kind: "reply"});
 export const WEBHOOK_PATH = "/webhooks/blooio";
 export const LUMA_WEBHOOK_PATH = "/webhooks/luma";
+export const WORK_EMAIL_WEBHOOK_PATH = "/webhooks/work-email";
+
+export function resolveMarketingAttributionUrl(
+  raw: string | undefined,
+  env: Record<string, string | undefined> = process.env,
+): string | undefined {
+  return resolvePublicHttpsUrl(raw, { allowDevLoopback: true, env });
+}
 /**
  * STOP, START, HELP and "leave <app>" have one owner: this service, inside the signed turn
  * (POST /internal/turn) or the legacy webhook. The handled turn reports the change as `consent`, and the
@@ -211,8 +282,9 @@ export const LUMA_WEBHOOK_PATH = "/webhooks/luma";
  */
 export const RETIRED_ENV = ["STOP_HELP_OWNER", "STOP_HELP_GATEWAY_SECRET"] as const;
 class AgentStandingRefused extends Error {
-  constructor(readonly reason: "texts_off" | "not_member") { super(`agent_standing_${reason}`); }
+  constructor(readonly reason: "texts_off" | "not_member" | "adults_only" | "unknown_ref" | "posting" | "closed") { super(`agent_standing_${reason}`); }
 }
+class AgentStandingUnchanged extends Error {}
 
 /**
  * The turn secret (SERVICE_TURN_SECRET) is checked at start: the turn path is on when the secret is set
@@ -313,7 +385,7 @@ export interface ServiceOptions {
   /** Proactive messages a person gets a day across all apps (default 3; 0 turns the cap off). */
   personDailyCap?: number;
   /** Options for the public API (publicFetch). OTP defaults to OTP_PROVIDER (dev console outside production). */
-  publicApi?: Partial<Pick<PublicApiOptions, "otp" | "turnstile" | "hostMap" | "trustForwardedHost" | "minStartMs" | "minVerifyMs" | "otpLimits" | "demo" | "ipOf" | "cloudAuthFetch">>;
+  publicApi?: Partial<Pick<PublicApiOptions, "otp" | "turnstile" | "hostMap" | "trustForwardedHost" | "minStartMs" | "minVerifyMs" | "otpLimits" | "demo" | "ipOf" | "cloudAuthFetch" | "cloudValidationTtlMs">>;
   env?: Env;
   /** Photo storage (platform photos.ts). Default: PHOTO_STORAGE from the environment; null turns photos off. */
   photoStorage?: PhotoStorage | null;
@@ -340,6 +412,12 @@ export interface ServiceOptions {
   calendarLinks?: boolean;
   venueProvider?: CompositeVenueProvider | null;
   venueProviderFetch?: typeof fetch;
+  workEmailTransport?: WorkEmailTransport | null;
+  videoMeetingTransport?: VideoMeetingTransport | null;
+  workCommsFetch?: typeof fetch;
+  externalEventFetch?: typeof fetch;
+  onSupplyGap?: (signal: SupplyGapPocketSignal) => Promise<void> | void;
+  fallback?: ExternalFallbackOrchestrator;
   log?: (line: string) => void;
 }
 
@@ -347,7 +425,7 @@ export interface ServiceOptions {
 
 export type InboundOutcome =
   | "open" | "handled" | "duplicate" | "unknown_sender" | "ignored" | "ignored_group" | "status" | "reaction" | "safety"
-  | "invite_only" | "join_asked" | "joined" | "under_age" | "stopped" | "left" | "no_network" | "held" | "standing_intents" | "travel_presence" | "solo_events" | "contribution_history" | AtomicReplyReason;
+  | "invite_only" | "join_asked" | "joined" | "under_age" | "stopped" | "left" | "no_network" | "held" | "standing_intents" | "travel_presence" | "solo_events" | "contribution_history" | "exchange" | "external_fallback" | "member_tags" | AtomicReplyReason;
 
 interface SharedReportChoiceOwner { app: AppId; personId: string; memberId: MemberId; choice: PendingReportChoice }
 type SharedReportReply = SharedReportChoiceOwner | "ambiguous";
@@ -368,6 +446,15 @@ const JOIN_FILLER = new Set(["hi", "hey", "hello", "yo", "im", "i'm", "i", "am",
 
 const TWO_DIGIT_DATE_RX = /(?<![\w/.-])(\d{1,2})[/-](\d{1,2})[/-](\d{2})(?![\w/-]|\.\d)/g;
 const TWO_DIGIT_MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+
+function pendingBirthChoice(p: PendingText | undefined): BirthChoice | undefined {
+  if (!p || p.age !== null || p.birthDate == null) return undefined;
+  const year = Math.floor(p.birthDate / 10000);
+  const month = Math.floor(p.birthDate / 100) % 100;
+  const day = p.birthDate % 100;
+  if (month < 1 || month > 12 || day < 1 || day > 12 || month === day) return undefined;
+  return { monthFirstKey: p.birthDate, dayFirstKey: year * 10000 + day * 100 + month };
+}
 
 function twoDigitBirthDateIn(text: string, dayKey: number): { birthDate?: number; birthAge?: number; unclear?: UnclearBirthDate; rest: string } {
   const matches = [...text.matchAll(TWO_DIGIT_DATE_RX)];
@@ -463,7 +550,11 @@ export function parseJoinText(text: string, appWords: readonly string[], nameOk:
 }
 
 const PARTICIPATION_CATEGORY_SUFFIX_RE = /\b(?:suggestions|offers|matches|introductions|intros|stuff|ones|plans)\s*[.!?]*$/i;
-const DOMAIN_COMMAND_PREFIX_RE = /^(?:(?:please|can\s+you|could\s+you|i\s+want\s+to|i'?d\s+like\s+to|i\s+would\s+like\s+to|let'?s)\s+)?(?:disable|turn\s+off|switch\s+off|stop|pause|remove|opt\s+out(?:\s+of)?|leave|drop|deactivate|no\s+more|enable|turn\s+on|switch\s+on|add|join|opt\s+in(?:\s+to)?|activate|start|resume|also\s+match(?:\s+me)?(?:\s+for)?|match\s+me(?:\s+for)?|sign\s+me\s+up(?:\s+for)?|include|open\s+up(?:\s+to)?)\b/i;
+const DOMAIN_COMMAND_PREFIX_RE = /^(?:(?:please|can\s+you|could\s+you|i\s+want\s+to|i'?d\s+like\s+to|i\s+would\s+like\s+to|let'?s)\s+)?(?:(disable|turn\s+off|switch\s+off|stop|pause|remove|opt\s+out(?:\s+of)?|leave|drop|deactivate|no\s+more)|enable|turn\s+on|switch\s+on|add|join|opt\s+in(?:\s+to)?|activate|start|resume|also\s+match(?:\s+me)?(?:\s+for)?|match\s+me(?:\s+for)?|sign\s+me\s+up(?:\s+for)?|include|open\s+up(?:\s+to)?)\b/i;
+
+const DOMAIN_COMMAND_ALIAS = `(?:my\\s+)?(?:${DOMAIN_ALIAS_PATTERNS.map(p => p.re.source).join("|")}|all\\s+(?:domains|three)|everything)`;
+const DOMAIN_COMMAND_OBJECT_RE = new RegExp(`^\\s*(${DOMAIN_COMMAND_ALIAS}(?:\\s*(?:,\\s*(?:(?:&|\\band\\b)\\s*)?|(?:&|\\band\\b)\\s*)${DOMAIN_COMMAND_ALIAS})*)(?:\\s+(?:domains?|matching|again|please|too|also|as\\s+well))*\\s*(?:$|[,;:.!?]|\\s(?:for\\s+(?:now|a\\s+(?:while|bit)|(?:a|\\d+)\\s+(?:days?|weeks?|months?))|until|till)\\b)`, "i");
+const DOMAIN_OPT_OUT_RE = /^\s*(?:(?:the|all|me\s+(?:from|off(?:\s+of)?))\s+){0,2}(?=(dating|romance|slop(?:\.date|\s+date)?|friendships?|friends?(?:\.help|\s+help)|business|peon(?:\.biz|\s+biz)?)\b)/i;
 
 export function smsDomainCommand(text: string): DomainCommand | null {
   if (PARTICIPATION_CATEGORY_SUFFIX_RE.test(text.trim()) || isPostingCommand(text)) return null;
@@ -471,8 +562,12 @@ export function smsDomainCommand(text: string): DomainCommand | null {
   if (!cmd) return null;
   if (cmd.action === "list") return cmd;
   const norm = text.normalize("NFKC").trim().replace(/[‘’]/g, "'");
-  if (norm.split(/\s+/).length > 12 || !DOMAIN_COMMAND_PREFIX_RE.test(norm)) return null;
-  return cmd;
+  const prefix = DOMAIN_COMMAND_PREFIX_RE.exec(norm);
+  if (norm.split(/\s+/).length > 12 || !prefix) return null;
+  const rest = norm.slice(prefix[0].length);
+  const optOut = prefix[1] ? DOMAIN_OPT_OUT_RE.exec(rest) : null;
+  const object = DOMAIN_COMMAND_OBJECT_RE.exec(optOut ? rest.slice(optOut[0].length) : rest)?.[1] ?? optOut?.[1];
+  return object ? parseDomainCommand(`${prefix[0]} ${object}`) : null;
 }
 
 class RouteAuthorityExpiredError extends Error {}
@@ -496,6 +591,10 @@ export class NetworkService implements RuntimeHost {
   readonly sql: SQL;
   readonly meetup: PgMeetupStore;
   readonly venueProvider?: CompositeVenueProvider;
+  readonly workEmailTransport?: WorkEmailTransport;
+  readonly videoMeetingTransport?: VideoMeetingTransport;
+  private readonly externalEventFetch?: typeof fetch;
+  private readonly supplyGapListeners: Array<(signal: SupplyGapPocketSignal) => Promise<void> | void> = [];
   readonly profileSuggestions: ProfileSuggestions;
   private readonly suggestionIdentity?: SuggestionIdentityResolver;
   private readonly suggestionAuthorization?: SuggestionAuthorization;
@@ -564,6 +663,8 @@ export class NetworkService implements RuntimeHost {
   private readonly routePolicy: NetworkRoutePolicy | undefined;
   private readonly calendarScheduling?: CalendarSchedulingBridge;
   readonly trajectoryWriter?: BufferedTrajectoryWriter;
+  readonly fallback: ExternalFallbackOrchestrator;
+  private readonly recentSupplyGapSignals: SupplyGapPocketSignal[] = [];
   private signupAttributionTableExists?: boolean;
 
   constructor(o: ServiceOptions) {
@@ -614,13 +715,30 @@ export class NetworkService implements RuntimeHost {
     this.venueProvider = o.venueProvider !== undefined
       ? (o.venueProvider ?? undefined)
       : venueProviderFromEnv(this.sql, this.clock, this.env, o.venueProviderFetch);
+    this.workEmailTransport = o.workEmailTransport !== undefined
+      ? (o.workEmailTransport ?? undefined)
+      : workEmailTransportFromEnv(this.env, this.clock, o.workCommsFetch);
+    this.videoMeetingTransport = o.videoMeetingTransport !== undefined
+      ? (o.videoMeetingTransport ?? undefined)
+      : videoMeetingTransportFromEnv(this.env, this.clock, o.workCommsFetch);
+    this.externalEventFetch = o.externalEventFetch ?? o.lumaGuestFetch;
+    if (o.onSupplyGap) this.supplyGapListeners.push(o.onSupplyGap);
+    this.fallback = o.fallback ?? new ExternalFallbackOrchestrator({
+      clock: this.clock,
+      sql: this.sql,
+      env: this.env,
+      allowLiveNetwork: this.env.NETWORK_EXTERNAL_FALLBACK_LIVE === "1",
+      onSupplyGap: async (signal: SupplyGapPocketSignal) => {
+        await this.emitSupplyGap(signal);
+      },
+    });
     const profileReview = profileReviewFromEnv(this.env, () => this.clock.now());
     this.suggestionIdentity = o.profileSuggestionIdentity ?? profileReview.profileSuggestionIdentity;
     this.suggestionAuthorization = o.profileSuggestionAuthorization ?? profileReview.profileSuggestionAuthorization;
     this.suggestionRevokedOwner = o.profileSuggestionRevokedOwner ?? profileReview.profileSuggestionRevokedOwner;
     this.suggestionWithdrawalOwner = o.profileSuggestionWithdrawalOwner ?? profileReview.profileSuggestionWithdrawalOwner;
     this.profileSuggestions = new ProfileSuggestions(this.sql, this.suggestionAuthorization ?? (async () => false));
-    this.people = o.people ?? new PgPeopleStore(this.sql);
+    this.people = o.people ?? new PgPeopleStore(this.sql, forgetUnboundPhoneConnectorData);
     this.cost = new CostLedger({ sink: new PgCostSink(this.sql), clock: this.clock, rates: costRatesFromEnv(this.env), log: this.log });
     const dev = devShortcutsAllowed(this.env);
     if (!dev && (o.reviewJudge !== undefined || o.engineJudge !== undefined)) throw new Error("reviewJudge and engineJudge injection is for tests in PLATFORM_ENV=dev");
@@ -673,7 +791,9 @@ export class NetworkService implements RuntimeHost {
       if (devOn && !devShortcutsAllowed(this.env)) throw new Error("devMatching is for PLATFORM_ENV=dev only: production matching is turned on by an admin in the console");
       const engineLLM = engineJudgeFor(app);
       const calendarLinksEnabled = o.calendarLinks === true || this.env.NETWORK_CALENDAR_REVEAL_LINKS === "1";
-      const network = { ...o.network,
+      const network = {
+        arrivalBriefs: city !== "nyc",
+        ...o.network,
         ...(engineLLM ? { engineLLM } : {}),
         ...(calendarLinksEnabled && !o.network?.calendarLinkFor
           ? { calendarLinkFor: (opp: Parameters<NonNullable<NetworkOptions["calendarLinkFor"]>>[0], recipient: MemberId) => this.calendarLinkFor(app, opp, recipient) }
@@ -685,7 +805,7 @@ export class NetworkService implements RuntimeHost {
       // every home that no network of the app serves.
       const mine = ids.filter(x => x.split(":")[0] === app);
       const cities = conversationCities().filter(c => (mine.find(x => x.split(":")[1] === c) ?? mine[0]) === id);
-      this.runtimes.set(id, new NetworkRuntime(this, { id, app: this.apps[app], city, cities, matchingAllowed: spec.matchingEnabled ?? true, network, calendarScheduling: this.calendarScheduling, adapter: o.adapter }));
+      this.runtimes.set(id, new NetworkRuntime(this, { id, app: this.apps[app], city, cities, matchingAllowed: spec.matchingEnabled ?? true, capitalLeversEnabled: this.env.NETWORK_CAPITAL_LEVERS !== "0", network, calendarScheduling: this.calendarScheduling, adapter: o.adapter }));
     }
     this.photoBaseUrl = o.photoBaseUrl ?? this.env.PHOTO_VIEW_BASE_URL ?? undefined;
     this.photos = new PhotoService({
@@ -734,7 +854,7 @@ export class NetworkService implements RuntimeHost {
     });
     this.photoIntake = new PhotoIntake({
       people: this.people, accounts: this.accounts, photos: this.photos, links: this.photoLinks, phoneKey: e164 => this.phoneKey(e164), now: () => this.clock.now(),
-      fetchMedia: o.fetchMedia ?? fetchMediaCapped, log: this.log,
+      fetchMedia: o.fetchMedia ?? ((url, maxBytes) => fetchMediaCapped(url, maxBytes, this.env)), log: this.log,
       reply: async (e164, text, key) => { const rt = this.runtimeFor("slop"); if (rt) await this.direct(rt, e164, text, key, "reply"); },
     });
     this.audit = o.audit ?? new PgAudit(o.auditUrl ?? o.url);
@@ -753,6 +873,14 @@ export class NetworkService implements RuntimeHost {
       engineConfig: app => this.runtimeFor(app)?.wiring.engine,
       reviewerAuthorized: async (_tx, reviewer) => !!user && user.id === reviewer.staffId && allowed(user, ["safety"], reviewer.app, "real"),
     });
+  }
+
+  private async localExchangeEnabled(e164: string): Promise<boolean> {
+    const person = await this.accounts.personFor(e164);
+    if (!person) return false;
+    const host = (await this.people.memberships(person.id)).find(m => m.state !== "removed" && m.state !== "invited"
+      && typeof m.profile?.lanesPreferences === "object" && m.profile.lanesPreferences !== null);
+    return (host?.profile.lanesPreferences as { exchangeEnabled?: unknown } | undefined)?.exchangeEnabled === true;
   }
 
   private async homeHelpSender(tx: SQL, rt: NetworkRuntime, memberId: MemberId, sender: string): Promise<boolean> {
@@ -1141,7 +1269,356 @@ export class NetworkService implements RuntimeHost {
       if (expired) this.log(`[alert] review SLA ${rt.id}: ${expired} selected photo(s) expired unsent before a review`);
     }
     if (PHOTO_APPS.includes(rt.app.id)) await this.weeklyBias(rt);
+    if (this.externalFallbackEnabled()) {
+      await this.proactiveColdStartFallbackTick(rt).catch(e => this.log(`[fallback] proactive cold-start pass waits (${rt.id}): ${(e as Error).message}`));
+    }
+    if (this.env.MEETUP_OAUTH_ACCESS_TOKEN?.trim() && this.runtimeFor(rt.app.id) === rt) {
+      await this.pollMeetupExternalEvents(rt.app.id).catch(e => this.log(`[external-events] meetup poll waits (${rt.id}): ${(e as Error).message}`));
+    }
     for (const f of this.tickListeners) await f().catch(e => this.log(`[tick] after-tick listener failed: ${(e as Error).message}`));
+  }
+
+  private externalFallbackEnabled(): boolean {
+    const raw = this.env.NETWORK_EXTERNAL_FALLBACK?.trim().toLowerCase();
+    return raw === "1" || raw === "true";
+  }
+
+  private fallbackDomainAndKind(appId: AppId, minor: boolean): { domain: ExternalRecDomain; kind: ExternalRecKind } {
+    if (minor) return { domain: "friendship", kind: "ExtPublicMunicipalEvent" };
+    if (appId === "slop") return { domain: "dating", kind: "ExtDatingSingles" };
+    if (appId === "peon") return { domain: "business", kind: "ExtJobOrGig" };
+    return { domain: "friendship", kind: "ExtPublicEvent" };
+  }
+
+  private async emitSupplyGap(signal: SupplyGapPocketSignal): Promise<void> {
+    this.recentSupplyGapSignals.push(signal);
+    if (this.recentSupplyGapSignals.length > 100) this.recentSupplyGapSignals.shift();
+    this.log(`[supply-gap] ${signal.city}:${signal.domain} adults=${signal.distinctAdults} tags=${signal.tags.join(",")}`);
+    await recordSupplyGapSignalToMarketing(this.sql, signal).catch(err =>
+      this.log(`[supply-gap] failed to persist signal (${signal.city}/${signal.domain}): ${(err as Error).message}`),
+    );
+    for (const listener of this.supplyGapListeners) {
+      await listener(signal);
+    }
+  }
+
+  async proactiveColdStartFallbackTick(rt: NetworkRuntime): Promise<number> {
+    if (!this.externalFallbackEnabled() || !isCity(rt.city)) return 0;
+    const now = this.clock.now();
+    const city = rt.city as City;
+    const appId = rt.app.id;
+    const activeMembers = await rt.scoped(tx => tx<{
+      id: string;
+      age: number | null;
+      home_area: string | null;
+      joined_at: Date;
+    }[]>`
+      select m.id, coalesce(a.age, m.age) as age, m.home_area, m.joined_at
+      from network.members m
+      left join platform.matching_ages a on a.app_id = m.app_id and a.member_id = m.id
+      where m.app_id = ${appId}
+        and m.home_city = ${city}
+        and m.account_status = 'active'
+        and not m.opted_out
+      order by m.joined_at asc, m.id asc
+    `);
+    if (activeMembers.length === 0) return 0;
+    const activePersonas = (appId === "slop" || appId === "friends")
+      ? (await this.meetup.listMatchmakerPersonas(city, appId).catch(() => [])).filter(p => p.status === "active")
+      : [];
+    const eligibleProspects = (appId === "slop" || appId === "friends")
+      ? await this.meetup.listEligibleExternalProspects(city, appId, now, { maxRecontacts: 2, limit: 50 }).catch(() => [])
+      : [];
+    const activeOppMembers = new Set<string>();
+    const bestOppScoreByMember = new Map<string, number>();
+    for (const opp of rt.net.opps.values()) {
+      const scaled = Math.max(0, Math.min(1000, Math.round((opp.score ?? 0) * 1000)));
+      if (opp.stage === "probing" || opp.stage === "scheduled") {
+        for (const p of opp.participants) {
+          activeOppMembers.add(p);
+          bestOppScoreByMember.set(p, Math.max(bestOppScoreByMember.get(p) ?? 0, scaled));
+        }
+      } else if (opp.stage === "review") {
+        for (const p of opp.participants) {
+          bestOppScoreByMember.set(p, Math.max(bestOppScoreByMember.get(p) ?? 0, scaled));
+        }
+      }
+    }
+    const adultActiveCount = activeMembers.filter(m => !isMinor(m.age ?? 0) && canJoin(m.age ?? 0)).length;
+    const minorActiveCount = activeMembers.filter(m => isMinor(m.age ?? 0) && canJoin(m.age ?? 0)).length;
+    let delivered = 0;
+    const adultGapTags = new Set<string>();
+    let waitingAdults = 0;
+    const parseMemberGender = (tags: readonly string[]): MemberGender => {
+      for (const raw of tags) {
+        const t = raw.toLowerCase();
+        if (t === "slop:gender:woman" || t === "gender:woman" || t === "woman") return "woman";
+        if (t === "slop:gender:man" || t === "gender:man" || t === "man") return "man";
+        if (t === "slop:gender:nonbinary" || t === "gender:nonbinary" || t === "nonbinary") return "nonbinary";
+      }
+      return "unknown";
+    };
+    const parseMemberSeeks = (tags: readonly string[]): MemberGender[] => {
+      const out = new Set<MemberGender>();
+      for (const raw of tags) {
+        const t = raw.toLowerCase();
+        if (t === "slop:seeks:woman" || t === "seeks:woman") out.add("woman");
+        if (t === "slop:seeks:man" || t === "seeks:man") out.add("man");
+        if (t === "slop:seeks:nonbinary" || t === "seeks:nonbinary") out.add("nonbinary");
+      }
+      return [...out];
+    };
+    for (const member of activeMembers) {
+      const memberId = member.id as MemberId;
+      const age = member.age ?? 0;
+      if (!canJoin(age)) continue;
+      const hoursWaited = Math.floor((now - member.joined_at.getTime()) / HOUR);
+      if (hoursWaited < 24) continue;
+      if (activeOppMembers.has(memberId)) continue;
+      const minor = isMinor(age);
+      const { domain, kind } = this.fallbackDomainAndKind(appId, minor);
+      const allFacets = await rt.scoped(tx => tx<{ kind: string; tags: string[]; value: string; privacy_scope: string }[]>`
+        select kind, tags, value, privacy_scope from network.facets
+        where app_id = ${appId} and member_id = ${memberId}
+          and status = 'confirmed'
+      `).catch(() => []);
+      const shareableFacets = allFacets.filter(f =>
+        (f.kind === "interest" || f.kind === "preference" || f.kind === "intent")
+        && (f.privacy_scope === "matchable" || f.privacy_scope === "shareable"),
+      );
+      const tags = [...new Set(shareableFacets.flatMap(f => f.tags ?? []).filter(Boolean))].slice(0, 8);
+      const allTagLower = new Set(allFacets.flatMap(f => f.tags ?? []).map(t => t.trim().toLowerCase()));
+      const privateFactValues = allFacets
+        .filter(f => f.privacy_scope === "agent_private" && typeof f.value === "string" && f.value.trim().length >= 4)
+        .map(f => f.value.trim());
+      const memberGuard = new LeakGuard({
+        forbidden: privateFactValues,
+        facts: privateFactValues,
+        canaries: [],
+        contacts: false,
+      });
+      const qualifiedLocalCount = minor
+        ? Math.max(0, minorActiveCount - 1)
+        : Math.max(0, adultActiveCount - 1);
+      const recordedBestScore = bestOppScoreByMember.get(memberId) ?? 0;
+      const baselineInNetworkScore = recordedBestScore > 0
+        ? recordedBestScore
+        : qualifiedLocalCount >= externalDefaultMinInNetwork
+          ? (appId === "friends" ? 500 : 560)
+          : 0;
+      const externalScoutOptIn = !minor
+        && !allTagLower.has("external_scout_opt_out")
+        && (
+          allTagLower.has("external_scout_opt_in")
+          || allTagLower.has("external_sourcing_opt_in")
+          || this.env.NETWORK_EXTERNAL_SCOUT_OPT_IN === "1"
+        );
+      const openTickets = (!minor && (appId === "slop" || appId === "friends"))
+        ? await this.meetup.countOpenSourcingTickets(appId, memberId).catch(() => 0)
+        : 0;
+      const memberGender = parseMemberGender([...allTagLower]);
+      const memberSeeks = parseMemberSeeks([...allTagLower]);
+      const targetProspectGender: MemberGender = memberSeeks[0] ?? (memberGender === "woman" ? "man" : memberGender === "man" ? "woman" : "unknown");
+      const memberCriteria: ExternalProspectMemberCriteria = {
+        app: appId,
+        city,
+        age,
+        gender: memberGender,
+        ...(memberSeeks.length > 0 ? { seeks: memberSeeks } : {}),
+        ...(member.home_area ? { neighborhood: member.home_area } : {}),
+        tags,
+      };
+      let bestProspect: { stored: (typeof eligibleProspects)[number]; score: number } | undefined;
+      if (!minor && (appId === "slop" || appId === "friends") && eligibleProspects.length > 0) {
+        for (const stored of eligibleProspects) {
+          const persona = activePersonas.find(p => p.id === stored.assignedPersonaId);
+          const record: ExternalProspectRecord = {
+            id: stored.id,
+            city: stored.city,
+            sourcePlatform: stored.sourcePlatform,
+            assignedPersonaId: stored.assignedPersonaId,
+            assignedPersonaGender: persona?.gender ?? "female",
+            dedupeHash: stored.dedupeHash,
+            ...(stored.phoneHash ? { phoneHash: stored.phoneHash } : {}),
+            firstName: stored.firstName,
+            statedAge: stored.statedAge,
+            gender: stored.gender,
+            seeks: stored.seeks,
+            neighborhood: stored.neighborhood,
+            facets: Object.fromEntries(
+              Object.entries(stored.facets).filter(([, v]) => typeof v === "string" || typeof v === "boolean") as Array<[string, string | boolean]>,
+            ),
+            consentState: stored.consentState,
+            createdAtMs: stored.createdAt,
+            lastContactAtMs: stored.updatedAt,
+            expiresAtMs: stored.expiresAt,
+            recontactCount: stored.recontactCount,
+            inviteAttempts: stored.inviteAttempts,
+            held: false,
+            redFlagged: false,
+          };
+          const scored = scoreExternalProspect(memberCriteria, record, now);
+          if (scored.admissible && scored.score >= EXTERNAL_PROSPECT_QUALITY_FLOOR) {
+            if (!bestProspect || scored.score > bestProspect.score) {
+              bestProspect = { stored, score: scored.score };
+            }
+          }
+        }
+      }
+      const route = evaluateOpportunityRoute({
+        app: appId,
+        age,
+        isMinor: minor,
+        qualifiedLocalCount,
+        bestInNetworkScore: baselineInNetworkScore,
+        waitHours: hoursWaited,
+        externalSourcingEligible: externalScoutOptIn && activePersonas.length > 0 && openTickets === 0,
+        ...(bestProspect ? { bestExternalProspectScore: bestProspect.score } : {}),
+        externalRecAllowed: true,
+        bestExternalRecScore: 600,
+      });
+      if (route.proactiveExternalSunset || route.route === "in_network") {
+        continue;
+      }
+      if (!minor) {
+        waitingAdults++;
+        for (const tag of tags) adultGapTags.add(tag);
+      }
+      if (route.route === "external_recs_concierge" || route.route === "external_prospect_warm_invite") {
+        const ext = await rt.scoped(tx => this.fallback.fetchRecommendations(tx, {
+          appId,
+          memberId,
+          memberAge: age,
+          city,
+          domain,
+          kind,
+          candidateTags: tags,
+          ...(member.home_area ? { memberNeighborhood: member.home_area } : {}),
+          inNetworkCount: qualifiedLocalCount,
+          hoursWaited,
+          limit: 3,
+        })).catch(() => undefined);
+        if (ext?.triggered && ext.recs.length > 0 && ext.body) {
+          const leakReasons = rt.checkProactiveExternalFallback(memberId, ext.body, ext.publicLinks);
+          if (leakReasons.length === 0 && memberGuard.check(ext.body, { exceptOwner: memberId }).length === 0) {
+            const sendId = `coldstart:${appId}:${memberId}:${Math.floor(now / DAY)}`;
+            rt.registerColdStartLinks(sendId, ext.publicLinks);
+            await rt.unitOfWork(() => {
+              rt.system(memberId, sendId, ext.body!, "proactive", "external_fallback");
+            }).catch(() => {});
+            delivered++;
+          } else if (leakReasons.length > 0) {
+            this.log(`[alert] proactive external fallback blocked by leak guard (${rt.id} ${memberId}): ${leakReasons.join(",")}`);
+          }
+        }
+      }
+      if (!minor && (appId === "slop" || appId === "friends") && activePersonas.length > 0 && externalScoutOptIn) {
+        const canSource = rt.net.canTriggerExternalSourcingFor(memberId, {
+          eligibleLocalPairs: qualifiedLocalCount,
+          topScoreScaled: baselineInNetworkScore,
+          strongThresholdScaled: route.strongThreshold,
+          externalScoutOptIn,
+          activeSourcingTickets: openTickets,
+        });
+        if (canSource) {
+          const routed = DEFAULT_MATCHMAKER_REGISTRY.selectPersona({
+            city,
+            app: appId,
+            memberGender,
+            targetProspectGender,
+            tieBreakSeed: `${appId}:${city}:${memberId}`,
+          });
+          const persona = (bestProspect ? activePersonas.find(p => p.id === bestProspect!.stored.assignedPersonaId) : undefined)
+            ?? (routed ? activePersonas.find(p => p.id === routed.id || p.gender === routed.gender) : undefined)
+            ?? activePersonas[0]!;
+          const ticketRes = await this.meetup.upsertSourcingTicket(appId, {
+            id: `sourcing:${appId}:${city}:${memberId}`,
+            appId,
+            city,
+            memberId,
+            assignedPersonaId: persona.id,
+            ...(bestProspect ? { prospectId: bestProspect.stored.id, prospectDedupeHash: bestProspect.stored.dedupeHash } : {}),
+            state: "member_sparse",
+            nowMs: now,
+          }).catch(() => undefined);
+          if (ticketRes?.ok && bestProspect) {
+            await this.meetup.upsertExternalProspect(appId, {
+              id: bestProspect.stored.id,
+              city: bestProspect.stored.city,
+              sourcePlatform: bestProspect.stored.sourcePlatform,
+              assignedPersonaId: bestProspect.stored.assignedPersonaId,
+              dedupeHash: bestProspect.stored.dedupeHash,
+              phoneHash: bestProspect.stored.phoneHash,
+              firstName: bestProspect.stored.firstName,
+              statedAge: bestProspect.stored.statedAge,
+              gender: bestProspect.stored.gender,
+              seeks: bestProspect.stored.seeks,
+              neighborhood: bestProspect.stored.neighborhood,
+              facets: bestProspect.stored.facets,
+              consentState: bestProspect.stored.consentState,
+              expiresAt: bestProspect.stored.expiresAt,
+              incrementRecontactCount: true,
+              nowMs: now,
+            }).catch(() => {});
+          }
+        }
+      }
+    }
+    if (waitingAdults > 0) {
+      const { domain } = this.fallbackDomainAndKind(appId, false);
+      await this.emitSupplyGap({
+        city,
+        domain,
+        tags: [...adultGapTags].sort().slice(0, 8),
+        distinctAdults: waitingAdults,
+        engagementCount: delivered,
+        observedAt: now,
+      });
+    }
+    return delivered;
+  }
+
+  private async pollMeetupExternalEvents(appId?: AppId): Promise<number> {
+    const token = this.env.MEETUP_OAUTH_ACCESS_TOKEN?.trim();
+    if (!token) return 0;
+    const now = this.clock.now();
+    const events = (await this.meetup.listActiveMeetupExternalEvents(now))
+      .filter(e => (!appId || e.appId === appId) && !!e.externalEventId);
+    let recorded = 0;
+    for (const ev of events) {
+      const polled = await dispatchMeetupPollRsvps(ev.externalEventId!, token, {
+        fetchImpl: this.externalEventFetch,
+        allowLiveNetwork: true,
+        env: this.env,
+        fallbackIso: new Date(now).toISOString(),
+      }).catch(() => undefined);
+      if (!polled?.ok) continue;
+      if (polled.poll.cancelled) {
+        await this.sql`
+          update platform.external_events
+          set status = 'cancelled', updated_at = ${new Date(now)}
+          where id = ${ev.id} and status in ('published', 'active')
+        `;
+        await this.meetup.releaseVenueConcurrentHold(`ext_event:${ev.id}`).catch(() => {});
+        await this.notifyExternalEventCancellation(ev, "anchor_drop", now);
+        continue;
+      }
+      for (const rsvp of polled.poll.rsvps) {
+        const res = await this.meetup.recordExternalEventRsvp({
+          eventId: ev.id,
+          externalEventId: ev.externalEventId!,
+          platform: "meetup",
+          guestExternalId: rsvp.guestExternalId,
+          firstName: rsvp.firstName,
+          confirmedAdult18Plus: rsvp.confirmedAdult18Plus,
+          screeningAnswer: rsvp.screeningAnswerText,
+          providerStatus: rsvp.status,
+          nowMs: now,
+        }).catch(() => undefined);
+        if (res?.ok) recorded++;
+      }
+    }
+    return recorded;
   }
 
   onTick(fn: () => Promise<unknown>) { this.tickListeners.push(fn); }
@@ -1212,11 +1689,16 @@ export class NetworkService implements RuntimeHost {
     }
     await this.runtimeFor("peon")?.scoped(tx => purgePeonSearchDrafts(tx, this.clock.now()))
       .catch(() => this.log("[purge] Peon search draft expiry waits for retry"));
+    await this.runtimeFor("peon")?.scoped(tx => purgePeonGigDrafts(tx, this.clock.now()))
+      .catch(() => this.log("[purge] Peon gig draft expiry waits for retry"));
+    await this.runtimeFor("ntwrk")?.scoped(tx => purgeExpiredExchangeItems(tx, this.clock.now()))
+      .catch(() => this.log("[purge] Exchange item expiry waits for retry"));
+    await purgeExpiredExternalRecCache(this.sql, this.clock.now())
+      .catch(() => this.log("[purge] External rec cache expiry waits for retry"));
     const n = await this.people.purge(this.clock.now() - platformKeepMs).catch(e => { this.log(`[purge] failed: ${(e as Error).message}`); return 0; });
     // The inbox keeps handled ids a week (dedupe); the line keeps no counters for an address that is nobody's phone.
     await this.inbox.purge(this.clock.now() - inboxKeepMs).catch(e => this.log(`[purge] inbox failed: ${(e as Error).message}`));
     await this.lineAdapter()?.purge?.().catch(e => { this.log(`[purge] line counters failed: ${(e as Error).message}`); return 0; });
-    await this.photos.sweep().catch(e => this.log(`[purge] photos failed: ${(e as Error).message}`));
     await this.meetup.purgeExpiredProspects(this.clock.now()).catch(e => this.log(`[purge] expired prospects failed: ${(e as Error).message}`));
     await this.meetup.releaseExpiredVenueHolds(this.clock.now()).catch(e => this.log(`[purge] venue holds failed: ${(e as Error).message}`));
     await purgeExpiredVenueCache(this.sql, this.clock.now()).catch(() => this.log("[purge] expired venue cache waits for retry"));
@@ -1231,38 +1713,76 @@ export class NetworkService implements RuntimeHost {
     return flag !== "0" && flag !== "false" && flag !== "off";
   }
 
+  private async notifyExternalEventCancellation(
+    event: { id: string; appId: AppId; title: string; startAt: number },
+    reason: "anchor_drop" | "low_quorum",
+    atMs: number,
+    explicitMemberIds?: readonly string[],
+  ): Promise<number> {
+    const notify = this.notify;
+    if (!notify) return 0;
+    const rt = this.runtimeFor(event.appId);
+    if (!rt) return 0;
+    const memberIds = explicitMemberIds
+      ? [...new Set(explicitMemberIds)]
+      : await this.meetup.listConfirmedExternalEventParticipants(event.appId, event.id).catch(() => []);
+    if (memberIds.length === 0) return 0;
+    let sent = 0;
+    for (const memberId of memberIds) {
+      await rt.scoped(async tx => {
+        const [member] = await tx<{ person_id: string }[]>`select enrollment.person_id::text as person_id
+          from network.members member
+          join platform.memberships enrollment
+            on enrollment.app_id = member.app_id and enrollment.member_id = member.id and enrollment.person_id = member.person_id
+          where member.app_id = ${event.appId} and member.id = ${memberId}
+            and member.account_status <> 'removed' and enrollment.state <> 'removed'
+          for share of enrollment`;
+        if (!member) return;
+        const notice = {
+          personId: member.person_id,
+          app: event.appId,
+          eventType: "external_event_quorum_cancel",
+          subjectId: `ext_quorum:${event.id}`,
+          urgency: "urgent" as const,
+          summary: formatAnchorOrQuorumCancel(reason, { activity: event.title }),
+          expiresAt: event.startAt,
+        };
+        if (notify.store instanceof PgNotifyStore) {
+          const exists = await tx`select 1 from notify.inbox_items where dedupe_key = ${dedupeKey(notice)}`;
+          if (exists.length) return;
+          const inbox = new Notifier(new PgNotifyStore(tx), { get: async () => undefined }, notify.cfg);
+          await inbox.add(notice, atMs);
+        } else {
+          await notify.add(notice, atMs);
+        }
+        sent++;
+      }).catch(() => this.log(`[external-events] cancel notice waits for retry (${event.id}:${memberId})`));
+    }
+    return sent;
+  }
+
   async runExternalEventT24QuorumHook(now = this.clock.now()): Promise<{ checked: number; cancelledNoAnchor: string[]; cancelledLowQuorum: string[]; kept: string[] }> {
     if (!this.externalEventsEnabled()) return { checked: 0, cancelledNoAnchor: [], cancelledLowQuorum: [], kept: [] };
-    const preCandidates = await this.sql<{
-      id: string; app_id: string; title: string; anchor_member_id: string | null; start_at: Date;
-    }[]>`select id, app_id, title, anchor_member_id, start_at
-      from platform.external_events
-      where status in ('published', 'active') and start_at > ${new Date(now)}`;
-    const byId = new Map(preCandidates.map(ev => [ev.id, ev]));
     const swept = await this.meetup.sweepExternalEventT24Quorum(now, tx => this.accountsFor(tx));
-    const cancelled: Array<{ id: string; reason: "anchor_drop" | "low_quorum" }> = [
-      ...swept.cancelledNoAnchor.map(id => ({ id, reason: "anchor_drop" as const })),
-      ...swept.cancelledLowQuorum.map(id => ({ id, reason: "low_quorum" as const })),
-    ];
-    for (const item of cancelled) {
-      const ev = byId.get(item.id);
-      if (!ev) continue;
-      this.log(`[external-events] T-24h quorum check ${ev.id} -> ${item.reason === "anchor_drop" ? "cancel_no_anchor" : "cancel_low_quorum"}`);
-      if (!this.notify || !ev.anchor_member_id || !isAppId(ev.app_id)) continue;
-      const rt = this.runtimeFor(ev.app_id);
-      if (!rt) continue;
-      const [row] = await rt.scoped(tx => tx<{ person_id: string | null }[]>`select person_id::text as person_id from network.members where app_id=${ev.app_id} and id=${ev.anchor_member_id!}`);
-      if (!row?.person_id) continue;
-      const summary = formatAnchorOrQuorumCancel(item.reason, { activity: ev.title });
-      await this.notify.add({
-        personId: row.person_id,
-        app: ev.app_id,
-        eventType: "external_event_quorum_cancel",
-        subjectId: `ext_quorum:${ev.id}`,
-        urgency: "urgent",
-        summary,
-        expiresAt: ev.start_at.getTime(),
-      }, now).catch(e => this.log(`[external-events] quorum notice skipped (${ev.id}): ${(e as Error).message}`));
+    for (const id of swept.cancelledNoAnchor) this.log(`[external-events] T-24h quorum check ${id} -> cancel_no_anchor`);
+    for (const id of swept.cancelledLowQuorum) this.log(`[external-events] T-24h quorum check ${id} -> cancel_low_quorum`);
+    if (!this.notify) return swept;
+
+    const events = await this.sql<{
+      id: string; app_id: string; title: string; anchor_member_id: string | null; start_at: Date; updated_at: Date;
+      status: "cancelled_no_anchor" | "cancelled_low_quorum";
+    }[]>`select id, app_id, title, anchor_member_id, start_at, updated_at, status from platform.external_events
+      where status in ('cancelled_no_anchor', 'cancelled_low_quorum')
+        and start_at > ${new Date(now)}
+      order by start_at, id`;
+    for (const event of events) {
+      if (!isAppId(event.app_id)) continue;
+      const reason = event.status === "cancelled_no_anchor" ? "anchor_drop" : "low_quorum";
+      await this.notifyExternalEventCancellation(
+        { id: event.id, appId: event.app_id, title: event.title, startAt: event.start_at.getTime() },
+        reason,
+        event.updated_at.getTime(),
+      );
     }
     return swept;
   }
@@ -1349,13 +1869,36 @@ export class NetworkService implements RuntimeHost {
     return body.split(` (${address})`).join("").split(address).join(" ").replace(/\s+/g, " ").trim().slice(0, networkTextSummaryLimit) || "An update from the Network.";
   }
 
-  async updatesFor(personId: string, app: AppId, surface: Surface, token: string | undefined, passesLeakGate: (summary: string) => boolean): Promise<Array<{ summary: string; at: string; kind: string }>> {
+  async updatesFor(
+    personId: string,
+    app: AppId,
+    surface: Surface,
+    token: string | undefined,
+    passesLeakGate: (summary: string) => boolean,
+    feedback?: ExternalFeedbackInput,
+  ): Promise<PublicUpdate[]> {
+    if (feedback && feedback.recId && feedback.action) {
+      const m = await this.people.getMembership(personId, app);
+      const rt = m && await this.runtimeOfMember(app, m.memberId);
+      if (m && rt) {
+        const phoneHashes = await this.people.phoneHashesOf(personId).catch(() => []);
+        const standing = await this.people.ageStanding(personId, phoneHashes[0] ?? null);
+        const age = effectiveAgeAt(standing, this.clock.now()) ?? 0;
+        await rt.scoped(tx => this.fallback.recordVerifiedMemberFeedback(tx, {
+          appId: app,
+          memberId: m.memberId as MemberId,
+          memberAge: age,
+          recId: feedback.recId,
+          action: feedback.action,
+        })).catch(e => this.log(`[fallback] feedback record failed: ${(e as Error).message}`));
+      }
+    }
     if (!this.notify) return [];
     const items = await this.notify.readUpdates(personId, surface, this.clock.now(), token, {
       app,
       ...this.gatedUpdateRead(items => this.sql.begin(async tx => {
         await tx`select set_config('app.app_id',${app},true)`;
-        return this.inboxUpdateOutcomes(tx, personId, app, items, passesLeakGate);
+        return this.inboxUpdateOutcomes(tx, personId, app, items, summary => passesLeakGate(summary));
       })),
     });
     return items.map(i => ({ summary: i.summary, at: new Date(i.createdAt).toISOString(), kind: i.eventType }));
@@ -1528,7 +2071,7 @@ export class NetworkService implements RuntimeHost {
       for (const r of rows) {
         const to = rt.addressOf(r.id);
         if (!to) continue;
-        this.notifyTargets.set(normalizeAddress(to), { rt, memberId: r.id });
+        this.notifyTargets.set(personId, { rt, memberId: r.id });
         const rawPrefs = r.prefs && typeof r.prefs === "object" ? r.prefs : {};
         const nested = rawPrefs.surfacePrefs && typeof rawPrefs.surfacePrefs === "object" ? rawPrefs.surfacePrefs as Record<string, unknown> : undefined;
         const rawChannel = nested?.channel ?? rawPrefs.notifyChannel ?? rawPrefs.channel;
@@ -1560,12 +2103,54 @@ export class NetworkService implements RuntimeHost {
    * The notify scheduler's own texts go out as a unit of work on the member's network, so delivery
    * applies the platform consent ledger, the member's opt-out and the person cap like every other send.
    */
-  private notifySink(): OutboundSink {
+  private notifySink(store: NotifyStore): OutboundSink {
     return {
-      enqueue: async x => {
-        const target = this.notifyTargets.get(normalizeAddress(x.to));
-        if (!target) { this.log(`[notify] no network member for a delivery (${x.idempotencyKey}): not sent`); return; }
-        await target.rt.unitOfWork(() => target.rt.system(target.memberId, x.idempotencyKey, x.text, x.kind, "notify"));
+      commit: async (plan, record, weeklyCap) => {
+        const target = this.notifyTargets.get(plan.personId);
+        if (!target) return false;
+        const { rt, memberId } = target;
+        const { deliveryId, to, text, personId } = plan;
+        const kind = plan.countsTowardCap ? "proactive" : "transactional";
+        const stageMessage = () => rt.system(memberId, deliveryId, text, kind, "notify");
+        if (!(store instanceof PgNotifyStore) || store.sql !== this.sql) {
+          if (!await store.recordDelivery(record, weeklyCap)) return false;
+          await rt.unitOfWork(stageMessage);
+          return true;
+        }
+
+        let recorded = false;
+        await rt.unitOfWork(() => {
+          rt.unit.memberCommand = async tx => {
+            if (rt.addressOf(memberId) !== to) return;
+            const [person] = await tx`select id from platform.people
+              where id = ${personId}::uuid and deleted_at is null and phone_hash = ${this.phoneKey(to)} for update`;
+            if (!person) return;
+            const [member] = await tx`select member.id from network.members member
+              join platform.memberships enrollment on enrollment.app_id = member.app_id
+                and enrollment.member_id = member.id and enrollment.person_id = member.person_id
+              join platform.phone_identities phone on phone.person_id = member.person_id
+                and phone.e164 = ${to} and phone.hold is null
+              where member.app_id = ${rt.app.id} and member.id = ${memberId} and member.person_id = ${personId}::uuid
+                and not member.opted_out and member.account_status not in ('removed', 'invited')
+                and enrollment.state not in ('removed', 'invited')
+              for update of member for share of enrollment, phone`;
+            if (!member) return;
+            recorded = await store.recordDeliveryIn(tx, record, weeklyCap);
+            if (recorded) stageMessage();
+          };
+          rt.unit.completeAction = async tx => {
+            if (!recorded) return;
+            const [message] = await tx`select 1 from network.messages where app_id = ${rt.app.id}
+              and id = ${deliveryId} and member_id = ${memberId} and type = 'notify'`;
+            if (!message) throw new Error("The notification message was not persisted");
+            if (rt.adapter.enqueue) {
+              const [outbound] = await tx`select 1 from platform.outbound
+                where app_id = ${rt.app.id} and id = ${deliveryId} and member_id = ${memberId}`;
+              if (!outbound) throw new Error("The notification outbox row was not persisted");
+            }
+          };
+        });
+        return recorded;
       },
     };
   }
@@ -1611,7 +2196,7 @@ export class NetworkService implements RuntimeHost {
     if (!this.notify) return;
     const now = this.clock.now();
     await this.notify.sweep(now);
-    await this.notify.dispatch(now, this.notifySink());
+    await this.notify.dispatch(now, this.notifySink(this.notify.store));
   }
 
   async consentRefused(rt: NetworkRuntime, batch: Outbound[]): Promise<Set<string>> {
@@ -1736,6 +2321,52 @@ export class NetworkService implements RuntimeHost {
       await this.photoRelay.endFor(personId);
       await this.photos.deleteFor(personId);
       await this.dropRatings(personId);
+      if (this.trajectoryWriter) {
+        await this.trajectoryWriter.shredPerson(personId).catch(e => this.log(`[trajectory] shred failed: ${(e as Error).message}`));
+      }
+      await this.sql`delete from platform.member_work_modes where person_id = ${personId}::uuid`
+        .catch(e => this.log(`[age-lowered] member_work_modes cleanup failed: ${(e as Error).message}`));
+      for (const m of await this.people.memberships(personId)) {
+        const lanesPrefs = m.profile?.lanesPreferences;
+        if (lanesPrefs && typeof lanesPrefs === "object" && !Array.isArray(lanesPrefs)) {
+          const lp = lanesPrefs as Record<string, unknown>;
+          const safePublicTags = Array.isArray(lp.publicTags)
+            ? lp.publicTags.filter((tagId): tagId is string => {
+                if (typeof tagId !== "string") return false;
+                const node = TAG_BY_ID.get(tagId);
+                return !!node && node.teenAllowed && node.allAgesSafe && !node.adultSubstance && !node.sensitive && !isProtectedCulturalFacet(TAG_FACET_TO_SPEC[node.facet]);
+              })
+            : undefined;
+          const nextProfile = { ...m.profile };
+          if (safePublicTags && safePublicTags.length > 0 && m.app !== "slop" && m.app !== "peon") {
+            nextProfile.lanesPreferences = { publicTags: safePublicTags };
+          } else {
+            delete nextProfile.lanesPreferences;
+          }
+          await this.people.putMembership({ ...m, profile: nextProfile })
+            .catch(e => this.log(`[age-lowered] membership profile cleanup failed (${m.app}): ${(e as Error).message}`));
+        }
+        const rt = this.runtimeFor(m.app);
+        if (!rt) continue;
+        this.fallback.clearMemberSession(m.app, m.memberId as MemberId);
+        await rt.scoped(async tx => {
+          if (m.app === "slop" || m.app === "peon") {
+            await tx`delete from network.entity_tags where app_id = ${m.app} and member_id = ${m.memberId}`;
+          } else {
+            const rows = await tx<{ tag_id: string; polarity: string }[]>`select tag_id, polarity from network.entity_tags where app_id = ${m.app} and member_id = ${m.memberId}`;
+            for (const row of rows) {
+              const node = TAG_BY_ID.get(row.tag_id);
+              if (!node || !node.teenAllowed || !node.allAgesSafe || node.adultSubstance || node.sensitive || isProtectedCulturalFacet(TAG_FACET_TO_SPEC[node.facet])) {
+                await tx`delete from network.entity_tags where app_id = ${m.app} and member_id = ${m.memberId} and tag_id = ${row.tag_id} and polarity = ${row.polarity}`;
+              }
+            }
+          }
+          await tx`delete from network.peon_gig_drafts where app_id = ${m.app} and member_id = ${m.memberId}`;
+          await tx`delete from network.peon_gig_outcomes where app_id = ${m.app} and (poster_id = ${m.memberId} or worker_id = ${m.memberId}) and scam_flagged = false`;
+          await tx`delete from network.exchange_items where app_id = ${m.app} and member_id = ${m.memberId}`;
+          await tx`delete from network.external_rec_feedback where app_id = ${m.app} and member_id = ${m.memberId} and (domain <> 'friendship' or provider <> 'municipal_opendata')`;
+        }).catch(e => this.log(`[age-lowered] member data cleanup failed (${m.app}): ${(e as Error).message}`));
+      }
     }
     if (confirmedUnderage(age)) return this.finishUnderageCleanup(personId);
     const recordedAge = (await this.people.getPerson(personId))?.lowestAge;
@@ -1749,6 +2380,7 @@ export class NetworkService implements RuntimeHost {
 
   private async finishUnderageCleanup(personId: string): Promise<void> {
     const at = this.clock.now();
+    await this.sql`delete from platform.member_work_modes where person_id = ${personId}::uuid`.catch(() => {});
     const memberships = await new PgPeopleStore(this.sql).beginUnderageCleanup(personId, at);
     if (!memberships.length) return;
     await this.photos.deleteFor(personId);
@@ -1758,6 +2390,7 @@ export class NetworkService implements RuntimeHost {
     }
     for (const erase of this.accountEraseListeners) await erase(personId);
     for (const membership of memberships) {
+      this.fallback.clearMemberSession(membership.app, membership.memberId as MemberId);
       if (!this.runtimeFor(membership.app)) continue;
       await this.forget(this.apps[membership.app], membership.memberId as MemberId);
       await this.people.forgetMembership(personId, membership.app, at, membership.memberId);
@@ -1809,14 +2442,16 @@ export class NetworkService implements RuntimeHost {
         landing_path = coalesce(excluded.landing_path, platform.signup_attribution.landing_path)`
       .catch(e => this.log(`[attribution] failed to record signup attribution (${appId}): ${(e as Error).message}`));
 
-    const webhookUrl = this.env.MARKETING_ATTRIBUTION_URL?.trim();
-    if (ctx.isAdultVerified && webhookUrl) {
-      void fetch(webhookUrl, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
+    const rawWebhookUrl = this.env.MARKETING_ATTRIBUTION_URL?.trim();
+    if (ctx.isAdultVerified && rawWebhookUrl) {
+      const webhookUrl = resolveMarketingAttributionUrl(rawWebhookUrl, this.env);
+      if (!webhookUrl) {
+        this.log(`[attribution] marketing webhook skipped: invalid url`);
+      } else {
+        const rawBody = JSON.stringify({
           app: appId,
           memberId: ctx.memberId,
+          dedupeKey: `net-signup:${appId}:${ctx.memberId}`,
           isAdultVerified: true,
           attribution: {
             utmSource: clip(ctx.attribution.utmSource),
@@ -1830,18 +2465,83 @@ export class NetworkService implements RuntimeHost {
             landingPath: clip(ctx.attribution.landingPath, 256),
           },
           at: at.toISOString(),
-        }),
-        signal: AbortSignal.timeout(3_000),
-      }).catch(e => this.log(`[attribution] marketing webhook skipped: ${(e as Error).message}`));
+        });
+        const headers: Record<string, string> = { "content-type": "application/json" };
+        const signingSecret = (this.env.MARKETING_ATTRIBUTION_SECRET ?? this.env.MARKETING_WEBHOOK_SECRET)?.trim();
+        if (signingSecret) {
+          const sig = createHmac("sha256", signingSecret).update(rawBody, "utf8").digest("hex");
+          headers["x-webhook-signature"] = sig;
+          headers["x-network-attribution-signature"] = `sha256=${sig}`;
+        }
+        const bearerToken = this.env.MARKETING_ATTRIBUTION_TOKEN?.trim();
+        if (bearerToken) {
+          headers["authorization"] = `Bearer ${bearerToken}`;
+        }
+        void fetch(webhookUrl, {
+          method: "POST",
+          redirect: "error",
+          headers,
+          body: rawBody,
+          signal: AbortSignal.timeout(3_000),
+        }).catch(e => this.log(`[attribution] marketing webhook skipped: ${(e as Error).message}`));
+      }
     }
   }
 
-  /** A web join (POST /api/join): the member row, then the welcome through the normal send path. */
+  private async convertExternalOnJoin(rt: NetworkRuntime, e164: string, memberId: MemberId, age: number): Promise<void> {
+    if (!canBeMatched(age) || isBusinessDomain(rt.app.id)) return;
+    const phoneHash = this.accounts.phoneHash(e164);
+    const now = this.clock.now();
+    const conv = await this.meetup.convertExternalProspectByPhoneHash(phoneHash, memberId, rt.app.id, now).catch(() => undefined);
+    if (!conv) return;
+    if (conv.convertedProspectIds.length || conv.closedTicketIds.length || conv.matchedEvents.length) {
+      this.log(`[conversion] ${rt.app.id}:${memberId} prospects=${conv.convertedProspectIds.length} tickets=${conv.closedTicketIds.length} events=${conv.matchedEvents.length}`);
+    }
+    const notify = this.notify;
+    if (!notify) return;
+    for (const waiting of conv.waitingMembers) {
+      const targetRt = this.runtimeFor(waiting.appId);
+      if (!targetRt || waiting.memberId === memberId) continue;
+      await targetRt.scoped(async tx => {
+        const [row] = await tx<{ person_id: string }[]>`
+          select enrollment.person_id::text as person_id
+          from network.members member
+          join platform.memberships enrollment
+            on enrollment.app_id = member.app_id and enrollment.member_id = member.id and enrollment.person_id = member.person_id
+          where member.app_id = ${waiting.appId} and member.id = ${waiting.memberId}
+            and member.account_status <> 'removed' and enrollment.state <> 'removed'
+        `;
+        if (!row) return;
+        const notice = {
+          personId: row.person_id,
+          app: waiting.appId,
+          eventType: "external_prospect_converted",
+          subjectId: `ext_conv:${waiting.ticketId}`,
+          urgency: "normal" as const,
+          summary: "Someone we scouted for your match request just joined the Network and is queued for review.",
+          expiresAt: now + 7 * DAY,
+        };
+        if (notify.store instanceof PgNotifyStore) {
+          const exists = await tx`select 1 from notify.inbox_items where dedupe_key = ${dedupeKey(notice)}`;
+          if (exists.length) return;
+          const inbox = new Notifier(new PgNotifyStore(tx), { get: async () => undefined }, notify.cfg);
+          await inbox.add(notice, now);
+        } else {
+          await notify.add(notice, now);
+        }
+      }).catch(() => {});
+    }
+  }
+
+  getRecentSupplyGapSignals(): readonly SupplyGapPocketSignal[] {
+    return [...this.recentSupplyGapSignals];
+  }
   private async joined(ctx: JoinHookContext) {
     const rt = this.runtimeForHome(ctx.app.id, ctx.input.homeCity ?? this.runtimeFor(ctx.app.id)?.city ?? "");
     if (!rt) throw new Error(`no network runs for ${ctx.app.id}`);
-    if (ctx.membership.state !== "active") return; // waitlist or a recycled number: staff first
+    if (ctx.membership.state !== "active") return;
     if (!await this.createMember(rt, ctx.membership, { ...ctx.input, age: ctx.age, recordedAge: ctx.recordedAge })) throw new JoinReviewRequired();
+    await this.convertExternalOnJoin(rt, ctx.e164, ctx.membership.memberId as MemberId, ctx.age);
     await this.welcomeBrowserJoin(rt, ctx);
   }
 
@@ -1856,6 +2556,7 @@ export class NetworkService implements RuntimeHost {
       if (!await store.saveSignupBirth(ctx.membership, ctx.e164, phoneHash, ctx.signupBirth, consent.at, tx)) throw new JoinReviewRequired();
       if (!canBeMatched(ctx.age)) await this.removeMinorMediaForSignup(tx, ctx.person.id);
     });
+    await this.convertExternalOnJoin(rt, ctx.e164, ctx.membership.memberId as MemberId, ctx.age);
     await this.welcomeBrowserJoin(rt, ctx).catch(() => this.log(`[join] browser welcome waits for inbound (${rt.id})`));
   }
 
@@ -1927,6 +2628,7 @@ export class NetworkService implements RuntimeHost {
         if (!canBeMatched(ctx.age)) await this.removeMinorMediaForSignup(tx, ctx.person.id);
       }
     });
+    await this.convertExternalOnJoin(rt, ctx.e164, ctx.membership.memberId as MemberId, ctx.age);
     // The token is consumed and attribution is durable. A failed welcome can retry independently,
     // and the joined profile follows whichever call sends the welcome.
     const project = memberReferral ? this.projectInvitationJoin(rt, ctx.membership.memberId) : this.projectSeedWelcome(rt, ctx.membership.memberId);
@@ -2070,10 +2772,26 @@ export class NetworkService implements RuntimeHost {
   onBan(fn: (phoneHashes: readonly string[]) => Promise<unknown> | unknown) { this.banListeners.push(fn); }
   eraseHooksRegistered(): boolean { return this.accountEraseListeners.length > 0; }
 
-  /** Leave one app: the Network forgets the member, then the save deletes every row that names them (the forget path). */
+  async handleExternalEventAnchorDrop(appId: AppId, memberId: MemberId) {
+    const at = this.clock.now();
+    const outcomes = await this.meetup.handleExternalEventAnchorDrop(appId, memberId, at).catch(() => []);
+    for (const outcome of outcomes) {
+      if (outcome.action === "cancelled_no_anchor") {
+        await this.notifyExternalEventCancellation(
+          { id: outcome.eventId, appId, title: outcome.title, startAt: outcome.startAt },
+          "anchor_drop",
+          at,
+          outcome.participantIds,
+        );
+      }
+    }
+    return outcomes;
+  }
+
   private async forget(app: AppInfo, memberId: MemberId, ordinaryLeavePersonId?: string) {
     const rt = await this.runtimeOfMember(app.id, memberId) ?? this.runtimeFor(app.id);
     if (!rt) return;
+    await this.handleExternalEventAnchorDrop(app.id, memberId);
     let quarantineReason: string | undefined;
     const at = this.clock.now();
     await rt.unitOfWork(async n => {
@@ -2136,8 +2854,17 @@ export class NetworkService implements RuntimeHost {
         left join network.monthly_gathering_attendance attendance on attendance.app_id=r.app_id
           and attendance.gathering_id=r.gathering_id and attendance.revision=r.revision and attendance.member_id=r.member_id
         where r.app_id=${a} and r.member_id=${memberId} order by g.starts_at, r.gathering_id` : undefined;
+      const entityTags = await tx<{ tag_id: string; facet: string; polarity: string; filter_mode: string; provenance: string; confirmed_by_member: boolean }[]>`
+        select tag_id, facet, polarity, filter_mode, provenance, confirmed_by_member from network.entity_tags
+        where app_id=${a} and member_id=${memberId} and privacy_scope <> 'agent_private'
+        order by tag_id, polarity`.catch(() => []);
+      const exchangeItems = a === "ntwrk"
+        ? await listMemberExchangeItems(tx, memberId, true).catch(() => [])
+        : [];
       return {
         member, facets, intents: [...intents], presence: [...presence], messages: [...messages], opportunities: [...opportunities],
+        ...(entityTags.length ? { entityTags: [...entityTags] } : {}),
+        ...(exchangeItems.length ? { exchangeItems } : {}),
         ...(gatherings && { gatherings: gatherings.map(gathering => ({
           gatheringId: gathering.gathering_id, revision: gathering.revision, venue: gathering.venue_name,
           startsAt: gathering.starts_at.toISOString(), endsAt: gathering.ends_at.toISOString(),
@@ -2307,8 +3034,11 @@ export class NetworkService implements RuntimeHost {
     const pending = e164 ? await this.pendingOf(e164, "join") : undefined;
     const alreadyInPendingApp = !!pending && mine.some(x => pendingMatchesApp(pending.app, x.app));
     const hasMembership = mine.length > 0;
+    const pendingDayKey = BirthDay.earliestDayKeyOf(this.clock.now());
+    const pendingChoice = pendingBirthChoice(pending);
     const answerHasAge = shouldReadPendingAnswer(!!pending, alreadyInPendingApp, hasMembership)
-      && parseJoinText(ev.text, this.appWords(), true, BirthDay.earliestDayKeyOf(this.clock.now())).age !== undefined;
+      && (parseJoinText(ev.text, this.appWords(), true, pendingDayKey).age !== undefined
+        || (pendingChoice !== undefined && birthChoiceAnswer(ev.text, pendingChoice, pendingDayKey) !== undefined));
     const safetyApp = await this.safetyRoute(mine, ev.text, answerHasAge);
     const fallback = checkFallbackRoute(explicit, {
       safetyClaim: !!safetyApp, hasPendingJoin: !!pending, alreadyInPendingApp, hasMembership, answerHasAge,
@@ -2386,7 +3116,7 @@ export class NetworkService implements RuntimeHost {
 
   /** A standalone app keyword, a prepared Peon signup, or an explicitly app-named Peon command. */
   namedApp(text: string): AppId | undefined {
-    if (namesPeonSearch(text)) return "peon";
+    if (namesPeonSearch(text) || namesPeonGigSearch(text)) return "peon";
     const lineBreak = text.indexOf("\n");
     if (lineBreak >= 0) {
       const header = text.slice(0, lineBreak).replace(/\r$/, "");
@@ -2520,7 +3250,7 @@ export class NetworkService implements RuntimeHost {
       if (banned || !memberId || !turn || ev.mediaUrls?.length) return gatheringRsvp ? "gathering_rsvp" : "gathering_followup";
       return this.memberUnit(rt, memberId, ev, rowId, undefined);
     }
-    if (!kw && isBusinessDomain(route.app) && peonSearchCommand(ev.text)) {
+    if (!kw && isBusinessDomain(route.app) && (peonSearchCommand(ev.text) || peonGigSearchCommand(ev.text))) {
       if (!memberId || !turn || ev.mediaUrls?.length) return "peon_candidate_search";
       return this.memberUnit(rt, memberId, ev, rowId, undefined);
     }
@@ -2613,7 +3343,22 @@ export class NetworkService implements RuntimeHost {
     if (route.reportReply === "ambiguous") return "handled";
     if (memberId) {
       const reply = kw === "help" ? app.brand.help : undefined;
-      if (!kw && e164 && /^\s*share\W*$/i.test(ev.text) && (await this.pendingOf(e164, "share", app.id))) return this.share(rt, app, memberId, e164, ev, rowId);
+      if (!kw && e164 && /^\s*share\W*$/i.test(ev.text)) {
+        if (await this.pendingOf(e164, "share", app.id)) return this.share(rt, app, memberId, e164, ev, rowId);
+        if (route.shared) {
+          const offers = (await Promise.all((await this.memberApps(ev.from)).map(async m => ({ m, offer: await this.pendingOf(e164, "share", m.app) })))).filter(x => x.offer);
+          const pick = offers.sort((a, b) => b.offer!.at - a.offer!.at)[0];
+          if (pick) {
+            const trt = await this.runtimeOfMember(pick.m.app, pick.m.memberId);
+            if (trt) {
+              if (trt !== rt) await trt.identities();
+              const tid = trt.memberOf(ev.from) ?? pick.m.memberId;
+              if (turn) { turn.app = pick.m.app; turn.memberId = tid; }
+              return this.share(trt, this.apps[pick.m.app], tid, e164, ev, rowId);
+            }
+          }
+        }
+      }
       if (!kw && e164 && /^\s*unshare\W*$/i.test(ev.text)) return this.unshare(rt, app, memberId, e164, ev, rowId);
       // The answer to The Network's "what are you looking for?": enroll in the apps they named.
       if (!intentCommand && !controls && !calendar && !travel && !soloEvents && contributionPage === undefined && shouldReadLookingFor(!!kw, !!profileRead, app.id === "ntwrk") && e164 && (await this.pendingOf(e164, "looking_for"))) {
@@ -2694,7 +3439,11 @@ export class NetworkService implements RuntimeHost {
     if (!turn || !firstContactMayCheckAge(true, nonMember, banned)) return;
     let pending = await this.pendingOf(e164, "join");
     if (pending && !pendingMatchesApp(pending.app, app.id)) pending = undefined;
-    const age = parseJoinText(ev.text, this.appWords(), !!pending, BirthDay.earliestDayKeyOf(this.clock.now())).age ?? pending?.age ?? undefined;
+    const noticeDayKey = BirthDay.earliestDayKeyOf(this.clock.now());
+    const noticeSaid = parseJoinText(ev.text, this.appWords(), !!pending, noticeDayKey);
+    const noticeChoice = pendingBirthChoice(pending);
+    const noticeChosen = noticeSaid.age === undefined && noticeChoice ? birthChoiceAnswer(ev.text, noticeChoice, noticeDayKey) : undefined;
+    const age = noticeSaid.age ?? (noticeChosen === undefined ? undefined : ageOnDay(noticeChosen, noticeDayKey)) ?? pending?.age ?? undefined;
     const floor = await this.accounts.lowestAge(e164, person);
     if (!firstContactNoticeAllowed(true, nonMember, banned,
       age === undefined || joinAgeCheck(age, floor, app).ok, floor === undefined || canJoin(floor))) return;
@@ -2714,15 +3463,91 @@ export class NetworkService implements RuntimeHost {
    * booked date, not a block or a report (InboundMessage.source). Only for a live membership; it
    * never creates a member. The text is the member's.
    */
-  async submitProfile(personId: string, appId: AppId, e164: string, text: string, options?: { allowOnboardingReply?: boolean }): Promise<"accepted" | "not_member"> {
+  async submitProfile(
+    personId: string,
+    appId: AppId,
+    e164: string,
+    text: string,
+    options?: { allowOnboardingReply?: boolean; extras?: SubmitProfileExtras },
+  ): Promise<"accepted" | "not_member"> {
     const m = await this.people.getMembership(personId, appId);
     const rt = m && await this.runtimeOfMember(appId, m.memberId);
     if (!m || !rt || !["active", "onboarding"].includes(m.state)) return "not_member";
     if (await this.accounts.banned(e164)) return "not_member";
     const t = this.clock.now(), rowId = `agent_${randomUUID()}`;
     const redLines = extractRedLineTags(text);
+    let storedRedLines: readonly string[] | undefined;
     if (redLines.length) {
-      await this.persistMcpRedLines(rt, m, redLines, t);
+      storedRedLines = await this.persistMcpRedLines(rt, m, redLines, t);
+    }
+    if (!redLines.includes("severe_allergen") && allergyRetracted(text)) {
+      await this.clearMcpAllergyRedLine(rt, m, storedRedLines);
+    }
+    const extras = options?.extras;
+    if (extras && (extras.tags?.length || extras.removeTags?.length || extras.listingDraft)) {
+      const person = await this.people.getPerson(personId);
+      const age = await this.accounts.lowestAge(e164, person);
+      const minorSignal = await this.people.minorSignalOpen(personId);
+      const minor = age === undefined || !canBeMatched(age) || minorSignal;
+      const safetyHeld = await this.accounts.hasActiveSafetyHoldOrQuarantine(personId);
+      const lane: TagLaneContext = appId === "slop" ? "Date" : appId === "peon" ? "Hire" : "Friend";
+      const nowDate = new Date(t);
+      await rt.scoped(async tx => {
+        if (extras.removeTags?.length) {
+          const removeIds = extras.removeTags
+            .map(raw => canonicalizeTagInput(raw)?.tagId ?? raw.trim().toLowerCase())
+            .filter(Boolean);
+          if (removeIds.length) {
+            await tx`delete from network.entity_tags
+              where app_id = ${appId} and member_id = ${m.memberId} and entity_type = 'member'
+                and tag_id = any(${tx.array(removeIds, "TEXT")})`;
+          }
+        }
+        if (extras.tags?.length) {
+          for (const raw of extras.tags.slice(0, 20)) {
+            const resolved = canonicalizeTagInput(raw);
+            if (!resolved) continue;
+            const node = TAG_BY_ID.get(resolved.tagId);
+            if (!node) continue;
+            if (!isTagAllowedInContext(node.id, lane, "soft", "explicit_user", minor, false)) continue;
+            await tx`insert into network.entity_tags
+                (app_id, member_id, entity_type, entity_id, tag_id, facet, polarity, filter_mode, privacy_scope, provenance, confidence_pm, confirmed_by_member, created_at, updated_at)
+              values (${appId}, ${m.memberId}, 'member', ${m.memberId}, ${node.id}, ${node.facet}, 'has', 'soft', ${privacyScopeForTag(node.id)}, 'explicit_user', 1000, true, ${nowDate}, ${nowDate})
+              on conflict (app_id, entity_type, entity_id, tag_id, polarity) do update set
+                confirmed_by_member = true, provenance = 'explicit_user', confidence_pm = 1000, updated_at = excluded.updated_at`;
+          }
+        }
+        if (extras.listingDraft && appId === "ntwrk" && !minor && !safetyHeld && age !== undefined) {
+          const safetyProblem = await exchangeMemberSafetyProblem(tx, m.personId);
+          if (!safetyProblem) {
+            const draft = extras.listingDraft;
+            const city: City = isCity(rt.city) ? rt.city : "nyc";
+            const subCategory = (draft.subCategory ?? (draft.category === "housing" ? "housing_apt" : draft.category === "rentals" ? "rentals_gear" : draft.category === "services" ? "services_general" : draft.category === "community_adult" ? "community_adult" : "items_general")) as ExchangeSubCategory;
+            const qualityBand = await resolveMemberQualityBand(tx, m.memberId as MemberId);
+            await createExchangeItem(tx, {
+              memberId: m.memberId as MemberId,
+              memberAge: age,
+              qualityBand,
+              draft: {
+                side: draft.side,
+                category: draft.category,
+                subCategory,
+                mode: draft.mode,
+                title: draft.title.slice(0, 120),
+                summary: draft.summary.slice(0, 400),
+                city,
+                ...(draft.neighborhood ? { neighborhood: draft.neighborhood } : {}),
+                priceCents: draft.priceCents ?? null,
+                tags: draft.tags ?? [],
+                sharedRoommateGenderPref: null,
+                ttlMs: defaultExchangeTtlMs(subCategory, draft.mode),
+              },
+              status: "draft",
+              now: t,
+            }).catch(() => {});
+          }
+        }
+      }).catch(e => this.log(`[mcp] profile extras failed: ${(e as Error).message}`));
     }
     const ev: Extract<ChannelEvent, { kind: "message" }> = {
       kind: "message", channel: "imessage" as never, messageId: rowId, from: e164, to: null, chatId: e164, isGroup: false, text, mediaUrls: [], transport: "imessage" as never, receivedAt: t,
@@ -2732,10 +3557,11 @@ export class NetworkService implements RuntimeHost {
     return "accepted";
   }
 
-  private async persistMcpRedLines(rt: NetworkRuntime, m: Membership, redLines: readonly string[], at: number): Promise<void> {
+  private async persistMcpRedLines(rt: NetworkRuntime, m: Membership, redLines: readonly string[], at: number): Promise<string[]> {
     const now = new Date(at);
     const unique = [...new Set(redLines.map(t => t.trim().toLowerCase()).filter(Boolean))].sort();
-    if (!unique.length) return;
+    const prior = Array.isArray(m.profile.redLines) ? m.profile.redLines.filter((x): x is string => typeof x === "string") : [];
+    if (!unique.length) return prior;
     await rt.scoped(async tx => {
       for (const tag of unique) {
         const facetId = `${m.memberId}:mcp:redline:${tag}`;
@@ -2744,10 +3570,21 @@ export class NetworkService implements RuntimeHost {
           on conflict (id) do update set value=excluded.value, tags=excluded.tags, privacy_scope='agent_private', provenance='said', source='ai_memory', status='confirmed', valid_to=null, observed_at=${now}`;
       }
     });
-    const prior = Array.isArray(m.profile.redLines) ? m.profile.redLines.filter((x): x is string => typeof x === "string") : [];
     const merged = [...new Set([...prior, ...unique])].sort();
     if (merged.length !== prior.length || merged.some((v, i) => v !== prior[i])) {
       await this.people.putMembership({ ...m, profile: { ...m.profile, redLines: merged } });
+    }
+    return merged;
+  }
+
+  private async clearMcpAllergyRedLine(rt: NetworkRuntime, m: Membership, storedRedLines?: readonly string[]): Promise<void> {
+    await rt.scoped(async tx => {
+      await tx`delete from network.facets where app_id=${rt.app.id} and member_id=${m.memberId} and id=${`${m.memberId}:mcp:redline:severe_allergen`}`;
+    });
+    const prior = storedRedLines ? [...storedRedLines] : Array.isArray(m.profile.redLines) ? m.profile.redLines.filter((x): x is string => typeof x === "string") : [];
+    const next = prior.filter(tag => tag !== "severe_allergen");
+    if (next.length !== prior.length) {
+      await this.people.putMembership({ ...m, profile: { ...m.profile, redLines: next } });
     }
   }
 
@@ -2843,8 +3680,16 @@ export class NetworkService implements RuntimeHost {
     recipientId: MemberId,
   ): string | undefined {
     const app = this.apps[appId];
-    if (!app || opp.stage !== "scheduled" || opp.meetingAt === undefined || !opp.venue?.trim() || opp.workIntro || opp.seat) return undefined;
-    const exp = Math.floor(opp.meetingAt) + 4 * HOUR;
+    if (!app || opp.stage !== "scheduled") return undefined;
+    const isVideo = opp.workIntro?.channel === "ScheduledVideo";
+    const startMs = isVideo ? (opp.workIntro?.videoSlotAt ?? opp.meetingAt) : opp.meetingAt;
+    if (startMs === undefined) return undefined;
+    if (isVideo) {
+      if (!opp.workIntro?.videoUrl?.trim()) return undefined;
+    } else if (!opp.venue?.trim() || opp.workIntro || opp.seat) {
+      return undefined;
+    }
+    const exp = Math.floor(startMs) + 4 * HOUR;
     const token = signCalendarToken({
       app: appId,
       oppId: opp.id,
@@ -2871,9 +3716,10 @@ export class NetworkService implements RuntimeHost {
     if (!event) return notFound();
     if (payload.rev !== undefined && event.revision !== payload.rev) return notFound();
     if (now >= event.startMs + 4 * HOUR) return notFound();
+    if (event.videoUrl && !isValidWorkVideoLink(event.videoUrl)) return notFound();
     const uid = `${createHash("sha256").update(`${payload.app}:${payload.oppId}:${payload.memberId}`).digest("hex").slice(0, 32)}@${app.domain}`;
-    const summary = `${app.name} meetup`;
-    const location = [event.venue, event.venueArea].filter(Boolean).join(", ");
+    const summary = event.videoUrl ? `${app.name} video intro` : `${app.name} meetup`;
+    const location = event.videoUrl ?? [event.venue, event.venueArea].filter(Boolean).join(", ");
     const description = "Reply in your message thread if your plans change.";
     let ics: string;
     try {
@@ -2886,7 +3732,7 @@ export class NetworkService implements RuntimeHost {
         location,
         description,
         sequence: event.revision,
-        leakOptions: { ...event.leakSources, allow: [location] },
+        leakOptions: { ...event.leakSources, ...(event.videoUrl ? { contactAllow: [event.videoUrl] } : { allow: [location] }) },
       });
     } catch (err) {
       if (err instanceof MeetupIcsLeakError) return notFound();
@@ -2962,7 +3808,69 @@ export class NetworkService implements RuntimeHost {
     const member = await this.ownMember(personId, appId, e164);
     if (!member) return { kind: "refused", reason: "not_member" };
     const { app, own, rt, memberId } = member;
-    const adult = canBeMatched(await this.accounts.lowestAge(e164, own.person));
+    const minorSignal = await this.people.minorSignalOpen(personId);
+    const adult = canBeMatched(await this.accounts.lowestAge(e164, own.person)) && !minorSignal;
+    const exRef = canonicalExchangeRef(ref);
+    if (exRef && appId === "ntwrk") {
+      if (!adult) return { kind: "refused", reason: "adults_only" };
+      if (await this.accounts.hasActiveSafetyHoldOrQuarantine(personId)) return { kind: "refused", reason: "closed" };
+      const refuseExchange = (reason: string): AgentStandingRefused["reason"] => reason === "minor_signal"
+        ? "adults_only"
+        : reason === "not_found"
+          ? "unknown_ref"
+          : reason === "draft_requires_thread_publish"
+            ? "posting"
+            : "closed";
+      const now = this.clock.now();
+      const target = change === "pause" ? "paused" : "active";
+      const found = await rt.scoped(async tx => {
+        const safetyProblem = await exchangeMemberSafetyProblem(tx, own.person.id);
+        if (safetyProblem) return { ok: false as const, reason: safetyProblem };
+        const existing = await getExchangeItemByRef(tx, exRef, memberId);
+        if (!existing) return { ok: false as const, reason: "not_found" };
+        return { ok: true as const, item: existing };
+      });
+      if (!found.ok) return { kind: "refused", reason: refuseExchange(found.reason) };
+      const entryOf = (status: "paused" | "active") => ({
+        ref: found.item.ref,
+        number: 1,
+        kind: "posting" as const,
+        summary: found.item.title,
+        status,
+        inProgress: false,
+        endsAt: found.item.expiresAt,
+      });
+      if (found.item.status === "draft") return { kind: "refused", reason: "posting" };
+      if (found.item.status === target) return { kind: "unchanged", entry: entryOf(target) };
+      if (found.item.status !== "active" && found.item.status !== "paused") return { kind: "refused", reason: "closed" };
+      const body = change === "pause"
+        ? `Your assistant paused listing ${exRef}. Reply "resume ${exRef}" to turn it back on.`
+        : `Your assistant turned listing ${exRef} back on. Reply "pause ${exRef}" to pause it again.`;
+      try {
+        return await rt.unitOfWork(n => {
+          if (n.memberList().find(m => m.id === memberId)?.optedOut) return { kind: "refused", reason: "texts_off" } as const;
+          if (!n.claimAgentChange(memberId, change)) return { kind: "refused", reason: "daily_limit" } as const;
+          if (!rt.guardedSystemReply(memberId, rt.uniqueId(`agent-standing:${grantId}:${ref}:${change}:${this.clock.now()}`), body, "agent_standing_confirmation", [exRef]))
+            throw new AgentStandingRefused("texts_off");
+          rt.unit.memberCommand = async tx => {
+            if (await ledgerOptedOut(tx, e164, appId)) throw new AgentStandingRefused("texts_off");
+            if (!(await memberCommandOwner(tx, this.accountsFor(tx), { app, memberId, e164 }))?.member) throw new AgentStandingRefused("not_member");
+            const safetyProblem = await exchangeMemberSafetyProblem(tx, own.person.id);
+            if (safetyProblem) throw new AgentStandingRefused(refuseExchange(safetyProblem));
+            await tx`select pg_advisory_xact_lock(hashtext(${`exchange:${memberId}`}))`;
+            if ((await getExchangeItemByRef(tx, exRef, memberId))?.status === target) throw new AgentStandingUnchanged();
+            const qualityBand = await resolveMemberQualityBand(tx, memberId);
+            const updated = await updateExchangeItemStatus(tx, exRef, memberId, target, now, qualityBand);
+            if (!updated.ok) throw new AgentStandingRefused(refuseExchange(updated.reason));
+          };
+          return { kind: "applied", entry: entryOf(target), notice: body } as const;
+        });
+      } catch (e) {
+        if (e instanceof AgentStandingUnchanged) return { kind: "unchanged", entry: entryOf(target) };
+        if (e instanceof AgentStandingRefused) return { kind: "refused", reason: e.reason };
+        throw e;
+      }
+    }
     try {
       return await rt.unitOfWork(n => {
         if (n.memberList().find(m => m.id === memberId)?.optedOut) return { kind: "refused", reason: "texts_off" } as const;
@@ -3003,6 +3911,13 @@ export class NetworkService implements RuntimeHost {
     }
     // Not from the thread: a profile from the member's AI assistant, learned but never an answer (InboundMessage.source).
     const out = await this.memberUnit(rt, memberId, ev, rowId, kw, systemReply, !fromThread, reportReply, allowOnboardingReply);
+    if (fromThread && (out === "handled" || out === "open") && !kw && !extractRedLineTags(ev.text).includes("severe_allergen") && allergyRetracted(ev.text)) {
+      const personId = await this.personOfMember(rt, memberId);
+      const membership = personId ? await this.people.getMembership(personId, rt.app.id) : undefined;
+      if (membership && ["active", "onboarding"].includes(membership.state)) {
+        await this.clearMcpAllergyRedLine(rt, membership);
+      }
+    }
     if (out === "handled") {
       await this.syncAutoSafetyQuarantine(rt, memberId).catch(e => this.log(`[safety] quarantine sync failed (${rt.id}): ${(e as Error).message}`));
     }
@@ -3050,6 +3965,142 @@ export class NetworkService implements RuntimeHost {
           rt.collectedMemberReply(memberId, `sys:${rowId}`, body, reason);
         };
         return reason;
+      }
+      const peonGigSearch = commandText && isBusinessDomain(rt.app.id) && peonGigSearchCommand(ev.text);
+      if (peonGigSearch) {
+        const reason = "peon_candidate_search" as const;
+        if (!signedDirect || !rt.signedMemberTurn(memberId, rowId)) return reason;
+        rt.unit.memberCommand = async tx => {
+          const owner = { app: rt.app, memberId, e164: signedDirect.from };
+          const body = await applyPeonGigSearchCommand(tx, this.accountsFor(tx), owner, peonGigSearch, ev.receivedAt, this.clock.now());
+          if (!body) return;
+          rt.unit.inbound = inbound;
+          rt.unit.atomicReply = reason;
+          rt.collectedMemberReply(memberId, `sys:${rowId}`, body, reason);
+        };
+        return reason;
+      }
+      if (commandText && signedDirect) {
+        const probeAt = n.openProbeAt(memberId);
+        if (probeAt !== undefined) {
+          this.fallback.invalidateOnNewerMemberProbe(rt.app.id, memberId, probeAt);
+        }
+      }
+      const fallbackCmd = commandText && signedDirect && this.fallback.hasActiveSession(rt.app.id, memberId)
+        ? parseFallbackSmsCommand(ev.text)
+        : undefined;
+      if (fallbackCmd && signedDirect && rt.signedMemberTurn(memberId, rowId)) {
+        rt.unit.memberCommand = async tx => {
+          const accounts = this.accountsFor(tx);
+          const owner = { app: rt.app, memberId, e164: signedDirect.from };
+          const binding = await memberCommandOwner(tx, accounts, owner);
+          if (!binding?.member) return;
+          const age = await accounts.lowestAge(signedDirect.from, binding.person);
+          if (age === undefined) return;
+          const reply = await this.fallback.handleSmsCommand(tx, {
+            appId: rt.app.id,
+            memberId,
+            memberAge: age,
+            command: fallbackCmd,
+          });
+          if (!reply) return;
+          rt.unit.inbound = inbound;
+          rt.collectedMemberReply(memberId, `sys:${rowId}`, reply.body, "external_fallback", reply.publicLinks);
+        };
+        return "external_fallback" as const;
+      }
+      const tagCmd = commandText && signedDirect ? parseMemberTagCommand(ev.text) : undefined;
+      if (tagCmd && signedDirect && rt.signedMemberTurn(memberId, rowId)) {
+        rt.unit.memberCommand = async tx => {
+          const accounts = this.accountsFor(tx);
+          const owner = { app: rt.app, memberId, e164: signedDirect.from };
+          const binding = await memberCommandOwner(tx, accounts, owner);
+          if (!binding?.member) return;
+          const age = await accounts.lowestAge(signedDirect.from, binding.person);
+          const minor = age === undefined || !canBeMatched(age);
+          const lane: TagLaneContext = rt.app.id === "slop" ? "Date" : rt.app.id === "peon" ? "Hire" : "Friend";
+          const nowDate = new Date(this.clock.now());
+          let body: string;
+          if (tagCmd.kind === "list") {
+            const rows = await tx<{ tag_id: string }[]>`select tag_id from network.entity_tags
+              where app_id = ${rt.app.id} and member_id = ${memberId} and entity_type = 'member' and privacy_scope <> 'agent_private'
+              order by tag_id limit 25`;
+            body = rows.length
+              ? `Your tags: ${rows.map(r => TAG_BY_ID.get(r.tag_id)?.label ?? r.tag_id).join(", ")}. Reply naturally (e.g. "stopped climbing, into running") or "add tag <name>" / "remove tag <name>".`
+              : 'You have no saved tags yet. Tell me what you are into or reply "add tag <name>".';
+          } else if (tagCmd.kind === "cli") {
+            const resolved = canonicalizeTagInput(tagCmd.phrase);
+            const node = resolved ? TAG_BY_ID.get(resolved.tagId) : undefined;
+            if (!node) {
+              body = `I didn't recognize the tag "${tagCmd.phrase.slice(0, 40)}".`;
+            } else if (tagCmd.action === "remove") {
+              await tx`delete from network.entity_tags
+                where app_id = ${rt.app.id} and member_id = ${memberId} and entity_type = 'member' and tag_id = ${node.id}`;
+              body = `Removed tag: ${node.label}.`;
+            } else if (!isTagAllowedInContext(node.id, lane, "soft", "explicit_user", minor, false)) {
+              body = minor
+                ? "That tag isn't available for teen accounts."
+                : "That tag isn't available in this lane.";
+            } else {
+              await tx`insert into network.entity_tags
+                  (app_id, member_id, entity_type, entity_id, tag_id, facet, polarity, filter_mode, privacy_scope, provenance, confidence_pm, confirmed_by_member, created_at, updated_at)
+                values (${rt.app.id}, ${memberId}, 'member', ${memberId}, ${node.id}, ${node.facet}, 'has', 'soft', ${privacyScopeForTag(node.id)}, 'explicit_user', 1000, true, ${nowDate}, ${nowDate})
+                on conflict (app_id, entity_type, entity_id, tag_id, polarity) do update set
+                  confirmed_by_member = true, provenance = 'explicit_user', confidence_pm = 1000, updated_at = excluded.updated_at`;
+              body = `Added tag: ${node.label}.`;
+            }
+          } else {
+            const removedLabels: string[] = [];
+            const addedLabels: string[] = [];
+            let blockedMsg: string | undefined;
+            for (const phrase of tagCmd.remove) {
+              const resolved = canonicalizeTagInput(phrase);
+              const node = resolved ? TAG_BY_ID.get(resolved.tagId) : undefined;
+              if (!node) continue;
+              await tx`delete from network.entity_tags
+                where app_id = ${rt.app.id} and member_id = ${memberId} and entity_type = 'member' and tag_id = ${node.id}`;
+              removedLabels.push(node.label);
+            }
+            for (const phrase of tagCmd.add) {
+              const resolved = canonicalizeTagInput(phrase);
+              const node = resolved ? TAG_BY_ID.get(resolved.tagId) : undefined;
+              if (!node) continue;
+              if (!isTagAllowedInContext(node.id, lane, "soft", "explicit_user", minor, false)) {
+                blockedMsg = minor
+                  ? "That tag isn't available for teen accounts."
+                  : "That tag isn't available in this lane.";
+                continue;
+              }
+              await tx`insert into network.entity_tags
+                  (app_id, member_id, entity_type, entity_id, tag_id, facet, polarity, filter_mode, privacy_scope, provenance, confidence_pm, confirmed_by_member, created_at, updated_at)
+                values (${rt.app.id}, ${memberId}, 'member', ${memberId}, ${node.id}, ${node.facet}, 'has', 'soft', ${privacyScopeForTag(node.id)}, 'explicit_user', 1000, true, ${nowDate}, ${nowDate})
+                on conflict (app_id, entity_type, entity_id, tag_id, polarity) do update set
+                  confirmed_by_member = true, provenance = 'explicit_user', confidence_pm = 1000, updated_at = excluded.updated_at`;
+              addedLabels.push(node.label);
+            }
+            const parts: string[] = [];
+            if (removedLabels.length) parts.push(`removed ${removedLabels.join(", ")}`);
+            if (addedLabels.length) parts.push(`added ${addedLabels.join(", ")}`);
+            body = parts.length
+              ? `Updated your tags: ${parts.join("; ")}.${blockedMsg ? ` ${blockedMsg}` : ""}`
+              : blockedMsg ?? "I didn't find a tag to update.";
+          }
+          rt.unit.inbound = inbound;
+          rt.collectedMemberReply(memberId, `sys:${rowId}`, body, "member_tags");
+        };
+        return "member_tags" as const;
+      }
+      const boundaryCheck = commandText && signedDirect
+        ? checkChildcareOrRideshareBoundary(ev.text, isCity(rt.city) ? rt.city : "nyc")
+        : { blocked: false as const };
+      if (boundaryCheck.blocked && signedDirect && rt.signedMemberTurn(memberId, rowId)) {
+        rt.unit.memberCommand = async tx => {
+          const binding = await memberCommandOwner(tx, this.accountsFor(tx), { app: rt.app, memberId, e164: signedDirect.from });
+          if (!binding?.member) return;
+          rt.unit.inbound = inbound;
+          rt.collectedMemberReply(memberId, `sys:${rowId}`, boundaryCheck.message, "exchange", [boundaryCheck.directoryUrl]);
+        };
+        return "exchange" as const;
       }
       const gatheringRsvp = commandText && gatheringRsvpCommand(ev.text);
       const gatheringFollowup = commandText && gatheringFollowupCommand(ev.text);
@@ -3133,7 +4184,7 @@ export class NetworkService implements RuntimeHost {
         rt.unit.memberCommand = tx => this.replyToHomeHelp(tx, rt, memberId, signedDirect.from, rowId, homeHelp);
         return "bounded_home_help";
       }
-      const inviteReview = signedDirect && /^check invite (mir_[0-9a-f]{32})$/i.exec(ev.text.trim())?.[1]?.toLowerCase();
+      const inviteReview = signedDirect && inviteReviewCommand(ev.text);
       if (inviteReview && rt.signedMemberTurn(memberId, rowId)) {
         rt.unit.inbound = inbound;
         rt.unit.privateInviteTurn = true;
@@ -3164,7 +4215,10 @@ export class NetworkService implements RuntimeHost {
             rt.unit.atomicReply = "travel_presence";
             rt.collectedMemberReply(memberId, `sys:${rowId}`, body, "travel_presence");
           } else if (soloEvents) {
-            const reply = await soloConciergeReply(tx, accounts, owner, soloEvents, now, ev.receivedAt);
+            const useFallback = this.env.NETWORK_EXTERNAL_FALLBACK === "1" || this.env.NETWORK_EXTERNAL_FALLBACK === "true"
+              ? this.fallback
+              : undefined;
+            const reply = await soloConciergeReply(tx, accounts, owner, soloEvents, now, ev.receivedAt, useFallback);
             if (!reply) return;
             rt.unit.inbound = inbound;
             rt.collectedMemberReply(memberId, `sys:${rowId}`, reply.body, "solo_events", reply.publicLinks);
@@ -3176,6 +4230,114 @@ export class NetworkService implements RuntimeHost {
           }
         };
         return reason;
+      }
+      if (commandText && signedDirect && rt.app.id === "ntwrk" && standingIntentCommand(ev.text)?.kind !== "ListIntents" && rt.signedMemberTurn(memberId, rowId)) {
+        const previewCity: City = isCity(rt.city) ? rt.city : "nyc";
+        const previewEx = parseExchangeCommand(ev.text, { age: ADULT_AGE, source: "thread", defaultCity: previewCity });
+        if (previewEx.kind !== "none" && await this.localExchangeEnabled(signedDirect.from)) {
+          rt.unit.memberCommand = async tx => {
+            const accounts = this.accountsFor(tx);
+            const binding = await memberCommandOwner(tx, accounts, { app: rt.app, memberId, e164: signedDirect.from });
+            if (!binding?.member) return;
+            const age = await accounts.lowestAge(signedDirect.from, binding.person);
+            const safetyProblem = await exchangeMemberSafetyProblem(tx, binding.person?.id ?? null);
+            const minorSignal = (binding.person ? await accounts.store.minorSignalOpen(binding.person.id) : true) || safetyProblem === "minor_signal";
+            const safetyHeld = (binding.person ? await accounts.hasActiveSafetyHoldOrQuarantine(binding.person.id) : true) || safetyProblem === "safety_held" || safetyProblem === "quarantined";
+            const effectiveAge = minorSignal ? 0 : (age ?? 0);
+            const memberCity: City = isCity(binding.member.home_city) ? binding.member.home_city : previewCity;
+            const parsedEx = parseExchangeCommand(ev.text, { age: effectiveAge, source: "thread", defaultCity: memberCity });
+            if (parsedEx.kind === "none") return;
+            const now = this.clock.now();
+            if (parsedEx.kind === "refused") {
+              const links = parsedEx.boundary && parsedEx.boundary.blocked ? [parsedEx.boundary.directoryUrl] : [];
+              rt.unit.inbound = inbound;
+              rt.collectedMemberReply(memberId, `sys:${rowId}`, parsedEx.message, "exchange", links);
+              return;
+            }
+            if (safetyHeld) {
+              rt.unit.inbound = inbound;
+              rt.collectedMemberReply(memberId, `sys:${rowId}`, "Local exchange is currently unavailable for your account.", "exchange", []);
+              return;
+            }
+            const cmd = parsedEx.command;
+            let body = "";
+            const publicLinks: string[] = [];
+            if (cmd.kind === "list_mine") {
+              const items = await listMemberExchangeItems(tx, memberId, false);
+              if (!items.length) {
+                body = "You have no active local exchange listings.";
+              } else {
+                const lines = items.slice(0, 10).map((item, idx) => {
+                  publicLinks.push(item.ref);
+                  return `${idx + 1}. ${item.ref} (${item.status}) — ${item.title}`;
+                });
+                body = `Your local exchange listings:\n${lines.join("\n")}\nReply "pause 1", "close <title> listing", or "keep <REF>".`;
+              }
+            } else if (cmd.kind === "pause" || cmd.kind === "resume" || cmd.kind === "close" || cmd.kind === "keep") {
+              let targetRef = cmd.ref;
+              if (!targetRef) {
+                const items = await listMemberExchangeItems(tx, memberId, false);
+                const resolved = resolveMemberExchangeTarget(items.slice(0, 10), cmd);
+                if (!resolved.ok) {
+                  if (resolved.reason === "ambiguous" && resolved.matches?.length) {
+                    const opts = resolved.matches.slice(0, 4).map(m => {
+                      publicLinks.push(m.ref);
+                      return `${m.ref} (${m.title})`;
+                    });
+                    body = `Multiple listings match — reply with the ref: ${opts.join(", ")}.`;
+                  } else {
+                    body = items.length
+                      ? 'I couldn\'t match that listing. Reply "my listings" to see your numbered refs.'
+                      : "You have no active local exchange listings.";
+                  }
+                } else {
+                  targetRef = resolved.item.ref;
+                }
+              }
+              if (targetRef) {
+                const qualityBand = await resolveMemberQualityBand(tx, memberId);
+                if (cmd.kind === "keep") {
+                  const res = await renewExchangeItem(tx, targetRef, memberId, now, qualityBand);
+                  if (res.ok) {
+                    publicLinks.push(res.item.ref);
+                    body = `Renewed ${res.item.ref} (${res.item.title}).`;
+                  } else {
+                    body = `I couldn't renew that listing (${res.reason}).`;
+                  }
+                } else {
+                  const nextStatus = cmd.kind === "pause" ? "paused" : cmd.kind === "resume" ? "active" : "closed";
+                  const res = await updateExchangeItemStatus(tx, targetRef, memberId, nextStatus, now, qualityBand);
+                  if (res.ok) {
+                    publicLinks.push(res.item.ref);
+                    body = `Updated ${res.item.ref} (${res.item.title}) to ${res.item.status}.`;
+                  } else {
+                    body = `I couldn't update that listing (${res.reason}).`;
+                  }
+                }
+              }
+            } else if (cmd.kind === "create") {
+              const qualityBand = await resolveMemberQualityBand(tx, memberId);
+              const created = await createExchangeItem(tx, {
+                memberId,
+                memberAge: effectiveAge,
+                qualityBand,
+                draft: cmd.draft,
+                status: "active",
+                now,
+              });
+              if (created.ok) {
+                publicLinks.push(created.item.ref);
+                body = `Posted ${created.item.ref}: ${created.item.title}. I'll check with you before any introduction.`;
+              } else {
+                body = `I couldn't post that listing (${created.reason}).`;
+              }
+            }
+            if (!body) return;
+            rt.unit.inbound = inbound;
+            rt.collectedMemberReply(memberId, `sys:${rowId}`, body, "exchange", publicLinks);
+          };
+          return "exchange" as const;
+        }
       }
       rt.unit.inbound = inbound;
       rt.replyingTo = memberId;
@@ -3261,7 +4423,8 @@ export class NetworkService implements RuntimeHost {
       }
       return keyword || systemReply ? "handled" as const : disposition;
     }, !fromAssistant && !kw && !calendarPreferenceCommand(ev.text) && this.inboundTurn()?.memberId === memberId
-      ? { kind: "member", memberId, reschedule: parseRescheduleCommand(ev.text, tzForCity(rt.city)) } : undefined);
+      ? { kind: "member", memberId, reschedule: parseRescheduleCommand(ev.text, tzForCity(rt.city)),
+        namedReschedule: { text: ev.text, timeZone: tzForCity(rt.city), receivedAt: ev.receivedAt } } : undefined);
   }
 
   private async cofounderIntentOwner(tx: SQL, rt: NetworkRuntime, memberId: MemberId, e164: string): Promise<boolean> {
@@ -3305,6 +4468,11 @@ export class NetworkService implements RuntimeHost {
       const id = `fact-edit:${rowId}`;
       if (command.kind === "cancel") {
         const cancelled = await this.profileFactEdits.cancel(tx, owner, command.draft);
+        if (cancelled) {
+          await tx`update platform.inbound set response=null,replies='[]'::jsonb,receipt=null,receipt_hash=null
+            where app_id=${owner.app} and member_id=${memberId} and status='done' and response->>'reason'='profile_fact_edit'
+              and replies->0->>'id' like 'fact-draft:%'`;
+        }
         return { id, body: cancelled ? memberFactReply("cancelled") : unavailable };
       }
       const result = await this.profileFactEdits.confirm(tx, owner, command.draft);
@@ -3312,7 +4480,7 @@ export class NetworkService implements RuntimeHost {
       await rt.clearProfileFactProjections(tx, memberId, result);
       await tx`update platform.inbound set response=null,replies='[]'::jsonb,receipt=null,receipt_hash=null
         where app_id=${owner.app} and member_id=${memberId} and status='done' and response->>'reason'='profile_fact_edit'
-          and replies->0->>'id' like 'fact-list:%'`;
+          and (replies->0->>'id' like 'fact-list:%' or replies->0->>'id' like 'fact-draft:%')`;
       return { id, body: memberFactReply("saved") };
     }
     if (command.kind === "invalid") return { id: `fact-edit:${rowId}`, body: memberFactReply("invalid") };
@@ -3483,9 +4651,12 @@ export class NetworkService implements RuntimeHost {
     const e164 = normalizePhone(from), t = this.clock.now();
     await rt.identities();
     const memberId = rt.memberOf(from);
-    const { event, reply } = keywordEvent(kw, e164 ?? from, app, await this.stopAt(e164, app, "global", ev), { line, ref });
-    if (e164 && event) await this.accounts.recordConsent(event);
+    const receivedAt = this.consentAt(ev);
+    const { event, reply } = keywordEvent(kw, e164 ?? from, app, await this.stopAt(e164, app, "global", receivedAt), { line, ref });
     const turn = this.inboundTurn();
+    if (e164 && event) await this.accounts.recordCarrierStop(event, {
+      receivedAt, signedSender: !!turn && normalizeAddress(from) === normalizeAddress(turn.from),
+    });
     if (turn && event) turn.consent = {state: "opted_out", scope: "all", app: null, at: event.at};
     // The STOP is recorded: its confirmation goes out even if a later step of this turn fails (Inbox.rescueCompliance).
     if (turn && event && reply && normalizeAddress(from) === normalizeAddress(turn.from)) turn.confirmation = {id: `sys:${ref}`, body: reply};
@@ -3515,8 +4686,8 @@ export class NetworkService implements RuntimeHost {
     return undefined;
   }
 
-  private async stopAt(e164: string | undefined, app: AppInfo, scope: StopScope, ev?: { receivedAt: number }): Promise<number> {
-    let at = this.consentAt(ev);
+  private async stopAt(e164: string | undefined, app: AppInfo, scope: StopScope, receivedAt: number): Promise<number> {
+    let at = receivedAt;
     if (!e164) return at;
     for (const id of scope === "global" ? Object.keys(this.apps) as AppId[] : [app.id])
       for (const e of await this.people.consentEvents(e164, id)) if (e.state === "opted_in" && !e.ref && e.at > at) at = e.at;
@@ -3611,8 +4782,12 @@ export class NetworkService implements RuntimeHost {
     let p = await this.pendingOf(e164, "join");
     if (p && !pendingMatchesApp(p.app, app.id)) p = undefined;
     const said = parseJoinText(ev.text, this.appWords(), !!p, dayKey);
-    const age = lowestAge(said.age, p?.age), name = said.name ?? p?.name ?? undefined;
-    const birthDate = said.birthDate ?? p?.birthDate ?? undefined;
+    const choice = pendingBirthChoice(p);
+    const chosenBirth = said.age === undefined && choice ? birthChoiceAnswer(ev.text, choice, dayKey) : undefined;
+    const chosenAge = chosenBirth === undefined ? undefined : ageOnDay(chosenBirth, dayKey);
+    const age = lowestAge(said.age ?? chosenAge, p?.age);
+    const name = chosenBirth !== undefined ? (p?.name ?? undefined) : (said.name ?? p?.name ?? undefined);
+    const birthDate = said.birthDate ?? chosenBirth ?? (p?.age !== null ? p?.birthDate ?? undefined : undefined);
     const homeCity = said.homeCity ?? p?.homeCity;
     const ask = invited ? c.invited(app.minJoinAge) : c.joinAsk(app.minJoinAge);
     const floor = await this.accounts.lowestAge(e164, person);
@@ -3635,7 +4810,8 @@ export class NetworkService implements RuntimeHost {
     if (answer.phase === "RefuseAge") return declineAge(false);
     if (answer.phase === "AskForHome") return requestHome();
     if (answer.phase === "AskForAge") {
-      await this.people.putPending({ phoneHash: key, kind: "join", app: app.id, name: name ?? null, age: null, ...(homeCity ? { homeCity: homeCity as City } : {}), at: t });
+      const nextBirthChoice = said.unclearDate ? said.unclearDate.monthFirstKey : null;
+      await this.people.putPending({ phoneHash: key, kind: "join", app: app.id, name: name ?? null, age: null, birthDate: nextBirthChoice, ...(homeCity ? { homeCity: homeCity as City } : {}), at: t });
       const { count } = await this.people.hit(`join_ask:${app.id}:${key}`, DAY, t);
       const again = said.unclearDate
         ? c.birthdayWhich(said.unclearDate.monthFirst, said.unclearDate.dayFirst)
@@ -3681,6 +4857,7 @@ export class NetworkService implements RuntimeHost {
     const effectiveJoinAge = Math.min(age, check.effective ?? age);
     if (!await this.createMember(rt, membership, { age: effectiveJoinAge,
       recordedAge: Math.min(age, known.independent ?? age), firstName: name, homeCity })) return "held";
+    await this.convertExternalOnJoin(rt, e164, membership.memberId as MemberId, effectiveJoinAge);
     if (!optedIn) { await this.stopped(app, who.id, "app", undefined, e164); return "joined"; }
     if (effectiveJoinAge < ADULT_AGE) {
       await this.people.disableMemberDomains(who.id, ["dating", "business"], "age_lowered", t);
@@ -3746,6 +4923,9 @@ export class NetworkService implements RuntimeHost {
         const admitted = await this.people.admitMembership(m, { e164, app: id, state: "opted_in", source: "looking_for",
           wording: asked, ref: `${rowId}:${id}`, at: this.consentAt(ev) }, key, null);
         if (!admitted || (m.state === "active" && !await this.createMember(art, m, { age: lowest, recordedAge: independent ?? null, firstName: ntwrk.firstName ?? "there", homeCity }))) continue;
+        if (m.state === "active") {
+          await this.convertExternalOnJoin(art, e164, m.memberId as MemberId, lowest);
+        }
         if (m.state === "active" && !turn) {
           await art.unitOfWork(n => { n.registerJoined(m.memberId as MemberId); }).catch(e => this.log(`[enroll] child welcome deferred (${art.id}): ${(e as Error).message}`));
         }
@@ -3818,6 +4998,7 @@ export class NetworkService implements RuntimeHost {
         firstName,
         homeCity,
       });
+      await this.convertExternalOnJoin(targetRt, e164, membership.memberId as MemberId, age);
     } else {
       await targetRt.scoped(async tx => {
         await tx`update network.members set account_status = 'active', opted_out = false,
@@ -3841,7 +5022,7 @@ export class NetworkService implements RuntimeHost {
     });
   }
 
-  async memberDomains(personId: string, e164: string): Promise<{ enabledDomains: DomainId[]; availableDomains: DomainId[] }> {
+  async memberDomains(personId: string, e164: string): Promise<{ enabledDomains: DomainId[]; availableDomains: DomainId[]; workModes?: MemberWorkModes }> {
     return this.accounts.memberDomains(personId, e164);
   }
 
@@ -3852,16 +5033,18 @@ export class NetworkService implements RuntimeHost {
     source: "api" | "mcp" | "sms_command" | "onboarding";
     enable?: readonly DomainId[];
     disable?: readonly DomainId[];
+    workModes?: Partial<MemberWorkModes>;
     consentAt?: number;
     consentRef?: string;
   }): Promise<UpdateMemberDomainsResult> {
-    const { personId, e164, originBrand, source, enable, disable } = params;
+    const { personId, e164, originBrand, source, enable, disable, workModes } = params;
     return this.people.withLock(`join:${e164}`, async () => {
       const t = this.clock.now();
       const person = await this.people.getPerson(personId);
       const banned = await this.accounts.banned(e164, person);
       const phoneHeld = await this.accounts.held(e164);
       const safetyHeld = await this.accounts.hasActiveSafetyHoldOrQuarantine(personId);
+      const minorSignal = await this.people.minorSignalOpen(personId);
       const suppressed = await this.people.isSuppressed(this.phoneKey(e164));
       const held = !person || person.deletedAt !== null || phoneHeld || safetyHeld || suppressed;
       const { effective: lowest, independent } = await this.accounts.knownAges(e164, person);
@@ -3876,9 +5059,11 @@ export class NetworkService implements RuntimeHost {
           e164,
           enable,
           disable,
+          ...(workModes ? { workModes } : {}),
           originBrand,
           source,
           age: lowest,
+          minorSignal,
           banned,
           held,
           suppressed,
@@ -4025,7 +5210,7 @@ export class NetworkService implements RuntimeHost {
     await this.audit.write({ ...base, at: this.clock.now(), ok: true, detail: { ...detail, network: rt.id, phase: "requested" } });
     const calendar = action === "review" && target.type === "opportunity" && (detail.decision === "approve" || detail.decision === "edit")
       ? { kind: "review" as const, opportunityId: target.id } : undefined;
-    const r = await rt.unitOfWork(fn, calendar);
+    const r = calendar ? await rt.reviewUnitOfWork(fn, calendar) : await rt.unitOfWork(fn);
     await this.audit.write({ ...base, at: this.clock.now(), ok: r.ok, detail: { ...detail, network: rt.id, phase: "result", ...(r.ok ? {} : { reason: r.reason }) } })
       .catch(e => this.log(`[audit] result row failed: ${(e as Error).message}`));
     return r;
@@ -4997,8 +6182,11 @@ export class NetworkService implements RuntimeHost {
         const memberId = handled.memberId;
         const rt = handled.app && isBusinessDomain(handled.app) && memberId ? await this.runtimeOfMember(handled.app, memberId) : undefined;
         const command = peonSearchCommand(input.text);
-        const current = rt && memberId && command && handled.replies.length === 1 && await rt.scoped(tx =>
-          peonSearchReplyCurrent(tx, this.accountsFor(tx), { app: rt.app, memberId, e164: input.from }, command, handled.replies[0]!, this.clock.now()));
+        const gigCommand = command ? undefined : peonGigSearchCommand(input.text);
+        const current = rt && memberId && (command || gigCommand) && handled.replies.length === 1 && await rt.scoped(tx =>
+          command
+            ? peonSearchReplyCurrent(tx, this.accountsFor(tx), { app: rt.app, memberId, e164: input.from }, command, handled.replies[0]!, this.clock.now())
+            : peonGigSearchReplyCurrent(tx, this.accountsFor(tx), { app: rt.app, memberId, e164: input.from }, gigCommand!, handled.replies[0]!, this.clock.now()));
         if (!current) return json({error: "turn_peon_search_changed", retryable: false}, 409);
       }
       if (handled.reason === "travel_presence" && handled.replies.length) {
@@ -5017,7 +6205,17 @@ export class NetworkService implements RuntimeHost {
         const rt = handled.app && handled.memberId ? await this.runtimeOfMember(handled.app, handled.memberId) : undefined;
         const memberId = handled.memberId;
         const period = soloConciergeRequest(input.text);
-        const live = rt && memberId && period && await rt.scoped(tx => soloConciergeReply(tx, this.accountsFor(tx), { app: rt.app, memberId, e164: input.from }, period, this.clock.now(), input.receivedAt)).catch(() => null);
+        const useFallback = this.externalFallbackEnabled() ? this.fallback : undefined;
+        const live = rt && memberId && period && await rt.scoped(tx => soloConciergeReply(
+          tx,
+          this.accountsFor(tx),
+          { app: rt.app, memberId, e164: input.from },
+          period,
+          this.clock.now(),
+          input.receivedAt,
+          useFallback,
+          { replay: true },
+        )).catch(() => null);
         if (live === null) return json({error: "concierge_unavailable", retryable: true}, 503);
         const available = typeof live === "object" && live !== null;
         if (!soloReplyReplayAllowed(available, available && handled.replies.length === 1 && handled.replies[0] === live.body)) {
@@ -5184,6 +6382,10 @@ export class NetworkService implements RuntimeHost {
       if (path === LUMA_WEBHOOK_PATH) {
         if (req.method !== "POST") return json({ ok: false, error: "method_not_allowed" }, 405);
         return await this.lumaWebhook(req);
+      }
+      if (path === WORK_EMAIL_WEBHOOK_PATH) {
+        if (req.method !== "POST") return json({ ok: false, error: "method_not_allowed" }, 405);
+        return await this.workEmailWebhook(req);
       }
       if (path === WEBHOOK_PATH || path.startsWith(`${WEBHOOK_PATH}/`)) {
         if (req.method !== "POST") return json({ ok: false, error: "method_not_allowed" }, 405);
@@ -5442,7 +6644,7 @@ export class NetworkService implements RuntimeHost {
         const validEventStatuses = new Set<ExternalEventStatus>(["draft", "pending_review", "published", "active", "completed", "cancelled_no_anchor", "cancelled_low_quorum", "cancelled"]);
         if (rawStatus !== undefined && !validEventStatuses.has(rawStatus as ExternalEventStatus)) return json({ ok: false, error: "invalid_status" }, 400);
         await this.audit.write({ at: this.clock.now(), actor: user.id, roles: user.roles, action: "read_external_events", mode: "real", ok: true, app: rt.app.id, detail: { ...(city ? { city } : {}), ...(rawStatus ? { status: rawStatus } : {}) } });
-        return json({ ok: true, events: await this.meetup.listExternalEvents(city, rawStatus as ExternalEventStatus | undefined) });
+        return json({ ok: true, events: await this.meetup.listExternalEvents(rt.app.id, city, rawStatus as ExternalEventStatus | undefined) });
       }
       const externalRsvpReviewPath = path.match(/^\/external-events\/([^/]+)\/rsvps$/);
       if (externalRsvpReviewPath) {
@@ -5463,21 +6665,30 @@ export class NetworkService implements RuntimeHost {
       const externalEventReviewPath = path.match(/^\/external-events\/([^/]+)\/review$/);
       if (externalEventReviewPath) {
         if (req.method !== "POST") return json({ ok: false, error: "method_not_allowed" }, 405);
+        if (actor !== "NamedReviewer") return json({ ok: false, error: "named_reviewer_required" }, 403);
         let eventId: string;
         try { eventId = decodeURIComponent(externalEventReviewPath[1]!); } catch { return json({ ok: false, error: "invalid_id" }, 400); }
         const b = await body(req) as Record<string, unknown> | undefined;
         const approved = typeof b?.approved === "boolean" ? b.approved : b?.decision === "approve" ? true : b?.decision === "reject" ? false : undefined;
         const publish = b?.publish === true;
         if (!eventId || eventId.length > 200 || approved === undefined) return json({ ok: false, error: "invalid_review" }, 400);
-        const reviewed = await this.meetup.reviewExternalEvent(eventId, approved, user.id);
+        const reviewed = await this.meetup.reviewExternalEvent(rt.app.id, eventId, approved, user.id);
         if (!reviewed.ok) {
           await this.audit.write({ at: this.clock.now(), actor: user.id, roles: user.roles, action: "review_external_event", targetType: "case", targetId: eventId, mode: "real", ok: false, app: rt.app.id, detail: { approved, reason: reviewed.reason } });
           return json({ ok: false, error: reviewed.reason }, reviewed.reason === "not_found" ? 404 : 409);
         }
         let published: Awaited<ReturnType<PgMeetupStore["publishExternalEvent"]>> | undefined;
-        if (approved && publish) published = await this.meetup.publishExternalEvent(eventId, this.clock.now());
+        let finalEvent = reviewed.event;
+        if (approved && publish) {
+          published = await this.meetup.publishExternalEvent(rt.app.id, eventId, this.clock.now());
+          if (published.ok) {
+            finalEvent = published.event;
+            const synced = await this.dispatchExternalEventCreateIfConfigured(rt.app.id, finalEvent);
+            if (synced) finalEvent = synced;
+          }
+        }
         await this.audit.write({ at: this.clock.now(), actor: user.id, roles: user.roles, action: "review_external_event", targetType: "case", targetId: eventId, mode: "real", ok: true, app: rt.app.id, detail: { approved, publish, published: published?.ok ?? false } });
-        return json({ ok: true, event: published?.ok ? published.event : reviewed.event, ...(published && !published.ok ? { publishError: published.reason } : {}) });
+        return json({ ok: true, event: finalEvent, ...(published && !published.ok ? { publishError: published.reason } : {}) });
       }
       if (path === "/matchmakers") {
         if (req.method !== "GET") return json({ ok: false, error: "method_not_allowed" }, 405);
@@ -5526,9 +6737,20 @@ export class NetworkService implements RuntimeHost {
         const r = await this.staffPhotos(user, rt, id, reason);
         return r.ok ? json(r) : json({ ok: false, reason: r.reason }, r.reason === "photos_off" ? 503 : 403);
       }
-      // Peon job postings include a read route. The handler enforces the app, method and staff role.
+      // Peon job and gig postings include read routes. The handler enforces the app, method and staff role.
       const postingResponse = await jobPostingRoutes({ rt, user, need, audit: e => this.audit.write(e), now: () => this.clock.now(), log: m => this.log(m) })(req, path);
       if (postingResponse) return postingResponse;
+      const exchangeResponse = await handleExchangeStaff(
+        {
+          now: () => this.clock.now(),
+          transaction: (_app, fn) => rt.scoped(fn),
+          writeAudit: (tx, entry) => writeExchangeStaffAudit(tx, entry),
+          qualityBandForMember: (tx, memberId) => resolveMemberQualityBand(tx, memberId),
+        },
+        req,
+        { app: rt.app.id, path, url, user },
+      );
+      if (exchangeResponse) return exchangeResponse;
       if (req.method !== "POST") return json({ ok: false, error: "not_found" }, 404);
       const m = path.match(/^\/review\/([^/]+)$/);
       if (m) {
@@ -5667,16 +6889,192 @@ export class NetworkService implements RuntimeHost {
   /** The console's token may name the signed-in staff member (X-Network-Staff-Id); any other token may not. */
   private reviewerOfRecord(req: Request, user: StaffUser): { user: StaffUser; actor: StepActor } { return reviewerOfRecord(req, user, this.consoleToken); }
 
-  private reviewExternalRsvp(rt: NetworkRuntime, eventId: string, guestId: string, action: Parameters<typeof reviewLumaRsvp>[0]["action"]) {
-    return rt.scoped(tx => {
+  private async dispatchExternalEventCreateIfConfigured(
+    appId: AppId,
+    event: Awaited<ReturnType<PgMeetupStore["listExternalEvents"]>>[number],
+  ) {
+    if (event.externalEventId) return undefined;
+    const now = this.clock.now();
+    const venues = await this.meetup.listVenues(event.city).catch(() => []);
+    const venue = venues.find(v => v.id === event.venueId);
+    const city: CityId = isCity(event.city) ? event.city : "nyc";
+    const capacity = venue?.walkInGroupCapacity ?? Math.max(6, event.confirmedNetworkTotal + event.approvedExternalCap);
+    const draft: ExternalEventDraft = {
+      id: event.id,
+      city,
+      platform: event.platform === "meetup" ? "meetup" : "luma",
+      source: event.source,
+      title: event.title,
+      interest: event.interest || "social",
+      description: event.description || event.title,
+      venueName: venue?.name ?? event.venueId,
+      venueAddress: venue?.address ?? "",
+      arrivalLandmark: venue?.arrivalLandmark ?? "near the main entrance",
+      isPublicVenue: event.isPublic,
+      venueWalkInCapacity: capacity,
+      startIso: new Date(event.startAt).toISOString(),
+      endIso: new Date(event.endAt).toISOString(),
+      timezone: timeZoneOf(city),
+      anchorFirstName: "Host",
+      confirmedNetworkAnchors: event.confirmedNetworkAnchors,
+      confirmedNetworkTotal: event.confirmedNetworkTotal,
+      targetRoomSize: Math.max(event.confirmedNetworkTotal + event.approvedExternalCap, event.confirmedNetworkTotal),
+      reviewApproved: event.reviewApproved,
+      allParticipantsAdult: true,
+      hideGuestList: event.hideGuestList,
+      approvalRequired: event.approvalRequired,
+      externalCrowdDisclosed: event.externalCrowdDisclosed,
+    };
+    const lumaKey = this.env.LUMA_API_KEY?.trim();
+    if (event.platform === "luma" && lumaKey) {
+      const created = await dispatchLumaCreateEvent(draft, lumaKey, {
+        fetchImpl: this.externalEventFetch,
+        allowLiveNetwork: true,
+        env: this.env,
+      }).catch(() => undefined);
+      if (created?.ok && created.eventExternalId) {
+        return (await this.meetup.setExternalEventProviderIds(appId, event.id, created.eventExternalId, created.eventUrl, now)) ?? undefined;
+      }
+      return undefined;
+    }
+    const meetupToken = this.env.MEETUP_OAUTH_ACCESS_TOKEN?.trim();
+    if (event.platform === "meetup" && meetupToken) {
+      const groupUrlname = this.env.MEETUP_GROUP_URLNAME?.trim() || "thenetwork";
+      const created = await dispatchMeetupCreateEvent(draft, groupUrlname, meetupToken, {
+        fetchImpl: this.externalEventFetch,
+        allowLiveNetwork: true,
+        env: this.env,
+      }).catch(() => undefined);
+      if (created?.ok && created.eventExternalId) {
+        return (await this.meetup.setExternalEventProviderIds(appId, event.id, created.eventExternalId, created.eventUrl, now)) ?? undefined;
+      }
+    }
+    return undefined;
+  }
+
+  async recordWorkEmailBounce(event: WorkEmailBounceEvent): Promise<{ ok: boolean; oppId?: string }> {
+    const targetEmail = event.email?.trim().toLowerCase();
+    for (const rt of this.runtimes.values()) {
+      if (event.oppId) {
+        const has = await rt.readState(n => n.opps.has(event.oppId!));
+        if (has) {
+          const updated = await rt.unitOfWork(n => n.recordWorkEmailBounce(event.oppId!, event.reason));
+          if (updated) return { ok: true, oppId: event.oppId };
+        }
+      } else if (targetEmail) {
+        const matchedOppId = await rt.readState(n => {
+          const candidates = [...n.opps.values()]
+            .filter(o => o.workIntro?.channel === "WarmEmail" && !o.workIntro.emailBounced)
+            .sort((a, b) => (b.workIntro?.emailSentAt ?? 0) - (a.workIntro?.emailSentAt ?? 0));
+          for (const o of candidates) {
+            const cEmail = rt.emailOf(o.workIntro!.candidateId)?.toLowerCase();
+            const mEmail = rt.emailOf(o.workIntro!.managerId)?.toLowerCase();
+            if (cEmail === targetEmail || mEmail === targetEmail) return o.id;
+          }
+          return undefined;
+        });
+        if (matchedOppId) {
+          const updated = await rt.unitOfWork(n => n.recordWorkEmailBounce(matchedOppId, event.reason));
+          if (updated) return { ok: true, oppId: matchedOppId };
+        }
+      }
+    }
+    return { ok: false };
+  }
+
+  private verifyResendSvixSignature(rawBody: Uint8Array, headers: Headers, secret: string): boolean {
+    const svixId = headers.get("svix-id")?.trim() || headers.get("webhook-id")?.trim();
+    const svixTimestamp = headers.get("svix-timestamp")?.trim() || headers.get("webhook-timestamp")?.trim();
+    const svixSignature = headers.get("svix-signature")?.trim() || headers.get("webhook-signature")?.trim();
+    if (!svixId || !svixTimestamp || !svixSignature) return false;
+    if (!/^\d+$/.test(svixTimestamp)) return false;
+    const tsSec = Number(svixTimestamp);
+    const nowSec = Math.floor(this.clock.now() / 1000);
+    if (!Number.isFinite(tsSec) || Math.abs(nowSec - tsSec) > 300) return false;
+    const keyBytes = secret.startsWith("whsec_")
+      ? Buffer.from(secret.slice(6), "base64")
+      : Buffer.from(secret, "utf8");
+    if (keyBytes.length === 0) return false;
+    const signedContent = `${svixId}.${svixTimestamp}.${new TextDecoder().decode(rawBody)}`;
+    const expected = createHmac("sha256", keyBytes).update(signedContent, "utf8").digest("base64");
+    for (const part of svixSignature.split(/\s+/)) {
+      const comma = part.indexOf(",");
+      if (comma <= 0) continue;
+      const version = part.slice(0, comma);
+      const sig = part.slice(comma + 1);
+      if (version === "v1" && sig && safeEqual(sig, expected)) return true;
+    }
+    return false;
+  }
+
+  private async workEmailWebhook(req: Request): Promise<Response> {
+    const dev = devShortcutsAllowed(this.env);
+    const webhookSecret = this.env.WORK_EMAIL_WEBHOOK_SECRET?.trim();
+    // In deployed environments, NEVER fall back to outbound API keys as an inbound webhook secret.
+    const expectedSecret = webhookSecret || (dev ? this.env.WORK_EMAIL_API_KEY?.trim() : undefined);
+    if (!expectedSecret && !dev) {
+      return json({ ok: false, error: "work_email_webhook_secret_missing" }, 503);
+    }
+    const bytes = await readCapped(req, MAX_BODY_BYTES);
+    if (bytes === "too_large") return json({ ok: false, error: "payload_too_large" }, 413);
+    if (expectedSecret) {
+      const hasSvixHeaders = Boolean(
+        req.headers.get("svix-signature") || req.headers.get("webhook-signature"),
+      );
+      if (hasSvixHeaders) {
+        if (!this.verifyResendSvixSignature(bytes, req.headers, expectedSecret)) {
+          return json({ ok: false, error: "invalid_signature" }, 401);
+        }
+      } else if (expectedSecret.startsWith("whsec_")) {
+        return json({ ok: false, error: "invalid_signature" }, 401);
+      } else {
+        const auth = req.headers.get("authorization")?.trim() ?? "";
+        const provided = auth.toLowerCase().startsWith("bearer ")
+          ? auth.slice(7).trim()
+          : (req.headers.get("x-work-email-secret")?.trim() ?? "");
+        if (!provided || !safeEqual(provided, expectedSecret)) {
+          return json({ ok: false, error: "invalid_signature" }, 401);
+        }
+      }
+    }
+    let payload: unknown;
+    try {
+      payload = JSON.parse(new TextDecoder().decode(bytes));
+    } catch {
+      return json({ ok: false, error: "invalid_json" }, 400);
+    }
+    const bounce = parseWorkEmailBounceWebhook(payload);
+    if (!bounce) return json({ ok: true, ignored: true });
+    const res = await this.recordWorkEmailBounce(bounce);
+    return json({ ok: true, bounced: res.ok, ...(res.oppId ? { oppId: res.oppId } : {}) });
+  }
+
+  private async reviewExternalRsvp(rt: NetworkRuntime, eventId: string, guestId: string, action: Parameters<typeof reviewLumaRsvp>[0]["action"]) {
+    const review = await rt.scoped(tx => {
       const nowMs = this.clock.now();
       return reviewLumaRsvp({
         tx, accounts: this.accountsFor(tx), scope: { app: rt.app.id, city: rt.city, eventId }, guestId, now: () => this.clock.now(), action,
         readGuest: (providerEventId, providerGuestId) => readLumaGuest({
-          eventId: providerEventId, guestId: providerGuestId, nowMs, apiKey: this.env.LUMA_API_KEY ?? "", fetchImpl: this.lumaGuestFetch,
+          eventId: providerEventId, guestId: providerGuestId, nowMs, apiKey: this.env.LUMA_API_KEY ?? "", fetchImpl: this.lumaGuestFetch, env: this.env,
         }),
       });
     });
+    const lumaKey = this.env.LUMA_API_KEY?.trim();
+    if (lumaKey && review.ok && action.kind !== "webhook" && (review.status === "approved" || review.status === "declined")) {
+      const [ev] = await this.sql<{ external_event_id: string | null }[]>`
+        select external_event_id from platform.external_events where id = ${eventId} and platform = 'luma'
+      `.catch(() => []);
+      if (ev?.external_event_id) {
+        await dispatchLumaUpdateGuestStatus(ev.external_event_id, guestId, review.status, lumaKey, {
+          fetchImpl: this.externalEventFetch,
+          allowLiveNetwork: true,
+          env: this.env,
+        }).catch(e => {
+          this.log(`[external-events] luma guest status sync failed (${eventId}:${guestId}): ${(e as Error).message}`);
+        });
+      }
+    }
+    return review;
   }
 
   /** POST /webhooks/luma: verify HMAC-SHA256 signature on raw body, normalize, and persist adult-screened RSVPs. */
@@ -5714,6 +7112,12 @@ export class NetworkService implements RuntimeHost {
         where id = ${event.id} and platform = 'luma' and external_event_id = ${normalized.eventExternalId}
           and status in ('draft', 'pending_review', 'published', 'active')
       `;
+      await this.meetup.releaseVenueConcurrentHold(`ext_event:${event.id}`).catch(() => {});
+      await this.notifyExternalEventCancellation(
+        { id: event.id, appId: event.appId, title: event.title, startAt: event.startAt },
+        "anchor_drop",
+        nowMs,
+      );
       return json({ ok: true, kind: "cancellation", eventId: event.id });
     }
     const rt = this.runtimeFor(event.appId, event.city);
@@ -5758,7 +7162,7 @@ export class NetworkService implements RuntimeHost {
     const sig = verifyBlooioSignature(secret, req.headers.get(SIGNATURE_HEADER), raw, Math.floor(this.clock.now() / 1000));
     if (!sig.ok) return json({ ok: false, error: `signature_${sig.reason}` }, 401);
     let ev: ChannelEvent;
-    try { ev = parseBlooioWebhook(raw, this.clock.now()); } catch { return json({ ok: false, error: "invalid_json" }, 400); }
+    try { ev = parseBlooioWebhook(raw, this.clock.now(), this.env); } catch { return json({ ok: false, error: "invalid_json" }, 400); }
     try {
       // A message goes through the inbox (stored first: once per provider id, in order per sender); 200 once it is stored.
       if (ev.kind === "message" && !ev.isGroup) return json({ ok: true, result: await this.inbox.receive(ev, app) });
@@ -5771,11 +7175,17 @@ export class NetworkService implements RuntimeHost {
 
   async close(force = false) {
     this.judgeAbort.abort();
-    await Promise.all([
-      this.trajectoryWriter?.flush().catch(() => {}),
-      this.audit.close(force).catch(() => {}),
+    const closed = await Promise.allSettled([
+      this.trajectoryWriter?.flush(),
+      this.audit.close(force),
       this.sql.end(force ? { timeout: 0 } : undefined),
     ]);
+    const failed = closed.filter((result): result is PromiseRejectedResult => result.status === "rejected");
+    if (failed.length === 1) throw failed[0]!.reason;
+    if (failed.length > 1) {
+      const summary = failed.map(f => (f.reason instanceof Error ? f.reason.message : String(f.reason))).join("; ");
+      throw new AggregateError(failed.map(f => f.reason), summary);
+    }
   }
 }
 

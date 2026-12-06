@@ -1,10 +1,28 @@
 // Generated from spec/opsAlertDispatch.md via Vibestack and VibeLang. Run pnpm run spec:sync.
 import { Context, Effect, Layer, Stream } from "effect";
 export type * from "./opsAlertDispatch.ts";
+import type * as T from "./opsAlertDispatch.ts";
+import type * as adapter_runtime from "./_machine.ts";
 import { alertPostWindowMs, initial, metricsFreshMs, turnWatchComplianceAfterMs, turnWatchReplyAfterMs, turnWatchWindowMs, catalogStaleAfterMs, judgeCannotRunAlertAbove, judgeRateMinDecisions, judgeRateMarginBp, inv, countSendOutcome, reportedSmsTotal, lawPendingDeliveryHasNoOutcome, lawAnExactSmsZeroReplacesTheLegacyTotal, chooseFiringPlan, chooseMissingPlan, lawUnreadSourceKeepsEpisode, canPrepareDispatch, prepareDispatch, canRecordDelivery, recordDelivery, batchWasAttempted, batchWasAccepted, batchWasHeld, stepResultFollowsAttempt, sometimesHeld, sometimesAccepted, sometimesRejected, opsRoundDue, cachedOpsMetricsFresh, roundReport, turnWatchUnconfirmed, lawAcceptedReceiptConfirms, lawRejectedComplianceIsWatched, turnWatchPossibleCompliance, turnWatchAfterMs, turnWatchOverdue, lawComplianceIsWatchedSooner, lawFreshTurnIsNotOverdue, lawUnresolvedTurnStaysWatched, turnWatchAlertKey, turnWatchRaises, turnWatchLevel, turnWatchLeads, lawPossibleStopIsBad, lawTurnWatchKeysDiffer, catalogScanOverdue, lawRecentScanIsQuiet, lawMissedDayAndRetryAlerts, lawNewProcessWaitsForFirstScan, judgeDownRaises, judgeRateRaises, lawFewDecisionsAreQuiet, lawNoRecordIsQuiet, lawTenCannotRunIsQuiet, enabled, step, parseEvent, parseState } from "./opsAlertDispatch.effect.vibe.pure.js";
 export { alertPostWindowMs, initial, metricsFreshMs, turnWatchComplianceAfterMs, turnWatchReplyAfterMs, turnWatchWindowMs, catalogStaleAfterMs, judgeCannotRunAlertAbove, judgeRateMinDecisions, judgeRateMarginBp, inv, countSendOutcome, reportedSmsTotal, lawPendingDeliveryHasNoOutcome, lawAnExactSmsZeroReplacesTheLegacyTotal, chooseFiringPlan, chooseMissingPlan, lawUnreadSourceKeepsEpisode, canPrepareDispatch, prepareDispatch, canRecordDelivery, recordDelivery, batchWasAttempted, batchWasAccepted, batchWasHeld, stepResultFollowsAttempt, sometimesHeld, sometimesAccepted, sometimesRejected, opsRoundDue, cachedOpsMetricsFresh, roundReport, turnWatchUnconfirmed, lawAcceptedReceiptConfirms, lawRejectedComplianceIsWatched, turnWatchPossibleCompliance, turnWatchAfterMs, turnWatchOverdue, lawComplianceIsWatchedSooner, lawFreshTurnIsNotOverdue, lawUnresolvedTurnStaysWatched, turnWatchAlertKey, turnWatchRaises, turnWatchLevel, turnWatchLeads, lawPossibleStopIsBad, lawTurnWatchKeysDiffer, catalogScanOverdue, lawRecentScanIsQuiet, lawMissedDayAndRetryAlerts, lawNewProcessWaitsForFirstScan, judgeDownRaises, judgeRateRaises, lawFewDecisionsAreQuiet, lawNoRecordIsQuiet, lawTenCannotRunIsQuiet, enabled, step, parseEvent, parseState };
+import * as adapter_codec from "effect/Schema";
+/**
+ * A Schema for each type of gen/opsAlertDispatch.ts, by the type's name: a value of that type as `parseEvent` and `parseState`
+ * take one (whole numbers held exactly, sets that hold nothing twice), to decode, encode or generate. A state also
+ * satisfies every `always` rule, which only `decodeState` checks.
+ */
+export declare const Schemas: {
+    FiringPlan: adapter_codec.Codec<T.FiringPlan, T.FiringPlan, never, never>;
+    FiringEvidence: adapter_codec.Codec<T.FiringEvidence, T.FiringEvidence, never, never>;
+    MissingPlan: adapter_codec.Codec<T.MissingPlan, T.MissingPlan, never, never>;
+    DispatchPhase: adapter_codec.Codec<T.DispatchPhase, T.DispatchPhase, never, never>;
+    AlertDispatch: adapter_codec.Codec<T.AlertDispatch, T.AlertDispatch, never, never>;
+    RoundReport: adapter_codec.Codec<T.RoundReport, T.RoundReport, never, never>;
+    TurnWatchCondition: adapter_codec.Codec<T.TurnWatchCondition, T.TurnWatchCondition, never, never>;
+    TurnWatchReceipt: adapter_codec.Codec<T.TurnWatchReceipt, T.TurnWatchReceipt, never, never>;
+    Event: adapter_codec.Codec<T.Event, T.Event, never, never>;
+};
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
-import type * as T from "./opsAlertDispatch.ts";
 declare const Rejected_base: new <A extends Record<string, any> = {}>(args: import("effect/Types").VoidIfEmpty<{ readonly [P in keyof A as P extends "_tag" ? never : P]: A[P]; }>) => import("effect/Cause").YieldableError & {
     readonly _tag: "Rejected";
 } & Readonly<A>;
@@ -34,18 +52,18 @@ export declare class NotAState extends NotAState_base<{
 export declare function decodeEvent(input: unknown): Effect.Effect<T.Event, NotAnEvent>;
 /** `parseState`, failing where it returns undefined. */
 export declare function decodeState(input: unknown): Effect.Effect<T.AlertDispatch, NotAState>;
-/** `step`, failing where `enabled` refuses the event instead of leaving the state unchanged. */
-export declare function apply(current: T.AlertDispatch, event: T.Event): Effect.Effect<T.AlertDispatch, Rejected>;
+/** `step`, failing where `enabled` refuses the event instead of leaving the state unchanged. What it returns proves the event was accepted. */
+export declare function apply<E extends T.Event>(current: T.AlertDispatch, event: E): Effect.Effect<adapter_runtime.Proven<T.AlertDispatch, "opsAlertDispatch", E>, Rejected>;
 type Machine_shape = {
     /** The state the Machine was made with, or the last one an event sent to it led to; then each one an event sent to it leads to. */
     readonly changes: Stream.Stream<T.AlertDispatch>;
     /** The state as it is kept now. */
     get(): Effect.Effect<T.AlertDispatch>;
     /** An event already parsed. An optional source check runs under the writer immediately before saving. A value from outside goes through `receive`. */
-    send(event: T.Event, isCurrent?: 
+    send<E extends T.Event>(event: E, isCurrent?: 
     /** @throws {never} */
-    (state: T.AlertDispatch) => boolean): Effect.Effect<T.AlertDispatch, Rejected>;
-    receive(input: unknown): Effect.Effect<T.AlertDispatch, NotAnEvent | Rejected>;
+    (state: T.AlertDispatch) => boolean): Effect.Effect<adapter_runtime.Proven<T.AlertDispatch, "opsAlertDispatch", E>, Rejected>;
+    receive(input: unknown): Effect.Effect<adapter_runtime.Proven<T.AlertDispatch, "opsAlertDispatch", T.Event>, NotAnEvent | Rejected>;
 };
 declare const Machine_base: Context.ServiceClass<Machine, "thenetwork/spec/opsAlertDispatch.md#Machine", Machine_shape>;
 /** The state, and the one way to change it: an event the rules allow, applied before the next is looked at. */

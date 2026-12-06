@@ -91,7 +91,7 @@ export class CapitalLedger {
       if (viewer.member !== member) throw new Error("NC entries are private to the member");
     } else {
       if (!viewer.reason) throw new Error("staff reads need a reason");
-      const r: StaffRead = { t: this.lastT, staff: viewer.staff, role: viewer.role, reason: viewer.reason, member };
+      const r: StaffRead = { t: Number.isFinite(this.lastT) ? this.lastT : 0, staff: viewer.staff, role: viewer.role, reason: viewer.reason, member };
       this.store?.appendRead(r);
       this.staffReads.push(r);
       return [...(this.byMember.get(member) ?? [])];
@@ -318,8 +318,7 @@ export class CapitalLedger {
         const by = ev.confirmedBy === "staff" ? [] : [ev.confirmedBy];
         const source = `need|${ev.member}|${ev.needId}`;
         if (!needCapitalSourceOpen(this.credited.has(source), by[0] === ev.member, !by.length || this.isEligible(by[0]!))) break;
-        this.credited.add(source);
-        this.credit(ev.member, "needs_answered", c.credit.needs_answered, ev, by, by, "answered a Network need", out, { label: ev.label });
+        if (this.credit(ev.member, "needs_answered", c.credit.needs_answered, ev, by, by, "answered a Network need", out, { label: ev.label })) this.credited.add(source);
         break;
       }
       case "review_completed": {

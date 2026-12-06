@@ -1,3 +1,7 @@
+import { PUBLIC_PARKS_CASE_ID } from "./public-parks-receipt.ts";
+import { LAUNCH_CITIES } from "../../packages/core/src/types.ts";
+import { BACKEND_HEALTH_CASE_ID } from "./backend-health-receipt.ts";
+import { MARKETING_PERSONA_BUDGET_USD, MARKETING_PERSONA_MAX_REQUESTS } from "./marketing-personas-contract.ts";
 import {
   PHASE_NUMBERS,
   PROBE_KEYS,
@@ -9,6 +13,11 @@ import {
   type SuiteName,
   type UserCredentialEntry,
 } from "./types.ts";
+import { MARKETING_CACHE_BUDGET_USD } from "./marketing-cache-receipt.ts";
+import { BACKEND_SHUTDOWN_CASE_ID } from "./staged-backend-shutdown.ts";
+import { MARKETING_OBJECTION_CASE_ID, MARKETING_OBJECTION_LIVE_EVIDENCE } from "./marketing-objection-receipt.ts";
+import { SIGNED_VENUE_CASE_ID } from "./signed-venue-receipt.ts";
+import { PROXY_ROTATION_CASE_ID } from "./proxy-rotation-receipt.ts";
 
 type CaseInput = Omit<CaseDefinition, "optionalEnv" | "estimatedMaxUsd" | "mutating"> & {
   optionalEnv?: readonly string[];
@@ -29,6 +38,156 @@ const LLM_KEY = "SURPLUS_API_KEY|OPENAI_API_KEY";
 const CF_AI_TOKEN = "CLOUDFLARE_AI_TOKEN|CLOUDFLARE_API_TOKEN";
 const CF_AI = [CF_AI_TOKEN, "CLOUDFLARE_ACCOUNT_ID"] as const;
 const TWILIO = ["TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_VERIFY_SERVICE_SID"] as const;
+
+const calendarStageChecklist = [
+  "Local positive and expiry evidence is in merge 0408df5c1, packages/network/test/calendar-invite.integration.test.ts.",
+  "On an authorized private staging booking, verify both calendar downloads, the POST refusal, privacy and folding, and each expiry.",
+  "Keep tokens, links, request text and calendar bodies private. Supply only app, verificationPhase, pagesRevision, backendRevision, privateReceiptSha256, revealStatus, requestStatus, revealPostStatus, requestExpiryStatus, revealExpiryStatus, invalidation, invalidationStatus, privateCalendarHeaders, foldedVevent and noParticipantDetails as JSON --notes.",
+] as const;
+
+export const MARKETING_CACHE_CASE_ID = "LT-MKT-05";
+export const MARKETING_CACHE_TEST_NAME = "LT-MKT-05 isolates preview, provider, and contact cache entries and routes four zero-token tasks";
+export const MARKETING_QUEUE_PRESSURE_CASE_ID = "LT-MKT-10";
+export const MARKETING_QUEUE_PRESSURE_TEST_NAME = "LT-MKT-10 pauses manual ticks, daemon ticks and intake for overdue review and restricted lines";
+
+export const CORE_SHARED_LINE_CASE_ID = "LT-CORE-29";
+export const CORE_SHARED_LINE_TESTS = {
+  "packages/network/test/shared-agent.integration.test.ts": [
+    "a signed shared-line reply to a live Friends probe stays in Friends when The Network wrote last",
+  ],
+  "packages/network/test/staff-audit-order.integration.test.ts": [
+    "with the audit sink down, no staff action runs; with it up, each action has a request row before it and a result row after it",
+  ],
+} as const;
+export const CORE_SHARED_LINE_TEST_TITLES = Object.values(CORE_SHARED_LINE_TESTS).flat();
+
+export const ACCOUNT_ERASURE_CASE_ID = "LT-CORE-33";
+export const ACCOUNT_ERASURE_TESTS = {
+  "tests/e2e/connector-signup.e2e.test.ts": ["LT-MCP-14 app leave keeps other grants and a draft until the verified owner erases the account"],
+  "packages/platform/test/notify-retention.pg.test.ts": ["app leave and whole-account erasure remove scoped receipts and incoming photo relay records"],
+  "packages/platform/test/photos.test.ts": ["R2PhotoStorage on an S3-compatible bucket: signed put, get and delete under photos/<key>; a missing key reads as none, another error is raised; leaving the app deletes the object"],
+  "packages/network/test/photo-relay.integration.test.ts": ["photo retention finishes a signed deletion behind a full page of storage failures"],
+  "packages/network/test/review-judge.integration.test.ts": ["erasure deletes the member's judgments, the purge keeps an old judgment of a member with an open safety case, and the request counter stays"],
+} as const;
+
+export const MARKETING_LOCKDOWN_CASE_ID = "LT-MKT-21";
+export const MARKETING_LOCKDOWN_TEST_FILE = "apps/marketing/test/marketing.integration.test.ts";
+export const MARKETING_LOCKDOWN_TESTS = [
+  "LT-MKT-21 bandit CPA cutoff evaluates exact spend per join while reporting rounded cents",
+  "LT-MKT-21 applies exact STOP ceilings to campaigns and bandit arms",
+  "12. Autopilot Daemon (UTC day rollover + STOP-spike lockdown breaker) & Live SSE /api/events",
+] as const;
+
+export const EXTERNAL_EVENT_REVIEW_CASE_ID = "LT-EXT-03";
+export const EXTERNAL_EVENT_REVIEW_TESTS = {
+  "packages/network/test/meetup-external-matchmaking.integration.test.ts": [
+    "staff publish retries preserve active and published events and cannot reopen cancelled events",
+    "T-24h quorum cancellation recovers the urgent anchor notice after failed inbox and outbox writes",
+    "real HTTP staff routes (venues, external-events, matchmakers peon 403, ops/cities), signed POST /webhooks/luma & T-24h quorum sweep",
+  ],
+  "packages/platform/test/meetup-venues-external.pg.test.ts": [
+    "platform.external_events enforces review_approved, external_events_publish_gate_check, sanctioned source, public venue, cap <= 15, and RSVP/arrival checks",
+  ],
+} as const;
+export const EXTERNAL_EVENT_REVIEW_TEST_TITLES = Object.values(EXTERNAL_EVENT_REVIEW_TESTS).flat();
+
+export const MARKETING_PLAYBOOK_INTAKE_TEST_FILE = "apps/marketing/test/marketing.integration.test.ts";
+export const MARKETING_PLAYBOOK_INTAKE_TESTS: ReadonlyMap<string, string> = new Map([
+  ["LT-MKT-13", "24. Pass-4 10-Platform Playbooks API (/api/playbooks/{:platform/draft,lint,health}) & Rolling-20 Circuit Breaker"],
+  ["LT-MKT-14", "25. Pass-4 Quality Intake API (/api/intake/{score,:id/promote}), slop!=peon Air-Gap, Once-Only Invite & external_prospect_suppressions Fence"],
+]);
+
+export const MARKETING_DISCOVERY_CASE = "LT-MKT-15";
+export const MARKETING_DISCOVERY_TESTS = [
+  "LT-MKT-15 discovery returns ranked results when a public source fails",
+  "LT-MKT-15 applies current feed contracts and caps each ranked source",
+  "LT-MKT-15 discovery returns healthy leads when a second source times out",
+] as const;
+export const MARKETING_DISCOVERY_LIVE_BLOCKER =
+  "Live discovery remains open. Reddit requires approved OAuth and the current discovery policy permits only unauthenticated public reads.";
+
+export const OBSERVATORY_COST_CASE_ID = "LT-OBS-06";
+export const OBSERVATORY_COST_TESTS = {
+  "apps/observatory/test/cost-total.test.ts": [
+    "the cost API reports priced attempt latency, OTP, and budget thresholds from the app ledger",
+    "the cost API includes both ends of the last 14 UTC days and excludes adjacent days",
+  ],
+  "apps/observatory/test/observatory-redesign.test.tsx": [
+    "Real Mode Review Judged + Stop-before-reveal, CityOpsConsole, TeenIntrosSwitch, and CostPanel LLM telemetry use exact API contracts",
+  ],
+} as const;
+
+export const SIGNED_MEETUP_FEEDBACK_TESTS = {
+  "packages/network/test/meetup-no-show-claim.integration.test.ts": [
+    "a booked no-show ping follows the current arrival state (normal escalation timing)",
+    "a booked no-show ping follows the current arrival state (partner remains absent at in-window ret…)",
+    "a booked no-show ping follows the current arrival state (partner checked in before retry)",
+    "a booked no-show ping follows the current arrival state (arrival window ended before retry)",
+  ],
+  "packages/network/test/calendar-invite.integration.test.ts": [
+    "a signed self-report confirms the same provisional absence without a second strike",
+    "post-meeting feedback waits for a pending signed receipt of booking details",
+    "LT-CORE-20 applies signed negative feedback to a seeded venue prior",
+    "LT-CORE-20 books a distinct venue after bilateral signed feedback and review",
+    "LT-CORE-20 does not queue a repeat from only one signed consent",
+  ],
+} as const;
+
+export const OBSERVATORY_READ_LOGIN_CASE_ID = "LT-OBS-10";
+export const OBSERVATORY_READ_LOGIN_TESTS = {
+  "apps/observatory/test/real-login-check.test.ts": [
+    "an unfit login whose first check fails is refused when the check answers, and serves nothing before",
+    "LT-OBS-10 the four app logins read their own rows through the real Observatory",
+  ],
+  "apps/observatory/test/real-fixes.test.ts": [
+    "a login is refused when it can write, is a superuser away from this machine, or is not in the app's role",
+  ],
+  "packages/platform/test/db.test.ts": [
+    "row-level security: each app's console role reads its own rows only; the service role writes only its app",
+    "platform-7 catalog: a console role selects only row-level-security tables, its own app's views and a fixed list; never network_state_console",
+  ],
+} as const;
+
+export const VENUE_AUDIT_TESTS = [
+  "5 cities & 20 networks seeded; all curated venues seed cleanly and idempotently",
+  "serving catalog honors red lines in each launch city",
+] as const;
+
+export const TEEN_POLICY_CASE_ID = "LT-CORE-12";
+export const TEEN_POLICY_TESTS = {
+  "tests/e2e/teen-friend-intro.e2e.test.ts": [
+    "a fresh ntwrk Friend pair books a public daytime meeting after both signed assents",
+    "signed Friends books after both signed assents and relays only before staff stop",
+    "signed Friends closes on an explicit block before contacting the peer",
+    "a stop by a staff member who lacks the role on a teen network stops nothing, is refused and is audited for each network it cannot reach",
+  ],
+  "packages/engine/test/teen-friend-age.integration.test.ts": [
+    "friends while teen introductions run pairs teen-ready teens born at most 2 years apart and refuses every other pair",
+    "the ntwrk Friend lane pairs teens born at most 2 years apart and refuses a partner aged 19",
+    "a teen table is refused with a person aged 19, at a wine bar, in the evening, or with a 7th member",
+  ],
+  "packages/network/test/unified-domains.test.ts": [
+    "minor multi-lane signup creates zero slop or peon memberships or network.members",
+  ],
+  "packages/network/test/text-join-birthday.integration.test.ts": [
+    "a minor who is already a slop.date member hears once that slop.date makes no dates for them",
+    "a minor member of peon.biz hears in the welcome that peon.biz finds no work for them, and is not told again",
+  ],
+} as const;
+export const TEEN_POLICY_TEST_TITLES = Object.values(TEEN_POLICY_TESTS).flat();
+
+export const MATCHMAKER_ROUTING_CASE_ID = "LT-EXT-10";
+export const MATCHMAKER_ROUTING_TEST_FILE = "packages/network/test/meetup-external-matchmaking.integration.test.ts";
+export const MATCHMAKER_ROUTING_TEST = "LT-EXT-10 routes prospects consistently, protects persisted persona ownership, and applies rolling cap changes";
+
+export const FRIENDS_SIGNED_PLAN_CASE = "LT-CORE-17";
+export const FRIENDS_SIGNED_PLAN_TEST = "packages/network/test/booked-group-replacement.integration.test.ts";
+export const FRIENDS_SIGNED_PLAN_TITLES = [
+  "a reviewed Friends group keeps current admission (single offered slot)",
+  "a reviewed Friends group keeps current admission (group to pair opt-in)",
+  "a reviewed Friends group keeps current admission (open table seat cap)",
+] as const;
+export const FRIENDS_SIGNED_PLAN_LIVE_RECEIPT = "https://github.com/lalalune/thenetwork-1/blob/83e8c44f95e3879aeed0f1971ed3a7c61583e4fd/docs/results/2026-12-03-peon-friends-review-qualification.md#signed-friends-journeys";
 
 export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
   // ======================== CORE (LT-CORE-01 .. LT-CORE-34) ========================
@@ -92,15 +251,22 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     probeKey: "llm_live_roundtrip",
   }),
   def({
-    id: "LT-CORE-06",
+    id: SIGNED_VENUE_CASE_ID,
     suite: "core",
-    title: "Venue Top-1 Suggestion, rerankTopVenuesWithLLM & 3 Red-Line Pivots",
+    title: "Venue Top-1, Five-City Live Rerank and Three-Rejection Limit",
     mode: "AUTO-LIVE",
-    phase: 1,
-    requiresEnv: [LLM_KEY],
-    estimatedMaxUsd: 0.04,
-    cleanupNote: "Stateless venue rerank probe against seed catalog.",
-    probeKey: "llm_live_roundtrip",
+    phase: 0,
+    requiresEnv: ["SURPLUS_API_KEY"],
+    requiresPostgres: true,
+    estimatedMaxUsd: 0.04 * LAUNCH_CITIES.length,
+    estimatedMaxRequests: LAUNCH_CITIES.length,
+    cleanupNote: "Drop each disposable local PostgreSQL fixture after its signed booking replay.",
+    probeKey: "signed_venue_rerank",
+    checklist: [
+      "Verify five live city bookings, zero requests on signed replay, and the signed 25-point clear winner.",
+      "Verify two distinct compliant replacements; the third signed objection records the private reason and asks for a public spot or pause even with an unused eligible venue.",
+      "Use LT-EXT-19 and LT-CORE-24 for the separate staged venue swap and carrier checks.",
+    ],
   }),
   def({
     id: "LT-CORE-07",
@@ -125,24 +291,32 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     suite: "core",
     title: "Workers AI WorkersAIClefRater (Photo Rating)",
     mode: "AUTO-LIVE",
-    phase: 2,
-    requiresEnv: [...CF_AI, "CLEF_PHOTOS_DIR", "CLEF_MANIFEST_PATH"],
-    optionalEnv: ["CLEF_MODEL", "CLEF_WEIGHTS_PATH"],
+    phase: 0,
+    requiresEnv: [...CF_AI, "CLEF_PHOTOS_DIR", "CLEF_MANIFEST_PATH", "CLEF_WEIGHTS_PATH"],
+    optionalEnv: ["CLEF_MODEL"],
+    requiresPostgres: true,
     estimatedMaxUsd: 0.1,
-    cleanupNote: "Read-only Workers AI inference; synthetic test images only.",
-    probeKey: "clef_features_live",
+    cleanupNote: "Remove temporary photos and the disposable database. Keep the redacted evidence.",
+    probeKey: "photo_rating_checklist",
+    checklist: [
+      "Use approved adult test images and their consent manifest. Record the Workers AI model and fitted photo weights version and provenance. Use disposable local Postgres and dry-run delivery. Cap the run at two live image requests.",
+      "Upload one clear adult portrait through the authenticated Slop photo route. Verify finite face, body, and overall z-scores in [-3,3], a body type, one agent_private appearance facet, and one photo_rating row in network.cost_ledger for the provider request. Verify the upload response contains no score.",
+      "On a separate adult fixture, upload a group image. Verify the live gate.one_adult answer excludes it and no appearance facet is written.",
+      "Prove the direct adultsOnly rater refuses a minor before inference. Prove an image over 4 MiB is excluded from rating before inference, even if it can be stored. Verify zero provider requests and zero rating charges for both controls.",
+      "Review the redacted HTTP, provider, and Postgres results together. Record the evidence reference in --notes when marking the case passed.",
+    ],
   }),
   def({
     id: "LT-CORE-09",
     suite: "core",
     title: "Workers AI clefRelayClassifierFromEnv (Relay Moderation)",
     mode: "AUTO-LIVE",
-    phase: 2,
+    phase: 0,
     requiresEnv: [...CF_AI],
     optionalEnv: ["RELAY_CLEF_MODEL", "RELAY_CLEF_WEIGHTS_PATH"],
-    estimatedMaxUsd: 0.15,
-    cleanupNote: "Caches hashed relay decisions in evals/relay/clef-answers.jsonl.",
-    probeKey: "relay_eval_live",
+    estimatedMaxUsd: 0.04,
+    cleanupNote: "Keep the redacted six-case receipt. Synthetic text only. No relay is sent and no corpus cache is written.",
+    probeKey: "relay_clef_qualification",
   }),
   def({
     id: "LT-CORE-10",
@@ -168,16 +342,19 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     probeKey: "journey_eval_offline",
   }),
   def({
-    id: "LT-CORE-12",
+    id: TEEN_POLICY_CASE_ID,
     suite: "core",
-    title: "Teen Policy (13-17) Full Guardrails & POST /teen-intros Kill Switch",
-    mode: "AUTO-LIVE",
-    phase: 1,
-    requiresEnv: [LLM_KEY],
-    optionalEnv: ["NETWORK_DATABASE_URL"],
-    estimatedMaxUsd: 0.2,
-    cleanupNote: "Restore teen-intros switch to ON after test.",
-    probeKey: "journey_eval_live",
+    title: "Teen Policy (13-17) Guardrails & POST /teen-intros Kill Switch",
+    mode: "SEMI-AUTO",
+    phase: 0,
+    requiresEnv: [],
+    requiresPostgres: true,
+    cleanupNote: "The signed fixtures restore teen introductions and remove their disposable local databases.",
+    probeKey: "signed_teen_policy_acceptance",
+    checklist: [
+      "Record the current live strict minor Review Judge result in both signed Friends and ntwrk Friend service fixtures.",
+      "Pass the two-attempt receipt JSON to mark-manual. The live fixtures and named local checks must use the same revision. Use synthetic members and recording delivery.",
+    ],
   }),
   def({
     id: "LT-CORE-13",
@@ -194,13 +371,14 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
   def({
     id: "LT-CORE-14",
     suite: "core",
-    title: "1:1 Matching: Symmetric parallel vs wanter_first + Counter-Proposal Relay",
+    title: "Sequential NYC pair probes and a private counter time",
     mode: "AUTO-LIVE",
     phase: 1,
     requiresEnv: [LLM_KEY],
+    requiresPostgres: true,
     estimatedMaxUsd: 0.25,
-    cleanupNote: "Caches LLM traces in runs/journeys-llm-cache.jsonl.",
-    probeKey: "journey_eval_live",
+    cleanupNote: "Uses synthetic adults, an isolated local test database and dry-run delivery. Keeps only redacted evidence.",
+    probeKey: "nyc_pair_acceptance",
   }),
   def({
     id: "LT-CORE-15",
@@ -218,35 +396,47 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     suite: "core",
     title: "Booked Reveal & Dual .ics Calendar Invite Paths",
     mode: "AUTO-LIVE",
-    phase: 2,
+    phase: 1,
     requiresEnv: ["LIVE_TEST_BASE_URL"],
-    optionalEnv: ["NETWORK_CALENDAR_REVEAL_LINKS", "NETWORK_CALENDAR_FREE_BUSY_SECRET"],
+    optionalEnv: ["NETWORK_CALENDAR_REVEAL_LINKS"],
     requiresBaseUrl: true,
     estimatedMaxUsd: 0,
-    cleanupNote: "Read-only probe against /cal/invalid.ics and staging health.",
-    probeKey: "http_staging_probe",
+    cleanupNote: "The negative probe creates no records. Remove the private staging booking after review.",
+    probeKey: "staged_calendar_negative_controls",
+    checklist: [...calendarStageChecklist, 'For LT-CORE-16, verify invalidation after reschedule. Record invalidation as "reschedule" and verificationPhase as 1 or 5.'],
   }),
   def({
-    id: "LT-CORE-17",
+    id: FRIENDS_SIGNED_PLAN_CASE,
     suite: "core",
     title: "Group Plans: openTable:true, 3->2 Opt-In Pivot & friends 1-Slot Bare-yes",
     mode: "AUTO-LIVE",
-    phase: 1,
-    requiresEnv: [LLM_KEY],
-    estimatedMaxUsd: 0.2,
-    cleanupNote: "Runs live multi-party group plan journeys.",
-    probeKey: "journey_eval_live",
+    phase: 0,
+    requiresEnv: [],
+    requiresPostgres: true,
+    cleanupNote: "The signed Friends tests drop their fixture databases and use a recording carrier.",
+    probeKey: "friends_signed_plan_acceptance",
+    checklist: [
+      "Run the three named signed Friends HTTP and PostgreSQL tests with the held test judge.",
+      "Verify the live Surplus gpt-6-luna v9 approvals and delivery receipts for the same three journeys.",
+      `Record the qualified signed evidence with mark-manual LT-CORE-17 --pass --notes ${FRIENDS_SIGNED_PLAN_LIVE_RECEIPT}.`,
+    ],
   }),
   def({
     id: "LT-CORE-18",
     suite: "core",
     title: "Day-of Coordination: pre_brief, Arrival Relay, Group Digest & PII Scrub",
-    mode: "AUTO-LIVE",
-    phase: 1,
-    requiresEnv: [LLM_KEY],
-    estimatedMaxUsd: 0.15,
-    cleanupNote: "Runs live day-of coordination trace via journey-eval.",
-    probeKey: "journey_eval_live",
+    mode: "SEMI-AUTO",
+    phase: 0,
+    requiresEnv: [],
+    requiresPostgres: true,
+    estimatedMaxUsd: 0,
+    cleanupNote: "Clear the staged test meetups and their arrival state after the carrier walkthrough.",
+    probeKey: "day_of_coordination_probe",
+    checklist: [
+      "Record the product owner's F54 decision. If approved, verify one pre-brief per participant from T-90 to T-75.",
+      "Use only allowlisted staging carrier recipients. Record the pair and four-person walkthrough with scrubbed timestamps and delivery receipts.",
+      "Verify the approved reminder timing, anonymous T-55 relay, safe cues with zero private fields, one group digest at 75 seconds, and met=true with no later relay.",
+    ],
   }),
   def({
     id: "LT-CORE-19",
@@ -256,8 +446,9 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     phase: 0,
     requiresEnv: [],
     estimatedMaxUsd: 0,
-    cleanupNote: "Offline deterministic venue pivot & quarantine verification.",
-    probeKey: "journey_eval_offline",
+    requiresPostgres: true,
+    cleanupNote: "Drops temporary databases after signed venue reports and local delivery checks.",
+    probeKey: "venue_pivot_acceptance",
   }),
   def({
     id: "LT-CORE-20",
@@ -266,16 +457,21 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     mode: "AUTO-LIVE",
     phase: 0,
     requiresEnv: [],
+    requiresPostgres: true,
     estimatedMaxUsd: 0,
-    cleanupNote: "Offline post-meetup feedback and second_encounter trace.",
-    probeKey: "journey_eval_offline",
+    cleanupNote: "The signed tests remove their disposable test databases. Clean up approved staged test records under LT-EXT-23.",
+    probeKey: "signed_meetup_feedback_acceptance",
+    checklist: [
+      "Link the approved live review model’s result and distinct booking venue for two independently consenting synthetic adults on the candidate build.",
+      "Link the staged no-show timing and recipient delivery evidence recorded under LT-EXT-23.",
+    ],
   }),
   def({
     id: "LT-CORE-21",
     suite: "core",
     title: "slop.date Photo Upload, Naming, Consent Relay, View Link & Take-Back",
     mode: "SEMI-AUTO",
-    phase: 3,
+    phase: 1,
     requiresEnv: ["LIVE_TEST_BASE_URL", ...CF_AI, "R2_BUCKET"],
     optionalEnv: ["PHOTO_STORAGE"],
     requiresBaseUrl: true,
@@ -286,7 +482,8 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     checklist: [
       "Request ADD PHOTOS on staging slop.date with allowlisted adult test account.",
       "Upload synthetic test image through /photos/add and verify R2 storage + Workers AI Clef screen.",
-      "Verify consent relay, single-use /photos/view link, and take-back deletion.",
+      "Name a photo, confirm the send, then confirm receipt. Verify the first browser can reopen the private view and a second browser is refused.",
+      "Request PHOTO LINK, check the old view stops, and verify sender take-back, photo opt-out and opt-in, and reporting on separate test offers.",
     ],
   }),
   def({
@@ -404,21 +601,24 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     ],
   }),
   def({
-    id: "LT-CORE-29",
+    id: CORE_SHARED_LINE_CASE_ID,
     suite: "core",
     title: "Multi-App Shared Line Disambiguation (route-authority)",
     mode: "AUTO-LIVE",
-    phase: 0,
+    phase: 1,
     requiresEnv: [],
     requiresPostgres: true,
-    estimatedMaxUsd: 0,
-    cleanupNote: "Verified in shared-agent security integration suite.",
-    probeKey: "security_suite_probe",
+    cleanupNote: "The local checks remove their test databases. Remove approved staging test members after the walkthrough.",
+    probeKey: "core_shared_line_acceptance",
+    checklist: [
+      "On staging, route an allowlisted test phone's reply to its current Friends probe after a newer Network message. Confirm no Network message or membership write.",
+      "Record the audited admin release of a held sender, then verify the unresolved message remains refused on replay.",
+    ],
   }),
   def({
     id: "LT-CORE-30",
     suite: "core",
-    title: "Postgres Migrations (0003-0102 + 9001/9002) & RLS Enforcement",
+    title: "Postgres Migrations (all numbered + 9001/9002) & RLS Enforcement",
     mode: "AUTO-LIVE",
     phase: 0,
     requiresEnv: [],
@@ -458,7 +658,7 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     probeKey: "security_suite_probe",
   }),
   def({
-    id: "LT-CORE-33",
+    id: ACCOUNT_ERASURE_CASE_ID,
     suite: "core",
     title: "Retention Purge & Full Account Erasure Cascade",
     mode: "AUTO-LIVE",
@@ -466,8 +666,13 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     requiresEnv: [],
     requiresPostgres: true,
     estimatedMaxUsd: 0,
-    cleanupNote: "Verified in notify-retention.pg.test.ts and security suite.",
-    probeKey: "security_suite_probe",
+    cleanupNote: "Remove the staged fixture through whole-account erasure and verify that its private objects are gone.",
+    probeKey: "account_erasure_acceptance",
+    checklist: [
+      "Run the named local account erasure, grant, Notify, photo and safety retention tests with disposable PostgreSQL.",
+      "In an authorized staging private R2 bucket, record the synthetic fixture photo objects before whole-account erasure and verify zero objects for that fixture after the retention sweep.",
+      "Use JSON --notes with backendRevision, privateReceiptSha256, uploadedObjects and orphanedObjects. Keep tokens, object keys and photos in the private receipt.",
+    ],
   }),
   def({
     id: "LT-CORE-34",
@@ -730,11 +935,10 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     title: "deploy/smoke.ts Across All 4 Staging Sites",
     mode: "AUTO-LIVE",
     phase: 2,
-    requiresEnv: ["LIVE_TEST_BASE_URL"],
-    requiresBaseUrl: true,
+    requiresEnv: ["PLATFORM_ENV", "STAGING_SITE_ORIGINS"],
     estimatedMaxUsd: 0,
-    cleanupNote: "Read-only smoke probe across staging origin.",
-    probeKey: "http_staging_probe",
+    cleanupNote: "Read-only GETs on the four configured ordinary staging sites.",
+    probeKey: "staged_site_smoke",
   }),
   def({
     id: "LT-SITE-02",
@@ -859,15 +1063,18 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     suite: "site",
     title: "Cloud OAuth Handoff & Eliza Wire Contract",
     mode: "SEMI-AUTO",
-    phase: 3,
-    requiresEnv: ["LIVE_TEST_BASE_URL", "NETWORK_CLOUD_AUTH_MODE"],
+    phase: 1,
+    requiresEnv: ["LIVE_TEST_BASE_URL", "PLATFORM_ENV", "NETWORK_CLOUD_AUTH_MODE", "STAGING_SITE_ORIGINS"],
     requiresBaseUrl: true,
     estimatedMaxUsd: 0,
     mutating: true,
     cleanupNote: "Clear staging cloud-auth test grant.",
     probeKey: "manual_checklist_probe",
     checklist: [
-      "Verify /api/auth/otp/start returns 409 cloud_auth_required when cloud auth enabled.",
+      "Record the approved fresh-person staging release and verify its exact four hosted origins show cloud at /api/auth/mode. Run deploy/smoke.ts with --api --cloud-auth on each origin.",
+      "Verify /api/auth/otp/start returns 409 cloud_auth_required in the hosted realm.",
+      "Record the app-bound enso_ callback and signed /api/auth/sso-bridge/network/exchange. Verify the issuer rejects invalid signatures and timestamps outside the 60-second skew window.",
+      "Verify the callback clears __Secure-cloud_pending and issues __Host-sid and __Host-cloud_identity. Keep cookie values, codes and signing keys out of the evidence.",
       "Verify Eliza wire contract check passes (pnpm run check:mirror).",
     ],
   }),
@@ -876,27 +1083,29 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     suite: "site",
     title: "Calendar .ics Downloads (/api/calendar/invite & /cal/:token.ics)",
     mode: "AUTO-LIVE",
-    phase: 2,
+    phase: 1,
     requiresEnv: ["LIVE_TEST_BASE_URL"],
     requiresBaseUrl: true,
     estimatedMaxUsd: 0,
-    cleanupNote: "Read-only verification of /cal/invalid.ics -> 404 and valid .ics headers.",
-    probeKey: "http_staging_probe",
+    cleanupNote: "The negative probe creates no records. Remove the private staging booking after review.",
+    probeKey: "staged_calendar_negative_controls",
+    checklist: [...calendarStageChecklist, 'Verify through Pages and the backend again in Phase 5. Record invalidation as "cancel" and verificationPhase as 5.'],
   }),
   def({
     id: "LT-SITE-11",
     suite: "site",
     title: "slop.date Photo Pages (/photos/{add,check,mine,view}) & R2 Storage",
     mode: "SEMI-AUTO",
-    phase: 3,
-    requiresEnv: ["LIVE_TEST_BASE_URL", "R2_BUCKET"],
+    phase: 1,
+    requiresEnv: ["LIVE_TEST_BASE_URL", "R2_BUCKET", ...CF_AI],
     requiresBaseUrl: true,
     estimatedMaxUsd: 0.02,
     mutating: true,
-    cleanupNote: "Delete uploaded test photo via /photos/mine.",
+    cleanupNote: "Revoke test grants and remove the test media with DELETE PHOTOS.",
     probeKey: "manual_checklist_probe",
     checklist: [
-      "Open single-use /photos/add link, upload synthetic image, inspect /photos/check, /photos/mine, and /photos/view.",
+      "Upload synthetic EXIF-tagged images with a one-time 15-minute add link. Verify the private staged R2 objects contain cleaned bytes and the rating stays private.",
+      "Verify the owner views on /photos/mine and /photos/check. Open /photos/view, verify the secure 400-day browser cookie and blob media rendering, then check a second browser is refused.",
     ],
   }),
   def({
@@ -1010,16 +1219,20 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     probeKey: "security_suite_probe",
   }),
   def({
-    id: "LT-OBS-06",
+    id: OBSERVATORY_COST_CASE_ID,
     suite: "obs",
     title: "Cost Ledger & LLM Telemetry Ops Dashboard",
     mode: "AUTO-LIVE",
     phase: 1,
-    requiresEnv: [LLM_KEY],
-    optionalEnv: ["LIVE_TEST_BASE_URL", "OPS_METRICS_TOKEN"],
-    estimatedMaxUsd: 0.03,
-    cleanupNote: "Stateless LLM telemetry verification.",
-    probeKey: "llm_live_roundtrip",
+    requiresEnv: [],
+    requiresPostgres: true,
+    cleanupNote: "The local tests drop their database and logins. Staged verification is read-only.",
+    probeKey: "observatory_cost_acceptance",
+    checklist: [
+      "Use a named staff session in staging. Select an app with existing approved live LLM and OTP ledger rows.",
+      "Read GET /api/ops/cost?days=14 and record nonzero cost and quantity for both kinds. Include call and token counts, cache hit rate, fallbacks, regrows, and all four latency statistics.",
+      "Open the Cost panel and record the table, LLM metrics, and the 80% and 100% budget states using approved evidence. Include the app, deployed revision, timestamp, and redacted evidence links in the sign-off notes.",
+    ],
   }),
   def({
     id: "LT-OBS-07",
@@ -1063,16 +1276,21 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     probeKey: "security_suite_probe",
   }),
   def({
-    id: "LT-OBS-10",
+    id: OBSERVATORY_READ_LOGIN_CASE_ID,
     suite: "obs",
     title: "Read-Only DB Login & RLS Enforcement",
     mode: "AUTO-LIVE",
-    phase: 0,
+    phase: 1,
     requiresEnv: [],
     requiresPostgres: true,
     estimatedMaxUsd: 0,
-    cleanupNote: "Verified in packages/platform/test/db.test.ts.",
-    probeKey: "security_suite_probe",
+    cleanupNote: "Use read-only connections and keep credentials and member rows out of the receipt.",
+    probeKey: "observatory_read_login_acceptance",
+    checklist: [
+      "In Phase 1, verify each deployed staging Observatory binding for ntwrk, Slop, Peon and Friends using its actual read login.",
+      "Record the console origin, environment and exact deployed build. For all four logins confirm default_transaction_read_only=on, the matching app role, no superuser or BYPASSRLS, and refusal of raw channel identities and cross-app rows. Keep connection strings and member rows out of the receipt.",
+      "Repeat the deployed readback in Phase 5 and link the redacted staging and release receipts before marking this case passed.",
+    ],
   }),
 
   // ======================== DEPLOY (LT-DEPLOY-01 .. LT-DEPLOY-09) ========================
@@ -1089,31 +1307,39 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     probeKey: "security_suite_probe",
   }),
   def({
-    id: "LT-DEPLOY-02",
+    id: PROXY_ROTATION_CASE_ID,
     suite: "deploy",
     title: "Zero-Downtime PLATFORM_PROXY_SECRET Rotation",
     mode: "AUTO-LIVE",
-    phase: 0,
+    phase: 5,
     requiresEnv: [],
-    optionalEnv: ["PLATFORM_PROXY_SECRET", "PLATFORM_PROXY_SECRET_PREVIOUS"],
     estimatedMaxUsd: 0,
-    cleanupNote: "Verified in packages/platform/test/proxy.test.ts.",
-    probeKey: "security_suite_probe",
+    cleanupNote: "Local fixture uses only synthetic keys. The authorized staging operator retires the previous binding after all Pages use the current key.",
+    probeKey: "proxy_rotation_acceptance",
+    checklist: [
+      "Pass the local fixture. On authorized staging, observe API and MCP continuity during one mixed deployment, with some Pages still on the previous key and others on the current key.",
+      "After all Pages move to the current key, retire the previous backend binding and verify both routes still reach all four Pages with no 421 responses.",
+      "Record the private evidence separately. Supply only its SHA-256, the staging environment and the redacted overlap and post-retirement observations described in the plan.",
+    ],
   }),
   def({
-    id: "LT-DEPLOY-03",
+    id: BACKEND_HEALTH_CASE_ID,
     suite: "deploy",
     title: "VibeLang Health Shell (GET /healthz)",
-    mode: "AUTO-LIVE",
-    phase: 2,
-    requiresEnv: ["LIVE_TEST_BASE_URL"],
-    requiresBaseUrl: true,
-    estimatedMaxUsd: 0,
-    cleanupNote: "Read-only GET /healthz check.",
-    probeKey: "http_staging_probe",
+    mode: "SEMI-AUTO",
+    phase: 5,
+    requiresEnv: [],
+    requiresPostgres: true,
+    cleanupNote: "Local tests drop their fixture databases. Restore the authorized staged database login and tick settings after the drill.",
+    probeKey: "backend_health_acceptance",
+    checklist: [
+      "Run both named local backend tests on disposable PostgreSQL.",
+      "In an authorized staging rehearsal, verify the 200 readiness envelope and both 503 reasons, with 200 recovery after each fault. Check the same x-network-build header against the body of each response.",
+      "Supply only backendRevision, privateReceiptSha256, environment, sameBuildHeader, healthyStatus, databaseFault and lateTickFault as JSON notes. Each fault records status, reason and recovery.",
+    ],
   }),
   def({
-    id: "LT-DEPLOY-04",
+    id: BACKEND_SHUTDOWN_CASE_ID,
     suite: "deploy",
     title: "VibeLang Graceful Shutdown Shell (SIGTERM)",
     mode: "SEMI-AUTO",
@@ -1125,7 +1351,9 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     cleanupNote: "Restart staging backend process after SIGTERM drain drill.",
     probeKey: "manual_checklist_probe",
     checklist: [
-      "Send SIGTERM to staging backend with in-flight request; verify /healthz returns 503 draining and process exits 0 cleanly.",
+      "In the approved staging drill, send SIGTERM with an in-flight request. Observe HTTP 503 draining from /healthz and HTTP 503 shutting_down for new work.",
+      "Confirm the in-flight request completes within the configured grace period, the pools close, and the process logs clean:true and exits 0.",
+      "Restore the staging service and keep the drill evidence private. Record the redacted receipt defined in the live test plan.",
     ],
   }),
   def({
@@ -1138,8 +1366,13 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     optionalEnv: ["ALERT_WEBHOOK_URL", "OPS_HEARTBEAT_URL"],
     requiresBaseUrl: true,
     estimatedMaxUsd: 0,
-    cleanupNote: "Read-only GET /ops/metrics check.",
-    probeKey: "http_staging_probe",
+    cleanupNote: "Restore the normal staging alert threshold after the collector exercise.",
+    probeKey: "staged_ops_metrics",
+    checklist: [
+      "Record firing and resolution in the approved staging collector and verify the hourly post cap.",
+      "Record a heartbeat received after a completed staging operations round.",
+      "Restore the normal staging alert threshold and record the collector evidence.",
+    ],
   }),
   def({
     id: "LT-DEPLOY-06",
@@ -1200,14 +1433,14 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     title: "Luma API Contract & Event Create/Cleanup",
     mode: "AUTO-LIVE",
     phase: 2,
-    requiresEnv: ["LUMA_API_KEY"],
+    requiresEnv: ["LUMA_API_KEY", "LIVE_TEST_LUMA_CALENDAR_ID"],
     estimatedMaxUsd: 0,
     mutating: true,
     cleanupNote: "Cancel/delete unlisted Luma test event immediately after assertion.",
     probeKey: "manual_checklist_probe",
     checklist: [
-      "Pass { visibility: 'private' } to buildLumaCreateEventRequest on the Luma Plus test calendar.",
-      "Verify ticket approval, hidden guests, the external seat cap, and two screening questions. Cancel the test event immediately.",
+      "Run pnpm run live-test -- luma-event-fixture --fixture <unique-suffix> --seats available --calendar-fixture and repeat with a different suffix and --seats full.",
+      "Verify the receipt confirms private visibility, ticket approval, hidden guests, the external seat cap, two screening questions, and cancellation. Reconcile any pending cleanup before retrying.",
     ],
   }),
   def({
@@ -1229,16 +1462,21 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     ],
   }),
   def({
-    id: "LT-EXT-03",
+    id: EXTERNAL_EVENT_REVIEW_CASE_ID,
     suite: "ext",
     title: "External Event Staff Review, Publish Gate & T-24h Quorum Sweep",
     mode: "AUTO-LIVE",
-    phase: 0,
+    phase: 2,
     requiresEnv: [],
     requiresPostgres: true,
     estimatedMaxUsd: 0,
-    cleanupNote: "Covered in packages/platform/test/meetup-venues-external.pg.test.ts.",
-    probeKey: "security_suite_probe",
+    cleanupNote: "Local fixtures remove their own records. Remove the authorized private staging event fixtures after the walkthrough.",
+    probeKey: "external_event_review_acceptance",
+    checklist: [
+      "On authorized staging, use a named reviewer and private fixtures to verify the confirmed anchor, review approval and crowd disclosure publication gates.",
+      "Verify loss of the last anchor, the T-24h low-quorum cancellation and urgent notice, and a quorum control that stays published.",
+      "Verify NETWORK_EXTERNAL_EVENTS=0 disables the sweep in an isolated fixture. Record the staging build and redacted receipts before sign-off.",
+    ],
   }),
   def({
     id: "LT-EXT-04",
@@ -1264,7 +1502,8 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     cleanupNote: "Cancel and delete any approved test event immediately.",
     probeKey: "manual_checklist_probe",
     checklist: [
-      "Use an organizer-authorized existing test event to check GraphQL RSVP readback, adult confirmation, interest, and cancellation status.",
+      "For each organizer-authorized existing test event, run pnpm run live-test -- meetup-rsvp-readback --event <id> --organizer-fixture.",
+      "Compare the aggregate receipt to the synthetic adult, interest and rejected answers and to a separate already-cancelled fixture.",
       "Before creating a test event, verify the provider can hide the guest list and require RSVP approval. Meetup currently documents that the full attendee list cannot be hidden. Keep create and cancel pending until an approved path meets both requirements.",
       "When an approved path is available, verify maxPlusOnes: 0 and the planned RSVP limit, then cancel and delete the test event immediately.",
     ],
@@ -1286,19 +1525,20 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     ],
   }),
   def({
-    id: "LT-EXT-07",
+    id: PUBLIC_PARKS_CASE_ID,
     suite: "ext",
     title: "Live NYC Parks Public Event Feed Ingest & Solo Concierge",
-    mode: "AUTO-LIVE",
+    mode: "SEMI-AUTO",
     phase: 2,
-    requiresEnv: ["NETWORK_PUBLIC_EVENTS_DATABASE_URL"],
+    requiresEnv: [],
     requiresPostgres: true,
-    estimatedMaxUsd: 0,
-    cleanupNote: "Idempotent public catalog refresh; no member PII touched.",
-    probeKey: "manual_checklist_probe",
+    cleanupNote: "The named fixtures use disposable PostgreSQL. Keep all staged evidence private except the redacted receipt.",
+    probeKey: "public_parks_acceptance",
     checklist: [
-      "Run importPublicEvents against NYC Open Data w3wp-dpdi.json.",
-      "Verify zero youth/online events, nycgovparks.org allowlist, and idempotent second run.",
+      "Run the named local public catalog and signed solo concierge tests on disposable PostgreSQL.",
+      "On authorized staging, verify a full HTTP 200 NYC Parks ingest, official URLs only, zero youth or online listings and zero writes on a same-time replay.",
+      "Verify the signed NYC adult and 15-year-old concierge turns, all-ages teen links only, and the Chicago and Miami curated fallbacks. Confirm no matching or booking.",
+      "Review the private staged evidence and use the redacted LT-EXT-07 JSON receipt from the live testing plan before sign-off.",
     ],
   }),
   def({
@@ -1333,16 +1573,19 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     ],
   }),
   def({
-    id: "LT-EXT-10",
+    id: MATCHMAKER_ROUTING_CASE_ID,
     suite: "ext",
     title: "Persona Routing Lock, Daily Cap & Degraded Throttle",
-    mode: "AUTO-LIVE",
-    phase: 0,
+    mode: "SEMI-AUTO",
+    phase: 4,
     requiresEnv: [],
     requiresPostgres: true,
-    estimatedMaxUsd: 0,
-    cleanupNote: "Covered in meetup-venues-external.pg.test.ts.",
-    probeKey: "security_suite_probe",
+    cleanupNote: "The local test drops its disposable database and uses no external accounts.",
+    probeKey: "matchmaker_routing_acceptance",
+    checklist: [
+      "Run the named local PostgreSQL ownership and expiry test. The cap transitions in this test use an in-memory registry.",
+      "Keep serving acceptance pending until an authorized outcome source, durable rolling cap enforcement and staged evidence exist.",
+    ],
   }),
   def({
     id: "LT-EXT-11",
@@ -1429,12 +1672,17 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     id: "LT-EXT-17",
     suite: "ext",
     title: "5-City Curated Venue Reality & Red-Line Audit",
-    mode: "AUTO-LIVE",
-    phase: 0,
+    mode: "SEMI-AUTO",
+    phase: 2,
     requiresEnv: [],
+    requiresPostgres: true,
     estimatedMaxUsd: 0,
-    cleanupNote: "Read-only deterministic audit across all 5 city catalogs.",
-    probeKey: "journey_eval_offline",
+    cleanupNote: "The named tests use a disposable local Postgres database.",
+    probeKey: "venue_catalog_audit",
+    checklist: [
+      "Record the revision and the published addresses and hours of the top curated venues.",
+      "Record the physical access and admission spot checks. Use the venue's published policy or direct observation.",
+    ],
   }),
   def({
     id: "LT-EXT-18",
@@ -1510,7 +1758,7 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
   def({
     id: "LT-EXT-23",
     suite: "ext",
-    title: "No-Show Escalation (T+12m / T+18m / T+45m) & Natural Rescheduling",
+    title: "No-Show Escalation & Natural Rescheduling",
     mode: "SEMI-AUTO",
     phase: 4,
     requiresEnv: ["LIVE_TEST_ALLOWLIST_PHONES"],
@@ -1520,7 +1768,9 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     cleanupNote: "Close test meetup record on staging.",
     probeKey: "manual_checklist_probe",
     checklist: [
-      "Verify T+12m, T+18m, and T+45m no-show escalations and natural reschedule prompt across allowlisted SIMs.",
+      "Verify the T+12m no-show ping and T+18m waiting notice across allowlisted SIMs.",
+      "Verify no provisional no-show at T+45m. If someone arrived, the group has not met, and a confirmed participant is still missing, verify the provisional no-show on the first tick at or after T+46m.",
+      "Verify the natural reschedule prompt across allowlisted SIMs.",
     ],
   }),
   def({
@@ -1555,24 +1805,33 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     suite: "mkt",
     title: "Live Surplus LLM (All 5 Personas)",
     mode: "AUTO-LIVE",
-    phase: 1,
-    requiresEnv: [LLM_KEY],
-    optionalEnv: ["LIVE_TEST_MARKETING_URL", "MARKETING_LIVE_AGENTS"],
-    estimatedMaxUsd: 0.15,
-    cleanupNote: "Stateless LLM probe with marketing leak guard.",
-    probeKey: "marketing_live_probe",
+    phase: 3,
+    requiresEnv: ["LT_MKT_02_LIVE", "LT_MKT_02_SURPLUS_ENV_FILE", "OBSERVATORY_PG_PORT"],
+    requiresPostgres: true,
+    estimatedMaxUsd: MARKETING_PERSONA_BUDGET_USD,
+    estimatedMaxRequests: MARKETING_PERSONA_MAX_REQUESTS,
+    cleanupNote: "The test drops its private database. Remove the private drafts after the review.",
+    probeKey: "marketing_personas_live",
+    checklist: [
+      "Read the private drafts from the case log path. Compare all five personas on X and LinkedIn with their brand playbooks.",
+      "Record voice or channel findings with mark-manual. Keep the notes free of drafts and credentials.",
+    ],
   }),
   def({
-    id: "LT-MKT-03",
+    id: MARKETING_OBJECTION_CASE_ID,
     suite: "mkt",
     title: "LLM Objection Handling (Real Model)",
     mode: "AUTO-LIVE",
-    phase: 1,
-    requiresEnv: [LLM_KEY],
-    optionalEnv: ["LIVE_TEST_MARKETING_URL"],
-    estimatedMaxUsd: 0.1,
-    cleanupNote: "Stateless objection-handling LLM probe.",
-    probeKey: "marketing_live_probe",
+    phase: 3,
+    requiresEnv: [],
+    requiresPostgres: true,
+    cleanupNote: "The named local test removes its disposable database and keeps only a request digest.",
+    probeKey: "marketing_objection_acceptance",
+    checklist: [
+      "Run the named authenticated Marketing test against disposable PostgreSQL.",
+      "Review the five fenced live replies. Check AI disclosure, the scam reply, the candidate cost reply, first-touch link refusal and the approved handoff after interest. Check zero phone or code requests and zero outreach.",
+      `For the reviewed live result whose named test requests match, pass its immutable evidence URL as --notes: ${MARKETING_OBJECTION_LIVE_EVIDENCE}`,
+    ],
   }),
   def({
     id: "LT-MKT-04",
@@ -1587,16 +1846,22 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     probeKey: "marketing_live_probe",
   }),
   def({
-    id: "LT-MKT-05",
+    id: MARKETING_CACHE_CASE_ID,
     suite: "mkt",
     title: "Cross-Contact Cache Isolation & Deterministic Router",
     mode: "AUTO-LIVE",
-    phase: 1,
-    requiresEnv: [LLM_KEY],
-    optionalEnv: ["LIVE_TEST_MARKETING_URL"],
-    estimatedMaxUsd: 0.05,
-    cleanupNote: "Verifies distinct promptCacheKey isolation between Contact A and Contact B.",
-    probeKey: "marketing_live_probe",
+    phase: 3,
+    requiresEnv: [],
+    optionalEnv: ["SURPLUS_API_KEY"],
+    requiresPostgres: true,
+    estimatedMaxUsd: MARKETING_CACHE_BUDGET_USD,
+    cleanupNote: "The local test drops its isolated database. Remove the staged synthetic contacts and their test records after verification.",
+    probeKey: "marketing_cache_acceptance",
+    checklist: [
+      "Record the staging revision and use synthetic adult contacts with delivery and billing adapters disabled.",
+      "Send the same prompt and channel for two contacts using real Surplus gpt-6-luna. Record one cache miss per contact, then zero tokens and cost on each same-contact replay. Verify the trajectory and cost ledger rows.",
+      "Record the expected decisions for CHECK_STOP, SCREEN_APPLICANT, LINT_SCRIPT and CLASSIFY_VIP with zero provider requests.",
+    ],
   }),
   def({
     id: "LT-MKT-06",
@@ -1604,11 +1869,17 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     title: "LLM Daily Caps & Provider Failover",
     mode: "AUTO-LIVE",
     phase: 1,
-    requiresEnv: [LLM_KEY],
-    optionalEnv: ["OPENAI_API_KEY", "MARKETING_DAILY_TOKEN_CAP"],
-    estimatedMaxUsd: 0.04,
-    cleanupNote: "Verifies tight budget cap halts before overspend.",
-    probeKey: "marketing_live_probe",
+    requiresEnv: [],
+    optionalEnv: ["OBSERVATORY_PG_PORT", "PG_BIN_DIR"],
+    requiresPostgres: true,
+    estimatedMaxUsd: 0,
+    cleanupNote: "The authenticated local fixture drops its PostgreSQL database. Restore the staged cap after the staged check.",
+    probeKey: "marketing_budget_acceptance",
+    checklist: [
+      "Use an isolated staged Marketing deployment with authenticated operator access, synthetic input, and outbound sends, devices, and billing disabled.",
+      "Set the staged daily token cap to 100 and capture an authenticated tick returning 403 daily_token_cap_exceeded with no provider request. Restore the prior cap.",
+      "Use approved Surplus and OpenAI bindings. Induce one controlled Surplus HTTP 429 and capture a real OpenAI completion for gpt-6-luna, the persisted fallback status and chain, and the redacted request and cost receipt.",
+    ],
   }),
   def({
     id: "LT-MKT-07",
@@ -1651,18 +1922,21 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     probeKey: "marketing_live_probe",
   }),
   def({
-    id: "LT-MKT-10",
+    id: MARKETING_QUEUE_PRESSURE_CASE_ID,
     suite: "mkt",
     title: "Queue Backpressure (supply_demand_k5)",
     mode: "AUTO-LIVE",
-    phase: 2,
-    requiresEnv: ["LIVE_TEST_MARKETING_URL"],
+    phase: 3,
+    requiresEnv: [],
     requiresPostgres: true,
-    requiresMarketingUrl: true,
-    estimatedMaxUsd: 0,
-    mutating: true,
-    cleanupNote: "Clear seeded overdue review_item / line_safety test rows.",
-    probeKey: "marketing_live_probe",
+    cleanupNote: "The local test drops its fixture database. Clear the seeded staging review and line-safety rows after verification.",
+    probeKey: "marketing_queue_pressure_acceptance",
+    checklist: [
+      "Record the staged Marketing revision. On isolated shared PostgreSQL, verify /api/core-pressure and the daemon pause event for overdue reviews and a restricted test line.",
+      "Verify the daemon and authenticated manual tick skip work, eligible intake promotion returns 403, and no spend or delivery occurs while paused.",
+      "Clear the trigger. Verify the hold at 16 open reviews and resume at 15. Record redacted pause, resume, and intake receipts.",
+      "Use the redacted Phase 3 JSON receipt in the test plan for --notes. Keep raw staged evidence private.",
+    ],
   }),
   def({
     id: "LT-MKT-11",
@@ -1678,7 +1952,8 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     cleanupNote: "Keep dailyCreditCap<=2 and purge test prospect records.",
     probeKey: "manual_checklist_probe",
     checklist: [
-      "Run Apollo search + enrich with dailyCreditCap=2 against test domain and verify cap enforcement.",
+      "Confirm dailyCreditCap=2 on the isolated Marketing server at GET /api/apollo/credits before issuing paid requests.",
+      "Use the approved test domain. Verify zero-credit search and cache hits, a correlated provider and ledger receipt for each paid lookup, and cap refusal before dispatch.",
     ],
   }),
   def({
@@ -1703,36 +1978,47 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     suite: "mkt",
     title: "10-Platform Playbooks & Circuit Breaker",
     mode: "AUTO-LIVE",
-    phase: 2,
-    requiresEnv: ["LIVE_TEST_MARKETING_URL"],
-    requiresMarketingUrl: true,
+    phase: 3,
+    requiresEnv: [],
+    requiresPostgres: true,
     estimatedMaxUsd: 0,
-    cleanupNote: "Read-only playbook lint and draft validation.",
-    probeKey: "marketing_live_probe",
+    cleanupNote: "Isolate and remove the staged synthetic playbook outcomes.",
+    probeKey: "marketing_playbook_intake_acceptance",
+    checklist: [
+      "On authorized staging, verify the authenticated draft and lint controls and the two-report breaker with zero effective cap.",
+      "Use synthetic fixtures and the redacted LT-MKT-13 JSON receipt from the live testing plan before sign-off.",
+    ],
   }),
   def({
     id: "LT-MKT-14",
     suite: "mkt",
     title: "Quality Intake Bridge & slop != peon Air-Gap",
     mode: "AUTO-LIVE",
-    phase: 2,
-    requiresEnv: ["LIVE_TEST_MARKETING_URL"],
-    requiresMarketingUrl: true,
+    phase: 3,
+    requiresEnv: [],
+    requiresPostgres: true,
     estimatedMaxUsd: 0,
-    cleanupNote: "Read-only /api/intake/score verification.",
-    probeKey: "marketing_live_probe",
+    cleanupNote: "Remove the authorized staged synthetic intake rows.",
+    probeKey: "marketing_playbook_intake_acceptance",
+    checklist: [
+      "On authorized staging, verify low-quality refusals, the cross-brand refusal and the delivered-value and positive-signal gates.",
+      "Confirm one qualified promotion with the canonical app and skill URLs and a refused replay. Use the redacted LT-MKT-14 JSON receipt from the live testing plan before sign-off.",
+    ],
   }),
   def({
-    id: "LT-MKT-15",
+    id: MARKETING_DISCOVERY_CASE,
     suite: "mkt",
     title: "Live Open-Web Discovery (POST /api/discovery)",
     mode: "AUTO-LIVE",
-    phase: 2,
-    requiresEnv: ["LIVE_TEST_MARKETING_URL"],
-    requiresMarketingUrl: true,
-    estimatedMaxUsd: 0,
-    cleanupNote: "Read-only open-web discovery against free public APIs.",
-    probeKey: "marketing_live_probe",
+    phase: 3,
+    requiresEnv: [],
+    requiresPostgres: true,
+    cleanupNote: "Disposable local Postgres and source fixtures. Discovery does not persist leads.",
+    probeKey: "marketing_discovery_acceptance",
+    checklist: [
+      "Verify the named authenticated local tests for parsing, rank order, deduplication, timeout, and private contact redaction.",
+      MARKETING_DISCOVERY_LIVE_BLOCKER,
+    ],
   }),
   def({
     id: "LT-MKT-16",
@@ -1814,17 +2100,20 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     probeKey: "marketing_live_probe",
   }),
   def({
-    id: "LT-MKT-21",
+    id: MARKETING_LOCKDOWN_CASE_ID,
     suite: "mkt",
     title: "Bandit Rebalance & STOP-Spike Lockdown",
     mode: "AUTO-LIVE",
-    phase: 2,
-    requiresEnv: ["LIVE_TEST_MARKETING_URL"],
-    requiresMarketingUrl: true,
-    estimatedMaxUsd: 0,
-    mutating: true,
-    cleanupNote: "Reset seeded test bandit arms after lockdown verification.",
-    probeKey: "marketing_live_probe",
+    phase: 3,
+    requiresEnv: [],
+    requiresPostgres: true,
+    cleanupNote: "The local fixtures drop their disposable test database. Reset the staged fixture campaign dial and remove its test arms after verification.",
+    probeKey: "marketing_lockdown_acceptance",
+    checklist: [
+      "Verify the exact bandit CPA and STOP boundaries and the daemon's lockdown of the over-limit campaign.",
+      "In isolated staging, record the campaign, rebalance and lockdown on the verified build. Record Tier 3/4 spend refusal, blocked outreach and agent ticks, and unchanged Apollo credits.",
+      "Record the redacted staged evidence and maintainer acceptance in the sign-off notes.",
+    ],
   }),
   def({
     id: "LT-MKT-22",
@@ -2089,6 +2378,14 @@ export const USER_CREDENTIAL_MANIFEST: readonly UserCredentialEntry[] = [
     suites: ["ext", "mkt"],
     description: "Luma Plus API key for private/unlisted event creation & webhook tests.",
     secret: true,
+  },
+  {
+    key: "LIVE_TEST_LUMA_CALENDAR_ID",
+    category: "external_events",
+    requiredForPhases: [2],
+    suites: ["ext"],
+    description: "ID of the isolated Luma Plus team calendar used by LT-EXT-01.",
+    secret: false,
   },
   {
     key: "LUMA_WEBHOOK_SECRET",

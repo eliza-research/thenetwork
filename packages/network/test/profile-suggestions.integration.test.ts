@@ -1,3 +1,5 @@
+// spec/profileSuggestionReview.md, "Story: Review suggestions before they change my profile"
+// spec/profileSuggestionSource.md, "Story: Collect suggestions from sources I authorized"
 import { serveHttp } from "../../core/src/runtime/http.ts";
 import { buildWorld, resolveConfig, localEmbed } from "@thenetwork/engine";
 import { parseNetworkCollectionCommand, hashNetworkCollectionSelection, type NetworkCollectionSelection } from "../../core/src/svc/learning-collection-command.ts";
@@ -5,7 +7,7 @@ import { COLLECTION_COMMAND_VECTORS } from "./fixtures/learning-collection-comma
 import { afterAll, beforeAll, beforeEach, expect, test } from "vitest";
 import { SQL } from "../../core/src/runtime/postgres.ts";
 import { createHash, randomUUID } from "node:crypto";
-import { applySchema, devPgUp, DEV_PG_PORT } from "../../db/dev-pg.ts";
+import { cloneTestDb, devPgUp, DEV_PG_PORT } from "../../db/dev-pg.ts";
 import { loadSnapshot } from "../service/snapshot.ts";
 import { ProfileSuggestions, type SuggestionOwner, type SourceSuggestion, type SuggestionAuthorization } from "../service/profile-suggestions.ts";
 import { ProfileFactEdits } from "../service/profile-fact-edits.ts";
@@ -39,15 +41,10 @@ const collectionText = (id: string, proposal = input()) => `collect ${id} gmail 
 // This helper is an owned profile review, never a matcher/background snapshot.
 const facets = async () => (await loadSnapshot(sql, now, { app: "ntwrk", purpose: "profile_review" })).facets;
 
-beforeAll(async () => {
-  await devPgUp();
-  const admin = new SQL(`${base}/postgres`);
-  await admin.unsafe(`create database ${db}`);
-  await admin.close();
-  sql = new SQL(`${base}/${db}`);
-});
+beforeAll(async () => { await devPgUp(); });
 beforeEach(async () => {
-  await applySchema(`${base}/${db}`, { reset: true });
+  await sql?.close();
+  sql = new SQL(await cloneTestDb(db, { skipUp: true }));
   owner = { personId: randomUUID(), app: "ntwrk", chatId: "own-chat", userId: "own-user", organizationId: "own-org" };
   await sql`insert into platform.people(id,lowest_age,phone_hash) values(${owner.personId},30,'fixture-phone-hash')`;
   await sql`insert into platform.memberships(person_id,app_id,member_id,state,first_name,profile) values(${owner.personId},'ntwrk','owned-member','active','Alex','{}')`;

@@ -1,15 +1,44 @@
+import { readFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
 import { SQL } from "../../packages/core/src/runtime/postgres.ts";
 import { hasPendingPlatformStopQueue, installPendingPlatformStopQueue } from "../../packages/core/src/runtime/platform-suppression.ts";
-import { replaysErasure, replaysLeave, replaysSourceRow, replaysStop, restoredText, type RestoredTextStatus } from "../../packages/core/src/generated/databaseRestore.ts";
+import { managedReplayUsesOriginalReader, replaysErasure, replaysLeave, replaysPermanentProspectSuppression, replaysSourceRow, replaysStop, restoredText, type RestoredTextStatus } from "../../packages/core/src/generated/databaseRestore.ts";
 import { GATEWAY_WAITING, WAITING } from "../../packages/blooio/src/outbound-queue.ts";
 import { resolveConsent, type ConsentState } from "../../packages/platform/src/consent.ts";
+import { migrate } from "../../packages/db/migrate.ts";
+import { sameServer } from "./lib.ts";
 
 export interface RestoredTextsResult { textsTaken: number; textsEnded: number }
-export interface PrivacyReplayResult extends RestoredTextsResult { consentEvents: number; bans: number; suppressions: number; erasures: number; leaves: number; stops: number }
+interface ProspectReplayResult { prospectSuppressions: number; prospectsPurged: number }
+export interface PrivacyReplayResult extends RestoredTextsResult, ProspectReplayResult {
+  consentEvents: number; bans: number; suppressions: number; erasures: number; leaves: number; stops: number;
+}
 
 const SOURCE_TEXT_COLUMNS = ["status", "attempts", "next_attempt_at", "updated_at", "lease_owner", "lease_until", "in_doubt", "provider_message_id",
   "provider_message_ids", "chat_id", "transport", "new_conversation", "reengagement", "person_cap", "sent_at", "delivered_at", "read_at",
-  "ended_at", "last_error", "note", "history_recorded", "to_address", "body", "leak_released_by"].join(", ");
+  "ended_at", "last_error", "note", "history_recorded", "to_address", "body", "leak_released_by"];
+
+const REPLAY_QUIET_HOLD = `,
+  quiet_held = t.quiet_held or coalesce(s.quiet_held, false) or s.status = 'deferred_quiet_hours',
+  admission_context_hash = case
+    when s.body is null or s.to_address is null then null
+    when t.admission_context_hash is not null and s.admission_context_hash is not null
+      and t.admission_context_hash <> s.admission_context_hash then null
+    when $1::text::jsonb ? 'admission_context_hash' then s.admission_context_hash
+    when s.fingerprint = t.fingerprint then t.admission_context_hash
+    else null
+  end`;
+
+async function supportsQuietHoldReplay(tx: SQL, currentSource: boolean): Promise<boolean> {
+  const [{ ready }] = await tx<{ ready: boolean }[]>`select count(*) = 2 as ready from pg_attribute
+    where attrelid = 'platform.outbound'::regclass and not attisdropped
+      and attname in ('quiet_held', 'admission_context_hash')`;
+  if (!ready && currentSource) {
+    const migration = new URL("../../packages/db/migrations/0114_outbound_quiet_hold.sql", import.meta.url);
+    await tx.unsafe(await readFile(migration, "utf8"));
+  }
+  return ready || currentSource;
+}
 
 const PARKED = ["parked_leak_review"];
 const IN_DOUBT = [...GATEWAY_WAITING, "failed_unknown"];
@@ -27,16 +56,20 @@ async function settleRestoredTexts(tx: SQL, src: SQL | undefined, at: Date): Pro
   const unsettled = await tx`select id, status from platform.outbound where status = any(${UNSETTLED}::text[]) order by id` as { id: string; status: string }[];
   const ids = unsettled.map(r => r.id);
   const source = new Map((src && ids.length
-    ? await src`select id, to_jsonb(o)::text as row from platform.outbound o where id = any(${ids}::text[])` as { id: string; row: string }[]
-    : []).map(r => [r.id, r.row] as const));
+    ? await src<{ id: string; row: string; quiet_fields: boolean }[]>`select id, to_jsonb(o)::text as row,
+        to_jsonb(o) ? 'quiet_held' as quiet_fields from platform.outbound o where id = any(${ids}::text[])`
+    : []).map(row => [row.id, row] as const));
+  const replayQuietHold = source.size > 0 && await supportsQuietHoldReplay(tx, [...source.values()].some(row => row.quiet_fields));
   const ended: string[] = [];
   let textsTaken = 0;
   for (const { id, status } of unsettled) {
     const row = source.get(id);
     switch (restoredText(restoredTextStatus(status), src !== undefined, row !== undefined)) {
       case "TakeSourceText":
-        await tx.unsafe(`update platform.outbound t set (${SOURCE_TEXT_COLUMNS}) =
-          (select ${SOURCE_TEXT_COLUMNS} from jsonb_populate_record(null::platform.outbound, $1::text::jsonb)) where t.id = $2`, [row!, id]);
+        await tx.unsafe(`update platform.outbound t
+          set (${SOURCE_TEXT_COLUMNS.join(", ")}) = (${SOURCE_TEXT_COLUMNS.map(column => `s.${column}`).join(", ")})
+          ${replayQuietHold ? REPLAY_QUIET_HOLD : ""}
+          from jsonb_populate_record(null::platform.outbound, $1::text::jsonb) s where t.id = $2`, [row!.row, id]);
         textsTaken++;
         break;
       case "EndRestoredText": ended.push(id); break;
@@ -60,6 +93,147 @@ async function phoneOwners(db: SQL, hashes: string[]): Promise<Map<string, strin
     owners.set(row.phone_hash, owners.has(row.phone_hash) ? null : row.person_id);
   }
   return owners;
+}
+
+interface ReplayEndpoint { host: string; port: string }
+const WRONG_MANAGED_REPLAY_READER = "the replay reader connects to the recovered service: set RESTORE_SOURCE_DATABASE_URL to the verified original service";
+
+async function isManagedReplayReader(source: SQL, target: SQL, sourceUrl: string, forkEndpoint: ReplayEndpoint): Promise<boolean> {
+  const { hostname: host, port } = new URL(sourceUrl);
+  const readerTag = `network-pitr-${randomUUID()}`;
+  const [{ pid }] = await source<{ pid: number }[]>`
+    select pg_backend_pid() as pid, set_config('application_name', ${readerTag}, true)
+  `;
+  const [{ samePostmaster }] = await target<{ samePostmaster: boolean }[]>`
+    select exists (select 1 from pg_catalog.pg_stat_activity where pid = ${pid} and application_name = ${readerTag}) as "samePostmaster"
+  `;
+  return managedReplayUsesOriginalReader(sameServer({ host, port }, forkEndpoint), samePostmaster);
+}
+
+interface PermanentProspectSuppression {
+  city: string; dedupe_hash: string; phone_hash: string | null; reason: string; permanent: boolean; created_at: Date;
+}
+
+async function checkProspectSuppressionSource(source: SQL, expectedInArchive: boolean): Promise<boolean> {
+  const [table] = await source<{ relation: string | null }[]>`
+    select to_regclass('platform.external_prospect_suppressions')::text as relation
+  `;
+  if (!table?.relation) {
+    if (expectedInArchive) throw new Error("the original database is missing the prospect suppression table in the backup");
+    return false;
+  }
+  const [access] = await source<{ complete: boolean }[]>`
+    select not row_security_active('platform.external_prospect_suppressions') or (
+      coalesce(pg_has_role(current_user, to_regrole('network_prospect_replay_reader'), 'USAGE'), false)
+      and exists (
+        select 1 from pg_policy
+        where polrelid = 'platform.external_prospect_suppressions'::regclass
+          and polname = 'permanent_prospect_suppression_replay'
+          and polcmd = 'r' and polpermissive
+          and to_regrole('network_prospect_replay_reader')::oid = any(polroles)
+          and pg_get_expr(polqual, polrelid) = 'permanent'
+      )
+      and not exists (
+        select 1 from pg_policy
+        where polrelid = 'platform.external_prospect_suppressions'::regclass
+          and polcmd in ('r', '*') and not polpermissive
+          and exists (
+            select 1 from unnest(polroles) as policy_role
+            where case when policy_role = 0 then true else pg_has_role(current_user, policy_role, 'USAGE') end
+          )
+      )
+    ) as complete
+  `;
+  if (!access?.complete) throw new Error("the replay login cannot read all permanent prospect suppressions");
+  await source`select city, dedupe_hash, phone_hash, reason, permanent, created_at
+    from platform.external_prospect_suppressions where permanent limit 0`;
+  return true;
+}
+
+async function readProspectSuppressions(source: SQL, expectedInArchive: boolean): Promise<PermanentProspectSuppression[]> {
+  if (!await checkProspectSuppressionSource(source, expectedInArchive)) return [];
+  return source<PermanentProspectSuppression[]>`
+    select distinct on (dedupe_hash) city, dedupe_hash, phone_hash, reason, permanent, created_at
+    from platform.external_prospect_suppressions
+    where permanent
+    order by dedupe_hash, (phone_hash is not null) desc, created_at desc, city
+  `;
+}
+
+async function prepareProspectSuppressionTarget(target: SQL, targetUrl: string) {
+  const [schema] = await target<{ ready: boolean }[]>`
+    select exists (
+      select 1 from pg_constraint c
+      join pg_attribute a on a.attrelid = c.conrelid and a.attname = 'dedupe_hash' and a.attnum = any(c.conkey)
+      where c.conrelid = to_regclass('platform.external_prospect_suppressions')
+        and c.contype in ('p', 'u') and cardinality(c.conkey) = 1
+    ) as ready
+  `;
+  if (!schema?.ready) await migrate(targetUrl, { lockTimeout: "5s" });
+}
+
+async function replayProspectSuppressions(target: SQL, facts: PermanentProspectSuppression[]): Promise<ProspectReplayResult> {
+  if (!facts.length) return { prospectSuppressions: 0, prospectsPurged: 0 };
+  await target`select set_config('app.current_app', 'slop', true), set_config('app.app_id', 'slop', true)`;
+  await target`select pg_advisory_xact_lock(hashtextextended('network:external-prospect-retention', 0))`;
+  const prior = new Map((await target<Pick<PermanentProspectSuppression, "dedupe_hash" | "phone_hash" | "permanent">[]>`
+    select dedupe_hash, phone_hash, permanent from platform.external_prospect_suppressions
+    where dedupe_hash = any(${facts.map(row => row.dedupe_hash)}::text[])
+  `).map(row => [row.dedupe_hash, row]));
+  const changed = facts.filter(row => {
+    const before = prior.get(row.dedupe_hash);
+    return replaysPermanentProspectSuppression(row.permanent, before?.permanent ?? false,
+      row.phone_hash !== null && row.phone_hash !== before?.phone_hash);
+  });
+  if (changed.length) await target`
+    insert into platform.external_prospect_suppressions as kept
+      (city, dedupe_hash, phone_hash, reason, permanent, suppress_until, created_at)
+    select city, dedupe_hash, phone_hash, reason, true, null, created_at
+    from jsonb_populate_recordset(null::platform.external_prospect_suppressions, ${JSON.stringify(changed)}::text::jsonb)
+    on conflict (dedupe_hash) do update set
+      phone_hash = coalesce(excluded.phone_hash, kept.phone_hash),
+      reason = case when kept.permanent then kept.reason else excluded.reason end,
+      permanent = true,
+      suppress_until = null
+  `;
+  const [purge] = await target<{ removed: number }[]>`
+    with removed as (
+      delete from platform.external_prospects p
+      using platform.external_prospect_suppressions s
+      where s.permanent and s.dedupe_hash = any(${facts.map(row => row.dedupe_hash)}::text[])
+        and (p.dedupe_hash = s.dedupe_hash or p.phone_hash = s.phone_hash)
+      returning 1
+    )
+    select count(*)::int as removed from removed
+  `;
+  return { prospectSuppressions: changed.length, prospectsPurged: purge?.removed ?? 0 };
+}
+
+export async function checkReplaySource(sourceUrl: string, managedFork?: { endpoint: ReplayEndpoint; admin: SQL }, expectsProspectStorage = false): Promise<void> {
+  const source = new SQL({ url: sourceUrl, max: 1, connection: { application_name: "network-restore-preflight" } });
+  try {
+    const readerAllowed = await source.begin(async tx => {
+      await tx`set transaction isolation level repeatable read, read only`;
+      await tx`select * from platform.consent_events limit 0`;
+      await tx`select * from platform.bans limit 0`;
+      await tx`select * from platform.suppression limit 0`;
+      await tx`select id, person_id from platform.erasure_ledger limit 0`;
+      await tx`select person_id, app_id, member_id, state from platform.memberships limit 0`;
+      await tx`select id, phone_hash from platform.people limit 0`;
+      if (await hasPendingPlatformStopQueue(tx)) {
+        await tx`select phone_hash, reason, requested_at, retry_at from marketing.pending_platform_stops limit 0`;
+        const [queue] = await tx<{ pending: boolean }[]>`
+          select exists (select 1 from marketing.pending_platform_stops) as pending
+        `;
+        if (queue?.pending) await phoneOwners(tx, []);
+      }
+      await checkProspectSuppressionSource(tx, expectsProspectStorage);
+      return managedFork === undefined || await isManagedReplayReader(tx, managedFork.admin, sourceUrl, managedFork.endpoint);
+    }).catch(cause => {
+      throw new Error("cannot open the replay source before creating the scratch database: set RESTORE_SOURCE_DATABASE_URL to the original database and verify the replay login can read its privacy records", { cause });
+    });
+    if (!readerAllowed) throw new Error(WRONG_MANAGED_REPLAY_READER);
+  } finally { await source.close(); }
 }
 
 async function reconcilePendingPlatformStops(target: SQL, source: SQL): Promise<void> {
@@ -119,12 +293,15 @@ async function copyMissing(source: SQL, target: SQL, table: "consent_events" | "
 }
 
 // spec/databaseRestore.md, "A source row that the restored database lacks is replayed"; spec/databaseRestore.md, "An erasure after the backup is replayed"; spec/databaseRestore.md, "A leave after the backup is replayed"; spec/databaseRestore.md, "A STOP after the backup is replayed on each membership it still covers"
-export async function replayPrivacy(o: { sourceUrl: string; targetUrl: string; queuedAt: Date }): Promise<PrivacyReplayResult> {
+export async function replayPrivacy(o: { sourceUrl: string; targetUrl: string; queuedAt: Date; managedFork?: ReplayEndpoint; expectsProspectStorage?: boolean }): Promise<PrivacyReplayResult> {
   const source = new SQL({ url: o.sourceUrl, max: 1, connection: { application_name: "network-restore-replay" } });
   const target = new SQL({ url: o.targetUrl, max: 1, connection: { application_name: "network-restore-replay" } });
   try {
     return await source.begin(async src => {
       await src`set transaction isolation level repeatable read, read only`;
+      if (o.managedFork && !(await isManagedReplayReader(src, target, o.sourceUrl, o.managedFork))) throw new Error(WRONG_MANAGED_REPLAY_READER);
+      const prospectSuppressions = await readProspectSuppressions(src, o.expectsProspectStorage ?? false);
+      if (prospectSuppressions.length) await prepareProspectSuppressionTarget(target, o.targetUrl);
       return target.begin(async tx => {
         await reconcilePendingPlatformStops(tx, src);
         const consent = await copyMissing(src, tx, "consent_events", "id");
@@ -202,7 +379,8 @@ export async function replayPrivacy(o: { sourceUrl: string; targetUrl: string; q
           if (analyticsTables?.has_attribution) await tx`update platform.signup_attribution set person_id = null where person_id = any(${erase}::uuid[])`;
         }
         const texts = await settleRestoredTexts(tx, src, o.queuedAt);
-        return { consentEvents: consent.length, bans: bans.length, suppressions: suppressions.length, erasures: erase.length, leaves: leave.length, stops: stop.length, ...texts };
+        const prospects = await replayProspectSuppressions(tx, prospectSuppressions);
+        return { consentEvents: consent.length, bans: bans.length, suppressions: suppressions.length, erasures: erase.length, leaves: leave.length, stops: stop.length, ...texts, ...prospects };
       });
     });
   } finally {

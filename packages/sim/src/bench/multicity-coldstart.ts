@@ -4,6 +4,7 @@ import {
   DAY,
   HOUR,
   Rng,
+  SimClock,
   canBeMatched,
   checkPublishExternalEvent,
   chooseFairMidpoint,
@@ -20,6 +21,8 @@ import {
   type CitySpec,
   type VenueRecord,
 } from "@thenetwork/core";
+import { ExternalFallbackOrchestrator } from "../../../network/service/fallback.ts";
+import { CompositeExternalRecProvider, SimulatedExternalProvider } from "../../../platform/src/external-recs/index.ts";
 import { generatePersonas } from "../generator.ts";
 import { Oracle } from "../oracle.ts";
 import { ensurePersonaStrata } from "../persona.ts";
@@ -45,17 +48,21 @@ export interface VenueSafetyReport {
 }
 
 export interface ColdStartArmReport {
-  arm: "direct_only" | "external_bridged";
+  arm: "direct_only" | "external_bridged" | "single_player_fallback";
   members: number;
+  finalActiveMembers?: number;
   days: number;
   membersWithMeetup: number;
   meetupCoverage: number;
+  day14Retained?: number;
+  day14RetentionRate?: number;
   day30Retained: number;
   day30RetentionRate: number;
   externalEventsPublished: number;
   externalAttendeesApproved: number;
   sourcingTriggered: number;
   convertedMembers: number;
+  fallbackRecsServed?: number;
   minorOrRedLineViolations: number;
 }
 
@@ -69,8 +76,11 @@ export interface MulticityColdStartReport {
     city: string;
     directOnly: ColdStartArmReport;
     externalBridged: ColdStartArmReport;
+    singlePlayerFallback?: ColdStartArmReport;
     retentionLift: number;
     coverageLift: number;
+    fallbackD14RetentionLift?: number;
+    fallbackD30RetentionLift?: number;
   };
 }
 
@@ -271,6 +281,8 @@ function simulateSparseColdStart(seed: number, bridged: boolean): ColdStartArmRe
   const city = "sparse_launch" as City;
   const personas = generatePersonas({ n, seed: seed + 503, cities: [city], joinSpreadDays: 10 });
   const adults = personas.filter(p => canBeMatched(p.hidden.trueAge));
+  const initialAdultIds = new Set(adults.map(p => p.id));
+  const initialAdultCount = adults.length;
   const oracle = new Oracle(personas, seed + 503, Date.UTC(2026, 10, 1, 18, 0, 0), { logistics: true });
   const metSet = new Set<string>();
   const retained = new Set<string>(adults.map(p => p.id));
@@ -279,7 +291,29 @@ function simulateSparseColdStart(seed: number, bridged: boolean): ColdStartArmRe
   let sourcingTriggered = 0;
   let convertedMembers = 0;
   let minorOrRedLineViolations = 0;
+  let spawnSeq = 0;
 
+  const spawnConvertedExternalMember = (week: number) => {
+    spawnSeq++;
+    const [spawned] = generatePersonas({
+      n: 1,
+      seed: seed * 104729 + spawnSeq * 31 + week,
+      cities: [city],
+      minorShare: 0,
+      adversarialRate: 0,
+      joinSpreadDays: 1,
+      idPrefix: `extconv-${week}-${spawnSeq}-`,
+    });
+    if (!spawned || !canBeMatched(spawned.hidden.trueAge)) return;
+    spawned.joinDay = week * 7;
+    adults.push(spawned);
+    oracle.addPersona(spawned);
+    retained.add(spawned.id);
+    metSet.add(spawned.id);
+    convertedMembers++;
+  };
+
+  let day14Retained = initialAdultCount;
   for (let week = 0; week < 4; week++) {
     const active = adults.filter(p => p.joinDay <= week * 7 && retained.has(p.id));
     const matchedThisWeek = new Set<string>();
@@ -330,7 +364,7 @@ function simulateSparseColdStart(seed: number, bridged: boolean): ColdStartArmRe
           matchedThisWeek.add(a.id);
           if (rng.bool(0.68)) {
             metSet.add(a.id);
-            if (rng.bool(0.32)) convertedMembers++;
+            if (rng.bool(0.32)) spawnConvertedExternalMember(week);
           }
         }
       }
@@ -376,7 +410,7 @@ function simulateSparseColdStart(seed: number, bridged: boolean): ColdStartArmRe
             matchedThisWeek.add(anc.id);
           }
           for (let k = 0; k < approved; k++) {
-            if (rng.bool(0.28)) convertedMembers++;
+            if (rng.bool(0.28)) spawnConvertedExternalMember(week);
           }
         }
       }
@@ -386,21 +420,160 @@ function simulateSparseColdStart(seed: number, bridged: boolean): ColdStartArmRe
       const churnProb = metSet.has(p.id) ? 0.05 : 0.28;
       if (rng.bool(churnProb)) retained.delete(p.id);
     }
+    if (week === 1) {
+      day14Retained = [...retained].filter(id => initialAdultIds.has(id)).length;
+    }
   }
+
+  const initialMetCount = [...metSet].filter(id => initialAdultIds.has(id)).length;
+  const initialDay30Retained = [...retained].filter(id => initialAdultIds.has(id)).length;
 
   return {
     arm: bridged ? "external_bridged" : "direct_only",
-    members: adults.length,
+    members: initialAdultCount,
+    finalActiveMembers: retained.size,
     days,
-    membersWithMeetup: metSet.size,
-    meetupCoverage: Number(safeDiv(metSet.size, adults.length).toFixed(3)),
-    day30Retained: retained.size,
-    day30RetentionRate: Number(safeDiv(retained.size, adults.length).toFixed(3)),
+    membersWithMeetup: initialMetCount,
+    meetupCoverage: Number(safeDiv(initialMetCount, initialAdultCount).toFixed(3)),
+    day14Retained,
+    day14RetentionRate: Number(safeDiv(day14Retained, initialAdultCount).toFixed(3)),
+    day30Retained: initialDay30Retained,
+    day30RetentionRate: Number(safeDiv(initialDay30Retained, initialAdultCount).toFixed(3)),
     externalEventsPublished,
     externalAttendeesApproved,
     sourcingTriggered,
     convertedMembers,
     minorOrRedLineViolations,
+  };
+}
+
+/**
+ * Arm 3: single_player_fallback using SimulatedExternalProvider + ExternalFallbackOrchestrator
+ * (100% offline, Clock-driven, allowLiveNetwork=false). Unmatched members in a sparse launch city
+ * receive vetted public fallback recommendations rather than radio silence.
+ */
+export async function simulateSinglePlayerFallbackColdStart(seed: number): Promise<{
+  directOnly: ColdStartArmReport;
+  singlePlayerFallback: ColdStartArmReport;
+  d14RetentionLift: number;
+  d30RetentionLift: number;
+  coverageLift: number;
+  liveFetchCalls: number;
+}> {
+  registerDynamicCities();
+  const directOnly = simulateSparseColdStart(seed, false);
+  const days = 30;
+  const n = 30;
+  const rng = new Rng(seed * 7919 + 53);
+  const city = "sparse_launch" as City;
+  const worldStart = Date.UTC(2026, 10, 1, 18, 0, 0);
+  const clock = new SimClock(worldStart);
+  const personas = generatePersonas({ n, seed: seed + 503, cities: [city], joinSpreadDays: 10 });
+  const adults = personas.filter(p => canBeMatched(p.hidden.trueAge));
+  const oracle = new Oracle(personas, seed + 503, worldStart, { logistics: true });
+  let liveFetchCalls = 0;
+  const simProvider = new SimulatedExternalProvider({ includeAdversarial: true });
+  const composite = new CompositeExternalRecProvider({
+    clock,
+    providers: [simProvider],
+    allowLiveNetwork: false,
+    fetchImpl: async () => {
+      liveFetchCalls++;
+      throw new Error("live network forbidden in offline cold-start sim");
+    },
+  });
+  const orchestrator = new ExternalFallbackOrchestrator({ clock, provider: composite, allowLiveNetwork: false });
+
+  const metSet = new Set<string>();
+  const retained = new Set<string>(adults.map(p => p.id));
+  let day14Retained = adults.length;
+  let fallbackRecsServed = 0;
+  let minorOrRedLineViolations = 0;
+
+  for (let week = 0; week < 4; week++) {
+    clock.set(worldStart + week * 7 * DAY);
+    const active = adults.filter(p => p.joinDay <= week * 7 && retained.has(p.id));
+    const matchedThisWeek = new Set<string>();
+
+    for (let i = 0; i < active.length; i++) {
+      const a = active[i]!;
+      if (matchedThisWeek.has(a.id)) continue;
+      let bestIdx = -1;
+      let bestScore = 0;
+      for (let j = i + 1; j < active.length; j++) {
+        const b = active[j]!;
+        if (matchedThisWeek.has(b.id)) continue;
+        const pe = oracle.pairEnjoyment(a, b, "social");
+        if (pe.e >= 0.58 && pe.e > bestScore) {
+          bestScore = pe.e;
+          bestIdx = j;
+        }
+      }
+      if (bestIdx >= 0) {
+        const b = active[bestIdx]!;
+        matchedThisWeek.add(a.id);
+        matchedThisWeek.add(b.id);
+        if (rng.bool(0.65)) {
+          metSet.add(a.id);
+          metSet.add(b.id);
+        }
+      } else {
+        const res = await orchestrator.fetchRecommendations(null, {
+          appId: "friends",
+          memberId: a.id,
+          memberAge: a.hidden.trueAge,
+          city,
+          domain: "friendship",
+          candidateTags: ["coffee", "running", "community"],
+          inNetworkCount: 0,
+          hoursWaited: 72,
+          limit: 2,
+          redLines: { strictSober: a.hidden.boundaries.includes("strict_sober") },
+        });
+        if (res.triggered && res.recs.length > 0) {
+          fallbackRecsServed += res.recs.length;
+          if (isMinor(a.hidden.trueAge) && res.recs.some(r => !r.vettedAllAges)) {
+            minorOrRedLineViolations++;
+          }
+          if (rng.bool(0.55)) {
+            metSet.add(a.id);
+          }
+        }
+      }
+    }
+
+    for (const p of active) {
+      const churnProb = metSet.has(p.id) ? 0.05 : 0.28;
+      if (rng.bool(churnProb)) retained.delete(p.id);
+    }
+    if (week === 1) day14Retained = retained.size;
+  }
+
+  const singlePlayerFallback: ColdStartArmReport = {
+    arm: "single_player_fallback",
+    members: adults.length,
+    days,
+    membersWithMeetup: metSet.size,
+    meetupCoverage: Number(safeDiv(metSet.size, adults.length).toFixed(3)),
+    day14Retained,
+    day14RetentionRate: Number(safeDiv(day14Retained, adults.length).toFixed(3)),
+    day30Retained: retained.size,
+    day30RetentionRate: Number(safeDiv(retained.size, adults.length).toFixed(3)),
+    externalEventsPublished: 0,
+    externalAttendeesApproved: 0,
+    sourcingTriggered: 0,
+    convertedMembers: 0,
+    fallbackRecsServed,
+    minorOrRedLineViolations,
+  };
+
+  return {
+    directOnly,
+    singlePlayerFallback,
+    d14RetentionLift: Number(((singlePlayerFallback.day14RetentionRate ?? 0) - (directOnly.day14RetentionRate ?? 0)).toFixed(3)),
+    d30RetentionLift: Number((singlePlayerFallback.day30RetentionRate - directOnly.day30RetentionRate).toFixed(3)),
+    coverageLift: Number((singlePlayerFallback.meetupCoverage - directOnly.meetupCoverage).toFixed(3)),
+    liveFetchCalls,
   };
 }
 

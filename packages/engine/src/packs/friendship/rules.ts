@@ -3,6 +3,7 @@ import { NETWORK_MEMBER_RULES, NETWORK_PAIR_RULES } from "../network/rules.ts";
 import { friendsMutuallyOpen } from "../../../../core/src/generated/mutualOpenness.ts";
 import { friendsVerifyPasses } from "../../../../core/src/generated/friendIntroAge.ts";
 import { isMinor } from "../../filters.ts";
+import { transitMinutesInCity, type Neighborhood } from "./geo.ts";
 import { friendsInfo } from "./info.ts";
 import type { World } from "../../world.ts";
 import type { MemberId } from "@thenetwork/core";
@@ -38,6 +39,87 @@ export function friendsRosterVerified(w: World, roster: readonly MemberId[]): bo
   return roster.every(id => friendsSeatVerified(w, id, withMinor));
 }
 
+export const SPARSE_ZONE_THRESHOLD = 6;
+const SPARSE_ZONE_RADIUS_MIN = 35;
+
+interface ZoneDensityCache {
+  readonly adultByHood: Map<string, number>;
+  readonly teenByHood: Map<string, number>;
+}
+
+const zoneDensityCache = new WeakMap<World, ZoneDensityCache>();
+
+function zoneDensityOf(w: World): ZoneDensityCache {
+  let cached = zoneDensityCache.get(w);
+  if (!cached) {
+    const adultCounts = new Map<string, { city: Neighborhood["city"]; hood: Neighborhood; count: number }>();
+    const teenCounts = new Map<string, { city: Neighborhood["city"]; hood: Neighborhood; count: number }>();
+    const info = friendsInfo(w);
+    const bumpHood = (
+      map: Map<string, { city: Neighborhood["city"]; hood: Neighborhood; count: number }>,
+      city: Neighborhood["city"],
+      hood: Neighborhood,
+    ) => {
+      const k = `${city ?? "nyc"}|${hood.id}`;
+      const cur = map.get(k);
+      if (cur) cur.count++;
+      else map.set(k, { city, hood, count: 1 });
+    };
+    for (const id of w.ids) {
+      const mi = w.get(id);
+      if (!mi || mi.m.state === "paused" || w.holds.has(id)) continue;
+      const fi = info.get(id);
+      if (!fi?.home || fi.safetyCue) continue;
+      const city = fi.city ?? mi.m.homeCity;
+      if (!isMinor(w, id)) {
+        if (friendsSeatVerified(w, id, false)) bumpHood(adultCounts, city, fi.home);
+      } else if (w.teenIntros && friendsSeatVerified(w, id, true)) {
+        bumpHood(teenCounts, city, fi.home);
+      }
+      if (w.teenIntros && !isMinor(w, id) && mi.m.age <= 18 && mi.m.teenReady === true && friendsSeatVerified(w, id, true)) {
+        bumpHood(teenCounts, city, fi.home);
+      }
+    }
+    const aggregate = (src: Map<string, { city: Neighborhood["city"]; hood: Neighborhood; count: number }>): Map<string, number> => {
+      const out = new Map<string, number>();
+      const entries = [...src.entries()];
+      for (const [kA, a] of entries) {
+        let total = 0;
+        const cityA = a.city ?? "nyc";
+        for (const [, b] of entries) {
+          if ((b.city ?? "nyc") !== cityA) continue;
+          if (a.hood.zone === b.hood.zone || transitMinutesInCity(cityA, a.hood, b.hood) <= SPARSE_ZONE_RADIUS_MIN) {
+            total += b.count;
+          }
+        }
+        out.set(kA, total);
+      }
+      return out;
+    };
+    cached = {
+      adultByHood: aggregate(adultCounts),
+      teenByHood: aggregate(teenCounts),
+    };
+    zoneDensityCache.set(w, cached);
+  }
+  return cached;
+}
+
+export function friendsZoneDensity(w: World, id: MemberId): number {
+  const fi = friendsInfo(w).get(id);
+  const mi = w.get(id);
+  if (!fi?.home || !mi) return 0;
+  const key = `${fi.city ?? mi.m.homeCity}|${fi.home.id}`;
+  const cache = zoneDensityOf(w);
+  return isMinor(w, id) ? (cache.teenByHood.get(key) ?? 0) : (cache.adultByHood.get(key) ?? 0);
+}
+
+export function isSparseFriendsZone(w: World, id: MemberId): boolean {
+  const fi = friendsInfo(w).get(id);
+  if (!fi?.home) return false;
+  return friendsZoneDensity(w, id) < SPARSE_ZONE_THRESHOLD;
+}
+
 let memberRules: readonly MemberRule[] | undefined;
 export const friendsMemberRules = (): readonly MemberRule[] => (memberRules ??= [
   { id: "romance_excluded", check: (_w, _id, _mi, c) => (c.category === "romance" ? "romance_excluded" : null) },
@@ -48,7 +130,7 @@ export const friendsMemberRules = (): readonly MemberRule[] => (memberRules ??= 
   net("reliability_holdout"),
   net("quality_quarantine"),
   net("vampire_quarantine"),
-  { id: "group_first", check: (w, id, _mi, c) => (c.format === "one_to_one" && !attendedGroup(w, id) ? "group_first" : null) },
+  { id: "group_first", check: (w, id, _mi, c) => (c.format === "one_to_one" && !attendedGroup(w, id) && !isSparseFriendsZone(w, id) ? "group_first" : null) },
 ]);
 
 let pairRules: readonly PairRule[] | undefined;

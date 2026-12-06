@@ -133,10 +133,20 @@ in another app or start matching.
     the text they get. Never pause or resume anything the person did not ask about.
     To see which lanes are enabled, read `enabled_domains` and `available_domains`
     from `check_status` or `get_context`. When the person asks to add or pause a
-    lane (friends, dating or work), call `manage_domains` with `enable` or `disable`.
+    lane (friends, dating or work), call `manage_domains` with `enable` or `disable`
+    (adults may also set `work_modes` for jobs, gigs, and cofounders).
     Never enable a lane they did not ask for, and never offer dates or work to anyone
     under 18. They can also manage lanes at https://ntwrk.party/lanes or by texting
     `enable friends`, `enable work`, or `my domains` to +18087881821.
+    To add or remove public interest or skill tags, pass `tags` or `remove_tags` on
+    `submit_profile` (or text `my tags`, `add tag <tag>`, or `remove tag <tag>`).
+    Adults may also pass a draft `listing` on `submit_profile` for local housing,
+    items, rentals, or services; a draft never publishes until the person confirms it
+    by direct text, and `EX-` or `GIG-` refs can be paused or resumed with
+    `pause_looking_for` and `resume_looking_for`. People under 18 never use local
+    exchange listings, childcare, or rideshare. When `get_updates` returns suggestions
+    labeled “Found outside The Network”, keep that label and pass optional `feedback`
+    (`liked`, `saved`, `went`, `dismissed`, `reported_scam`) only when the person asks.
 
 ## Safety, privacy and account controls
 

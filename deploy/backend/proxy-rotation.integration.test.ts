@@ -1,11 +1,8 @@
-// Rotation of the site routers' proxy secret (docs/deploy.md 3.1). The backend and the four Pages
-// projects get the new value in separate deploys. During that time a site that still signs with the
-// old value must reach the backend, and the platform API and the MCP server (which check the
-// signature again with PLATFORM_PROXY_SECRET) must see a valid signature. The real site router
-// (deploy/router.ts) signs; the real backend (createBackend, loadConfig) checks; the service and the
-// MCP stand-ins run the same verifyProxyHeaders check that packages/platform/src/api.ts and
-// packages/mcp/src/handler.ts run.
+// LT-DEPLOY-02 and the boot_config sitesRotationTest. The real site router and loopback backend
+// exercise the rotation. The local API and MCP handlers check the same proxy envelope as their
+// serving counterparts, without requiring an account, a provider, or deployed credentials.
 import { expect, test } from "vitest";
+import { serveHttp } from "../../packages/core/src/runtime/http.ts";
 import { verifyProxyHeaders } from "../../packages/platform/src/proxy.ts";
 import { handle } from "../router.ts";
 import { createBackend, jsonLogger, loadConfig, type ServiceLike } from "./backend.ts";
@@ -19,32 +16,55 @@ const DEPLOYED = {
   PHOTO_STORAGE: "r2", CLOUDFLARE_AI_TOKEN: "synthetic-ai-token", CLOUDFLARE_ACCOUNT_ID: "synthetic-account", SURPLUS_API_KEY: "synthetic-surplus-key",
 };
 
-const inner = async (req: Request) => {
-  const v = await verifyProxyHeaders(req, NEW, Math.floor(NOW / 1000));
-  return v ? Response.json({ ok: true, host: v.host, ip: v.ip }) : Response.json({ ok: false, error: "unknown_app" }, { status: 404 });
-};
+const SITES = [
+  { APP_ID: "ntwrk", SITE_HOST: "ntwrk.party" },
+  { APP_ID: "slop", SITE_HOST: "slop.date" },
+  { APP_ID: "peon", SITE_HOST: "peon.biz" },
+  { APP_ID: "friends", SITE_HOST: "friends.help" },
+] as const;
+const PATHS = ["/api/app?fixture=rotation", "/mcp"] as const;
 
-function backend(env: Record<string, string>) {
-  const svc: ServiceLike = { fetch: async () => new Response(null, { status: 404 }), publicFetch: inner, runtimes: new Map(), inboxTick: async () => {}, purge: async () => ({}), close: async () => {} };
-  const b = createBackend({ svc, config: { ...loadConfig({ ...DEPLOYED, ...env }), build: "test-build" }, log: jsonLogger(() => {}), ping: async () => true, mcp: inner, now: () => NOW });
-  return async (siteSecret: string, path: string) => {
-    const site = { ASSETS: { fetch: async () => new Response("asset") }, BACKEND_ORIGIN: "https://api.example.test", APP_ID: "slop", SITE_HOST: "slop.date", PLATFORM_PROXY_SECRET: siteSecret };
-    const visitor = new Request(`https://slop.date${path}`, { headers: { "cf-connecting-ip": "203.0.113.20" } });
-    const res = await handle(visitor, site, (async (url: string | URL | Request, init?: RequestInit) => b.publicFetch(new Request(url, init))) as typeof fetch, () => NOW);
-    return { status: res.status, body: await res.json() };
+async function backend(current: string, previous?: string) {
+  const inner = async (req: Request) => {
+    const verified = await verifyProxyHeaders(req, current, Math.floor(NOW / 1000));
+    return verified
+      ? Response.json({ ok: true, host: verified.host })
+      : Response.json({ ok: false, error: "unknown_app" }, { status: 404 });
   };
+  const svc: ServiceLike = { fetch: async () => new Response(null, { status: 404 }), publicFetch: inner, runtimes: new Map(), inboxTick: async () => {}, purge: async () => ({}), close: async () => {} };
+  const config = loadConfig({ ...DEPLOYED, PLATFORM_PROXY_SECRET: current, PLATFORM_PROXY_SECRET_PREVIOUS: previous });
+  const b = createBackend({ svc, config: { ...config, build: "test-build" }, log: jsonLogger(() => {}), ping: async () => true, mcp: inner, now: () => NOW });
+  return serveHttp({ hostname: "127.0.0.1", port: 0, fetch: b.publicFetch });
 }
 
-test("during a proxy secret rotation, a site that still signs with the old secret reaches the API and the MCP server", async () => {
-  const send = backend({ PLATFORM_PROXY_SECRET: NEW, PLATFORM_PROXY_SECRET_PREVIOUS: OLD });
-  const ok = { status: 200, body: { ok: true, host: "slop.date", ip: "203.0.113.20" } };
-  expect(await send(OLD, "/api/app?x=1")).toEqual(ok);
-  expect(await send(OLD, "/mcp")).toEqual(ok);
-  expect(await send(NEW, "/api/app?x=1")).toEqual(ok);
-  expect(await send(NEW, "/mcp")).toEqual(ok);
-  expect((await send(OTHER, "/api/app")).status).toBe(421);
+async function send(origin: URL, site: typeof SITES[number], siteSecret: string, path: string) {
+  const visitor = new Request(`https://${site.SITE_HOST}${path}`, { headers: { "cf-connecting-ip": "203.0.113.20" } });
+  const response = await handle(visitor, {
+    ...site,
+    ASSETS: { fetch: async () => new Response("asset") },
+    BACKEND_ORIGIN: origin.origin,
+    PLATFORM_PROXY_SECRET: siteSecret,
+  }, fetch, () => NOW);
+  return { status: response.status, body: await response.json() };
+}
 
-  const after = backend({ PLATFORM_PROXY_SECRET: NEW });
-  expect((await after(OLD, "/api/app")).status).toBe(421);
-  expect(await after(NEW, "/api/app")).toEqual(ok);
+test("proxy rotation preserves all four local sites through overlap and retirement", async () => {
+  const deployment = async (current: string, previous: string | undefined, siteKeys: readonly string[]) => {
+    const running = await backend(current, previous);
+    try {
+      const replies = await Promise.all(SITES.flatMap((site, i) => PATHS.map(path => send(running.url, site, siteKeys[i]!, path))));
+      expect(replies).toEqual(SITES.flatMap(site => PATHS.map(() => ({ status: 200, body: { ok: true, host: site.SITE_HOST } }))));
+      for (const path of PATHS) {
+        const unaccepted = previous ? OTHER : current === NEW ? OLD : OTHER;
+        expect((await send(running.url, SITES[0], unaccepted, path)).status).toBe(421);
+      }
+    } finally {
+      await running.stop();
+    }
+  };
+
+  await deployment(OLD, undefined, [OLD, OLD, OLD, OLD]);
+  await deployment(NEW, OLD, [OLD, NEW, OLD, NEW]);
+  await deployment(NEW, OLD, [NEW, NEW, NEW, NEW]);
+  await deployment(NEW, undefined, [NEW, NEW, NEW, NEW]);
 });

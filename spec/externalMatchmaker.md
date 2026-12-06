@@ -153,7 +153,7 @@ pure def lawMinorOrBusyMemberNeverTriggersSourcing(memberAge: int, activeSourcin
 
 ### Gate every external contact on adult age, recorded review, transparency, consent, kill-switch health, and TTL
 
-Outbound contact to an external prospect requires adult age (18 to 120), recorded approval under [automated review](automatedReview.md), upfront persona disclosure, zero URLs or brand spam, passing leak and classifier checks, no opt-out, decline, or suppression, logged off-app consent for SMS handoffs, an active or degraded persona under its effective daily cap (`effectivePersonaOutboundCap` gives the full base cap for `active`, halves the base cap with floor 1 for `degraded`, and gives `0` for `suspended` or unknown status), zero ban-evasion attempts, no holds or bans on either party, a matching persona lock, an active consent code (`0` to `3`), and a cache age within 60 days for `intro_future_optin` (`2`) or 30 days otherwise.
+Outbound contact to an external prospect requires adult age (18 to 120), recorded approval under [automated review](automatedReview.md), upfront persona disclosure, zero URLs or brand spam, passing leak and classifier checks, no opt-out, decline, or suppression, logged off-app consent for SMS handoffs, an active or degraded persona under its effective daily cap (`effectivePersonaOutboundCap` gives the full base cap for `active`, halves the base cap with floor 1 for `degraded`, and gives `0` for `suspended` or unknown status), zero ban-evasion attempts, no holds or bans on either party, a matching persona lock, an active consent code (`0` to `3`), and a cache age within 14 days for no consent (`0`), 60 days for `intro_future_optin` (`2`), or 30 days otherwise.
 
 ```quint
 type ContactExternalProspectInput = {
@@ -188,7 +188,10 @@ pure def effectivePersonaOutboundCap(personaStatus: int, dailyOutboundCap: int):
   else 0
 
 pure def canContactExternalProspect(req: ContactExternalProspectInput): bool =
-  val maxTtlDays = if (req.consentState == prospectConsentFutureOptin) 60 else 30
+  val maxTtlDays =
+    if (req.consentState == prospectConsentNone) 14
+    else if (req.consentState == prospectConsentFutureOptin) 60
+    else 30
   val allowedCap = effectivePersonaOutboundCap(req.personaStatus, req.dailyOutboundCap)
   req.statedAge >= 18 and
     req.statedAge <= 120 and
@@ -219,7 +222,7 @@ pure val statedAgeValues = Set(13, 17, 18, 29, 120, 121)
 pure val personaStatusValues = Set(0, 1, 2)
 pure val dailyOutboundCapValues = Set(0, 1, 4, 10)
 pure val consentStateValues = Set(0, 1, 2, 3, 4, 5, 6)
-pure val cacheAgeDaysValues = Set(-1, 0, 30, 31, 60, 61)
+pure val cacheAgeDaysValues = Set(-1, 0, 14, 15, 30, 31, 60, 61)
 
 pure def lawDegradedPersonaHalvesCapAndSuspendedHalts(personaStatus: int, dailyOutboundCap: int): bool =
   val cap = effectivePersonaOutboundCap(personaStatus, dailyOutboundCap)
@@ -315,8 +318,9 @@ pure def lawContactEnforcesTtlAndNoEvasionOrBans(consentState: int, cacheAgeDays
   })
   and {
     ok implies (not(evasionAttempt) and not(prospectBanned) and consentState >= 0 and consentState <= 3),
+    (ok and consentState == prospectConsentNone) implies (cacheAgeDays >= 0 and cacheAgeDays <= 14),
     (ok and consentState == prospectConsentFutureOptin) implies (cacheAgeDays >= 0 and cacheAgeDays <= 60),
-    (ok and consentState != prospectConsentFutureOptin) implies (cacheAgeDays >= 0 and cacheAgeDays <= 30)
+    (ok and consentState != prospectConsentNone and consentState != prospectConsentFutureOptin) implies (cacheAgeDays >= 0 and cacheAgeDays <= 30)
   }
 ```
 
@@ -374,9 +378,9 @@ pure def lawNoColdReuseWithoutFutureOptInAndCooldown(consentState: int, daysSinc
 
 ### Purge prospect data immediately on opt-out, decline, underage, red flag, or TTL expiry
 
-When any purge trigger fires (stopped, declined, blocked, deletion requested, underage detected, red-flagged, expired, or cache age outside the bounded TTL up to 60 days), retention returns `"purge_with_suppression"`. Otherwise it returns `"keep"`.
+When any purge trigger fires (stopped, declined, blocked, deletion requested, underage detected, red-flagged, expired, or cache age outside the bounded TTL up to 60 days), retention returns `"purge_with_suppression"`. A record expires when it reaches the TTL. Otherwise retention returns `"keep"`.
 
-The prospect cache has a 14-day limit without consent, a 60-day limit with explicit future-introduction consent, and a 30-day limit for the other active consent states. In the durable store, keep any earlier deadline on a retry with the same consent. Expiry creates a temporary suppression tombstone for 30 days.
+Measure the limit from the first cache entry. The limit is 14 days without consent, 60 days with explicit future-introduction consent, and 30 days for the other active consent states. Keep any earlier deadline on a retry with the same consent. A consent change before expiry uses the new limit. A retry cannot restore an expired entry. Expiry creates a temporary suppression tombstone for 30 days.
 
 ```quint
 pure def prospectCacheTtlDays(consentState: int): int =
@@ -410,13 +414,14 @@ pure def prospectRetentionDecision(req: ProspectRetentionInput): str =
     req.cacheAgeDays < 0 or
     req.maxTtlDays <= 0 or
     req.maxTtlDays > 60 or
-    req.cacheAgeDays > req.maxTtlDays
+    req.cacheAgeDays >= req.maxTtlDays
   ) "purge_with_suppression"
   else "keep"
 
-pure val maxTtlDaysValues = Set(0, 30, 60, 61)
+pure val retentionAgeDaysValues = Set(-1, 0, 13, 14, 29, 30, 31, 59, 60, 61)
+pure val maxTtlDaysValues = Set(0, 14, 30, 60, 61)
 
-pure def lawStopUnderageOrExpiredPurgesWithSuppression(stopped: bool, underageDetected: bool, cacheAgeDays: int, maxTtlDays: int): bool =
+pure def lawStopUnderageOrExpiredPurgesWithSuppression(stopped: bool, underageDetected: bool, retentionAgeDays: int, maxTtlDays: int): bool =
   val decision = prospectRetentionDecision({
     stopped: stopped,
     declined: false,
@@ -425,12 +430,12 @@ pure def lawStopUnderageOrExpiredPurgesWithSuppression(stopped: bool, underageDe
     underageDetected: underageDetected,
     redFlagged: false,
     expired: false,
-    cacheAgeDays: cacheAgeDays,
+    cacheAgeDays: retentionAgeDays,
     maxTtlDays: maxTtlDays
   })
   and {
-    (stopped or underageDetected or cacheAgeDays < 0 or maxTtlDays <= 0 or maxTtlDays > 60 or cacheAgeDays > maxTtlDays) implies decision == "purge_with_suppression",
-    decision == "keep" implies (not(stopped) and not(underageDetected) and cacheAgeDays >= 0 and maxTtlDays > 0 and maxTtlDays <= 60 and cacheAgeDays <= maxTtlDays)
+    (stopped or underageDetected or retentionAgeDays < 0 or maxTtlDays <= 0 or maxTtlDays > 60 or retentionAgeDays >= maxTtlDays) implies decision == "purge_with_suppression",
+    decision == "keep" implies (not(stopped) and not(underageDetected) and retentionAgeDays >= 0 and maxTtlDays > 0 and maxTtlDays <= 60 and retentionAgeDays < maxTtlDays)
   }
 ```
 

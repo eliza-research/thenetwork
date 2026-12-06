@@ -17,6 +17,14 @@ COPY --parents packages/*/package.json ./
 RUN corepack pnpm install --offline --frozen-lockfile --prod --ignore-scripts
 COPY tsconfig.json ./
 COPY packages/core ./packages/core
+COPY packages/blooio ./packages/blooio
+COPY packages/platform ./packages/platform
+COPY packages/db ./packages/db
+COPY packages/network/db/network-state.sql ./packages/network/db/network-state.sql
+COPY packages/mcp/db/oauth.sql ./packages/mcp/db/oauth.sql
+COPY packages/notify/db/schema.sql ./packages/notify/db/schema.sql
+COPY packages/notify/db/retention.sql ./packages/notify/db/retention.sql
+COPY apps/marketing/db/schema.sql ./apps/marketing/db/schema.sql
 
 FROM postgres:${PG_MAJOR}-bookworm
 ARG PG_MAJOR
@@ -28,6 +36,14 @@ WORKDIR /app
 COPY --from=dependencies --chown=postgres:postgres /app/package.json /app/tsconfig.json ./
 COPY --from=dependencies --chown=postgres:postgres /app/node_modules ./node_modules
 COPY --from=dependencies --chown=postgres:postgres /app/packages/core ./packages/core
+COPY --from=dependencies --chown=postgres:postgres /app/packages/blooio ./packages/blooio
+COPY --from=dependencies --chown=postgres:postgres /app/packages/platform ./packages/platform
+COPY --from=dependencies --chown=postgres:postgres /app/packages/db ./packages/db
+COPY --from=dependencies --chown=postgres:postgres /app/packages/network/db/network-state.sql ./packages/network/db/network-state.sql
+COPY --from=dependencies --chown=postgres:postgres /app/packages/mcp/db/oauth.sql ./packages/mcp/db/oauth.sql
+COPY --from=dependencies --chown=postgres:postgres /app/packages/notify/db/schema.sql ./packages/notify/db/schema.sql
+COPY --from=dependencies --chown=postgres:postgres /app/packages/notify/db/retention.sql ./packages/notify/db/retention.sql
+COPY --from=dependencies --chown=postgres:postgres /app/apps/marketing/db/schema.sql ./apps/marketing/db/schema.sql
 COPY --chown=postgres:postgres deploy/backup ./deploy/backup
 # Never root; the postgres user ships with the image and never runs a server here.
 USER postgres

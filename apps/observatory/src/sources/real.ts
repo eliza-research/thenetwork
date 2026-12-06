@@ -6,12 +6,12 @@ import {
   ALL_SEED_VENUES, BufferedTrajectoryWriter, canBeMatched, CITY_IDS, DAY, earliestDayKeyOf, getCity, groupVenueRubricScore, HOUR, isCity, isMinor, latestDayKeyOf, listCities,
   MemoryHotCache, MemoryTrajectoryBlobStore, MemoryTrajectoryManifestStore, PgTrajectoryKeyRing, PgTrajectoryManifestStore, RealClock, seedVenuesForCity,
   trajectoryBlobStoreFromEnv, validAge,
-  type AgeSide, type AnalyticsFilter, type City, type CohortMatrix, type EdgeType, type FunnelEvent, type FunnelResult, type OutreachHeatmap,
+  type AgeSide, type AnalyticsFilter, type City, type Clock, type CohortMatrix, type EdgeType, type FunnelEvent, type FunnelResult, type OutreachHeatmap,
   type OutreachTelemetryRecord, type SliceQuery, type SliceResult, type TrajectoryQuery, type VenuePriceTier, type VenueRecord, type VenueStatus,
   type WorkIntroChannel, type WorldSnapshot,
 } from "@thenetwork/core";
 import {
-  buildAnalyticsEngineFromState, computeAnomalies, computeTimeSeries, redactHotTailForRole, redactTraceDetailForRole, scrubSqlRows, validateReadOnlyAnalyticsSql,
+  buildAnalyticsEngineFromState, computeAnomalies, computeTimeSeries, redactHotTailForRole, redactTraceDetailForRole, scopeAnalyticsSqlToApp, scrubSqlRows, validateReadOnlyAnalyticsSql,
   type ObservatoryAnomaliesResponse, type ObservatorySqlResult, type ObservatoryTimeSeriesResponse, type ObservatoryTraceDetailResponse, type ObservatoryTrajectoriesResponse,
 } from "../analytics.ts";
 import { ageOnDay } from "../../../../packages/core/src/generated/memberAge.ts";
@@ -44,12 +44,14 @@ import { Listeners, searchPattern, snippet, type DataSource, type HistoryCursor,
 
 export interface RealOptions {
   url?: string;
+  analyticsUrl?: string;
   app?: AppId;
   appUrl?: string;
   pollMs?: number;
   revealPii?: boolean;
   pushMs?: number;
   service?: ServiceConfig | false;
+  clock?: Clock;
 }
 
 const HELD = ["COMPLETED", "FEEDBACK_COLLECTED"];
@@ -262,6 +264,9 @@ export class RealSource implements DataSource {
   readonly store: Store;
   private sql?: SQL;
   private unchecked?: SQL;
+  private analyticsUrl?: string;
+  private analyticsConn?: SQL;
+  private analyticsConnInit?: Promise<SQL>;
   private listeners = new Listeners<ObsDelta>();
   private timers: ReturnType<typeof setInterval>[] = [];
   private reveal: boolean;
@@ -270,7 +275,8 @@ export class RealSource implements DataSource {
   private lastActivity = 0;
   private shadowIds = new Set<string>();
   private shadowRuns: EngineRunSummary[] = [];
-  private netState?: { matchingEnabled: boolean; deferred: number; savedAt: number; trust: Map<string, "ok" | "watch" | "hold">; info: NetworkInfo };
+  private netState?: { matchingEnabled: boolean; teenStop: boolean; deferred: number; savedAt: number; trust: Map<string, "ok" | "watch" | "hold">; info: NetworkInfo };
+  private teenStop = false;
   private networkDirty = false;
   private serviceMatchingAllowed?: boolean;
   private revealRefused = false;
@@ -280,7 +286,8 @@ export class RealSource implements DataSource {
   private ages: AgeInfo = { latest: new Map(), changes: new Map(), optIns: new Map(), teenHistory: new Map(), flags: new Map() };
   private recordAges = new Map<string, number | null>();
   private firstNames = new Map<string, string>();
-  private readonly hotCache = new MemoryHotCache({ clock: new RealClock(), maxEntries: 256 });
+  private readonly clock: Clock;
+  private readonly hotCache: MemoryHotCache;
   private trajectoryWriter?: BufferedTrajectoryWriter;
   private trajectoryManifest?: PgTrajectoryManifestStore | MemoryTrajectoryManifestStore;
   private trajectoryKeyRing?: PgTrajectoryKeyRing;
@@ -297,16 +304,22 @@ export class RealSource implements DataSource {
   private isolation: "rls_role" | "app_filter";
 
   constructor(private opts: RealOptions = {}) {
+    this.clock = opts.clock ?? new RealClock();
+    this.hotCache = new MemoryHotCache({ clock: this.clock, maxEntries: 256 });
     this.app = opts.app ?? DEFAULT_APP;
     const appUrl = opts.appUrl ?? process.env[appUrlEnv(this.app)];
     this.isolation = appUrl ? "rls_role" : "app_filter";
     this.url = appUrl ?? opts.url ?? process.env.NETWORK_DATABASE_URL ?? process.env.DATABASE_URL;
+    this.analyticsUrl = opts.analyticsUrl
+      ?? process.env[`OBSERVATORY_ANALYTICS_DATABASE_URL_${this.app.toUpperCase()}`]?.trim()
+      ?? process.env.OBSERVATORY_ANALYTICS_DATABASE_URL?.trim()
+      ?? undefined;
     const want = opts.revealPii ?? process.env.OBSERVATORY_REVEAL_PII === "1";
     this.reveal = want && !!this.url && isLocal(this.url);
     this.revealRefused = want && !this.reveal;
     const svc = opts.service === false ? undefined : opts.service ?? serviceFromEnv();
     if (svc) this.service = new ServiceClient({ ...svc, app: this.app });
-    const now = Date.now();
+    const now = this.clock.now();
     this.store = new Store(this.env(), { now, start: now, day: 1, playing: false, speed: 0, waitingForPlayer: false });
   }
 
@@ -373,7 +386,7 @@ export class RealSource implements DataSource {
     const manifest = new PgTrajectoryManifestStore(sql);
     const masterKey = process.env.TRAJECTORY_MASTER_KEY;
     const keyRing = masterKey && Buffer.byteLength(masterKey, "utf8") >= 32
-      ? new PgTrajectoryKeyRing({ sql, masterKey, clock: new RealClock() })
+      ? new PgTrajectoryKeyRing({ sql, masterKey, clock: this.clock })
       : undefined;
     this.trajectoryManifest = manifest;
     this.trajectoryKeyRing = keyRing;
@@ -381,10 +394,14 @@ export class RealSource implements DataSource {
       blobStore,
       manifestStore: manifest,
       ...(keyRing ? { keyRing } : {}),
-      clock: new RealClock(),
+      clock: this.clock,
       workerId: `obs-real-${this.app}`,
       flushIntervalMs: 0,
     });
+  }
+
+  async sync(): Promise<void> {
+    await this.refresh();
   }
 
   private async refresh() {
@@ -404,6 +421,9 @@ export class RealSource implements DataSource {
     this.timers = [];
     this.hotCache.clear();
     await this.trajectoryWriter?.shutdown().catch(() => {});
+    await this.analyticsConn?.close();
+    this.analyticsConn = undefined;
+    this.analyticsConnInit = undefined;
     await this.sql?.close();
     await this.unchecked?.close();
   }
@@ -430,7 +450,7 @@ export class RealSource implements DataSource {
 
   private tickClock() {
     const c = this.store.clock;
-    c.now = Math.max(Date.now(), this.lastActivity);
+    c.now = Math.max(this.clock.now(), this.lastActivity);
     c.day = Math.floor((c.now - c.start) / DAY) + 1;
   }
 
@@ -522,7 +542,7 @@ export class RealSource implements DataSource {
     const t = totals[0]!;
     this.lastActivity = ms(t.last_activity) ?? 0;
     const start = ms(t.first_join);
-    if (start) this.store.clock.start = Math.min(start, Date.now());
+    if (start) this.store.clock.start = Math.min(start, this.clock.now());
     this.tickClock();
 
     const msgBy = new Map(msgAgg.map((r: any) => [r.member_id, r]));
@@ -817,16 +837,13 @@ export class RealSource implements DataSource {
     const s = this.store;
     const app = this.app;
     const now = this.store.clock.now, since = new Date(now - ALERT_WINDOW);
-    const [st, reqs, msgs, ev24, evAll, contacts, lastRun, expired, service, survey] = await Promise.all([
+    const [st, reqs, msgs, ev24, evAll, contacts, lastRun, expired, service, survey, teenSwitchRows] = await Promise.all([
       this.stateRow("saved_at, matching_enabled as matching, deferred, trust, counters, gate_reasons as gate"),
       sql`select id, member_id, kind, category, desire_id, outcome, tries, opportunity_id, created_at, fulfilled_at from network.requests where app_id = ${app} order by created_at desc limit 50000`.catch(() => []),
       sql`select member_id, ts, direction, proactive, status from network.messages where app_id = ${app} and not system order by ts desc limit 50000`,
       sql`select type, payload->>'reason' as reason, count(*)::int as n from network.events where app_id = ${app} and at >= ${since} and type in ('send_refused', 'guard_blocked') group by 1, 2`,
       sql`select type, actor_id, at, payload->>'from' as inviter, payload->>'newMemberId' as invitee, payload->>'rule' as rule from network.events
           where app_id = ${app} and type in ('invite', 'growth_ask', 'invariant_violation') order by at desc, id desc limit 50000`,
-      // Messages about an opportunity that went out (or would have, dry-run): not refused, held or blocked.
-      // Every message that went out (or would have, dry-run): not refused, held or blocked. The text is read
-      // here only to apply the judge's connection-offer rule; it never leaves this function.
       sql<{ member_id: string; ts: Date | string; opportunity_id: string | null; type: string | null; body: string | null }[]>`select member_id, ts, opportunity_id, type, body from network.messages
           where app_id = ${app} and direction = 'outbound' and not system and status !~ '^(refused|suppressed|blocked|parked|held)' order by ts desc limit 50000`,
       sql<{ at: Date | string | null }[]>`select max(at) as at from network.matching_runs where app_id = ${app}`,
@@ -834,7 +851,18 @@ export class RealSource implements DataSource {
       this.service?.health(),
       sql<{ yes: number; total: number }[]>`select count(*) filter(where payload->>'worthwhile'='true')::int as yes,count(*)::int as total
         from network.events where app_id=${app} and type='interruption_feedback' and payload->>'worthwhile' in ('true','false')`,
+      sql<{ payload: unknown }[]>`select payload from network.events where app_id = ${app} and type = 'teen_intros_switch' order by at desc, id desc limit 1`.catch(() => []),
     ]);
+    const latestTeenRaw = teenSwitchRows[0]?.payload;
+    let latestTeenPayload: unknown = latestTeenRaw;
+    if (typeof latestTeenRaw === "string") {
+      try {
+        latestTeenPayload = JSON.parse(latestTeenRaw);
+      } catch {
+        latestTeenPayload = null;
+      }
+    }
+    this.teenStop = Boolean(latestTeenPayload && typeof latestTeenPayload === "object" && (latestTeenPayload as Record<string, unknown>).on === false);
     this.serviceMatchingAllowed = service && !("error" in service) ? service.matchingAllowed : undefined;
     const row = (st as any[])[0];
     if (row) {
@@ -853,7 +881,7 @@ export class RealSource implements DataSource {
         trust: { watch: [...trust.values()].filter(l => l === "watch").length, hold: [...trust.values()].filter(l => l === "hold").length },
       };
       const prev = this.netState;
-      this.netState = { matchingEnabled: row.matching !== false, deferred: row.deferred, savedAt: ms(row.saved_at) ?? 0, trust, info };
+      this.netState = { matchingEnabled: row.matching !== false, teenStop: this.teenStop, deferred: row.deferred, savedAt: ms(row.saved_at) ?? 0, trust, info };
       if (!prev || JSON.stringify(prev.info) !== JSON.stringify(info)) this.networkDirty = true;
       for (const m of s.members.values()) {
         const level = trust.get(m.id) ?? (m.trust ? "ok" : undefined);
@@ -885,7 +913,7 @@ export class RealSource implements DataSource {
       reviewExpired: (expired as any[])[0]?.n ?? 0, deferred: this.netState?.deferred ?? null, refusals, guardBlocked,
       lastEngineRun: ms(lastRun[0]?.at), expectEngine: !!this.netState || s.runs.some(r => !r.shadow), matchingEnabled: this.netState?.matchingEnabled ?? false,
       invariants: s.counts.invariantViolations, canaryLeaks: leaks, minorContacts,
-      extra: [...teenAlert, ...(service ? serviceAlerts(service, Date.now()) : [])],
+      extra: [...teenAlert, ...(service ? serviceAlerts(service, this.clock.now()) : [])],
     });
     // Scorecard and growth.
     const inviteRows = all.filter(e => e.type === "invite");
@@ -1174,7 +1202,25 @@ export class RealSource implements DataSource {
 
   async config(): Promise<ConfigInfo> {
     const sql = this.sql;
-    const rows = sql ? await sql`select at, actor_id, type, payload from network.events where app_id = ${this.app} and type = 'matching_switch' order by at, id` : [];
+    const [rows, teenRows] = sql
+      ? await Promise.all([
+          sql`select at, actor_id, type, payload from network.events where app_id = ${this.app} and type = 'matching_switch' order by at, id`,
+          sql<{ payload: unknown }[]>`select payload from network.events where app_id = ${this.app} and type = 'teen_intros_switch' order by at desc, id desc limit 1`.catch(() => []),
+        ])
+      : [[], []];
+    if (sql) {
+      const rawTeen = teenRows[0]?.payload;
+      let parsedTeen: unknown = rawTeen;
+      if (typeof rawTeen === "string") {
+        try {
+          parsedTeen = JSON.parse(rawTeen);
+        } catch {
+          parsedTeen = null;
+        }
+      }
+      this.teenStop = Boolean(parsedTeen && typeof parsedTeen === "object" && (parsedTeen as Record<string, unknown>).on === false);
+      if (this.netState) this.netState.teenStop = this.teenStop;
+    }
     const history: ConfigChange[] = [];
     let last = true;
     for (const r of rows as any[]) {
@@ -1188,7 +1234,7 @@ export class RealSource implements DataSource {
     const held = open.filter(o => o.review!.exceptionReason);
     return {
       matchingEnabled: this.netState?.matchingEnabled ?? false,
-      teenIntrosStopped: Boolean((this.netState as { teenStop?: unknown } | undefined)?.teenStop),
+      teenIntrosStopped: this.netState?.teenStop ?? this.teenStop,
       network: {},
       reviewJudge: this.netState ? { awaiting: open.length - held.length, exceptions: held.length, exceptionsOverdue: held.filter(o => now >= o.review!.deadline).length } : null,
       outreach: JSON.parse(JSON.stringify(OUTREACH)), history, canChange: !!this.service,
@@ -1478,13 +1524,67 @@ export class RealSource implements DataSource {
     return bundle.engine.slice({ ...query, filter: { ...query.filter, appId: this.app } });
   }
 
+  private async getAnalyticsConn(): Promise<SQL> {
+    if (this.analyticsConn) return this.analyticsConn;
+    if (this.analyticsConnInit) return this.analyticsConnInit;
+    const url = this.analyticsUrl;
+    if (!url) throw new Error("SQL analytics unavailable: OBSERVATORY_ANALYTICS_DATABASE_URL is not configured");
+    this.analyticsConnInit = (async () => {
+      const conn = new SQL({
+        url,
+        max: 2,
+        idleTimeout: 30,
+        connection: {
+          default_transaction_read_only: "on",
+          application_name: `network-observatory-analytics-${this.app}`,
+          statement_timeout: "3000",
+        },
+      });
+      try {
+        const [who] = await conn<{ su: boolean; bypass: boolean; ro: string; reads_network: boolean }[]>`
+          select r.rolsuper as su, r.rolbypassrls as bypass, pg_catalog.current_setting('transaction_read_only') as ro,
+            coalesce((select pg_catalog.has_table_privilege(current_user, 'network.members'::regclass, 'select')
+              where pg_catalog.to_regclass('network.members') is not null), false) as reads_network
+          from pg_catalog.pg_roles r where r.rolname = current_user`;
+        if (String(who?.ro) !== "on" || who?.su || who?.bypass || who?.reads_network) {
+          throw new Error("SQL analytics unavailable: OBSERVATORY_ANALYTICS_DATABASE_URL must use a least-privilege analytics-only read-only role");
+        }
+        this.analyticsConn = conn;
+        return conn;
+      } catch (err) {
+        await conn.close().catch(() => {});
+        this.analyticsConnInit = undefined;
+        throw err;
+      }
+    })();
+    return this.analyticsConnInit;
+  }
+
   async analyticsSql(sqlText: string): Promise<ObservatorySqlResult> {
     const check = validateReadOnlyAnalyticsSql(sqlText);
     if (!check.ok) throw new Error(check.error);
+    const scopedSql = scopeAnalyticsSqlToApp(check.sql, this.app);
+    if (this.analyticsUrl) {
+      const conn = await this.getAnalyticsConn();
+      const rows = await conn.begin(async tx => {
+        await tx`SET LOCAL statement_timeout = '3000ms'`;
+        await tx`SET LOCAL search_path = ''`;
+        return tx.unsafe<Record<string, unknown>[]>(`SELECT * FROM (${scopedSql}) AS _obs_q LIMIT 501`);
+      });
+      return scrubSqlRows(rows, 500);
+    }
     if (!this.sql) return { columns: [], rows: [], truncated: false };
+    const roleName = `network_observatory_analytics_${this.app}`;
     const rows = await this.sql.begin(async tx => {
+      await tx`SET LOCAL TRANSACTION READ ONLY`;
+      try {
+        await tx.unsafe(`SET LOCAL ROLE ${roleName}`);
+      } catch {
+        throw new Error(`SQL analytics unavailable: database login cannot assume restricted role ${roleName}`);
+      }
       await tx`SET LOCAL statement_timeout = '3000ms'`;
-      return tx.unsafe<Record<string, unknown>[]>(`SELECT * FROM (${check.sql}) AS _obs_q LIMIT 501`);
+      await tx`SET LOCAL search_path = ''`;
+      return tx.unsafe<Record<string, unknown>[]>(`SELECT * FROM (${scopedSql}) AS _obs_q LIMIT 501`);
     });
     return scrubSqlRows(rows, 500);
   }
@@ -1521,7 +1621,12 @@ export class RealSource implements DataSource {
       ? await this.trajectoryWriter.readTrace(this.app, traceId, {
         decrypt,
         ...(manifest ? { objectKey: manifest.objectKey, byteOffset: manifest.byteOffset, byteLength: manifest.byteLength } : {}),
-      }).catch(() => [])
+      }).catch(() => (decrypt
+        ? this.trajectoryWriter!.readTrace(this.app, traceId, {
+          decrypt: false,
+          ...(manifest ? { objectKey: manifest.objectKey, byteOffset: manifest.byteOffset, byteLength: manifest.byteLength } : {}),
+        }).catch(() => [])
+        : []))
       : [];
     if (spans.length === 0 && this.trajectoryWriter) {
       const tail = this.trajectoryWriter.tailHot({ app: this.app, traceId, limit: 200 });

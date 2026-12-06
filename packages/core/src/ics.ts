@@ -1,4 +1,4 @@
-import { LeakGuard, type LeakGuardOptions } from "./guard.ts";
+import { LeakGuard, type LeakCheckOptions, type LeakGuardOptions } from "./guard.ts";
 
 export const CALENDAR_ICS_PATH_PREFIX = "/cal/";
 export const CALENDAR_DEFAULT_DURATION_MS = 90 * 60_000;
@@ -15,7 +15,7 @@ export interface MeetupIcsInput {
   location: string;
   description?: string;
   sequence?: number;
-  leakOptions?: LeakGuardOptions;
+  leakOptions?: LeakGuardOptions & Pick<LeakCheckOptions, "contactAllow">;
 }
 
 export class MeetupIcsLeakError extends Error {
@@ -71,20 +71,22 @@ export function foldIcsLine(line: string): string {
   return [...parts, part].join("\r\n");
 }
 
-export function checkMeetupIcsLeaks(input: Pick<MeetupIcsInput, "summary" | "description" | "leakOptions">): string[] {
+export function checkMeetupIcsLeaks(input: Pick<MeetupIcsInput, "summary" | "description" | "leakOptions"> & { readonly location?: string }): string[] {
   const guard = new LeakGuard({
     contacts: true,
     canaryShapes: true,
     ...input.leakOptions,
   });
-  const fields = [input.summary, ...(input.description ? [input.description] : [])];
+  const fields = [input.summary, ...(input.location ? [input.location] : []), ...(input.description ? [input.description] : [])];
+  const contactAllow = input.leakOptions?.contactAllow;
+  const checkOptions = contactAllow ? { contactAllow } : {};
   const reasons = new Set<string>();
   for (const field of fields) {
-    for (const reason of guard.check(field)) reasons.add(reason);
+    for (const reason of guard.check(field, checkOptions)) reasons.add(reason);
     if (INTERNAL_ID_RE.test(field)) reasons.add("internal:id");
   }
   if (fields.length > 1) {
-    for (const reason of guard.check(fields.join(" "))) reasons.add(reason);
+    for (const reason of guard.check(fields.join(" "), checkOptions)) reasons.add(reason);
   }
   return [...reasons];
 }
@@ -93,7 +95,7 @@ export function buildMeetupIcs(input: MeetupIcsInput): string {
   const leaks = checkMeetupIcsLeaks(input);
   if (leaks.length) throw new MeetupIcsLeakError(leaks);
   const startMs = Math.floor(input.startMs);
-  const endMs = input.endMs !== undefined && input.endMs > startMs
+  const endMs = input.endMs !== undefined && Number.isFinite(input.endMs) && input.endMs > startMs
     ? Math.floor(input.endMs)
     : startMs + CALENDAR_DEFAULT_DURATION_MS;
   const dtstampMs = Math.floor(input.dtstampMs);
@@ -130,8 +132,10 @@ export function isOwnCalendarIcsUrl(url: string, domain: string): boolean {
     return false;
   }
   if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return false;
+  if (parsed.username || parsed.password) return false;
   const host = parsed.hostname.toLowerCase();
-  const expected = domain.toLowerCase();
+  const expected = domain.trim().replace(/^\.+|\.+$/g, "").toLowerCase();
+  if (!expected) return false;
   if (host !== expected && !host.endsWith(`.${expected}`)) return false;
   if (parsed.search || parsed.hash) return false;
   return /^\/cal\/[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.ics$/.test(parsed.pathname);

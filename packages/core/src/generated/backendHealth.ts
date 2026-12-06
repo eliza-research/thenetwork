@@ -149,7 +149,8 @@ export function parseEvent(x: unknown): Event | undefined {
 //@ skip
 export function parseState(x: unknown): BackendHealth | undefined {
   try {
-    const parsed: BackendHealth | undefined = ((v0: unknown): BackendHealth | undefined => { if (typeof v0 !== "object" || v0 === null || Array.isArray(v0)) return undefined; const o0 = v0 as Record<string, unknown>; const tag0 = Object.hasOwn(o0, "tag") ? o0.tag : undefined; if (tag0 === "CheckingAdmission") { if (Object.keys(o0).length !== 1) return undefined; return { tag: "CheckingAdmission" }; } if (tag0 === "CheckingDatabase") { if (Object.keys(o0).length !== 1) return undefined; return { tag: "CheckingDatabase" }; } if (tag0 === "CheckingTicks") { if (Object.keys(o0).length !== 1) return undefined; return { tag: "CheckingTicks" }; } if (tag0 === "Reported") { if (Object.keys(o0).length !== 2) return undefined; const a0_3_r0 = Object.hasOwn(o0, "status") ? o0["status"] : undefined; const a0_3_v0 = (a0_3_r0 === "Ready" || a0_3_r0 === "Draining" || a0_3_r0 === "DatabaseDown" || a0_3_r0 === "TickLate") ? a0_3_r0 : undefined; if (a0_3_v0 === undefined) return undefined; return { tag: "Reported", status: a0_3_v0 }; } return undefined; })(x);
+    const parse_BackendHealth = (v: unknown): BackendHealth | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; const tag0 = Object.hasOwn(o0, "tag") ? o0.tag : undefined; if (tag0 === "CheckingAdmission") { if (Object.keys(o0).length !== 1) return undefined; return { tag: "CheckingAdmission" }; } if (tag0 === "CheckingDatabase") { if (Object.keys(o0).length !== 1) return undefined; return { tag: "CheckingDatabase" }; } if (tag0 === "CheckingTicks") { if (Object.keys(o0).length !== 1) return undefined; return { tag: "CheckingTicks" }; } if (tag0 === "Reported") { if (Object.keys(o0).length !== 2) return undefined; const a0_3_r0 = Object.hasOwn(o0, "status") ? o0["status"] : undefined; const a0_3_v0 = (a0_3_r0 === "Ready" || a0_3_r0 === "Draining" || a0_3_r0 === "DatabaseDown" || a0_3_r0 === "TickLate") ? a0_3_r0 : undefined; if (a0_3_v0 === undefined) return undefined; return { tag: "Reported", status: a0_3_v0 }; } return undefined; };
+    const parsed: BackendHealth | undefined = parse_BackendHealth(x);
     return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {
     return undefined;
@@ -164,8 +165,15 @@ export function initialHolds(): BackendHealth {
 
 /** Equality by structure, as Quint and the proof compare records, lists, maps and variants (none holds a set). */
 export function equal_backendHealth(a: unknown, b: unknown): boolean {
-  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return a === b;
+  if (a === b) return true;
+  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;
+  if (Array.isArray(a)) {
+    if (!Array.isArray(b) || a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) if (!equal_backendHealth(a[i], b[i])) return false;
+    return true;
+  }
+  if (Array.isArray(b)) return false;
   const keys = Object.keys(a);
-  return Array.isArray(a) === Array.isArray(b) && keys.length === Object.keys(b).length
+  return keys.length === Object.keys(b).length
     && keys.every((k) => Object.hasOwn(b, k) && equal_backendHealth((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]));
 }

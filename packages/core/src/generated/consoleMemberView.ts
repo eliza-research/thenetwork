@@ -90,6 +90,19 @@ export function lawStaffRevealNeedsCurrentSafety(sameView: boolean, signInCurren
   return !staffRevealMayDisclose(sameView, false, signInCurrent, grantTimeLeftMs);
 }
 
+/** Story: Read details for the current subject / Revealed details require a fresh audit write (spec/consoleMemberView.md) */
+//@ pure
+export function staffReadMayDedupe(successfulDetailRead: boolean, revealed: boolean): boolean {
+  return successfulDetailRead && !revealed;
+}
+
+/** Story: Read details for the current subject / Revealed details require a fresh audit write (spec/consoleMemberView.md) */
+//@ pure
+export function lawRevealedReadCannotDedupe(successfulDetailRead: boolean): boolean {
+  //@ ensures \result === true
+  return !staffReadMayDedupe(successfulDetailRead, true);
+}
+
 /** Story: Read details for the current subject / The timeline shows recorded delivery and leak evidence for the exact message (spec/consoleMemberView.md) */
 //@ pure
 export function consoleDeliveryEvidenceAllowed(sameApp: boolean, sameMember: boolean, sameMessage: boolean, memberOutbound: boolean): boolean {
@@ -216,7 +229,8 @@ export function parseEvent(x: unknown): Event | undefined {
 //@ skip
 export function parseState(x: unknown): DetailGate | undefined {
   try {
-    const parsed: DetailGate | undefined = ((v0: unknown): DetailGate | undefined => { if (typeof v0 !== "object" || v0 === null || Array.isArray(v0)) return undefined; const o0 = v0 as Record<string, unknown>; if (Object.keys(o0).length !== 2) return undefined; const f0_r0 = Object.hasOwn(o0, "lastTicket") ? o0["lastTicket"] : undefined; const f0_v0 = typeof f0_r0 === "number" && Number.isSafeInteger(f0_r0) ? f0_r0 + 0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "closedThrough") ? o0["closedThrough"] : undefined; const f0_v1 = typeof f0_r1 === "number" && Number.isSafeInteger(f0_r1) ? f0_r1 + 0 : undefined; if (f0_v1 === undefined) return undefined; return { lastTicket: f0_v0, closedThrough: f0_v1 }; })(x);
+    const parse_DetailGate = (v: unknown): DetailGate | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Object.keys(o0).length !== 2) return undefined; const f0_r0 = Object.hasOwn(o0, "lastTicket") ? o0["lastTicket"] : undefined; const f0_v0 = typeof f0_r0 === "number" && Number.isSafeInteger(f0_r0) ? f0_r0 + 0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "closedThrough") ? o0["closedThrough"] : undefined; const f0_v1 = typeof f0_r1 === "number" && Number.isSafeInteger(f0_r1) ? f0_r1 + 0 : undefined; if (f0_v1 === undefined) return undefined; return { lastTicket: f0_v0, closedThrough: f0_v1 }; };
+    const parsed: DetailGate | undefined = parse_DetailGate(x);
     return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {
     return undefined;

@@ -6,7 +6,12 @@ import { connectorMembershipStatus, type MemberStatus } from "../../core/src/gen
 import type { MinorNotice } from "../../core/src/generated/textEnrollment.ts";
 import { canBeMatched } from "../../core/src/policy.ts";
 import type { CloudGrantAuthority } from "../../core/src/svc/network-delegation.ts";
+import type { ExchangeCategory, ExchangeMode, ExchangeSide } from "../../core/src/exchange.ts";
+import type { ExternalRecFeedbackAction } from "../../core/src/externalRecs.ts";
+import { getTagNode, isProtectedCulturalFacet, TAG_FACET_TO_SPEC, type StructuredTagRecord } from "../../core/src/tags/ontology.ts";
+import type { MemberWorkModes } from "../../core/src/types.ts";
 import type { Grant } from "./store.ts";
+import { cookieValue } from "./util.ts";
 
 export type PublicStatus = "not_joined" | "invited" | "onboarding" | "active" | "stopped" | "on_hold";
 
@@ -37,6 +42,9 @@ export interface PublicUpdate {
   venueName?: string;
   pivotStatus?: string;
   city?: string;
+  externalUrl?: string;
+  attribution?: string;
+  recId?: string;
 }
 
 export interface SavedProfileFields {
@@ -46,6 +54,32 @@ export interface SavedProfileFields {
   neighborhood: unknown;
   homeCity: unknown;
   redLines?: unknown;
+  tags?: readonly StructuredTagRecord[] | unknown;
+  workModes?: MemberWorkModes;
+  exchangeEnabled?: boolean;
+}
+
+export interface ListingDraftInput {
+  side: ExchangeSide;
+  category: ExchangeCategory;
+  subCategory?: string;
+  mode: ExchangeMode;
+  title: string;
+  summary: string;
+  neighborhood?: string;
+  priceCents?: number | null;
+  tags?: string[];
+}
+
+export interface SubmitProfileExtras {
+  tags?: string[];
+  removeTags?: string[];
+  listingDraft?: ListingDraftInput;
+}
+
+export interface ExternalFeedbackInput {
+  recId: string;
+  action: ExternalRecFeedbackAction;
 }
 
 export interface SetAvailabilityInput {
@@ -64,11 +98,14 @@ export interface SetRedLinesInput {
 export interface MemberDomainsView {
   enabledDomains: DomainId[];
   availableDomains: DomainId[];
+  workModes?: MemberWorkModes;
+  exchangeEnabled?: boolean;
 }
 
 export interface ManageDomainsInput {
   enable?: DomainId[];
   disable?: DomainId[];
+  workModes?: Partial<MemberWorkModes>;
 }
 
 export interface ManageDomainsResult {
@@ -76,6 +113,7 @@ export interface ManageDomainsResult {
   enabledDomains: DomainId[];
   availableDomains: DomainId[];
   blocked: BlockedDomain[];
+  workModes?: MemberWorkModes;
   error?: string;
 }
 
@@ -141,7 +179,7 @@ export interface PlatformHooks {
   minorNotice?(personId: string, app: McpAppId, phoneKey: string): Promise<MinorNotice | undefined>;
   readProfile(personId: string, app: McpAppId, phoneKey: string): Promise<SavedProfileFields | undefined>;
   leakContext?(personId: string, app: McpAppId, phoneKey: string): Promise<LeakContext | undefined>;
-  submitProfile?(personId: string, app: McpAppId, phoneKey: string, text: string): Promise<"accepted" | "not_member" | "stopped" | { status: "accepted"; nextQuestion?: string }>;
+  submitProfile?(personId: string, app: McpAppId, phoneKey: string, text: string, extras?: SubmitProfileExtras): Promise<"accepted" | "not_member" | "stopped" | { status: "accepted"; nextQuestion?: string }>;
   setAvailability?(personId: string, app: McpAppId, phoneKey: string, input: SetAvailabilityInput): Promise<{ ok: boolean; summary?: string; error?: string }>;
   setRedLines?(personId: string, app: McpAppId, phoneKey: string, input: SetRedLinesInput): Promise<{ ok: boolean; redLines?: string[]; error?: string }>;
   memberDomains?(personId: string, app: McpAppId, phoneKey: string): Promise<MemberDomainsView | undefined>;
@@ -151,7 +189,7 @@ export interface PlatformHooks {
   photoHoldings?(personId: string, app: McpAppId, phoneKey: string): Promise<PhotoHoldingsView | undefined>;
   photoRequest?(personId: string, app: McpAppId, phoneKey: string, words: string): Promise<PhotoRequestResult>;
   profileSubmissionFingerprint?(app: McpAppId, grantId: string, text: string): string;
-  updates?(personId: string, app: McpAppId, assistant: AssistantKind, token: string | undefined, passesLeakGate: (summary: string) => boolean): Promise<PublicUpdate[]>;
+  updates?(personId: string, app: McpAppId, assistant: AssistantKind, token: string | undefined, passesLeakGate: (summary: string, allow?: readonly string[]) => boolean, feedback?: ExternalFeedbackInput): Promise<PublicUpdate[]>;
   assistantLinked?(personId: string, assistant: AssistantKind, active: boolean): Promise<void>;
   session?(app: McpAppId, req: Request, host?: McpAppId): Promise<SignedIn | "unavailable" | undefined>;
   createSession?(app: McpAppId, who: SignedIn, host?: McpAppId): Promise<string | undefined>;
@@ -181,7 +219,7 @@ export interface PlatformParts {
   cookieName?(id: McpAppId): string;
   sessionMaxAge?: number;
   secureCookie?: boolean;
-  submitProfile?: (personId: string, app: McpAppId, e164: string, text: string) => Promise<"accepted" | "not_member" | { status: "accepted"; nextQuestion?: string }>;
+  submitProfile?: (personId: string, app: McpAppId, e164: string, text: string, extras?: SubmitProfileExtras) => Promise<"accepted" | "not_member" | { status: "accepted"; nextQuestion?: string }>;
   setAvailability?: (personId: string, app: McpAppId, phoneKey: string, input: SetAvailabilityInput) => Promise<{ ok: boolean; summary?: string; error?: string }>;
   setRedLines?: (personId: string, app: McpAppId, phoneKey: string, input: SetRedLinesInput) => Promise<{ ok: boolean; redLines?: string[]; error?: string }>;
   memberDomains?: (personId: string, app: McpAppId, e164: string) => Promise<MemberDomainsView | undefined>;
@@ -196,14 +234,6 @@ export interface PlatformParts {
   assistantLinked?: PlatformHooks["assistantLinked"];
   /** True when the app's Network holds this member (a staff or trust hold until a review). The membership row does not show it. */
   memberHeld?: (app: AppInfo["id"], memberId: string) => Promise<boolean>;
-}
-
-function cookieValue(header: string | null, name: string): string | undefined {
-  for (const part of (header ?? "").split(";")) {
-    const i = part.indexOf("=");
-    if (i > 0 && part.slice(0, i).trim() === name) return decodeURIComponent(part.slice(i + 1).trim());
-  }
-  return undefined;
 }
 
 export function platformHooks(p: PlatformParts): PlatformHooks {
@@ -263,11 +293,11 @@ export function platformHooks(p: PlatformParts): PlatformHooks {
     },
     ...(p.submitProfile ? {
       profileSubmissionFingerprint: (app: McpAppId, grantId: string, text: string) => p.accounts.profileSubmissionFingerprint(app, grantId, text),
-      submitProfile: async (personId: string, id: McpAppId, key: string, text: string) => {
+      submitProfile: async (personId: string, id: McpAppId, key: string, text: string, extras?: SubmitProfileExtras) => {
         const e164 = await ownerE164(personId, key);
         if (!e164) return "not_member";
         if (resolveConsent(await p.store.lastConsent(e164, id)) === "opted_out") return "stopped";
-        return p.submitProfile!(personId, id, e164, text);
+        return p.submitProfile!(personId, id, e164, text, extras);
       },
     } : {}),
     ...(p.setAvailability ? {
@@ -289,8 +319,25 @@ export function platformHooks(p: PlatformParts): PlatformHooks {
     async memberDomains(personId: string, id: McpAppId, key: string) {
       const e164 = await ownerE164(personId, key);
       if (!e164) return undefined;
-      if (p.memberDomains) return p.memberDomains(personId, id, e164);
-      return p.accounts.memberDomains(personId, e164);
+      const base: MemberDomainsView | undefined = p.memberDomains
+        ? await p.memberDomains(personId, id, e164)
+        : await p.accounts.memberDomains(personId, e164);
+      if (!base) return undefined;
+      const isAdult = base.availableDomains.includes("business") && base.availableDomains.includes("dating");
+      const workModes = isAdult ? (base.workModes ?? await p.accounts.getWorkModes(personId)) : undefined;
+      let exchangeEnabled = isAdult ? base.exchangeEnabled : undefined;
+      if (isAdult && exchangeEnabled === undefined) {
+        const ms = await p.store.memberships(personId);
+        const prefsHost = ms.find(m => m.state !== "removed" && m.state !== "invited" && typeof m.profile?.lanesPreferences === "object" && m.profile.lanesPreferences !== null);
+        const raw = (prefsHost?.profile?.lanesPreferences as { exchangeEnabled?: unknown } | undefined)?.exchangeEnabled;
+        if (typeof raw === "boolean") exchangeEnabled = raw;
+      }
+      return {
+        enabledDomains: base.enabledDomains,
+        availableDomains: base.availableDomains,
+        ...(workModes !== undefined ? { workModes } : {}),
+        ...(exchangeEnabled !== undefined ? { exchangeEnabled } : {}),
+      };
     },
     async manageDomains(personId: string, id: McpAppId, key: string, input: ManageDomainsInput) {
       const e164 = await ownerE164(personId, key);
@@ -304,11 +351,18 @@ export function platformHooks(p: PlatformParts): PlatformHooks {
         e164,
         enable: input.enable,
         disable: input.disable,
+        ...(input.workModes ? { workModes: input.workModes } : {}),
         originBrand: id,
         source: "mcp",
       }));
-      const ok = res.blocked.length === 0 || res.applied.enabled.length > 0 || res.applied.disabled.length > 0;
-      return { ok, enabledDomains: res.enabledDomains, availableDomains: res.availableDomains, blocked: res.blocked };
+      const ok = res.blocked.length === 0 || res.applied.enabled.length > 0 || res.applied.disabled.length > 0 || res.workModes !== undefined;
+      return {
+        ok,
+        enabledDomains: res.enabledDomains,
+        availableDomains: res.availableDomains,
+        blocked: res.blocked,
+        ...(res.workModes ? { workModes: res.workModes } : {}),
+      };
     },
     ...(p.lookingFor ? {
       lookingFor: async (personId: string, id: McpAppId, key: string) => {
@@ -373,9 +427,51 @@ export function platformHooks(p: PlatformParts): PlatformHooks {
       const own = await p.accounts.activeMembership(app, { e164, personId });
       if (!own || await p.memberHeld?.(app.id, own.membership.memberId)) return;
       const { firstName, profile } = own.membership;
+      const isAdult = canBeMatched(await p.accounts.lowestAge(e164, own.person));
+      const allMemberships = await p.store.memberships(personId);
+      const prefsHost = typeof profile.lanesPreferences === "object" && profile.lanesPreferences !== null
+        ? own.membership
+        : allMemberships.find(m => m.state !== "removed" && m.state !== "invited" && typeof m.profile?.lanesPreferences === "object" && m.profile.lanesPreferences !== null);
+      const lanesPrefs = prefsHost?.profile?.lanesPreferences as { exchangeEnabled?: unknown; publicTags?: unknown } | undefined;
+      const rawTags: unknown[] = [
+        ...(Array.isArray(profile.tags) ? profile.tags : []),
+        ...(Array.isArray(lanesPrefs?.publicTags) ? lanesPrefs.publicTags : []),
+      ];
+      const tagVisibleForAge = (tagId: string): boolean => {
+        const node = getTagNode(tagId);
+        if (!node || node.sensitive || node.adultSubstance || isProtectedCulturalFacet(TAG_FACET_TO_SPEC[node.facet])) {
+          return false;
+        }
+        return isAdult || (node.teenAllowed && node.allAgesSafe);
+      };
+      const filteredTags: unknown[] = [];
+      const seenTagIds = new Set<string>();
+      for (const item of rawTags) {
+        if (typeof item === "string") {
+          const clean = item.trim();
+          if (clean && tagVisibleForAge(clean) && !seenTagIds.has(clean)) { seenTagIds.add(clean); filteredTags.push(clean); }
+        } else if (item && typeof item === "object" && !Array.isArray(item)) {
+          const rec = item as Record<string, unknown>;
+          if (rec.privacyScope === "agent_private") continue;
+          const tagId = typeof rec.tagId === "string" ? rec.tagId.trim() : "";
+          if (tagId && tagVisibleForAge(tagId) && !seenTagIds.has(tagId)) { seenTagIds.add(tagId); filteredTags.push(item); }
+        }
+      }
+      const workModes = isAdult && (id === "peon" || id === "ntwrk")
+        ? ((profile.workModes && typeof profile.workModes === "object" && !Array.isArray(profile.workModes)
+          ? profile.workModes as MemberWorkModes
+          : undefined) ?? await p.accounts.getWorkModes(personId))
+        : undefined;
+      const rawExchange = typeof profile.exchangeEnabled === "boolean"
+        ? profile.exchangeEnabled
+        : (typeof lanesPrefs?.exchangeEnabled === "boolean" ? lanesPrefs.exchangeEnabled : undefined);
+      const exchangeEnabled = isAdult && id === "ntwrk" ? rawExchange : undefined;
       return {
         firstName, about: profile.about, interests: profile.interests, neighborhood: profile.neighborhood, homeCity: profile.homeCity,
         ...(profile.redLines !== undefined ? { redLines: profile.redLines } : {}),
+        ...(filteredTags.length ? { tags: filteredTags } : {}),
+        ...(workModes !== undefined ? { workModes } : {}),
+        ...(exchangeEnabled !== undefined ? { exchangeEnabled } : {}),
       };
     },
     async signupEnrollment(id, who) {

@@ -26,7 +26,8 @@ export function clampSms(text: string, fallback?: string, maxLen = SMS_MAX_CHARS
   const hasQuestion = candidate.endsWith("?");
   const suffix = hasQuestion ? "...?" : "...";
   const cut = Math.max(0, maxLen - suffix.length);
-  const head = candidate.slice(0, cut).replace(/[\s,.;:!?]+$/, "");
+  const sliced = candidate.slice(0, cut);
+  const head = (/[\ud800-\udbff]$/.test(sliced) ? sliced.slice(0, -1) : sliced).replace(/[\s,.;:!?]+$/, "");
   return `${head}${suffix}`;
 }
 

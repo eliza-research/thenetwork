@@ -1,3 +1,4 @@
+// spec/groupHost.md, "Story: A group that needs a host gets an eligible host"
 // Alternates are backfill: any of them can take a seat beside the participants and beside each other,
 // so every pair among a proposal's participants and alternates that its lane pairs has a pair value
 // from the one pair gate (spec/models/candidate_pool.md, noAltPairBlockedEngine; blocks win).
@@ -110,15 +111,26 @@ test("a host-required circle counts only hosts eligible for that role", () => {
 });
 
 test("the final judge gate refuses a held alternate or a block among the alternates", async () => {
-  const input = randomWorld({ seed: 1, members: 160, minors: false });
-  const result = await runEngine(input, { seed: 1 });
-  const proposal = result.proposals.find(row => row.alternates.length >= 2)!;
+  let matchedInput: EngineInput | undefined;
+  let matchedSeed = 1;
+  let proposal: Awaited<ReturnType<typeof runEngine>>["proposals"][number] | undefined;
+  for (const seed of [1, 2, 3]) {
+    const input = randomWorld({ seed, members: 160, minors: false });
+    const result = await runEngine(input, { seed });
+    const found = result.proposals.find(row => row.alternates.length >= 2);
+    if (found) {
+      matchedInput = input;
+      matchedSeed = seed;
+      proposal = found;
+      break;
+    }
+  }
   expect(proposal).toBeDefined();
-  const [first, second] = proposal.alternates as [MemberId, MemberId];
+  const [first, second] = proposal!.alternates as [MemberId, MemberId];
   const gate = (override: Partial<EngineInput>) => hardGate(
-    new World({ ...input, ...override }, resolveConfig({ seed: 1 }), localEmbed), proposal,
+    new World({ ...matchedInput!, ...override }, resolveConfig({ seed: matchedSeed }), localEmbed), proposal!,
   );
   expect(gate({})).toBeNull();
-  expect(gate({ safetyHolds: [{ memberId: first, from: input.now - DAY }] })).toBe("safety_hold");
-  expect(gate({ edges: [...input.edges, { from: first, to: second, type: "blocked", strength: 1, explicit: true, createdAt: input.now }] })).toBe("blocked");
+  expect(gate({ safetyHolds: [{ memberId: first, from: matchedInput!.now - DAY }] })).toBe("safety_hold");
+  expect(gate({ edges: [...matchedInput!.edges, { from: first, to: second, type: "blocked", strength: 1, explicit: true, createdAt: matchedInput!.now }] })).toBe("blocked");
 });

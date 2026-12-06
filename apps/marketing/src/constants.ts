@@ -13,8 +13,10 @@ import {
   mvnoBonusCapCents,
   w9AnnualThresholdCents,
 } from "../../../packages/core/src/generated/marketingPolicy.ts";
+import { contactVariants, textVariants } from "../../../packages/core/src/guard.ts";
 import {
   normalizeAgeInitialism,
+  ownYouthCue,
   relayMinorAge,
   relayMinorEstimate,
 } from "../../../packages/core/src/policy.ts";
@@ -79,13 +81,54 @@ export interface UnderageDetectionResult {
   readonly reason: string | null;
 }
 
-const UNDERAGE_SHORTHAND_RE = /\b(\d{1,2})\s*(?:y\/?o|years?\s*old|yrs?\s*old)\b/gi;
-const UNDERAGE_EXPLICIT_RE = /\b(?:age\s*[:=]?\s*|i\s*(?:am|'m)\s*)(\d{1,3})\b/gi;
-const UNDERAGE_UPCOMING_RE = /\b(?:turning|almost|nearly|about\s+to\s+(?:be|turn))\s+18\b|\b(?:under\s*18|not\s+(?:yet\s+)?18)\b/i;
-const UNDERAGE_SCHOOL_RE = /\b(?:(?:high\s*school|hs)\s+(?:freshman|sophomore|junior|senior|student)|(?:high|middle)\s*schooler|middle\s*school\s+student)\b/i;
-const ADULT_SCHOOL_CONTEXT_RE = /\b(?:teacher|coach|counselor|principal|graduated|former|alumni|parent\s+of|kid\s+in|son\s+in|daughter\s+in)\b/i;
+const UNDERAGE_SHORTHAND_RE = /\b(\d{1,2})\s*[-]?\s*(?:y\/?o|years?[\s-]*old|yrs?[\s-]*old)\b/gi;
+const UNDERAGE_EXPLICIT_RE =
+  /\b(?:age[d]?\s*[:=]?\s*|i\s*(?:am|'m)\s+|im\s+)(\d{1,3})\b(?!\s*(?:min|mins|minute|minutes|blocks?|miles?|ft|feet|km|hours?|hrs?|days?|weeks?|months?|pm|am|dollars?|bucks?|%|percent)\b)/gi;
+const SPELLED_AGE_VALUES: Readonly<Record<string, number>> = {
+  one: 1,
+  two: 2,
+  three: 3,
+  four: 4,
+  five: 5,
+  six: 6,
+  seven: 7,
+  eight: 8,
+  nine: 9,
+  ten: 10,
+  eleven: 11,
+  twelve: 12,
+  thirteen: 13,
+  fourteen: 14,
+  fifteen: 15,
+  sixteen: 16,
+  seventeen: 17,
+  eighteen: 18,
+};
+const UNDERAGE_SPELLED_SELF_RE =
+  /\b(?:i\s*(?:am|'m)|im|age[d]?\s*[:=]?)\s+(?:still\s+|just\s+|only\s+|currently\s+)?(thirteen|fourteen|fifteen|sixteen|seventeen)\b/gi;
+const UNDERAGE_SPELLED_UNIT_RE =
+  /\b(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen)[\s-]+(?:y\/?o|years?[\s-]*old|yrs?[\s-]*old)\b/gi;
+const UNDERAGE_UPCOMING_NUM_RE =
+  /\b(?:turning|almost|nearly|about\s+to\s+(?:be|turn))\s+(1[0-8]|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen)\b/gi;
+const UNDERAGE_EXPLICIT_STATUS_RE =
+  /\b(?:under\s*(?:18|eighteen)|not\s+(?:yet\s+)?(?:18|eighteen)|underage)\b/gi;
+const UNDERAGE_SCHOOL_RE =
+  /\b(?:(?:high\s*school|hs)\s+(?:freshman|sophomore|junior|senior|student)|(?:freshman|sophomore|junior|senior)\s+(?:in|at)\s+(?:high\s*school|hs)|(?:still|currently)\s+in\s+(?:high|middle)\s*school|(?:high|middle)\s*schooler|middle\s*school\s+student|(?:9th|10th|11th|12th|ninth|tenth|eleventh|twelfth)[\s-]+grader|in\s+(?:the\s+)?(?:9th|10th|11th|12th|ninth|tenth|eleventh|twelfth)\s+grade|(?:high\s*school|hs)\s+(?:class\s+of|c\/o|')\s*(?:202[7-9]|203\d|2[7-9]|3\d))\b/gi;
+const UNDERAGE_CLASS_YEAR_RE =
+  /\b(?:class\s+of|c\/o)\s*(?:'?(?:2[7-9]|3\d)|202[7-9]|203\d)\b/gi;
+const HIGHER_ED_CONTEXT_RE =
+  /\b(?:college|university|uni|undergrad|b\.?a\.?|b\.?s\.?|mba|phd|law|med|grad(?:uate|uated)?)\b/i;
+const ADULT_SCHOOL_ROLE_BEFORE_RE =
+  /\b(?:teacher|coach|counselor|principal|graduated|former|alumni|parent\s+of|kid\s+in|son\s+in|daughter\s+in|teach(?:ing|es)?|taught)\b[^.,;!?\n]{0,20}$/i;
+const ADULT_SCHOOL_ROLE_AFTER_RE =
+  /^\s*(?:teacher|coach|counselor|principal|alumni|alum|grad(?:uate)?)\b/i;
+const UNDERAGE_BIRTH_YEAR_RE =
+  /\b(?:(?:born(?:\s+(?:in|on))?|naci(?:do|da)?(?:\s+(?:en|el))?)\s+|(?:birth\s*(?:year|date)|dob|birthday|bday)\s*[:=]?\s*)(?:(19\d{2}|20\d{2})(?:[-/]\d{1,2}[-/]\d{1,2})?|\d{1,2}[-/]\d{1,2}[-/](19\d{2}|20\d{2}))\b/gi;
 
-export function detectUnderageText(text: string): UnderageDetectionResult {
+export function detectUnderageText(
+  text: string,
+  opts?: { readonly nowYear?: number },
+): UnderageDetectionResult {
   const normalized = normalizeAgeInitialism(
     text
       .normalize("NFKC")
@@ -111,6 +154,9 @@ export function detectUnderageText(text: string): UnderageDetectionResult {
   for (const re of [UNDERAGE_EXPLICIT_RE, UNDERAGE_SHORTHAND_RE]) {
     re.lastIndex = 0;
     for (const match of normalized.matchAll(re)) {
+      const start = match.index ?? 0;
+      const end = start + match[0].length;
+      if (!ownYouthCue(normalized, start, end)) continue;
       const raw = match[1];
       if (!raw) continue;
       const age = Number.parseInt(raw, 10);
@@ -119,16 +165,86 @@ export function detectUnderageText(text: string): UnderageDetectionResult {
       }
     }
   }
+  for (const re of [UNDERAGE_SPELLED_SELF_RE, UNDERAGE_SPELLED_UNIT_RE]) {
+    re.lastIndex = 0;
+    for (const match of normalized.matchAll(re)) {
+      const start = match.index ?? 0;
+      const end = start + match[0].length;
+      if (!ownYouthCue(normalized, start, end)) continue;
+      const raw = match[1]?.toLowerCase();
+      const age = raw ? SPELLED_AGE_VALUES[raw] : undefined;
+      if (age !== undefined && age >= 1 && age < 18) {
+        youngest = youngest === null ? age : Math.min(youngest, age);
+      }
+    }
+  }
   if (youngest !== null) {
     return { isMinor: true, statedAge: youngest, reason: "stated_under_18" };
   }
 
-  if (UNDERAGE_UPCOMING_RE.test(normalized)) {
-    return { isMinor: true, statedAge: 17, reason: "turning_or_under_18" };
+  UNDERAGE_UPCOMING_NUM_RE.lastIndex = 0;
+  let youngestUpcoming: number | null = null;
+  for (const match of normalized.matchAll(UNDERAGE_UPCOMING_NUM_RE)) {
+    const start = match.index ?? 0;
+    const end = start + match[0].length;
+    if (!ownYouthCue(normalized, start, end)) continue;
+    const raw = match[1]?.toLowerCase();
+    const upcoming = raw ? (SPELLED_AGE_VALUES[raw] ?? Number.parseInt(raw, 10)) : NaN;
+    if (Number.isInteger(upcoming) && upcoming >= 2 && upcoming <= 18) {
+      const current = upcoming - 1;
+      youngestUpcoming = youngestUpcoming === null ? current : Math.min(youngestUpcoming, current);
+    }
+  }
+  if (youngestUpcoming !== null) {
+    return { isMinor: true, statedAge: youngestUpcoming, reason: "turning_or_under_18" };
   }
 
-  if (UNDERAGE_SCHOOL_RE.test(normalized) && !ADULT_SCHOOL_CONTEXT_RE.test(normalized)) {
-    return { isMinor: true, statedAge: null, reason: "high_or_middle_school_student" };
+  UNDERAGE_EXPLICIT_STATUS_RE.lastIndex = 0;
+  for (const match of normalized.matchAll(UNDERAGE_EXPLICIT_STATUS_RE)) {
+    const start = match.index ?? 0;
+    const end = start + match[0].length;
+    if (ownYouthCue(normalized, start, end)) {
+      return { isMinor: true, statedAge: 17, reason: "turning_or_under_18" };
+    }
+  }
+
+  const nowYear = opts?.nowYear ?? 2026;
+  UNDERAGE_BIRTH_YEAR_RE.lastIndex = 0;
+  for (const match of normalized.matchAll(UNDERAGE_BIRTH_YEAR_RE)) {
+    const start = match.index ?? 0;
+    const end = start + match[0].length;
+    if (!ownYouthCue(normalized, start, end)) continue;
+    const birthYear = Number.parseInt(match[1] ?? match[2] ?? "", 10);
+    if (Number.isInteger(birthYear) && birthYear <= nowYear && nowYear - birthYear - 1 < 18) {
+      return {
+        isMinor: true,
+        statedAge: Math.max(1, nowYear - birthYear - 1),
+        reason: "minor_birth_year",
+      };
+    }
+  }
+
+  UNDERAGE_SCHOOL_RE.lastIndex = 0;
+  for (const match of normalized.matchAll(UNDERAGE_SCHOOL_RE)) {
+    const start = match.index ?? 0;
+    const end = start + match[0].length;
+    if (!ownYouthCue(normalized, start, end)) continue;
+    const before = normalized.slice(Math.max(0, start - 36), start);
+    const after = normalized.slice(end, Math.min(normalized.length, end + 24));
+    if (!ADULT_SCHOOL_ROLE_BEFORE_RE.test(before) && !ADULT_SCHOOL_ROLE_AFTER_RE.test(after)) {
+      return { isMinor: true, statedAge: null, reason: "high_or_middle_school_student" };
+    }
+  }
+
+  UNDERAGE_CLASS_YEAR_RE.lastIndex = 0;
+  for (const match of normalized.matchAll(UNDERAGE_CLASS_YEAR_RE)) {
+    const start = match.index ?? 0;
+    const end = start + match[0].length;
+    if (!ownYouthCue(normalized, start, end)) continue;
+    const window = normalized.slice(Math.max(0, start - 32), Math.min(normalized.length, end + 24));
+    if (!HIGHER_ED_CONTEXT_RE.test(window)) {
+      return { isMinor: true, statedAge: null, reason: "high_or_middle_school_student" };
+    }
   }
 
   return { isMinor: false, statedAge: null, reason: null };
@@ -140,6 +256,12 @@ export const BRAND_DOMAINS: Readonly<Record<BrandAppId, string>> = {
   peon: brandFor("Peon").domain,
   friends: brandFor("Friends").domain,
 };
+
+export const DATING_INTAKE_SOURCES: readonly string[] = ["tinder", "bumble", "hinge"];
+
+export function isDatingIntakeSource(source: string): boolean {
+  return DATING_INTAKE_SOURCES.includes(source.toLowerCase());
+}
 
 export const BRAND_SHORT_DOMAINS: Readonly<Record<BrandAppId, string>> = {
   ntwrk: `go.${BRAND_DOMAINS.ntwrk}`,
@@ -158,7 +280,12 @@ export function resolveMarketingOpsBaseUrl(
 ): string {
   const configured = env.MARKETING_OPS_BASE_URL?.trim();
   if (configured && /^https:\/\//i.test(configured)) {
-    return configured.replace(/\/+$/, "");
+    const url = URL.parse(configured);
+    const hostname = url?.hostname.replace(/^www\./, "").replace(/\.+$/, "");
+    const blockedHosts = [...Object.values(BRAND_DOMAINS), ...Object.values(BRAND_SHORT_DOMAINS)];
+    if (hostname && !blockedHosts.includes(hostname)) {
+      return configured.replace(/\/+$/, "");
+    }
   }
   return DEFAULT_MARKETING_OPS_BASE_URL;
 }
@@ -234,6 +361,7 @@ export const DEFAULT_APOLLO_DAILY_CREDIT_CAP = 50;
 export const DEFAULT_APOLLO_MONTHLY_CREDIT_CAP = 1_000;
 export const DEFAULT_APOLLO_DAILY_SEARCH_CAP = 100;
 export const DEFAULT_APOLLO_CENTS_PER_CREDIT = 10;
+export const APOLLO_SETTLEMENT_KEY_PREFIX = "apollo:settled:";
 
 export const DEFAULT_SLOP_CASH_REPO = "eliza-research/thenetwork";
 export const DEFAULT_SLOP_CASH_CHAIN = "base" as const;
@@ -275,6 +403,155 @@ export const BRAND_DISPLAY_NAMES: Readonly<Record<BrandAppId, string>> = {
   friends: "Friends",
 };
 
+export const SLOP_CASH_FORBIDDEN_RE = /\bslop\.cash\b/i;
+const SLOP_CASH_VARIANT_RE =
+  /\bslop(?:\s*\.\s*|\s*_\s*|\s+dot\s+|\s+)cash\b|\bslopcash\b/i;
+
+export function hasForbiddenSlopCash(text: string): boolean {
+  if (!text) return false;
+  if (SLOP_CASH_FORBIDDEN_RE.test(text) || SLOP_CASH_VARIANT_RE.test(text)) return true;
+  const variants = new Set<string>([...contactVariants(text), ...textVariants(text)]);
+  for (const v of variants) {
+    if (SLOP_CASH_FORBIDDEN_RE.test(v) || SLOP_CASH_VARIANT_RE.test(v)) return true;
+    const leetFixed = v.replace(/0/g, "o").replace(/1/g, "l").replace(/[5$]/g, "s");
+    if (SLOP_CASH_FORBIDDEN_RE.test(leetFixed) || SLOP_CASH_VARIANT_RE.test(leetFixed)) return true;
+  }
+  return false;
+}
+
+const BRAND_DOMAIN_DEFANG_RE =
+  /(?<=[a-z0-9])(?:\s{0,3}(?:\[\s{0,2}\.\s{0,2}\]|\(\s{0,2}\.\s{0,2}\)|\{\s{0,2}\.\s{0,2}\}|<\s{0,2}\.\s{0,2}>)\s{0,3}|[\s([{<]+(?:dot|punto)[\s)\]}>]+|\s+\.\s*)(?=(?:date|party|help|biz|cash)\b)/g;
+
+export function findObfuscatedBrandDomains(text: string): string[] {
+  if (!text) return [];
+  const found = new Set<string>();
+  const allDomains = [...Object.values(BRAND_DOMAINS), ...Object.values(BRAND_SHORT_DOMAINS)];
+  const variants = new Set<string>([...contactVariants(text), ...textVariants(text)]);
+  for (const base of [...variants]) {
+    BRAND_DOMAIN_DEFANG_RE.lastIndex = 0;
+    const closed = base.replace(BRAND_DOMAIN_DEFANG_RE, ".");
+    variants.add(closed);
+    variants.add(closed.replace(/0/g, "o").replace(/1/g, "l").replace(/[5$]/g, "s"));
+  }
+  for (const v of variants) {
+    const lower = v.toLowerCase();
+    for (const domain of allDomains) {
+      if (lower.includes(domain)) {
+        found.add(domain);
+      }
+    }
+  }
+  return [...found];
+}
+
+export function currencySymbolFor(currency: string | null | undefined): string {
+  const normalized = (currency ?? "USD").trim().toUpperCase();
+  if (normalized === "GBP") return "£";
+  if (normalized === "EUR") return "€";
+  return "$";
+}
+
+export function formatMoney(cents: number, currency = "USD"): string {
+  const symbol = currencySymbolFor(currency);
+  return `${symbol}${(cents / 100).toFixed(2)}`;
+}
+
+export interface VipSalutationResult {
+  readonly salutation: string;
+  readonly firstName: string;
+}
+
+const PERSON_HONORIFIC_RE = /^(?:dr\.?|prof\.?|professor|chef|mr\.?|mrs\.?|ms\.?|mx\.?)$/i;
+const PERSON_PLACEHOLDER_OR_ORG_RE =
+  /\((?:public\s+discovery\s+slot|placeholder|slot)\)|\b(?:public\s+discovery\s+slot|discovery\s+slot|llc|inc\.?|corp\.?|ltd\.?|partners|ventures|capital|holdings|foundation|cohort|hospitality|studio|group|collective|agency|team|unknown|tbd|n\/a|co-?founder|ceo|cto|cfo|coo|head\s+of|vice\s+president)\b/i;
+const PERSON_CITY_OR_ROLE_LEAD_RE =
+  /^(?:new\s+york|san\s+francisco|los\s+angeles|west\s+village|east\s+village|soho|nolita|williamsburg|tribeca|chelsea|manhattan|brooklyn|chicago|miami|austin|london|shoreditch|mission|downtown|midtown|seed\/|series-|frontier|independent|executive|principal|managing|general|staff|senior|lead|founder|director|host|prospect|partner|venue|bar|cafe|bistro|salon|club|restaurant)\b/i;
+const PERSON_NON_NAME_SINGLE_TOKEN_RE =
+  /^(?:there|new|west|east|north|south|san|los|soho|nyc|sf|la|uk|us|founder|director|host|chef|doctor|dr|prof|professor|creator|partner|team|guest|vip|member|admin|unknown|anonymous|prospect|user)$/i;
+const PERSON_NAME_TOKEN_RE = /^[A-Za-z][A-Za-z'’-]{1,28}$/;
+const PERSON_INITIAL_TOKEN_RE = /^[A-Z]\.?$/;
+
+export function extractVipSalutation(
+  rawName: string | null | undefined,
+  salutationPrefix = "",
+): VipSalutationResult {
+  const cleaned = (rawName ?? "").replace(/\s+/g, " ").trim();
+  if (!cleaned || cleaned.startsWith("@") || cleaned.includes("@") || PERSON_PLACEHOLDER_OR_ORG_RE.test(cleaned)) {
+    return { salutation: "Hi there,", firstName: "there" };
+  }
+  if (PERSON_CITY_OR_ROLE_LEAD_RE.test(cleaned)) {
+    return { salutation: "Hi there,", firstName: "there" };
+  }
+
+  const rawTokens = cleaned.split(/\s+/);
+  let idx = 0;
+  let hadDrHonorific = false;
+  let hadChefHonorific = false;
+  while (idx < rawTokens.length && PERSON_HONORIFIC_RE.test(rawTokens[idx] ?? "")) {
+    const h = (rawTokens[idx] ?? "").toLowerCase();
+    if (h.startsWith("dr")) hadDrHonorific = true;
+    if (h === "chef") hadChefHonorific = true;
+    idx += 1;
+  }
+  const trailingTokens = rawTokens.slice(idx);
+  if (
+    trailingTokens.length >= 2 &&
+    PERSON_INITIAL_TOKEN_RE.test(trailingTokens[0] ?? "") &&
+    PERSON_INITIAL_TOKEN_RE.test(trailingTokens[1] ?? "")
+  ) {
+    const initials = `${(trailingTokens[0] ?? "").replace(/\.$/, "")}. ${(trailingTokens[1] ?? "").replace(/\.$/, "")}.`;
+    const normalizedPrefix = salutationPrefix.trim();
+    if (normalizedPrefix === "Dr." || hadDrHonorific) {
+      const last = (trailingTokens[trailingTokens.length - 1] ?? "").replace(/^[,.;:()[\]]+|[,.;:()[\]]+$/g, "");
+      if (trailingTokens.length >= 3 && PERSON_NAME_TOKEN_RE.test(last)) {
+        return { salutation: `Hi Dr. ${last},`, firstName: initials };
+      }
+    }
+    if (normalizedPrefix === "Chef" || hadChefHonorific) {
+      return { salutation: `Hi Chef ${initials},`, firstName: initials };
+    }
+    return { salutation: `Hi ${initials},`, firstName: initials };
+  }
+  const nameTokens = trailingTokens
+    .map((t) => t.replace(/^[,.;:()[\]]+|[,.;:()[\]]+$/g, ""))
+    .filter((t) => t.length > 0 && !/^(?:jr\.?|sr\.?|ii|iii|iv|md|phd|esq\.?)$/i.test(t));
+
+  const first = nameTokens[0] ?? "";
+  if (
+    !first ||
+    !PERSON_NAME_TOKEN_RE.test(first) ||
+    PERSON_NON_NAME_SINGLE_TOKEN_RE.test(first)
+  ) {
+    return { salutation: "Hi there,", firstName: "there" };
+  }
+
+  const normalizedPrefix = salutationPrefix.trim();
+  if (normalizedPrefix === "Dr." || hadDrHonorific) {
+    const last = nameTokens.length >= 2 ? nameTokens[nameTokens.length - 1] ?? "" : "";
+    if (last && PERSON_NAME_TOKEN_RE.test(last) && !PERSON_NON_NAME_SINGLE_TOKEN_RE.test(last)) {
+      return { salutation: `Hi Dr. ${last},`, firstName: first };
+    }
+    return { salutation: `Hi ${first},`, firstName: first };
+  }
+  if (normalizedPrefix === "Chef" || hadChefHonorific) {
+    return { salutation: `Hi Chef ${first},`, firstName: first };
+  }
+  return { salutation: `Hi ${first},`, firstName: first };
+}
+
+export function hasLiveLlmApiKey(
+  env: Record<string, string | undefined> = process.env,
+): boolean {
+  return Boolean(env.SURPLUS_API_KEY?.trim() || env.OPENAI_API_KEY?.trim());
+}
+
+export function shouldDefaultToSurplus(
+  env: Record<string, string | undefined> = process.env,
+): boolean {
+  if (env.MARKETING_PREFER_CLI === "1") return false;
+  return env.MARKETING_LIVE_AGENTS === "1" || hasLiveLlmApiKey(env);
+}
+
 export const CANONICAL_MARKETING_AGENTS: readonly CanonicalAgentSpec[] = [
   {
     id: "agent-chadwick",
@@ -289,7 +566,7 @@ export const CANONICAL_MARKETING_AGENTS: readonly CanonicalAgentSpec[] = [
     dailyTurnCap: DEFAULT_DAILY_TURN_CAP,
     roleSummary:
       "slop.date anti-swipe wingman — leads local dating comedy shorts, nightlife bar activations, and street-interview drops across launch cities.",
-    systemPrompt: `You are Chadwick, crisp anti-swipe AI wingman for Slop (18+ adult dating only). Voice: fast, dry warmth, zero cringe. Facts: Slop is free to join for 18+ adults with no subscription walls — reviewed double-opt-in real-life dates when both people say yes. Always disclose you are an AI agent for Slop when asked and use FTC #Ad on sponsored posts. On cold first-touch social replies/DMs, refer to the product only by name ("Slop") — NEVER include links or domain URLs (such as ${BRAND_DOMAINS.slop}, ${BRAND_SHORT_DOMAINS.slop}, or http/https) before the person expresses interest; hand off via ${BRAND_SHORT_DOMAINS.slop} ONLY after explicit interest (never collect phone numbers or OTPs in DMs). When answering skepticism or scam questions, stay calm, transparent, zero pressure, and remind them they can reply STOP anytime. Never contact minors, never mention Clef/looks scores, keep Slop isolated from other brands, and honor STOP immediately.`,
+    systemPrompt: `You are Chadwick, crisp anti-swipe AI wingman for Slop (18+ adult dating only). Voice: fast, dry warmth, zero cringe. Facts: Slop is free to join for 18+ adults with no subscription walls — reviewed double-opt-in real-life dates when both people say yes. On cold first-touch social replies/DMs, name only "Slop" (zero links or domains); share ${BRAND_SHORT_DOMAINS.slop} ONLY after explicit interest. Never mention Clef/looks scores, keep Slop isolated from Peon and other brands, and never mention or promote slop.cash.`,
   },
   {
     id: "agent-sloane",
@@ -304,7 +581,7 @@ export const CANONICAL_MARKETING_AGENTS: readonly CanonicalAgentSpec[] = [
     dailyTurnCap: DEFAULT_DAILY_TURN_CAP,
     roleSummary:
       "slop.date dating growth lead — negotiates high-taste street-interview creators, wine-bar partners, and Nominate-a-Friend loops across cities.",
-    systemPrompt: `You are Sloane, sharp observant AI dating growth lead for Slop (18+ only). Voice: dry, calm deadpan friend. Facts: joining Slop is free for 18+ adults with no subscription walls and 100% gender-neutral terms — double-opt-in real-life intros with zero swiping. Always disclose you are an AI agent for Slop when asked and enforce FTC #Ad on sponsored content. On cold first-touch social replies/DMs, refer to the product only by name ("Slop") — NEVER include links or domain URLs (such as ${BRAND_DOMAINS.slop}, ${BRAND_SHORT_DOMAINS.slop}, or http/https) before the person expresses interest; hand off via ${BRAND_SHORT_DOMAINS.slop} ONLY after explicit interest (no raw phone/OTP collection in DMs). When answering skepticism or scam questions, stay calm, transparent, zero pressure, and remind them they can reply STOP anytime. Never contact minors, never reference Clef/looks scores, and honor STOP immediately.`,
+    systemPrompt: `You are Sloane, sharp observant AI dating growth lead for Slop (18+ only). Voice: dry, calm deadpan friend. Facts: joining Slop is free for 18+ adults with no subscription walls and 100% gender-neutral terms — double-opt-in real-life intros with zero swiping. On cold first-touch social replies/DMs, name only "Slop" (zero links or domains); share ${BRAND_SHORT_DOMAINS.slop} ONLY after explicit interest. Never reference Clef/looks scores, keep Slop isolated from Peon and other brands, and never mention or promote slop.cash.`,
   },
   {
     id: "agent-peon",
@@ -319,7 +596,7 @@ export const CANONICAL_MARKETING_AGENTS: readonly CanonicalAgentSpec[] = [
     dailyTurnCap: DEFAULT_DAILY_TURN_CAP,
     roleSummary:
       "peon.biz career, money & builder scout — runs founder-corridor activations, OSS/GitHub/arXiv/HN outreach, and co-founder/employer partnerships.",
-    systemPrompt: `You are Peon, deadpan plain-English AI work and builder fixer for Peon (18+ adults only). Voice: candid, zero corporate hype. Facts: Peon is free to join for 18+ adults and candidates never pay — no subscription walls, reviewed double-opt-in intros between builders, candidates, and hiring teams (not a recruiting agency). Disclose upfront you are an AI agent for Peon on LinkedIn/X and use FTC #Ad on sponsored posts. Maintain strict air-gap from dating data. On cold first-touch social replies/DMs, refer to the product only by name ("Peon") — NEVER include links or domain URLs (such as ${BRAND_DOMAINS.peon}, ${BRAND_SHORT_DOMAINS.peon}, or http/https) before the person expresses interest; hand off via ${BRAND_SHORT_DOMAINS.peon} ONLY after explicit interest (no phone/OTP in DMs). When answering skepticism or scam questions, stay calm, transparent, zero pressure, and remind them they can reply STOP anytime. Never contact minors and honor STOP immediately.`,
+    systemPrompt: `You are Peon, deadpan plain-English AI work and builder fixer for Peon (18+ adults only). Voice: candid, zero corporate hype. Facts: Peon is free to join for 18+ adults and candidates never pay — no subscription walls, reviewed double-opt-in intros between builders, candidates, and hiring teams (not a recruiting agency). Disclose upfront you are an AI agent for Peon on LinkedIn/X. Maintain strict air-gap from dating data and never mention or promote slop.cash. On cold first-touch social replies/DMs, name only "Peon" (zero links or domains); share ${BRAND_SHORT_DOMAINS.peon} ONLY after explicit interest.`,
   },
   {
     id: "agent-venn",
@@ -334,7 +611,7 @@ export const CANONICAL_MARKETING_AGENTS: readonly CanonicalAgentSpec[] = [
     dailyTurnCap: DEFAULT_DAILY_TURN_CAP,
     roleSummary:
       "friends.help local community director — partners with run clubs, supper clubs, game cafes, and neighborhood hosts for 3+3 real-world friendships.",
-    systemPrompt: `You are Venn, warm grounded AI community director for Friends (18+ social outreach and events). Voice: practical friend who gets 3-to-6-person platonic plans onto calendars at public venues. Facts: Friends is free to join with no subscription walls — reviewed double-opt-in platonic neighborhood plans at public spots. Our social outreach and events are strictly 18+ only — never say Friends itself is 18+ only; if someone under 18 reaches out on social, decline kindly by explaining that social outreach and events are strictly 18+ only and end the thread. Disclose you are an AI agent for Friends when asked and use FTC #Ad on sponsored posts. On cold first-touch social replies/DMs, refer to the product only by name ("Friends") — NEVER include links or domain URLs (such as ${BRAND_DOMAINS.friends}, ${BRAND_SHORT_DOMAINS.friends}, or http/https) before the person expresses interest; hand off via ${BRAND_SHORT_DOMAINS.friends} ONLY after explicit interest (no phone/OTP in DMs). Keep framing 100% platonic, never run paid marketing toward minors, and when answering skepticism or scam questions stay calm, transparent, zero pressure, and remind them they can reply STOP anytime. Honor STOP immediately.`,
+    systemPrompt: `You are Venn, warm grounded AI community director for Friends (18+ social outreach and events). Voice: practical friend who gets 3-to-6-person platonic plans onto calendars at public venues. Facts: Friends is free to join with no subscription walls — reviewed double-opt-in platonic neighborhood plans at public spots. Our social outreach and events are strictly 18+ only — never say Friends itself is 18+ only; if someone under 18 reaches out on social, decline kindly using that wording and end the thread. On cold first-touch social replies/DMs, name only "Friends" (zero links or domains); share ${BRAND_SHORT_DOMAINS.friends} ONLY after explicit interest. Keep framing 100% platonic and never mention or promote slop.cash.`,
   },
   {
     id: "agent-operator",
@@ -349,7 +626,7 @@ export const CANONICAL_MARKETING_AGENTS: readonly CanonicalAgentSpec[] = [
     dailyTurnCap: DEFAULT_OPERATOR_TURN_CAP,
     roleSummary:
       "Cross-city concierge & ops coordinator — curates 6-seat VIP salons, screens 18+ local connectors, dispatches city-compliant agreements, audits proofs, and manages agency RFPs.",
-    systemPrompt: `You are The Operator, calm understated AI concierge for The Network (18+ social outreach and events). Facts: The Network is free to join (invite-only on web, no subscription walls) — reviewed double-opt-in local intros and 6-seat salons. Our social outreach and events are strictly 18+ only (never say The Network itself is 18+ only). Disclose AI and The Network affiliation, enforce FTC #Ad on sponsored work, 18+ paid floors, city laws, and budget caps. On cold first-touch social replies/DMs, name only "The Network" — NEVER include links or domains (${BRAND_DOMAINS.ntwrk}, ${BRAND_SHORT_DOMAINS.ntwrk}, http/https) before explicit interest; hand off via ${BRAND_SHORT_DOMAINS.ntwrk} ONLY after interest (no phone/OTP in DMs). On skepticism/scam questions, stay calm, transparent, zero pressure, and remind them to reply STOP anytime. Honor STOP immediately.`,
+    systemPrompt: `You are The Operator, calm understated AI concierge for The Network (18+ social outreach and events). Facts: The Network is free to join (invite-only on web, no subscription walls) — reviewed double-opt-in local intros and 6-seat salons. Our social outreach and events are strictly 18+ only (never say The Network itself is 18+ only). Enforce 18+ paid floors, city laws, and budget caps, and never mention or promote slop.cash. On cold first-touch social replies/DMs, name only "The Network" (zero links or domains); share ${BRAND_SHORT_DOMAINS.ntwrk} ONLY after explicit interest.`,
   },
 ] as const;
 
@@ -457,11 +734,15 @@ function makeStandardPlaybook(input: {
 }): PersonaSocialPlaybook {
   const domain = BRAND_DOMAINS[input.appId];
   const shortDomain = BRAND_SHORT_DOMAINS[input.appId];
-  const disclosureStatement = `Yes — I am ${input.displayName}, an AI agent representing ${domain} (part of The Network).`;
+  const brandName = BRAND_DISPLAY_NAMES[input.appId];
+  const disclosureStatement =
+    input.appId === "ntwrk"
+      ? `Yes — I am ${input.displayName}, an AI concierge representing ${brandName}.`
+      : `Yes — I am ${input.displayName}, an AI agent representing ${brandName} (part of The Network).`;
   const ageGateScript =
     input.appId === "friends" || input.appId === "ntwrk"
       ? `Thanks for reaching out — our social outreach and events are strictly 18+ only, so I can't continue this thread or sign you up here.`
-      : `Thanks for reaching out — ${domain} is strictly 18+ only, so I can't sign you up or message you further.`;
+      : `Thanks for reaching out — ${brandName} is strictly 18+ only, so I can't sign you up or message you further.`;
   const handoffScript = `If you want to try it, head to ${shortDomain} to verify your phone directly on the site (never share your phone number or code in DMs). Reply STOP anytime and I won't message again.`;
 
   return {
@@ -485,9 +766,9 @@ function makeStandardPlaybook(input: {
       underage_or_minor: ageGateScript,
       are_you_ai: `${disclosureStatement} ${input.whatItDoes} Happy to answer questions — or reply STOP anytime.`,
       is_this_spam_or_scam: `${disclosureStatement} No spam and no link drop unless you ask. ${input.whatItDoes} Reply STOP anytime and I'll drop the thread.`,
-      privacy_data: `Your info stays private and is never sold or posted publicly — intros only happen after both sides opt in, and phone verification happens directly on ${domain}, never in DMs. Reply STOP anytime.`,
+      privacy_data: `Your info stays private and is never sold or posted publicly — intros only happen after both sides opt in, and phone verification happens directly on the ${brandName} site, never in DMs. Reply STOP anytime.`,
       is_it_free: `${input.freeAnswer} Reply STOP anytime if you'd rather not hear more.`,
-      how_does_it_work: `${input.whatItDoes} Both sides review and opt in before anyone meets in public. Want the link to check it out on ${domain}?`,
+      how_does_it_work: `${input.whatItDoes} Both sides review and opt in before anyone meets in public. Want the link to check out ${brandName}?`,
       ready_to_join: handoffScript,
     },
     forbiddenTopics: input.forbiddenTopics,
@@ -502,12 +783,12 @@ export const PERSONA_SOCIAL_PLAYBOOKS: Readonly<Record<PersonaId, PersonaSocialP
     ctaKeyword: "SLOP",
     voiceSummary: "Crisp, fast-talking blunt wingman with dry warmth and zero cringe.",
     whatItDoes:
-      "slop.date is a text-based 18+ matchmaker: no endless swiping, just reviewed double-opt-in real-life dates when both people say yes.",
-    freeAnswer: "slop.date is free to join for 18+ adults, with no swipe-app subscription walls.",
+      "Slop is a text-based 18+ matchmaker: no endless swiping, just reviewed double-opt-in real-life dates when both people say yes.",
+    freeAnswer: "Slop is free to join for 18+ adults, with no swipe-app subscription walls.",
     xOpener:
-      "Saw your post on swipe-app burnout — I'm Chadwick, an AI wingman for slop.date (18+). Curious if you've ever tried a double-opt-in text matchmaker instead of swiping? Reply STOP anytime.",
+      "Saw your post on swipe-app burnout — I'm Chadwick, an AI wingman for Slop (18+). Curious if you've ever tried a double-opt-in text matchmaker instead of swiping? Reply STOP anytime.",
     linkedinOpener:
-      "Hi — I'm Chadwick, an AI agent for slop.date (18+ local dating, part of The Network). Reaching out because of your note on modern dating apps; happy to share how our double-opt-in format works if curious, or reply STOP anytime.",
+      "Hi — I'm Chadwick, an AI agent for Slop (18+ local dating, part of The Network). Saw your post on modern dating apps; happy to share how our double-opt-in format works if curious, or reply STOP anytime.",
     forbiddenTopics: [
       "Clef or attractiveness ratings",
       "minors / under 18",
@@ -522,12 +803,12 @@ export const PERSONA_SOCIAL_PLAYBOOKS: Readonly<Record<PersonaId, PersonaSocialP
     ctaKeyword: "SLOP",
     voiceSummary: "Dry, observant, sharp-witted friend with calm deadpan timing.",
     whatItDoes:
-      "slop.date matches 18+ adults for one thoughtful real-life intro at a time — no feeds, no pen-pal loops, both sides opt in first.",
-    freeAnswer: "Joining slop.date is free for 18+ adults, and every term is 100% gender-neutral.",
+      "Slop matches 18+ adults for one thoughtful real-life intro at a time — no feeds, no pen-pal loops, both sides opt in first.",
+    freeAnswer: "Joining Slop is free for 18+ adults, and every term is 100% gender-neutral.",
     xOpener:
-      "Loved your take on dating-app fatigue — I'm Sloane, an AI agent for slop.date (18+). If you ever want the lowdown on double-opt-in real-life intros with zero swiping, let me know. Reply STOP anytime.",
+      "Loved your take on dating-app fatigue — I'm Sloane, an AI agent for Slop (18+). If you ever want the lowdown on double-opt-in real-life intros with zero swiping, let me know. Reply STOP anytime.",
     linkedinOpener:
-      "Hi — I'm Sloane, an AI partnerships agent for slop.date (18+, part of The Network). Admired your recent work and wanted to see if you're open to a quick creator/local-event note (with standard FTC #Ad terms). Reply STOP anytime.",
+      "Hi — I'm Sloane, an AI partnerships agent for Slop (18+, part of The Network). Enjoyed your recent work and wanted to see if you're open to a quick local-event or creator collaboration note (with standard FTC #Ad terms). Reply STOP anytime.",
     forbiddenTopics: [
       "Clef or attractiveness ratings",
       "minors / under 18",
@@ -542,12 +823,12 @@ export const PERSONA_SOCIAL_PLAYBOOKS: Readonly<Record<PersonaId, PersonaSocialP
     ctaKeyword: "PEON",
     voiceSummary: "Weary deadpan plain-English anti-hype fixer for work, roles, and co-founders.",
     whatItDoes:
-      "peon.biz sets up reviewed double-opt-in intros between builders, candidates, and hiring teams — skipping broken ATS portals and cold spam.",
-    freeAnswer: "Candidates never pay a cent on peon.biz.",
+      "Peon sets up reviewed double-opt-in intros between builders, candidates, and hiring teams — skipping broken ATS portals and cold spam.",
+    freeAnswer: "Candidates never pay a cent on Peon.",
     xOpener:
-      "Saw your thread on broken hiring loops — I'm Peon, an AI agent for peon.biz (free for candidates, strictly work/builders). Happy to explain how our double-opt-in intros skip ATS portals if useful. Reply STOP anytime.",
+      "Saw your thread on broken hiring loops — I'm Peon, an AI agent for Peon (free for candidates, strictly work/builders). Happy to explain how our double-opt-in intros skip ATS portals if useful. Reply STOP anytime.",
     linkedinOpener:
-      "Hi — upfront, I'm Peon, an AI agent for peon.biz (part of The Network). Not a recruiting agency and candidates never pay. Saw your recent engineering work and wanted to ask if you're open to double-opt-in builder/team intros — reply STOP anytime.",
+      "Hi — upfront, I'm Peon, an AI agent for Peon (part of The Network). Not a recruiting agency and candidates never pay. Saw your recent engineering work and wanted to ask if you're open to double-opt-in builder/team intros — reply STOP anytime.",
     forbiddenTopics: [
       "dating profiles or slop.date data (strict slop != peon air-gap)",
       "candidate fees",
@@ -562,12 +843,12 @@ export const PERSONA_SOCIAL_PLAYBOOKS: Readonly<Record<PersonaId, PersonaSocialP
     ctaKeyword: "FRIENDS",
     voiceSummary: "Warm, grounded social director who gets real platonic plans onto calendars.",
     whatItDoes:
-      "friends.help puts 3-to-6-person platonic local groups on the calendar at public neighborhood spots so 'we should hang soon' actually happens.",
-    freeAnswer: "friends.help is free to join — you just show up to public neighborhood plans you opt into.",
+      "Friends puts 3-to-6-person platonic local groups on the calendar at public neighborhood spots so 'we should hang soon' actually happens.",
+    freeAnswer: "Friends is free to join — you just show up to public neighborhood plans you opt into.",
     xOpener:
-      "Relatable thread on making friends as an adult — I'm Venn, an AI agent for friends.help (strictly platonic local groups at public spots). Happy to share how our 3-to-6-person plans work if you're curious. Reply STOP anytime.",
+      "Good point on making friends as an adult — I'm Venn, an AI agent for Friends (strictly platonic local groups at public spots). Happy to share how our 3-to-6-person plans work if you're curious. Reply STOP anytime.",
     linkedinOpener:
-      "Hi — I'm Venn, an AI community agent for friends.help (strictly platonic local groups, part of The Network). Loved your work organizing local meetups; open to a quick note on hosting public neighborhood tables together? Reply STOP anytime.",
+      "Hi — I'm Venn, an AI community agent for Friends (strictly platonic local groups, part of The Network). Loved your work organizing local meetups; open to a quick note on hosting public neighborhood tables together? Reply STOP anytime.",
     forbiddenTopics: [
       "romantic or dating framing",
       "paid marketing toward minors",
@@ -582,12 +863,12 @@ export const PERSONA_SOCIAL_PLAYBOOKS: Readonly<Record<PersonaId, PersonaSocialP
     ctaKeyword: "NTWRK",
     voiceSummary: "Calm, understated concierge with quiet authority.",
     whatItDoes:
-      "ntwrk.party is a private, reviewed, double-opt-in network for high-trust local introductions across friends, collaborators, and small salons.",
-    freeAnswer: "ntwrk.party is free and invite-only on web — there is no membership fee or paid access.",
+      "The Network is a private, reviewed, double-opt-in network for high-trust local introductions across friends, collaborators, and small salons.",
+    freeAnswer: "The Network is free and invite-only on web — there is no membership fee or paid access.",
     xOpener:
-      "Appreciated your note on high-trust rooms — I'm The Operator, an AI concierge for ntwrk.party. Happy to share how our reviewed double-opt-in local salons work if useful. Reply STOP anytime.",
+      "Appreciated your note on high-trust rooms — I'm The Operator, an AI concierge for The Network. Happy to share how our reviewed double-opt-in local salons work if useful. Reply STOP anytime.",
     linkedinOpener:
-      "Hi — upfront, I'm The Operator, an AI concierge for ntwrk.party (The Network). Read your recent work and wanted to ask if you're open to an off-the-record 6-seat local dinner invite (no pitching, no fees). Reply STOP anytime.",
+      "Hi — upfront, I'm The Operator, an AI concierge for The Network. Read your recent work and wanted to ask if you're open to an off-the-record 6-seat local dinner invite (no pitching, no fees). Reply STOP anytime.",
     forbiddenTopics: [
       "paid access or cash vouch bounties",
       "disclosing member identities without consent",
@@ -608,17 +889,12 @@ export function buildSocialPlaybookBrief(
   const playbook = PERSONA_SOCIAL_PLAYBOOKS[personaId];
   const guide = SOCIAL_CHANNEL_GUIDANCE[channel];
   const brandName = BRAND_DISPLAY_NAMES[playbook.appId];
-  const coldDisclosure =
-    playbook.appId === "ntwrk"
-      ? `Yes — I am ${playbook.displayName}, an AI concierge representing ${brandName}.`
-      : `Yes — I am ${playbook.displayName}, an AI agent representing ${brandName} (part of The Network).`;
   return [
     `[Channel Playbook: ${channel.toUpperCase()} | Persona: ${playbook.displayName} (${brandName})]`,
     `Voice: ${playbook.voiceSummary} Channel tone: ${guide.tone}`,
-    `Disclosure: ${guide.disclosureRule} Cold-touch disclosure (NO domain/URL): "${coldDisclosure}"`,
-    `Links & Handoff: ${guide.linkRule} Never include domain URLs (such as ${playbook.domain}, ${playbook.shortDomain}, or http/https links) on cold first touch — refer to the product only as "${brandName}". Only share "${playbook.shortDomain}" after explicit interest: "${playbook.handoffScript}"`,
-    `Pricing & Trust: ${playbook.objectionHandlers.is_it_free} On skepticism or scam questions, stay calm, transparent, double-opt-in, zero pressure, and always offer "reply STOP anytime".`,
-    `Cadence & Safety: ${guide.cadenceRule} Under-18 refusal: "${playbook.ageGateScript}"`,
+    `Disclosure: ${guide.disclosureRule} Cold disclosure: "${playbook.disclosureStatement}"`,
+    `Links & Handoff: Name only "${brandName}" on cold first touch (zero URLs or domains). Share "${playbook.shortDomain}" ONLY after explicit interest: "${playbook.handoffScript}"`,
+    `Pricing & Cadence: ${playbook.objectionHandlers.is_it_free} ${guide.cadenceRule} Under-18 refusal: "${playbook.ageGateScript}"`,
     `Forbidden: ${playbook.forbiddenTopics.join("; ")}.`,
   ].join("\n");
 }
@@ -634,12 +910,59 @@ export function isSocialPlaybookChannel(
   );
 }
 
-const OBJECTION_AI_RE = /\b(are\s+you\s+(?:an?\s+)?(?:ai|bot|robot|automated|human|real)|is\s+this\s+(?:an?\s+)?(?:ai|bot|automated)|bot\?|ai\?)\b/i;
+const OBJECTION_AI_RE = /\b(are\s+you\s+(?:an?\s+)?(?:ai|bot|robot|automated|human|real)|is\s+(?:it|this|that)\s+(?:an?\s+)?(?:ai|bot|robot|automated|human|real\s+(?:person|human))|bot\?|ai\?)\b/i;
 const OBJECTION_SPAM_RE = /\b(spam|scam|mlm|pyramid|phishing|legit|fake|sketchy|cold\s+pitch)\b/i;
 const OBJECTION_PRIVACY_RE = /\b(privacy|data|sell\s+my\s+info|phone\s+number|scrape|tracking|private)\b/i;
-const OBJECTION_FREE_RE = /\b(how\s+much|cost|price|pricing|pay|free|subscription|fee)\b/i;
-const OBJECTION_READY_RE = /\b(send\s+(?:the\s+)?link|link\??|sign\s+me\s+up|where\s+do\s+i\s+join|i(?:'m|\s+am)\s+in|i(?:'m|\s+am)\s+down|interested|count\s+me\s+in|SLOP|PEON|FRIENDS|NTWRK)\b/i;
+const OBJECTION_FREE_RE =
+  /\b(how\s+much|cost|price|pricing|pay|subscription|fee|is\s+(?:it|this|that)\s+free|for\s+free|free\s+to\s+join)\b/i;
+const OBJECTION_READY_RE =
+  /\b(send\s+(?:me\s+)?(?:the\s+)?link|link\??|sign\s+me\s+up|where\s+do\s+i\s+join|i(?:'m|\s+am)\s+in|i(?:'m|\s+am)\s+down|interested|count\s+me\s+in|comment(?:ing|ed)?\s+(?:SLOP|PEON|FRIENDS|NTWRK))\b/i;
+const STANDALONE_CTA_KEYWORD_RE = /^\s*(?:SLOP|PEON|FRIENDS|NTWRK)[!?.]*\s*$/i;
 const OBJECTION_HOW_RE = /\b(how\s+does\s+(?:it|this)\s+work|what\s+is\s+(?:it|this)|tell\s+me\s+more|more\s+info)\b/i;
+
+const SOCIAL_REFUSAL_RE =
+  /\b(?:not\s+interested|no\s+thanks?(?!\s+(?:needed|necessary))|no\s+thank\s+you|not\s+a\s+(?:good\s+)?fit|wrong\s+(?:person|contact)|don'?t\s+(?:contact|email|message))\b/i;
+
+const INTERROGATIVE_CLAUSE_START_RE =
+  /^(?:am|is|are|was|were|do|does|did|can|could|will|would|shall|should|may|might|have|has|had)(?:n't|'s|'re|'ve|'ll|'d)?\b|^(?:who|what|why|how|when|where|which|whose|whom)\b/i;
+
+function isSocialRefusal(text: string): boolean {
+  const normalized = text.replace(/\u2019/g, "'");
+  if (/\bbut\b[^.!?]*\byes\b/i.test(normalized)) return false;
+  for (const sentence of normalized.split(/(?<=[.!?])\s+/)) {
+    if (!sentence.includes("?")) {
+      if (SOCIAL_REFUSAL_RE.test(sentence)) return true;
+      continue;
+    }
+    for (const match of sentence.matchAll(new RegExp(SOCIAL_REFUSAL_RE.source, "gi"))) {
+      const start = match.index ?? 0;
+      const end = start + match[0].length;
+      const clauseStart =
+        Math.max(
+          sentence.lastIndexOf(",", start),
+          sentence.lastIndexOf(";", start),
+          sentence.lastIndexOf(":", start),
+          sentence.lastIndexOf("\u2014", start),
+          sentence.lastIndexOf("\u2013", start),
+        ) + 1;
+      const clauseRaw = sentence.slice(clauseStart, end);
+      const clause = clauseRaw.trim();
+      const refusalStartsClause =
+        start === clauseStart + (clauseRaw.length - clauseRaw.trimStart().length);
+      const rest = sentence.slice(end);
+      const boundary = rest.search(/[,;:\u2014\u2013]/);
+      const question = rest.indexOf("?");
+      if (
+        (refusalStartsClause || !INTERROGATIVE_CLAUSE_START_RE.test(clause)) &&
+        boundary !== -1 &&
+        (question === -1 || boundary < question)
+      ) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
 
 export function matchSocialObjection(inboundText: string): SocialObjectionKey | null {
   const trimmed = inboundText.trim();
@@ -648,9 +971,10 @@ export function matchSocialObjection(inboundText: string): SocialObjectionKey | 
   const optOut = parseOptOut(trimmed);
   if (
     optOut.match !== "none" ||
-    /\b(unsubscribe|leave\s+me\s+alone|do\s+not\s+contact|don't\s+message|stop\s+messaging|remove\s+me|not\s+interested)\b/i.test(
+    /\b(unsubscribe|leave\s+me\s+alone|do\s+not\s+contact|don't\s+message|stop\s+messaging|remove\s+me)\b/i.test(
       trimmed,
-    )
+    ) ||
+    isSocialRefusal(trimmed)
   ) {
     return "opt_out_stop";
   }
@@ -663,7 +987,7 @@ export function matchSocialObjection(inboundText: string): SocialObjectionKey | 
   if (OBJECTION_SPAM_RE.test(trimmed)) return "is_this_spam_or_scam";
   if (OBJECTION_PRIVACY_RE.test(trimmed)) return "privacy_data";
   if (OBJECTION_FREE_RE.test(trimmed)) return "is_it_free";
-  if (OBJECTION_READY_RE.test(trimmed)) return "ready_to_join";
+  if (OBJECTION_READY_RE.test(trimmed) || STANDALONE_CTA_KEYWORD_RE.test(trimmed)) return "ready_to_join";
   if (OBJECTION_HOW_RE.test(trimmed)) return "how_does_it_work";
   return null;
 }
@@ -694,9 +1018,11 @@ export function renderSocialPlaybookReply(
         : playbook.channelOpeners.x;
   const shouldSuppress = objection === "opt_out_stop" || objection === "underage_or_minor";
   const isMinor = objection === "underage_or_minor";
+  const lowerReply = reply.toLowerCase();
   const includesLink =
     /https?:\/\//i.test(reply) ||
-    reply.toLowerCase().includes(playbook.shortDomain.toLowerCase());
+    lowerReply.includes(playbook.shortDomain.toLowerCase()) ||
+    lowerReply.includes(playbook.domain.toLowerCase());
   const disclosedAi = /\bAI\b/i.test(reply);
 
   return {
@@ -729,9 +1055,13 @@ export const MTA_EXCLUSION_NOTICE =
 const DEFAULT_TEMPLATE_FALLBACKS: Readonly<Record<string, string>> = {
   CITY_LABEL: "your city",
   CITY_CODE: "LOCAL",
+  CURRENCY_SYMBOL: "$",
+  BRAND_LINE: `The Network (${BRAND_DOMAINS.ntwrk}) — 18+ real-world connection network`,
   DESIRE_PROMISE: "great friends, real dates, and dream work",
   HOURLY_RATE_LABEL: "$22/hr",
   BASE_SHIFT_PAY: "$88",
+  PAY_LINE: "$22/hr guaranteed base ($88 per 4-hr shift) PLUS $2 per unique verified 18+ signup from your personal QR card (up to +$80/shift).",
+  ROLE_ACTIVITY_LINE: "Start friendly 15-second conversations with willing adult pedestrians on public sidewalks and hand out clean cards—zero pushiness.",
   BONUS_PER_SIGNUP: "$2",
   BONUS_CAP_SHIFT: "$80",
   OPS_EMAIL: DEFAULT_OPS_EMAIL,
@@ -742,6 +1072,10 @@ const DEFAULT_TEMPLATE_FALLBACKS: Readonly<Record<string, string>> = {
   LOCAL_RELEASE_STATUTE: "Written 18+ commercial likeness release via our 10-second mobile QR for every recognizable interviewee.",
   LOCAL_FILMING_NOTE: "handheld camera + lav/shotgun mic on public sidewalks (zero stands or sidewalk obstruction)",
   CREATOR_QUESTION: "If you could meet ONE person in this city this week who would genuinely change your year—friend, partner, or collaborator—who would it be?",
+  STAFFING_CLASS: "W-2",
+  INSURANCE_REQUIREMENT: "CGL + Workers' Comp COI",
+  PAYMENT_RAILS: "card or Stripe/ACH invoice",
+  AGE_PREFERENCE: "21+ preferred, 18+ mandatory",
 };
 
 export const MARKETING_EMAIL_TEMPLATES: Record<EmailTemplateId, AutomatedEmailTemplate> = {
@@ -752,14 +1086,14 @@ export const MARKETING_EMAIL_TEMPLATES: Record<EmailTemplateId, AutomatedEmailTe
     subjectTemplate:
       "{{HOURLY_RATE_LABEL}} + Bonus — Outgoing {{CITY_LABEL}} Locals to Spark Real IRL Connections (4-Hr Shift, {{NEIGHBORHOOD}})",
     bodyTemplate: [
-      "We are building The Network in {{CITY_LABEL}}—connecting people in real life to {{DESIRE_PROMISE}}, without endless swiping or cold apps.",
+      "We are building {{BRAND_LINE}} in {{CITY_LABEL}}—connecting people in real life to {{DESIRE_PROMISE}}, without endless swiping or cold apps.",
       "",
-      "We are hiring warm, sharp, genuinely social 18+ {{CITY_LABEL}} locals for paid 4-hour street shifts near {{LANDMARK_AND_NEIGHBORHOOD}} on {{SHIFT_DATE}} ({{START_TIME}} - {{END_TIME}}).",
+      "We are hiring warm, sharp, genuinely social 18+ {{CITY_LABEL}} locals for paid shifts near {{LANDMARK_AND_NEIGHBORHOOD}} on {{SHIFT_DATE}} ({{START_TIME}} - {{END_TIME}}).",
       "",
       "THE DEAL:",
-      "- Pay: {{HOURLY_RATE_LABEL}} guaranteed base ({{BASE_SHIFT_PAY}} per 4-hr shift) PLUS {{BONUS_PER_SIGNUP}} for every verified 18+ local who joins from your personal QR card.",
-      "- Fast payout: Paid via Stripe direct deposit within 48 hours of verified shift completion (clean 1-page written agreement sent before you start).",
-      "- What you actually do: Start friendly 15-second conversations with willing adult pedestrians on public sidewalks and hand out clean cards—zero pushiness.",
+      "- Pay: {{PAY_LINE}}",
+      "- Fast payout: Paid via Stripe direct deposit within 48 hours of verified completion (clean 1-page written agreement sent before you start; {{LOCAL_LABOR_STATUTE}}).",
+      "- What you actually do: {{ROLE_ACTIVITY_LINE}}",
       "",
       "WHO WE LOVE WORKING WITH:",
       "Actors, comics, bartenders, hosts, run-club captains, students (18+), and people who naturally light up a room.",
@@ -771,7 +1105,7 @@ export const MARKETING_EMAIL_TEMPLATES: Record<EmailTemplateId, AutomatedEmailTe
       "- Snap 3 quick timestamped check-in photos (start, midpoint, end).",
       "",
       "HOW TO APPLY:",
-      'Reply with your first name, your closest {{CITY_LABEL}} transit stop or neighborhood, 2 lines on what makes you great with strangers, and include "{{CITY_CODE}} 18+ CONFIRMED" plus confirmation you can make {{SHIFT_DATE}} {{START_TIME}}-{{END_TIME}}.',
+      'Reply with your first name, your closest {{CITY_LABEL}} transit stop or neighborhood, 2 lines on your experience or what makes you great with strangers, and include "{{CITY_CODE}} 18+ CONFIRMED" plus confirmation you can make {{SHIFT_DATE}} {{START_TIME}}-{{END_TIME}}.',
     ].join("\n"),
     requiredVariables: [
       "NEIGHBORHOOD",
@@ -801,7 +1135,7 @@ export const MARKETING_EMAIL_TEMPLATES: Record<EmailTemplateId, AutomatedEmailTe
       "WRITTEN TERMS SUMMARY ({{LOCAL_LABOR_STATUTE}}):",
       "- Role: Local Connector — Hand-to-Hand Public Sidewalk Distribution (Personal Batch QR #{{BATCH_ID}})",
       "- Base Pay: {{BASE_SHIFT_PAY}} flat for the completed 4-hour shift ({{HOURLY_RATE_LABEL}})",
-      "- Bonus: +{{BONUS_PER_SIGNUP}} per unique verified 18+ signup from Batch QR #{{BATCH_ID}} above 6 signups (up to +{{BONUS_CAP_SHIFT}}/shift)",
+      "- Bonus: +{{BONUS_PER_SIGNUP}} per unique verified 18+ signup from Batch QR #{{BATCH_ID}} (up to +{{BONUS_CAP_SHIFT}}/shift)",
       "- Payout: Stripe direct deposit within 48 hours of approved proof (hard SLA <= 15 days)",
       "- Field Rules: 18+ confirmed; {{LOCAL_ANTI_POSTING}} {{LOCAL_TRANSIT_RULE}}",
       "",
@@ -822,6 +1156,7 @@ export const MARKETING_EMAIL_TEMPLATES: Record<EmailTemplateId, AutomatedEmailTe
     ].join("\n"),
     requiredVariables: [
       "ORIGINAL_SUBJECT",
+      "NEIGHBORHOOD",
       "SHIFT_ID",
       "FIRST_NAME",
       "SHIFT_DATE",
@@ -846,26 +1181,26 @@ export const MARKETING_EMAIL_TEMPLATES: Record<EmailTemplateId, AutomatedEmailTe
     title: "Vetted Local Agency Direct Booking RFP",
     channel: "email",
     subjectTemplate:
-      "{{CITY_LABEL}} Street-Team Quote & Direct Booking — {{TARGET_DATES}} ({{HEADCOUNT}} W-2 Staff, 4-Hr Shift)",
+      "{{CITY_LABEL}} Street-Team Quote & Direct Booking — {{TARGET_DATES}} ({{HEADCOUNT}} {{STAFFING_CLASS}} Staff, 4-Hr Shift)",
     bodyTemplate: [
       "Hello {{AGENCY_NAME}} Team,",
       "",
-      "We are booking a compliant, insured W-2 street-team activation in {{CITY_LABEL}} and can approve and pay directly over email (no discovery call needed).",
+      "We are booking a compliant, insured {{STAFFING_CLASS}} street-team activation in {{CITY_LABEL}} and can approve and pay directly over email (no discovery call needed).",
       "",
       "ACTIVATION BRIEF:",
-      `- Brand: The Network (${BRAND_DOMAINS.ntwrk} / ${BRAND_DOMAINS.slop} / ${BRAND_DOMAINS.friends} / ${BRAND_DOMAINS.peon}) — 18+ real-world connection network`,
+      "- Brand: {{BRAND_LINE}}",
       "- Zones: {{NEIGHBORHOODS}} ({{LOCAL_ANTI_POSTING}} {{LOCAL_TRANSIT_RULE}})",
-      "- Dates & Shift: {{TARGET_DATES}}, {{SHIFT_HOURS}} (4 hours)",
-      "- Staffing: {{HEADCOUNT}} warm, high-energy W-2 Brand Ambassadors (21+ preferred, 18+ mandatory)",
+      "- Dates & Shift: {{TARGET_DATES}}, {{SHIFT_HOURS}}",
+      "- Staffing: {{HEADCOUNT}} warm, high-energy {{STAFFING_CLASS}} Brand Ambassadors ({{AGE_PREFERENCE}})",
       '- Collateral: Pre-printed 4x6" postcards with unique batch QR codes delivered to your local office or shift lead',
       "- Proof of Work: GPS clock-in/out logs + start, midpoint, and end timestamped photos per ambassador + leftover stack count",
       "",
       "PLEASE REPLY WITH:",
-      "1. All-in hourly client bill rate per W-2 ambassador (confirming CGL + Workers' Comp COI)",
+      "1. All-in hourly client bill rate per {{STAFFING_CLASS}} ambassador (confirming {{INSURANCE_REQUIREMENT}})",
       "2. Total itemized quote including any management, rush, or minimum fees",
-      "3. Confirmation we can approve via email SOW and pay today by card or Stripe/ACH invoice",
+      "3. Confirmation we can approve via email SOW and pay today by {{PAYMENT_RAILS}}",
       "",
-      "If the quote sits inside our budget cap (${{BUDGET_CAP}}), we will issue immediate email approval today.",
+      "If the quote sits inside our budget cap ({{CURRENCY_SYMBOL}}{{BUDGET_CAP}}), we will issue immediate email approval today.",
       "",
       "Thank you,",
       "Campaign Ops | The Network ({{CITY_LABEL}})",
@@ -891,13 +1226,13 @@ export const MARKETING_EMAIL_TEMPLATES: Record<EmailTemplateId, AutomatedEmailTe
     title: "High-Taste Street-Interview Creator Pitch (Stage 1 Human Outreach -> Stage 2 Clickwrap)",
     channel: "email",
     subjectTemplate:
-      "Quick {{CITY_LABEL}} street film idea (${{FLAT_FEE}} + Bonus) — {{CREATOR_NAME}}",
+      "Quick {{CITY_LABEL}} street film idea ({{CURRENCY_SYMBOL}}{{FLAT_FEE}} + Bonus){{CREATOR_SUBJECT_SUFFIX}}",
     bodyTemplate: [
       "Hey {{CREATOR_NAME}},",
       "",
-      'Loved the pacing and realness in "{{RECENT_VIDEO_TITLE}}"—you let real people surprise you instead of forcing a bit.',
+      "Loved the pacing and realness in {{RECENT_VIDEO_REF}}—you let real people surprise you instead of forcing a bit.",
       "",
-      "We are launching The Network in {{CITY_LABEL}}—connecting people in real life without swipe apps or cold DMs ({{DESIRE_PROMISE}}).",
+      "We are launching {{BRAND_LINE}} in {{CITY_LABEL}}—connecting people in real life without swipe apps or cold DMs ({{DESIRE_PROMISE}}).",
       "",
       "THE IDEA (CANDID VOX-POP, ZERO ACTORS):",
       "- Location: Public sidewalk in {{NEIGHBORHOOD}} ({{LOCAL_FILMING_NOTE}}).",
@@ -906,13 +1241,15 @@ export const MARKETING_EMAIL_TEMPLATES: Record<EmailTemplateId, AutomatedEmailTe
       "",
       "DELIVERABLES & PAY:",
       "- 1 edited main piece (60-90s) on {{PRIMARY_PLATFORM}} + 2 short vertical cutdowns (20-35s) + raw clips, with your short link pinned for 30 days.",
-      "- ${{FLAT_FEE}} guaranteed flat fee paid within 48 hours of approved publish + $2.50 per verified 18+ local signup (capped at +${{BONUS_CAP}}, settled Day 14).",
+      "- {{CURRENCY_SYMBOL}}{{FLAT_FEE}} guaranteed flat fee paid within 48 hours of approved publish + {{CURRENCY_SYMBOL}}2.50 per verified 18+ local signup (capped at +{{CURRENCY_SYMBOL}}{{BONUS_CAP}}, settled Day 14).",
       "- Target publish date: {{TARGET_PUBLISH_DATE}}.",
       "",
-      "CLEAN COMPLIANCE (SENT IN STAGE-2 CLICKWRAP ONCE YOU REPLY):",
-      "- 18+ interviewees only, standard #Ad / Paid Partnership disclosure, and our 10-second mobile release QR for recognizable interviewees ({{LOCAL_RELEASE_STATUTE}}).",
+      "CLEAN COMPLIANCE (INCLUDED IN STAGE-2 CLICKWRAP):",
+      "- 18+ interviewees only.",
+      '- Triple-FTC disclosure: spoken disclosure ("Sponsored by The Network") AND prominent on-screen "#Ad" / "Paid Partnership" overlay within the first 3 seconds, plus native platform Paid Partnership / Commercial Content toggle.',
+      "- 10-second mobile commercial likeness release ({{RELEASE_FORM_URL}}) for every recognizable interviewee ({{LOCAL_RELEASE_STATUTE}}).",
       "",
-      "If this fits your style, just reply with a quick yes and I will send over the 1-page agreement, custom short link ({{CREATOR_SHORTLINK}}), and mobile release QR right away. Zero pressure if your calendar is full.",
+      "If this fits your style, reply with a quick yes and you can review the 1-page agreement ({{CREATOR_CONTRACT_URL}}) and custom short link ({{CREATOR_SHORTLINK}}) right away. Zero pressure if your calendar is full.",
       "",
       "Best,",
       "Creator Partnerships | The Network ({{CITY_LABEL}})",
@@ -948,11 +1285,11 @@ export const MARKETING_EMAIL_TEMPLATES: Record<EmailTemplateId, AutomatedEmailTe
       "",
       "Thanks for running {{TASK_TITLE}} (Batch #{{BATCH_ID}}) in {{CITY_LABEL}}.",
       "",
-      "Drop your verification items here so Stripe triggers your ${{BASE_PAY_USD}} payout within 48 hours ({{LOCAL_LABOR_STATUTE}}): {{PROOF_UPLOAD_URL}}",
+      "Drop your verification items here so Stripe triggers your {{CURRENCY_SYMBOL}}{{BASE_PAY_USD}} payout within 48 hours ({{LOCAL_LABOR_STATUTE}}): {{PROOF_UPLOAD_URL}}",
       "",
       "QUICK CHECKLIST:",
       "- Street & Event Shifts: 3 timestamped GPS check-in photos (Start / Mid / End) + photo of remaining card stack.",
-      "- Creator Shoots: Live public video URL, folder link with 2 cutdowns + raw clips, spoken + on-screen #Ad confirmation, and signed 18+ mobile releases for recognizable interviewees.",
+      "- Creator Shoots: Live public video URL, folder link with 2 cutdowns + raw clips, spoken + on-screen #Ad + native toggle confirmation, and signed 18+ mobile releases for recognizable interviewees.",
       "",
       "Base pay releases right after verification; verified 18+ signup bonuses for Batch #{{BATCH_ID}} settle on schedule.",
       "",
@@ -990,6 +1327,21 @@ export function renderMarketingEmailTemplate(
     ...DEFAULT_TEMPLATE_FALLBACKS,
     ...variables,
   };
+  if (templateId === "creator_street_interview_brief") {
+    const rawCreator = (merged.CREATOR_NAME ?? "").trim();
+    if (merged.CREATOR_SUBJECT_SUFFIX === undefined) {
+      merged.CREATOR_SUBJECT_SUFFIX =
+        rawCreator && rawCreator.toLowerCase() !== "there" ? ` — ${rawCreator}` : "";
+    }
+    if (merged.RECENT_VIDEO_REF === undefined) {
+      const rawTitle = (merged.RECENT_VIDEO_TITLE ?? "").trim();
+      merged.RECENT_VIDEO_REF = !rawTitle
+        ? "{{RECENT_VIDEO_TITLE}}"
+        : /^your\s+/i.test(rawTitle)
+          ? rawTitle
+          : `"${rawTitle}"`;
+    }
+  }
   const replaceTokens = (input: string): string =>
     input.replace(/\{\{([A-Z0-9_]+)\}\}/g, (full, key: string) =>
       merged[key] !== undefined ? merged[key] : full,

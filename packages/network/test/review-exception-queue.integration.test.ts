@@ -1,16 +1,20 @@
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { afterAll, beforeAll, describe, expect, onTestFinished, test } from "vitest";
+import { serveHttp } from "../../core/src/runtime/http.ts";
 import { SQL } from "../../core/src/runtime/postgres.ts";
 import { HOUR, MINUTE, SimClock } from "@thenetwork/core";
 import { signBlooioPayload } from "../../blooio/src/blooio/webhook.ts";
 import { REVIEW_JUDGE_PROMPT_VERSION, SIM_REVIEW_JUDGE, type ReviewJudge, type ReviewJudgeReply } from "../../engine/src/reviewJudge.ts";
 import { dropTestDb, pgAvailable, testDb } from "../../../apps/observatory/test/pg.ts";
+import { createServer } from "../../../apps/observatory/src/server.ts";
 import { NetworkService, WEBHOOK_PATH } from "../service/service.ts";
 import { START } from "./mini.ts";
 
 const T = 300_000;
 
 const SECRET = "whsec_review_exception_queue";
-const TOKENS = "admin:adm-tok,reviewer:rev-tok,safety:saf-tok,analyst:ana-tok";
+const CONSOLE_TOKEN = "fixture-review-exception-service-token";
+const OBSERVATORY_TOKEN = "fixture-review-exception-observatory-reviewer";
+const TOKENS = `admin:adm-tok,reviewer:rev-tok,safety:saf-tok,analyst:ana-tok,reviewer@ntwrk:${CONSOLE_TOKEN}`;
 const CLIMB = "find a regular climbing partner";
 const PEOPLE = [
   { id: "a", name: "Ana Diaz", age: 30, wants: true }, { id: "b", name: "Ben Ito", age: 31, wants: true }, { id: "c", name: "Cy Moss", age: 29, wants: true },
@@ -50,9 +54,35 @@ function fixtureJudge(verdict: "approve" | "flag"): ReviewJudge & { calls: numbe
 }
 
 function service(clock: SimClock, instance: string, reviewJudge: ReviewJudge | null) {
-  const s = new NetworkService({ url, clock, instance, tokens: TOKENS, webhookSecret: SECRET, network: { seed: 1 }, env: { PLATFORM_ENV: "dev" }, reviewJudge, log: () => {} });
+  const s = new NetworkService({ url, clock, instance, tokens: TOKENS, consoleToken: CONSOLE_TOKEN, webhookSecret: SECRET, network: { seed: 1 }, env: { PLATFORM_ENV: "dev" }, reviewJudge, log: () => {} });
   open.push(s);
   return s;
+}
+
+async function observatory(s: NetworkService) {
+  const listener = await serveHttp({ hostname: "127.0.0.1", port: 0, fetch: request => s.fetch(request) });
+  let consoleServer: Awaited<ReturnType<typeof createServer>> | undefined;
+  onTestFinished(async () => {
+    try { await consoleServer?.stop(); }
+    finally { await listener.stop(true); }
+  });
+  const server = await createServer({
+    hostname: "127.0.0.1", port: 0, mode: "real", realOnly: true, development: false, platformEnv: "dev",
+    tokens: `reviewer@ntwrk:${OBSERVATORY_TOKEN}`, trustCfAccess: false, staffRolesUrl: false, peopleUrl: false,
+    real: { url, pollMs: 3_600_000, service: { url: listener.url.href, token: CONSOLE_TOKEN } }, audit: { url },
+  });
+  consoleServer = server;
+  const request = (path: string, body?: object) => fetch(new URL(path, server.url), {
+    method: body === undefined ? "GET" : "POST",
+    headers: { authorization: `Bearer ${OBSERVATORY_TOKEN}`, "x-observatory-mode": "real",
+      ...(body === undefined ? {} : { "content-type": "application/json" }) },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+  const who = await request("/api/me");
+  expect(who.status).toBe(200);
+  const { id: actor } = await who.json();
+  expect(actor).toMatch(/^token:reviewer#[0-9a-f]{8}$/);
+  return { request, actor };
 }
 
 let evt = 0;
@@ -128,8 +158,22 @@ describe.skipIf(!pgAvailable)("staff exception queue of the automated review (ow
     expect((await reads("read_review_judgment")).map(r => [r.actor, r.target_id])).toEqual([
       [expect.stringMatching(/^token:reviewer#/), item.oppId], [expect.stringMatching(/^token:reviewer#/), item.oppId]]);
 
-    const ok = await staff(s, "rev-tok", "POST", `/review/${item.oppId}`, { decision: "approve", revision: item.revision });
-    expect([ok.status, await ok.json()]).toEqual([200, { ok: true }]);
+    const { request, actor } = await observatory(s);
+    const decide = (revision: number) => request("/api/control?app=ntwrk", { type: "review", oppId: item.oppId, decision: "approve", revision });
+    const stale = await decide(item.revision + 1);
+    expect(stale.status).toBe(409);
+    expect(await stale.json()).toMatchObject({ ok: false, code: "review_stale" });
+    expect(await aboutOpp(item.oppId)).toEqual([]);
+    const ok = await decide(item.revision);
+    expect(ok.status).toBe(200);
+    expect(await ok.json()).toMatchObject({ ok: true });
+    expect(await sql`select detail->>'phase' as phase, ok from network.staff_audit
+      where app_id='ntwrk' and actor=${actor} and action='review' and target_id=${item.oppId} order by id`).toEqual([
+      { phase: "requested", ok: true }, { phase: "requested", ok: true },
+      { phase: "result", ok: false }, { phase: "result", ok: false },
+      { phase: "requested", ok: true }, { phase: "requested", ok: true },
+      { phase: "result", ok: true }, { phase: "result", ok: true },
+    ]);
     expect((await sql`select decision, approver, exception_reason, judge_verdict from network.review_items where opportunity_id = ${item.oppId}`)[0])
       .toEqual({ decision: "approve", approver: "staff", exception_reason: null, judge_verdict: "flag" });
     expect((await (await staff(s, "rev-tok", "GET", "/review")).json()).items).toEqual([]);
@@ -146,7 +190,10 @@ describe.skipIf(!pgAvailable)("staff exception queue of the automated review (ow
     await s.reviewJudgeTick();
 
     expect((await (await staff(s, "rev-tok", "GET", "/review")).json()).items).toEqual([]);
-    const judged = await (await staff(s, "rev-tok", "GET", "/review/judged")).json();
+    const { request, actor } = await observatory(s);
+    const judgedResponse = await request("/api/staff/review/judged?app=ntwrk&since=0");
+    expect(judgedResponse.status).toBe(200);
+    const judged = await judgedResponse.json();
     expect(judged.items).toEqual([{ oppId: item.oppId, revision: item.revision, verdict: "approve", reason: "none", rubric: "adult", decidedAt: clock.now(),
       model: "fixture", promptVersion: REVIEW_JUDGE_PROMPT_VERSION, approver: "judge", decision: "approve", stage: expect.any(String) }]);
     expect(JSON.stringify(judged)).not.toContain(APPROVE_EXPLANATION);
@@ -161,8 +208,16 @@ describe.skipIf(!pgAvailable)("staff exception queue of the automated review (ow
     expect((await staff(s, "rev-tok", "POST", `/review/${item.oppId}/stop`, {})).status).toBe(400);
     const stale = await staff(s, "rev-tok", "POST", `/review/${item.oppId}/stop`, { revision: item.revision + 1 });
     expect([stale.status, await stale.json()]).toEqual([409, { ok: false, reason: "review_stale" }]);
-    const stop = await staff(s, "saf-tok", "POST", `/review/${item.oppId}/stop`, { revision: item.revision });
+    const stop = await request(`/api/staff/review/${encodeURIComponent(item.oppId)}/stop?app=ntwrk`, { revision: item.revision });
     expect([stop.status, await stop.json()]).toEqual([200, { ok: true }]);
+    expect(await sql`select action, ok, detail->>'phase' as phase from network.staff_audit
+      where app_id='ntwrk' and actor=${actor} and target_id=${item.oppId}
+        and action in ('step_stop_review', 'review_stop') order by id`).toEqual([
+      { action: "step_stop_review", ok: true, phase: "requested" },
+      { action: "review_stop", ok: true, phase: "requested" },
+      { action: "review_stop", ok: true, phase: "result" },
+      { action: "step_stop_review", ok: true, phase: "result" },
+    ]);
     const audit = await sql`select actor, ok, detail->>'phase' as phase from network.staff_audit where action = 'review_stop' order by id` as { phase: string; ok: boolean }[];
     expect(audit.map(r => [r.phase, r.ok])).toEqual([["requested", true], ["result", false], ["requested", true], ["result", true]]);
     expect((await sql`select count(*)::int as n from network.events where type = 'review_stopped' and object_id = ${item.oppId}`)[0].n).toBe(1);
@@ -198,5 +253,31 @@ describe.skipIf(!pgAvailable)("staff exception queue of the automated review (ow
     expect(await s.tick()).toBe(true);
     expect(await aboutOpp(item.oppId)).toEqual([]);
     expect((await sql`select decision, approver from network.review_items where opportunity_id = ${item.oppId}`)[0]).toEqual({ decision: "reject", approver: null });
+  }, T);
+
+  test("LT-OBS-04 rejects a judge-held item through the real Observatory without contacting members", async () => {
+    await reset();
+    const clock = new SimClock(START);
+    const s = service(clock, "console-rejection", fixtureJudge("flag"));
+    const item = await requestedItem(s, clock);
+    clock.set(START + 90 * MINUTE);
+    await s.reviewJudgeTick();
+    const { request, actor } = await observatory(s);
+    const response = await request("/api/control?app=ntwrk", {
+      type: "review", oppId: item.oppId, decision: "reject", reason: "weak_reason", revision: item.revision,
+    });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ ok: true });
+    expect(await sql`select decision, approver, judge_verdict from network.review_items where opportunity_id=${item.oppId}`).toEqual([
+      { decision: "reject", approver: null, judge_verdict: "flag" },
+    ]);
+    expect(await sql`select detail->>'phase' as phase, ok from network.staff_audit
+      where app_id='ntwrk' and actor=${actor} and action='review' and target_id=${item.oppId} order by id`).toEqual([
+      { phase: "requested", ok: true }, { phase: "requested", ok: true },
+      { phase: "result", ok: true }, { phase: "result", ok: true },
+    ]);
+    clock.advance(HOUR);
+    expect(await s.tick()).toBe(true);
+    expect(await aboutOpp(item.oppId)).toEqual([]);
   }, T);
 });

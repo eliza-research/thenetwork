@@ -1,4 +1,5 @@
 // Generated from spec/oauthGrantIssuance.md via Vibestack and VibeLang. Run pnpm run spec:sync.
+import * as adapter_runtime from "./_machine.ts";
 import type { AuthorityResult, Issuance, LockedApproval, Event } from "./oauthGrantIssuance.ts";
 /** Story: Connect my agent after I approve access / An expired request cannot begin issuance (spec/oauthGrantIssuance.md) @throws {never} */
 export declare const initial: Issuance;
@@ -61,3 +62,7 @@ export declare function snapshot_cache_set_oauthGrantIssuance<S>(cache: Map<stri
     readonly raw: string;
     readonly state: S;
 }>, key: string, raw: string, state: S): void;
+/** @throws {never} */
+export declare function adapter_prove_oauthGrantIssuance<A, B extends {
+    readonly type: string;
+}>(state: A, event: B): adapter_runtime.Proven<A, "oauthGrantIssuance", B>;

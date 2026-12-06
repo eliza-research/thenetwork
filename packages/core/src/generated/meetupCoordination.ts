@@ -61,14 +61,14 @@ export function lawNoMinorInAnyEventOrCoattend(participantAge: number, anyMinorI
 /** Story: Coordinate safe on-site arrivals and backup pivots / Escalate late arrivals at 12 minutes and free waiting attendees by 18 minutes (spec/meetupCoordination.md) */
 //@ pure
 export function noShowDecision(minutesAfterStart: number, someArrived: boolean, otherCheckedIn: boolean, pingSent: boolean, waitingNotified: boolean): string {
-  return !someArrived || otherCheckedIn ? "none" : (minutesAfterStart >= 18 && !waitingNotified ? "notify_waiting" : (minutesAfterStart >= 12 && !pingSent ? "ping_late" : "none"));
+  return !someArrived || otherCheckedIn ? "none" : (minutesAfterStart >= 12 && !pingSent ? "ping_late" : (minutesAfterStart >= 18 && !waitingNotified ? "notify_waiting" : "none"));
 }
 
 /** Story: Coordinate safe on-site arrivals and backup pivots / Escalate late arrivals at 12 minutes and free waiting attendees by 18 minutes (spec/meetupCoordination.md) */
 //@ pure
 export function lawNoShowNotifiesWaiterBy18m(minutesAfterStart: number, pingSent: boolean): boolean {
   //@ ensures \result === true
-  return !(minutesAfterStart >= 18) || noShowDecision(minutesAfterStart, true, false, pingSent, false) === "notify_waiting";
+  return !(minutesAfterStart >= 18 && pingSent) || noShowDecision(minutesAfterStart, true, false, pingSent, false) === "notify_waiting";
 }
 
 /** Story: Coordinate safe on-site arrivals and backup pivots / Escalate late arrivals at 12 minutes and free waiting attendees by 18 minutes (spec/meetupCoordination.md) */

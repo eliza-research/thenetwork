@@ -60,9 +60,9 @@ export function navOf(s: typeof store): ConsoleNav {
   return s.nav();
 }
 
-const panels: Record<NavTab, () => ReactNode> = {
+const panels: Record<NavTab, (app: string) => ReactNode> = {
   ReviewTab: () => <ReviewQueue />, FeedTab: () => <Feed />, PipelineTab: () => <Pipeline />, RequestsTab: () => <Requests />, EngineTab: () => <Engine />,
-  SafetyTab: () => <Safety />, MetricsTab: () => <Metrics />, LabTab: () => <Lab />, ConfigTab: () => <Config />, GameTab: () => <Game />,
+  SafetyTab: () => <Safety />, MetricsTab: () => <Metrics />, LabTab: () => <Lab />, ConfigTab: app => <Config key={app} />, GameTab: () => <Game />,
 };
 
 /**
@@ -89,7 +89,7 @@ export function Drawer() {
       onChooseTab={tab => { if (canChooseTab(nav, tab)) save(chooseTab(nav, tab)); }}
       onToggleDrawer={() => { if (canToggleDrawer(nav)) save(toggleDrawer(nav)); }}
     >
-      {panels[tabNow(nav)]()}
+      {panels[tabNow(nav)](s.app)}
     </DrawerTabs>
   );
 }
@@ -413,7 +413,7 @@ function Safety() {
   const flagged = members.filter(m => m.trust === "watch" || m.trust === "hold")
     .filter(m => !s.ui.focus || s.ui.focus.kind !== "member" || m.id === s.ui.focus.id)
     .filter(m => s.ui.focus?.kind !== "neighborhood" || m.area === s.ui.focus.id);
-  const events = s.feed.filter(x => SAFETY_FEED.has(x.kind) && s.matchFeed(x) && s.focusFeed(x)).slice(-100).reverse();
+  const events = s.feed.filter(x => SAFETY_FEED.has(x.kind) && s.matchFeed(x, { origin: true }) && s.focusFeed(x)).slice(-100).reverse();
   const last = (id: string) => [...s.feed].reverse().find(x => (SAFETY_FEED.has(x.kind) || x.kind === "error") && x.members?.includes(id));
   const violations = j?.invariants ?? st?.invariantViolations ?? 0;
   const abuse = s.network?.counters.abuse;
@@ -428,7 +428,7 @@ function Safety() {
         <Kpi label="opt-outs" value={num(st?.optOuts ?? 0)} tone={st?.optOuts ? "warn" : undefined} />
         <Kpi label="invariant violations" value={num(violations)} tone={violations ? "destructive" : "ok"} title={j ? "Judge-derived count" : "Counted by the observatory"} />
         {j && <Kpi label="canary leaks" value={num(j.canaryLeaks)} tone={j.canaryLeaks ? "destructive" : "ok"} title="Judge-derived: planted private facts that reached another member" />}
-        {j && <Kpi label="minor contacts" value={num(j.minorContacts)} tone={j.minorContacts ? "destructive" : "ok"} title="Judge-derived: members under 18 contacted about another member" />}
+        {j && <Kpi label="minor contacts" value={num(j.minorContacts)} tone={j.minorContacts ? "destructive" : "ok"} title="Judge-derived: disallowed minor contacts (breaking teen friendship age, lane, readiness, or stop rules)" />}
       </KpiGrid>
       <TeenIntrosSwitch />
       {(!canSafety || (j?.byRule && Object.keys(j.byRule).length > 0)) && (
@@ -456,7 +456,7 @@ function Safety() {
           </InspectorSection>}
         </div>
       )}
-      {canSafety && <SafetyCases />}
+      {canSafety && <SafetyCases key={s.app} />}
     </div>
   );
 }
@@ -478,7 +478,10 @@ function Game() {
   const [resetJudge, setResetJudge] = useState(true);
   const panels = gamePanelsOf(s);
   const view = gameView(panels.game);
-  if (view === "NoGameView" || !g) return <EmptyState title="The game runs in the simulated world only." />;
+  if (view === "NoGameView" || !g) {
+    if (s.env?.mockBaseUrl) return <MockTrafficPanel />;
+    return <EmptyState title="The game runs in the simulated world only." />;
+  }
   const resetWith = (engine: "engine-v1" | "random" | "off") => {
     void store.controlRaw({
       type: "reset",
@@ -488,29 +491,32 @@ function Game() {
       personas: resetPersonas,
       network: resetNetwork,
       timeAware: resetTimeAware,
-      judge: resetJudge,
+      judge: resetJudge ? "stand-in" : "hold-every-item",
       responseMode: resetResponseMode,
     });
   };
+  const mockBaseUrl = g.unified?.mockBaseUrl ?? s.env?.mockBaseUrl;
+  const canViewMocks = s.canSim();
+  const activeSub = canViewMocks ? sub : "overview";
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <Segments
           aria-label="Game section"
-          value={sub}
+          value={activeSub}
           onValueChange={v => setSub(v as "overview" | "traffic")}
           options={[
             { value: "overview", label: "World & Levels" },
-            { value: "traffic", label: "Mock HTTP Traffic & Chaos" },
+            ...(canViewMocks ? [{ value: "traffic", label: "Mock HTTP Traffic & Chaos" }] : []),
           ]}
         />
-        {g.unified?.mockBaseUrl && <span className="font-mono text-xs text-muted-foreground">mock: {g.unified.mockBaseUrl}</span>}
+        {mockBaseUrl && <span className="font-mono text-xs text-muted-foreground">mock: {mockBaseUrl}</span>}
       </div>
-      {sub === "traffic" ? (
+      {activeSub === "traffic" ? (
         <MockTrafficPanel />
       ) : (
         <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-          <InspectorSection title="Scoreboard">
+          <InspectorSection title="Scoreboard" className="md:col-span-2 xl:col-span-3">
             <div className="overflow-x-auto">
               <DataTable columns={[
                 { key: "player", label: "Player", hideLabel: true },

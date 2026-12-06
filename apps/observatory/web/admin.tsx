@@ -106,6 +106,8 @@ import {
   typeReportNote,
 } from "../../../packages/core/src/generated/consoleWorkspace.ts";
 import type { ReportPhase } from "../../../packages/core/src/generated/safetyCase.ts";
+import { getCity } from "../../../packages/core/src/cities.ts";
+import { teenFriendApp, teenFriendCategory } from "../../../packages/core/src/generated/matchLane.ts";
 import { Alert } from "../../../packages/ui/src/components/Alert.tsx";
 import { Button } from "../../../packages/ui/src/components/Button.tsx";
 import { Checkbox } from "../../../packages/ui/src/components/Checkbox.tsx";
@@ -137,17 +139,26 @@ import { dur, humanize, MemberLink as Member, num, OppLink as Opportunity, pct, 
 type Fetched<T> = { data?: T; status?: number; error?: string };
 
 /** Load from an endpoint on mount, when `key` changes, and every `everyMs` (0: never). */
-function useFetch<T>(load: () => Promise<{ data?: T; status: number; error?: string }>, key: unknown, everyMs = 0) {
-  const [d, setD] = useState<{ data?: T; status: number; error?: string }>();
+function useFetch<T>(load: () => Promise<{ data?: T; status: number; error?: string }>, key: unknown, everyMs = 0, scopeKey: unknown = key) {
+  const [d, setD] = useState<{ scopeKey: unknown; data?: T; status: number; error?: string }>();
   const [n, setN] = useState(0);
   useEffect(() => {
     let live = true;
-    const run = () => load().then(x => { if (live) setD(x); });
+    const run = () => load().then(x => {
+      if (!live) return;
+      setD(prev => {
+        if (x.data === undefined && prev && prev.scopeKey === scopeKey && prev.data !== undefined && x.status !== 401 && x.status !== 403) {
+          return prev;
+        }
+        return { scopeKey, ...x };
+      });
+    });
     run();
     const h = everyMs ? setInterval(run, everyMs) : undefined;
     return () => { live = false; if (h) clearInterval(h); };
-  }, [key, n, everyMs]);
-  return { ...d, reload: () => setN(x => x + 1) };
+  }, [key, n, everyMs, scopeKey]);
+  const current = d && d.scopeKey === scopeKey ? d : undefined;
+  return { data: current?.data, status: current?.status, error: current?.error, reload: () => setN(x => x + 1) };
 }
 
 /** The answer of one endpoint read, as the panel model names it. */
@@ -175,7 +186,7 @@ const biasColumns: DataColumn[] = [{ key: "group", label: "Group" }, { key: "mem
  */
 export function BiasMonitor() {
   const s = useStore();
-  const r = useFetch<{ ok: boolean; reports?: BiasReportView[]; error?: string }>(() => store.bias(), `${s.mode}`, 60_000);
+  const r = useFetch<{ ok: boolean; reports?: BiasReportView[]; error?: string }>(() => store.bias(), `${s.app}|${s.mode}`, 60_000);
   const reports = r.data?.reports;
   const view = panelView("BiasPanel", answerOf(r, !!reports), reports?.length ?? 0);
   const last = reports?.[0];
@@ -215,7 +226,12 @@ export function BiasMonitor() {
 /** Cases (urgent first), evidence events and lift/close actions; the minor-safety view. Safety and admin only. */
 export function SafetyCases() {
   const s = useStore();
-  const r = useFetch<SafetyInfo>(() => store.safety(), `${s.mode}|${s.network?.trust.hold}|${s.network?.trust.watch}|${s.stats?.blocks}`, 10_000);
+  const r = useFetch<SafetyInfo>(
+    () => store.safety(),
+    `${s.app}|${s.mode}|${s.network?.trust.hold}|${s.network?.trust.watch}|${s.stats?.blocks}`,
+    10_000,
+    `${s.app}|${s.mode}`,
+  );
   const [show, setShow] = useState<"open" | "all">("open");
   const viewer = useViewer("RealWithService");
   const info = r.data;
@@ -252,15 +268,19 @@ export function SafetyCases() {
         {!info.canAct && <p className={quiet}>Read-only here: real mode acts through the Network service (set NETWORK_SERVICE_URL and NETWORK_SERVICE_TOKEN).</p>}
       </InspectorSection>
       <InspectorSection title="Minor safety">
-        <p className="text-sm">{num(minors.members.length)} members under 18 · {num(minors.unknownAge.length)} with no valid age (treated as under 18) · never matched</p>
+        <p className="text-sm">{num(minors.members.length)} members under 18 · {num(minors.unknownAge.length)} with no valid age (single-player until birth date) · 13–17 friendship intros on friends.help and ntwrk Friend lane only (dating, work and relays 18+)</p>
         {minors.inOpportunities.length
-          ? minors.inOpportunities.map(x => (
-            <p className="flex flex-wrap items-center gap-2 text-sm text-destructive" key={`${x.opportunityId}${x.memberId}`}>
-              <StatusMark tone="destructive" label="Minor in an opportunity" />
-              <Member id={x.memberId} /> in {s.opps.has(x.opportunityId) ? <Opportunity o={s.opps.get(x.opportunityId)!} /> : x.opportunityId} <span className="text-muted-foreground">· {humanize(x.state)}</span>
-            </p>
-          ))
-          : <p className="text-sm text-ok">None in any open multi-person opportunity.</p>}
+          ? minors.inOpportunities.map(x => {
+            const opp = s.opps.get(x.opportunityId);
+            const allowedLane = opp ? (opp.domain === "friendship" || (!opp.domain && teenFriendApp(s.app) && (!opp.category || teenFriendCategory(s.app, opp.category)))) : false;
+            return (
+              <p className={`flex flex-wrap items-center gap-2 text-sm ${allowedLane ? "text-warn" : "text-destructive"}`} key={`${x.opportunityId}${x.memberId}`}>
+                <StatusMark tone={allowedLane ? "warn" : "destructive"} label={allowedLane ? "Teen friendship opportunity" : "Disallowed minor opportunity"} />
+                <Member id={x.memberId} /> in {opp ? <Opportunity o={opp} /> : x.opportunityId} <span className="text-muted-foreground">· {humanize(x.state)}</span>
+              </p>
+            );
+          })
+          : <p className="text-sm text-ok">No open multi-person opportunities with minors.</p>}
         {minors.members.length > 0 && <div className="flex flex-wrap gap-2">{minors.members.slice(0, 40).map(id => <Member key={id} id={id} />)}</div>}
         {minors.unknownAge.length > 0 && <div className="flex flex-wrap items-center gap-2"><span className={quiet}>Age unknown:</span> {minors.unknownAge.slice(0, 40).map(id => <Member key={id} id={id} />)}</div>}
       </InspectorSection>
@@ -278,7 +298,11 @@ const HELD_QUEUES: { value: HeldQueue; label: string }[] = [{ value: "leak", lab
 function HeldTexts() {
   const s = useStore();
   const [queue, setQueue] = useState<HeldQueue>("leak");
-  const r = useFetch<{ ok: boolean; items?: HeldText[]; code?: string; error?: string }>(() => store.held(queue), `${s.mode}|${s.app}|${queue}`, 30_000);
+  const r = useFetch<{ ok: boolean; items?: HeldText[]; code?: string; error?: string }>(
+    () => (s.mode === "real" ? store.held(queue) : Promise.resolve({ status: 404 })),
+    `${s.mode}|${s.app}|${queue}`,
+    s.mode === "real" ? 30_000 : 0,
+  );
   const items = r.data?.items;
   return (
     <InspectorSection
@@ -409,11 +433,11 @@ const REPORT_STEPS: ReportStep[] = ["HoldPersonStep", "BanPhoneStep", "BanPerson
 const REPORT_PHASE: Record<SafetyReport["status"], ReportPhase> = { open: "ReportOpen", held: "ReportHeld", banned: "ReportBanned", dismissed: "ReportDismissed" };
 
 /** The staff action and its toast for one report decision. */
-function reportAction(step: ReportStep, r: SafetyReport, note: string): [SafetyAction, string] {
-  if (step === "HoldPersonStep") return [{ action: "hold", memberId: r.subjectId, note, reportId: r.id }, "Person held on every app"];
+function reportAction(step: ReportStep, r: SafetyReport, note: string, reach?: "app" | "all"): [SafetyAction, string] {
+  if (step === "HoldPersonStep") return [{ action: "hold", memberId: r.subjectId, note, reportId: r.id }, reach === "all" ? "Person held on every app" : reach === "app" ? "Person held on this app" : "Person held"];
   if (step === "BanPhoneStep") return [{ action: "ban", memberId: r.subjectId, by: "phone", note, reportId: r.id }, "Banned by phone"];
   if (step === "BanPersonStep") return [{ action: "ban", memberId: r.subjectId, by: "person", note, reportId: r.id }, "Banned by person"];
-  if (step === "ClearMinorStep") return [{ action: "clear_minor", memberId: r.subjectId, note }, "Minor signal cleared on every app"];
+  if (step === "ClearMinorStep") return [{ action: "clear_minor", memberId: r.subjectId, note }, reach === "all" ? "Minor signal cleared on every app" : reach === "app" ? "Minor signal cleared on this app" : "Minor signal cleared"];
   return [{ action: "dismiss", reportId: r.id, note }, "Report dismissed"];
 }
 
@@ -430,10 +454,10 @@ function ReportItem({ r, mode, onDone }: { r: SafetyReport; mode: WorkMode; onDo
   const act = async (step: ReportStep) => {
     if (!canActOnReport(ws, step)) return;
     setRow(actOnReport(ws, step).report);
-    const [action, done] = reportAction(step, r, n);
+    const [action] = reportAction(step, r, n);
     const res = await store.safetyAction(action);
     setRow(x => { const w = { ...viewer, report: x }; return canReceiveReportAnswer(w) ? receiveReportAnswer(w, !!res.data?.ok).report : x; });
-    if (res.data?.ok) { store.toast(done, "good"); setNote(""); onDone(); } else store.toast(res.data?.error ?? res.error ?? "refused", "bad");
+    if (res.data?.ok) { store.toast(reportAction(step, r, n, res.data.reach)[1], "good"); setNote(""); onDone(); } else store.toast(res.data?.error ?? res.error ?? "refused", "bad");
   };
   const steps = reportOpen(ws) && viewer.staff.safety ? REPORT_STEPS.filter(step => reportStepAllowed(step, viewer.staff.mode, current.minorReport)).map(step => ({ step, enabled: canActOnReport(ws, step) })) : [];
   return (
@@ -568,7 +592,7 @@ const historyColumns: DataColumn[] = [{ key: "v", label: "v" }, { key: "at", lab
 
 export function Config() {
   const s = useStore();
-  const r = useFetch<ConfigInfo>(() => store.config(), `${s.mode}|${s.network?.matchingEnabled}`);
+  const r = useFetch<ConfigInfo>(() => store.config(), `${s.app}|${s.mode}|${s.network?.matchingEnabled}`, 0, `${s.app}|${s.mode}`);
   const viewer = useViewer(s.mode === "real" ? (s.canAct() ? "RealWithService" : "RealWithoutService") : "SimulatedWorld");
   const c = r.data;
   const packLocked = !!s.env?.matchingLocked;
@@ -591,10 +615,11 @@ export function Config() {
     setEdit({ of: c, config: (canReceiveSwitchAnswer(saving) ? receiveSwitchAnswer(saving, x.ok) : saving).config, error: x.ok ? undefined : x.error ?? "refused" });
     if (x.ok) { store.toast(`Proactive matching ${c.matchingEnabled ? "off" : "on"}`, c.matchingEnabled ? "info" : "good"); r.reload(); }
   };
+  const cityLabel = s.selectedCity === "all" ? "All cities" : (getCity(s.selectedCity)?.shortName ?? s.selectedCity.toUpperCase());
   return (
     <div className="flex flex-col gap-6">
       <div className={grid}>
-        <InspectorSection title="Proactive matching · NYC">
+        <InspectorSection title={`Proactive matching · ${cityLabel}`}>
           <ConfigField
             control={configControl(c.canChange, viewer.staff.admin, packLocked, c.matchingEnabled)}
             phase={phase}
@@ -671,17 +696,20 @@ function OutreachPolicyView({ outreach }: { outreach: Record<string, unknown> })
 
 export function TeenIntrosSwitch() {
   const s = useStore();
-  const [stopped, setStopped] = useState<boolean>(!!s.game?.unified?.teenStop);
+  const [stopped, setStopped] = useState<boolean>(s.mode === "game" ? !!s.game?.unified?.teenStop : s.teenIntrosStopped);
   const [confirming, setConfirming] = useState(false);
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const canReadConfig = s.can("analyst") || s.can("safety") || s.can("admin");
+  const canStop = s.can("safety") || s.isAdmin();
+  const canResume = s.isAdmin();
   useEffect(() => {
     if (s.mode === "game" && s.game?.unified?.teenStop !== undefined) {
       setStopped(!!s.game.unified.teenStop);
       return;
     }
-    if (s.mode === "real" && s.can("analyst")) {
+    if (s.mode === "real" && canReadConfig) {
       let live = true;
       void store.config().then(r => {
         if (live && r.data && r.data.teenIntrosStopped !== undefined) {
@@ -690,10 +718,14 @@ export function TeenIntrosSwitch() {
       });
       return () => { live = false; };
     }
-  }, [s.mode, s.app, s.game?.unified?.teenStop]);
-  if (!s.can("safety") || !s.canAct()) return null;
+  }, [s.mode, s.app, s.game?.unified?.teenStop, canReadConfig]);
+  useEffect(() => {
+    if (stopped && !canResume) setConfirming(false);
+  }, [stopped, canResume]);
+  if (!canStop || !s.canAct()) return null;
   const nextOn = stopped;
   const submit = async () => {
+    if (nextOn && !canResume) return;
     setBusy(true);
     setError("");
     const trimmed = reason.trim();
@@ -717,7 +749,9 @@ export function TeenIntrosSwitch() {
         <StatusMark tone={stopped ? "destructive" : "ok"} label={stopped ? "Stopped (single-player only)" : "Active (friendship lanes)"} showLabel />
         <FactLine parts={["Applies to friends.help and ntwrk Friend lane", "Audited"]} />
       </div>
-      {!confirming ? (
+      {stopped && !canResume ? (
+        <p className="text-sm text-muted-foreground">Only an admin can resume teen introductions.</p>
+      ) : !confirming ? (
         <div>
           <Button variant={stopped ? "outline" : "destructive"} size="sm" onClick={() => setConfirming(true)}>
             {stopped ? "Resume teen introductions" : "Stop teen introductions"}

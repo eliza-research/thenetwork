@@ -9,6 +9,7 @@
 import { randomInt, randomUUID } from "node:crypto";
 import { BlooioClient, ChannelSendError, resolveSenderLine, type BlooioClientOptions } from "@thenetwork/blooio";
 import { DAY, HOUR } from "../../core/src/clock.ts";
+import { devLoopbackUrl, resolveDevLoopbackUrl } from "../../core/src/dev-loopback.ts";
 import {
   initial, otpBucketAllows, otpChallengeMaxAttempts, otpChecksPerIpHour, otpChecksPerPhoneHour, otpGapLeft, otpLifetimeMs, otpPhoneHourAllows, otpSendDecision, otpSendGapMs, otpStartCounts,
   otpSendsGlobalHour, otpSendsPerIpHour, otpSendsPerPhoneDay, otpSendsPerPhoneHour, step,
@@ -54,6 +55,7 @@ export class TwilioVerifyProvider implements OtpProvider {
   private readonly auth: string;
   private readonly service: string;
   private readonly useCustomFriendlyName: boolean;
+  private readonly baseUrl: string;
   constructor(env: Env = process.env, private readonly fetchFn: typeof fetch = fetch, private readonly timeoutMs = 10_000) {
     const { OTP_PROVIDER, TWILIO_ACCOUNT_SID: sid, TWILIO_AUTH_TOKEN: token, TWILIO_VERIFY_SERVICE_SID: service } = env;
     if (OTP_PROVIDER !== "twilio") throw new Error("TwilioVerifyProvider needs OTP_PROVIDER=twilio");
@@ -61,10 +63,12 @@ export class TwilioVerifyProvider implements OtpProvider {
     this.auth = `Basic ${btoa(`${sid}:${token}`)}`;
     this.service = service;
     this.useCustomFriendlyName = env.TWILIO_VERIFY_CUSTOM_FRIENDLY_NAME !== "0";
+    this.baseUrl = resolveDevLoopbackUrl(env.TWILIO_VERIFY_BASE_URL, "https://verify.twilio.com", env);
   }
   private async post(path: string, form: Record<string, string>) {
-    const res = await this.fetchFn(`https://verify.twilio.com/v2/Services/${encodeURIComponent(this.service)}/${path}`, {
+    const res = await this.fetchFn(`${this.baseUrl}/v2/Services/${encodeURIComponent(this.service)}/${path}`, {
       method: "POST",
+      redirect: "error",
       headers: { authorization: this.auth, "content-type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams(form).toString(),
       signal: AbortSignal.timeout(this.timeoutMs),
@@ -84,7 +88,6 @@ export class TwilioVerifyProvider implements OtpProvider {
   }
 }
 
-/** Explicit alternate transport. Queued means accepted by Blooio, not delivered to the person. */
 export class BlooioOtpProvider implements OtpProvider {
   readonly name = "blooio";
   private readonly client: BlooioClient;
@@ -94,7 +97,8 @@ export class BlooioOtpProvider implements OtpProvider {
     const problems = otpConfigProblems(env);
     if (problems.length) throw new Error(`BlooioOtpProvider needs ${problems.join(", ")}`);
     this.from = resolveSenderLine(env)!;
-    this.client = new BlooioClient({ ...options, apiKey: env.BLOOIO_API_KEY!, requireKnownSendStatus: true });
+    const baseUrl = options.baseUrl ?? devLoopbackUrl(env.BLOOIO_API_BASE, env);
+    this.client = new BlooioClient({ ...options, ...(baseUrl ? { baseUrl } : {}), env, apiKey: env.BLOOIO_API_KEY!, requireKnownSendStatus: true });
   }
   async send(e164: string, app: AppInfo) {
     const code = sixDigits();

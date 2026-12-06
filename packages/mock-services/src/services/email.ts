@@ -42,8 +42,8 @@ async function processEmailOutcome(
   const domain = getOrCreateDomain(ctx, extractDomain(msg.from));
   domain.sentCount += 1;
 
-  const storm = ctx.chaos.domainFaultOf(msg.provider, path, nowMs, "email_bounce_storm")
-    ?? ctx.chaos.domainFaultOf("resend", path, nowMs, "email_bounce_storm");
+  const storm = ctx.chaos.domainFaultOf(msg.provider, path, nowMs, "email_bounce_storm", ctx.state.sessionId)
+    ?? ctx.chaos.domainFaultOf("resend", path, nowMs, "email_bounce_storm", ctx.state.sessionId);
   const rng = ctx.registry.forkRng(ctx.state, "email_outcome", msg.id);
 
   const primaryTo = msg.to[0] ?? "";
@@ -113,12 +113,14 @@ async function processEmailOutcome(
               Subject: msg.subject,
               ReceivedAt: new Date(nowMs).toISOString(),
             }
-          : {
-              event: evType.replace("email.", ""),
-              sg_message_id: msg.id,
-              email: primaryTo,
-              timestamp: Math.floor(nowMs / 1000),
-            };
+          : [
+              {
+                event: evType.replace("email.", ""),
+                sg_message_id: msg.id,
+                email: primaryTo,
+                timestamp: Math.floor(nowMs / 1000),
+              },
+            ];
     const results = await ctx.webhooks.dispatch(ctx.state, hookService, evType, payload);
     for (const r of results) webhookIds.push(r.deliveryId);
   }
@@ -157,6 +159,80 @@ export async function handleEmailRequest(
     };
   }
 
+  if (req.method === "GET") {
+    if (provider === "resend") {
+      const getMatch = /^\/emails\/([^/]+)$/.exec(subPath);
+      if (getMatch) {
+        const id = decodeURIComponent(getMatch[1]!);
+        const msg = ctx.state.emailMessages.get(id);
+        if (!msg || msg.provider !== "resend") {
+          return { service: "resend", response: jsonResponse({ name: "not_found", message: `Email ${id} not found` }, 404, headers), rateLimit: rateMeta };
+        }
+        return {
+          service: "resend",
+          response: jsonResponse(
+            {
+              object: "email",
+              id: msg.id,
+              from: msg.from,
+              to: msg.to,
+              subject: msg.subject,
+              text: msg.text,
+              html: msg.html ?? null,
+              last_event: msg.status,
+              created_at: new Date(msg.createdAtMs).toISOString(),
+            },
+            200,
+            headers,
+          ),
+          rateLimit: rateMeta,
+        };
+      }
+    }
+    if (provider === "agentmail") {
+      const inboxMatch = /^\/v0\/inboxes\/([^/]+)\/messages$/.exec(subPath);
+      if (inboxMatch) {
+        const inboxId = decodeURIComponent(inboxMatch[1]!);
+        const messages = [...ctx.state.emailMessages.values()]
+          .filter((m) => m.provider === "agentmail" && (!m.inboxId || m.inboxId === inboxId))
+          .map((m) => ({
+            message_id: m.id,
+            inbox_id: m.inboxId ?? inboxId,
+            from: m.from,
+            to: m.to,
+            subject: m.subject,
+            text: m.text,
+            status: m.status,
+            created_at: new Date(m.createdAtMs).toISOString(),
+          }));
+        return {
+          service: "agentmail",
+          response: jsonResponse({ inbox_id: inboxId, count: messages.length, messages }, 200, headers),
+          rateLimit: rateMeta,
+        };
+      }
+    }
+    if (provider === "smtp" && subPath === "/messages") {
+      const messages = [...ctx.state.emailMessages.values()]
+        .filter((m) => m.provider === "smtp")
+        .map((m) => ({
+          messageId: m.id,
+          from: m.from,
+          to: m.to,
+          subject: m.subject,
+          text: m.text,
+          status: m.status,
+          createdAt: new Date(m.createdAtMs).toISOString(),
+        }));
+      return {
+        service: "smtp",
+        response: jsonResponse({ count: messages.length, messages }, 200, headers),
+        rateLimit: rateMeta,
+      };
+    }
+    return { service: provider, response: jsonResponse({ error: "method_not_allowed" }, 405, headers), rateLimit: rateMeta };
+  }
+
   if (req.method !== "POST") {
     return { service: provider, response: jsonResponse({ error: "method_not_allowed" }, 405, headers), rateLimit: rateMeta };
   }
@@ -180,6 +256,7 @@ export async function handleEmailRequest(
   let subject = "";
   let text = "";
   let html: string | undefined;
+  let inboxId: string | undefined;
 
   if (provider === "resend" && subPath === "/emails") {
     from = strField(body, "from", "ops@ntwrk.party");
@@ -209,8 +286,13 @@ export async function handleEmailRequest(
     subject = strField(body, "Subject");
     text = strField(body, "TextBody");
     html = strField(body, "HtmlBody") || undefined;
-  } else if (provider === "agentmail" && /^\/v0\/inboxes\/[^/]+\/messages\/send$/.test(subPath)) {
-    from = "agent@agentmail.to";
+  } else if (provider === "agentmail") {
+    const amMatch = /^\/v0\/inboxes\/([^/]+)\/messages\/send$/.exec(subPath);
+    if (!amMatch) {
+      return { service: provider, response: jsonResponse({ error: `Unhandled ${provider} route ${subPath}` }, 404, headers), rateLimit: rateMeta };
+    }
+    inboxId = decodeURIComponent(amMatch[1]!);
+    from = `${inboxId}@agentmail.to`;
     const toRaw = body.to;
     to = Array.isArray(toRaw) ? toRaw.map(String) : typeof toRaw === "string" ? [toRaw] : [];
     subject = strField(body, "subject");
@@ -240,6 +322,7 @@ export async function handleEmailRequest(
     subject,
     text,
     html,
+    ...(inboxId ? { inboxId } : {}),
     idempotencyKey,
     status: "sent",
     opened: false,
@@ -263,7 +346,7 @@ export async function handleEmailRequest(
   } else if (provider === "postmark") {
     respBody = { To: to.join(", "), SubmittedAt: new Date(nowMs).toISOString(), MessageID: id, ErrorCode: 0, Message: "OK" };
   } else if (provider === "agentmail") {
-    respBody = { message_id: id, id, status: msg.status };
+    respBody = { message_id: id, id, inbox_id: inboxId, status: msg.status };
   } else {
     respBody = { messageId: id, id, accepted: to };
   }

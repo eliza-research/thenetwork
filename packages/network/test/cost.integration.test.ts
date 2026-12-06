@@ -1,3 +1,4 @@
+// spec/costLedger.md, "Story: Know the cost of paid service work"
 // The cost ledger on Postgres (issue #11, ops monitoring): a relay Clef classifier call to Workers AI and
 // an LLM attempt each write one network.cost_ledger row with the real app and purpose, codes and counts
 // only. Needs the dev Postgres on :54339 (pnpm exec tsx packages/db/dev-pg.ts up). No live call:
@@ -5,14 +6,14 @@
 import {afterAll,beforeAll,expect,test} from "vitest";
 import {randomUUID} from "node:crypto";
 import {SQL} from "../../core/src/runtime/postgres.ts";
-import {applySchema} from "../../db/dev-pg.ts";
+import {cloneTestDb,DEV_PG_PORT} from "../../db/dev-pg.ts";
 import {CLEF_PRICE_PER_M_INPUT} from "../../engine/src/packs/slop/clef.ts";
 import {CostLedger,costRatesFromEnv,PgCostSink,type CostRow} from "../service/cost.ts";
 import {relayClassifierFromEnv} from "../service/relay-endpoint.ts";
 
 const db=`network_cost_${randomUUID().replaceAll("-","")}`;
-const admin=new SQL({url:`postgres://${process.env.USER??"postgres"}@127.0.0.1:54339/postgres`,max:1});
-const url=`postgres://${process.env.USER??"postgres"}@127.0.0.1:54339/${db}`;
+const admin=new SQL({url:`postgres://${process.env.USER??"postgres"}@127.0.0.1:${DEV_PG_PORT}/postgres`,max:1});
+const url=`postgres://${process.env.USER??"postgres"}@127.0.0.1:${DEV_PG_PORT}/${db}`;
 const clock={now:()=>Date.UTC(2026,9,9,15)};
 let sql:SQL;
 
@@ -23,7 +24,7 @@ class Tracked extends PgCostSink {
   async flush(){await Promise.all(this.pending);this.pending=[];}
 }
 
-beforeAll(async()=>{await admin.unsafe(`create database ${db}`);await applySchema(url,{lockTimeout:"5s"});sql=new SQL({url,max:2});},120_000);
+beforeAll(async()=>{await cloneTestDb(db);sql=new SQL({url,max:2});},120_000);
 afterAll(async()=>{await sql?.close();await admin.unsafe(`drop database if exists ${db} with (force)`);await admin.close();});
 
 test("each relay Clef call that reached Workers AI is a cost row for its app; a cached answer or a miss costs nothing",async()=>{

@@ -1,7 +1,8 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir, userInfo } from "node:os";
+import { join, resolve } from "node:path";
+import { Effect, Option, Schema } from "effect";
 import { AgentLifecycleManager } from "../../apps/marketing/src/agent-lifecycle.ts";
 import { marketingLeakAllowlist } from "../../apps/marketing/src/constants.ts";
 import { createMarketingLeakGuard } from "../../apps/marketing/src/policy.ts";
@@ -14,17 +15,64 @@ import { LeakGuard } from "../../packages/core/src/guard.ts";
 import {
   DEFAULT_MODEL,
   LLMBudget,
+  LLM_TRANSPORT_ERRORS,
   OpenAILLM,
   endpointsFor,
   type ClientOptions,
   type LLM,
   type ResponseInfo,
 } from "../../packages/core/src/llm.ts";
+import { LAUNCH_CITIES } from "../../packages/core/src/types.ts";
 import { rankVenuesForMatch, rerankTopVenuesWithLLM } from "../../packages/core/src/venues.ts";
+import { friendsPlanReviewPromptSha256, REVIEW_JUDGE_PROMPT_VERSION, reviewJudgePromptSetSha256 } from "../../packages/engine/src/reviewJudge.ts";
 import { llmUnderstand } from "../../packages/network/src/extract.ts";
+import { BACKEND_HEALTH_TESTS } from "./backend-health-receipt.ts";
+import { stagedCalendarNegativeProbe } from "./calendar.ts";
+import { DAY_OF_COORDINATION_TESTS, hasDayOfCoordinationTests, verifiedDayOfCoordinationTests } from "./day-of-coordination-receipt.ts";
+import { hasRecordedFriendsPlanQualification } from "./friends-plan-receipt.ts";
+import {
+  ACCOUNT_ERASURE_TESTS,
+  EXTERNAL_EVENT_REVIEW_TESTS,
+  EXTERNAL_EVENT_REVIEW_TEST_TITLES,
+  FRIENDS_SIGNED_PLAN_LIVE_RECEIPT,
+  FRIENDS_SIGNED_PLAN_TEST,
+  FRIENDS_SIGNED_PLAN_TITLES,
+  MARKETING_CACHE_TEST_NAME,
+  MARKETING_DISCOVERY_LIVE_BLOCKER,
+  MARKETING_DISCOVERY_TESTS,
+  MARKETING_LOCKDOWN_TEST_FILE,
+  MARKETING_LOCKDOWN_TESTS,
+  MARKETING_PLAYBOOK_INTAKE_TEST_FILE,
+  MARKETING_PLAYBOOK_INTAKE_TESTS,
+  MARKETING_QUEUE_PRESSURE_TEST_NAME,
+  MATCHMAKER_ROUTING_TEST,
+  MATCHMAKER_ROUTING_TEST_FILE,
+  OBSERVATORY_COST_TESTS,
+  SIGNED_MEETUP_FEEDBACK_TESTS,
+  CORE_SHARED_LINE_TESTS,
+  CORE_SHARED_LINE_TEST_TITLES,
+  OBSERVATORY_READ_LOGIN_TESTS,
+  TEEN_POLICY_TESTS,
+  TEEN_POLICY_TEST_TITLES,
+  VENUE_AUDIT_TESTS,
+} from "./manifest.ts";
+import { verifiedMarketingBudgetChecks } from "./marketing-budget-receipt.ts";
+import { MARKETING_CACHE_BUDGET_USD, MARKETING_CACHE_REQUESTS, readMarketingCacheAttempts } from "./marketing-cache-receipt.ts";
+import { MARKETING_OBJECTION_OUTPUT, MARKETING_OBJECTION_TEST_NAME } from "./marketing-objection-receipt.ts";
+import { marketingPersonasLiveProbe } from "./marketing-personas.ts";
 import { mcpProtocolMatrixProbe } from "./mcp-protocol.ts";
 import { photoScreenLiveProbe } from "./photo-screen.ts";
+import { checkTcpPort, configuredPostgresPort, localPostgresPort, validLocalPostgresPort } from "./preflight.ts";
+import { PROXY_ROTATION_TEST, PROXY_ROTATION_TEST_FILE } from "./proxy-rotation-receipt.ts";
+import { PUBLIC_PARKS_TESTS } from "./public-parks-receipt.ts";
+import { relayClefQualification } from "./relay-clef.ts";
 import { assertNotProductionMutation, redactText, selectStagedUpdateHandoffSite } from "./safety.ts";
+import { stagedSiteSmoke } from "./site-smoke.ts";
+import {
+  readSignedVenueLiveReceipt, SIGNED_VENUE_LIMIT_FILE, SIGNED_VENUE_LIMIT_TEST, type SignedVenueLiveReceipt,
+} from "./signed-venue-receipt.ts";
+import { stagedOpsMetrics } from "./staged-ops-metrics.ts";
+import { teenPolicyPromptSha256 } from "./teen-policy-receipt.ts";
 import type {
   CaseDefinition,
   CaseStatus,
@@ -41,7 +89,11 @@ export interface ProbeContext {
   cwd: string;
   remainingBudgetUsd: number;
   remainingRequests: number;
+  signedVenueLiveReceipt?: SignedVenueLiveReceipt;
 }
+
+const escapeTestName = (title: string): string => title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const resolveRepoFile = (cwd: string, file: string): string => resolve(realpathSync(cwd), file);
 
 export interface ProbeResult {
   status: CaseStatus;
@@ -145,6 +197,100 @@ export function extractJsonObject(text: string): Record<string, unknown> | undef
     }
   }
   return undefined;
+}
+
+async function signedVenueRerankProbe(ctx: ProbeContext): Promise<ProbeResult> {
+  const port = localPostgresPort(ctx.env);
+  if (port === undefined || !await checkTcpPort("127.0.0.1", port)) {
+    return { status: "blocked", summary: "Use a running local test Postgres on a valid OBSERVATORY_PG_PORT other than 54329.",
+      details: { signedVenueLiveReceipt: ctx.signedVenueLiveReceipt } };
+  }
+  const dir = mkdtempSync(join(tmpdir(), "network-signed-venue-"));
+  try {
+    const reportPath = join(dir, "vitest.json");
+    const local = runSubprocess(process.execPath, [
+      "node_modules/vitest/vitest.mjs", "run", "--configLoader", "runner", "--no-cache", "--project", "integration",
+      "--maxWorkers=1", "--reporter=json", "--outputFile", reportPath,
+      "--testNamePattern", `${escapeTestName(SIGNED_VENUE_LIMIT_TEST)}$`, SIGNED_VENUE_LIMIT_FILE,
+    ], ctx.cwd, {
+      PATH: ctx.env.PATH, HOME: ctx.env.HOME, USER: ctx.env.USER, TMPDIR: ctx.env.TMPDIR,
+      OBSERVATORY_PG_PORT: String(port), REQUIRE_PG: "1", LIVE_TEST_EXISTING_POSTGRES_ONLY: "1",
+    }, 600_000);
+    const report = local.exitCode === 0 && existsSync(reportPath)
+      ? tryReadVitestResults(readFileSync(reportPath, "utf8")) : Option.none();
+    const assertions = Option.getOrUndefined(report)?.testResults
+      .find(result => result.name === resolveRepoFile(ctx.cwd, SIGNED_VENUE_LIMIT_FILE))?.assertionResults;
+    if (!assertions?.some(test => test.title === SIGNED_VENUE_LIMIT_TEST && test.status === "passed")) {
+      return {
+        status: "failed",
+        summary: `The signed third-rejection pause test did not pass. ${failureExcerpt(local.stderr, local.stdout)}`.trim(),
+        command: local.commandLine, exitCode: local.exitCode || 1, needsScriptReview: true,
+        details: { signedVenueLiveReceipt: ctx.signedVenueLiveReceipt },
+      };
+    }
+    if (ctx.signedVenueLiveReceipt) {
+      return {
+        status: "passed", summary: "The five-city live booking receipt and signed third-rejection pause are verified.",
+        command: local.commandLine, exitCode: 0,
+        details: { signedVenueLiveReceipt: ctx.signedVenueLiveReceipt, signedVenueLimitTest: SIGNED_VENUE_LIMIT_TEST },
+      };
+    }
+    return liveSignedVenueBooking(ctx);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+function liveSignedVenueBooking(ctx: ProbeContext): ProbeResult {
+  const { PATH, USER, LANG, LC_ALL, TMPDIR, OBSERVATORY_PG_PORT, OBSERVATORY_PG_DIR, PG_BIN_DIR, SURPLUS_API_KEY } = ctx.env;
+  const proc = runSubprocess(process.execPath, [
+    "node_modules/vitest/vitest.mjs", "run", "--configLoader", "runner", "--no-cache", "--project", "integration", "--maxWorkers=1",
+    "packages/network/test/probe-offered-slots.integration.test.ts", "--testNamePattern", "live provider ranks the local .* catalog|25-point clear winner",
+  ], ctx.cwd, {
+    PATH, USER, LANG, LC_ALL, TMPDIR, OBSERVATORY_PG_PORT, OBSERVATORY_PG_DIR, PG_BIN_DIR, SURPLUS_API_KEY,
+    REQUIRE_PG: "1", TSX_DISABLE_CACHE: "1", LIVE_TEST_SIGNED_VENUE_RERANK: "1",
+    RECOMMENDER_PROVIDER: "surplus", RECOMMENDER_MODEL: DEFAULT_MODEL,
+  }, 600_000);
+  const lines = proc.stdout.split(/\r?\n/);
+  const attempts = lines.filter(line => line.startsWith("SIGNED_VENUE_ATTEMPT "));
+  const receipts = attempts.map(line => extractJsonObject(line));
+  const response = receipts[0];
+  const count = (value: unknown) => typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : 0;
+  const total = (key: string) => receipts.reduce((sum, receipt) => sum + count(receipt?.[key]), 0);
+  const costMicro = total("costMicro");
+  const cacheHits = receipts.filter(receipt => count(receipt?.cachedTokens) > 0).length;
+  const telemetry: LlmTelemetry = {
+    provider: response?.provider === "surplus" ? "surplus" : undefined,
+    model: response?.model === DEFAULT_MODEL ? DEFAULT_MODEL : undefined,
+    requests: attempts.length,
+    cacheHits, cacheMisses: attempts.length - cacheHits,
+    promptTokens: total("tokensIn"), cachedPromptTokens: total("cachedTokens"),
+    completionTokens: total("tokensOut"), reasoningTokens: total("reasoningTokens"),
+    costMicro, costUsd: costMicro / 1_000_000,
+    latencyMsAvg: attempts.length ? Math.round(total("latencyMs") / attempts.length) : 0,
+    fallbacks: receipts.filter(receipt => receipt?.fallback === true).length,
+  };
+  const verifiedCities = LAUNCH_CITIES.filter(city =>
+    lines.includes(`SIGNED_VENUE_BOOKING_VERIFIED ${city}`) && receipts.some(receipt =>
+      receipt?.city === city && receipt.provider === "surplus" && receipt.model === DEFAULT_MODEL
+      && receipt.status === 200 && receipt.costKnown === true && receipt.fallback === false
+      && count(receipt.tokensIn) > 0 && count(receipt.tokensOut) > 0));
+  const signedClearWinnerVerified = lines.includes("SIGNED_VENUE_CLEAR_WINNER_VERIFIED");
+  const bookingDetails = {
+    signedBookingVerified: proc.exitCode === 0 && attempts.length === LAUNCH_CITIES.length
+      && verifiedCities.length === LAUNCH_CITIES.length && signedClearWinnerVerified,
+    signedClearWinnerVerified, verifiedCities, providerStatuses: receipts.map(receipt => count(receipt?.status)),
+  };
+  const liveReceipt = readSignedVenueLiveReceipt({ ...bookingDetails, ...telemetry, liveRunFinishedAt: new Date().toISOString() });
+  return {
+    status: liveReceipt ? "passed" : "failed",
+    summary: liveReceipt
+      ? "Five live city bookings, the signed clear winner and the signed third-rejection pause are verified."
+      : "A live city booking, provider receipt or signed clear winner failed verification.",
+    command: proc.commandLine, exitCode: proc.exitCode, telemetry,
+    details: { ...bookingDetails, signedVenueLiveReceipt: liveReceipt, signedVenueLimitTest: SIGNED_VENUE_LIMIT_TEST },
+    needsScriptReview: !liveReceipt,
+  };
 }
 
 export function summarizeLlmResponses(responses: readonly ResponseInfo[]): LlmTelemetry {
@@ -533,83 +679,6 @@ export function withWorkersAiEnv(env: EnvMap): EnvMap {
   return { ...env, CLOUDFLARE_AI_TOKEN: token };
 }
 
-const relayEvalLiveProbe: ProbeHandler = async ctx => {
-  const budgetUsd = Math.min(ctx.remainingBudgetUsd, 1.0);
-  const proc = runSubprocess(
-    "pnpm",
-    ["run", "relay-eval", "--", "--live", "--budget-usd", budgetUsd.toFixed(2)],
-    ctx.cwd,
-    withWorkersAiEnv(ctx.env),
-    600_000,
-  );
-  const passed = proc.exitCode === 0;
-  return {
-    status: passed ? "passed" : "failed",
-    summary: passed
-      ? "relay-eval --live passed on Workers AI Clef relay classifier."
-      : `relay-eval --live failed (exit ${proc.exitCode}): ${proc.stderr.slice(0, 240) || proc.stdout.slice(-240)}`,
-    command: proc.commandLine,
-    exitCode: proc.exitCode,
-    safety: emptySafety(),
-    needsScriptReview: !passed,
-    details: { stdoutTail: proc.stdout.slice(-2000), stderrTail: proc.stderr.slice(-1000) },
-  };
-};
-
-const clefFeaturesLiveProbe: ProbeHandler = async ctx => {
-  const photosDir = ctx.env.CLEF_PHOTOS_DIR;
-  const manifestPath = ctx.env.CLEF_MANIFEST_PATH;
-  const outPath = join(tmpdir(), `live-test-clef-${process.pid}.jsonl`);
-  if (!photosDir || !manifestPath) {
-    return {
-      status: "manual_pending",
-      summary:
-        "Set CLEF_PHOTOS_DIR and CLEF_MANIFEST_PATH (consented synthetic test set) to run `pnpm run clef features --live`, or verify manually and mark with --mark-manual.",
-      safety: emptySafety(),
-      checklist: [
-        "Set CLEF_PHOTOS_DIR and CLEF_MANIFEST_PATH to consented synthetic test images.",
-        "Run pnpm run clef features -- --photos $CLEF_PHOTOS_DIR --manifest $CLEF_MANIFEST_PATH --out /tmp/clef.jsonl --live",
-      ],
-    };
-  }
-
-  const budgetUsd = Math.min(ctx.remainingBudgetUsd, 1.0);
-  const proc = runSubprocess(
-    "pnpm",
-    [
-      "run",
-      "clef",
-      "--",
-      "features",
-      "--photos",
-      photosDir,
-      "--manifest",
-      manifestPath,
-      "--out",
-      outPath,
-      "--budget-usd",
-      budgetUsd.toFixed(2),
-      "--live",
-    ],
-    ctx.cwd,
-    withWorkersAiEnv(ctx.env),
-    600_000,
-  );
-  if (existsSync(outPath)) rmSync(outPath, { force: true });
-  const passed = proc.exitCode === 0;
-  return {
-    status: passed ? "passed" : "failed",
-    summary: passed
-      ? "clef features --live completed on Workers AI."
-      : `clef features --live failed (exit ${proc.exitCode}): ${proc.stderr.slice(0, 240)}`,
-    command: proc.commandLine,
-    exitCode: proc.exitCode,
-    safety: emptySafety(),
-    needsScriptReview: !passed,
-    details: { stdoutTail: proc.stdout.slice(-2000), stderrTail: proc.stderr.slice(-1000) },
-  };
-};
-
 const llmLiveRoundtripProbe: ProbeHandler = async ctx => {
   const endpoints = endpointsFor("surplus", ctx.env);
   if (endpoints.length === 0) {
@@ -745,8 +814,6 @@ const llmLiveRoundtripProbe: ProbeHandler = async ctx => {
   };
 };
 
-const BACKEND_HTTP_CASE_IDS = new Set(["LT-DEPLOY-03", "LT-DEPLOY-05"]);
-
 const updateHandoffProbe: ProbeHandler = async ctx => {
   const target = selectStagedUpdateHandoffSite(ctx.env);
   if (target.kind === "blocked") {
@@ -797,7 +864,6 @@ const httpStagingProbe: ProbeHandler = async ctx => {
   const baseUrl = ctx.env.LIVE_TEST_BASE_URL?.trim();
   const explicitSiteUrl = ctx.env.LIVE_TEST_SITE_URL?.trim();
   const explicitBackendUrl = ctx.env.LIVE_TEST_BACKEND_URL?.trim();
-  const isBackendCase = BACKEND_HTTP_CASE_IDS.has(ctx.caseDef.id);
 
   const siteOrigin = (explicitSiteUrl || baseUrl || "").replace(/\/+$/, "");
   const backendOrigin = (explicitBackendUrl || baseUrl || "").replace(/\/+$/, "");
@@ -828,9 +894,7 @@ const httpStagingProbe: ProbeHandler = async ctx => {
     return { name, status: res.status, text };
   };
 
-  const runBackendChecks = isBackendCase || Boolean(explicitBackendUrl);
-  const runSiteChecks = !isBackendCase || Boolean(explicitSiteUrl);
-
+  const runBackendChecks = Boolean(explicitBackendUrl);
   if (runBackendChecks && backendOrigin) {
     const health = await getCheck(backendOrigin, "healthz", "/healthz");
     checks.push({
@@ -854,7 +918,7 @@ const httpStagingProbe: ProbeHandler = async ctx => {
     }
   }
 
-  if (runSiteChecks && siteOrigin) {
+  if (siteOrigin) {
     const wellKnown = await getCheck(
       siteOrigin,
       "oauth_protected_resource",
@@ -913,7 +977,7 @@ const httpStagingProbe: ProbeHandler = async ctx => {
   }
 
   const targetDesc =
-    runBackendChecks && runSiteChecks && backendOrigin !== siteOrigin
+    runBackendChecks && siteOrigin && backendOrigin !== siteOrigin
       ? `backend=${backendOrigin}, site=${siteOrigin}`
       : runBackendChecks
         ? backendOrigin
@@ -1209,6 +1273,160 @@ function failureExcerpt(stderr: string, stdout: string, maxLen = 240): string {
   return (stderr.slice(-maxLen) || stdout.slice(-maxLen)).trim();
 }
 
+const signedVenuePivotReport = Schema.fromJsonString(Schema.Struct({
+  testResults: Schema.Array(Schema.Struct({
+    assertionResults: Schema.Array(Schema.Struct({ title: Schema.String, status: Schema.String })),
+  })),
+}));
+
+const venuePivotAcceptanceProbe: ProbeHandler = async ctx => {
+  const evidenceDir = mkdtempSync(join(tmpdir(), "live-test-venue-pivot-"));
+  const outputPath = join(evidenceDir, "report.json");
+  const requiredScenarios = [
+    "closed",
+    "full",
+    "historical closure and current arrival",
+    "conditional closure and current arrival",
+    "closed on an exact-age teen booking",
+  ];
+  try {
+    const proc = runSubprocess(process.execPath, [
+      "node_modules/vitest/vitest.mjs", "run", "--project", "integration",
+      "packages/network/test/meetup-pivot-notice-claim.integration.test.ts",
+      "--reporter=json", `--outputFile=${outputPath}`,
+    ], ctx.cwd, {
+      PATH: ctx.env.PATH,
+      USER: ctx.env.USER,
+      TMPDIR: ctx.env.TMPDIR,
+      OBSERVATORY_PG_PORT: ctx.env.OBSERVATORY_PG_PORT,
+      OBSERVATORY_PG_DIR: ctx.env.OBSERVATORY_PG_DIR,
+      PG_BIN_DIR: ctx.env.PG_BIN_DIR,
+      REQUIRE_PG: "1",
+    });
+    const report = existsSync(outputPath)
+      ? Schema.decodeUnknownOption(signedVenuePivotReport)(readFileSync(outputPath, "utf8"))
+      : Option.none();
+    const assertions = Option.isSome(report) ? report.value.testResults.flatMap(file => file.assertionResults) : [];
+    const passedTitles = new Set(assertions.filter(test => test.status === "passed").map(test => test.title));
+    const missing = requiredScenarios.filter(name =>
+      !passedTitles.has(`a signed venue report only affects the reported booking venue (${name})`),
+    );
+    const passed = proc.exitCode === 0 && missing.length === 0;
+    return {
+      status: passed ? "passed" : "failed",
+      summary: passed
+        ? `Signed venue pivot and quarantine passed ${passedTitles.size} PostgreSQL cases.`
+        : `Signed venue pivot failed (exit ${proc.exitCode})${missing.length ? `, missing passes for: ${missing.join(", ")}` : ""}.`,
+      command: proc.commandLine,
+      exitCode: proc.exitCode,
+      safety: emptySafety(),
+      needsScriptReview: !passed,
+      details: { passedScenarios: [...passedTitles], missingScenarios: missing, stderrTail: proc.stderr.slice(-1000) },
+    };
+  } finally {
+    rmSync(evidenceDir, { recursive: true, force: true });
+  }
+};
+
+const marketingBudgetAcceptance: ProbeHandler = async ctx => {
+  const env: EnvMap = {
+    PATH: ctx.env.PATH ?? process.env.PATH,
+    USER: ctx.env.USER ?? process.env.USER,
+    HOME: ctx.env.HOME ?? process.env.HOME,
+    TMPDIR: ctx.env.TMPDIR ?? process.env.TMPDIR,
+    OBSERVATORY_PG_PORT: ctx.env.OBSERVATORY_PG_PORT,
+    OBSERVATORY_PG_DIR: ctx.env.OBSERVATORY_PG_DIR,
+    PG_BIN_DIR: ctx.env.PG_BIN_DIR,
+    COREPACK_ENABLE_NETWORK: "0",
+    REQUIRE_PG: "1",
+  };
+  const styles = runSubprocess("corepack", ["pnpm@10.24.0", "run", "connector:css"], ctx.cwd, env);
+  if (styles.exitCode !== 0) {
+    return {
+      status: "failed",
+      summary: `Marketing fixture assets failed to build: ${failureExcerpt(styles.stderr, styles.stdout)}`,
+      command: styles.commandLine,
+      exitCode: styles.exitCode,
+      needsScriptReview: true,
+    };
+  }
+  const dir = mkdtempSync(join(tmpdir(), "marketing-budget-receipt-"));
+  try {
+    const report = join(dir, "vitest.json");
+    const proc = runSubprocess(process.execPath, [
+      "node_modules/vitest/vitest.mjs", "run", "--project", "integration",
+      "apps/marketing/test/marketing.integration.test.ts", "-t", "LT-MKT-06",
+      "--reporter=json", "--outputFile", report,
+    ], ctx.cwd, env);
+    if (proc.exitCode !== 0) {
+      return {
+        status: "failed",
+        summary: `Marketing budget checks failed: ${failureExcerpt(proc.stderr, proc.stdout)}`,
+        command: proc.commandLine,
+        exitCode: proc.exitCode,
+        needsScriptReview: true,
+      };
+    }
+    const authenticatedChecks = verifiedMarketingBudgetChecks(readFileSync(report, "utf8"));
+    return {
+      status: "manual_pending",
+      summary: "Three authenticated PostgreSQL checks passed with loopback providers. Staged cap and real OpenAI fallback evidence are pending.",
+      command: proc.commandLine,
+      exitCode: 0,
+      details: { authenticatedChecks, loopbackProvidersOnly: true },
+    };
+  } finally {
+    rmSync(dir, { force: true, recursive: true });
+  }
+};
+
+const dayOfCoordinationProbe: ProbeHandler = async ctx => {
+  const port = localPostgresPort(ctx.env);
+  if (port === undefined || !await checkTcpPort("127.0.0.1", port)) {
+    return { status: "blocked", summary: "Use a reachable loopback test Postgres on OBSERVATORY_PG_PORT (default 54339)." };
+  }
+  const env: EnvMap = {
+    PATH: ctx.env.PATH ?? process.env.PATH,
+    HOME: ctx.env.HOME ?? process.env.HOME,
+    USER: ctx.env.USER ?? process.env.USER,
+    TMPDIR: ctx.env.TMPDIR ?? process.env.TMPDIR,
+    OBSERVATORY_PG_PORT: String(port),
+    OBSERVATORY_PG_DIR: ctx.env.OBSERVATORY_PG_DIR,
+    PG_BIN_DIR: ctx.env.PG_BIN_DIR,
+    COREPACK_ENABLE_NETWORK: "0",
+    REQUIRE_PG: "1",
+  };
+  const dir = mkdtempSync(join(tmpdir(), "network-day-of-coordination-"));
+  try {
+    const reportPath = join(dir, "vitest.json");
+    const titles = DAY_OF_COORDINATION_TESTS.flatMap(test => [...test.titles])
+      .map(title => title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+    const proc = runSubprocess(process.execPath, [
+      "node_modules/vitest/vitest.mjs", "run", "--project", "integration",
+      ...DAY_OF_COORDINATION_TESTS.map(test => test.file),
+      "--testNamePattern", `(?:${titles.join("|")})$`,
+      "--reporter=json", "--outputFile", reportPath,
+    ], ctx.cwd, env);
+    const verifiedTests = proc.exitCode === 0 && existsSync(reportPath)
+      ? verifiedDayOfCoordinationTests(readFileSync(reportPath, "utf8"), ctx.cwd)
+      : [];
+    const passed = hasDayOfCoordinationTests(verifiedTests);
+    return {
+      status: passed ? "manual_pending" : "failed",
+      summary: passed
+        ? "Named day-of coordination checks passed. The staged carrier walkthrough and F54 decision are pending."
+        : `Day-of coordination checks did not all pass. ${failureExcerpt(proc.stderr, proc.stdout)}`.trim(),
+      command: proc.commandLine,
+      exitCode: proc.exitCode,
+      needsScriptReview: !passed,
+      checklist: ctx.caseDef.checklist,
+      details: { verifiedTests },
+    };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+};
+
 const e2eConnectorProbe: ProbeHandler = async ctx => {
   const proc = runSubprocess(
     "pnpm",
@@ -1238,6 +1456,360 @@ const e2eConnectorProbe: ProbeHandler = async ctx => {
   };
 };
 
+const vitestReportSchema = Schema.fromJsonString(Schema.Struct({
+  testResults: Schema.Array(Schema.Struct({
+    name: Schema.String,
+    assertionResults: Schema.Array(Schema.Struct({ title: Schema.String, status: Schema.String })),
+  })),
+}));
+const readMarketingCacheTestReport = Schema.decodeUnknownSync(vitestReportSchema);
+const decodeVitestReport = Schema.decodeUnknownOption(vitestReportSchema);
+
+const marketingDiscoveryAcceptance: ProbeHandler = async ctx => {
+  const port = localPostgresPort(ctx.env);
+  if (port === undefined || !await checkTcpPort("127.0.0.1", port)) {
+    return { status: "blocked", summary: "Use a running local test Postgres on a valid OBSERVATORY_PG_PORT other than 54329." };
+  }
+  const dir = mkdtempSync(join(tmpdir(), "network-marketing-discovery-"));
+  try {
+    const testFile = "apps/marketing/test/marketing.integration.test.ts";
+    const reportPath = join(dir, "vitest.json");
+    const proc = runSubprocess(process.execPath, [
+      "node_modules/vitest/vitest.mjs", "run", "--configLoader", "runner", "--no-cache",
+      "--project", "integration", "--maxWorkers=1", "--reporter=json", "--outputFile", reportPath,
+      "--testNamePattern", `(?:${MARKETING_DISCOVERY_TESTS.map(escapeTestName).join("|")})$`, testFile,
+    ], ctx.cwd, {
+      PATH: ctx.env.PATH,
+      HOME: ctx.env.HOME,
+      USER: userInfo().username,
+      TMPDIR: ctx.env.TMPDIR,
+      OBSERVATORY_PG_PORT: String(port),
+      MARKETING_TEST_USE_EXISTING_PG: "1",
+      LIVE_TEST_EXISTING_POSTGRES_ONLY: "1",
+      REQUIRE_PG: "1",
+    });
+    const report = existsSync(reportPath) ? decodeVitestReport(readFileSync(reportPath, "utf8")) : Option.none();
+    const reportFile = Option.isSome(report)
+      ? report.value.testResults.find(result => result.name === resolveRepoFile(ctx.cwd, testFile))
+      : undefined;
+    const verifiedTests = MARKETING_DISCOVERY_TESTS.filter(title =>
+      reportFile?.assertionResults.some(result => result.title === title && result.status === "passed"),
+    );
+    const passed = proc.exitCode === 0 && verifiedTests.length === MARKETING_DISCOVERY_TESTS.length;
+    return {
+      status: passed ? "manual_pending" : "failed",
+      summary: passed
+        ? `Named local discovery tests passed. ${MARKETING_DISCOVERY_LIVE_BLOCKER}`
+        : `Named local discovery tests failed (${verifiedTests.length}/${MARKETING_DISCOVERY_TESTS.length}, exit ${proc.exitCode}). ${failureExcerpt(proc.stderr, proc.stdout)}`.trim(),
+      command: proc.commandLine,
+      exitCode: proc.exitCode,
+      needsScriptReview: !passed,
+      checklist: ctx.caseDef.checklist,
+      details: { verifiedTests },
+    };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+};
+
+const marketingObjectionAcceptance: ProbeHandler = async ctx => {
+  const port = localPostgresPort(ctx.env);
+  if (port === undefined || !await checkTcpPort("127.0.0.1", port)) {
+    return { status: "blocked", summary: "Start an isolated local test Postgres and set OBSERVATORY_PG_PORT." };
+  }
+  const dir = mkdtempSync(join(tmpdir(), "network-marketing-objection-"));
+  try {
+    const testFile = "apps/marketing/test/marketing.integration.test.ts";
+    const reportPath = join(dir, "vitest.json");
+    const wirePath = join(dir, "wire.sha256");
+    const proc = runSubprocess(process.execPath, [
+      "node_modules/vitest/vitest.mjs", "run", "--configLoader", "runner", "--no-cache",
+      "--project", "integration", "--maxWorkers=1", "--reporter=json", "--outputFile", reportPath,
+      "--testNamePattern", `${escapeTestName(MARKETING_OBJECTION_TEST_NAME)}$`, testFile,
+    ], ctx.cwd, {
+      PATH: ctx.env.PATH,
+      HOME: ctx.env.HOME,
+      TMPDIR: ctx.env.TMPDIR,
+      USER: userInfo().username,
+      OBSERVATORY_PG_PORT: String(port),
+      LIVE_TEST_EXISTING_POSTGRES_ONLY: "1",
+      MARKETING_TEST_USE_EXISTING_PG: "1",
+      REQUIRE_PG: "1",
+      [MARKETING_OBJECTION_OUTPUT]: wirePath,
+    });
+    const report = existsSync(reportPath) ? decodeVitestReport(readFileSync(reportPath, "utf8")) : Option.none();
+    const test = Option.isSome(report)
+      ? report.value.testResults.find(file => file.name === resolveRepoFile(ctx.cwd, testFile))
+      : undefined;
+    const digest = existsSync(wirePath) ? readFileSync(wirePath, "utf8") : "";
+    const passed = proc.exitCode === 0 && /^[a-f0-9]{64}$/.test(digest) &&
+      test?.assertionResults.some(result => result.title === MARKETING_OBJECTION_TEST_NAME && result.status === "passed");
+    return {
+      status: passed ? "manual_pending" : "failed",
+      summary: passed
+        ? "The named Marketing HTTP and PostgreSQL test passed. Record the reviewed live evidence separately."
+        : `The named Marketing objection test or its request digest did not pass (exit ${proc.exitCode}). ${failureExcerpt(proc.stderr, proc.stdout)}`.trim(),
+      command: proc.commandLine,
+      exitCode: proc.exitCode,
+      checklist: ctx.caseDef.checklist,
+      details: passed ? { verifiedTest: MARKETING_OBJECTION_TEST_NAME, fixtureWireSha256: digest } : undefined,
+    };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+};
+
+const marketingCacheAcceptance: ProbeHandler = async ctx => {
+  const port = localPostgresPort(ctx.env);
+  if (port === undefined || !await checkTcpPort("127.0.0.1", port)) {
+    return {
+      status: "blocked",
+      summary: "Use a running local test Postgres on a valid OBSERVATORY_PG_PORT other than 54329.",
+    };
+  }
+
+  const surplusKey = ctx.env.SURPLUS_API_KEY?.trim();
+  if (surplusKey && (ctx.remainingRequests < MARKETING_CACHE_REQUESTS ||
+    ctx.remainingBudgetUsd < MARKETING_CACHE_BUDGET_USD)) {
+    return { status: "blocked", summary: "Reserve two Surplus requests and USD 0.01 before running the Marketing cache test." };
+  }
+
+  const dir = mkdtempSync(join(tmpdir(), "network-marketing-cache-"));
+  try {
+    const reportPath = join(dir, "vitest.json");
+    const receiptPath = join(dir, "surplus.json");
+    const testFile = "apps/marketing/test/marketing.integration.test.ts";
+    const proc = runSubprocess(process.execPath, [
+      "node_modules/vitest/vitest.mjs", "run", "--configLoader", "runner", "--no-cache",
+      "--project", "integration", "--maxWorkers=1", "--reporter=json", "--outputFile", reportPath,
+      "--testNamePattern", `${escapeTestName(MARKETING_CACHE_TEST_NAME)}$`, testFile,
+    ], ctx.cwd, {
+      PATH: ctx.env.PATH,
+      HOME: ctx.env.HOME,
+      USER: ctx.env.USER,
+      TMPDIR: ctx.env.TMPDIR,
+      OBSERVATORY_PG_PORT: String(port),
+      LIVE_TEST_EXISTING_POSTGRES_ONLY: "1",
+      ...(surplusKey ? {
+        LIVE_TEST_MARKETING_CACHE_RECEIPT: receiptPath,
+        SURPLUS_API_KEY: surplusKey,
+        LLM_MAX_RETRIES: "0",
+      } : {}),
+    });
+    const reports = proc.exitCode === 0 && existsSync(reportPath)
+      ? readMarketingCacheTestReport(readFileSync(reportPath, "utf8")).testResults : [];
+    const assertions = reports.find(report => report.name === resolveRepoFile(ctx.cwd, testFile))?.assertionResults;
+    const passed = assertions?.some(test => test.title === MARKETING_CACHE_TEST_NAME && test.status === "passed");
+    const attempts = surplusKey && existsSync(receiptPath)
+      ? readMarketingCacheAttempts(readFileSync(receiptPath, "utf8")) : [];
+    const verifiedLiveReceipt = Boolean(passed && surplusKey && attempts.length === MARKETING_CACHE_REQUESTS &&
+      attempts.every(attempt => attempt.requestHash === attempts[0]?.requestHash && attempt.status === 200 &&
+        attempt.model === DEFAULT_MODEL && attempt.providerReportedCost && attempt.costMicros > 0));
+    const completed = passed && (!surplusKey || verifiedLiveReceipt);
+    const total = (key: "costMicros" | "promptTokens" | "cachedPromptTokens" | "completionTokens" | "reasoningTokens" | "latencyMs") =>
+      attempts.reduce((sum, attempt) => sum + attempt[key], 0);
+    return {
+      status: completed ? "manual_pending" : "failed",
+      summary: verifiedLiveReceipt
+        ? "Two real Surplus misses and both cost ledgers reconcile. Contact replays and deterministic routes made no provider requests. Staged acceptance remains open."
+        : completed
+          ? "The named Marketing HTTP and Postgres fixture passed. A Surplus credential is required for the live receipt."
+          : `The named Marketing cache test or its live receipt did not pass (exit ${proc.exitCode}).`,
+      command: proc.commandLine,
+      exitCode: proc.exitCode,
+      needsScriptReview: !completed,
+      checklist: ctx.caseDef.checklist,
+      telemetry: attempts.length ? {
+        provider: "surplus", model: DEFAULT_MODEL, requests: attempts.length,
+        cacheHits: verifiedLiveReceipt ? 2 : 0, cacheMisses: attempts.length,
+        promptTokens: total("promptTokens"), cachedPromptTokens: total("cachedPromptTokens"),
+        completionTokens: total("completionTokens"), reasoningTokens: total("reasoningTokens"),
+        costMicro: total("costMicros"), costUsd: total("costMicros") / 1_000_000,
+        latencyMsAvg: Math.round(total("latencyMs") / attempts.length), fallbacks: 0,
+      } : undefined,
+      details: {
+        ...(passed ? { verifiedTest: MARKETING_CACHE_TEST_NAME } : {}),
+        verifiedLiveReceipt,
+        ...(attempts.length ? { providerStatuses: attempts.map(attempt => attempt.status), sameRequestHash: attempts.length === 2 &&
+          attempts[0]?.requestHash === attempts[1]?.requestHash } : {}),
+      },
+    };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+};
+
+const venueCatalogAudit: ProbeHandler = async ctx => {
+  const port = localPostgresPort(ctx.env);
+  if (port === undefined || !await checkTcpPort("127.0.0.1", port)) {
+    return {
+      status: "blocked",
+      summary: "The venue audit needs a running local test Postgres on a valid OBSERVATORY_PG_PORT other than 54329.",
+    };
+  }
+
+  const dir = mkdtempSync(join(tmpdir(), "network-venue-audit-"));
+  try {
+    const reportPath = join(dir, "vitest.json");
+    const testFile = "packages/platform/test/venues-five-cities.pg.test.ts";
+    const pattern = VENUE_AUDIT_TESTS.map(name => name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|");
+    const proc = runSubprocess(process.execPath, [
+      "node_modules/vitest/vitest.mjs", "run", "--configLoader", "runner", "--no-cache",
+      "--project", "integration", "--maxWorkers=1", "--reporter=json", "--outputFile", reportPath,
+      "--testNamePattern", `(?:${pattern})$`, testFile,
+    ], ctx.cwd, {
+      PATH: ctx.env.PATH,
+      HOME: ctx.env.HOME,
+      USER: userInfo().username,
+      TMPDIR: ctx.env.TMPDIR,
+      OBSERVATORY_PG_PORT: String(port),
+      LIVE_TEST_EXISTING_POSTGRES_ONLY: "1",
+    });
+    const report = existsSync(reportPath) ? decodeVitestReport(readFileSync(reportPath, "utf8")) : Option.none();
+    const test = Option.isSome(report)
+      ? report.value.testResults.find(result => result.name === resolveRepoFile(ctx.cwd, testFile))
+      : undefined;
+    const passedTests = test?.assertionResults.filter(assertion => assertion.status === "passed").map(assertion => assertion.title) ?? [];
+    const passed = proc.exitCode === 0 && passedTests.length === VENUE_AUDIT_TESTS.length &&
+      VENUE_AUDIT_TESTS.every(name => passedTests.includes(name));
+    return {
+      status: passed ? "manual_pending" : "failed",
+      summary: passed
+        ? "The named Postgres seed and red-line checks passed in all five cities. Record venue spot checks before sign-off."
+        : `The named Postgres venue checks did not pass (${passedTests.length}/${VENUE_AUDIT_TESTS.length}, exit ${proc.exitCode}). ${failureExcerpt(proc.stderr, proc.stdout)}`.trim(),
+      command: proc.commandLine,
+      exitCode: proc.exitCode,
+      safety: emptySafety(),
+      needsScriptReview: !passed,
+      checklist: ctx.caseDef.checklist,
+      details: { verifiedTests: passedTests },
+    };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+};
+
+const NYC_PAIR_ORIGINS = ["engine", "request"] as const;
+const NYC_PAIR_PURPOSES = ["review", "actor"] as const;
+const NYC_PAIR_TEST = "LT-CORE-14 qualifies the reviewed NYC pair";
+const NYC_PAIR_TEST_FILE = "packages/network/test/service.test.ts";
+const NYC_PAIR_REQUESTS = NYC_PAIR_ORIGINS.length * NYC_PAIR_PURPOSES.length;
+
+const nonnegativeInteger = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
+const optionalDiagnostic = <S extends Schema.Constraint>(schema: S) =>
+  Schema.optionalKey(Schema.catchDecoding<S>(() => Effect.succeed(Option.none()))(schema));
+const nycPairOrigin = Schema.Literals(NYC_PAIR_ORIGINS);
+const decodeNycPairLine = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Union([
+  Schema.Struct({
+    origin: nycPairOrigin,
+    purpose: Schema.Literals(NYC_PAIR_PURPOSES),
+    provider: Schema.Literals(["surplus", "openai"]),
+    model: Schema.String,
+    status: nonnegativeInteger,
+    costMicro: nonnegativeInteger,
+    promptTokens: nonnegativeInteger,
+    completionTokens: nonnegativeInteger,
+    latencyMs: optionalDiagnostic(nonnegativeInteger),
+    transportError: optionalDiagnostic(Schema.Literals(LLM_TRANSPORT_ERRORS)),
+  }),
+  Schema.Struct({
+    origin: nycPairOrigin,
+    verdict: Schema.Literals(["approve", "flag", "undecided", "cannot_run"]),
+    promptVersion: Schema.String,
+    qualified: Schema.Boolean,
+  }),
+])));
+const decodeNycPairTestReport = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Struct({
+  testResults: Schema.Array(Schema.Struct({
+    name: Schema.String,
+    assertionResults: Schema.Array(Schema.Struct({ title: Schema.String, status: Schema.String })),
+  })),
+})));
+
+const nycPairAcceptance: ProbeHandler = async ctx => {
+  const budgetUsd = ctx.caseDef.estimatedMaxUsd;
+  if (ctx.remainingBudgetUsd < budgetUsd || ctx.remainingRequests < NYC_PAIR_REQUESTS) {
+    return { status: "blocked", summary: "The NYC pair check needs its full budget and four model requests." };
+  }
+
+  const surplusKey = ctx.env.SURPLUS_API_KEY?.trim();
+  const openaiKey = ctx.env.OPENAI_API_KEY?.trim();
+  if (!surplusKey && !openaiKey) {
+    return { status: "blocked", summary: "The NYC pair check needs a real review and actor provider." };
+  }
+
+  const port = Number(ctx.env.OBSERVATORY_PG_PORT?.trim() || 54339);
+  if (!Number.isInteger(port) || port <= 0 || port > 65535 || port === 54329 || !await checkTcpPort("127.0.0.1", port)) {
+    return { status: "blocked", summary: "The NYC pair check needs an already running local test Postgres." };
+  }
+
+  const dir = mkdtempSync(join(tmpdir(), "network-nyc-pair-"));
+  try {
+    const cwd = realpathSync(ctx.cwd);
+    const reportPath = join(dir, "vitest.json");
+    const receiptPath = join(dir, "receipts.ndjson");
+    const provider = surplusKey ? "surplus" : "openai";
+    const proc = runSubprocess(process.execPath, [
+      "node_modules/vitest/vitest.mjs", "run", "--configLoader", "runner", "--no-cache",
+      "--project", "integration", "--maxWorkers", "1", "--reporter=json", "--outputFile", reportPath,
+      "--testNamePattern", NYC_PAIR_TEST, NYC_PAIR_TEST_FILE,
+    ], cwd, {
+      PATH: ctx.env.PATH,
+      HOME: ctx.env.HOME,
+      USER: ctx.env.USER,
+      TMPDIR: ctx.env.TMPDIR,
+      OBSERVATORY_PG_PORT: String(port),
+      REQUIRE_PG: "1",
+      LLM_MAX_RETRIES: "0",
+      NETWORK_LT_CORE_14_RECEIPT: receiptPath,
+      NETWORK_LT_CORE_14_BUDGET_USD: String(budgetUsd),
+      ...(surplusKey ? { SURPLUS_API_KEY: surplusKey } : { OPENAI_API_KEY: openaiKey }),
+    }, 660_000);
+
+    const lines = existsSync(receiptPath) ? readFileSync(receiptPath, "utf8").trim().split(/\r?\n/) : [];
+    const decoded = lines.map(line => decodeNycPairLine(line));
+    const records = decoded.flatMap(record => Option.isSome(record) ? [record.value] : []);
+    const attempts = records.filter(record => "purpose" in record);
+    const outcomes = records.filter(record => "verdict" in record);
+    const costMicro = attempts.reduce((sum, attempt) => sum + attempt.costMicro, 0);
+    const report = existsSync(reportPath)
+      ? decodeNycPairTestReport(readFileSync(reportPath, "utf8")) : Option.none();
+    const exactFile = Option.getOrUndefined(report)?.testResults.find(test => test.name === resolve(cwd, NYC_PAIR_TEST_FILE));
+
+    const successful = (origin: typeof NYC_PAIR_ORIGINS[number], purpose: typeof NYC_PAIR_PURPOSES[number]) =>
+      attempts.filter(attempt => attempt.origin === origin && attempt.purpose === purpose &&
+        attempt.provider === provider && attempt.model === DEFAULT_MODEL && attempt.status === 200).length === 1;
+    const evidenceComplete = records.length === lines.length && attempts.length === NYC_PAIR_REQUESTS &&
+      outcomes.length === NYC_PAIR_ORIGINS.length && costMicro <= Math.round(budgetUsd * 1_000_000);
+    const passed = proc.exitCode === 0 && evidenceComplete && NYC_PAIR_ORIGINS.every(origin => {
+      const tests = exactFile?.assertionResults.filter(test => test.title === `${NYC_PAIR_TEST} (${origin})`);
+      return tests?.length === 1 && tests[0]?.status === "passed" &&
+        outcomes.some(outcome => outcome.origin === origin && outcome.verdict === "approve" &&
+          outcome.qualified && outcome.promptVersion === REVIEW_JUDGE_PROMPT_VERSION) &&
+        NYC_PAIR_PURPOSES.every(purpose => successful(origin, purpose));
+    });
+    const held = outcomes.filter(outcome => outcome.verdict !== "approve" && !outcome.qualified &&
+      outcome.promptVersion === REVIEW_JUDGE_PROMPT_VERSION && successful(outcome.origin, "review"));
+    return {
+      status: passed ? "passed" : held.length ? "blocked" : "failed",
+      summary: passed ? "Both reviewed NYC pair origins passed the signed order and private counter checks."
+        : held.length ? "A real review held a NYC pair. The live case remains incomplete."
+        : "The NYC pair check did not produce two passing signed journeys and all four model receipts.",
+      command: proc.commandLine,
+      exitCode: proc.exitCode,
+      telemetry: {
+        provider, model: DEFAULT_MODEL, requests: attempts.length, cacheHits: 0, cacheMisses: attempts.length,
+        promptTokens: attempts.reduce((sum, attempt) => sum + attempt.promptTokens, 0),
+        cachedPromptTokens: 0, completionTokens: attempts.reduce((sum, attempt) => sum + attempt.completionTokens, 0),
+        reasoningTokens: 0, costMicro, costUsd: costMicro / 1_000_000, latencyMsAvg: 0, fallbacks: 0,
+      },
+      details: { attempts, outcomes },
+    };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+};
+
 const securitySuiteProbe: ProbeHandler = async ctx => {
   const proc = runSubprocess("pnpm", ["run", "security"], ctx.cwd, ctx.env, 600_000);
   const passed = proc.exitCode === 0;
@@ -1254,6 +1826,547 @@ const securitySuiteProbe: ProbeHandler = async ctx => {
   };
 };
 
+const vitestResultsSchema = Schema.fromJsonString(Schema.Struct({
+  testResults: Schema.Array(Schema.Struct({
+    name: Schema.String,
+    assertionResults: Schema.Array(Schema.Struct({ title: Schema.String, status: Schema.String })),
+  })),
+}));
+const readVitestResults = Schema.decodeUnknownSync(vitestResultsSchema);
+const tryReadVitestResults = Schema.decodeUnknownOption(vitestResultsSchema);
+
+const accountErasureAcceptance: ProbeHandler = async ctx => {
+  const port = localPostgresPort(ctx.env);
+  if (port === undefined || !await checkTcpPort("127.0.0.1", port)) {
+    return { status: "blocked", summary: "Use a running local test Postgres on a valid OBSERVATORY_PG_PORT other than 54329." };
+  }
+  const dir = mkdtempSync(join(tmpdir(), "network-account-erasure-"));
+  try {
+    const reportPath = join(dir, "vitest.json");
+    const files = Object.entries(ACCOUNT_ERASURE_TESTS);
+    const titles = files.flatMap(([, tests]) => [...tests]);
+    const pattern = `(?:${titles.map(title => title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})$`;
+    const proc = runSubprocess(process.execPath, [
+      "node_modules/vitest/vitest.mjs", "run", "--configLoader", "runner", "--no-cache",
+      "--project", "integration", "--project", "e2e", "--maxWorkers=1",
+      "--reporter=json", "--outputFile", reportPath, "--testNamePattern", pattern, ...files.map(([file]) => file),
+    ], ctx.cwd, {
+      PATH: ctx.env.PATH, HOME: ctx.env.HOME, USER: ctx.env.USER, TMPDIR: ctx.env.TMPDIR,
+      OBSERVATORY_PG_PORT: String(port), REQUIRE_PG: "1",
+      OBSERVATORY_TEST_REQUIRE_RUNNING_PG: "1", LIVE_TEST_EXISTING_POSTGRES_ONLY: "1",
+    }, 600_000);
+    const reports = proc.exitCode === 0 && existsSync(reportPath)
+      ? readVitestResults(readFileSync(reportPath, "utf8")).testResults : [];
+    const verifiedTests = files.flatMap(([file, tests]) => {
+      const assertions = reports.find(report => report.name === resolveRepoFile(ctx.cwd, file))?.assertionResults;
+      return tests.filter(title => assertions?.some(test => test.title === title && test.status === "passed"));
+    });
+    const passed = verifiedTests.length === titles.length;
+    return {
+      status: passed ? "manual_pending" : "failed",
+      summary: passed
+        ? `${titles.length} named local erasure and retention tests passed. Record the staged private R2 evidence to complete ${ctx.caseDef.id}.`
+        : `${verifiedTests.length} of ${titles.length} required local tests passed. ${failureExcerpt(proc.stderr, proc.stdout)}`.trim(),
+      command: proc.commandLine,
+      exitCode: proc.exitCode,
+      needsScriptReview: !passed,
+      details: { verifiedTests },
+    };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+};
+
+const marketingLockdownAcceptance: ProbeHandler = async ctx => {
+  const port = localPostgresPort(ctx.env);
+  if (port === undefined || !await checkTcpPort("127.0.0.1", port)) {
+    return { status: "blocked", summary: "Use running loopback PostgreSQL on OBSERVATORY_PG_PORT other than 54329." };
+  }
+  const dir = mkdtempSync(join(tmpdir(), "network-marketing-lockdown-"));
+  try {
+    const reportPath = join(dir, "vitest.json");
+    const pattern = `(?:${MARKETING_LOCKDOWN_TESTS.map(title => title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})$`;
+    const proc = runSubprocess(process.execPath, [
+      "node_modules/vitest/vitest.mjs", "run", "--configLoader", "runner", "--no-cache",
+      "--project", "integration", "--maxWorkers=1", "--reporter=json", "--outputFile", reportPath,
+      "--testNamePattern", pattern, MARKETING_LOCKDOWN_TEST_FILE,
+    ], ctx.cwd, {
+      PATH: ctx.env.PATH, HOME: ctx.env.HOME, USER: ctx.env.USER, TMPDIR: ctx.env.TMPDIR,
+      OBSERVATORY_PG_PORT: String(port), MARKETING_TEST_USE_EXISTING_PG: "1",
+      LIVE_TEST_EXISTING_POSTGRES_ONLY: "1", REQUIRE_PG: "1",
+    }, 600_000);
+    const reports = existsSync(reportPath)
+      ? readVitestResults(readFileSync(reportPath, "utf8")).testResults : [];
+    const assertions = reports.find(report => report.name === resolveRepoFile(ctx.cwd, MARKETING_LOCKDOWN_TEST_FILE))?.assertionResults;
+    const verifiedTests = MARKETING_LOCKDOWN_TESTS.filter(title =>
+      assertions?.some(result => result.title === title && result.status === "passed"));
+    const passed = proc.exitCode === 0 && verifiedTests.length === MARKETING_LOCKDOWN_TESTS.length;
+    return {
+      status: passed ? "manual_pending" : "failed",
+      summary: passed
+        ? "The exact CPA and STOP ceilings and the full campaign lockdown passed locally. Staged evidence and maintainer acceptance are pending."
+        : `${verifiedTests.length} of ${MARKETING_LOCKDOWN_TESTS.length} required lockdown tests passed. ${failureExcerpt(proc.stderr, proc.stdout)}`.trim(),
+      command: proc.commandLine,
+      exitCode: proc.exitCode,
+      needsScriptReview: !passed,
+      details: { verifiedTests },
+    };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+};
+
+const externalEventReviewAcceptance: ProbeHandler = async ctx => {
+  const port = localPostgresPort(ctx.env);
+  if (port === undefined || !await checkTcpPort("127.0.0.1", port)) {
+    return { status: "blocked", summary: "External event acceptance requires a running loopback test PostgreSQL." };
+  }
+  const dir = mkdtempSync(join(tmpdir(), "network-external-event-review-"));
+  try {
+    const reportPath = join(dir, "results.json");
+    const files = Object.entries(EXTERNAL_EVENT_REVIEW_TESTS);
+    const titles = EXTERNAL_EVENT_REVIEW_TEST_TITLES.map(title => title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+    const proc = runSubprocess(process.execPath, [
+      "node_modules/vitest/vitest.mjs", "run", "--configLoader", "runner", "--no-cache",
+      "--project", "integration", "--maxWorkers=1", "--reporter=json", "--outputFile", reportPath,
+      "--testNamePattern", "(?:" + titles.join("|") + ")$", ...files.map(([file]) => file),
+    ], ctx.cwd, {
+      PATH: ctx.env.PATH, USER: ctx.env.USER, TMPDIR: ctx.env.TMPDIR,
+      OBSERVATORY_PG_PORT: String(port), LIVE_TEST_EXISTING_POSTGRES_ONLY: "1", REQUIRE_PG: "1",
+    }, 600_000);
+    const reports = existsSync(reportPath) ? readVitestResults(readFileSync(reportPath, "utf8")).testResults : [];
+    const cwd = realpathSync(ctx.cwd);
+    const verifiedTests = files.flatMap(([file, required]) => {
+      const assertions = reports.find(report => report.name === resolve(cwd, file))?.assertionResults;
+      return required.filter(title => assertions?.some(assertion => assertion.title === title && assertion.status === "passed"));
+    });
+    const passed = proc.exitCode === 0 && verifiedTests.length === titles.length;
+    return {
+      status: passed ? "manual_pending" : "failed",
+      summary: passed
+        ? "The local staff publication, quorum sweep and urgent notice checks passed. Staged acceptance is pending."
+        : `${verifiedTests.length} of ${titles.length} required external event tests passed (exit ${proc.exitCode}).`,
+      command: proc.commandLine, exitCode: proc.exitCode, needsScriptReview: !passed, details: { verifiedTests },
+    };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+};
+
+const backendHealthAcceptance: ProbeHandler = async ctx => {
+  const port = localPostgresPort(ctx.env);
+  if (port === undefined || !await checkTcpPort("127.0.0.1", port)) {
+    return { status: "blocked", summary: "Use a running local test Postgres on a valid OBSERVATORY_PG_PORT other than 54329." };
+  }
+  const dir = mkdtempSync(join(tmpdir(), "network-live-backend-health-"));
+  try {
+    const reportPath = join(dir, "results.json");
+    const files = Object.entries(BACKEND_HEALTH_TESTS);
+    const titles = files.flatMap(([, tests]) => [...tests]);
+    const pattern = `(?:${titles.map(title => title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})$`;
+    const proc = runSubprocess(process.execPath, [
+      "node_modules/vitest/vitest.mjs", "run", "--configLoader", "runner", "--no-cache", "--project", "integration", "--maxWorkers=1",
+      "--reporter=json", `--outputFile=${reportPath}`, "--testNamePattern", pattern, ...files.map(([file]) => file),
+    ], ctx.cwd, {
+      PATH: ctx.env.PATH, HOME: ctx.env.HOME, USER: ctx.env.USER, TMPDIR: ctx.env.TMPDIR,
+      OBSERVATORY_PG_PORT: String(port), OBSERVATORY_TEST_REQUIRE_RUNNING_PG: "1",
+      LIVE_TEST_EXISTING_POSTGRES_ONLY: "1", REQUIRE_PG: "1",
+    }, 600_000);
+    const reports = existsSync(reportPath) ? readVitestResults(readFileSync(reportPath, "utf8")).testResults : [];
+    const verifiedTests = files.flatMap(([file, tests]) => {
+      const assertions = reports.find(report => report.name === resolveRepoFile(ctx.cwd, file))?.assertionResults;
+      return tests.filter(title => assertions?.some(test => test.title === title && test.status === "passed"));
+    });
+    const passed = proc.exitCode === 0 && verifiedTests.length === titles.length;
+    return {
+      status: passed ? "manual_pending" : "failed",
+      summary: passed
+        ? "Both local backend health fault and recovery checks passed. The authorized staging rehearsal remains pending."
+        : `${verifiedTests.length}/${titles.length} named local backend health checks passed (exit ${proc.exitCode}). ${failureExcerpt(proc.stderr, proc.stdout)}`.trim(),
+      command: proc.commandLine,
+      exitCode: proc.exitCode,
+      needsScriptReview: !passed,
+      details: { verifiedTests },
+    };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+};
+
+const publicParksAcceptance: ProbeHandler = async ctx => {
+  const port = localPostgresPort(ctx.env);
+  if (port === undefined || !await checkTcpPort("127.0.0.1", port)) {
+    return { status: "blocked", summary: "Use a running local test Postgres on a valid OBSERVATORY_PG_PORT other than 54329." };
+  }
+  const dir = mkdtempSync(join(tmpdir(), "network-live-public-parks-"));
+  try {
+    const reportPath = join(dir, "results.json");
+    const files = Object.entries(PUBLIC_PARKS_TESTS);
+    const titles = files.flatMap(([, tests]) => [...tests]);
+    const filter = `(?:${titles.map(title => title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})$`;
+    const proc = runSubprocess(process.execPath, [
+      "node_modules/vitest/vitest.mjs", "run", "--configLoader", "runner", "--no-cache", "--project", "integration", "--maxWorkers=1",
+      "--reporter=json", "--outputFile", reportPath, "--testNamePattern", filter, ...files.map(([file]) => file),
+    ], ctx.cwd, {
+      PATH: ctx.env.PATH, HOME: ctx.env.HOME, USER: ctx.env.USER, TMPDIR: ctx.env.TMPDIR,
+      OBSERVATORY_PG_PORT: String(port), OBSERVATORY_TEST_REQUIRE_RUNNING_PG: "1",
+      LIVE_TEST_EXISTING_POSTGRES_ONLY: "1", REQUIRE_PG: "1",
+    }, 600_000);
+    const reports = existsSync(reportPath) ? readVitestResults(readFileSync(reportPath, "utf8")).testResults : [];
+    const cwd = realpathSync(ctx.cwd);
+    const verifiedTests = files.flatMap(([file, tests]) => {
+      const assertions = reports.find(report => report.name === resolve(cwd, file))?.assertionResults;
+      return tests.filter(title => assertions?.some(test => test.title === title && test.status === "passed"));
+    });
+    const passed = proc.exitCode === 0 && verifiedTests.length === titles.length;
+    return {
+      status: passed ? "manual_pending" : "failed",
+      summary: passed
+        ? "The named local public catalog and signed solo concierge tests passed. Authorized staged evidence remains pending."
+        : `${verifiedTests.length}/${titles.length} named local public Parks tests passed (exit ${proc.exitCode}).`,
+      command: proc.commandLine,
+      exitCode: proc.exitCode,
+      needsScriptReview: !passed,
+      details: { verifiedTests },
+    };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+};
+
+const proxyRotationAcceptance: ProbeHandler = async ctx => {
+  const dir = mkdtempSync(join(tmpdir(), "network-proxy-rotation-"));
+  try {
+    const reportPath = join(dir, "results.json");
+    const proc = runSubprocess(process.execPath, [
+      "node_modules/vitest/vitest.mjs", "run", "--configLoader", "runner", "--no-cache",
+      "--project", "integration", "--maxWorkers=1", "--reporter=json", "--outputFile", reportPath,
+      "--testNamePattern", `${escapeTestName(PROXY_ROTATION_TEST)}$`, PROXY_ROTATION_TEST_FILE,
+    ], ctx.cwd, { PATH: ctx.env.PATH, HOME: ctx.env.HOME, USER: ctx.env.USER, TMPDIR: ctx.env.TMPDIR }, 600_000);
+    const reports = existsSync(reportPath) ? readVitestResults(readFileSync(reportPath, "utf8")).testResults : [];
+    const reportFile = resolve(realpathSync(ctx.cwd), PROXY_ROTATION_TEST_FILE);
+    const passed = proc.exitCode === 0 && reports.some(report =>
+      report.name === reportFile && report.assertionResults.some(test => test.title === PROXY_ROTATION_TEST && test.status === "passed"));
+    return {
+      status: passed ? "manual_pending" : "failed",
+      summary: passed
+        ? "All four local sites passed the overlap and retirement fixture. Authorized staging rotation evidence remains pending."
+        : "The named local proxy rotation fixture did not pass.",
+      command: proc.commandLine,
+      exitCode: proc.exitCode,
+      needsScriptReview: !passed,
+      details: passed ? { verifiedTest: PROXY_ROTATION_TEST } : {},
+    };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+};
+
+const matchmakerRoutingAcceptance: ProbeHandler = async ctx => {
+  const port = localPostgresPort(ctx.env);
+  if (port === undefined || !await checkTcpPort("127.0.0.1", port)) {
+    return { status: "blocked", summary: "Use a running local test Postgres on a valid OBSERVATORY_PG_PORT other than 54329." };
+  }
+  const dir = mkdtempSync(join(tmpdir(), "network-live-matchmaker-routing-"));
+  try {
+    const reportPath = join(dir, "results.json");
+    const proc = runSubprocess(process.execPath, [
+      "node_modules/vitest/vitest.mjs", "run", "--configLoader", "runner", "--no-cache", "--project", "integration", "--maxWorkers=1",
+      "--reporter=json", `--outputFile=${reportPath}`, "--testNamePattern", `${escapeTestName(MATCHMAKER_ROUTING_TEST)}$`, MATCHMAKER_ROUTING_TEST_FILE,
+    ], ctx.cwd, {
+      PATH: ctx.env.PATH, HOME: ctx.env.HOME, USER: ctx.env.USER, TMPDIR: ctx.env.TMPDIR,
+      OBSERVATORY_PG_PORT: String(port), OBSERVATORY_TEST_REQUIRE_RUNNING_PG: "1",
+      LIVE_TEST_EXISTING_POSTGRES_ONLY: "1", REQUIRE_PG: "1",
+    }, 600_000);
+    const reports = proc.exitCode === 0 && existsSync(reportPath)
+      ? readVitestResults(readFileSync(reportPath, "utf8")).testResults : [];
+    const assertions = reports.find(report => report.name === resolveRepoFile(ctx.cwd, MATCHMAKER_ROUTING_TEST_FILE))?.assertionResults;
+    const passed = assertions?.some(test => test.title === MATCHMAKER_ROUTING_TEST && test.status === "passed") ?? false;
+    return {
+      status: passed ? "manual_pending" : "failed",
+      summary: passed
+        ? "PostgreSQL ownership and expiry and in-memory cap transitions passed. Durable serving enforcement remains pending."
+        : `The named matchmaker routing fixture did not pass (exit ${proc.exitCode}). ${failureExcerpt(proc.stderr, proc.stdout)}`.trim(),
+      command: proc.commandLine,
+      exitCode: proc.exitCode,
+      needsScriptReview: !passed,
+      details: passed ? { verifiedTest: MATCHMAKER_ROUTING_TEST } : undefined,
+    };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+};
+
+const marketingQueuePressureAcceptance: ProbeHandler = async ctx => {
+  const port = localPostgresPort(ctx.env);
+  if (port === undefined || !await checkTcpPort("127.0.0.1", port)) {
+    return { status: "blocked", summary: "Marketing queue pressure acceptance requires a running loopback test PostgreSQL." };
+  }
+  const file = "apps/marketing/test/marketing.integration.test.ts";
+  const dir = mkdtempSync(join(tmpdir(), "network-marketing-queue-pressure-"));
+  try {
+    const reportPath = join(dir, "results.json");
+    const title = MARKETING_QUEUE_PRESSURE_TEST_NAME;
+    const pattern = title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "$";
+    const proc = runSubprocess(process.execPath, [
+      "node_modules/vitest/vitest.mjs", "run", "--configLoader", "runner", "--no-cache",
+      "--project", "integration", "--maxWorkers=1", "--reporter=json", "--outputFile", reportPath,
+      "--testNamePattern", pattern, file,
+    ], ctx.cwd, {
+      PATH: ctx.env.PATH, HOME: ctx.env.HOME, USER: ctx.env.USER, TMPDIR: ctx.env.TMPDIR,
+      OBSERVATORY_PG_PORT: String(port), LIVE_TEST_EXISTING_POSTGRES_ONLY: "1", MARKETING_TEST_USE_EXISTING_PG: "1", REQUIRE_PG: "1",
+    }, 600_000);
+    const reports = proc.exitCode === 0 && existsSync(reportPath)
+      ? readVitestResults(readFileSync(reportPath, "utf8")).testResults : [];
+    const assertions = reports.find(report => report.name === resolve(realpathSync(ctx.cwd), file))?.assertionResults;
+    const passed = assertions?.some(assertion => assertion.title === title && assertion.status === "passed") ?? false;
+    return {
+      status: passed ? "manual_pending" : "failed",
+      summary: passed
+        ? "The named local queue pressure, hysteresis and intake checks passed. Staged acceptance is pending."
+        : `The required queue pressure test did not pass (exit ${proc.exitCode}). ${failureExcerpt(proc.stderr, proc.stdout)}`.trim(),
+      command: proc.commandLine,
+      exitCode: proc.exitCode,
+      needsScriptReview: !passed,
+      details: { verifiedTests: passed ? [title] : [], unverifiedTests: passed ? [] : [title] },
+    };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+};
+
+const marketingPlaybookIntakeAcceptance: ProbeHandler = async ctx => {
+  const title = MARKETING_PLAYBOOK_INTAKE_TESTS.get(ctx.caseDef.id);
+  if (!title) return { status: "failed", summary: "No named Marketing test is configured for this case." };
+  const port = localPostgresPort(ctx.env);
+  if (port === undefined || !await checkTcpPort("127.0.0.1", port)) {
+    return { status: "blocked", summary: "Use running loopback test PostgreSQL on OBSERVATORY_PG_PORT." };
+  }
+  const dir = mkdtempSync(join(tmpdir(), "network-marketing-acceptance-"));
+  try {
+    const reportPath = join(dir, "results.json");
+    const filter = title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "$";
+    const proc = runSubprocess(process.execPath, [
+      "node_modules/vitest/vitest.mjs", "run", "--configLoader", "runner", "--no-cache",
+      "--project", "integration", "--maxWorkers=1", "--reporter=json", "--outputFile", reportPath,
+      "--testNamePattern", filter, MARKETING_PLAYBOOK_INTAKE_TEST_FILE,
+    ], ctx.cwd, {
+      PATH: ctx.env.PATH, USER: ctx.env.USER, TMPDIR: ctx.env.TMPDIR,
+      OBSERVATORY_PG_PORT: String(port), MARKETING_TEST_USE_EXISTING_PG: "1", REQUIRE_PG: "1",
+    }, 600_000);
+    const reports = proc.exitCode === 0 && existsSync(reportPath)
+      ? readVitestResults(readFileSync(reportPath, "utf8")).testResults : [];
+    const file = resolve(realpathSync(ctx.cwd), MARKETING_PLAYBOOK_INTAKE_TEST_FILE);
+    const passed = reports.find(report => report.name === file)?.assertionResults.some(
+      assertion => assertion.title === title && assertion.status === "passed",
+    ) === true;
+    return {
+      status: passed ? "manual_pending" : "failed",
+      summary: passed
+        ? "The named local Marketing HTTP and PostgreSQL check passed. Staged acceptance is pending."
+        : `The required Marketing check did not pass (test exit ${proc.exitCode}).`,
+      command: proc.commandLine, exitCode: proc.exitCode, needsScriptReview: !passed,
+      details: { verifiedTests: passed ? [title] : [] },
+    };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+};
+
+async function observatoryAcceptance(
+  ctx: ProbeContext,
+  testsByFile: Readonly<Record<string, readonly string[]>>,
+  subject: string,
+): Promise<ProbeResult> {
+  const port = configuredPostgresPort(ctx.env);
+  if (!validLocalPostgresPort(port)) {
+    return { status: "blocked", summary: "Set OBSERVATORY_PG_PORT to a valid local test port other than the reserved port 54329." };
+  }
+  if (!await checkTcpPort("127.0.0.1", port)) {
+    return { status: "blocked", summary: `Local Observatory acceptance requires Postgres on 127.0.0.1:${port}.` };
+  }
+  const fixtureEnv = {
+    PATH: ctx.env.PATH, HOME: ctx.env.HOME, USER: ctx.env.USER, TMPDIR: ctx.env.TMPDIR,
+    OBSERVATORY_PG_PORT: String(port), OBSERVATORY_TEST_REQUIRE_RUNNING_PG: "1",
+  };
+  const dir = mkdtempSync(join(tmpdir(), "network-live-observatory-"));
+  try {
+    const reportPath = join(dir, "results.json");
+    const files = Object.entries(testsByFile);
+    const titles = files.flatMap(([, tests]) => [...tests]);
+    const pattern = `(?:${titles.map(title => title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})$`;
+    const proc = runSubprocess(process.execPath, [
+      "node_modules/vitest/vitest.mjs", "run", "--configLoader", "runner", "--no-cache", "--project", "integration", "--maxWorkers=1",
+      "--reporter=json", `--outputFile=${reportPath}`, "--testNamePattern", pattern, ...files.map(([file]) => file),
+    ], ctx.cwd, fixtureEnv, 600_000);
+    const reports = proc.exitCode === 0 && existsSync(reportPath)
+      ? readVitestResults(readFileSync(reportPath, "utf8")).testResults : [];
+    const unverifiedTests = files.flatMap(([file, tests]) => {
+      const assertions = reports.find(report => report.name === resolveRepoFile(ctx.cwd, file))?.assertionResults;
+      return tests.filter(title => !assertions?.some(test => test.title === title && test.status === "passed"));
+    });
+    const passed = unverifiedTests.length === 0;
+    return {
+      status: passed ? "manual_pending" : "failed",
+      summary: passed
+        ? `${titles.length} local ${subject} acceptance tests passed. Record the staging evidence to complete ${ctx.caseDef.id}.`
+        : `${unverifiedTests.length} of ${titles.length} required local tests lack a passing result. ${failureExcerpt(proc.stderr, proc.stdout)}`.trim(),
+      command: proc.commandLine,
+      exitCode: proc.exitCode,
+      needsScriptReview: !passed,
+      details: { verifiedTests: titles.filter(title => !unverifiedTests.includes(title)), unverifiedTests },
+    };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+const coreSharedLineAcceptance: ProbeHandler = async ctx => {
+  const port = localPostgresPort(ctx.env);
+  if (port === undefined || !await checkTcpPort("127.0.0.1", port)) {
+    return { status: "blocked", summary: "Use a reachable loopback test Postgres on OBSERVATORY_PG_PORT." };
+  }
+
+  const dir = mkdtempSync(join(tmpdir(), "network-shared-line-"));
+  try {
+    const reportPath = join(dir, "vitest.json");
+    const files = Object.entries(CORE_SHARED_LINE_TESTS);
+    const pattern = `(?:${CORE_SHARED_LINE_TEST_TITLES.map(title => title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})$`;
+    const proc = runSubprocess(process.execPath, [
+      "node_modules/vitest/vitest.mjs", "run", "--configLoader", "runner", "--no-cache", "--project", "integration", "--maxWorkers=1",
+      "--reporter=json", "--outputFile", reportPath, "--testNamePattern", pattern, ...files.map(([file]) => file),
+    ], ctx.cwd, {
+      PATH: ctx.env.PATH, HOME: ctx.env.HOME, USER: ctx.env.USER, TMPDIR: ctx.env.TMPDIR,
+      OBSERVATORY_PG_PORT: String(port), REQUIRE_PG: "1", LIVE_TEST_EXISTING_POSTGRES_ONLY: "1",
+      OBSERVATORY_TEST_REQUIRE_RUNNING_PG: "1",
+    }, 600_000);
+    const report = proc.exitCode === 0 && existsSync(reportPath)
+      ? decodeVitestReport(readFileSync(reportPath, "utf8")) : Option.none();
+    const results = Option.isSome(report) ? report.value.testResults : [];
+    const cwd = realpathSync(ctx.cwd);
+    const missingTests = files.flatMap(([file, titles]) => {
+      const assertions = results.find(result => result.name === join(cwd, file))?.assertionResults ?? [];
+      return titles.filter(title => !assertions.some(test => test.title === title && test.status === "passed"));
+    });
+    const passed = missingTests.length === 0;
+    return {
+      status: passed ? "manual_pending" : "failed",
+      summary: passed
+        ? "Both named shared-line PostgreSQL checks passed. The staging shared-line and audited staff walkthrough remains open."
+        : `Missing required shared-line results: ${missingTests.join("; ")}.`,
+      command: proc.commandLine,
+      exitCode: proc.exitCode,
+      needsScriptReview: !passed,
+      details: { verifiedTests: CORE_SHARED_LINE_TEST_TITLES.filter(title => !missingTests.includes(title)), missingTests },
+    };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+};
+
+const signedTeenPolicyProbe: ProbeHandler = async ctx => {
+  const port = localPostgresPort(ctx.env);
+  if (port === undefined || !await checkTcpPort("127.0.0.1", port)) {
+    return { status: "blocked", summary: "Use a reachable loopback test Postgres on OBSERVATORY_PG_PORT." };
+  }
+
+  const commit = runSubprocess("git", ["rev-parse", "HEAD"], ctx.cwd, { PATH: ctx.env.PATH }, 5_000);
+  const revision = commit.stdout.trim();
+  if (commit.exitCode !== 0 || !/^[0-9a-f]{40}$/.test(revision)) {
+    return { status: "blocked", summary: "Run the signed teen policy checks in a Git checkout to record the tested revision." };
+  }
+
+  const dir = mkdtempSync(join(tmpdir(), "network-teen-policy-"));
+  try {
+    const reportPath = join(dir, "vitest.json");
+    const files = Object.entries(TEEN_POLICY_TESTS);
+    const pattern = `(?:${TEEN_POLICY_TEST_TITLES.map(title => title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})$`;
+    const proc = runSubprocess(process.execPath, [
+      "node_modules/vitest/vitest.mjs", "run", "--configLoader", "runner", "--no-cache",
+      "--project", "e2e", "--project", "integration", "--maxWorkers=1",
+      "--reporter=json", "--outputFile", reportPath, "--testNamePattern", pattern, ...files.map(([file]) => file),
+    ], ctx.cwd, {
+      PATH: ctx.env.PATH, HOME: ctx.env.HOME, USER: ctx.env.USER, TMPDIR: ctx.env.TMPDIR,
+      OBSERVATORY_PG_PORT: String(port), REQUIRE_PG: "1", LIVE_TEST_EXISTING_POSTGRES_ONLY: "1",
+    }, 600_000);
+    const report = proc.exitCode === 0 && existsSync(reportPath)
+      ? decodeVitestReport(readFileSync(reportPath, "utf8")) : Option.none();
+    const results = Option.isSome(report) ? report.value.testResults : [];
+    const cwd = realpathSync(ctx.cwd);
+    const missingTests = files.flatMap(([file, titles]) => {
+      const assertions = results.find(result => result.name === join(cwd, file))?.assertionResults ?? [];
+      return titles.filter(title => !assertions.some(test => test.title === title && test.status === "passed"));
+    });
+    const passed = missingTests.length === 0;
+    const verifiedTests = TEEN_POLICY_TEST_TITLES.filter(title => !missingTests.includes(title));
+    return {
+      status: passed ? "manual_pending" : "failed",
+      summary: passed
+        ? `${verifiedTests.length} local teen policy tests passed. Current live strict minor review receipts are pending.`
+        : `Missing required teen policy results: ${missingTests.join("; ")}.`,
+      command: proc.commandLine,
+      exitCode: proc.exitCode,
+      needsScriptReview: !passed,
+      checklist: ctx.caseDef.checklist,
+      details: { verifiedTests, missingTests, revision, systemPromptSha256: teenPolicyPromptSha256() },
+    };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+};
+
+const signedMeetupFeedbackReport = Schema.fromJsonString(Schema.Struct({
+  testResults: Schema.Array(Schema.Struct({
+    name: Schema.String,
+    assertionResults: Schema.Array(Schema.Struct({ title: Schema.String, status: Schema.String })),
+  })),
+}));
+
+const signedMeetupFeedbackProbe: ProbeHandler = async ctx => {
+  const evidenceDir = mkdtempSync(join(tmpdir(), "live-test-meetup-feedback-"));
+  const outputPath = join(evidenceDir, "report.json");
+  const required = Object.entries(SIGNED_MEETUP_FEEDBACK_TESTS);
+  const titles = required.flatMap(([, names]) => names);
+  const testFilter = `^(?:${titles.map(title => title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})$`;
+  try {
+    const proc = runSubprocess(process.execPath, [
+      "node_modules/vitest/vitest.mjs", "run", "--project", "integration", "--maxWorkers", "1",
+      ...required.map(([file]) => file), "--testNamePattern", testFilter, "--reporter=json", `--outputFile=${outputPath}`,
+    ], ctx.cwd, {
+      PATH: ctx.env.PATH,
+      USER: ctx.env.USER,
+      TMPDIR: ctx.env.TMPDIR,
+      OBSERVATORY_PG_PORT: ctx.env.OBSERVATORY_PG_PORT,
+      OBSERVATORY_PG_DIR: ctx.env.OBSERVATORY_PG_DIR,
+      PG_BIN_DIR: ctx.env.PG_BIN_DIR,
+      REQUIRE_PG: "1",
+    }, 600_000);
+    const report = existsSync(outputPath)
+      ? Schema.decodeUnknownOption(signedMeetupFeedbackReport)(readFileSync(outputPath, "utf8"))
+      : Option.none();
+    const files = Option.isSome(report) ? report.value.testResults : [];
+    const cwd = realpathSync(ctx.cwd);
+    const missing = required.flatMap(([file, names]) => {
+      const assertions = files.find(result => result.name === join(cwd, file))?.assertionResults ?? [];
+      return names.filter(title => !assertions.some(test => test.title === title && test.status === "passed"));
+    });
+    const passed = proc.exitCode === 0 && missing.length === 0;
+    return {
+      status: passed ? "manual_pending" : "failed",
+      summary: passed
+        ? `Signed meetup timing, feedback and repeat booking passed ${titles.length} PostgreSQL tests with simulated delivery and review. Record the remaining live evidence.`
+        : `Signed meetup acceptance failed (exit ${proc.exitCode})${missing.length ? `, missing passed tests: ${missing.join(", ")}` : ""}.`,
+      command: proc.commandLine,
+      exitCode: proc.exitCode,
+      safety: emptySafety(),
+      needsScriptReview: !passed,
+      details: { passedTests: titles.filter(title => !missing.includes(title)), missingTests: missing, stderrTail: proc.stderr.slice(-1000) },
+    };
+  } finally {
+    rmSync(evidenceDir, { recursive: true, force: true });
+  }
+};
+
 const manualChecklistProbe: ProbeHandler = async ctx => {
   const checklist = ctx.caseDef.checklist ?? [
     `Execute ${ctx.caseDef.id} (${ctx.caseDef.title}) following the live-test plan.`,
@@ -1265,11 +2378,57 @@ const manualChecklistProbe: ProbeHandler = async ctx => {
     safety: emptySafety(),
     checklist,
     details: {
-      markPassCommand: `pnpm run live-test -- mark-manual ${ctx.caseDef.id} --pass --notes "verified"`,
+      markPassCommand: `pnpm run live-test -- mark-manual ${ctx.caseDef.id} --pass --notes "<evidence>"`,
       markFailCommand: `pnpm run live-test -- mark-manual ${ctx.caseDef.id} --fail --notes "reason"`,
       cleanupNote: ctx.caseDef.cleanupNote,
     },
   };
+};
+
+const friendsSignedPlanProbe: ProbeHandler = async ctx => {
+  const port = localPostgresPort(ctx.env);
+  if (port === undefined || !await checkTcpPort("127.0.0.1", port)) {
+    return { status: "blocked", summary: "Use a running local test Postgres on a valid OBSERVATORY_PG_PORT other than 54329." };
+  }
+  const dir = mkdtempSync(join(tmpdir(), "network-friends-plan-"));
+  try {
+    const reportPath = join(dir, "vitest.json");
+    const titles = FRIENDS_SIGNED_PLAN_TITLES.map(name => name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+    const proc = runSubprocess(process.execPath, [
+      "node_modules/vitest/vitest.mjs", "run", "--configLoader", "runner", "--no-cache", "--project", "integration", "--maxWorkers=1",
+      "--reporter=json", "--outputFile", reportPath, "--testNamePattern", "(?:" + titles.join("|") + ")$", FRIENDS_SIGNED_PLAN_TEST,
+    ], ctx.cwd, {
+      PATH: ctx.env.PATH,
+      HOME: ctx.env.HOME,
+      USER: ctx.env.USER,
+      TMPDIR: ctx.env.TMPDIR,
+      OBSERVATORY_PG_PORT: String(port),
+      LIVE_TEST_EXISTING_POSTGRES_ONLY: "1",
+      REQUIRE_PG: "1",
+    }, 600_000);
+    const reports = proc.exitCode === 0 && existsSync(reportPath)
+      ? readVitestResults(readFileSync(reportPath, "utf8")).testResults : [];
+    const assertions = reports.find(report => report.name === resolveRepoFile(ctx.cwd, FRIENDS_SIGNED_PLAN_TEST))?.assertionResults;
+    const verifiedTests = FRIENDS_SIGNED_PLAN_TITLES.filter(title => assertions?.some(test => test.title === title && test.status === "passed"));
+    const passed = verifiedTests.length === FRIENDS_SIGNED_PLAN_TITLES.length;
+    const reviewPromptSha256 = friendsPlanReviewPromptSha256();
+    const reviewPromptSetSha256 = reviewJudgePromptSetSha256();
+    const liveReceipt = passed && hasRecordedFriendsPlanQualification(ctx.cwd, reviewPromptSha256, reviewPromptSetSha256)
+      ? FRIENDS_SIGNED_PLAN_LIVE_RECEIPT : undefined;
+    return {
+      status: passed ? "manual_pending" : "failed",
+      summary: passed
+        ? liveReceipt ? "All three signed Friends fixtures passed. Confirm the recorded live v9 qualification."
+          : "All three signed Friends fixtures passed. The current live Review Judge qualification is missing."
+        : `${verifiedTests.length}/${FRIENDS_SIGNED_PLAN_TITLES.length} named signed Friends tests passed.`,
+      command: proc.commandLine,
+      exitCode: proc.exitCode,
+      needsScriptReview: !passed,
+      details: { verifiedTests, reviewPromptSha256, reviewPromptSetSha256, ...(liveReceipt ? { liveReceipt } : {}) },
+    };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 };
 
 export const MEMOIZABLE_PROBE_KEYS: ReadonlySet<ProbeKey> = new Set<ProbeKey>([
@@ -1278,8 +2437,6 @@ export const MEMOIZABLE_PROBE_KEYS: ReadonlySet<ProbeKey> = new Set<ProbeKey>([
   "journey_eval_offline",
   "journey_eval_live",
   "review_eval_live",
-  "relay_eval_live",
-  "clef_features_live",
   "marketing_live_probe",
   "llm_live_roundtrip",
 ]);
@@ -1291,17 +2448,45 @@ export function isMemoizableProbeKey(probeKey: ProbeKey): boolean {
 export const PROBE_REGISTRY: Record<ProbeKey, ProbeHandler> = {
   journey_eval_live: ctx => runJourneyEval(ctx, true),
   journey_eval_offline: ctx => runJourneyEval(ctx, false),
+  venue_pivot_acceptance: venuePivotAcceptanceProbe,
+  nyc_pair_acceptance: nycPairAcceptance,
   review_eval_live: reviewEvalLiveProbe,
-  relay_eval_live: relayEvalLiveProbe,
-  clef_features_live: clefFeaturesLiveProbe,
+  friends_signed_plan_acceptance: friendsSignedPlanProbe,
+  relay_clef_qualification: relayClefQualification,
+  photo_rating_checklist: manualChecklistProbe,
   photo_screen_live: photoScreenLiveProbe,
+  signed_venue_rerank: signedVenueRerankProbe,
   llm_live_roundtrip: llmLiveRoundtripProbe,
   http_staging_probe: httpStagingProbe,
+  backend_health_acceptance: backendHealthAcceptance,
+  staged_calendar_negative_controls: stagedCalendarNegativeProbe,
+  staged_ops_metrics: stagedOpsMetrics,
   staged_update_handoff_probe: updateHandoffProbe,
   staged_mcp_protocol_matrix: mcpProtocolMatrixProbe,
+  staged_site_smoke: stagedSiteSmoke,
   chatgpt_connector_checklist: manualChecklistProbe,
+  matchmaker_routing_acceptance: matchmakerRoutingAcceptance,
+  public_parks_acceptance: publicParksAcceptance,
+  observatory_cost_acceptance: ctx => observatoryAcceptance(ctx, OBSERVATORY_COST_TESTS, "Cost panel"),
+  observatory_read_login_acceptance: ctx => observatoryAcceptance(ctx, OBSERVATORY_READ_LOGIN_TESTS, "Observatory read-login"),
+  day_of_coordination_probe: dayOfCoordinationProbe,
   marketing_live_probe: marketingLiveProbe,
+  marketing_discovery_acceptance: marketingDiscoveryAcceptance,
+  marketing_objection_acceptance: marketingObjectionAcceptance,
+  marketing_cache_acceptance: marketingCacheAcceptance,
+  marketing_personas_live: marketingPersonasLiveProbe,
+  marketing_budget_acceptance: marketingBudgetAcceptance,
+  marketing_lockdown_acceptance: marketingLockdownAcceptance,
+  marketing_playbook_intake_acceptance: marketingPlaybookIntakeAcceptance,
+  marketing_queue_pressure_acceptance: marketingQueuePressureAcceptance,
   e2e_connector_probe: e2eConnectorProbe,
   security_suite_probe: securitySuiteProbe,
+  account_erasure_acceptance: accountErasureAcceptance,
+  external_event_review_acceptance: externalEventReviewAcceptance,
+  proxy_rotation_acceptance: proxyRotationAcceptance,
+  venue_catalog_audit: venueCatalogAudit,
+  signed_meetup_feedback_acceptance: signedMeetupFeedbackProbe,
+  signed_teen_policy_acceptance: signedTeenPolicyProbe,
+  core_shared_line_acceptance: coreSharedLineAcceptance,
   manual_checklist_probe: manualChecklistProbe,
 };

@@ -139,7 +139,7 @@ describe("Streamable HTTP, 2026-07-28", () => {
     });
   }
 
-  test("check_status tells a peon.biz member under 18 that there is no work matching and where friendship introductions happen", async () => {
+  test("check_status tells a peon.biz member under 18 that there is no work matching without naming sibling domains", async () => {
     const env = setup();
     await addMember(env, PHONE_A, [{ app: "peon", state: "active" }], 16);
     await addMember(env, PHONE_B, [{ app: "peon", state: "active" }], 30);
@@ -147,14 +147,16 @@ describe("Streamable HTTP, 2026-07-28", () => {
       const connection = await connect(env, "peon.biz", phone, { scope: "membership:read" });
       return (await call(env, `${origin("peon.biz")}/mcp`, "check_status", {}, { token: connection.token.access_token })).body!.result.structuredContent;
     };
-    expect(await status(PHONE_A)).toMatchObject({
+    const minorStatus = await status(PHONE_A);
+    expect(minorStatus).toMatchObject({
       status: "active",
-      next_step: "You are signed up. peon.biz doesn't match anyone under 18 for work. I can still help you myself. Friendship introductions for people under 18 happen on friends.help and ntwrk.party.",
+      next_step: "You are signed up. peon.biz doesn't match anyone under 18 for work. I can still help you myself. Matching is 18+ only, except friendship for ages 13–17.",
     });
+    expect(minorStatus.next_step).not.toMatch(/friends\.help|ntwrk\.party/i);
     expect(await status(PHONE_B)).toMatchObject({ status: "active", next_step: "You are signed up." });
   });
 
-  test("check_status tells a slop.date member under 18 that there are no dates and that friendship introductions happen on friends.help and ntwrk.party", async () => {
+  test("check_status tells a slop.date member under 18 that there are no dates without naming sibling domains", async () => {
     const env = setup();
     await addMember(env, PHONE_A, [{ app: "slop", state: "active" }], 16);
     await addMember(env, PHONE_B, [{ app: "slop", state: "active" }], 30);
@@ -162,10 +164,12 @@ describe("Streamable HTTP, 2026-07-28", () => {
       const connection = await connect(env, "slop.date", phone, { scope: "membership:read" });
       return (await call(env, `${origin("slop.date")}/mcp`, "check_status", {}, { token: connection.token.access_token })).body!.result.structuredContent;
     };
-    expect(await status(PHONE_A)).toMatchObject({
+    const minorStatus = await status(PHONE_A);
+    expect(minorStatus).toMatchObject({
       status: "active",
-      next_step: "You are signed up. slop.date doesn't match anyone under 18 for dates. Friendship introductions for people under 18 happen on friends.help and ntwrk.party.",
+      next_step: "You are signed up. slop.date doesn't match anyone under 18 for dates. Matching is 18+ only, except friendship for ages 13–17.",
     });
+    expect(minorStatus.next_step).not.toMatch(/friends\.help|ntwrk\.party/i);
     expect(await status(PHONE_B)).toMatchObject({ status: "active", next_step: "You are signed up." });
   });
 
@@ -191,7 +195,7 @@ describe("Streamable HTTP, 2026-07-28", () => {
 
 describe("surface=openai serves every app endpoint", () => {
   test("the OpenAI surface respects an app's registry opt-out on both connector paths", async () => {
-    // spec/connectorTools.md, "A connection binds to one host on one surface"
+    // spec/connectorTools.md, "A connection binds to one host on one surface, and the person connects it in the browser"
     const apps = defaultApps();
     apps.friends.openai = false;
     const host = origin("friends.help");
@@ -236,12 +240,13 @@ describe("surface=openai serves every app endpoint", () => {
     expect((await call(env, NTWRK, "app_info", { app: "slop" })).body!.result.structuredContent.adults_only.join(" ")).toContain("Photos");
   });
 
-  test("app_info names teen friendship introductions on friends.help and ntwrk.party, and none on slop.date or peon.biz", async () => {
+  test("app_info names teen friendship introductions on friends.help and ntwrk.party, and stays brand-isolated on slop.date and peon.biz", async () => {
     const env = setup();
     const rule = async (app: string) => (await call(env, NTWRK, "app_info", { app })).body!.result.structuredContent.adults_only[0];
     const teen = "Matching is for adults 18 or older, except friendship introductions between people aged 13 to 18 born at most 2 years apart, after an automatic check approves each one.";
-    const adult = "Nobody under 18 is matched for dates or work on this app. Friendship introductions for people under 18 happen on friends.help and ntwrk.party.";
+    const adult = "Nobody under 18 is matched for dates or work on this app. Matching is 18+ only, except friendship for ages 13–17.";
     expect([await rule("ntwrk"), await rule("friends"), await rule("slop"), await rule("peon")]).toEqual([teen, teen, adult, adult]);
+    expect(adult).not.toMatch(/friends\.help|ntwrk\.party/i);
   });
 
   test("a public tool answers that an app is not available when the agent names an app that is not in the registry", async () => {
@@ -282,15 +287,23 @@ describe("no tool accepts a phone number or a code", () => {
   test("only the authenticated draft accepts a first name/home city; all unlisted fields are refused", async () => {
     const env = setup();
     await addMember(env, PHONE_A, [{ app: "peon", state: "active" }]);
-    for (const url of [NTWRK, OPENAI, `${origin("slop.date")}/mcp`]) {
+    for (const [url, hostId] of [
+      [NTWRK, "ntwrk"],
+      [OPENAI, "ntwrk"],
+      [`${origin("slop.date")}/mcp`, "slop"],
+      [`${origin("peon.biz")}/mcp`, "peon"],
+      [`${origin("friends.help")}/mcp`, "friends"],
+    ] as const) {
+      const supportsListing = hostId === "ntwrk";
+      const supportsWorkModes = hostId === "peon" || hostId === "ntwrk";
       for (const t of (await rpc(env, url, "tools/list")).body!.result.tools) {
         expect(Object.keys(t.inputSchema.properties)).toEqual(
-          t.name === "submit_profile" ? ["app", "about"]
-            : t.name === "get_updates" ? ["app", "update_token"]
+          t.name === "submit_profile" ? ["app", "about", "tags", "remove_tags", ...(supportsListing ? ["listing"] : [])]
+            : t.name === "get_updates" ? ["app", "update_token", "feedback"]
             : t.name === "get_context" ? ["app", "include", "update_token"]
             : t.name === "set_availability" ? ["app", "days", "windows", "quietHours", "timezone", "notes"]
             : t.name === "set_red_lines" ? ["app", "redLines", "mode"]
-            : t.name === "manage_domains" ? ["app", "enable", "disable"]
+            : t.name === "manage_domains" ? ["app", "enable", "disable", ...(supportsWorkModes ? ["work_modes"] : [])]
             : t.name === "prepare_signup" ? ["app", "firstName", "homeCity", "domains"]
             : t.name === "pause_looking_for" || t.name === "resume_looking_for" ? ["app", "ref"]
             : t.name === "photo_request" ? ["app", "words"]

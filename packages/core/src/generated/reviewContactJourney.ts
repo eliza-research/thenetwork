@@ -160,7 +160,8 @@ export function parseEvent(x: unknown): Event | undefined {
 //@ skip
 export function parseState(x: unknown): ReviewContactJourney | undefined {
   try {
-    const parsed: ReviewContactJourney | undefined = ((v0: unknown): ReviewContactJourney | undefined => { if (typeof v0 !== "object" || v0 === null || Array.isArray(v0)) return undefined; const o0 = v0 as Record<string, unknown>; if (Object.keys(o0).length !== 2) return undefined; const f0_r0 = Object.hasOwn(o0, "review") ? o0["review"] : undefined; const f0_v0 = (f0_r0 === "AwaitingJudge" || f0_r0 === "JudgeApproved" || f0_r0 === "HeldForStaff" || f0_r0 === "StaffApproved" || f0_r0 === "ReviewerRejected" || f0_r0 === "ReviewExpired" || f0_r0 === "HeldExpired") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "probeCount") ? o0["probeCount"] : undefined; const f0_v1 = typeof f0_r1 === "number" && Number.isSafeInteger(f0_r1) ? f0_r1 + 0 : undefined; if (f0_v1 === undefined) return undefined; return { review: f0_v0, probeCount: f0_v1 }; })(x);
+    const parse_ReviewContactJourney = (v: unknown): ReviewContactJourney | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Object.keys(o0).length !== 2) return undefined; const f0_r0 = Object.hasOwn(o0, "review") ? o0["review"] : undefined; const f0_v0 = (f0_r0 === "AwaitingJudge" || f0_r0 === "JudgeApproved" || f0_r0 === "HeldForStaff" || f0_r0 === "StaffApproved" || f0_r0 === "ReviewerRejected" || f0_r0 === "ReviewExpired" || f0_r0 === "HeldExpired") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "probeCount") ? o0["probeCount"] : undefined; const f0_v1 = typeof f0_r1 === "number" && Number.isSafeInteger(f0_r1) ? f0_r1 + 0 : undefined; if (f0_v1 === undefined) return undefined; return { review: f0_v0, probeCount: f0_v1 }; };
+    const parsed: ReviewContactJourney | undefined = parse_ReviewContactJourney(x);
     return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {
     return undefined;
@@ -175,8 +176,15 @@ export function initialHolds(): ReviewContactJourney {
 
 /** Equality by structure, as Quint and the proof compare records, lists, maps and variants (none holds a set). */
 export function equal_reviewContactJourney(a: unknown, b: unknown): boolean {
-  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return a === b;
+  if (a === b) return true;
+  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;
+  if (Array.isArray(a)) {
+    if (!Array.isArray(b) || a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) if (!equal_reviewContactJourney(a[i], b[i])) return false;
+    return true;
+  }
+  if (Array.isArray(b)) return false;
   const keys = Object.keys(a);
-  return Array.isArray(a) === Array.isArray(b) && keys.length === Object.keys(b).length
+  return keys.length === Object.keys(b).length
     && keys.every((k) => Object.hasOwn(b, k) && equal_reviewContactJourney((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]));
 }

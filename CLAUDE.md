@@ -135,14 +135,20 @@ pnpm run spec:setup
 pnpm run spec:sync             # generate and publish the application rule modules
 pnpm run check                 # check the selected compiler inputs
 pnpm run spec:check-generated  # compare the published copies with fresh output
-pnpm run sim                  # the validation layer: evals, onboard, network, slop, relay, peon, friends, clef, safety, ops, pipeline, audit (pinned seeds; exits 1 on a blocking gate)
+pnpm run spec:emulate <audit|status|capture|verify>   # audit, check status, capture, and verify stateful external-service emulators
+pnpm run spec:qa <plan|run|record|status|clean>       # change-scoped, cached story-driven QA keyed to spec/**/*.md stories
+pnpm run sim                  # the validation layer: evals, onboard, network, matching, slop, relay, peon, peon-seats, exchange, fallback, friends, meetup, clef, five-city, safety, ops, pipeline, pipeline-slop, audit, marketing, journeys, full-app (pinned seeds; exits 1 on a blocking gate)
 pnpm run sim --only network   # one block (the names above, or capital); repeatable
 pnpm run sim --quick          # fewer seeds, shorter runs; quality gates become tracked
 pnpm run sim --with-capital   # adds the network-capital block (32 paired seeds; nightly)
+pnpm run sim:full             # Full-App Simulation Mode against loopback Digital Twins (needs Postgres)
+pnpm run mocks:dev            # local loopback Digital Twins server (packages/mock-services)
 pnpm run typecheck
 node --import tsx --env-file-if-exists=.env plugins/build.ts --check
 pnpm run test:integration     # integration suite incl. the security files (real Postgres on :54339 via dev-pg; docs/tests-policy.md)
 pnpm run test:e2e             # e2e: the full service and platform through HTTP (tests/e2e; needs Postgres)
+pnpm run test:qa              # Vitest story-driven QA suite (tests/qa; needs Postgres)
+pnpm run test:browser-agents  # Playwright browser-agent e2e suite (--install installs Chromium)
 pnpm run security             # the security subset of the integration suite (12 files; list below)
 pnpm run clef <fit|calibrate|features|audit|synth>   # P2 Clef weight fitting (docs/results/2026-10-09-clef-fitting.md); only `features --live` calls Workers AI
 pnpm run relay-eval [rules|fit] [--live]   # the relay classifier report; only --live calls Workers AI
@@ -203,7 +209,11 @@ to compare independent approaches before implementing. Use the
 decisions back to their rationale. Before building a feature, run the
 [`make-it-secure` skill](.agents/skills/make-it-secure/SKILL.md) (Phase A)
 to model threats and abuse vectors before writing spec transitions or shell
-code. Carry out authorized, reversible work.
+code. When working on a frontend or terminal UI, follow the
+[`make-a-prototype` skill](.agents/skills/make-a-prototype/SKILL.md) to keep
+interactive HTML prototypes in `prototype/` in sync with stories, specs, and
+`prototype/.notes.json` feedback, and review them in Vibestack Studio
+(`pnpm run spec:studio`). Carry out authorized, reversible work.
 
 ## Loading skills
 
@@ -222,8 +232,12 @@ repository skill discovery can read these files directly.
 | [Shell](.agents/skills/shell/SKILL.md) | Designing an effectful boundary, including input decoding, storage, retries, and the Vibestack Machine adapter |
 | [Prove](.agents/skills/prove/SKILL.md) | Writing a proof file or a `//@` contract, or working on a failed proof |
 | [Design](.agents/skills/design/SKILL.md) | Making an approved change to anything a person sees |
+| [Make a prototype](.agents/skills/make-a-prototype/SKILL.md) | Building or updating interactive HTML prototypes in `prototype/`, synced with specs and `prototype/.notes.json` feedback in Vibestack Studio |
+| [External service testing](.agents/skills/external-service-testing/SKILL.md) | Auditing outbound external services, building or registering stateful network-boundary emulators (`emulators/manifest.json`), and verifying API shape parity with mandatory secret redaction |
+| [QA testing](.agents/skills/qa-testing/SKILL.md) | Running change-scoped, cached story-driven QA (`pnpm run spec:qa`) over affected `spec/**/*.md` stories, capturing failure evidence bundles, and stamping receipts |
 | [Alchemy](.agents/skills/alchemy/SKILL.md) | Configuring `alchemy.run.ts`, running local `workerd` dev/tests (`pnpm run dev:cf`, `pnpm run test:deploy`), deploying to Cloudflare, or writing deployment CI workflows |
 | [Worktrees](.agents/skills/worktrees/SKILL.md) | Creating a worktree for parallel work, cleaning up after a PR merges or at session end, or reclaiming disk space |
+| [Remote](.agents/skills/remote/SKILL.md) | Setting up, configuring, or debugging remote boxes (`vibestack-remote`, `vibestack.json` `remote`, `[remote]` output, or cloud containers) |
 | [Bug review](.agents/skills/bug-review/SKILL.md) | Finishing an application, feature, or non-trivial PR: parallel review for bugs, leaks, state/rendering issues, inefficiencies, and code smells past `pnpm run check` |
 | [Make it secure](.agents/skills/make-it-secure/SKILL.md) | Building a feature (Phase A threat and abuse modeling) and finishing it (Phase B security and abuse audit of specs, shells, UI, and deployments) |
 | [Make it faster](.agents/skills/make-it-faster/SKILL.md) | Optimizing after a major feature addition or milestone: measured runtime, React rendering, Worker/DO, bundle size, and build/check/test speedups |
@@ -448,7 +462,9 @@ indicators. Review the content and layout across two or three passes.
   Cite the relevant story or rule and extend its existing journey first.
 - Use real local services and their reset support. Simulate an external
   provider at its boundary when it costs money, cannot be reset, or has
-  irreversible effects.
+  irreversible effects (`vibestack/emulate` or `vercel-labs/emulate`, tracked
+  in `emulators/manifest.json` per the
+  [`external-service-testing` skill](.agents/skills/external-service-testing/SKILL.md)).
 - Assert behavior an end user can observe. Leave proved guards and
   transitions to the model except where a journey exercises them. Treat
   safety or consent wording as behavior when its story requires the words.
@@ -465,6 +481,10 @@ indicators. Review the content and layout across two or three passes.
   `dev: true`), keeping `pnpm run check` offline and fast while catching edge
   runtime errors before deploying
   ([alchemy skill](.agents/skills/alchemy/SKILL.md)).
+- Run change-scoped, cached story-driven QA over affected `spec/**/*.md`
+  stories, fingerprinting story prose, rules, citing files, and emulator
+  contracts into `.cache/qa/receipts.json` and writing failure evidence under
+  `.cache/qa/evidence/` ([`qa-testing` skill](.agents/skills/qa-testing/SKILL.md)).
 
 ## Definition of done
 
@@ -474,22 +494,31 @@ rules, and models. Before declaring an application, feature, or non-trivial
 change done, after normal development reaches a green `pnpm run check`, run
 the post-development quality passes in order:
 
-1. [`bug-review`](.agents/skills/bug-review/SKILL.md) — catch and resolve
+1. [`external-service-testing`](.agents/skills/external-service-testing/SKILL.md) —
+   when external services were added or changed, confirm every outbound
+   service has a stateful network-boundary emulator in
+   `emulators/manifest.json`, passes offline tests, and reports any
+   `unverified` or `stale` status.
+2. [`bug-review`](.agents/skills/bug-review/SKILL.md) — catch and resolve
    all `P0`/`P1` defects (and any `P2`s worth fixing), leaks, and
    state/rendering issues (diff-scoped pass for incremental changes, full
    pass when finishing an app).
-2. [`make-it-secure`](.agents/skills/make-it-secure/SKILL.md) — audit
+3. [`make-it-secure`](.agents/skills/make-it-secure/SKILL.md) — audit
    models, shells, UI, and deployments for security flaws, attack vectors,
    and abuse (Phase B; Phase A runs before building).
-3. [`make-it-faster`](.agents/skills/make-it-faster/SKILL.md) — after major
+4. [`make-it-faster`](.agents/skills/make-it-faster/SKILL.md) — after major
    feature additions or milestones, measure and land high-impact runtime,
    rendering, bundle, and build/check/test speedups.
-4. [`make-it-better`](.agents/skills/make-it-better/SKILL.md) — within the
+5. [`make-it-better`](.agents/skills/make-it-better/SKILL.md) — within the
    scope and non-churn rules in [CONTRIBUTING.md](CONTRIBUTING.md), unify
    into canonical codebase patterns, de-slop approved UI changes and match
    visual prototypes, consolidate duplicates, and delete legacy or
    patched-over paths.
-5. [`make-it-complete`](.agents/skills/make-it-complete/SKILL.md) — audit
+6. [`qa-testing`](.agents/skills/qa-testing/SKILL.md) — run change-scoped
+   cached QA over affected `spec/**/*.md` stories, thoroughly exercise
+   changed user flows end-to-end for bugs, UX gaps, and inconsistencies,
+   crystallize regression tests, and stamp passing receipts.
+7. [`make-it-complete`](.agents/skills/make-it-complete/SKILL.md) — audit
    100% of user requirements, Vibestack-compliant tests, existing docs
    (without adding new ones), missing production env vars, and deployment
    readiness until merge-ready.

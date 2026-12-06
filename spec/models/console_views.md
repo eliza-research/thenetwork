@@ -14,7 +14,7 @@ The browser calls [Observatory detail and photo reads](../consoleMemberView.md) 
 
 The convention of [staff_console](staff_console.md) applies: the intended `propose` in `step` uses `canPropose`, which blocks a pick that the store does not know, and `canPropose_noMinor` is in `safety`. `proposeCode` and `canProposeCode` (one `canProposeBy(code, ...)` body) follow the code and are outside `step`; `unknownPickTest` shows both gates.
 
-Open defect VIEWS-TRAY (low, simulated world only): the propose tray in `apps/observatory/web/main.tsx` (`Tray`) computes `minor` as `picks.some(id => s.members.get(id)?.minor)`, so a pick that the store does not know does not block the button. The game server (`GameSource.propose` in `apps/observatory/src/sources/game.ts`) refuses an unknown or under-18 participant, so no such proposal is accepted.
+Fixed in the code (VIEWS-TRAY): the propose tray in `apps/observatory/web/main.tsx` (`Tray`) computes `minor` as `picks.some(id => { const m = s.members.get(id); return !m || !!m.minor; })`, so an unknown pick blocks the button, matching `canPropose`. The game server (`GameSource.propose` in `apps/observatory/src/sources/game.ts`) also refuses an unknown or under-18 participant.
 
 ```quint
 // -*- mode: Bluespec; -*-

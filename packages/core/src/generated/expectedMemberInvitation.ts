@@ -12,6 +12,8 @@ export interface ExpectedInviteRequestFacts { direct: boolean; confirmedExpected
 export interface ExpectedInviteDispatchFacts { queued: boolean; issuerCurrent: boolean; recipientAllowed: boolean; exactPayload: boolean; now: number; expiresAt: number }
 /** Story: Send an invitation that the recipient expects / Only the intended verified recipient can accept (spec/expectedMemberInvitation.md) */
 export interface ExpectedInviteAcceptanceFacts { exactApp: boolean; verifiedRecipient: boolean; unredeemed: boolean; issuerCurrent: boolean; recipientAllowed: boolean; now: number; expiresAt: number }
+/** Story: Send an invitation that the recipient expects / Decline, suppression and expiry end the invitation (spec/expectedMemberInvitation.md) */
+export type ExpectedInviteContactStartedExpectedInvitePhase = Extract<ExpectedInvitePhase, "Attempted" | "Delivered">;
 
 /** One variant per transition in the spec. */
 export type Event =
@@ -368,7 +370,8 @@ export function parseEvent(x: unknown): Event | undefined {
 //@ skip
 export function parseState(x: unknown): ExpectedInvite | undefined {
   try {
-    const parsed: ExpectedInvite | undefined = ((v0: unknown): ExpectedInvite | undefined => { if (typeof v0 !== "object" || v0 === null || Array.isArray(v0)) return undefined; const o0 = v0 as Record<string, unknown>; if (Object.keys(o0).length !== 3) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "Unissued" || f0_r0 === "Queued" || f0_r0 === "Attempted" || f0_r0 === "Retryable" || f0_r0 === "Delivered" || f0_r0 === "Redeemed" || f0_r0 === "Closed") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "expiresAt") ? o0["expiresAt"] : undefined; const f0_v1 = typeof f0_r1 === "number" && Number.isSafeInteger(f0_r1) ? f0_r1 + 0 : undefined; if (f0_v1 === undefined) return undefined; const f0_r2 = Object.hasOwn(o0, "deliveries") ? o0["deliveries"] : undefined; const f0_v2 = typeof f0_r2 === "number" && Number.isSafeInteger(f0_r2) ? f0_r2 + 0 : undefined; if (f0_v2 === undefined) return undefined; return { phase: f0_v0, expiresAt: f0_v1, deliveries: f0_v2 }; })(x);
+    const parse_ExpectedInvite = (v: unknown): ExpectedInvite | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Object.keys(o0).length !== 3) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "Unissued" || f0_r0 === "Queued" || f0_r0 === "Attempted" || f0_r0 === "Retryable" || f0_r0 === "Delivered" || f0_r0 === "Redeemed" || f0_r0 === "Closed") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "expiresAt") ? o0["expiresAt"] : undefined; const f0_v1 = typeof f0_r1 === "number" && Number.isSafeInteger(f0_r1) ? f0_r1 + 0 : undefined; if (f0_v1 === undefined) return undefined; const f0_r2 = Object.hasOwn(o0, "deliveries") ? o0["deliveries"] : undefined; const f0_v2 = typeof f0_r2 === "number" && Number.isSafeInteger(f0_r2) ? f0_r2 + 0 : undefined; if (f0_v2 === undefined) return undefined; return { phase: f0_v0, expiresAt: f0_v1, deliveries: f0_v2 }; };
+    const parsed: ExpectedInvite | undefined = parse_ExpectedInvite(x);
     return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {
     return undefined;
@@ -389,8 +392,15 @@ export function exact_expectedMemberInvitation(n: number): number {
 
 /** Equality by structure, as Quint and the proof compare records, lists, maps and variants (none holds a set). */
 export function equal_expectedMemberInvitation(a: unknown, b: unknown): boolean {
-  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return a === b;
+  if (a === b) return true;
+  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;
+  if (Array.isArray(a)) {
+    if (!Array.isArray(b) || a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) if (!equal_expectedMemberInvitation(a[i], b[i])) return false;
+    return true;
+  }
+  if (Array.isArray(b)) return false;
   const keys = Object.keys(a);
-  return Array.isArray(a) === Array.isArray(b) && keys.length === Object.keys(b).length
+  return keys.length === Object.keys(b).length
     && keys.every((k) => Object.hasOwn(b, k) && equal_expectedMemberInvitation((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]));
 }

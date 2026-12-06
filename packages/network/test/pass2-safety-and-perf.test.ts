@@ -1,8 +1,10 @@
+// spec/meetupCoordination.md, "Story: Coordinate safe on-site arrivals and backup pivots"
 import { describe, expect, test } from "vitest";
 import {
   ALL_SEED_VENUES,
   CITY_TZ,
   DAY,
+  fromLocal,
   getCity,
   HOUR,
   isVenueOpenAt,
@@ -25,6 +27,10 @@ import {
 } from "../src/index.ts";
 import { understandPrompt } from "../src/extract.ts";
 import { createRelayClefCache, relayClassifierFromEnv } from "../service/relay-endpoint.ts";
+import { resolveMarketingAttributionUrl } from "../service/service.ts";
+import { hireSeatCurrent, readHireEvidence } from "../src/peon-hire-dispatch.ts";
+import { seatIdOf } from "../src/jobs.ts";
+import { isDevLoopbackAllowed } from "../../core/src/dev-loopback.ts";
 import { llmUsageForDay } from "../service/review-judge.ts";
 import { dayOf } from "../service/cost.ts";
 import { Mini, START } from "./mini.ts";
@@ -195,6 +201,25 @@ describe("Pass 2 safety, routing, and performance regressions", () => {
 
     expect(parseArrivalText("This place is completely packed, no tables left")?.state).toBe("venue_full");
 
+    // spec/meetupArrival.md: an arrival update reports what the member said; a negated cue is not an arrival, a meeting, or a closure.
+    expect(parseArrivalText("haven't found them yet")?.state).toBe("cannot_find");
+    expect(parseArrivalText("we haven't met up yet")?.state).toBe("cannot_find");
+    expect(parseArrivalText("still haven't found them")?.state).toBe("cannot_find");
+    expect(parseArrivalText("haven't yet found them")?.state).toBe("cannot_find");
+    expect(parseArrivalText("haven't actually found them")?.state).toBe("cannot_find");
+    expect(parseArrivalText("we haven't met before but I'm here")?.state).toBe("arrived");
+    expect(parseArrivalText("haven't seen this place before, I'm outside")?.state).toBe("arrived");
+    expect(parseArrivalText("I'm not late, I'm here")?.state).toBe("arrived");
+    expect(parseArrivalText("can't wait, found them!")?.state).toBe("met");
+    expect(parseArrivalText("haven't made it yet")).toBeUndefined();
+    expect(parseArrivalText("it's not closed today")).toBeUndefined();
+    expect(parseArrivalText("not at capacity")).toBeUndefined();
+    expect(parseArrivalText("nope, not seated yet")).toBeUndefined();
+    expect(parseArrivalText("I won't be late")).toBeUndefined();
+    expect(parseArrivalText("not on my way yet")).toBeUndefined();
+    expect(parseArrivalText("found them")?.state).toBe("met");
+    expect(parseArrivalText("it's not open")?.state).toBe("venue_closed");
+
     // venue_full pivots to backup WITHOUT quarantining the primary venue
     const fullRes = coord.handleInbound("a", "The cafe is completely full, no tables left!", startMs - 10 * MINUTE);
     expect(fullRes.handled).toBe(true);
@@ -236,6 +261,45 @@ describe("Pass 2 safety, routing, and performance regressions", () => {
     expect(minorRes.blockedReason).toBe("minor_policy");
   });
 
+  test("parseArrivalText reads first-person arrivals without 'just' or a singular subject", () => {
+    expect(parseArrivalText("I got here")?.state).toBe("arrived");
+    expect(parseArrivalText("we’re here")?.state).toBe("arrived");
+    expect(parseArrivalText("I walked in")?.state).toBe("arrived");
+    expect(parseArrivalText("we arrived")?.state).toBe("arrived");
+    expect(parseArrivalText("we got here")?.state).toBe("arrived");
+    expect(parseArrivalText("we’re outside")?.state).toBe("arrived");
+    expect(parseArrivalText("we are here")?.state).toBe("arrived");
+    expect(parseArrivalText("I am outside")?.state).toBe("arrived");
+    expect(parseArrivalText("I am out front")?.state).toBe("arrived");
+    expect(parseArrivalText("we are outside")?.state).toBe("arrived");
+    expect(parseArrivalText("we are out front")?.state).toBe("arrived");
+    expect(parseArrivalText("I am not outside")).toBeUndefined();
+    expect(parseArrivalText("we are not outside")).toBeUndefined();
+    expect(parseArrivalText("just got here")?.state).toBe("arrived");
+    expect(parseArrivalText("I’m here")?.state).toBe("arrived");
+    expect(parseArrivalText("has anyone arrived yet?")).toBeUndefined();
+    expect(parseArrivalText("he arrived")).toBeUndefined();
+    expect(parseArrivalText("they got here")).toBeUndefined();
+    expect(parseArrivalText("got here")).toBeUndefined();
+    expect(parseArrivalText("arrived")).toBeUndefined();
+  });
+  test("parseArrivalText keeps ETAs of 100+ minutes, clamped to 90", () => {
+    expect(parseArrivalText("I’ll be 120 minutes late")).toEqual({ state: "late", etaMinutes: 90 });
+    expect(parseArrivalText("I’m running 120 minutes late")).toEqual({ state: "late", etaMinutes: 90 });
+    expect(parseArrivalText("on my way, 120 min out")).toEqual({ state: "en_route", etaMinutes: 90 });
+    expect(parseArrivalText("be there in 100 minutes")).toEqual({ state: "en_route", etaMinutes: 90 });
+    expect(parseArrivalText("I’ll be 99 minutes late")).toEqual({ state: "late", etaMinutes: 90 });
+    expect(parseArrivalText("I’ll be 10 minutes late")).toEqual({ state: "late", etaMinutes: 10 });
+  });
+
+  test("parseArrivalText binds the duration to the recognized arrival cue", () => {
+    expect(parseArrivalText("I worked for 120 minutes. On my way, 10 minutes away.")).toEqual({ state: "en_route", etaMinutes: 10 });
+    expect(parseArrivalText("On my way, I worked for 120 minutes.")).toEqual({ state: "en_route" });
+    expect(parseArrivalText("I worked for 25 minutes. On my way, 10 minutes away.")).toEqual({ state: "en_route", etaMinutes: 10 });
+    expect(parseArrivalText("On my way. About 999 minutes.")).toEqual({ state: "en_route", etaMinutes: 90 });
+    expect(parseArrivalText("I'm running 10-120 minutes late.")).toEqual({ state: "late", etaMinutes: 10 });
+  });
+
   test("VenueManager.exportState is delta-only (< 1 KB fresh) and preserves round-trip parity for delta and legacy full snapshots", () => {
     const fresh = new VenueManager();
     const freshJson = JSON.stringify(fresh.exportState());
@@ -245,7 +309,7 @@ describe("Pass 2 safety, routing, and performance regressions", () => {
     // Mutate one venue, add one organic venue, record visit & rejection
     const target = ALL_SEED_VENUES.find(v => v.city === "sf")!;
     fresh.quarantineVenue(target.id, "m1", START);
-    const organic = fresh.recordOrganicMention("sf", "Sightglass Roasters", "SoMa / Yerba Buena", START);
+    const organic = fresh.recordOrganicMention("sf", "Sightglass Roasters", "SoMa / Yerba Buena");
     fresh.recordVisit("m1", ALL_SEED_VENUES[0]!.id);
     fresh.recordRejection("m2", ALL_SEED_VENUES[1]!.id);
 
@@ -548,6 +612,7 @@ describe("Pass 2 safety, routing, and performance regressions", () => {
         { id: "b", name: "Ben Ito", age: 35, area: "Williamsburg", interests: ["ai"], skills: ["product"], quietHours: [23, 7] },
       ],
       { workIntroEmailOf: id => emails[id] },
+      { sendWorkEmail: req => ({ delivered: true, sentAt: req.at }) },
     );
     await w.onboard("a", "b");
 
@@ -567,5 +632,348 @@ describe("Pass 2 safety, routing, and performance regressions", () => {
       expect(r.body).toMatch(/warm email intro/i);
       expect(r.body).not.toMatch(/cofounder/i);
     }
+  });
+
+  test("MeetupCoordinator enforces teen friend policy (2y gap, teenReady, teenStopped, non-alcohol backup, LeakGuard), suppresses panic leaks on noBackupMsg/notify_waiting, and orders ping_late before notify_waiting", () => {
+    const vm = new VenueManager();
+    const sfVenues = ALL_SEED_VENUES.filter(v => v.city === "sf");
+    const primary = sfVenues.find(v => v.allAges && !v.isBarOnly && !v.isAlcoholCentric)!;
+    const safeBackup = sfVenues.find(v => v.id !== primary.id && v.allAges && !v.isBarOnly && !v.isAlcoholCentric)!;
+    const breweryBackup: VenueRecord = {
+      ...safeBackup,
+      id: "sf-alc-backup",
+      name: "Craft Brewery Taproom",
+      category: "brewery",
+      allAges: true,
+      isBarOnly: false,
+      isAlcoholCentric: true,
+      alcoholOptional: true,
+      ageMin: 0,
+    };
+    const canaryBackup: VenueRecord = {
+      ...safeBackup,
+      id: "sf-canary-backup",
+      name: "Hidden Canary CANARY-XYZ-999 Cafe",
+    };
+    vm.upsertVenue(breweryBackup);
+    vm.upsertVenue(canaryBackup);
+
+    const startMs = fromLocal(2026, 11, 21, 14, CITY_TZ.sf);
+    const sent: Array<{ to: string; body: string; kind: string }> = [];
+
+    // 1. Teen meetup with >2y birth-date gap (14 vs 18) MUST NOT pivot
+    const gapCoord = new MeetupCoordinator({
+      venues: vm,
+      ratesPhotos: false,
+      party: (_m, id) => id === "t14"
+        ? { id: "t14", firstName: "Sam", age: 14, birthKey: 20120501, teenReady: true, optedOut: false, confirmed: true }
+        : { id: "t18", firstName: "Alex", age: 18, birthKey: 20080501, teenReady: true, optedOut: false, confirmed: true },
+      blocked: () => false,
+      privateFacts: () => ({ forbidden: [], canaries: [] }),
+      send: (to, body, meta) => void sent.push({ to, body, kind: meta.kind }),
+    });
+    gapCoord.registerMeetup({ meetupId: "teen-gap", app: "friends", city: "sf", startMs, participants: ["t14", "t18"], primaryVenueId: primary.id, backupVenueId: safeBackup.id });
+    const gapRes = gapCoord.handleInbound("t14", "The place is closed!", startMs - 10 * MINUTE);
+    expect(gapRes.blockedReason).toBe("minor_policy");
+    expect(gapRes.relayedTo).toEqual([]);
+
+    // 2. Teen meetup when teenStopped() is true MUST NOT pivot
+    const stoppedCoord = new MeetupCoordinator({
+      venues: vm,
+      ratesPhotos: false,
+      teenStopped: () => true,
+      party: (_m, id) => id === "t16"
+        ? { id: "t16", firstName: "Sam", age: 16, birthKey: 20100501, teenReady: true, optedOut: false, confirmed: true }
+        : { id: "t17", firstName: "Alex", age: 17, birthKey: 20090501, teenReady: true, optedOut: false, confirmed: true },
+      blocked: () => false,
+      privateFacts: () => ({ forbidden: [], canaries: [] }),
+      send: (to, body, meta) => void sent.push({ to, body, kind: meta.kind }),
+    });
+    stoppedCoord.registerMeetup({ meetupId: "teen-stopped", app: "friends", city: "sf", startMs, participants: ["t16", "t17"], primaryVenueId: primary.id, backupVenueId: safeBackup.id });
+    expect(stoppedCoord.handleInbound("t16", "The place is closed!", startMs - 10 * MINUTE).blockedReason).toBe("minor_policy");
+
+    // 3. Valid teen meetup MUST reject alcohol-centric backup venue AND filter canary via LeakGuard
+    const teenAlcSent: string[] = [];
+    const teenAlcCoord = new MeetupCoordinator({
+      venues: vm,
+      ratesPhotos: false,
+      party: (_m, id) => id === "t16"
+        ? { id: "t16", firstName: "Sam", age: 16, birthKey: 20100501, teenReady: true, optedOut: false, confirmed: true }
+        : { id: "t17", firstName: "Alex", age: 17, birthKey: 20090501, teenReady: true, optedOut: false, confirmed: true },
+      blocked: () => false,
+      privateFacts: () => ({ forbidden: [], canaries: ["CANARY-XYZ-999"] }),
+      send: (_to, body) => void teenAlcSent.push(body),
+    });
+    teenAlcCoord.registerMeetup({ meetupId: "teen-alc", app: "friends", city: "sf", startMs, participants: ["t16", "t17"], primaryVenueId: primary.id, backupVenueId: breweryBackup.id });
+    expect(teenAlcCoord.handleInbound("t16", "The place is full!", startMs - 10 * MINUTE).pivotedToVenueId).toBeUndefined();
+    expect(teenAlcSent).toEqual([]);
+
+    teenAlcCoord.registerMeetup({ meetupId: "teen-canary", app: "friends", city: "sf", startMs, participants: ["t16", "t17"], primaryVenueId: primary.id, backupVenueId: canaryBackup.id });
+    const canaryRes = teenAlcCoord.handleInbound("t16", "The place is full!", startMs - 10 * MINUTE, "teen-canary");
+    expect(canaryRes.relayedTo).toEqual([]);
+    expect(teenAlcSent).toEqual([]);
+
+    // 4. Panic-exit suppression in noBackupMsg AND notify_waiting
+    const panicSent: Array<{ to: string; kind: string }> = [];
+    const panicCoord = new MeetupCoordinator({
+      venues: vm,
+      ratesPhotos: false,
+      party: (_m, id) => ({ id, firstName: id === "a1" ? "Ada" : "Ben", age: 29, optedOut: false, confirmed: true }),
+      blocked: () => false,
+      panicTriggered: (_mid, s, r) => (s === "a1" && r === "b1") || (s === "b1" && r === "a1"),
+      privateFacts: () => ({ forbidden: [], canaries: [] }),
+      send: (to, _body, meta) => void panicSent.push({ to, kind: meta.kind }),
+    });
+    panicCoord.registerMeetup({ meetupId: "m-panic-nobackup", app: "slop", city: "sf", startMs, participants: ["a1", "b1"], primaryVenueId: primary.id });
+    const noBackupRes = panicCoord.handleInbound("a1", "The place is full!", startMs - 5 * MINUTE, "m-panic-nobackup");
+    expect(noBackupRes.relayedTo).toEqual(["a1"]);
+    expect(panicSent.some(s => s.to === "b1")).toBe(false);
+
+    panicCoord.registerMeetup({ meetupId: "m-panic-wait", app: "slop", city: "sf", startMs, participants: ["a1", "b1"], primaryVenueId: primary.id });
+    panicCoord.handleInbound("a1", "I'm here!", startMs, "m-panic-wait");
+    panicSent.length = 0;
+    panicCoord.tick(startMs + 13 * MINUTE);
+    panicCoord.tick(startMs + 19 * MINUTE);
+    expect(panicSent).toEqual([]);
+
+    // 5. No-show ordering: skipping directly from T+10m to T+20m fires ping_late FIRST, then notify_waiting on next tick
+    const orderSent: Array<{ to: string; kind: string }> = [];
+    const orderCoord = new MeetupCoordinator({
+      venues: vm,
+      ratesPhotos: false,
+      party: (_m, id) => ({ id, firstName: id === "a1" ? "Ada" : "Ben", age: 29, optedOut: false, confirmed: true }),
+      blocked: () => false,
+      panicTriggered: () => false,
+      privateFacts: () => ({ forbidden: [], canaries: [] }),
+      send: (to, _body, meta) => void orderSent.push({ to, kind: meta.kind }),
+    });
+    orderCoord.registerMeetup({ meetupId: "m-order", app: "slop", city: "sf", startMs, participants: ["a1", "b1"], primaryVenueId: primary.id });
+    orderCoord.handleInbound("a1", "I'm here!", startMs, "m-order");
+    orderSent.length = 0;
+    const firstTick = orderCoord.tick(startMs + 20 * MINUTE);
+    expect(firstTick.noShowPings).toEqual(["m-order"]);
+    expect(firstTick.waitingNotices).toEqual([]);
+    const secondTick = orderCoord.tick(startMs + 21 * MINUTE);
+    expect(secondTick.noShowPings).toEqual([]);
+    expect(secondTick.waitingNotices).toEqual(["m-order"]);
+    expect(orderSent.map(s => s.kind)).toEqual(["no_show_ping", "waiting_notice"]);
+  });
+
+  test("resolveMarketingAttributionUrl enforces HTTPS without userinfo, blocks private/internal/NAT64 SSRF targets, and restricts loopback to dev", () => {
+    const prodEnv = { PLATFORM_ENV: "production", NODE_ENV: "production" };
+    expect(resolveMarketingAttributionUrl("https://hooks.example.com/attribution", prodEnv))
+      .toBe("https://hooks.example.com/attribution");
+    expect(resolveMarketingAttributionUrl("http://hooks.example.com/attribution", { PLATFORM_ENV: "dev" }))
+      .toBeUndefined();
+    expect(resolveMarketingAttributionUrl("https://user:pass@hooks.example.com/attribution", { PLATFORM_ENV: "dev" }))
+      .toBeUndefined();
+    expect(resolveMarketingAttributionUrl("http://127.0.0.1:4100/attribution", prodEnv))
+      .toBeUndefined();
+    expect(resolveMarketingAttributionUrl("http://localhost:4100/attribution", {}))
+      .toBeUndefined();
+    expect(resolveMarketingAttributionUrl("http://127.0.0.1:4100/attribution", { PLATFORM_ENV: "dev", NODE_ENV: "development" }))
+      .toBe("http://127.0.0.1:4100/attribution");
+    expect(resolveMarketingAttributionUrl("http://user@127.0.0.1:4100/attribution", { PLATFORM_ENV: "dev", NODE_ENV: "development" }))
+      .toBeUndefined();
+    for (const ssrf of [
+      "https://169.254.169.254/latest/meta-data",
+      "https://10.0.0.1/internal",
+      "https://172.16.0.1/internal",
+      "https://192.168.1.1/internal",
+      "https://100.64.0.1/internal",
+      "https://0.0.0.0/internal",
+      "https://127.0.0.2/hook",
+      "https://[::ffff:127.0.0.1]/hook",
+      "https://[fe80::1]/hook",
+      "https://[fc00::1]/hook",
+      "https://[64:ff9b::169.254.169.254]/hook",
+      "https://[64:ff9b:1::127.0.0.1]/hook",
+      "https://localhost./hook",
+      "https://metadata.google.internal/computeMetadata/v1/",
+      "https://intranet/hook",
+    ]) {
+      expect(resolveMarketingAttributionUrl(ssrf, prodEnv), ssrf).toBeUndefined();
+    }
+    expect(isDevLoopbackAllowed({ PLATFORM_ENV: "dev", MARKETING_ENV: "production" })).toBe(false);
+    expect(isDevLoopbackAllowed({ PLATFORM_ENV: "dev", NETWORK_ENV: "staging" })).toBe(false);
+    expect(isDevLoopbackAllowed({ PLATFORM_ENV: "dev", NODE_ENV: "development" })).toBe(true);
+  });
+
+  test("teen backup pivot works during the wide T-90..T-75 pre-brief window", () => {
+    const vm = new VenueManager({ seedVenues: seedVenuesForCity("nyc") });
+    const allAges = vm.listVenues("nyc").filter(v => v.status === "active" && v.allAges === true && !v.isAlcoholCentric);
+    expect(allAges.length).toBeGreaterThanOrEqual(2);
+    const [primary, backup] = allAges;
+    const startMs = START + 2 * HOUR;
+    const sent: Array<{ to: string; text: string; kind: string }> = [];
+    const coord = new MeetupCoordinator({
+      venues: vm,
+      ratesPhotos: false,
+      party: (_m, id) => ({ id, firstName: id.toUpperCase(), age: 16, birthKey: 20100510, teenReady: true, optedOut: false, confirmed: true }),
+      blocked: () => false,
+      privateFacts: () => ({ forbidden: [], canaries: [] }),
+      send: (to, text, meta) => { sent.push({ to, text, kind: meta.kind }); return "sent"; },
+    });
+    coord.registerMeetup({
+      meetupId: "m-teen-wide-pivot",
+      app: "friends",
+      city: "nyc",
+      participants: ["t1", "t2"],
+      primaryVenueId: primary!.id,
+      backupVenueId: backup!.id,
+      startMs,
+    });
+    const res = coord.handleInbound("t1", "It's closed!", startMs - 85 * MINUTE);
+    expect(res.handled).toBe(true);
+    expect(res.pivotedToVenueId).toBe(backup!.id);
+    expect(sent.filter(s => s.kind === "backup_pivot").length).toBe(2);
+  });
+
+  test("readHireEvidence detects jobType, timezone, and business:* tag edits", () => {
+    const now = START;
+    const seatId = seatIdOf("post-1");
+    const baseRecords = {
+      intents: [
+        { id: "post-1", app: "peon" as const, memberId: "mgr1", objective: "Hire: Backend", category: "professional" as const, details: "business:job", horizonDays: 30, status: "active" as const, createdAt: now - HOUR },
+        { id: "search-1", app: "peon" as const, memberId: "cand1", objective: "Find Backend", category: "professional" as const, details: "business:search", horizonDays: 30, status: "active" as const, createdAt: now - HOUR },
+      ],
+      facets: [
+        { id: "f1", app: "peon" as const, memberId: "mgr1", kind: "fact" as const, value: "Acme", tags: ["business:company:acme", "business:verified"], scope: "matchable" as const, provenance: "said" as const, confidence: 1, status: "confirmed" as const },
+        { id: "f2", app: "peon" as const, memberId: "mgr1", kind: "goal" as const, value: "Backend", tags: ["business:posting:post-1", "business:family:backend", "business:pay:150-200", "business:mode:remote", "business:job_type:full_time", "business:tz:America/New_York", "business:openings:1"], scope: "matchable" as const, provenance: "said" as const, confidence: 1, status: "confirmed" as const },
+        { id: "f3", app: "peon" as const, memberId: "cand1", kind: "goal" as const, value: "Cand", tags: ["business:entity:candidate", "business:family:backend", "business:mode:remote", "business:job_type:full_time", "business:tz:America/New_York"], scope: "matchable" as const, provenance: "said" as const, confidence: 1, status: "confirmed" as const },
+      ],
+    };
+    const ev1 = readHireEvidence(baseRecords, { id: seatId, manager: "mgr1" }, "cand1", now, false);
+    expect(ev1.verified).toBe(true);
+    expect(ev1.search).toBeTruthy();
+    expect(ev1.posting).toBeTruthy();
+    const seat = { id: seatId, manager: "mgr1", evidence: { search: ev1.search, posting: ev1.posting } };
+    expect(hireSeatCurrent(seat, ev1)).toBe(true);
+
+    // Editing posting jobType or candidate timezone invalidates hireSeatCurrent.
+    const editedPosting = {
+      ...baseRecords,
+      facets: baseRecords.facets.map(f => f.id === "f2" ? { ...f, tags: f.tags.map(t => t === "business:job_type:full_time" ? "business:job_type:contract" : t) } : f),
+    };
+    expect(hireSeatCurrent(seat, readHireEvidence(editedPosting, { id: seatId, manager: "mgr1" }, "cand1", now, false))).toBe(false);
+
+    const editedCand = {
+      ...baseRecords,
+      facets: baseRecords.facets.map(f => f.id === "f3" ? { ...f, tags: f.tags.map(t => t === "business:tz:America/New_York" ? "business:tz:America/Los_Angeles" : t) } : f),
+    };
+    expect(hireSeatCurrent(seat, readHireEvidence(editedCand, { id: seatId, manager: "mgr1" }, "cand1", now, false))).toBe(false);
+  });
+
+  test("MeetupCoordinator.removeMember scrubs checkedInIds, pendingDigest, heldDigest and clears digests on close", () => {
+    const vm = new VenueManager({ seedVenues: seedVenuesForCity("nyc") });
+    const venue = vm.listVenues("nyc").find(v => v.status === "active")!;
+    const startMs = START + 2 * HOUR;
+    const coord = new MeetupCoordinator({
+      venues: vm,
+      ratesPhotos: false,
+      party: (_m, id) => ({ id, firstName: id.toUpperCase(), age: 29, optedOut: false, confirmed: true }),
+      blocked: () => false,
+      privateFacts: () => ({ forbidden: [], canaries: [] }),
+      send: () => "deferred",
+    });
+    coord.registerMeetup({
+      meetupId: "m-group-remove",
+      app: "friends",
+      city: "nyc",
+      startMs,
+      participants: ["a1", "b1", "c1"],
+      primaryVenueId: venue.id,
+    });
+    const state = coord.exportState(false);
+    const rec = state.meetups[0]!;
+    rec.arrivedIds = ["a1", "b1"];
+    rec.checkedInIds = ["a1", "b1", "c1"];
+    rec.pendingDigest = [
+      { meetupId: "m-group-remove", memberId: "a1", state: "arrived", at: startMs },
+      { meetupId: "m-group-remove", memberId: "b1", state: "en_route", at: startMs + MINUTE },
+    ];
+    rec.heldDigest = [
+      { memberId: "a1", updates: [{ meetupId: "m-group-remove", memberId: "b1", state: "en_route", at: startMs + MINUTE }] },
+      {
+        memberId: "c1",
+        updates: [
+          { meetupId: "m-group-remove", memberId: "a1", state: "arrived", at: startMs },
+          { meetupId: "m-group-remove", memberId: "b1", state: "en_route", at: startMs + MINUTE },
+        ],
+      },
+    ];
+
+    coord.removeMember("a1", "m-group-remove");
+    expect(rec.closed).toBe(false);
+    expect(rec.confirmed).toEqual(["b1", "c1"]);
+    expect(rec.arrivedIds).toEqual(["b1"]);
+    expect(rec.checkedInIds).toEqual(["b1", "c1"]);
+    expect(rec.pendingDigest.map(u => u.memberId)).toEqual(["b1"]);
+    expect(rec.heldDigest).toEqual([
+      { memberId: "c1", updates: [{ meetupId: "m-group-remove", memberId: "b1", state: "en_route", at: startMs + MINUTE }] },
+    ]);
+
+    coord.removeMember("b1", "m-group-remove");
+    expect(rec.closed).toBe(true);
+    expect(rec.confirmed).toEqual(["c1"]);
+    expect(rec.checkedInIds).toEqual(["c1"]);
+    expect(rec.pendingDigest).toEqual([]);
+    expect(rec.heldDigest).toEqual([]);
+  });
+
+  test("a direct 'is shut' report reads as venue_closed and pivots with quarantine", () => {
+    expect(parseArrivalText("The cafe is shut.")?.state).toBe("venue_closed");
+    expect(parseArrivalText("It's shut, nobody is inside.")?.state).toBe("venue_closed");
+    expect(parseArrivalText("They are shut.")?.state).toBe("venue_closed");
+    expect(parseArrivalText("they shut down.")?.state).toBe("venue_closed");
+    expect(parseArrivalText("it's not shut")).toBeUndefined();
+    expect(parseArrivalText("if it's shut we can move")).toBeUndefined();
+    expect(parseArrivalText("it was shut yesterday")).toBeUndefined();
+    expect(parseArrivalText("they shut the kitchen early but the bar is open")).toBeUndefined();
+    expect(parseArrivalText("they shut at 9pm")).toBeUndefined();
+    expect(parseArrivalText("they're shut out of the game")).toBeUndefined();
+    expect(parseArrivalText("they are shut out")).toBeUndefined();
+    expect(parseArrivalText("it's shut up in here")).toBeUndefined();
+
+    const startMs = Date.UTC(2026, 9, 5, 18);
+    const sfVenues = ALL_SEED_VENUES.filter(v => v.city === "sf");
+    const primary = sfVenues[0]!;
+    const backup = sfVenues[1]!;
+    const vm = new VenueManager();
+    const sent: { to: string; body: string; kind: string }[] = [];
+    const parties: Record<string, { firstName: string; age: number }> = {
+      a: { firstName: "Ana", age: 29 },
+      b: { firstName: "Ben", age: 31 },
+    };
+    const host: MeetupCoordHost = {
+      venues: vm,
+      ratesPhotos: false,
+      party: (_id, memberId) => {
+        const p = parties[memberId];
+        return p ? { id: memberId, firstName: p.firstName, age: p.age, optedOut: false, confirmed: true } : undefined;
+      },
+      blocked: () => false,
+      panicTriggered: () => false,
+      privateFacts: () => ({ forbidden: [], canaries: [] }),
+      send: (to, body, meta) => { sent.push({ to, body, kind: meta.kind }); },
+    };
+    const coord = new MeetupCoordinator(host);
+    coord.registerMeetup({
+      meetupId: "m-shut",
+      app: "ntwrk",
+      city: "sf",
+      startMs,
+      participants: ["a", "b"],
+      primaryVenueId: primary.id,
+      backupVenueId: backup.id,
+    });
+
+    const res = coord.handleInbound("a", "The cafe is shut.", startMs - 10 * MINUTE);
+    expect(res.handled).toBe(true);
+    expect(res.state).toBe("venue_closed");
+    expect(res.pivotedToVenueId).toBe(backup.id);
+    expect(vm.getVenue(primary.id)?.closureReports).toBe(1);
+    expect(sent.filter(s => s.kind === "backup_pivot")).toHaveLength(2);
+    expect(sent[0]!.body).toContain(backup.name);
   });
 });

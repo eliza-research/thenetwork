@@ -63,11 +63,19 @@ interface World {
 
 export async function pipelineSlopBlock(b: Block): Promise<void> {
   if (!H.pgInstalled()) {
+    if (process.env.REQUIRE_PG === "1") {
+      b.gate("pipeline-slop: Postgres required when REQUIRE_PG=1", false, "no Postgres installed");
+      return;
+    }
     b.track("pipeline-slop: skipped, no Postgres installed (the dev cluster on :54339 is needed)", false, "install postgresql@16 and run pnpm run sim --only pipeline-slop");
     return;
   }
   let url: string;
   try { url = await H.throwawayDb(); } catch (e) {
+    if (process.env.REQUIRE_PG === "1") {
+      b.gate("pipeline-slop: Postgres required when REQUIRE_PG=1", false, (e as Error).message);
+      return;
+    }
     b.track("pipeline-slop: skipped, the dev Postgres on :54339 did not start", false, (e as Error).message);
     return;
   }
@@ -215,7 +223,23 @@ async function relay(w: World, from: string, text: string, n: number) {
   const rb = await res.json() as any;
   w.clock.advance(MINUTE);
   await H.receipts(w.svc, w.clock, w.fake);
-  return { turn: tb.outcome, status: res.status, decision: rb.decision, notice: rb.senderNotice };
+  const [receipt] = await w.sql<{ outbound_id: string | null }[]>`
+    select action.value->'response'->>'outboundId' as outbound_id
+    from platform.inbound turn cross join lateral jsonb_each(turn.action_receipts) action
+    where turn.id = ${`msg:blooio:${messageId}`} and action.value->>'state' = 'completed'`;
+  return { turn: tb.outcome, status: res.status, decision: rb.decision, outboundId: receipt?.outbound_id ?? undefined };
+}
+
+async function relayDelivery(w: World, outboundId: string | undefined, to: string) {
+  const [row] = outboundId ? await w.sql<{ status: string; attempts: number; note: string | null }[]>`
+    select status, attempts, note from platform.outbound where app_id = 'slop' and id = ${outboundId} and to_address = ${to}`
+    : [];
+  return {
+    status: row?.status ?? null,
+    attempts: row?.attempts ?? 0,
+    note: row?.note ?? null,
+    outcomes: outboundId ? w.fake.calls.filter(c => c.req.idempotencyKey === `tn:${outboundId}` && c.req.to === to).map(c => c.outcome) : [],
+  };
 }
 
 async function script(w: World) {
@@ -289,7 +313,10 @@ async function script(w: World) {
 
   // ---- 7. A ban in the middle of a relay thread: the queued text never reaches the banned match.
   await join(w, relayCohort);
-  await pumpUntil(w, async () => (await scheduled(w, 30 * MINUTE)).length > 0, 8 * DAY);
+  await pumpUntil(w, async () => {
+    const hour = nyHour(clock.now());
+    return hour >= 9 && hour < 20 && (await scheduled(w, 30 * MINUTE)).length > 0;
+  }, 8 * DAY);
   const [active] = await w.sql`select count(*)::int as n from network.members
     where app_id = 'slop' and account_status = 'active' and age >= ${ADULT_AGE}`;
   w.notes.onboarded = active.n + (w.plan.leave ? 1 : 0);
@@ -351,6 +378,9 @@ async function capProbe(w: World) {
 /** The relay + ban race: pass one relayed text, queue the next during a provider outage, ban the match, let the queue retry. */
 async function banRace(w: World) {
   const candidates = await scheduled(w, 30 * MINUTE);
+  const hour = nyHour(w.clock.now());
+  w.notes.ban = { stage: "select_pair", hour, scheduled: candidates.length };
+  if (hour < 9 || hour >= 20) return;
   const rt = w.svc.runtimeFor("slop")!;
   let sequence = 0;
   for (const o of candidates) {
@@ -361,29 +391,35 @@ async function banRace(w: World) {
       if (!sender || !partner || !w.people.has(sender) || !w.people.has(partner)) continue;
       if ([sender, partner].some(p => p === w.plan.stop?.phone || p === w.plan.leave?.phone)) continue;
       if (!await rt.readState(net => net.relayMatch(senderId)?.id === o.id)) continue;
-      const providerCalls = w.fake.calls.length;
-      const first = await relay(w, sender, "Tell them I'm running ten minutes late.", ++sequence);
-      if (first.decision !== "pass") continue;
-      await pump(w, 10 * MINUTE, 5 * MINUTE);
-      const firstDelivered = w.fake.calls.slice(providerCalls).some(c =>
-        c.req.to === partner && c.req.idempotencyKey.startsWith("tn:relay:") && c.outcome === "delivered");
-      // The partner answers the first text, so the recipient's unanswered streak is not what refuses
-      // the second one: the outage, then the ban, must be what decides it.
       await say(w, partner, "Got it, see you soon.");
-      await pump(w, 5 * MINUTE, 5 * MINUTE);
-      const before = new Set((await w.sql`select id from platform.outbound where id like 'relay:%' and to_address = ${partner}`).map(r => r.id));
+      const { outboundId: firstId, ...first } = await relay(w, sender, "Tell them I'm running ten minutes late.", ++sequence);
+      w.notes.ban = { stage: "first_relay", hour, first };
+      if (first.turn !== "open" || first.status !== 200 || first.decision !== "pass") continue;
+      await pump(w, 10 * MINUTE, 5 * MINUTE);
+      const firstDelivery = await relayDelivery(w, firstId, partner);
+      w.notes.ban = { stage: "first_delivery", hour, first, firstDelivery };
+      if (!DELIVERED.has(firstDelivery.status ?? "") || firstDelivery.outcomes.length !== 1 || firstDelivery.outcomes[0] !== "delivered") return;
+
+      await say(w, partner, "Got it, see you soon.");
       w.fake.downUntil = w.clock.now() + HOUR;
-      const second = await relay(w, sender, "Tell them I'm outside.", ++sequence);
-      const at = w.clock.now();
-      const retry = (await w.sql`select id, status from platform.outbound where id like 'relay:%' and to_address = ${partner}`)
-        .find(r => !before.has(r.id));
-      const ban = await (await H.staff(w.svc, H.SAFETY, "POST", "/apps/slop/safety/ban", { memberId: partnerId, by: "phone", note: "sim: harm after a date" })).json() as any;
-      w.fake.downUntil = 0;
-      await pump(w, 2 * HOUR, 5 * MINUTE);
-      const rows = await w.sql`select id, status, note, created_at from platform.outbound where id like 'relay:%' order by created_at` as any[];
-      const relay2 = rows.find(r => r.id === retry?.id);
-      w.plan.ban = { phone: partner, memberId: partnerId, oppId: o.id, at, relayId: retry?.id ?? "" };
-      w.notes.ban = { first, firstDelivered, second, retryStatus: retry?.status, ban: ban.ok, relay2: relay2?.status };
+      try {
+        const { outboundId: secondId, ...second } = await relay(w, sender, "Tell them I'm outside.", ++sequence);
+        const at = w.clock.now();
+        const secondDelivery = await relayDelivery(w, secondId, partner);
+        w.notes.ban = { stage: "second_outage", hour, first, firstDelivery, second, secondDelivery };
+        if (second.turn !== "open" || second.status !== 200 || second.decision !== "pass" || !secondId
+          || secondDelivery.status !== "retry_scheduled" || secondDelivery.attempts !== 1
+          || secondDelivery.outcomes.length !== 1 || secondDelivery.outcomes[0] !== "outage") return;
+
+        const ban = await (await H.staff(w.svc, H.SAFETY, "POST", "/apps/slop/safety/ban", { memberId: partnerId, by: "phone", note: "sim: harm after a date" })).json() as { ok?: boolean };
+        w.fake.downUntil = 0;
+        await pump(w, 2 * HOUR, 5 * MINUTE);
+        const final = await relayDelivery(w, secondId, partner);
+        w.plan.ban = { phone: partner, memberId: partnerId, oppId: o.id, at, relayId: secondId };
+        w.notes.ban = { stage: "completed", first, firstDelivery, second, secondDelivery, ban: ban.ok, relay2: final.status };
+      } finally {
+        w.fake.downUntil = 0;
+      }
       return;
     }
   }
@@ -522,18 +558,23 @@ async function gates(b: Block, w: World) {
     expect(nyHour(new Date(notes.restart.sentAt).getTime())).toBeGreaterThanOrEqual(9);
   });
 
-  await b.run("pipeline-slop: a ban in the middle of a relay thread: the queued text ends without reaching the banned match", () => {
-    expect(notes.ban).toBeTruthy();
-    expect(notes.ban.first).toMatchObject({ turn: "open", status: 200, decision: "pass" });
-    expect(notes.ban.firstDelivered).toBe(true);
-    expect(notes.ban.second).toMatchObject({ turn: "open", status: 200, decision: "pass" });
-    expect(notes.ban.retryStatus).toBe("retry_scheduled");
-    expect(notes.ban.ban).toBe(true);
+  const banPassed = await b.run("pipeline-slop: a ban in the middle of a relay thread: the queued text ends without reaching the banned match", () => {
+    expect(notes.ban).toMatchObject({
+      stage: "completed",
+      first: { turn: "open", status: 200, decision: "pass" },
+      firstDelivery: { outcomes: ["delivered"] },
+      second: { turn: "open", status: 200, decision: "pass" },
+      secondDelivery: { status: "retry_scheduled", attempts: 1, outcomes: ["outage"] },
+      ban: true,
+    });
     expect(notes.ban.relay2).not.toBe("delivered");
     const ban = plan.ban!;
     expect(ban.relayId).toBeTruthy();
+    expect(String(byId.get(ban.relayId)?.status ?? "missing")).toMatch(NOT_SENT);
     expect(fake.calls.filter(c => c.req.idempotencyKey === `tn:${ban.relayId}`).map(c => c.outcome)).toEqual(["outage"]);
     const after = sentTo(ban.phone).filter(d => d.at >= ban.at);
     expect(after.map(d => d.key)).toEqual([]);
   });
+  if (banPassed && plan.ban) b.track("pipeline-slop: exact ban queue receipt", true,
+    `first=${notes.ban.firstDelivery.status}, outage=${notes.ban.secondDelivery.status}, final=${byId.get(plan.ban.relayId)?.status}`);
 }

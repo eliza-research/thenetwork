@@ -18,6 +18,7 @@ import {
 } from "../src/packs/network/judgeContext.ts";
 import {
   CLEF_QUESTIONS,
+  clefRun,
   WorkersAIClefRater,
   type ClefAnswer,
   type ClefFetch,
@@ -374,5 +375,25 @@ describe("Pass 2 engine fixes", () => {
 
     const passCtx = buildPassContext(w, cand, "private");
     expect(passCtx).toEqual(deep);
+  });
+
+  test("clefRun sets redirect error on outbound Workers AI requests", async () => {
+    let capturedRedirect: RequestRedirect | undefined;
+    const mockFetch: ClefFetch = async (_url, init) => {
+      capturedRedirect = init.redirect;
+      return {
+        ok: true,
+        status: 200,
+        async json() {
+          return { success: true, result: { answers: fakeClefAnswers(4) } };
+        },
+      };
+    };
+    const res = await clefRun(
+      { token: "test-token", accountId: "acct-1", fetch: mockFetch },
+      { state: "photo", questions: { "rate.face": CLEF_QUESTIONS["rate.face"]! } },
+    );
+    expect(res.answers["rate.face"]).toBeDefined();
+    expect(capturedRedirect).toBe("error");
   });
 });

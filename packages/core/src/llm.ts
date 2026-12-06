@@ -17,6 +17,7 @@
 // Optional per-client hooks (ClientOptions) let callers such as evals add request params, observe
 // usage/cost and supply their own transport (e.g. a response cache) without patching global fetch.
 import { RealClock, type Clock } from "./clock.ts";
+import { isDevLoopbackAllowed, isLoopbackHostname, type DevLoopbackEnv } from "./dev-loopback.ts";
 import { findLeaks } from "./guard.ts";
 import { maskPii } from "./pii.ts";
 import type { TrajectoryApp, TrajectoryEntityType, TrajectorySpan } from "./trajectory/types.ts";
@@ -24,6 +25,7 @@ import type { TrajectoryApp, TrajectoryEntityType, TrajectorySpan } from "./traj
 export type ReasoningEffort = "minimal" | "low" | "medium" | "high";
 export interface ChatMessage { role: "system" | "user" | "assistant"; content: string }
 export interface ChatOptions {
+  singleRequest?: true;
   maxTokens?: number; temperature?: number; json?: boolean;
   reasoningEffort?: ReasoningEffort;
   promptCacheKey?: string;
@@ -42,6 +44,8 @@ export interface LLM {
 /** Machine-readable reason a call failed. */
 export type LLMErrorCode =
   | "http" | "network" | "timeout" | "deadline" | "aborted" | "budget" | "bad_response" | "truncated" | "no_json";
+
+export const LLM_TRANSPORT_ERRORS = ["network", "timeout", "aborted"] as const satisfies readonly LLMErrorCode[];
 
 /**
  * Error thrown by the core client and parseJson. The message carries hosts, status codes, codes and
@@ -94,6 +98,7 @@ export interface ResponseInfo {
   finishReason?: string;
   fallback?: { from: string; to: string };
   headers?: Headers;
+  transportError?: (typeof LLM_TRANSPORT_ERRORS)[number];
   /** Short code and lengths (e.g. "http 503 (body 120 chars)"); for a network failure also the transport's message. */
   error?: string;
   /** First 300 chars of a provider error body. May echo request text: do not log it by default. */
@@ -272,11 +277,17 @@ export const timeoutFor = (hooks: ClientOptions): number => hooks.timeoutMs ?? e
 /** Effective total deadline per chat() call: hook, else LLM_DEADLINE_MS, else 3x the timeout. 0 means none. */
 export const deadlineFor = (hooks: ClientOptions): number =>
   hooks.deadlineMs ?? envInt("LLM_DEADLINE_MS") ?? DEFAULT_DEADLINE_TIMEOUTS * timeoutFor(hooks);
+function defaultUnitRandom(): number {
+  const buf = new Uint32Array(1);
+  globalThis.crypto.getRandomValues(buf);
+  return buf[0]! / 0x1_0000_0000;
+}
+
 /**
  * Backoff before retry `n` (0-based): base * 2^n, capped at 30 s, with up to 50% jitter. A
  * Retry-After is honoured (up to 5 min) even when it is longer than the backoff.
  */
-export function backoffMs(n: number, baseMs = 1000, retryAfterMs?: number, rand = Math.random): number {
+export function backoffMs(n: number, baseMs = 1000, retryAfterMs?: number, rand: () => number = defaultUnitRandom): number {
   const exp = Math.min(MAX_BACKOFF_MS, baseMs * 2 ** n);
   const jittered = exp * (0.5 + 0.5 * rand());
   return retryAfterMs !== undefined && retryAfterMs >= 0 ? Math.min(MAX_RETRY_AFTER_MS, Math.max(retryAfterMs, jittered * 0.5)) : jittered;
@@ -346,14 +357,14 @@ async function chatCompletions(
   bodyFor: BodyFor, defaultMax: number, maxCap: number, hooks: ClientOptions,
 ): Promise<string> {
   const doFetch = hooks.fetch ?? ((url: string, init: RequestInit) => fetch(url, init));
-  const maxRetries = hooks.maxRetries ?? envInt("LLM_MAX_RETRIES") ?? DEFAULT_MAX_RETRIES;
+  const maxRetries = opts.singleRequest ? 0 : hooks.maxRetries ?? envInt("LLM_MAX_RETRIES") ?? DEFAULT_MAX_RETRIES;
   const timeoutMs = timeoutFor(hooks);
   const clock = hooks.clock ?? realClock;
   const deadlineMs = opts.deadlineMs ?? deadlineFor(hooks);
   const deadlineAt = deadlineMs > 0 ? clock.now() + deadlineMs : Infinity;
   const callerSignals = [opts.signal, hooks.signal].filter((s): s is AbortSignal => !!s);
   const signal = callerSignals.length > 1 ? AbortSignal.any(callerSignals) : callerSignals[0];
-  const eps = (opts.fallback ?? hooks.fallback ?? true) ? endpoints : endpoints.slice(0, 1);
+  const eps = !opts.singleRequest && (opts.fallback ?? hooks.fallback ?? true) ? endpoints : endpoints.slice(0, 1);
   const hosts = eps.map(ep => hostOf(ep.baseUrl));
   let fellBack = false;
   let traceId: string | undefined;
@@ -460,17 +471,19 @@ async function chatCompletions(
         method: "POST",
         headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
         body: JSON.stringify(body),
+        redirect: "error",
         ...(signals.length ? { signal: signals.length > 1 ? AbortSignal.any(signals) : signals[0] } : {}),
       });
       text = await res.text();
     } catch (err) {
       const name = String((err as Error)?.name ?? "Error"), errno = (err as { code?: unknown })?.code;
-      const why = name === "TimeoutError" ? "timeout" : `network error (${name}${typeof errno === "string" ? ` ${errno}` : ""})`;
+      const code = name === "TimeoutError" ? "timeout" : "network";
+      const why = code === "timeout" ? code : `network error (${name}${typeof errno === "string" ? ` ${errno}` : ""})`;
       // The transport's own message (e.g. "socket hang up") goes to observers only, never to thrown errors or logs.
-      failed(0, `${why}: ${String((err as Error)?.message ?? err).slice(0, 200)}`);
+      failed(0, `${why}: ${String((err as Error)?.message ?? err).slice(0, 200)}`, { transportError: signal?.aborted ? "aborted" : code });
       if (signal?.aborted) throw new LLMError("aborted", `${host} call aborted by caller`, { host, retries });
       if (remaining() <= 0) throw deadlineError(host, why);
-      await retry(name === "TimeoutError" ? "timeout" : "network", why);
+      await retry(code, why);
       continue;
     }
     if (!res.ok) {
@@ -501,7 +514,7 @@ async function chatCompletions(
     const content = String(choice?.message?.content ?? "").trim();
     const truncated = choice?.finish_reason === "length";
     // Reasoning models can spend the whole budget thinking and return nothing usable.
-    if ((!content || truncated) && regrows < MAX_REGROWS) {
+    if ((!content || truncated) && !opts.singleRequest && regrows < MAX_REGROWS) {
       regrows++;
       opts = { ...opts, maxTokens: Math.min((opts.maxTokens ?? defaultMax) * 2, maxCap) };
       continue;
@@ -588,6 +601,62 @@ function canonicalJson(v: unknown): string {
 export const DEFAULT_SURPLUS_BASE_URL = "https://api.surplusintelligence.ai/v1";
 export const DEFAULT_OPENAI_BASE_URL = "https://api.openai.com/v1";
 
+function llmLoopbackAllowed(env: DevLoopbackEnv): boolean {
+  if (isDevLoopbackAllowed(env)) return true;
+  const deployedValues = [env.PLATFORM_ENV, env.MARKETING_ENV, env.NETWORK_ENV, env.NODE_ENV]
+    .map(v => v?.trim().toLowerCase())
+    .filter((v): v is string => Boolean(v));
+  if (deployedValues.some(v => v === "production" || v === "prod" || v === "staging" || v === "stage")) {
+    return false;
+  }
+  if (env.NODE_ENV?.trim().toLowerCase() === "test") return true;
+  return (
+    deployedValues.length === 0 &&
+    typeof process !== "undefined" &&
+    process.env?.NODE_ENV?.trim().toLowerCase() === "test"
+  );
+}
+
+/**
+ * Validate an env-supplied LLM base URL override (`SURPLUS_BASE_URL` / `OPENAI_BASE_URL`).
+ * Allows only the default HTTPS host (default port, no credentials/query/hash) or a loopback
+ * twin URL in dev/test environments. Any other host or scheme falls back to `defaultUrl`.
+ */
+export function resolveLlmBaseUrl(
+  override: string | undefined,
+  defaultUrl: string,
+  env: DevLoopbackEnv = process.env,
+): string {
+  const trimmed = override?.trim();
+  if (!trimmed) return defaultUrl;
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return defaultUrl;
+  }
+  if (parsed.username || parsed.password || parsed.search || parsed.hash) {
+    return defaultUrl;
+  }
+  const normalized = parsed.href.replace(/\/+$/, "");
+  const defaultHost = new URL(defaultUrl).hostname.toLowerCase();
+  if (
+    parsed.protocol === "https:" &&
+    parsed.port === "" &&
+    parsed.hostname.toLowerCase() === defaultHost
+  ) {
+    return normalized;
+  }
+  if (
+    (parsed.protocol === "http:" || parsed.protocol === "https:") &&
+    isLoopbackHostname(parsed.hostname) &&
+    llmLoopbackAllowed(env)
+  ) {
+    return normalized;
+  }
+  return defaultUrl;
+}
+
 /**
  * OpenAI-compatible chat client (OpenAI, Surplus Intelligence). Temperature is not sent (reasoning
  * models ignore it). `fallbacks` are tried in order on 429 / 5xx / network errors.
@@ -601,7 +670,7 @@ export class OpenAILLM implements LLM {
   constructor(
     apiKey = process.env.OPENAI_API_KEY ?? "",
     model = nonEmpty(process.env.JUDGE_MODEL, DEFAULT_MODEL),
-    baseUrl = normalizeBaseUrl(process.env.OPENAI_BASE_URL, DEFAULT_OPENAI_BASE_URL),
+    baseUrl = resolveLlmBaseUrl(process.env.OPENAI_BASE_URL, DEFAULT_OPENAI_BASE_URL, process.env),
     private hooks: ClientOptions = {},
     fallbacks: Endpoint[] = [],
   ) {
@@ -662,8 +731,8 @@ export function cloudflareAiToken(env: Record<string, string | undefined> = proc
  */
 export function endpointsFor(providerName: Provider | string, env: Record<string, string | undefined> = process.env): Endpoint[] {
   const provider = parseProvider(providerName);
-  const surplus = { baseUrl: normalizeBaseUrl(env.SURPLUS_BASE_URL, DEFAULT_SURPLUS_BASE_URL), apiKey: env.SURPLUS_API_KEY?.trim() ?? "" };
-  const openai = { baseUrl: normalizeBaseUrl(env.OPENAI_BASE_URL, DEFAULT_OPENAI_BASE_URL), apiKey: env.OPENAI_API_KEY?.trim() ?? "" };
+  const surplus = { baseUrl: resolveLlmBaseUrl(env.SURPLUS_BASE_URL, DEFAULT_SURPLUS_BASE_URL, env), apiKey: env.SURPLUS_API_KEY?.trim() ?? "" };
+  const openai = { baseUrl: resolveLlmBaseUrl(env.OPENAI_BASE_URL, DEFAULT_OPENAI_BASE_URL, env), apiKey: env.OPENAI_API_KEY?.trim() ?? "" };
   const order = provider === "surplus" ? [surplus, openai] : [openai];
   return order.filter(e => e.apiKey);
 }

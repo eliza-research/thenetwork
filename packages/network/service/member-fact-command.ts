@@ -51,9 +51,10 @@ const normalizeRef = (token: string): string => (token.startsWith("#") ? token.s
 
 export function memberFactCommand(text: string): MemberFactCommand | undefined {
   const line = text.trim();
-  if (ALIAS.test(line)) return { kind: "list", page: 1 };
+  const command = line.replace(/[.!]$/, "");
+  if (ALIAS.test(command)) return { kind: "list", page: 1 };
   if (!PREFIX.test(line)) return;
-  const list = LIST.exec(line);
+  const list = LIST.exec(command);
   if (list) {
     const page = list[1] ? Number(list[1]) : 1;
     return Number.isSafeInteger(page) && page <= LAST_PAGE ? { kind: "list", page } : { kind: "invalid" };
@@ -65,14 +66,14 @@ export function memberFactCommand(text: string): MemberFactCommand | undefined {
       ? { kind: "correct", ref: normalizeRef(correct[1]!), value }
       : { kind: "invalid" };
   }
-  const remove = REMOVE.exec(line);
+  const remove = REMOVE.exec(command);
   if (remove) return { kind: "remove", ref: normalizeRef(remove[1]!) };
-  const scope = SCOPE.exec(line);
+  const scope = SCOPE.exec(command);
   if (scope) {
     const mapped = SCOPE_ALIASES[scope[2]!.toLowerCase()];
     return mapped ? { kind: "scope", ref: normalizeRef(scope[1]!), scope: mapped } : { kind: "invalid" };
   }
-  const choose = CHOOSE.exec(line);
+  const choose = CHOOSE.exec(command);
   if (choose) return { kind: choose[1]!.toLowerCase() === "confirm" ? "confirm" : "cancel", draft: choose[2]!.toLowerCase() };
   return { kind: "invalid" };
 }
@@ -111,6 +112,8 @@ function preview(value: string): string {
   return `${text.slice(0, MEMBER_FACT_VALUE_LIMIT - 1).replace(/[\uD800-\uDBFF]$/, "")}…`;
 }
 
+const quoted = (value: string): string => preview(value).replace(/["“”]/g, "'");
+
 const replies = {
   saved: "I applied that edit to your saved facts.",
   cancelled: "I cancelled that edit.",
@@ -143,10 +146,10 @@ export function memberFactListText({ page, hasMore, facts }: { page: number; has
   return body.length <= REPLY_LENGTH ? body : replies.unavailable;
 }
 
-export function memberFactEditPrompt({ draft, fact, change }: { draft: string; fact: Pick<MemberFactView, "reference" | "kind">; change: MemberFactChange }): string {
+export function memberFactEditPrompt({ draft, fact, change }: { draft: string; fact: Pick<MemberFactView, "reference" | "kind" | "value">; change: MemberFactChange }): string {
   if (!DRAFT.test(draft) || !REFERENCE.test(fact.reference) || !Object.hasOwn(kindLabel, fact.kind)) return replies.unavailable;
-  const target = `${fact.reference} (${kindLabel[fact.kind]})`;
-  const action = change.kind === "correct" ? `Replace fact ${target} with the text you just sent.`
+  const target = `${fact.reference} (${kindLabel[fact.kind]}) “${quoted(fact.value)}”`;
+  const action = change.kind === "correct" ? `Replace fact ${target} with “${quoted(change.value)}”.`
     : change.kind === "remove" ? `Remove fact ${target}.`
       : `Set the scope of fact ${target} to ${scopeLabel[change.scope]}.`;
   return `${action}\nReply CONFIRM FACT EDIT ${draft} to apply it, or CANCEL FACT EDIT ${draft}.`;

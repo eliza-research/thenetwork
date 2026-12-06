@@ -1,13 +1,21 @@
+// spec/consoleNavigation.md, "Story: Know which page I am on"
+// spec/consoleNavigation.md, "Story: Follow one subject"
 import { expect, test } from "vitest";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "../../apps/observatory/src/server.ts";
+import { importE2ePlaywright, runBrowserE2e } from "./playwright.ts";
 
-const browserTest = process.env.PLAYWRIGHT_MODULE ? test : test.skip;
+const browserTest = runBrowserE2e ? test : test.skip;
 
-browserTest("Back after an app switch reopens the neighbourhood detail from the hash", async () => {
-  const { chromium } = await import(process.env.PLAYWRIGHT_MODULE!);
+const appSnapshot = (app: string) => (response: { url(): string; ok(): boolean }) => {
+  const url = new URL(response.url());
+  return url.pathname === "/api/state" && url.searchParams.get("app") === app && response.ok();
+};
+
+browserTest("Back from a legacy app URL reopens the neighbourhood detail from the hash", async () => {
+  const { chromium } = await importE2ePlaywright();
   const dir = await mkdtemp(join(tmpdir(), "obs-neighbourhood-back-"));
   const token = "neighbourhood-back-local-test-0123456789abcdef";
   const headers = { authorization: `Bearer ${token}`, "content-type": "application/json" };
@@ -32,9 +40,16 @@ browserTest("Back after an app switch reopens the neighbourhood detail from the 
     };
     await openNeighbourhood("Williamsburg");
     await openNeighbourhood("Greenpoint");
-    await page.locator('nav[aria-label="App"] >> text=slop').click();
+    await page.getByRole("checkbox", { name: "Dating", exact: true }).waitFor({ timeout: 10_000 });
+    await Promise.all([
+      page.waitForResponse(appSnapshot("slop"), { timeout: 10_000 }),
+      page.evaluate(() => location.replace("#a=slop")),
+    ]);
     await expect.poll(() => page.url(), { timeout: 10_000 }).toContain("#a=slop");
-    await page.goBack();
+    await Promise.all([
+      page.waitForResponse(appSnapshot("ntwrk"), { timeout: 10_000 }),
+      page.goBack(),
+    ]);
     await expect.poll(() => page.url(), { timeout: 10_000 }).toContain("#n=Williamsburg");
     await page.locator("h2", { hasText: "Williamsburg" }).waitFor({ state: "visible", timeout: 10_000 });
   } finally {
@@ -46,7 +61,7 @@ browserTest("Back after an app switch reopens the neighbourhood detail from the 
 }, 180_000);
 
 browserTest("Back within one app reopens the earlier neighbourhood from the hash", async () => {
-  const { chromium } = await import(process.env.PLAYWRIGHT_MODULE!);
+  const { chromium } = await importE2ePlaywright();
   const dir = await mkdtemp(join(tmpdir(), "obs-neighbourhood-back-same-app-"));
   const token = "neighbourhood-back-same-app-local-test-0123456789abcdef";
   const headers = { authorization: `Bearer ${token}`, "content-type": "application/json" };
@@ -79,8 +94,8 @@ browserTest("Back within one app reopens the earlier neighbourhood from the hash
   }
 }, 180_000);
 
-browserTest("Back after an app switch drops a member focus from the URL", async () => {
-  const { chromium } = await import(process.env.PLAYWRIGHT_MODULE!);
+browserTest("Back from a legacy app URL drops a member focus from the hash", async () => {
+  const { chromium } = await importE2ePlaywright();
   const dir = await mkdtemp(join(tmpdir(), "obs-member-back-"));
   const token = "member-back-local-test-0123456789abcdef";
   const headers = { authorization: `Bearer ${token}`, "content-type": "application/json" };
@@ -102,10 +117,19 @@ browserTest("Back after an app switch drops a member focus from the URL", async 
     };
     await openMember("Ravi Sato", "m0001");
     await openMember("Vera Quinn", "m0002");
-    await page.locator('nav[aria-label="App"] >> text=slop').click();
+    await Promise.all([
+      page.waitForResponse(appSnapshot("slop"), { timeout: 10_000 }),
+      page.evaluate(() => location.replace("#a=slop")),
+    ]);
     await expect.poll(() => page.url(), { timeout: 10_000 }).toContain("#a=slop");
-    await page.goBack();
-    await expect.poll(() => page.url(), { timeout: 10_000 }).not.toContain("#m=");
+    await Promise.all([
+      page.waitForResponse(appSnapshot("ntwrk"), { timeout: 10_000 }),
+      page.goBack(),
+    ]);
+    await expect.poll(
+      () => new URLSearchParams(new URL(page.url()).hash.slice(1)).has("m"),
+      { timeout: 10_000 },
+    ).toBe(false);
     await expect.poll(() => page.locator("h2", { hasText: "Ravi Sato" }).count(), { timeout: 10_000 }).toBe(0);
   } finally {
     await context.close();

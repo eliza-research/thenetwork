@@ -1,4 +1,10 @@
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
+// spec/agentPhoneHandoff.md, "Story: Confirm my own phone during signup"
+// spec/agentSignup.md, "Story: Join through my agent and confirm my own phone"
+// spec/mcpSignupDraft.md, "Story: Prepare an editable Join form after authorization"
+// spec/mcpSignupDraft.md, "Story: Drop the draft when I can no longer use it"
+// spec/memberAge.md, "Story: Join at the eligible age"
+// spec/baseProfileShare.md, "Story: Reuse my approved basics in a second app"
+import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import { UNDER_MIN_AGE_DECLINE } from "../../packages/core/src/policy.ts";
 import { SQL } from "../../packages/core/src/runtime/postgres.ts";
 import { TURN_PATH, type TurnRequest } from "../../packages/core/src/svc/contract.ts";
@@ -7,7 +13,7 @@ import type { DomainId } from "../../packages/core/src/types.ts";
 import type { AppId } from "../../packages/platform/src/apps.ts";
 import { pkceS256 } from "../../packages/mcp/src/util.ts";
 import { newMemberInvitation, storeMemberInvitation } from "../../packages/platform/src/invite-links.ts";
-import { Browser, connectMcp, newPhone, pgAvailable, rpc, startStack, toolData, TURN_SECRET, VERIFIER, webJoin, type Stack } from "./harness.ts";
+import { Browser, connectMcp, newPhone, pgAvailable, rpc, signIn, startStack, toolData, TURN_SECRET, VERIFIER, webJoin, type Stack } from "./harness.ts";
 
 const T = 180_000;
 
@@ -100,6 +106,97 @@ describe.skipIf(!pgAvailable)("connector Finish signup through HTTP", () => {
   afterAll(async () => {
     await sql?.close();
     await st?.close();
+  }, T);
+
+  test("verified pre-signup erasure removes the saved connector draft and grant", async () => {
+    // spec/accountPrivacy.md, "Erasure follows the authorized person across a number change"
+    const phone = newPhone(), otherPhone = newPhone();
+    const b = new Browser();
+    const { finishSignupUrl } = await saveDraft("friends", phone, b);
+    await saveDraft("friends", otherPhone, new Browser());
+
+    const key = st.svc.publicApi.accounts.phoneHash(phone);
+    const grants = () => sql`select app_id, person_id from oauth.grants where phone_key = ${key} order by app_id`;
+    expect(await personOf(phone)).toBeUndefined();
+    expect(await grants()).toEqual([{ app_id: "friends", person_id: null }]);
+    expect(await draftRows(phone, "friends")).toBe(1);
+
+    const draftConnection = await authorize("friends", b);
+    const draftToken = await allow("friends", b, draftConnection, draftConnection.html);
+    const approvalBrowser = new Browser();
+    await signIn(st, "peon", phone, approvalBrowser);
+    const pending = await authorize("peon", approvalBrowser);
+    expect(pending.html).toContain('action="/oauth/authorize/consent"');
+    const finishLink = new URL(finishSignupUrl);
+    const finishId = finishLink.searchParams.get("t");
+    expect(await sql`select step, person_id from oauth.auth_requests where id = ${finishId}`).toEqual([{ step: "phone", person_id: null }]);
+
+    const incoming = new Browser();
+    const waitingForCode = await authorize("slop", incoming);
+    st.clock.advance(31_000);
+    const codeRequested = await st.site("slop", "/oauth/authorize/phone", { browser: incoming, form: { rid: waitingForCode.rid, phone } });
+    expect(codeRequested.status).toBe(200);
+    expect(await sql`select step, person_id from oauth.auth_requests where id = ${waitingForCode.rid}`).toEqual([{ step: "code", person_id: null }]);
+
+    const reader = new SQL({ url: st.url, max: 3 });
+    let markLocked!: () => void, releaseLock!: () => void;
+    const locked = new Promise<void>(resolve => { markLocked = resolve; });
+    const released = new Promise<void>(resolve => { releaseLock = resolve; });
+    const gate = reader.begin(async tx => {
+      await tx`select id from oauth.auth_requests where id = ${pending.rid} for update`;
+      await tx`select id from oauth.grants where client_id = ${draftConnection.client} for update`;
+      markLocked();
+      await released;
+    });
+    const waitsForRow = async (query: string) => {
+      const [result] = await reader<{ waiting: boolean }[]>`select exists (
+        select 1 from pg_stat_activity where datname = current_database() and pid <> pg_backend_pid()
+          and wait_event_type = 'Lock' and query like ${query}
+      ) as waiting`;
+      expect(result?.waiting).toBe(true);
+    };
+    let approval!: Promise<Response>, deletion!: Promise<Response>, draft!: ReturnType<typeof rpc>;
+    try {
+      await Promise.race([locked, gate]);
+      approval = st.site("peon", "/oauth/authorize/consent", { browser: approvalBrowser, form: { rid: pending.rid, decision: "approve" } });
+      await vi.waitFor(() => waitsForRow("select * from oauth.auth_requests%for update"), { timeout: 5_000 });
+      draft = rpc(st, "friends", "/mcp", "tools/call", { name: "prepare_signup", arguments: { firstName: "Kai", homeCity: "sf" } }, draftToken);
+      await vi.waitFor(() => waitsForRow("%select app_id, phone_key, expires_at, revoked_at, scopes, signup_draft_prepared from oauth.grants%for update"), { timeout: 5_000 });
+      deletion = st.site("friends", "/api/me/delete", { browser: b, json: { scope: "all" } });
+      await vi.waitFor(() => waitsForRow("delete from oauth.auth_requests r%"), { timeout: 5_000 });
+    } finally {
+      releaseLock();
+      await Promise.allSettled([gate, approval, deletion, draft]);
+      await reader.close();
+    }
+    expect((await approval).status).toBe(303);
+    const concurrentDraft = toolData(await draft);
+    expect(concurrentDraft).toMatchObject({ prepared: true });
+    const erase = await deletion;
+    const result = {
+      status: erase.status,
+      body: await erase.json(),
+      remainingGrants: (await grants()).length,
+      remainingDrafts: await draftRows(phone, "friends"),
+      unrelatedDrafts: await draftRows(otherPhone, "friends"),
+    };
+    expect(result).toEqual({ status: 200, body: { ok: true }, remainingGrants: 0, remainingDrafts: 0, unrelatedDrafts: 1 });
+    expect(await sql`select id from oauth.auth_requests where id in (${pending.rid}, ${finishId}, ${waitingForCode.rid})`).toEqual([]);
+    expect(await sql`select kind from oauth.audit where client_id = ${pending.client} and kind in ('code_issued', 'consent_granted') order by kind`)
+      .toEqual([{ kind: "code_issued" }, { kind: "consent_granted" }]);
+    const concurrentLink = concurrentDraft.finish_signup_url;
+    if (typeof concurrentLink !== "string") throw new Error("the admitted draft did not return a Finish signup link");
+    for (const link of [finishLink, new URL(concurrentLink)]) {
+      expect((await st.site("friends", link.pathname + link.search, { browser: b })).status).toBe(400);
+    }
+
+    st.clock.advance(60 * 60_000);
+    const later = new Browser();
+    await saveDraft("friends", phone, later);
+    const next = await authorize("friends", later);
+    expect((await finishSignup("friends", later, next.rid, adult)).res.status).toBe(200);
+    expect(await personOf(phone)).toBeTypeOf("string");
+    expect(await draftRows(phone, "friends")).toBe(0);
   }, T);
 
   test("LT-MCP-14 app leave keeps other grants and a draft until the verified owner erases the account", async () => {

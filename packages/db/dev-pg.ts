@@ -5,10 +5,11 @@
 //   node --import tsx --env-file-if-exists=.env packages/db/dev-pg.ts down    # stop
 //   node --import tsx --env-file-if-exists=.env packages/db/dev-pg.ts url     # print the connection URL
 import { findExecutable, spawnProcess } from "../core/src/runtime/process.ts";
-import { existsSync, mkdirSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { SQL } from "../core/src/runtime/postgres.ts";
-import { DEV_PG_PORT, migrate } from "./migrate.ts";
+import { DEV_PG_PORT, migrate, migrations } from "./migrate.ts";
 
 export { DEV_PG_PORT };
 
@@ -22,6 +23,18 @@ export const DEV_PG_DIR = process.env.OBSERVATORY_PG_DIR?.trim() || join(REPO, "
 const DEV_PG_USER = process.env.USER?.trim() || "postgres";
 const DEV_PG_SERVER = `postgres://${encodeURIComponent(DEV_PG_USER)}@localhost:${DEV_PG_PORT}`;
 export const DEV_PG_URL = `${DEV_PG_SERVER}/network`;
+const TEST_TEMPLATE_DB = "thenetwork_test_template";
+
+let cachedMigrationFingerprint: string | undefined;
+function migrationFingerprint(): string {
+  if (cachedMigrationFingerprint) return cachedMigrationFingerprint;
+  const h = createHash("sha256");
+  for (const m of migrations()) {
+    h.update(m.id).update("\0").update(readFileSync(m.file, "utf8")).update("\0");
+  }
+  cachedMigrationFingerprint = h.digest("hex");
+  return cachedMigrationFingerprint;
+}
 
 function pgBin(name: string): string {
   for (const v of ["16", "17", "18"]) {
@@ -43,6 +56,10 @@ async function sh(cmd: string[], quiet = false) {
 export async function devPgUp(): Promise<string> {
   // A prestarted server, such as the CI service container, has no local data directory.
   const ready = await sh([pgBin("pg_isready"), "-h", "localhost", "-p", String(DEV_PG_PORT), "-U", DEV_PG_USER], true);
+  if (process.env.LIVE_TEST_EXISTING_POSTGRES_ONLY === "1") {
+    if (ready !== 0) throw new Error("Start the local test Postgres before running this acceptance case.");
+    return DEV_PG_URL;
+  }
   if (ready !== 0) {
     if (!existsSync(join(DEV_PG_DIR, "PG_VERSION"))) {
       mkdirSync(DEV_PG_DIR, { recursive: true });
@@ -74,6 +91,60 @@ export async function applySchema(url: string, opts: { reset?: boolean; lockTime
   await migrate(url, opts);
 }
 
+const TEMPLATE_LOCK = "hashtext('thenetwork:dev-pg:test-template')";
+
+async function withTestTemplate<T>(use: (admin: SQL) => Promise<T>): Promise<T> {
+  const fp = migrationFingerprint();
+  const admin = new SQL({ url: `${DEV_PG_SERVER}/postgres`, max: 1 });
+  const current = async () => {
+    const rows = await admin<{ description: string | null }[]>`
+      select shobj_description(oid, 'pg_database') as description
+      from pg_database where datname = ${TEST_TEMPLATE_DB}
+    `;
+    return rows[0]?.description === fp;
+  };
+  try {
+    await admin.unsafe(`select pg_advisory_lock_shared(${TEMPLATE_LOCK})`);
+    if (await current()) return await use(admin);
+    await admin.unsafe(`select pg_advisory_unlock_shared(${TEMPLATE_LOCK})`);
+    await admin.unsafe(`select pg_advisory_lock(${TEMPLATE_LOCK})`);
+    if (!(await current())) {
+      await admin.unsafe(`drop database if exists ${TEST_TEMPLATE_DB} with (force)`);
+      await admin.unsafe(`create database ${TEST_TEMPLATE_DB}`);
+      await migrate(`${DEV_PG_SERVER}/${TEST_TEMPLATE_DB}`, { lockTimeout: "5s" });
+      await admin.unsafe(`comment on database ${TEST_TEMPLATE_DB} is '${fp}'`);
+    }
+    return await use(admin);
+  } finally {
+    await admin.close();
+  }
+}
+
+export async function ensureTestTemplate(): Promise<string> {
+  await devPgUp();
+  return withTestTemplate(async () => TEST_TEMPLATE_DB);
+}
+
+export async function cloneTestDb(dbName: string, opts: { skipUp?: boolean } = {}): Promise<string> {
+  if (!/^[a-z0-9_]+$/.test(dbName)) throw new Error(`Invalid test database name: ${dbName}`);
+  if (!opts.skipUp) await devPgUp();
+  const url = `${DEV_PG_SERVER}/${dbName}`;
+  const create = (admin: SQL, from: string) => admin.unsafe(`drop database if exists ${dbName} with (force)`)
+    .then(() => admin.unsafe(`create database ${dbName}${from}`));
+  try {
+    await withTestTemplate(admin => create(admin, ` template ${TEST_TEMPLATE_DB}`));
+  } catch {
+    const admin = new SQL({ url: `${DEV_PG_SERVER}/postgres`, max: 1 });
+    try {
+      await create(admin, "");
+    } finally {
+      await admin.close();
+    }
+    await migrate(url, { lockTimeout: "5s" });
+  }
+  return url;
+}
+
 export async function devPgDown() {
   await sh([pgBin("pg_ctl"), "-D", DEV_PG_DIR, "-m", "fast", "stop"], true);
 }
@@ -81,8 +152,9 @@ export async function devPgDown() {
 if (import.meta.main) {
   const cmd = process.argv[2] ?? "up";
   if (cmd === "up") { await applySchema(await devPgUp()); console.log(DEV_PG_URL); }
+  else if (cmd === "template") { const t = await ensureTestTemplate(); console.log(t); }
   else if (cmd === "reset") { await devPgUp(); await applySchema(DEV_PG_URL, { reset: true }); console.log("schema reset"); }
   else if (cmd === "down") { await devPgDown(); console.log("stopped"); }
   else if (cmd === "url") console.log(DEV_PG_URL);
-  else { console.error(`unknown command ${cmd} (up | reset | down | url)`); process.exit(1); }
+  else { console.error(`unknown command ${cmd} (up | template | reset | down | url)`); process.exit(1); }
 }

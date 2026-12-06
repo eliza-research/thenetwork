@@ -141,7 +141,9 @@ export function parseEvent(x: unknown): Event | undefined {
 //@ skip
 export function parseState(x: unknown): ReceiptJourney | undefined {
   try {
-    const parsed: ReceiptJourney | undefined = ((v0: unknown): ReceiptJourney | undefined => { if (typeof v0 !== "object" || v0 === null || Array.isArray(v0)) return undefined; const o0 = v0 as Record<string, unknown>; if (Object.keys(o0).length !== 2) return undefined; const f0_r0 = Object.hasOwn(o0, "receipt") ? o0["receipt"] : undefined; const f0_v0 = ((v1: unknown): ReceiptObservation | undefined => { if (typeof v1 !== "object" || v1 === null || Array.isArray(v1)) return undefined; const o1 = v1 as Record<string, unknown>; const tag1 = Object.hasOwn(o1, "tag") ? o1.tag : undefined; if (tag1 === "NoReceipt") { if (Object.keys(o1).length !== 1) return undefined; return { tag: "NoReceipt" }; } if (tag1 === "SavedReceipt") { if (Object.keys(o1).length !== 2) return undefined; const a1_1_r0 = Object.hasOwn(o1, "report") ? o1["report"] : undefined; const a1_1_v0 = (a1_1_r0 === "UnknownReport" || a1_1_r0 === "AcceptedReport" || a1_1_r0 === "AlternativeAcceptance" || a1_1_r0 === "RejectedReport") ? a1_1_r0 : undefined; if (a1_1_v0 === undefined) return undefined; return { tag: "SavedReceipt", report: a1_1_v0 }; } return undefined; })(f0_r0); if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "replyStatus") ? o0["replyStatus"] : undefined; const f0_v1 = typeof f0_r1 === "string" ? f0_r1 : undefined; if (f0_v1 === undefined) return undefined; return { receipt: f0_v0, replyStatus: f0_v1 }; })(x);
+    const parse_ReceiptObservation = (v: unknown): ReceiptObservation | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; const tag0 = Object.hasOwn(o0, "tag") ? o0.tag : undefined; if (tag0 === "NoReceipt") { if (Object.keys(o0).length !== 1) return undefined; return { tag: "NoReceipt" }; } if (tag0 === "SavedReceipt") { if (Object.keys(o0).length !== 2) return undefined; const a0_1_r0 = Object.hasOwn(o0, "report") ? o0["report"] : undefined; const a0_1_v0 = (a0_1_r0 === "UnknownReport" || a0_1_r0 === "AcceptedReport" || a0_1_r0 === "AlternativeAcceptance" || a0_1_r0 === "RejectedReport") ? a0_1_r0 : undefined; if (a0_1_v0 === undefined) return undefined; return { tag: "SavedReceipt", report: a0_1_v0 }; } return undefined; };
+    const parse_ReceiptJourney = (v: unknown): ReceiptJourney | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Object.keys(o0).length !== 2) return undefined; const f0_r0 = Object.hasOwn(o0, "receipt") ? o0["receipt"] : undefined; const f0_v0 = parse_ReceiptObservation(f0_r0); if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "replyStatus") ? o0["replyStatus"] : undefined; const f0_v1 = typeof f0_r1 === "string" ? f0_r1 : undefined; if (f0_v1 === undefined) return undefined; return { receipt: f0_v0, replyStatus: f0_v1 }; };
+    const parsed: ReceiptJourney | undefined = parse_ReceiptJourney(x);
     return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {
     return undefined;
@@ -156,8 +158,15 @@ export function initialHolds(): ReceiptJourney {
 
 /** Equality by structure, as Quint and the proof compare records, lists, maps and variants (none holds a set). */
 export function equal_turnReceiptJourney(a: unknown, b: unknown): boolean {
-  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return a === b;
+  if (a === b) return true;
+  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;
+  if (Array.isArray(a)) {
+    if (!Array.isArray(b) || a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) if (!equal_turnReceiptJourney(a[i], b[i])) return false;
+    return true;
+  }
+  if (Array.isArray(b)) return false;
   const keys = Object.keys(a);
-  return Array.isArray(a) === Array.isArray(b) && keys.length === Object.keys(b).length
+  return keys.length === Object.keys(b).length
     && keys.every((k) => Object.hasOwn(b, k) && equal_turnReceiptJourney((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]));
 }

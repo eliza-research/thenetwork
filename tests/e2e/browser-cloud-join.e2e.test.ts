@@ -1,4 +1,7 @@
 // spec/browserJoin.md, "Profile values never pass from one account to another"
+// spec/browserJoin.md, "Story: See where I stand before I do anything"
+// spec/browserJoin.md, "Story: Reach every outcome"
+// spec/cloudAuthority.md, "Story: Use a grant only for its bound identity"
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, normalize } from "node:path";
@@ -8,11 +11,12 @@ import { serveHttp } from "../../packages/core/src/runtime/http.ts";
 import { createPublicApi } from "../../packages/platform/src/api.ts";
 import { MemoryPeopleStore } from "../../packages/platform/src/store.ts";
 import { buildSite, site } from "../../sites/sites.ts";
+import { importE2ePlaywright, runBrowserE2e } from "./playwright.ts";
 
-const browserTest = process.env.PLAYWRIGHT_MODULE ? test : test.skip;
+const browserTest = runBrowserE2e ? test : test.skip;
 
 browserTest("Peon keeps the approved name, and no birthday or age, through the exact first Cloud sign-in", async () => {
-  const { chromium } = await import(process.env.PLAYWRIGHT_MODULE!);
+  const { chromium } = await importE2ePlaywright();
   const out = mkdtempSync(join(tmpdir(), "peon-cloud-join-"));
   const built = await buildSite(site("peon"), out, { PLATFORM_ENV: "dev" });
   expect(built).toMatchObject({ ok: true });

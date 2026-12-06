@@ -123,21 +123,21 @@ const ascii = (b: Uint8Array, at: number, n: number) => String.fromCharCode(...b
 
 export class BadImage extends Error {}
 
-export function stripMetadata(b: Uint8Array, type: PhotoType): Uint8Array {
-  if (type === "image/jpeg") return stripJpeg(b);
+export function stripMetadata(b: Uint8Array, type: PhotoType, keepOrientation = true): Uint8Array {
+  if (type === "image/jpeg") return stripJpeg(b, keepOrientation);
   if (type === "image/png") return stripPng(b);
   return stripWebp(b);
 }
 
 const JPEG_KEEP = new Set([0xc0, 0xc1, 0xc2, 0xc3, 0xc5, 0xc6, 0xc7, 0xc9, 0xca, 0xcb, 0xcd, 0xce, 0xcf, 0xc4, 0xcc, 0xdb, 0xdc, 0xdd]);
 
-function stripJpeg(b: Uint8Array): Uint8Array {
+function stripJpeg(b: Uint8Array, keepOrientation: boolean): Uint8Array {
   const out: Uint8Array[] = [b.subarray(0, 2)];
-  let i = 2, scanned = false, jfif = false;
+  let i = 2, scanned = false, jfif = false, exif = false;
   while (i < b.length) {
     if (b[i] !== 0xff) throw new BadImage("jpeg: marker expected");
     const m = b[i + 1]!;
-    if (m === 0xd9) { out.push(b.subarray(i, i + 2)); return concat(out); }
+    if (m === 0xd9) { if (!scanned) throw new BadImage("jpeg: no image data"); out.push(b.subarray(i, i + 2)); return concat(out); }
     if (m === 0xda) {
       if (i + 4 > b.length) throw new BadImage("jpeg: truncated");
       const len = (b[i + 2]! << 8) | b[i + 3]!;
@@ -152,7 +152,7 @@ function stripJpeg(b: Uint8Array): Uint8Array {
         break;
       }
       out.push(b.subarray(i, Math.min(j, b.length)));
-      i = j; scanned = true;
+      scanned ||= j > i + 2 + len; i = j;
       continue;
     }
     if (m === 0x01 || (m >= 0xd0 && m <= 0xd7)) { out.push(b.subarray(i, i + 2)); i += 2; continue; }
@@ -166,10 +166,35 @@ function stripJpeg(b: Uint8Array): Uint8Array {
       out.push(Uint8Array.of(0xff, 0xe0, 0x00, 0x10), payload.subarray(0, 12), Uint8Array.of(0, 0));
       jfif = true;
     } else if (m === 0xee && payload.length === 12 && ascii(payload, 0, 5) === "Adobe") out.push(b.subarray(i, i + 2 + len));
+    else if (m === 0xe1 && !exif && payload.length >= 14 && ascii(payload, 0, 6) === "Exif\0\0") {
+      exif = true;
+      const o = keepOrientation ? exifOrientation(payload.subarray(6)) : undefined;
+      if (o !== undefined) out.push(Uint8Array.of(0xff, 0xe1, 0x00, 0x22, 0x45, 0x78, 0x69, 0x66, 0, 0, 0x4d, 0x4d, 0x00, 0x2a, 0, 0, 0, 0x08, 0x00, 0x01, 0x01, 0x12, 0x00, 0x03, 0, 0, 0, 0x01, 0x00, o, 0, 0, 0, 0, 0, 0));
+    }
     i += 2 + len;
   }
   if (scanned) { out.push(Uint8Array.of(0xff, 0xd9)); return concat(out); }
   throw new BadImage("jpeg: no image data");
+}
+
+function exifOrientation(t: Uint8Array): number | undefined {
+  const order = ascii(t, 0, 2);
+  if (order !== "II" && order !== "MM") return undefined;
+  const le = order === "II";
+  const u16 = (at: number) => (at + 2 > t.length ? -1 : le ? t[at]! | (t[at + 1]! << 8) : (t[at]! << 8) | t[at + 1]!);
+  const u32 = (at: number) => (at + 4 > t.length ? -1 : le ? (u16(at + 2) * 0x10000 + u16(at)) : (u16(at) * 0x10000 + u16(at + 2)));
+  if (u16(2) !== 42) return undefined;
+  const ifd = u32(4);
+  if (ifd < 8) return undefined;
+  const n = u16(ifd);
+  for (let k = 0; k < n; k++) {
+    const e = ifd + 2 + 12 * k;
+    if (e + 12 > t.length) return undefined;
+    if (u16(e) !== 0x0112) continue;
+    const v = u16(e + 8);
+    return u16(e + 2) === 3 && u32(e + 4) === 1 && v >= 2 && v <= 8 ? v : undefined;
+  }
+  return undefined;
 }
 
 const PNG_KEEP = new Set(["IHDR", "PLTE", "IDAT", "IEND", "tRNS", "gAMA", "sRGB"]);
@@ -294,7 +319,9 @@ export function photoStorageFromEnv(env: Record<string, string | undefined> = pr
 }
 
 type PhotoAdmission = (tx?: SQL) => Promise<PhotoRefusal | undefined>;
-interface UnfinishedPhoto { row: PhotoRow; reserved: boolean; hidden: boolean; changedAt: number }
+interface PhotoChangeCursor { changedAt: string; id: PhotoRow["id"] }
+interface UnfinishedPhoto { row: PhotoRow; reserved: boolean; hidden: boolean; changedAt: number; cursor: PhotoChangeCursor }
+interface UnfinishedPhotoPage { limit: number; cutoff: number; after?: PhotoChangeCursor }
 export interface PhotoHolder { personId: string; app: AppId }
 export function photoSha256Hex(bytes: Uint8Array): string {
   return createHash("sha256").update(bytes).digest("hex");
@@ -311,7 +338,7 @@ export interface PhotoStore {
   list(personId: string, app?: AppId): Promise<PhotoRow[]>;
   hide(personId: string, at: number, scope: { app?: AppId; id?: string; ownerLocked?: boolean }): Promise<PhotoRow[]>;
   delete(id: string): Promise<void>;
-  unfinished(limit: number): Promise<UnfinishedPhoto[]>;
+  unfinished(page: UnfinishedPhotoPage): Promise<UnfinishedPhoto[]>;
   holders(limit: number, at: number): Promise<PhotoHolder[]>;
   setLabel(personId: string, app: AppId, id: string, label: string | null): Promise<PhotoLabelResult>;
   isBannedMediaHash?(sha256Hex: string, tx?: SQL): Promise<boolean>;
@@ -366,9 +393,18 @@ export class MemoryPhotoStore implements PhotoStore {
     });
   }
   async delete(id: string) { this.rows.delete(id); }
-  async unfinished(limit: number) {
-    return [...this.rows.values()].filter(r => r.storedAt === null || r.hiddenAt !== null).slice(0, limit)
-      .map(r => ({ row: this.copy(r), reserved: r.storedAt === null, hidden: r.hiddenAt !== null, changedAt: r.hiddenAt ?? r.createdAt }));
+  async unfinished({ limit, cutoff, after }: UnfinishedPhotoPage): Promise<UnfinishedPhoto[]> {
+    const afterAt = after ? Date.parse(after.changedAt) : -Infinity;
+    return [...this.rows.values()]
+      .filter(r => r.storedAt === null || r.hiddenAt !== null)
+      .map(r => {
+        const changedAt = r.hiddenAt ?? r.createdAt;
+        return { row: this.copy(r), reserved: r.storedAt === null, hidden: r.hiddenAt !== null, changedAt,
+          cursor: { id: r.id, changedAt: new Date(changedAt).toISOString() } };
+      })
+      .filter(r => r.changedAt <= cutoff && (r.changedAt > afterAt || (r.changedAt === afterAt && r.row.id > (after?.id ?? ""))))
+      .sort((a, b) => a.changedAt - b.changedAt || (a.row.id < b.row.id ? -1 : a.row.id === b.row.id ? 0 : 1))
+      .slice(0, limit);
   }
   async holders(limit: number) {
     const seen = new Map<string, PhotoHolder>();
@@ -465,12 +501,15 @@ export class PgPhotoStore implements PhotoStore {
       throw e;
     }
   }
-  async unfinished(limit: number) {
-    const rows = await this.sql`select * from platform.photos where stored_at is null or deleted_at is not null
+  async unfinished({ limit, cutoff, after }: UnfinishedPhotoPage): Promise<UnfinishedPhoto[]> {
+    const rows = await this.sql`select *, coalesce(deleted_at, created_at)::text as exact_changed_at from platform.photos
+      where (stored_at is null or deleted_at is not null) and coalesce(deleted_at, created_at) <= ${new Date(cutoff)}
+      ${after ? this.sql`and (coalesce(deleted_at, created_at), id) > (${after.changedAt}::timestamptz, ${after.id})` : this.sql``}
       order by coalesce(deleted_at, created_at), id limit ${limit}`;
     return (rows as Record<string, any>[]).map(r => ({
       row: photoRow(r), reserved: r.stored_at === null, hidden: r.deleted_at !== null,
       changedAt: new Date(r.deleted_at ?? r.created_at).getTime(),
+      cursor: { changedAt: r.exact_changed_at, id: r.id },
     }));
   }
   async holders(limit: number, at: number) {
@@ -620,9 +659,11 @@ export class PhotoService {
     if (!/^[a-f0-9]{32}$/.test(batchId)) throw new Error("bad photo batch id");
     const rawHash = photoSha256Hex(input);
     const cleanHash = photoSha256Hex(bytes);
+    const plainHash = type === "image/jpeg" ? photoSha256Hex(stripMetadata(input, type, false)) : cleanHash;
     const hashBanned = async (tx?: SQL): Promise<boolean> => {
       if (!this.o.meta.isBannedMediaHash) return false;
       if (await this.o.meta.isBannedMediaHash(cleanHash, tx)) return true;
+      if (plainHash !== cleanHash && (await this.o.meta.isBannedMediaHash(plainHash, tx))) return true;
       return rawHash !== cleanHash && (await this.o.meta.isBannedMediaHash(rawHash, tx));
     };
     if (await hashBanned()) return { ok: false, reason: "banned" };
@@ -784,15 +825,22 @@ export class PhotoService {
     const attempt = async (what: string, step: () => Promise<void>) => {
       try { await step(); } catch (e) { failed++; this.o.log?.(`[photos] sweep: ${what} failed and waits for the next tick: ${(e as Error).message}`); }
     };
-    for (const u of await this.o.meta.unfinished(SWEEP_BATCH)) {
-      if (!unfinishedPhotoDue(u.reserved, u.hidden, u.changedAt, at)) continue;
-      await attempt(`photo ${u.row.id}`, async () => {
-        if (!u.reserved) await this.o.onRemoved?.(u.row.personId, u.row.app, u.row.id);
-        await this.o.storage?.delete(u.row.storageKey);
-        await this.o.meta.delete(u.row.id);
-        if (!u.reserved) rerate.set(`${u.row.personId}:${u.row.app}`, { personId: u.row.personId, app: u.row.app });
-        finished++;
-      });
+    const cutoff = at - photoChangeStaleMs;
+    let after: PhotoChangeCursor | undefined;
+    for (;;) {
+      const batch = await this.o.meta.unfinished({ limit: SWEEP_BATCH, cutoff, after });
+      for (const u of batch) {
+        if (!unfinishedPhotoDue(u.reserved, u.hidden, u.changedAt, at)) continue;
+        await attempt(`photo ${u.row.id}`, async () => {
+          if (!u.reserved) await this.o.onRemoved?.(u.row.personId, u.row.app, u.row.id);
+          await this.o.storage?.delete(u.row.storageKey);
+          await this.o.meta.delete(u.row.id);
+          if (!u.reserved) rerate.set(`${u.row.personId}:${u.row.app}`, { personId: u.row.personId, app: u.row.app });
+          finished++;
+        });
+      }
+      if (batch.length < SWEEP_BATCH) break;
+      after = batch[batch.length - 1]!.cursor;
     }
     for (const h of rerate.values()) await this.rate(h.personId, h.app).catch(e => this.o.log?.(`[photos] rating failed: ${(e as Error).message}`));
     const holders = new Map<string, PhotoHolder>();

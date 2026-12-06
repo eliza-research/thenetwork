@@ -13,12 +13,14 @@ import type {
   TrajectoryStatus,
 } from "../../../packages/core/src/trajectory/types.ts";
 import { BufferedTrajectoryWriter } from "../../../packages/core/src/trajectory/writer.ts";
+import { CANONICAL_GAME_BANDIT_ARMS } from "./bandit.ts";
 import {
   startMockServices,
   type MockServicesServer,
   type MockTrafficEntry,
 } from "../../../packages/mock-services/src/index.ts";
 import {
+  getUnifiedScenario,
   UNIFIED_SCENARIOS,
   type SimRiskDial,
   type SimSpeedPreset,
@@ -39,7 +41,7 @@ import {
 } from "../../../packages/sim/src/unifiedWorld.ts";
 import type { MarketingBrandPersona } from "../../../packages/sim/src/marketingTemplates.ts";
 import type { ResponseMode } from "../../../packages/sim/src/responseEngine.ts";
-import type { City } from "../../../packages/core/src/types.ts";
+import type { AppId, City } from "../../../packages/core/src/types.ts";
 
 class MockS3TrajectoryBlobStore implements TrajectoryBlobStore {
   readonly kind = "r2" as const;
@@ -132,6 +134,7 @@ export interface MarketingGameSessionOptions {
   readonly onUpdate?: (state: MarketingSimStatePayload) => void;
   readonly onFunnelEvent?: (event: UnifiedFunnelEvent) => void;
   readonly externalTrajectoryWriter?: BufferedTrajectoryWriter;
+  readonly sharedMockServer?: MockServicesServer;
 }
 
 const VALID_SCENARIOS = new Set<string>([
@@ -146,6 +149,21 @@ const VALID_SPEEDS = new Set<string>(["paused", "1x", "10x", "60x", "360x", "100
 const VALID_STEPS = new Set<string>(["+15m", "+1h", "+6h", "+1d", "+7d"]);
 const VALID_RESPONSE_MODES = new Set<string>(["canned", "hybrid", "llm"]);
 const VALID_DIALS = new Set<string>(["conservative", "balanced", "blitz", "lockdown"]);
+const VALID_WORLD_EVENTS = new Set<string>([
+  "viral_mention",
+  "sybil_ring_attack",
+  "minor_wave",
+  "venue_closure",
+  "opt_out",
+]);
+const VALID_BANDIT_ARMS = new Set<string>(CANONICAL_GAME_BANDIT_ARMS);
+
+function describeVal(value: unknown): string {
+  if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
+    return String(value);
+  }
+  return value === null ? "null" : typeof value;
+}
 
 function normalizeTrajectoryStatus(status: UnifiedTrajectorySpan["status"]): TrajectoryStatus {
   if (status === "blocked") return "leak_blocked";
@@ -175,19 +193,32 @@ export class MarketingGameSession {
   private readonly onUpdate?: (state: MarketingSimStatePayload) => void;
   private readonly onFunnelEvent?: (event: UnifiedFunnelEvent) => void;
   private readonly externalTrajectoryWriter?: BufferedTrajectoryWriter;
-  private readonly manifestStore = new MemoryTrajectoryManifestStore();
+  private manifestStore = new MemoryTrajectoryManifestStore();
   private readonly keyRing: MemoryTrajectoryKeyRing;
 
   private mockServer: MockServicesServer | null = null;
+  private readonly ownsMockServer: boolean;
   private simTrajectoryWriter: BufferedTrajectoryWriter | null = null;
   private coordinator: UnifiedSimCoordinator | null = null;
   private scenarioId: UnifiedScenarioId;
+  private appId: AppId | null = null;
   private seed: number;
   private responseMode: ResponseMode = "canned";
   private llmBudgetLimitUsd = 0.5;
   private playTimer: ReturnType<typeof setInterval> | null = null;
   private stepping = false;
+  private activeStepPromise: Promise<void> | null = null;
   private initPromise: Promise<void> | null = null;
+  private commandQueue: Promise<void> = Promise.resolve();
+
+  private enqueue<T>(fn: () => Promise<T>): Promise<T> {
+    const next = this.commandQueue.then(fn, fn);
+    this.commandQueue = next.then(
+      () => undefined,
+      () => undefined,
+    );
+    return next;
+  }
 
   constructor(opts: MarketingGameSessionOptions = {}) {
     this.clock = opts.clock ?? new RealClock();
@@ -197,6 +228,8 @@ export class MarketingGameSession {
     this.onUpdate = opts.onUpdate;
     this.onFunnelEvent = opts.onFunnelEvent;
     this.externalTrajectoryWriter = opts.externalTrajectoryWriter;
+    this.mockServer = opts.sharedMockServer ?? null;
+    this.ownsMockServer = !opts.sharedMockServer;
     const masterKey =
       this.env.TRAJECTORY_MASTER_KEY?.trim() ||
       randomBytes(32).toString("hex");
@@ -282,10 +315,12 @@ export class MarketingGameSession {
       this.externalTrajectoryWriter?.record(trajSpan);
     };
 
+    const preset = getUnifiedScenario(scenarioId);
+    const activeApp: AppId = this.appId ?? preset.app;
     this.coordinator = new UnifiedSimCoordinator({
       scenario: scenarioId,
       seed,
-      app: "ntwrk",
+      app: activeApp,
       mockBaseUrl: this.mockServer.url,
       responseMode,
       llmBudget: new LLMBudget({
@@ -317,25 +352,29 @@ export class MarketingGameSession {
     this.playTimer = setInterval(() => {
       if (this.stepping || !this.coordinator || this.coordinator.clockController.paused) return;
       this.stepping = true;
-      const preset = this.coordinator.clockController.speedPreset;
-      const stepSize: SimStepPreset =
-        preset === "turbo"
-          ? "+1d"
-          : preset === "1000x" || preset === "360x"
-            ? "+6h"
-            : preset === "60x"
-              ? "+1h"
-              : "+15m";
-      void this.coordinator
-        .step(stepSize)
-        .then(async () => {
-          await this.simTrajectoryWriter?.flush().catch(() => undefined);
-          this.onUpdate?.(this.buildStateSnapshot());
-        })
+      const stepPromise = this.enqueue(async () => {
+        if (!this.coordinator || this.coordinator.clockController.paused) return;
+        const preset = this.coordinator.clockController.speedPreset;
+        const stepSize: SimStepPreset =
+          preset === "turbo"
+            ? "+1d"
+            : preset === "1000x" || preset === "360x"
+              ? "+6h"
+              : preset === "60x"
+                ? "+1h"
+                : "+15m";
+        await this.coordinator.step(stepSize);
+        await this.simTrajectoryWriter?.flush().catch(() => undefined);
+        this.onUpdate?.(this.buildStateSnapshot());
+      })
         .catch(() => undefined)
         .finally(() => {
           this.stepping = false;
+          if (this.activeStepPromise === stepPromise) {
+            this.activeStepPromise = null;
+          }
         });
+      this.activeStepPromise = stepPromise;
     }, 1_000);
     if (typeof this.playTimer.unref === "function") {
       this.playTimer.unref();
@@ -396,26 +435,78 @@ export class MarketingGameSession {
     reason?: string;
     state: MarketingSimStatePayload;
   }> {
-    await this.ensureInitialized();
     const type = typeof raw.type === "string" ? raw.type.trim() : "";
+    if (type === "pause") {
+      this.stopPlayTimer();
+    }
+    return this.enqueue(() => this.dispatchCommandLocked(raw, type));
+  }
+
+  private async dispatchCommandLocked(
+    raw: Record<string, unknown>,
+    type: string,
+  ): Promise<{
+    ok: boolean;
+    reason?: string;
+    state: MarketingSimStatePayload;
+  }> {
+    await this.ensureInitialized();
     let ok: boolean;
     let reason: string | undefined;
 
     if (type === "reset_scenario") {
-      const nextScenario =
-        typeof raw.scenarioId === "string" && VALID_SCENARIOS.has(raw.scenarioId)
-          ? (raw.scenarioId as UnifiedScenarioId)
-          : typeof raw.scenario === "string" && VALID_SCENARIOS.has(raw.scenario)
-            ? (raw.scenario as UnifiedScenarioId)
-            : this.scenarioId;
+      const requestedScenario =
+        typeof raw.scenarioId === "string"
+          ? raw.scenarioId
+          : typeof raw.scenario === "string"
+            ? raw.scenario
+            : undefined;
+      if (requestedScenario !== undefined && !VALID_SCENARIOS.has(requestedScenario)) {
+        return {
+          ok: false,
+          reason: `invalid_scenario:${requestedScenario}`,
+          state: this.buildStateSnapshot(),
+        };
+      }
+      const nextScenario = (requestedScenario as UnifiedScenarioId | undefined) ?? this.scenarioId;
+      const validApps = new Set<AppId>(["ntwrk", "slop", "peon", "friends"]);
+      if (raw.appId !== undefined && raw.appId !== null) {
+        if (typeof raw.appId !== "string" || !validApps.has(raw.appId as AppId)) {
+          return {
+            ok: false,
+            reason: `invalid_app_id:${describeVal(raw.appId)}`,
+            state: this.buildStateSnapshot(),
+          };
+        }
+        this.appId = raw.appId as AppId;
+      } else {
+        this.appId = null;
+      }
+      if (raw.responseMode !== undefined && (typeof raw.responseMode !== "string" || !VALID_RESPONSE_MODES.has(raw.responseMode))) {
+        return {
+          ok: false,
+          reason: `invalid_response_mode:${describeVal(raw.responseMode)}`,
+          state: this.buildStateSnapshot(),
+        };
+      }
       const nextSeed =
         typeof raw.seed === "number" && Number.isInteger(raw.seed) && raw.seed >= 1
           ? raw.seed
           : this.seed;
       const nextMode =
-        typeof raw.responseMode === "string" && VALID_RESPONSE_MODES.has(raw.responseMode)
+        typeof raw.responseMode === "string"
           ? (raw.responseMode as ResponseMode)
           : this.responseMode;
+      this.stopPlayTimer();
+      if (this.simTrajectoryWriter) {
+        await this.simTrajectoryWriter.shutdown().catch(() => undefined);
+        this.simTrajectoryWriter = null;
+      }
+      this.manifestStore = new MemoryTrajectoryManifestStore();
+      this.llmBudgetLimitUsd = 0.5;
+      if (this.mockServer) {
+        await fetch(`${this.mockServer.url}/_mock/reset`, { method: "POST" }).catch(() => undefined);
+      }
       await this.bootstrap(nextScenario, nextSeed, nextMode);
       const state = this.buildStateSnapshot();
       this.onUpdate?.(state);
@@ -425,6 +516,9 @@ export class MarketingGameSession {
     const coord = this.coordinator!;
 
     if (type === "launch_campaign") {
+      if (raw.armId !== undefined && (typeof raw.armId !== "string" || !VALID_BANDIT_ARMS.has(raw.armId))) {
+        return { ok: false, reason: `invalid_arm_id:${describeVal(raw.armId)}`, state: this.buildStateSnapshot() };
+      }
       const armId = (typeof raw.armId === "string" ? raw.armId : "creator_video") as BanditArmId;
       const count = typeof raw.count === "number" && Number.isFinite(raw.count) ? Math.max(1, Math.min(25, Math.round(raw.count))) : 6;
       const city = typeof raw.city === "string" ? (raw.city as City) : undefined;
@@ -442,29 +536,29 @@ export class MarketingGameSession {
       ok = res.ok;
       reason = res.reason;
     } else if (type === "set_speed") {
-      const preset =
-        typeof raw.preset === "string" && VALID_SPEEDS.has(raw.preset)
-          ? (raw.preset as SimSpeedPreset)
-          : typeof raw.speed === "string" && VALID_SPEEDS.has(raw.speed)
-            ? (raw.speed as SimSpeedPreset)
-            : "60x";
+      const rawSpeed = raw.preset ?? raw.speed;
+      if (typeof rawSpeed !== "string" || !VALID_SPEEDS.has(rawSpeed)) {
+        return { ok: false, reason: `invalid_speed:${describeVal(rawSpeed)}`, state: this.buildStateSnapshot() };
+      }
+      const preset = rawSpeed as SimSpeedPreset;
       const res = await coord.dispatchCommand({ type: "set_speed", preset });
       ok = res.ok;
       reason = res.reason;
       if (preset === "paused") this.stopPlayTimer();
     } else if (type === "step") {
-      const step =
-        typeof raw.step === "string" && VALID_STEPS.has(raw.step)
-          ? (raw.step as SimStepPreset)
-          : "+1h";
+      const rawStep = raw.step ?? "+1h";
+      if (typeof rawStep !== "string" || !VALID_STEPS.has(rawStep)) {
+        return { ok: false, reason: `invalid_step:${describeVal(rawStep)}`, state: this.buildStateSnapshot() };
+      }
+      const step = rawStep as SimStepPreset;
       const res = await coord.dispatchCommand({ type: "step", step });
       ok = res.ok;
       reason = res.reason;
     } else if (type === "set_response_mode") {
-      const mode =
-        typeof raw.mode === "string" && VALID_RESPONSE_MODES.has(raw.mode)
-          ? (raw.mode as ResponseMode)
-          : "canned";
+      if (typeof raw.mode !== "string" || !VALID_RESPONSE_MODES.has(raw.mode)) {
+        return { ok: false, reason: `invalid_response_mode:${describeVal(raw.mode)}`, state: this.buildStateSnapshot() };
+      }
+      const mode = raw.mode as ResponseMode;
       this.responseMode = mode;
       const res = await coord.dispatchCommand({ type: "set_response_mode", mode });
       ok = res.ok;
@@ -483,10 +577,15 @@ export class MarketingGameSession {
       ok = res.ok;
       reason = res.reason;
     } else if (type === "trigger_chaos") {
-      const rule = this.buildChaosRule(raw);
-      const res = await coord.dispatchCommand({ type: "trigger_chaos", rule });
-      ok = res.ok;
-      reason = res.reason;
+      const rules = this.buildChaosRules(raw);
+      ok = true;
+      for (const rule of rules) {
+        const res = await coord.dispatchCommand({ type: "trigger_chaos", rule });
+        if (!res.ok) {
+          ok = false;
+          reason = res.reason;
+        }
+      }
     } else if (type === "clear_chaos") {
       const id = typeof raw.id === "string" && raw.id.trim() ? raw.id.trim() : undefined;
       const res = await coord.dispatchCommand({ type: "clear_chaos", id });
@@ -500,17 +599,20 @@ export class MarketingGameSession {
       ok = res.ok;
       reason = res.reason;
     } else if (type === "set_risk_dial") {
-      const dial =
-        typeof raw.dial === "string" && VALID_DIALS.has(raw.dial)
-          ? (raw.dial as SimRiskDial)
-          : "balanced";
+      if (typeof raw.dial !== "string" || !VALID_DIALS.has(raw.dial)) {
+        return { ok: false, reason: `invalid_risk_dial:${describeVal(raw.dial)}`, state: this.buildStateSnapshot() };
+      }
+      const dial = raw.dial as SimRiskDial;
       const res = await coord.dispatchCommand({ type: "set_risk_dial", dial });
       ok = res.ok;
       reason = res.reason;
     } else if (type === "tweak_bandit_arm") {
+      if (typeof raw.armId !== "string" || !VALID_BANDIT_ARMS.has(raw.armId)) {
+        return { ok: false, reason: `invalid_arm_id:${describeVal(raw.armId)}`, state: this.buildStateSnapshot() };
+      }
       const cmd: UnifiedGameCommand = {
         type: "tweak_bandit_arm",
-        armId: (typeof raw.armId === "string" ? raw.armId : "creator_video") as BanditArmId,
+        armId: raw.armId as BanditArmId,
         paused: typeof raw.paused === "boolean" ? raw.paused : undefined,
         weightOverride: typeof raw.weightOverride === "number" ? raw.weightOverride : undefined,
         dailyCapCents: typeof raw.dailyCapCents === "number" ? raw.dailyCapCents : undefined,
@@ -519,6 +621,9 @@ export class MarketingGameSession {
       ok = res.ok;
       reason = res.reason;
     } else if (type === "dispatch_outreach") {
+      if (raw.armId !== undefined && (typeof raw.armId !== "string" || !VALID_BANDIT_ARMS.has(raw.armId))) {
+        return { ok: false, reason: `invalid_arm_id:${describeVal(raw.armId)}`, state: this.buildStateSnapshot() };
+      }
       const cmd: UnifiedGameCommand = {
         type: "dispatch_outreach",
         armId: (typeof raw.armId === "string" ? raw.armId : "cold_email") as BanditArmId,
@@ -540,9 +645,11 @@ export class MarketingGameSession {
       ok = res.ok;
       reason = res.reason;
     } else if (type === "trigger_world_event") {
-      const event = (
-        typeof raw.event === "string" ? raw.event : "viral_mention"
-      ) as "viral_mention" | "sybil_ring_attack" | "minor_wave" | "venue_closure" | "opt_out";
+      const rawEvent = raw.event ?? "viral_mention";
+      if (typeof rawEvent !== "string" || !VALID_WORLD_EVENTS.has(rawEvent)) {
+        return { ok: false, reason: `invalid_world_event:${describeVal(rawEvent)}`, state: this.buildStateSnapshot() };
+      }
+      const event = rawEvent as "viral_mention" | "sybil_ring_attack" | "minor_wave" | "venue_closure" | "opt_out";
       const city = typeof raw.city === "string" ? (raw.city as City) : undefined;
       const res = await coord.dispatchCommand({ type: "trigger_world_event", event, city });
       ok = res.ok;
@@ -563,12 +670,16 @@ export class MarketingGameSession {
     return { ok, ...(reason ? { reason } : {}), state };
   }
 
-  private buildChaosRule(raw: Record<string, unknown>): UnifiedChaosRule {
+  private buildChaosRules(raw: Record<string, unknown>): UnifiedChaosRule[] {
     if (raw.rule && typeof raw.rule === "object" && !Array.isArray(raw.rule)) {
-      return raw.rule as UnifiedChaosRule;
+      const direct = raw.rule as UnifiedChaosRule;
+      const normalizedSvc =
+        typeof direct.service === "string" && direct.service.trim() && direct.service.trim() !== "all"
+          ? direct.service.trim()
+          : "*";
+      return [{ ...direct, service: normalizedSvc }];
     }
-    const id = typeof raw.id === "string" && raw.id.trim() ? raw.id.trim() : `chaos-${this.clock.now()}`;
-    const service = typeof raw.service === "string" && raw.service.trim() ? raw.service.trim() : "all";
+    const baseId = typeof raw.id === "string" && raw.id.trim() ? raw.id.trim() : `chaos-${this.clock.now()}`;
     const probability =
       typeof raw.probability === "number" && Number.isFinite(raw.probability)
         ? Math.max(0, Math.min(1, raw.probability))
@@ -585,16 +696,54 @@ export class MarketingGameSession {
       fault = { kind: "email_bounce_storm", hardBounceRate: 0.08, spamComplaintRate: 0.01 };
     } else if (faultKind === "http_error") {
       fault = { kind: "http_error", status: 503, retryAfterSec: 15 };
+    } else if (faultKind === "latency") {
+      const medianMs =
+        typeof raw.medianMs === "number" && Number.isFinite(raw.medianMs) && raw.medianMs > 0
+          ? Math.round(raw.medianMs)
+          : 1_500;
+      const sigma =
+        typeof raw.sigma === "number" && Number.isFinite(raw.sigma) && raw.sigma >= 0
+          ? raw.sigma
+          : 0.35;
+      fault = { kind: "latency", medianMs, sigma };
     } else {
       fault = { kind: "rate_limit_spike", multiplier: 4, retryAfterSec: 30 };
     }
-    return {
-      id,
-      service,
-      probability,
-      fault,
-      enabled: raw.enabled !== false,
-    };
+    const enabled = raw.enabled !== false;
+
+    if (Array.isArray(raw.services)) {
+      const services = Array.from(
+        new Set(
+          raw.services
+            .filter((entry): entry is string => typeof entry === "string" && entry.trim().length > 0)
+            .map((entry) => {
+              const trimmed = entry.trim();
+              return trimmed === "all" ? "*" : trimmed;
+            }),
+        ),
+      );
+      if (services.length > 0) {
+        return services.map((svc) => ({
+          id: svc === "*" ? baseId : `${baseId}-${svc}`,
+          service: svc,
+          probability,
+          fault,
+          enabled,
+        }));
+      }
+    }
+
+    const rawService = typeof raw.service === "string" && raw.service.trim() ? raw.service.trim() : "*";
+    const service = rawService === "all" ? "*" : rawService;
+    return [
+      {
+        id: baseId,
+        service,
+        probability,
+        fault,
+        enabled,
+      },
+    ];
   }
 
   getMockTraffic(filter?: { service?: string; status?: number; limit?: number }): {
@@ -643,14 +792,15 @@ export class MarketingGameSession {
 
   async stop(): Promise<void> {
     this.stopPlayTimer();
+    await this.commandQueue.catch(() => undefined);
     if (this.simTrajectoryWriter) {
       await this.simTrajectoryWriter.shutdown().catch(() => undefined);
       this.simTrajectoryWriter = null;
     }
-    if (this.mockServer) {
+    if (this.mockServer && this.ownsMockServer) {
       await this.mockServer.stop(true).catch(() => undefined);
-      this.mockServer = null;
     }
+    this.mockServer = null;
     this.coordinator = null;
   }
 }

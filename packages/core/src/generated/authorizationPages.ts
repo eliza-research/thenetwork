@@ -29,6 +29,42 @@ export interface CalendarDate { year: number; month: number; day: number }
 export type Scope = "AppsRead" | "MembershipRead" | "ProfileWrite" | "ProfileRead" | "PhotosUse";
 /** Story: Understand a page that stops the connection / Every page shows the brand mark and the legal links (spec/authorizationPages.md) */
 export interface PageChrome { brandMark: boolean; legalLinks: boolean }
+/** Story: See one clear page at each step of connecting my assistant / The server reply selects the page view (spec/authorizationPages.md) */
+export type ConsentViewAuthView = Extract<AuthView, "ConsentView" | "ConsentRetryView">;
+/** Story: See one clear page at each step of connecting my assistant / The server reply selects the page view (spec/authorizationPages.md) */
+export type MessageViewAuthView = Extract<AuthView, "LinkInvalidView" | "TooManyTriesView" | "NotAvailableView" | "PageExpiredView" | "AlreadySignedInView" | "CheckNumberView" | "ConnectAgainView" | "PleaseRetryView" | "SignupUnavailableView" | "SignInUnavailableView" | "NotAllowedView">;
+/** Story: See one clear page at each step of connecting my assistant / The server reply selects the page view (spec/authorizationPages.md) */
+export type FinalAuthView = Extract<AuthView, "ApprovedView" | "DeclinedView" | "LinkInvalidView" | "TooManyTriesView" | "NotAvailableView" | "PageExpiredView" | "AlreadySignedInView" | "CheckNumberView" | "ConnectAgainView" | "SignupUnavailableView" | "SignInUnavailableView" | "NotAllowedView">;
+/** Story: See one clear page at each step of connecting my assistant / The server reply selects the page view (spec/authorizationPages.md) */
+export type RendersPageAuthView = Extract<AuthView, "PhoneView" | "CodeView" | "ConsentView" | "ConsentRetryView" | "LinkInvalidView" | "TooManyTriesView" | "NotAvailableView" | "PageExpiredView" | "AlreadySignedInView" | "CheckNumberView" | "ConnectAgainView" | "PleaseRetryView" | "SignupUnavailableView" | "SignInUnavailableView" | "NotAllowedView" | "SignupView">;
+/** Story: See one clear page at each step of connecting my assistant / The server reply selects the page view (spec/authorizationPages.md) */
+export type ShowsPhoneFieldAuthView = Extract<AuthView, "PhoneView">;
+/** Story: See one clear page at each step of connecting my assistant / The server reply selects the page view (spec/authorizationPages.md) */
+export type ShowsCodeFieldAuthView = Extract<AuthView, "CodeView">;
+/** Story: See one clear page at each step of connecting my assistant / Opening the connection link shows sign-in, consent, Cloud sign-in or a message (spec/authorizationPages.md) */
+export type OpenReplyReply = Extract<Reply, "ReplyPhone" | "ReplyConsent" | "ReplyCloud" | "ReplyLinkInvalid" | "ReplyTooManyTries" | "ReplyNotAvailable" | "ReplyRetryLater" | "ReplySignInUnavailable">;
+/** Story: See one clear page at each step of connecting my assistant / The return from Cloud sign-in and the retry link resume the same request (spec/authorizationPages.md) */
+export type CloudReturnReplyReply = Extract<Reply, "ReplyConsent" | "ReplyLinkInvalid" | "ReplyExpired" | "ReplyConnectAgain" | "ReplyRetryLater">;
+/** Story: Prove my phone on this page / The phone page sends a code or tells why it did not (spec/authorizationPages.md) */
+export type PhoneFieldReplyReply = Extract<Reply, "ReplyCheckFailed" | "ReplyPhoneInvalid" | "ReplyTooManyCodes" | "ReplySendUnavailable">;
+/** Story: Prove my phone on this page / The phone page sends a code or tells why it did not (spec/authorizationPages.md) */
+export type PhoneReplyReply = Extract<Reply, "ReplyCode" | "ReplyCheckFailed" | "ReplyPhoneInvalid" | "ReplyTooManyCodes" | "ReplySendUnavailable" | "ReplyNotAvailable" | "ReplyExpired" | "ReplyAlreadySignedIn" | "ReplyNotAllowed">;
+/** Story: Prove my phone on this page / The code page appears only after this request sent a code (spec/authorizationPages.md) */
+export type CodeReplyReply = Extract<Reply, "ReplyConsent" | "ReplyCodeRejected" | "ReplyNotAvailable" | "ReplyExpired" | "ReplyCheckNumber" | "ReplyNotAllowed">;
+/** Story: Prove my phone on this page / The code page appears only after this request sent a code (spec/authorizationPages.md) */
+export type CodeResendReplyReply = Extract<Reply, "ReplyCodeResent" | "ReplyCodeResendRateLimited" | "ReplyCodeResendFailed" | "ReplyNotAvailable" | "ReplyExpired" | "ReplyNotAllowed">;
+/** Story: Prove my phone on this page / The code page appears only after this request sent a code (spec/authorizationPages.md) */
+export type ChangePhoneReplyReply = Extract<Reply, "ReplyPhone" | "ReplyNotAvailable" | "ReplyExpired" | "ReplyNotAllowed">;
+/** Story: Decide what my assistant can do / The signup page is a step of the same request (spec/authorizationPages.md) */
+export type SignupOpenReplyReply = Extract<Reply, "ReplyNotAvailable" | "ReplyExpired" | "ReplyNotAllowed" | "ReplySignupForm" | "ReplySignupUnavailable">;
+/** Story: Decide what my assistant can do / The signup page is a step of the same request (spec/authorizationPages.md) */
+export type SignupReplyReply = Extract<Reply, "ReplyConsent" | "ReplyNotAvailable" | "ReplyExpired" | "ReplyConnectAgain" | "ReplyNotAllowed" | "ReplySignupRefused" | "ReplySignupUnavailable">;
+/** Story: Decide what my assistant can do / The signup page is a step of the same request (spec/authorizationPages.md) */
+export type LeaveSignupReplyReply = Extract<Reply, "ReplyConsent" | "ReplyNotAvailable" | "ReplyExpired" | "ReplyNotAllowed" | "ReplySignupUnavailable">;
+/** Story: Decide what my assistant can do / Only Allow on a consent page returns a code to the assistant (spec/authorizationPages.md) */
+export type ApproveReplyReply = Extract<Reply, "ReplyConsentRetry" | "ReplyApproved" | "ReplyNotAvailable" | "ReplyExpired" | "ReplyConnectAgain" | "ReplyNotAllowed">;
+/** Story: Decide what my assistant can do / Cancel or Don't allow returns to the assistant with a refusal (spec/authorizationPages.md) */
+export type CancelReplyReply = Extract<Reply, "ReplyDeclined" | "ReplyNotAvailable" | "ReplyExpired" | "ReplyNotAllowed">;
 
 /** One variant per transition in the spec. */
 export type Event =
@@ -860,7 +896,7 @@ export function scopeName(scope: Scope): string {
 /** Story: Decide what my assistant can do / Each scope shows as one short sentence, never as its scope name (spec/authorizationPages.md) */
 //@ pure
 export function scopeText(scope: Scope): string {
-  return scope === "AppsRead" ? "See which Network apps are available" : (scope === "MembershipRead" ? "Read your membership status and new updates" : (scope === "ProfileRead" ? "Read the profile you saved for this app and what this app finds for you" : (scope === "PhotosUse" ? "See your slop.date photo list (numbers, names, days, who has each) and ask to send one. It never sees the photos, and you confirm each send on your phone." : "Save your profile, prepare signup details, and pause or turn back on what this app finds for you")));
+  return scope === "AppsRead" ? "See which Network apps are available" : (scope === "MembershipRead" ? "Read your membership status and new updates" : (scope === "ProfileRead" ? "Read the profile you saved for this app and what this app finds for you" : (scope === "PhotosUse" ? "See your slop.date photo list (numbers, names, days, who has each) and ask to send one. It never sees the photos, and you confirm each send on your phone." : "Save your profile, prepare signup details, and pause or turn back on what this app finds for you (including tags, work modes, and draft-only local exchange listings that are never auto-published)")));
 }
 
 /** Story: Decide what my assistant can do / Each scope shows as one short sentence, never as its scope name (spec/authorizationPages.md) */
@@ -1246,7 +1282,8 @@ export function parseEvent(x: unknown): Event | undefined {
 //@ skip
 export function parseState(x: unknown): AuthPage | undefined {
   try {
-    const parsed: AuthPage | undefined = ((v0: unknown): AuthPage | undefined => { if (typeof v0 !== "object" || v0 === null || Array.isArray(v0)) return undefined; const o0 = v0 as Record<string, unknown>; if (Object.keys(o0).length !== 8) return undefined; const f0_r0 = Object.hasOwn(o0, "view") ? o0["view"] : undefined; const f0_v0 = (f0_r0 === "Opening" || f0_r0 === "PhoneView" || f0_r0 === "CodeView" || f0_r0 === "ConsentView" || f0_r0 === "ConsentRetryView" || f0_r0 === "CloudView" || f0_r0 === "ApprovedView" || f0_r0 === "DeclinedView" || f0_r0 === "LinkInvalidView" || f0_r0 === "TooManyTriesView" || f0_r0 === "NotAvailableView" || f0_r0 === "PageExpiredView" || f0_r0 === "AlreadySignedInView" || f0_r0 === "CheckNumberView" || f0_r0 === "ConnectAgainView" || f0_r0 === "PleaseRetryView" || f0_r0 === "SignupUnavailableView" || f0_r0 === "SignInUnavailableView" || f0_r0 === "NotAllowedView" || f0_r0 === "SignupView") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "fieldError") ? o0["fieldError"] : undefined; const f0_v1 = (f0_r1 === "NoFieldError" || f0_r1 === "CheckNotPassed" || f0_r1 === "PhoneNotValid" || f0_r1 === "CodesRateLimited" || f0_r1 === "CodeSendFailed" || f0_r1 === "CodeNotAccepted" || f0_r1 === "CodeResent" || f0_r1 === "CodeResendRateLimited" || f0_r1 === "CodeResendFailed") ? f0_r1 : undefined; if (f0_v1 === undefined) return undefined; const f0_r2 = Object.hasOwn(o0, "securityCheck") ? o0["securityCheck"] : undefined; const f0_v2 = (f0_r2 === "CheckOff" || f0_r2 === "CheckWaiting" || f0_r2 === "CheckSolved" || f0_r2 === "CheckExpired") ? f0_r2 : undefined; if (f0_v2 === undefined) return undefined; const f0_r3 = Object.hasOwn(o0, "turnstileOn") ? o0["turnstileOn"] : undefined; const f0_v3 = typeof f0_r3 === "boolean" ? f0_r3 : undefined; if (f0_v3 === undefined) return undefined; const f0_r4 = Object.hasOwn(o0, "codeSent") ? o0["codeSent"] : undefined; const f0_v4 = typeof f0_r4 === "boolean" ? f0_r4 : undefined; if (f0_v4 === undefined) return undefined; const f0_r5 = Object.hasOwn(o0, "phoneChanged") ? o0["phoneChanged"] : undefined; const f0_v5 = typeof f0_r5 === "boolean" ? f0_r5 : undefined; if (f0_v5 === undefined) return undefined; const f0_r6 = Object.hasOwn(o0, "consentSeen") ? o0["consentSeen"] : undefined; const f0_v6 = typeof f0_r6 === "boolean" ? f0_r6 : undefined; if (f0_v6 === undefined) return undefined; const f0_r7 = Object.hasOwn(o0, "approved") ? o0["approved"] : undefined; const f0_v7 = typeof f0_r7 === "boolean" ? f0_r7 : undefined; if (f0_v7 === undefined) return undefined; return { view: f0_v0, fieldError: f0_v1, securityCheck: f0_v2, turnstileOn: f0_v3, codeSent: f0_v4, phoneChanged: f0_v5, consentSeen: f0_v6, approved: f0_v7 }; })(x);
+    const parse_AuthPage = (v: unknown): AuthPage | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Object.keys(o0).length !== 8) return undefined; const f0_r0 = Object.hasOwn(o0, "view") ? o0["view"] : undefined; const f0_v0 = (f0_r0 === "Opening" || f0_r0 === "PhoneView" || f0_r0 === "CodeView" || f0_r0 === "ConsentView" || f0_r0 === "ConsentRetryView" || f0_r0 === "CloudView" || f0_r0 === "ApprovedView" || f0_r0 === "DeclinedView" || f0_r0 === "LinkInvalidView" || f0_r0 === "TooManyTriesView" || f0_r0 === "NotAvailableView" || f0_r0 === "PageExpiredView" || f0_r0 === "AlreadySignedInView" || f0_r0 === "CheckNumberView" || f0_r0 === "ConnectAgainView" || f0_r0 === "PleaseRetryView" || f0_r0 === "SignupUnavailableView" || f0_r0 === "SignInUnavailableView" || f0_r0 === "NotAllowedView" || f0_r0 === "SignupView") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "fieldError") ? o0["fieldError"] : undefined; const f0_v1 = (f0_r1 === "NoFieldError" || f0_r1 === "CheckNotPassed" || f0_r1 === "PhoneNotValid" || f0_r1 === "CodesRateLimited" || f0_r1 === "CodeSendFailed" || f0_r1 === "CodeNotAccepted" || f0_r1 === "CodeResent" || f0_r1 === "CodeResendRateLimited" || f0_r1 === "CodeResendFailed") ? f0_r1 : undefined; if (f0_v1 === undefined) return undefined; const f0_r2 = Object.hasOwn(o0, "securityCheck") ? o0["securityCheck"] : undefined; const f0_v2 = (f0_r2 === "CheckOff" || f0_r2 === "CheckWaiting" || f0_r2 === "CheckSolved" || f0_r2 === "CheckExpired") ? f0_r2 : undefined; if (f0_v2 === undefined) return undefined; const f0_r3 = Object.hasOwn(o0, "turnstileOn") ? o0["turnstileOn"] : undefined; const f0_v3 = typeof f0_r3 === "boolean" ? f0_r3 : undefined; if (f0_v3 === undefined) return undefined; const f0_r4 = Object.hasOwn(o0, "codeSent") ? o0["codeSent"] : undefined; const f0_v4 = typeof f0_r4 === "boolean" ? f0_r4 : undefined; if (f0_v4 === undefined) return undefined; const f0_r5 = Object.hasOwn(o0, "phoneChanged") ? o0["phoneChanged"] : undefined; const f0_v5 = typeof f0_r5 === "boolean" ? f0_r5 : undefined; if (f0_v5 === undefined) return undefined; const f0_r6 = Object.hasOwn(o0, "consentSeen") ? o0["consentSeen"] : undefined; const f0_v6 = typeof f0_r6 === "boolean" ? f0_r6 : undefined; if (f0_v6 === undefined) return undefined; const f0_r7 = Object.hasOwn(o0, "approved") ? o0["approved"] : undefined; const f0_v7 = typeof f0_r7 === "boolean" ? f0_r7 : undefined; if (f0_v7 === undefined) return undefined; return { view: f0_v0, fieldError: f0_v1, securityCheck: f0_v2, turnstileOn: f0_v3, codeSent: f0_v4, phoneChanged: f0_v5, consentSeen: f0_v6, approved: f0_v7 }; };
+    const parsed: AuthPage | undefined = parse_AuthPage(x);
     return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {
     return undefined;
@@ -1267,9 +1304,16 @@ export function exact_authorizationPages(n: number): number {
 
 /** Equality by structure, as Quint and the proof compare records, lists, maps and variants (none holds a set). */
 export function equal_authorizationPages(a: unknown, b: unknown): boolean {
-  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return a === b;
+  if (a === b) return true;
+  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;
+  if (Array.isArray(a)) {
+    if (!Array.isArray(b) || a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) if (!equal_authorizationPages(a[i], b[i])) return false;
+    return true;
+  }
+  if (Array.isArray(b)) return false;
   const keys = Object.keys(a);
-  return Array.isArray(a) === Array.isArray(b) && keys.length === Object.keys(b).length
+  return keys.length === Object.keys(b).length
     && keys.every((k) => Object.hasOwn(b, k) && equal_authorizationPages((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]));
 }
 

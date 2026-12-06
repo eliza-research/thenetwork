@@ -17,8 +17,13 @@ import { isAppAllowedToReadExternalProspects } from "../../../packages/core/src/
 import type { LeakGuard } from "../../../packages/core/src/guard.ts";
 import { relayMinorEstimate } from "../../../packages/core/src/policy.ts";
 import { parseOptOut } from "../../../packages/core/src/replies.ts";
-import { BRAND_DOMAINS, marketingLeakAllowlist } from "./constants.ts";
-import type { NetworkCoreBridge } from "./network-bridge.ts";
+import { getCityConfig } from "./cities.ts";
+import { BRAND_DOMAINS, isDatingIntakeSource, marketingLeakAllowlist } from "./constants.ts";
+import {
+  checkContactEmailFence,
+  checkLinkedHumanContactFence,
+  type NetworkCoreBridge,
+} from "./network-bridge.ts";
 import {
   createMarketingLeakGuard,
   evaluateOutOfNetworkPromotion,
@@ -37,8 +42,6 @@ import type {
   IntakeCandidateStatus,
   IntakeScoreBreakdown,
 } from "./types.ts";
-
-const DATING_SOURCE_PLATFORMS: ReadonlySet<string> = new Set(["tinder", "bumble", "hinge"]);
 
 const MINOR_CUE_RE =
   /\b(high\s*school(?:er)?s?|middle\s*school|under\s*18|1[0-7]\s*(?:y\/?o|yr|year[\s-]old)|teenager|minor|prom\s+date)\b/i;
@@ -97,7 +100,7 @@ export interface IntakePromoteInput {
   readonly senderName?: string;
   readonly valueDelivered?: boolean;
   readonly explicitPositiveSignal?: boolean;
-  readonly channel?: CanonicalOutreachPlatform | "email";
+  readonly channel?: CanonicalOutreachPlatform | "email" | "gmail_local" | "discord";
 }
 
 export interface IntakePromoteResult {
@@ -138,7 +141,9 @@ export function scoreIntakeCandidate(
   }
 
   const hasSuspiciousMinorNumber =
-    /\b(?:i\s*(?:am|'m)|age\s*[:=]?\s*)\s*(?:[5-9]|1[0-7])\b|\b1[3-7]\b/i.test(text);
+    /(?:\bi\s*(?:'m|am)\s*|\bage[d]?\s*[:=]?\s*)(?:[5-9]|1[0-7])\b|\b1[3-7]\s*(?:yo|y\/o|yrs?|years?\s*old)\b/i.test(
+      text,
+    );
   const isMinorSignal =
     (input.statedAge !== null && input.statedAge < 18) ||
     MINOR_CUE_RE.test(text) ||
@@ -297,11 +302,13 @@ export class IntakeBridge {
     if (existingSuppression) {
       fencedStatus = "suppressed";
     } else if (this.bridge) {
-      const fence = await this.bridge.checkContactFence({
-        email: idKind === "email" ? input.contactIdentifier : null,
-        phone: idKind === "phone" ? input.contactIdentifier : null,
-        handleHash: contactHash,
-      });
+      const fence =
+        idKind === "email"
+          ? await checkContactEmailFence(this.bridge, this.store, contactHash, input.contactIdentifier)
+          : await this.bridge.checkContactFence({
+              phone: idKind === "phone" ? input.contactIdentifier : null,
+              handleHash: contactHash,
+            });
       if (!fence.allowed) {
         fencedStatus = "suppressed";
         await this.store.recordContactSuppression({
@@ -366,7 +373,7 @@ export class IntakeBridge {
 
     // Hard brand air-gap: dating external prospects (Tinder/Bumble/Hinge) can NEVER flow into peon.biz.
     if (
-      DATING_SOURCE_PLATFORMS.has(candidate.sourcePlatform.toLowerCase()) &&
+      isDatingIntakeSource(candidate.sourcePlatform) &&
       !isAppAllowedToReadExternalProspects(candidate.targetAppId)
     ) {
       return {
@@ -385,9 +392,20 @@ export class IntakeBridge {
     let bridgeReason: string | undefined;
 
     if (this.bridge) {
-      const fence = await this.bridge.checkContactFence({
-        contactHash: candidate.contactHash,
-      });
+      const linkedHuman = await this.store.getHumanByHmac(candidate.contactHash);
+      let fence = linkedHuman
+        ? await checkLinkedHumanContactFence(this.bridge, this.store, linkedHuman)
+        : await this.bridge.checkContactFence({
+            contactHash: candidate.contactHash,
+          });
+      if (fence.allowed && linkedHuman?.contactEmail) {
+        fence = await checkContactEmailFence(
+          this.bridge,
+          this.store,
+          candidate.contactHash,
+          linkedHuman.contactEmail,
+        );
+      }
       if (!fence.allowed) {
         bridgeBlocked = true;
         bridgeMinor = fence.knownMinor;
@@ -439,9 +457,18 @@ export class IntakeBridge {
     const domain = BRAND_DOMAINS[candidate.targetAppId];
     const entryUrl = `https://${domain}`;
     const skillUrl = `https://${domain}/SKILL.md`;
+    const cityLabel = (() => {
+      try {
+        return getCityConfig(candidate.city).label;
+      } catch {
+        return candidate.city;
+      }
+    })();
     const greeting = input.recipientName?.trim() ? `Hey ${input.recipientName.trim()}, ` : "";
     const signOff = input.senderName?.trim() ? ` — ${input.senderName.trim()}` : "";
-    let inviteText = `${greeting}glad that intro worked out. Since you asked how to stay in the loop for future ${candidate.city.toUpperCase()} intros, you can join anytime at ${entryUrl} (or point your agent to ${skillUrl}). Zero pressure either way${signOff}.`;
+    const includeSkillInCopy = candidate.targetAppId === "peon";
+    const agentTail = includeSkillInCopy ? ` (or point your agent to ${skillUrl})` : "";
+    let inviteText = `${greeting}glad that intro worked out. Since you asked how to stay in the loop for future ${cityLabel} intros, you can join anytime at ${entryUrl}${agentTail}. No pressure either way${signOff}.`;
 
     if (input.channel === "partiful" || candidate.sourcePlatform === "partiful") {
       inviteText = scrubPartifulTelecomCopy(inviteText).text;

@@ -103,7 +103,7 @@ pure val rValues = Set(
 
 ### Escalate late arrivals at 12 minutes and free waiting attendees by 18 minutes
 
-When someone has arrived and the other attendee has not checked in, ping the late attendee at or after 12 minutes and notify the waiting attendee at or after 18 minutes.
+When someone has arrived and the other attendee has not checked in, ping the late attendee first at or after 12 minutes, then notify the waiting attendee at or after 18 minutes once the late ping has been sent.
 
 ```quint
 pure def noShowDecision(
@@ -115,10 +115,10 @@ pure def noShowDecision(
 ): str =
   if (not(someArrived) or otherCheckedIn)
     "none"
-  else if (minutesAfterStart >= 18 and not(waitingNotified))
-    "notify_waiting"
   else if (minutesAfterStart >= 12 and not(pingSent))
     "ping_late"
+  else if (minutesAfterStart >= 18 and not(waitingNotified))
+    "notify_waiting"
   else
     "none"
 
@@ -126,7 +126,7 @@ pure def lawNoShowNotifiesWaiterBy18m(
   minutesAfterStart: int,
   pingSent: bool
 ): bool =
-  minutesAfterStart >= 18 implies noShowDecision(minutesAfterStart, true, false, pingSent, false) == "notify_waiting"
+  (minutesAfterStart >= 18 and pingSent) implies noShowDecision(minutesAfterStart, true, false, pingSent, false) == "notify_waiting"
 
 pure def lawNoShowSilentBefore12m(
   minutesAfterStart: int,

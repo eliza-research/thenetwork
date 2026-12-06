@@ -1,15 +1,17 @@
 #!/usr/bin/env -S node --import=tsx
 import { randomBytes } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import { parseArgs } from "node:util";
-import { CITY_IDS, isCity, type City, type TrajectoryKind, type TrajectoryQuery, type TrajectoryStatus } from "@thenetwork/core";
+import { CITY_IDS, devLoopbackUrl, isCity, isDevLoopbackAllowed, isLoopbackHostname, isSimulationLoopbackAllowed, RealClock, resolveDevLoopbackUrl, type City, type Clock, type TrajectoryKind, type TrajectoryQuery, type TrajectoryStatus } from "@thenetwork/core";
 import type { UnifiedChaosRule } from "@thenetwork/sim";
 import {
   exportAnalyticsPayload, normalizeSliceQuery, normalizeTimeSeriesGranularity, parseAnalyticsFilter, validateReadOnlyAnalyticsSql,
+  type EmulatorManifestEntryView, type EmulatorManifestResponse, type MockTrafficEntry,
 } from "./analytics.ts";
 import { serveHttp, type HttpServer as Server, type ServerWebSocket } from "../../../packages/core/src/runtime/http.ts";
 import { buildWebRoutes } from "./web-assets.ts";
 import { initial as initialRoute, staffMemberAccess, staffRevealMinutesAccepted, staffStepAdmitted, staffStepRoles, step as stepStaffRoute, type StaffStep } from "../../../packages/core/src/generated/staffPermissions.ts";
-import { staffRevealMayDisclose } from "../../../packages/core/src/generated/consoleMemberView.ts";
+import { staffReadMayDedupe, staffRevealMayDisclose } from "../../../packages/core/src/generated/consoleMemberView.ts";
 import { monthlyGatheringConsoleAllowed } from "../../../packages/core/src/generated/monthlyGathering.ts";
 import { identityServed, startNeedsDurableAudit, startRefused, tokensAccepted, type PlatformEnv } from "../../../packages/core/src/generated/staffSignIn.ts";
 import { readCappedText } from "../../../packages/platform/src/body.ts";
@@ -50,6 +52,7 @@ export interface ServerOptions {
   lab?: LabOptions;
   allowedOrigins?: string[];
   mode?: Mode;
+  clock?: Clock;
   game?: GameOptions;
   real?: RealOptions & { appUrls?: Partial<Record<AppId, string>> };
   peopleUrl?: string | false;
@@ -57,6 +60,8 @@ export interface ServerOptions {
   minTokenLength?: number;
   socketCheckMs?: number;
   staffRolesEveryMs?: number;
+  mockServicesUrl?: string | false;
+  tileUrl?: string;
 }
 
 export interface ObservatoryServer {
@@ -71,12 +76,21 @@ export interface ObservatoryServer {
 }
 
 const TOPIC = "obs";
-const appTopic = (app: AppId) => `obs:${app}`;
 const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]", "::1"]);
 const ANY_INTERFACE = new Set(["0.0.0.0", "::", "[::]"]);
 export const REVEAL_MAX_MINUTES = 15;
 export const READ_AUDIT_DEDUPE_MS = 60_000;
-const DEDUPED_READS = new Set(["read_member", "read_timeline"]);
+const DEDUPED_READS = new Set([
+  "read_member",
+  "read_timeline",
+  "read_analytics",
+  "read_mock_traffic",
+  "read_mock_chaos",
+  "read_mock_manifest",
+  "read_mock_requests",
+  "read_mock_state",
+  "read_mock_fault",
+]);
 export const PERSON_REASON_MIN = 5;
 export const REVIEW_SECONDS_MAX = 1800;
 export const WS_TICKET_MS = 30_000;
@@ -105,9 +119,147 @@ export function redactLogError(e: unknown): string {
 /** The client says which mode it acts in; a command for a mode that is no longer on is refused (audit observatory-21). */
 export const MODE_HEADER = "x-observatory-mode";
 
-interface WsData { app: AppId; user: StaffUser; cls: ViewClass; truth: boolean }
+interface WsData { app: AppId; user: StaffUser; cls: ViewClass; truth: boolean; grantsKey: string }
+
+const MANIFEST_URL = new URL("../../../emulators/manifest.json", import.meta.url);
+const DEFAULT_OFFLINE_TILE_URL = "/api/tiles/{z}/{x}/{y}.svg";
+
+function resolveTileUrl(override?: string): string {
+  const raw = (override ?? process.env.OBSERVATORY_TILE_URL ?? "").trim();
+  if (!raw) return DEFAULT_OFFLINE_TILE_URL;
+  if ((raw.startsWith("/") && !raw.startsWith("//")) || /^https?:\/\//i.test(raw)) return raw;
+  return DEFAULT_OFFLINE_TILE_URL;
+}
+
+const CHAOS_ID_RE = /^[A-Za-z0-9._-]{1,128}$/;
+
+function isValidChaosId(id: string): boolean {
+  return CHAOS_ID_RE.test(id) && id !== "." && id !== "..";
+}
+
+function validateChaosFaultPayload(fault: unknown): string | null {
+  if (!fault || typeof fault !== "object" || Array.isArray(fault)) return "chaos rule fault must be an object";
+  const rec = fault as Record<string, unknown>;
+  if (typeof rec.kind !== "string" || !rec.kind.trim()) return "chaos rule fault.kind is required";
+  if (rec.kind === "http_error") {
+    const st = rec.status;
+    if (typeof st !== "number" || !Number.isInteger(st) || st < 100 || st > 599) {
+      return "chaos http_error status must be an integer between 100 and 599";
+    }
+  }
+  return null;
+}
+
+function validateControlFaultPayload(body: Record<string, unknown>): string | null {
+  if (body.clear === true) return null;
+  const items: Record<string, unknown>[] = Array.isArray(body.rules)
+    ? body.rules.filter((x): x is Record<string, unknown> => Boolean(x && typeof x === "object" && !Array.isArray(x)))
+    : [body];
+  if (Array.isArray(body.rules) && (body.rules.length > 20 || items.length !== body.rules.length)) {
+    return "rules must be an array of at most 20 fault rule objects";
+  }
+  for (const item of items) {
+    if (item.path !== undefined) {
+      if (typeof item.path !== "string" || item.path.length > 512) return "fault path must be a string up to 512 characters";
+    }
+    if (item.status !== undefined) {
+      const st = Number(item.status);
+      if (!Number.isInteger(st) || st < 100 || st > 599) return "fault status must be an integer between 100 and 599";
+    }
+    if (item.delayMs !== undefined || item.delay_ms !== undefined) {
+      const delay = Number(item.delayMs ?? item.delay_ms);
+      if (!Number.isFinite(delay) || delay < 0 || delay > 30_000) return "fault delayMs must be between 0 and 30000";
+    }
+    if (item.remaining !== undefined || item.times !== undefined) {
+      const rem = Number(item.remaining ?? item.times);
+      if (!Number.isInteger(rem) || rem < 0 || rem > 10_000) return "fault remaining must be an integer between 0 and 10000";
+    }
+    if (item.probability !== undefined) {
+      const prob = Number(item.probability);
+      if (!Number.isFinite(prob) || prob < 0 || prob > 1) return "fault probability must be between 0 and 1";
+    }
+  }
+  return null;
+}
+
+function normalizeControlRequests(raw: unknown): unknown[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.map((item) => {
+    if (!item || typeof item !== "object") return item;
+    const rec = item as Record<string, unknown>;
+    const ts = typeof rec.ts === "number" && Number.isFinite(rec.ts)
+      ? rec.ts
+      : typeof rec.at === "number" && Number.isFinite(rec.at)
+        ? rec.at
+        : undefined;
+    return ts !== undefined && rec.ts === undefined ? { ...rec, ts } : rec;
+  });
+}
+
+async function fetchMockUpstream(url: string, init?: RequestInit): Promise<Response | null> {
+  try {
+    return await fetch(url, { ...init, signal: AbortSignal.timeout(5_000) });
+  } catch {
+    return null;
+  }
+}
+
+function renderOfflineMapTile(z: number, x: number, y: number): string {
+  const major = ((x + y) & 1) === 0 ? "#121720" : "#10151e";
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">`
+    + `<rect width="256" height="256" fill="${major}"/>`
+    + `<path d="M64 0V256M128 0V256M192 0V256M0 64H256M0 128H256M0 192H256" stroke="#1b2330" stroke-width="1"/>`
+    + `<path d="M0 0H256V256H0Z" fill="none" stroke="#243041" stroke-width="1"/>`
+    + `<text x="8" y="18" fill="#3a4a61" font-family="monospace" font-size="10">${z}/${x}/${y}</text>`
+    + `</svg>`;
+}
+
+function normalizeRawTrafficEntries(rawEntries: unknown[]): MockTrafficEntry[] {
+  const entries: MockTrafficEntry[] = [];
+  for (let idx = 0; idx < rawEntries.length; idx++) {
+    const raw = rawEntries[idx];
+    if (!raw || typeof raw !== "object") continue;
+    const rec = raw as Record<string, unknown>;
+    const seq = typeof rec.seq === "number" && Number.isFinite(rec.seq) ? rec.seq : idx + 1;
+    const ts = typeof rec.simTimeMs === "number" && Number.isFinite(rec.simTimeMs)
+      ? rec.simTimeMs
+      : typeof rec.ts === "number" && Number.isFinite(rec.ts)
+        ? rec.ts
+        : 0;
+    const chaosApplied = typeof rec.chaosApplied === "string" && rec.chaosApplied
+      ? rec.chaosApplied
+      : typeof rec.chaosRuleId === "string" && rec.chaosRuleId
+        ? rec.chaosRuleId
+        : undefined;
+    const webhookTriggered = Array.isArray(rec.webhookTriggered)
+      ? rec.webhookTriggered.map(v => String(v))
+      : undefined;
+    entries.push({
+      id: typeof rec.id === "string" && rec.id ? rec.id : String(seq),
+      seq,
+      ts,
+      service: typeof rec.service === "string" ? rec.service : "unknown",
+      method: typeof rec.method === "string" ? rec.method : "GET",
+      path: typeof rec.path === "string" ? rec.path : "/",
+      status: typeof rec.status === "number" && Number.isFinite(rec.status) ? rec.status : 0,
+      latencyMs: typeof rec.latencyMs === "number" && Number.isFinite(rec.latencyMs) ? rec.latencyMs : 0,
+      ...(typeof rec.sessionId === "string" ? { sessionId: rec.sessionId } : {}),
+      ...(chaosApplied ? { chaosRuleId: chaosApplied, chaosApplied } : {}),
+      webhook: Boolean((webhookTriggered && webhookTriggered.length > 0) || rec.webhook),
+      ...(webhookTriggered && webhookTriggered.length > 0 ? { webhookTriggered } : {}),
+    });
+  }
+  return entries;
+}
+
+function grantsFingerprint(u: StaffUser, app: AppId, m: Mode): string {
+  return app === "ntwrk"
+    ? u.grants.map(g => `${g.role}@${g.app}`).sort().join(",")
+    : [...rolesFor(u, app, m)].sort().join(",");
+}
 
 const SIM: readonly StaffRole[] = ["reviewer", "safety", "engineer"];
+const MOCK_WRITE_ROLES: readonly StaffRole[] = ["engineer"];
 export const CONTROL_ROLES: Readonly<Record<ControlCommand["type"], readonly StaffRole[]>> = {
   play: SIM, pause: SIM, speed: SIM, step: SIM, propose: SIM, takeover: SIM, reply: SIM, say: SIM, god: SIM, peek: SIM, lens: ["safety"], check_scenario: SIM,
   set_response_mode: SIM, set_llm_budget: SIM, trigger_chaos: SIM, clear_chaos: SIM, trigger_world_event: SIM, teen_stop: ["safety"],
@@ -156,6 +308,7 @@ function hostnameOf(hostOrUrl: string): string | undefined {
 }
 
 export async function createServer(opts: ServerOptions = {}): Promise<ObservatoryServer> {
+  const clock: Clock = opts.clock ?? opts.real?.clock ?? new RealClock();
   const realOnly = opts.realOnly ?? process.env.OBSERVATORY_REAL_ONLY === "1";
   let mode: Mode = realOnly ? "real" : opts.mode ?? "game";
   let modeRevision = 0;
@@ -173,15 +326,25 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
     const t = expiryTimers.get(ws);
     if (t) { clearTimeout(t); expiryTimers.delete(ws); }
   };
+  const safeSend = (ws: ServerWebSocket<WsData>, payload: string): boolean => {
+    try {
+      ws.send(payload);
+      return true;
+    } catch {
+      clearExpiryTimer(ws);
+      sockets.delete(ws);
+      return false;
+    }
+  };
   const scheduleExpiry = (ws: ServerWebSocket<WsData>) => {
     clearExpiryTimer(ws);
     const exp = ws.data.user.expiresAt;
     if (exp === undefined) return;
-    const delay = Math.min(Math.max(0, exp - Date.now()) + 50, MAX_TIMEOUT_MS);
+    const delay = Math.min(Math.max(0, exp - clock.now()) + 50, MAX_TIMEOUT_MS);
     const timer = setTimeout(() => {
       expiryTimers.delete(ws);
       if (!sockets.has(ws)) return;
-      if (recheck(ws) && ws.data.user.expiresAt !== undefined && ws.data.user.expiresAt > Date.now()) {
+      if (recheck(ws) !== "closed" && ws.data.user.expiresAt !== undefined && ws.data.user.expiresAt > clock.now()) {
         scheduleExpiry(ws);
       }
     }, delay);
@@ -211,18 +374,21 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
       }
     }
     if (m !== mode || !server) return;
-    if (!d.reset && !d.members && !d.edges && !d.opportunities && !d.feed && !d.stats && !d.engineRuns && !d.env && !d.removedOpportunities && !d.game && !d.requests && !d.network) {
-      server.publish(appTopic(app), JSON.stringify({ type: "clock", app, clock: d.clock, version: d.version }));
-      return;
-    }
+    const clockOnly = !d.reset && !d.members && !d.edges && !d.opportunities && !d.feed && !d.stats && !d.engineRuns
+      && !d.env && !d.removedOpportunities && !d.game && !d.requests && !d.network;
+    const clock = clockOnly ? JSON.stringify({ type: "clock", app, clock: d.clock, version: d.version }) : undefined;
     const made = new Map<string, string>();
-    for (const ws of sockets) {
+    for (const ws of [...sockets]) {
       const w = ws.data;
-      if (w.app !== app) continue;
+      if (w.app !== app || recheck(ws, d) !== "ok") continue;
+      if (clock) {
+        safeSend(ws, clock);
+        continue;
+      }
       const viewKey = `${w.cls}|${w.truth}`;
       let msg = made.get(viewKey);
       if (!msg) { msg = JSON.stringify({ type: "delta", mode: m, app, delta: withAuth(shapeDelta(d, w.cls, w.truth, () => names.values())) }); made.set(viewKey, msg); }
-      ws.send(msg);
+      safeSend(ws, msg);
     }
   };
 
@@ -236,7 +402,12 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
     const start = (async () => {
       const s: DataSource = m === "game"
         ? new (await import("./sources/game.ts")).GameSource({ ...opts.game, app })
-        : new RealSource({ ...opts.real, app, ...(opts.real?.appUrls?.[app] ? { appUrl: opts.real.appUrls[app] } : {}) });
+        : new RealSource({
+            ...opts.real,
+            clock,
+            app,
+            ...(opts.real?.appUrls?.[app] ? { appUrl: opts.real.appUrls[app] } : {}),
+          });
       await s.init();
       syncKnown(k, s.state().members);
       sources.set(k, s);
@@ -257,7 +428,7 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
     if (m === "real") for (const app of APP_IDS) await sources.get(key("game", app))?.control({ type: "pause" });
     mode = m;
     modeRevision++;
-    for (const ws of sockets) recheck(ws);
+    for (const ws of [...sockets]) recheck(ws);
     server?.publish(TOPIC, JSON.stringify({ type: "mode", mode: m }));
   }
 
@@ -297,18 +468,61 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
   const adminToken = opts.token ?? process.env.OBSERVATORY_TOKEN ?? (tokens.size || !tokensAccepted(trustCfAccess) ? undefined : randomBytes(24).toString("base64url"));
   if (adminToken && adminToken.length < (opts.minTokenLength ?? 32)) throw new Error(`OBSERVATORY_TOKEN is shorter than ${opts.minTokenLength ?? 32} characters`);
   if (adminToken) { const list = tokens.get(adminToken) ?? []; if (!list.some(g => g.role === "admin" && g.app === "*")) list.push({ role: "admin", app: "*" }); tokens.set(adminToken, list); }
+  const cfAccessEnv = opts.platformEnv !== undefined ? { ...process.env, PLATFORM_ENV: opts.platformEnv } : process.env;
+  const tileUrl = resolveTileUrl(opts.tileUrl);
+  const rawMockUrl = opts.mockServicesUrl === false ? "" : (opts.mockServicesUrl ?? process.env.MOCK_SERVICES_URL ?? "");
+  const devLoopbackMockUrl = isDevLoopbackAllowed(cfAccessEnv)
+    ? (resolveDevLoopbackUrl(rawMockUrl, "", cfAccessEnv) || null)
+    : null;
+  const cfAccessCertsUrl = opts.cfAccess?.certsUrl ?? (resolveDevLoopbackUrl(process.env.OBSERVATORY_CF_ACCESS_CERTS_URL, "", cfAccessEnv) || undefined);
   const access = trustCfAccess ? new AccessVerifier({
-    ...opts.cfAccess, team: opts.cfAccess?.team ?? process.env.OBSERVATORY_CF_ACCESS_TEAM ?? "", aud: opts.cfAccess?.aud ?? process.env.OBSERVATORY_CF_ACCESS_AUD ?? "",
+    ...opts.cfAccess,
+    team: opts.cfAccess?.team ?? process.env.OBSERVATORY_CF_ACCESS_TEAM ?? "",
+    aud: opts.cfAccess?.aud ?? process.env.OBSERVATORY_CF_ACCESS_AUD ?? "",
+    now: opts.cfAccess?.now ?? (() => clock.now()),
+    ...(cfAccessCertsUrl ? { certsUrl: cfAccessCertsUrl } : {}),
   }) : undefined;
   const development = opts.development ?? process.env.NODE_ENV !== "production";
-  const webRoutes = await buildWebRoutes(development);
+  const rawWebRoutes = await buildWebRoutes(development);
+  const resolvedTileTemplate = (() => {
+    if (!isSimulationLoopbackAllowed(cfAccessEnv)) return undefined;
+    const explicit = cfAccessEnv.OBSERVATORY_TILE_URL?.trim();
+    if (explicit) {
+      if (explicit.startsWith("/") && !explicit.startsWith("//") && !/[\r\n"'<>]/.test(explicit)) {
+        return explicit;
+      }
+      try {
+        const parsed = new URL(explicit.replace(/\{[zxy]\}/g, "0"));
+        if ((parsed.protocol === "http:" || parsed.protocol === "https:") && isLoopbackHostname(parsed.hostname) && !parsed.username && !parsed.password && !/[\r\n"'<>]/.test(explicit)) {
+          return explicit;
+        }
+      } catch {
+        return undefined;
+      }
+      return undefined;
+    }
+    const mockBase = devLoopbackUrl(cfAccessEnv.MOCK_SERVICES_URL ?? cfAccessEnv.MARKETING_MOCK_BASE_URL, cfAccessEnv);
+    return mockBase ? `${mockBase}/tiles/{z}/{x}/{y}.png` : undefined;
+  })();
+  const webRoutes: Record<string, () => Response | Promise<Response>> = { ...rawWebRoutes };
+  if (resolvedTileTemplate && rawWebRoutes["/"]) {
+    const baseIndex = rawWebRoutes["/"];
+    const escapedTile = resolvedTileTemplate.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
+    const metaTag = `<meta name="observatory-tile-url" content="${escapedTile}">`;
+    webRoutes["/"] = async () => {
+      const res = baseIndex();
+      const html = await res.text();
+      const patched = html.includes("</head>") ? html.replace("</head>", `  ${metaTag}\n</head>`) : `${metaTag}${html}`;
+      return new Response(patched, { status: res.status, headers: res.headers });
+    };
+  }
   const rolesUrl = opts.staffRolesUrl === false ? undefined : opts.staffRolesUrl ?? (trustCfAccess && (realOnly || mode === "real") ? opts.real?.url ?? process.env.NETWORK_DATABASE_URL ?? process.env.DATABASE_URL : undefined);
   const rolesSql = rolesUrl ? new SQL({ url: rolesUrl, max: 1, idleTimeout: 30, connection: { default_transaction_read_only: "on", application_name: "network-observatory-roles" } }) : undefined;
-  const stored = rolesSql ? new PgStaffRoles(rolesSql, opts.staffRolesEveryMs) : undefined;
+  const stored = rolesSql ? new PgStaffRoles(rolesSql, opts.staffRolesEveryMs, undefined, () => clock.now()) : undefined;
   await stored?.start();
   const auth = { tokens, trustCfAccess, roles, access, stored };
   const audit: AuditSink = opts.audit && "write" in opts.audit ? opts.audit : createAudit(opts.audit as { url?: string; dir?: string } | undefined);
-  const lab = new Lab({ ...opts.lab, disabled: realOnly });
+  const lab = new Lab({ ...opts.lab, clock, disabled: realOnly });
   const pUrl = opts.peopleUrl === false ? undefined : opts.peopleUrl ?? opts.real?.url ?? peopleUrl();
   let people: PeopleView | undefined;
   const costs = new CostView();
@@ -341,21 +555,58 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
     if (site) return site;
     const a = await authenticateStaff(req, auth);
     if (!("user" in a)) return json({ error: a.error }, a.status, a.status === 401 ? { "www-authenticate": "Bearer" } : undefined);
-    if (a.user.expiresAt !== undefined && a.user.expiresAt <= Date.now()) return json({ error: "sign-in expired" }, 401);
+    if (a.user.expiresAt !== undefined && a.user.expiresAt <= clock.now()) return json({ error: "sign-in expired" }, 401);
     if (!identityCheck && !identityServed(a.user.via === "sso", a.user.secondFactor === true)) {
       return json({ error: "sign in again through Cloudflare Access with a second factor", code: "second_factor_required" }, 403);
     }
     return a.user;
   }
-  function recheck(ws: ServerWebSocket<WsData>): boolean {
+  function recheck(ws: ServerWebSocket<WsData>, update?: ObsDelta): "ok" | "reset" | "closed" {
     const w = ws.data;
-    if (w.user.expiresAt !== undefined && w.user.expiresAt <= Date.now()) { clearExpiryTimer(ws); ws.close(WS_EXPIRED, "sign-in expired"); sockets.delete(ws); return false; }
+    if (w.user.expiresAt !== undefined && w.user.expiresAt <= clock.now()) {
+      clearExpiryTimer(ws);
+      try { ws.close(WS_EXPIRED, "sign-in expired"); } catch {}
+      sockets.delete(ws);
+      return "closed";
+    }
     if (w.user.via === "sso") w.user = { ...staffUser(w.user.id, ssoGrants(w.user.id, auth), "sso"), ...(w.user.expiresAt !== undefined ? { expiresAt: w.user.expiresAt } : {}), secondFactor: w.user.secondFactor === true };
     const roles = rolesFor(w.user, w.app, mode);
-    if (!roles.size) { clearExpiryTimer(ws); ws.close(WS_FORBIDDEN, `no role for ${w.app}`); sockets.delete(ws); return false; }
-    w.cls = viewClass(roles);
-    w.truth = truthFor(w.user, w.app);
-    return true;
+    if (!roles.size) {
+      clearExpiryTimer(ws);
+      try { ws.close(WS_FORBIDDEN, `no role for ${w.app}`); } catch {}
+      sockets.delete(ws);
+      return "closed";
+    }
+    const cls = viewClass(roles);
+    const truth = truthFor(w.user, w.app);
+    const grantsKey = grantsFingerprint(w.user, w.app, mode);
+    const changed = cls !== w.cls || truth !== w.truth || grantsKey !== w.grantsKey;
+    if (changed) {
+      if (update?.reset) {
+        w.cls = cls;
+        w.truth = truth;
+        w.grantsKey = grantsKey;
+        return "ok";
+      }
+      const position = update ?? sources.get(key(mode, w.app))?.state();
+      if (position) {
+        const delta = { reset: true, clock: position.clock, version: position.version };
+        if (!safeSend(ws, JSON.stringify({ type: "delta", mode, app: w.app, delta }))) return "closed";
+        w.cls = cls;
+        w.truth = truth;
+        w.grantsKey = grantsKey;
+        return "reset";
+      }
+    }
+    return "ok";
+  }
+  function decodeParam(raw: string | undefined, label = "id"): string | Response {
+    if (raw === undefined) return json({ ok: false, error: `invalid ${label}` }, 400);
+    try {
+      return decodeURIComponent(raw);
+    } catch {
+      return json({ ok: false, error: `invalid ${label}` }, 400);
+    }
   }
   function appOf(req: Request): AppId | Response {
     const v = new URL(req.url).searchParams.get("app");
@@ -452,15 +703,116 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
   const global = (h: (req: Req, user: StaffUser) => Response | Promise<Response>, need?: readonly StaffRole[], identityCheck = false) => async (req: Req) => {
     const u = await identify(req, identityCheck);
     if (u instanceof Response) return u;
-    if (admitRoute(req, globalRolesFor(u), need, false).phase !== "RouteRunning") return forbidden(`needs ${["admin", ...(need ?? [])].map(r => `${r}@*`).join(" or ")}`);
+    const seen = mode;
+    const route = admitRoute(req, globalRolesFor(u), need, false, seen);
+    if (route.decision === "ModeChanged") return modeChanged();
+    if (route.phase !== "RouteRunning") return forbidden(`needs ${["admin", ...(need ?? [])].map(r => `${r}@*`).join(" or ")}`);
+    const said = req.headers.get(MODE_HEADER);
+    if (req.method !== "GET" && said && said !== seen) return modeChanged();
     try { return await h(req, u); } catch (e) { return fail(e); }
   };
-  const withAuth = <T extends { env?: EnvInfo }>(x: T): T => (x.env ? { ...x, env: { ...x.env, authRequired: true, ...(realOnly ? { realOnly: true } : {}) } } : x);
+  const withAuth = <T extends { env?: EnvInfo }>(x: T): T => (
+    x.env
+      ? {
+          ...x,
+          env: {
+            ...x.env,
+            authRequired: true,
+            tileUrl,
+            ...(realOnly ? { realOnly: true } : {}),
+            ...(devLoopbackMockUrl ? { mockBaseUrl: devLoopbackMockUrl } : {}),
+          },
+        }
+      : x
+  );
+
+  async function resolveMockTarget(seen: Mode, app: AppId): Promise<{ url: string; src?: DataSource } | null> {
+    if (!realOnly && seen === "game") {
+      const src = await source("game", app);
+      const url = src.mockBaseUrl ? await src.mockBaseUrl() : null;
+      return url ? { url: url.replace(/\/+$/, ""), src } : null;
+    }
+    if (devLoopbackMockUrl) return { url: devLoopbackMockUrl.replace(/\/+$/, "") };
+    return null;
+  }
+
+  let cachedManifest: {
+    version?: number;
+    services: EmulatorManifestEntryView[];
+    summary: { total: number; verified: number; unverified: number; stale: number };
+  } | null = null;
+
+  async function readManifestSummary(baseUrl: string | null, seen: Mode): Promise<EmulatorManifestResponse> {
+    let healthy = false;
+    if (baseUrl) {
+      try {
+        const probe = await fetch(`${baseUrl}/__control/state`, { signal: AbortSignal.timeout(1500) });
+        healthy = probe.ok;
+      } catch {
+        healthy = false;
+      }
+    }
+    try {
+      if (!cachedManifest) {
+        const raw = JSON.parse(await readFile(MANIFEST_URL, "utf8")) as {
+          version?: number;
+          entries?: Record<string, unknown>[];
+        };
+        const entries = Array.isArray(raw.entries) ? raw.entries : [];
+        const services: EmulatorManifestEntryView[] = entries
+          .filter((e): e is Record<string, unknown> => Boolean(e && typeof e === "object" && typeof e.service === "string"))
+          .map(e => ({
+            service: String(e.service),
+            kind: typeof e.kind === "string" ? e.kind : "http",
+            provider: typeof e.provider === "string" ? e.provider : "vibestack-custom",
+            status: typeof e.status === "string" ? e.status : "unverified",
+            ...(typeof e.baseUrlEnv === "string" ? { baseUrlEnv: e.baseUrlEnv } : {}),
+            ...(Array.isArray(e.baseUrlEnvs) ? { baseUrlEnvs: e.baseUrlEnvs.map(String) } : {}),
+            ...(Array.isArray(e.aliases) ? { aliases: e.aliases.map(String) } : {}),
+            ...(Array.isArray(e.files) ? { files: e.files.map(String) } : {}),
+            ...(typeof e.notes === "string" ? { notes: e.notes } : {}),
+          }));
+        let verified = 0;
+        let unverified = 0;
+        let stale = 0;
+        for (const s of services) {
+          if (s.status === "verified") verified++;
+          else if (s.status === "stale") stale++;
+          else unverified++;
+        }
+        cachedManifest = {
+          ...(typeof raw.version === "number" ? { version: raw.version } : {}),
+          services,
+          summary: { total: services.length, verified, unverified, stale },
+        };
+      }
+      return {
+        ok: true,
+        ...(cachedManifest.version !== undefined ? { version: cachedManifest.version } : {}),
+        baseUrl,
+        healthy,
+        mode: seen,
+        summary: cachedManifest.summary,
+        services: cachedManifest.services,
+      };
+    } catch (err) {
+      return {
+        ok: false,
+        baseUrl,
+        healthy,
+        mode: seen,
+        summary: { total: 0, verified: 0, unverified: 0, stale: 0 },
+        services: [],
+        error: redactLogError(err),
+      };
+    }
+  }
 
   const lastRead = new Map<string, number>();
   async function record(u: StaffUser, app: AppId | undefined, e: Omit<AuditEntry, "at" | "actor" | "roles" | "mode" | "app">, m: Mode = mode): Promise<Response | undefined> {
-    const at = Date.now();
-    const k = DEDUPED_READS.has(e.action) && e.ok ? `${u.id}|${e.action}|${app}|${e.targetId}|${e.detail?.revealed ? 1 : 0}|${m}` : undefined;
+    const at = clock.now();
+    const k = staffReadMayDedupe(DEDUPED_READS.has(e.action) && e.ok, e.detail?.revealed === true)
+      ? `${u.id}|${e.action}|${app}|${e.targetId}|${m}` : undefined;
     if (k && at - (lastRead.get(k) ?? -Infinity) < READ_AUDIT_DEDUPE_MS) return undefined;
     try {
       await audit.write({ at, actor: u.id, roles: u.roles, mode: m, ...(app ? { app } : {}), ...e });
@@ -485,7 +837,7 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
   };
   const SAFETY_REPORT_EVENTS: ReadonlySet<string> = new Set(["report_received", "minor_reported"]);
   function revealCurrent(u: StaffUser, app: AppId, readMode: Mode, until: number): boolean {
-    const now = Date.now();
+    const now = clock.now();
     return staffRevealMayDisclose(readMode === mode, currentSafety(u, app, readMode), u.expiresAt === undefined || u.expiresAt > now, until - now);
   }
   function revealFor(u: StaffUser, app: AppId, memberId: string, readMode = mode): RevealGrant | undefined {
@@ -590,6 +942,30 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
     maxRequestBodySize: MAX_API_BODY_BYTES,
     routes: {
       ...webRoutes,
+      "/api/tiles/:z/:x/:y": (req: Req) => {
+        const site = siteCheck(req);
+        if (site) return site;
+        const zRaw = req.params.z ?? "";
+        const xRaw = req.params.x ?? "";
+        const ySeg = req.params.y ?? "";
+        if (!/^\d+$/.test(zRaw) || !/^\d+$/.test(xRaw) || !/^\d+\.svg$/i.test(ySeg)) {
+          return json({ ok: false, error: "invalid tile coordinates" }, 400);
+        }
+        const z = Number(zRaw);
+        const x = Number(xRaw);
+        const y = Number(ySeg.slice(0, -4));
+        const maxCoord = 2 ** z;
+        if (z < 0 || z > 22 || !Number.isSafeInteger(x) || !Number.isSafeInteger(y) || x < 0 || y < 0 || x >= maxCoord || y >= maxCoord) {
+          return json({ ok: false, error: "tile coordinates out of range" }, 400);
+        }
+        return new Response(renderOfflineMapTile(z, x, y), {
+          headers: {
+            ...SECURITY_HEADERS,
+            "content-type": "image/svg+xml; charset=utf-8",
+            "cache-control": "public, max-age=86400",
+          },
+        });
+      },
       "/healthz": () => new Response(JSON.stringify({ ok: true }), { headers: { ...SECURITY_HEADERS, "content-type": "application/json" } }),
       "/api/health": global(() => json({ ok: true, mode })),
       "/api/me": global((_r, u) => json({ ...u, secondFactor: u.secondFactor === true, realOnly, apps: appsFor(u, mode), domains: domainsFor(u, mode), crossApp: canCrossApp(u), appInfo: consoleApps(sla) }), undefined, true),
@@ -662,20 +1038,22 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
         for (const o of filtered.opportunities) if (o.source !== "shadow") oppCounts.set(o.city, (oppCounts.get(o.city) ?? 0) + 1);
         return json({ cities: baseCities.map(c => ({ ...c, memberCount: memberCounts.get(c.id) ?? 0, opportunityCount: oppCounts.get(c.id) ?? 0 })) });
       }),
-      "/api/venues": guard(async (req, _u, app) => {
+      "/api/venues": guard(async (req, _u, app, seen) => {
+        const revision = modeRevision;
         const rawCity = new URL(req.url).searchParams.get("city")?.trim().toLowerCase() ?? "";
         let city: City | undefined;
         if (rawCity && rawCity !== "all") {
           if (!isCity(rawCity)) return json({ error: `unknown city "${rawCity}" (one of ${CITY_IDS.join(", ")})`, code: "unknown_city" }, 400);
           city = rawCity;
         }
-        const src = await source(mode, app);
+        const src = await source(seen, app);
+        if (revision !== modeRevision) return modeChanged();
         const venues = src.loadVenues ? await src.loadVenues(city) : [];
-        return json({ city: city ?? "all", venues });
+        return revision === modeRevision ? json({ city: city ?? "all", venues }) : modeChanged();
       }),
       "/api/ws-ticket": {
         POST: guard((_r, u, app) => {
-          const now = Date.now();
+          const now = clock.now();
           for (const [t, x] of tickets) if (x.until <= now) tickets.delete(t);
           const ticket = randomBytes(24).toString("base64url");
           tickets.set(ticket, { user: u, app, until: now + WS_TICKET_MS });
@@ -685,7 +1063,9 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
       "/api/member/:id": guard(async (req, u, app) => {
         const historyBefore = historyQuery(req.url);
         if (historyBefore === null) return json({ error: "invalid history cursor" }, 400);
-        const read = await startMemberRead(u, app, decodeURIComponent(req.params.id!), "read_member");
+        const memberId = decodeParam(req.params.id, "member id");
+        if (memberId instanceof Response) return memberId;
+        const read = await startMemberRead(u, app, memberId, "read_member");
         if (read instanceof Response) return read;
         const { id, readMode, grant } = read;
         const d = await (await source(readMode, app)).member(id, { reveal: !!grant, truth: truthFor(u, app), historyBefore });
@@ -701,7 +1081,9 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
       "/api/member/:id/timeline": guard(async (req, u, app) => {
         const historyBefore = historyQuery(req.url);
         if (historyBefore === null) return json({ error: "invalid history cursor" }, 400);
-        const read = await startMemberRead(u, app, decodeURIComponent(req.params.id!), "read_timeline");
+        const memberId = decodeParam(req.params.id, "member id");
+        if (memberId instanceof Response) return memberId;
+        const read = await startMemberRead(u, app, memberId, "read_timeline");
         if (read instanceof Response) return read;
         const { id, readMode, grant } = read;
         const full = await (await source(readMode, app)).timeline(id, { reveal: !!grant, historyBefore });
@@ -710,7 +1092,9 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
         return memberReadRefusal(u, app, read) ?? json(grant ? { ...t, revealed: { until: grant.until } } : t);
       }),
       "/api/member/:id/app": guard(async (req, u, app) => {
-        const read = await startMemberRead(u, app, decodeURIComponent(req.params.id!), "read_member_app");
+        const memberId = decodeParam(req.params.id, "member id");
+        if (memberId instanceof Response) return memberId;
+        const read = await startMemberRead(u, app, memberId, "read_member_app");
         if (read instanceof Response) return read;
         const { id, readMode, grant } = read;
         const d = await (await source(readMode, app)).member(id, { reveal: true });
@@ -720,7 +1104,8 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
       "/api/member/:id/photos": {
         POST: guard(async (req, u, app, seen) => {
           const revision = modeRevision;
-          const id = decodeURIComponent(req.params.id!);
+          const id = decodeParam(req.params.id, "member id");
+          if (id instanceof Response) return id;
           const parsed = await readJsonBody<{ reason?: string }>(req, {});
           if (parsed instanceof Response) return parsed;
           const b = parsed.body;
@@ -745,17 +1130,21 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
           return json(r, r.ok ? 200 : 409);
         }, ["safety"]),
       },
-      "/api/opportunity/:id": guard(async (req, u, app) => {
+      "/api/opportunity/:id": guard(async (req, u, app, seen) => {
+        const revision = modeRevision;
         const historyBefore = historyQuery(req.url);
         if (historyBefore === null) return json({ error: "invalid history cursor" }, 400);
-        const id = decodeURIComponent(req.params.id!);
-        const no = await record(u, app, { action: "read_opportunity", targetType: "opportunity", targetId: id, ok: true });
+        const id = decodeParam(req.params.id, "opportunity id");
+        if (id instanceof Response) return id;
+        const no = await record(u, app, { action: "read_opportunity", targetType: "opportunity", targetId: id, ok: true }, seen);
         if (no) return no;
-        const full = await (await source(mode, app)).opportunity(id, { truth: truthFor(u, app), historyBefore });
+        if (revision !== modeRevision) return modeChanged();
+        const full = await (await source(seen, app)).opportunity(id, { truth: truthFor(u, app), historyBefore });
+        if (revision !== modeRevision) return modeChanged();
         if (!full) return json({ error: "not found" }, 404);
-        const d = currentSafety(u, app, mode) ? full : { ...full, events: full.events.filter(e => !SAFETY_REPORT_EVENTS.has(e.type)) };
+        const d = currentSafety(u, app, seen) ? full : { ...full, events: full.events.filter(e => !SAFETY_REPORT_EVENTS.has(e.type)) };
         // An analyst sees the opportunity's shape, never the people in it or the texts written to them.
-        if (viewClass(rolesFor(u, app, mode)) === "counts") return json({
+        if (viewClass(rolesFor(u, app, seen)) === "counts") return json({
           ...d, opportunity: countsOpp(d.opportunity), members: d.members.map(countsMember), messages: [],
           events: d.events.map(e => ({ t: e.t, type: e.type, text: e.type })),
           historyBefore: d.historyBefore?.events ? { events: d.historyBefore.events } : undefined,
@@ -764,10 +1153,10 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
         const may = new Map<string, boolean>();
         for (const m of d.messages) {
           if (m.direction !== "inbound" || m.system || m.body === HIDDEN_MESSAGE) continue;
-          if (!may.has(m.memberId)) may.set(m.memberId, await canSeeMember(u, app, m.memberId));
+          if (!may.has(m.memberId)) may.set(m.memberId, await canSeeMember(u, app, m.memberId, seen));
           if (!may.get(m.memberId)) { m.hiddenLength = m.body.length; m.body = HIDDEN_MESSAGE; }
         }
-        return json(d);
+        return revision === modeRevision ? json(d) : modeChanged();
       }),
       "/api/review/:id/plan": { GET: reviewPreviewRoute("plan") },
       "/api/review/:id/probes": { GET: reviewPreviewRoute("probes") },
@@ -808,21 +1197,23 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
             if (no) return no;
             return json({ ok: false, error: "a reveal lasts 5, 10 or 15 minutes", code: "bad_minutes" }, 400);
           }
-          const at = Date.now(), grant: RevealGrant = { memberId, reason, at, until: at + minutes * 60_000 };
+          const at = clock.now(), grant: RevealGrant = { memberId, reason, at, until: at + minutes * 60_000 };
           const no = await record(u, app, { action: "reveal", targetType: "member", targetId: memberId, reason, ok: true, detail: { minutes } });
           if (no) return no;
           if (revision !== modeRevision) return modeChanged();
           if (!revealCurrent(u, app, readMode, grant.until)) return forbidden("the reveal is no longer active");
-          const now = Date.now();
+          const now = clock.now();
           for (const [k, v] of reveals) if (v.until <= now) reveals.delete(k);
           reveals.set(revealKey(u, app, memberId, readMode), grant);
           return json({ ok: true, ...grant });
         }, ["safety"]),
-        DELETE: guard(async (req, u, app) => {
+        DELETE: guard(async (req, u, app, seen) => {
+          const revision = modeRevision;
           const memberId = new URL(req.url).searchParams.get("memberId") ?? "";
           if (!memberId) return json({ ok: false, error: "memberId is required" }, 400);
-          const had = reveals.delete(revealKey(u, app, memberId));
-          const no = await record(u, app, { action: "reveal_revoke", targetType: "member", targetId: memberId, ok: had });
+          if (revision !== modeRevision) return modeChanged();
+          const had = reveals.delete(revealKey(u, app, memberId, seen));
+          const no = await record(u, app, { action: "reveal_revoke", targetType: "member", targetId: memberId, ok: had }, seen);
           if (no) return no;
           return json({ ok: had }, had ? 200 : 404);
         }, ["safety"]),
@@ -834,8 +1225,9 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
           if (parsed instanceof Response) return parsed;
           let cmd = parsed.body;
           if (!cmd || typeof cmd.type !== "string") return json({ ok: false, error: "bad command" }, 400);
-          const need = Object.hasOwn(CONTROL_ROLES, cmd.type) ? CONTROL_ROLES[cmd.type] : undefined;
-          if (!need) return json({ ok: false, error: "unknown command" }, 400);
+          const baseNeed = Object.hasOwn(CONTROL_ROLES, cmd.type) ? CONTROL_ROLES[cmd.type] : undefined;
+          if (!baseNeed) return json({ ok: false, error: "unknown command" }, 400);
+          const need: readonly StaffRole[] = cmd.type === "teen_stop" && !cmd.stop ? [] : baseNeed;
           const target = "oppId" in cmd ? { targetType: "opportunity" as const, targetId: cmd.oppId } : "memberId" in cmd ? { targetType: "member" as const, targetId: cmd.memberId } : cmd.type === "matching" ? { targetType: "config" as const, targetId: cmd.type } : {};
           const detail = auditDetail(cmd);
           if (!allowed(u, need, app, seen)) {
@@ -843,6 +1235,9 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
             return forbidden(`${cmd.type} needs ${["admin", ...need].join(" or ")} for ${app}`);
           }
           if (realOnly && GAME_ONLY.has(cmd.type)) return json({ ok: false, error: `${cmd.type} is off on this server (OBSERVATORY_REAL_ONLY=1)`, code: "real_only" }, 403);
+          if (cmd.type === "reset" && cmd.judge !== undefined && cmd.judge !== "stand-in" && cmd.judge !== "hold-every-item") {
+            return json({ ok: false, error: "judge must be stand-in or hold-every-item", code: "invalid_judge" }, 400);
+          }
           if (cmd.type === "review" && cmd.reason) {
             const r = toNetworkReason(app, cmd.reason, cmd.note);
             if (!r) return json({ ok: false, error: `unknown reason ${cmd.reason} for ${app}`, code: "unknown_reason" }, 400);
@@ -912,7 +1307,9 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
           const revision = modeRevision;
           const refused = await heldStepRefusal(u, app, seen, "ReadHeldRelay", "read_relay_photo");
           if (refused) return refused;
-          const id = decodeURIComponent(req.params.id!), reason = req.headers.get("x-network-reason")?.trim() ?? "";
+          const id = decodeParam(req.params.id, "held item id");
+          if (id instanceof Response) return id;
+          const reason = req.headers.get("x-network-reason")?.trim() ?? "";
           if (!PHOTO_ITEM.test(id) || reason.length < PERSON_REASON_MIN || reason.length > 500) return json({ error: "A selected item and review reason are required." }, 400);
           const src = await source(seen, app);
           if (!src.heldPhoto) return json({ error: "Selected photo review is unavailable." }, 404);
@@ -928,7 +1325,7 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
             for (const [k, v] of Object.entries(SECURITY_HEADERS)) headers.set(k, v);
             return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
           }
-          const now = Date.now();
+          const now = clock.now();
           if (!token || !Number.isSafeInteger(until) || until <= now) { await response.body?.cancel(); return json({ error: "This photo preview expired. Load it again." }, 409); }
           if (revision !== modeRevision) { await response.body?.cancel(); return modeChanged(); }
           for (const [k, v] of photoPreviews) if (v.until <= now) photoPreviews.delete(k);
@@ -974,7 +1371,7 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
           if (!src.heldDecision) return json({ ok: false, error: "held texts exist on real data only", code: "real_only" }, 404);
           const photo = b.queue === "relay";
           const preview = photo ? photoPreviews.get(revealKey(u, app, `relay-photo:${b.id}`, seen)) : undefined;
-          if (photo && b.decision === "release" && (b.photoReviewed !== true || !preview || preview.until <= Date.now())) {
+          if (photo && b.decision === "release" && (b.photoReviewed !== true || !preview || preview.until <= clock.now())) {
             return json({ ok: false, error: "Load and review this selected photo before releasing it.", code: "photo_preview_required" }, 409);
           }
           const target = { targetType: "case" as const, targetId: `${b.queue}:${b.id}` };
@@ -991,21 +1388,30 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
           return json(r, r.code === "service_missing" ? 404 : statusOf(r));
         }),
       },
-      "/api/bias": guard(async (_r, u, app) => {
-        const src = await source(mode, app);
+      "/api/bias": guard(async (_r, u, app, seen) => {
+        const revision = modeRevision;
+        const src = await source(seen, app);
+        if (revision !== modeRevision) return modeChanged();
         if (!src.bias) return json({ ok: false, error: "the bias monitor runs on real data only (pnpm run sim measures it in simulation)", code: "real_only" }, 404);
-        const no = await record(u, app, { action: "read_bias", ok: true });
+        const no = await record(u, app, { action: "read_bias", ok: true }, seen);
         if (no) return no;
+        if (revision !== modeRevision) return modeChanged();
         const r = await src.bias(u.id);
-        return json(r, r.ok ? 200 : 502);
+        return revision === modeRevision ? json(r, r.ok ? 200 : 502) : modeChanged();
       }, ["analyst"]),
-      "/api/ops/cost": guard(async (req, u, app) => {
-        if (mode !== "real") return json({ ok: false, error: "costs are recorded on real data only", code: "real_only" }, 404);
+      "/api/ops/cost": guard(async (req, u, app, seen) => {
+        const revision = modeRevision;
+        if (seen !== "real") return json({ ok: false, error: "costs are recorded on real data only", code: "real_only" }, 404);
         const days = Number(new URL(req.url).searchParams.get("days")) || 14;
-        const r = await costs.summary(app, Date.now(), { days, everyApp: hasEverywhere(u, "admin") || hasEverywhere(u, "analyst") });
+        const r = await costs.summary(app, clock.now(), { days, everyApp: hasEverywhere(u, "admin") || hasEverywhere(u, "analyst") });
+        if (revision !== modeRevision) return modeChanged();
         return r ? json({ ok: true, ...r }) : json({ ok: false, error: "no database configured", code: "not_configured" }, 503);
       }, ["analyst"]),
-      "/api/config": guard(async (_r, _u, app) => json(await (await source(mode, app)).config()), ["analyst"]),
+      "/api/config": guard(async (_r, _u, app, seen) => {
+        const revision = modeRevision;
+        const cfg = await (await source(seen, app)).config();
+        return revision === modeRevision ? json({ ...cfg, tileUrl }) : modeChanged();
+      }, ["analyst"]),
       "/api/gatherings": { GET: gatheringRoute("list"), POST: gatheringRoute("draft") },
       "/api/gatherings/:id/review": { POST: gatheringRoute("review") },
       "/api/audit": guard(async (req, u, app) => {
@@ -1102,7 +1508,14 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
             if (no) return no;
             const src = await source(seen, app);
             if (!src.analyticsSql) return json({ ok: false, error: "SQL analytics unavailable" }, 503);
-            const result = await src.analyticsSql(check.sql);
+            let result;
+            try {
+              result = await src.analyticsSql(check.sql);
+            } catch (e) {
+              const msg = (e as Error).message || "SQL analytics query failed";
+              const status = msg.includes("unavailable") ? 503 : 400;
+              return json({ ok: false, error: msg, code: status === 503 ? "analytics_sql_unavailable" : "analytics_sql_error" }, status);
+            }
             if (format === "csv") {
               const exp = exportAnalyticsPayload(result, "csv");
               return new Response(exp.body, { status: 200, headers: { ...SECURITY_HEADERS, "content-type": exp.contentType } });
@@ -1153,78 +1566,267 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
         const decrypt = new URL(req.url).searchParams.get("decrypt") !== "0" && allowPayload;
         return json(await src.trajectoryDetail(traceId, { decrypt, allowPayload }));
       }, TRAJECTORY_ROLES),
+      "/api/mocks/manifest": guard(async (_req, u, app, seen) => {
+        const target = await resolveMockTarget(seen, app);
+        if (!target) return json({ ok: false, error: "mock services are off in real mode", code: "real_only" }, 403);
+        const no = await record(u, app, { action: "read_mock_manifest", targetType: "mock", ok: true }, seen);
+        if (no) return no;
+        return json(await readManifestSummary(target.url, seen));
+      }, SIM),
       "/api/mocks/traffic": guard(async (req, u, app, seen) => {
-        if (realOnly || seen !== "game") return json({ ok: false, error: "mock services are off in real mode", code: "real_only" }, 403);
+        const target = await resolveMockTarget(seen, app);
+        if (!target) return json({ ok: false, error: "mock services are off in real mode", code: "real_only" }, 403);
         const no = await record(u, app, { action: "read_mock_traffic", targetType: "mock", ok: true }, seen);
         if (no) return no;
-        const src = await source(seen, app);
-        if (!src.mockTraffic) return json({ ok: false, error: "mock services unavailable", code: "real_only" }, 403);
         const sp = new URL(req.url).searchParams;
+        const serviceParam = sp.get("service")?.trim() || undefined;
         const statusNum = sp.get("status") !== null ? Number(sp.get("status")) : undefined;
         const limitNum = sp.get("limit") !== null ? Number(sp.get("limit")) : undefined;
-        return json(await src.mockTraffic({
-          ...(sp.get("service") ? { service: sp.get("service")! } : {}),
-          ...(statusNum !== undefined && Number.isFinite(statusNum) ? { status: statusNum } : {}),
-          ...(limitNum !== undefined && Number.isFinite(limitNum) ? { limit: limitNum } : {}),
-        }));
+        if (target.src?.mockTraffic) {
+          try {
+            return json(await target.src.mockTraffic({
+              ...(serviceParam ? { service: serviceParam } : {}),
+              ...(statusNum !== undefined && Number.isFinite(statusNum) ? { status: statusNum } : {}),
+              ...(limitNum !== undefined && Number.isFinite(limitNum) ? { limit: limitNum } : {}),
+            }));
+          } catch {
+            return json({ ok: false, error: "mock services unavailable", code: "mock_unavailable" }, 503);
+          }
+        }
+        const params = new URLSearchParams();
+        if (serviceParam) params.set("service", serviceParam);
+        if (statusNum !== undefined && Number.isFinite(statusNum)) params.set("status", String(statusNum));
+        if (limitNum !== undefined && Number.isFinite(limitNum)) params.set("limit", String(Math.min(500, Math.max(1, limitNum))));
+        const upstream = await fetchMockUpstream(`${target.url}/_mock/traffic${params.size ? `?${params.toString()}` : ""}`);
+        if (!upstream) return json({ ok: false, error: "mock services unavailable", code: "mock_unavailable" }, 503);
+        const data = (await upstream.json().catch(() => ({}))) as {
+          entries?: unknown[];
+          stats?: { total?: number; byService?: Record<string, number>; byStatus?: Record<string, number> };
+        };
+        const entries = normalizeRawTrafficEntries(Array.isArray(data.entries) ? data.entries : []);
+        const byService: Record<string, number> = {};
+        const byStatus: Record<string, number> = {};
+        for (const e of entries) {
+          byService[e.service] = (byService[e.service] ?? 0) + 1;
+          const stKey = String(e.status);
+          byStatus[stKey] = (byStatus[stKey] ?? 0) + 1;
+        }
+        const upstreamStats = data.stats && typeof data.stats === "object" ? data.stats : undefined;
+        const stats = {
+          total: typeof upstreamStats?.total === "number" && Number.isFinite(upstreamStats.total) ? upstreamStats.total : entries.length,
+          byService: upstreamStats?.byService && typeof upstreamStats.byService === "object" ? upstreamStats.byService : byService,
+          byStatus: upstreamStats?.byStatus && typeof upstreamStats.byStatus === "object" ? upstreamStats.byStatus : byStatus,
+        };
+        return json({ entries, stats, baseUrl: target.url });
       }, SIM),
       "/api/mocks/chaos": {
         GET: guard(async (_req, u, app, seen) => {
-          if (realOnly || seen !== "game") return json({ ok: false, error: "mock chaos is off in real mode", code: "real_only" }, 403);
+          const target = await resolveMockTarget(seen, app);
+          if (!target) return json({ ok: false, error: "mock chaos is off in real mode", code: "real_only" }, 403);
           const no = await record(u, app, { action: "read_mock_chaos", targetType: "mock", ok: true }, seen);
           if (no) return no;
-          const src = await source(seen, app);
-          const rules = src.mockChaos ? await src.mockChaos() : [];
-          return json({ rules });
+          if (target.src?.mockChaos) return json({ rules: await target.src.mockChaos() });
+          const upstream = await fetchMockUpstream(`${target.url}/_mock/chaos`);
+          if (!upstream) return json({ ok: false, error: "mock services unavailable", code: "mock_unavailable" }, 503);
+          const data = (await upstream.json().catch(() => ({}))) as { rules?: UnifiedChaosRule[] };
+          return json({ rules: Array.isArray(data.rules) ? data.rules : [] });
         }, SIM),
         POST: guard(async (req, u, app, seen) => {
-          if (realOnly || seen !== "game") return json({ ok: false, error: "mock chaos is off in real mode", code: "real_only" }, 403);
+          const target = await resolveMockTarget(seen, app);
+          if (!target) return json({ ok: false, error: "mock chaos is off in real mode", code: "real_only" }, 403);
           const parsed = await readJsonBody<{ rule?: UnifiedChaosRule } & Partial<UnifiedChaosRule>>(req, {});
           if (parsed instanceof Response) return parsed;
           const raw = (parsed.body.rule ?? parsed.body) as Partial<UnifiedChaosRule>;
-          if (!raw || typeof raw.id !== "string" || !raw.id.trim() || typeof raw.service !== "string" || !raw.fault || typeof raw.fault !== "object") {
-            return json({ ok: false, error: "chaos rule requires id, service, and fault", code: "invalid_chaos" }, 400);
+          if (!raw || typeof raw.id !== "string" || !isValidChaosId(raw.id.trim()) || typeof raw.service !== "string" || !raw.service.trim()) {
+            return json({ ok: false, error: "chaos rule requires valid id, service, and fault", code: "invalid_chaos" }, 400);
+          }
+          const faultErr = validateChaosFaultPayload(raw.fault);
+          if (faultErr) {
+            return json({ ok: false, error: faultErr, code: "invalid_chaos" }, 400);
           }
           const rule: UnifiedChaosRule = {
             id: raw.id.trim(),
             service: raw.service.trim(),
             ...(raw.pathPattern ? { pathPattern: raw.pathPattern } : {}),
             probability: typeof raw.probability === "number" && Number.isFinite(raw.probability) ? Math.max(0, Math.min(1, raw.probability)) : 1,
-            fault: raw.fault,
+            fault: raw.fault!,
             enabled: raw.enabled !== false,
           };
           const no = await record(u, app, { action: "write_mock_chaos", targetType: "mock", targetId: rule.id, ok: true, detail: { service: rule.service, fault: rule.fault.kind } }, seen);
           if (no) return no;
-          const src = await source(seen, app);
-          if (!src.addMockChaos) return json({ ok: false, error: "mock chaos unavailable", code: "real_only" }, 403);
-          const rules = await src.addMockChaos(rule);
-          return json({ ok: true, rule, rules });
-        }, SIM),
+          if (target.src?.addMockChaos) {
+            const rules = await target.src.addMockChaos(rule);
+            return json({ ok: true, rule, rules });
+          }
+          const upstream = await fetchMockUpstream(`${target.url}/_mock/chaos`, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify(rule),
+          });
+          if (!upstream) return json({ ok: false, error: "mock services unavailable", code: "mock_unavailable" }, 503);
+          const data = (await upstream.json().catch(() => ({}))) as { rules?: UnifiedChaosRule[] };
+          return json({ ok: upstream.ok, rule, rules: Array.isArray(data.rules) ? data.rules : [] }, upstream.ok ? 200 : upstream.status);
+        }, MOCK_WRITE_ROLES),
       },
       "/api/mocks/chaos/:id": {
         DELETE: guard(async (req, u, app, seen) => {
-          if (realOnly || seen !== "game") return json({ ok: false, error: "mock chaos is off in real mode", code: "real_only" }, 403);
+          const target = await resolveMockTarget(seen, app);
+          if (!target) return json({ ok: false, error: "mock chaos is off in real mode", code: "real_only" }, 403);
           let id: string;
           try { id = decodeURIComponent(req.params.id!); } catch { return json({ ok: false, error: "invalid chaos rule id" }, 400); }
+          if (!isValidChaosId(id)) return json({ ok: false, error: "invalid chaos rule id" }, 400);
           const no = await record(u, app, { action: "delete_mock_chaos", targetType: "mock", targetId: id, ok: true }, seen);
           if (no) return no;
-          const src = await source(seen, app);
-          if (!src.deleteMockChaos) return json({ ok: false, error: "mock chaos unavailable", code: "real_only" }, 403);
-          const rules = await src.deleteMockChaos(id === "all" ? undefined : id);
-          return json({ ok: true, rules });
-        }, SIM),
+          if (target.src?.deleteMockChaos) {
+            const rules = await target.src.deleteMockChaos(id === "all" ? undefined : id);
+            return json({ ok: true, rules });
+          }
+          const endpoint = id === "all" ? `${target.url}/_mock/chaos` : `${target.url}/_mock/chaos/${encodeURIComponent(id)}`;
+          const upstream = await fetchMockUpstream(endpoint, { method: "DELETE" });
+          if (!upstream) return json({ ok: false, error: "mock services unavailable", code: "mock_unavailable" }, 503);
+          const data = (await upstream.json().catch(() => ({}))) as { rules?: UnifiedChaosRule[] };
+          return json({ ok: upstream.ok, rules: Array.isArray(data.rules) ? data.rules : [] }, upstream.ok ? 200 : upstream.status);
+        }, MOCK_WRITE_ROLES),
       },
-      "/api/runs/diff": guard(async (req, _u, app) => {
+      "/api/mocks/control/requests": guard(async (req, u, app, seen) => {
+        const target = await resolveMockTarget(seen, app);
+        if (!target) return json({ ok: false, error: "mock control plane is off in real mode", code: "real_only" }, 403);
+        const no = await record(u, app, { action: "read_mock_requests", targetType: "mock", ok: true }, seen);
+        if (no) return no;
+        const sp = new URL(req.url).searchParams;
+        const params = new URLSearchParams();
+        for (const k of ["path", "method", "namespace", "limit"]) {
+          const v = sp.get(k)?.trim();
+          if (v) params.set(k, v);
+        }
+        const upstream = await fetchMockUpstream(`${target.url}/__control/requests${params.size ? `?${params.toString()}` : ""}`);
+        if (!upstream) return json({ ok: false, error: "mock services unavailable", code: "mock_unavailable" }, 503);
+        const raw = await upstream.json().catch(() => ({ ok: false, requests: [] }));
+        const obj = typeof raw === "object" && raw !== null ? (raw as Record<string, unknown>) : { ok: false, requests: [] };
+        const normalizedRequests = normalizeControlRequests(obj.requests);
+        const total = typeof obj.total === "number" && Number.isFinite(obj.total) ? obj.total : normalizedRequests.length;
+        return json({ ...obj, total, requests: normalizedRequests, baseUrl: target.url }, upstream.ok ? 200 : upstream.status);
+      }, SIM),
+      "/api/mocks/control/state": guard(async (req, u, app, seen) => {
+        const target = await resolveMockTarget(seen, app);
+        if (!target) return json({ ok: false, error: "mock control plane is off in real mode", code: "real_only" }, 403);
+        const no = await record(u, app, { action: "read_mock_state", targetType: "mock", ok: true }, seen);
+        if (no) return no;
+        const sp = new URL(req.url).searchParams;
+        const params = new URLSearchParams();
+        for (const k of ["service", "namespace", "all"]) {
+          const v = sp.get(k)?.trim();
+          if (v) params.set(k, v);
+        }
+        const upstream = await fetchMockUpstream(`${target.url}/__control/state${params.size ? `?${params.toString()}` : ""}`);
+        if (!upstream) return json({ ok: false, error: "mock services unavailable", code: "mock_unavailable" }, 503);
+        const data = await upstream.json().catch(() => ({ ok: false }));
+        return json({ ...(typeof data === "object" && data !== null ? data : { ok: false }), baseUrl: target.url }, upstream.ok ? 200 : upstream.status);
+      }, SIM),
+      "/api/mocks/control/fault": {
+        GET: guard(async (req, u, app, seen) => {
+          const target = await resolveMockTarget(seen, app);
+          if (!target) return json({ ok: false, error: "mock control plane is off in real mode", code: "real_only" }, 403);
+          const no = await record(u, app, { action: "read_mock_fault", targetType: "mock", ok: true }, seen);
+          if (no) return no;
+          const ns = new URL(req.url).searchParams.get("namespace")?.trim();
+          const qs = ns ? `?namespace=${encodeURIComponent(ns)}` : "";
+          const upstream = await fetchMockUpstream(`${target.url}/__control/fault${qs}`);
+          if (!upstream) return json({ ok: false, error: "mock services unavailable", code: "mock_unavailable" }, 503);
+          const data = await upstream.json().catch(() => ({ ok: false, armed: [] }));
+          return json(data, upstream.ok ? 200 : upstream.status);
+        }, SIM),
+        POST: guard(async (req, u, app, seen) => {
+          const target = await resolveMockTarget(seen, app);
+          if (!target) return json({ ok: false, error: "mock control plane is off in real mode", code: "real_only" }, 403);
+          const parsed = await readJsonBody<Record<string, unknown>>(req, {});
+          if (parsed instanceof Response) return parsed;
+          const body = parsed.body ?? {};
+          const validationErr = validateControlFaultPayload(body);
+          if (validationErr) {
+            return json({ ok: false, error: validationErr, code: "invalid_fault" }, 400);
+          }
+          const no = await record(u, app, {
+            action: "write_mock_fault",
+            targetType: "mock",
+            targetId: typeof body.path === "string" ? body.path : typeof body.service === "string" ? body.service : "fault",
+            ok: true,
+            detail: {
+              ...(typeof body.service === "string" ? { service: body.service } : {}),
+              ...(typeof body.path === "string" ? { path: body.path } : {}),
+              ...(typeof body.status === "number" ? { status: body.status } : {}),
+              ...(typeof body.delayMs === "number" ? { delayMs: body.delayMs } : {}),
+              ...(body.stall === true ? { stall: true } : {}),
+            },
+          }, seen);
+          if (no) return no;
+          const upstream = await fetchMockUpstream(`${target.url}/__control/fault`, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify(body),
+          });
+          if (!upstream) return json({ ok: false, error: "mock services unavailable", code: "mock_unavailable" }, 503);
+          const data = await upstream.json().catch(() => ({ ok: false }));
+          if (body.clear === true) await target.src?.clearMockChaosCache?.();
+          return json(data, upstream.ok ? 200 : upstream.status);
+        }, MOCK_WRITE_ROLES),
+        DELETE: guard(async (req, u, app, seen) => {
+          const target = await resolveMockTarget(seen, app);
+          if (!target) return json({ ok: false, error: "mock control plane is off in real mode", code: "real_only" }, 403);
+          const no = await record(u, app, { action: "delete_mock_fault", targetType: "mock", ok: true }, seen);
+          if (no) return no;
+          const sp = new URL(req.url).searchParams;
+          const params = new URLSearchParams();
+          const ns = sp.get("namespace")?.trim();
+          const id = sp.get("id")?.trim();
+          if (ns) params.set("namespace", ns);
+          if (id) params.set("id", id);
+          const qs = params.size ? `?${params.toString()}` : "";
+          const upstream = await fetchMockUpstream(`${target.url}/__control/fault${qs}`, { method: "DELETE" });
+          if (!upstream) return json({ ok: false, error: "mock services unavailable", code: "mock_unavailable" }, 503);
+          const data = await upstream.json().catch(() => ({ ok: false }));
+          return json(data, upstream.ok ? 200 : upstream.status);
+        }, MOCK_WRITE_ROLES),
+      },
+      "/api/mocks/control/reset": {
+        POST: guard(async (req, u, app, seen) => {
+          const target = await resolveMockTarget(seen, app);
+          if (!target) return json({ ok: false, error: "mock control plane is off in real mode", code: "real_only" }, 403);
+          const parsed = await readJsonBody<{ namespace?: string; all?: boolean }>(req, {});
+          if (parsed instanceof Response) return parsed;
+          const no = await record(u, app, { action: "reset_mock_control", targetType: "mock", ok: true }, seen);
+          if (no) return no;
+          const upstream = await fetchMockUpstream(`${target.url}/__control/reset`, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify(parsed.body ?? {}),
+          });
+          if (!upstream) return json({ ok: false, error: "mock services unavailable", code: "mock_unavailable" }, 503);
+          const data = await upstream.json().catch(() => ({ ok: false }));
+          await target.src?.clearMockChaosCache?.();
+          return json(data, upstream.ok ? 200 : upstream.status);
+        }, MOCK_WRITE_ROLES),
+      },
+      "/api/runs/diff": guard(async (req, _u, app, seen) => {
+        const revision = modeRevision;
         const q = new URL(req.url).searchParams;
-        const runs = (await source(mode, app)).state().engineRuns;
+        const runs = (await source(seen, app)).state().engineRuns;
+        if (revision !== modeRevision) return modeChanged();
         const a = runs.find(r => r.id === q.get("a")), b = runs.find(r => r.id === q.get("b"));
         if (!a || !b) return json({ error: "unknown run id (a and b must be engine run ids from the state)" }, 404);
         return json(runDiff(a, b));
       }),
       "/api/lab": guard(async (_r, _u, app) => json({ enabled: !realOnly, running: lab.running, runs: await lab.list(app) }), LAB_ROLES),
       "/api/lab/run": {
-        POST: guard(async (req, u, app) => {
-          if (realOnly) return json({ ok: false, error: "the simulation lab is off on this server (OBSERVATORY_REAL_ONLY=1)", code: "real_only" }, 403);
+        POST: guard(async (req, u, app, seen) => {
+          const revision = modeRevision;
+          if (realOnly || seen !== "game") {
+            return json({
+              ok: false,
+              error: realOnly ? "the simulation lab is off on this server (OBSERVATORY_REAL_ONLY=1)" : "lab runs start in the simulated world only",
+              code: "real_only",
+            }, 403);
+          }
           const parsed = await readJsonBody<{ app?: string } | null>(req, null);
           if (parsed instanceof Response) return parsed;
           const body = parsed.body;
@@ -1233,8 +1835,9 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
           if (typeof v === "string") return json({ ok: false, error: v }, 400);
           const queueFull = () => json({ ok: false, error: `the lab queue is full (${LAB_LIMITS.maxQueued} seeds wait at most): try again when runs finish`, code: "queue_full" }, 429);
           if (!lab.canQueue(v.seeds.length)) return queueFull();
-          const no = await record(u, app, { action: "lab_run", targetType: "run", ok: true, detail: { arms: v.arms, seeds: v.seeds, days: v.days, app: v.app } });
+          const no = await record(u, app, { action: "lab_run", targetType: "run", ok: true, detail: { arms: v.arms, seeds: v.seeds, days: v.days, app: v.app } }, seen);
           if (no) return no;
+          if (revision !== modeRevision) return modeChanged();
           try {
             const run = await lab.start(v, u.id);
             return json({ ok: true, run });
@@ -1259,9 +1862,10 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
       }),
       "/api/person/:id": global(async (req, u) => {
         if (!canCrossApp(u)) return forbidden("the cross-app view needs cross_app_safety@* or admin@*");
+        const id = decodeParam(req.params.id, "person id");
+        if (id instanceof Response) return id;
         const pv = peopleView();
         if (pv instanceof Response) return pv;
-        const id = decodeURIComponent(req.params.id!);
         const no = await record(u, undefined, { action: "read_person", targetType: "person", targetId: id, ok: true });
         if (no) return no;
         const p = await pv.summary(id);
@@ -1270,9 +1874,10 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
       "/api/person/:id/open": {
         POST: global(async (req, u) => {
           if (!canCrossApp(u)) return forbidden("the cross-app view needs cross_app_safety@* or admin@*");
+          const id = decodeParam(req.params.id, "person id");
+          if (id instanceof Response) return id;
           const pv = peopleView();
           if (pv instanceof Response) return pv;
-          const id = decodeURIComponent(req.params.id!);
           const parsed = await readJsonBody<{ app?: string; reason?: string }>(req, {});
           if (parsed instanceof Response) return parsed;
           const b = parsed.body;
@@ -1304,18 +1909,18 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
         if (ticket !== null) {
           const t = tickets.get(ticket);
           tickets.delete(ticket);
-          u = t && t.until > Date.now() && t.app === app ? t.user : json({ error: "bad or expired ticket" }, 401);
+          u = t && t.until > clock.now() && t.app === app ? t.user : json({ error: "bad or expired ticket" }, 401);
           if (!(u instanceof Response)) {
             // The ticket holds who asked up to 30 s ago: the sign-in may have expired, or a role may
             // have been taken away since. Check both again, as identify and recheck do.
-            if (u.expiresAt !== undefined && u.expiresAt <= Date.now()) return json({ error: "sign-in expired" }, 401);
+            if (u.expiresAt !== undefined && u.expiresAt <= clock.now()) return json({ error: "sign-in expired" }, 401);
             if (u.via === "sso") u = { ...staffUser(u.id, ssoGrants(u.id, auth), "sso"), ...(u.expiresAt !== undefined ? { expiresAt: u.expiresAt } : {}), secondFactor: u.secondFactor === true };
           }
         } else u = await identify(req);
         if (u instanceof Response) return u;
         const roles = rolesFor(u, app, mode);
         if (!roles.size) return forbidden(`no role for ${app}`);
-        const data: WsData = { app, user: u, cls: viewClass(roles), truth: truthFor(u, app) };
+        const data: WsData = { app, user: u, cls: viewClass(roles), truth: truthFor(u, app), grantsKey: grantsFingerprint(u, app, mode) };
         return srv.upgrade(req, { data, headers: SECURITY_HEADERS }) ? undefined : new Response("upgrade failed", { status: 400 });
       }
       return new Response("not found", { status: 404, headers: SECURITY_HEADERS });
@@ -1323,20 +1928,21 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
     websocket: {
       open(ws: ServerWebSocket<WsData>) {
         sockets.add(ws);
-        ws.subscribe(TOPIC); ws.subscribe(appTopic(ws.data.app));
-        ws.send(JSON.stringify({ type: "hello", mode, app: ws.data.app }));
-        scheduleExpiry(ws);
+        ws.subscribe(TOPIC);
+        if (safeSend(ws, JSON.stringify({ type: "hello", mode, app: ws.data.app }))) {
+          scheduleExpiry(ws);
+        }
       },
       message() { },
       close(ws: ServerWebSocket<WsData>) {
         clearExpiryTimer(ws);
         sockets.delete(ws);
-        ws.unsubscribe(TOPIC); ws.unsubscribe(appTopic(ws.data.app));
+        ws.unsubscribe(TOPIC);
       },
     },
   });
 
-  const checkTimer = setInterval(() => { for (const ws of sockets) recheck(ws); }, opts.socketCheckMs ?? 15_000);
+  const checkTimer = setInterval(() => { for (const ws of [...sockets]) recheck(ws); }, opts.socketCheckMs ?? 15_000);
   checkTimer.unref?.();
   if (!LOOPBACK.has(hostname)) console.warn(`Observatory: listening on ${hostname}, not only on this machine. Anyone with a token can use the API.`);
   const url = `http://${ANY_INTERFACE.has(hostname) ? "127.0.0.1" : hostname.includes(":") && !hostname.startsWith("[") ? `[${hostname}]` : hostname}:${server.port}`;

@@ -27,4 +27,36 @@ describe("travelPresenceCommand cross-year natural dates with explicit end year"
     expect(inverted?.city).toBe("nyc");
     expect(inverted?.dates).toBeUndefined();
   });
+
+  it("asks for dates when a same-month range ends before it starts", () => {
+    const apr2026 = Date.UTC(2026, 3, 1, 16, 0, 0);
+    const reversed = travelPresenceCommand("I'll be in NYC June 10 to 5", apr2026);
+    expect(reversed?.city).toBe("nyc");
+    expect(reversed?.dates).toBeUndefined();
+
+    const sameMonth = travelPresenceCommand("I'll be in NYC June 10 to 14", apr2026);
+    expect(sameMonth?.dates?.from).toBe("2026-06-10");
+    expect(sameMonth?.dates?.to).toBe("2026-06-15");
+  });
+
+  it("keeps a Dec-Jan trip that is still going on in January in the trip that started last December", () => {
+    const jan2 = Date.UTC(2027, 0, 2, 17, 0, 0);
+    const ongoing = travelPresenceCommand("I'm in NYC Dec 28 to Jan 3", jan2);
+    expect(ongoing?.dates?.from).toBe("2026-12-28");
+    expect(ongoing?.dates?.to).toBe("2027-01-04");
+
+    const ended = travelPresenceCommand("I'll be in SF Dec 20 to Jan 1", jan2);
+    expect(ended?.dates?.from).toBe("2027-12-20");
+    expect(ended?.dates?.to).toBe("2028-01-02");
+
+    const december = travelPresenceCommand("I'm in NYC Dec 28 to Jan 3", Date.UTC(2026, 11, 30, 17, 0, 0));
+    expect(december?.dates?.from).toBe("2026-12-28");
+    expect(december?.dates?.to).toBe("2027-01-04");
+
+    const reversedSameMonth = travelPresenceCommand("I'll be in SF Jun 28-3", Date.UTC(2027, 4, 20, 17, 0, 0));
+    expect(reversedSameMonth?.dates).toBeUndefined();
+
+    const reversedMonths = travelPresenceCommand("I'm in NYC Aug 28 to Jul 3", Date.UTC(2027, 6, 1, 17, 0, 0));
+    expect(reversedMonths?.dates?.from).toBe("2027-08-28");
+  });
 });

@@ -53,8 +53,17 @@ export const proxySignature = (secret: string, f: ProxyFacts) => hmac(secret, me
  * The four headers a site router sets on a forwarded request. The router must first delete any copy
  * of the proxy header namespaces that the client sent (isProxyHeader).
  */
-export async function signProxyHeaders(secret: string, f: Omit<ProxyFacts, "ts"> & { ts?: number }): Promise<Record<string, string>> {
-  const facts: ProxyFacts = { ...f, ts: f.ts ?? Math.floor(Date.now() / 1000) };
+export async function signProxyHeaders(
+  secret: string,
+  f: Omit<ProxyFacts, "ts"> & ({ ts: number; clock?: never } | { ts?: undefined; clock: { now(): number } }),
+): Promise<Record<string, string>> {
+  const facts: ProxyFacts = {
+    method: f.method,
+    path: f.path,
+    host: f.host,
+    ip: f.ip,
+    ts: f.ts !== undefined ? f.ts : Math.floor(f.clock.now() / 1000),
+  };
   return {
     [PROXY_HEADERS.ip]: facts.ip,
     [PROXY_HEADERS.host]: facts.host.toLowerCase(),

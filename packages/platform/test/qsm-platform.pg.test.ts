@@ -167,6 +167,96 @@ describe.skipIf(!pgAvailable)("QSM platform & DB fixes (Postgres)", () => {
     expect(last.global?.namedApp).toBe("friends");
   });
 
+  test("movePhone migrates person_boundary_signals (merging conflicts) and member_reliability off oldHash", async () => {
+    const accounts = new Accounts(store, { hashKey: "qsm-key", now: () => clock.t, apps: id => APPS[id] });
+    const oldPhone = newPhone(), movedPhone = newPhone();
+    const person = await accounts.createPerson(oldPhone, "otp_sms", 28);
+    const oldHash = accounts.phoneHash(oldPhone);
+    const newHash = accounts.phoneHash(movedPhone);
+
+    // Seed two boundary signals on oldHash plus one conflicting signal already on newHash, and a reliability row.
+    await sql`insert into platform.person_boundary_signals (subject_person_id, subject_phone_hash, reporter_hash, app_id, kind, created_at)
+      values
+        (${person.id}, ${oldHash}, 'rep-1', 'ntwrk', 'self_promotion', ${clock.t - 5000}),
+        (${person.id}, ${oldHash}, 'rep-2', 'ntwrk', 'post_meet_block', ${clock.t - 2000}),
+        (null, ${newHash}, 'rep-1', 'ntwrk', 'self_promotion', ${clock.t - 9000})`;
+    await sql`insert into platform.member_reliability (person_id, phone_hash, strikes, updated_at)
+      values (${person.id}, ${oldHash}, 2, ${clock.t})`;
+
+    expect(await accounts.startNumberChange(APPS.ntwrk, { e164: oldPhone, personId: person.id }, movedPhone, true, async () => true)).toEqual({ ok: true });
+    expect(await accounts.confirmNumberChange({ e164: oldPhone, personId: person.id }, async () => true)).toEqual({ ok: true, e164: movedPhone, personId: person.id });
+
+    // Zero boundary signals remain on oldHash; both signals now live on newHash with merged max created_at.
+    const oldSignals = await sql`select * from platform.person_boundary_signals where subject_phone_hash = ${oldHash}`;
+    expect(oldSignals).toHaveLength(0);
+    const newSignals = await sql<{ reporter_hash: string; subject_person_id: string | null; created_at: string }[]>`
+      select reporter_hash, subject_person_id, created_at from platform.person_boundary_signals
+      where subject_phone_hash = ${newHash} order by reporter_hash`;
+    expect(newSignals).toHaveLength(2);
+    expect(newSignals[0]).toMatchObject({ reporter_hash: "rep-1", subject_person_id: person.id });
+    expect(Number(newSignals[0]!.created_at)).toBe(clock.t - 5000);
+    expect(newSignals[1]).toMatchObject({ reporter_hash: "rep-2", subject_person_id: person.id });
+
+    // Reliability row moved to newHash.
+    const [rel] = await sql<{ phone_hash: string; strikes: number }[]>`
+      select phone_hash, strikes from platform.member_reliability where person_id = ${person.id}`;
+    expect(rel).toEqual({ phone_hash: newHash, strikes: 2 });
+  });
+
+  test.each(["bound carrier", "unbound carrier", "bound web"] as const)(
+    "global STOP waits for the current phone binding (%s)", async path => {
+      const phone = newPhone();
+      const hookConsent: string[] = [];
+      const accounts = new Accounts(store, {
+        hashKey: "qsm-key", now: () => clock.t, apps: id => APPS[id],
+        hooks: { onStop: async ({ e164 }) => {
+          hookConsent.push((await store.lastConsent(e164, "friends")).global?.state ?? "absent");
+        } },
+      });
+      const person = path === "unbound carrier" ? undefined : await accounts.createPerson(phone, "otp_sms", 30);
+      await accounts.recordConsent({ e164: phone, app: "friends", state: "opted_in", source: "web_form", at: clock.t - 1_000 });
+      expect(await accounts.optedIn("friends", phone)).toBe(true);
+      const lockKey = person ? `person-phone-binding:${person.id}` : `phone-binding:${phone}`;
+      const event = keywordEvent("stop", phone, APPS.friends, clock.t, { ref: "qsm-global-stop-lock" }).event;
+      if (!event) throw new Error("STOP produced no consent event");
+      const locker = await sql.reserve();
+      let writing: Promise<void> | undefined;
+      let completed = false;
+      try {
+        await locker.unsafe("begin");
+        const [locked] = await locker<{ pid: number }[]>`select pg_backend_pid() as pid,
+          pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))`;
+        if (!locked) throw new Error("Missing phone binding lock owner");
+        writing = (path === "bound web" && person
+          ? accounts.stop(APPS.friends, { e164: phone, personId: person.id })
+          : accounts.recordConsent(event)).then(() => { completed = true; });
+        let order: "pending" | "blocked" | "committed" = "pending";
+        await expect.poll(async () => {
+          const [waiter] = await sql<{ waiting: boolean }[]>`select exists (select 1 from pg_stat_activity
+            where datname = current_database() and wait_event = 'advisory' and
+              ${locked.pid} = any(pg_blocking_pids(pid))) as waiting`;
+          order = waiter?.waiting ? "blocked" : completed ? "committed" : "pending";
+          return order;
+        }, { timeout: 5_000 }).not.toBe("pending");
+        expect.soft(order).toBe("blocked");
+        expect.soft((await store.lastConsent(phone, "friends")).global).toBeUndefined();
+        expect.soft(hookConsent).toEqual([]);
+      } finally {
+        await locker.unsafe("rollback");
+        locker.release();
+        await writing;
+      }
+      expect(await accounts.optedIn("friends", phone)).toBe(false);
+      const stops = await sql<{ source: string; ref: string | null }[]>`select source, ref from platform.consent_events
+        where e164 = ${phone} and state = 'opted_out' and app_id is null`;
+      expect(stops).toEqual(path === "bound web"
+        ? [{ source: "web_form", ref: null }]
+        : [{ source: "keyword:stop", ref: event.ref }]);
+      expect(hookConsent).toEqual(path === "bound web" ? ["opted_out"] : []);
+      expect((await store.findPhone(phone))?.personId).toBe(person?.id);
+    },
+  );
+
   test("SD-089: createPublicApi forwards onEraseAccount on /api/me/delete", async () => {
     const erased: string[] = [];
     const codes = new Map<string, string>();

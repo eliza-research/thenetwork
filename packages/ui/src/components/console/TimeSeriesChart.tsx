@@ -158,10 +158,10 @@ export function TimeSeriesChart({
               className={cn(
                 focusRing,
                 "inline-flex items-center gap-1.5 rounded-sm border border-border px-2 py-1 text-xs font-medium transition-colors duration-fast hover:bg-accent",
-                item.visible ? "bg-background text-foreground" : "bg-muted/50 text-muted-foreground opacity-60",
+                item.visible ? "bg-background text-foreground" : "border-dashed bg-muted text-muted-foreground line-through",
               )}
             >
-              <span aria-hidden className={cn("size-2 rounded-sm", swatchClass[item.token])} />
+              <span aria-hidden className={cn("size-2 rounded-sm", swatchClass[item.token], !item.visible && "opacity-40")} />
               <span>{item.label}</span>
             </button>
           ))}
@@ -175,7 +175,7 @@ export function TimeSeriesChart({
                 <span key={item.id} className="inline-flex items-center gap-1 text-muted-foreground">
                   <span aria-hidden className={cn("size-1.5 rounded-sm", swatchClass[item.token])} />
                   <span>{item.label}:</span>
-                  <span className="font-medium text-foreground">{val == null ? "—" : (item.format ?? yFormat)(val)}</span>
+                  <span className="font-medium text-foreground">{val == null || !Number.isFinite(val) ? "—" : (item.format ?? yFormat)(val)}</span>
                 </span>
               );
             })}
@@ -211,7 +211,7 @@ export function TimeSeriesChart({
                   <g key={item.id}>
                     {buckets.map((bucket) => {
                       const val = item.values[bucket.index];
-                      if (val == null) return null;
+                      if (val == null || !Number.isFinite(val)) return null;
                       const cx = xOf(bucket.index) - groupW / 2 + sIndex * (barW + 2);
                       const y = yOf(Math.max(val, 0));
                       const barH = Math.max(1, Math.abs(zeroY - yOf(val)));
@@ -232,7 +232,7 @@ export function TimeSeriesChart({
               })
             : visibleSeries.map((item) => {
                 const pts = item.values
-                  .map((val, idx) => (val == null ? null : { x: xOf(idx), y: yOf(val), idx }))
+                  .map((val, idx) => (val == null || !Number.isFinite(val) ? null : { x: xOf(idx), y: yOf(val), idx }))
                   .filter((pt): pt is { x: number; y: number; idx: number } => pt !== null);
                 if (!pts.length) return null;
                 const line = pts.map((pt) => `${pt.x.toFixed(1)},${pt.y.toFixed(1)}`).join(" ");
@@ -241,8 +241,12 @@ export function TimeSeriesChart({
                 const area = `${first.x.toFixed(1)},${zeroY.toFixed(1)} ${line} ${last.x.toFixed(1)},${zeroY.toFixed(1)}`;
                 return (
                   <g key={item.id}>
-                    {variant === "area" ? <polygon points={area} className={areaClass[item.token]} /> : null}
-                    <polyline points={line} className={cn("fill-none", strokeClass[item.token])} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+                    {variant === "area" && pts.length > 1 ? <polygon points={area} className={areaClass[item.token]} /> : null}
+                    {pts.length > 1 ? (
+                      <polyline points={line} className={cn("fill-none", strokeClass[item.token])} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+                    ) : (
+                      <circle cx={first.x} cy={first.y} r="4" className={cn(fillClass[item.token], "stroke-card")} strokeWidth="1.5" />
+                    )}
                   </g>
                 );
               })}
@@ -261,7 +265,7 @@ export function TimeSeriesChart({
               {variant !== "bar"
                 ? visibleSeries.map((item) => {
                     const val = item.values[activeIndex];
-                    if (val == null) return null;
+                    if (val == null || !Number.isFinite(val)) return null;
                     return <circle key={item.id} cx={xOf(activeIndex)} cy={yOf(val)} r="3.5" className={cn(fillClass[item.token], "stroke-card")} strokeWidth="1.5" />;
                   })
                 : null}

@@ -74,6 +74,7 @@ export interface TrajectoryDetailResponse {
 
 export interface MockTrafficEntry {
   id?: string;
+  seq?: number;
   ts: number;
   service: string;
   method: string;
@@ -81,7 +82,9 @@ export interface MockTrafficEntry {
   status: number;
   latencyMs: number;
   chaosRuleId?: string;
+  chaosApplied?: string;
   webhook?: boolean;
+  webhookTriggered?: string[];
   error?: string;
 }
 
@@ -102,6 +105,62 @@ export interface MockChaosRule {
   probability: number;
   fault: Record<string, unknown>;
   enabled: boolean;
+}
+
+export interface EmulatorManifestEntryView {
+  service: string;
+  kind: string;
+  provider: string;
+  status: string;
+  baseUrlEnv?: string;
+  baseUrlEnvs?: string[];
+  aliases?: string[];
+  files?: string[];
+  notes?: string;
+}
+
+export interface EmulatorManifestResponse {
+  ok: boolean;
+  version?: number;
+  baseUrl: string | null;
+  healthy: boolean;
+  mode: Mode;
+  summary: { total: number; verified: number; unverified: number; stale: number };
+  services: EmulatorManifestEntryView[];
+  error?: string;
+}
+
+export interface EmulateControlRequestEntry {
+  id?: string;
+  seq?: number;
+  ts?: number;
+  at?: number;
+  method: string;
+  path: string;
+  query?: Record<string, string>;
+  status?: number;
+  durationMs?: number;
+  namespace?: string;
+  faultApplied?: string;
+  headers?: Record<string, string>;
+  body?: unknown;
+  responseBody?: unknown;
+}
+
+export interface EmulateControlFault {
+  id?: string;
+  service?: string;
+  method?: string;
+  path?: string;
+  namespace?: string;
+  status?: number;
+  retryAfter?: number;
+  delayMs?: number;
+  stall?: boolean;
+  remaining?: number;
+  infinite?: boolean;
+  probability?: number;
+  body?: unknown;
 }
 
 export interface JudgedReviewRow {
@@ -498,6 +557,10 @@ class ObsStore {
   me?: Me;
   /** This viewer's active PII reveals (wall-clock expiry). */
   reveals: RevealGrant[] = [];
+  /** Bumped on reveal mutations and view switches so an older GET cannot overwrite newer reveal state. */
+  private revealEpoch = 0;
+  /** Cached real-mode teen-introductions stop flag from /api/config or the kill switch. */
+  teenIntrosStopped = false;
   /** When each review card was opened (wall clock): the decision sends the seconds since. */
   private reviewOpened = new Map<string, number>();
   get version(): number { return this.sync.version; }
@@ -621,12 +684,13 @@ class ObsStore {
   }
   /** Sends a request with the token and the mode that this page shows; the server refuses a change meant for the other mode (409 mode_changed). */
   private async api(path: string, init: RequestInit = {}): Promise<Response> {
+    const epoch = this.authEpoch;
     const headers = new Headers(init.headers);
     if (this.token) headers.set("authorization", `Bearer ${this.token}`);
     headers.set("x-observatory-mode", this.mode);
     const r = await fetch(this.withApp(path), { ...init, headers });
     if (r.status === 401) {
-      if (!this.authNeeded) { this.authEpoch++; this.authNeeded = true; this.notify(); }
+      if (epoch === this.authEpoch && !this.authNeeded) { this.authEpoch++; this.authNeeded = true; this.notify(); }
       throw new AuthError("token required");
     }
     return r;
@@ -638,13 +702,17 @@ class ObsStore {
     throw new Error(j.error ?? `HTTP ${r.status}`);
   }
   /** GET or POST that keeps the status: a 403 is shown as "your role cannot…", not as a crash. */
-  async fetch<T>(path: string, body?: unknown): Promise<Fetched<T>> {
+  async fetch<T>(path: string, body?: unknown, signal?: AbortSignal): Promise<Fetched<T>> {
     try {
-      const r = await this.api(path, body === undefined ? {} : { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+      const init: RequestInit = body === undefined
+        ? { ...(signal ? { signal } : {}) }
+        : { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), ...(signal ? { signal } : {}) };
+      const r = await this.api(path, init);
       const j = await r.json().catch(() => ({})) as T & { error?: string };
       if (r.ok) return { data: j, status: 200 };
       return { status: r.status, error: j.error ?? `HTTP ${r.status}` };
     } catch (e) {
+      if ((e as { name?: string })?.name === "AbortError") return { status: 0, error: "" };
       return { status: e instanceof AuthError ? 401 : 0, error: (e as Error).message };
     }
   }
@@ -655,8 +723,7 @@ class ObsStore {
     try { sessionStorage.setItem(TOKEN_KEY, this.token); } catch {}
     this.authNeeded = false;
     this.notify();
-    this.connect();
-    this.load();
+    void this.load({ connect: true });
   }
 
   private beginLoad() {
@@ -665,7 +732,7 @@ class ObsStore {
     return this.sync.generation;
   }
 
-  async load() {
+  async load(opts: { connect?: boolean } = {}) {
     let generation = this.beginLoad();
     this.loading = true; this.notify();
     try {
@@ -678,12 +745,14 @@ class ObsStore {
       const apps = this.me.apps ?? APP_ORDER;
       const selectedApp = this.app;
       const app = apps.includes(selectedApp) ? selectedApp : apps[0];
-      if (this.changeView(app ?? selectedApp, mode.mode)) generation = this.beginLoad();
+      const viewChanged = this.changeView(app ?? selectedApp, mode.mode);
+      if (viewChanged) generation = this.beginLoad();
       if (!app) {
         this.sync = stepSync(this.sync, { type: "failLoad", generation });
         return;
       }
-      if (app !== selectedApp) { this.replaceHash(); this.connect(); }
+      if (app !== selectedApp) this.replaceHash();
+      if (opts.connect || viewChanged || (!this.ws && !this.reconnectTimer)) void this.connect();
       const state = await this.getJSON<ObsState>(this.withDomains("/api/state"));
       if (!ownsLoad(this.sync, generation)) return;
       if (!Number.isSafeInteger(state.version) || !state.env) throw new Error("Invalid snapshot response");
@@ -736,7 +805,7 @@ class ObsStore {
     this.buffered = [];
     this.members = new Map(); this.edges = new Map(); this.opps = new Map(); this.feed = []; this.pulses = [];
     this.env = undefined; this.clock = undefined; this.stats = undefined; this.runs = []; this.game = undefined;
-    this.truth = undefined; this.network = undefined; this.requests = []; this.reveals = [];
+    this.truth = undefined; this.network = undefined; this.requests = []; this.reveals = []; this.revealEpoch++; this.teenIntrosStopped = false;
     this.graphTick++;
     return true;
   }
@@ -867,16 +936,22 @@ class ObsStore {
       if (ev.code === 4401 || ev.code === 4403) { this.toast(ev.code === 4401 ? "Signed out: sign in again" : `No role for ${this.app} any more`, "bad"); this.load(); return; }
       this.reconnectTimer = setTimeout(() => {
         this.reconnectTimer = undefined;
-        if (gen === this.wsGen && !this.authNeeded) { this.connect(); this.load(); }
+        if (gen === this.wsGen && !this.authNeeded) void this.load({ connect: true });
       }, 1500);
     };
     ws.onmessage = ev => {
       if (gen !== this.wsGen) return;
-      const msg = JSON.parse(ev.data);
+      let msg: { app?: string; type?: string; mode?: Mode; delta?: ObsDelta; clock?: ClockInfo };
+      try {
+        msg = JSON.parse(String(ev.data)) as typeof msg;
+      } catch {
+        return;
+      }
+      if (!msg || typeof msg !== "object") return;
       if (msg.app !== undefined && msg.app !== this.app) return;
-      if (msg.type === "delta" && msg.mode === this.mode) this.applyDelta(msg.delta);
-      else if (msg.type === "clock" && this.sync.phase === "Live") { this.clock = msg.clock; this.notify(); }
-      else if (msg.type === "mode") { if (msg.mode !== this.mode) { this.applyModeChange(msg.mode, true); this.load(); } }
+      if (msg.type === "delta" && msg.mode === this.mode && msg.delta) this.applyDelta(msg.delta);
+      else if (msg.type === "clock" && this.sync.phase === "Live" && msg.clock) { this.clock = msg.clock; this.notify(); }
+      else if (msg.type === "mode" && msg.mode) { if (msg.mode !== this.mode) { this.applyModeChange(msg.mode, true); this.load(); } }
     };
   }
 
@@ -905,6 +980,7 @@ class ObsStore {
       r = await this.api("/api/mode", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ mode }) }).then(x => x.json());
     } catch (e) { r = { ok: false, error: (e as Error).message }; }
     if (!r.ok) { this.toast(r.error ?? "could not switch mode", "bad"); return; }
+    if (this.mode === mode) return;
     this.applyModeChange(mode, false);
     await this.load();
   }
@@ -939,7 +1015,14 @@ class ObsStore {
   }
   judgedReviews(since?: number) { return this.fetch<{ ok?: boolean; items?: JudgedReviewRow[]; reviews?: JudgedReviewRow[]; error?: string }>(since !== undefined ? `/api/staff/review/judged?since=${since}` : "/api/staff/review/judged"); }
   stopApprovedReview(id: string, revision: number, reason: string) { return this.fetch<ControlResult>(`/api/staff/review/${encodeURIComponent(id)}/stop`, { revision, reason }); }
-  teenIntrosSwitch(on: boolean, reason?: string) { return this.fetch<ControlResult>("/api/staff/teen-intros", { on, ...(reason ? { reason } : {}) }); }
+  async teenIntrosSwitch(on: boolean, reason?: string) {
+    const r = await this.fetch<ControlResult>("/api/staff/teen-intros", { on, ...(reason ? { reason } : {}) });
+    if (r.data?.ok !== false && r.status === 200) {
+      this.teenIntrosStopped = !on;
+      this.notify();
+    }
+    return r;
+  }
   staffCities(city?: string) { return this.fetch<{ ok?: boolean; cities?: CityOpsRow[]; error?: string }>(city ? `/api/staff/ops/cities?city=${encodeURIComponent(city)}` : "/api/staff/ops/cities"); }
   staffVenues(city?: string, status?: string) {
     const p = new URLSearchParams();
@@ -959,29 +1042,36 @@ class ObsStore {
   reviewExternalEvent(id: string, decision: string, reason?: string) {
     return this.fetch<ControlResult>(`/api/staff/external-events/${encodeURIComponent(id)}/review`, { decision, ...(reason ? { reason } : {}) });
   }
-  analyticsFunnel(params: { city?: string; desireLane?: string; channel?: string; fromMs?: number; toMs?: number } = {}) {
+  analyticsFunnel(params: { city?: string; desireLane?: string; channel?: string; fromMs?: number; toMs?: number } = {}, signal?: AbortSignal) {
     const p = new URLSearchParams();
     for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== "" && v !== "all") p.set(k, String(v));
-    return this.fetch<FunnelResult>(`/api/analytics/funnel${p.size ? `?${p}` : ""}`);
+    return this.fetch<FunnelResult>(`/api/analytics/funnel${p.size ? `?${p}` : ""}`, undefined, signal);
   }
-  analyticsCohorts(params: { city?: string; desireLane?: string; channel?: string } = {}) {
+  analyticsCohorts(params: { city?: string; desireLane?: string; channel?: string } = {}, signal?: AbortSignal) {
     const p = new URLSearchParams();
     for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== "" && v !== "all") p.set(k, String(v));
-    return this.fetch<CohortMatrix>(`/api/analytics/cohorts${p.size ? `?${p}` : ""}`);
+    return this.fetch<CohortMatrix>(`/api/analytics/cohorts${p.size ? `?${p}` : ""}`, undefined, signal);
   }
-  analyticsTimeseries(granularity: "hour" | "day" | "week" = "day", params: { city?: string; desireLane?: string; channel?: string } = {}) {
+  analyticsTimeseries(granularity: "hour" | "day" | "week" = "day", params: { city?: string; desireLane?: string; channel?: string } = {}, signal?: AbortSignal) {
     const p = new URLSearchParams({ granularity });
     for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== "" && v !== "all") p.set(k, String(v));
-    return this.fetch<AnalyticsTimeseriesResponse>(`/api/analytics/timeseries?${p}`);
+    return this.fetch<AnalyticsTimeseriesResponse>(`/api/analytics/timeseries?${p}`, undefined, signal);
   }
-  analyticsHeatmap(params: { city?: string; channel?: string } = {}) {
+  analyticsHeatmap(params: { city?: string; channel?: string } = {}, signal?: AbortSignal) {
     const p = new URLSearchParams();
     for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== "" && v !== "all") p.set(k, String(v));
-    return this.fetch<OutreachHeatmap>(`/api/analytics/heatmap${p.size ? `?${p}` : ""}`);
+    return this.fetch<OutreachHeatmap>(`/api/analytics/heatmap${p.size ? `?${p}` : ""}`, undefined, signal);
   }
-  analyticsAnomalies() { return this.fetch<AnalyticsAnomaliesResponse>("/api/analytics/anomalies"); }
-  analyticsSlice(body: (SliceQuery & { format?: "json" }) | { sql: string; format?: "json" }) {
-    return this.fetch<SliceResult & Partial<SqlSliceResponse>>("/api/analytics/slice", body);
+  analyticsAnomalies(paramsOrSignal?: { city?: string } | AbortSignal, signal?: AbortSignal) {
+    const isSig = paramsOrSignal instanceof AbortSignal;
+    const params = isSig ? {} : (paramsOrSignal ?? {});
+    const sig = isSig ? paramsOrSignal : signal;
+    const p = new URLSearchParams();
+    for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== "" && v !== "all") p.set(k, String(v));
+    return this.fetch<AnalyticsAnomaliesResponse>(`/api/analytics/anomalies${p.size ? `?${p}` : ""}`, undefined, sig);
+  }
+  analyticsSlice(body: (SliceQuery & { format?: "json" }) | { sql: string; format?: "json" }, signal?: AbortSignal) {
+    return this.fetch<SliceResult & Partial<SqlSliceResponse>>("/api/analytics/slice", body, signal);
   }
   async analyticsSliceCsv(body: Record<string, unknown>): Promise<{ csv?: string; error?: string }> {
     try {
@@ -995,18 +1085,19 @@ class ObsStore {
       return { error: (e as Error).message };
     }
   }
-  trajectories(params: { kind?: string; status?: string; flag?: string; entityId?: string; limit?: number } = {}) {
+  trajectories(params: { kind?: string; status?: string; flag?: string; entityId?: string; limit?: number } = {}, signal?: AbortSignal) {
     const p = new URLSearchParams();
     for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== "" && v !== "all") p.set(k, String(v));
-    return this.fetch<TrajectoriesListResponse>(`/api/trajectories${p.size ? `?${p}` : ""}`);
+    return this.fetch<TrajectoriesListResponse>(`/api/trajectories${p.size ? `?${p}` : ""}`, undefined, signal);
   }
-  trajectoryDetail(traceId: string) { return this.fetch<TrajectoryDetailResponse>(`/api/trajectories/${encodeURIComponent(traceId)}?decrypt=1`); }
-  mockTraffic(params: { service?: string; status?: string; limit?: number } = {}) {
+  trajectoryDetail(traceId: string, signal?: AbortSignal) { return this.fetch<TrajectoryDetailResponse>(`/api/trajectories/${encodeURIComponent(traceId)}?decrypt=1`, undefined, signal); }
+  mockManifest(signal?: AbortSignal) { return this.fetch<EmulatorManifestResponse>("/api/mocks/manifest", undefined, signal); }
+  mockTraffic(params: { service?: string; status?: string; limit?: number } = {}, signal?: AbortSignal) {
     const p = new URLSearchParams();
     for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== "" && v !== "all") p.set(k, String(v));
-    return this.fetch<MockTrafficResponse>(`/api/mocks/traffic${p.size ? `?${p}` : ""}`);
+    return this.fetch<MockTrafficResponse>(`/api/mocks/traffic${p.size ? `?${p}` : ""}`, undefined, signal);
   }
-  mockChaos() { return this.fetch<{ ok?: boolean; rules: MockChaosRule[] }>("/api/mocks/chaos"); }
+  mockChaos(signal?: AbortSignal) { return this.fetch<{ ok?: boolean; rules: MockChaosRule[] }>("/api/mocks/chaos", undefined, signal); }
   addMockChaos(rule: Omit<MockChaosRule, "id"> & { id?: string }) { return this.fetch<{ ok?: boolean; rule?: MockChaosRule; rules?: MockChaosRule[]; error?: string }>("/api/mocks/chaos", rule); }
   async deleteMockChaos(id: string): Promise<Fetched<{ ok?: boolean; rules?: MockChaosRule[] }>> {
     try {
@@ -1016,6 +1107,45 @@ class ObsStore {
     } catch (e) {
       return { status: 0, error: (e as Error).message };
     }
+  }
+  mockControlRequests(params: { path?: string; method?: string; namespace?: string; limit?: number } = {}, signal?: AbortSignal) {
+    const p = new URLSearchParams();
+    for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== "" && v !== "all") p.set(k, String(v));
+    return this.fetch<{ ok?: boolean; total?: number; requests?: EmulateControlRequestEntry[]; baseUrl?: string }>(`/api/mocks/control/requests${p.size ? `?${p}` : ""}`, undefined, signal);
+  }
+  mockControlState(params: { service?: string; namespace?: string; all?: boolean } = {}, signal?: AbortSignal) {
+    const p = new URLSearchParams();
+    if (params.service && params.service !== "all") p.set("service", params.service);
+    if (params.namespace) p.set("namespace", params.namespace);
+    if (params.all) p.set("all", "1");
+    return this.fetch<{ ok?: boolean; namespace?: string; state?: unknown; namespaces?: Record<string, unknown>; baseUrl?: string }>(`/api/mocks/control/state${p.size ? `?${p}` : ""}`, undefined, signal);
+  }
+  mockControlFaults(namespace?: string, signal?: AbortSignal) {
+    const qs = namespace ? `?namespace=${encodeURIComponent(namespace)}` : "";
+    return this.fetch<{ ok?: boolean; armed?: EmulateControlFault[] }>(`/api/mocks/control/fault${qs}`, undefined, signal);
+  }
+  armMockControlFault(body: Record<string, unknown>) {
+    return this.fetch<{ ok?: boolean; armed?: EmulateControlFault[]; chaosRules?: MockChaosRule[]; error?: string }>("/api/mocks/control/fault", body);
+  }
+  async clearMockControlFaults(opts?: string | { namespace?: string; id?: string }): Promise<Fetched<{ ok?: boolean; armed?: EmulateControlFault[]; chaosRules?: MockChaosRule[] }>> {
+    try {
+      const p = new URLSearchParams();
+      if (typeof opts === "string") {
+        if (opts) p.set("namespace", opts);
+      } else if (opts) {
+        if (opts.namespace) p.set("namespace", opts.namespace);
+        if (opts.id) p.set("id", opts.id);
+      }
+      const qs = p.size ? `?${p}` : "";
+      const r = await this.api(`/api/mocks/control/fault${qs}`, { method: "DELETE" });
+      const j = await r.json().catch(() => ({})) as { ok?: boolean; armed?: EmulateControlFault[]; chaosRules?: MockChaosRule[]; error?: string };
+      return r.ok ? { data: j, status: 200 } : { status: r.status, error: j.error ?? `HTTP ${r.status}` };
+    } catch (e) {
+      return { status: 0, error: (e as Error).message };
+    }
+  }
+  resetMockControl(body: { namespace?: string; all?: boolean } = { all: true }) {
+    return this.fetch<{ ok?: boolean; reset?: boolean; namespace?: string; error?: string }>("/api/mocks/control/reset", body);
   }
   safety() { return this.fetch<SafetyInfo>(this.withDomains("/api/safety")); }
   safetyAction(a: SafetyAction) {
@@ -1033,7 +1163,14 @@ class ObsStore {
     }catch{return {error:"The selected photo could not load. Try again or reject it."};}
   }
   heldDecision(queue: HeldQueue, id: string, decision: "release" | "reject", reason: string, photoReviewed?:boolean) { return this.fetch<ControlResult>("/api/held", { queue, id, decision, reason, ...(photoReviewed?{photoReviewed}:{}) }); }
-  config() { return this.fetch<ConfigInfo>("/api/config"); }
+  async config() {
+    const r = await this.fetch<ConfigInfo>("/api/config");
+    if (r.data?.teenIntrosStopped !== undefined && this.teenIntrosStopped !== Boolean(r.data.teenIntrosStopped)) {
+      this.teenIntrosStopped = Boolean(r.data.teenIntrosStopped);
+      this.notify();
+    }
+    return r;
+  }
   /** The cost panel (real mode; analyst or admin): src/ops.ts. */
   cost() { return this.fetch<import("../src/ops.ts").CostSummary & { ok: boolean }>("/api/ops/cost"); }
   /** The weekly bias monitor reports (real mode; admin or analyst). */
@@ -1148,23 +1285,41 @@ class ObsStore {
   realOnly() { return !!(this.me?.realOnly || this.env?.realOnly); }
   async loadReveals() {
     const { generation } = this.sync;
+    const epoch = this.revealEpoch;
     const r = await this.fetch<RevealGrant[]>(this.withDomains("/api/reveal"));
-    if (generation !== this.sync.generation) return;
-    this.reveals = r.data ?? [];
+    if (generation !== this.sync.generation || epoch !== this.revealEpoch || !r.data) return;
+    this.reveals = r.data;
     this.notify();
   }
   revealFor(memberId: string): RevealGrant | undefined { return this.reveals.find(g => g.memberId === memberId && g.until > Date.now()); }
   /** End a reveal before its time (audited). */
-  async unreveal(memberId: string): Promise<void> {
+  async unreveal(memberId: string): Promise<boolean> {
+    const { generation } = this.sync;
     const src = this.members.get(memberId)?.sourceApp;
     const appQ = src && src !== this.app ? `&app=${encodeURIComponent(src)}` : "";
-    try { await this.api(`/api/reveal?memberId=${encodeURIComponent(memberId)}${appQ}`, { method: "DELETE" }); } catch {}
+    try {
+      const res = await this.api(`/api/reveal?memberId=${encodeURIComponent(memberId)}${appQ}`, { method: "DELETE" });
+      if (!res.ok && res.status !== 404) {
+        const j = await res.json().catch(() => ({})) as { error?: string };
+        this.toast(j.error ?? `HTTP ${res.status}`, "bad");
+        return false;
+      }
+    } catch (e) {
+      this.toast((e as Error).message, "bad");
+      return false;
+    }
+    if (generation !== this.sync.generation) return false;
+    this.revealEpoch++;
     this.reveals = this.reveals.filter(g => g.memberId !== memberId);
     this.notify();
+    return true;
   }
   async reveal(memberId: string, reason: string, minutes: number): Promise<boolean> {
+    const { generation } = this.sync;
     const r = await this.fetch<RevealGrant & { ok: boolean }>(`/api/reveal${this.memberAppParam(memberId)}`, { memberId, reason, minutes });
     if (!r.data) { this.toast(r.error, "bad"); return false; }
+    if (generation !== this.sync.generation) return false;
+    this.revealEpoch++;
     this.reveals = [...this.reveals.filter(g => g.memberId !== memberId), r.data];
     this.toast(`Revealed for ${minutes} min · logged`, "info");
     return true;
@@ -1499,16 +1654,16 @@ class ObsStore {
     }
     return true;
   }
-  matchFeed(x: ObsFeedItem) {
+  matchFeed(x: ObsFeedItem, skip: Partial<Record<FilterKey, boolean>> = {}) {
     const f = this.ui.filters;
-    if (!this.inRange(x.t)) return false;
-    if (!this.matchFeedDomain(x)) return false;
-    if (this.selectedCity !== "all" || f.borough !== "all" || f.members !== "all") {
+    if (!skip.range && !this.inRange(x.t)) return false;
+    if (!skip.domains && !this.matchFeedDomain(x)) return false;
+    if (this.selectedCity !== "all" || (!skip.borough && f.borough !== "all") || (!skip.members && f.members !== "all")) {
       const ms = (x.members ?? []).map(id => this.members.get(id)).filter((m): m is ObsMember => !!m);
-      if ((this.selectedCity !== "all" || f.borough !== "all") && !ms.some(m => this.inBorough(m))) return false;
-      if (f.members !== "all" && !ms.some(m => this.matchMemberFilter(m))) return false;
+      if ((this.selectedCity !== "all" || (!skip.borough && f.borough !== "all")) && !ms.some(m => this.inBorough(m))) return false;
+      if (!skip.members && f.members !== "all" && !ms.some(m => this.matchMemberFilter(m))) return false;
     }
-    if (f.origin !== "all") {
+    if (!skip.origin && f.origin !== "all") {
       const o = x.opportunityId ? this.opps.get(x.opportunityId) : undefined;
       if (!o || originOf(o) !== f.origin) return false;
     }

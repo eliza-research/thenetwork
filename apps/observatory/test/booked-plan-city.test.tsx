@@ -8,7 +8,7 @@ import { installDom } from "./dom.ts";
 
 test("Plan and Booked plan agree on a generated venue time even with another City selected", async () => {
   const fixture = new GameSource({
-    seed: 4, personas: 80, days: 14, city: "all", network: "consent", pushMs: HOUR, tickMs: HOUR,
+    seed: 4, personas: 80, days: 14, city: "nyc", network: "consent", pushMs: HOUR, tickMs: HOUR,
   });
   await fixture.init();
   const window = new Window({ url: "http://127.0.0.1/" });

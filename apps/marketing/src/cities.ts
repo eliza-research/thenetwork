@@ -202,7 +202,7 @@ export function getCityConfig(city: string | undefined | null): CityLaunchConfig
 export function marketingCityTimezone(city: CityId | undefined | null): string | undefined {
   if (!city) return undefined;
   const normalized = city.trim().toLowerCase();
-  return isSupportedCity(normalized) ? CITY_CONFIGS[normalized].timezone : undefined;
+  return isSupportedCity(normalized) ? getCityConfig(normalized).timezone : undefined;
 }
 
 export function listCityConfigs(): readonly CityLaunchConfig[] {
@@ -229,10 +229,8 @@ export function matchesCityTransitOrLocality(
 ): boolean {
   const config = getCityConfig(city);
   const lower = replyText.toLowerCase();
-  if (lower.includes(config.code) || lower.includes(config.label.toLowerCase())) {
-    return true;
-  }
-  return config.transitKeywords.some((kw) => lower.includes(kw));
+  return [config.code, config.label.toLowerCase(), ...config.transitKeywords]
+    .some((kw) => new RegExp(`\\b${kw}\\b`).test(lower));
 }
 
 export function checkCityHiringCompliance(
@@ -400,7 +398,7 @@ export function applyCityDensitySnapshot(
     };
   }
 
-  const config = CITY_CONFIGS[rawCity];
+  const config = getCityConfig(rawCity);
   const expansionReadiness = canActivateCityExpansion(
     config.code,
     qualifiedAdultCount,

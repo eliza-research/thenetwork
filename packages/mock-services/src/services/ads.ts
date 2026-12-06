@@ -7,12 +7,16 @@ const BASE_CPM_CENTS: Record<AdCampaignState["platform"], number> = {
   meta_ads: 1150,
   google_ads: 1650,
   tiktok_ads: 850,
+  reddit_ads: 920,
+  x_ads: 1050,
 };
 
 const BASE_CTR: Record<AdCampaignState["platform"], number> = {
   meta_ads: 0.018,
   google_ads: 0.032,
   tiktok_ads: 0.022,
+  reddit_ads: 0.016,
+  x_ads: 0.015,
 };
 
 export function advanceAdAuctions(
@@ -47,16 +51,25 @@ export function advanceAdAuctions(
   return { impressions: totalImpressions, clicks: totalClicks, spentCents: totalSpentCents };
 }
 
+function incrementPlatformConversions(ctx: ServiceContext, platform: AdCampaignState["platform"], count = 1): void {
+  for (const c of ctx.state.adCampaigns.values()) {
+    if (c.platform === platform && c.status === "ACTIVE") {
+      c.conversions += count;
+      return;
+    }
+  }
+}
+
 export async function handleAdsRequest(
   ctx: ServiceContext,
   req: Request,
   url: URL,
 ): Promise<ServiceResult | null> {
   const path = url.pathname.replace(/\/+$/, "") || "/";
-  const match = /^\/ads\/(meta|google|tiktok)(\/.*)?$/.exec(path);
+  const match = /^\/ads\/(meta|google|tiktok|reddit|x)(\/.*)?$/.exec(path);
   if (!match) return null;
 
-  const shortPlatform = match[1] as "meta" | "google" | "tiktok";
+  const shortPlatform = match[1] as "meta" | "google" | "tiktok" | "reddit" | "x";
   const service: AdCampaignState["platform"] = `${shortPlatform}_ads`;
   const subPath = match[2] ?? "/";
   const nowMs = ctx.registry.clock.now();
@@ -116,6 +129,8 @@ export async function handleAdsRequest(
         .map((c) => ({
           campaign_id: c.id,
           campaign_name: c.name,
+          status: c.status,
+          daily_budget: String(c.dailyBudgetCents),
           impressions: String(c.impressions),
           clicks: String(c.clicks),
           spend: (c.spentCents / 100).toFixed(2),
@@ -131,16 +146,33 @@ export async function handleAdsRequest(
       const events = Array.isArray(body.data) ? body.data : [];
       for (const ev of events) {
         ctx.state.adConversions.push({ platform: "meta_ads", pixelId, atMs: nowMs, event: ev });
-        for (const c of ctx.state.adCampaigns.values()) {
-          if (c.platform === "meta_ads" && c.status === "ACTIVE") {
-            c.conversions += 1;
-            break;
-          }
-        }
+        incrementPlatformConversions(ctx, "meta_ads", 1);
       }
       return {
         service,
         response: jsonResponse({ events_received: events.length, fbtrace_id: ctx.registry.nextId(ctx.state, "fb") }, 200, headers),
+        rateLimit: rateMeta,
+      };
+    }
+
+    const updateMatch = /^\/v21\.0\/([^/]+)$/.exec(subPath);
+    if (req.method === "POST" && updateMatch) {
+      const campaignId = decodeURIComponent(updateMatch[1]!);
+      const campaign = ctx.state.adCampaigns.get(campaignId);
+      if (!campaign || campaign.platform !== "meta_ads") {
+        return { service, response: jsonResponse({ error: { code: 100, message: `Campaign ${campaignId} not found` } }, 404, headers), rateLimit: rateMeta };
+      }
+      const nextStatus = strField(body, "status");
+      if (nextStatus === "ACTIVE" || nextStatus === "PAUSED") {
+        campaign.status = nextStatus;
+      }
+      if (body.daily_budget !== undefined) {
+        campaign.dailyBudgetCents = Math.max(100, numField(body, "daily_budget", campaign.dailyBudgetCents));
+      }
+      return {
+        service,
+        response: jsonResponse({ id: campaign.id, success: true, status: campaign.status, daily_budget: campaign.dailyBudgetCents }, 200, headers),
+        responseSummary: { id: campaign.id, status: campaign.status },
         rateLimit: rateMeta,
       };
     }
@@ -150,9 +182,30 @@ export async function handleAdsRequest(
     const mutateMatch = /^\/v18\/customers\/([^/]+)\/campaigns:mutate$/.exec(subPath);
     if (req.method === "POST" && mutateMatch) {
       const customerId = mutateMatch[1]!;
-      const id = ctx.registry.nextId(ctx.state, "gads_c");
       const ops = Array.isArray(body.operations) ? (body.operations as Array<Record<string, unknown>>) : [];
+      const firstUpdate = ops[0]?.update as Record<string, unknown> | undefined;
+      if (firstUpdate && typeof firstUpdate.resourceName === "string") {
+        const resourceMatch = /^customers\/([^/]+)\/campaigns\/([^/]+)$/.exec(firstUpdate.resourceName);
+        const targetId = resourceMatch?.[2];
+        const target = targetId ? ctx.state.adCampaigns.get(targetId) : undefined;
+        if (!target || target.platform !== "google_ads") {
+          return { service, response: jsonResponse({ error: { code: 404, message: `Campaign ${firstUpdate.resourceName} not found` } }, 404, headers), rateLimit: rateMeta };
+        }
+        if (firstUpdate.status === "PAUSED") target.status = "PAUSED";
+        else if (firstUpdate.status === "ENABLED") target.status = "ACTIVE";
+        return {
+          service,
+          response: jsonResponse({ results: [{ resourceName: firstUpdate.resourceName }] }, 200, headers),
+          responseSummary: { resourceName: firstUpdate.resourceName, status: target.status },
+          rateLimit: rateMeta,
+        };
+      }
+      const id = ctx.registry.nextId(ctx.state, "gads_c");
       const firstCreate = (ops[0]?.create as Record<string, unknown> | undefined) ?? body;
+      const budgetMicros = numField(firstCreate, "budgetMicros", 0) || numField(firstCreate, "budget_micros", 0);
+      const dailyBudgetCents = budgetMicros > 0
+        ? Math.max(100, Math.round(budgetMicros / 10_000))
+        : Math.max(100, numField(firstCreate, "daily_budget_cents", 6000));
       const campaign: AdCampaignState = {
         id,
         platform: "google_ads",
@@ -160,7 +213,7 @@ export async function handleAdsRequest(
         name: strField(firstCreate, "name", `Google Campaign ${id}`),
         city: strField(firstCreate, "city", "nyc"),
         desireLane: strField(firstCreate, "desire_lane", "career_money"),
-        dailyBudgetCents: Math.max(100, numField(firstCreate, "daily_budget_cents", 6000)),
+        dailyBudgetCents,
         spentCents: 0,
         impressions: 0,
         clicks: 0,
@@ -168,21 +221,28 @@ export async function handleAdsRequest(
         frequency: 1,
         creativeRotations: 0,
         destinationUrl: strField(firstCreate, "destination_url", "https://peon.biz"),
-        status: "ACTIVE",
+        status: strField(firstCreate, "status", "ENABLED") === "PAUSED" ? "PAUSED" : "ACTIVE",
         createdAtMs: nowMs,
       };
       ctx.state.adCampaigns.set(id, campaign);
       const resourceName = `customers/${customerId}/campaigns/${id}`;
-      return { service, response: jsonResponse({ results: [{ resourceName }] }, 200, headers), responseSummary: { id, resourceName }, rateLimit: rateMeta };
+      return {
+        service,
+        response: jsonResponse({ results: [{ resourceName }] }, 200, headers),
+        responseSummary: { id, resourceName, dailyBudgetCents },
+        rateLimit: rateMeta,
+      };
     }
 
-    const searchMatch = /^\/v18\/customers\/([^/]+)\/googleAds:searchStream$/.exec(subPath);
-    if (req.method === "POST" && searchMatch) {
-      const customerId = searchMatch[1]!;
+    const searchStreamMatch = /^\/v18\/customers\/([^/]+)\/googleAds:(searchStream|search)$/.exec(subPath);
+    if (req.method === "POST" && searchStreamMatch) {
+      const customerId = searchStreamMatch[1]!;
+      const mode = searchStreamMatch[2]!;
       const results = [...ctx.state.adCampaigns.values()]
         .filter((c) => c.platform === "google_ads" && c.accountId === customerId)
         .map((c) => ({
           campaign: { id: c.id, name: c.name, status: c.status },
+          campaignBudget: { amountMicros: String(c.dailyBudgetCents * 10_000) },
           metrics: {
             impressions: String(c.impressions),
             clicks: String(c.clicks),
@@ -190,17 +250,28 @@ export async function handleAdsRequest(
             conversions: c.conversions,
           },
         }));
-      return { service, response: jsonResponse([{ results }], 200, headers), rateLimit: rateMeta };
+      const payload = mode === "searchStream" ? [{ results }] : { results };
+      return { service, response: jsonResponse(payload, 200, headers), rateLimit: rateMeta };
     }
 
     const convMatch = /^\/v18\/customers\/([^/:]+):uploadClickConversions$/.exec(subPath);
     if (req.method === "POST" && convMatch) {
       const customerId = convMatch[1]!;
-      const conversions = Array.isArray(body.conversions) ? body.conversions : [];
+      const conversions = Array.isArray(body.conversions)
+        ? body.conversions
+        : body.event || body.event_id || body.conversionAction
+          ? [body]
+          : [];
       for (const conv of conversions) {
         ctx.state.adConversions.push({ platform: "google_ads", customerId, atMs: nowMs, conv });
+        incrementPlatformConversions(ctx, "google_ads", 1);
       }
-      return { service, response: jsonResponse({ results: conversions.map((_, i) => ({ index: i, status: "UPLOADED" })) }, 200, headers), rateLimit: rateMeta };
+      return {
+        service,
+        response: jsonResponse({ results: conversions.map((_, i) => ({ index: i, status: "UPLOADED" })) }, 200, headers),
+        responseSummary: { uploaded: conversions.length },
+        rateLimit: rateMeta,
+      };
     }
   }
 
@@ -248,7 +319,174 @@ export async function handleAdsRequest(
 
     if (req.method === "POST" && normSub === "/open_api/v1.3/event/track") {
       ctx.state.adConversions.push({ platform: "tiktok_ads", atMs: nowMs, body });
+      incrementPlatformConversions(ctx, "tiktok_ads", 1);
       return { service, response: jsonResponse({ code: 0, message: "OK", data: {} }, 200, headers), rateLimit: rateMeta };
+    }
+
+    if (req.method === "POST" && (normSub === "/open_api/v1.3/campaign/status/update" || normSub === "/campaign/status/update")) {
+      const ids = Array.isArray(body.campaign_ids) ? body.campaign_ids.map(String) : [];
+      const operationStatus = strField(body, "operation_status", "");
+      const nextStatus =
+        operationStatus === "DISABLE" ? "PAUSED" : operationStatus === "ENABLE" ? "ACTIVE" : null;
+      if (nextStatus === null) {
+        return { service, response: jsonResponse({ code: 40001, message: "Invalid operation_status" }, 400, headers), rateLimit: rateMeta };
+      }
+      for (const cid of ids) {
+        const camp = ctx.state.adCampaigns.get(cid);
+        if (!camp || camp.platform !== "tiktok_ads") {
+          return { service, response: jsonResponse({ code: 40001, message: `Campaign ${cid} not found` }, 404, headers), rateLimit: rateMeta };
+        }
+        camp.status = nextStatus;
+      }
+      return { service, response: jsonResponse({ code: 0, message: "OK", data: {} }, 200, headers), rateLimit: rateMeta };
+    }
+  }
+
+  if (shortPlatform === "reddit") {
+    const campMatch = /^\/api\/v3\/ad_accounts\/([^/]+)\/campaigns$/.exec(subPath);
+    if (req.method === "POST" && campMatch) {
+      const accountId = campMatch[1]!;
+      const id = ctx.registry.nextId(ctx.state, "rdads_c");
+      const dataObj = (body.data && typeof body.data === "object" ? body.data : body) as Record<string, unknown>;
+      const budgetMicro = numField(dataObj, "daily_budget_micro", 0);
+      const dailyBudgetCents = budgetMicro > 0
+        ? Math.max(100, Math.round(budgetMicro / 10_000))
+        : Math.max(100, numField(dataObj, "daily_budget_cents", 4000));
+      const campaign: AdCampaignState = {
+        id,
+        platform: "reddit_ads",
+        accountId,
+        name: strField(dataObj, "name", `Reddit Campaign ${id}`),
+        city: strField(dataObj, "city", "nyc"),
+        desireLane: strField(dataObj, "desire_lane", "friends_belonging"),
+        dailyBudgetCents,
+        spentCents: 0,
+        impressions: 0,
+        clicks: 0,
+        conversions: 0,
+        frequency: 1,
+        creativeRotations: 0,
+        destinationUrl: strField(dataObj, "destination_url", "https://friends.help"),
+        status: strField(dataObj, "configured_status", "ACTIVE") === "PAUSED" ? "PAUSED" : "ACTIVE",
+        createdAtMs: nowMs,
+      };
+      ctx.state.adCampaigns.set(id, campaign);
+      return { service, response: jsonResponse({ data: { id, account_id: accountId, name: campaign.name, configured_status: campaign.status } }, 201, headers), responseSummary: { id }, rateLimit: rateMeta };
+    }
+
+    const updateMatch = /^\/api\/v3\/ad_accounts\/([^/]+)\/campaigns\/([^/]+)$/.exec(subPath);
+    if (req.method === "PATCH" && updateMatch) {
+      const accountId = updateMatch[1]!;
+      const campaignId = decodeURIComponent(updateMatch[2]!);
+      const campaign = ctx.state.adCampaigns.get(campaignId);
+      if (!campaign || campaign.platform !== "reddit_ads" || campaign.accountId !== accountId) {
+        return { service, response: jsonResponse({ error: { code: 404, message: `Campaign ${campaignId} not found` } }, 404, headers), rateLimit: rateMeta };
+      }
+      const dataObj = (body.data && typeof body.data === "object" ? body.data : body) as Record<string, unknown>;
+      const nextStatus = strField(dataObj, "configured_status", "");
+      if (nextStatus === "ACTIVE" || nextStatus === "PAUSED") {
+        campaign.status = nextStatus;
+      }
+      return { service, response: jsonResponse({ data: { id: campaign.id, account_id: accountId, name: campaign.name, configured_status: campaign.status } }, 200, headers), responseSummary: { id: campaign.id, status: campaign.status }, rateLimit: rateMeta };
+    }
+
+    const reportMatch = /^\/api\/v3\/ad_accounts\/([^/]+)\/reports$/.exec(subPath);
+    if ((req.method === "GET" || req.method === "POST") && reportMatch) {
+      const accountId = reportMatch[1]!;
+      const data = [...ctx.state.adCampaigns.values()]
+        .filter((c) => c.platform === "reddit_ads" && c.accountId === accountId)
+        .map((c) => ({
+          campaign_id: c.id,
+          impressions: c.impressions,
+          clicks: c.clicks,
+          spend: c.spentCents * 10_000,
+          conversions: c.conversions,
+        }));
+      return { service, response: jsonResponse({ data }, 200, headers), rateLimit: rateMeta };
+    }
+
+    const convMatch = /^\/api\/v3\/ad_accounts\/([^/]+)\/conversions_events$/.exec(subPath);
+    if (req.method === "POST" && convMatch) {
+      const accountId = convMatch[1]!;
+      const events = Array.isArray(body.events) ? body.events : [body];
+      for (const ev of events) {
+        ctx.state.adConversions.push({ platform: "reddit_ads", accountId, atMs: nowMs, ev });
+        incrementPlatformConversions(ctx, "reddit_ads", 1);
+      }
+      return { service, response: jsonResponse({ message: "Events received", count: events.length }, 200, headers), rateLimit: rateMeta };
+    }
+  }
+
+  if (shortPlatform === "x") {
+    const campMatch = /^\/12\/accounts\/([^/]+)\/campaigns$/.exec(subPath);
+    if (req.method === "POST" && campMatch) {
+      const accountId = campMatch[1]!;
+      const id = ctx.registry.nextId(ctx.state, "xads_c");
+      const budgetMicro = numField(body, "daily_budget_amount_local_micro", 0);
+      const dailyBudgetCents = budgetMicro > 0
+        ? Math.max(100, Math.round(budgetMicro / 10_000))
+        : Math.max(100, numField(body, "daily_budget_cents", 5000));
+      const campaign: AdCampaignState = {
+        id,
+        platform: "x_ads",
+        accountId,
+        name: strField(body, "name", `X Campaign ${id}`),
+        city: strField(body, "city", "nyc"),
+        desireLane: strField(body, "desire_lane", "career_money"),
+        dailyBudgetCents,
+        spentCents: 0,
+        impressions: 0,
+        clicks: 0,
+        conversions: 0,
+        frequency: 1,
+        creativeRotations: 0,
+        destinationUrl: strField(body, "destination_url", "https://ntwrk.party"),
+        status: strField(body, "entity_status", "ACTIVE") === "PAUSED" ? "PAUSED" : "ACTIVE",
+        createdAtMs: nowMs,
+      };
+      ctx.state.adCampaigns.set(id, campaign);
+      return { service, response: jsonResponse({ data: { id, name: campaign.name, entity_status: campaign.status } }, 201, headers), responseSummary: { id }, rateLimit: rateMeta };
+    }
+
+    const updateMatch = /^\/12\/accounts\/([^/]+)\/campaigns\/([^/]+)$/.exec(subPath);
+    if (req.method === "PUT" && updateMatch) {
+      const accountId = updateMatch[1]!;
+      const campaignId = decodeURIComponent(updateMatch[2]!);
+      const campaign = ctx.state.adCampaigns.get(campaignId);
+      if (!campaign || campaign.platform !== "x_ads" || campaign.accountId !== accountId) {
+        return { service, response: jsonResponse({ error: { code: 404, message: `Campaign ${campaignId} not found` } }, 404, headers), rateLimit: rateMeta };
+      }
+      const nextStatus = strField(body, "entity_status", "");
+      if (nextStatus === "ACTIVE" || nextStatus === "PAUSED") {
+        campaign.status = nextStatus;
+      }
+      return { service, response: jsonResponse({ data: { id: campaign.id, name: campaign.name, entity_status: campaign.status } }, 200, headers), responseSummary: { id: campaign.id, status: campaign.status }, rateLimit: rateMeta };
+    }
+
+    const statsMatch = /^\/12\/accounts\/([^/]+)\/stats$/.exec(subPath);
+    if (req.method === "GET" && statsMatch) {
+      const accountId = statsMatch[1]!;
+      const data = [...ctx.state.adCampaigns.values()]
+        .filter((c) => c.platform === "x_ads" && c.accountId === accountId)
+        .map((c) => ({
+          id: c.id,
+          impressions: c.impressions,
+          clicks: c.clicks,
+          billed_charge_local_micro: c.spentCents * 10_000,
+          conversions: c.conversions,
+        }));
+      return { service, response: jsonResponse({ data }, 200, headers), rateLimit: rateMeta };
+    }
+
+    const convMatch = /^\/12\/accounts\/([^/]+)\/measurement\/conversions$/.exec(subPath);
+    if (req.method === "POST" && convMatch) {
+      const accountId = convMatch[1]!;
+      const conversions = Array.isArray(body.conversions) ? body.conversions : [body];
+      for (const conv of conversions) {
+        ctx.state.adConversions.push({ platform: "x_ads", accountId, atMs: nowMs, conv });
+        incrementPlatformConversions(ctx, "x_ads", 1);
+      }
+      return { service, response: jsonResponse({ conversions_processed: conversions.length, request_id: ctx.registry.nextId(ctx.state, "xconv") }, 200, headers), rateLimit: rateMeta };
     }
   }
 

@@ -224,6 +224,34 @@ describe.skipIf(!pgAvailable)("migrations (Postgres)", () => {
           and (c.relname in ('public_events', 'public_event_imports') or c.relname in ${sql(evidenceViews.flatMap(view => apps.map(app => `${view}_${app}`)))})
           and has_table_privilege(r.oid, c.oid, 'INSERT, UPDATE, DELETE, TRUNCATE')`;
       expect(catalogWriters).toEqual([]);
+
+      // Explicit grants/RLS check on non-RLS service-only network.* tables:
+      // zero public privileges, zero network_observatory* write privileges, and zero cross-app SELECT leaks.
+      const nonRlsServiceTables = ["ops_alerts", "ops_alert_posts", "public_events", "public_event_imports", "network_state"];
+      const publicGrants = await sql`
+        select c.relname as relation
+        from pg_class c join pg_namespace n on n.oid = c.relnamespace
+        where n.nspname = 'network' and c.relname in ${sql(nonRlsServiceTables)}
+          and has_table_privilege('public', c.oid, 'SELECT, INSERT, UPDATE, DELETE, TRUNCATE')`;
+      expect(publicGrants).toEqual([]);
+      const observatoryNonRlsWrites = await sql`
+        select r.rolname as role, c.relname as relation
+        from pg_roles r cross join pg_class c join pg_namespace n on n.oid = c.relnamespace
+        where r.rolname like 'network\\_observatory%' and n.nspname = 'network'
+          and c.relname in ${sql(nonRlsServiceTables)}
+          and has_table_privilege(r.oid, c.oid, 'INSERT, UPDATE, DELETE, TRUNCATE')`;
+      expect(observatoryNonRlsWrites).toEqual([]);
+      const observatoryNonRlsSelects = await sql`
+        select r.rolname as role, c.relname as relation
+        from pg_roles r cross join pg_class c join pg_namespace n on n.oid = c.relnamespace
+        where r.rolname like 'network\\_observatory%' and n.nspname = 'network'
+          and c.relname in ('ops_alerts', 'ops_alert_posts', 'network_state')
+          and has_table_privilege(r.oid, c.oid, 'SELECT')
+        order by 1, 2`;
+      expect(observatoryNonRlsSelects).toEqual([
+        { role: "network_observatory", relation: "ops_alert_posts" },
+        { role: "network_observatory", relation: "ops_alerts" },
+      ]);
       expect(rows.filter((r: any) => r.rel === "network.network_state_console" || r.rel === "network.network_state")).toEqual([]);
       // No console role gets around row-level security.
       expect((await sql`select rolname from pg_roles where rolname like 'network\\_observatory%' and (rolsuper or rolbypassrls)`).map((r: any) => r.rolname)).toEqual([]);
@@ -237,6 +265,27 @@ describe.skipIf(!pgAvailable)("migrations (Postgres)", () => {
         const mine = (await sql`select id from network.network_state where app_id = ${app} order by id`).map((r: any) => r.id);
         expect([app, seen.map((r: any) => r.id)]).toEqual([app, mine]);
         expect(mine).toContain(`${app}:catalog`);
+      }
+      // Regression (#1): network_observatory_analytics_<app> roles can read only the 4 allowlisted
+      // analytics.* tables (app-scoped via RLS) and have zero access to network.*, platform.*, or trajectory_deks.
+      for (const app of apps) {
+        const analyticsRole = `network_observatory_analytics_${app}`;
+        const canSelectAnalytics = await sql.begin(async tx => {
+          await tx.unsafe(`set local role ${analyticsRole}`);
+          await tx`select count(*)::int as n from analytics.funnel_daily`;
+          await tx`select count(*)::int as n from analytics.outreach_hourly`;
+          await tx`select count(*)::int as n from analytics.site_events`;
+          await tx`select count(*)::int as n from analytics.trajectory_manifests`;
+          return "ok";
+        });
+        expect([app, canSelectAnalytics]).toEqual([app, "ok"]);
+        for (const forbidden of ["network.members", "network.messages", "platform.people", "analytics.trajectory_deks"]) {
+          const denied = await sql.begin(async tx => {
+            await tx.unsafe(`set local role ${analyticsRole}`);
+            return tx.unsafe(`select 1 from ${forbidden} limit 1`);
+          }).then(() => "ok", e => String(e.message));
+          expect([app, forbidden, denied]).toEqual([app, forbidden, expect.stringContaining("permission denied")]);
+        }
       }
     });
 
@@ -292,7 +341,9 @@ describe.skipIf(!pgAvailable)("migrations (Postgres)", () => {
       expect((await sql`select to_regclass('platform.teen_age_confirmations') as t`)[0].t).toBeNull();
       expect(await columns("teen_pool_bars")).toEqual(["phone_hash", "reason", "at"]);
       expect(await columns("teen_pool_holds")).toEqual(["phone_hash", "app_id", "at"]);
-      expect(await columns("teen_pair_avoid")).toEqual(["phone_hash_a", "phone_hash_b", "at"]);
+      expect(await columns("teen_pair_avoid")).toEqual(["phone_hash_a", "phone_hash_b", "at", "origin_opportunity_id"]);
+      const pairViewColumns = ["app_id", "from_id", "to_id", "at"];
+      expect(await columns("teen_pair_avoid_members")).toEqual([...pairViewColumns, "origin_opportunity_id"]);
       const internalAgeFacts = ["birth_date", "birth_lower", "birth_upper", "birth_youngest", "floor_birth_lower", "floor_birth_upper",
         "floor_birth_youngest", "teen_pool_barred", "teen_pool_held", "signup_minor_cap", "signup_age_observed"];
       const consoleAgeFacts = ["teen_pool_barred", "teen_pool_held", "signup_minor_cap", "signup_age_observed", "birth_exact", "age_conflict"];
@@ -308,6 +359,7 @@ describe.skipIf(!pgAvailable)("migrations (Postgres)", () => {
         expect([view, cols.slice(-consoleAgeFacts.length)]).toEqual([view, consoleAgeFacts]);
         for (const col of [...privateBirthCols, "teen_confirmed_birth"]) expect([view, col, cols.includes(col)]).toEqual([view, col, false]);
       }
+      for (const app of apps) expect(await columns(`teen_pair_avoid_members_${app}`)).toEqual(pairViewColumns);
       const can = async (role: string, table: string, privilege: string) =>
         (await sql`select has_table_privilege(${role}, ${`platform.${table}`}, ${privilege}) as ok`)[0].ok as boolean;
       for (const privilege of ["select", "insert", "update", "delete"]) expect(["teen_pool_bars", privilege, await can("network_service", "teen_pool_bars", privilege)]).toEqual(["teen_pool_bars", privilege, true]);
@@ -317,6 +369,10 @@ describe.skipIf(!pgAvailable)("migrations (Postgres)", () => {
         expect([table, await can("platform_service", table, "update")]).toEqual([table, false]);
       }
       expect([await can("platform_service", "teen_pair_avoid", "insert"), await can("platform_service", "teen_pool_holds", "insert")]).toEqual([true, false]);
+      for (const column of ["phone_hash_a", "phone_hash_b", "at", "origin_opportunity_id"]) {
+        const [row] = await sql`select has_column_privilege('platform_service', 'platform.teen_pair_avoid', ${column}, 'update') as ok`;
+        expect([column, row.ok]).toEqual([column, column === "origin_opportunity_id"]);
+      }
       for (const table of ["teen_pool_bars", "teen_pool_holds", "teen_pair_avoid"]) {
         expect([table, await can("public", table, "select")]).toEqual([table, false]);
         for (const app of apps) expect([table, app, await can(`network_observatory_${app}`, table, "select")]).toEqual([table, app, false]);
@@ -329,6 +385,9 @@ describe.skipIf(!pgAvailable)("migrations (Postgres)", () => {
       expect(await columns("age_floor")).toContain("birth_first_exact");
       const readAs = (role: string, query: string) =>
         sql.begin(async tx => { await tx.unsafe(`set local role ${role}`); return tx.unsafe(query); }).then(() => "ok", e => String(e.message));
+      const pairOrigin = "select origin_opportunity_id from platform.teen_pair_avoid_members limit 0";
+      expect(await readAs("network_service", pairOrigin)).toBe("ok");
+      expect(await readAs("network_observatory_friends", pairOrigin)).toContain("permission denied");
       for (const column of ["birth_date", "birth_lower", "birth_upper", "birth_youngest", "birth_first_exact"]) {
         expect([column, await readAs("network_observatory_cross_app", `select ${column} from platform.people limit 1`)]).toEqual([column, expect.stringContaining("permission denied")]);
       }
@@ -449,6 +508,127 @@ describe.skipIf(!pgAvailable)("migrations (Postgres)", () => {
     test("platform.audit is append-only", async () => {
       await sql`insert into platform.audit (app_id, actor, action) values ('slop', 'staff@x', 'reveal')`;
       expect(await sql`delete from platform.audit`.then(() => "ok", e => String(e.message))).toContain("append-only");
+    });
+
+    test("0117-0119 RLS, cross-app tag isolation, observatory denials, and exchange CHECK constraints", async () => {
+      const as = (role: string, q: (tx: SQL) => Promise<any>, app?: string) => sql.begin(async tx => {
+        await tx.unsafe(`set local role ${role}`);
+        if (app) await tx.unsafe(`set local app.app_id = '${app}'`);
+        return q(tx);
+      });
+      const err = (q: Promise<unknown>) => q.then(() => "ok", e => String(e.message));
+
+      // Seed 0117 entity_tags across slop, peon, and ntwrk (including an agent_private tag).
+      await sql`
+        insert into network.entity_tags
+          (app_id, member_id, entity_type, entity_id, tag_id, facet, polarity, filter_mode, privacy_scope, provenance, confidence_pm, confirmed_by_member)
+        values
+          ('slop', 's1', 'member', 's1', 'interest:hiking', 'interest', 'has', 'soft', 'matchable', 'explicit_user', 1000, true),
+          ('peon', 'p1', 'member', 'p1', 'skill:typescript', 'skill', 'has', 'soft', 'matchable', 'explicit_user', 1000, true),
+          ('ntwrk', 'n1', 'member', 'n1', 'interest:coffee', 'interest', 'has', 'soft', 'matchable', 'explicit_user', 1000, true),
+          ('ntwrk', 'n1', 'member', 'n1', 'health:sober', 'lifestyle', 'has', 'hard', 'agent_private', 'explicit_user', 1000, true)
+      `;
+      // peon service & observatory cannot read slop dating tags or ntwrk tags.
+      expect(await as("network_service", tx => tx`select app_id, tag_id from network.entity_tags order by tag_id`, "peon"))
+        .toEqual([{ app_id: "peon", tag_id: "skill:typescript" }]);
+      expect(await err(as("network_service", tx => tx`
+        insert into network.entity_tags
+          (app_id, member_id, entity_type, entity_id, tag_id, facet, polarity, filter_mode, privacy_scope, provenance, confidence_pm)
+        values ('slop', 's1', 'member', 's1', 'interest:cycling', 'interest', 'has', 'soft', 'matchable', 'explicit_user', 900)
+      `, "peon"))).toContain("row-level security");
+      expect(await as("network_observatory_peon", tx => tx`select app_id, tag_id from network.entity_tags order by tag_id`))
+        .toEqual([{ app_id: "peon", tag_id: "skill:typescript" }]);
+      // No observatory role (including ntwrk and cross_app) can read agent_private tags.
+      expect(await as("network_observatory", tx => tx`select tag_id from network.entity_tags order by tag_id`))
+        .toEqual([{ tag_id: "interest:coffee" }]);
+      expect(await as("network_observatory_ntwrk", tx => tx`select tag_id from network.entity_tags order by tag_id`))
+        .toEqual([{ tag_id: "interest:coffee" }]);
+      expect(await as("network_observatory_cross_app", tx => tx`select tag_id from network.entity_tags where privacy_scope = 'agent_private'`))
+        .toEqual([]);
+      expect((await as("network_observatory_cross_app", tx => tx`select tag_id from network.entity_tags order by tag_id`)).map((r: any) => r.tag_id))
+        .not.toContain("health:sober");
+
+      // 0117 peon_gig_drafts CHECKs + observatory denial.
+      await sql`insert into network.peon_gig_drafts (app_id, member_id, reference, terms, staged_at)
+        values ('peon', 'p1', 'gig_abcdefghijklmnop', '{"title":"Site fix"}'::jsonb, now())`;
+      expect(await err(sql`insert into network.peon_gig_drafts (app_id, member_id, reference, terms, staged_at)
+        values ('ntwrk', 'n1', 'gig_bcdefghijklmnopq', '{}'::jsonb, now())`)).toContain("check constraint");
+      expect(await err(sql`insert into network.peon_gig_drafts (app_id, member_id, reference, terms, staged_at)
+        values ('peon', 'p1', 'bad-ref', '{}'::jsonb, now())`)).toContain("check constraint");
+
+      // 0119 external_rec_cache & external_rec_quarantine observatory denial.
+      await sql`insert into platform.external_rec_cache (cache_key, city, domain, provider, audience_ceiling, items, fetched_at, expires_at)
+        values ('nyc:friendship:test', 'nyc', 'friendship', 'sim', 'all_ages', '[]'::jsonb, now(), now() + interval '1 hour')`;
+      await sql`insert into platform.external_rec_quarantine (key, kind, reason)
+        values ('rec_bad_1', 'rec_id', 'scam')`;
+      // network_observatory inherits default SELECT on schema network (schema.sql:328), so FORCE RLS hides all rows; other observatory roles get permission denied.
+      expect(await as("network_observatory", tx => tx`select * from network.peon_gig_drafts`)).toEqual([]);
+      for (const role of ["network_observatory_peon", "network_observatory_ntwrk", "network_observatory_cross_app"]) {
+        expect(await err(as(role, tx => tx`select 1 from network.peon_gig_drafts`)), `${role} peon_gig_drafts`).toContain("permission denied");
+      }
+      for (const role of ["network_observatory", "network_observatory_peon", "network_observatory_ntwrk", "network_observatory_cross_app"]) {
+        expect(await err(as(role, tx => tx`select 1 from platform.external_rec_cache`)), `${role} external_rec_cache`).toContain("permission denied");
+        expect(await err(as(role, tx => tx`select 1 from platform.external_rec_quarantine`)), `${role} external_rec_quarantine`).toContain("permission denied");
+      }
+
+      // Finding #11: slop and friends observatory roles cannot read platform.member_work_modes.
+      for (const role of ["network_observatory_slop", "network_observatory_friends"]) {
+        expect(await err(as(role, tx => tx`select 1 from platform.member_work_modes`)), `${role} member_work_modes`).toContain("permission denied");
+      }
+
+      // 0118 exchange_items CHECK constraints: ntwrk-only, $0 free/swap, FHA shared-roommate-only gender pref.
+      expect(await err(sql`
+        insert into network.exchange_items
+          (id, ref, app_id, member_id, side, category, sub_category, mode, title, summary, city, price_cents, status, expires_at)
+        values (gen_random_uuid(), 'EX-AAAAAAAAAAAA', 'peon', 'p1', 'offering', 'items', 'items_general', 'free', 'Desk', 'Free desk', 'nyc', 0, 'active', now() + interval '7 days')
+      `)).toContain("check constraint");
+      expect(await err(sql`
+        insert into network.exchange_items
+          (id, ref, app_id, member_id, side, category, sub_category, mode, title, summary, city, price_cents, status, expires_at)
+        values (gen_random_uuid(), 'EX-BBBBBBBBBBBB', 'ntwrk', 'n1', 'offering', 'items', 'items_general', 'free', 'Desk', 'Free desk', 'nyc', 500, 'active', now() + interval '7 days')
+      `)).toContain("exchange_items_free_swap_zero_price");
+      expect(await err(sql`
+        insert into network.exchange_items
+          (id, ref, app_id, member_id, side, category, sub_category, mode, title, summary, city, price_cents, status, expires_at)
+        values (gen_random_uuid(), 'EX-CCCCCCCCCCCC', 'ntwrk', 'n1', 'offering', 'items', 'items_general', 'swap', 'Bike', 'Bike swap', 'nyc', 100, 'active', now() + interval '7 days')
+      `)).toContain("exchange_items_free_swap_zero_price");
+      // FHA shared-living gender pref refused on whole apartment and non-housing items.
+      expect(await err(sql`
+        insert into network.exchange_items
+          (id, ref, app_id, member_id, side, category, sub_category, mode, title, summary, city, price_cents, shared_roommate_gender_pref, status, expires_at)
+        values (gen_random_uuid(), 'EX-DDDDDDDDDDDD', 'ntwrk', 'n1', 'offering', 'housing', 'housing_apt', 'paid_in_person', '1BR', 'Whole 1BR', 'nyc', 250000, 'women_only', 'active', now() + interval '7 days')
+      `)).toContain("exchange_items_gender_pref_shared_only");
+      expect(await err(sql`
+        insert into network.exchange_items
+          (id, ref, app_id, member_id, side, category, sub_category, mode, title, summary, city, price_cents, shared_roommate_gender_pref, status, expires_at)
+        values (gen_random_uuid(), 'EX-EEEEEEEEEEEE', 'ntwrk', 'n1', 'offering', 'items', 'items_general', 'free', 'Lamp', 'Free lamp', 'nyc', 0, 'women_only', 'active', now() + interval '7 days')
+      `)).toContain("exchange_items_gender_pref_shared_only");
+      // Allowed: $0 free item and shared-roommate gender preference on housing_room_shared.
+      expect(await err(sql`
+        insert into network.exchange_items
+          (id, ref, app_id, member_id, side, category, sub_category, mode, title, summary, city, price_cents, shared_roommate_gender_pref, status, expires_at)
+        values
+          (gen_random_uuid(), 'EX-FFFFFFFFFFFF', 'ntwrk', 'n1', 'offering', 'items', 'items_general', 'free', 'Lamp', 'Free lamp', 'nyc', 0, null, 'active', now() + interval '7 days'),
+          (gen_random_uuid(), 'EX-GGGGGGGGGGGG', 'ntwrk', 'n1', 'offering', 'housing', 'housing_room_shared', 'split_cost', 'Sunny room', 'Shared 2BR', 'nyc', 140000, 'women_only', 'active', now() + interval '7 days')
+      `)).toBe("ok");
+      // Cross-app isolation on exchange_items.
+      expect(await as("network_service", tx => tx`select ref from network.exchange_items`, "peon")).toEqual([]);
+      expect(await err(as("network_observatory_peon", tx => tx`select 1 from network.exchange_items`))).toContain("permission denied");
+      expect(await err(as("network_observatory_slop", tx => tx`select 1 from network.exchange_items`))).toContain("permission denied");
+      expect((await as("network_observatory_ntwrk", tx => tx`select ref from network.exchange_items order by ref`)).map((r: any) => r.ref))
+        .toEqual(["EX-FFFFFFFFFFFF", "EX-GGGGGGGGGGGG"]);
+
+      // 0119 external_rec_feedback cross-app RLS isolation.
+      await sql`
+        insert into network.external_rec_feedback (app_id, member_id, rec_id, provider, domain, city, tags, action)
+        values
+          ('slop', 's1', 'rec_slop_1', 'sim', 'dating', 'nyc', '{interest:hiking}', 'shown'),
+          ('peon', 'p1', 'rec_peon_1', 'sim', 'business', 'nyc', '{skill:typescript}', 'liked')
+      `;
+      expect(await as("network_service", tx => tx`select app_id, rec_id from network.external_rec_feedback`, "peon"))
+        .toEqual([{ app_id: "peon", rec_id: "rec_peon_1" }]);
+      expect(await as("network_observatory_peon", tx => tx`select app_id, rec_id from network.external_rec_feedback`))
+        .toEqual([{ app_id: "peon", rec_id: "rec_peon_1" }]);
     });
 
     test("PgPeopleStore.withLock runs distinct keys concurrently while serializing the same key", async () => {

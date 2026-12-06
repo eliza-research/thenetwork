@@ -11,6 +11,10 @@ interface ParsedCli {
   quick: boolean;
   help: boolean;
   vipBd: boolean;
+  expectedEmail: boolean;
+  probe: boolean;
+  dryRun: boolean;
+  emulate: boolean;
   city?: string;
   db?: string;
   seed?: string;
@@ -34,6 +38,14 @@ interface ParsedCli {
   email?: string;
   domain?: string;
   linkedin?: string;
+  account?: string;
+  to?: string;
+  subject?: string;
+  query?: string;
+  driver?: string;
+  cdpUrl?: string;
+  mode?: string;
+  attachments: string[];
 }
 
 function parseCliArgs(rawArgv: string[]): ParsedCli {
@@ -47,6 +59,10 @@ function parseCliArgs(rawArgv: string[]): ParsedCli {
       json: { type: "boolean", default: false },
       quick: { type: "boolean", default: false },
       "vip-bd": { type: "boolean", default: false },
+      "expected-email": { type: "boolean", default: false },
+      probe: { type: "boolean", default: false },
+      "dry-run": { type: "boolean", default: false },
+      emulate: { type: "boolean", default: false },
       city: { type: "string", short: "c" },
       db: { type: "string" },
       seed: { type: "string" },
@@ -70,6 +86,14 @@ function parseCliArgs(rawArgv: string[]): ParsedCli {
       email: { type: "string" },
       domain: { type: "string" },
       linkedin: { type: "string" },
+      account: { type: "string" },
+      to: { type: "string" },
+      subject: { type: "string" },
+      query: { type: "string" },
+      driver: { type: "string" },
+      "cdp-url": { type: "string" },
+      mode: { type: "string" },
+      attachment: { type: "string", multiple: true },
     },
   });
 
@@ -80,6 +104,10 @@ function parseCliArgs(rawArgv: string[]): ParsedCli {
     quick: values.quick === true,
     help: values.help === true,
     vipBd: values["vip-bd"] === true,
+    expectedEmail: values["expected-email"] === true,
+    probe: values.probe === true,
+    dryRun: values["dry-run"] === true,
+    emulate: values.emulate === true,
     city: values.city,
     db: values.db,
     seed: values.seed,
@@ -103,16 +131,32 @@ function parseCliArgs(rawArgv: string[]): ParsedCli {
     email: values.email,
     domain: values.domain,
     linkedin: values.linkedin,
+    account: values.account,
+    to: values.to,
+    subject: values.subject,
+    query: values.query,
+    driver: values.driver,
+    cdpUrl: values["cdp-url"],
+    mode: values.mode,
+    attachments: Array.isArray(values.attachment) ? values.attachment : [],
   };
 }
 
 async function openStore(
   dbUrl: string | undefined,
   clock: RealClock,
+  opts?: { emulate?: boolean },
 ): Promise<{ store: MarketingStore; mode: "postgres" | "memory" }> {
-  const { MemoryMarketingStore, PgMarketingStore } = await import("./store.ts");
+  const [{ MemoryMarketingStore, PgMarketingStore }, { isDeployedEnvironment }] = await Promise.all([
+    import("./store.ts"),
+    import("./compliance-runtime.ts"),
+  ]);
+  const emulateActive = Boolean(opts?.emulate && !isDeployedEnvironment(process.env));
   if (dbUrl && dbUrl.trim().length > 0) {
-    const store = new PgMarketingStore(dbUrl.trim(), { clock });
+    const verifiedFiatDestinations = emulateActive
+      ? (await import("./server.ts")).createEmulatedFiatDestinations()
+      : undefined;
+    const store = new PgMarketingStore(dbUrl.trim(), { clock, verifiedFiatDestinations });
     await store.migrate();
     return { store, mode: "postgres" };
   }
@@ -133,6 +177,12 @@ function printUsage(): void {
       "  video-lint          Lint starter short-form video scripts (--city nyc)",
       "  vip-invite          Generate & validate a <75-word VIP salon invite (--name ... --archetype ... --city nyc)",
       "  playbook-lint       Lint a draft against one of the 10 platform playbooks (--platform reddit --text ...)",
+      "",
+      "Local browser commands (Primary Email Rail — gmail_local):",
+      "  gmail-status       Inspect local Gmail Chrome/CDP readiness, warmup cap & allowlist (--probe --driver <browser_use|playwright_cdp> --cdp-url <url> --json)",
+      "  gmail-draft        Open one compliance-checked email draft for review (--expected-email --driver <...> --cdp-url <...>, JSON on stdin)",
+      "  gmail-send         Send or draft one compliance-checked email locally via Gmail (--to ... --subject ... --text ... --mode <draft|send> --driver <...> --cdp-url <...>)",
+      "  gmail-poll         Poll local Gmail inbox & mailer-daemon bounces for replies/STOP/underage signals (--limit 25 --driver <...> --cdp-url <...>)",
       "",
       "Store / runtime commands:",
       "  apollo-search       Run 0-credit Apollo people search (--city nyc --archetype startup_founder --limit 10)",
@@ -415,12 +465,250 @@ async function main(): Promise<void> {
     return;
   }
 
+  const gmailEnvForCli = (): Record<string, string | undefined> => {
+    const driver = cli.driver?.trim().toLowerCase();
+    if (driver && driver !== "browser_use" && driver !== "playwright_cdp") {
+      throw new Error("--driver must be browser_use or playwright_cdp.");
+    }
+    return {
+      ...process.env,
+      ...(driver ? { MARKETING_GMAIL_DRIVER: driver } : {}),
+      ...(cli.cdpUrl ? { MARKETING_GMAIL_CDP_URL: cli.cdpUrl } : {}),
+    };
+  };
+
+  if (cli.command === "gmail-status") {
+    const [{ GmailLocalAdapter }, { createNetworkCoreBridge }] = await Promise.all([
+      import("./adapters/gmail-draft.ts"),
+      import("./network-bridge.ts"),
+    ]);
+    const env = gmailEnvForCli();
+    const dbFlag = cli.db ?? process.env.NETWORK_DATABASE_URL;
+    const opened = dbFlag?.trim() ? await openStore(dbFlag, clock) : null;
+    try {
+      const bridge = opened ? createNetworkCoreBridge({ sql: opened.store.getSql(), clock, env }) : undefined;
+      const adapter = new GmailLocalAdapter({
+        env,
+        clock,
+        store: opened?.store,
+        runtimeState: opened?.store,
+        bridge,
+        account: cli.account,
+        cdpUrl: cli.cdpUrl,
+      });
+      await adapter.hydrateFromStore();
+      const status = await adapter.getStatus({ probeBrowser: cli.probe });
+      if (cli.json) {
+        console.log(JSON.stringify(status, null, 2));
+      } else {
+        console.log(
+          `Local Gmail (${status.driver}): configured=${status.configured} account=${status.account ?? "(unset)"} status=${status.status} sendEnabled=${status.sendEnabled} warmup=${status.sentToday}/${status.dailyCap} (day ${status.warmupDay})`,
+        );
+        if (status.setupHint) console.log(`  hint: ${status.setupHint}`);
+      }
+      if (!status.configured || status.needsTakeover) process.exitCode = 1;
+    } finally {
+      if (opened) await opened.store.close();
+    }
+    return;
+  }
+
+  if (cli.command === "gmail-draft") {
+    if (!cli.expectedEmail || cli.positionals.length > 0) {
+      throw new Error("Use gmail-draft --expected-email with a single message on stdin after confirming the recipient expects it.");
+    }
+    const [
+      { GmailLocalAdapter, openGmailDraft, readGmailDraft },
+      { createMarketingLeakGuard },
+      { marketingLeakAllowlist },
+      { createNetworkCoreBridge },
+    ] = await Promise.all([
+      import("./adapters/gmail-draft.ts"),
+      import("./policy.ts"),
+      import("./constants.ts"),
+      import("./network-bridge.ts"),
+    ]);
+    const env = gmailEnvForCli();
+    const draft = await readGmailDraft(process.stdin);
+    const leakGuard = createMarketingLeakGuard(env, {
+      allow: [...marketingLeakAllowlist([draft.account], env)],
+    });
+    const dbFlag = cli.db ?? process.env.NETWORK_DATABASE_URL;
+    const opened = dbFlag?.trim() ? await openStore(dbFlag, clock) : null;
+    try {
+      const bridge = opened ? createNetworkCoreBridge({ sql: opened.store.getSql(), clock, env }) : undefined;
+      const adapter = new GmailLocalAdapter({
+        env,
+        clock,
+        store: opened?.store,
+        runtimeState: opened?.store,
+        bridge,
+        account: draft.account,
+        cdpUrl: cli.cdpUrl,
+        leakGuard,
+      });
+      await adapter.hydrateFromStore();
+      const requestedMode = cli.mode?.trim().toLowerCase();
+      if (requestedMode && requestedMode !== "draft" && requestedMode !== "send") {
+        throw new Error("--mode must be draft or send.");
+      }
+      const useAdapterDirect =
+        env["MARKETING_GMAIL_DRIVER"] === "playwright_cdp" ||
+        Boolean(cli.cdpUrl) ||
+        requestedMode === "send" ||
+        cli.attachments.length > 0;
+      if (useAdapterDirect) {
+        const res = await adapter.dispatch({
+          account: draft.account,
+          to: draft.to,
+          subject: draft.subject,
+          text: draft.text,
+          mode: requestedMode === "send" ? "send" : "draft",
+          attachments: cli.attachments,
+          isCommercial: false,
+          forceDryRun: cli.dryRun,
+        });
+        if (!res.ok) throw new Error(res.reason);
+        console.log(cli.json ? JSON.stringify(res, null, 2) : res.reason);
+      } else {
+        const precheck = await adapter.dispatch({
+          account: draft.account,
+          to: draft.to,
+          subject: draft.subject,
+          text: draft.text,
+          mode: "draft",
+          isCommercial: false,
+          forceDryRun: true,
+        });
+        if (!precheck.ok) {
+          throw new Error(precheck.reason);
+        }
+        await openGmailDraft(draft);
+        console.log(cli.json ? JSON.stringify({ ok: true, status: "open_for_review" }) : "Gmail draft is open for review.");
+      }
+    } finally {
+      if (opened) await opened.store.close();
+    }
+    return;
+  }
+
+  if (cli.command === "gmail-send") {
+    const [{ GmailLocalAdapter }, { createNetworkCoreBridge }] = await Promise.all([
+      import("./adapters/gmail-draft.ts"),
+      import("./network-bridge.ts"),
+    ]);
+    const env = gmailEnvForCli();
+    let payload: Record<string, unknown>;
+    if (!process.stdin.isTTY) {
+      const chunks: Uint8Array[] = [];
+      for await (const chunk of process.stdin) {
+        chunks.push(typeof chunk === "string" ? Buffer.from(chunk, "utf8") : Buffer.from(chunk as Uint8Array));
+      }
+      const rawText = Buffer.concat(chunks).toString("utf8").trim();
+      payload = rawText ? (JSON.parse(rawText) as Record<string, unknown>) : {};
+    } else {
+      payload = {
+        account: cli.account,
+        to: cli.to,
+        subject: cli.subject,
+        text: cli.text,
+      };
+    }
+    const requestedMode = (cli.mode ?? (typeof payload["mode"] === "string" ? payload["mode"] : undefined))
+      ?.trim()
+      .toLowerCase();
+    if (requestedMode && requestedMode !== "draft" && requestedMode !== "send") {
+      throw new Error("--mode must be draft or send.");
+    }
+    const resolvedMode: "draft" | "send" =
+      requestedMode === "draft" || cli.dryRun ? "draft" : "send";
+    const dbFlag = cli.db ?? process.env.NETWORK_DATABASE_URL;
+    const opened = dbFlag?.trim() ? await openStore(dbFlag, clock) : null;
+    try {
+      const strField = (key: string, fallback?: string): string =>
+        typeof payload[key] === "string" ? payload[key] : (fallback ?? "");
+      const accountVal = typeof payload["account"] === "string" ? payload["account"] : cli.account;
+      const bridge = opened ? createNetworkCoreBridge({ sql: opened.store.getSql(), clock, env }) : undefined;
+      const adapter = new GmailLocalAdapter({
+        env,
+        clock,
+        store: opened?.store,
+        runtimeState: opened?.store,
+        bridge,
+        account: accountVal,
+        cdpUrl: cli.cdpUrl,
+      });
+      await adapter.hydrateFromStore();
+      const payloadAttachments = Array.isArray(payload["attachments"])
+        ? payload["attachments"].filter((v): v is string => typeof v === "string")
+        : [];
+      const attachments = [...payloadAttachments, ...cli.attachments];
+      const result = await adapter.dispatch({
+        account: accountVal,
+        to: strField("to", cli.to),
+        subject: strField("subject", cli.subject),
+        text: strField("text", cli.text),
+        mode: resolvedMode,
+        attachments: attachments.length > 0 ? attachments : undefined,
+        isCommercial: payload["isCommercial"] === false ? false : !cli.expectedEmail,
+        isCold: payload["isCold"] === true,
+        campaignId: typeof payload["campaignId"] === "string" ? payload["campaignId"] : cli.campaign,
+        forceDryRun: cli.dryRun,
+      });
+      console.log(
+        cli.json
+          ? JSON.stringify(result, null, 2)
+          : `${result.ok ? "OK" : "BLOCKED"} (${result.mode}/${result.status}): ${result.reason}`,
+      );
+      if (!result.ok) process.exitCode = 1;
+    } finally {
+      if (opened) await opened.store.close();
+    }
+    return;
+  }
+
+  if (cli.command === "gmail-poll") {
+    const [{ GmailLocalAdapter }, { createNetworkCoreBridge }] = await Promise.all([
+      import("./adapters/gmail-draft.ts"),
+      import("./network-bridge.ts"),
+    ]);
+    const env = gmailEnvForCli();
+    const dbFlag = cli.db ?? process.env.NETWORK_DATABASE_URL;
+    const opened = dbFlag?.trim() ? await openStore(dbFlag, clock) : null;
+    try {
+      const bridge = opened ? createNetworkCoreBridge({ sql: opened.store.getSql(), clock, env }) : undefined;
+      const adapter = new GmailLocalAdapter({
+        env,
+        clock,
+        store: opened?.store,
+        runtimeState: opened?.store,
+        bridge,
+        account: cli.account,
+        cdpUrl: cli.cdpUrl,
+      });
+      await adapter.hydrateFromStore();
+      const limit = cli.limit ? Math.max(1, Math.min(50, Math.floor(Number(cli.limit)))) : 25;
+      const result = await adapter.pollInbox({ query: cli.query, limit });
+      console.log(
+        cli.json
+          ? JSON.stringify(result, null, 2)
+          : `Gmail poll (${result.status}): scanned=${result.scanned} replies=${result.repliesCount} bounces=${result.bouncesCount} stops=${result.stopsCount} minors=${result.minorsCount}`,
+      );
+      if (!result.ok) process.exitCode = 1;
+    } finally {
+      if (opened) await opened.store.close();
+    }
+    return;
+  }
+
   const dbFlag = cli.db ?? process.env.NETWORK_DATABASE_URL;
   const { requireCityPack } = await import("./city-registry.ts");
   const cityPack = requireCityPack(cli.city ?? "nyc");
   const city = cityPack.code;
 
-  const { store, mode } = await openStore(dbFlag, clock);
+  const { store, mode } = await openStore(dbFlag, clock, {
+    emulate: cli.emulate || process.env.MARKETING_EMULATE === "1",
+  });
 
   try {
     if (cli.command === "seed" || cli.command === "seed-nyc") {
@@ -605,14 +893,27 @@ async function main(): Promise<void> {
     }
 
     if (cli.command === "serve") {
-      const [{ seedCityLaunch }, { DEFAULT_MARKETING_HOST, DEFAULT_MARKETING_PORT }, { createMarketingServer }] =
-        await Promise.all([
-          import("./city-launch-engine.ts"),
-          import("./constants.ts"),
-          import("./server.ts"),
-        ]);
+      const [
+        { seedCityLaunch },
+        { DEFAULT_MARKETING_HOST, DEFAULT_MARKETING_PORT },
+        { createMarketingServer, formatMarketingStartupBanner },
+        { isDeployedEnvironment },
+      ] = await Promise.all([
+        import("./city-launch-engine.ts"),
+        import("./constants.ts"),
+        import("./server.ts"),
+        import("./compliance-runtime.ts"),
+      ]);
+      const deployed = isDeployedEnvironment(process.env);
+      const emulate = !deployed && (cli.emulate || process.env.MARKETING_EMULATE === "1");
+      const seedEnv = emulate
+        ? { ...process.env, MARKETING_ENV: process.env.MARKETING_ENV || "development", MARKETING_MOCK_LLM: "1" }
+        : process.env;
       if ((await store.listCampaigns()).length === 0) {
-        await seedCityLaunch(store, city);
+        const seeded = await seedCityLaunch(store, city, { env: seedEnv });
+        if (emulate && !seeded.campaign.billingArmed) {
+          await store.setRiskDial(seeded.campaign.id, seeded.campaign.riskDial, true);
+        }
       }
       const port = cli.port
         ? Number(cli.port)
@@ -622,8 +923,19 @@ async function main(): Promise<void> {
         clock,
         port,
         hostname: cli.host ?? DEFAULT_MARKETING_HOST,
+        emulate,
       });
-      console.log(`Marketing Command Center (${mode}): ${started.url}/#token=${started.token}`);
+      console.log(
+        formatMarketingStartupBanner(
+          started.url,
+          started.token,
+          mode === "postgres" ? "postgres" : "in-memory",
+          process.env,
+        ),
+      );
+      if (started.mockBaseUrl) {
+        console.log(`Emulated external services: ${started.mockBaseUrl}`);
+      }
       await new Promise<void>((resolveDone) => {
         let done = false;
         const stop = async () => {

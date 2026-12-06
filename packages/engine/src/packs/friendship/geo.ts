@@ -26,15 +26,10 @@ export const FRIENDSHIP_CITY: City = "nyc";
 export const FRIENDS_CITY = FRIENDSHIP_CITY;
 
 export interface Neighborhood {
-  /** Stable slug (an NTA stand-in). */
-  id: string; name: string; borough: Borough; lat: number; lng: number;
-  /** Planning zone: a cluster of nearby neighborhoods (the simulator's within-area baselines). */
+  id: string; name: string; borough: Borough | string; lat: number; lng: number;
   zone: string;
-  /** Relative weight of adults 18-44 living here (sampling weight in the simulator; not used by matching). */
   weight: number;
-  /** Minutes from a door here to a moving train (walk + wait). */
   access: number;
-  /** City id (absent defaults to "nyc"). */
   city?: City;
 }
 
@@ -206,6 +201,12 @@ export function chooseVenue(venues: readonly Venue[], homes: ReadonlyMap<MemberI
 
 const slugId = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
 
+function nonNycDistrictLabel(city: City, zoneId: string): string {
+  const spec = getCity(city);
+  const found = spec?.zones.find(z => z.id === zoneId);
+  return found?.name ?? zoneId;
+}
+
 export function cityNeighborhoods(city: City): readonly Neighborhood[] {
   if (city === "nyc") return NEIGHBORHOODS;
   const spec = getCity(city);
@@ -213,7 +214,7 @@ export function cityNeighborhoods(city: City): readonly Neighborhood[] {
   return spec.neighborhoods.map(n => ({
     id: `${city}_${slugId(n.name)}`,
     name: n.name,
-    borough: "Manhattan" as Borough,
+    borough: nonNycDistrictLabel(city, n.zone),
     lat: n.lat,
     lng: n.lng,
     zone: n.zone,
@@ -240,7 +241,7 @@ export function hoodForCity(city: City, x: string | undefined): Neighborhood | u
   return {
     id: city === "nyc" ? slugId(found.name) : `${city}_${slugId(found.name)}`,
     name: found.name,
-    borough: "Manhattan" as Borough,
+    borough: city === "nyc" ? "Manhattan" : nonNycDistrictLabel(city, found.zone),
     lat: found.lat,
     lng: found.lng,
     zone: found.zone,

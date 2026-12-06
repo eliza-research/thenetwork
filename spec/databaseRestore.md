@@ -111,6 +111,22 @@ pure def sometimesFinishesAfterReplay(restore: Restore): bool = restore.phase ==
 
 The replay source is the source database: the command reads it after the dump is applied and before the backend serves the restored database. The dump is one snapshot, so a source row that the restored database does not have was written after the backup. The shell copies the missing consent events, bans and suppressions at once: the send path, joins and sign-in read them, so no message reaches these people even before the backend runs. It queues each erasure, leave and STOP for the backend, which runs the member's own account erasure, app leave or STOP path and their hooks; the backend registers every forget and erasure hook (the connector grants included) before it runs the queue. A copied ban starts without its projection receipt, and the backend resumes the ban projection; in the same restore transaction the shell removes the banned number's queued texts and revokes the banned person's live shares, as the live ban write does. The backend runs the queue when it starts, before its first tick and before it serves a request; the staff replay route runs the same queue again for the items that could not run. If the source database cannot be read, nothing can be replayed: the operator states it and records the lost window. Changed: the STOP replay used to copy only the consent events, so a member who sent STOP after the backup stayed eligible for matching; and the queue used to wait for a staff call.
 
+### A managed point-in-time restore reads privacy changes from the original service
+
+In managed point-in-time recovery, the operator verifies the two Railway service IDs and the three connection bindings in the runbook. Each connection URL specifies one host, port and database without alternate endpoint settings. Before it creates a scratch database, the command requires the dump manifest to name the recovered service endpoint and checks the PostgreSQL system identifier when the manifest has one. The replay reader must use a different configured endpoint. The recovered server must also be unable to see the reader's active session, even when a connection uses an alias or a different listener. The command checks this again before it copies privacy records. The two services can share a system identifier after physical recovery. These checks apply to the managed procedure. An ordinary logical backup can use its own original database for replay.
+
+```quint
+pure def managedForkMatchesManifest(endpointMatches: bool, systemIdMatches: bool): bool =
+  endpointMatches and systemIdMatches
+
+pure def managedReplayUsesOriginalReader(usesForkEndpoint: bool, usesForkPostmaster: bool): bool =
+  not(usesForkEndpoint or usesForkPostmaster)
+
+pure def lawManagedReplayRequiresSeparateReader(usesForkEndpoint: bool, usesForkPostmaster: bool): bool =
+  managedReplayUsesOriginalReader(usesForkEndpoint, usesForkPostmaster) implies
+    not(usesForkEndpoint) and not(usesForkPostmaster)
+```
+
 ### A source row that the restored database lacks is replayed
 
 New rule (F24): consent events, bans and suppressions are append-only facts. A row that the restored database does not have is copied with its own identifier, so a second replay copies nothing.
@@ -118,6 +134,21 @@ New rule (F24): consent events, bans and suppressions are append-only facts. A r
 ```quint
 pure def replaysSourceRow(inRestored: bool): bool = not(inRestored)
 pure def lawReplayCopiesOnlyMissingRows(inRestored: bool): bool = replaysSourceRow(inRestored) implies not(inRestored)
+```
+
+### A permanent prospect suppression survives a restore
+
+Read permanent prospect suppressions from the original database. Carry each key into the restored database if it has no permanent record for that key, or if the source supplies a different non-empty phone hash. An existing permanent record keeps its reason and any phone hash that the source omits. Remove restored cached prospects that match a permanent suppression by dedupe key or phone hash in the same transaction. Do not copy temporary prospect suppressions from the source. A repeated replay with the same source changes no suppression records.
+
+```quint
+pure def replaysPermanentProspectSuppression(sourcePermanent: bool, restoredPermanent: bool, phoneHashChanged: bool): bool =
+  sourcePermanent and (not(restoredPermanent) or phoneHashChanged)
+
+pure def lawReplayLeavesUnchangedPermanentProspectSuppression(restoredPermanent: bool): bool =
+  restoredPermanent implies not(replaysPermanentProspectSuppression(true, restoredPermanent, false))
+
+pure def lawReplayExcludesTemporaryProspectSuppression(restoredPermanent: bool, phoneHashChanged: bool): bool =
+  not(replaysPermanentProspectSuppression(false, restoredPermanent, phoneHashChanged))
 ```
 
 ### An erasure after the backup is replayed
@@ -170,18 +201,38 @@ pure def lawNoConnectorSchemaNoWait(openForgetItem: bool, connectorHooks: bool):
 
 ### The backend runs the queued replay at start, and each item by one runner until it holds
 
-New rule (F24, after review): a runner takes an item only when it is not done and no other runner holds an unexpired claim on it. An item is done when its change was applied or was already in place. An item that cannot run yet (the phone is on hold, the person has no phone, or the account path refused it) stays open: the start logs an alert, and each later start or staff replay retries it. Before this rule the queue ran only on a staff call, two calls could run one item twice, and a skipped item was marked done for good.
+Rule (F24): a runner takes an item only when it is open, no runner holds an unexpired claim on it, and no earlier item for that person is open. For each person, replay erasure, app leave, STOP, and ban in that order. Replay items of the same kind in queue order. An open item can delay later items for that person across apps. It leaves items for other people eligible. Only the runner that still holds the exact claim for an open item can save its result.
+
+An item is done when its change was applied or was already in place. A phone on hold, a missing phone, or a refusal by the account path leaves the item open for a later start or staff replay. When an operation throws an unexpected error, release its claim and keep the error outcome until the item is done. A later refusal cannot replace that error outcome. The runner still tries independent items.
+
+Before it reports ready, the backend audits the replay and reports the items that stay open. An open unexpected error or an unresolved claim blocks readiness. An expired claim lets another runner take the item, but still blocks readiness until a runner saves a result and clears the claim. Other open refusals can stay for a later retry while the backend starts. Before this rule the queue ran only on a staff call, two calls could run one item twice, and a skipped item was marked done for good.
 
 ```quint
-type ReplayOutcome = ReplayApplied | ReplayAlreadyApplied | ReplayTargetHeld | ReplayTargetWithoutPhone | ReplayRefused
+type ReplayOutcome = ReplayApplied | ReplayAlreadyApplied | ReplayTargetHeld | ReplayTargetWithoutPhone | ReplayRefused | ReplayOperationFailed
 
-pure def replayClaims(done: bool, claimedByOther: bool): bool = not(done) and not(claimedByOther)
+pure val replayKindOrder: List[str] = List("erase", "leave", "stop", "ban")
+pure val replayOperationFailureOutcome = "refused:operation_failed"
+
+pure def replayClaims(done: bool, activeClaim: bool, earlierOpen: bool): bool =
+  not(done) and not(activeClaim) and not(earlierOpen)
+pure def replayCanRecordResult(done: bool, exactClaim: bool): bool = not(done) and exactClaim
 pure def replayItemDone(result: ReplayOutcome): bool = result == ReplayApplied or result == ReplayAlreadyApplied
+pure def replayKeepsOperationFailure(previous: str, result: ReplayOutcome): bool =
+  previous == replayOperationFailureOutcome and not(replayItemDone(result))
+pure def replayReadyAfterBatch(unexpectedOpen: bool, unresolvedClaim: bool): bool = not(unexpectedOpen or unresolvedClaim)
 
-pure def lawOneRunnerPerItem(done: bool): bool = not(replayClaims(done, true))
-pure def lawDoneItemRunsOnce(claimedByOther: bool): bool = not(replayClaims(true, claimedByOther))
+pure def lawOneRunnerPerItem(done: bool, earlierOpen: bool): bool = not(replayClaims(done, true, earlierOpen))
+pure def lawDoneItemRunsOnce(activeClaim: bool, earlierOpen: bool): bool = not(replayClaims(true, activeClaim, earlierOpen))
+pure def lawAnEarlierOpenItemPreventsClaim(done: bool, activeClaim: bool): bool = not(replayClaims(done, activeClaim, true))
+pure def lawOldClaimCannotRecord(done: bool): bool = not(replayCanRecordResult(done, false))
 pure def lawSkippedItemStaysOpen(result: ReplayOutcome): bool =
-  (result == ReplayTargetHeld or result == ReplayTargetWithoutPhone or result == ReplayRefused) implies not(replayItemDone(result))
+  (result == ReplayTargetHeld or result == ReplayTargetWithoutPhone or result == ReplayRefused or result == ReplayOperationFailed) implies not(replayItemDone(result))
+pure def lawFailureStaysUntilDone(result: ReplayOutcome): bool =
+  replayKeepsOperationFailure(replayOperationFailureOutcome, result) == not(replayItemDone(result))
+pure def lawAnOpenFailureBlocksReadiness(unresolvedClaim: bool): bool = not(replayReadyAfterBatch(true, unresolvedClaim))
+pure def lawAnUnresolvedClaimBlocksReadiness(unexpectedOpen: bool): bool = not(replayReadyAfterBatch(unexpectedOpen, true))
+pure def lawOrdinaryOpenRefusalsCanStart(result: ReplayOutcome): bool =
+  (result == ReplayTargetHeld or result == ReplayTargetWithoutPhone or result == ReplayRefused) implies replayReadyAfterBatch(false, false)
 ```
 
 ## Story: Do not send a text again after a restore

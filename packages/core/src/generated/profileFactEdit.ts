@@ -11,6 +11,8 @@ export interface ProfileFactEdit { phase: ProfileFactEditPhase; operation: Profi
 export interface ProfileFactEditStageFacts { direct: boolean; ownerCurrent: boolean; exactFact: boolean; operationAllowed: boolean; validInput: boolean }
 /** Story: Review my facts and approve a specific change / Confirmation must match the current draft and the unchanged saved fact (spec/profileFactEdit.md) */
 export interface ProfileFactEditApplyFacts { direct: boolean; ownerCurrent: boolean; exactDraft: boolean; exactFact: boolean; unchanged: boolean; operationAllowed: boolean; stagedAt: number; now: number }
+/** Story: Review my facts and approve a specific change / Confirmation must match the current draft and the unchanged saved fact (spec/profileFactEdit.md) */
+export type ProfileFactEditDisablesSourceReplayProfileFactEditOperation = Extract<ProfileFactEditOperation, "CorrectFact" | "RemoveFact">;
 
 /** One variant per transition in the spec. */
 export type Event =
@@ -303,7 +305,8 @@ export function parseEvent(x: unknown): Event | undefined {
 //@ skip
 export function parseState(x: unknown): ProfileFactEdit | undefined {
   try {
-    const parsed: ProfileFactEdit | undefined = ((v0: unknown): ProfileFactEdit | undefined => { if (typeof v0 !== "object" || v0 === null || Array.isArray(v0)) return undefined; const o0 = v0 as Record<string, unknown>; if (Object.keys(o0).length !== 3) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "NoProfileFactDraft" || f0_r0 === "AwaitingProfileFactConfirmation" || f0_r0 === "AppliedProfileFactEdit" || f0_r0 === "ClosedProfileFactDraft") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "operation") ? o0["operation"] : undefined; const f0_v1 = (f0_r1 === "CorrectFact" || f0_r1 === "RemoveFact" || f0_r1 === "ChangeFactScope") ? f0_r1 : undefined; if (f0_v1 === undefined) return undefined; const f0_r2 = Object.hasOwn(o0, "stagedAt") ? o0["stagedAt"] : undefined; const f0_v2 = typeof f0_r2 === "number" && Number.isSafeInteger(f0_r2) ? f0_r2 + 0 : undefined; if (f0_v2 === undefined) return undefined; return { phase: f0_v0, operation: f0_v1, stagedAt: f0_v2 }; })(x);
+    const parse_ProfileFactEdit = (v: unknown): ProfileFactEdit | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Object.keys(o0).length !== 3) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "NoProfileFactDraft" || f0_r0 === "AwaitingProfileFactConfirmation" || f0_r0 === "AppliedProfileFactEdit" || f0_r0 === "ClosedProfileFactDraft") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "operation") ? o0["operation"] : undefined; const f0_v1 = (f0_r1 === "CorrectFact" || f0_r1 === "RemoveFact" || f0_r1 === "ChangeFactScope") ? f0_r1 : undefined; if (f0_v1 === undefined) return undefined; const f0_r2 = Object.hasOwn(o0, "stagedAt") ? o0["stagedAt"] : undefined; const f0_v2 = typeof f0_r2 === "number" && Number.isSafeInteger(f0_r2) ? f0_r2 + 0 : undefined; if (f0_v2 === undefined) return undefined; return { phase: f0_v0, operation: f0_v1, stagedAt: f0_v2 }; };
+    const parsed: ProfileFactEdit | undefined = parse_ProfileFactEdit(x);
     return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {
     return undefined;
@@ -324,8 +327,15 @@ export function exact_profileFactEdit(n: number): number {
 
 /** Equality by structure, as Quint and the proof compare records, lists, maps and variants (none holds a set). */
 export function equal_profileFactEdit(a: unknown, b: unknown): boolean {
-  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return a === b;
+  if (a === b) return true;
+  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;
+  if (Array.isArray(a)) {
+    if (!Array.isArray(b) || a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) if (!equal_profileFactEdit(a[i], b[i])) return false;
+    return true;
+  }
+  if (Array.isArray(b)) return false;
   const keys = Object.keys(a);
-  return Array.isArray(a) === Array.isArray(b) && keys.length === Object.keys(b).length
+  return keys.length === Object.keys(b).length
     && keys.every((k) => Object.hasOwn(b, k) && equal_profileFactEdit((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]));
 }

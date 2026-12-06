@@ -431,7 +431,10 @@ export class AlertDispatcher {
 
 export function webhookPoster(url: string, fetchFn: typeof fetch = fetch): (body: Record<string, unknown>) => Promise<boolean> {
   return async body => {
-    const r = await fetchFn(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout(5_000) });
+    const r = await fetchFn(url, {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
+      redirect: "manual", signal: AbortSignal.timeout(5_000),
+    });
     await r.arrayBuffer().catch(() => undefined);
     return r.ok;
   };
@@ -458,7 +461,7 @@ export function createOps(d: OpsDeps) {
     return true;
   });
   const dispatcher = new AlertDispatcher({ store: d.store, post, now: d.now, repeatMs: c.repeatMs, maxPostsPerHour: c.maxPostsPerHour, format: c.webhookUrl ? c.webhookFormat : "json", env: c.env, build: c.build });
-  const ping = d.ping ?? (async (url: string) => (await fetch(url, { signal: AbortSignal.timeout(5_000) })).ok);
+  const ping = d.ping ?? (async (url: string) => (await fetch(url, { redirect: "error", signal: AbortSignal.timeout(5_000) })).ok);
   let last: Omit<OpsMetrics, "alerts"> | undefined;
   const startedAt = d.now();
   let lastRound = -Infinity;

@@ -44,16 +44,48 @@ function startWorker(file: string) {
   };
 }
 
-export function nodeJourney<Event, State, Output>(file: string) {
+export interface FiledReceipt {
+  readonly spec: string;
+  readonly effect: string;
+  readonly step: string | null;
+  readonly event: unknown;
+}
+
+type DispatchOutcome = "accepted" | "refused";
+type DispatchReply =
+  | DispatchOutcome
+  | { readonly outcome: DispatchOutcome; readonly receipts?: readonly FiledReceipt[] };
+
+export interface NodeJourneyOptions {
+  readonly observeReceipts?: boolean;
+}
+
+export function nodeJourney<Event extends { readonly type: string }, State, Output>(
+  file: string,
+  options?: NodeJourneyOptions,
+) {
   let worker: ReturnType<typeof startWorker> | undefined;
+  const receiptsByKey = new Map<string, FiledReceipt[]>();
   return {
     async reset() {
+      receiptsByKey.clear();
       worker ??= startWorker(file);
       await worker.exchange({ method: "reset" });
     },
-    dispatch: (key: string, event: Event) => worker!.exchange<"accepted" | "refused">({ method: "dispatch", key, event }),
+    async dispatch(key: string, event: Event) {
+      const reply = await worker!.exchange<DispatchReply>({ method: "dispatch", key, event });
+      if (typeof reply === "string") {
+        receiptsByKey.delete(key);
+        return reply;
+      }
+      receiptsByKey.set(key, reply.receipts ? [...reply.receipts] : []);
+      return reply.outcome;
+    },
     observe: (key: string) => worker!.exchange<State>({ method: "observe", key }),
     observeOutput: (key: string) => worker!.exchange<Output>({ method: "observeOutput", key }),
+    ...(options?.observeReceipts
+      ? { observeReceipts: (key: string): readonly FiledReceipt[] => receiptsByKey.get(key) ?? [] }
+      : {}),
     async [Symbol.asyncDispose]() {
       await worker?.close();
     },

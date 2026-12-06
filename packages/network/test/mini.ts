@@ -35,10 +35,12 @@ export class Mini {
   net: ConsentNetwork;
   private seq = 0;
   private readonly opts: NetworkOptions;
+  private readonly ctxOverrides?: Pick<NetworkContext, "sendWorkEmail" | "createVideoMeeting">;
 
-  constructor(specs: Spec[], opts: NetworkOptions = {}) {
+  constructor(specs: Spec[], opts: NetworkOptions = {}, ctxOverrides?: Pick<NetworkContext, "sendWorkEmail" | "createVideoMeeting">) {
     const city: City = isCity(opts.city) ? opts.city : "nyc";
     this.opts = { seed: 1, inlineJudge: simulatedReviewJudge({ exceptions: false }), maxNewPerDay: 0, ...opts, engine: { cities: [city], ...opts.engine } };
+    this.ctxOverrides = ctxOverrides;
     for (const s of specs) this.add(s);
     this.net = new ConsentNetwork(this.opts);
     this.net.init(this.ctx());
@@ -83,6 +85,8 @@ export class Mini {
       recordMeeting: m => { this.meetings.push(m); return `mt${this.meetings.length}`; },
       recordBlock: () => {},
       log: (kind, detail) => { this.logs.push({ t: this.clock.now(), kind, detail }); },
+      ...(this.ctxOverrides?.sendWorkEmail ? { sendWorkEmail: this.ctxOverrides.sendWorkEmail } : {}),
+      ...(this.ctxOverrides?.createVideoMeeting ? { createVideoMeeting: this.ctxOverrides.createVideoMeeting } : {}),
     };
   }
 

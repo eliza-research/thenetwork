@@ -228,7 +228,7 @@ export function checkCandidate(s: CandidateSearch, value: number, ordinal: numbe
   const local_7: RankedCandidate = searchHigherRanked(searchDroppedRank(s), local_6.worst);
   const local_8: RankedCandidate = searchHigherRanked(searchDroppedRank(s), local_5);
   const local_9: CandidateSearch = { ...s, checks: exact_candidateSearch(s.checks + 1) };
-  return value < 0 ? local_9 : (s.kept.length < s.limit ? ({ ...local_9, kept: s.kept.concat([local_5]) } as CandidateSearch) : (local_6.worstPosition >= 0 && local_6.worstPosition < s.kept.length && candidateRanksAbove(local_5, local_6.worst) ? ({ ...local_9, kept: (0 <= local_6.worstPosition && local_6.worstPosition < s.kept.length ? s.kept.slice(0, local_6.worstPosition).concat(s.kept.slice(local_6.worstPosition + 1)) : s.kept).concat([local_5]), bestDropped: local_7.value, bestDroppedOrdinal: local_7.ordinal } as CandidateSearch) : ({ ...local_9, bestDropped: local_8.value, bestDroppedOrdinal: local_8.ordinal } as CandidateSearch)));
+  return value < 0 ? local_9 : (s.kept.length < s.limit ? ({ ...local_9, kept: s.kept.concat([local_5]) } as CandidateSearch) : (local_6.worstPosition >= 0 && local_6.worstPosition < s.kept.length && candidateRanksAbove(local_5, local_6.worst) ? ({ ...local_9, kept: removeAt0_candidateSearch(s.kept, local_6.worstPosition).concat([local_5]), bestDropped: local_7.value, bestDroppedOrdinal: local_7.ordinal } as CandidateSearch) : ({ ...local_9, bestDropped: local_8.value, bestDroppedOrdinal: local_8.ordinal } as CandidateSearch)));
 }
 
 /** Story: Keep the best candidates within a fixed number of pair checks / Each check counts once and keeps the candidate only when it ranks among the best (spec/candidateSearch.md) */
@@ -409,7 +409,8 @@ export function parseEvent(x: unknown): Event | undefined {
 export function parseState(x: unknown): CandidateSearch | undefined {
   try {
     const parse_RankedCandidate = (v: unknown): RankedCandidate | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Object.keys(o0).length !== 2) return undefined; const f0_r0 = Object.hasOwn(o0, "value") ? o0["value"] : undefined; const f0_v0 = typeof f0_r0 === "number" && Number.isSafeInteger(f0_r0) ? f0_r0 + 0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "ordinal") ? o0["ordinal"] : undefined; const f0_v1 = typeof f0_r1 === "number" && Number.isSafeInteger(f0_r1) ? f0_r1 + 0 : undefined; if (f0_v1 === undefined) return undefined; return { value: f0_v0, ordinal: f0_v1 }; };
-    const parsed: CandidateSearch | undefined = ((v0: unknown): CandidateSearch | undefined => { if (typeof v0 !== "object" || v0 === null || Array.isArray(v0)) return undefined; const o0 = v0 as Record<string, unknown>; if (Object.keys(o0).length !== 8) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "Idle" || f0_r0 === "Scanning" || f0_r0 === "Exact" || f0_r0 === "Budgeted") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "limit") ? o0["limit"] : undefined; const f0_v1 = typeof f0_r1 === "number" && Number.isSafeInteger(f0_r1) ? f0_r1 + 0 : undefined; if (f0_v1 === undefined) return undefined; const f0_r2 = Object.hasOwn(o0, "budget") ? o0["budget"] : undefined; const f0_v2 = typeof f0_r2 === "number" && Number.isSafeInteger(f0_r2) ? f0_r2 + 0 : undefined; if (f0_v2 === undefined) return undefined; const f0_r3 = Object.hasOwn(o0, "checks") ? o0["checks"] : undefined; const f0_v3 = typeof f0_r3 === "number" && Number.isSafeInteger(f0_r3) ? f0_r3 + 0 : undefined; if (f0_v3 === undefined) return undefined; const f0_r4 = Object.hasOwn(o0, "kept") ? o0["kept"] : undefined; const f0_v4 = ((v1: unknown): RankedCandidate[] | undefined => { if (!Array.isArray(v1)) return undefined; const out1: RankedCandidate[] = new Array(v1.length); for (let i1 = 0; i1 < v1.length; i1++) { if (!(i1 in v1)) return undefined; const r1 = v1[i1]; const item1 = parse_RankedCandidate(r1); if (item1 === undefined) return undefined; out1[i1] = item1; } return out1; })(f0_r4); if (f0_v4 === undefined) return undefined; const f0_r5 = Object.hasOwn(o0, "bestDropped") ? o0["bestDropped"] : undefined; const f0_v5 = typeof f0_r5 === "number" && Number.isSafeInteger(f0_r5) ? f0_r5 + 0 : undefined; if (f0_v5 === undefined) return undefined; const f0_r6 = Object.hasOwn(o0, "bestDroppedOrdinal") ? o0["bestDroppedOrdinal"] : undefined; const f0_v6 = typeof f0_r6 === "number" && Number.isSafeInteger(f0_r6) ? f0_r6 + 0 : undefined; if (f0_v6 === undefined) return undefined; const f0_r7 = Object.hasOwn(o0, "unseenBound") ? o0["unseenBound"] : undefined; const f0_v7 = typeof f0_r7 === "number" && Number.isSafeInteger(f0_r7) ? f0_r7 + 0 : undefined; if (f0_v7 === undefined) return undefined; return { phase: f0_v0, limit: f0_v1, budget: f0_v2, checks: f0_v3, kept: f0_v4, bestDropped: f0_v5, bestDroppedOrdinal: f0_v6, unseenBound: f0_v7 }; })(x);
+    const parse_CandidateSearch = (v: unknown): CandidateSearch | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Object.keys(o0).length !== 8) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "Idle" || f0_r0 === "Scanning" || f0_r0 === "Exact" || f0_r0 === "Budgeted") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "limit") ? o0["limit"] : undefined; const f0_v1 = typeof f0_r1 === "number" && Number.isSafeInteger(f0_r1) ? f0_r1 + 0 : undefined; if (f0_v1 === undefined) return undefined; const f0_r2 = Object.hasOwn(o0, "budget") ? o0["budget"] : undefined; const f0_v2 = typeof f0_r2 === "number" && Number.isSafeInteger(f0_r2) ? f0_r2 + 0 : undefined; if (f0_v2 === undefined) return undefined; const f0_r3 = Object.hasOwn(o0, "checks") ? o0["checks"] : undefined; const f0_v3 = typeof f0_r3 === "number" && Number.isSafeInteger(f0_r3) ? f0_r3 + 0 : undefined; if (f0_v3 === undefined) return undefined; const f0_r4 = Object.hasOwn(o0, "kept") ? o0["kept"] : undefined; const f0_v4 = ((v1: unknown): RankedCandidate[] | undefined => { if (!Array.isArray(v1)) return undefined; const out1: RankedCandidate[] = new Array(v1.length); for (let i1 = 0; i1 < v1.length; i1++) { if (!(i1 in v1)) return undefined; const r1 = v1[i1]; const item1 = parse_RankedCandidate(r1); if (item1 === undefined) return undefined; out1[i1] = item1; } return out1; })(f0_r4); if (f0_v4 === undefined) return undefined; const f0_r5 = Object.hasOwn(o0, "bestDropped") ? o0["bestDropped"] : undefined; const f0_v5 = typeof f0_r5 === "number" && Number.isSafeInteger(f0_r5) ? f0_r5 + 0 : undefined; if (f0_v5 === undefined) return undefined; const f0_r6 = Object.hasOwn(o0, "bestDroppedOrdinal") ? o0["bestDroppedOrdinal"] : undefined; const f0_v6 = typeof f0_r6 === "number" && Number.isSafeInteger(f0_r6) ? f0_r6 + 0 : undefined; if (f0_v6 === undefined) return undefined; const f0_r7 = Object.hasOwn(o0, "unseenBound") ? o0["unseenBound"] : undefined; const f0_v7 = typeof f0_r7 === "number" && Number.isSafeInteger(f0_r7) ? f0_r7 + 0 : undefined; if (f0_v7 === undefined) return undefined; return { phase: f0_v0, limit: f0_v1, budget: f0_v2, checks: f0_v3, kept: f0_v4, bestDropped: f0_v5, bestDroppedOrdinal: f0_v6, unseenBound: f0_v7 }; };
+    const parsed: CandidateSearch | undefined = parse_CandidateSearch(x);
     return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {
     return undefined;
@@ -422,6 +423,12 @@ export function initialHolds(): CandidateSearch {
   return initial;
 }
 
+/** The list without the element at index `i`, or unchanged if outside the list. */
+//@ pure
+export function removeAt0_candidateSearch(xs: RankedCandidate[], i: number): RankedCandidate[] {
+  return 0 <= i && i < xs.length ? xs.slice(0, i).concat(xs.slice(i + 1)) : xs;
+}
+
 /** An integer result, which must be exact: past 2^53 a number is rounded, where Quint's and the proof's integers are not. */
 export function exact_candidateSearch(n: number): number {
   if (!Number.isSafeInteger(n)) throw new RangeError(`an integer result is ${n}, beyond 2^53, where TypeScript cannot hold it exactly`);
@@ -430,8 +437,15 @@ export function exact_candidateSearch(n: number): number {
 
 /** Equality by structure, as Quint and the proof compare records, lists, maps and variants (none holds a set). */
 export function equal_candidateSearch(a: unknown, b: unknown): boolean {
-  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return a === b;
+  if (a === b) return true;
+  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;
+  if (Array.isArray(a)) {
+    if (!Array.isArray(b) || a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) if (!equal_candidateSearch(a[i], b[i])) return false;
+    return true;
+  }
+  if (Array.isArray(b)) return false;
   const keys = Object.keys(a);
-  return Array.isArray(a) === Array.isArray(b) && keys.length === Object.keys(b).length
+  return keys.length === Object.keys(b).length
     && keys.every((k) => Object.hasOwn(b, k) && equal_candidateSearch((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]));
 }

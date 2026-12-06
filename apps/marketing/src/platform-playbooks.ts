@@ -9,10 +9,17 @@ import {
   scrubPartifulTelecomCopy,
 } from "../../../packages/core/src/externalEvents.ts";
 import { RealClock } from "../../../packages/core/src/clock.ts";
+import { craigslistOutboundAllowed } from "../../../packages/core/src/generated/marketingPolicy.ts";
 import type { LeakGuard } from "../../../packages/core/src/guard.ts";
 import { requireCityPack } from "./city-registry.ts";
-import { marketingLeakAllowlist } from "./constants.ts";
-import type { NetworkCoreBridge } from "./network-bridge.ts";
+import type { MarketingComplianceRuntime } from "./compliance-runtime.ts";
+import {
+  detectUnderageText,
+  extractVipSalutation,
+  hasForbiddenSlopCash,
+  marketingLeakAllowlist,
+} from "./constants.ts";
+import { checkContactEmailFence, type NetworkCoreBridge } from "./network-bridge.ts";
 import {
   createMarketingLeakGuard,
   evaluateContactHygiene,
@@ -20,6 +27,7 @@ import {
   isLocalQuietHours,
   keyedContactHash,
   MAX_PLATFORM_REPORT_RISK,
+  PolicyViolationError,
 } from "./policy.ts";
 import type { MarketingStore } from "./store.ts";
 import {
@@ -247,16 +255,16 @@ export interface ReportRiskEvaluationResult {
 }
 
 const PITCH_SLAP_PATTERN =
-  /\b(check\s+out\s+(?:our|my)\s+app|limited\s+spots?|exclusive\s+community|sign\s+up\s+(?:today|now|here)|revolutioniz(?:e|ing)|pick\s+your\s+brain|synerg(?:y|ies)|quick\s+15[\s-]?min(?:ute)?\s+call|calendly|cal\.com|book\s+a\s+demo|referral\s+code|promo\s+code|act\s+now|free\s+trial|guaranteed\s+matches|opportunity\s+for\s+you)\b/i;
+  /\b(check\s+out\s+(?:our|my)\s+app|limited\s+spots?|exclusive\s+community|sign\s+up\s+(?:today|now|here)|revolutioniz(?:e|ing)|pick\s+your\s+brain|synerg(?:y|ies)|quick\s+15[\s-]?min(?:ute)?\s+call|calendly|cal\.com|book\s+a\s+demo|referral\s+code|promo\s+code|act\s+now|free\s+trial|guaranteed\s+matches|opportunity\s+for\s+you|zero\s+strings|delve\s+into|rich\s+tapestry|game[\s-]changer|just\s+checking\s+in|hope\s+this\s+finds\s+you\s+well|bumping\s+this)\b/i;
 
 const INTERNAL_RANKING_OR_CLEF_PATTERN =
   /\b(clef\s*score|clef\s*rating|attractiveness\s*score|looks\s*rating|rated\s+a\s+\d(?:\.\d)?\/10|league\s+tier|status\s+percentile|wealth\s+score)\b/i;
 
 const MINOR_CUE_PATTERN =
-  /\b(high\s*school(?:er)?s?|middle\s*school|under\s*18|15[\s-]?year[\s-]?old|16[\s-]?year[\s-]?old|17[\s-]?year[\s-]?old|prom\s*date|teen\s*dating)\b/i;
+  /\b(high\s*school(?:er)?s?|hs\s+(?:freshman|sophomore|junior|senior|student)|middle\s*school|under\s*18|1[3-7][\s-]?year[\s-]?old|turning\s+18|prom\s*date|teen\s*dating)\b/i;
 
 const ROLE_DISCLOSURE_PATTERN =
-  /\b(matchmaker|setting\s+up|not\s+dating(?:\s+on\s+here)?\s+myself|not\s+looking\s+for\s+myself|not\s+(?:a\s+)?recruit(?:ing(?:\s+agency)?|er)|not\s+selling|organize\s+small)\b/i;
+  /\b(matchmaker|setting\s+up|not\s+dating(?:\s+on\s+here)?\s+myself|not\s+looking\s+for\s+myself|not\s+(?:a\s+)?recruit(?:ing(?:\s+agency)?|er)|not\s+selling|(?:organize|host)\s+small)\b/i;
 
 const SOCIAL_ALLOWED_BRAND_NAME_PATTERN = /\bthe\s+network\b/gi;
 
@@ -301,7 +309,15 @@ export function evaluateReportRisk(input: ReportRiskEvaluationInput): ReportRisk
     flags.push("unsolicited_url_or_brand_spam");
   }
 
-  if (MINOR_CUE_PATTERN.test(fullText) || (/\b1[3-7]\b/.test(fullText) && !parseAdult18PlusAnswer(fullText))) {
+  const hasExplicitMinorAge =
+    /(?:\bi\s*(?:'m|am)\s*|\bim\s+|\bage[d]?\s*[:=]?\s*)(?:[5-9]|1[0-7])\b|\b1[3-7]\s*(?:yo|y\/o|yrs?|years?\s*old)\b/i.test(
+      fullText,
+    );
+  if (
+    MINOR_CUE_PATTERN.test(fullText) ||
+    detectUnderageText(fullText).isMinor ||
+    (hasExplicitMinorAge && !parseAdult18PlusAnswer(fullText))
+  ) {
     score += 35;
     flags.push("minor_or_underage_cue");
   }
@@ -328,6 +344,11 @@ export function evaluateReportRisk(input: ReportRiskEvaluationInput): ReportRisk
   if (PITCH_SLAP_PATTERN.test(fullText)) {
     score += 25;
     flags.push("pitch_slap_or_hype_phrase");
+  }
+
+  if (hasForbiddenSlopCash(fullText)) {
+    score += 40;
+    flags.push("slop_cash_promotion");
   }
 
   if (spec.requiresUpfrontRoleDisclosure && isFirstTouch && !ROLE_DISCLOSURE_PATTERN.test(fullText)) {
@@ -423,14 +444,53 @@ export interface PlatformDraftResult {
   readonly risk: ReportRiskEvaluationResult;
 }
 
+const PEER_REQUIRED_PLATFORMS: ReadonlySet<CanonicalOutreachPlatform> = new Set([
+  "x",
+  "linkedin",
+  "luma",
+]);
+
+const GENERIC_PEER_SUMMARY_RE =
+  /^(?:a\s+)?(?:vetted\s+)?(?:local\s+)?(?:peer|person|friend|someone|contact|member|regular)(?:\s+in\s+.+)?$/i;
+
+export function isValidPeerSummary(peerSummary: string | null | undefined): boolean {
+  const trimmed = peerSummary?.trim() ?? "";
+  if (trimmed.length < 8) return false;
+  if (GENERIC_PEER_SUMMARY_RE.test(trimmed)) return false;
+  return true;
+}
+
+export function assertNotCraigslistOutbound(
+  platform: string,
+  isAutomatedOutbound = true,
+): void {
+  const isCraigslist = platform.trim().toLowerCase() === "craigslist";
+  if (!craigslistOutboundAllowed(isCraigslist, isAutomatedOutbound)) {
+    throw new PolicyViolationError(
+      "CRAIGSLIST_OUTBOUND_FORBIDDEN",
+      "inv_craigslist_zero_outbound",
+      "Automated outbound outreach on Craigslist is strictly forbidden; Craigslist is read-only / inbound applicant screening only.",
+    );
+  }
+}
+
 export function buildPlatformDraft(input: PlatformDraftInput): PlatformDraftResult {
+  assertNotCraigslistOutbound(input.platform, true);
   const pack = requireCityPack(input.city);
   const spec = getPlatformPlaybook(input.platform);
-  const firstName = input.recipientName.trim().split(/\s+/)[0] || "there";
+  const firstName = extractVipSalutation(input.recipientName).firstName;
   const context = input.specificContext.trim().replace(/\.+$/, "");
   const hood = input.neighborhood?.trim() || pack.corridors[0]?.neighborhood || pack.label;
-  const sender = input.senderName?.trim() || "The Operator";
-  const peer = input.peerSummary?.trim() || `a vetted local peer in ${hood}`;
+  const sender = input.senderName?.trim() || "";
+  const signOff = sender ? `\n\n— ${sender}` : "";
+  const peer = input.peerSummary?.trim() ?? "";
+  if (PEER_REQUIRED_PLATFORMS.has(input.platform) && !isValidPeerSummary(peer)) {
+    throw new PolicyViolationError(
+      "MISSING_PEER_SUMMARY",
+      "inv_real_peer_required",
+      `Platform '${input.platform}' draft requires a concrete, non-generic peerSummary (refusing to fabricate a placeholder peer).`,
+    );
+  }
   const day = input.dayLabel?.trim() || "Thursday";
   const time = input.timeLabel?.trim() || "7pm";
   const activity = input.activity?.trim() || "coffee";
@@ -442,17 +502,17 @@ export function buildPlatformDraft(input: PlatformDraftInput): PlatformDraftResu
     case "reddit":
       body =
         input.mode === "opt_in_dm"
-          ? `Hey ${firstName} — thanks for replying on the thread about ${context}. We keep a small 4-5 person 18+ hangout in ${hood} (${day} around ${time}, public cafe, pay your own tab). Happy to save you a spot if timing fits — zero pressure either way.`
-          : `If you're looking for a low-key small group around ${context}, showing up to a consistent 4-5 person public hang in ${hood} beats giant mixers every time. I help organize a quiet 18+ table ${day} around ${time} — reply if you ever want details, totally fine to pass.`;
+          ? `Hey ${firstName} — thanks for replying on the thread about ${context}. We keep a small 4-5 person hangout in ${hood} (${day} around ${time}, public cafe, everyone covers their own tab). Happy to save you a spot if timing fits — no pressure either way.`
+          : `Smaller 4-5 person public hangs around ${context} in ${hood} usually click way faster than giant mixers — picking one consistent weeknight spot and capping the table makes it easy for newcomers to actually talk.`;
       break;
     case "x":
       body =
         input.mode === "opt_in_dm"
-          ? `Awesome ${firstName} — quick context before connecting you: ${peer} is tackling ${context}. Still want me to put you both on a quick thread? Zero strings.`
-          : `Really sharp point on ${context}. Know ${peer} working on the same problem in ${pack.label} — happy to intro you two if a 20-min coffee sounds useful.`;
+          ? `${firstName === "there" ? "Awesome" : `Awesome ${firstName}`} — quick context before connecting you: ${peer} is focused on ${context}. Still want me to put you both on a quick thread? Totally fine either way.`
+          : `Good point on ${context}. Know ${peer} in ${pack.label} working in the same space — happy to connect you two if a quick coffee sounds useful.`;
       break;
     case "linkedin":
-      body = `Hi ${firstName} — read your note on ${context}. Not recruiting or selling anything; happy to connect you with ${peer} in ${hood} if useful, zero pressure.`;
+      body = `Hi ${firstName} — saw your work on ${context}. Not recruiting or selling anything; happy to connect you with ${peer} in ${hood} if useful, no pressure.`;
       break;
     case "tinder":
       body = buildDatingOpenerScript({
@@ -480,25 +540,25 @@ export function buildPlatformDraft(input: PlatformDraftInput): PlatformDraftResu
           });
       break;
     case "hinge":
-      body = `Heads up ${firstName}: I'm a local ${pack.label} matchmaker (not dating myself) — your prompt about ${context} fits someone great I'm setting up. Open to an intro?`;
+      body = `${firstName === "there" ? "Heads up" : `Heads up ${firstName}`}: I'm a local ${pack.label} matchmaker (not dating myself) — your prompt about ${context} fits someone great I'm setting up. Open to an intro?`;
       break;
     case "meetup":
       subject = `${hood} ${activity} group`;
-      body = `Hi ${firstName},\n\nSaw your ${hood} Meetup around ${context}. We have a few reliable 18+ locals in ${pack.label} who always show up and pay their own tab — happy to send 2-3 great regulars your way if you ever want fresh faces, zero strings.\n\n— ${sender}`;
+      body = `Hi ${firstName},\n\nSaw your ${hood} Meetup around ${context}. A few neighborhood regulars in ${pack.label} are looking for a consistent ${activity} group and always cover their own tab — happy to send 2-3 friendly faces your way if you have room.${signOff}`;
       break;
     case "eventbrite":
       subject = `Small ${hood} regular crew`;
-      body = `Hi ${firstName},\n\nCaught your ${hood} Eventbrite session on ${context} — love keeping the room small and real. If you ever want 4-6 reliable 18+ ${pack.label} regulars paying their own way on a quieter night, happy to send a great crew. Zero strings.\n\n— ${sender}`;
+      body = `Hi ${firstName},\n\nCaught your ${hood} Eventbrite session on ${context} — love keeping the room small and real. If you ever have open spots on a quieter weeknight, happy to send 4-6 engaged ${pack.label} guests paying their own way.${signOff}`;
       break;
     case "luma":
       subject = `Seat note for your ${hood} salon`;
-      body = `Hi ${firstName},\n\nSaw your ${hood} Luma session on ${context} — appreciate keeping it sharp and sales-free. If you ever have 1-2 open seats, I know ${peer} who would add a lot to the room. Happy to intro them anytime — zero strings.\n\n— ${sender}`;
+      body = `Hi ${firstName},\n\nSaw your ${hood} Luma session on ${context} — appreciate keeping it sharp and sales-free. If you have 1-2 open seats, I know ${peer} who would add a lot to the table. Happy to intro them anytime.${signOff}`;
       break;
     case "partiful": {
       const rawBody =
         input.mode === "event_listing"
-          ? `Small 18+ neighborhood hangout in ${hood} (${day} ${time}) focused on ${context}. Public cafe, everyone grabs their own refreshments at the counter. Approval required to keep the table balanced.`
-          : `Hi ${firstName}, saw your ${hood} gathering around ${context}. Happy to send 2 reliable 18+ locals who bring warm conversation and always show up on time if you ever want extra company — zero pressure.`;
+          ? `Small neighborhood hangout in ${hood} (${day} ${time}) focused on ${context}. Public cafe, everyone grabs their own coffee or food at the counter. Approval required to keep the table balanced.`
+          : `Hi ${firstName}, saw your ${hood} gathering around ${context}. Happy to send 2 friendly neighbors who show up on time and bring great conversation if you want extra company — no pressure.`;
       body = scrubPartifulTelecomCopy(rawBody).text;
       break;
     }
@@ -550,13 +610,15 @@ export function evaluatePlatformHealth(
   nowMs: number,
 ): PlatformChannelHealth {
   const spec = getPlatformPlaybook(platform);
-  const matching = interactions.filter((i) => i.platform === platform);
+  const matching = interactions
+    .filter((i) => i.platform === platform)
+    .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
   const window = matching.slice(0, 20);
   const dayPrefix = new Date(nowMs).toISOString().slice(0, 10);
   const sentToday = matching.filter(
     (i) =>
       i.direction === "outbound" &&
-      (i.outcome === "sent" || i.outcome === "dry_run" || i.outcome === "replied_positive") &&
+      (i.outcome === "sent" || i.outcome === "replied_positive") &&
       i.createdAt.slice(0, 10) === dayPrefix,
   ).length;
 
@@ -625,6 +687,7 @@ export function evaluatePlatformHealth(
 export interface DispatchPlatformTouchInput {
   readonly store: MarketingStore;
   readonly bridge?: NetworkCoreBridge;
+  readonly compliance?: MarketingComplianceRuntime;
   readonly clock?: Clock;
   readonly env?: Record<string, string | undefined>;
   readonly campaignId?: string | null;
@@ -641,12 +704,41 @@ export interface DispatchPlatformTouchInput {
   readonly explicitUrlRequested?: boolean;
   readonly lockdown?: boolean;
   readonly dryRun?: boolean;
+  readonly socialDispatch?: (req: {
+    platform: CanonicalOutreachPlatform;
+    text: string;
+    title?: string;
+    recipientHandle?: string;
+    isDm: boolean;
+    hasRecordedConsent: boolean;
+    campaignId?: string | null;
+  }) => Promise<{ ok: boolean; externalRef?: string | null; error?: string }>;
+  readonly gmailLocal?: {
+    dispatch(req: {
+      to: string;
+      subject: string;
+      text: string;
+      mode?: "draft" | "send";
+      campaignId?: string;
+      city?: string;
+      isCold?: boolean;
+    }): Promise<{
+      ok: boolean;
+      externalRef?: string | null;
+      externalId?: string;
+      messageId?: string;
+      draftId?: string;
+      reason?: string;
+      error?: string;
+    }>;
+  };
 }
 
 export interface DispatchPlatformTouchResult {
   readonly allowed: boolean;
   readonly reason?: string;
   readonly contactHash: string | null;
+  readonly externalRef?: string | null;
   readonly risk: ReportRiskEvaluationResult;
   readonly health: PlatformChannelHealth;
   readonly interaction?: PlatformInteractionRecord;
@@ -655,14 +747,37 @@ export interface DispatchPlatformTouchResult {
 export async function dispatchPlatformTouch(
   input: DispatchPlatformTouchInput,
 ): Promise<DispatchPlatformTouchResult> {
+  assertNotCraigslistOutbound(input.platform, true);
   const clock = input.clock ?? input.store.clock ?? new RealClock();
   const env = input.env ?? process.env;
   const nowMs = clock.now();
   const spec = getPlatformPlaybook(input.platform);
+  const identifierKind = input.identifierKind ?? "handle";
+  const normalizedHandle =
+    identifierKind === "handle"
+      ? input.contactIdentifier
+          .trim()
+          .toLowerCase()
+          .replace(new RegExp(`^${input.platform}:`), "")
+          .replace(/^@+/, "")
+      : "";
   const contactHash = keyedContactHash(
-    input.identifierKind ?? "handle",
-    input.contactIdentifier,
+    identifierKind,
+    identifierKind === "handle" ? normalizedHandle : input.contactIdentifier,
     env,
+  );
+  const candidateSuppressionHashes = Array.from(
+    new Set(
+      [
+        contactHash,
+        identifierKind === "handle" && normalizedHandle
+          ? keyedContactHash("handle", `${input.platform}:${normalizedHandle}`, env)
+          : null,
+        identifierKind === "handle" && normalizedHandle
+          ? keyedContactHash("handle", `${input.platform}:@${normalizedHandle}`, env)
+          : null,
+      ].filter((h): h is string => Boolean(h)),
+    ),
   );
 
   const recentInteractions = await input.store.listPlatformInteractions({
@@ -711,19 +826,63 @@ export async function dispatchPlatformTouch(
     };
   }
 
-  const suppression = await input.store.isContactSuppressed(contactHash);
+  let suppression: Awaited<ReturnType<MarketingStore["isContactSuppressed"]>> = null;
+  for (const candidateHash of candidateSuppressionHashes) {
+    suppression = await input.store.isContactSuppressed(candidateHash);
+    if (suppression) break;
+  }
+  if (!suppression && identifierKind === "phone" && typeof input.store.isPhoneHashSuppressed === "function") {
+    if (await input.store.isPhoneHashSuppressed(contactHash)) {
+      suppression = {
+        contactHash,
+        reason: "phone_globally_suppressed",
+        sourceChannel: input.platform,
+        isMinor: false,
+        suppressedAt: new Date(nowMs).toISOString(),
+      };
+    }
+  }
+  const complianceChecks: Array<{
+    readonly suppressed: boolean;
+    readonly isMinor: boolean;
+    readonly reason?: string;
+  }> = [];
+  if (input.compliance) {
+    complianceChecks.push(
+      input.compliance.isContactSuppressedValue({
+        kind: identifierKind,
+        value: input.contactIdentifier,
+      }),
+    );
+    if (identifierKind === "handle" && normalizedHandle) {
+      for (const candidate of [
+        normalizedHandle,
+        `${input.platform}:${normalizedHandle}`,
+        `${input.platform}:@${normalizedHandle}`,
+      ]) {
+        complianceChecks.push(
+          input.compliance.isContactSuppressedValue({
+            kind: "handle",
+            value: candidate,
+          }),
+        );
+      }
+    }
+  }
+  const complianceHit = complianceChecks.find((c) => c.suppressed);
   let bridgeBlocked = false;
   let bridgeMinor = false;
   let bridgeStopped = false;
   let bridgeReason: string | undefined;
   if (input.bridge) {
-    const verdict = await input.bridge.checkContactFence({
-      ...(input.identifierKind === "email"
-        ? { email: input.contactIdentifier }
-        : input.identifierKind === "phone"
-          ? { phone: input.contactIdentifier, phoneHash: contactHash }
-          : { handleHash: contactHash }),
-    });
+    const verdict =
+      identifierKind === "email"
+        ? await checkContactEmailFence(input.bridge, input.store, contactHash, input.contactIdentifier)
+        : await input.bridge.checkContactFence(
+            identifierKind === "phone"
+              ? { phone: input.contactIdentifier, phoneHash: contactHash }
+              : { handleHash: contactHash },
+          );
     if (!verdict.allowed) {
       bridgeBlocked = true;
       bridgeMinor = verdict.knownMinor;
@@ -732,8 +891,12 @@ export async function dispatchPlatformTouch(
     }
   }
 
-  const isKnownMinor = Boolean(suppression?.isMinor) || bridgeMinor;
-  const isStopped = bridgeStopped || Boolean(suppression?.reason.includes("stop"));
+  const isKnownMinor =
+    Boolean(suppression?.isMinor) || bridgeMinor || Boolean(complianceHit?.isMinor);
+  const isStopped =
+    bridgeStopped ||
+    Boolean(complianceHit && !complianceHit.isMinor) ||
+    Boolean(suppression?.reason.includes("stop"));
   const isBanned =
     (bridgeBlocked && !bridgeMinor && !bridgeStopped) ||
     Boolean(suppression && !suppression.isMinor && !suppression.reason.includes("stop"));
@@ -791,6 +954,74 @@ export async function dispatchPlatformTouch(
     };
   }
 
+  const isDryRun = input.dryRun !== false;
+  let externalRef: string | null = null;
+  if (!isDryRun) {
+    if (input.identifierKind === "email" && input.gmailLocal) {
+      const res = await input.gmailLocal.dispatch({
+        to: input.contactIdentifier,
+        subject: input.subject ?? `Quick note (${input.city.toUpperCase()})`,
+        text: input.bodyText,
+        mode: "send",
+        campaignId: input.campaignId ?? undefined,
+        city: input.city,
+        isCold,
+      });
+      if (!res.ok) {
+        const interaction = await input.store.recordPlatformInteraction({
+          campaignId: input.campaignId ?? null,
+          platform: input.platform,
+          channelAccountId: input.channelAccountId ?? null,
+          contactHash,
+          direction: "outbound",
+          interactionKind: input.interactionKind,
+          reportRiskScore: risk.score,
+          outcome: "blocked_policy",
+        });
+        return {
+          allowed: false,
+          reason: res.reason ?? res.error ?? "gmail_local_dispatch_failed",
+          contactHash,
+          risk,
+          health,
+          interaction,
+        };
+      }
+      externalRef = res.externalRef ?? res.messageId ?? res.draftId ?? res.externalId ?? null;
+    } else if (input.socialDispatch) {
+      const res = await input.socialDispatch({
+        platform: input.platform,
+        text: input.bodyText,
+        title: input.subject,
+        recipientHandle: input.contactIdentifier,
+        isDm: input.interactionKind.includes("dm"),
+        hasRecordedConsent: !isCold,
+        campaignId: input.campaignId ?? null,
+      });
+      if (!res.ok) {
+        const interaction = await input.store.recordPlatformInteraction({
+          campaignId: input.campaignId ?? null,
+          platform: input.platform,
+          channelAccountId: input.channelAccountId ?? null,
+          contactHash,
+          direction: "outbound",
+          interactionKind: input.interactionKind,
+          reportRiskScore: risk.score,
+          outcome: "blocked_policy",
+        });
+        return {
+          allowed: false,
+          reason: res.error ?? "platform_transport_dispatch_failed",
+          contactHash,
+          risk,
+          health,
+          interaction,
+        };
+      }
+      externalRef = res.externalRef ?? null;
+    }
+  }
+
   const interaction = await input.store.recordPlatformInteraction({
     campaignId: input.campaignId ?? null,
     platform: input.platform,
@@ -799,7 +1030,7 @@ export async function dispatchPlatformTouch(
     direction: "outbound",
     interactionKind: input.interactionKind,
     reportRiskScore: risk.score,
-    outcome: input.dryRun !== false ? "dry_run" : "sent",
+    outcome: isDryRun ? "dry_run" : "sent",
   });
   await input.store.recordContactTouchpoint({
     contactHash,
@@ -812,6 +1043,7 @@ export async function dispatchPlatformTouch(
   return {
     allowed: true,
     contactHash,
+    ...(externalRef ? { externalRef } : {}),
     risk,
     health,
     interaction,

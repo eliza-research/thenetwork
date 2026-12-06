@@ -19,6 +19,12 @@ export interface SiteAnswer { status: number; noStore: boolean; hasBody: boolean
 export type OptInWay = "OptInOnJoinPage" | "OptInInAgent" | "OptInByText";
 /** Story: Let my agent read the signup skill from the site / Skill files are plain text that any origin can read (spec/sitePages.md) */
 export type SkillDoc = "RootSkill" | "CatalogIndex" | "CatalogSkill";
+/** Story: Read the pages of the site / Each one-step page is on the sites that can do its step (spec/sitePages.md) */
+export type OneStepPageSitePage = Extract<SitePage, "PhonePage" | "LanesPage" | "HomeHelpPage" | "PhotosAddPage" | "PhotosCheckPage" | "PhotosMinePage" | "PhotosViewPage">;
+/** Story: Old links never open a retired page / A retired path answers with no page and is never cached (spec/sitePages.md) */
+export type RetiredRouteSiteRoute = Extract<SiteRoute, "RefuseRetired" | "RedirectToLanding" | "RefuseMethod">;
+/** Story: Old links never open a retired page / An unknown path shows the not-found page and every served page exists (spec/sitePages.md) */
+export type ServesPageSiteRoute = Extract<SiteRoute, "ServeLanding" | "ServePrivacy" | "ServeTerms" | "ServeJoin" | "ServeUpdateHandoff" | "ServeNotFound" | "ServePhone" | "ServeLanes" | "ServeHomeHelp" | "ServePhotosAdd" | "ServePhotosCheck" | "ServePhotosMine" | "ServePhotosView">;
 
 /** Story: Read the pages of the site / Every site serves public pages and each special page has one site (spec/sitePages.md) */
 export const sitePageList: SitePage[] = ["LandingPage", "PrivacyPage", "TermsPage", "NotFoundPage", "JoinPage", "UpdateHandoffPage", "PhonePage", "LanesPage", "HomeHelpPage", "PhotosAddPage", "PhotosCheckPage", "PhotosMinePage", "PhotosViewPage"];
@@ -110,7 +116,7 @@ export function footerOf(page: SitePage): SitePage[] {
 //@ pure
 export function lawEveryFooterIsPrivacyThenTerms(app: brandIdentity_AppKey, page: SitePage): boolean {
   //@ ensures \result === true
-  return !siteHasPage(app, page) || (footerOf(page).length === 2 && (0 <= 0 && 0 < footerOf(page).length ? footerOf(page)[0] : "NotFoundPage") === "PrivacyPage" && (0 <= 1 && 1 < footerOf(page).length ? footerOf(page)[1] : "NotFoundPage") === "TermsPage");
+  return !siteHasPage(app, page) || (footerOf(page).length === 2 && nthOr0_sitePages(footerOf(page), 0, "NotFoundPage") === "PrivacyPage" && nthOr0_sitePages(footerOf(page), 1, "NotFoundPage") === "TermsPage");
 }
 
 /** Story: Read the pages of the site / Every page links the privacy policy and the terms in its footer (spec/sitePages.md) */
@@ -334,4 +340,10 @@ export function lawBackendPathsAreForwarded(app: brandIdentity_AppKey, method: R
 export function lawRetiredPathsNeverReachTheBackend(app: brandIdentity_AppKey, method: RequestMethod): boolean {
   //@ ensures \result === true
   return routeFor(app, "SettingsPath", method) !== "ForwardToBackend" && routeFor(app, "JoinPath", method) !== "ForwardToBackend";
+}
+
+/** The element at index `i`, or `otherwise` if outside the list. */
+//@ pure
+export function nthOr0_sitePages(xs: SitePage[], i: number, otherwise: SitePage): SitePage {
+  return 0 <= i && i < xs.length ? xs[i] : otherwise;
 }

@@ -40,8 +40,8 @@ export const describeBookingStart = (at: number, tz: string = NY): string => {
 };
 
 const LOCAL_START = "(\\d{4}-\\d{2}-\\d{2} (?:[01]\\d|2[0-3]):[0-5]\\d)";
-const REQUEST = new RegExp(`^RESCHEDULE ${LOCAL_START} TO ${LOCAL_START}$`, "i");
-const VOTE = /^RESCHEDULE (YES|NO) ([a-p]{16})$/i;
+const REQUEST = new RegExp(`^RESCHEDULE ${LOCAL_START} TO ${LOCAL_START}[.!]?$`, "i");
+const VOTE = /^RESCHEDULE (YES|NO) ([a-p]{16})[.!]?$/i;
 
 const NATURAL_DAY_TOKEN = "sunday|sun|monday|mon|tuesday|tues|tue|wednesday|weds|wed|thursday|thurs|thur|thu|friday|fri|saturday|sat|today|tomorrow|tmrw|tmr";
 const NATURAL_TIME_TOKEN = "\\d{1,2}(?::[0-5]\\d)?\\s*(?:a\\.?m\\.?|p\\.?m\\.?)?";
@@ -106,19 +106,25 @@ function nextLocalOccurrence(
     const two = (n: number) => String(n).padStart(2, "0");
     const stamp = `${day.getUTCFullYear()}-${two(day.getUTCMonth() + 1)}-${two(day.getUTCDate())} ${two(clock.hour)}:${two(clock.minute)}`;
     const at = exactLocalStart(stamp, tz);
-    if (at !== undefined && at > minMs) return at;
+    if (at === undefined || at > minMs) return at;
   }
   return undefined;
+}
+
+interface NaturalRescheduleRequestContext {
+  now: number;
+  receivedAt?: number;
+  tz?: string;
+  bookings?: readonly { meetingAt?: number }[];
 }
 
 /** Parse a natural 12-hour reschedule request ("move Thursday to Friday at 7", "can we push Friday to Saturday at 6:30pm"). */
 export function parseNaturalRescheduleRequest(
   raw: string,
-  now: number,
-  tz: string = NY,
-  bookings?: readonly { meetingAt?: number }[],
+  { now, receivedAt = now, tz = NY, bookings }: NaturalRescheduleRequestContext,
 ): Extract<RescheduleCommand, { kind: "request" }> | undefined {
-  const text = raw.trim().replace(/[‘’ʼ]/g, "'").replace(/\s+/g, " ");
+  const dateAnchor = Math.min(receivedAt, now);
+  const text = naturalRescheduleText(raw);
   const withOrig = NATURAL_RESCHEDULE_WITH_ORIG.exec(text);
   const single = withOrig ? undefined : NATURAL_RESCHEDULE_SINGLE.exec(text);
   const match = withOrig ?? single;
@@ -132,7 +138,7 @@ export function parseNaturalRescheduleRequest(
   let origEvening = true;
 
   if (withOrig?.groups?.origDay) {
-    const origTarget = resolveNaturalDayTarget(withOrig.groups.origDay, now, tz);
+    const origTarget = resolveNaturalDayTarget(withOrig.groups.origDay, dateAnchor, tz);
     if (!origTarget) return undefined;
     const origClock = withOrig.groups.origTime ? parse12hClock(withOrig.groups.origTime, true) : undefined;
     if (withOrig.groups.origTime && !origClock) return undefined;
@@ -141,8 +147,8 @@ export function parseNaturalRescheduleRequest(
         const lp = localParts(at, tz);
         if (lp.weekday !== origTarget.weekday) return false;
         if (origTarget.dayOffset !== undefined) {
-          const nowLp = localParts(now, tz);
-          const expected = new Date(Date.UTC(nowLp.year, nowLp.month - 1, nowLp.day + origTarget.dayOffset));
+          const anchor = localParts(dateAnchor, tz);
+          const expected = new Date(Date.UTC(anchor.year, anchor.month - 1, anchor.day + origTarget.dayOffset));
           if (lp.year !== expected.getUTCFullYear() || lp.month !== expected.getUTCMonth() + 1 || lp.day !== expected.getUTCDate()) return false;
         }
         if (origClock && (lp.hour !== origClock.hour || lp.minute !== origClock.minute)) return false;
@@ -152,14 +158,14 @@ export function parseNaturalRescheduleRequest(
       originalAt = matching[0]!;
     } else {
       const fallbackClock = origClock ?? (match.groups.propTime ? parse12hClock(match.groups.propTime, true) : undefined) ?? { hour: 19, minute: 0 };
-      originalAt = nextLocalOccurrence(withOrig.groups.origDay, fallbackClock, now, tz, now);
+      originalAt = nextLocalOccurrence(withOrig.groups.origDay, fallbackClock, dateAnchor, tz, dateAnchor);
     }
   } else {
     if (upcoming.length !== 1) return undefined;
     originalAt = upcoming[0]!;
   }
 
-  if (originalAt === undefined) return undefined;
+  if (originalAt === undefined || originalAt <= now) return undefined;
   const origParts = localParts(originalAt, tz);
   origEvening = origParts.hour >= 16;
   const propClock = match.groups.propTime
@@ -167,11 +173,20 @@ export function parseNaturalRescheduleRequest(
     : { hour: origParts.hour, minute: origParts.minute };
   if (!propClock) return undefined;
 
-  const proposedAt = nextLocalOccurrence(match.groups.propDay, propClock, now, tz, now);
-  if (proposedAt === undefined || proposedAt === originalAt) return undefined;
+  const proposedAt = nextLocalOccurrence(match.groups.propDay, propClock, dateAnchor, tz, dateAnchor);
+  if (proposedAt === undefined || proposedAt <= now || proposedAt === originalAt) return undefined;
   // Keep natural proposals within a reasonable 14-day horizon from originalAt/now.
   if (proposedAt > Math.max(now, originalAt) + 14 * DAY) return undefined;
   return { kind: "request", originalAt, proposedAt };
+}
+
+function naturalRescheduleText(raw: string): string {
+  return raw.trim().replace(/[‘’ʼ]/g, "'").replace(/\s+/g, " ");
+}
+
+export function parseNamedRescheduleRequest(raw: string, context: Required<NaturalRescheduleRequestContext>): RescheduleCommand | undefined {
+  if (!NATURAL_RESCHEDULE_WITH_ORIG.test(naturalRescheduleText(raw))) return;
+  return parseNaturalRescheduleRequest(raw, context) ?? { kind: "format" };
 }
 
 /** Accept a bare YES/NO reply when a member has exactly one pending reschedule offer. */
@@ -213,7 +228,7 @@ export function parseRescheduleCommand(raw: string, tz: string = NY, ctx?: Resch
       if (originalAt !== undefined && proposedAt !== undefined) return { kind: "request", originalAt, proposedAt };
     }
     if (ctx?.now !== undefined) {
-      const natural = parseNaturalRescheduleRequest(text, ctx.now, tz, ctx.bookings);
+      const natural = parseNaturalRescheduleRequest(text, { now: ctx.now, tz, bookings: ctx.bookings });
       if (natural) return natural;
     }
     return { kind: "format" };
@@ -223,7 +238,7 @@ export function parseRescheduleCommand(raw: string, tz: string = NY, ctx?: Resch
     if (singleVote) return singleVote;
   }
   if (ctx?.now !== undefined) {
-    const natural = parseNaturalRescheduleRequest(text, ctx.now, tz, ctx.bookings);
+    const natural = parseNaturalRescheduleRequest(text, { now: ctx.now, tz, bookings: ctx.bookings });
     if (natural) return natural;
   }
   return undefined;
@@ -232,9 +247,11 @@ export function parseRescheduleCommand(raw: string, tz: string = NY, ctx?: Resch
 const SIMPLE_VOTE_YES = /^(?:yes|yeah|yep|yup|ya|sure|sounds?\s+good|works?(?:\s+for\s+me)?|that\s+works|perfect|great|ok|okay|fine\s+by\s+me|all\s+good|👍)[.!\s]*$/i;
 const SIMPLE_VOTE_NO = /^(?:no|nope|nah|can'?t(?:\s+make\s+it)?|cannot|doesn'?t\s+work|won'?t\s+work|keep\s+(?:the\s+)?original|decline|pass)[.!\s]*$/i;
 const NATURAL_RESCHEDULE_CUE = /\b(?:reschedule|re-schedule|move\s+(?:it|our|the|this)|push\s+(?:it|back|our|the)|shift\s+(?:it|our|the)|bump\s+(?:it|our|the)|change\s+(?:the\s+)?(?:time|day)|can\s+we\s+do|could\s+we\s+do|how\s+about|different\s+(?:time|day))\b/i;
-const RELATIVE_SHIFT_RX = /\b(?:(an?|one|\d{1,2})\s*(?:hours?|hrs?|hr)\b(?:\s*(?:and\s*)?(\d{1,2})\s*(?:minutes?|mins?|min|m)\b)?|(?:(\d{1,2})\s*(?:minutes?|mins?|min|m)\b))\s*(later|back|earlier)\b/i;
-const RELATIVE_SHIFT_PREFIX_RX = /\b(?:push|move|shift|bump)\s+(?:(?:it|our|the|this)(?:\s+(?:meeting|meetup|date|plan))?\s+)?(back|earlier|later)\s+(?:by\s+)?(?:(an?|one|\d{1,2})\s*(?:hours?|hrs?|hr)\b(?:\s*(?:and\s*)?(\d{1,2})\s*(?:minutes?|mins?|min|m)\b)?|(?:(\d{1,2})\s*(?:minutes?|mins?|min|m)\b))/i;
-const CLOCK_TIME_RX = /\b(?:at\s+)?(\d{1,2})(?::([0-5]\d))?\s*(am|pm|a\.m\.|p\.m\.)\b|\b(?:(?:at|to)\s+)([01]?\d|2[0-3]):([0-5]\d)\b/i;
+const RELATIVE_SHIFT_RX = /\b(?:(half)\s+(?:an?\s+)?(?:hours?|hrs?|hr)\b(?:\s*(?:and\s*)?(?:((?<![\d.])\d{1,2})\s*(?:minutes?|mins?|min|m)\b|a\s+half\b))?|(an?|one|(?<![\d.])\d{1,2}(?:\.\d+)?)\s*(?:hours?|hrs?|hr)\b(?:\s*(?:and\s*)?(?:((?<![\d.])\d{1,2})\s*(?:minutes?|mins?|min|m)\b|a\s+half\b))?|(?:((?<![\d.])\d{1,2})\s*(?:minutes?|mins?|min|m)\b))\s*(later|back|earlier|up)\b/i;
+const RELATIVE_SHIFT_PREFIX_RX = /\b(?:push|move|shift|bump)\s+(?:(?:it|our|the|this)(?:\s+(?:meeting|meetup|date|plan))?\s+)?(back|earlier|later|up)\s+(?:by\s+)?(?:(half)\s+(?:an?\s+)?(?:hours?|hrs?|hr)\b(?:\s*(?:and\s*)?(?:((?<![\d.])\d{1,2})\s*(?:minutes?|mins?|min|m)\b|a\s+half\b))?|(an?|one|(?<![\d.])\d{1,2}(?:\.\d+)?)\s*(?:hours?|hrs?|hr)\b(?:\s*(?:and\s*)?(?:((?<![\d.])\d{1,2})\s*(?:minutes?|mins?|min|m)\b|a\s+half\b))?|(?:((?<![\d.])\d{1,2})\s*(?:minutes?|mins?|min|m)\b))/i;
+const NEGATED_SHIFT_RX = /\b(?:don['’]?t|do\s+not|can['’]?t|cannot|won['’]?t|shouldn['’]?t|never|no\s+need\s+to|(?<!why\s+)not)\s+(?:want\s+to\s+|need\s+to\s+)?(?:push|move|shift|bump)\b[^.!?,]*$/i;
+const HALF_TAIL_RX = /\band\s+a\s*$/i;
+const CLOCK_TIME_RX = /\b(?:at\s+)?(\d{1,2})(?::([0-5]\d))?\s*(?:(?:to|-|–)\s*(\d{1,2})(?::[0-5]\d)?\s*)?(am|pm|a\.m\.|p\.m\.)\b|\b(?:(?:at|to)\s+)([01]?\d|2[0-3]):([0-5]\d)\b/i;
 const DAYPART_HOUR: [RegExp, number][] = [
   [/\b(?:morning|breakfast)\b/i, 10],
   [/\b(?:noon|lunch|midday)\b/i, 12],
@@ -242,28 +259,41 @@ const DAYPART_HOUR: [RegExp, number][] = [
   [/\b(?:evening|dinner|tonight|night)\b/i, 19],
 ];
 const DAY_REF_RX = /\b(today|tonight|tomorrow|tmrw|tmr|(?:next\s+)?(?:sunday|sun|monday|mon|tuesday|tues|tue|wednesday|weds|wed|thursday|thurs|thur|thu|friday|fri|saturday|sat))\b/i;
+const REFUSED_DAY_BEFORE_RX = /(?:(?<!\bwhy\s+)\bnot|\binstead\s+of|\b(?:can['’]?t|cannot|can\s+not|won['’]?t)\s+(?:do|make)(?:\s+it)?)\s*$/i;
+const REFUSED_DAY_AFTER_RX = /^(?:\s+(?:morning|afternoon|evening|night))?(?:\s+(?:at\s+)?\d{1,2}(?::[0-5]\d)?\s*(?:am|pm|a\.m\.|p\.m\.)?)?(?:\s+(?:doesn['’]?t|does\s+not|won['’]?t|isn['’]?t|is\s+not|no\s+longer)\s+(?:works?|good)\b|(?:\s+is|['’]s)\s+(?:bad|out|booked|full|(?:no|not)\s+good)\b)/i;
+const REFUSED_CLAUSE_END_RX = /[,.;!?]|\b(?:but|how about|what about|can we|could we)\b/i;
 const ISO_PROPOSED_RX = /\b(\d{4}-\d{2}-\d{2})(?:\s+(?:at\s+)?|\s+)([01]?\d|2[0-3]):([0-5]\d)\b/i;
 const TARGET_AFTER_TO_RX = /\bto\s+(?:at\s+)?(?:\d{4}-\d{2}-\d{2}|(?:next\s+)?(?:today|tonight|tomorrow|tmrw|tmr|sunday|sun|monday|mon|tuesday|tues|tue|wednesday|weds|wed|thursday|thurs|thur|thu|friday|fri|saturday|sat)|\d{1,2}(?::[0-5]\d)?\s*(?:am|pm|a\.m\.|p\.m\.)|[01]?\d:[0-5]\d|2[0-3]:[0-5]\d|morning|breakfast|noon|lunch|midday|afternoon|evening|dinner|night)\b[\s\S]*$/i;
 
-function parseClockHourMinute(text: string): { hour: number; minute: number } | undefined {
+function parseClockTime(text: string, preferEvening = true): { hour: number; minute: number } | undefined {
   const m = CLOCK_TIME_RX.exec(text);
   if (m) {
-    if (m[1] !== undefined && m[3] !== undefined) {
+    if (m[1] !== undefined && m[4] !== undefined) {
       let hour = Number(m[1]);
       const minute = m[2] ? Number(m[2]) : 0;
-      const mer = m[3].toLowerCase().startsWith("p") ? "pm" : "am";
+      const mer = m[4].toLowerCase().startsWith("p") ? "pm" : "am";
       if (hour < 1 || hour > 12) return undefined;
       if (mer === "pm" && hour < 12) hour += 12;
       if (mer === "am" && hour === 12) hour = 0;
+      if (m[3] !== undefined && mer === "pm" && hour > Number(m[3]) % 12 + 12) hour -= 12;
       return { hour, minute };
     }
-    if (m[4] !== undefined && m[5] !== undefined) {
-      return { hour: Number(m[4]), minute: Number(m[5]) };
+    if (m[5] !== undefined && m[6] !== undefined) {
+      if (m[5].startsWith("0") || Number(m[5]) >= 13) return { hour: Number(m[5]), minute: Number(m[6]) };
+      return parse12hClock(`${m[5]}:${m[6]}`, preferEvening);
     }
   }
+  return undefined;
+}
+
+function parseClockHourMinute(text: string, preferEvening = true): { hour: number; minute: number } | undefined {
+  const clock = parseClockTime(text, preferEvening);
+  if (clock) return clock;
   for (const [rx, hour] of DAYPART_HOUR) {
     if (rx.test(text)) return { hour, minute: 0 };
   }
+  const bare = /(?:\bat\s+|\b(?:sunday|sun|monday|mon|tuesday|tues|tue|wednesday|weds|wed|thursday|thurs|thur|thu|friday|fri|saturday|sat|today|tonight|tomorrow|tmrw|tmr)\s+)(\d{1,2}(?::[0-5]\d)?)\s*[.!?]*$/i.exec(text);
+  if (bare) return parse12hClock(bare[1]!, preferEvening);
   return undefined;
 }
 
@@ -273,6 +303,20 @@ function addLocalDays(anchorMs: number, deltaDays: number, hour: number, minute:
   const two = (n: number) => String(n).padStart(2, "0");
   const stamp = `${day.getUTCFullYear()}-${two(day.getUTCMonth() + 1)}-${two(day.getUTCDate())} ${two(hour)}:${two(minute)}`;
   return exactLocalStart(stamp, tz);
+}
+
+function targetFollowsTo(before: string, originalAt: number, nowMs: number, tz: string): boolean {
+  const from = /\bfrom\s+([^,.;!?]*)$/i.exec(before)?.[1];
+  if (from !== undefined && (DAY_REF_RX.test(from) || parseClockTime(from) !== undefined)) return true;
+  const orig = localParts(originalAt, tz);
+  const day = DAY_REF_RX.exec(before)?.[1]!.toLowerCase().replace(/^next\s+/, "");
+  if (day !== undefined) {
+    const offset = day === "today" || day === "tonight" ? 0 : day === "tomorrow" || day === "tmrw" || day === "tmr" ? 1 : undefined;
+    const weekday = offset === undefined ? DAY_TO_LOCAL_WEEKDAY[day] : localParts(addLocalDays(nowMs, offset, 12, 0, tz) ?? nowMs, tz).weekday;
+    if (weekday !== orig.weekday) return false;
+  }
+  const clock = parseClockTime(before);
+  return clock === undefined || (clock.hour === orig.hour && clock.minute === orig.minute);
 }
 
 export interface NaturalRescheduleOptions {
@@ -303,7 +347,8 @@ export function parseNaturalReschedule(raw: string, opts: NaturalRescheduleOptio
   if (!hasCue) return undefined;
   if (opts.originalAt === undefined) return strict ? { kind: "format" } : undefined;
 
-  const targetText = TARGET_AFTER_TO_RX.exec(text)?.[0] ?? text;
+  const toTarget = TARGET_AFTER_TO_RX.exec(text);
+  const targetText = toTarget && targetFollowsTo(text.slice(0, toTarget.index), opts.originalAt, opts.nowMs, tz) ? toTarget[0] : text;
 
   const iso = ISO_PROPOSED_RX.exec(targetText);
   if (iso) {
@@ -317,24 +362,39 @@ export function parseNaturalReschedule(raw: string, opts: NaturalRescheduleOptio
   const rel = RELATIVE_SHIFT_RX.exec(text);
   const relPrefix = rel ? null : RELATIVE_SHIFT_PREFIX_RX.exec(text);
   if (rel || relPrefix) {
-    const dirWord = (rel ? rel[4] : relPrefix![1])!.toLowerCase();
-    const hourToken = rel ? rel[1] : relPrefix![2];
-    const minToken = rel ? (rel[2] ?? rel[3]) : (relPrefix![3] ?? relPrefix![4]);
-    const dir = dirWord === "earlier" ? -1 : 1;
-    const hours = hourToken ? (hourToken.toLowerCase() === "a" || hourToken.toLowerCase() === "an" || hourToken.toLowerCase() === "one" ? 1 : Number(hourToken)) : 0;
-    const mins = minToken ? Number(minToken) : 0;
-    const deltaMs = dir * (hours * HOUR + mins * MINUTE);
-    const proposedAt = opts.originalAt + deltaMs;
-    if (deltaMs !== 0 && proposedAt > opts.nowMs) {
-      return { kind: "request", originalAt: opts.originalAt, proposedAt };
+    const shift = (rel ?? relPrefix)!;
+    const halfToken = rel ? rel[1] : relPrefix![2];
+    const halfOffset = halfToken ? text.slice(shift.index).search(/\bhalf\b/i) : -1;
+    const beforeHalf = halfOffset >= 0 ? text.slice(0, shift.index + halfOffset) : "";
+    const halfTail = halfToken !== undefined && HALF_TAIL_RX.test(beforeHalf);
+    const negationText = rel ? text.slice(0, shift.index) : text.slice(0, shift.index + shift[0].length);
+    const negatedShift = NEGATED_SHIFT_RX.test(negationText);
+    if (!halfTail && !negatedShift) {
+      const dirWord = (rel ? rel[6] : relPrefix![1])!.toLowerCase();
+      const hourToken = rel ? rel[3] : relPrefix![4];
+      const minToken = rel ? (rel[2] ?? rel[4] ?? rel[5]) : (relPrefix![3] ?? relPrefix![5] ?? relPrefix![6]);
+      const dir = dirWord === "earlier" || dirWord === "up" ? -1 : 1;
+      const hours = halfToken ? 0 : hourToken ? (hourToken.toLowerCase() === "a" || hourToken.toLowerCase() === "an" || hourToken.toLowerCase() === "one" ? 1 : Number(hourToken)) : 0;
+      const mins = (halfToken ? 30 : 0) + (minToken ? Number(minToken) : 0) + (/\band\s+a\s+half\b/i.test(shift[0]) ? 30 : 0);
+      const deltaMs = dir * Math.round(hours * HOUR + mins * MINUTE);
+      const proposedAt = opts.originalAt + deltaMs;
+      if (deltaMs !== 0 && proposedAt > opts.nowMs) {
+        return { kind: "request", originalAt: opts.originalAt, proposedAt };
+      }
     }
   }
 
-  const dayMatch = DAY_REF_RX.exec(targetText);
-  const clock = parseClockHourMinute(targetText);
+  const days = [...targetText.matchAll(new RegExp(DAY_REF_RX.source, "gi"))];
+  const refusedDay = (day: RegExpExecArray) =>
+    REFUSED_DAY_BEFORE_RX.test(targetText.slice(0, day.index)) || REFUSED_DAY_AFTER_RX.test(targetText.slice(day.index + day[0].length));
+  const dayMatch = days.find(day => !refusedDay(day));
+  const lastRefused = days.filter(day => refusedDay(day) && (!dayMatch || day.index < dayMatch.index)).at(-1);
+  const refusedTail = lastRefused ? targetText.slice(lastRefused.index + lastRefused[0].length) : targetText;
+  const clockText = lastRefused ? refusedTail.slice(REFUSED_CLAUSE_END_RX.exec(refusedTail)?.index ?? REFUSED_DAY_AFTER_RX.exec(refusedTail)?.[0].length ?? 0) : targetText;
+  const origLocal = localParts(opts.originalAt, tz);
+  const clock = parseClockHourMinute(clockText, origLocal.hour >= 16);
   if (!dayMatch && !clock) return strict ? { kind: "format" } : undefined;
 
-  const origLocal = localParts(opts.originalAt, tz);
   const nowLocal = localParts(opts.nowMs, tz);
   const hour = clock?.hour ?? origLocal.hour;
   const minute = clock?.minute ?? origLocal.minute;
@@ -379,6 +439,9 @@ export const RESCHEDULE_QUEUE_PREFIX = "reschedule:";
 export const rescheduleOfferKey = (draft: RescheduleDraft, memberId: MemberId): string => `${RESCHEDULE_QUEUE_PREFIX}offer:${draft.ref}:${memberId}`;
 export const rescheduleUpdatePrefix = (oppId: string): string => `${RESCHEDULE_QUEUE_PREFIX}updated:${oppId}:r`;
 export const rescheduleUpdateKey = (oppId: string, revision: number, memberId: MemberId): string => `${rescheduleUpdatePrefix(oppId)}${revision}:${memberId}`;
+export const VENUE_SWAP_PREFIX = "venue-swap:";
+export const venueSwapUpdateKey = (oppId: string, revision: number, memberId: MemberId): string => `${VENUE_SWAP_PREFIX}${oppId}:r${revision}:${memberId}`;
+export const bookedUpdateKey = (key: string): boolean => key.startsWith(RESCHEDULE_QUEUE_PREFIX) || key.startsWith(VENUE_SWAP_PREFIX);
 
 export function sameRescheduleRoster(left: readonly MemberId[], right: readonly MemberId[]): boolean {
   return left.length === right.length && left.every((member, index) => member === right[index]);
@@ -386,7 +449,7 @@ export function sameRescheduleRoster(left: readonly MemberId[], right: readonly 
 
 export function rescheduleNoticeCurrent(
   booking: { id: string; current: boolean; meetingAt?: number; scheduleRevision?: number; reschedule?: RescheduleDraft },
-  roster: readonly MemberId[], member: MemberId, id: string, now: number,
+  roster: readonly MemberId[], member: MemberId, id: string, now: number, viableSlot: boolean,
 ): boolean {
   const { meetingAt, reschedule: draft } = booking;
   const revision = booking.scheduleRevision ?? 0;
@@ -394,5 +457,5 @@ export function rescheduleNoticeCurrent(
   if (id === rescheduleUpdateKey(booking.id, revision, member)) return revision > 0;
   return !!draft && id === rescheduleOfferKey(draft, member) && draft.offered.includes(member) && !draft.accepted.includes(member)
     && rescheduleDraftCurrent(true, draft.originalAt === meetingAt, sameRescheduleRoster(draft.roster, roster),
-      draft.revision === revision, true, now, draft.expiresAt);
+      draft.revision === revision, viableSlot, now, draft.expiresAt);
 }

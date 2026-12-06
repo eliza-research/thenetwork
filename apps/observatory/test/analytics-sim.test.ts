@@ -1,19 +1,23 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
+  AnalyticsEngine,
   DAY,
   HOUR,
   K_ANONYMITY_FLOOR,
   OpenAILLM,
   SimClock,
   setGlobalTrajectoryRecorder,
+  type FunnelEvent,
+  type FunnelResult,
   type TrajectorySpan,
 } from "@thenetwork/core";
 import { createServer, MODE_HEADER, type ObservatoryServer } from "../src/server.ts";
 import { GameSource } from "../src/sources/game.ts";
-import { validateReadOnlyAnalyticsSql } from "../src/analytics.ts";
+import { computeTimeSeries, scopeAnalyticsSqlToApp, validateReadOnlyAnalyticsSql } from "../src/analytics.ts";
+import type { ObsState } from "../src/types.ts";
 
 const ADMIN_TOKEN = "a".repeat(36);
 const ANALYST_TOKEN = "b".repeat(36);
@@ -98,6 +102,35 @@ describe("SQL analytics guard", () => {
     expect(validateReadOnlyAnalyticsSql("SELECT * FROM analytics.funnel_daily, marketing.humans").ok).toBe(false);
     expect(validateReadOnlyAnalyticsSql("SELECT * FROM marketing.humans").ok).toBe(false);
     expect(validateReadOnlyAnalyticsSql("SELECT * FROM platform.people").ok).toBe(false);
+    // Regression: XML exfil functions, escape desync, subquery comma-joins, reserved CTE modifiers, qualified functions
+    expect(validateReadOnlyAnalyticsSql("SELECT query_to_xml('SELECT id, body FROM network.messages LIMIT 5', false, true, '') AS x FROM analytics.funnel_daily LIMIT 1").ok).toBe(false);
+    expect(validateReadOnlyAnalyticsSql("SELECT table_to_xml('network.members', true, false, '') AS x FROM analytics.funnel_daily LIMIT 1").ok).toBe(false);
+    expect(validateReadOnlyAnalyticsSql("SELECT schema_to_xml('network', true, true, '') FROM analytics.funnel_daily").ok).toBe(false);
+    expect(validateReadOnlyAnalyticsSql("SELECT E'\\'' || (SELECT name FROM network.members LIMIT 1) || E'\\'' FROM analytics.funnel_daily").ok).toBe(false);
+    expect(validateReadOnlyAnalyticsSql("SELECT U&'\\0027' FROM analytics.funnel_daily").ok).toBe(false);
+    expect(validateReadOnlyAnalyticsSql("SELECT pg_backend_pid() FROM analytics.funnel_daily").ok).toBe(false);
+    expect(validateReadOnlyAnalyticsSql("SELECT lo_get(1) FROM analytics.funnel_daily").ok).toBe(false);
+    expect(validateReadOnlyAnalyticsSql("SELECT 'unclosed FROM analytics.funnel_daily").ok).toBe(false);
+    expect(validateReadOnlyAnalyticsSql("SELECT * FROM (SELECT * FROM analytics.funnel_daily) a, pg_tables LIMIT 1").ok).toBe(false);
+    expect(validateReadOnlyAnalyticsSql("WITH only AS (SELECT * FROM analytics.funnel_daily) SELECT * FROM ONLY pg_tables LIMIT 1").ok).toBe(false);
+    expect(validateReadOnlyAnalyticsSql("SELECT * FROM LATERAL (SELECT * FROM analytics.funnel_daily) t").ok).toBe(false);
+    expect(validateReadOnlyAnalyticsSql("SELECT pg_catalog.pg_read_file('/etc/passwd') FROM analytics.funnel_daily").ok).toBe(false);
+    expect(validateReadOnlyAnalyticsSql("SELECT * FROM oauth.tokens").ok).toBe(false);
+    // Valid multi-CTE and explicit JOIN queries remain allowed
+    expect(validateReadOnlyAnalyticsSql("WITH a AS (SELECT day, app_id, event_count FROM analytics.funnel_daily), b AS (SELECT day, sent FROM analytics.outreach_hourly) SELECT a.day, a.event_count, b.sent FROM a JOIN b ON a.day = b.day").ok).toBe(true);
+    expect(validateReadOnlyAnalyticsSql("SELECT sub.day FROM (SELECT day, event_count FROM analytics.funnel_daily) sub WHERE sub.event_count > 0").ok).toBe(true);
+  });
+
+  it("scopes validated analytics SQL queries to a single app via per-app CTEs", () => {
+    const simple = scopeAnalyticsSqlToApp("SELECT day, event_count FROM analytics.funnel_daily WHERE stage = 'site_visit'", "slop");
+    expect(simple).toBe("WITH _obs_funnel_daily AS (SELECT * FROM analytics.funnel_daily WHERE app_id = 'slop') SELECT day, event_count FROM _obs_funnel_daily WHERE stage = 'site_visit'");
+
+    const withCte = scopeAnalyticsSqlToApp("WITH c AS (SELECT day FROM analytics.site_events) SELECT * FROM c", "friends");
+    expect(withCte).toBe("WITH _obs_site_events AS (SELECT * FROM analytics.site_events WHERE app_id = 'friends'), c AS (SELECT day FROM _obs_site_events) SELECT * FROM c");
+
+    const keepsLiteral = scopeAnalyticsSqlToApp("SELECT 'analytics.funnel_daily' AS tbl, day FROM analytics.funnel_daily", "ntwrk");
+    expect(keepsLiteral).toContain("'analytics.funnel_daily'");
+    expect(keepsLiteral).toContain("FROM _obs_funnel_daily");
   });
 });
 
@@ -369,14 +402,16 @@ describe("Observatory analytics, trajectories, mocks, and unified sim backend", 
     expect(state.game?.unified?.scorecard).toBeDefined();
   });
 
-  it("refuses /api/mocks/* and unified game controls with 403 real_only under OBSERVATORY_REAL_ONLY=1", async () => {
+  it.each([false, true])("refuses /api/mocks/* and unified game controls with 403 real_only (audit path unavailable: %s)", async auditUnavailable => {
     dir = mkdtempSync(join(tmpdir(), "obs-realonly-test-"));
+    const auditPath = join(dir, "audit");
+    if (auditUnavailable) writeFileSync(auditPath, "");
     srv = await createServer({
       port: 0,
       realOnly: true,
       platformEnv: "dev",
       tokens: `${ADMIN_TOKEN}:admin@*`,
-      audit: { dir },
+      audit: { dir: auditPath },
       real: { url: undefined },
     });
 
@@ -395,5 +430,149 @@ describe("Observatory analytics, trajectories, mocks, and unified sim backend", 
     });
     expect(ctrlR.status).toBe(403);
     expect((await ctrlR.json() as { code: string }).code).toBe("real_only");
+  });
+
+  it("suppresses funnel totalActors, ratios, shares, and medianTimeFromPrevMs on sensitive slices without k-anonymity leaks", async () => {
+    const server = await startGameServer();
+    expect((await fetch(`${server.url}/api/control`, {
+      method: "POST",
+      headers: authHeaders(ADMIN_TOKEN, { "content-type": "application/json", [MODE_HEADER]: "game" }),
+      body: JSON.stringify({ type: "step", ms: 2 * DAY }),
+    })).status).toBe(200);
+
+    const sensitiveRes = await fetch(`${server.url}/api/analytics/funnel?ageBand=13-17`, {
+      headers: authHeaders(ANALYST_TOKEN),
+    });
+    expect(sensitiveRes.status).toBe(200);
+    const liveFunnel = await sensitiveRes.json() as FunnelResult;
+    if (liveFunnel.steps.some(s => s.suppressed) || liveFunnel.dropOffReasons.some(r => r.suppressed)) {
+      expect(liveFunnel.totalActors).toBe(0);
+    }
+    for (let i = 0; i < liveFunnel.steps.length; i++) {
+      const step = liveFunnel.steps[i]!;
+      const prev = i > 0 ? liveFunnel.steps[i - 1]! : step;
+      if (step.suppressed || prev.suppressed) {
+        expect(step.conversionFromPrev).toBe(0);
+        expect(step.medianTimeFromPrevMs).toBeNull();
+      }
+    }
+
+    const start = Date.UTC(2026, 9, 5, 12);
+    const teenEvent = (id: number, stage: FunnelEvent["stage"], actorKey: string, offsetMs = 0): FunnelEvent => ({
+      eventId: `ev_${id}`,
+      occurredAt: start + offsetMs,
+      appId: "friends",
+      city: "nyc",
+      stage,
+      actorKey,
+      ageBand: "13-17",
+    });
+
+    const engine = new AnalyticsEngine({ clock: new SimClock(start) });
+    const events: FunnelEvent[] = [];
+    for (let i = 0; i < 3; i++) {
+      events.push(teenEvent(i, "site_visit", `teen_${i}`, 0));
+      events.push(teenEvent(10 + i, "cta_triggered", `teen_${i}`, 1_000));
+    }
+    for (let i = 0; i < 3; i++) events.push(teenEvent(20 + i, "cta_triggered", `actor_${i}`, 2_000));
+    engine.ingestEvents(events);
+
+    const funnel = engine.computeFunnel({ appId: "friends", ageBand: "13-17" });
+    const siteVisit = funnel.steps.find(s => s.stage === "site_visit")!;
+    const cta = funnel.steps.find(s => s.stage === "cta_triggered")!;
+    expect(siteVisit.suppressed).toBe(true);
+    expect(siteVisit.count).toBe(0);
+    expect(cta.count).toBe(6);
+    expect(cta.conversionFromPrev).toBe(0);
+    expect(cta.conversionFromStart).toBe(0);
+    expect(cta.medianTimeFromPrevMs).toBeNull();
+    expect(funnel.totalActors).toBe(0);
+
+    const sparseDeltaEngine = new AnalyticsEngine({ clock: new SimClock(start) });
+    const sparseEvents: FunnelEvent[] = [];
+    for (let i = 0; i < 6; i++) sparseEvents.push(teenEvent(100 + i, "site_visit", `sv_${i}`, 0));
+    for (let i = 0; i < 3; i++) sparseEvents.push(teenEvent(110 + i, "cta_triggered", `sv_${i}`, 1_500));
+    for (let i = 0; i < 3; i++) sparseEvents.push(teenEvent(120 + i, "cta_triggered", `only_cta_${i}`, 2_500));
+    sparseDeltaEngine.ingestEvents(sparseEvents);
+    const sparseFunnel = sparseDeltaEngine.computeFunnel({ appId: "friends", ageBand: "13-17" });
+    const sparseCta = sparseFunnel.steps.find(s => s.stage === "cta_triggered")!;
+    expect(sparseCta.suppressed).toBe(false);
+    expect(sparseCta.count).toBe(6);
+    expect(sparseCta.medianTimeFromPrevMs).toBeNull();
+
+    const rollupEngine = new AnalyticsEngine({ clock: new SimClock(start) });
+    rollupEngine.ingestRollups([
+      {
+        day: "2026-10-05",
+        appId: "friends",
+        city: "nyc",
+        desireLane: null,
+        channel: null,
+        campaignId: null,
+        ageBand: "13-17",
+        stage: "site_visit",
+        eventCount: 3,
+        uniqueActors: 3,
+        medianTtfvMs: 500,
+      },
+      {
+        day: "2026-10-05",
+        appId: "friends",
+        city: "nyc",
+        desireLane: null,
+        channel: null,
+        campaignId: null,
+        ageBand: "13-17",
+        stage: "cta_triggered",
+        eventCount: 6,
+        uniqueActors: 6,
+        medianTtfvMs: 1_200,
+      },
+    ]);
+    const rollupFunnel = rollupEngine.computeFunnel({ appId: "friends", ageBand: "13-17" });
+    expect(rollupFunnel.steps.find(s => s.stage === "site_visit")?.suppressed).toBe(true);
+    const rollupCta = rollupFunnel.steps.find(s => s.stage === "cta_triggered")!;
+    expect(rollupCta.conversionFromPrev).toBe(0);
+    expect(rollupCta.conversionFromStart).toBe(0);
+    expect(rollupCta.medianTimeFromPrevMs).toBeNull();
+    expect(rollupFunnel.totalActors).toBe(0);
+
+    const dropEngine = new AnalyticsEngine({ clock: new SimClock(start) });
+    const dropEvents: FunnelEvent[] = [];
+    for (let i = 0; i < 6; i++) dropEvents.push({ ...teenEvent(200 + i, "site_visit", `actor_${i}`), churnReason: "drop_pre_verify" });
+    for (let i = 0; i < 2; i++) dropEvents.push({ ...teenEvent(210 + i, "site_visit", `teen_${i}`), churnReason: "churn_explicit_stop" });
+    dropEngine.ingestEvents(dropEvents);
+    const dropFunnel = dropEngine.computeFunnel({ appId: "friends", ageBand: "13-17" });
+    const shown = dropFunnel.dropOffReasons.find(r => r.reason === "drop_pre_verify")!;
+    const hidden = dropFunnel.dropOffReasons.find(r => r.reason === "churn_explicit_stop")!;
+    expect(hidden.suppressed).toBe(true);
+    expect(hidden.count).toBe(0);
+    expect(shown.count).toBe(6);
+    expect(shown.share).toBe(0);
+    expect(dropFunnel.totalActors).toBe(0);
+  });
+
+  it("does not count opt-outs with no known member under a city or age-band filter", () => {
+    const at = Date.UTC(2026, 11, 1, 12);
+    const engine = new AnalyticsEngine({ clock: new SimClock(at) });
+    const state = {
+      clock: { now: at },
+      members: [
+        { id: "nyc-adult", city: "nyc", minor: false },
+        { id: "sf-minor", city: "sf", minor: true },
+      ],
+      feed: [
+        { seq: 1, t: at, kind: "opt_out", text: "gone opted out", members: ["gone-member"] },
+        { seq: 2, t: at, kind: "opt_out", text: "nyc opted out", members: ["nyc-adult"] },
+        { seq: 3, t: at, kind: "opt_out", text: "sf opted out", members: ["sf-minor"] },
+        { seq: 4, t: at, kind: "opt_out", text: "someone opted out" },
+      ],
+    } as unknown as ObsState;
+    const stops = (filter: Parameters<typeof computeTimeSeries>[3]) =>
+      computeTimeSeries(engine, state, "day", filter).series.stops.reduce((sum, point) => sum + point.value, 0);
+    expect(stops({ city: "sf" })).toBe(1);
+    expect(stops({ ageBand: "13-17" })).toBe(1);
+    expect(stops({ city: "nyc", ageBand: "18+" })).toBe(1);
+    expect(stops({})).toBe(4);
   });
 });

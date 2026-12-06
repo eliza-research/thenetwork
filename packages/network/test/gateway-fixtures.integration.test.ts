@@ -12,17 +12,15 @@
 import { serveHttp, type HttpServer } from "../../core/src/runtime/http.ts";
 import {afterAll, beforeAll, expect, test} from "vitest";
 import {randomUUID} from "node:crypto";
-import {SQL} from "../../core/src/runtime/postgres.ts";
 import {SimClock, MINUTE} from "@thenetwork/core";
-import {applySchema} from "../../db/dev-pg.ts";
+import {cloneTestDb, DEV_PG_PORT} from "../../db/dev-pg.ts";
 import {svcSign} from "../../core/src/svc/svc-auth.ts";
 import {DELIVER_PATH, TURN_PATH, TURN_RECEIPT_PATH, type TurnReceiptRequest, type TurnRequest, type TurnResponse} from "../../core/src/svc/contract.ts";
 import {DryRunAdapter} from "../service/channel.ts";
 import {NetworkService} from "../service/service.ts";
 
 const db = `network_gateway_fixtures_${randomUUID().replaceAll("-", "")}`;
-const admin = new SQL({url: `postgres://${process.env.USER ?? "postgres"}@127.0.0.1:54339/postgres`, max: 1});
-const url = `postgres://${process.env.USER ?? "postgres"}@127.0.0.1:54339/${db}`;
+const url = `postgres://${process.env.USER ?? "postgres"}@127.0.0.1:${DEV_PG_PORT}/${db}`;
 const secret = "synthetic-gateway-fixtures-test-secret-20261009";
 const clock = new SimClock(Date.UTC(2026, 9, 9, 16));
 const ONBOARDING = ["I enjoy hiking and cooking", "Saturday afternoons work for me", "Small groups are good"];
@@ -31,9 +29,8 @@ let escaped = 0, sequence = 0;
 const cloudCalls: string[] = [];
 
 beforeAll(async () => {
-  await admin.unsafe(`create database ${db}`);
+  await cloneTestDb(db, {skipUp: true});
   console.info(`[owned-db] ${db}`);
-  await applySchema(url, {lockTimeout: "5s"});
   cloud = await serveHttp({hostname: "127.0.0.1", port: 0, fetch: req => { cloudCalls.push(new URL(req.url).pathname); return Response.json({ok: false, error: "rejected", retryable: false}); }});
   service = new NetworkService({url, clock, photoStorage: null, instance: "gateway-fixtures-integration",
     env: {PLATFORM_ENV: "dev", SERVICE_TURN_SECRET: secret, NETWORK_CLOUD_DELIVERY_ORIGIN: cloud.url.origin},
@@ -44,7 +41,7 @@ beforeAll(async () => {
   await service.start();
   server = await serveHttp({hostname: "127.0.0.1", port: 0, fetch: req => service.fetch(req)});
 }, 120_000);
-afterAll(async () => { await server?.stop(true); await cloud?.stop(true); await service?.close(); await admin.close(); });
+afterAll(async () => { await server?.stop(true); await cloud?.stop(true); await service?.close(); });
 
 /** The gateway's turnRequestFor() for the upstream test's ChatEvent fixture: {platform: "twilio", messageId: "SMtk<n>", senderId, text, no protocol, no channelId}. */
 const gatewayTurn = (from: string, text: string): TurnRequest =>

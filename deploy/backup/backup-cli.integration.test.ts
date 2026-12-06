@@ -4,7 +4,7 @@
 // job keeps must be the files its log says it keeps.
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { existsSync } from "node:fs";
-import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
+import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { once } from "node:events";
 import { createServer } from "node:https";
 import { tmpdir } from "node:os";
@@ -12,7 +12,7 @@ import { join } from "node:path";
 import { SQL } from "../../packages/core/src/runtime/postgres.ts";
 import { DEV_PG_PORT, devPgUp } from "../../packages/db/dev-pg.ts";
 import { pgAvailable } from "../../apps/observatory/test/pg.ts";
-import { run } from "./lib.ts";
+import { run, type Manifest } from "./lib.ts";
 import { backupCli, fakeBucket } from "./test-fixture.ts";
 
 if (!pgAvailable && process.env.REQUIRE_PG === "1") throw new Error("Postgres required");
@@ -64,6 +64,59 @@ test.skipIf(!pgAvailable)("backup.ts --out without --local uploads and keeps no 
   } finally { await b.stop(); await rm(out, { recursive: true, force: true }); }
 }, T);
 
+test.skipIf(!pgAvailable)("a backup that fails in the same second leaves the completed backup restorable", async () => {
+  let refuseRoles = false;
+  const bucket = await fakeBucket("ntwrk-backups-overlap", key => refuseRoles && key.endsWith("/roles.sql.enc"));
+  const source = new SQL({ url: SRC_URL, max: 1 });
+  const admin = new SQL({ url: ADMIN, max: 1 });
+  const previousDb = `restore_backup_previous_${process.pid}`;
+  const latestDb = `restore_backup_latest_${process.pid}`;
+  const startedAt = Date.UTC(2026, 11, 1, 12, 0, 0, 100);
+  const env = { ...bucket.env, PLATFORM_ENV: "staging", BACKUP_ENCRYPTION_KEY: KEY };
+  const backupAt = (time: number) => backupCli("backup", [], { ...env, BACKUP_DATABASE_URL: SRC_URL }, { startedAt: time });
+  const restoreLatest = (db: string) => backupCli("restore", ["--r2", "latest", "--db", db], { ...env, RESTORE_DATABASE_URL: ADMIN });
+  try {
+    const first = await backupAt(startedAt);
+    expect(first.code, first.logs).toBe(0);
+    const firstPrefix = first.lines.find(line => line.msg === "backup uploaded")?.prefix;
+    expect(firstPrefix).toEqual(expect.any(String));
+
+    await source`insert into public.t values (4)`;
+    refuseRoles = true;
+    const failed = await backupAt(startedAt);
+    expect(failed.code, failed.logs).toBe(1);
+    expect(failed.lines.at(-1)).toMatchObject({ msg: "backup failed" });
+
+    const previous = await restoreLatest(previousDb);
+    expect(previous.code, previous.logs).toBe(0);
+    expect(previous.lines.find(line => line.msg === "downloaded")).toMatchObject({ prefix: firstPrefix });
+    expect(previous.lines.at(-1)).toMatchObject({ msg: "restore checked", rows: 3, mismatches: 0 });
+
+    refuseRoles = false;
+    const third = await backupAt(startedAt + 100);
+    expect(third.code, third.logs).toBe(0);
+    const thirdPrefix = third.lines.find(line => line.msg === "backup uploaded")?.prefix;
+    expect(thirdPrefix).toEqual(expect.any(String));
+    expect(thirdPrefix).not.toBe(firstPrefix);
+
+    const legacyPrefix = "postgres/staging/20261201T120000Z";
+    for (const [key, body] of [...bucket.objects]) {
+      if (key.startsWith(`${firstPrefix}/`)) bucket.objects.set(key.replace(`${firstPrefix}/`, `${legacyPrefix}/`), body);
+    }
+    const latest = await restoreLatest(latestDb);
+    expect(latest.code, latest.logs).toBe(0);
+    expect(latest.lines.find(line => line.msg === "downloaded")).toMatchObject({ prefix: thirdPrefix });
+    expect(latest.lines.at(-1)).toMatchObject({ msg: "restore checked", rows: 4, mismatches: 0 });
+  } finally {
+    await source`delete from public.t where id = 4`;
+    await source.close();
+    await bucket.stop();
+    try {
+      for (const db of [previousDb, latestDb]) await admin.unsafe(`drop database if exists ${db} with (force)`);
+    } finally { await admin.close(); }
+  }
+}, T);
+
 function bucketState(objects: Map<string, Uint8Array>) {
   const files = [...objects].map(([key, body]) => ({ name: key.slice(key.lastIndexOf("/") + 1), bytes: Buffer.from(body) }));
   return {
@@ -96,7 +149,7 @@ async function backupWithHeartbeat({
       const monitorUrl = `https://127.0.0.1:${address.port}/complete-backup`;
       const out = join(dir, "out");
       const result = await backupCli("backup", ["--out", out], {
-        ...bucket.env, BACKUP_DATABASE_URL: SRC_URL, BACKUP_ENCRYPTION_KEY: KEY, PLATFORM_ENV: "staging",
+        ...bucket.env, BACKUP_DATABASE_URL: SRC_URL, BACKUP_ENCRYPTION_KEY: KEY, PLATFORM_ENV: "dev",
         BACKUP_HEARTBEAT_URL: monitorUrl, ...(trustMonitor ? { NODE_EXTRA_CA_CERTS: certPath } : {}),
       });
       expect(result.logs).not.toContain(monitorUrl);
@@ -147,4 +200,60 @@ test.skipIf(!pgAvailable)("backup.ts leaves no committed manifest or heartbeat w
     names: ["db.dump.enc", "roles.sql.enc"], encrypted: ["db.dump.enc", "roles.sql.enc"], manifest: undefined,
   });
   expect(result.lines.map(line => line.msg)).toEqual(["dump", "backup failed"]);
+}, T);
+
+test.skipIf(!pgAvailable)("backup and restore CLIs verify Marketing and analytics counts and still accept a legacy manifest", async () => {
+  const out = await mkdtemp(join(tmpdir(), "backup-cli-counts-"));
+  const source = new SQL({ url: SRC_URL, max: 1 });
+  const admin = new SQL({ url: ADMIN, max: 1 });
+  const scratchNames = ["complete", "mismatch", "legacy"].map(name => `restore_cli_counts_${process.pid}_${name}`);
+  try {
+    await source`create schema marketing`;
+    await source`create schema analytics`;
+    await source`create table marketing.backup_probe (id int)`;
+    await source`create table analytics.backup_probe (id int)`;
+    await source`insert into marketing.backup_probe values (1)`;
+    await source`insert into analytics.backup_probe values (1), (2)`;
+    const dumped = await backupCli("backup", ["--local", "--out", out], { BACKUP_DATABASE_URL: SRC_URL });
+    expect(dumped.code, dumped.logs).toBe(0);
+    const directory = String(dumped.lines.find(line => line.msg === "backup kept locally")?.dir ?? "");
+    expect(directory.startsWith(`${out}/`)).toBe(true);
+    const path = join(directory, "manifest.json");
+    const manifest = JSON.parse(await readFile(path, "utf8")) as Manifest;
+    expect(manifest).toMatchObject({
+      rowCounts: { "public.t": 3 },
+      additionalRowCounts: { "marketing.backup_probe": 1, "analytics.backup_probe": 2 },
+    });
+    expect(manifest.rowCounts).toEqual({ "public.t": 3 });
+    expect(dumped.lines.find(line => line.msg === "dump")).toMatchObject({ tables: 3, rows: 6 });
+
+    const restoreTo = (db: string) =>
+      backupCli("restore", ["--from", directory, "--db", db], { RESTORE_DATABASE_URL: ADMIN });
+    const complete = await restoreTo(scratchNames[0]!);
+    expect(complete.code, complete.logs).toBe(0);
+    expect(complete.lines.at(-1)).toMatchObject({ msg: "restore checked", tables: 3, rows: 6, mismatches: 0 });
+
+    const { additionalRowCounts, ...legacy } = manifest;
+    await writeFile(path, JSON.stringify({
+      ...legacy, additionalRowCounts: { ...additionalRowCounts, "analytics.backup_probe": 3 },
+    }));
+    const mismatch = await restoreTo(scratchNames[1]!);
+    expect(mismatch.code, mismatch.logs).toBe(1);
+    expect(mismatch.lines.at(-1)).toMatchObject({
+      msg: "restore checked", mismatches: 1, first: [{ table: "analytics.backup_probe", want: 3, got: 2 }],
+    });
+
+    await writeFile(path, JSON.stringify(legacy));
+    const old = await restoreTo(scratchNames[2]!);
+    expect(old.code, old.logs).toBe(0);
+    expect(old.lines.at(-1)).toMatchObject({ msg: "restore checked", tables: 1, rows: 3, mismatches: 0 });
+  } finally {
+    await source.close();
+    try {
+      for (const db of scratchNames) await admin.unsafe(`drop database if exists "${db}" with (force)`);
+    } finally {
+      await admin.close();
+      await rm(out, { recursive: true, force: true });
+    }
+  }
 }, T);

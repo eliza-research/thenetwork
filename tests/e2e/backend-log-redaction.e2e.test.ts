@@ -55,3 +55,27 @@ test.skipIf(!pgAvailable)("backend JSON logs keep operation diagnostics without 
     await stack.close();
   }
 }, 180_000);
+
+test.skipIf(!pgAvailable)("backend logs only known Blooio block reasons when a reply is refused", async () => {
+  const lines: string[] = [];
+  const stack = await startStack({ twins: true, log: jsonLogger(line => lines.push(line), { svc: "backend" }) });
+  const knownReason = "safety_reply_only";
+  const providerNote = "synthetic-provider-note";
+  try {
+    for (const reason of [knownReason, providerNote]) {
+      const phone = newPhone();
+      stack.fleet.blooio.setSendError(phone, { status: 403, code: reason, times: 1 });
+      expect(await stack.text(phone, "Hello, how does this work?")).toBe("join_asked");
+    }
+    await stack.svc.tick();
+    const refusals = stack.fleet.traffic("blooio").filter(request => request.method === "POST" && request.path === "/v4/messages" && request.status === 403);
+    expect(refusals).toHaveLength(2);
+    expect(lines.some(line => line.includes(providerNote)), "provider diagnostics must not expose unrecognized metadata").toBe(false);
+    const alerts = lines.map(line => JSON.parse(line)).filter(row => row.msg.startsWith("[blooio] alert "));
+    for (const reason of [knownReason, "blocked"]) {
+      expect(alerts.filter(row => row.msg.startsWith(`[blooio] alert ${reason} on `))).toHaveLength(1);
+    }
+  } finally {
+    await stack.close();
+  }
+}, 180_000);

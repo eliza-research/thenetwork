@@ -1,5 +1,5 @@
-import { expect, test } from "vitest";
-import { DAY, HOUR, SimClock } from "@thenetwork/core";
+import { expect, test, vi } from "vitest";
+import { DAY, HOUR, seedVenuesForCity, SimClock } from "@thenetwork/core";
 import type { plans } from "@thenetwork/engine";
 import type { SendRequest } from "../../blooio/src/types.ts";
 import { serveHttp, type HttpServer } from "../../core/src/runtime/http.ts";
@@ -7,6 +7,7 @@ import { SQL } from "../../core/src/runtime/postgres.ts";
 import { TURN_PATH, TURN_RECEIPT_PATH, type TurnReceiptRequest, type TurnRequest, type TurnResponse } from "../../core/src/svc/contract.ts";
 import { svcSign } from "../../core/src/svc/svc-auth.ts";
 import { APPS } from "../../platform/src/apps.ts";
+import { recordVenueProviderObservation, upsertVenue } from "../../platform/src/venue-store.ts";
 import { dropDb, migratedDb, pgAvailable } from "../../platform/test/pg.ts";
 import { BlooioAdapter } from "../service/channel.ts";
 import { NetworkService } from "../service/service.ts";
@@ -71,7 +72,8 @@ test("a booked group that continues after a withdrawal records only its active p
 });
 
 const scenes = ["fresh consent", "expired delivery", "withdrawn identity", "deferred booking roster", "changed queued availability", "expired generic invite",
-  "single offered slot", "group to pair opt-in", "open table seat cap"] as const;
+  "single offered slot", "group to pair opt-in", "open table seat cap", "open named venue", "quarantined named venue",
+  "named venue closes after hydration"] as const;
 
 test.runIf(pgAvailable).each(scenes)("a reviewed Friends group keeps current admission (%s)", async scene => {
   // spec/bookedGroupReplacement.md, "An accepted withdrawal can start recovery after the old booking closes"
@@ -203,6 +205,12 @@ test.runIf(pgAvailable).each(scenes)("a reviewed Friends group keeps current adm
       probeDeadline: now + (scene === "expired generic invite" ? 2 * HOUR : 3 * DAY),
       score: 0.6, u: {}, familiar: {}, createdAt: now, category: partner ? "hobby" : "social",
     };
+    const checksNamedVenue = scene === "open named venue" || scene === "quarantined named venue" || scene === "named venue closes after hydration";
+    const venue = checksNamedVenue ? await upsertVenue(sql, {
+      ...seedVenuesForCity("nyc").find(venue => venue.category === "park")!,
+      id: "inwood-hill", name: "Inwood Hill Park", neighborhood: "Inwood",
+      lat: 40.8723, lng: -73.9264, googlePlaceId: "synthetic-inwood-hill", lastVerifiedAt: now,
+    }) : undefined;
     await runtime().unitOfWork(net => {
       const state = net.exportState();
       if (partner) state.interactions.push({ id: "completed-friends-group", kind: "group", category: "social", at: now - DAY, outcome: "completed",
@@ -230,7 +238,8 @@ test.runIf(pgAvailable).each(scenes)("a reviewed Friends group keeps current adm
       expect(probes.map(call => call.to).sort()).toEqual(people.slice(0, 4).map(person => person.e164));
       expect(original.proposal.participants.toSorted()).toEqual(ids.toSorted());
       for (const probe of probes) {
-        expect(probe.text).toContain("with 2 others");
+        expect(probe.text).toMatch(/places are limited.*reply yes to request.*if you're confirmed/i);
+        expect(probe.text).toMatch(/Saturday 10\s*am.*a day hike at Inwood Hill Park.*with up to 2 others/i);
         expect(probe.text).not.toMatch(/\b(?:Ari|Blair|Charlie|Drew)\b/i);
       }
       for (const [index, person] of people.slice(0, 2).entries()) await answer(turn(`open-table-yes-${index}`, person.e164, "yes"));
@@ -239,6 +248,7 @@ test.runIf(pgAvailable).each(scenes)("a reviewed Friends group keeps current adm
       const response = await Promise.all(people.slice(2, 4).map((person, index) =>
         answer(turn(`open-table-last-seat-${index}`, person.e164, "I'm in"))));
       const confirmed = await seating();
+      if (!confirmed) throw new Error("The three consenting members did not book");
       expect(confirmed).toHaveLength(3);
       expect(confirmed).toEqual(expect.arrayContaining([ari, blair]));
       const refused = confirmed?.includes(charlie) ? 1 : 0;
@@ -249,6 +259,17 @@ test.runIf(pgAvailable).each(scenes)("a reviewed Friends group keeps current adm
       expect(stored?.bookedTold?.toSorted()).toEqual(confirmed);
       expect((await delivered(original.oppId, "proposal")).map(call => call.to)).not.toContain(people[2 + refused]?.e164);
       expect(overflow).toMatchObject({ outcome: "handled", replies: ["That plan is full now."] });
+      const reveals = await sql<{ member_id: string; body: string }[]>`select member_id, body from network.messages
+        where app_id=${app.id} and opportunity_id=${original.oppId} and direction='outbound' and type='proposal'`;
+      expect(reveals.map(row => row.member_id).toSorted()).toEqual(confirmed);
+      for (const reveal of reveals) {
+        expect(reveal.body).not.toContain("[the members who say yes]");
+        for (const member of members) {
+          const name = new RegExp(`\\b${member.name}\\b`);
+          if (member.id !== reveal.member_id && confirmed.includes(member.id)) expect(reveal.body).toMatch(name);
+          else expect(reveal.body).not.toMatch(name);
+        }
+      }
       return;
     }
     if (partner) {
@@ -314,6 +335,53 @@ test.runIf(pgAvailable).each(scenes)("a reviewed Friends group keeps current adm
     const firstOriginalYes = turn("original-ari-yes", people[0].e164, "yes");
     const firstOriginalReply = await answer(firstOriginalYes);
     await answer(turn("original-blair-yes", people[1].e164, "yes"));
+    if (venue) {
+      expect(await booking(original.oppId)).toMatchObject({ stage: "probing" });
+      const closeVenue = () => recordVenueProviderObservation(sql, venue, { status: "closed_temporary" }, "friends", clock.now());
+      const confirmedClosure = { recorded: true, venue: { id: venue.id, status: "closed_temporary" } };
+      const finalAssent = turn("named-venue-final-assent", people[2].e164, "yes");
+      let replyNamedVenue = false;
+      if (scene === "named venue closes after hydration") {
+        const hydrate = runtime().hydrateVenueContext.bind(runtime());
+        let hydratedOpenVenue = false;
+        let closure: Awaited<ReturnType<typeof closeVenue>>;
+        const intercept = vi.spyOn(runtime(), "hydrateVenueContext").mockImplementationOnce(async (...args) => {
+          const context = await hydrate(...args);
+          hydratedOpenVenue = context.venues.some(candidate => candidate.id === venue.id);
+          closure = await closeVenue();
+          return context;
+        });
+        try {
+          const response = await post(TURN_PATH, finalAssent.messageId, finalAssent);
+          expect(intercept).toHaveBeenCalled();
+          expect(hydratedOpenVenue).toBe(true);
+          expect(closure).toMatchObject(confirmedClosure);
+          expect(response.status).toBe(409);
+          expect(await response.json()).toEqual({ error: "turn_unresolved", retryable: false });
+        } finally {
+          intercept.mockRestore();
+        }
+      } else {
+        if (scene === "quarantined named venue") expect(await closeVenue()).toMatchObject(confirmedClosure);
+        const reply = await answer(finalAssent);
+        replyNamedVenue = reply.outcome === "handled" && reply.replies.some(body => body.includes(venue.name));
+      }
+      const state = await runtime().pg.load();
+      const saved = state?.opps.find(opp => opp.id === original.oppId);
+      const open = scene === "open named venue";
+      expect(saved?.plan).toMatchObject({ venueId: venue.id, place: plan.place, window });
+      expect({
+        scheduled: saved?.stage === "scheduled",
+        meetup: state?.meetups?.meetups.some(opp => opp.meetupId === original.oppId) ?? false,
+        proposalMessages: (await messages(original.oppId, "proposal")).length,
+        replyNamedVenue,
+      }).toEqual({ scheduled: open, meetup: open, proposalMessages: open ? 3 : 0, replyNamedVenue: open });
+      expect(saved?.planRun?.answers).toMatchObject({
+        [ari]: "yes", [blair]: "yes", [charlie]: scene === "named venue closes after hydration" ? "pending" : "yes",
+      });
+      if (scene === "quarantined named venue") expect(saved?.planRun?.stage).toBe("closed");
+      return;
+    }
     if (deferBooking) await quietAri();
     if (checksDisclosure) await adapter.lineSafety("review");
     const bookedYes = turn("original-charlie-yes", people[2].e164, "yes");
@@ -424,15 +492,22 @@ test.runIf(pgAvailable).each(scenes)("a reviewed Friends group keeps current adm
       const probes = await delivered(pivot.oppId, "probe");
       expect(probes.map(call => call.to).sort()).toEqual(people.slice(0, 2).map(person => person.e164));
       for (const probe of probes) {
-        expect(probe.text).toContain("keep it as a 1:1");
+        expect(probe.text).not.toMatch(/can't make|down to two|another time|reschedule/i);
+        expect(probe.text).toMatch(/one-on-one|1:1/i);
+        expect(probe.text).toMatch(/a day hike.*Saturday.*2\s*PM.*Inwood Hill Park/i);
+        expect(probe.text).toMatch(/both say yes/i);
         expect(probe.text).not.toMatch(/\b(?:Ari|Blair|Charlie|Drew)\b/i);
       }
       await answer(turn("pivot-ari-accepts", people[0].e164, "yes"));
       expect(await booking(pivot.oppId)).toMatchObject({ stage: "probing" });
       expect(await delivered(pivot.oppId, "proposal")).toEqual([]);
-      await answer(turn("pivot-blair-accepts", people[1].e164, "I'm in"));
+      const finalReply = await answer(turn("pivot-blair-accepts", people[1].e164, "I'm in"));
       expect(await booking(pivot.oppId)).toMatchObject({ stage: "scheduled", meetingAt: window.start });
       expect((await booking(pivot.oppId))?.bookedTold?.toSorted()).toEqual([ari, blair].sort());
+      expect(finalReply).toMatchObject({ replies: expect.arrayContaining([expect.stringMatching(/\bAri\b/)]) });
+      expect(await delivered(pivot.oppId, "proposal")).toEqual([
+        expect.objectContaining({ to: people[0].e164, text: expect.stringMatching(/\bBlair\b/) }),
+      ]);
       expect(await booking(original.oppId)).toMatchObject({ stage: "closed" });
       return;
     }

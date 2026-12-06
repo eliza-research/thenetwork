@@ -284,4 +284,52 @@ describe("Track B safety, red lines, multi-city extraction, and external bridge"
     expect(minorRemedy?.remedyKind).toBe("local_public_events");
     expect(minorRemedy?.involvesOtherMembers).toBe(false);
   });
+
+  test("plain dairy, egg, sesame, soy, and fish allergy noun forms record severe_allergen and exclude unverified kitchens", async () => {
+    const nycDay = fromLocal(2026, 11, 18, 14, timeZoneOf("nyc"));
+    const unverifiedKitchen: VenueRecord = {
+      ...seedVenuesForCity("nyc")[0]!,
+      id: "test-unverified-kitchen",
+      name: "Test Unverified Kitchen",
+      severeAllergenSafe: false,
+    };
+    const safeKitchen: VenueRecord = {
+      ...unverifiedKitchen,
+      id: "test-safe-kitchen",
+      name: "Test Safe Kitchen",
+      severeAllergenSafe: true,
+    };
+
+    for (const statement of [
+      "I have a sesame allergy",
+      "I have a dairy allergy",
+      "I have an egg allergy",
+      "I have a soy allergy",
+      "fish allergy here",
+      "I have an allergy to dairy",
+      "no other food allergies, just an allergy to eggs",
+      "no food allergies, just a peanut allergy",
+    ]) {
+      const mini = new Mini([
+        { id: "m1", name: "Alex", age: 29, area: "West Village", interests: ["coffee"] },
+        { id: "m2", name: "Jordan", age: 30, area: "East Village", interests: ["coffee"] },
+      ]);
+      await mini.say("m1", "hi!");
+      await mini.say("m1", statement);
+      await mini.onboard("m2");
+      expect(mini.net.memberRedLines("m1"), statement).toContain("severe_allergen");
+      expect(mini.net.venuePassesRedLines(unverifiedKitchen, ["m1", "m2"], nycDay), statement).toBe(false);
+      expect(mini.net.venuePassesRedLines(safeKitchen, ["m1", "m2"], nycDay), statement).toBe(true);
+    }
+
+    const noAllergyMini = new Mini([
+      { id: "m1", name: "Alex", age: 29, area: "West Village", interests: ["coffee"] },
+      { id: "m2", name: "Jordan", age: 30, area: "East Village", interests: ["coffee"] },
+    ]);
+    await noAllergyMini.say("m1", "hi!");
+    await noAllergyMini.say("m1", "I have no food allergies");
+    await noAllergyMini.onboard("m2");
+    expect(noAllergyMini.net.memberRedLines("m1")).not.toContain("severe_allergen");
+    expect(noAllergyMini.net.venuePassesRedLines(unverifiedKitchen, ["m1", "m2"], nycDay)).toBe(true);
+  });
 });

@@ -1,3 +1,4 @@
+// spec/venueSelection.md, "Story: Bound travel time and score fair midpoints"
 import { describe, expect, test } from "vitest";
 import {
   ALL_SEED_VENUES,
@@ -359,6 +360,20 @@ describe("seed venues, indexed midpoints, open-hours hoisting, and localParts", 
     );
     expect(allowedWhenExplicit.length).toBeGreaterThan(0);
     expect(allowedWhenExplicit.every(c => c.venue.allAges === true && !c.venue.isAlcoholCentric)).toBe(true);
+
+    // Non-finite / NaN participant age must fail closed (treated as minor, never as adult).
+    const nanBlocked = rankVenuesForMatch(
+      sfVenues,
+      {
+        city: "sf",
+        memberAreas: ["Mission District", "Hayes Valley"],
+        members: [{ ...teenPrefs("u1"), age: Number.NaN }, { ...teenPrefs("a1"), age: 29, drinksAlcohol: true }],
+        startMs: wedAfternoonSf,
+        mode: "date",
+      },
+      wedAfternoonSf,
+    );
+    expect(nanBlocked).toEqual([]);
   });
 
   test("micro-benchmarks: midpoint (< 40 ms for 2k calls) and open-hours (< 60 ms for 15x2k calls)", () => {

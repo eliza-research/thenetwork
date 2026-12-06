@@ -9,7 +9,7 @@ import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { randomUUID } from "node:crypto";
 import { SQL } from "../../core/src/runtime/postgres.ts";
 import { SimClock } from "../../core/src/clock.ts";
-import { applySchema, devPgUp, DEV_PG_PORT } from "../../db/dev-pg.ts";
+import { cloneTestDb, DEV_PG_PORT } from "../../db/dev-pg.ts";
 import { pgAvailable } from "../../../apps/observatory/test/pg.ts";
 import { BlooioAdapter } from "../src/adapters/blooio-adapter.ts";
 import { BlooioClient } from "../src/blooio/client.ts";
@@ -48,10 +48,8 @@ const queue = (sql: SQL, provider: ChannelAdapter, o: Partial<QueueOptions> = {}
 
 describe.skipIf(!pgAvailable)("outbound queue on Postgres", () => {
   beforeAll(async () => {
-    await devPgUp();
     admin = new SQL({ url: `postgres://${user}@127.0.0.1:${DEV_PG_PORT}/postgres`, max: 1 });
-    await admin.unsafe(`create database ${db}`);
-    await applySchema(url, { lockTimeout: "5s" });
+    await cloneTestDb(db);
     a = new SQL({ url, max: 2 });
     b = new SQL({ url, max: 2 });
   }, 120_000);
@@ -100,6 +98,44 @@ describe.skipIf(!pgAvailable)("outbound queue on Postgres", () => {
     expect(calls.at(-1)?.idempotencyKey).toBe("tn:quiet-home-logistics");
   });
 
+  test.each([
+    {
+      name: "fall-back",
+      to: "+12125553214",
+      quietHours: [1.5, 1],
+      start: Date.UTC(2026, 10, 1, 5, 45),
+      end: Date.UTC(2026, 10, 1, 6),
+    },
+    {
+      name: "spring-forward",
+      to: "+12125553215",
+      quietHours: [2.5, 2],
+      start: Date.UTC(2026, 2, 8, 6, 45),
+      end: Date.UTC(2026, 2, 9, 6),
+    },
+  ])("a saved quiet window finds its first opening at $name", async ({ name, to, quietHours, start, end }) => {
+    const local = new SimClock(start);
+    const { calls, provider } = recorder();
+    const q = queue(a, provider, { clock: local });
+    const memberId = `quiet-${name}`;
+    const id = `quiet-${name}-reminder`;
+    await a`insert into network.members (id,app_id,home_city,prefs) values (${memberId},'friends','nyc',${{ quietHours }}::jsonb)`;
+    await q.inbound(to);
+    await q.enqueue(a, [{ id, memberId, to, kind: "transactional", text: "Your meeting reminder.", timeZone: NY }]);
+    await q.drain();
+    const [row] = await a`select status,attempts,next_attempt_at from platform.outbound where id=${id}`;
+    expect([row.status, row.attempts, new Date(row.next_attempt_at).toISOString()])
+      .toEqual(["deferred_quiet_hours", 0, new Date(end).toISOString()]);
+    local.set(end - 1);
+    await q.drain();
+    expect(calls).toHaveLength(0);
+    local.set(end);
+    await q.drain();
+    await q.drain();
+    expect(await q.statusOf(id)).toBe("sent");
+    expect(calls.map(call => call.idempotencyKey)).toEqual([`tn:${id}`]);
+  });
+
   test("the locked claim defers a newly quiet member and releases the reserved cap", async () => {
     // spec/outboundAdmission.md, "Replies, quiet hours and unanswered messages limit when a send can go out"
     const local = new SimClock(Date.UTC(2026, 9, 9, 11)); // 07:00 in New York, when the default window is quiet.
@@ -119,9 +155,9 @@ describe.skipIf(!pgAvailable)("outbound queue on Postgres", () => {
     await a`insert into network.members (id,app_id,home_city,prefs) values (${memberId},'friends','nyc',${{ quietHours: [0, 0] }}::jsonb)`;
     await q.enqueue(a, [{ id: "quiet-claim-probe", memberId, to: "+12125553213", kind: "proactive", text: "Would you like to meet?", timeZone: NY }]);
     await q.drain();
-    const [row] = await a`select status,attempts,person_cap,lease_until,next_attempt_at from platform.outbound where id='quiet-claim-probe'`;
-    expect([row.status, row.attempts, row.person_cap, row.lease_until, new Date(row.next_attempt_at).getTime()])
-      .toEqual(["deferred_quiet_hours", 0, false, null, Date.UTC(2026, 9, 9, 12)]);
+    const [row] = await a`select status,attempts,person_cap,lease_until,next_attempt_at,quiet_held from platform.outbound where id='quiet-claim-probe'`;
+    expect([row.status, row.attempts, row.person_cap, row.lease_until, new Date(row.next_attempt_at).getTime(), row.quiet_held])
+      .toEqual(["deferred_quiet_hours", 0, false, null, Date.UTC(2026, 9, 9, 12), true]);
     expect(calls).toEqual([]);
     expect(claims).toEqual([]);
     expect(refunds).toEqual(["quiet-claim-probe"]);

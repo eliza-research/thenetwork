@@ -12,6 +12,7 @@ import { LLMError, parseJson, type ChatMessage, type ChatOptions, type LLM, type
 export interface ChatJsonOptions {
   /** Total attempts (default 2). A thrown parse or validation error, or a failed call, uses one. */
   attempts?: number;
+  singleRequest?: true;
   maxTokens?: number;
   /** Sent only when set (reasoning models ignore it; some sites pin it for older providers). */
   temperature?: number;
@@ -87,6 +88,7 @@ export async function tryChatJson<T>(llm: LLMSource, messages: ChatMessage[], pa
       const client = typeof llm === "function" ? llm(attempt) : llm;
       const opts: ChatOptions = {
         maxTokens,
+        ...(o.singleRequest ? { singleRequest: true } : {}),
         ...(o.temperature !== undefined ? { temperature: o.temperature } : {}),
         json: true,
         ...(o.reasoningEffort !== undefined ? { reasoningEffort: o.reasoningEffort } : {}),

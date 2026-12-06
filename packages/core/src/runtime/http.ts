@@ -101,6 +101,13 @@ export async function serveHttp<Data = unknown>(options: Options<Data>): Promise
   const http = createServer((incoming, out) => {
     void (async () => {
       const method = incoming.method ?? "GET";
+      const validHost = parseHostHeader(incoming.headers.host, `${literalHost(hostname)}:${server.port}`);
+      if (validHost === null) {
+        out.setHeader("Connection", "close");
+        incoming.resume();
+        await writeResponse(new Response("Bad Request", { status: 400 }), out, method === "HEAD");
+        return;
+      }
       const hasBody = method !== "GET" && method !== "HEAD";
       const body = hasBody ? await readBody(incoming, options.maxRequestBodySize ?? defaultBodyLimit) : undefined;
       if (body === null) {
@@ -109,9 +116,18 @@ export async function serveHttp<Data = unknown>(options: Options<Data>): Promise
         await writeResponse(new Response("Request body too large", { status: 413 }), out, false);
         return;
       }
-      const request = makeRequest(incoming, body);
-      const response = await dispatch(request);
-      await writeResponse(response ?? new Response("not found", { status: 404 }), out, method === "HEAD");
+      const abort = new AbortController();
+      const onClose = () => {
+        if (!out.writableEnded) abort.abort();
+      };
+      out.on("close", onClose);
+      try {
+        const request = makeRequest(incoming, validHost, body, abort.signal);
+        const response = await dispatch(request);
+        await writeResponse(response ?? new Response("not found", { status: 404 }), out, method === "HEAD");
+      } finally {
+        out.removeListener("close", onClose);
+      }
     })().catch(error => {
       if (options.development) console.error(error);
       if (out.headersSent) out.destroy();
@@ -127,7 +143,12 @@ export async function serveHttp<Data = unknown>(options: Options<Data>): Promise
     if (!sockets) { socket.destroy(); return; }
     socket.on("error", () => socket.destroy());
     void (async () => {
-      const request = makeRequest(incoming);
+      const validHost = parseHostHeader(incoming.headers.host, `${literalHost(hostname)}:${server.port}`);
+      if (validHost === null) {
+        socket.end("HTTP/1.1 400 Bad Request\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
+        return;
+      }
+      const request = makeRequest(incoming, validHost);
       const upgrade = { incoming, socket, head, accepted: false };
       upgrades.set(request, upgrade);
       const response = await dispatch(request, true);
@@ -199,9 +220,8 @@ export async function serveHttp<Data = unknown>(options: Options<Data>): Promise
     },
   };
 
-  function makeRequest(incoming: IncomingMessage, body?: Buffer): RouteRequest {
+  function makeRequest(incoming: IncomingMessage, host: string, body?: Buffer, signal?: AbortSignal): RouteRequest {
     const path = incoming.url?.startsWith("/") ? incoming.url : "/";
-    const host = incoming.headers.host ?? `${literalHost(hostname)}:${server.port}`;
     const headers = new Headers();
     for (const [key, value] of Object.entries(incoming.headers)) {
       if (Array.isArray(value)) for (const item of value) headers.append(key, item);
@@ -210,6 +230,7 @@ export async function serveHttp<Data = unknown>(options: Options<Data>): Promise
     const request = new Request(`http://${host}${path}`, {
       method: incoming.method,
       headers,
+      ...(signal ? { signal } : {}),
       ...(body?.length ? { body: new Uint8Array(body) } : {}),
     }) as RouteRequest;
     Object.defineProperty(request, "params", { value: {}, configurable: true });
@@ -244,6 +265,28 @@ export async function serveHttp<Data = unknown>(options: Options<Data>): Promise
     });
   });
   return server;
+}
+
+function parseHostHeader(raw: string | undefined, fallback: string): string | null {
+  if (raw === undefined) return fallback;
+  if (raw.length === 0 || /[\s/?#@\\]/.test(raw)) return null;
+  let parsed: URL;
+  try {
+    parsed = new URL(`http://${raw}/`);
+  } catch {
+    return null;
+  }
+  if (
+    parsed.username ||
+    parsed.password ||
+    parsed.pathname !== "/" ||
+    parsed.search ||
+    parsed.hash ||
+    !parsed.host
+  ) {
+    return null;
+  }
+  return parsed.host;
 }
 
 const routeRank = (parts: string[]) =>

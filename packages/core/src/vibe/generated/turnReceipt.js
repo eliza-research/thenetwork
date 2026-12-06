@@ -262,10 +262,11 @@ export function parseEvent(x) {
 //@ skip
 export function parseState(x) {
     try {
-        const parsed = ((v0) => { if (typeof v0 !== "object" || v0 === null || Array.isArray(v0))
-            return undefined; const o0 = v0; if (Object.keys(o0).length !== 1)
+        const parse_TurnReceipt = (v) => { if (typeof v !== "object" || v === null || Array.isArray(v))
+            return undefined; const o0 = v; if (Object.keys(o0).length !== 1)
             return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "ReadingTurn" || f0_r0 === "CheckingAuthority" || f0_r0 === "CheckingPrevious" || f0_r0 === "CheckingScope" || f0_r0 === "CheckingDelivery" || f0_r0 === "AwaitingEmptyWrite" || f0_r0 === "AwaitingReplyWrite" || f0_r0 === "Stored" || f0_r0 === "Replayed" || f0_r0 === "TurnUnavailable" || f0_r0 === "AuthorityInvalid" || f0_r0 === "Conflict" || f0_r0 === "ScopeInvalid" || f0_r0 === "DeliveryInvalid") ? f0_r0 : undefined; if (f0_v0 === undefined)
-            return undefined; return { phase: f0_v0 }; })(x);
+            return undefined; return { phase: f0_v0 }; };
+        const parsed = parse_TurnReceipt(x);
         return parsed !== undefined && inv(parsed) ? parsed : undefined;
     }
     catch {
@@ -279,9 +280,21 @@ export function initialHolds() {
 }
 /** Equality by structure, as Quint and the proof compare records, lists, maps and variants (none holds a set). */
 export function equal_turnReceipt(a, b) {
+    if (a === b)
+        return true;
     if (typeof a !== "object" || typeof b !== "object" || a === null || b === null)
-        return a === b;
+        return false;
+    if (Array.isArray(a)) {
+        if (!Array.isArray(b) || a.length !== b.length)
+            return false;
+        for (let i = 0; i < a.length; i++)
+            if (!equal_turnReceipt(a[i], b[i]))
+                return false;
+        return true;
+    }
+    if (Array.isArray(b))
+        return false;
     const keys = Object.keys(a);
-    return Array.isArray(a) === Array.isArray(b) && keys.length === Object.keys(b).length
+    return keys.length === Object.keys(b).length
         && keys.every((k) => Object.hasOwn(b, k) && equal_turnReceipt(a[k], b[k]));
 }

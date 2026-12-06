@@ -263,10 +263,16 @@ async function checkBrowser(nightly: boolean): Promise<number> {
   }
 }
 
+async function runQa(args: string[]): Promise<number> {
+  const { runMonorepoQaCommand } = await import("./vibestack-qa.ts");
+  return await runMonorepoQaCommand(args, root);
+}
+
 async function main([command, ...args]: string[]) {
+  if (command === "qa") return await runQa(args);
+  const checkFlags = new Set(["--json", "--nightly", "--frozen", "--timings"]);
   const patterns: Record<string, string[][]> = {
     gen: [[]],
-    check: [[], ["--json"], ["--nightly"], ["--json", "--nightly"], ["--nightly", "--json"]],
     conformance: [["*"], ["*", "--nightly"]],
     explore: [[], ["--nightly"]],
     accept: [[], ["unproved"]],
@@ -274,8 +280,10 @@ async function main([command, ...args]: string[]) {
     studio: [[], ["--port", "*"]],
     watch: [[]],
   };
-  const valid = Object.hasOwn(patterns, command) && patterns[command].some((pattern) =>
-    args.length === pattern.length && pattern.every((part, index) => part === "*" || part === args[index]));
+  const valid = command === "check"
+    ? args.every((arg) => checkFlags.has(arg)) && new Set(args).size === args.length
+    : Object.hasOwn(patterns, command) && patterns[command].some((pattern) =>
+      args.length === pattern.length && pattern.every((part, index) => part === "*" || part === args[index]));
   if (!valid) throw new Error(`Unsupported Vibestack command or arguments: ${[command, ...args].join(" ")}`);
   if (command === "explore") return await checkBrowser(args[0] === "--nightly");
   const module = command === "conformance" ? args[0] : undefined;
@@ -297,6 +305,9 @@ async function main([command, ...args]: string[]) {
       if (args[1] === "--nightly") return await checkConformance(project, module, true);
       const { withFormalCache } = await import("../tools/vibestack/vibestack/formal.ts");
       return await withFormalCache(formalCache, () => checkConformance(project, module, false));
+    }
+    if (studio && existsSync(join(root, "prototype"))) {
+      cpSync(join(root, "prototype"), join(project, "prototype"), { recursive: true });
     }
     if (studio) console.log(`Studio is editing a copy at ${join(project, "spec")}. The repository’s spec/ remains authoritative.`);
     let previous = files;

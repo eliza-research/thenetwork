@@ -1,3 +1,4 @@
+// spec/outreachPolicy.md, "Story: Keep minors out of introductions and recruiting"
 import { describe, expect, test } from "vitest";
 import { SimClock } from "@thenetwork/core";
 import type { SendRequest } from "../../blooio/src/types.ts";

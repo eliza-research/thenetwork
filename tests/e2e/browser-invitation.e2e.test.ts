@@ -1,4 +1,8 @@
 // spec/browserJoin.md, "A Peon invitation stays in memory until the verified account agrees to join"
+// spec/browserJoin.md, "Story: Open the join page from my agent's link"
+// spec/browserJoin.md, "Story: Confirm my details and join"
+// spec/browserJoin.md, "Story: Send each form only once"
+// spec/browserJoin.md, "Story: Reach every outcome"
 // Set PLAYWRIGHT_MODULE to the same local Playwright installation as auth-feedback.e2e.test.ts.
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -10,11 +14,12 @@ import { createPublicApi } from "../../packages/platform/src/api.ts";
 import { APPS } from "../../packages/platform/src/apps.ts";
 import { MemoryPeopleStore } from "../../packages/platform/src/store.ts";
 import { buildSite, site } from "../../sites/sites.ts";
+import { importE2ePlaywright, runBrowserE2e } from "./playwright.ts";
 
-const browserTest = process.env.PLAYWRIGHT_MODULE ? test : test.skip;
+const browserTest = runBrowserE2e ? test : test.skip;
 
 browserTest("the built Peon join page keeps an invitation in the same verified account's consent request", async () => {
-  const { chromium } = await import(process.env.PLAYWRIGHT_MODULE!);
+  const { chromium } = await importE2ePlaywright();
   const out = mkdtempSync(join(tmpdir(), "peon-invitation-"));
   const built = await buildSite(site("peon"), out, { PLATFORM_ENV: "dev" });
   expect(built).toMatchObject({ ok: true });

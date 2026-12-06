@@ -1,3 +1,4 @@
+// spec/planDecision.md, "Story: Keep plan invites on a separate allowance"
 // The plan allowance after a member writes back (engine-attention-plans-1): two plan invites left
 // unanswered past 72 hours pause plan invites, and any later message from the member lifts that
 // pause, as it does for intros (heardFrom). The plan lane's two-unanswered check is

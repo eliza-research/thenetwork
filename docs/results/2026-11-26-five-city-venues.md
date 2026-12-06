@@ -159,3 +159,33 @@ All 16 default blocks (including `five-city` and all Postgres-backed blocks on `
 | `pipeline-slop` | 14 / 14 | PASS | 1 tracked; real Postgres `:54339` |
 | `audit` | 18 / 18 | PASS | Real Postgres `:54339` |
 | **Total** | **664 / 664** | **PASS** | **0 blocking failures** |
+
+## December 1 member-mentioned venue evidence
+
+The feedback parser can retain a venue by name. The older catalog assigned
+that venue daily opening hours and marked them as current. The normal
+ranker selected the listing before and after a catalog reload. Saved
+bookings also named the listing in a reminder and sent two pivot notices
+when the current venue closed.
+
+The catalog keeps the name and neighborhood as a hint. New and restored
+hints have no verified hours or positive venue capability claims. The
+ranker excludes the hint from both neutral and dietary, sobriety and
+mobility requests. An independently verified venue with the same name
+passes both requests. A saved hint is omitted from the reminder and
+cannot change the booking when the current venue closes. The curated
+backup control still switches the venue and sends both notices.
+
+```sh
+node node_modules/vitest/vitest.mjs run --configLoader runner --no-cache --project integration \
+  packages/network/test/five-cities-venues-work-intro.test.ts \
+  packages/network/test/pass2-safety-and-perf.test.ts \
+  packages/core/test/meetup-hardening.test.ts
+pnpm run sim --only five-city
+```
+
+All 37 selected tests and all 31 blocking simulation gates passed. The
+fixtures use synthetic member feedback and independently verified test
+catalog values. No venue provider or live model runs. The generated
+eligibility rules stay the same. LT-EXT-17 still needs physical
+accessibility and age evidence for curated venues.

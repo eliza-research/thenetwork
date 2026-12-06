@@ -28,6 +28,20 @@ function sanitizeBeaconEvent(
   };
 }
 
+function parseDubTags(body: Record<string, unknown>): string[] | undefined {
+  if (Array.isArray(body.tagNames)) return body.tagNames.map(String);
+  if (Array.isArray(body.tags)) return body.tags.map(String);
+  return undefined;
+}
+
+function serializeDubLink(link: DubLinkRecord): Record<string, unknown> {
+  return {
+    ...link,
+    url: link.destinationUrl,
+    tagNames: link.tags,
+  };
+}
+
 export async function handleBeaconAndDubRequest(
   ctx: ServiceContext,
   req: Request,
@@ -92,6 +106,19 @@ export async function handleBeaconAndDubRequest(
     };
   }
 
+  if (path === "/ops/dub/links" && req.method === "GET") {
+    const externalId = url.searchParams.get("externalId");
+    const key = url.searchParams.get("key");
+    const links = [...ctx.state.dubLinks.values()]
+      .filter((l) => (!externalId || l.externalId === externalId) && (!key || l.key === key))
+      .map(serializeDubLink);
+    return {
+      service: "dub",
+      response: jsonResponse(links, 200),
+      responseSummary: { count: links.length },
+    };
+  }
+
   if (path === "/ops/dub/links" && req.method === "POST") {
     const body = await parseJsonBody(req);
     const destinationUrl = strField(body, "url");
@@ -109,7 +136,7 @@ export async function handleBeaconAndDubRequest(
       shortLink,
       destinationUrl,
       externalId: strField(body, "externalId") || undefined,
-      tags: Array.isArray(body.tags) ? body.tags.map(String) : [],
+      tags: parseDubTags(body) ?? [],
       clicks: 0,
       createdAtMs: nowMs,
       updatedAtMs: nowMs,
@@ -118,15 +145,28 @@ export async function handleBeaconAndDubRequest(
     ctx.state.dubBySlug.set(slug, id);
     return {
       service: "dub",
-      response: jsonResponse(link, 200),
+      response: jsonResponse(serializeDubLink(link), 200),
       requestSummary: { slug, destinationUrl },
       responseSummary: { id, shortLink },
     };
   }
 
-  const dubPatchMatch = /^\/ops\/dub\/links\/([^/]+)$/.exec(path);
-  if (dubPatchMatch && req.method === "PATCH") {
-    const id = decodeURIComponent(dubPatchMatch[1]!);
+  const dubLinkMatch = /^\/ops\/dub\/links\/([^/]+)$/.exec(path);
+  if (dubLinkMatch && req.method === "GET") {
+    const id = decodeURIComponent(dubLinkMatch[1]!);
+    const link = ctx.state.dubLinks.get(id);
+    if (!link) {
+      return { service: "dub", response: jsonResponse({ error: "link not found" }, 404) };
+    }
+    return {
+      service: "dub",
+      response: jsonResponse(serializeDubLink(link), 200),
+      responseSummary: { id, clicks: link.clicks },
+    };
+  }
+
+  if (dubLinkMatch && req.method === "PATCH") {
+    const id = decodeURIComponent(dubLinkMatch[1]!);
     const link = ctx.state.dubLinks.get(id);
     if (!link) {
       return { service: "dub", response: jsonResponse({ error: "link not found" }, 404) };
@@ -134,11 +174,12 @@ export async function handleBeaconAndDubRequest(
     const body = await parseJsonBody(req);
     const nextUrl = strField(body, "url");
     if (nextUrl) link.destinationUrl = nextUrl;
-    if (Array.isArray(body.tags)) link.tags = body.tags.map(String);
+    const nextTags = parseDubTags(body);
+    if (nextTags !== undefined) link.tags = nextTags;
     link.updatedAtMs = nowMs;
     return {
       service: "dub",
-      response: jsonResponse(link, 200),
+      response: jsonResponse(serializeDubLink(link), 200),
       responseSummary: { id, destinationUrl: link.destinationUrl },
     };
   }
@@ -178,6 +219,32 @@ export async function handleBeaconAndDubRequest(
       qrBatchCode: slug,
     });
     ctx.state.beaconEvents.push(ev);
+
+    const clickWebhookPayload = {
+      id: ctx.registry.nextId(ctx.state, "dub_evt"),
+      event: "link.clicked",
+      createdAt: new Date(nowMs).toISOString(),
+      data: {
+        link: {
+          id: link.id,
+          domain: link.domain,
+          key: link.key,
+          shortLink: link.shortLink,
+          url: link.destinationUrl,
+          externalId: link.externalId ?? null,
+          tags: link.tags,
+        },
+        click: {
+          id: ev.id,
+          timestamp: new Date(nowMs).toISOString(),
+          country: "US",
+          city,
+          referer: req.headers.get("referer") ?? "(direct)",
+        },
+      },
+    };
+    const deliveries = await ctx.webhooks.dispatch(ctx.state, "dub", "link.clicked", clickWebhookPayload);
+
     return {
       service: "dub",
       response: new Response(null, {
@@ -189,6 +256,7 @@ export async function handleBeaconAndDubRequest(
       }),
       requestSummary: { slug },
       responseSummary: { location: link.destinationUrl, clicks: link.clicks, beaconId: ev.id },
+      ...(deliveries.length ? { webhookTriggered: deliveries.map((d) => d.deliveryId) } : {}),
     };
   }
 

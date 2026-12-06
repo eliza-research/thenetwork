@@ -24,10 +24,13 @@ import {
   type AuthorityCheck, type CloudResponse, canCheckGrantDelegation, canCheckGrantOwner, canFinishCloudCheck, cloudCachePublication,
   grantExpiresAt, grantResourceMatches, initial as authorityInitial, step as stepAuthority,
 } from "../../core/src/generated/cloudAuthority.ts";
+import { devLoopbackOrigin, isLoopbackHostname } from "../../core/src/dev-loopback.ts";
 import { productionCloudDelegation } from "./cloud-delegation.ts";
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
 import { type AccountHooks, Accounts, type HomeInput, type MemberHookContext, parseHome, parseJoin, publicMembership, type UpdateMemberDomainsResult, type Who } from "./accounts.ts";
 import { APPS, type AppId, type AppInfo, appForHost, DEFAULT_HOST_MAP, DEV_HOST_MAP, type DomainId, isDomainId, publicAppInfo, siteHosts, stagingSiteOrigins } from "./apps.ts";
+import { DEFAULT_MEMBER_WORK_MODES, type MemberWorkModes } from "../../core/src/types.ts";
+import { getTagNode, isKnownTagId, isProtectedCulturalFacet, maxActiveTagsPerMember, TAG_FACET_TO_SPEC } from "../../core/src/tags/ontology.ts";
 import { devShortcutsAllowed, type Env } from "./env.ts";
 import { type OtpProvider, OtpService, type OtpLimits } from "./otp.ts";
 import { maskPhone, normalizePhone } from "./phone.ts";
@@ -157,6 +160,21 @@ export const REVIEW_MESSAGE = "We need to check this number before it can be use
 export const REAUTH_MESSAGE = "For your safety, log in again with a new code, then delete everything.";
 const REAUTH_CHANGE_MESSAGE = "For your safety, sign in again with your current number, then change your number.";
 
+function filterVisiblePublicTags(raw: unknown, isAdult: boolean): string[] {
+  if (!Array.isArray(raw)) return [];
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const t of raw) {
+    if (typeof t !== "string" || !isKnownTagId(t) || seen.has(t)) continue;
+    const node = getTagNode(t);
+    if (!node || node.sensitive || node.adultSubstance || isProtectedCulturalFacet(TAG_FACET_TO_SPEC[node.facet])) continue;
+    if (!isAdult && (!node.teenAllowed || !node.allAgesSafe)) continue;
+    seen.add(t);
+    out.push(t);
+  }
+  return out;
+}
+
 /** Cookie header -> map. A malformed value (bad %-escape) is skipped, never thrown. */
 export function parseCookies(header: string | null): Map<string, string> {
   const out = new Map<string, string>();
@@ -184,7 +202,7 @@ export function createPublicApi(o: PublicApiOptions): PublicApi {
   const localOrigin = (raw: string | undefined) => {
     if (!raw) return undefined;
     const value = new URL(raw);
-    if (value.protocol !== "http:" || !["localhost", "127.0.0.1"].includes(value.hostname) || value.href !== `${value.origin}/`) throw new Error("Cloud auth review requires an exact loopback site origin");
+    if (value.protocol !== "http:" || !isLoopbackHostname(value.hostname) || value.href !== `${value.origin}/`) throw new Error("Cloud auth review requires an exact loopback site origin");
     return value.origin;
   };
   const cloudMode = env.NETWORK_CLOUD_AUTH_MODE || undefined;
@@ -211,13 +229,15 @@ export function createPublicApi(o: PublicApiOptions): PublicApi {
       return { loginOrigin: "https://cloud.eliza.app", apiOrigin: "https://api.eliza.app", siteOrigin: "https://ntwrk.party", serverToken: "" };
     }
     if (cloudMode !== "staging-local") throw new Error("Unknown Cloud auth mode");
-    if (!dev || env.NETWORK_CLOUD_AUTH_LOGIN_ORIGIN !== "https://cloud-staging.eliza.app"
-      || env.NETWORK_CLOUD_AUTH_API_ORIGIN !== "https://api-staging.eliza.app"
+    const devLoginOrigin = devLoopbackOrigin(env.NETWORK_CLOUD_AUTH_LOGIN_ORIGIN, env);
+    const devApiOrigin = devLoopbackOrigin(env.NETWORK_CLOUD_AUTH_API_ORIGIN, env);
+    if (!dev || (env.NETWORK_CLOUD_AUTH_LOGIN_ORIGIN !== "https://cloud-staging.eliza.app" && !devLoginOrigin)
+      || (env.NETWORK_CLOUD_AUTH_API_ORIGIN !== "https://api-staging.eliza.app" && !devApiOrigin)
       || (env.NETWORK_CLOUD_AUTH_SERVER_TOKEN?.length ?? 0) < 32) throw new Error("Cloud site auth requires the approved staging/local tuple and server authority");
     const siteOrigin = localOrigin(env.NETWORK_CLOUD_AUTH_SITE_ORIGIN);
     if (!siteOrigin) throw new Error("Cloud auth review requires the configured loopback site origin");
-    return {loginOrigin: env.NETWORK_CLOUD_AUTH_LOGIN_ORIGIN, apiOrigin: env.NETWORK_CLOUD_AUTH_API_ORIGIN,
-      siteOrigin, serverToken: env.NETWORK_CLOUD_AUTH_SERVER_TOKEN};
+    return {loginOrigin: devLoginOrigin ?? env.NETWORK_CLOUD_AUTH_LOGIN_ORIGIN!, apiOrigin: devApiOrigin ?? env.NETWORK_CLOUD_AUTH_API_ORIGIN!,
+      siteOrigin, serverToken: env.NETWORK_CLOUD_AUTH_SERVER_TOKEN!};
   })() : undefined;
   const stageOrigins = stagingSiteOrigins(env);
   const apps = { ...(o.apps ?? APPS) };
@@ -231,7 +251,7 @@ export function createPublicApi(o: PublicApiOptions): PublicApi {
   const cloudApp = cloudAuth ? appForHost(new URL(cloudAuth.siteOrigin).host, hostMap) : undefined;
   if (cloudAuth && !productionCloud && !cloudApp) throw new Error("Cloud auth site must map to a canonical app");
   const cloudFor = (app: AppId) => cloudAuth && (productionCloud || cloudApp === app) ? { ...cloudAuth, siteOrigin: productionCloud ? cloudSites[app] : cloudAuth.siteOrigin } : undefined;
-  const productionDelegation = productionCloud ? productionCloudDelegation({ realm: cloudRealm, secret: env.SERVICE_TURN_SECRET!, now, fetch: o.cloudAuthFetch }) : undefined;
+  const productionDelegation = productionCloud ? productionCloudDelegation({ realm: cloudRealm, secret: env.SERVICE_TURN_SECRET!, now, fetch: o.cloudAuthFetch, env }) : undefined;
   const log = o.log ?? (s => console.log(s));
   const accounts = new Accounts(o.store, {
     hashKey, now, apps: id => apps[id],
@@ -394,7 +414,7 @@ export function createPublicApi(o: PublicApiOptions): PublicApi {
     if (!origin) return true;
     // A site is https; plain http is a loopback dev host only.
     const u = URL.canParse(origin) ? new URL(origin) : undefined;
-    const originHost = u && (u.protocol === "https:" || (dev && u.protocol === "http:" && ["localhost", "127.0.0.1"].includes(u.hostname))) ? u.host : undefined;
+    const originHost = u && (u.protocol === "https:" || (dev && u.protocol === "http:" && isLoopbackHostname(u.hostname))) ? u.host : undefined;
     return appForHost(originHost, hostMap) === appId;
   };
 
@@ -681,7 +701,8 @@ export function createPublicApi(o: PublicApiOptions): PublicApi {
           }
           const safetyHeld = person ? await accounts.hasActiveSafetyHoldOrQuarantine(person.id) : false;
           const suppressed = await o.store.isSuppressed(accounts.phoneHash(who.e164));
-          const hasAccount = Boolean(person && (await o.store.memberships(person.id)).some(m => m.state !== "removed" && m.state !== "invited"));
+          const memberships = person ? await o.store.memberships(person.id) : [];
+          const hasAccount = Boolean(person && memberships.some(m => m.state !== "removed" && m.state !== "invited"));
           const blockedAccount = phoneHeld || banned || safetyHeld || suppressed;
           if (blockedAccount) {
             return json(200, { ok: true, hasAccount, held: true, enabledDomains: [], availableDomains: [] });
@@ -690,14 +711,47 @@ export function createPublicApi(o: PublicApiOptions): PublicApi {
             return json(200, { ok: true, hasAccount: false, held: false, enabledDomains: [], availableDomains: [] });
           }
           const { enabledDomains, availableDomains } = await accounts.memberDomains(person.id, who.e164);
-          return json(200, { ok: true, hasAccount: true, held: false, enabledDomains, availableDomains });
+          const minorSignal = await o.store.minorSignalOpen(person.id);
+          const isAdult = !minorSignal && availableDomains.includes("business") && availableDomains.includes("dating");
+          const includeDetails = url.searchParams.get("details") === "1";
+          const savedWorkModes = isAdult ? await o.store.getWorkModes(person.id) : undefined;
+          const prefsHost = memberships.find(m => m.state !== "removed" && m.state !== "invited" && typeof m.profile?.lanesPreferences === "object" && m.profile.lanesPreferences !== null);
+          const savedPrefs = prefsHost?.profile?.lanesPreferences as { exchangeEnabled?: unknown; publicTags?: unknown } | undefined;
+          const filteredTags = filterVisiblePublicTags(savedPrefs?.publicTags, isAdult);
+          const hasSavedExtended = Boolean(savedWorkModes || savedPrefs);
+          if (!includeDetails && !hasSavedExtended) {
+            return json(200, { ok: true, hasAccount: true, held: false, enabledDomains, availableDomains });
+          }
+          const workModes: MemberWorkModes | undefined = isAdult
+            ? {
+              jobsSeeking: savedWorkModes?.jobsSeeking ?? DEFAULT_MEMBER_WORK_MODES.jobsSeeking,
+              jobsOffering: savedWorkModes?.jobsOffering ?? DEFAULT_MEMBER_WORK_MODES.jobsOffering,
+              gigsSeeking: savedWorkModes?.gigsSeeking ?? DEFAULT_MEMBER_WORK_MODES.gigsSeeking,
+              gigsOffering: savedWorkModes?.gigsOffering ?? DEFAULT_MEMBER_WORK_MODES.gigsOffering,
+              cofounderOpen: savedWorkModes?.cofounderOpen ?? DEFAULT_MEMBER_WORK_MODES.cofounderOpen,
+            }
+            : undefined;
+          const exchangeEnabled = isAdult ? savedPrefs?.exchangeEnabled === true : undefined;
+          return json(200, {
+            ok: true,
+            hasAccount: true,
+            held: false,
+            enabledDomains,
+            availableDomains,
+            ...(isAdult ? { workModes, exchangeEnabled } : {}),
+            tags: filteredTags,
+          });
         });
 
       case "POST /api/me/domains":
         return withSession(async who => {
-          const allowedKeys = new Set(["enable", "disable", "app"]);
+          const allowedKeys = new Set(["enable", "disable", "app", "workModes", "work_modes", "exchangeEnabled", "exchange_enabled", "tags"]);
           if (Object.keys(b).some(k => !allowedKeys.has(k))) return json(400, { ok: false, error: "invalid" });
-          if (b.enable === undefined && b.disable === undefined) return json(400, { ok: false, error: "invalid" });
+          const rawWorkModes = b.workModes !== undefined ? b.workModes : b.work_modes;
+          const rawExchangeEnabled = b.exchangeEnabled !== undefined ? b.exchangeEnabled : b.exchange_enabled;
+          const rawTags = b.tags;
+          const hasExtended = rawWorkModes !== undefined || rawExchangeEnabled !== undefined || rawTags !== undefined;
+          if (b.enable === undefined && b.disable === undefined && !hasExtended) return json(400, { ok: false, error: "invalid" });
           const parseDomains = (v: unknown): DomainId[] | undefined => {
             if (v === undefined) return [];
             if (!Array.isArray(v) || v.some(x => !isDomainId(x))) return undefined;
@@ -706,6 +760,28 @@ export function createPublicApi(o: PublicApiOptions): PublicApi {
           const enable = parseDomains(b.enable);
           const disable = parseDomains(b.disable);
           if (!enable || !disable) return json(400, { ok: false, error: "invalid_domain" });
+          const workModeKeys = new Set(["jobsSeeking", "jobsOffering", "gigsSeeking", "gigsOffering", "cofounderOpen"]);
+          let parsedWorkModes: Partial<MemberWorkModes> | undefined;
+          if (rawWorkModes !== undefined) {
+            if (typeof rawWorkModes !== "object" || rawWorkModes === null || Array.isArray(rawWorkModes)) {
+              return json(400, { ok: false, error: "invalid" });
+            }
+            const entries = Object.entries(rawWorkModes as Record<string, unknown>);
+            if (entries.some(([k, v]) => !workModeKeys.has(k) || typeof v !== "boolean")) {
+              return json(400, { ok: false, error: "invalid" });
+            }
+            parsedWorkModes = Object.fromEntries(entries) as Partial<MemberWorkModes>;
+          }
+          if (rawExchangeEnabled !== undefined && typeof rawExchangeEnabled !== "boolean") {
+            return json(400, { ok: false, error: "invalid" });
+          }
+          let parsedTags: string[] | undefined;
+          if (rawTags !== undefined) {
+            if (!Array.isArray(rawTags) || rawTags.length > maxActiveTagsPerMember || rawTags.some(t => typeof t !== "string" || !isKnownTagId(t))) {
+              return json(400, { ok: false, error: "invalid" });
+            }
+            parsedTags = [...new Set(rawTags as string[])];
+          }
           const phoneHeld = await accounts.held(who.e164);
           const person = phoneHeld ? undefined : await accounts.personFor(who.e164);
           const banned = await accounts.banned(who.e164, person);
@@ -725,25 +801,63 @@ export function createPublicApi(o: PublicApiOptions): PublicApi {
           }
           if (!person) return json(403, { ok: false, error: "not_member" });
           if (who.personId !== null && who.personId !== person.id) return json(401, { ok: false, error: "unauthorized" });
-          const hasAccount = (await o.store.memberships(person.id)).some(m => m.state !== "removed" && m.state !== "invited");
-          if (!hasAccount) return json(403, { ok: false, error: "not_member" });
-          const result = o.onManageDomains
-            ? await o.onManageDomains({
-              personId: person.id,
-              e164: who.e164,
-              originBrand: appId,
-              source: "api",
-              enable,
-              disable,
-            })
-            : await o.store.withLock(`join:${who.e164}`, () => accounts.updateDomains({
-              personId: person.id,
-              e164: who.e164,
-              enable,
-              disable,
-              originBrand: appId,
-              source: "api",
-            }));
+          const memberships = await o.store.memberships(person.id);
+          const activeMemberships = memberships.filter(m => m.state !== "removed" && m.state !== "invited");
+          if (activeMemberships.length === 0) return json(403, { ok: false, error: "not_member" });
+          const beforeDomains = await accounts.memberDomains(person.id, who.e164);
+          const minorSignalBefore = await o.store.minorSignalOpen(person.id);
+          const isAdult = !minorSignalBefore && beforeDomains.availableDomains.includes("business") && beforeDomains.availableDomains.includes("dating");
+          if (!isAdult && (parsedWorkModes !== undefined || rawExchangeEnabled === true)) {
+            return json(403, {
+              ok: false,
+              error: "domain_not_allowed",
+              blocked: [{ domain: "business", reason: "minor_restricted" }],
+              enabledDomains: beforeDomains.enabledDomains,
+              availableDomains: beforeDomains.availableDomains,
+            });
+          }
+          if (parsedTags !== undefined) {
+            for (const tagId of parsedTags) {
+              const node = getTagNode(tagId);
+              if (!node || node.sensitive || node.adultSubstance || isProtectedCulturalFacet(TAG_FACET_TO_SPEC[node.facet])) {
+                return json(400, { ok: false, error: "invalid" });
+              }
+              if (!isAdult && (!node.teenAllowed || !node.allAgesSafe)) {
+                return json(403, {
+                  ok: false,
+                  error: "domain_not_allowed",
+                  blocked: [{ domain: "friendship", reason: "minor_restricted" }],
+                  enabledDomains: beforeDomains.enabledDomains,
+                  availableDomains: beforeDomains.availableDomains,
+                });
+              }
+            }
+          }
+          const hasDomainChanges = enable.length > 0 || disable.length > 0;
+          const result = hasDomainChanges
+            ? (o.onManageDomains
+              ? await o.onManageDomains({
+                personId: person.id,
+                e164: who.e164,
+                originBrand: appId,
+                source: "api",
+                enable,
+                disable,
+              })
+              : await o.store.withLock(`join:${who.e164}`, () => accounts.updateDomains({
+                personId: person.id,
+                e164: who.e164,
+                enable,
+                disable,
+                originBrand: appId,
+                source: "api",
+              })))
+            : {
+              applied: { enabled: [] as DomainId[], disabled: [] as DomainId[] },
+              blocked: [] as Array<{ domain: DomainId; reason: string }>,
+              enabledDomains: beforeDomains.enabledDomains,
+              availableDomains: beforeDomains.availableDomains,
+            };
           if (result.blocked.length > 0 && result.applied.enabled.length === 0 && result.applied.disabled.length === 0) {
             const reviewBlocked = result.blocked.every(item => item.reason === "held");
             return json(403, {
@@ -755,11 +869,93 @@ export function createPublicApi(o: PublicApiOptions): PublicApi {
               availableDomains: result.availableDomains,
             });
           }
+          if (!hasExtended) {
+            return json(200, {
+              ok: true,
+              enabledDomains: result.enabledDomains,
+              availableDomains: result.availableDomains,
+              blocked: result.blocked,
+            });
+          }
+          const extendedResult = await o.store.withLock(`join:${who.e164}`, async () => {
+            const lockedDomains = await accounts.memberDomains(person.id, who.e164);
+            const lockedMinorSignal = await o.store.minorSignalOpen(person.id);
+            const lockedIsAdult = !lockedMinorSignal && lockedDomains.availableDomains.includes("business") && lockedDomains.availableDomains.includes("dating");
+            if (!lockedIsAdult && (parsedWorkModes !== undefined || rawExchangeEnabled === true)) {
+              return {
+                blockedResponse: json(403, {
+                  ok: false,
+                  error: "domain_not_allowed",
+                  blocked: [{ domain: "business", reason: "minor_restricted" }],
+                  enabledDomains: lockedDomains.enabledDomains,
+                  availableDomains: lockedDomains.availableDomains,
+                }),
+              };
+            }
+            if (!lockedIsAdult && parsedTags !== undefined) {
+              for (const tagId of parsedTags) {
+                const node = getTagNode(tagId);
+                if (!node || !node.teenAllowed || !node.allAgesSafe) {
+                  return {
+                    blockedResponse: json(403, {
+                      ok: false,
+                      error: "domain_not_allowed",
+                      blocked: [{ domain: "friendship", reason: "minor_restricted" }],
+                      enabledDomains: lockedDomains.enabledDomains,
+                      availableDomains: lockedDomains.availableDomains,
+                    }),
+                  };
+                }
+              }
+            }
+            let nextWorkModes: MemberWorkModes | undefined;
+            if (lockedIsAdult) {
+              const saved = parsedWorkModes
+                ? await o.store.setWorkModes({ personId: person.id, modes: parsedWorkModes, at: now() })
+                : await o.store.getWorkModes(person.id);
+              nextWorkModes = {
+                jobsSeeking: saved?.jobsSeeking ?? DEFAULT_MEMBER_WORK_MODES.jobsSeeking,
+                jobsOffering: saved?.jobsOffering ?? DEFAULT_MEMBER_WORK_MODES.jobsOffering,
+                gigsSeeking: saved?.gigsSeeking ?? DEFAULT_MEMBER_WORK_MODES.gigsSeeking,
+                gigsOffering: saved?.gigsOffering ?? DEFAULT_MEMBER_WORK_MODES.gigsOffering,
+                cofounderOpen: saved?.cofounderOpen ?? DEFAULT_MEMBER_WORK_MODES.cofounderOpen,
+              };
+            }
+            const latestMemberships = await o.store.memberships(person.id);
+            const hostMembership =
+              latestMemberships.find(m => m.state !== "removed" && m.state !== "invited" && typeof m.profile?.lanesPreferences === "object" && m.profile.lanesPreferences !== null)
+              ?? latestMemberships.find(m => m.app === "ntwrk" && m.state !== "removed" && m.state !== "invited")
+              ?? latestMemberships.find(m => m.app === "friends" && m.state !== "removed" && m.state !== "invited")
+              ?? latestMemberships.find(m => m.state !== "removed" && m.state !== "invited");
+            const prevPrefs = (hostMembership?.profile?.lanesPreferences ?? {}) as { exchangeEnabled?: unknown; publicTags?: unknown };
+            const nextExchangeEnabled = lockedIsAdult
+              ? (rawExchangeEnabled !== undefined ? rawExchangeEnabled : prevPrefs.exchangeEnabled === true)
+              : false;
+            const nextTags = parsedTags !== undefined
+              ? parsedTags
+              : filterVisiblePublicTags(prevPrefs.publicTags, lockedIsAdult);
+            if (hostMembership && (rawExchangeEnabled !== undefined || parsedTags !== undefined)) {
+              await o.store.putMembership({
+                ...hostMembership,
+                profile: {
+                  ...hostMembership.profile,
+                  lanesPreferences: {
+                    ...(lockedIsAdult ? { exchangeEnabled: nextExchangeEnabled } : {}),
+                    publicTags: nextTags,
+                  },
+                },
+              });
+            }
+            return { lockedIsAdult, nextWorkModes, nextExchangeEnabled, nextTags };
+          });
+          if (extendedResult.blockedResponse) return extendedResult.blockedResponse;
           return json(200, {
             ok: true,
             enabledDomains: result.enabledDomains,
             availableDomains: result.availableDomains,
             blocked: result.blocked,
+            ...(extendedResult.lockedIsAdult ? { workModes: extendedResult.nextWorkModes, exchangeEnabled: extendedResult.nextExchangeEnabled } : {}),
+            tags: extendedResult.nextTags,
           });
         });
 
@@ -894,7 +1090,9 @@ export function createPublicApi(o: PublicApiOptions): PublicApi {
             // phone proof's issuedAt, so a new Cloud sign-in (the site's reauth path) is the fresh step-up there.
             if (!sessions.fresh(a.session)) return json(403, { ok: false, error: "reauth", message: REAUTH_MESSAGE });
             if (!await accounts.deleteAll(who)) return json(403, { ok: false, error: "review", message: REVIEW_MESSAGE });
-            return json(200, { ok: true }, { "set-cookie": cookie(appId, "", 0) });
+            const response = json(200, { ok: true }, { "set-cookie": cookie(appId, "", 0) });
+            response.headers.append("set-cookie", identityCookie(appId, "", 0));
+            return response;
           }
           return json(400, { ok: false, error: "invalid" });
         });

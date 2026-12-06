@@ -1,3 +1,4 @@
+// spec/requestResultView.md, "Story: Read the current outcome of a member request"
 // Booked request_result events render as booked (not "Request waiting ()") on timelines and in search.
 import { expect, test, vi } from "vitest";
 import { SQL } from "../../../packages/core/src/runtime/postgres.ts";

@@ -1,4 +1,5 @@
 import { describe, expect, test } from "vitest";
+import { serveHttp } from "../src/runtime/http.ts";
 import {
   DAY,
   DEFAULT_OPENAI_BASE_URL,
@@ -46,6 +47,56 @@ import { clefRelayClassifierFromEnv, estimateRelayClefTokens } from "../../engin
 import type { Candidate, EngineInput } from "../../engine/src/types.ts";
 
 describe("Pass 3 Wave 1: LLM telemetry, repair, and bounded caching", () => {
+  test("a single-request model call rejects an HTTP redirect without reposting", async () => {
+    const calls: string[] = [];
+    const server = await serveHttp({ hostname: "127.0.0.1", port: 0, fetch: request => {
+      const url = new URL(request.url);
+      calls.push(url.pathname);
+      if (url.pathname === "/v1/chat/completions") return Response.redirect(new URL("/redirected", url), 307);
+      return Response.json({ choices: [{ message: { content: "followed redirect" } }] });
+    } });
+    try {
+      const llm = new OpenAILLM("synthetic-redirect-token", "gpt-6-luna", new URL("/v1", server.url).href);
+      await expect(llm.chat([{ role: "user", content: "Fixture" }], { singleRequest: true })).rejects.toMatchObject({ code: "network" });
+      expect(calls).toEqual(["/v1/chat/completions"]);
+    } finally {
+      await server.stop(true);
+    }
+  });
+
+  test("standard OpenAILLM chat calls set redirect error and never follow HTTP redirects", async () => {
+    let observedRedirect: RequestRedirect | undefined;
+    const mockClient = new OpenAILLM("synthetic-token", "gpt-6-luna", "https://llm.example/v1", {
+      fetch: async (_url, init) => {
+        observedRedirect = init.redirect;
+        return new Response(JSON.stringify({ choices: [{ finish_reason: "stop", message: { content: "ok" } }] }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      },
+    });
+    expect(await mockClient.chat([{ role: "user", content: "Hi" }])).toBe("ok");
+    expect(observedRedirect).toBe("error");
+
+    const calls: string[] = [];
+    const server = await serveHttp({ hostname: "127.0.0.1", port: 0, fetch: request => {
+      const url = new URL(request.url);
+      calls.push(url.pathname);
+      if (url.pathname === "/v1/chat/completions") return Response.redirect(new URL("/redirected", url), 307);
+      return Response.json({ choices: [{ message: { content: "followed redirect" } }] });
+    } });
+    try {
+      const llm = new OpenAILLM("synthetic-redirect-token", "gpt-6-luna", new URL("/v1", server.url).href, {
+        maxRetries: 0,
+        retryBaseMs: 1,
+      });
+      await expect(llm.chat([{ role: "user", content: "Fixture" }])).rejects.toMatchObject({ code: "network" });
+      expect(calls).toEqual(["/v1/chat/completions"]);
+    } finally {
+      await server.stop(true);
+    }
+  });
+
   test("OpenAILLM serializes reasoning_effort and prompt_cache_key and reports cached token and fallback telemetry", async () => {
     const sentBodies: Array<{ url: string; body: Record<string, unknown> }> = [];
     const responses: ResponseInfo[] = [];
@@ -242,6 +293,33 @@ describe("Pass 3 Wave 1: LLM telemetry, repair, and bounded caching", () => {
       },
     });
     expect(expiredRes).toMatchObject({ ok: false, stopped: true, attempts: 0 });
+  });
+
+  test("rerankTopVenuesWithLLM calls the model at 24 points and preserves the clear winner at 25", async () => {
+    const now = Date.UTC(2026, 9, 8, 19, 0);
+    const { candidates } = proposeTopOne(seedVenuesForCity("sf"), {
+      city: "sf", memberAreas: ["Mission", "Hayes Valley"], startMs: now, mode: "date",
+      members: [{
+        memberId: "m1", age: 30, drinksAlcohol: false, vegetarian: false, vegan: false,
+        wheelchairNeeded: false, maxBudgetTier: 3, visitedVenueIds: [], rejectedVenueIds: [],
+      }],
+    }, now);
+    const [first, second] = candidates;
+    if (!first || !second) throw new Error("The fixture needs two eligible venues");
+    let calls = 0;
+    const llm: LLM = {
+      async chat() {
+        calls++;
+        return JSON.stringify({ reasoning: "The quieter option fits.", picked_id: second.venue.id, why: "A quiet table." });
+      },
+    };
+    const rerank = (gap: number) => rerankTopVenuesWithLLM({
+      llm, mode: "date", candidates: [{ ...first, score: 80 }, { ...second, score: 80 - gap }],
+    });
+    expect(await rerank(24)).toMatchObject({ usedLLM: true, picked: { venue: { id: second.venue.id } } });
+    expect(calls).toBe(1);
+    expect(await rerank(25)).toMatchObject({ usedLLM: false, fallbackReason: "clear_winner", picked: { venue: { id: first.venue.id } } });
+    expect(calls).toBe(1);
   });
 
   test("rerankTopVenuesWithLLM caches canonicalized inputs per LLM and re-validates leak guards on hit", async () => {
@@ -727,6 +805,66 @@ describe("Pass 3 Wave 1: External matchmaker, external events, senior/Spanish sl
     const out = await client.chat([{ role: "user", content: "hi" }]);
     expect(out).toBe("ok");
     expect(urls).toEqual([`${DEFAULT_OPENAI_BASE_URL}/chat/completions`]);
+  });
+
+  test("SURPLUS_BASE_URL and OPENAI_BASE_URL reject arbitrary hosts, HTTP downgrades, and production/staging loopback", () => {
+    for (const prodEnv of [
+      { PLATFORM_ENV: "production" },
+      { NODE_ENV: "production" },
+      { PLATFORM_ENV: "staging" },
+      { PLATFORM_ENV: "dev", NODE_ENV: "production" },
+    ]) {
+      const eps = endpointsFor("surplus", {
+        ...prodEnv,
+        SURPLUS_API_KEY: "s-key",
+        SURPLUS_BASE_URL: "http://127.0.0.1:4900/llm/surplus/v1",
+        OPENAI_API_KEY: "o-key",
+        OPENAI_BASE_URL: "http://localhost:4900/llm/openai/v1",
+      });
+      expect(eps).toEqual([
+        { baseUrl: DEFAULT_SURPLUS_BASE_URL, apiKey: "s-key" },
+        { baseUrl: DEFAULT_OPENAI_BASE_URL, apiKey: "o-key" },
+      ]);
+    }
+
+    // Arbitrary external host, HTTP downgrade, credentials, and cross-provider host are rejected even in dev
+    for (const badUrl of [
+      "https://evil.example.com/v1",
+      "http://169.254.169.254/latest/meta-data",
+      "http://api.surplusintelligence.ai/v1",
+      "https://user:pass@api.surplusintelligence.ai/v1",
+      "https://api.surplusintelligence.ai:8443/v1",
+      "https://api.openai.com/v1",
+    ]) {
+      const eps = endpointsFor("surplus", {
+        PLATFORM_ENV: "dev",
+        SURPLUS_API_KEY: "s-key",
+        SURPLUS_BASE_URL: badUrl,
+      });
+      expect(eps[0]?.baseUrl, badUrl).toBe(DEFAULT_SURPLUS_BASE_URL);
+    }
+
+    // Valid allowlisted HTTPS host and dev loopback are preserved
+    expect(
+      endpointsFor("surplus", {
+        PLATFORM_ENV: "production",
+        SURPLUS_API_KEY: "s-key",
+        SURPLUS_BASE_URL: "https://api.surplusintelligence.ai/v2/",
+        OPENAI_API_KEY: "o-key",
+        OPENAI_BASE_URL: "https://api.openai.com/v1/",
+      }),
+    ).toEqual([
+      { baseUrl: "https://api.surplusintelligence.ai/v2", apiKey: "s-key" },
+      { baseUrl: "https://api.openai.com/v1", apiKey: "o-key" },
+    ]);
+    expect(
+      endpointsFor("surplus", {
+        PLATFORM_ENV: "dev",
+        NODE_ENV: "development",
+        SURPLUS_API_KEY: "s-key",
+        SURPLUS_BASE_URL: "http://127.0.0.1:4900/llm/surplus/v1/",
+      }),
+    ).toEqual([{ baseUrl: "http://127.0.0.1:4900/llm/surplus/v1", apiKey: "s-key" }]);
   });
 
   test("HTTP 429 insufficient_quota and credit_balance_exhausted fail fast in 1 attempt instead of 5", async () => {

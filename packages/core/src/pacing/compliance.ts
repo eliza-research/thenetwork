@@ -12,6 +12,7 @@ export type ComplianceMode =
   | "human_copilot_draft"
   | "us_b2b_commercial_email"
   | "creator_sponsored_outreach"
+  | "public_syndicated_feed"
   | "device_farm_social_automation"
   | "unauthenticated_scraping"
   | "cold_sms_without_pewc"
@@ -47,6 +48,7 @@ const MODE_TIERS: Readonly<Record<ComplianceMode, ComplianceTier>> = {
   human_copilot_draft: "GREEN",
   us_b2b_commercial_email: "AMBER",
   creator_sponsored_outreach: "AMBER",
+  public_syndicated_feed: "AMBER",
   device_farm_social_automation: "RED",
   unauthenticated_scraping: "RED",
   cold_sms_without_pewc: "RED",
@@ -149,12 +151,15 @@ export function evaluateComplianceGate(input: ComplianceGateInput): ComplianceGa
   };
 }
 
+export type EmailComplianceTransport = "smtp" | "gmail_local";
+
 export interface CopyLintInput {
   readonly channel: "email" | "sms" | "social" | "creator";
   readonly text: string;
   readonly subject?: string;
   readonly isCommercial?: boolean;
   readonly isAiGenerated?: boolean;
+  readonly transport?: EmailComplianceTransport;
   readonly headers?: Readonly<Record<string, string>>;
   readonly hasNativePaidToggle?: boolean;
 }
@@ -167,7 +172,7 @@ export interface CopyLintResult {
 const UNRENDERED_TOKEN_RE = /\{\{[A-Za-z0-9_.-]+\}\}/;
 const POSTAL_ADDRESS_RE =
   /\b\d{1,6}\s+[A-Za-z0-9.'-]+\s+(?:st|street|ave|avenue|blvd|boulevard|rd|road|pl|place|way|ln|lane|dr|drive|suite|ste|floor|fl|broadway)\b|\bp\.?\s*o\.?\s*box\s+\d+\b/i;
-const UNSUBSCRIBE_COPY_RE = /\b(unsubscribe|opt[\s-]?out|manage\s+preferences|reply\s+stop)\b/i;
+const UNSUBSCRIBE_COPY_RE = /\b(unsubscribe|opt[\s-]?out|manage\s+preferences|reply\s+stop)\b|\/api\/unsubscribe/i;
 const AI_DISCLOSURE_RE =
   /\b(ai\s+(?:assistant|agent|coordinator|concierge|matchmaker)|automated\s+(?:assistant|message|outreach)|sent\s+by\s+the\s+network(?:'s)?\s+ai|powered\s+by\s+ai)\b/i;
 const FTC_TAG_RE = /(#ad\b|paid\s+partnership|sponsored\s+by)/i;
@@ -199,16 +204,18 @@ export function lintComplianceCopy(input: CopyLintInput): CopyLintResult {
     if (!UNSUBSCRIBE_COPY_RE.test(input.text)) {
       violations.push("missing_unsubscribe_copy");
     }
-    const headersLower = new Map<string, string>();
-    for (const [k, v] of Object.entries(input.headers ?? {})) {
-      headersLower.set(k.toLowerCase(), v);
-    }
-    const listUnsub = headersLower.get("list-unsubscribe") ?? "";
-    const listUnsubPost = headersLower.get("list-unsubscribe-post") ?? "";
-    const hasHttpsUnsub = /<https:\/\/[^>]+>/i.test(listUnsub);
-    const hasOneClickPost = /list-unsubscribe=one-click/i.test(listUnsubPost);
-    if (!hasHttpsUnsub || !hasOneClickPost) {
-      violations.push("missing_rfc8058_headers");
+    if (input.transport !== "gmail_local") {
+      const headersLower = new Map<string, string>();
+      for (const [k, v] of Object.entries(input.headers ?? {})) {
+        headersLower.set(k.toLowerCase(), v);
+      }
+      const listUnsub = headersLower.get("list-unsubscribe") ?? "";
+      const listUnsubPost = headersLower.get("list-unsubscribe-post") ?? "";
+      const hasHttpsUnsub = /<https:\/\/[^>]+>/i.test(listUnsub);
+      const hasOneClickPost = /list-unsubscribe=one-click/i.test(listUnsubPost);
+      if (!hasHttpsUnsub || !hasOneClickPost) {
+        violations.push("missing_rfc8058_headers");
+      }
     }
   }
 
@@ -440,7 +447,7 @@ export function allVersionedContactHmacs(
 export class SuppressionSync {
   private readonly clock: Clock;
   private readonly keys: readonly VersionedHashKey[];
-  private readonly records = new Map<string, SuppressionRecord>();
+  private readonly records = new Map<string, Map<SuppressionScope, SuppressionRecord>>();
 
   constructor(opts: {
     readonly clock: Clock;
@@ -476,15 +483,18 @@ export class SuppressionSync {
       isMinor: input.isMinor === true,
       recordedAtMs: this.clock.now(),
     };
-    const existing = this.records.get(hash);
-    if (!existing || existing.scope !== "global" || record.isMinor) {
-      this.records.set(hash, {
-        ...record,
-        scope: existing?.scope === "global" || record.scope === "global" ? "global" : record.scope,
-        isMinor: existing?.isMinor === true || record.isMinor,
-      });
+    let byScope = this.records.get(hash);
+    if (!byScope) {
+      byScope = new Map<SuppressionScope, SuppressionRecord>();
+      this.records.set(hash, byScope);
     }
-    return this.records.get(hash) ?? record;
+    const existing = byScope.get(input.scope);
+    const merged: SuppressionRecord = {
+      ...record,
+      isMinor: existing?.isMinor === true || record.isMinor,
+    };
+    byScope.set(input.scope, merged);
+    return merged;
   }
 
   check(input: {
@@ -501,36 +511,59 @@ export class SuppressionSync {
       return { suppressed: true, failClosed: true };
     }
     for (const hash of hashes) {
-      const record = this.records.get(hash);
-      if (!record) continue;
-      if (
-        record.isMinor ||
-        record.scope === "global" ||
-        input.scope === undefined ||
-        record.scope === input.scope
-      ) {
-        return { suppressed: true, failClosed: false, record };
+      const byScope = this.records.get(hash);
+      if (!byScope) continue;
+      for (const record of byScope.values()) {
+        if (
+          record.isMinor ||
+          record.scope === "global" ||
+          input.scope === undefined ||
+          record.scope === input.scope
+        ) {
+          return { suppressed: true, failClosed: false, record };
+        }
       }
     }
     return { suppressed: false, failClosed: false };
   }
 
   exportDelta(sinceMs = 0): SuppressionRecord[] {
-    return [...this.records.values()]
-      .filter((r) => r.recordedAtMs >= sinceMs)
-      .sort((a, b) => a.recordedAtMs - b.recordedAtMs || a.hash.localeCompare(b.hash));
+    const out: SuppressionRecord[] = [];
+    for (const byScope of this.records.values()) {
+      for (const r of byScope.values()) {
+        if (r.recordedAtMs >= sinceMs) out.push(r);
+      }
+    }
+    return out.sort(
+      (a, b) =>
+        a.recordedAtMs - b.recordedAtMs ||
+        a.hash.localeCompare(b.hash) ||
+        a.scope.localeCompare(b.scope),
+    );
   }
 
   mergeDelta(incoming: readonly SuppressionRecord[]): number {
     let applied = 0;
     for (const rec of incoming) {
-      const prev = this.records.get(rec.hash);
-      if (!prev || rec.recordedAtMs > prev.recordedAtMs || rec.isMinor !== prev.isMinor || rec.scope === "global") {
-        this.records.set(rec.hash, {
-          ...rec,
-          scope: prev?.scope === "global" || rec.scope === "global" ? "global" : rec.scope,
-          isMinor: prev?.isMinor === true || rec.isMinor,
-          recordedAtMs: Math.max(prev?.recordedAtMs ?? 0, rec.recordedAtMs),
+      let byScope = this.records.get(rec.hash);
+      if (!byScope) {
+        byScope = new Map<SuppressionScope, SuppressionRecord>();
+        this.records.set(rec.hash, byScope);
+      }
+      const prev = byScope.get(rec.scope);
+      if (!prev) {
+        byScope.set(rec.scope, { ...rec });
+        applied += 1;
+        continue;
+      }
+      const newer = rec.recordedAtMs > prev.recordedAtMs;
+      const promotesMinor = rec.isMinor && !prev.isMinor;
+      if (newer || promotesMinor) {
+        const winning = newer ? rec : prev;
+        byScope.set(rec.scope, {
+          ...winning,
+          isMinor: prev.isMinor || rec.isMinor,
+          recordedAtMs: Math.max(prev.recordedAtMs, rec.recordedAtMs),
         });
         applied += 1;
       }

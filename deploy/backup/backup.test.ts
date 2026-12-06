@@ -5,11 +5,12 @@
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, relative, resolve } from "node:path";
 import { SQL } from "../../packages/core/src/runtime/postgres.ts";
 import { DEV_PG_PORT } from "../../packages/db/dev-pg.ts";
+import { migrations } from "../../packages/db/migrate.ts";
 import { dropTestDb, pgAvailable, testDb } from "../../apps/observatory/test/pg.ts";
-import { backup, upload } from "./backup.ts";
+import { backup, resolveBackupHeartbeatUrl, upload } from "./backup.ts";
 import { assertBucketPrivate, backupKey, backupKeyFromEnv, decryptFile, encryptFile, type Manifest } from "./lib.ts";
 import { download, restore } from "./restore.ts";
 import { fakeBucket } from "./test-fixture.ts";
@@ -62,6 +63,101 @@ describe("backup encryption and the bucket check", () => {
     expect(() => backupKeyFromEnv({})).toThrow(/BACKUP_ENCRYPTION_KEY/);
     expect(backupKeyFromEnv({ PLATFORM_ENV: "dev" })).toBeUndefined();
     expect(backupKeyFromEnv({ PLATFORM_ENV: "production", BACKUP_ENCRYPTION_KEY: KEY })!.id).toBe(backupKey(KEY).id);
+  });
+
+  test("backup Dockerfile, dockerignore, and railway.toml package all restore and migration dependencies", async () => {
+    const dockerfile = await readFile(new URL("./Dockerfile", import.meta.url), "utf8");
+    const dockerignore = await readFile(new URL("./Dockerfile.dockerignore", import.meta.url), "utf8");
+    const railwayToml = await readFile(new URL("./railway.toml", import.meta.url), "utf8");
+    const unignored = dockerignore
+      .split("\n")
+      .map((line) => line.trim())
+      .filter((line) => line.startsWith("!"))
+      .map((line) => line.slice(1).replace(/\/$/, ""));
+    const copiedDirs = ["packages/core", "packages/blooio", "packages/platform", "packages/db"];
+    const crossPkgSql = [
+      "packages/network/db/network-state.sql",
+      "packages/mcp/db/oauth.sql",
+      "packages/notify/db/schema.sql",
+      "packages/notify/db/retention.sql",
+      "apps/marketing/db/schema.sql",
+    ];
+    for (const entry of [...copiedDirs, ...crossPkgSql]) {
+      expect(unignored).toContain(entry);
+      expect(dockerfile).toContain(`COPY ${entry} ./${entry}`);
+      expect(dockerfile).toContain(`/app/${entry} ./${entry}`);
+    }
+    const repoRoot = resolve(import.meta.dirname, "../..");
+    const allMigrations = migrations();
+    expect(allMigrations.length).toBeGreaterThan(5);
+    const coveredBy = (rel: string, entries: string[]) =>
+      entries.some(e => rel === e || rel.startsWith(`${e}/`));
+    const stage1Copies = [...dockerfile.matchAll(/^COPY (?!\-\-from=)([^\s]+) \.\/([^\s]+)$/gm)].map(m => m[1]!);
+    const stage2Copies = [...dockerfile.matchAll(/^COPY --from=dependencies --chown=postgres:postgres \/app\/([^\s]+) \.\/([^\s]+)$/gm)].map(m => m[1]!);
+    for (const m of allMigrations) {
+      const rel = relative(repoRoot, m.file).replaceAll("\\", "/");
+      expect(coveredBy(rel, unignored), `${rel} missing from Dockerfile.dockerignore`).toBe(true);
+      expect(coveredBy(rel, stage1Copies), `${rel} missing from Dockerfile stage 1`).toBe(true);
+      expect(coveredBy(rel, stage2Copies), `${rel} missing from Dockerfile stage 2`).toBe(true);
+    }
+    for (const pattern of ["packages/blooio/**", "packages/platform/**", "packages/db/**", "apps/marketing/db/schema.sql"]) {
+      expect(railwayToml).toContain(pattern);
+    }
+    expect(resolveBackupHeartbeatUrl("https://hc-ping.com/abc-123")).toBe("https://hc-ping.com/abc-123");
+    for (const bad of [
+      "http://hc-ping.com/abc",
+      "https://user:pass@hc-ping.com/abc",
+      "https://169.254.169.254/latest/meta-data",
+      "https://127.0.0.2/ping",
+      "https://[::ffff:127.0.0.1]/ping",
+      "https://[64:ff9b::169.254.169.254]/ping",
+      "https://[64:ff9b:1::127.0.0.1]/ping",
+      "https://localhost./ping",
+    ]) {
+      expect(resolveBackupHeartbeatUrl(bad), bad).toBeUndefined();
+    }
+    expect(resolveBackupHeartbeatUrl("https://127.0.0.1:4443/ping", { PLATFORM_ENV: "dev" })).toBe("https://127.0.0.1:4443/ping");
+    expect(resolveBackupHeartbeatUrl("http://127.0.0.1:4443/ping", { PLATFORM_ENV: "dev" })).toBeUndefined();
+    expect(resolveBackupHeartbeatUrl("https://127.0.0.1:4443/ping", { PLATFORM_ENV: "staging" })).toBeUndefined();
+    expect(resolveBackupHeartbeatUrl("https://127.0.0.1:4443/ping", { PLATFORM_ENV: "production" })).toBeUndefined();
+    const migrationFile = new URL("../../packages/db/migrations/0114_outbound_quiet_hold.sql", import.meta.url);
+    expect((await readFile(migrationFile, "utf8")).length).toBeGreaterThan(0);
+  });
+
+  test("download refuses unencrypted downgrade when key is configured or PLATFORM_ENV !== dev, and blocks manifest path traversal", async () => {
+    const b = await fakeBucket("ntwrk-backups-sec");
+    const dlDir = await mkdtemp(join(tmpdir(), "backup-sec-dl-"));
+    try {
+      const baseManifest: Manifest = {
+        version: 1,
+        createdAt: "2026-12-01T00:00:00Z",
+        database: "network",
+        serverVersion: "18.0",
+        pgDump: "pg_dump (PostgreSQL) 18.0",
+        files: { dump: "db.dump" },
+        rowCounts: {},
+      };
+      // 1. Plaintext downgrade refused when BACKUP_ENCRYPTION_KEY is set (even in dev) or when PLATFORM_ENV !== dev.
+      b.objects.set("postgres/prod/plain/manifest.json", Buffer.from(JSON.stringify(baseManifest)));
+      b.objects.set("postgres/prod/plain/db.dump", Buffer.from("PGDMP"));
+      await expect(download("postgres/prod/plain", dlDir, { ...b.env, PLATFORM_ENV: "production" })).rejects.toThrow(/refusing unencrypted backup manifest/);
+      await expect(download("postgres/prod/plain", dlDir, { ...b.env, PLATFORM_ENV: "dev", BACKUP_ENCRYPTION_KEY: KEY })).rejects.toThrow(/refusing unencrypted backup manifest/);
+      await expect(download("postgres/prod/plain", dlDir, { ...b.env })).rejects.toThrow(/refusing unencrypted backup manifest/);
+      // Allowed only in explicit dev without a key.
+      await expect(download("postgres/prod/plain", dlDir, { ...b.env, PLATFORM_ENV: "dev" })).resolves.toBe("postgres/prod/plain");
+
+      // 2. Manifest path traversal refused for both dump and roles.
+      const badDump: Manifest = { ...baseManifest, files: { dump: "../escape.dump" } };
+      b.objects.set("postgres/dev/bad-dump/manifest.json", Buffer.from(JSON.stringify(badDump)));
+      await expect(download("postgres/dev/bad-dump", dlDir, { ...b.env, PLATFORM_ENV: "dev" })).rejects.toThrow(/unexpected manifest dump filename/);
+
+      const badRoles: Manifest = { ...baseManifest, files: { dump: "db.dump", roles: "../../etc/passwd" } };
+      b.objects.set("postgres/dev/bad-roles/manifest.json", Buffer.from(JSON.stringify(badRoles)));
+      await expect(download("postgres/dev/bad-roles", dlDir, { ...b.env, PLATFORM_ENV: "dev" })).rejects.toThrow(/unexpected manifest roles filename/);
+    } finally {
+      await b.stop();
+      await rm(dlDir, { recursive: true, force: true });
+    }
   });
 
   test("a file round-trips; a wrong key or one changed byte does not decrypt", async () => {

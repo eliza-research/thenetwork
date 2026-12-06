@@ -1,3 +1,4 @@
+// spec/labQueue.md, "Story: Submit an experiment when queue capacity is available"
 import { expect, test } from "vitest";
 import { setTimeout as sleep } from "node:timers/promises";
 import { mkdtemp, rm } from "node:fs/promises";

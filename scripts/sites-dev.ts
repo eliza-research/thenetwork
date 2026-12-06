@@ -28,6 +28,7 @@ export interface DevOptions {
   proxySecret?: string;
   /** The router's clock for the signature time (default Date.now; tests pass the service's clock). */
   now?: () => number;
+  env?: Record<string, string | undefined>;
 }
 
 async function proxy(req: Request, s: Site, apiOrigin: string, secret?: string, now: () => number = Date.now): Promise<Response> {
@@ -104,6 +105,25 @@ export async function serveSite(s: Site, opts: DevOptions) {
       const retired = retiredSitePage(req, s.app);
       if (retired) return retired;
       const url = new URL(req.url);
+      if (url.pathname === "/_t" || url.pathname.startsWith("/r/")) {
+        const h = new Headers(req.headers);
+        for (const k of CLIENT_IP) h.delete(k);
+        h.set("cf-connecting-ip", "127.0.0.1");
+        const hasBody = req.method !== "GET" && req.method !== "HEAD";
+        const routed = new Request(req.url, { method: req.method, headers: h, body: hasBody ? await req.arrayBuffer() : undefined });
+        return routerHandle(
+          routed,
+          {
+            ASSETS: { fetch: async () => new Response("Not found", { status: 404 }) },
+            BACKEND_ORIGIN: opts.apiOrigin,
+            APP_ID: s.app,
+            SITE_HOST: s.domain,
+            ...(secret ? { PLATFORM_PROXY_SECRET: secret } : {}),
+          },
+          fetch,
+          opts.now,
+        );
+      }
       if (isBackendPath(url.pathname)) return proxy(req, s, opts.apiOrigin, secret || undefined, opts.now);
       if (req.method !== "GET" && req.method !== "HEAD") return new Response("Method not allowed", { status: 405 });
       if (url.pathname.length > 1 && url.pathname.endsWith("/")) {
@@ -113,7 +133,7 @@ export async function serveSite(s: Site, opts: DevOptions) {
       }
       const f = file(opts.outdir, url.pathname);
       if (!f) return new Response("Not found", { status: 404 });
-      const headers: Record<string, string> = { "cache-control": "no-store", ...securityHeaders(s.key) };
+      const headers: Record<string, string> = { "cache-control": "no-store", ...securityHeaders(s.key, opts.env) };
       if (f.path.endsWith(".md")) headers["content-type"] = "text/plain; charset=utf-8";
       return new Response(await fileAt(f.path).blob(), { status: f.status, headers });
     },

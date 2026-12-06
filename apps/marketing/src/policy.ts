@@ -6,36 +6,51 @@ import { createHmac } from "node:crypto";
 import { keyedHash, normalizePhone } from "../../../packages/platform/src/phone.ts";
 import { appKeys, brandFor } from "../../../packages/core/src/generated/brandIdentity.ts";
 import {
+  canAcquireDeviceLeaseSafe,
   canDispatchDeviceStep,
   deviceBatteryMax,
   deviceBatteryMin,
   deviceBatterySafe,
+  deviceLeaseMaxSeconds,
   deviceTempMaxC,
   deviceTempMinC,
   warmupDailyCap,
 } from "../../../packages/core/src/generated/marketingDevice.ts";
-import * as generatedMarketingPolicy from "../../../packages/core/src/generated/marketingPolicy.ts";
 import {
   adultParticipantAge,
   antiFraudPayoutAllowed,
   banditArmEligible,
   banditMaxStopRateBps,
   bdDealWithinBounds,
+  brandsCompatibleForCampaign,
   canApproveCreatorProof,
+  canAuthorizeApolloCredits,
   canAuthorizeTaskSpend,
   canDispatchAgentTurn,
+  canDispatchPlatformTouch,
+  canPromoteOutOfNetworkCandidate,
   canSendOutreach,
+  canShipBdKitOrGoLive,
+  canTransitionGmailReview,
   coldCooldownDays,
   consumerLifetimeBonusCapCents,
   contactCooldownAllowed,
   contactSafetyEligible,
+  gmailDraftEligible,
+  gmailOpeningRecoveryMinutes,
   llmBudgetWithinCaps,
   maxColdTouches30d,
   maxOpTouchesPerDay,
+  maxPlatformReportRisk,
   maxUnansweredCold,
+  minIntakeQualityScore,
   mvnoBonusCapCents,
   queuePressurePaused,
+  supplyDemandCellReportable,
+  supplyDemandKFloor,
   w9AnnualThresholdCents,
+  type GmailReviewState,
+  type MarketingBrand,
 } from "../../../packages/core/src/generated/marketingPolicy.ts";
 import { LeakGuard, setLeakLabelKey, type LeakOptions } from "../../../packages/core/src/guard.ts";
 import { keywordKey, optOutPhrase, parseOptOut } from "../../../packages/core/src/replies.ts";
@@ -548,6 +563,8 @@ export interface DeviceActionPolicyInput {
   lockdown: boolean;
   targetStopped: boolean;
   challengeDetected?: boolean;
+  leaseSeconds?: number;
+  isVoipSim?: boolean;
 }
 
 export interface DeviceActionPolicyDecision {
@@ -557,6 +574,12 @@ export interface DeviceActionPolicyDecision {
   reason?: string;
 }
 
+const VOIP_CARRIER_RE = /\b(voip|twilio|bandwidth|google\s*voice|textnow|vonage|skype|virtual)\b/i;
+
+export function isVoipSimCarrier(carrier: string | null | undefined): boolean {
+  return Boolean(carrier && VOIP_CARRIER_RE.test(carrier));
+}
+
 export function evaluateDeviceActionPolicy(
   input: DeviceActionPolicyInput,
 ): DeviceActionPolicyDecision {
@@ -564,18 +587,34 @@ export function evaluateDeviceActionPolicy(
   const deviceOnline = device.status === "online" || device.status === "leased";
   const leasedByOther = isDeviceLeaseHeldByOther(device, leaseHolder, nowMs);
   const needsTakeover = Boolean(challengeDetected || device.status === "needs_takeover");
+  const isVoipSim = input.isVoipSim ?? isVoipSimCarrier(device.simCarrier);
 
-  const allowed = canDispatchDeviceStep(
-    deviceOnline,
-    leasedByOther,
-    needsTakeover,
-    device.batteryPct,
-    device.tempC,
-    device.dailyActionsUsed,
-    device.warmupDay,
-    lockdown,
-    targetStopped,
-  );
+  const allowed =
+    input.leaseSeconds !== undefined
+      ? canAcquireDeviceLeaseSafe(
+          deviceOnline,
+          leasedByOther,
+          needsTakeover,
+          device.batteryPct,
+          device.tempC,
+          device.dailyActionsUsed,
+          device.warmupDay,
+          lockdown,
+          targetStopped,
+          input.leaseSeconds,
+          isVoipSim,
+        )
+      : canDispatchDeviceStep(
+          deviceOnline,
+          leasedByOther,
+          needsTakeover,
+          device.batteryPct,
+          device.tempC,
+          device.dailyActionsUsed,
+          device.warmupDay,
+          lockdown,
+          targetStopped,
+        );
 
   if (allowed) return { allowed: true, leasedByOther, needsTakeover };
 
@@ -590,10 +629,97 @@ export function evaluateDeviceActionPolicy(
           ? "leased_by_other"
           : !deviceOnline
             ? "device_offline"
-            : !deviceBatterySafe(device.batteryPct, device.tempC)
-              ? `battery_or_thermal_unsafe (battery=${device.batteryPct}% needs ${deviceBatteryMin}..${deviceBatteryMax}%, temp=${device.tempC}C needs ${deviceTempMinC}..${deviceTempMaxC}C)`
-              : `warmup_cap_reached (${device.dailyActionsUsed}/${cap} on day ${device.warmupDay})`;
+            : input.leaseSeconds !== undefined && isVoipSim
+              ? "voip_sim_carrier_blocked"
+              : input.leaseSeconds !== undefined &&
+                  (input.leaseSeconds <= 0 || input.leaseSeconds > deviceLeaseMaxSeconds)
+                ? `invalid_lease_duration (${input.leaseSeconds}s, max ${deviceLeaseMaxSeconds}s)`
+                : !deviceBatterySafe(device.batteryPct, device.tempC)
+                  ? `battery_or_thermal_unsafe (battery=${device.batteryPct}% needs ${deviceBatteryMin}..${deviceBatteryMax}%, temp=${device.tempC}C needs ${deviceTempMinC}..${deviceTempMaxC}C)`
+                  : `warmup_cap_reached (${device.dailyActionsUsed}/${cap} on day ${device.warmupDay})`;
   return { allowed: false, leasedByOther, needsTakeover, reason };
+}
+
+export { deviceLeaseMaxSeconds, gmailOpeningRecoveryMinutes, supplyDemandKFloor };
+
+const GMAIL_REVIEW_STATE_MAP: Record<
+  "gmail_pending" | "gmail_opening" | "gmail_review" | "gmail_uncertain" | "sent" | "gmail_discarded",
+  GmailReviewState
+> = {
+  gmail_pending: "GmailPending",
+  gmail_opening: "GmailOpening",
+  gmail_review: "GmailReview",
+  gmail_uncertain: "GmailUncertain",
+  sent: "GmailSent",
+  gmail_discarded: "GmailDiscarded",
+};
+
+export function evaluateGmailDraftEligibility(input: {
+  isEmail: boolean;
+  isOutbound: boolean;
+  expectedOperational: boolean;
+}): boolean {
+  return gmailDraftEligible(input.isEmail, input.isOutbound, input.expectedOperational);
+}
+
+export function canTransitionGmailDraftStatus(
+  from: "gmail_pending" | "gmail_opening" | "gmail_review" | "gmail_uncertain" | "sent" | "gmail_discarded",
+  to: "gmail_pending" | "gmail_opening" | "gmail_review" | "gmail_uncertain" | "sent" | "gmail_discarded",
+  opts: {
+    draftVerified?: boolean;
+    recoveryElapsed?: boolean;
+    partialDiscarded?: boolean;
+    operatorConfirmedSend?: boolean;
+  } = {},
+): boolean {
+  return canTransitionGmailReview(
+    GMAIL_REVIEW_STATE_MAP[from],
+    GMAIL_REVIEW_STATE_MAP[to],
+    opts.draftVerified ?? false,
+    opts.recoveryElapsed ?? false,
+    opts.partialDiscarded ?? false,
+    opts.operatorConfirmedSend ?? false,
+  );
+}
+
+export function areBrandsCompatible(
+  sourceBrand: "slop" | "peon" | "friends" | "ntwrk",
+  targetBrand: "slop" | "peon" | "friends" | "ntwrk",
+): boolean {
+  const map: Record<"slop" | "peon" | "friends" | "ntwrk", MarketingBrand> = {
+    slop: "BrandSlop",
+    peon: "BrandPeon",
+    friends: "BrandFriends",
+    ntwrk: "BrandNtwrk",
+  };
+  return brandsCompatibleForCampaign(map[sourceBrand], map[targetBrand]);
+}
+
+export function evaluateBdKitOrLivePolicy(input: {
+  offeredCents: number;
+  maxVenueCents: number;
+  dtmfCallbackVerified: boolean;
+  contractSigned: boolean;
+  contactSafe: boolean;
+}): { allowed: boolean; reason?: string } {
+  const allowed = canShipBdKitOrGoLive(
+    input.offeredCents,
+    input.maxVenueCents,
+    input.dtmfCallbackVerified,
+    input.contractSigned,
+    input.contactSafe,
+  );
+  if (allowed) return { allowed: true };
+  if (!input.contactSafe) return { allowed: false, reason: "bd_contact_unsafe" };
+  if (input.offeredCents < 0 || input.offeredCents > input.maxVenueCents) {
+    return { allowed: false, reason: "bd_offer_exceeds_cap" };
+  }
+  if (!input.dtmfCallbackVerified) return { allowed: false, reason: "bd_missing_phone_callback" };
+  return { allowed: false, reason: "bd_missing_signed_contract" };
+}
+
+export function isSupplyDemandCellReportable(adultCount: number, includesMinor = false): boolean {
+  return supplyDemandCellReportable(Math.max(0, Math.floor(adultCount)), includesMinor);
 }
 
 export interface LlmBudgetPolicyInput {
@@ -799,6 +925,24 @@ export function normalizeE164Phone(raw: string): string | null {
   return null;
 }
 
+function isDeployedContactHashEnv(env: Record<string, string | undefined>): boolean {
+  for (const raw of [env.PLATFORM_ENV, env.NETWORK_ENV, env.MARKETING_ENV, env.NODE_ENV]) {
+    const v = raw?.trim().toLowerCase();
+    if (!v) continue;
+    if (
+      v === "prod" ||
+      v === "production" ||
+      v === "staging" ||
+      v === "stage" ||
+      v === "canary" ||
+      v === "live"
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
 export function keyedContactHash(
   kind: "phone" | "email" | "handle",
   raw: string,
@@ -815,10 +959,17 @@ export function keyedContactHash(
     normalized = clean.length > 0 ? clean : null;
   }
   if (!normalized) return null;
-  const key =
-    env.PLATFORM_HASH_KEY ||
-    env.MARKETING_CONTACT_HASH_KEY ||
-    "marketing-dev-hash-key";
+  const deployed = isDeployedContactHashEnv(env);
+  const configuredKey =
+    env.PLATFORM_HASH_KEY?.trim() ||
+    env.MARKETING_CONTACT_HASH_KEY?.trim() ||
+    (deployed ? env.MARKETING_UNSUBSCRIBE_SECRET?.trim() : "");
+  if (!configuredKey && deployed) {
+    throw new Error(
+      "PLATFORM_HASH_KEY or MARKETING_CONTACT_HASH_KEY must be configured in staging/production.",
+    );
+  }
+  const key = configuredKey || "marketing-dev-hash-key";
   return createHmac("sha256", key).update(`${kind}:${normalized}`).digest("hex");
 }
 
@@ -850,43 +1001,8 @@ export function isGlobalOptOutText(text: string): boolean {
   return parsed.match !== "none" && parsed.scope === "all";
 }
 
-export const MAX_PLATFORM_REPORT_RISK = 24;
-export const MIN_INTAKE_QUALITY_SCORE = 70;
-
-type GeneratedPolicyExtensions = {
-  canAuthorizeApolloCredits?: (
-    creditsUsedToday: number,
-    requestedCredits: number,
-    dailyCreditCap: number,
-    creditsUsedMonth: number,
-    monthlyCreditCap: number,
-    billingArmed: boolean,
-    lockdown: boolean,
-    isSuppressed: boolean,
-    isKnownMinor: boolean,
-  ) => boolean;
-  canDispatchPlatformTouch?: (
-    sentToday: number,
-    effectiveDailyCap: number,
-    reportRiskScore: number,
-    hasUnsolicitedUrl: boolean,
-    requiresLinkFree: boolean,
-    contactSafe: boolean,
-    cooldownAllowed: boolean,
-    channelSuspended: boolean,
-  ) => boolean;
-  canPromoteOutOfNetworkCandidate?: (
-    statedAge: number,
-    qualityScore: number,
-    valueDelivered: boolean,
-    explicitPositiveSignal: boolean,
-    contactSafe: boolean,
-    queuePaused: boolean,
-    priorInviteCount: number,
-  ) => boolean;
-};
-
-const generatedExt = generatedMarketingPolicy as unknown as GeneratedPolicyExtensions;
+export const MAX_PLATFORM_REPORT_RISK = maxPlatformReportRisk;
+export const MIN_INTAKE_QUALITY_SCORE = minIntakeQualityScore;
 
 const tzHourFormatterCache = new Map<string, Intl.DateTimeFormat>();
 
@@ -958,30 +1074,17 @@ export function evaluateApolloCredits(
   if (!nums.every((v) => Number.isSafeInteger(v))) {
     return { allowed: false, reason: "invalid_apollo_credit_value" };
   }
-  const allowed = generatedExt.canAuthorizeApolloCredits
-    ? generatedExt.canAuthorizeApolloCredits(
-        input.creditsUsedToday,
-        input.requestedCredits,
-        input.dailyCreditCap,
-        input.creditsUsedMonth,
-        input.monthlyCreditCap,
-        input.billingArmed,
-        input.lockdown,
-        input.isSuppressed,
-        input.isKnownMinor,
-      )
-    : input.requestedCredits >= 0 &&
-      input.creditsUsedToday >= 0 &&
-      input.creditsUsedMonth >= 0 &&
-      input.dailyCreditCap >= 0 &&
-      input.monthlyCreditCap >= 0 &&
-      !input.lockdown &&
-      !input.isSuppressed &&
-      !input.isKnownMinor &&
-      (input.requestedCredits === 0 ||
-        (input.billingArmed &&
-          input.creditsUsedToday + input.requestedCredits <= input.dailyCreditCap &&
-          input.creditsUsedMonth + input.requestedCredits <= input.monthlyCreditCap));
+  const allowed = canAuthorizeApolloCredits(
+    input.creditsUsedToday,
+    input.requestedCredits,
+    input.dailyCreditCap,
+    input.creditsUsedMonth,
+    input.monthlyCreditCap,
+    input.billingArmed,
+    input.lockdown,
+    input.isSuppressed,
+    input.isKnownMinor,
+  );
 
   if (allowed) return { allowed: true };
   if (input.isKnownMinor) return { allowed: false, reason: "apollo_known_minor_blocked" };
@@ -1025,26 +1128,16 @@ export function evaluatePlatformTouchPolicy(
   ) {
     return { allowed: false, reason: "invalid_platform_touch_metric" };
   }
-  const allowed = generatedExt.canDispatchPlatformTouch
-    ? generatedExt.canDispatchPlatformTouch(
-        input.sentToday,
-        input.effectiveDailyCap,
-        input.reportRiskScore,
-        input.hasUnsolicitedUrl,
-        input.requiresLinkFree,
-        input.contactSafe,
-        input.cooldownAllowed,
-        input.channelSuspended,
-      )
-    : !input.channelSuspended &&
-      input.contactSafe &&
-      input.cooldownAllowed &&
-      input.sentToday >= 0 &&
-      input.effectiveDailyCap > 0 &&
-      input.sentToday < input.effectiveDailyCap &&
-      input.reportRiskScore >= 0 &&
-      input.reportRiskScore <= MAX_PLATFORM_REPORT_RISK &&
-      (!input.requiresLinkFree || !input.hasUnsolicitedUrl);
+  const allowed = canDispatchPlatformTouch(
+    input.sentToday,
+    input.effectiveDailyCap,
+    input.reportRiskScore,
+    input.hasUnsolicitedUrl,
+    input.requiresLinkFree,
+    input.contactSafe,
+    input.cooldownAllowed,
+    input.channelSuspended,
+  );
 
   if (allowed) return { allowed: true };
   if (input.channelSuspended) return { allowed: false, reason: "platform_channel_suspended" };
@@ -1084,24 +1177,15 @@ export function evaluateOutOfNetworkPromotion(
   ) {
     return { allowed: false, reason: "invalid_intake_metric" };
   }
-  const allowed = generatedExt.canPromoteOutOfNetworkCandidate
-    ? generatedExt.canPromoteOutOfNetworkCandidate(
-        input.statedAge,
-        input.qualityScore,
-        input.valueDelivered,
-        input.explicitPositiveSignal,
-        input.contactSafe,
-        input.queuePaused,
-        input.priorInviteCount,
-      )
-    : adultParticipantAge(input.statedAge) &&
-      input.qualityScore >= MIN_INTAKE_QUALITY_SCORE &&
-      input.qualityScore <= 100 &&
-      input.valueDelivered &&
-      input.explicitPositiveSignal &&
-      input.contactSafe &&
-      !input.queuePaused &&
-      input.priorInviteCount === 0;
+  const allowed = canPromoteOutOfNetworkCandidate(
+    input.statedAge,
+    input.qualityScore,
+    input.valueDelivered,
+    input.explicitPositiveSignal,
+    input.contactSafe,
+    input.queuePaused,
+    input.priorInviteCount,
+  );
 
   if (allowed) return { allowed: true };
   if (!adultParticipantAge(input.statedAge)) return { allowed: false, reason: "candidate_underage_or_unknown" };

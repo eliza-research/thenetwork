@@ -1,11 +1,18 @@
 import { randomUUID } from "node:crypto";
 import { getCity } from "../../../packages/core/src/cities.ts";
 import { RealClock, type Clock } from "../../../packages/core/src/clock.ts";
+import {
+  scoreExternalProspect,
+  type ExternalProspectScoreResult,
+  type ExternalProspectScoringInput,
+} from "../../../packages/core/src/externalMatchmaker.ts";
 import { discardPendingPlatformStop, lockPlatformSuppression } from "../../../packages/core/src/runtime/platform-suppression.ts";
 import type { SQL } from "../../../packages/core/src/runtime/postgres.ts";
-import { DEFAULT_OUTBOUND_BACKLOG_LIMIT, DEFAULT_REVIEW_BACKLOG_LIMIT } from "./constants.ts";
+import { isDeployedEnvironment } from "./compliance-runtime.ts";
+import { APOLLO_SETTLEMENT_KEY_PREFIX, DEFAULT_OUTBOUND_BACKLOG_LIMIT, DEFAULT_REVIEW_BACKLOG_LIMIT } from "./constants.ts";
 import {
   evaluateQueuePressure,
+  isSupplyDemandCellReportable,
   keyedContactHash,
   normalizeE164Phone,
   platformPhoneHash,
@@ -17,6 +24,7 @@ import type {
   BrandAppId,
   CityAppDemandSignal,
   ContactFenceVerdict,
+  HumanPartner,
   NetworkSupplyDemandSnapshot,
 } from "./types.ts";
 
@@ -38,6 +46,12 @@ export interface CostLedgerWriteInput {
   costUsd: number;
   estimated?: boolean;
   detail?: Record<string, unknown>;
+}
+
+const VENUE_CLOSURE_STATUSES = ["suspect_closed", "closed_temporary", "closed_permanent"];
+
+export function closureVenueNameKey(city: string, name: string): string {
+  return `${city.trim().toLowerCase()}:${name.trim().normalize("NFC").toLowerCase()}`;
 }
 
 export interface VenueClosureSignal {
@@ -79,17 +93,145 @@ export interface NetworkBridgePing {
   bridgeFunctionsPresent: boolean;
 }
 
+export interface SupplyDeficitSignal {
+  readonly appId: BrandAppId;
+  readonly city: string;
+  readonly domain: string;
+  readonly desireLane: string;
+  readonly activeAdultBucket: number;
+  readonly unmetAdultBucket: number;
+  readonly deficitRatioBps: number;
+  readonly topTags: readonly string[];
+  readonly signalSource: string;
+  readonly urgencyScore: number;
+}
+
 export interface NetworkCoreBridge {
   checkContactFence(input: ContactFenceInput): Promise<ContactFenceVerdict>;
   forwardPlatformStop?(input: PlatformStopForwardInput, db?: SQL): Promise<boolean>;
   retryPendingPlatformStops?(): Promise<void>;
   getDemandAndPressure(city?: string | null): Promise<CityAppDemandSignal[]>;
   getSupplyDemandK5(city?: string | null): Promise<NetworkSupplyDemandSnapshot>;
+  getSupplyDeficits?(city?: string | null): Promise<SupplyDeficitSignal[]>;
   shouldThrottleIntake(city: string, appId: BrandAppId): Promise<ThrottleIntakeResult>;
   getVenueClosureSignals(city?: string | null): Promise<VenueClosureSignal[]>;
   recordOperationalCost(entry: CostLedgerWriteInput): Promise<boolean>;
+  projectPendingApolloCosts?(holdId?: string): Promise<void>;
   recordCostLedgerEntry(entry: CostLedgerWriteInput): Promise<boolean>;
   ping(): Promise<NetworkBridgePing>;
+}
+
+/**
+ * Converts anonymized k>=5 Network supply-deficit signals into bounded bandit steering multipliers
+ * keyed by `${city}:${desireLane}`, `${city}:${appId}`, and `${desireLane}` (range [0.75, 2.25]).
+ */
+export function computeDemandSteeringWeights(
+  deficits: readonly SupplyDeficitSignal[],
+): Readonly<Record<string, number>> {
+  const weights: Record<string, number> = {};
+  for (const d of deficits) {
+    const city = d.city.trim().toLowerCase();
+    const lane = d.desireLane.trim().toLowerCase();
+    const app = d.appId;
+    const urgency = Math.max(0, Math.min(1, Number.isFinite(d.urgencyScore) ? d.urgencyScore : 0));
+    if (urgency <= 0) continue;
+    const mult = Number((1 + urgency * 1.25).toFixed(4));
+    const keys = [
+      `${city}:${lane}`,
+      `${city}:${app}`,
+      lane,
+    ];
+    for (const k of keys) {
+      weights[k] = Math.max(weights[k] ?? 1, mult);
+    }
+  }
+  return weights;
+}
+
+export interface DeficitRankedProspect<T> {
+  readonly prospect: T;
+  readonly pps: ExternalProspectScoreResult;
+}
+
+/**
+ * Scores and ranks external prospects using Wave 1B's deterministic 6-dimension PPS scorer
+ * informed by live Network supply-deficit signals, filtering out fail-closed blocked prospects.
+ */
+export function rankProspectsWithDeficitPps<T>(
+  prospects: readonly T[],
+  deficits: readonly SupplyDeficitSignal[],
+  buildInput: (prospect: T, matchedDeficit: SupplyDeficitSignal | undefined) => ExternalProspectScoringInput,
+  matchKey: (prospect: T) => { city: string; appId: BrandAppId; desireLane?: string | null },
+): DeficitRankedProspect<T>[] {
+  const byCityApp = new Map<string, SupplyDeficitSignal>();
+  const byCityLane = new Map<string, SupplyDeficitSignal>();
+  for (const d of deficits) {
+    const c = d.city.trim().toLowerCase();
+    const prevApp = byCityApp.get(`${c}:${d.appId}`);
+    if (!prevApp || d.urgencyScore > prevApp.urgencyScore) byCityApp.set(`${c}:${d.appId}`, d);
+    const l = d.desireLane.trim().toLowerCase();
+    const prevLane = byCityLane.get(`${c}:${l}`);
+    if (!prevLane || d.urgencyScore > prevLane.urgencyScore) byCityLane.set(`${c}:${l}`, d);
+  }
+  const ranked: DeficitRankedProspect<T>[] = [];
+  for (const prospect of prospects) {
+    const mk = matchKey(prospect);
+    const c = mk.city.trim().toLowerCase();
+    const laneKey = mk.desireLane?.trim().toLowerCase();
+    const deficit = (laneKey ? byCityLane.get(`${c}:${laneKey}`) : undefined) ?? byCityApp.get(`${c}:${mk.appId}`);
+    const baseInput = buildInput(prospect, deficit);
+    const mergedInput: ExternalProspectScoringInput = deficit && !baseInput.supplyGap
+      ? {
+          ...baseInput,
+          supplyGap: {
+            unmetRequests: Math.max(5, deficit.unmetAdultBucket),
+            activeSupply: Math.max(1, deficit.activeAdultBucket),
+            medianWaitWeeks: deficit.urgencyScore >= 0.7 ? 2.5 : 1.0,
+          },
+        }
+      : baseInput;
+    const pps = scoreExternalProspect(mergedInput);
+    if (pps.eligible && pps.admitted) {
+      ranked.push({ prospect, pps });
+    }
+  }
+  ranked.sort((a, b) => b.pps.pps - a.pps.pps);
+  return ranked;
+}
+
+export async function checkLinkedHumanContactFence(
+  bridge: NetworkCoreBridge,
+  store: Pick<MarketingStore, "getHumanPlatformPhoneHash">,
+  human: Pick<HumanPartner, "id" | "handleOrEmailHmac" | "contactEmail">,
+): Promise<ContactFenceVerdict> {
+  const phoneHash = await store.getHumanPlatformPhoneHash(human.id);
+  if (phoneHash && phoneHash !== human.handleOrEmailHmac) {
+    const verdict = await bridge.checkContactFence({ phoneHash });
+    if (!verdict.allowed) return verdict;
+  }
+  return bridge.checkContactFence({ contactHash: human.handleOrEmailHmac, email: human.contactEmail });
+}
+
+export async function checkContactEmailFence(
+  bridge: NetworkCoreBridge,
+  store: Pick<MarketingStore, "getHumanByHmac" | "listPlatformPhoneHashesForEmail">,
+  contactHash: string,
+  email: string | null,
+): Promise<ContactFenceVerdict> {
+  if (email) {
+    const normalizedEmail = email.trim().toLowerCase();
+    const phones = await store.listPlatformPhoneHashesForEmail(normalizedEmail);
+    for (const phoneHash of phones) {
+      const verdict = await bridge.checkContactFence({ phoneHash });
+      if (!verdict.allowed) return { ...verdict, reason: "contact_fence_blocked" };
+    }
+    if (phones.length > 0) return bridge.checkContactFence({ email, contactHash });
+    const human = await store.getHumanByHmac(contactHash);
+    if (human?.contactEmail?.trim().toLowerCase() === normalizedEmail) {
+      return bridge.checkContactFence({ email, contactHash });
+    }
+  }
+  return bridge.checkContactFence({ email, handleHash: contactHash });
 }
 
 class PlatformStopWriteError extends Error {}
@@ -179,19 +321,30 @@ export async function recordContactOptOut(
     suppression: Parameters<MarketingStore["recordContactSuppression"]>[0];
     cancellation: Parameters<MarketingStore["cancelPendingOutreachForContact"]>[0];
     platform: PlatformStopForwardInput | null;
-    legacyPhoneHash?: string | null;
+    aliases?: readonly { contactHash: string | null; minorPhoneE164?: string | null }[];
     platformHashKey?: string;
   },
 ) {
   const requestedAt = new Date(store.clock.now());
   return recordStop(store, async db => {
-    const suppression = await store.recordContactSuppression(input.suppression, db);
-    const legacy = input.legacyPhoneHash;
-    if (legacy && legacy !== suppression.contactHash) {
-      await store.recordContactSuppression({ ...input.suppression, contactHash: legacy }, db);
+    const primary = input.suppression;
+    const suppressions = new Map([[primary.contactHash, primary]]);
+    for (const alias of input.aliases ?? []) {
+      const { contactHash, minorPhoneE164 } = alias;
+      if (contactHash && !suppressions.has(contactHash)) {
+        suppressions.set(contactHash, { ...primary, contactHash, minorPhoneE164 });
+      }
     }
-    const cancellation = legacy ? { ...input.cancellation, contactHashes: [...(input.cancellation.contactHashes ?? []), legacy] } : input.cancellation;
-    const cancelledCount = await store.cancelPendingOutreachForContact(cancellation, db);
+    let suppression: Awaited<ReturnType<MarketingStore["recordContactSuppression"]>> | undefined;
+    for (const entry of [...suppressions.values()].sort((a, b) => a.contactHash.localeCompare(b.contactHash))) {
+      const recorded = await store.recordContactSuppression(entry, db);
+      if (entry.contactHash === primary.contactHash) suppression = recorded;
+    }
+    if (!suppression) throw new Error("The primary contact suppression was not recorded.");
+    const cancelledCount = await store.cancelPendingOutreachForContact({
+      ...input.cancellation,
+      contactHashes: [...(input.cancellation.contactHashes ?? []), ...suppressions.keys()],
+    }, db);
     const platformSuppression = await projectStop(bridge, input.platform, db, requestedAt, input.platformHashKey);
     return { suppression, cancelledCount, platformSuppression };
   });
@@ -327,6 +480,10 @@ export class NullNetworkCoreBridge implements NetworkCoreBridge {
     });
   }
 
+  getSupplyDeficits(): Promise<SupplyDeficitSignal[]> {
+    return Promise.resolve([]);
+  }
+
   shouldThrottleIntake(): Promise<ThrottleIntakeResult> {
     return Promise.resolve({ paused: false });
   }
@@ -380,6 +537,18 @@ interface SupplyDemandRow {
   closed_venue_count: number;
 }
 
+interface SupplyDeficitRow {
+  app_id: string;
+  city: string;
+  domain: string;
+  desire_lane: string;
+  active_adult_bucket: number;
+  unmet_adult_bucket: number;
+  deficit_ratio_bps: number;
+  top_tags: string[] | null;
+  signal_source: string;
+}
+
 interface VenueClosureRow {
   id: string;
   city: string;
@@ -387,6 +556,14 @@ interface VenueClosureRow {
   status: string;
   closure_reports: number;
 }
+
+type VenueClosureCatalogRow = VenueClosureRow | {
+  id: string;
+  city: string;
+  name: string;
+  status: null;
+  closure_reports: null;
+};
 
 export class PgNetworkCoreBridge implements NetworkCoreBridge {
   private readonly sql: SQL;
@@ -413,31 +590,32 @@ export class PgNetworkCoreBridge implements NetworkCoreBridge {
     const handleHash = input.handleHash?.trim() || null;
     const contactHash = input.contactHash?.trim() || null;
 
-    const rawEnv = (this.env.MARKETING_ENV ?? this.env.NODE_ENV ?? "dev").trim().toLowerCase();
-    const failClosedOnMissingBridge = rawEnv === "production" || rawEnv === "staging";
+    const failClosedOnMissingBridge = isDeployedEnvironment(this.env);
+    const lookupHashes = [phoneHash, emailHash, handleHash, contactHash].filter((h): h is string => Boolean(h));
+    let checkedMarketingPg = false;
 
-    if (!phoneHash && !e164) {
-      const lookupHashes = [emailHash, handleHash, contactHash].filter((h): h is string => Boolean(h));
-      if (lookupHashes.length > 0) {
-        try {
-          const rows = (await this.sql`
-            select reason, is_minor
-            from marketing.contact_suppression
-            where contact_hash = any(${lookupHashes})
-            limit 1
-          `) as Array<{ reason: string; is_minor: boolean }>;
-          const suppressed = rows[0];
-          if (suppressed) {
-            return {
-              allowed: false,
-              banned: !suppressed.is_minor && !suppressed.reason.includes("stop"),
-              globallyStopped: suppressed.reason.includes("stop"),
-              knownMinor: suppressed.is_minor,
-              recycledHold: false,
-              reason: suppressed.reason,
-              source: "platform_pg",
-            };
-          }
+    if (lookupHashes.length > 0) {
+      try {
+        const rows = (await this.sql`
+          select reason, is_minor
+          from marketing.contact_suppression
+          where contact_hash = any(${lookupHashes})
+          limit 1
+        `) as Array<{ reason: string; is_minor: boolean }>;
+        checkedMarketingPg = true;
+        const suppressed = rows[0];
+        if (suppressed) {
+          return {
+            allowed: false,
+            banned: !suppressed.is_minor && !suppressed.reason.includes("stop"),
+            globallyStopped: suppressed.reason.includes("stop"),
+            knownMinor: suppressed.is_minor,
+            recycledHold: false,
+            reason: suppressed.reason,
+            source: "platform_pg",
+          };
+        }
+        if (!phoneHash && !e164) {
           const extReg = (await this.sql`
             select to_regclass('platform.external_prospect_suppressions') as rel
           `) as Array<{ rel: string | null }>;
@@ -463,32 +641,33 @@ export class PgNetworkCoreBridge implements NetworkCoreBridge {
               };
             }
           }
-        } catch (err) {
-          if (!isPgUndefinedObjectError(err) || failClosedOnMissingBridge) {
-            return {
-              allowed: false,
-              banned: false,
-              globallyStopped: false,
-              knownMinor: false,
-              recycledHold: false,
-              reason: isPgUndefinedObjectError(err)
-                ? "bridge_unavailable_fail_closed"
-                : "bridge_error_fail_closed",
-              source: "platform_pg",
-            };
-          }
+        }
+      } catch (err) {
+        if (!isPgUndefinedObjectError(err) || failClosedOnMissingBridge) {
+          return {
+            allowed: false,
+            banned: false,
+            globallyStopped: false,
+            knownMinor: false,
+            recycledHold: false,
+            reason: isPgUndefinedObjectError(err)
+              ? "bridge_unavailable_fail_closed"
+              : "bridge_error_fail_closed",
+            source: "platform_pg",
+          };
         }
       }
-      if (!contactHash) {
-        return {
-          allowed: true,
-          banned: false,
-          globallyStopped: false,
-          knownMinor: false,
-          recycledHold: false,
-          source: "standalone_fallback",
-        };
-      }
+    }
+
+    if (!phoneHash && !e164 && !contactHash) {
+      return {
+        allowed: true,
+        banned: false,
+        globallyStopped: false,
+        knownMinor: false,
+        recycledHold: false,
+        source: checkedMarketingPg ? "platform_pg" : "standalone_fallback",
+      };
     }
     const today = isoDatePart(input.todayIso ?? new Date(this.clock.now()).toISOString());
     try {
@@ -570,10 +749,11 @@ export class PgNetworkCoreBridge implements NetworkCoreBridge {
           outboundWaiting: Number(row.outbound_waiting_count) || 0,
           outboundBacklogLimit: this.outboundBacklogLimit,
         });
+        const rawBucket = Number(row.active_adult_bucket) || 0;
         signals.push({
           appId: row.app_id as BrandAppId,
           city: row.city,
-          activeAdultBucket: Number(row.active_adult_bucket) || 0,
+          activeAdultBucket: isSupplyDemandCellReportable(rawBucket, false) ? rawBucket : 0,
           matchingEnabled: Boolean(row.matching_enabled),
           openReviewCount: Number(row.open_review_count) || 0,
           overdueReviewCount: Number(row.overdue_review_count) || 0,
@@ -616,6 +796,52 @@ export class PgNetworkCoreBridge implements NetworkCoreBridge {
     }
   }
 
+  async getSupplyDeficits(city?: string | null): Promise<SupplyDeficitSignal[]> {
+    const cityNorm = city?.trim().toLowerCase() || null;
+    try {
+      const rows = (await this.sql`
+        select
+          app_id,
+          city,
+          domain,
+          desire_lane,
+          active_adult_bucket,
+          unmet_adult_bucket,
+          deficit_ratio_bps,
+          top_tags,
+          signal_source
+        from marketing.supply_deficit_k5(${cityNorm})
+      `) as SupplyDeficitRow[];
+      const out: SupplyDeficitSignal[] = [];
+      for (const row of rows) {
+        if (!VALID_BRAND_APPS.has(row.app_id as BrandAppId)) continue;
+        const activeBucket = Math.max(0, Number(row.active_adult_bucket) || 0);
+        const unmetBucket = Math.max(0, Number(row.unmet_adult_bucket) || 0);
+        const ratioBps = Math.max(0, Math.min(10_000, Number(row.deficit_ratio_bps) || 0));
+        const coldStartBoost = row.signal_source === "cold_start_signal" ? 0.25 : 0;
+        const urgencyScore = Number(
+          Math.max(0, Math.min(1, ratioBps / 10_000 * 0.7 + Math.min(1, unmetBucket / 25) * 0.3 + coldStartBoost)).toFixed(4),
+        );
+        out.push({
+          appId: row.app_id as BrandAppId,
+          city: row.city.trim().toLowerCase(),
+          domain: row.domain,
+          desireLane: row.desire_lane,
+          activeAdultBucket: activeBucket,
+          unmetAdultBucket: unmetBucket,
+          deficitRatioBps: ratioBps,
+          topTags: Array.isArray(row.top_tags) ? row.top_tags.filter(t => typeof t === "string" && t.trim().length > 0) : [],
+          signalSource: row.signal_source,
+          urgencyScore,
+        });
+      }
+      return out;
+    } catch (err) {
+      if (isPgUndefinedObjectError(err)) return [];
+      throw err;
+    }
+  }
+
   async shouldThrottleIntake(city: string, appId: BrandAppId): Promise<ThrottleIntakeResult> {
     const cityNorm = city.trim().toLowerCase();
     const signals = await this.getDemandAndPressure(cityNorm);
@@ -639,15 +865,34 @@ export class PgNetworkCoreBridge implements NetworkCoreBridge {
   async getVenueClosureSignals(city?: string | null): Promise<VenueClosureSignal[]> {
     const cityNorm = city?.trim().toLowerCase() || null;
     try {
-      const rows = (await this.sql`
-        select id, city, name, status, closure_reports
-        from platform.venues
-        where status in ('suspect_closed', 'closed_temporary', 'closed_permanent')
-          and (${cityNorm}::text is null or lower(city) = ${cityNorm})
-        order by closure_reports desc, id asc
-        limit 100
-      `) as VenueClosureRow[];
-      return rows.map((row) => ({
+      const reports: VenueClosureRow[] = [];
+      const nameCounts = new Map<string, number>();
+      const catalog = this.sql<VenueClosureCatalogRow[]>`
+        with reports as (
+          select id, city, name, status, closure_reports
+          from platform.venues
+          where status = any(${VENUE_CLOSURE_STATUSES}::text[])
+            and (${cityNorm}::text is null or lower(city) = ${cityNorm})
+          order by closure_reports desc, id asc
+          limit 100
+        )
+        select id, city, name, status, closure_reports from reports
+        union all
+        select sibling.id, sibling.city, sibling.name, null, null
+        from platform.venues as sibling
+        where sibling.city in (select city from reports)
+          and sibling.id not in (select id from reports)
+        order by closure_reports desc nulls last, id asc
+      `.cursor(100);
+      for await (const batch of catalog) {
+        for (const row of batch) {
+          const key = closureVenueNameKey(row.city, row.name);
+          const count = nameCounts.get(key);
+          if (row.status !== null) reports.push(row);
+          if (count !== undefined || row.status !== null) nameCounts.set(key, (count ?? 0) + 1);
+        }
+      }
+      return reports.filter(row => nameCounts.get(closureVenueNameKey(row.city, row.name)) === 1).map(row => ({
         venueId: row.id,
         city: row.city,
         name: row.name,
@@ -674,31 +919,8 @@ export class PgNetworkCoreBridge implements NetworkCoreBridge {
     }
     if (!this.hasCostLedgerCache) return false;
 
-    const nowIso = new Date(this.clock.now()).toISOString();
-    const day = isoDatePart(nowIso);
-    const id = entry.id ?? `mkt-cost-${randomUUID()}`;
-    const quantity = entry.quantity ?? 1;
-    const unitCostUsd = entry.unitCostUsd ?? entry.costUsd;
-    const detail = JSON.stringify({ source: "apps/marketing", ...(entry.detail ?? {}) });
     try {
-      await this.sql`
-        insert into network.cost_ledger (
-          id, app_id, day, at, kind, provider, quantity, unit_cost_usd, cost_usd, estimated, detail
-        ) values (
-          ${id},
-          ${entry.appId},
-          ${day}::date,
-          ${nowIso}::timestamptz,
-          ${entry.kind},
-          ${entry.provider},
-          ${quantity},
-          ${unitCostUsd},
-          ${entry.costUsd},
-          ${entry.estimated ?? false},
-          ${detail}::jsonb
-        )
-        on conflict (id) do nothing
-      `;
+      await this.insertOperationalCost(this.sql, entry, new Date(this.clock.now()).toISOString());
       return true;
     } catch (err) {
       if (isPgUndefinedObjectError(err)) {
@@ -707,6 +929,82 @@ export class PgNetworkCoreBridge implements NetworkCoreBridge {
       }
       return false;
     }
+  }
+
+  private async insertOperationalCost(db: SQL, entry: CostLedgerWriteInput, at: string): Promise<void> {
+    const id = entry.id ?? `mkt-cost-${randomUUID()}`;
+    const day = isoDatePart(at);
+    const quantity = entry.quantity ?? 1;
+    const unitCostUsd = entry.unitCostUsd ?? entry.costUsd;
+    const detail = db.json({ source: "apps/marketing", ...(entry.detail ?? {}) });
+    await db`
+      insert into network.cost_ledger (
+        id, app_id, day, at, kind, provider, quantity, unit_cost_usd, cost_usd, estimated, detail
+      ) values (
+        ${id}, ${entry.appId}, ${day}::date, ${at}::timestamptz, ${entry.kind}, ${entry.provider},
+        ${quantity}, ${unitCostUsd}, ${entry.costUsd}, ${entry.estimated ?? false}, ${detail}
+      )
+      on conflict (id) do nothing
+    `;
+  }
+
+  async projectPendingApolloCosts(holdId?: string): Promise<void> {
+    const now = this.clock.now();
+    const key = holdId ? `${APOLLO_SETTLEMENT_KEY_PREFIX}${holdId}` : null;
+    const failed = await this.sql.begin(async db => {
+      await db`set local statement_timeout = '1s'`;
+      await db`set local lock_timeout = '250ms'`;
+      const [relation] = await db<{ available: boolean }[]>`
+        select to_regclass('network.cost_ledger') is not null as available
+      `;
+      if (!relation?.available) return false;
+      const pending = await db<{
+        idempotency_key: string;
+        core_cost_app_id: BrandAppId;
+        campaign_id: string | null;
+        operation: "people_match" | "org_enrich";
+        created_at: Date;
+        credits: number;
+        cost_cents: number;
+      }[]>`
+        select idempotency_key, core_cost_app_id, campaign_id, operation, created_at, credits, cost_cents
+        from marketing.apollo_credit_ledger
+        where core_cost_due_at <= ${new Date(now)}
+          and (${key}::text is null or idempotency_key = ${key})
+        order by core_cost_due_at, id limit ${key ? 1 : 16}
+        for update skip locked
+      `;
+      let delayed = false;
+      for (const entry of pending) {
+        try {
+          await db.begin(async row => {
+            await this.insertOperationalCost(row, {
+              id: `mkt-apollo-${entry.idempotency_key.slice(APOLLO_SETTLEMENT_KEY_PREFIX.length)}`,
+              kind: "other",
+              provider: "apollo",
+              appId: entry.core_cost_app_id,
+              quantity: entry.credits,
+              unitCostUsd: entry.cost_cents / (100 * entry.credits),
+              costUsd: entry.cost_cents / 100,
+              estimated: true,
+              detail: { campaignId: entry.campaign_id, operation: entry.operation },
+            }, entry.created_at.toISOString());
+            await row`
+              update marketing.apollo_credit_ledger set core_cost_due_at = null
+              where idempotency_key = ${entry.idempotency_key}
+            `;
+          });
+        } catch {
+          delayed = true;
+          await db`
+            update marketing.apollo_credit_ledger set core_cost_due_at = ${new Date(now + 60_000)}
+            where idempotency_key = ${entry.idempotency_key}
+          `;
+        }
+      }
+      return delayed;
+    });
+    if (failed) throw new Error("Apollo cost projection was delayed.");
   }
 
   async recordCostLedgerEntry(entry: CostLedgerWriteInput): Promise<boolean> {

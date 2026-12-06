@@ -1,5 +1,6 @@
 import { beforeAll, describe, expect, test } from "vitest";
-import { DAY, LLMError, MINUTE, OpenAILLM } from "@thenetwork/core";
+import { DAY, HOUR, LLMError, MINUTE, OpenAILLM } from "@thenetwork/core";
+import { plans } from "@thenetwork/engine";
 import { serveHttp } from "../../core/src/runtime/http.ts";
 import { judgeCallDeadlineMs, judgeLeaseMs } from "../../core/src/generated/automatedReview.ts";
 import { sha256, stableStringify } from "../../engine/src/hash.ts";
@@ -10,11 +11,15 @@ import {
 import { devPgUp } from "../../db/dev-pg.ts";
 import { pgAvailable } from "../../../apps/observatory/test/pg.ts";
 import { APPS } from "../../platform/src/apps.ts";
+import { lockPersonPhone } from "../../platform/src/pg-store.ts";
 import { bootConfigProblems, MODEL_PROVIDER_MISSING } from "../../platform/src/env.ts";
 import { dayOf } from "../service/cost.ts";
 import { NetworkService } from "../service/service.ts";
+import { planCatalogPlace } from "../src/network.ts";
+import { PLAN_VENUES } from "../src/plans.ts";
 import { startClimbingRequestFixture } from "../../../test/fixtures/climbingRequestFixture.ts";
 import { deferred } from "../../../test/fixtures/deferred.ts";
+import { withSignedTurnFixture } from "../../../test/fixtures/signedTurnFixture.ts";
 
 const T = 300_000;
 
@@ -104,6 +109,67 @@ describe.skipIf(!pgAvailable)("the review judge worker (NetworkService, Postgres
       expect(await outbound(fx)).toBeGreaterThan(0);
       expect(await heldItem(fx)).toBeUndefined();
     });
+  }, T);
+
+  test("a teen approval that loses one roster pair rolls back every new pair and persists no outbound message", async () => {
+    const { calls, judge } = countingJudge(async () => reply("approve", "none"));
+    await withSignedTurnFixture(async fx => {
+      const { accounts, sql } = fx.service;
+      const rt = fx.service.runtimeFor("friends")!;
+      const members = [];
+      for (const [phone, name, birthDate] of [
+        ["+12125550141", "Tess", 20100315], ["+12125550142", "Uma", 20090601], ["+12125550143", "Wes", 20091001],
+      ] as const) {
+        const joined = await accounts.join(APPS.friends, { e164: phone, personId: null }, {
+          firstName: name, birthDate, interests: ["climbing", "hiking"], neighborhood: "Greenpoint",
+          consent: { sms: true, wording: APPS.friends.consent.text },
+        });
+        if (!joined.ok) throw new Error(`Teen fixture join failed for ${name}: ${joined.error}`);
+        members.push(joined.membership);
+        for (const text of ["I enjoy climbing and hiking.", "Weekends mostly.", "A small group is good."]) {
+          await fx.sendTurn(phone, text, { app: "friends" });
+        }
+      }
+      const place = PLAN_VENUES.flatMap(venue => venue.activities.map(activityId => ({ venue, activityId }))).find(({ venue, activityId }) => {
+        const size = plans.activityById.get(activityId)?.groupSize;
+        return !!size && size[0] <= 3 && size[1] >= 3 && planCatalogPlace({ venueId: venue.id, activityId, city: "nyc" });
+      });
+      if (!place) throw new Error("No all-ages fixture place fits three people");
+      const now = fx.clock.now(), start = Date.UTC(2026, 9, 17, 15);
+      const plan: plans.Plan = {
+        id: "teen-pair-claim-conflict", city: "nyc", activityId: place.activityId, venueId: place.venue.id,
+        place: { name: place.venue.name, area: place.venue.area }, window: { start, end: start + 2 * HOUR },
+        invited: members.map(member => member.memberId), alternates: [], partner: false,
+        size: { min: 3, target: 3, max: 3 }, quorum: 3, probeDeadline: now + 3 * DAY,
+        score: 0.6, u: {}, familiar: {}, createdAt: now, category: "social",
+      };
+      const oppId = await rt.unitOfWork(n => n["submitPlan"](plan, now)?.id);
+      if (!oppId) throw new Error("The teen plan must enter review");
+
+      const other = members.slice(1).map(member => member.personId).sort();
+      const [low, high] = (await sql<{ phone_hash: string }[]>`select phone_hash from platform.people
+        where id in ${sql(other)} order by phone_hash`).map(row => row.phone_hash);
+      if (!low || !high) throw new Error("The competing pair must have two phone hashes");
+      const winner = "ntwrk-previously-approved-pair";
+      let pass: Promise<void> | undefined;
+      try {
+        await sql.begin(async tx => {
+          for (const person of other) await lockPersonPhone(tx, person);
+          const [holder] = await tx<{ pid: number }[]>`select pg_backend_pid() as pid`;
+          if (!holder) throw new Error("Could not observe the pair lock holder");
+          pass = fx.service.reviewJudgeTick([rt]);
+          await expect.poll(async () => (await sql<{ n: number }[]>`select count(*)::int as n from pg_stat_activity
+            where datname=current_database() and ${holder.pid}::int=any(pg_blocking_pids(pid)) and wait_event='advisory'`)[0]?.n).toBe(1);
+          await tx`insert into platform.teen_pair_avoid (phone_hash_a, phone_hash_b, at, origin_opportunity_id)
+            values (${low}, ${high}, ${new Date(now)}, ${winner})`;
+        });
+      } finally { await pass; }
+
+      expect(calls.map(packet => ({ id: packet.oppId, rubric: packet.rubric }))).toEqual([{ id: oppId, rubric: "minor" }]);
+      expect(await rt.readState(n => n.exportState().opps.find(opp => opp.id === oppId)?.review)).toMatchObject({ invalidated: "teen_pair_unavailable" });
+      expect(await sql`select origin_opportunity_id from platform.teen_pair_avoid`).toEqual([{ origin_opportunity_id: winner }]);
+      expect(await sql`select id from network.messages where opportunity_id=${oppId} and direction='outbound'`).toEqual([]);
+    }, { friendsReview: true, reviewJudge: judge });
   }, T);
 
   test("a flag holds the item in the staff queue with its reason, and nobody is contacted", async () => {

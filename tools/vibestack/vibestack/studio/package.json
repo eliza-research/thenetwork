@@ -33,7 +33,11 @@
     "react": "catalog:",
     "react-dom": "catalog:",
     "tailwindcss": "catalog:",
+    "uqr": "catalog:",
     "vite": "catalog:",
-    "vitest": "catalog:"
+    "vitest": "catalog:",
+    "esbuild": "catalog:",
+    "vibelang": "0.0.13",
+    "vibelang-vite": "0.0.13"
   }
 }

@@ -6,7 +6,8 @@ import { photoMaxPerMessage } from "../../core/src/generated/photoPolicy.ts";
 import { PHOTO_CONSENT, PHOTO_MAX_BYTES, type PhotoRefusal, type PhotoService } from "../../platform/src/photos.ts";
 import type { PhotoUploadLinks, UploadLinkIssue } from "../../platform/src/photo-upload-link.ts";
 import type { MembershipState, PeopleStore } from "../../platform/src/store.ts";
-import { DAY } from "@thenetwork/core";
+import { DAY, type DevLoopbackEnv } from "@thenetwork/core";
+import { isAllowedMediaUrl } from "../../blooio/src/blooio/webhook.ts";
 
 export const PHOTO_APP: AppId = "slop";
 export const PHOTO_MAX_PER_MESSAGE = photoMaxPerMessage;
@@ -35,7 +36,7 @@ function photoAddRequest(text: string): boolean {
 }
 
 function photoDeleteRequest(text: string): boolean {
-  return /^\s*(?:delete|remove|erase)\s+(?:all\s+)?(?:of\s+)?(?:my\s+)?(?:photos?|pics?|pictures?)[\s.!]*$/i.test(text);
+  return /^\s*(?:(?:please|pls)[\s,]+)?(?:delete|remove|erase)\s+(?:all\s+(?:of\s+)?(?:my\s+)?(?:photos?|pics?|pictures?)|(?:my\s+)?(?:photos|pics|pictures))(?:[\s,.!]+(?:please|pls|thanks|thank you|thx))*[\s.!]*$/i.test(text);
 }
 
 export function photoConsentReply(text: string): "yes" | "no" | undefined {
@@ -160,11 +161,16 @@ export class PhotoIntake {
   }
 }
 
-export async function fetchMediaCapped(url: string, maxBytes: number): Promise<Uint8Array | "too_large" | undefined> {
+export async function fetchMediaCapped(
+  url: string,
+  maxBytes: number,
+  env: DevLoopbackEnv = process.env,
+  fetchImpl: typeof fetch = fetch,
+): Promise<Uint8Array | "too_large" | undefined> {
+  if (!isAllowedMediaUrl(url, env)) return undefined;
   let u: URL;
   try { u = new URL(url); } catch { return undefined; }
-  if (u.protocol !== "https:") return undefined;
-  const res = await fetch(u, { redirect: "error", signal: AbortSignal.timeout(15_000) });
+  const res = await fetchImpl(u, { redirect: "error", signal: AbortSignal.timeout(15_000) });
   if (!res.ok || !res.body) return undefined;
   return readCapped(res, maxBytes);
 }

@@ -10,22 +10,29 @@ import {
 } from "../../../packages/core/src/pacing/breaker.ts";
 import {
   SuppressionSync,
-  TemplateEntropyGuard,
   evaluateComplianceGate,
+  hammingDistance64,
+  hasUnrenderedTemplateTokens,
   lintComplianceCopy,
+  simHash64,
   type ComplianceGateDecision,
   type ComplianceMode,
   type CopyLintInput,
   type CopyLintResult,
   type EntropyCheckResult,
   type RuntimeEnvironment,
+  type SuppressionRecord,
+  type SuppressionScope,
   type VersionedHashKey,
 } from "../../../packages/core/src/pacing/compliance.ts";
 import {
   HierarchicalGcraLimiter,
   buildHierarchySpecs,
   type GcraDecision,
+  type GcraSnapshot,
 } from "../../../packages/core/src/pacing/gcra.ts";
+import { keyedContactHash } from "./policy.ts";
+import type { MarketingStore } from "./store.ts";
 import type { OperatorAuditEntry } from "./types.ts";
 
 export const ALL_COMPLIANCE_MODES: readonly ComplianceMode[] = [
@@ -49,14 +56,70 @@ const DEFAULT_POSTAL_ADDRESS = "The Network Ops, 228 Park Ave S Suite 49120, New
 const DEFAULT_UNSUBSCRIBE_BASE = "https://ops.ntwrk.party";
 const DEFAULT_UNSUBSCRIBE_TTL_MS = 30 * 86_400_000;
 
+const DEV_ENV_VALUES = new Set(["dev", "development", "local"]);
+const TEST_ENV_VALUES = new Set(["test"]);
+const STAGING_ENV_VALUES = new Set(["staging", "stage"]);
+const PROD_ENV_VALUES = new Set(["production", "prod"]);
+
 export function resolveRuntimeEnvironment(
   env: Record<string, string | undefined> = process.env,
 ): RuntimeEnvironment {
-  const raw = (env.MARKETING_ENV ?? env.NODE_ENV ?? "dev").trim().toLowerCase();
-  if (raw === "production" || raw === "prod") return "production";
-  if (raw === "staging" || raw === "stage") return "staging";
-  if (raw === "test") return "test";
-  return "dev";
+  const candidates = [
+    env.MARKETING_ENV,
+    env.PLATFORM_ENV,
+    env.NETWORK_ENV,
+    env.NODE_ENV,
+  ]
+    .map((value) => value?.trim().toLowerCase() ?? "")
+    .filter(Boolean);
+  if (candidates.some((value) => PROD_ENV_VALUES.has(value))) return "production";
+  if (candidates.some((value) => STAGING_ENV_VALUES.has(value))) return "staging";
+  if (candidates.some((value) => TEST_ENV_VALUES.has(value))) return "test";
+  if (candidates.some((value) => DEV_ENV_VALUES.has(value))) return "dev";
+  const hasDeployMarker = Boolean(
+    env.RAILWAY_ENVIRONMENT?.trim() ||
+    env.RAILWAY_PROJECT_ID?.trim() ||
+    env.RAILWAY_SERVICE_ID?.trim() ||
+    env.CF_PAGES?.trim() ||
+    env.CLOUDFLARE_ENV?.trim() ||
+    env.FLY_APP_NAME?.trim() ||
+    env.RENDER?.trim() ||
+    env.VERCEL?.trim() ||
+    env.HEROKU_APP_NAME?.trim() ||
+    env.KUBERNETES_SERVICE_HOST?.trim() ||
+    env.AWS_EXECUTION_ENV?.trim() ||
+    env.ECS_CONTAINER_METADATA_URI?.trim() ||
+    env.K_SERVICE?.trim() ||
+    env.GOOGLE_CLOUD_PROJECT?.trim() ||
+    env.MARKETING_LIVE_SEND?.trim() === "1" ||
+    env.MARKETING_LIVE_BILLING?.trim() === "1" ||
+    (env.MARKETING_PUBLIC_BASE_URL?.trim() && !isLoopbackHttpUrl(env.MARKETING_PUBLIC_BASE_URL.trim())) ||
+    isNonLoopbackDatabaseUrl(env.MARKETING_DATABASE_URL) ||
+    isNonLoopbackDatabaseUrl(env.NETWORK_DATABASE_URL) ||
+    isNonLoopbackDatabaseUrl(env.DATABASE_URL),
+  );
+  if (!hasDeployMarker && candidates.length === 0 && env.MARKETING_EMULATE?.trim() === "1") {
+    return "dev";
+  }
+  return "production";
+}
+
+function isNonLoopbackDatabaseUrl(raw: string | undefined): boolean {
+  const trimmed = raw?.trim();
+  if (!trimmed) return false;
+  try {
+    const parsed = new URL(trimmed);
+    return !LOOPBACK_HOSTS.has(parsed.hostname.toLowerCase());
+  } catch {
+    return true;
+  }
+}
+
+export function isExplicitDevOrTestEnvironment(
+  env: Record<string, string | undefined> = process.env,
+): boolean {
+  const runtime = resolveRuntimeEnvironment(env);
+  return runtime === "dev" || runtime === "test";
 }
 
 export function isLoopbackHttpUrl(rawUrl: string): boolean {
@@ -72,8 +135,8 @@ export function isLoopbackHttpUrl(rawUrl: string): boolean {
 export function resolveMockBaseUrl(
   env: Record<string, string | undefined> = process.env,
 ): string | null {
-  if (isDeployedEnvironment(env)) return null;
-  const raw = env.MARKETING_MOCK_BASE_URL?.trim();
+  if (!isExplicitDevOrTestEnvironment(env)) return null;
+  const raw = env.MARKETING_MOCK_BASE_URL?.trim() || env.MOCK_SERVICES_URL?.trim();
   if (!raw) return null;
   const normalized = raw.replace(/\/+$/, "");
   return isLoopbackHttpUrl(normalized) ? normalized : null;
@@ -82,8 +145,7 @@ export function resolveMockBaseUrl(
 export function isDeployedEnvironment(
   env: Record<string, string | undefined> = process.env,
 ): boolean {
-  const runtime = resolveRuntimeEnvironment(env);
-  return runtime === "staging" || runtime === "production";
+  return !isExplicitDevOrTestEnvironment(env);
 }
 
 function normalizeAllowlistTarget(kind: "email" | "phone" | "handle", raw: string): string {
@@ -150,6 +212,7 @@ export interface UnsubscribeTokenPayload {
   readonly contactKey: string;
   readonly channel: string;
   readonly issuedAtMs: number;
+  readonly brand?: string;
 }
 
 export interface MarketingComplianceRuntimeOptions {
@@ -160,19 +223,92 @@ export interface MarketingComplianceRuntimeOptions {
   readonly publicBaseUrl?: string;
 }
 
+interface BrandFooterSpec {
+  readonly label: string;
+  readonly sentByLine: string;
+}
+
+function resolveBrandFooterSpec(brandName?: string, appId?: string): BrandFooterSpec {
+  const explicit = brandName?.trim();
+  const normalizedExplicit = explicit?.toLowerCase();
+  const normalizedApp = appId?.trim().toLowerCase();
+  if (normalizedExplicit === "slop" || normalizedExplicit === "slop.date" || (!explicit && normalizedApp === "slop")) {
+    return {
+      label: "Slop",
+      sentByLine: "Sent by the Slop AI assistant on behalf of Slop (slop.date).",
+    };
+  }
+  if (normalizedExplicit === "peon" || normalizedExplicit === "peon.biz" || (!explicit && normalizedApp === "peon")) {
+    return {
+      label: "Peon",
+      sentByLine: "Sent by the Peon AI assistant on behalf of Peon (peon.biz).",
+    };
+  }
+  if (normalizedExplicit === "friends" || normalizedExplicit === "friends.help" || (!explicit && normalizedApp === "friends")) {
+    return {
+      label: "Friends",
+      sentByLine: "Sent by the Friends AI assistant on behalf of Friends (friends.help).",
+    };
+  }
+  if (normalizedExplicit === "ntwrk" || normalizedExplicit === "ntwrk.party" || (!explicit && normalizedApp === "ntwrk")) {
+    return {
+      label: "The Network",
+      sentByLine: "Sent by The Network AI assistant on behalf of The Network (ntwrk.party).",
+    };
+  }
+  if (explicit && normalizedExplicit !== "the network") {
+    const cleanActor = explicit.replace(/\./g, " ").replace(/\s+/g, " ").trim();
+    return {
+      label: explicit,
+      sentByLine: `Sent by the ${cleanActor} AI assistant on behalf of ${explicit}.`,
+    };
+  }
+  return {
+    label: "The Network",
+    sentByLine: "Sent by The Network's AI assistant on behalf of The Network.",
+  };
+}
+
+export function stripTrailingSimpleStopLine(text: string): string {
+  return text.replace(/(?:\r?\n)+\s*Reply\s+STOP\s+to\s+opt\s+out\.?\s*$/i, "").trimEnd();
+}
+
+interface PersistedEntropyEntry {
+  readonly hashHex: string;
+  readonly atMs: number;
+}
+
+const ENTROPY_WINDOW_MS = 86_400_000;
+const ENTROPY_MAX_HAMMING = 3;
+const ENTROPY_MAX_NEAR_DUPLICATES = 25;
+const ENTROPY_MAX_ENTRIES_PER_SCOPE = 256;
+
+const DEFAULT_AIMD_CONFIG = {
+  minConcurrency: 1,
+  maxConcurrency: 12,
+  initialConcurrency: 4,
+  additiveStep: 1,
+  decreaseFactor: 0.5,
+  healthyWindow: 8,
+  baselineLatencyMs: 1200,
+} as const;
+
 export class MarketingComplianceRuntime {
   readonly env: Record<string, string | undefined>;
   readonly clock: Clock;
   readonly runtimeEnv: RuntimeEnvironment;
   readonly limiter: HierarchicalGcraLimiter;
-  readonly entropyGuard: TemplateEntropyGuard;
-  readonly suppression: SuppressionSync;
 
+  private _suppression: SuppressionSync;
+  private readonly hashKeys: readonly VersionedHashKey[];
   private readonly signingSecret: string;
   private readonly postalAddress: string;
-  private readonly publicBaseUrl: string;
+  private publicBaseUrl: string;
+  private localBaseUrl: string | null = null;
+  private readonly explicitPublicBaseUrl: boolean;
   private readonly aimdByProvider = new Map<string, AimdController>();
   private readonly breakers = new Map<string, MultiSignalCircuitBreaker>();
+  private readonly entropyHistory = new Map<string, PersistedEntropyEntry[]>();
 
   constructor(opts: MarketingComplianceRuntimeOptions = {}) {
     this.env = opts.env ?? process.env;
@@ -182,11 +318,12 @@ export class MarketingComplianceRuntime {
       opts.signingSecret?.trim() ||
       this.env.MARKETING_UNSUBSCRIBE_SECRET?.trim() ||
       this.env.PLATFORM_HASH_KEY?.trim() ||
-      this.env.MARKETING_TOKEN?.trim() ||
+      this.env.MARKETING_CONTACT_HASH_KEY?.trim() ||
       "";
-    if (!configuredSecret && isDeployedEnvironment(this.env)) {
+    const deployed = isDeployedEnvironment(this.env);
+    if (!configuredSecret && deployed) {
       throw new Error(
-        "MARKETING_UNSUBSCRIBE_SECRET or PLATFORM_HASH_KEY must be configured in staging/production.",
+        "PLATFORM_HASH_KEY, MARKETING_CONTACT_HASH_KEY, or MARKETING_UNSUBSCRIBE_SECRET must be configured in staging/production.",
       );
     }
     this.signingSecret = configuredSecret || "marketing-dev-unsubscribe-secret";
@@ -194,36 +331,65 @@ export class MarketingComplianceRuntime {
       opts.postalAddress?.trim() ||
       this.env.MARKETING_POSTAL_ADDRESS?.trim() ||
       DEFAULT_POSTAL_ADDRESS;
-    this.publicBaseUrl = (
+    const configuredPublicUrl =
       opts.publicBaseUrl?.trim() ||
+      this.env.MARKETING_PUBLIC_BASE_URL?.trim() ||
       this.env.MARKETING_OPS_BASE_URL?.trim() ||
-      DEFAULT_UNSUBSCRIBE_BASE
-    ).replace(/\/+$/, "");
+      "";
+    this.explicitPublicBaseUrl = configuredPublicUrl.length > 0;
+    this.publicBaseUrl = (configuredPublicUrl || DEFAULT_UNSUBSCRIBE_BASE).replace(/\/+$/, "");
 
     this.limiter = new HierarchicalGcraLimiter({ clock: this.clock });
-    this.entropyGuard = new TemplateEntropyGuard({
-      clock: this.clock,
-      windowMs: 86_400_000,
-      maxHammingDistance: 3,
-      maxNearDuplicates: 25,
-    });
 
+    const primaryContactSecret =
+      this.env.PLATFORM_HASH_KEY?.trim() ||
+      this.env.MARKETING_CONTACT_HASH_KEY?.trim() ||
+      (deployed ? this.signingSecret : "marketing-dev-hash-key");
     const hashKeys: VersionedHashKey[] = [
       {
         version: "v1",
-        secret: this.env.PLATFORM_HASH_KEY?.trim() || this.signingSecret,
+        secret: primaryContactSecret,
       },
     ];
+    if (this.signingSecret !== primaryContactSecret) {
+      hashKeys.push({
+        version: "v1s",
+        secret: this.signingSecret,
+      });
+    }
     if (this.env.PLATFORM_HASH_KEY_PREV?.trim()) {
       hashKeys.push({
         version: "v0",
         secret: this.env.PLATFORM_HASH_KEY_PREV.trim(),
       });
     }
-    this.suppression = new SuppressionSync({
+    this.hashKeys = hashKeys;
+    this._suppression = new SuppressionSync({
       clock: this.clock,
       keys: hashKeys,
     });
+  }
+
+  get suppression(): SuppressionSync {
+    return this._suppression;
+  }
+
+  getPublicBaseUrl(): string {
+    return this.publicBaseUrl;
+  }
+
+  hasConfiguredPublicBaseUrl(): boolean {
+    return this.explicitPublicBaseUrl;
+  }
+
+  setPublicBaseUrl(url: string): void {
+    const clean = url.trim().replace(/\/+$/, "");
+    if (!clean) return;
+    if (/^https:\/\//i.test(clean)) {
+      this.publicBaseUrl = clean;
+    } else {
+      this.localBaseUrl = clean;
+    }
   }
 
   evaluateGate(
@@ -269,15 +435,7 @@ export class MarketingComplianceRuntime {
     if (!controller) {
       controller = new AimdController({
         clock: this.clock,
-        config: {
-          minConcurrency: 1,
-          maxConcurrency: 12,
-          initialConcurrency: 4,
-          additiveStep: 1,
-          decreaseFactor: 0.5,
-          healthyWindow: 8,
-          baselineLatencyMs: 1200,
-        },
+        config: DEFAULT_AIMD_CONFIG,
       });
       this.aimdByProvider.set(key, controller);
     }
@@ -306,11 +464,23 @@ export class MarketingComplianceRuntime {
     accountId?: string;
     campaignId?: string;
     recipientKey?: string;
+    recipientEmail?: string;
+    mode?: "draft" | "send";
+    skipRecipientSpacing?: boolean;
     platformLimit?: number;
     platformWindowMs?: number;
     accountLimit?: number;
     accountWindowMs?: number;
   }): GcraDecision {
+    const isSelfTestAllowlisted =
+      Boolean(opts.recipientEmail) &&
+      this.env.LIVE_TEST_CONFIRM_LIVE_SEND === "ALLOWLIST_ONLY" &&
+      checkLiveSendAllowlist("email", opts.recipientEmail, this.env).allowed;
+    const includeRecipient =
+      Boolean(opts.recipientKey) &&
+      opts.mode !== "draft" &&
+      !opts.skipRecipientSpacing &&
+      !isSelfTestAllowlisted;
     const specs = buildHierarchySpecs({
       org: { key: "marketing", limit: 1200, windowMs: 60_000, burst: 60 },
       platform: {
@@ -339,18 +509,18 @@ export class MarketingComplianceRuntime {
             },
           }
         : {}),
-      ...(opts.recipientKey
+      ...(includeRecipient && opts.recipientKey
         ? {
             recipient: {
               key: opts.recipientKey,
               limit: 2,
               windowMs: 86_400_000,
-              burst: 0,
+              burst: 1,
             },
           }
         : {}),
     });
-    return this.limiter.evaluate(specs);
+    return this.limiter.tryReserve(specs);
   }
 
   checkRouteRateLimit(routeKey: string, limit: number, windowMs: number, burst = 4): GcraDecision {
@@ -402,14 +572,59 @@ export class MarketingComplianceRuntime {
   }
 
   checkTemplateEntropy(scopeKey: string, text: string): EntropyCheckResult {
-    return this.entropyGuard.checkAndRecord(scopeKey, text);
+    const hash = simHash64(text);
+    const hashHex = hash.toString(16).padStart(16, "0");
+    if (hasUnrenderedTemplateTokens(text)) {
+      return {
+        ok: false,
+        hashHex,
+        nearDuplicateCount: 0,
+        reason: "unrendered_template_variable",
+      };
+    }
+    const nowMs = this.clock.now();
+    const cutoff = nowMs - ENTROPY_WINDOW_MS;
+    const entries = (this.entropyHistory.get(scopeKey) ?? []).filter((e) => e.atMs >= cutoff);
+    let nearDuplicateCount = 0;
+    for (const entry of entries) {
+      let existingHash: bigint;
+      try {
+        existingHash = BigInt(`0x${entry.hashHex}`);
+      } catch {
+        continue;
+      }
+      if (hammingDistance64(existingHash, hash) <= ENTROPY_MAX_HAMMING) {
+        nearDuplicateCount += 1;
+      }
+    }
+    if (nearDuplicateCount >= ENTROPY_MAX_NEAR_DUPLICATES) {
+      this.entropyHistory.set(scopeKey, entries);
+      return {
+        ok: false,
+        hashHex,
+        nearDuplicateCount,
+        reason: "near_duplicate_entropy_limit",
+      };
+    }
+    entries.push({ hashHex, atMs: nowMs });
+    if (entries.length > ENTROPY_MAX_ENTRIES_PER_SCOPE) {
+      entries.splice(0, entries.length - ENTROPY_MAX_ENTRIES_PER_SCOPE);
+    }
+    this.entropyHistory.set(scopeKey, entries);
+    return {
+      ok: true,
+      hashHex,
+      nearDuplicateCount,
+    };
   }
 
-  signUnsubscribeToken(contactKey: string, channel: string): string {
+  signUnsubscribeToken(contactKey: string, channel: string, brand?: string): string {
+    const trimmedBrand = brand?.trim();
     const payload: UnsubscribeTokenPayload = {
       contactKey: contactKey.trim(),
       channel: channel.trim().toLowerCase() || "email",
       issuedAtMs: this.clock.now(),
+      ...(trimmedBrand ? { brand: trimmedBrand.slice(0, 64) } : {}),
     };
     const encoded = Buffer.from(JSON.stringify(payload), "utf8").toString("base64url");
     const sig = createHmac("sha256", this.signingSecret).update(encoded).digest("base64url");
@@ -448,12 +663,17 @@ export class MarketingComplianceRuntime {
       if (this.clock.now() - parsed.issuedAtMs > DEFAULT_UNSUBSCRIBE_TTL_MS) {
         return { ok: false, reason: "expired_unsubscribe_token" };
       }
+      const brand =
+        typeof parsed.brand === "string" && parsed.brand.trim().length > 0
+          ? parsed.brand.trim().slice(0, 64)
+          : undefined;
       return {
         ok: true,
         payload: {
           contactKey: parsed.contactKey.trim(),
           channel: parsed.channel.trim().toLowerCase() || "email",
           issuedAtMs: parsed.issuedAtMs,
+          ...(brand ? { brand } : {}),
         },
       };
     } catch {
@@ -461,12 +681,17 @@ export class MarketingComplianceRuntime {
     }
   }
 
-  buildCanSpamEmailEnvelope(contactKey: string, channel = "email"): {
+  buildCanSpamEmailEnvelope(
+    contactKey: string,
+    channel = "email",
+    opts?: { readonly appId?: string; readonly brandName?: string },
+  ): {
     headers: Record<string, string>;
     unsubscribeUrl: string;
     footerText: string;
   } {
-    const token = this.signUnsubscribeToken(contactKey, channel);
+    const spec = resolveBrandFooterSpec(opts?.brandName, opts?.appId);
+    const token = this.signUnsubscribeToken(contactKey, channel, spec.label);
     const unsubscribeUrl = `${this.publicBaseUrl}/api/unsubscribe?token=${encodeURIComponent(token)}`;
     const headers: Record<string, string> = {
       "List-Unsubscribe": `<${unsubscribeUrl}>`,
@@ -474,11 +699,259 @@ export class MarketingComplianceRuntime {
     };
     const footerText = [
       "---",
-      "Sent by The Network's AI assistant on behalf of The Network.",
+      spec.sentByLine,
       this.postalAddress,
-      `Unsubscribe instantly: ${unsubscribeUrl} or reply STOP.`,
+      `Reply STOP at any time or unsubscribe: ${unsubscribeUrl}`,
     ].join("\n");
     return { headers, unsubscribeUrl, footerText };
+  }
+
+  buildGmailLocalCanSpamFooter(
+    contactKey: string,
+    opts?: { readonly appId?: string; readonly brandName?: string },
+  ): string {
+    const spec = resolveBrandFooterSpec(opts?.brandName, opts?.appId);
+    const token = this.signUnsubscribeToken(contactKey, "gmail_local", spec.label);
+    const base = this.explicitPublicBaseUrl
+      ? this.publicBaseUrl
+      : (this.localBaseUrl ?? this.publicBaseUrl);
+    const unsubscribeUrl = `${base}/api/unsubscribe?token=${encodeURIComponent(token)}`;
+    return [
+      "---",
+      spec.sentByLine,
+      this.postalAddress,
+      `Reply STOP at any time or unsubscribe: ${unsubscribeUrl}`,
+    ].join("\n");
+  }
+
+  isContactSuppressedValue(input: {
+    readonly kind: "email" | "phone" | "handle";
+    readonly value: string;
+    readonly scope?: SuppressionScope;
+  }): { readonly suppressed: boolean; readonly isMinor: boolean; readonly reason?: string } {
+    const check = this._suppression.check(input);
+    if (check.suppressed && !check.failClosed) {
+      return {
+        suppressed: true,
+        isMinor: check.record?.isMinor === true,
+        reason: check.record?.reason,
+      };
+    }
+    const rawHash = keyedContactHash(input.kind, input.value, this.env);
+    if (rawHash) {
+      const bareRaw = rawHash.replace(/^v\d+s?:/, "");
+      const candidateHashes = new Set<string>([
+        rawHash,
+        bareRaw,
+        ...this.hashKeys.map((k) => `${k.version}:${bareRaw}`),
+      ]);
+      const records = this._suppression.exportDelta(0);
+      const matched = records.find(
+        (r) =>
+          (candidateHashes.has(r.hash) || r.hash.endsWith(`:${bareRaw}`)) &&
+          (r.isMinor ||
+            r.scope === "global" ||
+            input.scope === undefined ||
+            r.scope === input.scope),
+      );
+      if (matched) {
+        return {
+          suppressed: true,
+          isMinor: matched.isMinor,
+          reason: matched.reason,
+        };
+      }
+    }
+    return { suppressed: false, isMinor: false };
+  }
+
+  removeSuppression(contactHash: string): { removed: boolean; refusedMinor: boolean } {
+    const normalized = contactHash.trim();
+    if (!normalized) return { removed: false, refusedMinor: false };
+    const bare = normalized.replace(/^v\d+s?:/, "");
+    const candidateHashes = new Set<string>([
+      normalized,
+      bare,
+      ...this.hashKeys.map((k) => `${k.version}:${bare}`),
+    ]);
+    const existing = this._suppression.exportDelta(0);
+    const matching = existing.filter((r) => candidateHashes.has(r.hash));
+    if (matching.length === 0) {
+      return { removed: false, refusedMinor: false };
+    }
+    if (matching.some((r) => r.isMinor)) {
+      return { removed: false, refusedMinor: true };
+    }
+    const remaining = existing.filter((r) => !candidateHashes.has(r.hash));
+    this._suppression = new SuppressionSync({
+      clock: this.clock,
+      keys: this.hashKeys,
+      initial: remaining,
+    });
+    return { removed: true, refusedMinor: false };
+  }
+
+  async hydrateFromStore(
+    store: Pick<MarketingStore, "getRuntimeState" | "listContactSuppressions">,
+  ): Promise<{
+    breakersRestored: number;
+    aimdRestored: number;
+    suppressionsRestored: number;
+    gcraRestored: number;
+    entropyRestored: number;
+  }> {
+    let breakersRestored = 0;
+    const savedBreakers = await store
+      .getRuntimeState<Record<string, BreakerSnapshot>>("compliance:breakers")
+      .catch(() => null);
+    if (savedBreakers && typeof savedBreakers === "object") {
+      for (const [scope, snap] of Object.entries(savedBreakers)) {
+        if (!snap || typeof snap !== "object" || typeof snap.scopeKey !== "string") continue;
+        const key = scope.trim().toLowerCase() || snap.scopeKey.trim().toLowerCase();
+        if (!key) continue;
+        this.breakers.set(
+          key,
+          new MultiSignalCircuitBreaker({
+            clock: this.clock,
+            scopeKey: key,
+            initial: snap,
+          }),
+        );
+        breakersRestored += 1;
+      }
+    }
+
+    let aimdRestored = 0;
+    const savedAimd = await store
+      .getRuntimeState<Record<string, Partial<AimdSnapshot>>>("compliance:aimd")
+      .catch(() => null);
+    if (savedAimd && typeof savedAimd === "object") {
+      for (const [scope, snap] of Object.entries(savedAimd)) {
+        if (!snap || typeof snap !== "object") continue;
+        const key = scope.trim().toLowerCase();
+        if (!key) continue;
+        this.aimdByProvider.set(
+          key,
+          new AimdController({
+            clock: this.clock,
+            config: DEFAULT_AIMD_CONFIG,
+            initial: snap,
+          }),
+        );
+        aimdRestored += 1;
+      }
+    }
+
+    let gcraRestored = 0;
+    const savedGcra = await store
+      .getRuntimeState<GcraSnapshot>("compliance:gcra")
+      .catch(() => null);
+    if (savedGcra && typeof savedGcra === "object") {
+      const maxFutureTat = this.clock.now() + 86_400_000;
+      const filteredGcra: Record<string, number> = {};
+      for (const [key, tatMs] of Object.entries(savedGcra)) {
+        if (key.startsWith("platform:route:")) continue;
+        if (typeof tatMs === "number" && Number.isFinite(tatMs) && tatMs <= maxFutureTat) {
+          filteredGcra[key] = tatMs;
+        }
+      }
+      this.limiter.restore(filteredGcra);
+      gcraRestored = Object.keys(filteredGcra).length;
+    }
+
+    let entropyRestored = 0;
+    const savedEntropy = await store
+      .getRuntimeState<Record<string, PersistedEntropyEntry[]>>("compliance:entropy")
+      .catch(() => null);
+    if (savedEntropy && typeof savedEntropy === "object") {
+      const cutoff = this.clock.now() - ENTROPY_WINDOW_MS;
+      for (const [scope, list] of Object.entries(savedEntropy)) {
+        if (!Array.isArray(list)) continue;
+        const valid = list
+          .filter(
+            (e): e is PersistedEntropyEntry =>
+              Boolean(e) &&
+              typeof e.hashHex === "string" &&
+              /^[0-9a-f]{1,16}$/i.test(e.hashHex) &&
+              typeof e.atMs === "number" &&
+              Number.isFinite(e.atMs) &&
+              e.atMs >= cutoff,
+          )
+          .slice(-ENTROPY_MAX_ENTRIES_PER_SCOPE);
+        if (valid.length > 0) {
+          this.entropyHistory.set(scope, valid);
+          entropyRestored += valid.length;
+        }
+      }
+    }
+
+    const pageSize = 500;
+    let offset = 0;
+    const allRecords: SuppressionRecord[] = [];
+    while (true) {
+      const page = await store.listContactSuppressions(pageSize, offset).catch(() => []);
+      if (page.length === 0) break;
+      for (const s of page) {
+        const kind: SuppressionRecord["kind"] =
+          s.sourceChannel.includes("sms") || s.sourceChannel.includes("phone")
+            ? "phone"
+            : s.sourceChannel.includes("email") || s.sourceChannel.includes("gmail")
+              ? "email"
+              : "handle";
+        const recordedAtMs = Date.parse(s.suppressedAt) || this.clock.now();
+        const baseRecord: SuppressionRecord = {
+          hash: s.contactHash,
+          kind,
+          scope: "global",
+          reason: s.reason,
+          source: s.sourceChannel,
+          isMinor: s.isMinor,
+          recordedAtMs,
+        };
+        allRecords.push(baseRecord);
+        if (!s.contactHash.includes(":")) {
+          allRecords.push({
+            ...baseRecord,
+            hash: `v1:${s.contactHash}`,
+          });
+        }
+      }
+      if (page.length < pageSize) break;
+      offset += page.length;
+    }
+    const suppressionsRestored = this._suppression.mergeDelta(allRecords);
+    return { breakersRestored, aimdRestored, suppressionsRestored, gcraRestored, entropyRestored };
+  }
+
+  getEntropySnapshot(): Record<string, PersistedEntropyEntry[]> {
+    const cutoff = this.clock.now() - ENTROPY_WINDOW_MS;
+    const out: Record<string, PersistedEntropyEntry[]> = {};
+    for (const [scope, list] of this.entropyHistory.entries()) {
+      const valid = list.filter((e) => e.atMs >= cutoff).slice(-ENTROPY_MAX_ENTRIES_PER_SCOPE);
+      if (valid.length > 0) {
+        out[scope] = valid;
+      }
+    }
+    return out;
+  }
+
+  async persistBreakers(store: Pick<MarketingStore, "setRuntimeState">): Promise<void> {
+    await store.setRuntimeState("compliance:breakers", this.getBreakerSnapshots());
+  }
+
+  async persistState(store: Pick<MarketingStore, "setRuntimeState">): Promise<void> {
+    this.limiter.prune(ENTROPY_WINDOW_MS);
+    const gcraSnap: Record<string, number> = {};
+    for (const [key, tatMs] of Object.entries(this.limiter.snapshot())) {
+      if (key.startsWith("platform:route:")) continue;
+      gcraSnap[key] = tatMs;
+    }
+    await Promise.all([
+      store.setRuntimeState("compliance:breakers", this.getBreakerSnapshots()),
+      store.setRuntimeState("compliance:aimd", this.getAimdSnapshots()),
+      store.setRuntimeState("compliance:gcra", gcraSnap),
+      store.setRuntimeState("compliance:entropy", this.getEntropySnapshot()),
+    ]);
   }
 
   getBreakerSnapshots(): Record<string, BreakerSnapshot> {

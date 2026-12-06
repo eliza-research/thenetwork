@@ -28,10 +28,18 @@ export function repeatTables(w: World, profileIn: (memberId: MemberId) => MatchP
     const again = new Set(w.feedback.filter(f => f.wouldMeetAgain === true && f.opportunityId !== undefined)
       .map(f => `${f.opportunityId}\u0000${f.from}\u0000${f.about}`));
     const said = (opportunity: string, a: MemberId, b: MemberId) => again.has(`${opportunity}\u0000${a}\u0000${b}`);
+    const meetupOf = (r: { id: string }) => r.id.split(":fb:")[0]!;
+    const seen = new Set<string>();
+    const absent = new Set(w.interactions.filter(r => r.outcome !== "completed").map(r => r.id));
     tables = w.interactions
       .filter(r => r.outcome === "completed" && r.at <= w.now && w.now - r.at < circleRepeatWindowDays * DAY && r.participants.length >= 2)
       .sort((x, y) => y.at - x.at || compareText(x.id, y.id))
-      .map(r => r.participants.filter(a => r.participants.some(b => b !== a && said(r.id, a, b) && said(r.id, b, a))))
+      .filter(r => !seen.has(meetupOf(r)) && seen.add(meetupOf(r)))
+      .map(r => {
+        const meetup = meetupOf(r);
+        const came = r.participants.filter(a => !absent.has(`${meetup}:fb:${a}`));
+        return came.filter(a => came.some(b => b !== a && said(meetup, a, b) && said(meetup, b, a)));
+      })
       .filter(ids => ids.length >= 2);
     pastTables.set(w, tables);
   }
@@ -403,6 +411,7 @@ export function buildCircles(
 
   const seedBuf = new Int32Array(maximum + 1);
   for (const ids of incumbents) {
+    if (ids.length > maximum) continue;
     let slen = 0;
     for (const id of ids) {
       const idx = idToIdx.get(id);

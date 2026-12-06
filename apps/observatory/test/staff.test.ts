@@ -1,7 +1,15 @@
+// spec/staffPermissions.md, "Story: Work within my assigned staff role"
+// spec/staffPermissions.md, "Story: See only the detail my role permits"
+// spec/staffSignIn.md, "Story: Sign in as myself"
+// spec/staffSignIn.md, "Story: Keep my session bound to my roles"
+// spec/consoleWorkspace.md, "Story: Work only in the panels my role and mode allow"
+// spec/consoleWorkspace.md, "Story: Read the audit log as an admin"
+// spec/consoleWorkspace.md, "Story: Reveal one member's private data with a logged reason"
 // Staff access on the server (docs/admin-console.md section 4): role tokens and the old admin token,
 // Cloudflare Access SSO, per-command and per-route role checks, the reviewer of record, the per-member
 // PII reveal, the audit log (written before data is returned), the production switch
 // (OBSERVATORY_REAL_ONLY) and the simulation lab.
+import { createRequire } from "node:module";
 import { setTimeout as sleep } from "node:timers/promises";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -16,7 +24,7 @@ import { dropTestDb, pgAvailable, testDb } from "./pg.ts";
 import { HIDDEN_MESSAGE } from "../src/sources/real.ts";
 import { GameSource } from "../src/sources/game.ts";
 import { rowsFromGame, writeRows } from "../db/writer.ts";
-import type { AuditEntry, ConfigInfo, LabRun, MemberDetail, MemberTimeline, ObsState, OpportunityDetail, SafetyInfo, StaffUser } from "../src/types.ts";
+import type { AuditEntry, ConfigInfo, LabRun, MemberDetail, MemberTimeline, ObsDelta, ObsState, OpportunityDetail, SafetyInfo, StaffUser } from "../src/types.ts";
 import { webSocketUpgradeStatus } from "./websocket.ts";
 
 const T = 300_000;
@@ -129,8 +137,13 @@ describe("staff roles, audit and PII reveal", () => {
     const ok = await control(TOK.reviewer, { type: "review", oppId: item.id, decision: "approve", secondsSpent: 30 });
     expect(ok.status).toBe(200);
     const reviewer = ((await (await as(TOK.reviewer, "/api/me")).json()) as StaffUser).id;
-    const after = ((await (await as(TOK.analyst, "/api/state")).json()) as ObsState).opportunities.find(o => o.id === item.id)!;
-    expect(after.review).toMatchObject({ decision: "approve", reviewer, secondsSpent: 30 });
+    const afterFull = ((await (await as(TOK.reviewer, "/api/state")).json()) as ObsState).opportunities.find(o => o.id === item.id)!;
+    expect(afterFull.review).toMatchObject({ decision: "approve", reviewer, secondsSpent: 30 });
+    const afterCounts = ((await (await as(TOK.analyst, "/api/state")).json()) as ObsState).opportunities.find(o => o.id === item.id)!;
+    expect(afterCounts.review).toMatchObject({ decision: "approve", secondsSpent: 30 });
+    expect(afterCounts.review?.reviewer).toBeUndefined();
+    expect(afterCounts.review?.note).toBeUndefined();
+    expect(afterCounts.review?.judgeExplanation).toBeUndefined();
   }, T);
 
   test("an analyst's members carry no age band: no age, minor flag, under-13 decline, weekly or calendar opt-in or community", async () => {
@@ -199,7 +212,7 @@ describe("staff roles, audit and PII reveal", () => {
     for (const t of Object.values(TOK)) expect(file.includes(t)).toBe(false);
   }, T);
 
-  test("audit: repeated reads of one member by one staff member within 60 s write one row (the first); a reveal starts a new one", async () => {
+  test("audit: repeated redacted reads within 60 s share a row and each revealed read writes a new row", async () => {
     const s = (await (await as(TOK.analyst, "/api/state")).json()) as ObsState;
     const m = s.members.filter(x => x.joined).at(-1)!;
     for (let i = 0; i < 3; i++) {
@@ -217,7 +230,9 @@ describe("staff roles, audit and PII reveal", () => {
     expect((await as(TOK.safety, `/api/member/${m.id}`)).status).toBe(200);
     expect((await as(TOK.safety, `/api/member/${m.id}`)).status).toBe(200);
     const mine = (await rows()).filter(e => e.actor === safetyId);
-    expect(mine.map(e => [e.action, !!(e.detail as { revealed?: boolean } | undefined)?.revealed])).toEqual([["read_member", true], ["read_timeline", false], ["read_member", false]]);
+    expect(mine.map(e => [e.action, !!(e.detail as { revealed?: boolean } | undefined)?.revealed])).toEqual([
+      ["read_member", true], ["read_member", true], ["read_timeline", false], ["read_member", false],
+    ]);
   }, T);
 
   test("safety console over HTTP and search", async () => {
@@ -350,6 +365,84 @@ describe("SSO and the production switch", () => {
     } finally { await sso.stop(); }
     // Not enabled: the headers mean nothing.
     expect((await fetch(base + "/api/me", { headers: { "cf-access-authenticated-user-email": "ana@example.org", "cf-access-jwt-assertion": await k.sign(claims("ana@example.org")) } })).status).toBe(401);
+  }, T);
+
+  test.skipIf(!pgAvailable)("real revealed reads stop during a PostgreSQL audit outage and expire at the grant deadline", async () => {
+    const url = await testDb();
+    const sql = new SQL(url);
+    const game = new GameSource({ seed: 1, judge: "hold-every-item", tickMs: 3_600_000, pushMs: 3_600_000 });
+    const role = `test_obs_reveal_audit_${process.pid}`;
+    const auditUrl = new URL(url);
+    auditUrl.username = role;
+    const canary = "synthetic private timeline canary";
+    let srv: ObservatoryServer | undefined;
+    let auditRoleCreated = false;
+    try {
+      await game.init();
+      await game.control({ type: "step", ms: DAY });
+      await writeRows(sql, rowsFromGame(game), { truncate: true });
+      const [message] = await sql<{ id: string; member_id: string }[]>`
+        select id, member_id from network.messages where app_id = 'ntwrk' and direction = 'inbound'
+        and not system order by ts, id limit 1`;
+      if (!message) throw new Error("A synthetic inbound message is required");
+      await sql`update network.messages set body = ${canary} where app_id = 'ntwrk' and id = ${message.id}`;
+      await sql.unsafe(`create role ${role} login`);
+      auditRoleCreated = true;
+      await sql.unsafe(`grant usage on schema network to ${role}`);
+      await sql.unsafe(`grant select, insert on network.staff_audit to ${role}`);
+      await sql.unsafe(`grant usage on sequence network.staff_audit_id_seq to ${role}`);
+      srv = await createServer({
+        port: 0, development: false, mode: "real", platformEnv: "dev", tokens: `safety:${TOK.safety}`,
+        real: { url, pollMs: 3_600_000, service: false }, audit: { url: auditUrl.href },
+      });
+      const request = (route: string, init: RequestInit = {}) => fetch(srv!.url + route, {
+        ...init, headers: { authorization: `Bearer ${TOK.safety}`, "content-type": "application/json" },
+      });
+      const memberPath = `/api/member/${encodeURIComponent(message.member_id)}`;
+      const timelinePath = `${memberPath}/timeline`;
+      const reveal = (reason: string) => request("/api/reveal", {
+        method: "POST", body: JSON.stringify({ memberId: message.member_id, reason, minutes: 15 }),
+      });
+      expect((await reveal("tiny")).status).toBe(400);
+      const grantResponse = await reveal("review the synthetic member report");
+      expect(grantResponse.status).toBe(200);
+      const grant = await grantResponse.json() as { at: number; until: number };
+      expect(grant.until - grant.at).toBe(15 * 60_000);
+
+      const detail = await (await request(memberPath)).json() as MemberDetail;
+      expect(detail.revealed?.until).toBe(grant.until);
+      expect(detail.staffAccess!.map(row => row.action)).toEqual(expect.arrayContaining(["reveal", "read_member"]));
+      expect(await (await request(timelinePath)).text()).toContain(canary);
+      await sql.unsafe(`revoke insert on network.staff_audit from ${role}`);
+      const duringOutage = await Promise.all([reveal("review during audit outage"), request(memberPath), request(timelinePath)]);
+      expect(duringOutage.map(response => response.status)).toEqual([503, 503, 503]);
+      for (const response of duringOutage) expect(await response.json()).toEqual({ error: "audit log unavailable: request refused" });
+
+      await sql.unsafe(`grant insert on network.staff_audit to ${role}`);
+      expect(await (await request(timelinePath)).text()).toContain(canary);
+      const clock = vi.spyOn(Date, "now").mockReturnValue(grant.until);
+      try {
+        const expired = await (await request(timelinePath)).json() as MemberTimeline;
+        expect(expired.revealed).toBeUndefined();
+        const inbound = expired.entries.filter(entry => entry.kind === "message" && entry.message.direction === "inbound");
+        expect(inbound.length).toBeGreaterThan(0);
+        expect(inbound.every(entry => entry.kind === "message" && entry.message.body === HIDDEN_MESSAGE)).toBe(true);
+        expect(await (await request("/api/reveal")).json()).toEqual([]);
+      } finally {
+        clock.mockRestore();
+      }
+    } finally {
+      const stopped = await Promise.allSettled([srv?.stop(), game.dispose()]);
+      try {
+        if (auditRoleCreated) {
+          await sql.unsafe(`drop owned by ${role}`);
+          await sql.unsafe(`drop role ${role}`);
+        }
+      } finally {
+        await sql.close().finally(dropTestDb);
+      }
+      for (const result of stopped) if (result.status === "rejected") throw result.reason;
+    }
   }, T);
 
   test.skipIf(!pgAvailable)("an in-flight reveal cannot publish after the current safety grant is removed", async () => {
@@ -491,12 +584,13 @@ describe("simulation lab", () => {
     const script = join(dir, "fake-arm.mts");
     await writeFile(script, `import { setTimeout } from 'node:timers/promises'; await setTimeout(600); const seed = Number(process.argv[process.argv.indexOf("--seed") + 1]);
       if (seed === 3) { console.error("boom"); process.exit(2); }
+      const app = process.argv[process.argv.indexOf("--app") + 1];
       console.log("[llm] a log line before the results");
-      console.log(JSON.stringify({ results: [{ arm: "consent", proposalAllYesRate: 0.5, inviteAcceptRate: 0.4, meetingsHeld: seed }] }, null, 2));`);
+      console.log(JSON.stringify({ results: [{ arm: "consent", app, pack: seed === 5 ? "peon" : app, proposalAllYesRate: 0.5, inviteAcceptRate: 0.4, meetingsHeld: seed }] }, null, 2));`);
     expect(resultsOf(`{\n  "results": [\n    { "arm": "consent" }\n  ]\n}`)?.results).toHaveLength(1);
     expect(resultsOf("no json here")).toBeUndefined();
     const lab = new Lab({ dir: join(dir, "lab-fake"), script });
-    const run = await lab.start({ arms: ["consent"], seeds: [1, 2, 3, 4], days: 2 }, "tester");
+    const run = await lab.start({ arms: ["consent"], seeds: [1, 2, 3, 4, 5], days: 2 }, "tester");
     let peak = 0;
     // get() returns a status only after its save: no deadline here, so a loaded machine only makes it slower.
     let done = (await lab.get(run.id))!;
@@ -507,6 +601,7 @@ describe("simulation lab", () => {
     expect(peak).toBe(2);
     expect(done.status).toBe("failed"); // seed 3 failed
     expect(done.error).toContain("seed 3: exit 2");
+    expect(done.error).toContain("seed 5: child results do not match");
     expect(done.results.map(r => [r.seed, r.meetings, r.everyoneYes, r.judgeInvariants])).toEqual([[1, 1, 0.5, null], [2, 2, 0.5, null], [4, 4, 0.5, null]]);
     const saved = JSON.parse(await readFile(done.file, "utf8")) as LabRun;
     expect(saved).toEqual(done);
@@ -655,16 +750,23 @@ describe("live sockets are authorized again (OBS-04, OBS-05)", () => {
 
   test("OBS-05: an SSO socket closes when the Access token expires (4401); tokens are refused when SSO is on", async () => {
     const k = await accessKeys();
-    const now = Math.floor(Date.now() / 1000);
-    const jwt = (email: string, exp: number) => k.sign({ aud: [AUD], iss: ISS, email, iat: now - 30, exp, type: "app", amr: ["mfa"] });
     const srv = await createServer({ port: 0, development: false, trustCfAccess: true, tokens: `admin:${long("static-admin")}`, roles: "ana@example.org:admin", cfAccess: { team: "ntwrk", aud: AUD, fetch: k.fetch }, audit: { dir: join(dir, "audit-ws2") }, lab: { dir: join(dir, "lab-ws2") }, game: { seed: 1, pushMs: 50, tickMs: 3_600_000 }, socketCheckMs: 100 });
+    vi.useFakeTimers({ toFake: ["Date"] });
     try {
+      const now = Math.floor(Date.now() / 1000);
+      const exp = now + 2;
       // A static token is refused while single sign-on is on (audit observatory-8).
       expect((await fetch(`${srv.url}/api/me`, { headers: { authorization: `Bearer ${long("static-admin")}` } })).status).toBe(401);
-      const s = openSocket(`${srv.url.replace("http", "ws")}/ws`, { "cf-access-jwt-assertion": await jwt("ana@example.org", now + 2) });
+      const jwt = await k.sign({ aud: [AUD], iss: ISS, email: "ana@example.org", iat: now - 30, exp, type: "app", amr: ["mfa"] });
+      const s = openSocket(`${srv.url.replace("http", "ws")}/ws`, { "cf-access-jwt-assertion": jwt });
       await s.open;
+      expect(s.closed()).toBeUndefined();
+      vi.setSystemTime(exp * 1000);
       expect(await within(s.done, 5000)).toBe(WS_EXPIRED);
-    } finally { await srv.stop(); }
+    } finally {
+      vi.useRealTimers();
+      await srv.stop();
+    }
   }, T);
 
   test("OBS-05: a WS ticket issued before expiry does not open a socket after the sign-in expires", async () => {
@@ -704,6 +806,66 @@ describe("live sockets are authorized again (OBS-04, OBS-05)", () => {
     } finally { await srv.stop(); await sql.close(); await dropTestDb(); }
   }, T);
 
+  test.skipIf(!pgAvailable)("applies refreshed staff grants to the next Observatory socket update", async () => {
+    const url = await testDb();
+    const sql = new SQL(url);
+    const k = await accessKeys();
+    const now = Math.floor(Date.now() / 1000);
+    await sql`insert into platform.staff_roles (email, role, app_id, granted_by) values
+      ('rev@example.org', 'reviewer', 'ntwrk', 'test'), ('rev@example.org', 'analyst', 'ntwrk', 'test')`;
+    const srv = await createServer({
+      port: 0, development: false, trustCfAccess: true, roles: "admin@example.org:admin", cfAccess: { team: "ntwrk", aud: AUD, fetch: k.fetch },
+      staffRolesUrl: url, staffRolesEveryMs: 75, socketCheckMs: 60_000,
+      audit: { dir: join(dir, "audit-ws-current-grants") }, lab: { dir: join(dir, "lab-ws-current-grants") },
+      game: { personas: 12, seed: 1, pushMs: 3_600_000, tickMs: 3_600_000 },
+    });
+    try {
+      const assertion = (email: string) => k.sign({ aud: [AUD], iss: ISS, email, iat: now - 30, exp: now + 3600, amr: ["mfa"] });
+      const [viewer, admin] = await Promise.all([assertion("rev@example.org"), assertion("admin@example.org")]);
+      const identity = () => fetch(srv.url + "/api/me", { headers: { "cf-access-jwt-assertion": viewer } });
+      const ticket = await wsTicket(srv.url, viewer);
+      const s = openSocket(srv.url.replace("http", "ws") + "/ws?ticket=" + ticket, {});
+      await s.open;
+      const command = async (body: { type: "pause" } | { type: "reset"; seed: number; personas: number }) => {
+        const response = await fetch(srv.url + "/api/control", {
+          method: "POST", headers: { "cf-access-jwt-assertion": admin, "content-type": "application/json" },
+          body: JSON.stringify(body),
+        });
+        expect(response.status).toBe(200);
+        await response.body?.cancel();
+      };
+      const reset = (seed: number) => command({ type: "reset", seed, personas: 12 });
+      const memberDelta = async (from: number) => {
+        const get = () => s.msgs.slice(from).map(m => (m as { delta?: ObsDelta }).delta).find(d => d?.members?.length);
+        await expect.poll(() => !!get()).toBe(true);
+        return get()!.members!;
+      };
+      const initial = s.msgs.length;
+      await reset(2);
+      expect((await memberDelta(initial)).some(m => m.age !== undefined)).toBe(true);
+
+      await sql`delete from platform.staff_roles where email = 'rev@example.org' and role = 'reviewer'`;
+      await expect.poll(async () => (await (await identity()).json() as StaffUser).roles).toEqual(["analyst"]);
+      const refreshed = s.msgs.length;
+      await command({ type: "pause" });
+      await expect.poll(() => s.msgs.slice(refreshed).some(m => (m as { delta?: ObsDelta }).delta?.reset === true)).toBe(true);
+      const downgraded = s.msgs.length;
+      await reset(3);
+      expect((await memberDelta(downgraded)).every(m => m.age === undefined && m.name.startsWith("Member "))).toBe(true);
+
+      await sql`delete from platform.staff_roles where email = 'rev@example.org'`;
+      await expect.poll(async () => (await identity()).status).toBe(403);
+      const revoked = s.msgs.length;
+      await reset(4);
+      expect(await within(s.done, 1000)).toBe(WS_FORBIDDEN);
+      expect(s.msgs).toHaveLength(revoked);
+    } finally {
+      await srv.stop();
+      await sql.close();
+      await dropTestDb();
+    }
+  }, T);
+
   test.skipIf(!pgAvailable)("OBS-05: an SSO socket closes when its role is taken away in platform.staff_roles (4403)", async () => {
     const url = await testDb();
     const sql = new SQL(url);
@@ -719,6 +881,184 @@ describe("live sockets are authorized again (OBS-04, OBS-05)", () => {
       await sql`delete from platform.staff_roles where email = 'rev@example.org'`;
       expect(await within(s.done, 5000)).toBe(WS_FORBIDDEN);
     } finally { await srv.stop(); await sql.close(); await dropTestDb(); }
+  }, T);
+
+  test.skipIf(!pgAvailable)("recheck resets unified-workspace sockets on secondary-app revocation and same-viewClass downgrade without redundant delta", async () => {
+    const url = await testDb();
+    const sql = new SQL(url);
+    const k = await accessKeys();
+    const now = Math.floor(Date.now() / 1000);
+    await sql`insert into platform.staff_roles (email, role, app_id, granted_by) values
+      ('multi@example.org', 'safety', 'ntwrk', 'test'),
+      ('multi@example.org', 'reviewer', 'ntwrk', 'test'),
+      ('multi@example.org', 'reviewer', 'slop', 'test')`;
+    const srv = await createServer({
+      port: 0, development: false, trustCfAccess: true, roles: "admin@example.org:admin", cfAccess: { team: "ntwrk", aud: AUD, fetch: k.fetch },
+      staffRolesUrl: url, staffRolesEveryMs: 75, socketCheckMs: 60_000,
+      audit: { dir: join(dir, "audit-ws-grants-key") }, lab: { dir: join(dir, "lab-ws-grants-key") },
+      game: { personas: 12, seed: 1, pushMs: 3_600_000, tickMs: 3_600_000 },
+    });
+    try {
+      const assertion = (email: string) => k.sign({ aud: [AUD], iss: ISS, email, iat: now - 30, exp: now + 3600, amr: ["mfa"] });
+      const [viewer, admin] = await Promise.all([assertion("multi@example.org"), assertion("admin@example.org")]);
+      const identity = () => fetch(srv.url + "/api/me", { headers: { "cf-access-jwt-assertion": viewer } });
+      const ticket = await wsTicket(srv.url, viewer);
+      const s = openSocket(srv.url.replace("http", "ws") + "/ws?ticket=" + ticket, {});
+      await s.open;
+      const pause = async () => {
+        const response = await fetch(srv.url + "/api/control", {
+          method: "POST", headers: { "cf-access-jwt-assertion": admin, "content-type": "application/json" },
+          body: JSON.stringify({ type: "pause" }),
+        });
+        expect(response.status).toBe(200);
+        await response.body?.cancel();
+      };
+
+      await sql`delete from platform.staff_roles where email = 'multi@example.org' and app_id = 'slop'`;
+      await expect.poll(async () => ((await (await identity()).json()) as StaffUser).grants.some(g => g.app === "slop")).toBe(false);
+      const beforeCrossApp = s.msgs.length;
+      await pause();
+      await expect.poll(() => s.msgs.slice(beforeCrossApp).some(m => (m as { delta?: ObsDelta }).delta?.reset === true)).toBe(true);
+      await sleep(100);
+      expect(s.msgs.slice(beforeCrossApp).filter(m => (m as { type?: string }).type === "delta" || (m as { type?: string }).type === "clock")).toHaveLength(1);
+
+      await sql`delete from platform.staff_roles where email = 'multi@example.org' and role = 'safety'`;
+      await expect.poll(async () => ((await (await identity()).json()) as StaffUser).roles).toEqual(["reviewer"]);
+      const beforeDowngrade = s.msgs.length;
+      await pause();
+      await expect.poll(() => s.msgs.slice(beforeDowngrade).some(m => (m as { delta?: ObsDelta }).delta?.reset === true)).toBe(true);
+      await sleep(100);
+      expect(s.msgs.slice(beforeDowngrade).filter(m => (m as { type?: string }).type === "delta" || (m as { type?: string }).type === "clock")).toHaveLength(1);
+    } finally {
+      await srv.stop();
+      await sql.close();
+      await dropTestDb();
+    }
+  }, T);
+
+  test("broadcast isolates a dead socket that throws on send so other sockets still receive updates", async () => {
+    const adminTok = long("dead-sock-adm");
+    const srv = await createServer({
+      port: 0, development: false, tokens: `admin:${adminTok}`,
+      audit: { dir: join(dir, "audit-ws-dead") }, lab: { dir: join(dir, "lab-ws-dead") },
+      game: { personas: 12, seed: 1, pushMs: 3_600_000, tickMs: 3_600_000 },
+    });
+    const reqWs = createRequire(new URL("../../../packages/core/src/runtime/http.ts", import.meta.url));
+    const WsProto = (reqWs("ws") as { WebSocket: { prototype: { send: (...args: unknown[]) => unknown } } }).WebSocket.prototype;
+    const origSend = WsProto.send;
+    try {
+      const wsBase = srv.url.replace("http", "ws") + "/ws";
+      const s1 = openSocket(wsBase, { authorization: `Bearer ${adminTok}` });
+      const s2 = openSocket(wsBase, { authorization: `Bearer ${adminTok}` });
+      await Promise.all([s1.open, s2.open]);
+      await expect.poll(() => s1.msgs.length > 0 && s2.msgs.length > 0).toBe(true);
+
+      let threwOnce = false;
+      WsProto.send = function patchedSend(this: unknown, ...args: unknown[]) {
+        if (!threwOnce) {
+          threwOnce = true;
+          throw new Error("broken socket");
+        }
+        return origSend.apply(this, args);
+      };
+
+      const beforeS2 = s2.msgs.length;
+      const res = await fetch(srv.url + "/api/control", {
+        method: "POST",
+        headers: { authorization: `Bearer ${adminTok}`, "content-type": "application/json" },
+        body: JSON.stringify({ type: "pause" }),
+      });
+      expect(res.status).toBe(200);
+      await res.body?.cancel();
+
+      expect(threwOnce).toBe(true);
+      await expect.poll(() => s2.msgs.length > beforeS2).toBe(true);
+    } finally {
+      WsProto.send = origSend;
+      await srv.stop();
+    }
+  }, T);
+
+  test("malformed percent-encoding in route params returns 400 across all 8 Observatory routes", async () => {
+    const bad = "%E0%A4%A";
+    const checks: Array<{ method: string; path: string; body?: unknown }> = [
+      { method: "GET", path: `/api/member/${bad}` },
+      { method: "GET", path: `/api/member/${bad}/timeline` },
+      { method: "GET", path: `/api/member/${bad}/app` },
+      { method: "POST", path: `/api/member/${bad}/photos`, body: { reason: "safety review" } },
+      { method: "GET", path: `/api/opportunity/${bad}` },
+      { method: "GET", path: `/api/held/${bad}/photo` },
+      { method: "GET", path: `/api/person/${bad}` },
+      { method: "POST", path: `/api/person/${bad}/open`, body: { app: "ntwrk", reason: "safety review" } },
+    ];
+    for (const c of checks) {
+      const res = await as(TOK.admin, c.path, {
+        method: c.method,
+        ...(c.body ? { body: JSON.stringify(c.body) } : {}),
+      });
+      expect(res.status, `${c.method} ${c.path}`).toBe(400);
+      await res.body?.cancel();
+    }
+  });
+
+  test("Pass 7: /api/opportunity/:id refuses mode-switch race with 409, /api/lab/run rejects real mode, and global() returns 409 on stale mode header", async () => {
+    const adminTok = long("pass7-admin");
+    const analystTok = long("pass7-analyst");
+    const engTok = long("pass7-eng");
+    let switchOnOppRead: (() => Promise<void>) | undefined;
+    const customAudit = {
+      kind: "file" as const,
+      async write(e: { action: string }) {
+        if (e.action === "read_opportunity" && switchOnOppRead) {
+          const fn = switchOnOppRead;
+          switchOnOppRead = undefined;
+          await fn();
+        }
+      },
+      async list() { return []; },
+      async close() {},
+    };
+    const raceSrv = await createServer({
+      port: 0,
+      development: false,
+      mode: "game",
+      platformEnv: "dev",
+      tokens: `admin:${adminTok},analyst:${analystTok},engineer:${engTok}`,
+      audit: customAudit,
+      lab: { dir: join(dir, "lab-pass7") },
+      game: { seed: 1, pushMs: 3_600_000, tickMs: 3_600_000 },
+      real: { url: undefined, pollMs: 3_600_000, service: false },
+    });
+    try {
+      // 1. Mode switch during await record() on /api/opportunity/:id must return 409 mode_changed (never read real mode for engineer).
+      switchOnOppRead = async () => { await raceSrv.setMode("real"); };
+      const oppRes = await fetch(`${raceSrv.url}/api/opportunity/opp_any`, {
+        headers: { authorization: `Bearer ${engTok}` },
+      });
+      expect(oppRes.status).toBe(409);
+      expect(await oppRes.json()).toMatchObject({ code: "mode_changed" });
+      expect(raceSrv.mode()).toBe("real");
+
+      // 2. POST /api/lab/run must be refused with 403 real_only when dual-mode server is in real mode.
+      const labRealRes = await fetch(`${raceSrv.url}/api/lab/run`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${analystTok}`, "content-type": "application/json", "x-observatory-mode": "real" },
+        body: JSON.stringify({ arms: ["consent"], seeds: [1], days: 1 }),
+      });
+      expect(labRealRes.status).toBe(403);
+      expect(await labRealRes.json()).toMatchObject({ code: "real_only" });
+
+      // 3. global() mutating route with stale X-Observatory-Mode returns 409 mode_changed (not 403 forbidden).
+      const staleGlobalRes = await fetch(`${raceSrv.url}/api/mode`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${adminTok}`, "content-type": "application/json", "x-observatory-mode": "game" },
+        body: JSON.stringify({ mode: "game" }),
+      });
+      expect(staleGlobalRes.status).toBe(409);
+      expect(await staleGlobalRes.json()).toMatchObject({ code: "mode_changed" });
+    } finally {
+      await raceSrv.stop();
+    }
   }, T);
 });
 
@@ -778,4 +1118,196 @@ describe("tokens, Access keys and the lab (OBS-11)", () => {
     await expect(readFile(started)).rejects.toMatchObject({ code: "ENOENT" });
     expect(await lab.get(run.id)).toMatchObject({ status: "failed", error: "the server stopped before the run finished" });
   });
+
+  test("OBSERVATORY_CF_ACCESS_CERTS_URL is allowed only for dev loopback and fails closed in non-dev or non-loopback", async () => {
+    const k = await accessKeys();
+    const now0 = Math.floor(Date.now() / 1000);
+    const claims = { aud: [AUD], iss: ISS, email: "ana@example.org", iat: now0 - 30, exp: now0 + 3600, type: "app", amr: ["pwd", "mfa"] };
+    const jwt = await k.sign(claims);
+    const seenUrls: string[] = [];
+    const spyFetch = async (url: string) => {
+      seenUrls.push(url);
+      return k.fetch(`${ISS}/cdn-cgi/access/certs`);
+    };
+    const pgAuditStub = {
+      kind: "postgres" as const,
+      write: async () => {},
+      list: async () => [],
+      close: async () => {},
+    };
+    const prevCertsUrl = process.env.OBSERVATORY_CF_ACCESS_CERTS_URL;
+    const prevNodeEnv = process.env.NODE_ENV;
+    const prevPlatformEnv = process.env.PLATFORM_ENV;
+    try {
+      const loopbackUrl = "http://127.0.0.1:19876/cdn-cgi/access/certs";
+      process.env.OBSERVATORY_CF_ACCESS_CERTS_URL = loopbackUrl;
+      process.env.NODE_ENV = "test";
+      process.env.PLATFORM_ENV = "dev";
+
+      const devSrv = await createServer({
+        port: 0,
+        development: false,
+        mode: "real",
+        realOnly: true,
+        platformEnv: "dev",
+        trustCfAccess: true,
+        roles: "ana@example.org:admin",
+        cfAccess: { team: "ntwrk", aud: AUD, fetch: spyFetch },
+        audit: pgAuditStub,
+        lab: { dir: join(dir, "lab-cf-dev") },
+        real: { url: undefined, pollMs: 3_600_000, service: false },
+        peopleUrl: false,
+        staffRolesUrl: false,
+      });
+      try {
+        const res = await fetch(`${devSrv.url}/api/me`, { headers: { "cf-access-jwt-assertion": jwt } });
+        expect(res.status).toBe(200);
+        expect(seenUrls).toEqual([loopbackUrl]);
+      } finally {
+        await devSrv.stop();
+      }
+
+      seenUrls.length = 0;
+      process.env.OBSERVATORY_CF_ACCESS_CERTS_URL = "https://evil.example/cdn-cgi/access/certs";
+      const nonLoopbackSrv = await createServer({
+        port: 0,
+        development: false,
+        mode: "real",
+        realOnly: true,
+        platformEnv: "dev",
+        trustCfAccess: true,
+        roles: "ana@example.org:admin",
+        cfAccess: { team: "ntwrk", aud: AUD, fetch: spyFetch },
+        audit: pgAuditStub,
+        lab: { dir: join(dir, "lab-cf-nonloop") },
+        real: { url: undefined, pollMs: 3_600_000, service: false },
+        peopleUrl: false,
+        staffRolesUrl: false,
+      });
+      try {
+        const res = await fetch(`${nonLoopbackSrv.url}/api/me`, { headers: { "cf-access-jwt-assertion": jwt } });
+        expect(res.status).toBe(200);
+        expect(seenUrls).toEqual([`${ISS}/cdn-cgi/access/certs`]);
+      } finally {
+        await nonLoopbackSrv.stop();
+      }
+
+      for (const envCase of [
+        { platformEnv: "staging", nodeEnv: "test" },
+        { platformEnv: "production", nodeEnv: "production" },
+        { platformEnv: "dev", nodeEnv: "production" },
+      ]) {
+        seenUrls.length = 0;
+        process.env.OBSERVATORY_CF_ACCESS_CERTS_URL = loopbackUrl;
+        process.env.NODE_ENV = envCase.nodeEnv;
+        process.env.PLATFORM_ENV = envCase.platformEnv;
+        const srv = await createServer({
+          port: 0,
+          development: false,
+          mode: "real",
+          realOnly: true,
+          platformEnv: envCase.platformEnv,
+          trustCfAccess: true,
+          roles: "ana@example.org:admin",
+          cfAccess: { team: "ntwrk", aud: AUD, fetch: spyFetch },
+          audit: pgAuditStub,
+          lab: { dir: join(dir, `lab-cf-${envCase.platformEnv}-${envCase.nodeEnv}`) },
+          real: { url: undefined, pollMs: 3_600_000, service: false },
+          peopleUrl: false,
+          staffRolesUrl: false,
+        });
+        try {
+          const res = await fetch(`${srv.url}/api/me`, { headers: { "cf-access-jwt-assertion": jwt } });
+          expect(res.status).toBe(200);
+          expect(seenUrls).toEqual([`${ISS}/cdn-cgi/access/certs`]);
+        } finally {
+          await srv.stop();
+        }
+      }
+    } finally {
+      if (prevCertsUrl === undefined) delete process.env.OBSERVATORY_CF_ACCESS_CERTS_URL;
+      else process.env.OBSERVATORY_CF_ACCESS_CERTS_URL = prevCertsUrl;
+      if (prevNodeEnv === undefined) delete process.env.NODE_ENV;
+      else process.env.NODE_ENV = prevNodeEnv;
+      if (prevPlatformEnv === undefined) delete process.env.PLATFORM_ENV;
+      else process.env.PLATFORM_ENV = prevPlatformEnv;
+    }
+  });
+
+  test("countsOpp strips free-text review.note, review.judgeExplanation, and review.reviewer for counts-only roles", async () => {
+    const { countsOpp } = await import("../src/shape.ts");
+    const shaped = countsOpp({
+      id: "opp-leak-check",
+      kind: "intro",
+      source: "engine",
+      generator: "friends",
+      city: "nyc",
+      objective: "Private member objective",
+      score: 0.9,
+      explanations: { m1: "Private explanation" },
+      exploration: false,
+      participants: ["m1", "m2"],
+      alternates: [],
+      state: "PROPOSED",
+      status: { m1: "pending", m2: "pending" },
+      enjoyment: {},
+      createdAt: 1_700_000_000_000,
+      updatedAt: 1_700_000_000_000,
+      review: {
+        queuedAt: 1_700_000_000_000,
+        deadline: 1_700_003_600_000,
+        decision: "approve",
+        reason: "safety",
+        note: "Sensitive staff note mentioning Alice Smith",
+        reviewer: "staff@ntwrk.party",
+        judgeVerdict: "flag",
+        judgeExplanation: "Detailed LLM explanation about member Alice",
+        approver: "staff",
+      },
+    });
+    expect(shaped.objective).toBe("");
+    expect(shaped.explanations).toEqual({});
+    expect(shaped.review).toEqual({
+      queuedAt: 1_700_000_000_000,
+      deadline: 1_700_003_600_000,
+      decision: "approve",
+      reason: "safety",
+      judgeVerdict: "flag",
+      approver: "staff",
+    });
+    expect(shaped.review?.note).toBeUndefined();
+    expect(shaped.review?.judgeExplanation).toBeUndefined();
+    expect(shaped.review?.reviewer).toBeUndefined();
+  });
+
+  test("teen_stop resume (!cmd.stop) in game mode requires admin role while safety can stop", async () => {
+    const safetyTok = long("safety-teen-stop");
+    const adminTok = long("admin-teen-stop");
+    const srv = await createServer({
+      port: 0,
+      development: false,
+      tokens: `safety:${safetyTok},admin:${adminTok}`,
+      audit: { dir: join(dir, "audit-teen-stop-rbac") },
+      lab: { dir: join(dir, "lab-teen-stop-rbac") },
+      game: { personas: 12, seed: 1, pushMs: 3_600_000, tickMs: 3_600_000 },
+    });
+    try {
+      const post = (tok: string, body: unknown) =>
+        fetch(`${srv.url}/api/control`, {
+          method: "POST",
+          headers: { authorization: `Bearer ${tok}`, "content-type": "application/json" },
+          body: JSON.stringify(body),
+        });
+      // Safety role can stop teen introductions.
+      expect((await post(safetyTok, { type: "teen_stop", stop: true, reason: "precaution" })).status).toBe(200);
+      // Safety role cannot resume teen introductions (admin-only, matching web/admin.tsx).
+      const refused = await post(safetyTok, { type: "teen_stop", stop: false, reason: "try resume" });
+      expect(refused.status).toBe(403);
+      expect(((await refused.json()) as { error?: string }).error).toContain("admin");
+      // Admin role can resume teen introductions.
+      expect((await post(adminTok, { type: "teen_stop", stop: false, reason: "all clear" })).status).toBe(200);
+    } finally {
+      await srv.stop();
+    }
+  }, T);
 });

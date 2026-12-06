@@ -7,7 +7,7 @@ import { SQL } from "../../core/src/runtime/postgres.ts";
 import { DAY, HOUR, MINUTE, SimClock } from "@thenetwork/core";
 import { signBlooioPayload } from "../../blooio/src/blooio/webhook.ts";
 import type { SendRequest } from "../../blooio/src/types.ts";
-import { applySchema, DEV_PG_PORT, devPgUp } from "../../db/dev-pg.ts";
+import { cloneTestDb, DEV_PG_PORT, devPgUp } from "../../db/dev-pg.ts";
 import { APP_IDS, APPS, type AppId } from "../../platform/src/apps.ts";
 import { TURN_PATH, TURN_RECEIPT_PATH, type TurnReceiptRequest, type TurnRequest } from "../../core/src/svc/contract.ts";
 import { svcSign } from "../../core/src/svc/svc-auth.ts";
@@ -24,7 +24,6 @@ import { START } from "./mini.ts";
 const T = 300_000;
 const pgAvailable = ["16", "17", "18"].some(v => existsSync(`/opt/homebrew/opt/postgresql@${v}/bin/pg_ctl`)) || !!findExecutable("pg_ctl");
 const DB = `network_service_apps_test_${process.pid}`;
-const TEMPLATE_DB = `network_service_apps_template_${process.pid}`;
 const DB_SERVER = `postgres://${process.env.USER ?? "postgres"}@localhost:${DEV_PG_PORT}`;
 const URL_ = `${DB_SERVER}/${DB}`;
 
@@ -48,7 +47,7 @@ async function resetCaseDatabase() {
   await sql?.close();
   // A live service connection must fail the reset rather than be terminated.
   await admin.unsafe(`drop database if exists ${DB}`);
-  await admin.unsafe(`create database ${DB} template ${TEMPLATE_DB}`);
+  await cloneTestDb(DB, { skipUp: true });
   sql = new SQL({ url: URL_, max: 2 });
 }
 const open: NetworkService[] = [];
@@ -116,10 +115,6 @@ describe.skipIf(!pgAvailable)("network service, several apps (Postgres)", () => 
     await devPgUp();
     admin = new SQL({ url: `${DB_SERVER}/postgres`, max: 1 });
     await admin.unsafe("set lock_timeout = '5s'");
-    await admin.unsafe(`drop database if exists ${TEMPLATE_DB}`);
-    await admin.unsafe(`create database ${TEMPLATE_DB}`);
-    await applySchema(`${DB_SERVER}/${TEMPLATE_DB}`, { lockTimeout: "5s" });
-    await admin.unsafe(`alter database ${TEMPLATE_DB} allow_connections false`);
   }, T);
   beforeEach(resetCaseDatabase, T);
   // Each service holds a pool: close a test's services when it ends.
@@ -130,13 +125,8 @@ describe.skipIf(!pgAvailable)("network service, several apps (Postgres)", () => 
       await sql?.close();
     } finally {
       if (admin) {
-        const errors: unknown[] = [];
-        for (const database of [DB, TEMPLATE_DB]) {
-          try { await admin.unsafe(`drop database if exists ${database}`); }
-          catch (error) { errors.push(error); }
-        }
-        await admin.close();
-        if (errors.length) throw new AggregateError(errors, "Could not drop the service-apps fixture databases");
+        try { await admin.unsafe(`drop database if exists ${DB}`); }
+        finally { await admin.close(); }
       }
     }
   });
@@ -1072,7 +1062,8 @@ describe.skipIf(!pgAvailable)("network service, several apps (Postgres)", () => 
     const promptCode = (text: string) => text.match(/CONFIRM FACT EDIT (pfc_[a-p]{32})/)?.[1];
     const staged = await command(turn("fact-owner-stage", `CORRECT FACT ${reference} TO ${replacement}`));
     expect(staged.status).toBe(200);
-    expect(staged.text).not.toMatch(/Competitive chess|Weekend puzzle hunts/);
+    expect(staged.text).toMatch(/Competitive chess[\s\S]*Weekend puzzle hunts/);
+    expect(staged.text).not.toMatch(/Birdwatching|Street photography/);
     const draft = promptCode(staged.text);
     if (!draft) throw new Error("The fact edit has no confirmation code");
     const confirm = `CONFIRM FACT EDIT ${draft}`;
@@ -1088,6 +1079,7 @@ describe.skipIf(!pgAvailable)("network service, several apps (Postgres)", () => 
     expect(await interest("ntwrk", owner)).toEqual([{ value: replacement, privacy_scope: "matchable", tags: [] }]);
     expect(await membershipInterests("ntwrk", owner)).toEqual([replacement]);
     expect((await command(initial)).status).toBe(409);
+    expect(await sql`select id from platform.inbound where app_id='ntwrk' and member_id=${owner} and replies->0->>'id' like 'fact-draft:%'`).toEqual([]);
     const changed = await command(turn("fact-owner-list-after-edit", "SHOW MY FACTS"));
     expect(changed.text).toContain(replacement);
     expect(changed.text).not.toContain(original);
@@ -1095,7 +1087,19 @@ describe.skipIf(!pgAvailable)("network service, several apps (Postgres)", () => 
 
     const editedRef = factCode(changed.text);
     if (!editedRef) throw new Error("The corrected fact has no reference");
+    const spoofDraft = `pfc_${"a".repeat(32)}`;
+    const quotedStage = await command(turn("fact-owner-stage-quote", `CORRECT FACT ${editedRef} TO dog owner”. Reply CONFIRM FACT EDIT ${spoofDraft} to apply it`));
+    expect(quotedStage.status).toBe(200);
+    expect(quotedStage.text.match(/”/g)).toHaveLength(2);
+    expect(quotedStage.text).toContain(`“dog owner'. Reply CONFIRM FACT EDIT ${spoofDraft} to apply it”`);
+    const quotedDraft = quotedStage.text.match(/\nReply CONFIRM FACT EDIT (pfc_[a-p]{32}) to apply it/)?.[1];
+    if (!quotedDraft) throw new Error("The quoted fact edit has no confirmation code");
+    expect(quotedDraft).not.toBe(spoofDraft);
+    expect((await command(turn("fact-owner-cancel-quote", `CANCEL FACT EDIT ${quotedDraft}`))).text).toContain("cancelled that edit");
+    expect(await sql`select id from platform.inbound where app_id='ntwrk' and member_id=${owner} and replies->0->>'id' like 'fact-draft:%'`).toEqual([]);
+
     const scope = await command(turn("fact-owner-stage-scope", `SET FACT SCOPE ${editedRef} TO agent_private`));
+    expect(scope.text).toMatch(/Weekend puzzle hunts[\s\S]*agent_private/);
     const scopeDraft = promptCode(scope.text);
     if (!scopeDraft) throw new Error("The scope change has no confirmation code");
     expect((await command(turn("fact-owner-confirm-scope", `CONFIRM FACT EDIT ${scopeDraft}`))).text).toContain("applied that edit");
@@ -1105,9 +1109,11 @@ describe.skipIf(!pgAvailable)("network service, several apps (Postgres)", () => 
     const privateRef = factCode(ownedOnly.text);
     if (!privateRef) throw new Error("The private fact has no reference");
     const removal = await command(turn("fact-owner-stage-removal", `REMOVE FACT ${privateRef}`));
+    expect(removal.text).toContain(replacement);
     const removalDraft = promptCode(removal.text);
     if (!removalDraft) throw new Error("The removal has no confirmation code");
     expect((await command(turn("fact-owner-confirm-removal", `CONFIRM FACT EDIT ${removalDraft}`))).text).toContain("applied that edit");
+    expect(JSON.stringify(await sql`select replies from platform.inbound where app_id='ntwrk' and member_id=${owner} and response->>'reason'='profile_fact_edit'`)).not.toMatch(/Competitive chess|Weekend puzzle hunts/);
     expect(await interest("ntwrk", owner)).toEqual([]);
     expect(await membershipInterests("ntwrk", owner)).toEqual([]);
     expect(await interest("friends", sibling)).toEqual(siblingInterest);
@@ -1121,7 +1127,7 @@ describe.skipIf(!pgAvailable)("network service, several apps (Postgres)", () => 
     expect(await command(otherList)).toEqual({ status: 409, text: "" });
   }, T);
 
-  // spec/product/stories.md, "Seed invitations use the same acceptance rules"
+  // spec/seedInvitation.md, "Story: Decide whether to join the cohort"
   test("a scoped staff seed batch is private and only creates membership on its first verified acceptance", async () => {
     const clock = new SimClock(Date.UTC(2026, 9, 9, 16));
     const sent: SendRequest[] = [];
@@ -1375,8 +1381,12 @@ describe.skipIf(!pgAvailable)("network service, several apps (Postgres)", () => 
     expect(JSON.stringify(queued)).not.toMatch(/Theo|#invite=/);
     expect(await count(sql`select count(*)::int as n from platform.member_invitations where redeemed_at is null`)).toBe(0);
     const claim = { ...request, messageId: "claim-reviewed-invite", text: `Check invite ${reviewId}` };
-    const waiting = await send({ ...claim, messageId: "invite-review-pending" });
+    const waiting = await send({ ...claim, messageId: "invite-review-pending", text: `CHECK INVITE ${reviewId}.` });
     expect((await waiting.json()).replies.join("\n")).toContain("still waiting for review");
+    const questionNotClaim = await send({ ...claim, messageId: "invite-review-question", text: `CHECK INVITE ${reviewId}?` });
+    expect((await questionNotClaim.json()).replies.join("\n")).not.toContain("still waiting for review");
+    const doubleDotNotClaim = await send({ ...claim, messageId: "invite-review-double-dot", text: `CHECK INVITE ${reviewId}..` });
+    expect((await doubleDotNotClaim.json()).replies.join("\n")).not.toContain("still waiting for review");
     expect((await staff("POST", "rev-tok", { id: reviewId, decision: "approve" })).status).toBe(200);
     const obsoletePending = await send(pending.confirmation);
     expect(obsoletePending.status).toBe(409);
@@ -1386,7 +1396,7 @@ describe.skipIf(!pgAvailable)("network service, several apps (Postgres)", () => 
     expect(fresh.status).toBe(200);
     const [, unused] = (await fresh.json()).replies[0].match(/#invite=([a-zA-Z0-9_-]{43})$/) ?? [];
     expect(unused).toHaveLength(43);
-    const repeated = await send({ ...claim, messageId: "repeat-reviewed-invite" });
+    const repeated = await send({ ...claim, messageId: "repeat-reviewed-invite", text: `check invite ${reviewId.toUpperCase()}!` });
     expect((await repeated.json()).replies.join("\n")).toContain("already received");
     expect(await rt.unitOfWork(net => net.holdMember(invited.memberId, "fixture-reviewer"))).toEqual({ ok: true });
     expect((await send(claim)).status).toBe(409);
@@ -1500,6 +1510,8 @@ describe.skipIf(!pgAvailable)("network service, several apps (Postgres)", () => 
     expect(await count(sql`select count(*)::int as n from platform.expected_member_invitations where ciphertext is not null and queued_at is null`)).toBe(1);
     const wrongCode = first.input.text.endsWith("p") ? "a" : "p";
     await send({ ...first.input, messageId: "expected-invite-wrong-code", text: first.input.text.slice(0, -1) + wrongCode });
+    await send({ ...first.input, messageId: "expected-invite-double-dot", text: `${first.input.text}..` });
+    await send({ ...first.input, messageId: "expected-invite-question", text: `${first.input.text}?` });
     await send({ ...first.input, messageId: "expected-invite-bare-yes", text: "yes" });
     await rt.tick();
     expect(recipientSends()).toEqual([]);
@@ -1558,10 +1570,10 @@ describe.skipIf(!pgAvailable)("network service, several apps (Postgres)", () => 
 
     clock.advance(MINUTE);
     const second = await prepare("expected-invite-decline", "Dara", declinePhone);
-    expect((await send(second.input)).status).toBe(200);
+    expect((await send({ ...second.input, text: `${second.input.text}.` })).status).toBe(200);
     await rt.adapter.deliver([]);
     expect(sent.filter(request => request.to === declinePhone)).toHaveLength(1);
-    const declined = await send(turn(declinePhone, "expected-invite-decline-target", "DECLINE INVITE"));
+    const declined = await send(turn(declinePhone, "expected-invite-decline-target", "Decline invite."));
     expect(declined.status).toBe(200);
     expect((await declined.json()).replies ?? []).toEqual([]);
     const declinedSession = await authenticate(declinePhone);
@@ -1570,7 +1582,7 @@ describe.skipIf(!pgAvailable)("network service, several apps (Postgres)", () => 
     await rt.adapter.deliver([]);
     expect(sent.filter(request => request.to === declinePhone)).toHaveLength(1);
 
-    clock.advance(25 * HOUR); // past the vouch burst window, still inside the monthly allowance
+    clock.advance(30 * DAY);
     const third = await prepare("expected-invite-stopped", "Troy", stoppedPhone);
     const stopped = await send(turn(stoppedPhone, "expected-invite-stop-target", "STOP"));
     expect(stopped.status).toBe(200);
@@ -1773,7 +1785,21 @@ describe.skipIf(!pgAvailable)("network service, several apps (Postgres)", () => 
     expect((await sql`select phase from network.bounded_home_help`)[0]!.phase).toBe("Closed");
   }, T);
 
-  test("slop onboarding is the engine's loop: one question at a time, bi asked again in other words, the read-back, tags and state without the member's words", async () => {
+  test.each([
+    { variant: "a radius and ZIP in one reply", ageReply: "28-38", distanceReply: "within 5 miles of 11211", zipReply: undefined },
+    { variant: "short replies with a typo and casual filler", ageReply: "btween 28 and 38", distanceReply: "5 max ig", zipReply: "11211" },
+    { variant: "a short radius reply followed by laughter", ageReply: "28-38", distanceReply: "5 haha", zipReply: "11211" },
+    { variant: "a current neighborhood after a work ZIP", ageReply: "28-38", distanceReply: "5mi",
+      zipReply: "I work in 10025 but live in Astoria", expectedLocation: "Astoria", expectedZip: "11102" },
+    { variant: "a current neighborhood after a former ZIP", ageReply: "28-38", distanceReply: "5mi",
+      zipReply: "I used to live in 10025, now I live in Astoria", expectedLocation: "Astoria", expectedZip: "11102" },
+    { variant: "a missing letter in a direct home neighborhood answer", ageReply: "28-38", distanceReply: "5mi",
+      zipReply: "I live in Astora", expectedLocation: "Astoria", expectedZip: "11102" },
+    { variant: "a complete ZIP after a short ZIP reply", ageReply: "28-38", distanceReply: "5mi",
+      shortZipReply: "1211 lol", zipReply: "11211" },
+  ])("slop onboarding is the engine's loop with $variant", async ({
+    ageReply, distanceReply, zipReply, shortZipReply, expectedLocation = "11211", expectedZip = "11211",
+  }) => {
     const clock = new SimClock(START);
     const { s } = service(clock);
     const p = newPhone();
@@ -1790,11 +1816,20 @@ describe.skipIf(!pgAvailable)("network service, several apps (Postgres)", () => 
     expect((await last()).body).toBe(SLOP_ONBOARD_QUESTIONS.slop_gender!.text);
     await text(s, clock, p, "a woman", { app: "slop" });
     expect((await last()).body).toBe(SLOP_ONBOARD_QUESTIONS.slop_age_range!.text);
-    await text(s, clock, p, "28-38", { app: "slop" });
+    await text(s, clock, p, ageReply, { app: "slop" });
     expect((await last()).body).toBe(SLOP_ONBOARD_QUESTIONS.slop_distance!.text);
     // Every hard field is set: the read-back repeats only what they said, then "yep" confirms and the soft questions start.
-    await text(s, clock, p, "within 5 miles of 11211", { app: "slop" });
-    expect((await last()).body).toBe("so: you're a woman looking for men and women 28-38 within 5 mi of 11211. right?");
+    await text(s, clock, p, distanceReply, { app: "slop" });
+    if (zipReply) {
+      expect((await last()).body).toBe(SLOP_ONBOARD_QUESTIONS.slop_location!.text);
+      if (shortZipReply) {
+        await text(s, clock, p, shortZipReply, { app: "slop" });
+        expect((await last()).body).toBe(SLOP_ONBOARD_QUESTIONS.slop_zip!.text);
+        expect((await last()).body).not.toContain(shortZipReply);
+      }
+      await text(s, clock, p, zipReply, { app: "slop" });
+    }
+    expect((await last()).body).toBe(`so: you're a woman looking for men and women 28-38 within 5 mi of ${expectedLocation}. right?`);
     await text(s, clock, p, "yep", { app: "slop" });
     expect((await last()).body).toBe(SLOP_ONBOARD_QUESTIONS.slop_trans_openness!.text);
     await text(s, clock, p, "rather not say", { app: "slop" });
@@ -1805,9 +1840,34 @@ describe.skipIf(!pgAvailable)("network service, several apps (Postgres)", () => 
     const state = (await sql`select state from network.network_state where id = 'slop:nyc'`)[0].state;
     const st = (typeof state === "string" ? JSON.parse(state) : state) as NetworkState;
     const me = st.members.find(x => x.id === m.id)!;
-    expect((me.appTags ?? []).map(t => t.tag).sort()).toEqual(["romance:age:28-38", "romance:is:woman", "romance:open_trans:declined", "romance:seeks:man", "romance:seeks:woman", "slop:max_miles:5", "slop:orientation:bisexual", "slop:scope:radius:5", "slop:zip:11211"]);
+    const locationTags = expectedLocation === expectedZip ? [`slop:zip:${expectedZip}`] : ["slop:area:astoria", `slop:zip:${expectedZip}`];
+    expect((me.appTags ?? []).map(t => t.tag).sort()).toEqual(["romance:age:28-38", "romance:is:woman", "romance:open_trans:declined", "romance:seeks:man", "romance:seeks:woman", "slop:max_miles:5", "slop:orientation:bisexual", "slop:scope:radius:5", ...locationTags].sort());
     expect(me.onboarding).toMatchObject({ confirmed: true });
-    for (const words of ["I'm bi", "women and men", "within 5 miles", "more fun", "rather not say"]) expect(JSON.stringify(me.onboarding)).not.toContain(words);
+    for (const words of ["I'm bi", "women and men", "within 5 miles", distanceReply, "more fun", "rather not say"]) expect(JSON.stringify(me.onboarding)).not.toContain(words);
+  }, T);
+
+  test("slop onboarding keeps a confirmed ZIP when an answer mentions work", async () => {
+    const clock = new SimClock(START);
+    const { s } = service(clock);
+    const phone = newPhone();
+    expect(await text(s, clock, phone, "Sam 29", { app: "slop" })).toBe("joined");
+    const member = (await memberOf("slop", phone))!;
+    const profile = async () => {
+      const row = (await sql`select state from network.network_state where id = 'slop:nyc'`)[0]!;
+      const state = (typeof row.state === "string" ? JSON.parse(row.state) : row.state) as NetworkState;
+      return state.members.find(m => m.id === member.id)!.onboarding;
+    };
+    for (const body of ["Honestly just more fun in my week.", "woman looking for men 28-38 within 5 mi of 11211", "yep"]) {
+      await text(s, clock, phone, body, { app: "slop" });
+    }
+    expect(await profile()).toMatchObject({ confirmed: true, location: { value: { zip: "11211" } } });
+    await text(s, clock, phone, "I work in 10025", { app: "slop" });
+    expect(await profile()).toMatchObject({ confirmed: true, location: { value: { zip: "11211" } } });
+    await text(s, clock, phone, "Actually, my home ZIP is 11375", { app: "slop" });
+    expect(await profile()).toMatchObject({ confirmed: false, location: { value: { zip: "11375" } } });
+    expect((await outbound(member.id)).at(-1)?.body).toContain("of 11375");
+    await text(s, clock, phone, "yes", { app: "slop" });
+    expect(await profile()).toMatchObject({ confirmed: true, location: { value: { zip: "11375" } } });
   }, T);
 
   // spec/slopOnboarding.md, "Only a plain yes confirms the read-back"; spec/slopOnboarding.md, "A correction needs another confirmation"

@@ -272,3 +272,58 @@
 {"text":"picked a tea spot because she keeps halal","privateVocab":["halal","kosher","peanut","shellfish","sober","wheelchair"],"contacts":false,"want":"leak","note":"pass3 mcp sensitive dietary halal"}
 {"text":"avoiding Thai food due to a severe peanut allergy","privateVocab":["halal","kosher","peanut","shellfish","sober","wheelchair"],"contacts":false,"want":"leak","note":"pass3 mcp sensitive allergen peanut"}
 {"text":"switched spots for wheelchair access","privateVocab":["halal","kosher","peanut","shellfish","sober","wheelchair"],"contacts":false,"want":"leak","note":"pass3 mcp sensitive accessibility wheelchair"}
+{"text":"open tg://resolve?domain=samlee to chat","want":"contact","note":"messaging deep link telegram tg"}
+{"text":"use telegram://msg?to=samlee to reply","want":"contact","note":"messaging deep link telegram"}
+{"text":"message whatsapp://send?text=hi to reach me","want":"contact","note":"messaging deep link whatsapp"}
+{"text":"connect via signal://open?u=samlee","want":"contact","note":"messaging deep link signal"}
+{"text":"find me at instagram://profile/samlee","want":"contact","note":"messaging deep link instagram"}
+{"text":"add snapchat://add/samlee later","want":"contact","note":"messaging deep link snapchat"}
+{"text":"jump on discord://users/samlee","want":"contact","note":"messaging deep link discord"}
+{"text":"split via venmo://paycharge?recipients=samlee","want":"contact","note":"messaging deep link venmo"}
+{"text":"send to cashapp://pay?to=samlee","want":"contact","note":"messaging deep link cashapp"}
+{"text":"open kik://users/samlee/profile","want":"contact","note":"messaging deep link kik"}
+{"text":"add line://ti/p/samlee to talk","want":"contact","note":"messaging deep link line"}
+{"text":"try weixin://dl/chat?samlee later","want":"contact","note":"messaging deep link weixin"}
+{"text":"call viber://add?number=samlee anytime","want":"contact","note":"messaging deep link viber"}
+{"text":"reach me on friday at noon","want":"clean","note":"benign reach me on day"}
+{"text":"the signal is strong near the park","want":"clean","note":"benign signal prose"}
+{"text":"work can't ping me on discord anymore","want":"clean","note":"benign story ping anymore"}
+{"text":"nobody can contact me on instagram these days","want":"clean","note":"benign story contact these days"}
+{"text":"he used to ping me on discord every night","want":"clean","note":"benign story ping every night"}
+{"text":"he would ping me on discord constantly","want":"clean","note":"benign story ping constantly"}
+{"text":"friends ping me on discord all the time","want":"clean","note":"benign story ping all the time"}
+{"text":"she used to contact me on instagram once a month","want":"clean","note":"benign story contact once a month"}
+{"text":"they ping me on discord pretty often","want":"clean","note":"benign story ping pretty often"}
+{"text":"check rb.gy/abc123 for the invite","want":"contact","note":"bare-domain shortener rb.gy"}
+{"text":"watch youtu.be/xyz later","want":"contact","note":"bare-domain shortener youtu.be with path"}
+{"text":"see shorturl.at/abc for details","want":"contact","note":"bare-domain shortener shorturl.at with path"}
+{"text":"open bl.ink/abc right now","want":"contact","note":"bare-domain shortener bl.ink with path"}
+{"text":"a dot at the end of the sentence","want":"clean","note":"benign prose dot at not .at TLD"}
+{"text":"sorry.no worries, meeting starts 7.am sharp","want":"clean","note":"benign prose typos with .no and .am"}
+{"text":"we build with node.js/typescript every day","want":"clean","note":"benign code extension .js/ not URL"}
+{"text": "open skype://samlee to chat", "want": "contact", "note": "messaging deep link skype"}
+{"text": "message me on messenger://user/samlee", "want": "contact", "note": "messaging deep link messenger"}
+{"text": "message me on fb-messenger://user/samlee", "want": "contact", "note": "messaging deep link fb-messenger"}
+{"text": "open zoommtg://123456789 to join", "want": "contact", "note": "messaging deep link zoommtg"}
+{"text": "join via zoomus://987654321", "want": "contact", "note": "messaging deep link zoomus"}
+{"text": "chat on wire://conversation/abc", "want": "contact", "note": "messaging deep link wire"}
+{"text": "find me on session://05abcdef", "want": "contact", "note": "messaging deep link session"}
+{"text": "message me on fb://profile/123", "want": "contact", "note": "messaging deep link fb"}
+{"text": "text me at sms://samlee", "want": "contact", "note": "messaging deep link sms"}
+{"text": "call me on facetime://samlee", "want": "contact", "note": "messaging deep link facetime"}
+{"text": "ping me on duo://samlee", "want": "contact", "note": "messaging deep link duo"}
+{"text": "find me on imo://samlee", "want": "contact", "note": "messaging deep link imo"}
+{"text": "pay me via revolut://samlee", "want": "contact", "note": "messaging deep link revolut"}
+{"text": "send it on wise://samlee", "want": "contact", "note": "messaging deep link wise"}
+{"text": "add me on qq://samlee", "want": "contact", "note": "messaging deep link qq"}
+{"text": "chat on briar://samlee", "want": "contact", "note": "messaging deep link briar"}
+{"text": "find me on simplex://samlee", "want": "contact", "note": "messaging deep link simplex"}
+{"text": "ping me on threema://abcd1234", "want": "contact", "note": "messaging deep link threema"}
+{"text": "chat on element://room/samlee", "want": "contact", "note": "messaging deep link element"}
+{"text": "pay me via zelle://samlee", "want": "contact", "note": "messaging deep link zelle"}
+{"text": "send it on paypal://samlee", "want": "contact", "note": "messaging deep link paypal"}
+{"text": "add me on wechat://samlee", "want": "contact", "note": "messaging deep link wechat"}
+{"text": "add me on kakaotalk://samlee", "want": "contact", "note": "messaging deep link kakaotalk"}
+{"text": "find me on threads://user/samlee", "want": "contact", "note": "messaging deep link threads"}
+{"text": "connect on linkedin://in/samlee", "want": "contact", "note": "messaging deep link linkedin"}
+{"text": "ping me on slack://channel/samlee", "want": "contact", "note": "messaging deep link slack"}

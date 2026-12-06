@@ -1,3 +1,4 @@
+// spec/profileSkillLearning.md, "Story: Match me using skills I say I have"
 import { expect, test } from "vitest";
 import { Mini } from "./mini.ts";
 import { holdEveryItem } from "../../engine/src/reviewJudge.ts";

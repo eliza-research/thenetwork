@@ -8,13 +8,13 @@ import {randomUUID} from "node:crypto";
 import {SQL} from "../../core/src/runtime/postgres.ts";
 import {DAY} from "@thenetwork/core";
 import {peonPack,PEON_ENGINE_CONFIG,runEngine,type EngineInput} from "@thenetwork/engine";
-import {applySchema} from "../../db/dev-pg.ts";
+import {cloneTestDb, DEV_PG_PORT} from "../../db/dev-pg.ts";
 import {appWiring} from "../service/packs.ts";
 import {loadSnapshot} from "../service/snapshot.ts";
 
 const db=`network_peon_seats_${randomUUID().replaceAll("-","")}`;
-const admin=new SQL({url:`postgres://${process.env.USER??"postgres"}@127.0.0.1:54339/postgres`,max:1});
-const url=`postgres://${process.env.USER??"postgres"}@127.0.0.1:54339/${db}`;
+const admin=new SQL({url:`postgres://${process.env.USER??"postgres"}@127.0.0.1:${DEV_PG_PORT}/postgres`,max:1});
+const url=`postgres://${process.env.USER??"postgres"}@127.0.0.1:${DEV_PG_PORT}/${db}`;
 const now=Date.UTC(2026,9,12,15);
 let sql:SQL;
 
@@ -22,7 +22,7 @@ const prefs={categoriesOptIn:["professional"],quietHours:[22,8],romanceOptIn:fal
 const CANDIDATES=["c1","c2","c3","c4","c5","c6"] as const;
 
 beforeAll(async()=>{
-  await admin.unsafe(`create database ${db}`);await applySchema(url,{lockTimeout:"5s"});sql=new SQL({url,max:2});
+  await cloneTestDb(db,{skipUp:true});sql=new SQL({url,max:2});
   const at=new Date(now-10*DAY);
   await sql.begin(async tx=>{
     await tx`select set_config('app.app_id','peon',true)`;

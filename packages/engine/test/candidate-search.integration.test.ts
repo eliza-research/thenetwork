@@ -1,3 +1,4 @@
+// spec/candidateSearch.md, "Story: Keep the best candidates within a fixed number of pair checks"
 import { expect, test } from "vitest";
 import { searchTouchesPerCheck } from "../../core/src/generated/candidateSearch.ts";
 import { laneLimits } from "../../core/src/generated/matchLane.ts";

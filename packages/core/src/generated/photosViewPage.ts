@@ -17,6 +17,8 @@ export interface ViewOpenAnswer { kind: ViewOpenKind; count: number }
 export type ViewImageAnswer = "ImageShown" | "ImageMissing" | "ImageOtherDevice" | "ImageGone" | "ImageReplaced" | "ImageUnreachable" | "ImageFailed";
 /** Story: Report a photo that is not okay / A report needs a confirm, goes once, and only the server's answer says it is done (spec/photosViewPage.md) */
 export type ViewReportAnswer = "ReportDone" | "ReportGone" | "ReportOtherDevice" | "ReportReplaced" | "ReportUnreachable" | "ReportFailed";
+/** Story: A link on another phone, an ended offer or a report shows nothing / A closed step never opens again, and a withdrawn photo looks like an expired one (spec/photosViewPage.md) */
+export type ViewEndedViewScreen = Extract<ViewScreen, "ViewReported" | "ViewOtherDevice" | "ViewGone" | "ViewReplaced">;
 
 /** One variant per transition in the spec. */
 export type Event =
@@ -598,7 +600,8 @@ export function parseEvent(x: unknown): Event | undefined {
 //@ skip
 export function parseState(x: unknown): PhotosViewPage | undefined {
   try {
-    const parsed: PhotosViewPage | undefined = ((v0: unknown): PhotosViewPage | undefined => { if (typeof v0 !== "object" || v0 === null || Array.isArray(v0)) return undefined; const o0 = v0 as Record<string, unknown>; if (Object.keys(o0).length !== 9) return undefined; const f0_r0 = Object.hasOwn(o0, "screen") ? o0["screen"] : undefined; const f0_v0 = (f0_r0 === "ViewOpening" || f0_r0 === "ViewTap" || f0_r0 === "ViewShowing" || f0_r0 === "ViewConfirmReport" || f0_r0 === "ViewReported" || f0_r0 === "ViewOtherDevice" || f0_r0 === "ViewGone" || f0_r0 === "ViewReplaced") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "pending") ? o0["pending"] : undefined; const f0_v1 = (f0_r1 === "ViewIdle" || f0_r1 === "ViewOpeningLink" || f0_r1 === "ViewLoadingPhotos" || f0_r1 === "ViewReporting") ? f0_r1 : undefined; if (f0_v1 === undefined) return undefined; const f0_r2 = Object.hasOwn(o0, "error") ? o0["error"] : undefined; const f0_v2 = (f0_r2 === "ViewNoError" || f0_r2 === "ViewUnreachable" || f0_r2 === "ViewRequestFailed") ? f0_r2 : undefined; if (f0_v2 === undefined) return undefined; const f0_r3 = Object.hasOwn(o0, "linkHeld") ? o0["linkHeld"] : undefined; const f0_v3 = typeof f0_r3 === "boolean" ? f0_r3 : undefined; if (f0_v3 === undefined) return undefined; const f0_r4 = Object.hasOwn(o0, "opened") ? o0["opened"] : undefined; const f0_v4 = typeof f0_r4 === "boolean" ? f0_r4 : undefined; if (f0_v4 === undefined) return undefined; const f0_r5 = Object.hasOwn(o0, "count") ? o0["count"] : undefined; const f0_v5 = typeof f0_r5 === "number" && Number.isSafeInteger(f0_r5) ? f0_r5 + 0 : undefined; if (f0_v5 === undefined) return undefined; const f0_r6 = Object.hasOwn(o0, "loaded") ? o0["loaded"] : undefined; const f0_v6 = typeof f0_r6 === "number" && Number.isSafeInteger(f0_r6) ? f0_r6 + 0 : undefined; if (f0_v6 === undefined) return undefined; const f0_r7 = Object.hasOwn(o0, "missing") ? o0["missing"] : undefined; const f0_v7 = typeof f0_r7 === "number" && Number.isSafeInteger(f0_r7) ? f0_r7 + 0 : undefined; if (f0_v7 === undefined) return undefined; const f0_r8 = Object.hasOwn(o0, "reportLost") ? o0["reportLost"] : undefined; const f0_v8 = typeof f0_r8 === "boolean" ? f0_r8 : undefined; if (f0_v8 === undefined) return undefined; return { screen: f0_v0, pending: f0_v1, error: f0_v2, linkHeld: f0_v3, opened: f0_v4, count: f0_v5, loaded: f0_v6, missing: f0_v7, reportLost: f0_v8 }; })(x);
+    const parse_PhotosViewPage = (v: unknown): PhotosViewPage | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Object.keys(o0).length !== 9) return undefined; const f0_r0 = Object.hasOwn(o0, "screen") ? o0["screen"] : undefined; const f0_v0 = (f0_r0 === "ViewOpening" || f0_r0 === "ViewTap" || f0_r0 === "ViewShowing" || f0_r0 === "ViewConfirmReport" || f0_r0 === "ViewReported" || f0_r0 === "ViewOtherDevice" || f0_r0 === "ViewGone" || f0_r0 === "ViewReplaced") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "pending") ? o0["pending"] : undefined; const f0_v1 = (f0_r1 === "ViewIdle" || f0_r1 === "ViewOpeningLink" || f0_r1 === "ViewLoadingPhotos" || f0_r1 === "ViewReporting") ? f0_r1 : undefined; if (f0_v1 === undefined) return undefined; const f0_r2 = Object.hasOwn(o0, "error") ? o0["error"] : undefined; const f0_v2 = (f0_r2 === "ViewNoError" || f0_r2 === "ViewUnreachable" || f0_r2 === "ViewRequestFailed") ? f0_r2 : undefined; if (f0_v2 === undefined) return undefined; const f0_r3 = Object.hasOwn(o0, "linkHeld") ? o0["linkHeld"] : undefined; const f0_v3 = typeof f0_r3 === "boolean" ? f0_r3 : undefined; if (f0_v3 === undefined) return undefined; const f0_r4 = Object.hasOwn(o0, "opened") ? o0["opened"] : undefined; const f0_v4 = typeof f0_r4 === "boolean" ? f0_r4 : undefined; if (f0_v4 === undefined) return undefined; const f0_r5 = Object.hasOwn(o0, "count") ? o0["count"] : undefined; const f0_v5 = typeof f0_r5 === "number" && Number.isSafeInteger(f0_r5) ? f0_r5 + 0 : undefined; if (f0_v5 === undefined) return undefined; const f0_r6 = Object.hasOwn(o0, "loaded") ? o0["loaded"] : undefined; const f0_v6 = typeof f0_r6 === "number" && Number.isSafeInteger(f0_r6) ? f0_r6 + 0 : undefined; if (f0_v6 === undefined) return undefined; const f0_r7 = Object.hasOwn(o0, "missing") ? o0["missing"] : undefined; const f0_v7 = typeof f0_r7 === "number" && Number.isSafeInteger(f0_r7) ? f0_r7 + 0 : undefined; if (f0_v7 === undefined) return undefined; const f0_r8 = Object.hasOwn(o0, "reportLost") ? o0["reportLost"] : undefined; const f0_v8 = typeof f0_r8 === "boolean" ? f0_r8 : undefined; if (f0_v8 === undefined) return undefined; return { screen: f0_v0, pending: f0_v1, error: f0_v2, linkHeld: f0_v3, opened: f0_v4, count: f0_v5, loaded: f0_v6, missing: f0_v7, reportLost: f0_v8 }; };
+    const parsed: PhotosViewPage | undefined = parse_PhotosViewPage(x);
     return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {
     return undefined;
@@ -619,8 +622,15 @@ export function exact_photosViewPage(n: number): number {
 
 /** Equality by structure, as Quint and the proof compare records, lists, maps and variants (none holds a set). */
 export function equal_photosViewPage(a: unknown, b: unknown): boolean {
-  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return a === b;
+  if (a === b) return true;
+  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;
+  if (Array.isArray(a)) {
+    if (!Array.isArray(b) || a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) if (!equal_photosViewPage(a[i], b[i])) return false;
+    return true;
+  }
+  if (Array.isArray(b)) return false;
   const keys = Object.keys(a);
-  return Array.isArray(a) === Array.isArray(b) && keys.length === Object.keys(b).length
+  return keys.length === Object.keys(b).length
     && keys.every((k) => Object.hasOwn(b, k) && equal_photosViewPage((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]));
 }

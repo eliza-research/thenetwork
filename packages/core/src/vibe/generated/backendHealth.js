@@ -143,8 +143,8 @@ export function parseEvent(x) {
 //@ skip
 export function parseState(x) {
     try {
-        const parsed = ((v0) => { if (typeof v0 !== "object" || v0 === null || Array.isArray(v0))
-            return undefined; const o0 = v0; const tag0 = Object.hasOwn(o0, "tag") ? o0.tag : undefined; if (tag0 === "CheckingAdmission") {
+        const parse_BackendHealth = (v) => { if (typeof v !== "object" || v === null || Array.isArray(v))
+            return undefined; const o0 = v; const tag0 = Object.hasOwn(o0, "tag") ? o0.tag : undefined; if (tag0 === "CheckingAdmission") {
             if (Object.keys(o0).length !== 1)
                 return undefined;
             return { tag: "CheckingAdmission" };
@@ -164,7 +164,8 @@ export function parseState(x) {
             if (a0_3_v0 === undefined)
                 return undefined;
             return { tag: "Reported", status: a0_3_v0 };
-        } return undefined; })(x);
+        } return undefined; };
+        const parsed = parse_BackendHealth(x);
         return parsed !== undefined && inv(parsed) ? parsed : undefined;
     }
     catch {
@@ -178,9 +179,21 @@ export function initialHolds() {
 }
 /** Equality by structure, as Quint and the proof compare records, lists, maps and variants (none holds a set). */
 export function equal_backendHealth(a, b) {
+    if (a === b)
+        return true;
     if (typeof a !== "object" || typeof b !== "object" || a === null || b === null)
-        return a === b;
+        return false;
+    if (Array.isArray(a)) {
+        if (!Array.isArray(b) || a.length !== b.length)
+            return false;
+        for (let i = 0; i < a.length; i++)
+            if (!equal_backendHealth(a[i], b[i]))
+                return false;
+        return true;
+    }
+    if (Array.isArray(b))
+        return false;
     const keys = Object.keys(a);
-    return Array.isArray(a) === Array.isArray(b) && keys.length === Object.keys(b).length
+    return keys.length === Object.keys(b).length
         && keys.every((k) => Object.hasOwn(b, k) && equal_backendHealth(a[k], b[k]));
 }

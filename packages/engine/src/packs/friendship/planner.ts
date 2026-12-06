@@ -31,7 +31,7 @@
 //
 // Engine-visible inputs only (the World, availability evidence, the Network's own outcome records).
 import type { Category, City, Facet, MemberId, MemberRedLines, VenueNoiseLevel, VenueRecord } from "@thenetwork/core";
-import { ageSideOf, DAY, evaluateVenueRedLines, extractMemberRedLines, HOUR, MINUTE, fromLocal, localParts, seedVenuesForCity, timeZoneOf } from "@thenetwork/core";
+import { ageSideOf, DAY, evaluateVenueRedLines, extractMemberRedLines, HOUR, isVenueAlcoholCentric, isVenueAllAges, MINUTE, fromLocal, localParts, seedVenuesForCity, timeZoneOf } from "@thenetwork/core";
 import { teenRosterMaximum, teenSideFits } from "../../../../core/src/generated/friendIntroAge.ts";
 import {
   canReservePartner, type Event as WeekEvent, friendStandbyCanRemain, friendTableHasMinimumCandidates, friendTableTriesNextStarter, initial as initialWeek, newPlanAlternateCanRemain, newPlanAvailable,
@@ -57,7 +57,7 @@ import { activityById, type ActivityType, type Venue } from "../network/activiti
 import { familiarCircle } from "./generators.ts";
 import { chooseVenueForCity, cityNeighborhoods, cityZones, FRIENDS_CITY, hoodForCity, NEIGHBORHOODS, transitMinutes, transitMinutesInCity, type Neighborhood } from "./geo.ts";
 import { friendsInfo } from "./info.ts";
-import { friendsRosterVerified, friendsSeatVerified } from "./rules.ts";
+import { attendedGroup, friendsRosterVerified, friendsSeatVerified, isSparseFriendsZone } from "./rules.ts";
 
 /** friends.help plans config (its own version; DEFAULT_PLANS is unchanged). */
 export const FRIENDSHIP_PLANS: PlansConfig = {
@@ -181,16 +181,23 @@ export interface FriendshipWeekInput {
   venueExcluded?: (venueId: string, participants: readonly MemberId[]) => boolean;
   /** Optional lowest budget ceiling for participants (priceTier <= maxBudgetTier). */
   maxBudgetTierOf?: (participants: readonly MemberId[]) => number | undefined;
+  /** Optional full VenueRecord metadata (e.g. from Postgres catalog) for red-line checks. */
+  venueRecords?: readonly VenueRecord[];
+  /** Optional active concurrent headcount lookup per venue id. */
+  concurrentHeadcountOf?: (venueId: string) => number;
 }
 export type FriendsWeekInput = FriendshipWeekInput;
 export interface FriendshipWeek { sessions: FriendshipPlan[]; offers: { crew: Crew; first: FriendshipPlan }[]; repeats: FriendshipPlan[]; plans: FriendshipPlan[]; partners: FriendshipPlan[] }
 export type FriendsWeek = FriendshipWeek;
 
-/** The activity a pair shares that allows two (both fit; the first by id). */
-function pairActivity(w: World, a: MemberId, b: MemberId, pcfg: PlansConfig, teen: boolean) {
+function pairActivity(w: World, a: MemberId, b: MemberId, pcfg: PlansConfig, teen: boolean, sparseFallback = false) {
   const fa = activityFit(w, a, pcfg), fb = activityFit(w, b, pcfg);
-  return (w.pack.plans?.activities ?? []).filter(x => x.groupSize[0] <= 2 && planActivityOffered(teen, x) && (fa.get(x.id) ?? 0) >= 1 && (fb.get(x.id) ?? 0) >= 1)
+  const acts = w.pack.plans?.activities ?? [];
+  const exact = acts.filter(x => x.groupSize[0] <= 2 && planActivityOffered(teen, x) && (fa.get(x.id) ?? 0) >= 1 && (fb.get(x.id) ?? 0) >= 1)
     .sort((x, y) => (x.id < y.id ? -1 : 1))[0];
+  if (exact || !sparseFallback) return exact;
+  return acts.filter(x => x.groupSize[0] <= 3 && planActivityOffered(teen, x) && (fa.get(x.id) ?? 0) >= pcfg.familyFit && (fb.get(x.id) ?? 0) >= pcfg.familyFit)
+    .sort((x, y) => ((fa.get(y.id) ?? 0) + (fb.get(y.id) ?? 0)) - ((fa.get(x.id) ?? 0) + (fb.get(x.id) ?? 0)) || (x.id < y.id ? -1 : 1))[0];
 }
 
 /** The same local weekday and time as `at`, at least `minLeadHours` after now (weekly cadence). */
@@ -215,8 +222,15 @@ function retainedCrewHost(crew: Crew, invited: readonly MemberId[]): MemberId {
 }
 
 /** Current pack eligibility for an activity partner, including prior group attendance on both sides. */
-export function friendshipPartnerEligible(w: World, first: MemberId, second: MemberId, category: Category = "hobby"): boolean {
+export function friendshipPartnerEligible(
+  w: World,
+  first: MemberId,
+  second: MemberId,
+  category: Category = "hobby",
+  opts?: { requireGroupAttendance?: boolean },
+): boolean {
   const check = { category, role: "peer", format: "one_to_one", timeSensitive: false } as const;
+  if (opts?.requireGroupAttendance && (!attendedGroup(w, first) || !attendedGroup(w, second))) return false;
   return friendsRosterVerified(w, [first, second]) && memberReason(w, first, check) === null && memberReason(w, second, check) === null
     && pairReason(w, first, second, category) === null;
 }
@@ -247,6 +261,7 @@ export function planFriendshipWeek(w: World, inp: FriendshipWeekInput, pol: Frie
   const tz = inp.tz ?? timeZoneOf(city);
   const zones = city === "nyc" ? ZONES : cityZones(city);
   const seedVenueById = new Map<string, VenueRecord>(seedVenuesForCity(city).map(v => [v.id, v]));
+  for (const r of inp.venueRecords ?? []) seedVenueById.set(r.id, r);
   let facetsByMember: Map<MemberId, Facet[]> | undefined;
   const redLinesCache = new Map<MemberId, MemberRedLines>();
   const redLinesOf = (id: MemberId): MemberRedLines => {
@@ -271,9 +286,9 @@ export function planFriendshipWeek(w: World, inp: FriendshipWeekInput, pol: Frie
   const LOW_WALKING_BLOCKED_ACTIVITIES = new Set(["group_run", "run_club", "bouldering", "hike", "hiking", "tennis", "pickleball", "basketball", "soccer"]);
   const venueFitsRedLines = (v: Venue, a: ActivityType, invited: readonly MemberId[], startMs: number): boolean => {
     const memberLines = invited.map(redLinesOf);
-    if (!memberLines.some(rl => rl.hasVenueRedLines)) return true;
-    const anyStrictSober = memberLines.some(rl => rl.strictSober);
-    const anyNonDrinker = memberLines.some(rl => rl.nonDrinker);
+    const anyMinorInRoster = invited.some(id => isMinor(w, id));
+    const anyStrictSober = anyMinorInRoster || memberLines.some(rl => rl.strictSober);
+    const anyNonDrinker = anyMinorInRoster || memberLines.some(rl => rl.nonDrinker);
     const anyVegetarian = memberLines.some(rl => rl.vegetarian);
     const anyVegan = memberLines.some(rl => rl.vegan);
     const anyHalal = memberLines.some(rl => rl.halal);
@@ -285,19 +300,20 @@ export function planFriendshipWeek(w: World, inp: FriendshipWeekInput, pol: Frie
     const anySmokeFree = memberLines.some(rl => rl.smokeFree);
     const anyLowNoise = memberLines.some(rl => rl.lowNoiseRequired);
     const anyDaytimeOnly = memberLines.some(rl => rl.daytimeOnly);
-    const anyAllAges = memberLines.some(rl => rl.allAgesOnly);
+    const anyAllAges = anyMinorInRoster || memberLines.some(rl => rl.allAgesOnly);
     const parts = localParts(startMs, tz);
     const isAfterDark = parts.hour >= 19 || parts.hour < 7;
     if (anyDaytimeOnly && isAfterDark) return false;
     if (anyAllAges && !v.allAges) return false;
     if ((anyLowWalking || anyWheelchair) && LOW_WALKING_BLOCKED_ACTIVITIES.has(a.id)) return false;
+    const concurrentHeadcount = Math.max(0, inp.concurrentHeadcountOf?.(v.id) ?? 0);
     const rec = seedVenueById.get(v.id);
     if (rec) {
       if (anyWheelchair && !rec.wheelchairAccessible) return false;
       if (anyVegetarian && !rec.servesVegetarian) return false;
       if (anyVegan && !rec.servesVegan) return false;
-      if (anyAllAges && rec.allAges !== true) return false;
-      const isAlcoholCentric = rec.isAlcoholCentric ?? (rec.isBarOnly || ["brewery", "brewery_garden", "wine_bar", "cocktail_bar", "cocktail_lounge", "wine_beer_patio"].includes(rec.category));
+      if (anyAllAges && !isVenueAllAges(rec)) return false;
+      const isAlcoholCentric = isVenueAlcoholCentric(rec);
       return evaluateVenueRedLines({
         anyStrictSober,
         anyNonDrinker,
@@ -325,12 +341,50 @@ export function planFriendshipWeek(w: World, inp: FriendshipWeekInput, pol: Frie
         groupSize: Math.max(1, invited.length),
         hasReservation: false,
         openEventEligible: invited.length > 6 ? rec.openEventEligible === true : false,
-        concurrentHeadcount: 0,
+        concurrentHeadcount,
         walkInCapacity: rec.walkInGroupCapacity,
       });
     }
-    if ((anyStrictSober || anyNonDrinker) && (v.ageMin >= 21 || a.tags.some(t => ALCOHOL_ACTIVITY_TAGS.has(t)))) return false;
-    return true;
+    // Non-seed / DB venues without a full VenueRecord MUST fail closed on every verified red line.
+    const isBarOnly = v.isBarOnly === true || v.ageMin >= 21 || a.id === "wine_bar";
+    const isAlcoholCentric = v.isAlcoholCentric === true
+      || isBarOnly
+      || a.tags.some(t => ALCOHOL_ACTIVITY_TAGS.has(t))
+      || /\b(?:bar|pub|brewery|taproom|winery|cocktail|tavern|saloon)\b/i.test(v.name);
+    if (anyAllAges && (isBarOnly || isAlcoholCentric || v.ageMin > 13)) return false;
+    if (anyWheelchair && v.wheelchairAccessible !== true) return false;
+    if (anyVegetarian && v.servesVegetarian !== true) return false;
+    if (anyVegan && v.servesVegan !== true) return false;
+    return evaluateVenueRedLines({
+      anyStrictSober,
+      anyNonDrinker,
+      isAlcoholCentric,
+      isBarOnly,
+      alcoholOptional: v.alcoholOptional ?? !isBarOnly,
+      anyHalal,
+      halalFriendly: v.halalFriendly === true,
+      anyKosher,
+      kosherFriendly: v.kosherFriendly === true,
+      anyGlutenFree,
+      glutenFreeFriendly: v.glutenFreeFriendly === true,
+      anySevereAllergen,
+      severeAllergenSafe: v.severeAllergenSafe === true,
+      anySmokeFree,
+      isSmokeFree: v.isSmokeFree === true,
+      anyLowNoise,
+      noiseTier: v.noiseLevel !== undefined ? NOISE_TIER[v.noiseLevel] : 2,
+      anyDaytimeOnly,
+      isAfterDark,
+      isFirstMeet: invited.length === 2,
+      safetyScore: v.safetyScore ?? 8,
+      transitScore: v.transitScore ?? 4,
+      startLocalHour: parts.hour,
+      groupSize: Math.max(1, invited.length),
+      hasReservation: false,
+      openEventEligible: invited.length > 6 ? v.openEventEligible === true : false,
+      concurrentHeadcount,
+      walkInCapacity: v.walkInGroupCapacity ?? v.capacity ?? 12,
+    });
   };
   const homeOf = (id: MemberId): Neighborhood | undefined => {
     const fi = info.get(id);
@@ -606,12 +660,25 @@ export function planFriendshipWeek(w: World, inp: FriendshipWeekInput, pol: Frie
    * at the table, alternates too, reaches the Friend circle pair floor, so any yes-sayers who fill
    * the seats form a circle.
    */
+  const energyScoreOf = (id: MemberId): number => {
+    const e = info.get(id)?.energy;
+    return e === "low" ? 0.25 : e === "high" ? 0.85 : 0.55;
+  };
+  const energyBalanceBonus = (members: readonly MemberId[], candidate: MemberId): number => {
+    const xs = [...members.map(energyScoreOf), energyScoreOf(candidate)];
+    const mean = xs.reduce((s, v) => s + v, 0) / xs.length;
+    const sd = Math.sqrt(xs.reduce((s, v) => s + (v - mean) ** 2, 0) / xs.length);
+    const hasHost = xs.some(v => v >= 0.75);
+    return Math.round(12 * Math.min(1, sd / 0.22) - 16 * Math.max(0, Math.abs(mean - 0.55) - 0.15) + (hasHost ? 6 : 0));
+  };
   const growTable = (order: readonly MemberId[], seed: MemberId, invite: number, admits: (members: readonly MemberId[], id: MemberId) => boolean): { members: MemberId[]; total: number; pairs: number } => {
     const members = [seed];
     const lowest = new Map<MemberId, number>(), total = new Map<MemberId, number>(), warm = new Map<MemberId, boolean>();
     const before = (x: MemberId, y: MemberId) => {
       if (warm.get(x) !== warm.get(y)) return warm.get(x)!;
-      if (lowest.get(x) !== lowest.get(y)) return lowest.get(x)! > lowest.get(y)!;
+      const sx = lowest.get(x)! + energyBalanceBonus(members, x);
+      const sy = lowest.get(y)! + energyBalanceBonus(members, y);
+      if (sx !== sy) return sx > sy;
       return total.get(x)! > total.get(y)!;
     };
     let counted = 0;
@@ -748,7 +815,8 @@ export function planFriendshipWeek(w: World, inp: FriendshipWeekInput, pol: Frie
       if (!canReservePartner(week, pair, pol.partnerIntros)) continue;
       if (!friendsPartnerEligible(w, a, b)) continue;
       const teen = hasMinor([a, b]);
-      const act = pairActivity(w, a, b, pcfg, teen);
+      const sparsePair = isSparseFriendsZone(w, a) && isSparseFriendsZone(w, b);
+      const act = pairActivity(w, a, b, pcfg, teen, sparsePair);
       if (!act) continue;
       const slots = slotsFor(act).filter(sl => venueOpenFor(act, sl, teen) && (!teen || teenPlanWindowAllowed(sl, tz)))
         .map(sl => ({ sl, p: Math.min(freeAt(a, sl), freeAt(b, sl)) }))

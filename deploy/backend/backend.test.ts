@@ -1,12 +1,14 @@
 // The deployable backend (deploy/backend; docs/deploy.md): config, edge headers, routing, logs,
 // shutdown, and one boot of the real process against a database of its own on the dev cluster.
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createConnection } from "node:net";
-import { relative, resolve } from "node:path";
+import { tmpdir } from "node:os";
+import { dirname, relative, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import { spawnProcess } from "../../packages/core/src/runtime/process.ts";
+import { spawnProcess, spawnProcessSync } from "../../packages/core/src/runtime/process.ts";
 import { serveHttp } from "../../packages/core/src/runtime/http.ts";
-import { afterAll, describe, expect, test } from "vitest";
+import { afterAll, beforeAll, describe, expect, test, vi, type TestContext } from "vitest";
+import { parse as parseToml } from "smol-toml";
 import { DEFAULT_HOST_MAP } from "../../packages/platform/src/apps.ts";
 import { SQL } from "../../packages/core/src/runtime/postgres.ts";
 import { dropDb, emptyDb, pgAvailable } from "../../packages/platform/test/pg.ts";
@@ -332,7 +334,7 @@ describe("logs", () => {
     expect(o.level).toBe("info");
     expect(o.svc).toBe("t");
     expect(o.ms).toBe(12);
-    expect(lines[0]).not.toMatch(/555/);
+    expect(o.msg).toBe("inbound from [phone] and [phone] and [phone]");
     expect(lines[0]).not.toMatch(/secret message|t0k/);
     expect(o.text).toBeUndefined();
     expect(o.phone).toBeUndefined();
@@ -381,7 +383,7 @@ describe("logs", () => {
     expect(parsed.detail.self).toBe("[circular]");
     expect(parsed.items[0].phone).toBeUndefined();
     expect(parsed.items[0].msg).toBe("reach [phone]");
-    expect(lines[0]).not.toMatch(/555|nested-secret/);
+    expect(lines[0]).not.toContain("nested-secret");
 
     const orig = { log: console.log, info: console.info, warn: console.warn, error: console.error };
     try {
@@ -394,7 +396,7 @@ describe("logs", () => {
     expect(captured.level).toBe("error");
     expect(captured.msg).toContain("[circular]");
     expect(captured.msg).toContain("99");
-    expect(lines[1]).not.toMatch(/555|nested-secret/);
+    expect(captured.msg).not.toMatch(/555|nested-secret/);
   });
 });
 
@@ -615,7 +617,11 @@ describe("routing", () => {
     const r = await b.publicFetch(new Request("http://x/api/auth/otp/start?phone=%2B15550100123", { headers: await signed({ host: "slop.date", path: "/api/auth/otp/start?phone=%2B15550100123" }) }));
     expect(r.status).toBe(500);
     expect(await r.json()).toEqual({ ok: false, error: "internal_error" });
-    expect(lines.join("\n")).not.toMatch(/555|phone=/);
+    expect(lines.map(line => JSON.parse(line))).toEqual([
+      expect.objectContaining({ level: "error", msg: "request failed", route: "/api/auth/otp", error: "boom for [phone]" }),
+      expect.objectContaining({ level: "info", msg: "http", port: "public", route: "/api/auth/otp", status: 500 }),
+    ]);
+    expect(lines.join("\n")).not.toMatch(/15550100123|phone=/);
   });
 
   test("an unexpected error on the staff port returns 500 with build header and redacted error log", async () => {
@@ -623,12 +629,21 @@ describe("routing", () => {
     const { svc } = fakeService();
     svc.fetch = async () => { throw new Error("staff failure for +15550100123"); };
     const b = createBackend({ svc, config: cfg(), log: jsonLogger(s => lines.push(s)), ping: async () => true });
-    const r = await b.staffFetch(new Request("http://x/review/opp_1"));
-    expect(r.status).toBe(500);
-    expect(r.headers.get(BUILD_HEADER)).toBe("test-build");
-    expect(await r.json()).toEqual({ ok: false, error: "internal_error" });
-    expect(lines.join("\n")).toMatch(/"port":"staff"/);
-    expect(lines.join("\n")).not.toMatch(/555/);
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-02T02:22:17.555Z"));
+    try {
+      const r = await b.staffFetch(new Request("http://x/review/opp_1"));
+      expect(r.status).toBe(500);
+      expect(r.headers.get(BUILD_HEADER)).toBe("test-build");
+      expect(await r.json()).toEqual({ ok: false, error: "internal_error" });
+      expect(lines.map(line => JSON.parse(line))).toEqual([
+        expect.objectContaining({ t: "2026-12-02T02:22:17.555Z", level: "error", msg: "request failed", port: "staff", route: "/review/:id", error: "staff failure for [phone]" }),
+        expect.objectContaining({ level: "info", msg: "http", port: "staff", route: "/review/:id", status: 500 }),
+      ]);
+      expect(lines.join("\n")).not.toContain("15550100123");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   test("/ops/metrics requires an explicit Bearer authorization prefix", async () => {
@@ -803,6 +818,42 @@ describe("graceful shutdown", () => {
     expect(svc.closed).toBe(true);
   });
 
+  test.each(["listener", "service"] as const)("reports an unclean shutdown when the %s close fails", async failedClose => {
+    const { svc, release } = fakeService();
+    svc.slowTick = true;
+    const closeModes: boolean[] = [];
+    svc.close = async (force = false) => {
+      closeModes.push(force);
+      if (failedClose === "service" && !force) throw new Error("fixture service close failed");
+      svc.closed = true;
+    };
+    const backend = createBackend({ svc, config: cfg({ deployed: false }), log: silent, ping: async () => true });
+    const listener = await serveHttp({ hostname: "127.0.0.1", port: 0, fetch: backend.publicFetch });
+    try {
+      expect((await fetch(new URL("/healthz", listener.url))).status).toBe(200);
+      const tick = backend.startTicks();
+      await expect.poll(() => backend.inFlight).toBe(1);
+      const done = backend.shutdown([{ async stop(force = false) {
+        if (failedClose === "listener" && !force) throw new Error("fixture listener close failed");
+        await listener.stop(force);
+      } }]);
+      expect(backend.shutdown()).toBe(done);
+      expect(await Promise.race([done, sleep(20, "draining")])).toBe("draining");
+      expect(svc.closed).toBe(false);
+      release();
+      await tick;
+      expect(await done).toEqual({ clean: false });
+      expect(backend.draining).toBe(true);
+      expect(closeModes.at(-1)).toBe(true);
+      expect(svc.closed).toBe(true);
+      await expect(fetch(new URL("/healthz", listener.url))).rejects.toThrow();
+    } finally {
+      release();
+      await listener.stop(true);
+      await backend.shutdown();
+    }
+  });
+
   // spec/backendLifecycle.md, "The grace period covers listener and work drain"
   test("the shutdown grace period also bounds an in-flight HTTP response", async () => {
     const { svc } = fakeService();
@@ -857,11 +908,8 @@ describe.skipIf(!pgAvailable)("boot (dev Postgres, a database of its own)", () =
     });
   }
 
-  // spec/backendLifecycle.md, "The grace period covers listener and work drain"
-  test("migrates on boot, serves /healthz and /api/app per site host, refuses spoofed edges, drains real HTTP work on SIGTERM", async ({ annotate }) => {
+  beforeAll(async () => {
     url = await emptyDb("backend_boot");
-    const port = 20000 + (process.pid % 20000), staff = port + 1;
-    const graceMs = 25_000;
     // The owner migrates; the service runs as a network_service login that RLS applies to (the boot check refuses the owner).
     await migrate(url, { lockTimeout: "5s" });
     const owner = new SQL({ url, max: 1 });
@@ -876,6 +924,44 @@ describe.skipIf(!pgAvailable)("boot (dev Postgres, a database of its own)", () =
       await owner.unsafe(`grant connect on database ${new URL(url).pathname.slice(1)} to ${role}_events`);
       await owner`insert into network.public_event_imports (source, checked_at) values ('nyc-parks', now())`;
     } finally { await owner.close(); }
+  });
+
+  const closeFaults = {
+    health: { caller: "/deploy/backend/server.ts", application: "network-backend-health" },
+    audit: { caller: "/apps/observatory/src/staff.ts", application: "network-observatory-audit" },
+    oauth: { caller: "/packages/mcp/src/pg-store.ts", application: undefined },
+  } as const;
+
+  function poolCloseFault(resource: keyof typeof closeFaults): string {
+    const { caller, application } = closeFaults[resource];
+    const source = new URL("../../packages/core/src/runtime/postgres.ts", import.meta.url).href;
+    const wrapper = [
+      'export * from ' + JSON.stringify(source) + ';',
+      'import { SQL as RealSQL } from ' + JSON.stringify(source) + ';',
+      'export const SQL = new Proxy(RealSQL, { construct(Target, [options]) {',
+      '  const sql = new Target(options);',
+      '  if (options.connection?.application_name === ' + (JSON.stringify(application) ?? "undefined") + ') {',
+      '    const end = sql.end;',
+      '    sql.end = async (...args) => { await end(...args); throw new Error("fixture pool close failed"); };',
+      '  }',
+      '  return sql;',
+      '} });',
+    ].join("\n");
+    const hook = [
+      'import { registerHooks } from "node:module";',
+      'registerHooks({ resolve(specifier, context, next) {',
+      '  const resolved = next(specifier, context);',
+      '  if (resolved.url === ' + JSON.stringify(source) + ' && context.parentURL?.endsWith(' + JSON.stringify(caller) + '))',
+      '    return { ...resolved, url: ' + JSON.stringify("data:text/javascript," + encodeURIComponent(wrapper)) + ' };',
+      '  return resolved;',
+      '} });',
+    ].join("\n");
+    return "data:text/javascript," + encodeURIComponent(hook);
+  }
+
+  async function exerciseShutdown(closeFault: keyof typeof closeFaults | undefined, annotate: TestContext["annotate"]) {
+    const port = 20000 + (process.pid % 20000), staff = port + 1;
+    const graceMs = 25_000;
     const svcUrl = Object.assign(new URL(url), { username: role }).toString();
     const eventsUrl = Object.assign(new URL(url), { username: `${role}_events` }).toString();
     const env: NodeJS.ProcessEnv = {
@@ -884,7 +970,8 @@ describe.skipIf(!pgAvailable)("boot (dev Postgres, a database of its own)", () =
       PLATFORM_DB_ENVIRONMENT_INIT: "1", BUILD_ID: "boot-test", NODE_ENV: "", NETWORK_CHANNEL: "",
       R2_ENDPOINT: "https://r2.example.test", R2_BUCKET: "boot-photos", R2_ACCESS_KEY_ID: "fixture", R2_SECRET_ACCESS_KEY: "fixture",
     };
-    const proc = spawnProcess([process.execPath, "--import", "tsx", `${import.meta.dirname}/server.ts`], { env, stdout: "pipe", stderr: "pipe" });
+    const faultImport = closeFault ? ["--import", poolCloseFault(closeFault)] : [];
+    const proc = spawnProcess([process.execPath, "--import", "tsx", ...faultImport, `${import.meta.dirname}/server.ts`], { env, stdout: "pipe", stderr: "pipe" });
     const out = new Response(proc.stdout).text();
     const err = new Response(proc.stderr).text();
     let exited: { code: number; at: number } | undefined;
@@ -893,13 +980,33 @@ describe.skipIf(!pgAvailable)("boot (dev Postgres, a database of its own)", () =
     const monitor = new SQL({ url, max: 2 });
     try {
       let ok = false;
-      for (let i = 0; i < 100 && !ok; i++) {
+      for (let i = 0; i < 250 && !ok; i++) {
         await sleep(100);
         ok = await fetch(`http://127.0.0.1:${port}/healthz`).then(r => r.status === 200, () => false);
       }
       if (!ok) { proc.kill("SIGKILL"); throw new Error(`the backend did not become healthy:\n${(await out).split("\n").filter(l => !l.includes('"applied ')).slice(-5).join("\n")}\n${(await err).split("\n").slice(-5).join("\n")}`); }
-      const h = await fetch(`http://127.0.0.1:${port}/healthz`);
-      expect(h.headers.get(BUILD_HEADER)).toBe("boot-test");
+      const health = async () => {
+        const response = await fetch(`http://127.0.0.1:${port}/healthz`, { signal: AbortSignal.timeout(5000) });
+        return { status: response.status, build: response.headers.get(BUILD_HEADER), body: await response.json() };
+      };
+      const ready = { status: 200, build: "boot-test", body: { ok: true, build: "boot-test", env: "staging" } };
+      expect(await health()).toEqual(ready);
+      await monitor.unsafe(`alter role ${role} nologin`);
+      let unavailable: Awaited<ReturnType<typeof health>>;
+      try {
+        const stopped = await monitor<{ stopped: boolean }[]>`
+          select pg_terminate_backend(pid, 5000) as stopped from pg_stat_activity
+          where datname = current_database() and usename = ${role} and application_name = 'network-backend-health'
+        `;
+        expect(stopped).toEqual([{ stopped: true }]);
+        unavailable = await health();
+        expect(unavailable).toEqual({ status: 503, build: "boot-test", body: { ok: false, status: "database", build: "boot-test" } });
+      } finally {
+        await monitor.unsafe(`alter role ${role} login`);
+      }
+      await expect.poll(health, { timeout: 10_000 }).toEqual(ready);
+      expect(exited).toBeUndefined();
+      await annotate(JSON.stringify({ before: ready, fault: unavailable, recovered: ready }), "LT-DEPLOY-03");
       const hosts = Object.entries(DEFAULT_HOST_MAP).filter(([h]) => !h.includes(":") && !h.startsWith("www.") && !h.endsWith(".pages.dev"));
       expect(hosts.length).toBe(4);
       for (const [host, app] of hosts) {
@@ -951,6 +1058,7 @@ describe.skipIf(!pgAvailable)("boot (dev Postgres, a database of its own)", () =
         await expect.poll(() => Promise.all([freshLoopbackConnection(port), freshLoopbackConnection(staff)]), { timeout: 5000 })
           .toEqual(["ECONNREFUSED", "ECONNREFUSED"]);
         expect(exited).toBeUndefined();
+        expect(proc.kill("SIGINT")).toBe(true);
         expect(await requestWaiting(holder.pid)).toBe(true);
         return { response, signalAt };
       });
@@ -961,7 +1069,7 @@ describe.skipIf(!pgAvailable)("boot (dev Postgres, a database of its own)", () =
       expect(responseMs).toBeLessThan(graceMs);
       await expect.poll(() => exited !== undefined, { timeout: graceMs + 5000 }).toBe(true);
       const completion = await exit;
-      expect(completion.code).toBe(0);
+      expect(completion.code).toBe(closeFault ? 1 : 0);
       const [sessions] = await monitor<{ count: number }[]>`
         select count(*)::int as count from pg_stat_activity
         where datname = current_database() and usename in (${role}, ${`${role}_events`})
@@ -969,7 +1077,7 @@ describe.skipIf(!pgAvailable)("boot (dev Postgres, a database of its own)", () =
       expect(sessions?.count).toBe(0);
       await annotate(JSON.stringify({
         graceMs, responseMs, exitMs: Math.round(completion.at - held.signalAt),
-        responseStatus: response.status, exitCode: completion.code, remainingDatabaseSessions: sessions?.count,
+        responseStatus: response.status, exitCode: completion.code, remainingDatabaseSessions: sessions?.count, closeFault,
         newPublicConnection: "ECONNREFUSED", newStaffConnection: "ECONNREFUSED",
       }), "LT-DEPLOY-04");
     } finally {
@@ -979,15 +1087,29 @@ describe.skipIf(!pgAvailable)("boot (dev Postgres, a database of its own)", () =
     const logs = await out;
     const lines = logs.trim().split("\n");
     for (const l of lines) expect(() => JSON.parse(l)).not.toThrow();
-    expect(logs).toMatch(/"msg":"shutdown complete".*"clean":true/);
-    expect(logs).not.toMatch(/"msg":"shutdown: close failed"/);
+    expect(lines.filter(line => line.includes('"msg":"shutdown"'))).toHaveLength(1);
+    const shutdown = lines.filter(line => line.includes('"msg":"shutdown complete"'));
+    expect(shutdown).toHaveLength(1);
+    expect(JSON.parse(shutdown[0]!)).toMatchObject({ clean: closeFault === undefined });
+    if (closeFault) {
+      expect(logs).toMatch(/"msg":"shutdown: cleanup failed".*"error":"fixture pool close failed"/);
+    } else {
+      expect(logs).not.toMatch(/"msg":"shutdown: cleanup failed"/);
+    }
     expect(logs).toMatch(/"sends":"dry-run"/);
     expect(logs).not.toMatch(/"sends":"(blooio|eliza_cloud)"/);
     expect(logs).toMatch(/"msg":"sends".*"channel":"dry-run".*"inbound":"backend webhook".*"turnReplies":"sent by the gateway"/);
     expect(logs).toMatch(/"msg":"mcp".*"enabled":true/);
     expect(logs).toMatch(/"msg":"photo relay".*"enabled":true/);
     expect(logs).not.toMatch(/"msg":"photo relay".*"version"/);
-  }, 60_000);
+  }
+
+  // spec/backendLifecycle.md, "The grace period covers listener and work drain"
+  test("migrates on boot, serves /healthz and /api/app per site host, refuses spoofed edges, drains real HTTP work on SIGTERM",
+    { timeout: 60_000 }, ({ annotate }) => exerciseShutdown(undefined, annotate));
+
+  test.for(["health", "audit", "oauth"] as const)("real SIGTERM reports a %s pool close failure",
+    { timeout: 60_000 }, (closeFault, { annotate }) => exerciseShutdown(closeFault, annotate));
 });
 
 // spec/publicEventCatalog.md, "The backend scans once a day, at most one process at a time, and waits after a failed attempt"
@@ -1075,6 +1197,54 @@ describe("ensureServiceLogin (first deploy)", () => {
 });
 
 describe("deploy/backend/Dockerfile runtime & migration asset coverage", () => {
+  test("Railway watches the backend image inputs", () => {
+    const { build } = parseToml(readFileSync(resolve(import.meta.dirname, "railway.toml"), "utf8"));
+    if (!build || typeof build !== "object" || !("watchPatterns" in build)) throw new Error("Missing Railway build watch paths");
+    const { watchPatterns } = build;
+    if (!Array.isArray(watchPatterns) || !watchPatterns.every(pattern => typeof pattern === "string")) {
+      throw new Error("Railway build watch paths must be a list of strings");
+    }
+    const imageInputs = [
+      "apps/marketing/db/schema.sql",
+      "apps/observatory/package.json",
+      "apps/observatory/src/staff.ts",
+      "apps/observatory/tsconfig.json",
+      "apps/observatory/web/main.tsx",
+      "apps/site/public/fonts/host-grotesk.woff2",
+      "deploy/backend/Dockerfile",
+      "evals/relay/clef-relay-weights.json",
+      "evals/review/qualified.json",
+      "packages/network/package.json",
+      "pnpm-lock.yaml",
+      "tools/vibestack/vibestack/design/generate.ts",
+      "tools/vibestack/vibestack/design/project.ts",
+      "tools/vibestack/vibestack/design/tokens.ts",
+      "tools/vibestack/vibestack/run.ts",
+    ];
+    const otherChanges = [
+      "apps/observatory/test/apps.test.ts",
+      "deploy/backup/railway.toml",
+      "evals/review/judge-answers.jsonl",
+      "sites/peon.biz/wrangler.toml",
+      "tools/vibestack/vibestack/design/test/design.test.ts",
+    ];
+    const dir = mkdtempSync(resolve(tmpdir(), "network-railway-watch-"));
+    try {
+      const init = spawnProcessSync(["git", "init", "--quiet", "--template="], { cwd: dir });
+      if (!init.success) throw new Error(init.stderr.toString());
+      writeFileSync(resolve(dir, ".gitignore"), watchPatterns.join("\n") + "\n");
+      const check = spawnProcessSync([
+        "git", "-c", "core.excludesFile=", "check-ignore", "--no-index", "--", ...imageInputs, ...otherChanges,
+      ], { cwd: dir });
+      expect(check.stderr.toString()).toBe("");
+      const watched = new Set(check.stdout.toString().trim().split("\n"));
+      expect(imageInputs.filter(file => !watched.has(file))).toEqual([]);
+      expect(otherChanges.filter(file => watched.has(file))).toEqual([]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   test("copies and un-ignores every SQL migration, runtime weights/eval JSON, and build helper", () => {
     const repoRoot = resolve(import.meta.dirname, "../..");
     const dockerfile = readFileSync(resolve(import.meta.dirname, "Dockerfile"), "utf8");
@@ -1096,6 +1266,7 @@ describe("deploy/backend/Dockerfile runtime & migration asset coverage", () => {
 
     const requiredRuntimeFiles = [
       ...migrations().map(m => relative(repoRoot, m.file).replaceAll("\\", "/")),
+      "apps/site/public/fonts/host-grotesk.woff2",
       "evals/relay/clef-relay-weights.json",
       "evals/review/qualified.json",
     ];
@@ -1111,6 +1282,159 @@ describe("deploy/backend/Dockerfile runtime & migration asset coverage", () => {
       expect(existsSync(resolve(repoRoot, rel)), `${rel} must exist in repo`).toBe(true);
       expect(coveredBy(rel, copiedSources), `${rel} must be COPY'd in deploy/backend/Dockerfile`).toBe(true);
       expect(coveredBy(rel, unignored), `${rel} must be un-ignored in deploy/backend/Dockerfile.dockerignore`).toBe(true);
+    }
+
+    expect(pruned).toContain("packages/mock-services");
+    expect(dockerignore).toContain("packages/mock-services/**");
+  });
+
+  test("declares every external runtime import in its package's production dependencies (pnpm install --prod)", () => {
+    const repoRoot = resolve(import.meta.dirname, "../..");
+    const runtimeTrees = [
+      "deploy/backend",
+      "packages/core/src",
+      "packages/db",
+      "packages/platform/src",
+      "packages/network/src",
+      "packages/network/service",
+      "packages/mcp/src",
+      "packages/blooio/src",
+      "packages/engine/src",
+      "packages/notify/src",
+      "packages/oauth/src",
+      "apps/observatory/src",
+    ];
+    const importRe = /(?:import|export)\s+(?:type\s+)?(?:[^'"]*?\s+from\s+)?['"]([^'"\n]+)['"]|import\(\s*['"]([^'"\n]+)['"]\s*\)/g;
+    const typeOnlyRe = /^\s*(?:import|export)\s+type\b/;
+    const pkgCache = new Map<string, { file: string; name?: string; deps: Set<string> }>();
+    const readPkg = (dir: string): { file: string; name?: string; deps: Set<string> } => {
+      const cached = pkgCache.get(dir);
+      if (cached) return cached;
+      const candidate = resolve(dir, "package.json");
+      if (existsSync(candidate)) {
+        const parsed = JSON.parse(readFileSync(candidate, "utf8")) as { name?: string; dependencies?: Record<string, string> };
+        const info = { file: relative(repoRoot, candidate).replaceAll("\\", "/"), name: parsed.name, deps: new Set(Object.keys(parsed.dependencies ?? {})) };
+        pkgCache.set(dir, info);
+        return info;
+      }
+      if (dir === repoRoot) throw new Error("root package.json missing");
+      const parent = readPkg(dirname(dir));
+      pkgCache.set(dir, parent);
+      return parent;
+    };
+    const barePkg = (spec: string): string | undefined => {
+      if (spec.startsWith(".") || spec.startsWith("/") || spec.startsWith("node:") || spec.startsWith("bun:")) return undefined;
+      if (spec.startsWith("@")) {
+        const parts = spec.split("/");
+        return parts.length >= 2 ? `${parts[0]}/${parts[1]}` : spec;
+      }
+      return spec.split("/")[0];
+    };
+    const missing: string[] = [];
+    const walk = (dir: string) => {
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        const full = resolve(dir, entry.name);
+        if (entry.isDirectory()) {
+          if (["test", "tests", "fixtures", "node_modules", "dist"].includes(entry.name)) continue;
+          walk(full);
+          continue;
+        }
+        if (!/\.(?:ts|tsx|js|mjs)$/.test(entry.name)) continue;
+        if (/\.(?:test|spec|stories|d)\.(?:ts|tsx|js|mjs)$/.test(entry.name)) continue;
+        const pkg = readPkg(dirname(full));
+        const lines = readFileSync(full, "utf8").split("\n");
+        for (let i = 0; i < lines.length; i++) {
+          const line = lines[i]!;
+          if (typeOnlyRe.test(line)) continue;
+          const trimmed = line.trim();
+          if (trimmed.startsWith("//") || trimmed.startsWith("*")) continue;
+          for (const m of line.matchAll(importRe)) {
+            const spec = m[1] ?? m[2]!;
+            const dep = barePkg(spec);
+            if (!dep || dep === pkg.name) continue;
+            if (!pkg.deps.has(dep)) {
+              missing.push(`${relative(repoRoot, full).replaceAll("\\", "/")}:${i + 1} imports "${dep}" (not in ${pkg.file} dependencies)`);
+            }
+          }
+        }
+      }
+    };
+    for (const tree of runtimeTrees) {
+      const full = resolve(repoRoot, tree);
+      if (existsSync(full)) walk(full);
+    }
+    expect(missing).toEqual([]);
+  });
+});
+
+describe("serveHttp Host header validation", () => {
+  const sendRaw = (port: number, payload: string): Promise<string> =>
+    new Promise((resolveResponse, reject) => {
+      const chunks: Buffer[] = [];
+      const socket = createConnection({ host: "127.0.0.1", port }, () => {
+        socket.write(payload);
+      });
+      socket.on("data", chunk => chunks.push(typeof chunk === "string" ? Buffer.from(chunk) : chunk));
+      socket.on("end", () => resolveResponse(Buffer.concat(chunks).toString("utf8")));
+      socket.on("error", reject);
+    });
+
+  test("rejects injected or malformed Host headers on HTTP and WebSocket upgrades while allowing valid IPv6-mapped hosts", async () => {
+    const seen: string[] = [];
+    const srv = await serveHttp({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch(req) {
+        seen.push(new URL(req.url).pathname);
+        return new Response("ok", { status: 200 });
+      },
+      websocket: { message() {} },
+    });
+    try {
+      const badCases = [
+        "GET /public HTTP/1.1\r\nHost: evil.com/admin?\r\nConnection: close\r\n\r\n",
+        "GET /public HTTP/1.1\r\nHost: evil.com/admin\r\nConnection: close\r\n\r\n",
+        "GET //evil.com/api HTTP/1.1\r\nHost: \r\nConnection: close\r\n\r\n",
+        "GET /public HTTP/1.1\r\nHost: user@evil.com\r\nConnection: close\r\n\r\n",
+        "GET /public HTTP/1.1\r\nHost: example.com:99999\r\nConnection: close\r\n\r\n",
+        "GET /public HTTP/1.1\r\nHost: evil.com#frag\r\nConnection: close\r\n\r\n",
+        "GET /public HTTP/1.1\r\nHost: evil.com?x=1\r\nConnection: close\r\n\r\n",
+        "GET /public HTTP/1.1\r\nHost: bad host\r\nConnection: close\r\n\r\n",
+        "GET /public HTTP/1.1\r\nHost: evil.com\\path\r\nConnection: close\r\n\r\n",
+      ];
+      for (const raw of badCases) {
+        const res = await sendRaw(srv.port, raw);
+        expect(res.startsWith("HTTP/1.1 400")).toBe(true);
+      }
+      expect(seen).toEqual([]);
+
+      const upgradeRes = await sendRaw(
+        srv.port,
+        "GET /ws HTTP/1.1\r\nHost: evil.com/admin?\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n",
+      );
+      expect(upgradeRes.startsWith("HTTP/1.1 400")).toBe(true);
+      expect(seen).toEqual([]);
+
+      const okRes = await sendRaw(
+        srv.port,
+        `GET /public HTTP/1.1\r\nHost: 127.0.0.1:${srv.port}\r\nConnection: close\r\n\r\n`,
+      );
+      expect(okRes.startsWith("HTTP/1.1 200")).toBe(true);
+
+      const ipv6MappedRes = await sendRaw(
+        srv.port,
+        `GET /ipv6-mapped HTTP/1.1\r\nHost: [::ffff:127.0.0.1]:${srv.port}\r\nConnection: close\r\n\r\n`,
+      );
+      expect(ipv6MappedRes.startsWith("HTTP/1.1 200")).toBe(true);
+
+      const ipv6ExpandedRes = await sendRaw(
+        srv.port,
+        `GET /ipv6-expanded HTTP/1.1\r\nHost: [0:0:0:0:0:0:0:1]:${srv.port}\r\nConnection: close\r\n\r\n`,
+      );
+      expect(ipv6ExpandedRes.startsWith("HTTP/1.1 200")).toBe(true);
+      expect(seen).toEqual(["/public", "/ipv6-mapped", "/ipv6-expanded"]);
+    } finally {
+      await srv.stop(true);
     }
   });
 });

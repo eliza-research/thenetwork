@@ -58,8 +58,7 @@ export function App() {
   const s = useStore();
   const [token, setToken] = useState("");
   useEffect(() => {
-    store.load();
-    store.connect();
+    void store.load({ connect: true });
     return () => { store.disconnect(); };
   }, []);
   useEffect(() => {
@@ -91,7 +90,7 @@ export function App() {
       <main className="flex h-full items-center justify-center bg-background p-4 font-sans text-foreground">
         <SignInNotice
           signIn={signIn} token={token} onTokenChange={setToken} brand={<ConsoleBrand />}
-          onSubmitToken={t => { store.setToken(t); setToken(""); }} onSignInAgain={() => location.reload()} onRetry={() => store.load()}
+          onSubmitToken={t => { store.setToken(t); setToken(""); }} onSignInAgain={() => location.reload()} onRetry={() => void store.load({ connect: true })}
         />
         <Toasts />
       </main>
@@ -547,7 +546,7 @@ function ConsoleLegend() {
 
 interface Peek { unsafe: boolean; compatible: boolean; flags: string[]; quality: number; participants: Record<string, { acceptProb: number }> }
 
-function Tray() {
+export function Tray() {
   const s = useStore();
   const [category, setCategory] = useState<Category>("social");
   const [objective, setObjective] = useState("");
@@ -557,7 +556,7 @@ function Tray() {
   const picks = s.ui.picks;
   const busy = s.busy();
   const g = s.game;
-  const minor = picks.some(id => s.members.get(id)?.minor);
+  const minor = picks.some(id => { const m = s.members.get(id); return !m || !!m.minor; });
   const sparks = g?.sparksLeft ?? 0;
   const over = !!g?.over;
   const w = { ...initialWorkspace, staff: staffView(s), tray };

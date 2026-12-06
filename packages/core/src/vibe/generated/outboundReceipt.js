@@ -340,10 +340,11 @@ export function parseEvent(x) {
 //@ skip
 export function parseState(x) {
     try {
-        const parsed = ((v0) => { if (typeof v0 !== "object" || v0 === null || Array.isArray(v0))
-            return undefined; const o0 = v0; if (Object.keys(o0).length !== 1)
+        const parse_ReceiptLifecycle = (v) => { if (typeof v !== "object" || v === null || Array.isArray(v))
+            return undefined; const o0 = v; if (Object.keys(o0).length !== 1)
             return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "Sending" || f0_r0 === "QueuedBeforeAcceptance" || f0_r0 === "ProviderAccepted" || f0_r0 === "ProviderSent" || f0_r0 === "ProviderDelivered" || f0_r0 === "ProviderRead" || f0_r0 === "ProviderFailed" || f0_r0 === "AcceptanceUnknown" || f0_r0 === "AcceptanceExpired" || f0_r0 === "RetryScheduled" || f0_r0 === "WaitingForReply" || f0_r0 === "ProviderBlocked" || f0_r0 === "OutsideReceipt") ? f0_r0 : undefined; if (f0_v0 === undefined)
-            return undefined; return { phase: f0_v0 }; })(x);
+            return undefined; return { phase: f0_v0 }; };
+        const parsed = parse_ReceiptLifecycle(x);
         return parsed !== undefined && inv(parsed) ? parsed : undefined;
     }
     catch {

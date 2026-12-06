@@ -1,14 +1,25 @@
 import { isIP } from "node:net";
 import { normalizePhone } from "../../../packages/platform/src/phone.ts";
+import type { AdPlatform } from "./adapters/ads.ts";
+import type { TripleFtcCheckInput } from "./antifraud.ts";
+import type { BdContractKind } from "./bd-engine.ts";
+import type { HiringRole } from "./crowdsourcing.ts";
+import type { VipOfferMode } from "./vip-engine.ts";
 import {
   CANONICAL_OUTREACH_PLATFORMS,
   type AgentAuthMode,
   type AgentStatus,
+  type AntiFraudClaimStatus,
   type AppId,
   type AttributionEventKind,
+  type BanditArmStatus,
   type BdDealStage,
   type BrandAppId,
+  type BudgetEntryType,
+  type Campaign,
   type CanonicalOutreachPlatform,
+  type ChannelAccount,
+  type CityLaunchStage,
   type DevicePlatform,
   type DeviceStatus,
   type DeviceWarmupStage,
@@ -18,8 +29,9 @@ import {
   type OutreachDirection,
   type PayoutRail,
   type PersonaId,
+  type PhoneLineType,
+  type PlatformInteractionOutcome,
   type ProofKind,
-  type ProofVerdict,
   type QrBatchAssigneeType,
   type RiskDial,
   type RiskZone,
@@ -39,11 +51,12 @@ const APP_IDS = new Set<AppId>(["slop", "peon", "friends", "ntwrk", "all"]);
 const BRAND_APP_IDS = new Set<BrandAppId>(["slop", "peon", "friends", "ntwrk"]);
 const RISK_ZONES = new Set<RiskZone>(["zone_1_green", "zone_2_amber", "zone_3_red"]);
 const RISK_DIALS = new Set<RiskDial>(["conservative", "balanced", "blitz", "lockdown"]);
-const CAMPAIGN_STATUSES = new Set<"draft" | "active" | "paused" | "completed">([
+const CAMPAIGN_STATUSES = new Set<Campaign["status"]>([
   "draft",
   "active",
   "paused",
   "completed",
+  "archived",
 ]);
 const PROVIDERS = new Set<SubscriptionProvider>(["chatgpt", "claude", "gemini", "surplus"]);
 const AUTH_MODES = new Set<AgentAuthMode>(["cli", "mcp", "oauth", "browser", "api"]);
@@ -80,6 +93,7 @@ const HUMAN_ROLES = new Set<HumanRole>([
 ]);
 const OUTREACH_CHANNELS = new Set<OutreachChannel>([
   "email",
+  "gmail_local",
   "craigslist",
   "rentahuman",
   "youtube",
@@ -100,6 +114,7 @@ const OUTREACH_CHANNELS = new Set<OutreachChannel>([
   "sms_opted_in",
 ]);
 const OUTREACH_DIRECTIONS = new Set<OutreachDirection>(["outbound", "inbound"]);
+const OUTREACH_DELIVERY = new Set(["standard", "gmail_review", "gmail_local"] as const);
 const CANONICAL_PLATFORM_SET = new Set<CanonicalOutreachPlatform>(CANONICAL_OUTREACH_PLATFORMS);
 const TASK_KINDS = new Set<TaskKind>([
   "street_fliering",
@@ -147,7 +162,59 @@ const PROOF_KINDS = new Set<ProofKind>([
   "print_receipt",
   "oss_pr_merge",
 ]);
-const PROOF_VERDICTS = new Set<ProofVerdict>(["pending", "verified", "rejected"]);
+const PROOF_REVIEW_VERDICTS = new Set<"verified" | "rejected">(["verified", "rejected"]);
+const BANDIT_ARM_STATUSES = new Set<BanditArmStatus>(["active", "killed", "paused"]);
+const CHANNEL_ACCOUNT_STATUSES = new Set<ChannelAccount["status"]>([
+  "warming",
+  "active",
+  "cooldown",
+  "suspended",
+  "disabled",
+]);
+const BUDGET_ENTRY_TYPES = new Set<BudgetEntryType>([
+  "dry_run",
+  "reserve",
+  "commit",
+  "release",
+  "refund",
+]);
+const PHONE_LINE_TYPES = new Set<PhoneLineType>([
+  "postpaid",
+  "prepaid",
+  "mvno",
+  "voip",
+  "landline",
+  "unknown",
+]);
+const ANTIFRAUD_STATUSES = new Set<AntiFraudClaimStatus>([
+  "vesting",
+  "approved",
+  "quarantined",
+  "rejected",
+]);
+const CITY_LAUNCH_STAGES = new Set<CityLaunchStage>([
+  "scout",
+  "seed_waitlist",
+  "soft_launch",
+  "density_growth",
+  "mature",
+  "researching",
+  "waitlist_kindling",
+  "liquidity_seeding",
+  "live_matching",
+  "scaling",
+]);
+const PLATFORM_INTERACTION_OUTCOMES = new Set<PlatformInteractionOutcome>([
+  "dry_run",
+  "sent",
+  "replied_positive",
+  "declined",
+  "unmatched",
+  "stopped",
+  "reported",
+  "blocked_risk",
+  "blocked_policy",
+]);
 const ATTRIBUTION_KINDS = new Set<AttributionEventKind>([
   "qr_scan",
   "site_visit",
@@ -324,6 +391,49 @@ function isPrivateIpv4Octets(a: number, b: number): boolean {
   return false;
 }
 
+function parseIpv6Hextets(rawHost: string): number[] | null {
+  const zoneIdx = rawHost.indexOf("%");
+  const host = (zoneIdx >= 0 ? rawHost.slice(0, zoneIdx) : rawHost).toLowerCase();
+  if (!host) return null;
+
+  const doubleColonParts = host.split("::");
+  if (doubleColonParts.length > 2) return null;
+
+  const parseSide = (side: string, allowIpv4Tail: boolean): number[] | null => {
+    if (!side) return [];
+    const tokens = side.split(":");
+    const out: number[] = [];
+    for (let i = 0; i < tokens.length; i += 1) {
+      const tok = tokens[i] ?? "";
+      if (allowIpv4Tail && i === tokens.length - 1 && tok.includes(".")) {
+        if (isIP(tok) !== 4) return null;
+        const octets = tok.split(".").map((p) => Number(p));
+        if (octets.length !== 4 || octets.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) {
+          return null;
+        }
+        out.push(((octets[0] ?? 0) << 8) | (octets[1] ?? 0));
+        out.push(((octets[2] ?? 0) << 8) | (octets[3] ?? 0));
+        continue;
+      }
+      if (!/^[0-9a-f]{1,4}$/.test(tok)) return null;
+      out.push(parseInt(tok, 16));
+    }
+    return out;
+  };
+
+  if (doubleColonParts.length === 1) {
+    const groups = parseSide(doubleColonParts[0] ?? "", true);
+    return groups && groups.length === 8 ? groups : null;
+  }
+
+  const left = parseSide(doubleColonParts[0] ?? "", false);
+  const right = parseSide(doubleColonParts[1] ?? "", true);
+  if (!left || !right) return null;
+  const missing = 8 - (left.length + right.length);
+  if (missing < 1) return null;
+  return [...left, ...new Array<number>(missing).fill(0), ...right];
+}
+
 function isPrivateIpAddress(rawHost: string): boolean {
   const host = rawHost.replace(/^\[|\]$/g, "").toLowerCase();
   const ipVersion = isIP(host);
@@ -335,23 +445,33 @@ function isPrivateIpAddress(rawHost: string): boolean {
     return isPrivateIpv4Octets(parts[0] ?? 0, parts[1] ?? 0);
   }
   if (ipVersion === 6) {
-    if (host === "::1" || host === "::") return true;
-    const mappedDot = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(host);
-    if (mappedDot?.[1]) {
-      return isPrivateIpAddress(mappedDot[1]);
-    }
-    const mappedHex = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(host);
-    if (mappedHex?.[1] && mappedHex[2]) {
-      const hi = parseInt(mappedHex[1], 16);
-      const a = (hi >> 8) & 0xff;
-      const b = hi & 0xff;
-      return isPrivateIpv4Octets(a, b);
-    }
-    const firstHextet = host.split(":")[0] ?? "";
-    const firstVal = firstHextet ? parseInt(firstHextet, 16) : 0;
-    if ((firstVal & 0xfe00) === 0xfc00) return true;
-    if ((firstVal & 0xffc0) === 0xfe80) return true;
-    if ((firstVal & 0xff00) === 0xff00) return true;
+    const h = parseIpv6Hextets(host);
+    if (!h || h.length !== 8) return true;
+    const [h0 = 0, h1 = 0, h2 = 0, h3 = 0, h4 = 0, h5 = 0] = h;
+    // ::/96 (unspecified ::, loopback ::1, IPv4-compatible ::a.b.c.d)
+    if (h0 === 0 && h1 === 0 && h2 === 0 && h3 === 0 && h4 === 0 && h5 === 0) return true;
+    // ::ffff:0:0/96 (IPv4-mapped IPv6)
+    if (h0 === 0 && h1 === 0 && h2 === 0 && h3 === 0 && h4 === 0 && h5 === 0xffff) return true;
+    // ::ffff:0:0:0/96 (SIIT IPv4-translated, RFC 2765)
+    if (h0 === 0 && h1 === 0 && h2 === 0 && h3 === 0 && h4 === 0xffff && h5 === 0) return true;
+    // 64:ff9b::/96 (NAT64 well-known prefix, RFC 6052)
+    if (h0 === 0x0064 && h1 === 0xff9b && h2 === 0 && h3 === 0 && h4 === 0 && h5 === 0) return true;
+    // 64:ff9b:1::/48 (NAT64 local-use prefix, RFC 8215)
+    if (h0 === 0x0064 && h1 === 0xff9b && h2 === 0x0001) return true;
+    // 2002::/16 (6to4 tunneling embedding IPv4)
+    if (h0 === 0x2002) return true;
+    // 2001::/32 (Teredo tunneling)
+    if (h0 === 0x2001 && h1 === 0x0000) return true;
+    // 100::/64 (RFC 6666 discard-only)
+    if (h0 === 0x0100 && h1 === 0 && h2 === 0 && h3 === 0) return true;
+    // fc00::/7 (Unique Local Addresses)
+    if ((h0 & 0xfe00) === 0xfc00) return true;
+    // fe80::/10 (Link-Local)
+    if ((h0 & 0xffc0) === 0xfe80) return true;
+    // fec0::/10 (Site-Local, RFC 3879)
+    if ((h0 & 0xffc0) === 0xfec0) return true;
+    // ff00::/8 (Multicast)
+    if ((h0 & 0xff00) === 0xff00) return true;
     return false;
   }
   return false;
@@ -371,7 +491,7 @@ export function validatePublicHttpsUrl(value: unknown, field: string): string {
   if (parsed.username || parsed.password) {
     throw new HttpValidationError(400, "INVALID_URL_AUTH", `${field} must not embed credentials.`);
   }
-  const host = parsed.hostname.toLowerCase();
+  const host = parsed.hostname.toLowerCase().replace(/\.+$/, "");
   const bareHost = host.replace(/^\[|\]$/g, "");
   const isIpLiteral = isIP(bareHost) !== 0;
   if (
@@ -481,7 +601,7 @@ function optNumber(value: unknown, field: string, min?: number, max?: number): n
   return reqNumber(value, field, min, max);
 }
 
-function optBool(value: unknown, field: string): boolean | undefined {
+export function optBool(value: unknown, field: string): boolean | undefined {
   if (value === undefined) return undefined;
   if (typeof value !== "boolean") {
     throw new HttpValidationError(400, "INVALID_BOOLEAN", `${field} must be a boolean.`);
@@ -545,6 +665,7 @@ export interface ParsedCreateCampaign {
   name: string;
   city?: string;
   appId: AppId;
+  desireLane?: string | null;
   riskZone?: RiskZone;
   riskDial?: RiskDial;
   monthlyBudgetCents?: number;
@@ -552,22 +673,29 @@ export interface ParsedCreateCampaign {
   maxTaskCents?: number;
   billingArmed?: boolean;
   slopCashEnabled?: boolean;
-  status?: "draft" | "active" | "paused" | "completed";
+  status?: Campaign["status"];
 }
 
 export function parseCreateCampaign(raw: unknown): ParsedCreateCampaign {
   const b = asRecord(raw);
+  const desireLane =
+    b.desireLane === undefined
+      ? undefined
+      : b.desireLane === null
+        ? null
+        : parseDesireLane(b.desireLane, "desireLane");
   return {
     id: optString(b.id, "id", 128),
     slug: reqString(b.slug, "slug", 128),
     name: reqString(b.name, "name", 200),
     city: optString(b.city, "city", 64),
     appId: reqEnum(b.appId, "appId", APP_IDS),
+    desireLane,
     riskZone: optEnum(b.riskZone, "riskZone", RISK_ZONES),
     riskDial: optEnum(b.riskDial, "riskDial", RISK_DIALS),
-    monthlyBudgetCents: optInt(b.monthlyBudgetCents, "monthlyBudgetCents", 100, 100_000_000),
-    dailyCapCents: optInt(b.dailyCapCents, "dailyCapCents", 100, 10_000_000),
-    maxTaskCents: optInt(b.maxTaskCents, "maxTaskCents", 100, 10_000_000),
+    monthlyBudgetCents: optInt(b.monthlyBudgetCents, "monthlyBudgetCents", 0, 100_000_000),
+    dailyCapCents: optInt(b.dailyCapCents, "dailyCapCents", 0, 10_000_000),
+    maxTaskCents: optInt(b.maxTaskCents, "maxTaskCents", 0, 10_000_000),
     billingArmed: optBool(b.billingArmed, "billingArmed"),
     slopCashEnabled: optBool(b.slopCashEnabled, "slopCashEnabled"),
     status: optEnum(b.status, "status", CAMPAIGN_STATUSES),
@@ -577,31 +705,41 @@ export function parseCreateCampaign(raw: unknown): ParsedCreateCampaign {
 export interface ParsedUpdateCampaign {
   name?: string;
   city?: string;
-  appId?: AppId;
+  desireLane?: string | null;
   riskZone?: RiskZone;
   riskDial?: RiskDial;
   monthlyBudgetCents?: number;
   dailyCapCents?: number;
   maxTaskCents?: number;
+  perTaskCapCents?: number;
   billingArmed?: boolean;
   slopCashEnabled?: boolean;
-  status?: "draft" | "active" | "paused" | "completed";
+  status?: Campaign["status"];
+  notes?: string | null;
 }
 
 export function parseUpdateCampaign(raw: unknown): ParsedUpdateCampaign {
   const b = asRecord(raw);
+  const desireLane =
+    b.desireLane === undefined
+      ? undefined
+      : b.desireLane === null
+        ? null
+        : parseDesireLane(b.desireLane, "desireLane");
   return {
     name: optString(b.name, "name", 200),
     city: optString(b.city, "city", 64),
-    appId: optEnum(b.appId, "appId", APP_IDS),
+    desireLane,
     riskZone: optEnum(b.riskZone, "riskZone", RISK_ZONES),
     riskDial: optEnum(b.riskDial, "riskDial", RISK_DIALS),
-    monthlyBudgetCents: optInt(b.monthlyBudgetCents, "monthlyBudgetCents", 100, 100_000_000),
-    dailyCapCents: optInt(b.dailyCapCents, "dailyCapCents", 100, 10_000_000),
-    maxTaskCents: optInt(b.maxTaskCents, "maxTaskCents", 100, 10_000_000),
+    monthlyBudgetCents: optInt(b.monthlyBudgetCents, "monthlyBudgetCents", 0, 100_000_000),
+    dailyCapCents: optInt(b.dailyCapCents, "dailyCapCents", 0, 10_000_000),
+    maxTaskCents: optInt(b.maxTaskCents, "maxTaskCents", 0, 10_000_000),
+    perTaskCapCents: optInt(b.perTaskCapCents, "perTaskCapCents", 0, 10_000_000),
     billingArmed: optBool(b.billingArmed, "billingArmed"),
     slopCashEnabled: optBool(b.slopCashEnabled, "slopCashEnabled"),
     status: optEnum(b.status, "status", CAMPAIGN_STATUSES),
+    notes: optNullableString(b.notes, "notes", 4000),
   };
 }
 
@@ -653,9 +791,11 @@ export function parseCreateAgent(raw: unknown): ParsedCreateAgent {
 export interface ParsedAgentTick {
   prompt: string;
   campaignId?: string | null;
+  channel?: OutreachChannel;
   targetHumanId?: string | null;
   targetStopped?: boolean;
   lastMessageText?: string;
+  untrustedContext?: string;
   lockdown?: boolean;
   allowFailover?: boolean;
   dryRun?: boolean;
@@ -666,9 +806,11 @@ export function parseAgentTick(raw: unknown): ParsedAgentTick {
   return {
     prompt: optString(b.prompt, "prompt", 4000) ?? "Execute scheduled NYC growth coordination turn.",
     campaignId: optNullableString(b.campaignId, "campaignId", 128),
+    channel: optEnum(b.channel, "channel", OUTREACH_CHANNELS),
     targetHumanId: optNullableString(b.targetHumanId, "targetHumanId", 128),
     targetStopped: optBool(b.targetStopped, "targetStopped"),
     lastMessageText: optString(b.lastMessageText, "lastMessageText", 4000),
+    untrustedContext: optString(b.untrustedContext, "untrustedContext", 4000),
     lockdown: optBool(b.lockdown, "lockdown"),
     allowFailover: optBool(b.allowFailover, "allowFailover"),
     dryRun: optBool(b.dryRun, "dryRun"),
@@ -826,14 +968,24 @@ export function parseCreateHuman(raw: unknown): ParsedCreateHuman {
   if (phone !== undefined && phoneE164 === undefined) {
     throw new HttpValidationError(400, "INVALID_PHONE", "phoneE164 must be a valid Network phone number.");
   }
+  const contactEmail = optValidatedEmail(b.contactEmail, "contactEmail");
+  const rawHmac = optString(b.handleOrEmailHmac, "handleOrEmailHmac", 256);
+  const handleOrEmailHmac = rawHmac ?? (contactEmail ? `email:${contactEmail}` : undefined);
+  if (!handleOrEmailHmac) {
+    throw new HttpValidationError(
+      400,
+      "REQUIRED_FIELD",
+      "handleOrEmailHmac or contactEmail is required.",
+    );
+  }
   return {
     id: optString(b.id, "id", 128),
-    handleOrEmailHmac: reqString(b.handleOrEmailHmac, "handleOrEmailHmac", 256),
+    handleOrEmailHmac,
     displayLabel: reqString(b.displayLabel, "displayLabel", 200),
     channel: reqEnum(b.channel, "channel", OUTREACH_CHANNELS),
     role: reqEnum(b.role, "role", HUMAN_ROLES),
     city: optString(b.city, "city", 64),
-    contactEmail: optValidatedEmail(b.contactEmail, "contactEmail"),
+    contactEmail,
     phoneE164,
     lowestAge: optNullableInt(b.lowestAge, "lowestAge", 0, 150),
     stopped: optBool(b.stopped, "stopped"),
@@ -848,6 +1000,7 @@ export interface ParsedCreateTask {
   tier: ImplementationTier;
   taskKind: TaskKind;
   city?: string;
+  desireLane?: string | null;
   title: string;
   briefText: string;
   vendorChannel: VendorChannel;
@@ -866,22 +1019,40 @@ export function parseCreateTask(raw: unknown): ParsedCreateTask {
     b.dubShortUrl === undefined || b.dubShortUrl === null
       ? b.dubShortUrl
       : validatePublicHttpsUrl(b.dubShortUrl, "dubShortUrl");
+  const desireLane =
+    b.desireLane === undefined
+      ? undefined
+      : b.desireLane === null
+        ? null
+        : parseDesireLane(b.desireLane, "desireLane");
   return {
     id: optString(b.id, "id", 128),
     campaignId: reqString(b.campaignId, "campaignId", 128),
     tier: reqTier(b.tier, "tier"),
     taskKind: reqEnum(b.taskKind, "taskKind", TASK_KINDS),
     city: optString(b.city, "city", 64),
+    desireLane,
     title: reqString(b.title, "title", 200),
     briefText: reqString(b.briefText, "briefText", 8000),
     vendorChannel: reqEnum(b.vendorChannel, "vendorChannel", VENDOR_CHANNELS),
     assigneeHumanId: optNullableString(b.assigneeHumanId, "assigneeHumanId", 128),
-    assigneeAgeYears: optNullableInt(b.assigneeAgeYears, "assigneeAgeYears", 0, 150),
+    assigneeAgeYears: optNullableInt(b.assigneeAgeYears, "assigneeAgeYears", 0, 120),
     amountCents: optInt(b.amountCents, "amountCents", 0, 10_000_000),
     qrBatchCode: optNullableString(b.qrBatchCode, "qrBatchCode", 128),
     dubShortUrl: dubUrl,
     payoutRail: optEnum(b.payoutRail, "payoutRail", PAYOUT_RAILS),
     status: optEnum(b.status, "status", TASK_STATUSES),
+  };
+}
+
+function optTripleFtc(value: unknown, field: string): TripleFtcCheckInput | undefined {
+  if (value === undefined || value === null) return undefined;
+  const obj = asRecord(value, field);
+  return {
+    nativeCommercialToggle: reqBool(obj.nativeCommercialToggle, `${field}.nativeCommercialToggle`),
+    visualOverlayAdTag: reqBool(obj.visualOverlayAdTag, `${field}.visualOverlayAdTag`),
+    spokenDisclosure: reqBool(obj.spokenDisclosure, `${field}.spokenDisclosure`),
+    captionOrTranscript: optNullableString(obj.captionOrTranscript, `${field}.captionOrTranscript`, 8000),
   };
 }
 
@@ -893,6 +1064,7 @@ export interface ParsedSubmitProof {
   qrScansCount?: number;
   verifiedSignupsCount?: number;
   ftcDisclosed: boolean;
+  tripleFtc?: TripleFtcCheckInput;
   geoTimeValid: boolean;
   likenessReleaseOk?: boolean;
   shiftDone?: boolean;
@@ -917,10 +1089,11 @@ export function parseSubmitProof(raw: unknown): ParsedSubmitProof {
     qrScansCount: optInt(b.qrScansCount, "qrScansCount", 0, 1_000_000),
     verifiedSignupsCount: optInt(b.verifiedSignupsCount, "verifiedSignupsCount", 0, 1_000_000),
     ftcDisclosed: b.ftcDisclosed === undefined ? false : reqBool(b.ftcDisclosed, "ftcDisclosed"),
+    tripleFtc: optTripleFtc(b.tripleFtc, "tripleFtc"),
     geoTimeValid: b.geoTimeValid === undefined ? false : reqBool(b.geoTimeValid, "geoTimeValid"),
     likenessReleaseOk: optBool(b.likenessReleaseOk, "likenessReleaseOk"),
     shiftDone: optBool(b.shiftDone, "shiftDone"),
-    workerAge: optNullableInt(b.workerAge, "workerAge", 0, 150),
+    workerAge: optNullableInt(b.workerAge, "workerAge", 0, 120),
     verifierNotes: optNullableString(b.verifierNotes, "verifierNotes", 2000),
     authorizePayout: optBool(b.authorizePayout, "authorizePayout"),
     payoutAdapterId: optString(b.payoutAdapterId, "payoutAdapterId", 64),
@@ -929,12 +1102,12 @@ export function parseSubmitProof(raw: unknown): ParsedSubmitProof {
 }
 
 export function parseProofReview(raw: unknown): {
-  verdict: ProofVerdict;
+  verdict: "verified" | "rejected";
   verifierNotes?: string | null;
 } {
   const b = asRecord(raw);
   return {
-    verdict: reqEnum(b.verdict, "verdict", PROOF_VERDICTS),
+    verdict: reqEnum(b.verdict, "verdict", PROOF_REVIEW_VERDICTS),
     verifierNotes: optNullableString(b.verifierNotes, "verifierNotes", 2000),
   };
 }
@@ -949,20 +1122,35 @@ export interface ParsedCreateOutreach {
   subject?: string | null;
   bodyText: string;
   dailyOutreachCap?: number;
+  delivery?: "standard" | "gmail_review" | "gmail_local";
+  expectedEmail?: boolean;
+  expectedRecipient?: string;
 }
 
 export function parseCreateOutreach(raw: unknown): ParsedCreateOutreach {
   const b = asRecord(raw);
+  const channel = reqEnum(b.channel, "channel", OUTREACH_CHANNELS);
+  const direction = optEnum(b.direction, "direction", OUTREACH_DIRECTIONS);
+  if (channel === "craigslist" && direction !== "inbound") {
+    throw new HttpValidationError(
+      403,
+      "CRAIGSLIST_OUTBOUND_FORBIDDEN",
+      "Craigslist is strictly zero-outbound; only inbound applicant intake is allowed.",
+    );
+  }
   return {
     campaignId: reqString(b.campaignId, "campaignId", 128),
     agentId: reqString(b.agentId, "agentId", 128),
     humanId: reqString(b.humanId, "humanId", 128),
-    channel: reqEnum(b.channel, "channel", OUTREACH_CHANNELS),
-    direction: optEnum(b.direction, "direction", OUTREACH_DIRECTIONS),
+    channel,
+    direction,
     tier: optTier(b.tier, "tier"),
     subject: optNullableString(b.subject, "subject", 240),
     bodyText: reqString(b.bodyText, "bodyText", 12_000),
     dailyOutreachCap: optInt(b.dailyOutreachCap, "dailyOutreachCap", 1, 5000),
+    delivery: optEnum(b.delivery, "delivery", OUTREACH_DELIVERY),
+    expectedEmail: optBool(b.expectedEmail, "expectedEmail"),
+    expectedRecipient: optValidatedEmail(b.expectedRecipient, "expectedRecipient") ?? undefined,
   };
 }
 
@@ -1006,6 +1194,7 @@ export interface ParsedCreateBdDeal {
   id?: string;
   campaignId: string;
   city?: string;
+  desireLane?: string | null;
   venueName: string;
   vertical: AppId;
   contactEmail?: string | null;
@@ -1020,13 +1209,20 @@ export interface ParsedCreateBdDeal {
 
 export function parseCreateBdDeal(raw: unknown): ParsedCreateBdDeal {
   const b = asRecord(raw);
+  const desireLane =
+    b.desireLane === undefined
+      ? undefined
+      : b.desireLane === null
+        ? null
+        : parseDesireLane(b.desireLane, "desireLane");
   return {
     id: optString(b.id, "id", 128),
     campaignId: reqString(b.campaignId, "campaignId", 128),
     city: optString(b.city, "city", 64),
+    desireLane,
     venueName: reqString(b.venueName, "venueName", 200),
     vertical: reqEnum(b.vertical, "vertical", APP_IDS),
-    contactEmail: optNullableString(b.contactEmail, "contactEmail", 254),
+    contactEmail: optValidatedEmail(b.contactEmail, "contactEmail"),
     businessPhone: optNullableString(b.businessPhone, "businessPhone", 40),
     stage: optEnum(b.stage, "stage", BD_DEAL_STAGES),
     offeredCents: optInt(b.offeredCents, "offeredCents", 0, 10_000_000),
@@ -1034,6 +1230,28 @@ export function parseCreateBdDeal(raw: unknown): ParsedCreateBdDeal {
     contractHash: optNullableString(b.contractHash, "contractHash", 128),
     qrBatchId: optNullableString(b.qrBatchId, "qrBatchId", 128),
     notes: optNullableString(b.notes, "notes", 4000),
+  };
+}
+
+export interface ParsedBdSend {
+  recipientEmail?: string;
+  subject?: string;
+  body?: string;
+  mode?: "draft" | "send";
+  forceDryRun?: boolean;
+  agentId?: string;
+}
+
+export function parseBdSend(raw: unknown): ParsedBdSend {
+  const b = asRecord(raw);
+  const sendModes = new Set(["draft", "send"] as const);
+  return {
+    recipientEmail: optValidatedEmail(b.recipientEmail ?? b.to, "recipientEmail") ?? undefined,
+    subject: optString(b.subject, "subject", 240),
+    body: optString(b.body ?? b.text, "body", 8000),
+    mode: optEnum(b.mode, "mode", sendModes),
+    forceDryRun: optBool(b.forceDryRun, "forceDryRun"),
+    agentId: optString(b.agentId, "agentId", 128),
   };
 }
 
@@ -1072,8 +1290,9 @@ export interface ParsedCreateVipProspect {
   id?: string;
   campaignId: string;
   city?: string;
+  desireLane?: string | null;
   name: string;
-  archetype: string;
+  archetype?: string;
   organization?: string | null;
   publicSource: string;
   sourceUrl?: string | null;
@@ -1089,17 +1308,24 @@ export function parseCreateVipProspect(raw: unknown): ParsedCreateVipProspect {
     b.sourceUrl === undefined || b.sourceUrl === null || b.sourceUrl === ""
       ? null
       : validatePublicHttpsUrl(b.sourceUrl, "sourceUrl");
+  const desireLane =
+    b.desireLane === undefined
+      ? undefined
+      : b.desireLane === null
+        ? null
+        : parseDesireLane(b.desireLane, "desireLane");
   return {
     id: optString(b.id, "id", 128),
     campaignId: reqString(b.campaignId, "campaignId", 128),
     city: optString(b.city, "city", 64),
+    desireLane,
     name: reqString(b.name, "name", 200),
-    archetype: reqString(b.archetype, "archetype", 120),
+    archetype: optString(b.archetype, "archetype", 120),
     organization: optNullableString(b.organization, "organization", 200),
     publicSource: reqString(b.publicSource, "publicSource", 120),
     sourceUrl,
     prestigeScore: optInt(b.prestigeScore, "prestigeScore", 0, 100),
-    contactEmail: optNullableString(b.contactEmail, "contactEmail", 254),
+    contactEmail: optValidatedEmail(b.contactEmail, "contactEmail"),
     inviteDraft: optNullableString(b.inviteDraft, "inviteDraft", 2000),
     status: optEnum(b.status, "status", VIP_STATUSES),
   };
@@ -1109,6 +1335,7 @@ export interface ParsedCreateVideoAsset {
   id?: string;
   campaignId: string;
   agentId?: string | null;
+  desireLane?: string | null;
   title: string;
   hook: string;
   script: string;
@@ -1127,10 +1354,17 @@ export function parseCreateVideoAsset(raw: unknown): ParsedCreateVideoAsset {
     b.videoUrl === undefined || b.videoUrl === null || b.videoUrl === ""
       ? null
       : validatePublicHttpsUrl(b.videoUrl, "videoUrl");
+  const desireLane =
+    b.desireLane === undefined
+      ? undefined
+      : b.desireLane === null
+        ? null
+        : parseDesireLane(b.desireLane, "desireLane");
   return {
     id: optString(b.id, "id", 128),
     campaignId: reqString(b.campaignId, "campaignId", 128),
     agentId: optNullableString(b.agentId, "agentId", 128),
+    desireLane,
     title: reqString(b.title, "title", 200),
     hook: reqString(b.hook, "hook", 500),
     script: reqString(b.script, "script", 12_000),
@@ -1270,6 +1504,9 @@ export interface ParsedDiscoveryRequest {
   youtubeChannelIds?: string[];
   includeSources?: string[];
   includeVipBd?: boolean;
+  autoPersist?: boolean;
+  campaignId?: string;
+  categories?: string[];
 }
 
 export function parseDiscoveryRequest(raw: unknown): ParsedDiscoveryRequest {
@@ -1303,6 +1540,9 @@ export function parseDiscoveryRequest(raw: unknown): ParsedDiscoveryRequest {
     youtubeChannelIds: optStringArray(b.youtubeChannelIds, "youtubeChannelIds", 10),
     includeSources: rawSources,
     includeVipBd,
+    autoPersist: optBool(b.autoPersist, "autoPersist"),
+    campaignId: optString(b.campaignId, "campaignId", 128),
+    categories: optStringArray(b.categories, "categories", 20)?.map((c) => c.toLowerCase()),
   };
 }
 
@@ -1370,12 +1610,14 @@ export function parseContactSuppression(raw: unknown): ParsedContactSuppression 
   if (phone && !E164_OR_PHONE_RE.test(phone.replace(/[\s()-]/g, ""))) {
     throw new HttpValidationError(400, "INVALID_PHONE", "phone must be a valid E.164 phone number.");
   }
-  const email = optValidatedEmail(b.email, "email") ?? undefined;
+  const email =
+    (optValidatedEmail(b.email, "email") ?? optValidatedEmail(b.contactEmail, "contactEmail")) ??
+    undefined;
   if (!contactHash && !phone && !email) {
     throw new HttpValidationError(
       400,
       "REQUIRED_FIELD",
-      "At least one of contactHash, phone, or email is required.",
+      "At least one of contactHash, phone, email, or contactEmail is required.",
     );
   }
   return {
@@ -1389,6 +1631,7 @@ export function parseContactSuppression(raw: unknown): ParsedContactSuppression 
 }
 
 export interface ParsedBdUpdate {
+  desireLane?: string | null;
   venueName?: string;
   vertical?: AppId;
   contactEmail?: string | null;
@@ -1415,6 +1658,20 @@ export function parseBdUpdate(raw: unknown): ParsedBdUpdate {
       "Contract hashes must be issued via POST /api/bd/:id/contract.",
     );
   }
+  if (b.contractSentAt !== undefined) {
+    throw new HttpValidationError(
+      400,
+      "USE_BD_CONTRACT_ENDPOINT",
+      "Contract timestamps must be managed via POST /api/bd/:id/contract.",
+    );
+  }
+  if (b.phoneCallbackVerified !== undefined) {
+    throw new HttpValidationError(
+      400,
+      "USE_BD_CALLBACK_ENDPOINT",
+      "Phone callback verification must use POST /api/bd/:id/callback.",
+    );
+  }
   const businessPhone = optNullableString(b.businessPhone, "businessPhone", 40);
   if (
     typeof businessPhone === "string" &&
@@ -1426,13 +1683,19 @@ export function parseBdUpdate(raw: unknown): ParsedBdUpdate {
       "businessPhone must be a valid E.164 or numeric phone number.",
     );
   }
+  const desireLane =
+    b.desireLane === undefined
+      ? undefined
+      : b.desireLane === null
+        ? null
+        : parseDesireLane(b.desireLane, "desireLane");
   return {
+    desireLane,
     venueName: optString(b.venueName, "venueName", 200),
     vertical: optEnum(b.vertical, "vertical", APP_IDS),
     contactEmail: optValidatedEmail(b.contactEmail, "contactEmail"),
     businessPhone,
     offeredCents: optInt(b.offeredCents, "offeredCents", 0, 10_000_000),
-    phoneCallbackVerified: optBool(b.phoneCallbackVerified, "phoneCallbackVerified"),
     qrBatchId: optNullableString(b.qrBatchId, "qrBatchId", 128),
     notes: optNullableString(b.notes, "notes", 4000),
   };
@@ -1687,16 +1950,25 @@ export interface ParsedVipSend {
   subject?: string;
   body?: string;
   recipientEmail?: string;
+  mode?: "draft" | "send";
+  transport?: "gmail_local" | "smtp";
+  useGmailLocal?: boolean;
   isFollowup?: boolean;
   forceDryRun?: boolean;
 }
 
 export function parseVipSend(raw: unknown): ParsedVipSend {
   const b = asRecord(raw);
+  const sendModes = new Set(["draft", "send"] as const);
+  const transports = new Set(["gmail_local", "smtp"] as const);
+  const body = optString(b.body, "body", 4000) ?? optString(b.bodyText, "bodyText", 4000);
   return {
     subject: optString(b.subject, "subject", 240),
-    body: optString(b.body, "body", 4000),
+    body,
     recipientEmail: optValidatedEmail(b.recipientEmail, "recipientEmail") ?? undefined,
+    mode: optEnum(b.mode, "mode", sendModes),
+    transport: optEnum(b.transport, "transport", transports),
+    useGmailLocal: optBool(b.useGmailLocal, "useGmailLocal"),
     isFollowup: optBool(b.isFollowup, "isFollowup"),
     forceDryRun: optBool(b.forceDryRun, "forceDryRun"),
   };
@@ -1707,14 +1979,16 @@ export interface ParsedIntakePromote {
   senderName?: string;
   valueDelivered?: boolean;
   explicitPositiveSignal?: boolean;
-  channel?: CanonicalOutreachPlatform | "email";
+  channel?: CanonicalOutreachPlatform | "email" | "discord" | "gmail_local";
 }
 
 export function parseIntakePromote(raw: unknown): ParsedIntakePromote {
   const b = asRecord(raw);
-  const channels = new Set<CanonicalOutreachPlatform | "email">([
+  const channels = new Set<CanonicalOutreachPlatform | "email" | "discord" | "gmail_local">([
     ...CANONICAL_OUTREACH_PLATFORMS,
     "email",
+    "discord",
+    "gmail_local",
   ]);
   return {
     recipientName: optString(b.recipientName, "recipientName", 100),
@@ -1722,5 +1996,1386 @@ export function parseIntakePromote(raw: unknown): ParsedIntakePromote {
     valueDelivered: optBool(b.valueDelivered, "valueDelivered"),
     explicitPositiveSignal: optBool(b.explicitPositiveSignal, "explicitPositiveSignal"),
     channel: optEnum(b.channel, "channel", channels),
+  };
+}
+
+export interface ParsedUpdateTask {
+  title?: string;
+  briefText?: string;
+  assigneeHumanId?: string | null;
+  assigneeAgeYears?: number | null;
+  amountCents?: number;
+  qrBatchCode?: string | null;
+  dubShortUrl?: string | null;
+  payoutRail?: PayoutRail;
+  status?: TaskStatus;
+}
+
+export function parseUpdateTask(raw: unknown): ParsedUpdateTask {
+  const b = asRecord(raw);
+  const dubShortUrl =
+    b.dubShortUrl === undefined || b.dubShortUrl === null
+      ? b.dubShortUrl
+      : validatePublicHttpsUrl(b.dubShortUrl, "dubShortUrl");
+  return {
+    title: optString(b.title, "title", 200),
+    briefText: optString(b.briefText, "briefText", 8000),
+    assigneeHumanId: optNullableString(b.assigneeHumanId, "assigneeHumanId", 128),
+    assigneeAgeYears: optNullableInt(b.assigneeAgeYears, "assigneeAgeYears", 0, 120),
+    amountCents: optInt(b.amountCents, "amountCents", 0, 10_000_000),
+    qrBatchCode: optNullableString(b.qrBatchCode, "qrBatchCode", 128),
+    dubShortUrl,
+    payoutRail: optEnum(b.payoutRail, "payoutRail", PAYOUT_RAILS),
+    status: optEnum(b.status, "status", TASK_STATUSES),
+  };
+}
+
+export interface ParsedTaskPay {
+  adapterId: string;
+  idempotencyKey?: string;
+  externalRef?: string | null;
+  fromReserve?: boolean;
+}
+
+export function parseTaskPay(raw: unknown): ParsedTaskPay {
+  const b = asRecord(raw);
+  return {
+    adapterId: optString(b.adapterId, "adapterId", 64) ?? "stripe",
+    idempotencyKey: optString(b.idempotencyKey, "idempotencyKey", 200),
+    externalRef: optNullableString(b.externalRef, "externalRef", 256),
+    fromReserve: optBool(b.fromReserve, "fromReserve"),
+  };
+}
+
+export interface ParsedUpdateVip {
+  name?: string;
+  desireLane?: string | null;
+  archetype?: string;
+  organization?: string | null;
+  sourceUrl?: string | null;
+  prestigeScore?: number;
+  contactEmail?: string | null;
+  inviteDraft?: string | null;
+  status?: VipProspectStatus;
+}
+
+export function parseUpdateVip(raw: unknown): ParsedUpdateVip {
+  const b = asRecord(raw);
+  const sourceUrl =
+    b.sourceUrl === undefined
+      ? undefined
+      : b.sourceUrl === null || b.sourceUrl === ""
+        ? null
+        : validatePublicHttpsUrl(b.sourceUrl, "sourceUrl");
+  const desireLane =
+    b.desireLane === undefined
+      ? undefined
+      : b.desireLane === null
+        ? null
+        : parseDesireLane(b.desireLane, "desireLane");
+  return {
+    name: optString(b.name, "name", 200),
+    desireLane,
+    archetype: optString(b.archetype, "archetype", 120),
+    organization: optNullableString(b.organization, "organization", 200),
+    sourceUrl,
+    prestigeScore: optInt(b.prestigeScore, "prestigeScore", 0, 100),
+    contactEmail: optValidatedEmail(b.contactEmail, "contactEmail"),
+    inviteDraft: optNullableString(b.inviteDraft, "inviteDraft", 4000),
+    status: optEnum(b.status, "status", VIP_STATUSES),
+  };
+}
+
+export interface ParsedVipFollowUp {
+  recipientEmail?: string;
+  senderName?: string;
+  mode?: "draft" | "send";
+  send?: boolean;
+  forceDryRun?: boolean;
+}
+
+export function parseVipFollowUp(raw: unknown): ParsedVipFollowUp {
+  const b = asRecord(raw);
+  const sendModes = new Set(["draft", "send"] as const);
+  return {
+    recipientEmail: optValidatedEmail(b.recipientEmail, "recipientEmail") ?? undefined,
+    senderName: optString(b.senderName, "senderName", 100),
+    mode: optEnum(b.mode, "mode", sendModes),
+    send: optBool(b.send, "send"),
+    forceDryRun: optBool(b.forceDryRun, "forceDryRun"),
+  };
+}
+
+export interface ParsedUpdateVideo {
+  agentId?: string | null;
+  desireLane?: string | null;
+  title?: string;
+  hook?: string;
+  script?: string;
+  videoUrl?: string | null;
+  platform?: string | null;
+  views?: number;
+  retention3sPct?: number;
+  signups?: number;
+  ftcDisclosed?: boolean;
+}
+
+export function parseUpdateVideo(raw: unknown): ParsedUpdateVideo {
+  const b = asRecord(raw);
+  if (b.stage !== undefined) {
+    throw new HttpValidationError(
+      400,
+      "USE_VIDEO_STAGE_ENDPOINT",
+      "Video stage transitions must use POST /api/videos/:id/stage so server-side FTC and safety lint runs.",
+    );
+  }
+  const videoUrl =
+    b.videoUrl === undefined
+      ? undefined
+      : b.videoUrl === null || b.videoUrl === ""
+        ? null
+        : validatePublicHttpsUrl(b.videoUrl, "videoUrl");
+  const desireLane =
+    b.desireLane === undefined
+      ? undefined
+      : b.desireLane === null
+        ? null
+        : parseDesireLane(b.desireLane, "desireLane");
+  return {
+    agentId: optNullableString(b.agentId, "agentId", 128),
+    desireLane,
+    title: optString(b.title, "title", 200),
+    hook: optString(b.hook, "hook", 500),
+    script: optString(b.script, "script", 12_000),
+    videoUrl,
+    platform: optNullableString(b.platform, "platform", 64),
+    views: optInt(b.views, "views", 0, 1_000_000_000),
+    retention3sPct: optNumber(b.retention3sPct, "retention3sPct", 0, 100),
+    signups: optInt(b.signups, "signups", 0, 10_000_000),
+    ftcDisclosed: optBool(b.ftcDisclosed, "ftcDisclosed"),
+  };
+}
+
+export interface ParsedVideoMetrics {
+  views: number;
+  retention3sPct: number;
+  signups?: number;
+}
+
+export function parseVideoMetrics(raw: unknown): ParsedVideoMetrics {
+  const b = asRecord(raw);
+  return {
+    views: reqInt(b.views, "views", 0, 1_000_000_000),
+    retention3sPct: reqNumber(b.retention3sPct, "retention3sPct", 0, 100),
+    signups: optInt(b.signups, "signups", 0, 10_000_000),
+  };
+}
+
+export interface ParsedUpdateQrBatch {
+  destinationUrl?: string;
+  dubLinkId?: string | null;
+  printQty?: number;
+  assignedToType?: QrBatchAssigneeType | null;
+  assignedToId?: string | null;
+  scans?: number;
+  verifiedSignups?: number;
+}
+
+export function parseUpdateQrBatch(raw: unknown): ParsedUpdateQrBatch {
+  const b = asRecord(raw);
+  const assignedToType =
+    b.assignedToType === undefined
+      ? undefined
+      : b.assignedToType === null
+        ? null
+        : reqEnum(b.assignedToType, "assignedToType", QR_ASSIGNEE_TYPES);
+  return {
+    destinationUrl:
+      b.destinationUrl !== undefined
+        ? validatePublicHttpsUrl(b.destinationUrl, "destinationUrl")
+        : undefined,
+    dubLinkId: optNullableString(b.dubLinkId, "dubLinkId", 128),
+    printQty: optInt(b.printQty, "printQty", 0, 1_000_000),
+    assignedToType,
+    assignedToId: optNullableString(b.assignedToId, "assignedToId", 128),
+    scans: optInt(b.scans, "scans", 0, 10_000_000),
+    verifiedSignups: optInt(b.verifiedSignups, "verifiedSignups", 0, 10_000_000),
+  };
+}
+
+export interface ParsedCreateAntiFraud {
+  id?: string;
+  campaignId: string;
+  personKey: string;
+  workerId?: string | null;
+  taskId?: string | null;
+  phoneLineType?: PhoneLineType;
+  mediaHash?: string | null;
+  clusterId?: string | null;
+  vestingTier?: number;
+  amountCents: number;
+  hasW9?: boolean;
+  isMinor?: boolean;
+  reason?: string | null;
+  phoneE164?: string;
+}
+
+export function parseCreateAntiFraud(raw: unknown): ParsedCreateAntiFraud {
+  const b = asRecord(raw);
+  const rawPhone = optString(b.phoneE164 ?? b.phone, "phoneE164", 40);
+  const phoneE164 = rawPhone ? normalizePhone(rawPhone) ?? undefined : undefined;
+  return {
+    id: optString(b.id, "id", 128),
+    campaignId: reqString(b.campaignId, "campaignId", 128),
+    personKey: reqString(b.personKey, "personKey", 256),
+    workerId: optNullableString(b.workerId, "workerId", 128),
+    taskId: optNullableString(b.taskId, "taskId", 128),
+    phoneLineType: optEnum(b.phoneLineType, "phoneLineType", PHONE_LINE_TYPES),
+    mediaHash: optNullableString(b.mediaHash, "mediaHash", 128),
+    clusterId: optNullableString(b.clusterId, "clusterId", 128),
+    vestingTier: optInt(b.vestingTier, "vestingTier", 0, 4),
+    amountCents: reqInt(b.amountCents, "amountCents", 0, 10_000_000),
+    hasW9: optBool(b.hasW9, "hasW9"),
+    isMinor: optBool(b.isMinor, "isMinor"),
+    reason: optNullableString(b.reason, "reason", 500),
+    phoneE164,
+  };
+}
+
+export interface ParsedUpdateAntiFraud {
+  clusterId?: string | null;
+  vestingTier?: number;
+  amountCents?: number;
+  status?: AntiFraudClaimStatus;
+  reason?: string | null;
+}
+
+export function parseUpdateAntiFraud(raw: unknown): ParsedUpdateAntiFraud {
+  const b = asRecord(raw);
+  return {
+    clusterId: optNullableString(b.clusterId, "clusterId", 128),
+    vestingTier: optInt(b.vestingTier, "vestingTier", 1, 4),
+    amountCents: optInt(b.amountCents, "amountCents", 0, 10_000_000),
+    status: optEnum(b.status, "status", ANTIFRAUD_STATUSES),
+    reason: optNullableString(b.reason, "reason", 500),
+  };
+}
+
+export interface ParsedUpsertBanditArm {
+  id?: string;
+  campaignId: string;
+  armKey: string;
+  label: string;
+  track: string;
+  desireLane?: string | null;
+  alpha?: number;
+  beta?: number;
+  weight?: number;
+  spendCents?: number;
+  signups?: number;
+  verifiedOutcomes?: number;
+  stopEvents?: number;
+  totalContacts?: number;
+  status?: BanditArmStatus;
+}
+
+export function parseUpsertBanditArm(raw: unknown): ParsedUpsertBanditArm {
+  const b = asRecord(raw);
+  const desireLane =
+    b.desireLane === undefined
+      ? undefined
+      : b.desireLane === null
+        ? null
+        : parseDesireLane(b.desireLane, "desireLane");
+  return {
+    id: optString(b.id, "id", 128),
+    campaignId: reqString(b.campaignId, "campaignId", 128),
+    armKey: reqString(b.armKey, "armKey", 120),
+    label: reqString(b.label, "label", 200),
+    track: reqString(b.track, "track", 100),
+    desireLane,
+    alpha: optNumber(b.alpha, "alpha", 0.01, 1_000_000),
+    beta: optNumber(b.beta, "beta", 0.01, 1_000_000),
+    weight: optNumber(b.weight, "weight", 0, 1),
+    spendCents: optInt(b.spendCents, "spendCents", 0, 100_000_000),
+    signups: optInt(b.signups, "signups", 0, 10_000_000),
+    verifiedOutcomes: optInt(b.verifiedOutcomes, "verifiedOutcomes", 0, 10_000_000),
+    stopEvents: optInt(b.stopEvents, "stopEvents", 0, 10_000_000),
+    totalContacts: optInt(b.totalContacts, "totalContacts", 0, 10_000_000),
+    status: optEnum(b.status, "status", BANDIT_ARM_STATUSES),
+  };
+}
+
+export interface ParsedUpdateBanditArm {
+  label?: string;
+  desireLane?: string | null;
+  alpha?: number;
+  beta?: number;
+  weight?: number;
+  spendCents?: number;
+  signups?: number;
+  verifiedOutcomes?: number;
+  stopEvents?: number;
+  totalContacts?: number;
+  status?: BanditArmStatus;
+}
+
+export function parseUpdateBanditArm(raw: unknown): ParsedUpdateBanditArm {
+  const b = asRecord(raw);
+  const desireLane =
+    b.desireLane === undefined
+      ? undefined
+      : b.desireLane === null
+        ? null
+        : parseDesireLane(b.desireLane, "desireLane");
+  return {
+    label: optString(b.label, "label", 200),
+    desireLane,
+    alpha: optNumber(b.alpha, "alpha", 0.01, 1_000_000),
+    beta: optNumber(b.beta, "beta", 0.01, 1_000_000),
+    weight: optNumber(b.weight, "weight", 0, 1),
+    spendCents: optInt(b.spendCents, "spendCents", 0, 100_000_000),
+    signups: optInt(b.signups, "signups", 0, 10_000_000),
+    verifiedOutcomes: optInt(b.verifiedOutcomes, "verifiedOutcomes", 0, 10_000_000),
+    stopEvents: optInt(b.stopEvents, "stopEvents", 0, 10_000_000),
+    totalContacts: optInt(b.totalContacts, "totalContacts", 0, 10_000_000),
+    status: optEnum(b.status, "status", BANDIT_ARM_STATUSES),
+  };
+}
+
+export interface ParsedCreateChannel {
+  id?: string;
+  agentId: string;
+  deviceId?: string | null;
+  appId?: AppId;
+  channel: OutreachChannel;
+  handle: string;
+  city?: string;
+  warmupDay?: number;
+  dailyOutreachCap?: number;
+  sentToday?: number;
+  status?: ChannelAccount["status"];
+}
+
+export function parseCreateChannel(raw: unknown): ParsedCreateChannel {
+  const b = asRecord(raw);
+  return {
+    id: optString(b.id, "id", 128),
+    agentId: reqString(b.agentId, "agentId", 128),
+    deviceId: optNullableString(b.deviceId, "deviceId", 128),
+    appId: optEnum(b.appId, "appId", APP_IDS),
+    channel: reqEnum(b.channel, "channel", OUTREACH_CHANNELS),
+    handle: reqString(b.handle, "handle", 200),
+    city: b.city !== undefined && b.city !== null ? parseCityParam(b.city, "city") : undefined,
+    warmupDay: optInt(b.warmupDay, "warmupDay", 0, 3650),
+    dailyOutreachCap: optInt(b.dailyOutreachCap, "dailyOutreachCap", 0, 5000),
+    sentToday: optInt(b.sentToday, "sentToday", 0, 5000),
+    status: optEnum(b.status, "status", CHANNEL_ACCOUNT_STATUSES),
+  };
+}
+
+export interface ParsedGmailDraftOrSend {
+  to: string;
+  subject: string;
+  text: string;
+  account?: string;
+  accountIndex?: number;
+  campaignId?: string;
+  humanId?: string;
+  agentId?: string;
+  mode?: "draft" | "send";
+  expectedEmail?: boolean;
+  isCommercial?: boolean;
+  isCold?: boolean;
+  city?: string;
+  attachments?: string[];
+  forceDryRun?: boolean;
+}
+
+export function parseGmailDraftOrSend(raw: unknown): ParsedGmailDraftOrSend {
+  const b = asRecord(raw);
+  const to = optValidatedEmail(b.to, "to");
+  if (!to) {
+    throw new HttpValidationError(400, "REQUIRED_FIELD", "to must be a valid email address.");
+  }
+  const text = optString(b.text, "text", 12_000) ?? optString(b.bodyText, "bodyText", 12_000);
+  if (!text) {
+    throw new HttpValidationError(400, "REQUIRED_FIELD", "text or bodyText is required.");
+  }
+  const sendModes = new Set(["draft", "send"] as const);
+  return {
+    to,
+    subject: reqString(b.subject, "subject", 240),
+    text,
+    account: optString(b.account, "account", 254),
+    accountIndex: optInt(b.accountIndex, "accountIndex", 0, 20),
+    campaignId: optString(b.campaignId, "campaignId", 128),
+    humanId: optString(b.humanId, "humanId", 128),
+    agentId: optString(b.agentId, "agentId", 128),
+    mode: optEnum(b.mode, "mode", sendModes),
+    expectedEmail: optBool(b.expectedEmail, "expectedEmail"),
+    isCommercial: optBool(b.isCommercial, "isCommercial"),
+    isCold: optBool(b.isCold, "isCold"),
+    city: b.city !== undefined && b.city !== null ? parseCityParam(b.city, "city") : undefined,
+    attachments: optStringArray(b.attachments, "attachments", 10),
+    forceDryRun: optBool(b.forceDryRun, "forceDryRun"),
+  };
+}
+
+export interface ParsedGmailPoll {
+  account?: string;
+  accountIndex?: number;
+  campaignId?: string;
+  query?: string;
+  sinceDays?: number;
+  limit?: number;
+}
+
+export function parseGmailPoll(raw: unknown): ParsedGmailPoll {
+  const b = asRecord(raw);
+  return {
+    account: optString(b.account, "account", 254),
+    accountIndex: optInt(b.accountIndex, "accountIndex", 0, 20),
+    campaignId: optString(b.campaignId, "campaignId", 128),
+    query: optString(b.query, "query", 256),
+    sinceDays: optInt(b.sinceDays, "sinceDays", 1, 90),
+    limit: optInt(b.limit, "limit", 1, 100),
+  };
+}
+
+export interface ParsedDiscoveryConvert {
+  target: "bd" | "vip" | "human";
+  campaignId?: string;
+  city?: string;
+  lead: {
+    dedupeKey: string;
+    city: string;
+    vertical: BrandAppId;
+    category: "venue" | "event" | "creator" | "vip" | "community";
+    title: string;
+    source: string;
+    sourceUrl: string;
+    contactHint: string | null;
+    score: number;
+    discoveredAt: string;
+  };
+}
+
+export function parseDiscoveryConvert(raw: unknown): ParsedDiscoveryConvert {
+  const b = asRecord(raw);
+  const targets = new Set(["bd", "vip", "human"] as const);
+  const categories = new Set(["venue", "event", "creator", "vip", "community"] as const);
+  const leadObj = asRecord(b.lead, "lead");
+  const sourceUrlRaw = optString(leadObj.sourceUrl, "lead.sourceUrl", 2048);
+  const sourceUrl = sourceUrlRaw ? validatePublicHttpsUrl(sourceUrlRaw, "lead.sourceUrl") : "";
+  return {
+    target: reqEnum(b.target, "target", targets),
+    campaignId: optString(b.campaignId, "campaignId", 128),
+    city: b.city !== undefined && b.city !== null ? parseCityParam(b.city, "city") : undefined,
+    lead: {
+      dedupeKey: optString(leadObj.dedupeKey, "lead.dedupeKey", 256) ?? `lead:${reqString(leadObj.title, "lead.title", 200)}`,
+      city:
+        leadObj.city !== undefined && leadObj.city !== null
+          ? parseCityParam(leadObj.city, "lead.city")
+          : "nyc",
+      vertical: optEnum(leadObj.vertical, "lead.vertical", BRAND_APP_IDS) ?? "ntwrk",
+      category: optEnum(leadObj.category, "lead.category", categories) ?? "venue",
+      title: reqString(leadObj.title, "lead.title", 200),
+      source: optString(leadObj.source, "lead.source", 120) ?? "discovery",
+      sourceUrl,
+      contactHint: optNullableString(leadObj.contactHint, "lead.contactHint", 254) ?? null,
+      score: optInt(leadObj.score, "lead.score", 0, 100) ?? 70,
+      discoveredAt: optString(leadObj.discoveredAt, "lead.discoveredAt", 64) ?? "",
+    },
+  };
+}
+
+export interface ParsedHumanBan {
+  reason: string;
+}
+
+export function parseHumanBan(raw: unknown): ParsedHumanBan {
+  const b = asRecord(raw);
+  return {
+    reason: reqString(b.reason, "reason", 500),
+  };
+}
+
+export interface ParsedHumanScreen {
+  replyText?: string;
+  statedAge?: number | null;
+  ageYears?: number;
+  filterToken?: string;
+  hasSmartphone?: boolean;
+  hasPriorExperience?: boolean;
+  hasIntroClip?: boolean;
+  experience?: string;
+  availability?: string;
+  taskId?: string;
+  assign?: boolean;
+}
+
+export function parseHumanScreen(raw: unknown): ParsedHumanScreen {
+  const b = asRecord(raw);
+  const statedAge = optNullableInt(b.statedAge, "statedAge", 0, 120);
+  const ageYears = optInt(b.ageYears ?? b.age, "ageYears", 0, 120);
+  return {
+    replyText: optString(b.replyText, "replyText", 4000),
+    statedAge,
+    ageYears,
+    filterToken: optString(b.filterToken, "filterToken", 120),
+    hasSmartphone: optBool(b.hasSmartphone, "hasSmartphone"),
+    hasPriorExperience: optBool(b.hasPriorExperience, "hasPriorExperience"),
+    hasIntroClip: optBool(b.hasIntroClip, "hasIntroClip"),
+    experience: optString(b.experience, "experience", 1000),
+    availability: optString(b.availability, "availability", 500),
+    taskId: optString(b.taskId, "taskId", 128),
+    assign: optBool(b.assign, "assign"),
+  };
+}
+
+export interface ParsedCityPackPatch {
+  stage?: CityLaunchStage;
+  config?: Record<string, unknown>;
+  platformActive?: boolean;
+  targetAdultDensity?: number;
+}
+
+export function parseCityPackPatch(raw: unknown): ParsedCityPackPatch {
+  const b = asRecord(raw);
+  const config = b.config !== undefined ? asRecord(b.config, "config") : undefined;
+  return {
+    stage: optEnum(b.stage, "stage", CITY_LAUNCH_STAGES),
+    config,
+    platformActive: optBool(b.platformActive, "platformActive"),
+    targetAdultDensity: optInt(b.targetAdultDensity, "targetAdultDensity", 1, 10_000_000),
+  };
+}
+
+export interface ParsedBudgetSpend {
+  campaignId: string;
+  taskId?: string | null;
+  adapterId: string;
+  tier?: ImplementationTier;
+  amountCents: number;
+  entryType?: BudgetEntryType;
+  idempotencyKey: string;
+  externalRef?: string | null;
+  useSlopCash?: boolean;
+  fromReserve?: boolean;
+}
+
+export function parseBudgetSpend(raw: unknown): ParsedBudgetSpend {
+  const b = asRecord(raw);
+  return {
+    campaignId: reqString(b.campaignId, "campaignId", 128),
+    taskId: optNullableString(b.taskId, "taskId", 128),
+    adapterId: optString(b.adapterId, "adapterId", 64) ?? "manual",
+    tier: optTier(b.tier, "tier"),
+    amountCents: reqInt(b.amountCents, "amountCents", 1, 100_000_000),
+    entryType: optEnum(b.entryType, "entryType", BUDGET_ENTRY_TYPES),
+    idempotencyKey: reqString(b.idempotencyKey, "idempotencyKey", 200),
+    externalRef: optNullableString(b.externalRef, "externalRef", 256),
+    useSlopCash: optBool(b.useSlopCash, "useSlopCash"),
+    fromReserve: optBool(b.fromReserve, "fromReserve"),
+  };
+}
+
+export interface ParsedPlatformInteract {
+  campaignId?: string | null;
+  platform: CanonicalOutreachPlatform | "email" | "discord" | "gmail_local";
+  channelAccountId?: string | null;
+  contactHash?: string;
+  contactIdentifier?: string;
+  direction?: "outbound" | "inbound";
+  interactionKind: string;
+  text?: string;
+  outcome?: PlatformInteractionOutcome;
+  isFirstTouch?: boolean;
+  hasRecipientSpecificReference?: boolean;
+  isBff?: boolean;
+  city?: string;
+}
+
+export function parsePlatformInteract(raw: unknown): ParsedPlatformInteract {
+  const b = asRecord(raw);
+  const platforms = new Set<CanonicalOutreachPlatform | "email" | "discord" | "gmail_local">([
+    ...CANONICAL_OUTREACH_PLATFORMS,
+    "email",
+    "discord",
+    "gmail_local",
+  ]);
+  const directions = new Set(["outbound", "inbound"] as const);
+  return {
+    campaignId: optNullableString(b.campaignId, "campaignId", 128),
+    platform: reqEnum(b.platform, "platform", platforms),
+    channelAccountId: optNullableString(b.channelAccountId, "channelAccountId", 128),
+    contactHash: optString(b.contactHash, "contactHash", 128),
+    contactIdentifier: optString(b.contactIdentifier, "contactIdentifier", 254),
+    direction: optEnum(b.direction, "direction", directions),
+    interactionKind: optString(b.interactionKind, "interactionKind", 80) ?? "outreach_dm",
+    text: optString(b.text, "text", 4000),
+    outcome: optEnum(b.outcome, "outcome", PLATFORM_INTERACTION_OUTCOMES),
+    isFirstTouch: optBool(b.isFirstTouch, "isFirstTouch"),
+    hasRecipientSpecificReference: optBool(b.hasRecipientSpecificReference, "hasRecipientSpecificReference"),
+    isBff: optBool(b.isBff, "isBff"),
+    city: b.city !== undefined && b.city !== null ? parseCityParam(b.city, "city") : undefined,
+  };
+}
+
+export interface ParsedResolveDeviceTakeover {
+  resolution: "completed" | "dismissed";
+  note?: string;
+}
+
+export function parseResolveDeviceTakeover(raw: unknown): ParsedResolveDeviceTakeover {
+  const b = asRecord(raw);
+  const resolutions = new Set(["completed", "dismissed"] as const);
+  return {
+    resolution: optEnum(b.resolution, "resolution", resolutions) ?? "completed",
+    note: optString(b.note, "note", 500),
+  };
+}
+
+export type AdPlatformShort = "meta" | "google" | "tiktok" | "reddit" | "x";
+
+export interface ParsedCreateAdCampaign {
+  platform: AdPlatformShort;
+  appId: BrandAppId;
+  city: string;
+  name: string;
+  dailyBudgetCents: number;
+  destinationUrl: string;
+  campaignId?: string;
+  objective?: string;
+  adCopy?: string;
+  accountId?: string;
+}
+
+export function parseCreateAdCampaign(raw: unknown): ParsedCreateAdCampaign {
+  const b = asRecord(raw);
+  const rawPlatform = reqString(b.platform, "platform", 32).toLowerCase();
+  const platformMap: Record<string, AdPlatformShort> = {
+    meta: "meta",
+    meta_ads: "meta",
+    google: "google",
+    google_ads: "google",
+    tiktok: "tiktok",
+    tiktok_ads: "tiktok",
+    reddit: "reddit",
+    reddit_ads: "reddit",
+    x: "x",
+    x_ads: "x",
+  };
+  const platform = platformMap[rawPlatform];
+  if (!platform) {
+    throw new HttpValidationError(
+      400,
+      "INVALID_AD_PLATFORM",
+      `Unsupported ad platform '${rawPlatform}'. Expected meta, google, tiktok, reddit, or x.`,
+    );
+  }
+  return {
+    platform,
+    appId: optEnum(b.appId, "appId", BRAND_APP_IDS) ?? "ntwrk",
+    city: b.city !== undefined && b.city !== null ? parseCityParam(b.city, "city") : "nyc",
+    name: reqString(b.name, "name", 200),
+    dailyBudgetCents: reqInt(b.dailyBudgetCents, "dailyBudgetCents", 100, 10_000_000),
+    destinationUrl: validatePublicHttpsUrl(b.destinationUrl, "destinationUrl"),
+    campaignId: optString(b.campaignId, "campaignId", 128),
+    objective: optString(b.objective, "objective", 80),
+    adCopy: optString(b.adCopy, "adCopy", 1000),
+    accountId: optString(b.accountId, "accountId", 128),
+  };
+}
+
+export interface ParsedAdConversion {
+  platform: AdPlatformShort;
+  eventName: string;
+  eventId: string;
+  valueCents?: number;
+  gclid?: string;
+  fbclid?: string;
+  ttclid?: string;
+  hashedEmail?: string;
+  hashedPhone?: string;
+  contactHash?: string;
+  eventSourceUrl?: string;
+  campaignId?: string;
+  accountId?: string;
+  conversionAction?: string;
+}
+
+export function parseAdConversion(raw: unknown): ParsedAdConversion {
+  const b = asRecord(raw);
+  const rawPlatform = reqString(b.platform, "platform", 32).toLowerCase();
+  const platformMap: Record<string, AdPlatformShort> = {
+    meta: "meta",
+    meta_ads: "meta",
+    google: "google",
+    google_ads: "google",
+    tiktok: "tiktok",
+    tiktok_ads: "tiktok",
+    reddit: "reddit",
+    reddit_ads: "reddit",
+    x: "x",
+    x_ads: "x",
+  };
+  const platform = platformMap[rawPlatform];
+  if (!platform) {
+    throw new HttpValidationError(
+      400,
+      "INVALID_AD_PLATFORM",
+      `Unsupported ad platform '${rawPlatform}'.`,
+    );
+  }
+  const eventSourceUrlRaw = optString(b.eventSourceUrl, "eventSourceUrl", 2048);
+  return {
+    platform,
+    eventName: reqString(b.eventName, "eventName", 100),
+    eventId: reqString(b.eventId, "eventId", 160),
+    valueCents: optInt(b.valueCents, "valueCents", 0, 100_000_000),
+    gclid: optString(b.gclid, "gclid", 256),
+    fbclid: optString(b.fbclid, "fbclid", 256),
+    ttclid: optString(b.ttclid, "ttclid", 256),
+    hashedEmail: optString(b.hashedEmail, "hashedEmail", 128),
+    hashedPhone: optString(b.hashedPhone, "hashedPhone", 128),
+    contactHash: optString(b.contactHash, "contactHash", 256),
+    eventSourceUrl: eventSourceUrlRaw
+      ? validatePublicHttpsUrl(eventSourceUrlRaw, "eventSourceUrl")
+      : undefined,
+    campaignId: optString(b.campaignId, "campaignId", 128),
+    accountId: optString(b.accountId, "accountId", 128),
+    conversionAction: optString(b.conversionAction, "conversionAction", 200),
+  };
+}
+
+export interface ParsedPrintFliers {
+  campaignId?: string;
+  provider?: "printful" | "4over" | "lob";
+  quantity: number;
+  productSpec: string;
+  artworkUrl: string;
+  shipToName: string;
+  shipToAddress: string;
+  shipToCity: string;
+  shipToState: string;
+  shipToPostalCode: string;
+  shipToCountry?: string;
+  unitCostCents?: number;
+  idempotencyKey?: string;
+}
+
+export function parsePrintFliers(raw: unknown): ParsedPrintFliers {
+  const b = asRecord(raw);
+  const providers = new Set(["printful", "4over", "lob"] as const);
+  return {
+    campaignId: optString(b.campaignId, "campaignId", 128),
+    provider: optEnum(b.provider, "provider", providers),
+    quantity: reqInt(b.quantity, "quantity", 1, 50_000),
+    productSpec: reqString(b.productSpec, "productSpec", 200),
+    artworkUrl: validatePublicHttpsUrl(b.artworkUrl, "artworkUrl"),
+    shipToName: reqString(b.shipToName, "shipToName", 160),
+    shipToAddress: reqString(b.shipToAddress, "shipToAddress", 240),
+    shipToCity: reqString(b.shipToCity, "shipToCity", 120),
+    shipToState: reqString(b.shipToState, "shipToState", 60),
+    shipToPostalCode: reqString(b.shipToPostalCode, "shipToPostalCode", 32),
+    shipToCountry: optString(b.shipToCountry, "shipToCountry", 12),
+    unitCostCents: optInt(b.unitCostCents, "unitCostCents", 1, 100_000),
+    idempotencyKey: optString(b.idempotencyKey, "idempotencyKey", 200),
+  };
+}
+
+export interface ParsedCreateBounty {
+  campaignId?: string;
+  title: string;
+  description: string;
+  city: string;
+  locationHint: string;
+  budgetCents: number;
+  adultOnly?: boolean;
+  ftcDisclosureRequired?: boolean;
+  idempotencyKey?: string;
+}
+
+export function parseCreateBounty(raw: unknown): ParsedCreateBounty {
+  const b = asRecord(raw);
+  const adultOnly = optBool(b.adultOnly, "adultOnly");
+  if (adultOnly === false) {
+    throw new HttpValidationError(400, "ADULT_ONLY_REQUIRED", "Paid bounties require adultOnly=true.");
+  }
+  const ftcDisclosureRequired = optBool(b.ftcDisclosureRequired, "ftcDisclosureRequired");
+  if (ftcDisclosureRequired === false) {
+    throw new HttpValidationError(400, "FTC_DISCLOSURE_REQUIRED", "Paid bounties require ftcDisclosureRequired=true.");
+  }
+  return {
+    campaignId: optString(b.campaignId, "campaignId", 128),
+    title: reqString(b.title, "title", 200),
+    description: reqString(b.description, "description", 4000),
+    city: b.city !== undefined && b.city !== null ? parseCityParam(b.city, "city") : "nyc",
+    locationHint: reqString(b.locationHint, "locationHint", 240),
+    budgetCents: reqInt(b.budgetCents, "budgetCents", 500, 10_000_000),
+    adultOnly: true,
+    ftcDisclosureRequired: true,
+    idempotencyKey: optString(b.idempotencyKey, "idempotencyKey", 200),
+  };
+}
+
+export interface ParsedCreateLumaEvent {
+  campaignId?: string;
+  title: string;
+  description: string;
+  startIso: string;
+  endIso?: string;
+  city: string;
+  neighborhood?: string;
+  venueName: string;
+  capacity?: number;
+  approvalRequired?: boolean;
+  idempotencyKey?: string;
+}
+
+export function parseCreateLumaEvent(raw: unknown): ParsedCreateLumaEvent {
+  const b = asRecord(raw);
+  const startIso = reqString(b.startIso, "startIso", 64);
+  const startMs = Date.parse(startIso);
+  if (!Number.isFinite(startMs)) {
+    throw new HttpValidationError(400, "INVALID_DATE", "startIso must be a valid ISO-8601 timestamp.");
+  }
+  const endIso = optString(b.endIso, "endIso", 64);
+  if (endIso !== undefined) {
+    const endMs = Date.parse(endIso);
+    if (!Number.isFinite(endMs)) {
+      throw new HttpValidationError(400, "INVALID_DATE", "endIso must be a valid ISO-8601 timestamp.");
+    }
+    if (endMs <= startMs) {
+      throw new HttpValidationError(400, "INVALID_DATE_RANGE", "endIso must be after startIso.");
+    }
+  }
+  return {
+    campaignId: optString(b.campaignId, "campaignId", 128),
+    title: reqString(b.title, "title", 200),
+    description: reqString(b.description, "description", 4000),
+    startIso,
+    endIso,
+    city: b.city !== undefined && b.city !== null ? parseCityParam(b.city, "city") : "nyc",
+    neighborhood: optString(b.neighborhood, "neighborhood", 120),
+    venueName: reqString(b.venueName, "venueName", 200),
+    capacity: optInt(b.capacity, "capacity", 2, 1000),
+    approvalRequired: optBool(b.approvalRequired, "approvalRequired"),
+    idempotencyKey: optString(b.idempotencyKey, "idempotencyKey", 200),
+  };
+}
+
+export function parseDtmfPin(raw: unknown, field = "pin"): string {
+  const pin = reqString(raw, field, 16);
+  if (!/^\d{6}$/.test(pin)) {
+    throw new HttpValidationError(
+      400,
+      "INVALID_DTMF_PIN",
+      `${field} must be a 6-digit numeric PIN (100000-999999).`,
+    );
+  }
+  return pin;
+}
+
+const AD_PLATFORMS = new Set<AdPlatform>([
+  "meta_ads",
+  "google_ads",
+  "tiktok_ads",
+  "reddit_ads",
+  "x_ads",
+]);
+const HIRING_ROLES = new Set<HiringRole>([
+  "street_fliering",
+  "event_activation",
+  "creator_video",
+  "agency_booking",
+  "rentahuman_courier",
+]);
+const BD_CONTRACT_KINDS = new Set<BdContractKind>([
+  "venue_placement",
+  "event_host_afterparty",
+  "nyll_191d_contractor",
+]);
+const VIP_OFFER_MODES = new Set<VipOfferMode>(["bilateral_intro", "curated_table"]);
+const VIDEO_ASSET_STAGES = new Set<VideoAssetStage>([
+  "trend",
+  "script",
+  "voice_render",
+  "qa",
+  "published",
+  "measured",
+]);
+const SLOP_CASH_VAULT_CHAINS = new Set<"base" | "solana" | "robinhood_4663">([
+  "base",
+  "solana",
+  "robinhood_4663",
+]);
+const GMAIL_DRAFT_EXPECTED_STATUSES = new Set<"gmail_pending" | "gmail_uncertain" | "gmail_review">([
+  "gmail_pending",
+  "gmail_uncertain",
+  "gmail_review",
+]);
+const GMAIL_DRAFT_OUTCOMES = new Set<"sent" | "discarded">(["sent", "discarded"]);
+const GMAIL_SEND_MODES = new Set<"draft" | "send">(["draft", "send"]);
+const ANALYTICS_SLICE_GRANULARITIES = new Set<"hour" | "day" | "week" | "total">([
+  "hour",
+  "day",
+  "week",
+  "total",
+]);
+const ANALYTICS_SLICE_FORMATS = new Set<"json" | "csv">(["json", "csv"]);
+
+export interface ParsedAgentProvider {
+  provider: SubscriptionProvider;
+  failoverProvider?: SubscriptionProvider | null;
+}
+
+export function parseAgentProvider(raw: unknown): ParsedAgentProvider {
+  const b = asRecord(raw);
+  const provider = reqEnum(b.provider, "provider", PROVIDERS);
+  let failoverProvider: SubscriptionProvider | null | undefined;
+  if (b.failoverProvider === undefined) {
+    failoverProvider = undefined;
+  } else if (b.failoverProvider === null) {
+    failoverProvider = null;
+  } else {
+    failoverProvider = reqEnum(b.failoverProvider, "failoverProvider", PROVIDERS);
+  }
+  return { provider, failoverProvider };
+}
+
+export interface ParsedAgentPatch {
+  provider?: SubscriptionProvider;
+  dailyTurnCap?: number;
+}
+
+export function parseAgentPatch(raw: unknown): ParsedAgentPatch {
+  const b = asRecord(raw);
+  return {
+    provider: optEnum(b.provider, "provider", PROVIDERS),
+    dailyTurnCap: optInt(b.dailyTurnCap, "dailyTurnCap", 1, 100_000),
+  };
+}
+
+export interface ParsedHumanStop {
+  reason: string;
+  phone?: string;
+}
+
+export function parseHumanStop(raw: unknown): ParsedHumanStop {
+  const b = asRecord(raw);
+  return {
+    reason: optString(b.reason, "reason", 500) ?? "operator_stop",
+    phone: optString(b.phone, "phone", 64),
+  };
+}
+
+export interface ParsedHiringPacket {
+  role: HiringRole;
+  city: string;
+  budgetCents: number;
+  neighborhood?: string;
+  qrBatchCode?: string;
+  boroughLicenceRef?: string;
+}
+
+export function parseHiringPacket(raw: unknown): ParsedHiringPacket {
+  const b = asRecord(raw);
+  return {
+    role: optEnum(b.role, "role", HIRING_ROLES) ?? "street_fliering",
+    city: optString(b.city, "city", 64) ?? "nyc",
+    budgetCents: optInt(b.budgetCents, "budgetCents", 1, 10_000_000) ?? 25_000,
+    neighborhood: optString(b.neighborhood, "neighborhood", 128),
+    qrBatchCode: optString(b.qrBatchCode, "qrBatchCode", 128),
+    boroughLicenceRef: optString(b.boroughLicenceRef, "boroughLicenceRef", 128),
+  };
+}
+
+export interface ParsedAntiFraudEvaluate {
+  campaignId?: string;
+  hasW9: boolean;
+  amountCents: number;
+  clusterId: string | null;
+  clusterQuarantined: boolean;
+  createdAtIso?: string;
+  organicAnchorVerified: boolean;
+  trustedOperator: boolean;
+  videoUrl?: string;
+  requireVideoUrl: boolean;
+  tripleFtc?: TripleFtcCheckInput;
+  requireTripleFtc: boolean;
+  raw: Record<string, unknown>;
+}
+
+export function parseAntiFraudEvaluate(raw: unknown): ParsedAntiFraudEvaluate {
+  const b = asRecord(raw);
+  const tripleFtc = optTripleFtc(b.tripleFtc, "tripleFtc");
+  return {
+    campaignId: optString(b.campaignId, "campaignId", 128),
+    hasW9: optBool(b.hasW9, "hasW9") ?? false,
+    amountCents: optInt(b.amountCents, "amountCents", 0, 100_000_000) ?? 0,
+    clusterId: optNullableString(b.clusterId, "clusterId", 128) ?? null,
+    clusterQuarantined: optBool(b.clusterQuarantined, "clusterQuarantined") ?? false,
+    createdAtIso: optString(b.createdAtIso, "createdAtIso", 64),
+    organicAnchorVerified: optBool(b.organicAnchorVerified, "organicAnchorVerified") ?? false,
+    trustedOperator: optBool(b.trustedOperator, "trustedOperator") ?? false,
+    videoUrl: optString(b.videoUrl, "videoUrl", 2048),
+    requireVideoUrl: optBool(b.requireVideoUrl, "requireVideoUrl") ?? false,
+    tripleFtc,
+    requireTripleFtc: optBool(b.requireTripleFtc, "requireTripleFtc") ?? Boolean(tripleFtc),
+    raw: b,
+  };
+}
+
+export interface ParsedAntiFraudScanSybil {
+  campaignId?: string;
+  claims?: Record<string, unknown>[];
+}
+
+export function parseAntiFraudScanSybil(raw: unknown): ParsedAntiFraudScanSybil {
+  const b = asRecord(raw);
+  let claims: Record<string, unknown>[] | undefined;
+  if (b.claims !== undefined) {
+    if (!Array.isArray(b.claims)) {
+      throw new HttpValidationError(400, "INVALID_ARRAY", "claims must be an array.");
+    }
+    if (b.claims.length > 500) {
+      throw new HttpValidationError(400, "ARRAY_TOO_LARGE", "claims exceeds 500 items.");
+    }
+    claims = b.claims.map((item, idx) => asRecord(item, `claims[${idx}]`));
+  }
+  return {
+    campaignId: optString(b.campaignId, "campaignId", 128),
+    claims,
+  };
+}
+
+export interface ParsedBanditRebalance {
+  campaignId?: string;
+  seed?: string | number;
+  dayOfCampaign?: number;
+  directNoShowRate?: number;
+}
+
+export function parseBanditRebalance(raw: unknown): ParsedBanditRebalance {
+  const b = asRecord(raw);
+  let seed: string | number | undefined;
+  if (b.seed !== undefined && b.seed !== null) {
+    if (typeof b.seed === "string") {
+      seed = reqString(b.seed, "seed", 128);
+    } else if (typeof b.seed === "number") {
+      seed = reqNumber(b.seed, "seed");
+    } else {
+      throw new HttpValidationError(400, "INVALID_SEED", "seed must be a string or finite number.");
+    }
+  }
+  return {
+    campaignId: optString(b.campaignId, "campaignId", 128),
+    seed,
+    dayOfCampaign: optInt(b.dayOfCampaign, "dayOfCampaign", 0, 3650),
+    directNoShowRate: optNumber(b.directNoShowRate, "directNoShowRate", 0, 1),
+  };
+}
+
+export interface ParsedBdStage {
+  stage: BdDealStage;
+  notes?: string;
+}
+
+export function parseBdStage(raw: unknown): ParsedBdStage {
+  const b = asRecord(raw);
+  return {
+    stage: reqEnum(b.stage, "stage", BD_DEAL_STAGES),
+    notes: optString(b.notes, "notes", 2000),
+  };
+}
+
+export interface ParsedBdCallback {
+  pin?: string;
+  businessPhone?: string;
+}
+
+export function parseBdCallback(raw: unknown): ParsedBdCallback {
+  const b = asRecord(raw);
+  return {
+    pin: optString(b.pin, "pin", 32),
+    businessPhone: optString(b.businessPhone, "businessPhone", 64),
+  };
+}
+
+export interface ParsedBdShipKit {
+  printQty?: number;
+}
+
+export function parseBdShipKit(raw: unknown): ParsedBdShipKit {
+  const b = asRecord(raw);
+  return {
+    printQty: optInt(b.printQty, "printQty", 1, 100_000),
+  };
+}
+
+export interface ParsedBdContract {
+  kind: BdContractKind;
+}
+
+export function parseBdContract(raw: unknown): ParsedBdContract {
+  const b = asRecord(raw);
+  return {
+    kind: optEnum(b.kind, "kind", BD_CONTRACT_KINDS) ?? "venue_placement",
+  };
+}
+
+export interface ParsedVipInvite {
+  proofOfWork1Line: string;
+  neighborhood?: string;
+  senderName: string;
+  dateLabel?: string;
+  offerMode?: VipOfferMode;
+  bilateralPeerSummary?: string;
+  sharedExactProblem?: string;
+  confirmedCoSeatedRoles?: string[];
+}
+
+export function parseVipInvite(raw: unknown): ParsedVipInvite {
+  const b = asRecord(raw);
+  return {
+    proofOfWork1Line: optString(b.proofOfWork1Line, "proofOfWork1Line", 500) ?? "",
+    neighborhood: optString(b.neighborhood, "neighborhood", 128),
+    senderName: optString(b.senderName, "senderName", 120) ?? "The Operator",
+    dateLabel: optString(b.dateLabel, "dateLabel", 120),
+    offerMode: optEnum(b.offerMode, "offerMode", VIP_OFFER_MODES),
+    bilateralPeerSummary: optString(b.bilateralPeerSummary, "bilateralPeerSummary", 500),
+    sharedExactProblem: optString(b.sharedExactProblem, "sharedExactProblem", 500),
+    confirmedCoSeatedRoles: optStringArray(b.confirmedCoSeatedRoles, "confirmedCoSeatedRoles", 24),
+  };
+}
+
+export interface ParsedVideoLint {
+  id: string;
+  personaId?: PersonaId;
+  appId?: BrandAppId;
+  title: string;
+  durationSec: number;
+  hookText: string;
+  visualBeats: string[];
+  dialogue: string;
+  punchline: string;
+  ctaText?: string;
+  sponsored: boolean;
+  ftcDisclosureText: string | null;
+}
+
+export function parseVideoLint(raw: unknown): ParsedVideoLint {
+  const b = asRecord(raw);
+  return {
+    id: optString(b.id, "id", 128) ?? "lint-check",
+    personaId: optEnum(b.personaId, "personaId", PERSONA_IDS),
+    appId: optEnum(b.appId, "appId", BRAND_APP_IDS),
+    title: optString(b.title, "title", 240) ?? "Untitled",
+    durationSec: optNumber(b.durationSec, "durationSec", 1, 600) ?? 35,
+    hookText: optString(b.hookText ?? b.hook, "hookText", 1000) ?? "",
+    visualBeats: optStringArray(b.visualBeats, "visualBeats", 32) ?? ["NYC sidewalk"],
+    dialogue: optString(b.dialogue ?? b.script, "dialogue", 8000) ?? "",
+    punchline: optString(b.punchline, "punchline", 500) ?? "",
+    ctaText: optString(b.ctaText, "ctaText", 240),
+    sponsored: optBool(b.sponsored, "sponsored") ?? true,
+    ftcDisclosureText: optNullableString(b.ftcDisclosureText, "ftcDisclosureText", 240) ?? null,
+  };
+}
+
+export interface ParsedVideoStage {
+  stage: VideoAssetStage;
+  personaId?: PersonaId;
+  durationSec?: number;
+  visualBeats?: string[];
+  punchline?: string;
+  ctaText?: string;
+  sponsored?: boolean;
+  ftcDisclosureText?: string | null;
+  safetyLintPass?: boolean;
+  qaApproved?: boolean;
+}
+
+export function parseVideoStage(raw: unknown): ParsedVideoStage {
+  const b = asRecord(raw);
+  const rawStage = reqString(b.stage, "stage", 64);
+  const normalized =
+    rawStage === "rendered" ? "voice_render" : rawStage === "posted" ? "published" : rawStage;
+  if (!VIDEO_ASSET_STAGES.has(normalized as VideoAssetStage)) {
+    throw new HttpValidationError(
+      400,
+      "INVALID_ENUM",
+      `stage must be one of: ${[...VIDEO_ASSET_STAGES].join(", ")}.`,
+    );
+  }
+  return {
+    stage: normalized as VideoAssetStage,
+    personaId: optEnum(b.personaId, "personaId", PERSONA_IDS),
+    durationSec: optNumber(b.durationSec, "durationSec", 1, 600),
+    visualBeats: optStringArray(b.visualBeats, "visualBeats", 32),
+    punchline: optString(b.punchline, "punchline", 500),
+    ctaText: optString(b.ctaText, "ctaText", 240),
+    sponsored: optBool(b.sponsored, "sponsored"),
+    ftcDisclosureText: optNullableString(b.ftcDisclosureText, "ftcDisclosureText", 240),
+    safetyLintPass: optBool(b.safetyLintPass, "safetyLintPass"),
+    qaApproved: b.qaApproved === true,
+  };
+}
+
+export interface ParsedOutreachGmailAction {
+  to?: string;
+  mode?: "draft" | "send";
+  forceDryRun?: boolean;
+  discarded?: boolean;
+  confirmed?: boolean;
+  outcome?: "sent" | "discarded";
+  expectedStatus?: "gmail_pending" | "gmail_uncertain" | "gmail_review";
+}
+
+export function parseOutreachGmailAction(raw: unknown): ParsedOutreachGmailAction {
+  const b = asRecord(raw);
+  return {
+    to: optString(b.to, "to", 254),
+    mode: optEnum(b.mode, "mode", GMAIL_SEND_MODES),
+    forceDryRun: optBool(b.forceDryRun, "forceDryRun"),
+    discarded: optBool(b.discarded, "discarded"),
+    confirmed: optBool(b.confirmed, "confirmed"),
+    outcome: optEnum(b.outcome, "outcome", GMAIL_DRAFT_OUTCOMES),
+    expectedStatus: optEnum(b.expectedStatus, "expectedStatus", GMAIL_DRAFT_EXPECTED_STATUSES),
+  };
+}
+
+export interface ParsedOutreachDispatch {
+  campaignId?: string;
+  dailyOutreachCap?: number;
+  dryRun?: boolean;
+}
+
+export function parseOutreachDispatch(raw: unknown): ParsedOutreachDispatch {
+  const b = asRecord(raw);
+  return {
+    campaignId: optString(b.campaignId, "campaignId", 128),
+    dailyOutreachCap: optInt(b.dailyOutreachCap, "dailyOutreachCap", 1, 10_000),
+    dryRun: optBool(b.dryRun, "dryRun"),
+  };
+}
+
+export interface ParsedSlopCashHookRequest {
+  taskId: string;
+  proofId?: string;
+  repoSlug?: string;
+  issueNumber?: number;
+  vaultChain?: "base" | "solana" | "robinhood_4663";
+}
+
+export function parseSlopCashHookRequest(raw: unknown): ParsedSlopCashHookRequest {
+  const b = asRecord(raw);
+  return {
+    taskId: reqString(b.taskId, "taskId", 128),
+    proofId: optString(b.proofId, "proofId", 128),
+    repoSlug: optString(b.repoSlug, "repoSlug", 200),
+    issueNumber: optInt(b.issueNumber, "issueNumber", 1, 10_000_000),
+    vaultChain: optEnum(b.vaultChain, "vaultChain", SLOP_CASH_VAULT_CHAINS),
+  };
+}
+
+export interface ParsedAutopilotDaemonToggle {
+  enabled: boolean;
+}
+
+export function parseAutopilotDaemonToggle(raw: unknown): ParsedAutopilotDaemonToggle {
+  const b = asRecord(raw);
+  return {
+    enabled: reqBool(b.enabled, "enabled"),
+  };
+}
+
+export interface ParsedAutopilotTick {
+  campaignId?: string;
+}
+
+export function parseAutopilotTick(raw: unknown): ParsedAutopilotTick {
+  const b = asRecord(raw);
+  return {
+    campaignId: optString(b.campaignId, "campaignId", 128),
+  };
+}
+
+export interface ParsedAnalyticsSlice {
+  metric?: string;
+  granularity?: "hour" | "day" | "week" | "total";
+  groupBy?: string[];
+  format?: "json" | "csv";
+  filter?: Record<string, unknown>;
+}
+
+export function parseAnalyticsSlice(raw: unknown): ParsedAnalyticsSlice {
+  const b = asRecord(raw);
+  return {
+    metric: optString(b.metric, "metric", 64),
+    granularity: optEnum(b.granularity, "granularity", ANALYTICS_SLICE_GRANULARITIES),
+    groupBy: optStringArray(b.groupBy, "groupBy", 8),
+    format: optEnum(b.format, "format", ANALYTICS_SLICE_FORMATS),
+    filter: b.filter !== undefined && b.filter !== null ? asRecord(b.filter, "filter") : undefined,
+  };
+}
+
+export function parseSimCommand(raw: unknown): Record<string, unknown> {
+  const b = asRecord(raw);
+  reqString(b.type, "type", 64);
+  return b;
+}
+
+export interface ParsedAdsLaunch {
+  campaignId?: string;
+  platform: AdPlatform;
+  campaignName: string;
+  city: string;
+  objective: string;
+  dailyBudgetCents: number;
+  destinationUrl: string;
+  adCopy: string;
+  accountId?: string;
+  idempotencyKey?: string;
+  tier?: ImplementationTier;
+}
+
+export function parseAdsLaunch(raw: unknown): ParsedAdsLaunch {
+  const b = asRecord(raw);
+  return {
+    campaignId: optString(b.campaignId, "campaignId", 128),
+    platform: reqEnum(b.platform, "platform", AD_PLATFORMS),
+    campaignName: reqString(b.campaignName, "campaignName", 200),
+    city: optString(b.city, "city", 64) ?? "nyc",
+    objective: optString(b.objective, "objective", 80) ?? "CONVERSIONS",
+    dailyBudgetCents: reqInt(b.dailyBudgetCents, "dailyBudgetCents", 100, 10_000_000),
+    destinationUrl: validatePublicHttpsUrl(b.destinationUrl, "destinationUrl"),
+    adCopy: reqString(b.adCopy, "adCopy", 2000),
+    accountId: optString(b.accountId, "accountId", 128),
+    idempotencyKey: optString(b.idempotencyKey, "idempotencyKey", 200),
+    tier: optTier(b.tier, "tier"),
+  };
+}
+
+export interface ParsedAdsConversion {
+  platform: AdPlatform;
+  eventName: string;
+  valueCents: number;
+  eventId: string;
+  contactHash?: string;
+  accountId?: string;
+}
+
+export function parseAdsConversion(raw: unknown): ParsedAdsConversion {
+  const b = asRecord(raw);
+  return {
+    platform: reqEnum(b.platform, "platform", AD_PLATFORMS),
+    eventName: reqString(b.eventName, "eventName", 120),
+    valueCents: optInt(b.valueCents, "valueCents", 0, 100_000_000) ?? 0,
+    eventId: reqString(b.eventId, "eventId", 200),
+    contactHash: optString(b.contactHash, "contactHash", 256),
+    accountId: optString(b.accountId, "accountId", 128),
   };
 }

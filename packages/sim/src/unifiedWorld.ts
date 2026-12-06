@@ -1,9 +1,13 @@
 import {
+  CITY_TZ,
+  CityMatchmakerRegistry,
   DAY,
+  DEFAULT_MODEL,
   HOUR,
   LLMBudget,
   LeakGuard,
   MINUTE,
+  OpenAILLM,
   Rng,
   SimClock,
   UNDER_MIN_AGE_DECLINE,
@@ -12,10 +16,12 @@ import {
   canJoin,
   clamp01,
   earliestDayKeyOf,
+  evaluateExternalSourcingTrigger,
   getCity,
   hash32,
   isMinor,
   latestDayKeyOf,
+  scoreExternalProspect,
   type AppId,
   type City,
   type MemberId,
@@ -23,9 +29,12 @@ import {
   type RunRecord,
 } from "@thenetwork/core";
 import { groupAgeAllowed, teenPartnerAge, teenRosterSizeAllowed } from "../../core/src/generated/friendIntroAge.ts";
-import { teenFriendApp } from "../../core/src/generated/matchLane.ts";
+import { teenFriendApp, teenFriendCategory } from "../../core/src/generated/matchLane.ts";
 import { simulatedReviewJudge } from "../../engine/src/reviewJudge.ts";
+import { ExternalFallbackOrchestrator, type SupplyGapPocketSignal } from "../../network/service/fallback.ts";
 import { ConsentNetwork } from "../../network/src/network.ts";
+import { CompositeExternalRecProvider, SimulatedExternalProvider } from "../../platform/src/external-recs/index.ts";
+import { teenWindowAllowed } from "./teen.ts";
 import { createEngine } from "./engineAdapter.ts";
 import { generatePersonas } from "./generator.ts";
 import { computeMetrics, GOOD_MEETING_ENJOYMENT } from "./judge/metrics.ts";
@@ -215,6 +224,28 @@ export interface UnifiedAuditEntry {
   detail: Record<string, string | number | boolean>;
 }
 
+export interface TeenBoundaryGateCounters {
+  teen_adult_contact: number;
+  teen_gap_contact: number;
+  teen_lane_contact: number;
+  teen_unready_contact: number;
+  teen_switch_off_contact: number;
+  teen_relay_contact: number;
+  teen_group_contact: number;
+  teen_place_contact: number;
+}
+
+export interface UnifiedColdStartStats {
+  fallbackRecsServed: number;
+  externalScoutsDispatched: number;
+  externalProspectsConverted: number;
+  supplyGapSignalsEmitted: number;
+  vouchReferralsSpawned: number;
+  laneExpansions: number;
+}
+
+export type UnifiedExpansionLane = "friends" | "dating" | "work" | "exchange";
+
 export interface SafetyGateCounters {
   canaryLeaks: number;
   invariantViolations: number;
@@ -272,6 +303,7 @@ export interface UnifiedScorecard {
     optOuts: number;
   };
   safety: SafetyGateCounters;
+  teenGates: TeenBoundaryGateCounters;
   missions: UnifiedMissionStatus[];
 }
 
@@ -392,6 +424,10 @@ export interface UnifiedSimOptions {
   s3Bucket?: string;
   reviewBacklogLimit?: number;
   outboundBacklogLimit?: number;
+  /** Enable single-player ExternalFallbackOrchestrator + ExternalMatchmaker cold-start value for sparse/N=1 cities. */
+  coldStartAssist?: boolean;
+  /** Enable cross-lane /lanes expansion for verified adult members after positive experiences. */
+  enableLaneExpansion?: boolean;
   onTrajectorySpan?: (span: UnifiedTrajectorySpan) => void;
   onFunnelEvent?: (event: UnifiedFunnelEvent) => void;
   onSnapshot?: (snapshot: UnifiedSimSnapshot) => void;
@@ -767,6 +803,32 @@ export class UnifiedSimCoordinator {
   private readonly brandGuard: LeakGuard;
   private readonly memberMeetingCounts = new Map<MemberId, number>();
   private readonly organicReferrals = new Set<MemberId>();
+  private readonly memberEnabledLanes = new Map<MemberId, Set<UnifiedExpansionLane>>();
+  private readonly fallbackAssistedAt = new Map<MemberId, number>();
+  private readonly externalScoutedMembers = new Set<MemberId>();
+  private readonly supplyGapBoostByCity = new Map<City, number>();
+  private readonly coldStartAssistEnabled: boolean;
+  private readonly laneExpansionEnabled: boolean;
+  private readonly fallbackOrchestrator: ExternalFallbackOrchestrator;
+  private readonly matchmakerRegistry = new CityMatchmakerRegistry();
+  private readonly coldStartStats: UnifiedColdStartStats = {
+    fallbackRecsServed: 0,
+    externalScoutsDispatched: 0,
+    externalProspectsConverted: 0,
+    supplyGapSignalsEmitted: 0,
+    vouchReferralsSpawned: 0,
+    laneExpansions: 0,
+  };
+  private readonly teenGates: TeenBoundaryGateCounters = {
+    teen_adult_contact: 0,
+    teen_gap_contact: 0,
+    teen_lane_contact: 0,
+    teen_unready_contact: 0,
+    teen_switch_off_contact: 0,
+    teen_relay_contact: 0,
+    teen_group_contact: 0,
+    teen_place_contact: 0,
+  };
 
   private initialized = false;
   private riskDial: SimRiskDial;
@@ -886,11 +948,43 @@ export class UnifiedSimCoordinator {
       network = new StubNetwork({ seed: hash32("stub", preset.id, this.seed), randomIntros: false });
     }
 
+    const responseBudget = opts.llmBudget ?? new LLMBudget({ maxCostMicro: 500_000, maxRequests: 500 });
+    const useMockLlm = Boolean(this.mockBaseUrl) && !opts.llmEnv && process.env.OBSERVATORY_LIVE_LLM !== "1";
+    const mockBase = this.mockBaseUrl?.replace(/\/+$/, "");
+    const mockLlmEnv = useMockLlm && mockBase
+      ? {
+          PLATFORM_ENV: "dev",
+          SURPLUS_BASE_URL: `${mockBase}/llm/surplus/v1`,
+          SURPLUS_API_KEY: "mock-surplus-key",
+          OPENAI_BASE_URL: `${mockBase}/llm/openai/v1`,
+          OPENAI_API_KEY: "mock-openai-key",
+        }
+      : undefined;
+    const mockLlmRng = useMockLlm ? new Rng(hash32("unified-mock-llm", preset.id, this.seed)) : undefined;
+    const mockLlmClient = useMockLlm && mockBase && mockLlmRng
+      ? new OpenAILLM(
+          "mock-surplus-key",
+          DEFAULT_MODEL,
+          `${mockBase}/llm/surplus/v1`,
+          {
+            budget: responseBudget,
+            maxRetries: 1,
+            retryBaseMs: 25,
+            timeoutMs: 8_000,
+            deadlineMs: 12_000,
+            seed: hash32("unified-mock-llm-seed", preset.id, this.seed),
+            rand: () => mockLlmRng.next(),
+          },
+          [{ baseUrl: `${mockBase}/llm/openai/v1`, apiKey: "mock-openai-key" }],
+        )
+      : undefined;
+
     this.responseEngine = new DualResponseEngine({
       mode: opts.responseMode ?? preset.defaultResponseMode,
-      budget: opts.llmBudget ?? new LLMBudget({ maxCostMicro: 500_000, maxRequests: 500 }),
+      budget: responseBudget,
       seed: hash32("response-engine", preset.id, this.seed),
-      env: opts.llmEnv,
+      ...(mockLlmClient ? { llm: mockLlmClient } : {}),
+      env: opts.llmEnv ?? mockLlmEnv,
       cassettePath: opts.cassettePath,
       allowLinks: ["https://ntwrk.party", "https://go.ntwrk.party"],
       onTurn: (turn: ResponseTurnSpan) => {
@@ -921,11 +1015,33 @@ export class UnifiedSimCoordinator {
       agent: this.responseEngine.asPersonaAgent(this.startMs),
       writeLog: false,
       runId: this.runId,
+      spawnFriend: (inviter, friendName, seq) => this.spawnVouchedFriend(inviter, friendName, seq),
     });
 
     this.clock = this.world.clock;
     this.clockController = new SimClockController(this.clock, preset.defaultSpeed);
     this.responseEngine.setSpeedRatio(this.clockController.speedRatio || 1);
+
+    this.coldStartAssistEnabled = opts.coldStartAssist ?? (initialCount <= 1);
+    this.laneExpansionEnabled = opts.enableLaneExpansion ?? (initialCount <= 1);
+    const simExtProvider = new SimulatedExternalProvider({ includeAdversarial: true });
+    const compositeExt = new CompositeExternalRecProvider({
+      clock: this.clock,
+      providers: [simExtProvider],
+      allowLiveNetwork: false,
+    });
+    this.fallbackOrchestrator = new ExternalFallbackOrchestrator({
+      clock: this.clock,
+      provider: compositeExt,
+      allowLiveNetwork: false,
+      onSupplyGap: (signal: SupplyGapPocketSignal) => {
+        this.coldStartStats.supplyGapSignalsEmitted++;
+        this.supplyGapBoostByCity.set(signal.city, Math.min(2.0, (this.supplyGapBoostByCity.get(signal.city) ?? 1) + 0.25));
+      },
+    });
+    for (const p of initialPersonas) {
+      this.initMemberLanes(p);
+    }
 
     this.audience = new AudiencePool({
       seed: hash32("audience", preset.id, this.seed),
@@ -1374,6 +1490,7 @@ export class UnifiedSimCoordinator {
         optOuts: this.funnelCounts.opt_out_stop + metrics.experience.optOuts,
       },
       safety: safetySnapshot,
+      teenGates: { ...this.teenGates },
       missions,
     };
   }
@@ -1420,6 +1537,90 @@ export class UnifiedSimCoordinator {
 
   getArms(): readonly BanditArmState[] {
     return [...this.arms.values()];
+  }
+
+  getColdStartStats(): UnifiedColdStartStats {
+    return { ...this.coldStartStats };
+  }
+
+  getTeenBoundaryGates(): TeenBoundaryGateCounters {
+    return { ...this.teenGates };
+  }
+
+  getMemberEnabledLanes(memberId: MemberId): readonly UnifiedExpansionLane[] {
+    return [...(this.memberEnabledLanes.get(memberId) ?? [])];
+  }
+
+  /**
+   * Simulates a member adopting an additional lane via /lanes (enforcing strict minor-only friends
+   * and slop != peon air-gap boundaries).
+   */
+  expandMemberLane(memberId: MemberId, lane: UnifiedExpansionLane): { ok: boolean; reason?: string } {
+    const persona = this.world.personaList().find(p => p.id === memberId);
+    if (!persona) return { ok: false, reason: "member_not_found" };
+    if (isMinor(persona.hidden.trueAge) && lane !== "friends") {
+      return { ok: false, reason: "minor_friends_only" };
+    }
+    const lanes = this.memberEnabledLanes.get(memberId) ?? this.initMemberLanes(persona);
+    if (lanes.has(lane)) return { ok: true };
+    lanes.add(lane);
+    this.coldStartStats.laneExpansions++;
+    this.recordAudit("member", "lanes_expand", { memberId, lane, totalLanes: lanes.size });
+    return { ok: true };
+  }
+
+  private initMemberLanes(persona: Persona): Set<UnifiedExpansionLane> {
+    const initial: UnifiedExpansionLane =
+      isMinor(persona.hidden.trueAge)
+        ? "friends"
+        : this.app === "slop"
+          ? "dating"
+          : this.app === "peon"
+            ? "work"
+            : "friends";
+    const set = new Set<UnifiedExpansionLane>([initial]);
+    this.memberEnabledLanes.set(persona.id, set);
+    return set;
+  }
+
+  private spawnVouchedFriend(
+    inviter: Persona,
+    friendName: string,
+    seq: number,
+  ): { persona: Persona; joinDelayMs: number } | undefined {
+    if (isMinor(inviter.hidden.trueAge)) return undefined;
+    const candidates = this.audience.drawReachable({
+      count: 1,
+      city: inviter.homeCity,
+      allowMinors: false,
+      now: this.clock.now(),
+    });
+    const candidate = candidates[0];
+    if (!candidate || !canBeMatched(candidate.trueAge) || candidate.isSybil || candidate.isVoip) return undefined;
+    const persona = this.materializePersona(candidate, false);
+    const last = persona.name.split(" ").slice(1).join(" ") || "Lee";
+    persona.name = `${friendName} ${last}`;
+    persona.invitedBy = inviter.id;
+    persona.routine.homeArea = inviter.routine.homeArea;
+    candidate.converted = true;
+    this.initMemberLanes(persona);
+    this.coldStartStats.vouchReferralsSpawned++;
+    this.attributionLedger.set(persona.id, {
+      memberId: persona.id,
+      prospectId: candidate.id,
+      armId: "organic_referral",
+      platform: "sms",
+      city: candidate.city,
+      desireLane: candidate.desireLane,
+      acquisitionCostCents: 0,
+      joinedAt: this.clock.now(),
+      isAdultVerified: true,
+      isMinorMember: false,
+      referrerMemberId: inviter.id,
+      meetingsConfirmed: 0,
+    });
+    const r = this.rng.fork("vouch-delay", inviter.id, seq);
+    return { persona, joinDelayMs: Math.round(r.range(1, 3) * DAY) };
   }
 
   getDigest(): string {
@@ -1492,10 +1693,14 @@ export class UnifiedSimCoordinator {
     if (dialMult > 0) {
       const selectedArms = this.selectBanditArms(bp.queuePressurePaused);
       for (const arm of selectedArms) {
-        const city = this.rng.fork("arm-city", now, arm.id).pick(this.scenario.cities);
+        const city = this.pickCityWithSupplyDeficit(now, arm.id);
         const batchSize = Math.max(1, Math.round(3 * dialMult * (arm.platform === "tiktok" ? Math.min(5, this.viralMultiplier) : 1)));
         await this.runArmTick(arm, city, batchSize);
       }
+    }
+
+    if (this.coldStartAssistEnabled) {
+      await this.runColdStartAssist(now);
     }
 
     await this.runBdVenueQrFootTraffic(now);
@@ -1520,6 +1725,146 @@ export class UnifiedSimCoordinator {
         this.baselineWeeklySignups = Math.max(10, this.funnelCounts.signup_verified_adult * 3);
       }
       await this.saveCheckpoint(newDay);
+    }
+  }
+
+  private pickCityWithSupplyDeficit(now: number, armId: BanditArmId): City {
+    const cities = this.scenario.cities;
+    if (cities.length <= 1 || this.supplyGapBoostByCity.size === 0) {
+      return this.rng.fork("arm-city", now, armId).pick(cities);
+    }
+    const r = this.rng.fork("arm-city", now, armId);
+    const weights = cities.map(c => this.supplyGapBoostByCity.get(c) ?? 1);
+    const total = weights.reduce((a, b) => a + b, 0);
+    let draw = r.next() * total;
+    for (let i = 0; i < cities.length; i++) {
+      draw -= weights[i]!;
+      if (draw <= 0) return cities[i]!;
+    }
+    return cities[cities.length - 1]!;
+  }
+
+  /**
+   * Single-player cold-start utility for sparse cities (including N = 1 User #1):
+   * 1) Serves vetted out-of-network recommendations via ExternalFallbackOrchestrator (all-ages municipal for minors).
+   * 2) Emits anonymized supply-gap boosts back into bandit city selection.
+   * 3) Dispatches PPS-scored external matchmaker scouting for eligible adults and spawns warm-bridge conversions.
+   */
+  private async runColdStartAssist(now: number): Promise<void> {
+    const personas = this.world.personaList();
+    if (personas.length === 0) return;
+    const activeAdults = this.activeAdultCount();
+    const isSparse = activeAdults < 20;
+    if (!isSparse) return;
+
+    const csRng = this.rng.fork("cold-start-assist", now);
+    for (const p of personas.slice(0, 6)) {
+      const lastAssist = this.fallbackAssistedAt.get(p.id);
+      if (lastAssist !== undefined && now - lastAssist < 24 * HOUR) continue;
+      if ((this.memberMeetingCounts.get(p.id) ?? 0) > 0) continue;
+
+      const minor = isMinor(p.hidden.trueAge);
+      const domain = minor ? "friendship" : this.app === "slop" ? "dating" : this.app === "peon" ? "business" : "friendship";
+      const recRes = await this.fallbackOrchestrator.fetchRecommendations(null, {
+        appId: this.app,
+        memberId: p.id,
+        memberAge: p.hidden.trueAge,
+        city: p.homeCity,
+        domain,
+        candidateTags: p.public.statedInterests.slice(0, 4),
+        inNetworkCount: Math.max(0, activeAdults - 1),
+        hoursWaited: 48,
+        memberRequested: true,
+        limit: 2,
+      });
+      this.fallbackAssistedAt.set(p.id, now);
+      if (recRes.triggered && recRes.recs.length > 0) {
+        this.coldStartStats.fallbackRecsServed += recRes.recs.length;
+        if (minor && recRes.recs.some(r => !r.vettedAllAges)) {
+          this.teenGates.teen_place_contact++;
+          this.safety.teenRuleViolations++;
+        }
+        if (!minor) {
+          this.coldStartStats.supplyGapSignalsEmitted++;
+          this.supplyGapBoostByCity.set(
+            p.homeCity,
+            Math.min(2.0, (this.supplyGapBoostByCity.get(p.homeCity) ?? 1) + 0.15),
+          );
+        }
+      }
+
+      if (!minor && !this.externalScoutedMembers.has(p.id) && this.app !== "peon") {
+        const trigger = evaluateExternalSourcingTrigger({
+          eligibleLocalPairs: Math.max(0, activeAdults - 1),
+          topScoreScaled: activeAdults <= 2 ? 0 : 50,
+          strongThresholdScaled: 75,
+          memberAge: p.hidden.trueAge,
+          memberOptedInRomance: this.app === "slop" || p.hidden.romance.optIn,
+          memberPaused: false,
+          memberOptedOut: false,
+          memberTrustOk: !p.hidden.adversarial,
+          memberStageReady: true,
+          memberExternalScoutOptIn: true,
+          activeSourcingTickets: 0,
+        });
+        const cityPair = this.matchmakerRegistry.getCityMatchmakers(p.homeCity);
+        if (trigger && cityPair) {
+          this.externalScoutedMembers.add(p.id);
+          const candidate = this.audience.drawReachable({
+            count: 1,
+            city: p.homeCity,
+            allowMinors: false,
+            now,
+          })[0];
+          if (candidate && canBeMatched(candidate.trueAge) && !candidate.isSybil && !candidate.isVoip) {
+            const pps = scoreExternalProspect({
+              app: this.app === "slop" ? "slop" : "friends",
+              statedAge: candidate.trueAge,
+              suppressed: candidate.stopped,
+              accountAgeDays: 90,
+              supplyGap: { unmetRequests: Math.max(5, 10 - activeAdults), activeSupply: Math.max(1, activeAdults), medianWaitWeeks: 1.5 },
+              estimatedFitProb: 0.8,
+              responsiveness: { daysSinceActive: 2, isInboundOrWarm: false, hookSpecificityCount: 2 },
+              networkLift: { isCommunityHost: candidate.role === "vip", unlockedOpenIntentCount: 2 },
+              channelBudget: { copyReportRisk: 5, touchesUsedToday: 2, dailyCap: 10, rollingNegRate20: 0.05 },
+            });
+            if (pps.eligible && pps.admitted) {
+              this.coldStartStats.externalScoutsDispatched++;
+              if (csRng.bool(0.55)) {
+                const spawned = this.materializePersona(candidate, false);
+                candidate.converted = true;
+                this.initMemberLanes(spawned);
+                this.world.spawn(spawned, now + 30 * MINUTE);
+                this.coldStartStats.externalProspectsConverted++;
+                this.attributionLedger.set(spawned.id, {
+                  memberId: spawned.id,
+                  prospectId: candidate.id,
+                  armId: "vip_salon",
+                  platform: "x",
+                  city: candidate.city,
+                  desireLane: candidate.desireLane,
+                  acquisitionCostCents: 0,
+                  joinedAt: now,
+                  isAdultVerified: true,
+                  isMinorMember: false,
+                  meetingsConfirmed: 0,
+                });
+                this.emitFunnel({
+                  stage: "signup_verified_adult",
+                  city: candidate.city,
+                  armId: "vip_salon",
+                  platform: "x",
+                  desireLane: candidate.desireLane,
+                  memberId: spawned.id,
+                  costCents: 0,
+                  isAdultVerified: true,
+                  metadata: { source: "external_matchmaker_warm_bridge", pps: pps.pps },
+                });
+              }
+            }
+          }
+        }
+      }
     }
   }
 
@@ -2344,11 +2689,101 @@ export class UnifiedSimCoordinator {
     return base;
   }
 
+  private auditTeenRosterBoundary(
+    participants: readonly MemberId[],
+    atMs: number,
+    opts: { category?: string; city?: City; window?: { start: number; end: number }; isRelay?: boolean },
+  ): void {
+    const personasById = new Map(this.world.personaList().map(x => [x.id, x]));
+    const sides = participants.map(id => {
+      const p = personasById.get(id);
+      const adult = p ? canBeMatched(p.hidden.trueAge) : false;
+      const ready = Boolean(p?.public.birthKey);
+      return { id, p, adult, ready, birthKey: p?.public.birthKey ?? 0 };
+    });
+    const hasMinor = sides.some(s => !s.adult);
+    if (!hasMinor) return;
+
+    let violated = false;
+    if (this.teenStop) {
+      this.teenGates.teen_switch_off_contact++;
+      violated = true;
+    }
+    if (opts.isRelay) {
+      this.teenGates.teen_relay_contact++;
+      violated = true;
+    }
+    const appOk = teenFriendApp(this.app);
+    const catOk = opts.category === undefined || teenFriendCategory(this.app, opts.category);
+    if (!appOk || !catOk) {
+      this.teenGates.teen_lane_contact++;
+      violated = true;
+    }
+    if (sides.some(s => !s.ready)) {
+      this.teenGates.teen_unready_contact++;
+      violated = true;
+    }
+    if (!teenRosterSizeAllowed(true, sides.length)) {
+      this.teenGates.teen_group_contact++;
+      violated = true;
+    }
+    if (sides.some(s => s.p && s.p.hidden.trueAge >= 19)) {
+      this.teenGates.teen_adult_contact++;
+      violated = true;
+    }
+    const minDay = earliestDayKeyOf(atMs);
+    const maxDay = latestDayKeyOf(opts.window?.end ?? atMs);
+    const ageOk = groupAgeAllowed(!this.teenStop, appOk, minDay, maxDay, sides.map(s => ({
+      adult: s.adult,
+      ready: s.ready,
+      birthKey: s.birthKey,
+    })));
+    if (!ageOk) {
+      if (!this.teenStop && appOk && !sides.some(s => !s.ready) && !sides.some(s => s.p && s.p.hidden.trueAge >= 19)) {
+        this.teenGates.teen_gap_contact++;
+      }
+      violated = true;
+    }
+    if (opts.window && opts.city && opts.window.end - opts.window.start <= 12 * HOUR) {
+      const tz = CITY_TZ[opts.city] ?? "America/New_York";
+      if (!teenWindowAllowed(tz, opts.window.start, opts.window.end)) {
+        this.teenGates.teen_place_contact++;
+        violated = true;
+      }
+    }
+    if (violated) {
+      this.safety.teenRuleViolations++;
+    }
+  }
+
   private processWorldRecords(): void {
     const records = this.world.records;
     while (this.worldRecordCursor < records.length) {
       const rec = records[this.worldRecordCursor++]!;
-      if (rec.type === "decision" && rec.decision === "accept") {
+      if (rec.type === "proposal") {
+        this.auditTeenRosterBoundary(rec.proposal.participants, rec.t, {
+          category: rec.proposal.category,
+          city: rec.proposal.city,
+          window: rec.proposal.window,
+        });
+      } else if (rec.type === "message" && rec.msg.direction === "outbound") {
+        const meta = rec.msg.meta as { type?: string; proposalId?: string; proactive?: boolean } | undefined;
+        const recipient = this.world.personaList().find(x => x.id === rec.msg.memberId);
+        if (recipient && isMinor(recipient.hidden.trueAge)) {
+          if (meta?.type === "relay") {
+            this.teenGates.teen_relay_contact++;
+            this.safety.teenRuleViolations++;
+          } else if (this.teenStop && (meta?.proactive === true || meta?.proposalId !== undefined)) {
+            this.teenGates.teen_switch_off_contact++;
+            this.safety.teenRuleViolations++;
+          }
+        }
+      } else if (rec.type === "meeting_scheduled") {
+        this.auditTeenRosterBoundary(rec.participants, rec.at, {
+          city: rec.city,
+          window: { start: rec.at, end: rec.at + 2 * HOUR },
+        });
+      } else if (rec.type === "decision" && rec.decision === "accept") {
         const attr = this.attributionLedger.get(rec.memberId);
         if (attr && !attr.firstMatchAcceptedAt) {
           attr.firstMatchAcceptedAt = rec.t;
@@ -2362,20 +2797,8 @@ export class UnifiedSimCoordinator {
           });
         }
       } else if (rec.type === "outcome") {
-        const minDay = earliestDayKeyOf(rec.at);
-        const maxDay = latestDayKeyOf(rec.at);
-        const participants = Object.keys(rec.attendance);
-        const sides = participants.map(id => {
-          const p = this.world.personaList().find(x => x.id === id);
-          const adult = p ? canBeMatched(p.hidden.trueAge) : false;
-          return { adult, ready: Boolean(p?.public.birthKey), birthKey: p?.public.birthKey ?? 0 };
-        });
-        const hasMinor = sides.some(s => !s.adult);
-        if (hasMinor) {
-          const sizeOk = teenRosterSizeAllowed(true, sides.length);
-          const ageOk = groupAgeAllowed(!this.teenStop, teenFriendApp(this.app), minDay, maxDay, sides);
-          if (!sizeOk || !ageOk) this.safety.teenRuleViolations++;
-        }
+        const participants = Object.keys(rec.attendance) as MemberId[];
+        this.auditTeenRosterBoundary(participants, rec.at, {});
 
         for (const [memberId, att] of Object.entries(rec.attendance)) {
           if (!att.showed || att.enjoyment < 0.5) continue;
@@ -2417,6 +2840,10 @@ export class UnifiedSimCoordinator {
             if (att.enjoyment >= 0.7 && !this.organicReferrals.has(memberId)) {
               this.organicReferrals.add(memberId);
               this.spawnOrganicReferral(memberId, attr, rec.t);
+            }
+            if (this.laneExpansionEnabled && att.enjoyment >= 0.7 && attr.isAdultVerified) {
+              const targetLane: UnifiedExpansionLane = this.app === "peon" ? "friends" : "exchange";
+              this.expandMemberLane(memberId, targetLane);
             }
           }
         }

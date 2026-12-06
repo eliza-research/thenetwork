@@ -24,12 +24,18 @@ import {
   effectivePersonaOutboundCap,
   estimateTravelMinutes,
   evaluateContactExternalProspect,
+  executeExternalEventRequest,
   findLeaks,
   findNeighborhood,
   fromLocal,
   getAllSeedVenues,
+  type VenueRecord,
+  isVenueAlcoholCentric,
+  isVenueAllAges,
   localParts,
   mapOntologyToOutcomePolicy,
+  parseExternalProspectReply,
+  noShowDecision,
   normalizeLumaWebhookEvent,
   normalizeMeetupRsvpPoll,
   parseAdult18PlusAnswer,
@@ -37,6 +43,7 @@ import {
   personaStatusDegraded,
   personaStatusSuspended,
   proposeTopOne,
+  prospectConsentNone,
   prospectConsentSingleOnly,
   rankVenuesForMatch,
   registerCity,
@@ -56,6 +63,7 @@ import {
   type ExternalSourcingTicket,
   type LLM,
   type MemberVenuePrefs,
+  type UpsertExternalProspectInput,
 } from "../src/index.ts";
 import { resolveTimeZone } from "../../blooio/src/quiet-hours.ts";
 import { CONNECTION_ONTOLOGY_SPECS } from "../../engine/src/packs/network/ontology.ts";
@@ -511,7 +519,7 @@ describe("Pass 2 Core Meetup Hardening", () => {
   });
 
   test("externalMatchmaker.ts catches obfuscated spam, fixes ExternalProspectCache & degraded cap, and produces clean scripts", async () => {
-    for (const spam of ["slop[.]date", "slop dot date", "ntwrk . party", "the n3twork", "bit.ly/abc123", "t.me/mygroup", "@myhandle"]) {
+    for (const spam of ["slop[.]date", "slop dot date", "ntwrk . party", "the n3twork", "bit.ly/abc123", "t.me/mygroup", "@myhandle", "see my bio for details", "see our link below"]) {
       expect(containsUrlOrBrandSpam(spam), `must flag spam: ${spam}`).toBe(true);
     }
 
@@ -585,13 +593,13 @@ describe("Pass 2 Core Meetup Hardening", () => {
       activity: "coffee",
     });
 
-    // Non-permanent expired tombstone expires after cooldown
-    const up = await cache.upsertProspect({
+    const uncontacted = {
       id: "p-ttl-1",
       city: "sf",
       sourcePlatform: "hinge",
       assignedPersona: sfF,
       platformHandleKey: "ttl-user",
+      phoneE164: "+14155550126",
       firstName: "Jordan",
       statedAge: 30,
       gender: "man",
@@ -600,13 +608,50 @@ describe("Pass 2 Core Meetup Hardening", () => {
       rawFacets: {},
       consentState: "none",
       nowMs: t0,
-    });
+    } satisfies Parameters<ExternalProspectCache["upsertProspect"]>[0];
+    const up = await cache.upsertProspect(uncontacted);
     expect(up.ok).toBe(true);
     if (up.ok) {
-      const purged = cache.sweepExpired(t0 + 20 * DAY);
+      const expiresAtMs = t0 + 14 * DAY;
+      const retry = await cache.upsertProspect({ ...uncontacted, firstName: "Jules", nowMs: t0 + 7 * DAY });
+      expect(retry).toMatchObject({ ok: true, record: { firstName: "Jules", expiresAtMs } });
+      const snapshot = cache.exportSnapshot();
+      const lateSnapshot = {
+        ...snapshot,
+        prospects: snapshot.prospects.map(prospect => ({ ...prospect, expiresAtMs: t0 + 28 * DAY })),
+      };
+      expect(ExternalProspectCache.fromSnapshot(lateSnapshot, HMAC_SECRET).getForApp("slop", up.record.dedupeHash))
+        .toMatchObject({ expiresAtMs });
+      const restored = ExternalProspectCache.fromSnapshot(lateSnapshot, HMAC_SECRET, { nowMs: expiresAtMs });
+      expect(restored.getForApp("slop", up.record.dedupeHash)).toBeUndefined();
+      expect(await restored.upsertProspect({ ...uncontacted, nowMs: expiresAtMs }))
+        .toEqual({ ok: false, reason: "suppressed", dedupeHash: up.record.dedupeHash });
+      expect(restored.exportSnapshot().tombstones).toContainEqual(expect.objectContaining({
+        dedupeHash: up.record.dedupeHash, reason: "expired", permanent: false, suppressUntilMs: expiresAtMs + 30 * DAY,
+      }));
+      for (const consentState of ["none", "intro_future_optin"] as const) {
+        const retryCache = ExternalProspectCache.fromSnapshot(snapshot, HMAC_SECRET);
+        expect(await retryCache.upsertProspect({ ...uncontacted, consentState, nowMs: expiresAtMs }))
+          .toEqual({ ok: false, reason: "expired", dedupeHash: up.record.dedupeHash });
+        expect(retryCache.getForApp("slop", up.record.dedupeHash)).toBeUndefined();
+        expect(retryCache.exportSnapshot().tombstones).toContainEqual(expect.objectContaining({
+          dedupeHash: up.record.dedupeHash, reason: "expired", permanent: false, suppressUntilMs: expiresAtMs + 30 * DAY,
+        }));
+      }
+      const declinedCache = ExternalProspectCache.fromSnapshot(snapshot, HMAC_SECRET);
+      expect(declinedCache.sweepExpired(expiresAtMs)).toContain(up.record.dedupeHash);
+      expect((await declinedCache.upsertProspect({
+        ...uncontacted, phoneE164: undefined, consentState: "declined", nowMs: expiresAtMs + 1,
+      })).ok).toBe(false);
+      expect(declinedCache.exportSnapshot().tombstones).toContainEqual(expect.objectContaining({
+        dedupeHash: up.record.dedupeHash, phoneHash: up.record.phoneHash, reason: "declined", permanent: true,
+      }));
+      expect(declinedCache.isSuppressed(up.record.dedupeHash, undefined, expiresAtMs + 31 * DAY)).toBe(true);
+      const purged = cache.sweepExpired(expiresAtMs);
       expect(purged).toContain(up.record.dedupeHash);
-      expect(cache.isSuppressed(up.record.dedupeHash, undefined, t0 + 25 * DAY)).toBe(true);
-      expect(cache.isSuppressed(up.record.dedupeHash, undefined, t0 + 60 * DAY)).toBe(false);
+      expect(cache.getForApp("slop", up.record.dedupeHash)).toBeUndefined();
+      expect(cache.isSuppressed(up.record.dedupeHash, undefined, expiresAtMs + 30 * DAY - 1)).toBe(true);
+      expect(cache.isSuppressed(up.record.dedupeHash, undefined, expiresAtMs + 30 * DAY)).toBe(false);
     }
 
     // triggerPersonaKillSwitch does NOT mutate caller's tickets array
@@ -648,7 +693,17 @@ describe("Pass 2 Core Meetup Hardening", () => {
     expect(declined).not.toContain("timing/logistics");
     expect(validateMatchmakerOutboundScript(declined, { onApp: true })).toEqual([]);
 
-    expect(validateMatchmakerOutboundScript(buildQualificationAgeRedLineScript(), { onApp: true })).toEqual([]);
+    const qualStandard = buildQualificationAgeRedLineScript();
+    const qualCasual = buildQualificationAgeRedLineScript({ tone: "casual" });
+    expect(validateMatchmakerOutboundScript(qualStandard, { onApp: true })).toEqual([]);
+    expect(validateMatchmakerOutboundScript(qualCasual, { onApp: true })).toEqual([]);
+    expect(qualStandard).toMatch(/18\+/);
+    expect(qualStandard.toLowerCase()).toContain("dealbreakers");
+    expect(qualCasual).toMatch(/18\+/);
+    expect(qualCasual.toLowerCase()).toContain("dealbreakers");
+    expect(parseExternalProspectReply("I'm 17 and sober").underage).toBe(true);
+    expect(parseExternalProspectReply("I'm 15 minutes away").underage).toBe(false);
+    expect(parseExternalProspectReply("Yep I'm 27, vegetarian and sober").confirmedAdult18Plus).toBe(true);
     expect(validateMatchmakerOutboundScript(buildSmsOptInScript("she's"), { onApp: true, firstContact: true })).toEqual([]);
 
     const gate = {
@@ -680,7 +735,94 @@ describe("Pass 2 Core Meetup Hardening", () => {
     }
 
     expect(clampSms("a".repeat(400), undefined, 360).length).toBeLessThanOrEqual(360);
+    const clampedEmoji = clampSms(`${"a".repeat(356)}\u{1F680}${"b".repeat(20)}`, undefined, 360);
+    expect(clampedEmoji).toBe(`${"a".repeat(356)}...`);
+    expect(clampedEmoji.isWellFormed()).toBe(true);
+    expect(clampedEmoji.length).toBeLessThanOrEqual(360);
+    const clampedSpacedEmoji = clampSms(`${"a".repeat(355)} \u{1F680}${"b".repeat(20)}`, undefined, 360);
+    expect(clampedSpacedEmoji).toBe(`${"a".repeat(355)}...`);
+    expect(clampedSpacedEmoji.isWellFormed()).toBe(true);
     expect(styleViolations("Looks great.")).toEqual([]);
+  });
+
+  describe("cached external prospect retention", () => {
+    const prospect = {
+      id: "p-hard-cutoff",
+      city: "sf",
+      sourcePlatform: "hinge",
+      assignedPersona: new CityMatchmakerRegistry().getPersonaById("sf-f")!,
+      platformHandleKey: "hard-cutoff",
+      firstName: "Jordan",
+      statedAge: 30,
+      gender: "man",
+      seeks: ["woman"],
+      neighborhood: "SoMa",
+      rawFacets: { interest: "coffee" },
+      consentState: "none",
+      nowMs: Date.UTC(2026, 10, 20, 12),
+    } satisfies UpsertExternalProspectInput;
+
+    test.each([
+      { consentState: "none", days: 14 },
+      { consentState: "intro_single_only", days: 30 },
+      { consentState: "intro_future_optin", days: 60 },
+    ] as const)("keeps $consentState retries within the $days-day cutoff", async ({ consentState, days }) => {
+      const cache = new ExternalProspectCache(HMAC_SECRET);
+      const input = { ...prospect, consentState };
+      const first = await cache.upsertProspect(input);
+      if (!first.ok) throw new Error(first.reason);
+      const { dedupeHash } = first.record;
+      const cutoff = input.nowMs + days * DAY;
+
+      expect.soft(await cache.upsertProspect({ ...input, nowMs: cutoff - 1 })).toMatchObject({
+        ok: true, record: { expiresAtMs: cutoff },
+      });
+      expect.soft(cache.sweepExpired(cutoff - 1)).toEqual([]);
+      expect.soft(cache.sweepExpired(cutoff)).toEqual([dedupeHash]);
+      expect.soft(cache.getForApp("slop", dedupeHash)).toBeUndefined();
+      expect(cache.exportSnapshot().tombstones).toMatchObject([
+        { dedupeHash, reason: "expired", permanent: false, suppressUntilMs: cutoff + 30 * DAY },
+      ]);
+    });
+
+    test("changes the cutoff when consent changes before expiry and refuses revival at expiry", async () => {
+      const cutoff = prospect.nowMs + 14 * DAY;
+      const cache = new ExternalProspectCache(HMAC_SECRET);
+      const uncontacted = await cache.upsertProspect(prospect);
+      if (!uncontacted.ok) throw new Error(uncontacted.reason);
+      const snapshot = cache.exportSnapshot();
+      const optedIn = { ...prospect, consentState: "intro_future_optin" } satisfies UpsertExternalProspectInput;
+
+      expect.soft(await cache.upsertProspect({ ...optedIn, nowMs: cutoff - 1 })).toMatchObject({
+        ok: true, record: { expiresAtMs: prospect.nowMs + 60 * DAY },
+      });
+      const retryAtExpiry = ExternalProspectCache.fromSnapshot(snapshot, HMAC_SECRET, { nowMs: cutoff - 1 });
+      expect.soft(await retryAtExpiry.upsertProspect({ ...optedIn, nowMs: cutoff })).toMatchObject({ ok: false });
+      const restoredAtExpiry = ExternalProspectCache.fromSnapshot(snapshot, HMAC_SECRET, { nowMs: cutoff });
+      for (const expired of [retryAtExpiry, restoredAtExpiry]) {
+        expect.soft(expired.getForApp("slop", uncontacted.record.dedupeHash)).toBeUndefined();
+        expect(expired.exportSnapshot().tombstones).toMatchObject([
+          { reason: "expired", permanent: false, suppressUntilMs: cutoff + 30 * DAY },
+        ]);
+      }
+    });
+
+    test("purges an existing prospect and keeps permanent suppression when they disclose a minor age", async () => {
+      const cache = new ExternalProspectCache(HMAC_SECRET);
+      const admitted = await cache.upsertProspect({ ...prospect, phoneE164: "+12025550163" });
+      if (!admitted.ok) throw new Error(admitted.reason);
+      const { dedupeHash, phoneHash } = admitted.record;
+      const disclosedAt = prospect.nowMs + HOUR;
+
+      expect(await cache.upsertProspect({ ...prospect, statedAge: 17, nowMs: disclosedAt })).toMatchObject({ ok: false });
+      expect.soft(cache.getForApp("slop", dedupeHash)).toBeUndefined();
+      const { prospects, tombstones } = cache.exportSnapshot();
+      expect.soft(prospects).toEqual([]);
+      expect.soft(tombstones).toMatchObject([
+        { dedupeHash, phoneHash, reason: "underage", suppressedAtMs: disclosedAt, permanent: true },
+      ]);
+      expect(cache.isSuppressed("different-prospect", phoneHash, disclosedAt + 61 * DAY)).toBe(true);
+    });
   });
 
   test("slop/score.ts does not treat heavy_drinker as non-drinker and never lets overrides silence sobriety", () => {
@@ -711,5 +853,97 @@ describe("Pass 2 Core Meetup Hardening", () => {
     expect(overridden.anyStrictSober).toBe(true);
     expect(overridden.anyNonDrinker).toBe(true);
     expect(dateActivity(sober, partner, { anyStrictSober: false })).toBe("coffee");
+  });
+
+  test("teen safety: alcohol-centric venues are never all-ages, minors force strictSober, externalMatchmaker enforces 14d no-consent TTL, and noShowDecision pings late before notifying waiter", () => {
+    const baseCafe = ALL_SEED_VENUES.find(v => v.city === "sf" && v.allAges === true && !v.isBarOnly && !v.isAlcoholCentric)!;
+    const deceptiveBrewery: VenueRecord = {
+      ...baseCafe,
+      id: "sf-deceptive-brewery",
+      name: "Family Taproom & Brewery",
+      category: "brewery",
+      allAges: true,
+      isBarOnly: false,
+      isAlcoholCentric: true,
+      alcoholOptional: true,
+      ageMin: 0,
+    };
+
+    expect(isVenueAllAges(deceptiveBrewery)).toBe(false);
+    expect(isVenueAlcoholCentric(deceptiveBrewery)).toBe(true);
+
+    const startMs = fromLocal(2026, 11, 21, 14, CITY_TZ.sf);
+    const teenPrefs = [
+      { memberId: "t1", age: 16, drinksAlcohol: true, strictSober: false, vegetarian: false, vegan: false, wheelchairNeeded: false, maxBudgetTier: 2 as const, visitedVenueIds: [], rejectedVenueIds: [] },
+      { memberId: "t2", age: 17, drinksAlcohol: true, strictSober: false, vegetarian: false, vegan: false, wheelchairNeeded: false, maxBudgetTier: 2 as const, visitedVenueIds: [], rejectedVenueIds: [] },
+    ];
+    const ranked = rankVenuesForMatch([deceptiveBrewery, baseCafe], {
+      city: "sf",
+      memberAreas: [baseCafe.neighborhood, baseCafe.neighborhood],
+      members: teenPrefs,
+      startMs,
+      mode: "group",
+      app: "friends",
+      teenFriendAllowed: true,
+    }, startMs);
+    expect(ranked.some(r => r.venue.id === deceptiveBrewery.id)).toBe(false);
+    expect(ranked.some(r => r.venue.id === baseCafe.id)).toBe(true);
+
+    // externalMatchmaker: prospectConsentNone (0) enforces 14-day TTL matching prospectCacheTtlDays(0) == 14
+    const baseContact = {
+      statedAge: 29,
+      reviewApproved: true,
+      personaDisclosed: true,
+      passedLeakAndClefGuard: true,
+      optedOut: false,
+      declined: false,
+      suppressed: false,
+      isSmsHandoff: false,
+      hasLoggedOffAppConsent: false,
+      personaStatus: personaStatusActive,
+      dailyOutboundCount: 0,
+      dailyOutboundCap: 10,
+      evasionAttempt: false,
+      memberHeld: false,
+      prospectHeld: false,
+      memberBanned: false,
+      prospectBanned: false,
+      personaMatchesLock: true,
+      consentState: prospectConsentNone,
+      draftText: "hey alex — local matchmaker in sf, mind if i set up an intro?",
+    };
+    expect(evaluateContactExternalProspect({ ...baseContact, cacheAgeDays: 14 })).toBe(true);
+    expect(evaluateContactExternalProspect({ ...baseContact, cacheAgeDays: 15 })).toBe(false);
+
+    expect(noShowDecision(20, true, false, false, false)).toBe("ping_late");
+    expect(noShowDecision(20, true, false, true, false)).toBe("notify_waiting");
+    expect(noShowDecision(20, true, false, true, true)).toBe("none");
+  });
+
+  test("executeExternalEventRequest restricts hosts to canonical Luma/Meetup or dev loopback and disables redirects", async () => {
+    const redirects: Array<RequestRedirect | undefined> = [];
+    const fetchImpl: typeof fetch = async (_input, init) => {
+      redirects.push(init?.redirect);
+      return new Response("{}", { status: 200 });
+    };
+    for (const url of [
+      "https://169.254.169.254/latest/meta-data/",
+      "https://10.0.0.1/v1/events/create",
+      "https://evil.example/v1/events/create",
+      "http://127.0.0.1:45555/v1/events/create",
+    ]) {
+      const res = await executeExternalEventRequest(
+        { url, method: "POST", headers: {}, body: {} },
+        { fetchImpl, env: { PLATFORM_ENV: "production" } },
+      );
+      expect(res).toEqual({ ok: false, status: 0, reason: "invalid_request_url" });
+    }
+    expect(redirects).toEqual([]);
+    const ok = await executeExternalEventRequest(
+      { url: "https://public-api.luma.com/v1/events/create", method: "POST", headers: {}, body: {} },
+      { fetchImpl, env: { PLATFORM_ENV: "production" } },
+    );
+    expect(ok.ok).toBe(true);
+    expect(redirects).toEqual(["error"]);
   });
 });

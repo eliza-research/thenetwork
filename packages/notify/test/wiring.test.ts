@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { randomUUID } from "node:crypto";
 import { SQL } from "../../core/src/runtime/postgres.ts";
 import { SimClock } from "../../core/src/clock.ts";
-import { applySchema, devPgUp, DEV_PG_PORT } from "../../db/dev-pg.ts";
+import { cloneTestDb, DEV_PG_PORT } from "../../db/dev-pg.ts";
 import { pgAvailable } from "../../../apps/observatory/test/pg.ts";
 import { OutboundQueue, recipientWindowHasher } from "../../blooio/src/outbound-queue.ts";
 import type { ChannelAdapter, SendRequest } from "../../blooio/src/types.ts";
@@ -55,10 +55,8 @@ const req = (personId: string, subjectId: string, summary = "Dinner at 7 is conf
 
 describe.skipIf(!pgAvailable)("notify + the Postgres outbound queue", () => {
   beforeAll(async () => {
-    await devPgUp();
     admin = new SQL({ url: `postgres://${user}@127.0.0.1:${DEV_PG_PORT}/postgres`, max: 1 });
-    await admin.unsafe(`create database ${db}`);
-    await applySchema(url, { lockTimeout: "5s" });
+    await cloneTestDb(db);
     sql = new SQL({ url, max: 2 });
   }, 120_000);
   afterAll(async () => {

@@ -130,7 +130,6 @@ export class PgTrajectoryKeyRing implements TrajectoryKeyRing {
   private readonly sql: SQL;
   private readonly kek: Buffer;
   private readonly clock: Clock;
-  private readonly cache = new Map<string, { version: number; key: Buffer }>();
 
   constructor(options: { sql: SQL; masterKey: string; clock: Clock }) {
     this.sql = options.sql;
@@ -144,9 +143,13 @@ export class PgTrajectoryKeyRing implements TrajectoryKeyRing {
       const dekRef = `${SYS_KEY_PREFIX}${subject.dayKey}`;
       return { dekRef, key: deriveSystemDayKey(this.kek, subject.dayKey) };
     }
-    const cached = this.cache.get(subject.personId);
-    if (cached) {
-      return { dekRef: `${PERSON_KEY_PREFIX}${subject.personId}:v${cached.version}`, key: cached.key };
+    const existing = await this.sql<{ key_version: number; wrapped_dek: Uint8Array }[]>`
+      select key_version, wrapped_dek from analytics.trajectory_deks where person_id = ${subject.personId}::uuid`;
+    const found = existing[0];
+    if (found) {
+      const version = Number(found.key_version);
+      const key = unwrapDek(Buffer.from(found.wrapped_dek), this.kek, subject.personId);
+      return { dekRef: `${PERSON_KEY_PREFIX}${subject.personId}:v${version}`, key };
     }
     const freshDek = randomBytes(DEK_BYTES);
     const wrapped = wrapDek(freshDek, this.kek, subject.personId);
@@ -158,16 +161,15 @@ export class PgTrajectoryKeyRing implements TrajectoryKeyRing {
       returning key_version, wrapped_dek`;
     if (inserted.length === 1) {
       const version = Number(inserted[0]!.key_version);
-      this.cache.set(subject.personId, { version, key: freshDek });
       return { dekRef: `${PERSON_KEY_PREFIX}${subject.personId}:v${version}`, key: freshDek };
     }
-    const existing = await this.sql<{ key_version: number; wrapped_dek: Uint8Array }[]>`
+    freshDek.fill(0);
+    const raced = await this.sql<{ key_version: number; wrapped_dek: Uint8Array }[]>`
       select key_version, wrapped_dek from analytics.trajectory_deks where person_id = ${subject.personId}::uuid`;
-    const row = existing[0];
+    const row = raced[0];
     if (!row) return "redacted";
     const version = Number(row.key_version);
     const key = unwrapDek(Buffer.from(row.wrapped_dek), this.kek, subject.personId);
-    this.cache.set(subject.personId, { version, key });
     return { dekRef: `${PERSON_KEY_PREFIX}${subject.personId}:v${version}`, key };
   }
 
@@ -179,20 +181,15 @@ export class PgTrajectoryKeyRing implements TrajectoryKeyRing {
     }
     const parsed = parsePersonRef(dekRef);
     if (!parsed) return undefined;
-    const cached = this.cache.get(parsed.personId);
-    if (cached && cached.version === parsed.version) return cached.key;
     const rows = await this.sql<{ key_version: number; wrapped_dek: Uint8Array }[]>`
       select key_version, wrapped_dek from analytics.trajectory_deks
       where person_id = ${parsed.personId}::uuid and key_version = ${parsed.version}`;
     const row = rows[0];
     if (!row) return undefined;
-    const key = unwrapDek(Buffer.from(row.wrapped_dek), this.kek, parsed.personId);
-    this.cache.set(parsed.personId, { version: parsed.version, key });
-    return key;
+    return unwrapDek(Buffer.from(row.wrapped_dek), this.kek, parsed.personId);
   }
 
   async shredPerson(personId: string): Promise<void> {
-    this.cache.delete(personId);
     await this.sql`delete from analytics.trajectory_deks where person_id = ${personId}::uuid`;
   }
 }

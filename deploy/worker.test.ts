@@ -7,7 +7,9 @@ import * as Cloudflare from "@alchemy.run/cloudflare";
 import * as Test from "@alchemy.run/test/Vitest";
 import { expect } from "@effect/vitest";
 import * as Alchemy from "alchemy";
+import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as HttpClient from "effect/http/HttpClient";
 import { verifyProxyHeaders } from "../packages/platform/src/proxy.ts";
 import { hashAssetDirectory } from "../tools/vibestack/vibestack/alchemy.ts";
@@ -23,6 +25,7 @@ import {
   WRANGLER_VERSION,
 } from "./alchemy-sites.ts";
 import { RUN_WORKER_FIRST } from "./router.ts";
+import TheNetworkStack from "../alchemy.run.ts";
 
 const SITE_DIST = path.resolve(import.meta.dirname, "../sites/ntwrk.party/dist");
 const WORKER_MAIN = path.join(SITE_DIST, "_worker.js");
@@ -275,12 +278,30 @@ test(
         CLOUDFLARE_ACCOUNT_ID: " acc-123 ",
       }),
     ).toEqual({ kind: "cloudflare", accountId: "acc-123" });
-    expect(
+    expect(() =>
       resolveStateBackendConfig("production", "alchemy/thenetwork-sites/", {
         CLOUDFLARE_ACCOUNT_ID: "acc-123",
         R2_STATE_BUCKET: "",
         R2_STATE_ACCESS_KEY_ID: "",
         R2_STATE_SECRET_ACCESS_KEY: "",
+      }),
+    ).toThrow(/requires durable Alchemy state/);
+    expect(() =>
+      resolveStateBackendConfig("staging", "alchemy/thenetwork-sites/", {
+        CLOUDFLARE_ACCOUNT_ID: "acc-123",
+        R2_STATE_BUCKET: "alchemy-state",
+        R2_STATE_ACCESS_KEY_ID: "key-id",
+      }),
+    ).toThrow(/requires durable Alchemy state/);
+    expect(
+      resolveStateBackendConfig("production", "alchemy/thenetwork-sites/", {
+        CLOUDFLARE_ACCOUNT_ID: "acc-123",
+        ALCHEMY_ALLOW_LOCAL_STATE: "1",
+      }),
+    ).toEqual({ kind: "local" });
+    expect(
+      resolveStateBackendConfig("staging", "alchemy/thenetwork-sites/", {
+        ALCHEMY_ALLOW_LOCAL_STATE: "1",
       }),
     ).toEqual({ kind: "local" });
   }),
@@ -499,5 +520,120 @@ test(
     const wfMatch = workflow.match(/^\s+WRANGLER_VERSION:\s*"([^"]+)"$/m);
     expect(shMatch?.[1]).toBe(WRANGLER_VERSION);
     expect(wfMatch?.[1]).toBe(WRANGLER_VERSION);
+  }),
+);
+
+test(
+  "serves /_t telemetry, /r/* shortlinks, and /t/<token> update handoff in workerd",
+  Effect.gen(function* () {
+    const { signedUrl } = yield* stack;
+    const base = signedUrl.replace(/\/$/, "");
+
+    const okTelemetry = yield* Effect.promise(() =>
+      fetch(`${base}/_t`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          origin: base,
+        },
+        body: JSON.stringify({ event: "site_visit", path: "/" }),
+      }),
+    );
+    expect(okTelemetry.status).toBe(204);
+    expect(okTelemetry.headers.get("cache-control")).toBe("no-store");
+
+    const piiTelemetry = yield* Effect.promise(() =>
+      fetch(`${base}/_t`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          origin: base,
+        },
+        body: JSON.stringify({ event: "site_visit", ref: "alice@example.com" }),
+      }),
+    );
+    expect(piiTelemetry.status).toBe(400);
+
+    const crossSiteTelemetry = yield* Effect.promise(() =>
+      fetch(`${base}/_t`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "sec-fetch-site": "cross-site",
+          origin: "https://evil.example",
+        },
+        body: JSON.stringify({ event: "site_visit" }),
+      }),
+    );
+    expect(crossSiteTelemetry.status).toBe(403);
+
+    const qrRes = yield* Effect.promise(() => fetch(`${base}/r/EVT-NYC-1`, { redirect: "manual" }));
+    expect(qrRes.status).toBe(302);
+    expect(qrRes.headers.get("location")).toBe("/?qr=EVT-NYC-1");
+    expect(qrRes.headers.get("cache-control")).toBe("no-store");
+
+    const handoffToken = "T-234ABC";
+    const handoffRes = yield* Effect.promise(() => fetch(`${base}/t/${handoffToken}`, { redirect: "manual" }));
+    expect(handoffRes.status).toBe(200);
+    expect(handoffRes.headers.get("cache-control")).toBe("no-store");
+    expect(handoffRes.headers.get("content-security-policy")).toContain("frame-ancestors 'none'");
+    expect(handoffRes.headers.get("x-robots-tag")).toBe("noindex, nofollow");
+    expect(yield* Effect.promise(() => handoffRes.text())).toContain(handoffToken);
+  }),
+);
+
+test(
+  "alchemy.run.ts registers R2 buckets, Observatory worker, and fails closed when OBSERVATORY_ENABLED=true lacks OBSERVATORY_RUNTIME_CONFIG",
+  Effect.gen(function* () {
+    const prevEnabled = process.env.OBSERVATORY_ENABLED;
+    const prevConfig = process.env.OBSERVATORY_RUNTIME_CONFIG;
+    const prevLocalState = process.env.ALCHEMY_ALLOW_LOCAL_STATE;
+    try {
+      process.env.ALCHEMY_ALLOW_LOCAL_STATE = "1";
+      process.env.OBSERVATORY_ENABLED = "true";
+      delete process.env.OBSERVATORY_RUNTIME_CONFIG;
+      const missingExit = yield* TheNetworkStack.pipe(
+        Effect.provideService(Alchemy.Stage, "staging"),
+        Effect.exit,
+      );
+      expect(Exit.isFailure(missingExit)).toBe(true);
+      if (Exit.isFailure(missingExit)) {
+        expect(Cause.pretty(missingExit.cause)).toMatch(/OBSERVATORY_RUNTIME_CONFIG/);
+      }
+
+      process.env.OBSERVATORY_RUNTIME_CONFIG = JSON.stringify({ PLATFORM_ENV: "staging" });
+      const compiled = yield* TheNetworkStack.pipe(
+        Effect.provideService(Alchemy.Stage, "staging"),
+      );
+      expect(Object.keys(compiled.resources)).toEqual(
+        expect.arrayContaining([
+          "Pages_ntwrk",
+          "Pages_slop",
+          "Pages_peon",
+          "Pages_friends",
+          "PhotosBucket",
+          "BackupsBucket",
+          "Observatory",
+        ]),
+      );
+      expect(compiled.resources.PhotosBucket?.Props).toMatchObject({
+        name: "ntwrk-photos-staging",
+        publicAccess: false,
+      });
+      expect(compiled.resources.BackupsBucket?.Props).toMatchObject({
+        name: "ntwrk-backups-staging",
+        publicAccess: false,
+      });
+      const obsEnv = (compiled.resources.Observatory?.Props as { env?: Record<string, unknown> } | undefined)?.env;
+      expect(obsEnv).toBeDefined();
+      expect("OBSERVATORY_RUNTIME_CONFIG" in (obsEnv ?? {})).toBe(true);
+    } finally {
+      if (prevEnabled === undefined) delete process.env.OBSERVATORY_ENABLED;
+      else process.env.OBSERVATORY_ENABLED = prevEnabled;
+      if (prevConfig === undefined) delete process.env.OBSERVATORY_RUNTIME_CONFIG;
+      else process.env.OBSERVATORY_RUNTIME_CONFIG = prevConfig;
+      if (prevLocalState === undefined) delete process.env.ALCHEMY_ALLOW_LOCAL_STATE;
+      else process.env.ALCHEMY_ALLOW_LOCAL_STATE = prevLocalState;
+    }
   }),
 );

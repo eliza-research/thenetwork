@@ -88,21 +88,21 @@ Provide credentials phase by phase. Every live send/billing/device switch is **f
 - [ ] `LT-CORE-03` `[AUTO-LIVE]` `[P0]` Review & Engine Judge daily budget/request caps + UTC midnight reset
 - [ ] `LT-CORE-04` `[AUTO-LIVE]` `[P0]` Engine Judge (`recommenderLLM`) live candidate ranking + `vampire_extraction`/`league_mismatch`
 - [ ] `LT-CORE-05` `[AUTO-LIVE]` `[P0]` `llmUnderstand` diverse personas (Spanish/ESL, Gen-Z, 60+, >1500-char rambler, prompt injection)
-- [ ] `LT-CORE-06` `[AUTO-LIVE]` `[P0]` Venue Top-1 suggestion, `rerankTopVenuesWithLLM` & 3 red-line pivots (`sober`/`wheelchair`/`noise`)
+- [ ] `LT-CORE-06` `[AUTO-LIVE]` `[P0]` Five-city venue Top-1 rerank and two signed replacements. The third objection records the reason and privately asks for a public spot or pause. LT-EXT-19 and LT-CORE-24 track the staged checks.
 - [ ] `LT-CORE-07` `[AUTO-LIVE]` `[P2]` External venue discovery (Google Places + Yelp) & pre-recommend open-status check
 - [ ] `LT-CORE-08` `[AUTO-LIVE]` `[P0]` Workers AI `WorkersAIClefRater` photo rating (`adultsOnly` guard, group reject, >4 MiB reject)
 - [ ] `LT-CORE-09` `[AUTO-LIVE]` `[P0]` Workers AI `clefRelayClassifierFromEnv` relay moderation (6 buckets, PII mask, severe auto-block, fail-closed timeout)
 - [ ] `LT-CORE-10` `[AUTO-LIVE]` `[P0]` Workers AI `photo-screen.ts` NSFW & contact-info overlay gate + SHA-256 cache + fail-closed timeout
 - [ ] `LT-CORE-11` `[AUTO-LIVE]` `[P0]` Age policy `<13` refusal, purge, numeric floor & youngest-reading-wins (no false trigger on quoted age)
-- [ ] `LT-CORE-12` `[AUTO-LIVE]` `[P0]` Teen policy (`13-17`) guardrails across all 4 apps + `POST /teen-intros` kill switch & admin-only restore
+- [ ] `LT-CORE-12` `[SEMI-AUTO]` `[P0]` Teen policy (`13-17`) guardrails across all 4 apps, `POST /teen-intros` stop and admin-only restore. Run the named local PostgreSQL checks and record current live strict minor review receipts from signed Friends and ntwrk fixtures.
 - [ ] `LT-CORE-13` `[AUTO-LIVE]` `[P0]` All 4 apps & 5 cities routing, waitlist vs `nyc` active, TZ, transit barriers & RLS isolation
-- [ ] `LT-CORE-14` `[AUTO-LIVE]` `[P0]` 1:1 matching: `parallel` vs `wanter_first` probe order + LeakGuard counter-proposal relay
+- [ ] `LT-CORE-14` `[AUTO-LIVE]` `[P0]` Engine and requester introductions wait for the first answer and relay one separately accepted counter time without revealing identities.
 - [ ] `LT-CORE-15` `[AUTO-LIVE]` `[P0]` `silentPartnerVenueSwap` pre-reveal & scheduling swap (zero private red-line leak)
 - [ ] `LT-CORE-16` `[AUTO-LIVE]` `[P1]` Booked reveal & dual `.ics` calendar invite paths (`/cal/:token.ics` + `/api/calendar/invite`)
 - [ ] `LT-CORE-17` `[AUTO-LIVE]` `[P0]` Group plans: `openTable: true`, 3→2 opt-in pivot & `friends` 1-slot bare-`"yes"` acceptance
 - [ ] `LT-CORE-18` `[AUTO-LIVE]` `[P0]` Day-of coordination: `pre_brief`, arrival relay, 75s group digest & `sanitizeArrivalCue` PII scrub
 - [ ] `LT-CORE-19` `[AUTO-LIVE]` `[P0]` Day-of `venue_full` / `venue_closed` backup pivot & quarantine (adult + teen all-ages check)
-- [ ] `LT-CORE-20` `[AUTO-LIVE]` `[P0]` No-show ping/release, natural post-meetup feedback & `second_encounter` generation
+- [ ] `LT-CORE-20` `[AUTO-LIVE]` `[P0]` Signed no-show timing, private feedback, seeded venue priors and distinct `second_encounter` booking. Link the live repeat review and the staged `LT-EXT-23` delivery receipt after the local run.
 - [ ] `LT-CORE-21` `[SEMI-AUTO]` `[P1]` `slop.date` R2 photo upload, naming, consent relay, device-bound view link, `PHOTO LINK` rotation & take-back
 - [ ] `LT-CORE-22` `[AUTO-LIVE]` `[P0]` `peon.biz` employer verification, `POST /postings`, work intro & `POST /postings/:id/close`
 - [ ] `LT-CORE-23` `[AUTO-LIVE]` `[P0]` Emergency panic (`statesImmediateDanger`), arrival halt & staff safety hold/ban/lift/close
@@ -198,7 +198,7 @@ Provide credentials phase by phase. Every live send/billing/device switch is **f
 - [ ] `LT-EXT-20` `[AUTO-LIVE]` `[P2]` Cross-app concurrent capacity holds (`platform.venue_concurrent_holds` advisory lock, release, expiry)
 - [ ] `LT-EXT-21` `[SEMI-AUTO]` `[P2]` Live T-75m pre-brief, arrival relay (early late, PII strip, 75s group digest), panic halt & teen `minor_policy`
 - [ ] `LT-EXT-22` `[SEMI-AUTO]` `[P2]` Day-of `venue_full` (0 quarantine) vs `venue_closed` (`suspect_closed` -> `closed_permanent`) backup pivot
-- [ ] `LT-EXT-23` `[SEMI-AUTO]` `[P2]` No-show escalation (T+12m / T+18m / T+45m `member_reliability`) & natural rescheduling + DST guard
+- [ ] `LT-EXT-23` `[SEMI-AUTO]` `[P2]` T+12m no-show ping, T+18m waiting notice, no provisional no-show at T+45m, and provisional `member_reliability` on the first tick at or after T+46m if someone arrived, the group has not met, and a confirmed participant is still missing. Natural rescheduling and DST guard.
 - [ ] `LT-EXT-24` `[AUTO-LIVE]` `[P2]` `PgMeetupStore` restart persistence (`0098`–`0102`), staff routes & `GET /ops/cities` readiness
 
 ### Suite 7 (`mkt`) — Marketing Engine (26 Cases)

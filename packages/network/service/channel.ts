@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { SQL } from "../../core/src/runtime/postgres.ts";
 import { DAY, MINUTE, isBusinessDomain, isCity, isDatingDomain, isFriendshipDomain, type Category, type City, type MemberId, type Presence, type TimeOption, type WorkIntroState } from "@thenetwork/core";
 import { plans } from "@thenetwork/engine";
@@ -6,7 +7,7 @@ import { noShowPingLateMin } from "../../core/src/generated/meetupArrival.ts";
 import { interruptionFeedbackPrefix } from "../src/interruption-feedback.ts";
 import { canBeMatched } from "../../core/src/policy.ts";
 import { cleanPhrase } from "../../core/src/smsCopy.ts";
-import { RESCHEDULE_QUEUE_PREFIX, rescheduleNoticeCurrent, rescheduleUpdateKey, rescheduleUpdatePrefix } from "../src/rescheduling.ts";
+import { RESCHEDULE_QUEUE_PREFIX, rescheduleNoticeCurrent, rescheduleOfferKey, rescheduleUpdateKey, rescheduleUpdatePrefix, VENUE_SWAP_PREFIX, venueSwapUpdateKey } from "../src/rescheduling.ts";
 import { OutboundQueue, WAITING, type AppChecks, type ClaimCheck, type MessageKind, type QueueRow, type RecipientCheck } from "../../blooio/src/outbound-queue.ts";
 import { ChannelSendError, type Clock, type ChannelAdapter as ProviderAdapter, type StatusUpdate } from "../../blooio/src/types.ts";
 import type { NetworkRuntime } from "./runtime.ts";
@@ -17,7 +18,7 @@ import { cofounderDeliveryIdPrefix } from "../../core/src/generated/cofounderDis
 import { bookingNoticeRosterCurrent, originalBookingNoticeCurrent } from "../../core/src/generated/meetingReschedule.ts";
 import { bookingNoticePending, bookingNoticeReceived, bookingNoticeReceiptMayArrive, bookingNoticeRetryMs, dayBeforeReminderEndMs, meetingFeedbackPrefix, meetingFeedbackWindow, queuedBookingCancellationClaim, queuedMeetingFeedbackClaim, queuedReminderClaim, settlementDelayMs } from "../../core/src/generated/meetingSettlement.ts";
 import { lateArrivalDeliveryPrefix } from "../../core/src/generated/groupLateArrival.ts";
-import { evaluateMeetupPhase, noShowPingDeliveryKey, noShowPingDeliveryPrefix, noShowPingText } from "../src/meetup-coord.ts";
+import { deferredNoShowPingKey, evaluateMeetupPhase, noShowPingDeliveryKey, noShowPingDeliveryPrefix, noShowPingText, type MeetupCoordRecord } from "../src/meetup-coord.ts";
 import { isPanicHaltedState } from "../src/relay.ts";
 import { parseLateArrivalDeliveryId } from "../src/group-late-arrival.ts";
 import { bookedCancellationAllowed, bookedCancellationPrefix, bookedDropNoticeAllowed, bookedDropNoticePrefix, closedOpportunityRowStale, queuedProbePolicy } from "../../core/src/generated/outboundAdmission.ts";
@@ -37,12 +38,16 @@ import { lockPublicEventContact, publicEventContactAdmission } from "./public-ev
 import { lockPeerOpportunityContact, peerOpportunityContactRestricted } from "./peer-opportunity-admission.ts";
 import { approvedVenueBookingLink, venueBookingNoticeBase, venueBookingNoticeKey } from "../src/venue-booking-link.ts";
 import { friendsPlanOfferedWindows, friendsPlanProbeDeliveryKey, friendsPlanTimeOptions } from "../src/friends-plan-time-choice.ts";
-import { localDateParts, NY, tzForCity } from "../src/outreach.ts";
+import { BOOKING_GAP } from "../src/plans.ts";
+import { localDateParts, tzForCity } from "../src/outreach.ts";
 
 /** The apps' own domains: the Network's fixed copy names them ("you're in friends.help and peon.biz"), so the contact check allows them. */
 const OWN_DOMAINS = Object.values(APPS).flatMap(a => [`https://${a.domain}`, `www.${a.domain}`, a.domain]);
 
 type TerminalNotice = "acceptance" | "booking";
+
+const bookedNear = (starts: number[] | null, at: number): boolean =>
+  Array.isArray(starts) && starts.some(start => Math.abs(start - at) < BOOKING_GAP);
 
 async function rescheduleAdmission(tx: SQL, row: QueueRow, runtimeId: string, now: number): Promise<RecipientCheck> {
   const refused: RecipientCheck = { ok: false, reason: "reschedule_changed" };
@@ -52,7 +57,15 @@ async function rescheduleAdmission(tx: SQL, row: QueueRow, runtimeId: string, no
   if (!booking) return refused;
   const accepted = new Set(booking.status.filter(([, status]) => status === "yes").map(([id]) => id));
   const roster = [...new Set(booking.participants.filter(id => accepted.has(id)))].sort();
-  return rescheduleNoticeCurrent({ ...booking, current: booking.stage === "scheduled" }, roster, row.memberId, row.id, now)
+  const draft = booking.reschedule;
+  const rosterBookedStarts = draft && row.id === rescheduleOfferKey(draft, row.memberId)
+    ? saved.state.opps
+        .filter(opp => opp.id !== booking.id && opp.stage === "scheduled" && opp.meetingAt !== undefined
+          && opp.status.some(([id, status]) => status === "yes" && roster.includes(id)))
+        .map(opp => opp.meetingAt!)
+    : null;
+  const bookedNearProposed = !!draft && bookedNear(rosterBookedStarts, draft.proposedAt);
+  return rescheduleNoticeCurrent({ ...booking, current: booking.stage === "scheduled" }, roster, row.memberId, row.id, now, !bookedNearProposed)
     ? { ok: true } : refused;
 }
 
@@ -212,6 +225,10 @@ async function waitingNoticeAdmission(tx: SQL, row: QueueRow, runtimeId: string,
   return msg ? { ok: true } : refused;
 }
 
+function noShowPingContextHash(id: string, meetup: MeetupCoordRecord): string {
+  return createHash("sha256").update(JSON.stringify([id, meetup.startMs, meetup.activeVenueId, meetup.firstArrivedAtMs ?? meetup.startMs])).digest("hex");
+}
+
 async function noShowPingAdmission(tx: SQL, row: QueueRow, runtimeId: string, now: number): Promise<RecipientCheck> {
   const refused = { ok: false, reason: "no_show_ping_changed" } as const;
   const keyed = row.id.startsWith(noShowPingDeliveryPrefix);
@@ -228,10 +245,16 @@ async function noShowPingAdmission(tx: SQL, row: QueueRow, runtimeId: string, no
     || opp?.stage !== "scheduled" || opp.meetingAt !== meetup.startMs
     || evaluateMeetupPhase(now, meetup.startMs, meetup.met) !== "active_arrival") return refused;
   const revision = opp.scheduleRevision ?? 0;
-  const current = keyed
-    ? row.id === noShowPingDeliveryKey(opp.id, row.memberId, revision)
-    : row.createdAt >= (meetup.firstArrivedAtMs ?? meetup.startMs) + noShowPingLateMin * MINUTE
+  if (!keyed) {
+    const current = !row.quietHeld && row.createdAt >= (meetup.firstArrivedAtMs ?? meetup.startMs) + noShowPingLateMin * MINUTE
       && evaluateMeetupPhase(row.createdAt, meetup.startMs) === "active_arrival";
+    return current ? { ok: true } : refused;
+  }
+  const quietKey = opp.teenRuleAt === undefined && opp.status.some(([id, status]) => id === row.memberId && status === "yes")
+    ? deferredNoShowPingKey(meetup, row.memberId, revision, now) : undefined;
+  const current = row.id === quietKey
+    || (row.id === noShowPingDeliveryKey(opp.id, row.memberId, revision)
+      && (!row.quietHeld || (quietKey !== undefined && row.admissionContextHash === noShowPingContextHash(row.id, meetup))));
   return current ? { ok: true } : refused;
 }
 
@@ -239,7 +262,7 @@ async function arrivalRelayAdmission(tx: SQL, row: QueueRow, runtimeId: string, 
   const refused = { ok: false, reason: "arrival_relay_changed" } as const;
   if ((row.kind !== "reply" && row.kind !== "transactional" && row.kind !== "proactive") || !row.memberId || !row.oppId) return refused;
   const parts = row.id.slice(arrivalRelayDeliveryPrefix.length).split(":");
-  if (parts.length < 3) return refused;
+  if (parts.length !== 4 && parts.length !== 5) return refused;
   let keyedOppId: string, keyedVenueId: string;
   try {
     keyedOppId = decodeURIComponent(parts[0]!);
@@ -252,6 +275,14 @@ async function arrivalRelayAdmission(tx: SQL, row: QueueRow, runtimeId: string, 
   if (isPanicHaltedState(saved?.state.relay, meetup.participants, row.oppId)) return refused;
   const phase = evaluateMeetupPhase(now, meetup.startMs, meetup.met);
   if (phase !== "pre_brief" && phase !== "active_arrival") return refused;
+  const booking = saved?.state.opps.find(o => o.id === row.oppId);
+  if (booking?.stage !== "scheduled" || booking.meetingAt !== meetup.startMs) return refused;
+  const revision = booking.scheduleRevision ?? 0;
+  const createdPhase = evaluateMeetupPhase(row.createdAt, meetup.startMs);
+  const current = parts.length === 5
+    ? parts[2] === `r${revision}`
+    : revision === 0 && (createdPhase === "pre_brief" || createdPhase === "active_arrival");
+  if (!current) return refused;
   const [msg] = await tx`select id from network.messages where app_id=${row.app} and id=${row.id} and member_id=${row.memberId}
     and opportunity_id=${row.oppId} and direction='outbound' and type='relay' and body=${row.text}`;
   return msg ? { ok: true } : refused;
@@ -447,17 +478,18 @@ type BookingReceiptRequest = { oppId: string; memberId: MemberId; revision: numb
 
 export async function currentBookingReceipts(tx: SQL, app: string, bookings: readonly BookingReceiptRequest[]): Promise<Map<number, BookingReceipt | undefined>> {
   const expected = bookings.map(({ oppId, memberId, revision, lane }, idx) => {
-    const key = rescheduleUpdateKey(oppId, revision, memberId);
+    const lanePrefix = lane === "Cofounder" ? `${cofounderDeliveryIdPrefix}reveal:` : "";
     return { idx, opp_id: oppId, member_id: memberId, kind: revision === 0 ? "proposal" : "scheduling",
-      notice_id: revision === 0 ? null : lane === "Cofounder" ? `${cofounderDeliveryIdPrefix}reveal:${key}` : key };
+      notice_id: revision === 0 ? null : `${lanePrefix}${rescheduleUpdateKey(oppId, revision, memberId)}`,
+      swap_id: revision === 0 ? null : `${lanePrefix}${venueSwapUpdateKey(oppId, revision, memberId)}` };
   });
   const notices = await tx<(BookingReceipt & { idx: number })[]>`select expected.idx, exact.status, exact.sent_at, exact.gateway_reply
-    from jsonb_to_recordset(${expected}::jsonb) as expected(idx int,opp_id text,member_id text,kind text,notice_id text)
+    from jsonb_to_recordset(${expected}::jsonb) as expected(idx int,opp_id text,member_id text,kind text,notice_id text,swap_id text)
     cross join lateral (
       select receipt.status,receipt.sent_at,notice.inbound_id is not null as gateway_reply from network.messages notice
       join platform.outbound receipt on receipt.app_id=notice.app_id and receipt.id=notice.id and receipt.member_id=notice.member_id
       where notice.app_id=${app} and notice.opportunity_id=expected.opp_id and notice.member_id=expected.member_id
-        and notice.direction='outbound' and notice.type=expected.kind and (expected.notice_id is null or notice.id=expected.notice_id)
+        and notice.direction='outbound' and notice.type=expected.kind and (expected.notice_id is null or notice.id in (expected.notice_id,expected.swap_id))
       order by notice.id limit 2 for share of receipt
     ) as exact`;
   const receipts = new Map<number, BookingReceipt | undefined>();
@@ -612,6 +644,7 @@ type StoredPlanProbe = {
   reviewed_options: plans.Plan["reviewedOptions"] | null; offered: TimeOption[] | null;
   pending_delivery: boolean | null; peer_id: MemberId | null; peer_stated: plans.StatedWindows | null;
   first_answer: string | null; first_picks: number[] | null; first_offered: TimeOption[] | null;
+  recipient_booked_starts: number[] | null; peer_booked_starts: number[] | null;
 };
 
 const sameTimeOption = (left: TimeOption, right: TimeOption): boolean =>
@@ -637,7 +670,7 @@ function claimPresent(presence: ClaimPresence, id: MemberId, from: number, to: n
 }
 
 /** A previously rendered offer can only go out with the exact, still-permitted choices. */
-function reviewedFriendPlanProbe(current: StoredPlanProbe, row: QueueRow, exactMessage: boolean, now: number, slotPresent: (slot: { start: number; end: number }) => boolean): RecipientCheck {
+function reviewedFriendPlanProbe(current: StoredPlanProbe, row: QueueRow, exactMessage: boolean, now: number, city: City, slotPresent: (slot: { start: number; end: number }) => boolean): RecipientCheck {
   const refused = { ok: false, reason: "plan_probe_changed" } as const;
   const invited = Array.isArray(current.invited) ? current.invited : [];
   const [first, second] = invited;
@@ -655,8 +688,10 @@ function reviewedFriendPlanProbe(current: StoredPlanProbe, row: QueueRow, exactM
   const allowed = friendsPlanOfferedWindows(reviewed, picks, slot => slot.start > now
     && plans.planWindowMatchesStated(current.stated ?? undefined, slot, now)
     && plans.planWindowMatchesStated(current.peer_stated ?? undefined, slot, now)
+    && !bookedNear(current.recipient_booked_starts, slot.start)
+    && !bookedNear(current.peer_booked_starts, slot.start)
     && slotPresent(slot));
-  const currentOptions = friendsPlanTimeOptions(reviewed, allowed, NY);
+  const currentOptions = friendsPlanTimeOptions(reviewed, allowed, tzForCity(city));
   let reviewedIndex = -1;
   for (const option of offered) {
     const index = currentOptions.findIndex(candidate => sameTimeOption(candidate, option));
@@ -741,7 +776,17 @@ async function probeAdmission(tx: SQL, row: QueueRow, rt: NetworkRuntime, now: n
       plan.plan->'reviewedOptions' as reviewed_options, plan.offered->${row.memberId}::text as offered,
       (member.awaiting->>'kind'='probe' and member.awaiting->>'oppId'=plan.id and member.awaiting->>'probeReceiptId'=${row.id}) as pending_delivery,
       peer.id as peer_id, peer.stated as peer_stated, plan."planRun"->'answers'->>(plan.plan->'invited'->>0) as first_answer,
-      plan.picks->(plan.plan->'invited'->>0) as first_picks, plan.offered->(plan.plan->'invited'->>0) as first_offered
+      plan.picks->(plan.plan->'invited'->>0) as first_picks, plan.offered->(plan.plan->'invited'->>0) as first_offered,
+      (select coalesce(jsonb_agg((booked->>'meetingAt')::double precision), '[]'::jsonb)
+        from jsonb_array_elements(saved.state->'opps') booked
+        where booked->>'id' <> plan.id and booked->>'stage' = 'scheduled' and booked ? 'meetingAt'
+          and jsonb_typeof(booked->'status') = 'array'
+          and exists (select 1 from jsonb_array_elements(booked->'status') st where st->>0 = member.id and st->>1 = 'yes')) as recipient_booked_starts,
+      (select coalesce(jsonb_agg((booked->>'meetingAt')::double precision), '[]'::jsonb)
+        from jsonb_array_elements(saved.state->'opps') booked
+        where booked->>'id' <> plan.id and booked->>'stage' = 'scheduled' and booked ? 'meetingAt'
+          and jsonb_typeof(booked->'status') = 'array'
+          and exists (select 1 from jsonb_array_elements(booked->'status') st where st->>0 = peer.id and st->>1 = 'yes')) as peer_booked_starts
     from network.network_state saved
     join lateral jsonb_to_recordset(saved.state->'opps') as plan(id text,stage text,review jsonb,"planRun" jsonb,plan jsonb,offered jsonb,picks jsonb) on plan.id=${row.oppId ?? null}
     join lateral jsonb_to_recordset(saved.state->'members') as member(id text,stated jsonb,awaiting jsonb) on member.id=${row.memberId}
@@ -756,7 +801,7 @@ async function probeAdmission(tx: SQL, row: QueueRow, rt: NetworkRuntime, now: n
   if (current.reviewed_offer || reviewedKey) {
     if (!reviewedKey || !current.reviewed_offer) return refused;
     const presence = await claimPresence(tx, row.app, [row.memberId, ...(current.peer_id ? [current.peer_id] : [])]);
-    return reviewedFriendPlanProbe(current, row, probe.exact_message === true, now,
+    return reviewedFriendPlanProbe(current, row, probe.exact_message === true, now, city,
       slot => claimPresent(presence, row.memberId!, now, now + 1, city)
         && claimPresent(presence, row.memberId!, slot.start, slot.end, city)
         && (!current.peer_id || claimPresent(presence, current.peer_id, slot.start, slot.end, city)));
@@ -947,11 +992,17 @@ function lineQueue(rt: NetworkRuntime, o: LineQueueOptions): OutboundQueue {
       if (inviteLink && isMemberInvitationLink(rt.app, inviteLink)) return { ...base, contactAllow: [inviteLink] };
       const from = rt.net.relayContactShareFrom(row.id), number = from && rt.addressOf(from);
       const venueAddress = rt.net.publicMeetupVenueAddress(row.oppId, row.text);
-      const bookingLink = row.kind === "reply" || row.kind === "transactional"
-        ? rt.net.approvedBookingLink(row.oppId, recipient, row.text, row.id) : undefined;
+      const bookingLinks = row.kind === "reply" || row.kind === "transactional"
+        ? rt.net.approvedBookingLinks(row.oppId, recipient, row.text, row.id) : [];
+      const coldStartLinks = row.id.startsWith("coldstart:")
+        ? await rt.approvedColdStartLinks(row.id, recipient, row.text) : [];
+      const contactAllow = [...new Set([...bookingLinks, ...coldStartLinks])];
       const allow = [...(number ? [number] : []), ...(venueAddress ? [venueAddress] : [])];
-      return allow.length ? { ...base, allow }
-        : bookingLink ? { ...base, contactAllow: [bookingLink] } : base;
+      return {
+        ...base,
+        ...(allow.length ? { allow } : {}),
+        ...(contactAllow.length ? { contactAllow } : {}),
+      };
     },
     lockAdmission: async (row, tx) => {
       if (!(await rt.stateCurrent(tx))) return false;
@@ -1008,6 +1059,7 @@ function lineQueue(rt: NetworkRuntime, o: LineQueueOptions): OutboundQueue {
       if (row.id.startsWith(cofounderDeliveryIdPrefix)) {
         const authority = await rt.cofounderAdmission(tx, row);
         const prefix = `${cofounderDeliveryIdPrefix}reveal:`;
+        if (authority.ok && row.id.startsWith(`${prefix}${VENUE_SWAP_PREFIX}`)) return venueSwapNoticeAdmission(tx, row, rt.pg.id);
         if (!authority.ok || !row.id.startsWith(`${prefix}${RESCHEDULE_QUEUE_PREFIX}`)) return authority;
         return rescheduleAdmission(tx, { ...row, id: row.id.slice(prefix.length) }, rt.pg.id, o.clock.now());
       }
@@ -1088,11 +1140,19 @@ export class BlooioAdapter implements ChannelAdapter {
     const go = msgs.filter(m => {
       return m.to ? true : (out.set(m.id, "failed_no_address"), false);
     });
-    await this.queue.enqueue(tx, go.map(m => ({
-      // A member the unit forgets gets the one decline as a text to a non-member: nothing about them is kept.
-      id: m.id, ...(forgotten.has(m.memberId) ? {} : { memberId: m.memberId }), to: m.to!, kind: m.kind, text: m.body,
-      ...(m.mediaUrls?.length ? { mediaUrls: m.mediaUrls } : {}), ...(m.oppId ? { oppId: m.oppId } : {}), city: this.city,
-    })));
+    await this.queue.enqueue(tx, go.map(m => {
+      const opp = m.oppId && m.id.startsWith(noShowPingDeliveryPrefix) ? this.rt?.net.opps.get(m.oppId) : undefined;
+      const meetup = opp && this.rt?.net.meetups.getMeetup(opp.id);
+      const admissionContextHash = meetup && opp?.stage === "scheduled" && opp.meetingAt === meetup.startMs
+        && m.id === noShowPingDeliveryKey(opp.id, m.memberId, opp.scheduleRevision)
+        ? noShowPingContextHash(m.id, meetup) : undefined;
+      return {
+        // A member the unit forgets gets the one decline as a text to a non-member: nothing about them is kept.
+        id: m.id, ...(forgotten.has(m.memberId) ? {} : { memberId: m.memberId }), to: m.to!, kind: m.kind, text: m.body,
+        ...(m.mediaUrls?.length ? { mediaUrls: m.mediaUrls } : {}), ...(m.oppId ? { oppId: m.oppId } : {}), city: this.city,
+        ...(admissionContextHash && !forgotten.has(m.memberId) ? { admissionContextHash } : {}),
+      };
+    }));
     return out;
   }
 

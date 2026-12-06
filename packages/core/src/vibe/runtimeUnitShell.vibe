@@ -1,4 +1,4 @@
-import { apply, initial } from "./generated/runtimeUnit.effect.js"
+import { type RuntimeUnit, apply, initial } from "./generated/runtimeUnit.effect.js"
 
 interface StoredUnitEffects<State, Result> {
   load(): Promise<State | undefined>
@@ -24,7 +24,7 @@ export async function runStoredNetworkUnit<State extends object, Result>(
   try {
     return await runPromise(effect {
       const state = try io("load", () => effects.load())
-      let unit = try apply(initial, { type: "recordLoad", snapshotFound: state !== undefined })
+      let unit: RuntimeUnit = try apply(initial, { type: "recordLoad", snapshotFound: state !== undefined })
       if (unit.phase === "RestoringSnapshot" && state !== undefined) {
         try Effect.try({
           try: () => effects.restore(state),

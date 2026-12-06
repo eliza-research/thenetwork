@@ -35,6 +35,9 @@ import { isNonDrinkerProfile } from "@thenetwork/engine/src/packs/dating/score.t
 import { ZIPS } from "@thenetwork/engine/src/packs/dating/zips.ts";
 import type { AppHooks, AppOnboarding, HookOpp, HookVenue } from "../src/apphooks.ts";
 import { mustMarks, seatJob, SEAT_COPY } from "../src/jobs.ts";
+import { GIG_COPY } from "../src/gigs.ts";
+import { isGigSeatId } from "@thenetwork/engine/src/packs/business/seats.ts";
+import { stripBusinessTag } from "@thenetwork/engine/src/packs/business/schema.ts";
 import { findCityNeighborhood, km, NEIGHBORHOOD, VENUES } from "../src/geo.ts";
 import { nextAt, tzForCity } from "../src/outreach.ts";
 import type { AppId } from "../../platform/src/apps.ts";
@@ -425,6 +428,16 @@ export const slopHooks = datingHooks;
 /**
  * Business domain hooks: seat capacity (businessSeatCapacity), job posts by text, and seat copy.
  */
+const gigRateLabel = (raw: string | undefined): string => {
+  const [unit, range] = (raw ?? "").split(":");
+  const [loRaw, hiRaw] = (range ?? "").split("-");
+  const lo = Number(loRaw), hi = Number(hiRaw ?? loRaw);
+  if (!unit || !Number.isSafeInteger(lo) || !Number.isSafeInteger(hi)) return "paid gig";
+  const money = (cents: number) => `$${(cents / 100).toFixed(2).replace(/\.00$/, "").replace(/(\.\d)0$/, "$1")}`;
+  const amount = hi > lo ? `${money(lo)}-${money(hi)}` : money(lo);
+  return unit === "hourly" ? `${amount}/hr` : unit === "daily" ? `${amount}/day` : `${amount} fixed`;
+};
+
 export function businessHooks(): AppHooks {
   const seatOf = (o: HookOpp) => o.seat;
   return {
@@ -435,6 +448,21 @@ export function businessHooks(): AppHooks {
       if (!seat) return undefined;
       const input = ctx.input();
       const job = seatJob(input, seat.id);
+      if (isGigSeatId(seat.id)) {
+        const seatTags = input.facets.filter(f => f.memberId === seat.id).flatMap(f => f.tags);
+        const rateRaw = seatTags.map(t => stripBusinessTag(t, "gigRate")).find(v => v !== undefined);
+        const rateLabel = gigRateLabel(rateRaw);
+        const areaRaw = seatTags.map(t => stripBusinessTag(t, "area")).find(v => v !== undefined);
+        const modeRaw = seatTags.map(t => stripBusinessTag(t, "mode")).find(v => v !== undefined);
+        const where = areaRaw?.replace(/_/g, " ") ?? modeRaw ?? "local";
+        const title = seat.title ?? job.title;
+        if (id !== seat.manager) return GIG_COPY.workerProbe(title, rateLabel, where);
+        const cand = o.participants.find(p => p !== seat.manager)!;
+        const marks = mustMarks(input, cand, job);
+        const met = marks.filter(m => m.met).map(m => m.skill.replace(/_/g, " "));
+        const skillsSummary = met.length ? `Matching skills: ${met.join(", ")}.` : "Matches your gig requirements.";
+        return GIG_COPY.posterProbe(title, skillsSummary);
+      }
       if (id !== seat.manager) return SEAT_COPY.candidateProbe(job);
       const cand = o.participants.find(p => p !== seat.manager)!;
       const start = input.facets.filter(f => f.memberId === cand).flatMap(f => f.tags).find(t => t.startsWith("peon:start_weeks:"));

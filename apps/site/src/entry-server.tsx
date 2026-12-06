@@ -25,6 +25,7 @@ export interface PageInput extends Omit<SiteData, "links"> {
   textLine: string;
   /** The host of a staging build; "" on a production build. */
   siteHost: string;
+  turnstileScriptUrl?: string;
 }
 
 /** One prerendered page: the parts that the build puts into the page template. */
@@ -110,7 +111,12 @@ export const render: RenderPage = (app, page, input) => {
     `<meta name="theme-color" content="${escapeText(accent.light)}" media="(prefers-color-scheme: light)">`,
     `<meta name="theme-color" content="${escapeText(accent.dark)}" media="(prefers-color-scheme: dark)">`,
     ...faviconLinks({ LightScheme: input.favicon, DarkScheme: input.faviconDark }),
-    ...(page === "JoinPage" || page === "PhonePage" || page === "LanesPage" || page === "HomeHelpPage" ? ['<meta name="turnstile-sitekey" content="{{TURNSTILE_SITE_KEY}}">'] : []),
+    ...(page === "JoinPage" || page === "PhonePage" || page === "LanesPage" || page === "HomeHelpPage"
+      ? [
+          '<meta name="turnstile-sitekey" content="{{TURNSTILE_SITE_KEY}}">',
+          `<meta name="turnstile-script-url" content="${input.turnstileScriptUrl !== undefined ? escapeText(input.turnstileScriptUrl) : "{{TURNSTILE_SCRIPT_URL}}"}">`,
+        ]
+      : []),
     ...(isOneStepPage(page) ? ['<meta name="robots" content="noindex">'] : []),
   ].join("\n    ");
   const site: SiteData = {

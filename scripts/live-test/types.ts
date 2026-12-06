@@ -19,35 +19,91 @@ export const PHASE_NUMBERS: readonly PhaseNumber[] = [0, 1, 2, 3, 4, 5] as const
 export type ProbeKey =
   | "journey_eval_live"
   | "journey_eval_offline"
+  | "venue_pivot_acceptance"
+  | "nyc_pair_acceptance"
   | "review_eval_live"
-  | "relay_eval_live"
-  | "clef_features_live"
+  | "friends_signed_plan_acceptance"
+  | "relay_clef_qualification"
+  | "photo_rating_checklist"
   | "photo_screen_live"
+  | "signed_venue_rerank"
   | "llm_live_roundtrip"
   | "http_staging_probe"
+  | "backend_health_acceptance"
+  | "staged_calendar_negative_controls"
+  | "staged_ops_metrics"
   | "staged_update_handoff_probe"
   | "staged_mcp_protocol_matrix"
+  | "staged_site_smoke"
   | "chatgpt_connector_checklist"
+  | "matchmaker_routing_acceptance"
+  | "public_parks_acceptance"
+  | "observatory_cost_acceptance"
+  | "observatory_read_login_acceptance"
+  | "day_of_coordination_probe"
   | "marketing_live_probe"
+  | "marketing_discovery_acceptance"
+  | "marketing_objection_acceptance"
+  | "marketing_cache_acceptance"
+  | "marketing_personas_live"
+  | "marketing_budget_acceptance"
+  | "marketing_lockdown_acceptance"
+  | "marketing_playbook_intake_acceptance"
+  | "marketing_queue_pressure_acceptance"
   | "e2e_connector_probe"
   | "security_suite_probe"
+  | "account_erasure_acceptance"
+  | "external_event_review_acceptance"
+  | "proxy_rotation_acceptance"
+  | "venue_catalog_audit"
+  | "signed_meetup_feedback_acceptance"
+  | "signed_teen_policy_acceptance"
+  | "core_shared_line_acceptance"
   | "manual_checklist_probe";
 
 export const PROBE_KEYS: readonly ProbeKey[] = [
   "journey_eval_live",
   "journey_eval_offline",
+  "venue_pivot_acceptance",
+  "nyc_pair_acceptance",
   "review_eval_live",
-  "relay_eval_live",
-  "clef_features_live",
+  "friends_signed_plan_acceptance",
+  "relay_clef_qualification",
+  "photo_rating_checklist",
   "photo_screen_live",
+  "signed_venue_rerank",
   "llm_live_roundtrip",
   "http_staging_probe",
+  "backend_health_acceptance",
+  "staged_calendar_negative_controls",
+  "staged_ops_metrics",
   "staged_update_handoff_probe",
   "staged_mcp_protocol_matrix",
+  "staged_site_smoke",
   "chatgpt_connector_checklist",
+  "matchmaker_routing_acceptance",
+  "public_parks_acceptance",
+  "observatory_cost_acceptance",
+  "observatory_read_login_acceptance",
+  "day_of_coordination_probe",
   "marketing_live_probe",
+  "marketing_discovery_acceptance",
+  "marketing_objection_acceptance",
+  "marketing_cache_acceptance",
+  "marketing_personas_live",
+  "marketing_budget_acceptance",
+  "marketing_lockdown_acceptance",
+  "marketing_playbook_intake_acceptance",
+  "marketing_queue_pressure_acceptance",
   "e2e_connector_probe",
   "security_suite_probe",
+  "account_erasure_acceptance",
+  "external_event_review_acceptance",
+  "proxy_rotation_acceptance",
+  "venue_catalog_audit",
+  "signed_meetup_feedback_acceptance",
+  "signed_teen_policy_acceptance",
+  "core_shared_line_acceptance",
   "manual_checklist_probe",
 ] as const;
 
@@ -79,6 +135,7 @@ export interface CaseDefinition {
   readonly requiresMarketingUrl?: boolean;
   readonly requiresLiveSendLock?: boolean;
   readonly estimatedMaxUsd: number;
+  readonly estimatedMaxRequests?: number;
   readonly mutating: boolean;
   readonly cleanupNote: string;
   readonly probeKey: ProbeKey;
@@ -136,7 +193,7 @@ export interface SafetyCounters {
 
 export interface CaseCheckpoint {
   id: string;
-  probeKey?: ProbeKey;
+  probeKey?: ProbeKey | "relay_eval_live" | "clef_features_live";
   status: CaseStatus;
   suite: SuiteName;
   phase: PhaseNumber;
@@ -234,7 +291,7 @@ export interface PreflightReport {
     phase?: PhaseNumber;
   };
   infrastructure: {
-    postgresPort: number;
+    postgresPort?: number;
     postgresReachable: boolean | "skipped";
     baseUrl?: string;
     baseUrlProductionBlocked: boolean;

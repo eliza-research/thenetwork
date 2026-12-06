@@ -7,8 +7,22 @@ import { orDie } from "effect/Effect";
 import { $schemaErrorMatcher, TaggedError } from "vibelang-runtime/internal";
 import * as Effect_1 from "effect/Effect";
 import * as runtime from "vibelang-runtime/internal";
-import { webhookScanLimit, initial, webhookAttemptLimit, inv, webhookArrival, chooseWebhook, lawComplianceGoesFirst, canStartWebhook, startWebhook, canRecordHandled, recordHandled, canRecordCompletion, recordCompletion, stepDoneRequiresCompletion, sometimesCanCompleteWebhook, earlierWebhookCancellable, lawNeverCancelCompliance, canRecordFailure, recordFailure, alwaysStopNeverDropped, lawStopNeverDrops, sometimesCanRetryWebhook, webhookAnswer, enabled, step, parseEvent, parseState, snapshot_webhookInbox, snapshot_in_webhookInbox, snapshot_cache_set_webhookInbox } from "./webhookInbox.effect.vibe.pure.js";
+import { webhookScanLimit, initial, webhookAttemptLimit, inv, webhookArrival, chooseWebhook, lawComplianceGoesFirst, canStartWebhook, startWebhook, canRecordHandled, recordHandled, canRecordCompletion, recordCompletion, stepDoneRequiresCompletion, sometimesCanCompleteWebhook, earlierWebhookCancellable, lawNeverCancelCompliance, canRecordFailure, recordFailure, alwaysStopNeverDropped, lawStopNeverDrops, sometimesCanRetryWebhook, webhookAnswer, enabled, step, parseEvent, parseState, snapshot_webhookInbox, snapshot_in_webhookInbox, snapshot_cache_set_webhookInbox, adapter_prove_webhookInbox } from "./webhookInbox.effect.vibe.pure.js";
 export { webhookScanLimit, initial, webhookAttemptLimit, inv, webhookArrival, chooseWebhook, lawComplianceGoesFirst, canStartWebhook, startWebhook, canRecordHandled, recordHandled, canRecordCompletion, recordCompletion, stepDoneRequiresCompletion, sometimesCanCompleteWebhook, earlierWebhookCancellable, lawNeverCancelCompliance, canRecordFailure, recordFailure, alwaysStopNeverDropped, lawStopNeverDrops, sometimesCanRetryWebhook, webhookAnswer, enabled, step, parseEvent, parseState };
+import * as adapter_codec from "effect/Schema";
+const adapter_int = adapter_codec.Int.check(adapter_codec.isBetween({ minimum: Number.MIN_SAFE_INTEGER, maximum: Number.MAX_SAFE_INTEGER }));
+const adapter_schema_ArrivalResult = adapter_codec.Literals(["DrainSender", "DuplicateWebhook"]);
+const adapter_schema_QueueChoice = adapter_codec.Literals(["QueueEmpty", "RunCompliance", "WaitForSignedTurn", "RunOldest"]);
+const adapter_schema_WebhookPhase = adapter_codec.Literals(["WebhookQueued", "RunningWebhook", "CompleteWebhook", "CancelEarlier", "WebhookDone", "RetryWebhook", "DropWebhook"]);
+const adapter_schema_WebhookTurn = adapter_codec.Struct({ phase: adapter_schema_WebhookPhase, attempts: adapter_int, stopCommand: adapter_codec.Boolean });
+const adapter_schema_WebhookAnswer = adapter_codec.Literals(["StoredWebhookAnswer", "StoredWebhookFailure", "WaitForRetry"]);
+const adapter_schema_Event = adapter_codec.Union([adapter_codec.Struct({ type: adapter_codec.Literal("startWebhook"), attempts: adapter_int, stopCommand: adapter_codec.Boolean }), adapter_codec.Struct({ type: adapter_codec.Literal("recordHandled") }), adapter_codec.Struct({ type: adapter_codec.Literal("recordCompletion") }), adapter_codec.Struct({ type: adapter_codec.Literal("recordFailure") })]);
+/**
+ * A Schema for each type of gen/webhookInbox.ts, by the type's name: a value of that type as `parseEvent` and `parseState`
+ * take one (whole numbers held exactly, sets that hold nothing twice), to decode, encode or generate. A state also
+ * satisfies every `always` rule, which only `decodeState` checks.
+ */
+export const Schemas = { ArrivalResult: adapter_schema_ArrivalResult, QueueChoice: adapter_schema_QueueChoice, WebhookPhase: adapter_schema_WebhookPhase, WebhookTurn: adapter_schema_WebhookTurn, WebhookAnswer: adapter_schema_WebhookAnswer, Event: adapter_schema_Event };
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import { PreventSchedulerYield } from "effect/References";
 /** The rules do not allow this event in this state. */
@@ -47,25 +61,19 @@ export function decodeState(input) {
         return snapshot_webhookInbox(parsed);
     });
 }
-/** `step`, failing where `enabled` refuses the event instead of leaving the state unchanged. */
+/** `step`, failing where `enabled` refuses the event instead of leaving the state unchanged. What it returns proves the event was accepted. */
 export function apply(current, event) {
     return Effect_1.gen(function* apply() {
         if (!enabled(current, event))
             return yield* Effect_1.fail(new Rejected({ event, state: current }));
-        return step(current, event);
+        return adapter_prove_webhookInbox(step(current, event), event);
     });
 }
 /** The state, and the one way to change it: an event the rules allow, applied before the next is looked at. */
 export class Machine extends runtime.$service("thenetwork/spec/webhookInbox.md#Machine") {
 }
-/**
- * A Machine over a state kept elsewhere: `load` reads it and `keep` writes it. Each event is applied to what `load`
- * reads when it is sent, so that a state another writer kept since is stepped from, never written over, and the state
- * it leads to goes to `keep` before `send` returns. It fails as the first `load` does; where a later `load` fails
- * or `keep` dies, `send` dies and the state stays as it was. It never shares a state with its callers.
- */
-export function machineOver(load, keep) {
-    return Effect_1.gen(function* machineOver() {
+function snapshot_machine_webhookInbox(load, keep, peek) {
+    return Effect_1.gen(function* snapshot_machine_webhookInbox() {
         const shown = yield* SubscriptionRef.make(snapshot_in_webhookInbox(yield* load()));
         function send(event, isCurrent) {
             return Effect_1.gen(function* send() {
@@ -76,7 +84,9 @@ export function machineOver(load, keep) {
                         completion_1 = { kind: "return", value: yield* SubscriptionRef.modifyEffect(shown, () => {
                                 return Effect_1.gen(function* () {
                                     const current = snapshot_in_webhookInbox(yield* orDie(load()));
-                                    const next = snapshot_webhookInbox(yield* apply(current, input.event));
+                                    if (!enabled(current, input.event))
+                                        return yield* Effect_1.fail(new Rejected({ ...input, state: current }));
+                                    const next = snapshot_webhookInbox(step(current, input.event));
                                     const nextState = next;
                                     const save = Effect_1.gen(function* save() {
                                         if (isCurrent && !isCurrent(current))
@@ -84,7 +94,7 @@ export function machineOver(load, keep) {
                                         yield* keep(nextState);
                                     });
                                     yield* (isCurrent ? Effect.provideService(save, PreventSchedulerYield, true) : save);
-                                    return [next, nextState];
+                                    return [snapshot_webhookInbox(adapter_prove_webhookInbox(next, input.event)), nextState];
                                 });
                             }) };
                         return completion_1.value;
@@ -97,13 +107,24 @@ export function machineOver(load, keep) {
         return {
             changes: SubscriptionRef.changes(shown),
             get() {
-                return Effect_1.gen({ *"get"() { return snapshot_in_webhookInbox(yield* orDie(load())); } }["get"]);
+                return Effect_1.gen({ *"get"() { return snapshot_in_webhookInbox(yield* orDie(peek())); } }["get"]);
             },
             send,
             receive(input) {
                 return Effect_1.gen(function* receive() { return yield* send(yield* decodeEvent(input)); });
             }
         };
+    });
+}
+/**
+ * A Machine over a state kept elsewhere: `load` reads it and `keep` writes it. Each event is applied to what `load`
+ * reads when it is sent, so that a state another writer kept since is stepped from, never written over, and the state
+ * it leads to goes to `keep` before `send` returns. It fails as the first `load` does; where a later `load` fails
+ * or `keep` dies, `send` dies and the state stays as it was. It never shares a state with its callers.
+ */
+export function machineOver(load, keep) {
+    return Effect_1.gen(function* machineOver() {
+        return yield* snapshot_machine_webhookInbox(load, keep, load);
     });
 }
 /** A Machine in memory, from `initial` or a state `decodeState` returned. */
@@ -132,26 +153,34 @@ export function stored(key, start = initial) {
         }
         const cache = entries;
         let loadedRaw = undefined;
-        function load() {
-            return Effect_1.gen(function* load() {
+        function readEntry() {
+            return Effect_1.gen(function* readEntry() {
                 const found = yield* store.get(key);
                 if (found === undefined) {
-                    loadedRaw = undefined;
                     cache.delete(key);
-                    return fallback;
+                    return { raw: undefined, state: fallback };
                 }
                 const cached = cache.get(key);
                 if (cached !== undefined && cached.raw === found) {
-                    loadedRaw = found;
                     snapshot_cache_set_webhookInbox(cache, key, found, cached.state);
-                    return cached.state;
+                    return { raw: found, state: cached.state };
                 }
-                loadedRaw = undefined;
                 cache.delete(key);
                 const decoded = yield* decodeState(yield* Effect.try({ try: () => JSON.parse(found), catch: () => new NotAState({ input: found }) }));
-                loadedRaw = found;
                 snapshot_cache_set_webhookInbox(cache, key, found, decoded);
-                return decoded;
+                return { raw: found, state: decoded };
+            });
+        }
+        function load() {
+            return Effect_1.gen(function* load() {
+                const entry = yield* readEntry();
+                loadedRaw = entry.raw;
+                return entry.state;
+            });
+        }
+        function peek() {
+            return Effect_1.gen(function* peek() {
+                return (yield* readEntry()).state;
             });
         }
         function keep(next) {
@@ -169,6 +198,6 @@ export function stored(key, start = initial) {
                 snapshot_cache_set_webhookInbox(cache, key, raw, next);
             });
         }
-        return yield* machineOver(load, keep);
+        return yield* snapshot_machine_webhookInbox(load, keep, peek);
     }));
 }

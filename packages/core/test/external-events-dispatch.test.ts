@@ -89,16 +89,47 @@ describe("externalEvents outbound executor and Luma/Meetup dispatchers", () => {
     expect(blocked).toEqual({ ok: false, status: 0, reason: "live_network_disabled" });
 
     let called = 0;
-    const mockFetch: typeof fetch = async () => {
+    const seenRedirects: Array<RequestRedirect | undefined> = [];
+    const mockFetch: typeof fetch = async (_input, init) => {
       called += 1;
+      seenRedirects.push(init?.redirect);
       return new Response("{}", { status: 200 });
     };
-    const badUrl = await executeExternalEventRequest(
-      { ...req, url: "http://example.com/v1/events/create" },
-      { fetchImpl: mockFetch },
-    );
-    expect(badUrl).toEqual({ ok: false, status: 0, reason: "invalid_request_url" });
+    const rejectedUrls = [
+      "http://example.com/v1/events/create",
+      "https://169.254.169.254/latest/meta-data/",
+      "https://10.0.0.1/v1/events/create",
+      "https://127.0.0.2/v1/events/create",
+      "https://[::ffff:127.0.0.1]/v1/events/create",
+      "https://evil.example/v1/events/create",
+      "https://public-api.luma.com:8443/v1/events/create",
+      "https://user:pass@public-api.luma.com/v1/events/create",
+    ];
+    for (const url of rejectedUrls) {
+      const badUrl = await executeExternalEventRequest(
+        { ...req, url },
+        { fetchImpl: mockFetch },
+      );
+      expect(badUrl, `expected rejection for ${url}`).toEqual({ ok: false, status: 0, reason: "invalid_request_url" });
+    }
     expect(called).toBe(0);
+
+    for (const url of [
+      "https://public-api.luma.com/v1/events/create",
+      "https://api.lu.ma/v1/events/create",
+      "https://api.meetup.com/gql-ext",
+    ]) {
+      const ok = await executeExternalEventRequest({ ...req, url }, { fetchImpl: mockFetch });
+      expect(ok.ok).toBe(true);
+    }
+    expect(seenRedirects).toEqual(["error", "error", "error"]);
+
+    const devLoopback = await executeExternalEventRequest(
+      { ...req, url: "http://127.0.0.1:45555/v1/events/create" },
+      { fetchImpl: mockFetch, env: { PLATFORM_ENV: "dev" } },
+    );
+    expect(devLoopback.ok).toBe(true);
+    expect(seenRedirects.at(-1)).toBe("error");
   });
 
   test("dispatchLumaCreateEvent and dispatchLumaUpdateGuestStatus execute cleanly via injectable fetch", async () => {
@@ -242,6 +273,7 @@ describe("externalEvents outbound executor and Luma/Meetup dispatchers", () => {
       expect(polled.poll.rsvps[1]?.confirmedAdult18Plus).toBe(false);
     }
     expect(pollQueries).toEqual([expect.stringMatching(/\banswer\s*\{\s*text\s*\}/)]);
+    expect(pollQueries[0]).toMatch(/\bmember\s*\{\s*id\s*name\s*\}/);
     expect(calls).toEqual([MEETUP_GRAPHQL_ENDPOINT, MEETUP_GRAPHQL_ENDPOINT]);
 
     const gqlErrorFetch: typeof fetch = async () =>
@@ -258,6 +290,16 @@ describe("externalEvents outbound executor and Luma/Meetup dispatchers", () => {
   test("dispatchMeetupPollRsvps reports when the official event lookup returns null", async () => {
     const result = await dispatchMeetupPollRsvps("missing-test-event", "oauth_tok_1", {
       fetchImpl: async () => Response.json({ data: { event: null } }),
+    });
+
+    expect(result).toMatchObject({ ok: false, reason: "meetup_event_not_found", status: 200 });
+  });
+
+  test("dispatchMeetupCreateEvent reports success without an event id as a failure", async () => {
+    const meetupDraft: ExternalEventDraft = { ...VALID_DRAFT, platform: "meetup" };
+    const result = await dispatchMeetupCreateEvent(meetupDraft, "nyc-games", "oauth_tok_1", {
+      fetchImpl: async () =>
+        Response.json({ data: { createEvent: { event: { title: meetupDraft.title }, errors: [] } } }),
     });
 
     expect(result).toMatchObject({ ok: false, reason: "meetup_event_not_found", status: 200 });

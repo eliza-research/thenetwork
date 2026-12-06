@@ -1,5 +1,5 @@
 import { hash32, Rng } from "@thenetwork/core";
-import type { MockServiceName } from "./state.ts";
+import { mockServiceMatches, type MockServiceGroupName, type MockServiceName } from "./state.ts";
 
 export type ChaosFaultKind =
   | { kind: "latency"; medianMs: number; sigma?: number }
@@ -10,13 +10,16 @@ export type ChaosFaultKind =
   | { kind: "account_lock"; accounts: string[] }
   | { kind: "blooio_safety"; action: "reply_only" | "new_conversations_paused" | "account_review" }
   | { kind: "email_bounce_storm"; hardBounceRate: number; spamComplaintRate: number }
+  | { kind: "twilio_rate_limit"; retryAfterSec?: number }
+  | { kind: "llm_timeout"; delayMs?: number }
   | { kind: "tcp_drop" }
   | { kind: "malformed_json" };
 
 export interface ChaosRule {
   id: string;
-  service: MockServiceName | "*";
+  service: MockServiceName | MockServiceGroupName | "*";
   pathPattern?: string;
+  namespace?: string;
   probability: number;
   fault: ChaosFaultKind;
   startsAtSimMs?: number;
@@ -130,21 +133,29 @@ export class ChaosEngine {
     return this.rules.delete(id);
   }
 
-  clear(): void {
-    this.rules.clear();
-    this.limiter.reset();
-    this.evalCounter = 0;
+  clear(namespace?: string): void {
+    if (!namespace) {
+      this.rules.clear();
+      this.limiter.reset();
+      this.evalCounter = 0;
+      return;
+    }
+    for (const [id, rule] of this.rules.entries()) {
+      if (rule.namespace === namespace) this.rules.delete(id);
+    }
+    this.limiter.reset(`${namespace}:`);
   }
 
   resetRateLimits(prefix?: string): void {
     this.limiter.reset(prefix);
   }
 
-  activeRulesFor(service: MockServiceName, path: string, nowMs: number): ChaosRule[] {
+  activeRulesFor(service: MockServiceName, path: string, nowMs: number, namespace?: string): ChaosRule[] {
     const matched: ChaosRule[] = [];
     for (const rule of this.rules.values()) {
       if (!rule.enabled) continue;
-      if (rule.service !== "*" && rule.service !== service) continue;
+      if (rule.namespace && rule.namespace !== namespace) continue;
+      if (!mockServiceMatches(rule.service, service)) continue;
       if (!matchesPath(rule.pathPattern, path)) continue;
       if (rule.startsAtSimMs !== undefined && nowMs < rule.startsAtSimMs) continue;
       if (rule.expiresAtSimMs !== undefined && nowMs > rule.expiresAtSimMs) continue;
@@ -161,7 +172,7 @@ export class ChaosEngine {
     nowMs: number,
     baseConfig: RateLimitConfig,
   ): { result: RateLimitResult; chaosRuleId?: string } {
-    const rules = this.activeRulesFor(service, path, nowMs);
+    const rules = this.activeRulesFor(service, path, nowMs, sessionId);
     let effectiveLimit = baseConfig.limit;
     let overrideRetryAfter: number | undefined;
     let chaosRuleId: string | undefined;
@@ -194,15 +205,18 @@ export class ChaosEngine {
     path: string,
     nowMs: number,
     seed: number,
+    namespace?: string,
   ): { rule: ChaosRule; delayMs?: number } | null {
-    const rules = this.activeRulesFor(service, path, nowMs);
+    const rules = this.activeRulesFor(service, path, nowMs, namespace);
     for (const rule of rules) {
       const k = rule.fault.kind;
       if (
         k !== "latency" &&
         k !== "http_error" &&
         k !== "tcp_drop" &&
-        k !== "malformed_json"
+        k !== "malformed_json" &&
+        k !== "twilio_rate_limit" &&
+        k !== "llm_timeout"
       ) {
         continue;
       }
@@ -224,8 +238,9 @@ export class ChaosEngine {
     path: string,
     nowMs: number,
     kind: K,
+    namespace?: string,
   ): { rule: ChaosRule; fault: Extract<ChaosFaultKind, { kind: K }> } | null {
-    const rules = this.activeRulesFor(service, path, nowMs);
+    const rules = this.activeRulesFor(service, path, nowMs, namespace);
     for (const rule of rules) {
       if (rule.fault.kind === kind) {
         return { rule, fault: rule.fault as Extract<ChaosFaultKind, { kind: K }> };

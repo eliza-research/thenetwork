@@ -1,3 +1,4 @@
+// spec/planFormation.md, "Story: Give each invited member one plan per city run"
 import { expect, test } from "vitest";
 import { DAY, HOUR, type Facet, type MemberId } from "@thenetwork/core";
 import { DEFAULT_FRIENDS_POLICY, FRIENDS_PLANS, friendsPack, localEmbed, planFriendsWeek, resolveConfig, World, type EngineInput, type plans } from "@thenetwork/engine";

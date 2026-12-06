@@ -1,6 +1,9 @@
+import { createHash } from "node:crypto";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { SimClock } from "@thenetwork/core";
 import { SQL } from "../../core/src/runtime/postgres.ts";
+import { TURN_PATH, type TurnRequest } from "../../core/src/svc/contract.ts";
+import { svcSign } from "../../core/src/svc/svc-auth.ts";
 import { dropTestDb, pgAvailable, testDb } from "../../../apps/observatory/test/pg.ts";
 import { PgAudit } from "../../../apps/observatory/src/staff.ts";
 import type { AuditEntry } from "../../../apps/observatory/src/types.ts";
@@ -13,6 +16,19 @@ const token = "synthetic-staff-audit-order-token-20261117";
 const phone = "+12125550231";
 const reassigned = "+12125550232";
 const secret = "synthetic-staff-audit-order-turn-secret-2026";
+const stuckTurn: TurnRequest = {
+  messageId: "stuck-1", channel: "blooio", from: phone, to: null, text: "Yes, please",
+  transport: "imessage", receivedAt: clock.now(), app: "friends",
+};
+const stuckBody = JSON.stringify(stuckTurn);
+const replayStuckTurn = async () => service.fetch(new Request("http://127.0.0.1" + TURN_PATH, {
+  method: "POST", body: stuckBody, headers: {
+    "content-type": "application/json",
+    ...await svcSign(secret, {
+      method: "POST", path: TURN_PATH, id: stuckTurn.messageId, body: stuckBody, nowS: Math.floor(clock.now() / 1000),
+    }),
+  },
+}));
 let url: string, sql: SQL, service: NetworkService, auditDown = false, line = "";
 
 const staff = (path: string, b: object) => service.fetch(new Request(`http://127.0.0.1${path}?app=friends`, {
@@ -46,7 +62,7 @@ beforeAll(async () => {
   await sql`insert into platform.outbound (id, app_id, line, kind, fingerprint, time_zone, status, next_attempt_at, created_at, updated_at, body, to_address, note)
     values ('parked-1', 'friends', ${line}, 'reply', 'fixture', 'America/New_York', 'parked_leak_review', ${now}, ${now}, ${now}, 'Fixture text', '+12125550299', 'leak: canary')`;
   await sql`insert into platform.inbound (id, received_at, arrived_at, status, request_hash, sender_hash)
-    values ('msg:blooio:stuck-1', ${now}, ${now}, 'processing', 'fixture-hash', 'fixture-sender')`;
+    values ('msg:blooio:stuck-1', ${now}, ${now}, 'processing', ${createHash("sha256").update(stuckBody).digest("hex")}, 'fixture-sender')`;
   const joined = await service.accounts.join(APPS.friends, { e164: phone, personId: null }, { firstName: "Ada", age: 33, consent: { sms: true, wording: APPS.friends.consent.text } });
   expect(joined.ok).toBe(true);
   await service.people.setPhoneHold(phone, "recycled_number", clock.now());
@@ -71,6 +87,9 @@ test.skipIf(!pgAvailable)("with the audit sink down, no staff action runs; with 
   ]) expect(r.ok).toBe(false);
   expect(await parked()).toBe("parked_leak_review");
   expect(await turn()).toMatchObject({ status: "processing", sender_hash: "fixture-sender" });
+  const stillProcessing = await replayStuckTurn();
+  expect(stillProcessing.status).toBe(409);
+  expect(await stillProcessing.json()).toEqual({ error: "turn_busy", retryable: true });
   expect(await hold()).toBe("recycled_number");
   expect(await hold(reassigned)).toBe("recycled_number");
 
@@ -80,6 +99,10 @@ test.skipIf(!pgAvailable)("with the audit sink down, no staff action runs; with 
   expect(await (await staff("/holds", { phone, decision: "same_owner" })).json()).toEqual({ ok: true });
   expect(await (await staff("/holds", { phone: reassigned, decision: "new_owner" })).json()).toEqual({ ok: true });
   expect(await parked()).toBe("dropped_leak_review");
+  expect(await turn()).toMatchObject({ status: "unresolved", sender_hash: null });
+  const resolved = await replayStuckTurn();
+  expect(resolved.status).toBe(409);
+  expect(await resolved.json()).toEqual({ error: "turn_unresolved", retryable: false });
   expect(await turn()).toMatchObject({ status: "unresolved", sender_hash: null });
   expect(await hold()).toBeNull();
   expect(await hold(reassigned)).toBeUndefined();

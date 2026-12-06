@@ -1,7 +1,16 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import path, { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import {
+  assertNoSecrets,
+  captureExchange,
+  diffShapes,
+  extractShape,
+  manifestStatus,
+  readManifest,
+  verifyEmulatorParity,
+} from "../../../tools/vibestack/vibestack/emulate/index.ts";
 import { BlooioClient, ChannelSendError, parseBlooioWebhook, SIGNATURE_HEADER, verifyBlooioSignature } from "@thenetwork/blooio";
 import { SimClock, verifyLumaWebhookSignature } from "@thenetwork/core";
 import { serveHttp, type HttpServer } from "../../core/src/runtime/http.ts";
@@ -512,5 +521,451 @@ describe("packages/mock-services external HTTP contracts", () => {
       await diskMock.stop(true);
       rmSync(parent, { recursive: true, force: true });
     }
+  });
+
+  it("exposes /__control/{reset,requests,state,fault} bridge and maps x-vibestack-namespace and vibestack-ns cookie to x-mock-session", async () => {
+    const rAlpha = await fetch(`${mock.url}/s3/ns-bucket/alpha.txt`, {
+      method: "PUT",
+      headers: { "x-vibestack-namespace": "ns-alpha" },
+      body: "alpha-data",
+    });
+    expect(rAlpha.status).toBe(200);
+
+    const rBeta = await fetch(`${mock.url}/s3/ns-bucket/beta.txt`, {
+      method: "PUT",
+      headers: { cookie: "other=1; vibestack-ns=ns-beta" },
+      body: "beta-data",
+    });
+    expect(rBeta.status).toBe(200);
+
+    const alphaFromMockHeader = await fetch(`${mock.url}/s3/ns-bucket/alpha.txt`, {
+      headers: { "x-mock-session": "ns-alpha" },
+    });
+    expect(alphaFromMockHeader.status).toBe(200);
+    expect(await alphaFromMockHeader.text()).toBe("alpha-data");
+
+    const alphaMissingInBeta = await fetch(`${mock.url}/s3/ns-bucket/alpha.txt`, {
+      headers: { "x-vibestack-namespace": "ns-beta" },
+    });
+    expect(alphaMissingInBeta.status).toBe(404);
+
+    const stAlpha = (await (
+      await fetch(`${mock.url}/__control/state?namespace=ns-alpha&service=s3`)
+    ).json()) as { ok: boolean; namespace: string; state: { buckets: Record<string, string[]> } };
+    expect(stAlpha.ok).toBe(true);
+    expect(stAlpha.namespace).toBe("ns-alpha");
+    expect(stAlpha.state.buckets["ns-bucket"]).toEqual(["alpha.txt"]);
+
+    const stAll = (await (await fetch(`${mock.url}/__control/state?all=true`)).json()) as {
+      ok: boolean;
+      namespaces: Record<string, unknown>;
+    };
+    expect(stAll.ok).toBe(true);
+    expect(Object.keys(stAll.namespaces)).toEqual(expect.arrayContaining(["ns-alpha", "ns-beta"]));
+
+    const reqAlpha = (await (
+      await fetch(`${mock.url}/__control/requests?namespace=ns-alpha`)
+    ).json()) as { ok: boolean; requests: Array<{ seq: number; namespace: string; method: string; path: string }> };
+    expect(reqAlpha.ok).toBe(true);
+    expect(reqAlpha.requests.length).toBeGreaterThanOrEqual(2);
+    expect(reqAlpha.requests.every((r) => r.namespace === "ns-alpha")).toBe(true);
+
+    const armRes = await fetch(`${mock.url}/__control/fault`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-vibestack-namespace": "ns-alpha" },
+      body: JSON.stringify({
+        method: "GET",
+        path: "/blooio/v4/*",
+        status: 429,
+        retryAfter: 5,
+        body: { error: "control_rate_limited" },
+        remaining: 1,
+      }),
+    });
+    expect(armRes.status).toBe(200);
+
+    const armed = (await (await fetch(`${mock.url}/__control/fault?namespace=ns-alpha`)).json()) as {
+      ok: boolean;
+      armed: Array<{ status?: number; retryAfter?: number; remaining: number }>;
+    };
+    expect(armed.armed).toHaveLength(1);
+    expect(armed.armed[0]).toMatchObject({ status: 429, retryAfter: 5, remaining: 1 });
+
+    const betaUnaffected = await fetch(`${mock.url}/blooio/v4/me`, {
+      headers: { authorization: "Bearer test-key", "x-vibestack-namespace": "ns-beta" },
+    });
+    expect(betaUnaffected.status).toBe(200);
+
+    const alphaFaulted = await fetch(`${mock.url}/blooio/v4/me`, {
+      headers: { authorization: "Bearer test-key", "x-vibestack-namespace": "ns-alpha" },
+    });
+    expect(alphaFaulted.status).toBe(429);
+    expect(alphaFaulted.headers.get("retry-after")).toBe("5");
+    expect(await alphaFaulted.json()).toEqual({ error: "control_rate_limited" });
+
+    const alphaRecovered = await fetch(`${mock.url}/blooio/v4/me`, {
+      headers: { authorization: "Bearer test-key", "x-vibestack-namespace": "ns-alpha" },
+    });
+    expect(alphaRecovered.status).toBe(200);
+
+    await fetch(`${mock.url}/__control/fault`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ path: "/blooio/*", status: 503, remaining: 2 }),
+    });
+    const cleared = (await (await fetch(`${mock.url}/__control/fault`, { method: "DELETE" })).json()) as {
+      ok: boolean;
+      cleared: boolean;
+      armed: unknown[];
+    };
+    expect(cleared).toMatchObject({ ok: true, cleared: true, armed: [] });
+
+    const resetAlpha = await fetch(`${mock.url}/__control/reset`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-vibestack-namespace": "ns-alpha" },
+      body: JSON.stringify({}),
+    });
+    expect(resetAlpha.status).toBe(200);
+
+    const alphaAfterReset = await fetch(`${mock.url}/s3/ns-bucket/alpha.txt`, {
+      headers: { "x-vibestack-namespace": "ns-alpha" },
+    });
+    expect(alphaAfterReset.status).toBe(404);
+
+    const betaStillAlive = await fetch(`${mock.url}/s3/ns-bucket/beta.txt`, {
+      headers: { cookie: "vibestack-ns=ns-beta" },
+    });
+    expect(betaStillAlive.status).toBe(200);
+    expect(await betaStillAlive.text()).toBe("beta-data");
+  });
+
+  it("validates emulators/manifest.json mock-services coverage and passes diffShapes + assertNoSecrets parity", async () => {
+    const repoRoot = path.resolve(import.meta.dirname, "..", "..", "..");
+    const manifest = readManifest(repoRoot);
+    const status = manifestStatus(repoRoot);
+
+    expect(status.exists).toBe(true);
+    expect(status.summary.stale).toBe(0);
+
+    const registeredFiles = new Set(manifest.entries.flatMap((e) => e.files));
+    const serviceFiles = readdirSync(path.join(repoRoot, "packages/mock-services/src/services"))
+      .filter((f) => f.endsWith(".ts"))
+      .map((f) => `packages/mock-services/src/services/${f}`);
+    expect(serviceFiles.length).toBe(28);
+    for (const file of serviceFiles) {
+      expect(registeredFiles.has(file)).toBe(true);
+    }
+
+    const fakeSecret = "sk_live_mock_parity_secret_987654";
+    const capture = await captureExchange({
+      method: "GET",
+      url: `${mock.url}/blooio/v4/me`,
+      headers: { authorization: `Bearer ${fakeSecret}` },
+    });
+    expect(() => assertNoSecrets(capture)).not.toThrow();
+    expect(JSON.stringify(capture)).not.toContain(fakeSecret);
+
+    const parity = await verifyEmulatorParity({
+      realCapture: capture,
+      emulatorOrigin: mock.url,
+      path: "/blooio/v4/me",
+      method: "GET",
+      headers: { authorization: `Bearer ${fakeSecret}` },
+    });
+    expect(parity.ok).toBe(true);
+    expect(parity.issues).toEqual([]);
+
+    const shapeOk = diffShapes(
+      extractShape(capture.response.body),
+      extractShape(capture.response.body),
+    );
+    expect(shapeOk.ok).toBe(true);
+  });
+
+  it("isolates default reset, handles DELETE fault without content-type, clears chaos on clear:true, filters requests before limit with query/body, enforces exact fault paths, and aborts stalls on stop", async () => {
+    await fetch(`${mock.url}/s3/iso-bucket/keep.txt`, {
+      method: "PUT",
+      headers: { "x-vibestack-namespace": "ns-keep" },
+      body: "stay-put",
+    });
+    await fetch(`${mock.url}/s3/iso-bucket/drop.txt`, {
+      method: "PUT",
+      body: "drop-me",
+    });
+    await fetch(`${mock.url}/__control/fault`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-vibestack-namespace": "ns-keep" },
+      body: JSON.stringify({ path: "/blooio/v4/me", status: 503, remaining: 1 }),
+    });
+
+    const resetDefault = await fetch(`${mock.url}/__control/reset`, { method: "POST" });
+    expect(resetDefault.status).toBe(200);
+    expect((await fetch(`${mock.url}/s3/iso-bucket/drop.txt`)).status).toBe(404);
+    const kept = await fetch(`${mock.url}/s3/iso-bucket/keep.txt`, {
+      headers: { "x-vibestack-namespace": "ns-keep" },
+    });
+    expect(kept.status).toBe(200);
+    expect(await kept.text()).toBe("stay-put");
+    const keptFault = await fetch(`${mock.url}/blooio/v4/me`, {
+      headers: { authorization: "Bearer test", "x-vibestack-namespace": "ns-keep" },
+    });
+    expect(keptFault.status).toBe(503);
+
+    await fetch(`${mock.url}/_mock/chaos`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ id: "c1", service: "blooio", probability: 1, fault: { kind: "http_error", status: 502 } }),
+    });
+    await fetch(`${mock.url}/__control/fault`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-vibestack-namespace": "ns-a" },
+      body: JSON.stringify({ path: "/blooio/v4/me", status: 503, remaining: 1 }),
+    });
+    await fetch(`${mock.url}/__control/fault`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-vibestack-namespace": "ns-b" },
+      body: JSON.stringify({ path: "/blooio/v4/me", status: 503, remaining: 1 }),
+    });
+
+    const delWithoutCt = await fetch(`${mock.url}/__control/fault`, {
+      method: "DELETE",
+      body: JSON.stringify({ namespace: "ns-a" }),
+    });
+    expect(delWithoutCt.status).toBe(200);
+    const delJson = (await delWithoutCt.json()) as {
+      armed: Array<{ namespace?: string }>;
+      chaosRules: Array<{ id: string }>;
+    };
+    expect(delJson.armed.map((r) => r.namespace)).toEqual(["ns-b"]);
+    expect(delJson.chaosRules.map((r) => r.id)).toEqual(["c1"]);
+
+    const clearAllFaults = await fetch(`${mock.url}/__control/fault`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ clear: true }),
+    });
+    const clearAllJson = (await clearAllFaults.json()) as { armed: unknown[]; chaosRules: unknown[] };
+    expect(clearAllJson.armed).toEqual([]);
+    expect(clearAllJson.chaosRules).toEqual([]);
+
+    await fetch(`${mock.url}/__control/fault`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ path: "/blooio", status: 503, remaining: 1 }),
+    });
+    const exactOk = await fetch(`${mock.url}/blooio/v4/me`, { headers: { authorization: "Bearer test" } });
+    expect(exactOk.status).toBe(200);
+    await fetch(`${mock.url}/__control/fault`, { method: "DELETE" });
+
+    await fetch(`${mock.url}/__control/reset`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ all: true }),
+    });
+
+    await fetch(`${mock.url}/blooio/v4/messages?mode=test&tag=early`, {
+      method: "POST",
+      headers: {
+        authorization: "Bearer test",
+        "content-type": "application/json",
+        "idempotency-key": "req-filter-1",
+      },
+      body: JSON.stringify({ to: "+12125550111", text: "hello filter" }),
+    });
+    for (let i = 0; i < 6; i += 1) {
+      await fetch(`${mock.url}/blooio/v4/me`, { headers: { authorization: "Bearer test" } });
+    }
+    const filteredReqs = (await (
+      await fetch(`${mock.url}/__control/requests?method=POST&path=/blooio/v4/messages&limit=1`)
+    ).json()) as {
+      ok: boolean;
+      requests: Array<{
+        method: string;
+        path: string;
+        query: Record<string, string>;
+        body: Record<string, unknown>;
+      }>;
+    };
+    expect(filteredReqs.ok).toBe(true);
+    expect(filteredReqs.requests).toHaveLength(1);
+    expect(filteredReqs.requests[0]).toMatchObject({
+      method: "POST",
+      path: "/blooio/v4/messages",
+      query: { mode: "test", tag: "early" },
+    });
+    expect((filteredReqs.requests[0]!.body as Record<string, unknown>).text).toBe("hello filter");
+
+    const nanLimitReqs = (await (
+      await fetch(`${mock.url}/__control/requests?limit=notanumber`)
+    ).json()) as { ok: boolean; requests: unknown[] };
+    expect(nanLimitReqs.ok).toBe(true);
+    expect(nanLimitReqs.requests.length).toBe(7);
+
+    const stallServer = await startMockServices({ port: 0, seed: 7 });
+    try {
+      await fetch(`${stallServer.url}/__control/fault`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ path: "/blooio/v4/me", stall: true, remaining: 2 }),
+      });
+      const abortCtrl = new AbortController();
+      setTimeout(() => abortCtrl.abort(), 50);
+      await expect(
+        fetch(`${stallServer.url}/blooio/v4/me`, {
+          headers: { authorization: "Bearer test" },
+          signal: abortCtrl.signal,
+        }),
+      ).rejects.toThrow();
+      await new Promise((r) => setTimeout(r, 50));
+      const stalledLog = (await (
+        await fetch(`${stallServer.url}/__control/requests?path=/blooio/v4/me`)
+      ).json()) as { requests: Array<{ status: number; faultApplied?: string }> };
+      expect(stalledLog.requests.some((r) => r.status === 499 && r.faultApplied === "control_fault_stall")).toBe(true);
+
+      const pendingStall = fetch(`${stallServer.url}/blooio/v4/me`, {
+        headers: { authorization: "Bearer test" },
+      }).catch(() => null);
+      await new Promise((r) => setTimeout(r, 40));
+      const stopStart = performance.now();
+      await stallServer.stop(true);
+      await pendingStall;
+      expect(performance.now() - stopStart).toBeLessThan(2000);
+    } finally {
+      await stallServer.stop(true);
+    }
+  });
+
+  it("supports single-fault DELETE by id, tremendous fault path, fault probability, webhook secret redaction, WDA/device sync, single Stripe transfer webhook, and Gmail from alias", async () => {
+    await fetch(`${mock.url}/__control/reset`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ all: true }),
+    });
+
+    const armA = await (await fetch(`${mock.url}/__control/fault`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ service: "tremendous", status: 503, remaining: 0, infinite: true }),
+    })).json() as { ok: boolean; armed: Array<{ id?: string; path: string }> };
+    const armB = await (await fetch(`${mock.url}/__control/fault`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ path: "/blooio/v4/me", status: 429, remaining: 1 }),
+    })).json() as { ok: boolean; armed: Array<{ id?: string; path: string }> };
+    expect(armA.ok).toBe(true);
+    expect(armB.armed).toHaveLength(2);
+
+    const tremHit = await fetch(`${mock.url}/ops/tremendous/api/v2/orders`, { method: "POST" });
+    expect(tremHit.status).toBe(503);
+
+    const blooioId = armB.armed.find((r) => r.path === "/blooio/v4/me")!.id!;
+    const delOne = await (await fetch(`${mock.url}/__control/fault?id=${encodeURIComponent(blooioId)}`, {
+      method: "DELETE",
+    })).json() as { ok: boolean; deleted: boolean; armed: Array<{ path: string }> };
+    expect(delOne.deleted).toBe(true);
+    expect(delOne.armed).toHaveLength(1);
+    expect(delOne.armed[0]?.path).toBe("/ops/tremendous/*");
+
+    await fetch(`${mock.url}/__control/fault`, { method: "DELETE" });
+
+    const probZeroRes = await fetch(`${mock.url}/__control/fault`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ path: "/blooio/v4/me", status: 500, probability: 0, remaining: 0, infinite: true }),
+    });
+    expect(probZeroRes.status).toBe(200);
+    for (let i = 0; i < 4; i += 1) {
+      const okRes = await fetch(`${mock.url}/blooio/v4/me`, { headers: { authorization: "Bearer test" } });
+      expect(okRes.status).toBe(200);
+    }
+    await fetch(`${mock.url}/__control/fault`, { method: "DELETE" });
+
+    const badFault = await fetch(`${mock.url}/__control/fault`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ path: "/blooio/*", status: 999 }),
+    });
+    expect(badFault.status).toBe(400);
+
+    await fetch(`${mock.url}/_mock/webhooks/register`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        service: "stripe",
+        url: `${mock.url}/webhooks-sink/stripe-check`,
+        secret: "whsec_super_secret_do_not_expose",
+      }),
+    });
+    const opsState = await (await fetch(`${mock.url}/__control/state?service=ops`)).json() as {
+      state: { webhooks: Array<{ id: string; secret?: string }> };
+    };
+    expect(JSON.stringify(opsState)).not.toContain("whsec_super_secret_do_not_expose");
+    expect(opsState.state.webhooks.length).toBeGreaterThan(0);
+    expect(opsState.state.webhooks.every((w) => w.secret === undefined)).toBe(true);
+
+    const createAcct = await (await fetch(`${mock.url}/ops/stripe/v1/accounts`, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: "type=express&email=payout@example.test",
+    })).json() as { id: string };
+    const xfer = await (await fetch(`${mock.url}/ops/stripe/v1/transfers`, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: `amount=2500&currency=usd&destination=${encodeURIComponent(createAcct.id)}`,
+    })).json() as { id: string };
+    const rev = await fetch(`${mock.url}/ops/stripe/v1/transfers/${encodeURIComponent(xfer.id)}/reversals`, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: "amount=1000",
+    });
+    expect(rev.status).toBe(200);
+
+    const whHistory = await (await fetch(`${mock.url}/_mock/webhooks`)).json() as {
+      history: Array<{ service: string; eventType: string }>;
+    };
+    const transferCreatedEvents = whHistory.history.filter((h) => h.service === "stripe" && h.eventType === "transfer.created");
+    const transferReversedEvents = whHistory.history.filter((h) => h.service === "stripe" && h.eventType === "transfer.reversed");
+    expect(transferCreatedEvents).toHaveLength(1);
+    expect(transferReversedEvents).toHaveLength(1);
+
+    await fetch(`${mock.url}/_mock/devices/telemetry`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ serial: "IOS-TWIN-0001", tempC: 44.5, captchaActive: true }),
+    });
+    const telemetry = await (await fetch(`${mock.url}/_mock/devices/telemetry?serial=IOS-TWIN-0001`)).json() as {
+      ok: boolean;
+      device: { tempC: number; captchaActive: boolean };
+    };
+    expect(telemetry.ok).toBe(true);
+    expect(telemetry.device.tempC).toBe(44.5);
+    expect(telemetry.device.captchaActive).toBe(true);
+
+    const wdaStatus = await (await fetch(`${mock.url}/wda/status`)).json() as {
+      value: { tempC: number; captchaActive: boolean };
+    };
+    expect(wdaStatus.value.tempC).toBe(44.5);
+    expect(wdaStatus.value.captchaActive).toBe(true);
+
+    const wdaSess = await (await fetch(`${mock.url}/wda/session`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ capabilities: {} }),
+    })).json() as { sessionId: string };
+    const captchaTap = await fetch(`${mock.url}/wda/session/${wdaSess.sessionId}/wda/tap/0`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ x: 100, y: 200 }),
+    });
+    expect(captchaTap.status).toBe(403);
+
+    const injectRes = await (await fetch(`${mock.url}/_mock/gmail/inject`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ from: "sender@alias.test", subject: "Alias Test", body: "Hello from alias" }),
+    })).json() as { ok: boolean; row: { fromEmail: string; snippet: string } };
+    expect(injectRes.ok).toBe(true);
+    expect(injectRes.row.fromEmail).toBe("sender@alias.test");
+    expect(injectRes.row.snippet).toBe("Hello from alias");
   });
 });

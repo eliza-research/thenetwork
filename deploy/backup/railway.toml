@@ -7,7 +7,7 @@
 [build]
 builder = "DOCKERFILE"
 dockerfilePath = "deploy/backup/Dockerfile"
-watchPatterns = ["deploy/backup/**", "packages/core/**", "package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml", "tsconfig.json"]
+watchPatterns = ["deploy/backup/**", "packages/core/**", "packages/blooio/**", "packages/platform/**", "packages/db/**", "packages/network/db/network-state.sql", "packages/mcp/db/oauth.sql", "packages/notify/db/**", "apps/marketing/db/schema.sql", "package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml", "tsconfig.json"]
 
 [deploy]
 startCommand = "node --import tsx deploy/backup/backup.ts"

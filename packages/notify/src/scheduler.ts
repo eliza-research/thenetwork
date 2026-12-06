@@ -24,7 +24,7 @@ import { isQuietAt, type QuietWindow } from "../../blooio/src/quiet-hours.ts";
 import { composeText, composeThreadText } from "./compose.ts";
 import { assistantLink, buttonPageLink, updatePrompt } from "./links.ts";
 import { TOKEN_PATTERN } from "./reference.ts";
-import { WEEK_MS, type DigestAssistantLink, type NotifyStore } from "./store.ts";
+import { WEEK_MS, type DeliveryRecord, type DigestAssistantLink, type NotifyStore } from "./store.ts";
 import { resolveDelivery, type Delivery, type SurfacePrefs } from "./surface.ts";
 import { newToken, TOKEN_TTL_MS, type TaskToken } from "./tokens.ts";
 import { isAssistant, type Assistant, type Channel, type InboxItem, type InboxItemInput, type Surface } from "./types.ts";
@@ -47,12 +47,14 @@ export interface RecipientDirectory {
 type AssistantUpdatesLookup = (personId: string, app: string) => Promise<readonly Surface[]>;
 
 /** The Notifier's sink: packages/blooio OutboundQueue through queueSink, or the service's unit of work. */
-export interface OutboundSink {
+export type OutboundSink = {
+  commit(plan: SendPlan, record: DeliveryRecord, weeklyCap: number): Promise<boolean>;
+} | {
   enqueue(input: {
     idempotencyKey: string; channel: Channel; to: string; text: string;
     kind: "proactive" | "transactional"; timeZone: string; briefId: string;
   }): unknown | Promise<unknown>;
-}
+};
 
 export interface SchedulerConfig {
   urgentDelayMs: number;
@@ -155,6 +157,7 @@ export class Notifier {
       const r = await this.directory.get(personId);
       if (!r) { holds.push({ personId, reason: "unknown_recipient" }); continue; }
       let items = (await this.store.unseen(personId, now)).filter(i => i.notifiedAt === undefined);
+      if (items.length === 0) continue;
       if (!r.proactiveAllowed) {
         items = items.filter(i => inboxItemAllowedForRecipient(i.urgency === "requested", r.proactiveAllowed));
         if (items.length === 0) { holds.push({ personId, reason: "proactive_off" }); continue; }
@@ -167,7 +170,9 @@ export class Notifier {
       const requested = items.filter(i => i.urgency === "requested");
       const budget = weeklyDigest(recent.length, this.cfg.weeklyCap, items.length, requested.length);
       if (budget === "HoldDigest") {
-        holds.push({ personId, reason: "weekly_cap", until: Math.min(...recent) + WEEK_MS });
+        const hold: Hold = { personId, reason: "weekly_cap" };
+        if (recent.length > 0) hold.until = Math.min(...recent) + WEEK_MS;
+        holds.push(hold);
         continue;
       }
       if (budget === "KeepRequested") items = requested;
@@ -242,17 +247,22 @@ export class Notifier {
         readRecipient: async personId => this.directory.get(personId),
         linkCurrent: (plan, items) => this.linkCurrent(plan, items),
         rebuild: (recipient, items) => this.build(recipient, items, now),
-        record: final => this.store.recordDelivery({
-          deliveryId: final.deliveryId, personId: final.personId, itemIds: final.itemIds,
-          target: final.delivery.mode === "thread" ? final.channel
-            : final.delivery.mode === "deeplink" ? final.delivery.assistant : final.delivery.assistants[primaryDigestAssistantIndex],
-          countsTowardCap: final.countsTowardCap, sentAt: now, assistantLink: final.assistantLink,
-        }, this.cfg.weeklyCap),
-        enqueue: async final => sink.enqueue({
-          idempotencyKey: final.deliveryId, channel: final.channel, to: final.to, text: final.text,
-          kind: final.countsTowardCap ? "proactive" : "transactional",
-          timeZone: final.timeZone, briefId: final.deliveryId,
-        }),
+        commit: async final => {
+          const record: DeliveryRecord = {
+            deliveryId: final.deliveryId, personId: final.personId, itemIds: final.itemIds,
+            target: final.delivery.mode === "thread" ? final.channel
+              : final.delivery.mode === "deeplink" ? final.delivery.assistant : final.delivery.assistants[primaryDigestAssistantIndex],
+            countsTowardCap: final.countsTowardCap, sentAt: now, assistantLink: final.assistantLink,
+          };
+          if ("commit" in sink) return sink.commit(final, record, this.cfg.weeklyCap);
+          if (!await this.store.recordDelivery(record, this.cfg.weeklyCap)) return false;
+          await sink.enqueue({
+            idempotencyKey: final.deliveryId, channel: final.channel, to: final.to, text: final.text,
+            kind: final.countsTowardCap ? "proactive" : "transactional",
+            timeZone: final.timeZone, briefId: final.deliveryId,
+          });
+          return true;
+        },
       });
       if (result.kind === "queued") sent.push(result.plan);
       else cancelled.push(result.deliveryId);

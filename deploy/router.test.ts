@@ -76,10 +76,10 @@ describe("which paths reach the backend", () => {
     const workflow = parseYaml(readFileSync(join(import.meta.dirname, "../.github/workflows/deploy-sites.yml"), "utf8")) as { on: Record<string, { paths: string[] }> };
     const sources = Object.keys(built.metafile!.inputs).filter(input => !input.startsWith("node_modules/"));
     expect(sources).toContain("deploy/pages-worker.ts");
-    for (const trigger of ["push", "pull_request"]) {
-      const paths = workflow.on[trigger]!.paths;
-      expect(sources.filter(file => !paths.some(pattern => posix.matchesGlob(file, pattern))).sort(), trigger).toEqual([]);
-    }
+    expect(sources.filter(file => !workflow.on.push!.paths.some(pattern => posix.matchesGlob(file, pattern))).sort(), "deploy-sites push").toEqual([]);
+    const ci = parseYaml(readFileSync(join(import.meta.dirname, "../.github/workflows/ci.yml"), "utf8")) as { on: { pull_request: { "paths-ignore"?: string[] } } };
+    const ignored = ci.on.pull_request["paths-ignore"] ?? [];
+    expect(sources.filter(file => ignored.some(pattern => posix.matchesGlob(file, pattern))), "ci.yml pull_request").toEqual([]);
     for (const s of SITES) {
       const toml = parseToml(readFileSync(join(import.meta.dirname, "../sites", s.domain, "wrangler.toml"), "utf8")) as { name: string; pages_build_output_dir: string; main?: string; assets?: unknown; routes?: unknown; account_id?: string; vars: Record<string, string> };
       expect(toml.name, s.domain).toBe(s.project);
@@ -177,6 +177,46 @@ describe("the built Pages _worker.js", () => {
       expect(write.headers.get("allow")).toBe("GET, HEAD");
       expect((await worker.fetch(new Request("https://ntwrk.party/_update-handoff"), { ASSETS: assets })).status).toBe(404);
     } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  test("forwards ctx so ctx.waitUntil receives telemetry promises on /_t", async () => {
+    const { buildSite, site } = await import("../sites/sites.ts");
+    const { mkdtempSync, rmSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const dir = mkdtempSync(join(tmpdir(), "pages-worker-ctx-"));
+    try {
+      expect((await buildSite(site("ntwrk"), dir)).ok).toBe(true);
+      const worker = (await import(join(dir, "_worker.js"))).default as {
+        fetch(r: Request, e: Partial<Env>, ctx?: ExecutionContextLike): Promise<Response>;
+      };
+      const pending: Promise<unknown>[] = [];
+      const pipelineEvents: Record<string, unknown>[] = [];
+      const res = await worker.fetch(
+        new Request("https://ntwrk.party/_t", {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            origin: "https://ntwrk.party",
+            "sec-fetch-site": "same-origin",
+          },
+          body: JSON.stringify({ event: "page_view", path: "/" }),
+        }),
+        {
+          ASSETS: { fetch: async () => new Response("asset") },
+          PLATFORM_PROXY_SECRET: SECRET,
+          TELEMETRY_PIPELINE: { send(evts) { pipelineEvents.push(...evts); } },
+          TELEMETRY_SALT: "telemetry-salt-worker-test",
+        },
+        { waitUntil(p) { pending.push(p); } },
+      );
+      expect(res.status).toBe(204);
+      expect(pending.length).toBeGreaterThan(0);
+      await Promise.all(pending);
+      expect(pipelineEvents).toHaveLength(1);
+      expect(pipelineEvents[0]).toMatchObject({ app: "ntwrk", event: "page_view", path: "/" });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 
@@ -456,6 +496,43 @@ describe("first-party telemetry /_t and shortlink /r/*", () => {
     })).status).toBe(400);
   });
 
+  test("/_t keeps a dated campaign and the dated code of a shortlink, and refuses a phone number in them", async () => {
+    const pipelineEvents: Record<string, unknown>[] = [];
+    const pending: Promise<unknown>[] = [];
+    const ctx: ExecutionContextLike = { waitUntil(p) { pending.push(p); } };
+    const { env } = setup({ TELEMETRY_PIPELINE: { send(evts) { pipelineEvents.push(...evts); } } });
+    const post = (body: Record<string, string>) =>
+      handle(
+        new Request("https://slop.date/_t", {
+          method: "POST",
+          headers: { "content-type": "application/json", origin: "https://slop.date", "sec-fetch-site": "same-origin" },
+          body: JSON.stringify({ event: "site_visit", path: "/", ...body }),
+        }),
+        env,
+        fetch,
+        () => NOW,
+        ctx,
+      );
+
+    const scan = await handle(new Request("https://slop.date/r/EVT-2026-12-05"), env, fetch, () => NOW, ctx);
+    expect(scan.status).toBe(302);
+    const qrBatch = new URL(scan.headers.get("location")!, "https://slop.date").searchParams.get("qr")!;
+    expect(qrBatch).toBe("EVT-2026-12-05");
+
+    expect((await post({ qrBatch, utmCampaign: "nyc-launch-2026-12-05", ref: "2026.12.05" })).status).toBe(204);
+    expect((await post({ utmCampaign: "flier-2026-12-05-1" })).status).toBe(204);
+    await Promise.all(pending);
+    expect(pipelineEvents.map(e => e.event)).toEqual(["qr_scan", "site_visit", "site_visit"]);
+    expect(pipelineEvents[1]).toMatchObject({ qrBatch: "EVT-2026-12-05", utmCampaign: "nyc-launch-2026-12-05", ref: "2026.12.05" });
+    expect(pipelineEvents[2]).toMatchObject({ utmCampaign: "flier-2026-12-05-1" });
+
+    for (const utmCampaign of ["launch 212 555 0101", "launch+12125550101", "(212) 555-0101", "212.555.0101", "2125550101", "123-45-6789", "ssn 123 45 6789", "612345678", "6 12 34 56 78", "2026-12-05-12345678", "2026-12-05 212 555 0101", "2026 12 05", "launch-2026-12-05-10am", "launch user@example.com"]) {
+      expect((await post({ utmCampaign })).status).toBe(400);
+    }
+    await Promise.all(pending);
+    expect(pipelineEvents).toHaveLength(3);
+  });
+
   test("/r/* redirects safely with 302, logs qr_scan/link_click, and blocks open redirects", async () => {
     const pipelineEvents: Record<string, unknown>[] = [];
     const pending: Promise<unknown>[] = [];
@@ -520,5 +597,51 @@ describe("first-party telemetry /_t and shortlink /r/*", () => {
       "signup_verified",
       "join_underage_declined",
     ]);
+  });
+
+  test("substitutes {{TURNSTILE_SCRIPT_URL}} and widens CSP only in PLATFORM_ENV=dev with a loopback URL", async () => {
+    const htmlWithPlaceholder = `<!doctype html><html><head><meta name="turnstile-script-url" content="{{TURNSTILE_SCRIPT_URL}}"></head><body>ok</body></html>`;
+    const makeHtmlAssets = (cspHeader?: string) => ({
+      fetch: async () =>
+        new Response(htmlWithPlaceholder, {
+          status: 200,
+          headers: {
+            "content-type": "text/html; charset=utf-8",
+            ...(cspHeader ? { "content-security-policy": cspHeader } : {}),
+          },
+        }),
+    });
+    const baseCsp = "default-src 'self'; script-src 'self' https://challenges.cloudflare.com; frame-src 'self' https://challenges.cloudflare.com; connect-src 'self'";
+
+    const dev = setup({
+      ASSETS: makeHtmlAssets(baseCsp),
+      PLATFORM_ENV: "dev",
+      TURNSTILE_SCRIPT_URL: "http://127.0.0.1:41234/turnstile/v0/api.js",
+    });
+    const devRes = await dev.run("/");
+    expect(devRes.status).toBe(200);
+    expect(await devRes.text()).toContain('content="http://127.0.0.1:41234/turnstile/v0/api.js"');
+    const devCsp = devRes.headers.get("content-security-policy") ?? "";
+    expect(devCsp).toContain("script-src 'self' https://challenges.cloudflare.com http://127.0.0.1:41234");
+    expect(devCsp).toContain("frame-src 'self' https://challenges.cloudflare.com http://127.0.0.1:41234");
+    expect(devCsp).toContain("connect-src 'self' http://127.0.0.1:41234");
+
+    const prod = setup({
+      ASSETS: makeHtmlAssets(baseCsp),
+      PLATFORM_ENV: "production",
+      TURNSTILE_SCRIPT_URL: "http://127.0.0.1:41234/turnstile/v0/api.js",
+    });
+    const prodRes = await prod.run("/");
+    expect(await prodRes.text()).toContain('content=""');
+    expect(prodRes.headers.get("content-security-policy")).toBe(baseCsp);
+
+    const nonLoopback = setup({
+      ASSETS: makeHtmlAssets(baseCsp),
+      PLATFORM_ENV: "dev",
+      TURNSTILE_SCRIPT_URL: "https://evil.example.test/api.js",
+    });
+    const nonLoopbackRes = await nonLoopback.run("/");
+    expect(await nonLoopbackRes.text()).toContain('content=""');
+    expect(nonLoopbackRes.headers.get("content-security-policy")).toBe(baseCsp);
   });
 });

@@ -4,7 +4,7 @@ import { serveHttp } from "../../core/src/runtime/http.ts";
 // the shared backend (deploy/backend/server.ts) and scripts/platform-dev.ts (local dev).
 import { createMcpHandler, devHostMap, defaultApps, defaultHostMap, isMcpAppId, type McpApp, type McpAppId, type McpHandler, MemoryOAuthStore, PgOAuthStore, platformHooks } from "../../mcp/src/index.ts";
 import { devShortcutsAllowed, type Env } from "../../platform/src/env.ts";
-import { CloudflareTurnstile } from "../../platform/src/turnstile.ts";
+import { turnstileFromEnv } from "../../platform/src/turnstile.ts";
 import { isAppId, siteHosts, stagingSiteOrigins } from "../../platform/src/apps.ts";
 import type { NetworkService } from "./service.ts";
 import { PHOTO_RELAY_TEXT } from "./photoRelayFlow.ts";
@@ -98,7 +98,7 @@ export async function createServiceMcp(svc: NetworkService, o: ServiceMcpOptions
       app: id => svc.apps[id],
       // The same cookie as the platform API (packages/platform/src/api.ts): sid_<app> in dev, __Host-sid elsewhere.
       cookieName: id => (dev ? `sid_${id}` : "__Host-sid"), secureCookie: !dev,
-      submitProfile: (personId, app, e164, text) => (isAppId(app) ? svc.submitProfile(personId, app, e164, text) : Promise.resolve("not_member" as const)),
+      submitProfile: (personId, app, e164, text, extras) => (isAppId(app) ? (extras ? svc.submitProfile(personId, app, e164, text, { extras }) : svc.submitProfile(personId, app, e164, text)) : Promise.resolve("not_member" as const)),
       setAvailability: (personId, app, phoneKey, input) => (isAppId(app)
         ? svc.setMemberAvailability(app, personId, phoneKey, input)
         : Promise.resolve({ ok: false, error: "not_member" })),
@@ -115,9 +115,16 @@ export async function createServiceMcp(svc: NetworkService, o: ServiceMcpOptions
           source: "mcp",
           enable: input.enable,
           disable: input.disable,
+          ...(input.workModes ? { workModes: input.workModes } : {}),
         });
-        const ok = res.blocked.length === 0 || res.applied.enabled.length > 0 || res.applied.disabled.length > 0;
-        return { ok, enabledDomains: res.enabledDomains, availableDomains: res.availableDomains, blocked: res.blocked };
+        const ok = res.blocked.length === 0 || res.applied.enabled.length > 0 || res.applied.disabled.length > 0 || res.workModes !== undefined;
+        return {
+          ok,
+          enabledDomains: res.enabledDomains,
+          availableDomains: res.availableDomains,
+          blocked: res.blocked,
+          ...(res.workModes ? { workModes: res.workModes } : {}),
+        };
       },
       lookingFor: (personId, app, e164) => (isAppId(app) ? svc.lookingFor(personId, app, e164) : Promise.resolve(undefined)),
       minorNotice: (personId, app, e164) => (isAppId(app) ? svc.minorNotice(personId, app, e164) : Promise.resolve(undefined)),
@@ -132,13 +139,13 @@ export async function createServiceMcp(svc: NetworkService, o: ServiceMcpOptions
       },
       // get_updates and the inbox's surface signals (packages/notify; entry-flows doc 5).
       ...(svc.notify ? {
-        updates: (personId, app, assistant, token, passesLeakGate) => (isAppId(app) ? svc.updatesFor(personId, app, assistant, token, passesLeakGate) : Promise.resolve([])),
+        updates: (personId, app, assistant, token, passesLeakGate, feedback) => (isAppId(app) ? svc.updatesFor(personId, app, assistant, token, passesLeakGate, feedback) : Promise.resolve([])),
         assistantLinked: (personId, assistant, active) => svc.assistantLinked(personId, assistant, active),
       } : {}),
     }),
     store, issuer, hostMap, env, privateOpenAiApps: privateOpenAiApps as McpAppId[], proxySecret: o.proxySecret, log, now,
     // The token's hostname must be one of that site's hosts (as on the platform API), never another site.
-    turnstile: siteKey && env.TURNSTILE_SECRET_KEY ? { siteKey, verify: (t, ip, app) => new CloudflareTurnstile(env.TURNSTILE_SECRET_KEY!).verify(t, ip, dev ? undefined : app ? siteHosts(app, env) : []) } : undefined,
+    turnstile: siteKey && env.TURNSTILE_SECRET_KEY ? { siteKey, verify: (t, ip, app) => turnstileFromEnv(env).verify(t, ip, dev ? undefined : app ? siteHosts(app, env) : []) } : undefined,
   });
   svc.notify?.setAssistantUpdatesLookup((personId, app) => isMcpAppId(app) ? mcp.assistantUpdateSurfaces(personId, app) : Promise.resolve([]));
   if (store instanceof PgOAuthStore) {
@@ -166,6 +173,7 @@ const MAX_PUBLIC_BODY_BYTES = 9 * 1024 * 1024;
 
 export const isBlooioWebhookPath = (path: string) => path === "/webhooks/blooio" || path.startsWith("/webhooks/blooio/");
 export const isLumaWebhookPath = (path: string) => path === "/webhooks/luma";
+export const isWorkEmailWebhookPath = (path: string) => path === "/webhooks/work-email";
 
 function calendarIcsTokenFromPath(pathname: string): string | undefined {
   const match = /^\/cal\/([A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)\.ics$/.exec(pathname);

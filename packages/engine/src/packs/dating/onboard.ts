@@ -1,6 +1,6 @@
 import { clampSms, parseReply } from "@thenetwork/core";
 import {
-  confirmationAfterAnswer, countAfterPrompt, initial, nextQuestionReason, readbackAffirmed, readbackReason, step,
+  confirmationAfterAnswer, countAfterPrompt, initial, nextQuestionReason, readbackAffirmed, readbackReason, slopHomeZipNeedsClarification, step,
 } from "../../../../core/src/generated/slopOnboarding.ts";
 import type { Gender } from "./profile.ts";
 import { SLOP_ASK_QUESTIONS } from "./copy.ts";
@@ -76,7 +76,7 @@ export function applyCorrection(p: SlopOnboarding, text: string, o: ExtractOptio
   const reply = parseReply(text);
   const affirmed = readbackAffirmed(reply.answer === "yes", reply.answer === "no",
     reply.constraints.length > 0 || readbackQualified(text, p.age?.value), BARE_AFFIRMATION.test(text));
-  return finalize({ ...next, confirmed: confirmationAfterAnswer(changed, affirmed, next.minor || next.declined) });
+  return finalize({ ...next, ...(changed ? { askCounts: { ...next.askCounts, slop_readback: 0 } } : {}), confirmed: confirmationAfterAnswer(changed, affirmed, next.minor || next.declined) });
 }
 const BARE_AFFIRMATION = /^\s*(?:(?:yes|yeah|yep|yup|ya|ye)[,!\s]+)?(?:right|correct|exactly|that['’]?s (?:it|right)|you got it|perfect|spot on|nailed it|looks? (?:good|right)|sounds? (?:good|right)|pretty much|mostly|basically|yup|yep|ya|ye|bet|indeed|certainly|absolutely|of course|s[ií]|claro|vale|dale|perfecto|100%?|👍)[.!\s]*$/i;
 const BENIGN_READBACK_NEGATION = /\b(?:why (?:the (?:hell|heck) )?not|not a problem|no (?:problem|probs?|worries|doubt|question))\b/g;
@@ -127,7 +127,7 @@ function questionFacts(p: SlopOnboarding) {
   return {
     ageMissing: !hasField(p, "age"), genderMissing: !hasField(p, "gender"), seeksMissing: !hasField(p, "seeks"), orientationStated: !!p.orientation,
     ageRangeMissing: !hasField(p, "ageRange"), distanceMissing: !hasField(p, "distance"),
-    locationMissing: !hasField(p, "location"), unknownZip: !!p.location?.value.zip && !p.location.value.known,
+    locationMissing: !hasField(p, "location"), unknownZip: slopHomeZipNeedsClarification(!!p.location, p.location?.value.known ?? false),
     transOpennessMissing: !hasField(p, "transOpenness"), shownToMissing: p.gender?.value === "nonbinary" && !hasField(p, "shownTo"),
     dealbreakersMissing: !hasField(p, "dealbreakers"), goalMissing: !hasField(p, "goal"),
     interestsMissing: !hasField(p, "interests"), activitiesMissing: !hasField(p, "activities"), freeMissing: !hasField(p, "free"),

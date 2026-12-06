@@ -1,0 +1,20 @@
+name: Prepare the pinned Eliza v4 checkout
+description: Restore the built checkout that eliza.lock.json pins, build it only on a miss, and save it only from pushes and scheduled runs.
+runs:
+  using: composite
+  steps:
+    - id: at
+      shell: bash
+      run: echo "dir=$HOME/.cache/thenetwork/eliza-vibestack/$(jq -r '.commit[0:12]' eliza.lock.json)" >> "$GITHUB_OUTPUT"
+    - id: restore
+      uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      with:
+        path: ${{ steps.at.outputs.dir }}
+        key: eliza-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.nvmrc', 'eliza.lock.json', 'packages/eliza-harness/package.json', 'packages/eliza-harness/src/**') }}
+    - shell: bash
+      run: pnpm eliza
+    - if: steps.restore.outputs.cache-hit != 'true' && (github.event_name == 'push' || github.event_name == 'schedule')
+      uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      with:
+        path: ${{ steps.at.outputs.dir }}
+        key: ${{ steps.restore.outputs.cache-primary-key }}

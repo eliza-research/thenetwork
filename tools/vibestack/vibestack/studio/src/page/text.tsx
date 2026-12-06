@@ -1,7 +1,7 @@
 // What the page draws from text: icons, the Markdown specs use, Quint with its keywords marked, and a status dot.
-import { useState, type ReactNode } from "react";
+import { memo, useState, type ReactNode } from "react";
 import { Button, cn, focusRing } from "@repo/ui";
-import { S, select } from "./studio.ts";
+import { S, select, structureVersion, useStudioSelector } from "./studio.ts";
 
 const ICONS = {
   grip: "M6 4h.01M10 4h.01M6 8h.01M10 8h.01M6 12h.01M10 12h.01",
@@ -36,6 +36,9 @@ const ICONS = {
   shield: "M8 2.5l4.5 1.8v3.7c0 2.8-1.9 4.7-4.5 5.5-2.6-.8-4.5-2.7-4.5-5.5V4.3z",
   collapseAll: "M4.5 3.5L8 6.5l3.5-3M4.5 12.5L8 9.5l3.5 3",
   expandAll: "M4.5 6L8 3l3.5 3M4.5 10L8 13l3.5-3",
+  prototype: "M2.5 3h11v10h-11zM2.5 6h11M5 4.5h.01M7.5 4.5h.01M5 8.5h6M5 10.5h3.5",
+  comment: "M3 3.5h10v7.5H7l-3 2.5V11H3z",
+  refresh: "M12.5 8a4.5 4.5 0 11-1.32-3.18L12.5 6M12.5 3.5V6H10",
 } as const;
 export type IconName = keyof typeof ICONS;
 
@@ -165,11 +168,13 @@ function inline(s: string, file: string): ReactNode[] {
 
 /** Inline Markdown rendered as a span, for descriptions and labels outside full Markdown blocks. */
 export function InlineMarkdown({ text, file = "", className }: { text: string; file?: string; className?: string }) {
+  useStudioSelector(structureVersion);
   return <span className={className}>{inline(text, file)}</span>;
 }
 
 /** Markdown, as far as specs use it: paragraphs, quotes, lists, code and tables kept as written. */
-export function Markdown({ text, file, className }: { text: string; file: string; className?: string }) {
+export const Markdown = memo(function Markdown({ text, file, className }: { text: string; file: string; className?: string }) {
+  useStudioSelector(structureVersion);
   return (
     <div className={cn("flex flex-col gap-2", className)}>
       {[...text.trim().matchAll(/(?:.|\n(?!\s*\n))+/g)].map(({ 0: block, index: at }) =>
@@ -180,12 +185,12 @@ export function Markdown({ text, file, className }: { text: string; file: string
         : <p key={at}>{inline(block, file)}</p>)}
     </div>
   );
-}
+});
 
 const KEYWORDS = /^(pure|def|val|const|type|import|from|if|else|match|and|or|not|implies|iff|all|any|Set|List|Map|int|bool|str|true|false|module|as)$/;
 const KIND = { com: "text-muted-foreground italic", str: "text-ok", num: "text-warn", kw: "text-primary", def: "font-semibold" };
 /** Quint, marked: keywords, the names a block defines, strings, numbers and comments. */
-export function Quint({ code }: { code: string }) {
+export const Quint = memo(function Quint({ code }: { code: string }) {
   const out: ReactNode[] = [];
   let end = 0;
   for (const match of code.matchAll(/(\/\/.*)|("(?:[^"\\\n]|\\.)*")|\b(\d+)\b|\b([A-Za-z_]\w*)\b/g)) {
@@ -197,7 +202,7 @@ export function Quint({ code }: { code: string }) {
     end = match.index + text.length;
   }
   return <Code>{[...out, code.slice(end)]}</Code>;
-}
+});
 
 export const Code = ({ children, className }: { children: ReactNode; className?: string }) => (
   <pre className={cn("m-0 overflow-x-auto rounded-md border border-border bg-muted px-3 py-2 font-mono text-xs leading-relaxed break-words whitespace-pre-wrap", className)}>{children}</pre>
@@ -237,7 +242,34 @@ export function CollapsibleSection({
   );
 }
 
-/** Right inspector drawer visibility toggle icon button. */
-export const InspectorToggle = ({ open, onToggle }: { open: boolean; onToggle: () => void }) => (
-  <IconButton name="panelRight" label={open ? "Hide inspector" : "Show inspector"} active={open} align="right" onClick={onToggle} />
-);
+export const InspectorToggle = ({
+  open,
+  onToggle,
+  label,
+  count,
+}: {
+  open: boolean;
+  onToggle: () => void;
+  label?: string;
+  count?: number;
+}) => {
+  const tip = label ?? (open ? "Hide inspector" : "Show inspector");
+  if (count !== undefined && count > 0) {
+    return (
+      <Tooltip label={tip} align="right">
+        <Button
+          variant={open ? "secondary" : "ghost"}
+          size="sm"
+          aria-label={tip}
+          aria-pressed={open || undefined}
+          className={cn("h-7 gap-1 px-2 text-xs text-muted-foreground hover:text-foreground", open && "text-primary")}
+          onClick={onToggle}
+        >
+          <Icon name="panelRight" className="size-3.5" />
+          <span className="tabular-nums">{count}</span>
+        </Button>
+      </Tooltip>
+    );
+  }
+  return <IconButton name="panelRight" label={tip} active={open} align="right" onClick={onToggle} />;
+};

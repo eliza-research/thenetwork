@@ -1,11 +1,19 @@
 import { createConnection } from "node:net";
-import { readMcpStagingSites } from "./mcp-protocol.ts";
+import { BACKEND_HEALTH_CASE_ID } from "./backend-health-receipt.ts";
+import { isAbsolute } from "node:path";
+import { stagedCalendarTarget } from "./calendar.ts";
+import { ACCOUNT_ERASURE_CASE_ID, CORE_SHARED_LINE_CASE_ID, FRIENDS_SIGNED_PLAN_CASE, MATCHMAKER_ROUTING_CASE_ID, TEEN_POLICY_CASE_ID } from "./manifest.ts";
+import { PUBLIC_PARKS_CASE_ID } from "./public-parks-receipt.ts";
+import { SIGNED_VENUE_CASE_ID } from "./signed-venue-receipt.ts";
+import { parseMarketingPersonaPostgresPort } from "./marketing-personas-contract.ts";
 import {
   inspectSafetyStatus,
   isProductionDomainUrl,
   parseBudgetConfig,
+  readStagingSiteMatrix,
   selectStagedUpdateHandoffSite,
 } from "./safety.ts";
+import { readOrdinaryStagingSites } from "./site-smoke.ts";
 import {
   PHASE_NUMBERS,
   SUITE_NAMES,
@@ -30,6 +38,7 @@ export interface PreflightOptions {
 }
 
 export async function checkTcpPort(host: string, port: number, timeoutMs = 400): Promise<boolean> {
+  if (!Number.isInteger(port) || port < 1 || port > 65535 || port === 54329) return false;
   return await new Promise<boolean>(resolve => {
     const socket = createConnection({ host, port });
     let settled = false;
@@ -45,6 +54,17 @@ export async function checkTcpPort(host: string, port: number, timeoutMs = 400):
   });
 }
 
+export function localPostgresPort(env: EnvMap, port = Number(env.OBSERVATORY_PG_PORT?.trim() || 54339)): number | undefined {
+  return Number.isInteger(port) && port > 0 && port <= 65535 && port !== 54329 ? port : undefined;
+}
+
+export function configuredPostgresPort(env: EnvMap): number {
+  return Number(env.OBSERVATORY_PG_PORT?.trim() || 54339);
+}
+
+export function validLocalPostgresPort(port: number): boolean {
+  return Number.isInteger(port) && port >= 1 && port <= 65535 && port !== 54329;
+}
 const ENV_VAR_FALLBACKS: Readonly<Record<string, readonly string[]>> = {
   CLOUDFLARE_AI_TOKEN: ["CLOUDFLARE_API_TOKEN"],
 };
@@ -80,22 +100,36 @@ export async function runPreflight(
 ): Promise<PreflightReport> {
   const env = options.env ?? process.env;
   const now = options.now ?? new Date();
-  const postgresPort =
-    options.postgresPort ??
-    (env.OBSERVATORY_PG_PORT && Number.isFinite(Number(env.OBSERVATORY_PG_PORT))
-      ? Number(env.OBSERVATORY_PG_PORT)
-      : 54339);
-
-  let postgresReachable: boolean | "skipped";
-  if (options.postgresReachableOverride !== undefined) {
-    postgresReachable = options.postgresReachableOverride;
-  } else if (options.skipNetworkChecks) {
-    postgresReachable = "skipped";
-  } else if (env.NETWORK_DATABASE_URL && env.NETWORK_DATABASE_URL.trim() !== "") {
-    postgresReachable = true;
-  } else {
-    postgresReachable = await checkTcpPort("127.0.0.1", postgresPort, 400);
-  }
+  const postgresPort = localPostgresPort(env, options.postgresPort);
+  const selected = manifestCases.filter(c =>
+    (!options.suite || c.suite === options.suite) && (options.phase === undefined || c.phase === options.phase));
+  const hasDatabaseUrl = Boolean(env.NETWORK_DATABASE_URL?.trim());
+  const needsLocalPostgres = !hasDatabaseUrl ||
+    selected.some(c =>
+      c.probeKey === "marketing_cache_acceptance"
+      || c.probeKey === "marketing_budget_acceptance"
+      || c.probeKey === "marketing_discovery_acceptance"
+      || c.probeKey === "marketing_objection_acceptance"
+      || c.probeKey === "marketing_lockdown_acceptance"
+      || c.probeKey === "marketing_playbook_intake_acceptance"
+      || c.probeKey === "marketing_queue_pressure_acceptance"
+      || c.probeKey === "observatory_cost_acceptance"
+      || c.probeKey === "external_event_review_acceptance"
+      || c.probeKey === "venue_catalog_audit"
+      || c.probeKey === "day_of_coordination_probe"
+      || c.id === FRIENDS_SIGNED_PLAN_CASE
+      || c.id === TEEN_POLICY_CASE_ID
+      || c.id === CORE_SHARED_LINE_CASE_ID
+      || c.id === ACCOUNT_ERASURE_CASE_ID
+      || c.id === SIGNED_VENUE_CASE_ID
+      || c.id === BACKEND_HEALTH_CASE_ID
+      || c.id === MATCHMAKER_ROUTING_CASE_ID
+      || c.id === PUBLIC_PARKS_CASE_ID);
+  const localPostgresReachable = options.postgresReachableOverride ??
+    (options.skipNetworkChecks || !needsLocalPostgres ? "skipped" :
+      postgresPort !== undefined && await checkTcpPort("127.0.0.1", postgresPort));
+  const postgresReachable = options.postgresReachableOverride ??
+    (options.skipNetworkChecks ? "skipped" : hasDatabaseUrl || localPostgresReachable === true);
 
   const baseUrl = env.LIVE_TEST_BASE_URL?.trim() || undefined;
   const siteUrl = env.LIVE_TEST_SITE_URL?.trim() || undefined;
@@ -109,12 +143,6 @@ export async function runPreflight(
 
   const safety = inspectSafetyStatus(env);
   const budgetConfig = parseBudgetConfig(env, options.budgetOverrides);
-
-  const selected = manifestCases.filter(c => {
-    if (options.suite && c.suite !== options.suite) return false;
-    if (options.phase !== undefined && c.phase !== options.phase) return false;
-    return true;
-  });
 
   const bySuite = Object.fromEntries(
     SUITE_NAMES.map(s => [s, { total: 0, ready: 0, blocked: 0, manual_pending: 0 }]),
@@ -138,12 +166,33 @@ export async function runPreflight(
       key => !(key === "LIVE_TEST_BASE_URL" && effectiveBaseUrl),
     );
     const reasons: string[] = [];
+    if (def.probeKey === "staged_calendar_negative_controls" && missingEnv.length === 0) {
+      const target = stagedCalendarTarget(env);
+      if (target.kind === "blocked") reasons.push(target.reason);
+    }
+    if (def.probeKey === "marketing_personas_live") {
+      const port = parseMarketingPersonaPostgresPort(env.OBSERVATORY_PG_PORT);
+      if (env.LT_MKT_02_LIVE !== "1") reasons.push("Set LT_MKT_02_LIVE=1 to opt in to the ten paid draft requests.");
+      if (env.LT_MKT_02_SURPLUS_ENV_FILE && !isAbsolute(env.LT_MKT_02_SURPLUS_ENV_FILE)) {
+        reasons.push("LT_MKT_02_SURPLUS_ENV_FILE must be an absolute path.");
+      }
+      if (port === undefined) {
+        reasons.push("Set OBSERVATORY_PG_PORT to an explicit local test port other than 54329.");
+      } else if (env.NETWORK_DATABASE_URL?.trim() && !options.skipNetworkChecks &&
+        options.postgresReachableOverride === undefined && !await checkTcpPort("127.0.0.1", port)) {
+        reasons.push(`The Marketing qualification requires Postgres on 127.0.0.1:${port}.`);
+      }
+    }
     if (def.probeKey === "staged_update_handoff_probe") {
       const target = selectStagedUpdateHandoffSite(env);
       if (target.kind === "blocked" && missingEnv.length === 0) reasons.push(target.reason);
     }
     if (def.probeKey === "staged_mcp_protocol_matrix" && missingEnv.length === 0) {
-      const sites = readMcpStagingSites(env);
+      const sites = readStagingSiteMatrix(env);
+      if (sites.kind === "blocked") reasons.push(sites.reason);
+    }
+    if (def.probeKey === "staged_site_smoke" && missingEnv.length === 0) {
+      const sites = readOrdinaryStagingSites(env);
       if (sites.kind === "blocked") reasons.push(sites.reason);
     }
 
@@ -163,8 +212,49 @@ export async function runPreflight(
         `LIVE_TEST_MARKETING_URL (${marketingUrl}) is a production domain and case is mutating.`,
       );
     }
-    if (def.requiresPostgres && postgresReachable === false) {
-      reasons.push(`Postgres not reachable on 127.0.0.1:${postgresPort} and NETWORK_DATABASE_URL is unset.`);
+    if (def.probeKey === "marketing_cache_acceptance" && (postgresPort === undefined || localPostgresReachable === false)) {
+      reasons.push("Use a running local test Postgres on a valid OBSERVATORY_PG_PORT other than 54329.");
+    } else if ((def.probeKey === "marketing_budget_acceptance" || def.probeKey === "marketing_lockdown_acceptance") &&
+      (postgresPort === undefined || localPostgresReachable === false)) {
+      reasons.push(postgresPort === undefined
+        ? "Set OBSERVATORY_PG_PORT to a valid local PostgreSQL port other than 54329."
+        : `The Marketing fixture needs loopback PostgreSQL on 127.0.0.1:${postgresPort}.`);
+    } else if (def.probeKey === "observatory_cost_acceptance" || def.probeKey === "observatory_read_login_acceptance") {
+      if (postgresPort === undefined) {
+        reasons.push("Set OBSERVATORY_PG_PORT to a valid local test port other than the reserved port 54329.");
+      } else if (localPostgresReachable === false) {
+        reasons.push(`Local acceptance requires Postgres on 127.0.0.1:${postgresPort}.`);
+      }
+    } else if (def.probeKey === "venue_catalog_audit" && (postgresPort === undefined || localPostgresReachable === false)) {
+      reasons.push("The venue audit needs a running local test Postgres on a valid OBSERVATORY_PG_PORT other than 54329.");
+    } else if (def.probeKey === "day_of_coordination_probe" && (postgresPort === undefined || localPostgresReachable === false)) {
+      reasons.push(postgresPort === undefined
+        ? "Set OBSERVATORY_PG_PORT to a valid local PostgreSQL port other than 54329."
+        : "Use a reachable loopback test Postgres on OBSERVATORY_PG_PORT (default 54339).");
+    } else if (def.requiresPostgres) {
+      const requiresLocalPostgres = def.id === FRIENDS_SIGNED_PLAN_CASE
+        || def.id === TEEN_POLICY_CASE_ID
+        || def.id === CORE_SHARED_LINE_CASE_ID
+        || def.id === ACCOUNT_ERASURE_CASE_ID
+        || def.id === SIGNED_VENUE_CASE_ID
+        || def.id === BACKEND_HEALTH_CASE_ID
+        || def.id === MATCHMAKER_ROUTING_CASE_ID
+        || def.id === PUBLIC_PARKS_CASE_ID
+        || def.probeKey === "external_event_review_acceptance"
+        || def.probeKey === "marketing_discovery_acceptance"
+        || def.probeKey === "marketing_playbook_intake_acceptance"
+        || def.probeKey === "marketing_queue_pressure_acceptance"
+        || def.probeKey === "marketing_objection_acceptance";
+      let casePostgresReachable = requiresLocalPostgres ? localPostgresReachable : postgresReachable;
+      if (requiresLocalPostgres && options.postgresReachableOverride === undefined && postgresPort === undefined) {
+        casePostgresReachable = false;
+      }
+      if (casePostgresReachable === false) {
+        const urlMessage = requiresLocalPostgres ? "." : " and NETWORK_DATABASE_URL is unset.";
+        reasons.push(postgresPort === undefined
+          ? "Set OBSERVATORY_PG_PORT to a valid local PostgreSQL port other than 54329."
+          : `Postgres not reachable on 127.0.0.1:${postgresPort}${urlMessage}`);
+      }
     }
     if (def.requiresLiveSendLock && !safety.safeToRunLiveSend) {
       reasons.push(
@@ -179,7 +269,7 @@ export async function runPreflight(
     }
 
     let classification: PreflightClassification;
-    if (def.mode === "MANUAL") {
+    if (def.mode === "MANUAL" || def.probeKey === "photo_rating_checklist") {
       classification = missingEnv.length > 0 || reasons.length > 0 ? "blocked" : "manual_pending";
     } else if (def.probeKey === "manual_checklist_probe" && def.mode === "SEMI-AUTO") {
       classification = missingEnv.length > 0 || reasons.length > 0 ? "blocked" : "manual_pending";
@@ -235,7 +325,7 @@ export async function runPreflight(
       ...(options.phase !== undefined ? { phase: options.phase } : {}),
     },
     infrastructure: {
-      postgresPort,
+      ...(postgresPort !== undefined ? { postgresPort } : {}),
       postgresReachable,
       ...(baseUrl ? { baseUrl } : {}),
       baseUrlProductionBlocked,

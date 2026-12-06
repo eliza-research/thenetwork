@@ -1,3 +1,4 @@
+// spec/groupFormation.md, "Story: Grow circles that fit and keep crews together"
 import { expect, test } from "vitest";
 import type { MemberId } from "@thenetwork/core";
 import { laneLimits } from "../../core/src/generated/matchLane.ts";
@@ -34,7 +35,14 @@ test("the run's circles value every pair at the floor and stay within the circle
   }
 });
 
-test("a past table whose members would meet again is kept together as a circle", () => {
+const pastTableRecords = {
+  "one record for the meetup": (id: string, table: readonly MemberId[], at: number) =>
+    [{ id, kind: "group" as const, category: "social" as const, participants: [...table], at, outcome: "completed" as const }],
+  "one record for each attendee's reply, as the Network writes them": (id: string, table: readonly MemberId[], at: number) =>
+    table.map((author, i) => ({ id: `${id}:fb:${author}`, kind: "group" as const, category: "social" as const, participants: [...table], at: at + i, outcome: "completed" as const })),
+};
+
+test.each(Object.entries(pastTableRecords))("a past table whose members would meet again is kept together as a circle (%s)", (_shape, records) => {
   let kept = 0;
   for (const seed of [1, 2, 3, 4]) {
     const { input, w } = plantedWorld(seed);
@@ -56,7 +64,7 @@ test("a past table whose members would meet again is kept together as a circle",
     const at = input.now - 3 * 86_400_000;
     const met: EngineInput = {
       ...input,
-      interactions: [...(input.interactions ?? []), { id: `table-${seed}`, kind: "group", category: "social", participants: table, at, outcome: "completed" }],
+      interactions: [...(input.interactions ?? []), ...records(`table-${seed}`, table, at)],
       feedback: [...(input.feedback ?? []), ...table.flatMap(from => table!.filter(about => about !== from).map(about => ({
         id: `f-${seed}-${from}-${about}`, from, about, opportunityId: `table-${seed}`, at, sentiment: "positive" as const, wouldMeetAgain: true,
       })))],
@@ -70,6 +78,27 @@ test("a past table whose members would meet again is kept together as a circle",
     kept++;
   }
   expect(kept).toBeGreaterThan(0);
+});
+
+test("a member whose own check-in record is a no-show is not seated in the past table, although every reply would meet again", () => {
+  const { input, w } = plantedWorld(1);
+  const table = w.match.profiles.filter(p => p.lane === "Friend").slice(0, 4).map(p => p.memberId);
+  const absent = table[1]!;
+  const at = input.now - 3 * 86_400_000;
+  const met: EngineInput = {
+    ...input,
+    interactions: [...(input.interactions ?? []), ...table.map((author, i) => ({
+      id: `table-e:fb:${author}`, kind: "group" as const, category: "social" as const, participants: [...table], at: at + i,
+      outcome: author === absent ? "no_show" as const : "completed" as const,
+    }))],
+    feedback: [...(input.feedback ?? []), ...table.flatMap(from => table.filter(about => about !== from).map(about => ({
+      id: `f-e-${from}-${about}`, from, about, opportunityId: "table-e", at, sentiment: "positive" as const, wouldMeetAgain: true,
+    })))],
+  };
+  const after = new World(met, resolveConfig({ seed: 1 }), localEmbed, friendsPack);
+  const profileId = (id: MemberId) => after.match.profileIn(id, "Friend")!.id;
+  expect(repeatTables(after, id => after.match.profileIn(id, "Friend")).map(ids => [...ids].sort()))
+    .toEqual([table.filter(id => id !== absent).map(profileId).sort()]);
 });
 
 const closeProfiles = (count: number): { w: World; profiles: MatchProfile[] } => {
@@ -99,6 +128,16 @@ const everyPair = (names: string, value: number): Record<string, number> => {
   for (let i = 0; i < names.length; i++) for (let j = i + 1; j < names.length; j++) out[names[i]! + names[j]!] = value;
   return out;
 };
+
+test("a past table larger than the maximum is skipped, and a past table at the maximum is the seed", () => {
+  const { profiles } = closeProfiles(8);
+  const ids = profiles.map(p => p.id);
+  const circles = buildWith(profiles, everyPair("ABCDEFGH", 900), { incumbents: [ids] });
+  expect(circles.length).toBeGreaterThan(0);
+  for (const c of circles) expect(c.members.length).toBeLessThanOrEqual(friends.circleMaximum);
+  const seeded = buildWith(profiles, { ...everyPair("ABCDEF", 400), ...everyPair("CDEFGH", 900) }, { incumbents: [ids, ids.slice(0, friends.circleMaximum)] });
+  expect(seeded.map(c => c.members.join(""))).toContain("ABCDEF");
+});
 
 test("the swap round moves a member to the circle where the lower of the two lowest pair values rises", () => {
   const { profiles } = closeProfiles(7);

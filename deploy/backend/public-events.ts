@@ -1,4 +1,5 @@
 import type { Clock } from "../../packages/core/src/clock.ts";
+import type { DevLoopbackEnv } from "../../packages/core/src/dev-loopback.ts";
 import type { SQL } from "../../packages/core/src/runtime/postgres.ts";
 import { publicEventRefreshDue } from "../../packages/core/src/generated/publicEventCatalog.ts";
 import { importPublicEvents } from "../../packages/network/service/import-public-events.ts";
@@ -8,8 +9,7 @@ type PublicEventRefresh =
   | { kind: "not_due" }
   | { kind: "scanned"; published: boolean; events: number };
 
-// spec/publicEventCatalog.md, "The backend scans once a day, at most one process at a time, and waits after a failed attempt"
-export function createPublicEventRefresh(o: { sql: SQL; clock: Clock; request?: typeof fetch }): () => Promise<PublicEventRefresh> {
+export function createPublicEventRefresh(o: { sql: SQL; clock: Clock; request?: typeof fetch; env?: DevLoopbackEnv }): () => Promise<PublicEventRefresh> {
   let attemptedAt: number | undefined;
   return async () => {
     const lease = await o.sql.reserve();
@@ -22,7 +22,7 @@ export function createPublicEventRefresh(o: { sql: SQL; clock: Clock; request?: 
         const checkedAt = last?.checked_at ? last.checked_at.getTime() : undefined;
         if (!publicEventRefreshDue(checkedAt !== undefined, checkedAt ?? 0, attemptedAt !== undefined, attemptedAt ?? 0, asOf)) return { kind: "not_due" };
         attemptedAt = asOf;
-        const scan = await importPublicEvents(o.sql, o.clock, o.request);
+        const scan = await importPublicEvents(o.sql, o.clock, o.request, o.env);
         return { kind: "scanned", ...scan };
       } finally {
         await lease`select pg_advisory_unlock(hashtext('thenetwork-public-events-refresh'))`;

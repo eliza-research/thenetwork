@@ -2,6 +2,7 @@
 // Docs: https://docs.blooio.com (v4 beta). Auth: `Authorization: Bearer <api key>`.
 // The API key is held privately and never included in errors, logs, or toString output.
 
+import { resolveDevLoopbackUrl, type DevLoopbackEnv } from "@thenetwork/core";
 import { ChannelSendError, type DeliveryStatus, type FailureClass, type SendReceipt, type SendRequest, type Transport } from "../types.ts";
 
 export const BLOOIO_API_BASE = "https://api.blooio.com/v4";
@@ -12,9 +13,9 @@ export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>
 export interface BlooioClientOptions {
   apiKey: string;
   baseUrl?: string;
+  env?: DevLoopbackEnv;
   fetch?: FetchLike;
   timeoutMs?: number;
-  /** OTP callers must not treat a missing or unknown status as queued. */
   requireKnownSendStatus?: boolean;
 }
 
@@ -141,7 +142,8 @@ export class BlooioClient {
     if (!opts.apiKey) throw new Error("BlooioClient requires an apiKey");
     this.#apiKey = opts.apiKey;
     this.#fetch = opts.fetch ?? ((i, init) => fetch(i, init));
-    this.baseUrl = (opts.baseUrl ?? BLOOIO_API_BASE).replace(/\/$/, "");
+    const env = opts.env ?? process.env;
+    this.baseUrl = (opts.baseUrl ?? resolveDevLoopbackUrl(env.BLOOIO_API_BASE, BLOOIO_API_BASE, env)).replace(/\/$/, "");
     this.timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     this.requireKnownSendStatus = opts.requireKnownSendStatus ?? false;
   }
@@ -259,6 +261,7 @@ export class BlooioClient {
         method,
         headers: this.#headers(body ? { "Content-Type": "application/json" } : {}),
         body: body ? JSON.stringify(body) : undefined,
+        redirect: "error",
         signal: AbortSignal.timeout(this.timeoutMs),
       });
     } catch { /* ignored by design */ }

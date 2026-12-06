@@ -30,6 +30,16 @@ export type SignInAnswer = "SignInAnswerOk" | "SignInAnswerRateLimited" | "SignI
 export type SignInAttemptKind = "AttemptReadMode" | "AttemptSubmitNumber" | "AttemptAnswerStart" | "AttemptSubmitCode" | "AttemptAnswerVerify" | "AttemptResend" | "AttemptAnswerResend" | "AttemptChangeNumber" | "AttemptContinueCloud" | "AttemptAnswerCloud" | "AttemptSettleCheck" | "AttemptExpireCheck";
 /** Story: Sign in on the step page / The page asks the server which sign-in to use and uses text codes when it cannot tell (spec/oneStepPage.md) */
 export interface SignInAttempt { kind: SignInAttemptKind; lookup: SignInLookup; checkOn: boolean; valid: boolean; digits: number; answer: SignInAnswer; retryKnown: boolean; passed: boolean }
+/** Story: Do one step from a link / Each step page is on the sites that can do the step (spec/oneStepPage.md) */
+export type OneStepIsPhotoOneStepKind = Extract<OneStepKind, "StepPhotoUpload" | "StepPhotoCheck" | "StepPhotoMine" | "StepPhotoView">;
+/** Story: Do one step from a link / The link stays in the fragment, and only the home-help link is kept across Cloud sign-in (spec/oneStepPage.md) */
+export type OneStepNeedsSignInOneStepKind = Extract<OneStepKind, "StepPhone" | "StepLanes" | "StepHomeHelp">;
+/** Story: Do one step from a link / The link stays in the fragment, and only the home-help link is kept across Cloud sign-in (spec/oneStepPage.md) */
+export type OneStepLinkInFragmentOneStepKind = Extract<OneStepKind, "StepHomeHelp" | "StepPhotoUpload" | "StepPhotoCheck" | "StepPhotoMine" | "StepPhotoView">;
+/** Story: Do one step from a link / The link stays in the fragment, and only the home-help link is kept across Cloud sign-in (spec/oneStepPage.md) */
+export type OneStepLinkMayBeKeptOneStepKind = Extract<OneStepKind, "StepHomeHelp">;
+/** Story: Do one step from a link / A step page shows one shared notice above the step (spec/oneStepPage.md) */
+export type OneStepNoticeShownStepNotice = Extract<StepNotice, "StepUnreachable" | "StepSessionEnded" | "StepSignInAgain" | "StepSignInExpired" | "StepSignInRefused" | "StepSignInUnavailable">;
 
 /** Story: Do one step from a link / A photo link page names its own purpose in each call (spec/oneStepPage.md) */
 export const photoPagePurposeHeader: string = "x-photo-page-purpose";

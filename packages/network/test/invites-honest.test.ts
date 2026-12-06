@@ -128,7 +128,7 @@ test("a late-attributed join receipt queued while the invitee is opted out still
   expect(w.to("r").filter(message => /Maya just joined/.test(message.body))).toHaveLength(1);
 });
 
-// spec/memberInvitation.md, "Forward an invitation for someone I know".
+// spec/memberInvitation.md, "Story: Forward an invitation for someone I know".
 test("only a direct adult vouch gets an app-owned link and a new verified acceptance can tell its inviter", async () => {
   const token = "A".repeat(43);
   const link = memberInvitationLink({ id: "ntwrk", domain: "ntwrk.party" }, token);
@@ -183,6 +183,28 @@ test("only a direct adult vouch gets an app-owned link and a new verified accept
   expect(w.net.welcomeJoined("eli", "rae")).toBe(false);
   expect(w.to("rae").filter(message => message.body.includes("Eli just joined."))).toHaveLength(1);
   expect(noticeKeys).toEqual([expect.stringMatching(/^invite-notice:rae:/)]);
+});
+
+// spec/memberInvitation.md, "Story: Forward an invitation for someone I know": a kinship word names the family relationship.
+test("a direct vouch naming a sister starts the invite draft as family", async () => {
+  const requests: MemberInviteRequest[] = [];
+  const w = new Mini([{ id: "rae", name: "Rae Kim", age: 30 }], {
+    memberInviteTurnAllowed: () => true,
+    issueMemberInvite: request => {
+      requests.push(request);
+      return { status: "issued", url: memberInvitationLink({ id: "ntwrk", domain: "ntwrk.party" }, "A".repeat(43)) };
+    },
+  });
+  await w.onboard("rae");
+  await w.say("rae", "Don't invite my sister Ana.");
+  await w.say("rae", "My sister Ana would love this.");
+  expect(w.to("rae").some(message => /How long and how well have you known Ana/.test(message.body))).toBe(false);
+  await w.say("rae", "Invite my sister Ana");
+  expect(w.to("rae").some(message => /How long and how well have you known Ana/.test(message.body))).toBe(true);
+  await w.say("rae", "5 years, well");
+  await w.say("rae", "CONFIRM INVITE");
+  expect(requests).toHaveLength(1);
+  expect(requests[0]).toMatchObject({ inviterId: "rae", firstName: "Ana", relationship: "family", durationMonths: 60, depth: "well", disposition: "issue" });
 });
 
 test("confirmed weak, unusual or clustered vouches wait for review without storing the invitation conversation", async () => {
@@ -254,6 +276,7 @@ test("single-meeting vouches with intervening or past-time detail hold for weak_
     ["Milo", "2 years, met him once a year back in 2023, know him well"],
     ["Vera", "2 years, met her once a month earlier, know her well"],
     ["Theo", "6 months, I don't know him well yet"],
+    ["Lina", "2 years, we don't know each other well"],
     ["Nia", "2 years, close friends who met once a week"],
   ]) {
     await w.say("rae", `Invite my friend ${name}`);
@@ -274,8 +297,17 @@ test("single-meeting vouches with intervening or past-time detail hold for weak_
     { firstName: "Milo", durationMonths: 24, depth: "met_once", disposition: "review", reviewReasons: ["weak_vouch"] },
     { firstName: "Vera", durationMonths: 24, depth: "met_once", disposition: "review", reviewReasons: ["weak_vouch"] },
     { firstName: "Theo", durationMonths: 6, depth: "somewhat", disposition: "issue", reviewReasons: [] },
+    { firstName: "Lina", durationMonths: 24, depth: "somewhat", disposition: "issue", reviewReasons: [] },
     { firstName: "Nia", durationMonths: 24, depth: "well", disposition: "issue", reviewReasons: [] },
   ]);
+  await w.say("rae", "Invite my friend Omar");
+  await w.say("rae", "Well, I've known him for 6 months");
+  await w.say("rae", "CONFIRM INVITE");
+  expect(attempts.some(a => a.firstName === "Omar")).toBe(false);
+  expect(inviteVouchEvidence("half a year, know her well")).toEqual({ durationMonths: 6, depth: "well" });
+  expect(inviteVouchEvidence("a year and a half, know her well")).toEqual({ durationMonths: 18, depth: "well" });
+  expect(inviteVouchEvidence("one and a half years, know her well")).toEqual({ durationMonths: 18, depth: "well" });
+  expect(inviteVouchEvidence("two and a half years, close friends")).toEqual({ durationMonths: 30, depth: "well" });
   expect(inviteVouchEvidence("8 months, not met once, we work together well")).toEqual({ durationMonths: 8, depth: "well" });
   expect(inviteVouchEvidence("8 months, not just met once, we're close")).toEqual({ durationMonths: 8, depth: "well" });
   expect(inviteVouchEvidence("8 months, not only met once, we're close")).toEqual({ durationMonths: 8, depth: "well" });
@@ -305,4 +337,112 @@ test("single-meeting vouches with intervening or past-time detail hold for weak_
   expect(inviteVouchEvidence("5 months, wouldn't say we're that close")).toEqual({ durationMonths: 5, depth: "somewhat" });
   expect(inviteVouchEvidence("6 months, acquaintances from climbing, get along well")).toEqual({ durationMonths: 6, depth: "somewhat" });
   expect(inviteVouchEvidence("6 months, know her casually, get along well")).toEqual({ durationMonths: 6, depth: "somewhat" });
+  expect(inviteVouchEvidence("2 years, we don't know each other well")).toEqual({ durationMonths: 24, depth: "somewhat" });
+  expect(inviteVouchEvidence("2 years, we do not know one another very well")).toEqual({ durationMonths: 24, depth: "somewhat" });
+  expect(inviteVouchEvidence("1 year, wouldn't say I know him well")).toEqual({ durationMonths: 12, depth: "somewhat" });
+  expect(inviteVouchEvidence("Well, I've known him for 6 months")).toBeUndefined();
+  expect(inviteVouchEvidence("1 year, well we just started hanging out")).toBeUndefined();
+  expect(inviteVouchEvidence("Well, we've known each other for 2 years and know him well")).toEqual({ durationMonths: 24, depth: "well" });
+});
+
+test("inviteVouchEvidence adds a second duration after and", () => {
+  expect(inviteVouchEvidence("a year and 6 months, know her well")).toEqual({ durationMonths: 18, depth: "well" });
+  expect(inviteVouchEvidence("a year and three months, know her well")).toEqual({ durationMonths: 15, depth: "well" });
+  expect(inviteVouchEvidence("2 years and 3 months, close friends")).toEqual({ durationMonths: 27, depth: "well" });
+  expect(inviteVouchEvidence("a year and a quarter, know her well")).toEqual({ durationMonths: 15, depth: "well" });
+  expect(inviteVouchEvidence("a year and a quarter year, know her well")).toEqual({ durationMonths: 15, depth: "well" });
+  expect(inviteVouchEvidence("a year and a couple of months, know her well")).toEqual({ durationMonths: 14, depth: "well" });
+  expect(inviteVouchEvidence("a couple of years, know her well")).toEqual({ durationMonths: 24, depth: "well" });
+  expect(inviteVouchEvidence("2 years and 3 kids, close friends")).toEqual({ durationMonths: 24, depth: "well" });
+});
+
+test("inviteVouchEvidence does not count a bare couple tail or a past-time tail as a second duration", () => {
+  expect(inviteVouchEvidence("known her 2 years and a couple of times she helped me move, close")).toEqual({ durationMonths: 24, depth: "well" });
+  expect(inviteVouchEvidence("known her 3 years and a couple of us hike every week, close")).toEqual({ durationMonths: 36, depth: "well" });
+  expect(inviteVouchEvidence("known her 4 years and 2 years ago we were roommates, close")).toEqual({ durationMonths: 48, depth: "well" });
+  expect(inviteVouchEvidence("known her 3 weeks and a couple of times we've hung out, close")).toEqual({ durationMonths: 0, depth: "well" });
+  expect(inviteVouchEvidence("known her 10 days and 3 weeks ago she moved here, close")).toEqual({ durationMonths: 0, depth: "well" });
+  expect(inviteVouchEvidence("known her 2 years and 3 months ago we met, close")).toEqual({ durationMonths: 24, depth: "well" });
+  expect(inviteVouchEvidence("known her 2 years and 3 months back, close friends")).toEqual({ durationMonths: 24, depth: "well" });
+  expect(inviteVouchEvidence("known her 2 years and 3 months earlier, close friends")).toEqual({ durationMonths: 24, depth: "well" });
+  expect(inviteVouchEvidence("known her 2 years and 3 months prior, close friends")).toEqual({ durationMonths: 24, depth: "well" });
+  expect(inviteVouchEvidence("known her 2 years and 3 months previously, close friends")).toEqual({ durationMonths: 24, depth: "well" });
+  expect(inviteVouchEvidence("known her 3 weeks and a couple of weeks ago she moved, close")).toEqual({ durationMonths: 0, depth: "well" });
+  expect(inviteVouchEvidence("known her 3 weeks and a couple of weeks later she moved, close")).toEqual({ durationMonths: 0, depth: "well" });
+  expect(inviteVouchEvidence("known her 2 years and a quarter of our class knows her, close")).toEqual({ durationMonths: 24, depth: "well" });
+  expect(inviteVouchEvidence("known her 2 years and a quarter year ago we moved, close")).toEqual({ durationMonths: 24, depth: "well" });
+  expect(inviteVouchEvidence("known her 2 years and a quarter month later we moved, close")).toEqual({ durationMonths: 24, depth: "well" });
+});
+
+describe("invite vouch confirm and cancel accept a final mark", () => {
+  function inviteWorld() {
+    const requests: MemberInviteRequest[] = [];
+    const w = new Mini([{ id: "rae", name: "Rae Kim", age: 30 }], {
+      memberInviteTurnAllowed: () => true,
+      issueMemberInvite: request => {
+        requests.push(request);
+        return { status: "issued", url: memberInvitationLink({ id: "ntwrk", domain: "ntwrk.party" }, "A".repeat(43)) };
+      },
+    });
+    return { w, requests };
+  }
+
+  test("a confirm that ends with a period issues the invite link", async () => {
+    const { w, requests } = inviteWorld();
+    await w.onboard("rae");
+    await w.say("rae", "Invite my friend Ana");
+    await w.say("rae", "2 years, well");
+    const from = w.mark();
+    await w.say("rae", "CONFIRM INVITE.");
+    expect(requests).toHaveLength(1);
+    expect(requests[0]).toMatchObject({ inviterId: "rae", firstName: "Ana", relationship: "friend", durationMonths: 24, depth: "well" });
+    expect(w.to("rae", from).some(message => /You can forward this invite link/.test(message.body))).toBe(true);
+  });
+
+  test("a cancel that ends with a period clears the draft", async () => {
+    const { w, requests } = inviteWorld();
+    await w.onboard("rae");
+    await w.say("rae", "Invite my friend Ana");
+    await w.say("rae", "2 years, well");
+    const from = w.mark();
+    await w.say("rae", "CANCEL INVITE.");
+    expect(w.to("rae", from).some(message => message.body === "I cleared your invitation request.")).toBe(true);
+    await w.say("rae", "CONFIRM INVITE");
+    expect(requests).toHaveLength(0);
+  });
+
+  test("a spaced final mark is still the same command", async () => {
+    const { w, requests } = inviteWorld();
+    await w.onboard("rae");
+    await w.say("rae", "Invite my friend Ana");
+    await w.say("rae", "2 years, well");
+    const from = w.mark();
+    await w.say("rae", "CONFIRM INVITE .");
+    expect(requests).toHaveLength(1);
+    expect(w.to("rae", from).some(message => /You can forward this invite link/.test(message.body))).toBe(true);
+  });
+
+  test("a spaced cancel mark clears the draft", async () => {
+    const { w, requests } = inviteWorld();
+    await w.onboard("rae");
+    await w.say("rae", "Invite my friend Ana");
+    await w.say("rae", "2 years, well");
+    const from = w.mark();
+    await w.say("rae", "CANCEL INVITE !");
+    expect(w.to("rae", from).some(message => message.body === "I cleared your invitation request.")).toBe(true);
+    await w.say("rae", "CONFIRM INVITE");
+    expect(requests).toHaveLength(0);
+  });
+
+  test("two final marks and a question stay unconfirmed", async () => {
+    const { w, requests } = inviteWorld();
+    await w.onboard("rae");
+    await w.say("rae", "Invite my friend Ana");
+    await w.say("rae", "2 years, well");
+    await w.say("rae", "CONFIRM INVITE..");
+    await w.say("rae", "CONFIRM INVITE?");
+    expect(requests).toHaveLength(0);
+    await w.say("rae", "CONFIRM INVITE!");
+    expect(requests).toHaveLength(1);
+  });
 });

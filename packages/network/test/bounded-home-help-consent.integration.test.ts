@@ -8,7 +8,7 @@ import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { HOUR, SimClock } from "@thenetwork/core";
 import { SQL } from "../../core/src/runtime/postgres.ts";
 import { findExecutable } from "../../core/src/runtime/process.ts";
-import { applySchema, DEV_PG_PORT, devPgUp } from "../../db/dev-pg.ts";
+import { cloneTestDb, DEV_PG_PORT } from "../../db/dev-pg.ts";
 import { BoundedHomeHelpConsent, type HomeHelpConsentKey } from "../src/bounded-home-help-consent.ts";
 import { BoundedHomeHelp, type HomeHelpDraft } from "../src/bounded-help.ts";
 
@@ -47,10 +47,7 @@ describe.skipIf(!pgAvailable)("reviewed home-help consent (Postgres)", () => {
     && actors.some(known => known.memberId === actor.memberId && known.e164 === actor.e164), () => clock.now());
 
   beforeAll(async () => {
-    await devPgUp();
-    const admin = new SQL(`${base}/postgres`);
-    try { await admin.unsafe(`create database ${db}`); } finally { await admin.close(); }
-    await applySchema(`${base}/${db}`);
+    await cloneTestDb(db);
     sql = new SQL(`${base}/${db}`);
     for (const actor of actors) {
       const person = randomUUID();

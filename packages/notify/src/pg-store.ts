@@ -129,32 +129,34 @@ export class PgNotifyStore implements NotifyStore {
     return rows.map((r: Row) => toId(r.id));
   }
 
-  async recordDelivery(d: DeliveryRecord, weeklyCap: number) {
-    return this.sql.begin(async tx => {
-      const ids = tx.array(numIds(d.itemIds), "int8");
-      const sentAt = new Date(d.sentAt);
-      if (d.deliveryId.startsWith("ntf_")) {
-        await tx`select pg_advisory_xact_lock(hashtextextended(${`notify-cap:${d.personId}`}, 0))`;
-        const pending = await tx`
-          select id from notify.inbox_items where person_id = ${d.personId} and id = any(${ids})
-            and seen_at is null and notified_at is null and (expires_at is null or expires_at > ${sentAt})
-          order by id for update`;
-        if (!digestItemSetCanBeRecorded(d.itemIds.length, pending.length)) return false;
-        const [counted] = await tx`select count(*)::int as n from notify.deliveries
-          where person_id = ${d.personId} and counts_toward_cap and sent_at >= ${new Date(d.sentAt - WEEK_MS + 1)}`;
-        if (!digestWithinWeeklyCap(d.countsTowardCap, Number(counted?.n ?? 0), weeklyCap)) return false;
-      }
-      const ins = await tx`
-        insert into notify.deliveries (delivery_id, person_id, item_ids, target, counts_toward_cap, sent_at, assistant_link)
-        values (${d.deliveryId}, ${d.personId}, ${ids}, ${d.target}, ${d.countsTowardCap}, ${sentAt}, ${d.assistantLink ?? null}::jsonb)
-        on conflict (delivery_id) do nothing
-        returning delivery_id`;
-      if (!ins.length) return false;
-      await tx`
-        update notify.inbox_items set notified_at = ${sentAt}, delivery_id = ${d.deliveryId}
-        where id = any(${ids}) and notified_at is null`;
-      return true;
-    });
+  recordDelivery(d: DeliveryRecord, weeklyCap: number): Promise<boolean> {
+    return this.sql.begin(tx => this.recordDeliveryIn(tx, d, weeklyCap));
+  }
+
+  async recordDeliveryIn(tx: SQL, d: DeliveryRecord, weeklyCap: number): Promise<boolean> {
+    const ids = tx.array(numIds(d.itemIds), "int8");
+    const sentAt = new Date(d.sentAt);
+    if (d.deliveryId.startsWith("ntf_")) {
+      await tx`select pg_advisory_xact_lock(hashtextextended(${`notify-cap:${d.personId}`}, 0))`;
+      const pending = await tx`
+        select id from notify.inbox_items where person_id = ${d.personId} and id = any(${ids})
+          and seen_at is null and notified_at is null and (expires_at is null or expires_at > ${sentAt})
+        order by id for update`;
+      if (!digestItemSetCanBeRecorded(d.itemIds.length, pending.length)) return false;
+      const [counted] = await tx`select count(*)::int as n from notify.deliveries
+        where person_id = ${d.personId} and counts_toward_cap and sent_at >= ${new Date(d.sentAt - WEEK_MS + 1)}`;
+      if (!digestWithinWeeklyCap(d.countsTowardCap, Number(counted?.n ?? 0), weeklyCap)) return false;
+    }
+    const ins = await tx`
+      insert into notify.deliveries (delivery_id, person_id, item_ids, target, counts_toward_cap, sent_at, assistant_link)
+      values (${d.deliveryId}, ${d.personId}, ${ids}, ${d.target}, ${d.countsTowardCap}, ${sentAt}, ${d.assistantLink ?? null}::jsonb)
+      on conflict (delivery_id) do nothing
+      returning delivery_id`;
+    if (!ins.length) return false;
+    await tx`
+      update notify.inbox_items set notified_at = ${sentAt}, delivery_id = ${d.deliveryId}
+      where id = any(${ids}) and notified_at is null`;
+    return true;
   }
 
   async getDelivery(id: string, lock = false) {

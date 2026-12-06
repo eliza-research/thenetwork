@@ -11,22 +11,31 @@ import { SQL } from "../../packages/core/src/runtime/postgres.ts";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { AccessVerifier } from "../../apps/observatory/src/staff.ts";
+import { BlooioAdapter as ProviderBlooioAdapter, BlooioClient } from "../../packages/blooio/src/index.ts";
 import { SimClock } from "../../packages/core/src/clock.ts";
+import { judgeLLM, type FallbackInfo } from "../../packages/core/src/llm.ts";
 import { createBackend, ipOf, loadConfig, type Logger } from "../../deploy/backend/backend.ts";
 import { pkceS256 } from "../../packages/mcp/src/util.ts";
 import { type McpHandler } from "../../packages/mcp/src/index.ts";
 import { BlooioAdapter, DryRunAdapter } from "../../packages/network/service/channel.ts";
+import { CloudChannelAdapter } from "../../packages/network/service/cloud-channel.ts";
 import type { ChannelAdapter } from "../../packages/blooio/src/types.ts";
 import { createServiceMcp } from "../../packages/network/service/serve.ts";
 import { NetworkService, WEBHOOK_PATH } from "../../packages/network/service/service.ts";
-import { holdEveryItem, type ReviewJudge } from "../../packages/engine/src/reviewJudge.ts";
+import { makeClefRaterFromEnv } from "../../packages/engine/src/packs/dating/clef.ts";
+import { clefRelayClassifierFromEnv } from "../../packages/engine/src/relayClef.ts";
+import { holdEveryItem, modelReviewJudge, type ReviewJudge } from "../../packages/engine/src/reviewJudge.ts";
 import { type AppId, type AppInfo, DEFAULT_HOST_MAP } from "../../packages/platform/src/apps.ts";
-import type { OtpProvider } from "../../packages/platform/src/otp.ts";
-import { LocalDiskPhotoStorage } from "../../packages/platform/src/photos.ts";
+import { otpProviderFromEnv, type OtpProvider } from "../../packages/platform/src/otp.ts";
+import { photoScreenFromEnv } from "../../packages/platform/src/photo-screen.ts";
+import { LocalDiskPhotoStorage, photoStorageFromEnv, type PhotoRater, type PhotoStorage } from "../../packages/platform/src/photos.ts";
+import { turnstileFromEnv } from "../../packages/platform/src/turnstile.ts";
 import { dropDb, migratedDb, pgAvailable } from "../../packages/platform/test/pg.ts";
 import { signBlooioPayload } from "../../packages/blooio/src/blooio/webhook.ts";
 import { serveSite } from "../../scripts/sites-dev.ts";
 import { buildSite, SITES, type Site } from "../../sites/sites.ts";
+import { TwinFleet } from "../../test/twins/index.ts";
 
 export { pgAvailable };
 if (!pgAvailable && process.env.REQUIRE_PG === "1") throw new Error("tests/e2e needs Postgres (REQUIRE_PG=1)");
@@ -78,31 +87,67 @@ export interface Stack {
   svc: NetworkService;
   mcp: McpHandler;
   otp: FakeOtp;
+  fleet?: TwinFleet;
+  accessVerifier?: AccessVerifier;
   backendOrigin: string;
   sites: Record<AppId, SiteHandle>;
-  /** A request to a site, as the browser at that site sends it (Origin on POST, the jar's cookies). */
   site(app: AppId, path: string, init?: RequestInit & { browser?: Browser; json?: unknown; form?: Record<string, string> | URLSearchParams }): Promise<Response>;
-  /** A text on the shared line, through the backend's webhook (Blooio calls the backend, not a site). */
   text(from: string, body: string): Promise<string>;
-  /** A staff call on the service (the staff port is private; the test calls the service directly). */
   staff(path: string, body: unknown): Promise<Response>;
   setPrivateOpenAiApps(apps: readonly AppId[]): Promise<void>;
   close(): Promise<void>;
 }
 
-let stackSequence = 0;
+export type TwinStack = Omit<Stack, "otp" | "fleet"> & {
+  fleet: TwinFleet;
+  twinEnv: Record<string, string | undefined>;
+};
 
-export async function startStack(o: {
+export interface StartStackOptions {
   privateOpenAiApps?: readonly AppId[];
   slopCity?: "sf";
   extraNetwork?: "ntwrk:sf";
   allFiveCities?: boolean;
   simulatedOutbound?: { provider: ChannelAdapter & { kind: "sim" }; line: string };
   reviewJudge?: ReviewJudge;
+  relayClassifier?: Parameters<typeof NetworkService.fromDatabase>[0]["relayClassifier"];
   staffTokens?: string;
   slopPhotoReviewer?: boolean;
+  photoStorage?: PhotoStorage;
+  photoRater?: PhotoRater;
   log?: Logger;
-} = {}): Promise<Stack> {
+  twins?: boolean;
+  twinOtp?: "twilio" | "blooio";
+  twinChannel?: "blooio" | "eliza_cloud";
+  twinCloudAuthApp?: AppId;
+  twinFallbackCollector?: (info: FallbackInfo) => void;
+  twinEnv?: Record<string, string | undefined>;
+}
+
+function buildTwinJudgeLLM(env: Record<string, string | undefined>, onFallback?: (info: FallbackInfo) => void) {
+  const keys = ["SURPLUS_BASE_URL", "SURPLUS_API_KEY", "OPENAI_BASE_URL", "OPENAI_API_KEY", "JUDGE_PROVIDER", "JUDGE_MODEL"] as const;
+  const prev = new Map<string, string | undefined>();
+  for (const k of keys) {
+    prev.set(k, process.env[k]);
+    const v = env[k];
+    if (v === undefined) delete process.env[k];
+    else process.env[k] = v;
+  }
+  try {
+    return judgeLLM({ retryBaseMs: 5, maxRetries: 1, ...(onFallback ? { onFallback } : {}) });
+  } finally {
+    for (const [k, v] of prev.entries()) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  }
+}
+
+let stackSequence = 0;
+
+export async function startStack(o: StartStackOptions & { twins: true }): Promise<TwinStack>;
+export async function startStack(o?: StartStackOptions & { twins?: false }): Promise<Stack>;
+export async function startStack(o: StartStackOptions = {}): Promise<Stack | TwinStack> {
   const url = await migratedDb(`e2e_${++stackSequence}`);
   if (!o.allFiveCities || o.slopCity || o.extraNetwork) {
     const setup = new SQL({ url, max: 1 });
@@ -117,24 +162,232 @@ export async function startStack(o: {
     }
     await setup.close();
   }
-  const photoDir = mkdtempSync(join(tmpdir(), "e2e-photos-"));
   const clock = new SimClock(START);
-  const env = { PLATFORM_ENV: "dev", PLATFORM_PROXY_SECRET: PROXY_SECRET, SERVICE_TURN_SECRET: TURN_SECRET };
-  const otp = new FakeOtp();
   const log = o.log ?? { info() {}, warn() {}, error() {} };
   const write = (message: string) => log.info(message);
-  const outbound = o.simulatedOutbound;
-  // The platform's host map plus each local site origin (random ports), so a browser Origin of a site counts as that app's own.
   const hostMap: Record<string, AppId> = { ...DEFAULT_HOST_MAP };
+
+  if (o.twins) {
+    const fleet = await TwinFleet.start({ clock });
+    const {
+      NETWORK_CLOUD_AUTH_MODE: _cloudAuthMode,
+      NETWORK_CLOUD_AUTH_LOGIN_ORIGIN: _cloudAuthLoginOrigin,
+      NETWORK_CLOUD_AUTH_API_ORIGIN: _cloudAuthApiOrigin,
+      NETWORK_CLOUD_AUTH_SITE_ORIGIN: _cloudAuthSiteOrigin,
+      NETWORK_CLOUD_AUTH_SERVER_TOKEN: _cloudAuthToken,
+      ...fleetEnv
+    } = fleet.env();
+    const env: Record<string, string | undefined> = {
+      ...fleetEnv,
+      PLATFORM_ENV: "dev",
+      PLATFORM_PROXY_SECRET: PROXY_SECRET,
+      SERVICE_TURN_SECRET: fleet.elizaCloud.serviceSecret,
+      OTP_PROVIDER: o.twinOtp ?? "twilio",
+      PHOTO_STORAGE: "r2",
+      NETWORK_CALENDAR_FREE_BUSY_SECRET: fleet.elizaCloud.calendarSecret,
+      NETWORK_CLOUD_DELIVERY_ORIGIN: fleet.elizaCloud.httpsOrigin,
+      JUDGE_PROVIDER: "surplus",
+      JUDGE_MODEL: "gpt-6-luna",
+      ...o.twinEnv,
+    };
+    const twinWebhookSecret = fleet.blooio.webhookSecret;
+    const twinJudge = o.reviewJudge ?? modelReviewJudge(buildTwinJudgeLLM(env, o.twinFallbackCollector), "gpt-6-luna");
+    const twinPhotoStorage = photoStorageFromEnv(env);
+    if (!twinPhotoStorage) throw new Error("R2PhotoStorage failed to initialize from TwinFleet env");
+    const twinPhotoRater = makeClefRaterFromEnv(env);
+    const twinPhotoScreen = photoScreenFromEnv(env);
+    const twinRelayClassifier = clefRelayClassifierFromEnv(env);
+    const twinTurnstile = turnstileFromEnv(env);
+    const twinOtpProvider = otpProviderFromEnv(env);
+    const twinChannel = o.twinChannel ?? "blooio";
+    const svc = await NetworkService.fromDatabase({
+      url,
+      clock,
+      env,
+      instance: "e2e-twins",
+      tokens: [`admin:${ADMIN_TOKEN},safety@slop:${SAFETY_TOKEN}`, ...(o.staffTokens ? [o.staffTokens] : [])].join(","),
+      webhookSecret: twinWebhookSecret,
+      lumaWebhookSecret: fleet.luma.webhookSecret,
+      network: { seed: 1 },
+      log: write,
+      reviewJudge: twinJudge,
+      photoStorage: twinPhotoStorage,
+      photoRater: twinPhotoRater,
+      photoScreen: twinPhotoScreen,
+      relayClassifier: twinRelayClassifier,
+      calendarFreeBusyFetch: fleet.tls.fetch,
+      publicApi: {
+        otp: twinOtpProvider,
+        turnstile: twinTurnstile,
+        minStartMs: 0,
+        minVerifyMs: 0,
+        ipOf,
+        hostMap,
+        otpLimits: { perIpPerHour: 10_000, verifyPerIpPerHour: 10_000 },
+        cloudValidationTtlMs: 0,
+      },
+      adapter: (_net, rt) => twinChannel === "eliza_cloud"
+        ? new CloudChannelAdapter({
+            clock,
+            from: fleet.blooio.defaultLine,
+            app: rt.app.id,
+            city: rt.city,
+            env,
+            origin: fleet.elizaCloud.origin,
+            secret: fleet.elizaCloud.serviceSecret,
+            log: write,
+          })
+        : new BlooioAdapter({
+            clock,
+            provider: new ProviderBlooioAdapter(new BlooioClient({ apiKey: fleet.blooio.apiKey, env }), fleet.blooio.defaultLine),
+            from: fleet.blooio.defaultLine,
+            app: rt.app.id,
+            city: rt.city,
+            env,
+            log: write,
+          }),
+    });
+    await svc.start();
+
+    const config = loadConfig({ ...env, DATABASE_URL: url, PORT: "0", BACKEND_STAFF: "off", MIGRATE_ON_BOOT: "0" });
+    const pingSql = new SQL({ url, max: 1 });
+    let mcp: McpHandler | undefined;
+    const backend = createBackend({
+      svc,
+      config,
+      log,
+      ping: async () => {
+        try {
+          const [row] = await pingSql<{ ok: number }[]>`select 1 as ok`;
+          return row?.ok === 1;
+        } catch {
+          return false;
+        }
+      },
+      now: () => clock.now(),
+      mcp: async req => (mcp ? mcp.fetch(req) : undefined),
+    });
+    const server = await serveHttp({ hostname: "127.0.0.1", port: 0, fetch: (req, s) => backend.publicFetch(req, s) });
+    const backendOrigin = `http://127.0.0.1:${server.port}`;
+
+    const dist = mkdtempSync(join(tmpdir(), "e2e-sites-"));
+    const sites = {} as Record<AppId, SiteHandle>;
+    const siteServers: HttpServer[] = [];
+    for (const s of SITES) {
+      const outdir = join(dist, s.domain);
+      const siteBuildEnv = {
+        ...process.env,
+        PLATFORM_ENV: "dev",
+        BACKEND_ORIGIN: "",
+        MCP_URL: "",
+        TURNSTILE_SITE_KEY: fleet.turnstile.defaultSiteKey,
+        TURNSTILE_SCRIPT_URL: fleet.turnstile.scriptUrl,
+        DEPLOY_TARGET: "",
+      };
+      const r = await buildSite(s, outdir, siteBuildEnv);
+      if (!r.ok) throw new Error(`build failed for ${s.domain}: ${r.logs.join("\n")}`);
+      const up = await serveSite(s, { port: 0, apiOrigin: backendOrigin, outdir, proxySecret: PROXY_SECRET, now: () => clock.now(), env: siteBuildEnv });
+      siteServers.push(up);
+      sites[s.app] = { site: s, port: up.port!, origin: `http://127.0.0.1:${up.port}` };
+      hostMap[`127.0.0.1:${up.port}`] = s.app;
+    }
+    if (o.twinCloudAuthApp) {
+      env.NETWORK_CLOUD_AUTH_MODE = "staging-local";
+      env.NETWORK_CLOUD_AUTH_LOGIN_ORIGIN = fleet.elizaCloud.origin;
+      env.NETWORK_CLOUD_AUTH_API_ORIGIN = fleet.elizaCloud.origin;
+      env.NETWORK_CLOUD_AUTH_SITE_ORIGIN = sites[o.twinCloudAuthApp].origin;
+      env.NETWORK_CLOUD_AUTH_SERVER_TOKEN = fleet.elizaCloud.stagingServerToken;
+    }
+    const devOrigins = Object.fromEntries(Object.values(sites).map(h => [h.site.app, h.origin]));
+    mcp = await createServiceMcp(svc, { env, databaseUrl: url, proxySecret: PROXY_SECRET, devOrigins, privateOpenAiApps: o.privateOpenAiApps, log: write });
+    if (!mcp) throw new Error("the MCP server did not start");
+
+    const accessVerifier = new AccessVerifier({
+      team: fleet.cfAccess.team,
+      aud: fleet.cfAccess.aud,
+      certsUrl: fleet.cfAccess.certsUrl,
+      now: () => clock.now(),
+      cacheMs: 60_000,
+    });
+    let evt = 0;
+    return {
+      url,
+      clock,
+      svc,
+      get mcp() { return mcp!; },
+      fleet,
+      twinEnv: env,
+      accessVerifier,
+      backendOrigin,
+      sites,
+      async setPrivateOpenAiApps(apps) {
+        const old = mcp;
+        mcp = await createServiceMcp(svc, { env, databaseUrl: url, proxySecret: PROXY_SECRET, devOrigins, privateOpenAiApps: apps, migrate: false, log: write });
+        if (!mcp) throw new Error("the MCP server did not restart");
+        await (old!.store as unknown as { close?(): Promise<void> }).close?.();
+      },
+      async site(app, path, init = {}) {
+        const { browser, json, form, ...rest } = init;
+        const h = sites[app];
+        const headers = new Headers(rest.headers);
+        if (browser?.jar.size) headers.set("cookie", browser.header());
+        let body = rest.body;
+        if (json !== undefined) { headers.set("content-type", "application/json"); body = JSON.stringify(json); }
+        if (form) { headers.set("content-type", "application/x-www-form-urlencoded"); body = new URLSearchParams(form).toString(); }
+        const method = rest.method ?? (body !== undefined ? "POST" : "GET");
+        if (method === "POST" && !headers.has("origin")) {
+          if (form) { headers.set("origin", "null"); headers.set("sec-fetch-site", "same-origin"); }
+          else headers.set("origin", h.origin);
+        }
+        const res = await fetch(`${h.origin}${path}`, { ...rest, method, headers, body, redirect: "manual" });
+        browser?.take(res);
+        return res;
+      },
+      async text(from, body) {
+        const n = ++evt;
+        const built = fleet.blooio.buildWebhook({
+          version: "2026-10-01",
+          type: "message.received",
+          data: { message_id: `msg_e2e_${n}`, sender: from, chat_id: from, text: body, protocol: "imessage" },
+        });
+        const res = await fetch(`${backendOrigin}${WEBHOOK_PATH}`, {
+          method: "POST",
+          headers: { "content-type": "application/json", ...built.headers },
+          body: built.rawBody,
+        });
+        if (res.status !== 200) throw new Error(`webhook answered ${res.status}: ${await res.text()}`);
+        clock.advance(60_000);
+        return ((await res.json()) as { result: string }).result;
+      },
+      staff(path, body) {
+        return svc.fetch(new Request(`http://127.0.0.1${path}`, { method: "POST", headers: { authorization: `Bearer ${ADMIN_TOKEN}`, "content-type": "application/json" }, body: JSON.stringify(body) }));
+      },
+      async close() {
+        for (const s of siteServers) await s.stop(true);
+        await backend.shutdown([server]);
+        await (mcp as unknown as { store: { close?(): Promise<void> } }).store.close?.().catch(() => {});
+        await pingSql.close().catch(() => {});
+        await fleet.stop();
+        rmSync(dist, { recursive: true, force: true });
+        await dropDb(url);
+      },
+    };
+  }
+
+  const photoDir = mkdtempSync(join(tmpdir(), "e2e-photos-"));
+  const env = { PLATFORM_ENV: "dev", PLATFORM_PROXY_SECRET: PROXY_SECRET, SERVICE_TURN_SECRET: TURN_SECRET };
+  const otp = new FakeOtp();
+  const outbound = o.simulatedOutbound;
   const svc = await NetworkService.fromDatabase({
     url, clock, env, instance: "e2e", tokens: [`admin:${ADMIN_TOKEN},safety@slop:${SAFETY_TOKEN}`, ...(o.staffTokens ? [o.staffTokens] : [])].join(","), webhookSecret: WEBHOOK_SECRET,
     network: { seed: 1 }, log: write, reviewJudge: o.reviewJudge ?? holdEveryItem.judge,
+    ...(o.relayClassifier ? { relayClassifier: o.relayClassifier } : {}),
     // Every test browser is 127.0.0.1: the per-IP OTP limits (unit-tested in packages/platform) would stop the suite.
     publicApi: { otp, minStartMs: 0, minVerifyMs: 0, ipOf, hostMap, otpLimits: { perIpPerHour: 10_000, verifyPerIpPerHour: 10_000 } },
     adapter: (_net, rt) => outbound ? new BlooioAdapter({ clock, provider: outbound.provider, from: outbound.line,
       app: rt.app.id, city: rt.city, env, log: write }) : new DryRunAdapter(write),
     // Photos on (a local folder): the age gate is tested end to end, with an adult control.
-    photoStorage: new LocalDiskPhotoStorage(photoDir),
+    photoStorage: o.photoStorage ?? new LocalDiskPhotoStorage(photoDir), photoRater: o.photoRater,
   });
   await svc.start();
 

@@ -1,0 +1,40 @@
+import { describe, expect, it } from "vitest";
+import { emptyOnboarding, extractSlopProfile } from "../src/packs/dating/extract.ts";
+
+describe("dating shownTo answer reading", () => {
+  const shownTo = (text: string) => {
+    const seed = extractSlopProfile([{ text: "I'm nonbinary", asked: "gender" }], emptyOnboarding(), { market: "nyc" });
+    return extractSlopProfile([{ text, asked: "shownTo" }], seed, { market: "nyc" }).shownTo?.value;
+  };
+
+  it("keeps the affirmed side when the other side is negated in the same clause", () => {
+    expect(shownTo("women and not men")).toEqual(["woman"]);
+    expect(shownTo("men and not women")).toEqual(["man"]);
+    expect(shownTo("women not men")).toEqual(["woman"]);
+  });
+
+  it("still reads a negation that covers both sides as neither", () => {
+    expect(shownTo("not women or men")).toEqual([]);
+    expect(shownTo("neither women nor men")).toEqual([]);
+    expect(shownTo("neither")).toEqual([]);
+  });
+
+  it("keeps a postposed no on the side it follows", () => {
+    expect(shownTo("men are a no for me, women and nonbinary folks yes")).toEqual(["woman"]);
+  });
+
+  it("keeps the comma and but forms unchanged", () => {
+    expect(shownTo("women, not men")).toEqual(["woman"]);
+    expect(shownTo("not men, just women")).toEqual(["woman"]);
+    expect(shownTo("men but not women")).toEqual(["man"]);
+    expect(shownTo("both")).toEqual(["man", "woman"]);
+    expect(shownTo("women only")).toEqual(["woman"]);
+  });
+
+  it("honors trailing exclusions after anyone/everyone/both", () => {
+    expect(shownTo("anyone but men")).toEqual(["woman"]);
+    expect(shownTo("everyone except women")).toEqual(["man"]);
+    expect(shownTo("everyone except men and women")).toEqual([]);
+    expect(shownTo("both? no, only women")).toEqual(["woman"]);
+  });
+});

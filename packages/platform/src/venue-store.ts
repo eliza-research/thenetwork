@@ -4,7 +4,13 @@ import {
   ALL_SEED_VENUES,
   applyVenueFeedback,
   groupVenueRubricScore,
+  HOUR,
+  isCity,
+  localParts,
   MINUTE,
+  timeZoneOf,
+  venueOpenCheckFreshHours,
+  venueShortFreshnessDay,
   type AppId,
   type ArrivalState,
   type City,
@@ -666,12 +672,17 @@ export async function putCachedSearch(pool: SQL, entry: VenueCacheEntry): Promis
 
 function venueOpenCheckKey(venue: VenueRecord, request: VenueRankRequest): string {
   const ids = venueProviderIds(venue);
-  return `venue-open:${JSON.stringify([venue.id, ids.googlePlaceId, ids.yelpId, venue.lastVerifiedAt,
+  const prefix = ids.googlePlaceId ? "venue-open:dated:" : "venue-open:";
+  return `${prefix}${JSON.stringify([venue.id, ids.googlePlaceId, ids.yelpId, venue.lastVerifiedAt,
     Math.floor(request.startMs / MINUTE), request.mode, request.members.length >= 3])}`;
 }
 
 export async function readVenueOpenChecks(pool: SQL, venues: readonly VenueRecord[], request: VenueRankRequest, nowMs: number): Promise<Set<string>> {
   if (!venues.length) return new Set();
+  const city = request.city.trim().toLowerCase();
+  const isWeekendOrHoliday = request.isWeekendOrHoliday
+    ?? venueShortFreshnessDay(localParts(request.startMs, timeZoneOf(city)), isCity(city));
+  const oldestAllowed = nowMs - venueOpenCheckFreshHours(isWeekendOrHoliday) * HOUR;
   const expected = venues.map(venue => {
     const { googlePlaceId, yelpId } = venueProviderIds(venue);
     return { id: venue.id, cache_key: venueOpenCheckKey(venue, request), verified_at: ts(venue.lastVerifiedAt),
@@ -682,6 +693,7 @@ export async function readVenueOpenChecks(pool: SQL, venues: readonly VenueRecor
     join platform.venue_api_cache checks on checks.cache_key = expected.cache_key
     join platform.venues venue on venue.id = expected.id
     where checks.provider = 'venue_open_check' and checks.expires_at > ${ts(nowMs)}
+      and checks.fetched_at > ${ts(oldestAllowed)} and checks.fetched_at <= ${ts(nowMs)}
       and venue.status = 'active' and (venue.geo_expires_at is null or venue.geo_expires_at > ${ts(nowMs)})
       and coalesce(venue.verified_open_at, venue.updated_at, venue.created_at) = expected.verified_at
       and venue.google_place_id is not distinct from expected.google_place_id

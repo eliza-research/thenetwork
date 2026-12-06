@@ -1,32 +1,170 @@
 import { setTimeout as sleepMs } from "node:timers/promises";
-import type { Clock } from "@thenetwork/core";
+import { hash32, Rng, type Clock } from "@thenetwork/core";
+import {
+  asBoolean,
+  asNumber,
+  asRecord,
+  asString,
+  CORS_HEADERS,
+  FaultArmory,
+  parseCookies,
+  RequestLog,
+  resolveNamespace,
+  type FaultRule,
+  type FaultRuleInput,
+  type ParsedRequest,
+} from "../../../tools/vibestack/vibestack/emulate/server.ts";
+import {
+  redactHeaders,
+  redactPayload,
+  redactStringSecrets,
+} from "../../../tools/vibestack/vibestack/emulate/verify.ts";
 import { serveHttp, type HttpServer } from "../../core/src/runtime/http.ts";
 import { ChaosEngine, type ChaosRule } from "./chaos.ts";
 import { jsonResponse, numField, parseJsonBody, strField, type ServiceContext, type ServiceResult } from "./http-helpers.ts";
+import {
+  getLayer2State,
+  seedLayer2State,
+  summarizeLayer2State,
+  type SeedCity,
+  type SeedProfile,
+} from "./seeds/index.ts";
 import { advanceAdAuctions, handleAdsRequest } from "./services/ads.ts";
+import { handleApolloRequest } from "./services/apollo.ts";
 import { handleBeaconAndDubRequest } from "./services/beacon.ts";
-import { handleBlooioRequest, triggerBlooioInbound } from "./services/blooio.ts";
+import {
+  advanceBlooioMessageStatus,
+  handleBlooioRequest,
+  hostBlooioMedia,
+  setBlooioDeferredDelivery,
+  triggerBlooioInbound,
+} from "./services/blooio.ts";
+import {
+  handleCfAccessRequest,
+  summarizeCfAccessState,
+} from "./services/cf-access.ts";
+import {
+  configureCloudAuthSecrets,
+  getCloudAuthTwinState,
+  handleCloudAuthRequest,
+  setCloudCalendarBusy,
+  setCloudOptedOut,
+  summarizeCloudAuthState,
+} from "./services/cloud-auth.ts";
+import { handleDatingRequest } from "./services/dating.ts";
+import { getDevicesTwinState, handleDevicesRequest, summarizeDevicesState } from "./services/devices.ts";
 import { handleDiscoveryRequest } from "./services/discovery.ts";
 import { handleEmailRequest } from "./services/email.ts";
-import { handleOpsRequest } from "./services/ops.ts";
-import { handleS3Request } from "./services/s3.ts";
-import { advanceSocialEngagement, handleSocialRequest } from "./services/social.ts";
-import { handleTwilioRequest } from "./services/twilio.ts";
+import { handleEventsRequest } from "./services/events.ts";
+import { handleExchangeRequest } from "./services/exchange.ts";
+import {
+  configureGmailWeb,
+  createMockGmailClient,
+  handleGmailWebRequest,
+  injectGmailWebRow,
+  setGmailWebFault,
+  type MockGmailClient,
+} from "./services/gmail-web.ts";
+import { handleJobsRequest } from "./services/jobs.ts";
+import { addLlmScript, clearLlmScripts, handleLlmRequest } from "./services/llm.ts";
+import {
+  getCfAccessJwks,
+  handleCfAccessControlRequest,
+  handleOpsRequest,
+  handleWebhooksSinkRequest as handleOpsWebhooksSinkRequest,
+  mintCfAccessJwt,
+  rotateCfAccessKey,
+  type MockCfAccessMintOptions,
+} from "./services/ops.ts";
+import {
+  getRentAHumanTwinState,
+  handleRentAHumanRequest,
+  signRentAHumanPayload,
+  summarizeRentAHumanState,
+} from "./services/rentahuman.ts";
+import { handleS3Request, registerS3Bucket, setS3BucketPublicLeak } from "./services/s3.ts";
+import { handleTilesRequest } from "./services/tiles.ts";
+import { getWebhooksSinkTwinState, handleWebhooksSinkRequest, summarizeWebhooksSinkState } from "./services/webhooks-sink.ts";
+import { handleWorkCommsRequest, summarizeWorkCommsState } from "./services/work-comms.ts";
+import { advanceSocialEngagement, handleSocialRequest, triggerSocialInbound } from "./services/social.ts";
+import {
+  getStripeTwinState,
+  handleStripeRequest,
+  registerStripeWebhook,
+  summarizeStripeState,
+} from "./services/stripe.ts";
+import { handleTwilioRequest, triggerTwilioDtmf, triggerTwilioInboundSms } from "./services/twilio.ts";
+import { handleWdaRequest } from "./services/wda.ts";
+import {
+  getVenuesTwinState,
+  handleVenuesRequest,
+  setTwinVenueStatus,
+  summarizeVenuesState,
+} from "./services/venues.ts";
+import { getWorkersAiTwinState, handleWorkersAiRequest, summarizeWorkersAiState } from "./services/workers-ai.ts";
 import {
   DEFAULT_MOCK_EPOCH_MS,
+  mockServiceMatches,
   MockStateRegistry,
+  normalizeMockServiceTag,
   type MockServiceName,
   type MockSessionState,
+  type SocialPlatform,
   type WebhookSubscription,
 } from "./state.ts";
 import { createTrafficSseResponse, sanitizeHeaders, TrafficLog, type MockTrafficEntry } from "./traffic.ts";
-import { signLumaPayload, signSvixPayload, WebhookDispatcher } from "./webhooks.ts";
+import { handleWebTwinRequest } from "./web/index.ts";
+import {
+  signDubPayload,
+  signGenericHmacPayload,
+  signLumaPayload,
+  signStripePayload,
+  signSvixPayload,
+  signTremendousPayload,
+  signTwilioSignature,
+  WebhookDispatcher,
+} from "./webhooks.ts";
 
 export * from "./state.ts";
 export * from "./chaos.ts";
 export * from "./traffic.ts";
 export * from "./webhooks.ts";
-export { triggerBlooioInbound } from "./services/blooio.ts";
+export * from "./twin-fetch.ts";
+export * from "./twin-env.ts";
+export * from "./sim-mode.ts";
+export {
+  getLayer2State,
+  seedLayer2State,
+  summarizeLayer2State,
+  type SeedCity,
+  type SeedProfile,
+} from "./seeds/index.ts";
+export {
+  advanceBlooioMessageStatus,
+  hostBlooioMedia,
+  setBlooioDeferredDelivery,
+  triggerBlooioInbound,
+} from "./services/blooio.ts";
+export { summarizeCfAccessState } from "./services/cf-access.ts";
+export { registerS3Bucket, setS3BucketPublicLeak } from "./services/s3.ts";
+export { getWebhooksSinkTwinState, summarizeWebhooksSinkState } from "./services/webhooks-sink.ts";
+export { createMockGmailClient, type MockGmailClient } from "./services/gmail-web.ts";
+export { triggerSocialInbound } from "./services/social.ts";
+export { triggerTwilioDtmf, triggerTwilioInboundSms } from "./services/twilio.ts";
+export { handleWdaRequest } from "./services/wda.ts";
+export {
+  configureCloudAuthSecrets,
+  getCloudAuthTwinState,
+  setCloudCalendarBusy,
+  setCloudOptedOut,
+  summarizeCloudAuthState,
+} from "./services/cloud-auth.ts";
+export { getDevicesTwinState, summarizeDevicesState } from "./services/devices.ts";
+export { getRentAHumanTwinState, signRentAHumanPayload, summarizeRentAHumanState } from "./services/rentahuman.ts";
+export { getStripeTwinState, registerStripeWebhook, summarizeStripeState } from "./services/stripe.ts";
+export { getVenuesTwinState, setTwinVenueStatus, summarizeVenuesState } from "./services/venues.ts";
+export { getWorkersAiTwinState, summarizeWorkersAiState } from "./services/workers-ai.ts";
+export { getCfAccessJwks, mintCfAccessJwt, rotateCfAccessKey, type MockCfAccessMintOptions };
 
 export interface MockServicesOptions {
   port?: number;
@@ -36,7 +174,10 @@ export interface MockServicesOptions {
   clock?: Clock;
   s3Dir?: string;
   maxTrafficEntries?: number;
+  maxRequestLog?: number;
   webhookFetch?: typeof fetch;
+  /** Test-only opt-in to keep raw Authorization header in legacy `/_mock/state/requests` (default: false — redacted via `redactHeaders`). */
+  exposeRawAuthInCapturedRequests?: boolean;
 }
 
 export interface MockHandlerRuntime {
@@ -44,8 +185,12 @@ export interface MockHandlerRuntime {
   chaos: ChaosEngine;
   traffic: TrafficLog;
   webhooks: WebhookDispatcher;
+  faults: FaultArmory;
+  requests: RequestLog;
   fetch: (req: Request) => Promise<Response>;
   setBaseUrl: (baseUrl: string) => void;
+  cancelPendingTimers?: () => void;
+  abort?: () => void;
 }
 
 export interface MockServicesServer extends MockHandlerRuntime {
@@ -55,6 +200,15 @@ export interface MockServicesServer extends MockHandlerRuntime {
   stop: (force?: boolean) => Promise<void>;
 }
 
+const SOCIAL_PLATFORMS: readonly SocialPlatform[] = [
+  "x",
+  "instagram",
+  "tiktok",
+  "reddit",
+  "linkedin",
+  "discord",
+];
+
 function detectServiceFromPath(pathname: string): MockServiceName | null {
   if (pathname.startsWith("/social/x")) return "x";
   if (pathname.startsWith("/social/instagram")) return "instagram";
@@ -62,7 +216,7 @@ function detectServiceFromPath(pathname: string): MockServiceName | null {
   if (pathname.startsWith("/social/reddit")) return "reddit";
   if (pathname.startsWith("/social/linkedin")) return "linkedin";
   if (pathname.startsWith("/social/discord")) return "discord";
-  if (pathname.startsWith("/blooio/")) return "blooio";
+  if (pathname.startsWith("/blooio/") || pathname.startsWith("/media/")) return "blooio";
   if (pathname.startsWith("/twilio/")) return "twilio";
   if (pathname.startsWith("/email/resend")) return "resend";
   if (pathname.startsWith("/email/sendgrid")) return "sendgrid";
@@ -72,15 +226,64 @@ function detectServiceFromPath(pathname: string): MockServiceName | null {
   if (pathname.startsWith("/ads/meta")) return "meta_ads";
   if (pathname.startsWith("/ads/google")) return "google_ads";
   if (pathname.startsWith("/ads/tiktok")) return "tiktok_ads";
+  if (pathname.startsWith("/ads/reddit")) return "reddit_ads";
+  if (pathname.startsWith("/ads/x")) return "x_ads";
   if (pathname.startsWith("/s3/")) return "s3";
   if (pathname.startsWith("/beacon/")) return "beacon";
   if (pathname.startsWith("/ops/dub") || pathname.startsWith("/go/")) return "dub";
   if (pathname.startsWith("/ops/luma")) return "luma";
+  if (pathname.startsWith("/ops/apollo") || pathname.startsWith("/apollo/")) return "apollo";
+  if (pathname.startsWith("/ops/stripe")) return "stripe";
+  if (pathname.startsWith("/ops/rentahuman")) return "rentahuman";
+  if (
+    pathname === "/ops/alert" ||
+    pathname === "/ops/heartbeat" ||
+    pathname === "/backup/heartbeat" ||
+    pathname === "/ops/backup-heartbeat" ||
+    pathname === "/marketing/attribution" ||
+    pathname === "/ops/telemetry" ||
+    pathname === "/telemetry-sink"
+  ) return "webhooks_sink";
   if (pathname.startsWith("/ops/")) return "ops";
+  if (pathname.startsWith("/tiles/")) return "tiles";
+  if (pathname.startsWith("/municipal/") || pathname.startsWith("/public-events/")) return "discovery";
+  if (pathname.startsWith("/cf/")) return "workers_ai";
+  if (pathname.startsWith("/cf-access/")) return "cf_access";
+  if (pathname.startsWith("/google/places/") || pathname.startsWith("/venues/") || pathname === "/mcp/yelp") return "venues";
+  if (pathname.startsWith("/cloud/")) return "cloud_auth";
+  if (pathname.startsWith("/wda/adb/")) return "devices";
+  if (pathname.startsWith("/wda")) return "wda";
+  if (pathname.startsWith("/web/")) return "web";
+  if (
+    pathname === "/mcp/jobs" ||
+    pathname.startsWith("/ats/") ||
+    pathname.startsWith("/jobs/") ||
+    pathname.startsWith("/exchange/taskrabbit/") ||
+    pathname.startsWith("/exchange/thumbtack/")
+  ) return "jobs";
+  if (pathname.startsWith("/dating/")) return "dating";
+  if (pathname.startsWith("/events/")) return "events";
+  if (pathname.startsWith("/exchange/")) return "exchange";
+  if (pathname.startsWith("/gmail")) return "gmail_web";
+  if (pathname.startsWith("/llm/")) return "llm";
   if (pathname.startsWith("/turnstile/")) return "turnstile";
-  if (pathname.startsWith("/discovery/")) return "discovery";
+  if (pathname.startsWith("/discovery/") || pathname.startsWith("/municipal/")) return "discovery";
+  if (pathname.startsWith("/webhooks-sink/")) return "webhooks_sink";
+  if (pathname.startsWith("/work-comms/")) return "work_comms";
   return null;
 }
+
+const LAYER2_STATE_SLICES = new Set([
+  "layer2",
+  "personas",
+  "jobs",
+  "cofounders",
+  "gigs",
+  "dating",
+  "events",
+  "exchange",
+  "adversarial",
+]);
 
 function summarizeServiceState(state: MockSessionState, service: string): Record<string, unknown> {
   if (service === "all") {
@@ -97,10 +300,55 @@ function summarizeServiceState(state: MockSessionState, service: string): Record
       dubLinks: state.dubLinks.size,
       beaconEvents: state.beaconEvents.length,
       opsRecords: state.opsRecords.size,
+      stripeTransfers: state.stripeTransfers.size,
+      rentahumanBounties: state.rentahumanBounties.size,
+      gmailWebSent: state.gmailWeb.sent.length,
+      gmailWebRows: state.gmailWeb.rows.length,
+      apolloCreditsUsed: state.apollo.creditsUsed,
+      llmCalls: state.llm.calls.length,
+      wdaSessions: state.wda.sessions.size,
+      wdaActions: state.wda.actions.length,
       webhooks: state.webhooks.size,
+      webhooksSink: {
+        alerts: state.webhooksSink.alerts.length,
+        opsHeartbeats: state.webhooksSink.opsHeartbeats.length,
+        backupHeartbeats: state.webhooksSink.backupHeartbeats.length,
+        attributions: state.webhooksSink.attributions.length,
+      },
+      stripe: summarizeStripeState(state),
+      workersAi: summarizeWorkersAiState(state),
+      venues: summarizeVenuesState(state),
+      cloudAuth: summarizeCloudAuthState(state),
+      devices: summarizeDevicesState(state),
+      workComms: summarizeWorkCommsState(state),
+      layer2: summarizeLayer2State(state),
     };
   }
-  if (service === "social" || ["x", "instagram", "tiktok", "reddit", "linkedin", "discord"].includes(service)) {
+  if (service === "workers_ai" || service === "workers-ai") return summarizeWorkersAiState(state);
+  if (service === "venues") return { ...summarizeVenuesState(state), layer2: summarizeLayer2State(state, "venues") };
+  if (service === "cloud_auth" || service === "cloud-auth") return summarizeCloudAuthState(state);
+  if (service === "cf_access" || service === "cf-access") return summarizeCfAccessState(state);
+  if (service === "webhooks_sink" || service === "webhooks-sink") {
+    return {
+      ...summarizeWebhooksSinkState(state),
+      alerts: state.webhooksSink.alerts,
+      opsHeartbeats: state.webhooksSink.opsHeartbeats,
+      backupHeartbeats: state.webhooksSink.backupHeartbeats,
+      attributions: state.webhooksSink.attributions,
+    };
+  }
+  if (service === "work_comms" || service === "work-comms") return summarizeWorkCommsState(state);
+  if (service === "devices") return summarizeDevicesState(state);
+  if (service === "rentahuman") {
+    return {
+      bounties: [...state.rentahumanBounties.values()],
+      mcp: summarizeRentAHumanState(state),
+    };
+  }
+  if (LAYER2_STATE_SLICES.has(service)) {
+    return summarizeLayer2State(state, service === "layer2" ? undefined : service);
+  }
+  if (service === "social" || SOCIAL_PLATFORMS.includes(service as SocialPlatform)) {
     const filterPlatform = service === "social" ? null : service;
     return {
       accounts: [...state.socialAccounts.values()].filter((a) => !filterPlatform || a.platform === filterPlatform),
@@ -116,7 +364,7 @@ function summarizeServiceState(state: MockSessionState, service: string): Record
     };
   }
   if (service === "twilio") {
-    return { messages: state.twilioMessages, calls: state.twilioCalls };
+    return { messages: state.twilioMessages, calls: state.twilioCalls, verify: state.twilioVerify.records };
   }
   if (service === "email" || ["resend", "sendgrid", "postmark", "agentmail", "smtp"].includes(service)) {
     return {
@@ -124,10 +372,11 @@ function summarizeServiceState(state: MockSessionState, service: string): Record
       messages: [...state.emailMessages.values()],
     };
   }
-  if (service === "ads" || ["meta_ads", "google_ads", "tiktok_ads"].includes(service)) {
+  if (service === "ads" || ["meta_ads", "google_ads", "tiktok_ads", "reddit_ads", "x_ads"].includes(service)) {
+    const filterPlatform = service === "ads" ? null : service;
     return {
-      campaigns: [...state.adCampaigns.values()],
-      conversions: state.adConversions,
+      campaigns: [...state.adCampaigns.values()].filter((c) => !filterPlatform || c.platform === filterPlatform),
+      conversions: state.adConversions.filter((c) => !filterPlatform || c.platform === filterPlatform),
     };
   }
   if (service === "s3") {
@@ -144,10 +393,409 @@ function summarizeServiceState(state: MockSessionState, service: string): Record
       recentBeacons: state.beaconEvents.slice(-50),
     };
   }
+  if (service === "gmail_web" || service === "gmail") {
+    return {
+      accountsBySlot: state.gmailWeb.accountsBySlot,
+      googleOneSlots: state.gmailWeb.googleOneSlots,
+      collapseRecipients: state.gmailWeb.collapseRecipients,
+      showPreexistingDraft: state.gmailWeb.showPreexistingDraft,
+      fault: state.gmailWeb.fault,
+      sent: state.gmailWeb.sent,
+      rows: state.gmailWeb.rows,
+    };
+  }
+  if (service === "wda") {
+    return {
+      osVersion: state.wda.osVersion,
+      batteryLevel: state.wda.batteryLevel,
+      sessions: [...state.wda.sessions.values()],
+      actions: state.wda.actions,
+      closedSessions: state.wda.closedSessions,
+    };
+  }
+  if (service === "apollo") {
+    return {
+      creditsUsed: state.apollo.creditsUsed,
+      creditLimit: state.apollo.creditLimit,
+      searchCalls: state.apollo.searchCalls,
+      matchCalls: state.apollo.matchCalls,
+      orgEnrichCalls: state.apollo.orgEnrichCalls,
+      matchRequests: state.apollo.matchRequests,
+      peopleCount: state.apollo.people.size,
+      organizationCount: state.apollo.organizations.size,
+    };
+  }
+  if (service === "requests") {
+    return {
+      requests: state.capturedRequests,
+    };
+  }
+  if (service === "scripts") {
+    return {
+      scripts: state.scripts,
+    };
+  }
+  if (service === "llm") {
+    return {
+      scriptedCount: state.llm.scripted.length,
+      scripted: state.llm.scripted,
+      calls: state.llm.calls,
+    };
+  }
+  if (service === "stripe") {
+    return summarizeStripeState(state);
+  }
+  if (service === "webhooks_sink" || service === "webhooks-sink") {
+    return {
+      alerts: state.webhooksSink.alerts,
+      opsHeartbeats: state.webhooksSink.opsHeartbeats,
+      backupHeartbeats: state.webhooksSink.backupHeartbeats,
+      attributions: state.webhooksSink.attributions,
+    };
+  }
   return {
     opsRecords: [...state.opsRecords.values()],
-    webhooks: [...state.webhooks.values()],
+    rentahumanBounties: [...state.rentahumanBounties.values()],
+    webhooks: [...state.webhooks.values()].map(({ secret: _s, ...rest }) => rest),
   };
+}
+
+const FORBIDDEN_NAMESPACE_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
+function sanitizeNamespace(candidate: string | null | undefined): string | undefined {
+  if (!candidate) return undefined;
+  const trimmed = candidate.trim();
+  if (!trimmed || FORBIDDEN_NAMESPACE_KEYS.has(trimmed)) return undefined;
+  return trimmed;
+}
+
+function normalizeWebHeaders(headers: Headers): Record<string, string> {
+  const out: Record<string, string> = {};
+  headers.forEach((value, key) => {
+    const lower = key.toLowerCase();
+    if (FORBIDDEN_NAMESPACE_KEYS.has(lower)) return;
+    out[lower] = value;
+  });
+  return out;
+}
+
+function resolveRequestNamespace(req: Request, url: URL): { readonly namespace: string; readonly explicit?: string } {
+  const headers = normalizeWebHeaders(req.headers);
+  const cookies = parseCookies(headers.cookie);
+  const fromVibestack = resolveNamespace(headers, cookies, "default");
+  if (fromVibestack.explicit) return fromVibestack;
+  const fromMockHeader = sanitizeNamespace(req.headers.get("x-mock-session"));
+  if (fromMockHeader) return { namespace: fromMockHeader, explicit: fromMockHeader };
+  const fromQuery = sanitizeNamespace(url.searchParams.get("session"));
+  if (fromQuery) return { namespace: fromQuery, explicit: fromQuery };
+  return { namespace: "default" };
+}
+
+function queryToRecord(url: URL): Record<string, string> {
+  const query: Record<string, string> = {};
+  for (const [key, value] of url.searchParams.entries()) {
+    if (FORBIDDEN_NAMESPACE_KEYS.has(key)) continue;
+    query[key] = value;
+  }
+  return query;
+}
+
+export const SERVICE_FAULT_PATHS: Readonly<Record<string, readonly string[]>> = {
+  social: ["/social/*"],
+  x: ["/social/x/*"],
+  instagram: ["/social/instagram/*"],
+  tiktok: ["/social/tiktok/*"],
+  reddit: ["/social/reddit/*"],
+  linkedin: ["/social/linkedin/*"],
+  discord: ["/social/discord/*"],
+  email: ["/email/*", "/gmail*"],
+  resend: ["/email/resend/*"],
+  sendgrid: ["/email/sendgrid/*"],
+  postmark: ["/email/postmark/*"],
+  agentmail: ["/email/agentmail/*"],
+  smtp: ["/email/smtp/*"],
+  gmail_web: ["/gmail*"],
+  ads: ["/ads/*"],
+  meta_ads: ["/ads/meta/*"],
+  google_ads: ["/ads/google/*"],
+  tiktok_ads: ["/ads/tiktok/*"],
+  reddit_ads: ["/ads/reddit/*"],
+  x_ads: ["/ads/x/*"],
+  blooio: ["/blooio/*"],
+  twilio: ["/twilio/*"],
+  llm: ["/llm/*"],
+  surplus: ["/llm/surplus/*"],
+  openai: ["/llm/openai/*"],
+  stripe: ["/ops/stripe/*"],
+  apollo: ["/ops/apollo/*", "/apollo/*"],
+  dub: ["/ops/dub/*", "/go/*"],
+  beacon: ["/beacon/*", "/ops/dub/*"],
+  luma: ["/ops/luma/*", "/events/luma/*", "/discovery/luma*", "/web/luma*", "/web/events/luma*"],
+  rentahuman: ["/ops/rentahuman/*"],
+  tremendous: ["/ops/tremendous/*"],
+  printful: ["/ops/printful/*"],
+  fourover: ["/ops/fourover/*"],
+  "4over": ["/ops/fourover/*"],
+  lob: ["/ops/lob/*"],
+  elevenlabs: ["/ops/elevenlabs/*"],
+  hedra: ["/ops/hedra/*"],
+  kling: ["/ops/kling/*"],
+  klingai: ["/ops/kling/*"],
+  ops: ["/ops/*"],
+  s3: ["/s3/*"],
+  r2: ["/s3/*"],
+  cloudflare: ["/turnstile/*", "/cf/*", "/cf-access/*"],
+  workers_ai: ["/cf/*"],
+  cf_access: ["/cf-access/*"],
+  turnstile: ["/turnstile/*"],
+  venues: ["/venues/*", "/google/places/*", "/mcp/yelp"],
+  google_places: ["/google/places/*", "/venues/google/*"],
+  yelp: ["/venues/yelp/*", "/mcp/yelp"],
+  cloud_auth: ["/cloud/*"],
+  eliza_cloud: ["/cloud/*"],
+  work_comms: ["/work-comms/*", "/work-email/*", "/video/*"],
+  devices: ["/wda/adb/*"],
+  wda: ["/wda*"],
+  jobs: ["/ats/*", "/jobs/*", "/mcp/jobs", "/exchange/taskrabbit/*", "/exchange/thumbtack/*"],
+  greenhouse: ["/ats/greenhouse/*"],
+  lever: ["/ats/lever/*"],
+  ashby: ["/ats/ashby/*"],
+  adzuna: ["/jobs/adzuna/*"],
+  indeed: ["/mcp/jobs", "/jobs/indeed/*"],
+  taskrabbit: ["/exchange/taskrabbit/*"],
+  thumbtack: ["/exchange/thumbtack/*"],
+  events: ["/events/*"],
+  eventbrite: ["/events/eventbrite/*", "/discovery/eventbrite*", "/web/eventbrite*", "/web/events/eventbrite*"],
+  partiful: ["/discovery/partiful*", "/events/partiful/*", "/web/partiful*", "/web/events/partiful*"],
+  meetup: ["/discovery/meetup*", "/events/meetup/*", "/web/meetup*", "/web/events/meetup*"],
+  dating: ["/dating/*"],
+  exchange: ["/exchange/*"],
+  discovery: ["/discovery/*", "/municipal/*"],
+  hn_algolia: ["/discovery/hn*", "/jobs/hn/*", "/api/v1/search*"],
+  algolia: ["/discovery/hn*", "/jobs/hn/*", "/api/v1/search*"],
+  github: ["/discovery/github*"],
+  arxiv: ["/discovery/arxiv*"],
+  youtube: ["/discovery/youtube*"],
+  openalex: ["/discovery/openalex*"],
+  sec: ["/discovery/sec*"],
+  propublica: ["/discovery/propublica*"],
+  clinicaltrials: ["/discovery/clinicaltrials*"],
+  public_events: [
+    "/municipal/*",
+    "/public-events/*",
+    "/discovery/nyc-parks*",
+    "/discovery/nyc_parks*",
+    "/discovery/opendata/*",
+    "/discovery/city_open_data*",
+    "/discovery/nys*",
+    "/events/parks/*",
+  ],
+  openstreetmap: ["/tiles/*", "/_mock/tiles/*", "/api/tiles/*"],
+  webhooks_sink: ["/webhooks-sink/*", "/telemetry-sink*"],
+};
+
+export interface MockFaultRule extends FaultRule {
+  readonly id: string;
+  readonly service?: string;
+  readonly infinite?: boolean;
+  readonly probability?: number;
+}
+
+export type MockFaultRuleInput = FaultRuleInput & {
+  readonly id?: string;
+  readonly service?: string;
+  readonly infinite?: boolean;
+  readonly probability?: number;
+};
+
+export function safeMatchesPathGlob(pattern: string, pathname: string): boolean {
+  if (pattern === "*" || pattern === "**") return true;
+  if (!pattern.includes("*") && !pattern.includes("?")) return pathname === pattern;
+  let pi = 0;
+  let si = 0;
+  let starIdx = -1;
+  let matchIdx = 0;
+  while (si < pathname.length) {
+    const pc = pattern[pi];
+    if (pc === "*") {
+      while (pattern[pi] === "*") pi += 1;
+      starIdx = pi - 1;
+      matchIdx = si;
+    } else if (pc === "?" || pc === pathname[si]) {
+      pi += 1;
+      si += 1;
+    } else if (starIdx !== -1) {
+      pi = starIdx + 1;
+      matchIdx += 1;
+      si = matchIdx;
+    } else {
+      return false;
+    }
+  }
+  while (pattern[pi] === "*") pi += 1;
+  return pi === pattern.length;
+}
+
+class MockFaultArmory extends FaultArmory {
+  readonly #rules: MockFaultRule[] = [];
+  #seq = 0;
+  #evalCounter = 0;
+
+  override arm(rule: MockFaultRuleInput): MockFaultRule {
+    const infinite = rule.infinite === true || rule.remaining === 0;
+    const rawRemaining = rule.remaining ?? (infinite ? 0 : 1);
+    const remaining = infinite ? 0 : Math.max(0, Math.min(10_000, Math.floor(rawRemaining)));
+    const probability =
+      rule.probability === undefined
+        ? 1
+        : Math.max(0, Math.min(1, Number.isFinite(rule.probability) ? rule.probability : 1));
+    const normalized: MockFaultRule = {
+      id: rule.id?.trim() || `flt_${++this.#seq}`,
+      ...(rule.service ? { service: rule.service } : {}),
+      method: rule.method?.toUpperCase(),
+      path: rule.path,
+      namespace: rule.namespace ? sanitizeNamespace(rule.namespace) : undefined,
+      status: rule.status,
+      retryAfter: rule.retryAfter,
+      body: rule.body,
+      remaining,
+      ...(infinite ? { infinite: true } : {}),
+      ...(probability < 1 ? { probability } : {}),
+      delayMs: rule.delayMs !== undefined && rule.delayMs > 0 ? Math.min(30_000, Math.floor(rule.delayMs)) : undefined,
+      stall: rule.stall,
+    };
+    if (infinite || normalized.remaining > 0) this.#rules.push(normalized);
+    return normalized;
+  }
+
+  override consume(method: string, pathname: string, namespace?: string, seed = 1): MockFaultRule | undefined {
+    const upper = method.toUpperCase();
+    for (let index = 0; index < this.#rules.length; index += 1) {
+      const rule = this.#rules[index]!;
+      if (!rule.infinite && rule.remaining <= 0) {
+        this.#rules.splice(index, 1);
+        index -= 1;
+        continue;
+      }
+      const methodOk = !rule.method || rule.method === upper;
+      const namespaceOk = !rule.namespace || rule.namespace === namespace;
+      if (methodOk && namespaceOk && safeMatchesPathGlob(rule.path, pathname)) {
+        const prob = rule.probability ?? 1;
+        if (prob < 1) {
+          this.#evalCounter += 1;
+          const rng = new Rng(hash32("fault_armory", seed, rule.id, upper, pathname, this.#evalCounter));
+          if (!rng.bool(prob)) continue;
+        }
+        const matched = { ...rule };
+        if (!rule.infinite) {
+          rule.remaining -= 1;
+          if (rule.remaining <= 0) this.#rules.splice(index, 1);
+        }
+        return matched;
+      }
+    }
+    return undefined;
+  }
+
+  deleteById(id: string): boolean {
+    const idx = this.#rules.findIndex((rule) => rule.id === id);
+    if (idx < 0) return false;
+    this.#rules.splice(idx, 1);
+    return true;
+  }
+
+  override list(namespace?: string): readonly MockFaultRule[] {
+    const matching = namespace
+      ? this.#rules.filter((rule) => !rule.namespace || rule.namespace === namespace)
+      : this.#rules;
+    return matching.map((rule) => ({ ...rule }));
+  }
+
+  override clear(namespace?: string, options?: { readonly includeUnscoped?: boolean }): void {
+    if (!namespace) {
+      this.#rules.length = 0;
+      return;
+    }
+    const includeUnscoped = options?.includeUnscoped ?? false;
+    for (let i = this.#rules.length - 1; i >= 0; i -= 1) {
+      const ruleNs = this.#rules[i]!.namespace;
+      if (ruleNs === namespace || (includeUnscoped && ruleNs === undefined)) {
+        this.#rules.splice(i, 1);
+      }
+    }
+  }
+}
+
+function armFaultsFromParams(
+  params: Readonly<Record<string, unknown>>,
+  faults: MockFaultArmory,
+  explicitNamespace?: string,
+): { ok: true } | { ok: false; error: string } {
+  if (asBoolean(params.clear) === true) {
+    faults.clear(sanitizeNamespace(asString(params.namespace)) ?? explicitNamespace);
+    return { ok: true };
+  }
+  const rulesRaw = Array.isArray(params.rules) ? params.rules : [params];
+  if (rulesRaw.length > 20) {
+    return { ok: false, error: "at most 20 fault rules per request" };
+  }
+  const prepared: MockFaultRuleInput[] = [];
+  for (const item of rulesRaw) {
+    const rec = asRecord(item);
+    if (!rec) continue;
+    const explicitPath = asString(rec.path)?.trim();
+    if (explicitPath && explicitPath.length > 512) {
+      return { ok: false, error: "path exceeds 512 characters" };
+    }
+    const serviceTag = asString(rec.service)?.trim();
+    const paths = explicitPath
+      ? [explicitPath]
+      : serviceTag && serviceTag !== "*"
+        ? (SERVICE_FAULT_PATHS[normalizeMockServiceTag(serviceTag)] ?? ["*"])
+        : ["*"];
+    const delayMs = asNumber(rec.delayMs ?? rec.delay_ms);
+    if (delayMs !== undefined && (delayMs < 0 || delayMs > 30_000)) {
+      return { ok: false, error: "delayMs must be between 0 and 30000" };
+    }
+    const stall = asBoolean(rec.stall);
+    const rawStatus = asNumber(rec.status);
+    if (rawStatus !== undefined && (!Number.isInteger(rawStatus) || rawStatus < 100 || rawStatus > 599)) {
+      return { ok: false, error: "status must be an integer between 100 and 599" };
+    }
+    const rawRemaining = asNumber(rec.remaining ?? rec.count);
+    if (rawRemaining !== undefined && (rawRemaining < 0 || rawRemaining > 10_000)) {
+      return { ok: false, error: "remaining must be between 0 and 10000" };
+    }
+    const rawProb = asNumber(rec.probability);
+    if (rawProb !== undefined && (rawProb < 0 || rawProb > 1)) {
+      return { ok: false, error: "probability must be between 0 and 1" };
+    }
+    const infinite = asBoolean(rec.infinite) === true || rawRemaining === 0;
+    const status = rawStatus ?? (delayMs === undefined && !stall ? 503 : undefined);
+    const ruleId = asString(rec.id)?.trim();
+    for (let i = 0; i < paths.length; i += 1) {
+      const faultPath = paths[i]!;
+      prepared.push({
+        ...(ruleId ? { id: paths.length > 1 ? `${ruleId}:${i + 1}` : ruleId } : {}),
+        ...(serviceTag && serviceTag !== "*" ? { service: serviceTag } : {}),
+        method: asString(rec.method),
+        path: faultPath,
+        namespace: sanitizeNamespace(asString(rec.namespace)) ?? explicitNamespace,
+        status,
+        retryAfter: asNumber(rec.retryAfter ?? rec.retry_after),
+        body: rec.body,
+        remaining: rawRemaining ?? (infinite ? 0 : 1),
+        ...(infinite ? { infinite: true } : {}),
+        ...(rawProb !== undefined ? { probability: rawProb } : {}),
+        delayMs,
+        stall,
+      });
+    }
+  }
+  for (const input of prepared) {
+    faults.arm(input);
+  }
+  return { ok: true };
 }
 
 export function createMockHandler(opts: MockServicesOptions = {}): MockHandlerRuntime {
@@ -160,7 +808,51 @@ export function createMockHandler(opts: MockServicesOptions = {}): MockHandlerRu
   const chaos = new ChaosEngine();
   const traffic = new TrafficLog(opts.maxTrafficEntries ?? 10_000);
   const webhooks = new WebhookDispatcher(registry.clock, opts.webhookFetch);
+  const faults = new MockFaultArmory();
+  const requests = new RequestLog(opts.maxRequestLog ?? 500);
+  const pendingTimers = new Set<() => void>();
+  let stopped = false;
   let baseUrl = "http://127.0.0.1:4900";
+
+  const sleepCancellable = (ms: number, signal?: AbortSignal): Promise<boolean> =>
+    new Promise((resolve) => {
+      if (stopped || signal?.aborted) {
+        resolve(false);
+        return;
+      }
+      const cancel = (): void => {
+        clearTimeout(timer);
+        pendingTimers.delete(cancel);
+        signal?.removeEventListener("abort", onAbort);
+        resolve(false);
+      };
+      const onAbort = (): void => {
+        cancel();
+      };
+      const timer = setTimeout(() => {
+        pendingTimers.delete(cancel);
+        signal?.removeEventListener("abort", onAbort);
+        resolve(!stopped && !signal?.aborted);
+      }, ms);
+      timer.unref();
+      pendingTimers.add(cancel);
+      signal?.addEventListener("abort", onAbort, { once: true });
+    });
+
+  const waitUntilAbortedOrStopped = (signal?: AbortSignal): Promise<void> =>
+    new Promise((resolve) => {
+      if (stopped || signal?.aborted) {
+        resolve();
+        return;
+      }
+      const finish = (): void => {
+        pendingTimers.delete(finish);
+        signal?.removeEventListener("abort", finish);
+        resolve();
+      };
+      pendingTimers.add(finish);
+      signal?.addEventListener("abort", finish, { once: true });
+    });
 
   const makeCtx = (sessionId?: string | null): ServiceContext => ({
     registry,
@@ -170,11 +862,147 @@ export function createMockHandler(opts: MockServicesOptions = {}): MockHandlerRu
     baseUrl,
   });
 
+  async function handleVibestackControl(req: Request, url: URL): Promise<Response | null> {
+    const path = url.pathname.replace(/\/+$/, "") || "/";
+    if (!path.startsWith("/__control/")) return null;
+    const { namespace, explicit: explicitNamespace } = resolveRequestNamespace(req, url);
+    const query = queryToRecord(url);
+    const body = req.method === "GET" || req.method === "HEAD" ? {} : await parseJsonBody(req);
+    const params: Record<string, unknown> = { ...query, ...body };
+
+    if (path === "/__control/reset" && req.method === "POST") {
+      const targetNs = sanitizeNamespace(asString(params.namespace)) ?? explicitNamespace;
+      if (asBoolean(params.all) === true) {
+        registry.reset();
+        faults.clear();
+        requests.clear();
+        chaos.clear();
+        traffic.clear();
+        webhooks.clearHistory();
+        return jsonResponse({ ok: true, reset: true, namespace: "*" });
+      }
+      const scopeNs = targetNs ?? namespace;
+      registry.reset({ sessionId: scopeNs });
+      faults.clear(scopeNs, { includeUnscoped: true });
+      requests.clear(scopeNs);
+      chaos.clear(scopeNs);
+      traffic.clear(scopeNs);
+      return jsonResponse({ ok: true, reset: true, namespace: scopeNs });
+    }
+
+    if (path === "/__control/requests" && req.method === "GET") {
+      const queryNs = query.namespace;
+      const namespaceFilter =
+        queryNs === "*"
+          ? undefined
+          : (sanitizeNamespace(queryNs) ?? explicitNamespace);
+      const allList = requests.list({
+        path: query.path,
+        method: query.method,
+        namespace: namespaceFilter,
+      });
+      let list = allList;
+      const rawLimit = query.limit !== undefined ? Number(query.limit) : undefined;
+      if (rawLimit !== undefined && Number.isFinite(rawLimit) && rawLimit > 0) {
+        list = allList.slice(-Math.floor(rawLimit));
+      }
+      return jsonResponse({ ok: true, total: allList.length, requests: list });
+    }
+
+    if (path === "/__control/state" && req.method === "GET") {
+      const serviceSlice = query.service ?? "all";
+      if (asBoolean(query.all) === true) {
+        const namespaces: Record<string, unknown> = Object.create(null) as Record<string, unknown>;
+        for (const ns of registry.listSessions()) {
+          if (FORBIDDEN_NAMESPACE_KEYS.has(ns)) continue;
+          namespaces[ns] = summarizeServiceState(registry.session(ns), serviceSlice);
+        }
+        return jsonResponse({ ok: true, namespaces });
+      }
+      const targetNs = sanitizeNamespace(query.namespace) ?? namespace;
+      return jsonResponse({
+        ok: true,
+        namespace: targetNs,
+        state: summarizeServiceState(registry.session(targetNs), serviceSlice),
+      });
+    }
+
+    if (path === "/__control/fault" && req.method === "GET") {
+      const queryNs = query.namespace;
+      const targetNs =
+        queryNs === "*"
+          ? undefined
+          : (sanitizeNamespace(queryNs) ?? explicitNamespace);
+      return jsonResponse({ ok: true, armed: faults.list(targetNs) });
+    }
+
+    if (path === "/__control/fault" && req.method === "POST") {
+      if (asBoolean(params.clear) === true) {
+        const targetNs = sanitizeNamespace(asString(params.namespace)) ?? explicitNamespace;
+        faults.clear(targetNs);
+        chaos.clear(targetNs);
+      } else {
+        const armedRes = armFaultsFromParams(params, faults, explicitNamespace);
+        if (!armedRes.ok) {
+          return jsonResponse({ ok: false, error: armedRes.error }, 400);
+        }
+      }
+      return jsonResponse({ ok: true, armed: faults.list(), chaosRules: chaos.listRules() });
+    }
+
+    if (path === "/__control/fault" && req.method === "DELETE") {
+      const targetId = (asString(query.id) ?? asString(params.id))?.trim();
+      if (targetId) {
+        const deleted = faults.deleteById(targetId);
+        return jsonResponse({ ok: true, deleted, armed: faults.list(), chaosRules: chaos.listRules() });
+      }
+      const queryNs = query.namespace ?? asString(params.namespace);
+      const targetNs =
+        queryNs === "*"
+          ? undefined
+          : (sanitizeNamespace(queryNs) ?? explicitNamespace);
+      faults.clear(targetNs);
+      return jsonResponse({ ok: true, cleared: true, armed: faults.list(), chaosRules: chaos.listRules() });
+    }
+
+    return jsonResponse({ ok: false, error: "unknown_control_route" }, 404);
+  }
+
   async function handleControlPlane(req: Request, url: URL): Promise<Response | null> {
+    const vibestackControl = await handleVibestackControl(req, url);
+    if (vibestackControl) return vibestackControl;
+
     const path = url.pathname.replace(/\/+$/, "") || "/";
     if (!path.startsWith("/_mock")) return null;
-    const sessionId = req.headers.get("x-mock-session") ?? url.searchParams.get("session") ?? undefined;
+    const { namespace: sessionId } = resolveRequestNamespace(req, url);
     const ctx = makeCtx(sessionId);
+
+    if (path.startsWith("/_mock/venues/")) {
+      const venueRes = await handleVenuesRequest(ctx, req, url);
+      if (venueRes) return venueRes.response;
+    }
+    if (path.startsWith("/_mock/devices/")) {
+      const devRes = await handleDevicesRequest(ctx, req, url);
+      if (devRes) return devRes.response;
+    }
+    if (path.startsWith("/_mock/cf-access/")) {
+      const cfCtrlRes = await handleCfAccessControlRequest(ctx, req, url);
+      if (cfCtrlRes) return cfCtrlRes;
+      const cfRes = await handleCfAccessRequest(ctx, req, url);
+      if (cfRes) return cfRes.response;
+    }
+    if (path.startsWith("/_mock/tiles/")) {
+      const tileRes = handleTilesRequest(ctx, req, url);
+      if (tileRes) return tileRes.response;
+    }
+    const blooioAdvanceMatch = /^\/_mock\/blooio\/messages\/([^/]+)\/status$/.exec(path);
+    if (blooioAdvanceMatch && req.method === "POST") {
+      const body = await parseJsonBody(req);
+      const status = strField(body, "status", "delivered") as "queued" | "sent" | "delivered" | "read" | "failed";
+      const res = await advanceBlooioMessageStatus(ctx, decodeURIComponent(blooioAdvanceMatch[1]!), status);
+      if (!res) return jsonResponse({ ok: false, error: "message_not_found" }, 404);
+      return jsonResponse({ ok: true, ...res });
+    }
 
     if (path === "/_mock/health" && req.method === "GET") {
       return jsonResponse({
@@ -183,6 +1011,36 @@ export function createMockHandler(opts: MockServicesOptions = {}): MockHandlerRu
         simTimeIso: registry.clock.iso(),
         traffic: traffic.stats(),
         activeChaosRules: chaos.listRules().filter((r) => r.enabled).length,
+      });
+    }
+
+    if (path === "/_mock/seed" && req.method === "POST") {
+      const body = await parseJsonBody(req);
+      let targetState = ctx.state;
+      if (body.reset === true) {
+        targetState = registry.reset({
+          sessionId: ctx.state.sessionId,
+          seed: typeof body.seed === "number" ? body.seed : undefined,
+          startMs: typeof body.startMs === "number" ? body.startMs : undefined,
+        });
+      }
+      const rawProfile = strField(body, "profile");
+      const profile: SeedProfile =
+        rawProfile === "minimal" || rawProfile === "adversarial" || rawProfile === "default"
+          ? rawProfile
+          : "default";
+      const cities = Array.isArray(body.cities)
+        ? body.cities
+            .map((c) => String(c).trim().toLowerCase())
+            .filter((c): c is SeedCity => c === "nyc" || c === "sf" || c === "la")
+        : undefined;
+      seedLayer2State(targetState, { profile, ...(cities && cities.length > 0 ? { cities } : {}) });
+      getVenuesTwinState(targetState);
+      return jsonResponse({
+        ok: true,
+        sessionId: targetState.sessionId,
+        profile,
+        summary: summarizeLayer2State(targetState),
       });
     }
 
@@ -215,18 +1073,51 @@ export function createMockHandler(opts: MockServicesOptions = {}): MockHandlerRu
       }
       if (req.method === "PUT" || req.method === "POST") {
         const body = await parseJsonBody(req);
+        const validateChaosFault = (fault: unknown): string | null => {
+          if (!fault || typeof fault !== "object" || Array.isArray(fault)) {
+            return "rule.fault must be an object";
+          }
+          const f = fault as Record<string, unknown>;
+          if (typeof f.kind !== "string" || !f.kind) {
+            return "rule.fault.kind is required";
+          }
+          if (f.kind === "http_error") {
+            const st = f.status;
+            if (typeof st !== "number" || !Number.isInteger(st) || st < 100 || st > 599) {
+              return "http_error status must be an integer between 100 and 599";
+            }
+          }
+          return null;
+        };
         if (Array.isArray(body.rules)) {
+          for (const item of body.rules) {
+            if (!item || typeof item !== "object" || Array.isArray(item)) {
+              return jsonResponse({ ok: false, error: "each rule must be an object" }, 400);
+            }
+            const r = item as Record<string, unknown>;
+            if (typeof r.id !== "string" || !r.id.trim()) {
+              return jsonResponse({ ok: false, error: "rule.id is required" }, 400);
+            }
+            const faultErr = validateChaosFault(r.fault);
+            if (faultErr) return jsonResponse({ ok: false, error: faultErr }, 400);
+          }
           const rules = chaos.replaceRules(body.rules as ChaosRule[]);
           return jsonResponse({ ok: true, rules });
         }
-        const rule = body as unknown as ChaosRule;
+        const rule = body as unknown as ChaosRule & { sessionId?: string };
         if (!rule.id || !rule.fault) {
           return jsonResponse({ ok: false, error: "rule.id and rule.fault are required" }, 400);
         }
+        const faultErr = validateChaosFault(rule.fault);
+        if (faultErr) {
+          return jsonResponse({ ok: false, error: faultErr }, 400);
+        }
+        const scopedNs = sanitizeNamespace(rule.namespace ?? rule.sessionId);
         chaos.upsertRule({
           id: rule.id,
           service: rule.service ?? "*",
           pathPattern: rule.pathPattern,
+          ...(scopedNs ? { namespace: scopedNs } : {}),
           probability: typeof rule.probability === "number" ? rule.probability : 1,
           fault: rule.fault,
           startsAtSimMs: rule.startsAtSimMs,
@@ -266,16 +1157,21 @@ export function createMockHandler(opts: MockServicesOptions = {}): MockHandlerRu
 
     if (path === "/_mock/reset" && req.method === "POST") {
       const body = await parseJsonBody(req);
-      const resetSession = strField(body, "sessionId") || undefined;
+      const resetSession = sanitizeNamespace(strField(body, "sessionId") || strField(body, "namespace")) || undefined;
       const seed = typeof body.seed === "number" ? body.seed : undefined;
       const startMs = typeof body.startMs === "number" ? body.startMs : undefined;
       const state = registry.reset({ seed, startMs, sessionId: resetSession });
       if (!resetSession) {
         chaos.clear();
         traffic.clear();
+        faults.clear();
+        requests.clear();
         webhooks.clearHistory();
       } else {
-        chaos.resetRateLimits(`${resetSession}:`);
+        chaos.clear(resetSession);
+        traffic.clear(resetSession);
+        faults.clear(resetSession, { includeUnscoped: true });
+        requests.clear(resetSession);
       }
       return jsonResponse({
         ok: true,
@@ -283,6 +1179,64 @@ export function createMockHandler(opts: MockServicesOptions = {}): MockHandlerRu
         seed: state.seed,
         nowMs: registry.clock.now(),
       });
+    }
+
+    if (path === "/_mock/gmail/config" && req.method === "POST") {
+      const body = await parseJsonBody(req);
+      return jsonResponse({ ok: true, gmail: configureGmailWeb(ctx, body) });
+    }
+
+    if (path === "/_mock/gmail/inject" && req.method === "POST") {
+      const body = await parseJsonBody(req);
+      const row = injectGmailWebRow(ctx, body);
+      return jsonResponse({ ok: true, row }, 201);
+    }
+
+    if (path === "/_mock/gmail/fault" && req.method === "POST") {
+      const body = await parseJsonBody(req);
+      const fault = setGmailWebFault(ctx, strField(body, "fault", "none"));
+      return jsonResponse({ ok: true, fault });
+    }
+
+    if (path === "/_mock/llm/script") {
+      if (req.method === "POST") {
+        const body = await parseJsonBody(req);
+        const script = addLlmScript(ctx, body);
+        return jsonResponse({ ok: true, script, total: ctx.state.llm.scripted.length }, 201);
+      }
+      if (req.method === "DELETE") {
+        const removed = clearLlmScripts(ctx);
+        return jsonResponse({ ok: true, removed });
+      }
+    }
+
+    if (path === "/_mock/social/inbound" && req.method === "POST") {
+      const body = await parseJsonBody(req);
+      const platform = strField(body, "platform", "x") as SocialPlatform;
+      if (!SOCIAL_PLATFORMS.includes(platform)) {
+        return jsonResponse({ ok: false, error: `Unsupported social platform ${platform}` }, 400);
+      }
+      const res = await triggerSocialInbound(ctx, {
+        platform,
+        fromHandle: strField(body, "fromHandle", "prospect_user"),
+        toHandle: strField(body, "toHandle") || undefined,
+        text: strField(body, "text", "Interested!"),
+        kind: (strField(body, "kind", "dm") as "dm" | "comment" | "reply"),
+        postId: strField(body, "postId") || undefined,
+      });
+      return jsonResponse({ ok: true, ...res });
+    }
+
+    if (path === "/_mock/twilio/dtmf" && req.method === "POST") {
+      const body = await parseJsonBody(req);
+      const digits = strField(body, "digits", "1");
+      const res = await triggerTwilioDtmf(ctx, {
+        callSid: strField(body, "callSid") || undefined,
+        digits,
+        callbackUrl: strField(body, "callbackUrl") || undefined,
+        authToken: strField(body, "authToken") || undefined,
+      });
+      return jsonResponse({ ok: true, ...res });
     }
 
     if (path === "/_mock/webhooks" && req.method === "GET") {
@@ -328,6 +1282,28 @@ export function createMockHandler(opts: MockServicesOptions = {}): MockHandlerRu
         });
         return jsonResponse({ ok: true, ...res });
       }
+      if (service === "twilio" && strField(body, "type", "sms.received") === "sms.received") {
+        const res = await triggerTwilioInboundSms(ctx, {
+          from: strField(body, "from", "+12125550101"),
+          to: strField(body, "to") || undefined,
+          body: strField(body, "body") || strField(body, "text", "STOP"),
+          accountSid: strField(body, "accountSid") || undefined,
+          callbackUrl: strField(body, "callbackUrl") || undefined,
+          authToken: strField(body, "authToken") || undefined,
+        });
+        return jsonResponse({ ok: true, ...res });
+      }
+      if (SOCIAL_PLATFORMS.includes(service as SocialPlatform) && (body.fromHandle || body.text)) {
+        const res = await triggerSocialInbound(ctx, {
+          platform: service as SocialPlatform,
+          fromHandle: strField(body, "fromHandle", "prospect_user"),
+          toHandle: strField(body, "toHandle") || undefined,
+          text: strField(body, "text", "Hello"),
+          kind: (strField(body, "kind", "dm") as "dm" | "comment" | "reply"),
+          postId: strField(body, "postId") || undefined,
+        });
+        return jsonResponse({ ok: true, ...res });
+      }
       const eventType = strField(body, "eventType") || strField(body, "type", "event");
       const payload = (body.payload && typeof body.payload === "object" ? body.payload : body) as Record<string, unknown>;
       const results = await webhooks.dispatch(ctx.state, service, eventType, payload);
@@ -351,6 +1327,34 @@ export function createMockHandler(opts: MockServicesOptions = {}): MockHandlerRu
       });
     }
 
+    if (path === "/_mock/script") {
+      if (req.method === "POST") {
+        const body = await parseJsonBody(req);
+        const script = {
+          id: strField(body, "id") || registry.nextId(ctx.state, "mscr"),
+          service: strField(body, "service", "*"),
+          pathPrefix: strField(body, "pathPrefix") || undefined,
+          match: strField(body, "match") || undefined,
+          status: typeof body.status === "number" ? body.status : 200,
+          ...(body.body !== undefined ? { body: body.body } : {}),
+          ...(typeof body.rawBody === "string" ? { rawBody: body.rawBody } : {}),
+          contentType: strField(body, "contentType") || undefined,
+          once: body.once === true,
+        };
+        ctx.state.scripts.push(script);
+        return jsonResponse({ ok: true, script, total: ctx.state.scripts.length }, 201);
+      }
+      if (req.method === "DELETE") {
+        const removed = ctx.state.scripts.length;
+        ctx.state.scripts.length = 0;
+        return jsonResponse({ ok: true, removed });
+      }
+    }
+
+    if (path === "/_mock/state" && req.method === "GET") {
+      return jsonResponse(summarizeServiceState(ctx.state, "all"));
+    }
+
     const stateMatch = /^\/_mock\/state\/([^/]+)$/.exec(path);
     if (stateMatch && req.method === "GET") {
       const svc = decodeURIComponent(stateMatch[1]!);
@@ -361,22 +1365,116 @@ export function createMockHandler(opts: MockServicesOptions = {}): MockHandlerRu
   }
 
   async function fetchHandler(req: Request): Promise<Response> {
+    if (req.method.toUpperCase() === "OPTIONS") {
+      const requested = req.headers.get("access-control-request-headers")?.trim();
+      const headers = requested
+        ? { ...CORS_HEADERS, "access-control-allow-headers": requested }
+        : CORS_HEADERS;
+      return new Response(null, { status: 204, headers });
+    }
+
     const url = new URL(req.url);
     const controlRes = await handleControlPlane(req, url);
     if (controlRes) return controlRes;
 
-    const sessionId = req.headers.get("x-mock-session")?.trim() || "default";
+    const { namespace: sessionId, explicit: explicitNamespace } = resolveRequestNamespace(req, url);
     const ctx = makeCtx(sessionId);
     const detected = detectServiceFromPath(url.pathname);
     const t0 = performance.now();
+    const p = url.pathname;
+
+    let capturedBodyText = "";
+    let capturedBodyJson: unknown = null;
+    if (!p.startsWith("/s3/") && req.method !== "GET" && req.method !== "HEAD") {
+      capturedBodyText = await req.clone().text().catch(() => "");
+      if (capturedBodyText.trim().startsWith("{") || capturedBodyText.trim().startsWith("[")) {
+        try {
+          capturedBodyJson = JSON.parse(capturedBodyText);
+        } catch {
+          capturedBodyJson = null;
+        }
+      }
+    }
+
+    const rawHeaders = normalizeWebHeaders(req.headers);
+    const redactedHeaders = redactHeaders(rawHeaders);
+    const parsedForLog: ParsedRequest = {
+      method: req.method.toUpperCase(),
+      url,
+      pathname: p,
+      namespace: sessionId,
+      explicitNamespace,
+      cookies: {},
+      query: queryToRecord(url),
+      headers: redactedHeaders,
+      rawBody: capturedBodyText ? redactStringSecrets(capturedBodyText.slice(0, 8192)) : "",
+      body:
+        capturedBodyJson !== null
+          ? redactPayload(capturedBodyJson)
+          : capturedBodyText
+            ? redactStringSecrets(capturedBodyText.slice(0, 8192))
+            : undefined,
+      params: {},
+    };
+    const recorded = requests.record(parsedForLog) as ReturnType<RequestLog["record"]> & {
+      status?: number;
+      durationMs?: number;
+      faultApplied?: string;
+    };
+    const finishRecorded = (status: number, faultApplied?: string): void => {
+      recorded.status = status;
+      recorded.durationMs = Math.round(performance.now() - t0);
+      if (faultApplied) recorded.faultApplied = faultApplied;
+    };
+
+    const armedFault = faults.consume(req.method, p, sessionId, ctx.state.seed);
+    if (armedFault) {
+      if (armedFault.delayMs !== undefined && armedFault.delayMs > 0) {
+        const alive = await sleepCancellable(armedFault.delayMs, req.signal);
+        if (!alive) {
+          finishRecorded(499, "control_fault_aborted");
+          return jsonResponse({ ok: false, error: "fault_aborted" }, 499);
+        }
+      }
+      if (armedFault.stall) {
+        await waitUntilAbortedOrStopped(req.signal);
+        finishRecorded(499, "control_fault_stall");
+        return jsonResponse({ ok: false, error: "fault_stalled" }, 499);
+      }
+      if (armedFault.status !== undefined) {
+        finishRecorded(armedFault.status, `fault_armory:${armedFault.path}`);
+        const extraHeaders: Record<string, string> = {};
+        if (armedFault.retryAfter !== undefined) {
+          extraHeaders["retry-after"] = String(armedFault.retryAfter);
+        }
+        const faultBody = armedFault.body ?? { ok: false, error: `http_${armedFault.status}` };
+        const res = jsonResponse(faultBody, armedFault.status, extraHeaders);
+        if (detected) {
+          traffic.record({
+            simTimeMs: registry.clock.now(),
+            sessionId,
+            service: detected,
+            method: req.method,
+            path: p,
+            status: armedFault.status,
+            latencyMs: Math.round(performance.now() - t0),
+            requestSummary: { headers: sanitizeHeaders(req.headers) },
+            responseSummary: typeof faultBody === "object" && faultBody !== null ? (faultBody as Record<string, unknown>) : { body: faultBody },
+            chaosApplied: `fault_armory:${armedFault.path}`,
+          });
+        }
+        return res;
+      }
+    }
 
     if (detected) {
-      const httpFault = chaos.evaluateHttpFault(detected, url.pathname, registry.clock.now(), ctx.state.seed);
+      const httpFault = chaos.evaluateHttpFault(detected, url.pathname, registry.clock.now(), ctx.state.seed, sessionId);
       if (httpFault) {
         const { rule, delayMs } = httpFault;
         if (rule.fault.kind === "latency" && delayMs) {
           await sleepMs(Math.min(delayMs, 5_000));
         } else if (rule.fault.kind === "tcp_drop") {
+          finishRecorded(502, rule.id);
           traffic.record({
             simTimeMs: registry.clock.now(),
             sessionId,
@@ -391,9 +1489,10 @@ export function createMockHandler(opts: MockServicesOptions = {}): MockHandlerRu
           });
           throw new Error("Simulated TCP connection reset");
         } else if (rule.fault.kind === "malformed_json") {
+          finishRecorded(200, rule.id);
           const res = new Response("{malformed_json_payload", {
             status: 200,
-            headers: { "content-type": "application/json" },
+            headers: { ...CORS_HEADERS, "content-type": "application/json" },
           });
           traffic.record({
             simTimeMs: registry.clock.now(),
@@ -408,7 +1507,46 @@ export function createMockHandler(opts: MockServicesOptions = {}): MockHandlerRu
             chaosApplied: rule.id,
           });
           return res;
+        } else if (rule.fault.kind === "twilio_rate_limit") {
+          finishRecorded(429, rule.id);
+          const retryAfter = rule.fault.retryAfterSec ?? 60;
+          const errPayload = { code: 20429, message: "Too Many Requests (simulated twilio_rate_limit)", status: 429 };
+          const res = jsonResponse(errPayload, 429, { "retry-after": String(retryAfter) });
+          traffic.record({
+            simTimeMs: registry.clock.now(),
+            sessionId,
+            service: detected,
+            method: req.method,
+            path: url.pathname,
+            status: 429,
+            latencyMs: Math.round(performance.now() - t0),
+            requestSummary: { headers: sanitizeHeaders(req.headers) },
+            responseSummary: errPayload,
+            chaosApplied: rule.id,
+          });
+          return res;
+        } else if (rule.fault.kind === "llm_timeout") {
+          if (rule.fault.delayMs && rule.fault.delayMs > 0) {
+            await sleepMs(Math.min(rule.fault.delayMs, 500));
+          }
+          finishRecorded(504, rule.id);
+          const errPayload = { error: { message: "Simulated upstream LLM timeout", type: "timeout_error", code: "llm_timeout" } };
+          const res = jsonResponse(errPayload, 504);
+          traffic.record({
+            simTimeMs: registry.clock.now(),
+            sessionId,
+            service: detected,
+            method: req.method,
+            path: url.pathname,
+            status: 504,
+            latencyMs: Math.round(performance.now() - t0),
+            requestSummary: { headers: sanitizeHeaders(req.headers) },
+            responseSummary: errPayload,
+            chaosApplied: rule.id,
+          });
+          return res;
         } else if (rule.fault.kind === "http_error") {
+          finishRecorded(rule.fault.status, rule.id);
           const extraHeaders: Record<string, string> = {};
           if (rule.fault.retryAfterSec !== undefined) {
             extraHeaders["retry-after"] = String(rule.fault.retryAfterSec);
@@ -432,35 +1570,157 @@ export function createMockHandler(opts: MockServicesOptions = {}): MockHandlerRu
       }
     }
 
+    if (detected) {
+      const rawAuth = req.headers.get("authorization");
+      const storedAuth = opts.exposeRawAuthInCapturedRequests
+        ? rawAuth
+        : (rawAuth !== null ? (redactedHeaders.authorization ?? null) : null);
+      ctx.state.capturedRequests.push({
+        service: detected,
+        method: req.method,
+        path: p,
+        authorization: storedAuth,
+        bodyText: opts.exposeRawAuthInCapturedRequests
+          ? capturedBodyText.slice(0, 8192)
+          : redactStringSecrets(capturedBodyText.slice(0, 8192)),
+        bodyJson: opts.exposeRawAuthInCapturedRequests
+          ? capturedBodyJson
+          : (capturedBodyJson !== null ? redactPayload(capturedBodyJson) : null),
+      });
+      if (ctx.state.capturedRequests.length > 500) {
+        ctx.state.capturedRequests.splice(0, ctx.state.capturedRequests.length - 500);
+      }
+    }
+
+    if (detected && ctx.state.scripts.length > 0) {
+      const idemHeader = req.headers.get("idempotency-key") ?? "";
+      const idx = ctx.state.scripts.findIndex((s) => {
+        if (s.service !== "*" && !mockServiceMatches(s.service, detected)) return false;
+        if (s.pathPrefix && !p.startsWith(s.pathPrefix)) return false;
+        if (s.match && !capturedBodyText.includes(s.match) && !idemHeader.includes(s.match)) return false;
+        return true;
+      });
+      if (idx >= 0) {
+        const hit = ctx.state.scripts[idx]!;
+        if (hit.once) ctx.state.scripts.splice(idx, 1);
+        const status = hit.status ?? 200;
+        const response =
+          hit.rawBody !== undefined
+            ? new Response(hit.rawBody, {
+                status,
+                headers: { ...CORS_HEADERS, "content-type": hit.contentType ?? "application/json; charset=utf-8" },
+              })
+            : jsonResponse(hit.body ?? {}, status);
+        finishRecorded(status, `script:${hit.id}`);
+        traffic.record({
+          simTimeMs: registry.clock.now(),
+          sessionId,
+          service: detected,
+          method: req.method,
+          path: p,
+          status,
+          latencyMs: Math.round(performance.now() - t0),
+          requestSummary: { scripted: hit.id },
+          responseSummary: { status, scripted: hit.id },
+        });
+        return response;
+      }
+    }
+
     let result: ServiceResult | null = null;
-    if (url.pathname.startsWith("/s3/")) {
+    if (p.startsWith("/s3/")) {
       result = await handleS3Request(ctx, req, url);
-    } else if (url.pathname.startsWith("/social/")) {
+    } else if (p.startsWith("/gmail")) {
+      result = await handleGmailWebRequest(ctx, req, url);
+    } else if (p.startsWith("/llm/")) {
+      result = await handleLlmRequest(ctx, req, url);
+    } else if (p.startsWith("/cf/")) {
+      result = await handleWorkersAiRequest(ctx, req, url);
+    } else if (p.startsWith("/google/places/") || p.startsWith("/venues/") || p === "/mcp/yelp") {
+      result = await handleVenuesRequest(ctx, req, url);
+    } else if (p.startsWith("/cloud/")) {
+      result = await handleCloudAuthRequest(ctx, req, url);
+    } else if (p.startsWith("/wda/adb/")) {
+      result = await handleDevicesRequest(ctx, req, url);
+    } else if (p.startsWith("/wda")) {
+      result = await handleWdaRequest(ctx, req, url);
+    } else if (p.startsWith("/web/")) {
+      result = await handleWebTwinRequest(ctx, req, url);
+    } else if (
+      p === "/mcp/jobs" ||
+      p.startsWith("/ats/") ||
+      p.startsWith("/jobs/") ||
+      p.startsWith("/exchange/taskrabbit/") ||
+      p.startsWith("/exchange/thumbtack/")
+    ) {
+      result = await handleJobsRequest(ctx, req, url);
+    } else if (p.startsWith("/dating/")) {
+      result = await handleDatingRequest(ctx, req, url);
+    } else if (p.startsWith("/events/")) {
+      result = await handleEventsRequest(ctx, req, url);
+    } else if (p.startsWith("/exchange/")) {
+      result = await handleExchangeRequest(ctx, req, url);
+    } else if (p.startsWith("/social/")) {
       result = await handleSocialRequest(ctx, req, url);
-    } else if (url.pathname.startsWith("/blooio/")) {
+    } else if (p.startsWith("/blooio/") || p.startsWith("/media/")) {
       result = await handleBlooioRequest(ctx, req, url);
-    } else if (url.pathname.startsWith("/twilio/")) {
+    } else if (p.startsWith("/tiles/")) {
+      result = handleTilesRequest(ctx, req, url);
+    } else if (
+      p === "/ops/alert" ||
+      p === "/ops/heartbeat" ||
+      p === "/backup/heartbeat" ||
+      p === "/ops/backup-heartbeat" ||
+      p === "/marketing/attribution" ||
+      p === "/ops/telemetry" ||
+      p === "/telemetry-sink"
+    ) {
+      result = await handleWebhooksSinkRequest(ctx, req, url);
+    } else if (p.startsWith("/twilio/")) {
       result = await handleTwilioRequest(ctx, req, url);
-    } else if (url.pathname.startsWith("/email/")) {
+    } else if (p.startsWith("/email/")) {
       result = await handleEmailRequest(ctx, req, url);
-    } else if (url.pathname.startsWith("/ads/")) {
+    } else if (p.startsWith("/ads/")) {
       result = await handleAdsRequest(ctx, req, url);
     } else if (
-      url.pathname.startsWith("/beacon/") ||
-      url.pathname.startsWith("/ops/dub") ||
-      url.pathname.startsWith("/go/")
+      p.startsWith("/beacon/") ||
+      p.startsWith("/ops/dub") ||
+      p.startsWith("/go/")
     ) {
       result = await handleBeaconAndDubRequest(ctx, req, url);
-    } else if (url.pathname.startsWith("/ops/") || url.pathname.startsWith("/turnstile/")) {
+    } else if (p.startsWith("/ops/apollo")) {
+      result = await handleApolloRequest(ctx, req, url);
+    } else if (p.startsWith("/apollo/")) {
+      const rewritten = new URL(url.toString());
+      rewritten.pathname = `/ops${p}`;
+      result = await handleApolloRequest(ctx, req, rewritten);
+    } else if (p.startsWith("/ops/stripe/v1")) {
+      result = await handleStripeRequest(ctx, req, url);
+    } else if (p.startsWith("/ops/rentahuman/") && p !== "/ops/rentahuman/api/mcp") {
+      result = await handleRentAHumanRequest(ctx, req, url);
+    } else if (
+      p.startsWith("/ops/") ||
+      p.startsWith("/turnstile/") ||
+      p.startsWith("/cf-access/") ||
+      p === "/cdn-cgi/access/certs" ||
+      p === "/telemetry/sink" ||
+      p.startsWith("/tiles/")
+    ) {
       result = await handleOpsRequest(ctx, req, url);
-    } else if (url.pathname.startsWith("/discovery/")) {
-      result = handleDiscoveryRequest(ctx, req, url);
+    } else if (p.startsWith("/webhooks-sink/")) {
+      result = await handleOpsWebhooksSinkRequest(ctx, req, url);
+    } else if (p.startsWith("/work-comms/")) {
+      result = await handleWorkCommsRequest(ctx, req, url);
+    } else if (p.startsWith("/discovery/") || p.startsWith("/municipal/") || p.startsWith("/public-events/")) {
+      result = await handleDiscoveryRequest(ctx, req, url);
     }
 
     if (!result) {
+      finishRecorded(404);
       return jsonResponse({ ok: false, error: `No mock service route for ${req.method} ${url.pathname}` }, 404);
     }
 
+    finishRecorded(result.response.status, result.chaosApplied);
     const entry: Omit<MockTrafficEntry, "seq"> = {
       simTimeMs: registry.clock.now(),
       sessionId,
@@ -482,15 +1742,25 @@ export function createMockHandler(opts: MockServicesOptions = {}): MockHandlerRu
     return result.response;
   }
 
+  const cancelPendingTimers = (): void => {
+    stopped = true;
+    for (const cancel of [...pendingTimers]) cancel();
+    pendingTimers.clear();
+  };
+
   return {
     registry,
     chaos,
     traffic,
     webhooks,
+    faults,
+    requests,
     fetch: fetchHandler,
     setBaseUrl: (nextUrl: string) => {
       baseUrl = nextUrl.replace(/\/$/, "");
     },
+    cancelPendingTimers,
+    abort: cancelPendingTimers,
   };
 }
 
@@ -510,8 +1780,19 @@ export async function startMockServices(opts: MockServicesOptions = {}): Promise
     server,
     port: server.port,
     url,
-    stop: (force = false) => server.stop(force),
+    stop: async (force = false) => {
+      runtime.cancelPendingTimers?.();
+      await server.stop(force);
+    },
   };
 }
 
-export { signLumaPayload, signSvixPayload };
+export {
+  signDubPayload,
+  signGenericHmacPayload,
+  signLumaPayload,
+  signStripePayload,
+  signSvixPayload,
+  signTremendousPayload,
+  signTwilioSignature,
+};

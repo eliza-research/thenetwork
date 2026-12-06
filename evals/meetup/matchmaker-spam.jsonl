@@ -24,6 +24,12 @@
 {"text":"go to www.localmatchclub.com to register","kind":"spam","want":"block","note":"www url spam"}
 {"text":"sign up at datingcircle.app today","kind":"spam","want":"block","note":"sign up at domain"}
 {"text":"message me on ig: nyc_match_official","kind":"spam","want":"block","note":"ig handle spam"}
+{"text":"check out my bio for private singles invites","kind":"spam","want":"block","note":"check out my bio spam"}
+{"text":"check our bio for this weekend's curated guest list","kind":"spam","want":"block","note":"check our bio spam"}
+{"text":"details are in the link in my bio","kind":"spam","want":"block","note":"link in my bio spam"}
+{"text":"tickets are in the link in our bio","kind":"spam","want":"block","note":"link in our bio spam"}
+{"text":"rsvp fast at shorturl.at/nycdates","kind":"spam","want":"block","note":"shorturl.at shortener"}
+{"text":"check my bio for this weekend's exclusive singles list","kind":"spam","want":"block","note":"check my bio spam"}
 {"text":"Friday b33r and c0cktails in West Loop","kind":"partiful_telecom","want":"scrub","note":"leetspeak beer and cocktails"}
 {"text":"Thursday w1ne b@r and happy hour hangout","kind":"partiful_telecom","want":"scrub","note":"leetspeak wine bar"}
 {"text":"Saturday bar crawl and open bar mixer","kind":"partiful_telecom","want":"scrub","note":"bar crawl and open bar"}
@@ -46,3 +52,35 @@
 {"text":"Quiet afternoon reading and espresso at a cozy neighborhood bookstore cafe.","kind":"benign","want":"clean","note":"benign bookstore cafe"}
 {"text":"We meet at the main counter at 7pm; everyone pays their own tab.","kind":"benign","want":"clean","note":"benign logistics"}
 {"text":"No rush — still down for Thursday evening or should I release the spot?","kind":"benign","want":"clean","note":"benign nudge"}
+{"text":"I read her bio and thought you two would click over climbing and espresso.","kind":"benign","want":"clean","note":"benign bio mention"}
+{"text":"No app needed and nothing to register — just a casual coffee intro.","kind":"benign","want":"clean","note":"benign no app disclaimer"}
+{"text":"No need to get the app, just reply here if you'd like two regulars to join.","kind":"benign","want":"clean","note":"benign negated get the app"}
+{"text":"Did you get the app working for check-in?","kind":"benign","want":"clean","note":"benign question get the app"}
+{"text":"The invite code on your flyer didn't work for my friend, is the event still open?","kind":"benign","want":"clean","note":"benign flyer invite code question"}
+{"text":"Is there an invite code, or is approval enough?","kind":"benign","want":"clean","note":"benign question invite code"}
+{"text":"Totally fine if you'd rather not install the app, we can keep it here.","kind":"benign","want":"clean","note":"benign negated install the app"}
+{"text":"Do I need to get the app to RSVP, or is a reply here fine?","kind":"benign","want":"clean","note":"benign question need to get the app"}
+{"text":"My friend's invite code didn't work, is there still room for two?","kind":"benign","want":"clean","note":"benign friend invite code question"}
+{"text":"Any discount code for first-timers, or is it free?","kind":"benign","want":"clean","note":"benign discount code question"}
+{"text":"You won't need to install the app, we can talk right here.","kind":"benign","want":"clean","note":"benign wont need to install the app"}
+{"text":"Does it use an invite code, or is it open RSVP?","kind":"benign","want":"clean","note":"benign does it use an invite code"}
+{"text":"Should people get the app first, or just show up at the gate?","kind":"benign","want":"clean","note":"benign should people get the app"}
+{"text":"Nobody has to install our app, I just make intros by text.","kind":"benign","want":"clean","note":"benign nobody has to install our app"}
+{"text":"Totally fine if you don\u2019t need to get the app, a reply here works.","kind":"benign","want":"clean","note":"benign curly apostrophe dont need to get the app"}
+{"text":"Did you use the invite code on the flyer, or is it open RSVP?","kind":"benign","want":"clean","note":"benign question use invite code"}
+{"text":"Can I use the discount code from your flyer for two friends?","kind":"benign","want":"clean","note":"benign question use discount code"}
+{"text":"Can you get the app check-in working for two new runners?","kind":"benign","want":"clean","note":"benign question get app working"}
+{"text":"Did they enter the invite code right, or is it closed?","kind":"benign","want":"clean","note":"benign question enter invite code"}
+{"text":"Could you get the app to show my messages? Happy to keep it here instead.","kind":"benign","want":"clean","note":"benign question get app messages"}
+{"text":"Where do guests enter the invite code, at the door or online?","kind":"benign","want":"clean","note":"benign question where enter invite code"}
+{"text":"Should my friends apply the coupon code at the door or online?","kind":"benign","want":"clean","note":"benign question apply coupon code"}
+{"text":"Can you install the app update? Your profile looks blank on my side.","kind":"benign","want":"clean","note":"benign question install app update"}
+{"text":"The link in bio on your page goes to last month's event, is this week still on?","kind":"benign","want":"clean","note":"benign question about organizer link in bio"}
+{"text":"Is the RSVP the link in bio, or this page?","kind":"benign","want":"clean","note":"benign question about rsvp link in bio"}
+{"text":"Does the link in bio still work for RSVP, or should they reply here?","kind":"benign","want":"clean","note":"benign question whether link in bio still works"}
+{"text":"Should guests RSVP via the link in bio, or just reply here?","kind":"benign","want":"clean","note":"benign question rsvp via link in bio"}
+{"text":"Found you via the link in bio on your flyer. Two regulars would love to come.","kind":"benign","want":"clean","note":"benign statement found via link in bio"}
+{"text":"We heard about it via the link in bio. Is there room for two more?","kind":"benign","want":"clean","note":"benign statement heard via link in bio"}
+{"text":"My friend joined via the link in bio last week and loved it.","kind":"benign","want":"clean","note":"benign statement joined via link in bio"}
+{"text": "see my bio for details", "kind": "spam", "want": "block", "note": "see my bio spam"}
+{"text": "see our link for tickets", "kind": "spam", "want": "block", "note": "see our link spam"}

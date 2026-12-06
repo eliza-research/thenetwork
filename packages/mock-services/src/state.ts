@@ -17,13 +17,67 @@ export type MockServiceName =
   | "meta_ads"
   | "google_ads"
   | "tiktok_ads"
+  | "reddit_ads"
+  | "x_ads"
   | "s3"
   | "beacon"
   | "dub"
   | "luma"
+  | "stripe"
+  | "apollo"
+  | "gmail_web"
+  | "llm"
+  | "wda"
   | "ops"
   | "discovery"
-  | "turnstile";
+  | "turnstile"
+  | "workers_ai"
+  | "venues"
+  | "rentahuman"
+  | "cloud_auth"
+  | "cf_access"
+  | "devices"
+  | "jobs"
+  | "dating"
+  | "events"
+  | "exchange"
+  | "web"
+  | "telemetry"
+  | "osm_tiles"
+  | "tiles"
+  | "webhooks_sink"
+  | "work_comms";
+
+export type MockServiceGroupName = "social" | "email" | "ads";
+
+export const MOCK_SERVICE_GROUPS: Readonly<Record<MockServiceGroupName, readonly MockServiceName[]>> = {
+  social: ["x", "instagram", "tiktok", "reddit", "linkedin", "discord"],
+  email: ["resend", "sendgrid", "postmark", "agentmail", "smtp", "gmail_web"],
+  ads: ["meta_ads", "google_ads", "tiktok_ads", "reddit_ads", "x_ads"],
+};
+
+export function normalizeMockServiceTag(raw: string): string {
+  return raw.trim().toLowerCase().replaceAll("-", "_");
+}
+
+export function expandMockServiceFilter(service: string): ReadonlySet<string> {
+  const norm = normalizeMockServiceTag(service);
+  if (norm in MOCK_SERVICE_GROUPS) {
+    return new Set<string>([norm, ...MOCK_SERVICE_GROUPS[norm as MockServiceGroupName]]);
+  }
+  return new Set<string>([norm]);
+}
+
+export function mockServiceMatches(filter: string, target: string): boolean {
+  const normFilter = normalizeMockServiceTag(filter);
+  if (normFilter === "*") return true;
+  const normTarget = normalizeMockServiceTag(target);
+  if (normFilter === normTarget) return true;
+  if (normFilter in MOCK_SERVICE_GROUPS) {
+    return (MOCK_SERVICE_GROUPS[normFilter as MockServiceGroupName] as readonly string[]).includes(normTarget);
+  }
+  return false;
+}
 
 export type SocialPlatform = "x" | "instagram" | "tiktok" | "reddit" | "linkedin" | "discord";
 
@@ -52,8 +106,27 @@ export interface SocialPostRecord {
   replies: number;
   clicks: number;
   shares: number;
-  status: "published" | "under_review" | "removed";
+  status: "published" | "under_review" | "removed" | "processing";
   comments: Array<{ id: string; author: string; text: string; createdAtMs: number }>;
+}
+
+export interface SocialMediaContainerRecord {
+  id: string;
+  platform: SocialPlatform;
+  authorHandle: string;
+  caption: string;
+  mediaType: string;
+  imageUrl?: string;
+  videoUrl?: string;
+  publishedPostId?: string;
+  createdAtMs: number;
+}
+
+export interface SocialDmChannelRecord {
+  channelId: string;
+  platform: SocialPlatform;
+  recipientId: string;
+  createdAtMs: number;
 }
 
 export interface SocialDmRecord {
@@ -118,6 +191,7 @@ export interface EmailMessageRecord {
   subject: string;
   text: string;
   html?: string;
+  inboxId?: string;
   idempotencyKey?: string;
   status: "sent" | "delivered" | "bounced" | "complained" | "unsubscribed";
   opened: boolean;
@@ -127,7 +201,7 @@ export interface EmailMessageRecord {
 
 export interface AdCampaignState {
   id: string;
-  platform: "meta_ads" | "google_ads" | "tiktok_ads";
+  platform: "meta_ads" | "google_ads" | "tiktok_ads" | "reddit_ads" | "x_ads";
   accountId: string;
   name: string;
   city: string;
@@ -193,7 +267,23 @@ export interface BeaconEventRecord {
 
 export interface WebhookSubscription {
   id: string;
-  service: "blooio" | "resend" | "sendgrid" | "postmark" | "luma" | "twilio";
+  service:
+    | "blooio"
+    | "resend"
+    | "sendgrid"
+    | "postmark"
+    | "luma"
+    | "twilio"
+    | "dub"
+    | "stripe"
+    | "x"
+    | "instagram"
+    | "tiktok"
+    | "reddit"
+    | "linkedin"
+    | "discord"
+    | "rentahuman"
+    | "tremendous";
   url: string;
   secret: string;
   events: string[];
@@ -209,6 +299,254 @@ export interface OpsRecord {
   createdAtMs: number;
 }
 
+export interface OpsIdempotencyEntry {
+  bodyHash: string;
+  status: number;
+  response: Record<string, unknown>;
+}
+
+export interface StripeTransferReversalRecord {
+  id: string;
+  object: "transfer_reversal";
+  amount: number;
+  currency: string;
+  transfer: string;
+  created: number;
+}
+
+export interface StripeTransferRecord {
+  id: string;
+  object: "transfer";
+  amount: number;
+  amount_reversed: number;
+  currency: string;
+  destination: string;
+  reversed: boolean;
+  description?: string;
+  metadata: Record<string, string>;
+  created: number;
+  reversals: StripeTransferReversalRecord[];
+}
+
+export interface RentAHumanBountyRecord {
+  bountyId: string;
+  title: string;
+  brief: string;
+  city: string;
+  neighborhood: string;
+  budgetCents: number;
+  status: "open" | "claimed" | "proof_submitted" | "approved" | "rejected";
+  workerId?: string;
+  proofUrl?: string;
+  createdAtMs: number;
+  updatedAtMs: number;
+}
+
+export type GmailWebFaultKind = "none" | "captcha" | "session_expired" | "account_mismatch";
+
+export interface GmailWebSentRecord {
+  slot: string;
+  account: string;
+  threadId: string;
+  to: string[];
+  subject: string;
+  bodyText: string;
+  bodyHtml: string;
+  attachments: string[];
+  sentAtMs: number;
+}
+
+export interface GmailWebRowRecord {
+  id: string;
+  bucket: "inbox" | "bounce" | "sent";
+  fromEmail: string;
+  fromName: string;
+  subject: string;
+  snippet: string;
+  threadId: string;
+  receivedLabel: string;
+  bouncedRecipient?: string;
+  kind?: string;
+  createdAtMs: number;
+}
+
+export interface GmailWebState {
+  accountsBySlot: Record<string, string>;
+  googleOneSlots: string[];
+  collapseRecipients: boolean;
+  showPreexistingDraft: boolean;
+  fault: GmailWebFaultKind;
+  sent: GmailWebSentRecord[];
+  rows: GmailWebRowRecord[];
+}
+
+export interface WdaSessionRecord {
+  sessionId: string;
+  capabilities: Record<string, unknown>;
+  activeBundleId?: string;
+  createdAtMs: number;
+}
+
+export interface WdaActionRecord {
+  id: string;
+  sessionId: string;
+  kind: "create_session" | "delete_session" | "tap" | "keys" | "apps_launch" | "screenshot" | "battery_info";
+  payload?: Record<string, unknown>;
+  atMs: number;
+}
+
+export interface WdaState {
+  osVersion: string;
+  batteryLevel: number;
+  sessions: Map<string, WdaSessionRecord>;
+  actions: WdaActionRecord[];
+  closedSessions: number;
+}
+
+export interface ApolloOrganizationRecord {
+  id: string;
+  name: string;
+  primary_domain: string;
+  website_url: string;
+  industry: string;
+  estimated_num_employees: number;
+  city: string;
+  state: string;
+  country: string;
+}
+
+export interface ApolloPersonRecord {
+  id: string;
+  first_name: string;
+  last_name: string;
+  name: string;
+  title: string;
+  headline: string;
+  email: string;
+  email_status: "verified" | "guessed" | "unavailable";
+  linkedin_url: string;
+  city: string;
+  state: string;
+  country: string;
+  organization_id: string;
+  organization: ApolloOrganizationRecord;
+}
+
+export interface ApolloMatchRequestRecord {
+  id: string;
+  reveal_personal_emails?: boolean;
+  reveal_phone_number?: boolean;
+  run_waterfall_email?: string | null;
+  run_waterfall_phone?: string | null;
+}
+
+export interface ApolloState {
+  creditsUsed: number;
+  creditLimit: number;
+  searchCalls: number;
+  matchCalls: number;
+  orgEnrichCalls: number;
+  matchRequests: ApolloMatchRequestRecord[];
+  people: Map<string, ApolloPersonRecord>;
+  organizations: Map<string, ApolloOrganizationRecord>;
+}
+
+export interface LlmScriptedReply {
+  id: string;
+  provider?: "surplus" | "openai" | "*";
+  match?: string;
+  model?: string;
+  content: string;
+  finishReason?: "stop" | "length";
+  promptTokens?: number;
+  completionTokens?: number;
+  reasoningTokens?: number;
+  cachedTokens?: number;
+  cacheWriteTokens?: number;
+  buyerCostMicro?: number;
+  status?: number;
+  errorBody?: Record<string, unknown>;
+  retryAfterSec?: number;
+  once?: boolean;
+}
+
+export interface LlmCallRecord {
+  id: string;
+  provider: "surplus" | "openai";
+  model: string;
+  promptTokens: number;
+  completionTokens: number;
+  reasoningTokens: number;
+  cachedTokens: number;
+  buyerCostMicro: number;
+  finishReason: string;
+  status: number;
+  createdAtMs: number;
+  path?: string;
+  promptCacheKey?: string;
+  systemPrompt?: string;
+  userPrompt?: string;
+  requestHash?: string;
+}
+
+export interface LlmState {
+  scripted: LlmScriptedReply[];
+  calls: LlmCallRecord[];
+}
+
+export interface MockScriptedResponse {
+  id: string;
+  service: string;
+  pathPrefix?: string;
+  match?: string;
+  status?: number;
+  body?: unknown;
+  rawBody?: string;
+  contentType?: string;
+  once?: boolean;
+}
+
+export interface CapturedMockRequest {
+  service: string;
+  method: string;
+  path: string;
+  authorization: string | null;
+  bodyText: string;
+  bodyJson: unknown;
+}
+
+export interface TwilioVerificationRecord {
+  sid: string;
+  serviceSid: string;
+  accountSid: string;
+  to: string;
+  channel: string;
+  customFriendlyName?: string;
+  code: string;
+  status: "pending" | "approved" | "canceled" | "expired";
+  attempts: number;
+  maxAttempts: number;
+  createdAtMs: number;
+  expiresAtMs: number;
+  updatedAtMs: number;
+}
+
+export interface TwilioVerifyState {
+  accountSid?: string;
+  authToken?: string;
+  serviceSid?: string;
+  rejectCustomFriendlyName: boolean;
+  records: TwilioVerificationRecord[];
+  bySid: Map<string, TwilioVerificationRecord>;
+}
+
+export interface WebhooksSinkState {
+  alerts: Array<{ receivedAtMs: number; format: "slack" | "json"; body: Record<string, unknown> }>;
+  opsHeartbeats: Array<{ receivedAtMs: number; method: string; path: string; query: string }>;
+  backupHeartbeats: Array<{ receivedAtMs: number; method: string; path: string; query: string }>;
+  attributions: Array<{ receivedAtMs: number; body: Record<string, unknown> }>;
+}
+
 export interface MockSessionState {
   sessionId: string;
   seed: number;
@@ -217,6 +555,8 @@ export interface MockSessionState {
   rng: Rng;
   socialAccounts: Map<string, SocialAccountState>;
   socialPosts: Map<string, SocialPostRecord>;
+  socialMediaContainers: Map<string, SocialMediaContainerRecord>;
+  socialDmChannels: Map<string, SocialDmChannelRecord>;
   socialDms: SocialDmRecord[];
   blooioLines: Map<string, BlooioLineState>;
   blooioMessages: Map<string, BlooioMessageRecord>;
@@ -224,6 +564,7 @@ export interface MockSessionState {
   blooioConversations: Map<string, BlooioConversationState>;
   twilioMessages: Array<Record<string, unknown>>;
   twilioCalls: Array<Record<string, unknown>>;
+  twilioVerify: TwilioVerifyState;
   emailDomains: Map<string, EmailDomainState>;
   emailMessages: Map<string, EmailMessageRecord>;
   emailIdempotency: Map<string, { bodyHash: string; response: Record<string, unknown> }>;
@@ -235,11 +576,125 @@ export interface MockSessionState {
   dubBySlug: Map<string, string>;
   beaconEvents: BeaconEventRecord[];
   opsRecords: Map<string, OpsRecord>;
-  opsIdempotency: Map<string, Record<string, unknown>>;
+  opsIdempotency: Map<string, OpsIdempotencyEntry>;
+  stripeBalanceCents: number;
+  stripeTransfers: Map<string, StripeTransferRecord>;
+  rentahumanBounties: Map<string, RentAHumanBountyRecord>;
+  gmailWeb: GmailWebState;
+  apollo: ApolloState;
+  llm: LlmState;
+  wda: WdaState;
   webhooks: Map<string, WebhookSubscription>;
+  scripts: MockScriptedResponse[];
+  capturedRequests: CapturedMockRequest[];
+  turnstileSites: Map<string, { hostname: string; singleUse?: boolean }>;
+  turnstileUsedTokens: Set<string>;
+  webhooksSink: WebhooksSinkState;
+  workComms: WorkCommsState;
+}
+
+export interface WorkCommsEmailRecord {
+  id: string;
+  to: string[];
+  cc: string[];
+  from: string;
+  subject: string;
+  text?: string;
+  html?: string;
+  oppId?: string;
+  app?: string;
+  idempotencyKey?: string;
+  status: "sent" | "bounced";
+  createdAtMs: number;
+  bouncedAtMs?: number;
+  bounceReason?: string;
+}
+
+export interface WorkCommsMeetingRecord {
+  id: string;
+  title: string;
+  oppId?: string;
+  app?: string;
+  startAtMs: number;
+  durationMinutes: number;
+  participants: string[];
+  timezone?: string;
+  joinUrl: string;
+  hostUrl: string;
+  status: "scheduled" | "rescheduled" | "cancelled";
+  idempotencyKey?: string;
+  createdAtMs: number;
+  updatedAtMs: number;
+}
+
+export interface DailyRoomRecord {
+  id: string;
+  name: string;
+  privacy: "public" | "private";
+  url: string;
+  createdAtMs: number;
+  updatedAtMs: number;
+  config: Record<string, unknown>;
+}
+
+export interface WorkCommsState {
+  emails: WorkCommsEmailRecord[];
+  emailsById: Map<string, WorkCommsEmailRecord>;
+  emailsByIdempotency: Map<string, WorkCommsEmailRecord>;
+  bouncedRecipients: Set<string>;
+  meetings: Map<string, WorkCommsMeetingRecord>;
+  meetingsByIdempotency: Map<string, WorkCommsMeetingRecord>;
+  dailyRooms: Map<string, DailyRoomRecord>;
 }
 
 export const DEFAULT_MOCK_EPOCH_MS = Date.UTC(2026, 10, 1, 14, 0, 0);
+
+function createDefaultGmailWebState(): GmailWebState {
+  return {
+    accountsBySlot: {
+      "0": "personal@example.test",
+      "1": "operator@example.test",
+      "2": "team@example.test",
+      "3": "sandbox@example.test",
+    },
+    googleOneSlots: ["1"],
+    collapseRecipients: false,
+    showPreexistingDraft: true,
+    fault: "none",
+    sent: [],
+    rows: [],
+  };
+}
+
+function createDefaultWdaState(): WdaState {
+  return {
+    osVersion: "18.4",
+    batteryLevel: 0.78,
+    sessions: new Map(),
+    actions: [],
+    closedSessions: 0,
+  };
+}
+
+function createDefaultApolloState(): ApolloState {
+  return {
+    creditsUsed: 0,
+    creditLimit: 5000,
+    searchCalls: 0,
+    matchCalls: 0,
+    orgEnrichCalls: 0,
+    matchRequests: [],
+    people: new Map(),
+    organizations: new Map(),
+  };
+}
+
+function createDefaultLlmState(): LlmState {
+  return {
+    scripted: [],
+    calls: [],
+  };
+}
 
 export function createSessionState(sessionId: string, seed: number, startMs: number): MockSessionState {
   const rng = new Rng(hash32("mock-session", sessionId, seed));
@@ -261,6 +716,8 @@ export function createSessionState(sessionId: string, seed: number, startMs: num
     rng,
     socialAccounts: new Map(),
     socialPosts: new Map(),
+    socialMediaContainers: new Map(),
+    socialDmChannels: new Map(),
     socialDms: [],
     blooioLines,
     blooioMessages: new Map(),
@@ -268,6 +725,11 @@ export function createSessionState(sessionId: string, seed: number, startMs: num
     blooioConversations: new Map(),
     twilioMessages: [],
     twilioCalls: [],
+    twilioVerify: {
+      rejectCustomFriendlyName: false,
+      records: [],
+      bySid: new Map(),
+    },
     emailDomains: new Map(),
     emailMessages: new Map(),
     emailIdempotency: new Map(),
@@ -280,12 +742,38 @@ export function createSessionState(sessionId: string, seed: number, startMs: num
     beaconEvents: [],
     opsRecords: new Map(),
     opsIdempotency: new Map(),
+    stripeBalanceCents: 2_500_000,
+    stripeTransfers: new Map(),
+    rentahumanBounties: new Map(),
+    gmailWeb: createDefaultGmailWebState(),
+    apollo: createDefaultApolloState(),
+    llm: createDefaultLlmState(),
+    wda: createDefaultWdaState(),
     webhooks: new Map(),
+    scripts: [],
+    capturedRequests: [],
+    turnstileSites: new Map(),
+    turnstileUsedTokens: new Set(),
+    webhooksSink: {
+      alerts: [],
+      opsHeartbeats: [],
+      backupHeartbeats: [],
+      attributions: [],
+    },
+    workComms: {
+      emails: [],
+      emailsById: new Map(),
+      emailsByIdempotency: new Map(),
+      bouncedRecipients: new Set(),
+      meetings: new Map(),
+      meetingsByIdempotency: new Map(),
+      dailyRooms: new Map(),
+    },
   };
 }
 
 export class MockClockAdapter implements Clock {
-  private readonly sim: SimClock;
+  private sim: SimClock;
   private external?: Clock;
 
   constructor(startMs = DEFAULT_MOCK_EPOCH_MS, external?: Clock) {
@@ -299,7 +787,11 @@ export class MockClockAdapter implements Clock {
 
   set(ms: number): void {
     this.external = undefined;
-    this.sim.set(ms);
+    if (ms < this.sim.now()) {
+      this.sim = new SimClock(ms);
+    } else {
+      this.sim.set(ms);
+    }
   }
 
   advance(ms: number): void {
@@ -337,6 +829,13 @@ export class MockStateRegistry {
       this.sessions.set(id, state);
     }
     return state;
+  }
+
+  listSessions(): string[] {
+    if (!this.sessions.has("default") && this.sessions.size === 0) {
+      this.session("default");
+    }
+    return [...this.sessions.keys()].sort();
   }
 
   nextId(state: MockSessionState, prefix: string): string {

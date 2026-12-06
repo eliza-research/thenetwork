@@ -720,6 +720,33 @@ describe("Client ID Metadata Documents", () => {
     const off = setup();
     expect((await browserFlow(off, PEON, CID, PHONE_A)).location).toBeNull();
   });
+
+  test("rejects password-only userinfo before fetch and caps streamed CIMD response bodies", async () => {
+    const seen: string[] = [];
+    const envPw = setup({ cimdFetch: fakeFetch(doc, seen) });
+    const pwFlow = await browserFlow(envPw, PEON, "https://:secret@client.example/oauth/client.json", PHONE_A);
+    expect(pwFlow.location).toBeNull();
+    expect(seen).toHaveLength(0);
+
+    let chunksRead = 0;
+    const oversizedFetch = (async () => {
+      const stream = new ReadableStream(
+        {
+          pull(controller) {
+            chunksRead += 1;
+            if (chunksRead <= 20) controller.enqueue(new Uint8Array(1024));
+            else controller.close();
+          },
+        },
+        { highWaterMark: 0 },
+      );
+      return new Response(stream, { headers: { "content-length": "20480" } });
+    }) as unknown as typeof fetch;
+    const envCap = setup({ cimdFetch: oversizedFetch });
+    const capFlow = await browserFlow(envCap, PEON, CID, PHONE_A);
+    expect(capFlow.location).toBeNull();
+    expect(chunksRead).toBe(0);
+  });
 });
 
 describe("a grant made before the number had a person (audit: null-person grant)", () => {
@@ -1144,5 +1171,24 @@ describe("QSM regression fixes", () => {
     }));
     expect(await step.text()).not.toContain("expired");
     expect(step.status).toBe(200);
+  });
+
+  test("malformed percent-encoded session cookie does not throw URIError or return 500", async () => {
+    const env = setup();
+    const directHooks = platformHooks({ store: env.people, otp: env.otp, accounts: env.accounts, sessions: env.sessions, app: id => APPS[id] });
+    const malformedReq = new Request(`${origin(PEON)}/oauth/authorize`, {
+      headers: { cookie: "__Host-sid=%E0%A4%A" },
+    });
+    await expect(directHooks.session!("peon", malformedReq)).resolves.toBeUndefined();
+
+    const reg = await register(env, PEON);
+    const q = new URLSearchParams({
+      response_type: "code", client_id: reg.body.client_id, redirect_uri: "https://client.example/callback",
+      code_challenge: CHALLENGE, code_challenge_method: "S256", state: "malformed-cookie",
+    });
+    const res = await env.fetch(new Request(`${origin(PEON)}/oauth/authorize?${q}`, {
+      headers: { cookie: "__Host-sid=%E0%A4%A" },
+    }));
+    expect(res.status).toBe(200);
   });
 });

@@ -34,9 +34,11 @@ import { confirmHandoff, grantHandoff, offerHandoff } from "./signup-handoff.ts"
 import { appAtPath, connectorApp, connectorSurface, defaultApps, defaultHostMap, domainsOn, isDomainId, mcpPath, type DomainId, type McpApp, type McpAppId, type Surface } from "./apps.ts";
 import type { AssistantKind, BrowserSignup, PlatformHooks, SignedIn } from "./hooks.ts";
 import { codePage, consentPage, consentsPage, messagePage, phonePage, phoneSendError, signupCompletePage, signupPage, type SignupPrefill } from "./pages.ts";
+import { UNNAMED_HUB_APP_PREFIX } from "../../ui/src/components/ConnectedAssistantsView.tsx";
 import { DEFAULT_SCOPES, FINISH_SIGNUP_REDIRECT_URI, MemoryOAuthStore, samePendingAuthPage, type AssistantGrantCandidate, type AuthCode, type AuthRequest, type ClientAuthMethod, type Grant, type BrowserGrantRemoval, type OAuthClient, type OAuthStore, type Scope, SCOPES, scopesOn, type Token } from "./store.ts";
 import { callTool, canCallTool, checkArgs, checkGrantOwner, connectionOf, TOOL_NAMES, TOOL_SCOPE, tokenCovers, type ToolName, toolDefs, toolInstructions } from "./tools.ts";
 import { cookieValue, isLoopbackHost, json, pkceS256, randomId, randomToken, readForm, readJson, safeEqual, sha256hex, validChallenge, validVerifier } from "./util.ts";
+import { isDevLoopbackUrl } from "../../core/src/dev-loopback.ts";
 import { isCity } from "../../core/src/types.ts";
 
 export const LATEST_PROTOCOL = "2026-07-28";
@@ -433,21 +435,25 @@ export function createMcpHandler(o: McpHandlerOptions): McpHandler {
     if (id.length > 512) return undefined;
     const known = await store.getClient(id);
     if (known && (known.kind === "dcr" || now() - known.createdAt < 24 * 3_600_000)) return known;
-    if (!o.cimdFetch || !id.startsWith("https://")) return known;
+    const allowLoopbackCimd = dev && env.PLATFORM_ENV === "dev" && isDevLoopbackUrl(id, env);
+    if (!o.cimdFetch || (!id.startsWith("https://") && !allowLoopbackCimd)) return known;
     return cimdClient(id, c);
   }
 
-  /** Client ID Metadata Document: the client_id is an https URL that serves the client's metadata. */
   async function cimdClient(id: string, c: Ctx): Promise<OAuthClient | undefined> {
     let u: URL;
     try { u = new URL(id); } catch { return undefined; }
-    // No IP literals, no loopback, a path is required (draft-ietf-oauth-client-id-metadata-document 3).
-    if (u.protocol !== "https:" || u.pathname === "/" || u.hash || u.username || /^[\d.]+$|^\[/.test(u.hostname) || isLoopbackHost(u.hostname)) return undefined;
+    const allowLoopbackCimd = dev && env.PLATFORM_ENV === "dev" && isDevLoopbackUrl(id, env);
+    if (allowLoopbackCimd) {
+      if ((u.protocol !== "http:" && u.protocol !== "https:") || u.pathname === "/" || u.hash || u.username || u.password) return undefined;
+    } else if (u.protocol !== "https:" || u.pathname === "/" || u.hash || u.username || u.password || /^[\d.]+$|^\[/.test(u.hostname) || isLoopbackHost(u.hostname)) {
+      return undefined;
+    }
     let doc: Record<string, unknown> | undefined;
     try {
       const res = await o.cimdFetch!(id, { redirect: "error", headers: { accept: "application/json" }, signal: AbortSignal.timeout(5_000) });
-      const text = res.ok ? await res.text() : "";
-      if (text.length <= 5_120) doc = JSON.parse(text);
+      const text = res.ok ? await readCappedText(res, 5_120) : "";
+      if (text && text !== "too_large") doc = JSON.parse(text);
     } catch { return undefined; }
     if (!doc || doc.client_id !== id) return undefined;
     const uris = Array.isArray(doc.redirect_uris) ? doc.redirect_uris : [];
@@ -456,7 +462,7 @@ export function createMcpHandler(o: McpHandlerOptions): McpHandler {
     const surface: Surface = uris.some(r => isOpenAiHost(new URL(r).hostname)) || isOpenAiHost(u.hostname) ? "openai" : "full";
     if (surface === "openai" && !openAiOn(c)) return undefined;
     const client: OAuthClient = {
-      id, secretHash: null, name: typeof doc.client_name === "string" ? doc.client_name.slice(0, 100) : u.hostname,
+      id, secretHash: null, name: typeof doc.client_name === "string" ? doc.client_name.replace(/[\u0000-\u001f]/g, "").slice(0, 100) || u.hostname : u.hostname,
       redirectUris: uris, authMethod: "none", app: c.host.id, surface, kind: "cimd", createdAt: now(),
     };
     await store.putClient(client);
@@ -486,7 +492,8 @@ export function createMcpHandler(o: McpHandlerOptions): McpHandler {
     const responses = (b.response_types ?? ["code"]) as unknown[];
     if (!Array.isArray(responses) || !responses.every(r => r === "code")) return bad("response_types may be code only.");
     if (b.scope !== undefined && (typeof b.scope !== "string" || !parseScopes(b.scope, scopesOn(c.app.id)))) return bad(`Supported scopes: ${scopesOn(c.app.id).join(", ")}.`);
-    const name = typeof b.client_name === "string" ? b.client_name.replace(/[\u0000-\u001f]/g, "").slice(0, 100) : null;
+    const rawName = typeof b.client_name === "string" ? b.client_name.replace(/[\u0000-\u001f]/g, "").slice(0, 100) : null;
+    const name = rawName && rawName.trim() ? rawName : null;
     const slopChatGpt = c.app.id === "slop" && c.host.id === "slop" && chatGptRedirects(uris as string[]);
     const surface: Surface = !slopChatGpt && !privateOpenAiApps.has(c.app.id) && (uris as string[]).some(r => isOpenAiHost(new URL(r).hostname)) ? "openai" : "full";
     if (surface === "openai" && !openAiOn(c)) return bad("This app is not available for this client.");
@@ -668,7 +675,7 @@ export function createMcpHandler(o: McpHandlerOptions): McpHandler {
       }
       return answer("ReplyCloud", () => new Response(null, { status: 302, headers: { location: handoff.url, "cache-control": "no-store", "set-cookie": handoff.setCookie } }));
     }
-    return answer("ReplyPhone", () => phonePage(c, r.id, { turnstileSiteKey: o.turnstile?.siteKey, redirectOrigin: new URL(r.redirectUri).origin }));
+    return answer("ReplyPhone", () => phonePage(c, r.id, { turnstileSiteKey: o.turnstile?.siteKey, redirectOrigin: new URL(r.redirectUri).origin, env }));
   }
 
   /** The live request of this browser (rid in the form, the cookie from the start). */
@@ -790,7 +797,7 @@ export function createMcpHandler(o: McpHandlerOptions): McpHandler {
       await store.deleteAuthRequest(r.id);
       return messagePage(c, "Sign-in unavailable", "Go back to the assistant and try again later.", 503);
     }
-    const response = phonePage(c, r.id, { turnstileSiteKey: o.turnstile?.siteKey });
+    const response = phonePage(c, r.id, { turnstileSiteKey: o.turnstile?.siteKey, env });
     response.headers.append("set-cookie", cookie);
     return response;
   }
@@ -1039,7 +1046,7 @@ export function createMcpHandler(o: McpHandlerOptions): McpHandler {
     if (action.phase === "ShowingPhone") {
       return answer("ReplyPhone", async () => {
         if (!await store.advanceAuthRequest(r, { e164: null, personId: null, step: "phone" }, now)) return expired();
-        return phonePage(c, r.id, { turnstileSiteKey: o.turnstile?.siteKey, redirectOrigin: redirectOriginOf(r) });
+        return phonePage(c, r.id, { turnstileSiteKey: o.turnstile?.siteKey, redirectOrigin: redirectOriginOf(r), env });
       });
     }
 
@@ -1058,16 +1065,16 @@ export function createMcpHandler(o: McpHandlerOptions): McpHandler {
       }
       const turnstile = o.turnstile;
       if (turnstile && !(await turnstile.verify(form.get("cf-turnstile-response") ?? undefined, c.ip, c.host.id))) {
-        return answer("ReplyCheckFailed", () => phonePage(c, r.id, { reply: "ReplyCheckFailed", turnstileSiteKey: turnstile.siteKey, redirectOrigin }));
+        return answer("ReplyCheckFailed", () => phonePage(c, r.id, { reply: "ReplyCheckFailed", turnstileSiteKey: turnstile.siteKey, redirectOrigin, env }));
       }
       const e164 = o.platform.normalizePhone(form.get("phone"));
-      if (!e164) return answer("ReplyPhoneInvalid", () => phonePage(c, r.id, { reply: "ReplyPhoneInvalid", turnstileSiteKey: o.turnstile?.siteKey, redirectOrigin }));
+      if (!e164) return answer("ReplyPhoneInvalid", () => phonePage(c, r.id, { reply: "ReplyPhoneInvalid", turnstileSiteKey: o.turnstile?.siteKey, redirectOrigin, env }));
       const sent = await o.platform.startOtp(c.app.id, e164, c.ip);
       await pad();
       const next = stepBrowser(action, { type: "recordOtpSend", sent: sent.ok });
       if (next.phase !== "ShowingCode") {
         const reply = codeSendFailureReply(!sent.ok && sent.error === "rate_limited");
-        return answer(reply, () => phonePage(c, r.id, { reply: phoneSendError(reply), turnstileSiteKey: o.turnstile?.siteKey, redirectOrigin }));
+        return answer(reply, () => phonePage(c, r.id, { reply: phoneSendError(reply), turnstileSiteKey: o.turnstile?.siteKey, redirectOrigin, env }));
       }
       return answer("ReplyCode", async () => {
         if (!await store.advanceAuthRequest(r, { e164, personId: null, step: "code" }, now)) return expired();
@@ -1457,7 +1464,11 @@ export function createMcpHandler(o: McpHandlerOptions): McpHandler {
       if (s.who.personId === await o.platform.personForKey(s.owner.phoneKey)) current.push({ s, grants });
     }
     if (!current.length) return signInFirst();
-    const label = (grant: Grant, name: string | null) => grantCardNamesItsApp(siteIsHub) ? `${name ?? "An unnamed assistant"} (${apps[grant.app]?.name ?? grant.app})` : name;
+    const appName = (grant: Grant) => apps[grant.app]?.name ?? grant.app;
+    const label = (grant: Grant, name: string | null) =>
+      grantCardNamesItsApp(siteIsHub)
+        ? (name !== null ? `${name} (${appName(grant)})` : `${UNNAMED_HUB_APP_PREFIX}${appName(grant)}`)
+        : name;
     const at = now();
     const grants: Array<Grant & { clientName: string | null }> = [];
     for (const { s, grants: live } of current) {

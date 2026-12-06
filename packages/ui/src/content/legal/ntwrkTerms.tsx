@@ -5,7 +5,7 @@ import { PrivacyLink, SupportEmail } from "./parts.tsx";
 /** The terms of The Network. ntwrk.party has no join page, so a person opts in through the agent, by text or by an invitation. */
 export const ntwrkTerms: LegalText = {
   title: "Terms of service",
-  effective: "Effective October 7, 2026",
+  effective: "Effective November 22, 2026.",
   intro: 'These terms govern your use of The Network, an invite-only service operated by Eliza Research Corporation ("we"). By accepting an invitation, you agree to them.',
   sections: [
     {
@@ -45,7 +45,7 @@ export const ntwrkTerms: LegalText = {
     },
     {
       heading: "The service",
-      body: <p>The Network is provided as-is during its pilot. Features may change, and suggestions come from software and human reviewers, so they can be wrong. To the extent the law allows, we aren't liable for indirect or consequential damages arising from your use of the service or from meetings with other members.</p>,
+      body: <p>The Network is provided as-is during its pilot. Features may change, and suggestions come from software and an automated review judge (with staff reviewing held exceptions only), so they can be wrong. To the extent the law allows, we aren't liable for indirect or consequential damages arising from your use of the service or from meetings with other members.</p>,
     },
     {
       heading: "Changes and contact",
