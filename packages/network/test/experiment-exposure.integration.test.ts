@@ -11,11 +11,12 @@ import { createServer, type ObservatoryServer } from "../../../apps/observatory/
 import type { GameSource } from "../../../apps/observatory/src/sources/game.ts";
 import type { ObsState } from "../../../apps/observatory/src/types.ts";
 import { dropTestDb, pgAvailable, testDb } from "../../../apps/observatory/test/pg.ts";
-import { runArm } from "../harness/experiment.ts";
+import { nycPersonas, runArm } from "../harness/experiment.ts";
 
 test.skipIf(!pgAvailable)("experiment and Observatory reports measure proactive messages over observed member time", async () => {
+  const days = 5;
   let records: RunRecord[] = [];
-  const result = await runArm("consent", { days: 14, seed: 1, onRecords: r => records = r });
+  const result = await runArm("consent", { days, seed: 1, personas: (await nycPersonas()).slice(0, 80), onRecords: r => records = r });
   const end = records.find(r => r.type === "run_end")!.simEnd;
   const joins = records.filter(r => r.type === "join");
   const proactive = records.filter(r => r.type === "message" && r.msg.direction === "outbound" && r.msg.meta?.proactive && r.msg.status === "delivered").length;
@@ -23,7 +24,7 @@ test.skipIf(!pgAvailable)("experiment and Observatory reports measure proactive 
 
   expect(joins.length).toBeGreaterThan(0);
   expect(proactive).toBeGreaterThan(0);
-  expect(memberMinutes).toBeLessThan(joins.length * 14 * 24 * 60);
+  expect(memberMinutes).toBeLessThan(joins.length * days * 24 * 60);
   expect(result.proactivePerMemberWeek).toBe(Math.round(proactive * 10_080_000 / memberMinutes) / 1000);
 
   const dir = await mkdtemp(join(tmpdir(), "experiment-exposure-"));

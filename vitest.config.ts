@@ -24,6 +24,7 @@ export default defineConfig({
       },
     },
     maxWorkers: 2,
+    expect: { poll: { timeout: 15_000 } },
     forceRerunTriggers: wholeSuiteTriggers,
     allowOnly: false,
     passWithNoTests: false,

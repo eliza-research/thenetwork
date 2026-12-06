@@ -8,8 +8,8 @@ import { DAY, MINUTE, SimClock } from "@thenetwork/core";
 import { earliestDayKeyOf } from "../../core/src/birth-date.ts";
 import { SQL } from "../../core/src/runtime/postgres.ts";
 import { signBlooioPayload } from "../../blooio/src/blooio/webhook.ts";
-import { dropDb, migratedDb, pgAvailable } from "../../platform/test/pg.ts";
-import { migrate } from "../../db/migrate.ts";
+import { dropDb, pgAvailable } from "../../platform/test/pg.ts";
+import { cloneTestDb, devPgUp } from "../../db/dev-pg.ts";
 import { APPS, keywordApp, lookingForReading, type AppId } from "../../platform/src/apps.ts";
 import { detectKeyword } from "../../platform/src/consent.ts";
 import { DryRunAdapter } from "../service/channel.ts";
@@ -29,6 +29,7 @@ const ENROLL_ORDER = ["friends", "slop", "peon"];
 
 const T = 600_000;
 const SECRET = "whsec_shared";
+const DB = `platform_test_${process.pid}_line_routing`;
 
 let url: string;
 let sql: SQL;
@@ -106,11 +107,12 @@ const compare = (misses: unknown[], text: string, got: unknown, want: unknown) =
 };
 
 describe.skipIf(!pgAvailable)("shared-line routing corpus through the inbound path (Postgres)", () => {
-  beforeAll(async () => {
-    url = await migratedDb("line_routing");
+  beforeAll(async () => { await devPgUp(); }, T);
+  beforeEach(async () => {
+    await sql?.close();
+    url = await cloneTestDb(DB, { skipUp: true });
     sql = new SQL({ url, max: 2 });
   }, T);
-  beforeEach(async () => { await migrate(url, { reset: true, lockTimeout: "5s" }); }, T);
   afterEach(async () => { for (const s of open.splice(0)) await s.close(); });
   afterAll(async () => {
     await sql?.close();
