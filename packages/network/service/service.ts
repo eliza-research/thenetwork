@@ -6603,11 +6603,11 @@ export class NetworkService implements RuntimeHost {
       const onboarding = policyAllowed && age === undefined && outcome === "join_asked" && !turn.memberId;
       const rt = turn.app ? (turn.memberId ? await this.runtimeOfMember(turn.app, turn.memberId) : this.runtimeFor(turn.app)) : undefined;
       const binding = rt && turn.memberId ? await this.accounts.activeMembership(rt.app, {e164: input.from, personId: person?.id ?? null}) : undefined;
-      const gatheringPreference = outcome === "gathering_followup" && collected.length > 0 && gatheringFollowupCommand(input.text)?.kind === "preference";
-      if (gatheringPreference && accountEligible && rt && turn.memberId && binding?.membership.memberId === turn.memberId) {
+      const gatheringFollowup = outcome === "gathering_followup" && collected.length > 0 && gatheringFollowupCommand(input.text) !== undefined;
+      if (gatheringFollowup && accountEligible && rt && turn.memberId && binding?.membership.memberId === turn.memberId) {
         const memberId = turn.memberId;
         await rt.unitOfWork(net => net.noteGatheringFollowupReply(memberId))
-          .catch(() => this.log(`[gathering] preference engagement waits (${rt.id})`));
+          .catch(() => this.log(`[gathering] followup engagement waits (${rt.id})`));
         await this.lineAdapter()?.engaged?.(input.from);
       }
       if (SIGNED_COMMAND_REPLIES.has(outcome) && collected.length > 0 && accountEligible && rt && turn.memberId && binding?.membership.memberId === turn.memberId) {
