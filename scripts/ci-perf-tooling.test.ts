@@ -1,7 +1,8 @@
 import { describe, expect, test } from "vitest";
 import { allQuintShardHashes, simBlockHash } from "./ci-hash.ts";
 import { plan } from "./ci-plan.ts";
-import { assignShards, fileWeight, isBrowserTestFile, parseVitestListOutput } from "./vitest-shard.ts";
+import { join } from "node:path";
+import { assignShards, fileWeight, isBrowserTestFile, needsIsolation, parseVitestListOutput } from "./vitest-shard.ts";
 
 describe("CI performance tooling", () => {
   test("vitest-shard partitions node and browser files cleanly and balances LPT load", () => {
@@ -92,6 +93,21 @@ describe("CI performance tooling", () => {
       () => new Set(["packages/core/src/time.ts"]),
     );
     expect(wideCorePr.shardSpecs.map((s) => s.label)).toEqual(["node 1/2", "node 2/2", "browser 1/1"]);
+  });
+
+  test("vitest-shard isolates every file that replaces globals, so a shared worker cannot leak them into the next file", () => {
+    const root = join(import.meta.dirname, "..");
+    const isolated = [
+      "apps/observatory/test/graph-pointer-cancel.integration.test.ts",
+      "apps/observatory/test/level-check-reset.test.tsx",
+      "apps/observatory/test/held-photo-ui.test.tsx",
+      "packages/mcp/test/oauth.test.ts",
+      "deploy/router.test.ts",
+    ];
+    expect([...isolated, "packages/core/test/foundation.test.ts"].map((file) => [file, needsIsolation(join(root, file))])).toEqual([
+      ...isolated.map((file) => [file, true]),
+      ["packages/core/test/foundation.test.ts", false],
+    ]);
   });
 
   test("ci-hash produces deterministic 24-char hex hashes for sim blocks and quint shards", () => {
