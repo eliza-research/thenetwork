@@ -31,6 +31,10 @@ describe("monthly gathering RSVP command", () => {
       });
     }
     expect(gatheringRsvpCommand(`WITHDRAW GATHERING ${REF} 1 please`)).toEqual({ id: ID, revision: 1, choice: "withdrawn" });
+    expect(gatheringRsvpCommand(`please RSVP GATHERING ${REF} 1 YES`)).toEqual({ id: ID, revision: 1, choice: "attending" });
+    expect(gatheringRsvpCommand(`pls RSVP GATHERING ${REF} 1 YES`)).toEqual({ id: ID, revision: 1, choice: "attending" });
+    expect(gatheringRsvpCommand(`Please, RSVP GATHERING ${REF} 1 YES`)).toEqual({ id: ID, revision: 1, choice: "attending" });
+    expect(gatheringRsvpCommand(`Please WITHDRAW GATHERING ${REF} 1`)).toEqual({ id: ID, revision: 1, choice: "withdrawn" });
   });
 
   test("a question, a relayed line or a missing YES is not an RSVP", () => {
@@ -42,6 +46,8 @@ describe("monthly gathering RSVP command", () => {
       `RSVP GATHERING ${REF} 0 YES please`,
       `WITHDRAW GATHERING ${REF} 1 yesterday`,
       `RSVP GATHERING ${REF} 1 YES please WITH GROUPING`,
+      `please RSVP GATHERING ${REF} 1 YES?`,
+      `she said please RSVP GATHERING ${REF} 1 YES`,
     ]) {
       expect(gatheringRsvpCommand(text), text).toBeUndefined();
     }
