@@ -528,14 +528,14 @@ describe.skipIf(!pgAvailable)("the review judge worker (NetworkService, Postgres
   }, T);
 
   test("the worker starts with migration 0107 and refuses startup without the reservation table", async () => {
-    await withItem(holdEveryItem.judge, async fx => {
+    await withSignedTurnFixture(async fx => {
       expect(await fx.service.sql`select id from public.__migrations where id = '0107_review_judge_reservations'`)
         .toEqual([{ id: "0107_review_judge_reservations" }]);
       await fx.service.sql`alter table network.review_judge_reservations rename to review_judge_reservations_unavailable`;
       try { await expect(fx.openPeer(holdEveryItem.judge)).rejects.toThrow(/database is missing network\.review_judge_reservations/); }
       finally { await fx.service.sql`alter table network.review_judge_reservations_unavailable rename to review_judge_reservations`; }
       await expect(fx.openPeer(holdEveryItem.judge)).resolves.toBeInstanceOf(NetworkService);
-    });
+    }, { friendsReview: true, reviewJudge: holdEveryItem.judge });
   }, T);
 
   test("a running row with an expired lease and two claims is decided as interrupted without a call", async () => {
