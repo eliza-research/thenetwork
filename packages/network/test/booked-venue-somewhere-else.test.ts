@@ -103,6 +103,7 @@ test.each([
   "I don't think it's too far",
   "don't think it is too far",
   "I don't find it too loud",
+  "I don't think the place is too far",
 ])("a negated venue change %s does not swap the booked venue", async text => {
   const { sim, oppId, meetingAt } = await bookPair();
   const originalVenueId = sim.net.opps.get(oppId)!.venueId;
