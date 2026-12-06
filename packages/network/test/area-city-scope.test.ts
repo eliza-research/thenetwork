@@ -26,5 +26,8 @@ describe("areaOf city scoping", () => {
     expect(areaOf("I live in Williamsburg", "nyc").area).toBe("Williamsburg");
     expect(areaOf("used to live in Williamsburg, now I'm in Greenpoint", "nyc").area).toBe("Greenpoint");
     expect(areaOf("meet in Greenpoint or Williamsburg", "nyc").area).toBe("Greenpoint");
+    expect(areaOf("no doubt I'm in Williamsburg", "nyc").area).toBe("Williamsburg");
+    expect(areaOf("no worries I'm in Williamsburg", "nyc").area).toBe("Williamsburg");
+    expect(areaOf("no problem I'm in Williamsburg", "nyc").area).toBe("Williamsburg");
   });
 });
