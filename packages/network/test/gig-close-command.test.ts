@@ -50,22 +50,26 @@ describe("gig close command", () => {
   });
 
   test("only a direct close text is a gig close command", () => {
-    for (const direct of ["close my mover gig", "close my mover gig please", "please close my mover gig", "take down the bartender gig.", "please take down the bartender gig.", "cancel my gig, thanks", "can you please close my mover gig", "could you please close my mover gig", "can you close my mover gig", "please, close my mover gig"]) {
+    for (const direct of ["close my mover gig", "close my mover gig please", "please close my mover gig", "take down the bartender gig.", "please take down the bartender gig.", "cancel my gig, thanks", "can you please close my mover gig", "could you please close my mover gig", "can you close my mover gig", "please, close my mover gig", "would you please close my mover gig", "would you close my mover gig"]) {
       expect(isGigCommand(direct), direct).toBe(true);
     }
-    for (const indirect of ["close my mover gig please don't", "close my mover gig if nobody replies", "close my mover gig tomorrow", "close my mover gig, don't close it yet", "please close my gig tomorrow", "please close my gig, don't close it yet", "close my mover gig?", "please close my mover gig?", "please close my mover gig please?", "can you please close my gig tomorrow", "could you please close my gig, don't close it yet", "can you please close my mover gig?"]) {
+    for (const indirect of ["close my mover gig please don't", "close my mover gig if nobody replies", "close my mover gig tomorrow", "close my mover gig, don't close it yet", "please close my gig tomorrow", "please close my gig, don't close it yet", "close my mover gig?", "please close my mover gig?", "please close my mover gig please?", "can you please close my gig tomorrow", "could you please close my gig, don't close it yet", "can you please close my mover gig?", "would you like to close my mover gig", "would you mind closing my mover gig", "would you close my mover gig tomorrow"]) {
       expect(isGigCommand(indirect), indirect).toBe(false);
     }
   });
 
   test("a leading please still reads a gig post command and closes an open gig", async () => {
-    for (const direct of ["please post a new gig", "please post a gig", "post a new gig", "could you please post a new gig", "can you please post a new gig", "could you post a new gig", "please, post a new gig"]) {
+    for (const direct of ["please post a new gig", "please post a gig", "post a new gig", "could you please post a new gig", "can you please post a new gig", "could you post a new gig", "please, post a new gig", "would you please post a new gig", "would you post a new gig"]) {
       expect(isGigCommand(direct), direct).toBe(true);
     }
     const { w: wPost, last: lastPost } = world();
     await wPost.onboard("mgr");
     await wPost.say("mgr", "could you please post a new gig");
     expect(lastPost()).toMatch(/share the gig title\/task/);
+    const { w: wWould, last: lastWould } = world();
+    await wWould.onboard("mgr");
+    await wWould.say("mgr", "would you please post a new gig");
+    expect(lastWould()).toMatch(/share the gig title\/task/);
     const { w, gigs, last } = world();
     await w.onboard("mgr");
     await w.say("mgr", "need a mover in Brooklyn $50/hr");
