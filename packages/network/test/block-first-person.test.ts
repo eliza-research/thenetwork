@@ -291,4 +291,42 @@ describe("first-person block requests", () => {
     expect(w.net.exportState().blocks).toEqual([]);
     expect(opp()?.stage).toBe("scheduled");
   });
+
+  test("'Don't match me with them again' blocks the booked counterpart and calls the meeting off", async () => {
+    const { w, opp } = await bookedPair();
+    const from = w.mark();
+    await w.say("a", "Don't match me with them again");
+    expect(w.net.exportState().blocks).toEqual(["a|b"]);
+    expect(opp()?.stage).toBe("closed");
+    expect(w.to("a", from).map(s => s.body)).toEqual([copy.blocked]);
+    expect(w.to("b", from).map(s => s.body)).toEqual([copy.declinedQuiet]);
+  });
+
+  test.each([
+    "Do not match me with him again",
+    "Never match me with her again",
+    "Don't pair me with them again",
+    "Please don't match me with this person again",
+    "Don't match me with Ben again",
+    "Don't match me with them anymore",
+  ])("a direct no-match request blocks the booked counterpart: %s", async text => {
+    const { w, opp } = await bookedPair();
+    await w.say("a", text);
+    expect(w.net.exportState().blocks).toEqual(["a|b"]);
+    expect(opp()?.stage).toBe("closed");
+  });
+
+  test.each([
+    "Don't match me with anyone again",
+    "Don't match me with everyone",
+    "If he texts again, don't match me with them again",
+    "Don't match me with them again tomorrow",
+    "He said don't match me with them again",
+    "Never match me with them again if he apologizes",
+  ])("a generic, conditional, delayed or quoted no-match form blocks nobody: %s", async text => {
+    const { w, opp } = await bookedPair();
+    await w.say("a", text);
+    expect(w.net.exportState().blocks).toEqual([]);
+    expect(opp()?.stage).toBe("scheduled");
+  });
 });
