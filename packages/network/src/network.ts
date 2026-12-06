@@ -6092,7 +6092,8 @@ export class ConsentNetwork implements NetworkUnderTest {
         && slot.start <= now + DEFAULT_ATTENTION.availability.horizonDays * DAY
         && !declined.has(slot.start)
         && evidence.every(ev => attention.calendarAvailability(ev.calendar, slot, now) !== "busy")
-        && this.teenSlotAllowed(o, slot);
+        && this.teenSlotAllowed(o, slot)
+        && o.participants.every(memberId => plans.planWindowMatchesStated(this.member(memberId).stated, slot, now));
     };
     const out: attention.TimeSlot[] = [];
     const seen = new Set<number>();
