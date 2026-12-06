@@ -1005,7 +1005,7 @@ const RED_LINE_RULES: readonly [string, RegExp, boolean?][] = [
   ["gluten_free", /\b(?:gluten[- ]?free|celiac|coeliac|no\s+gluten|gluten\s+(?:allergy|intoleran\w*))\b/i],
   ["vegetarian", /\b(?:vegetarian|veggie\s+only|(?:don'?t|do\s+not|doesn'?t|never)\s+eat\s+meat|no\s+meat|meat[- ]?free)\b/i],
   ["vegan", /\b(?:strictly\s+vegan|vegan|plant[- ]?based|no\s+animal\s+products?)\b/i],
-  ["severe_allergen", /\b(?:(?:severe|serious|deadly|life[- ]?threatening)\s+(?:food\s+)?allerg(?:y|ies|ic)|anaphylac\w*|epi[- ]?pen|(?:tree\s+)?(?:nut|peanut|shellfish|sesame|dairy|eggs?|fish|soy|(?:cow'?s?\s+)?milk|wheat)\s+allerg(?:y|ies)|allergic\s+to\s+(?:peanuts?|tree\s+nuts?|nuts|shellfish|sesame|dairy|eggs?|fish|soy|(?:cow'?s?\s+)?milk|wheat)|allerg(?:y|ies)\s+to\s+(?:peanuts?|tree\s+nuts?|nuts|shellfish|sesame|dairy|eggs?|fish|soy|(?:cow'?s?\s+)?milk|wheat))\b/i, true],
+  ["severe_allergen", /\b(?:(?:severe|serious|deadly|life[- ]?threatening)\s+(?:food\s+)?allerg(?:y|ies|ic)|anaphylac\w*|epi[- ]?pen|(?:tree\s+)?(?:nut|peanut|shellfish|sesame|dairy|eggs?|fish|soy|(?:cow'?s?\s+)?milk|wheat|shrimps?|prawns?|crabs?|lobsters?|oysters?|clams?|mussels?|scallops?|almonds?|walnuts?|cashews?|hazelnuts?|pistachios?|pecans?|macadamia(?:\s+nuts?)?)\s+allerg(?:y|ies)|allergic\s+to\s+(?:peanuts?|tree\s+nuts?|nuts|shellfish|sesame|dairy|eggs?|fish|soy|(?:cow'?s?\s+)?milk|wheat|shrimps?|prawns?|crabs?|lobsters?|oysters?|clams?|mussels?|scallops?|almonds?|walnuts?|cashews?|hazelnuts?|pistachios?|pecans?|macadamia(?:\s+nuts?)?)|allerg(?:y|ies)\s+to\s+(?:peanuts?|tree\s+nuts?|nuts|shellfish|sesame|dairy|eggs?|fish|soy|(?:cow'?s?\s+)?milk|wheat|shrimps?|prawns?|crabs?|lobsters?|oysters?|clams?|mussels?|scallops?|almonds?|walnuts?|cashews?|hazelnuts?|pistachios?|pecans?|macadamia(?:\s+nuts?)?))\b/i, true],
   ["wheelchair", /\b(?:wheelchair(?:[- ]?accessible)?|ada\s+accessible|step[- ]?free|no\s+stairs|roll[- ]?in\s+access|mobility\s+aid|handicap\s+accessible|accessibility\s+required)\b/i],
   ["smoke_free", /\b(?:smoke[- ]?free|non[- ]?smoker|no\s+smoking|no\s+smoke|avoid\s+smoke|allergic\s+to\s+smoke|no\s+smokers?|no\s+cigarettes?)\b/i, true],
   ["low_noise", /\b(?:low[- ]?noise|quiet\s+(?:only|places?|spots?|venues?)|somewhere\s+quiet|nothing\s+loud|no\s+loud(?:\s+(?:places?|bars?|venues?|music))?|hate\s+loud|can'?t\s+do\s+loud|sensory[- ]?friendly|noise[- ]?sensitive|hard\s+of\s+hearing|hearing\s+(?:aid|accessible)|overstimulated\s+by\s+noise)\b/i, true],
@@ -1037,7 +1037,7 @@ export function extractRedLineTags(body: string): string[] {
   for (const s of sentencesOf(t)) {
     for (const [tag, rx, selfNegative] of RED_LINE_RULES) {
       if (tag === "severe_allergen") {
-        if (noAllergies && !/\b(?:peanuts?|nuts?|shellfish|sesame|dairy|eggs?|fish|soy|milk|wheat|anaphylac\w*|epi[- ]?pen|allergic\s+to|allerg(?:y|ies)\s+to)\b/i.test(s.text)) continue;
+        if (noAllergies && !/\b(?:peanuts?|nuts?|shellfish|sesame|dairy|eggs?|fish|soy|milk|wheat|shrimps?|prawns?|crabs?|lobsters?|oysters?|clams?|mussels?|scallops?|almonds?|walnuts?|cashews?|hazelnuts?|pistachios?|pecans?|macadamia|anaphylac\w*|epi[- ]?pen|allergic\s+to|allerg(?:y|ies)\s+to)\b/i.test(s.text)) continue;
         if (severeAllergenStated(s.text)) tags.add(tag);
         continue;
       }
