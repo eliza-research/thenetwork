@@ -143,6 +143,27 @@ export async function handleBeaconAndDubRequest(
     };
     ctx.state.dubLinks.set(id, link);
     ctx.state.dubBySlug.set(slug, id);
+    if (ctx.state.livingWorld.isEnabled()) {
+      const qrBatchCode =
+        strField(body, "qrBatchCode") ||
+        link.tags.find((t) => t.startsWith("qr:"))?.slice(3) ||
+        "";
+      if (qrBatchCode) {
+        const rawCity = strField(body, "city", "nyc").toLowerCase();
+        const city =
+          rawCity === "sf" || rawCity === "la" || rawCity === "chicago" || rawCity === "miami"
+            ? rawCity
+            : "nyc";
+        ctx.state.livingWorld.onBdQrKitLive({
+          venueIdOrOwner: strField(body, "venueId") || strField(body, "owner") || qrBatchCode,
+          qrBatchCode,
+          dubSlug: slug,
+          city,
+          campaignSlug: strField(body, "campaignSlug") || undefined,
+          nowMs,
+        });
+      }
+    }
     return {
       service: "dub",
       response: jsonResponse(serializeDubLink(link), 200),

@@ -36,7 +36,12 @@ function toLumaEventEntry(ev: SeedEvent) {
       url: ev.url,
       start_at: new Date(ev.startsAtMs).toISOString(),
       end_at: new Date(ev.endsAtMs).toISOString(),
-      timezone: ev.city === "nyc" ? "America/New_York" : "America/Los_Angeles",
+      timezone:
+        ev.city === "nyc" || ev.city === "miami"
+          ? "America/New_York"
+          : ev.city === "chicago"
+            ? "America/Chicago"
+            : "America/Los_Angeles",
       geo_address_info: {
         city: cityDisplayName(ev.city),
         full_address: `${ev.venueName}, ${ev.venueAddress}`,
@@ -107,6 +112,28 @@ export async function handleEventsRequest(
 
   const l2 = getLayer2State(ctx.state);
   const nowMs = ctx.registry.clock.now();
+
+  const rlService = path.startsWith("/events/luma") ? "luma" : "events";
+  const rl = ctx.chaos.checkRateLimit(
+    ctx.state.sessionId,
+    rlService,
+    `${method}:${path}`,
+    path,
+    nowMs,
+    { limit: 120, windowMs: 60_000 },
+  );
+  if (!rl.result.allowed) {
+    return {
+      service: rlService,
+      response: jsonResponse(
+        { error: "rate_limit_exceeded", retryAfterSec: rl.result.retryAfterSec },
+        429,
+        { "retry-after": String(rl.result.retryAfterSec) },
+      ),
+      rateLimit: { limit: rl.result.limit, remaining: rl.result.remaining, resetAtSec: rl.result.resetAtSec },
+      chaosApplied: rl.chaosRuleId,
+    };
+  }
 
   // ── 1. Meetup GraphQL (/events/meetup/gql-ext or /events/meetup/gql) ────
   if ((path === "/events/meetup/gql-ext" || path === "/events/meetup/gql") && method === "POST") {
@@ -182,6 +209,15 @@ export async function handleEventsRequest(
         guests: [],
       };
       l2.events.set(id, created);
+      if (ctx.state.livingWorld.isEnabled()) {
+        ctx.state.livingWorld.onEventPublished({
+          site: "meetup",
+          eventId: id,
+          city,
+          title: created.title,
+          nowMs,
+        });
+      }
       return {
         service: "events",
         response: jsonResponse({
@@ -324,6 +360,15 @@ export async function handleEventsRequest(
       guests: [],
     };
     l2.events.set(id, ev);
+    if (ctx.state.livingWorld.isEnabled()) {
+      ctx.state.livingWorld.onEventPublished({
+        site: "luma",
+        eventId: id,
+        city,
+        title: ev.title,
+        nowMs,
+      });
+    }
     return {
       service: "luma",
       response: jsonResponse({ api_id: id, event: toLumaEventEntry(ev).event }, 201),

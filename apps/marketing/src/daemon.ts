@@ -1018,7 +1018,7 @@ export class MarketingAutopilotDaemon {
           const touchMs = Date.parse(deal.updatedAt || deal.createdAt);
           if (!Number.isFinite(touchMs) || nowMs - touchMs < thresholdMs) continue;
           const key = `bd:${deal.id}`;
-          if (this.emittedFollowUps.get(key) === utcDay) continue;
+          if (this.emittedFollowUps.has(key)) continue;
           const item: DaemonFollowUpItem = {
             kind: "bd",
             campaignId: campaign.id,
@@ -1054,7 +1054,7 @@ export class MarketingAutopilotDaemon {
           const touchMs = Date.parse(vip.updatedAt || vip.createdAt);
           if (!Number.isFinite(touchMs) || nowMs - touchMs < thresholdMs) continue;
           const key = `vip:${vip.id}`;
-          if (this.emittedFollowUps.get(key) === utcDay) continue;
+          if (this.emittedFollowUps.has(key)) continue;
           const item: DaemonFollowUpItem = {
             kind: "vip",
             campaignId: campaign.id,

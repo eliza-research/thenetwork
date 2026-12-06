@@ -1255,10 +1255,10 @@ export interface RenderVideoVoiceoverInput {
   readonly leakGuard?: LeakGuard;
   readonly paidAdapters?: {
     execute(
-      tool: "elevenlabs",
+      tool: "media_video" | "elevenlabs",
       payload: Record<string, unknown>,
-      opts?: { dryRun?: boolean },
-    ): Promise<{ ok: boolean; data?: Record<string, unknown>; error?: string }>;
+      opts?: { dryRun?: boolean; preferredProvider?: string },
+    ): Promise<{ ok: boolean; externalRef?: string | null; data?: Record<string, unknown>; error?: string; reason?: string }>;
   };
   readonly dryRun?: boolean;
 }
@@ -1304,14 +1304,18 @@ export async function renderVideoVoiceover(
   let renderRef: string | null;
   if (input.paidAdapters) {
     const res = await input.paidAdapters.execute(
-      "elevenlabs",
+      "media_video",
       {
+        kind: "voiceover",
+        promptOrScript: `${input.asset.hook}\n${input.asset.script}`.trim(),
+        durationSec: manifest.durationSec,
+        aspectRatio: "9:16",
         voiceId: input.voiceId ?? bible.defaultVoiceId,
         text: `${input.asset.hook}\n${input.asset.script}`.trim(),
         title: input.asset.title,
         assetId: input.asset.id,
       },
-      { dryRun: input.dryRun },
+      { dryRun: input.dryRun, preferredProvider: "elevenlabs" },
     );
     if (!res.ok) {
       return {
@@ -1319,10 +1323,10 @@ export async function renderVideoVoiceover(
         asset: input.asset,
         renderRef: null,
         lint,
-        reason: res.error ?? "elevenlabs_render_failed",
+        reason: res.error ?? res.reason ?? "elevenlabs_render_failed",
       };
     }
-    const maybeRef = res.data?.audioUrl ?? res.data?.renderRef ?? res.data?.id;
+    const maybeRef = res.data?.audioUrl ?? res.data?.renderRef ?? res.data?.id ?? res.externalRef;
     renderRef = typeof maybeRef === "string" && maybeRef.trim() ? maybeRef.trim() : `voice:${input.asset.id}`;
   } else {
     renderRef = `voice:dryrun:${input.asset.id}`;

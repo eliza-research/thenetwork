@@ -80,6 +80,21 @@ export async function handleWorkCommsRequest(
   const wc = ctx.state.workComms;
   const nowMs = ctx.registry.clock.now();
 
+  const rl = ctx.chaos.checkRateLimit(ctx.state.sessionId, "work_comms", `${req.method}:${sub}`, pathname, nowMs, {
+    limit: 120,
+    windowMs: 60_000,
+  });
+  if (!rl.result.allowed) {
+    return {
+      service: "work_comms",
+      response: jsonResponse({ ok: false, error: "rate_limit_exceeded" }, 429, {
+        "retry-after": String(rl.result.retryAfterSec),
+      }),
+      rateLimit: { limit: rl.result.limit, remaining: rl.result.remaining, resetAtSec: rl.result.resetAtSec },
+      chaosApplied: rl.chaosRuleId,
+    };
+  }
+
   // ---- Work Email Routes ----
   if (sub === "/work-email/send" || sub === "/work-email/emails" || sub === "/emails") {
     if (req.method !== "POST") {
@@ -170,6 +185,42 @@ export async function handleWorkCommsRequest(
     wc.emailsById.set(id, record);
     if (idempotencyKey) wc.emailsByIdempotency.set(idempotencyKey, record);
 
+    let webhookTriggered: string[] | undefined;
+    if (bounced) {
+      const bounceEvent = {
+        type: "email.bounced",
+        created_at: new Date(nowMs).toISOString(),
+        data: {
+          email_id: id,
+          opportunityId: record.oppId ?? "",
+          from: record.from,
+          to: record.to,
+          subject: record.subject,
+          reason: record.bounceReason ?? "hard_bounce",
+          tags: record.oppId ? [{ name: "opportunity_id", value: record.oppId }] : [],
+        },
+        id,
+        email: record.to[0] ?? "",
+        reason: record.bounceReason ?? "hard_bounce",
+        timestampMs: nowMs,
+      };
+      const deliveries = await ctx.webhooks.dispatch(ctx.state, "work_comms", "email.bounced", bounceEvent);
+      if (deliveries.length) webhookTriggered = deliveries.map((d) => d.deliveryId);
+    } else if (ctx.state.livingWorld.isEnabled()) {
+      for (const recipient of record.to) {
+        ctx.state.livingWorld.onEmailSent({
+          provider: "work_comms",
+          to: recipient,
+          from: record.from,
+          subject: record.subject,
+          text: record.text ?? record.html ?? record.subject,
+          emailId: id,
+          opportunityId: record.oppId,
+          nowMs,
+        });
+      }
+    }
+
     return {
       service: "work_comms",
       response: jsonResponse({
@@ -187,6 +238,7 @@ export async function handleWorkCommsRequest(
       }),
       requestSummary: { toCount: dedupedTo.length, oppId: record.oppId },
       responseSummary: { id, status: record.status },
+      ...(webhookTriggered ? { webhookTriggered } : {}),
     };
   }
 
@@ -245,8 +297,27 @@ export async function handleWorkCommsRequest(
         response: jsonResponse({ ok: false, error: "missing_id_or_email" }, 400),
       };
     }
+    const matchedRec =
+      (id ? wc.emailsById.get(id) : undefined) ??
+      (email ? wc.emails.find((r) => r.to.some((addr) => addr.toLowerCase() === email)) : undefined);
+    const resolvedOppId =
+      (typeof body.oppId === "string" && body.oppId.trim()) ||
+      (typeof body.opportunityId === "string" && body.opportunityId.trim()) ||
+      matchedRec?.oppId ||
+      "";
+    const resolvedEmailId = id ?? matchedRec?.id ?? ctx.registry.nextId(ctx.state, "wem");
     const bounceEvent = {
       type: "email.bounced",
+      created_at: new Date(nowMs).toISOString(),
+      data: {
+        email_id: resolvedEmailId,
+        opportunityId: resolvedOppId,
+        from: matchedRec?.from ?? "intros@peon.biz",
+        to: email ? [email] : (matchedRec?.to ?? []),
+        subject: matchedRec?.subject ?? "Work Introduction",
+        reason,
+        tags: resolvedOppId ? [{ name: "opportunity_id", value: resolvedOppId }] : [],
+      },
       ...(id ? { id } : {}),
       ...(email ? { email } : {}),
       reason,

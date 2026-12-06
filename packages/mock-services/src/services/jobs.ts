@@ -155,6 +155,21 @@ export async function handleJobsRequest(
   const l2 = getLayer2State(ctx.state);
   const nowMs = ctx.registry.clock.now();
 
+  const rl = ctx.chaos.checkRateLimit(ctx.state.sessionId, "jobs", `${method}:${path}`, path, nowMs, {
+    limit: 120,
+    windowMs: 60_000,
+  });
+  if (!rl.result.allowed) {
+    return {
+      service: "jobs",
+      response: jsonResponse({ ok: false, error: "rate_limit_exceeded" }, 429, {
+        "retry-after": String(rl.result.retryAfterSec),
+      }),
+      rateLimit: { limit: rl.result.limit, remaining: rl.result.remaining, resetAtSec: rl.result.resetAtSec },
+      chaosApplied: rl.chaosRuleId,
+    };
+  }
+
   // ── 1. Agentic Jobs MCP Server (JSON-RPC 2.0) ───────────────────────────
   if (path === "/mcp/jobs" && method === "POST") {
     const body = await parseJsonBody(req);
@@ -559,6 +574,15 @@ export async function handleJobsRequest(
       updatedAtMs: nowMs,
     };
     l2.jobApplications.push(appRec);
+    if (ctx.state.livingWorld.isEnabled()) {
+      ctx.state.livingWorld.onWorkSubmission({
+        platform: "ats",
+        targetId: jobId,
+        contactIdentifier: strField(body, "recruiterIdentifier") || appRec.candidateEmail || jobId,
+        message: appRec.note,
+        nowMs,
+      });
+    }
     const deliveries = await ctx.webhooks.dispatch(ctx.state, "jobs", "application.submitted", {
       platform: "greenhouse",
       application: appRec,

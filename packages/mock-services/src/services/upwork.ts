@@ -43,6 +43,21 @@ export async function handleUpworkRequest(
   const nowMs = ctx.registry.clock.now();
   const sub = path.slice("/exchange/upwork".length) || "/";
 
+  const rl = ctx.chaos.checkRateLimit(ctx.state.sessionId, "upwork", `${method}:${sub}`, path, nowMs, {
+    limit: 120,
+    windowMs: 60_000,
+  });
+  if (!rl.result.allowed) {
+    return {
+      service: "upwork",
+      response: jsonResponse({ ok: false, error: "rate_limit_exceeded" }, 429, {
+        "retry-after": String(rl.result.retryAfterSec),
+      }),
+      rateLimit: { limit: rl.result.limit, remaining: rl.result.remaining, resetAtSec: rl.result.resetAtSec },
+      chaosApplied: rl.chaosRuleId,
+    };
+  }
+
   if ((sub === "/jobs" || sub === "/v1/jobs" || sub === "/api/v1/jobs" || sub === "/") && method === "GET") {
     const city = normalizeCity(url.searchParams.get("city") ?? "");
     const q = (url.searchParams.get("q") ?? url.searchParams.get("query") ?? url.searchParams.get("skills") ?? "").trim();
@@ -113,6 +128,15 @@ export async function handleUpworkRequest(
       updatedAtMs: nowMs,
     };
     l2.upworkProposals.set(proposal.id, proposal);
+    if (ctx.state.livingWorld.isEnabled()) {
+      ctx.state.livingWorld.onWorkSubmission({
+        platform: "upwork",
+        targetId: job.id,
+        contactIdentifier: strField(body, "contactIdentifier") || job.id,
+        message: proposal.coverLetter,
+        nowMs,
+      });
+    }
     const deliveries = await ctx.webhooks.dispatch(ctx.state, "upwork", "proposal.submitted", {
       type: "proposal.submitted",
       proposal,

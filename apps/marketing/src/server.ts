@@ -110,6 +110,9 @@ import {
   DEFAULT_MARKETING_PORT,
   detectUnderageText,
   marketingLeakAllowlist,
+  matchSocialObjection,
+  renderSocialPlaybookReply,
+  type SocialPlaybookChannel,
 } from "./constants.ts";
 import {
   buildCityAmbassadorOnboardingPacket,
@@ -177,11 +180,16 @@ import {
   getPlatformPlaybook,
 } from "./platform-playbooks.ts";
 import {
+  canonicalContactHashes,
+  canonicalHandleValues,
   createMarketingLeakGuard,
   evaluateLlmBudget,
+  isBareNoRefusalText,
   isGlobalOptOutText,
+  isOutreachRefusalText,
   keyedContactHash,
   normalizeE164Phone,
+  normalizeLinkedinSlug,
   PolicyViolationError,
   supplyDemandKFloor,
 } from "./policy.ts";
@@ -221,6 +229,7 @@ import type {
   OutreachStatus,
   PersonaId,
   PhoneLineType,
+  PlatformInteractionRecord,
   ProofSubmission,
   QrBatch,
   VideoAssetStage,
@@ -490,10 +499,30 @@ export function createEmulatedFiatPayoutTransport(
       rememberSettled(claim.correlation, ref);
       return { kind: "settled", claim, externalRef: ref };
     },
-    lookup(claim: FiatPayoutClaim): Promise<FiatPayoutReadback> {
+    async lookup(claim: FiatPayoutClaim): Promise<FiatPayoutReadback> {
       const ref = settledByCorrelation.get(claim.correlation);
-      if (ref) return Promise.resolve({ kind: "settled", claim, externalRef: ref });
-      return Promise.resolve({ kind: "unknown" });
+      if (ref) return { kind: "settled", claim, externalRef: ref };
+      if (claim.rail === "fiat_tremendous") {
+        try {
+          const res = await fetchFn(
+            `${base}/ops/tremendous/api/v2/orders?external_id=${encodeURIComponent(claim.correlation)}`,
+            { headers: { authorization: "Bearer trm_emulated" } },
+          );
+          if (res.ok) {
+            const body = (await res.json().catch(() => ({}))) as {
+              orders?: Array<{ id?: string; external_id?: string; status?: string }>;
+            };
+            const found = (body.orders ?? []).find((o) => o.external_id === claim.correlation && o.id);
+            if (found?.id) {
+              rememberSettled(claim.correlation, found.id);
+              return { kind: "settled", claim, externalRef: found.id };
+            }
+          }
+        } catch {
+          return { kind: "unknown" };
+        }
+      }
+      return { kind: "unknown" };
     },
   };
 }
@@ -1154,7 +1183,7 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
   const hasVerifiedFiatDestinations = Boolean(opts.store.hasVerifiedFiatDestinations?.());
   const effectiveFiatPayoutTransport =
     opts.fiatPayoutTransport ??
-    (emulateActive && activeMockBase
+    (activeMockBase && !serverDeployedEnv && (emulateActive || opts.store.getSql() !== null || hasVerifiedFiatDestinations)
       ? createEmulatedFiatPayoutTransport(activeMockBase, savedOriginalFetch ?? fetch)
       : env.MARKETING_LIVE_BILLING === "1" && hasLiveFiatCredentials && hasVerifiedFiatDestinations
         ? createLiveFiatPayoutTransport({ env, fetchFn: savedOriginalFetch ?? fetch })
@@ -1505,6 +1534,162 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
     return null;
   };
 
+  const suppressContactCrossChannel = async (input: {
+    contactHashes?: readonly string[];
+    email?: string | null;
+    phoneE164?: string | null;
+    handle?: string | null;
+    platform?: string | null;
+    reason: string;
+    sourceChannel: string;
+    isMinor?: boolean;
+    markStopped?: boolean;
+  }): Promise<{
+    suppressedHashes: string[];
+    cancelledCount: number;
+    linkedEmails: string[];
+    linkedHumanIds: string[];
+  }> => {
+    const isMinor = Boolean(input.isMinor);
+    const seedHashes = new Set<string>((input.contactHashes ?? []).filter(Boolean));
+    const normEmail = input.email?.trim().toLowerCase() || null;
+    const normPhone = input.phoneE164 ? normalizeE164Phone(input.phoneE164) : null;
+    const rawHandle = input.handle?.trim() || null;
+    const platform = input.platform?.trim().toLowerCase() || null;
+
+    if (normEmail) {
+      for (const h of canonicalContactHashes("email", normEmail, env)) seedHashes.add(h);
+    }
+    if (normPhone) {
+      for (const h of canonicalContactHashes("phone", normPhone, env)) seedHashes.add(h);
+      const legacy = env.PLATFORM_HASH_KEY
+        ? computeMarketingPhoneHash(normPhone, env.PLATFORM_HASH_KEY)
+        : null;
+      if (legacy) seedHashes.add(legacy);
+    }
+    if (rawHandle) {
+      for (const h of canonicalContactHashes("handle", rawHandle, env, platform)) seedHashes.add(h);
+    }
+
+    const linked = opts.store.resolveCrossChannelContact
+      ? await opts.store.resolveCrossChannelContact({
+          contactHashes: [...seedHashes],
+          contactEmail: normEmail,
+          handleHint: platform === "linkedin" ? normalizeLinkedinSlug(rawHandle) ?? rawHandle : rawHandle,
+        })
+      : {
+          humanIds: [],
+          contactHashes: [...seedHashes],
+          emails: normEmail ? [normEmail] : [],
+          platformPhoneHashes: [],
+          vipIds: [],
+          bdDealIds: [],
+        };
+
+    const allHashes = new Set<string>([...seedHashes, ...linked.contactHashes]);
+    const allEmails = new Set<string>(linked.emails);
+    if (normEmail) allEmails.add(normEmail);
+
+    for (const em of allEmails) {
+      for (const h of canonicalContactHashes("email", em, env)) allHashes.add(h);
+      compliance.suppression.suppress({
+        kind: "email",
+        value: em,
+        scope: "global",
+        reason: input.reason,
+        source: input.sourceChannel,
+        isMinor,
+      });
+    }
+    if (normPhone) {
+      compliance.suppression.suppress({
+        kind: "phone",
+        value: normPhone,
+        scope: "global",
+        reason: input.reason,
+        source: input.sourceChannel,
+        isMinor,
+      });
+    }
+    if (rawHandle) {
+      for (const val of canonicalHandleValues(rawHandle, platform)) {
+        compliance.suppression.suppress({
+          kind: "handle",
+          value: val,
+          ...(platform ? { platform } : {}),
+          scope: "global",
+          reason: input.reason,
+          source: input.sourceChannel,
+          isMinor,
+        });
+      }
+    }
+
+    const suppressedHashes = [...allHashes];
+    for (const hash of suppressedHashes) {
+      await opts.store
+        .recordContactSuppression({
+          contactHash: hash,
+          reason: input.reason,
+          sourceChannel: input.sourceChannel,
+          isMinor,
+          ...(isMinor && normPhone ? { minorPhoneE164: normPhone } : {}),
+        })
+        .catch(() => undefined);
+    }
+
+    let cancelledCount = 0;
+    const cancelTargets = allEmails.size > 0 ? [...allEmails] : [null];
+    for (const em of cancelTargets) {
+      cancelledCount += await opts.store
+        .cancelPendingOutreachForContact({
+          humanIds: linked.humanIds,
+          contactHashes: suppressedHashes,
+          contactEmail: em,
+          reason: input.reason,
+          markStopped: input.markStopped !== false,
+        })
+        .catch(() => 0);
+    }
+
+    for (const vipId of linked.vipIds) {
+      await opts.store.updateVipProspect(vipId, { status: "declined" }).catch(() => undefined);
+    }
+    for (const dealId of linked.bdDealIds) {
+      const deal = await opts.store.getBdDeal(dealId).catch(() => null);
+      if (deal && deal.stage !== "live" && deal.stage !== "audited" && deal.stage !== "closed_lost") {
+        await opts.store.updateBdDeal(dealId, { stage: "closed_lost" }).catch(() => undefined);
+      }
+    }
+
+    if (typeof bridge.forwardPlatformStop === "function") {
+      if (normPhone) {
+        await bridge
+          .forwardPlatformStop({
+            phone: normPhone,
+            reason: isMinor ? "marketing_minor_stop" : input.reason,
+          })
+          .catch(() => undefined);
+      } else {
+        for (const pph of linked.platformPhoneHashes) {
+          await bridge
+            .forwardPlatformStop({
+              platformPhoneHash: pph,
+              reason: isMinor ? "marketing_minor_stop" : input.reason,
+            })
+            .catch(() => undefined);
+        }
+      }
+    }
+
+    return {
+      suppressedHashes,
+      cancelledCount,
+      linkedEmails: [...allEmails],
+      linkedHumanIds: linked.humanIds,
+    };
+  };
+
   const reconcileInboundEmailReply = async (input: {
     senderEmail: string;
     existing: OutreachMessage | null;
@@ -1512,6 +1697,8 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
     allVips?: VipProspect[];
     campaignById?: Map<string, Campaign>;
     answered?: boolean;
+    replyText?: string;
+    city?: string;
   }): Promise<void> => {
     const normalizedEmail = input.senderEmail.trim().toLowerCase();
     const emailHash = keyedContactHash("email", normalizedEmail, env) ?? normalizedEmail;
@@ -1529,6 +1716,36 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
       if (vip.status === "invited" && vip.contactEmail?.trim().toLowerCase() === normalizedEmail) {
         await opts.store.updateVipProspect(vip.id, { status: "replied" }).catch(() => undefined);
       }
+    }
+    const pitchedDeals = await opts.store.listBdDeals({ stage: "pitched", limit: 200 }).catch(() => []);
+    for (const deal of pitchedDeals) {
+      if (deal.contactEmail?.trim().toLowerCase() === normalizedEmail) {
+        await opts.store.updateBdDeal(deal.id, { stage: "negotiating" }).catch(() => undefined);
+      }
+    }
+    if (input.replyText && input.replyText.trim().length > 0 && input.answered !== false) {
+      const replyCity = input.city ?? "nyc";
+      const existingCamp = input.existing
+        ? (input.campaignById?.get(input.existing.campaignId) ??
+          (await opts.store.getCampaign(input.existing.campaignId).catch(() => null)))
+        : null;
+      const targetApp: BrandAppId =
+        existingCamp && existingCamp.appId !== "all" ? existingCamp.appId : "ntwrk";
+      await intakeBridge
+        .scoreAndRecordCandidate({
+          campaignId: input.existing?.campaignId ?? input.fallbackCampaignId ?? null,
+          city: existingCamp?.city ?? replyCity,
+          targetAppId: targetApp,
+          sourcePlatform: "email",
+          contactIdentifier: normalizedEmail,
+          identifierKind: "email",
+          statedAge: null,
+          replyOrBioText: input.replyText,
+          verifiedWorkEmail: true,
+          explicitPositiveSignal: true,
+          persist: true,
+        })
+        .catch(() => undefined);
     }
     if (input.existing) {
       const camp =
@@ -1601,29 +1818,18 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
               : msg.kind === "bounce"
                 ? "gmail_poll_bounce"
                 : "gmail_poll_stop";
-          compliance.suppression.suppress({
-            kind: "email",
-            value: senderEmail,
-            scope: "global",
-            reason,
-            source: "gmail_local",
-            isMinor: msg.kind === "underage",
-          });
           if (msg.kind === "bounce" && msg.isTracked) {
             compliance.recordHttpOutcome("paid:email:gmail_local", { ok: false, status: 550, hardBounce: true });
           } else if (msg.kind === "stop") {
             compliance.recordHttpOutcome("paid:email:gmail_local", { ok: true, stopped: true });
           }
-          await opts.store.recordContactSuppression({
-            contactHash: emailHash,
+          await suppressContactCrossChannel({
+            contactHashes: [emailHash],
+            email: senderEmail,
             reason,
             sourceChannel: "gmail_local",
             isMinor: msg.kind === "underage",
-          });
-          await opts.store.cancelPendingOutreachForContact({
-            contactHash: emailHash,
-            contactEmail: senderEmail,
-            reason,
+            markStopped: msg.kind !== "bounce",
           });
           if (msg.kind === "stop" && existing) {
             await incrementBanditStopForCampaign(existing.campaignId);
@@ -1667,8 +1873,20 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
     intervalMs: opts.daemonIntervalMs ?? 60_000,
     runCampaignTick: async (campaign) => {
       await agentManager.runAutopilotTick(campaign.id);
+      if (campaign.riskDial !== "lockdown") {
+        await crowdsourcing.dispatchPendingOutreach(campaign.id).catch(() => undefined);
+      }
     },
     onFollowUpDue: async (item) => {
+      const campaign = await opts.store.getCampaign(item.campaignId).catch(() => null);
+      if (!campaign || campaign.riskDial === "lockdown") return;
+      const agents = await opts.store.listAgents({ limit: 10 });
+      const agentId =
+        agents.find((a) => a.personaId === "operator")?.id ?? agents[0]?.id ?? "agent-operator";
+      const useMockOrLiveEmail =
+        resolveMockBaseUrl(env) !== null || (env.MARKETING_LIVE_SEND === "1" && paidAdapters.isLiveBillingEnabled());
+      const useGmailLocalFollowUp = !serverDeployedEnv && gmailAdapter.isConfigured() && !useMockOrLiveEmail;
+
       if (item.kind === "vip") {
         const prospect = await opts.store.getVipProspect(item.entityId).catch(() => null);
         if (prospect && prospect.status === "invited") {
@@ -1679,21 +1897,99 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
             clock,
             engine: vipEngine,
           });
+          let dispatchedOk = false;
+          let dispatchReason: string | null = null;
+          if (prepared.allowed && prospect.contactEmail && prepared.body) {
+            const dispatched = await dispatchVipInvite({
+              prospect,
+              store: opts.store,
+              agentId,
+              subject: prepared.subject ?? `Following up — ${prospect.city.toUpperCase()} intro`,
+              body: prepared.body,
+              bridge,
+              clock,
+              env,
+              lockdown: false,
+              mode: "send",
+              engine: vipEngine,
+              compliance,
+              ...(useGmailLocalFollowUp
+                ? { gmailLocal: gmailAdapter, dryRun: false }
+                : {
+                    paidAdapters: buildEmailPaidAdapterBridge(
+                      campaign,
+                      `daemon-vip-followup:${prospect.id}`,
+                      !useMockOrLiveEmail,
+                    ),
+                    dryRun: !useMockOrLiveEmail,
+                  }),
+            }).catch((err: unknown) => ({
+              ok: false,
+              reason: err instanceof Error ? err.message : String(err),
+            }));
+            dispatchedOk = dispatched.ok;
+            dispatchReason = dispatched.reason ?? null;
+          }
           await opts.store.recordOperatorAudit({
             actor: "autopilot_daemon",
             action: "daemon_vip_followup_prepared",
             targetType: "vip_prospect",
             targetId: prospect.id,
-            detail: { allowed: prepared.allowed, daysSinceLastTouch: item.daysSinceLastTouch },
+            detail: {
+              allowed: prepared.allowed,
+              dispatched: dispatchedOk,
+              reason: dispatchReason,
+              daysSinceLastTouch: item.daysSinceLastTouch,
+            },
           });
         }
       } else {
+        const deal = await opts.store.getBdDeal(item.entityId).catch(() => null);
+        let dispatchedOk = false;
+        let dispatchReason: string | null = null;
+        if (deal && deal.stage === "pitched" && deal.contactEmail) {
+          const pitch = buildBdVenuePitch(deal);
+          const dispatched = await dispatchBdEmail({
+            deal,
+            store: opts.store,
+            agentId,
+            subject: `Following up — ${pitch.subject}`,
+            body: `Quick bump in case this got buried — happy to drop off a small batch of coasters for ${deal.venueName} whenever is easiest. Reply STOP to opt out.`,
+            toEmail: deal.contactEmail,
+            mode: "send",
+            bridge,
+            compliance,
+            clock,
+            env,
+            lockdown: false,
+            ...(useGmailLocalFollowUp
+              ? { gmailLocal: gmailAdapter }
+              : {
+                  paidAdapters: buildEmailPaidAdapterBridge(
+                    campaign,
+                    `daemon-bd-followup:${deal.id}`,
+                    !useMockOrLiveEmail,
+                  ),
+                  dryRun: !useMockOrLiveEmail,
+                }),
+          }).catch((err: unknown) => ({
+            ok: false,
+            reason: err instanceof Error ? err.message : String(err),
+          }));
+          dispatchedOk = dispatched.ok;
+          dispatchReason = dispatched.reason ?? null;
+        }
         await opts.store.recordOperatorAudit({
           actor: "autopilot_daemon",
           action: "daemon_bd_followup_due",
           targetType: "bd_deal",
           targetId: item.entityId,
-          detail: { label: item.label, daysSinceLastTouch: item.daysSinceLastTouch },
+          detail: {
+            label: item.label,
+            dispatched: dispatchedOk,
+            reason: dispatchReason,
+            daysSinceLastTouch: item.daysSinceLastTouch,
+          },
         });
       }
     },
@@ -1757,20 +2053,28 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
       return { citiesChecked: cities.slice(0, 3).length, discoveredTotal };
     },
     dispatchDueBdAudits: async () => {
-      const campaigns = await opts.store.listCampaigns({ status: "active", limit: 10 });
-      const activeCampaign = campaigns[0];
-      if (!activeCampaign) return { checked: 0, dispatchedDealIds: [] };
-      const bdAdapter = buildBdKitPaidAdapterBridge(activeCampaign, {
-        id: "daemon-audit",
-        venueName: "bd-audit",
-        city: activeCampaign.city,
-      });
-      return dispatchDueBdAudits({
-        store: opts.store,
-        paidAdapters: bdAdapter,
-        clock,
-        dryRun: !paidAdapters.isLiveBillingEnabled() && resolveMockBaseUrl(env) === null,
-      });
+      const campaigns = await opts.store.listCampaigns({ status: "active", limit: 25 });
+      if (campaigns.length === 0) return { checked: 0, dispatchedDealIds: [] };
+      const dryRun = !paidAdapters.isLiveBillingEnabled() && resolveMockBaseUrl(env) === null;
+      let checked = 0;
+      const dispatchedDealIds: string[] = [];
+      for (const camp of campaigns) {
+        const bdAdapter = buildBdKitPaidAdapterBridge(camp, {
+          id: `daemon-audit-${camp.id}`,
+          venueName: "bd-audit",
+          city: camp.city,
+        });
+        const res = await dispatchDueBdAudits({
+          store: opts.store,
+          campaignId: camp.id,
+          paidAdapters: bdAdapter,
+          clock,
+          dryRun,
+        });
+        checked += res.checked;
+        dispatchedDealIds.push(...res.dispatchedDealIds);
+      }
+      return { checked, dispatchedDealIds };
     },
     onEvent: (evt) => {
       eventHub.publish(mapDaemonEventType(evt.type), {
@@ -1993,6 +2297,7 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
       { id: "wh-mkt-reddit", service: "reddit", url: `${cleanTarget}/api/webhooks/social/reddit`, secret: defaultSecret },
       { id: "wh-mkt-linkedin", service: "linkedin", url: `${cleanTarget}/api/webhooks/social/linkedin`, secret: defaultSecret },
       { id: "wh-mkt-discord", service: "discord", url: `${cleanTarget}/api/webhooks/social/discord`, secret: defaultSecret },
+      { id: "wh-mkt-ads", service: "ads", url: `${cleanTarget}/api/webhooks/network-attribution`, secret: env.MARKETING_ATTRIBUTION_SECRET || defaultSecret },
     ];
     await Promise.all(
       registrations.map((reg) =>
@@ -2542,7 +2847,11 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
             const bodyText = (formParams.Body ?? formParams.body ?? "").trim();
             const optOutType = (formParams.OptOutType ?? "").trim().toUpperCase();
             const isMinorSignal = bodyText.length > 0 && detectUnderageText(bodyText).isMinor;
-            const isStop = isGlobalOptOutText(bodyText) || optOutType === "STOP";
+            const isStop =
+              isGlobalOptOutText(bodyText) ||
+              isOutreachRefusalText(bodyText) ||
+              isBareNoRefusalText(bodyText) ||
+              optOutType === "STOP";
             const rawFrom = (formParams.From ?? formParams.from ?? "").trim();
             const normalizedPhone = rawFrom ? normalizeE164Phone(rawFrom) : null;
             const twilioSid =
@@ -2588,6 +2897,13 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
                 platform: { phone: normalizedPhone, reason: isMinorSignal ? "marketing_minor_stop" : reason },
                 aliases: [{ contactHash: legacyPhoneHash, minorPhoneE164: isMinorSignal ? normalizedPhone : null }],
                 platformHashKey: env.PLATFORM_HASH_KEY,
+              });
+              await suppressContactCrossChannel({
+                contactHashes: [phoneHash, normalizedPhone, ...(legacyPhoneHash ? [legacyPhoneHash] : [])],
+                phoneE164: normalizedPhone,
+                reason,
+                sourceChannel: "twilio",
+                isMinor: isMinorSignal,
               });
               compliance.recordHttpOutcome("paid:sms_voice:twilio", { ok: true, stopped: true });
               if (isMinorSignal) {
@@ -2820,6 +3136,24 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
                         : typeof dataObj.email === "string" && dataObj.email.trim()
                           ? dataObj.email.trim()
                           : null;
+              const senderEmail =
+                typeof dataObj.from === "string" && dataObj.from.trim()
+                  ? dataObj.from.trim()
+                  : typeof dataObj.From === "string" && dataObj.From.trim()
+                    ? dataObj.From.trim()
+                    : typeof dataObj.sender === "string" && dataObj.sender.trim()
+                      ? dataObj.sender.trim()
+                      : null;
+              const replyText =
+                typeof dataObj.text === "string"
+                  ? dataObj.text
+                  : typeof dataObj.TextBody === "string"
+                    ? dataObj.TextBody
+                    : typeof dataObj.body === "string"
+                      ? dataObj.body
+                      : typeof dataObj.snippet === "string"
+                        ? dataObj.snippet
+                        : "";
               const messageId =
                 typeof dataObj.email_id === "string" && dataObj.email_id.trim()
                   ? dataObj.email_id.trim()
@@ -2834,8 +3168,29 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
                 ignoredCount += 1;
                 continue;
               }
-              const isBounce =
-                eventType.includes("bounce") || eventType === "dropped" || eventType === "email.dropped";
+              const rawBounceSubType =
+                typeof dataObj.Type === "string"
+                  ? dataObj.Type
+                  : typeof dataObj.bounce_type === "string"
+                    ? dataObj.bounce_type
+                    : typeof dataObj.bounceType === "string"
+                      ? dataObj.bounceType
+                      : typeof dataObj.type === "string"
+                        ? dataObj.type
+                        : "";
+              const bounceSubType = rawBounceSubType.trim().toLowerCase();
+              const isSoftBounce =
+                eventType.includes("soft") ||
+                eventType === "deferred" ||
+                eventType === "email.deferred" ||
+                bounceSubType.includes("soft") ||
+                bounceSubType === "transient";
+              const isHardBounce =
+                !isSoftBounce &&
+                (eventType.includes("bounce") ||
+                  eventType === "dropped" ||
+                  eventType === "email.dropped");
+              const isBounce = isHardBounce || isSoftBounce;
               const isComplaint = eventType.includes("complain") || eventType.includes("spam");
               const isUnsubscribe =
                 eventType === "unsubscribe" ||
@@ -2847,18 +3202,54 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
               const isDelivered =
                 eventType.includes("deliver") && !isBounce && !isComplaint && !isUnsubscribe;
 
-              compliance.recordHttpOutcome(`paid:email:${provider}`, {
-                ok: !isBounce && !isComplaint,
-                status: isBounce || isComplaint ? 550 : 200,
-                hardBounce: isBounce,
-                spamComplaint: isComplaint,
-                stopped: isComplaint || isUnsubscribe,
-              });
-              if (isBounce || isComplaint || isUnsubscribe) {
-                breakersDirty = true;
+              const replySender = isReply ? (senderEmail ?? recipientEmail) : null;
+              const replyMinor = Boolean(isReply && replyText.trim() && detectUnderageText(replyText).isMinor);
+              const replyStop = Boolean(
+                isReply &&
+                  replyText.trim() &&
+                  (isGlobalOptOutText(replyText) ||
+                    isOutreachRefusalText(replyText) ||
+                    isBareNoRefusalText(replyText)),
+              );
+
+              let softBounceEscalated = false;
+              if (isSoftBounce && recipientEmail) {
+                const emailHash = keyedContactHash("email", recipientEmail, env) ?? recipientEmail;
+                const sb = compliance.recordSoftBounce(emailHash);
+                softBounceEscalated = sb.shouldSuppress;
+                compliance.recordHttpOutcome(`paid:email:${provider}`, {
+                  ok: false,
+                  status: 451,
+                  hardBounce: softBounceEscalated,
+                  spamComplaint: false,
+                  stopped: false,
+                });
+                if (softBounceEscalated) {
+                  breakersDirty = true;
+                  await suppressContactCrossChannel({
+                    contactHashes: [emailHash],
+                    email: recipientEmail,
+                    reason: "soft_bounce_threshold_webhook",
+                    sourceChannel: provider,
+                    isMinor: false,
+                    markStopped: false,
+                  });
+                  suppressionDirty = true;
+                }
+              } else {
+                compliance.recordHttpOutcome(`paid:email:${provider}`, {
+                  ok: !isHardBounce && !isComplaint,
+                  status: isHardBounce || isComplaint ? 550 : 200,
+                  hardBounce: isHardBounce,
+                  spamComplaint: isComplaint,
+                  stopped: isComplaint || isUnsubscribe || replyStop || replyMinor,
+                });
+                if (isHardBounce || isComplaint || isUnsubscribe || replyStop || replyMinor) {
+                  breakersDirty = true;
+                }
               }
 
-              if (recipientEmail && (isBounce || isComplaint || isUnsubscribe)) {
+              if (recipientEmail && (isHardBounce || isComplaint || isUnsubscribe)) {
                 const emailHash = keyedContactHash("email", recipientEmail, env) ?? recipientEmail;
                 const suppressReason = isComplaint
                   ? "spam_complaint_webhook"
@@ -2867,23 +3258,29 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
                     : eventType === "dropped" || eventType === "email.dropped"
                       ? "dropped_email_webhook"
                       : "hard_bounce_webhook";
-                compliance.suppression.suppress({
-                  kind: "email",
-                  value: recipientEmail,
-                  scope: "global",
-                  reason: suppressReason,
-                  source: provider,
-                });
-                await opts.store.recordContactSuppression({
-                  contactHash: emailHash,
+                await suppressContactCrossChannel({
+                  contactHashes: [emailHash],
+                  email: recipientEmail,
                   reason: suppressReason,
                   sourceChannel: provider,
                   isMinor: false,
+                  markStopped: isComplaint || isUnsubscribe,
                 });
-                await opts.store.cancelPendingOutreachForContact({
-                  contactHash: emailHash,
-                  contactEmail: recipientEmail,
+                suppressionDirty = true;
+              }
+              if (replySender && (replyStop || replyMinor)) {
+                const emailHash = keyedContactHash("email", replySender, env) ?? replySender;
+                await suppressContactCrossChannel({
+                  contactHashes: [emailHash],
+                  email: replySender,
+                  reason: replyMinor ? "email_reply_minor_signal" : "email_reply_stop_or_refusal",
+                  sourceChannel: provider,
+                  isMinor: replyMinor,
+                  markStopped: true,
                 });
+                if (replyMinor) {
+                  analytics.recordSafetyViolation("teen_violation");
+                }
                 suppressionDirty = true;
               }
 
@@ -2914,27 +3311,30 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
                     if (foundCamp.appId !== "all") resolvedAppId = foundCamp.appId;
                     resolvedCity = foundCamp.city;
                   }
-                  const nextStatus = isBounce
-                    ? "bounced"
-                    : isReply
-                      ? "replied"
-                      : isDelivered
-                        ? "delivered"
-                        : found.status;
+                  const nextStatus =
+                    isHardBounce || softBounceEscalated
+                      ? "bounced"
+                      : isReply && !replyStop && !replyMinor
+                        ? "replied"
+                        : isDelivered
+                          ? "delivered"
+                          : found.status;
                   if (nextStatus !== found.status && !found.gmailRecipient) {
                     await opts.store.updateOutreachStatus(found.id, nextStatus, found.externalRef);
                   }
                 }
               }
 
-              if (isComplaint || isUnsubscribe) {
+              if (isComplaint || isUnsubscribe || replyStop || replyMinor) {
                 await incrementBanditStopForCampaign(resolvedCampaignId ?? null);
               }
-              if (isReply && recipientEmail) {
+              if (isReply && replySender && !replyStop && !replyMinor) {
                 await reconcileInboundEmailReply({
-                  senderEmail: recipientEmail,
+                  senderEmail: replySender,
                   existing: foundOutreach,
                   fallbackCampaignId: resolvedCampaignId,
+                  replyText,
+                  city: resolvedCity,
                 });
               }
 
@@ -2950,10 +3350,10 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
                   sent: 0,
                   delivered: isDelivered ? 1 : 0,
                   clicked: isClick ? 1 : 0,
-                  replied: isReply ? 1 : 0,
+                  replied: isReply && !replyStop && !replyMinor ? 1 : 0,
                   converted: 0,
-                  stopped: isComplaint || isUnsubscribe ? 1 : 0,
-                  bounced: isBounce ? 1 : 0,
+                  stopped: isComplaint || isUnsubscribe || replyStop || replyMinor ? 1 : 0,
+                  bounced: isHardBounce || softBounceEscalated ? 1 : 0,
                   rateLimited429: 0,
                 },
                 foundOutreachId,
@@ -2982,76 +3382,201 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
             if (!verifyWebhookHmac(rawText, sigHeader, env.MARKETING_WEBHOOK_SECRET, deployedEnv)) {
               return jsonResponse({ error: "Invalid webhook signature" }, 401);
             }
-            const text = typeof payload.text === "string" ? payload.text : "";
+            const hasExplicitEventType =
+              typeof payload.eventType === "string" ||
+              typeof payload.event === "string" ||
+              typeof payload.type === "string";
+            const rawSocialEvent =
+              typeof payload.eventType === "string"
+                ? payload.eventType
+                : typeof payload.event === "string"
+                  ? payload.event
+                  : typeof payload.type === "string"
+                    ? payload.type
+                    : "dm_reply";
+            const eventType = rawSocialEvent.trim().toLowerCase();
+            const text =
+              typeof payload.body === "string"
+                ? payload.body
+                : typeof payload.text === "string"
+                  ? payload.text
+                  : "";
             const senderHandle =
-              typeof payload.from_handle === "string" && payload.from_handle.trim()
-                ? payload.from_handle.trim()
-                : typeof payload.handle === "string" && payload.handle.trim()
-                  ? payload.handle.trim()
-                  : typeof payload.sender === "string" && payload.sender.trim()
-                    ? payload.sender.trim()
-                    : "";
-            const normalizedHandle = senderHandle.trim().replace(/^@+/, "");
-            const qualifiedHandle = `${platform}:${normalizedHandle}`;
+              typeof payload.senderHandle === "string" && payload.senderHandle.trim()
+                ? payload.senderHandle.trim()
+                : typeof payload.from_handle === "string" && payload.from_handle.trim()
+                  ? payload.from_handle.trim()
+                  : typeof payload.handle === "string" && payload.handle.trim()
+                    ? payload.handle.trim()
+                    : typeof payload.sender === "string" && payload.sender.trim()
+                      ? payload.sender.trim()
+                      : "";
+            const normalizedHandle =
+              platform === "linkedin"
+                ? normalizeLinkedinSlug(senderHandle) ?? senderHandle.trim().replace(/^@+/, "")
+                : senderHandle.trim().replace(/^@+/, "");
             const socialAppId = parseBrandAppId(payload.appId ?? payload.app, "ntwrk");
+            const socialCity = typeof payload.city === "string" && payload.city.trim()
+              ? payload.city.trim().toLowerCase()
+              : "nyc";
+            const socialCampaignId = typeof payload.campaignId === "string" ? payload.campaignId : null;
+            const isSpamReport = eventType === "spam_report" || eventType === "spam" || eventType === "report_spam";
+            const isConnectionAccepted = eventType === "connection_accepted" || eventType === "connection.accepted";
+            const isConnectionDeclined = eventType === "connection_declined" || eventType === "connection.declined";
             const isMinorSignal = text.length > 0 && detectUnderageText(text).isMinor;
-            const isStop = isGlobalOptOutText(text) || payload.event === "stop";
+            const isRefusal =
+              text.length > 0 &&
+              (isOutreachRefusalText(text) || isBareNoRefusalText(text));
+            const isStop =
+              isGlobalOptOutText(text) ||
+              isRefusal ||
+              isSpamReport ||
+              isConnectionDeclined ||
+              eventType === "stop";
             const nowMs = clock.now();
             const d = new Date(nowMs);
-            if ((isStop || isMinorSignal) && normalizedHandle.length > 0 && normalizedHandle.toLowerCase() !== "unknown") {
-              const qualifiedHash = keyedContactHash("handle", qualifiedHandle, env) ?? qualifiedHandle;
-              const bareHash = keyedContactHash("handle", normalizedHandle, env) ?? normalizedHandle;
-              const legacyQualifiedHash =
-                senderHandle !== normalizedHandle
-                  ? keyedContactHash("handle", `${platform}:${senderHandle}`, env)
-                  : null;
-              const suppressHashes = Array.from(
-                new Set(
-                  [qualifiedHash, bareHash, legacyQualifiedHash].filter(
-                    (value): value is string => Boolean(value),
-                  ),
-                ),
-              );
-              const reason = isMinorSignal ? "social_minor_signal" : "social_stop_webhook";
-              compliance.suppression.suppress({
-                kind: "handle",
-                value: normalizedHandle,
+            const hasValidHandle =
+              normalizedHandle.length > 0 && normalizedHandle.toLowerCase() !== "unknown";
+            const contactHashes = hasValidHandle
+              ? canonicalContactHashes("handle", senderHandle || normalizedHandle, env, platform)
+              : [];
+            const primaryHandleHash =
+              contactHashes[0] ??
+              (hasValidHandle
+                ? keyedContactHash("handle", `${platform}:${normalizedHandle}`, env) ?? normalizedHandle
+                : null);
+
+            let breakerTripped = false;
+            if ((isStop || isMinorSignal) && hasValidHandle) {
+              const reason = isMinorSignal
+                ? "social_minor_signal"
+                : isSpamReport
+                  ? "social_spam_report"
+                  : isConnectionDeclined
+                    ? "social_connection_declined"
+                    : isRefusal
+                      ? "social_polite_refusal"
+                      : "social_stop_webhook";
+              await suppressContactCrossChannel({
+                contactHashes,
+                handle: senderHandle || normalizedHandle,
                 platform,
-                scope: "global",
+                email: typeof payload.email === "string" ? payload.email : null,
+                phoneE164: typeof payload.phone === "string" ? payload.phone : null,
                 reason,
-                source: platform,
+                sourceChannel: platform,
                 isMinor: isMinorSignal,
+                markStopped: true,
               });
-              compliance.suppression.suppress({
-                kind: "handle",
-                value: normalizedHandle,
-                scope: "global",
-                reason,
-                source: platform,
-                isMinor: isMinorSignal,
-              });
-              for (const hash of suppressHashes) {
-                await opts.store.recordContactSuppression({
-                  contactHash: hash,
-                  reason,
-                  sourceChannel: platform,
-                  isMinor: isMinorSignal,
-                });
+              if (isSpamReport) {
+                const snap = compliance.recordSocialSpamReport(platform);
+                breakerTripped = snap.state === "open";
+              } else {
+                compliance.recordHttpOutcome(`social:${platform}`, { ok: true, stopped: true });
               }
-              await opts.store.cancelPendingOutreachForContact({ contactHashes: suppressHashes });
-              compliance.recordHttpOutcome(`social:${platform}`, { ok: true, stopped: true });
               if (isMinorSignal) {
                 analytics.recordSafetyViolation("teen_violation");
               }
-              await incrementBanditStopForCampaign(
-                typeof payload.campaignId === "string" ? payload.campaignId : null,
-              );
+              await incrementBanditStopForCampaign(socialCampaignId);
               await compliance.persistState(opts.store).catch(() => undefined);
             }
+
+            let connectionAdvanced = false;
+            let enrichedEmail: string | null = null;
+            let objectionKey: string | null = null;
+            let autoReplyText: string | null = null;
+            let autoReplyDispatched = false;
+            let intakeRecorded = false;
+
+            if (isConnectionAccepted && hasValidHandle && primaryHandleHash) {
+              connectionAdvanced = true;
+              const storedPlatform = platform as PlatformInteractionRecord["platform"];
+              await opts.store
+                .recordPlatformInteraction({
+                  campaignId: socialCampaignId,
+                  platform: storedPlatform,
+                  channelAccountId: null,
+                  contactHash: primaryHandleHash,
+                  direction: "inbound",
+                  interactionKind: "connection_accepted",
+                  reportRiskScore: 0,
+                  outcome: "replied_positive",
+                })
+                .catch(() => undefined);
+              if (platform === "linkedin") {
+                const linkedinUrl = `https://www.linkedin.com/in/${normalizedHandle}`;
+                const enriched = await apolloAdapter
+                  .enrichPerson({
+                    linkedinUrl,
+                    campaignId: socialCampaignId ?? undefined,
+                    city: socialCity,
+                  })
+                  .catch(() => null);
+                if (enriched?.ok && enriched.person?.workEmail) {
+                  enrichedEmail = enriched.person.workEmail;
+                }
+              }
+            } else if (!isStop && !isMinorSignal && hasValidHandle && text.trim().length > 0) {
+              objectionKey = matchSocialObjection(text);
+              const personaForApp =
+                socialAppId === "slop"
+                  ? "sloane"
+                  : socialAppId === "peon"
+                    ? "peon"
+                    : socialAppId === "friends"
+                      ? "venn"
+                      : "operator";
+              const playbookChannel: SocialPlaybookChannel =
+                platform === "linkedin" || platform === "instagram" || platform === "reddit"
+                  ? platform
+                  : "x";
+              if (objectionKey && objectionKey !== "opt_out_stop" && objectionKey !== "underage_or_minor") {
+                const rendered = renderSocialPlaybookReply(personaForApp, playbookChannel, text);
+                autoReplyText = rendered.reply;
+                if (
+                  (platform === "x" ||
+                    platform === "instagram" ||
+                    platform === "reddit" ||
+                    platform === "linkedin" ||
+                    platform === "discord") &&
+                  (resolveMockBaseUrl(env) !== null || env.MARKETING_LIVE_SEND === "1")
+                ) {
+                  const replyReceipt = await socialAdapters
+                    .dispatch({
+                      platform,
+                      action: "dm",
+                      text: rendered.reply,
+                      recipientHandle: normalizedHandle,
+                      isDm: true,
+                      hasRecordedConsent: true,
+                      campaignId: socialCampaignId ?? undefined,
+                      idempotencyKey: `social-auto-reply:${platform}:${normalizedHandle}:${nowMs}`,
+                    })
+                    .catch(() => null);
+                  autoReplyDispatched = Boolean(replyReceipt?.ok);
+                }
+              }
+              const scored = await intakeBridge
+                .scoreAndRecordCandidate({
+                  campaignId: socialCampaignId,
+                  city: socialCity,
+                  targetAppId: socialAppId,
+                  sourcePlatform: platform,
+                  contactIdentifier: `${platform}:${normalizedHandle}`,
+                  identifierKind: "handle",
+                  statedAge: null,
+                  replyOrBioText: text,
+                  explicitPositiveSignal: objectionKey === "ready_to_join" || objectionKey === null,
+                  persist: true,
+                })
+                .catch(() => null);
+              intakeRecorded = Boolean(scored?.candidate);
+            }
+
             analytics.ingestOutreachTelemetry({
               occurredAt: nowMs,
               appId: socialAppId,
-              city: typeof payload.city === "string" ? payload.city : "nyc",
+              city: socialCity,
               channel: platform,
               localDayOfWeek: d.getUTCDay(),
               localHour: d.getUTCHours(),
@@ -3064,12 +3589,26 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
               bounced: 0,
               rateLimited429: 0,
             });
-            eventHub.publish("outreach", { action: "webhook_social", platform, isStop: isStop || isMinorSignal, isMinor: isMinorSignal });
+            eventHub.publish("outreach", {
+              action: "webhook_social",
+              platform,
+              eventType,
+              isStop: isStop || isMinorSignal,
+              isMinor: isMinorSignal,
+              isSpamReport,
+              breakerTripped,
+              connectionAdvanced,
+            });
             return jsonResponse({
               ok: true,
               platform,
+              ...(hasExplicitEventType ? { eventType } : {}),
               isStop: isStop || isMinorSignal,
               ...(isMinorSignal ? { isMinor: true } : {}),
+              ...(isSpamReport ? { isSpamReport: true, breakerTripped } : {}),
+              ...(connectionAdvanced ? { connectionAdvanced: true, enrichedEmail } : {}),
+              ...(objectionKey ? { objection: objectionKey, autoReplyText, autoReplyDispatched } : {}),
+              ...(hasExplicitEventType && intakeRecorded ? { intakeRecorded: true } : {}),
             });
           }
 
@@ -3612,7 +4151,12 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
               });
             }
             const isMinorSignal = text.length > 0 && detectUnderageText(text).isMinor;
-            const isStop = isGlobalOptOutText(text) || eventType.includes("stop") || eventType.includes("opt_out");
+            const isStop =
+              isGlobalOptOutText(text) ||
+              isOutreachRefusalText(text) ||
+              isBareNoRefusalText(text) ||
+              eventType.includes("stop") ||
+              eventType.includes("opt_out");
             const nowMs = clock.now();
             const d = new Date(nowMs);
             let platformSuppression: string | null = null;
@@ -3655,6 +4199,13 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
                 platformHashKey: env.PLATFORM_HASH_KEY,
               });
               platformSuppression = stopRes.platformSuppression;
+              await suppressContactCrossChannel({
+                contactHashes: cancelHashes,
+                phoneE164: normalizedFrom,
+                reason,
+                sourceChannel: "blooio",
+                isMinor: isMinorSignal,
+              });
               compliance.recordHttpOutcome("paid:sms_voice:blooio", { ok: true, stopped: true });
               if (isMinorSignal) {
                 analytics.recordSafetyViolation("teen_violation");
@@ -7396,6 +7947,7 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
               ? async (dispatchInput) => {
                   const res = await socialAdapters.dispatch({
                     platform: dispatchInput.platform as SocialPlatform,
+                    action: dispatchInput.action,
                     text: dispatchInput.text,
                     title: dispatchInput.title,
                     recipientHandle: dispatchInput.recipientHandle,
@@ -7408,6 +7960,8 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
                     ok: res.ok,
                     externalRef: res.externalRef,
                     error: res.ok ? undefined : res.reason,
+                    needsTakeover: res.needsTakeover,
+                    shadowbanned: res.shadowbanned,
                   };
                 }
               : undefined,
@@ -7433,6 +7987,80 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
             { ok: result.allowed, ...result },
             result.allowed ? 200 : 403,
           );
+        }
+        if (method === "POST" && path === "/api/playbooks/linkedin/connect") {
+          const raw = await readJsonBody(request);
+          const rawHandle =
+            typeof raw.handle === "string" && raw.handle.trim()
+              ? raw.handle.trim()
+              : typeof raw.linkedinUrl === "string" && raw.linkedinUrl.trim()
+                ? raw.linkedinUrl.trim()
+                : typeof raw.contactIdentifier === "string" && raw.contactIdentifier.trim()
+                  ? raw.contactIdentifier.trim()
+                  : "";
+          const slug = normalizeLinkedinSlug(rawHandle);
+          if (!slug) {
+            throw new HttpValidationError(400, "REQUIRED_FIELD", "handle or linkedinUrl is required.");
+          }
+          const city = parseCityParam(raw.city ?? "nyc", "city");
+          const message =
+            typeof raw.message === "string" && raw.message.trim()
+              ? raw.message.trim().slice(0, 300)
+              : typeof raw.note === "string" && raw.note.trim()
+                ? raw.note.trim().slice(0, 300)
+                : `Hi — saw your work in ${city.toUpperCase()} and would love to connect.`;
+          const explicitCampaignId =
+            typeof raw.campaignId === "string" && raw.campaignId.trim() ? raw.campaignId.trim() : null;
+          const campaign = explicitCampaignId
+            ? await opts.store.getCampaign(explicitCampaignId)
+            : (await opts.store.listCampaigns({ status: "active", limit: 1 }))[0] ?? null;
+          if (explicitCampaignId && !campaign) {
+            throw new HttpValidationError(404, "NOT_FOUND", `Campaign not found: ${explicitCampaignId}`);
+          }
+          const lockdown = Boolean(raw.lockdown) || campaign?.riskDial === "lockdown";
+          const dryRun = typeof raw.dryRun === "boolean" ? raw.dryRun : false;
+          const result = await dispatchPlatformTouch({
+            store: opts.store,
+            bridge,
+            compliance,
+            clock,
+            env,
+            campaignId: campaign?.id ?? null,
+            platform: "linkedin",
+            city,
+            contactIdentifier: rawHandle,
+            identifierKind: "handle",
+            interactionKind: "connection_note",
+            bodyText: message,
+            isCold: true,
+            lockdown,
+            dryRun,
+            socialDispatch: async (dispatchInput) => {
+              const res = await socialAdapters.dispatch({
+                platform: "linkedin",
+                action: "connect",
+                text: dispatchInput.text,
+                recipientHandle: slug,
+                isDm: false,
+                hasRecordedConsent: true,
+                campaignId: dispatchInput.campaignId ?? undefined,
+                idempotencyKey: `linkedin-connect:${slug}:${clock.now()}`,
+              });
+              return {
+                ok: res.ok,
+                externalRef: res.externalRef,
+                error: res.ok ? undefined : res.reason,
+                needsTakeover: res.needsTakeover,
+                shadowbanned: res.shadowbanned,
+              };
+            },
+          });
+          eventHub.publish("outreach", {
+            action: "linkedin_connect_dispatched",
+            platform: "linkedin",
+            allowed: result.allowed,
+          });
+          return jsonResponse({ ok: result.allowed, handle: slug, ...result }, result.allowed ? 200 : 403);
         }
         if (method === "POST" && path === "/api/playbooks/lint") {
           const body = parsePlaybookLint(await readJsonBody(request));
@@ -7771,7 +8399,9 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
               aspectRatio: "9:16" as const,
             };
             const mediaIdem = `video-render:${asset.id}:${clock.now()}`;
-            if (campaign && campaign.billingArmed) {
+            const allowMockVideo =
+              activeMockBase !== null && env.MARKETING_LIVE_BILLING !== "1" && !deployedEnv;
+            if (campaign && (campaign.billingArmed || allowMockVideo)) {
               mediaReceipt = await paidAdapters.execute("media_video", mediaInput, {
                 spend: spendAuthFromCampaign(campaign, 15, {
                   tier: 3,
@@ -9707,8 +10337,8 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
   if (!compliance.hasConfiguredPublicBaseUrl() && localBind && !isDeployedEnvironment(env)) {
     compliance.setPublicBaseUrl(baseUrl);
   }
-  if (embeddedMock) {
-    await registerEmbeddedWebhooks(embeddedMock.url, baseUrl);
+  if (activeMockBase && !isDeployedEnvironment(env)) {
+    await registerEmbeddedWebhooks(activeMockBase, baseUrl);
   }
   return {
     server,

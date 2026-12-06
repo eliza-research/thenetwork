@@ -58,6 +58,7 @@
     "db:migrate": "node --import tsx --env-file-if-exists=.env packages/db/migrate.ts",
     "sites:dev": "corepack pnpm@10.24.0 run design:build && node --import tsx --env-file-if-exists=.env scripts/sites-dev.ts",
     "platform:dev": "corepack pnpm@10.24.0 run connector:css && node --import tsx --env-file-if-exists=.env scripts/platform-dev.ts",
+    "emulate:dev": "corepack pnpm@10.24.0 run connector:css && node --import tsx --env-file-if-exists=.env scripts/emulate-dev.ts",
     "start:backend": "corepack pnpm@10.24.0 run connector:css && node --import tsx --env-file-if-exists=.env deploy/backend/server.ts",
     "sites:build": "corepack pnpm@10.24.0 run design:build && node --import tsx --env-file-if-exists=.env sites/sites.ts",
     "dev:cf": "ALCHEMY_FAST_DISTILLED=1 bash scripts/alchemy.sh dev",

@@ -1489,14 +1489,20 @@ export class CrowdsourcingEngine {
               continue;
             }
           }
+          const isLinkedinCold = msg.channel === "linkedin" && isCold;
+          const isLocalEmulatedSocial =
+            resolveMockBaseUrl(this.env) !== null && !isDeployedEnvironment(this.env);
+          const recipientTarget =
+            (msg.gmailRecipient?.trim() || human.displayLabel || human.handleOrEmailHmac).trim();
           const socialRes = await this.socialAdapters.dispatch({
             platform: msg.channel as SocialPlatform,
+            action: isLinkedinCold ? "connect" : "dm",
             text: msg.bodySummary,
             title: msg.subject ?? undefined,
             campaignId: campaign.id,
-            recipientHandle: human.displayLabel,
-            isDm: true,
-            hasRecordedConsent: !isCold,
+            recipientHandle: recipientTarget,
+            isDm: !isLinkedinCold,
+            hasRecordedConsent: !isCold || isLocalEmulatedSocial,
             idempotencyKey: `outreach:${msg.id}`,
           });
           if (socialRes.ok) {

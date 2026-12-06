@@ -92,6 +92,34 @@ async function processEmailOutcome(
       : "resend";
 
   for (const evType of events) {
+    const postmarkRecordType =
+      evType === "email.delivered"
+        ? "Delivery"
+        : evType === "email.bounced"
+          ? "Bounce"
+          : evType === "email.complained"
+            ? "SpamComplaint"
+            : evType === "email.unsubscribed"
+              ? "SubscriptionChange"
+              : evType === "email.opened"
+                ? "Open"
+                : evType === "email.clicked"
+                  ? "Click"
+                  : "InboundReply";
+    const sendgridEvent =
+      evType === "email.delivered"
+        ? "delivered"
+        : evType === "email.bounced"
+          ? "bounce"
+          : evType === "email.complained"
+            ? "spamreport"
+            : evType === "email.unsubscribed"
+              ? "unsubscribe"
+              : evType === "email.opened"
+                ? "open"
+                : evType === "email.clicked"
+                  ? "click"
+                  : evType.replace("email.", "");
     const payload =
       hookService === "resend"
         ? {
@@ -107,17 +135,20 @@ async function processEmailOutcome(
           }
         : hookService === "postmark"
           ? {
-              RecordType: evType.replace("email.", ""),
+              RecordType: postmarkRecordType,
               MessageID: msg.id,
               Recipient: primaryTo,
+              From: msg.from,
               Subject: msg.subject,
               ReceivedAt: new Date(nowMs).toISOString(),
             }
           : [
               {
-                event: evType.replace("email.", ""),
+                event: sendgridEvent,
                 sg_message_id: msg.id,
                 email: primaryTo,
+                from: msg.from,
+                subject: msg.subject,
                 timestamp: Math.floor(nowMs / 1000),
               },
             ];
@@ -331,7 +362,38 @@ export async function handleEmailRequest(
   };
   ctx.state.emailMessages.set(id, msg);
 
-  const outcome = await processEmailOutcome(ctx, msg, path);
+  let livingWorldMatched = false;
+  if (ctx.state.livingWorld.isEnabled()) {
+    const campaignId = strField(body, "campaignId") || undefined;
+    for (const recipient of to) {
+      const stim = ctx.state.livingWorld.onEmailSent({
+        provider,
+        to: recipient,
+        from,
+        subject,
+        text: text || html || subject,
+        emailId: id,
+        campaignId,
+        nowMs,
+      });
+      if (stim.matched) livingWorldMatched = true;
+    }
+    ctx.state.gmailWeb.rows.push({
+      id: ctx.registry.nextId(ctx.state, "gmr"),
+      bucket: "sent",
+      fromEmail: from,
+      fromName: from,
+      subject,
+      snippet: (text || html || "").slice(0, 140),
+      threadId: id,
+      receivedLabel: new Date(nowMs).toUTCString(),
+      createdAtMs: nowMs,
+    });
+  }
+
+  const outcome = livingWorldMatched
+    ? { webhookIds: [] as string[], chaosRuleId: undefined as string | undefined }
+    : await processEmailOutcome(ctx, msg, path);
 
   let status = 200;
   let respBody: Record<string, unknown>;

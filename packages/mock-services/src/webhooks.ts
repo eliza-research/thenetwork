@@ -22,11 +22,17 @@ export function getSendGridWebhookPublicKeyPem(): string {
 export function signSendGridPayload(
   timestampSec: number,
   rawBody: string,
-  privateKeyPem?: string,
+  secretOrPrivateKeyPem?: string,
 ): string {
+  const clean = secretOrPrivateKeyPem?.trim();
+  if (clean && !clean.includes("PRIVATE KEY")) {
+    return createHmac("sha256", clean)
+      .update(`${timestampSec}${rawBody}`, "utf8")
+      .digest("base64");
+  }
   const key =
-    privateKeyPem && privateKeyPem.includes("PRIVATE KEY")
-      ? privateKeyPem
+    clean && clean.includes("PRIVATE KEY")
+      ? clean
       : getSendGridKeys().privateKey;
   const signer = createSign("sha256");
   signer.update(`${timestampSec}${rawBody}`, "utf8");
@@ -221,7 +227,7 @@ export class WebhookDispatcher {
     if (service === "blooio") {
       headers[SIGNATURE_HEADER] = signBlooioPayload(sub.secret, wireBody, tsSec);
       headers[DELIVERY_HEADER] = deliveryId;
-    } else if (service === "resend") {
+    } else if (service === "resend" || service === "work_comms") {
       headers["svix-id"] = deliveryId;
       headers["svix-timestamp"] = String(tsSec);
       headers["svix-signature"] = signSvixPayload(sub.secret, deliveryId, tsSec, wireBody);
@@ -249,9 +255,11 @@ export class WebhookDispatcher {
       headers["x-twilio-email-event-webhook-timestamp"] = String(tsSec);
       headers["x-twilio-email-event-webhook-signature"] = signSendGridPayload(tsSec, wireBody, sub.secret);
     } else if (service === "postmark") {
-      headers["x-postmark-signature"] = createHmac("sha256", sub.secret)
+      const pmHex = createHmac("sha256", sub.secret)
         .update(wireBody)
         .digest("hex");
+      headers["x-postmark-signature"] = pmHex;
+      headers["x-webhook-signature"] = `sha256=${pmHex}`;
     } else if (service === "rentahuman") {
       headers["x-rentahuman-signature"] = signGenericHmacPayload(sub.secret, wireBody);
       headers["x-webhook-signature"] = headers["x-rentahuman-signature"];

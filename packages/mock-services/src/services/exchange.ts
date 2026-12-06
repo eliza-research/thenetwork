@@ -103,6 +103,21 @@ export async function handleExchangeRequest(
   const l2 = getLayer2State(ctx.state);
   const nowMs = ctx.registry.clock.now();
 
+  const rl = ctx.chaos.checkRateLimit(ctx.state.sessionId, "exchange", `${method}:${path}`, path, nowMs, {
+    limit: 120,
+    windowMs: 60_000,
+  });
+  if (!rl.result.allowed) {
+    return {
+      service: "exchange",
+      response: jsonResponse({ ok: false, error: "rate_limit_exceeded" }, 429, {
+        "retry-after": String(rl.result.retryAfterSec),
+      }),
+      rateLimit: { limit: rl.result.limit, remaining: rl.result.remaining, resetAtSec: rl.result.resetAtSec },
+      chaosApplied: rl.chaosRuleId,
+    };
+  }
+
   // ── 1. StreetEasy ───────────────────────────────────────────────────────
   if (path === "/exchange/streeteasy/v1/listings" && method === "GET") {
     const listings = filterListings(l2.exchangeListings.values(), "streeteasy", url);
@@ -346,6 +361,15 @@ export async function handleExchangeRequest(
       fromEmail: strField(body, "email", "applicant@ntwrk.local"),
       message: strField(body, "message", "Hello, replying to your Craigslist post."),
     });
+    if (ctx.state.livingWorld.isEnabled()) {
+      ctx.state.livingWorld.onExchangeInquiry({
+        site: "craigslist",
+        listingId,
+        sellerIdentifier: listing.contactEmail || listingId,
+        message: action.message,
+        nowMs,
+      });
+    }
     const deliveries = await ctx.webhooks.dispatch(ctx.state, "exchange", "exchange.reply", {
       type: "exchange.reply",
       site: "craigslist",

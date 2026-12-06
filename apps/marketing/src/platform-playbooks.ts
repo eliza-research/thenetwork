@@ -21,12 +21,14 @@ import {
 } from "./constants.ts";
 import { checkContactEmailFence, type NetworkCoreBridge } from "./network-bridge.ts";
 import {
+  canonicalHandleValues,
   createMarketingLeakGuard,
   evaluateContactHygiene,
   evaluatePlatformTouchPolicy,
   isLocalQuietHours,
   keyedContactHash,
   MAX_PLATFORM_REPORT_RISK,
+  normalizeLinkedinSlug,
   PolicyViolationError,
 } from "./policy.ts";
 import type { MarketingStore } from "./store.ts";
@@ -853,13 +855,14 @@ export interface DispatchPlatformTouchInput {
   readonly dryRun?: boolean;
   readonly socialDispatch?: (req: {
     platform: OutreachPlaybookPlatform;
+    action?: "post" | "dm" | "connect" | "comment";
     text: string;
     title?: string;
     recipientHandle?: string;
     isDm: boolean;
     hasRecordedConsent: boolean;
     campaignId?: string | null;
-  }) => Promise<{ ok: boolean; externalRef?: string | null; error?: string }>;
+  }) => Promise<{ ok: boolean; externalRef?: string | null; error?: string; needsTakeover?: boolean; shadowbanned?: boolean }>;
   readonly gmailLocal?: {
     dispatch(req: {
       to: string;
@@ -902,11 +905,18 @@ export async function dispatchPlatformTouch(
   const identifierKind = input.identifierKind ?? "handle";
   const normalizedHandle =
     identifierKind === "handle"
-      ? input.contactIdentifier
-          .trim()
-          .toLowerCase()
-          .replace(new RegExp(`^${input.platform}:`), "")
-          .replace(/^@+/, "")
+      ? (input.platform === "linkedin"
+          ? normalizeLinkedinSlug(input.contactIdentifier) ??
+            input.contactIdentifier
+              .trim()
+              .toLowerCase()
+              .replace(/^linkedin:/, "")
+              .replace(/^@+/, "")
+          : input.contactIdentifier
+              .trim()
+              .toLowerCase()
+              .replace(new RegExp(`^${input.platform}:`), "")
+              .replace(/^@+/, ""))
       : "";
   const contactHash = keyedContactHash(
     identifierKind,
@@ -917,12 +927,11 @@ export async function dispatchPlatformTouch(
     new Set(
       [
         contactHash,
-        identifierKind === "handle" && normalizedHandle
-          ? keyedContactHash("handle", `${input.platform}:${normalizedHandle}`, env)
-          : null,
-        identifierKind === "handle" && normalizedHandle
-          ? keyedContactHash("handle", `${input.platform}:@${normalizedHandle}`, env)
-          : null,
+        ...(identifierKind === "handle"
+          ? canonicalHandleValues(input.contactIdentifier, input.platform)
+              .map((val) => keyedContactHash("handle", val, env))
+              .filter((h): h is string => Boolean(h))
+          : []),
       ].filter((h): h is string => Boolean(h)),
     ),
   );
@@ -1138,12 +1147,31 @@ export async function dispatchPlatformTouch(
       }
       externalRef = res.externalRef ?? res.messageId ?? res.draftId ?? res.externalId ?? null;
     } else if (input.socialDispatch) {
+      const normalizedKind = input.interactionKind.trim().toLowerCase();
+      const isLinkedinConnect =
+        input.platform === "linkedin" &&
+        (normalizedKind === "connection_note" ||
+          normalizedKind === "connect" ||
+          normalizedKind === "connection_request" ||
+          normalizedKind === "add_connection");
+      const isDmTouch = !isLinkedinConnect && normalizedKind.includes("dm");
+      const action: "post" | "dm" | "connect" | "comment" = isLinkedinConnect
+        ? "connect"
+        : isDmTouch
+          ? "dm"
+          : normalizedKind.includes("comment") || normalizedKind.includes("reply")
+            ? "comment"
+            : "post";
       const res = await input.socialDispatch({
         platform: input.platform,
+        action,
         text: input.bodyText,
         title: input.subject,
-        recipientHandle: input.contactIdentifier,
-        isDm: input.interactionKind.includes("dm"),
+        recipientHandle:
+          input.platform === "linkedin" && normalizedHandle
+            ? normalizedHandle
+            : input.contactIdentifier,
+        isDm: isDmTouch,
         hasRecordedConsent: !isCold,
         campaignId: input.campaignId ?? null,
       });

@@ -205,6 +205,8 @@ export async function handleDatingWeb(
                 <option value="nyc"${city === "nyc" ? " selected" : ""}>NYC</option>
                 <option value="sf"${city === "sf" ? " selected" : ""}>SF</option>
                 <option value="la"${city === "la" ? " selected" : ""}>LA</option>
+                <option value="chicago"${city === "chicago" ? " selected" : ""}>Chicago</option>
+                <option value="miami"${city === "miami" ? " selected" : ""}>Miami</option>
               </select></label>
               <button type="submit">Filter</button>
             </form>

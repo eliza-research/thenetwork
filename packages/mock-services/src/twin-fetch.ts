@@ -617,7 +617,7 @@ export const BUILTIN_TWIN_REWRITE_RULES: readonly TwinFetchRewriteRule[] = [
     rewrite: (u, base) =>
       u.pathname === "/graphql"
         ? `${base}/jobs/wellfound/graphql${u.search}`
-        : `${base}/web/wellfound${suffix(u)}`,
+        : `${base}/web/linkedin/jobs${u.search}`,
   },
   {
     id: "jobs_yc_workatastartup",

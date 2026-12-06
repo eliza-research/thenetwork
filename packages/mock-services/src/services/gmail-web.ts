@@ -720,6 +720,19 @@ export async function handleGmailWebRequest(
       receivedLabel: new Date(nowMs).toUTCString(),
       createdAtMs: nowMs,
     });
+    if (ctx.state.livingWorld.isEnabled()) {
+      for (const recipient of to) {
+        ctx.state.livingWorld.onEmailSent({
+          provider: "gmail_web",
+          to: recipient,
+          from: account,
+          subject,
+          text: bodyText || bodyHtml || subject,
+          emailId: threadId,
+          nowMs,
+        });
+      }
+    }
     return {
       service: "gmail_web",
       response: jsonResponse({ ok: true, threadId, record: rec }, 200),
@@ -746,7 +759,7 @@ export async function handleGmailWebRequest(
     let activeFault = ctx.state.gmailWeb.fault;
     let chaosRuleId: string | undefined;
     if (activeFault === "none") {
-      const captchaRule = ctx.chaos.domainFaultOf("gmail_web", path, nowMs, "captcha_wave");
+      const captchaRule = ctx.chaos.domainFaultOf("gmail_web", path, nowMs, "captcha_wave", ctx.state.sessionId);
       if (captchaRule) {
         const rng = ctx.registry.forkRng(ctx.state, "gmail_captcha", slot, nowMs, ctx.state.seq);
         if (rng.bool(Math.max(0, Math.min(1, captchaRule.fault.probability)))) {
