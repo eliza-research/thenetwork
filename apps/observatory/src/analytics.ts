@@ -608,7 +608,7 @@ function isSliceResult(data: unknown): data is SliceResult {
 
 function escapeCsvCell(value: unknown): string {
   const raw = value === null || value === undefined ? "" : maskPii(String(value));
-  const safe = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+  const safe = /^(?:\s*[=+\-@]|[\t\r])/.test(raw) ? `'${raw}` : raw;
   return /[",\n\r]/.test(safe) ? `"${safe.replaceAll('"', '""')}"` : safe;
 }
 
