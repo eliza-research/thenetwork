@@ -1402,6 +1402,7 @@ export interface Consent { answer: YesNo; why: ConsentWhy }
 const TIME_AHEAD = /^\s*(?:(?:do|make|on|at|for|the|that|this|until|till|before|after)\s+)*(?:(?:sun|mon|tues?|wed(?:nes)?|thu(?:rs?)?|fri|sat(?:ur)?)(?:day)?s?\b|first\b|second\b|third\b|last one\b|1st\b|2nd\b|3rd\b|option\b|\d{1,2}(?::\d\d)?\s*(?:am|pm)?\b|mornings?\b|afternoons?\b|evenings?\b|nights?\b|weekends?\b|weekdays?\b|[abc]\b(?!\s+\w{3,}))/;
 /** "No" as a refusal: alone, before punctuation, or before these words. "No heavy networking" is not a refusal. */
 const NO_NEXT = "thanks|thank|thx|ty|gracias|sorry|lo siento|i|i'm|im|i'd|i've|i'll|way|can|cannot|can't|cant|not|nope|lol|lmao|haha|unfortunately|wait|actually|really|man|dude|for|to that|to this|this|that|sunday|monday|tuesday|wednesday|thursday|friday|saturday|we|you|it|just|nah|sir|ma'am|go|chance|interest|deal|puedo|quiero|voy|creo|me|por ahora|esta vez|hoy";
+const AVOIDED_PLACE = String.raw` (?:go to|meet (?:at|in)|do|at|in) (?:(?:the|a) )?(?:bar|brewery|cafe|club|park|restaurant)s?\b`;
 const REFUSAL_RX: RegExp[] = [
   new RegExp(`(?:^|[^\\w'])no+(?=\\s*$|\\s*[^\\w\\s']|\\s+(?:${NO_NEXT})\\b)`),
   /\b(?:that'?s a|it'?s a|gonna be a|answer is a?|hard) no\b/,
@@ -1413,7 +1414,7 @@ const REFUSAL_RX: RegExp[] = [
   /\b(?:absolutely|definitely|certainly|probably|def|totally|hell|of course|surely|really|actually|sadly|unfortunately|regrettably) (?:not|no)\b(?!\s+(?:at\s+all\s+|\w+\s+)?(?:sure|certain)\b)/,
   /\b(?:claro|por supuesto|obvio|desde luego) que no\b/,
   /\b(?:(?:i'?m|i am)\s+)?afraid not\b|\bregrettably\b|\bi cannot attend\b|\bunable to attend\b|\bi (?:will not|won'?t) be able to\b/,
-  /\b(?:i'?d |i would )?rather not\b/,
+  new RegExp(String.raw`\b(?:i'?d |i would )?rather not\b(?!${AVOIDED_PLACE})`),
   /\b(?:don'?t|do not) think (?:i can|i could|i'?ll make it|i'?ll be able)\b/,
   /\b(?:don'?t|do not|doesn'?t) (?:think so|want to|wanna|feel like it|really want|have (?:time|the time|room|the bandwidth)|need)\b/,
   /\b(?:i'?m|im|i am) (?:not|no longer) (?:in|down|up for (?:it|that)|interested|free|available|keen|able|looking)\b/,
@@ -1436,6 +1437,7 @@ const AFFIRM_RX = /(?:^|[^\w'])(?:yes+|yess+|yeah+|yea|yah|yep|yup|yessir|aye|su
 const AFFIRM_NEG_BEFORE = /\b(?:not|never|don'?t|didn'?t|wouldn'?t|won'?t|isn'?t)\s+(?:\w+\s+)?$/;
 const HEDGE_RX = /\b(?:maybe|perhaps|possibly|probably|might|could be|not sure|unsure|idk|i don'?t know|dunno|no idea|let me (?:check|think|see|get back|look)|i'?ll (?:check|think|see|let you know|get back)|who is (?:it|this|that|he|she|they)|who'?s (?:it|this|that)|what'?s (?:it|this) about|depends|kinda|sort of|i guess|we'?ll see|tbd|on the fence|torn|not (?:at all |\w+ )?certain|hard to say|remind me|need to check|have to check|tal vez|talvez|quizas|quiza|a lo mejor|no se|puede ser|depende|lo pienso|dejame (?:ver|pensar)|ya veremos|no estoy segur[oa])\b|^\s*\?+\s*$/;
 const COND_RX = /\b(?:only if|only with|only when|only for|as long as|so long as|provided(?: that)?|unless|depends on|on (?:the )?condition|assuming|but only|(?:but|just|though) not (?:with|alone)|not alone with|not with (?:him|her|them)(?! (?:anymore|any more))|but not (?:him|her|them)|but not w\/ (?:him|her|them)|but without (?:him|her|them|a man|a woman)|but not (?:for|as) (?:dating|a date|romance)|but not at (?:my|our|your|his|her|their) (?:place|home|house|apartment)|but not at (?:(?:the|a|an) )?(?:park|bar|beach|restaurant|cafe|club|library|museum|theater|theatre|gym|pool|market|garden|plaza|home|work|office|school|hotel|movies|cinema)|pero no con|if and only|as long|solo si|solo con|siempre que|siempre y cuando|con tal (?:de )?que|if (?:it'?s|its|it is|they|she|he|there|the|you|i|we|that|this|someone|nobody|no one|everyone|it|a|an|my|their|his|her))\b|(?:^|[\s,.!])si\s+(?!(?:claro|gracias|porfa|por favor|me apunto|dale|va|perfecto|pero)\b)[a-z]/;
+const RATHER_NOT_PLACE = new RegExp(String.raw`\brather not${AVOIDED_PLACE}`);
 const COUNTER_RX = /\b(?:different (?:day|time|week)|another (?:day|time|week)|next week|later (?:in the week|this month|on)|reschedule|instead|rain ?check|some other (?:day|time)|(?:can|could) we find (?:a different|another) (?:day|time)|how about|what about|later date|the week after|push it|otro dia|otra fecha|otra hora|mas adelante|la proxima|otra vez|la semana que viene|la proxima semana)\b/;
 /** "No problem", "no worries", "no rush", "no plans", "no doubt": not refusals. */
 const HARMLESS_NO = /\bno (?:problem|prob|probs|worries|worry|rush|pressure|biggie|doubt|plans?|stress|sweat|complaints|te preocupes)\b/g;
@@ -1498,7 +1500,7 @@ function consentScan(body: string): Consent & { separateYes?: boolean } {
         else if (/^down/.test(word) && /\bfeel(?:ing)?\s*$/.test(before)) { /* "feeling down" */ }
         else affirmAt = Math.min(affirmAt, at + am.index);
       }
-      if (COND_RX.test(x)) cond = true;
+      if (COND_RX.test(x) || RATHER_NOT_PLACE.test(x)) cond = true;
       if (HEDGE_RX.test(x)) hedge = true;
       const alternative = COUNTER_RX.exec(x);
       if (alternative) counterAt = Math.min(counterAt, at + alternative.index);

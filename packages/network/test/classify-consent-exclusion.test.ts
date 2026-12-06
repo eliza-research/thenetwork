@@ -32,6 +32,14 @@ describe("consent exclusion conditions", () => {
       "Sure, not with her",
       "Yes, but not at the park",
       "Yes, but not at a bar",
+      "yes but I'd rather not go to a bar",
+      "Yes, I'd rather not meet in a bar",
+      "Sure, but I'd rather not meet at the park",
+      "Yes, but I would rather not do bars",
+      "Yes, but rather not at a club",
+      "Sure, rather not in a restaurant",
+      "Yes, but I'd rather not meet at a cafe",
+      "Sure, I'd rather not go to the brewery",
       "Yes, but without him",
       "Yes, but not him",
       "Yes but not w/ him",
@@ -47,6 +55,8 @@ describe("consent exclusion conditions", () => {
     expect(consentOf("Yes")).toEqual({ answer: "yes", why: "affirm" });
     expect(consentOf("I'm not with him anymore. Yes!")).toEqual({ answer: "yes", why: "affirm" });
     expect(consentOf("No, not with him")).toEqual({ answer: "no", why: "refusal" });
+    expect(consentOf("No, I'd rather not go to a bar")).toEqual({ answer: "no", why: "refusal" });
+    expect(consentOf("Yes, but I'd rather not")).toEqual({ answer: "no", why: "refusal" });
     const options = [{ key: "thu", label: "Thursday", start: 1, end: 2 }, { key: "fri", label: "Friday", start: 3, end: 4 }];
     const timed = parseProbeReply("Yes, but not Friday", options);
     expect(timed.answer).toBe("yes");
