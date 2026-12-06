@@ -1,5 +1,6 @@
 import { jsonResponse, parseJsonBody, strField, type ServiceContext, type ServiceResult } from "../http-helpers.ts";
 import type { GmailWebFaultKind, GmailWebRowRecord, GmailWebSentRecord } from "../state.ts";
+import { onCitizenOutboundTouch, resolveCitizen } from "./citizens.ts";
 
 function escapeHtml(raw: string): string {
   return raw
@@ -720,11 +721,57 @@ export async function handleGmailWebRequest(
       receivedLabel: new Date(nowMs).toUTCString(),
       createdAtMs: nowMs,
     });
+    const webhookIds: string[] = [];
+    for (const addr of to) {
+      const citizen = resolveCitizen(ctx.state, { email: addr });
+      if (!citizen) continue;
+      const touch = onCitizenOutboundTouch(ctx, {
+        surface: "gmail",
+        citizen,
+        senderEmail: account,
+        subject,
+        text: bodyText,
+        html: bodyHtml,
+      });
+      if (touch.immediateEmailOutcome === "hard_bounce" || touch.immediateEmailOutcome === "soft_bounce") {
+        const isSoft = touch.immediateEmailOutcome === "soft_bounce";
+        ctx.state.gmailWeb.rows.push({
+          id: ctx.registry.nextId(ctx.state, "gmr"),
+          bucket: "bounce",
+          fromEmail: "mailer-daemon@googlemail.com",
+          fromName: "Mail Delivery Subsystem",
+          subject: isSoft
+            ? `Delivery Status Notification (Delay) — ${subject}`
+            : `Delivery Status Notification (Failure) — ${subject}`,
+          snippet: isSoft
+            ? `Temporary mailbox error delivering to ${addr}. Will retry.`
+            : `550 5.1.1 Address not found. Your message wasn't delivered to ${addr}.`,
+          threadId,
+          receivedLabel: new Date(nowMs).toUTCString(),
+          bouncedRecipient: addr,
+          kind: "bounce",
+          createdAtMs: nowMs,
+        });
+        const deliveries = await ctx.webhooks.dispatch(ctx.state, "resend", isSoft ? "email.delivery_delayed" : "email.bounced", {
+          type: isSoft ? "email.delivery_delayed" : "email.bounced",
+          created_at: new Date(nowMs).toISOString(),
+          data: {
+            email_id: threadId,
+            from: account,
+            to: [addr],
+            subject,
+            bounce_type: isSoft ? "soft" : "hard",
+          },
+        });
+        for (const d of deliveries) webhookIds.push(d.deliveryId);
+      }
+    }
     return {
       service: "gmail_web",
       response: jsonResponse({ ok: true, threadId, record: rec }, 200),
       requestSummary: { slot, toCount: to.length, subjectLen: subject.length },
       responseSummary: { threadId, sentCount: ctx.state.gmailWeb.sent.length },
+      ...(webhookIds.length ? { webhookTriggered: webhookIds } : {}),
     };
   }
 

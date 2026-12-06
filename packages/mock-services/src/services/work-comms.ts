@@ -1,13 +1,3 @@
-/**
- * Stateful Work-Comms Digital Twin (`work-comms`) for `packages/mock-services`.
- *
- * Emulates:
- * - Work-intro email delivery & bounce simulation (`/work-comms/work-email/send`, `/work-comms/work-email/bounce`, `/work-comms/work-email/sent`, `/work-comms/emails`)
- * - Video meeting scheduling & rescheduling (`/work-comms/video/meetings`, `/work-comms/meetings`)
- * - Daily.co REST rooms API (`/work-comms/v1/rooms`, `/work-comms/video/v1/rooms`)
- *
- * Strictly deterministic: uses `ctx.registry.clock.now()` and `ctx.registry.nextId(...)` only.
- */
 import {
   jsonResponse,
   parseJsonBody,
@@ -20,6 +10,7 @@ import type {
   WorkCommsEmailRecord,
   WorkCommsMeetingRecord,
 } from "../state.ts";
+import { onCitizenOutboundTouch, resolveCitizen } from "./citizens.ts";
 
 function normalizeEmailList(value: unknown): string[] {
   if (typeof value === "string") {
@@ -139,17 +130,42 @@ export async function handleWorkCommsRequest(
     }
 
     const id = ctx.registry.nextId(ctx.state, "wem");
-    const bounced =
+    const fromAddr = typeof body.from === "string" && body.from.trim() ? body.from.trim() : "intros@peon.biz";
+    const textBody = typeof body.text === "string" ? body.text : undefined;
+    const htmlBody = typeof body.html === "string" ? body.html : undefined;
+    let citizenBounceType: "hard" | "soft" | undefined;
+    for (const addr of dedupedTo) {
+      const citizen = resolveCitizen(ctx.state, { email: addr });
+      if (!citizen) continue;
+      const touch = onCitizenOutboundTouch(ctx, {
+        surface: "work_email",
+        citizen,
+        senderEmail: fromAddr,
+        subject,
+        text: textBody,
+        html: htmlBody,
+        emailId: id,
+      });
+      if (touch.immediateEmailOutcome === "hard_bounce") {
+        citizenBounceType = "hard";
+      } else if (touch.immediateEmailOutcome === "soft_bounce" && !citizenBounceType) {
+        citizenBounceType = "soft";
+      }
+    }
+    const hardBounced =
       body.simulateBounce === true ||
-      dedupedTo.some((addr) => wc.bouncedRecipients.has(addr.toLowerCase()));
+      dedupedTo.some((addr) => wc.bouncedRecipients.has(addr.toLowerCase())) ||
+      citizenBounceType === "hard";
+    const softBounced = !hardBounced && citizenBounceType === "soft";
+    const bounced = hardBounced || softBounced;
     const record: WorkCommsEmailRecord = {
       id,
       to: dedupedTo,
       cc: ccList,
-      from: typeof body.from === "string" && body.from.trim() ? body.from.trim() : "intros@peon.biz",
+      from: fromAddr,
       subject,
-      ...(typeof body.text === "string" ? { text: body.text } : {}),
-      ...(typeof body.html === "string" ? { html: body.html } : {}),
+      ...(textBody !== undefined ? { text: textBody } : {}),
+      ...(htmlBody !== undefined ? { html: htmlBody } : {}),
       ...(typeof body.oppId === "string"
         ? { oppId: body.oppId }
         : typeof body.opportunityId === "string"
@@ -157,18 +173,37 @@ export async function handleWorkCommsRequest(
           : {}),
       ...(typeof body.app === "string" ? { app: body.app } : {}),
       ...(idempotencyKey ? { idempotencyKey } : {}),
-      status: bounced ? "bounced" : "sent",
+      status: hardBounced ? "bounced" : softBounced ? "soft_bounced" : "sent",
       createdAtMs: nowMs,
       ...(bounced
         ? {
             bouncedAtMs: nowMs,
-            bounceReason: typeof body.bounceReason === "string" ? body.bounceReason : "hard_bounce",
+            bounceType: hardBounced ? "hard" : "soft",
+            bounceReason:
+              typeof body.bounceReason === "string"
+                ? body.bounceReason
+                : hardBounced
+                  ? "hard_bounce"
+                  : "soft_bounce_mailbox_busy",
           }
         : {}),
     };
     wc.emails.push(record);
     wc.emailsById.set(id, record);
     if (idempotencyKey) wc.emailsByIdempotency.set(idempotencyKey, record);
+
+    const webhookIds: string[] = [];
+    if (bounced) {
+      const deliveries = await ctx.webhooks.dispatch(ctx.state, "work_comms", "email.bounced", {
+        type: "email.bounced",
+        id,
+        to: dedupedTo,
+        bounceType: hardBounced ? "hard" : "soft",
+        reason: record.bounceReason,
+        timestampMs: nowMs,
+      });
+      for (const d of deliveries) webhookIds.push(d.deliveryId);
+    }
 
     return {
       service: "work_comms",
@@ -183,10 +218,73 @@ export async function handleWorkCommsRequest(
         sentAt: nowMs,
         sentAtIso: new Date(nowMs).toISOString(),
         bounced,
+        ...(record.bounceType ? { bounceType: record.bounceType } : {}),
         ...(record.bounceReason ? { bounceReason: record.bounceReason } : {}),
       }),
       requestSummary: { toCount: dedupedTo.length, oppId: record.oppId },
       responseSummary: { id, status: record.status },
+      ...(webhookIds.length ? { webhookTriggered: webhookIds } : {}),
+    };
+  }
+
+  if (sub === "/work-email/reply" && req.method === "POST") {
+    const body = await parseJsonBody(req);
+    if (!body) {
+      return {
+        service: "work_comms",
+        response: jsonResponse({ ok: false, error: "invalid_json" }, 400),
+      };
+    }
+    const emailId = typeof body.emailId === "string" ? body.emailId : typeof body.id === "string" ? body.id : undefined;
+    const from = typeof body.from === "string" ? body.from.trim() : "";
+    const text = typeof body.text === "string" ? body.text : "";
+    const autoReply = body.autoReply === true;
+    const rec =
+      (emailId ? wc.emailsById.get(emailId) : undefined) ??
+      (from ? [...wc.emails].reverse().find((e) => e.to.some((t) => t.toLowerCase() === from.toLowerCase())) : undefined);
+    if (!from || !text) {
+      return {
+        service: "work_comms",
+        response: jsonResponse({ ok: false, error: "missing_from_or_text" }, 400),
+      };
+    }
+    const replyId = ctx.registry.nextId(ctx.state, "wrep");
+    const kindRaw = typeof body.kind === "string" ? body.kind.trim().toLowerCase() : "";
+    const kind: "reply" | "ooo" | "stop" | "minor" =
+      kindRaw === "ooo" || autoReply
+        ? "ooo"
+        : kindRaw === "stop"
+          ? "stop"
+          : kindRaw === "minor"
+            ? "minor"
+            : "reply";
+    const reply = {
+      id: replyId,
+      from,
+      subject: typeof body.subject === "string" && body.subject.trim() ? body.subject.trim() : `Re: ${rec?.subject ?? "Work intro"}`,
+      text,
+      kind,
+      receivedAtMs: nowMs,
+    };
+    if (rec) {
+      rec.replies = rec.replies ?? [];
+      rec.replies.push(reply);
+    }
+    const evType = autoReply ? "email.ooo" : "email.replied";
+    const deliveries = await ctx.webhooks.dispatch(ctx.state, "work_comms", evType, {
+      type: evType,
+      id: replyId,
+      emailId: rec?.id ?? emailId ?? null,
+      from,
+      text,
+      autoReply,
+      timestampMs: nowMs,
+    });
+    return {
+      service: "work_comms",
+      response: jsonResponse({ ok: true, id: replyId, emailId: rec?.id ?? null, reply, deliveries: deliveries.length }, 201),
+      responseSummary: { id: replyId, evType },
+      ...(deliveries.length ? { webhookTriggered: deliveries.map((d) => d.deliveryId) } : {}),
     };
   }
 
@@ -462,6 +560,45 @@ export async function handleWorkCommsRequest(
         responseSummary: { count: meetings.length },
       };
     }
+  }
+
+  const meetingRsvpMatch = /^\/(?:video\/)?meetings\/([^/]+)\/rsvp$/.exec(sub);
+  if (meetingRsvpMatch && req.method === "POST") {
+    const meetingId = decodeURIComponent(meetingRsvpMatch[1]!);
+    const existing = wc.meetings.get(meetingId);
+    if (!existing) {
+      return {
+        service: "work_comms",
+        response: jsonResponse({ ok: false, error: "meeting_not_found" }, 404),
+      };
+    }
+    const body = await parseJsonBody(req);
+    const participant = typeof body?.participant === "string" ? body.participant.trim() : "";
+    const rawStatus = typeof body?.status === "string" ? body.status.trim().toLowerCase() : "accepted";
+    const status =
+      rawStatus === "declined" || rawStatus === "tentative" ? rawStatus : ("accepted" as const);
+    if (!participant) {
+      return {
+        service: "work_comms",
+        response: jsonResponse({ ok: false, error: "missing_participant" }, 400),
+      };
+    }
+    existing.rsvps = existing.rsvps ?? {};
+    existing.rsvps[participant] = status;
+    existing.updatedAtMs = nowMs;
+    const deliveries = await ctx.webhooks.dispatch(ctx.state, "work_comms", "meeting.rsvp", {
+      type: "meeting.rsvp",
+      meetingId,
+      participant,
+      status,
+      timestampMs: nowMs,
+    });
+    return {
+      service: "work_comms",
+      response: jsonResponse({ ok: true, meetingId, participant, status, rsvps: existing.rsvps }, 200),
+      responseSummary: { meetingId, participant, status },
+      ...(deliveries.length ? { webhookTriggered: deliveries.map((d) => d.deliveryId) } : {}),
+    };
   }
 
   const meetingMatch = /^\/(?:video\/)?meetings\/([^/]+)$/.exec(sub);

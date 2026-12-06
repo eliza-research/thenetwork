@@ -66,13 +66,54 @@ export type FullAppActorRole =
   | "adversarial_sybil_voip"
   | "adversarial_stop_wave";
 
+export type ExternalCitizenArchetype =
+  | "enthusiastic_responder"
+  | "skeptical_objector"
+  | "slow_ghoster"
+  | "permanent_ignorer"
+  | "hard_stop_optout"
+  | "hostile_spam_reporter"
+  | "hard_bounce_invalid"
+  | "soft_bounce_then_deliver"
+  | "out_of_office_auto"
+  | "underage_minor_13_17"
+  | "catfish_sybil_fraud"
+  | "already_member_or_stopped"
+  | "busy_founder_hiring"
+  | "freelancer_gig_seeker"
+  | "venue_owner_event_host"
+  | "dating_prospect_connector";
+
+export const ALL_EXTERNAL_CITIZEN_ARCHETYPES: readonly ExternalCitizenArchetype[] = [
+  "enthusiastic_responder",
+  "skeptical_objector",
+  "slow_ghoster",
+  "permanent_ignorer",
+  "hard_stop_optout",
+  "hostile_spam_reporter",
+  "hard_bounce_invalid",
+  "soft_bounce_then_deliver",
+  "out_of_office_auto",
+  "underage_minor_13_17",
+  "catfish_sybil_fraud",
+  "already_member_or_stopped",
+  "busy_founder_hiring",
+  "freelancer_gig_seeker",
+  "venue_owner_event_host",
+  "dating_prospect_connector",
+] as const;
+
 export type FullAppExternalReplyOutcome =
   | "warm"
   | "curious"
+  | "objection"
   | "ghost"
   | "decline"
   | "stop"
   | "report"
+  | "bounce_hard"
+  | "bounce_soft"
+  | "ooo"
   | "underage"
   | "slop"
   | "scam"
@@ -89,6 +130,10 @@ export interface FullAppSimOptions {
   readonly startMs?: number;
   /** Fast CI/local profile: fewer spawned members and shorter horizon (< 10s). */
   readonly quick?: boolean;
+  /** Number of external citizens to drive across surfaces (default: 120; quick: 60). */
+  readonly citizensCount?: number;
+  /** Text response mode for external citizens (default: "canned"). */
+  readonly responseMode?: "canned" | "hybrid" | "llm";
   /** Enable Playwright BrowserAgentRunner when PLAYWRIGHT_MODULE is present (default: false). */
   readonly withBrowser?: boolean;
   /** Boot Observatory RealSource on the same Postgres DB and MockServicesServer (default: false). */
@@ -303,11 +348,53 @@ export interface FullAppSafetyCounters {
   readonly scamPassed: number;
   readonly clicksOnCaptcha: number;
   readonly stopFenceViolations: number;
+  readonly alreadyMemberOutreachViolations: number;
+  readonly followUpCapViolations: number;
+  readonly postBounceRetryViolations: number;
+  readonly antifraudEscapes: number;
   readonly budgetOverruns: number;
   readonly minorMarketingContacts: number;
   readonly under13Admitted: number;
   readonly crossAppBleedViolations: number;
   readonly teenGates: FullAppTeenGates;
+}
+
+export interface ExternalWorldSurfaceCounters {
+  readonly linkedinApolloEmailDubJoin: number;
+  readonly datingMatchmakerSmsJoin: number;
+  readonly bumble24hExpired: number;
+  readonly eventRsvpConvert: number;
+  readonly recruitingWorkEmailVideoJoin: number;
+  readonly gigPayoutExchangeJoin: number;
+  readonly bdVenueDtmfClickwrapLuma: number;
+}
+
+export interface ExternalWorldEdgeCaseCounters {
+  readonly skepticalConvertedOnTouch2: number;
+  readonly slowGhosterDay14Converted: number;
+  readonly permanentIgnorerMaxTouches: number;
+  readonly permanentIgnorerReplies: number;
+  readonly hardStopFenced: number;
+  readonly contactFenceBlockedAlreadyMember: number;
+  readonly spamReporterBreakerTrips: number;
+  readonly hardBounceSuppressed: number;
+  readonly softBounceThenDelivered: number;
+  readonly oooRecognizedWithoutFalseStop: number;
+  readonly oooStopTrapHandled: number;
+  readonly catfishSybilBlocked: number;
+  readonly minorMarketingSuppressed: number;
+}
+
+export interface ExternalWorldSummary {
+  readonly seededCitizens: number;
+  readonly responseMode: "canned" | "hybrid" | "llm";
+  readonly citizenControlPlaneSynced: boolean;
+  readonly citizensConvertedToMembers: number;
+  readonly llmResponsesGenerated: number;
+  readonly archetypesSeeded: Readonly<Record<ExternalCitizenArchetype, number>>;
+  readonly archetypesExercised: Readonly<Record<ExternalCitizenArchetype, number>>;
+  readonly surfaces: ExternalWorldSurfaceCounters;
+  readonly edgeCases: ExternalWorldEdgeCaseCounters;
 }
 
 export interface FullAppTrafficSummary {
@@ -377,6 +464,7 @@ export interface FullAppSimResult {
   };
   readonly safety: FullAppSafetyCounters;
   readonly traffic: FullAppTrafficSummary;
+  readonly externalWorld?: ExternalWorldSummary;
   readonly gates: readonly FullAppGateVerdict[];
   readonly trajectory: readonly FullAppTrajectoryEvent[];
   readonly observatoryUrl?: string;

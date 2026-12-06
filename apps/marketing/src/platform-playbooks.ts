@@ -857,6 +857,9 @@ export interface DispatchPlatformTouchInput {
     title?: string;
     recipientHandle?: string;
     isDm: boolean;
+    isConnectionRequest?: boolean;
+    interactionKind?: string;
+    matchId?: string;
     hasRecordedConsent: boolean;
     campaignId?: string | null;
   }) => Promise<{ ok: boolean; externalRef?: string | null; error?: string }>;
@@ -1030,7 +1033,7 @@ export async function dispatchPlatformTouch(
         : await input.bridge.checkContactFence(
             identifierKind === "phone"
               ? { phone: input.contactIdentifier, phoneHash: contactHash }
-              : { handleHash: contactHash },
+              : { handle: normalizedHandle || input.contactIdentifier, handleHash: contactHash },
           );
     if (!verdict.allowed) {
       bridgeBlocked = true;
@@ -1138,12 +1141,20 @@ export async function dispatchPlatformTouch(
       }
       externalRef = res.externalRef ?? res.messageId ?? res.draftId ?? res.externalId ?? null;
     } else if (input.socialDispatch) {
+      const normalizedKind = input.interactionKind.trim().toLowerCase();
+      const isConnectionRequest =
+        input.platform === "linkedin" &&
+        (normalizedKind === "connection_note" ||
+          normalizedKind.includes("connection") ||
+          normalizedKind.includes("invite"));
       const res = await input.socialDispatch({
         platform: input.platform,
         text: input.bodyText,
         title: input.subject,
         recipientHandle: input.contactIdentifier,
-        isDm: input.interactionKind.includes("dm"),
+        isDm: !isConnectionRequest && normalizedKind.includes("dm"),
+        isConnectionRequest,
+        interactionKind: input.interactionKind,
         hasRecordedConsent: !isCold,
         campaignId: input.campaignId ?? null,
       });

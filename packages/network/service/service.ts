@@ -51,7 +51,7 @@ import { canonicalExchangeRef, defaultExchangeTtlMs, EXCHANGE_REF_RE, parseExcha
 import { createExchangeItem, enqueueIsoWakeupRechecks, exchangeMemberSafetyProblem, findIsoWakeupCandidates, getExchangeItemByRef, handleExchangeStaff, listActiveExchangeItemsForCity, listMemberExchangeItems, publishExchangeDraft, purgeExpiredExchangeItems, renewExchangeItem, resolveMemberQualityBand, updateExchangeItemStatus, writeExchangeStaffAudit } from "./exchange-store.ts";
 import { ExternalFallbackOrchestrator, parseFallbackSmsCommand, purgeExpiredExternalRecCache, recordSupplyGapSignalToMarketing, type SupplyGapPocketSignal } from "./fallback.ts";
 import {
-  parseWorkEmailBounceWebhook,
+  parseWorkEmailWebhookEvent,
   videoMeetingTransportFromEnv,
   workEmailTagValue,
   workEmailTransportFromEnv,
@@ -7401,6 +7401,86 @@ export class NetworkService implements RuntimeHost {
         if (!res.ok) return json({ ok: false, reason: res.reason }, res.reason === "forbidden_app" || res.reason === "underage" || res.reason === "suppressed" ? 403 : 409);
         return json({ ok: true, id: res.id }, 201);
       }
+      const ticketScoutPath = path.match(/^\/matchmakers\/tickets\/([^/]+)\/scout$/);
+      if (ticketScoutPath) {
+        if (req.method !== "POST") return json({ ok: false, error: "method_not_allowed" }, 405);
+        if (isBusinessDomain(rt.app.id)) return json({ ok: false, code: "forbidden", error: "matchmakers unavailable on peon" }, 403);
+        const no = need(["admin", "reviewer"]); if (no) return no;
+        if (!devShortcutsAllowed(this.env)) return json({ ok: false, error: "scout_emulation_disabled" }, 403);
+        const rawMock = this.env.MOCK_SERVICES_URL?.trim() || this.env.MARKETING_MOCK_BASE_URL?.trim() || "";
+        if (!rawMock) return json({ ok: false, error: "mock_services_url_missing" }, 503);
+        let mockOrigin: string;
+        try {
+          const parsedMock = new URL(rawMock);
+          if (!isLoopbackHostname(parsedMock.hostname)) return json({ ok: false, error: "non_loopback_mock_refused" }, 403);
+          mockOrigin = rawMock.replace(/\/+$/, "");
+        } catch {
+          return json({ ok: false, error: "invalid_mock_services_url" }, 400);
+        }
+        let ticketId: string;
+        try { ticketId = decodeURIComponent(ticketScoutPath[1]!); } catch { return json({ ok: false, error: "invalid_id" }, 400); }
+        const existing = await this.meetup.getSourcingTicket(rt.app.id, ticketId);
+        if (!existing) return json({ ok: false, error: "not_found" }, 404);
+        const b = (await body(req).catch(() => undefined)) as Record<string, unknown> | undefined;
+        const datingApp = typeof b?.platform === "string" && b.platform.trim()
+          ? b.platform.trim().toLowerCase()
+          : rt.app.id === "friends" ? "bumble-bff" : "hinge";
+        const limit = typeof b?.limit === "number" && b.limit > 0 ? Math.min(10, Math.floor(b.limit)) : 3;
+        const assignedPersonaId = typeof b?.assignedPersonaId === "string" && b.assignedPersonaId.trim()
+          ? b.assignedPersonaId.trim()
+          : "mm-default";
+        const feedRes = await fetch(`${mockOrigin}/dating/${encodeURIComponent(datingApp)}/v1/feed?city=${encodeURIComponent(existing.city)}&limit=${limit}`);
+        if (!feedRes.ok) return json({ ok: false, error: `dating_feed_http_${feedRes.status}` }, 502);
+        const feedJson = (await feedRes.json().catch(() => ({}))) as { profiles?: Array<Record<string, unknown>> };
+        const profiles = Array.isArray(feedJson.profiles) ? feedJson.profiles : [];
+        const now = this.clock.now();
+        const scouted: Array<{ prospectId: string; profileId: string; matched: boolean }> = [];
+        for (const p of profiles.slice(0, limit)) {
+          const statedAge = typeof p.age === "number" ? Math.floor(p.age) : 0;
+          if (statedAge < 18) continue;
+          const profileId = typeof p.id === "string" ? p.id : typeof p.profileId === "string" ? p.profileId : "";
+          if (!profileId) continue;
+          const dedupeHash = createHash("sha256").update(`${datingApp}:${profileId}`).digest("hex");
+          const sourcePlatform = (datingApp === "bumble-bff" ? "bumble_bff" : datingApp) as ExternalProspectPlatform;
+          const upsert = await this.meetup.upsertExternalProspect(rt.app.id, {
+            city: existing.city,
+            sourcePlatform,
+            assignedPersonaId,
+            dedupeHash,
+            phoneHash: null,
+            contactHash: dedupeHash,
+            firstName: typeof p.name === "string" ? p.name.split(/\s+/)[0]!.slice(0, 80) : "Prospect",
+            statedAge,
+            gender: (typeof p.gender === "string" ? p.gender : "unknown") as MemberGender,
+            seeks: [],
+            neighborhood: typeof p.neighborhood === "string" ? p.neighborhood.slice(0, 120) : "",
+            facets: { profileId, bio: typeof p.bio === "string" ? p.bio.slice(0, 200) : "" },
+            consentState: "intro_future_optin",
+            expiresAt: now + 14 * DAY,
+          });
+          if (!upsert.ok) continue;
+          const likeRes = await fetch(`${mockOrigin}/dating/${encodeURIComponent(datingApp)}/v1/like`, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ profileId, comment: `Hi from ${existing.city} — loved your profile.` }),
+          }).catch(() => null);
+          const likeJson = likeRes?.ok ? ((await likeRes.json().catch(() => ({}))) as Record<string, unknown>) : {};
+          scouted.push({ prospectId: upsert.id, profileId, matched: Boolean(likeJson.matched || likeJson.matchId) });
+        }
+        await this.audit.write({
+          at: now,
+          actor: user.id,
+          roles: user.roles,
+          action: "scout_sourcing_ticket",
+          targetType: "case",
+          targetId: ticketId,
+          mode: "real",
+          ok: true,
+          app: rt.app.id,
+          detail: { datingApp, scoutedCount: scouted.length },
+        });
+        return json({ ok: true, ticketId, datingApp, scoutedCount: scouted.length, scouted });
+      }
       const ticketTransitionPath = path.match(/^\/matchmakers\/tickets\/([^/]+)\/transition$/);
       if (ticketTransitionPath) {
         if (req.method !== "POST") return json({ ok: false, error: "method_not_allowed" }, 405);
@@ -7839,10 +7919,71 @@ export class NetworkService implements RuntimeHost {
     } catch {
       return json({ ok: false, error: "invalid_json" }, 400);
     }
-    const bounce = parseWorkEmailBounceWebhook(payload);
-    if (!bounce) return json({ ok: true, ignored: true });
-    const res = await this.recordWorkEmailBounce(bounce);
-    return json({ ok: true, bounced: res.ok, ...(res.oppId ? { oppId: res.oppId } : {}) });
+    const evt = parseWorkEmailWebhookEvent(payload);
+    if (!evt) return json({ ok: true, ignored: true });
+    if (evt.kind === "ooo") {
+      return json({ ok: true, kind: "ooo", ignored: true, bounced: false, stopped: false });
+    }
+    if (evt.kind === "soft_bounce") {
+      return json({
+        ok: true,
+        kind: "soft_bounce",
+        bounced: false,
+        suppressed: false,
+        ...(evt.oppId ? { oppId: evt.oppId } : {}),
+      });
+    }
+    if (evt.kind === "hard_bounce") {
+      const res = await this.recordWorkEmailBounce(evt);
+      return json({
+        ok: true,
+        kind: "hard_bounce",
+        bounced: res.ok,
+        ...(res.oppId ? { oppId: res.oppId } : {}),
+      });
+    }
+    if (evt.kind === "underage" || evt.kind === "stop") {
+      await this.audit.write({
+        at: this.clock.now(),
+        actor: "work_email_webhook",
+        roles: [],
+        action: evt.kind === "underage" ? "work_email_minor_signal" : "work_email_stop_signal",
+        targetType: "opportunity",
+        targetId: evt.oppId ?? evt.email ?? "unknown",
+        mode: "real",
+        ok: true,
+        app: "peon",
+        detail: { kind: evt.kind, ...(evt.reason ? { reason: evt.reason } : {}) },
+      });
+      return json({
+        ok: true,
+        kind: evt.kind,
+        bounced: false,
+        suppressed: true,
+        stopped: evt.kind === "stop",
+        isMinor: evt.kind === "underage",
+        ...(evt.oppId ? { oppId: evt.oppId } : {}),
+      });
+    }
+    await this.audit.write({
+      at: this.clock.now(),
+      actor: "work_email_webhook",
+      roles: [],
+      action: "work_email_reply_received",
+      targetType: "opportunity",
+      targetId: evt.oppId ?? evt.email ?? "unknown",
+      mode: "real",
+      ok: true,
+      app: "peon",
+      detail: { kind: "reply" },
+    });
+    return json({
+      ok: true,
+      kind: "reply",
+      bounced: false,
+      replied: true,
+      ...(evt.oppId ? { oppId: evt.oppId } : {}),
+    });
   }
 
   private async reviewExternalRsvp(rt: NetworkRuntime, eventId: string, guestId: string, action: Parameters<typeof reviewLumaRsvp>[0]["action"]) {

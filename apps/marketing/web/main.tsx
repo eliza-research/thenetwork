@@ -390,7 +390,7 @@ export function App() {
         </div>
       </footer>
 
-      <Toaster className="bottom-4 left-4 right-auto">
+      <Toaster className="bottom-4 left-4 right-4 w-auto sm:right-auto sm:w-96">
         {s.toasts.map((toast) => (
           <Toast key={toast.id} variant={toast.tone} onDismiss={() => marketingStore.dismissToast(toast.id)}>
             {toast.message}
