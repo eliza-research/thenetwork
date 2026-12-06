@@ -97,3 +97,27 @@ describe("LeakGuard messaging deep links", () => {
     expect(findLeaks(text)).toContain("contact:url");
   });
 });
+
+describe("LeakGuard hyphenated handles", () => {
+  test.each([
+    "search maya-rose on linkedin",
+    "add maya-rose on venmo",
+    "follow maya-rose on bluesky",
+    "look up maya-rose on snapchat",
+  ])("blocks hyphenated handle named before the app: %s", text => {
+    expect(findLeaks(text)).toContain("contact:handle");
+  });
+
+  test("keeps a hyphenated phrase with no app clean", () => {
+    expect(findLeaks("search well-known recipes on friday")).toEqual([]);
+  });
+  test.each([
+    "search well-known on instagram",
+    "follow long-term on twitter",
+    "look up cutting-edge on tiktok",
+    "follow two-factor on telegram",
+    "search up-to-date on twitter",
+  ])("keeps a hyphenated ordinary word before an app clean: %s", text => {
+    expect(findLeaks(text)).toEqual([]);
+  });
+});
