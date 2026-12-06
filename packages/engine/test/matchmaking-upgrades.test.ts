@@ -453,6 +453,15 @@ describe("Wave 1B P0/P1 Matchmaking Upgrades", () => {
       expect(memberReliabilityTier(w, "n1")).toBe("RelOk");
     });
 
+    it("scores stored strikes-only reliability evidence like the counted form", () => {
+      const counted: ReliabilityEvidence = { noShows: 1, completedSinceLastNoShow: 0, strikes: 2 };
+      const stored: ReliabilityEvidence = { noShows: 0, completedSinceLastNoShow: 0, strikes: 2 };
+      expect(networkReliabilityMultiplier(stored)).toBeCloseTo(networkReliabilityMultiplier(counted));
+      expect(networkReliabilityMultiplier({ noShows: 0, completedSinceLastNoShow: 0, strikes: 6, lateCancels24h: 1 }))
+        .toBeCloseTo(networkReliabilityMultiplier({ noShows: 2, completedSinceLastNoShow: 0, strikes: 6, lateCancels24h: 1 }));
+      expect(networkReliabilityMultiplier({ noShows: 0, completedSinceLastNoShow: 0, strikes: 8 })).toBeLessThan(0.55);
+    });
+
     it("emits belowThresholdIntents in computeCitySupplyDemand", () => {
       const w = new World(
         emptyInput({
