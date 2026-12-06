@@ -223,6 +223,8 @@ const FREE_TIME_REPLY_RE = new RegExp(`^free(?:\\s*[.!?]*$|\\s+${FREE_TIME}${FRE
 const SPARE_SEAT_RE = /\b(?:spare\s+(?:seat|ticket)|extra\s+(?:seat|ticket)|plus[\s-]?one|face\s+value\s+ticket)\b/i;
 const SWAP_RE = /\b(?:swap(?:ping)?|barter(?:ing)?|trade\s+(?:my|for)|skill\s+swap|house\s+swap|apartment\s+swap)\b/i;
 const ISO_RE = /^(?:iso\b|in\s+search\s+of\b|wanted\b|looking\s+for\b|need\s+(?:a|an|some)\b|anyone\s+(?:selling|giving|renting|have|got)\b)/i;
+const QUESTION_TO_AGENT_RE = /^(?:can|could|would|will|do|does|did|is|are|where|how|what|why|when|should|may)\b(?!\s+(?:anyone|anybody|someone|somebody)\b)[^.!?\n]*\?[\s?!]*$/i;
+const QUESTION_COURTESY_TAIL_RE = /\s+(?:thanks|thank you)(?:\s+(?:so much|very much|a lot|in advance))?[.!]*$/i;
 const FREE_RE = /\b(?:free\b|giving\s+away|curb\s+alert|no\s+charge|\$0\b)/i;
 const SPLIT_COST_RE = /\b(?:split(?:ting)?\s+(?:the\s+)?(?:cost|court|studio|space|block|tab|rental)|group\s+buy)\b/i;
 const PRICE_RE = /\$\s*(\d{1,5}(?:,\d{3})*(?:\.\d{1,2})?)(k)?\b/i;
@@ -405,6 +407,8 @@ export function parseExchangeCommand(text: string, ctx: ExchangeParseContext): E
       },
     };
   }
+
+  if (QUESTION_TO_AGENT_RE.test(raw.replace(QUESTION_COURTESY_TAIL_RE, ""))) return { kind: "none" };
 
   if ((!CREATE_PREFIX_RE.test(raw) || FREE_TIME_REPLY_RE.test(raw)) && !NATURAL_OFFER_RE.test(raw) && !SPARE_SEAT_RE.test(raw) && !SWAP_RE.test(raw) && !ISO_RE.test(raw)) {
     return { kind: "none" };
