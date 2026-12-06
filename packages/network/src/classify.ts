@@ -1007,6 +1007,16 @@ export function publicPlanLocation(text: string, exactOrCity: boolean | CityId =
 const HOME_CTX = /\b(i live|i'?m living|living in|live in|based (in|out of)|i'?m (in|around|near|over in|up in|out in|down in|by)|im (in|around|near)|i'?m from|my (place|apartment|apt|neighborhood|hood) is|home is|i stay in|my area is|i'?m mostly (in|around)|around .* most of the week)\b/;
 /** Where a neighborhood is not home: "used to live in", "work in the", "moved from". Each can take "the". */
 const NOT_HOME = /\b(used to live(?: in)?|moved (?:away )?from|grew up in|work(ing)? in|office (is )?in|commute to|visiting|not in|never been to|far from)(?: the)?\s*$/;
+/** A neighborhood the sender rejects in its own clause ("don't meet in X anymore", "not X anymore", "no more X") is not their area. */
+function areaMatchRejected(sentence: string, matchIndex: number, matchLength: number): boolean {
+  const before = sentence.slice(0, matchIndex);
+  if (/\b(?:anywhere|anything|everywhere|everything)\s+(?:but|except)\s*$/i.test(before)) return true;
+  const clause = (before.split(/[,;:]|\b(?:but|though|however)\b/).pop() ?? "")
+    .replace(/\bnot only\b/gi, " ").replace(/\bcan'?t wait\b/gi, " ").replace(/\bno wait\b/gi, " ");
+  if (/\b(?:not|never|no longer|no more|don't|do not|doesn't|does not|didn't|did not|can't|cannot|won't|wouldn't|no)\b/i.test(clause)) return true;
+  const after = sentence.slice(matchIndex + matchLength).split(/[,;:]/)[0] ?? "";
+  return /\b(?:anymore|no longer|no more)\b|\bnot\s+(?:for me|anymore|where)\b|\bisn'?t\s+for me\b/i.test(after);
+}
 
 const RED_LINE_NEG_BEFORE = /\b(?:not|never|no longer|don't|do not|doesn't|does not|without needing|no need for)\s+(?:really\s+|strictly\s+|keep\s+|eat\s+|need\s+|use\s+|have\s+)?$/i;
 const RED_LINE_RULES: readonly [string, RegExp, boolean?][] = [
@@ -1160,14 +1170,14 @@ export function areaOf(text: string, city?: CityId): { area?: string; unknown?: 
       let best: { at: number; name: string } | undefined;
       for (const [rx, name] of cityAliases) {
         const m = rx.exec(s.text);
-        if (!m || NOT_HOME.test(s.text.slice(0, m.index))) continue;
+        if (!m || NOT_HOME.test(s.text.slice(0, m.index)) || areaMatchRejected(s.text, m.index, m[0].length)) continue;
         if (!best || m.index < best.at) best = { at: m.index, name };
       }
       if (best) return { area: best.name };
       const found = findNeighborhood(normalizedCity as City, s.text);
       if (found) {
         const idx = s.text.indexOf(found.name.toLowerCase());
-        if (idx < 0 || !NOT_HOME.test(s.text.slice(0, idx))) return { area: found.name };
+        if (idx < 0 || (!NOT_HOME.test(s.text.slice(0, idx)) && !areaMatchRejected(s.text, idx, found.name.length))) return { area: found.name };
       }
     }
   }
@@ -1177,7 +1187,7 @@ export function areaOf(text: string, city?: CityId): { area?: string; unknown?: 
     let best: { at: number; name: string } | undefined;
     for (const [rx, name] of ALL_AREA_ALIASES) {
       const m = rx.exec(s.text);
-      if (!m || NOT_HOME.test(s.text.slice(0, m.index)) || !AREA_NAMES.has(name)) continue;
+      if (!m || NOT_HOME.test(s.text.slice(0, m.index)) || areaMatchRejected(s.text, m.index, m[0].length) || !AREA_NAMES.has(name)) continue;
       // "Chelsea" is also a first name: only as a place ("in Chelsea", "near Chelsea").
       if (name === "Chelsea" && !/\b(in|near|around|by|from|to|of|at)\s*$/.test(s.text.slice(0, m.index)) && !(/^\W*$/.test(s.text.slice(0, m.index)) && /^\s*(?:$|[,.!]|area\b|near\b|by\b|side\b)/.test(s.text.slice(m.index + m[0].length)))) continue;
       if (!best || m.index < best.at) best = { at: m.index, name };
