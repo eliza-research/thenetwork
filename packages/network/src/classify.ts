@@ -1402,7 +1402,7 @@ export interface Consent { answer: YesNo; why: ConsentWhy }
 const TIME_AHEAD = /^\s*(?:(?:do|make|on|at|for|the|that|this|until|till|before|after)\s+)*(?:(?:sun|mon|tues?|wed(?:nes)?|thu(?:rs?)?|fri|sat(?:ur)?)(?:day)?s?\b|first\b|second\b|third\b|last one\b|1st\b|2nd\b|3rd\b|option\b|\d{1,2}(?::\d\d)?\s*(?:am|pm)?\b|mornings?\b|afternoons?\b|evenings?\b|nights?\b|weekends?\b|weekdays?\b|[abc]\b(?!\s+\w{3,}))/;
 /** "No" as a refusal: alone, before punctuation, or before these words. "No heavy networking" is not a refusal. */
 const NO_NEXT = "thanks|thank|thx|ty|gracias|sorry|lo siento|i|i'm|im|i'd|i've|i'll|way|can|cannot|can't|cant|not|nope|lol|lmao|haha|unfortunately|wait|actually|really|man|dude|for|to that|to this|this|that|sunday|monday|tuesday|wednesday|thursday|friday|saturday|we|you|it|just|nah|sir|ma'am|go|chance|interest|deal|puedo|quiero|voy|creo|me|por ahora|esta vez|hoy";
-const AVOIDED_PLACE = String.raw` (?:go to|meet (?:at|in)|do|at|in) (?:(?:the|a) )?(?:bar|brewery|cafe|club|park|restaurant)s?\b`;
+const AVOIDED_PLACE = String.raw` (?:go to|meet (?:at|in)|do|at|in) (?:(?:the|a|an|that|this|any) )?(?:\w+ )?(?:bar|brewery|cafe|club|park|restaurant)s?\b`;
 const REFUSAL_RX: RegExp[] = [
   new RegExp(`(?:^|[^\\w'])no+(?=\\s*$|\\s*[^\\w\\s']|\\s+(?:${NO_NEXT})\\b)`),
   /\b(?:that'?s a|it'?s a|gonna be a|answer is a?|hard) no\b/,
