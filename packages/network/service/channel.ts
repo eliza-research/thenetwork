@@ -7,7 +7,7 @@ import { noShowPingLateMin } from "../../core/src/generated/meetupArrival.ts";
 import { interruptionFeedbackPrefix } from "../src/interruption-feedback.ts";
 import { canBeMatched } from "../../core/src/policy.ts";
 import { cleanPhrase } from "../../core/src/smsCopy.ts";
-import { RESCHEDULE_QUEUE_PREFIX, rescheduleNoticeCurrent, rescheduleOfferKey, rescheduleUpdateKey, rescheduleUpdatePrefix } from "../src/rescheduling.ts";
+import { RESCHEDULE_QUEUE_PREFIX, rescheduleNoticeCurrent, rescheduleOfferKey, rescheduleUpdateKey, rescheduleUpdatePrefix, venueSwapUpdateKey } from "../src/rescheduling.ts";
 import { OutboundQueue, WAITING, type AppChecks, type ClaimCheck, type MessageKind, type QueueRow, type RecipientCheck } from "../../blooio/src/outbound-queue.ts";
 import { ChannelSendError, type Clock, type ChannelAdapter as ProviderAdapter, type StatusUpdate } from "../../blooio/src/types.ts";
 import type { NetworkRuntime } from "./runtime.ts";
@@ -478,17 +478,18 @@ type BookingReceiptRequest = { oppId: string; memberId: MemberId; revision: numb
 
 export async function currentBookingReceipts(tx: SQL, app: string, bookings: readonly BookingReceiptRequest[]): Promise<Map<number, BookingReceipt | undefined>> {
   const expected = bookings.map(({ oppId, memberId, revision, lane }, idx) => {
-    const key = rescheduleUpdateKey(oppId, revision, memberId);
+    const lanePrefix = lane === "Cofounder" ? `${cofounderDeliveryIdPrefix}reveal:` : "";
     return { idx, opp_id: oppId, member_id: memberId, kind: revision === 0 ? "proposal" : "scheduling",
-      notice_id: revision === 0 ? null : lane === "Cofounder" ? `${cofounderDeliveryIdPrefix}reveal:${key}` : key };
+      notice_id: revision === 0 ? null : `${lanePrefix}${rescheduleUpdateKey(oppId, revision, memberId)}`,
+      swap_id: revision === 0 ? null : `${lanePrefix}${venueSwapUpdateKey(oppId, revision, memberId)}` };
   });
   const notices = await tx<(BookingReceipt & { idx: number })[]>`select expected.idx, exact.status, exact.sent_at, exact.gateway_reply
-    from jsonb_to_recordset(${expected}::jsonb) as expected(idx int,opp_id text,member_id text,kind text,notice_id text)
+    from jsonb_to_recordset(${expected}::jsonb) as expected(idx int,opp_id text,member_id text,kind text,notice_id text,swap_id text)
     cross join lateral (
       select receipt.status,receipt.sent_at,notice.inbound_id is not null as gateway_reply from network.messages notice
       join platform.outbound receipt on receipt.app_id=notice.app_id and receipt.id=notice.id and receipt.member_id=notice.member_id
       where notice.app_id=${app} and notice.opportunity_id=expected.opp_id and notice.member_id=expected.member_id
-        and notice.direction='outbound' and notice.type=expected.kind and (expected.notice_id is null or notice.id=expected.notice_id)
+        and notice.direction='outbound' and notice.type=expected.kind and (expected.notice_id is null or notice.id in (expected.notice_id,expected.swap_id))
       order by notice.id limit 2 for share of receipt
     ) as exact`;
   const receipts = new Map<number, BookingReceipt | undefined>();

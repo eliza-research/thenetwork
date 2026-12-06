@@ -439,6 +439,7 @@ export const RESCHEDULE_QUEUE_PREFIX = "reschedule:";
 export const rescheduleOfferKey = (draft: RescheduleDraft, memberId: MemberId): string => `${RESCHEDULE_QUEUE_PREFIX}offer:${draft.ref}:${memberId}`;
 export const rescheduleUpdatePrefix = (oppId: string): string => `${RESCHEDULE_QUEUE_PREFIX}updated:${oppId}:r`;
 export const rescheduleUpdateKey = (oppId: string, revision: number, memberId: MemberId): string => `${rescheduleUpdatePrefix(oppId)}${revision}:${memberId}`;
+export const venueSwapUpdateKey = (oppId: string, revision: number, memberId: MemberId): string => `venue-swap:${oppId}:r${revision}:${memberId}`;
 
 export function sameRescheduleRoster(left: readonly MemberId[], right: readonly MemberId[]): boolean {
   return left.length === right.length && left.every((member, index) => member === right[index]);
