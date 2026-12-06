@@ -793,7 +793,7 @@ export async function handleGmailWebRequest(
     let activeFault = ctx.state.gmailWeb.fault;
     let chaosRuleId: string | undefined;
     if (activeFault === "none") {
-      const captchaRule = ctx.chaos.domainFaultOf("gmail_web", path, nowMs, "captcha_wave");
+      const captchaRule = ctx.chaos.domainFaultOf("gmail_web", path, nowMs, "captcha_wave", ctx.state.sessionId);
       if (captchaRule) {
         const rng = ctx.registry.forkRng(ctx.state, "gmail_captcha", slot, nowMs, ctx.state.seq);
         if (rng.bool(Math.max(0, Math.min(1, captchaRule.fault.probability)))) {

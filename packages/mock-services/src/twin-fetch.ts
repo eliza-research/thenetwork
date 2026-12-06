@@ -323,6 +323,13 @@ export const BUILTIN_TWIN_REWRITE_RULES: readonly TwinFetchRewriteRule[] = [
     rewrite: (u, base) => `${base}/social/discord${suffix(u)}`,
   },
   {
+    id: "corp_channels_whatsapp",
+    match: (u) =>
+      u.hostname.toLowerCase() === "graph.facebook.com" &&
+      (/\/messages\/?$/i.test(u.pathname) || u.pathname.toLowerCase().startsWith("/whatsapp")),
+    rewrite: (u, base) => `${base}/mock/corp/channels/whatsapp${suffix(u)}`,
+  },
+  {
     id: "ads_meta",
     match: (u) => u.hostname.toLowerCase() === "graph.facebook.com",
     rewrite: (u, base) => `${base}/ads/meta${suffix(u)}`,
@@ -485,6 +492,17 @@ export const BUILTIN_TWIN_REWRITE_RULES: readonly TwinFetchRewriteRule[] = [
       const p = u.pathname === "/" ? "/api/v1/search" : u.pathname;
       return `${base}/jobs/hn${p}${u.search}`;
     },
+  },
+  {
+    id: "corp_github",
+    match: (u) => {
+      const h = u.hostname.toLowerCase();
+      return (
+        h === "github.corp.thenetwork.local" ||
+        (h === "api.github.com" && u.pathname.startsWith("/repos/"))
+      );
+    },
+    rewrite: (u, base) => `${base}/mock/corp/github${suffix(u)}`,
   },
   {
     id: "discovery_github",
@@ -655,6 +673,84 @@ export const BUILTIN_TWIN_REWRITE_RULES: readonly TwinFetchRewriteRule[] = [
     id: "exchange_contra",
     match: (u) => /^(?:www\.|api\.)?contra\.com$/i.test(u.hostname),
     rewrite: (u, base) => `${base}/exchange/upwork/jobs${u.search}${u.search ? "&" : "?"}platform=contra`,
+  },
+  // ---- Autonomous Corporation Digital Twins (All 9 Corp Services & Providers) ----
+  {
+    id: "corp_video_avatar",
+    match: (u) => {
+      const h = u.hostname.toLowerCase();
+      return (
+        h === "video-avatar.corp.thenetwork.local" ||
+        h.endsWith(".livekit.cloud") ||
+        h === "api.simli.ai" ||
+        h === "tavusapi.com" ||
+        h === "api.recall.ai" ||
+        h.endsWith(".recall.ai")
+      );
+    },
+    rewrite: (u, base) => `${base}/mock/corp/video-avatar${suffix(u)}`,
+  },
+  {
+    id: "corp_sponsorship",
+    match: (u) => u.hostname.toLowerCase() === "sponsorship.corp.thenetwork.local",
+    rewrite: (u, base) => `${base}/mock/corp/sponsorship${suffix(u)}`,
+  },
+  {
+    id: "corp_compute_pool",
+    match: (u) => u.hostname.toLowerCase() === "compute-pool.corp.thenetwork.local",
+    rewrite: (u, base) => `${base}/mock/corp/compute-pool${suffix(u)}`,
+  },
+  {
+    id: "corp_missions",
+    match: (u) => u.hostname.toLowerCase() === "missions.corp.thenetwork.local",
+    rewrite: (u, base) => `${base}/mock/corp/missions${suffix(u)}`,
+  },
+  {
+    id: "corp_evolution",
+    match: (u) => u.hostname.toLowerCase() === "evolution.corp.thenetwork.local",
+    rewrite: (u, base) => `${base}/mock/corp/evolution${suffix(u)}`,
+  },
+  {
+    id: "corp_treasury",
+    match: (u) => {
+      const h = u.hostname.toLowerCase();
+      return h === "treasury.corp.thenetwork.local" || h === "api.mercury.com";
+    },
+    rewrite: (u, base) => `${base}/mock/corp/treasury${suffix(u)}`,
+  },
+  {
+    id: "corp_demand_exchange",
+    match: (u) => u.hostname.toLowerCase() === "demand-exchange.corp.thenetwork.local",
+    rewrite: (u, base) => `${base}/mock/corp/demand-exchange${suffix(u)}`,
+  },
+  {
+    id: "corp_channels_telegram",
+    match: (u) => u.hostname.toLowerCase() === "api.telegram.org",
+    rewrite: (u, base) => `${base}/mock/corp/channels/telegram${suffix(u)}`,
+  },
+  {
+    id: "corp_channels",
+    match: (u) => u.hostname.toLowerCase() === "channels.corp.thenetwork.local",
+    rewrite: (u, base) => `${base}/mock/corp/channels${suffix(u)}`,
+  },
+  {
+    id: "corp_gpu",
+    match: (u) => {
+      const h = u.hostname.toLowerCase();
+      return (
+        h === "gpu.corp.thenetwork.local" ||
+        h === "api.runpod.ai" ||
+        h === "cloud.lambdalabs.com" ||
+        h === "api.hetzner.cloud"
+      );
+    },
+    rewrite: (u, base) => {
+      const h = u.hostname.toLowerCase();
+      if (h === "cloud.lambdalabs.com" && u.pathname.startsWith("/api/v1/")) {
+        return `${base}/mock/corp/gpu/lambda${suffix(u, "/api")}`;
+      }
+      return `${base}/mock/corp/gpu${suffix(u)}`;
+    },
   },
 ];
 

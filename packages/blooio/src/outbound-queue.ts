@@ -50,7 +50,7 @@ import { fullJitterDelayMs } from "../../core/src/pacing/jitter.ts";
 import { NUMBER_BLOCK_CODES } from "./blooio/client.ts";
 import { normalizeAddress } from "./phone.ts";
 import { DEFAULT_QUIET, isQuietAt, isValidTimeZone, nextAllowedAt, resolveTimeZone, type QuietWindow } from "./quiet-hours.ts";
-import { ChannelSendError, type ChannelAdapter, type Clock, type FailureClass, type StatusUpdate, type SendRequest, type SendReceipt } from "./types.ts";
+import { ChannelSendError, type ChannelAdapter, type Clock, type DeliveryChannel, type FailureClass, type StatusUpdate, type SendRequest, type SendReceipt } from "./types.ts";
 
 export type MessageKind =
   | "reply"          // the answer to the member's own message; quiet-hours exempt
@@ -86,6 +86,8 @@ export interface EnqueueInput {
   id: string;
   memberId?: string;
   to: string;
+  /** Preferred delivery channel for multi-channel routing and fallback. */
+  channel?: DeliveryChannel;
   kind: MessageKind;
   text: string;
   /** HTTPS links to attachments (photos). Blooio fetches them. */

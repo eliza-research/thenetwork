@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "main": "src/index.ts",
+  "main": "src/server.ts",
   "scripts": {
     "start": "corepack pnpm@10.24.0 --filter @thenetwork/design-system run build && node --import tsx --env-file-if-exists=.env src/server.ts",
     "dev": "corepack pnpm@10.24.0 --filter @thenetwork/design-system run build && node --watch --import tsx --env-file-if-exists=.env src/server.ts"

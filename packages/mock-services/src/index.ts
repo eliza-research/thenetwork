@@ -74,6 +74,42 @@ import {
   setCloudOptedOut,
   summarizeCloudAuthState,
 } from "./services/cloud-auth.ts";
+import {
+  handleCorpChannelsRequest,
+  summarizeCorpChannelsState,
+} from "./services/corp-channels.ts";
+import {
+  handleCorpComputePoolRequest,
+  summarizeCorpComputePoolState,
+} from "./services/corp-compute-pool.ts";
+import {
+  handleCorpDemandExchangeRequest,
+  summarizeCorpDemandExchangeState,
+} from "./services/corp-demand-exchange.ts";
+import {
+  handleCorpEvolutionRequest,
+  summarizeCorpEvolutionState,
+} from "./services/corp-evolution.ts";
+import {
+  handleCorpGpuGithubRequest,
+  summarizeCorpGpuGithubState,
+} from "./services/corp-gpu-github.ts";
+import {
+  handleCorpMissionsRequest,
+  summarizeCorpMissionsState,
+} from "./services/corp-missions.ts";
+import {
+  handleCorpSponsorshipRequest,
+  summarizeCorpSponsorshipState,
+} from "./services/corp-sponsorship.ts";
+import {
+  handleCorpTreasuryRequest,
+  summarizeCorpTreasuryState,
+} from "./services/corp-treasury.ts";
+import {
+  handleCorpVideoAvatarRequest,
+  summarizeCorpVideoAvatarState,
+} from "./services/corp-video-avatar.ts";
 import { handleDatingRequest } from "./services/dating.ts";
 import { getDevicesTwinState, handleDevicesRequest, summarizeDevicesState } from "./services/devices.ts";
 import { handleDiscoveryRequest } from "./services/discovery.ts";
@@ -211,6 +247,17 @@ export { getRentAHumanTwinState, signRentAHumanPayload, summarizeRentAHumanState
 export { getStripeTwinState, registerStripeWebhook, summarizeStripeState } from "./services/stripe.ts";
 export { getVenuesTwinState, setTwinVenueStatus, summarizeVenuesState } from "./services/venues.ts";
 export { getWorkersAiTwinState, summarizeWorkersAiState } from "./services/workers-ai.ts";
+export {
+  summarizeCorpChannelsState,
+  summarizeCorpComputePoolState,
+  summarizeCorpDemandExchangeState,
+  summarizeCorpEvolutionState,
+  summarizeCorpGpuGithubState,
+  summarizeCorpMissionsState,
+  summarizeCorpSponsorshipState,
+  summarizeCorpTreasuryState,
+  summarizeCorpVideoAvatarState,
+};
 export { getCfAccessJwks, mintCfAccessJwt, rotateCfAccessKey, type MockCfAccessMintOptions };
 
 export interface MockServicesOptions {
@@ -328,6 +375,15 @@ function detectServiceFromPath(pathname: string): MockServiceName | null {
     pathname.startsWith("/work-email/") ||
     pathname.startsWith("/video/")
   ) return "work_comms";
+  if (pathname.startsWith("/mock/corp/video-avatar")) return "corp_video_avatar";
+  if (pathname.startsWith("/mock/corp/sponsorship")) return "corp_sponsorship";
+  if (pathname.startsWith("/mock/corp/compute-pool")) return "corp_compute_pool";
+  if (pathname.startsWith("/mock/corp/missions")) return "corp_missions";
+  if (pathname.startsWith("/mock/corp/evolution")) return "corp_evolution";
+  if (pathname.startsWith("/mock/corp/treasury")) return "corp_treasury";
+  if (pathname.startsWith("/mock/corp/demand-exchange")) return "corp_demand_exchange";
+  if (pathname.startsWith("/mock/corp/channels")) return "corp_channels";
+  if (pathname.startsWith("/mock/corp/gpu") || pathname.startsWith("/mock/corp/github")) return "corp_gpu_github";
   return null;
 }
 
@@ -381,8 +437,41 @@ function summarizeServiceState(state: MockSessionState, service: string): Record
       workComms: summarizeWorkCommsState(state),
       citizens: summarizeCitizensState(state),
       layer2: summarizeLayer2State(state),
+      corp: {
+        videoAvatar: summarizeCorpVideoAvatarState(state),
+        sponsorship: summarizeCorpSponsorshipState(state),
+        computePool: summarizeCorpComputePoolState(state),
+        missions: summarizeCorpMissionsState(state),
+        evolution: summarizeCorpEvolutionState(state),
+        treasury: summarizeCorpTreasuryState(state),
+        demandExchange: summarizeCorpDemandExchangeState(state),
+        channels: summarizeCorpChannelsState(state),
+        gpuGithub: summarizeCorpGpuGithubState(state),
+      },
     };
   }
+  if (service === "corp") {
+    return {
+      videoAvatar: summarizeCorpVideoAvatarState(state),
+      sponsorship: summarizeCorpSponsorshipState(state),
+      computePool: summarizeCorpComputePoolState(state),
+      missions: summarizeCorpMissionsState(state),
+      evolution: summarizeCorpEvolutionState(state),
+      treasury: summarizeCorpTreasuryState(state),
+      demandExchange: summarizeCorpDemandExchangeState(state),
+      channels: summarizeCorpChannelsState(state),
+      gpuGithub: summarizeCorpGpuGithubState(state),
+    };
+  }
+  if (service === "corp_video_avatar" || service === "corp-video-avatar") return summarizeCorpVideoAvatarState(state);
+  if (service === "corp_sponsorship" || service === "corp-sponsorship") return summarizeCorpSponsorshipState(state);
+  if (service === "corp_compute_pool" || service === "corp-compute-pool") return summarizeCorpComputePoolState(state);
+  if (service === "corp_missions" || service === "corp-missions") return summarizeCorpMissionsState(state);
+  if (service === "corp_evolution" || service === "corp-evolution") return summarizeCorpEvolutionState(state);
+  if (service === "corp_treasury" || service === "corp-treasury") return summarizeCorpTreasuryState(state);
+  if (service === "corp_demand_exchange" || service === "corp-demand-exchange") return summarizeCorpDemandExchangeState(state);
+  if (service === "corp_channels" || service === "corp-channels") return summarizeCorpChannelsState(state);
+  if (service === "corp_gpu_github" || service === "corp-gpu-github") return summarizeCorpGpuGithubState(state);
   if (service === "citizens") return summarizeCitizensState(state);
   if (service === "workers_ai" || service === "workers-ai") return summarizeWorkersAiState(state);
   if (service === "venues") return { ...summarizeVenuesState(state), layer2: summarizeLayer2State(state, "venues") };
@@ -594,6 +683,8 @@ export const SERVICE_FAULT_PATHS: Readonly<Record<string, readonly string[]>> = 
   hedra: ["/ops/hedra/*"],
   kling: ["/ops/kling/*"],
   klingai: ["/ops/kling/*"],
+  runway: ["/ops/runway/*"],
+  heygen: ["/ops/heygen/*"],
   ops: ["/ops/*"],
   s3: ["/s3/*"],
   r2: ["/s3/*"],
@@ -648,6 +739,16 @@ export const SERVICE_FAULT_PATHS: Readonly<Record<string, readonly string[]>> = 
   ],
   openstreetmap: ["/tiles/*", "/_mock/tiles/*", "/api/tiles/*"],
   webhooks_sink: ["/webhooks-sink/*", "/telemetry-sink*"],
+  corp: ["/mock/corp/*"],
+  corp_video_avatar: ["/mock/corp/video-avatar/*"],
+  corp_sponsorship: ["/mock/corp/sponsorship/*"],
+  corp_compute_pool: ["/mock/corp/compute-pool/*"],
+  corp_missions: ["/mock/corp/missions/*"],
+  corp_evolution: ["/mock/corp/evolution/*"],
+  corp_treasury: ["/mock/corp/treasury/*"],
+  corp_demand_exchange: ["/mock/corp/demand-exchange/*"],
+  corp_channels: ["/mock/corp/channels/*"],
+  corp_gpu_github: ["/mock/corp/gpu/*", "/mock/corp/github/*"],
 };
 
 export interface MockFaultRule extends FaultRule {
@@ -1799,6 +1900,24 @@ export function createMockHandler(opts: MockServicesOptions = {}): MockHandlerRu
       result = await handleWorkCommsRequest(ctx, req, targetUrl);
     } else if (p.startsWith("/discovery/") || p.startsWith("/municipal/") || p.startsWith("/public-events/")) {
       result = await handleDiscoveryRequest(ctx, req, url);
+    } else if (p.startsWith("/mock/corp/video-avatar")) {
+      result = await handleCorpVideoAvatarRequest(ctx, req, url);
+    } else if (p.startsWith("/mock/corp/sponsorship")) {
+      result = await handleCorpSponsorshipRequest(ctx, req, url);
+    } else if (p.startsWith("/mock/corp/compute-pool")) {
+      result = await handleCorpComputePoolRequest(ctx, req, url);
+    } else if (p.startsWith("/mock/corp/missions")) {
+      result = await handleCorpMissionsRequest(ctx, req, url);
+    } else if (p.startsWith("/mock/corp/evolution")) {
+      result = await handleCorpEvolutionRequest(ctx, req, url);
+    } else if (p.startsWith("/mock/corp/treasury")) {
+      result = await handleCorpTreasuryRequest(ctx, req, url);
+    } else if (p.startsWith("/mock/corp/demand-exchange")) {
+      result = await handleCorpDemandExchangeRequest(ctx, req, url);
+    } else if (p.startsWith("/mock/corp/channels")) {
+      result = await handleCorpChannelsRequest(ctx, req, url);
+    } else if (p.startsWith("/mock/corp/gpu") || p.startsWith("/mock/corp/github")) {
+      result = await handleCorpGpuGithubRequest(ctx, req, url);
     }
 
     if (!result) {

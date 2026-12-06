@@ -1200,7 +1200,7 @@ export async function handleOpsRequest(
     }
     const polls = (typeof rec.payload.polls === "number" ? rec.payload.polls : 0) + 1;
     rec.payload.polls = polls;
-    const status = polls >= 1 ? "complete" : "processing";
+    const status = polls >= 2 ? "complete" : "processing";
     return { service: "ops", response: jsonResponse({ id, asset_url: rec.payload.asset_url, status }, 200) };
   }
 

@@ -8,7 +8,7 @@ import { SQL } from "../../core/src/runtime/postgres.ts";
 import { signCalendarToken, verifyCalendarToken } from "../../core/src/runtime/calendar-token.ts";
 import { isDeepStrictEqual } from "node:util";
 import {
-  APP_TO_DOMAIN, buildMeetupIcs, buildMemberExpectationScript, buildPostEventExternalInviteMessage, buildQualityGatedNetworkInviteScript, canonicalizeTagInput, checkChildcareOrRideshareBoundary, checkExternalEventT24Quorum, DAY, DEFAULT_MATCHMAKER_REGISTRY, dispatchLumaCancelEvent, dispatchLumaCreateEvent, dispatchLumaUpdateGuestStatus, dispatchMeetupCancelEvent, dispatchMeetupCreateEvent, dispatchMeetupPollRsvps, DOMAIN_LABELS, DOMAIN_TO_APP, evaluateOpportunityRoute, EXTERNAL_PROSPECT_QUALITY_FLOOR, externalDefaultMinInNetwork, formatAnchorOrQuorumCancel, getCity, getCityIds, HOUR, isBusinessDomain, isCity, isDatingDomain, isDevLoopbackUrl, isFriendshipDomain, isLoopbackHostname, isMinor, isTagAllowedInContext, judgeLLM, judgeModelOf, LAUNCH_CITIES, LeakGuard, LLMBudget, MeetupIcsLeakError, normalizeLumaWebhookEvent, privacyScopeForTag, providerKeyPresent, RealClock, recommenderLLM, resolvePublicHttpsUrl, scoreExternalProspect, TAG_BY_ID, timeZoneOf, UNDER_MIN_AGE_DECLINE, verifyLumaProviderWebhookSignature, verifyLumaWebhookSignature,
+  APP_TO_DOMAIN, buildMeetupIcs, buildMemberExpectationScript, buildPostEventExternalInviteMessage, buildQualityGatedNetworkInviteScript, canonicalizeTagInput, checkChildcareOrRideshareBoundary, checkExternalEventT24Quorum, DAY, DEFAULT_MATCHMAKER_REGISTRY, DEFAULT_MODEL, dispatchLumaCancelEvent, dispatchLumaCreateEvent, dispatchLumaUpdateGuestStatus, dispatchMeetupCancelEvent, dispatchMeetupCreateEvent, dispatchMeetupPollRsvps, DOMAIN_LABELS, DOMAIN_TO_APP, evaluateOpportunityRoute, EXTERNAL_PROSPECT_QUALITY_FLOOR, externalDefaultMinInNetwork, formatAnchorOrQuorumCancel, frontierJudgeLLM, getCity, getCityIds, HOUR, isBusinessDomain, isCity, isDatingDomain, isDevLoopbackUrl, isFriendshipDomain, isFrontierProvider, isFrontierReviewModel, isLoopbackHostname, isMinor, isTagAllowedInContext, judgeLLM, judgeModelOf, LAUNCH_CITIES, LeakGuard, LLMBudget, MeetupIcsLeakError, normalizeLumaWebhookEvent, privacyScopeForTag, providerKeyPresent, RealClock, recommenderLLM, resolvePublicHttpsUrl, scoreExternalProspect, TAG_BY_ID, timeZoneOf, UNDER_MIN_AGE_DECLINE, verifyLumaProviderWebhookSignature, verifyLumaWebhookSignature,
   type City, type CityId, type Clock, type DomainId, type ExchangeSubCategory, type ExternalEventDraft, type ExternalEventSource, type ExternalProspectMemberCriteria, type ExternalProspectPlatform, type ExternalProspectRecord, type ExternalRecDomain, type ExternalRecKind, type ExternalSourcingState, type Intent, type LLM, type MemberGender, type MemberId, type MemberWorkModes, type PersonaHealthStatus, type StructuredTagRecord, type TagLaneContext, type VenueCategory, type VenuePriceTier, type VenueRecord, type VenueStatus,
 } from "@thenetwork/core";
 import type { BufferedTrajectoryWriter } from "../../core/src/trajectory/index.ts";
@@ -58,11 +58,12 @@ import {
   type VideoMeetingTransport,
   type WorkEmailBounceEvent,
   type WorkEmailTransport,
+  type WorkEmailWebhookEvent,
 } from "./work-comms.ts";
 import type { ExternalFeedbackInput, PublicUpdate, SubmitProfileExtras } from "../../mcp/src/hooks.ts";
 import { NetworkRuntime, type LifecycleMilestoneEvent, type LifecycleMilestoneKind, type RuntimeHost, type StagedMemberInvitation } from "./runtime.ts";
 import { inviteReviewCommand, isMemberInvitationLink, memberInvitationLink, type InviteRelationship, type MemberInviteEvidence, type MemberInviteRequest } from "../src/invitation.ts";
-import { automatedFacetPredicate, birthColumns, effectiveAgeOf, effectiveParticipation, type AgeRow } from "./snapshot.ts";
+import { automatedFacetPredicate, birthColumns, birthFieldsOf, effectiveAgeOf, effectiveParticipation, type AgeRow } from "./snapshot.ts";
 import { storedTeenStatus, type StoredTeenStatus } from "./teen-roster.ts";
 import { teenIntroSwitchAllowed } from "../../core/src/generated/teenIntroSwitch.ts";
 import { teenFriendApp } from "../../core/src/generated/matchLane.ts";
@@ -752,13 +753,32 @@ export class NetworkService implements RuntimeHost {
     const keyReady = (setting: "JUDGE_PROVIDER" | "RECOMMENDER_PROVIDER") =>
       providerKeyPresent(this.env, this.env[setting]) === "present" && providerKeyPresent(process.env, process.env[setting]) === "present";
     const reviewJudges = new Map<AppId, ReviewJudge>();
+    const minorReviewJudges = new Map<AppId, ReviewJudge>();
+    const judgeProvider = this.env.JUDGE_PROVIDER || "surplus";
     const judgeFor = (app: AppId): ReviewJudge | undefined => {
       if (dev) return o.reviewJudge ?? undefined;
       if (!keyReady("JUDGE_PROVIDER")) return undefined;
       const known = reviewJudges.get(app);
       if (known) return known;
-      const judge = modelReviewJudge(judgeLLM(this.cost.llmHooks(app, "review_judge", { entityType: "opportunity" })), this.judgeModel);
+      const judge = modelReviewJudge(judgeLLM(this.cost.llmHooks(app, "review_judge", { entityType: "opportunity" })), this.judgeModel, judgeProvider);
       reviewJudges.set(app, judge);
+      return judge;
+    };
+    const minorJudgeFor = (app: AppId): ReviewJudge | undefined => {
+      if (dev) return o.reviewJudge ?? undefined;
+      const frontierProvider = isFrontierProvider(judgeProvider) ? judgeProvider : "surplus";
+      const frontierReady = providerKeyPresent(this.env, frontierProvider) === "present"
+        && providerKeyPresent(process.env, frontierProvider) === "present";
+      if (!frontierReady) return undefined;
+      const known = minorReviewJudges.get(app);
+      if (known) return known;
+      const frontierModel = isFrontierReviewModel(this.judgeModel) ? this.judgeModel : DEFAULT_MODEL;
+      const judge = modelReviewJudge(
+        frontierJudgeLLM(this.cost.llmHooks(app, "review_judge", { entityType: "opportunity" }), this.env),
+        frontierModel,
+        frontierProvider,
+      );
+      minorReviewJudges.set(app, judge);
       return judge;
     };
     const engineLLMs = new Map<AppId, LLM>();
@@ -776,7 +796,7 @@ export class NetworkService implements RuntimeHost {
     };
     if (dev && !o.engineJudge) this.log("[engine-judge] no engine judge injected: heuristic matching only (dev)");
     this.reviewJudgeWorker = new ReviewJudgeWorker({
-      clock: this.clock, cost: this.cost, judgeFor, limits: reviewLimits, log: this.log,
+      clock: this.clock, cost: this.cost, judgeFor, minorJudgeFor, limits: reviewLimits, log: this.log,
       teenFacts: (rt, memberId) => this.teenAccountFacts(rt, memberId),
       activeCitiesFor: app => {
         let count = 0;
@@ -1320,23 +1340,46 @@ export class NetworkService implements RuntimeHost {
     const now = this.clock.now();
     const city = rt.city as City;
     const appId = rt.app.id;
-    const activeMembers = await rt.scoped(tx => tx<{
-      id: string;
-      person_id: string | null;
-      age: number | null;
-      home_area: string | null;
-      joined_at: Date;
-      prefs: Record<string, unknown> | null;
-    }[]>`
-      select m.id, m.person_id::text as person_id, coalesce(a.age, m.age) as age, m.home_area, m.joined_at, m.prefs
-      from network.members m
-      left join platform.matching_ages a on a.app_id = m.app_id and a.member_id = m.id
-      where m.app_id = ${appId}
-        and m.home_city = ${city}
-        and m.account_status = 'active'
-        and not m.opted_out
-      order by m.joined_at asc, m.id asc
-    `);
+    const activeMembers = await rt.scoped(async tx => {
+      await tx`select set_config('app.age_as_of', ${new Date(now).toISOString()}, true)`;
+      return tx<(AgeRow & {
+        id: string;
+        person_id: string | null;
+        age: number | null;
+        home_area: string | null;
+        joined_at: Date;
+        prefs: Record<string, unknown> | null;
+        minor_signal_at: Date | null;
+        age_conflict: boolean | null;
+        banned: boolean | null;
+        staff_held: boolean | null;
+        report_held: boolean | null;
+      })[]>`
+        select m.id, m.person_id::text as person_id, coalesce(a.age, m.age) as age, a.age as matching_age,
+          m.home_area, m.joined_at, m.prefs,
+          a.minor_signal_at, a.banned, a.staff_held, a.report_held,
+          (greatest(a.birth_lower, a.floor_birth_lower) is not null
+            and least(a.birth_upper, a.floor_birth_upper) is not null
+            and greatest(a.birth_lower, a.floor_birth_lower) >= least(a.birth_upper, a.floor_birth_upper)) as age_conflict,
+          ${birthColumns(tx)}
+        from network.members m
+        left join platform.matching_ages a on a.app_id = m.app_id and a.member_id = m.id
+        where m.app_id = ${appId}
+          and m.home_city = ${city}
+          and m.account_status = 'active'
+          and not m.opted_out
+          and a.minor_signal_at is null
+          and not coalesce(a.banned, false)
+          and not coalesce(a.staff_held, false)
+          and not coalesce(a.report_held, false)
+          and not (
+            greatest(a.birth_lower, a.floor_birth_lower) is not null
+            and least(a.birth_upper, a.floor_birth_upper) is not null
+            and greatest(a.birth_lower, a.floor_birth_lower) >= least(a.birth_upper, a.floor_birth_upper)
+          )
+        order by m.joined_at asc, m.id asc
+      `;
+    });
     if (activeMembers.length === 0) return 0;
     const personIds = [...new Set(activeMembers.map(m => m.person_id).filter((p): p is string => Boolean(p)))];
     const workModeByPerson = new Map<string, MemberWorkModes>();
@@ -1387,8 +1430,14 @@ export class NetworkService implements RuntimeHost {
         }
       }
     }
-    const adultActiveCount = activeMembers.filter(m => !isMinor(m.age ?? 0) && canJoin(m.age ?? 0)).length;
-    const minorActiveCount = activeMembers.filter(m => isMinor(m.age ?? 0) && canJoin(m.age ?? 0)).length;
+    const isAgeSafeForFallback = (m: (typeof activeMembers)[number]): boolean => {
+      if (m.minor_signal_at != null) return false;
+      if (m.banned === true || m.staff_held === true || m.report_held === true) return false;
+      if (m.age_conflict === true || birthFieldsOf(m, now).ageConflict === true) return false;
+      return true;
+    };
+    const adultActiveCount = activeMembers.filter(m => isAgeSafeForFallback(m) && !isMinor(m.age ?? 0) && canJoin(m.age ?? 0)).length;
+    const minorActiveCount = activeMembers.filter(m => isAgeSafeForFallback(m) && isMinor(m.age ?? 0) && canJoin(m.age ?? 0)).length;
     let delivered = 0;
     const adultGapTags = new Set<string>();
     let waitingAdults = 0;
@@ -1413,6 +1462,7 @@ export class NetworkService implements RuntimeHost {
     };
     for (const member of activeMembers) {
       const memberId = member.id as MemberId;
+      if (!isAgeSafeForFallback(member)) continue;
       const age = member.age ?? 0;
       if (!canJoin(age)) continue;
       const hoursWaited = Math.floor((now - member.joined_at.getTime()) / HOUR);
@@ -7887,6 +7937,146 @@ export class NetworkService implements RuntimeHost {
     return false;
   }
 
+  async recordWorkEmailSafetySignal(event: WorkEmailWebhookEvent): Promise<{
+    ok: boolean;
+    oppId?: string;
+    suppressedMembers: number;
+    cancelledOpps: number;
+    minorSignalPersisted: boolean;
+  }> {
+    const now = this.clock.now();
+    const targetEmail = event.email?.trim().toLowerCase();
+    const isUnderage = event.kind === "underage";
+    let resolvedOppId: string | undefined = event.oppId;
+    const suppressedMemberKeys = new Set<string>();
+    const cancelledOppKeys = new Set<string>();
+    let minorSignalPersisted = false;
+
+    for (const rt of this.runtimes.values()) {
+      if (rt.app.id !== "peon") continue;
+      const match = await rt.readState(n => {
+        const affectedMembers = new Set<MemberId>();
+        let oppId: string | undefined;
+        if (event.oppId) {
+          oppId = n.opps.has(event.oppId)
+            ? event.oppId
+            : [...n.opps.keys()].find(id => workEmailTagValue(id) === event.oppId);
+        }
+        if (targetEmail) {
+          for (const m of n.memberList()) {
+            if (rt.emailOf(m.id)?.toLowerCase() === targetEmail) affectedMembers.add(m.id);
+          }
+          if (!oppId) {
+            const candidates = [...n.opps.values()]
+              .filter(o => o.stage !== "closed" && o.workIntro?.channel === "WarmEmail")
+              .sort((a, b) => (b.workIntro?.emailSentAt ?? 0) - (a.workIntro?.emailSentAt ?? 0));
+            for (const o of candidates) {
+              const cEmail = rt.emailOf(o.workIntro!.candidateId)?.toLowerCase();
+              const mEmail = rt.emailOf(o.workIntro!.managerId)?.toLowerCase();
+              if (cEmail === targetEmail) {
+                oppId = o.id;
+                affectedMembers.add(o.workIntro!.candidateId);
+                break;
+              }
+              if (mEmail === targetEmail) {
+                oppId = o.id;
+                affectedMembers.add(o.workIntro!.managerId);
+                break;
+              }
+            }
+          }
+        }
+        if (oppId && affectedMembers.size === 0) {
+          const o = n.opps.get(oppId);
+          if (o?.workIntro) {
+            const cEmail = rt.emailOf(o.workIntro.candidateId)?.toLowerCase();
+            const mEmail = rt.emailOf(o.workIntro.managerId)?.toLowerCase();
+            if (targetEmail && cEmail === targetEmail) affectedMembers.add(o.workIntro.candidateId);
+            else if (targetEmail && mEmail === targetEmail) affectedMembers.add(o.workIntro.managerId);
+            else affectedMembers.add(o.workIntro.candidateId);
+          }
+        }
+        const openOppsForAffected = [...n.opps.values()]
+          .filter(o => o.stage !== "closed" && (o.id === oppId || o.participants.some(p => affectedMembers.has(p))))
+          .map(o => o.id);
+        return { oppId, affectedMembers: [...affectedMembers], openOppsForAffected };
+      });
+
+      if (match.oppId && !resolvedOppId) resolvedOppId = match.oppId;
+
+      for (const memberId of match.affectedMembers) {
+        const key = `${rt.id}:${memberId}`;
+        if (suppressedMemberKeys.has(key)) continue;
+        const [memberRow] = await rt.scoped(tx => tx<{ person_id: string | null }[]>`
+          select person_id::text as person_id
+          from network.members
+          where app_id = ${rt.app.id} and id = ${memberId}
+          limit 1
+        `).catch(() => []);
+        const personId = memberRow?.person_id ?? null;
+
+        if (isUnderage && personId) {
+          await this.sql`
+            insert into platform.person_minor_signals (person_id, at)
+            values (${personId}::uuid, ${new Date(now)}::timestamptz)
+            on conflict (person_id) do update set at = greatest(platform.person_minor_signals.at, excluded.at)
+          `;
+          minorSignalPersisted = true;
+        }
+
+        if (personId) {
+          await this.stopped(this.apps.peon, personId, isUnderage ? "global" : "app");
+        }
+
+        await rt.unitOfWork(async n => {
+          const m = n.memberList().find(x => x.id === memberId);
+          if (isUnderage) {
+            rt.unit.minorSignals.push({ memberId, at: now });
+            minorSignalPersisted = true;
+          }
+          if (m && !m.optedOut) {
+            await n.onInbound({
+              id: `work-email-${event.kind}:${memberId}:${now}`,
+              memberId,
+              body: "STOP",
+              ts: now,
+              channel: "imessage",
+              keyword: "STOP",
+            });
+          }
+          rt.unit.optOut.set(memberId, true);
+        });
+        suppressedMemberKeys.add(key);
+      }
+
+      if (match.openOppsForAffected.length > 0) {
+        await rt.unitOfWork(n => {
+          for (const oppId of match.openOppsForAffected) {
+            const o = n.opps.get(oppId);
+            if (!o) continue;
+            if (o.stage === "closed") {
+              cancelledOppKeys.add(`${rt.id}:${oppId}`);
+              continue;
+            }
+            if (o.workIntro) n.recordWorkEmailBounce(oppId, event.reason ?? event.kind);
+            if (o.stage === "review") {
+              n.decide(oppId, "reject", { reviewer: "work_email_webhook", reason: event.reason ?? event.kind });
+            }
+            cancelledOppKeys.add(`${rt.id}:${oppId}`);
+          }
+        });
+      }
+    }
+
+    return {
+      ok: suppressedMemberKeys.size > 0 || cancelledOppKeys.size > 0 || minorSignalPersisted,
+      ...(resolvedOppId ? { oppId: resolvedOppId } : {}),
+      suppressedMembers: suppressedMemberKeys.size,
+      cancelledOpps: cancelledOppKeys.size,
+      minorSignalPersisted,
+    };
+  }
+
   private async workEmailWebhook(req: Request): Promise<Response> {
     const dev = devShortcutsAllowed(this.env);
     const webhookSecret = this.env.WORK_EMAIL_WEBHOOK_SECRET?.trim();
@@ -7947,26 +8137,36 @@ export class NetworkService implements RuntimeHost {
       });
     }
     if (evt.kind === "underage" || evt.kind === "stop") {
+      const enforcement = await this.recordWorkEmailSafetySignal(evt);
       await this.audit.write({
         at: this.clock.now(),
         actor: "work_email_webhook",
         roles: [],
         action: evt.kind === "underage" ? "work_email_minor_signal" : "work_email_stop_signal",
         targetType: "opportunity",
-        targetId: evt.oppId ?? evt.email ?? "unknown",
+        targetId: enforcement.oppId ?? evt.oppId ?? evt.email ?? "unknown",
         mode: "real",
         ok: true,
         app: "peon",
-        detail: { kind: evt.kind, ...(evt.reason ? { reason: evt.reason } : {}) },
+        detail: {
+          kind: evt.kind,
+          suppressedMembers: enforcement.suppressedMembers,
+          cancelledOpps: enforcement.cancelledOpps,
+          minorSignalPersisted: enforcement.minorSignalPersisted,
+          ...(evt.reason ? { reason: evt.reason } : {}),
+        },
       });
       return json({
         ok: true,
         kind: evt.kind,
         bounced: false,
         suppressed: true,
-        stopped: evt.kind === "stop",
+        stopped: true,
         isMinor: evt.kind === "underage",
-        ...(evt.oppId ? { oppId: evt.oppId } : {}),
+        suppressedMembers: enforcement.suppressedMembers,
+        cancelledOpps: enforcement.cancelledOpps,
+        minorSignalPersisted: enforcement.minorSignalPersisted,
+        ...(enforcement.oppId ?? evt.oppId ? { oppId: enforcement.oppId ?? evt.oppId } : {}),
       });
     }
     await this.audit.write({

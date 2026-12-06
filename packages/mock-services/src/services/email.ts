@@ -139,43 +139,45 @@ async function processEmailOutcome(
   const hookService =
     msg.provider === "resend" || msg.provider === "sendgrid" || msg.provider === "postmark"
       ? msg.provider
-      : "resend";
+      : null;
 
-  for (const evType of events) {
-    const payload =
-      hookService === "resend"
-        ? {
-            type: evType,
-            created_at: new Date(nowMs).toISOString(),
-            data: {
-              created_at: new Date(msg.createdAtMs).toISOString(),
-              email_id: msg.id,
-              from: msg.from,
-              to: msg.to,
-              subject: msg.subject,
-              ...(msg.bounceType ? { bounce_type: msg.bounceType } : {}),
-            },
-          }
-        : hookService === "postmark"
+  if (hookService) {
+    for (const evType of events) {
+      const payload =
+        hookService === "resend"
           ? {
-              RecordType: evType.replace("email.", ""),
-              MessageID: msg.id,
-              Recipient: primaryTo,
-              Subject: msg.subject,
-              ...(msg.bounceType ? { Type: msg.bounceType === "soft" ? "SoftBounce" : "HardBounce" } : {}),
-              ReceivedAt: new Date(nowMs).toISOString(),
-            }
-          : [
-              {
-                event: evType.replace("email.", ""),
-                sg_message_id: msg.id,
-                email: primaryTo,
-                ...(msg.bounceType ? { type: msg.bounceType } : {}),
-                timestamp: Math.floor(nowMs / 1000),
+              type: evType,
+              created_at: new Date(nowMs).toISOString(),
+              data: {
+                created_at: new Date(msg.createdAtMs).toISOString(),
+                email_id: msg.id,
+                from: msg.from,
+                to: msg.to,
+                subject: msg.subject,
+                ...(msg.bounceType ? { bounce_type: msg.bounceType } : {}),
               },
-            ];
-    const results = await ctx.webhooks.dispatch(ctx.state, hookService, evType, payload);
-    for (const r of results) webhookIds.push(r.deliveryId);
+            }
+          : hookService === "postmark"
+            ? {
+                RecordType: evType.replace("email.", ""),
+                MessageID: msg.id,
+                Recipient: primaryTo,
+                Subject: msg.subject,
+                ...(msg.bounceType ? { Type: msg.bounceType === "soft" ? "SoftBounce" : "HardBounce" } : {}),
+                ReceivedAt: new Date(nowMs).toISOString(),
+              }
+            : [
+                {
+                  event: evType.replace("email.", ""),
+                  sg_message_id: msg.id,
+                  email: primaryTo,
+                  ...(msg.bounceType ? { type: msg.bounceType } : {}),
+                  timestamp: Math.floor(nowMs / 1000),
+                },
+              ];
+      const results = await ctx.webhooks.dispatch(ctx.state, hookService, evType, payload);
+      for (const r of results) webhookIds.push(r.deliveryId);
+    }
   }
 
   return { webhookIds, chaosRuleId: storm?.rule.id };

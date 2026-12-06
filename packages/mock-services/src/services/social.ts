@@ -92,7 +92,7 @@ function checkAccountChaos(
   rateHeaders: Record<string, string>,
 ): { blocked?: ServiceResult; shadowbanned: boolean; reachMultiplier: number; chaosRuleId?: string } {
   const nowMs = ctx.registry.clock.now();
-  const lockRule = ctx.chaos.domainFaultOf(platform, path, nowMs, "account_lock");
+  const lockRule = ctx.chaos.domainFaultOf(platform, path, nowMs, "account_lock", ctx.state.sessionId);
   const isLocked =
     acc.locked ||
     (lockRule !== null &&
@@ -120,7 +120,7 @@ function checkAccountChaos(
     };
   }
 
-  const captchaRule = ctx.chaos.domainFaultOf(platform, path, nowMs, "captcha_wave");
+  const captchaRule = ctx.chaos.domainFaultOf(platform, path, nowMs, "captcha_wave", ctx.state.sessionId);
   const rng = ctx.registry.forkRng(ctx.state, "captcha", platform, acc.handle, nowMs, ctx.state.seq);
   const needsCaptcha =
     acc.captchaRequired ||
@@ -150,7 +150,7 @@ function checkAccountChaos(
     };
   }
 
-  const shadowRule = ctx.chaos.domainFaultOf(platform, path, nowMs, "shadowban_wave");
+  const shadowRule = ctx.chaos.domainFaultOf(platform, path, nowMs, "shadowban_wave", ctx.state.sessionId);
   const shadowActive =
     acc.shadowbanned ||
     (shadowRule !== null &&

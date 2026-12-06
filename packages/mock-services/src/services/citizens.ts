@@ -1,4 +1,4 @@
-import { hash32, Rng } from "@thenetwork/core";
+import { ADULT_AGE, hash32, Rng } from "@thenetwork/core";
 import { jsonResponse, numField, parseJsonBody, strField, type ServiceContext, type ServiceResult } from "../http-helpers.ts";
 import { buildSeedPersonas } from "../seeds/personas.ts";
 import type { SeedCity } from "../seeds/types.ts";
@@ -2186,7 +2186,7 @@ export async function handleCitizensControlRequest(
       gender: "woman",
       archetype,
       ...(body.oooStopTrap === true ? { oooStopTrap: true } : {}),
-      isMinor: age < 18 || archetype === "underage_minor_13_17",
+      isMinor: age < ADULT_AGE || archetype === "underage_minor_13_17",
       role: strField(body, "role", ROLE_BY_ARCHETYPE[archetype].role),
       company,
       companyDomain,
