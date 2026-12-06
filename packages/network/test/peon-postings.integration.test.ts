@@ -23,9 +23,9 @@ import { DryRunAdapter } from "../service/channel.ts";
 import { businessHooks } from "../service/packs.ts";
 import { NetworkService, WEBHOOK_PATH } from "../service/service.ts";
 import { loadSnapshot } from "../service/snapshot.ts";
-import { POSTING_COPY } from "../src/jobs.ts";
+import { POSTING_COPY, isPostingCommand, readPostingText, type JobPosting } from "../src/jobs.ts";
 import { readHireEvidence } from "../src/peon-hire-dispatch.ts";
-import { START } from "./mini.ts";
+import { Mini, START } from "./mini.ts";
 
 const T = 300_000;
 const pgAvailable = ["16", "17", "18"].some(v => existsSync(`/opt/homebrew/opt/postgresql@${v}/bin/pg_ctl`)) || !!findExecutable("pg_ctl");
@@ -585,4 +585,49 @@ describe.skipIf(!pgAvailable)("peon postings: text intake, restart, staff API (N
       expect(posterProbe).not.toContain("a role gig");
     } finally { await s.close(); }
   }, T);
+});
+
+describe("peon postings: bare hiring intake (Mini)", () => {
+  test("a bare hiring text with a title and pay range posts on yes while non-posts stay unhandled", async () => {
+    const saved: JobPosting[] = [];
+    const w = new Mini([{ id: "mgr", name: "Morgan Lee", age: 30, area: "Greenpoint", interests: ["climbing"], skills: ["sql"] }], {
+      plans: false, hooks: { postings: true }, onPosting: p => { saved.push(p); },
+    });
+    await w.onboard("mgr");
+    const lastOut = () => w.to("mgr").at(-1)?.body ?? "";
+
+    for (const nonPost of [
+      "Hiring a data analyst is expensive",
+      "Hiring is hard these days",
+      "Are you hiring a data analyst?",
+      "My friend is hiring a data analyst, $90k-$120k",
+      "hiring freeze, salaries $90k-$120k",
+      "Hiring freezes suck, but a data analyst, $90k-$120k",
+      "Hiring managers pay $90k-$120k for this role",
+      "Hiring a data analyst, $90k-$120k?",
+      "Hiring a data analyst is expensive, $90k-$120k",
+      "Hiring 2 baristas, $18-$22/hr",
+    ]) {
+      expect(isPostingCommand(nonPost), nonPost).toBe(false);
+      expect(readPostingText(nonPost, { postings: [], newId: "job-new", storedPosting: () => undefined }), nonPost).toBeUndefined();
+    }
+
+    for (const valid of [
+      "Hiring a data analyst, 2 openings, $90k-$120k, remote",
+      "Hiring 2 data analysts, $90k-$120k, remote",
+      "Hiring a data analyst role, $90k-$120k, remote",
+      "Hiring a data analyst in Brooklyn, $90k-$120k",
+      "Hiring a senior data analyst: $90k-$120k, remote",
+      "Hiring a data analyst, $90k-$120k, remote. Questions? DM me",
+    ]) {
+      expect(isPostingCommand(valid), valid).toBe(true);
+      const step = readPostingText(valid, { postings: [], newId: "job-new", storedPosting: () => undefined });
+      expect(step?.ready, valid).toBe(true);
+    }
+
+    await w.say("mgr", "Hiring a data analyst role, 2 openings, $90k-$120k, remote");
+    expect(lastOut()).toMatch(/Reply yes to post it/);
+    await w.say("mgr", "yes");
+    expect(saved.at(-1)).toMatchObject({ title: "data analyst", openings: 2, payMin: 90, payMax: 120, mode: "remote", status: "active" });
+  });
 });

@@ -125,10 +125,21 @@ function filledPosting(t: string): RegExpExecArray | undefined {
   return filled;
 }
 
+const BARE_HIRING = /^\s*hiring\s+(?:an?\s+|\d+\s+)?[a-z]/i;
+
+function isBareHiringPost(t: string): boolean {
+  if (!BARE_HIRING.test(t) || /\?\s*$/.test(t.trim()) || /\bhiring\s+freezes?\b/i.test(t)) return false;
+  const d = parsePosting(t);
+  if (!d.title || /\b(?:is|was|are|were)\b/.test(d.title) || d.payMin === undefined || d.payMax === undefined) return false;
+  const titleAt = t.toLowerCase().indexOf(d.title);
+  const afterTitle = titleAt >= 0 ? t.slice(titleAt + d.title.length) : "";
+  return /^\s*(?:(?:role|position|job)\b\s*)?(?:[,:;—–-]|\$|\b(?:in|at|for|with|remote|hybrid|on-?site|in[- ]office)\b)/i.test(afterTitle);
+}
+
 /** A text that starts, updates or closes a job post (a posting command). */
 export function isPostingCommand(body: string): boolean {
   const t = commandText(body);
-  return START_POSTING.test(t) || UPDATE_POSTING.test(t) || CLOSE_POSTING.test(t) || filledPosting(t) !== undefined;
+  return START_POSTING.test(t) || isBareHiringPost(t) || UPDATE_POSTING.test(t) || CLOSE_POSTING.test(t) || filledPosting(t) !== undefined;
 }
 
 // The location immediately named for a work mode takes priority over unrelated places.
@@ -147,7 +158,7 @@ export function parsePosting(body: string): PostingDraft {
   const d: PostingDraft = {};
   const counted = TITLE_OPENING_COUNT.exec(t);
   const titleText = counted ? `${t.slice(0, counted.index)}hiring ${t.slice(counted.index + counted[0].length)}` : t;
-  const title = /(?:hiring|job(?: post(?:ing)?)?|post(?:ing)?(?: a)?(?: new)? job(?: for)?|role|title)\s*(?:for|:|is|-)?\s*(?:an?\s+|the\s+)?([a-z][a-z0-9 /&+.-]{1,48}?)(?=\s*(?:[,.;(]|$)|\s+(?:(?:in|at|for|with|paying|pay|remote|hybrid|on-?site|in-office)\b|x\s?\d|\$|\d))/i.exec(titleText);
+  const title = /(?:hiring|job(?: post(?:ing)?)?|post(?:ing)?(?: a)?(?: new)? job(?: for)?|role|title)\s*(?:for|:|is|-)?\s*(?:an?\s+|the\s+)?([a-z][a-z0-9 /&+.-]{1,48}?)(?=\s*(?:[,.;:(—–]|$)|\s+(?:(?:in|at|for|with|paying|pay|remote|hybrid|on-?site|in-office)\b|x\s?\d|\$|\d))/i.exec(titleText);
   if (title) {
     const raw = title[1]!.trim().replace(/\s+(?:role|position|job)$/i, "");
     if (!/^(?:a|an|the|job|post|posting|new|for|my|our)$/i.test(raw) && raw.length >= 2) d.title = raw.toLowerCase();
@@ -387,7 +398,7 @@ export function readPostingText(body: string, ctx: {
       && open.some(p => p.id === ctx.draft!.id);
     if (!readBack && pickPosting(target, open) === undefined) filled = undefined;
   }
-  const newPost = START_POSTING.test(t);
+  const newPost = START_POSTING.test(t) || isBareHiringPost(t);
   const pending = !update && !close && !filled && !newPost ? ctx.draft : undefined;
   if (!update && !close && !filled && !newPost && !pending) return undefined;
 
