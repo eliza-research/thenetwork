@@ -13,11 +13,21 @@ import { NetworkService } from "../service/service.ts";
 import type { NetworkState, ReviewItem } from "../src/network.ts";
 import { Mini } from "./mini.ts";
 import { holdEveryItem } from "../../engine/src/reviewJudge.ts";
+import { ALL_SEED_VENUES } from "@thenetwork/core";
+import { upsertVenues } from "../../platform/src/venue-store.ts";
+
+const backupVenue = ALL_SEED_VENUES.find(venue => venue.id === "nyc-qahwah-house-williamsburg")!;
+async function fillBookedVenue(sql: SQL, app: string, start: number, end: number) {
+  await upsertVenues(sql, [backupVenue, { ...backupVenue, id: "inwood-hill", name: "Inwood Hill Park", neighborhood: "Inwood" }]);
+  await sql`insert into platform.venue_concurrent_holds (id, app_id, venue_id, opportunity_id, window_start, window_end, headcount, status, updated_at)
+    values ('hold:other-group', ${app}, 'inwood-hill', 'other-group', ${new Date(start)}, ${new Date(end)}, ${backupVenue.walkInGroupCapacity}, 'active', now())`;
+}
 
 
-test.runIf(pgAvailable)("members hear the day-before reminder after a booked venue swap", async () => {
+test.runIf(pgAvailable).each(["venue objection", "backup pivot"])("members hear the day-before reminder after a booked venue swap (%s)", async trigger => {
   const size = 3;
-  const url = await migratedDb("venue_swap_reminders");
+  const pivot = trigger === "backup pivot";
+  const url = await migratedDb(pivot ? "venue_pivot_reminders" : "venue_swap_reminders");
   const sql = new SQL(url);
   const clock = new SimClock(Date.UTC(2026, 10, 16, 19));
   const app = APPS.friends;
@@ -52,11 +62,11 @@ test.runIf(pgAvailable)("members hear the day-before reminder after a booked ven
     const auth = await svcSign(secret, { method: "POST", path, id, body, nowS: Math.floor(clock.now() / 1000) });
     return request(path, { method: "POST", headers: { "content-type": "application/json", ...auth }, body });
   };
-  const answer = async (messageId: string, from: string, text: string) => {
+  const answer = async (messageId: string, from: string, text: string, status = 200) => {
     const input: TurnRequest = { app: app.id, from, messageId, text, channel: "blooio", transport: "imessage", to: null, receivedAt: clock.now() };
     const response = await post(TURN_PATH, messageId, input);
     const outcome = await response.json() as TurnResponse;
-    expect(response.status, `${messageId}: ${JSON.stringify(outcome)}`).toBe(200);
+    expect(response.status, `${messageId}: ${JSON.stringify(outcome)}`).toBe(status);
     if (outcome.outcome === "handled" && outcome.replyIds.length) {
       await post(TURN_RECEIPT_PATH, `${messageId}:receipt`, {
         channel: input.channel, messageId, replyIds: outcome.replyIds,
@@ -93,6 +103,7 @@ test.runIf(pgAvailable)("members hear the day-before reminder after a booked ven
       invited: ids, alternates: [], partner: false, size: { min: 3, target: size, max: size }, quorum: 3,
       probeDeadline: now + 3 * DAY, score: 0.6, u: {}, familiar: {}, createdAt: now, category: "social",
     };
+    if (pivot) await fillBookedVenue(sql, app.id, plan.window.start - HOUR, plan.window.end);
     await runtime().unitOfWork(net => {
       net.importState({ ...net.exportState(), members: fixture.net.exportState().members.map(member => ({ ...member, stated })) });
       net["submitPlan"](plan, now);
@@ -103,18 +114,20 @@ test.runIf(pgAvailable)("members hear the day-before reminder after a booked ven
     expect((await request(`/apps/friends/review/${encodeURIComponent(review.oppId)}`, {
       method: "POST", headers: staff, body: JSON.stringify({ decision: "approve", revision: review.revision }),
     })).status).toBe(200);
-    for (const [index, person] of people.entries()) await answer(`yes-${index}`, person.e164, "yes");
+    for (const [index, person] of people.entries()) await answer(`yes-${index}`, person.e164, "yes", pivot && index === size - 1 ? 409 : 200);
     expect((await runtime().pg.load())?.opps.find(o => o.id === review.oppId)).toMatchObject({ stage: "scheduled", bookedTold: expect.arrayContaining(ids) });
     for (const [index, person] of people.entries()) if (index !== 2) await answer(`thanks-${index}`, person.e164, "Great, see you there.");
 
     const oppId = review.oppId;
     const before = calls.length;
-    await answer("swap", people[0]!.e164, "Can we go somewhere else? That place is too far for me.");
+    if (!pivot) await answer("swap", people[0]!.e164, "Can we go somewhere else? That place is too far for me.");
     const swapped = (await runtime().pg.load())?.opps.find(o => o.id === oppId);
-    expect(swapped).toMatchObject({ stage: "scheduled", scheduleRevision: 1 });
+    expect(swapped).toMatchObject({ stage: "scheduled", scheduleRevision: 1, ...(pivot ? { venue: backupVenue.name, backupPivoted: true } : {}) });
     expect(swapped?.venue).not.toBe("Inwood Hill Park");
-    await answer("swap-ok-1", people[1]!.e164, "Yes, that works for me.");
-    await answer("swap-ok-2", people[2]!.e164, "Yes, that works for me.");
+    if (!pivot) {
+      await answer("swap-ok-1", people[1]!.e164, "Yes, that works for me.");
+      await answer("swap-ok-2", people[2]!.e164, "Yes, that works for me.");
+    }
     for (let hour = 0; hour < 6 * 24; hour++) {
       clock.advance(HOUR);
       await runtime().tick();
@@ -134,8 +147,9 @@ test.runIf(pgAvailable)("members hear the day-before reminder after a booked ven
   }
 }, 300_000);
 
-test.runIf(pgAvailable)("a Cofounder pair hears the swap notice and the day-before reminder after a booked venue swap", async () => {
-  const url = await migratedDb("venue_swap_reminders_cofounder");
+test.runIf(pgAvailable).each(["venue objection", "backup pivot"])("a Cofounder pair hears the swap notice and the day-before reminder after a booked venue swap (%s)", async trigger => {
+  const pivot = trigger === "backup pivot";
+  const url = await migratedDb(pivot ? "venue_pivot_reminders_cofounder" : "venue_swap_reminders_cofounder");
   const sql = new SQL(url);
   const clock = new SimClock(Date.UTC(2026, 10, 16, 19));
   const app = APPS.peon;
@@ -202,6 +216,7 @@ test.runIf(pgAvailable)("a Cofounder pair hears the swap notice and the day-befo
     await fixture.onboard(...ids);
     const meetingAt = Date.UTC(2026, 10, 21, 19);
     const oppId = "cofounder-venue-swap";
+    if (pivot) await fillBookedVenue(sql, app.id, meetingAt - HOUR, meetingAt + 4 * HOUR);
     await runtime().unitOfWork(net => {
       const state = net.exportState();
       net.importState({
@@ -215,21 +230,26 @@ test.runIf(pgAvailable)("a Cofounder pair hears the swap notice and the day-befo
           score: 1, components: { fit: 1, mutualBenefit: 1, warmPath: 0, novelty: 0, timingFit: 0, activationCost: 0,
             interruptionCost: 0, load: 0, repetition: 0, socialRisk: 0, confidence: 1 }, generator: "fixture", exploration: false,
           sameDay: false, contacted: ids, reminded: [], feedbackFrom: [], replacements: 0,
-          meetingAt, venue: "Inwood Hill Park", venueId: "inwood-hill", bookedTold: ids,
+          meetingAt, venue: "Inwood Hill Park", venueId: "inwood-hill", ...(pivot ? { backupVenueId: backupVenue.id } : {}), bookedTold: ids,
           bookedAt: Object.fromEntries(ids.map(id => [id, now])),
         } as NetworkState["opps"][number]],
       });
     });
 
     const before = calls.length;
-    await answer("swap", people[0]!.e164, "Can we go somewhere else? That place is too far for me.");
+    if (!pivot) await answer("swap", people[0]!.e164, "Can we go somewhere else? That place is too far for me.");
     const swapped = (await runtime().pg.load())?.opps.find(o => o.id === oppId);
-    expect(swapped).toMatchObject({ stage: "scheduled", scheduleRevision: 1 });
+    expect(swapped).toMatchObject({ stage: "scheduled", scheduleRevision: 1, ...(pivot ? { venue: backupVenue.name, backupPivoted: true } : {}) });
     expect(swapped?.venue).not.toBe("Inwood Hill Park");
     await runtime().deliver();
-    expect(calls.slice(before).filter(call => call.to === people[1]!.e164).map(call => call.text))
-      .toEqual([expect.stringContaining(`let's do ${swapped!.venue}`)]);
-    await answer("swap-ok", people[1]!.e164, "Yes, that works for me.");
+    if (pivot) {
+      expect(await sql`select member_id from platform.outbound where app_id=${app.id} and opportunity_id=${oppId}
+        and id like 'cofounder-intro:reveal:venue-swap:%' and status='sent'`).toHaveLength(2);
+    } else {
+      expect(calls.slice(before).filter(call => call.to === people[1]!.e164).map(call => call.text))
+        .toEqual([expect.stringContaining(`let's do ${swapped!.venue}`)]);
+      await answer("swap-ok", people[1]!.e164, "Yes, that works for me.");
+    }
     for (let hour = 0; hour < 6 * 24; hour++) {
       clock.advance(HOUR);
       await runtime().tick();

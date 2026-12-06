@@ -13517,7 +13517,7 @@ export class ConsentNetwork implements NetworkUnderTest {
         this.copy.silentPartnerVenueSwap(when, backup.name, { area: backup.neighborhood }),
         { type: "scheduling", proposalId: opp.id },
         "scheduling",
-        { about: going, hook: { t: "venue_swap", oppId: opp.id, venueId: backup.id, meetingAt: opp.meetingAt } },
+        { about: going, key: venueSwapUpdateKey(opp.id, opp.scheduleRevision, id), hook: { t: "venue_swap", oppId: opp.id, venueId: backup.id, meetingAt: opp.meetingAt } },
       );
     }
     this.ctx.log("meetup_backup_pivoted", { oppId: opp.id, reason: "capacity_hold_fallback", fromVenueId: failedVenueId, toVenueId: backup.id, revision: opp.scheduleRevision });
