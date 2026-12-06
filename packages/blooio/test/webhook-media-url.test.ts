@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { BlooioClient } from "../src/blooio/client.ts";
+import { ChannelSendError } from "../src/types.ts";
 import { isAllowedMediaUrl, parseBlooioWebhook } from "../src/blooio/webhook.ts";
 
 describe("Blooio inbound media URL SSRF guard", () => {
@@ -52,5 +53,23 @@ describe("Blooio inbound media URL SSRF guard", () => {
     await client.stopTyping("chat-1");
     await client.markRead("chat-1");
     expect(redirects).toEqual(["error", "error", "error"]);
+  });
+
+  test("a 429 with an HTTP-date Retry-After is retryable, not blocked", async () => {
+    const retryAt = new Date(Date.now() + 120_000).toUTCString();
+    const client = new BlooioClient({
+      apiKey: "synthetic-test-key",
+      fetch: async () => new Response(JSON.stringify({ error: { code: "rate_limited", message: "slow down" } }), {
+        status: 429,
+        headers: { "content-type": "application/json", "retry-after": retryAt },
+      }),
+    });
+    const err = await client.send({ to: "+12125550101", text: "hi", idempotencyKey: "retry-after-date" }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ChannelSendError);
+    if (err instanceof ChannelSendError) {
+      expect(err.failure).toBe("retryable");
+      expect(err.retryAfterMs).toBeGreaterThan(100_000);
+      expect(err.retryAfterMs).toBeLessThanOrEqual(120_000);
+    }
   });
 });
