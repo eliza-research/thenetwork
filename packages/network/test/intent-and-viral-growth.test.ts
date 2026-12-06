@@ -299,6 +299,9 @@ describe("Production viral invitesWork, growth-reply vouch handoff, and adult-on
     expect(parseBringAFriendCommand("Can I bring my friend?")).toEqual({});
     expect(parseBringAFriendCommand("bring my friend")).toEqual({});
     expect(parseBringAFriendCommand("I want to bring my friend")).toEqual({});
+    expect(parseBringAFriendCommand("I don't want to bring my friend")).toBeUndefined();
+    expect(parseBringAFriendCommand("Can I bring my friend's camera?")).toBeUndefined();
+    expect(parseBringAFriendCommand("Can I bring a friendly dog?")).toBeUndefined();
     expect(parseBringAFriendCommand("Bring my friend Maya")).toEqual({ friendName: "Maya", relationship: "friend" });
     expect(parseBringAFriendCommand("Don't bring my friend Maya")).toBeUndefined();
 
