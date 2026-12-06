@@ -39,300 +39,300 @@ export const phoneChangeWindowMs: number = exact_phoneChange(exact_phoneChange(e
 /** Story: Keep my account when my phone changes / A live pending request needs a valid code (spec/phoneChange.md) */
 export const phoneChangeLifetimeMs: number = exact_phoneChange(exact_phoneChange(15 * 60) * 1000);
 
-/** Every `always` rule at once. Holds initially and after every transition. */
+/** Every `always` rule at once. Holds initially and after every transition. @throws {never} */
 //@ pure
 export function inv(current: PhoneChange): boolean {
   return alwaysMoveRequiresProof(current);
 }
 
-/** Story: Keep my account when my phone changes / The request uses the existing account (spec/phoneChange.md) */
+/** Story: Keep my account when my phone changes / The request uses the existing account (spec/phoneChange.md) @throws {never} */
 //@ pure
 export function canRequestChallenge(change: PhoneChange): boolean {
   return change.phase === "Beginning";
 }
 
-/** Story: Keep my account when my phone changes / The request uses the existing account (spec/phoneChange.md) */
+/** Story: Keep my account when my phone changes / The request uses the existing account (spec/phoneChange.md) @throws {never} */
 //@ pure
 export function requestChallenge(change: PhoneChange, freshSignIn: boolean, sameNumber: boolean): PhoneChange {
   //@ ensures (inv(change) && canRequestChallenge(change)) ==> alwaysMoveRequiresProof(\result)
   return !freshSignIn ? ({ ...change, phase: "Refused", failure: "StaleSignIn" } as PhoneChange) : (sameNumber ? ({ ...change, phase: "Refused", failure: "SameNumber" } as PhoneChange) : ({ ...change, phase: "CheckingStartOwner" } as PhoneChange));
 }
 
-/** Story: Keep my account when my phone changes / The request uses the existing account (spec/phoneChange.md) */
+/** Story: Keep my account when my phone changes / The request uses the existing account (spec/phoneChange.md) @throws {never} */
 //@ pure
 export function lawStaleSignInCannotStart(change: PhoneChange, sameNumber: boolean): boolean {
   //@ ensures \result === true
   return requestChallenge(change, false, sameNumber).phase === "Refused" && requestChallenge(change, false, sameNumber).failure === "StaleSignIn";
 }
 
-/** Story: Keep my account when my phone changes / The request uses the existing account (spec/phoneChange.md) */
+/** Story: Keep my account when my phone changes / The request uses the existing account (spec/phoneChange.md) @throws {never} */
 //@ pure
 export function sometimesRefusesStaleSignIn(change: PhoneChange): boolean {
   return change.failure === "StaleSignIn";
 }
 
-/** Story: Keep my account when my phone changes / The request uses the existing account (spec/phoneChange.md) */
+/** Story: Keep my account when my phone changes / The request uses the existing account (spec/phoneChange.md) @throws {never} */
 //@ pure
 export function canBeginConfirmation(change: PhoneChange): boolean {
   return change.phase === "Beginning";
 }
 
-/** Story: Keep my account when my phone changes / The request uses the existing account (spec/phoneChange.md) */
+/** Story: Keep my account when my phone changes / The request uses the existing account (spec/phoneChange.md) @throws {never} */
 //@ pure
 export function beginConfirmation(change: PhoneChange): PhoneChange {
   //@ ensures (inv(change) && canBeginConfirmation(change)) ==> alwaysMoveRequiresProof(\result)
   return { ...change, phase: "CheckingConfirmOwner" };
 }
 
-/** Story: Keep my account when my phone changes / The request uses the existing account (spec/phoneChange.md) */
+/** Story: Keep my account when my phone changes / The request uses the existing account (spec/phoneChange.md) @throws {never} */
 //@ pure
 export function canCheckCurrentPhone(change: PhoneChange): boolean {
   return change.phase === "CheckingStartOwner" || change.phase === "CheckingConfirmOwner";
 }
 
-/** Story: Keep my account when my phone changes / The request uses the existing account (spec/phoneChange.md) */
+/** Story: Keep my account when my phone changes / The request uses the existing account (spec/phoneChange.md) @throws {never} */
 //@ pure
 export function checkCurrentPhone(change: PhoneChange, ownership: CurrentPhone): PhoneChange {
   //@ ensures (inv(change) && canCheckCurrentPhone(change)) ==> alwaysMoveRequiresProof(\result)
   return ownership === "UnavailablePhone" ? ({ ...change, phase: "Refused", failure: "ReviewNeeded" } as PhoneChange) : (ownership === "WrongPerson" ? ({ ...change, phase: "Refused", failure: "NoPerson" } as PhoneChange) : ({ ...change, phase: change.phase === "CheckingStartOwner" ? "CheckingStartPolicy" : "AwaitingPendingRead" } as PhoneChange));
 }
 
-/** Story: Keep my account when my phone changes / The request uses the existing account (spec/phoneChange.md) */
+/** Story: Keep my account when my phone changes / The request uses the existing account (spec/phoneChange.md) @throws {never} */
 //@ pure
 export function canCheckStartPolicy(change: PhoneChange): boolean {
   return change.phase === "CheckingStartPolicy";
 }
 
-/** Story: Keep my account when my phone changes / The request uses the existing account (spec/phoneChange.md) */
+/** Story: Keep my account when my phone changes / The request uses the existing account (spec/phoneChange.md) @throws {never} */
 //@ pure
 export function checkStartPolicy(change: PhoneChange, oldNumberAllowed: boolean): PhoneChange {
   //@ ensures (inv(change) && canCheckStartPolicy(change)) ==> alwaysMoveRequiresProof(\result)
   return oldNumberAllowed ? ({ ...change, phase: "AwaitingRateLimit" } as PhoneChange) : ({ ...change, phase: "Refused", failure: "ReviewNeeded" } as PhoneChange);
 }
 
-/** Story: Keep my account when my phone changes / A challenge needs a send slot and a persisted request (spec/phoneChange.md) */
+/** Story: Keep my account when my phone changes / A challenge needs a send slot and a persisted request (spec/phoneChange.md) @throws {never} */
 //@ pure
 export function phoneChangeRetryAfterSeconds(slotRefused: boolean, at: number, otpWaitMs: number): number {
   const local_0 = slotRefused ? exact_phoneChange(phoneChangeWindowMs - remainder_phoneChange(at, phoneChangeWindowMs)) : otpWaitMs;
   return local_0 < 1 ? 1 : quotient_phoneChange(exact_phoneChange(local_0 + 999), 1000);
 }
 
-/** Story: Keep my account when my phone changes / A challenge needs a send slot and a persisted request (spec/phoneChange.md) */
+/** Story: Keep my account when my phone changes / A challenge needs a send slot and a persisted request (spec/phoneChange.md) @throws {never} */
 //@ pure
 export function lawRetryAfterIsAtLeastOneSecond(slotRefused: boolean, at: number, otpWaitMs: number): boolean {
   //@ ensures \result === true
   return phoneChangeRetryAfterSeconds(slotRefused, at, otpWaitMs) >= 1;
 }
 
-/** Story: Keep my account when my phone changes / A challenge needs a send slot and a persisted request (spec/phoneChange.md) */
+/** Story: Keep my account when my phone changes / A challenge needs a send slot and a persisted request (spec/phoneChange.md) @throws {never} */
 //@ pure
 export function lawSlotRetryEndsWithTheDay(at: number, otpWaitMs: number): boolean {
   //@ ensures \result === true
   return !(at >= 0) || phoneChangeRetryAfterSeconds(true, at, otpWaitMs) <= quotient_phoneChange(phoneChangeWindowMs, 1000);
 }
 
-/** Story: Keep my account when my phone changes / A challenge needs a send slot and a persisted request (spec/phoneChange.md) */
+/** Story: Keep my account when my phone changes / A challenge needs a send slot and a persisted request (spec/phoneChange.md) @throws {never} */
 //@ pure
 export function lawOtpRetryCoversItsWait(at: number, otpWaitMs: number): boolean {
   //@ ensures \result === true
   return exact_phoneChange(phoneChangeRetryAfterSeconds(false, at, otpWaitMs) * 1000) >= otpWaitMs;
 }
 
-/** Story: Keep my account when my phone changes / A challenge needs a send slot and a persisted request (spec/phoneChange.md) */
+/** Story: Keep my account when my phone changes / A challenge needs a send slot and a persisted request (spec/phoneChange.md) @throws {never} */
 //@ pure
 export function phoneChangeSlotOpen(startsBefore: number): boolean {
   return 0 <= startsBefore && startsBefore < phoneChangesPerDay;
 }
 
-/** Story: Keep my account when my phone changes / A challenge needs a send slot and a persisted request (spec/phoneChange.md) */
+/** Story: Keep my account when my phone changes / A challenge needs a send slot and a persisted request (spec/phoneChange.md) @throws {never} */
 //@ pure
 export function canCheckStartRate(change: PhoneChange): boolean {
   return change.phase === "AwaitingRateLimit";
 }
 
-/** Story: Keep my account when my phone changes / A challenge needs a send slot and a persisted request (spec/phoneChange.md) */
+/** Story: Keep my account when my phone changes / A challenge needs a send slot and a persisted request (spec/phoneChange.md) @throws {never} */
 //@ pure
 export function checkStartRate(change: PhoneChange, slotGranted: boolean, startsBefore: number): PhoneChange {
   //@ ensures (inv(change) && canCheckStartRate(change)) ==> alwaysMoveRequiresProof(\result)
   return slotGranted && phoneChangeSlotOpen(startsBefore) ? ({ ...change, phase: "AwaitingCodeSend" } as PhoneChange) : ({ ...change, phase: "Refused", failure: "RateLimited" } as PhoneChange);
 }
 
-/** Story: Keep my account when my phone changes / A challenge needs a send slot and a persisted request (spec/phoneChange.md) */
+/** Story: Keep my account when my phone changes / A challenge needs a send slot and a persisted request (spec/phoneChange.md) @throws {never} */
 //@ pure
 export function lawFourthStartIsRefused(change: PhoneChange, startsBefore: number): boolean {
   //@ ensures \result === true
   return !(startsBefore >= phoneChangesPerDay) || checkStartRate(change, true, startsBefore).failure === "RateLimited";
 }
 
-/** Story: Keep my account when my phone changes / A challenge needs a send slot and a persisted request (spec/phoneChange.md) */
+/** Story: Keep my account when my phone changes / A challenge needs a send slot and a persisted request (spec/phoneChange.md) @throws {never} */
 //@ pure
 export function lawDeniedStartSlotIsRefused(change: PhoneChange, startsBefore: number): boolean {
   //@ ensures \result === true
   return checkStartRate(change, false, startsBefore).failure === "RateLimited";
 }
 
-/** Story: Keep my account when my phone changes / A challenge needs a send slot and a persisted request (spec/phoneChange.md) */
+/** Story: Keep my account when my phone changes / A challenge needs a send slot and a persisted request (spec/phoneChange.md) @throws {never} */
 //@ pure
 export function canRecordCodeSend(change: PhoneChange): boolean {
   return change.phase === "AwaitingCodeSend";
 }
 
-/** Story: Keep my account when my phone changes / A challenge needs a send slot and a persisted request (spec/phoneChange.md) */
+/** Story: Keep my account when my phone changes / A challenge needs a send slot and a persisted request (spec/phoneChange.md) @throws {never} */
 //@ pure
 export function recordCodeSend(change: PhoneChange, sendAccepted: boolean): PhoneChange {
   //@ ensures (inv(change) && canRecordCodeSend(change)) ==> alwaysMoveRequiresProof(\result)
   return sendAccepted ? ({ ...change, phase: "AwaitingPendingWrite" } as PhoneChange) : ({ ...change, phase: "Refused", failure: "RateLimited" } as PhoneChange);
 }
 
-/** Story: Keep my account when my phone changes / A challenge needs a send slot and a persisted request (spec/phoneChange.md) */
+/** Story: Keep my account when my phone changes / A challenge needs a send slot and a persisted request (spec/phoneChange.md) @throws {never} */
 //@ pure
 export function canRecordPendingWrite(change: PhoneChange): boolean {
   return change.phase === "AwaitingPendingWrite";
 }
 
-/** Story: Keep my account when my phone changes / A challenge needs a send slot and a persisted request (spec/phoneChange.md) */
+/** Story: Keep my account when my phone changes / A challenge needs a send slot and a persisted request (spec/phoneChange.md) @throws {never} */
 //@ pure
 export function recordPendingWrite(change: PhoneChange): PhoneChange {
   //@ ensures (inv(change) && canRecordPendingWrite(change)) ==> alwaysMoveRequiresProof(\result)
   return { ...change, phase: "PendingRecorded" };
 }
 
-/** Story: Keep my account when my phone changes / A live pending request needs a valid code (spec/phoneChange.md) */
+/** Story: Keep my account when my phone changes / A live pending request needs a valid code (spec/phoneChange.md) @throws {never} */
 //@ pure
 export function pendingWindowOpen(elapsedMs: number): boolean {
   return 0 <= elapsedMs && elapsedMs <= phoneChangeLifetimeMs;
 }
 
-/** Story: Keep my account when my phone changes / A live pending request needs a valid code (spec/phoneChange.md) */
+/** Story: Keep my account when my phone changes / A live pending request needs a valid code (spec/phoneChange.md) @throws {never} */
 //@ pure
 export function lawWindowIncludesDeadline(offsetMs: number): boolean {
   //@ ensures \result === true
   return !(offsetMs === phoneChangeLifetimeMs) || pendingWindowOpen(offsetMs);
 }
 
-/** Story: Keep my account when my phone changes / A live pending request needs a valid code (spec/phoneChange.md) */
+/** Story: Keep my account when my phone changes / A live pending request needs a valid code (spec/phoneChange.md) @throws {never} */
 //@ pure
 export function lawWindowExcludesFutureRequest(offsetMs: number): boolean {
   //@ ensures \result === true
   return !(offsetMs < 0) || !pendingWindowOpen(offsetMs);
 }
 
-/** Story: Keep my account when my phone changes / A live pending request needs a valid code (spec/phoneChange.md) */
+/** Story: Keep my account when my phone changes / A live pending request needs a valid code (spec/phoneChange.md) @throws {never} */
 //@ pure
 export function canReadPending(change: PhoneChange): boolean {
   return change.phase === "AwaitingPendingRead";
 }
 
-/** Story: Keep my account when my phone changes / A live pending request needs a valid code (spec/phoneChange.md) */
+/** Story: Keep my account when my phone changes / A live pending request needs a valid code (spec/phoneChange.md) @throws {never} */
 //@ pure
 export function readPending(change: PhoneChange, hasTarget: boolean, elapsedMs: number): PhoneChange {
   //@ ensures (inv(change) && canReadPending(change)) ==> alwaysMoveRequiresProof(\result)
   return hasTarget && pendingWindowOpen(elapsedMs) ? ({ ...change, phase: "AwaitingVerification" } as PhoneChange) : ({ ...change, phase: "Refused", failure: "NoPendingChange" } as PhoneChange);
 }
 
-/** Story: Keep my account when my phone changes / A live pending request needs a valid code (spec/phoneChange.md) */
+/** Story: Keep my account when my phone changes / A live pending request needs a valid code (spec/phoneChange.md) @throws {never} */
 //@ pure
 export function canRecordVerification(change: PhoneChange): boolean {
   return change.phase === "AwaitingVerification";
 }
 
-/** Story: Keep my account when my phone changes / A live pending request needs a valid code (spec/phoneChange.md) */
+/** Story: Keep my account when my phone changes / A live pending request needs a valid code (spec/phoneChange.md) @throws {never} */
 //@ pure
 export function recordVerification(change: PhoneChange, otpVerified: boolean): PhoneChange {
   //@ ensures (inv(change) && canRecordVerification(change)) ==> alwaysMoveRequiresProof(\result)
   return otpVerified ? ({ ...change, phase: "AwaitingMovePolicy", codeVerified: true } as PhoneChange) : ({ ...change, phase: "Refused", failure: "InvalidCode" } as PhoneChange);
 }
 
-/** Story: Keep my account when my phone changes / The verified request can move only when both numbers allow it (spec/phoneChange.md) */
+/** Story: Keep my account when my phone changes / The verified request can move only when both numbers allow it (spec/phoneChange.md) @throws {never} */
 //@ pure
 export function canCheckMovePolicy(change: PhoneChange): boolean {
   return change.phase === "AwaitingMovePolicy" && change.codeVerified;
 }
 
-/** Story: Keep my account when my phone changes / The verified request can move only when both numbers allow it (spec/phoneChange.md) */
+/** Story: Keep my account when my phone changes / The verified request can move only when both numbers allow it (spec/phoneChange.md) @throws {never} */
 //@ pure
 export function checkMovePolicy(change: PhoneChange, policy: MovePolicy): PhoneChange {
   //@ ensures (inv(change) && canCheckMovePolicy(change)) ==> alwaysMoveRequiresProof(\result)
   return policy === "MoveBlocked" ? ({ ...change, phase: "Refused", failure: "ReviewNeeded" } as PhoneChange) : (policy === "NumberTaken" ? ({ ...change, phase: "Refused", failure: "NumberInUse" } as PhoneChange) : ({ ...change, phase: "AwaitingMove", moveAllowed: true } as PhoneChange));
 }
 
-/** Story: Keep my account when my phone changes / The verified request can move only when both numbers allow it (spec/phoneChange.md) */
+/** Story: Keep my account when my phone changes / The verified request can move only when both numbers allow it (spec/phoneChange.md) @throws {never} */
 //@ pure
 export function lockedPhoneMoveAllowed(currentBanned: boolean, targetBanned: boolean): boolean {
   return !(currentBanned || targetBanned);
 }
 
-/** Story: Keep my account when my phone changes / The verified request can move only when both numbers allow it (spec/phoneChange.md) */
+/** Story: Keep my account when my phone changes / The verified request can move only when both numbers allow it (spec/phoneChange.md) @throws {never} */
 //@ pure
 export function lawBannedPhoneCannotMove(currentBanned: boolean, targetBanned: boolean): boolean {
   //@ ensures \result === true
   return !(currentBanned || targetBanned) || !lockedPhoneMoveAllowed(currentBanned, targetBanned);
 }
 
-/** Story: Keep my account when my phone changes / The verified request can move only when both numbers allow it (spec/phoneChange.md) */
+/** Story: Keep my account when my phone changes / The verified request can move only when both numbers allow it (spec/phoneChange.md) @throws {never} */
 //@ pure
 export function canRecordMove(change: PhoneChange): boolean {
   return change.phase === "AwaitingMove" && change.codeVerified && change.moveAllowed;
 }
 
-/** Story: Keep my account when my phone changes / The verified request can move only when both numbers allow it (spec/phoneChange.md) */
+/** Story: Keep my account when my phone changes / The verified request can move only when both numbers allow it (spec/phoneChange.md) @throws {never} */
 //@ pure
 export function recordMove(change: PhoneChange, moveResult: MoveOutcome): PhoneChange {
   //@ ensures (inv(change) && canRecordMove(change)) ==> alwaysMoveRequiresProof(\result)
   return moveResult === "MoveApplied" ? ({ ...change, phase: "Moved" } as PhoneChange) : (moveResult === "MoveNumberTaken" ? ({ ...change, phase: "Refused", failure: "NumberInUse" } as PhoneChange) : (moveResult === "MoveRequestStale" ? ({ ...change, phase: "Refused", failure: "NoPendingChange" } as PhoneChange) : ({ ...change, phase: "Refused", failure: "ReviewNeeded" } as PhoneChange)));
 }
 
-/** Story: Keep my account when my phone changes / The verified request can move only when both numbers allow it (spec/phoneChange.md) */
+/** Story: Keep my account when my phone changes / The verified request can move only when both numbers allow it (spec/phoneChange.md) @throws {never} */
 //@ pure
 export function lawStaleMoveRemainsUnconfirmed(change: PhoneChange): boolean {
   //@ ensures \result === true
   return recordMove(change, "MoveRequestStale").failure === "NoPendingChange";
 }
 
-/** Story: Keep my account when my phone changes / Reporting a move requires both the new code and current move authority (spec/phoneChange.md) */
+/** Story: Keep my account when my phone changes / Reporting a move requires both the new code and current move authority (spec/phoneChange.md) @throws {never} */
 //@ pure
 export function alwaysMoveRequiresProof(change: PhoneChange): boolean {
   return !(change.phase === "AwaitingMove" || change.phase === "Moved") || (change.codeVerified && change.moveAllowed);
 }
 
-/** Story: Keep my account when my phone changes / Reporting a move requires both the new code and current move authority (spec/phoneChange.md) */
+/** Story: Keep my account when my phone changes / Reporting a move requires both the new code and current move authority (spec/phoneChange.md) @throws {never} */
 //@ pure
 export function sometimesPendingRecorded(change: PhoneChange): boolean {
   return change.phase === "PendingRecorded";
 }
 
-/** Story: Keep my account when my phone changes / Reporting a move requires both the new code and current move authority (spec/phoneChange.md) */
+/** Story: Keep my account when my phone changes / Reporting a move requires both the new code and current move authority (spec/phoneChange.md) @throws {never} */
 //@ pure
 export function sometimesMoved(change: PhoneChange): boolean {
   return change.phase === "Moved";
 }
 
-/** Story: Keep my account when my phone changes / Reporting a move requires both the new code and current move authority (spec/phoneChange.md) */
+/** Story: Keep my account when my phone changes / Reporting a move requires both the new code and current move authority (spec/phoneChange.md) @throws {never} */
 //@ pure
 export function sometimesRefusesCode(change: PhoneChange): boolean {
   return change.failure === "InvalidCode";
 }
 
-/** Story: Keep my account when my phone changes / Reporting a move requires both the new code and current move authority (spec/phoneChange.md) */
+/** Story: Keep my account when my phone changes / Reporting a move requires both the new code and current move authority (spec/phoneChange.md) @throws {never} */
 //@ pure
 export function sometimesRefusesTakenNumber(change: PhoneChange): boolean {
   return change.failure === "NumberInUse";
 }
 
-/** Story: Keep my account when my phone changes / After a move the browser signs in on the new number in its own sign-in mode (spec/phoneChange.md) */
+/** Story: Keep my account when my phone changes / After a move the browser signs in on the new number in its own sign-in mode (spec/phoneChange.md) @throws {never} */
 //@ pure
 export function signInAfterMove(cloudSignIn: boolean): PhoneChangeSignIn {
   return cloudSignIn ? "CloudSignInAgain" : "NewNumberSession";
 }
 
-/** Story: Keep my account when my phone changes / After a move the browser signs in on the new number in its own sign-in mode (spec/phoneChange.md) */
+/** Story: Keep my account when my phone changes / After a move the browser signs in on the new number in its own sign-in mode (spec/phoneChange.md) @throws {never} */
 //@ pure
 export function lawCloudMoveNeedsCloudProof(cloudSignIn: boolean): boolean {
   //@ ensures \result === true
   return cloudSignIn === (signInAfterMove(cloudSignIn) === "CloudSignInAgain");
 }
 
-/** Do the rules allow this event in this state? */
+/** Do the rules allow this event in this state? @throws {never} */
 //@ pure
 export function enabled(current: PhoneChange, event: Event): boolean {
   if (event.type === "requestChallenge") return canRequestChallenge(current);
@@ -349,7 +349,7 @@ export function enabled(current: PhoneChange, event: Event): boolean {
   return false;
 }
 
-/** Apply an event. An event the rules do not allow leaves the state unchanged. */
+/** Apply an event. An event the rules do not allow leaves the state unchanged. @throws {never} */
 //@ pure
 export function step(current: PhoneChange, event: Event): PhoneChange {
   //@ requires inv(current)
@@ -371,7 +371,7 @@ export function step(current: PhoneChange, event: Event): PhoneChange {
 /**
  * Turn an untrusted value into an event, or undefined if it is not one. Use it wherever events enter the program:
  * the proofs assume whole numbers and plain data, and this is what makes that true. The result is a fresh copy
- * with exactly the fields the event has, so nothing the caller keeps can change it afterwards.
+ * with exactly the fields the event has, so nothing the caller keeps can change it afterwards. @throws {never}
  */
 //@ skip
 export function parseEvent(x: unknown): Event | undefined {
@@ -398,9 +398,9 @@ export function parseEvent(x: unknown): Event | undefined {
 
 /**
  * Turn an untrusted value, such as a state loaded from storage, into a state, or undefined if it is not one. It must
- * have exactly the state's shape (no other fields, whole numbers that are safe integers, sets that hold nothing
- * twice, maps as records whose keys carry the "$" every key carries here) and satisfy every `always` rule. The
- * result is a fresh copy, so nothing the caller keeps can change it afterwards.
+ * have exactly the state's shape (no other fields, whole numbers within their declared bounds, sets that hold nothing
+ * twice, prototype-free maps) and satisfy every `always` rule. The result is a fresh copy, so nothing the caller
+ * keeps can change it afterwards. @throws {never}
  */
 //@ skip
 export function parseState(x: unknown): PhoneChange | undefined {
@@ -422,7 +422,7 @@ export function initialHolds(): PhoneChange {
 /** An integer result, which must be exact: past 2^53 a number is rounded, where Quint's and the proof's integers are not. */
 export function exact_phoneChange(n: number): number {
   if (!Number.isSafeInteger(n)) throw new RangeError(`an integer result is ${n}, beyond 2^53, where TypeScript cannot hold it exactly`);
-  return n;
+  return n === 0 ? 0 : n;
 }
 
 /** Whole-number division as Quint does it: towards zero. */

@@ -591,6 +591,7 @@ export async function createTwinServer(options: TwinServerOptions): Promise<Twin
 
     const cookies = parseCookies(reqHeaders.cookie);
     const { namespace, explicit: explicitNamespace } = resolveTwinNamespace(reqHeaders, cookies, url);
+    const redactedRawBody = bodyText ? redactStringSecrets(bodyText) : "";
     const parsedForLog: ParsedRequest = {
       method: req.method.toUpperCase(),
       url,
@@ -600,7 +601,8 @@ export async function createTwinServer(options: TwinServerOptions): Promise<Twin
       cookies: {},
       query: queryToMap(url),
       headers: redactHeaders(reqHeaders),
-      rawBody: bodyText ? redactStringSecrets(bodyText) : "",
+      rawBody: redactedRawBody,
+      rawBytes: Buffer.from(redactedRawBody, "utf8"),
       body: parseBodyForLog(bodyText),
       params: {},
     };

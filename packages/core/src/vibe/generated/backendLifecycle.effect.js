@@ -20,6 +20,8 @@ const adapter_schema_Event = adapter_codec.Union([adapter_codec.Struct({ type: a
  * satisfies every `always` rule, which only `decodeState` checks.
  */
 export const Schemas = { BackendPhase: adapter_schema_BackendPhase, BackendLifecycle: adapter_schema_BackendLifecycle, Event: adapter_schema_Event };
+export const StandardSchemas = { BackendPhase: adapter_codec.toStandardSchemaV1(adapter_schema_BackendPhase), BackendLifecycle: adapter_codec.toStandardSchemaV1(adapter_schema_BackendLifecycle), Event: adapter_codec.toStandardSchemaV1(adapter_schema_Event) };
+export const StandardJsonSchemas = { BackendPhase: adapter_codec.toStandardJSONSchemaV1(adapter_schema_BackendPhase), BackendLifecycle: adapter_codec.toStandardJSONSchemaV1(adapter_schema_BackendLifecycle), Event: adapter_codec.toStandardJSONSchemaV1(adapter_schema_Event) };
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import { PreventSchedulerYield } from "effect/References";
 /** The rules do not allow this event in this state. */

@@ -96,19 +96,19 @@ export const interruptionProxyWindowMs: number = exact_consolePanels(72 * 360000
 /** Story: Follow events in the feed and the pipeline / The feed segments group the event kinds (spec/consolePanels.md) */
 export const joinsHiddenFrom: number = 60;
 
-/** Every `always` rule at once. Holds initially and after every transition. */
+/** Every `always` rule at once. Holds initially and after every transition. @throws {never} */
 //@ pure
 export function inv(current: ConsolePanels): boolean {
   return alwaysAdminHoldsAnalystAndSimRole(current) && alwaysRealOnlyServerShowsRealData(current) && alwaysLabNeedsTheAnalystRole(current) && alwaysActiveRunsAreRuns(current) && alwaysRunCountIsNeverNegative(current) && alwaysLabStartIsSimulated(current) && alwaysPicksAreAtMostTwo(current) && alwaysCompareNeedsTwoRuns(current) && alwaysPicksNeedCompare(current) && alwaysDiffNeedsTwoPicks(current) && alwaysMineSegmentIsSimulated(current) && alwaysGameWorkIsSimulated(current) && alwaysResetNeedsAnAdmin(current) && alwaysLevelCheckNeedsALevel(current);
 }
 
-/** Story: Use the analysis panels only where my mode and role allow / A new viewer or mode starts every analysis panel again (spec/consolePanels.md) */
+/** Story: Use the analysis panels only where my mode and role allow / A new viewer or mode starts every analysis panel again (spec/consolePanels.md) @throws {never} */
 //@ pure
 export function canReceiveViewer(p: ConsolePanels, viewMode: PanelMode, realOnly: boolean): boolean {
   return !(realOnly && viewMode === "SimulatedPanels");
 }
 
-/** Story: Use the analysis panels only where my mode and role allow / A new viewer or mode starts every analysis panel again (spec/consolePanels.md) */
+/** Story: Use the analysis panels only where my mode and role allow / A new viewer or mode starts every analysis panel again (spec/consolePanels.md) @throws {never} */
 //@ pure
 export function receiveViewer(p: ConsolePanels, viewMode: PanelMode, analystRole: boolean, adminRole: boolean, simRoleHeld: boolean, realOnly: boolean): ConsolePanels {
   //@ ensures (inv(p) && canReceiveViewer(p, viewMode, realOnly)) ==> alwaysAdminHoldsAnalystAndSimRole(\result)
@@ -129,63 +129,63 @@ export function receiveViewer(p: ConsolePanels, viewMode: PanelMode, analystRole
   return { ...initial, staff: ({ mode: viewMode, analyst: analystRole || adminRole, admin: adminRole, simRole: simRoleHeld || adminRole, realOnlyServer: realOnly } as PanelStaff) };
 }
 
-/** Story: Use the analysis panels only where my mode and role allow / A new viewer or mode starts every analysis panel again (spec/consolePanels.md) */
+/** Story: Use the analysis panels only where my mode and role allow / A new viewer or mode starts every analysis panel again (spec/consolePanels.md) @throws {never} */
 //@ pure
 export function alwaysAdminHoldsAnalystAndSimRole(p: ConsolePanels): boolean {
   return !p.staff.admin || (p.staff.analyst && p.staff.simRole);
 }
 
-/** Story: Use the analysis panels only where my mode and role allow / A new viewer or mode starts every analysis panel again (spec/consolePanels.md) */
+/** Story: Use the analysis panels only where my mode and role allow / A new viewer or mode starts every analysis panel again (spec/consolePanels.md) @throws {never} */
 //@ pure
 export function alwaysRealOnlyServerShowsRealData(p: ConsolePanels): boolean {
   return !p.staff.realOnlyServer || p.staff.mode !== "SimulatedPanels";
 }
 
-/** Story: Use the analysis panels only where my mode and role allow / A new viewer or mode starts every analysis panel again (spec/consolePanels.md) */
+/** Story: Use the analysis panels only where my mode and role allow / A new viewer or mode starts every analysis panel again (spec/consolePanels.md) @throws {never} */
 //@ pure
 export function stepNewViewerStartsThePanelsAgain(before: ConsolePanels, via: string, after: ConsolePanels): boolean {
   return !(via === "receiveViewer") || (equal_consolePanels(after.lab, initial.lab) && equal_consolePanels(after.runs, initial.runs) && after.feedSegment === "AllEvents" && equal_consolePanels(after.game, initial.game));
 }
 
-/** Story: Use the analysis panels only where my mode and role allow / Panel writes exist only in the simulated world (spec/consolePanels.md) */
+/** Story: Use the analysis panels only where my mode and role allow / Panel writes exist only in the simulated world (spec/consolePanels.md) @throws {never} */
 //@ pure
 export function panelWritesOffered(staff: PanelStaff): boolean {
   return staff.mode === "SimulatedPanels";
 }
 
-/** Story: Use the analysis panels only where my mode and role allow / Panel writes exist only in the simulated world (spec/consolePanels.md) */
+/** Story: Use the analysis panels only where my mode and role allow / Panel writes exist only in the simulated world (spec/consolePanels.md) @throws {never} */
 //@ pure
 export function lawRealDataOffersNoPanelWrite(panelStaff: PanelStaff): boolean {
   //@ ensures \result === true
   return !(panelStaff.mode !== "SimulatedPanels") || !panelWritesOffered(panelStaff);
 }
 
-/** Story: Use the analysis panels only where my mode and role allow / Panel writes exist only in the simulated world (spec/consolePanels.md) */
+/** Story: Use the analysis panels only where my mode and role allow / Panel writes exist only in the simulated world (spec/consolePanels.md) @throws {never} */
 //@ pure
 export function lawRealOnlyServerOffersNoPanelWrite(panelStaff: PanelStaff): boolean {
   //@ ensures \result === true
   return !(panelStaff.realOnlyServer && panelStaff.mode !== "SimulatedPanels") || !panelWritesOffered(panelStaff);
 }
 
-/** Story: Run simulation experiments in the lab / The lab shows its runs, or says that it is off (spec/consolePanels.md) */
+/** Story: Run simulation experiments in the lab / The lab shows its runs, or says that it is off (spec/consolePanels.md) @throws {never} */
 //@ pure
 export function labBody(labOn: boolean, runCount: number): LabBody {
   return !labOn ? "LabOffView" : (runCount <= 0 ? "LabEmptyView" : "LabRunsView");
 }
 
-/** Story: Run simulation experiments in the lab / The lab shows its runs, or says that it is off (spec/consolePanels.md) */
+/** Story: Run simulation experiments in the lab / The lab shows its runs, or says that it is off (spec/consolePanels.md) @throws {never} */
 //@ pure
 export function labPolls(lab: LabState): boolean {
   return lab.activeRuns || lab.phase === "LabStarting";
 }
 
-/** Story: Run simulation experiments in the lab / The lab shows its runs, or says that it is off (spec/consolePanels.md) */
+/** Story: Run simulation experiments in the lab / The lab shows its runs, or says that it is off (spec/consolePanels.md) @throws {never} */
 //@ pure
 export function canReceiveLab(p: ConsolePanels, runCount: number): boolean {
   return p.staff.analyst && p.lab.phase !== "LabStarting" && runCount >= 0;
 }
 
-/** Story: Run simulation experiments in the lab / The lab shows its runs, or says that it is off (spec/consolePanels.md) */
+/** Story: Run simulation experiments in the lab / The lab shows its runs, or says that it is off (spec/consolePanels.md) @throws {never} */
 //@ pure
 export function receiveLab(p: ConsolePanels, labOn: boolean, runCount: number, activeRuns: boolean): ConsolePanels {
   //@ ensures (inv(p) && canReceiveLab(p, runCount)) ==> alwaysAdminHoldsAnalystAndSimRole(\result)
@@ -206,55 +206,55 @@ export function receiveLab(p: ConsolePanels, labOn: boolean, runCount: number, a
   return { ...p, lab: ({ phase: labOn ? "LabReady" : "LabOff", runCount: runCount, activeRuns: labOn && activeRuns && runCount > 0 } as LabState) };
 }
 
-/** Story: Run simulation experiments in the lab / The lab shows its runs, or says that it is off (spec/consolePanels.md) */
+/** Story: Run simulation experiments in the lab / The lab shows its runs, or says that it is off (spec/consolePanels.md) @throws {never} */
 //@ pure
 export function alwaysLabNeedsTheAnalystRole(p: ConsolePanels): boolean {
   return !(p.lab.phase !== "LabWaiting") || p.staff.analyst;
 }
 
-/** Story: Run simulation experiments in the lab / The lab shows its runs, or says that it is off (spec/consolePanels.md) */
+/** Story: Run simulation experiments in the lab / The lab shows its runs, or says that it is off (spec/consolePanels.md) @throws {never} */
 //@ pure
 export function alwaysActiveRunsAreRuns(p: ConsolePanels): boolean {
   return !p.lab.activeRuns || p.lab.runCount > 0;
 }
 
-/** Story: Run simulation experiments in the lab / The lab shows its runs, or says that it is off (spec/consolePanels.md) */
+/** Story: Run simulation experiments in the lab / The lab shows its runs, or says that it is off (spec/consolePanels.md) @throws {never} */
 //@ pure
 export function alwaysRunCountIsNeverNegative(p: ConsolePanels): boolean {
   return p.lab.runCount >= 0;
 }
 
-/** Story: Run simulation experiments in the lab / The lab shows its runs, or says that it is off (spec/consolePanels.md) */
+/** Story: Run simulation experiments in the lab / The lab shows its runs, or says that it is off (spec/consolePanels.md) @throws {never} */
 //@ pure
 export function sometimesLabOff(p: ConsolePanels): boolean {
   return p.lab.phase === "LabOff";
 }
 
-/** Story: Run simulation experiments in the lab / The lab shows its runs, or says that it is off (spec/consolePanels.md) */
+/** Story: Run simulation experiments in the lab / The lab shows its runs, or says that it is off (spec/consolePanels.md) @throws {never} */
 //@ pure
 export function sometimesLabPolls(p: ConsolePanels): boolean {
   return p.lab.phase === "LabReady" && labPolls(p.lab);
 }
 
-/** Story: Run simulation experiments in the lab / A lab run starts only in the simulated world with a valid request (spec/consolePanels.md) */
+/** Story: Run simulation experiments in the lab / A lab run starts only in the simulated world with a valid request (spec/consolePanels.md) @throws {never} */
 //@ pure
 export function labRequestValid(armCount: number, seedCount: number, days: number): boolean {
   return armCount >= 1 && armCount <= maxLabArms && seedCount >= 1 && seedCount <= maxLabSeeds && days >= 1 && days <= maxLabDays;
 }
 
-/** Story: Run simulation experiments in the lab / A lab run starts only in the simulated world with a valid request (spec/consolePanels.md) */
+/** Story: Run simulation experiments in the lab / A lab run starts only in the simulated world with a valid request (spec/consolePanels.md) @throws {never} */
 //@ pure
 export function labStartShown(p: ConsolePanels): boolean {
   return p.staff.analyst && panelWritesOffered(p.staff) && (p.lab.phase === "LabReady" || p.lab.phase === "LabStartRefused");
 }
 
-/** Story: Run simulation experiments in the lab / A lab run starts only in the simulated world with a valid request (spec/consolePanels.md) */
+/** Story: Run simulation experiments in the lab / A lab run starts only in the simulated world with a valid request (spec/consolePanels.md) @throws {never} */
 //@ pure
 export function canStartLab(p: ConsolePanels, armCount: number, seedCount: number, days: number): boolean {
   return labStartShown(p) && labRequestValid(armCount, seedCount, days);
 }
 
-/** Story: Run simulation experiments in the lab / A lab run starts only in the simulated world with a valid request (spec/consolePanels.md) */
+/** Story: Run simulation experiments in the lab / A lab run starts only in the simulated world with a valid request (spec/consolePanels.md) @throws {never} */
 //@ pure
 export function startLab(p: ConsolePanels, armCount: number, seedCount: number, days: number): ConsolePanels {
   //@ ensures (inv(p) && canStartLab(p, armCount, seedCount, days)) ==> alwaysAdminHoldsAnalystAndSimRole(\result)
@@ -275,13 +275,13 @@ export function startLab(p: ConsolePanels, armCount: number, seedCount: number, 
   return { ...p, lab: ({ ...p.lab, phase: "LabStarting" } as LabState) };
 }
 
-/** Story: Run simulation experiments in the lab / A lab run starts only in the simulated world with a valid request (spec/consolePanels.md) */
+/** Story: Run simulation experiments in the lab / A lab run starts only in the simulated world with a valid request (spec/consolePanels.md) @throws {never} */
 //@ pure
 export function canReceiveLabStart(p: ConsolePanels): boolean {
   return p.lab.phase === "LabStarting";
 }
 
-/** Story: Run simulation experiments in the lab / A lab run starts only in the simulated world with a valid request (spec/consolePanels.md) */
+/** Story: Run simulation experiments in the lab / A lab run starts only in the simulated world with a valid request (spec/consolePanels.md) @throws {never} */
 //@ pure
 export function receiveLabStart(p: ConsolePanels, accepted: boolean): ConsolePanels {
   //@ ensures (inv(p) && canReceiveLabStart(p)) ==> alwaysAdminHoldsAnalystAndSimRole(\result)
@@ -302,84 +302,84 @@ export function receiveLabStart(p: ConsolePanels, accepted: boolean): ConsolePan
   return accepted ? ({ ...p, lab: ({ phase: "LabReady", runCount: exact_consolePanels(p.lab.runCount + 1), activeRuns: true } as LabState) } as ConsolePanels) : ({ ...p, lab: ({ ...p.lab, phase: "LabStartRefused" } as LabState) } as ConsolePanels);
 }
 
-/** Story: Run simulation experiments in the lab / A lab run starts only in the simulated world with a valid request (spec/consolePanels.md) */
+/** Story: Run simulation experiments in the lab / A lab run starts only in the simulated world with a valid request (spec/consolePanels.md) @throws {never} */
 //@ pure
 export function lawLabRequestNeedsAnArm(seedCount: number, days: number): boolean {
   //@ ensures \result === true
   return !labRequestValid(0, seedCount, days);
 }
 
-/** Story: Run simulation experiments in the lab / A lab run starts only in the simulated world with a valid request (spec/consolePanels.md) */
+/** Story: Run simulation experiments in the lab / A lab run starts only in the simulated world with a valid request (spec/consolePanels.md) @throws {never} */
 //@ pure
 export function lawLabRequestIsBounded(armCount: number, seedCount: number, days: number): boolean {
   //@ ensures \result === true
   return !labRequestValid(armCount, seedCount, days) || (seedCount <= maxLabSeeds && days <= maxLabDays && armCount <= maxLabArms);
 }
 
-/** Story: Run simulation experiments in the lab / A lab run starts only in the simulated world with a valid request (spec/consolePanels.md) */
+/** Story: Run simulation experiments in the lab / A lab run starts only in the simulated world with a valid request (spec/consolePanels.md) @throws {never} */
 //@ pure
 export function alwaysLabStartIsSimulated(p: ConsolePanels): boolean {
   return !(p.lab.phase === "LabStarting") || (p.staff.analyst && p.staff.mode === "SimulatedPanels");
 }
 
-/** Story: Run simulation experiments in the lab / A lab run starts only in the simulated world with a valid request (spec/consolePanels.md) */
+/** Story: Run simulation experiments in the lab / A lab run starts only in the simulated world with a valid request (spec/consolePanels.md) @throws {never} */
 //@ pure
 export function sometimesLabStartRefused(p: ConsolePanels): boolean {
   return p.lab.phase === "LabStartRefused";
 }
 
-/** Story: Run simulation experiments in the lab / A lab result marks each safety count (spec/consolePanels.md) */
+/** Story: Run simulation experiments in the lab / A lab result marks each safety count (spec/consolePanels.md) @throws {never} */
 //@ pure
 export function countMark(known: boolean, count: number): CountMark {
   return !known ? "CountUnknown" : (count > 0 ? "CountAlarm" : "CountZero");
 }
 
-/** Story: Run simulation experiments in the lab / A lab result marks each safety count (spec/consolePanels.md) */
+/** Story: Run simulation experiments in the lab / A lab result marks each safety count (spec/consolePanels.md) @throws {never} */
 //@ pure
 export function lawEveryKnownPositiveCountIsAnAlarm(count: number): boolean {
   //@ ensures \result === true
   return (countMark(true, count) === "CountAlarm") === count > 0;
 }
 
-/** Story: Run simulation experiments in the lab / Stopping the console closes the lab and finishes interrupted runs (spec/consolePanels.md) */
+/** Story: Run simulation experiments in the lab / Stopping the console closes the lab and finishes interrupted runs (spec/consolePanels.md) @throws {never} */
 //@ pure
 export function labAcceptsWork(stopping: boolean): boolean {
   return !stopping;
 }
 
-/** Story: Run simulation experiments in the lab / Stopping the console closes the lab and finishes interrupted runs (spec/consolePanels.md) */
+/** Story: Run simulation experiments in the lab / Stopping the console closes the lab and finishes interrupted runs (spec/consolePanels.md) @throws {never} */
 //@ pure
 export function labRunInterrupted(status: string): boolean {
   return status === "queued" || status === "running";
 }
 
-/** Story: Run simulation experiments in the lab / Stopping the console closes the lab and finishes interrupted runs (spec/consolePanels.md) */
+/** Story: Run simulation experiments in the lab / Stopping the console closes the lab and finishes interrupted runs (spec/consolePanels.md) @throws {never} */
 //@ pure
 export function lawLabClosesAdmissionOnShutdown(stopping: boolean): boolean {
   //@ ensures \result === true
   return !stopping || !labAcceptsWork(stopping);
 }
 
-/** Story: Run simulation experiments in the lab / Stopping the console closes the lab and finishes interrupted runs (spec/consolePanels.md) */
+/** Story: Run simulation experiments in the lab / Stopping the console closes the lab and finishes interrupted runs (spec/consolePanels.md) @throws {never} */
 //@ pure
 export function lawFinishedLabRunSurvivesShutdown(status: string): boolean {
   //@ ensures \result === true
   return !(status === "done" || status === "failed") || !labRunInterrupted(status);
 }
 
-/** Story: Compare two matching runs / The runs tab shows a run, asks for two runs, or shows their difference (spec/consolePanels.md) */
+/** Story: Compare two matching runs / The runs tab shows a run, asks for two runs, or shows their difference (spec/consolePanels.md) @throws {never} */
 //@ pure
 export function runsView(r: RunCompare): RunsView {
   return r.runTotal <= 0 ? "NoRunsView" : (!r.comparing ? "RunDetailView" : (r.picked < 2 || r.diff === "NoDiff" ? "PickTwoView" : (r.diff === "DiffLoading" ? "DiffLoadingView" : (r.diff === "DiffShown" ? "DiffShownView" : "DiffFailedView"))));
 }
 
-/** Story: Compare two matching runs / The runs tab shows a run, asks for two runs, or shows their difference (spec/consolePanels.md) */
+/** Story: Compare two matching runs / The runs tab shows a run, asks for two runs, or shows their difference (spec/consolePanels.md) @throws {never} */
 //@ pure
 export function canReceiveRuns(p: ConsolePanels, runTotal: number): boolean {
   return runTotal >= 0;
 }
 
-/** Story: Compare two matching runs / The runs tab shows a run, asks for two runs, or shows their difference (spec/consolePanels.md) */
+/** Story: Compare two matching runs / The runs tab shows a run, asks for two runs, or shows their difference (spec/consolePanels.md) @throws {never} */
 //@ pure
 export function receiveRuns(p: ConsolePanels, runTotal: number): ConsolePanels {
   //@ ensures (inv(p) && canReceiveRuns(p, runTotal)) ==> alwaysAdminHoldsAnalystAndSimRole(\result)
@@ -400,31 +400,31 @@ export function receiveRuns(p: ConsolePanels, runTotal: number): ConsolePanels {
   return runTotal < 2 ? ({ ...p, runs: ({ runTotal: runTotal, comparing: false, picked: 0, diff: "NoDiff" } as RunCompare) } as ConsolePanels) : ({ ...p, runs: ({ ...p.runs, runTotal: runTotal } as RunCompare) } as ConsolePanels);
 }
 
-/** Story: Compare two matching runs / The runs tab shows a run, asks for two runs, or shows their difference (spec/consolePanels.md) */
+/** Story: Compare two matching runs / The runs tab shows a run, asks for two runs, or shows their difference (spec/consolePanels.md) @throws {never} */
 //@ pure
 export function sometimesRunDetail(p: ConsolePanels): boolean {
   return runsView(p.runs) === "RunDetailView";
 }
 
-/** Story: Compare two matching runs / The runs tab shows a run, asks for two runs, or shows their difference (spec/consolePanels.md) */
+/** Story: Compare two matching runs / The runs tab shows a run, asks for two runs, or shows their difference (spec/consolePanels.md) @throws {never} */
 //@ pure
 export function sometimesPickTwo(p: ConsolePanels): boolean {
   return runsView(p.runs) === "PickTwoView";
 }
 
-/** Story: Compare two matching runs / Compare opens only with two runs, and a third pick drops the oldest (spec/consolePanels.md) */
+/** Story: Compare two matching runs / Compare opens only with two runs, and a third pick drops the oldest (spec/consolePanels.md) @throws {never} */
 //@ pure
 export function compareShown(p: ConsolePanels): boolean {
   return p.runs.comparing || p.runs.runTotal >= 2;
 }
 
-/** Story: Compare two matching runs / Compare opens only with two runs, and a third pick drops the oldest (spec/consolePanels.md) */
+/** Story: Compare two matching runs / Compare opens only with two runs, and a third pick drops the oldest (spec/consolePanels.md) @throws {never} */
 //@ pure
 export function canToggleCompare(p: ConsolePanels): boolean {
   return compareShown(p);
 }
 
-/** Story: Compare two matching runs / Compare opens only with two runs, and a third pick drops the oldest (spec/consolePanels.md) */
+/** Story: Compare two matching runs / Compare opens only with two runs, and a third pick drops the oldest (spec/consolePanels.md) @throws {never} */
 //@ pure
 export function toggleCompare(p: ConsolePanels): ConsolePanels {
   //@ ensures (inv(p) && canToggleCompare(p)) ==> alwaysAdminHoldsAnalystAndSimRole(\result)
@@ -445,13 +445,13 @@ export function toggleCompare(p: ConsolePanels): ConsolePanels {
   return { ...p, runs: ({ ...p.runs, comparing: !p.runs.comparing, picked: 0, diff: "NoDiff" } as RunCompare) };
 }
 
-/** Story: Compare two matching runs / Compare opens only with two runs, and a third pick drops the oldest (spec/consolePanels.md) */
+/** Story: Compare two matching runs / Compare opens only with two runs, and a third pick drops the oldest (spec/consolePanels.md) @throws {never} */
 //@ pure
 export function canPickRun(p: ConsolePanels, alreadyPicked: boolean): boolean {
   return p.runs.comparing && (alreadyPicked ? p.runs.picked > 0 : p.runs.picked < p.runs.runTotal);
 }
 
-/** Story: Compare two matching runs / Compare opens only with two runs, and a third pick drops the oldest (spec/consolePanels.md) */
+/** Story: Compare two matching runs / Compare opens only with two runs, and a third pick drops the oldest (spec/consolePanels.md) @throws {never} */
 //@ pure
 export function pickRun(p: ConsolePanels, alreadyPicked: boolean): ConsolePanels {
   //@ ensures (inv(p) && canPickRun(p, alreadyPicked)) ==> alwaysAdminHoldsAnalystAndSimRole(\result)
@@ -473,31 +473,31 @@ export function pickRun(p: ConsolePanels, alreadyPicked: boolean): ConsolePanels
   return { ...p, runs: ({ ...p.runs, picked: local_0, diff: local_0 === maxRunPicks ? "DiffLoading" : "NoDiff" } as RunCompare) };
 }
 
-/** Story: Compare two matching runs / Compare opens only with two runs, and a third pick drops the oldest (spec/consolePanels.md) */
+/** Story: Compare two matching runs / Compare opens only with two runs, and a third pick drops the oldest (spec/consolePanels.md) @throws {never} */
 //@ pure
 export function alwaysPicksAreAtMostTwo(p: ConsolePanels): boolean {
   return p.runs.picked >= 0 && p.runs.picked <= maxRunPicks && p.runs.picked <= p.runs.runTotal;
 }
 
-/** Story: Compare two matching runs / Compare opens only with two runs, and a third pick drops the oldest (spec/consolePanels.md) */
+/** Story: Compare two matching runs / Compare opens only with two runs, and a third pick drops the oldest (spec/consolePanels.md) @throws {never} */
 //@ pure
 export function alwaysCompareNeedsTwoRuns(p: ConsolePanels): boolean {
   return !p.runs.comparing || p.runs.runTotal >= 2;
 }
 
-/** Story: Compare two matching runs / Compare opens only with two runs, and a third pick drops the oldest (spec/consolePanels.md) */
+/** Story: Compare two matching runs / Compare opens only with two runs, and a third pick drops the oldest (spec/consolePanels.md) @throws {never} */
 //@ pure
 export function alwaysPicksNeedCompare(p: ConsolePanels): boolean {
   return !(p.runs.picked > 0) || p.runs.comparing;
 }
 
-/** Story: Compare two matching runs / The difference loads once two runs are picked (spec/consolePanels.md) */
+/** Story: Compare two matching runs / The difference loads once two runs are picked (spec/consolePanels.md) @throws {never} */
 //@ pure
 export function canReceiveDiff(p: ConsolePanels): boolean {
   return p.runs.diff === "DiffLoading";
 }
 
-/** Story: Compare two matching runs / The difference loads once two runs are picked (spec/consolePanels.md) */
+/** Story: Compare two matching runs / The difference loads once two runs are picked (spec/consolePanels.md) @throws {never} */
 //@ pure
 export function receiveDiff(p: ConsolePanels, loaded: boolean): ConsolePanels {
   //@ ensures (inv(p) && canReceiveDiff(p)) ==> alwaysAdminHoldsAnalystAndSimRole(\result)
@@ -518,270 +518,270 @@ export function receiveDiff(p: ConsolePanels, loaded: boolean): ConsolePanels {
   return { ...p, runs: ({ ...p.runs, diff: loaded ? "DiffShown" : "DiffFailed" } as RunCompare) };
 }
 
-/** Story: Compare two matching runs / The difference loads once two runs are picked (spec/consolePanels.md) */
+/** Story: Compare two matching runs / The difference loads once two runs are picked (spec/consolePanels.md) @throws {never} */
 //@ pure
 export function diffRowShown(valueA: number, valueB: number): boolean {
   return valueA !== 0 || valueB !== 0;
 }
 
-/** Story: Compare two matching runs / The difference loads once two runs are picked (spec/consolePanels.md) */
+/** Story: Compare two matching runs / The difference loads once two runs are picked (spec/consolePanels.md) @throws {never} */
 //@ pure
 export function alwaysDiffNeedsTwoPicks(p: ConsolePanels): boolean {
   return !(p.runs.diff !== "NoDiff") || (p.runs.comparing && p.runs.picked === maxRunPicks);
 }
 
-/** Story: Compare two matching runs / The difference loads once two runs are picked (spec/consolePanels.md) */
+/** Story: Compare two matching runs / The difference loads once two runs are picked (spec/consolePanels.md) @throws {never} */
 //@ pure
 export function lawZeroMeasureIsHidden(valueA: number, valueB: number): boolean {
   //@ ensures \result === true
   return !diffRowShown(valueA, valueB) === (valueA === 0 && valueB === 0);
 }
 
-/** Story: Compare two matching runs / The difference loads once two runs are picked (spec/consolePanels.md) */
+/** Story: Compare two matching runs / The difference loads once two runs are picked (spec/consolePanels.md) @throws {never} */
 //@ pure
 export function sometimesDiffShown(p: ConsolePanels): boolean {
   return runsView(p.runs) === "DiffShownView";
 }
 
-/** Story: Compare two matching runs / The difference loads once two runs are picked (spec/consolePanels.md) */
+/** Story: Compare two matching runs / The difference loads once two runs are picked (spec/consolePanels.md) @throws {never} */
 //@ pure
 export function sometimesDiffFailed(p: ConsolePanels): boolean {
   return runsView(p.runs) === "DiffFailedView";
 }
 
-/** Story: Compare two matching runs / The difference loads once two runs are picked (spec/consolePanels.md) */
+/** Story: Compare two matching runs / The difference loads once two runs are picked (spec/consolePanels.md) @throws {never} */
 //@ pure
 export function sometimesDiffLoading(p: ConsolePanels): boolean {
   return runsView(p.runs) === "DiffLoadingView";
 }
 
-/** Story: Read the health numbers of an app / The metrics tab shows truth numbers only in the simulated world, and bias and cost only on real data (spec/consolePanels.md) */
+/** Story: Read the health numbers of an app / The metrics tab shows truth numbers only in the simulated world, and bias and cost only on real data (spec/consolePanels.md) @throws {never} */
 //@ pure
 export function workStaff(staff: PanelStaff): consoleWorkspace_StaffView {
   return { mode: staff.mode === "SimulatedPanels" ? "SimulatedWorld" : (staff.mode === "RealActing" ? "RealWithService" : "RealWithoutService"), safety: false, admin: staff.admin, analyst: staff.analyst, simRole: staff.simRole, globalPii: false };
 }
 
-/** Story: Read the health numbers of an app / The metrics tab shows truth numbers only in the simulated world, and bias and cost only on real data (spec/consolePanels.md) */
+/** Story: Read the health numbers of an app / The metrics tab shows truth numbers only in the simulated world, and bias and cost only on real data (spec/consolePanels.md) @throws {never} */
 //@ pure
 export function metricsSectionShown(section: MetricsSection, staff: PanelStaff): boolean {
   return section === "TruthSection" ? staff.mode === "SimulatedPanels" : consoleWorkspace_panelAllowed("BiasPanel", workStaff(staff));
 }
 
-/** Story: Read the health numbers of an app / The metrics tab shows truth numbers only in the simulated world, and bias and cost only on real data (spec/consolePanels.md) */
+/** Story: Read the health numbers of an app / The metrics tab shows truth numbers only in the simulated world, and bias and cost only on real data (spec/consolePanels.md) @throws {never} */
 //@ pure
 export function lawTruthAndRealDataNeverMeet(panelStaff: PanelStaff): boolean {
   //@ ensures \result === true
   return !(metricsSectionShown("TruthSection", panelStaff) && metricsSectionShown("CostSection", panelStaff));
 }
 
-/** Story: Read the health numbers of an app / The metrics tab shows truth numbers only in the simulated world, and bias and cost only on real data (spec/consolePanels.md) */
+/** Story: Read the health numbers of an app / The metrics tab shows truth numbers only in the simulated world, and bias and cost only on real data (spec/consolePanels.md) @throws {never} */
 //@ pure
 export function lawCostNeedsTheAnalystRole(panelStaff: PanelStaff): boolean {
   //@ ensures \result === true
   return !metricsSectionShown("CostSection", panelStaff) || panelStaff.analyst;
 }
 
-/** Story: Read the health numbers of an app / The bias monitor alerts below 0.8 times the outcome of everyone (spec/consolePanels.md) */
+/** Story: Read the health numbers of an app / The bias monitor alerts below 0.8 times the outcome of everyone (spec/consolePanels.md) @throws {never} */
 //@ pure
 export function biasAlert(ratioHundredths: number): boolean {
   return ratioHundredths < biasAlertBelow;
 }
 
-/** Story: Read the health numbers of an app / The bias monitor alerts below 0.8 times the outcome of everyone (spec/consolePanels.md) */
+/** Story: Read the health numbers of an app / The bias monitor alerts below 0.8 times the outcome of everyone (spec/consolePanels.md) @throws {never} */
 //@ pure
 export function biasSummary(alertCount: number): BiasSummary {
   return alertCount > 0 ? "GroupsBelowAlert" : "NoGroupBelowNote";
 }
 
-/** Story: Read the health numbers of an app / The bias monitor alerts below 0.8 times the outcome of everyone (spec/consolePanels.md) */
+/** Story: Read the health numbers of an app / The bias monitor alerts below 0.8 times the outcome of everyone (spec/consolePanels.md) @throws {never} */
 //@ pure
 export function lawLowerRatioStaysAnAlert(ratioHundredths: number): boolean {
   //@ ensures \result === true
   return !biasAlert(ratioHundredths) || biasAlert(exact_consolePanels(ratioHundredths - 1));
 }
 
-/** Story: Read the health numbers of an app / The bias monitor alerts below 0.8 times the outcome of everyone (spec/consolePanels.md) */
+/** Story: Read the health numbers of an app / The bias monitor alerts below 0.8 times the outcome of everyone (spec/consolePanels.md) @throws {never} */
 //@ pure
 export function lawEqualOutcomeIsNoAlert(ratioHundredths: number): boolean {
   //@ ensures \result === true
   return !(ratioHundredths >= 100) || !biasAlert(ratioHundredths);
 }
 
-/** Story: Read the health numbers of an app / A cost budget turns amber at 80 percent and red at 100 percent (spec/consolePanels.md) */
+/** Story: Read the health numbers of an app / A cost budget turns amber at 80 percent and red at 100 percent (spec/consolePanels.md) @throws {never} */
 //@ pure
 export function budgetMark(sharePercent: number): BudgetMark {
   return sharePercent >= 100 ? "BudgetOver" : (sharePercent >= 80 ? "BudgetNear" : "BudgetOk");
 }
 
-/** Story: Read the health numbers of an app / A cost budget turns amber at 80 percent and red at 100 percent (spec/consolePanels.md) */
+/** Story: Read the health numbers of an app / A cost budget turns amber at 80 percent and red at 100 percent (spec/consolePanels.md) @throws {never} */
 //@ pure
 export function costView(answer: consoleWorkspace_PanelAnswer): consoleWorkspace_PanelView {
   return answer === "NotAnswered" ? "PanelLoading" : (answer === "AnswerForbidden" ? "PanelForbidden" : (answer === "AnswerRows" ? "PanelRows" : "PanelFailed"));
 }
 
-/** Story: Read the health numbers of an app / A cost budget turns amber at 80 percent and red at 100 percent (spec/consolePanels.md) */
+/** Story: Read the health numbers of an app / A cost budget turns amber at 80 percent and red at 100 percent (spec/consolePanels.md) @throws {never} */
 //@ pure
 export function costKindShown(daysWithKind: number): boolean {
   return daysWithKind > 0;
 }
 
-/** Story: Read the health numbers of an app / A cost budget turns amber at 80 percent and red at 100 percent (spec/consolePanels.md) */
+/** Story: Read the health numbers of an app / A cost budget turns amber at 80 percent and red at 100 percent (spec/consolePanels.md) @throws {never} */
 //@ pure
 export function lawBudgetMarkGrowsWithUse(sharePercent: number): boolean {
   //@ ensures \result === true
   return (!(budgetMark(sharePercent) === "BudgetOver") || budgetMark(exact_consolePanels(sharePercent + 1)) === "BudgetOver") && (!(budgetMark(sharePercent) !== "BudgetOk") || budgetMark(exact_consolePanels(sharePercent + 1)) !== "BudgetOk");
 }
 
-/** Story: Read the health numbers of an app / A cost budget turns amber at 80 percent and red at 100 percent (spec/consolePanels.md) */
+/** Story: Read the health numbers of an app / A cost budget turns amber at 80 percent and red at 100 percent (spec/consolePanels.md) @throws {never} */
 //@ pure
 export function lawRefusedCostShowsNoNumber(answer: consoleWorkspace_PanelAnswer): boolean {
   //@ ensures \result === true
   return (costView(answer) === "PanelRows") === (answer === "AnswerRows");
 }
 
-/** Story: Read the health numbers of an app / A deadline countdown turns amber under an hour and red under ten minutes (spec/consolePanels.md) */
+/** Story: Read the health numbers of an app / A deadline countdown turns amber under an hour and red under ten minutes (spec/consolePanels.md) @throws {never} */
 //@ pure
 export function countdownMark(overdue: boolean, leftMs: number): CountdownMark {
   return overdue || leftMs < countdownUrgentWithinMs ? "CountdownUrgent" : (leftMs < countdownNearWithinMs ? "CountdownNear" : "CountdownCalm");
 }
 
-/** Story: Read the health numbers of an app / A deadline countdown turns amber under an hour and red under ten minutes (spec/consolePanels.md) */
+/** Story: Read the health numbers of an app / A deadline countdown turns amber under an hour and red under ten minutes (spec/consolePanels.md) @throws {never} */
 //@ pure
 export function countdownText(overdue: boolean, leftMs: number): CountdownText {
   return overdue ? "CountdownOverdue" : (leftMs <= 0 ? "CountdownDueNow" : "CountdownTimeLeft");
 }
 
-/** Story: Read the health numbers of an app / A deadline countdown turns amber under an hour and red under ten minutes (spec/consolePanels.md) */
+/** Story: Read the health numbers of an app / A deadline countdown turns amber under an hour and red under ten minutes (spec/consolePanels.md) @throws {never} */
 //@ pure
 export function lawLessTimeIsNeverCalmer(overdue: boolean, leftMs: number): boolean {
   //@ ensures \result === true
   return (!(countdownMark(overdue, leftMs) === "CountdownUrgent") || countdownMark(overdue, exact_consolePanels(leftMs - 1)) === "CountdownUrgent") && (!(countdownMark(overdue, leftMs) !== "CountdownCalm") || countdownMark(overdue, exact_consolePanels(leftMs - 1)) !== "CountdownCalm");
 }
 
-/** Story: Read the health numbers of an app / A deadline countdown turns amber under an hour and red under ten minutes (spec/consolePanels.md) */
+/** Story: Read the health numbers of an app / A deadline countdown turns amber under an hour and red under ten minutes (spec/consolePanels.md) @throws {never} */
 //@ pure
 export function lawOverdueIsRedAndSaysOverdue(leftMs: number): boolean {
   //@ ensures \result === true
   return countdownMark(true, leftMs) === "CountdownUrgent" && countdownText(true, leftMs) === "CountdownOverdue";
 }
 
-/** Story: Read the health numbers of an app / A deadline countdown turns amber under an hour and red under ten minutes (spec/consolePanels.md) */
+/** Story: Read the health numbers of an app / A deadline countdown turns amber under an hour and red under ten minutes (spec/consolePanels.md) @throws {never} */
 //@ pure
 export function lawDueNowIsRed(leftMs: number): boolean {
   //@ ensures \result === true
   return !(countdownText(false, leftMs) === "CountdownDueNow") || countdownMark(false, leftMs) === "CountdownUrgent";
 }
 
-/** Story: Read the health numbers of an app / The proactive rate and the inviter share show their targets (spec/consolePanels.md) */
+/** Story: Read the health numbers of an app / The proactive rate and the inviter share show their targets (spec/consolePanels.md) @throws {never} */
 //@ pure
 export function proactiveWarns(rateHundredths: number): boolean {
   return rateHundredths > maxProactiveHundredths;
 }
 
-/** Story: Read the health numbers of an app / The proactive rate and the inviter share show their targets (spec/consolePanels.md) */
+/** Story: Read the health numbers of an app / The proactive rate and the inviter share show their targets (spec/consolePanels.md) @throws {never} */
 //@ pure
 export function inviterMark(known: boolean, sharePercent: number): ShareMark {
   return !known ? "ShareUnknown" : (sharePercent >= inviterTargetPercent ? "ShareMet" : "ShareBelow");
 }
 
-/** Story: Read the health numbers of an app / The proactive rate and the inviter share show their targets (spec/consolePanels.md) */
+/** Story: Read the health numbers of an app / The proactive rate and the inviter share show their targets (spec/consolePanels.md) @throws {never} */
 //@ pure
 export function lawTwoMessagesAWeekDoNotWarn(rateHundredths: number): boolean {
   //@ ensures \result === true
   return !(rateHundredths <= 200) || !proactiveWarns(rateHundredths);
 }
 
-/** Story: Read the health numbers of an app / Confirmed proactive delivery contributes to the staff rate (spec/consolePanels.md) */
+/** Story: Read the health numbers of an app / Confirmed proactive delivery contributes to the staff rate (spec/consolePanels.md) @throws {never} */
 //@ pure
 export function confirmsProactiveDelivery(status: string): boolean {
   return confirmedProactiveDeliveryStatuses.reduce((confirmed: boolean, candidate: string) => confirmed || status === candidate, false);
 }
 
-/** Story: Read the health numbers of an app / Confirmed proactive delivery contributes to the staff rate (spec/consolePanels.md) */
+/** Story: Read the health numbers of an app / Confirmed proactive delivery contributes to the staff rate (spec/consolePanels.md) @throws {never} */
 //@ pure
 export function lawAcceptedProactiveDeliveryIsUnconfirmed(status: string): boolean {
   //@ ensures \result === true
   return !(status === "queued" || status === "accepted" || status === "sent") || !confirmsProactiveDelivery(status);
 }
 
-/** Story: Read the health numbers of an app / Proactive load uses observed member time (spec/consolePanels.md) */
+/** Story: Read the health numbers of an app / Proactive load uses observed member time (spec/consolePanels.md) @throws {never} */
 //@ pure
 export function observedMembershipMs(start: number, end: number, joinedAt: number): number {
   return end < start || end < joinedAt ? 0 : (start < joinedAt ? exact_consolePanels(end - joinedAt) : exact_consolePanels(end - start));
 }
 
-/** Story: Read the health numbers of an app / Proactive load uses observed member time (spec/consolePanels.md) */
+/** Story: Read the health numbers of an app / Proactive load uses observed member time (spec/consolePanels.md) @throws {never} */
 //@ pure
 export function lawFutureJoinAddsNoMemberTime(start: number, end: number, joinedAt: number): boolean {
   //@ ensures \result === true
   return !(end < joinedAt) || observedMembershipMs(start, end, joinedAt) === 0;
 }
 
-/** Story: Read the health numbers of an app / Proactive load uses observed member time (spec/consolePanels.md) */
+/** Story: Read the health numbers of an app / Proactive load uses observed member time (spec/consolePanels.md) @throws {never} */
 //@ pure
 export function lawMembershipTimeIsWithinTheReport(start: number, end: number, joinedAt: number): boolean {
   //@ ensures \result === true
   return observedMembershipMs(start, end, joinedAt) >= 0 && (!(start <= end) || observedMembershipMs(start, end, joinedAt) <= exact_consolePanels(end - start));
 }
 
-/** Story: Read the health numbers of an app / The simulated interruption proxy keeps each STOP window (spec/consolePanels.md) */
+/** Story: Read the health numbers of an app / The simulated interruption proxy keeps each STOP window (spec/consolePanels.md) @throws {never} */
 //@ pure
 export function stopRejectsInterruption(sentAt: number, stopAt: number): boolean {
   return sentAt <= stopAt && exact_consolePanels(stopAt - sentAt) <= interruptionProxyWindowMs;
 }
 
-/** Story: Read the health numbers of an app / The simulated interruption proxy keeps each STOP window (spec/consolePanels.md) */
+/** Story: Read the health numbers of an app / The simulated interruption proxy keeps each STOP window (spec/consolePanels.md) @throws {never} */
 //@ pure
 export function lawStopOutsideInterruptionWindowDoesNotReject(sentAt: number, stopAt: number): boolean {
   //@ ensures \result === true
   return !(stopAt < sentAt || exact_consolePanels(stopAt - sentAt) > interruptionProxyWindowMs) || !stopRejectsInterruption(sentAt, stopAt);
 }
 
-/** Story: Follow events in the feed and the pipeline / The feed segments group the event kinds (spec/consolePanels.md) */
+/** Story: Follow events in the feed and the pipeline / The feed segments group the event kinds (spec/consolePanels.md) @throws {never} */
 //@ pure
 export function feedShows(group: EventGroup, segment: FeedSegment, playerEvent: boolean, feedSize: number): boolean {
   return segment === "AllEvents" ? !(group === "JoinGroup" && feedSize >= joinsHiddenFrom) : (segment === "PeopleEvents" ? group === "JoinGroup" || group === "PeopleGroup" : (segment === "SafetyEvents" ? group === "SafetyGroup" : (segment === "SystemEvents" ? group === "SystemGroup" : playerEvent)));
 }
 
-/** Story: Follow events in the feed and the pipeline / The feed segments group the event kinds (spec/consolePanels.md) */
+/** Story: Follow events in the feed and the pipeline / The feed segments group the event kinds (spec/consolePanels.md) @throws {never} */
 //@ pure
 export function lawPeopleEventsAlwaysShowInAll(feedSize: number): boolean {
   //@ ensures \result === true
   return feedShows("PeopleGroup", "AllEvents", false, feedSize);
 }
 
-/** Story: Follow events in the feed and the pipeline / The feed segments group the event kinds (spec/consolePanels.md) */
+/** Story: Follow events in the feed and the pipeline / The feed segments group the event kinds (spec/consolePanels.md) @throws {never} */
 //@ pure
 export function lawSafetyEventsShowInTheSafetySegment(playerEvent: boolean, feedSize: number): boolean {
   //@ ensures \result === true
   return feedShows("SafetyGroup", "SafetyEvents", playerEvent, feedSize);
 }
 
-/** Story: Follow events in the feed and the pipeline / The mine segment exists only in the simulated world (spec/consolePanels.md) */
+/** Story: Follow events in the feed and the pipeline / The mine segment exists only in the simulated world (spec/consolePanels.md) @throws {never} */
 //@ pure
 export function feedSegmentOffered(segment: FeedSegment, staff: PanelStaff): boolean {
   return segment !== "MineEvents" || staff.mode === "SimulatedPanels";
 }
 
-/** Story: Follow events in the feed and the pipeline / The mine segment exists only in the simulated world (spec/consolePanels.md) */
+/** Story: Follow events in the feed and the pipeline / The mine segment exists only in the simulated world (spec/consolePanels.md) @throws {never} */
 //@ pure
 export function feedSegmentNow(segment: FeedSegment, staff: PanelStaff): FeedSegment {
   return feedSegmentOffered(segment, staff) ? segment : "AllEvents";
 }
 
-/** Story: Follow events in the feed and the pipeline / The mine segment exists only in the simulated world (spec/consolePanels.md) */
+/** Story: Follow events in the feed and the pipeline / The mine segment exists only in the simulated world (spec/consolePanels.md) @throws {never} */
 //@ pure
 export function feedEmptyNote(feedEmpty: boolean, canStep: boolean, focused: boolean): FeedNote {
   return feedEmpty ? (canStep ? "PressPlayNote" : "NoEventsInRangeNote") : (focused || canStep ? "NothingMatchesNote" : "NoEventsInRangeNote");
 }
 
-/** Story: Follow events in the feed and the pipeline / The mine segment exists only in the simulated world (spec/consolePanels.md) */
+/** Story: Follow events in the feed and the pipeline / The mine segment exists only in the simulated world (spec/consolePanels.md) @throws {never} */
 //@ pure
 export function canChooseFeedSegment(p: ConsolePanels, segment: FeedSegment): boolean {
   return feedSegmentOffered(segment, p.staff);
 }
 
-/** Story: Follow events in the feed and the pipeline / The mine segment exists only in the simulated world (spec/consolePanels.md) */
+/** Story: Follow events in the feed and the pipeline / The mine segment exists only in the simulated world (spec/consolePanels.md) @throws {never} */
 //@ pure
 export function chooseFeedSegment(p: ConsolePanels, segment: FeedSegment): ConsolePanels {
   //@ ensures (inv(p) && canChooseFeedSegment(p, segment)) ==> alwaysAdminHoldsAnalystAndSimRole(\result)
@@ -802,64 +802,64 @@ export function chooseFeedSegment(p: ConsolePanels, segment: FeedSegment): Conso
   return { ...p, feedSegment: segment };
 }
 
-/** Story: Follow events in the feed and the pipeline / The mine segment exists only in the simulated world (spec/consolePanels.md) */
+/** Story: Follow events in the feed and the pipeline / The mine segment exists only in the simulated world (spec/consolePanels.md) @throws {never} */
 //@ pure
 export function alwaysMineSegmentIsSimulated(p: ConsolePanels): boolean {
   return !(p.feedSegment === "MineEvents") || p.staff.mode === "SimulatedPanels";
 }
 
-/** Story: Follow events in the feed and the pipeline / The mine segment exists only in the simulated world (spec/consolePanels.md) */
+/** Story: Follow events in the feed and the pipeline / The mine segment exists only in the simulated world (spec/consolePanels.md) @throws {never} */
 //@ pure
 export function lawShownSegmentIsOffered(segment: FeedSegment, panelStaff: PanelStaff): boolean {
   //@ ensures \result === true
   return feedSegmentOffered(feedSegmentNow(segment, panelStaff), panelStaff);
 }
 
-/** Story: Follow events in the feed and the pipeline / The mine segment exists only in the simulated world (spec/consolePanels.md) */
+/** Story: Follow events in the feed and the pipeline / The mine segment exists only in the simulated world (spec/consolePanels.md) @throws {never} */
 //@ pure
 export function sometimesMineSegment(p: ConsolePanels): boolean {
   return p.feedSegment === "MineEvents";
 }
 
-/** Story: Follow events in the feed and the pipeline / The pipeline shows the columns of the state filter, and the ladder of a consent network (spec/consolePanels.md) */
+/** Story: Follow events in the feed and the pipeline / The pipeline shows the columns of the state filter, and the ladder of a consent network (spec/consolePanels.md) @throws {never} */
 //@ pure
 export function columnShown(stateFilter: StateFilter, column: PipelineColumn): boolean {
   return stateFilter === "AnyState" ? true : (stateFilter === "ReviewStates" ? column === "ReviewColumn" : (stateFilter === "OpenStates" ? column === "OpenColumn" : (stateFilter === "MetStates" ? column === "MetColumn" : column === "ClosedColumn")));
 }
 
-/** Story: Follow events in the feed and the pipeline / The pipeline shows the columns of the state filter, and the ladder of a consent network (spec/consolePanels.md) */
+/** Story: Follow events in the feed and the pipeline / The pipeline shows the columns of the state filter, and the ladder of a consent network (spec/consolePanels.md) @throws {never} */
 //@ pure
 export function ladderView(networkKnown: boolean, stubNetwork: boolean): LadderView {
   return !networkKnown ? "NoLadder" : (stubNetwork ? "StubLadderNote" : "ConsentLadder");
 }
 
-/** Story: Follow events in the feed and the pipeline / The pipeline shows the columns of the state filter, and the ladder of a consent network (spec/consolePanels.md) */
+/** Story: Follow events in the feed and the pipeline / The pipeline shows the columns of the state filter, and the ladder of a consent network (spec/consolePanels.md) @throws {never} */
 //@ pure
 export function lawEveryColumnShowsWithoutAFilter(column: PipelineColumn): boolean {
   //@ ensures \result === true
   return columnShown("AnyState", column);
 }
 
-/** Story: Follow events in the feed and the pipeline / The pipeline shows the columns of the state filter, and the ladder of a consent network (spec/consolePanels.md) */
+/** Story: Follow events in the feed and the pipeline / The pipeline shows the columns of the state filter, and the ladder of a consent network (spec/consolePanels.md) @throws {never} */
 //@ pure
 export function lawAStateFilterKeepsOneColumnGroup(stateFilter: StateFilter): boolean {
   //@ ensures \result === true
   return !(stateFilter !== "AnyState") || !(columnShown(stateFilter, "ReviewColumn") && columnShown(stateFilter, "ClosedColumn"));
 }
 
-/** Story: Play the game tab and its levels / The game tab shows the score of the simulated world (spec/consolePanels.md) */
+/** Story: Play the game tab and its levels / The game tab shows the score of the simulated world (spec/consolePanels.md) @throws {never} */
 //@ pure
 export function gameView(g: GamePanel): GameView {
   return !g.present ? "NoGameView" : (g.over ? "GameOverView" : "GamePlayingView");
 }
 
-/** Story: Play the game tab and its levels / The game tab shows the score of the simulated world (spec/consolePanels.md) */
+/** Story: Play the game tab and its levels / The game tab shows the score of the simulated world (spec/consolePanels.md) @throws {never} */
 //@ pure
 export function canReceiveGame(p: ConsolePanels): boolean {
   return p.staff.mode === "SimulatedPanels";
 }
 
-/** Story: Play the game tab and its levels / The game tab shows the score of the simulated world (spec/consolePanels.md) */
+/** Story: Play the game tab and its levels / The game tab shows the score of the simulated world (spec/consolePanels.md) @throws {never} */
 //@ pure
 export function receiveGame(p: ConsolePanels, present: boolean, over: boolean, levelPlaying: boolean): ConsolePanels {
   //@ ensures (inv(p) && canReceiveGame(p)) ==> alwaysAdminHoldsAnalystAndSimRole(\result)
@@ -880,43 +880,43 @@ export function receiveGame(p: ConsolePanels, present: boolean, over: boolean, l
   return { ...p, game: ({ ...p.game, present: present, over: present && over, levelPlaying: present && levelPlaying, levelChecked: p.game.levelChecked && present && levelPlaying } as GamePanel) };
 }
 
-/** Story: Play the game tab and its levels / The game tab shows the score of the simulated world (spec/consolePanels.md) */
+/** Story: Play the game tab and its levels / The game tab shows the score of the simulated world (spec/consolePanels.md) @throws {never} */
 //@ pure
 export function alwaysGameWorkIsSimulated(p: ConsolePanels): boolean {
   return !(p.game.present || p.game.resetSent || p.game.levelChecked) || p.staff.mode === "SimulatedPanels";
 }
 
-/** Story: Play the game tab and its levels / The game tab shows the score of the simulated world (spec/consolePanels.md) */
+/** Story: Play the game tab and its levels / The game tab shows the score of the simulated world (spec/consolePanels.md) @throws {never} */
 //@ pure
 export function sometimesGamePlaying(p: ConsolePanels): boolean {
   return gameView(p.game) === "GamePlayingView";
 }
 
-/** Story: Play the game tab and its levels / The game tab shows the score of the simulated world (spec/consolePanels.md) */
+/** Story: Play the game tab and its levels / The game tab shows the score of the simulated world (spec/consolePanels.md) @throws {never} */
 //@ pure
 export function sometimesGameOver(p: ConsolePanels): boolean {
   return gameView(p.game) === "GameOverView";
 }
 
-/** Story: Play the game tab and its levels / Only an admin resets the world, chooses a level or chooses the reviewer (spec/consolePanels.md) */
+/** Story: Play the game tab and its levels / Only an admin resets the world, chooses a level or chooses the reviewer (spec/consolePanels.md) @throws {never} */
 //@ pure
 export function gameControlsShown(p: ConsolePanels): boolean {
   return panelWritesOffered(p.staff) && p.staff.admin && p.game.present;
 }
 
-/** Story: Play the game tab and its levels / Only an admin resets the world, chooses a level or chooses the reviewer (spec/consolePanels.md) */
+/** Story: Play the game tab and its levels / Only an admin resets the world, chooses a level or chooses the reviewer (spec/consolePanels.md) @throws {never} */
 //@ pure
 export function reviewerSwitchShown(p: ConsolePanels): boolean {
   return gameControlsShown(p);
 }
 
-/** Story: Play the game tab and its levels / Only an admin resets the world, chooses a level or chooses the reviewer (spec/consolePanels.md) */
+/** Story: Play the game tab and its levels / Only an admin resets the world, chooses a level or chooses the reviewer (spec/consolePanels.md) @throws {never} */
 //@ pure
 export function canResetWorld(p: ConsolePanels, chooseLevel: boolean): boolean {
   return gameControlsShown(p);
 }
 
-/** Story: Play the game tab and its levels / Only an admin resets the world, chooses a level or chooses the reviewer (spec/consolePanels.md) */
+/** Story: Play the game tab and its levels / Only an admin resets the world, chooses a level or chooses the reviewer (spec/consolePanels.md) @throws {never} */
 //@ pure
 export function resetWorld(p: ConsolePanels, chooseLevel: boolean): ConsolePanels {
   //@ ensures (inv(p) && canResetWorld(p, chooseLevel)) ==> alwaysAdminHoldsAnalystAndSimRole(\result)
@@ -937,31 +937,31 @@ export function resetWorld(p: ConsolePanels, chooseLevel: boolean): ConsolePanel
   return { ...p, game: ({ ...p.game, over: false, levelPlaying: chooseLevel, resetSent: true, levelChecked: false } as GamePanel) };
 }
 
-/** Story: Play the game tab and its levels / Only an admin resets the world, chooses a level or chooses the reviewer (spec/consolePanels.md) */
+/** Story: Play the game tab and its levels / Only an admin resets the world, chooses a level or chooses the reviewer (spec/consolePanels.md) @throws {never} */
 //@ pure
 export function alwaysResetNeedsAnAdmin(p: ConsolePanels): boolean {
   return !p.game.resetSent || p.staff.admin;
 }
 
-/** Story: Play the game tab and its levels / Only an admin resets the world, chooses a level or chooses the reviewer (spec/consolePanels.md) */
+/** Story: Play the game tab and its levels / Only an admin resets the world, chooses a level or chooses the reviewer (spec/consolePanels.md) @throws {never} */
 //@ pure
 export function sometimesWorldReset(p: ConsolePanels): boolean {
   return p.game.resetSent && p.game.levelPlaying;
 }
 
-/** Story: Play the game tab and its levels / A player checks the level that plays (spec/consolePanels.md) */
+/** Story: Play the game tab and its levels / A player checks the level that plays (spec/consolePanels.md) @throws {never} */
 //@ pure
 export function levelCheckShown(p: ConsolePanels): boolean {
   return panelWritesOffered(p.staff) && p.staff.simRole && p.game.present && p.game.levelPlaying;
 }
 
-/** Story: Play the game tab and its levels / A player checks the level that plays (spec/consolePanels.md) */
+/** Story: Play the game tab and its levels / A player checks the level that plays (spec/consolePanels.md) @throws {never} */
 //@ pure
 export function canCheckLevel(p: ConsolePanels): boolean {
   return levelCheckShown(p);
 }
 
-/** Story: Play the game tab and its levels / A player checks the level that plays (spec/consolePanels.md) */
+/** Story: Play the game tab and its levels / A player checks the level that plays (spec/consolePanels.md) @throws {never} */
 //@ pure
 export function checkLevel(p: ConsolePanels): ConsolePanels {
   //@ ensures (inv(p) && canCheckLevel(p)) ==> alwaysAdminHoldsAnalystAndSimRole(\result)
@@ -982,19 +982,19 @@ export function checkLevel(p: ConsolePanels): ConsolePanels {
   return { ...p, game: ({ ...p.game, levelChecked: true } as GamePanel) };
 }
 
-/** Story: Play the game tab and its levels / A player checks the level that plays (spec/consolePanels.md) */
+/** Story: Play the game tab and its levels / A player checks the level that plays (spec/consolePanels.md) @throws {never} */
 //@ pure
 export function alwaysLevelCheckNeedsALevel(p: ConsolePanels): boolean {
   return !p.game.levelChecked || (p.game.levelPlaying && p.staff.simRole);
 }
 
-/** Story: Play the game tab and its levels / A player checks the level that plays (spec/consolePanels.md) */
+/** Story: Play the game tab and its levels / A player checks the level that plays (spec/consolePanels.md) @throws {never} */
 //@ pure
 export function sometimesLevelChecked(p: ConsolePanels): boolean {
   return p.game.levelChecked;
 }
 
-/** Do the rules allow this event in this state? */
+/** Do the rules allow this event in this state? @throws {never} */
 //@ pure
 export function enabled(current: ConsolePanels, event: Event): boolean {
   if (event.type === "receiveViewer") return canReceiveViewer(current, event.viewMode, event.realOnly);
@@ -1012,7 +1012,7 @@ export function enabled(current: ConsolePanels, event: Event): boolean {
   return false;
 }
 
-/** Apply an event. An event the rules do not allow leaves the state unchanged. */
+/** Apply an event. An event the rules do not allow leaves the state unchanged. @throws {never} */
 //@ pure
 export function step(current: ConsolePanels, event: Event): ConsolePanels {
   //@ requires inv(current)
@@ -1035,7 +1035,7 @@ export function step(current: ConsolePanels, event: Event): ConsolePanels {
 /**
  * Turn an untrusted value into an event, or undefined if it is not one. Use it wherever events enter the program:
  * the proofs assume whole numbers and plain data, and this is what makes that true. The result is a fresh copy
- * with exactly the fields the event has, so nothing the caller keeps can change it afterwards.
+ * with exactly the fields the event has, so nothing the caller keeps can change it afterwards. @throws {never}
  */
 //@ skip
 export function parseEvent(x: unknown): Event | undefined {
@@ -1063,9 +1063,9 @@ export function parseEvent(x: unknown): Event | undefined {
 
 /**
  * Turn an untrusted value, such as a state loaded from storage, into a state, or undefined if it is not one. It must
- * have exactly the state's shape (no other fields, whole numbers that are safe integers, sets that hold nothing
- * twice, maps as records whose keys carry the "$" every key carries here) and satisfy every `always` rule. The
- * result is a fresh copy, so nothing the caller keeps can change it afterwards.
+ * have exactly the state's shape (no other fields, whole numbers within their declared bounds, sets that hold nothing
+ * twice, prototype-free maps) and satisfy every `always` rule. The result is a fresh copy, so nothing the caller
+ * keeps can change it afterwards. @throws {never}
  */
 //@ skip
 export function parseState(x: unknown): ConsolePanels | undefined {
@@ -1091,10 +1091,10 @@ export function initialHolds(): ConsolePanels {
 /** An integer result, which must be exact: past 2^53 a number is rounded, where Quint's and the proof's integers are not. */
 export function exact_consolePanels(n: number): number {
   if (!Number.isSafeInteger(n)) throw new RangeError(`an integer result is ${n}, beyond 2^53, where TypeScript cannot hold it exactly`);
-  return n;
+  return n === 0 ? 0 : n;
 }
 
-/** Equality by structure, as Quint and the proof compare records, lists, maps and variants (none holds a set). */
+/** Equality by structure, as Quint and the proof compare records, lists, maps and variants (none holds a set). @throws {never} */
 export function equal_consolePanels(a: unknown, b: unknown): boolean {
   if (a === b) return true;
   if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;

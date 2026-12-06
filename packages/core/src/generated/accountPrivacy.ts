@@ -34,19 +34,19 @@ export const privacySupportReasonMax: number = 500;
 /** Story: Staff carry out an export or erasure request sent to support / Staff act only on the confirmed person after a fresh code from the number (spec/accountPrivacy.md) */
 export const privacySupportWindowMs: number = 1800000;
 
-/** Every `always` rule at once. Holds initially and after every transition. */
+/** Every `always` rule at once. Holds initially and after every transition. @throws {never} */
 //@ pure
 export function inv(current: PrivacyRequest): boolean {
   return alwaysLeaveRecordsConsent(current) && alwaysErasureRequiresCleanup(current) && alwaysExportNeedsMembership(current);
 }
 
-/** Story: Leave one app and keep my other memberships / A leave records app consent before cleanup (spec/accountPrivacy.md) */
+/** Story: Leave one app and keep my other memberships / A leave records app consent before cleanup (spec/accountPrivacy.md) @throws {never} */
 //@ pure
 export function canBeginPrivacyRequest(privacy: PrivacyRequest): boolean {
   return privacy.phase === "AwaitingOperation";
 }
 
-/** Story: Leave one app and keep my other memberships / A leave records app consent before cleanup (spec/accountPrivacy.md) */
+/** Story: Leave one app and keep my other memberships / A leave records app consent before cleanup (spec/accountPrivacy.md) @throws {never} */
 //@ pure
 export function beginPrivacyRequest(privacy: PrivacyRequest, operation: PrivacyOperation): PrivacyRequest {
   //@ ensures (inv(privacy) && canBeginPrivacyRequest(privacy)) ==> alwaysLeaveRecordsConsent(\result)
@@ -55,31 +55,31 @@ export function beginPrivacyRequest(privacy: PrivacyRequest, operation: PrivacyO
   return { ...initial, operation: operation, phase: operation === "LeaveApp" ? "AwaitingLeaveConsent" : (operation === "DeleteAccount" ? "AwaitingAccountOwner" : "AwaitingAppExport") };
 }
 
-/** Story: Leave one app and keep my other memberships / A leave records app consent before cleanup (spec/accountPrivacy.md) */
+/** Story: Leave one app and keep my other memberships / A leave records app consent before cleanup (spec/accountPrivacy.md) @throws {never} */
 //@ pure
 export function hasScopedMembership(hasPerson: boolean, hasMembership: boolean, removed: boolean): boolean {
   return hasPerson && hasMembership && !removed;
 }
 
-/** Story: Leave one app and keep my other memberships / A leave records app consent before cleanup (spec/accountPrivacy.md) */
+/** Story: Leave one app and keep my other memberships / A leave records app consent before cleanup (spec/accountPrivacy.md) @throws {never} */
 //@ pure
 export function appLeaveBindingCurrent(verifiedOwner: string, currentOwner: string, held: boolean, verifiedAt: number, requestedAt: number): boolean {
   return verifiedPrivacyOwnerMatches(verifiedOwner, currentOwner, held) && verifiedAt <= requestedAt;
 }
 
-/** Story: Leave one app and keep my other memberships / A leave records app consent before cleanup (spec/accountPrivacy.md) */
+/** Story: Leave one app and keep my other memberships / A leave records app consent before cleanup (spec/accountPrivacy.md) @throws {never} */
 //@ pure
 export function appLeaveMemberCurrent(expectedMember: string, currentMember: string, joinedAt: number, requestedAt: number): boolean {
   return expectedMember === "" || (expectedMember === currentMember && joinedAt <= requestedAt);
 }
 
-/** Story: Leave one app and keep my other memberships / A leave records app consent before cleanup (spec/accountPrivacy.md) */
+/** Story: Leave one app and keep my other memberships / A leave records app consent before cleanup (spec/accountPrivacy.md) @throws {never} */
 //@ pure
 export function canRecordLeaveConsent(privacy: PrivacyRequest): boolean {
   return privacy.phase === "AwaitingLeaveConsent" && privacy.operation === "LeaveApp";
 }
 
-/** Story: Leave one app and keep my other memberships / A leave records app consent before cleanup (spec/accountPrivacy.md) */
+/** Story: Leave one app and keep my other memberships / A leave records app consent before cleanup (spec/accountPrivacy.md) @throws {never} */
 //@ pure
 export function recordLeaveConsent(privacy: PrivacyRequest, recorded: boolean, membershipBound: boolean): PrivacyRequest {
   //@ ensures (inv(privacy) && canRecordLeaveConsent(privacy)) ==> alwaysLeaveRecordsConsent(\result)
@@ -88,20 +88,20 @@ export function recordLeaveConsent(privacy: PrivacyRequest, recorded: boolean, m
   return { ...privacy, optedOut: recorded, membershipBound: recorded && membershipBound, phase: !recorded ? "RefusedPrivacyRequest" : (membershipBound ? "AwaitingAppForget" : "CompletePrivacyRequest") };
 }
 
-/** Story: Leave one app and keep my other memberships / A leave records app consent before cleanup (spec/accountPrivacy.md) */
+/** Story: Leave one app and keep my other memberships / A leave records app consent before cleanup (spec/accountPrivacy.md) @throws {never} */
 //@ pure
 export function lawLeaveNeverPredatesPhoneBinding(owner: string, verifiedAt: number, requestedAt: number): boolean {
   //@ ensures \result === true
   return !(requestedAt < verifiedAt) || !appLeaveBindingCurrent(owner, owner, false, verifiedAt, requestedAt);
 }
 
-/** Story: Leave one app and keep my other memberships / A leave records app consent before cleanup (spec/accountPrivacy.md) */
+/** Story: Leave one app and keep my other memberships / A leave records app consent before cleanup (spec/accountPrivacy.md) @throws {never} */
 //@ pure
 export function canRecordAppForget(privacy: PrivacyRequest): boolean {
   return privacy.phase === "AwaitingAppForget" && privacy.operation === "LeaveApp" && privacy.optedOut && privacy.membershipBound;
 }
 
-/** Story: Leave one app and keep my other memberships / A leave records app consent before cleanup (spec/accountPrivacy.md) */
+/** Story: Leave one app and keep my other memberships / A leave records app consent before cleanup (spec/accountPrivacy.md) @throws {never} */
 //@ pure
 export function recordAppForget(privacy: PrivacyRequest): PrivacyRequest {
   //@ ensures (inv(privacy) && canRecordAppForget(privacy)) ==> alwaysLeaveRecordsConsent(\result)
@@ -110,38 +110,38 @@ export function recordAppForget(privacy: PrivacyRequest): PrivacyRequest {
   return { ...privacy, phase: "CompletePrivacyRequest" };
 }
 
-/** Story: Erase my account / Erasure follows the authorized person across a number change (spec/accountPrivacy.md) */
+/** Story: Erase my account / Erasure follows the authorized person across a number change (spec/accountPrivacy.md) @throws {never} */
 //@ pure
 export function verifiedPrivacyOwnerMatches(verifiedOwner: string, currentOwner: string, held: boolean): boolean {
   return !held && verifiedOwner === currentOwner;
 }
 
-/** Story: Erase my account / Erasure follows the authorized person across a number change (spec/accountPrivacy.md) */
+/** Story: Erase my account / Erasure follows the authorized person across a number change (spec/accountPrivacy.md) @throws {never} */
 //@ pure
 export function hasAgeToPreserve(hasPerson: boolean, hasLowestAge: boolean): boolean {
   return hasPerson && hasLowestAge;
 }
 
-/** Story: Erase my account / Erasure follows the authorized person across a number change (spec/accountPrivacy.md) */
+/** Story: Erase my account / Erasure follows the authorized person across a number change (spec/accountPrivacy.md) @throws {never} */
 //@ pure
 export function phoneErasureAllowed(personBound: boolean, hasCurrentOwner: boolean, staffRelease: boolean, exactHeldBinding: boolean): boolean {
   return staffRelease ? personBound && exactHeldBinding : personBound === hasCurrentOwner;
 }
 
-/** Story: Erase my account / Erasure follows the authorized person across a number change (spec/accountPrivacy.md) */
+/** Story: Erase my account / Erasure follows the authorized person across a number change (spec/accountPrivacy.md) @throws {never} */
 //@ pure
 export function lawUnboundErasureCannotRemoveAnOwner(staffRelease: boolean, exactHeldBinding: boolean): boolean {
   //@ ensures \result === true
   return !phoneErasureAllowed(false, true, staffRelease, exactHeldBinding);
 }
 
-/** Story: Erase my account / Erasure follows the authorized person across a number change (spec/accountPrivacy.md) */
+/** Story: Erase my account / Erasure follows the authorized person across a number change (spec/accountPrivacy.md) @throws {never} */
 //@ pure
 export function canCheckErasureOwner(privacy: PrivacyRequest): boolean {
   return privacy.phase === "AwaitingAccountOwner" && privacy.operation === "DeleteAccount";
 }
 
-/** Story: Erase my account / Erasure follows the authorized person across a number change (spec/accountPrivacy.md) */
+/** Story: Erase my account / Erasure follows the authorized person across a number change (spec/accountPrivacy.md) @throws {never} */
 //@ pure
 export function checkErasureOwner(privacy: PrivacyRequest, authorityCurrent: boolean): PrivacyRequest {
   //@ ensures (inv(privacy) && canCheckErasureOwner(privacy)) ==> alwaysLeaveRecordsConsent(\result)
@@ -150,13 +150,13 @@ export function checkErasureOwner(privacy: PrivacyRequest, authorityCurrent: boo
   return { ...privacy, phase: authorityCurrent ? "AwaitingAccountCleanup" : "RefusedPrivacyRequest", ownerChecked: authorityCurrent };
 }
 
-/** Story: Erase my account / Erasure follows the authorized person across a number change (spec/accountPrivacy.md) */
+/** Story: Erase my account / Erasure follows the authorized person across a number change (spec/accountPrivacy.md) @throws {never} */
 //@ pure
 export function canRecordAccountCleanup(privacy: PrivacyRequest): boolean {
   return privacy.phase === "AwaitingAccountCleanup" && privacy.operation === "DeleteAccount" && privacy.ownerChecked;
 }
 
-/** Story: Erase my account / Erasure follows the authorized person across a number change (spec/accountPrivacy.md) */
+/** Story: Erase my account / Erasure follows the authorized person across a number change (spec/accountPrivacy.md) @throws {never} */
 //@ pure
 export function recordAccountCleanup(privacy: PrivacyRequest): PrivacyRequest {
   //@ ensures (inv(privacy) && canRecordAccountCleanup(privacy)) ==> alwaysLeaveRecordsConsent(\result)
@@ -165,13 +165,13 @@ export function recordAccountCleanup(privacy: PrivacyRequest): PrivacyRequest {
   return { ...privacy, phase: "AwaitingAccountErasure", cleanupDone: true };
 }
 
-/** Story: Erase my account / Erasure follows the authorized person across a number change (spec/accountPrivacy.md) */
+/** Story: Erase my account / Erasure follows the authorized person across a number change (spec/accountPrivacy.md) @throws {never} */
 //@ pure
 export function canRecordAccountErasure(privacy: PrivacyRequest): boolean {
   return privacy.phase === "AwaitingAccountErasure" && privacy.operation === "DeleteAccount" && privacy.ownerChecked && privacy.cleanupDone;
 }
 
-/** Story: Erase my account / Erasure follows the authorized person across a number change (spec/accountPrivacy.md) */
+/** Story: Erase my account / Erasure follows the authorized person across a number change (spec/accountPrivacy.md) @throws {never} */
 //@ pure
 export function recordAccountErasure(privacy: PrivacyRequest, committed: boolean): PrivacyRequest {
   //@ ensures (inv(privacy) && canRecordAccountErasure(privacy)) ==> alwaysLeaveRecordsConsent(\result)
@@ -180,27 +180,27 @@ export function recordAccountErasure(privacy: PrivacyRequest, committed: boolean
   return { ...privacy, phase: committed ? "CompletePrivacyRequest" : "RefusedPrivacyRequest" };
 }
 
-/** Story: Read my own app data / A removed or absent membership has no exportable profile (spec/accountPrivacy.md) */
+/** Story: Read my own app data / A removed or absent membership has no exportable profile (spec/accountPrivacy.md) @throws {never} */
 //@ pure
 export function lawHeldPhoneCannotExport(verifiedOwner: string, currentOwner: string): boolean {
   //@ ensures \result === true
   return !verifiedPrivacyOwnerMatches(verifiedOwner, currentOwner, true);
 }
 
-/** Story: Read my own app data / A removed or absent membership has no exportable profile (spec/accountPrivacy.md) */
+/** Story: Read my own app data / A removed or absent membership has no exportable profile (spec/accountPrivacy.md) @throws {never} */
 //@ pure
 export function lawUnboundExportNeedsUnownedPhone(currentOwner: string, held: boolean): boolean {
   //@ ensures \result === true
   return !verifiedPrivacyOwnerMatches("", currentOwner, held) || (currentOwner === "" && !held);
 }
 
-/** Story: Read my own app data / A removed or absent membership has no exportable profile (spec/accountPrivacy.md) */
+/** Story: Read my own app data / A removed or absent membership has no exportable profile (spec/accountPrivacy.md) @throws {never} */
 //@ pure
 export function canCheckAppExport(privacy: PrivacyRequest): boolean {
   return privacy.phase === "AwaitingAppExport" && privacy.operation === "ExportApp";
 }
 
-/** Story: Read my own app data / A removed or absent membership has no exportable profile (spec/accountPrivacy.md) */
+/** Story: Read my own app data / A removed or absent membership has no exportable profile (spec/accountPrivacy.md) @throws {never} */
 //@ pure
 export function checkAppExport(privacy: PrivacyRequest, membershipBound: boolean): PrivacyRequest {
   //@ ensures (inv(privacy) && canCheckAppExport(privacy)) ==> alwaysLeaveRecordsConsent(\result)
@@ -209,13 +209,13 @@ export function checkAppExport(privacy: PrivacyRequest, membershipBound: boolean
   return { ...privacy, phase: "AwaitingConsentExport", membershipBound: membershipBound, includeMembership: membershipBound };
 }
 
-/** Story: Read my own app data / A removed or absent membership has no exportable profile (spec/accountPrivacy.md) */
+/** Story: Read my own app data / A removed or absent membership has no exportable profile (spec/accountPrivacy.md) @throws {never} */
 //@ pure
 export function canRecordConsentExport(privacy: PrivacyRequest): boolean {
   return privacy.phase === "AwaitingConsentExport" && privacy.operation === "ExportApp";
 }
 
-/** Story: Read my own app data / A removed or absent membership has no exportable profile (spec/accountPrivacy.md) */
+/** Story: Read my own app data / A removed or absent membership has no exportable profile (spec/accountPrivacy.md) @throws {never} */
 //@ pure
 export function recordConsentExport(privacy: PrivacyRequest): PrivacyRequest {
   //@ ensures (inv(privacy) && canRecordConsentExport(privacy)) ==> alwaysLeaveRecordsConsent(\result)
@@ -224,161 +224,161 @@ export function recordConsentExport(privacy: PrivacyRequest): PrivacyRequest {
   return { ...privacy, phase: "CompletePrivacyRequest" };
 }
 
-/** Story: Read my own app data / An export includes the member's own facts and photo metadata (spec/accountPrivacy.md) */
+/** Story: Read my own app data / An export includes the member's own facts and photo metadata (spec/accountPrivacy.md) @throws {never} */
 //@ pure
 export function memberExportFacetAllowed(visibility: string, status: string, provenance: string, facetSource: string, isAppearance: boolean): boolean {
   return !isAppearance && (visibility !== "agent_private" || (status === "confirmed" && (provenance === "said" || facetSource === "gmail" || facetSource === "google_calendar")));
 }
 
-/** Story: Read my own app data / An export includes the member's own facts and photo metadata (spec/accountPrivacy.md) */
+/** Story: Read my own app data / An export includes the member's own facts and photo metadata (spec/accountPrivacy.md) @throws {never} */
 //@ pure
 export function lawAppearanceNeverAppearsInExport(visibility: string, status: string, provenance: string, facetSource: string): boolean {
   //@ ensures \result === true
   return !memberExportFacetAllowed(visibility, status, provenance, facetSource, true);
 }
 
-/** Story: Read my own app data / An export includes the member's own facts and photo metadata (spec/accountPrivacy.md) */
+/** Story: Read my own app data / An export includes the member's own facts and photo metadata (spec/accountPrivacy.md) @throws {never} */
 //@ pure
 export function lawPrivateExportNeedsConfirmation(provenance: string, facetSource: string, isAppearance: boolean): boolean {
   //@ ensures \result === true
   return !memberExportFacetAllowed("agent_private", "proposed", provenance, facetSource, isAppearance);
 }
 
-/** Story: Read my own app data / An export includes the member's own gathering responses (spec/accountPrivacy.md) */
+/** Story: Read my own app data / An export includes the member's own gathering responses (spec/accountPrivacy.md) @throws {never} */
 //@ pure
 export function memberExportGatheringsAllowed(app: string, membershipBound: boolean): boolean {
   return app === "ntwrk" && membershipBound;
 }
 
-/** Story: Read my own app data / The service completes each operation in its own scope (spec/accountPrivacy.md) */
+/** Story: Read my own app data / The service completes each operation in its own scope (spec/accountPrivacy.md) @throws {never} */
 //@ pure
 export function alwaysLeaveRecordsConsent(privacy: PrivacyRequest): boolean {
   return !(privacy.operation === "LeaveApp" && (privacy.phase === "AwaitingAppForget" || privacy.phase === "CompletePrivacyRequest")) || privacy.optedOut;
 }
 
-/** Story: Read my own app data / The service completes each operation in its own scope (spec/accountPrivacy.md) */
+/** Story: Read my own app data / The service completes each operation in its own scope (spec/accountPrivacy.md) @throws {never} */
 //@ pure
 export function alwaysErasureRequiresCleanup(privacy: PrivacyRequest): boolean {
   return !(privacy.operation === "DeleteAccount" && (privacy.phase === "AwaitingAccountErasure" || privacy.phase === "CompletePrivacyRequest")) || (privacy.ownerChecked && privacy.cleanupDone);
 }
 
-/** Story: Read my own app data / The service completes each operation in its own scope (spec/accountPrivacy.md) */
+/** Story: Read my own app data / The service completes each operation in its own scope (spec/accountPrivacy.md) @throws {never} */
 //@ pure
 export function alwaysExportNeedsMembership(privacy: PrivacyRequest): boolean {
   return !(privacy.operation === "ExportApp" && privacy.includeMembership) || privacy.membershipBound;
 }
 
-/** Story: Read my own app data / The service completes each operation in its own scope (spec/accountPrivacy.md) */
+/** Story: Read my own app data / The service completes each operation in its own scope (spec/accountPrivacy.md) @throws {never} */
 //@ pure
 export function lawRemovedMembershipIsExcluded(hasPerson: boolean, hasMembership: boolean): boolean {
   //@ ensures \result === true
   return !hasScopedMembership(hasPerson, hasMembership, true);
 }
 
-/** Story: Read my own app data / The service completes each operation in its own scope (spec/accountPrivacy.md) */
+/** Story: Read my own app data / The service completes each operation in its own scope (spec/accountPrivacy.md) @throws {never} */
 //@ pure
 export function sometimesLeavesApp(privacy: PrivacyRequest): boolean {
   return privacy.operation === "LeaveApp" && privacy.phase === "CompletePrivacyRequest" && privacy.membershipBound;
 }
 
-/** Story: Read my own app data / The service completes each operation in its own scope (spec/accountPrivacy.md) */
+/** Story: Read my own app data / The service completes each operation in its own scope (spec/accountPrivacy.md) @throws {never} */
 //@ pure
 export function sometimesErasesAccount(privacy: PrivacyRequest): boolean {
   return privacy.operation === "DeleteAccount" && privacy.phase === "CompletePrivacyRequest";
 }
 
-/** Story: Read my own app data / The service completes each operation in its own scope (spec/accountPrivacy.md) */
+/** Story: Read my own app data / The service completes each operation in its own scope (spec/accountPrivacy.md) @throws {never} */
 //@ pure
 export function sometimesExportsMembership(privacy: PrivacyRequest): boolean {
   return privacy.operation === "ExportApp" && privacy.phase === "CompletePrivacyRequest" && privacy.includeMembership;
 }
 
-/** Story: Staff carry out an export or erasure request sent to support / Only a global admin with a stated reason opens or confirms a support request (spec/accountPrivacy.md) */
+/** Story: Staff carry out an export or erasure request sent to support / Only a global admin with a stated reason opens or confirms a support request (spec/accountPrivacy.md) @throws {never} */
 //@ pure
 export function privacySupportAllowed(globalRoles: string[], reasonLength: number): boolean {
   return globalRoles.includes("admin") && reasonLength >= privacySupportReasonMin && reasonLength <= privacySupportReasonMax;
 }
 
-/** Story: Staff carry out an export or erasure request sent to support / Only a global admin with a stated reason opens or confirms a support request (spec/accountPrivacy.md) */
+/** Story: Staff carry out an export or erasure request sent to support / Only a global admin with a stated reason opens or confirms a support request (spec/accountPrivacy.md) @throws {never} */
 //@ pure
 export function lawSupportWithoutGlobalAdminRefused(globalRoles: string[], reasonLength: number): boolean {
   //@ ensures \result === true
   return !(!globalRoles.includes("admin")) || !privacySupportAllowed(globalRoles, reasonLength);
 }
 
-/** Story: Staff carry out an export or erasure request sent to support / Only a global admin with a stated reason opens or confirms a support request (spec/accountPrivacy.md) */
+/** Story: Staff carry out an export or erasure request sent to support / Only a global admin with a stated reason opens or confirms a support request (spec/accountPrivacy.md) @throws {never} */
 //@ pure
 export function lawSupportReasonOutsideBoundsRefused(globalRoles: string[], reasonLength: number): boolean {
   //@ ensures \result === true
   return !(reasonLength < privacySupportReasonMin || reasonLength > privacySupportReasonMax) || !privacySupportAllowed(globalRoles, reasonLength);
 }
 
-/** Story: Staff carry out an export or erasure request sent to support / A support export covers one app or every app, and an erasure covers every app (spec/accountPrivacy.md) */
+/** Story: Staff carry out an export or erasure request sent to support / A support export covers one app or every app, and an erasure covers every app (spec/accountPrivacy.md) @throws {never} */
 //@ pure
 export function privacySupportScopeAllowed(operation: PrivacySupportOperation, scope: PrivacySupportScope): boolean {
   return operation === "SupportExport" || scope === "SupportEveryApp";
 }
 
-/** Story: Staff carry out an export or erasure request sent to support / A support export covers one app or every app, and an erasure covers every app (spec/accountPrivacy.md) */
+/** Story: Staff carry out an export or erasure request sent to support / A support export covers one app or every app, and an erasure covers every app (spec/accountPrivacy.md) @throws {never} */
 //@ pure
 export function privacySupportExportApps(scope: PrivacySupportScope, app: string, apps: string[]): string[] {
   return scope === "SupportEveryApp" ? apps : apps.filter((a: string) => a === app);
 }
 
-/** Story: Staff carry out an export or erasure request sent to support / A support export covers one app or every app, and an erasure covers every app (spec/accountPrivacy.md) */
+/** Story: Staff carry out an export or erasure request sent to support / A support export covers one app or every app, and an erasure covers every app (spec/accountPrivacy.md) @throws {never} */
 //@ pure
 export function lawOneAppExportStaysInItsApp(app: string, apps: string[]): boolean {
   //@ ensures \result === true
   return !privacySupportExportApps("SupportOneApp", app, apps).some((a: string) => !(a === app));
 }
 
-/** Story: Staff carry out an export or erasure request sent to support / A support export covers one app or every app, and an erasure covers every app (spec/accountPrivacy.md) */
+/** Story: Staff carry out an export or erasure request sent to support / A support export covers one app or every app, and an erasure covers every app (spec/accountPrivacy.md) @throws {never} */
 //@ pure
 export function lawEraseCoversEveryApp(scope: PrivacySupportScope): boolean {
   //@ ensures \result === true
   return !privacySupportScopeAllowed("SupportErase", scope) || scope === "SupportEveryApp";
 }
 
-/** Story: Staff carry out an export or erasure request sent to support / Staff act only on the confirmed person after a fresh code from the number (spec/accountPrivacy.md) */
+/** Story: Staff carry out an export or erasure request sent to support / Staff act only on the confirmed person after a fresh code from the number (spec/accountPrivacy.md) @throws {never} */
 //@ pure
 export function privacySupportOpen(elapsedMs: number): boolean {
   return elapsedMs >= 0 && elapsedMs < privacySupportWindowMs;
 }
 
-/** Story: Staff carry out an export or erasure request sent to support / Staff act only on the confirmed person after a fresh code from the number (spec/accountPrivacy.md) */
+/** Story: Staff carry out an export or erasure request sent to support / Staff act only on the confirmed person after a fresh code from the number (spec/accountPrivacy.md) @throws {never} */
 //@ pure
 export function privacySupportDecision(sameRequest: boolean, completed: boolean, elapsedMs: number, echoedPerson: boolean, ownerCurrent: boolean, codeVerified: boolean): PrivacySupportDecision {
   return !sameRequest ? "SupportUnavailable" : (completed ? "SupportAlreadyDone" : (!privacySupportOpen(elapsedMs) ? "SupportUnavailable" : (!echoedPerson || !ownerCurrent ? "SupportTargetChanged" : (!codeVerified ? "SupportCodeRefused" : "SupportProceeds"))));
 }
 
-/** Story: Staff carry out an export or erasure request sent to support / Staff act only on the confirmed person after a fresh code from the number (spec/accountPrivacy.md) */
+/** Story: Staff carry out an export or erasure request sent to support / Staff act only on the confirmed person after a fresh code from the number (spec/accountPrivacy.md) @throws {never} */
 //@ pure
 export function lawSupportProceedsOnlyForTheConfirmedHolder(sameRequest: boolean, completed: boolean, elapsedMs: number, echoedPerson: boolean, ownerCurrent: boolean, codeVerified: boolean): boolean {
   //@ ensures \result === true
   return !(privacySupportDecision(sameRequest, completed, elapsedMs, echoedPerson, ownerCurrent, codeVerified) === "SupportProceeds") || (sameRequest && !completed && privacySupportOpen(elapsedMs) && echoedPerson && ownerCurrent && codeVerified);
 }
 
-/** Story: Staff carry out an export or erasure request sent to support / Staff act only on the confirmed person after a fresh code from the number (spec/accountPrivacy.md) */
+/** Story: Staff carry out an export or erasure request sent to support / Staff act only on the confirmed person after a fresh code from the number (spec/accountPrivacy.md) @throws {never} */
 //@ pure
 export function lawCompletedSupportRequestNeverActsAgain(elapsedMs: number, echoedPerson: boolean, ownerCurrent: boolean, codeVerified: boolean): boolean {
   //@ ensures \result === true
   return privacySupportDecision(true, true, elapsedMs, echoedPerson, ownerCurrent, codeVerified) === "SupportAlreadyDone";
 }
 
-/** Story: Staff carry out an export or erasure request sent to support / A support request runs the member's own export or account erasure (spec/accountPrivacy.md) */
+/** Story: Staff carry out an export or erasure request sent to support / A support request runs the member's own export or account erasure (spec/accountPrivacy.md) @throws {never} */
 //@ pure
 export function privacySupportOperation(operation: PrivacySupportOperation): PrivacyOperation {
   return operation === "SupportErase" ? "DeleteAccount" : "ExportApp";
 }
 
-/** Story: Staff carry out an export or erasure request sent to support / A support request runs the member's own export or account erasure (spec/accountPrivacy.md) */
+/** Story: Staff carry out an export or erasure request sent to support / A support request runs the member's own export or account erasure (spec/accountPrivacy.md) @throws {never} */
 //@ pure
 export function lawSupportUsesMemberOperation(operation: PrivacySupportOperation): boolean {
   //@ ensures \result === true
   return beginPrivacyRequest(initial, privacySupportOperation(operation)).phase === (operation === "SupportErase" ? "AwaitingAccountOwner" : "AwaitingAppExport");
 }
 
-/** Do the rules allow this event in this state? */
+/** Do the rules allow this event in this state? @throws {never} */
 //@ pure
 export function enabled(current: PrivacyRequest, event: Event): boolean {
   if (event.type === "beginPrivacyRequest") return canBeginPrivacyRequest(current);
@@ -392,7 +392,7 @@ export function enabled(current: PrivacyRequest, event: Event): boolean {
   return false;
 }
 
-/** Apply an event. An event the rules do not allow leaves the state unchanged. */
+/** Apply an event. An event the rules do not allow leaves the state unchanged. @throws {never} */
 //@ pure
 export function step(current: PrivacyRequest, event: Event): PrivacyRequest {
   //@ requires inv(current)
@@ -411,7 +411,7 @@ export function step(current: PrivacyRequest, event: Event): PrivacyRequest {
 /**
  * Turn an untrusted value into an event, or undefined if it is not one. Use it wherever events enter the program:
  * the proofs assume whole numbers and plain data, and this is what makes that true. The result is a fresh copy
- * with exactly the fields the event has, so nothing the caller keeps can change it afterwards.
+ * with exactly the fields the event has, so nothing the caller keeps can change it afterwards. @throws {never}
  */
 //@ skip
 export function parseEvent(x: unknown): Event | undefined {
@@ -435,9 +435,9 @@ export function parseEvent(x: unknown): Event | undefined {
 
 /**
  * Turn an untrusted value, such as a state loaded from storage, into a state, or undefined if it is not one. It must
- * have exactly the state's shape (no other fields, whole numbers that are safe integers, sets that hold nothing
- * twice, maps as records whose keys carry the "$" every key carries here) and satisfy every `always` rule. The
- * result is a fresh copy, so nothing the caller keeps can change it afterwards.
+ * have exactly the state's shape (no other fields, whole numbers within their declared bounds, sets that hold nothing
+ * twice, prototype-free maps) and satisfy every `always` rule. The result is a fresh copy, so nothing the caller
+ * keeps can change it afterwards. @throws {never}
  */
 //@ skip
 export function parseState(x: unknown): PrivacyRequest | undefined {

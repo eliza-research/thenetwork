@@ -33,56 +33,56 @@ export const eligibleDispatch: ExpectedInviteDispatchFacts = { queued: true, iss
 /** Story: Send an invitation that the recipient expects / Only the intended verified recipient can accept (spec/expectedMemberInvitation.md) */
 export const eligibleAcceptance: ExpectedInviteAcceptanceFacts = { exactApp: true, verifiedRecipient: true, unredeemed: true, issuerCurrent: true, recipientAllowed: true, now: 0, expiresAt: 100 };
 
-/** Every `always` rule at once. Holds initially and after every transition. */
+/** Every `always` rule at once. Holds initially and after every transition. @throws {never} */
 //@ pure
 export function inv(current: ExpectedInvite): boolean {
   return alwaysExpectedInviteDeliveriesAtMostOne(current) && alwaysUnclaimedExpectedInviteHasNoDelivery(current) && alwaysOnlyAClaimedInviteCanHaveAReceipt(current);
 }
 
-/** Story: Send an invitation that the recipient expects / Only a confirmed expected invitation can enter the shared line queue (spec/expectedMemberInvitation.md) */
+/** Story: Send an invitation that the recipient expects / Only a confirmed expected invitation can enter the shared line queue (spec/expectedMemberInvitation.md) @throws {never} */
 //@ pure
 export function expectedInviteLive(now: number, expiresAt: number): boolean {
   return now >= 0 && now < expiresAt;
 }
 
-/** Story: Send an invitation that the recipient expects / Only a confirmed expected invitation can enter the shared line queue (spec/expectedMemberInvitation.md) */
+/** Story: Send an invitation that the recipient expects / Only a confirmed expected invitation can enter the shared line queue (spec/expectedMemberInvitation.md) @throws {never} */
 //@ pure
 export function expectedInviteChallengeCurrent(issuedAt: number, now: number): boolean {
   return memberInvitation_memberInviteDraftCurrent(exact_expectedMemberInvitation(now - issuedAt));
 }
 
-/** Story: Send an invitation that the recipient expects / Only a confirmed expected invitation can enter the shared line queue (spec/expectedMemberInvitation.md) */
+/** Story: Send an invitation that the recipient expects / Only a confirmed expected invitation can enter the shared line queue (spec/expectedMemberInvitation.md) @throws {never} */
 //@ pure
 export function expectedInviteChallengeLive(issuedAt: number, now: number, expiresAt: number): boolean {
   return expectedInviteChallengeCurrent(issuedAt, now) && expectedInviteLive(now, expiresAt);
 }
 
-/** Story: Send an invitation that the recipient expects / Only a confirmed expected invitation can enter the shared line queue (spec/expectedMemberInvitation.md) */
+/** Story: Send an invitation that the recipient expects / Only a confirmed expected invitation can enter the shared line queue (spec/expectedMemberInvitation.md) @throws {never} */
 //@ pure
 export function expectedInviteChallengeCanReplay(transportAvailable: boolean, awaitingConfirmation: boolean, exactDraft: boolean, issuedAt: number, now: number, expiresAt: number): boolean {
   return transportAvailable && awaitingConfirmation && exactDraft && expectedInviteChallengeLive(issuedAt, now, expiresAt);
 }
 
-/** Story: Send an invitation that the recipient expects / Only a confirmed expected invitation can enter the shared line queue (spec/expectedMemberInvitation.md) */
+/** Story: Send an invitation that the recipient expects / Only a confirmed expected invitation can enter the shared line queue (spec/expectedMemberInvitation.md) @throws {never} */
 //@ pure
 export function lawUnavailableTransportCannotReplay(approvalPending: boolean, exactDraft: boolean, issuedAt: number, now: number, expiresAt: number): boolean {
   //@ ensures \result === true
   return !expectedInviteChallengeCanReplay(false, approvalPending, exactDraft, issuedAt, now, expiresAt);
 }
 
-/** Story: Send an invitation that the recipient expects / Only a confirmed expected invitation can enter the shared line queue (spec/expectedMemberInvitation.md) */
+/** Story: Send an invitation that the recipient expects / Only a confirmed expected invitation can enter the shared line queue (spec/expectedMemberInvitation.md) @throws {never} */
 //@ pure
 export function expectedInviteMayStage(request: ExpectedInviteRequestFacts): boolean {
   return request.direct && request.confirmedExpected && request.exactTarget && request.distinctRecipient && request.issuerCurrent && request.reviewClear && request.recipientAllowed && request.firstContact && request.transportAvailable && request.challengeCurrent && expectedInviteLive(request.now, request.expiresAt);
 }
 
-/** Story: Send an invitation that the recipient expects / Only a confirmed expected invitation can enter the shared line queue (spec/expectedMemberInvitation.md) */
+/** Story: Send an invitation that the recipient expects / Only a confirmed expected invitation can enter the shared line queue (spec/expectedMemberInvitation.md) @throws {never} */
 //@ pure
 export function canStageExpectedInvite(invite: ExpectedInvite, request: ExpectedInviteRequestFacts): boolean {
   return invite.phase === "Unissued" && expectedInviteMayStage(request);
 }
 
-/** Story: Send an invitation that the recipient expects / Only a confirmed expected invitation can enter the shared line queue (spec/expectedMemberInvitation.md) */
+/** Story: Send an invitation that the recipient expects / Only a confirmed expected invitation can enter the shared line queue (spec/expectedMemberInvitation.md) @throws {never} */
 //@ pure
 export function stageExpectedInvite(invite: ExpectedInvite, request: ExpectedInviteRequestFacts): ExpectedInvite {
   //@ ensures (inv(invite) && canStageExpectedInvite(invite, request)) ==> alwaysExpectedInviteDeliveriesAtMostOne(\result)
@@ -93,47 +93,47 @@ export function stageExpectedInvite(invite: ExpectedInvite, request: ExpectedInv
   return canStageExpectedInvite(invite, request) ? ({ phase: "Queued", expiresAt: request.expiresAt, deliveries: 0 } as ExpectedInvite) : invite;
 }
 
-/** Story: Send an invitation that the recipient expects / Only a confirmed expected invitation can enter the shared line queue (spec/expectedMemberInvitation.md) */
+/** Story: Send an invitation that the recipient expects / Only a confirmed expected invitation can enter the shared line queue (spec/expectedMemberInvitation.md) @throws {never} */
 //@ pure
 export function lawExpectedInviteNeedsExactConfirmation(request: ExpectedInviteRequestFacts): boolean {
   //@ ensures \result === true
   return !expectedInviteMayStage(request) || (request.direct && request.confirmedExpected && request.exactTarget && request.distinctRecipient);
 }
 
-/** Story: Send an invitation that the recipient expects / Only a confirmed expected invitation can enter the shared line queue (spec/expectedMemberInvitation.md) */
+/** Story: Send an invitation that the recipient expects / Only a confirmed expected invitation can enter the shared line queue (spec/expectedMemberInvitation.md) @throws {never} */
 //@ pure
 export function lawExpectedInviteNeedsCurrentReview(request: ExpectedInviteRequestFacts): boolean {
   //@ ensures \result === true
   return !expectedInviteMayStage(request) || (request.issuerCurrent && request.reviewClear);
 }
 
-/** Story: Send an invitation that the recipient expects / Only a confirmed expected invitation can enter the shared line queue (spec/expectedMemberInvitation.md) */
+/** Story: Send an invitation that the recipient expects / Only a confirmed expected invitation can enter the shared line queue (spec/expectedMemberInvitation.md) @throws {never} */
 //@ pure
 export function lawExpectedInviteNeedsAnEligibleFirstContact(request: ExpectedInviteRequestFacts): boolean {
   //@ ensures \result === true
   return !expectedInviteMayStage(request) || (request.recipientAllowed && request.firstContact);
 }
 
-/** Story: Send an invitation that the recipient expects / Only a confirmed expected invitation can enter the shared line queue (spec/expectedMemberInvitation.md) */
+/** Story: Send an invitation that the recipient expects / Only a confirmed expected invitation can enter the shared line queue (spec/expectedMemberInvitation.md) @throws {never} */
 //@ pure
 export function lawExpectedInviteNeedsLiveTransportAndChallenge(request: ExpectedInviteRequestFacts): boolean {
   //@ ensures \result === true
   return !expectedInviteMayStage(request) || (request.transportAvailable && request.challengeCurrent);
 }
 
-/** Story: Send an invitation that the recipient expects / One durably claimed dispatch may contact the recipient (spec/expectedMemberInvitation.md) */
+/** Story: Send an invitation that the recipient expects / One durably claimed dispatch may contact the recipient (spec/expectedMemberInvitation.md) @throws {never} */
 //@ pure
 export function expectedInviteMayDispatch(dispatch: ExpectedInviteDispatchFacts): boolean {
   return dispatch.queued && dispatch.issuerCurrent && dispatch.recipientAllowed && dispatch.exactPayload && expectedInviteLive(dispatch.now, dispatch.expiresAt);
 }
 
-/** Story: Send an invitation that the recipient expects / One durably claimed dispatch may contact the recipient (spec/expectedMemberInvitation.md) */
+/** Story: Send an invitation that the recipient expects / One durably claimed dispatch may contact the recipient (spec/expectedMemberInvitation.md) @throws {never} */
 //@ pure
 export function canDispatchExpectedInvite(invite: ExpectedInvite, now: number, issuerCurrent: boolean, recipientAllowed: boolean, exactPayload: boolean): boolean {
   return expectedInviteMayDispatch(({ queued: invite.phase === "Queued" || invite.phase === "Retryable", issuerCurrent: issuerCurrent, recipientAllowed: recipientAllowed, exactPayload: exactPayload, now: now, expiresAt: invite.expiresAt } as ExpectedInviteDispatchFacts));
 }
 
-/** Story: Send an invitation that the recipient expects / One durably claimed dispatch may contact the recipient (spec/expectedMemberInvitation.md) */
+/** Story: Send an invitation that the recipient expects / One durably claimed dispatch may contact the recipient (spec/expectedMemberInvitation.md) @throws {never} */
 //@ pure
 export function dispatchExpectedInvite(invite: ExpectedInvite, now: number, issuerCurrent: boolean, recipientAllowed: boolean, exactPayload: boolean): ExpectedInvite {
   //@ ensures (inv(invite) && canDispatchExpectedInvite(invite, now, issuerCurrent, recipientAllowed, exactPayload)) ==> alwaysExpectedInviteDeliveriesAtMostOne(\result)
@@ -144,13 +144,13 @@ export function dispatchExpectedInvite(invite: ExpectedInvite, now: number, issu
   return canDispatchExpectedInvite(invite, now, issuerCurrent, recipientAllowed, exactPayload) ? ({ ...invite, phase: "Attempted", deliveries: 1 } as ExpectedInvite) : invite;
 }
 
-/** Story: Send an invitation that the recipient expects / One durably claimed dispatch may contact the recipient (spec/expectedMemberInvitation.md) */
+/** Story: Send an invitation that the recipient expects / One durably claimed dispatch may contact the recipient (spec/expectedMemberInvitation.md) @throws {never} */
 //@ pure
 export function canRecordExpectedInviteReceipt(invite: ExpectedInvite, exactPositiveReceipt: boolean): boolean {
   return invite.phase === "Attempted" && exactPositiveReceipt;
 }
 
-/** Story: Send an invitation that the recipient expects / One durably claimed dispatch may contact the recipient (spec/expectedMemberInvitation.md) */
+/** Story: Send an invitation that the recipient expects / One durably claimed dispatch may contact the recipient (spec/expectedMemberInvitation.md) @throws {never} */
 //@ pure
 export function recordExpectedInviteReceipt(invite: ExpectedInvite, exactPositiveReceipt: boolean): ExpectedInvite {
   //@ ensures (inv(invite) && canRecordExpectedInviteReceipt(invite, exactPositiveReceipt)) ==> alwaysExpectedInviteDeliveriesAtMostOne(\result)
@@ -161,13 +161,13 @@ export function recordExpectedInviteReceipt(invite: ExpectedInvite, exactPositiv
   return canRecordExpectedInviteReceipt(invite, exactPositiveReceipt) ? ({ ...invite, phase: "Delivered" } as ExpectedInvite) : invite;
 }
 
-/** Story: Send an invitation that the recipient expects / One durably claimed dispatch may contact the recipient (spec/expectedMemberInvitation.md) */
+/** Story: Send an invitation that the recipient expects / One durably claimed dispatch may contact the recipient (spec/expectedMemberInvitation.md) @throws {never} */
 //@ pure
 export function canRequeueExpectedInvite(invite: ExpectedInvite, neverAdmitted: boolean, sameKey: boolean): boolean {
   return invite.phase === "Attempted" && neverAdmitted && sameKey;
 }
 
-/** Story: Send an invitation that the recipient expects / One durably claimed dispatch may contact the recipient (spec/expectedMemberInvitation.md) */
+/** Story: Send an invitation that the recipient expects / One durably claimed dispatch may contact the recipient (spec/expectedMemberInvitation.md) @throws {never} */
 //@ pure
 export function requeueExpectedInvite(invite: ExpectedInvite, neverAdmitted: boolean, sameKey: boolean): ExpectedInvite {
   //@ ensures (inv(invite) && canRequeueExpectedInvite(invite, neverAdmitted, sameKey)) ==> alwaysExpectedInviteDeliveriesAtMostOne(\result)
@@ -178,75 +178,75 @@ export function requeueExpectedInvite(invite: ExpectedInvite, neverAdmitted: boo
   return canRequeueExpectedInvite(invite, neverAdmitted, sameKey) ? ({ ...invite, phase: "Retryable" } as ExpectedInvite) : invite;
 }
 
-/** Story: Send an invitation that the recipient expects / One durably claimed dispatch may contact the recipient (spec/expectedMemberInvitation.md) */
+/** Story: Send an invitation that the recipient expects / One durably claimed dispatch may contact the recipient (spec/expectedMemberInvitation.md) @throws {never} */
 //@ pure
 export function alwaysExpectedInviteDeliveriesAtMostOne(invite: ExpectedInvite): boolean {
   return invite.deliveries >= 0 && invite.deliveries <= 1;
 }
 
-/** Story: Send an invitation that the recipient expects / One durably claimed dispatch may contact the recipient (spec/expectedMemberInvitation.md) */
+/** Story: Send an invitation that the recipient expects / One durably claimed dispatch may contact the recipient (spec/expectedMemberInvitation.md) @throws {never} */
 //@ pure
 export function alwaysUnclaimedExpectedInviteHasNoDelivery(invite: ExpectedInvite): boolean {
   return !(invite.phase === "Unissued" || invite.phase === "Queued") || invite.deliveries === 0;
 }
 
-/** Story: Send an invitation that the recipient expects / One durably claimed dispatch may contact the recipient (spec/expectedMemberInvitation.md) */
+/** Story: Send an invitation that the recipient expects / One durably claimed dispatch may contact the recipient (spec/expectedMemberInvitation.md) @throws {never} */
 //@ pure
 export function alwaysOnlyAClaimedInviteCanHaveAReceipt(invite: ExpectedInvite): boolean {
   return !(invite.phase === "Attempted" || invite.phase === "Retryable" || invite.phase === "Delivered" || invite.phase === "Redeemed") || invite.deliveries === 1;
 }
 
-/** Story: Send an invitation that the recipient expects / One durably claimed dispatch may contact the recipient (spec/expectedMemberInvitation.md) */
+/** Story: Send an invitation that the recipient expects / One durably claimed dispatch may contact the recipient (spec/expectedMemberInvitation.md) @throws {never} */
 //@ pure
 export function stepExpectedInviteDeliveriesNeverGoBack(before: ExpectedInvite, after: ExpectedInvite): boolean {
   return after.deliveries >= before.deliveries;
 }
 
-/** Story: Send an invitation that the recipient expects / One durably claimed dispatch may contact the recipient (spec/expectedMemberInvitation.md) */
+/** Story: Send an invitation that the recipient expects / One durably claimed dispatch may contact the recipient (spec/expectedMemberInvitation.md) @throws {never} */
 //@ pure
 export function lawUnknownExpectedInviteCannotRetry(phase: ExpectedInvitePhase, sameKey: boolean): boolean {
   //@ ensures \result === true
   return !canRequeueExpectedInvite(({ phase: phase, expiresAt: 100, deliveries: 1 } as ExpectedInvite), false, sameKey);
 }
 
-/** Story: Send an invitation that the recipient expects / One durably claimed dispatch may contact the recipient (spec/expectedMemberInvitation.md) */
+/** Story: Send an invitation that the recipient expects / One durably claimed dispatch may contact the recipient (spec/expectedMemberInvitation.md) @throws {never} */
 //@ pure
 export function lawSuppressedExpectedInviteCannotDispatch(dispatch: ExpectedInviteDispatchFacts): boolean {
   //@ ensures \result === true
   return !(!dispatch.recipientAllowed) || !expectedInviteMayDispatch(dispatch);
 }
 
-/** Story: Send an invitation that the recipient expects / One durably claimed dispatch may contact the recipient (spec/expectedMemberInvitation.md) */
+/** Story: Send an invitation that the recipient expects / One durably claimed dispatch may contact the recipient (spec/expectedMemberInvitation.md) @throws {never} */
 //@ pure
 export function sometimesExpectedInviteCanSend(invite: ExpectedInvite): boolean {
   return invite.phase === "Attempted";
 }
 
-/** Story: Send an invitation that the recipient expects / One durably claimed dispatch may contact the recipient (spec/expectedMemberInvitation.md) */
+/** Story: Send an invitation that the recipient expects / One durably claimed dispatch may contact the recipient (spec/expectedMemberInvitation.md) @throws {never} */
 //@ pure
 export function sometimesExpectedInviteCanRetry(invite: ExpectedInvite): boolean {
   return invite.phase === "Retryable";
 }
 
-/** Story: Send an invitation that the recipient expects / One durably claimed dispatch may contact the recipient (spec/expectedMemberInvitation.md) */
+/** Story: Send an invitation that the recipient expects / One durably claimed dispatch may contact the recipient (spec/expectedMemberInvitation.md) @throws {never} */
 //@ pure
 export function sometimesExpectedInviteFindsReceipt(invite: ExpectedInvite): boolean {
   return invite.phase === "Delivered";
 }
 
-/** Story: Send an invitation that the recipient expects / Only the intended verified recipient can accept (spec/expectedMemberInvitation.md) */
+/** Story: Send an invitation that the recipient expects / Only the intended verified recipient can accept (spec/expectedMemberInvitation.md) @throws {never} */
 //@ pure
 export function expectedInviteMayAccept(acceptance: ExpectedInviteAcceptanceFacts): boolean {
   return acceptance.exactApp && acceptance.verifiedRecipient && acceptance.unredeemed && acceptance.issuerCurrent && acceptance.recipientAllowed && expectedInviteLive(acceptance.now, acceptance.expiresAt);
 }
 
-/** Story: Send an invitation that the recipient expects / Only the intended verified recipient can accept (spec/expectedMemberInvitation.md) */
+/** Story: Send an invitation that the recipient expects / Only the intended verified recipient can accept (spec/expectedMemberInvitation.md) @throws {never} */
 //@ pure
 export function canAcceptExpectedInvite(invite: ExpectedInvite, now: number, exactApp: boolean, verifiedRecipient: boolean, issuerCurrent: boolean, recipientAllowed: boolean): boolean {
   return expectedInviteMayAccept(({ exactApp: exactApp, verifiedRecipient: verifiedRecipient, unredeemed: invite.phase === "Attempted" || invite.phase === "Delivered", issuerCurrent: issuerCurrent, recipientAllowed: recipientAllowed, now: now, expiresAt: invite.expiresAt } as ExpectedInviteAcceptanceFacts));
 }
 
-/** Story: Send an invitation that the recipient expects / Only the intended verified recipient can accept (spec/expectedMemberInvitation.md) */
+/** Story: Send an invitation that the recipient expects / Only the intended verified recipient can accept (spec/expectedMemberInvitation.md) @throws {never} */
 //@ pure
 export function acceptExpectedInvite(invite: ExpectedInvite, now: number, exactApp: boolean, verifiedRecipient: boolean, issuerCurrent: boolean, recipientAllowed: boolean): ExpectedInvite {
   //@ ensures (inv(invite) && canAcceptExpectedInvite(invite, now, exactApp, verifiedRecipient, issuerCurrent, recipientAllowed)) ==> alwaysExpectedInviteDeliveriesAtMostOne(\result)
@@ -257,38 +257,38 @@ export function acceptExpectedInvite(invite: ExpectedInvite, now: number, exactA
   return canAcceptExpectedInvite(invite, now, exactApp, verifiedRecipient, issuerCurrent, recipientAllowed) ? ({ ...invite, phase: "Redeemed" } as ExpectedInvite) : invite;
 }
 
-/** Story: Send an invitation that the recipient expects / Only the intended verified recipient can accept (spec/expectedMemberInvitation.md) */
+/** Story: Send an invitation that the recipient expects / Only the intended verified recipient can accept (spec/expectedMemberInvitation.md) @throws {never} */
 //@ pure
 export function lawExpectedInviteAcceptanceRequiresVerifiedRecipient(acceptance: ExpectedInviteAcceptanceFacts): boolean {
   //@ ensures \result === true
   return !expectedInviteMayAccept(acceptance) || (acceptance.exactApp && acceptance.verifiedRecipient);
 }
 
-/** Story: Send an invitation that the recipient expects / Only the intended verified recipient can accept (spec/expectedMemberInvitation.md) */
+/** Story: Send an invitation that the recipient expects / Only the intended verified recipient can accept (spec/expectedMemberInvitation.md) @throws {never} */
 //@ pure
 export function sometimesExpectedInviteRedeemed(invite: ExpectedInvite): boolean {
   return invite.phase === "Redeemed";
 }
 
-/** Story: Send an invitation that the recipient expects / Decline, suppression and expiry end the invitation (spec/expectedMemberInvitation.md) */
+/** Story: Send an invitation that the recipient expects / Decline, suppression and expiry end the invitation (spec/expectedMemberInvitation.md) @throws {never} */
 //@ pure
 export function expectedInviteMayDecline(exactRecipient: boolean, contactStarted: boolean): boolean {
   return exactRecipient && contactStarted;
 }
 
-/** Story: Send an invitation that the recipient expects / Decline, suppression and expiry end the invitation (spec/expectedMemberInvitation.md) */
+/** Story: Send an invitation that the recipient expects / Decline, suppression and expiry end the invitation (spec/expectedMemberInvitation.md) @throws {never} */
 //@ pure
 export function expectedInviteContactStarted(phase: ExpectedInvitePhase): boolean {
   return phase === "Attempted" || phase === "Delivered";
 }
 
-/** Story: Send an invitation that the recipient expects / Decline, suppression and expiry end the invitation (spec/expectedMemberInvitation.md) */
+/** Story: Send an invitation that the recipient expects / Decline, suppression and expiry end the invitation (spec/expectedMemberInvitation.md) @throws {never} */
 //@ pure
 export function canCloseExpectedInvite(invite: ExpectedInvite, now: number, invalidated: boolean, exactRecipientDeclined: boolean): boolean {
   return (invite.phase === "Queued" || invite.phase === "Retryable" || expectedInviteContactStarted(invite.phase)) && (invalidated || !expectedInviteLive(now, invite.expiresAt) || expectedInviteMayDecline(exactRecipientDeclined, expectedInviteContactStarted(invite.phase)));
 }
 
-/** Story: Send an invitation that the recipient expects / Decline, suppression and expiry end the invitation (spec/expectedMemberInvitation.md) */
+/** Story: Send an invitation that the recipient expects / Decline, suppression and expiry end the invitation (spec/expectedMemberInvitation.md) @throws {never} */
 //@ pure
 export function closeExpectedInvite(invite: ExpectedInvite, now: number, invalidated: boolean, exactRecipientDeclined: boolean): ExpectedInvite {
   //@ ensures (inv(invite) && canCloseExpectedInvite(invite, now, invalidated, exactRecipientDeclined)) ==> alwaysExpectedInviteDeliveriesAtMostOne(\result)
@@ -299,19 +299,19 @@ export function closeExpectedInvite(invite: ExpectedInvite, now: number, invalid
   return canCloseExpectedInvite(invite, now, invalidated, exactRecipientDeclined) ? ({ ...invite, phase: "Closed" } as ExpectedInvite) : invite;
 }
 
-/** Story: Send an invitation that the recipient expects / Decline, suppression and expiry end the invitation (spec/expectedMemberInvitation.md) */
+/** Story: Send an invitation that the recipient expects / Decline, suppression and expiry end the invitation (spec/expectedMemberInvitation.md) @throws {never} */
 //@ pure
 export function stepExpectedInviteTerminalStatesStayClosed(before: ExpectedInvite, after: ExpectedInvite): boolean {
   return !(before.phase === "Redeemed" || before.phase === "Closed") || equal_expectedMemberInvitation(after, before);
 }
 
-/** Story: Send an invitation that the recipient expects / Decline, suppression and expiry end the invitation (spec/expectedMemberInvitation.md) */
+/** Story: Send an invitation that the recipient expects / Decline, suppression and expiry end the invitation (spec/expectedMemberInvitation.md) @throws {never} */
 //@ pure
 export function sometimesExpectedInviteClosed(invite: ExpectedInvite): boolean {
   return invite.phase === "Closed";
 }
 
-/** Do the rules allow this event in this state? */
+/** Do the rules allow this event in this state? @throws {never} */
 //@ pure
 export function enabled(current: ExpectedInvite, event: Event): boolean {
   if (event.type === "stageExpectedInvite") return canStageExpectedInvite(current, event.request);
@@ -323,7 +323,7 @@ export function enabled(current: ExpectedInvite, event: Event): boolean {
   return false;
 }
 
-/** Apply an event. An event the rules do not allow leaves the state unchanged. */
+/** Apply an event. An event the rules do not allow leaves the state unchanged. @throws {never} */
 //@ pure
 export function step(current: ExpectedInvite, event: Event): ExpectedInvite {
   //@ requires inv(current)
@@ -340,7 +340,7 @@ export function step(current: ExpectedInvite, event: Event): ExpectedInvite {
 /**
  * Turn an untrusted value into an event, or undefined if it is not one. Use it wherever events enter the program:
  * the proofs assume whole numbers and plain data, and this is what makes that true. The result is a fresh copy
- * with exactly the fields the event has, so nothing the caller keeps can change it afterwards.
+ * with exactly the fields the event has, so nothing the caller keeps can change it afterwards. @throws {never}
  */
 //@ skip
 export function parseEvent(x: unknown): Event | undefined {
@@ -363,9 +363,9 @@ export function parseEvent(x: unknown): Event | undefined {
 
 /**
  * Turn an untrusted value, such as a state loaded from storage, into a state, or undefined if it is not one. It must
- * have exactly the state's shape (no other fields, whole numbers that are safe integers, sets that hold nothing
- * twice, maps as records whose keys carry the "$" every key carries here) and satisfy every `always` rule. The
- * result is a fresh copy, so nothing the caller keeps can change it afterwards.
+ * have exactly the state's shape (no other fields, whole numbers within their declared bounds, sets that hold nothing
+ * twice, prototype-free maps) and satisfy every `always` rule. The result is a fresh copy, so nothing the caller
+ * keeps can change it afterwards. @throws {never}
  */
 //@ skip
 export function parseState(x: unknown): ExpectedInvite | undefined {
@@ -387,10 +387,10 @@ export function initialHolds(): ExpectedInvite {
 /** An integer result, which must be exact: past 2^53 a number is rounded, where Quint's and the proof's integers are not. */
 export function exact_expectedMemberInvitation(n: number): number {
   if (!Number.isSafeInteger(n)) throw new RangeError(`an integer result is ${n}, beyond 2^53, where TypeScript cannot hold it exactly`);
-  return n;
+  return n === 0 ? 0 : n;
 }
 
-/** Equality by structure, as Quint and the proof compare records, lists, maps and variants (none holds a set). */
+/** Equality by structure, as Quint and the proof compare records, lists, maps and variants (none holds a set). @throws {never} */
 export function equal_expectedMemberInvitation(a: unknown, b: unknown): boolean {
   if (a === b) return true;
   if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;

@@ -2676,8 +2676,7 @@ export class NetworkRuntime {
     if (this.flushingVenueHoldPivots || !this.pendingVenueHoldPivots.length) return;
     this.flushingVenueHoldPivots = true;
     try {
-      while (this.pendingVenueHoldPivots.length) {
-        const pivot = this.pendingVenueHoldPivots.shift()!;
+      for (const pivot of this.pendingVenueHoldPivots.splice(0)) {
         await this.unitOfWork(n => n.pivotBookedOppToBackup(pivot.oppId, pivot.failedVenueId, pivot.backupVenueId))
           .catch(e => this.host.log(`[meetup] backup hold pivot failed (${this.id} ${pivot.oppId}): ${(e as Error).message}`));
       }

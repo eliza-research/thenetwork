@@ -328,6 +328,8 @@ export function auditThenetworkExternalServices(
     services,
     covered,
     uncovered,
+    httpClients: rawAudit.httpClients,
+    warnings: rawAudit.warnings,
   };
 }
 

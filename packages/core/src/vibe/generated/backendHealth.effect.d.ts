@@ -16,6 +16,16 @@ export declare const Schemas: {
     BackendHealth: adapter_codec.Codec<T.BackendHealth, T.BackendHealth, never, never>;
     Event: adapter_codec.Codec<T.Event, T.Event, never, never>;
 };
+export declare const StandardSchemas: {
+    readonly HealthStatus: import("effect/StandardSchema").StandardSchemaV1<T.HealthStatus, T.HealthStatus> & adapter_codec.Codec<T.HealthStatus, T.HealthStatus, never, never>;
+    readonly BackendHealth: import("effect/StandardSchema").StandardSchemaV1<T.BackendHealth, T.BackendHealth> & adapter_codec.Codec<T.BackendHealth, T.BackendHealth, never, never>;
+    readonly Event: import("effect/StandardSchema").StandardSchemaV1<T.Event, T.Event> & adapter_codec.Codec<T.Event, T.Event, never, never>;
+};
+export declare const StandardJsonSchemas: {
+    readonly HealthStatus: import("effect/StandardSchema").StandardJSONSchemaV1<T.HealthStatus, T.HealthStatus> & adapter_codec.Codec<T.HealthStatus, T.HealthStatus, never, never>;
+    readonly BackendHealth: import("effect/StandardSchema").StandardJSONSchemaV1<T.BackendHealth, T.BackendHealth> & adapter_codec.Codec<T.BackendHealth, T.BackendHealth, never, never>;
+    readonly Event: import("effect/StandardSchema").StandardJSONSchemaV1<T.Event, T.Event> & adapter_codec.Codec<T.Event, T.Event, never, never>;
+};
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 declare const Rejected_base: new <A extends Record<string, any> = {}>(args: import("effect/Types").VoidIfEmpty<{ readonly [P in keyof A as P extends "_tag" ? never : P]: A[P]; }>) => import("effect/Cause").YieldableError & {
     readonly _tag: "Rejected";

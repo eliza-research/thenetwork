@@ -23,25 +23,25 @@ export const initial: Issuance = { phase: "StartApproval", authorityAccepted: fa
 /** Story: Connect my agent after I approve access / Locked approval must still match the owner and both deadlines (spec/oauthGrantIssuance.md) */
 export const eligibleApproval: LockedApproval = { ownerMatches: true, lockedRequestLive: true, pendingGrantLive: true };
 
-/** Every `always` rule at once. Holds initially and after every transition. */
+/** Every `always` rule at once. Holds initially and after every transition. @throws {never} */
 //@ pure
 export function inv(current: Issuance): boolean {
   return alwaysIssuanceRequiresCurrentApproval(current);
 }
 
-/** Story: Connect my agent after I approve access / An expired request cannot begin issuance (spec/oauthGrantIssuance.md) */
+/** Story: Connect my agent after I approve access / An expired request cannot begin issuance (spec/oauthGrantIssuance.md) @throws {never} */
 //@ pure
 export function requestIsLive(asOf: number, expiresAt: number): boolean {
   return asOf < expiresAt;
 }
 
-/** Story: Connect my agent after I approve access / An expired request cannot begin issuance (spec/oauthGrantIssuance.md) */
+/** Story: Connect my agent after I approve access / An expired request cannot begin issuance (spec/oauthGrantIssuance.md) @throws {never} */
 //@ pure
 export function canBeginApproval(issuance: Issuance): boolean {
   return issuance.phase === "StartApproval";
 }
 
-/** Story: Connect my agent after I approve access / An expired request cannot begin issuance (spec/oauthGrantIssuance.md) */
+/** Story: Connect my agent after I approve access / An expired request cannot begin issuance (spec/oauthGrantIssuance.md) @throws {never} */
 //@ pure
 export function beginApproval(issuance: Issuance, requestLive: boolean): Issuance {
   //@ ensures (inv(issuance) && canBeginApproval(issuance)) ==> alwaysIssuanceRequiresCurrentApproval(\result)
@@ -49,20 +49,20 @@ export function beginApproval(issuance: Issuance, requestLive: boolean): Issuanc
   return { ...issuance, phase: requestLive ? "AwaitingAuthority" : "ExpiredApproval", requestLive: requestLive };
 }
 
-/** Story: Connect my agent after I approve access / An expired request cannot begin issuance (spec/oauthGrantIssuance.md) */
+/** Story: Connect my agent after I approve access / An expired request cannot begin issuance (spec/oauthGrantIssuance.md) @throws {never} */
 //@ pure
 export function lawDeadlineExcludesExpiry(expiresAt: number): boolean {
   //@ ensures \result === true
   return !requestIsLive(expiresAt, expiresAt);
 }
 
-/** Story: Connect my agent after I approve access / Authority is checked before the consent request is locked (spec/oauthGrantIssuance.md) */
+/** Story: Connect my agent after I approve access / Authority is checked before the consent request is locked (spec/oauthGrantIssuance.md) @throws {never} */
 //@ pure
 export function canCheckGrantAuthority(issuance: Issuance): boolean {
   return issuance.phase === "AwaitingAuthority" && issuance.requestLive;
 }
 
-/** Story: Connect my agent after I approve access / Authority is checked before the consent request is locked (spec/oauthGrantIssuance.md) */
+/** Story: Connect my agent after I approve access / Authority is checked before the consent request is locked (spec/oauthGrantIssuance.md) @throws {never} */
 //@ pure
 export function checkGrantAuthority(issuance: Issuance, authority: AuthorityResult): Issuance {
   //@ ensures (inv(issuance) && canCheckGrantAuthority(issuance)) ==> alwaysIssuanceRequiresCurrentApproval(\result)
@@ -70,13 +70,13 @@ export function checkGrantAuthority(issuance: Issuance, authority: AuthorityResu
   return { ...issuance, authorityAccepted: authority === "AuthorityValid", phase: authority === "AuthorityValid" ? "AwaitingApproval" : (authority === "AuthorityUnavailable" ? "RetryAuthority" : "DeniedAuthority") };
 }
 
-/** Story: Connect my agent after I approve access / Locked approval must still match the owner and both deadlines (spec/oauthGrantIssuance.md) */
+/** Story: Connect my agent after I approve access / Locked approval must still match the owner and both deadlines (spec/oauthGrantIssuance.md) @throws {never} */
 //@ pure
 export function canCheckLockedApproval(issuance: Issuance): boolean {
   return issuance.phase === "AwaitingApproval" && issuance.authorityAccepted && issuance.requestLive;
 }
 
-/** Story: Connect my agent after I approve access / Locked approval must still match the owner and both deadlines (spec/oauthGrantIssuance.md) */
+/** Story: Connect my agent after I approve access / Locked approval must still match the owner and both deadlines (spec/oauthGrantIssuance.md) @throws {never} */
 //@ pure
 export function checkLockedApproval(issuance: Issuance, approval: LockedApproval): Issuance {
   //@ ensures (inv(issuance) && canCheckLockedApproval(issuance)) ==> alwaysIssuanceRequiresCurrentApproval(\result)
@@ -85,13 +85,13 @@ export function checkLockedApproval(issuance: Issuance, approval: LockedApproval
   return { ...issuance, sameOwner: approval.ownerMatches, requestLive: approval.lockedRequestLive, grantLive: approval.pendingGrantLive, phase: local_0 ? "AwaitingCommit" : "ExpiredApproval" };
 }
 
-/** Story: Connect my agent after I approve access / A successful response follows one atomic commit (spec/oauthGrantIssuance.md) */
+/** Story: Connect my agent after I approve access / A successful response follows one atomic commit (spec/oauthGrantIssuance.md) @throws {never} */
 //@ pure
 export function canRecordCommit(issuance: Issuance, committed: boolean): boolean {
   return issuance.phase === "AwaitingCommit" || (!committed && (issuance.phase === "AwaitingApproval" || issuance.phase === "ExpiredApproval"));
 }
 
-/** Story: Connect my agent after I approve access / A successful response follows one atomic commit (spec/oauthGrantIssuance.md) */
+/** Story: Connect my agent after I approve access / A successful response follows one atomic commit (spec/oauthGrantIssuance.md) @throws {never} */
 //@ pure
 export function recordCommit(issuance: Issuance, committed: boolean): Issuance {
   //@ ensures (inv(issuance) && canRecordCommit(issuance, committed)) ==> alwaysIssuanceRequiresCurrentApproval(\result)
@@ -99,13 +99,13 @@ export function recordCommit(issuance: Issuance, committed: boolean): Issuance {
   return { ...issuance, phase: committed ? "GrantIssued" : "ExpiredApproval" };
 }
 
-/** Story: Connect my agent after I approve access / A successful response follows one atomic commit (spec/oauthGrantIssuance.md) */
+/** Story: Connect my agent after I approve access / A successful response follows one atomic commit (spec/oauthGrantIssuance.md) @throws {never} */
 //@ pure
 export function canRecordStorageFailure(issuance: Issuance): boolean {
   return issuance.phase === "AwaitingApproval" || issuance.phase === "AwaitingCommit" || issuance.phase === "ExpiredApproval";
 }
 
-/** Story: Connect my agent after I approve access / A successful response follows one atomic commit (spec/oauthGrantIssuance.md) */
+/** Story: Connect my agent after I approve access / A successful response follows one atomic commit (spec/oauthGrantIssuance.md) @throws {never} */
 //@ pure
 export function recordStorageFailure(issuance: Issuance): Issuance {
   //@ ensures (inv(issuance) && canRecordStorageFailure(issuance)) ==> alwaysIssuanceRequiresCurrentApproval(\result)
@@ -113,49 +113,49 @@ export function recordStorageFailure(issuance: Issuance): Issuance {
   return { ...issuance, phase: "RetryIssuance" };
 }
 
-/** Story: Connect my agent after I approve access / A successful response follows one atomic commit (spec/oauthGrantIssuance.md) */
+/** Story: Connect my agent after I approve access / A successful response follows one atomic commit (spec/oauthGrantIssuance.md) @throws {never} */
 //@ pure
 export function stepIssuanceFollowsCommit(before: Issuance, via: string, after: Issuance): boolean {
   return !(after.phase === "GrantIssued") || (before.phase === "AwaitingCommit" && via === "recordCommit");
 }
 
-/** Story: Connect my agent after I approve access / A successful response follows one atomic commit (spec/oauthGrantIssuance.md) */
+/** Story: Connect my agent after I approve access / A successful response follows one atomic commit (spec/oauthGrantIssuance.md) @throws {never} */
 //@ pure
 export function sometimesRetriesIssuance(issuance: Issuance): boolean {
   return issuance.phase === "RetryIssuance";
 }
 
-/** Story: Connect my agent after I approve access / An issued grant had current authority, owner and deadlines (spec/oauthGrantIssuance.md) */
+/** Story: Connect my agent after I approve access / An issued grant had current authority, owner and deadlines (spec/oauthGrantIssuance.md) @throws {never} */
 //@ pure
 export function alwaysIssuanceRequiresCurrentApproval(issuance: Issuance): boolean {
   return !(issuance.phase === "AwaitingCommit" || issuance.phase === "GrantIssued") || (issuance.authorityAccepted && issuance.sameOwner && issuance.requestLive && issuance.grantLive);
 }
 
-/** Story: Connect my agent after I approve access / An issued grant had current authority, owner and deadlines (spec/oauthGrantIssuance.md) */
+/** Story: Connect my agent after I approve access / An issued grant had current authority, owner and deadlines (spec/oauthGrantIssuance.md) @throws {never} */
 //@ pure
 export function sometimesIssuesGrant(issuance: Issuance): boolean {
   return issuance.phase === "GrantIssued";
 }
 
-/** Story: Connect my agent after I approve access / An issued grant had current authority, owner and deadlines (spec/oauthGrantIssuance.md) */
+/** Story: Connect my agent after I approve access / An issued grant had current authority, owner and deadlines (spec/oauthGrantIssuance.md) @throws {never} */
 //@ pure
 export function sometimesRetriesAuthority(issuance: Issuance): boolean {
   return issuance.phase === "RetryAuthority";
 }
 
-/** Story: Connect my agent after I approve access / An issued grant had current authority, owner and deadlines (spec/oauthGrantIssuance.md) */
+/** Story: Connect my agent after I approve access / An issued grant had current authority, owner and deadlines (spec/oauthGrantIssuance.md) @throws {never} */
 //@ pure
 export function sometimesDeniesAuthority(issuance: Issuance): boolean {
   return issuance.phase === "DeniedAuthority";
 }
 
-/** Story: Connect my agent after I approve access / An issued grant had current authority, owner and deadlines (spec/oauthGrantIssuance.md) */
+/** Story: Connect my agent after I approve access / An issued grant had current authority, owner and deadlines (spec/oauthGrantIssuance.md) @throws {never} */
 //@ pure
 export function sometimesExpiresApproval(issuance: Issuance): boolean {
   return issuance.phase === "ExpiredApproval";
 }
 
-/** Do the rules allow this event in this state? */
+/** Do the rules allow this event in this state? @throws {never} */
 //@ pure
 export function enabled(current: Issuance, event: Event): boolean {
   if (event.type === "beginApproval") return canBeginApproval(current);
@@ -166,7 +166,7 @@ export function enabled(current: Issuance, event: Event): boolean {
   return false;
 }
 
-/** Apply an event. An event the rules do not allow leaves the state unchanged. */
+/** Apply an event. An event the rules do not allow leaves the state unchanged. @throws {never} */
 //@ pure
 export function step(current: Issuance, event: Event): Issuance {
   //@ requires inv(current)
@@ -182,7 +182,7 @@ export function step(current: Issuance, event: Event): Issuance {
 /**
  * Turn an untrusted value into an event, or undefined if it is not one. Use it wherever events enter the program:
  * the proofs assume whole numbers and plain data, and this is what makes that true. The result is a fresh copy
- * with exactly the fields the event has, so nothing the caller keeps can change it afterwards.
+ * with exactly the fields the event has, so nothing the caller keeps can change it afterwards. @throws {never}
  */
 //@ skip
 export function parseEvent(x: unknown): Event | undefined {
@@ -204,9 +204,9 @@ export function parseEvent(x: unknown): Event | undefined {
 
 /**
  * Turn an untrusted value, such as a state loaded from storage, into a state, or undefined if it is not one. It must
- * have exactly the state's shape (no other fields, whole numbers that are safe integers, sets that hold nothing
- * twice, maps as records whose keys carry the "$" every key carries here) and satisfy every `always` rule. The
- * result is a fresh copy, so nothing the caller keeps can change it afterwards.
+ * have exactly the state's shape (no other fields, whole numbers within their declared bounds, sets that hold nothing
+ * twice, prototype-free maps) and satisfy every `always` rule. The result is a fresh copy, so nothing the caller
+ * keeps can change it afterwards. @throws {never}
  */
 //@ skip
 export function parseState(x: unknown): Issuance | undefined {

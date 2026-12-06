@@ -341,6 +341,7 @@ const coldStreakReplies: Array<[reply: string, kind: "replies" | "stops", nextCo
   ["no thanks?", "replies", "queued"],
   ["no thanks needed, I'd love to join", "replies", "queued"],
   ["No thanks necessary \u2014 happy to help", "replies", "queued"],
+  ["No, thanks needed, I'd love to join", "replies", "queued"],
   ["I'm not interested in dating, but friends yes", "replies", "queued"],
   ["No.", "replies", "blocked_policy"],
   ["no", "replies", "blocked_policy"],
@@ -349,6 +350,8 @@ const coldStreakReplies: Array<[reply: string, kind: "replies" | "stops", nextCo
   ["Not interested.", "stops", "blocked_stop"],
   ["Not interested. Who is this?", "stops", "blocked_stop"],
   ["No thanks.", "stops", "blocked_stop"],
+  ["No, thank you.", "stops", "blocked_stop"],
+  ["No, thanks.", "stops", "blocked_stop"],
   ["We're not a fit, sorry.", "stops", "blocked_stop"],
   ["Wrong person, I left this venue.", "stops", "blocked_stop"],
 ];

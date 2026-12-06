@@ -23,6 +23,8 @@ const adapter_schema_Event = adapter_codec.Union([adapter_codec.Struct({ type: a
  * satisfies every `always` rule, which only `decodeState` checks.
  */
 export const Schemas = { ArrivalResult: adapter_schema_ArrivalResult, QueueChoice: adapter_schema_QueueChoice, WebhookPhase: adapter_schema_WebhookPhase, WebhookTurn: adapter_schema_WebhookTurn, WebhookAnswer: adapter_schema_WebhookAnswer, Event: adapter_schema_Event };
+export const StandardSchemas = { ArrivalResult: adapter_codec.toStandardSchemaV1(adapter_schema_ArrivalResult), QueueChoice: adapter_codec.toStandardSchemaV1(adapter_schema_QueueChoice), WebhookPhase: adapter_codec.toStandardSchemaV1(adapter_schema_WebhookPhase), WebhookTurn: adapter_codec.toStandardSchemaV1(adapter_schema_WebhookTurn), WebhookAnswer: adapter_codec.toStandardSchemaV1(adapter_schema_WebhookAnswer), Event: adapter_codec.toStandardSchemaV1(adapter_schema_Event) };
+export const StandardJsonSchemas = { ArrivalResult: adapter_codec.toStandardJSONSchemaV1(adapter_schema_ArrivalResult), QueueChoice: adapter_codec.toStandardJSONSchemaV1(adapter_schema_QueueChoice), WebhookPhase: adapter_codec.toStandardJSONSchemaV1(adapter_schema_WebhookPhase), WebhookTurn: adapter_codec.toStandardJSONSchemaV1(adapter_schema_WebhookTurn), WebhookAnswer: adapter_codec.toStandardJSONSchemaV1(adapter_schema_WebhookAnswer), Event: adapter_codec.toStandardJSONSchemaV1(adapter_schema_Event) };
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import { PreventSchedulerYield } from "effect/References";
 /** The rules do not allow this event in this state. */

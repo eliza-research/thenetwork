@@ -18,6 +18,20 @@ export declare const Schemas: {
     ReturnsPersonSlotReceiptPhase: adapter_codec.Codec<T.ReturnsPersonSlotReceiptPhase, T.ReturnsPersonSlotReceiptPhase, never, never>;
     Event: adapter_codec.Codec<T.Event, T.Event, never, never>;
 };
+export declare const StandardSchemas: {
+    readonly ReceiptPhase: import("effect/StandardSchema").StandardSchemaV1<T.ReceiptPhase, T.ReceiptPhase> & adapter_codec.Codec<T.ReceiptPhase, T.ReceiptPhase, never, never>;
+    readonly ReceiptLifecycle: import("effect/StandardSchema").StandardSchemaV1<T.ReceiptLifecycle, T.ReceiptLifecycle> & adapter_codec.Codec<T.ReceiptLifecycle, T.ReceiptLifecycle, never, never>;
+    readonly FailureKind: import("effect/StandardSchema").StandardSchemaV1<T.FailureKind, T.FailureKind> & adapter_codec.Codec<T.FailureKind, T.FailureKind, never, never>;
+    readonly ReturnsPersonSlotReceiptPhase: import("effect/StandardSchema").StandardSchemaV1<T.ReturnsPersonSlotReceiptPhase, T.ReturnsPersonSlotReceiptPhase> & adapter_codec.Codec<T.ReturnsPersonSlotReceiptPhase, T.ReturnsPersonSlotReceiptPhase, never, never>;
+    readonly Event: import("effect/StandardSchema").StandardSchemaV1<T.Event, T.Event> & adapter_codec.Codec<T.Event, T.Event, never, never>;
+};
+export declare const StandardJsonSchemas: {
+    readonly ReceiptPhase: import("effect/StandardSchema").StandardJSONSchemaV1<T.ReceiptPhase, T.ReceiptPhase> & adapter_codec.Codec<T.ReceiptPhase, T.ReceiptPhase, never, never>;
+    readonly ReceiptLifecycle: import("effect/StandardSchema").StandardJSONSchemaV1<T.ReceiptLifecycle, T.ReceiptLifecycle> & adapter_codec.Codec<T.ReceiptLifecycle, T.ReceiptLifecycle, never, never>;
+    readonly FailureKind: import("effect/StandardSchema").StandardJSONSchemaV1<T.FailureKind, T.FailureKind> & adapter_codec.Codec<T.FailureKind, T.FailureKind, never, never>;
+    readonly ReturnsPersonSlotReceiptPhase: import("effect/StandardSchema").StandardJSONSchemaV1<T.ReturnsPersonSlotReceiptPhase, T.ReturnsPersonSlotReceiptPhase> & adapter_codec.Codec<T.ReturnsPersonSlotReceiptPhase, T.ReturnsPersonSlotReceiptPhase, never, never>;
+    readonly Event: import("effect/StandardSchema").StandardJSONSchemaV1<T.Event, T.Event> & adapter_codec.Codec<T.Event, T.Event, never, never>;
+};
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 declare const Rejected_base: new <A extends Record<string, any> = {}>(args: import("effect/Types").VoidIfEmpty<{ readonly [P in keyof A as P extends "_tag" ? never : P]: A[P]; }>) => import("effect/Cause").YieldableError & {
     readonly _tag: "Rejected";

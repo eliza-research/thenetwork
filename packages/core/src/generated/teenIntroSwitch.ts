@@ -14,107 +14,107 @@ export const teenNearbyWindowMs: number = 7200000;
 /** Story: Meet only in public in the daytime / A teen meeting is at a meeting spot between 10:00 and 19:00 (spec/teenIntroSwitch.md) */
 export const teenOpenItemHorizonMs: number = 432000000;
 
-/** Story: Stop teen introductions at once / Teen introductions are on unless a stop is recorded (spec/teenIntroSwitch.md) */
+/** Story: Stop teen introductions at once / Teen introductions are on unless a stop is recorded (spec/teenIntroSwitch.md) @throws {never} */
 //@ pure
 export function teenIntrosStoredOn(appOffersTeenLane: boolean, stopRecorded: boolean): boolean {
   return appOffersTeenLane && !stopRecorded;
 }
 
-/** Story: Stop teen introductions at once / Teen introductions are on unless a stop is recorded (spec/teenIntroSwitch.md) */
+/** Story: Stop teen introductions at once / Teen introductions are on unless a stop is recorded (spec/teenIntroSwitch.md) @throws {never} */
 //@ pure
 export function lawOnByDefault(appOffersTeenLane: boolean): boolean {
   //@ ensures \result === true
   return teenIntrosStoredOn(appOffersTeenLane, false) === appOffersTeenLane;
 }
 
-/** Story: Stop teen introductions at once / Teen introductions are on unless a stop is recorded (spec/teenIntroSwitch.md) */
+/** Story: Stop teen introductions at once / Teen introductions are on unless a stop is recorded (spec/teenIntroSwitch.md) @throws {never} */
 //@ pure
 export function lawStopRecordTurnsItOff(appOffersTeenLane: boolean): boolean {
   //@ ensures \result === true
   return !teenIntrosStoredOn(appOffersTeenLane, true);
 }
 
-/** Story: Stop teen introductions at once / The switch turns on only in an app that offers teen friendship (spec/teenIntroSwitch.md) */
+/** Story: Stop teen introductions at once / The switch turns on only in an app that offers teen friendship (spec/teenIntroSwitch.md) @throws {never} */
 //@ pure
 export function teenIntroSwitchAllowed(on: boolean, appOffersTeenLane: boolean): boolean {
   return !on || appOffersTeenLane;
 }
 
-/** Story: Stop teen introductions at once / The switch turns on only in an app that offers teen friendship (spec/teenIntroSwitch.md) */
+/** Story: Stop teen introductions at once / The switch turns on only in an app that offers teen friendship (spec/teenIntroSwitch.md) @throws {never} */
 //@ pure
 export function lawSwitchOnOnlyWhereOffered(on: boolean): boolean {
   //@ ensures \result === true
   return teenIntroSwitchAllowed(on, false) === !on;
 }
 
-/** Story: Stop each teen item that no longer passes the rule / A teen item continues only while the switch is on and the rule holds (spec/teenIntroSwitch.md) */
+/** Story: Stop each teen item that no longer passes the rule / A teen item continues only while the switch is on and the rule holds (spec/teenIntroSwitch.md) @throws {never} */
 //@ pure
 export function teenItemContinues(switchOn: boolean, rosterHasMinor: boolean, ruleHolds: boolean): boolean {
   return !rosterHasMinor || (switchOn && ruleHolds);
 }
 
-/** Story: Stop each teen item that no longer passes the rule / A teen item continues only while the switch is on and the rule holds (spec/teenIntroSwitch.md) */
+/** Story: Stop each teen item that no longer passes the rule / A teen item continues only while the switch is on and the rule holds (spec/teenIntroSwitch.md) @throws {never} */
 //@ pure
 export function lawSwitchOffEndsTeenItems(rosterHasMinor: boolean, ruleHolds: boolean): boolean {
   //@ ensures \result === true
   return teenItemContinues(false, rosterHasMinor, ruleHolds) === !rosterHasMinor;
 }
 
-/** Story: Stop each teen item that no longer passes the rule / A teen item continues only while the switch is on and the rule holds (spec/teenIntroSwitch.md) */
+/** Story: Stop each teen item that no longer passes the rule / A teen item continues only while the switch is on and the rule holds (spec/teenIntroSwitch.md) @throws {never} */
 //@ pure
 export function lawAdultItemsIgnoreTheSwitch(switchOn: boolean, ruleHolds: boolean): boolean {
   //@ ensures \result === true
   return teenItemContinues(switchOn, false, ruleHolds);
 }
 
-/** Story: Judge each teen introduction with the strict rubric / A teen item is approved by the judge with the strict rubric or by staff (spec/teenIntroSwitch.md) */
+/** Story: Judge each teen introduction with the strict rubric / A teen item is approved by the judge with the strict rubric or by staff (spec/teenIntroSwitch.md) @throws {never} */
 //@ pure
 export function lawTeenRosterIsJudgedStrictly(rosterHasMinor: boolean): boolean {
   //@ ensures \result === true
   return !rosterHasMinor || automatedReview_reviewRubric(rosterHasMinor) === "MinorRubric";
 }
 
-/** Story: Meet only in public in the daytime / A teen meeting is at a meeting spot between 10:00 and 19:00 (spec/teenIntroSwitch.md) */
+/** Story: Meet only in public in the daytime / A teen meeting is at a meeting spot between 10:00 and 19:00 (spec/teenIntroSwitch.md) @throws {never} */
 //@ pure
 export function teenMeetingAllowed(rosterHasMinor: boolean, packVenue: boolean, startMinute: number, endMinute: number, adultSessionNearby: boolean): boolean {
   return !rosterHasMinor || (!packVenue && startMinute >= teenMeetingFirstMinute && endMinute <= teenMeetingLastMinute && !adultSessionNearby);
 }
 
-/** Story: Meet only in public in the daytime / A teen meeting is at a meeting spot between 10:00 and 19:00 (spec/teenIntroSwitch.md) */
+/** Story: Meet only in public in the daytime / A teen meeting is at a meeting spot between 10:00 and 19:00 (spec/teenIntroSwitch.md) @throws {never} */
 //@ pure
 export function lawTeenMeetingIsDaytimePublic(packVenue: boolean, startMinute: number, endMinute: number, adultSessionNearby: boolean): boolean {
   //@ ensures \result === true
   return !teenMeetingAllowed(true, packVenue, startMinute, endMinute, adultSessionNearby) || (!packVenue && startMinute >= teenMeetingFirstMinute && endMinute <= teenMeetingLastMinute && !adultSessionNearby);
 }
 
-/** Story: Meet only in public in the daytime / A teen meeting is at a meeting spot between 10:00 and 19:00 (spec/teenIntroSwitch.md) */
+/** Story: Meet only in public in the daytime / A teen meeting is at a meeting spot between 10:00 and 19:00 (spec/teenIntroSwitch.md) @throws {never} */
 //@ pure
 export function lawTeenMeetingBoundsAreInclusive(rosterHasMinor: boolean): boolean {
   //@ ensures \result === true
   return teenMeetingAllowed(rosterHasMinor, false, 600, 1140, false);
 }
 
-/** Story: Meet only in public in the daytime / A teen meeting is at a meeting spot between 10:00 and 19:00 (spec/teenIntroSwitch.md) */
+/** Story: Meet only in public in the daytime / A teen meeting is at a meeting spot between 10:00 and 19:00 (spec/teenIntroSwitch.md) @throws {never} */
 //@ pure
 export function lawTeenMeetingRefusesOutsideTheDay(endMinute: number): boolean {
   //@ ensures \result === true
   return !teenMeetingAllowed(true, false, 599, endMinute, false) && !teenMeetingAllowed(true, false, 600, 1141, false);
 }
 
-/** Story: Meet only in public in the daytime / A teen meeting is at a meeting spot between 10:00 and 19:00 (spec/teenIntroSwitch.md) */
+/** Story: Meet only in public in the daytime / A teen meeting is at a meeting spot between 10:00 and 19:00 (spec/teenIntroSwitch.md) @throws {never} */
 //@ pure
 export function lawTeenMeetingRefusesAPackVenueOrANearbyAdult(packVenue: boolean): boolean {
   //@ ensures \result === true
   return !teenMeetingAllowed(true, true, 600, 1140, false) && !teenMeetingAllowed(true, packVenue, 600, 1140, true);
 }
 
-/** Story: Share only interests in a teen introduction / A teen roster uses interest and boundary facets only (spec/teenIntroSwitch.md) */
+/** Story: Share only interests in a teen introduction / A teen roster uses interest and boundary facets only (spec/teenIntroSwitch.md) @throws {never} */
 //@ pure
 export function teenFacetAllowed(kind: string): boolean {
   return kind === "interest" || kind === "boundary";
 }
 
-/** Story: Share only interests in a teen introduction / A teen roster uses interest and boundary facets only (spec/teenIntroSwitch.md) */
+/** Story: Share only interests in a teen introduction / A teen roster uses interest and boundary facets only (spec/teenIntroSwitch.md) @throws {never} */
 //@ pure
 export function lawTeenFactsAndSchedulesAreRefused(kind: string): boolean {
   //@ ensures \result === true

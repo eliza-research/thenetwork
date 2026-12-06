@@ -11,59 +11,59 @@ export const cofounderConsentMarker: string = cofounderIntent_cofounderIntentDet
 /** Story: Both peers still want a cofounder / A review, probe and reveal require both exact intents (spec/cofounderDispatch.md) */
 export const cofounderDeliveryIdPrefix: string = "cofounder-intro:";
 
-/** Story: Both peers still want a cofounder / Exact current consent belongs to the same app (spec/cofounderDispatch.md) */
+/** Story: Both peers still want a cofounder / Exact current consent belongs to the same app (spec/cofounderDispatch.md) @throws {never} */
 //@ pure
 export function cofounderIntentEligible(app: string, expectedApp: string, category: string, details: string, intentLive: boolean): boolean {
   return (expectedApp === "ntwrk" || expectedApp === "peon") && app === expectedApp && category === "professional" && details === cofounderConsentMarker && intentLive;
 }
 
-/** Story: Both peers still want a cofounder / Exact current consent belongs to the same app (spec/cofounderDispatch.md) */
+/** Story: Both peers still want a cofounder / Exact current consent belongs to the same app (spec/cofounderDispatch.md) @throws {never} */
 //@ pure
 export function lawCofounderIntentRejectsAnotherApp(app: string, expectedApp: string, category: string, details: string, intentLive: boolean): boolean {
   //@ ensures \result === true
   return app === expectedApp || !cofounderIntentEligible(app, expectedApp, category, details, intentLive);
 }
 
-/** Story: Both peers still want a cofounder / Exact current consent belongs to the same app (spec/cofounderDispatch.md) */
+/** Story: Both peers still want a cofounder / Exact current consent belongs to the same app (spec/cofounderDispatch.md) @throws {never} */
 //@ pure
 export function cofounderBoundIntentCurrent(sameIntentId: boolean, intentEligible: boolean): boolean {
   return sameIntentId && intentEligible;
 }
 
-/** Story: Both peers still want a cofounder / Exact current consent belongs to the same app (spec/cofounderDispatch.md) */
+/** Story: Both peers still want a cofounder / Exact current consent belongs to the same app (spec/cofounderDispatch.md) @throws {never} */
 //@ pure
 export function lawCofounderIntentRejectsInactive(app: string, expectedApp: string, category: string, details: string): boolean {
   //@ ensures \result === true
   return !cofounderIntentEligible(app, expectedApp, category, details, false);
 }
 
-/** Story: Both peers still want a cofounder / Exact current consent belongs to the same app (spec/cofounderDispatch.md) */
+/** Story: Both peers still want a cofounder / Exact current consent belongs to the same app (spec/cofounderDispatch.md) @throws {never} */
 //@ pure
 export function lawCofounderOtherIntentIdNeverCurrent(app: string, expectedApp: string, category: string, details: string, intentLive: boolean): boolean {
   //@ ensures \result === true
   return !cofounderBoundIntentCurrent(false, cofounderIntentEligible(app, expectedApp, category, details, intentLive));
 }
 
-/** Story: Both peers still want a cofounder / A review, probe and reveal require both exact intents (spec/cofounderDispatch.md) */
+/** Story: Both peers still want a cofounder / A review, probe and reveal require both exact intents (spec/cofounderDispatch.md) @throws {never} */
 //@ pure
 export function cofounderPairCurrent(distinctPeers: boolean, firstIntent: boolean, secondIntent: boolean, peersEligible: boolean): boolean {
   return distinctPeers && firstIntent && secondIntent && peersEligible;
 }
 
-/** Story: Both peers still want a cofounder / A review, probe and reveal require both exact intents (spec/cofounderDispatch.md) */
+/** Story: Both peers still want a cofounder / A review, probe and reveal require both exact intents (spec/cofounderDispatch.md) @throws {never} */
 //@ pure
 export function cofounderDeliveryAllowed(pairCurrent: boolean, reviewed: boolean, revealing: boolean, bothAccepted: boolean): boolean {
   return pairCurrent && reviewed && (!revealing || bothAccepted);
 }
 
-/** Story: Both peers still want a cofounder / A review, probe and reveal require both exact intents (spec/cofounderDispatch.md) */
+/** Story: Both peers still want a cofounder / A review, probe and reveal require both exact intents (spec/cofounderDispatch.md) @throws {never} */
 //@ pure
 export function lawCofounderDeliveryNeedsReview(pairCurrent: boolean, revealing: boolean, bothAccepted: boolean): boolean {
   //@ ensures \result === true
   return !cofounderDeliveryAllowed(pairCurrent, false, revealing, bothAccepted);
 }
 
-/** Story: Both peers still want a cofounder / A review, probe and reveal require both exact intents (spec/cofounderDispatch.md) */
+/** Story: Both peers still want a cofounder / A review, probe and reveal require both exact intents (spec/cofounderDispatch.md) @throws {never} */
 //@ pure
 export function lawCofounderRevealNeedsBoth(pairCurrent: boolean, reviewed: boolean): boolean {
   //@ ensures \result === true

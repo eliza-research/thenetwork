@@ -12,6 +12,7 @@
 !evals/relay/clef-relay-weights.json
 !evals/review/qualified.json
 !tools/vibestack/vibestack/design/
+!tools/vibestack/vibestack/memory.ts
 !tools/vibestack/vibestack/run.ts
 **/node_modules
 **/.env

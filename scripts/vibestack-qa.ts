@@ -699,6 +699,7 @@ export function planMonorepoQa(root: string, options: QaPlanOptions = {}): QaPla
     stories: entries,
     selectedStories,
     selectedTestFiles,
+    warnings: [],
     summary,
   };
 }

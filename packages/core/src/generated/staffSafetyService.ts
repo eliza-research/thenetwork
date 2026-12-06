@@ -27,439 +27,439 @@ export type Event =
 /** Story: Hold a member without exposing their other memberships / Apply a hold to the requested member first (spec/staffSafetyService.md) */
 export const initial: ServiceSafetyFlow = { phase: "ServiceSafetyStarting", phoneOnly: false };
 
-/** Every `always` rule at once. Holds initially and after every transition. */
+/** Every `always` rule at once. Holds initially and after every transition. @throws {never} */
 //@ pure
 export function inv(current: ServiceSafetyFlow): boolean {
   return true;
 }
 
-/** Story: Hold a member without exposing their other memberships / Staff act within their resolved scope (spec/staffSafetyService.md) */
+/** Story: Hold a member without exposing their other memberships / Staff act within their resolved scope (spec/staffSafetyService.md) @throws {never} */
 //@ pure
 export function staffSafetyMembershipLive(membership: string): boolean {
   return membership !== "removed" && membership !== "invited";
 }
 
-/** Story: Hold a member without exposing their other memberships / Staff act within their resolved scope (spec/staffSafetyService.md) */
+/** Story: Hold a member without exposing their other memberships / Staff act within their resolved scope (spec/staffSafetyService.md) @throws {never} */
 //@ pure
 export function staffSafetySelectsTarget(everywhere: boolean, requestedRuntime: boolean): boolean {
   return everywhere || requestedRuntime;
 }
 
-/** Story: Hold a member without exposing their other memberships / Staff act within their resolved scope (spec/staffSafetyService.md) */
+/** Story: Hold a member without exposing their other memberships / Staff act within their resolved scope (spec/staffSafetyService.md) @throws {never} */
 //@ pure
 export function staffSafetyAuditScope(targets: number): string {
   return targets > 1 ? "every_app" : "this_app";
 }
 
-/** Story: Hold a member without exposing their other memberships / Staff act within their resolved scope (spec/staffSafetyService.md) */
+/** Story: Hold a member without exposing their other memberships / Staff act within their resolved scope (spec/staffSafetyService.md) @throws {never} */
 //@ pure
 export function staffSafetyActionReach(allAppsAuthority: boolean, linkedPerson: boolean): string {
   return allAppsAuthority && linkedPerson ? "all" : "app";
 }
 
-/** Story: Hold a member without exposing their other memberships / Staff act within their resolved scope (spec/staffSafetyService.md) */
+/** Story: Hold a member without exposing their other memberships / Staff act within their resolved scope (spec/staffSafetyService.md) @throws {never} */
 //@ pure
 export function lawAppStaffReachOneApp(linkedPerson: boolean): boolean {
   //@ ensures \result === true
   return staffSafetyActionReach(false, linkedPerson) === "app";
 }
 
-/** Story: Hold a member without exposing their other memberships / Staff act within their resolved scope (spec/staffSafetyService.md) */
+/** Story: Hold a member without exposing their other memberships / Staff act within their resolved scope (spec/staffSafetyService.md) @throws {never} */
 //@ pure
 export function lawLocalStaffTargetStaysInScope(requestedRuntime: boolean): boolean {
   //@ ensures \result === true
   return !staffSafetySelectsTarget(false, requestedRuntime) || requestedRuntime;
 }
 
-/** Story: Hold a member without exposing their other memberships / Apply a hold to the requested member first (spec/staffSafetyService.md) */
+/** Story: Hold a member without exposing their other memberships / Apply a hold to the requested member first (spec/staffSafetyService.md) @throws {never} */
 //@ pure
 export function canReadPrimaryHold(flow: ServiceSafetyFlow): boolean {
   return flow.phase === "ServiceSafetyStarting";
 }
 
-/** Story: Hold a member without exposing their other memberships / Apply a hold to the requested member first (spec/staffSafetyService.md) */
+/** Story: Hold a member without exposing their other memberships / Apply a hold to the requested member first (spec/staffSafetyService.md) @throws {never} */
 //@ pure
 export function readPrimaryHold(flow: ServiceSafetyFlow, applied: boolean): ServiceSafetyFlow {
   //@ ensures (inv(flow) && canReadPrimaryHold(flow)) ==> stepSafetyResultFollowsAction(flow, "readPrimaryHold", \result)
   return { ...flow, phase: applied ? "HoldRemainingTargets" : "HoldDidNotApply" };
 }
 
-/** Story: Hold a member without exposing their other memberships / Apply a hold to the requested member first (spec/staffSafetyService.md) */
+/** Story: Hold a member without exposing their other memberships / Apply a hold to the requested member first (spec/staffSafetyService.md) @throws {never} */
 //@ pure
 export function staffSafetyReportFor(ownsReport: boolean, reportId: string): string {
   return ownsReport ? reportId : "";
 }
 
-/** Story: Hold a member without exposing their other memberships / Apply a hold to the requested member first (spec/staffSafetyService.md) */
+/** Story: Hold a member without exposing their other memberships / Apply a hold to the requested member first (spec/staffSafetyService.md) @throws {never} */
 //@ pure
 export function lawOtherTargetsGetNoReport(reportId: string): boolean {
   //@ ensures \result === true
   return staffSafetyReportFor(false, reportId) === "";
 }
 
-/** Story: Hold a member without exposing their other memberships / Apply a hold to the requested member first (spec/staffSafetyService.md) */
+/** Story: Hold a member without exposing their other memberships / Apply a hold to the requested member first (spec/staffSafetyService.md) @throws {never} */
 //@ pure
 export function sometimesCanHoldRelatedTargets(flow: ServiceSafetyFlow): boolean {
   return flow.phase === "HoldRemainingTargets";
 }
 
-/** Story: Hold a member without exposing their other memberships / A staff hold survives ordinary app membership changes (spec/staffSafetyService.md) */
+/** Story: Hold a member without exposing their other memberships / A staff hold survives ordinary app membership changes (spec/staffSafetyService.md) @throws {never} */
 //@ pure
 export function durableStaffHoldScope(allAppsAuthority: boolean, currentApp: string): string {
   return allAppsAuthority ? "*" : currentApp;
 }
 
-/** Story: Hold a member without exposing their other memberships / A staff hold survives ordinary app membership changes (spec/staffSafetyService.md) */
+/** Story: Hold a member without exposing their other memberships / A staff hold survives ordinary app membership changes (spec/staffSafetyService.md) @throws {never} */
 //@ pure
 export function durableStaffHoldCoversApp(localHold: boolean, globalHold: boolean, appReleased: boolean): boolean {
   return localHold || (globalHold && !appReleased);
 }
 
-/** Story: Hold a member without exposing their other memberships / A staff hold survives ordinary app membership changes (spec/staffSafetyService.md) */
+/** Story: Hold a member without exposing their other memberships / A staff hold survives ordinary app membership changes (spec/staffSafetyService.md) @throws {never} */
 //@ pure
 export function durableStaffHoldLiftAllowed(globallyCovered: boolean, allAppsAuthority: boolean): boolean {
   return !globallyCovered || allAppsAuthority;
 }
 
-/** Story: Hold a member without exposing their other memberships / A staff hold survives ordinary app membership changes (spec/staffSafetyService.md) */
+/** Story: Hold a member without exposing their other memberships / A staff hold survives ordinary app membership changes (spec/staffSafetyService.md) @throws {never} */
 //@ pure
 export function durableStaffHoldSnapshotStatus(accountStatus: string, staffHeld: boolean): string {
   return staffHeld ? "restricted" : accountStatus;
 }
 
-/** Story: Hold a member without exposing their other memberships / A staff hold survives ordinary app membership changes (spec/staffSafetyService.md) */
+/** Story: Hold a member without exposing their other memberships / A staff hold survives ordinary app membership changes (spec/staffSafetyService.md) @throws {never} */
 //@ pure
 export function erasureKeepsStaffHold(releasedToNewHolder: boolean): boolean {
   return !releasedToNewHolder;
 }
 
-/** Story: Hold a member without exposing their other memberships / A staff hold survives ordinary app membership changes (spec/staffSafetyService.md) */
+/** Story: Hold a member without exposing their other memberships / A staff hold survives ordinary app membership changes (spec/staffSafetyService.md) @throws {never} */
 //@ pure
 export function lawErasedThenRejoinedNumberStaysHeld(accountStatus: string): boolean {
   //@ ensures \result === true
   return durableStaffHoldSnapshotStatus(accountStatus, erasureKeepsStaffHold(false)) === "restricted";
 }
 
-/** Story: Hold a member without exposing their other memberships / A staff hold survives ordinary app membership changes (spec/staffSafetyService.md) */
+/** Story: Hold a member without exposing their other memberships / A staff hold survives ordinary app membership changes (spec/staffSafetyService.md) @throws {never} */
 //@ pure
 export function lawLocalStaffCannotReleaseGlobalHold(globallyCovered: boolean): boolean {
   //@ ensures \result === true
   return !globallyCovered || !durableStaffHoldLiftAllowed(globallyCovered, false);
 }
 
-/** Story: Hold a member without exposing their other memberships / A staff hold survives ordinary app membership changes (spec/staffSafetyService.md) */
+/** Story: Hold a member without exposing their other memberships / A staff hold survives ordinary app membership changes (spec/staffSafetyService.md) @throws {never} */
 //@ pure
 export function lawReleaseOfOneAppLeavesOtherAppsHeld(globalHold: boolean): boolean {
   //@ ensures \result === true
   return !globalHold || (!durableStaffHoldCoversApp(false, globalHold, true) && durableStaffHoldCoversApp(false, globalHold, false));
 }
 
-/** Story: Hold a member without exposing their other memberships / A committed trust hold follows the person through ordinary app leave (spec/staffSafetyService.md) */
+/** Story: Hold a member without exposing their other memberships / A committed trust hold follows the person through ordinary app leave (spec/staffSafetyService.md) @throws {never} */
 //@ pure
 export function carryTrustHoldOnAppLeave(ordinaryAppLeave: boolean, trustLevel: string): boolean {
   return ordinaryAppLeave && trustLevel === "hold";
 }
 
-/** Story: Hold a member without exposing their other memberships / A committed trust hold follows the person through ordinary app leave (spec/staffSafetyService.md) */
+/** Story: Hold a member without exposing their other memberships / A committed trust hold follows the person through ordinary app leave (spec/staffSafetyService.md) @throws {never} */
 //@ pure
 export function carriedTrustHoldRecordAllowed(currentOwner: boolean, canonicalBan: boolean, staffHoldCoversApp: boolean): boolean {
   return currentOwner && !(canonicalBan || staffHoldCoversApp);
 }
 
-/** Story: Hold a member without exposing their other memberships / A committed trust hold follows the person through ordinary app leave (spec/staffSafetyService.md) */
+/** Story: Hold a member without exposing their other memberships / A committed trust hold follows the person through ordinary app leave (spec/staffSafetyService.md) @throws {never} */
 //@ pure
 export function lawWatchDoesNotCarryAcrossLeave(ordinaryAppLeave: boolean): boolean {
   //@ ensures \result === true
   return !carryTrustHoldOnAppLeave(ordinaryAppLeave, "watch");
 }
 
-/** Story: Hold a member without exposing their other memberships / A committed trust hold follows the person through ordinary app leave (spec/staffSafetyService.md) */
+/** Story: Hold a member without exposing their other memberships / A committed trust hold follows the person through ordinary app leave (spec/staffSafetyService.md) @throws {never} */
 //@ pure
 export function lawCarriedTrustHoldRequiresOneCurrentOwner(canonicalBan: boolean, staffHoldCoversApp: boolean): boolean {
   //@ ensures \result === true
   return !carriedTrustHoldRecordAllowed(false, canonicalBan, staffHoldCoversApp);
 }
 
-/** Story: Hold a member without exposing their other memberships / Keep the requested and result audits in order (spec/staffSafetyService.md) */
+/** Story: Hold a member without exposing their other memberships / Keep the requested and result audits in order (spec/staffSafetyService.md) @throws {never} */
 //@ pure
 export function canRecordRequestedSafetyAudit(flow: ServiceSafetyFlow): boolean {
   return flow.phase === "ServiceSafetyStarting";
 }
 
-/** Story: Hold a member without exposing their other memberships / Keep the requested and result audits in order (spec/staffSafetyService.md) */
+/** Story: Hold a member without exposing their other memberships / Keep the requested and result audits in order (spec/staffSafetyService.md) @throws {never} */
 //@ pure
 export function recordRequestedSafetyAudit(flow: ServiceSafetyFlow): ServiceSafetyFlow {
   //@ ensures (inv(flow) && canRecordRequestedSafetyAudit(flow)) ==> stepSafetyResultFollowsAction(flow, "recordRequestedSafetyAudit", \result)
   return { ...flow, phase: "PerformingAuditedAction" };
 }
 
-/** Story: Hold a member without exposing their other memberships / Keep the requested and result audits in order (spec/staffSafetyService.md) */
+/** Story: Hold a member without exposing their other memberships / Keep the requested and result audits in order (spec/staffSafetyService.md) @throws {never} */
 //@ pure
 export function canRecordCompletedSafetyAction(flow: ServiceSafetyFlow): boolean {
   return flow.phase === "PerformingAuditedAction";
 }
 
-/** Story: Hold a member without exposing their other memberships / Keep the requested and result audits in order (spec/staffSafetyService.md) */
+/** Story: Hold a member without exposing their other memberships / Keep the requested and result audits in order (spec/staffSafetyService.md) @throws {never} */
 //@ pure
 export function recordCompletedSafetyAction(flow: ServiceSafetyFlow): ServiceSafetyFlow {
   //@ ensures (inv(flow) && canRecordCompletedSafetyAction(flow)) ==> stepSafetyResultFollowsAction(flow, "recordCompletedSafetyAction", \result)
   return { ...flow, phase: "RecordingAuditResult" };
 }
 
-/** Story: Hold a member without exposing their other memberships / Keep the requested and result audits in order (spec/staffSafetyService.md) */
+/** Story: Hold a member without exposing their other memberships / Keep the requested and result audits in order (spec/staffSafetyService.md) @throws {never} */
 //@ pure
 export function stepSafetyResultFollowsAction(before: ServiceSafetyFlow, via: string, after: ServiceSafetyFlow): boolean {
   return !(after.phase === "RecordingAuditResult") || (before.phase === "PerformingAuditedAction" && via === "recordCompletedSafetyAction");
 }
 
-/** Story: Resolve a minor signal without dismissing a valid concern / Age clearance dismisses only the selected member's open minor reports (spec/staffSafetyService.md) */
+/** Story: Resolve a minor signal without dismissing a valid concern / Age clearance dismisses only the selected member's open minor reports (spec/staffSafetyService.md) @throws {never} */
 //@ pure
 export function staffAgeMayReviewReports(cleared: boolean, noSignal: boolean): boolean {
   return cleared || noSignal;
 }
 
-/** Story: Resolve a minor signal without dismissing a valid concern / Age clearance dismisses only the selected member's open minor reports (spec/staffSafetyService.md) */
+/** Story: Resolve a minor signal without dismissing a valid concern / Age clearance dismisses only the selected member's open minor reports (spec/staffSafetyService.md) @throws {never} */
 //@ pure
 export function staffMinorReportDismissible(sameMember: boolean, minorReport: boolean, open: boolean): boolean {
   return sameMember && minorReport && open;
 }
 
-/** Story: Resolve a minor signal without dismissing a valid concern / Age clearance dismisses only the selected member's open minor reports (spec/staffSafetyService.md) */
+/** Story: Resolve a minor signal without dismissing a valid concern / Age clearance dismisses only the selected member's open minor reports (spec/staffSafetyService.md) @throws {never} */
 //@ pure
 export function staffAgeAppCleared(cleared: boolean, dismissed: boolean): boolean {
   return cleared || dismissed;
 }
 
-/** Story: Resolve a minor signal without dismissing a valid concern / Age clearance dismisses only the selected member's open minor reports (spec/staffSafetyService.md) */
+/** Story: Resolve a minor signal without dismissing a valid concern / Age clearance dismisses only the selected member's open minor reports (spec/staffSafetyService.md) @throws {never} */
 //@ pure
 export function staffAgeClearSummary(refused: boolean, anyCleared: boolean): StaffClearSummary {
   return refused ? "ClearRefused" : (anyCleared ? "ClearSucceeded" : "ClearNoSignal");
 }
 
-/** Story: Apply a confirmed phone or person ban / Both ban scopes require authority on every app and a linked person (spec/staffSafetyService.md) */
+/** Story: Apply a confirmed phone or person ban / Both ban scopes require authority on every app and a linked person (spec/staffSafetyService.md) @throws {never} */
 //@ pure
 export function canStartStaffBan(flow: ServiceSafetyFlow): boolean {
   return flow.phase === "ServiceSafetyStarting";
 }
 
-/** Story: Apply a confirmed phone or person ban / Both ban scopes require authority on every app and a linked person (spec/staffSafetyService.md) */
+/** Story: Apply a confirmed phone or person ban / Both ban scopes require authority on every app and a linked person (spec/staffSafetyService.md) @throws {never} */
 //@ pure
 export function startStaffBan(flow: ServiceSafetyFlow, everywhere: boolean, hasPerson: boolean, phoneOnly: boolean): ServiceSafetyFlow {
   //@ ensures (inv(flow) && canStartStaffBan(flow)) ==> stepSafetyResultFollowsAction(flow, "startStaffBan", \result)
   return { phoneOnly: phoneOnly, phase: !everywhere ? "BanNeedsCrossApp" : (!hasPerson ? "BanNoPerson" : "ReadingBanPhones") };
 }
 
-/** Story: Apply a confirmed phone or person ban / Both ban scopes require authority on every app and a linked person (spec/staffSafetyService.md) */
+/** Story: Apply a confirmed phone or person ban / Both ban scopes require authority on every app and a linked person (spec/staffSafetyService.md) @throws {never} */
 //@ pure
 export function canReadStaffBanPhones(flow: ServiceSafetyFlow): boolean {
   return flow.phase === "ReadingBanPhones";
 }
 
-/** Story: Apply a confirmed phone or person ban / Both ban scopes require authority on every app and a linked person (spec/staffSafetyService.md) */
+/** Story: Apply a confirmed phone or person ban / Both ban scopes require authority on every app and a linked person (spec/staffSafetyService.md) @throws {never} */
 //@ pure
 export function readStaffBanPhones(flow: ServiceSafetyFlow, hasPhone: boolean): ServiceSafetyFlow {
   //@ ensures (inv(flow) && canReadStaffBanPhones(flow)) ==> stepSafetyResultFollowsAction(flow, "readStaffBanPhones", \result)
   return { ...flow, phase: flow.phoneOnly && !hasPhone ? "BanNoPhone" : "ReadingExistingBan" };
 }
 
-/** Story: Apply a confirmed phone or person ban / Both ban scopes require authority on every app and a linked person (spec/staffSafetyService.md) */
+/** Story: Apply a confirmed phone or person ban / Both ban scopes require authority on every app and a linked person (spec/staffSafetyService.md) @throws {never} */
 //@ pure
 export function canCheckExistingStaffBan(flow: ServiceSafetyFlow): boolean {
   return flow.phase === "ReadingExistingBan";
 }
 
-/** Story: Apply a confirmed phone or person ban / Both ban scopes require authority on every app and a linked person (spec/staffSafetyService.md) */
+/** Story: Apply a confirmed phone or person ban / Both ban scopes require authority on every app and a linked person (spec/staffSafetyService.md) @throws {never} */
 //@ pure
 export function checkExistingStaffBan(flow: ServiceSafetyFlow, alreadyBanned: boolean, pendingProjection: boolean): ServiceSafetyFlow {
   //@ ensures (inv(flow) && canCheckExistingStaffBan(flow)) ==> stepSafetyResultFollowsAction(flow, "checkExistingStaffBan", \result)
   return { ...flow, phase: alreadyBanned && pendingProjection ? "ResumingBanProjection" : (alreadyBanned ? "BanAlreadyExists" : (flow.phoneOnly ? "ApplyingPhoneBan" : "ApplyingPersonBan")) };
 }
 
-/** Story: Apply a confirmed phone or person ban / Both ban scopes require authority on every app and a linked person (spec/staffSafetyService.md) */
+/** Story: Apply a confirmed phone or person ban / Both ban scopes require authority on every app and a linked person (spec/staffSafetyService.md) @throws {never} */
 //@ pure
 export function sometimesAppliesPhoneBan(flow: ServiceSafetyFlow): boolean {
   return flow.phase === "ApplyingPhoneBan";
 }
 
-/** Story: Apply a confirmed phone or person ban / Both ban scopes require authority on every app and a linked person (spec/staffSafetyService.md) */
+/** Story: Apply a confirmed phone or person ban / Both ban scopes require authority on every app and a linked person (spec/staffSafetyService.md) @throws {never} */
 //@ pure
 export function sometimesAppliesPersonBan(flow: ServiceSafetyFlow): boolean {
   return flow.phase === "ApplyingPersonBan";
 }
 
-/** Story: Apply a confirmed phone or person ban / A ban covers the reported number and the number current at the decision (spec/staffSafetyService.md) */
+/** Story: Apply a confirmed phone or person ban / A ban covers the reported number and the number current at the decision (spec/staffSafetyService.md) @throws {never} */
 //@ pure
 export function includeLockedBanPhone(observedHash: string, currentHash: string): boolean {
   return observedHash !== "" && currentHash !== "" && currentHash !== observedHash;
 }
 
-/** Story: Apply a confirmed phone or person ban / A ban covers the reported number and the number current at the decision (spec/staffSafetyService.md) */
+/** Story: Apply a confirmed phone or person ban / A ban covers the reported number and the number current at the decision (spec/staffSafetyService.md) @throws {never} */
 //@ pure
 export function lawNoDuplicateLockedBanPhone(hash: string): boolean {
   //@ ensures \result === true
   return !includeLockedBanPhone(hash, hash);
 }
 
-/** Story: Apply a confirmed phone or person ban / An interrupted ban resumes from its saved authority (spec/staffSafetyService.md) */
+/** Story: Apply a confirmed phone or person ban / An interrupted ban resumes from its saved authority (spec/staffSafetyService.md) @throws {never} */
 //@ pure
 export function lawIncompleteRecordedBanCanResume(flow: ServiceSafetyFlow): boolean {
   //@ ensures \result === true
   return checkExistingStaffBan(flow, true, true).phase === "ResumingBanProjection";
 }
 
-/** Story: Apply a confirmed phone or person ban / An interrupted ban resumes from its saved authority (spec/staffSafetyService.md) */
+/** Story: Apply a confirmed phone or person ban / An interrupted ban resumes from its saved authority (spec/staffSafetyService.md) @throws {never} */
 //@ pure
 export function lawCompletedBanCannotResume(flow: ServiceSafetyFlow): boolean {
   //@ ensures \result === true
   return checkExistingStaffBan(flow, true, false).phase === "BanAlreadyExists";
 }
 
-/** Story: Apply a confirmed phone or person ban / Live enrollment and ban projection use the current person (spec/staffSafetyService.md) */
+/** Story: Apply a confirmed phone or person ban / Live enrollment and ban projection use the current person (spec/staffSafetyService.md) @throws {never} */
 //@ pure
 export function staffBanEnrollmentAllowed(liveOwner: boolean, verifiedBinding: boolean, banned: boolean): boolean {
   return liveOwner && verifiedBinding && !banned;
 }
 
-/** Story: Apply a confirmed phone or person ban / Live enrollment and ban projection use the current person (spec/staffSafetyService.md) */
+/** Story: Apply a confirmed phone or person ban / Live enrollment and ban projection use the current person (spec/staffSafetyService.md) @throws {never} */
 //@ pure
 export function staffBanSnapshotStatus(accountStatus: string, banned: boolean): string {
   return banned ? "restricted" : accountStatus;
 }
 
-/** Story: Apply a confirmed phone or person ban / Live enrollment and ban projection use the current person (spec/staffSafetyService.md) */
+/** Story: Apply a confirmed phone or person ban / Live enrollment and ban projection use the current person (spec/staffSafetyService.md) @throws {never} */
 //@ pure
 export function lawBannedEnrollmentCannotCommit(liveOwner: boolean, verifiedBinding: boolean): boolean {
   //@ ensures \result === true
   return !staffBanEnrollmentAllowed(liveOwner, verifiedBinding, true);
 }
 
-/** Story: Route an agent signal to an accountable decision / An agent signal goes to the decision that owns it (spec/staffSafetyService.md) */
+/** Story: Route an agent signal to an accountable decision / An agent signal goes to the decision that owns it (spec/staffSafetyService.md) @throws {never} */
 //@ pure
 export function agentSignalRoute(kind: string): AgentSignalRoute {
   return kind === "safety_concern" ? "SignalOpensSafetyCase" : (kind === "opt_out" ? "SignalPausesApp" : "SignalKeptAsContext");
 }
 
-/** Story: Route an agent signal to an accountable decision / An agent signal goes to the decision that owns it (spec/staffSafetyService.md) */
+/** Story: Route an agent signal to an accountable decision / An agent signal goes to the decision that owns it (spec/staffSafetyService.md) @throws {never} */
 //@ pure
 export function agentSignalWaitsForStaff(kind: string): boolean {
   return agentSignalRoute(kind) === "SignalOpensSafetyCase";
 }
 
-/** Story: Route an agent signal to an accountable decision / An agent signal goes to the decision that owns it (spec/staffSafetyService.md) */
+/** Story: Route an agent signal to an accountable decision / An agent signal goes to the decision that owns it (spec/staffSafetyService.md) @throws {never} */
 //@ pure
 export function agentOptOutParticipation(kind: string, saved: string): string {
   return agentSignalRoute(kind) === "SignalPausesApp" ? participationControls_participationControlState(true) : saved;
 }
 
-/** Story: Route an agent signal to an accountable decision / An agent signal goes to the decision that owns it (spec/staffSafetyService.md) */
+/** Story: Route an agent signal to an accountable decision / An agent signal goes to the decision that owns it (spec/staffSafetyService.md) @throws {never} */
 //@ pure
 export function lawAgentSafetyConcernReachesStaff(kind: string): boolean {
   //@ ensures \result === true
   return !(kind === "safety_concern") || agentSignalWaitsForStaff(kind);
 }
 
-/** Story: Route an agent signal to an accountable decision / An agent signal goes to the decision that owns it (spec/staffSafetyService.md) */
+/** Story: Route an agent signal to an accountable decision / An agent signal goes to the decision that owns it (spec/staffSafetyService.md) @throws {never} */
 //@ pure
 export function lawAgentOptOutPausesOnlyMatching(saved: string): boolean {
   //@ ensures \result === true
   return agentOptOutParticipation("opt_out", saved) === "paused" && !agentSignalWaitsForStaff("opt_out");
 }
 
-/** Story: Route an agent signal to an accountable decision / An agent signal goes to the decision that owns it (spec/staffSafetyService.md) */
+/** Story: Route an agent signal to an accountable decision / An agent signal goes to the decision that owns it (spec/staffSafetyService.md) @throws {never} */
 //@ pure
 export function lawOtherSignalsLeaveParticipation(kind: string, saved: string): boolean {
   //@ ensures \result === true
   return !(kind !== "opt_out") || agentOptOutParticipation(kind, saved) === saved;
 }
 
-/** Story: Route an agent signal to an accountable decision / An applied agent pause gives the member one confirmation (spec/staffSafetyService.md) */
+/** Story: Route an agent signal to an accountable decision / An applied agent pause gives the member one confirmation (spec/staffSafetyService.md) @throws {never} */
 //@ pure
 export function agentPauseConfirmation(kind: string, pauseApplied: boolean, textsOff: boolean): AgentPauseConfirmation {
   return agentSignalRoute(kind) !== "SignalPausesApp" || !pauseApplied ? "PauseNotConfirmed" : (textsOff ? "PauseConfirmedInInbox" : "PauseConfirmedByReplyText");
 }
 
-/** Story: Route an agent signal to an accountable decision / An applied agent pause gives the member one confirmation (spec/staffSafetyService.md) */
+/** Story: Route an agent signal to an accountable decision / An applied agent pause gives the member one confirmation (spec/staffSafetyService.md) @throws {never} */
 //@ pure
 export function lawAppliedPauseGetsOneConfirmation(textsOff: boolean): boolean {
   //@ ensures \result === true
   return agentPauseConfirmation("opt_out", true, textsOff) !== "PauseNotConfirmed";
 }
 
-/** Story: Route an agent signal to an accountable decision / An applied agent pause gives the member one confirmation (spec/staffSafetyService.md) */
+/** Story: Route an agent signal to an accountable decision / An applied agent pause gives the member one confirmation (spec/staffSafetyService.md) @throws {never} */
 //@ pure
 export function lawUnchangedPauseGetsNoConfirmation(kind: string, textsOff: boolean): boolean {
   //@ ensures \result === true
   return agentPauseConfirmation(kind, false, textsOff) === "PauseNotConfirmed";
 }
 
-/** Story: Route an agent signal to an accountable decision / An applied agent pause gives the member one confirmation (spec/staffSafetyService.md) */
+/** Story: Route an agent signal to an accountable decision / An applied agent pause gives the member one confirmation (spec/staffSafetyService.md) @throws {never} */
 //@ pure
 export function lawOptedOutMemberIsNeverTexted(kind: string, pauseApplied: boolean): boolean {
   //@ ensures \result === true
   return agentPauseConfirmation(kind, pauseApplied, true) !== "PauseConfirmedByReplyText";
 }
 
-/** Story: Route an agent signal to an accountable decision / An applied agent pause gives the member one confirmation (spec/staffSafetyService.md) */
+/** Story: Route an agent signal to an accountable decision / An applied agent pause gives the member one confirmation (spec/staffSafetyService.md) @throws {never} */
 //@ pure
 export function lawTextsOnGetTheReplyText(pauseApplied: boolean): boolean {
   //@ ensures \result === true
   return !pauseApplied || agentPauseConfirmation("opt_out", pauseApplied, false) === "PauseConfirmedByReplyText";
 }
 
-/** Story: Route an agent signal to an accountable decision / An applied agent pause gives the member one confirmation (spec/staffSafetyService.md) */
+/** Story: Route an agent signal to an accountable decision / An applied agent pause gives the member one confirmation (spec/staffSafetyService.md) @throws {never} */
 //@ pure
 export function lawOnlyAPauseIsConfirmed(kind: string, pauseApplied: boolean, textsOff: boolean): boolean {
   //@ ensures \result === true
   return !(agentSignalRoute(kind) !== "SignalPausesApp") || agentPauseConfirmation(kind, pauseApplied, textsOff) === "PauseNotConfirmed";
 }
 
-/** Story: Route an agent signal to an accountable decision / Safety staff decide a waiting agent signal once (spec/staffSafetyService.md) */
+/** Story: Route an agent signal to an accountable decision / Safety staff decide a waiting agent signal once (spec/staffSafetyService.md) @throws {never} */
 //@ pure
 export function agentSignalDecisionAllowed(safetyRole: boolean, phase: AgentSignalPhase): boolean {
   return safetyRole && phase === "SignalWaiting";
 }
 
-/** Story: Route an agent signal to an accountable decision / Safety staff decide a waiting agent signal once (spec/staffSafetyService.md) */
+/** Story: Route an agent signal to an accountable decision / Safety staff decide a waiting agent signal once (spec/staffSafetyService.md) @throws {never} */
 //@ pure
 export function agentSignalAfterDecision(phase: AgentSignalPhase, safetyRole: boolean, dismiss: boolean): AgentSignalPhase {
   return agentSignalDecisionAllowed(safetyRole, phase) ? (dismiss ? "SignalDismissed" : "SignalReviewed") : phase;
 }
 
-/** Story: Route an agent signal to an accountable decision / Safety staff decide a waiting agent signal once (spec/staffSafetyService.md) */
+/** Story: Route an agent signal to an accountable decision / Safety staff decide a waiting agent signal once (spec/staffSafetyService.md) @throws {never} */
 //@ pure
 export function lawDecidedAgentSignalStaysDecided(phase: AgentSignalPhase, safetyRole: boolean, dismiss: boolean): boolean {
   //@ ensures \result === true
   return !(phase !== "SignalWaiting") || agentSignalAfterDecision(phase, safetyRole, dismiss) === phase;
 }
 
-/** Story: Route an agent signal to an accountable decision / Safety staff decide a waiting agent signal once (spec/staffSafetyService.md) */
+/** Story: Route an agent signal to an accountable decision / Safety staff decide a waiting agent signal once (spec/staffSafetyService.md) @throws {never} */
 //@ pure
 export function lawOnlySafetyStaffDecideAgentSignals(phase: AgentSignalPhase, dismiss: boolean): boolean {
   //@ ensures \result === true
   return agentSignalAfterDecision(phase, false, dismiss) === phase;
 }
 
-/** Story: Route an agent signal to an accountable decision / Safety staff decide a waiting agent signal once (spec/staffSafetyService.md) */
+/** Story: Route an agent signal to an accountable decision / Safety staff decide a waiting agent signal once (spec/staffSafetyService.md) @throws {never} */
 //@ pure
 export function agentSignalEvidenceShown(safetyRole: boolean, ageInDoubt: boolean): boolean {
   return safetyRole || !ageInDoubt;
 }
 
-/** Story: Route an agent signal to an accountable decision / Safety staff decide a waiting agent signal once (spec/staffSafetyService.md) */
+/** Story: Route an agent signal to an accountable decision / Safety staff decide a waiting agent signal once (spec/staffSafetyService.md) @throws {never} */
 //@ pure
 export function lawReviewerNeverReadsMinorEvidence(ageInDoubt: boolean): boolean {
   //@ ensures \result === true
   return !ageInDoubt || !agentSignalEvidenceShown(false, ageInDoubt);
 }
 
-/** Story: Route an agent signal to an accountable decision / Safety staff decide a waiting agent signal once (spec/staffSafetyService.md) */
+/** Story: Route an agent signal to an accountable decision / Safety staff decide a waiting agent signal once (spec/staffSafetyService.md) @throws {never} */
 //@ pure
 export function lawAdultEvidenceShownToReviewers(safetyRole: boolean): boolean {
   //@ ensures \result === true
   return agentSignalEvidenceShown(safetyRole, false);
 }
 
-/** Do the rules allow this event in this state? */
+/** Do the rules allow this event in this state? @throws {never} */
 //@ pure
 export function enabled(current: ServiceSafetyFlow, event: Event): boolean {
   if (event.type === "readPrimaryHold") return canReadPrimaryHold(current);
@@ -471,7 +471,7 @@ export function enabled(current: ServiceSafetyFlow, event: Event): boolean {
   return false;
 }
 
-/** Apply an event. An event the rules do not allow leaves the state unchanged. */
+/** Apply an event. An event the rules do not allow leaves the state unchanged. @throws {never} */
 //@ pure
 export function step(current: ServiceSafetyFlow, event: Event): ServiceSafetyFlow {
   //@ requires inv(current)
@@ -488,7 +488,7 @@ export function step(current: ServiceSafetyFlow, event: Event): ServiceSafetyFlo
 /**
  * Turn an untrusted value into an event, or undefined if it is not one. Use it wherever events enter the program:
  * the proofs assume whole numbers and plain data, and this is what makes that true. The result is a fresh copy
- * with exactly the fields the event has, so nothing the caller keeps can change it afterwards.
+ * with exactly the fields the event has, so nothing the caller keeps can change it afterwards. @throws {never}
  */
 //@ skip
 export function parseEvent(x: unknown): Event | undefined {
@@ -510,9 +510,9 @@ export function parseEvent(x: unknown): Event | undefined {
 
 /**
  * Turn an untrusted value, such as a state loaded from storage, into a state, or undefined if it is not one. It must
- * have exactly the state's shape (no other fields, whole numbers that are safe integers, sets that hold nothing
- * twice, maps as records whose keys carry the "$" every key carries here) and satisfy every `always` rule. The
- * result is a fresh copy, so nothing the caller keeps can change it afterwards.
+ * have exactly the state's shape (no other fields, whole numbers within their declared bounds, sets that hold nothing
+ * twice, prototype-free maps) and satisfy every `always` rule. The result is a fresh copy, so nothing the caller
+ * keeps can change it afterwards. @throws {never}
  */
 //@ skip
 export function parseState(x: unknown): ServiceSafetyFlow | undefined {

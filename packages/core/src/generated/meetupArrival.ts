@@ -18,101 +18,101 @@ export const noShowPingLateMin: number = 12;
 /** Story: Escalate no-shows and pivot to a verified backup venue / No-show escalation pings at 12 minutes and notifies the waiting attendee at 18 minutes (spec/meetupArrival.md) */
 export const noShowNotifyWaitingMin: number = 18;
 
-/** Story: Track arrival phases and gate arrival relays safely / Meetup arrival phases open 30 minutes before start and close 45 minutes after start (spec/meetupArrival.md) */
+/** Story: Track arrival phases and gate arrival relays safely / Meetup arrival phases open 30 minutes before start and close 45 minutes after start (spec/meetupArrival.md) @throws {never} */
 //@ pure
 export function meetupPhase(deltaMin: number, allMet: boolean): MeetupPhase {
   return allMet || deltaMin > activeArrivalEndDeltaMin ? "Closed" : (deltaMin >= activeArrivalStartDeltaMin ? "ActiveArrival" : (deltaMin >= preBriefStartDeltaMin ? "PreBrief" : "Before"));
 }
 
-/** Story: Track arrival phases and gate arrival relays safely / Meetup arrival phases open 30 minutes before start and close 45 minutes after start (spec/meetupArrival.md) */
+/** Story: Track arrival phases and gate arrival relays safely / Meetup arrival phases open 30 minutes before start and close 45 minutes after start (spec/meetupArrival.md) @throws {never} */
 //@ pure
 export function lawAllMetClosesMeetup(deltaMin: number): boolean {
   //@ ensures \result === true
   return meetupPhase(deltaMin, true) === "Closed";
 }
 
-/** Story: Track arrival phases and gate arrival relays safely / Meetup arrival phases open 30 minutes before start and close 45 minutes after start (spec/meetupArrival.md) */
+/** Story: Track arrival phases and gate arrival relays safely / Meetup arrival phases open 30 minutes before start and close 45 minutes after start (spec/meetupArrival.md) @throws {never} */
 //@ pure
 export function lawPastArrivalWindowClosesMeetup(deltaMin: number, allMet: boolean): boolean {
   //@ ensures \result === true
   return !(deltaMin > activeArrivalEndDeltaMin) || meetupPhase(deltaMin, allMet) === "Closed";
 }
 
-/** Story: Track arrival phases and gate arrival relays safely / Arrival relays require confirmed adults, active arrival phase, and clean safety checks (spec/meetupArrival.md) */
+/** Story: Track arrival phases and gate arrival relays safely / Arrival relays require confirmed adults, active arrival phase, and clean safety checks (spec/meetupArrival.md) @throws {never} */
 //@ pure
 export function canRelayArrival(senderAge: number, recipientAge: number, senderConfirmed: boolean, recipientConfirmed: boolean, blocked: boolean, optedOut: boolean, phase: MeetupPhase, senderMet: boolean, leakClean: boolean, safetyClean: boolean): boolean {
   return memberAge_matchableAge(senderAge) && memberAge_matchableAge(recipientAge) && senderConfirmed && recipientConfirmed && !blocked && !optedOut && phase === "ActiveArrival" && !senderMet && leakClean && safetyClean;
 }
 
-/** Story: Track arrival phases and gate arrival relays safely / Arrival relays require confirmed adults, active arrival phase, and clean safety checks (spec/meetupArrival.md) */
+/** Story: Track arrival phases and gate arrival relays safely / Arrival relays require confirmed adults, active arrival phase, and clean safety checks (spec/meetupArrival.md) @throws {never} */
 //@ pure
 export function lawMinorNeverRelaysArrival(senderAge: number, recipientAge: number, senderConfirmed: boolean, recipientConfirmed: boolean, blocked: boolean, optedOut: boolean, phase: MeetupPhase, senderMet: boolean, leakClean: boolean, safetyClean: boolean): boolean {
   //@ ensures \result === true
   return !(senderAge < memberAge_adultAge || recipientAge < memberAge_adultAge) || !canRelayArrival(senderAge, recipientAge, senderConfirmed, recipientConfirmed, blocked, optedOut, phase, senderMet, leakClean, safetyClean);
 }
 
-/** Story: Track arrival phases and gate arrival relays safely / Arrival relays require confirmed adults, active arrival phase, and clean safety checks (spec/meetupArrival.md) */
+/** Story: Track arrival phases and gate arrival relays safely / Arrival relays require confirmed adults, active arrival phase, and clean safety checks (spec/meetupArrival.md) @throws {never} */
 //@ pure
 export function lawNoRelayOutsideActiveArrival(senderAge: number, recipientAge: number, senderConfirmed: boolean, recipientConfirmed: boolean, blocked: boolean, optedOut: boolean, phase: MeetupPhase, senderMet: boolean, leakClean: boolean, safetyClean: boolean): boolean {
   //@ ensures \result === true
   return !(phase !== "ActiveArrival") || !canRelayArrival(senderAge, recipientAge, senderConfirmed, recipientConfirmed, blocked, optedOut, phase, senderMet, leakClean, safetyClean);
 }
 
-/** Story: Track arrival phases and gate arrival relays safely / Arrival relays require confirmed adults, active arrival phase, and clean safety checks (spec/meetupArrival.md) */
+/** Story: Track arrival phases and gate arrival relays safely / Arrival relays require confirmed adults, active arrival phase, and clean safety checks (spec/meetupArrival.md) @throws {never} */
 //@ pure
 export function lawNoRelayWhenBlockedOrOptedOut(senderAge: number, recipientAge: number, senderConfirmed: boolean, recipientConfirmed: boolean, blocked: boolean, optedOut: boolean, phase: MeetupPhase, senderMet: boolean, leakClean: boolean, safetyClean: boolean): boolean {
   //@ ensures \result === true
   return !(blocked || optedOut) || !canRelayArrival(senderAge, recipientAge, senderConfirmed, recipientConfirmed, blocked, optedOut, phase, senderMet, leakClean, safetyClean);
 }
 
-/** Story: Track arrival phases and gate arrival relays safely / Arrival relays require confirmed adults, active arrival phase, and clean safety checks (spec/meetupArrival.md) */
+/** Story: Track arrival phases and gate arrival relays safely / Arrival relays require confirmed adults, active arrival phase, and clean safety checks (spec/meetupArrival.md) @throws {never} */
 //@ pure
 export function lawNoRelayOnLeakOrSafetyFailure(senderAge: number, recipientAge: number, senderConfirmed: boolean, recipientConfirmed: boolean, blocked: boolean, optedOut: boolean, phase: MeetupPhase, senderMet: boolean, leakClean: boolean, safetyClean: boolean): boolean {
   //@ ensures \result === true
   return !(!leakClean || !safetyClean) || !canRelayArrival(senderAge, recipientAge, senderConfirmed, recipientConfirmed, blocked, optedOut, phase, senderMet, leakClean, safetyClean);
 }
 
-/** Story: Escalate no-shows and pivot to a verified backup venue / No-show escalation pings at 12 minutes and notifies the waiting attendee at 18 minutes (spec/meetupArrival.md) */
+/** Story: Escalate no-shows and pivot to a verified backup venue / No-show escalation pings at 12 minutes and notifies the waiting attendee at 18 minutes (spec/meetupArrival.md) @throws {never} */
 //@ pure
 export function noShowDecision(minutesSinceArrival: number, partnerCheckedIn: boolean, pingedLate: boolean, notifiedWaiting: boolean): NoShowAction {
   return partnerCheckedIn ? "NoAction" : (minutesSinceArrival >= noShowNotifyWaitingMin && !notifiedWaiting ? "NotifyWaiting" : (minutesSinceArrival >= noShowPingLateMin && !pingedLate ? "PingLate" : "NoAction"));
 }
 
-/** Story: Escalate no-shows and pivot to a verified backup venue / No-show escalation pings at 12 minutes and notifies the waiting attendee at 18 minutes (spec/meetupArrival.md) */
+/** Story: Escalate no-shows and pivot to a verified backup venue / No-show escalation pings at 12 minutes and notifies the waiting attendee at 18 minutes (spec/meetupArrival.md) @throws {never} */
 //@ pure
 export function lawCheckedInPartnerNeedsNoEscalation(minutesSinceArrival: number, pingedLate: boolean, notifiedWaiting: boolean): boolean {
   //@ ensures \result === true
   return noShowDecision(minutesSinceArrival, true, pingedLate, notifiedWaiting) === "NoAction";
 }
 
-/** Story: Escalate no-shows and pivot to a verified backup venue / No-show escalation pings at 12 minutes and notifies the waiting attendee at 18 minutes (spec/meetupArrival.md) */
+/** Story: Escalate no-shows and pivot to a verified backup venue / No-show escalation pings at 12 minutes and notifies the waiting attendee at 18 minutes (spec/meetupArrival.md) @throws {never} */
 //@ pure
 export function lawNoEscalationBeforeTwelveMinutes(minutesSinceArrival: number, partnerCheckedIn: boolean, pingedLate: boolean, notifiedWaiting: boolean): boolean {
   //@ ensures \result === true
   return !(minutesSinceArrival < noShowPingLateMin) || noShowDecision(minutesSinceArrival, partnerCheckedIn, pingedLate, notifiedWaiting) === "NoAction";
 }
 
-/** Story: Escalate no-shows and pivot to a verified backup venue / No-show escalation pings at 12 minutes and notifies the waiting attendee at 18 minutes (spec/meetupArrival.md) */
+/** Story: Escalate no-shows and pivot to a verified backup venue / No-show escalation pings at 12 minutes and notifies the waiting attendee at 18 minutes (spec/meetupArrival.md) @throws {never} */
 //@ pure
 export function lawWaitingNotifiedAtEighteenMinutes(minutesSinceArrival: number, pingedLate: boolean): boolean {
   //@ ensures \result === true
   return !(minutesSinceArrival >= noShowNotifyWaitingMin) || noShowDecision(minutesSinceArrival, false, pingedLate, false) === "NotifyWaiting";
 }
 
-/** Story: Escalate no-shows and pivot to a verified backup venue / Backup venue pivot occurs at most once when closure is reported and a backup is verified (spec/meetupArrival.md) */
+/** Story: Escalate no-shows and pivot to a verified backup venue / Backup venue pivot occurs at most once when closure is reported and a backup is verified (spec/meetupArrival.md) @throws {never} */
 //@ pure
 export function shouldPivotToBackup(closureReported: boolean, hasVerifiedBackup: boolean, alreadyPivoted: boolean): boolean {
   return closureReported && hasVerifiedBackup && !alreadyPivoted;
 }
 
-/** Story: Escalate no-shows and pivot to a verified backup venue / Backup venue pivot occurs at most once when closure is reported and a backup is verified (spec/meetupArrival.md) */
+/** Story: Escalate no-shows and pivot to a verified backup venue / Backup venue pivot occurs at most once when closure is reported and a backup is verified (spec/meetupArrival.md) @throws {never} */
 //@ pure
 export function lawBackupPivotIsOneShot(closureReported: boolean, hasVerifiedBackup: boolean): boolean {
   //@ ensures \result === true
   return !shouldPivotToBackup(closureReported, hasVerifiedBackup, true);
 }
 
-/** Story: Escalate no-shows and pivot to a verified backup venue / Backup venue pivot occurs at most once when closure is reported and a backup is verified (spec/meetupArrival.md) */
+/** Story: Escalate no-shows and pivot to a verified backup venue / Backup venue pivot occurs at most once when closure is reported and a backup is verified (spec/meetupArrival.md) @throws {never} */
 //@ pure
 export function lawBackupPivotRequiresClosureAndBackup(closureReported: boolean, hasVerifiedBackup: boolean, alreadyPivoted: boolean): boolean {
   //@ ensures \result === true

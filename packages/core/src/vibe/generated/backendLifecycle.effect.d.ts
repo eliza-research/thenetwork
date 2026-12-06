@@ -16,6 +16,16 @@ export declare const Schemas: {
     BackendLifecycle: adapter_codec.Codec<T.BackendLifecycle, T.BackendLifecycle, never, never>;
     Event: adapter_codec.Codec<T.Event, T.Event, never, never>;
 };
+export declare const StandardSchemas: {
+    readonly BackendPhase: import("effect/StandardSchema").StandardSchemaV1<T.BackendPhase, T.BackendPhase> & adapter_codec.Codec<T.BackendPhase, T.BackendPhase, never, never>;
+    readonly BackendLifecycle: import("effect/StandardSchema").StandardSchemaV1<T.BackendLifecycle, T.BackendLifecycle> & adapter_codec.Codec<T.BackendLifecycle, T.BackendLifecycle, never, never>;
+    readonly Event: import("effect/StandardSchema").StandardSchemaV1<T.Event, T.Event> & adapter_codec.Codec<T.Event, T.Event, never, never>;
+};
+export declare const StandardJsonSchemas: {
+    readonly BackendPhase: import("effect/StandardSchema").StandardJSONSchemaV1<T.BackendPhase, T.BackendPhase> & adapter_codec.Codec<T.BackendPhase, T.BackendPhase, never, never>;
+    readonly BackendLifecycle: import("effect/StandardSchema").StandardJSONSchemaV1<T.BackendLifecycle, T.BackendLifecycle> & adapter_codec.Codec<T.BackendLifecycle, T.BackendLifecycle, never, never>;
+    readonly Event: import("effect/StandardSchema").StandardJSONSchemaV1<T.Event, T.Event> & adapter_codec.Codec<T.Event, T.Event, never, never>;
+};
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 declare const Rejected_base: new <A extends Record<string, any> = {}>(args: import("effect/Types").VoidIfEmpty<{ readonly [P in keyof A as P extends "_tag" ? never : P]: A[P]; }>) => import("effect/Cause").YieldableError & {
     readonly _tag: "Rejected";

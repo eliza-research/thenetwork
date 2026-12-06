@@ -16,125 +16,125 @@ export type RecipientTiming = "TimingNow" | "TimingLogistics" | "TimingSlot";
 /** Story: Contact only a member who can get this message now / Check the recipient's own state in a fixed order (spec/recipientEligibility.md) */
 export const okOther: OtherParticipantFacts = { blocked: false, avoided: false, present: true, verifiedInvitee: false, notAdult: false, restricted: false, matchingStopped: false, declinedAtJoin: false, reportHeld: false, watched: false };
 
-/** Story: Contact only a member who can get this message now / Check the recipient's own state in a fixed order (spec/recipientEligibility.md) */
+/** Story: Contact only a member who can get this message now / Check the recipient's own state in a fixed order (spec/recipientEligibility.md) @throws {never} */
 //@ pure
 export function recipientPassive(send: RecipientSend): boolean {
   return send.reply || send.kind === "safety";
 }
 
-/** Story: Contact only a member who can get this message now / Check the recipient's own state in a fixed order (spec/recipientEligibility.md) */
+/** Story: Contact only a member who can get this message now / Check the recipient's own state in a fixed order (spec/recipientEligibility.md) @throws {never} */
 //@ pure
 export function recipientOwnVerdict(recipient: RecipientFacts, send: RecipientSend): RecipientVerdict {
   const local_0 = outreachPolicy_outreachRequiresAdult(send.kind);
   return recipient.declined ? "RecipientDeclined" : (!recipient.known ? "RecipientUnknown" : (recipient.optedOut ? "RecipientOptedOut" : (recipient.accountRestricted && !recipientPassive(send) ? "RecipientAccountRestricted" : (send.kind === "probe" && recipient.matchingStopped ? "RecipientMatchingNotActive" : (recipient.held && (local_0 || !recipientPassive(send)) ? "RecipientHeld" : (recipient.onlyWhenAsked && send.kind !== "reengage" && (send.proactive || (send.askKind && !send.reply)) ? "RecipientOnlyWhenAsked" : "RecipientEligible"))))));
 }
 
-/** Story: Contact only a member who can get this message now / Check the recipient's own state in a fixed order (spec/recipientEligibility.md) */
+/** Story: Contact only a member who can get this message now / Check the recipient's own state in a fixed order (spec/recipientEligibility.md) @throws {never} */
 //@ pure
 export function lawOptedOutIsNeverEligible(kind: string, reply: boolean, proactive: boolean, askKind: boolean, accountRestricted: boolean, held: boolean, onlyWhenAsked: boolean, notAdult: boolean, onWatch: boolean): boolean {
   //@ ensures \result === true
   return recipientOwnVerdict(({ declined: false, known: true, optedOut: true, accountRestricted: accountRestricted, matchingStopped: false, held: held, onlyWhenAsked: onlyWhenAsked, notAdult: notAdult, onWatch: onWatch } as RecipientFacts), ({ kind: kind, reply: reply, proactive: proactive, askKind: askKind, teenItem: false } as RecipientSend)) === "RecipientOptedOut";
 }
 
-/** Story: Contact only a member who can get this message now / Check the recipient's own state in a fixed order (spec/recipientEligibility.md) */
+/** Story: Contact only a member who can get this message now / Check the recipient's own state in a fixed order (spec/recipientEligibility.md) @throws {never} */
 //@ pure
 export function lawDeclinedComesFirst(kind: string, reply: boolean, known: boolean, optedOut: boolean, held: boolean, notAdult: boolean): boolean {
   //@ ensures \result === true
   return recipientOwnVerdict(({ declined: true, known: known, optedOut: optedOut, accountRestricted: false, matchingStopped: false, held: held, onlyWhenAsked: false, notAdult: notAdult, onWatch: false } as RecipientFacts), ({ kind: kind, reply: reply, proactive: false, askKind: false, teenItem: false } as RecipientSend)) === "RecipientDeclined";
 }
 
-/** Story: Contact only a member who can get this message now / Check the recipient's own state in a fixed order (spec/recipientEligibility.md) */
+/** Story: Contact only a member who can get this message now / Check the recipient's own state in a fixed order (spec/recipientEligibility.md) @throws {never} */
 //@ pure
 export function lawHeldGetsNothingAboutAnother(kind: string, reply: boolean, proactive: boolean, askKind: boolean, onlyWhenAsked: boolean): boolean {
   //@ ensures \result === true
   return !outreachPolicy_outreachRequiresAdult(kind) || recipientOwnVerdict(({ declined: false, known: true, optedOut: false, accountRestricted: false, matchingStopped: false, held: true, onlyWhenAsked: onlyWhenAsked, notAdult: false, onWatch: false } as RecipientFacts), ({ kind: kind, reply: reply, proactive: proactive, askKind: askKind, teenItem: false } as RecipientSend)) === "RecipientHeld";
 }
 
-/** Story: Contact only a member who can get this message now / A message about another member needs two adults with no block between them (spec/recipientEligibility.md) */
+/** Story: Contact only a member who can get this message now / A message about another member needs two adults with no block between them (spec/recipientEligibility.md) @throws {never} */
 //@ pure
 export function otherParticipantSkipped(kind: string, other: OtherParticipantFacts): boolean {
   return !other.present && kind === "invite_notice" && !other.declinedAtJoin && other.verifiedInvitee;
 }
 
-/** Story: Contact only a member who can get this message now / A message about another member needs two adults with no block between them (spec/recipientEligibility.md) */
+/** Story: Contact only a member who can get this message now / A message about another member needs two adults with no block between them (spec/recipientEligibility.md) @throws {never} */
 //@ pure
 export function recipientAgeExempt(send: RecipientSend): boolean {
   return send.teenItem && outreachPolicy_outreachTeenItemKind(send.kind);
 }
 
-/** Story: Contact only a member who can get this message now / A message about another member needs two adults with no block between them (spec/recipientEligibility.md) */
+/** Story: Contact only a member who can get this message now / A message about another member needs two adults with no block between them (spec/recipientEligibility.md) @throws {never} */
 //@ pure
 export function otherParticipantUnmatchable(send: RecipientSend, other: OtherParticipantFacts): boolean {
   return !otherParticipantSkipped(send.kind, other) && (!other.present || (other.notAdult && !recipientAgeExempt(send)) || other.restricted || other.declinedAtJoin || (send.kind === "probe" && other.matchingStopped));
 }
 
-/** Story: Contact only a member who can get this message now / A message about another member needs two adults with no block between them (spec/recipientEligibility.md) */
+/** Story: Contact only a member who can get this message now / A message about another member needs two adults with no block between them (spec/recipientEligibility.md) @throws {never} */
 //@ pure
 export function anyOtherBlocked(kind: string, others: OtherParticipantFacts[]): boolean {
   return others.some((o: OtherParticipantFacts) => o.blocked || (kind === "probe" && o.avoided));
 }
 
-/** Story: Contact only a member who can get this message now / A message about another member needs two adults with no block between them (spec/recipientEligibility.md) */
+/** Story: Contact only a member who can get this message now / A message about another member needs two adults with no block between them (spec/recipientEligibility.md) @throws {never} */
 //@ pure
 export function anyOtherUnmatchable(send: RecipientSend, others: OtherParticipantFacts[]): boolean {
   return others.some((o: OtherParticipantFacts) => otherParticipantUnmatchable(send, o));
 }
 
-/** Story: Contact only a member who can get this message now / A message about another member needs two adults with no block between them (spec/recipientEligibility.md) */
+/** Story: Contact only a member who can get this message now / A message about another member needs two adults with no block between them (spec/recipientEligibility.md) @throws {never} */
 //@ pure
 export function anyOtherHeld(kind: string, others: OtherParticipantFacts[]): boolean {
   return others.some((o: OtherParticipantFacts) => !otherParticipantSkipped(kind, o) && o.reportHeld);
 }
 
-/** Story: Contact only a member who can get this message now / A message about another member needs two adults with no block between them (spec/recipientEligibility.md) */
+/** Story: Contact only a member who can get this message now / A message about another member needs two adults with no block between them (spec/recipientEligibility.md) @throws {never} */
 //@ pure
 export function anyOtherWatched(kind: string, others: OtherParticipantFacts[]): boolean {
   return others.some((o: OtherParticipantFacts) => !otherParticipantSkipped(kind, o) && o.watched);
 }
 
-/** Story: Contact only a member who can get this message now / A message about another member needs two adults with no block between them (spec/recipientEligibility.md) */
+/** Story: Contact only a member who can get this message now / A message about another member needs two adults with no block between them (spec/recipientEligibility.md) @throws {never} */
 //@ pure
 export function recipientVerdict(recipient: RecipientFacts, send: RecipientSend, others: OtherParticipantFacts[]): RecipientVerdict {
   const local_1: RecipientVerdict = recipientOwnVerdict(recipient, send);
   return local_1 !== "RecipientEligible" ? local_1 : (!outreachPolicy_outreachRequiresAdult(send.kind) ? "RecipientEligible" : (recipient.notAdult && !recipientAgeExempt(send) ? "RecipientMinor" : (recipient.onWatch ? "RecipientOnWatch" : (anyOtherBlocked(send.kind, others) ? "RecipientBlockedPair" : (anyOtherUnmatchable(send, others) ? "RecipientOtherNotMatchable" : (anyOtherHeld(send.kind, others) ? "RecipientOtherHeld" : (anyOtherWatched(send.kind, others) ? "RecipientOtherOnWatch" : "RecipientEligible")))))));
 }
 
-/** Story: Contact only a member who can get this message now / A message about another member needs two adults with no block between them (spec/recipientEligibility.md) */
+/** Story: Contact only a member who can get this message now / A message about another member needs two adults with no block between them (spec/recipientEligibility.md) @throws {never} */
 //@ pure
 export function lawNotAdultNeverGetsMessageAboutAnother(kind: string, reply: boolean, proactive: boolean, askKind: boolean, held: boolean, onlyWhenAsked: boolean, onWatch: boolean, others: OtherParticipantFacts[]): boolean {
   //@ ensures \result === true
   return !outreachPolicy_outreachRequiresAdult(kind) || recipientVerdict(({ declined: false, known: true, optedOut: false, accountRestricted: false, matchingStopped: false, held: held, onlyWhenAsked: onlyWhenAsked, notAdult: true, onWatch: onWatch } as RecipientFacts), ({ kind: kind, reply: reply, proactive: proactive, askKind: askKind, teenItem: false } as RecipientSend), others) !== "RecipientEligible";
 }
 
-/** Story: Contact only a member who can get this message now / A message about another member needs two adults with no block between them (spec/recipientEligibility.md) */
+/** Story: Contact only a member who can get this message now / A message about another member needs two adults with no block between them (spec/recipientEligibility.md) @throws {never} */
 //@ pure
 export function lawNotAdultOtherIsNeverInMessage(kind: string, reply: boolean, proactive: boolean, teenItem: boolean, others: OtherParticipantFacts[]): boolean {
   //@ ensures \result === true
   return !(outreachPolicy_outreachRequiresAdult(kind) && !(teenItem && outreachPolicy_outreachTeenItemKind(kind)) && others.some((o: OtherParticipantFacts) => o.notAdult && o.present)) || recipientVerdict(({ declined: false, known: true, optedOut: false, accountRestricted: false, matchingStopped: false, held: false, onlyWhenAsked: false, notAdult: false, onWatch: false } as RecipientFacts), ({ kind: kind, reply: reply, proactive: proactive, askKind: false, teenItem: teenItem } as RecipientSend), others) !== "RecipientEligible";
 }
 
-/** Story: Contact only a member who can get this message now / A message about another member needs two adults with no block between them (spec/recipientEligibility.md) */
+/** Story: Contact only a member who can get this message now / A message about another member needs two adults with no block between them (spec/recipientEligibility.md) @throws {never} */
 //@ pure
 export function lawBlockedPairIsNeverEligible(kind: string, reply: boolean, proactive: boolean, notAdult: boolean, onWatch: boolean, teenItem: boolean, others: OtherParticipantFacts[]): boolean {
   //@ ensures \result === true
   return !(outreachPolicy_outreachRequiresAdult(kind) && anyOtherBlocked(kind, others)) || recipientVerdict(({ declined: false, known: true, optedOut: false, accountRestricted: false, matchingStopped: false, held: false, onlyWhenAsked: false, notAdult: notAdult, onWatch: onWatch } as RecipientFacts), ({ kind: kind, reply: reply, proactive: proactive, askKind: false, teenItem: teenItem } as RecipientSend), others) !== "RecipientEligible";
 }
 
-/** Story: Contact only a member who can get this message now / A message about another member needs two adults with no block between them (spec/recipientEligibility.md) */
+/** Story: Contact only a member who can get this message now / A message about another member needs two adults with no block between them (spec/recipientEligibility.md) @throws {never} */
 //@ pure
 export function lawAdultOnlyKindNeverReachesMinor(kind: string, reply: boolean, proactive: boolean, askKind: boolean, teenItem: boolean, others: OtherParticipantFacts[]): boolean {
   //@ ensures \result === true
   return !(outreachPolicy_outreachRequiresAdult(kind) && !outreachPolicy_outreachTeenItemKind(kind)) || recipientVerdict(({ declined: false, known: true, optedOut: false, accountRestricted: false, matchingStopped: false, held: false, onlyWhenAsked: false, notAdult: true, onWatch: false } as RecipientFacts), ({ kind: kind, reply: reply, proactive: proactive, askKind: askKind, teenItem: teenItem } as RecipientSend), others) === "RecipientMinor";
 }
 
-/** Story: Contact only a member who can get this message now / A message about another member needs two adults with no block between them (spec/recipientEligibility.md) */
+/** Story: Contact only a member who can get this message now / A message about another member needs two adults with no block between them (spec/recipientEligibility.md) @throws {never} */
 //@ pure
 export function lawTeenItemStillRefusesABlock(kind: string, others: OtherParticipantFacts[]): boolean {
   //@ ensures \result === true
   return !(outreachPolicy_outreachRequiresAdult(kind) && anyOtherBlocked(kind, others)) || recipientVerdict(({ declined: false, known: true, optedOut: false, accountRestricted: false, matchingStopped: false, held: false, onlyWhenAsked: false, notAdult: true, onWatch: false } as RecipientFacts), ({ kind: kind, reply: false, proactive: false, askKind: false, teenItem: true } as RecipientSend), others) !== "RecipientEligible";
 }
 
-/** Story: Contact only a member who can get this message now / A message about another member needs two adults with no block between them (spec/recipientEligibility.md) */
+/** Story: Contact only a member who can get this message now / A message about another member needs two adults with no block between them (spec/recipientEligibility.md) @throws {never} */
 //@ pure
 export function lawRefusalIsFinal(kind: string, reply: boolean, proactive: boolean, askKind: boolean, declined: boolean, known: boolean, optedOut: boolean, accountRestricted: boolean, matchingStopped: boolean, held: boolean, onlyWhenAsked: boolean, notAdult: boolean, onWatch: boolean, others: OtherParticipantFacts[]): boolean {
   //@ ensures \result === true
@@ -143,47 +143,47 @@ export function lawRefusalIsFinal(kind: string, reply: boolean, proactive: boole
   return !(recipientOwnVerdict(local_2, local_3) !== "RecipientEligible") || recipientVerdict(local_2, local_3, others) === recipientOwnVerdict(local_2, local_3);
 }
 
-/** Story: Contact only a member who can get this message now / The refusal reason names the failed check (spec/recipientEligibility.md) */
+/** Story: Contact only a member who can get this message now / The refusal reason names the failed check (spec/recipientEligibility.md) @throws {never} */
 //@ pure
 export function recipientRefusalReason(verdict: RecipientVerdict): string {
   return verdict === "RecipientEligible" ? "" : verdict === "RecipientDeclined" ? "declined" : verdict === "RecipientUnknown" ? "unknown_member" : verdict === "RecipientOptedOut" ? "opted_out" : verdict === "RecipientAccountRestricted" ? "account" : verdict === "RecipientMatchingNotActive" ? "matching_not_active" : verdict === "RecipientHeld" ? "held" : verdict === "RecipientOnlyWhenAsked" ? "only_when_asked" : verdict === "RecipientMinor" ? "minor" : verdict === "RecipientOnWatch" ? "on_watch" : verdict === "RecipientBlockedPair" ? "blocked_pair" : verdict === "RecipientOtherNotMatchable" ? "other_not_matchable" : verdict === "RecipientOtherHeld" ? "other_held" : "other_on_watch";
 }
 
-/** Story: Contact only a member who can get this message now / The refusal reason names the failed check (spec/recipientEligibility.md) */
+/** Story: Contact only a member who can get this message now / The refusal reason names the failed check (spec/recipientEligibility.md) @throws {never} */
 //@ pure
 export function lawProbeNeedsActiveMatching(reply: boolean, proactive: boolean, others: OtherParticipantFacts[]): boolean {
   //@ ensures \result === true
   return recipientVerdict(({ declined: false, known: true, optedOut: false, accountRestricted: false, matchingStopped: true, held: false, onlyWhenAsked: false, notAdult: false, onWatch: false } as RecipientFacts), ({ kind: "probe", reply: reply, proactive: proactive, askKind: true, teenItem: false } as RecipientSend), others) === "RecipientMatchingNotActive";
 }
 
-/** Story: Contact only a member who can get this message now / The refusal reason names the failed check (spec/recipientEligibility.md) */
+/** Story: Contact only a member who can get this message now / The refusal reason names the failed check (spec/recipientEligibility.md) @throws {never} */
 //@ pure
 export function lawProbeRefusesAvoidedOrStoppedOther(others: OtherParticipantFacts[]): boolean {
   //@ ensures \result === true
   return !others.some((o: OtherParticipantFacts) => o.avoided || (o.present && o.matchingStopped)) || recipientVerdict(({ declined: false, known: true, optedOut: false, accountRestricted: false, matchingStopped: false, held: false, onlyWhenAsked: false, notAdult: false, onWatch: false } as RecipientFacts), ({ kind: "probe", reply: false, proactive: false, askKind: true, teenItem: false } as RecipientSend), others) !== "RecipientEligible";
 }
 
-/** Story: Contact only a member who can get this message now / The refusal reason names the failed check (spec/recipientEligibility.md) */
+/** Story: Contact only a member who can get this message now / The refusal reason names the failed check (spec/recipientEligibility.md) @throws {never} */
 //@ pure
 export function lawOnlyEligibleHasNoReason(verdict: RecipientVerdict): boolean {
   //@ ensures \result === true
   return (recipientRefusalReason(verdict) === "") === (verdict === "RecipientEligible");
 }
 
-/** Story: Contact only a member who can get this message now / Quiet hours hold every send that can wait (spec/recipientEligibility.md) */
+/** Story: Contact only a member who can get this message now / Quiet hours hold every send that can wait (spec/recipientEligibility.md) @throws {never} */
 //@ pure
 export function recipientTimingAllowed(timing: RecipientTiming, quiet: boolean, inWindow: boolean): boolean {
   return timing === "TimingNow" || (!quiet && (timing === "TimingLogistics" || inWindow));
 }
 
-/** Story: Contact only a member who can get this message now / Quiet hours hold every send that can wait (spec/recipientEligibility.md) */
+/** Story: Contact only a member who can get this message now / Quiet hours hold every send that can wait (spec/recipientEligibility.md) @throws {never} */
 //@ pure
 export function lawQuietHoursHoldEveryWaitingSend(timing: RecipientTiming, inWindow: boolean): boolean {
   //@ ensures \result === true
   return !(timing !== "TimingNow") || !recipientTimingAllowed(timing, true, inWindow);
 }
 
-/** Story: Contact only a member who can get this message now / Quiet hours hold every send that can wait (spec/recipientEligibility.md) */
+/** Story: Contact only a member who can get this message now / Quiet hours hold every send that can wait (spec/recipientEligibility.md) @throws {never} */
 //@ pure
 export function lawInterruptionNeedsWindow(quiet: boolean): boolean {
   //@ ensures \result === true

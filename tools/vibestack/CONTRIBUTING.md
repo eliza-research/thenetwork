@@ -2,58 +2,35 @@
 
 Every contributor, person or agent, reads [AGENTS.md](AGENTS.md) in full before any work, and the skill or file its ["Where the rest is"](AGENTS.md#where-the-rest-is) names for the work at hand.
 Starting a project is [README.md, "Quickstart"](README.md#quickstart).
-Everything is built on [the stack](AGENTS.md#the-stack): Node 26, pnpm, VibeLang on Effect for the shell, React for every interface.
+Everything is built on [the stack](AGENTS.md#the-stack).
 
 ## The monorepo
 
-| Path | Holds |
-|---|---|
-| `packages/vibestack/` | the `vibestack` package (`vibestack` and `spec` CLIs, formal/testing/stories/design/eslint/vite/chromium/config exports, and bundled agent assets) |
-| `packages/studio/` | the standalone `vibestack-studio` package (bundled Node server and prebuilt React UI, zero runtime dependencies) |
-| `packages/create-vibestack/` | the `create-vibestack` project scaffolder, bundling `template/` |
-| `template/` | the clean starter workspace (`template/apps/app`, `template/packages/cli`, `template/packages/ui`, `template/packages/design-system`, `template/spec/`) |
-| `examples/` | standalone projects (`examples/order`, `examples/dashboard`, `examples/fullstack`, `examples/assistant`), each consuming `vibestack` as a package; never part of the workspace |
-| `selftest/` | tool self-tests (`selftest/selftest.ts`, `selftest/selftests/docs.ts`, `selftest/selftests/examples.ts`) and spec fixtures (`selftest/fixtures/`); never shipped downstream |
+What each directory holds is in [README.md, "Repository"](README.md#repository), and the workspace's packages in `pnpm-workspace.yaml`.
 
 The specs of every package are in the one tree at the root ([SPEC.md, "One spec tree"](SPEC.md#one-spec-tree));
 [Architecture](#architecture) maps what is generated from what, which test is for what, and the
 budgets and CI.
 
-A package exposes its code only through its root barrel (`"."` in `exports`), plus explicit non-code static assets such as `.css` and `.json`; no code subpaths or wildcards. Import a workspace package by name (or a declared static asset path), never by a code subpath or into its `src/`. Domain code
-does not import React, and a UI package holds no business rules. A shared type lives with the contract that owns it.
+Domain code does not import React, and a UI package holds no business rules. A shared type lives with the contract that owns it.
 
-| Command | Does |
-|---|---|
-| `pnpm dev` | Studio, and every package's `dev` script beside it |
-| `pnpm quick` | the fast local check: types, tests, ESLint and Stylelint, in every package |
-| `pnpm verify` | what CI runs: build, types, tests, browser tests, every `check`, lint, `pnpm analyze` and `pnpm selftest`, which also installs and checks each example |
-| `pnpm all <task>…` | one or more kinds of task in every package: `pnpm all build typecheck test` |
-| `pnpm test:browser` | the browser tests |
-| `pnpm test:models` | every workspace `check`: the root's, which is its owners' too, and Studio's |
-| `pnpm lint` | ESLint and Stylelint (`pnpm lint:js`, `pnpm lint:css` for one) |
-| `pnpm analyze` | Knip (unused files, exports, dependencies), Madge (import cycles) and jscpd (duplicated code) |
-| `pnpm check`, `pnpm gen`, `pnpm build`, `pnpm typecheck`, `pnpm test` | this package's own, here as in every package: at the root, the root project and the tools |
+The commands are the scripts in the root `package.json`; `pnpm all <task>…` runs one or more kinds of task in every package.
 
 Turborepo (`turbo.json`) orders these and skips a task whose inputs it has seen
-([Caching](#caching)), so every command above runs only
+([Caching](#caching)), so every command runs only
 what a change reaches. `check` is never skipped whole: `spec` keeps its own finer cache in `.spec-cache/`, and runs the
 application again each time.
 
 A package joins by having a script named `gen`, `build`, `typecheck`, `test`, `test:browser` or `check`. Its other
 tasks wait for its `gen` and the root's, and its `check` for all of them, since `check` rewrites `gen/`. A package that
 can never own a root spec waits for no root `gen`, so a spec edit leaves its tasks cached: Studio, which has a `spec/`
-of its own, and `@repo/cli`, `@repo/design-system` and `@repo/ui`, which have no `spec/<name>/`; `@repo/ui`'s tests still wait for
-its stories, whose `@model` tags read the root's `gen/`. Studio's tests wait for its page build and are keyed by its
-files and the `selftest/fixtures/` they read, besides the tools every task is keyed by. The root's
+of its own, and `@repo/cli` (`typecheck`), `@repo/design-system` and `@repo/ui`, which have no `spec/<name>/`; `@repo/cli#test`
+and `@repo/ui`'s tests still wait for the root's `gen/` (`apps/app/gen` and `@model` stories). The root's
 `check` rewrites its owners' `gen/` too, so it waits for their tasks: name each owner's in `//#check` of `turbo.json`,
 as `@repo/app`'s are. `pnpm lint:js` on its own needs what `gen` and `typecheck` write (`gen/`, `.vibe/declarations`);
 `pnpm lint` runs them first.
-`pnpm all //#analyze` also runs or restores the application and Studio generators,
-the UI stories and the design theme before analysis reads their outputs.
 
-The `@repo/app#build` task keys its `//#gen` dependency on `template/apps/app/gen/` in `turbo.json`.
-Its other inputs come from `template/apps/app/` and the declared workspace builds. Add any
-new reads outside those inputs to `@repo/app#build` in `turbo.json`.
+Add any new read of the `@repo/app#build` task outside its declared inputs to that task in `turbo.json`.
 
 Pull requests go to `main`, the only long-lived branch; what CI runs on them is in
 [CI](#ci).
@@ -62,21 +39,25 @@ Pull requests go to `main`, the only long-lived branch; what CI runs on them is 
 
 | File | Role |
 |---|---|
-| `packages/vibestack/src/spec.ts`, `packages/vibestack/src/pipeline.ts` | the `vibestack` / `spec` CLI, and the pipeline it runs |
-| `packages/vibestack/src/config.ts` | `vibestack.json` and `package.json#vibestack` configuration (`mode`, `spec.exclude`, `spec.owners`, `cacheDir`, `stages`, `signOff`) |
-| `packages/vibestack/src/doctor.ts`, `packages/vibestack/src/upgrade.ts` | `vibestack doctor [--install-dafny | --install]`, `vibestack init`, `vibestack link`, and `vibestack upgrade` |
+| `packages/vibestack/src/spec.ts`, `packages/vibestack/src/pipeline.ts` | the `vibestack` / `spec` CLI (`check [--only <stage\|owner>] [--frozen] [--skip-tests]`, `init --lang`, `package`, `device`, `compare`, `mutate`, `qa`, `emulate`), and the pipeline it runs |
+| `packages/vibestack/src/config.ts` | `vibestack.json` and `package.json#vibestack` configuration (`mode`, `spec.exclude`, `spec.owners`, `cacheDir`, `stages` including `format` and `audit`, `studio`, `signOff`) |
+| `packages/vibestack/src/doctor.ts`, `packages/vibestack/src/upgrade.ts` | `vibestack doctor [--install-dafny \| --install]` (including polyglot toolchain checks and installers), `vibestack init [--lang <lang>]`, `vibestack link`, and `vibestack upgrade` |
 | `packages/vibestack/src/worktrees.ts` | `vibestack worktrees` and `vibestack clean`: the `.worktrees.json` registry, each worktree's class, and removal |
 | `packages/vibestack/src/parse.ts`, `packages/vibestack/src/review.ts` | literate specs and the review ledger |
 | `packages/vibestack/src/cache.ts`, `packages/vibestack/src/run.ts` | stage caches and bounded tool execution |
 | `packages/vibestack/src/units.ts`, `packages/vibestack/src/simulate.ts` | generation, proof units, simulation and replay |
 | `packages/vibestack/src/util.ts` | source discovery, package fingerprints and citations |
 | `packages/vibestack/src/testing/check.ts` | the `tests` stage and the rules it holds tests to |
-| `packages/vibestack/src/gen/vibe.ts` | `gen/<name>.effect.vibe`, read off the generated TypeScript |
-| `packages/vibestack/src/machine.ts` | `gen/_machine.ts`, a copy in each package's `gen/`: what its generated machines share when the program runs, the proof of an accepted event (`Accepted`, made by `prove`), receipts (`fileReceipt`, `fileDebt`), an instance of a kind with its package's filers (`Bound`), senders (`Sender`, made by `authenticated`), the brand of a secret (`Secret`, made and read by generated code alone) and that of a checked value (`Checked`, given by a spec predicate `valid…`) |
+| `packages/vibestack/src/gen/effect-ts.ts`, `packages/vibestack/src/gen/vibe.ts`, `packages/vibestack/src/gen/store-ts.ts` | canonical `gen/<name>.effect.ts` Effect/Standard Schema adapter, thin `gen/<name>.effect.vibe` shim for VibeLang owners, and zero-Effect `gen/<name>.store.ts` for `runtime: "plain"` |
+| `packages/vibestack/src/gen/dafny.ts`, `packages/vibestack/src/gen/rust.ts`, `packages/vibestack/src/gen/python.ts`, `packages/vibestack/src/gen/solidity.ts`, `packages/vibestack/src/gen/solana.ts` | direct Quint-to-Dafny proof emission, Mode-1 Rust (`gen/<name>.rs`) and Python (`gen/<name>.py`) emitters, Mode-2 Solidity (`I<Name>.sol`, `ConformanceBase.t.sol`, Foundry `replay`) emitter, and Solana (`_spec.rs`, `solana_replay.rs`, `solana_properties.rs`, `solana_spec_meta.json`) emitter |
+| `packages/vibestack/src/targets/` | `TargetBackend` contract (`types.ts`), registry (`index.ts`), and all 8 registered backends (`ts.ts`, `rust.ts`, `python.ts`, `solidity.ts`, `solana.ts`, `solana-idl.ts`, `swift.ts`, `kotlin.ts`) |
+| `packages/vibestack/src/compare.ts`, `packages/vibestack/src/mutate.ts`, `packages/vibestack/src/package.ts`, `packages/vibestack/src/device-native.ts`, `packages/vibestack/src/device-web.ts` | lockstep V1-vs-V2 `vibestack compare`, guard/invariant `vibestack mutate`, cross-target `vibestack package`, and Capacitor/Tauri/UniFFI + web/LAN QR + `/__vibestack/app-dir` `vibestack device` orchestration |
+| `packages/vibestack/src/qa/runners.ts` | pluggable `shell: false` polyglot QA runners (`vitest`, `cargo`, `pytest`, `foundry`, `swift`, `gradle`) and JUnit/JSON parsers |
+| `packages/vibestack/src/machine.ts` | `gen/_machine.ts`, a copy in each package's `gen/`: what its generated machines share when the program runs |
 | `packages/vibestack/src/gen/react.ts` | `gen/<name>.react.ts` (`useMachine`), in a package that depends on React |
 | `packages/vibestack/src/scan.ts` | how a spec's lines are read; imports nothing, so Studio's page uses it too |
-| `packages/studio/` | Standalone `vibestack-studio` package with its own spec, checked by `pnpm --filter vibestack-studio check`: change `packages/studio/spec/`, then its shell in `packages/studio/src/`. Builds a prebuilt SPA (`dist/page/`) and a single bundled server (`dist/server.mjs`) with zero runtime dependencies; resolves Vite preview dynamically from the target project and delegates `check`/`accept` to the target project's `spec` |
-| `packages/create-vibestack/` | The `create-vibestack` scaffolder (`packages/create-vibestack/src/cli.ts`), bundling `template/` and fetching `examples/` on demand |
+| `packages/studio/` | Standalone `vibestack-studio` package with its own spec, checked by `pnpm --filter vibestack-studio check`: change `packages/studio/spec/`, then its shell in `packages/studio/src/`. Resolves Vite preview dynamically from the target project, steps non-TS specs through `<cacheDir>/oracle/`, reads `vibestack.json#studio` commands, and delegates `check`/`accept` to the target project's `spec` |
+| `packages/create-vibestack/` | Modular multi-target scaffolder (`packages/create-vibestack/src/cli.ts`, `plan.ts`, `compose.ts`, `external.ts`, `skeletons/`, `modules/`), bundling `template/` for default omakase and fetching `examples/` on demand |
 | `packages/vibestack/src/prove.ts` | proves one unit: checks and splices the proof file, runs LemmaScript and `dafny audit`, verifies again with every assertion isolated each definition that fails, and alone every postcondition a failing one could hide |
 | `packages/vibestack/src/proof/lib.dfy` | the library proof files call |
 | `packages/vibestack/src/std/` | specs that ship with the tools, which any spec may import, each with its proof file |
@@ -84,11 +65,11 @@ Pull requests go to `main`, the only long-lived branch; what CI runs on them is 
 | `packages/vibestack/src/explore.ts` | the `explore` stage and `spec explore`: serves a package's page with its app script, runs Bombadil on it, and replays and removes a saved run |
 | `packages/vibestack/src/conformance.ts` | the comparing: journeys, deterministic model-based path planning (`planModel`), malformed-input probes, walks, receipts against the events the spec accepted (`receiptProblem`), shrinking and replay; copied into `gen/` for a driver's types |
 | `packages/vibestack/src/testing/` | what packages import via `vibestack/testing*`: `project()` (the Vitest configuration), the property-test generator, `effectDriver`, `planModel`, `runModel` |
-| `packages/vibestack/src/stories/`, `packages/vibestack/src/design/` | generated stories and their tests; design tokens and their lint rules. The design project module in [`vibestack/design/project.ts`](vibestack/design/project.ts) builds or checks several token directories in one process |
+| `packages/vibestack/src/stories/`, `packages/vibestack/src/design/` | generated stories and their tests; design tokens and their lint rules. The design project module in [`packages/vibestack/src/design/project.ts`](packages/vibestack/src/design/project.ts) builds or checks several token directories in one process |
 | `packages/vibestack/src/eslint.ts` | `withWorkspaceBarrels` and `vibestackConfig`: ESLint rules enforcing barrel-only workspace `exports` and imports plus a reusable downstream preset |
-| `packages/vibestack/src/vite.ts` | `vibestack/vite`: composable Vite dev plugins (`vibestackVite`, `vibelangHmrGuard`, `designTokens`, `mobileHmr`) for Fast Refresh, live token CSS HMR, and mobile WebView resilience |
-| `packages/vibestack/src/alchemy.ts` | `vibestack/alchemy`: zero-dep Node 26 helpers for Alchemy v2 (`resolveStage`, `assertStageGuard`, `hashAssetDirectory`, `verifyDeploymentEndpoints`, `createR2BucketClient`, `makeR2BucketObjects`) |
-| `packages/vibestack/src/formal.ts` | `vibestack/formal`: `check`, `conformance`, `explore`, `precomputeSimulations`, `prepareSimulationReceipts`, `readSpecs`, `withFormalCache`, `show` |
+| `packages/vibestack/src/vite.ts` | `vibestack/vite`: composable Vite dev plugins for Fast Refresh, live token CSS HMR, and mobile WebView resilience |
+| `packages/vibestack/src/alchemy.ts` | `vibestack/alchemy`: zero-dep Node 26 helpers for Alchemy v2 |
+| `packages/vibestack/src/formal.ts` | `vibestack/formal` |
 | `packages/vibestack/src/gen.ts` | the translator: reads what a module imports and defines |
 | `packages/vibestack/src/gen/types.ts` | everything decided by a type |
 | `packages/vibestack/src/gen/print.ts` | expressions |
@@ -100,32 +81,23 @@ Pull requests go to `main`, the only long-lived branch; what CI runs on them is 
 | `selftest/selftest.ts`, `selftest/fixtures/` | the tool selftest and the specs it uses besides the order example |
 | `selftest/selftests/docs.ts`, `selftest/selftests/examples.ts` | the docs and standalone example selftests, and helpers in `selftest/` |
 
-Node runs all of it directly; `pnpm build` builds `packages/vibestack`, `packages/studio`, and `packages/create-vibestack`.
+Node runs all of it directly.
 
 `check(root)` returns `{ ok, results, next, wrote }`, and `spec check --json` prints each result as one line of JSON as
-soon as it is reported, then that object as its last line. Each result has `ok`, `stage` (a stage, or `skipped`),
-`summary`, `detail` and, when it concerns them, `where` and `rules` (each rule as `{ file, key }`); `next` is the line the
+soon as it is reported, then that object as its last line. `next` is the line the
 command line ends with; `wrote` holds the files the check wrote itself, a driver it began or a counterexample it saved,
 each with its text, by its path from the root in the JSON, so that `spec watch` takes only a later edit of one for a
 change to check again. `pnpm selftest` builds scratch projects from this project's spec or from `selftest/fixtures/`,
-breaks one thing at a time and asserts which stage catches each. It runs as five cached tasks, each keyed by what its tests
-read: `selftest:docs` the documents against every file they can name, `selftest:examples` each standalone example
-against its own files and the tools. `selftest:tools:a` and `selftest:tools:b` build scratch projects from the order
-example and fixtures. `selftest:tools:rest` also packs and tests the published packages (`vibestack`, `vibestack-studio`,
-`create-vibestack`), so app manifest changes and changes under `template/` or `packages/` invalidate its isolated CI run. The first two each run one shard of the kinds of mistake, the
-`describe` named `in shard a` or `in shard b` in `selftest/selftest.ts`. The third runs the remaining tool tests there.
-Changes to either docs or standalone example test code keep the tool shards cached. Keep the longest tests spread over the three.
-Changes to the root README rerun the docs and packaged tool checks.
-The two suites of the tools, the command line and each kind of mistake, run side by side under one parent, each at most four tests at a time. The order project the
-edits copy and a few long checks of fixtures are shared projects: each starts with the tool runs (`action-*` entries)
-earlier selftests kept in `.cache/selftest/.spec-cache` and leaves its own there; entries unused for a week are pruned.
+breaks one thing at a time and asserts which stage catches each. Its tasks, and what each is keyed by, are the
+`selftest` scripts in `package.json` and their entries in `turbo.json`. Keep the longest tests spread over the shards.
+The order project the edits copy and a few long checks of fixtures are shared projects: each starts with the tool runs (`action-*` entries)
+earlier selftests kept in `.cache/selftest/.spec-cache` and leaves its own there.
 A test that observes a tool really running uses a scratch project of its own, which starts empty.
 Scratch dependency installs clone package files when the filesystem supports it and copy them otherwise. Both methods leave the shared store's hardlink metadata stable while parallel checks observe an installed verifier.
-`pnpm selftest` runs all five through Turborepo, side by side, as `pnpm verify` does. Each of the three
-`selftest:tools` processes bounds its own tests and tools to the machine and checks the order project once for itself,
-so three at once ask about three times what one does: on a machine too small for that,
+Each `selftest:tools` process bounds its own tests and tools to the machine and checks the order project once for itself,
+so several at once ask about that many times what one does: on a machine too small for that,
 `pnpm selftest --concurrency=1` runs one shard at a time. What a change to the
-tools owes it, and the sync skill, is in [AGENTS.md, "Definition of done"](AGENTS.md#definition-of-done).
+tools owes it is in [AGENTS.md, "Definition of done"](AGENTS.md#definition-of-done).
 
 For phase timings, pass `--timings` to `spec check`, or subscribe to the Node diagnostics channel `vibestack:check:phase` before running `spec check`.
 Each message has `root`, `checkStartedAt` (Unix milliseconds), `phase`, `event` (`start` or `end`) and
@@ -136,15 +108,26 @@ unwinds. If the process is interrupted, only events already delivered are availa
 and exit code still come from its normal output. Keep subscribers' output outside the project and catch
 errors in subscribers, since Node reports a thrown subscriber error as an uncaught exception.
 
+### Polyglot owners
+
+`vibestack emulate audit --json` scans configured owners and their language
+specific source files for outbound services. Bind service URLs at the shell
+boundary and register emulators in `emulators/manifest.json`. Rust and Python
+owners with a manifest also get generated helpers for namespacing and emulator
+control. Captured traffic is redacted before it is written to disk.
+
+`vibestack qa plan --changed --json` and `vibestack qa run --changed --json`
+work from the spec citations in an owner's tests. The tool chooses Vitest,
+Cargo, pytest, Foundry, Swift, or Gradle for the owner, hashes the cited code,
+local dependencies and toolchain inputs, and writes receipts under
+`.cache/qa/`. See the [command reference](README.md#commands) for filters.
+
 ## Releasing
 
 Set the matching `version` in `packages/vibestack/package.json`, `packages/studio/package.json`, and
 `packages/create-vibestack/package.json`, merge to `main`, and push the tag `v<version>` from it.
-`.github/workflows/release.yml` verifies all three package versions match the tag, runs `pnpm build`,
-runs the remaining shard prerequisites and `pnpm selftest --only --concurrency=1` with the CI cache keys,
-packs tarballs for `vibestack`, `vibestack-studio`, and `create-vibestack`, and attaches both versioned
-(`*-<version>.tgz`) and unversioned (`*.tgz`) tarballs to the GitHub Release for that tag so both pinned
-release URLs and `/releases/latest/download/*.tgz` URLs resolve cleanly.
+`.github/workflows/release.yml` does the rest, attaching versioned and unversioned tarballs to the GitHub Release
+for that tag so both pinned release URLs and `/releases/latest/download/*.tgz` URLs resolve.
 (The unscoped `vibestack` name on npm belongs to an unrelated package, so releases are distributed via GitHub Releases.)
 Projects install or adopt Vibestack as [README.md, "Add to an existing project"](README.md#add-to-an-existing-project) says.
 ## Architecture
@@ -158,10 +141,8 @@ shell applies events through `Machine` or the generated Effect adapter.
 
 ### Sources and generated files
 
-Every root spec module is generated into the root's `gen/`. Modules owned by
-`apps/<name>` or `packages/<name>`, and the modules they import, are also
-written into that owner's `gen/`; packages import their own generated files.
-See [SPEC.md, "One spec tree"](SPEC.md#one-spec-tree).
+Every root spec module is generated into the root's `gen/`, and into its
+owner's ([SPEC.md, "One spec tree"](SPEC.md#one-spec-tree)).
 
 | Source | Output | Written by; kept in Git |
 |---|---|---|
@@ -171,16 +152,12 @@ See [SPEC.md, "One spec tree"](SPEC.md#one-spec-tree).
 | `src/**/*.schema.{ts,vibe}`, `src/**/*.contract.{ts,vibe}`, the `Schemas` of each `gen/*.effect.vibe` of the package's own areas | `.cache/generated/tests/` | `packages/vibestack/src/testing/generate.ts`, before each package test run on `project()`; no |
 | Component props and `*.meta.tsx` | Stories, catalog and interaction/accessibility tests in `generated/stories/` | `packages/vibestack/src/stories`; no |
 | `template/packages/design-system/tokens.json` | Theme CSS in `template/packages/design-system/generated/` | `packages/vibestack/src/design`; no |
-| `packages/vibestack/src/` | Packaged `vibestack` / `spec` CLI and typed subpath exports in `dist/` | `pnpm build`; no, included in the package |
-| `packages/studio/` | Standalone `vibestack-studio` server (`dist/server.mjs`) and prebuilt UI (`dist/page/`) | `pnpm build`; no, included in the package |
 | The review | `spec/lock.json` | `spec check` once every other stage passes, or `pnpm accept` with `"signOff": true`; yes |
 | A journey or walk that disagrees with the application | `test/counterexamples/<name>/` | `traces`; yes, replayed before later walks |
 | An exploration that broke a property | Bombadil's run of the page in `test/__traces__/bombadil/` | `explore` (`packages/vibestack/src/explore.ts`); no, replayed first and removed once it breaks nothing |
 
 The adapter and driver types read the generated model; `traces` uses events
-found by the simulator; property tests read schemas and contracts. Generated
-outputs are never edited by hand. A driver reaches the real application and
-imports `gen/` only as types, so it does not compare the model with itself.
+found by the simulator; property tests read schemas and contracts.
 
 ### Caching
 
@@ -266,7 +243,7 @@ so each `spec` process, Studio's checks, Turborepo's tasks and the tests and
 drivers they run included, compiles only the code that changed.
 
 An integration checking disposable project directories can import `check`
-and `withFormalCache` from [`vibestack/formal`](vibestack/formal.ts). Run
+and `withFormalCache` from [`vibestack/formal`](packages/vibestack/src/formal.ts). Run
 `await withFormalCache(cacheDirectory, () => check(projectDirectory))`
 in the same Node process. Use a persistent cache directory writable only
 by trusted runs. It holds
@@ -298,8 +275,13 @@ Turborepo caches `gen`, `build`, `typecheck`, tests, selftest and lint according
 to `turbo.json`. When a legacy generation config excludes proof paths, the
 task entry point includes the spec ownership layout and any Markdown under
 those proof-named directories in the generation key. Dependent task keys
-follow these changes. The task entry point fingerprints Node, VibeLang, Dafny, Z3
-and their runtime files before Turbo hashes its inputs. A build can run
+follow these changes. The task entry point fingerprints Node, Dafny, Z3, and only the active
+targets' toolchains (`TargetBackend.fingerprint` in `toolchain.ts`, stamping
+VibeLang only for `vibelang` owners and delegating to Rust/Python/Solidity/Solana
+backends without invalidating default TS/VibeLang cache keys). `gen-fast.ts`
+(manifest v3) resolves arbitrary `spec.owners` directories and polyglot
+lockfiles (`Cargo.lock`, `uv.lock`, `foundry.toml`, `Anchor.toml`,
+`Package.swift`) with per-target `fastStamps`. A build can run
 without the verifier. Its task key records missing verification tools,
 and a proof still requires them. What it reads of an
 installed file, and Dafny's version, is remembered across processes in
@@ -308,20 +290,18 @@ device, inode, size and modification and change times stay the same, so an
 unchanged toolchain is not read again, nor Z3 asked its version. A check
 reads those times of Dafny's installation once, and reads them again after each
 run of Dafny, so a result is not remembered when the verifier was installed
-again during the run. The template install generates locally with `gen --if-valid`.
+again during the run. The monorepo root's `prepare` script generates locally with `gen --install`.
 The install command runs its listed root prerequisite tasks together before generation.
 The tooling package sets `--skip-gen-on-pack` in its prepare script. A
 `pnpm pack` still builds the CLI and Studio. It skips the application's
 generated models, which the tools' tarball does not contain.
-The three tool selftest jobs in `ci.yml` run only the listed `vibestack#build` task and generate their scratch
-projects on demand. The packaged CLI test rebuilds from a clean copy of the
+The packaged CLI test rebuilds from a clean copy of the
 workspace. The nightly check builds the tools during install and generates the
 application in its nightly task graph. Other GitHub Actions jobs use the same strict root
 `gen` task as verification, so a successful install warms the task cache. A failed generation leaves the
 remaining checks runnable and is retried by verification. Generated stories,
 browser build artifacts, compiler declarations and successful test receipts
-are restored with their owning task. `check` is never skipped whole: its
-`driver:` programs run the real application in `traces` every time. Standalone examples install and check separately, with `--frozen`, so an example whose committed `spec/lock.json` misses a review fails. The selftest keeps a complete passing run for each example
+are restored with their owning task. Standalone examples install and check separately, with `--frozen`, so an example whose committed `spec/lock.json` misses a review fails. The selftest keeps a complete passing run for each example
 under its own inputs and the shared toolchain and sources. After an edit to one example, the other examples
 can reuse their passing runs. Use `pnpm selftest:examples` to run every install and check directly.
 
@@ -358,34 +338,23 @@ documents and the order example: `@repo/site#repository` in `turbo.json` lists t
 once, its build and tests wait on it, and its build refuses a file it reads from outside
 the site and its workspace dependencies that the list leaves out.
 
-The spec cache retains recent branch and profile results for 30 days within
-the larger of 256 MiB and three times what a check uses, evicting the oldest
-unused results first. A check's own entries are preserved. A checkout's first
+The spec cache's limits are `collectGarbage`'s in `packages/vibestack/src/cache.ts`. A checkout's first
 check starts from the entries the repository's main worktree keeps, cloned
 where the disk can and copied elsewhere: an entry is named by everything that
 decides it, and a tool's output is kept relative to the checkout, so an entry
-made in another checkout is the one this checkout would make. Each entry's
-first line says how it was keyed: its stage, its subject (a unit, a package, a
-tool run on named inputs), when it was written, and each part of its key by
-name, a long part by its digest. `vibestack cache why [--json]` pairs each
+made in another checkout is the one this checkout would make. `vibestack cache why [--json]` pairs each
 entry with the nearest earlier one for the same subject and names the parts
 that differ, down to a value inside a part that is JSON, such as the
 verifier's version, so a result produced again can be explained. Proof
 identity covers the verifier and solver contents, so moving an identical
 installation does not invalidate it and replacing an executable with the same
 version does. The solver is chosen in a fixed order (`solverCandidates` in
-`toolchain.ts`): one bundled with the Dafny in use, which is the managed one
-`vibestack doctor --install-dafny` installs and CI proves with, then the Z3
-installed beside Dafny's launcher, as Homebrew installs it, then the one the
-PATH finds; `vibestack doctor` names the one in use. A Dafny that cannot say
+`toolchain.ts`); `vibestack doctor` names the one in use. A Dafny that cannot say
 its version has no identity, and nothing is proved or kept under one that
 names none. A run of a tool is keyed by none of the tools' code but by
 `ANSWERS` in `action.ts`, the version of what a kept run holds, so a change to
-the tools that leaves the Dafny alone verifies nothing again. Raise it with any
-change to what a kept run holds: a selftest records the digest of the code
-that decides it, all of `action.ts` and `run.ts` but the declarations that only
-find, schedule, watch and stop programs (`SCHEDULING` in `cache.ts`), and fails
-on any change to that code until the digest is recorded again. Tests, drivers
+the tools that leaves the Dafny alone verifies nothing again.
+Tests, drivers
 and explorations are keyed by the verifier too,
 since they may run proofs, as Studio's do. A process that
 outlives a reinstall, as `spec watch` does for the generation it runs
@@ -405,36 +374,13 @@ simulation also depends on the bytes of Quint's installed Rust evaluator. A
 run that installs its evaluator can produce a result; the next run records it
 against the installed binary. The task runner supplies the evaluator fingerprint
 to simulation-capable tests and selftests, leaving generation, builds and
-typechecks reusable before and after installation. Turbo passes `QUINT_HOME`
-to tasks so they use the selected evaluator. Its bytes determine the fingerprint.
+typechecks reusable before and after installation.
 In CI, a Turborepo cache entry is
 kept for seven days after its last hit, which the run summary names.
 
-The shared Dafny library is a direct input of the tool package build and the
-Studio tests that run proofs. An edit to that library leaves the application
-build keys unchanged.
-
 ### Seeds and budgets
 
-`packages/vibestack/src/testing/profile.ts` is the one source of the fixed profiles:
-
-| Invocation | Values per property and maximum driver walks | Seed | Seconds exploring each page |
-|---|---:|---:|---:|
-| normal local checks and every pull request or push | 1,000 | 1 | 60 |
-| `pnpm all check -- --nightly` | 20,000 | 2 | 300 |
-
-A driver's `options.walks` can impose a smaller maximum for an expensive
-journey. Quint mixes the selected profile's seed into its model-derived
-seeds. The nightly command always performs fresh verification; it does not
-reuse an earlier nightly pass. `FUZZ_RUNS` and `FUZZ_SEED` do not configure
-these checks. A failing property prints its fixed-profile replay command;
-a driver's shrunk counterexample is saved and replayed on every later run
-([SPEC.md, "Conformance"](SPEC.md#conformance)).
-
-Exploring a page is bounded by time, Chrome's start included, not by a
-count, and Bombadil takes no seed: two runs try different actions. What a
-failing exploration found is saved and replayed instead
-([SPEC.md, "Exploring the page"](SPEC.md#exploring-the-page)).
+`packages/vibestack/src/testing/profile.ts` is the one source of the fixed profiles.
 
 ### Which test, for what
 
@@ -451,12 +397,9 @@ failing exploration found is saved and replayed instead
 | Property | What a schema or declared contract promises for generated values | Generated from `src/link.contract.ts` and other `*.schema.*` or `*.contract.*` files, and from the `Schemas` of each `gen/<name>.effect.vibe` |
 
 A generated test asserts its schema or contract, never a recorded result of
-its implementation. A schema without a derivable generator is reported; a
-module yielding no tests fails its package's test run with the reason.
-Effect's `Arbitrary` produces valid values: a driver's `receive` checks
-malformed events, and journeys cover other invalid inputs that matter.
-Disabled/loading stories test refusal of clicks and keys. Tests do not
-compare screenshots.
+its implementation. Effect's `Arbitrary` produces valid values: a driver's
+`receive` checks malformed events, and journeys cover other invalid inputs
+that matter. Disabled/loading stories test refusal of clicks and keys.
 
 ### What a green check means
 
@@ -468,98 +411,58 @@ compare screenshots.
 | Runtime tested | The journeys, properties, conformance walks and explorations that ran passed | Untested inputs |
 | Not verified | Effects, timing or third parties outside test coverage | An assurance about those behaviors |
 
-Asynchronous Effect programs are tested, not proved. Each `proof` line says
-how many obligations are proved and how many are simulated only.
+Asynchronous Effect programs are tested, not proved.
 
-ESLint enforces workspace barrel exports (`barrel/exports` on workspace
-`package.json` manifests, including `publishConfig.exports`, and
-`barrel/no-subpath-imports` on code files, via `withWorkspaceBarrels` and
-`vibestackConfig` in `packages/vibestack/src/eslint.ts` with `allowExports` / `allowImports` ratchets for
-adopting repositories) and the stack boundaries, and in `template/apps/` and
-`template/packages/` the code rules of AGENTS.md, "Writing code": no comment but a spec
-citation or tool directive, no effect hook, timer or `console`, and no inline
-config but a reasoned `eslint-disable` of another rule. `commented` and
-`scheduled` in `eslint.config.js` give each file that still breaks them the
-count it may keep; one more fails, and cleaning a file lowers or deletes its
-entry. Given `eslint-plugin-react-refresh` as `refresh`, `vibestackConfig`
-also holds each `.tsx` module of the project's own code, outside `test/`,
-to exporting components only (`react-refresh/only-export-components`), so
-that Fast Refresh keeps a component's state across an edit instead of
-reloading the page. Knip finds unused files, exports and dependencies,
-reading `.vibe` and `.vibex` through VibeLang's compiler. Madge checks cycles in `.ts` and `.tsx` imports. jscpd fails on any
-duplicated block of code outside the examples and test fixtures. Their
-configured scopes are in `knip.config.js`, `.madgerc`, `.jscpd.json` and
-`eslint.config.js`.
+ESLint enforces workspace barrel exports (via `withWorkspaceBarrels` and
+`vibestackConfig` in `packages/vibestack/src/eslint.ts`) and the stack
+boundaries, and in `template/apps/` and `template/packages/` the code rules of
+AGENTS.md, "Writing code". `commented` in `eslint.config.js` (and optional `scheduled` in `vibestackConfig`)
+gives each file that still breaks them the count it may keep; one more fails.
+`vibestackConfig` also holds each `.tsx` module of the project's own code,
+outside `test/`, to exporting components only, so that Fast Refresh keeps a
+component's state across an edit instead of reloading the page. Knip finds
+unused files, exports and dependencies. Madge checks import cycles. jscpd fails
+on duplicated code. Their configured scopes are in `knip.config.js`,
+`.madgerc`, `.jscpd.json` and `eslint.config.js`.
 
 ### CI
 
-| When | Runs |
-|---|---|
-| Pull request or push to `main` | `verify` runs build, types, tests and browser tests with up to four concurrent Turbo tasks on the four-core hosted runner and `--continue=dependencies-successful`; once they pass, every check with `--frozen`, so a pull request whose `spec/lock.json` misses a review fails instead of recording it in the runner's checkout, runs beside ESLint, Stylelint, Knip, Madge, jscpd and the docs and examples self-tests. If a task before them fails, the checks are skipped and the root tasks run after it, each where its own dependencies passed. In parallel, `selftest-a`, `selftest-b` and `selftest-rest` run the three tool self-test tasks. |
-| Nightly | Every check fresh under the fixed nightly profile; saved counterexamples become a pull request into the branch the run checked, or the default branch for a tag run. Beside it, the three `selftest:tools` tasks without the selftest's shared tool runs |
-| A `v*` tag (`release.yml`) | Version check across `packages/vibestack`, `packages/studio`, and `packages/create-vibestack`, `pnpm build`, the prerequisites and `pnpm selftest --only --concurrency=1` read from the shared cache, and versioned plus unversioned `.tgz` tarballs attached to a GitHub release |
+`.github/workflows/ci.yml` runs on each pull request and push to `main`,
+`fuzz.yml` nightly and `release.yml` on a `v*` tag. CI runs every check with
+`--frozen`, so a pull request whose `spec/lock.json` misses a review fails
+instead of recording it in the runner's checkout.
+
+The `changes` job routes documentation-only changes through `verify-docs`
+and selects the TypeScript, Rust, Python, Web3, native, and differential
+checks for other pull requests. Alongside the Node examples, Rust and
+Python jobs check `examples/rust-game` and `examples/python-llm` with their
+native toolchains. Nightly CI runs deeper differential checks across Quint,
+TypeScript, Rust, and Python, plus Web3 and macOS native jobs.
 
 This repository runs its root specs in the ordinary check. Consumer
 workflows can reuse `lalalune/vibestack/.github/actions/setup@vX` and invoke
 `pnpm exec spec ci precompute-simulations` across four simulation jobs that
-balance modules across shards with longest-processing-time bin-packing (using
-structural complexity by default, or an optional `--weights <json>` map, with
-`--list` to inspect the assignment). Each
-shard can fill gaps in its restored spec cache from a previous run of the same
-shard layout and lockfile. When a pull request starts native simulations, it
-can also read that shard’s published receipts from the push to its exact base
-commit while ordinary verification runs. Queued models can reuse receipts
-that arrive before they start. A missing or unavailable archive leaves the
-ordinary computation running. When the shard produces new simulation
-aggregates, it saves its certified snapshot for later runs, even if a rule
-failed. A late import only needs another save when its final snapshot has
-no visible cache with the same content fingerprint. It also
-transfers the available receipts to the ordinary check and reports failures.
-The check keeps its restored receipts, imports missing keys on which the shards
-agree, and computes the rest.
+balance modules across shards (by structural complexity by default, or an
+optional `--weights <json>` map, with `--list` to inspect the assignment), as
+the `vibestack-precompute-simulations` job in `ci.yml` does.
 
-In the canonical `ci.yml` workspace, simulation precompute installs the root
-tool workspace's production dependencies. The root prepare script leaves
-application builds and generation to verification.
+Each run's budget is in [Seeds and budgets](#seeds-and-budgets).
 
-Each row's budget is in [Seeds and budgets](#seeds-and-budgets). A failing
-run keeps `test/counterexamples/` and `test/__traces__/`, where a broken
-exploration is, as an artifact.
-The run summary lists Turbo task times, cache status and exit codes.
-
-Each run installs Dafny from its pinned release, checked against its SHA-256,
-and restores pnpm's store, Quint's evaluator, and what the job adds to: a `selftest-*` job the selftest's shared
-tool runs, any other the spec cache of the root, each workspace package and each example. The key is of the job, the
-lockfile and the commit. A job tries both key layouts for its own name and current lockfile, then tries the current
-layout for another lockfile. Selftest jobs on pull requests first try an archive for that pull request and lockfile.
-A successful replay of the entire fixture task can reuse that archive when setup leaves the cached evaluator intact.
-Fixture jobs restore their pull request’s Turbo archive before the shared fallback. A full replay keeps that archive when the cached files stay unchanged and no files need pruning. Turbo refreshes its checkout-specific restore manifests locally.
-Each entry is named by the tools and inputs that produced it, so a job reads only the entries that still apply.
-Nightly jobs restore the pinned Quint evaluator and run with fresh verification
-results.
-The default branch's `verify` job publishes the pnpm store after the frozen
-install. All jobs can restore it by the same lockfile key. This cache holds
-public packages only because fork pull requests can read it.
+Each `selftest:tools:a..f` task waits only for `vibestack#build`, and
+`selftest:tools:rest` waits for the three packaged builds (`vibestack`,
+`vibestack-studio`, `create-vibestack`); in CI, the `verify` matrix runs the
+core builds, typechecks, tests, static checks and spec checks in parallel.
+The pnpm store cache holds public packages only because fork pull requests
+can read it.
 Turborepo shares task results through the private Cloudflare/R2 cache.
-The task entry point disables Turbo telemetry. On a shared machine, each `selftest:tools` task waits for the root and
-Studio tests. In CI, the verify job owns those integration tests. Each dedicated shard runs with Turbo's
-`--only` after setup has built the toolchain. Its cache key covers its own declared source inputs.
-CI verification installs the headless shell for Playwright. An exploration
-or replay that runs Bombadil installs full Chromium on first use. CI shard A
-installs full Chromium when its Bombadil journey runs. Its nightly job installs
-it during setup. The other tool shards run without a browser. Release installs
-both browsers during setup.
-Release runs the prerequisite tasks once, then uses the same isolated shard keys as CI.
 Pull requests read shared results; only branch pushes receive the publishing
 credential, protected by the `turbo-cache-publish` environment's branch
 policy. A pull request keeps its own Turborepo results in the GitHub cache
-instead, which only that pull request reads, so its next push reuses them. Newer commits replace an older run of the same pull request.
+instead, which only that pull request reads, so its next push reuses them.
 When `TURBO_TOKEN` is unavailable, CI uses Turborepo's local cache. Branch
 pushes also restore and save that cache in GitHub Actions, so a new
 repository can reuse completed tasks before configuring a remote cache.
-A job restores only the Turborepo results a job of its name saved.
-Pushes to one branch run one at a time. A run that has started finishes and
-shares its completed tasks through the cache, and the newest pushed commit
+Pushes to one branch run one at a time, and the newest pushed commit
 replaces any run still waiting. Re-run a specific commit when you need the
 results for that revision; a re-run starts at once.
 Local `pnpm` task commands read the operator's cache credential from

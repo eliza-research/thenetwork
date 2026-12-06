@@ -32,7 +32,7 @@ import {
   type ScoreComponents, type StructuredTagRecord, type TagLaneContext, type TopOneSuggestionState, type VampireTelemetry, type VenueFeedbackReport, type VenueLLMRerankResult, type VenueNoiseLevel, type VenuePriceTier, type VenueRecord,
   type VenueRejectionReason, type WorkEmailIntroRequest, type WorkIntroState, type WorkVideoMeetingRequest, type WorldSnapshot,
 } from "@thenetwork/core";
-import { reliabilityEvidenceMoreRestrictive, type MemberReliabilityChange, type ReliabilityChangeKind } from "./member-reliability.ts";
+import { reliabilityEvidenceMoreRestrictive, reliabilityTierOf, type MemberReliabilityChange, type ReliabilityChangeKind } from "./member-reliability.ts";
 import {
   attention, classifyEmptyStateRemedy, CONTRIBUTOR_ROLES, DEFAULT_ATTENTION, existingFriendPlanPairValues, friendsKit, JudgeCache, localEmbed, networkPack, plans, resolveConfig, resolvePlans, seatFills, spendTierRank,
   type AskRecord, type EmptyStateRemedy, type EmptyStateRemedyOptions, type EngineAsk, type EngineConfigInput, type EngineDeps, type EngineInput, type EngineProposal, type FeedbackRecord, type InteractionRecord, type MatchingRunLog,
@@ -175,7 +175,7 @@ import {
 import { brandOf, buildBringAFriendInviteCopy, copy, copyFor, isSpanishText, timezoneLabel, type Copy, underMinAgeDeclineEs, whenPhrase } from "./copy.ts";
 import {
   confirmBeforeCommitRequired, firstNoShowStrikes, lateCancel24hStrikes, lateCancel4hStrikes,
-  reliabilityEffectiveStrikes, reliabilityTier, repeatNoShowStrikes, reportRestrictsMatchingV2,
+  repeatNoShowStrikes, reportRestrictsMatchingV2,
 } from "../../core/src/generated/qualityAndLeague.ts";
 import { APPS, type AppId, type AppInfo } from "../../platform/src/apps.ts";
 import { lowestAge } from "../../platform/src/age.ts";
@@ -1140,6 +1140,7 @@ interface Opp {
   format?: Format; via?: MemberId;
   /** The stage it was in when it closed, and why (console). */
   closedFrom?: string; closedReason?: string;
+  forgetAfterMeeting?: true;
   minorKnew?: true;
   teenRuleAt?: number;
   sameDay: boolean;
@@ -1368,6 +1369,10 @@ export const arrivalRelayDeliveryPrefix = "meetup-arrival-relay:";
 
 export function replacementProbeKey(oppId: string, memberId: MemberId): string {
   return `${replacementProbePrefix}${oppId}:${memberId}`;
+}
+
+export function nonVideoWorkIntro(o: { workIntro?: Pick<WorkIntroState, "channel"> }): boolean {
+  return Boolean(o.workIntro && o.workIntro.channel !== "ScheduledVideo");
 }
 
 export function bookedReminderKind(id: string): BookedReminderKind | undefined {
@@ -1851,7 +1856,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     this.noteHandledReply(member);
   }
 
-  photoMemberHeard(id: MemberId): void {
+  signedMemberHeard(id: MemberId): void {
     if (!this.record(id) || this.declinedIds.has(id)) return;
     const member = this.member(id);
     if (member.optedOut || member.account) return;
@@ -3018,7 +3023,8 @@ export class ConsentNetwork implements NetworkUnderTest {
         if (!toldOthers || !booked || o.meetingAt === undefined || o.meetingAt <= now) { this.opps.delete(oid); continue; }
         o.participants = o.participants.filter(x => x !== id);
         if (o.requester === id) o.requester = undefined;
-        kept.add(oid);
+        if (o.stage === "closed") o.forgetAfterMeeting = true;
+        else kept.add(oid);
       }
       o.alternates = o.alternates.filter(x => x !== id);
       for (const set of [o.primed, o.contacted, o.reminded, o.feedbackFrom]) set.delete(id);
@@ -5825,7 +5831,7 @@ export class ConsentNetwork implements NetworkUnderTest {
   }
 
   private isNonVideoWorkIntro(o: Pick<Opp, "workIntro">): boolean {
-    return Boolean(o.workIntro && o.workIntro.channel !== "ScheduledVideo");
+    return nonVideoWorkIntro(o);
   }
 
   private isScheduledVideoOpp(o: Pick<Opp, "workIntro">): boolean {
@@ -6961,8 +6967,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     const when = whenPhrase(o.meetingAt, o.meetingTimeZone ?? this.cityTz());
     const { text: baseText, fallback: baseFallback } = this.revealCopy(o, id, others, where, when, unchangedRoster, whereBase);
     const currentReliability = this.memberReliability(m, this.ctx.snapshot().reliability?.[id]);
-    const effStrikes = reliabilityEffectiveStrikes(currentReliability.strikes ?? 0, currentReliability.completedSinceLastNoShow);
-    const relTier = reliabilityTier(effStrikes, !!currentReliability.provisionalNoShow);
+    const relTier = reliabilityTierOf(currentReliability);
     const confirmSuffix = confirmBeforeCommitRequired(relTier) ? ` ${this.copy.confirmBeforeCommit(when, whereBase)}` : "";
     const text = baseText + confirmSuffix;
     const fallback = baseFallback + confirmSuffix;
@@ -9601,6 +9606,14 @@ export class ConsentNetwork implements NetworkUnderTest {
       } else this.send(m, d.body, d.meta, d.kind, d.o);
     }
     for (const o of [...this.opps.values()]) this.advance(o, now);
+    for (const [oid, o] of [...this.opps]) {
+      if (!o.forgetAfterMeeting || o.stage !== "closed" || (o.meetingAt !== undefined && now < o.meetingAt)) continue;
+      if ([...this.opps.values()].some(other => other.replacementFor === oid && OPEN_STAGES.has(other.stage))) continue;
+      this.opps.delete(oid);
+      for (const r of this.requests) if (r.oppId === oid) r.oppId = undefined;
+      for (const m of this.members.values()) if (m.awaiting?.oppId === oid) m.awaiting = undefined;
+      this.dirty = true;
+    }
     this.meetups.tick(now, { proactiveBriefs: this.opts.arrivalBriefs });
     this.checkSeats();
     for (const m of this.members.values()) {
@@ -13373,7 +13386,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     });
   }
 
-  private backupVenueEligible(opp: Opp, backup: VenueRecord, nowMs: number): boolean {
+  private backupVenueEligible(opp: Opp, backup: VenueRecord, nowMs: number, holdsRoster = false): boolean {
     if (backup.status !== "active" || isNameOnlyVenueListing(backup)) return false;
     const going = opp.participants.filter(id => opp.status.get(id) === "yes");
     const roster = going.length ? going : opp.participants;
@@ -13382,7 +13395,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     if (anyMinor && !isVenueAllAges(backup)) return false;
     const tz = opp.meetingTimeZone ?? this.cityTz();
     if (backup.hours.length > 0 && !isVenueOpenAt(backup, tz, nowMs, 60).open) return false;
-    const concurrentHeadcount = this.venueRuntimeCtx.concurrentHeadcountByVenue?.[backup.id] ?? 0;
+    const concurrentHeadcount = Math.max(0, (this.venueRuntimeCtx.concurrentHeadcountByVenue?.[backup.id] ?? 0) - (holdsRoster ? roster.length : 0));
     if (concurrentHeadcount + Math.max(1, roster.length) > backup.walkInGroupCapacity) return false;
     const parts = localParts(nowMs, tz);
     const isAfterDark = parts.hour >= 19 || parts.hour < 7;
@@ -13481,7 +13494,7 @@ export class ConsentNetwork implements NetworkUnderTest {
         : ALL_SEED_VENUES;
     const backup = this.venueForPivot(backupVenueId, pool.find(v => v.id === backupVenueId));
     const now = this.now();
-    if (!backup || !this.backupVenueEligible(opp, backup, now)) return false;
+    if (!backup || !this.backupVenueEligible(opp, backup, now, true)) return false;
     const going = opp.participants.filter(id => opp.status.get(id) === "yes");
     if (!going.length) return false;
     this.syncBookedVenue(opp, backup);
@@ -13508,7 +13521,7 @@ export class ConsentNetwork implements NetworkUnderTest {
         this.copy.silentPartnerVenueSwap(when, backup.name, { area: backup.neighborhood }),
         { type: "scheduling", proposalId: opp.id },
         "scheduling",
-        { about: going, hook: { t: "venue_swap", oppId: opp.id, venueId: backup.id, meetingAt: opp.meetingAt } },
+        { about: going, key: venueSwapUpdateKey(opp.id, opp.scheduleRevision, id), hook: { t: "venue_swap", oppId: opp.id, venueId: backup.id, meetingAt: opp.meetingAt } },
       );
     }
     this.ctx.log("meetup_backup_pivoted", { oppId: opp.id, reason: "capacity_hold_fallback", fromVenueId: failedVenueId, toVenueId: backup.id, revision: opp.scheduleRevision });

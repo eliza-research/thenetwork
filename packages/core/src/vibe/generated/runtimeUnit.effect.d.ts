@@ -18,6 +18,20 @@ export declare const Schemas: {
     StartupPlan: adapter_codec.Codec<T.StartupPlan, T.StartupPlan, never, never>;
     Event: adapter_codec.Codec<T.Event, T.Event, never, never>;
 };
+export declare const StandardSchemas: {
+    readonly UnitPhase: import("effect/StandardSchema").StandardSchemaV1<T.UnitPhase, T.UnitPhase> & adapter_codec.Codec<T.UnitPhase, T.UnitPhase, never, never>;
+    readonly RuntimeUnit: import("effect/StandardSchema").StandardSchemaV1<T.RuntimeUnit, T.RuntimeUnit> & adapter_codec.Codec<T.RuntimeUnit, T.RuntimeUnit, never, never>;
+    readonly EvidenceOwner: import("effect/StandardSchema").StandardSchemaV1<T.EvidenceOwner, T.EvidenceOwner> & adapter_codec.Codec<T.EvidenceOwner, T.EvidenceOwner, never, never>;
+    readonly StartupPlan: import("effect/StandardSchema").StandardSchemaV1<T.StartupPlan, T.StartupPlan> & adapter_codec.Codec<T.StartupPlan, T.StartupPlan, never, never>;
+    readonly Event: import("effect/StandardSchema").StandardSchemaV1<T.Event, T.Event> & adapter_codec.Codec<T.Event, T.Event, never, never>;
+};
+export declare const StandardJsonSchemas: {
+    readonly UnitPhase: import("effect/StandardSchema").StandardJSONSchemaV1<T.UnitPhase, T.UnitPhase> & adapter_codec.Codec<T.UnitPhase, T.UnitPhase, never, never>;
+    readonly RuntimeUnit: import("effect/StandardSchema").StandardJSONSchemaV1<T.RuntimeUnit, T.RuntimeUnit> & adapter_codec.Codec<T.RuntimeUnit, T.RuntimeUnit, never, never>;
+    readonly EvidenceOwner: import("effect/StandardSchema").StandardJSONSchemaV1<T.EvidenceOwner, T.EvidenceOwner> & adapter_codec.Codec<T.EvidenceOwner, T.EvidenceOwner, never, never>;
+    readonly StartupPlan: import("effect/StandardSchema").StandardJSONSchemaV1<T.StartupPlan, T.StartupPlan> & adapter_codec.Codec<T.StartupPlan, T.StartupPlan, never, never>;
+    readonly Event: import("effect/StandardSchema").StandardJSONSchemaV1<T.Event, T.Event> & adapter_codec.Codec<T.Event, T.Event, never, never>;
+};
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 declare const Rejected_base: new <A extends Record<string, any> = {}>(args: import("effect/Types").VoidIfEmpty<{ readonly [P in keyof A as P extends "_tag" ? never : P]: A[P]; }>) => import("effect/Cause").YieldableError & {
     readonly _tag: "Rejected";

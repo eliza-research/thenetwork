@@ -3,13 +3,13 @@
 
 
 
-/** Story: Submit an experiment when queue capacity is available / Check capacity again before reserving queued seeds (spec/labQueue.md) */
+/** Story: Submit an experiment when queue capacity is available / Check capacity again before reserving queued seeds (spec/labQueue.md) @throws {never} */
 //@ pure
 export function labHasQueueCapacity(waitingSeeds: number, requestedSeeds: number, capacity: number): boolean {
   return exact_labQueue(waitingSeeds + requestedSeeds) <= capacity;
 }
 
-/** Story: Submit an experiment when queue capacity is available / Check capacity again before reserving queued seeds (spec/labQueue.md) */
+/** Story: Submit an experiment when queue capacity is available / Check capacity again before reserving queued seeds (spec/labQueue.md) @throws {never} */
 //@ pure
 export function lawExceedingLabCapacityRefuses(waitingSeeds: number, requestedSeeds: number, capacity: number): boolean {
   //@ ensures \result === true
@@ -19,5 +19,5 @@ export function lawExceedingLabCapacityRefuses(waitingSeeds: number, requestedSe
 /** An integer result, which must be exact: past 2^53 a number is rounded, where Quint's and the proof's integers are not. */
 export function exact_labQueue(n: number): number {
   if (!Number.isSafeInteger(n)) throw new RangeError(`an integer result is ${n}, beyond 2^53, where TypeScript cannot hold it exactly`);
-  return n;
+  return n === 0 ? 0 : n;
 }

@@ -35,71 +35,71 @@ export const gigShortProbeTtlMs: number = 14400000;
 /** Story: Match verified adults to paid short-term gigs safely / A gig window ends at least two hours in the future and spans at most fourteen days (spec/peonGig.md) */
 export const gigStandardProbeTtlMs: number = 43200000;
 
-/** Story: Match verified adults to paid short-term gigs safely / Every gig states a paid rate within unit bounds and a valid slot count (spec/peonGig.md) */
+/** Story: Match verified adults to paid short-term gigs safely / Every gig states a paid rate within unit bounds and a valid slot count (spec/peonGig.md) @throws {never} */
 //@ pure
 export function gigRateAllowed(unit: GigRateUnit, rateCents: number): boolean {
   return unit === "GigFixed" ? rateCents >= gigFixedMinCents && rateCents <= gigFixedMaxCents : unit === "GigHourly" ? rateCents >= gigHourlyMinCents && rateCents <= gigHourlyMaxCents : rateCents >= gigDailyMinCents && rateCents <= gigDailyMaxCents;
 }
 
-/** Story: Match verified adults to paid short-term gigs safely / Every gig states a paid rate within unit bounds and a valid slot count (spec/peonGig.md) */
+/** Story: Match verified adults to paid short-term gigs safely / Every gig states a paid rate within unit bounds and a valid slot count (spec/peonGig.md) @throws {never} */
 //@ pure
 export function gigSlotsAllowed(slots: number): boolean {
   return slots >= gigSlotsMin && slots <= gigSlotsMax;
 }
 
-/** Story: Match verified adults to paid short-term gigs safely / Every gig states a paid rate within unit bounds and a valid slot count (spec/peonGig.md) */
+/** Story: Match verified adults to paid short-term gigs safely / Every gig states a paid rate within unit bounds and a valid slot count (spec/peonGig.md) @throws {never} */
 //@ pure
 export function lawUnpaidGigRefused(unit: GigRateUnit, rateCents: number): boolean {
   //@ ensures \result === true
   return !(rateCents <= 0) || !gigRateAllowed(unit, rateCents);
 }
 
-/** Story: Match verified adults to paid short-term gigs safely / A gig window ends at least two hours in the future and spans at most fourteen days (spec/peonGig.md) */
+/** Story: Match verified adults to paid short-term gigs safely / A gig window ends at least two hours in the future and spans at most fourteen days (spec/peonGig.md) @throws {never} */
 //@ pure
 export function gigWindowValid(nowMs: number, startMs: number, endMs: number): boolean {
   return nowMs >= 0 && startMs >= nowMs && endMs > startMs && endMs > exact_peonGig(nowMs + gigMinLeadMs) && exact_peonGig(endMs - startMs) <= gigMaxWindowMs;
 }
 
-/** Story: Match verified adults to paid short-term gigs safely / A gig window ends at least two hours in the future and spans at most fourteen days (spec/peonGig.md) */
+/** Story: Match verified adults to paid short-term gigs safely / A gig window ends at least two hours in the future and spans at most fourteen days (spec/peonGig.md) @throws {never} */
 //@ pure
 export function gigProbeTtlMs(nowMs: number, startMs: number): number {
   return exact_peonGig(startMs - nowMs) <= gigUrgentLeadMs ? gigShortProbeTtlMs : gigStandardProbeTtlMs;
 }
 
-/** Story: Match verified adults to paid short-term gigs safely / A gig window ends at least two hours in the future and spans at most fourteen days (spec/peonGig.md) */
+/** Story: Match verified adults to paid short-term gigs safely / A gig window ends at least two hours in the future and spans at most fourteen days (spec/peonGig.md) @throws {never} */
 //@ pure
 export function lawExpiredGigWindowNeverMatches(nowMs: number, startMs: number, endMs: number): boolean {
   //@ ensures \result === true
   return !(endMs <= nowMs) || !gigWindowValid(nowMs, startMs, endMs);
 }
 
-/** Story: Match verified adults to paid short-term gigs safely / A gig window ends at least two hours in the future and spans at most fourteen days (spec/peonGig.md) */
+/** Story: Match verified adults to paid short-term gigs safely / A gig window ends at least two hours in the future and spans at most fourteen days (spec/peonGig.md) @throws {never} */
 //@ pure
 export function lawGigProbeTtlPositive(nowMs: number, startMs: number): boolean {
   //@ ensures \result === true
   return gigProbeTtlMs(nowMs, startMs) > 0;
 }
 
-/** Story: Match verified adults to paid short-term gigs safely / Only verified reliable scam-free adults may post or take a gig, and private homes require established trust (spec/peonGig.md) */
+/** Story: Match verified adults to paid short-term gigs safely / Only verified reliable scam-free adults may post or take a gig, and private homes require established trust (spec/peonGig.md) @throws {never} */
 //@ pure
 export function gigPosterEligible(age: number, phoneVerified: boolean, activeAccount: boolean, reliability: qualityAndLeague_ReliabilityTier, scamFree: boolean, privateHome: boolean, establishedTrust: boolean): boolean {
   return memberAge_matchableAge(age) && phoneVerified && activeAccount && (reliability === "RelOk" || reliability === "RelConfirmRequired") && scamFree && (!privateHome || establishedTrust);
 }
 
-/** Story: Match verified adults to paid short-term gigs safely / Only verified reliable scam-free adults may post or take a gig, and private homes require established trust (spec/peonGig.md) */
+/** Story: Match verified adults to paid short-term gigs safely / Only verified reliable scam-free adults may post or take a gig, and private homes require established trust (spec/peonGig.md) @throws {never} */
 //@ pure
 export function gigWorkerEligible(age: number, phoneVerified: boolean, activeAccount: boolean, reliability: qualityAndLeague_ReliabilityTier, scamFree: boolean): boolean {
   return memberAge_matchableAge(age) && phoneVerified && activeAccount && (reliability === "RelOk" || reliability === "RelConfirmRequired") && scamFree;
 }
 
-/** Story: Match verified adults to paid short-term gigs safely / Only verified reliable scam-free adults may post or take a gig, and private homes require established trust (spec/peonGig.md) */
+/** Story: Match verified adults to paid short-term gigs safely / Only verified reliable scam-free adults may post or take a gig, and private homes require established trust (spec/peonGig.md) @throws {never} */
 //@ pure
 export function lawMinorNeverPostsOrTakesGig(age: number, phoneVerified: boolean, activeAccount: boolean, reliability: qualityAndLeague_ReliabilityTier, scamFree: boolean, privateHome: boolean, establishedTrust: boolean): boolean {
   //@ ensures \result === true
   return !(age < memberAge_adultAge) || (!gigPosterEligible(age, phoneVerified, activeAccount, reliability, scamFree, privateHome, establishedTrust) && !gigWorkerEligible(age, phoneVerified, activeAccount, reliability, scamFree));
 }
 
-/** Story: Match verified adults to paid short-term gigs safely / Only verified reliable scam-free adults may post or take a gig, and private homes require established trust (spec/peonGig.md) */
+/** Story: Match verified adults to paid short-term gigs safely / Only verified reliable scam-free adults may post or take a gig, and private homes require established trust (spec/peonGig.md) @throws {never} */
 //@ pure
 export function lawPrivateHomeGigRequiresEstablishedTrust(age: number, phoneVerified: boolean, activeAccount: boolean, reliability: qualityAndLeague_ReliabilityTier, scamFree: boolean): boolean {
   //@ ensures \result === true
@@ -109,5 +109,5 @@ export function lawPrivateHomeGigRequiresEstablishedTrust(age: number, phoneVeri
 /** An integer result, which must be exact: past 2^53 a number is rounded, where Quint's and the proof's integers are not. */
 export function exact_peonGig(n: number): number {
   if (!Number.isSafeInteger(n)) throw new RangeError(`an integer result is ${n}, beyond 2^53, where TypeScript cannot hold it exactly`);
-  return n;
+  return n === 0 ? 0 : n;
 }

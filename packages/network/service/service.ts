@@ -428,6 +428,10 @@ export type InboundOutcome =
   | "open" | "handled" | "duplicate" | "unknown_sender" | "ignored" | "ignored_group" | "status" | "reaction" | "safety"
   | "invite_only" | "join_asked" | "joined" | "under_age" | "stopped" | "left" | "no_network" | "held" | "standing_intents" | "travel_presence" | "solo_events" | "contribution_history" | "exchange" | "external_fallback" | "member_tags" | AtomicReplyReason;
 
+const SIGNED_COMMAND_REPLIES: ReadonlySet<InboundOutcome> = new Set<InboundOutcome>([
+  "participation_controls", "travel_presence", "solo_events", "contribution_history", "profile_fact_edit", "calendar_invite",
+]);
+
 interface SharedReportChoiceOwner { app: AppId; personId: string; memberId: MemberId; choice: PendingReportChoice }
 type SharedReportReply = SharedReportChoiceOwner | "ambiguous";
 interface Route { app: AppId; shared: boolean; reportReply?: SharedReportReply }
@@ -6604,6 +6608,12 @@ export class NetworkService implements RuntimeHost {
         const memberId = turn.memberId;
         await rt.unitOfWork(net => net.noteGatheringFollowupReply(memberId))
           .catch(() => this.log(`[gathering] preference engagement waits (${rt.id})`));
+        await this.lineAdapter()?.engaged?.(input.from);
+      }
+      if (SIGNED_COMMAND_REPLIES.has(outcome) && collected.length > 0 && accountEligible && rt && turn.memberId && binding?.membership.memberId === turn.memberId) {
+        const memberId = turn.memberId;
+        await rt.unitOfWork(net => net.signedMemberHeard(memberId))
+          .catch(() => this.log(`[participation] settings engagement waits (${rt.id})`));
         await this.lineAdapter()?.engaged?.(input.from);
       }
       if (outcome !== "standing_intents" && outcome !== "travel_presence" && outcome !== "solo_events" && outcome !== "contribution_history" && outcome !== "profile_fact_edit" && outcome !== "participation_controls" && outcome !== "calendar_invite" && outcome !== "gathering_rsvp" && outcome !== "gathering_followup" && outcome !== "peon_candidate_search" && accountEligible && binding && binding.membership.memberId === turn.memberId) {

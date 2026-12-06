@@ -28,19 +28,19 @@ export const initial: StaffSignIn = { phase: "Opening", method: "NoCredential", 
 /** Story: Sign in as myself / A second factor is the multi-factor method or two distinct methods (spec/staffSignIn.md) */
 export const staffSignInDistinctMethodsForSecondFactor: number = 2;
 
-/** Every `always` rule at once. Holds initially and after every transition. */
+/** Every `always` rule at once. Holds initially and after every transition. @throws {never} */
 //@ pure
 export function inv(current: StaffSignIn): boolean {
   return alwaysAddressHoldsNoTokenAfterOpening(current) && alwaysSignedInHoldsARole(current) && alwaysSignedInNamesItsMethod(current) && alwaysAccessSessionHasASecondFactor(current) && alwaysTokenFormOnlyForTokenServers(current) && alwaysAccessLinkOnlyForAccessServers(current);
 }
 
-/** Story: Sign in as myself / The console takes a token out of the address before it calls the server (spec/staffSignIn.md) */
+/** Story: Sign in as myself / The console takes a token out of the address before it calls the server (spec/staffSignIn.md) @throws {never} */
 //@ pure
 export function canOpenConsole(signIn: StaffSignIn): boolean {
   return signIn.phase === "Opening";
 }
 
-/** Story: Sign in as myself / The console takes a token out of the address before it calls the server (spec/staffSignIn.md) */
+/** Story: Sign in as myself / The console takes a token out of the address before it calls the server (spec/staffSignIn.md) @throws {never} */
 //@ pure
 export function openConsole(signIn: StaffSignIn, tokenFound: boolean): StaffSignIn {
   //@ ensures (inv(signIn) && canOpenConsole(signIn)) ==> alwaysAddressHoldsNoTokenAfterOpening(\result)
@@ -54,31 +54,31 @@ export function openConsole(signIn: StaffSignIn, tokenFound: boolean): StaffSign
   return { ...signIn, phase: "Checking", tokenInAddress: false, secondFactor: false, roleCount: 0, method: tokenFound ? "TokenCredential" : signIn.method };
 }
 
-/** Story: Sign in as myself / The console takes a token out of the address before it calls the server (spec/staffSignIn.md) */
+/** Story: Sign in as myself / The console takes a token out of the address before it calls the server (spec/staffSignIn.md) @throws {never} */
 //@ pure
 export function alwaysAddressHoldsNoTokenAfterOpening(signIn: StaffSignIn): boolean {
   return !(signIn.phase !== "Opening") || !signIn.tokenInAddress;
 }
 
-/** Story: Sign in as myself / The server answer decides the sign-in phase (spec/staffSignIn.md) */
+/** Story: Sign in as myself / The server answer decides the sign-in phase (spec/staffSignIn.md) @throws {never} */
 //@ pure
 export function phaseForAnswer(answer: IdentityAnswer, viaAccess: boolean, secondFactorShown: boolean, grants: number): SignInPhase {
   return answer === "IdentityAccepted" ? (grants <= 0 ? "NoStaffRole" : (viaAccess && !secondFactorShown ? "NeedsSecondFactor" : "SignedIn")) : (answer === "SignInNeeded" ? (viaAccess ? "AskingAccess" : "AskingToken") : (answer === "IdentityWithoutRole" ? "NoStaffRole" : (answer === "SiteNotAllowed" ? "SiteRefused" : "CheckFailed")));
 }
 
-/** Story: Sign in as myself / The server answer decides the sign-in phase (spec/staffSignIn.md) */
+/** Story: Sign in as myself / The server answer decides the sign-in phase (spec/staffSignIn.md) @throws {never} */
 //@ pure
 export function methodForAnswer(answer: IdentityAnswer, viaAccess: boolean, method: SignInMethod): SignInMethod {
   return answer === "IdentityAccepted" || answer === "SignInNeeded" || answer === "IdentityWithoutRole" ? (viaAccess ? "AccessCredential" : "TokenCredential") : method;
 }
 
-/** Story: Sign in as myself / The server answer decides the sign-in phase (spec/staffSignIn.md) */
+/** Story: Sign in as myself / The server answer decides the sign-in phase (spec/staffSignIn.md) @throws {never} */
 //@ pure
 export function canAnswerIdentity(signIn: StaffSignIn, grants: number): boolean {
   return signIn.phase === "Checking" && grants >= 0;
 }
 
-/** Story: Sign in as myself / The server answer decides the sign-in phase (spec/staffSignIn.md) */
+/** Story: Sign in as myself / The server answer decides the sign-in phase (spec/staffSignIn.md) @throws {never} */
 //@ pure
 export function answerIdentity(signIn: StaffSignIn, answer: IdentityAnswer, viaAccess: boolean, secondFactorShown: boolean, grants: number): StaffSignIn {
   //@ ensures (inv(signIn) && canAnswerIdentity(signIn, grants)) ==> alwaysAddressHoldsNoTokenAfterOpening(\result)
@@ -93,93 +93,93 @@ export function answerIdentity(signIn: StaffSignIn, answer: IdentityAnswer, viaA
   return { ...signIn, phase: phaseForAnswer(answer, viaAccess, secondFactorShown, grants), method: methodForAnswer(answer, viaAccess, signIn.method), secondFactor: local_0 && viaAccess && secondFactorShown, roleCount: local_0 ? grants : 0 };
 }
 
-/** Story: Sign in as myself / The server answer decides the sign-in phase (spec/staffSignIn.md) */
+/** Story: Sign in as myself / The server answer decides the sign-in phase (spec/staffSignIn.md) @throws {never} */
 //@ pure
 export function lawAccessServerNeverAsksForAToken(answer: IdentityAnswer, secondFactorShown: boolean, grants: number): boolean {
   //@ ensures \result === true
   return phaseForAnswer(answer, true, secondFactorShown, grants) !== "AskingToken";
 }
 
-/** Story: Sign in as myself / The server answer decides the sign-in phase (spec/staffSignIn.md) */
+/** Story: Sign in as myself / The server answer decides the sign-in phase (spec/staffSignIn.md) @throws {never} */
 //@ pure
 export function lawAccessNeedsTheSecondFactor(grants: number): boolean {
   //@ ensures \result === true
   return phaseForAnswer("IdentityAccepted", true, false, grants) !== "SignedIn";
 }
 
-/** Story: Sign in as myself / The server answer decides the sign-in phase (spec/staffSignIn.md) */
+/** Story: Sign in as myself / The server answer decides the sign-in phase (spec/staffSignIn.md) @throws {never} */
 //@ pure
 export function alwaysSignedInHoldsARole(signIn: StaffSignIn): boolean {
   return !(signIn.phase === "SignedIn") || signIn.roleCount > 0;
 }
 
-/** Story: Sign in as myself / The server answer decides the sign-in phase (spec/staffSignIn.md) */
+/** Story: Sign in as myself / The server answer decides the sign-in phase (spec/staffSignIn.md) @throws {never} */
 //@ pure
 export function alwaysSignedInNamesItsMethod(signIn: StaffSignIn): boolean {
   return !(signIn.phase === "SignedIn" || signIn.phase === "NoStaffRole" || signIn.phase === "NeedsSecondFactor") || signIn.method !== "NoCredential";
 }
 
-/** Story: Sign in as myself / The server answer decides the sign-in phase (spec/staffSignIn.md) */
+/** Story: Sign in as myself / The server answer decides the sign-in phase (spec/staffSignIn.md) @throws {never} */
 //@ pure
 export function alwaysAccessSessionHasASecondFactor(signIn: StaffSignIn): boolean {
   return !(signIn.phase === "SignedIn" && signIn.method === "AccessCredential") || signIn.secondFactor;
 }
 
-/** Story: Sign in as myself / The server answer decides the sign-in phase (spec/staffSignIn.md) */
+/** Story: Sign in as myself / The server answer decides the sign-in phase (spec/staffSignIn.md) @throws {never} */
 //@ pure
 export function alwaysTokenFormOnlyForTokenServers(signIn: StaffSignIn): boolean {
   return !(signIn.phase === "AskingToken") || signIn.method === "TokenCredential";
 }
 
-/** Story: Sign in as myself / The server answer decides the sign-in phase (spec/staffSignIn.md) */
+/** Story: Sign in as myself / The server answer decides the sign-in phase (spec/staffSignIn.md) @throws {never} */
 //@ pure
 export function alwaysAccessLinkOnlyForAccessServers(signIn: StaffSignIn): boolean {
   return !(signIn.phase === "AskingAccess" || signIn.phase === "NeedsSecondFactor") || signIn.method === "AccessCredential";
 }
 
-/** Story: Sign in as myself / The server answer decides the sign-in phase (spec/staffSignIn.md) */
+/** Story: Sign in as myself / The server answer decides the sign-in phase (spec/staffSignIn.md) @throws {never} */
 //@ pure
 export function stepSignInFollowsAnAcceptedAnswer(before: StaffSignIn, via: string, after: StaffSignIn): boolean {
   return !(after.phase === "SignedIn" && before.phase !== "SignedIn") || (via === "answerIdentity" && before.phase === "Checking");
 }
 
-/** Story: Sign in as myself / The server answer decides the sign-in phase (spec/staffSignIn.md) */
+/** Story: Sign in as myself / The server answer decides the sign-in phase (spec/staffSignIn.md) @throws {never} */
 //@ pure
 export function sometimesSignedInWithAToken(signIn: StaffSignIn): boolean {
   return signIn.phase === "SignedIn" && signIn.method === "TokenCredential";
 }
 
-/** Story: Sign in as myself / The server answer decides the sign-in phase (spec/staffSignIn.md) */
+/** Story: Sign in as myself / The server answer decides the sign-in phase (spec/staffSignIn.md) @throws {never} */
 //@ pure
 export function sometimesSignedInWithAccess(signIn: StaffSignIn): boolean {
   return signIn.phase === "SignedIn" && signIn.method === "AccessCredential";
 }
 
-/** Story: Sign in as myself / The server answer decides the sign-in phase (spec/staffSignIn.md) */
+/** Story: Sign in as myself / The server answer decides the sign-in phase (spec/staffSignIn.md) @throws {never} */
 //@ pure
 export function sometimesNoStaffRole(signIn: StaffSignIn): boolean {
   return signIn.phase === "NoStaffRole";
 }
 
-/** Story: Sign in as myself / The server answer decides the sign-in phase (spec/staffSignIn.md) */
+/** Story: Sign in as myself / The server answer decides the sign-in phase (spec/staffSignIn.md) @throws {never} */
 //@ pure
 export function sometimesNeedsSecondFactor(signIn: StaffSignIn): boolean {
   return signIn.phase === "NeedsSecondFactor";
 }
 
-/** Story: Sign in as myself / The server answer decides the sign-in phase (spec/staffSignIn.md) */
+/** Story: Sign in as myself / The server answer decides the sign-in phase (spec/staffSignIn.md) @throws {never} */
 //@ pure
 export function sometimesSiteRefused(signIn: StaffSignIn): boolean {
   return signIn.phase === "SiteRefused";
 }
 
-/** Story: Sign in as myself / The token form accepts a pasted token and checks it again (spec/staffSignIn.md) */
+/** Story: Sign in as myself / The token form accepts a pasted token and checks it again (spec/staffSignIn.md) @throws {never} */
 //@ pure
 export function canSubmitToken(signIn: StaffSignIn, tokenChars: number): boolean {
   return tokenChars > 0 && (signIn.phase === "AskingToken" || (signIn.phase === "NoStaffRole" && signIn.method === "TokenCredential"));
 }
 
-/** Story: Sign in as myself / The token form accepts a pasted token and checks it again (spec/staffSignIn.md) */
+/** Story: Sign in as myself / The token form accepts a pasted token and checks it again (spec/staffSignIn.md) @throws {never} */
 //@ pure
 export function submitToken(signIn: StaffSignIn, tokenChars: number): StaffSignIn {
   //@ ensures (inv(signIn) && canSubmitToken(signIn, tokenChars)) ==> alwaysAddressHoldsNoTokenAfterOpening(\result)
@@ -193,19 +193,19 @@ export function submitToken(signIn: StaffSignIn, tokenChars: number): StaffSignI
   return { ...signIn, phase: "Checking", method: "TokenCredential", secondFactor: false, roleCount: 0 };
 }
 
-/** Story: Sign in as myself / The token form accepts a pasted token and checks it again (spec/staffSignIn.md) */
+/** Story: Sign in as myself / The token form accepts a pasted token and checks it again (spec/staffSignIn.md) @throws {never} */
 //@ pure
 export function sometimesAsksForAToken(signIn: StaffSignIn): boolean {
   return signIn.phase === "AskingToken";
 }
 
-/** Story: Sign in as myself / A single sign-on viewer signs in again through Cloudflare Access (spec/staffSignIn.md) */
+/** Story: Sign in as myself / A single sign-on viewer signs in again through Cloudflare Access (spec/staffSignIn.md) @throws {never} */
 //@ pure
 export function canSignInAgain(signIn: StaffSignIn): boolean {
   return signIn.phase === "AskingAccess" || signIn.phase === "NeedsSecondFactor" || (signIn.phase === "NoStaffRole" && signIn.method === "AccessCredential");
 }
 
-/** Story: Sign in as myself / A single sign-on viewer signs in again through Cloudflare Access (spec/staffSignIn.md) */
+/** Story: Sign in as myself / A single sign-on viewer signs in again through Cloudflare Access (spec/staffSignIn.md) @throws {never} */
 //@ pure
 export function signInAgain(signIn: StaffSignIn): StaffSignIn {
   //@ ensures (inv(signIn) && canSignInAgain(signIn)) ==> alwaysAddressHoldsNoTokenAfterOpening(\result)
@@ -219,19 +219,19 @@ export function signInAgain(signIn: StaffSignIn): StaffSignIn {
   return { ...signIn, phase: "Opening", secondFactor: false, roleCount: 0 };
 }
 
-/** Story: Sign in as myself / A single sign-on viewer signs in again through Cloudflare Access (spec/staffSignIn.md) */
+/** Story: Sign in as myself / A single sign-on viewer signs in again through Cloudflare Access (spec/staffSignIn.md) @throws {never} */
 //@ pure
 export function sometimesAsksForAccess(signIn: StaffSignIn): boolean {
   return signIn.phase === "AskingAccess";
 }
 
-/** Story: Sign in as myself / A failed check can be tried again (spec/staffSignIn.md) */
+/** Story: Sign in as myself / A failed check can be tried again (spec/staffSignIn.md) @throws {never} */
 //@ pure
 export function canRetryCheck(signIn: StaffSignIn): boolean {
   return signIn.phase === "CheckFailed";
 }
 
-/** Story: Sign in as myself / A failed check can be tried again (spec/staffSignIn.md) */
+/** Story: Sign in as myself / A failed check can be tried again (spec/staffSignIn.md) @throws {never} */
 //@ pure
 export function retryCheck(signIn: StaffSignIn): StaffSignIn {
   //@ ensures (inv(signIn) && canRetryCheck(signIn)) ==> alwaysAddressHoldsNoTokenAfterOpening(\result)
@@ -245,59 +245,59 @@ export function retryCheck(signIn: StaffSignIn): StaffSignIn {
   return { ...signIn, phase: "Checking" };
 }
 
-/** Story: Sign in as myself / A failed check can be tried again (spec/staffSignIn.md) */
+/** Story: Sign in as myself / A failed check can be tried again (spec/staffSignIn.md) @throws {never} */
 //@ pure
 export function sometimesCheckFailed(signIn: StaffSignIn): boolean {
   return signIn.phase === "CheckFailed";
 }
 
-/** Story: Sign in as myself / The server serves data only to a single sign-on identity with a second factor (spec/staffSignIn.md) */
+/** Story: Sign in as myself / The server serves data only to a single sign-on identity with a second factor (spec/staffSignIn.md) @throws {never} */
 //@ pure
 export function identityServed(viaAccess: boolean, secondFactorShown: boolean): boolean {
   return !viaAccess || secondFactorShown;
 }
 
-/** Story: Sign in as myself / The server serves data only to a single sign-on identity with a second factor (spec/staffSignIn.md) */
+/** Story: Sign in as myself / The server serves data only to a single sign-on identity with a second factor (spec/staffSignIn.md) @throws {never} */
 //@ pure
 export function lawServedAccessIdentityIsSignedIn(secondFactorShown: boolean, grants: number): boolean {
   //@ ensures \result === true
   return !(grants > 0 && identityServed(true, secondFactorShown)) || phaseForAnswer("IdentityAccepted", true, secondFactorShown, grants) === "SignedIn";
 }
 
-/** Story: Sign in as myself / The server serves data only to a single sign-on identity with a second factor (spec/staffSignIn.md) */
+/** Story: Sign in as myself / The server serves data only to a single sign-on identity with a second factor (spec/staffSignIn.md) @throws {never} */
 //@ pure
 export function lawAccessWithoutSecondFactorGetsNoData(grants: number): boolean {
   //@ ensures \result === true
   return !identityServed(true, false) && phaseForAnswer("IdentityAccepted", true, false, grants) !== "SignedIn";
 }
 
-/** Story: Sign in as myself / A second factor is the multi-factor method or two distinct methods (spec/staffSignIn.md) */
+/** Story: Sign in as myself / A second factor is the multi-factor method or two distinct methods (spec/staffSignIn.md) @throws {never} */
 //@ pure
 export function staffSecondFactorShown(multiFactorNamed: boolean, distinctMethods: number): boolean {
   return multiFactorNamed || distinctMethods >= staffSignInDistinctMethodsForSecondFactor;
 }
 
-/** Story: Sign in as myself / A second factor is the multi-factor method or two distinct methods (spec/staffSignIn.md) */
+/** Story: Sign in as myself / A second factor is the multi-factor method or two distinct methods (spec/staffSignIn.md) @throws {never} */
 //@ pure
 export function lawOneMethodAloneIsNoSecondFactor(distinctMethods: number): boolean {
   //@ ensures \result === true
   return !(distinctMethods <= 1) || !staffSecondFactorShown(false, distinctMethods);
 }
 
-/** Story: Sign in as myself / A second factor is the multi-factor method or two distinct methods (spec/staffSignIn.md) */
+/** Story: Sign in as myself / A second factor is the multi-factor method or two distinct methods (spec/staffSignIn.md) @throws {never} */
 //@ pure
 export function lawMultiFactorMethodIsSecondFactor(distinctMethods: number): boolean {
   //@ ensures \result === true
   return staffSecondFactorShown(true, distinctMethods);
 }
 
-/** Story: Keep my session bound to my roles / An expired sign-in or a changed role ends the signed-in phase (spec/staffSignIn.md) */
+/** Story: Keep my session bound to my roles / An expired sign-in or a changed role ends the signed-in phase (spec/staffSignIn.md) @throws {never} */
 //@ pure
 export function canEndSession(signIn: StaffSignIn): boolean {
   return signIn.phase === "SignedIn";
 }
 
-/** Story: Keep my session bound to my roles / An expired sign-in or a changed role ends the signed-in phase (spec/staffSignIn.md) */
+/** Story: Keep my session bound to my roles / An expired sign-in or a changed role ends the signed-in phase (spec/staffSignIn.md) @throws {never} */
 //@ pure
 export function endSession(signIn: StaffSignIn, roleRemoved: boolean): StaffSignIn {
   //@ ensures (inv(signIn) && canEndSession(signIn)) ==> alwaysAddressHoldsNoTokenAfterOpening(\result)
@@ -311,100 +311,100 @@ export function endSession(signIn: StaffSignIn, roleRemoved: boolean): StaffSign
   return { ...signIn, secondFactor: false, roleCount: 0, phase: roleRemoved ? "Checking" : (signIn.method === "AccessCredential" ? "AskingAccess" : "AskingToken") };
 }
 
-/** Story: Keep my session bound to my roles / An expired sign-in or a changed role ends the signed-in phase (spec/staffSignIn.md) */
+/** Story: Keep my session bound to my roles / An expired sign-in or a changed role ends the signed-in phase (spec/staffSignIn.md) @throws {never} */
 //@ pure
 export function stepEndedSessionHoldsNoRoles(before: StaffSignIn, via: string, after: StaffSignIn): boolean {
   return !(via === "endSession") || (after.roleCount === 0 && after.phase !== "SignedIn" && after.method === before.method);
 }
 
-/** Story: Keep my session bound to my roles / Each sign-in phase has one view (spec/staffSignIn.md) */
+/** Story: Keep my session bound to my roles / Each sign-in phase has one view (spec/staffSignIn.md) @throws {never} */
 //@ pure
 export function signInView(phase: SignInPhase): SignInView {
   return phase === "SignedIn" ? "ShowConsole" : (phase === "AskingToken" ? "ShowTokenForm" : (phase === "AskingAccess" ? "ShowAccessLink" : (phase === "NoStaffRole" ? "ShowNoRole" : (phase === "NeedsSecondFactor" ? "ShowSecondFactorNeeded" : (phase === "SiteRefused" ? "ShowSiteRefused" : (phase === "CheckFailed" ? "ShowRetry" : "ShowLoading"))))));
 }
 
-/** Story: Keep my session bound to my roles / Each sign-in phase has one view (spec/staffSignIn.md) */
+/** Story: Keep my session bound to my roles / Each sign-in phase has one view (spec/staffSignIn.md) @throws {never} */
 //@ pure
 export function lawConsoleShowsOnlyWhenSignedIn(phase: SignInPhase): boolean {
   //@ ensures \result === true
   return (signInView(phase) === "ShowConsole") === (phase === "SignedIn");
 }
 
-/** Story: Keep my session bound to my roles / Each sign-in phase has one view (spec/staffSignIn.md) */
+/** Story: Keep my session bound to my roles / Each sign-in phase has one view (spec/staffSignIn.md) @throws {never} */
 //@ pure
 export function lawTokenFormOnlyWhenAskingForAToken(phase: SignInPhase): boolean {
   //@ ensures \result === true
   return (signInView(phase) === "ShowTokenForm") === (phase === "AskingToken");
 }
 
-/** Story: Start a console that holds real data only behind single sign-on / Real data outside a local development setup needs Cloudflare Access (spec/staffSignIn.md) */
+/** Story: Start a console that holds real data only behind single sign-on / Real data outside a local development setup needs Cloudflare Access (spec/staffSignIn.md) @throws {never} */
 //@ pure
 export function startRefused(realOnlyServer: boolean, remoteDatabase: boolean, platformEnv: PlatformEnv, accessOn: boolean): boolean {
   return !realOnlyServer && !remoteDatabase ? false : (platformEnv === "EnvUnset" || platformEnv === "EnvUnknown" ? true : (accessOn ? false : (platformEnv !== "EnvDev" ? true : remoteDatabase)));
 }
 
-/** Story: Start a console that holds real data only behind single sign-on / Real data outside a local development setup needs Cloudflare Access (spec/staffSignIn.md) */
+/** Story: Start a console that holds real data only behind single sign-on / Real data outside a local development setup needs Cloudflare Access (spec/staffSignIn.md) @throws {never} */
 //@ pure
 export function tokensAccepted(accessOn: boolean): boolean {
   return !accessOn;
 }
 
-/** Story: Start a console that holds real data only behind single sign-on / Real data outside a local development setup needs Cloudflare Access (spec/staffSignIn.md) */
+/** Story: Start a console that holds real data only behind single sign-on / Real data outside a local development setup needs Cloudflare Access (spec/staffSignIn.md) @throws {never} */
 //@ pure
 export function lawDeployedRealDataUsesAccess(remoteDatabase: boolean, platformEnv: PlatformEnv, accessOn: boolean): boolean {
   //@ ensures \result === true
   return !(platformEnv !== "EnvDev" && !startRefused(true, remoteDatabase, platformEnv, accessOn)) || accessOn;
 }
 
-/** Story: Start a console that holds real data only behind single sign-on / Real data outside a local development setup needs Cloudflare Access (spec/staffSignIn.md) */
+/** Story: Start a console that holds real data only behind single sign-on / Real data outside a local development setup needs Cloudflare Access (spec/staffSignIn.md) @throws {never} */
 //@ pure
 export function lawRemoteDataUsesAccess(realOnlyServer: boolean, platformEnv: PlatformEnv, accessOn: boolean): boolean {
   //@ ensures \result === true
   return !(!startRefused(realOnlyServer, true, platformEnv, accessOn)) || accessOn;
 }
 
-/** Story: Start a console that holds real data only behind single sign-on / Real data outside a local development setup needs Cloudflare Access (spec/staffSignIn.md) */
+/** Story: Start a console that holds real data only behind single sign-on / Real data outside a local development setup needs Cloudflare Access (spec/staffSignIn.md) @throws {never} */
 //@ pure
 export function lawRealDataNeedsAKnownEnvironment(remoteDatabase: boolean, accessOn: boolean): boolean {
   //@ ensures \result === true
   return startRefused(true, remoteDatabase, "EnvUnset", accessOn) && startRefused(true, remoteDatabase, "EnvUnknown", accessOn);
 }
 
-/** Story: Start a console that holds real data only behind single sign-on / Real data outside a local development setup needs Cloudflare Access (spec/staffSignIn.md) */
+/** Story: Start a console that holds real data only behind single sign-on / Real data outside a local development setup needs Cloudflare Access (spec/staffSignIn.md) @throws {never} */
 //@ pure
 export function lawStartedRealDataTakesNoTokenOffThisMachine(realOnlyServer: boolean, platformEnv: PlatformEnv, accessOn: boolean): boolean {
   //@ ensures \result === true
   return !(!startRefused(realOnlyServer, true, platformEnv, accessOn)) || !tokensAccepted(accessOn);
 }
 
-/** Story: Start a console that holds real data only behind single sign-on / Real data outside a local development setup needs Cloudflare Access (spec/staffSignIn.md) */
+/** Story: Start a console that holds real data only behind single sign-on / Real data outside a local development setup needs Cloudflare Access (spec/staffSignIn.md) @throws {never} */
 //@ pure
 export function lawLocalSimulationNeedsNothing(platformEnv: PlatformEnv, accessOn: boolean): boolean {
   //@ ensures \result === true
   return !startRefused(false, false, platformEnv, accessOn);
 }
 
-/** Story: Start a console that holds real data only behind single sign-on / A deployed console with real data needs a durable audit log (spec/staffSignIn.md) */
+/** Story: Start a console that holds real data only behind single sign-on / A deployed console with real data needs a durable audit log (spec/staffSignIn.md) @throws {never} */
 //@ pure
 export function startNeedsDurableAudit(realOnlyServer: boolean, remoteDatabase: boolean, platformEnv: PlatformEnv, auditDurable: boolean): boolean {
   return (realOnlyServer || remoteDatabase) && (platformEnv === "EnvStaging" || platformEnv === "EnvProduction") && !auditDurable;
 }
 
-/** Story: Start a console that holds real data only behind single sign-on / A deployed console with real data needs a durable audit log (spec/staffSignIn.md) */
+/** Story: Start a console that holds real data only behind single sign-on / A deployed console with real data needs a durable audit log (spec/staffSignIn.md) @throws {never} */
 //@ pure
 export function lawDeployedRealDataKeepsAuditDurable(realOnlyServer: boolean, remoteDatabase: boolean, platformEnv: PlatformEnv): boolean {
   //@ ensures \result === true
   return !((realOnlyServer || remoteDatabase) && (platformEnv === "EnvStaging" || platformEnv === "EnvProduction")) || startNeedsDurableAudit(realOnlyServer, remoteDatabase, platformEnv, false);
 }
 
-/** Story: Start a console that holds real data only behind single sign-on / A deployed console with real data needs a durable audit log (spec/staffSignIn.md) */
+/** Story: Start a console that holds real data only behind single sign-on / A deployed console with real data needs a durable audit log (spec/staffSignIn.md) @throws {never} */
 //@ pure
 export function lawLocalSimulationNeedsNoAuditDatabase(platformEnv: PlatformEnv, auditDurable: boolean): boolean {
   //@ ensures \result === true
   return !startNeedsDurableAudit(false, false, platformEnv, auditDurable);
 }
 
-/** Do the rules allow this event in this state? */
+/** Do the rules allow this event in this state? @throws {never} */
 //@ pure
 export function enabled(current: StaffSignIn, event: Event): boolean {
   if (event.type === "openConsole") return canOpenConsole(current);
@@ -416,7 +416,7 @@ export function enabled(current: StaffSignIn, event: Event): boolean {
   return false;
 }
 
-/** Apply an event. An event the rules do not allow leaves the state unchanged. */
+/** Apply an event. An event the rules do not allow leaves the state unchanged. @throws {never} */
 //@ pure
 export function step(current: StaffSignIn, event: Event): StaffSignIn {
   //@ requires inv(current)
@@ -433,7 +433,7 @@ export function step(current: StaffSignIn, event: Event): StaffSignIn {
 /**
  * Turn an untrusted value into an event, or undefined if it is not one. Use it wherever events enter the program:
  * the proofs assume whole numbers and plain data, and this is what makes that true. The result is a fresh copy
- * with exactly the fields the event has, so nothing the caller keeps can change it afterwards.
+ * with exactly the fields the event has, so nothing the caller keeps can change it afterwards. @throws {never}
  */
 //@ skip
 export function parseEvent(x: unknown): Event | undefined {
@@ -455,9 +455,9 @@ export function parseEvent(x: unknown): Event | undefined {
 
 /**
  * Turn an untrusted value, such as a state loaded from storage, into a state, or undefined if it is not one. It must
- * have exactly the state's shape (no other fields, whole numbers that are safe integers, sets that hold nothing
- * twice, maps as records whose keys carry the "$" every key carries here) and satisfy every `always` rule. The
- * result is a fresh copy, so nothing the caller keeps can change it afterwards.
+ * have exactly the state's shape (no other fields, whole numbers within their declared bounds, sets that hold nothing
+ * twice, prototype-free maps) and satisfy every `always` rule. The result is a fresh copy, so nothing the caller
+ * keeps can change it afterwards. @throws {never}
  */
 //@ skip
 export function parseState(x: unknown): StaffSignIn | undefined {

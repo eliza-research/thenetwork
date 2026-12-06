@@ -24,231 +24,231 @@ export const initial: DraftPreparation = { phase: "ReadConnection" };
 /** Story: Prepare an editable Join form after authorization / A live connection prepares one draft under the age guard (spec/mcpSignupDraft.md) */
 export const signupDraftLifetimeMs: number = 600000;
 
-/** Every `always` rule at once. Holds initially and after every transition. */
+/** Every `always` rule at once. Holds initially and after every transition. @throws {never} */
 //@ pure
 export function inv(current: DraftPreparation): boolean {
   return true;
 }
 
-/** Story: Prepare an editable Join form after authorization / The draft belongs to the app on the connection (spec/mcpSignupDraft.md) */
+/** Story: Prepare an editable Join form after authorization / The draft belongs to the app on the connection (spec/mcpSignupDraft.md) @throws {never} */
 //@ pure
 export function signupDraftAppEnabled(appId: string): boolean {
   return appId === "ntwrk" || appId === "slop" || appId === "peon" || appId === "friends";
 }
 
-/** Story: Prepare an editable Join form after authorization / The draft belongs to the app on the connection (spec/mcpSignupDraft.md) */
+/** Story: Prepare an editable Join form after authorization / The draft belongs to the app on the connection (spec/mcpSignupDraft.md) @throws {never} */
 //@ pure
 export function signupDraftRequestAllowed(appId: string, appProvided: boolean, matchesHost: boolean): boolean {
   return signupDraftAppEnabled(appId) && (!appProvided || matchesHost);
 }
 
-/** Story: Prepare an editable Join form after authorization / A live connection prepares one draft under the age guard (spec/mcpSignupDraft.md) */
+/** Story: Prepare an editable Join form after authorization / A live connection prepares one draft under the age guard (spec/mcpSignupDraft.md) @throws {never} */
 //@ pure
 export function signupDraftDeadline(draftUntil: number, grantUntil: number): number {
   return grantUntil < draftUntil ? grantUntil : draftUntil;
 }
 
-/** Story: Prepare an editable Join form after authorization / A live connection prepares one draft under the age guard (spec/mcpSignupDraft.md) */
+/** Story: Prepare an editable Join form after authorization / A live connection prepares one draft under the age guard (spec/mcpSignupDraft.md) @throws {never} */
 //@ pure
 export function signupMembershipCanDraft(status: string): boolean {
   return status === "not_joined" || status === "invited";
 }
 
-/** Story: Prepare an editable Join form after authorization / A live connection prepares one draft under the age guard (spec/mcpSignupDraft.md) */
+/** Story: Prepare an editable Join form after authorization / A live connection prepares one draft under the age guard (spec/mcpSignupDraft.md) @throws {never} */
 //@ pure
 export function canObserveConnection(s: DraftPreparation): boolean {
   return s.phase === "ReadConnection";
 }
 
-/** Story: Prepare an editable Join form after authorization / A live connection prepares one draft under the age guard (spec/mcpSignupDraft.md) */
+/** Story: Prepare an editable Join form after authorization / A live connection prepares one draft under the age guard (spec/mcpSignupDraft.md) @throws {never} */
 //@ pure
 export function observeConnection(s: DraftPreparation, grantReady: boolean): DraftPreparation {
   //@ ensures (inv(s) && canObserveConnection(s)) ==> stepPreparedRequiresAgeAfterWrite(s, \result)
   return { phase: grantReady ? "CheckAge" : "GrantRefused" };
 }
 
-/** Story: Prepare an editable Join form after authorization / A live connection prepares one draft under the age guard (spec/mcpSignupDraft.md) */
+/** Story: Prepare an editable Join form after authorization / A live connection prepares one draft under the age guard (spec/mcpSignupDraft.md) @throws {never} */
 //@ pure
 export function canObserveAge(s: DraftPreparation): boolean {
   return s.phase === "CheckAge";
 }
 
-/** Story: Prepare an editable Join form after authorization / A live connection prepares one draft under the age guard (spec/mcpSignupDraft.md) */
+/** Story: Prepare an editable Join form after authorization / A live connection prepares one draft under the age guard (spec/mcpSignupDraft.md) @throws {never} */
 //@ pure
 export function observeAge(s: DraftPreparation, allowed: boolean): DraftPreparation {
   //@ ensures (inv(s) && canObserveAge(s)) ==> stepPreparedRequiresAgeAfterWrite(s, \result)
   return { phase: allowed ? "CheckOwner" : "AgeRefused" };
 }
 
-/** Story: Prepare an editable Join form after authorization / A live connection prepares one draft under the age guard (spec/mcpSignupDraft.md) */
+/** Story: Prepare an editable Join form after authorization / A live connection prepares one draft under the age guard (spec/mcpSignupDraft.md) @throws {never} */
 //@ pure
 export function canObserveOwner(s: DraftPreparation): boolean {
   return s.phase === "CheckOwner";
 }
 
-/** Story: Prepare an editable Join form after authorization / A live connection prepares one draft under the age guard (spec/mcpSignupDraft.md) */
+/** Story: Prepare an editable Join form after authorization / A live connection prepares one draft under the age guard (spec/mcpSignupDraft.md) @throws {never} */
 //@ pure
 export function observeOwner(s: DraftPreparation, ownerMatches: boolean): DraftPreparation {
   //@ ensures (inv(s) && canObserveOwner(s)) ==> stepPreparedRequiresAgeAfterWrite(s, \result)
   return { phase: ownerMatches ? "CheckMembership" : "GrantRefused" };
 }
 
-/** Story: Prepare an editable Join form after authorization / A live connection prepares one draft under the age guard (spec/mcpSignupDraft.md) */
+/** Story: Prepare an editable Join form after authorization / A live connection prepares one draft under the age guard (spec/mcpSignupDraft.md) @throws {never} */
 //@ pure
 export function canObserveMembership(s: DraftPreparation): boolean {
   return s.phase === "CheckMembership";
 }
 
-/** Story: Prepare an editable Join form after authorization / A live connection prepares one draft under the age guard (spec/mcpSignupDraft.md) */
+/** Story: Prepare an editable Join form after authorization / A live connection prepares one draft under the age guard (spec/mcpSignupDraft.md) @throws {never} */
 //@ pure
 export function observeMembership(s: DraftPreparation, status: string): DraftPreparation {
   //@ ensures (inv(s) && canObserveMembership(s)) ==> stepPreparedRequiresAgeAfterWrite(s, \result)
   return { phase: signupMembershipCanDraft(status) ? "WriteDraft" : "ExistingProfile" };
 }
 
-/** Story: Prepare an editable Join form after authorization / A live connection prepares one draft under the age guard (spec/mcpSignupDraft.md) */
+/** Story: Prepare an editable Join form after authorization / A live connection prepares one draft under the age guard (spec/mcpSignupDraft.md) @throws {never} */
 //@ pure
 export function canObserveWrite(s: DraftPreparation): boolean {
   return s.phase === "WriteDraft";
 }
 
-/** Story: Prepare an editable Join form after authorization / A live connection prepares one draft under the age guard (spec/mcpSignupDraft.md) */
+/** Story: Prepare an editable Join form after authorization / A live connection prepares one draft under the age guard (spec/mcpSignupDraft.md) @throws {never} */
 //@ pure
 export function observeWrite(s: DraftPreparation, saved: boolean): DraftPreparation {
   //@ ensures (inv(s) && canObserveWrite(s)) ==> stepPreparedRequiresAgeAfterWrite(s, \result)
   return { phase: saved ? "RecheckAge" : "WriteRefused" };
 }
 
-/** Story: Prepare an editable Join form after authorization / A live connection prepares one draft under the age guard (spec/mcpSignupDraft.md) */
+/** Story: Prepare an editable Join form after authorization / A live connection prepares one draft under the age guard (spec/mcpSignupDraft.md) @throws {never} */
 //@ pure
 export function canObserveAgeAfterWrite(s: DraftPreparation): boolean {
   return s.phase === "RecheckAge";
 }
 
-/** Story: Prepare an editable Join form after authorization / A live connection prepares one draft under the age guard (spec/mcpSignupDraft.md) */
+/** Story: Prepare an editable Join form after authorization / A live connection prepares one draft under the age guard (spec/mcpSignupDraft.md) @throws {never} */
 //@ pure
 export function observeAgeAfterWrite(s: DraftPreparation, allowed: boolean): DraftPreparation {
   //@ ensures (inv(s) && canObserveAgeAfterWrite(s)) ==> stepPreparedRequiresAgeAfterWrite(s, \result)
   return { phase: allowed ? "Prepared" : "AgeRefused" };
 }
 
-/** Story: Prepare an editable Join form after authorization / A live connection prepares one draft under the age guard (spec/mcpSignupDraft.md) */
+/** Story: Prepare an editable Join form after authorization / A live connection prepares one draft under the age guard (spec/mcpSignupDraft.md) @throws {never} */
 //@ pure
 export function stepPreparedRequiresAgeAfterWrite(before: DraftPreparation, after: DraftPreparation): boolean {
   return !(before.phase !== "Prepared" && after.phase === "Prepared") || before.phase === "RecheckAge";
 }
 
-/** Story: Prepare an editable Join form after authorization / A live connection prepares one draft under the age guard (spec/mcpSignupDraft.md) */
+/** Story: Prepare an editable Join form after authorization / A live connection prepares one draft under the age guard (spec/mcpSignupDraft.md) @throws {never} */
 //@ pure
 export function sometimesPrepared(s: DraftPreparation): boolean {
   return s.phase === "Prepared";
 }
 
-/** Story: Drop the draft when I can no longer use it / The Finish signup step keeps the draft only for a person who can still join (spec/mcpSignupDraft.md) */
+/** Story: Drop the draft when I can no longer use it / The Finish signup step keeps the draft only for a person who can still join (spec/mcpSignupDraft.md) @throws {never} */
 //@ pure
 export function signupDraftClaimRoute(status: string, ageAllowed: boolean, banned: boolean): DraftClaimRoute {
   return banned ? "DiscardDraft" : (!signupMembershipCanDraft(status) ? "RefuseClaim" : (ageAllowed ? "ReadDraft" : "DiscardDraft"));
 }
 
-/** Story: Drop the draft when I can no longer use it / The Finish signup step keeps the draft only for a person who can still join (spec/mcpSignupDraft.md) */
+/** Story: Drop the draft when I can no longer use it / The Finish signup step keeps the draft only for a person who can still join (spec/mcpSignupDraft.md) @throws {never} */
 //@ pure
 export function lawBannedNumberNeverReadsDraft(status: string, ageAllowed: boolean): boolean {
   //@ ensures \result === true
   return signupDraftClaimRoute(status, ageAllowed, true) === "DiscardDraft";
 }
 
-/** Story: Drop the draft when I can no longer use it / The Finish signup step keeps the draft only for a person who can still join (spec/mcpSignupDraft.md) */
+/** Story: Drop the draft when I can no longer use it / The Finish signup step keeps the draft only for a person who can still join (spec/mcpSignupDraft.md) @throws {never} */
 //@ pure
 export function lawDraftReadNeedsJoinableAge(status: string, ageAllowed: boolean, banned: boolean): boolean {
   //@ ensures \result === true
   return !(signupDraftClaimRoute(status, ageAllowed, banned) === "ReadDraft") || (ageAllowed && !banned && signupMembershipCanDraft(status));
 }
 
-/** Story: Drop the draft when I can no longer use it / The Finish signup step keeps the draft only for a person who can still join (spec/mcpSignupDraft.md) */
+/** Story: Drop the draft when I can no longer use it / The Finish signup step keeps the draft only for a person who can still join (spec/mcpSignupDraft.md) @throws {never} */
 //@ pure
 export function signupDraftRefusedRoute(banned: boolean): DraftClaimRoute {
   return banned ? "DiscardDraft" : "RefuseClaim";
 }
 
-/** Story: Drop the draft when I can no longer use it / The Finish signup step keeps the draft only for a person who can still join (spec/mcpSignupDraft.md) */
+/** Story: Drop the draft when I can no longer use it / The Finish signup step keeps the draft only for a person who can still join (spec/mcpSignupDraft.md) @throws {never} */
 //@ pure
 export function lawRefusedSessionReadsNoDraft(banned: boolean): boolean {
   //@ ensures \result === true
   return signupDraftRefusedRoute(banned) !== "ReadDraft";
 }
 
-/** Story: Drop the draft when I can no longer use it / The Finish signup step keeps the draft only for a person who can still join (spec/mcpSignupDraft.md) */
+/** Story: Drop the draft when I can no longer use it / The Finish signup step keeps the draft only for a person who can still join (spec/mcpSignupDraft.md) @throws {never} */
 //@ pure
 export function lawRefusedBannedSessionDeletesDraft(banned: boolean): boolean {
   //@ ensures \result === true
   return !banned || signupDraftRefusedRoute(banned) === "DiscardDraft";
 }
 
-/** Story: Drop the draft when I can no longer use it / A draft is written only under the grant that saves it, and only the signup prefill reads it (spec/mcpSignupDraft.md) */
+/** Story: Drop the draft when I can no longer use it / A draft is written only under the grant that saves it, and only the signup prefill reads it (spec/mcpSignupDraft.md) @throws {never} */
 //@ pure
 export function signupDraftGrantAllowed(bindingMatches: boolean, grantCurrent: boolean, unrevoked: boolean, writeScope: boolean): boolean {
   return bindingMatches && grantCurrent && unrevoked && writeScope;
 }
 
-/** Story: Drop the draft when I can no longer use it / A draft is written only under the grant that saves it, and only the signup prefill reads it (spec/mcpSignupDraft.md) */
+/** Story: Drop the draft when I can no longer use it / A draft is written only under the grant that saves it, and only the signup prefill reads it (spec/mcpSignupDraft.md) @throws {never} */
 //@ pure
 export function signupDraftCanPrepare(alreadyPrepared: boolean): boolean {
   return !alreadyPrepared;
 }
 
-/** Story: Drop the draft when I can no longer use it / A draft is written only under the grant that saves it, and only the signup prefill reads it (spec/mcpSignupDraft.md) */
+/** Story: Drop the draft when I can no longer use it / A draft is written only under the grant that saves it, and only the signup prefill reads it (spec/mcpSignupDraft.md) @throws {never} */
 //@ pure
 export function lawOneDraftPerGrant(alreadyPrepared: boolean): boolean {
   //@ ensures \result === true
   return !alreadyPrepared || !signupDraftCanPrepare(alreadyPrepared);
 }
 
-/** Story: Drop the draft when I can no longer use it / A draft is written only under the grant that saves it, and only the signup prefill reads it (spec/mcpSignupDraft.md) */
+/** Story: Drop the draft when I can no longer use it / A draft is written only under the grant that saves it, and only the signup prefill reads it (spec/mcpSignupDraft.md) @throws {never} */
 //@ pure
 export function signupDraftUnique(matches: number): boolean {
   return matches === 1;
 }
 
-/** Story: Drop the draft when I can no longer use it / A draft is written only under the grant that saves it, and only the signup prefill reads it (spec/mcpSignupDraft.md) */
+/** Story: Drop the draft when I can no longer use it / A draft is written only under the grant that saves it, and only the signup prefill reads it (spec/mcpSignupDraft.md) @throws {never} */
 //@ pure
 export function signupDraftExpired(expiresAt: number, asOf: number): boolean {
   return expiresAt <= asOf;
 }
 
-/** Story: Drop the draft when I can no longer use it / The signup result settles the draft (spec/mcpSignupDraft.md) */
+/** Story: Drop the draft when I can no longer use it / The signup result settles the draft (spec/mcpSignupDraft.md) @throws {never} */
 //@ pure
 export function signupDraftAfterSignup(signupResult: string): DraftSettlement {
   return signupResult === "invite_only" || signupResult === "invalid_invitation" || signupResult === "invalid" || signupResult === "invalid_birthdate" || signupResult === "consent_wording" ? "KeepDraft" : "DeleteDraft";
 }
 
-/** Story: Drop the draft when I can no longer use it / The signup result settles the draft (spec/mcpSignupDraft.md) */
+/** Story: Drop the draft when I can no longer use it / The signup result settles the draft (spec/mcpSignupDraft.md) @throws {never} */
 //@ pure
 export function lawUsedOrRefusedForAgeDraftIsDeleted(signupResult: string): boolean {
   //@ ensures \result === true
   return !(signupResult === "joined" || signupResult === "under_age" || signupResult === "review") || signupDraftAfterSignup(signupResult) === "DeleteDraft";
 }
 
-/** Story: Drop the draft when I can no longer use it / A recorded age that the app does not allow deletes the draft at once (spec/mcpSignupDraft.md) */
+/** Story: Drop the draft when I can no longer use it / A recorded age that the app does not allow deletes the draft at once (spec/mcpSignupDraft.md) @throws {never} */
 //@ pure
 export function signupDraftAfterAgeRecorded(ageAllowed: boolean): DraftSettlement {
   return ageAllowed ? "KeepDraft" : "DeleteDraft";
 }
 
-/** Story: Drop the draft when I can no longer use it / A recorded age that the app does not allow deletes the draft at once (spec/mcpSignupDraft.md) */
+/** Story: Drop the draft when I can no longer use it / A recorded age that the app does not allow deletes the draft at once (spec/mcpSignupDraft.md) @throws {never} */
 //@ pure
 export function lawRefusedRecordedAgeDeletesDraft(ageAllowed: boolean): boolean {
   //@ ensures \result === true
   return !(!ageAllowed) || signupDraftAfterAgeRecorded(ageAllowed) === "DeleteDraft";
 }
 
-/** Story: Drop the draft when I can no longer use it / A recorded age that the app does not allow deletes the draft at once (spec/mcpSignupDraft.md) */
+/** Story: Drop the draft when I can no longer use it / A recorded age that the app does not allow deletes the draft at once (spec/mcpSignupDraft.md) @throws {never} */
 //@ pure
 export function lawAllowedRecordedAgeKeepsDraft(ageAllowed: boolean): boolean {
   //@ ensures \result === true
   return !ageAllowed || signupDraftAfterAgeRecorded(ageAllowed) === "KeepDraft";
 }
 
-/** Do the rules allow this event in this state? */
+/** Do the rules allow this event in this state? @throws {never} */
 //@ pure
 export function enabled(current: DraftPreparation, event: Event): boolean {
   if (event.type === "observeConnection") return canObserveConnection(current);
@@ -260,7 +260,7 @@ export function enabled(current: DraftPreparation, event: Event): boolean {
   return false;
 }
 
-/** Apply an event. An event the rules do not allow leaves the state unchanged. */
+/** Apply an event. An event the rules do not allow leaves the state unchanged. @throws {never} */
 //@ pure
 export function step(current: DraftPreparation, event: Event): DraftPreparation {
   //@ requires inv(current)
@@ -277,7 +277,7 @@ export function step(current: DraftPreparation, event: Event): DraftPreparation 
 /**
  * Turn an untrusted value into an event, or undefined if it is not one. Use it wherever events enter the program:
  * the proofs assume whole numbers and plain data, and this is what makes that true. The result is a fresh copy
- * with exactly the fields the event has, so nothing the caller keeps can change it afterwards.
+ * with exactly the fields the event has, so nothing the caller keeps can change it afterwards. @throws {never}
  */
 //@ skip
 export function parseEvent(x: unknown): Event | undefined {
@@ -299,9 +299,9 @@ export function parseEvent(x: unknown): Event | undefined {
 
 /**
  * Turn an untrusted value, such as a state loaded from storage, into a state, or undefined if it is not one. It must
- * have exactly the state's shape (no other fields, whole numbers that are safe integers, sets that hold nothing
- * twice, maps as records whose keys carry the "$" every key carries here) and satisfy every `always` rule. The
- * result is a fresh copy, so nothing the caller keeps can change it afterwards.
+ * have exactly the state's shape (no other fields, whole numbers within their declared bounds, sets that hold nothing
+ * twice, prototype-free maps) and satisfy every `always` rule. The result is a fresh copy, so nothing the caller
+ * keeps can change it afterwards. @throws {never}
  */
 //@ skip
 export function parseState(x: unknown): DraftPreparation | undefined {

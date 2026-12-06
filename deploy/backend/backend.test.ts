@@ -1219,6 +1219,7 @@ describe("deploy/backend/Dockerfile runtime & migration asset coverage", () => {
       "tools/vibestack/vibestack/design/generate.ts",
       "tools/vibestack/vibestack/design/project.ts",
       "tools/vibestack/vibestack/design/tokens.ts",
+      "tools/vibestack/vibestack/memory.ts",
       "tools/vibestack/vibestack/run.ts",
     ];
     const otherChanges = [
@@ -1278,7 +1279,7 @@ describe("deploy/backend/Dockerfile runtime & migration asset coverage", () => {
     }
 
     // Build-stage helpers required for design-system & connector CSS generation (removed after build).
-    for (const rel of ["tools/vibestack/vibestack/design/project.ts", "tools/vibestack/vibestack/run.ts"]) {
+    for (const rel of ["tools/vibestack/vibestack/design/project.ts", "tools/vibestack/vibestack/memory.ts", "tools/vibestack/vibestack/run.ts"]) {
       expect(existsSync(resolve(repoRoot, rel)), `${rel} must exist in repo`).toBe(true);
       expect(coveredBy(rel, copiedSources), `${rel} must be COPY'd in deploy/backend/Dockerfile`).toBe(true);
       expect(coveredBy(rel, unignored), `${rel} must be un-ignored in deploy/backend/Dockerfile.dockerignore`).toBe(true);

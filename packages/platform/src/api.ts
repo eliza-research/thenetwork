@@ -35,6 +35,7 @@ import { devShortcutsAllowed, type Env } from "./env.ts";
 import { devOtpCodeFromEnv, type OtpProvider, OtpService, type OtpLimits } from "./otp.ts";
 import { maskPhone, normalizePhone } from "./phone.ts";
 import { readCappedText } from "./body.ts";
+import { resolveConsent } from "./consent.ts";
 import { verifyProxyHeaders } from "./proxy.ts";
 import { SessionService, SESSION_TTL_MS, tokenHash, signupAccountView } from "./sessions.ts";
 import type { PeopleStore } from "./store.ts";
@@ -804,6 +805,9 @@ export function createPublicApi(o: PublicApiOptions): PublicApi {
           }
           if (!person) return json(403, { ok: false, error: "not_member" });
           if (who.personId !== null && who.personId !== person.id) return json(401, { ok: false, error: "unauthorized" });
+          if (resolveConsent(await o.store.lastConsent(who.e164, appId)) === "opted_out") {
+            return json(403, { ok: false, error: "stopped", enabledDomains: [], availableDomains: [] });
+          }
           const memberships = await o.store.memberships(person.id);
           const activeMemberships = memberships.filter(m => m.state !== "removed" && m.state !== "invited");
           if (activeMemberships.length === 0) return json(403, { ok: false, error: "not_member" });

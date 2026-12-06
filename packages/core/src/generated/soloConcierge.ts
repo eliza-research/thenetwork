@@ -6,64 +6,64 @@ import { type FractionalAgeEvidence as memberAge_FractionalAgeEvidence, type Bir
 /** Story: Get ideas for my own time / Reply with at most three public events and a reason for each (spec/soloConcierge.md) */
 export const maxSoloEventOptions: number = 3;
 
-/** Story: Get ideas for my own time / A current request can use only listings safe for the member's age and location (spec/soloConcierge.md) */
+/** Story: Get ideas for my own time / A current request can use only listings safe for the member's age and location (spec/soloConcierge.md) @throws {never} */
 //@ pure
 export function soloEventAgeAllowed(age: number, minimum: number, allAges: boolean): boolean {
   return memberAge_joinableAge(age) && age >= minimum && (memberAge_matchableAge(age) || allAges);
 }
 
-/** Story: Get ideas for my own time / A current request can use only listings safe for the member's age and location (spec/soloConcierge.md) */
+/** Story: Get ideas for my own time / A current request can use only listings safe for the member's age and location (spec/soloConcierge.md) @throws {never} */
 //@ pure
 export function soloEventCityAllowed(home: boolean, visiting: boolean, away: boolean): boolean {
   return !away && (home || visiting);
 }
 
-/** Story: Get ideas for my own time / A current request can use only listings safe for the member's age and location (spec/soloConcierge.md) */
+/** Story: Get ideas for my own time / A current request can use only listings safe for the member's age and location (spec/soloConcierge.md) @throws {never} */
 //@ pure
 export function soloEventEligible(freshListed: boolean, fitsRequest: boolean, present: boolean, hasAvailability: boolean, fitsAvailability: boolean, hasTripLimit: boolean, travelMinutes: number, limit: number): boolean {
   return freshListed && fitsRequest && present && (!hasAvailability || fitsAvailability) && (!hasTripLimit || travelMinutes <= limit);
 }
 
-/** Story: Get ideas for my own time / A current request can use only listings safe for the member's age and location (spec/soloConcierge.md) */
+/** Story: Get ideas for my own time / A current request can use only listings safe for the member's age and location (spec/soloConcierge.md) @throws {never} */
 //@ pure
 export function lawYoungSoloListingsNeedAllAges(age: number, minimum: number): boolean {
   //@ ensures \result === true
   return !(age < memberAge_adultAge) || !soloEventAgeAllowed(age, minimum, false);
 }
 
-/** Story: Get ideas for my own time / A current request can use only listings safe for the member's age and location (spec/soloConcierge.md) */
+/** Story: Get ideas for my own time / A current request can use only listings safe for the member's age and location (spec/soloConcierge.md) @throws {never} */
 //@ pure
 export function lawTripAwayPreventsLocalSuggestion(home: boolean, visiting: boolean): boolean {
   //@ ensures \result === true
   return !soloEventCityAllowed(home, visiting, true);
 }
 
-/** Story: Get ideas for my own time / Reply with at most three public events and a reason for each (spec/soloConcierge.md) */
+/** Story: Get ideas for my own time / Reply with at most three public events and a reason for each (spec/soloConcierge.md) @throws {never} */
 //@ pure
 export function soloReplyHasRoom(picked: number): boolean {
   return picked < maxSoloEventOptions;
 }
 
-/** Story: Get ideas for my own time / Reply with at most three public events and a reason for each (spec/soloConcierge.md) */
+/** Story: Get ideas for my own time / Reply with at most three public events and a reason for each (spec/soloConcierge.md) @throws {never} */
 //@ pure
 export function lawSoloReplyHoldsAtMostThree(picked: number): boolean {
   //@ ensures \result === true
   return !(picked >= 3) || !soloReplyHasRoom(picked);
 }
 
-/** Story: Get ideas for my own time / Reply with at most three public events and a reason for each (spec/soloConcierge.md) */
+/** Story: Get ideas for my own time / Reply with at most three public events and a reason for each (spec/soloConcierge.md) @throws {never} */
 //@ pure
 export function soloEventPrecedes(fit: number, minutes: number, start: number, otherFit: number, otherMinutes: number, otherStart: number): boolean {
   return fit > otherFit || (fit === otherFit && (minutes < otherMinutes || (minutes === otherMinutes && start < otherStart)));
 }
 
-/** Story: Get ideas for my own time / Reply with at most three public events and a reason for each (spec/soloConcierge.md) */
+/** Story: Get ideas for my own time / Reply with at most three public events and a reason for each (spec/soloConcierge.md) @throws {never} */
 //@ pure
 export function soloReplyReplayAllowed(authorized: boolean, sameLiveReply: boolean): boolean {
   return authorized && sameLiveReply;
 }
 
-/** Story: Get ideas for my own time / Reply with at most three public events and a reason for each (spec/soloConcierge.md) */
+/** Story: Get ideas for my own time / Reply with at most three public events and a reason for each (spec/soloConcierge.md) @throws {never} */
 //@ pure
 export function lawChangedSoloReplyCannotReplay(authorized: boolean): boolean {
   //@ ensures \result === true

@@ -36,43 +36,43 @@ export const initial: PhotosViewPage = { screen: "ViewOpening", pending: "ViewId
 /** Story: See the photo my match chose to send me / The page opens the photos only when the person taps, and only from a well-formed token (spec/photosViewPage.md) */
 export const photoViewMax: number = 3;
 
-/** Every `always` rule at once. Holds initially and after every transition. */
+/** Every `always` rule at once. Holds initially and after every transition. @throws {never} */
 //@ pure
 export function inv(current: PhotosViewPage): boolean {
   return alwaysNoPhotoBeforeTheOpen(current) && alwaysRequestsNeedTheLink(current) && alwaysPhotosWithinTheOffer(current) && alwaysShowingHasAPhotoOrLoads(current) && alwaysPhotosOnlyOnTheViewSteps(current) && alwaysConfirmHidesThePhotos(current) && alwaysConfirmHasAPhoto(current) && alwaysReportLostOnlyOnAClosedStep(current) && alwaysEndedPagesHoldNothing(current);
 }
 
-/** Story: See the photo my match chose to send me / The page opens the photos only when the person taps, and only from a well-formed token (spec/photosViewPage.md) */
+/** Story: See the photo my match chose to send me / The page opens the photos only when the person taps, and only from a well-formed token (spec/photosViewPage.md) @throws {never} */
 //@ pure
 export function viewClosed(screen: ViewScreen, opened: boolean, reportLost: boolean): PhotosViewPage {
   return { ...initial, screen: screen, opened: opened, reportLost: reportLost };
 }
 
-/** Story: See the photo my match chose to send me / The page opens the photos only when the person taps, and only from a well-formed token (spec/photosViewPage.md) */
+/** Story: See the photo my match chose to send me / The page opens the photos only when the person taps, and only from a well-formed token (spec/photosViewPage.md) @throws {never} */
 //@ pure
 export function viewCountOk(count: number): boolean {
   return count >= 1 && count <= photoViewMax;
 }
 
-/** Story: See the photo my match chose to send me / The page opens the photos only when the person taps, and only from a well-formed token (spec/photosViewPage.md) */
+/** Story: See the photo my match chose to send me / The page opens the photos only when the person taps, and only from a well-formed token (spec/photosViewPage.md) @throws {never} */
 //@ pure
 export function viewScreenAfterOpen(openAnswer: ViewOpenAnswer): ViewScreen {
   return openAnswer.kind === "OpenShown" && viewCountOk(openAnswer.count) ? "ViewShowing" : (openAnswer.kind === "OpenOtherDevice" ? "ViewOtherDevice" : (openAnswer.kind === "OpenGone" ? "ViewGone" : (openAnswer.kind === "OpenReplaced" ? "ViewReplaced" : "ViewTap")));
 }
 
-/** Story: See the photo my match chose to send me / The page opens the photos only when the person taps, and only from a well-formed token (spec/photosViewPage.md) */
+/** Story: See the photo my match chose to send me / The page opens the photos only when the person taps, and only from a well-formed token (spec/photosViewPage.md) @throws {never} */
 //@ pure
 export function viewOpenError(kind: ViewOpenKind): ViewError {
   return kind === "OpenUnreachable" ? "ViewUnreachable" : "ViewRequestFailed";
 }
 
-/** Story: See the photo my match chose to send me / The page opens the photos only when the person taps, and only from a well-formed token (spec/photosViewPage.md) */
+/** Story: See the photo my match chose to send me / The page opens the photos only when the person taps, and only from a well-formed token (spec/photosViewPage.md) @throws {never} */
 //@ pure
 export function canOpenViewPage(page: PhotosViewPage): boolean {
   return page.screen === "ViewOpening";
 }
 
-/** Story: See the photo my match chose to send me / The page opens the photos only when the person taps, and only from a well-formed token (spec/photosViewPage.md) */
+/** Story: See the photo my match chose to send me / The page opens the photos only when the person taps, and only from a well-formed token (spec/photosViewPage.md) @throws {never} */
 //@ pure
 export function openViewPage(page: PhotosViewPage, tokenWellFormed: boolean): PhotosViewPage {
   //@ ensures (inv(page) && canOpenViewPage(page)) ==> alwaysNoPhotoBeforeTheOpen(\result)
@@ -92,13 +92,13 @@ export function openViewPage(page: PhotosViewPage, tokenWellFormed: boolean): Ph
   return tokenWellFormed ? ({ ...page, screen: "ViewTap", linkHeld: true } as PhotosViewPage) : viewClosed("ViewGone", false, false);
 }
 
-/** Story: See the photo my match chose to send me / The page opens the photos only when the person taps, and only from a well-formed token (spec/photosViewPage.md) */
+/** Story: See the photo my match chose to send me / The page opens the photos only when the person taps, and only from a well-formed token (spec/photosViewPage.md) @throws {never} */
 //@ pure
 export function canTapToView(page: PhotosViewPage): boolean {
   return page.screen === "ViewTap" && page.pending === "ViewIdle" && page.linkHeld;
 }
 
-/** Story: See the photo my match chose to send me / The page opens the photos only when the person taps, and only from a well-formed token (spec/photosViewPage.md) */
+/** Story: See the photo my match chose to send me / The page opens the photos only when the person taps, and only from a well-formed token (spec/photosViewPage.md) @throws {never} */
 //@ pure
 export function tapToView(page: PhotosViewPage): PhotosViewPage {
   //@ ensures (inv(page) && canTapToView(page)) ==> alwaysNoPhotoBeforeTheOpen(\result)
@@ -118,13 +118,13 @@ export function tapToView(page: PhotosViewPage): PhotosViewPage {
   return { ...page, pending: "ViewOpeningLink", error: "ViewNoError" };
 }
 
-/** Story: See the photo my match chose to send me / The page opens the photos only when the person taps, and only from a well-formed token (spec/photosViewPage.md) */
+/** Story: See the photo my match chose to send me / The page opens the photos only when the person taps, and only from a well-formed token (spec/photosViewPage.md) @throws {never} */
 //@ pure
 export function canAnswerViewOpen(page: PhotosViewPage): boolean {
   return page.screen === "ViewTap" && page.pending === "ViewOpeningLink";
 }
 
-/** Story: See the photo my match chose to send me / The page opens the photos only when the person taps, and only from a well-formed token (spec/photosViewPage.md) */
+/** Story: See the photo my match chose to send me / The page opens the photos only when the person taps, and only from a well-formed token (spec/photosViewPage.md) @throws {never} */
 //@ pure
 export function answerViewOpen(page: PhotosViewPage, openAnswer: ViewOpenAnswer): PhotosViewPage {
   //@ ensures (inv(page) && canAnswerViewOpen(page)) ==> alwaysNoPhotoBeforeTheOpen(\result)
@@ -145,51 +145,51 @@ export function answerViewOpen(page: PhotosViewPage, openAnswer: ViewOpenAnswer)
   return local_0 === "ViewShowing" ? ({ ...page, screen: "ViewShowing", pending: "ViewLoadingPhotos", error: "ViewNoError", opened: true, count: openAnswer.count, loaded: 0, missing: 0 } as PhotosViewPage) : (local_0 === "ViewTap" ? ({ ...page, pending: "ViewIdle", error: viewOpenError(openAnswer.kind) } as PhotosViewPage) : viewClosed(local_0, page.opened, false));
 }
 
-/** Story: See the photo my match chose to send me / The page opens the photos only when the person taps, and only from a well-formed token (spec/photosViewPage.md) */
+/** Story: See the photo my match chose to send me / The page opens the photos only when the person taps, and only from a well-formed token (spec/photosViewPage.md) @throws {never} */
 //@ pure
 export function lawOnlyAGoodOpenShowsPhotos(openAnswer: ViewOpenAnswer): boolean {
   //@ ensures \result === true
   return (viewScreenAfterOpen(openAnswer) === "ViewShowing") === (openAnswer.kind === "OpenShown" && viewCountOk(openAnswer.count));
 }
 
-/** Story: See the photo my match chose to send me / The page opens the photos only when the person taps, and only from a well-formed token (spec/photosViewPage.md) */
+/** Story: See the photo my match chose to send me / The page opens the photos only when the person taps, and only from a well-formed token (spec/photosViewPage.md) @throws {never} */
 //@ pure
 export function lawOpenRetryShowsAnError(openAnswer: ViewOpenAnswer): boolean {
   //@ ensures \result === true
   return !(viewScreenAfterOpen(openAnswer) === "ViewTap") || viewOpenError(openAnswer.kind) !== "ViewNoError";
 }
 
-/** Story: See the photo my match chose to send me / The page opens the photos only when the person taps, and only from a well-formed token (spec/photosViewPage.md) */
+/** Story: See the photo my match chose to send me / The page opens the photos only when the person taps, and only from a well-formed token (spec/photosViewPage.md) @throws {never} */
 //@ pure
 export function stepOpenOnlyByTap(before: PhotosViewPage, via: string, after: PhotosViewPage): boolean {
   return !(after.pending === "ViewOpeningLink" && before.pending !== "ViewOpeningLink") || (via === "tapToView" && before.screen === "ViewTap");
 }
 
-/** Story: See the photo my match chose to send me / The page opens the photos only when the person taps, and only from a well-formed token (spec/photosViewPage.md) */
+/** Story: See the photo my match chose to send me / The page opens the photos only when the person taps, and only from a well-formed token (spec/photosViewPage.md) @throws {never} */
 //@ pure
 export function alwaysNoPhotoBeforeTheOpen(page: PhotosViewPage): boolean {
   return !(page.loaded > 0 || page.screen === "ViewShowing" || page.screen === "ViewConfirmReport") || page.opened;
 }
 
-/** Story: See the photo my match chose to send me / The page opens the photos only when the person taps, and only from a well-formed token (spec/photosViewPage.md) */
+/** Story: See the photo my match chose to send me / The page opens the photos only when the person taps, and only from a well-formed token (spec/photosViewPage.md) @throws {never} */
 //@ pure
 export function alwaysRequestsNeedTheLink(page: PhotosViewPage): boolean {
   return !(page.pending !== "ViewIdle") || page.linkHeld;
 }
 
-/** Story: See the photo my match chose to send me / The page loads each photo of the offer once and shows only what the server gives (spec/photosViewPage.md) */
+/** Story: See the photo my match chose to send me / The page loads each photo of the offer once and shows only what the server gives (spec/photosViewPage.md) @throws {never} */
 //@ pure
 export function viewLoadSettles(loaded: number, missing: number, count: number): boolean {
   return exact_photosViewPage(exact_photosViewPage(loaded + missing) + 1) >= count;
 }
 
-/** Story: See the photo my match chose to send me / The page loads each photo of the offer once and shows only what the server gives (spec/photosViewPage.md) */
+/** Story: See the photo my match chose to send me / The page loads each photo of the offer once and shows only what the server gives (spec/photosViewPage.md) @throws {never} */
 //@ pure
 export function canAnswerViewImage(page: PhotosViewPage): boolean {
   return page.screen === "ViewShowing" && page.pending === "ViewLoadingPhotos" && exact_photosViewPage(page.loaded + page.missing) < page.count;
 }
 
-/** Story: See the photo my match chose to send me / The page loads each photo of the offer once and shows only what the server gives (spec/photosViewPage.md) */
+/** Story: See the photo my match chose to send me / The page loads each photo of the offer once and shows only what the server gives (spec/photosViewPage.md) @throws {never} */
 //@ pure
 export function answerViewImage(page: PhotosViewPage, image: ViewImageAnswer): PhotosViewPage {
   //@ ensures (inv(page) && canAnswerViewImage(page)) ==> alwaysNoPhotoBeforeTheOpen(\result)
@@ -211,61 +211,61 @@ export function answerViewImage(page: PhotosViewPage, image: ViewImageAnswer): P
   return image === "ImageShown" ? ({ ...page, loaded: exact_photosViewPage(page.loaded + 1), pending: local_2 } as PhotosViewPage) : (image === "ImageMissing" && local_1 && page.loaded === 0 ? viewClosed("ViewGone", true, false) : (image === "ImageMissing" ? ({ ...page, missing: exact_photosViewPage(page.missing + 1), pending: local_2 } as PhotosViewPage) : (image === "ImageOtherDevice" ? viewClosed("ViewOtherDevice", true, false) : (image === "ImageGone" ? viewClosed("ViewGone", true, false) : (image === "ImageReplaced" ? viewClosed("ViewReplaced", true, false) : ({ ...page, screen: "ViewTap", pending: "ViewIdle", loaded: 0, missing: 0, error: image === "ImageUnreachable" ? "ViewUnreachable" : "ViewRequestFailed" } as PhotosViewPage))))));
 }
 
-/** Story: See the photo my match chose to send me / The page loads each photo of the offer once and shows only what the server gives (spec/photosViewPage.md) */
+/** Story: See the photo my match chose to send me / The page loads each photo of the offer once and shows only what the server gives (spec/photosViewPage.md) @throws {never} */
 //@ pure
 export function alwaysPhotosWithinTheOffer(page: PhotosViewPage): boolean {
   return page.loaded >= 0 && page.missing >= 0 && exact_photosViewPage(page.loaded + page.missing) <= page.count && page.count <= photoViewMax;
 }
 
-/** Story: See the photo my match chose to send me / The page loads each photo of the offer once and shows only what the server gives (spec/photosViewPage.md) */
+/** Story: See the photo my match chose to send me / The page loads each photo of the offer once and shows only what the server gives (spec/photosViewPage.md) @throws {never} */
 //@ pure
 export function alwaysShowingHasAPhotoOrLoads(page: PhotosViewPage): boolean {
   return !(page.screen === "ViewShowing") || (page.loaded > 0 || page.pending === "ViewLoadingPhotos");
 }
 
-/** Story: See the photo my match chose to send me / The page offers no way to save the photo, and says what it cannot stop (spec/photosViewPage.md) */
+/** Story: See the photo my match chose to send me / The page offers no way to save the photo, and says what it cannot stop (spec/photosViewPage.md) @throws {never} */
 //@ pure
 export function viewPhotosHeld(page: PhotosViewPage): boolean {
   return page.loaded > 0 && (page.screen === "ViewShowing" || page.screen === "ViewConfirmReport");
 }
 
-/** Story: See the photo my match chose to send me / The page offers no way to save the photo, and says what it cannot stop (spec/photosViewPage.md) */
+/** Story: See the photo my match chose to send me / The page offers no way to save the photo, and says what it cannot stop (spec/photosViewPage.md) @throws {never} */
 //@ pure
 export function viewPhotosShown(page: PhotosViewPage): boolean {
   return page.screen === "ViewShowing" && page.loaded > 0;
 }
 
-/** Story: See the photo my match chose to send me / The page offers no way to save the photo, and says what it cannot stop (spec/photosViewPage.md) */
+/** Story: See the photo my match chose to send me / The page offers no way to save the photo, and says what it cannot stop (spec/photosViewPage.md) @throws {never} */
 //@ pure
 export function alwaysPhotosOnlyOnTheViewSteps(page: PhotosViewPage): boolean {
   return !(page.loaded > 0) || (page.screen === "ViewShowing" || page.screen === "ViewConfirmReport");
 }
 
-/** Story: See the photo my match chose to send me / The page offers no way to save the photo, and says what it cannot stop (spec/photosViewPage.md) */
+/** Story: See the photo my match chose to send me / The page offers no way to save the photo, and says what it cannot stop (spec/photosViewPage.md) @throws {never} */
 //@ pure
 export function alwaysConfirmHidesThePhotos(page: PhotosViewPage): boolean {
   return !(page.screen === "ViewConfirmReport") || !viewPhotosShown(page);
 }
 
-/** Story: See the photo my match chose to send me / No clock closes the photos (spec/photosViewPage.md) */
+/** Story: See the photo my match chose to send me / No clock closes the photos (spec/photosViewPage.md) @throws {never} */
 //@ pure
 export function stepNoClockClosesThePhotos(before: PhotosViewPage, via: string, after: PhotosViewPage): boolean {
   return !(viewPhotosHeld(before) && !viewPhotosHeld(after)) || (via === "answerViewImage" || via === "askToReport" || via === "answerReport");
 }
 
-/** Story: Report a photo that is not okay / A report needs a confirm, goes once, and only the server's answer says it is done (spec/photosViewPage.md) */
+/** Story: Report a photo that is not okay / A report needs a confirm, goes once, and only the server's answer says it is done (spec/photosViewPage.md) @throws {never} */
 //@ pure
 export function viewScreenAfterReport(report: ViewReportAnswer): ViewScreen {
   return report === "ReportDone" ? "ViewReported" : (report === "ReportGone" ? "ViewGone" : (report === "ReportOtherDevice" ? "ViewOtherDevice" : (report === "ReportReplaced" ? "ViewReplaced" : "ViewConfirmReport")));
 }
 
-/** Story: Report a photo that is not okay / A report needs a confirm, goes once, and only the server's answer says it is done (spec/photosViewPage.md) */
+/** Story: Report a photo that is not okay / A report needs a confirm, goes once, and only the server's answer says it is done (spec/photosViewPage.md) @throws {never} */
 //@ pure
 export function canAskToReport(page: PhotosViewPage): boolean {
   return page.screen === "ViewShowing" && page.pending === "ViewIdle" && page.loaded >= 1;
 }
 
-/** Story: Report a photo that is not okay / A report needs a confirm, goes once, and only the server's answer says it is done (spec/photosViewPage.md) */
+/** Story: Report a photo that is not okay / A report needs a confirm, goes once, and only the server's answer says it is done (spec/photosViewPage.md) @throws {never} */
 //@ pure
 export function askToReport(page: PhotosViewPage): PhotosViewPage {
   //@ ensures (inv(page) && canAskToReport(page)) ==> alwaysNoPhotoBeforeTheOpen(\result)
@@ -285,13 +285,13 @@ export function askToReport(page: PhotosViewPage): PhotosViewPage {
   return { ...page, screen: "ViewConfirmReport", error: "ViewNoError" };
 }
 
-/** Story: Report a photo that is not okay / A report needs a confirm, goes once, and only the server's answer says it is done (spec/photosViewPage.md) */
+/** Story: Report a photo that is not okay / A report needs a confirm, goes once, and only the server's answer says it is done (spec/photosViewPage.md) @throws {never} */
 //@ pure
 export function canKeepViewing(page: PhotosViewPage): boolean {
   return page.screen === "ViewConfirmReport" && page.pending === "ViewIdle";
 }
 
-/** Story: Report a photo that is not okay / A report needs a confirm, goes once, and only the server's answer says it is done (spec/photosViewPage.md) */
+/** Story: Report a photo that is not okay / A report needs a confirm, goes once, and only the server's answer says it is done (spec/photosViewPage.md) @throws {never} */
 //@ pure
 export function keepViewing(page: PhotosViewPage): PhotosViewPage {
   //@ ensures (inv(page) && canKeepViewing(page)) ==> alwaysNoPhotoBeforeTheOpen(\result)
@@ -311,13 +311,13 @@ export function keepViewing(page: PhotosViewPage): PhotosViewPage {
   return { ...page, screen: "ViewShowing", error: "ViewNoError" };
 }
 
-/** Story: Report a photo that is not okay / A report needs a confirm, goes once, and only the server's answer says it is done (spec/photosViewPage.md) */
+/** Story: Report a photo that is not okay / A report needs a confirm, goes once, and only the server's answer says it is done (spec/photosViewPage.md) @throws {never} */
 //@ pure
 export function canSendReport(page: PhotosViewPage): boolean {
   return page.screen === "ViewConfirmReport" && page.pending === "ViewIdle" && page.linkHeld;
 }
 
-/** Story: Report a photo that is not okay / A report needs a confirm, goes once, and only the server's answer says it is done (spec/photosViewPage.md) */
+/** Story: Report a photo that is not okay / A report needs a confirm, goes once, and only the server's answer says it is done (spec/photosViewPage.md) @throws {never} */
 //@ pure
 export function sendReport(page: PhotosViewPage): PhotosViewPage {
   //@ ensures (inv(page) && canSendReport(page)) ==> alwaysNoPhotoBeforeTheOpen(\result)
@@ -337,13 +337,13 @@ export function sendReport(page: PhotosViewPage): PhotosViewPage {
   return { ...page, pending: "ViewReporting", error: "ViewNoError" };
 }
 
-/** Story: Report a photo that is not okay / A report needs a confirm, goes once, and only the server's answer says it is done (spec/photosViewPage.md) */
+/** Story: Report a photo that is not okay / A report needs a confirm, goes once, and only the server's answer says it is done (spec/photosViewPage.md) @throws {never} */
 //@ pure
 export function canAnswerReport(page: PhotosViewPage): boolean {
   return page.pending === "ViewReporting";
 }
 
-/** Story: Report a photo that is not okay / A report needs a confirm, goes once, and only the server's answer says it is done (spec/photosViewPage.md) */
+/** Story: Report a photo that is not okay / A report needs a confirm, goes once, and only the server's answer says it is done (spec/photosViewPage.md) @throws {never} */
 //@ pure
 export function answerReport(page: PhotosViewPage, report: ViewReportAnswer): PhotosViewPage {
   //@ ensures (inv(page) && canAnswerReport(page)) ==> alwaysNoPhotoBeforeTheOpen(\result)
@@ -364,178 +364,178 @@ export function answerReport(page: PhotosViewPage, report: ViewReportAnswer): Ph
   return local_3 === "ViewConfirmReport" ? ({ ...page, pending: "ViewIdle", error: report === "ReportUnreachable" ? "ViewUnreachable" : "ViewRequestFailed" } as PhotosViewPage) : viewClosed(local_3, true, local_3 !== "ViewReported");
 }
 
-/** Story: Report a photo that is not okay / A report needs a confirm, goes once, and only the server's answer says it is done (spec/photosViewPage.md) */
+/** Story: Report a photo that is not okay / A report needs a confirm, goes once, and only the server's answer says it is done (spec/photosViewPage.md) @throws {never} */
 //@ pure
 export function lawOnlyTheServerConfirmsAReport(report: ViewReportAnswer): boolean {
   //@ ensures \result === true
   return (viewScreenAfterReport(report) === "ViewReported") === (report === "ReportDone");
 }
 
-/** Story: Report a photo that is not okay / A report needs a confirm, goes once, and only the server's answer says it is done (spec/photosViewPage.md) */
+/** Story: Report a photo that is not okay / A report needs a confirm, goes once, and only the server's answer says it is done (spec/photosViewPage.md) @throws {never} */
 //@ pure
 export function lawAFailedReportCanBeSentAgain(report: ViewReportAnswer): boolean {
   //@ ensures \result === true
   return !(report === "ReportUnreachable" || report === "ReportFailed") || viewScreenAfterReport(report) === "ViewConfirmReport";
 }
 
-/** Story: Report a photo that is not okay / A report needs a confirm, goes once, and only the server's answer says it is done (spec/photosViewPage.md) */
+/** Story: Report a photo that is not okay / A report needs a confirm, goes once, and only the server's answer says it is done (spec/photosViewPage.md) @throws {never} */
 //@ pure
 export function stepReportOnlyAfterTheConfirm(before: PhotosViewPage, via: string, after: PhotosViewPage): boolean {
   return !(after.pending === "ViewReporting" && before.pending !== "ViewReporting") || (via === "sendReport" && before.screen === "ViewConfirmReport");
 }
 
-/** Story: Report a photo that is not okay / A report needs a confirm, goes once, and only the server's answer says it is done (spec/photosViewPage.md) */
+/** Story: Report a photo that is not okay / A report needs a confirm, goes once, and only the server's answer says it is done (spec/photosViewPage.md) @throws {never} */
 //@ pure
 export function stepReportedOnlyFromTheServer(before: PhotosViewPage, via: string, after: PhotosViewPage): boolean {
   return !(after.screen === "ViewReported" && before.screen !== "ViewReported") || (via === "answerReport" && before.pending === "ViewReporting");
 }
 
-/** Story: Report a photo that is not okay / A report needs a confirm, goes once, and only the server's answer says it is done (spec/photosViewPage.md) */
+/** Story: Report a photo that is not okay / A report needs a confirm, goes once, and only the server's answer says it is done (spec/photosViewPage.md) @throws {never} */
 //@ pure
 export function alwaysConfirmHasAPhoto(page: PhotosViewPage): boolean {
   return !(page.screen === "ViewConfirmReport") || (page.loaded >= 1 && page.opened);
 }
 
-/** Story: Report a photo that is not okay / A report needs a confirm, goes once, and only the server's answer says it is done (spec/photosViewPage.md) */
+/** Story: Report a photo that is not okay / A report needs a confirm, goes once, and only the server's answer says it is done (spec/photosViewPage.md) @throws {never} */
 //@ pure
 export function alwaysReportLostOnlyOnAClosedStep(page: PhotosViewPage): boolean {
   return !page.reportLost || (page.screen === "ViewGone" || page.screen === "ViewOtherDevice" || page.screen === "ViewReplaced");
 }
 
-/** Story: A link on another phone, an ended offer or a report shows nothing / A closed step never opens again, and a withdrawn photo looks like an expired one (spec/photosViewPage.md) */
+/** Story: A link on another phone, an ended offer or a report shows nothing / A closed step never opens again, and a withdrawn photo looks like an expired one (spec/photosViewPage.md) @throws {never} */
 //@ pure
 export function viewEnded(screen: ViewScreen): boolean {
   return screen === "ViewReported" || screen === "ViewOtherDevice" || screen === "ViewGone" || screen === "ViewReplaced";
 }
 
-/** Story: A link on another phone, an ended offer or a report shows nothing / A closed step never opens again, and a withdrawn photo looks like an expired one (spec/photosViewPage.md) */
+/** Story: A link on another phone, an ended offer or a report shows nothing / A closed step never opens again, and a withdrawn photo looks like an expired one (spec/photosViewPage.md) @throws {never} */
 //@ pure
 export function alwaysEndedPagesHoldNothing(page: PhotosViewPage): boolean {
   return !viewEnded(page.screen) || (!page.linkHeld && page.loaded === 0 && page.pending === "ViewIdle");
 }
 
-/** Story: A link on another phone, an ended offer or a report shows nothing / A closed step never opens again, and a withdrawn photo looks like an expired one (spec/photosViewPage.md) */
+/** Story: A link on another phone, an ended offer or a report shows nothing / A closed step never opens again, and a withdrawn photo looks like an expired one (spec/photosViewPage.md) @throws {never} */
 //@ pure
 export function stepEndsAreFinal(before: PhotosViewPage, after: PhotosViewPage): boolean {
   return !viewEnded(before.screen) || equal_photosViewPage(after, before);
 }
 
-/** Story: A link on another phone, an ended offer or a report shows nothing / A closed step never opens again, and a withdrawn photo looks like an expired one (spec/photosViewPage.md) */
+/** Story: A link on another phone, an ended offer or a report shows nothing / A closed step never opens again, and a withdrawn photo looks like an expired one (spec/photosViewPage.md) @throws {never} */
 //@ pure
 export function lawEveryEndedOfferLooksTheSame(count: number): boolean {
   //@ ensures \result === true
   return viewScreenAfterOpen(({ kind: "OpenGone", count: count } as ViewOpenAnswer)) === "ViewGone";
 }
 
-/** Story: Reach every outcome / A person can see one or three photos, see part of an offer, report, and find each closed step and error (spec/photosViewPage.md) */
+/** Story: Reach every outcome / A person can see one or three photos, see part of an offer, report, and find each closed step and error (spec/photosViewPage.md) @throws {never} */
 //@ pure
 export function sometimesTap(page: PhotosViewPage): boolean {
   return page.screen === "ViewTap" && !page.opened;
 }
 
-/** Story: Reach every outcome / A person can see one or three photos, see part of an offer, report, and find each closed step and error (spec/photosViewPage.md) */
+/** Story: Reach every outcome / A person can see one or three photos, see part of an offer, report, and find each closed step and error (spec/photosViewPage.md) @throws {never} */
 //@ pure
 export function sometimesOpening(page: PhotosViewPage): boolean {
   return page.pending === "ViewOpeningLink";
 }
 
-/** Story: Reach every outcome / A person can see one or three photos, see part of an offer, report, and find each closed step and error (spec/photosViewPage.md) */
+/** Story: Reach every outcome / A person can see one or three photos, see part of an offer, report, and find each closed step and error (spec/photosViewPage.md) @throws {never} */
 //@ pure
 export function sometimesLoading(page: PhotosViewPage): boolean {
   return page.pending === "ViewLoadingPhotos" && page.loaded >= 1;
 }
 
-/** Story: Reach every outcome / A person can see one or three photos, see part of an offer, report, and find each closed step and error (spec/photosViewPage.md) */
+/** Story: Reach every outcome / A person can see one or three photos, see part of an offer, report, and find each closed step and error (spec/photosViewPage.md) @throws {never} */
 //@ pure
 export function sometimesShowingOne(page: PhotosViewPage): boolean {
   return viewPhotosShown(page) && page.pending === "ViewIdle" && page.count === 1;
 }
 
-/** Story: Reach every outcome / A person can see one or three photos, see part of an offer, report, and find each closed step and error (spec/photosViewPage.md) */
+/** Story: Reach every outcome / A person can see one or three photos, see part of an offer, report, and find each closed step and error (spec/photosViewPage.md) @throws {never} */
 //@ pure
 export function sometimesShowingThree(page: PhotosViewPage): boolean {
   return viewPhotosShown(page) && page.pending === "ViewIdle" && page.loaded === 3;
 }
 
-/** Story: Reach every outcome / A person can see one or three photos, see part of an offer, report, and find each closed step and error (spec/photosViewPage.md) */
+/** Story: Reach every outcome / A person can see one or three photos, see part of an offer, report, and find each closed step and error (spec/photosViewPage.md) @throws {never} */
 //@ pure
 export function sometimesShowingPart(page: PhotosViewPage): boolean {
   return viewPhotosShown(page) && page.pending === "ViewIdle" && page.missing > 0;
 }
 
-/** Story: Reach every outcome / A person can see one or three photos, see part of an offer, report, and find each closed step and error (spec/photosViewPage.md) */
+/** Story: Reach every outcome / A person can see one or three photos, see part of an offer, report, and find each closed step and error (spec/photosViewPage.md) @throws {never} */
 //@ pure
 export function sometimesConfirmReport(page: PhotosViewPage): boolean {
   return page.screen === "ViewConfirmReport" && page.pending === "ViewIdle";
 }
 
-/** Story: Reach every outcome / A person can see one or three photos, see part of an offer, report, and find each closed step and error (spec/photosViewPage.md) */
+/** Story: Reach every outcome / A person can see one or three photos, see part of an offer, report, and find each closed step and error (spec/photosViewPage.md) @throws {never} */
 //@ pure
 export function sometimesReporting(page: PhotosViewPage): boolean {
   return page.pending === "ViewReporting";
 }
 
-/** Story: Reach every outcome / A person can see one or three photos, see part of an offer, report, and find each closed step and error (spec/photosViewPage.md) */
+/** Story: Reach every outcome / A person can see one or three photos, see part of an offer, report, and find each closed step and error (spec/photosViewPage.md) @throws {never} */
 //@ pure
 export function sometimesReportRetry(page: PhotosViewPage): boolean {
   return page.screen === "ViewConfirmReport" && page.error === "ViewUnreachable" && canSendReport(page);
 }
 
-/** Story: Reach every outcome / A person can see one or three photos, see part of an offer, report, and find each closed step and error (spec/photosViewPage.md) */
+/** Story: Reach every outcome / A person can see one or three photos, see part of an offer, report, and find each closed step and error (spec/photosViewPage.md) @throws {never} */
 //@ pure
 export function sometimesReported(page: PhotosViewPage): boolean {
   return page.screen === "ViewReported";
 }
 
-/** Story: Reach every outcome / A person can see one or three photos, see part of an offer, report, and find each closed step and error (spec/photosViewPage.md) */
+/** Story: Reach every outcome / A person can see one or three photos, see part of an offer, report, and find each closed step and error (spec/photosViewPage.md) @throws {never} */
 //@ pure
 export function sometimesOtherDevice(page: PhotosViewPage): boolean {
   return page.screen === "ViewOtherDevice" && !page.reportLost;
 }
 
-/** Story: Reach every outcome / A person can see one or three photos, see part of an offer, report, and find each closed step and error (spec/photosViewPage.md) */
+/** Story: Reach every outcome / A person can see one or three photos, see part of an offer, report, and find each closed step and error (spec/photosViewPage.md) @throws {never} */
 //@ pure
 export function sometimesGone(page: PhotosViewPage): boolean {
   return page.screen === "ViewGone" && !page.opened;
 }
 
-/** Story: Reach every outcome / A person can see one or three photos, see part of an offer, report, and find each closed step and error (spec/photosViewPage.md) */
+/** Story: Reach every outcome / A person can see one or three photos, see part of an offer, report, and find each closed step and error (spec/photosViewPage.md) @throws {never} */
 //@ pure
 export function sometimesGoneAfterTheOpen(page: PhotosViewPage): boolean {
   return page.screen === "ViewGone" && page.opened && !page.reportLost;
 }
 
-/** Story: Reach every outcome / A person can see one or three photos, see part of an offer, report, and find each closed step and error (spec/photosViewPage.md) */
+/** Story: Reach every outcome / A person can see one or three photos, see part of an offer, report, and find each closed step and error (spec/photosViewPage.md) @throws {never} */
 //@ pure
 export function sometimesReplaced(page: PhotosViewPage): boolean {
   return page.screen === "ViewReplaced" && !page.reportLost;
 }
 
-/** Story: Reach every outcome / A person can see one or three photos, see part of an offer, report, and find each closed step and error (spec/photosViewPage.md) */
+/** Story: Reach every outcome / A person can see one or three photos, see part of an offer, report, and find each closed step and error (spec/photosViewPage.md) @throws {never} */
 //@ pure
 export function sometimesReportLost(page: PhotosViewPage): boolean {
   return page.screen === "ViewGone" && page.reportLost;
 }
 
-/** Story: Reach every outcome / A person can see one or three photos, see part of an offer, report, and find each closed step and error (spec/photosViewPage.md) */
+/** Story: Reach every outcome / A person can see one or three photos, see part of an offer, report, and find each closed step and error (spec/photosViewPage.md) @throws {never} */
 //@ pure
 export function sometimesUnreachable(page: PhotosViewPage): boolean {
   return page.screen === "ViewTap" && page.error === "ViewUnreachable" && canTapToView(page);
 }
 
-/** Story: Reach every outcome / A person can see one or three photos, see part of an offer, report, and find each closed step and error (spec/photosViewPage.md) */
+/** Story: Reach every outcome / A person can see one or three photos, see part of an offer, report, and find each closed step and error (spec/photosViewPage.md) @throws {never} */
 //@ pure
 export function sometimesRequestFailed(page: PhotosViewPage): boolean {
   return page.screen === "ViewTap" && page.error === "ViewRequestFailed";
 }
 
-/** Story: Reach every outcome / A person can see one or three photos, see part of an offer, report, and find each closed step and error (spec/photosViewPage.md) */
+/** Story: Reach every outcome / A person can see one or three photos, see part of an offer, report, and find each closed step and error (spec/photosViewPage.md) @throws {never} */
 //@ pure
 export function sometimesTapAgainAfterAPhotoFailed(page: PhotosViewPage): boolean {
   return page.screen === "ViewTap" && page.opened && page.error !== "ViewNoError";
 }
 
-/** Do the rules allow this event in this state? */
+/** Do the rules allow this event in this state? @throws {never} */
 //@ pure
 export function enabled(current: PhotosViewPage, event: Event): boolean {
   if (event.type === "openViewPage") return canOpenViewPage(current);
@@ -549,7 +549,7 @@ export function enabled(current: PhotosViewPage, event: Event): boolean {
   return false;
 }
 
-/** Apply an event. An event the rules do not allow leaves the state unchanged. */
+/** Apply an event. An event the rules do not allow leaves the state unchanged. @throws {never} */
 //@ pure
 export function step(current: PhotosViewPage, event: Event): PhotosViewPage {
   //@ requires inv(current)
@@ -568,7 +568,7 @@ export function step(current: PhotosViewPage, event: Event): PhotosViewPage {
 /**
  * Turn an untrusted value into an event, or undefined if it is not one. Use it wherever events enter the program:
  * the proofs assume whole numbers and plain data, and this is what makes that true. The result is a fresh copy
- * with exactly the fields the event has, so nothing the caller keeps can change it afterwards.
+ * with exactly the fields the event has, so nothing the caller keeps can change it afterwards. @throws {never}
  */
 //@ skip
 export function parseEvent(x: unknown): Event | undefined {
@@ -593,9 +593,9 @@ export function parseEvent(x: unknown): Event | undefined {
 
 /**
  * Turn an untrusted value, such as a state loaded from storage, into a state, or undefined if it is not one. It must
- * have exactly the state's shape (no other fields, whole numbers that are safe integers, sets that hold nothing
- * twice, maps as records whose keys carry the "$" every key carries here) and satisfy every `always` rule. The
- * result is a fresh copy, so nothing the caller keeps can change it afterwards.
+ * have exactly the state's shape (no other fields, whole numbers within their declared bounds, sets that hold nothing
+ * twice, prototype-free maps) and satisfy every `always` rule. The result is a fresh copy, so nothing the caller
+ * keeps can change it afterwards. @throws {never}
  */
 //@ skip
 export function parseState(x: unknown): PhotosViewPage | undefined {
@@ -617,10 +617,10 @@ export function initialHolds(): PhotosViewPage {
 /** An integer result, which must be exact: past 2^53 a number is rounded, where Quint's and the proof's integers are not. */
 export function exact_photosViewPage(n: number): number {
   if (!Number.isSafeInteger(n)) throw new RangeError(`an integer result is ${n}, beyond 2^53, where TypeScript cannot hold it exactly`);
-  return n;
+  return n === 0 ? 0 : n;
 }
 
-/** Equality by structure, as Quint and the proof compare records, lists, maps and variants (none holds a set). */
+/** Equality by structure, as Quint and the proof compare records, lists, maps and variants (none holds a set). @throws {never} */
 export function equal_photosViewPage(a: unknown, b: unknown): boolean {
   if (a === b) return true;
   if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;
