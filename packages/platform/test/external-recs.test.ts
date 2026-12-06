@@ -30,6 +30,7 @@ import {
   TaskRabbitThumbtackGigProvider,
   createCareerExternalProviders,
   eventPassesRedLines,
+  extractJsonLdEvents,
   filterExcludedEmployers,
   normalizeVerifiedPartifulUrl,
   parameterizeLocalExchangeUrl,
@@ -522,6 +523,15 @@ describe("external-recs: Pareto providers (LocalExchangeDeepLink, Luma/Eventbrit
     );
     expect(minorRefused.ok).toBe(false);
     expect(minorRefused.errorReason).toBe("local_exchange_adults_only");
+  });
+
+  test("extractJsonLdEvents accepts an array @type naming an event type", () => {
+    const page = (obj: unknown) => `<html><script type="application/ld+json">${JSON.stringify(obj)}</script></html>`;
+    expect(extractJsonLdEvents(page({ "@type": ["Event", "Thing"], name: "Array Event" })).map(e => e.name)).toEqual(["Array Event"]);
+    expect(extractJsonLdEvents(page({ "@type": ["MusicEvent"], name: "Array Music" })).map(e => e.name)).toEqual(["Array Music"]);
+    expect(extractJsonLdEvents(page({ "@type": "Event", name: "String Event" })).map(e => e.name)).toEqual(["String Event"]);
+    expect(extractJsonLdEvents(page({ "@type": ["Thing"], name: "Not Event" }))).toEqual([]);
+    expect(extractJsonLdEvents(page({ "@type": [123, null], name: "Bad Types" }))).toEqual([]);
   });
 
   test("Luma (owned calendar API without ?city= + public JSON-LD), Eventbrite (org API + city JSON-LD, zero /v3/events/search/), Meetup, Partiful, ATS+Comp, Indeed MCP/Adzuna, and TaskRabbit/Thumbtack work cleanly", async () => {
