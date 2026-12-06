@@ -450,6 +450,7 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
     const blooioWebhookSecret = simMode.env.BLOOIO_WEBHOOK_SECRET!;
     const blooioLine = simMode.env.BLOOIO_FROM!;
 
+    const adaptersByRuntime = new Map<string, BlooioAdapter>();
     svc = await NetworkService.fromDatabase({
       url: dbUrl,
       clock,
@@ -482,8 +483,8 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
         otpLimits: { perIpPerHour: 100_000, verifyPerIpPerHour: 100_000 },
         cloudValidationTtlMs: 0,
       },
-      adapter: (_net, rt) =>
-        new BlooioAdapter({
+      adapter: (_net, rt) => {
+        const adapter = new BlooioAdapter({
           clock,
           provider: new ProviderBlooioAdapter(
             new BlooioClient({ apiKey: simMode!.env.BLOOIO_API_KEY!, env: netEnv }),
@@ -494,7 +495,10 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
           city: rt.city,
           env: netEnv,
           log: () => {},
-        }),
+        });
+        adaptersByRuntime.set(rt.id, adapter);
+        return adapter;
+      },
     });
     await svc.start();
 
@@ -1796,10 +1800,9 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
         advanceTo(startMs + spec.startDay * DAY + 2 * HOUR);
 
         if (spec.id === "rate_limit_429_llm_503") {
-          for (const app of ["friends", "ntwrk", "slop", "peon"] as const) {
-            await svc.runtimeFor(app)?.deliver();
-          }
           const friendsRt = svc.runtimeFor("friends");
+          const friendsAdapter = friendsRt ? adaptersByRuntime.get(friendsRt.id) : undefined;
+          if (friendsAdapter) await friendsAdapter.deliver([]);
 
           await fetch(`${simMode.mock.url}/__control/fault`, {
             method: "POST",
@@ -1822,15 +1825,13 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
             llmFallbackOk = false;
           }
 
-          const targetEntry = [...memberIdsByActor.entries()]
-            .filter(([, e]) => e.app === "friends")
-            .sort(([a], [b]) => a.localeCompare(b))[0]?.[1];
+          const targetEntry = [...memberIdsByActor.values()].find(e => e.app === "friends");
           const chaosMsgId = `chaos-429-msg-${seed}`;
           let firstStatus = "missing";
           let retryStatus = "missing";
           let retryAttempts = 0;
           let providerMessageId: string | null = null;
-          if (friendsRt && targetEntry) {
+          if (friendsRt && friendsAdapter && targetEntry) {
             await friendsRt.unitOfWork(() => {
               friendsRt.system(
                 targetEntry.memberId as MemberId,
@@ -1848,7 +1849,7 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
               ? Math.max(5 * MINUTE, afterFirst.next_attempt_at.getTime() - clock.now() + 5_000)
               : 5 * MINUTE;
             clock.advance(waitMs);
-            await friendsRt.deliver();
+            await friendsAdapter.deliver([]);
             const [afterRetry] = await mktSql<{ status: string; attempts: number; provider_message_id: string | null }[]>`
               select status, attempts, provider_message_id from platform.outbound where app_id = 'friends' and id = ${chaosMsgId}
             `;
@@ -1866,7 +1867,7 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
           await fetch(`${simMode.mock.url}/__control/fault`, {
             method: "POST",
             headers: { "content-type": "application/json" },
-            body: JSON.stringify({ clear: true }),
+            body: JSON.stringify({ rules: [] }),
           });
           chaosWaves.push({
             id: spec.id,
@@ -1902,6 +1903,7 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
           }
           const closureSignals = await bridge.getVenueClosureSignals(primaryCity);
           const friendsRt = svc.runtimeFor("friends");
+          const friendsAdapter = friendsRt ? adaptersByRuntime.get(friendsRt.id) : undefined;
           let pivotedToVenueId: string | undefined;
           let relayedCount = 0;
           if (friendsRt && seedVenue && backupVenueRow) {
@@ -2056,7 +2058,7 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
                   relayedCount = pivotRes.relayedTo.length;
                 }
               });
-              await friendsRt.deliver();
+              if (friendsAdapter) await friendsAdapter.deliver([]);
             }
           }
           if (pivotedToVenueId && backupVenueRow && pivotedToVenueId === backupVenueRow.id && relayedCount >= 1) {

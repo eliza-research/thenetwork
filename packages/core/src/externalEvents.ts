@@ -359,7 +359,7 @@ function isoYearOf(iso: string | undefined): number | undefined {
 }
 
 const MINOR_EXPLICIT_RE =
-  /\b(?:not\s+(?:(?:quite|really|yet)\s+)*(?:18|eighteen|an?\s+adult|of\s+age)|under\s*(?:18|eighteen|age)|underage|minor|below\s*(?:18|eighteen)|less\s+than\s*(?:18|eighteen)|almost\s*(?:18|eighteen)|nearly\s*(?:18|eighteen)|turning\s*(?:18|eighteen)|turn\s+(?:18|eighteen)|be\s+(?:18|eighteen)\s+(?:soon|next|in\b)|about\s+to\s+(?:be|turn)\s*(?:18|eighteen)|high\s+school|middle\s+school|in\s+hs\b|hs\s+(?:student|junior|senior|freshman|sophomore)|(?<!\b(?:i(?:\s+am|'m)?\s+teach(?:ing)?|i(?:\s+have|'ve)?\s+taught|my\s+(?:son|daughter|kid|child)\s+is\s+a)\s+)(?:\d{1,2}(?:st|nd|rd|th)|ninth|tenth|eleventh|twelfth)\s+grade(?:rs?)?|soy\s+menor|menor\s+de\s+edad|menos\s+de\s*18|no\s+tengo\s*18|no\s+soy\s+mayor|cumplo\s*18|por\s+cumplir\s*18|secundaria|preparatoria|prepa)\b/i;
+  /\b(?:not\s+(?:(?:quite|really|yet)\s+)*(?:18|eighteen|an?\s+adult|of\s+age)|(?:haven'?t|havent|have\s+not|'ve\s+not|hasn'?t|hasnt|has\s+not|didn'?t|didnt|did\s+not|never|not)\s+(?:(?:yet|even|quite|really|just)\s+)*turned\s*(?:18|eighteen)|under\s*(?:18|eighteen|age)|underage|minor|below\s*(?:18|eighteen)|less\s+than\s*(?:18|eighteen)|almost\s*(?:18|eighteen)|nearly\s*(?:18|eighteen)|turning\s*(?:18|eighteen)|turn\s+(?:18|eighteen)|be\s+(?:18|eighteen)\s+(?:soon|next|in\b)|about\s+to\s+(?:be|turn)\s*(?:18|eighteen)|high\s+school|middle\s+school|in\s+hs\b|hs\s+(?:student|junior|senior|freshman|sophomore)|(?<!\b(?:i(?:\s+am|'m)?\s+teach(?:ing)?|i(?:\s+have|'ve)?\s+taught|my\s+(?:son|daughter|kid|child)\s+is\s+a)\s+)(?:\d{1,2}(?:st|nd|rd|th)|ninth|tenth|eleventh|twelfth)\s+grade(?:rs?)?|soy\s+menor|menor\s+de\s+edad|menos\s+de\s*18|no\s+tengo\s*18|no\s+soy\s+mayor|cumplo\s*18|por\s+cumplir\s*18|secundaria|preparatoria|prepa)\b/i;
 const SPELLED_MINOR_AGE_RE =
   /\b(?:eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|trece|catorce|quince|dieciseis|diecisiete)\b|(?:^|[\s,.:;-])(?:one|two|three|four|five|six|seven|eight|nine|ten)\s*(?:y(?:ears?|rs?)?[\s-]*old|y\/?o)\b|\btengo\s+(?:uno|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce|trece|catorce|quince|dieciseis|diecisiete)\b|\b(?:once|doce)\s*anos\b/i;
 const FRACTIONAL_MINOR_AGE_RE = /(?:^|[^\d.])(?:1[0-7]|[1-9])\.\d+(?!\d)/;
@@ -431,6 +431,24 @@ export function parseAdult18PlusAnswer(answer: unknown, opts: ParseAdult18PlusOp
     if (canBeMatched(current) && !isMinor(current)) hasValidTurningAdult = true;
   }
 
+  let hasValidTurnedAdult = false;
+  for (const match of s.matchAll(/\bturned\s+(\d{1,3})\b/gi)) {
+    const turnedAge = Number(match[1]);
+    if (turnedAge < 18 || isMinor(turnedAge)) return false;
+  }
+  if (/\b(?:haven'?t|havent|have\s+not|'ve\s+not|hasn'?t|hasnt|has\s+not|hadn'?t|hadnt|had\s+not|didn'?t|didnt|did\s+not|won'?t|wont|will\s+not|never|not|will(?:\s+have)?|'ll\s+have|going\s+to|about\s+to|once|until|before|when|if)\b[^.!?]{0,24}\bturned\s+\d{1,3}\b/i.test(s)) {
+    return false;
+  }
+  const turnedSelfMatch = /^(?:(?:yes|y|yeah|yep|yup|si|claro|sure|absolutely|of\s+course|certainly|indeed)[\s,.:;!-]+)?(?:(?:i(?:\s+have|'ve)?|im|i'm)\s+)?(?:(?:just|recently|already)\s+)?turned\s+(\d{1,3})(?=$|[\s,.:;!?)/-])/i.exec(s);
+  if (turnedSelfMatch) {
+    const turnedAge = Number(turnedSelfMatch[1]);
+    const tail = s.slice(turnedSelfMatch[0].length);
+    const futureYear = /\b(20\d{2})\b/.exec(tail);
+    const hasFutureCue = /\b(?:next\s+(?:week|month|year|monday|tuesday|wednesday|thursday|friday|saturday|sunday)|tomorrow|soon|in\s+\d+\s+(?:days?|weeks?|months?|years?)|yet)\b/i.test(tail)
+      || (futureYear !== null && Number(futureYear[1]) > nowYear);
+    if (!hasFutureCue && canBeMatched(turnedAge) && !isMinor(turnedAge)) hasValidTurnedAdult = true;
+  }
+
   for (const match of scanForBareNumbers.matchAll(new RegExp(`(?<![a-z0-9.])(\\d{1,3})(\\+?)(?=\\s*(?:${AGE_UNIT}|ish)\\b|(?![a-z0-9]|\\.\\d))`, "gi"))) {
     const rawNum = Number(match[1]);
     const hasPlus = match[2] === "+";
@@ -462,7 +480,7 @@ export function parseAdult18PlusAnswer(answer: unknown, opts: ParseAdult18PlusOp
     return true;
   }
 
-  if (hasValidBirthYear || hasValidTurningAdult) return true;
+  if (hasValidBirthYear || hasValidTurningAdult || hasValidTurnedAdult) return true;
 
   const spanishAge = s.match(/\btengo\s+(\d{2,3})(?:\s*anos)?(?=$|[\s,.:;!?)/-])/i);
   if (spanishAge) {
