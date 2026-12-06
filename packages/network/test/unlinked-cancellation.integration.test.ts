@@ -41,6 +41,44 @@ test("an unlinked explicit cancellation selects the one future booking, even wit
   expect(w.log("booked_cancelled").map(entry => entry.detail.oppId)).toEqual(["upcoming"]);
 });
 
+test.each([
+  "I need to cancel our meeting",
+  "I have to cancel our meeting",
+  "Sorry, I need to cancel my meeting",
+  "I need to cancel the meeting",
+  "I need to call off our meeting",
+  "I can't attend",
+  "I need to bail",
+])("an unlinked first-person cancellation cancels the one future booking (%s)", async body => {
+  const { w, state, booked } = await bookedPair();
+  const replyExpires = w.clock.now() + confirmationWindowHours * HOUR + 1;
+  state.opps = [{ ...booked, meetingAt: replyExpires + 2 * DAY }];
+  w.net.importState(state);
+  w.clock.set(replyExpires);
+  await w.net.tick(replyExpires);
+  expect(w.net.memberList().find(member => member.id === "a")?.awaiting?.kind).not.toBe("booked");
+  const marker = w.mark();
+  await w.say("a", body);
+  expect(w.net.opps.get(booked.id)?.stage).toBe("closed");
+  expect(w.to("b", marker).filter(send => send.meta.type === "cancellation").map(send => send.meta.proposalId)).toEqual([booked.id]);
+});
+
+test.each([
+  "I need to cancel the number swap",
+  "I don't need to cancel our meeting",
+  "I need to cancel our meeting if the trains stop",
+  "Do I need to cancel our meeting?",
+])("a non-cancellation keeps the one future booking (%s)", async body => {
+  const { w, state, booked } = await bookedPair();
+  const replyExpires = w.clock.now() + confirmationWindowHours * HOUR + 1;
+  state.opps = [{ ...booked, meetingAt: replyExpires + 2 * DAY }];
+  w.net.importState(state);
+  w.clock.set(replyExpires);
+  await w.net.tick(replyExpires);
+  await w.say("a", body);
+  expect(w.net.opps.get(booked.id)?.stage).toBe("scheduled");
+});
+
 test("multiple future bookings require a unique explicit local start and never infer consent from a profile", async () => {
   const { w, booked } = await bookedPair();
   await w.say("a", "Okay.");
