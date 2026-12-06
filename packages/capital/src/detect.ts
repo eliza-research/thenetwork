@@ -63,18 +63,17 @@ export function detectGaming(entries: readonly LedgerEntry[], now: number, cfg: 
     if (confirmed.length < d.ringMinCredits) continue;
     const back = reach2(m);
     const recipConfirmers = new Set<MemberId>();
-    let recip = 0;
     for (const e of confirmed) {
-      const rc = e.provenance.confirmedBy.filter(c => back.has(c));
-      if (rc.length) { recip++; rc.forEach(c => recipConfirmers.add(c)); }
+      for (const c of e.provenance.confirmedBy) if (back.has(c)) recipConfirmers.add(c);
     }
-    const share = recip / confirmed.length;
     // A two-person "ring" whose credits are mostly plans together is the staged_meetup pattern; it is
     // judged there (stagedRepeat), so honest close friends are not flagged twice. A pair still
     // counts here on its other credits (help, needs).
-    const evidence = recipConfirmers.size === 1 ? confirmed.filter(e => e.category !== "attendance").length : confirmed.length;
-    if (share >= d.ringShare && recipConfirmers.size <= d.ringMaxSize && evidence >= d.ringMinCredits) {
-      add({ kind: "reciprocal_ring", members: [m, ...recipConfirmers], t: now, evidence: { confirmedCredits: confirmed.length, reciprocalShare: round(share), ringSize: recipConfirmers.size + 1 } });
+    const relevant = recipConfirmers.size === 1 ? confirmed.filter(e => e.category !== "attendance") : confirmed;
+    const recip = relevant.filter(e => e.provenance.confirmedBy.some(c => back.has(c))).length;
+    const share = relevant.length ? recip / relevant.length : 0;
+    if (share >= d.ringShare && recipConfirmers.size <= d.ringMaxSize && relevant.length >= d.ringMinCredits) {
+      add({ kind: "reciprocal_ring", members: [m, ...recipConfirmers], t: now, evidence: { confirmedCredits: relevant.length, reciprocalShare: round(share), ringSize: recipConfirmers.size + 1 } });
     }
   }
 
