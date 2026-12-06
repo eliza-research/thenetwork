@@ -689,9 +689,9 @@ export function classifyVenueRejection(body: string): VenueRejectionReason {
 
 function withoutNegatedVenueComplaints(t: string): string {
   return t
-    .replace(/(?:\b\w+n['’]t|\bnot|\bnever)\s+(?:too\s+|very\s+|really\s+|so\s+|that\s+)?(?:far|loud|noisy|expensive|pricey|crowded|packed|fancy|stuffy|familiar)\b/g, " ")
+    .replace(/(?:\b\w+n['’]t|\bnot|\bnever)\s+(?:(?:think|find|feel)\s+(?:(?:it|that|this)(?:\s+(?:place|spot|venue|cafe|bar|restaurant))?\s+is\s+|(?:it|that|this)['’]s\s+|(?:it|that|this)\s+|the\s+(?:place|spot|venue|cafe|bar|restaurant)\s+is\s+))?(?:too\s+|very\s+|really\s+|so\s+|that\s+)?(?:far|loud|noisy|expensive|pricey|crowded|packed|fancy|stuffy|familiar)\b/g, " ")
     .replace(/(?:\b\w+n['’]t|\bnot|\bnever)\s+(?:been|gone|went)\s+there\b/g, " ")
-    .replace(/(?:\b\w+n['’]t|(?<!\b(?:why|if)\s+)\bnot|\bnever|\bno\s+need\s+to)\s+(?:(?:want|need|wish)\s+to\s+|to\s+)?(?:swap|change)\s+(?:the\s+)?(?:venue|spot|place)\b/g, " ");
+    .replace(/(?:\b\w+n['’]t|(?<!\b(?:why|if)\s+)\bnot|\bnever|\bno\s+need\s+to)\s+(?:ever\s+)?(?:(?:want|need|wish)\s+(?:(?:you|anyone|anybody)\s+)?to\s+|to\s+)?(?:swap|change)\s+(?:the\s+)?(?:venue|spot|place)\b/g, " ");
 }
 
 function venueSwapIntent(body: string): boolean {
