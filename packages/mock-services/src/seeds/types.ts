@@ -1,6 +1,6 @@
 import type { City } from "@thenetwork/core";
 
-export type SeedCity = Extract<City, "nyc" | "sf" | "la">;
+export type SeedCity = Extract<City, "nyc" | "sf" | "la" | "chicago" | "miami">;
 export type SeedProfile = "default" | "adversarial" | "minimal";
 
 export interface SeedPersona {
@@ -196,6 +196,111 @@ export interface SeedExchangeAction {
   readonly fromEmail: string;
   readonly message: string;
   readonly createdAtMs: number;
+  status?: "requested" | "sent" | "accepted" | "completed" | "cancelled" | "pending_host_approval";
+  updatedAtMs?: number;
+  replyText?: string;
+}
+
+export interface SeedHnComment {
+  readonly objectID: string;
+  readonly storyId: number;
+  readonly storyTitle: string;
+  readonly threadKind: "hiring" | "seeking";
+  readonly city: SeedCity;
+  readonly author: string;
+  readonly title: string;
+  readonly commentText: string;
+  readonly url: string;
+  readonly points: number;
+  readonly createdAtMs: number;
+}
+
+export interface SeedGithubUser {
+  readonly id: number;
+  readonly login: string;
+  readonly name: string;
+  readonly city: SeedCity;
+  readonly location: string;
+  readonly company: string;
+  readonly bio: string;
+  readonly hireable: boolean;
+  readonly skills: readonly string[];
+  readonly followers: number;
+  readonly public_repos: number;
+  readonly html_url: string;
+  readonly email: string;
+  readonly blog: string;
+}
+
+export interface SeedUpworkJob {
+  readonly id: string;
+  readonly city: SeedCity;
+  readonly title: string;
+  readonly description: string;
+  readonly category: string;
+  readonly budgetType: "hourly" | "fixed";
+  readonly budgetCents: number;
+  readonly clientName: string;
+  readonly skills: readonly string[];
+  readonly remote: boolean;
+  readonly url: string;
+  readonly postedAtMs: number;
+  status: "open" | "awarded" | "completed" | "cancelled";
+}
+
+export interface SeedUpworkProposal {
+  readonly id: string;
+  readonly jobId: string;
+  readonly freelancerName: string;
+  readonly freelancerEmail: string;
+  readonly coverLetter: string;
+  readonly bidCents: number;
+  status: "submitted" | "shortlisted" | "awarded" | "milestone_paid" | "withdrawn";
+  readonly createdAtMs: number;
+  updatedAtMs: number;
+}
+
+export interface SeedYcJob {
+  readonly id: string;
+  readonly city: SeedCity;
+  readonly company: string;
+  readonly batch: string;
+  readonly title: string;
+  readonly roleType: "engineering" | "product" | "design" | "gtm" | "ops";
+  readonly location: string;
+  readonly remote: boolean;
+  readonly compensation: string;
+  readonly equity: string;
+  readonly description: string;
+  readonly skills: readonly string[];
+  readonly url: string;
+  readonly postedAtMs: number;
+}
+
+export interface SeedYcCofounder {
+  readonly id: string;
+  readonly city: SeedCity;
+  readonly name: string;
+  readonly handle: string;
+  readonly role: "technical" | "product" | "gtm";
+  readonly domain: string;
+  readonly stage: string;
+  readonly bio: string;
+  readonly skills: readonly string[];
+  readonly lookingFor: string;
+  readonly url: string;
+}
+
+export interface SeedYcIntro {
+  readonly id: string;
+  readonly targetKind: "job" | "cofounder";
+  readonly targetId: string;
+  readonly senderName: string;
+  readonly senderEmail: string;
+  readonly note: string;
+  status: "requested" | "accepted" | "declined";
+  readonly createdAtMs: number;
+  updatedAtMs: number;
 }
 
 export interface SeedVenue {
@@ -255,7 +360,24 @@ export interface Layer2TwinState {
   jobs: Map<string, SeedJob>;
   cofounders: Map<string, SeedCofounder>;
   gigs: Map<string, SeedGig>;
-  jobApplications: Array<{ id: string; jobId: string; candidateName: string; note: string; createdAtMs: number }>;
+  jobApplications: Array<{
+    id: string;
+    jobId: string;
+    platform?: string;
+    candidateName: string;
+    candidateEmail?: string;
+    note: string;
+    status?: "applied" | "screening" | "interview" | "hired" | "rejected";
+    createdAtMs: number;
+    updatedAtMs?: number;
+  }>;
+  hnComments: Map<string, SeedHnComment>;
+  githubUsers: Map<string, SeedGithubUser>;
+  upworkJobs: Map<string, SeedUpworkJob>;
+  upworkProposals: Map<string, SeedUpworkProposal>;
+  ycJobs: Map<string, SeedYcJob>;
+  ycCofounders: Map<string, SeedYcCofounder>;
+  ycIntros: Map<string, SeedYcIntro>;
   datingProfiles: Map<string, SeedDatingProfile>;
   datingMatches: Map<string, SeedDatingMatch>;
   datingLikes: Array<{ id: string; app: string; profileId: string; promptId?: string; comment?: string; createdAtMs: number }>;

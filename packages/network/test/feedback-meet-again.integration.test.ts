@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import { DAY, HOUR } from "@thenetwork/core";
 import { Mini } from "./mini.ts";
 import { holdEveryItem } from "../../engine/src/reviewJudge.ts";
-import { feedbackOf, planAgainOf } from "../src/classify.ts";
+import { explicitRepeatRequest, feedbackOf, planAgainOf } from "../src/classify.ts";
 
 async function feedbackWorld(reply: string) {
   const w = new Mini([
@@ -30,6 +30,16 @@ async function feedbackWorld(reply: string) {
 
 test("feedback that declines meeting again records no would-meet-again and no worthwhile", async () => {
   const { feedback, post } = await feedbackWorld("It was fine, but I don't want to meet again");
+  expect(feedback?.wouldMeetAgain).toBe(false);
+  expect(post?.worthwhile).not.toBe(true);
+});
+
+test.each([
+  "It was fine, but no need to meet again",
+  "No plans to see her again.",
+  "No intention to meet again",
+])("feedback that has no plans or need to meet again records no would-meet-again and no worthwhile: %s", async reply => {
+  const { feedback, post } = await feedbackWorld(reply);
   expect(feedback?.wouldMeetAgain).toBe(false);
   expect(post?.worthwhile).not.toBe(true);
 });
@@ -106,6 +116,13 @@ test("contracted declines of meeting again read as no and contracted yes answers
     "I can't ever meet again",
     "I didn't really feel like meeting again",
     "no interest in seeing her again",
+    "No plans to do it again.",
+    "no need to see them again",
+    "no desire to see him again",
+    "No intention to meet again",
+    "No plans for meeting again",
+    "No desire for seeing her again",
+    "no intention of seeing him again",
   ]) expect(feedbackOf(reply).again, reply).toBe(false);
   for (const reply of [
     "cannot wait to meet again",
@@ -139,6 +156,11 @@ test("contracted declines of meeting again read as no and contracted yes answers
     "I don't see why we can't meet again",
     "I don't plan on saying no if we meet again",
     "didn't want the night to end we should meet again",
+    "no plans this weekend but would meet again",
+    "no complaints, let's do it again",
+    "no plans for the weekend but would meet again",
+    "no need to rush, would meet again",
+    "no need to rush so let's meet again soon",
   ]) expect(feedbackOf(reply).again, reply).toBe(true);
 });
 
@@ -164,4 +186,25 @@ test("negated bare negatives do not read as negative feedback", () => {
     expect(feedbackOf(reply).sentiment, reply).toBe("negative");
     expect(feedbackOf(reply).again, reply).toBe(false);
   }
+});
+
+test("feedback that asks to meet again soon records repeat consent", async () => {
+  const { feedback } = await feedbackWorld("I'd meet again soon");
+  expect(feedback?.repeatConsent).toBe(true);
+});
+
+test("explicit repeat requests with a soon or sometime tail read as repeat requests", () => {
+  for (const reply of [
+    "I'd meet again soon",
+    "I'd love to meet again soon",
+    "I want to meet again soon",
+    "let's meet again soon",
+    "I'd like to see you again soon",
+    "I'd love to do it again sometime",
+  ]) expect(explicitRepeatRequest(reply), reply).toBe(true);
+  for (const reply of [
+    "I don't want to meet again soon",
+    "I never want to meet again soon",
+    "thanks again soon",
+  ]) expect(explicitRepeatRequest(reply), reply).toBe(false);
 });

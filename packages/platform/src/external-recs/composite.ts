@@ -62,6 +62,7 @@ export type QuarantineKind = "rec_id" | "simhash" | "domain";
 
 const DEFAULT_USER_AGENT = "TheNetworkExternalDiscovery/1.0 (+https://ntwrk.party)";
 const PROVIDER_DIVERSITY_PENALTY = 85;
+const CACHE_POOL_LIMIT = 20;
 const EVENT_REC_KINDS: ReadonlySet<ExternalRecKind> = new Set([
   "ExtPublicEvent",
   "ExtPublicMunicipalEvent",
@@ -485,7 +486,7 @@ export class CompositeExternalRecProvider {
       const startMs = this.clock.now();
       let result;
       try {
-        result = await provider.fetchCandidates(query, ctx);
+        result = await provider.fetchCandidates({ ...query, limit: CACHE_POOL_LIMIT }, ctx);
       } catch (err) {
         const latencyMs = Math.max(0, this.clock.now() - startMs);
         breaker.recordDelivery({ ok: false, status: 503 });
@@ -620,7 +621,7 @@ export class CompositeExternalRecProvider {
         filtered = filtered.filter((rec) => eventPassesRedLines(rec, opts.redLines, opts.city));
       }
     }
-    if (opts.kind === "ExtJobOrGig" && opts.excludedEmployers && opts.excludedEmployers.length > 0) {
+    if ((opts.kind === "ExtJobOrGig" || opts.kind === "ExtClassifiedExchange") && opts.excludedEmployers && opts.excludedEmployers.length > 0) {
       filtered = filterExcludedEmployers(filtered, opts.excludedEmployers);
     }
     if (opts.kind !== "ExtJobOrGig" && opts.maxBudgetCents !== undefined && Number.isFinite(opts.maxBudgetCents)) {

@@ -23,9 +23,9 @@ import { DryRunAdapter } from "../service/channel.ts";
 import { businessHooks } from "../service/packs.ts";
 import { NetworkService, WEBHOOK_PATH } from "../service/service.ts";
 import { loadSnapshot } from "../service/snapshot.ts";
-import { POSTING_COPY } from "../src/jobs.ts";
+import { POSTING_COPY, isPostingCommand, readPostingText, type JobPosting } from "../src/jobs.ts";
 import { readHireEvidence } from "../src/peon-hire-dispatch.ts";
-import { START } from "./mini.ts";
+import { Mini, START } from "./mini.ts";
 
 const T = 300_000;
 const pgAvailable = ["16", "17", "18"].some(v => existsSync(`/opt/homebrew/opt/postgresql@${v}/bin/pg_ctl`)) || !!findExecutable("pg_ctl");
@@ -585,4 +585,118 @@ describe.skipIf(!pgAvailable)("peon postings: text intake, restart, staff API (N
       expect(posterProbe).not.toContain("a role gig");
     } finally { await s.close(); }
   }, T);
+});
+
+describe("peon postings: bare hiring intake (Mini)", () => {
+  test("a bare hiring text with a title and pay range posts on yes while non-posts stay unhandled", async () => {
+    const saved: JobPosting[] = [];
+    const w = new Mini([{ id: "mgr", name: "Morgan Lee", age: 30, area: "Greenpoint", interests: ["climbing"], skills: ["sql"] }], {
+      plans: false, hooks: { postings: true }, onPosting: p => { saved.push(p); },
+    });
+    await w.onboard("mgr");
+    const lastOut = () => w.to("mgr").at(-1)?.body ?? "";
+
+    for (const nonPost of [
+      "Hiring a data analyst is expensive",
+      "Hiring is hard these days",
+      "Are you hiring a data analyst?",
+      "My friend is hiring a data analyst, $90k-$120k",
+      "hiring freeze, salaries $90k-$120k",
+      "Hiring freezes suck, but a data analyst, $90k-$120k",
+      "Hiring managers pay $90k-$120k for this role",
+      "Hiring a data analyst, $90k-$120k?",
+      "Hiring a data analyst is expensive, $90k-$120k",
+      "Hiring 2 baristas, $18-$22/hr",
+    ]) {
+      expect(isPostingCommand(nonPost), nonPost).toBe(false);
+      expect(readPostingText(nonPost, { postings: [], newId: "job-new", storedPosting: () => undefined }), nonPost).toBeUndefined();
+    }
+
+    for (const valid of [
+      "Hiring a data analyst, 2 openings, $90k-$120k, remote",
+      "Hiring 2 data analysts, $90k-$120k, remote",
+      "Hiring a data analyst role, $90k-$120k, remote",
+      "Hiring a data analyst in Brooklyn, $90k-$120k",
+      "Hiring a senior data analyst: $90k-$120k, remote",
+      "Hiring a data analyst, $90k-$120k, remote. Questions? DM me",
+    ]) {
+      expect(isPostingCommand(valid), valid).toBe(true);
+      const step = readPostingText(valid, { postings: [], newId: "job-new", storedPosting: () => undefined });
+      expect(step?.ready, valid).toBe(true);
+    }
+
+    await w.say("mgr", "Hiring a data analyst role, 2 openings, $90k-$120k, remote");
+    expect(lastOut()).toMatch(/Reply yes to post it/);
+    await w.say("mgr", "yes");
+    expect(saved.at(-1)).toMatchObject({ title: "data analyst", openings: 2, payMin: 90, payMax: 120, mode: "remote", status: "active" });
+  });
+
+  test("change and edit update a job posting while non-job posts and idioms stay unhandled", () => {
+    const stored: JobPosting = {
+      id: "job-1", managerId: "mgr", title: "data analyst", family: "data_analyst",
+      openings: 2, payMin: 90, payMax: 120, mode: "hybrid", area: "brooklyn",
+      must: [{ skill: "sql", level: 2 }], nice: [], status: "active", createdAt: 1, updatedAt: 1,
+    };
+    const postDoc: JobPosting = {
+      id: "job-2", managerId: "mgr", title: "post-doc", family: "research",
+      openings: 1, payMin: 70, payMax: 80, mode: "onsite", area: "manhattan",
+      must: [], nice: [], status: "active", createdAt: 1, updatedAt: 1,
+    };
+    const ctx = {
+      postings: [{ id: "job-1", seat: "seat-1", title: "data analyst", active: true, openings: 2 }],
+      newId: "job-new",
+      storedPosting: (id: string) => (id === "job-1" ? stored : id === "job-2" ? postDoc : undefined),
+    };
+    const cases: [string, Record<string, unknown>][] = [
+      ["Update my job post: $100k-$130k", { payMin: 100, payMax: 130 }],
+      ["Update my job post: 3 openings", { openings: 3 }],
+      ["Update my job post", { payMin: 90, payMax: 120, openings: 2 }],
+      ["Update my data analyst posting to $100k-$130k", { payMin: 100, payMax: 130 }],
+      ["Update my data analyst posting—now remote", { mode: "remote" }],
+      ["Update my data analyst posting — now remote", { mode: "remote" }],
+      ["Change the pay on my data analyst posting to $100k-$130k", { payMin: 100, payMax: 130 }],
+      ["Change my data analyst posting's pay to $100k-$130k", { payMin: 100, payMax: 130 }],
+      ["Change the salary on my data analyst posting to $100k-$130k", { payMin: 100, payMax: 130 }],
+      ["Edit my data analyst posting: $100k-$130k", { payMin: 100, payMax: 130 }],
+    ];
+    for (const [body, fields] of cases) {
+      const step = readPostingText(body, ctx);
+      expect(step?.ready, body).toBe(true);
+      expect(step?.draft, body).toMatchObject({ id: "job-1", title: "data analyst", ...fields });
+      expect(step?.text, body).toBe(POSTING_COPY.readBack(step!.draft!));
+    }
+
+    const postDocStep = readPostingText("change the pay on my post-doc role to $80k-$90k", {
+      postings: [{ id: "job-2", seat: "seat-2", title: "post-doc", active: true, openings: 1 }],
+      newId: "job-new",
+      storedPosting: (id: string) => (id === "job-2" ? postDoc : undefined),
+    });
+    expect(postDocStep?.ready).toBe(true);
+    expect(postDocStep?.draft).toMatchObject({ id: "job-2", title: "post-doc", payMin: 80, payMax: 90 });
+
+    const singleSalary = readPostingText("Change the salary on my data analyst posting to $100k", ctx);
+    expect(singleSalary?.ready).toBe(false);
+    expect(singleSalary?.text).toBe(POSTING_COPY.askPay);
+
+    for (const ignored of [
+      "don't update my data analyst posting",
+      "can you update my data analyst posting?",
+      "should I update my data analyst posting to remote?",
+      "change my mind about the data analyst posting",
+      "change our minds about the data analyst posting",
+      "change the subject of my data analyst posting",
+      "change my opinion about the data analyst posting",
+      "change my job, I hate it",
+      "change my post-work plans",
+      "change my job",
+      "edit my post",
+      "edit my blog post, thanks",
+      "edit my instagram post: new photo",
+      "change my social media post to public",
+      "change my career role to design",
+    ]) {
+      expect(readPostingText(ignored, ctx), ignored).toBeUndefined();
+      expect(readPostingText(ignored, { ...ctx, postings: [] }), ignored).toBeUndefined();
+    }
+  });
 });

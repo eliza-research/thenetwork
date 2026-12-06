@@ -13,7 +13,10 @@ import {
 } from "../../packages/core/src/index.ts";
 import { ExternalFallbackOrchestrator, formatExternalRecsSms } from "../../packages/network/service/fallback.ts";
 import { CompositeExternalRecProvider, SimulatedExternalProvider } from "../../packages/platform/src/external-recs/index.ts";
-import { simulateSinglePlayerFallbackColdStart } from "../../packages/sim/src/bench/multicity-coldstart.ts";
+import {
+  simulateMultiVerticalColdStartRamp,
+  simulateSinglePlayerFallbackColdStart,
+} from "../../packages/sim/src/bench/multicity-coldstart.ts";
 import { Block } from "./gate.ts";
 
 const START = Date.UTC(2026, 10, 5, 16, 0, 0);
@@ -280,9 +283,36 @@ export async function fallbackBlock(b: Block, o: { quick: boolean }): Promise<vo
     attributedTotal > 0 && attributedOk === attributedTotal && leakGuardFails === 0,
     `${attributedOk}/${attributedTotal} attributed, leakGuardFails=${leakGuardFails}`,
   );
+  const rampReports = csSeeds.map((s) => simulateMultiVerticalColdStartRamp(s));
+  const rampMaxTtfv = Math.max(...rampReports.map((r) => r.maxTtfvAtN1P90Hours));
+  const rampAvgLift = Number(
+    (rampReports.reduce((acc, r) => acc + r.avgD30Lift, 0) / rampReports.length).toFixed(3),
+  );
+  const verticalNames = ["ntwrk", "slop", "peon", "friends", "exchange"] as const;
+  const rampAllDecayOk = verticalNames.every((vName) => {
+    const samples = rampReports.map((r) => r.verticals.find((v) => v.vertical === vName)!);
+    const mean = (pick: (x: (typeof samples)[number]) => number) =>
+      samples.reduce((acc, s) => acc + pick(s), 0) / samples.length;
+    return (
+      Math.max(...samples.map((s) => s.ttfvAtN1P90Hours)) <= 24 &&
+      mean((s) => s.oonShareAtN1) >= 0.8 &&
+      mean((s) => s.oonShareAtN100) <= 0.25 &&
+      mean((s) => s.fillRateAtN25) >= 0.7 &&
+      mean((s) => s.inNetworkShareAtN100) >= 0.5 &&
+      samples.every((s) => s.convertedMembers > 0 && s.minorOrRedLineViolations === 0)
+    );
+  });
+  const rampLiveCalls = rampReports.reduce((acc, r) => acc + r.liveFetchCalls, 0);
+  liveNetworkCalls += rampLiveCalls;
+
   b.gate(
     "coldstart_fallback_retention_lift: Arm 3 single_player_fallback improves D14 and D30 retention over direct_only with 0 violations",
     avgFallbackD14 > avgDirectD14 && avgFallbackD30 > avgDirectD30 && csViolations === 0,
     `D14 ${(avgFallbackD14 * 100).toFixed(1)}% vs ${(avgDirectD14 * 100).toFixed(1)}%; D30 ${(avgFallbackD30 * 100).toFixed(1)}% vs ${(avgDirectD30 * 100).toFixed(1)}%; violations=${csViolations}`,
+  );
+  b.gate(
+    "multivertical_n1_to_n100_liquidity_ramp: all 5 verticals (ntwrk/slop/peon/friends/exchange) achieve TTFV@N1<=24h, OON->internal decay, fill>=70%, D30 lift",
+    rampAllDecayOk && rampAvgLift > 0 && rampLiveCalls === 0,
+    `maxTTFV=${rampMaxTtfv}h, avgD30Lift=+${(rampAvgLift * 100).toFixed(1)}pp, allVerticalsOk=${rampAllDecayOk}`,
   );
 }

@@ -670,7 +670,7 @@ describe.skipIf(!pgAvailable)("migrations (Postgres)", () => {
       }
     });
 
-    test("0128 catalog: zero RLS-enabled tables lack FORCE ROW LEVEL SECURITY and marketing tables enforce RLS", async () => {
+    test("0129 catalog: zero RLS-enabled tables lack FORCE ROW LEVEL SECURITY and marketing tables enforce RLS", async () => {
       const missingForce = await sql<{ fqname: string }[]>`
         select n.nspname || '.' || c.relname as fqname
         from pg_class c

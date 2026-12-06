@@ -108,6 +108,10 @@ function dailyRoomName(oppId: string): string {
   return slug ? `ntwrk-${slug}` : "ntwrk-room";
 }
 
+export function workEmailTagValue(oppId: string): string {
+  return oppId.replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 256);
+}
+
 function isDailyVideoProvider(url: string, env: Record<string, string | undefined>): boolean {
   if (env.VIDEO_MEETING_PROVIDER?.trim().toLowerCase() === "daily") return true;
   try {
@@ -163,7 +167,7 @@ export function workEmailTransportFromEnv(
         subject: req.subject,
         text: bodyText,
         tags: [
-          { name: "opportunity_id", value: req.oppId },
+          { name: "opportunity_id", value: workEmailTagValue(req.oppId) },
           { name: "app", value: req.app },
         ],
         ...(resendMode ? {} : { opportunityId: req.oppId, idempotencyKey }),
@@ -250,7 +254,37 @@ export function videoMeetingTransportFromEnv(
           body: JSON.stringify(payload),
           signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
         });
-        if (!res.ok) return { ok: false, error: `http_${res.status}` };
+        if (!res.ok) {
+          if (dailyMode && res.status === 400) {
+            const errData = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+            const info = typeof errData.info === "string" ? errData.info : "";
+            if (/already exists/i.test(info)) {
+              const roomName = dailyRoomName(req.oppId);
+              const upd = await fetchImpl(`${meetingsUrl}/${encodeURIComponent(roomName)}`, {
+                method: "POST",
+                redirect: "error",
+                headers: {
+                  "content-type": "application/json",
+                  authorization: `Bearer ${apiKey}`,
+                },
+                body: JSON.stringify({
+                  privacy: "private",
+                  properties: {
+                    nbf: Math.max(0, startSec - 600),
+                    exp: startSec + durationMinutes * 60 + 1800,
+                  },
+                }),
+                signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+              });
+              if (!upd.ok) return { ok: false, error: `http_${upd.status}` };
+              const updData = (await upd.json().catch(() => ({}))) as Record<string, unknown>;
+              const updUrl = typeof updData.url === "string" ? updData.url.trim() : "";
+              if (!updUrl || !isValidWorkVideoLink(updUrl)) return { ok: false, error: "invalid_video_url" };
+              return { ok: true, id: roomName, url: updUrl };
+            }
+          }
+          return { ok: false, error: `http_${res.status}` };
+        }
         const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
         if (data.ok === false) {
           return { ok: false, error: typeof data.error === "string" ? data.error : "provider_rejected" };

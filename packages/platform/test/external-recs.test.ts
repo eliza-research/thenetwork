@@ -338,6 +338,80 @@ describe("external-recs: minor safety, screening, and caching", () => {
     expect(whileOpen.staleServed).toBe(true);
     expect(sim.fetchCalls).toBe(2);
   });
+
+  test("a larger-limit query is not starved by a pool cached at a smaller limit", async () => {
+    const clock = new SimClock(START_MS);
+    const activities = ["Chess", "Pottery", "Hiking", "Photography", "Book Club", "Yoga", "Cycling", "Painting", "Gardening", "Running", "Cooking", "Astronomy"];
+    const candidates = activities.map((activity, index) => ({
+      id: "meetup-pool-" + index,
+      provider: "meetup" as const,
+      kind: "ExtPublicEvent" as const,
+      domain: "friendship" as const,
+      title: activity + " Social Club",
+      summary: "Weekly " + activity.toLowerCase() + " gathering for neighbors.",
+      url: "https://www.meetup.com/nyc-pool/events/" + index + "/",
+      venue: activity + " Community Hall",
+      startsAt: START_MS + (index + 1) * 3_600_000,
+      priceCents: 0,
+      tags: ["meetup"],
+    }));
+    let fetchCount = 0;
+    const provider: ExternalRecProvider = {
+      id: "meetup",
+      supportedDomains: ["friendship"],
+      supportedKinds: ["ExtPublicEvent"],
+      allowsMinors: false,
+      pacing: {
+        complianceMode: "public_open_data",
+        cacheTtlMs: 3_600_000,
+        staleWhileRevalidateMs: 7_200_000,
+        providerLimitPerHour: 100,
+        cityLimitPerHour: 50,
+        burst: 5,
+        maxConcurrency: 2,
+        maxResponseBytes: 64_000,
+        timeoutMs: 3_000,
+      },
+      isConfigured: () => true,
+      fetchCandidates: async (q) => {
+        fetchCount += 1;
+        return {
+          ok: true,
+          provider: "meetup",
+          status: 200,
+          candidates: candidates.slice(0, q.limit),
+        };
+      },
+    };
+    const composite = new CompositeExternalRecProvider({
+      clock,
+      providers: [provider],
+      allowLiveNetwork: true,
+    });
+    const small = await composite.query({
+      appId: "friends",
+      city: "nyc",
+      domain: "friendship",
+      kind: "ExtPublicEvent",
+      memberAge: 26,
+      candidateTags: [],
+      limit: 6,
+    });
+    expect(small.ok).toBe(true);
+    expect(small.items).toHaveLength(6);
+    const large = await composite.query({
+      appId: "friends",
+      city: "nyc",
+      domain: "friendship",
+      kind: "ExtPublicEvent",
+      memberAge: 26,
+      candidateTags: [],
+      limit: 12,
+    });
+    expect(large.cacheHit).toBe(true);
+    expect(large.items).toHaveLength(12);
+    expect(fetchCount).toBe(1);
+  });
 });
 
 describe("external-recs: Pareto providers (LocalExchangeDeepLink, Luma/Eventbrite JSON-LD, ATS+Comp, Indeed MCP+Adzuna, TaskRabbit/Thumbtack)", () => {

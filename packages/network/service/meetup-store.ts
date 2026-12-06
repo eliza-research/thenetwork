@@ -219,6 +219,7 @@ export interface UpsertExternalProspectInput {
   assignedPersonaId: string;
   dedupeHash: string;
   phoneHash?: string | null;
+  contactHash?: string | null;
   firstName?: string;
   statedAge: number;
   gender?: MemberGender;
@@ -233,6 +234,53 @@ export interface UpsertExternalProspectInput {
   recontactCount?: number;
   incrementRecontactCount?: boolean;
   nowMs?: number;
+}
+
+export interface StoredExternalSourcingTicket {
+  id: string;
+  city: string;
+  appId: AppId;
+  memberId: string;
+  prospectId: string | null;
+  prospectDedupeHash: string | null;
+  assignedPersonaId: string;
+  reviewItemId: string | null;
+  bookedOpportunityId: string | null;
+  state: ExternalSourcingState;
+  offAppSmsOptedIn: boolean;
+  venueId: string | null;
+  closedReason: string | null;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface AnonymizedSourcingDemandEntry {
+  city: string;
+  appId: AppId;
+  desireLane: string;
+  openTicketCount: number;
+  topTags: string[];
+}
+
+export interface CompletedEventPostInviteCandidate {
+  rsvpId: string;
+  eventId: string;
+  appId: AppId;
+  city: string;
+  eventTitle: string;
+  venueName: string;
+  anchorMemberId: string | null;
+  guestExternalId: string;
+  firstName: string;
+  statedAge: number;
+  networkVouched: boolean;
+  safetyFlag: boolean;
+  inviteAttempts: number;
+}
+
+export interface PeonReferralConversionResult {
+  convertedReferralIds: string[];
+  referrerMemberIds: string[];
 }
 
 export interface StoredExternalProspect {
@@ -1693,15 +1741,16 @@ export async function upsertExternalProspect(
     const initialRecontact = Math.max(0, Math.floor(prospect.recontactCount ?? 0));
     const incRecontact = prospect.incrementRecontactCount === true;
     const explicitRecontact = prospect.recontactCount !== undefined ? initialRecontact : null;
+    const normalizedContactHash = prospect.contactHash?.trim() || null;
     const [saved] = await tx<{ id: string }[]>`
       insert into platform.external_prospects (
-        id, city, source_platform, assigned_persona_id, dedupe_hash, phone_hash,
+        id, city, source_platform, assigned_persona_id, dedupe_hash, phone_hash, contact_hash,
         first_name, stated_age, gender, seeks, neighborhood, facets,
         consent_state, expires_at,
         converted_member_id, held, red_flagged, recontact_count, created_at, updated_at
       ) values (
         ${id}, ${normalizedCity}, ${prospect.sourcePlatform}, ${prospect.assignedPersonaId},
-        ${prospect.dedupeHash}, ${normalizedPhoneHash},
+        ${prospect.dedupeHash}, ${normalizedPhoneHash}, ${normalizedContactHash},
         ${(prospect.firstName ?? "").slice(0, 80)}, ${prospect.statedAge},
         ${prospect.gender ?? "unknown"}, ${JSON.stringify(prospect.seeks ?? [])}::jsonb,
         ${(prospect.neighborhood ?? "").slice(0, 120)}, ${JSON.stringify(cleanFacets)}::jsonb,
@@ -1711,6 +1760,7 @@ export async function upsertExternalProspect(
       )
       on conflict (city, dedupe_hash) do update set
         phone_hash = coalesce(excluded.phone_hash, platform.external_prospects.phone_hash),
+        contact_hash = coalesce(excluded.contact_hash, platform.external_prospects.contact_hash),
         first_name = excluded.first_name,
         stated_age = excluded.stated_age,
         gender = excluded.gender,
@@ -1835,9 +1885,11 @@ export async function convertExternalProspectByPhoneHash(
   memberId: string,
   appId: AppId,
   nowMs: number,
+  contactHashes: readonly string[] = [],
 ): Promise<ExternalProspectConversionResult> {
   const normalizedHash = phoneHash.trim();
-  if (!normalizedHash || isBusinessDomain(appId)) {
+  const extraHashes = [...new Set(contactHashes.map(h => h.trim()).filter(Boolean))];
+  if ((!normalizedHash && extraHashes.length === 0) || isBusinessDomain(appId)) {
     return { convertedProspectIds: [], closedTicketIds: [], waitingMembers: [], matchedEvents: [] };
   }
   const nowDate = new Date(nowMs);
@@ -1850,8 +1902,11 @@ export async function convertExternalProspectByPhoneHash(
       update platform.external_prospects
       set converted_member_id = ${memberId},
           updated_at = ${nowDate}
-      where phone_hash = ${normalizedHash}
-        and converted_member_id is null
+      where converted_member_id is null
+        and (
+          (${normalizedHash.length > 0} and phone_hash = ${normalizedHash})
+          or (${extraHashes.length > 0} and (contact_hash = any(${tx.array(extraHashes, "TEXT")}) or dedupe_hash = any(${tx.array(extraHashes, "TEXT")})))
+        )
       returning id, dedupe_hash, facets
     `;
     const prospectIds = converted.map(r => r.id);
@@ -1903,7 +1958,10 @@ export async function convertExternalProspectByPhoneHash(
       select r.id as rsvp_id, e.id as event_id, e.app_id, e.anchor_member_id, e.title
       from platform.external_event_rsvps r
       join platform.external_events e on e.id = r.event_id
-      where r.luma_review_phone_hash = ${normalizedHash}
+      where (
+          (${normalizedHash.length > 0} and r.luma_review_phone_hash = ${normalizedHash})
+          or (${extraHashes.length > 0} and r.contact_hash = any(${tx.array(extraHashes, "TEXT")}))
+        )
         and r.status in ('pending_approval', 'approved', 'attended')
       order by e.start_at desc, e.id asc
     `;
@@ -1931,6 +1989,79 @@ export async function convertExternalProspectByPhoneHash(
       waitingMembers,
       matchedEvents,
     };
+  });
+}
+
+export async function upsertPeonExternalReferral(
+  sql: SQL,
+  input: {
+    id?: string;
+    city: string;
+    referrerMemberId?: string | null;
+    contactHash?: string | null;
+    phoneHash?: string | null;
+    sourcePlatform?: string;
+    nowMs?: number;
+  },
+): Promise<{ ok: true; id: string } | { ok: false; reason: string }> {
+  const contactHash = input.contactHash?.trim() || null;
+  const phoneHash = input.phoneHash?.trim() || null;
+  if (!contactHash && !phoneHash) return { ok: false, reason: "hash_required" };
+  const id = input.id?.trim() || `peon_ref_${randomUUID()}`;
+  const nowDate = new Date(input.nowMs ?? new RealClock().now());
+  return withAppScope(sql, "peon", async tx => {
+    await tx`
+      insert into platform.peon_external_referrals (
+        id, app_id, city, referrer_member_id, contact_hash, phone_hash, source_platform, created_at, updated_at
+      ) values (
+        ${id}, 'peon', ${input.city.trim().toLowerCase()}, ${input.referrerMemberId ?? null},
+        ${contactHash}, ${phoneHash}, ${(input.sourcePlatform ?? "referral").slice(0, 64)}, ${nowDate}, ${nowDate}
+      )
+      on conflict (id) do update set
+        contact_hash = coalesce(excluded.contact_hash, platform.peon_external_referrals.contact_hash),
+        phone_hash = coalesce(excluded.phone_hash, platform.peon_external_referrals.phone_hash),
+        updated_at = excluded.updated_at
+    `;
+    return { ok: true as const, id };
+  });
+}
+
+export async function convertPeonExternalReferral(
+  sql: SQL,
+  phoneHash: string,
+  memberId: string,
+  nowMs = new RealClock().now(),
+  contactHashes: readonly string[] = [],
+): Promise<PeonReferralConversionResult> {
+  const normalizedPhone = phoneHash.trim();
+  const extraHashes = [...new Set(contactHashes.map(h => h.trim()).filter(Boolean))];
+  if (!normalizedPhone && extraHashes.length === 0) {
+    return { convertedReferralIds: [], referrerMemberIds: [] };
+  }
+  const nowDate = new Date(nowMs);
+  return withAppScope(sql, "peon", async tx => {
+    try {
+      const rows = await tx<{ id: string; referrer_member_id: string | null }[]>`
+        update platform.peon_external_referrals
+        set converted_member_id = ${memberId},
+            updated_at = ${nowDate}
+        where app_id = 'peon'
+          and converted_member_id is null
+          and (
+            (${normalizedPhone.length > 0} and phone_hash = ${normalizedPhone})
+            or (${extraHashes.length > 0} and contact_hash = any(${tx.array(extraHashes, "TEXT")}))
+          )
+        returning id, referrer_member_id
+      `;
+      return {
+        convertedReferralIds: rows.map(r => r.id),
+        referrerMemberIds: [...new Set(rows.map(r => r.referrer_member_id).filter((v): v is string => Boolean(v)))],
+      };
+    } catch (err) {
+      const code = (err as { code?: string })?.code;
+      if (code === "42P01") return { convertedReferralIds: [], referrerMemberIds: [] };
+      throw err;
+    }
   });
 }
 
@@ -2139,6 +2270,195 @@ export async function upsertSourcingTicket(
   return { ok: true, id: savedId };
 }
 
+function mapSourcingTicketRow(r: Record<string, unknown>): StoredExternalSourcingTicket {
+  return {
+    id: String(r.id),
+    city: String(r.city),
+    appId: String(r.app_id) as AppId,
+    memberId: String(r.member_id),
+    prospectId: r.prospect_id ? String(r.prospect_id) : null,
+    prospectDedupeHash: r.prospect_dedupe_hash ? String(r.prospect_dedupe_hash) : null,
+    assignedPersonaId: String(r.assigned_persona_id),
+    reviewItemId: r.review_item_id ? String(r.review_item_id) : null,
+    bookedOpportunityId: r.booked_opportunity_id ? String(r.booked_opportunity_id) : null,
+    state: String(r.state) as ExternalSourcingState,
+    offAppSmsOptedIn: r.off_app_sms_opted_in === true,
+    venueId: r.venue_id ? String(r.venue_id) : null,
+    closedReason: r.closed_reason ? String(r.closed_reason) : null,
+    createdAt: toMs(r.created_at as string | number | Date | null | undefined, 0),
+    updatedAt: toMs(r.updated_at as string | number | Date | null | undefined, 0),
+  };
+}
+
+export async function listSourcingTickets(
+  sql: SQL,
+  appId: AppId,
+  opts: { city?: string; state?: ExternalSourcingState; limit?: number } = {},
+): Promise<StoredExternalSourcingTicket[]> {
+  if (isBusinessDomain(appId)) return [];
+  const normalizedCity = opts.city?.trim().toLowerCase() || null;
+  const limit = Math.max(1, Math.min(200, opts.limit ?? 100));
+  return withAppScope(sql, "slop", async tx => {
+    const rows = await tx`
+      select *
+      from platform.external_sourcing_tickets
+      where app_id = ${appId}
+        and (${normalizedCity}::text is null or city = ${normalizedCity})
+        and (${opts.state ?? null}::text is null or state = ${opts.state ?? null})
+      order by updated_at desc, id asc
+      limit ${limit}
+    `;
+    return rows.map(mapSourcingTicketRow);
+  });
+}
+
+export async function getSourcingTicket(
+  sql: SQL,
+  appId: AppId,
+  ticketId: string,
+): Promise<StoredExternalSourcingTicket | null> {
+  if (isBusinessDomain(appId)) return null;
+  return withAppScope(sql, "slop", async tx => {
+    const [row] = await tx`
+      select *
+      from platform.external_sourcing_tickets
+      where app_id = ${appId} and id = ${ticketId}
+      limit 1
+    `;
+    return row ? mapSourcingTicketRow(row) : null;
+  });
+}
+
+export async function getAnonymizedSourcingDemand(
+  sql: SQL,
+  city?: string,
+): Promise<AnonymizedSourcingDemandEntry[]> {
+  const normalizedCity = city?.trim().toLowerCase() || null;
+  return withAppScope(sql, "slop", async tx => {
+    const rows = await tx<{ city: string; app_id: AppId; open_cnt: number }[]>`
+      select city, app_id, count(*)::int as open_cnt
+      from platform.external_sourcing_tickets
+      where state <> 'closed'
+        and (${normalizedCity}::text is null or city = ${normalizedCity})
+      group by city, app_id
+      order by open_cnt desc, city asc, app_id asc
+    `;
+    const out: AnonymizedSourcingDemandEntry[] = [];
+    for (const r of rows) {
+      const desireLane = r.app_id === "slop" ? "soulmate_dating" : r.app_id === "friends" ? "ideal_friends" : "elite_serendipity";
+      const tagRows = await tx<{ tag: string }[]>`
+        select t.tag, count(*)::int as cnt
+        from platform.external_sourcing_tickets st
+        join network.facets f on f.app_id = st.app_id and f.member_id = st.member_id
+          and f.status = 'confirmed' and f.privacy_scope in ('matchable', 'shareable')
+        cross join lateral unnest(f.tags) as t(tag)
+        where st.state <> 'closed'
+          and st.city = ${r.city}
+          and st.app_id = ${r.app_id}
+        group by t.tag
+        order by cnt desc, t.tag asc
+        limit 8
+      `.catch(() => [] as Array<{ tag: string }>);
+      out.push({
+        city: r.city,
+        appId: r.app_id,
+        desireLane,
+        openTicketCount: Number(r.open_cnt) || 0,
+        topTags: tagRows.map(t => t.tag).filter(t => t.length > 0 && t.length <= 40),
+      });
+    }
+    return out;
+  });
+}
+
+export async function listCompletedExternalEventPostInviteCandidates(
+  sql: SQL,
+  appId: AppId,
+  nowMs: number,
+  limit = 25,
+): Promise<CompletedEventPostInviteCandidate[]> {
+  const nowDate = new Date(nowMs);
+  const rows = await sql<{
+    rsvp_id: string;
+    event_id: string;
+    app_id: AppId;
+    city: string;
+    title: string;
+    venue_name: string | null;
+    anchor_member_id: string | null;
+    guest_external_id: string;
+    first_name: string;
+    stated_age: number;
+    network_vouched: boolean;
+    safety_flag: boolean;
+    invite_attempts: number;
+  }[]>`
+    select
+      r.id as rsvp_id,
+      e.id as event_id,
+      e.app_id,
+      e.city,
+      e.title,
+      v.name as venue_name,
+      e.anchor_member_id,
+      r.guest_external_id,
+      r.first_name,
+      r.stated_age,
+      r.network_vouched,
+      r.safety_flag,
+      r.invite_attempts
+    from platform.external_event_rsvps r
+    join platform.external_events e on e.id = r.event_id
+    left join platform.venues v on v.id = e.venue_id
+    where e.app_id = ${appId}
+      and (e.status = 'completed' or (e.status in ('published', 'active') and e.end_at <= ${nowDate}))
+      and r.status in ('approved', 'attended')
+      and r.network_vouched = true
+      and r.safety_flag = false
+      and r.invite_attempts = 0
+      and r.invited_at is null
+      and r.stated_age >= 18
+    order by e.end_at desc, r.created_at asc
+    limit ${Math.max(1, Math.min(100, limit))}
+  `;
+  return rows.map(r => ({
+    rsvpId: r.rsvp_id,
+    eventId: r.event_id,
+    appId: r.app_id,
+    city: r.city,
+    eventTitle: r.title,
+    venueName: r.venue_name ?? "the venue",
+    anchorMemberId: r.anchor_member_id,
+    guestExternalId: r.guest_external_id,
+    firstName: r.first_name,
+    statedAge: Number(r.stated_age),
+    networkVouched: r.network_vouched === true,
+    safetyFlag: r.safety_flag === true,
+    inviteAttempts: Number(r.invite_attempts ?? 0),
+  }));
+}
+
+export async function markExternalEventRsvpInvited(
+  sql: SQL,
+  rsvpId: string,
+  nowMs: number,
+): Promise<boolean> {
+  const nowDate = new Date(nowMs);
+  const rows = await sql<{ id: string }[]>`
+    update platform.external_event_rsvps
+    set invite_attempts = 1,
+        invited_at = ${nowDate},
+        updated_at = ${nowDate}
+    where id = ${rsvpId}
+      and invite_attempts = 0
+      and invited_at is null
+      and network_vouched = true
+      and safety_flag = false
+    returning id
+  `;
+  return rows.length > 0;
+}
+
 export async function cityReadinessSnapshot(
   sql: SQL,
   city?: string
@@ -2303,8 +2623,29 @@ export class PgMeetupStore {
   listEligibleExternalProspects(city: string, appId: AppId, nowMs = this.clock.now(), opts?: { maxRecontacts?: number; limit?: number }) {
     return listEligibleExternalProspects(this.sql, city, appId, nowMs, opts);
   }
-  convertExternalProspectByPhoneHash(phoneHash: string, memberId: string, appId: AppId, nowMs = this.clock.now()) {
-    return convertExternalProspectByPhoneHash(this.sql, phoneHash, memberId, appId, nowMs);
+  convertExternalProspectByPhoneHash(phoneHash: string, memberId: string, appId: AppId, nowMs = this.clock.now(), contactHashes: readonly string[] = []) {
+    return convertExternalProspectByPhoneHash(this.sql, phoneHash, memberId, appId, nowMs, contactHashes);
+  }
+  upsertPeonExternalReferral(input: Parameters<typeof upsertPeonExternalReferral>[1]) {
+    return upsertPeonExternalReferral(this.sql, { ...input, nowMs: input.nowMs ?? this.clock.now() });
+  }
+  convertPeonExternalReferral(phoneHash: string, memberId: string, nowMs = this.clock.now(), contactHashes: readonly string[] = []) {
+    return convertPeonExternalReferral(this.sql, phoneHash, memberId, nowMs, contactHashes);
+  }
+  listSourcingTickets(appId: AppId, opts?: { city?: string; state?: ExternalSourcingState; limit?: number }) {
+    return listSourcingTickets(this.sql, appId, opts);
+  }
+  getSourcingTicket(appId: AppId, ticketId: string) {
+    return getSourcingTicket(this.sql, appId, ticketId);
+  }
+  getAnonymizedSourcingDemand(city?: string) {
+    return getAnonymizedSourcingDemand(this.sql, city);
+  }
+  listCompletedExternalEventPostInviteCandidates(appId: AppId, nowMs = this.clock.now(), limit = 25) {
+    return listCompletedExternalEventPostInviteCandidates(this.sql, appId, nowMs, limit);
+  }
+  markExternalEventRsvpInvited(rsvpId: string, nowMs = this.clock.now()) {
+    return markExternalEventRsvpInvited(this.sql, rsvpId, nowMs);
   }
   suppressExternalProspect(
     dedupeHash: string,

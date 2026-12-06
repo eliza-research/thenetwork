@@ -169,7 +169,7 @@ const AGE_RULES: { rx: RegExp; age: (m: RegExpExecArray) => number; strict: bool
   { rx: /(?:^|[\s,(\/])(\d{2})\s*\/?\s*(?:f|m|nb|enby|w)(?![a-z0-9'])/, age: m => Number(m[1]), strict: false },
   { rx: LETTER_FIRST_AGE, age: m => Number(m[2]), strict: false },
   // "straight guy here, 34", "woman, 29", "29, woman", "m4w 31".
-  { rx: new RegExp(`(?:\\b(?:${G_WOMAN}|${G_MAN}|${G_NB})|\\bhere|\\b[mwf]4[mwfa])\\s*[,\\/:-]?\\s*(\\d{2})(?![\\d'])(?!\\s*(?:-|to)\\s*\\d)(?!\\s*(?:mi\\b|miles|km|min|mins|minutes|blocks|hours|%))`), age: m => Number(m[1]), strict: false },
+  { rx: new RegExp(`(?:\\b(?:${G_WOMAN}|${G_MAN}|${G_NB})|\\bhere|\\b[mwf]4[mwfa])\\s*[,\\/:-]?\\s*(\\d{2})(?![\\d'])(?!\\s*(?:-|to)\\s*\\d)(?!\\s*(?:mi\\b|miles|km|min|mins|minutes|blocks|hours|%|(?:y(?:ears?|rs?)|months?)\\b(?![\\s-]+old)))`), age: m => Number(m[1]), strict: false },
   { rx: new RegExp(`^\\W*(\\d{2})\\s*[,\\/]\\s*(?:(?:${ADJ_LITE})\\s+)?(?:${G_WOMAN}|${G_MAN}|${G_NB})\\b`), age: m => Number(m[1]), strict: false },
   // Spanish self-age ("tengo 11 años", "tengo 68 años", "cumplo 18 en mayo").
   { rx: new RegExp(`\\btengo\\s+(\\d{1,2}|${SPANISH_NUM_WORD_RX})\\s*a[nñ]os?(?![a-z])`), age: m => spanishAgeNum(m[1] ?? ""), strict: true },
@@ -715,7 +715,7 @@ function readLocation(t: string, asked: OnboardField | undefined, market?: City)
 
 export const coarsePlace = (text: string): boolean => BOROUGH.test(normText(text));
 
-const WANT_CTX = /\b(?:look(?:ing|in'?)?\s+(?:for|4)|lf|want|wanting|wanna|seeking|hoping for|hope to find|ready for|ready to|after|open to|into|interested in|in it for|here for|searching for|trying to find|tryna find|tryna|down for|prefer|ideally|goal is|aiming for)\b/;
+const WANT_CTX = /\b(?:look(?:ing|in'?)?\s+(?:for|4)|lf|want|wanting|wanna|seeking|hoping (?:for|to)|hope to find|ready for|ready to|after|open to|into|interested in|in it for|here for|searching for|trying to find|tryna find|tryna|down for|prefer|ideally|goal is|aiming for)\b/;
 function readGoal(t: string, asked: OnboardField | undefined): Cand<Goal> | undefined {
   let best: Cand<Goal> | undefined;
   const bare = asked === "goal" || asked === "dealbreakers";
@@ -726,7 +726,7 @@ function readGoal(t: string, asked: OnboardField | undefined): Cand<Goal> | unde
       best = cand<Goal>("casual", s, m, /relationship/.test(m[0]) ? 0.8 : 0.95);
       x = x.slice(0, m.index) + " ".repeat(m[0].length) + x.slice(m.index + m[0].length);
     }
-    for (const m of all(/\b(?:long[- ]?term|ltr|something serious|someone serious|serious relationship|a relationship|relationship|real relationship|a partner|life partner|my person|marriage|to get married|wife|husband|settle down|settling down|something real|something lasting|commitment|committed|monogam(?:y|ous)|forever person)\b/, x)) {
+    for (const m of all(/\b(?:long[- ]?term|ltr|something serious|someone serious|serious relationship|a relationship|relationship|real relationship|a partner|life partner|my person|future spouse|spouse|soulmate|love of my life|the one|marriage|to get married|to marry|marry|wife|husband|settle down|settling down|something real|something lasting|commitment|committed|monogam(?:y|ous)|forever person)\b/, x)) {
       if (negated(x, m.index, 4)) continue;
       if (/\b(?:out of|ended|ending|left|leaving|after|my last|ex)\b/.test(x.slice(Math.max(0, m.index - 20), m.index))) continue;
       const prefix = x.slice(0, m.index);
@@ -1263,7 +1263,7 @@ export function validateSlopReading(raw: unknown, text: string): SlopLlmReading 
 
 const SLOP_READER_DEFAULT_DEADLINE_MS = 15_000;
 const TRIVIAL_SLOP_TURN = /^\s*(?:yes|yeah|yep|yup|ya|ye|no|nope|nah|ok|okay|k|kk|cool|great|nice|thanks|thx|ty|got it|sounds good|sure|perfect|right|correct|exactly|pretty much|mostly|basically|will do|all good|👍|👌)[.!\s]*$/i;
-const SOFT_FIELD_CUE = /\b(?:casual|serious|long[- ]?term|relationship|marriage|fling|hookup|smok|drink|sober|kid|child|parent|relig|faith|church|politic|conserv|liberal|democrat|republican|coffee|drink|bar|dinner|walk|museum|music|concert|comedy|climb|hik|cook|book|movie|film|game|art|run|gym|yoga|bike|travel|food|jazz|rock|tech|ai|free|evening|weekend|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/i;
+const SOFT_FIELD_CUE = /\b(?:casual|serious|long[- ]?term|relationship|marriage|marry|spouse|soulmate|love of my life|the one|wife|husband|fling|hookup|smok|drink|sober|kid|child|parent|relig|faith|church|politic|conserv|liberal|democrat|republican|coffee|drink|bar|dinner|walk|museum|music|concert|comedy|climb|hik|cook|book|movie|film|game|art|run|gym|yoga|bike|travel|food|jazz|rock|tech|ai|free|evening|weekend|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/i;
 
 export function llmSlopReader(llm: LLM, o: { maxTokens?: number; attempts?: number; deadlineMs?: number } = {}): SlopReader {
   const cachedClient: LLM = {

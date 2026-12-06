@@ -245,20 +245,24 @@ export async function handleWorkCommsRequest(
         response: jsonResponse({ ok: false, error: "missing_id_or_email" }, 400),
       };
     }
+    const bounceEvent = {
+      type: "email.bounced",
+      ...(id ? { id } : {}),
+      ...(email ? { email } : {}),
+      reason,
+      timestampMs: nowMs,
+    };
+    const deliveries = await ctx.webhooks.dispatch(ctx.state, "work_comms", "email.bounced", bounceEvent);
     return {
       service: "work_comms",
       response: jsonResponse({
         ok: true,
         bouncedCount,
-        event: {
-          type: "email.bounced",
-          ...(id ? { id } : {}),
-          ...(email ? { email } : {}),
-          reason,
-          timestampMs: nowMs,
-        },
+        deliveries: deliveries.length,
+        event: bounceEvent,
       }),
-      responseSummary: { bouncedCount },
+      responseSummary: { bouncedCount, deliveries: deliveries.length },
+      ...(deliveries.length ? { webhookTriggered: deliveries.map((d) => d.deliveryId) } : {}),
     };
   }
 

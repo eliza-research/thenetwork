@@ -7,6 +7,7 @@ import {
 } from "../../../packages/core/src/generated/marketingPolicy.ts";
 import { LeakGuard } from "../../../packages/core/src/guard.ts";
 import { relayMinorAge } from "../../../packages/core/src/policy.ts";
+import { applyAttributionToBandit, resolveBanditArmForChannel } from "./bandit.ts";
 import { requireCityPack } from "./city-registry.ts";
 import {
   BRAND_DOMAINS,
@@ -1155,7 +1156,8 @@ export function storedVideoToScriptManifest(
 ): VideoScriptManifest {
   const personaId = opts?.personaId ?? inferPersonaFromStoredVideo(asset);
   const bible = PERSONA_VIDEO_BIBLES[personaId];
-  const sponsored = opts?.sponsored ?? true;
+  const storedSponsored = (asset as StoredVideoAsset & { readonly sponsored?: boolean }).sponsored;
+  const sponsored = opts?.sponsored ?? (typeof storedSponsored === "boolean" ? storedSponsored : true);
   const hasExplicitTagInCopy = POSITIVE_FTC_TAG_RE.test(`${asset.hook} ${asset.script}`);
   const hasRecordedFtc = Boolean(asset.ftcDisclosed);
   return {
@@ -1423,5 +1425,111 @@ export async function publishStoredVideoAsset(
     asset: updated,
     publishedUrl: updated.videoUrl,
     lint,
+  };
+}
+
+export interface VideoRetentionBanditUpdateResult {
+  readonly updated: boolean;
+  readonly armId: string | null;
+  readonly verdict: VideoRetentionVerdict;
+  readonly reason?: string;
+}
+
+export async function applyVideoRetentionToBandit(
+  store: MarketingStore,
+  asset: StoredVideoAsset,
+  evaluation: VideoRetentionEvaluation,
+): Promise<VideoRetentionBanditUpdateResult> {
+  if (evaluation.verdict === "pending" || evaluation.verdict === "hold") {
+    return {
+      updated: false,
+      armId: null,
+      verdict: evaluation.verdict,
+      reason: "retention_verdict_not_terminal",
+    };
+  }
+  const arms = await store.listBanditArms({ campaignId: asset.campaignId, limit: 200 });
+  const matchingArm =
+    arms.find(
+      (a) =>
+        (a.track === "video_factory" || a.track === "creator_video") &&
+        (!asset.desireLane || a.desireLane === asset.desireLane),
+    ) ??
+    resolveBanditArmForChannel(arms, {
+      channel: asset.platform ?? "tiktok",
+      desireLane: asset.desireLane ?? null,
+    });
+
+  if (!matchingArm) {
+    return {
+      updated: false,
+      armId: null,
+      verdict: evaluation.verdict,
+      reason: "no_video_bandit_arm_found",
+    };
+  }
+
+  const campaign = await store.getCampaign(asset.campaignId);
+  const personaId = inferPersonaFromStoredVideo(asset);
+  const appId = PERSONA_VIDEO_BIBLES[personaId].appId;
+  const nowIso = new Date(store.clock.now()).toISOString();
+  const baseEvent = {
+    campaignId: asset.campaignId,
+    city: campaign?.city ?? "nyc",
+    appId,
+    armId: matchingArm.id,
+    taskId: null,
+    qrBatchCode: null,
+    desireLane: asset.desireLane ?? matchingArm.desireLane ?? null,
+    createdAt: nowIso,
+  };
+
+  if (asset.views > 0) {
+    await applyAttributionToBandit(
+      store,
+      {
+        ...baseEvent,
+        id: `video-ret-view:${asset.id}:${evaluation.verdict}`,
+        eventKind: "video_view",
+        count: Math.max(1, Math.round(asset.views / 100)),
+        metadata: {
+          spendCents: evaluation.verdict === "kill_rewrite" ? 200 : 100,
+          videoAssetId: asset.id,
+          verdict: evaluation.verdict,
+        },
+      },
+      store.clock,
+    );
+  }
+  if (evaluation.verdict === "scale" && asset.signups > 0) {
+    await applyAttributionToBandit(
+      store,
+      {
+        ...baseEvent,
+        id: `video-ret-signup:${asset.id}:${evaluation.verdict}`,
+        eventKind: "signup_verified_adult",
+        count: asset.signups,
+        metadata: { videoAssetId: asset.id, verdict: evaluation.verdict },
+      },
+      store.clock,
+    );
+  } else if (evaluation.verdict === "kill_rewrite") {
+    await applyAttributionToBandit(
+      store,
+      {
+        ...baseEvent,
+        id: `video-ret-kill:${asset.id}:${evaluation.verdict}`,
+        eventKind: "video_view",
+        count: 3,
+        metadata: { spendCents: 150, videoAssetId: asset.id, verdict: evaluation.verdict },
+      },
+      store.clock,
+    );
+  }
+
+  return {
+    updated: true,
+    armId: matchingArm.id,
+    verdict: evaluation.verdict,
   };
 }

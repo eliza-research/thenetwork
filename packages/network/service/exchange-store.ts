@@ -289,6 +289,14 @@ export async function resolveMemberQualityBand(tx: SQL, memberId: MemberId): Pro
     phone_line_type: string | null;
     hype_pitch: boolean;
     self_promo_count: number;
+    has_inviter: boolean;
+    has_home_area: boolean;
+    confirmed_facets: number;
+    vouched_facets: number;
+    confirmed_tags: number;
+    active_intents: number;
+    attended_count: number;
+    no_show_count: number;
   }[]>`
     select
       coalesce(
@@ -332,7 +340,33 @@ export async function resolveMemberQualityBand(tx: SQL, memberId: MemberId): Pro
         left join platform.people p on p.id = m.person_id
         where s.kind = 'self_promotion'
           and (s.subject_person_id = m.person_id::text or (p.phone_hash is not null and s.subject_phone_hash = p.phone_hash))
-      ), 0) as self_promo_count
+      ), 0) as self_promo_count,
+      (m.invited_by is not null) as has_inviter,
+      (m.home_area is not null and length(btrim(m.home_area)) > 0) as has_home_area,
+      coalesce((
+        select count(*)::int from network.facets f
+        where f.app_id = 'ntwrk' and f.member_id = m.id and f.status = 'confirmed'
+      ), 0) as confirmed_facets,
+      coalesce((
+        select count(*)::int from network.facets f
+        where f.app_id = 'ntwrk' and f.member_id = m.id and f.status = 'confirmed' and f.provenance = 'vouched'
+      ), 0) as vouched_facets,
+      coalesce((
+        select count(*)::int from network.entity_tags et
+        where et.app_id = 'ntwrk' and et.member_id = m.id and et.confirmed_by_member = true
+      ), 0) as confirmed_tags,
+      coalesce((
+        select count(*)::int from network.intents i
+        where i.app_id = 'ntwrk' and i.member_id = m.id and i.status = 'active'
+      ), 0) as active_intents,
+      coalesce((
+        select count(*)::int from network.participations pa
+        where pa.app_id = 'ntwrk' and pa.member_id = m.id and pa.status = 'attended'
+      ), 0) as attended_count,
+      coalesce((
+        select count(*)::int from network.participations pa
+        where pa.app_id = 'ntwrk' and pa.member_id = m.id and pa.status = 'no_show'
+      ), 0) as no_show_count
     from network.members m
     where m.app_id = 'ntwrk' and m.id = ${memberId}
     limit 1
@@ -343,10 +377,19 @@ export async function resolveMemberQualityBand(tx: SQL, memberId: MemberId): Pro
   if (sybilOrQuarantine || voip) {
     return memberQualityBand(5, 10, 15, 5, voip, sybilOrQuarantine, false, false);
   }
-  if (row.hype_pitch || row.self_promo_count > 0) {
-    return memberQualityBand(20, 15, 18, 10, false, false, false, true);
-  }
-  return "Q2Standard";
+  const unverifiedHype = row.hype_pitch || row.self_promo_count > 0;
+  const chronicLowEffort = row.no_show_count >= 2 && row.attended_count === 0;
+  const provenance = Math.min(
+    35,
+    15 + (row.has_inviter ? 10 : 0) + (row.vouched_facets > 0 ? 5 : 0) + (row.attended_count > 0 ? 5 : 0),
+  );
+  const specificity = Math.min(25, row.confirmed_facets * 5 + row.confirmed_tags * 2);
+  const hygiene = Math.max(0, 25 - (row.hype_pitch ? 12 : 0) - Math.min(15, row.self_promo_count * 8) - Math.min(10, row.no_show_count * 5));
+  const completion = Math.min(
+    15,
+    (row.has_home_area ? 5 : 0) + (row.active_intents > 0 ? 5 : 0) + (row.attended_count > 0 ? 5 : 0),
+  );
+  return memberQualityBand(provenance, specificity, hygiene, completion, false, false, chronicLowEffort, unverifiedHype);
 }
 
 export const resolveExchangeMemberQualityBand = resolveMemberQualityBand;
@@ -456,6 +499,84 @@ export async function updateExchangeItemStatus(
         returning *
       `;
   return row ? { ok: true, item: rowToExchangeItem(row) } : { ok: false, reason: "update_failed" };
+}
+
+export async function publishExchangeDraft(
+  tx: SQL,
+  ref: string,
+  memberId: MemberId,
+  memberAge: number,
+  now: number,
+  qualityBand: QualityBand = "Q2Standard",
+): Promise<{ ok: true; item: ExchangeItem } | { ok: false; reason: string; violations?: readonly string[] }> {
+  if (!exchangeAgeAllowed(memberAge)) {
+    return { ok: false, reason: "adults_only" };
+  }
+  await tx`select pg_advisory_xact_lock(hashtext(${`exchange:${memberId}`}))`;
+  const [existingRow] = await tx<ExchangeItemRow[]>`
+    select * from network.exchange_items
+    where app_id = 'ntwrk' and ref = ${ref} and member_id = ${memberId}
+    for update
+  `;
+  const existing = existingRow ? rowToExchangeItem(existingRow) : undefined;
+  if (!existing) return { ok: false, reason: "not_found" };
+  if (existing.status === "removed_safety") return { ok: false, reason: "removed_safety" };
+  if (existing.status !== "draft") return { ok: false, reason: "not_a_draft" };
+  if (!VALID_EXCHANGE_SUB_CATEGORIES.has(existing.subCategory)) {
+    return { ok: false, reason: "invalid_sub_category" };
+  }
+  if (exchangeSubCategoryRefused(toSpecExchangeSubCategory(existing.subCategory))) {
+    return { ok: false, reason: "sub_category_refused" };
+  }
+  const boundary = checkChildcareOrRideshareBoundary(`${existing.title}\n${existing.summary}`, existing.city);
+  if (boundary.blocked) {
+    return { ok: false, reason: boundary.subCategory };
+  }
+  const contraband = checkExchangeContraband(`${existing.title}\n${existing.summary}`);
+  if (!contraband.ok) {
+    return { ok: false, reason: "contraband", violations: contraband.reasons };
+  }
+  if (existing.category === "housing") {
+    const fha = checkFhaCompliance(`${existing.title}\n${existing.summary}`, existing.subCategory);
+    if (!fha.ok) {
+      return { ok: false, reason: "fha_violation", violations: fha.violations };
+    }
+  }
+  if (
+    existing.sharedRoommateGenderPref !== null &&
+    !exchangeGenderPrefAllowed(toSpecExchangeSubCategory(existing.subCategory))
+  ) {
+    return { ok: false, reason: "gender_pref_not_allowed" };
+  }
+  const effectivePrice = existing.priceCents ?? 0;
+  if (!exchangePriceAllowed(toSpecExchangeMode(existing.mode), effectivePrice)) {
+    return { ok: false, reason: "price_invalid" };
+  }
+  const activeCount = await countActiveExchangeItems(tx, memberId);
+  if (
+    !exchangeListingAllowedForTier(
+      qualityBand,
+      effectivePrice,
+      toSpecExchangeCategory(existing.category),
+      activeCount,
+    )
+  ) {
+    return { ok: false, reason: "tier_limit_or_category_blocked" };
+  }
+  const ttlMs = defaultExchangeTtlMs(existing.subCategory, existing.mode);
+  const nextExpiry = Math.max(existing.expiresAt, now + ttlMs);
+  const [row] = await tx<ExchangeItemRow[]>`
+    update network.exchange_items
+    set status = 'active',
+        expires_at = ${new Date(nextExpiry)},
+        updated_at = ${new Date(now)}
+    where app_id = 'ntwrk'
+      and id = ${existing.id}::uuid
+      and member_id = ${memberId}
+      and status = 'draft'
+    returning *
+  `;
+  return row ? { ok: true, item: rowToExchangeItem(row) } : { ok: false, reason: "publish_failed" };
 }
 
 export async function renewExchangeItem(
@@ -600,6 +721,75 @@ export async function findIsoWakeupCandidates(
   return out;
 }
 
+export interface EnqueueIsoWakeupResult {
+  readonly queuedCount: number;
+  readonly queuedRequestIds: readonly string[];
+}
+
+/**
+ * Persists scoped recheck requests (`network.requests`) and wakeup audit events for every
+ * `recheckDue` ISO candidate so the next matching tick acts on waking ISOs instead of dropping them.
+ */
+export async function enqueueIsoWakeupRechecks(
+  tx: SQL,
+  wakeups: readonly IsoWakeupCandidate[],
+  now: number,
+): Promise<EnqueueIsoWakeupResult> {
+  const due = wakeups.filter(w => w.recheckDue);
+  if (due.length === 0) return { queuedCount: 0, queuedRequestIds: [] };
+  const nowDate = new Date(now);
+  const queuedRequestIds: string[] = [];
+  for (const w of due) {
+    const reqId = `req:iso:${w.seekerItem.id}:${w.evidenceHash}`.slice(0, 120);
+    const inserted = await tx<{ id: string }[]>`
+      insert into network.requests (
+        app_id, id, member_id, kind, category, desire_id, outcome, tries, created_at, updated_at
+      ) values (
+        'ntwrk',
+        ${reqId},
+        ${w.seekerItem.memberId},
+        'people',
+        ${w.seekerItem.category},
+        'local_services',
+        null,
+        0,
+        ${nowDate},
+        ${nowDate}
+      )
+      on conflict (id) do nothing
+      returning id
+    `;
+    if (inserted.length > 0) {
+      queuedRequestIds.push(reqId);
+      await tx`
+        update network.exchange_items
+        set updated_at = ${nowDate}
+        where app_id = 'ntwrk' and id = ${w.seekerItem.id}::uuid
+      `;
+      await tx`
+        insert into network.events (
+          app_id, at, actor_type, actor_id, type, object_type, object_id, payload
+        ) values (
+          'ntwrk',
+          ${nowDate},
+          'agent',
+          'exchange_iso_wakeup',
+          'request',
+          'exchange_item',
+          ${w.seekerItem.id},
+          ${JSON.stringify({
+            requestId: reqId,
+            seekerMemberId: w.seekerItem.memberId,
+            offerItemId: w.offerItem.id,
+            evidenceHash: w.evidenceHash,
+          })}::jsonb
+        )
+      `.catch(() => {});
+    }
+  }
+  return { queuedCount: queuedRequestIds.length, queuedRequestIds };
+}
+
 /**
  * AES-256-GCM vault hook for consented adult home tours, pet/house-sitting, or heavy pickup.
  * Delegates strictly to `BoundedHomeHelpVenue` (`network.bounded_home_help_venue`) so private
@@ -650,6 +840,7 @@ export type ExchangeStaffAudit = {
   ok: boolean;
 } & (
   | { action: "read_exchange_items"; detail?: { city?: string; status?: string } }
+  | { action: "create_ops_exchange_item"; targetType: "case"; targetId: string; detail?: Record<string, unknown> }
   | {
       action: "moderate_exchange_item";
       targetType: "case";
@@ -658,6 +849,9 @@ export type ExchangeStaffAudit = {
       detail: { decision: "remove_safety" | "restore" };
     }
 );
+
+export const MAX_OPS_EXCHANGE_TASKS_PER_CITY = 3;
+export const OFFICIAL_NETWORK_TASK_TAG = "official_network_task";
 
 export interface ExchangeStaffDeps {
   transaction<T>(app: AppId, run: (tx: SQL) => Promise<T>): Promise<T>;
@@ -674,7 +868,8 @@ export interface ExchangeStaffRoute {
 }
 
 export async function writeExchangeStaffAudit(tx: SQL, entry: ExchangeStaffAudit): Promise<void> {
-  const target = entry.action === "moderate_exchange_item" ? entry : undefined;
+  const target = entry.action === "moderate_exchange_item" || entry.action === "create_ops_exchange_item" ? entry : undefined;
+  const reason = entry.action === "moderate_exchange_item" ? entry.reason : null;
   await tx`
     insert into network.staff_audit (at, actor, roles, action, target_type, target_id, mode, ok, reason, detail, app_id)
     values (
@@ -686,7 +881,7 @@ export async function writeExchangeStaffAudit(tx: SQL, entry: ExchangeStaffAudit
       ${target?.targetId ?? null},
       ${entry.mode},
       ${entry.ok},
-      ${target?.reason ?? null},
+      ${reason},
       ${(entry.detail ?? {}) as Record<string, unknown>}::jsonb,
       ${entry.app}
     )
@@ -715,28 +910,210 @@ export async function handleExchangeStaff(
   const baseAudit = { actor: user.id, roles: [...rolesFor(user, app, "real")], app, mode: "real" as const };
 
   if (path === EXCHANGE_STAFF_PATH) {
-    if (request.method !== "GET") return jsonResponse(405, { ok: false, error: "method_not_allowed" }, "GET");
-    const city = url.searchParams.get("city")?.trim().toLowerCase() || undefined;
-    const status = url.searchParams.get("status")?.trim() || undefined;
-    const items = await deps.transaction(app, async tx => {
-      const rows = await tx<ExchangeItemRow[]>`
-        select * from network.exchange_items
-        where app_id = 'ntwrk'
-          ${city ? tx`and city = ${city}` : tx``}
-          ${status ? tx`and status = ${status}` : tx``}
-        order by updated_at desc, id asc
-        limit 200
+    if (request.method === "GET") {
+      const city = url.searchParams.get("city")?.trim().toLowerCase() || undefined;
+      const status = url.searchParams.get("status")?.trim() || undefined;
+      const items = await deps.transaction(app, async tx => {
+        const rows = await tx<ExchangeItemRow[]>`
+          select * from network.exchange_items
+          where app_id = 'ntwrk'
+            ${city ? tx`and city = ${city}` : tx``}
+            ${status ? tx`and status = ${status}` : tx``}
+          order by updated_at desc, id asc
+          limit 200
+        `;
+        await deps.writeAudit(tx, {
+          ...baseAudit,
+          at: deps.now(),
+          action: "read_exchange_items",
+          ok: true,
+          detail: { ...(city ? { city } : {}), ...(status ? { status } : {}) },
+        });
+        return rows.map(rowToExchangeItem);
+      });
+      return jsonResponse(200, { ok: true, items });
+    }
+    if (request.method !== "POST") return jsonResponse(405, { ok: false, error: "method_not_allowed" }, "GET, POST");
+    if (!allowed(user, ["admin"], app, "real")) {
+      return jsonResponse(403, { ok: false, error: "forbidden" });
+    }
+    let body: Record<string, unknown>;
+    try {
+      const bytes = await readCapped(request, STAFF_BODY_LIMIT);
+      if (bytes === "too_large") return jsonResponse(413, { ok: false, error: "payload_too_large" });
+      const parsed = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+        return jsonResponse(400, { ok: false, error: "invalid_json" });
+      }
+      body = parsed as Record<string, unknown>;
+    } catch {
+      return jsonResponse(400, { ok: false, error: "invalid_json" });
+    }
+    const memberId = typeof body.memberId === "string" && body.memberId.trim() ? body.memberId.trim() : "";
+    const title = typeof body.title === "string" && body.title.trim() ? body.title.trim().slice(0, 140) : "";
+    const summary = typeof body.summary === "string" && body.summary.trim() ? body.summary.trim().slice(0, 500) : title;
+    const city = typeof body.city === "string" && body.city.trim() ? body.city.trim().toLowerCase() as City : undefined;
+    const neighborhood = typeof body.neighborhood === "string" && body.neighborhood.trim() ? body.neighborhood.trim().slice(0, 80) : undefined;
+    const side: ExchangeSide = body.side === "offering" ? "offering" : "seeking";
+    const category: ExchangeCategory =
+      body.category === "housing" || body.category === "items" || body.category === "services" || body.category === "rentals" || body.category === "community_adult"
+        ? body.category
+        : "services";
+    const subCategory: ExchangeSubCategory =
+      typeof body.subCategory === "string" && VALID_EXCHANGE_SUB_CATEGORIES.has(body.subCategory)
+        ? (body.subCategory as ExchangeSubCategory)
+        : category === "rentals"
+          ? "rentals_gear"
+          : category === "items"
+            ? "items_general"
+            : category === "community_adult"
+              ? "community_adult"
+              : "services_general";
+    const mode: ExchangeMode =
+      body.mode === "paid_in_person" || body.mode === "free" || body.mode === "swap" || body.mode === "split_cost" || body.mode === "iso"
+        ? body.mode
+        : side === "seeking"
+          ? "iso"
+          : "paid_in_person";
+    const priceCents = typeof body.priceCents === "number" && Number.isFinite(body.priceCents) ? Math.round(body.priceCents) : null;
+    const rawTags = Array.isArray(body.tags) ? body.tags.filter((t): t is string => typeof t === "string" && t.trim().length > 0).map(t => t.trim().toLowerCase()) : [];
+    const tags = [...new Set([OFFICIAL_NETWORK_TASK_TAG, ...rawTags])].slice(0, 10);
+    if (!memberId || !title || !city) {
+      return jsonResponse(400, { ok: false, error: "memberId_title_and_city_required" });
+    }
+    const now = deps.now();
+    const created = await deps.transaction(app, async tx => {
+      await tx`select pg_advisory_xact_lock(hashtext(${`exchange_ops:${city}`}))`;
+      const [owner] = await tx<{
+        account_status: string;
+        opted_out: boolean;
+        member_age: number | null;
+        person_id: string | null;
+        person_lowest_age: number | null;
+        minor_signal: boolean;
+        banned: boolean;
+        safety_held: boolean;
+        quarantined: boolean;
+      }[]>`
+        select
+          m.account_status,
+          m.opted_out,
+          m.age as member_age,
+          m.person_id::text as person_id,
+          p.lowest_age as person_lowest_age,
+          coalesce(m.person_id is not null and exists(select 1 from platform.person_minor_signals s where s.person_id = m.person_id), false) as minor_signal,
+          coalesce(m.person_id is not null and exists(select 1 from platform.bans b where b.person_id = m.person_id or (p.phone_hash is not null and b.phone_hash = p.phone_hash)), false) as banned,
+          coalesce(m.person_id is not null and exists(select 1 from platform.staff_safety_holds h where h.person_id = m.person_id and (h.app_id is null or h.app_id = 'ntwrk') and not ('ntwrk' = any(h.released_apps))), false) as safety_held,
+          coalesce(m.person_id is not null and exists(select 1 from platform.person_safety_quarantine q where q.person_id = m.person_id::text and q.active = true and q.cleared_at is null), false) as quarantined
+        from network.members m
+        left join platform.people p on p.id = m.person_id
+        where m.app_id = 'ntwrk' and m.id = ${memberId}
+        limit 1
       `;
+      const effectiveAge = [owner?.member_age, owner?.person_lowest_age].filter(validAge).reduce<number | undefined>((min, a) => (min === undefined ? a : Math.min(min, a)), undefined);
+      if (!owner || owner.account_status !== "active" || owner.opted_out || owner.banned || owner.safety_held || owner.quarantined || owner.minor_signal || effectiveAge === undefined || !exchangeAgeAllowed(effectiveAge)) {
+        await deps.writeAudit(tx, {
+          ...baseAudit,
+          at: now,
+          action: "create_ops_exchange_item",
+          targetType: "case",
+          targetId: memberId,
+          ok: false,
+          detail: { city, reason: "ops_member_ineligible" },
+        });
+        return { kind: "conflict" as const, error: "ops_member_ineligible" };
+      }
+      const [opsCountRow] = await tx<{ cnt: number }[]>`
+        select count(*)::int as cnt
+        from network.exchange_items
+        where app_id = 'ntwrk'
+          and city = ${city}
+          and status = 'active'
+          and expires_at > ${new Date(now)}
+          and ${OFFICIAL_NETWORK_TASK_TAG} = any(tags)
+      `;
+      if ((opsCountRow?.cnt ?? 0) >= MAX_OPS_EXCHANGE_TASKS_PER_CITY) {
+        await deps.writeAudit(tx, {
+          ...baseAudit,
+          at: now,
+          action: "create_ops_exchange_item",
+          targetType: "case",
+          targetId: memberId,
+          ok: false,
+          detail: { city, reason: "ops_city_cap_reached", max: MAX_OPS_EXCHANGE_TASKS_PER_CITY },
+        });
+        return { kind: "conflict" as const, error: "ops_city_cap_reached" };
+      }
+      const qualityBand = (await deps.qualityBandForMember?.(tx, memberId as MemberId)) ?? "Q3HighSignal";
+      const res = await createExchangeItem(tx, {
+        memberId: memberId as MemberId,
+        memberAge: effectiveAge,
+        qualityBand,
+        draft: {
+          side,
+          category,
+          subCategory,
+          mode,
+          title,
+          summary,
+          city,
+          ...(neighborhood ? { neighborhood } : {}),
+          priceCents,
+          tags,
+          sharedRoommateGenderPref: null,
+          ttlMs: defaultExchangeTtlMs(subCategory, mode),
+        },
+        status: "active",
+        now,
+      });
+      if (!res.ok) {
+        await deps.writeAudit(tx, {
+          ...baseAudit,
+          at: now,
+          action: "create_ops_exchange_item",
+          targetType: "case",
+          targetId: memberId,
+          ok: false,
+          detail: { city, reason: res.reason },
+        });
+        return { kind: "rejected" as const, error: res.reason, violations: res.violations };
+      }
+      const wakeups = await findIsoWakeupCandidates(tx, res.item, now).catch(() => []);
+      const enqueued = await enqueueIsoWakeupRechecks(tx, wakeups, now).catch(() => ({
+        queuedCount: 0,
+        queuedRequestIds: [] as readonly string[],
+      }));
       await deps.writeAudit(tx, {
         ...baseAudit,
-        at: deps.now(),
-        action: "read_exchange_items",
+        at: now,
+        action: "create_ops_exchange_item",
+        targetType: "case",
+        targetId: res.item.id,
         ok: true,
-        detail: { ...(city ? { city } : {}), ...(status ? { status } : {}) },
+        detail: {
+          city,
+          ref: res.item.ref,
+          wakeupsCount: wakeups.length,
+          rechecksQueued: enqueued.queuedCount,
+        },
       });
-      return rows.map(rowToExchangeItem);
+      return {
+        kind: "ok" as const,
+        item: res.item,
+        wakeupsCount: wakeups.length,
+        rechecksQueued: enqueued.queuedCount,
+      };
     });
-    return jsonResponse(200, { ok: true, items });
+    if (created.kind === "conflict") return jsonResponse(409, { ok: false, error: created.error });
+    if (created.kind === "rejected") {
+      return jsonResponse(400, { ok: false, error: created.error, ...(created.violations ? { violations: created.violations } : {}) });
+    }
+    return jsonResponse(201, {
+      ok: true,
+      item: created.item,
+      wakeupsCount: created.wakeupsCount,
+      rechecksQueued: created.rechecksQueued,
+    });
   }
 
   const modMatch = /^\/exchange\/([^/]+)\/(remove|restore)$/.exec(path);

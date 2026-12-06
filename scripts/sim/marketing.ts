@@ -52,6 +52,18 @@ export async function marketingBlock(b: Block, opts: { quick: boolean }): Promis
   const platformBreakersTotal = sumAdv((r) => r.adversarial.platformCircuitBreakersTripped);
   const intakeViolationsTotal = sumAdv((r) => r.adversarial.intakeQualityOrAirGapViolations);
   const intakeConvertedTotal = sumAdv((r) => r.adversarial.intakeQualifiedConverted);
+  const deficitViolationsTotal = sumAdv((r) => r.adversarial.deficitClosureViolations);
+  const avgDeficitClosure = Number(
+    (runs.reduce((acc, r) => acc + r.metrics.unmetDemandClosureRate, 0) / runs.length).toFixed(3),
+  );
+  const bdW9ViolationsTotal = sumAdv((r) => r.adversarial.bdAndW9Violations);
+  const allBdSynced = runs.every(
+    (r) => r.adversarial.bdStagesCompleted === 8 && r.adversarial.bdVenueSynced && r.adversarial.fiatPayoutsReconciled > 0,
+  );
+  const allBudgetRespected = runs.every((r) => r.metrics.totalSpentCents <= r.metrics.monthlyBudgetCapCents);
+  const avgViralK = Number(
+    (runs.reduce((acc, r) => acc + r.metrics.viralKFactor, 0) / runs.length).toFixed(3),
+  );
   const allLiquidityReached = runs.every(
     (r) => r.metrics.citiesReadyCount === r.cities.length,
   );
@@ -145,6 +157,26 @@ export async function marketingBlock(b: Block, opts: { quick: boolean }): Promis
     "0 intake slop, air-gap, queue-pause, or duplicate-invite violations",
     intakeViolationsTotal === 0 && intakeConvertedTotal >= runs.length,
     `violations=${intakeViolationsTotal}, converted=${intakeConvertedTotal}`,
+  );
+  b.gate(
+    "$10k/mo marketing budget cap respected across all seeds",
+    allBudgetRespected,
+    `maxSpend=$${(Math.max(...runs.map((r) => r.metrics.totalSpentCents)) / 100).toFixed(2)}`,
+  );
+  b.gate(
+    "Storm 11: deficit-steered discovery -> intake closes >=60% k>=5 pockets",
+    deficitViolationsTotal === 0 && avgDeficitClosure >= 0.6,
+    `closure=${Math.round(avgDeficitClosure * 100)}%, violations=${deficitViolationsTotal}`,
+  );
+  b.gate(
+    "Storm 12: BD 8-stage + DTMF + venue sync + W-9/fiat payout reconciliation",
+    bdW9ViolationsTotal === 0 && allBdSynced,
+    `violations=${bdW9ViolationsTotal}, allSynced=${allBdSynced}`,
+  );
+  b.gate(
+    "Viral K-factor >= 0.25 with multi-vertical organic growth",
+    avgViralK >= 0.25,
+    `K=${avgViralK}`,
   );
   await b.run("deterministic replay digest & multi-city liquidity reached", () => {
     expect(replaySeed1.digest).toBe(runs[0]!.digest);

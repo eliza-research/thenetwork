@@ -336,6 +336,47 @@ const RENTAHUMAN_PREVIEW_ROLES = {
   },
 } as const;
 
+function parseClockTimeMinutes(token: string): number | null {
+  const m = /^(\d{1,2})(?::(\d{2}))?\s*(am|pm)?$/i.exec(token.trim());
+  if (!m) return null;
+  let hour = Number(m[1]);
+  const minute = m[2] ? Number(m[2]) : 0;
+  const meridiem = m[3]?.toLowerCase();
+  if (!Number.isFinite(hour) || !Number.isFinite(minute) || minute < 0 || minute > 59) return null;
+  if (meridiem) {
+    if (hour < 1 || hour > 12) return null;
+    if (meridiem === "am") hour = hour === 12 ? 0 : hour;
+    else hour = hour === 12 ? 12 : hour + 12;
+  } else if (hour < 0 || hour > 23) {
+    return null;
+  }
+  return hour * 60 + minute;
+}
+
+export function parseShiftEstimatedHours(shiftHours: string): number {
+  const explicit = /\((\d+(?:\.\d+)?) hours?\)\s*$/i.exec(shiftHours.trim());
+  if (explicit?.[1]) {
+    const parsed = Number(explicit[1]);
+    if (Number.isFinite(parsed) && parsed > 0) return parsed;
+  }
+  const rangeMatch =
+    /(\d{1,2}(?::\d{2})?\s*(?:am|pm)?)\s*(?:-|–|—|\bto\b)\s*(\d{1,2}(?::\d{2})?\s*(?:am|pm)?)/i.exec(
+      shiftHours,
+    );
+  if (rangeMatch?.[1] && rangeMatch[2]) {
+    const startMin = parseClockTimeMinutes(rangeMatch[1]);
+    const endMin = parseClockTimeMinutes(rangeMatch[2]);
+    if (startMin !== null && endMin !== null) {
+      let diff = endMin - startMin;
+      if (diff <= 0) diff += 12 * 60;
+      if (diff > 0 && diff <= 24 * 60) {
+        return Number((diff / 60).toFixed(2));
+      }
+    }
+  }
+  return Number.NaN;
+}
+
 function buildRentAHumanPreview(input: {
   role: HiringRole;
   city: CityLaunchConfig;
@@ -352,7 +393,7 @@ function buildRentAHumanPreview(input: {
   if (role === "agency_booking" || contractorMode === "w2_agency" || city.currency !== "USD") return null;
   if (role === "rentahuman_courier" && city.legal.w2RequiredForStreetTeams) return null;
 
-  const estimatedHours = Number(/\((\d+(?:\.\d+)?) hours?\)\s*$/i.exec(input.shiftHours)?.[1]);
+  const estimatedHours = parseShiftEstimatedHours(input.shiftHours);
   const amount = Math.floor(budgetCents / (1 + RENTAHUMAN_BUYER_FEE_RATE));
   if (!Number.isFinite(estimatedHours) || estimatedHours < 5 / 60 || amount < 100 || amount > 100_000_000) {
     return null;
@@ -1554,8 +1595,13 @@ export class CrowdsourcingEngine {
         );
         blockedPolicy += 1;
         processed.push(updated);
-      } catch {
-        const updated = await this.store.updateOutreachStatus(msg.id, "failed");
+      } catch (err) {
+        const errMsg = err instanceof Error ? err.message : String(err);
+        const updated = await this.store.updateOutreachStatus(
+          msg.id,
+          "failed",
+          `failed:${errMsg.slice(0, 180)}`,
+        );
         failed += 1;
         processed.push(updated);
       }
@@ -1690,17 +1736,6 @@ export class CrowdsourcingEngine {
       };
     }
 
-    // Anti-fraud gate: proof approval rests on caller-supplied facts
-    // (counts, media hashes, flags), so money must also clear the
-    // anti-fraud policy evaluated from store-side worker history
-    // (phone line type, lifetime/annual caps, sybil quarantine).
-    // A task payout is a contractor payout, so it carries anti-fraud
-    // vesting tier 4: the task tier is the spend-authorization tier,
-    // and the lifetime cap in the policy is scoped to consumer
-    // referral bonuses below tier 4. W-9 attestation is not stored
-    // anywhere the gate can read, so a payout blocked only for W-9
-    // would have no recorded way to clear it; until that storage
-    // exists, the W-9 reason alone does not block here.
     const workerClaims = human
       ? await this.store.listAntiFraudClaims({ workerId: human.id, limit: 500 })
       : [];
@@ -1737,7 +1772,8 @@ export class CrowdsourcingEngine {
     }
     const annualWorkerCents = Math.max(annualPaidFromTasks, annualFromClaims);
     const clusterQuarantined = workerClaims.some((c) => c.status === "quarantined");
-    const effectiveHasW9 = input.hasW9 ?? true;
+    const storedW9 = Boolean(human && Reflect.get(human, "w9Verified") === true);
+    const effectiveHasW9 = Boolean(input.hasW9 ?? storedW9);
 
     const antiFraudDecision = evaluateAntiFraudPayout({
       tier: 4,
@@ -1882,4 +1918,282 @@ export class CrowdsourcingEngine {
       };
     }
   }
+}
+
+export interface WorkerToMemberCandidateProposal {
+  readonly eligible: boolean;
+  readonly reason?: string;
+  readonly candidate?: {
+    readonly campaignId: string;
+    readonly city: string;
+    readonly appId: "peon" | "friends";
+    readonly desireLane: "peon_gigs" | "ideal_friends";
+    readonly sourcePlatform: string;
+    readonly contactIdentifier: string;
+    readonly identifierKind: "email" | "handle";
+    readonly displayLabel: string;
+    readonly ageConfirmed18Plus: true;
+    readonly sourceAuthority: number;
+    readonly profileCompleteness: number;
+    readonly intentSpecificity: number;
+    readonly localityMatch: number;
+    readonly replyLikelihood: number;
+    readonly valueDelivered: true;
+    readonly attendedIrlEvent: boolean;
+    readonly notes: string;
+  };
+}
+
+export function buildWorkerToMemberIntakeCandidate(input: {
+  readonly task: MarketingTask;
+  readonly human: HumanPartner;
+  readonly proof: ProofSubmission;
+  readonly targetApp?: "peon" | "friends";
+}): WorkerToMemberCandidateProposal {
+  const { task, human, proof } = input;
+  const targetApp: "peon" | "friends" = input.targetApp ?? "peon";
+  if (proof.verdict !== "verified") {
+    return { eligible: false, reason: "proof_not_verified" };
+  }
+  if (human.banned || human.stopped) {
+    return { eligible: false, reason: "human_suppressed_or_banned" };
+  }
+  const lowestAge = minAgeReading(task.assigneeAgeYears, human.lowestAge);
+  if (lowestAge === null || lowestAge < marketingAdultAge) {
+    return { eligible: false, reason: "age_18_plus_not_verified" };
+  }
+  const contactIdentifier = human.contactEmail?.trim() || human.handleOrEmailHmac;
+  const identifierKind: "email" | "handle" = human.contactEmail?.trim() ? "email" : "handle";
+  const attendedIrlEvent =
+    task.taskKind === "street_fliering" ||
+    task.taskKind === "event_activation" ||
+    task.taskKind === "agency_booking";
+
+  return {
+    eligible: true,
+    candidate: {
+      campaignId: task.campaignId,
+      city: human.city,
+      appId: targetApp,
+      desireLane: targetApp === "friends" ? "ideal_friends" : "peon_gigs",
+      sourcePlatform: `reverse_classifieds:${task.taskKind}`,
+      contactIdentifier,
+      identifierKind,
+      displayLabel: human.displayLabel,
+      ageConfirmed18Plus: true,
+      sourceAuthority: 0.9,
+      profileCompleteness: 0.85,
+      intentSpecificity: 0.85,
+      localityMatch: 0.95,
+      replyLikelihood: 0.88,
+      valueDelivered: true,
+      attendedIrlEvent,
+      notes: `Completed verified ${task.taskKind} (${task.id}); eligible for ${targetApp} adult member invite.`,
+    },
+  };
+}
+
+export interface PeonInternalOpsPostingInput {
+  readonly city: string;
+  readonly role: "venue_scout" | "event_host" | "flyer_captain" | "video_shooter";
+  readonly neighborhood?: string;
+  readonly hourlyRateUsd: number;
+  readonly shiftHours: number;
+  readonly existingActiveOpsTasksInCity?: number;
+  readonly maxActivePerCity?: number;
+}
+
+export interface PeonInternalOpsPostingResult {
+  readonly allowed: boolean;
+  readonly reason?: string;
+  readonly appId: "peon";
+  readonly desireLane: "peon_gigs";
+  readonly city: string;
+  readonly requiresW2Agency: boolean;
+  readonly disclosure: string;
+  readonly title: string;
+  readonly brief: string;
+  readonly totalBudgetCents: number;
+  readonly minAge: 18;
+}
+
+export function buildPeonInternalOpsPosting(
+  input: PeonInternalOpsPostingInput,
+): PeonInternalOpsPostingResult {
+  const cityCfg = getCityConfig(input.city);
+  const cap = Math.max(1, Math.min(3, Math.floor(input.maxActivePerCity ?? 3)));
+  const existing = Math.max(0, Math.floor(input.existingActiveOpsTasksInCity ?? 0));
+  const hood = input.neighborhood?.trim() || cityCfg.corridors[0]?.neighborhood || cityCfg.label;
+  const requiresW2Agency =
+    (input.role === "flyer_captain" || input.role === "venue_scout") &&
+    cityCfg.legal.w2RequiredForStreetTeams;
+  const safeHours = Math.max(1, Math.min(8, Number(input.shiftHours) || 2));
+  const safeRateUsd = Math.max(20, Math.min(120, Number(input.hourlyRateUsd) || 30));
+  const totalBudgetCents = Math.round(safeHours * safeRateUsd * 100);
+  const disclosure = "Posted by The Network (official) — transparent paid local operations sprint.";
+  const roleLabel = input.role.replace(/_/g, " ");
+  const title = `The Network (official) — ${cityCfg.label} ${roleLabel} (${hood})`;
+  const brief = [
+    disclosure,
+    `Role: ${roleLabel} in ${hood}, ${cityCfg.label} (${safeHours}h at ${currencySymbolFor(cityCfg.currency)}${safeRateUsd}/hr, fiat payout only).`,
+    requiresW2Agency
+      ? `Compliance: ${cityCfg.legal.laborClassification} (${cityCfg.legal.freelanceStatute}) Must book via vetted W-2 staffing agency.`
+      : "Compliance: 18+ verified adults only; public venues only; standard W-9/1099 threshold applies.",
+    cityCfg.legal.antiPostingRule,
+  ].join(" ");
+
+  if (existing >= cap) {
+    return {
+      allowed: false,
+      reason: `ops_city_cap_reached:${existing}/${cap}`,
+      appId: "peon",
+      desireLane: "peon_gigs",
+      city: cityCfg.code,
+      requiresW2Agency,
+      disclosure,
+      title,
+      brief,
+      totalBudgetCents,
+      minAge: 18,
+    };
+  }
+
+  return {
+    allowed: true,
+    appId: "peon",
+    desireLane: "peon_gigs",
+    city: cityCfg.code,
+    requiresW2Agency,
+    disclosure,
+    title,
+    brief,
+    totalBudgetCents,
+    minAge: 18,
+  };
+}
+
+export interface NetworkExchangeOpsTaskInput {
+  readonly city: string;
+  readonly kind: "cohost_dinner" | "venue_scouting" | "table_setup";
+  readonly neighborhood?: string;
+  readonly dateLabel: string;
+  readonly existingActiveOpsTasksInCity?: number;
+  readonly maxActivePerCity?: number;
+}
+
+export interface NetworkExchangeOpsTaskResult {
+  readonly allowed: boolean;
+  readonly reason?: string;
+  readonly appId: "ntwrk";
+  readonly desireLane: "local_services";
+  readonly city: string;
+  readonly disclosure: string;
+  readonly title: string;
+  readonly description: string;
+  readonly minAge: 18;
+}
+
+export function buildNetworkExchangeOpsTask(
+  input: NetworkExchangeOpsTaskInput,
+): NetworkExchangeOpsTaskResult {
+  const cityCfg = getCityConfig(input.city);
+  const cap = Math.max(1, Math.min(3, Math.floor(input.maxActivePerCity ?? 3)));
+  const existing = Math.max(0, Math.floor(input.existingActiveOpsTasksInCity ?? 0));
+  const hood = input.neighborhood?.trim() || cityCfg.corridors[0]?.neighborhood || cityCfg.label;
+  const disclosure = "Official community ops request from The Network (official).";
+  const kindLabel = input.kind.replace(/_/g, " ");
+  const title = `The Network (official) — ${kindLabel} in ${hood} (${input.dateLabel})`;
+  const description = [
+    disclosure,
+    `Looking for one 18+ local adult in ${hood}, ${cityCfg.label} for ${kindLabel} on ${input.dateLabel}.`,
+    "Public commercial venue only. Double opt-in confirmation required before sharing exact venue.",
+  ].join(" ");
+
+  if (existing >= cap) {
+    return {
+      allowed: false,
+      reason: `ops_city_cap_reached:${existing}/${cap}`,
+      appId: "ntwrk",
+      desireLane: "local_services",
+      city: cityCfg.code,
+      disclosure,
+      title,
+      description,
+      minAge: 18,
+    };
+  }
+
+  return {
+    allowed: true,
+    appId: "ntwrk",
+    desireLane: "local_services",
+    city: cityCfg.code,
+    disclosure,
+    title,
+    description,
+    minAge: 18,
+  };
+}
+
+export interface CityAmbassadorOnboardingInput {
+  readonly city: string;
+  readonly appId: "friends" | "peon" | "ntwrk" | "slop";
+  readonly campaignId: string;
+  readonly sequenceNumber: number;
+  readonly ambassadorLabel?: string;
+}
+
+export interface CityAmbassadorOnboardingPacket {
+  readonly city: string;
+  readonly appId: "friends" | "peon" | "ntwrk" | "slop";
+  readonly batchCode: string;
+  readonly clickwrapUrl: string;
+  readonly referralDestinationUrl: string;
+  readonly requiresW2ForPaidStreetShifts: boolean;
+  readonly complianceNotice: string;
+  readonly ftcNotice: string;
+  readonly minAge: 18;
+}
+
+export function buildCityAmbassadorOnboardingPacket(
+  input: CityAmbassadorOnboardingInput,
+): CityAmbassadorOnboardingPacket {
+  const cityCfg = getCityConfig(input.city);
+  const seq = String(Math.max(1, Math.floor(input.sequenceNumber))).padStart(3, "0");
+  const batchCode = `${cityCfg.code.toUpperCase()}-AMB-${input.appId.toUpperCase()}-${seq}`;
+  const domainMap: Record<CityAmbassadorOnboardingInput["appId"], string> = {
+    slop: "https://slop.date",
+    peon: "https://peon.biz",
+    friends: "https://friends.help",
+    ntwrk: "https://ntwrk.party",
+  };
+  const clickwrapUrl = buildOpsContractUrl(batchCode);
+  const referralParams = new URLSearchParams({
+    utm_source: "city_ambassador",
+    utm_medium: "scout_qr",
+    utm_campaign: input.campaignId,
+    utm_content: batchCode,
+    city: cityCfg.code,
+  });
+  const referralDestinationUrl = `${domainMap[input.appId]}/?${referralParams.toString()}`;
+  const requiresW2ForPaidStreetShifts = cityCfg.legal.w2RequiredForStreetTeams;
+  const complianceNotice = [
+    `18+ verified adults only (${input.ambassadorLabel?.trim() || "city ambassador"}).`,
+    requiresW2ForPaidStreetShifts
+      ? `Paid street distribution in ${cityCfg.label} requires W-2 agency payroll (${cityCfg.legal.laborClassification}).`
+      : `Independent ambassador referral kits follow ${cityCfg.label} rules; fiat payouts only; W-9 required above $500/yr.`,
+    cityCfg.legal.antiPostingRule,
+  ].join(" ");
+
+  return {
+    city: cityCfg.code,
+    appId: input.appId,
+    batchCode,
+    clickwrapUrl,
+    referralDestinationUrl,
+    requiresW2ForPaidStreetShifts,
+    complianceNotice,
+    ftcNotice: FTC_DISCLOSURE_CLAUSE,
+    minAge: 18,
+  };
 }

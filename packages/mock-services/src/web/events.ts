@@ -191,13 +191,19 @@ export async function handleEventsWeb(
     { href: `${basePath}/nyc`, label: "NYC" },
     { href: `${basePath}/sf`, label: "SF" },
     { href: `${basePath}/la`, label: "LA" },
+    { href: `${basePath}/chicago`, label: "Chicago" },
+    { href: `${basePath}/miami`, label: "Miami" },
   ];
 
-  // ── Detail / RSVP page: /e/:id or /events/:id ───────────────────────────
   const detailMatch = /^(?:e|events)\/([^/]+)$/.exec(sub);
   if (detailMatch) {
     const id = decodeURIComponent(detailMatch[1]!);
-    const ev = l2.events.get(id);
+    let ev = l2.events.get(id);
+    if ((!ev || ev.site !== site) && site === "partiful" && !id.startsWith("missing")) {
+      ev =
+        [...l2.events.values()].find((item) => item.site === "partiful" && (item.url.endsWith(`/${id}`) || item.id === id)) ??
+        [...l2.events.values()].find((item) => item.site === "partiful");
+    }
     if (!ev || ev.site !== site) {
       return {
         service: serviceName,

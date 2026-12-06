@@ -1635,14 +1635,30 @@ describe("vibestack/emulate control plane, namespace isolation, bug fixes, and p
         method: "GET",
         path: "/discovery/hn?query=nyc",
         expectedStatus: 200,
-        expectedBody: { hits: [{ objectID: "hn1", title: "T", author: "a", url: "https://news.ycombinator.com/item?id=1", points: 10, created_at: "2026-12-01T12:00:00.000Z" }] },
+        allowExtraKeys: true,
+        expectedBody: {
+          hits: [
+            {
+              objectID: "43001901",
+              story_id: 43001000,
+              title: "T",
+              author: "a",
+              comment_text: "Meridian Labs | Staff Engineer | NYC",
+              url: "https://news.ycombinator.com/item?id=1",
+              points: 10,
+              created_at_i: 1700000000,
+              created_at: "2026-12-01T12:00:00.000Z",
+            },
+          ],
+        },
       },
       {
         name: "github",
         method: "GET",
         path: "/discovery/github?q=NYC",
         expectedStatus: 200,
-        expectedBody: { total_count: 1, items: [{ id: 1, login: "u", html_url: "https://github.com/u", bio: "b", followers: 10, public_repos: 2 }] },
+        allowExtraKeys: true,
+        expectedBody: { total_count: 1, items: [{ id: 1, login: "u", hireable: true, location: "New York, NY", html_url: "https://github.com/u", bio: "b", followers: 10, public_repos: 2 }] },
       },
       {
         name: "openalex",
@@ -1938,9 +1954,9 @@ describe("vibestack/emulate control plane, namespace isolation, bug fixes, and p
     }
   });
 
-  it("maps all 61 manifest services in SERVICE_FAULT_PATHS without wildcard fallback, supports Adzuna /gb/, Socrata /events/parks/:city, HTML JSON-LD Luma/Eventbrite discovery, and stateful work-comms/tiles/telemetry/hn fault parity", async () => {
+  it("maps all 63 manifest services in SERVICE_FAULT_PATHS without wildcard fallback, supports Adzuna /gb/, Socrata /events/parks/:city, HTML JSON-LD Luma/Eventbrite discovery, and stateful work-comms/tiles/telemetry/hn fault parity", async () => {
     const manifest = loadManifest(REPO_ROOT, DEFAULT_MANIFEST_PATH);
-    expect(manifest.entries).toHaveLength(61);
+    expect(manifest.entries).toHaveLength(63);
     const missingFaultMappings = manifest.entries
       .map((e) => e.service)
       .filter((svc) => {
@@ -2204,5 +2220,145 @@ describe("vibestack/emulate control plane, namespace isolation, bug fixes, and p
       state: { workComms: { emails: number; bouncedRecipients: string[]; meetings: number; dailyRooms: number } };
     };
     expect(nsBState.state.workComms).toEqual({ emails: 0, bouncedRecipients: [], meetings: 0, dailyRooms: 0 });
+  });
+
+  it("verifies Wave 2 Track 4 parity: upwork, ycombinator, hn_algolia comment_text, dating/exchange/work_comms webhooks, 5-city seeds, youtube_shorts", async () => {
+    const upworkParity = await verifyEmulatorParity({
+      realCapture: makeCanonicalCapture("GET", "https://api.upwork.com/exchange/upwork/jobs?city=nyc", 200, {
+        platform: "upwork",
+        jobs: [{ id: "upw_1", city: "nyc", title: "Sprint", budgetCents: 65000, status: "open" }],
+        total: 1,
+      }),
+      emulatorOrigin: mock.url,
+      path: "/exchange/upwork/jobs?city=nyc",
+      method: "GET",
+      diffOptions: { allowExtraKeys: true },
+    });
+    expect(upworkParity.ok, JSON.stringify(upworkParity.issues)).toBe(true);
+
+    const ycParity = await verifyEmulatorParity({
+      realCapture: makeCanonicalCapture("GET", "https://api.ycombinator.com/jobs/yc/cofounders?city=chicago", 200, {
+        platform: "ycombinator",
+        cofounders: [{ id: "yc_1", city: "chicago", name: "Founder", role: "gtm" }],
+        total: 1,
+      }),
+      emulatorOrigin: mock.url,
+      path: "/jobs/yc/cofounders?city=chicago",
+      method: "GET",
+      diffOptions: { allowExtraKeys: true },
+    });
+    expect(ycParity.ok, JSON.stringify(ycParity.issues)).toBe(true);
+
+    const hnSeeking = (await (await fetch(`${mock.url}/discovery/hn?query=${encodeURIComponent("Who wants to be hired nyc")}`)).json()) as {
+      hits: Array<{ comment_text: string; story_id: number; created_at_i: number }>;
+    };
+    expect(hnSeeking.hits.length).toBeGreaterThan(0);
+    expect(hnSeeking.hits[0]!.comment_text.length).toBeGreaterThan(20);
+    expect(hnSeeking.hits[0]!.story_id).toBe(43001001);
+    expect(hnSeeking.hits[0]!.created_at_i).toBeGreaterThan(0);
+
+    const hingeProfiles = (await (await fetch(`${mock.url}/dating/hinge/v1/profiles?city=chicago`)).json()) as {
+      profiles: Array<{ id: string; city: string }>;
+    };
+    expect(hingeProfiles.profiles.length).toBeGreaterThan(0);
+    expect(hingeProfiles.profiles[0]!.city).toBe("chicago");
+
+    const webDatingHit = await fetch(`${mock.url}/web/dating/hinge/discover`);
+    expect(webDatingHit.status).toBe(200);
+    const webExHit = await fetch(`${mock.url}/web/exchange/craigslist/miami`);
+    expect(webExHit.status).toBe(200);
+    const datingTraffic = (await (await fetch(`${mock.url}/_mock/traffic?service=dating`)).json()) as {
+      entries: Array<{ path: string }>;
+    };
+    expect(datingTraffic.entries.some((e) => e.path === "/web/dating/hinge/discover")).toBe(true);
+    const exchangeTraffic = (await (await fetch(`${mock.url}/_mock/traffic?service=exchange`)).json()) as {
+      entries: Array<{ path: string }>;
+    };
+    expect(exchangeTraffic.entries.some((e) => e.path === "/web/exchange/craigslist/miami")).toBe(true);
+
+    const sinkUrl = `${mock.url}/webhooks-sink/ops/alert`;
+    for (const svc of ["work_comms", "dating", "exchange", "upwork", "yc", "jobs"] as const) {
+      await fetch(`${mock.url}/_mock/webhooks/register`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ id: `wh_${svc}`, service: svc, url: sinkUrl, secret: `sec_${svc}`, events: ["*"] }),
+      });
+    }
+
+    const wcSend = (await (
+      await fetch(`${mock.url}/work-comms/work-email/send`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ to: ["bounce@example.test"], subject: "Intro" }),
+      })
+    ).json()) as { id: string };
+    const wcBounce = (await (
+      await fetch(`${mock.url}/work-comms/work-email/bounce`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ id: wcSend.id, email: "bounce@example.test", reason: "hard_bounce" }),
+      })
+    ).json()) as { ok: boolean; deliveries: number };
+    expect(wcBounce.ok).toBe(true);
+    expect(wcBounce.deliveries).toBeGreaterThan(0);
+
+    const upwProp = (await (
+      await fetch(`${mock.url}/exchange/upwork/proposals`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ jobId: "upw_nyc_01", freelancerName: "Alex", bidCents: 60000 }),
+      })
+    ).json()) as { ok: boolean; proposal: { id: string } };
+    expect(upwProp.ok).toBe(true);
+    const upwAward = await fetch(`${mock.url}/exchange/upwork/proposals/${upwProp.proposal.id}/award`, { method: "POST" });
+    expect(upwAward.status).toBe(200);
+
+    const ycIntro = (await (
+      await fetch(`${mock.url}/jobs/yc/intros`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ targetKind: "cofounder", targetId: "yc_cof_nyc_01", senderName: "Sam" }),
+      })
+    ).json()) as { ok: boolean; intro: { id: string } };
+    expect(ycIntro.ok).toBe(true);
+    const ycAccept = await fetch(`${mock.url}/jobs/yc/intros/${ycIntro.intro.id}/accept`, { method: "POST" });
+    expect(ycAccept.status).toBe(200);
+
+    const ytRes = await fetch(`${mock.url}/social/youtube_shorts/v3/videos`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ title: "NYC Street Interview #1", description: "Meet locals offline" }),
+    });
+    expect(ytRes.status).toBe(201);
+
+    const lumaCreate = (await (
+      await fetch(`${mock.url}/ops/luma/public/v1/event/create`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ name: "Chicago Builders Salon", city: "chicago" }),
+      })
+    ).json()) as { api_id: string; city: string };
+    expect(lumaCreate.city).toBe("chicago");
+    const lumaRsvp = (await (
+      await fetch(`${mock.url}/ops/luma/public/v1/event/rsvp`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ event_api_id: lumaCreate.api_id, name: "Jordan", email: "jordan@example.test" }),
+      })
+    ).json()) as { ok: boolean; persisted: boolean };
+    expect(lumaRsvp.ok).toBe(true);
+    expect(lumaRsvp.persisted).toBe(true);
+
+    const sinkState = (await (await fetch(`${mock.url}/_mock/state/webhooks_sink`)).json()) as {
+      alerts: unknown[];
+    };
+    expect(sinkState.alerts.length).toBeGreaterThanOrEqual(3);
+
+    const env = buildMockServicesEnv(mock.url);
+    expect(env.UPWORK_API_BASE_URL).toBe(`${mock.url}/exchange/upwork`);
+    expect(env.YC_API_BASE_URL).toBe(`${mock.url}/jobs/yc`);
+    expect(env.APOLLO_API_KEY).toBeTruthy();
+    expect(env.RESEND_API_KEY).toBeTruthy();
+    expect(env.STRIPE_SECRET_KEY).toBeTruthy();
   });
 });

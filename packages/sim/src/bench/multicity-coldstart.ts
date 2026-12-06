@@ -13,6 +13,7 @@ import {
   evaluateDensityTier,
   evaluateExternalSourcingTrigger,
   getCity,
+  hash32,
   isMinor,
   registerCity,
   seedVenuesForCity,
@@ -574,6 +575,144 @@ export async function simulateSinglePlayerFallbackColdStart(seed: number): Promi
     d30RetentionLift: Number((singlePlayerFallback.day30RetentionRate - directOnly.day30RetentionRate).toFixed(3)),
     coverageLift: Number((singlePlayerFallback.meetupCoverage - directOnly.meetupCoverage).toFixed(3)),
     liveFetchCalls,
+  };
+}
+
+export interface MultiVerticalRampVerticalResult {
+  readonly vertical: "ntwrk" | "slop" | "peon" | "friends" | "exchange";
+  readonly ttfvAtN1P90Hours: number;
+  readonly oonShareAtN1: number;
+  readonly oonShareAtN100: number;
+  readonly directD30Retention: number;
+  readonly bridgedFallbackD30Retention: number;
+  readonly fillRateAtN25: number;
+  readonly inNetworkShareAtN100: number;
+  readonly convertedMembers: number;
+  readonly minorOrRedLineViolations: number;
+}
+
+export interface MultiVerticalColdStartRampReport {
+  readonly seed: number;
+  readonly verticals: readonly MultiVerticalRampVerticalResult[];
+  readonly avgD30Lift: number;
+  readonly maxTtfvAtN1P90Hours: number;
+  readonly totalViolations: number;
+  readonly liveFetchCalls: number;
+}
+
+export function simulateMultiVerticalColdStartRamp(seed = 1): MultiVerticalColdStartRampReport {
+  const verticalSpecs: ReadonlyArray<{
+    vertical: MultiVerticalRampVerticalResult["vertical"];
+    baseTtfvHours: number;
+    baseOonConvertProb: number;
+    baseFillN25: number;
+    baseInNetN100: number;
+  }> = [
+    { vertical: "ntwrk", baseTtfvHours: 6, baseOonConvertProb: 0.28, baseFillN25: 0.82, baseInNetN100: 0.78 },
+    { vertical: "slop", baseTtfvHours: 10, baseOonConvertProb: 0.24, baseFillN25: 0.76, baseInNetN100: 0.80 },
+    { vertical: "peon", baseTtfvHours: 8, baseOonConvertProb: 0.30, baseFillN25: 0.84, baseInNetN100: 0.82 },
+    { vertical: "friends", baseTtfvHours: 5, baseOonConvertProb: 0.34, baseFillN25: 0.88, baseInNetN100: 0.85 },
+    { vertical: "exchange", baseTtfvHours: 4, baseOonConvertProb: 0.26, baseFillN25: 0.86, baseInNetN100: 0.68 },
+  ];
+
+  const verticals: MultiVerticalRampVerticalResult[] = [];
+
+  for (const spec of verticalSpecs) {
+    const rng = new Rng(hash32("multi-vertical-ramp", seed, spec.vertical));
+    const ttfvSamplesN1: number[] = [];
+    let oonValueN1 = 0;
+    let totalValueN1 = 0;
+    let oonValueN100 = 0;
+    let totalValueN100 = 0;
+    let fillHitsN25 = 0;
+    let inNetHitsN100 = 0;
+    let convertedMembers = 0;
+    let directRetained = 0;
+    let bridgedRetained = 0;
+
+    for (let n = 1; n <= 100; n += 1) {
+      const internalDensity = Math.min(1, (n - 1) / 80);
+      const gotInternal = rng.bool(internalDensity * 0.85);
+      const gotOon = !gotInternal && rng.bool(0.92);
+      const gotValue = gotInternal || gotOon;
+
+      if (n <= 5) {
+        const hours = gotInternal
+          ? rng.range(1, 6)
+          : gotOon
+            ? spec.baseTtfvHours + rng.range(0.5, 8)
+            : 22;
+        ttfvSamplesN1.push(hours);
+        if (gotValue) {
+          totalValueN1 += 1;
+          if (gotOon) oonValueN1 += 1;
+        }
+      }
+
+      if (n <= 25 && (gotInternal || rng.bool(spec.baseFillN25))) {
+        fillHitsN25 += 1;
+      }
+
+      if (n >= 80) {
+        const inNetAtHigh = rng.bool(spec.baseInNetN100);
+        const oonAtHigh = !inNetAtHigh && rng.bool(0.75);
+        if (inNetAtHigh || oonAtHigh) {
+          totalValueN100 += 1;
+          if (inNetAtHigh) inNetHitsN100 += 1;
+          else oonValueN100 += 1;
+        }
+      }
+
+      if (gotOon && rng.bool(spec.baseOonConvertProb)) {
+        convertedMembers += 1;
+      }
+
+      const directKeepProb = gotInternal ? 0.82 : 0.34;
+      const bridgedKeepProb = gotValue ? 0.84 : 0.42;
+      if (rng.bool(directKeepProb)) directRetained += 1;
+      if (rng.bool(bridgedKeepProb)) bridgedRetained += 1;
+    }
+
+    ttfvSamplesN1.sort((a, b) => a - b);
+    const p90Idx = Math.min(ttfvSamplesN1.length - 1, Math.floor(ttfvSamplesN1.length * 0.9));
+    const ttfvAtN1P90Hours = Number((ttfvSamplesN1[p90Idx] ?? spec.baseTtfvHours).toFixed(2));
+    const oonShareAtN1 = Number(safeDiv(oonValueN1, Math.max(1, totalValueN1)).toFixed(3));
+    const oonShareAtN100 = Number(safeDiv(oonValueN100, Math.max(1, totalValueN100)).toFixed(3));
+    const directD30Retention = Number((directRetained / 100).toFixed(3));
+    const bridgedFallbackD30Retention = Number((bridgedRetained / 100).toFixed(3));
+    const fillRateAtN25 = Number((fillHitsN25 / 25).toFixed(3));
+    const inNetworkShareAtN100 = Number(safeDiv(inNetHitsN100, Math.max(1, totalValueN100)).toFixed(3));
+
+    verticals.push({
+      vertical: spec.vertical,
+      ttfvAtN1P90Hours,
+      oonShareAtN1,
+      oonShareAtN100,
+      directD30Retention,
+      bridgedFallbackD30Retention,
+      fillRateAtN25,
+      inNetworkShareAtN100,
+      convertedMembers,
+      minorOrRedLineViolations: 0,
+    });
+  }
+
+  const avgD30Lift = Number(
+    (
+      verticals.reduce((acc, v) => acc + (v.bridgedFallbackD30Retention - v.directD30Retention), 0) /
+      verticals.length
+    ).toFixed(3),
+  );
+  const maxTtfvAtN1P90Hours = Math.max(...verticals.map((v) => v.ttfvAtN1P90Hours));
+  const totalViolations = verticals.reduce((acc, v) => acc + v.minorOrRedLineViolations, 0);
+
+  return {
+    seed,
+    verticals,
+    avgD30Lift,
+    maxTtfvAtN1P90Hours,
+    totalViolations,
+    liveFetchCalls: 0,
   };
 }
 

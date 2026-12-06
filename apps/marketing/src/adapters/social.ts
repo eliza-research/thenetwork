@@ -9,7 +9,14 @@ import { marketingLeakAllowlist } from "../constants.ts";
 import { createMarketingLeakGuard } from "../policy.ts";
 import type { FetchFn } from "../types.ts";
 
-export type SocialPlatform = "x" | "instagram" | "tiktok" | "reddit" | "linkedin" | "discord";
+export type SocialPlatform =
+  | "x"
+  | "instagram"
+  | "tiktok"
+  | "reddit"
+  | "linkedin"
+  | "discord"
+  | "youtube_shorts";
 
 export interface SocialPostInput {
   readonly platform: SocialPlatform;
@@ -57,6 +64,10 @@ const OFFICIAL_ENDPOINTS: Record<SocialPlatform, { envKey: string; url: string }
   reddit: { envKey: "REDDIT_ACCESS_TOKEN", url: "https://oauth.reddit.com/api/submit" },
   linkedin: { envKey: "LINKEDIN_ACCESS_TOKEN", url: "https://api.linkedin.com/rest/posts" },
   discord: { envKey: "DISCORD_BOT_TOKEN", url: "https://discord.com/api/v10/users/@me/channels" },
+  youtube_shorts: {
+    envKey: "YOUTUBE_ACCESS_TOKEN",
+    url: "https://www.googleapis.com/youtube/v3/videos?part=snippet,status",
+  },
 };
 
 async function parseJsonBody(res: Response): Promise<Record<string, unknown>> {
@@ -168,6 +179,12 @@ export class SocialAdapterRegistry {
             discordApiBase,
           };
         }
+        case "youtube_shorts":
+          return {
+            url: `${mockBase}/social/youtube_shorts/v3/videos`,
+            mockMode: true,
+            configured: true,
+          };
       }
     }
     const official = OFFICIAL_ENDPOINTS[input.platform];
@@ -248,11 +265,33 @@ export class SocialAdapterRegistry {
       }
       case "discord":
         return { recipient_id: input.recipientId ?? input.recipientHandle ?? "1001", content: input.text };
+      case "youtube_shorts":
+        return {
+          snippet: {
+            title: input.title ?? input.text.slice(0, 100),
+            description: input.text,
+            tags: ["shorts"],
+            categoryId: "22",
+          },
+          status: {
+            privacyStatus: "public",
+            selfDeclaredMadeForKids: false,
+          },
+          mediaUrl: input.mediaUrl ?? "https://ntwrk.party/clip.mp4",
+        };
     }
   }
 
   getStatus(): Array<{ platform: SocialPlatform; configured: boolean; mockMode: boolean; url: string }> {
-    const platforms: SocialPlatform[] = ["x", "instagram", "tiktok", "reddit", "linkedin", "discord"];
+    const platforms: SocialPlatform[] = [
+      "x",
+      "instagram",
+      "tiktok",
+      "reddit",
+      "linkedin",
+      "discord",
+      "youtube_shorts",
+    ];
     return platforms.map((platform) => {
       const resolved = this.resolveUrl({
         platform,

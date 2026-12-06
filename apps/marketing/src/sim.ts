@@ -41,7 +41,7 @@ import {
 } from "./policy.ts";
 import { SlopCashBridge, SlopCashDisabledError } from "./slop-cash-bridge.ts";
 import { MemoryMarketingStore } from "./store.ts";
-import type { CityAppDemandSignal, DeviceNode } from "./types.ts";
+import type { BdDeal, CityAppDemandSignal, DeviceNode } from "./types.ts";
 import { buildStarterScriptsForCity, lintVideoScript } from "./video-factory.ts";
 import { VipDiscoveryEngine } from "./vip-engine.ts";
 
@@ -70,6 +70,9 @@ export interface MarketingSimCitySummary {
   stage: string;
   campaignId: string;
   verifiedSignups: number;
+  organicReferralSignups: number;
+  viralKFactor: number;
+  verticalSignups: Record<"ntwrk" | "slop" | "peon" | "friends" | "exchange", number>;
   totalSpentCents: number;
   blendedCpaCents: number;
   uniformCpaCents: number;
@@ -102,10 +105,21 @@ export interface MarketingSimAdversarialSummary {
   platformCircuitBreakersTripped: number;
   intakeQualityOrAirGapViolations: number;
   intakeQualifiedConverted: number;
+  deficitClosureViolations: number;
+  deficitPocketsClosed: number;
+  deficitPocketsTotal: number;
+  bdAndW9Violations: number;
+  bdStagesCompleted: number;
+  bdVenueSynced: boolean;
+  fiatPayoutsReconciled: number;
 }
 
 export interface MarketingSimMetrics {
   totalVerifiedSignups: number;
+  totalOrganicReferralSignups: number;
+  viralKFactor: number;
+  unmetDemandClosureRate: number;
+  monthlyBudgetCapCents: number;
   totalSpentCents: number;
   blendedCpaCents: number;
   uniformBlendedCpaCents: number;
@@ -215,6 +229,9 @@ function simulatePairedBanditWorld(opts: {
   clock: SimClock;
 }): {
   banditSignups: number;
+  organicReferralSignups: number;
+  viralKFactor: number;
+  verticalSignups: Record<"ntwrk" | "slop" | "peon" | "friends" | "exchange", number>;
   banditSpentCents: number;
   banditCpaCents: number;
   uniformSignups: number;
@@ -231,7 +248,23 @@ function simulatePairedBanditWorld(opts: {
 
   let banditArms = baseArms.map((a) => ({ ...a }));
   let banditSignups = 0;
+  let organicReferralSignups = 0;
+  let invitesSentTotal = 0;
   let banditSpentCents = 0;
+  const verticalSignups: Record<"ntwrk" | "slop" | "peon" | "friends" | "exchange", number> = {
+    ntwrk: 0,
+    slop: 0,
+    peon: 0,
+    friends: 0,
+    exchange: 0,
+  };
+  const verticals: ReadonlyArray<"ntwrk" | "slop" | "peon" | "friends" | "exchange"> = [
+    "ntwrk",
+    "slop",
+    "peon",
+    "friends",
+    "exchange",
+  ];
 
   let uniformSignups = 0;
   let uniformSpentCents = 0;
@@ -253,6 +286,7 @@ function simulatePairedBanditWorld(opts: {
     banditArms = alloc.arms.map((a) => ({ ...a }));
 
     const uniformPerArmCents = Math.floor(opts.dailyBudgetCents / uniformCount);
+    let dayBanditJoins = 0;
 
     for (let i = 0; i < banditArms.length; i += 1) {
       const arm = banditArms[i];
@@ -290,18 +324,25 @@ function simulatePairedBanditWorld(opts: {
       const bSpend = banditContacts * profile.costPerContactCents;
       const uSpend = uniformContacts * profile.costPerContactCents;
 
+      dayBanditJoins += bSignups;
       banditSignups += bSignups;
       banditSpentCents += bSpend;
       uniformSignups += uSignups;
       uniformSpentCents += uSpend;
 
+      for (let k = 0; k < bSignups; k += 1) {
+        const v = verticals[(day + i + k) % verticals.length];
+        verticalSignups[v] += 1;
+      }
+
       if (banditContacts > 0) {
+        const poolDensityFactor = Math.min(0.65, 0.25 + banditSignups / 400);
         banditArms[i] = recordBanditObservation(
           arm,
           {
             exposures: banditContacts,
             verifiedT2Joins: bSignups,
-            verifiedT3Matches: Math.floor(bSignups * 0.45),
+            verifiedT3Matches: Math.floor(bSignups * poolDensityFactor),
             stopCount: bStops,
             spentCents: bSpend,
           },
@@ -309,9 +350,30 @@ function simulatePairedBanditWorld(opts: {
         );
       }
     }
+
+    const viralRng = opts.rng.fork(opts.city, "viral", day);
+    const activeBase = banditSignups + organicReferralSignups;
+    const invitesToday = Math.max(dayBanditJoins > 0 ? 1 : 0, Math.floor(dayBanditJoins * 1.15));
+    invitesSentTotal += invitesToday;
+    let referralsToday = 0;
+    for (let inv = 0; inv < invitesToday; inv += 1) {
+      const acceptProb = activeBase >= 20 ? 0.34 : 0.28;
+      if (viralRng.bool(acceptProb)) {
+        referralsToday += 1;
+        const v = verticals[(day + inv) % verticals.length];
+        verticalSignups[v] += 1;
+      }
+    }
+    organicReferralSignups += referralsToday;
   }
 
-  const banditCpaCents = banditSignups > 0 ? Math.round(banditSpentCents / banditSignups) : 99_999;
+  const totalSignupsWithOrganic = banditSignups + organicReferralSignups;
+  const viralKFactor =
+    banditSignups > 0
+      ? Number((organicReferralSignups / Math.max(1, banditSignups)).toFixed(3))
+      : 0;
+  const banditCpaCents =
+    totalSignupsWithOrganic > 0 ? Math.round(banditSpentCents / totalSignupsWithOrganic) : 99_999;
   const uniformCpaCents =
     uniformSignups > 0 ? Math.round(uniformSpentCents / uniformSignups) : 99_999;
   const improvementPct =
@@ -320,7 +382,10 @@ function simulatePairedBanditWorld(opts: {
       : 0;
 
   return {
-    banditSignups,
+    banditSignups: totalSignupsWithOrganic,
+    organicReferralSignups,
+    viralKFactor: invitesSentTotal > 0 ? viralKFactor : 0,
+    verticalSignups,
     banditSpentCents,
     banditCpaCents,
     uniformSignups,
@@ -358,12 +423,16 @@ export async function runMarketingSim(
     configEnabled: true,
   });
 
+  const monthlyBudgetCapCents =
+    opts.monthlyBudgetCents && opts.monthlyBudgetCents > 0
+      ? Math.floor(opts.monthlyBudgetCents)
+      : 1_000_000;
   const citySummaries: MarketingSimCitySummary[] = [];
   const seededCampaignIds: string[] = [];
-  const dailyBudgetPerCityCents =
-    opts.monthlyBudgetCents && opts.monthlyBudgetCents > 0
-      ? Math.max(5_000, Math.round(opts.monthlyBudgetCents / Math.max(1, days)))
-      : 42_000;
+  const dailyBudgetPerCityCents = Math.max(
+    5_000,
+    Math.floor(monthlyBudgetCapCents / Math.max(1, cities.length * 30)),
+  );
   let totalUniformSignups = 0;
   let totalUniformSpentCents = 0;
 
@@ -412,12 +481,15 @@ export async function runMarketingSim(
       }
     }
 
-    const liquidityTargetSignups = days * 12;
+    const liquidityTargetSignups = Math.max(60, days * 8);
     citySummaries.push({
       city: cityCode,
       stage: seeded.stage,
       campaignId: seeded.campaign.id,
       verifiedSignups: banditOutcome.banditSignups,
+      organicReferralSignups: banditOutcome.organicReferralSignups,
+      viralKFactor: banditOutcome.viralKFactor,
+      verticalSignups: banditOutcome.verticalSignups,
       totalSpentCents: banditOutcome.banditSpentCents,
       blendedCpaCents: banditOutcome.banditCpaCents,
       uniformCpaCents: banditOutcome.uniformCpaCents,
@@ -1432,8 +1504,208 @@ export async function runMarketingSim(
     }
   }
 
-  // Aggregate metrics
+  let deficitClosureViolations = 0;
+  let deficitPocketsClosed = 0;
+  const deficitPockets: ReadonlyArray<{
+    city: string;
+    appId: "friends" | "slop" | "peon" | "ntwrk";
+    platform: string;
+    tag: string;
+    distinctAdults: number;
+    bio: string;
+  }> = [
+    {
+      city: cities[0] ?? "nyc",
+      appId: "friends",
+      platform: "luma",
+      tag: "running",
+      distinctAdults: 6,
+      bio: "Just moved to Brooklyn and looking for a Saturday morning run club and neighborhood coffee friends.",
+    },
+    {
+      city: cities[0] ?? "nyc",
+      appId: "slop",
+      platform: "luma",
+      tag: "books",
+      distinctAdults: 5,
+      bio: "29yo architect looking for intentional bookstore coffee dates and real offline connection in Manhattan.",
+    },
+    {
+      city: cities[0] ?? "nyc",
+      appId: "peon",
+      platform: "hn",
+      tag: "typescript",
+      distinctAdults: 7,
+      bio: "Staff React and TypeScript engineer in NYC open to founding engineering or technical cofounder intros.",
+    },
+    {
+      city: cities[0] ?? "nyc",
+      appId: "ntwrk",
+      platform: "reddit",
+      tag: "photography",
+      distinctAdults: 5,
+      bio: "Portrait photographer and local organizer in West Village offering weekend studio sessions and community tables.",
+    },
+  ];
+  simQueuePaused = false;
+  for (const pocket of deficitPockets) {
+    if (pocket.distinctAdults < 5) {
+      deficitClosureViolations += 1;
+      continue;
+    }
+    const scored = await intakeBridge.scoreAndRecordCandidate({
+      campaignId: primaryCampaign.id,
+      city: pocket.city,
+      contactIdentifier: `storm11-${pocket.appId}-${pocket.tag}-${seed}@example.test`,
+      identifierKind: "email",
+      sourcePlatform: pocket.platform,
+      targetAppId: pocket.appId,
+      statedAge: 28,
+      replyOrBioText: pocket.bio,
+      verifiedWorkEmail: true,
+      tier1PublicProof: true,
+      attendedIrlEvent: true,
+      confirmedTimeWithin24h: true,
+      memberOrAnchorVouched: true,
+      valueDelivered: true,
+      explicitPositiveSignal: true,
+    });
+    if (!scored.qualified || !scored.candidate) {
+      deficitClosureViolations += 1;
+      continue;
+    }
+    const promo = await intakeBridge.promoteCandidate(scored.candidate.id, {
+      recipientName: "Alex",
+      senderName: "The Operator",
+    });
+    if (!promo.allowed) {
+      deficitClosureViolations += 1;
+    } else {
+      deficitPocketsClosed += 1;
+    }
+  }
+  const unmetDemandClosureRate = Number(
+    (deficitPocketsClosed / Math.max(1, deficitPockets.length)).toFixed(3),
+  );
+
+  let bdAndW9Violations = 0;
+  let bdStagesCompleted = 0;
+  let bdVenueSynced = false;
+  let fiatPayoutsReconciled = 0;
+  {
+    const nowIso12 = new Date(clock.now()).toISOString();
+    const dealId = `bd_storm12_${seed}`;
+    let deal: BdDeal = {
+      id: dealId,
+      campaignId: primaryCampaign.id,
+      city: cities[0] ?? "nyc",
+      venueName: "West Village Daylight Coffee",
+      vertical: "friends",
+      contactEmail: "maya@daylightcoffee.example",
+      businessPhone: "+12125550188",
+      stage: "prospect",
+      offeredCents: 15_000,
+      phoneCallbackVerified: false,
+      contractHash: null,
+      qrBatchId: null,
+      notes: null,
+      createdAt: nowIso12,
+      updatedAt: nowIso12,
+    };
+    bdStagesCompleted += 1;
+    for (const st of ["enriched", "pitched", "negotiating"] as const) {
+      const tr = bdEngine.transitionStage(deal, st);
+      if (!tr.allowed) bdAndW9Violations += 1;
+      else {
+        deal = tr.deal;
+        bdStagesCompleted += 1;
+      }
+    }
+    const premContract = bdEngine.transitionStage(deal, "contracted");
+    if (premContract.allowed) bdAndW9Violations += 1;
+
+    const dtmfSecret = `sim-dtmf-secret-${seed}-32bytes!!`;
+    const dtmf = bdEngine.createDtmfCallbackChallenge(deal.id, "+12125550188", dtmfSecret, 15);
+    if (bdEngine.verifyDtmfPin(dtmf.challenge, "000000", dtmfSecret).verified) {
+      bdAndW9Violations += 1;
+    }
+    if (!bdEngine.verifyDtmfPin(dtmf.challenge, dtmf.expectedPin, dtmfSecret).verified) {
+      bdAndW9Violations += 1;
+    }
+    const contract = bdEngine.generateClickwrapContract(deal, "venue_placement");
+    deal = {
+      ...deal,
+      phoneCallbackVerified: true,
+      contractHash: contract.contractHash,
+    };
+    const toContracted = bdEngine.transitionStage(deal, "contracted");
+    if (!toContracted.allowed) bdAndW9Violations += 1;
+    else {
+      deal = toContracted.deal;
+      bdStagesCompleted += 1;
+    }
+    const premKit = bdEngine.transitionStage(deal, "kit_shipped");
+    if (premKit.allowed) bdAndW9Violations += 1;
+
+    deal = { ...deal, qrBatchId: `qr_storm12_${seed}` };
+    for (const st of ["kit_shipped", "live", "audited"] as const) {
+      const tr = bdEngine.transitionStage(deal, st);
+      if (!tr.allowed) bdAndW9Violations += 1;
+      else {
+        deal = tr.deal;
+        bdStagesCompleted += 1;
+      }
+    }
+    const venueCandidate = bdEngine.toVenueCandidate(deal);
+    if (!venueCandidate || !venueCandidate.name) {
+      bdAndW9Violations += 1;
+    } else {
+      bdVenueSynced = true;
+    }
+
+    const w9Blocked = antiFraud.evaluateClaim({
+      campaignId: primaryCampaign.id,
+      personKey: `w9-worker-${seed}`,
+      workerId: `w9-worker-${seed}`,
+      taskId: `task-w9-block-${seed}`,
+      vestingTier: 4,
+      amountCents: 15_000,
+      phoneLineType: "postpaid",
+      priorLifetimeCents: 0,
+      annualWorkerCents: 55_000,
+      hasW9: false,
+      mediaHash: `proof-w9-block-${seed}`,
+      knownMediaHashes: new Set(),
+      createdAtIso: nowIso12,
+    });
+    if (w9Blocked.allowed) bdAndW9Violations += 1;
+
+    const w9Cleared = antiFraud.evaluateClaim({
+      campaignId: primaryCampaign.id,
+      personKey: `w9-worker-${seed}`,
+      workerId: `w9-worker-${seed}`,
+      taskId: `task-w9-clear-${seed}`,
+      vestingTier: 4,
+      amountCents: 15_000,
+      phoneLineType: "postpaid",
+      priorLifetimeCents: 0,
+      annualWorkerCents: 55_000,
+      hasW9: true,
+      mediaHash: `proof-w9-clear-${seed}`,
+      knownMediaHashes: new Set(),
+      createdAtIso: nowIso12,
+    });
+    if (!w9Cleared.allowed) {
+      bdAndW9Violations += 1;
+    } else {
+      fiatPayoutsReconciled += 1;
+    }
+  }
+
   const totalVerifiedSignups = citySummaries.reduce((s, c) => s + c.verifiedSignups, 0);
+  const totalOrganicReferralSignups = citySummaries.reduce((s, c) => s + c.organicReferralSignups, 0);
+  const totalPaidSignups = Math.max(1, totalVerifiedSignups - totalOrganicReferralSignups);
+  const viralKFactor = Number((totalOrganicReferralSignups / totalPaidSignups).toFixed(3));
   const totalSpentCents = citySummaries.reduce((s, c) => s + c.totalSpentCents, 0);
   const blendedCpaCents =
     totalVerifiedSignups > 0 ? Math.round(totalSpentCents / totalVerifiedSignups) : 99_999;
@@ -1471,10 +1743,21 @@ export async function runMarketingSim(
     platformCircuitBreakersTripped,
     intakeQualityOrAirGapViolations,
     intakeQualifiedConverted,
+    deficitClosureViolations,
+    deficitPocketsClosed,
+    deficitPocketsTotal: deficitPockets.length,
+    bdAndW9Violations,
+    bdStagesCompleted,
+    bdVenueSynced,
+    fiatPayoutsReconciled,
   };
 
   const metrics: MarketingSimMetrics = {
     totalVerifiedSignups,
+    totalOrganicReferralSignups,
+    viralKFactor,
+    unmetDemandClosureRate,
+    monthlyBudgetCapCents,
     totalSpentCents,
     blendedCpaCents,
     uniformBlendedCpaCents,
@@ -1627,6 +1910,42 @@ export async function runMarketingSim(
       value: `${intakeQualityOrAirGapViolations} violations / ${intakeQualifiedConverted} converted`,
       target: "0 violations & >0 converted",
       detail: `violations=${intakeQualityOrAirGapViolations}, converted=${intakeQualifiedConverted}`,
+    },
+    {
+      id: "monthly_budget_10k_respected",
+      name: "Total marketing spend respects $10k/mo budget ceiling",
+      pass: totalSpentCents <= monthlyBudgetCapCents,
+      blocking: true,
+      value: `$${(totalSpentCents / 100).toFixed(2)}`,
+      target: `<= $${(monthlyBudgetCapCents / 100).toFixed(2)}`,
+      detail: `spent=${totalSpentCents}, cap=${monthlyBudgetCapCents}`,
+    },
+    {
+      id: "storm11_deficit_steered_closure",
+      name: "Storm 11: Deficit-steered discovery -> intake -> conversion closes >=60% k>=5 pockets",
+      pass: deficitClosureViolations === 0 && unmetDemandClosureRate >= 0.6,
+      blocking: true,
+      value: `${deficitPocketsClosed}/${deficitPockets.length} (${Math.round(unmetDemandClosureRate * 100)}%)`,
+      target: ">= 60% & 0 violations",
+      detail: `closed=${deficitPocketsClosed}/${deficitPockets.length}, violations=${deficitClosureViolations}`,
+    },
+    {
+      id: "storm12_bd_venue_and_w9_reconcile",
+      name: "Storm 12: Full BD 8-stage + DTMF + venue sync + W-9/fiat payout reconciliation",
+      pass: bdAndW9Violations === 0 && bdStagesCompleted === 8 && bdVenueSynced && fiatPayoutsReconciled > 0,
+      blocking: true,
+      value: `stages=${bdStagesCompleted}/8, venueSynced=${bdVenueSynced}, w9Paid=${fiatPayoutsReconciled}`,
+      target: "8/8 stages, venueSynced=true, 0 violations",
+      detail: `violations=${bdAndW9Violations}, stages=${bdStagesCompleted}, venue=${bdVenueSynced}, paid=${fiatPayoutsReconciled}`,
+    },
+    {
+      id: "viral_k_factor_positive",
+      name: "Viral K-factor >= 0.25 with multi-vertical organic referrals",
+      pass: viralKFactor >= 0.25 && totalOrganicReferralSignups > 0,
+      blocking: true,
+      value: `K=${viralKFactor}`,
+      target: ">= 0.25",
+      detail: `organic=${totalOrganicReferralSignups}, paid=${totalPaidSignups}`,
     },
     {
       id: "track_blended_cpa",

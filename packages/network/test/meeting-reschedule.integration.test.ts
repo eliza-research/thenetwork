@@ -79,6 +79,31 @@ test("only each participant's own answer to the exact offer commits a changed ti
   expect(w.log("meeting_rescheduled")).toHaveLength(1);
 });
 
+test("the reschedule example in the format reply starts an offer instead of repeating the format reply", async () => {
+  const { w, booking, vote } = await bookedFixture();
+  await w.say("a", "reschedule to Sunday 2pm");
+  await w.run(HOUR);
+  expect(w.to("a").some(message => message.body.includes("I've asked the others about moving to"))).toBe(true);
+  expect(booking()).toMatchObject({ meetingAt: originalAt, reschedule: { proposedAt, accepted: ["a"], roster: ids } });
+  await w.say("b", vote("b"));
+  await w.say("c", vote("c"));
+  expect(booking()).toMatchObject({ meetingAt: proposedAt, scheduleRevision: 1, confirmed: ids });
+  expect(booking().reschedule).toBeUndefined();
+});
+
+test("conditional and question reschedule texts keep the format reply instead of starting an offer", async () => {
+  const { w, booking } = await bookedFixture();
+  await w.say("a", "reschedule to Sunday 2pm if it rains");
+  await w.run(HOUR);
+  expect(booking().reschedule).toBeUndefined();
+  expect(booking().meetingAt).toBe(originalAt);
+  expect(w.to("a").some(message => message.body.includes("Tell me which day and time"))).toBe(true);
+  await w.say("a", "reschedule to Sunday 2pm?");
+  await w.run(HOUR);
+  expect(booking().reschedule).toBeUndefined();
+  expect(booking().meetingAt).toBe(originalAt);
+});
+
 test("a reschedule offer stops being current when a participant books near the proposed time", async () => {
   const { w, id, booking } = await bookedFixture();
   await w.say("a", request);
@@ -625,4 +650,14 @@ test("reschedule votes accept a single trailing period or exclamation mark but r
   expect(parseRescheduleCommand(`RESCHEDULE NO ${ref}!`)).toEqual({ kind: "vote", accepted: false, ref });
   expect(parseRescheduleCommand(`RESCHEDULE YES ${ref}`)).toEqual({ kind: "vote", accepted: true, ref });
   expect(parseRescheduleCommand(`RESCHEDULE YES ${ref}?`)?.kind).not.toBe("vote");
+});
+
+test("explicit reschedule requests accept a single trailing period or exclamation mark but reject questions", () => {
+  const expected = { kind: "request", originalAt, proposedAt };
+  expect(parseRescheduleCommand(request)).toEqual(expected);
+  expect(parseRescheduleCommand(`${request}.`)).toEqual(expected);
+  expect(parseRescheduleCommand(`${request}!`)).toEqual(expected);
+  expect(parseRescheduleCommand(`${request}?`)?.kind).not.toBe("request");
+  expect(parseRescheduleCommand(`${request}..`)?.kind).not.toBe("request");
+  expect(parseRescheduleCommand(`${request} please`)?.kind).not.toBe("request");
 });

@@ -14,11 +14,23 @@ import { fileAt } from "../packages/core/src/runtime/files.ts";
 import { existsSync, statSync, watch } from "node:fs";
 import { join, normalize, sep } from "node:path";
 import { handle as routerHandle, isBackendPath, isProxyHeader, retiredSitePage, updateHandoffPage } from "../deploy/router.ts";
+import { devShortcutsAllowed, type Env } from "../packages/platform/src/env.ts";
+import { devTurnstileBypassFromEnv } from "../packages/platform/src/turnstile.ts";
 import { PAGE_FILES, SITES, buildSite, resetSiteApp, securityHeaders, site as findSite, type Site } from "../sites/sites.ts";
 
 const HOP = ["host", "connection", "keep-alive", "transfer-encoding", "upgrade", "content-length", "accept-encoding"];
 /** Client-set IP headers are dropped: the backend never takes a rate-limit bucket from a header a browser sets. */
-const CLIENT_IP = ["cf-connecting-ip", "x-real-ip", "x-forwarded-for", "true-client-ip", "forwarded"];
+const CLIENT_IP = ["cf-connecting-ip", "x-real-ip", "x-forwarded-for", "true-client-ip", "forwarded", "x-test-client-ip"];
+const LOOPBACK_IPV4_RE = /^127\.0\.0\.([1-9]|[1-9]\d|1\d\d|2[0-4]\d|25[0-4])$/;
+
+export function resolveDevClientIp(req: Request, env: Env = process.env): string {
+  const enabled = env.PLATFORM_DEV_TEST_IP_HEADER;
+  if (!enabled) return "127.0.0.1";
+  if (enabled !== "1") throw new Error('PLATFORM_DEV_TEST_IP_HEADER must be "1" or unset');
+  if (!devShortcutsAllowed(env)) throw new Error("PLATFORM_DEV_TEST_IP_HEADER is refused outside PLATFORM_ENV=dev");
+  const candidate = req.headers.get("x-test-client-ip")?.trim();
+  return candidate && LOOPBACK_IPV4_RE.test(candidate) ? candidate : "127.0.0.1";
+}
 
 export interface DevOptions {
   port: number;
@@ -26,20 +38,30 @@ export interface DevOptions {
   outdir: string;
   /** Sign forwarded requests like the production router (deploy/router.ts). Default: env PLATFORM_PROXY_SECRET. */
   proxySecret?: string;
+  /** Sink URL for local /_t and /r/* telemetry events. Default: env TELEMETRY_SINK_URL. */
+  telemetrySinkUrl?: string;
   /** The router's clock for the signature time (default Date.now; tests pass the service's clock). */
   now?: () => number;
-  env?: Record<string, string | undefined>;
+  env?: Env;
 }
 
-async function proxy(req: Request, s: Site, apiOrigin: string, secret?: string, now: () => number = Date.now): Promise<Response> {
+async function proxy(
+  req: Request,
+  s: Site,
+  apiOrigin: string,
+  secret?: string,
+  now: () => number = Date.now,
+  opts: { env?: Env } = {},
+): Promise<Response> {
   const url = new URL(req.url);
   const hasBody = req.method !== "GET" && req.method !== "HEAD";
+  const clientIp = resolveDevClientIp(req, opts.env ?? process.env);
   let upstream: Response;
   if (secret) {
     // The production router: it strips every client proxy and IP header and signs the platform contract.
     const h = new Headers(req.headers);
     for (const k of CLIENT_IP) h.delete(k);
-    h.set("cf-connecting-ip", "127.0.0.1");
+    h.set("cf-connecting-ip", clientIp);
     const routed = new Request(req.url, { method: req.method, headers: h, body: hasBody ? await req.arrayBuffer() : undefined });
     const env = { ASSETS: { fetch: async () => new Response("Not found", { status: 404 }) }, BACKEND_ORIGIN: apiOrigin, APP_ID: s.app, SITE_HOST: s.domain, PLATFORM_PROXY_SECRET: secret };
     upstream = await routerHandle(routed, env, ((u: string, init: RequestInit) => fetch(u, { ...init, signal: AbortSignal.timeout(15_000) })) as typeof fetch, now);
@@ -68,6 +90,7 @@ async function proxy(req: Request, s: Site, apiOrigin: string, secret?: string, 
   });
   // Cookies bind to the dev host: drop any Domain= the backend set for the real domain.
   for (const c of upstream.headers.getSetCookie()) out.append("set-cookie", c.replace(/;\s*domain=[^;]*/i, ""));
+  if (upstream.status === 204 || upstream.status === 304) return new Response(null, { status: upstream.status, headers: out });
   return new Response(await upstream.arrayBuffer(), { status: upstream.status, headers: out });
 }
 
@@ -106,11 +129,13 @@ export async function serveSite(s: Site, opts: DevOptions) {
       if (retired) return retired;
       const url = new URL(req.url);
       if (url.pathname === "/_t" || url.pathname.startsWith("/r/")) {
+        const clientIp = resolveDevClientIp(req, opts.env ?? process.env);
         const h = new Headers(req.headers);
         for (const k of CLIENT_IP) h.delete(k);
-        h.set("cf-connecting-ip", "127.0.0.1");
+        h.set("cf-connecting-ip", clientIp);
         const hasBody = req.method !== "GET" && req.method !== "HEAD";
         const routed = new Request(req.url, { method: req.method, headers: h, body: hasBody ? await req.arrayBuffer() : undefined });
+        const sinkUrl = opts.telemetrySinkUrl ?? (opts.env ?? process.env).TELEMETRY_SINK_URL;
         return routerHandle(
           routed,
           {
@@ -119,12 +144,13 @@ export async function serveSite(s: Site, opts: DevOptions) {
             APP_ID: s.app,
             SITE_HOST: s.domain,
             ...(secret ? { PLATFORM_PROXY_SECRET: secret } : {}),
+            ...(sinkUrl ? { TELEMETRY_SINK_URL: sinkUrl } : {}),
           },
           fetch,
           opts.now,
         );
       }
-      if (isBackendPath(url.pathname)) return proxy(req, s, opts.apiOrigin, secret || undefined, opts.now);
+      if (isBackendPath(url.pathname)) return proxy(req, s, opts.apiOrigin, secret || undefined, opts.now, { env: opts.env });
       if (req.method !== "GET" && req.method !== "HEAD") return new Response("Method not allowed", { status: 405 });
       if (url.pathname.length > 1 && url.pathname.endsWith("/")) {
         // Same-origin only: "//evil.example/" must not become a protocol-relative redirect.
@@ -141,7 +167,10 @@ export async function serveSite(s: Site, opts: DevOptions) {
 }
 
 async function rebuild(s: Site, outdir: string): Promise<void> {
-  const r = await buildSite(s, outdir);
+  const buildEnv = devTurnstileBypassFromEnv(process.env)
+    ? { ...process.env, TURNSTILE_SITE_KEY: "" }
+    : process.env;
+  const r = await buildSite(s, outdir, buildEnv);
   if (r.ok) console.log(`[sites] built ${s.domain}`);
   else console.error(`[sites] build FAILED for ${s.domain}\n  ${r.logs.join("\n  ")}`);
 }

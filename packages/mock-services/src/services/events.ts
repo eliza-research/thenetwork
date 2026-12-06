@@ -13,12 +13,16 @@ function normalizeCity(raw: string): SeedCity | "" {
   if (s === "nyc" || s.includes("new york") || s.includes("brooklyn") || s.includes("manhattan")) return "nyc";
   if (s === "sf" || s.includes("san francisco")) return "sf";
   if (s === "la" || s.includes("los angeles")) return "la";
+  if (s === "chicago" || s === "chi") return "chicago";
+  if (s === "miami" || s === "mia") return "miami";
   return "";
 }
 
 function cityDisplayName(city: SeedCity): string {
   if (city === "nyc") return "New York";
   if (city === "sf") return "San Francisco";
+  if (city === "chicago") return "Chicago";
+  if (city === "miami") return "Miami";
   return "Los Angeles";
 }
 

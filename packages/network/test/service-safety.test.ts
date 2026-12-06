@@ -1224,9 +1224,12 @@ describe.skipIf(!pgAvailable)("reports, holds, bans and photos through the servi
       return { phone, id };
     };
     const ana = await joined("Ana");
-    expect(await text(s, clock, ana.phone, "DELETE PHOTOS")).toBe("handled");
-    expect(directs.filter(d => d.to === ana.phone).at(-1)?.body).toBe("I deleted your photo and the private rating made from it.");
-    expect([await photosOf(ana.id), await ratingsOf(ana.id)]).toEqual([0, 0]);
+    for (const body of ["DELETE PHOTOS", "Please delete my photos, thanks", "pls delete my pictures", "erase my photos please", "remove all photos, thank you", "delete my pics pls", "delete all my pics thx"]) {
+      if (body !== "DELETE PHOTOS") expect((await upload()).ok).toBe(true);
+      expect(await text(s, clock, ana.phone, body)).toBe("handled");
+      expect([body, directs.filter(d => d.to === ana.phone).at(-1)?.body]).toEqual([body, "I deleted your photo and the private rating made from it."]);
+      expect([await photosOf(ana.id), await ratingsOf(ana.id)]).toEqual([0, 0]);
+    }
     expect(await text(s, clock, ana.phone, "delete my photos")).toBe("handled");
     expect(directs.filter(d => d.to === ana.phone).at(-1)?.body).toBe("You have no photos with me.");
     expect(PHOTO_CONSENT.text).toContain("DELETE PHOTOS");

@@ -18,10 +18,10 @@ The server approves a roster with a minor only while teen introductions are not 
 
 The convention of [staff_console](staff_console.md) applies: the intended action is in `step` and `safety` checks it; a `*Code` action outside `step` follows the code where it differs.
 
-Known drift:
+Fixed in `apps/observatory/web` (the `*Code` actions remain in the model as regression witnesses):
 
-- REVIEW-KEYREPEAT (web): `onKey` in `ReviewQueue` (`apps/observatory/web/review.tsx`) does not ignore key-repeat events, so a held `a` approves the next card when the answer moves the selection. The intended `keyPress` in `step` ignores a repeat event, and `repeatNeverDecides` is in `safety`. `keyPressCode` follows the code: `heldKeyDecidesTest` shows the rule fail, and `heldKeyIgnoredTest` shows the intended handler.
-- REVIEW-TEENPAGE (web): `approveBlock` in `review.tsx` blocks every known minor, so the page never sends an approve for a held teen item; staff approve it through the server route (`otherReviewerOf`). The page must show the `teen` review details and let staff approve.
+- REVIEW-KEYREPEAT (web): `onKey` in `ReviewQueue` (`apps/observatory/web/review.tsx`) ignores key-repeat events for every key except `j` and `k` (`if (e.repeat && e.key !== "j" && e.key !== "k") return;`), so a held `a` never approves the next card.
+- REVIEW-TEENPAGE (web): `approveBlock` in `review.tsx` delegates to `teenIntroBlock` (checking `teenFriendApp`, friendship lane/category, `teenRosterSizeAllowed`, ages 13–18, 2-year gap, and `teenIntrosStopped`) instead of blocking every minor, and `flagsOf` displays the `"Under 18"` teen rubric flag on eligible held teen items.
 
 Outside the model: the server refusals `note_required` (the page asks for the note first, `requireReviewNote`) and `gathering_repeat_fixed_pair` (a monthly gathering repeat, which this queue does not hold), and the launch scope of the matching switch.
 

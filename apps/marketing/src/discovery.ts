@@ -19,10 +19,17 @@ import {
   type OpenDataConnectorSpec,
 } from "./city-registry.ts";
 import {
+  classifyDesireAndSide,
   defaultDesireLaneForApp,
   inferDesireLanesFromText,
   type DesireLaneId,
+  type DesireSide,
 } from "./desire-lanes.ts";
+import {
+  rankProspectsWithDeficitPps,
+  type SupplyDeficitSignal,
+} from "./network-bridge.ts";
+import type { PlatformOfferKind } from "./platform-playbooks.ts";
 import { keyedContactHash, normalizeE164Phone } from "./policy.ts";
 import type {
   CreateBdDealInput,
@@ -74,6 +81,28 @@ export type FetchLike = (
   init?: RequestInit,
 ) => Promise<Response>;
 
+export type IntentSignalKind =
+  | "hiring_role"
+  | "seeking_role"
+  | "seeking_cofounder"
+  | "seeking_friends"
+  | "new_in_city"
+  | "hosting_event"
+  | "seeking_date"
+  | "freelance_gig"
+  | "local_exchange"
+  | "general_signal";
+
+export interface IntentSignal {
+  readonly kind: IntentSignalKind;
+  readonly desireLane: DesireLaneId;
+  readonly defaultAppId: BrandAppId;
+  readonly side: DesireSide;
+  readonly urgency: number;
+  readonly suggestedOfferKind: PlatformOfferKind;
+  readonly summaryPhrase: string;
+}
+
 export interface DiscoveredLead extends BaseDiscoveredLead {
   neighborhood?: string;
   source: DiscoverySource;
@@ -83,6 +112,7 @@ export interface DiscoveredLead extends BaseDiscoveredLead {
   desireLane: DesireLaneId;
   desireLanes: DesireLaneId[];
   tags: string[];
+  intentSignal?: IntentSignal;
   rawMeta?: Record<string, unknown>;
 }
 
@@ -114,11 +144,14 @@ export interface DiscoveryOptions {
   meetupOAuthToken?: string;
   meetupQuery?: string;
   hnQuery?: string;
+  hnHiringQuery?: string;
+  includeHnHiring?: boolean;
   githubQuery?: string;
   arxivQuery?: string;
   includeSources?: readonly DiscoverySource[];
   includeVipBdSources?: boolean;
   includeLead?: (lead: DiscoveredLead) => boolean;
+  supplyDeficits?: readonly SupplyDeficitSignal[];
   env?: Record<string, string | undefined>;
 }
 
@@ -150,6 +183,22 @@ export const DEFAULT_NYC_SUBREDDITS: readonly string[] = [
   "nycmeetups",
   "startups",
 ];
+
+export const DEFAULT_CITY_YOUTUBE_CHANNELS: Readonly<Record<string, readonly string[]>> = {
+  nyc: ["UCnycstreetvox01", "UCnyclocalscene02"],
+  sf: ["UCsfbuilderclips01"],
+  la: ["UClastreetscene01"],
+  boston: ["UCbostonlocalvox01"],
+  austin: ["UCaustinlocalscene01"],
+  chicago: ["UCchicagolocalvox01"],
+  seattle: ["UCseattlelocalvox01"],
+  london: ["UClondonlocalvox01"],
+};
+
+export function defaultYoutubeChannelIdsForCity(city?: string): readonly string[] {
+  const code = (city ?? "nyc").trim().toLowerCase() || "nyc";
+  return DEFAULT_CITY_YOUTUBE_CHANNELS[code] ?? DEFAULT_CITY_YOUTUBE_CHANNELS.nyc;
+}
 
 const DEFAULT_USER_AGENT = "thenetwork-marketing-discovery/1.0 (open-web-tier1)";
 const DEFAULT_FETCH_TIMEOUT_MS = 8_000;
@@ -227,6 +276,178 @@ function resolveDesireTagging(
   return {
     desireLane: inferred.primaryDesireLane,
     desireLanes,
+  };
+}
+
+const INTENT_SIGNAL_RULES: ReadonlyArray<{
+  readonly kind: IntentSignalKind;
+  readonly re: RegExp;
+  readonly urgency: number;
+  readonly offerKind: PlatformOfferKind;
+  readonly phrase: string;
+  readonly laneHint?: DesireLaneId;
+}> = [
+  {
+    kind: "seeking_cofounder",
+    re: /\b(?:looking\s+for\s+(?:a\s+)?(?:technical\s+|commercial\s+)?co-?founder|seeking\s+(?:a\s+)?co-?founder|co-?founder\s+wanted)\b/i,
+    urgency: 0.92,
+    offerKind: "cofounder_intro",
+    phrase: "seeking a co-founder",
+    laneHint: "cofounder_venture",
+  },
+  {
+    kind: "hiring_role",
+    re: /\b(?:who(?:'s|\s+is)\s+hiring|we(?:'re|\s+are)\s+hiring|hiring\s+(?:a\s+)?(?:founding\s+|staff\s+|senior\s+)?(?:engineer|designer|developer|pm|product)|open\s+roles?\s+(?:in|at))\b/i,
+    urgency: 0.88,
+    offerKind: "role_intro",
+    phrase: "actively hiring local talent",
+    laneHint: "money_work",
+  },
+  {
+    kind: "seeking_role",
+    re: /\b(?:who\s+wants\s+to\s+be\s+hired|seeking\s+(?:work|a\s+role|opportunities)|open\s+to\s+(?:work|new\s+roles)|just\s+got\s+laid\s+off|looking\s+for\s+(?:a\s+)?(?:engineering|software|product|design)\s+(?:job|role))\b/i,
+    urgency: 0.86,
+    offerKind: "role_intro",
+    phrase: "open to a warm role intro",
+    laneHint: "money_work",
+  },
+  {
+    kind: "freelance_gig",
+    re: /\b(?:seeking\s+freelancer|freelancer\?|available\s+for\s+(?:freelance|contract|gigs|sprints)|day\s+rate|short-term\s+(?:gig|contract|sprint)|need\s+(?:a\s+)?(?:contractor|freelancer|photographer|handyman|moving\s+help))\b/i,
+    urgency: 0.84,
+    offerKind: "gig_task",
+    phrase: "seeking or offering a local sprint gig",
+    laneHint: "peon_gigs",
+  },
+  {
+    kind: "new_in_city",
+    re: /\b(?:just\s+moved\s+to|new\s+(?:to|in)\s+(?:nyc|new\s+york|brooklyn|manhattan|sf|san\s+francisco|la|los\s+angeles|boston|austin|chicago|seattle|london|town)|recently\s+relocated)\b/i,
+    urgency: 0.85,
+    offerKind: "event_seat",
+    phrase: "new in town looking for local people",
+    laneHint: "ideal_friends",
+  },
+  {
+    kind: "seeking_friends",
+    re: /\b(?:looking\s+for\s+(?:friends|a\s+run\s+club|a\s+dinner\s+group|a\s+supper\s+club|a\s+book\s+club|climbing\s+partners?)|make\s+friends\s+in|anyone\s+want\s+to\s+(?:grab|join|hang))\b/i,
+    urgency: 0.82,
+    offerKind: "event_seat",
+    phrase: "looking for a local friend group or club",
+    laneHint: "ideal_friends",
+  },
+  {
+    kind: "seeking_date",
+    re: /\b(?:tired\s+of\s+(?:hinge|bumble|tinder|dating\s+apps)|dating\s+in\s+(?:nyc|sf|la|boston|austin|chicago|seattle|london)|looking\s+for\s+(?:a\s+)?(?:real\s+date|partner|matchmaker))\b/i,
+    urgency: 0.8,
+    offerKind: "peer_intro",
+    phrase: "looking for real offline dates",
+    laneHint: "soulmate_dating",
+  },
+  {
+    kind: "hosting_event",
+    re: /\b(?:hosting\s+(?:a\s+)?(?:dinner|salon|meetup|supper|mixer|workshop|run\s+club)|open\s+seats?\s+for|rsvp\s+for\s+our)\b/i,
+    urgency: 0.78,
+    offerKind: "event_seat",
+    phrase: "hosting a local event or dinner",
+    laneHint: "bespoke_irl_experience",
+  },
+  {
+    kind: "local_exchange",
+    re: /\b(?:spare\s+ticket|selling\s+(?:my|a)\s+(?:bike|desk|couch|camera|lens)|looking\s+for\s+(?:a\s+)?(?:roommate|sublet|studio\s+space)|tool\s+library|gear\s+share)\b/i,
+    urgency: 0.76,
+    offerKind: "local_drop",
+    phrase: "local exchange or shared resource request",
+    laneHint: "local_items_exchange",
+  },
+];
+
+export function extractIntentSignal(
+  text: string,
+  _source: DiscoverySource,
+  fallbackVertical: MarketingVertical = "ntwrk",
+): IntentSignal | undefined {
+  const trimmed = text.trim();
+  if (trimmed.length < 8) return undefined;
+  for (const rule of INTENT_SIGNAL_RULES) {
+    if (rule.re.test(trimmed)) {
+      const classified = classifyDesireAndSide(
+        trimmed,
+        rule.laneHint ?? defaultDesireLaneForApp(fallbackVertical),
+      );
+      return {
+        kind: rule.kind,
+        desireLane: rule.laneHint && classified.matchedKeywords.length === 0
+          ? rule.laneHint
+          : classified.primaryDesireLane,
+        defaultAppId: classified.defaultAppId,
+        side: classified.side,
+        urgency: rule.urgency,
+        suggestedOfferKind: rule.offerKind,
+        summaryPhrase: rule.phrase,
+      };
+    }
+  }
+  return undefined;
+}
+
+export interface DemandDrivenDiscoveryQueries {
+  readonly city: string;
+  readonly priorityLanes: readonly DesireLaneId[];
+  readonly hnQuery: string;
+  readonly hnHiringQuery: string;
+  readonly githubQuery: string;
+  readonly meetupQuery: string;
+  readonly redditSubreddits: readonly string[];
+}
+
+export function buildDiscoveryQueriesFromDeficits(
+  city: string,
+  deficits: readonly SupplyDeficitSignal[],
+): DemandDrivenDiscoveryQueries {
+  const profile = resolveCityProfile(city);
+  const matching = deficits
+    .filter((d) => d.city.trim().toLowerCase() === profile.code && d.unmetAdultBucket >= 5 && d.urgencyScore > 0)
+    .sort((a, b) => b.urgencyScore - a.urgencyScore || b.deficitRatioBps - a.deficitRatioBps);
+  const priorityLanes: DesireLaneId[] = Array.from(new Set(matching.map((d) => d.desireLane))).slice(0, 4);
+  const topTags = Array.from(
+    new Set(
+      matching
+        .flatMap((d) => d.topTags)
+        .map((t) => t.trim().replace(/[_-]+/g, " "))
+        .filter((t) => t.length >= 2 && t.length <= 32),
+    ),
+  ).slice(0, 3);
+  const tagClause = topTags.join(" ");
+  const hasWorkDeficit = priorityLanes.some((l) =>
+    l === "money_work" || l === "cofounder_venture" || l === "peon_gigs" || l === "local_services",
+  );
+  const hasFriendDeficit = priorityLanes.some((l) =>
+    l === "ideal_friends" || l === "sport_wellness_crew" || l === "community_classes_events" || l === "community_volunteers",
+  );
+
+  const hnQuery = tagClause ? `${profile.displayName} ${tagClause}` : profile.hnQuery;
+  const hnHiringQuery = `${profile.displayName} ${hasWorkDeficit ? (tagClause || "hiring engineer") : "startup"}`.trim();
+  const rawLoc = profile.githubLocation.trim();
+  const baseGithub = /\blocation:/i.test(rawLoc) ? rawLoc : `location:${rawLoc}`;
+  const githubQuery = topTags[0] && hasWorkDeficit
+    ? `${baseGithub} ${topTags[0]} followers:>15`
+    : `${baseGithub} followers:>25`;
+  const meetupQuery = hasFriendDeficit
+    ? `${profile.displayName} ${tagClause || "run club supper club friends"}`
+    : `${profile.displayName} ${tagClause || "founders tech social"}`;
+
+  const extraSubs = new Set<string>(profile.subreddits);
+  if (hasWorkDeficit) extraSubs.add("startups");
+  if (hasFriendDeficit && profile.code === "nyc") extraSubs.add("nycmeetups");
+
+  return {
+    city: profile.code,
+    priorityLanes,
+    hnQuery,
+    hnHiringQuery,
+    githubQuery,
+    meetupQuery,
+    redditSubreddits: Array.from(extraSubs).slice(0, MAX_SUBREDDITS_OR_CHANNELS),
   };
 }
 
@@ -906,11 +1127,15 @@ export interface HnSearchResponse {
   hits?: Array<{
     objectID?: string;
     title?: string;
+    story_title?: string;
+    story_id?: number;
     url?: string;
     author?: string;
     points?: number;
     num_comments?: number;
     story_text?: string;
+    comment_text?: string;
+    _tags?: string[];
   }>;
 }
 
@@ -935,11 +1160,13 @@ export function parseHnStories(
       detectNeighborhood(combined, profile.code) !== undefined;
     const vertical = inferVerticalFromText(combined, "peon");
     const desires = resolveDesireTagging(combined, vertical, ["cofounder_venture", "money_work"]);
+    const intentSignal = extractIntentSignal(combined, "hn", vertical);
     const score =
       45 +
       Math.min(30, Math.floor(points / 5)) +
       Math.min(15, Math.floor(comments / 5)) +
-      (isLocal ? 10 : 0);
+      (isLocal ? 10 : 0) +
+      (intentSignal ? 8 : 0);
 
     const hnContact = hit.author ? `hn:${hit.author}` : null;
     out.push({
@@ -961,11 +1188,114 @@ export function parseHnStories(
       discoveredAt,
       desireLane: desires.desireLane,
       desireLanes: desires.desireLanes,
-      tags: ["hacker-news", "builder", ...(isLocal ? [profile.code] : [])],
+      tags: [
+        "hacker-news",
+        "builder",
+        ...(isLocal ? [profile.code] : []),
+        ...(intentSignal ? [`intent:${intentSignal.kind}`] : []),
+      ],
+      ...(intentSignal ? { intentSignal } : {}),
       rawMeta: { objectID: hit.objectID, author: hit.author, points, numComments: comments },
     });
   }
   return out;
+}
+
+export function parseHnHiringComments(
+  payload: HnSearchResponse,
+  discoveredAt: string,
+  city = "nyc",
+): DiscoveredLead[] {
+  const out: DiscoveredLead[] = [];
+  const profile = resolveCityProfile(city);
+  const cityToken = profile.displayName.toLowerCase();
+  for (const hit of payload.hits ?? []) {
+    const rawComment = cleanText(hit.comment_text ?? hit.story_text, 600);
+    if (!rawComment || rawComment.length < 20) continue;
+    const storyTitle = cleanText(hit.story_title ?? hit.title, 140);
+    const combined = `${storyTitle} ${rawComment}`.trim();
+    const lower = combined.toLowerCase();
+    const isSeekingHired = /who\s+wants\s+to\s+be\s+hired|seeking\s+work|looking\s+for\s+work/i.test(lower);
+    const isFreelancer = /freelancer\?|seeking\s+freelancer|available\s+for\s+contract/i.test(lower);
+    const isHiring = /who(?:'s|\s+is)\s+hiring|onsite|hybrid|full-time|founding\s+engineer|hiring/i.test(lower);
+    const isLocal =
+      lower.includes(cityToken) ||
+      new RegExp(`(?<![a-z0-9])${profile.code}(?![a-z0-9])`, "i").test(lower) ||
+      detectNeighborhood(combined, profile.code) !== undefined;
+    const id = hit.objectID ?? slugPart(rawComment.slice(0, 64));
+    const headline = rawComment.split(/[|\n]/)[0]?.trim().slice(0, 120) || storyTitle || `HN Hiring Post ${id}`;
+    const fallbackLanes: DesireLaneId[] = isFreelancer
+      ? ["peon_gigs", "money_work"]
+      : ["money_work", "cofounder_venture"];
+    const desires = resolveDesireTagging(combined, "peon", fallbackLanes);
+    const intentSignal = extractIntentSignal(
+      `${isSeekingHired ? "Who wants to be hired " : isFreelancer ? "Freelancer? " : isHiring ? "Who is hiring " : ""}${combined}`,
+      "hn",
+      "peon",
+    );
+    const hnContact = hit.author ? `hn:${hit.author}` : null;
+    const score =
+      62 +
+      (isLocal ? 16 : 0) +
+      (isHiring || isSeekingHired || isFreelancer ? 10 : 0) +
+      (intentSignal ? 8 : 0);
+
+    out.push({
+      dedupeKey: `hn-hiring:${id}`,
+      city: profile.code,
+      neighborhood: detectNeighborhood(combined, profile.code),
+      vertical: "peon",
+      category: "vip",
+      source: "hn",
+      sourceTrust: "official_api",
+      title: headline,
+      summary: scrubLeadDisplayText(rawComment.slice(0, 260)),
+      sourceUrl: `https://news.ycombinator.com/item?id=${encodeURIComponent(id)}`,
+      contactHint: hnContact,
+      handleOrContact: hnContact ?? undefined,
+      score: clampScore(score),
+      discoveredAt,
+      desireLane: intentSignal?.desireLane ?? desires.desireLane,
+      desireLanes: desires.desireLanes,
+      tags: [
+        "hacker-news",
+        "hn-hiring",
+        ...(isSeekingHired ? ["seeking-role"] : isFreelancer ? ["freelance-gig"] : ["hiring"]),
+        ...(isLocal ? [profile.code] : []),
+        ...(intentSignal ? [`intent:${intentSignal.kind}`] : []),
+      ],
+      ...(intentSignal ? { intentSignal } : {}),
+      rawMeta: {
+        objectID: hit.objectID,
+        storyId: hit.story_id,
+        storyTitle,
+        author: hit.author,
+        isLocal,
+      },
+    });
+  }
+  return out;
+}
+
+export async function fetchHnHiringThreads(
+  opts: Pick<
+    DiscoveryOptions,
+    "fetchImpl" | "clock" | "city" | "limitPerSource" | "timeoutMs" | "userAgent" | "hnHiringQuery"
+  >,
+): Promise<DiscoveredLead[]> {
+  const fetchImpl = opts.fetchImpl ?? fetch;
+  const discoveredAt = readClockIso(opts.clock);
+  const profile = resolveCityProfile(opts.city);
+  const limit = clampLimit(opts.limitPerSource, 20);
+  const query = opts.hnHiringQuery ?? `${profile.displayName} hiring`;
+  const url = `${PUBLIC_DISCOVERY_ENDPOINTS.hnAlgoliaBase}?query=${encodeURIComponent(query)}&tags=comment&hitsPerPage=${limit}`;
+  const data = await fetchJson<HnSearchResponse>(
+    fetchImpl,
+    url,
+    opts.userAgent ?? DEFAULT_USER_AGENT,
+    opts.timeoutMs,
+  );
+  return parseHnHiringComments(data, discoveredAt, profile.code);
 }
 
 export async function fetchHnBuilders(
@@ -1144,6 +1474,7 @@ export function parseRedditFeed(
   payload: RedditListingResponse,
   discoveredAt: string,
   city = "nyc",
+  opts?: { readonly intentOnly?: boolean },
 ): DiscoveredLead[] {
   const out: DiscoveredLead[] = [];
   const profile = resolveCityProfile(city);
@@ -1165,6 +1496,8 @@ export function parseRedditFeed(
           : "ntwrk";
     const vertical = inferVerticalFromText(combined, subFallback);
     const desires = resolveDesireTagging(combined, vertical);
+    const intentSignal = extractIntentSignal(combined, "reddit", vertical);
+    if (opts?.intentOnly && !intentSignal) continue;
 
     const fallbackUrl = `https://www.reddit.com/r/${encodeURIComponent(sub)}`;
     const permalink = post.permalink
@@ -1172,11 +1505,12 @@ export function parseRedditFeed(
       : sanitizeHttpUrl(post.url, fallbackUrl);
 
     const redditContact = post.author && post.author !== "[deleted]" ? `u/${post.author}` : null;
+    const intentBoost = intentSignal ? 14 : 0;
     out.push({
-      dedupeKey: `reddit:${post.id ?? slugPart(`${sub}-${title}`)}`,
+      dedupeKey: `reddit:${slugPart(sub)}:${post.id ?? slugPart(title)}`,
       city: profile.code,
       neighborhood: detectNeighborhood(combined, profile.code),
-      vertical,
+      vertical: intentSignal ? intentSignal.defaultAppId : vertical,
       category: /meetup|event|mixer|party/i.test(combined) ? "event" : "community",
       source: "reddit",
       title,
@@ -1184,11 +1518,22 @@ export function parseRedditFeed(
       sourceUrl: permalink,
       contactHint: redditContact,
       handleOrContact: redditContact ?? undefined,
-      score: clampScore(50 + Math.min(25, Math.floor(postScore / 4)) + Math.min(15, Math.floor(comments / 3))),
+      score: clampScore(
+        50 +
+          Math.min(25, Math.floor(postScore / 4)) +
+          Math.min(15, Math.floor(comments / 3)) +
+          intentBoost,
+      ),
       discoveredAt,
-      desireLane: desires.desireLane,
+      desireLane: intentSignal?.desireLane ?? desires.desireLane,
       desireLanes: desires.desireLanes,
-      tags: ["reddit", `r-${slugPart(sub)}`, profile.code],
+      tags: [
+        "reddit",
+        `r-${slugPart(sub)}`,
+        profile.code,
+        ...(intentSignal ? [`intent:${intentSignal.kind}`] : []),
+      ],
+      ...(intentSignal ? { intentSignal } : {}),
       rawMeta: { id: post.id, subreddit: sub, author: post.author, score: postScore, comments },
     });
   }
@@ -2177,9 +2522,21 @@ function wrapFetchForMockDiscovery(
 export async function discoverCityLeads(options: DiscoveryOptions): Promise<DiscoveryRunResult> {
   const effectiveEnv = options.env ?? process.env;
   const effectiveFetch = wrapFetchForMockDiscovery(options.fetchImpl ?? fetch, effectiveEnv);
-  const opts: DiscoveryOptions = { ...options, fetchImpl: effectiveFetch };
-  const profile = resolveCityProfile(opts.city);
+  const profile = resolveCityProfile(options.city);
   const city = profile.code;
+  const demandQueries =
+    options.supplyDeficits && options.supplyDeficits.length > 0
+      ? buildDiscoveryQueriesFromDeficits(city, options.supplyDeficits)
+      : null;
+  const opts: DiscoveryOptions = {
+    ...options,
+    fetchImpl: effectiveFetch,
+    hnQuery: options.hnQuery ?? demandQueries?.hnQuery,
+    hnHiringQuery: options.hnHiringQuery ?? demandQueries?.hnHiringQuery,
+    githubQuery: options.githubQuery ?? demandQueries?.githubQuery,
+    meetupQuery: options.meetupQuery ?? demandQueries?.meetupQuery,
+    redditSubreddits: options.redditSubreddits ?? demandQueries?.redditSubreddits,
+  };
   const discoveredAt = readClockIso(opts.clock);
   const defaultSources = opts.includeVipBdSources
     ? [...CORE_DISCOVERY_SOURCES, ...VIP_BD_DISCOVERY_SOURCES]
@@ -2239,6 +2596,19 @@ export async function discoverCityLeads(options: DiscoveryOptions): Promise<Disc
   addSingle("hn", PUBLIC_DISCOVERY_ENDPOINTS.hnAlgoliaBase, () =>
     fetchHnBuilders({ ...opts, city }),
   );
+  const shouldFetchHnHiring =
+    enabled.has("hn") &&
+    (Boolean(opts.includeHnHiring) ||
+      Boolean(
+        demandQueries?.priorityLanes.some(
+          (l) => l === "money_work" || l === "cofounder_venture" || l === "peon_gigs",
+        ),
+      ));
+  if (shouldFetchHnHiring) {
+    addSingle("hn", `${PUBLIC_DISCOVERY_ENDPOINTS.hnAlgoliaBase}?tags=comment`, () =>
+      fetchHnHiringThreads({ ...opts, city }),
+    );
+  }
   addSingle("github", PUBLIC_DISCOVERY_ENDPOINTS.githubUsersBase, () =>
     fetchGithubNycBuilders({ ...opts, city }),
   );
@@ -2252,11 +2622,19 @@ export async function discoverCityLeads(options: DiscoveryOptions): Promise<Disc
       run: () => fetchRedditNycFeeds({ ...opts, city }),
     });
   }
-  if (enabled.has("youtube_rss") && (opts.youtubeChannelIds?.length ?? 0) > 0) {
+  const effectiveYoutubeChannels =
+    opts.youtubeChannelIds && opts.youtubeChannelIds.length > 0
+      ? opts.youtubeChannelIds
+      : enabled.has("youtube_rss") &&
+          (Boolean(opts.includeSources?.includes("youtube_rss")) ||
+            Boolean(resolveMockBaseUrl(effectiveEnv)))
+        ? defaultYoutubeChannelIdsForCity(city)
+        : [];
+  if (enabled.has("youtube_rss") && effectiveYoutubeChannels.length > 0) {
     jobs.push({
       source: "youtube_rss",
       url: PUBLIC_DISCOVERY_ENDPOINTS.youtubeRssBase,
-      run: () => fetchYoutubeChannelRss(opts.youtubeChannelIds ?? [], { ...opts, city }),
+      run: () => fetchYoutubeChannelRss(effectiveYoutubeChannels, { ...opts, city }),
     });
   }
   addSingle("luma", profile.lumaUrl, () => fetchLumaNycEvents({ ...opts, city }));
@@ -2319,7 +2697,72 @@ export async function discoverCityLeads(options: DiscoveryOptions): Promise<Disc
 
   const limit = opts.limitPerSource === undefined ? undefined : clampLimit(opts.limitPerSource, MAX_LIMIT_PER_SOURCE);
   const sourceCounts: Partial<Record<DiscoverySource, number>> = {};
-  const leads = deduplicateAndRankLeads(collected)
+  let rankedLeads = deduplicateAndRankLeads(collected);
+  if (opts.supplyDeficits && opts.supplyDeficits.length > 0) {
+    const ppsResults = rankProspectsWithDeficitPps(
+      rankedLeads,
+      opts.supplyDeficits,
+      (lead, deficit) => ({
+        appId: lead.vertical,
+        city: lead.city,
+        ageConfirmed18Plus: true,
+        sourceAuthority:
+          lead.sourceTrust === "public_filing"
+            ? 0.9
+            : lead.sourceTrust === "official_api"
+              ? 0.8
+              : 0.65,
+        profileCompleteness: Math.max(0.4, Math.min(1, lead.score / 100)),
+        intentSpecificity: lead.intentSignal ? lead.intentSignal.urgency : 0.6,
+        localityMatch: lead.neighborhood ? 0.95 : 0.8,
+        replyLikelihood: lead.intentSignal ? 0.72 : 0.52,
+        ...(deficit
+          ? {
+              supplyGap: {
+                unmetRequests: Math.max(5, deficit.unmetAdultBucket),
+                activeSupply: Math.max(1, deficit.activeAdultBucket),
+                medianWaitWeeks: deficit.urgencyScore >= 0.7 ? 2.5 : 1.2,
+              },
+            }
+          : {}),
+      }),
+      (lead) => ({ city: lead.city, appId: lead.vertical, desireLane: lead.desireLane }),
+    );
+    const ppsByKey = new Map<string, number>();
+    for (const item of ppsResults) {
+      ppsByKey.set(item.prospect.dedupeKey, item.pps.pps);
+    }
+    const matchingDeficitKeys = new Set<string>(
+      opts.supplyDeficits
+        .filter((d) => d.unmetAdultBucket >= 5 && d.urgencyScore > 0)
+        .flatMap((d) => [
+          `${d.city.trim().toLowerCase()}:${d.desireLane.trim().toLowerCase()}`,
+          `${d.city.trim().toLowerCase()}:${d.appId}`,
+        ]),
+    );
+    rankedLeads = rankedLeads
+      .map((lead) => {
+        const pps = ppsByKey.get(lead.dedupeKey);
+        if (pps === undefined) return lead;
+        const cityLower = lead.city.trim().toLowerCase();
+        const hasMatchingDeficit =
+          matchingDeficitKeys.has(`${cityLower}:${lead.desireLane.trim().toLowerCase()}`) ||
+          matchingDeficitKeys.has(`${cityLower}:${lead.vertical}`);
+        const boostedScore = hasMatchingDeficit
+          ? Math.max(lead.score, clampScore(Math.round(lead.score * 0.65 + pps * 35)))
+          : lead.score;
+        return {
+          ...lead,
+          score: boostedScore,
+          rawMeta: { ...(lead.rawMeta ?? {}), deficitPps: Number(pps.toFixed(4)) },
+        };
+      })
+      .sort((a, b) => {
+        if (b.score !== a.score) return b.score - a.score;
+        return a.dedupeKey.localeCompare(b.dedupeKey);
+      });
+  }
+  const leads = rankedLeads
     .filter(lead => {
       if (opts.includeLead && !opts.includeLead(lead)) return false;
       const count = sourceCounts[lead.source] ?? 0;
@@ -2417,7 +2860,9 @@ export function parseMeetupGraphqlEvents(
       .filter(Boolean)
       .join(" — ");
     const combined = `${title} ${summaryText}`;
-    const desires = resolveDesireTagging(combined, "friends");
+    const vertical = inferVerticalFromText(combined, "friends");
+    const desires = resolveDesireTagging(combined, vertical);
+    const intentSignal = extractIntentSignal(combined, "meetup", vertical);
     const count = isJsonRecord(ev.rsvps) ? ev.rsvps.totalCount : undefined;
     const going = typeof count === "number" && Number.isSafeInteger(count) && count >= 0 ? count : 0;
     const dateTime = typeof ev.dateTime === "string" && Number.isFinite(Date.parse(ev.dateTime)) ? ev.dateTime : null;
@@ -2426,7 +2871,7 @@ export function parseMeetupGraphqlEvents(
       source: "meetup",
       sourceTrust: "official_api",
       category: "event",
-      vertical: "friends",
+      vertical,
       city: profile.code,
       title,
       summary: summaryText || `Meetup event in ${profile.displayName}`,
@@ -2439,7 +2884,8 @@ export function parseMeetupGraphqlEvents(
       discoveredAt,
       desireLane: desires.desireLane,
       desireLanes: desires.desireLanes,
-      tags: ["meetup", "official-api", "event", profile.code],
+      tags: ["meetup", "official-api", "event", profile.code, ...(intentSignal ? [`intent:${intentSignal.kind}`] : [])],
+      ...(intentSignal ? { intentSignal } : {}),
       rawMeta: { meetupEventId: ev.id, dateTime, going, groupName, venueName },
     });
   }
@@ -2745,6 +3191,15 @@ export async function persistDiscoveredVips(
 ): Promise<PersistDiscoveredVipsResult> {
   const minScore = opts.minScore ?? 65;
   const limit = Math.max(1, Math.min(50, opts.limit ?? 20));
+  const existing = await store.listVipProspects({ campaignId, limit: 500 });
+  const existingNameKeys = new Set<string>(
+    existing.map((v) => `${v.city.trim().toLowerCase()}:${v.name.trim().toLowerCase()}`),
+  );
+  const existingSourceUrls = new Set<string>(
+    existing
+      .map((v) => v.sourceUrl?.trim().toLowerCase())
+      .filter((u): u is string => Boolean(u)),
+  );
   const vipLeads = result.leads
     .filter((lead) => lead.category === "vip" && lead.score >= minScore)
     .slice(0, limit);
@@ -2753,9 +3208,95 @@ export async function persistDiscoveredVips(
 
   for (const lead of vipLeads) {
     const converted = convertDiscoveredLeadToEntityInput(lead, "vip", { campaignId });
+    const nameKey = `${(converted.input.city ?? lead.city).trim().toLowerCase()}:${converted.input.name.trim().toLowerCase()}`;
+    const urlKey = converted.input.sourceUrl?.trim().toLowerCase() ?? "";
+    if (existingNameKeys.has(nameKey) || (urlKey && existingSourceUrls.has(urlKey))) {
+      continue;
+    }
     const created = await store.createVipProspect(converted.input);
+    existingNameKeys.add(nameKey);
+    if (urlKey) existingSourceUrls.add(urlKey);
     persisted.push(created);
   }
   const skippedCount = result.leads.filter((l) => l.category === "vip").length - persisted.length;
   return { persisted, skippedCount: Math.max(0, skippedCount) };
+}
+
+export interface WeeklyCityDropItem {
+  readonly appId: BrandAppId;
+  readonly desireLane: string;
+  readonly headline: string;
+  readonly anonymizedDemandBucket: number;
+  readonly topThemes: readonly string[];
+}
+
+export interface WeeklyCityDropDigest {
+  readonly city: string;
+  readonly cityLabel: string;
+  readonly generatedAt: string;
+  readonly kAnonymityFloor: 5;
+  readonly items: readonly WeeklyCityDropItem[];
+  readonly publicVenueCount: number;
+  readonly publicEventCount: number;
+  readonly digestText: string;
+}
+
+export function buildWeeklyCityDropDigest(
+  city: string,
+  deficits: readonly SupplyDeficitSignal[],
+  leads: readonly DiscoveredLead[] = [],
+  opts: { readonly generatedAt?: string } = {},
+): WeeklyCityDropDigest {
+  const profile = resolveCityProfile(city);
+  const eligibleDeficits = deficits
+    .filter((d) => d.city.trim().toLowerCase() === profile.code && d.unmetAdultBucket >= 5 && d.urgencyScore > 0)
+    .sort((a, b) => b.urgencyScore - a.urgencyScore || b.unmetAdultBucket - a.unmetAdultBucket)
+    .slice(0, 6);
+
+  const items: WeeklyCityDropItem[] = eligibleDeficits.map((d) => {
+    const themes = d.topTags
+      .map((t) => maskPii(t.trim().replace(/[_-]+/g, " ")))
+      .filter((t) => t.length >= 2 && !/slop\.cash/i.test(t))
+      .slice(0, 3);
+    const laneLabel = d.desireLane.replace(/[_-]+/g, " ");
+    const themeClause = themes.length > 0 ? ` (${themes.join(", ")})` : "";
+    const headline = scrubLeadDisplayText(
+      `${d.unmetAdultBucket}+ adults in ${profile.displayName} seeking ${laneLabel}${themeClause}`,
+    );
+    return {
+      appId: d.appId,
+      desireLane: d.desireLane,
+      headline,
+      anonymizedDemandBucket: d.unmetAdultBucket,
+      topThemes: themes,
+    };
+  });
+
+  const cityLeads = leads.filter((l) => l.city.trim().toLowerCase() === profile.code);
+  const publicVenueCount = cityLeads.filter((l) => l.category === "venue").length;
+  const publicEventCount = cityLeads.filter((l) => l.category === "event").length;
+
+  const lines = [
+    `${profile.displayName} Weekly Local Drop (18+ verified adults, k>=5 anonymized demand):`,
+    ...items.map((item) => `- ${item.headline}`),
+  ];
+  if (items.length === 0) {
+    lines.push(`- Gathering k>=5 anonymized local demand buckets for ${profile.displayName}.`);
+  }
+  if (publicEventCount > 0 || publicVenueCount > 0) {
+    lines.push(
+      `Local public discovery snapshot: ${publicEventCount} public events, ${publicVenueCount} venues indexed.`,
+    );
+  }
+
+  return {
+    city: profile.code,
+    cityLabel: profile.displayName,
+    generatedAt: opts.generatedAt ?? "",
+    kAnonymityFloor: 5,
+    items,
+    publicVenueCount,
+    publicEventCount,
+    digestText: scrubLeadDisplayText(lines.join("\n")),
+  };
 }

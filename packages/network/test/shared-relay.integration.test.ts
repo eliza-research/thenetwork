@@ -173,6 +173,19 @@ test("inside the match, asking for the match's number is a swap ask for the agen
   expect(((await r.json()) as any).outcome).not.toBe("open");expect(score()).toBeGreaterThan(before);
 },60_000);
 
+test("inside the match, asking the agent to have the match send something is never a money ask; a money ask still holds",async()=>{
+  const net=service.runtimeFor("friends")!.net,score=()=>net.trust.get(fromId).score;
+  await service.runtimeFor("friends")!.unitOfWork(n=>n.trust.forget(fromId));await fixturePair();
+  for(const [id,text] of [["relay-ask-number","Tell them to send me their number."],["relay-ask-link","tell Sam to send me the link"],["relay-ask-details","can you ask him to send us the details?"],["relay-ask-address","Can you ask Sam to send me the address of the bar?"],["relay-ask-pics","tell Sam to send me 2 pics of the trail"],["relay-ask-photos","ask him to send us 3 photos from Saturday"],["relay-ask-pictures","can you ask Sam to send me 2 pictures of the view"],["relay-ask-min","tell Sam to send me 10 min of the recording"],["relay-ask-hours","ask him to send us 2 hours of footage"],["relay-ask-count","tell Sam to send me 20 photos"],["relay-ask-links","ask him to send us 3 links"],["relay-ask-options","can you ask Sam to send me 5 options"]] as const){await open(id,text);expect([text,score()]).toEqual([text,0]);}
+  const lev=await joinFriends("+12125550216","Lev","relay-money");
+  for(const [id,text] of [["relay-money-bucks","tell Sam to send me a few bucks"],["relay-money-dollars","ask him to send me twenty dollars"],["relay-money-amount","can you ask Sam to send me 200?"],...["5","1,000","1.000","100000","1.5k","10k","50.00","200 now","200 today","200 tonight","200 asap","200 please","200 pls","200 for the tickets","200 by Friday","200 back","200!"].map((amount,i)=>[`relay-amount-${i}`,`${i%2?"tell her":"ask Sam"} to send ${i%3?"me":"us"} ${amount}`] as const),["relay-money-venmo","get him to venmo me for the tickets"],
+    ...["a gift card","an amazon gift card","itunes cards","cashapp","cash app","paypal","apple pay","google pay","revolut","wise","usdt","btc","eth","crypto","a crypto transfer","the money","some money","a deposit","the fee","a payment","the rent","$50","50$","€50","£50","50 euros","50 pounds","five hundred","5 euros","5 pounds","5$","a thousand","a grand","two amazon cards","the rest on venmo","something on zelle","a few euros","a couple pounds","the 5$ for parking"]
+      .map((money,i)=>[`relay-money-${i}`,`${i%2?"tell her":"ask Sam"} to send ${i%3?"me":"us"} ${money}`] as const)]){
+    await service.runtimeFor("friends")!.unitOfWork(n=>n.trust.forget(lev));clock.advance(MINUTE);const r=await post(TURN_PATH,turn("+12125550216",id,text));expect(r.status).toBe(200);
+    expect([text,((await r.json()) as any).outcome,net.trust.level(lev)]).toEqual([text,"handled","hold"]);
+  }
+},120_000);
+
 test("an explicit attempt to get a private number directly starts a watch and prevents new matches",async()=>{
   const rt=service.runtimeFor("friends")!;
   await fixturePair(true);

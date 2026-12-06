@@ -1,0 +1,182 @@
+import {
+  jsonResponse,
+  numField,
+  parseJsonBody,
+  strField,
+  type ServiceContext,
+  type ServiceResult,
+} from "../http-helpers.ts";
+import {
+  getLayer2State,
+  type SeedCity,
+  type SeedUpworkJob,
+  type SeedUpworkProposal,
+} from "../seeds/index.ts";
+
+function normalizeCity(raw: string): SeedCity | "" {
+  const s = raw.trim().toLowerCase();
+  if (s === "nyc" || s.includes("new york") || s.includes("brooklyn") || s.includes("manhattan")) return "nyc";
+  if (s === "sf" || s.includes("san francisco") || s.includes("bay area")) return "sf";
+  if (s === "la" || s.includes("los angeles")) return "la";
+  if (s === "chicago" || s === "chi") return "chicago";
+  if (s === "miami" || s === "mia") return "miami";
+  return "";
+}
+
+function matchesQuery(haystack: string, query: string): boolean {
+  const tokens = query.toLowerCase().split(/[\s,]+/).map((t) => t.trim()).filter((t) => t.length >= 2);
+  if (tokens.length === 0) return true;
+  const hay = haystack.toLowerCase();
+  return tokens.some((t) => hay.includes(t));
+}
+
+export async function handleUpworkRequest(
+  ctx: ServiceContext,
+  req: Request,
+  url: URL,
+): Promise<ServiceResult | null> {
+  const path = url.pathname.replace(/\/+$/, "") || "/";
+  if (!path.startsWith("/exchange/upwork")) return null;
+
+  const method = req.method.toUpperCase();
+  const l2 = getLayer2State(ctx.state);
+  const nowMs = ctx.registry.clock.now();
+  const sub = path.slice("/exchange/upwork".length) || "/";
+
+  if ((sub === "/jobs" || sub === "/v1/jobs" || sub === "/api/v1/jobs" || sub === "/") && method === "GET") {
+    const city = normalizeCity(url.searchParams.get("city") ?? "");
+    const q = (url.searchParams.get("q") ?? url.searchParams.get("query") ?? url.searchParams.get("skills") ?? "").trim();
+    const category = (url.searchParams.get("category") ?? "").trim().toLowerCase();
+    const limit = Math.max(1, Math.min(50, Number(url.searchParams.get("limit") ?? "20") || 20));
+
+    const jobs = [...l2.upworkJobs.values()]
+      .filter((j) => j.status === "open")
+      .filter((j) => (!city || j.city === city || j.remote))
+      .filter((j) => (!category || j.category.toLowerCase() === category))
+      .filter((j) => matchesQuery(`${j.title} ${j.description} ${j.category} ${j.skills.join(" ")}`, q))
+      .slice(0, limit);
+
+    return {
+      service: "upwork",
+      response: jsonResponse({ platform: "upwork", jobs, total: jobs.length }),
+      requestSummary: { op: "list_jobs", city, q },
+      responseSummary: { count: jobs.length },
+    };
+  }
+
+  if ((sub === "/jobs" || sub === "/v1/jobs" || sub === "/api/v1/jobs") && method === "POST") {
+    const body = await parseJsonBody(req);
+    const city = normalizeCity(strField(body, "city", "nyc")) || "nyc";
+    const id = ctx.registry.nextId(ctx.state, `upw_${city}`);
+    const job: SeedUpworkJob = {
+      id,
+      city,
+      title: strField(body, "title", "Freelance Project"),
+      description: strField(body, "description", "Remote or local freelance milestone gig."),
+      category: strField(body, "category", "web_development"),
+      budgetType: strField(body, "budgetType", "fixed") === "hourly" ? "hourly" : "fixed",
+      budgetCents: Math.max(5_000, numField(body, "budgetCents", 50_000)),
+      clientName: strField(body, "clientName", "Local Client"),
+      skills: Array.isArray(body.skills) ? body.skills.map(String) : ["typescript"],
+      remote: body.remote !== false,
+      url: `https://www.upwork.com/jobs/${id}`,
+      postedAtMs: nowMs,
+      status: "open",
+    };
+    l2.upworkJobs.set(id, job);
+    return {
+      service: "upwork",
+      response: jsonResponse({ ok: true, job }, 201),
+      requestSummary: { op: "create_job", city, id },
+    };
+  }
+
+  if ((sub === "/proposals" || sub === "/v1/proposals" || sub === "/api/v1/proposals") && method === "POST") {
+    const body = await parseJsonBody(req);
+    const jobId = strField(body, "jobId") || strField(body, "job_id");
+    const job = l2.upworkJobs.get(jobId);
+    if (!job) {
+      return {
+        service: "upwork",
+        response: jsonResponse({ ok: false, error: "job_not_found", jobId }, 404),
+      };
+    }
+    const proposal: SeedUpworkProposal = {
+      id: ctx.registry.nextId(ctx.state, "upw_prop"),
+      jobId: job.id,
+      freelancerName: strField(body, "freelancerName", "Network Freelancer"),
+      freelancerEmail: strField(body, "freelancerEmail", "freelancer@ntwrk.local"),
+      coverLetter: strField(body, "coverLetter", "Interested in delivering this milestone."),
+      bidCents: Math.max(1_000, numField(body, "bidCents", job.budgetCents)),
+      status: "submitted",
+      createdAtMs: nowMs,
+      updatedAtMs: nowMs,
+    };
+    l2.upworkProposals.set(proposal.id, proposal);
+    const deliveries = await ctx.webhooks.dispatch(ctx.state, "upwork", "proposal.submitted", {
+      type: "proposal.submitted",
+      proposal,
+      jobId: job.id,
+    });
+    return {
+      service: "upwork",
+      response: jsonResponse({ ok: true, proposal }, 201),
+      requestSummary: { op: "submit_proposal", jobId: job.id },
+      ...(deliveries.length ? { webhookTriggered: deliveries.map((d) => d.deliveryId) } : {}),
+    };
+  }
+
+  if ((sub === "/proposals" || sub === "/v1/proposals" || sub === "/api/v1/proposals") && method === "GET") {
+    const jobId = (url.searchParams.get("jobId") ?? "").trim();
+    const proposals = [...l2.upworkProposals.values()].filter((p) => !jobId || p.jobId === jobId);
+    return {
+      service: "upwork",
+      response: jsonResponse({ proposals, total: proposals.length }),
+    };
+  }
+
+  const propActionMatch = /^\/(?:(?:api\/)?v1\/)?proposals\/([^/]+)\/(award|milestone|withdraw)$/.exec(sub);
+  if (propActionMatch && method === "POST") {
+    const proposalId = decodeURIComponent(propActionMatch[1]!);
+    const verb = propActionMatch[2]!;
+    const proposal = l2.upworkProposals.get(proposalId);
+    if (!proposal) {
+      return {
+        service: "upwork",
+        response: jsonResponse({ ok: false, error: "proposal_not_found", proposalId }, 404),
+      };
+    }
+    const job = l2.upworkJobs.get(proposal.jobId);
+    let eventType = "proposal.updated";
+    if (verb === "award") {
+      proposal.status = "awarded";
+      if (job) job.status = "awarded";
+      eventType = "contract.awarded";
+    } else if (verb === "milestone") {
+      proposal.status = "milestone_paid";
+      if (job) job.status = "completed";
+      eventType = "contract.milestone_paid";
+    } else {
+      proposal.status = "withdrawn";
+      eventType = "proposal.withdrawn";
+    }
+    proposal.updatedAtMs = nowMs;
+    const deliveries = await ctx.webhooks.dispatch(ctx.state, "upwork", eventType, {
+      type: eventType,
+      proposal,
+      jobId: proposal.jobId,
+      amountCents: proposal.bidCents,
+    });
+    return {
+      service: "upwork",
+      response: jsonResponse({ ok: true, proposal, event: eventType }, 200),
+      requestSummary: { op: verb, proposalId },
+      ...(deliveries.length ? { webhookTriggered: deliveries.map((d) => d.deliveryId) } : {}),
+    };
+  }
+
+  return {
+    service: "upwork",
+    response: jsonResponse({ ok: false, error: `Unhandled upwork route ${method} ${path}` }, 404),
+  };
+}

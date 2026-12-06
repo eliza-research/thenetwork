@@ -35,6 +35,12 @@ export const SAFE_LOCAL_EXCHANGE_CATEGORIES: Readonly<Record<string, LocalExchan
   items_furniture: { code: "fua", exchangeCategory: "items", kind: "ExtClassifiedExchange", domain: "exchange" },
   items_electronics: { code: "ela", exchangeCategory: "items", kind: "ExtClassifiedExchange", domain: "exchange" },
   services: { code: "bbb", exchangeCategory: "services", kind: "ExtClassifiedExchange", domain: "exchange" },
+  gigs: { code: "ggg", exchangeCategory: "gigs", kind: "ExtClassifiedExchange", domain: "exchange" },
+  earning: { code: "ggg", exchangeCategory: "gigs", kind: "ExtClassifiedExchange", domain: "exchange" },
+  freelance: { code: "ggg", exchangeCategory: "gigs", kind: "ExtClassifiedExchange", domain: "exchange" },
+  gigs_creative: { code: "crg", exchangeCategory: "gigs", kind: "ExtClassifiedExchange", domain: "exchange" },
+  gigs_computer: { code: "cpg", exchangeCategory: "gigs", kind: "ExtClassifiedExchange", domain: "exchange" },
+  gigs_event: { code: "evg", exchangeCategory: "gigs", kind: "ExtClassifiedExchange", domain: "exchange" },
   rentals: { code: "spaces", exchangeCategory: "rentals", kind: "ExtClassifiedExchange", domain: "exchange" },
   spaces: { code: "spaces", exchangeCategory: "rentals", kind: "ExtClassifiedExchange", domain: "exchange" },
   coworking: { code: "spaces", exchangeCategory: "rentals", kind: "ExtClassifiedExchange", domain: "exchange" },
@@ -245,6 +251,8 @@ export function parameterizeLocalExchangeUrl(rawUrl: string, params: LocalExchan
   } else if (host.endsWith("taskrabbit.com") || host.endsWith("thumbtack.com")) {
     if (maxDollars !== null && !parsed.searchParams.has("max_price")) parsed.searchParams.set("max_price", String(maxDollars));
     if (hood && !parsed.searchParams.has("area")) parsed.searchParams.set("area", hood.slug);
+  } else if (host.endsWith("upwork.com")) {
+    if (terms && !parsed.searchParams.has("q")) parsed.searchParams.set("q", terms);
   }
 
   const candidate = parsed.toString();
@@ -409,6 +417,34 @@ function buildDeepLinksForQuery(
         ? `https://${clSlug}.craigslist.org/search/sub?query=${encodedQuery}`
         : `https://${clSlug}.craigslist.org/search/sub`,
       ["craigslist", "sublet"],
+    );
+  } else if (spec.exchangeCategory === "gigs") {
+    const clCode = spec.code === "cpg" || spec.code === "crg" || spec.code === "evg" ? spec.code : "ggg";
+    pushLink(
+      `craigslist_${clCode}`,
+      `Craigslist ${slugs.label} Local Gigs Deep-Link${querySuffix}`,
+      `Read-only search link for local ${slugs.label} Craigslist gigs (adults 18+ only; zero upfront fees, verify in public).`,
+      encodedQuery
+        ? `https://${clSlug}.craigslist.org/search/${clCode}?query=${encodedQuery}`
+        : `https://${clSlug}.craigslist.org/search/${clCode}`,
+      ["craigslist", "gigs"],
+    );
+    const upworkUrl = encodedQuery
+      ? `https://www.upwork.com/nx/search/jobs/?q=${encodedQuery}`
+      : `https://www.upwork.com/nx/search/jobs/`;
+    pushLink(
+      "upwork_jobs",
+      `Upwork Freelance & Contract Gigs${querySuffix}`,
+      `Browse paid remote and local freelance projects on Upwork with milestone protection.`,
+      upworkUrl,
+      ["upwork", "gigs", "freelance"],
+    );
+    pushLink(
+      "contra_projects",
+      `Contra Independent Freelance Projects${querySuffix}`,
+      `Commission-free freelance design, engineering, and creative projects on Contra.`,
+      `https://contra.com/discover/projects`,
+      ["contra", "gigs", "freelance"],
     );
   } else if (spec.exchangeCategory === "services") {
     const trSlug = resolveTaskRabbitServiceSlug(query.publicTags);

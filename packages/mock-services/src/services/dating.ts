@@ -100,7 +100,7 @@ export async function handleDatingRequest(
   const nowMs = ctx.registry.clock.now();
 
   // ── GET /dating/:app/v1/feed | recs ─────────────────────────────────────
-  if ((subPath === "feed" || subPath === "recs") && method === "GET") {
+  if ((subPath === "feed" || subPath === "recs" || subPath === "profiles") && method === "GET") {
     const city = (url.searchParams.get("city") ?? "").trim().toLowerCase();
     const excludeAdversarial = url.searchParams.get("excludeAdversarial") === "true";
     const profiles = [...l2.datingProfiles.values()]
@@ -188,6 +188,19 @@ export async function handleDatingRequest(
       }
     }
 
+    let webhookTriggered: string[] | undefined;
+    if (createdMatch) {
+      const deliveries = await ctx.webhooks.dispatch(ctx.state, "dating", "match.created", {
+        type: "match.created",
+        app,
+        matchId: createdMatch.id,
+        profileId,
+        city: profile.city,
+        matchedAtMs: createdMatch.matchedAtMs,
+      });
+      if (deliveries.length > 0) webhookTriggered = deliveries.map((d) => d.deliveryId);
+    }
+
     return {
       service: "dating",
       response: jsonResponse(
@@ -202,6 +215,7 @@ export async function handleDatingRequest(
       ),
       requestSummary: { app, op: "like", profileId, hasComment: Boolean(comment) },
       responseSummary: { matched: Boolean(createdMatch) },
+      ...(webhookTriggered ? { webhookTriggered } : {}),
     };
   }
 
@@ -334,6 +348,20 @@ export async function handleDatingRequest(
         match.messages.push(reply);
       }
 
+      let webhookTriggered: string[] | undefined;
+      if (reply) {
+        const deliveries = await ctx.webhooks.dispatch(ctx.state, "dating", "message.received", {
+          type: "message.received",
+          app,
+          matchId,
+          profileId: match.profileId,
+          messageId: reply.id,
+          text: reply.text,
+          sentAtMs: reply.sentAtMs,
+        });
+        if (deliveries.length > 0) webhookTriggered = deliveries.map((d) => d.deliveryId);
+      }
+
       return {
         service: "dating",
         response: jsonResponse(
@@ -346,6 +374,7 @@ export async function handleDatingRequest(
           201,
         ),
         requestSummary: { app, op: "send_message", matchId },
+        ...(webhookTriggered ? { webhookTriggered } : {}),
       };
     }
   }

@@ -340,6 +340,38 @@ describe("Pass 3 Wave 2: Natural-language scheduling, counter-proposal relay, 3-
     expect(availabilityTags("evenings work except Friday", START, CITY_TZ.sf))
       .toEqual(["evening:Mon", "evening:Tue", "evening:Wed", "evening:Thu"]);
     expect(availabilityTags("any morning, not weekdays", START, CITY_TZ.sf)).toEqual([]);
+    expect(availabilityTags("any night but Monday", START, CITY_TZ.sf))
+      .toEqual(["evening:Tue", "evening:Wed", "evening:Thu", "evening:Fri"]);
+    expect(availabilityTags("every evening but Monday", START, CITY_TZ.sf))
+      .toEqual(["evening:Tue", "evening:Wed", "evening:Thu", "evening:Fri"]);
+    expect(availabilityTags("each evening but Friday", START, CITY_TZ.sf))
+      .toEqual(["evening:Mon", "evening:Tue", "evening:Wed", "evening:Thu"]);
+    expect(availabilityTags("each morning but Saturday", START, CITY_TZ.sf))
+      .toEqual(["morning:Mon", "morning:Tue", "morning:Wed", "morning:Thu", "morning:Fri"]);
+    expect(availabilityTags("all evenings but Friday", START, CITY_TZ.sf))
+      .toEqual(["evening:Mon", "evening:Tue", "evening:Wed", "evening:Thu"]);
+    expect(availabilityTags("free most nights but Tuesday", START, CITY_TZ.sf))
+      .toEqual(["evening:Mon", "evening:Wed", "evening:Thu", "evening:Fri"]);
+    expect(availabilityTags("any morning but Saturday works", START, CITY_TZ.sf))
+      .toEqual(["morning:Mon", "morning:Tue", "morning:Wed", "morning:Thu", "morning:Fri"]);
+    expect(availabilityTags("every afternoon but Sunday", START, CITY_TZ.sf))
+      .toEqual(["afternoon:Mon", "afternoon:Tue", "afternoon:Wed", "afternoon:Thu", "afternoon:Fri"]);
+    expect(availabilityTags("weekdays but Tuesday", START, CITY_TZ.sf))
+      .toEqual(["evening:Mon", "evening:Wed", "evening:Thu", "evening:Fri"]);
+    expect(availabilityTags("any weekday but Friday", START, CITY_TZ.sf))
+      .toEqual(["evening:Mon", "evening:Tue", "evening:Wed", "evening:Thu"]);
+    expect(availabilityTags("weeknights but Friday", START, CITY_TZ.sf))
+      .toEqual(["evening:Mon", "evening:Tue", "evening:Wed", "evening:Thu"]);
+    expect(availabilityTags("weekends but Sunday", START, CITY_TZ.sf))
+      .toEqual(["morning:Sat", "afternoon:Sat", "evening:Sat"]);
+    expect(availabilityTags("weekday but Tuesday", START, CITY_TZ.sf))
+      .toEqual(["evening:Mon", "evening:Wed", "evening:Thu", "evening:Fri"]);
+    expect(availabilityTags("weeknight but Friday", START, CITY_TZ.sf))
+      .toEqual(["evening:Mon", "evening:Tue", "evening:Wed", "evening:Thu"]);
+    expect(availabilityTags("weekend but Sunday", START, CITY_TZ.sf))
+      .toEqual(["morning:Sat", "afternoon:Sat", "evening:Sat"]);
+    expect(availabilityTags("weekdays but I'm busy", START, CITY_TZ.sf))
+      .toEqual(["evening:Mon", "evening:Tue", "evening:Wed", "evening:Thu", "evening:Fri"]);
   });
 
   test("1-round asymmetric counter-proposal relays partner slot once and never loops", async () => {
@@ -637,6 +669,18 @@ describe("Pass 3 Wave 2: MCP red-lines, anti-double-ping, reschedule, survey, an
     expect(profileReadRequest("show me the profile you have saved")?.decision.intent).toBe("OwnRead");
     expect(profileReadRequest("show me the friends profile you saved")?.decision.intent).toBe("NamedRead");
     expect(profileReadRequest("show me his profile")?.decision.intent).toBe("OtherProfile");
+    expect(profileReadRequest("let me see my profile")?.decision.intent).toBe("OwnRead");
+    expect(profileReadRequest("i want to see my profile")?.decision.intent).toBe("OwnRead");
+    expect(profileReadRequest("i'd like to see my profile")?.decision.intent).toBe("OwnRead");
+    expect(profileReadRequest("i would like to read my profile")?.decision.intent).toBe("OwnRead");
+    expect(profileReadRequest("please let me see my profile")?.decision.intent).toBe("OwnRead");
+    expect(profileReadRequest("please i want to see my profile")?.decision.intent).toBe("OwnRead");
+    expect(profileReadRequest("let me check my Friends profile")?.decision.intent).toBe("NamedRead");
+    expect(profileReadRequest("let me see his profile")?.decision.intent).toBe("OtherProfile");
+    expect(profileReadRequest("i want to change my profile")).toBeUndefined();
+    expect(profileReadRequest("i want to see a movie")).toBeUndefined();
+    expect(profileReadRequest("did you say let me see my profile")).toBeUndefined();
+    expect(profileReadRequest("i want to see my profile and change my job")).toBeUndefined();
     const longProfile = savedProfileText(
       APPS.friends,
       {

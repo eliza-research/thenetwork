@@ -27,7 +27,7 @@ import {
 import type { BanditArm } from "../../src/types.ts";
 import { formatPct, formatUsdCents, humanize, triggerDownload } from "../format.ts";
 import { buildAnalyticsParams, marketingStore, useMarketingStore } from "../store.ts";
-import type { AttributionModel, TimeSeriesPoint } from "../types.ts";
+import type { AttributionModel, SupplyDeficitsPayload, TimeSeriesPoint } from "../types.ts";
 
 const attributionModes: { value: AttributionModel; label: string }[] = [
   { value: "first_touch", label: "First touch" },
@@ -133,6 +133,7 @@ export function GrowthAnalyticsWorkspace() {
   const [newArmKey, setNewArmKey] = useState("");
   const [newArmTrack, setNewArmTrack] = useState("street_team");
   const [newArmWeightPct, setNewArmWeightPct] = useState("20");
+  const [supplyDeficits, setSupplyDeficits] = useState<SupplyDeficitsPayload | null>(null);
   const [sliceQuery, setSliceQuery] = useState<SliceQuery>({
     metric: "verified_signups",
     groupBy: "channel",
@@ -146,6 +147,29 @@ export function GrowthAnalyticsWorkspace() {
     const gran = sliceQuery.granularity === "1h" ? "hour" : sliceQuery.granularity === "1w" ? "week" : "day";
     void marketingStore.runSlice({ metric: sliceQuery.metric, groupBy: [sliceQuery.groupBy], granularity: gran });
   }, [s.selectedCampaignId, filters.city, filters.appId, filters.fromDate, filters.toDate, sliceQuery.metric, sliceQuery.groupBy, sliceQuery.granularity]);
+
+  useEffect(() => {
+    let active = true;
+    void marketingStore.api.getSupplyDeficits(filters.city).then((res) => {
+      if (active && res) setSupplyDeficits(res);
+    });
+    return () => {
+      active = false;
+    };
+  }, [filters.city]);
+
+  const handleRefreshDeficits = async () => {
+    setBusy("supply-deficits");
+    try {
+      const res = await marketingStore.api.getSupplyDeficits(filters.city);
+      setSupplyDeficits(res);
+      marketingStore.pushToast("ok", `Loaded ${res?.deficits?.length ?? 0} k≥5 supply deficits`);
+    } catch (err) {
+      marketingStore.pushToast("destructive", err instanceof Error ? err.message : "Failed to load supply deficits");
+    } finally {
+      setBusy(null);
+    }
+  };
 
   const tsData = s.timeseries?.series;
   const tsLabels = collectAlignedLabels([
@@ -706,6 +730,50 @@ export function GrowthAnalyticsWorkspace() {
                 </TableRow>
               );
             })}
+          </DataTable>
+        </div>
+      </section>
+
+      <section className="flex min-w-0 flex-col gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-sm font-semibold text-foreground">Live Supply Deficits & Bandit Multipliers (k ≥ 5)</h2>
+          <Button variant="outline" size="sm" loading={busy === "supply-deficits"} onClick={() => void handleRefreshDeficits()}>
+            Refresh Deficits
+          </Button>
+        </div>
+        {supplyDeficits && Object.keys(supplyDeficits.demandMultipliers ?? {}).length > 0 ? (
+          <div className="flex flex-wrap gap-1.5">
+            {Object.entries(supplyDeficits.demandMultipliers).map(([lane, mult]) => (
+              <span
+                key={lane}
+                className="inline-flex items-center gap-1 rounded border border-border bg-muted/40 px-2 py-0.5 text-xs text-foreground"
+              >
+                <span>{humanize(lane)}</span>
+                <span className="font-mono text-muted-foreground">×{mult.toFixed(2)}</span>
+              </span>
+            ))}
+          </div>
+        ) : null}
+        <div className="overflow-x-auto rounded-md border border-border bg-card">
+          <DataTable
+            columns={[
+              { key: "city", label: "City" },
+              { key: "lane", label: "Desire Lane" },
+              { key: "unmet", label: "Unmet (k≥5)", numeric: true },
+              { key: "urgency", label: "Urgency", numeric: true },
+              { key: "tags", label: "Top Themes" },
+            ]}
+            empty={(supplyDeficits?.deficits?.length ?? 0) === 0 ? "No k ≥ 5 supply deficits reported for current filter." : undefined}
+          >
+            {(supplyDeficits?.deficits ?? []).map((deficit) => (
+              <TableRow key={`${deficit.city}-${deficit.domain}-${deficit.desireLane}`}>
+                <DataCell>{deficit.city.toUpperCase()}</DataCell>
+                <DataCell muted>{humanize(deficit.desireLane)}</DataCell>
+                <DataCell numeric>{deficit.unmetAdultBucket.toLocaleString("en-US")}</DataCell>
+                <DataCell numeric>{deficit.urgencyScore}</DataCell>
+                <DataCell muted>{deficit.topTags.slice(0, 3).join(", ") || "—"}</DataCell>
+              </TableRow>
+            ))}
           </DataTable>
         </div>
       </section>

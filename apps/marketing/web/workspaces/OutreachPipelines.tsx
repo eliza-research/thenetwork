@@ -301,6 +301,7 @@ export function OutreachPipelinesWorkspace() {
   const [vidScript, setVidScript] = useState("");
   const [vidPlatform, setVidPlatform] = useState("tiktok");
   const [vidFtc, setVidFtc] = useState(true);
+  const [vidSponsored, setVidSponsored] = useState(true);
   const [videoLints, setVideoLints] = useState<Record<string, VideoLintResult>>({});
   const [metricsVideo, setMetricsVideo] = useState<VideoAsset | null>(null);
   const [metricsViews, setMetricsViews] = useState("0");
@@ -655,6 +656,7 @@ export function OutreachPipelinesWorkspace() {
     setVidScript("");
     setVidPlatform("tiktok");
     setVidFtc(true);
+    setVidSponsored(true);
     setVideoDialogOpen(true);
   };
 
@@ -665,6 +667,7 @@ export function OutreachPipelinesWorkspace() {
     setVidScript(asset.script);
     setVidPlatform(asset.platform ?? "tiktok");
     setVidFtc(asset.ftcDisclosed);
+    setVidSponsored(Reflect.get(asset, "sponsored") !== false);
     setVideoDialogOpen(true);
   };
 
@@ -683,6 +686,7 @@ export function OutreachPipelinesWorkspace() {
           script: vidScript.trim(),
           platform: vidPlatform,
           ftcDisclosed: vidFtc,
+          sponsored: vidSponsored,
         });
         marketingStore.pushToast("ok", `Updated "${vidTitle.trim()}"`);
       } else {
@@ -694,6 +698,7 @@ export function OutreachPipelinesWorkspace() {
           script: vidScript.trim(),
           platform: vidPlatform,
           ftcDisclosed: vidFtc,
+          sponsored: vidSponsored,
         });
         marketingStore.pushToast("ok", `Created video asset "${vidTitle.trim()}"`);
       }
@@ -1059,6 +1064,11 @@ export function OutreachPipelinesWorkspace() {
                       <div className="text-xs text-muted-foreground">
                         {`${deal.vertical} · ${deal.contactEmail ?? deal.businessPhone ?? "no contact"}`}
                       </div>
+                      {typeof Reflect.get(deal, "auditDueAt") === "string" && String(Reflect.get(deal, "auditDueAt")).length > 0 ? (
+                        <div className="font-mono text-xs text-muted-foreground">
+                          {`Audit due ${String(Reflect.get(deal, "auditDueAt")).slice(0, 10)}`}
+                        </div>
+                      ) : null}
                     </DataCell>
                     <DataCell muted>{humanize(deal.stage)}</DataCell>
                     <DataCell numeric>{formatUsdCents(deal.offeredCents)}</DataCell>
@@ -1189,6 +1199,29 @@ export function OutreachPipelinesWorkspace() {
                         ) : (
                           <StatusMark tone={deal.stage === "closed_lost" ? "destructive" : "ok"} label={humanize(deal.stage)} showLabel />
                         )}
+                        {deal.stage === "contracted" || deal.stage === "kit_shipped" || deal.stage === "live" || deal.stage === "audited" ? (
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            loading={busy === `sync-${deal.id}`}
+                            onClick={() => {
+                              void (async () => {
+                                setBusy(`sync-${deal.id}`);
+                                try {
+                                  await marketingStore.api.syncBdVenue(deal.id);
+                                  marketingStore.pushToast("ok", `Synced ${deal.venueName} to Core venues`);
+                                  await marketingStore.loadWorkspaceData("outreach");
+                                } catch (err) {
+                                  marketingStore.pushToast("destructive", err instanceof Error ? err.message : "Venue sync failed");
+                                } finally {
+                                  setBusy(null);
+                                }
+                              })();
+                            }}
+                          >
+                            Sync Venue
+                          </Button>
+                        ) : null}
                         {deal.stage !== "closed_lost" && deal.stage !== "audited" ? (
                           <Button
                             variant="ghost"
@@ -2294,7 +2327,7 @@ export function OutreachPipelinesWorkspace() {
               <Label htmlFor="vid-script" className="text-xs">Script Dialogue</Label>
               <Textarea id="vid-script" value={vidScript} onChange={(e) => setVidScript(e.target.value)} />
             </div>
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="w-40">
                 <Select aria-label="Video platform" value={vidPlatform} onValueChange={setVidPlatform} className="h-8 text-xs">
                   <SelectItem value="tiktok">TikTok</SelectItem>
@@ -2302,10 +2335,16 @@ export function OutreachPipelinesWorkspace() {
                   <SelectItem value="youtube_shorts">YouTube Shorts</SelectItem>
                 </Select>
               </div>
-              <Label className="text-xs">
-                <Checkbox checked={vidFtc} onCheckedChange={(v) => setVidFtc(v === true)} />
-                FTC #Ad Disclosed
-              </Label>
+              <div className="flex flex-wrap items-center gap-3">
+                <Label className="text-xs">
+                  <Checkbox checked={vidSponsored} onCheckedChange={(v) => setVidSponsored(v === true)} />
+                  Sponsored
+                </Label>
+                <Label className="text-xs">
+                  <Checkbox checked={vidFtc} onCheckedChange={(v) => setVidFtc(v === true)} />
+                  FTC #Ad Disclosed
+                </Label>
+              </div>
             </div>
             <div className="flex justify-end gap-2">
               <Button type="button" variant="outline" size="sm" onClick={() => setVideoDialogOpen(false)}>Cancel</Button>

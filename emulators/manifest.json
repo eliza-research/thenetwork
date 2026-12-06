@@ -19,7 +19,7 @@
         "test/twins/services/external-recs.ts"
       ],
       "status": "unverified",
-      "contractHash": "8f28bd672f67451e7776fc64e2cd2f804c3996d9ef823d8db7e7754ae2612ba9"
+      "contractHash": "e6efd1913f5821cc759937096f09dfaac7742d532cd64ec6ee7ea725053dc90f"
     },
     {
       "service": "agentmail",
@@ -55,7 +55,7 @@
         "packages/mock-services/src/services/apollo.ts"
       ],
       "status": "unverified",
-      "contractHash": "d570c82adaf67678edda24d1d9d8d95c0b5ac676e87a814c616f784ae313abcb"
+      "contractHash": "6004503be98d2c1f4abcdaff0519d208ff037ff73d876b6548c80536cbe9b1d3"
     },
     {
       "service": "arxiv",
@@ -70,7 +70,7 @@
         "packages/mock-services/src/services/discovery.ts"
       ],
       "status": "unverified",
-      "contractHash": "ff3d005f451495005fa29dbf2236cb00b3dfd874292d8afddb784ee3d786a4f9"
+      "contractHash": "57323e31f8ee8f9b4dc5987156aa843587e6976f73fd83a9ee2ecea21e5597af"
     },
     {
       "service": "ashby",
@@ -87,7 +87,7 @@
         "test/twins/services/external-recs.ts"
       ],
       "status": "unverified",
-      "contractHash": "8f28bd672f67451e7776fc64e2cd2f804c3996d9ef823d8db7e7754ae2612ba9"
+      "contractHash": "e6efd1913f5821cc759937096f09dfaac7742d532cd64ec6ee7ea725053dc90f"
     },
     {
       "service": "blooio",
@@ -126,7 +126,7 @@
         "test/twins/services/cf-access.ts"
       ],
       "status": "unverified",
-      "contractHash": "90812b302abc0d3dff0e02380df10a8d6eb31970b26738b5a128f737df290675"
+      "contractHash": "2c5e8753373f6a9b126f22bef30a177c13b97559801c00b4deed74e2e2988bcd"
     },
     {
       "service": "clinicaltrials",
@@ -141,7 +141,7 @@
         "packages/mock-services/src/services/discovery.ts"
       ],
       "status": "unverified",
-      "contractHash": "ff3d005f451495005fa29dbf2236cb00b3dfd874292d8afddb784ee3d786a4f9"
+      "contractHash": "57323e31f8ee8f9b4dc5987156aa843587e6976f73fd83a9ee2ecea21e5597af"
     },
     {
       "service": "dating",
@@ -151,12 +151,11 @@
       "baseUrlEnvs": [
         "MARKETING_MOCK_BASE_URL"
       ],
-      "docsUrl": "https://www.matchgroup.com/",
       "files": [
         "packages/mock-services/src/services/dating.ts"
       ],
       "status": "unverified",
-      "contractHash": "176b844ac94357b11efad14b2c48ec46ab6db0c55df55d9e04d1abbb98f81e1b",
+      "contractHash": "dbe0e85eb598a850e0fa819e8d4b0eb225b9d7c0bddd03c738e9b7c3e1de5b96",
       "notes": "Stateful dating intake twin."
     },
     {
@@ -167,7 +166,6 @@
       "baseUrlEnvs": [
         "MARKETING_MOCK_BASE_URL"
       ],
-      "docsUrl": "https://developer.android.com/tools/adb",
       "files": [
         "packages/mock-services/src/services/devices.ts"
       ],
@@ -191,7 +189,7 @@
         "packages/mock-services/src/services/social.ts"
       ],
       "status": "unverified",
-      "contractHash": "63f4080af4bdf5efca0cde599224df6aede71de88015179372a4f44c5a72cdb8"
+      "contractHash": "d454e11c4677e14825ce3c01758b2c6c992d7145830a7dd49a50f2fbce4e9fbb"
     },
     {
       "service": "dub",
@@ -232,7 +230,7 @@
         "packages/mock-services/src/services/ops.ts"
       ],
       "status": "unverified",
-      "contractHash": "0c1d1f48d1e74cc5ce8c3821eb8a8f15bc5cfe9ea05792d8ac92c74261b5ba3c"
+      "contractHash": "f83253d55ec336baf56f3f92f42a667a7cbc80ec9f5371800e6811a27fd4a9ec"
     },
     {
       "service": "eliza-cloud",
@@ -264,7 +262,6 @@
         "sendgrid",
         "smtp"
       ],
-      "docsUrl": "https://postmarkapp.com/developer",
       "files": [
         "packages/mock-services/src/services/email.ts"
       ],
@@ -292,7 +289,7 @@
         "test/twins/services/external-recs.ts"
       ],
       "status": "unverified",
-      "contractHash": "1d3a4ad990d1aea2c3d7a4843b7a7a1c07d670dbba0d9975231f22d2d9cf9487"
+      "contractHash": "e649919cdc65bfdc618b4af534449ccd7370257b49c0db870554121fc5e83384"
     },
     {
       "service": "exchange",
@@ -302,12 +299,11 @@
       "baseUrlEnvs": [
         "MARKETING_MOCK_BASE_URL"
       ],
-      "docsUrl": "https://www.craigslist.org/about/help/",
       "files": [
         "packages/mock-services/src/services/exchange.ts"
       ],
       "status": "unverified",
-      "contractHash": "12c34e1104866cfcc684b880c62fe4ac47ac8c15edef28779a8f2ec0834604da",
+      "contractHash": "a1a9c932995bff6fc25c27a979a66b43c02662d579cb1e549c418539f0950d25",
       "notes": "Stateful local exchange twin."
     },
     {
@@ -326,7 +322,7 @@
         "packages/mock-services/src/services/ops.ts"
       ],
       "status": "unverified",
-      "contractHash": "0c1d1f48d1e74cc5ce8c3821eb8a8f15bc5cfe9ea05792d8ac92c74261b5ba3c"
+      "contractHash": "f83253d55ec336baf56f3f92f42a667a7cbc80ec9f5371800e6811a27fd4a9ec"
     },
     {
       "service": "github",
@@ -334,14 +330,22 @@
       "provider": "vibestack-custom",
       "baseUrlEnv": "MARKETING_MOCK_BASE_URL",
       "baseUrlEnvs": [
+        "GITHUB_API_BASE_URL",
         "MOCK_SERVICES_URL"
+      ],
+      "envVars": [
+        "GITHUB_TOKEN"
+      ],
+      "aliases": [
+        "github-api"
       ],
       "docsUrl": "https://docs.github.com/en/rest",
       "files": [
-        "packages/mock-services/src/services/discovery.ts"
+        "packages/mock-services/src/services/discovery.ts",
+        "test/twins/services/external-recs.ts"
       ],
       "status": "unverified",
-      "contractHash": "ff3d005f451495005fa29dbf2236cb00b3dfd874292d8afddb784ee3d786a4f9"
+      "contractHash": "075272a490ec1d220b8990eaeb213268a934d69fcf80a02aa419d3422324829e"
     },
     {
       "service": "gmail-web",
@@ -381,7 +385,7 @@
         "packages/mock-services/src/services/ads.ts"
       ],
       "status": "unverified",
-      "contractHash": "b4dc79c2f1ba2cd5c088af28f40d7fe8b3ac095630aa63dd8f727e3de96165a8"
+      "contractHash": "7f5f131bd13fe1aaf1091e1e3495308275103c47f840e56d5958a7fc5c81d38b"
     },
     {
       "service": "google-places",
@@ -397,7 +401,7 @@
         "test/twins/services/venues.ts"
       ],
       "status": "unverified",
-      "contractHash": "aca502a8d96bd85717d74086666149584676210495d4a3456345cac69ec3f626"
+      "contractHash": "0eb1c6a159c019438e8ff02e607c134a73f525580e484f3b6577ae213668970d"
     },
     {
       "service": "greenhouse",
@@ -413,7 +417,7 @@
         "test/twins/services/external-recs.ts"
       ],
       "status": "unverified",
-      "contractHash": "8f28bd672f67451e7776fc64e2cd2f804c3996d9ef823d8db7e7754ae2612ba9"
+      "contractHash": "e6efd1913f5821cc759937096f09dfaac7742d532cd64ec6ee7ea725053dc90f"
     },
     {
       "service": "hedra",
@@ -431,7 +435,7 @@
         "packages/mock-services/src/services/ops.ts"
       ],
       "status": "unverified",
-      "contractHash": "0c1d1f48d1e74cc5ce8c3821eb8a8f15bc5cfe9ea05792d8ac92c74261b5ba3c"
+      "contractHash": "f83253d55ec336baf56f3f92f42a667a7cbc80ec9f5371800e6811a27fd4a9ec"
     },
     {
       "service": "hn-algolia",
@@ -447,7 +451,7 @@
         "test/twins/services/external-recs.ts"
       ],
       "status": "unverified",
-      "contractHash": "4261c98fa8b941df96eb7d6268357466c42c2d599818548a3108f0b46e4e2e7d"
+      "contractHash": "075272a490ec1d220b8990eaeb213268a934d69fcf80a02aa419d3422324829e"
     },
     {
       "service": "indeed",
@@ -460,7 +464,7 @@
         "test/twins/services/external-recs.ts"
       ],
       "status": "unverified",
-      "contractHash": "8f28bd672f67451e7776fc64e2cd2f804c3996d9ef823d8db7e7754ae2612ba9"
+      "contractHash": "e6efd1913f5821cc759937096f09dfaac7742d532cd64ec6ee7ea725053dc90f"
     },
     {
       "service": "instagram",
@@ -478,7 +482,7 @@
         "packages/mock-services/src/services/social.ts"
       ],
       "status": "unverified",
-      "contractHash": "63f4080af4bdf5efca0cde599224df6aede71de88015179372a4f44c5a72cdb8"
+      "contractHash": "d454e11c4677e14825ce3c01758b2c6c992d7145830a7dd49a50f2fbce4e9fbb"
     },
     {
       "service": "kling",
@@ -499,7 +503,7 @@
         "packages/mock-services/src/services/ops.ts"
       ],
       "status": "unverified",
-      "contractHash": "0c1d1f48d1e74cc5ce8c3821eb8a8f15bc5cfe9ea05792d8ac92c74261b5ba3c"
+      "contractHash": "f83253d55ec336baf56f3f92f42a667a7cbc80ec9f5371800e6811a27fd4a9ec"
     },
     {
       "service": "lever",
@@ -515,7 +519,7 @@
         "test/twins/services/external-recs.ts"
       ],
       "status": "unverified",
-      "contractHash": "8f28bd672f67451e7776fc64e2cd2f804c3996d9ef823d8db7e7754ae2612ba9"
+      "contractHash": "e6efd1913f5821cc759937096f09dfaac7742d532cd64ec6ee7ea725053dc90f"
     },
     {
       "service": "linkedin",
@@ -533,7 +537,7 @@
         "packages/mock-services/src/services/social.ts"
       ],
       "status": "unverified",
-      "contractHash": "63f4080af4bdf5efca0cde599224df6aede71de88015179372a4f44c5a72cdb8"
+      "contractHash": "d454e11c4677e14825ce3c01758b2c6c992d7145830a7dd49a50f2fbce4e9fbb"
     },
     {
       "service": "lob",
@@ -551,7 +555,7 @@
         "packages/mock-services/src/services/ops.ts"
       ],
       "status": "unverified",
-      "contractHash": "0c1d1f48d1e74cc5ce8c3821eb8a8f15bc5cfe9ea05792d8ac92c74261b5ba3c"
+      "contractHash": "f83253d55ec336baf56f3f92f42a667a7cbc80ec9f5371800e6811a27fd4a9ec"
     },
     {
       "service": "luma",
@@ -579,7 +583,7 @@
         "test/twins/services/luma.ts"
       ],
       "status": "unverified",
-      "contractHash": "8483e051bf182e4baf14d08dd31e335ef9d442012dbdbec97ff6f10a6787af3a"
+      "contractHash": "07265500d19e7a9cdbe5f7ae486a971526a3326d99ed6e21cd8141e7c173fe8d"
     },
     {
       "service": "meetup",
@@ -600,7 +604,7 @@
         "test/twins/services/meetup.ts"
       ],
       "status": "unverified",
-      "contractHash": "7d8b2647dbd154d7c0b26e002ac2a4e4664fe2df733d085a194250ce8c26f4e0"
+      "contractHash": "ca398824ae82ebefab396d2e352ad851b46698883fdd647d6dcd10ee57c2ed43"
     },
     {
       "service": "meta-ads",
@@ -621,7 +625,7 @@
         "packages/mock-services/src/services/ads.ts"
       ],
       "status": "unverified",
-      "contractHash": "b4dc79c2f1ba2cd5c088af28f40d7fe8b3ac095630aa63dd8f727e3de96165a8"
+      "contractHash": "7f5f131bd13fe1aaf1091e1e3495308275103c47f840e56d5958a7fc5c81d38b"
     },
     {
       "service": "openai",
@@ -658,7 +662,7 @@
         "packages/mock-services/src/services/discovery.ts"
       ],
       "status": "unverified",
-      "contractHash": "ff3d005f451495005fa29dbf2236cb00b3dfd874292d8afddb784ee3d786a4f9"
+      "contractHash": "57323e31f8ee8f9b4dc5987156aa843587e6976f73fd83a9ee2ecea21e5597af"
     },
     {
       "service": "openstreetmap",
@@ -675,7 +679,7 @@
         "packages/mock-services/src/services/tiles.ts"
       ],
       "status": "unverified",
-      "contractHash": "20d64892244698ff968da3a02c500cde6318281ed06b1ecac6cd8f5118cfeb63",
+      "contractHash": "6d98e2c5c74ee2186ddd8a18e211b8a208e281130b3c6d26858fa63ffb8ce3ef",
       "notes": "Observatory map tile layer served from local offline SVG tiles (/api/tiles/:z/:x/:y.svg) in Game/dev/offline mode."
     },
     {
@@ -693,7 +697,7 @@
         "test/twins/services/external-recs.ts"
       ],
       "status": "unverified",
-      "contractHash": "1d3a4ad990d1aea2c3d7a4843b7a7a1c07d670dbba0d9975231f22d2d9cf9487"
+      "contractHash": "e649919cdc65bfdc618b4af534449ccd7370257b49c0db870554121fc5e83384"
     },
     {
       "service": "printful",
@@ -711,7 +715,7 @@
         "packages/mock-services/src/services/ops.ts"
       ],
       "status": "unverified",
-      "contractHash": "0c1d1f48d1e74cc5ce8c3821eb8a8f15bc5cfe9ea05792d8ac92c74261b5ba3c"
+      "contractHash": "f83253d55ec336baf56f3f92f42a667a7cbc80ec9f5371800e6811a27fd4a9ec"
     },
     {
       "service": "propublica",
@@ -726,7 +730,7 @@
         "packages/mock-services/src/services/discovery.ts"
       ],
       "status": "unverified",
-      "contractHash": "ff3d005f451495005fa29dbf2236cb00b3dfd874292d8afddb784ee3d786a4f9"
+      "contractHash": "57323e31f8ee8f9b4dc5987156aa843587e6976f73fd83a9ee2ecea21e5597af"
     },
     {
       "service": "public-events",
@@ -753,7 +757,7 @@
         "test/twins/services/public-events.ts"
       ],
       "status": "unverified",
-      "contractHash": "0bfaefd0f5baa1a6a319541c1d6d115a3b9f3af01d4e5a8fc5218a28bd2a1cc5"
+      "contractHash": "6351491b3ac331484fc05b89f80dce8ed010a00504973333d3351bcf0cc72ce1"
     },
     {
       "service": "r2",
@@ -800,7 +804,7 @@
         "packages/mock-services/src/services/social.ts"
       ],
       "status": "unverified",
-      "contractHash": "74986d5b6e9c944c00e397a6d6759018caf858b56516a69910e40e88f9f60fff"
+      "contractHash": "f734bdf2c60a2bf13c53fa83118ea5d83adb759b825fab68101eab1c30fd9ab3"
     },
     {
       "service": "rentahuman",
@@ -808,6 +812,7 @@
       "provider": "vibestack-custom",
       "baseUrlEnv": "MARKETING_MOCK_BASE_URL",
       "baseUrlEnvs": [
+        "RENTAHUMAN_API_BASE_URL",
         "MOCK_SERVICES_URL"
       ],
       "envVars": [
@@ -815,15 +820,17 @@
         "RENTAHUMAN_WEBHOOK_SECRET"
       ],
       "aliases": [
-        "rentahuman-mcp"
+        "rentahuman-mcp",
+        "rentahuman-api"
       ],
       "docsUrl": "https://rentahuman.ai/",
       "files": [
         "packages/mock-services/src/services/ops.ts",
-        "packages/mock-services/src/services/rentahuman.ts"
+        "packages/mock-services/src/services/rentahuman.ts",
+        "test/twins/services/external-recs.ts"
       ],
       "status": "unverified",
-      "contractHash": "35a08cad7b16d6f01bf3eec7d782e936c216b63ab83e764cacb41884829f34b4"
+      "contractHash": "c1416a8bf4c0da181f2a7fdf2cd0a5a17097abf9d61241b554bcf5ccc6ef60a8"
     },
     {
       "service": "resend",
@@ -857,7 +864,7 @@
         "packages/mock-services/src/services/discovery.ts"
       ],
       "status": "unverified",
-      "contractHash": "ff3d005f451495005fa29dbf2236cb00b3dfd874292d8afddb784ee3d786a4f9"
+      "contractHash": "57323e31f8ee8f9b4dc5987156aa843587e6976f73fd83a9ee2ecea21e5597af"
     },
     {
       "service": "stripe",
@@ -923,7 +930,7 @@
         "test/twins/services/external-recs.ts"
       ],
       "status": "unverified",
-      "contractHash": "8f28bd672f67451e7776fc64e2cd2f804c3996d9ef823d8db7e7754ae2612ba9"
+      "contractHash": "e6efd1913f5821cc759937096f09dfaac7742d532cd64ec6ee7ea725053dc90f"
     },
     {
       "service": "thumbtack",
@@ -943,7 +950,7 @@
         "test/twins/services/external-recs.ts"
       ],
       "status": "unverified",
-      "contractHash": "8f28bd672f67451e7776fc64e2cd2f804c3996d9ef823d8db7e7754ae2612ba9"
+      "contractHash": "e6efd1913f5821cc759937096f09dfaac7742d532cd64ec6ee7ea725053dc90f"
     },
     {
       "service": "tiktok",
@@ -967,7 +974,7 @@
         "packages/mock-services/src/services/social.ts"
       ],
       "status": "unverified",
-      "contractHash": "66ac832a39a66d76717c910e09bd64e31d864829d6d19fb5787d1f4d609fab95"
+      "contractHash": "e7c401353b0f244284016671703b8dbb4173a8849fd902968539c29025a1dcb3"
     },
     {
       "service": "tremendous",
@@ -990,7 +997,7 @@
         "packages/mock-services/src/services/ops.ts"
       ],
       "status": "unverified",
-      "contractHash": "0c1d1f48d1e74cc5ce8c3821eb8a8f15bc5cfe9ea05792d8ac92c74261b5ba3c"
+      "contractHash": "f83253d55ec336baf56f3f92f42a667a7cbc80ec9f5371800e6811a27fd4a9ec"
     },
     {
       "service": "turnstile",
@@ -1012,7 +1019,7 @@
         "test/twins/services/turnstile.ts"
       ],
       "status": "unverified",
-      "contractHash": "23f8395aa4975d4be85309ca6c00bbefe93cbb41e94ac103c3284d269b33356e"
+      "contractHash": "77fb11a8f8abacf74d599067611a05609f284252ba5b38b50b77f160ab1be741"
     },
     {
       "service": "twilio",
@@ -1031,6 +1038,30 @@
       "contractHash": "f5ea7c1278f224323bbc1b9302bd151ad62b7a7024a9afe4fa8f0e4e52e8c926"
     },
     {
+      "service": "upwork",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "UPWORK_API_BASE_URL",
+      "baseUrlEnvs": [
+        "MOCK_SERVICES_URL"
+      ],
+      "envVars": [
+        "UPWORK_API_TOKEN"
+      ],
+      "aliases": [
+        "upwork-api",
+        "contra"
+      ],
+      "docsUrl": "https://www.upwork.com/developer/documentation/graphql/api/docs/index.html",
+      "files": [
+        "packages/mock-services/src/services/upwork.ts",
+        "packages/mock-services/src/seeds/growth.ts",
+        "test/twins/services/external-recs.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "e7aebbdfeb8abf2c7d04e4fbe4da5e5d92c97477c932fe3fcef7f86a1e810766"
+    },
+    {
       "service": "wda",
       "kind": "custom",
       "provider": "vibestack-custom",
@@ -1038,7 +1069,6 @@
       "baseUrlEnvs": [
         "MARKETING_MOCK_BASE_URL"
       ],
-      "docsUrl": "https://appium.github.io/appium-xcuitest-driver/latest/reference/wda/",
       "files": [
         "packages/mock-services/src/services/wda.ts"
       ],
@@ -1063,7 +1093,7 @@
         "test/twins/services/webhooks-sink.ts"
       ],
       "status": "unverified",
-      "contractHash": "e7e43c3534bd8db03eaaee2287552de74b3ca6a9c8ea14d73bdbf2444894a77b"
+      "contractHash": "7361af03321771bf8627454fe090ce6a5abf860b05b4b31fced4edf6946c9221"
     },
     {
       "service": "work-comms",
@@ -1088,7 +1118,7 @@
         "test/twins/services/work-comms.ts"
       ],
       "status": "unverified",
-      "contractHash": "fc76d173b02b30bdae364eca9a619b23054d9c1b9f9b148832586fa0bbf61114",
+      "contractHash": "40051847a9cad3f6ee2b0d5cbc4baf01e21405be80b8b404c7020cb3aa62b28b",
       "notes": "Stateful work-intro email and video-meeting twin."
     },
     {
@@ -1127,7 +1157,32 @@
         "packages/mock-services/src/services/social.ts"
       ],
       "status": "unverified",
-      "contractHash": "66ac832a39a66d76717c910e09bd64e31d864829d6d19fb5787d1f4d609fab95"
+      "contractHash": "e7c401353b0f244284016671703b8dbb4173a8849fd902968539c29025a1dcb3"
+    },
+    {
+      "service": "ycombinator",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "YC_API_BASE_URL",
+      "baseUrlEnvs": [
+        "MOCK_SERVICES_URL"
+      ],
+      "envVars": [
+        "YC_API_TOKEN"
+      ],
+      "aliases": [
+        "yc",
+        "yc-api",
+        "workatastartup"
+      ],
+      "docsUrl": "https://www.workatastartup.com/",
+      "files": [
+        "packages/mock-services/src/services/yc.ts",
+        "packages/mock-services/src/seeds/growth.ts",
+        "test/twins/services/external-recs.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "5080c61a1da266355e4561c41a4d3cd629023b52ef805c2b1f11befb5f32fa32"
     },
     {
       "service": "yelp",
@@ -1151,7 +1206,7 @@
         "test/twins/services/venues.ts"
       ],
       "status": "unverified",
-      "contractHash": "aca502a8d96bd85717d74086666149584676210495d4a3456345cac69ec3f626"
+      "contractHash": "0eb1c6a159c019438e8ff02e607c134a73f525580e484f3b6577ae213668970d"
     },
     {
       "service": "youtube",
@@ -1163,10 +1218,11 @@
       ],
       "docsUrl": "https://developers.google.com/youtube/v3",
       "files": [
-        "packages/mock-services/src/services/discovery.ts"
+        "packages/mock-services/src/services/discovery.ts",
+        "packages/mock-services/src/services/social.ts"
       ],
       "status": "unverified",
-      "contractHash": "ff3d005f451495005fa29dbf2236cb00b3dfd874292d8afddb784ee3d786a4f9"
+      "contractHash": "de9f8fbeb422fafc551d2484291bd08c124adc5136b8644d1bf494e7d8a600d3"
     }
   ],
   "ignoredServices": [
@@ -1187,13 +1243,12 @@
     "peon",
     "perplexity",
     "resy",
-    "slop",
-    "ycombinator"
+    "slop"
   ],
   "ignoredFiles": [
     "apps/marketing/src/city-registry.ts",
     "packages/core/src/exchange.ts",
     "packages/platform/src/external-recs/local-exchange.ts"
   ],
-  "notes": "Canonical deduplicated manifest (61 entries, zero alias overlaps). apps/marketing/src/city-registry.ts is in ignoredFiles because it stores static local vendor/agency directory URLs; live open-data connector URLs referenced from it (e.g. data.austintexas.gov) are rewritten to /discovery/opendata/:city under MOCK_SERVICES_URL/MARKETING_MOCK_BASE_URL."
+  "notes": "Canonical deduplicated manifest (63 entries, zero alias overlaps). apps/marketing/src/city-registry.ts is in ignoredFiles because it stores static local vendor/agency directory URLs; live open-data connector URLs referenced from it (e.g. data.austintexas.gov) are rewritten to /discovery/opendata/:city under MOCK_SERVICES_URL/MARKETING_MOCK_BASE_URL."
 }

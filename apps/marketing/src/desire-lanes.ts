@@ -8,11 +8,17 @@ export type CoreDesireLaneId =
 
 export type ExtensibleDesireLaneId =
   | "cofounder_venture"
+  | "peon_gigs"
   | "investors_patrons"
   | "mentorship_mastery"
   | "creative_collab"
   | "sport_wellness_crew"
   | "shared_living_home"
+  | "local_items_exchange"
+  | "local_services"
+  | "local_rentals_share"
+  | "community_classes_events"
+  | "community_volunteers"
   | "travel_expedition"
   | "bespoke_irl_experience";
 
@@ -71,11 +77,17 @@ export const CORE_DESIRE_LANES: readonly CoreDesireLaneId[] = [
 
 export const EXTENSIBLE_DESIRE_LANES: readonly ExtensibleDesireLaneId[] = [
   "cofounder_venture",
+  "peon_gigs",
   "investors_patrons",
   "mentorship_mastery",
   "creative_collab",
   "sport_wellness_crew",
   "shared_living_home",
+  "local_items_exchange",
+  "local_services",
+  "local_rentals_share",
+  "community_classes_events",
+  "community_volunteers",
   "travel_expedition",
   "bespoke_irl_experience",
 ] as const;
@@ -197,7 +209,8 @@ const BUILTIN_DESIRE_LANES: readonly DesireLaneSpec[] = [
       "researcher",
       "professor",
       "executive",
-      "philanthrop",
+      "philanthropist",
+      "philanthropy",
       "museum",
       "nonprofit",
     ],
@@ -421,6 +434,161 @@ const BUILTIN_DESIRE_LANES: readonly DesireLaneSpec[] = [
     ],
     preferredAgentPersonas: ["operator", "venn"],
   },
+  {
+    id: "peon_gigs",
+    label: "Peon Short-Term Gigs",
+    humanPromise: "Fast, vetted local sprints, event staff shifts, and paid short-term contract gigs with real operators.",
+    launchStatus: "extensible_ready",
+    defaultAppId: "peon",
+    compatibleAppIds: ["peon", "ntwrk"],
+    airGapGroup: "economic_work",
+    minMemberAge: 18,
+    minPaidMarketingAge: 18,
+    teenEligible: false,
+    outcomeMetric: "warm_intro_or_hire_accepted",
+    t3OutcomeWeight: 2.8,
+    pitchHook: "Skip flaky gig boards—take one verified local sprint or day-rate shift with a real team.",
+    discoveryKeywords: [
+      "gig",
+      "gigs",
+      "short-term",
+      "day rate",
+      "hourly gig",
+      "side hustle",
+      "event staff",
+      "design sprint",
+      "dev contract",
+      "photo shoot",
+    ],
+    preferredAgentPersonas: ["peon", "operator"],
+  },
+  {
+    id: "local_items_exchange",
+    label: "Local Items Exchange",
+    humanPromise: "Trusted neighborhood buy/sell, swaps, free curb finds, and spare event tickets with real local people.",
+    launchStatus: "extensible_ready",
+    defaultAppId: "ntwrk",
+    compatibleAppIds: ["ntwrk"],
+    airGapGroup: "social_general",
+    minMemberAge: 18,
+    minPaidMarketingAge: 18,
+    teenEligible: false,
+    outcomeMetric: "collab_or_crew_formed",
+    t3OutcomeWeight: 2.2,
+    pitchHook: "Trade furniture, gear, or spare tickets with real neighbors instead of Craigslist ghosts.",
+    discoveryKeywords: [
+      "buy sell",
+      "swap",
+      "barter",
+      "free item",
+      "spare ticket",
+      "spare seat",
+      "furniture",
+      "used bike",
+    ],
+    preferredAgentPersonas: ["operator", "venn"],
+  },
+  {
+    id: "local_services",
+    label: "Local Adult Services",
+    humanPromise: "Trusted adult neighborhood help for moving, tutoring, handyman fixes, repairs, and skill swaps.",
+    launchStatus: "extensible_ready",
+    defaultAppId: "ntwrk",
+    compatibleAppIds: ["ntwrk", "peon"],
+    airGapGroup: "economic_work",
+    minMemberAge: 18,
+    minPaidMarketingAge: 18,
+    teenEligible: false,
+    outcomeMetric: "warm_intro_or_hire_accepted",
+    t3OutcomeWeight: 2.5,
+    pitchHook: "Get a vouched local pro for moving, tutoring, or repairs without lead-gen spam.",
+    discoveryKeywords: [
+      "handyman",
+      "moving help",
+      "furniture assembly",
+      "tutor",
+      "tutoring",
+      "lessons",
+      "pet sitting",
+      "repair",
+    ],
+    preferredAgentPersonas: ["peon", "operator"],
+  },
+  {
+    id: "local_rentals_share",
+    label: "Local Rentals & Gear Share",
+    humanPromise: "Borrow or split camera lenses, tools, rehearsal studios, projectors, and court time locally.",
+    launchStatus: "extensible_ready",
+    defaultAppId: "ntwrk",
+    compatibleAppIds: ["ntwrk"],
+    airGapGroup: "social_general",
+    minMemberAge: 18,
+    minPaidMarketingAge: 18,
+    teenEligible: false,
+    outcomeMetric: "collab_or_crew_formed",
+    t3OutcomeWeight: 2.2,
+    pitchHook: "Share studio hours, lenses, or tools with vetted neighbors instead of paying retail rental markups.",
+    discoveryKeywords: [
+      "tool library",
+      "camera lens",
+      "camera gear",
+      "studio space",
+      "rehearsal space",
+      "projector",
+      "court split",
+      "gear share",
+    ],
+    preferredAgentPersonas: ["operator", "venn"],
+  },
+  {
+    id: "community_classes_events",
+    label: "Community Classes & Events",
+    humanPromise: "All-ages public workshops, library talks, sketch walks, and neighborhood classes.",
+    launchStatus: "extensible_ready",
+    defaultAppId: "friends",
+    compatibleAppIds: ["friends", "ntwrk"],
+    airGapGroup: "social_general",
+    minMemberAge: 13,
+    minPaidMarketingAge: 18,
+    teenEligible: true,
+    outcomeMetric: "friend_hangout_attended",
+    t3OutcomeWeight: 2.4,
+    pitchHook: "Show up to a neighborhood workshop, lecture, or sketch walk with people who actually live nearby.",
+    discoveryKeywords: [
+      "workshop",
+      "parks event",
+      "library event",
+      "sketch walk",
+      "public lecture",
+      "all ages",
+      "community class",
+    ],
+    preferredAgentPersonas: ["venn"],
+  },
+  {
+    id: "community_volunteers",
+    label: "Community Volunteering",
+    humanPromise: "All-ages local park cleanups, food pantries, and neighborhood civic volunteer crews.",
+    launchStatus: "extensible_ready",
+    defaultAppId: "friends",
+    compatibleAppIds: ["friends", "ntwrk"],
+    airGapGroup: "social_general",
+    minMemberAge: 13,
+    minPaidMarketingAge: 18,
+    teenEligible: true,
+    outcomeMetric: "friend_hangout_attended",
+    t3OutcomeWeight: 2.4,
+    pitchHook: "Join a Saturday park cleanup or food pantry crew and leave with three real neighbors.",
+    discoveryKeywords: [
+      "volunteer",
+      "volunteering",
+      "park cleanup",
+      "food pantry",
+      "community service",
+      "civic volunteer",
+    ],
+    preferredAgentPersonas: ["venn"],
+  },
 ] as const;
 
 const LANE_SLUG_PATTERN = /^[a-z0-9][a-z0-9_-]{1,47}$/;
@@ -515,29 +683,79 @@ export function canShareDesireData(laneA: string, laneB: string): boolean {
   return true;
 }
 
+export type DesireSide = "supply" | "demand" | "both";
+
 export interface InferredDesireResult {
   readonly primaryDesireLane: DesireLaneId;
   readonly desireLanes: readonly DesireLaneId[];
   readonly defaultAppId: BrandAppId;
 }
 
-export function inferDesireLanesFromText(
+export interface ClassifiedDesireResult extends InferredDesireResult {
+  readonly side: DesireSide;
+  readonly confidence: number;
+  readonly matchedKeywords: readonly string[];
+}
+
+const DESIRE_KEYWORD_RE_CACHE = new Map<string, RegExp>();
+
+export function matchesDesireKeyword(text: string, keyword: string): boolean {
+  const kw = keyword.trim().toLowerCase();
+  if (!kw) return false;
+  let re = DESIRE_KEYWORD_RE_CACHE.get(kw);
+  if (!re) {
+    const escaped = kw.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const suffix = kw.length >= 5 && /^[a-z]+$/.test(kw) ? "(?:s|es|ing|ed)?" : "";
+    re = new RegExp(`(?<![a-z0-9])${escaped}${suffix}(?![a-z0-9])`, "i");
+    DESIRE_KEYWORD_RE_CACHE.set(kw, re);
+  }
+  return re.test(text);
+}
+
+const SUPPLY_SIDE_PATTERNS: readonly RegExp[] = [
+  /\b(?:hiring|we(?:'re|\s+are)\s+hiring|seeking\s+(?:a\s+)?(?:cofounder|co-founder|engineer|designer|developer|contractor|talent|guests|members|volunteers|attendees))\b/i,
+  /\b(?:hosting|organizing|running\s+a\s+(?:dinner|salon|club|meetup|workshop)|open\s+spots?|spots?\s+available|seats?\s+open)\b/i,
+  /\b(?:offering|available\s+for\s+(?:hire|freelance|contract|gigs|mentoring)|for\s+sale|selling|lending|renting\s+out|subletting)\b/i,
+  /\b(?:who(?:'s|\s+is)\s+hiring|angel\s+investing|writing\s+checks)\b/i,
+];
+
+const DEMAND_SIDE_PATTERNS: readonly RegExp[] = [
+  /\b(?:looking\s+for|searching\s+for|anyone\s+know|need\s+(?:a|an|help|recommendations?)|iso\b|want\s+to\s+(?:meet|join|find|hire|learn))\b/i,
+  /\b(?:just\s+moved\s+to|new\s+(?:in|to)\s+(?:town|the\s+city|nyc|sf|la|boston|austin|chicago|seattle|london)|trying\s+to\s+make\s+friends)\b/i,
+  /\b(?:who\s+wants\s+to\s+be\s+hired|open\s+to\s+(?:work|roles|opportunities|gigs|intros)|laid\s+off|job\s+hunt(?:ing)?)\b/i,
+  /\b(?:tired\s+of\s+(?:hinge|bumble|tinder|dating\s+apps)|looking\s+to\s+date|single\s+in)\b/i,
+];
+
+function scoreDesireText(
   text: string,
   fallbackLane: DesireLaneId = "elite_serendipity",
-): InferredDesireResult {
+): {
+  readonly primary: DesireLaneSpec;
+  readonly desireLanes: readonly DesireLaneId[];
+  readonly topHits: number;
+  readonly matchedKeywords: readonly string[];
+} {
   const hay = text.toLowerCase();
-  const scored: Array<{ spec: DesireLaneSpec; hits: number; coreBoost: number }> = [];
+  const scored: Array<{
+    spec: DesireLaneSpec;
+    hits: number;
+    coreBoost: number;
+    matchedKeywords: string[];
+  }> = [];
 
   for (const spec of registry.values()) {
-    let hits = 0;
+    const matchedKeywords: string[] = [];
     for (const kw of spec.discoveryKeywords) {
-      if (hay.includes(kw)) hits += 1;
+      if (matchesDesireKeyword(hay, kw)) {
+        matchedKeywords.push(kw);
+      }
     }
-    if (hits > 0) {
+    if (matchedKeywords.length > 0) {
       scored.push({
         spec,
-        hits,
+        hits: matchedKeywords.length,
         coreBoost: spec.launchStatus === "launch_core" ? 1 : 0,
+        matchedKeywords,
       });
     }
   }
@@ -545,9 +763,10 @@ export function inferDesireLanesFromText(
   if (scored.length === 0) {
     const fb = getDesireLane(fallbackLane) ?? requireDesireLane("elite_serendipity");
     return {
-      primaryDesireLane: fb.id,
+      primary: fb,
       desireLanes: [fb.id],
-      defaultAppId: fb.defaultAppId,
+      topHits: 0,
+      matchedKeywords: [],
     };
   }
 
@@ -560,8 +779,50 @@ export function inferDesireLanesFromText(
   const primary = scored[0].spec;
   const desireLanes = scored.slice(0, 3).map((item) => item.spec.id);
   return {
-    primaryDesireLane: primary.id,
+    primary,
     desireLanes,
-    defaultAppId: primary.defaultAppId,
+    topHits: scored[0].hits,
+    matchedKeywords: scored[0].matchedKeywords,
+  };
+}
+
+export function inferDesireLanesFromText(
+  text: string,
+  fallbackLane: DesireLaneId = "elite_serendipity",
+): InferredDesireResult {
+  const scored = scoreDesireText(text, fallbackLane);
+  return {
+    primaryDesireLane: scored.primary.id,
+    desireLanes: scored.desireLanes,
+    defaultAppId: scored.primary.defaultAppId,
+  };
+}
+
+export function classifyDesireAndSide(
+  text: string,
+  fallbackLane: DesireLaneId = "elite_serendipity",
+): ClassifiedDesireResult {
+  const scored = scoreDesireText(text, fallbackLane);
+  const supplyHits = SUPPLY_SIDE_PATTERNS.filter((re) => re.test(text)).length;
+  const demandHits = DEMAND_SIDE_PATTERNS.filter((re) => re.test(text)).length;
+  const side: DesireSide =
+    supplyHits > 0 && demandHits > 0
+      ? "both"
+      : supplyHits > 0
+        ? "supply"
+        : demandHits > 0
+          ? "demand"
+          : "both";
+  const confidence =
+    scored.topHits === 0
+      ? 0.25
+      : Math.min(0.98, Number((0.45 + scored.topHits * 0.16 + (supplyHits + demandHits > 0 ? 0.12 : 0)).toFixed(2)));
+  return {
+    primaryDesireLane: scored.primary.id,
+    desireLanes: scored.desireLanes,
+    defaultAppId: scored.primary.defaultAppId,
+    side,
+    confidence,
+    matchedKeywords: scored.matchedKeywords,
   };
 }

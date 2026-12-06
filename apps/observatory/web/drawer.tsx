@@ -60,9 +60,9 @@ export function navOf(s: typeof store): ConsoleNav {
   return s.nav();
 }
 
-const panels: Record<NavTab, () => ReactNode> = {
+const panels: Record<NavTab, (app: string) => ReactNode> = {
   ReviewTab: () => <ReviewQueue />, FeedTab: () => <Feed />, PipelineTab: () => <Pipeline />, RequestsTab: () => <Requests />, EngineTab: () => <Engine />,
-  SafetyTab: () => <Safety />, MetricsTab: () => <Metrics />, LabTab: () => <Lab />, ConfigTab: () => <Config />, GameTab: () => <Game />,
+  SafetyTab: () => <Safety />, MetricsTab: () => <Metrics />, LabTab: () => <Lab />, ConfigTab: app => <Config key={app} />, GameTab: () => <Game />,
 };
 
 /**
@@ -89,7 +89,7 @@ export function Drawer() {
       onChooseTab={tab => { if (canChooseTab(nav, tab)) save(chooseTab(nav, tab)); }}
       onToggleDrawer={() => { if (canToggleDrawer(nav)) save(toggleDrawer(nav)); }}
     >
-      {panels[tabNow(nav)]()}
+      {panels[tabNow(nav)](s.app)}
     </DrawerTabs>
   );
 }
@@ -456,7 +456,7 @@ function Safety() {
           </InspectorSection>}
         </div>
       )}
-      {canSafety && <SafetyCases />}
+      {canSafety && <SafetyCases key={s.app} />}
     </div>
   );
 }

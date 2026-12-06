@@ -38,7 +38,7 @@ import { cofounderIntentObjective } from "../../core/src/generated/cofounderInte
 import { lateArrivalRosterReady, lateArrivalText, lateArrivalWindow } from "../../core/src/generated/groupLateArrival.ts";
 import { bookingNoticeReceived, canResolveAttendance, feedbackDelayMs, meetingFeedbackCandidate, restoreAttendance, settlementDelayDays, settlementDelayMs } from "../../core/src/generated/meetingSettlement.ts";
 import { isLateArrivalPairBooking, parseLateArrivalDeliveryId } from "../src/group-late-arrival.ts";
-import { rescheduleOfferKey, RESCHEDULE_QUEUE_PREFIX } from "../src/rescheduling.ts";
+import { bookedUpdateKey, rescheduleOfferKey, RESCHEDULE_QUEUE_PREFIX } from "../src/rescheduling.ts";
 import { standingIntentLive } from "../../core/src/standing-intent.ts";
 import { standingEvidenceKey } from "@thenetwork/engine/src/match/standing.ts";
 import { buildWorld, localEmbed, resolveConfig, type EngineConfigInput } from "@thenetwork/engine";
@@ -163,6 +163,11 @@ interface BookingConsent {
   confirmed?: readonly MemberId[];
 }
 
+/** Maps a Network send to its OutboundQueue MessageKind (SD-475 / spec/models/safety_trust.md outboundKind). */
+export function runtimeOutboundKind(reply: boolean, causal: boolean, replyingTo: boolean, safety: boolean, proactive: boolean): "reply" | "safety" | "proactive" | "transactional" {
+  return reply && (causal || replyingTo) ? "reply" : safety ? "safety" : proactive ? "proactive" : "transactional";
+}
+
 /** What one unit of work produced. Written in the save transaction, then delivered. */
 export interface Unit {
   inbound?: Row;
@@ -210,6 +215,21 @@ export interface Unit {
 type StatedAge = { memberId: MemberId; age: number; birthDate?: number };
 const newUnit = (): Unit => ({ standingIntents: [], sends: [], events: [], blocks: [], runs: [], capital: [], optOut: new Map(), forget: new Set(), collected: new Set(), postings: [], gigPostings: [], structuredTags: [], ages: [], minorSignals: [], teenBars: [], teenPairs: [], venueVisits: [], venueRejections: [], venueHolds: [], meetupArrivals: [], reliability: [], pendingWorkIntros: [], pendingVenueHoldPivots: [] });
 
+export type LifecycleMilestoneKind =
+  | "onboarding_completed"
+  | "first_proposal_received"
+  | "first_match_accepted"
+  | "irl_meeting_confirmed"
+  | "second_meetup_retained";
+
+export interface LifecycleMilestoneEvent {
+  readonly kind: LifecycleMilestoneKind;
+  readonly memberId: MemberId;
+  readonly city: string;
+  readonly at: number;
+  readonly dedupeKey: string;
+}
+
 export interface RuntimeHost {
   sql: SQL;
   meetup?: PgMeetupStore;
@@ -246,6 +266,8 @@ export interface RuntimeHost {
   notificationClaimCurrent?(tx: SQL, row: QueueRow): Promise<boolean>;
   /** After a tick that ran on this instance (the review SLA alerts, the weekly bias monitor). Errors are logged; the tick still counts. */
   afterTick?(rt: NetworkRuntime): Promise<void>;
+  /** After a committed unit produces adult T3 lifecycle milestones (hashed attribution webhook). */
+  onLifecycleMilestone?(rt: NetworkRuntime, event: LifecycleMilestoneEvent): Promise<void>;
 }
 
 export interface RuntimeOptions {
@@ -335,6 +357,8 @@ export class NetworkRuntime {
   private flushingWorkIntros = false;
   private pendingVenueHoldPivots: Array<{ oppId: string; failedVenueId: string; backupVenueId: string }> = [];
   private flushingVenueHoldPivots = false;
+  private pendingLifecycleMilestones: LifecycleMilestoneEvent[] = [];
+  private flushingLifecycleMilestones = false;
   private coldStartLinks = new Map<string, readonly string[]>();
   lastTick?: { at: number; ran: boolean };
 
@@ -1477,7 +1501,7 @@ export class NetworkRuntime {
         const oppId = meta.proposalId ?? meta.probe?.key;
         const cofounderContact = !!oppId && this.net.opps.get(oppId)?.lane === "Cofounder"
           && (meta.type === "probe" || meta.type === "scheduling" || meta.type === "proposal");
-        const id = cofounderContact ? (meta.type === "proposal" || baseId.startsWith(RESCHEDULE_QUEUE_PREFIX)
+        const id = cofounderContact ? (meta.type === "proposal" || bookedUpdateKey(baseId)
           ? cofounderRevealDeliveryId(baseId) : `${cofounderDeliveryIdPrefix}probe:${baseId}`)
           : meta.privateInviteVouch && !meta.approvedInviteLink ? `invite-vouch:${baseId}` : baseId;
         const turn = this.host.inboundTurn?.();
@@ -1499,7 +1523,8 @@ export class NetworkRuntime {
           id, memberId, to: this.memberToAddr.get(memberId), body,
           // "reply" only when the Network says so (send(): never a proactive send, a growth ask, a
           // re-engagement or a check-in), so the queue's quiet hours and caps still apply to those.
-          kind: o?.reply && (causal || this.replyingTo === memberId) ? "reply" : meta.proactive ? "proactive" : "transactional",
+          // "safety" keeps hold and safety notices outside quiet hours and caps even outside a turn.
+          kind: runtimeOutboundKind(!!o?.reply, causal, this.replyingTo === memberId, !!meta.safety, !!meta.proactive),
           // A probe names its opportunity only in meta.probe (anonymous to the member); the row links it either way.
           ...(meta.invitationJoins ? { invitationJoins: meta.invitationJoins } : {}),
           ...(type === "proposal" && meta.booked && meta.participants?.length ? { bookingRoster: [...meta.participants] } : {}),
@@ -1964,6 +1989,68 @@ export class NetworkRuntime {
       app_id: app, id: e.id, type: e.type, member_id: (e as { member?: string }).member ?? null, t: new Date(e.t), event: e,
     }));
     for (let i = 0; i < capital.length; i += 500) await tx`insert into network.capital_events ${tx(capital.slice(i, i + 500))} on conflict (app_id, id) do nothing`;
+    if (this.host.onLifecycleMilestone) {
+      const adultEligible = (id: MemberId): boolean => {
+        if (!ok(id)) return false;
+        try {
+          const m = this.net.member(id);
+          return Boolean(m && !this.net.ageInDoubt(id) && (m.age === undefined || m.age >= 18));
+        } catch {
+          return false;
+        }
+      };
+      for (const ev of u.capital) {
+        if (ev.type === "member_activated" && adultEligible(ev.member)) {
+          this.pendingLifecycleMilestones.push({
+            kind: "onboarding_completed",
+            memberId: ev.member,
+            city: this.city,
+            at: ev.t,
+            dedupeKey: `t3:onboarding:${app}:${ev.member}`,
+          });
+        } else if (ev.type === "plan_accepted" && adultEligible(ev.member)) {
+          this.pendingLifecycleMilestones.push({
+            kind: "first_match_accepted",
+            memberId: ev.member,
+            city: this.city,
+            at: ev.t,
+            dedupeKey: `t3:accepted:${app}:${ev.member}:${ev.planId}`,
+          });
+        } else if (ev.type === "plan_attended" && adultEligible(ev.member)) {
+          const attendedCount = this.capital.ledger.internalEntries(ev.member).filter(e => e.category === "attendance").length;
+          const kind: LifecycleMilestoneKind = attendedCount >= 2 ? "second_meetup_retained" : "irl_meeting_confirmed";
+          this.pendingLifecycleMilestones.push({
+            kind,
+            memberId: ev.member,
+            city: this.city,
+            at: ev.t,
+            dedupeKey: `t3:${kind}:${app}:${ev.member}:${ev.planId}`,
+          });
+        }
+      }
+      for (const ev of u.events) {
+        if (ev.type === "proposal") {
+          const p = (ev.payload as { proposal?: { id?: string; participants?: string[] }; participants?: string[] } | undefined);
+          const participants = Array.isArray(p?.proposal?.participants)
+            ? p.proposal.participants
+            : Array.isArray(p?.participants)
+              ? p.participants
+              : [];
+          const evAtMs = typeof ev.at === "number" ? ev.at : new Date(ev.at).getTime();
+          for (const pid of participants) {
+            if (adultEligible(pid as MemberId)) {
+              this.pendingLifecycleMilestones.push({
+                kind: "first_proposal_received",
+                memberId: pid as MemberId,
+                city: this.city,
+                at: evAtMs,
+                dedupeKey: `t3:proposal:${app}:${pid}:${p?.proposal?.id ?? ev.object_id ?? evAtMs}`,
+              });
+            }
+          }
+        }
+      }
+    }
     const blocks = u.blocks.filter(([from, to]) => ok(from) && ok(to));
     if (blocks.length) {
       // Queue claims lock the same canonical people before reading pair safety.
@@ -2599,9 +2686,10 @@ export class NetworkRuntime {
     }
   }
 
-  async tick(): Promise<boolean> {
-    const now = this.clock.now();
-    const ran = await runTick(this.net, this.store, this.clock.now(), unit => this.withSchedulingCalendar({ kind: "tick" }, unit));
+  async tick(opts?: { now?: number; forceMatching?: boolean; forcePlans?: boolean }): Promise<boolean> {
+    const now = opts?.now ?? this.clock.now();
+    const force = opts?.forceMatching || opts?.forcePlans ? { matching: opts.forceMatching, plans: opts.forcePlans } : undefined;
+    const ran = await runTick(this.net, this.store, now, unit => this.withSchedulingCalendar({ kind: "tick" }, unit), force);
     this.lastTick = { at: now, ran };
     if (this.retry.length) this.committed.unshift(...this.retry.splice(0));
     await this.deliver();
@@ -2632,7 +2720,25 @@ export class NetworkRuntime {
     await this.deliver().catch(e => this.host.log(`[deliver] delivery after a committed unit failed (${this.id}): ${(e as Error).message}`));
     await this.flushPendingWorkIntros().catch(e => this.host.log(`[work-comms] dispatch after unit failed (${this.id}): ${(e as Error).message}`));
     await this.flushPendingVenueHoldPivots().catch(e => this.host.log(`[meetup] backup hold pivot after unit failed (${this.id}): ${(e as Error).message}`));
+    await this.flushPendingLifecycleMilestones().catch(e => this.host.log(`[attribution] lifecycle flush failed (${this.id}): ${(e as Error).message}`));
     return out;
+  }
+
+  private async flushPendingLifecycleMilestones(): Promise<void> {
+    if (this.flushingLifecycleMilestones || !this.host.onLifecycleMilestone || this.pendingLifecycleMilestones.length === 0) return;
+    this.flushingLifecycleMilestones = true;
+    try {
+      while (this.pendingLifecycleMilestones.length > 0) {
+        const batch = this.pendingLifecycleMilestones.splice(0, 25);
+        for (const ev of batch) {
+          await this.host.onLifecycleMilestone(this, ev).catch(e =>
+            this.host.log(`[attribution] lifecycle milestone webhook skipped (${this.id} ${ev.kind}): ${(e as Error).message}`),
+          );
+        }
+      }
+    } finally {
+      this.flushingLifecycleMilestones = false;
+    }
   }
 
   async reviewUnitOfWork(fn: (n: ConsentNetwork) => ActionResult, scheduling?: Extract<CalendarSchedulingTarget, { kind: "review" }>): Promise<ActionResult> {

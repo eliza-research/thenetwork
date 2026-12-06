@@ -216,6 +216,56 @@ describe("5-stage deterministic external recommendation safety screener", () => 
       priceCents: 20_000, // $200/mo in NYC -> scam outlier
     }, "nyc", clock);
     expect(scamRent).toMatchObject({ ok: false, stage: 4, reason: "price_outlier_scam" });
+
+    const zeroRent = screenExternalRecommendation({
+      ...baseCandidate,
+      provider: "craigslist",
+      kind: "ExtClassifiedExchange",
+      domain: "exchange",
+      url: "https://newyork.craigslist.org/mnh/apa/77778.html",
+      category: "housing_apt",
+      title: "Luxury Manhattan 2BR",
+      summary: "Move in ready apartment near subway.",
+      priceCents: 0,
+    }, "nyc", clock);
+    expect(zeroRent).toMatchObject({ ok: false, stage: 4, reason: "price_outlier_scam" });
+
+    const unpricedRent = screenExternalRecommendation({
+      ...baseCandidate,
+      provider: "craigslist",
+      kind: "ExtClassifiedExchange",
+      domain: "exchange",
+      url: "https://newyork.craigslist.org/mnh/apa/77779.html",
+      category: "housing_apt",
+      title: "Luxury Manhattan 2BR",
+      summary: "Move in ready apartment near subway.",
+    }, "nyc", clock);
+    expect(unpricedRent).toMatchObject({ ok: false, stage: 4, reason: "unpriced_housing" });
+
+    const nullPricedRent = screenExternalRecommendation({
+      ...baseCandidate,
+      provider: "craigslist",
+      kind: "ExtClassifiedExchange",
+      domain: "exchange",
+      url: "https://newyork.craigslist.org/mnh/apa/77780.html",
+      category: "housing_sublet",
+      title: "Luxury Manhattan 2BR sublet",
+      summary: "Move in ready sublet near subway.",
+      priceCents: null,
+    }, "nyc", clock);
+    expect(nullPricedRent).toMatchObject({ ok: false, stage: 4, reason: "unpriced_housing" });
+
+    const deepLink = screenExternalRecommendation({
+      ...baseCandidate,
+      provider: "local_exchange_deeplink",
+      kind: "ExtClassifiedExchange",
+      domain: "exchange",
+      url: "https://streeteasy.com/for-rent/nyc?sort_by=listed_desc",
+      category: "housing_apt",
+      title: "StreetEasy NYC Apartment Rentals",
+      summary: "Verified NYC rental search on StreetEasy with broker-fee disclosures.",
+    }, "nyc", clock);
+    expect(deepLink.ok).toBe(true);
   });
 
   test("Stage 5: computes audience ceiling, prevents near-duplicates via SimHash64, and stamps Clock timestamps", () => {

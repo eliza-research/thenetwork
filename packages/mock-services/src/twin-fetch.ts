@@ -419,7 +419,7 @@ export const BUILTIN_TWIN_REWRITE_RULES: readonly TwinFetchRewriteRule[] = [
   {
     id: "partiful_web",
     match: (u) => u.hostname.toLowerCase() === "partiful.com" || u.hostname.toLowerCase() === "www.partiful.com",
-    rewrite: (u, base) => `${base}/discovery/partiful${suffix(u)}`,
+    rewrite: (u, base) => `${base}/web/partiful${suffix(u)}`,
   },
   {
     id: "nyc_parks_feed",
@@ -476,7 +476,10 @@ export const BUILTIN_TWIN_REWRITE_RULES: readonly TwinFetchRewriteRule[] = [
   {
     id: "discovery_hn",
     match: (u) => u.hostname.toLowerCase() === "hn.algolia.com",
-    rewrite: (u, base) => `${base}/jobs/hn/api/v1/search_by_date${u.search}`,
+    rewrite: (u, base) => {
+      const p = u.pathname === "/" ? "/api/v1/search" : u.pathname;
+      return `${base}/jobs/hn${p}${u.search}`;
+    },
   },
   {
     id: "discovery_github",
@@ -523,6 +526,128 @@ export const BUILTIN_TWIN_REWRITE_RULES: readonly TwinFetchRewriteRule[] = [
     id: "discovery_clinicaltrials",
     match: (u) => u.hostname.toLowerCase() === "clinicaltrials.gov",
     rewrite: (u, base) => `${base}/discovery/clinicaltrials${u.search}`,
+  },
+  {
+    id: "exchange_craigslist",
+    match: (u) => {
+      const h = u.hostname.toLowerCase();
+      return h === "craigslist.org" || h.endsWith(".craigslist.org");
+    },
+    rewrite: (u, base) => {
+      const sub = u.hostname.toLowerCase().split(".")[0] ?? "newyork";
+      const cityMap: Record<string, string> = {
+        newyork: "nyc",
+        nyc: "nyc",
+        sfbay: "sf",
+        losangeles: "la",
+        chicago: "chicago",
+        miami: "miami",
+      };
+      const city = cityMap[sub] ?? "nyc";
+      return `${base}/web/exchange/craigslist/${city}${u.pathname === "/" ? "" : u.pathname}${u.search}`;
+    },
+  },
+  {
+    id: "exchange_streeteasy",
+    match: (u) => /^(?:www\.)?streeteasy\.com$/i.test(u.hostname),
+    rewrite: (u, base) => `${base}/web/exchange/streeteasy${suffix(u)}`,
+  },
+  {
+    id: "exchange_zillow",
+    match: (u) => /^(?:www\.)?zillow\.com$/i.test(u.hostname),
+    rewrite: (u, base) => `${base}/web/exchange/zillow${suffix(u)}`,
+  },
+  {
+    id: "exchange_spareroom",
+    match: (u) => /^(?:www\.)?spareroom\.com$/i.test(u.hostname),
+    rewrite: (u, base) => `${base}/web/exchange/spareroom${suffix(u)}`,
+  },
+  {
+    id: "exchange_offerup",
+    match: (u) => /^(?:www\.)?offerup\.com$/i.test(u.hostname),
+    rewrite: (u, base) => `${base}/web/exchange/offerup${suffix(u)}`,
+  },
+  {
+    id: "exchange_peerspace",
+    match: (u) => /^(?:www\.)?peerspace\.com$/i.test(u.hostname),
+    rewrite: (u, base) => `${base}/web/exchange/peerspace${suffix(u)}`,
+  },
+  {
+    id: "exchange_listingsproject",
+    match: (u) => /^(?:www\.)?listingsproject\.com$/i.test(u.hostname),
+    rewrite: (u, base) => `${base}/web/exchange/listingsproject${suffix(u)}`,
+  },
+  {
+    id: "exchange_furnishedfinder",
+    match: (u) => /^(?:www\.)?furnishedfinder\.com$/i.test(u.hostname),
+    rewrite: (u, base) => `${base}/web/exchange/furnishedfinder${suffix(u)}`,
+  },
+  {
+    id: "exchange_leasebreak",
+    match: (u) => /^(?:www\.)?leasebreak\.com$/i.test(u.hostname),
+    rewrite: (u, base) => `${base}/web/exchange/leasebreak${suffix(u)}`,
+  },
+  {
+    id: "dating_hinge",
+    match: (u) => /^(?:www\.|prod-api\.)?hinge\.co$/i.test(u.hostname),
+    rewrite: (u, base) =>
+      u.pathname.startsWith("/v1/")
+        ? `${base}/dating/hinge${suffix(u)}`
+        : `${base}/web/dating/hinge${suffix(u)}`,
+  },
+  {
+    id: "dating_bumble",
+    match: (u) => /^(?:www\.|api\.)?bumble\.com$/i.test(u.hostname),
+    rewrite: (u, base) =>
+      u.pathname.startsWith("/v1/")
+        ? `${base}/dating/bumble${suffix(u)}`
+        : `${base}/web/dating/bumble${suffix(u)}`,
+  },
+  {
+    id: "dating_tinder",
+    match: (u) => /^(?:www\.|api\.)?(?:tinder\.com|gotinder\.com)$/i.test(u.hostname),
+    rewrite: (u, base) =>
+      u.pathname.startsWith("/v1/")
+        ? `${base}/dating/tinder${suffix(u)}`
+        : `${base}/web/dating/tinder${suffix(u)}`,
+  },
+  {
+    id: "jobs_wellfound",
+    match: (u) => /^(?:www\.|api\.)?wellfound\.com$/i.test(u.hostname),
+    rewrite: (u, base) =>
+      u.pathname === "/graphql"
+        ? `${base}/jobs/wellfound/graphql${u.search}`
+        : `${base}/web/wellfound${suffix(u)}`,
+  },
+  {
+    id: "jobs_yc_workatastartup",
+    match: (u) => /^(?:www\.|api\.)?workatastartup\.com$/i.test(u.hostname),
+    rewrite: (u, base) => `${base}/jobs/yc/jobs${u.search}`,
+  },
+  {
+    id: "jobs_yc",
+    match: (u) => /^(?:www\.|api\.)?ycombinator\.com$/i.test(u.hostname),
+    rewrite: (u, base) => {
+      const p = u.pathname.toLowerCase();
+      if (p.includes("cofounder")) return `${base}/jobs/yc/cofounders${u.search}`;
+      if (p.includes("jobs") || p.includes("companies")) return `${base}/jobs/yc/jobs${u.search}`;
+      return `${base}/jobs/yc${suffix(u)}`;
+    },
+  },
+  {
+    id: "exchange_upwork",
+    match: (u) => /^(?:www\.|api\.)?upwork\.com$/i.test(u.hostname),
+    rewrite: (u, base) => {
+      if (u.pathname.startsWith("/api/") || u.pathname.startsWith("/proposals") || u.pathname.startsWith("/contracts")) {
+        return `${base}/exchange/upwork${suffix(u)}`;
+      }
+      return `${base}/exchange/upwork/jobs${u.search}`;
+    },
+  },
+  {
+    id: "exchange_contra",
+    match: (u) => /^(?:www\.|api\.)?contra\.com$/i.test(u.hostname),
+    rewrite: (u, base) => `${base}/exchange/upwork/jobs${u.search}${u.search ? "&" : "?"}platform=contra`,
   },
 ];
 

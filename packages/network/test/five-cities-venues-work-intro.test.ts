@@ -461,6 +461,7 @@ describe("MeetupCoordinator on-site arrival and safety", () => {
   function makeHost(
     parties: Record<string, { firstName: string; lastName?: string; age?: number; optedOut?: boolean; birthKey?: number; teenReady?: boolean }>,
     backupVenueForPivot?: MeetupCoordHost["backupVenueForPivot"],
+    sendResult: (to: string) => "sent" | "deferred" = () => "sent",
   ) {
     const vm = new VenueManager();
     const sent: { to: string; body: string; kind: string }[] = [];
@@ -484,11 +485,33 @@ describe("MeetupCoordinator on-site arrival and safety", () => {
       blocked: () => false,
       privateFacts: () => ({ forbidden: [{ text: "SECRET_CANARY", owner: "a" }], canaries: ["SECRET_CANARY"] }),
       send: (to, body, opts) => {
-        sent.push({ to, body, kind: opts.kind });
+        const result = sendResult(to);
+        if (result === "sent") sent.push({ to, body, kind: opts.kind });
+        return result;
       },
     };
     return { vm, sent, coord: new MeetupCoordinator(host) };
   }
+
+  test("a teen pre-brief held by quiet hours goes out before the start", () => {
+    const at = Date.UTC(2026, 9, 8, 19);
+    const venue = ALL_SEED_VENUES.find(item => item.city === "nyc" && item.allAges === true)!;
+    let quiet = true;
+    const { sent, coord } = makeHost({
+      a: { firstName: "Ari", age: 16, teenReady: true, birthKey: 20100115 },
+      b: { firstName: "Bren", age: 17, teenReady: true, birthKey: 20090115 },
+    }, undefined, to => quiet && to === "a" ? "deferred" : "sent");
+    coord.registerMeetup({
+      meetupId: "fixture-teen-brief", app: "friends", city: "nyc", startMs: at,
+      participants: ["a", "b"], primaryVenueId: venue.id,
+    });
+    coord.tick(at - 85 * MINUTE);
+    coord.tick(at - 60 * MINUTE);
+    quiet = false;
+    coord.tick(at - 10 * MINUTE);
+    coord.tick(at - 5 * MINUTE);
+    expect(sent.filter(send => send.kind === "pre_brief").map(send => send.to)).toEqual(["b", "a"]);
+  });
 
   test.each([
     { name: "unmarked venue", allAges: undefined, ageMin: 0, isAlcoholCentric: false, catalog: "local", teenReady: true, handled: true, allowed: false },

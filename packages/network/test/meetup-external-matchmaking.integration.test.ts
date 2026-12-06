@@ -2271,6 +2271,19 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
     `;
     expect(activeHolds3).toHaveLength(0);
 
+    const forgetOppId = "opp-hold-forget-1";
+    await friendsRt.unitOfWork(net => {
+      const st = net.exportState();
+      net.importState({ ...st, opps: [...st.opps, { ...bookedOpp, id: forgetOppId } as unknown as (typeof st.opps)[number]] });
+    });
+    expect(await sql`select 1 from platform.venue_concurrent_holds where opportunity_id = ${forgetOppId} and status = 'active'`).toHaveLength(1);
+    await friendsRt.unitOfWork(net => {
+      net.forgetMember("m-adult-2");
+      friendsRt.unit.forget.add("m-adult-2");
+    });
+    expect(friendsRt.net.exportState().opps.some(o => o.id === forgetOppId)).toBe(false);
+    expect(await sql`select 1 from platform.venue_concurrent_holds where opportunity_id = ${forgetOppId} and status = 'active'`).toHaveLength(0);
+
     // 5. network.work_intros persisted via runtime.ts upsertWorkIntro and erased on forget
     const peonRt = svc.runtimes.get("peon:nyc")!;
     await sql`
