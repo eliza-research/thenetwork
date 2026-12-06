@@ -1934,6 +1934,7 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
     const env = {
       NODE_ENV: "test",
       MARKETING_LIVE_BILLING: live ? "1" : "0",
+      ...(mode === "settled" ? { STRIPE_WEBHOOK_SECRET: "whsec_local_reversal_fixture" } : {}),
       ...(onlyProviderKeys ? {
         STRIPE_SECRET_KEY: "sk_test_fixture_only",
         TREMENDOUS_API_KEY: "TEST-fixture-only",
@@ -2000,6 +2001,67 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
           expect(submission.body).toMatchObject({ payoutError: "FIAT_PAYOUT_W9_REQUIRED" });
         }
         expect(await sql`select state from marketing.fiat_payouts where task_id = ${task.id}`).toEqual([]);
+      }
+      if (mode === "settled") {
+        if (amountCents === undefined) throw new Error("payout amount is required");
+        const reverse = async (amountReversed: number): Promise<number> => {
+          const reversal = JSON.stringify({
+            type: "transfer.reversed",
+            data: { object: { id: receipt, amount: amountCents, amount_reversed: amountReversed, metadata: { taskId: task.id } } },
+          });
+          const tsSec = Math.floor(clock.now() / 1000);
+          const v1 = createHmac("sha256", "whsec_local_reversal_fixture").update(`${tsSec}.${reversal}`, "utf8").digest("hex");
+          const reversed = await fetch(`${listener.url}/api/webhooks/stripe`, {
+            method: "POST", headers: { "Content-Type": "application/json", "Stripe-Signature": `t=${tsSec},v1=${v1}` },
+            body: reversal,
+          });
+          return reversed.status;
+        };
+        const refunds = async (): Promise<number[]> =>
+          (await sql<{ amount_cents: number }[]>`select amount_cents from marketing.budget_ledger where task_id = ${task.id} and entry_type = 'refund' order by id`)
+            .map((row) => row.amount_cents);
+        const lockWaiters = async (count: number): Promise<void> => {
+          for (let poll = 0; poll < 500; poll++) {
+            const [row] = await sql<{ waiting: number }[]>`
+              select count(*)::int as waiting from pg_stat_activity
+              where datname = current_database() and wait_event_type = 'Lock' and query ilike '%from marketing.campaigns where id%for update%'
+            `;
+            if ((row?.waiting ?? 0) >= count) return;
+            await new Promise((resolve) => setTimeout(resolve, 10));
+          }
+          throw new Error(`Expected ${count} reversal(s) waiting on the campaign lock.`);
+        };
+        const half = amountCents / 2;
+        const refund = { campaignId: campaign.id, adapterId: "stripe", tier: 3, entryType: "refund" } as const;
+        await fiatStore.authorizeSpend({ ...refund, amountCents: 1, idempotencyKey: `campaign-refund:${scenario}` });
+        const concurrent: Promise<number>[] = [];
+        await sql.begin(async (lock) => {
+          await lock`select id from marketing.campaigns where id = ${campaign.id} for update`;
+          concurrent.push(reverse(half));
+          await lockWaiters(1);
+          concurrent.push(reverse(amountCents));
+          await lockWaiters(2);
+        });
+        expect({ statuses: await Promise.all(concurrent), refunds: await refunds() })
+          .toEqual({ statuses: [200, 403], refunds: [half] });
+        expect([await reverse(amountCents), await reverse(half), await refunds()]).toEqual([200, 200, [half, half]]);
+        expect(await store.getCampaign(campaign.id)).toMatchObject({ spentCents: 0 });
+        const taskRefund = { ...refund, taskId: task.id, externalRef: receipt };
+        await expect(fiatStore.authorizeSpend({ ...taskRefund, amountCents: 1, idempotencyKey: `over-refund:${scenario}` }))
+          .rejects.toMatchObject({ code: "REFUND_EXCEEDS_PAYOUT" });
+        expect(await fiatStore.authorizeSpend({ ...taskRefund, amountCents: half, idempotencyKey: `stripe_rev:${receipt}:${half}` }))
+          .toMatchObject({ replayed: true, entry: { amountCents: half } });
+        expect(await refunds()).toEqual([half, half]);
+      }
+      if (mode === "settled" || mode === "no_effect") {
+        if (amountCents === undefined) throw new Error("payout amount is required");
+        const spend = { campaignId: campaign.id, taskId: task.id, adapterId: "stripe", tier: 4, amountCents } as const;
+        await expect(fiatStore.authorizeSpend({ ...spend, entryType: "commit", idempotencyKey: `second-commit:${scenario}` }))
+          .rejects.toMatchObject({ code: "FIAT_PAYOUT_EXISTS" });
+        if (mode === "no_effect") {
+          await expect(fiatStore.authorizeSpend({ ...spend, entryType: "refund", idempotencyKey: `refund:${scenario}` }))
+            .rejects.toMatchObject({ code: "FIAT_PAYOUT_EXISTS" });
+        }
       }
       if (onlyProviderKeys) {
         expect(submissions[0]?.body).toMatchObject({ payoutError: "FIAT_PAYOUT_TRANSPORT_UNVERIFIED" });
@@ -7336,6 +7398,10 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
     await expect(store.authorizeSpend({
       campaignId: campaign.id, taskId: original.id, adapterId: "fixture", idempotencyKey: "wrong-commit",
       tier: 4, amountCents: 1_000, entryType: "commit",
+    })).rejects.toMatchObject({ code: "FIAT_PAYOUT_EXISTS" });
+    await expect(store.authorizeSpend({
+      campaignId: campaign.id, taskId: original.id, adapterId: "fixture", idempotencyKey: "wrong-pending-refund",
+      tier: 4, amountCents: 1_000, entryType: "refund",
     })).rejects.toMatchObject({ code: "FIAT_PAYOUT_EXISTS" });
     const tasklessSpend = { campaignId: campaign.id, adapterId: "fixture", tier: 4, amountCents: 1_000 } as const;
     await expect(store.authorizeSpend({
