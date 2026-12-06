@@ -13,7 +13,7 @@ import { cofounderIntentDetails, cofounderIntentObjective } from "../../core/src
 import { memberReliabilityMultiplier as networkReliabilityMultiplier, recordReliabilityChange, reliabilityTierOf } from "../../network/src/member-reliability.ts";
 import { parseExchangeCommand } from "../../network/src/exchange.ts";
 import { resolveConfig } from "../src/config.ts";
-import { localEmbed } from "../src/embed.ts";
+import { cosine, localEmbed } from "../src/embed.ts";
 import { computeCitySupplyDemand, runEngine } from "../src/engine.ts";
 import { exchangePackBound, exchangePackValue, exchangePairReason, exchangeStanding } from "../src/exchange.ts";
 import { memberReliabilityMultiplier, memberReliabilityTier, pairReason } from "../src/filters.ts";
@@ -540,6 +540,12 @@ describe("Wave 1B P0/P1 Matchmaking Upgrades", () => {
       expect(tierOf({ noShows: 0, completedSinceLastNoShow: 0, strikes: 2.6 })).toBe("RelConfirmRequired");
       expect(reliabilityTierOf({ noShows: 0, completedSinceLastNoShow: 0, strikes: 2.6 })).toBe("RelConfirmRequired");
       expect(reliabilityTierOf({ noShows: 0, completedSinceLastNoShow: 0, lateCancels24h: 2.6 })).toBe("RelConfirmRequired");
+    });
+
+    it("folds curly apostrophes in localEmbed so contractions read as negations", () => {
+      expect(localEmbed("I don’t smoke")).toEqual(localEmbed("I don't smoke"));
+      expect(localEmbed("I can’t drink")).toEqual(localEmbed("I can't drink"));
+      expect(cosine(localEmbed("I don’t smoke"), localEmbed("smoke"))).toBeLessThan(1);
     });
 
     it("emits belowThresholdIntents in computeCitySupplyDemand", () => {
