@@ -446,4 +446,56 @@ describe("Track B safety, red lines, multi-city extraction, and external bridge"
       expect(mini.net.memberRedLines("m1"), statement).not.toContain("severe_allergen");
     }
   });
+
+  test("specific fish allergy names record severe_allergen and exclude unverified kitchens", async () => {
+    const nycDay = fromLocal(2026, 11, 18, 14, timeZoneOf("nyc"));
+    const unverifiedKitchen: VenueRecord = {
+      ...seedVenuesForCity("nyc")[0]!,
+      id: "test-unverified-kitchen-fish-allergens",
+      name: "Test Unverified Kitchen Fish Allergens",
+      severeAllergenSafe: false,
+    };
+    const safeKitchen: VenueRecord = {
+      ...unverifiedKitchen,
+      id: "test-safe-kitchen-fish-allergens",
+      name: "Test Safe Kitchen Fish Allergens",
+      severeAllergenSafe: true,
+    };
+
+    for (const statement of [
+      "I have a salmon allergy",
+      "allergic to tuna",
+      "I have an allergy to cod",
+      "allergic to anchovies",
+      "I have a catfish allergy",
+      "I have an eel allergy",
+      "allergic to haddock",
+      "allergic to grouper",
+      "No food allergies except a salmon allergy",
+      "No food allergies except an eel allergy",
+      "no food allergies, just a tuna allergy",
+    ]) {
+      const mini = new Mini([
+        { id: "m1", name: "Alex", age: 29, area: "West Village", interests: ["coffee"] },
+        { id: "m2", name: "Jordan", age: 30, area: "East Village", interests: ["coffee"] },
+      ]);
+      await mini.say("m1", "hi!");
+      await mini.say("m1", statement);
+      await mini.onboard("m2");
+      expect(mini.net.memberRedLines("m1"), statement).toContain("severe_allergen");
+      expect(mini.net.venuePassesRedLines(unverifiedKitchen, ["m1", "m2"], nycDay), statement).toBe(false);
+      expect(mini.net.venuePassesRedLines(safeKitchen, ["m1", "m2"], nycDay), statement).toBe(true);
+    }
+
+    for (const statement of ["I love salmon", "tuna sandwich please", "no salmon allergy", "no tuna allergy", "no eel allergy", "My sole allergy is pollen", "No food allergies, my sole allergy is pollen"]) {
+      const mini = new Mini([
+        { id: "m1", name: "Alex", age: 29, area: "West Village", interests: ["coffee"] },
+        { id: "m2", name: "Jordan", age: 30, area: "East Village", interests: ["coffee"] },
+      ]);
+      await mini.say("m1", "hi!");
+      await mini.say("m1", statement);
+      await mini.onboard("m2");
+      expect(mini.net.memberRedLines("m1"), statement).not.toContain("severe_allergen");
+    }
+  });
 });
