@@ -220,6 +220,17 @@ export async function evalsBlock(b: Block): Promise<void> {
     expect(extractProfile("I love bicycling").interests).not.toContain("cycling");
     expect(extractProfile("I love trailrunning").interests).not.toContain("running");
     expect(extractProfile("I love sailboarding").interests).not.toContain("sailing");
+    expect(extractProfile("I am an ML engineer.").skills).toContain("ml_engineering");
+    expect(extractProfile("I am a rated chess player.").skills).toContain("chess_strong");
+    expect(extractProfile("I play bass.").skills).toContain("bass");
+    expect(extractProfile("Senior product designer.").skills).toContain("design");
+    expect(extractProfile("We are product designers.").skills).toContain("design");
+    expect(extractProfile("I am an HTML engineer and an ML engineer.").skills).toContain("ml_engineering");
+    expect(extractProfile("I am an HTML engineer.").skills).not.toContain("ml_engineering");
+    expect(extractProfile("HTML engineer.").skills).not.toContain("ml_engineering");
+    expect(extractProfile("I'm an unrated chess player.").skills).not.toContain("chess_strong");
+    expect(extractProfile("I'm an un-rated chess player.").skills).not.toContain("chess_strong");
+    expect(extractProfile("Plays bassoon.").skills).not.toContain("bass");
   });
 
   const again = await jsonl<{ text: string; label: "yes" | "no" | "unclear" }>("network/plan-again.jsonl");
