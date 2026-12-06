@@ -13,7 +13,7 @@ import { Mini, type Spec } from "./mini.ts";
 import { holdEveryItem } from "../../engine/src/reviewJudge.ts";
 
 test.skipIf(!pgAvailable).each([
-  "current", "current outside nyc", "away before slots", "peer availability changed", "peer booked near slot", "receipt replaced", "message changed", "message missing", "review revised", "unpicked slot", "deadline reached",
+  "current", "current outside nyc", "away before slots", "peer availability changed", "peer booked near slot", "peer relay intro follow-up near slot", "receipt replaced", "message changed", "message missing", "review revised", "unpicked slot", "deadline reached",
 ] as const)(
   "a queued Friends partner probe rechecks the exact reviewed options (%s)", async scenario => {
     const url = await migratedDb("friends_plan_probe_claim");
@@ -89,12 +89,16 @@ test.skipIf(!pgAvailable).each([
         if (scenario === "peer availability changed") {
           current.members.find(m => m.id === first)!.stated = { at: clock.now(), until: now + 7 * DAY, windows: [slots[0]!] };
         }
-        if (scenario === "peer booked near slot") {
+        if (scenario === "peer booked near slot" || scenario === "peer relay intro follow-up near slot") {
           const booked = structuredClone(current.opps.find(o => o.id === oppId)!);
           booked.id = "booked-near-slot";
           booked.stage = "scheduled";
           booked.meetingAt = slots[2]!.start + HOUR;
           booked.status = [[first, "yes"], [second, "available"]];
+          if (scenario === "peer relay intro follow-up near slot") {
+            booked.workIntro = { introId: booked.id, app: app.id, candidateId: first, managerId: second, candidateOptIn: true,
+              managerOptIn: true, channel: "RelayShare", followupDueAt: booked.meetingAt };
+          }
           current.opps.push(booked);
         }
         if (scenario === "receipt replaced") current.members.find(m => m.id === second)!.awaiting!.probeReceiptId = "some-other-current-probe";
@@ -112,7 +116,7 @@ test.skipIf(!pgAvailable).each([
       clock.advance(HOUR);
       await rt.deliver();
       await rt.deliver();
-      const sent = scenario === "current" || scenario === "current outside nyc" || scenario === "away before slots";
+      const sent = scenario === "current" || scenario === "current outside nyc" || scenario === "away before slots" || scenario === "peer relay intro follow-up near slot";
       expect(await adapter.queue.statusOf(deliveryId)).toBe(sent ? "sent" : "suppressed_ineligible");
       expect(calls.filter(call => call.idempotencyKey === `tn:${deliveryId}`)).toHaveLength(sent ? 1 : 0);
     } finally {
