@@ -2108,15 +2108,16 @@ export class ConsentNetwork implements NetworkUnderTest {
       : openDraft && openRescheduleOffers.length === 1 && this.isCrossTzOpp(openRescheduleOffers[0]!)
         ? this.memberZone(m.id)
         : tz;
+    const strictCommand = strictReschedule ? parseRescheduleCommand(body, rescheduleTz) : undefined;
+    const directRescheduleText = !body.includes("?") && !/\b(?:if|unless)\b/i.test(body) && !/\bin case\b/i.test(body);
+    const naturalCommand = aw?.kind === "probe" || aw?.kind === "feedback" || aw?.kind === "interview" || (strictReschedule && !directRescheduleText)
+      ? undefined
+      : (parseNamedRescheduleRequest(body, { now, receivedAt: msg.signedReceivedAt ?? now, tz: rescheduleTz, bookings: upcomingBookings })
+        ?? parseNaturalReschedule(body, { nowMs: now, tz: rescheduleTz, originalAt: singleOriginalAt, openRef: openOfferRef }));
     const reschedule = this.memberReply && !msg.reaction
-      ? (strictReschedule
-        ? parseRescheduleCommand(body, rescheduleTz)
-        : (aw?.kind === "probe" || aw?.kind === "feedback" || aw?.kind === "interview"
-          ? undefined
-          : (parseNamedRescheduleRequest(body, { now, receivedAt: msg.signedReceivedAt ?? now, tz: rescheduleTz, bookings: upcomingBookings })
-            ?? parseNaturalReschedule(body, { nowMs: now, tz: rescheduleTz, originalAt: singleOriginalAt, openRef: openOfferRef }))))
+      ? (strictCommand && strictCommand.kind !== "format" ? strictCommand : naturalCommand ?? strictCommand)
       : undefined;
-    if (reschedule) return this.handleMeetingReschedule(m, reschedule, msg.id, msg.signedReceivedAt ?? msg.ts, now, !strictReschedule);
+    if (reschedule) return this.handleMeetingReschedule(m, reschedule, msg.id, msg.signedReceivedAt ?? msg.ts, now, !(strictCommand && strictCommand.kind !== "format"));
     const directBookingReply = this.memberReply && !msg.reaction;
     const bookingText = directBookingReply ? body : "";
     const namedCancellation = explicitBookingCancellation(bookingText);
