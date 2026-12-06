@@ -679,7 +679,7 @@
         "packages/mock-services/src/services/tiles.ts"
       ],
       "status": "unverified",
-      "contractHash": "6d98e2c5c74ee2186ddd8a18e211b8a208e281130b3c6d26858fa63ffb8ce3ef",
+      "contractHash": "20d64892244698ff968da3a02c500cde6318281ed06b1ecac6cd8f5118cfeb63",
       "notes": "Observatory map tile layer served from local offline SVG tiles (/api/tiles/:z/:x/:y.svg) in Game/dev/offline mode."
     },
     {

@@ -1711,50 +1711,6 @@ export class NetworkService implements RuntimeHost {
         }
       }
     }
-    const sharedPeers = await rt.scoped(tx => this.fallback.findWarmSharedExternalEventPeers(tx, {
-      appId,
-      city,
-      minPeers: 2,
-    })).catch(() => []);
-    for (const group of sharedPeers) {
-      const eligible = group.memberIds.filter(id => !activeOppMembers.has(id)).slice(0, 4);
-      if (eligible.length < 2) continue;
-      const proposalId = `shared_ext:${appId}:${group.recId}:${eligible.slice(0, 2).join("_")}`;
-      if (rt.net.opps.has(proposalId)) continue;
-      const category = appId === "slop" ? "romance" : appId === "peon" ? "professional" : "social";
-      await rt.unitOfWork(net => {
-        if (net.opps.has(proposalId)) return;
-        const explanations: Record<string, string> = {};
-        for (const id of eligible) explanations[id] = "Both saved the same local event";
-        net.submitProposal({
-          id: proposalId,
-          kind: eligible.length > 2 ? "group" : "intro",
-          participants: [...eligible],
-          alternates: [],
-          objective: `Co-attend shared event (${group.tags.slice(0, 2).join(", ") || group.domain})`,
-          category,
-          city,
-          window: { start: now, end: now + 7 * DAY },
-          score: 0.78,
-          components: {
-            fit: 0.8,
-            mutualBenefit: 0.8,
-            warmPath: 0.6,
-            novelty: 0.7,
-            timingFit: 0.8,
-            activationCost: 0.1,
-            interruptionCost: 0.1,
-            load: 0,
-            repetition: 0,
-            socialRisk: 0,
-            confidence: 0.8,
-          },
-          exploration: false,
-          explanations,
-          generator: "shared_external_event",
-          createdAt: now,
-        });
-      }).catch(() => {});
     if (appId === "ntwrk") {
       const activeItems = await rt.scoped(tx => listActiveExchangeItemsForCity(tx, city, now, { limit: 100 })).catch(() => []);
       const staleExchangeItems = activeItems.filter(item => now - item.createdAt >= 24 * HOUR);
