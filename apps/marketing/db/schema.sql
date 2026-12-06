@@ -1157,6 +1157,7 @@ begin
       v_stopped boolean := false;
       v_minor boolean := false;
       v_recycled boolean := false;
+      v_already_member boolean := false;
       v_reason text := null;
     begin
       if v_e164 is null and v_hash is not null then
@@ -1257,11 +1258,52 @@ begin
         );
       end if;
 
+      if not v_minor and not v_banned and not v_stopped and not v_recycled then
+        if v_hash is not null then
+          v_already_member := exists (
+            select 1
+            from platform.people p
+            join platform.memberships m on m.person_id = p.id
+            where p.phone_hash = v_hash
+              and p.deleted_at is null
+              and m.left_at is null
+              and m.state in ('onboarding', 'active', 'paused')
+          );
+        end if;
+        if not v_already_member and v_e164 is not null then
+          v_already_member := exists (
+            select 1
+            from platform.phone_identities pi
+            join platform.people p on p.id = pi.person_id
+            join platform.memberships m on m.person_id = pi.person_id
+            where pi.e164 = v_e164
+              and p.deleted_at is null
+              and m.left_at is null
+              and m.state in ('onboarding', 'active', 'paused')
+          );
+        end if;
+        if not v_already_member and v_e164 is not null
+          and to_regclass('network.members') is not null
+          and to_regclass('network.channel_identities') is not null then
+          execute 'select exists (
+            select 1
+            from network.channel_identities ci
+            join network.members nm on nm.id = ci.member_id
+            where ci.address = $1
+              and nm.account_status in (''onboarding'', ''active'', ''paused'')
+              and nm.opted_out = false
+          )'
+          into v_already_member
+          using v_e164;
+        end if;
+      end if;
+
       v_reason := case
         when v_minor then 'platform_known_minor'
         when v_banned then 'platform_banned_or_suppressed'
         when v_stopped then 'platform_global_stop'
         when v_recycled then 'platform_recycled_number_hold'
+        when v_already_member then 'already_network_member'
         else null
       end;
 

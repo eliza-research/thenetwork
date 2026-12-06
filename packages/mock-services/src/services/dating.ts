@@ -236,6 +236,27 @@ export async function handleDatingRequest(
   const l2 = getLayer2State(ctx.state);
   const nowMs = ctx.registry.clock.now();
 
+  const rl = ctx.chaos.checkRateLimit(
+    ctx.state.sessionId,
+    "dating",
+    `${app}:${method}:${subPath.split("/")[0] ?? ""}`,
+    path,
+    nowMs,
+    { limit: 120, windowMs: 60_000 },
+  );
+  if (!rl.result.allowed) {
+    return {
+      service: "dating",
+      response: jsonResponse(
+        { error: "rate_limit_exceeded", retryAfterSec: rl.result.retryAfterSec },
+        429,
+        { "retry-after": String(rl.result.retryAfterSec) },
+      ),
+      rateLimit: { limit: rl.result.limit, remaining: rl.result.remaining, resetAtSec: rl.result.resetAtSec },
+      chaosApplied: rl.chaosRuleId,
+    };
+  }
+
   // ── GET /dating/:app/v1/feed | recs ─────────────────────────────────────
   if ((subPath === "feed" || subPath === "recs" || subPath === "profiles") && method === "GET") {
     const city = (url.searchParams.get("city") ?? "").trim().toLowerCase();
@@ -331,6 +352,18 @@ export async function handleDatingRequest(
 
     let webhookTriggered: string[] | undefined;
     if (createdMatch) {
+      if (ctx.state.livingWorld.isEnabled()) {
+        ctx.state.livingWorld.onDatingInteraction({
+          app,
+          profileId,
+          matchId: createdMatch.id,
+          kind: "like",
+          text: comment || undefined,
+          matchedAtMs: createdMatch.matchedAtMs,
+          expiresAtMs: createdMatch.expiresAtMs,
+          nowMs,
+        });
+      }
       const deliveries = await ctx.webhooks.dispatch(ctx.state, "dating", "match.created", {
         type: "match.created",
         app,
@@ -465,7 +498,21 @@ export async function handleDatingRequest(
         };
       }
 
-      const autoReply = body.autoReply !== false;
+      let livingWorldHandled = false;
+      if (ctx.state.livingWorld.isEnabled()) {
+        const stim = ctx.state.livingWorld.onDatingInteraction({
+          app,
+          profileId: match.profileId,
+          matchId,
+          kind: "message",
+          text,
+          matchedAtMs: match.matchedAtMs,
+          expiresAtMs: match.expiresAtMs,
+          nowMs,
+        });
+        livingWorldHandled = stim.matched;
+      }
+      const autoReply = !livingWorldHandled && body.autoReply !== false;
       const { outbound, reply, webhookIds } = await processDatingChatTurn(
         ctx,
         match,

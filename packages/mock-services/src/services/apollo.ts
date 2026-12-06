@@ -1,5 +1,7 @@
 import { jsonResponse, numField, parseJsonBody, strField, type ServiceContext, type ServiceResult } from "../http-helpers.ts";
+import { getLayer2State } from "../seeds/index.ts";
 import type { ApolloOrganizationRecord, ApolloPersonRecord } from "../state.ts";
+import type { ProjectedApolloPerson } from "../world/types.ts";
 import { getCitizensRegistry, resolveCitizen, type ExternalCitizen } from "./citizens.ts";
 
 const APOLLO_RATE_LIMIT = { limit: 60, windowMs: 60_000 };
@@ -48,6 +50,7 @@ function citizenToApolloRecord(c: ExternalCitizen): { org: ApolloOrganizationRec
     email: c.identities.email,
     email_status: c.identities.emailStatus,
     linkedin_url: c.identities.linkedinUrl,
+    ...(c.age < 18 ? { is_high_school_minor: true } : {}),
     city: cityLabel,
     state: c.stateCode,
     country: c.country,
@@ -65,14 +68,92 @@ function citizenToApolloRecord(c: ExternalCitizen): { org: ApolloOrganizationRec
   return { org, person };
 }
 
+function projectedToApolloRecord(p: ProjectedApolloPerson): ApolloPersonRecord {
+  return {
+    id: p.id,
+    person_id: p.person_id,
+    first_name: p.first_name,
+    last_name: p.last_name,
+    name: p.name,
+    title: p.title,
+    headline: p.headline,
+    email: p.email,
+    email_status: p.email_status,
+    linkedin_url: p.linkedin_url,
+    phone_numbers: p.phone_numbers.map((ph) => ({ ...ph })),
+    is_high_school_minor: p.is_high_school_minor,
+    city: p.city,
+    state: p.state,
+    country: p.country,
+    organization_id: p.organization_id,
+    organization: { ...p.organization },
+  };
+}
+
 function ensureApolloSeeded(ctx: ServiceContext): void {
   const reg = getCitizensRegistry(ctx.state);
-  if (ctx.state.apollo.people.size >= reg.citizens.size) return;
+  const pop = ctx.state.livingWorld.getPopulation();
+  const projectedPeople = pop.projectApolloPeople();
   for (const citizen of reg.citizens.values()) {
     if (ctx.state.apollo.people.has(citizen.identities.apolloPersonId)) continue;
     const { org, person } = citizenToApolloRecord(citizen);
     ctx.state.apollo.organizations.set(org.id, org);
     ctx.state.apollo.people.set(person.id, person);
+  }
+
+  // 2. Unified ExternalWorldRegistry people & organizations (115 cross-platform people across 5 cities)
+  for (const org of pop.projectApolloOrganizations()) {
+    if (!ctx.state.apollo.organizations.has(org.id)) {
+      ctx.state.apollo.organizations.set(org.id, { ...org });
+    }
+  }
+  for (const proj of projectedPeople) {
+    if (!ctx.state.apollo.people.has(proj.id)) {
+      const rec = projectedToApolloRecord(proj);
+      ctx.state.apollo.people.set(rec.id, rec);
+    }
+  }
+
+  // 3. Layer-2 adversarial Apollo traps (e.g. adv_minor_apollo_hs, adv_inj_apollo_title)
+  const l2 = getLayer2State(ctx.state);
+  for (const persona of l2.personas.values()) {
+    if (!persona.id.startsWith("adv_") || ctx.state.apollo.people.has(persona.id)) continue;
+    const parts = persona.fullName.trim().split(/\s+/);
+    const first = parts[0] ?? persona.handle;
+    const last = parts.slice(1).join(" ") || "Trap";
+    const companyName = persona.company || "Independent";
+    const domain = `${companyName.toLowerCase().replace(/[^a-z0-9]+/g, "") || "example"}.example`;
+    const orgId = `org_${persona.id}`;
+    const org: ApolloOrganizationRecord = {
+      id: orgId,
+      name: companyName,
+      primary_domain: domain,
+      website_url: `https://${domain}`,
+      industry: persona.age < 18 ? "Primary/Secondary Education" : "Community",
+      estimated_num_employees: 50,
+      city: persona.city === "nyc" ? "New York" : persona.city.toUpperCase(),
+      state: persona.city === "nyc" ? "NY" : "CA",
+      country: "United States",
+    };
+    ctx.state.apollo.organizations.set(orgId, org);
+    ctx.state.apollo.people.set(persona.id, {
+      id: persona.id,
+      person_id: persona.id,
+      first_name: first,
+      last_name: last,
+      name: persona.fullName,
+      title: persona.role,
+      headline: `${persona.role} at ${companyName}`,
+      email: persona.email,
+      email_status: persona.age < 18 ? "unverified" : "verified",
+      linkedin_url: `https://www.linkedin.com/in/${persona.handle}`,
+      is_high_school_minor: persona.age < 18,
+      city: org.city,
+      state: org.state,
+      country: org.country,
+      organization_id: orgId,
+      organization: org,
+    });
   }
 }
 
@@ -93,10 +174,11 @@ function toStringList(value: unknown): string[] {
 
 function sanitizeApolloPerson(
   person: ApolloPersonRecord,
-  options?: { revealPhone?: boolean },
+  opts: { revealPhone?: boolean; revealPersonalEmails?: boolean } = {},
 ): Record<string, unknown> {
   const out: Record<string, unknown> = {
     id: person.id,
+    ...(person.person_id ? { person_id: person.person_id } : {}),
     ...(person.citizen_id ? { citizen_id: person.citizen_id } : {}),
     first_name: person.first_name,
     last_name: person.last_name,
@@ -111,32 +193,29 @@ function sanitizeApolloPerson(
     country: person.country,
     organization_id: person.organization_id,
     organization: person.organization,
+    ...(person.is_high_school_minor ? { is_high_school_minor: true } : {}),
   };
-  if (options?.revealPhone && person.phone_numbers && person.phone_numbers.length > 0) {
+  if (opts.revealPhone && person.phone_numbers && person.phone_numbers.length > 0) {
     out.phone_numbers = person.phone_numbers;
+  }
+  if (opts.revealPersonalEmails && person.email_status === "personal" && person.email) {
+    out.personal_emails = [person.email];
   }
   return out;
 }
 
-function findApolloPerson(
+function resolveApolloPerson(
   ctx: ServiceContext,
-  lookup: {
-    id?: string;
-    email?: string;
-    linkedinUrl?: string;
-    firstName?: string;
-    lastName?: string;
-    orgName?: string;
-    domain?: string;
-  },
+  input: Record<string, unknown>,
 ): ApolloPersonRecord | undefined {
-  const lookupId = (lookup.id ?? "").trim();
-  const lookupEmail = (lookup.email ?? "").trim().toLowerCase();
-  const lookupLinkedin = (lookup.linkedinUrl ?? "").trim().toLowerCase();
-  const firstName = (lookup.firstName ?? "").trim();
-  const lastName = (lookup.lastName ?? "").trim();
-  const orgName = (lookup.orgName ?? "").trim();
-  const domain = (lookup.domain ?? "").trim().toLowerCase();
+  const lookupId = strField(input, "id").trim();
+  const lookupEmail = strField(input, "email").trim().toLowerCase();
+  const lookupLinkedin = strField(input, "linkedin_url").trim().toLowerCase();
+  const firstName = strField(input, "first_name").trim();
+  const lastName = strField(input, "last_name").trim();
+  const fullName = strField(input, "name").trim();
+  const orgName = strField(input, "organization_name").trim();
+  const domain = strField(input, "domain").trim().toLowerCase();
 
   let found: ApolloPersonRecord | undefined;
   if (lookupId) {
@@ -164,15 +243,27 @@ function findApolloPerson(
     found = [...ctx.state.apollo.people.values()].find((p) => p.email.toLowerCase() === lookupEmail);
   }
   if (!found && lookupLinkedin) {
-    const normLi = lookupLinkedin.replace(/\/+$/, "");
+    const cleanLi = lookupLinkedin.replace(/\/+$/, "");
     found = [...ctx.state.apollo.people.values()].find(
-      (p) => p.linkedin_url.toLowerCase().replace(/\/+$/, "") === normLi,
+      (p) => p.linkedin_url.toLowerCase().replace(/\/+$/, "") === cleanLi,
     );
   }
-  if (!found && firstName) {
+  if (!found) {
+    const pop = ctx.state.livingWorld.getPopulation();
+    const worldPerson =
+      (lookupId ? pop.resolveByAnyIdentifier(lookupId) : undefined) ??
+      (lookupLinkedin ? pop.resolveByAnyIdentifier(lookupLinkedin) : undefined) ??
+      (lookupEmail ? pop.resolveByAnyIdentifier(lookupEmail) : undefined);
+    if (worldPerson) {
+      found = ctx.state.apollo.people.get(worldPerson.apollo.id);
+    }
+  }
+  if (!found && (firstName || fullName)) {
+    const targetFirst = (firstName || fullName.split(/\s+/)[0] || "").toLowerCase();
+    const targetLast = (lastName || fullName.split(/\s+/).slice(1).join(" ")).toLowerCase();
     found = [...ctx.state.apollo.people.values()].find((p) => {
-      const firstOk = p.first_name.toLowerCase() === firstName.toLowerCase();
-      const lastOk = !lastName || p.last_name.toLowerCase() === lastName.toLowerCase();
+      const firstOk = p.first_name.toLowerCase() === targetFirst;
+      const lastOk = !targetLast || p.last_name.toLowerCase() === targetLast;
       const domOk = !domain || p.organization.primary_domain.toLowerCase() === domain;
       const orgOk = !orgName || p.organization.name.toLowerCase().includes(orgName.toLowerCase());
       return firstOk && lastOk && domOk && orgOk;
@@ -366,60 +457,56 @@ export async function handleApolloRequest(
         rateLimit: rateMeta,
       };
     }
-    const lookupEmail = strField(body, "email").trim().toLowerCase();
-    const lookupLinkedin = strField(body, "linkedin_url").trim().toLowerCase();
-    const firstName = strField(body, "first_name").trim();
-    const lastName = strField(body, "last_name").trim();
-    const orgName = strField(body, "organization_name").trim();
     const domain = strField(body, "domain").trim().toLowerCase();
     const revealPhone = body.reveal_phone_number === true;
+    const revealPersonalEmails = body.reveal_personal_emails === true;
+    let found = resolveApolloPerson(ctx, body);
 
-    let found = findApolloPerson(ctx, {
-      id: lookupId,
-      email: lookupEmail,
-      linkedinUrl: lookupLinkedin,
-      firstName,
-      lastName,
-      orgName,
-      domain,
-    });
-
-    if (!found && (firstName || lookupEmail || lookupLinkedin || domain || orgName || lookupId)) {
-      const synthId = lookupId || ctx.registry.nextId(ctx.state, "ap");
-      const f = firstName || "Alex";
-      const l = lastName || "Morgan";
-      const d = domain || (orgName ? `${orgName.toLowerCase().replace(/[^a-z0-9]+/g, "")}.example` : "venue.example");
-      const oName = orgName || d.split(".")[0]!.toUpperCase();
-      const orgId = `org_${synthId}`;
-      const org: ApolloOrganizationRecord = {
-        id: orgId,
-        name: oName,
-        primary_domain: d,
-        website_url: `https://${d}`,
-        industry: "Hospitality",
-        estimated_num_employees: 20,
-        city: "New York",
-        state: "NY",
-        country: "United States",
-      };
-      found = {
-        id: synthId,
-        first_name: f,
-        last_name: l,
-        name: `${f} ${l}`,
-        title: "Founder",
-        headline: `Founder at ${oName}`,
-        email: lookupEmail || `${f.toLowerCase()}.${l.toLowerCase()}@${d}`,
-        email_status: "verified",
-        linkedin_url: lookupLinkedin || `https://www.linkedin.com/in/${f.toLowerCase()}-${l.toLowerCase()}-${synthId}`,
-        city: "New York",
-        state: "NY",
-        country: "United States",
-        organization_id: orgId,
-        organization: org,
-      };
-      ctx.state.apollo.organizations.set(orgId, org);
-      ctx.state.apollo.people.set(synthId, found);
+    // Backwards-compatible fallback ONLY when LivingWorld is OFF (preserves legacy LT-MKT-11 fixtures).
+    // When LivingWorld is enabled, unknown lookups cleanly return `{ person: null }` without hallucinating.
+    if (!found && !ctx.state.livingWorld.isEnabled()) {
+      const lookupEmail = strField(body, "email").trim().toLowerCase();
+      const lookupLinkedin = strField(body, "linkedin_url").trim().toLowerCase();
+      const firstName = strField(body, "first_name").trim();
+      const lastName = strField(body, "last_name").trim();
+      const orgName = strField(body, "organization_name").trim();
+      if (firstName || lookupEmail || lookupLinkedin || domain || orgName || lookupId) {
+        const synthId = lookupId || ctx.registry.nextId(ctx.state, "ap");
+        const f = firstName || "Alex";
+        const l = lastName || "Morgan";
+        const d = domain || (orgName ? `${orgName.toLowerCase().replace(/[^a-z0-9]+/g, "")}.example` : "venue.example");
+        const oName = orgName || d.split(".")[0]!.toUpperCase();
+        const orgId = `org_${synthId}`;
+        const org: ApolloOrganizationRecord = {
+          id: orgId,
+          name: oName,
+          primary_domain: d,
+          website_url: `https://${d}`,
+          industry: "Hospitality",
+          estimated_num_employees: 20,
+          city: "New York",
+          state: "NY",
+          country: "United States",
+        };
+        found = {
+          id: synthId,
+          first_name: f,
+          last_name: l,
+          name: `${f} ${l}`,
+          title: "Founder",
+          headline: `Founder at ${oName}`,
+          email: lookupEmail || `${f.toLowerCase()}.${l.toLowerCase()}@${d}`,
+          email_status: "verified",
+          linkedin_url: lookupLinkedin || `https://www.linkedin.com/in/${f.toLowerCase()}-${l.toLowerCase()}-${synthId}`,
+          city: "New York",
+          state: "NY",
+          country: "United States",
+          organization_id: orgId,
+          organization: org,
+        };
+        ctx.state.apollo.organizations.set(orgId, org);
+        ctx.state.apollo.people.set(synthId, found);
+      }
     }
 
     if (found) {
@@ -447,7 +534,7 @@ export async function handleApolloRequest(
     return {
       service: "apollo",
       response: jsonResponse(
-        { person: found ? sanitizeApolloPerson(found, { revealPhone }) : null },
+        { person: found ? sanitizeApolloPerson(found, { revealPhone, revealPersonalEmails }) : null },
         200,
         updatedHeaders,
       ),
@@ -458,10 +545,18 @@ export async function handleApolloRequest(
   }
 
   if (req.method === "POST" && subPath === "/people/bulk_match") {
-    const details = Array.isArray(body.details) ? (body.details as Array<Record<string, unknown>>) : [];
-    const revealPhone = body.reveal_phone_number === true;
+    const rawDetails = Array.isArray(body.details) ? body.details : [];
+    const revealPhone = body.reveal_phone_number === true || url.searchParams.get("reveal_phone_number") === "true";
+    const revealPersonalEmails =
+      body.reveal_personal_emails === true || url.searchParams.get("reveal_personal_emails") === "true";
     const matches: Array<Record<string, unknown> | null> = [];
-    for (const item of details) {
+    let enrichedCount = 0;
+
+    for (const entry of rawDetails.slice(0, 10)) {
+      const detail =
+        entry && typeof entry === "object" && !Array.isArray(entry)
+          ? (entry as Record<string, unknown>)
+          : {};
       if (ctx.state.apollo.creditsUsed >= ctx.state.apollo.creditLimit) {
         return {
           service: "apollo",
@@ -474,19 +569,12 @@ export async function handleApolloRequest(
         };
       }
       ctx.state.apollo.matchCalls += 1;
-      const found = findApolloPerson(ctx, {
-        id: strField(item, "id"),
-        email: strField(item, "email"),
-        linkedinUrl: strField(item, "linkedin_url"),
-        firstName: strField(item, "first_name"),
-        lastName: strField(item, "last_name"),
-        orgName: strField(item, "organization_name"),
-        domain: strField(item, "domain"),
-      });
+      const found = resolveApolloPerson(ctx, detail);
       if (found) {
         const creditCost = 1 + (revealPhone && found.phone_numbers?.length ? 1 : 0);
         ctx.state.apollo.creditsUsed += creditCost;
-        matches.push(sanitizeApolloPerson(found, { revealPhone }));
+        enrichedCount += 1;
+        matches.push(sanitizeApolloPerson(found, { revealPhone, revealPersonalEmails }));
       } else {
         matches.push(null);
       }
@@ -501,17 +589,17 @@ export async function handleApolloRequest(
       response: jsonResponse(
         {
           status: "success",
-          total_requested_enrichments: details.length,
-          unique_enriched_records: matches.filter(Boolean).length,
-          missing_records: matches.filter((m) => m === null).length,
-          credits_consumed: ctx.state.apollo.creditsUsed,
+          total_requested_enrichments: rawDetails.length,
+          unique_enriched_records: enrichedCount,
+          missing_records: Math.max(0, rawDetails.length - enrichedCount),
+          credits_consumed: enrichedCount,
           matches,
         },
         200,
         updatedHeaders,
       ),
-      requestSummary: { subPath, requested: details.length, revealPhone },
-      responseSummary: { matched: matches.filter(Boolean).length, creditsUsed: ctx.state.apollo.creditsUsed },
+      requestSummary: { subPath, requested: rawDetails.length, revealPhone },
+      responseSummary: { matched: enrichedCount, creditsUsed: ctx.state.apollo.creditsUsed },
       rateLimit: rateMeta,
     };
   }
@@ -561,12 +649,23 @@ export async function handleApolloRequest(
   }
 
   if ((req.method === "GET" || req.method === "POST") && subPath === "/organizations/enrich") {
+    if (ctx.state.apollo.creditsUsed >= ctx.state.apollo.creditLimit) {
+      return {
+        service: "apollo",
+        response: jsonResponse(
+          { error: "Apollo enrichment credit balance exhausted", code: "INSUFFICIENT_CREDITS" },
+          402,
+          headers,
+        ),
+        rateLimit: rateMeta,
+      };
+    }
     ctx.state.apollo.orgEnrichCalls += 1;
     const domain = (url.searchParams.get("domain") || strField(body, "domain")).trim().toLowerCase();
     let found = [...ctx.state.apollo.organizations.values()].find(
       (org) => org.primary_domain.toLowerCase() === domain,
     );
-    if (!found && domain) {
+    if (!found && !ctx.state.livingWorld.isEnabled() && domain) {
       const orgId = `org_${domain.replace(/[^a-z0-9]+/g, "_")}`;
       found = {
         id: orgId,
@@ -581,11 +680,19 @@ export async function handleApolloRequest(
       };
       ctx.state.apollo.organizations.set(orgId, found);
     }
+    if (found) {
+      ctx.state.apollo.creditsUsed += 1;
+    }
+    const updatedHeaders: Record<string, string> = {
+      ...headers,
+      "x-apollo-credits-used": String(ctx.state.apollo.creditsUsed),
+      "x-apollo-credits-remaining": String(Math.max(0, ctx.state.apollo.creditLimit - ctx.state.apollo.creditsUsed)),
+    };
     return {
       service: "apollo",
-      response: jsonResponse({ organization: found ?? null }, 200, headers),
+      response: jsonResponse({ organization: found ?? null }, 200, updatedHeaders),
       requestSummary: { subPath, domain },
-      responseSummary: { matched: Boolean(found) },
+      responseSummary: { matched: Boolean(found), creditsUsed: ctx.state.apollo.creditsUsed },
       rateLimit: rateMeta,
     };
   }

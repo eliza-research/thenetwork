@@ -448,12 +448,57 @@ function isoDatePart(iso: string): string {
 
 export class NullNetworkCoreBridge implements NetworkCoreBridge {
   private readonly clock: Clock;
+  private readonly activeMemberKeys = new Set<string>();
+  protected readonly env: Record<string, string | undefined>;
 
-  constructor(clock: Clock = new RealClock()) {
+  constructor(clock: Clock = new RealClock(), env: Record<string, string | undefined> = process.env) {
     this.clock = clock;
+    this.env = env;
   }
 
-  checkContactFence(_input?: ContactFenceInput): Promise<ContactFenceVerdict> {
+  registerActiveMember(identifier: string): void {
+    const clean = identifier.trim().toLowerCase();
+    if (!clean) return;
+    this.activeMemberKeys.add(clean);
+    const e164 = normalizeE164Phone(identifier);
+    if (e164) {
+      this.activeMemberKeys.add(e164);
+      const ph = keyedContactHash("phone", e164, this.env);
+      if (ph) this.activeMemberKeys.add(ph);
+    }
+    if (clean.includes("@")) {
+      const eh = keyedContactHash("email", clean, this.env);
+      if (eh) this.activeMemberKeys.add(eh);
+    } else {
+      const hh = keyedContactHash("handle", clean, this.env);
+      if (hh) this.activeMemberKeys.add(hh);
+    }
+  }
+
+  checkContactFence(input?: ContactFenceInput): Promise<ContactFenceVerdict> {
+    if (input && this.activeMemberKeys.size > 0) {
+      const candidates = [
+        input.phone ? normalizeE164Phone(input.phone) : null,
+        input.phone ? keyedContactHash("phone", input.phone, this.env) : null,
+        input.phoneHash?.trim() ?? null,
+        input.email?.trim().toLowerCase() ?? null,
+        input.email ? keyedContactHash("email", input.email, this.env) : null,
+        input.handleHash?.trim() ?? null,
+        input.contactHash?.trim() ?? null,
+      ].filter((v): v is string => Boolean(v));
+      if (candidates.some((c) => this.activeMemberKeys.has(c))) {
+        return Promise.resolve({
+          allowed: false,
+          banned: false,
+          globallyStopped: false,
+          knownMinor: false,
+          recycledHold: false,
+          alreadyMember: true,
+          reason: "already_network_member",
+          source: "standalone_fallback",
+        });
+      }
+    }
     return Promise.resolve({
       allowed: true,
       banned: false,
@@ -522,7 +567,6 @@ export interface MockNetworkCoreBridgeOptions {
 }
 
 export class MockNetworkCoreBridge extends NullNetworkCoreBridge {
-  private readonly env: Record<string, string | undefined>;
   private readonly mockBaseUrl: string | null;
   private readonly fetchFn: FetchFn;
   private readonly alreadyMembers = new Set<string>();
@@ -530,8 +574,7 @@ export class MockNetworkCoreBridge extends NullNetworkCoreBridge {
   private readonly minorContacts = new Set<string>();
 
   constructor(opts: MockNetworkCoreBridgeOptions = {}) {
-    super(opts.clock);
-    this.env = opts.env ?? process.env;
+    super(opts.clock, opts.env ?? process.env);
     this.mockBaseUrl = opts.mockBaseUrl ? opts.mockBaseUrl.replace(/\/+$/, "") : null;
     this.fetchFn = opts.fetchFn ?? fetch;
     for (const v of opts.alreadyMembers ?? []) this.addIdentifier(this.alreadyMembers, v);
@@ -887,7 +930,7 @@ export class PgNetworkCoreBridge implements NetworkCoreBridge {
       }
     }
 
-    if (!phoneHash && !e164 && !contactHash) {
+    if (!phoneHash && !e164 && !contactHash && !emailHash) {
       if (input.email || input.handle) {
         const emailLower = input.email?.trim().toLowerCase() ?? null;
         const handleLower = input.handle?.trim().toLowerCase().replace(/^@+/, "") ?? null;
@@ -942,28 +985,69 @@ export class PgNetworkCoreBridge implements NetworkCoreBridge {
     try {
       const rows = (await this.sql`
         select banned, globally_stopped, known_minor, recycled_hold, reason
-        from marketing.contact_fence(${phoneHash ?? contactHash}, ${e164}, ${today}::date)
+        from marketing.contact_fence(${phoneHash ?? contactHash ?? emailHash}, ${e164}, ${today}::date)
       `) as ContactFenceRow[];
       const row = rows[0];
-      if (!row) {
-        return {
-          allowed: true,
-          banned: false,
-          globallyStopped: false,
-          knownMinor: false,
-          recycledHold: false,
-          source: "platform_pg",
-        };
+      if (row) {
+        const alreadyMember = row.reason === "already_network_member";
+        const allowed =
+          !row.banned &&
+          !row.globally_stopped &&
+          !row.known_minor &&
+          !row.recycled_hold &&
+          !alreadyMember;
+        if (!allowed) {
+          return {
+            allowed: false,
+            banned: Boolean(row.banned),
+            globallyStopped: Boolean(row.globally_stopped),
+            knownMinor: Boolean(row.known_minor),
+            recycledHold: Boolean(row.recycled_hold),
+            ...(alreadyMember ? { alreadyMember: true } : {}),
+            reason: row.reason ?? undefined,
+            source: "platform_pg",
+          };
+        }
       }
-      const allowed =
-        !row.banned && !row.globally_stopped && !row.known_minor && !row.recycled_hold;
+      const normEmail = input.email?.trim().toLowerCase() || null;
+      if (normEmail || e164) {
+        const netReg = (await this.sql`
+          select
+            to_regclass('network.members') as members_rel,
+            to_regclass('network.channel_identities') as ci_rel
+        `) as Array<{ members_rel: string | null; ci_rel: string | null }>;
+        if (netReg[0]?.members_rel && netReg[0]?.ci_rel) {
+          const addresses = [normEmail, e164].filter((v): v is string => Boolean(v));
+          const activeRows = (await this.sql`
+            select nm.id
+            from network.channel_identities ci
+            join network.members nm on nm.id = ci.member_id
+            where lower(btrim(ci.address)) = any(${addresses})
+              and nm.account_status in ('onboarding', 'active', 'paused')
+              and nm.opted_out = false
+            limit 1
+          `) as Array<{ id: string }>;
+          if (activeRows.length > 0) {
+            return {
+              allowed: false,
+              banned: false,
+              globallyStopped: false,
+              knownMinor: false,
+              recycledHold: false,
+              alreadyMember: true,
+              reason: "already_network_member",
+              source: "platform_pg",
+            };
+          }
+        }
+      }
       return {
-        allowed,
-        banned: Boolean(row.banned),
-        globallyStopped: Boolean(row.globally_stopped),
-        knownMinor: Boolean(row.known_minor),
-        recycledHold: Boolean(row.recycled_hold),
-        reason: row.reason ?? undefined,
+        allowed: true,
+        banned: false,
+        globallyStopped: false,
+        knownMinor: false,
+        recycledHold: false,
+        reason: row?.reason ?? undefined,
         source: "platform_pg",
       };
     } catch (err) {

@@ -20,6 +20,10 @@ const cases = [
   { texts: ["what's happening this weekend"], invited: true },
   { texts: ["show my contribution history"], invited: true },
   { texts: ["send me a calendar invite"], invited: true },
+  { texts: ["list my intents"], invited: true },
+  { texts: ["what am I looking for"], invited: true },
+  { texts: ["my tags"], invited: true },
+  { texts: ["add tag running"], invited: true },
   { texts: [], invited: false },
 ];
 

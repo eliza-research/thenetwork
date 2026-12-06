@@ -714,6 +714,7 @@ export interface ContactFenceVerdict {
   globallyStopped: boolean;
   knownMinor: boolean;
   recycledHold: boolean;
+  alreadyMember?: boolean;
   reason?: string;
   source: "platform_pg" | "standalone_fallback";
 }

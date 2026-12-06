@@ -978,6 +978,89 @@ export function platformPhoneHash(rawPhone: string, key: string | undefined): st
   return key && phone ? keyedHash(key, `phone:${phone}`) : null;
 }
 
+/**
+ * Extracts a canonical LinkedIn profile slug from a LinkedIn profile URL, URN, or handle
+ * (e.g. `https://www.linkedin.com/in/jane-doe/` -> `jane-doe`, `linkedin:@jane-doe` -> `jane-doe`).
+ */
+export function normalizeLinkedinSlug(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const urlMatch = /^(?:https?:\/\/)?(?:[\w-]+\.)?linkedin\.com\/in\/([^/?#]+)/i.exec(trimmed);
+  if (urlMatch?.[1]) {
+    const slug = decodeURIComponent(urlMatch[1]).trim().toLowerCase().replace(/^@+/, "");
+    return slug.length > 0 ? slug : null;
+  }
+  const urnMatch = /^urn:li:person:([^/?#\s]+)$/i.exec(trimmed);
+  if (urnMatch?.[1]) {
+    const slug = urnMatch[1].trim().toLowerCase().replace(/^@+/, "");
+    return slug.length > 0 ? slug : null;
+  }
+  const cleaned = trimmed
+    .toLowerCase()
+    .replace(/^linkedin:/, "")
+    .replace(/^@+/, "")
+    .trim();
+  return cleaned.length > 0 && !/\s/.test(cleaned) ? cleaned : null;
+}
+
+/**
+ * Produces all canonical identifier variants for a social handle / LinkedIn URL so
+ * suppression and contact-fence lookups match across Apollo, LinkedIn, X, and Playbooks.
+ */
+export function canonicalHandleValues(raw: string, platform?: string | null): string[] {
+  const trimmed = raw.trim();
+  if (!trimmed) return [];
+  const p = platform?.trim().toLowerCase() ?? "";
+  const out = new Set<string>([trimmed, trimmed.toLowerCase()]);
+  const linkedinSlug =
+    p === "linkedin" || /linkedin\.com\/in\//i.test(trimmed) || /^urn:li:person:/i.test(trimmed)
+      ? normalizeLinkedinSlug(trimmed)
+      : null;
+  if (linkedinSlug) {
+    out.add(linkedinSlug);
+    out.add(`@${linkedinSlug}`);
+    out.add(`linkedin:${linkedinSlug}`);
+    out.add(`linkedin:@${linkedinSlug}`);
+    out.add(`https://www.linkedin.com/in/${linkedinSlug}`);
+    out.add(`https://linkedin.com/in/${linkedinSlug}`);
+    out.add(`urn:li:person:${linkedinSlug}`);
+  } else {
+    const bare = trimmed
+      .toLowerCase()
+      .replace(p ? new RegExp(`^${p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}:`) : /^$/, "")
+      .replace(/^@+/, "")
+      .trim();
+    if (bare) {
+      out.add(bare);
+      out.add(`@${bare}`);
+      if (p) {
+        out.add(`${p}:${bare}`);
+        out.add(`${p}:@${bare}`);
+      }
+    }
+  }
+  return [...out];
+}
+
+export function canonicalContactHashes(
+  kind: "phone" | "email" | "handle",
+  raw: string,
+  env: Record<string, string | undefined> = process.env,
+  platform?: string | null,
+): string[] {
+  if (kind === "handle") {
+    const hashes = new Set<string>();
+    for (const val of canonicalHandleValues(raw, platform)) {
+      const h = keyedContactHash("handle", val, env);
+      if (h) hashes.add(h);
+    }
+    return [...hashes];
+  }
+  const h = keyedContactHash(kind, raw, env);
+  return h ? [h] : [];
+}
+
 const GLOBAL_OPT_OUT_KEYS = new Set([
   "STOP",
   "STOP ALL",
@@ -990,6 +1073,22 @@ const GLOBAL_OPT_OUT_KEYS = new Set([
   "OPTOUT",
   "OPT OUT",
 ]);
+
+const SHARED_OUTREACH_REFUSAL_RE =
+  /\b(?:not\s+interested|no,?\s+thanks?(?!\s+(?:needed|necessary))|no,?\s+thank\s+you|not\s+a\s+(?:good\s+)?fit|wrong\s+(?:person|contact)|please\s+remove\s+me|remove\s+me(?:\s+from)?|leave\s+me\s+alone|do\s+not\s+contact|don'?t\s+(?:contact|email|message|dm|text))\b/i;
+const SHARED_BARE_NO_RE = /^(?:no|nope|nah)(?:[\s,.!-]+not\s+(?:now|right\s+now|today|yet|interested))?[\s.!]*$/i;
+
+export function isOutreachRefusalText(text: string): boolean {
+  const cleaned = text.replace(/\u2019/g, "'").trim();
+  if (!cleaned) return false;
+  if (/\bbut\b[^.!?]*\byes\b/i.test(cleaned)) return false;
+  return SHARED_OUTREACH_REFUSAL_RE.test(cleaned.replace(/[^.!?]*\?/g, " "));
+}
+
+export function isBareNoRefusalText(text: string): boolean {
+  const cleaned = text.replace(/\u2019/g, "'").trim();
+  return cleaned.length > 0 && SHARED_BARE_NO_RE.test(cleaned);
+}
 
 export function isGlobalOptOutText(text: string): boolean {
   const trimmed = text.trim();

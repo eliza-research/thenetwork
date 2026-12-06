@@ -420,6 +420,8 @@ function hasEnv(
 
 const MOCK_PROVIDER_PATHS: Readonly<Record<string, string>> = {
   resend: "/email/resend/emails",
+  sendgrid: "/email/sendgrid/v3/mail/send",
+  postmark: "/email/postmark/email",
   agentmail: "/email/agentmail/v0/inboxes",
   smtp: "/email/smtp/send",
   twilio: "/twilio/2010-04-01",
@@ -433,6 +435,8 @@ const MOCK_PROVIDER_PATHS: Readonly<Record<string, string>> = {
   elevenlabs: "/ops/elevenlabs/v1/text-to-speech",
   hedra: "/ops/hedra/web-app/public/generations",
   kling: "/ops/kling/v1/videos/text2video",
+  runway: "/ops/runway/v1/image_to_video",
+  heygen: "/ops/heygen/v2/video/generate",
   stripe_connect: "/ops/stripe/v1/transfers",
   tremendous: "/ops/tremendous/api/v2/orders",
   apollo: "/ops/apollo/v1/people/match",
@@ -778,6 +782,7 @@ function buildAdapter<TInput>(
     context: AdapterExecuteContext,
     slopCashEnvEnabled: boolean,
     fromReserve = false,
+    allowUnarmedMockTwin = false,
   ): Promise<void> => {
     if (!receipt.ok) return;
     if (opts.store && context.campaignId) {
@@ -793,6 +798,7 @@ function buildAdapter<TInput>(
         externalRef: receipt.externalRef,
         useSlopCash: context.spend.useSlopCash,
         slopCashEnvEnabled,
+        ...(allowUnarmedMockTwin ? { allowUnarmedMockTwin: true } : {}),
       });
     }
     if (opts.onSpendAuthorized) {
@@ -1016,6 +1022,12 @@ function buildAdapter<TInput>(
       };
     }
 
+    const executionMode = resolvePaidExecutionMode(active, opts.env, context.forceDryRun);
+    const mockActive = executionMode === "mock_twin";
+    const allowUnarmedMock =
+      mockActive && opts.env["MARKETING_LIVE_BILLING"] !== "1" && !isDeployedEnvironment(opts.env);
+    const effectiveBillingArmed = spendInput.billingArmed || allowUnarmedMock;
+
     const authorized = canAuthorizeSpend(
       spendInput.tier,
       spendInput.amountCents,
@@ -1024,7 +1036,7 @@ function buildAdapter<TInput>(
       spendInput.dailyCapCents,
       spendInput.monthlySpentCents,
       spendInput.monthlyCapCents,
-      spendInput.billingArmed,
+      effectiveBillingArmed,
       spendInput.lockdown,
       spendInput.useSlopCash,
       spendInput.slopCashEnabled,
@@ -1039,14 +1051,34 @@ function buildAdapter<TInput>(
         amountCents,
         idempotencyKey: context.idempotencyKey,
         externalRef: null,
-        reason: describeSpendBlock(spendInput),
+        reason: describeSpendBlock({ ...spendInput, billingArmed: effectiveBillingArmed }),
         data: null,
         executedAt,
       };
     }
 
-    const executionMode = resolvePaidExecutionMode(active, opts.env, context.forceDryRun);
-    const mockActive = executionMode === "mock_twin";
+    if (def.id === "email" && opts.compliance) {
+      const recipientEmail = (input as { to?: string }).to;
+      if (
+        recipientEmail &&
+        opts.compliance.isContactSuppressedValue({ kind: "email", value: recipientEmail }).suppressed
+      ) {
+        return {
+          ok: false,
+          adapterId: def.id,
+          provider: providerId,
+          mode: "blocked_policy",
+          authorized: false,
+          amountCents,
+          idempotencyKey: context.idempotencyKey,
+          externalRef: null,
+          reason: "Blocked by inv_stop_fence_respected: recipient email is suppressed.",
+          data: null,
+          executedAt,
+        };
+      }
+    }
+
     if (!active || executionMode === "dry_run") {
       const receipt = await dryRun(
         input,
@@ -1055,7 +1087,7 @@ function buildAdapter<TInput>(
         desiredProvider,
       );
       const boundedReceipt = { ...receipt, amountCents, executionMode: "dry_run" as const };
-      await recordLedger(boundedReceipt, context, slopCashEnvEnabled);
+      await recordLedger(boundedReceipt, context, slopCashEnvEnabled, false, allowUnarmedMock);
       return boundedReceipt;
     }
 
@@ -1167,7 +1199,7 @@ function buildAdapter<TInput>(
         spendInput.dailyCapCents,
         spendInput.monthlySpentCents + currentInFlight,
         spendInput.monthlyCapCents,
-        spendInput.billingArmed,
+        effectiveBillingArmed,
         spendInput.lockdown,
         spendInput.useSlopCash,
         spendInput.slopCashEnabled,
@@ -1208,6 +1240,7 @@ function buildAdapter<TInput>(
             idempotencyKey: `${context.idempotencyKey}:reserve`,
             useSlopCash: spendInput.useSlopCash,
             slopCashEnvEnabled,
+            ...(allowUnarmedMock ? { allowUnarmedMockTwin: true } : {}),
           })) as { entry?: { id?: string }; replayed?: boolean } | undefined;
           if (reserveOut?.replayed === true) {
             return {
@@ -1327,7 +1360,7 @@ function buildAdapter<TInput>(
       executedAt,
     };
     try {
-      await recordLedger(receipt, context, slopCashEnvEnabled, reserved);
+      await recordLedger(receipt, context, slopCashEnvEnabled, reserved, allowUnarmedMock);
       return receipt;
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
@@ -1372,6 +1405,18 @@ const EMAIL_DEF: AdapterDefinition<EmailSendInput> = {
       label: "Resend (Legacy Fallback)",
       requiredEnv: ["RESEND_API_KEY"],
       endpoint: "https://api.resend.com/emails",
+    },
+    {
+      id: "sendgrid",
+      label: "SendGrid (Transactional / Outreach)",
+      requiredEnv: ["SENDGRID_API_KEY"],
+      endpoint: "https://api.sendgrid.com/v3/mail/send",
+    },
+    {
+      id: "postmark",
+      label: "Postmark (Transactional / Outreach)",
+      requiredEnv: ["POSTMARK_SERVER_TOKEN"],
+      endpoint: "https://api.postmarkapp.com/email",
     },
     {
       id: "agentmail",
@@ -1441,6 +1486,73 @@ const EMAIL_DEF: AdapterDefinition<EmailSendInput> = {
       );
       if (!res.ok) throwProviderHttpError("Resend", res.status);
       const id = typeof res.json["id"] === "string" ? res.json["id"] : null;
+      return { externalRef: id, data: res.json };
+    }
+
+    if (provider.id === "sendgrid") {
+      const fromEmail = input.from ?? env["MARKETING_FROM_EMAIL"] ?? "ops@ntwrk.party";
+      const content: Array<{ type: string; value: string }> = [
+        { type: "text/plain", value: input.text },
+      ];
+      if (input.html) {
+        content.push({ type: "text/html", value: input.html });
+      }
+      const res = await requestJson(
+        fetchFn,
+        "POST",
+        provider.endpoint,
+        {
+          authorization: `Bearer ${env["SENDGRID_API_KEY"] ?? ""}`,
+          "idempotency-key": idempotencyKey,
+        },
+        {
+          personalizations: [{ to: [{ email: input.to }], subject: input.subject }],
+          from: { email: fromEmail },
+          subject: input.subject,
+          content,
+          ...(input.headers ? { headers: input.headers } : {}),
+        },
+      );
+      if (!res.ok) throwProviderHttpError("SendGrid", res.status);
+      const id =
+        typeof res.json["message_id"] === "string"
+          ? res.json["message_id"]
+          : typeof res.json["id"] === "string"
+            ? res.json["id"]
+            : `sg:${idempotencyKey}`;
+      return { externalRef: id, data: res.json };
+    }
+
+    if (provider.id === "postmark") {
+      const fromEmail = input.from ?? env["MARKETING_FROM_EMAIL"] ?? "ops@ntwrk.party";
+      const res = await requestJson(
+        fetchFn,
+        "POST",
+        provider.endpoint,
+        {
+          "x-postmark-server-token": env["POSTMARK_SERVER_TOKEN"] ?? "",
+          "idempotency-key": idempotencyKey,
+        },
+        {
+          From: fromEmail,
+          To: input.to,
+          Subject: input.subject,
+          TextBody: input.text,
+          ...(input.html ? { HtmlBody: input.html } : {}),
+          ...(input.headers
+            ? {
+                Headers: Object.entries(input.headers).map(([Name, Value]) => ({ Name, Value })),
+              }
+            : {}),
+        },
+      );
+      if (!res.ok) throwProviderHttpError("Postmark", res.status);
+      const id =
+        typeof res.json["MessageID"] === "string"
+          ? res.json["MessageID"]
+          : typeof res.json["id"] === "string"
+            ? res.json["id"]
+            : `pm:${idempotencyKey}`;
       return { externalRef: id, data: res.json };
     }
 
@@ -2176,7 +2288,7 @@ const EVENTS_DEF: AdapterDefinition<EventsInput> = {
 
 const MEDIA_VIDEO_DEF: AdapterDefinition<MediaVideoInput> = {
   id: "media_video",
-  label: "Voice & Short-Form Video (ElevenLabs / Hedra / Kling)",
+  label: "Voice & Short-Form Video (ElevenLabs / Hedra / Kling / Runway / HeyGen)",
   tier: 3,
   providers: [
     {
@@ -2196,6 +2308,18 @@ const MEDIA_VIDEO_DEF: AdapterDefinition<MediaVideoInput> = {
       label: "Kling",
       requiredEnv: ["KLING_API_KEY"],
       endpoint: "https://api.klingai.com/v1/videos/text2video",
+    },
+    {
+      id: "runway",
+      label: "Runway",
+      requiredEnv: ["RUNWAY_API_KEY"],
+      endpoint: "https://api.dev.runwayml.com/v1/image_to_video",
+    },
+    {
+      id: "heygen",
+      label: "HeyGen",
+      requiredEnv: ["HEYGEN_API_KEY"],
+      endpoint: "https://api.heygen.com/v2/video/generate",
     },
   ],
   estimateCostCents: (input) => {
@@ -2275,6 +2399,68 @@ const MEDIA_VIDEO_DEF: AdapterDefinition<MediaVideoInput> = {
         typeof res.json["id"] === "string"
           ? res.json["id"]
           : `hedra:${idempotencyKey}`;
+      return { externalRef: ref, data: res.json };
+    }
+
+    if (provider.id === "runway") {
+      const res = await requestJson(
+        fetchFn,
+        "POST",
+        provider.endpoint,
+        {
+          authorization: `Bearer ${env["RUNWAY_API_KEY"] ?? ""}`,
+          "x-runway-version": "2024-11-06",
+          "idempotency-key": idempotencyKey,
+        },
+        {
+          model: input.modelName ?? "gen3a_turbo",
+          promptText: input.promptOrScript,
+          duration: input.durationSec > 5 ? 10 : 5,
+          ratio: input.aspectRatio === "16:9" ? "1280:768" : "768:1280",
+        },
+      );
+      if (!res.ok) throwProviderHttpError("Runway", res.status);
+      const ref =
+        typeof res.json["id"] === "string" ? res.json["id"] : `runway:${idempotencyKey}`;
+      return { externalRef: ref, data: res.json };
+    }
+
+    if (provider.id === "heygen") {
+      const res = await requestJson(
+        fetchFn,
+        "POST",
+        provider.endpoint,
+        {
+          "x-api-key": env["HEYGEN_API_KEY"] ?? "",
+          "idempotency-key": idempotencyKey,
+        },
+        {
+          video_inputs: [
+            {
+              voice: {
+                type: "text",
+                input_text: input.promptOrScript,
+                ...(input.voiceId ? { voice_id: input.voiceId } : {}),
+              },
+            },
+          ],
+          dimension:
+            input.aspectRatio === "16:9"
+              ? { width: 1280, height: 720 }
+              : { width: 720, height: 1280 },
+        },
+      );
+      if (!res.ok) throwProviderHttpError("HeyGen", res.status);
+      const dataObj =
+        res.json["data"] && typeof res.json["data"] === "object"
+          ? (res.json["data"] as Record<string, unknown>)
+          : res.json;
+      const ref =
+        typeof dataObj["video_id"] === "string"
+          ? dataObj["video_id"]
+          : typeof res.json["video_id"] === "string"
+            ? res.json["video_id"]
+            : `heygen:${idempotencyKey}`;
       return { externalRef: ref, data: res.json };
     }
 
