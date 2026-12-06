@@ -34,6 +34,42 @@ test.each([
   expect(sim.net.opps.get(oppId)!.stage).toBe("scheduled");
 });
 
+test.each([
+  "can we meet in Williamsburg instead?",
+  "can we do Williamsburg instead?",
+  "let's meet in Williamsburg instead",
+  "could we meet in Williamsburg instead?",
+])("a neighborhood-named venue change %s swaps the booked venue and tells the peer", async text => {
+  const { sim, oppId, meetingAt } = await bookPair();
+  const originalVenueId = sim.net.opps.get(oppId)!.venueId;
+
+  sim.clock.set(meetingAt - 30 * MINUTE);
+  const mark = sim.mark();
+  await sim.say("v1", text);
+
+  const after = sim.net.opps.get(oppId)!;
+  expect(after.venueId).not.toBe(originalVenueId);
+  expect(after.stage).toBe("scheduled");
+  expect(sim.to("v2", mark).map(s => s.body).join(" ")).toContain(after.venue);
+});
+
+test.each([
+  "I don't want to meet in Williamsburg",
+  "should we meet in Williamsburg instead?",
+  "I live in Williamsburg",
+  "let's meet in Williamsburg tomorrow instead",
+  "she said let's meet in Williamsburg instead",
+])("a non-request neighborhood text %s does not swap the booked venue", async text => {
+  const { sim, oppId, meetingAt } = await bookPair();
+  const originalVenueId = sim.net.opps.get(oppId)!.venueId;
+
+  sim.clock.set(meetingAt - 30 * MINUTE);
+  await sim.say("v1", text);
+
+  expect(sim.net.opps.get(oppId)!.venueId).toBe(originalVenueId);
+  expect(sim.log("venue_pivoted")).toEqual([]);
+});
+
 test("a somewhere-else venue request in the booked reply swaps the booked venue", async () => {
   const { sim, oppId } = await bookPair();
   const originalVenueId = sim.net.opps.get(oppId)!.venueId;
