@@ -332,4 +332,65 @@ describe("Track B safety, red lines, multi-city extraction, and external bridge"
     expect(noAllergyMini.net.memberRedLines("m1")).not.toContain("severe_allergen");
     expect(noAllergyMini.net.venuePassesRedLines(unverifiedKitchen, ["m1", "m2"], nycDay)).toBe(true);
   });
+
+  test("plain milk and wheat allergy forms record severe_allergen and exclude unverified kitchens", async () => {
+    const nycDay = fromLocal(2026, 11, 18, 14, timeZoneOf("nyc"));
+    const unverifiedKitchen: VenueRecord = {
+      ...seedVenuesForCity("nyc")[0]!,
+      id: "test-unverified-kitchen-milk-wheat",
+      name: "Test Unverified Kitchen Milk Wheat",
+      severeAllergenSafe: false,
+    };
+    const safeKitchen: VenueRecord = {
+      ...unverifiedKitchen,
+      id: "test-safe-kitchen-milk-wheat",
+      name: "Test Safe Kitchen Milk Wheat",
+      severeAllergenSafe: true,
+    };
+
+    for (const statement of [
+      "I have a milk allergy",
+      "I have a cow's milk allergy",
+      "I have a wheat allergy",
+      "milk allergy here",
+      "cow milk allergy here",
+      "wheat allergy here",
+      "I have an allergy to milk",
+      "I have an allergy to cow's milk",
+      "I have an allergy to wheat",
+      "allergic to milk",
+      "allergic to cow's milk",
+      "allergic to wheat",
+      "No food allergies except a milk allergy",
+      "no allergies except wheat allergy",
+    ]) {
+      const mini = new Mini([
+        { id: "m1", name: "Alex", age: 29, area: "West Village", interests: ["coffee"] },
+        { id: "m2", name: "Jordan", age: 30, area: "East Village", interests: ["coffee"] },
+      ]);
+      await mini.say("m1", "hi!");
+      await mini.say("m1", statement);
+      await mini.onboard("m2");
+      expect(mini.net.memberRedLines("m1"), statement).toContain("severe_allergen");
+      expect(mini.net.venuePassesRedLines(unverifiedKitchen, ["m1", "m2"], nycDay), statement).toBe(false);
+      expect(mini.net.venuePassesRedLines(safeKitchen, ["m1", "m2"], nycDay), statement).toBe(true);
+    }
+
+    for (const statement of [
+      "almond milk in my latte",
+      "I love milk chocolate",
+      "no milk allergy",
+      "no wheat allergy",
+    ]) {
+      const mini = new Mini([
+        { id: "m1", name: "Alex", age: 29, area: "West Village", interests: ["coffee"] },
+        { id: "m2", name: "Jordan", age: 30, area: "East Village", interests: ["coffee"] },
+      ]);
+      await mini.say("m1", "hi!");
+      await mini.say("m1", statement);
+      await mini.onboard("m2");
+      expect(mini.net.memberRedLines("m1"), statement).not.toContain("severe_allergen");
+      expect(mini.net.venuePassesRedLines(unverifiedKitchen, ["m1", "m2"], nycDay), statement).toBe(true);
+    }
+  });
 });
