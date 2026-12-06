@@ -640,6 +640,48 @@ describe("Autonomous Corporation Package — All 8 Minimal-Crypto Fiat-First Eng
     expect(engine.verifyInvariants()).toBe(true);
   });
 
+  it("F68 ComputePoolEngine: a reused batch id does not reopen a paid or rejected batch", () => {
+    const engine = new ComputePoolEngine({ clock: new SimClock(START_MS), rng: new Rng("cmp-reuse") });
+    const input = {
+      contributorId: "contrib_reuse",
+      contributorAge: 30,
+      tier: "CloudGPU" as const,
+      hasMemberPii: false,
+      hasMinorData: false,
+      rewardCents: 4_000,
+    };
+    const proofFor = (batch: { batchId: string; contributorId: string; modelName: string; tokensProcessed: number; challengeNonce: string; activationCommitment: string }) =>
+      computeProofOfWorkDigest({
+        batchId: batch.batchId,
+        contributorId: batch.contributorId,
+        modelName: batch.modelName,
+        tokensProcessed: batch.tokensProcessed,
+        challengeNonce: batch.challengeNonce,
+        activationCommitment: batch.activationCommitment,
+      });
+
+    const first = engine.assignBatch({ ...input, batchId: "cmp_paid" });
+    if (!first.ok) throw new Error(first.code);
+    expect(engine.verifyBatch("cmp_paid", { toplocHash: proofFor(first.batch) }).ok).toBe(true);
+    expect(engine.payBatch("cmp_paid").ok).toBe(true);
+
+    const again = engine.assignBatch({ ...input, batchId: "cmp_paid" });
+    expect(again.ok).toBe(false);
+    expect(engine.getBatch("cmp_paid")?.state.phase).toBe("BatchPaid");
+    expect(engine.payBatch("cmp_paid").ok).toBe(false);
+    expect(engine.getPayoutLedger()).toHaveLength(1);
+    expect(engine.getTotalPaidCents()).toBe(4_000);
+
+    const cheat = engine.assignBatch({ ...input, batchId: "cmp_cheat" });
+    expect(cheat.ok).toBe(true);
+    expect(engine.verifyBatch("cmp_cheat", { toplocHash: "deadbeef" }).ok).toBe(false);
+    const retry = engine.assignBatch({ ...input, batchId: "cmp_cheat" });
+    expect(retry.ok).toBe(false);
+    expect(engine.getBatch("cmp_cheat")?.state.phase).toBe("BatchRejected");
+    expect(engine.getTotalPaidCents()).toBe(4_000);
+    expect(engine.verifyInvariants()).toBe(true);
+  });
+
   it("F69 MissionsEngine: Tier4Sustained (vestD30), injected PhoneCarrierChecker, stateful Bandit, and Clock UTC-day rollover", () => {
     const clock = new SimClock(START_MS);
     const carrierChecker: PhoneCarrierChecker = {

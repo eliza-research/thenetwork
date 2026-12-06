@@ -269,6 +269,7 @@ export class ComputePoolEngine {
     }
 
     const rewardCents = Math.trunc(input.rewardCents);
+    const current = (input.batchId !== undefined ? this.batches.get(input.batchId)?.state : undefined) ?? initialComputeBatch;
     const ev: ComputePoolEvent = {
       type: "assignWorkBatch",
       tier: input.tier,
@@ -279,8 +280,8 @@ export class ComputePoolEngine {
     };
 
     if (
-      !canAssignWorkBatch(initialComputeBatch, input.tier, ageCheck.age, input.hasMemberPii, input.hasMinorData, rewardCents) ||
-      !computePoolEnabled(initialComputeBatch, ev)
+      !canAssignWorkBatch(current, input.tier, ageCheck.age, input.hasMemberPii, input.hasMinorData, rewardCents) ||
+      !computePoolEnabled(current, ev)
     ) {
       return {
         ok: false,
