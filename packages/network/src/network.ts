@@ -702,6 +702,8 @@ function neighborhoodChangeRequest(t: string, mentionedNeighborhood: string | un
   if (!mentionedNeighborhood) return false;
   if (/\b(?:do you|would you|should we|should i)\b/.test(t)) return false;
   if (/\b(?:tomorrow|another day|next week|later|earlier|tonight|just kidding|joking|said|says|told|asked)\b/.test(t)) return false;
+  if (/\b(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/.test(t)) return false;
+  if (/\b(?:january|february|march|april|may|june|july|august|september|october|november|december)\s+\d{1,2}(?:st|nd|rd|th)?\b/.test(t) || /\bon\s+the\s+\d{1,2}(?:st|nd|rd|th)\b/.test(t)) return false;
   if (/\b(?:unless|depending on|maybe|possibly|might)\b/.test(t) || /\bif\b(?!\s+not\b)/.test(t)) return false;
   if (/\bat\s+\d{1,2}(?::\d{2})?\s*(?:am|pm)?\b/.test(t)) return false;
   if (/\b(?:don'?t|do not|never|won'?t|wouldn'?t|not)\b[^.!?]{0,40}\b(?:meet|go|move|switch)\b/.test(t)) return false;
