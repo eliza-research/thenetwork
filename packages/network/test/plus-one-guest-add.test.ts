@@ -68,7 +68,7 @@ test("parser: direct add-guest asks read as +1 asks, non-direct forms stay unrea
   for (const text of ["Can I add one guest?", "Can I add a guest?", "add a guest", "I want to add a guest", "please add one guest", "add a +1"]) {
     expect(parseBringAFriendCommand(text)).toEqual({});
   }
-  for (const text of ["I don't want to add a guest", "Can I add a guest room?", "add a guest list", "add a guest speaker", "Can I bring my friend's camera?"]) {
+  for (const text of ["I don't want to add a guest", "Can I add a guest room?", "add a guest list", "add a guest speaker", "Can I add a guest-room?", "add a guest-list", "add a guest-speaker", "Can I bring my friend's camera?"]) {
     expect(parseBringAFriendCommand(text)).toBeUndefined();
   }
 });
