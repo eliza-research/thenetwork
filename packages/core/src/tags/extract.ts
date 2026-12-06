@@ -62,6 +62,7 @@ const HARD_FILTER_RE = /\b(?:dealbreaker|deal\s+breaker|must\s+have|must\s+be|st
 const SEEK_RE = /\b(?:looking\s+for|seeking|iso|in\s+search\s+of|want|wants|wanting|need|needs|needing|hoping\s+to\s+find|learning|practicing|prefer|ideally)\b/i;
 const OFFER_RE = /\b(?:offering|offer|subletting|renting\s+out|hiring|selling|giving\s+away|i\s+teach|i\s+play|i\s+build|i\s+fix|available\s+for)\b/i;
 const THIRD_PARTY_RE = /\b(?:my\s+(?:friend|sister|brother|mom|dad|coworker|ex)|(?:she|he|they)\s+(?:said|says|told|loves?|likes?|wants?))\b/i;
+const LANGUAGE_REMOVAL_RE = /\b(?:stopped|quit|no longer|don'?t|do not|doesn'?t|never)\s+(?:speak|speaks|speaking)\b/;
 const SELF_AVOIDANCE_TAGS = new Set([
   "pet:cat_allergy",
   "pet:dog_allergy",
@@ -152,6 +153,13 @@ export function extractTagsDeterministic(text: string, ctx: TagExtractContext): 
       if (!nodeMeta) continue;
 
       if (NEGATION_RE.test(beforeWindow) && SELF_AVOIDANCE_TAGS.has(nodeMeta.id)) {
+        i = best.end;
+        continue;
+      }
+
+      // "stopped speaking Spanish" / "don't speak Spanish" corrects the member's
+      // own language; it neither re-adds the language nor blocks its speakers.
+      if (nodeMeta.facet === "language" && LANGUAGE_REMOVAL_RE.test(beforeWindow)) {
         i = best.end;
         continue;
       }
