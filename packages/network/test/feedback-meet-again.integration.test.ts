@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import { DAY, HOUR } from "@thenetwork/core";
 import { Mini } from "./mini.ts";
 import { holdEveryItem } from "../../engine/src/reviewJudge.ts";
-import { feedbackOf, planAgainOf } from "../src/classify.ts";
+import { explicitRepeatRequest, feedbackOf, planAgainOf } from "../src/classify.ts";
 
 async function feedbackWorld(reply: string) {
   const w = new Mini([
@@ -164,4 +164,25 @@ test("negated bare negatives do not read as negative feedback", () => {
     expect(feedbackOf(reply).sentiment, reply).toBe("negative");
     expect(feedbackOf(reply).again, reply).toBe(false);
   }
+});
+
+test("feedback that asks to meet again soon records repeat consent", async () => {
+  const { feedback } = await feedbackWorld("I'd meet again soon");
+  expect(feedback?.repeatConsent).toBe(true);
+});
+
+test("explicit repeat requests with a soon or sometime tail read as repeat requests", () => {
+  for (const reply of [
+    "I'd meet again soon",
+    "I'd love to meet again soon",
+    "I want to meet again soon",
+    "let's meet again soon",
+    "I'd like to see you again soon",
+    "I'd love to do it again sometime",
+  ]) expect(explicitRepeatRequest(reply), reply).toBe(true);
+  for (const reply of [
+    "I don't want to meet again soon",
+    "I never want to meet again soon",
+    "thanks again soon",
+  ]) expect(explicitRepeatRequest(reply), reply).toBe(false);
 });
