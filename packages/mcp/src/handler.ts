@@ -849,7 +849,7 @@ export function createMcpHandler(o: McpHandlerOptions): McpHandler {
       const ageAllowed = await o.platform.signupAgeAllowed(key, c.app.id, now());
       const fields = await store.useSignupPrefill({ clientId: r.clientId, app: c.app.id, phoneKey: key, personId: r.personId, ageAllowed }, now);
       return fields?.firstName
-        ? { firstName: fields.firstName, ...(fields.homeCity ? { homeCity: fields.homeCity } : {}), ...(fields.domains?.length ? { domains: fields.domains } : {}) }
+        ? { firstName: fields.firstName, ...(fields.homeCity ? { homeCity: fields.homeCity } : {}), ...(fields.domains !== undefined ? { domains: fields.domains } : {}) }
         : undefined;
     } catch { return undefined; }
   }

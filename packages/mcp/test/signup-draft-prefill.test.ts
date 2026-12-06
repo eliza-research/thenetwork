@@ -51,6 +51,10 @@ const shows = (html: string, firstName: string, city: string) =>
   new RegExp(`name="firstName"[^>]*value="${firstName}"`).test(html) && html.includes(`<option value="${city}" selected="">`);
 const blank = (html: string) => !/name="firstName"[^>]*value="/.test(html) && !/<option value="(nyc|sf)" selected/.test(html);
 const neverPrefilledAgeOrConsent = (html: string) => !/name="age"/.test(html) && !/name="birthdate"[^>]*value="/.test(html) && !/name="smsConsent"[^>]*checked/.test(html);
+const laneChecked = (html: string, lane: string) => {
+  const input = new RegExp(`<input[^>]*data-lane-checkbox="${lane}"[^>]*>`).exec(html)?.[0] ?? "";
+  return /\bchecked\b/.test(input);
+};
 
 test("a signup form from another request expires before reading the phone session", async ({ onTestFinished }) => {
   const e = setup();
@@ -153,6 +157,15 @@ test("the same client's next authorization shows the approved draft once; the pe
   expect(await joined.text()).toContain("Signup confirmed.");
   const person = await e.accounts.personFor(PHONE_A);
   expect((await e.people.getMembership(person!.id, "friends"))!.firstName).toBe("Rae");
+});
+
+test("a draft with an explicit empty domain choice shows no lane checked", async () => {
+  const e = setup(), clientId = await draftFor(e, "friends.help", PHONE_A, { firstName: "Ari", homeCity: "sf", domains: [] });
+  const page = await openSignup(e, "friends.help", clientId, PHONE_A);
+  expect(shows(page.form, "Ari", "sf")).toBe(true);
+  expect(laneChecked(page.form, "friendship")).toBe(false);
+  expect(laneChecked(page.form, "dating")).toBe(false);
+  expect(laneChecked(page.form, "business")).toBe(false);
 });
 
 test("another client, another app, another phone, an expired draft and a stale grant get an empty form and no error", async () => {
