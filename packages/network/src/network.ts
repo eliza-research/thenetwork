@@ -14022,7 +14022,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     const oldVenueId = o.venueId ?? (o.venue ? pool.find(v => v.name.toLowerCase() === o.venue!.toLowerCase())?.id : undefined);
     const mentionedNeighborhood = findCityNeighborhood(body, this.networkCity())?.neighborhood.name;
     const currentVenue = oldVenueId ? pool.find(v => v.id === oldVenueId) : undefined;
-    const currentNeighborhood = currentVenue ? findCityNeighborhood(currentVenue.neighborhood, city)?.neighborhood.name : undefined;
+    const currentNeighborhood = currentVenue ? findCityNeighborhood(currentVenue.neighborhood, this.networkCity())?.neighborhood.name : undefined;
     if (reason === "too_far" && mentionedNeighborhood && currentNeighborhood === mentionedNeighborhood
       && neighborhoodChangeRequest(withoutNegatedVenueComplaints(body.trim().toLowerCase()), mentionedNeighborhood)) return false;
     const rejectedAnchorId = oldVenueId ?? (o.venue ? `unlisted:${o.venue.trim().toLowerCase()}` : undefined);
