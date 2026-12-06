@@ -41,6 +41,21 @@ export async function handleYcRequest(
   const nowMs = ctx.registry.clock.now();
   const sub = path.slice("/jobs/yc".length) || "/";
 
+  const rl = ctx.chaos.checkRateLimit(ctx.state.sessionId, "yc", `${method}:${sub}`, path, nowMs, {
+    limit: 120,
+    windowMs: 60_000,
+  });
+  if (!rl.result.allowed) {
+    return {
+      service: "yc",
+      response: jsonResponse({ ok: false, error: "rate_limit_exceeded" }, 429, {
+        "retry-after": String(rl.result.retryAfterSec),
+      }),
+      rateLimit: { limit: rl.result.limit, remaining: rl.result.remaining, resetAtSec: rl.result.resetAtSec },
+      chaosApplied: rl.chaosRuleId,
+    };
+  }
+
   if ((sub === "/jobs" || sub === "/v1/jobs" || sub === "/") && method === "GET") {
     const city = normalizeCity(url.searchParams.get("city") ?? "");
     const q = (url.searchParams.get("q") ?? url.searchParams.get("query") ?? url.searchParams.get("role") ?? "").trim();
@@ -102,6 +117,15 @@ export async function handleYcRequest(
       updatedAtMs: nowMs,
     };
     l2.ycIntros.set(intro.id, intro);
+    if (ctx.state.livingWorld.isEnabled()) {
+      ctx.state.livingWorld.onWorkSubmission({
+        platform: "yc",
+        targetId,
+        contactIdentifier: strField(body, "contactIdentifier") || targetId,
+        message: intro.note,
+        nowMs,
+      });
+    }
     const deliveries = await ctx.webhooks.dispatch(ctx.state, "yc", "intro.requested", {
       type: "intro.requested",
       intro,

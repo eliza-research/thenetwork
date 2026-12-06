@@ -1,4 +1,9 @@
 import { hash32, Rng, SimClock, type Clock } from "@thenetwork/core";
+import {
+  createLivingWorldEngine,
+  type LivingWorldEngine,
+  type LivingWorldEngineOptions,
+} from "./world/index.ts";
 
 export type MockServiceName =
   | "x"
@@ -148,10 +153,14 @@ export interface SocialDmRecord {
 
 export interface LinkedInInvitationRecord {
   id: string;
-  fromHandle: string;
-  toHandle: string;
+  fromHandle?: string;
+  toHandle?: string;
   toCitizenId?: string;
-  note: string;
+  note?: string;
+  invitee?: string;
+  handle?: string;
+  message?: string;
+  campaignId?: string;
   status: "pending" | "accepted" | "ignored" | "declined" | "withdrawn" | "blocked";
   createdAtMs: number;
   updatedAtMs: number;
@@ -173,6 +182,14 @@ export interface SocialDmRequestRecord {
   text: string;
   status: "pending" | "accepted" | "ignored" | "blocked";
   createdAtMs: number;
+  updatedAtMs: number;
+}
+
+export interface LinkedInConnectionRecord {
+  id: string;
+  handle: string;
+  invitee: string;
+  status: "accepted";
   updatedAtMs: number;
 }
 
@@ -475,6 +492,7 @@ export interface ApolloPhoneNumberRecord {
 
 export interface ApolloPersonRecord {
   id: string;
+  person_id?: string;
   citizen_id?: string;
   first_name: string;
   last_name: string;
@@ -482,9 +500,28 @@ export interface ApolloPersonRecord {
   title: string;
   headline: string;
   email: string;
-  email_status: "verified" | "catch_all" | "invalid" | "bounce" | "guessed" | "unavailable";
-  phone_numbers?: ApolloPhoneNumberRecord[];
+  email_status:
+    | "verified"
+    | "catch_all"
+    | "invalid"
+    | "bounce"
+    | "guessed"
+    | "unavailable"
+    | "hard_bounce"
+    | "soft_bounce"
+    | "role"
+    | "unverified"
+    | "personal";
   linkedin_url: string;
+  phone_numbers?: Array<ApolloPhoneNumberRecord | {
+    raw_number: string;
+    sanitized_number: string;
+    type: "mobile" | "voip" | "landline";
+    status?: string;
+    carrier_name?: string;
+    sms_pumping_risk_score?: number;
+  }>;
+  is_high_school_minor?: boolean;
   city: string;
   state: string;
   country: string;
@@ -619,6 +656,7 @@ export interface MockSessionState {
   socialDmChannels: Map<string, SocialDmChannelRecord>;
   socialDms: SocialDmRecord[];
   linkedinInvitations: Map<string, LinkedInInvitationRecord>;
+  linkedinConnections: Map<string, LinkedInConnectionRecord>;
   linkedinInmailCredits: number;
   socialFollows: Map<string, SocialFollowRecord>;
   socialDmRequests: Map<string, SocialDmRequestRecord>;
@@ -628,6 +666,7 @@ export interface MockSessionState {
   blooioConversations: Map<string, BlooioConversationState>;
   twilioMessages: Array<Record<string, unknown>>;
   twilioCalls: Array<Record<string, unknown>>;
+  twilioOptedOut: Set<string>;
   twilioVerify: TwilioVerifyState;
   emailDomains: Map<string, EmailDomainState>;
   emailMessages: Map<string, EmailMessageRecord>;
@@ -656,6 +695,7 @@ export interface MockSessionState {
   turnstileUsedTokens: Set<string>;
   webhooksSink: WebhooksSinkState;
   workComms: WorkCommsState;
+  livingWorld: LivingWorldEngine;
 }
 
 export interface WorkCommsEmailReply {
@@ -774,7 +814,12 @@ function createDefaultLlmState(): LlmState {
   };
 }
 
-export function createSessionState(sessionId: string, seed: number, startMs: number): MockSessionState {
+export function createSessionState(
+  sessionId: string,
+  seed: number,
+  startMs: number,
+  livingWorldDefaults?: LivingWorldEngineOptions,
+): MockSessionState {
   const rng = new Rng(hash32("mock-session", sessionId, seed));
   const blooioLines = new Map<string, BlooioLineState>();
   blooioLines.set("+14155550100", {
@@ -798,6 +843,7 @@ export function createSessionState(sessionId: string, seed: number, startMs: num
     socialDmChannels: new Map(),
     socialDms: [],
     linkedinInvitations: new Map(),
+    linkedinConnections: new Map(),
     linkedinInmailCredits: 50,
     socialFollows: new Map(),
     socialDmRequests: new Map(),
@@ -807,6 +853,7 @@ export function createSessionState(sessionId: string, seed: number, startMs: num
     blooioConversations: new Map(),
     twilioMessages: [],
     twilioCalls: [],
+    twilioOptedOut: new Set(),
     twilioVerify: {
       rejectCustomFriendlyName: false,
       records: [],
@@ -852,6 +899,12 @@ export function createSessionState(sessionId: string, seed: number, startMs: num
       meetingsByIdempotency: new Map(),
       dailyRooms: new Map(),
     },
+    livingWorld: createLivingWorldEngine({
+      seed,
+      startMs,
+      enabled: false,
+      ...(livingWorldDefaults ?? {}),
+    }),
   };
 }
 
@@ -878,7 +931,10 @@ export class MockClockAdapter implements Clock {
   }
 
   advance(ms: number): void {
-    this.external = undefined;
+    if (this.external) {
+      this.sim = new SimClock(this.external.now());
+      this.external = undefined;
+    }
     this.sim.advance(ms);
   }
 
@@ -895,20 +951,30 @@ export class MockStateRegistry {
   readonly clock: MockClockAdapter;
   readonly s3Dir?: string;
   private defaultSeed: number;
+  private readonly livingWorldDefaults?: LivingWorldEngineOptions;
   private readonly sessions = new Map<string, MockSessionState>();
 
-  constructor(opts: { seed?: number; startMs?: number; clock?: Clock; s3Dir?: string } = {}) {
+  constructor(
+    opts: {
+      seed?: number;
+      startMs?: number;
+      clock?: Clock;
+      s3Dir?: string;
+      livingWorld?: LivingWorldEngineOptions;
+    } = {},
+  ) {
     this.defaultSeed = Math.floor(opts.seed ?? 1);
     const startMs = opts.clock ? opts.clock.now() : (opts.startMs ?? DEFAULT_MOCK_EPOCH_MS);
     this.clock = new MockClockAdapter(startMs, opts.clock);
     this.s3Dir = opts.s3Dir;
+    this.livingWorldDefaults = opts.livingWorld;
   }
 
   session(sessionId?: string | null): MockSessionState {
     const id = sessionId?.trim() || "default";
     let state = this.sessions.get(id);
     if (!state) {
-      state = createSessionState(id, this.defaultSeed, this.clock.now());
+      state = createSessionState(id, this.defaultSeed, this.clock.now(), this.livingWorldDefaults);
       this.sessions.set(id, state);
     }
     return state;
@@ -938,12 +1004,12 @@ export class MockStateRegistry {
       this.clock.set(opts.startMs);
     }
     if (opts.sessionId) {
-      const fresh = createSessionState(opts.sessionId, this.defaultSeed, this.clock.now());
+      const fresh = createSessionState(opts.sessionId, this.defaultSeed, this.clock.now(), this.livingWorldDefaults);
       this.sessions.set(opts.sessionId, fresh);
       return fresh;
     }
     this.sessions.clear();
-    const fresh = createSessionState("default", this.defaultSeed, this.clock.now());
+    const fresh = createSessionState("default", this.defaultSeed, this.clock.now(), this.livingWorldDefaults);
     this.sessions.set("default", fresh);
     return fresh;
   }

@@ -1059,6 +1059,7 @@ export interface PrepareBdKitShipmentResult {
   readonly auditPayload: Day14MysteryAuditPayload;
   readonly auditScheduledFor: string;
   readonly dubDispatch?: { ok: boolean; data?: Record<string, unknown>; error?: string };
+  readonly printDispatch?: { ok: boolean; externalRef?: string | null; data?: Record<string, unknown>; error?: string };
   readonly auditDispatch?: { ok: boolean; data?: Record<string, unknown>; error?: string };
 }
 
@@ -1412,6 +1413,37 @@ export async function prepareBdKitShipment(
   } as Parameters<MarketingStore["updateBdDeal"]>[1];
   const updatedDeal = await input.store.updateBdDeal(input.deal.id, dealPatch);
 
+  let printDispatch:
+    | { ok: boolean; externalRef?: string | null; data?: Record<string, unknown>; error?: string }
+    | undefined;
+  if (input.paidAdapters && isRegistry) {
+    const qty = input.printQty ?? 250;
+    const printCtx = await buildBdPaidContext(
+      input.store,
+      input.deal.campaignId,
+      Math.max(100, Math.round(qty * 4)),
+      `bd-print:${input.deal.id}:${qrPlan.batchCode}`,
+      Boolean(input.dryRun),
+    );
+    const rawPrint = await (input.paidAdapters as PaidAdapterRegistry).execute(
+      "print_fliers",
+      {
+        quantity: qty,
+        productType: "tabletop_cards",
+        qrBatchCode: qrPlan.batchCode,
+        destinationAddress: `${input.deal.venueName}, ${input.deal.city.toUpperCase()}`,
+        artworkUrl: qrPlan.destinationUrl,
+      },
+      { ...printCtx, preferredProvider: "printful" },
+    );
+    printDispatch = {
+      ok: rawPrint.ok,
+      externalRef: rawPrint.externalRef ?? null,
+      data: rawPrint.data ?? undefined,
+      ...(!rawPrint.ok && rawPrint.reason ? { error: rawPrint.reason } : {}),
+    };
+  }
+
   let auditDispatch: { ok: boolean; data?: Record<string, unknown>; error?: string } | undefined;
   if (input.paidAdapters && input.dispatchAuditImmediately === true) {
     auditDispatch = await executeMysteryAuditBounty(
@@ -1432,6 +1464,7 @@ export async function prepareBdKitShipment(
     auditPayload,
     auditScheduledFor: auditPayload.auditDueAtIso,
     ...(dubDispatch ? { dubDispatch } : {}),
+    ...(printDispatch ? { printDispatch } : {}),
     ...(auditDispatch ? { auditDispatch } : {}),
   };
 }

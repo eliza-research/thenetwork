@@ -1082,15 +1082,15 @@ export function allergyRetracted(body: string): boolean {
   for (let index = 0; index < sentences.length; index++) {
     const s = sentences[index]!;
     const sentenceThirdPerson = ALLERGY_THIRD_PERSON.test(s.text);
-    const hasPhrase = /\bno\s+(?:food\s+)?allergies\b|\bno\s+dietary\s+restrictions\b/i.test(s.text);
+    const hasPhrase = /\bno\s+(?:food\s+)?allergies\b|\bno\s+dietary\s+restrictions\b|\b(?:don'?t|do\s+not)\s+have\s+(?:any\s+)?(?:(?:food\s+)?allergies|dietary\s+restrictions)\b|\bno\s+longer\s+have\s+(?:any\s+)?(?:(?:food\s+)?allergies|dietary\s+restrictions)\b/i.test(s.text);
     if (!/\?\s*$/.test(s.text.trim()) && !ALLERGY_EXCEPTION.test(s.text) && !ALLERGY_CONDITIONAL.test(s.text) && !/\b(?:just kidding|kidding|jk|lol)\b/i.test(s.text)) {
       const clauses = s.text.split(/[,;:]|\b(?:but|though|however)\b/);
       for (let i = 0; i < clauses.length; i++) {
         const text = clauses[i]!.trim();
-        if (!/\bno\s+(?:food\s+)?allergies\b|\bno\s+dietary\s+restrictions\b/i.test(text)) continue;
+        if (!/\bno\s+(?:food\s+)?allergies\b|\bno\s+dietary\s+restrictions\b|\b(?:don'?t|do\s+not)\s+have\s+(?:any\s+)?(?:(?:food\s+)?allergies|dietary\s+restrictions)\b|\bno\s+longer\s+have\s+(?:any\s+)?(?:(?:food\s+)?allergies|dietary\s+restrictions)\b/i.test(text)) continue;
         if (ALLERGY_THIRD_PERSON.test(text)) continue;
         if (text.includes('"')) continue;
-        const own = /^(?:actually\s+)?(?:(?:i'?m|i am)\s+(?:vegan|vegetarian|halal|kosher|gluten[- ]?free)\s+and\s+)?i\s+(?:have|got)\s+no\s+(?:(?:food\s+)?allergies|dietary\s+restrictions)(?:\s+anymore)?[.!]*$/i.exec(text);
+        const own = /^(?:actually\s+)?(?:(?:i'?m|i am)\s+(?:vegan|vegetarian|halal|kosher|gluten[- ]?free)\s+and\s+)?i\s+(?:(?:have|got)\s+no\s+(?:(?:food\s+)?allergies|dietary\s+restrictions)|(?:don'?t|do\s+not)\s+have\s+(?:any\s+)?(?:(?:food\s+)?allergies|dietary\s+restrictions)|no\s+longer\s+have\s+(?:any\s+)?(?:(?:food\s+)?allergies|dietary\s+restrictions))(?:\s+(?:or|and)\s+(?:any\s+)?(?:(?:food\s+)?allergies|dietary\s+restrictions))?(?:\s+anymore)?[.!]*$/i.exec(text);
         if (own && i === 0 && !sentenceThirdPerson && !seenThirdPerson) clearAt = index;
         if (i === 0 && !sentenceThirdPerson && !seenThirdPerson) {
           if (/^(?:actually\s+)?no\s+(?:food\s+)?allergies(?:\s+anymore)?[.!]*$/i.test(text)) clearAt = index;
@@ -1441,6 +1441,9 @@ const TIME_AHEAD = /^\s*(?:(?:do|make|on|at|for|the|that|this|until|till|before|
 /** "No" as a refusal: alone, before punctuation, or before these words. "No heavy networking" is not a refusal. */
 const NO_NEXT = "thanks|thank|thx|ty|gracias|sorry|lo siento|i|i'm|im|i'd|i've|i'll|way|can|cannot|can't|cant|not|nope|lol|lmao|haha|unfortunately|wait|actually|really|man|dude|for|to that|to this|this|that|sunday|monday|tuesday|wednesday|thursday|friday|saturday|we|you|it|just|nah|sir|ma'am|go|chance|interest|deal|puedo|quiero|voy|creo|me|por ahora|esta vez|hoy";
 const AVOIDED_PLACE = String.raw` (?:go to|meet (?:at|in)|do|at|in) (?:(?:the|a|an|that|this|any) )?(?:\w+ )?(?:bar|brewery|cafe|club|park|restaurant)s?\b`;
+const DIRECT_WORK_REFUSAL = /\b(?:doesn'?t|does not|didn'?t|did not|isn'?t|is not|not gonna|not going to) work(?: for (?:me|us))?\b/;
+const WORK_REFUSAL_TIME = /\b(?:sunday|monday|tuesday|wednesday|thursday|friday|saturday|sun|mon|tue|tues|wed|thu|thur|thurs|fri|sat|today|tonight|tomorrow|morning|afternoon|evening|night|weekend|weekday|first|second|third|last|option)\b|\b\d{1,2}(?::\d{2})?\s*(?:am|pm)\b/;
+const PREFER_NOT_REFUSAL = new RegExp(String.raw`\b(?:i'?d |i would |i )?prefer not\b(?!(?: to)?${AVOIDED_PLACE})`);
 const REFUSAL_RX: RegExp[] = [
   new RegExp(`(?:^|[^\\w'])no+(?=\\s*$|\\s*[^\\w\\s']|\\s+(?:${NO_NEXT})\\b)`),
   /\b(?:that'?s a|it'?s a|gonna be a|answer is a?|hard) no\b/,
@@ -1453,6 +1456,8 @@ const REFUSAL_RX: RegExp[] = [
   /\b(?:claro|por supuesto|obvio|desde luego) que no\b/,
   /\b(?:(?:i'?m|i am)\s+)?afraid not\b|\bregrettably\b|\bi cannot attend\b|\bunable to attend\b|\bi (?:will not|won'?t) be able to\b/,
   new RegExp(String.raw`\b(?:i'?d |i would )?rather not\b(?!${AVOIDED_PLACE})`),
+  DIRECT_WORK_REFUSAL,
+  PREFER_NOT_REFUSAL,
   /\b(?:don'?t|do not) think (?:i can|i could|i'?ll make it|i'?ll be able)\b/,
   /\b(?:don'?t|do not|doesn'?t) (?:think so|want to|wanna|feel like it|really want|have (?:time|the time|room|the bandwidth)|need)\b/,
   /\b(?:i'?m|im|i am) (?:not|no longer) (?:in|down|up for (?:it|that)|interested|free|available|keen|able|looking)\b/,
@@ -1515,7 +1520,7 @@ function consentScan(body: string): Consent & { separateYes?: boolean } {
       }
       // Refusal words are blanked before the yes words are read ("no deal" is not a "deal").
       let y = x;
-      for (const rx of REFUSAL_RX) { const m = rx.exec(x); if (m) { refusalAt = Math.min(refusalAt, at + m.index); y = y.slice(0, m.index) + " ".repeat(m[0].length) + y.slice(m.index + m[0].length); } }
+      for (const rx of REFUSAL_RX) { const m = rx.exec(x); if (m && !((rx === DIRECT_WORK_REFUSAL || rx === PREFER_NOT_REFUSAL) && (!authoredAt(t, at + m.index) || inConditionalClause(t, at + m.index))) && !((rx === DIRECT_WORK_REFUSAL || rx === PREFER_NOT_REFUSAL) && WORK_REFUSAL_TIME.test(x))) { refusalAt = Math.min(refusalAt, at + m.index); y = y.slice(0, m.index) + " ".repeat(m[0].length) + y.slice(m.index + m[0].length); } }
       const deferred = DEFER.test(s.text);
       if (deferred) hedge = true;
       for (const m of x.matchAll(CANT)) {

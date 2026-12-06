@@ -913,7 +913,7 @@ export function isSocialPlaybookChannel(
 const OBJECTION_AI_RE = /\b(are\s+you\s+(?:an?\s+)?(?:ai|bot|robot|automated|human|real)|is\s+(?:it|this|that)\s+(?:an?\s+)?(?:ai|bot|robot|automated|human|real\s+(?:person|human))|bot\?|ai\?)\b/i;
 const OBJECTION_SPAM_RE = /\b(spam|scam|mlm|pyramid|phishing|legit|fake|sketchy|cold\s+pitch)\b/i;
 const OBJECTION_PRIVACY_RE =
-  /\b(privacy|data|sell\s+my\s+info|phone\s+number|scrape|tracking|private|how\s+did\s+you\s+(?:get|find)\s+my|where\s+did\s+you\s+(?:get|find)\s+my|who\s+gave\s+you\s+my)\b/i;
+  /\b(privacy|data|sell\s+my\s+info|phone\s+number|scrape|tracking|private|how\s+did\s+you\s+(?:find|get)\s+(?:me|my)|where\s+did\s+you\s+(?:find|get)\s+(?:me|my)|who\s+gave\s+you\s+my)\b/i;
 const OBJECTION_FREE_RE =
   /\b(how\s+much|cost|price|pricing|pay|subscription|fee|is\s+(?:it|this|that)\s+free|for\s+free|free\s+to\s+join)\b/i;
 const OBJECTION_READY_RE =
@@ -922,7 +922,7 @@ const STANDALONE_CTA_KEYWORD_RE = /^\s*(?:SLOP|PEON|FRIENDS|NTWRK)[!?.]*\s*$/i;
 const OBJECTION_HOW_RE = /\b(how\s+does\s+(?:it|this)\s+work|what\s+is\s+(?:it|this)|tell\s+me\s+more|more\s+info)\b/i;
 
 const SOCIAL_REFUSAL_RE =
-  /\b(?:not\s+interested|no,?\s+thanks?(?!\s+(?:needed|necessary))|no,?\s+thank\s+you|not\s+a\s+(?:good\s+)?fit|wrong\s+(?:person|contact)|don'?t\s+(?:contact|email|message))\b/i;
+  /\b(?:not\s+interested|no,?\s+thanks?(?!\s+(?:needed|necessary))|no,?\s+thank\s+you|not\s+a\s+(?:good\s+)?fit|wrong\s+(?:person|contact)|please\s+remove\s+me|remove\s+me|don'?t\s+(?:contact|email|message|dm))\b/i;
 
 const INTERROGATIVE_CLAUSE_START_RE =
   /^(?:am|is|are|was|were|do|does|did|can|could|will|would|shall|should|may|might|have|has|had)(?:n't|'s|'re|'ve|'ll|'d)?\b|^(?:who|what|why|how|when|where|which|whose|whom)\b/i;
