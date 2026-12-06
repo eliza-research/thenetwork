@@ -2595,9 +2595,10 @@ export class NetworkRuntime {
     }
   }
 
-  async tick(): Promise<boolean> {
-    const now = this.clock.now();
-    const ran = await runTick(this.net, this.store, this.clock.now(), unit => this.withSchedulingCalendar({ kind: "tick" }, unit));
+  async tick(opts?: { now?: number; forceMatching?: boolean; forcePlans?: boolean }): Promise<boolean> {
+    const now = opts?.now ?? this.clock.now();
+    const force = opts?.forceMatching || opts?.forcePlans ? { matching: opts.forceMatching, plans: opts.forcePlans } : undefined;
+    const ran = await runTick(this.net, this.store, now, unit => this.withSchedulingCalendar({ kind: "tick" }, unit), force);
     this.lastTick = { at: now, ran };
     if (this.retry.length) this.committed.unshift(...this.retry.splice(0));
     await this.deliver();

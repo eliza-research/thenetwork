@@ -17,7 +17,7 @@ import {
 import type { AppId, AppInfo } from "./apps.ts";
 import { devShortcutsAllowed, type Env } from "./env.ts";
 import { otpConfigProblems } from "./otp-config.ts";
-import { keyedHash, maskPhone, safeEqual } from "./phone.ts";
+import { isSyntheticPhone, keyedHash, maskPhone, safeEqual } from "./phone.ts";
 import type { PeopleStore } from "./store.ts";
 
 export interface OtpProvider {
@@ -31,15 +31,34 @@ export interface OtpProvider {
 export const sixDigits = () => String(randomInt(0, 1_000_000)).padStart(6, "0");
 
 /**
+ * Dev only: fixed 6-digit OTP code for synthetic 555-01xx numbers. Refused outside PLATFORM_ENV=dev,
+ * on invalid format, or when combined with a real OTP_PROVIDER.
+ */
+export function devOtpCodeFromEnv(env: Env = process.env): string | undefined {
+  const raw = env.PLATFORM_DEV_OTP_CODE;
+  if (!raw) return undefined;
+  if (!devShortcutsAllowed(env)) throw new Error("PLATFORM_DEV_OTP_CODE is refused in production and outside PLATFORM_ENV=dev");
+  if (!/^\d{6}$/.test(raw)) throw new Error("PLATFORM_DEV_OTP_CODE must be a 6-digit code");
+  return raw;
+}
+
+/**
  * Dev only: makes a code and prints it to the server log. Refused in production and in any
  * environment not declared dev (PLATFORM_ENV=dev; env.ts). Nothing is sent.
  */
 export class DevConsoleProvider implements OtpProvider {
   readonly name = "dev_console";
+  private readonly fixedSyntheticCode: string | undefined;
   constructor(env: Env = process.env, private readonly log: (s: string) => void = s => console.log(s)) {
     if (!devShortcutsAllowed(env)) throw new Error("DevConsoleProvider is refused in production and outside PLATFORM_ENV=dev");
+    this.fixedSyntheticCode = devOtpCodeFromEnv(env);
   }
   async send(e164: string, app: AppInfo) {
+    if (this.fixedSyntheticCode !== undefined && isSyntheticPhone(e164)) {
+      const code = this.fixedSyntheticCode;
+      this.log(`[otp dev] ${app.id} ${maskPhone(e164)} code ${code}`);
+      return { code };
+    }
     const code = sixDigits();
     this.log(`[otp dev] ${app.id} ${maskPhone(e164)} code ${code}`);
     return { code };
@@ -117,6 +136,10 @@ export class BlooioOtpProvider implements OtpProvider {
 
 /** Explicit provider selection. No retry or fallback to another provider. The console is dev-only. */
 export function otpProviderFromEnv(env: Env = process.env): OtpProvider {
+  const fixedCode = devOtpCodeFromEnv(env);
+  if (fixedCode && env.OTP_PROVIDER && env.OTP_PROVIDER !== "dev_console") {
+    throw new Error("PLATFORM_DEV_OTP_CODE cannot be combined with a real OTP_PROVIDER");
+  }
   if (env.OTP_PROVIDER === "twilio") return new TwilioVerifyProvider(env);
   if (env.OTP_PROVIDER === "blooio") return new BlooioOtpProvider(env);
   if (env.OTP_PROVIDER && env.OTP_PROVIDER !== "dev_console") throw new Error("Unknown OTP_PROVIDER");

@@ -6884,6 +6884,22 @@ export class NetworkService implements RuntimeHost {
         if (typeof b?.on !== "boolean") return json({ ok: false, error: "on_required" }, 400);
         return result(await this.setMatching(user, b.on, rt));
       }
+      if (req.method === "POST" && (path === "/staff/dev/tick" || path === "/dev/tick")) {
+        if (!devShortcutsAllowed(this.env)) return json({ ok: false, error: "not_found" }, 404);
+        const no = need(["admin"]); if (no) return no;
+        const b = await body(req) as Record<string, unknown> | undefined;
+        const forceMatching = b?.forceMatching === true || b?.matchingWindow === true;
+        const forcePlans = b?.forcePlans === true || b?.matchingWindow === true;
+        const networks = Array.isArray(b?.networks)
+          ? b.networks.filter((x): x is string => typeof x === "string")
+          : named !== null ? [app] : undefined;
+        return json(await this.devTick({
+          ...(typeof b?.atMs === "number" && Number.isSafeInteger(b.atMs) ? { atMs: b.atMs } : {}),
+          ...(forceMatching ? { forceMatching: true } : {}),
+          ...(forcePlans ? { forcePlans: true } : {}),
+          ...(networks?.length ? { networks } : {}),
+        }));
+      }
       return json({ ok: false, error: "not_found" }, 404);
     } catch (e) {
       this.log(`[http] ${req.method} ${path} failed: ${(e as Error).message}`);
@@ -7178,6 +7194,40 @@ export class NetworkService implements RuntimeHost {
       this.log(`[inbound] processing failed: ${(e as Error).message}`);
       return json({ ok: false, error: "processing_failed" }, 500);
     }
+  }
+
+  async devTick(opts: { atMs?: number; forceMatching?: boolean; forcePlans?: boolean; networks?: readonly string[] } = {}): Promise<{
+    ok: true;
+    at: number;
+    ran: Record<string, boolean>;
+    reviewQueue: Record<string, number>;
+    opps: Record<string, number>;
+  }> {
+    if (!devShortcutsAllowed(this.env)) throw new Error("devTick is for PLATFORM_ENV=dev only");
+    const at = opts.atMs ?? this.clock.now();
+    await this.inboxTick();
+    await this.refreshEngineBudgets();
+    const filter = opts.networks?.length ? new Set(opts.networks) : undefined;
+    const targets = [...this.runtimes.values()].filter(rt => !filter || filter.has(rt.id) || filter.has(rt.app.id));
+    const ran: Record<string, boolean> = {};
+    for (const rt of targets) {
+      ran[rt.id] = await rt.tick({
+        ...(opts.atMs !== undefined ? { now: opts.atMs } : {}),
+        ...(opts.forceMatching ? { forceMatching: true } : {}),
+        ...(opts.forcePlans ? { forcePlans: true } : {}),
+      });
+    }
+    await this.reviewJudgeTick();
+    await this.notifyTick();
+    await this.trajectoryWriter?.flush().catch(e => this.log(`[trajectory] flush failed: ${(e as Error).message}`));
+    const reviewQueue: Record<string, number> = {};
+    const opps: Record<string, number> = {};
+    for (const rt of targets) {
+      const queue = await rt.reviewQueue();
+      reviewQueue[rt.id] = queue.length;
+      opps[rt.id] = await rt.readState(net => net.opps.size);
+    }
+    return { ok: true, at, ran, reviewQueue, opps };
   }
 
   async close(force = false) {
