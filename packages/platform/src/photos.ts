@@ -220,7 +220,7 @@ function stripPng(b: Uint8Array): Uint8Array {
 
 const WEBP_KEEP = new Set(["VP8 ", "VP8L", "VP8X", "ALPH", "ANIM", "ANMF"]);
 const WEBP_FRAME_KEEP = new Set(["ALPH", "VP8 ", "VP8L"]);
-function riffChunks(b: Uint8Array, at: number, end: number, keep: Set<string>): Uint8Array[] {
+function riffChunks(b: Uint8Array, at: number, end: number, keep: Set<string>, seen: { image: boolean }): Uint8Array[] {
   const chunks: Uint8Array[] = [];
   let i = at;
   while (i + 8 <= end) {
@@ -228,10 +228,11 @@ function riffChunks(b: Uint8Array, at: number, end: number, keep: Set<string>): 
     const len = (b[i + 4]! | (b[i + 5]! << 8) | (b[i + 6]! << 16) | (b[i + 7]! << 24)) >>> 0;
     const padded = len + (len & 1);
     if (i + 8 + len > end) throw new BadImage("webp: bad chunk");
+    if ((type === "VP8 " || type === "VP8L") && len > 0) seen.image = true;
     if (keep.has(type)) {
       if (type === "ANMF") {
         if (len < 16) throw new BadImage("webp: bad frame");
-        const inner = concat(riffChunks(b, i + 24, i + 8 + len, WEBP_FRAME_KEEP));
+        const inner = concat(riffChunks(b, i + 24, i + 8 + len, WEBP_FRAME_KEEP, seen));
         const size = 16 + inner.length;
         const head = b.slice(i, i + 24);
         head[4] = size & 0xff; head[5] = (size >> 8) & 0xff; head[6] = (size >> 16) & 0xff; head[7] = (size >>> 24) & 0xff;
@@ -248,8 +249,9 @@ function riffChunks(b: Uint8Array, at: number, end: number, keep: Set<string>): 
 }
 
 function stripWebp(b: Uint8Array): Uint8Array {
-  const chunks = riffChunks(b, 12, b.length, WEBP_KEEP);
-  if (!chunks.length) throw new BadImage("webp: no chunks");
+  const seen = { image: false };
+  const chunks = riffChunks(b, 12, b.length, WEBP_KEEP, seen);
+  if (!seen.image) throw new BadImage("webp: no image data");
   const body = concat(chunks);
   const head = new Uint8Array(12);
   head.set(b.subarray(0, 12));

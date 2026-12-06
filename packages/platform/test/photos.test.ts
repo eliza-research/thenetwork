@@ -133,6 +133,13 @@ describe("metadata strip: an allowlist", () => {
       cat([0xff, 0xd8], seg(0xda, new Uint8Array(10)), [0xff, 0xd9])];
     for (const b of empty) expect(() => stripMetadata(b, "image/jpeg")).toThrow(BadImage);
   });
+  test("a WebP with no image data is refused, still or animated", () => {
+    const empty = [riff(cat(enc("WEBP"), rchunk("VP8X", new Uint8Array(10)))), riff(cat(enc("WEBP"), rchunk("VP8 ", new Uint8Array(0)))),
+      riff(cat(enc("WEBP"), rchunk("VP8X", new Uint8Array(10)), rchunk("ALPH", enc("ALPHA")))),
+      riff(cat(enc("WEBP"), rchunk("VP8X", Uint8Array.from([0x0a, 0, 0, 0, 0, 0, 0, 0, 0, 0])), rchunk("ANIM", new Uint8Array(6)), rchunk("ANMF", new Uint8Array(16))))];
+    for (const b of empty) { expect(sniffType(b)).toBe("image/webp"); expect(() => stripMetadata(b, "image/webp")).toThrow(BadImage); }
+    expect(() => stripMetadata(riff(cat(enc("WEBP"), rchunk("VP8L", Uint8Array.of(0x2f)))), "image/webp")).not.toThrow();
+  });
 });
 
 describe.skipIf(!pgAvailable)("PhotoService on Postgres", () => {
