@@ -11875,7 +11875,10 @@ export class ConsentNetwork implements NetworkUnderTest {
         maxBudgetTier = maxBudgetTier === undefined ? tier : (Math.min(maxBudgetTier, tier) as VenuePriceTier);
         continue;
       }
-      const spendKey = t.startsWith("hv:spend:") ? t.slice(9) : t.startsWith("spend:") ? t.slice(6) : undefined;
+      const spendKey = t.startsWith("hv:spend:") ? t.slice(9)
+        : t.startsWith("spend:") ? t.slice(6)
+        : t.startsWith("lifestyle:spend_") ? t.slice("lifestyle:spend_".length)
+        : undefined;
       if (spendKey && spendMap[spendKey]) {
         const tier = spendTierRank(spendMap[spendKey]!) as VenuePriceTier;
         maxBudgetTier = maxBudgetTier === undefined ? tier : (Math.min(maxBudgetTier, tier) as VenuePriceTier);
@@ -11896,9 +11899,13 @@ export class ConsentNetwork implements NetworkUnderTest {
       ...(m?.appTags ?? []).map(t => t.tag),
     ];
     const rl = extractMemberRedLines(snapFacets, extraTags);
+    const entitySpendTags = (this.snapshotCached().entityTags?.[id] ?? [])
+      .filter(tag => (tag.polarity === "has" || tag.polarity === "wants") && tag.tagId.startsWith("lifestyle:spend_"))
+      .map(tag => tag.tagId);
     const allTags = [
       ...snapFacets.flatMap(f => [...f.tags, f.value]),
       ...extraTags,
+      ...entitySpendTags,
     ];
     const explicitBudgetTier = this.budgetTierFromTags(allTags);
     const hobbies = [...new Set([...snapFacets.filter(f => f.kind === "interest").flatMap(f => f.tags), ...(m?.learned.interests ?? [])])];
