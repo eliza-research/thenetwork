@@ -529,11 +529,14 @@ export function screenExternalRecommendation(
   }
 
   // Stage 4: City x category price-outlier validation
+  if ((raw.category === "housing" || raw.category === "housing_apt" || raw.category === "housing_sublet") && raw.provider !== "local_exchange_deeplink" && (raw.priceCents === undefined || raw.priceCents === null)) {
+    return { ok: false, stage: 4, reason: "unpriced_housing" };
+  }
   if (raw.priceCents !== undefined && raw.priceCents !== null) {
     if (!Number.isFinite(raw.priceCents) || raw.priceCents < 0) {
       return { ok: false, stage: 4, reason: "negative_price" };
     }
-    if ((raw.category === "housing" || raw.category === "housing_apt" || raw.category === "housing_sublet") && raw.priceCents > 0 && raw.priceCents < HOUSING_MIN_MONTHLY_CENTS[city]) {
+    if ((raw.category === "housing" || raw.category === "housing_apt" || raw.category === "housing_sublet") && raw.priceCents < HOUSING_MIN_MONTHLY_CENTS[city]) {
       return { ok: false, stage: 4, reason: "price_outlier_scam" };
     }
     if (raw.kind === "ExtJobOrGig" && raw.priceCents > MAX_GIG_PRICE_CENTS) {

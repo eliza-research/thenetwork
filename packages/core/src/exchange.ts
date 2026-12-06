@@ -123,7 +123,7 @@ export function exchangeHousingPricePlausible(item: {
   if (item.category !== "housing") return true;
   if (item.mode !== "paid_in_person") return true;
   if (!HOUSING_MONTHLY_SUBCATEGORIES.has(item.subCategory)) return true;
-  if (item.priceCents === null || item.priceCents <= 0) return true;
+  if (item.priceCents === null || item.priceCents <= 0) return false;
   const minMonthly = EXCHANGE_HOUSING_MIN_MONTHLY_CENTS[item.city] ?? 45_000;
   return item.priceCents >= minMonthly;
 }

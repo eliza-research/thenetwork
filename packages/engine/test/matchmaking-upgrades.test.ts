@@ -205,11 +205,21 @@ describe("Wave 1B P0/P1 Matchmaking Upgrades", () => {
         priceCents: 35_000,
         tags: ["sublet", "2br"],
       });
+      const zeroSublet = makeExchangeItem({
+        id: "zero-sub",
+        memberId: "u5",
+        side: "offering",
+        category: "housing",
+        subCategory: "housing_sublet",
+        title: "Luxury 2BR Manhattan sublet",
+        priceCents: 0,
+        tags: ["sublet", "2br"],
+      });
 
       const w = new World(
         emptyInput({
           members: [baseMember("u1"), baseMember("u2"), baseMember("u3"), baseMember("u4"), baseMember("u5")],
-          exchangeItems: [subletSummer, seekFall, seekSummerFar, seekSummerNear, scamSublet],
+          exchangeItems: [subletSummer, seekFall, seekSummerFar, seekSummerNear, scamSublet, zeroSublet],
           qualityByMember: {
             u1: { provenanceScore: 95, specificityScore: 90, hygieneScore: 95, completionScore: 95, voipOrPumping: false, sybilFlagged: false, chronicLowEffort: false, unverifiedHype: false, newcomerDays: 30 },
           },
@@ -221,6 +231,7 @@ describe("Wave 1B P0/P1 Matchmaking Upgrades", () => {
 
       // Underpriced housing scam never even enters the active exchange index
       expect(w.match.profiles.find(p => p.id === "ex:scam-sub:offer")).toBeUndefined();
+      expect(w.match.profiles.find(p => p.id === "ex:zero-sub:offer")).toBeUndefined();
 
       const pOffer = w.match.profiles.find(p => p.id === "ex:sub-sum:offer")!;
       const pFall = w.match.profiles.find(p => p.id === "ex:seek-fall:seek")!;
@@ -239,6 +250,14 @@ describe("Wave 1B P0/P1 Matchmaking Upgrades", () => {
       });
       expect(parsed.kind).toBe("refused");
       if (parsed.kind === "refused") expect(parsed.reason).toBe("price_outlier_scam");
+
+      const parsedZero = parseExchangeCommand("list sublet in manhattan", {
+        source: "thread",
+        age: 28,
+        defaultCity: "nyc",
+      });
+      expect(parsedZero.kind).toBe("refused");
+      if (parsedZero.kind === "refused") expect(parsedZero.reason).toBe("price_outlier_scam");
     });
   });
 
