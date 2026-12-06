@@ -1833,12 +1833,26 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
             llmFallbackOk = false;
           }
 
-          const acceptedTo = new Map((await mktSql<{ member_id: string; accepted: number }[]>`
-            select f.member_id, count(o.id)::int as accepted
-            from (select distinct member_id, to_address from platform.outbound where app_id = 'friends' and to_address is not null) f
+          const acceptedRows = await mktSql<{ member_id: string; to_address: string; accepted: number }[]>`
+            select f.member_id, f.to_address, count(o.id)::int as accepted
+            from (
+              select distinct o0.member_id, o0.to_address
+              from platform.outbound o0
+              join network.members m on m.app_id = o0.app_id and m.id = o0.member_id
+              where o0.app_id = 'friends'
+                and o0.to_address is not null
+                and m.account_status = 'active'
+                and not m.opted_out
+            ) f
             left join platform.outbound o on o.to_address = f.to_address and o.status in ('accepted', 'sent', 'delivered')
-            group by f.member_id
-          `).map(row => [row.member_id, row.accepted]));
+            group by f.member_id, f.to_address
+          `;
+          const acceptedTo = new Map<string, number>();
+          for (const row of acceptedRows) {
+            if (friendsRt && await friendsRt.optedOut(`chaos-check-${seed}-${row.member_id}`, row.member_id as MemberId, row.to_address)) continue;
+            const prev = acceptedTo.get(row.member_id);
+            if (prev === undefined || row.accepted < prev) acceptedTo.set(row.member_id, row.accepted);
+          }
           const targetEntry = [...memberIdsByActor.entries()]
             .filter(([, e]) => e.app === "friends" && acceptedTo.has(e.memberId))
             .sort(([a, x], [b, y]) => acceptedTo.get(x.memberId)! - acceptedTo.get(y.memberId)! || a.localeCompare(b))[0]?.[1];
