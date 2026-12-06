@@ -1002,10 +1002,16 @@ export class AgentLifecycleManager {
         if (opts.targetContact.lastMessageText) {
           const reading = parseOptOut(opts.targetContact.lastMessageText);
           const globalStop = isGlobalOptOutText(opts.targetContact.lastMessageText);
-          if (reading.match !== "none" || globalStop) {
+          const socialStop =
+            matchSocialObjection(opts.targetContact.lastMessageText) === "opt_out_stop";
+          if (reading.match !== "none" || globalStop || socialStop) {
             targetStopped = true;
             const stopReason =
-              reading.match !== "none" ? `opt_out_${reading.match}` : "opt_out_global_stop";
+              reading.match !== "none"
+                ? `opt_out_${reading.match}`
+                : globalStop
+                  ? "opt_out_global_stop"
+                  : "opt_out_refusal";
             if (targetHumanId) {
               if (persistedHuman) {
                 await recordHumanOptOut(this.store, { id: targetHumanId, reason: stopReason });
