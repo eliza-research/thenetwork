@@ -1090,7 +1090,7 @@ export function allergyRetracted(body: string): boolean {
         if (!/\bno\s+(?:food\s+)?allergies\b|\bno\s+dietary\s+restrictions\b|\b(?:don'?t|do\s+not)\s+have\s+(?:any\s+)?(?:(?:food\s+)?allergies|dietary\s+restrictions)\b|\bno\s+longer\s+have\s+(?:any\s+)?(?:(?:food\s+)?allergies|dietary\s+restrictions)\b/i.test(text)) continue;
         if (ALLERGY_THIRD_PERSON.test(text)) continue;
         if (text.includes('"')) continue;
-        const own = /^(?:actually\s+)?(?:(?:i'?m|i am)\s+(?:vegan|vegetarian|halal|kosher|gluten[- ]?free)\s+and\s+)?i\s+(?:(?:have|got)\s+no\s+(?:(?:food\s+)?allergies|dietary\s+restrictions)|(?:don'?t|do\s+not)\s+have\s+(?:any\s+)?(?:(?:food\s+)?allergies|dietary\s+restrictions)|no\s+longer\s+have\s+(?:any\s+)?(?:(?:food\s+)?allergies|dietary\s+restrictions))(?:\s+anymore)?[.!]*$/i.exec(text);
+        const own = /^(?:actually\s+)?(?:(?:i'?m|i am)\s+(?:vegan|vegetarian|halal|kosher|gluten[- ]?free)\s+and\s+)?i\s+(?:(?:have|got)\s+no\s+(?:(?:food\s+)?allergies|dietary\s+restrictions)|(?:don'?t|do\s+not)\s+have\s+(?:any\s+)?(?:(?:food\s+)?allergies|dietary\s+restrictions)|no\s+longer\s+have\s+(?:any\s+)?(?:(?:food\s+)?allergies|dietary\s+restrictions))(?:\s+(?:or|and)\s+(?:any\s+)?(?:(?:food\s+)?allergies|dietary\s+restrictions))?(?:\s+anymore)?[.!]*$/i.exec(text);
         if (own && i === 0 && !sentenceThirdPerson && !seenThirdPerson) clearAt = index;
         if (i === 0 && !sentenceThirdPerson && !seenThirdPerson) {
           if (/^(?:actually\s+)?no\s+(?:food\s+)?allergies(?:\s+anymore)?[.!]*$/i.test(text)) clearAt = index;
