@@ -214,6 +214,8 @@ export interface ApolloVipPipelineCandidateResult {
   readonly enrichResult: ApolloEnrichResult | null;
   readonly draftSubject: string | null;
   readonly draftBody: string | null;
+  readonly statusReason?: "verified_work_email" | "unverified_email_fallback" | "invalid_vip_draft";
+  readonly fallbackChannel?: "linkedin_connection_note" | null;
   readonly skippedReason?: string;
 }
 
@@ -1466,6 +1468,7 @@ export class ApolloEnrichmentAdapter {
       });
 
       const validDraft = draft.valid;
+      const verifiedEmail = enrichResult.person.verifiedWorkEmail && Boolean(enrichResult.person.workEmail);
       const prospect = await this.store.createVipProspect({
         campaignId: campaign.id,
         city,
@@ -1475,11 +1478,19 @@ export class ApolloEnrichmentAdapter {
         publicSource: "apollo_enrichment",
         sourceUrl: enrichResult.person.linkedinUrl,
         prestigeScore: candidate.prestigeScore,
-        contactEmail: enrichResult.person.workEmail,
+        contactEmail: verifiedEmail ? enrichResult.person.workEmail : null,
         inviteDraft: validDraft ? draft.body : null,
-        status: validDraft && enrichResult.person.verifiedWorkEmail ? "drafted" : "discovered",
+        status: validDraft && verifiedEmail ? "drafted" : "discovered",
       });
       persistedCount += 1;
+
+      const statusReason = !validDraft
+        ? "invalid_vip_draft"
+        : verifiedEmail
+          ? "verified_work_email"
+          : "unverified_email_fallback";
+      const fallbackChannel =
+        !verifiedEmail && enrichResult.person.linkedinUrl ? "linkedin_connection_note" : null;
 
       items.push({
         prospect,
@@ -1487,7 +1498,13 @@ export class ApolloEnrichmentAdapter {
         enrichResult,
         draftSubject: validDraft ? draft.subject : null,
         draftBody: validDraft ? draft.body : null,
-        ...(validDraft ? {} : { skippedReason: `invalid_vip_draft:${draft.errors.join(",")}` }),
+        statusReason,
+        fallbackChannel,
+        ...(!validDraft
+          ? { skippedReason: `invalid_vip_draft:${draft.errors.join(",")}` }
+          : !verifiedEmail
+            ? { skippedReason: "unverified_email_fallback" }
+            : {}),
       });
     }
 

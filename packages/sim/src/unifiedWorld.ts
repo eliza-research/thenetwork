@@ -57,6 +57,7 @@ import {
   type UnifiedScenarioPreset,
 } from "./scenarios/unified.ts";
 import { StubNetwork } from "./stubNetwork.ts";
+import { ExternalWorldDriver } from "./externalCitizens.ts";
 import { FIRST_NAMES, LAST_NAMES } from "./taxonomy.ts";
 import { DEFAULT_START, World } from "./world.ts";
 
@@ -779,6 +780,7 @@ export class UnifiedSimCoordinator {
   readonly audience: AudiencePool;
   readonly world: World;
   readonly consentNetwork?: ConsentNetwork;
+  readonly externalCitizens?: ExternalWorldDriver;
 
   private readonly seed: number | string;
   private readonly rng: Rng;
@@ -1057,6 +1059,18 @@ export class UnifiedSimCoordinator {
       sybilShare: preset.sybilShare,
     });
 
+    if (this.mockBaseUrl) {
+      this.externalCitizens = new ExternalWorldDriver({
+        seed: typeof this.seed === "number" ? this.seed : hash32(this.seed),
+        clock: this.clock,
+        startMs: this.startMs,
+        cities: preset.cities,
+        mockBaseUrl: this.mockBaseUrl,
+        mockSessionId: this.mockSessionId,
+        responseMode: opts.responseMode ?? preset.defaultResponseMode,
+      });
+    }
+
     this.brandGuard = new LeakGuard({
       canaryShapes: true,
       contacts: true,
@@ -1098,6 +1112,7 @@ export class UnifiedSimCoordinator {
         sessionId: this.mockSessionId,
       });
       await this.clockController.syncToMockServer(this.mockBaseUrl, this.mockSessionId);
+      await this.externalCitizens?.syncFromMock();
     }
     this.recordAudit("system", "sim_init", {
       scenario: this.scenario.id,
@@ -1683,6 +1698,7 @@ export class UnifiedSimCoordinator {
 
     if (this.mockBaseUrl) {
       await this.clockController.syncToMockServer(this.mockBaseUrl, this.mockSessionId);
+      await this.externalCitizens?.tickMockCitizens({ nowMs: now });
     }
 
     await this.evaluateScheduledShocks(day);

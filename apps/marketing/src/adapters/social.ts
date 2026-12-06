@@ -16,7 +16,11 @@ export type SocialPlatform =
   | "reddit"
   | "linkedin"
   | "discord"
-  | "youtube_shorts";
+  | "youtube_shorts"
+  | "hinge"
+  | "bumble"
+  | "tinder"
+  | "bumble_bff";
 
 export interface SocialPostInput {
   readonly platform: SocialPlatform;
@@ -29,6 +33,9 @@ export interface SocialPostInput {
   readonly subreddit?: string;
   readonly mediaUrl?: string;
   readonly isDm?: boolean;
+  readonly isConnectionRequest?: boolean;
+  readonly inmail?: boolean;
+  readonly matchId?: string;
   readonly hasRecordedConsent?: boolean;
   readonly officialApiApproved?: boolean;
   readonly idempotencyKey: string;
@@ -68,7 +75,15 @@ const OFFICIAL_ENDPOINTS: Record<SocialPlatform, { envKey: string; url: string }
     envKey: "YOUTUBE_ACCESS_TOKEN",
     url: "https://www.googleapis.com/youtube/v3/videos?part=snippet,status",
   },
+  hinge: { envKey: "HINGE_ACCESS_TOKEN", url: "https://api.hinge.co/v1/like" },
+  bumble: { envKey: "BUMBLE_ACCESS_TOKEN", url: "https://api.bumble.com/v1/like" },
+  tinder: { envKey: "TINDER_ACCESS_TOKEN", url: "https://api.gotinder.com/v1/like" },
+  bumble_bff: { envKey: "BUMBLE_ACCESS_TOKEN", url: "https://api.bumble.com/bff/v1/like" },
 };
+
+function datingMockSlug(platform: SocialPlatform): string {
+  return platform === "bumble_bff" ? "bumble-bff" : platform;
+}
 
 async function parseJsonBody(res: Response): Promise<Record<string, unknown>> {
   const text = await res.text();
@@ -161,9 +176,11 @@ export class SocialAdapterRegistry {
           };
         case "linkedin":
           return {
-            url: input.isDm
-              ? `${mockBase}/social/linkedin/v2/messages`
-              : `${mockBase}/social/linkedin/v2/rest/posts`,
+            url: input.isConnectionRequest
+              ? `${mockBase}/social/linkedin/v2/invitations`
+              : input.isDm
+                ? `${mockBase}/social/linkedin/v2/messages`
+                : `${mockBase}/social/linkedin/v2/rest/posts`,
             mockMode: true,
             configured: true,
           };
@@ -185,6 +202,23 @@ export class SocialAdapterRegistry {
             mockMode: true,
             configured: true,
           };
+        case "hinge":
+        case "bumble":
+        case "tinder":
+        case "bumble_bff": {
+          const slug = datingMockSlug(input.platform);
+          const matchTarget = encodeURIComponent(
+            input.matchId ?? input.recipientId ?? input.recipientHandle ?? "match-1",
+          );
+          return {
+            url:
+              input.matchId || input.isDm
+                ? `${mockBase}/dating/${slug}/v1/matches/${matchTarget}/messages`
+                : `${mockBase}/dating/${slug}/v1/like`,
+            mockMode: true,
+            configured: true,
+          };
+        }
       }
     }
     const official = OFFICIAL_ENDPOINTS[input.platform];
@@ -226,6 +260,13 @@ export class SocialAdapterRegistry {
         configured,
       };
     }
+    if (input.platform === "linkedin" && input.isConnectionRequest) {
+      return {
+        url: "https://api.linkedin.com/v2/invitations",
+        mockMode: false,
+        configured,
+      };
+    }
     if (input.platform === "linkedin" && input.isDm) {
       return {
         url: "https://api.linkedin.com/v2/messages",
@@ -259,8 +300,23 @@ export class SocialAdapterRegistry {
           : { sr: input.subreddit ?? "nyc", title: input.title ?? input.text.slice(0, 100), text: input.text, kind: "self" };
       case "linkedin": {
         const target = input.recipientId ?? input.recipientHandle ?? "urn:li:person:1";
+        if (input.isConnectionRequest) {
+          return {
+            toHandle: input.recipientHandle ?? target,
+            invitee: target,
+            handle: input.recipientHandle ?? target,
+            recipient: target,
+            message: input.text,
+            note: input.text,
+          };
+        }
         return input.isDm
-          ? { recipient: target, recipients: [target], body: input.text }
+          ? {
+              recipient: target,
+              recipients: [target],
+              body: input.text,
+              ...(input.inmail ? { inmail: true } : {}),
+            }
           : { commentary: input.text, visibility: "PUBLIC" };
       }
       case "discord":
@@ -279,6 +335,24 @@ export class SocialAdapterRegistry {
           },
           mediaUrl: input.mediaUrl ?? "https://ntwrk.party/clip.mp4",
         };
+      case "hinge":
+      case "bumble":
+      case "tinder":
+      case "bumble_bff": {
+        const target = input.recipientId ?? input.recipientHandle ?? "profile-1";
+        return input.matchId || input.isDm
+          ? {
+              text: input.text,
+              message: input.text,
+              recipientHandle: input.recipientHandle ?? target,
+            }
+          : {
+              profileId: target,
+              handle: input.recipientHandle ?? target,
+              comment: input.text,
+              note: input.text,
+            };
+      }
     }
   }
 
@@ -291,6 +365,10 @@ export class SocialAdapterRegistry {
       "linkedin",
       "discord",
       "youtube_shorts",
+      "hinge",
+      "bumble",
+      "tinder",
+      "bumble_bff",
     ];
     return platforms.map((platform) => {
       const resolved = this.resolveUrl({
@@ -762,6 +840,152 @@ export class SocialAdapterRegistry {
         data: null,
         executedAt,
       };
+    }
+  }
+
+  async sendConnectionRequest(input: {
+    readonly recipientHandle?: string;
+    readonly recipientId?: string;
+    readonly note: string;
+    readonly campaignId?: string;
+    readonly accountId?: string;
+    readonly idempotencyKey: string;
+  }): Promise<SocialDispatchReceipt> {
+    return this.dispatch({
+      platform: "linkedin",
+      text: input.note.slice(0, 300),
+      recipientHandle: input.recipientHandle,
+      recipientId: input.recipientId,
+      campaignId: input.campaignId,
+      accountId: input.accountId,
+      isDm: false,
+      isConnectionRequest: true,
+      idempotencyKey: input.idempotencyKey,
+    });
+  }
+
+  async listInvitations(opts: {
+    readonly status?: string;
+    readonly limit?: number;
+  } = {}): Promise<{ ok: boolean; status: number; invitations: Array<Record<string, unknown>> }> {
+    const mockBase = resolveMockBaseUrl(this.env);
+    if (!mockBase) {
+      return { ok: true, status: 200, invitations: [] };
+    }
+    const qs = new URLSearchParams();
+    if (opts.status) qs.set("status", opts.status);
+    if (opts.limit) qs.set("limit", String(opts.limit));
+    const url = `${mockBase}/social/linkedin/v2/invitations${qs.toString() ? `?${qs.toString()}` : ""}`;
+    try {
+      const res = await this.fetchFn(url, {
+        method: "GET",
+        headers: { accept: "application/json", authorization: "Bearer mock-token" },
+        signal: AbortSignal.timeout(DEFAULT_HTTP_TIMEOUT_MS),
+      });
+      const json = await parseJsonBody(res);
+      const rawList = Array.isArray(json.invitations)
+        ? json.invitations
+        : Array.isArray(json.elements)
+          ? json.elements
+          : [];
+      const invitations = rawList.filter(
+        (item): item is Record<string, unknown> => Boolean(item && typeof item === "object"),
+      );
+      return { ok: res.ok, status: res.status, invitations };
+    } catch {
+      return { ok: false, status: 503, invitations: [] };
+    }
+  }
+
+  async withdrawInvitation(
+    invitationId: string,
+  ): Promise<{ ok: boolean; status: number; data: Record<string, unknown> | null }> {
+    const mockBase = resolveMockBaseUrl(this.env);
+    if (!mockBase) {
+      return { ok: true, status: 200, data: { id: invitationId, status: "withdrawn", dryRun: true } };
+    }
+    const url = `${mockBase}/social/linkedin/v2/invitations/${encodeURIComponent(invitationId)}`;
+    try {
+      const res = await this.fetchFn(url, {
+        method: "DELETE",
+        headers: { accept: "application/json", authorization: "Bearer mock-token" },
+        signal: AbortSignal.timeout(DEFAULT_HTTP_TIMEOUT_MS),
+      });
+      const data = await parseJsonBody(res);
+      return { ok: res.ok, status: res.status, data };
+    } catch {
+      return { ok: false, status: 503, data: null };
+    }
+  }
+
+  async searchPeople(opts: {
+    readonly query?: string;
+    readonly city?: string;
+    readonly company?: string;
+    readonly limit?: number;
+  } = {}): Promise<{ ok: boolean; status: number; people: Array<Record<string, unknown>> }> {
+    const mockBase = resolveMockBaseUrl(this.env);
+    if (!mockBase) {
+      return { ok: true, status: 200, people: [] };
+    }
+    const qs = new URLSearchParams();
+    if (opts.query) qs.set("q", opts.query);
+    if (opts.city) qs.set("city", opts.city);
+    if (opts.company) qs.set("company", opts.company);
+    if (opts.limit) qs.set("limit", String(opts.limit));
+    const url = `${mockBase}/social/linkedin/v2/people${qs.toString() ? `?${qs.toString()}` : ""}`;
+    try {
+      const res = await this.fetchFn(url, {
+        method: "GET",
+        headers: { accept: "application/json", authorization: "Bearer mock-token" },
+        signal: AbortSignal.timeout(DEFAULT_HTTP_TIMEOUT_MS),
+      });
+      const json = await parseJsonBody(res);
+      const rawList = Array.isArray(json.people)
+        ? json.people
+        : Array.isArray(json.elements)
+          ? json.elements
+          : [];
+      const people = rawList.filter(
+        (item): item is Record<string, unknown> => Boolean(item && typeof item === "object"),
+      );
+      return { ok: res.ok, status: res.status, people };
+    } catch {
+      return { ok: false, status: 503, people: [] };
+    }
+  }
+
+  async fetchDatingFeed(
+    app: "hinge" | "bumble" | "tinder" | "bumble_bff",
+    opts: { readonly city?: string; readonly limit?: number } = {},
+  ): Promise<{ ok: boolean; status: number; profiles: Array<Record<string, unknown>> }> {
+    const mockBase = resolveMockBaseUrl(this.env);
+    if (!mockBase) {
+      return { ok: true, status: 200, profiles: [] };
+    }
+    const qs = new URLSearchParams();
+    if (opts.city) qs.set("city", opts.city);
+    if (opts.limit) qs.set("limit", String(opts.limit));
+    const slug = datingMockSlug(app);
+    const url = `${mockBase}/dating/${slug}/v1/feed${qs.toString() ? `?${qs.toString()}` : ""}`;
+    try {
+      const res = await this.fetchFn(url, {
+        method: "GET",
+        headers: { accept: "application/json", authorization: "Bearer mock-token" },
+        signal: AbortSignal.timeout(DEFAULT_HTTP_TIMEOUT_MS),
+      });
+      const json = await parseJsonBody(res);
+      const rawList = Array.isArray(json.profiles)
+        ? json.profiles
+        : Array.isArray(json.results)
+          ? json.results
+          : [];
+      const profiles = rawList.filter(
+        (item): item is Record<string, unknown> => Boolean(item && typeof item === "object"),
+      );
+      return { ok: res.ok, status: res.status, profiles };
+    } catch {
+      return { ok: false, status: 503, profiles: [] };
     }
   }
 }

@@ -11,6 +11,8 @@ import type {
   CoreCohortMatrix,
   DirectoryPayload,
   DiscoveredLeadRecordDto,
+  EmulatorCitizenRecord,
+  EmulatorCitizensPayload,
   EmulatorFaultRule,
   EmulatorManifestPayload,
   EmulatorRequestEntry,
@@ -766,6 +768,35 @@ export function createApiClient(getToken: () => string) {
       request<Record<string, unknown>>("POST", "/api/emulators/simulate/device-telemetry", payload),
     simulateClock: (payload: { advanceMs?: number; setMs?: number; reset?: boolean }) =>
       request<Record<string, unknown>>("POST", "/api/emulators/simulate/clock", payload),
+    getEmulatorCitizens: (params?: { city?: string; archetype?: string; converted?: string; q?: string; limit?: number }) => {
+      const qs = new URLSearchParams();
+      if (params?.city && params.city !== "all") qs.set("city", params.city);
+      if (params?.archetype && params.archetype !== "all") qs.set("archetype", params.archetype);
+      if (params?.converted) qs.set("converted", params.converted);
+      if (params?.q) qs.set("q", params.q);
+      if (params?.limit) qs.set("limit", String(params.limit));
+      const query = qs.toString();
+      return requestOptional<EmulatorCitizensPayload>(
+        "GET",
+        query ? `/api/emulators/citizens?${query}` : "/api/emulators/citizens",
+      );
+    },
+    getEmulatorCitizen: (id: string) =>
+      requestOptional<{ ok?: boolean; citizen?: EmulatorCitizenRecord }>(
+        "GET",
+        `/api/emulators/citizens/${encodeURIComponent(id)}`,
+      ),
+    tickEmulatorCitizens: (payload?: { advanceMs?: number; hours?: number; nowMs?: number }) =>
+      request<{ ok?: boolean; executedCount?: number; executed?: unknown[]; nowMs?: number }>("POST", "/api/emulators/citizens/tick", payload ?? {}),
+    triggerEmulatorCitizen: (
+      id: string,
+      payload: { action: string; text?: string; slug?: string; memberId?: string },
+    ) =>
+      request<{ ok?: boolean; citizen?: EmulatorCitizenRecord }>(
+        "POST",
+        `/api/emulators/citizens/${encodeURIComponent(id)}/trigger`,
+        payload,
+      ),
 
     runVipPipeline: (payload: { campaignId?: string; city?: string; limit?: number; dryRun?: boolean }) =>
       request<Record<string, unknown>>("POST", "/api/vips/pipeline/run", payload),

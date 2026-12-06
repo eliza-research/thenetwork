@@ -537,8 +537,9 @@ export function computeTimeSeries(
     if (filter.fromMs !== undefined && item.t < filter.fromMs) continue;
     if (filter.toMs !== undefined && item.t > filter.toMs) continue;
     const m = item.members?.[0] ? memberById.get(item.members[0]) : undefined;
-    if (filter.city && m && m.city !== filter.city) continue;
-    if (filter.ageBand && m) {
+    if (filter.city && m?.city !== filter.city) continue;
+    if (filter.ageBand) {
+      if (!m) continue;
       const band = m.ageUnknown ? "unknown" : m.minor ? "13-17" : "18+";
       if (band !== filter.ageBand) continue;
     }

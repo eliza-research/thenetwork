@@ -227,6 +227,10 @@ const RULE_PROBES: Readonly<Record<string, RuleProbe>> = {
     url: "https://api.linkedin.com/v2/me",
     method: "GET",
   },
+  web_linkedin: {
+    url: "https://www.linkedin.com/people",
+    method: "GET",
+  },
   social_discord: {
     url: "https://discord.com/api/v10/users/@me/channels",
     method: "POST",

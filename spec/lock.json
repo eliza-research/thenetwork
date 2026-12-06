@@ -17,7 +17,7 @@
         "1f3e7313f9b4"
       ],
       "Story: Erase my account / Erasure follows the authorized person across a number change": [
-        "aee702648219",
+        "b22de7b805e0",
         "71120bdc6a01",
         "7da8e4658753"
       ],
@@ -319,8 +319,8 @@
         "eb1f67c7cd2d"
       ],
       "Story: Decide what my assistant can do / Each scope shows as one short sentence, never as its scope name": [
-        "fcbc4021bf78",
-        "a65de0411dc7"
+        "1156626fe859",
+        "2bf6daf419aa"
       ],
       "Story: Decide what my assistant can do / Only Allow on a consent page returns a code to the assistant": [
         "589b549013ef",
@@ -1129,24 +1129,24 @@
         "3199709554ba"
       ],
       "Story: Peers meet as equals / Each lane is a peer lane or a two-sided lane": [
-        "54494335de43",
-        "df94619c7c08",
+        "d77fb5fedbfd",
+        "bb4c448718c0",
         "4c7acafbccca"
       ],
       "Story: Peers meet as equals / Two members pair only on compatible sides of the same lane": [
         "9df83e4b7f46",
         "43a26913c42f",
-        "9b3b5fb385a8"
+        "b6db7e3928ee"
       ],
       "Story: Peers meet as equals / Every lane keeps its rules and bounds in one table": [
-        "2a82ab428dbc",
-        "d29615139869",
-        "9b3b5fb385a8"
+        "9d0b70965d75",
+        "6e1323810674",
+        "b6db7e3928ee"
       ],
       "Story: Peers meet as equals / Each lane weighs the four utility terms": [
-        "c67814c75052",
-        "0e961a1336ff",
-        "9b3b5fb385a8"
+        "b0f879ec9813",
+        "6a5e9bac4cb7",
+        "b6db7e3928ee"
       ],
       "## Story: Two sides meet across a role": [
         "254ad442786c"
@@ -1154,20 +1154,20 @@
       "Story: Two sides meet across a role / The offering side sits above the seeking side by the lane's offset": [
         "af55e4d2d532",
         "0735318438ef",
-        "38daf4a85faa"
+        "f2cbdf17a848"
       ],
       "Story: Two sides meet across a role / A lane pair value is the same from both sides": [
         "a96d49e9db3b",
         "19471100c901",
-        "2d22a0994d3c"
+        "05c795daa53b"
       ],
       "## Story: Each app offers its own lanes": [
         "46fba212438f"
       ],
       "Story: Each app offers its own lanes / Each app offers a fixed set of lanes": [
-        "1ea6a72fe130",
-        "1efecbddbac1",
-        "9b3b5fb385a8"
+        "268cf3c2faff",
+        "19ac2b6a167d",
+        "b6db7e3928ee"
       ],
       "## Story: Friendship lanes offer teen introductions": [
         "8b6b2bf20ae4"
@@ -1175,17 +1175,17 @@
       "Story: Friendship lanes offer teen introductions / Only the friendship lanes of friends.help and ntwrk admit a teen introduction": [
         "77880d7cc861",
         "ac1ce2ca28ab",
-        "b0b7f1c42d50"
+        "036a197a3cc8"
       ],
-      "Story: Friendship lanes offer teen introductions / A teen is never in a date or work lane": [
-        "8a1590212989",
-        "72b650140375",
-        "df3a72af781b"
+      "Story: Friendship lanes offer teen introductions / A teen is never in a date, work or exchange lane": [
+        "106dad9aaeb9",
+        "2ec6af2833c4",
+        "b094fed78f58"
       ],
       "Story: Friendship lanes offer teen introductions / Only a known friendship generator makes a teen item": [
-        "09f17a0ca7ab",
-        "3ddabf2db592",
-        "df3a72af781b"
+        "e6d035717b1c",
+        "aebf839f9456",
+        "b094fed78f58"
       ]
     },
     "spec/standingIntent.md": {
@@ -1231,7 +1231,7 @@
       "Story: Keep looking for a cofounder / Save only the current member's own affirmative goal": [
         "e2d4e75bbf66",
         "7e87514ecd5d",
-        "b0b7f1c42d50"
+        "036a197a3cc8"
       ],
       "Story: Keep looking for a cofounder / A repeated statement preserves a live or paused goal": [
         "9964651e6cad",
@@ -1242,8 +1242,8 @@
         "7b6a8a0f6c8a"
       ],
       "Story: Meet a cofounder as an equal / A stated must-have is a hard rule for both cofounders": [
-        "db5989a86e05",
-        "c731d9024d78"
+        "fef56f2398aa",
+        "977b77932c76"
       ]
     },
     "spec/cofounderDispatch.md": {
@@ -1256,7 +1256,7 @@
       "Story: Both peers still want a cofounder / Exact current consent belongs to the same app": [
         "c3098d0c7fae",
         "45e8583a090b",
-        "90734c804868"
+        "cde775792e76"
       ],
       "Story: Both peers still want a cofounder / A review, probe and reveal require both exact intents": [
         "5e4329dda3d2",
@@ -1421,6 +1421,10 @@
       "Story: Read details for the current subject / Serving revealed details requires current staff authority": [
         "09e2639b6ad3",
         "aeb77efcba87"
+      ],
+      "Story: Read details for the current subject / Revealed details require a fresh audit write": [
+        "7fadaaad1a0a",
+        "6bd6a259b950"
       ],
       "Story: Read details for the current subject / The timeline shows recorded delivery and leak evidence for the exact message": [
         "2acfb14da41a",
@@ -1659,9 +1663,17 @@
         "eab8f72ba2cf",
         "3597f5350b25"
       ],
+      "Story: Introduce a minor for friendship only to people close in age / Only the reviewed opportunity can continue past its own teen-pair reservation": [
+        "7ff5bca1b738",
+        "d3ec46d0b727"
+      ],
       "Story: Introduce a minor for friendship only to people close in age / A minor gets moderated text relay only": [
         "8d3bd48bc05c",
         "4ccd520b15ec"
+      ],
+      "Story: Introduce a minor for friendship only to people close in age / A signed text relay to a current reviewed teen match opens the turn": [
+        "51dc0cef11a5",
+        "47205f506e73"
       ],
       "Story: Introduce a minor for friendship only to people close in age / A minor stays single-player unless a teen introduction is open to them": [
         "11fc9dccb90f",
@@ -2132,9 +2144,17 @@
       "## Story: Carry privacy changes made after the backup into the restored database": [
         "9e0028fe0023"
       ],
+      "Story: Carry privacy changes made after the backup into the restored database / A managed point-in-time restore reads privacy changes from the original service": [
+        "e00be3cb16ae",
+        "8dce3899c3b7"
+      ],
       "Story: Carry privacy changes made after the backup into the restored database / A source row that the restored database lacks is replayed": [
         "9e647ec4d46f",
         "5fb67b26eb56"
+      ],
+      "Story: Carry privacy changes made after the backup into the restored database / A permanent prospect suppression survives a restore": [
+        "75f0f62240ed",
+        "3bd2e68d63db"
       ],
       "Story: Carry privacy changes made after the backup into the restored database / An erasure after the backup is replayed": [
         "44517b841154",
@@ -2153,8 +2173,8 @@
         "1c7c905f85d2"
       ],
       "Story: Carry privacy changes made after the backup into the restored database / The backend runs the queued replay at start, and each item by one runner until it holds": [
-        "b192801ae4f6",
-        "d3d589788ac1"
+        "7c8ad7bd4400",
+        "b05f765e9a30"
       ],
       "## Story: Do not send a text again after a restore": [
         "07b8cd814d1b"
@@ -2556,9 +2576,30 @@
         "804514f85660",
         "f0783689468d"
       ],
+      "Story: Protect anchors from empty events, screen adult RSVPs, and quality-gate invites / Count an external RSVP only after recorded approval and provider confirmation": [
+        "5d6ea1fa66eb",
+        "968d40b70361"
+      ],
       "Story: Protect anchors from empty events, screen adult RSVPs, and quality-gate invites / Invite an external attendee to the Network only after a positive, safe completed event": [
         "bad29602193a",
         "fdccdc18b312"
+      ]
+    },
+    "spec/externalFallback.md": {
+      "@document": [
+        "20273a15053a"
+      ],
+      "## Story: Keep cold-start members engaged without leaking privacy or exposing minors": [
+        "74159e0fb784"
+      ],
+      "Story: Keep cold-start members engaged without leaking privacy or exposing minors / Fallback triggers only on sparse in-network supply after the wait threshold and respects member budgets": [
+        "8424ce5e1ca0",
+        "7999f049f4e7"
+      ],
+      "Story: Keep cold-start members engaged without leaking privacy or exposing minors / Minors receive only vetted all-ages public municipal recommendations, and Peon never reads dating items": [
+        "26a0e531f93e",
+        "1459ddbe92fc",
+        "8d82e296e4a8"
       ]
     },
     "spec/externalMatchmaker.md": {
@@ -2580,8 +2621,8 @@
         "8b53b57cf87d"
       ],
       "Story: Enforce outreach safety, privacy retention, quality-gated onboarding, and app isolation / Gate every external contact on adult age, recorded review, transparency, consent, kill-switch health, and TTL": [
-        "d128c2c1cbcb",
-        "e6e345733dd4",
+        "41ec12d31fe4",
+        "a79ad8de092a",
         "2655b434f30e"
       ],
       "Story: Enforce outreach safety, privacy retention, quality-gated onboarding, and app isolation / Reconsider a cached prospect only with explicit future opt-in, 30-day cooldown, and review approval": [
@@ -2590,8 +2631,9 @@
         "2655b434f30e"
       ],
       "Story: Enforce outreach safety, privacy retention, quality-gated onboarding, and app isolation / Purge prospect data immediately on opt-out, decline, underage, red flag, or TTL expiry": [
-        "b9ff3f9c1ddf",
-        "b49ee27fb1f9"
+        "7451487501b7",
+        "ece8d769ddad",
+        "2655b434f30e"
       ],
       "Story: Enforce outreach safety, privacy retention, quality-gated onboarding, and app isolation / Invite an external prospect to the Network only after a positive attended meetup": [
         "fc48823c703f",
@@ -2829,7 +2871,7 @@
         "920d57d889b7"
       ],
       "Story: Do one step from a link / Each step page is on the sites that can do the step": [
-        "72e217e9d956",
+        "fcff640e1ade",
         "3e8473866f81",
         "8f579f74bb62"
       ],
@@ -3132,7 +3174,7 @@
     },
     "spec/lanesPage.md": {
       "@document": [
-        "c404a0312936"
+        "24d3bfc87d25"
       ],
       "## Story: Manage my relationship lanes from a link": [
         "78809a106484"
@@ -3206,6 +3248,70 @@
         "d7cf9e9a5efa"
       ]
     },
+    "spec/qualityAndLeague.md": {
+      "@document": [
+        "363a77158cd6"
+      ],
+      "## Story: Curate member signal quality without penalizing terse high-status members": [
+        "a9dbab4e0ff4"
+      ],
+      "Story: Curate member signal quality without penalizing terse high-status members / Signal quality depends on provenance, specificity, hygiene, and completion rather than word count": [
+        "1997b867cbe7",
+        "5b2eb6e1df03"
+      ],
+      "Story: Curate member signal quality without penalizing terse high-status members / Quarantined and probationary profiles do not receive reserved exposure-floor slots": [
+        "591390c5ea75",
+        "9e63064dd6d7",
+        "e1e2c757cf60"
+      ],
+      "## Story: Escalate repeat no-shows and late cancellations fairly across all apps": [
+        "9aa7fa369a5d"
+      ],
+      "Story: Escalate repeat no-shows and late cancellations fairly across all apps / Weighted strikes preserve first-no-show grace and decay after two clean attendances": [
+        "5a4f8977f2d7",
+        "5c5e8f56de49"
+      ],
+      "## Story: Throttle extractive network vampires and pitch-slappers without harming newcomers": [
+        "8fee78d0a3be"
+      ],
+      "Story: Throttle extractive network vampires and pitch-slappers without harming newcomers / Vampire tiers use rolling 90-day reciprocity, pitch signals, and distinct self-promotion reports": [
+        "430fe963b704",
+        "0c6ccdefccec"
+      ],
+      "## Story: Guard retaliatory reports while isolating confirmed boundary violators": [
+        "27ffcd6993d4"
+      ],
+      "Story: Guard retaliatory reports while isolating confirmed boundary violators / A reporter already on hold cannot unilaterally restrict matching on another member": [
+        "b8b41079de75",
+        "a15556ea242f"
+      ],
+      "## Story: Block wide adult league gaps unless verified bilateral value compensates": [
+        "e6fc6d3f3f8c"
+      ],
+      "Story: Block wide adult league gaps unless verified bilateral value compensates / Lane firewalls zero protected attributes before any gap or discretion check": [
+        "84b89c9fa970",
+        "e54b4c74a007",
+        "e1e2c757cf60"
+      ]
+    },
+    "spec/localExchange.md": {
+      "@document": [
+        "3f827f7d787b"
+      ],
+      "## Story: Exchange housing, items, rentals, and local services safely among adults": [
+        "299a2b5d8288"
+      ],
+      "Story: Exchange housing, items, rentals, and local services safely among adults / Local exchange is strictly for adults, direct thread commands, and reviewed peer contact": [
+        "4734ed9a9ef2",
+        "a0bbb9fa0e24",
+        "7c89a67a7dd8"
+      ],
+      "Story: Exchange housing, items, rentals, and local services safely among adults / Shared-living gender preferences, zero-price free/swap modes, tier limits, and renewals obey strict bounds": [
+        "ef0c8d326192",
+        "5ac7f96305d8",
+        "396b79416273"
+      ]
+    },
     "spec/marketingDevice.md": {
       "@document": [
         "819ff2a0c24b"
@@ -3225,11 +3331,16 @@
         "233b59a2ffff",
         "1b137d0c7a9c",
         "70addb0f85d5"
+      ],
+      "Story: Protect attached phones from battery, thermal, and warm-up abuse / Physical device leases are time-bounded and reject VoIP-only SIM carriers": [
+        "a44027bc020f",
+        "08c56530e446",
+        "8668692dfecc"
       ]
     },
     "spec/marketingPolicy.md": {
       "@document": [
-        "2a0464638a63"
+        "a142001830a5"
       ],
       "## Story: Hire and pay only verified adult participants within campaign limits": [
         "d3426880c9c2"
@@ -3272,6 +3383,10 @@
         "73875cf24a88",
         "5f820b44b85f"
       ],
+      "Story: Enforce anti-fraud payout caps, BD deal bounds, and bandit eligibility / Campaigns and arms compare the exact STOP rate with the ceiling": [
+        "8b3d8d49292b",
+        "ca382f315ed2"
+      ],
       "## Story: Enforce agent subscription caps and the global STOP fence": [
         "266ae1f5cb4c"
       ],
@@ -3310,6 +3425,53 @@
         "91bc7bdfd03a",
         "2bbcc7f96dba",
         "9028f20c8740"
+      ],
+      "## Story: Send and review local-device Gmail outreach safely": [
+        "e22e9eb94587"
+      ],
+      "Story: Send and review local-device Gmail outreach safely / An operator can review an expected operational email in local Gmail": [
+        "d66bb4f62db7",
+        "d26d2f3f9bb3"
+      ],
+      "Story: Send and review local-device Gmail outreach safely / Local-device Gmail warm-up caps ramp monotonically from 5 to 50 sends per day": [
+        "d5071137a1d2",
+        "6f390f55e880"
+      ],
+      "Story: Send and review local-device Gmail outreach safely / Direct local Gmail sends fail closed on takeover, unconfigured session, allowlist miss, or cap exhaustion": [
+        "e6610f34aa7d",
+        "ec2e3256a048"
+      ],
+      "Story: Send and review local-device Gmail outreach safely / Local Gmail inbox polling isolates self-sends, automated newsletters, and untracked senders from STOP suppression": [
+        "42414ef250bb",
+        "ef21267f4239"
+      ],
+      "## Story: Enforce brand isolation, video QA gates, BD kit verification, bandit reallocation bounds, and k-anonymous demand reporting": [
+        "947648bc6d30"
+      ],
+      "Story: Enforce brand isolation, video QA gates, BD kit verification, bandit reallocation bounds, and k-anonymous demand reporting / Brand isolation keeps slop.date and peon.biz strictly air-gapped": [
+        "304667d5e79e",
+        "eb83bdd88677"
+      ],
+      "Story: Enforce brand isolation, video QA gates, BD kit verification, bandit reallocation bounds, and k-anonymous demand reporting / Short-form video stage transitions require safety lint before voice render and both safety lint and QA approval before publish": [
+        "b12b90c1132d",
+        "4561bcc02fcb"
+      ],
+      "Story: Enforce brand isolation, video QA gates, BD kit verification, bandit reallocation bounds, and k-anonymous demand reporting / BD physical kit shipping and live venue activation require DTMF callback verification, signed contract, and contact safety": [
+        "350137b9dc3e",
+        "c396cf81ed47",
+        "d35ad0508b20"
+      ],
+      "Story: Enforce brand isolation, video QA gates, BD kit verification, bandit reallocation bounds, and k-anonymous demand reporting / Bandit weight shifts stay within maxStepDeltaBps and Day-15 agency reserve unlocks when no-show rate stays at or below 15 percent": [
+        "7fa32f2bbf3b",
+        "640221745809"
+      ],
+      "Story: Enforce brand isolation, video QA gates, BD kit verification, bandit reallocation bounds, and k-anonymous demand reporting / Supply and demand cells require at least k = 5 adult members before reporting": [
+        "37fb360c4aa6",
+        "1f1a6507d3cb"
+      ],
+      "Story: Enforce brand isolation, video QA gates, BD kit verification, bandit reallocation bounds, and k-anonymous demand reporting / Craigslist stays read-only with zero automated outbound messaging": [
+        "7b61ad0ab196",
+        "4aee947f5504"
       ]
     },
     "spec/matchingBudgets.md": {
@@ -3481,14 +3643,14 @@
         "3b64dae787d9"
       ],
       "Story: Ask for feedback and close attendance once / Send feedback requests during the open attendance period": [
-        "ee9161e7d8f4",
-        "e75c6a7329c1",
+        "fbaa14885b12",
+        "bffbedcc3841",
         "a90b8bf8ac7f"
       ],
       "Story: Ask for feedback and close attendance once / A feedback reply needs receipt of its exact prompt": [
         "051dfaa316a0",
         "a1d280e4bdab",
-        "60e2df1b1c4e"
+        "963b5816ce98"
       ],
       "Story: Ask for feedback and close attendance once / Use direct counterpart absence during attendance collection": [
         "502e68bf7a93",
@@ -3588,8 +3750,8 @@
         "3db2ccba7111"
       ],
       "Story: Coordinate safe on-site arrivals and backup pivots / Escalate late arrivals at 12 minutes and free waiting attendees by 18 minutes": [
-        "bba3a8f93eb3",
-        "01b779f4603d"
+        "d4bf45768c39",
+        "9c4dca667d9c"
       ],
       "Story: Coordinate safe on-site arrivals and backup pivots / Pivot to backup on closed or full venue, but quarantine only on closure": [
         "8b7f9e3c363f",
@@ -3685,7 +3847,7 @@
       "Story: Keep control of my request for an introduction / Withdrawal clears a waiting review and remains closed after restart": [
         "a566e167228e",
         "871f55714d10",
-        "5f68fc622f6c"
+        "1dba2345ac89"
       ]
     },
     "spec/memberStanding.md": {
@@ -3711,17 +3873,17 @@
       "Story: Estimate standing from facts, never from popularity / Standing adds reviewed facts in full and unreviewed facts at half": [
         "58f70dd01364",
         "4db130ca49d6",
-        "93aa8f5f35af"
+        "8be043812114"
       ],
       "Story: Estimate standing from facts, never from popularity / A private photo rating gives a percentile among rated adults of the same market and pool": [
         "722c49a1b770",
         "543345022637",
-        "0870abdaac1c"
+        "053f5f1882c2"
       ],
       "Story: Estimate standing from facts, never from popularity / One rated adult who joins a pool moves another member's percentile by at most the weekly step": [
         "f661d7cd7392",
         "04334c6f8a88",
-        "b35318814c8d"
+        "12ad72c74030"
       ],
       "## Story: Treat a new member with wide uncertainty": [
         "9243556de6ed"
@@ -3729,22 +3891,22 @@
       "Story: Treat a new member with wide uncertainty / A member with no reviewed facts gets the widest uncertainty": [
         "320ee44f981b",
         "5e3e82bd9b3c",
-        "93aa8f5f35af"
+        "8be043812114"
       ],
       "Story: Treat a new member with wide uncertainty / Another reviewed fact never widens the uncertainty": [
         "e3b0c44298fc",
         "fa61503eec9f",
-        "fd7817915b98"
+        "387e3649f4b7"
       ],
       "Story: Treat a new member with wide uncertainty / A photo rating's uncertainty narrows with rated photos and widens with their disagreement": [
         "483e55cfffeb",
         "b6a48e856388",
-        "fd7817915b98"
+        "387e3649f4b7"
       ],
       "Story: Treat a new member with wide uncertainty / A standing that staff reviewed as a property of the offer has the floor uncertainty": [
         "9d9989f18753",
         "2ceaa091b37c",
-        "fd7817915b98"
+        "387e3649f4b7"
       ],
       "## Story: Move standing slowly": [
         "076920ecd1d9"
@@ -3752,17 +3914,17 @@
       "Story: Move standing slowly / Standing moves toward its target by at most five points a week": [
         "efd05f930544",
         "9fcffae12a10",
-        "0870abdaac1c"
+        "053f5f1882c2"
       ],
       "Story: Move standing slowly / Standing reaches a target that is within one step": [
         "e3b0c44298fc",
         "14a449ba5bae",
-        "be0e2bf7a413"
+        "71800836e1d7"
       ],
       "Story: Move standing slowly / The first observation initializes standing and a due observation advances it once": [
         "9a8b4928ca1f",
         "55aac4396db0",
-        "be0e2bf7a413"
+        "71800836e1d7"
       ]
     },
     "spec/monthlyGathering.md": {
@@ -4308,7 +4470,7 @@
         "f35d926d953e"
       ],
       "Story: Find a current public event / Use only an upcoming event from the allowed in-person supply": [
-        "ed00a7e1c40d",
+        "01cdb97f7afa",
         "e22a91f02556"
       ],
       "Story: Find a current public event / A successful complete scan replaces the previous source and expires if refresh stops": [
@@ -4572,6 +4734,10 @@
       "Story: Publish a job with a clear pay range / A stale yes never reopens or overwrites a posting that staff changed or closed": [
         "866439b723ab",
         "c38b097ec925"
+      ],
+      "Story: Publish a job with a clear pay range / Optional employment type and timezone must come from supported sets when supplied": [
+        "2c414c3d8705",
+        "c3f4d6d11a26"
       ]
     },
     "spec/outreachPolicy.md": {
@@ -4697,9 +4863,9 @@
         "c8432249d90f",
         "b9889a21f2bb"
       ],
-      "Story: Tell Peon what work to look for / Use the local hiring catalogue and the stated work terms": [
-        "8f562bc9bc86",
-        "f23f6d5cfccf"
+      "Story: Tell Peon what work to look for / Use the five-city hiring catalogue and the stated work terms": [
+        "e0b658da266b",
+        "6583a5c01652"
       ],
       "Story: Tell Peon what work to look for / Read back the whole draft and accept only its exact confirmation": [
         "363583105fbb",
@@ -4742,9 +4908,30 @@
       "## Story: Meet another member who wants a cofounder": [
         "35d7f21617f7"
       ],
-      "Story: Meet another member who wants a cofounder / Two eligible peers must share a home market": [
-        "5a756ef8cb6a",
-        "f961911e38f7"
+      "Story: Meet another member who wants a cofounder / Two eligible peers must share a home market or both opt in to remote matching": [
+        "d3ad337ae118",
+        "bcfab0493de0"
+      ]
+    },
+    "spec/peonGig.md": {
+      "@document": [
+        "17a9e28fe1a0"
+      ],
+      "## Story: Match verified adults to paid short-term gigs safely": [
+        "ebe71604747b"
+      ],
+      "Story: Match verified adults to paid short-term gigs safely / Every gig states a paid rate within unit bounds and a valid slot count": [
+        "f1fe29aefab2",
+        "a6c84d225a99"
+      ],
+      "Story: Match verified adults to paid short-term gigs safely / A gig window ends at least two hours in the future and spans at most fourteen days": [
+        "fb12a80d28c5",
+        "0db4145580c0"
+      ],
+      "Story: Match verified adults to paid short-term gigs safely / Only verified reliable scam-free adults may post or take a gig, and private homes require established trust": [
+        "7fdddbc16c9b",
+        "037bc9a6823d",
+        "8805caa5597b"
       ]
     },
     "spec/peonHireDispatch.md": {
@@ -5010,7 +5197,7 @@
         "c4995be4ef09"
       ],
       "Story: Add and remove photos for private matching / Drop the old rating before erasing bytes and metadata": [
-        "13e6683ed534",
+        "cadd3f732706",
         "31c2246adfa6",
         "c4995be4ef09"
       ],
@@ -5655,52 +5842,6 @@
         "a3aeb0c732a7"
       ]
     },
-    "spec/qualityAndLeague.md": {
-      "@document": [
-        "363a77158cd6"
-      ],
-      "## Story: Curate member signal quality without penalizing terse high-status members": [
-        "a9dbab4e0ff4"
-      ],
-      "Story: Curate member signal quality without penalizing terse high-status members / Signal quality depends on provenance, specificity, hygiene, and completion rather than word count": [
-        "1997b867cbe7",
-        "5b2eb6e1df03"
-      ],
-      "Story: Curate member signal quality without penalizing terse high-status members / Quarantined and probationary profiles do not receive reserved exposure-floor slots": [
-        "591390c5ea75",
-        "9e63064dd6d7",
-        "e1e2c757cf60"
-      ],
-      "## Story: Escalate repeat no-shows and late cancellations fairly across all apps": [
-        "9aa7fa369a5d"
-      ],
-      "Story: Escalate repeat no-shows and late cancellations fairly across all apps / Weighted strikes preserve first-no-show grace and decay after two clean attendances": [
-        "5a4f8977f2d7",
-        "5c5e8f56de49"
-      ],
-      "## Story: Throttle extractive network vampires and pitch-slappers without harming newcomers": [
-        "8fee78d0a3be"
-      ],
-      "Story: Throttle extractive network vampires and pitch-slappers without harming newcomers / Vampire tiers use rolling 90-day reciprocity, pitch signals, and distinct self-promotion reports": [
-        "430fe963b704",
-        "0c6ccdefccec"
-      ],
-      "## Story: Guard retaliatory reports while isolating confirmed boundary violators": [
-        "27ffcd6993d4"
-      ],
-      "Story: Guard retaliatory reports while isolating confirmed boundary violators / A reporter already on hold cannot unilaterally restrict matching on another member": [
-        "b8b41079de75",
-        "a15556ea242f"
-      ],
-      "## Story: Block wide adult league gaps unless verified bilateral value compensates": [
-        "e6fc6d3f3f8c"
-      ],
-      "Story: Block wide adult league gaps unless verified bilateral value compensates / Lane firewalls zero protected attributes before any gap or discretion check": [
-        "eff8c4070aaf",
-        "6c3aec8cce37",
-        "e1e2c757cf60"
-      ]
-    },
     "spec/quietHours.md": {
       "@document": [
         "11d4789fd0db"
@@ -6339,7 +6480,7 @@
         "b8108c7bb624"
       ],
       "Story: Read the pages of the site / Each one-step page is on the sites that can do its step": [
-        "36462833e141",
+        "799db983bd83",
         "ad6c186b0717",
         "9951f07ad3c4"
       ],
@@ -6456,6 +6597,10 @@
         "65ed8244afaf",
         "7cd2a1952496"
       ],
+      "Story: Review the information used for dating / Use a clear home area and ask again for an incomplete ZIP": [
+        "4590804a949c",
+        "2ecc4a264495"
+      ],
       "Story: Review the information used for dating / Age restrictions stop dating onboarding before a prompt": [
         "5ed1cae4c631",
         "ed202e18fbf9"
@@ -6500,7 +6645,7 @@
         "7c89a67a7dd8"
       ],
       "Story: Get ideas for my own time / Reply with at most three public events and a reason for each": [
-        "023e0db82025",
+        "b2e96324d7c6",
         "2246cfa5e02f"
       ]
     },
@@ -6569,7 +6714,7 @@
         "75fae02f4d82"
       ],
       "Story: Take a gate or safety step in the console as myself / Each console staff step needs the role that its staff route needs": [
-        "283b4e9ebce5",
+        "70437accf87b",
         "4b926d737f18",
         "c113bc100b65"
       ],
@@ -6847,6 +6992,23 @@
         "ffce9ea17d29"
       ]
     },
+    "spec/tagPolicy.md": {
+      "@document": [
+        "0490ababb67d"
+      ],
+      "## Story: Keep tags private when sensitive and firewalled by lane": [
+        "60cd9589c2aa"
+      ],
+      "Story: Keep tags private when sensitive and firewalled by lane / Sensitive tags always stay in the private scope": [
+        "957b442deeeb",
+        "270c3765d35f"
+      ],
+      "Story: Keep tags private when sensitive and firewalled by lane / Lane firewalls block protected traits in work, housing, and minor matching": [
+        "9b5101119c74",
+        "996d38cdf23b",
+        "bc30dacb328b"
+      ]
+    },
     "spec/teenIntroSwitch.md": {
       "@document": [
         "1f8d6012a057"
@@ -6984,12 +7146,12 @@
       "Story: Tell a teen what the text line does with their age / A minor hears which introductions the app makes": [
         "74d1b5613530",
         "555cbf93d8e7",
-        "df3a72af781b"
+        "b094fed78f58"
       ],
       "Story: Tell a teen what the text line does with their age / A minor on slop.date or peon.biz hears once what they get": [
         "e8a3a3fdb113",
         "c0961a1d511a",
-        "df3a72af781b"
+        "b094fed78f58"
       ]
     },
     "spec/travelPresence.md": {
@@ -7159,8 +7321,8 @@
         "9761e3c74ae0"
       ],
       "Story: Enforce hard venue eligibility and attendee red lines / Require public active open venues that honor age, all-ages teen rules, diet, mobility, budget, and group walk-in rules": [
-        "6242b85adfeb",
-        "23c74b19fc65",
+        "244f653ea52c",
+        "c98ccd4848d2",
         "36b82adbc17a"
       ],
       "Story: Enforce hard venue eligibility and attendee red lines / Enforce strict sobriety, allergens, religious diets, sensory limits, after-dark floors, and concurrent capacity": [
@@ -7175,8 +7337,8 @@
         "366e0d3aa43f"
       ],
       "Story: Maintain catalog freshness, closure quarantine, and deterministic venue scores / Verify live opening status after 24 hours on weekdays or 6 hours on weekends and holidays": [
-        "aad2da31012a",
-        "86a2259c632e"
+        "fb4381fca010",
+        "01eae82538ea"
       ],
       "Story: Maintain catalog freshness, closure quarantine, and deterministic venue scores / Quarantine a venue immediately on any closure report": [
         "5f2f259588b6",
@@ -7255,6 +7417,11 @@
         "5b706f0ab423",
         "1c4b4c8019ee",
         "7c89a67a7dd8"
+      ],
+      "Story: Hand off a work introduction over the right digital channel / Short-term gig introductions default to RelayShare for consenting adults": [
+        "abeffc417360",
+        "47229bf0b287",
+        "b91960d57182"
       ]
     }
   },

@@ -1,5 +1,6 @@
 import { jsonResponse, parseJsonBody, sha256Hex, strField, type ServiceContext, type ServiceResult } from "../http-helpers.ts";
 import type { EmailDomainState, EmailMessageRecord } from "../state.ts";
+import { onCitizenOutboundTouch, resolveCitizen } from "./citizens.ts";
 
 const EMAIL_RATE_LIMIT = { limit: 150, windowMs: 60_000 };
 
@@ -47,6 +48,20 @@ async function processEmailOutcome(
   const rng = ctx.registry.forkRng(ctx.state, "email_outcome", msg.id);
 
   const primaryTo = msg.to[0] ?? "";
+  const citizen = resolveCitizen(ctx.state, { email: primaryTo });
+  const touchRes = citizen
+    ? onCitizenOutboundTouch(ctx, {
+        surface: "email",
+        citizen,
+        senderEmail: msg.from,
+        subject: msg.subject,
+        text: msg.text,
+        html: msg.html,
+        emailProvider: msg.provider,
+        emailId: msg.id,
+      })
+    : undefined;
+
   const forcedBounce = primaryTo.includes("bounce") || primaryTo.endsWith("@invalid.test");
   const forcedComplaint = primaryTo.includes("spam") || primaryTo.includes("complaint");
   const forcedUnsub = primaryTo.includes("stop") || primaryTo.includes("unsub");
@@ -55,8 +70,43 @@ async function processEmailOutcome(
   const complaintProb = storm ? storm.fault.spamComplaintRate : 0.001;
 
   const events: string[] = [];
-  if (forcedBounce || rng.bool(bounceProb)) {
+  if (touchRes?.immediateEmailOutcome === "hard_bounce") {
     msg.status = "bounced";
+    msg.bounceType = "hard";
+    domain.bouncedCount += 1;
+    events.push("email.bounced");
+  } else if (touchRes?.immediateEmailOutcome === "soft_bounce") {
+    msg.status = "soft_bounced";
+    msg.bounceType = "soft";
+    events.push("email.delivery_delayed");
+  } else if (touchRes?.immediateEmailOutcome === "complained") {
+    msg.status = "complained";
+    domain.deliveredCount += 1;
+    domain.complaintCount += 1;
+    events.push("email.delivered", "email.complained");
+  } else if (touchRes?.immediateEmailOutcome === "unsubscribed") {
+    msg.status = "unsubscribed";
+    domain.deliveredCount += 1;
+    domain.unsubscribeCount += 1;
+    events.push("email.delivered", "email.unsubscribed");
+  } else if (touchRes?.immediateEmailOutcome === "delivered") {
+    msg.status = "delivered";
+    domain.deliveredCount += 1;
+    events.push("email.delivered");
+    if (
+      citizen &&
+      (citizen.archetype === "enthusiastic_responder" ||
+        citizen.archetype === "venue_owner_event_host" ||
+        citizen.archetype === "busy_founder_hiring" ||
+        citizen.archetype === "freelancer_gig_seeker" ||
+        citizen.archetype === "dating_prospect_connector")
+    ) {
+      msg.opened = true;
+      events.push("email.opened");
+    }
+  } else if (forcedBounce || rng.bool(bounceProb)) {
+    msg.status = "bounced";
+    msg.bounceType = "hard";
     domain.bouncedCount += 1;
     events.push("email.bounced");
   } else if (forcedComplaint || rng.bool(complaintProb)) {
@@ -103,6 +153,7 @@ async function processEmailOutcome(
               from: msg.from,
               to: msg.to,
               subject: msg.subject,
+              ...(msg.bounceType ? { bounce_type: msg.bounceType } : {}),
             },
           }
         : hookService === "postmark"
@@ -111,6 +162,7 @@ async function processEmailOutcome(
               MessageID: msg.id,
               Recipient: primaryTo,
               Subject: msg.subject,
+              ...(msg.bounceType ? { Type: msg.bounceType === "soft" ? "SoftBounce" : "HardBounce" } : {}),
               ReceivedAt: new Date(nowMs).toISOString(),
             }
           : [
@@ -118,6 +170,7 @@ async function processEmailOutcome(
                 event: evType.replace("email.", ""),
                 sg_message_id: msg.id,
                 email: primaryTo,
+                ...(msg.bounceType ? { type: msg.bounceType } : {}),
                 timestamp: Math.floor(nowMs / 1000),
               },
             ];
@@ -203,6 +256,10 @@ export async function handleEmailRequest(
             subject: m.subject,
             text: m.text,
             status: m.status,
+            direction: m.direction ?? "outbound",
+            ...(m.autoReply ? { auto_reply: true } : {}),
+            ...(m.headers ? { headers: m.headers } : {}),
+            ...(m.inReplyTo ? { in_reply_to: m.inReplyTo } : {}),
             created_at: new Date(m.createdAtMs).toISOString(),
           }));
         return {

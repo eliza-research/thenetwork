@@ -75,6 +75,7 @@ export interface ContactFenceInput {
   phone?: string | null;
   phoneHash?: string | null;
   email?: string | null;
+  handle?: string | null;
   handleHash?: string | null;
   contactHash?: string | null;
   todayIso?: string;
@@ -452,7 +453,7 @@ export class NullNetworkCoreBridge implements NetworkCoreBridge {
     this.clock = clock;
   }
 
-  checkContactFence(): Promise<ContactFenceVerdict> {
+  checkContactFence(_input?: ContactFenceInput): Promise<ContactFenceVerdict> {
     return Promise.resolve({
       allowed: true,
       banned: false,
@@ -463,7 +464,7 @@ export class NullNetworkCoreBridge implements NetworkCoreBridge {
     });
   }
 
-  forwardPlatformStop(): Promise<boolean> {
+  forwardPlatformStop(_input?: PlatformStopForwardInput): Promise<boolean> {
     return Promise.resolve(false);
   }
 
@@ -507,6 +508,232 @@ export class NullNetworkCoreBridge implements NetworkCoreBridge {
       mode: "standalone_fallback",
       bridgeFunctionsPresent: false,
     });
+  }
+}
+
+export interface MockNetworkCoreBridgeOptions {
+  readonly clock?: Clock;
+  readonly env?: Record<string, string | undefined>;
+  readonly mockBaseUrl?: string | null;
+  readonly fetchFn?: FetchFn;
+  readonly alreadyMembers?: readonly string[];
+  readonly stoppedContacts?: readonly string[];
+  readonly minorContacts?: readonly string[];
+}
+
+export class MockNetworkCoreBridge extends NullNetworkCoreBridge {
+  private readonly env: Record<string, string | undefined>;
+  private readonly mockBaseUrl: string | null;
+  private readonly fetchFn: FetchFn;
+  private readonly alreadyMembers = new Set<string>();
+  private readonly stoppedContacts = new Set<string>();
+  private readonly minorContacts = new Set<string>();
+
+  constructor(opts: MockNetworkCoreBridgeOptions = {}) {
+    super(opts.clock);
+    this.env = opts.env ?? process.env;
+    this.mockBaseUrl = opts.mockBaseUrl ? opts.mockBaseUrl.replace(/\/+$/, "") : null;
+    this.fetchFn = opts.fetchFn ?? fetch;
+    for (const v of opts.alreadyMembers ?? []) this.addIdentifier(this.alreadyMembers, v);
+    for (const v of opts.stoppedContacts ?? []) this.addIdentifier(this.stoppedContacts, v);
+    for (const v of opts.minorContacts ?? []) this.addIdentifier(this.minorContacts, v);
+  }
+
+  private addIdentifier(target: Set<string>, raw: string): void {
+    const trimmed = raw.trim().toLowerCase();
+    if (!trimmed) return;
+    target.add(trimmed);
+    const bare = trimmed.replace(/^@+/, "");
+    target.add(bare);
+    const e164 = normalizeE164Phone(raw);
+    if (e164) {
+      target.add(e164);
+      const pfHash = platformPhoneHash(e164, this.env.PLATFORM_HASH_KEY);
+      if (pfHash) target.add(pfHash);
+      const pHash = keyedContactHash("phone", e164, this.env);
+      if (pHash) target.add(pHash);
+    }
+    if (trimmed.includes("@")) {
+      const eHash = keyedContactHash("email", trimmed, this.env);
+      if (eHash) target.add(eHash);
+    } else {
+      const hHash = keyedContactHash("handle", bare, this.env);
+      if (hHash) target.add(hHash);
+    }
+  }
+
+  markAlreadyMember(identifier: string): void {
+    this.addIdentifier(this.alreadyMembers, identifier);
+  }
+
+  markStopped(identifier: string): void {
+    this.addIdentifier(this.stoppedContacts, identifier);
+  }
+
+  markMinor(identifier: string): void {
+    this.addIdentifier(this.minorContacts, identifier);
+  }
+
+  override forwardPlatformStop(input?: PlatformStopForwardInput): Promise<boolean> {
+    if (!input) return Promise.resolve(false);
+    if ("phone" in input) this.markStopped(input.phone);
+    if ("platformPhoneHash" in input) this.stoppedContacts.add(input.platformPhoneHash);
+    return Promise.resolve(true);
+  }
+
+  private candidateKeys(input: ContactFenceInput): string[] {
+    const keys = new Set<string>();
+    const addRaw = (v?: string | null) => {
+      if (!v) return;
+      const trimmed = v.trim().toLowerCase();
+      if (!trimmed) return;
+      keys.add(trimmed);
+      keys.add(trimmed.replace(/^@+/, ""));
+    };
+    addRaw(input.phone);
+    addRaw(input.phoneHash);
+    addRaw(input.email);
+    addRaw(input.handle);
+    addRaw(input.handleHash);
+    addRaw(input.contactHash);
+    if (input.phone) {
+      const e164 = normalizeE164Phone(input.phone);
+      if (e164) {
+        keys.add(e164);
+        const pfHash = platformPhoneHash(e164, this.env.PLATFORM_HASH_KEY);
+        if (pfHash) keys.add(pfHash);
+        const pHash = keyedContactHash("phone", e164, this.env);
+        if (pHash) keys.add(pHash);
+      }
+    }
+    if (input.email) {
+      const eHash = keyedContactHash("email", input.email.trim().toLowerCase(), this.env);
+      if (eHash) keys.add(eHash);
+    }
+    if (input.handle) {
+      const hHash = keyedContactHash("handle", input.handle.trim().toLowerCase().replace(/^@+/, ""), this.env);
+      if (hHash) keys.add(hHash);
+    }
+    return [...keys];
+  }
+
+  override async checkContactFence(input: ContactFenceInput = {}): Promise<ContactFenceVerdict> {
+    const keys = this.candidateKeys(input);
+    for (const k of keys) {
+      if (this.minorContacts.has(k)) {
+        return {
+          allowed: false,
+          banned: false,
+          globallyStopped: false,
+          knownMinor: true,
+          recycledHold: false,
+          reason: "mock_fence_minor",
+          source: "standalone_fallback",
+        };
+      }
+      if (this.stoppedContacts.has(k)) {
+        return {
+          allowed: false,
+          banned: false,
+          globallyStopped: true,
+          knownMinor: false,
+          recycledHold: false,
+          reason: "mock_fence_stopped",
+          source: "standalone_fallback",
+        };
+      }
+      if (this.alreadyMembers.has(k)) {
+        return {
+          allowed: false,
+          banned: true,
+          globallyStopped: false,
+          knownMinor: false,
+          recycledHold: false,
+          reason: "already_network_member",
+          source: "standalone_fallback",
+        };
+      }
+    }
+
+    if (this.mockBaseUrl) {
+      const lookup =
+        input.email?.trim() ||
+        input.handle?.trim().replace(/^@+/, "") ||
+        input.phone?.trim() ||
+        "";
+      if (lookup) {
+        try {
+          const res = await this.fetchFn(
+            `${this.mockBaseUrl}/__control/citizens/${encodeURIComponent(lookup)}`,
+            { method: "GET", headers: { accept: "application/json" } },
+          );
+          if (res.ok) {
+            const body = (await res.json()) as {
+              citizen?: {
+                isMinor?: boolean;
+                age?: number;
+                archetype?: string;
+                state?: { stopped?: boolean; convertedMemberId?: string | null };
+              };
+            };
+            const c = body.citizen;
+            if (c) {
+              if (c.isMinor || (typeof c.age === "number" && c.age < 18)) {
+                return {
+                  allowed: false,
+                  banned: false,
+                  globallyStopped: false,
+                  knownMinor: true,
+                  recycledHold: false,
+                  reason: "mock_citizen_minor",
+                  source: "standalone_fallback",
+                };
+              }
+              if (c.state?.stopped) {
+                return {
+                  allowed: false,
+                  banned: false,
+                  globallyStopped: true,
+                  knownMinor: false,
+                  recycledHold: false,
+                  reason: "mock_citizen_stopped",
+                  source: "standalone_fallback",
+                };
+              }
+              if (c.archetype === "already_member_or_stopped" || c.state?.convertedMemberId) {
+                return {
+                  allowed: false,
+                  banned: true,
+                  globallyStopped: false,
+                  knownMinor: false,
+                  recycledHold: false,
+                  reason: "already_network_member",
+                  source: "standalone_fallback",
+                };
+              }
+            }
+          }
+        } catch {
+          return {
+            allowed: true,
+            banned: false,
+            globallyStopped: false,
+            knownMinor: false,
+            recycledHold: false,
+            source: "standalone_fallback",
+          };
+        }
+      }
+    }
+
+    return {
+      allowed: true,
+      banned: false,
+      globallyStopped: false,
+      knownMinor: false,
+      recycledHold: false,
+      source: "standalone_fallback",
+    };
   }
 }
 
@@ -661,6 +888,47 @@ export class PgNetworkCoreBridge implements NetworkCoreBridge {
     }
 
     if (!phoneHash && !e164 && !contactHash) {
+      if (input.email || input.handle) {
+        const emailLower = input.email?.trim().toLowerCase() ?? null;
+        const handleLower = input.handle?.trim().toLowerCase().replace(/^@+/, "") ?? null;
+        const lookupHashes = [
+          emailLower ? keyedContactHash("email", emailLower, this.env) : null,
+          handleLower ? keyedContactHash("handle", handleLower, this.env) : null,
+        ].filter((h): h is string => Boolean(h));
+        if (lookupHashes.length > 0) {
+          try {
+            const supRows = (await this.sql`
+              select reason, is_minor
+              from marketing.contact_suppression
+              where contact_hash = any(${lookupHashes})
+              limit 1
+            `) as Array<{ reason: string; is_minor: boolean }>;
+            if (supRows[0]) {
+              return {
+                allowed: false,
+                banned: !supRows[0].is_minor && !supRows[0].reason.includes("stop"),
+                globallyStopped: supRows[0].reason.includes("stop"),
+                knownMinor: Boolean(supRows[0].is_minor),
+                recycledHold: false,
+                reason: supRows[0].reason,
+                source: "platform_pg",
+              };
+            }
+          } catch (err) {
+            if (!isPgUndefinedObjectError(err)) {
+              return {
+                allowed: false,
+                banned: false,
+                globallyStopped: false,
+                knownMinor: false,
+                recycledHold: false,
+                reason: "bridge_error_fail_closed",
+                source: "platform_pg",
+              };
+            }
+          }
+        }
+      }
       return {
         allowed: true,
         banned: false,

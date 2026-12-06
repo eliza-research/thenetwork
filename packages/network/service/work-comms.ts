@@ -130,13 +130,38 @@ export function checkWorkCommsTextBaseline(text: string): string[] {
   return WORK_COMMS_BASELINE_GUARD.check(text, { contacts: true });
 }
 
+function resolveDevMockBaseUrl(
+  env: DevLoopbackEnv & Record<string, string | undefined>,
+): string | undefined {
+  const mode = (env.PLATFORM_ENV ?? env.NODE_ENV ?? "").trim().toLowerCase();
+  if (mode === "production" || mode === "staging" || mode === "prod") return undefined;
+  const raw = env.MOCK_SERVICES_URL?.trim() || env.MARKETING_MOCK_BASE_URL?.trim();
+  if (!raw) return undefined;
+  try {
+    const parsed = new URL(raw);
+    const host = parsed.hostname.toLowerCase();
+    if (host === "127.0.0.1" || host === "localhost" || host === "::1" || host === "[::1]") {
+      return raw.replace(/\/+$/, "");
+    }
+  } catch {
+    return undefined;
+  }
+  return undefined;
+}
+
 export function workEmailTransportFromEnv(
   env: DevLoopbackEnv & Record<string, string | undefined>,
   clock: Clock,
   fetchImpl: typeof fetch = fetch,
 ): WorkEmailTransport | undefined {
-  const apiKey = env.WORK_EMAIL_API_KEY?.trim() || env.RESEND_API_KEY?.trim();
-  const rawUrl = env.WORK_EMAIL_API_URL?.trim();
+  const mockBase = resolveDevMockBaseUrl(env);
+  const apiKey =
+    env.WORK_EMAIL_API_KEY?.trim() ||
+    env.RESEND_API_KEY?.trim() ||
+    (mockBase ? "mock-work-email-key" : undefined);
+  const rawUrl =
+    env.WORK_EMAIL_API_URL?.trim() ||
+    (mockBase ? `${mockBase}/work-comms/work-email/send` : undefined);
   if (!apiKey && !rawUrl) return undefined;
   if (!apiKey) return undefined;
   let endpoint: string;
@@ -210,8 +235,14 @@ export function videoMeetingTransportFromEnv(
   _clock: Clock,
   fetchImpl: typeof fetch = fetch,
 ): VideoMeetingTransport | undefined {
-  const apiKey = env.VIDEO_MEETING_API_KEY?.trim() || env.DAILY_API_KEY?.trim();
-  const rawUrl = env.VIDEO_MEETING_API_URL?.trim() || DEFAULT_VIDEO_URL;
+  const mockBase = resolveDevMockBaseUrl(env);
+  const apiKey =
+    env.VIDEO_MEETING_API_KEY?.trim() ||
+    env.DAILY_API_KEY?.trim() ||
+    (mockBase ? "mock-video-key" : undefined);
+  const rawUrl =
+    env.VIDEO_MEETING_API_URL?.trim() ||
+    (mockBase ? `${mockBase}/work-comms/meetings` : DEFAULT_VIDEO_URL);
   if (!apiKey) return undefined;
   const validated = resolvePublicHttpsUrl(rawUrl, { allowDevLoopback: true, env });
   if (!validated) return undefined;
@@ -444,4 +475,165 @@ export function parseWorkEmailBounceWebhook(payload: unknown): WorkEmailBounceEv
     ...(messageId ? { messageId } : {}),
     ...(reason ? { reason } : {}),
   };
+}
+
+export type WorkEmailWebhookKind =
+  | "hard_bounce"
+  | "soft_bounce"
+  | "ooo"
+  | "underage"
+  | "stop"
+  | "reply";
+
+export interface WorkEmailWebhookEvent extends WorkEmailBounceEvent {
+  readonly kind: WorkEmailWebhookKind;
+  readonly text?: string;
+}
+
+const WORK_OOO_RE =
+  /\b(?:out\s+of\s+(?:the\s+)?office|automatic\s+reply|auto[\s-]*reply|on\s+(?:pto|vacation|leave)|away\s+from\s+(?:the\s+)?office)\b/i;
+const WORK_MINOR_RE =
+  /\b(?:i(?:'m|\s+am)\s+(?:1[0-7]|[5-9])\b|(?:1[0-7])\s*(?:yo|y\/o|years?\s+old)|in\s+high\s+school|high\s+school\s+(?:student|freshman|sophomore|junior|senior)|under\s+18)\b/i;
+const WORK_STOP_RE =
+  /\b(?:stop|unsubscribe|opt[\s-]*out|do\s+not\s+(?:contact|email)|remove\s+me|leave\s+me\s+alone)\b/i;
+const WORK_SOFT_BOUNCE_RE =
+  /\b(?:soft[\s_-]*bounce|transient|temporary|deferred|delivery\s+incomplete|mailbox\s+full|4\.\d+\.\d+)\b/i;
+
+export function parseWorkEmailWebhookEvent(payload: unknown): WorkEmailWebhookEvent | undefined {
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) return undefined;
+  const obj = payload as Record<string, unknown>;
+  const rawType = typeof obj.type === "string"
+    ? obj.type.trim().toLowerCase()
+    : typeof obj.event === "string"
+      ? obj.event.trim().toLowerCase()
+      : "";
+  const data = obj.data && typeof obj.data === "object" && !Array.isArray(obj.data)
+    ? (obj.data as Record<string, unknown>)
+    : obj;
+  const headers = data.headers && typeof data.headers === "object" && !Array.isArray(data.headers)
+    ? (data.headers as Record<string, unknown>)
+    : {};
+  const autoSubmitted = typeof headers["auto-submitted"] === "string"
+    ? headers["auto-submitted"].trim().toLowerCase()
+    : typeof headers["Auto-Submitted"] === "string"
+      ? headers["Auto-Submitted"].trim().toLowerCase()
+      : "";
+  const subject = typeof data.subject === "string" ? data.subject : typeof obj.subject === "string" ? obj.subject : "";
+  const text = [data.text, data.body, data.snippet, obj.text, obj.body]
+    .find((v): v is string => typeof v === "string" && v.trim().length > 0)?.trim();
+  const bounceType = typeof data.bounce_type === "string"
+    ? data.bounce_type.trim().toLowerCase()
+    : typeof data.bounceType === "string"
+      ? data.bounceType.trim().toLowerCase()
+      : typeof obj.bounce_type === "string"
+        ? obj.bounce_type.trim().toLowerCase()
+        : "";
+  const dsnCode = typeof data.dsn_code === "string"
+    ? data.dsn_code.trim()
+    : typeof data.dsnCode === "string"
+      ? data.dsnCode.trim()
+      : "";
+  const combined = `${subject}\n${text ?? ""}`.trim();
+
+  const rawTags = data.tags;
+  const tagsObj = rawTags && typeof rawTags === "object" && !Array.isArray(rawTags)
+    ? (rawTags as Record<string, unknown>)
+    : undefined;
+  const tagFromArray = (names: readonly string[]): string | undefined => {
+    if (!Array.isArray(rawTags)) return undefined;
+    for (const entry of rawTags) {
+      if (!entry || typeof entry !== "object") continue;
+      const rec = entry as Record<string, unknown>;
+      if (typeof rec.name === "string" && names.includes(rec.name) && typeof rec.value === "string" && rec.value.trim()) {
+        return rec.value.trim();
+      }
+    }
+    return undefined;
+  };
+  const oppId = [
+    data.opportunityId,
+    data.opportunity_id,
+    data.oppId,
+    obj.opportunityId,
+    obj.opportunity_id,
+    obj.oppId,
+    tagsObj?.opportunity_id,
+    tagsObj?.opportunityId,
+    tagsObj?.oppId,
+    tagFromArray(["opportunity_id", "opportunityId", "oppId"]),
+  ].find((v): v is string => typeof v === "string" && v.trim().length > 0)?.trim();
+  const toList = Array.isArray(data.to) ? data.to : Array.isArray(obj.to) ? obj.to : [];
+  const firstTo = toList.find((v): v is string => typeof v === "string" && v.includes("@"));
+  const email = [
+    data.email,
+    data.from,
+    data.recipient,
+    obj.email,
+    obj.from,
+    obj.recipient,
+    firstTo,
+  ].find((v): v is string => typeof v === "string" && v.includes("@"))?.trim().toLowerCase();
+  const messageId = [
+    data.email_id,
+    data.messageId,
+    data.id,
+    obj.messageId,
+  ].find((v): v is string => typeof v === "string" && v.trim().length > 0)?.trim();
+  const reason = [
+    data.reason,
+    obj.reason,
+    rawType || undefined,
+  ].find((v): v is string => typeof v === "string" && v.trim().length > 0)?.trim();
+
+  const meta = {
+    ...(oppId ? { oppId } : {}),
+    ...(email ? { email } : {}),
+    ...(messageId ? { messageId } : {}),
+    ...(reason ? { reason } : {}),
+    ...(text ? { text } : {}),
+  };
+
+  if (combined && WORK_MINOR_RE.test(combined)) {
+    return { kind: "underage", ...meta };
+  }
+  const isSoftBounce =
+    rawType === "email.soft_bounced" ||
+    rawType === "soft_bounce" ||
+    rawType === "email.deferred" ||
+    bounceType === "soft" ||
+    bounceType === "transient" ||
+    /^4\.\d+\.\d+$/.test(dsnCode) ||
+    (rawType.includes("bounce") && WORK_SOFT_BOUNCE_RE.test(`${reason ?? ""} ${combined}`));
+  if (isSoftBounce) {
+    return { kind: "soft_bounce", ...meta };
+  }
+  const isHardBounce =
+    rawType === "email.bounced" ||
+    rawType === "bounce" ||
+    rawType === "bounced" ||
+    obj.bounced === true;
+  if (isHardBounce) {
+    if (!oppId && !email && !messageId) return undefined;
+    return { kind: "hard_bounce", ...meta };
+  }
+  if (
+    rawType === "email.ooo" ||
+    rawType === "ooo" ||
+    (autoSubmitted && autoSubmitted !== "no") ||
+    WORK_OOO_RE.test(combined)
+  ) {
+    return { kind: "ooo", ...meta };
+  }
+  if (
+    rawType === "email.complained" ||
+    rawType === "email.unsubscribed" ||
+    rawType === "stop" ||
+    (text && WORK_STOP_RE.test(text))
+  ) {
+    return { kind: "stop", ...meta };
+  }
+  if (rawType === "email.replied" || rawType === "reply" || Boolean(text)) {
+    return { kind: "reply", ...meta };
+  }
+  return undefined;
 }

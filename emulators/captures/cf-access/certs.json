@@ -1,0 +1,120 @@
+{
+  "version": 1,
+  "capturedAt": "2026-12-06T10:18:38.716Z",
+  "request": {
+    "method": "GET",
+    "url": "https://cloudflare.cloudflareaccess.com/cdn-cgi/access/certs",
+    "headers": {}
+  },
+  "response": {
+    "status": 200,
+    "contentType": "application/json; charset=utf-8",
+    "headers": {
+      "access-control-allow-origin": "*",
+      "cache-control": "public, max-age=14400, must-revalidate, no-transform",
+      "cf-ray": "a65a8c37aab1134a-EWR",
+      "cf-version": "a25b85f6",
+      "content-length": "5116",
+      "content-type": "application/json; charset=utf-8",
+      "date": "Sun, 06 Dec 2026 10:18:38 GMT",
+      "expires": "Sun, 06 Dec 2026 14:18:38 GMT",
+      "referrer-policy": "strict-origin-when-cross-origin",
+      "server": "cloudflare",
+      "vary": "Origin"
+    },
+    "body": {
+      "keys": [
+        {
+          "kid": "[REDACTED]",
+          "kty": "[REDACTED]",
+          "alg": "[REDACTED]",
+          "use": "[REDACTED]",
+          "e": "[REDACTED]",
+          "n": "[REDACTED]"
+        },
+        {
+          "kid": "[REDACTED]",
+          "kty": "[REDACTED]",
+          "alg": "[REDACTED]",
+          "use": "[REDACTED]",
+          "e": "[REDACTED]",
+          "n": "[REDACTED]"
+        }
+      ],
+      "public_cert": {
+        "kid": "145ea77bcea2810821141f5ab1d167c20637586d2cfe1188e0218cc372b33790",
+        "cert": "-----BEGIN CERTIFICATE-----\nMIIDTTCCAjWgAwIBAgIRAOOcyxgtdV/oJQLaM2tJxywwDQYJKoZIhvcNAQELBQAw\nYjELMAkGA1UEBhMCVVMxDjAMBgNVBAgTBVRleGFzMQ8wDQYDVQQHEwZBdXN0aW4x\nEzARBgNVBAoTCkNsb3VkZmxhcmUxHTAbBgNVBAMTFGNsb3VkZmxhcmVhY2Nlc3Mu\nY29tMB4XDTI2MTEwODA5Mjc1MVoXDTI3MTEyMjA5Mjc1MVowYjELMAkGA1UEBhMC\nVVMxDjAMBgNVBAgTBVRleGFzMQ8wDQYDVQQHEwZBdXN0aW4xEzARBgNVBAoTCkNs\nb3VkZmxhcmUxHTAbBgNVBAMTFGNsb3VkZmxhcmVhY2Nlc3MuY29tMIIBIjANBgkq\nhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA5rLzYkD9FkakdYx2/qgJnLk0LcsL5BAp\nV3cDNYb2J+46QTb+43xcsSs9PCs9ScV9ebLwf/RmnHTjQ4C/gvYyN+SsF3J6bw+Z\npeUtTMSVvtw5jyBUUqSOyu5VdDHEELbHFoEBYmCLkTdriD8o677W2oF9UYAsDvFC\nMi0B8ODB6WkEQpoJhvA/F2nxaSdUH31IS1jsluC2rTKuYXfwdkQBpRMD7TenHPBZ\nVs1NUZFsEUIatY9fxf1AGDcwr7Hw5DJ5eKXKDcrSio80x1s+nVVm8siLKqXILccO\nCD0anAJCIHbb9OuSX1KJmkiGJbqcjToenQ6XyNQfH560O1tuN99WXQIDAQABMA0G\nCSqGSIb3DQEBCwUAA4IBAQADxoMyXHgEmR39VrS6L79KWQeS14SA7lPS/N+NFtJZ\n1A9p8v6u21HAjAO5E1xLvKCmRJ1EwqUA02dYl0xviiFhc7SANKEUNUOQgCdnGSrm\nHDkbiLS5C35JhSmC/f5E1OmHDklUCRHVF58BZDqBNemLxJ9sQbgUzFm6ZTV1hhbA\na9pCSjOEXAplO+vAUCPxH5/PMnvUuY+ZCPqRWxPBVCHRzkLe4eMPzWReCKhwE8cK\niCde8r+xJmffix58KCSY0mgDk/FL0E4dt8+rLY7GMm6hE0VPfHaZZZdeqGSKInDy\nvdcHgKIRU2kKImyMzqCEsdl9v3H+V05WBaRoQtdgwEu9\n-----END CERTIFICATE-----\n"
+      },
+      "public_certs": [
+        {
+          "kid": "145ea77bcea2810821141f5ab1d167c20637586d2cfe1188e0218cc372b33790",
+          "cert": "-----BEGIN CERTIFICATE-----\nMIIDTTCCAjWgAwIBAgIRAOOcyxgtdV/oJQLaM2tJxywwDQYJKoZIhvcNAQELBQAw\nYjELMAkGA1UEBhMCVVMxDjAMBgNVBAgTBVRleGFzMQ8wDQYDVQQHEwZBdXN0aW4x\nEzARBgNVBAoTCkNsb3VkZmxhcmUxHTAbBgNVBAMTFGNsb3VkZmxhcmVhY2Nlc3Mu\nY29tMB4XDTI2MTEwODA5Mjc1MVoXDTI3MTEyMjA5Mjc1MVowYjELMAkGA1UEBhMC\nVVMxDjAMBgNVBAgTBVRleGFzMQ8wDQYDVQQHEwZBdXN0aW4xEzARBgNVBAoTCkNs\nb3VkZmxhcmUxHTAbBgNVBAMTFGNsb3VkZmxhcmVhY2Nlc3MuY29tMIIBIjANBgkq\nhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA5rLzYkD9FkakdYx2/qgJnLk0LcsL5BAp\nV3cDNYb2J+46QTb+43xcsSs9PCs9ScV9ebLwf/RmnHTjQ4C/gvYyN+SsF3J6bw+Z\npeUtTMSVvtw5jyBUUqSOyu5VdDHEELbHFoEBYmCLkTdriD8o677W2oF9UYAsDvFC\nMi0B8ODB6WkEQpoJhvA/F2nxaSdUH31IS1jsluC2rTKuYXfwdkQBpRMD7TenHPBZ\nVs1NUZFsEUIatY9fxf1AGDcwr7Hw5DJ5eKXKDcrSio80x1s+nVVm8siLKqXILccO\nCD0anAJCIHbb9OuSX1KJmkiGJbqcjToenQ6XyNQfH560O1tuN99WXQIDAQABMA0G\nCSqGSIb3DQEBCwUAA4IBAQADxoMyXHgEmR39VrS6L79KWQeS14SA7lPS/N+NFtJZ\n1A9p8v6u21HAjAO5E1xLvKCmRJ1EwqUA02dYl0xviiFhc7SANKEUNUOQgCdnGSrm\nHDkbiLS5C35JhSmC/f5E1OmHDklUCRHVF58BZDqBNemLxJ9sQbgUzFm6ZTV1hhbA\na9pCSjOEXAplO+vAUCPxH5/PMnvUuY+ZCPqRWxPBVCHRzkLe4eMPzWReCKhwE8cK\niCde8r+xJmffix58KCSY0mgDk/FL0E4dt8+rLY7GMm6hE0VPfHaZZZdeqGSKInDy\nvdcHgKIRU2kKImyMzqCEsdl9v3H+V05WBaRoQtdgwEu9\n-----END CERTIFICATE-----\n"
+        },
+        {
+          "kid": "17bd18433388a8bbe320c7ee20b759eed3b4122ffbb7fce1a3ea2e35718b47d7",
+          "cert": "-----BEGIN CERTIFICATE-----\nMIIDTTCCAjWgAwIBAgIRAJIRJQe5w13Ls5lYEPorcMEwDQYJKoZIhvcNAQELBQAw\nYjELMAkGA1UEBhMCVVMxDjAMBgNVBAgTBVRleGFzMQ8wDQYDVQQHEwZBdXN0aW4x\nEzARBgNVBAoTCkNsb3VkZmxhcmUxHTAbBgNVBAMTFGNsb3VkZmxhcmVhY2Nlc3Mu\nY29tMB4XDTI2MTEwODA5Mjc1MVoXDTI3MTEyMjA5Mjc1MVowYjELMAkGA1UEBhMC\nVVMxDjAMBgNVBAgTBVRleGFzMQ8wDQYDVQQHEwZBdXN0aW4xEzARBgNVBAoTCkNs\nb3VkZmxhcmUxHTAbBgNVBAMTFGNsb3VkZmxhcmVhY2Nlc3MuY29tMIIBIjANBgkq\nhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA5LJUV0R8TMJpNP31otUpHI8wSCnGFcN/\nxhNQUv5zFyKEuhc6YaLHsiBbEKEYC4EUsbJKcJItt0P7xfheAb4TV2YX5asu1aqH\nhvCBFwUs8jTBUAh0Z7L6QpwRagAFnFKgBsm3kIB8xlTCHeWe4RZVx2PK7Zwa4xwL\ngOBew82l3dmec42TjJpNvDfGweYihCQLbgN5WN4BOVIdJyo6aI1RQfNma6aNogLD\ny6rK95gLszH9pT8BEtELK5i0iMw8jfzGedCNllQL/LEfmTZGrUNtwLAj7JwWAhln\nl0ggLKObDNu+gRbhsC/a3sQpSO99g//K1UYCKmDmWEXw/9MqbS2xHQIDAQABMA0G\nCSqGSIb3DQEBCwUAA4IBAQCRdnaooc1Ner8hlO/18O64T3qgGb45++4/+KVcppIl\nJCpDApc5I0RvdK6EsboWtMbDvyt9vPnLW3XyHOSdsKAeDlv2NiVnLwp4Hgl/eEIR\niBiJx7zK+dGE9Xe34o1OJ1EvhYzkpAhgTL+FCHZvYxmkKEmUt/z0SUlVUzf+usQy\n26c917HjLogKd0rEilzET49GBi9J9fNQeIvx9TR2doZUqJCSa5lw86ZI8ODnAoLV\nw3++e23L39DWakZwXWAc/D6Ey3YCJb+5FLuj5iZV2xopVm9O3QH6cqFFnLH4pqWr\nibFKhbYFU4K5AzWnAi1h39U51uuccY+Vgee4uKbrQIjj\n-----END CERTIFICATE-----\n"
+        }
+      ]
+    }
+  },
+  "shape": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": {
+      "kind": "object",
+      "fields": {
+        "keys": {
+          "kind": "array",
+          "item": {
+            "kind": "object",
+            "fields": {
+              "alg": {
+                "kind": "string"
+              },
+              "e": {
+                "kind": "string"
+              },
+              "kid": {
+                "kind": "string"
+              },
+              "kty": {
+                "kind": "string"
+              },
+              "n": {
+                "kind": "string"
+              },
+              "use": {
+                "kind": "string"
+              }
+            }
+          }
+        },
+        "public_cert": {
+          "kind": "object",
+          "fields": {
+            "cert": {
+              "kind": "string"
+            },
+            "kid": {
+              "kind": "string"
+            }
+          }
+        },
+        "public_certs": {
+          "kind": "array",
+          "item": {
+            "kind": "object",
+            "fields": {
+              "cert": {
+                "kind": "string"
+              },
+              "kid": {
+                "kind": "string"
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

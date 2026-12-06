@@ -1,0 +1,177 @@
+{
+  "version": 1,
+  "capturedAt": "2026-12-06T10:17:41.446Z",
+  "request": {
+    "method": "GET",
+    "url": "https://api.github.com/search/users?q=octocat&per_page=2",
+    "headers": {
+      "user-agent": "TheNetworkContractVerify/1.0",
+      "accept": "application/vnd.github+json"
+    }
+  },
+  "response": {
+    "status": 200,
+    "contentType": "application/json; charset=utf-8",
+    "headers": {
+      "accept-ranges": "bytes",
+      "access-control-allow-origin": "*",
+      "access-control-expose-headers": "ETag, Link, Location, Retry-After, X-GitHub-OTP, X-RateLimit-Limit, X-RateLimit-Remaining, X-RateLimit-Used, X-RateLimit-Resource, X-RateLimit-Reset, X-OAuth-Scopes, X-Accepted-OAuth-Scopes, X-Poll-Interval, X-GitHub-Media-Type, X-GitHub-SSO, X-GitHub-Request-Id, Deprecation, Sunset, Warning",
+      "cache-control": "no-cache",
+      "content-encoding": "gzip",
+      "content-length": "482",
+      "content-security-policy": "default-src 'none'",
+      "content-type": "application/json; charset=utf-8",
+      "date": "Sun, 06 Dec 2026 10:17:41 GMT",
+      "link": "<https://api.github.com/search/users?q=octocat&per_page=2&page=2>; rel=\"next\", <https://api.github.com/search/users?q=octocat&per_page=2&page=500>; rel=\"last\"",
+      "referrer-policy": "origin-when-cross-origin, strict-origin-when-cross-origin",
+      "server": "github.com",
+      "strict-transport-security": "max-age=31536000; includeSubdomains; preload",
+      "vary": "Accept,Accept-Encoding, Accept, X-Requested-With",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "deny",
+      "x-github-api-version-selected": "2022-11-28",
+      "x-github-edge-region": "iad",
+      "x-github-media-type": "github.v3; format=json",
+      "x-github-request-id": "CD8A:3106C9:811415:16D0F99:6B153645",
+      "x-ratelimit-limit": "10",
+      "x-ratelimit-remaining": "9",
+      "x-ratelimit-reset": "1796552321",
+      "x-ratelimit-resource": "search",
+      "x-ratelimit-used": "1",
+      "x-xss-protection": "0"
+    },
+    "body": {
+      "total_count": 1169,
+      "incomplete_results": false,
+      "items": [
+        {
+          "login": "octocat",
+          "id": 583231,
+          "node_id": "MDQ6VXNlcjU4MzIzMQ==",
+          "avatar_url": "https://avatars.githubusercontent.com/u/583231?v=4",
+          "gravatar_id": "",
+          "url": "https://api.github.com/users/octocat",
+          "html_url": "https://github.com/octocat",
+          "followers_url": "https://api.github.com/users/octocat/followers",
+          "following_url": "https://api.github.com/users/octocat/following%7B/other_user%7D",
+          "gists_url": "https://api.github.com/users/octocat/gists%7B/gist_id%7D",
+          "starred_url": "https://api.github.com/users/octocat/starred%7B/owner%7D%7B/repo%7D",
+          "subscriptions_url": "https://api.github.com/users/octocat/subscriptions",
+          "organizations_url": "https://api.github.com/users/octocat/orgs",
+          "repos_url": "https://api.github.com/users/octocat/repos",
+          "events_url": "https://api.github.com/users/octocat/events%7B/privacy%7D",
+          "received_events_url": "https://api.github.com/users/octocat/received_events",
+          "type": "User",
+          "user_view_type": "public",
+          "site_admin": false,
+          "score": 1
+        },
+        {
+          "login": "JamesMGreene",
+          "id": 417751,
+          "node_id": "MDQ6VXNlcjQxNzc1MQ==",
+          "avatar_url": "https://avatars.githubusercontent.com/u/417751?v=4",
+          "gravatar_id": "",
+          "url": "https://api.github.com/users/JamesMGreene",
+          "html_url": "https://github.com/JamesMGreene",
+          "followers_url": "https://api.github.com/users/JamesMGreene/followers",
+          "following_url": "https://api.github.com/users/JamesMGreene/following%7B/other_user%7D",
+          "gists_url": "https://api.github.com/users/JamesMGreene/gists%7B/gist_id%7D",
+          "starred_url": "https://api.github.com/users/JamesMGreene/starred%7B/owner%7D%7B/repo%7D",
+          "subscriptions_url": "https://api.github.com/users/JamesMGreene/subscriptions",
+          "organizations_url": "https://api.github.com/users/JamesMGreene/orgs",
+          "repos_url": "https://api.github.com/users/JamesMGreene/repos",
+          "events_url": "https://api.github.com/users/JamesMGreene/events%7B/privacy%7D",
+          "received_events_url": "https://api.github.com/users/JamesMGreene/received_events",
+          "type": "User",
+          "user_view_type": "public",
+          "site_admin": true,
+          "score": 1
+        }
+      ]
+    }
+  },
+  "shape": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": {
+      "kind": "object",
+      "fields": {
+        "incomplete_results": {
+          "kind": "boolean"
+        },
+        "items": {
+          "kind": "array",
+          "item": {
+            "kind": "object",
+            "fields": {
+              "avatar_url": {
+                "kind": "string"
+              },
+              "events_url": {
+                "kind": "string"
+              },
+              "followers_url": {
+                "kind": "string"
+              },
+              "following_url": {
+                "kind": "string"
+              },
+              "gists_url": {
+                "kind": "string"
+              },
+              "gravatar_id": {
+                "kind": "string"
+              },
+              "html_url": {
+                "kind": "string"
+              },
+              "id": {
+                "kind": "number"
+              },
+              "login": {
+                "kind": "string"
+              },
+              "node_id": {
+                "kind": "string"
+              },
+              "organizations_url": {
+                "kind": "string"
+              },
+              "received_events_url": {
+                "kind": "string"
+              },
+              "repos_url": {
+                "kind": "string"
+              },
+              "score": {
+                "kind": "number"
+              },
+              "site_admin": {
+                "kind": "boolean"
+              },
+              "starred_url": {
+                "kind": "string"
+              },
+              "subscriptions_url": {
+                "kind": "string"
+              },
+              "type": {
+                "kind": "string"
+              },
+              "url": {
+                "kind": "string"
+              },
+              "user_view_type": {
+                "kind": "string"
+              }
+            }
+          }
+        },
+        "total_count": {
+          "kind": "number"
+        }
+      }
+    }
+  }
+}

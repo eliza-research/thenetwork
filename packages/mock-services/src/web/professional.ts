@@ -1,5 +1,6 @@
 import { parseFormBody, type ServiceContext, type ServiceResult } from "../http-helpers.ts";
 import { getLayer2State } from "../seeds/index.ts";
+import { getCitizensRegistry, onCitizenOutboundTouch, resolveCitizen } from "../services/citizens.ts";
 import {
   checkWebCaptcha,
   createWebSession,
@@ -20,13 +21,13 @@ export async function handleProfessionalWeb(
   const l2 = getLayer2State(ctx.state);
   const nowMs = ctx.registry.clock.now();
 
-  // ── LinkedIn Web Twin (/web/linkedin/*) ─────────────────────────────────
   if (path === "/web/linkedin" || path.startsWith("/web/linkedin/")) {
     const captcha = checkWebCaptcha(ctx, "linkedin", path);
     if (captcha) return captcha;
 
     const session = readWebSession(ctx, req, "linkedin");
     const navLinks = [
+      { href: "/web/linkedin/people", label: "People" },
       { href: "/web/linkedin/jobs", label: "Jobs" },
       { href: "/web/linkedin/messaging", label: "Messaging" },
       { href: "/web/linkedin/login", label: session ? "Switch Account" : "Sign In" },
@@ -152,30 +153,149 @@ export async function handleProfessionalWeb(
       };
     }
 
+    if (path === "/web/linkedin/people") {
+      const q = (url.searchParams.get("q") ?? "").trim().toLowerCase();
+      const city = (url.searchParams.get("city") ?? "").trim().toLowerCase();
+      const reg = getCitizensRegistry(ctx.state);
+      const people = [...reg.citizens.values()]
+        .filter((c) => !city || c.city === city)
+        .filter((c) => !q || `${c.name} ${c.role} ${c.company} ${c.neighborhood} ${c.city} ${c.identities.linkedinHandle}`.toLowerCase().includes(q))
+        .slice(0, 50);
+
+      const cards = people
+        .map(
+          (c) => `<article data-citizen-id="${escapeHtml(c.citizenId)}" data-linkedin-handle="${escapeHtml(c.identities.linkedinHandle)}">
+            <h2><a href="/web/linkedin/in/${escapeHtml(c.identities.linkedinHandle)}">${escapeHtml(c.name)}</a> <span class="badge">${escapeHtml(c.state.linkedinConnection)}</span></h2>
+            <p class="meta">${escapeHtml(c.role)} at ${escapeHtml(c.company)} · ${escapeHtml(c.neighborhood)}, ${escapeHtml(c.city.toUpperCase())}</p>
+          </article>`,
+        )
+        .join("\n");
+
+      return {
+        service: "linkedin",
+        response: htmlResponse(
+          renderPage({
+            title: "People",
+            brand: "LinkedIn Twin",
+            navLinks,
+            session,
+            body: `<h1>LinkedIn People Directory</h1>
+              <form method="GET" action="/web/linkedin/people" aria-label="Search people">
+                <label>Keywords <input name="q" value="${escapeHtml(q)}" placeholder="Founder, Maya Lin, Coffee..." /></label>
+                <label>City <select name="city">
+                  <option value="">All cities</option>
+                  <option value="nyc"${city === "nyc" ? " selected" : ""}>NYC</option>
+                  <option value="sf"${city === "sf" ? " selected" : ""}>SF</option>
+                  <option value="la"${city === "la" ? " selected" : ""}>LA</option>
+                  <option value="chicago"${city === "chicago" ? " selected" : ""}>Chicago</option>
+                  <option value="miami"${city === "miami" ? " selected" : ""}>Miami</option>
+                </select></label>
+                <button type="submit">Search People</button>
+              </form>
+              <section aria-label="People results">${cards || "<p>No matching people found.</p>"}</section>`,
+          }),
+        ),
+      };
+    }
+
+    const connectMatch = /^\/web\/linkedin\/in\/([^/]+)\/connect$/.exec(path);
+    if (connectMatch && method === "POST") {
+      const handle = decodeURIComponent(connectMatch[1]!);
+      const form = await parseFormBody(req);
+      const note = (form.note || "").trim();
+      const action = (form.action || "connect").trim().toLowerCase();
+      const citizen = resolveCitizen(ctx.state, { linkedinHandle: handle, citizenId: handle, apolloPersonId: handle });
+      if (citizen) {
+        if (action === "withdraw") {
+          for (const inv of ctx.state.linkedinInvitations.values()) {
+            if (inv.toCitizenId === citizen.citizenId && inv.status === "pending") {
+              inv.status = "withdrawn";
+              inv.updatedAtMs = nowMs;
+            }
+          }
+          if (citizen.state.linkedinConnection === "pending") {
+            citizen.state.linkedinConnection = "withdrawn";
+          }
+        } else if (citizen.state.linkedinConnection !== "1st" && citizen.state.linkedinConnection !== "blocked") {
+          const invId = ctx.registry.nextId(ctx.state, "li_inv");
+          ctx.state.linkedinInvitations.set(invId, {
+            id: invId,
+            fromHandle: session?.handle ?? "network_agent",
+            toHandle: citizen.identities.linkedinHandle,
+            toCitizenId: citizen.citizenId,
+            note,
+            status: "pending",
+            createdAtMs: nowMs,
+            updatedAtMs: nowMs,
+          });
+          citizen.state.linkedinConnection = "pending";
+          onCitizenOutboundTouch(ctx, {
+            surface: "linkedin_invite",
+            platform: "linkedin",
+            citizen,
+            senderHandle: session?.handle ?? "network_agent",
+            text: note,
+            invitationId: invId,
+          });
+        }
+        return {
+          service: "linkedin",
+          response: redirectResponse(`/web/linkedin/in/${encodeURIComponent(citizen.identities.linkedinHandle)}`, 303),
+        };
+      }
+      return {
+        service: "linkedin",
+        response: htmlResponse(renderPage({ title: "Profile not found", brand: "LinkedIn Twin", navLinks, session, body: "<h1>Profile not found</h1>" }), 404),
+      };
+    }
+
     const profileMatch = /^\/web\/linkedin\/in\/([^/]+)$/.exec(path);
     if (profileMatch) {
-      const handle = decodeURIComponent(profileMatch[1]!).toLowerCase();
-      const persona = [...l2.personas.values()].find((p) => p.handle.toLowerCase() === handle || p.id === handle);
-      if (!persona) {
+      const handle = decodeURIComponent(profileMatch[1]!);
+      const citizen = resolveCitizen(ctx.state, { linkedinHandle: handle, citizenId: handle, apolloPersonId: handle, linkedinUrl: handle });
+      const persona = [...l2.personas.values()].find((p) => p.handle.toLowerCase() === handle.toLowerCase() || p.id === handle);
+      if (!citizen && !persona) {
         return {
           service: "linkedin",
           response: htmlResponse(renderPage({ title: "Profile not found", brand: "LinkedIn Twin", navLinks, session, body: "<h1>Profile not found</h1>" }), 404),
         };
       }
+      const displayName = citizen?.name ?? persona!.fullName;
+      const displayHandle = citizen?.identities.linkedinHandle ?? persona!.handle;
+      const displayRole = citizen?.role ?? persona!.role;
+      const displayCompany = citizen?.company ?? persona!.company ?? "";
+      const displayNeighborhood = citizen?.neighborhood ?? persona!.neighborhood;
+      const displayCity = citizen?.city ?? persona!.city;
+      const displayTags = persona ? persona.tags : citizen ? [citizen.archetype, citizen.companyDomain] : [];
+      const connStatus = citizen?.state.linkedinConnection ?? "none";
+      const connectControl = citizen
+        ? connStatus === "pending"
+          ? `<form method="POST" action="/web/linkedin/in/${escapeHtml(displayHandle)}/connect" aria-label="Withdraw connection request">
+              <input type="hidden" name="action" value="withdraw" />
+              <button type="submit">Withdraw Invitation</button>
+            </form>`
+          : connStatus === "1st"
+            ? `<p class="badge" data-connection-status="1st">1st-degree connection</p>`
+            : `<form method="POST" action="/web/linkedin/in/${escapeHtml(displayHandle)}/connect" aria-label="Connect with ${escapeHtml(displayName)}">
+                <label>Connection note <input name="note" placeholder="Hi! Would love to connect." /></label>
+                <button type="submit">Connect</button>
+              </form>`
+        : "";
       return {
         service: "linkedin",
         response: htmlResponse(
           renderPage({
-            title: persona.fullName,
+            title: displayName,
             brand: "LinkedIn Twin",
             navLinks,
             session,
-            body: `<article data-profile-handle="${escapeHtml(persona.handle)}">
-              <h1>${escapeHtml(persona.fullName)}</h1>
-              <p class="meta">${escapeHtml(persona.role)}${persona.company ? ` at ${escapeHtml(persona.company)}` : ""} · ${escapeHtml(persona.neighborhood)}, ${escapeHtml(persona.city.toUpperCase())}</p>
-              <p>Tags: ${escapeHtml(persona.tags.join(", "))}</p>
-              <form method="POST" action="/web/linkedin/messaging" aria-label="Message ${escapeHtml(persona.fullName)}">
-                <input type="hidden" name="toHandle" value="${escapeHtml(persona.handle)}" />
+            body: `<article data-profile-handle="${escapeHtml(displayHandle)}" data-connection-status="${escapeHtml(connStatus)}">
+              <h1>${escapeHtml(displayName)} <span class="badge">${escapeHtml(connStatus)}</span></h1>
+              <p class="meta">${escapeHtml(displayRole)}${displayCompany ? ` at ${escapeHtml(displayCompany)}` : ""} · ${escapeHtml(displayNeighborhood)}, ${escapeHtml(displayCity.toUpperCase())}</p>
+              <p>Tags: ${escapeHtml(displayTags.join(", "))}</p>
+              ${connectControl}
+              <form method="POST" action="/web/linkedin/messaging" aria-label="Message ${escapeHtml(displayName)}">
+                <input type="hidden" name="toHandle" value="${escapeHtml(displayHandle)}" />
                 <label>Direct message <textarea name="text" rows="3" required></textarea></label>
                 <button type="submit">Send Message</button>
               </form>
@@ -192,15 +312,25 @@ export async function handleProfessionalWeb(
         const toHandle = (form.toHandle || "").trim();
         const text = (form.text || "").trim();
         if (toHandle && text) {
+          const citizen = resolveCitizen(ctx.state, { linkedinHandle: toHandle, citizenId: toHandle });
           ctx.state.socialDms.push({
             id: ctx.registry.nextId(ctx.state, "dm_li"),
             platform: "linkedin",
             fromHandle: session?.handle ?? "network_agent",
-            toHandle,
+            toHandle: citizen?.identities.linkedinHandle ?? toHandle,
             text,
             createdAtMs: nowMs,
             delivered: true,
           });
+          if (citizen) {
+            onCitizenOutboundTouch(ctx, {
+              surface: "linkedin_dm",
+              platform: "linkedin",
+              citizen,
+              senderHandle: session?.handle ?? "network_agent",
+              text,
+            });
+          }
           banner = `Sent LinkedIn message to @${toHandle}.`;
         }
       }

@@ -10,6 +10,7 @@ import type {
   CompliancePayload,
   CoreCohortMatrix,
   DirectoryPayload,
+  EmulatorCitizenRecord,
   EmulatorFaultRule,
   EmulatorManifestPayload,
   EmulatorRequestEntry,
@@ -113,6 +114,10 @@ export interface MarketingStoreState {
   emulatorRequests: EmulatorRequestEntry[];
   emulatorFaults: EmulatorFaultRule[];
   emulatorServiceFilter: string;
+  emulatorCitizens: EmulatorCitizenRecord[];
+  emulatorCitizensTotal: number;
+  emulatorCitizenCityFilter: string;
+  emulatorCitizenArchetypeFilter: string;
   lastLaunchSim: {
     digest?: string;
     seeds?: number[];
@@ -215,6 +220,10 @@ class MarketingStore {
       emulatorRequests: [],
       emulatorFaults: [],
       emulatorServiceFilter: "all",
+      emulatorCitizens: [],
+      emulatorCitizensTotal: 0,
+      emulatorCitizenCityFilter: "all",
+      emulatorCitizenArchetypeFilter: "all",
       lastLaunchSim: null,
       lastAgentTick: {},
       datasets: emptyDatasets(),
@@ -688,6 +697,35 @@ class MarketingStore {
     void this.loadEmulators(normalized === "all" ? "" : normalized);
   }
 
+  setEmulatorCitizenFilters(filters: { city?: string; archetype?: string }) {
+    const nextCity = filters.city ?? this.state.emulatorCitizenCityFilter;
+    const nextArchetype = filters.archetype ?? this.state.emulatorCitizenArchetypeFilter;
+    this.update({
+      emulatorCitizenCityFilter: nextCity,
+      emulatorCitizenArchetypeFilter: nextArchetype,
+    });
+    void this.loadEmulatorCitizens(nextCity, nextArchetype);
+  }
+
+  async loadEmulatorCitizens(cityFilter?: string, archetypeFilter?: string) {
+    if (!this.state.token) return;
+    const city = cityFilter ?? this.state.emulatorCitizenCityFilter;
+    const archetype = archetypeFilter ?? this.state.emulatorCitizenArchetypeFilter;
+    const res = await this.api
+      .getEmulatorCitizens({
+        city: city !== "all" ? city : undefined,
+        archetype: archetype !== "all" ? archetype : undefined,
+        limit: 80,
+      })
+      .catch(() => null);
+    if (!res) return;
+    const list = Array.isArray(res.citizens) ? res.citizens : [];
+    this.update({
+      emulatorCitizens: list,
+      emulatorCitizensTotal: typeof res.total === "number" ? res.total : list.length,
+    });
+  }
+
   async loadEmulators(serviceFilter?: string) {
     if (!this.state.token) return;
     const activeFilter =
@@ -696,11 +734,18 @@ class MarketingStore {
         : this.state.emulatorServiceFilter === "all"
           ? ""
           : this.state.emulatorServiceFilter;
-    const [manifest, status, reqs, faults] = await Promise.all([
+    const [manifest, status, reqs, faults, citizensRes] = await Promise.all([
       this.api.getEmulatorManifest().catch(() => null),
       this.api.getEmulatorStatus().catch(() => null),
       this.api.getEmulatorRequests({ service: activeFilter || undefined, limit: 80 }).catch(() => null),
       this.api.listEmulatorFaults().catch(() => null),
+      this.api
+        .getEmulatorCitizens({
+          city: this.state.emulatorCitizenCityFilter !== "all" ? this.state.emulatorCitizenCityFilter : undefined,
+          archetype: this.state.emulatorCitizenArchetypeFilter !== "all" ? this.state.emulatorCitizenArchetypeFilter : undefined,
+          limit: 80,
+        })
+        .catch(() => null),
     ]);
     const requestList = Array.isArray(reqs?.requests)
       ? reqs.requests
@@ -716,11 +761,20 @@ class MarketingStore {
           : Array.isArray(status?.activeFaults)
             ? status.activeFaults
             : this.state.emulatorFaults;
+    const citizenList = Array.isArray(citizensRes?.citizens) ? citizensRes.citizens : this.state.emulatorCitizens;
+    const citizenTotal =
+      typeof citizensRes?.total === "number"
+        ? citizensRes.total
+        : citizensRes
+          ? citizenList.length
+          : this.state.emulatorCitizensTotal;
     this.update({
       emulatorManifest: manifest ?? this.state.emulatorManifest,
       emulatorStatus: status ?? this.state.emulatorStatus,
       emulatorRequests: requestList,
       emulatorFaults: faultList,
+      emulatorCitizens: citizenList,
+      emulatorCitizensTotal: citizenTotal,
     });
   }
 

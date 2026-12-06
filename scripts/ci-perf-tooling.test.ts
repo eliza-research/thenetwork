@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { allQuintShardHashes, simBlockHash } from "./ci-hash.ts";
 import { plan } from "./ci-plan.ts";
-import { assignShards, fileWeight, isBrowserTestFile, parseVitestListOutput } from "./vitest-shard.ts";
+import { assignShards, fileWeight, isBrowserTestFile, needsIsolation, parseVitestListOutput } from "./vitest-shard.ts";
 
 describe("CI performance tooling", () => {
   test("vitest-shard partitions node and browser files cleanly and balances LPT load", () => {
@@ -44,6 +44,8 @@ describe("CI performance tooling", () => {
       "tests/e2e/home-help-page.e2e.test.ts",
       "tests/qa/marketing-stories.qa.test.ts",
     ]);
+    expect(needsIsolation("apps/observatory/test/level-check-reset.test.tsx")).toBe(true);
+    expect(needsIsolation("scripts/ci-perf-tooling.test.ts")).toBe(false);
   });
 
   test("ci-plan selects balanced node and browser shards across triggers", () => {

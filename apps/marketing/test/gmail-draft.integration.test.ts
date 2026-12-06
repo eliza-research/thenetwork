@@ -472,6 +472,9 @@ describe("PaidAdapter mock URL routing & Apollo draft validation fixes", () => {
         city: "nyc",
         maxEnrich: 1,
         minPrestigeScore: 10,
+        offerMode: "bilateral_intro",
+        bilateralPeerSummary: "another founder",
+        sharedExactProblem: "slop.cash crypto bounty",
       });
       const apolloPaths = mockServer.traffic.query({ service: "apollo" }).map((e) => e.path);
       expect(apolloPaths).toContain("/ops/apollo/v1/mixed_people/api_search");

@@ -218,10 +218,9 @@ function birthKeyForAge(ageYears: number, startMs: number, rng: Rng): number {
 }
 
 function fictionalPhone(seq: number): string {
-  // 555-01xx is reserved for fictional numbers; use distinct NYC area codes when seq exceeds 90.
   const areaCodes = ["212", "646", "917", "347", "718"] as const;
-  const area = areaCodes[Math.floor((seq - 1) / 90) % areaCodes.length]!;
-  const line = 100 + ((seq - 1) % 90);
+  const area = areaCodes[Math.floor((seq - 1) / 990) % areaCodes.length]!;
+  const line = 9000 + ((seq - 1) % 990);
   return `+1${area}555${String(line).padStart(4, "0")}`;
 }
 
@@ -1032,3 +1031,20 @@ export function auditTeenContact(input: TeenContactAuditInput): Partial<Record<k
 export function getBirthYearRange(startMs: number): { startYear: number } {
   return { startYear: utcYearOf(startMs) };
 }
+
+export {
+  ExternalWorldDriver,
+  buildDeterministicExternalCitizens,
+  classifyInboundCitizenMessage,
+  evaluateCitizenReaction,
+  type CitizenReactionResult,
+  type CitizenTouchInput,
+  type ExternalCitizenIdentities,
+  type ExternalCitizenMutableState,
+  type ExternalCitizenRecord,
+  type ExternalCitizenTriggerAction,
+  type ExternalWorldDriverOptions,
+  type ExternalWorldFlowContext,
+  type ExternalWorldSafetyViolations,
+  type InboundClassification,
+} from "./externalCitizens.ts";

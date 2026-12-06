@@ -188,15 +188,25 @@ function buildCityOpenDataRows(
   const venues = CITY_VENUES[normalized] ?? CITY_VENUES.nyc!;
   return venues.slice(0, limit).map((v, i) => {
     if (normalized === "nyc") {
+      const iso = new Date(nowMs - 86_400_000).toISOString();
       return {
         camis: `NYC-${1000 + i}`,
         dba: v.name,
         boro: v.neighborhood,
         street: v.address,
+        zipcode: "10014",
         cuisine_description: v.category,
         grade: "A",
+        grade_date: iso,
+        record_date: iso,
+        inspection_date: iso,
+        inspection_type: "Cycle Inspection / Initial Inspection",
+        action: "Violations were cited in the following area(s).",
+        violation_code: "10F",
+        violation_description: "Non-food contact surface improperly constructed.",
+        critical_flag: "Not Critical",
+        score: "8",
         phone: `21255501${String(10 + i).padStart(2, "0")}`,
-        inspection_date: new Date(nowMs - 86_400_000).toISOString(),
       };
     }
     if (normalized === "sf") {
@@ -492,17 +502,38 @@ export async function handleDiscoveryRequest(
     const chosen = (matched.length > 0 ? matched : allUsers).slice(0, limit);
     const items = chosen.map((u) => ({
       id: u.id,
+      node_id: `MDQ6VXNlcj${u.id}`,
       login: u.login,
       name: u.name,
       location: u.location,
       hireable: u.hireable,
       html_url: u.html_url,
+      url: `https://api.github.com/users/${u.login}`,
+      avatar_url: `https://avatars.githubusercontent.com/u/${u.id}?v=4`,
+      gravatar_id: "",
+      followers_url: `https://api.github.com/users/${u.login}/followers`,
+      following_url: `https://api.github.com/users/${u.login}/following{/other_user}`,
+      gists_url: `https://api.github.com/users/${u.login}/gists{/gist_id}`,
+      starred_url: `https://api.github.com/users/${u.login}/starred{/owner}{/repo}`,
+      subscriptions_url: `https://api.github.com/users/${u.login}/subscriptions`,
+      organizations_url: `https://api.github.com/users/${u.login}/orgs`,
+      repos_url: `https://api.github.com/users/${u.login}/repos`,
+      events_url: `https://api.github.com/users/${u.login}/events{/privacy}`,
+      received_events_url: `https://api.github.com/users/${u.login}/received_events`,
+      type: "User",
+      user_view_type: "public",
+      site_admin: false,
+      score: 1,
       bio: u.bio,
       followers: u.followers,
       public_repos: u.public_repos,
       skills: [...u.skills],
     }));
-    return { service: "discovery", response: jsonResponse({ total_count: items.length, items }, 200, rateHeaders), rateLimit: rateMeta };
+    return {
+      service: "discovery",
+      response: jsonResponse({ total_count: items.length, incomplete_results: false, items }, 200, rateHeaders),
+      rateLimit: rateMeta,
+    };
   }
 
   const ghUserMatch = /^\/discovery\/github\/users\/([^/]+)$/.exec(path);
@@ -714,7 +745,7 @@ export async function handleDiscoveryRequest(
       service: "discovery",
       response: new Response(xml, {
         status: 200,
-        headers: { "content-type": "application/atom+xml; charset=utf-8", ...rateHeaders },
+        headers: { "content-type": "text/xml; charset=utf-8", ...rateHeaders },
       }),
       rateLimit: rateMeta,
     };
@@ -748,57 +779,331 @@ export async function handleDiscoveryRequest(
   }
 
   if (path === "/discovery/openalex") {
-    const results = Array.from({ length: Math.min(limit, 3) }, (_, i) => ({
-      id: `https://openalex.org/A${5000 + i}`,
-      display_name: `Prof. Jordan Kim ${i + 1}`,
-      orcid: `https://orcid.org/0000-0002-1825-000${i + 1}`,
-      works_count: 42 + i * 10,
-      cited_by_count: 1800 + i * 400,
-      last_known_institutions: [
-        {
-          id: `https://openalex.org/I${100 + i}`,
-          display_name: i === 0 ? "New York University" : "Columbia University",
-          country_code: "US",
-          type: "education",
+    const q = url.searchParams.get("search") ?? "jordan";
+    const today = new Date(nowMs).toISOString().slice(0, 10);
+    const updatedIso = new Date(nowMs).toISOString();
+    const results = Array.from({ length: Math.min(limit, 3) }, (_, i) => {
+      const inst = {
+        id: `https://openalex.org/I${100 + i}`,
+        ror: `https://ror.org/00000000${i + 1}`,
+        display_name: i === 0 ? "New York University" : "Columbia University",
+        country_code: "US",
+        type: "education",
+        lineage: [`https://openalex.org/I${100 + i}`],
+      };
+      const orcid = `https://orcid.org/0000-0002-1825-000${i + 1}`;
+      const id = `https://openalex.org/A${5000 + i}`;
+      const displayName = `Prof. Jordan Kim ${i + 1}`;
+      return {
+        id,
+        orcid,
+        display_name: displayName,
+        full_name: displayName,
+        display_name_alternatives: [displayName],
+        raw_author_names: [displayName],
+        observed_orcids: [orcid],
+        block_key: `jordan_kim_${i + 1}`,
+        is_claimed: false,
+        relevance_score: 100 - i * 10,
+        works_count: 42 + i * 10,
+        cited_by_count: 1800 + i * 400,
+        awards_count: 1,
+        summary_stats: {
+          "2yr_mean_citedness": 3.5,
+          h_index: 18 + i,
+          i10_index: 25 + i,
         },
-      ],
-    }));
-    return { service: "discovery", response: jsonResponse({ results }, 200, rateHeaders), rateLimit: rateMeta };
+        ids: {
+          openalex: id,
+          orcid,
+          observed_orcids: [orcid],
+        },
+        affiliations: [{ institution: inst, years: [2025, 2026] }],
+        last_known_institutions: [inst],
+        topics: [
+          {
+            id: "https://openalex.org/T10001",
+            display_name: "Human-Computer Interaction",
+            count: 12,
+            subfield: { id: "https://openalex.org/subfields/1709", display_name: "Human-Computer Interaction" },
+            field: { id: "https://openalex.org/fields/17", display_name: "Computer Science" },
+            domain: { id: "https://openalex.org/domains/3", display_name: "Physical Sciences" },
+          },
+        ],
+        topic_share: [
+          {
+            id: "https://openalex.org/T10001",
+            display_name: "Human-Computer Interaction",
+            value: 0.25,
+            subfield: { id: "https://openalex.org/subfields/1709", display_name: "Human-Computer Interaction" },
+            field: { id: "https://openalex.org/fields/17", display_name: "Computer Science" },
+            domain: { id: "https://openalex.org/domains/3", display_name: "Physical Sciences" },
+          },
+        ],
+        x_concepts: [
+          {
+            id: "https://openalex.org/C41008148",
+            wikidata: "https://www.wikidata.org/wiki/Q21198",
+            display_name: "Computer science",
+            score: 85.4,
+          },
+        ],
+        counts_by_year: [{ year: 2026, works_count: 5, oa_works_count: 4, cited_by_count: 120 }],
+        works_api_url: `https://api.openalex.org/works?filter=author.id:A${5000 + i}`,
+        awards_api_url: `https://api.openalex.org/awards?filter=author.id:A${5000 + i}`,
+        created_date: today,
+        updated_date: updatedIso,
+      };
+    });
+    return {
+      service: "discovery",
+      response: jsonResponse(
+        {
+          meta: {
+            count: results.length,
+            db_response_time_ms: 8,
+            page: 1,
+            per_page: limit,
+            groups_count: null,
+            cost_usd: 0,
+            notice: "OpenAlex API",
+            x_query: {
+              oql: `get authors where text has ${q}`,
+              x_new_oql: `get authors where text has ${q}`,
+              oqo: {
+                get_rows: "authors",
+                filter_rows: [{ column_id: "text.search", value: q, operator: "has" }],
+              },
+              url: `/authors?filter=text.search%3A${encodeURIComponent(q)}&per_page=${limit}`,
+              order: "best matches first",
+              order_default: true,
+            },
+          },
+          results,
+          group_by: [],
+        },
+        200,
+        rateHeaders,
+      ),
+      rateLimit: rateMeta,
+    };
   }
 
   if (path === "/discovery/sec") {
+    const q = url.searchParams.get("q") ?? "robotics";
+    const fileDate = new Date(nowMs - 86_400_000).toISOString().slice(0, 10);
     const hits = Array.from({ length: Math.min(limit, 3) }, (_, i) => ({
+      _index: "edgar_file",
       _id: `formd_${ctx.state.seed}_${i + 1}`,
+      _score: 10 - i,
       _source: {
         ciks: [`000190000${i + 1}`],
         display_names: [`Acme Labs ${i + 1} Inc.`],
         entity_name: `Acme Labs ${i + 1} Inc.`,
         biz_locations: ["New York, NY"],
+        biz_states: ["NY"],
+        inc_states: ["DE"],
         form: "D",
-        file_date: new Date(nowMs - 86_400_000).toISOString().slice(0, 10),
+        root_forms: ["D"],
+        file_type: "D",
+        file_num: [`021-50000${i + 1}`],
+        film_num: [`2610000${i + 1}`],
+        adsh: `000190000${i + 1}-26-00000${i + 1}`,
+        items: [],
+        sics: ["7372"],
+        sequence: String(i + 1),
+        file_date: fileDate,
       },
     }));
-    return { service: "discovery", response: jsonResponse({ hits: { hits } }, 200, rateHeaders), rateLimit: rateMeta };
+    return {
+      service: "discovery",
+      response: jsonResponse(
+        {
+          took: 4,
+          timed_out: false,
+          _shards: { total: 1, successful: 1, skipped: 0, failed: 0 },
+          hits: {
+            total: { value: hits.length, relation: "eq" },
+            max_score: hits[0]?._score ?? 0,
+            hits,
+          },
+          aggregations: {
+            form_filter: { doc_count_error_upper_bound: 0, sum_other_doc_count: 0, buckets: [] },
+            entity_filter: { doc_count_error_upper_bound: 0, sum_other_doc_count: 0, buckets: [] },
+            sic_filter: { doc_count_error_upper_bound: 0, sum_other_doc_count: 0, buckets: [] },
+            biz_states_filter: { doc_count_error_upper_bound: 0, sum_other_doc_count: 0, buckets: [] },
+          },
+          query: {
+            query: {
+              bool: {
+                must: [{ match_phrase: { doc_text: q } }],
+                filter: [],
+                should: [],
+                must_not: [],
+              },
+            },
+            from: 0,
+            size: hits.length,
+            _source: { exclude: [] },
+            aggregations: {
+              form_filter: { terms: { field: "root_forms", size: 10 } },
+              entity_filter: { terms: { field: "display_names.raw", size: 10 } },
+              sic_filter: { terms: { field: "sics", size: 10 } },
+              biz_states_filter: { terms: { field: "biz_states", size: 10 } },
+            },
+          },
+        },
+        200,
+        rateHeaders,
+      ),
+      rateLimit: rateMeta,
+    };
   }
 
   if (path === "/discovery/propublica") {
-    const organizations = Array.from({ length: Math.min(limit, 3) }, (_, i) => ({
-      ein: 120000000 + i,
-      name: `Local Arts & Community Foundation ${i + 1}`,
-      city: "New York",
-      state: "NY",
-    }));
-    return { service: "discovery", response: jsonResponse({ organizations }, 200, rateHeaders), rateLimit: rateMeta };
+    const q = url.searchParams.get("q") ?? "community";
+    const organizations = Array.from({ length: Math.min(limit, 3) }, (_, i) => {
+      const ein = 120000000 + i;
+      const einStr = String(ein);
+      return {
+        ein,
+        strein: `${einStr.slice(0, 2)}-${einStr.slice(2)}`,
+        name: `Local Arts & Community Foundation ${i + 1}`,
+        sub_name: `Local Arts & Community Foundation ${i + 1}`,
+        city: "New York",
+        state: "NY",
+        subseccd: 3,
+        has_subseccd: true,
+        score: 10 - i,
+      };
+    });
+    return {
+      service: "discovery",
+      response: jsonResponse(
+        {
+          total_results: organizations.length,
+          organizations,
+          num_pages: 1,
+          cur_page: 0,
+          page_offset: 0,
+          per_page: 25,
+          search_query: q,
+          data_source: "ProPublica Nonprofit Explorer API",
+          api_version: 2,
+        },
+        200,
+        rateHeaders,
+      ),
+      rateLimit: rateMeta,
+    };
   }
 
   if (path === "/discovery/clinicaltrials") {
+    const today = new Date(nowMs).toISOString().slice(0, 10);
     const studies = Array.from({ length: Math.min(limit, 2) }, (_, i) => ({
       protocolSection: {
-        identificationModule: { nctId: `NCT0900000${i + 1}`, briefTitle: `Longevity Study ${i + 1}` },
-        contactsLocationsModule: { overallOfficials: [{ name: `Dr. Elena Vance ${i + 1}`, affiliation: "NYC Medical Center" }] },
+        identificationModule: {
+          nctId: `NCT0900000${i + 1}`,
+          orgStudyIdInfo: { id: `NYC-2026-00${i + 1}` },
+          organization: { fullName: "NYC Medical Center", class: "OTHER" },
+          briefTitle: `Longevity Study ${i + 1}`,
+          officialTitle: `A Clinical Study of Healthy Longevity and Sleep ${i + 1}`,
+        },
+        statusModule: {
+          statusVerifiedDate: today.slice(0, 7),
+          overallStatus: "RECRUITING",
+          expandedAccessInfo: { hasExpandedAccess: false },
+          startDateStruct: { date: today, type: "ACTUAL" },
+          primaryCompletionDateStruct: { date: "2028-01-01", type: "ESTIMATED" },
+          completionDateStruct: { date: "2028-06-01", type: "ESTIMATED" },
+          studyFirstSubmitDate: today,
+          studyFirstSubmitQcDate: today,
+          studyFirstPostDateStruct: { date: today, type: "ACTUAL" },
+          lastUpdateSubmitDate: today,
+          lastUpdatePostDateStruct: { date: today, type: "ACTUAL" },
+        },
+        sponsorCollaboratorsModule: {
+          responsibleParty: {
+            type: "PRINCIPAL_INVESTIGATOR",
+            investigatorFullName: `Dr. Elena Vance ${i + 1}`,
+            investigatorTitle: "Professor of Sleep Medicine",
+            investigatorAffiliation: "NYC Medical Center",
+          },
+          leadSponsor: { name: "NYC Medical Center", class: "OTHER" },
+          collaborators: [{ name: "New York Research Institute", class: "OTHER" }],
+        },
+        oversightModule: {
+          oversightHasDmc: true,
+          isFdaRegulatedDrug: false,
+          isFdaRegulatedDevice: false,
+        },
+        descriptionModule: {
+          briefSummary: "Observational and behavioral sleep and circadian rhythm study.",
+          detailedDescription: "Evaluates sleep regularity and wellness metrics across participants.",
+        },
+        conditionsModule: {
+          conditions: ["Sleep Quality"],
+          keywords: ["Sleep", "Wellness"],
+        },
+        designModule: {
+          studyType: "INTERVENTIONAL",
+          phases: ["NA"],
+          designInfo: {
+            allocation: "RANDOMIZED",
+            interventionModel: "PARALLEL",
+            primaryPurpose: "PREVENTION",
+            maskingInfo: { masking: "NONE", whoMasked: [] },
+          },
+          enrollmentInfo: { count: 120, type: "ESTIMATED" },
+          patientRegistry: false,
+        },
+        armsInterventionsModule: {
+          armGroups: [{ label: "Intervention", type: "EXPERIMENTAL", interventionNames: ["Behavioral: Sleep Hygiene"] }],
+          interventions: [{ type: "BEHAVIORAL", name: "Sleep Hygiene", description: "Structured sleep coaching.", armGroupLabels: ["Intervention"] }],
+        },
+        outcomesModule: {
+          primaryOutcomes: [{ measure: "Sleep Efficiency", description: "Actigraphy sleep score", timeFrame: "8 weeks" }],
+          secondaryOutcomes: [{ measure: "Mood Score", description: "Self-report survey", timeFrame: "8 weeks" }],
+          otherOutcomes: [],
+        },
+        eligibilityModule: {
+          eligibilityCriteria: "Inclusion Criteria: Adults 18+.",
+          healthyVolunteers: true,
+          sex: "ALL",
+          minimumAge: "18 Years",
+          maximumAge: "65 Years",
+          stdAges: ["ADULT"],
+          samplingMethod: "NON_PROBABILITY_SAMPLE",
+          studyPopulation: "NYC community volunteers",
+        },
+        contactsLocationsModule: {
+          overallOfficials: [{ name: `Dr. Elena Vance ${i + 1}`, affiliation: "NYC Medical Center", role: "PRINCIPAL_INVESTIGATOR" }],
+          locations: [
+            {
+              facility: "NYC Medical Center",
+              status: "RECRUITING",
+              city: "New York",
+              state: "New York",
+              zip: "10016",
+              country: "United States",
+              contacts: [{ name: "Study Coordinator", role: "CONTACT" }],
+              geoPoint: { lat: 40.7421, lon: -73.974 },
+            },
+          ],
+        },
       },
+      derivedSection: {
+        miscInfoModule: { versionHolder: today },
+        conditionBrowseModule: { meshes: [{ id: "D012890", term: "Sleep" }], ancestors: [{ id: "D000001", term: "Sleep Disorders" }] },
+        interventionBrowseModule: { meshes: [{ id: "D001521", term: "Behavior Therapy" }], ancestors: [{ id: "D000002", term: "Therapeutics" }] },
+      },
+      hasResults: false,
     }));
-    return { service: "discovery", response: jsonResponse({ studies }, 200, rateHeaders), rateLimit: rateMeta };
+    return {
+      service: "discovery",
+      response: jsonResponse({ studies, nextPageToken: "next_page_token_1" }, 200, rateHeaders),
+      rateLimit: rateMeta,
+    };
   }
 
   const evtMatch = /^\/discovery\/(luma|eventbrite)(?:\/(.*))?$/.exec(path);
