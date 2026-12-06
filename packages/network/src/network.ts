@@ -7737,6 +7737,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     if (m?.awaiting?.kind === "growth" && growthFriendFromReply(body)) return true;
     const draft = m?.pendingInviteDraft;
     if (!draft || !memberInviteDraftCurrent(this.now() - draft.at)) return false;
+    if (isLateArrivalReport(body) && !inviteVouchEvidence(body)) return false;
     const competing = m.awaiting?.kind;
     if (competing === "probe" || competing === "booked" || competing === "crew") {
       const answer = consentOf(body).answer;
