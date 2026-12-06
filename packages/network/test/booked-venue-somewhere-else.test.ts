@@ -59,6 +59,8 @@ test.each([
   "I live in Williamsburg",
   "let's meet in Williamsburg tomorrow instead",
   "she said let's meet in Williamsburg instead",
+  "If I get off work early, can we meet in Williamsburg instead?",
+  "unless work runs late, can we meet in Williamsburg instead?",
 ])("a non-request neighborhood text %s does not swap the booked venue", async text => {
   const { sim, oppId, meetingAt } = await bookPair();
   const originalVenueId = sim.net.opps.get(oppId)!.venueId;
