@@ -1605,7 +1605,7 @@ const DAY_WORDS: [RegExp, string][] = DAY_NAMES.map(([label, abbreviation]) => [
   new RegExp(String.raw`\b${label.toLowerCase()}s?\b|(?<!')\b(?:${abbreviation})\b${DAY_ABBR_CONTEXT}`, "g"), label,
 ]);
 const DAY_RANGE_WORD = DAY_NAMES.map(([label, abbreviation]) => `${label.toLowerCase()}s?|${abbreviation}`).join("|");
-const DAY_RANGE_SEP = String.raw`(?:\s*[-–—]\s*|\s+(?:through|thru|to)\s+)`;
+const DAY_RANGE_SEP = String.raw`(?:\.?\s*[-–—]\s*|\.?\s+(?:through|thru|to)\s+)`;
 const DAY_RANGE_INDEX = DAY_NAMES.map(([label, abbreviation]) => new RegExp(`^(?:${label.toLowerCase()}s?|${abbreviation})$`));
 const EXCEPT_SPAN_TOKEN = new RegExp(
   `(?:${DAY_WORDS.map(([re]) => re.source).join("|")}|\\b\\d{1,2}(?::\\d{2})?\\s*(?:am|pm)?\\b|\\b(?:morning|afternoon|evening|night|weekend|weekday)s?\\b|\\b(?:and|or)\\b|\\bthe\\b|,)`, "g");
@@ -3027,7 +3027,7 @@ export function parseProbeReply(
   return neg.size || pos.size ? { ...unclear, why: "slot", ...(refusedKeys.length ? { refusedKeys } : {}) } : unclear;
 }
 
-const AVAILABILITY_EXCLUSION = new RegExp(String.raw`\b(?:((?:${NAMED_EXCLUSION_RANGE}|(?:any|every|each|all|most) (?:morning|afternoon|evening|night)s?|(?:(?:any|every|each|all|most) )?(?:weekdays?|weekends?|weeknights?)|(?:${DAY_RANGE_WORD})${DAY_RANGE_SEP}(?:${DAY_RANGE_WORD})(?: (?:mornings?|afternoons?|evenings?|nights?|after work))?) )but|${NAMED_EXCLUSION_PHRASES})\s+`, "g");
+const AVAILABILITY_EXCLUSION = new RegExp(String.raw`\b(?:((?:${NAMED_EXCLUSION_RANGE}|(?:any|every|each|all|most) (?:morning|afternoon|evening|night)s?|(?:(?:any|every|each|all|most) )?(?:weekdays?|weekends?|weeknights?)|(?:${DAY_RANGE_WORD})${DAY_RANGE_SEP}(?:${DAY_RANGE_WORD})\.?(?: (?:mornings?|afternoons?|evenings?|nights?|after work))?) )but|${NAMED_EXCLUSION_PHRASES})\s+`, "g");
 const AVAILABILITY_TIME = new RegExp(`^(?:on\\s+)?(?:${DAY_WORDS.map(([re]) => re.source).join("|")}|\\b(?:weekdays?|weekends?|weeknights?|mornings?|afternoons?|lunch|evenings?|nights?|after work)\\b)`);
 
 /**
