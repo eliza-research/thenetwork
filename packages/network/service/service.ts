@@ -53,6 +53,7 @@ import { ExternalFallbackOrchestrator, parseFallbackSmsCommand, purgeExpiredExte
 import {
   parseWorkEmailBounceWebhook,
   videoMeetingTransportFromEnv,
+  workEmailTagValue,
   workEmailTransportFromEnv,
   type VideoMeetingTransport,
   type WorkEmailBounceEvent,
@@ -6960,10 +6961,12 @@ export class NetworkService implements RuntimeHost {
     const targetEmail = event.email?.trim().toLowerCase();
     for (const rt of this.runtimes.values()) {
       if (event.oppId) {
-        const has = await rt.readState(n => n.opps.has(event.oppId!));
-        if (has) {
-          const updated = await rt.unitOfWork(n => n.recordWorkEmailBounce(event.oppId!, event.reason));
-          if (updated) return { ok: true, oppId: event.oppId };
+        const oppId = await rt.readState(n => n.opps.has(event.oppId!)
+          ? event.oppId!
+          : [...n.opps.keys()].find(id => workEmailTagValue(id) === event.oppId));
+        if (oppId) {
+          const updated = await rt.unitOfWork(n => n.recordWorkEmailBounce(oppId, event.reason));
+          if (updated) return { ok: true, oppId };
         }
       } else if (targetEmail) {
         const matchedOppId = await rt.readState(n => {
