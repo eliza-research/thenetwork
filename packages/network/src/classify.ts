@@ -3102,17 +3102,27 @@ export function availabilityTags(body: string, now?: number, tz: string = "Ameri
   for (const m of t.matchAll(/\bweekends?\b/g)) if (!negatedAt(t, m.index!, m[0].length)) toks.push({ at: m.index!, days: [0, 6].filter(d => !refusedDays.has(d)) });
   for (const m of t.matchAll(/\bweekdays?\b/g)) if (!negatedAt(t, m.index!, m[0].length)) toks.push({ at: m.index!, days: [1, 2, 3, 4, 5].filter(d => !refusedDays.has(d)) });
   for (const m of t.matchAll(/\bweeknights?\b/g)) if (!negatedAt(t, m.index!, m[0].length)) toks.push({ at: m.index!, days: [1, 2, 3, 4, 5].filter(d => !refusedDays.has(d)) }, { at: m.index!, part: "evening" });
+  const rangeSkippedSpans: [number, number][] = [];
   for (const m of t.matchAll(new RegExp(`\\b(${DAY_RANGE_WORD})${DAY_RANGE_SEP}(${DAY_RANGE_WORD})\\b`, "g"))) {
     const from = DAY_RANGE_INDEX.findIndex(re => re.test(m[1]!));
     const to = DAY_RANGE_INDEX.findIndex(re => re.test(m[2]!));
     const endAt = m.index! + m[0].length - m[2]!.length;
-    const partAfter = /^\s+(mornings?|afternoons?|lunch|evenings?|nights?|after work)\b/.exec(t.slice(endAt + m[2]!.length));
+    const partAfter = /^\.?\s+(mornings?|afternoons?|lunch|evenings?|nights?|after work)\b/.exec(t.slice(endAt + m[2]!.length));
     const partRefused = partAfter !== null && negatedAt(t, endAt + m[2]!.length + partAfter[0].indexOf(partAfter[1]!), partAfter[1]!.length);
-    if (from < 0 || to < 0 || partRefused || negatedAt(t, m.index!, m[1]!.length) || negatedAt(t, endAt, m[2]!.length)) continue;
+    if (from < 0 || to < 0) continue;
+    if (partRefused || negatedAt(t, m.index!, m[1]!.length) || negatedAt(t, endAt, m[2]!.length)) {
+      rangeSkippedSpans.push([m.index!, m.index! + m[0].length]);
+      continue;
+    }
     const days: number[] = [];
     for (let d = from; ; d = (d + 1) % 7) { days.push(d); if (d === to) break; }
     const offered = days.filter(d => !refusedDays.has(d));
     if (offered.length) toks.push({ at: m.index!, days: offered });
+  }
+  if (rangeSkippedSpans.length) {
+    for (const k of toks) {
+      if (k.days && rangeSkippedSpans.some(([start, end]) => k.at >= start && k.at < end)) k.days = [];
+    }
   }
   for (const [re, part] of [[/\bmornings?\b/g, "morning"], [/\bafternoons?\b|\blunch\b/g, "afternoon"], [/\b(?:evenings?|nights?|after work)\b/g, "evening"]] as const) {
     for (const m of t.matchAll(re)) {
