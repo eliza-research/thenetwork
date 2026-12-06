@@ -656,6 +656,12 @@ describe("peon postings: bare hiring intake (Mini)", () => {
       "how do I create a new job",
       "I don't want to create a new job",
       "I want to create a new job?",
+      "create a job?",
+      "create a new job?",
+      "post a job?",
+      "post a new job?",
+      "please create a new job?",
+      "create a job for a barista?",
       "delete my data analyst posting?",
       "cancel my data analyst post?",
     ]) {
