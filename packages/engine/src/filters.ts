@@ -187,9 +187,16 @@ export function memberReliabilityMultiplier(w: World, id: MemberId): number {
     1.5 * (noShows + provisional)
     + 0.6 * (ghostAfterYes + lateCancels4h)
     + 0.35 * (lateArrivals + lateCancels24h + rescheduleChurn);
-  const effectiveAdverse = weightedAdverse > 0
-    ? weightedAdverse
-    : Math.max(0, (rel.strikes ?? 0) / 100);
+  const countedBase = (noShows > 0 ? firstNoShowStrikes + (noShows - 1) * repeatNoShowStrikes : 0)
+    + lateCancels4h * lateCancel4hStrikes + lateCancels24h * lateCancel24hStrikes
+    + (rescheduleChurn + lateArrivals) * rescheduleChurnStrikes + ghostAfterYes * lateCancel4hStrikes;
+  const countedStrikes = countedBase
+    + (provisional ? (countedBase > 0 ? repeatNoShowStrikes : firstNoShowStrikes) : 0);
+  const excessStrikes = Math.max(0, (rel.strikes ?? 0) - countedStrikes);
+  const impliedNoShows = excessStrikes <= firstNoShowStrikes
+    ? excessStrikes / firstNoShowStrikes
+    : 1 + (excessStrikes - firstNoShowStrikes) / repeatNoShowStrikes;
+  const effectiveAdverse = weightedAdverse + 1.5 * impliedNoShows;
   return Math.max(0.5, Math.min(1, (completed + 5) / (completed + effectiveAdverse + 5)));
 }
 
