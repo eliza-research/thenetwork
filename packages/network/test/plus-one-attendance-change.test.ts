@@ -79,6 +79,8 @@ test.each([
 
 test.each([
   "My friend can't come and I can't make it either",
+  "My friend can't come and I won't be there",
+  "My friend can't come and I can't be there either",
   "My friend can't come, neither can I",
   "I can't make it",
 ])("declining own attendance alongside the guest (%s) still cancels the booking", async text => {

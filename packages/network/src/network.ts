@@ -1043,7 +1043,7 @@ export function bookedReplyKeepsMeeting(body: string): boolean {
 
 const GUEST_ABSENCE_CLAUSE = /^(?:sorry[,]?\s+)?(?:(?:my|the|a|our)\s+(?:friend|buddy|pal|coworker|colleague|roommate|cousin|sister|brother|sibling|guest|\+1|plus[- ]?one)(?:\s+[a-z][a-z'-]*)?|he|she|they)\s+(?:can'?t|cannot|won'?t|will not|isn'?t|aren'?t)\s+(?:come|make it|attend|be there|join)(?:\s+anymore)?[.,!]*$/;
 const GUEST_BRING_NEGATED = /\b(?:don'?t|do not|not|can'?t|cannot|won'?t|will not)\s+(?:want to\s+)?(?:bring|add)(?:ing)?\s+(?:a\s+|my\s+|the\s+)?(?:\+1|plus[- ]?one|friend|buddy|pal|coworker|colleague|roommate|cousin|sister|brother|sibling|guest)\b/;
-const ATTENDANCE_ALONGSIDE_GUEST_CLAUSE = /^(?:sorry[,]?\s+)?(?:(?:i\s+)?(?:can'?t|cannot|won'?t|will not)\s+(?:make it|come|attend)(?:\s+(?:either|too))?|neither can i|me neither)[.,!]*$/;
+const ATTENDANCE_ALONGSIDE_GUEST_CLAUSE = /^(?:sorry[,]?\s+)?(?:(?:i\s+)?(?:can'?t|cannot|won'?t|will not)\s+(?:make it|come|attend|be there)(?:\s+(?:either|too))?|neither can i|me neither)[.,!]*$/;
 
 function bookedClauses(body: string): string[] {
   const text = body.toLowerCase().replace(/[‘’ʼ`´]/g, "'").replace(/[“”]/g, '"');
