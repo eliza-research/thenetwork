@@ -2133,10 +2133,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     const eligibleReply = !c.pastAbsence || pendingReply?.kind === "feedback";
     let aw = pendingReply?.kind === "interview" || eligibleReply ? pendingReply : undefined;
     const tz = this.cityTz();
-    const upcomingBookings = this.memberReply && !msg.reaction
-      ? [...this.opps.values()].filter(o => !this.isNonVideoWorkIntro(o) && o.meetingAt !== undefined && upcomingCancellationEligible(
-        opportunityLifecycle(o), o.participants.includes(m.id), o.status.get(m.id) === "yes", true, o.meetingAt, now))
-      : [];
+    const upcomingBookings = this.memberReply && !msg.reaction ? this.upcomingBookings(m.id, now) : [];
     const openRescheduleOffers = this.memberReply && !msg.reaction
       ? [...this.opps.values()].filter(o => o.reschedule?.offered.includes(m.id) && !o.reschedule.accepted.includes(m.id) && this.currentReschedule(o, o.reschedule, now))
       : [];
@@ -7727,6 +7724,12 @@ export class ConsentNetwork implements NetworkUnderTest {
     return true;
   }
 
+  /** The member's booked meetings that a cancellation can still name (spec/opportunityLifecycle.md). */
+  private upcomingBookings(memberId: MemberId, now: number) {
+    return [...this.opps.values()].filter(o => !this.isNonVideoWorkIntro(o) && o.meetingAt !== undefined && upcomingCancellationEligible(
+      opportunityLifecycle(o), o.participants.includes(memberId), o.status.get(memberId) === "yes", true, o.meetingAt, now));
+  }
+
   private isPrivateInviteTurn(msg: InboundMessage): boolean {
     if (!this.opts.issueMemberInvite || msg.keyword || msg.source === "mcp") return false;
     const body = msg.body.trim();
@@ -7742,6 +7745,12 @@ export class ConsentNetwork implements NetworkUnderTest {
     if (competing === "probe" || competing === "booked" || competing === "crew") {
       const answer = consentOf(body).answer;
       if ((answer === "yes" || answer === "no") && !inviteVouchEvidence(body)) return false;
+    }
+    // A pending meeting matter wins over the open +1 draft when the text answers it the way its own handler
+    // reads it: feedback to the feedback question, a cancellation of a booked meeting. Vouch evidence stays private.
+    const kind = classify(body).kind;
+    if ((competing === "feedback" && kind === "feedback_like") || (kind === "cancel" && this.upcomingBookings(m.id, this.now()).length)) {
+      if (!inviteVouchEvidence(body)) return false;
     }
     return true;
   }
