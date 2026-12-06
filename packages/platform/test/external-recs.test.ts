@@ -953,6 +953,39 @@ describe("local exchange parser & marketing supply-gap bridge", () => {
     expect(validateExchangeTierEligibility("Q3HighSignal", { category: "housing", priceCents: 200_000 }, 2).allowed).toBe(true);
   });
 
+  test("parseExchangeCommand applies the housing price floor to offering roommate posts", () => {
+    const ctx = { age: 30, source: "thread", defaultCity: "nyc" } as const;
+
+    const sharedRoom = parseExchangeCommand("list shared room in my apartment $200", ctx);
+    expect(sharedRoom.kind).toBe("refused");
+    if (sharedRoom.kind === "refused") expect(sharedRoom.reason).toBe("price_outlier_scam");
+
+    for (const text of [
+      "roommate wanted for shared room in my apartment $200",
+      "roommate wanted for shared room in my apartment",
+    ]) {
+      const parsed = parseExchangeCommand(text, ctx);
+      expect(parsed.kind, text).toBe("refused");
+      if (parsed.kind === "refused") expect(parsed.reason).toBe("price_outlier_scam");
+    }
+
+    const isoRoommate = parseExchangeCommand("ISO roommate for 2BR apartment in Brooklyn $200", ctx);
+    expect(isoRoommate.kind).toBe("command");
+    if (isoRoommate.kind === "command" && isoRoommate.command.kind === "create") {
+      expect(isoRoommate.command.draft.side).toBe("seeking");
+      expect(isoRoommate.command.draft.mode).toBe("iso");
+      expect(isoRoommate.command.draft.priceCents).toBe(20_000);
+    }
+
+    const pricedRoommate = parseExchangeCommand("roommate wanted for shared room in my apartment $800", ctx);
+    expect(pricedRoommate.kind).toBe("command");
+    if (pricedRoommate.kind === "command" && pricedRoommate.command.kind === "create") {
+      expect(pricedRoommate.command.draft.side).toBe("offering");
+      expect(pricedRoommate.command.draft.subCategory).toBe("housing_roommate_search");
+      expect(pricedRoommate.command.draft.priceCents).toBe(80_000);
+    }
+  });
+
   test("parseExchangeCommand keeps the member's city when a city name or alias sits inside another word", () => {
     const cityOf = (text: string, defaultCity: City) => {
       const parsed = parseExchangeCommand(text, { age: 30, source: "thread", defaultCity });
