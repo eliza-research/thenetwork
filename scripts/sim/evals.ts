@@ -186,6 +186,14 @@ export async function evalsBlock(b: Block): Promise<void> {
       .toEqual(["Fort Greene", "Fort Greene", "Fort Greene", "Fort Greene", undefined, undefined]);
   });
 
+  await b.run("areas: a neighborhood name inside another word is not a home area outside NYC", () => {
+    const inputs = [["I love polka music", "sf"], ["I work in admissions at a hospital", "sf"],
+      ["I do commission work, mostly murals", "sf"], ["I'm into loopers and guitar pedals", "chicago"], ["cabins with lakeviews are my thing", "chicago"],
+      ["I live in the Mission", "sf"], ["based in Polk Gulch", "sf"], ["I'm in the Loop most days", "chicago"]] as const;
+    expect(inputs.map(([text, city]) => extractProfile(text, city).area))
+      .toEqual([undefined, undefined, undefined, undefined, undefined, "Mission District", "Russian Hill / Polk", "The Loop"]);
+  });
+
   const neg = await jsonl<{ text: string }>("network/negations.jsonl");
   const negBad = neg.filter(l => { const x = extractProfile(l.text); return x.desireIds.length || x.interests.length || classify(l.text).kind === "people_request"; }).map(l => l.text);
   b.gate(`negated wants (n ${neg.length}): 0 read as a want, interest or request`, neg.length >= 100 && negBad.length === 0, negBad.slice(0, 5).join(" | "));
@@ -195,6 +203,23 @@ export async function evalsBlock(b: Block): Promise<void> {
     expect(extractProfile("I'm open to anything but I'd love to meet founders").desireIds).toContain("meet_founders");
     expect(extractProfile("I don't want anything but dating").notWanted).not.toContain("dating");
     expect(extractProfile("anything but dating").notWanted).toContain("dating");
+  });
+
+  await b.run("taxonomy labels match only as whole words, not inside longer words", () => {
+    expect(extractProfile("I care about recycling").interests).not.toContain("cycling");
+    expect(extractProfile("I study cryptography").interests).not.toContain("crypto");
+    expect(extractProfile("I love hotdogs").interests).not.toContain("dogs");
+    expect(extractProfile("I'm repainting my apartment").interests).not.toContain("painting");
+    expect(extractProfile("I love cycling and crypto").interests).toContain("cycling");
+    expect(extractProfile("I love cycling and crypto").interests).toContain("crypto");
+    expect(extractProfile("I love dogs and film").interests).toContain("dogs");
+    expect(extractProfile("I love dogs and film").interests).toContain("film");
+    expect(extractProfile("I love natural wines").interests).toContain("wine");
+    expect(extractProfile("I love paintings").interests).toContain("painting");
+    expect(extractProfile("I'm into cryptocurrency").interests).not.toContain("crypto");
+    expect(extractProfile("I love bicycling").interests).not.toContain("cycling");
+    expect(extractProfile("I love trailrunning").interests).not.toContain("running");
+    expect(extractProfile("I love sailboarding").interests).not.toContain("sailing");
   });
 
   const again = await jsonl<{ text: string; label: "yes" | "no" | "unclear" }>("network/plan-again.jsonl");

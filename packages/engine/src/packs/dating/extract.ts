@@ -291,7 +291,7 @@ function readGender(t: string, asked?: OnboardField): GenderReading {
     for (const m of all(ORIENT_ALONE_RX, s.text)) {
       out.orientation = cand(ORIENT_WORDS[(m[1] ?? m[2] ?? m[3])!]!, s, m, 0.95);
     }
-    for (const m of all(new RegExp(`\\b${ME}\\s+(?:a\\s+)?(trans|transgender|cis|cisgender)(?=\\s*(?:$|[,.!?;:)]|(?:and|btw|fwiw|here|too|myself|lol)\\b))`), s.text)) {
+    for (const m of all(new RegExp(`\\b${ME}\\s+(?:an\\s+openly\\s+|a\\s+(?:proudly\\s+)?|(?:openly\\s+|proudly\\s+)(?:a\\s+)?)?(trans|transgender|cis|cisgender)(?=\\s*(?:$|[,.!?;:)])|\\s+(?:and|btw|fwiw|here|too|myself|lol|person|human)\\b(?!'))`), s.text)) {
       if (!out.identity) out.identity = cand(m[1]!.startsWith("trans") ? "trans" : "cis", s, m, 0.95);
     }
   }
@@ -1094,7 +1094,7 @@ export function finalize(p: SlopOnboarding, changed = false): SlopOnboarding {
   if (!p.seeks && p.gender && p.gender.value !== "nonbinary" && !p.orientation && (p.askCounts.slop_seeks ?? 0) >= MAX_ASKS_PER_QUESTION) {
     p.seeks = { value: [p.gender.value === "woman" ? "man" : "woman"], confidence: 0.6, evidence: p.gender.evidence, source: "rules" };
   }
-  if (changed) p.confirmed = false;
+  if (changed) { p.confirmed = false; p.askCounts = { ...p.askCounts, slop_readback: 0 }; }
   p.matchable = !p.minor && !p.declined && canBeMatched(p.age?.value) && hardFilled(p) === HARD_FIELDS.length && p.confirmed;
   return p;
 }

@@ -81,7 +81,7 @@ const DOMAIN_LIST_PATTERNS = [
 const DOMAIN_DISABLE_CUE = /\b(?:disable|turn\s+off|switch\s+off|stop|pause|remove|opt\s+out(?:\s+of)?|leave|drop|deactivate|no\s+more)\b/;
 const DOMAIN_ENABLE_CUE = /\b(?:enable|turn\s+on|switch\s+on|add|join|opt\s+in(?:\s+to)?|activate|start|resume|also\s+match(?:\s+me)?(?:\s+for)?|match\s+me(?:\s+for)?|sign\s+me\s+up(?:\s+for)?|include|open\s+up(?:\s+to)?)\b/;
 
-const DOMAIN_ALIAS_PATTERNS: ReadonlyArray<{ domain: DomainId; re: RegExp }> = [
+export const DOMAIN_ALIAS_PATTERNS: ReadonlyArray<{ domain: DomainId; re: RegExp }> = [
   { domain: "dating", re: /\b(?:dating|dates?|romance|romantic|slop(?:\.date|\s+date)?)\b/ },
   { domain: "friendship", re: /\b(?:friendships?|friends?(?:\.help|\s+help)?|social|hang\s*out)\b/ },
   { domain: "business", re: /\b(?:business|work|jobs?|gigs?|freelance|side[\s-]?hustle|hiring|hire|co[-\s]?founders?|career|recruiting|peon(?:\.biz|\s+biz)?)\b/ },
@@ -221,7 +221,7 @@ export function lookingForReading(text: string): LookingForReading {
     .replace(/ (i|i'm|im|i am) (work|working|worked|date|dating|dated) /g, " ")
     .replace(/ (?:(?:at|from|after|before|outside(?: of)?) work|work out(?! of)) /g, " ");
   const friends = "friends?|friendship|friendships|new people|people to hang out with|hanging out|hang out|social life|crew";
-  const dating = "dating|date|dates|for love|find love|in love|romance|romantic|relationship|partner|boyfriend|girlfriend";
+  const dating = "dating|date|dates|for love|find love|in love|romance|romantic|relationship|(?<=(?:^|,| a| no| and| or| nor| not| but| except| excluding| minus| without| neither| life| long term| for| find| seeking| want| need| meet| an| committed| serious| ideal| loving| steady| romantic| real| right| good| great| loyal| caring| future| special) )partner|boyfriend|girlfriend";
   const work = "work|business|job|jobs|hiring|hire|cofounders?|co-founders?|career|employment|recruiting|clients|gigs?";
   const all = "all apps|all of (?:them|it|these|the apps)|everything|all three|anything (?:but|except)";
   const namesAll = new RegExp(` (?:${all}) `).test(t);
@@ -326,7 +326,8 @@ export const DEV_HOST_MAP: Record<string, AppId> = {
 
 export function appForHost(host: string | null | undefined, map: Record<string, AppId> = DEFAULT_HOST_MAP): AppId | undefined {
   if (!host) return undefined;
-  return map[host.trim().toLowerCase().replace(/\.$/, "")];
+  const key = host.trim().toLowerCase().replace(/\.$/, "");
+  return Object.hasOwn(map, key) ? map[key] : undefined;
 }
 
 /** Public facts about an app (GET /api/app): the join keyword, the ages and the opt-in wording the site must show. */

@@ -335,6 +335,11 @@ describe("Pass 3 Wave 2: Natural-language scheduling, counter-proposal relay, 3-
 
     const evenings = availabilityTags("evenings work", START, CITY_TZ.sf);
     expect(evenings.filter(t => t.startsWith("evening:")).length).toBeGreaterThanOrEqual(5);
+    expect(availabilityTags("any morning except Tuesday", START, CITY_TZ.sf))
+      .toEqual(["morning:Mon", "morning:Wed", "morning:Thu", "morning:Fri"]);
+    expect(availabilityTags("evenings work except Friday", START, CITY_TZ.sf))
+      .toEqual(["evening:Mon", "evening:Tue", "evening:Wed", "evening:Thu"]);
+    expect(availabilityTags("any morning, not weekdays", START, CITY_TZ.sf)).toEqual([]);
   });
 
   test("1-round asymmetric counter-proposal relays partner slot once and never loops", async () => {
@@ -563,6 +568,14 @@ describe("Pass 3 Wave 2: MCP red-lines, anti-double-ping, reschedule, survey, an
     expect(participationCommand("don't text me after 10:30 pm")).toEqual({ kind: "quiet", start: 22.5 });
     expect(participationCommand("don't text me before 7:30 am")).toEqual({ kind: "quiet", end: 7.5 });
     expect(participationCommand("don't text me after 22:30")).toEqual({ kind: "quiet", start: 22.5 });
+    expect(participationCommand("don't text me after 10")).toEqual({ kind: "quiet", ask: "whole" });
+    expect(participationCommand("don't text me before 7")).toEqual({ kind: "quiet", ask: "whole" });
+    expect(participationCommand("don't text me after 22")).toEqual({ kind: "quiet", ask: "whole" });
+    expect(participationCommand("stop receiving texts after 10")).toEqual({ kind: "quiet", ask: "whole" });
+    expect(participationCommand("no me escribas después de las 10 o antes de las 7")).toEqual({ kind: "quiet", ask: "whole" });
+    expect(participationCommand("don't text me after 10 and don't text me before 7")).toEqual({ kind: "quiet", ask: "whole" });
+    expect(participationCommand("don't text me after 10?")).toBeUndefined();
+    expect(participationCommand("she said don't text me after 10")).toBeUndefined();
     expect(participationCommand("pause me for a week")).toEqual({ kind: "mode", pause: true, durationDays: 7 });
     expect(participationCommand("pause for five days")).toEqual({ kind: "mode", pause: true, durationDays: 5 });
     expect(participationCommand("take a break for six weeks")).toEqual({ kind: "mode", pause: true, durationDays: 42 });

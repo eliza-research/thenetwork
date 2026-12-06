@@ -37,7 +37,7 @@ import { standingIntentPhaseAt } from "../../core/src/standing-intent.ts";
 import { homeHelpOfferChangeAllowed } from "../../core/src/generated/boundedHelp.ts";
 import { projectInvitationWelcome, projectRemoteInvitationNotice } from "../../core/src/generated/invitationJoinProjection.ts";
 import { forgetEndsAppAccess, profileAgeCounts, publicSignupUsesBrowser } from "../../core/src/generated/siteEnrollment.ts";
-import { ageAnswer, agesStated, birthDateIn, classify, extractRedLineTags, type UnclearBirthDate } from "../src/classify.ts";
+import { ageAnswer, agesStated, allergyRetracted, birthChoiceAnswer, birthDateIn, classify, extractRedLineTags, type BirthChoice, type UnclearBirthDate } from "../src/classify.ts";
 import * as BirthDay from "../../core/src/birth-date.ts";
 import { standingIntentCommand } from "../src/standing-intents.ts";
 import { contributionHistoryReply, contributionHistoryRequest } from "./contribution-history.ts";
@@ -46,7 +46,7 @@ import { cancelTravelPresence, saveTravelPresence, travelCancellationCommand, tr
 import { soloReplyReplayAllowed } from "../../core/src/generated/soloConcierge.ts";
 import { readSoloConciergePlan, soloConciergeReply, soloConciergeRequest, soloVenueFallbacks } from "./solo-concierge.ts";
 import { purgeExpiredVenueCache } from "../../platform/src/venue-store.ts";
-import { applyPeonGigSearchCommand, peonGigSearchCommand, purgePeonGigDrafts } from "./peon-gig-search.ts";
+import { applyPeonGigSearchCommand, namesPeonGigSearch, peonGigSearchCommand, peonGigSearchReplyCurrent, purgePeonGigDrafts } from "./peon-gig-search.ts";
 import { canonicalExchangeRef, defaultExchangeTtlMs, EXCHANGE_REF_RE, parseExchangeCommand, resolveMemberExchangeTarget } from "../src/exchange.ts";
 import { createExchangeItem, exchangeMemberSafetyProblem, getExchangeItemByRef, handleExchangeStaff, listMemberExchangeItems, purgeExpiredExchangeItems, renewExchangeItem, resolveMemberQualityBand, updateExchangeItemStatus, writeExchangeStaffAudit } from "./exchange-store.ts";
 import { ExternalFallbackOrchestrator, parseFallbackSmsCommand, purgeExpiredExternalRecCache, recordSupplyGapSignalToMarketing, type SupplyGapPocketSignal } from "./fallback.ts";
@@ -60,7 +60,7 @@ import {
 } from "./work-comms.ts";
 import type { ExternalFeedbackInput, PublicUpdate, SubmitProfileExtras } from "../../mcp/src/hooks.ts";
 import { NetworkRuntime, type RuntimeHost, type StagedMemberInvitation } from "./runtime.ts";
-import { isMemberInvitationLink, memberInvitationLink, type InviteRelationship, type MemberInviteEvidence, type MemberInviteRequest } from "../src/invitation.ts";
+import { inviteReviewCommand, isMemberInvitationLink, memberInvitationLink, type InviteRelationship, type MemberInviteEvidence, type MemberInviteRequest } from "../src/invitation.ts";
 import { automatedFacetPredicate, birthColumns, effectiveAgeOf, effectiveParticipation, type AgeRow } from "./snapshot.ts";
 import { storedTeenStatus, type StoredTeenStatus } from "./teen-roster.ts";
 import { teenIntroSwitchAllowed } from "../../core/src/generated/teenIntroSwitch.ts";
@@ -129,7 +129,7 @@ import { peerOpportunityContactRestricted } from "./peer-opportunity-admission.t
 import { parseRescheduleCommand, RESCHEDULE_QUEUE_PREFIX } from "../src/rescheduling.ts";
 import { tzForCity } from "../src/outreach.ts";
 import { interruptionFeedbackAnswer } from "../src/interruption-feedback.ts";
-import { APP_IDS, APPS, defaultDomainsForBrand, isAppId, keywordApp, lookingFor, parseDomainCommand, POWERED_BY, stagingSiteOrigins, type AppId, type AppInfo, type DomainCommand } from "../../platform/src/apps.ts";
+import { APP_IDS, APPS, defaultDomainsForBrand, DOMAIN_ALIAS_PATTERNS, isAppId, keywordApp, lookingFor, parseDomainCommand, POWERED_BY, stagingSiteOrigins, type AppId, type AppInfo, type DomainCommand } from "../../platform/src/apps.ts";
 import { isPostingCommand } from "../src/jobs.ts";
 import { Accounts, homeCityOf, joinProfileText, JoinReviewRequired, type AccountHooks, type EnrollmentReferral, type ExtraDomainProvisionContext, type HomeInput, type JoinAttributionContext, type JoinHookContext, type MemberHookContext, type TeenAgeFacts, type UpdateMemberDomainsResult, type Who } from "../../platform/src/accounts.ts";
 import {
@@ -447,6 +447,15 @@ const JOIN_FILLER = new Set(["hi", "hey", "hello", "yo", "im", "i'm", "i", "am",
 const TWO_DIGIT_DATE_RX = /(?<![\w/.-])(\d{1,2})[/-](\d{1,2})[/-](\d{2})(?![\w/-]|\.\d)/g;
 const TWO_DIGIT_MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
+function pendingBirthChoice(p: PendingText | undefined): BirthChoice | undefined {
+  if (!p || p.age !== null || p.birthDate == null) return undefined;
+  const year = Math.floor(p.birthDate / 10000);
+  const month = Math.floor(p.birthDate / 100) % 100;
+  const day = p.birthDate % 100;
+  if (month < 1 || month > 12 || day < 1 || day > 12 || month === day) return undefined;
+  return { monthFirstKey: p.birthDate, dayFirstKey: year * 10000 + day * 100 + month };
+}
+
 function twoDigitBirthDateIn(text: string, dayKey: number): { birthDate?: number; birthAge?: number; unclear?: UnclearBirthDate; rest: string } {
   const matches = [...text.matchAll(TWO_DIGIT_DATE_RX)];
   if (matches.length !== 1) return { rest: text };
@@ -541,7 +550,11 @@ export function parseJoinText(text: string, appWords: readonly string[], nameOk:
 }
 
 const PARTICIPATION_CATEGORY_SUFFIX_RE = /\b(?:suggestions|offers|matches|introductions|intros|stuff|ones|plans)\s*[.!?]*$/i;
-const DOMAIN_COMMAND_PREFIX_RE = /^(?:(?:please|can\s+you|could\s+you|i\s+want\s+to|i'?d\s+like\s+to|i\s+would\s+like\s+to|let'?s)\s+)?(?:disable|turn\s+off|switch\s+off|stop|pause|remove|opt\s+out(?:\s+of)?|leave|drop|deactivate|no\s+more|enable|turn\s+on|switch\s+on|add|join|opt\s+in(?:\s+to)?|activate|start|resume|also\s+match(?:\s+me)?(?:\s+for)?|match\s+me(?:\s+for)?|sign\s+me\s+up(?:\s+for)?|include|open\s+up(?:\s+to)?)\b/i;
+const DOMAIN_COMMAND_PREFIX_RE = /^(?:(?:please|can\s+you|could\s+you|i\s+want\s+to|i'?d\s+like\s+to|i\s+would\s+like\s+to|let'?s)\s+)?(?:(disable|turn\s+off|switch\s+off|stop|pause|remove|opt\s+out(?:\s+of)?|leave|drop|deactivate|no\s+more)|enable|turn\s+on|switch\s+on|add|join|opt\s+in(?:\s+to)?|activate|start|resume|also\s+match(?:\s+me)?(?:\s+for)?|match\s+me(?:\s+for)?|sign\s+me\s+up(?:\s+for)?|include|open\s+up(?:\s+to)?)\b/i;
+
+const DOMAIN_COMMAND_ALIAS = `(?:my\\s+)?(?:${DOMAIN_ALIAS_PATTERNS.map(p => p.re.source).join("|")}|all\\s+(?:domains|three)|everything)`;
+const DOMAIN_COMMAND_OBJECT_RE = new RegExp(`^\\s*(${DOMAIN_COMMAND_ALIAS}(?:\\s*(?:,\\s*(?:(?:&|\\band\\b)\\s*)?|(?:&|\\band\\b)\\s*)${DOMAIN_COMMAND_ALIAS})*)(?:\\s+(?:domains?|matching|again|please|too|also|as\\s+well))*\\s*(?:$|[,;:.!?]|\\s(?:for\\s+(?:now|a\\s+(?:while|bit)|(?:a|\\d+)\\s+(?:days?|weeks?|months?))|until|till)\\b)`, "i");
+const DOMAIN_OPT_OUT_RE = /^\s*(?:(?:the|all|me\s+(?:from|off(?:\s+of)?))\s+){0,2}(?=(dating|romance|slop(?:\.date|\s+date)?|friendships?|friends?(?:\.help|\s+help)|business|peon(?:\.biz|\s+biz)?)\b)/i;
 
 export function smsDomainCommand(text: string): DomainCommand | null {
   if (PARTICIPATION_CATEGORY_SUFFIX_RE.test(text.trim()) || isPostingCommand(text)) return null;
@@ -549,8 +562,12 @@ export function smsDomainCommand(text: string): DomainCommand | null {
   if (!cmd) return null;
   if (cmd.action === "list") return cmd;
   const norm = text.normalize("NFKC").trim().replace(/[‘’]/g, "'");
-  if (norm.split(/\s+/).length > 12 || !DOMAIN_COMMAND_PREFIX_RE.test(norm)) return null;
-  return cmd;
+  const prefix = DOMAIN_COMMAND_PREFIX_RE.exec(norm);
+  if (norm.split(/\s+/).length > 12 || !prefix) return null;
+  const rest = norm.slice(prefix[0].length);
+  const optOut = prefix[1] ? DOMAIN_OPT_OUT_RE.exec(rest) : null;
+  const object = DOMAIN_COMMAND_OBJECT_RE.exec(optOut ? rest.slice(optOut[0].length) : rest)?.[1] ?? optOut?.[1];
+  return object ? parseDomainCommand(`${prefix[0]} ${object}`) : null;
 }
 
 class RouteAuthorityExpiredError extends Error {}
@@ -856,6 +873,14 @@ export class NetworkService implements RuntimeHost {
       engineConfig: app => this.runtimeFor(app)?.wiring.engine,
       reviewerAuthorized: async (_tx, reviewer) => !!user && user.id === reviewer.staffId && allowed(user, ["safety"], reviewer.app, "real"),
     });
+  }
+
+  private async localExchangeEnabled(e164: string): Promise<boolean> {
+    const person = await this.accounts.personFor(e164);
+    if (!person) return false;
+    const host = (await this.people.memberships(person.id)).find(m => m.state !== "removed" && m.state !== "invited"
+      && typeof m.profile?.lanesPreferences === "object" && m.profile.lanesPreferences !== null);
+    return (host?.profile.lanesPreferences as { exchangeEnabled?: unknown } | undefined)?.exchangeEnabled === true;
   }
 
   private async homeHelpSender(tx: SQL, rt: NetworkRuntime, memberId: MemberId, sender: string): Promise<boolean> {
@@ -3132,8 +3157,11 @@ export class NetworkService implements RuntimeHost {
     const pending = e164 ? await this.pendingOf(e164, "join") : undefined;
     const alreadyInPendingApp = !!pending && mine.some(x => pendingMatchesApp(pending.app, x.app));
     const hasMembership = mine.length > 0;
+    const pendingDayKey = BirthDay.earliestDayKeyOf(this.clock.now());
+    const pendingChoice = pendingBirthChoice(pending);
     const answerHasAge = shouldReadPendingAnswer(!!pending, alreadyInPendingApp, hasMembership)
-      && parseJoinText(ev.text, this.appWords(), true, BirthDay.earliestDayKeyOf(this.clock.now())).age !== undefined;
+      && (parseJoinText(ev.text, this.appWords(), true, pendingDayKey).age !== undefined
+        || (pendingChoice !== undefined && birthChoiceAnswer(ev.text, pendingChoice, pendingDayKey) !== undefined));
     const safetyApp = await this.safetyRoute(mine, ev.text, answerHasAge);
     const fallback = checkFallbackRoute(explicit, {
       safetyClaim: !!safetyApp, hasPendingJoin: !!pending, alreadyInPendingApp, hasMembership, answerHasAge,
@@ -3211,7 +3239,7 @@ export class NetworkService implements RuntimeHost {
 
   /** A standalone app keyword, a prepared Peon signup, or an explicitly app-named Peon command. */
   namedApp(text: string): AppId | undefined {
-    if (namesPeonSearch(text)) return "peon";
+    if (namesPeonSearch(text) || namesPeonGigSearch(text)) return "peon";
     const lineBreak = text.indexOf("\n");
     if (lineBreak >= 0) {
       const header = text.slice(0, lineBreak).replace(/\r$/, "");
@@ -3534,7 +3562,11 @@ export class NetworkService implements RuntimeHost {
     if (!turn || !firstContactMayCheckAge(true, nonMember, banned)) return;
     let pending = await this.pendingOf(e164, "join");
     if (pending && !pendingMatchesApp(pending.app, app.id)) pending = undefined;
-    const age = parseJoinText(ev.text, this.appWords(), !!pending, BirthDay.earliestDayKeyOf(this.clock.now())).age ?? pending?.age ?? undefined;
+    const noticeDayKey = BirthDay.earliestDayKeyOf(this.clock.now());
+    const noticeSaid = parseJoinText(ev.text, this.appWords(), !!pending, noticeDayKey);
+    const noticeChoice = pendingBirthChoice(pending);
+    const noticeChosen = noticeSaid.age === undefined && noticeChoice ? birthChoiceAnswer(ev.text, noticeChoice, noticeDayKey) : undefined;
+    const age = noticeSaid.age ?? (noticeChosen === undefined ? undefined : ageOnDay(noticeChosen, noticeDayKey)) ?? pending?.age ?? undefined;
     const floor = await this.accounts.lowestAge(e164, person);
     if (!firstContactNoticeAllowed(true, nonMember, banned,
       age === undefined || joinAgeCheck(age, floor, app).ok, floor === undefined || canJoin(floor))) return;
@@ -3567,8 +3599,12 @@ export class NetworkService implements RuntimeHost {
     if (await this.accounts.banned(e164)) return "not_member";
     const t = this.clock.now(), rowId = `agent_${randomUUID()}`;
     const redLines = extractRedLineTags(text);
+    let storedRedLines: readonly string[] | undefined;
     if (redLines.length) {
-      await this.persistMcpRedLines(rt, m, redLines, t);
+      storedRedLines = await this.persistMcpRedLines(rt, m, redLines, t);
+    }
+    if (!redLines.includes("severe_allergen") && allergyRetracted(text)) {
+      await this.clearMcpAllergyRedLine(rt, m, storedRedLines);
     }
     const extras = options?.extras;
     if (extras && (extras.tags?.length || extras.removeTags?.length || extras.listingDraft)) {
@@ -3644,10 +3680,11 @@ export class NetworkService implements RuntimeHost {
     return "accepted";
   }
 
-  private async persistMcpRedLines(rt: NetworkRuntime, m: Membership, redLines: readonly string[], at: number): Promise<void> {
+  private async persistMcpRedLines(rt: NetworkRuntime, m: Membership, redLines: readonly string[], at: number): Promise<string[]> {
     const now = new Date(at);
     const unique = [...new Set(redLines.map(t => t.trim().toLowerCase()).filter(Boolean))].sort();
-    if (!unique.length) return;
+    const prior = Array.isArray(m.profile.redLines) ? m.profile.redLines.filter((x): x is string => typeof x === "string") : [];
+    if (!unique.length) return prior;
     await rt.scoped(async tx => {
       for (const tag of unique) {
         const facetId = `${m.memberId}:mcp:redline:${tag}`;
@@ -3656,10 +3693,21 @@ export class NetworkService implements RuntimeHost {
           on conflict (id) do update set value=excluded.value, tags=excluded.tags, privacy_scope='agent_private', provenance='said', source='ai_memory', status='confirmed', valid_to=null, observed_at=${now}`;
       }
     });
-    const prior = Array.isArray(m.profile.redLines) ? m.profile.redLines.filter((x): x is string => typeof x === "string") : [];
     const merged = [...new Set([...prior, ...unique])].sort();
     if (merged.length !== prior.length || merged.some((v, i) => v !== prior[i])) {
       await this.people.putMembership({ ...m, profile: { ...m.profile, redLines: merged } });
+    }
+    return merged;
+  }
+
+  private async clearMcpAllergyRedLine(rt: NetworkRuntime, m: Membership, storedRedLines?: readonly string[]): Promise<void> {
+    await rt.scoped(async tx => {
+      await tx`delete from network.facets where app_id=${rt.app.id} and member_id=${m.memberId} and id=${`${m.memberId}:mcp:redline:severe_allergen`}`;
+    });
+    const prior = storedRedLines ? [...storedRedLines] : Array.isArray(m.profile.redLines) ? m.profile.redLines.filter((x): x is string => typeof x === "string") : [];
+    const next = prior.filter(tag => tag !== "severe_allergen");
+    if (next.length !== prior.length) {
+      await this.people.putMembership({ ...m, profile: { ...m.profile, redLines: next } });
     }
   }
 
@@ -3986,6 +4034,13 @@ export class NetworkService implements RuntimeHost {
     }
     // Not from the thread: a profile from the member's AI assistant, learned but never an answer (InboundMessage.source).
     const out = await this.memberUnit(rt, memberId, ev, rowId, kw, systemReply, !fromThread, reportReply, allowOnboardingReply);
+    if (fromThread && (out === "handled" || out === "open") && !kw && !extractRedLineTags(ev.text).includes("severe_allergen") && allergyRetracted(ev.text)) {
+      const personId = await this.personOfMember(rt, memberId);
+      const membership = personId ? await this.people.getMembership(personId, rt.app.id) : undefined;
+      if (membership && ["active", "onboarding"].includes(membership.state)) {
+        await this.clearMcpAllergyRedLine(rt, membership);
+      }
+    }
     if (out === "handled") {
       await this.syncAutoSafetyQuarantine(rt, memberId).catch(e => this.log(`[safety] quarantine sync failed (${rt.id}): ${(e as Error).message}`));
     }
@@ -4252,7 +4307,7 @@ export class NetworkService implements RuntimeHost {
         rt.unit.memberCommand = tx => this.replyToHomeHelp(tx, rt, memberId, signedDirect.from, rowId, homeHelp);
         return "bounded_home_help";
       }
-      const inviteReview = signedDirect && /^check invite (mir_[0-9a-f]{32})$/i.exec(ev.text.trim())?.[1]?.toLowerCase();
+      const inviteReview = signedDirect && inviteReviewCommand(ev.text);
       if (inviteReview && rt.signedMemberTurn(memberId, rowId)) {
         rt.unit.inbound = inbound;
         rt.unit.privateInviteTurn = true;
@@ -4302,7 +4357,7 @@ export class NetworkService implements RuntimeHost {
       if (commandText && signedDirect && rt.app.id === "ntwrk" && standingIntentCommand(ev.text)?.kind !== "ListIntents" && rt.signedMemberTurn(memberId, rowId)) {
         const previewCity: City = isCity(rt.city) ? rt.city : "nyc";
         const previewEx = parseExchangeCommand(ev.text, { age: ADULT_AGE, source: "thread", defaultCity: previewCity });
-        if (previewEx.kind !== "none") {
+        if (previewEx.kind !== "none" && await this.localExchangeEnabled(signedDirect.from)) {
           rt.unit.memberCommand = async tx => {
             const accounts = this.accountsFor(tx);
             const binding = await memberCommandOwner(tx, accounts, { app: rt.app, memberId, e164: signedDirect.from });
@@ -4536,6 +4591,11 @@ export class NetworkService implements RuntimeHost {
       const id = `fact-edit:${rowId}`;
       if (command.kind === "cancel") {
         const cancelled = await this.profileFactEdits.cancel(tx, owner, command.draft);
+        if (cancelled) {
+          await tx`update platform.inbound set response=null,replies='[]'::jsonb,receipt=null,receipt_hash=null
+            where app_id=${owner.app} and member_id=${memberId} and status='done' and response->>'reason'='profile_fact_edit'
+              and replies->0->>'id' like 'fact-draft:%'`;
+        }
         return { id, body: cancelled ? memberFactReply("cancelled") : unavailable };
       }
       const result = await this.profileFactEdits.confirm(tx, owner, command.draft);
@@ -4543,7 +4603,7 @@ export class NetworkService implements RuntimeHost {
       await rt.clearProfileFactProjections(tx, memberId, result);
       await tx`update platform.inbound set response=null,replies='[]'::jsonb,receipt=null,receipt_hash=null
         where app_id=${owner.app} and member_id=${memberId} and status='done' and response->>'reason'='profile_fact_edit'
-          and replies->0->>'id' like 'fact-list:%'`;
+          and (replies->0->>'id' like 'fact-list:%' or replies->0->>'id' like 'fact-draft:%')`;
       return { id, body: memberFactReply("saved") };
     }
     if (command.kind === "invalid") return { id: `fact-edit:${rowId}`, body: memberFactReply("invalid") };
@@ -4845,8 +4905,12 @@ export class NetworkService implements RuntimeHost {
     let p = await this.pendingOf(e164, "join");
     if (p && !pendingMatchesApp(p.app, app.id)) p = undefined;
     const said = parseJoinText(ev.text, this.appWords(), !!p, dayKey);
-    const age = lowestAge(said.age, p?.age), name = said.name ?? p?.name ?? undefined;
-    const birthDate = said.birthDate ?? p?.birthDate ?? undefined;
+    const choice = pendingBirthChoice(p);
+    const chosenBirth = said.age === undefined && choice ? birthChoiceAnswer(ev.text, choice, dayKey) : undefined;
+    const chosenAge = chosenBirth === undefined ? undefined : ageOnDay(chosenBirth, dayKey);
+    const age = lowestAge(said.age ?? chosenAge, p?.age);
+    const name = chosenBirth !== undefined ? (p?.name ?? undefined) : (said.name ?? p?.name ?? undefined);
+    const birthDate = said.birthDate ?? chosenBirth ?? (p?.age !== null ? p?.birthDate ?? undefined : undefined);
     const homeCity = said.homeCity ?? p?.homeCity;
     const ask = invited ? c.invited(app.minJoinAge) : c.joinAsk(app.minJoinAge);
     const floor = await this.accounts.lowestAge(e164, person);
@@ -4869,7 +4933,8 @@ export class NetworkService implements RuntimeHost {
     if (answer.phase === "RefuseAge") return declineAge(false);
     if (answer.phase === "AskForHome") return requestHome();
     if (answer.phase === "AskForAge") {
-      await this.people.putPending({ phoneHash: key, kind: "join", app: app.id, name: name ?? null, age: null, ...(homeCity ? { homeCity: homeCity as City } : {}), at: t });
+      const nextBirthChoice = said.unclearDate ? said.unclearDate.monthFirstKey : null;
+      await this.people.putPending({ phoneHash: key, kind: "join", app: app.id, name: name ?? null, age: null, birthDate: nextBirthChoice, ...(homeCity ? { homeCity: homeCity as City } : {}), at: t });
       const { count } = await this.people.hit(`join_ask:${app.id}:${key}`, DAY, t);
       const again = said.unclearDate
         ? c.birthdayWhich(said.unclearDate.monthFirst, said.unclearDate.dayFirst)
@@ -6240,8 +6305,11 @@ export class NetworkService implements RuntimeHost {
         const memberId = handled.memberId;
         const rt = handled.app && isBusinessDomain(handled.app) && memberId ? await this.runtimeOfMember(handled.app, memberId) : undefined;
         const command = peonSearchCommand(input.text);
-        const current = rt && memberId && command && handled.replies.length === 1 && await rt.scoped(tx =>
-          peonSearchReplyCurrent(tx, this.accountsFor(tx), { app: rt.app, memberId, e164: input.from }, command, handled.replies[0]!, this.clock.now()));
+        const gigCommand = command ? undefined : peonGigSearchCommand(input.text);
+        const current = rt && memberId && (command || gigCommand) && handled.replies.length === 1 && await rt.scoped(tx =>
+          command
+            ? peonSearchReplyCurrent(tx, this.accountsFor(tx), { app: rt.app, memberId, e164: input.from }, command, handled.replies[0]!, this.clock.now())
+            : peonGigSearchReplyCurrent(tx, this.accountsFor(tx), { app: rt.app, memberId, e164: input.from }, gigCommand!, handled.replies[0]!, this.clock.now()));
         if (!current) return json({error: "turn_peon_search_changed", retryable: false}, 409);
       }
       if (handled.reason === "travel_presence" && handled.replies.length) {

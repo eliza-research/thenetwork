@@ -31,4 +31,24 @@ test("phrases that are not a delete stay not a delete", () => {
   expect(readPhotoMessage("please don't delete photo 2", ctx).kind).not.toBe("delete");
   expect(readPhotoMessage("delete photo 2 later", ctx).kind).toBe("none");
   expect(readPhotoMessage("send photo 1 to Maya", ctx).kind).toBe("send");
+  expect(readPhotoMessage("delete my photo? thanks", ctx).kind).toBe("none");
+  expect(readPhotoMessage("delete photo 2? thanks", ctx).kind).toBe("none");
+});
+
+test("a delete with trailing thanks reads as a delete", () => {
+  expect(readPhotoMessage("delete photo 2, thanks", ctx)).toMatchObject({ kind: "delete", numbers: [2] });
+  expect(readPhotoMessage("delete photo 2 thanks", ctx)).toMatchObject({ kind: "delete", numbers: [2] });
+  expect(readPhotoMessage("delete photo 2, thank you", ctx)).toMatchObject({ kind: "delete", numbers: [2] });
+  expect(readPhotoMessage("please delete photo 2, thanks", ctx)).toMatchObject({ kind: "delete", numbers: [2] });
+  expect(readPhotoMessage("remove photo 1, thanks", ctx)).toMatchObject({ kind: "delete", numbers: [1] });
+  expect(readPhotoMessage("delete photo 2, please, thanks", ctx)).toMatchObject({ kind: "delete", numbers: [2] });
+  expect(readPhotoMessage("kindly delete photo 2", ctx)).toMatchObject({ kind: "delete", numbers: [2] });
+});
+
+test("an auxiliary request prefix reads as a delete", () => {
+  expect(readPhotoMessage("could you delete photo 2", ctx)).toMatchObject({ kind: "delete", numbers: [2] });
+  expect(readPhotoMessage("can you delete photo 2 please", ctx)).toMatchObject({ kind: "delete", numbers: [2] });
+  expect(readPhotoMessage("could you please delete photo 2", ctx)).toMatchObject({ kind: "delete", numbers: [2] });
+  expect(readPhotoMessage("would you delete photo 2", ctx)).toMatchObject({ kind: "delete", numbers: [2] });
+  expect(readPhotoMessage("could you not delete photo 2", ctx).kind).not.toBe("delete");
 });

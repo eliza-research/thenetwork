@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { UNTRUSTED_NOTE } from "../../../packages/core/src/fence.ts";
 import { SQL } from "../../../packages/core/src/runtime/postgres.ts";
 import { findExecutable } from "../../../packages/core/src/runtime/process.ts";
-import { applySchema, DEV_PG_PORT, devPgUp } from "../../../packages/db/dev-pg.ts";
+import { cloneTestDb, DEV_PG_PORT } from "../../../packages/db/dev-pg.ts";
 import {
   AgentLifecycleManager,
   buildFencedAgentPrompt,
@@ -318,15 +318,12 @@ describe.skipIf(!pgAvailable)("Postgres global phone_hash suppression bridge & i
   let isolatedStore!: PgMarketingStore;
 
   beforeAll(async () => {
-    await devPgUp();
+    await cloneTestDb(FULL_DB_NAME);
     await runAdmin(async (sql) => {
-      for (const dbName of [FULL_DB_NAME, ISOLATED_DB_NAME]) {
-        await sql.unsafe(`drop database if exists ${dbName} with (force)`);
-        await sql.unsafe(`create database ${dbName}`);
-      }
+      await sql.unsafe(`drop database if exists ${ISOLATED_DB_NAME} with (force)`);
+      await sql.unsafe(`create database ${ISOLATED_DB_NAME}`);
     });
     // Full DB has platform.is_suppressed_phone_hash + marketing.humans
-    await applySchema(FULL_DB_URL, { reset: true, lockTimeout: "5s" });
     fullSql = new SQL({ url: FULL_DB_URL, max: 4 });
     fullStore = new PgMarketingStore(fullSql, { clock, hashKey });
 

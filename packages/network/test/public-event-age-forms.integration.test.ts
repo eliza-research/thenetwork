@@ -101,4 +101,55 @@ test("listedEventMinimumAge gates 18-to-20 adults out of ampersand, range, and m
   expect(listedEventMinimumAge({ title: "Street Fair with 50 plus vendors", tags: ["market"] })).toBe(0);
   expect(listedEventMinimumAge({ title: "Craft Market with 21 plus vendors", tags: ["market"] })).toBe(0);
   expect(listedEventMinimumAge({ title: "Book Swap — 100 plus books", tags: ["books"] })).toBe(0);
+  expect(listedEventMinimumAge({ title: "Community Dinner — $21+ tax", tags: ["food"] })).toBe(0);
+  expect(listedEventMinimumAge({ title: "Tickets $18+ fees", tags: ["music"] })).toBe(0);
+  expect(listedEventMinimumAge({ title: "Gallery $25+ suggested donation", tags: ["art"] })).toBe(0);
+  expect(listedEventMinimumAge({ title: "Craft Market with 21+ vendors", tags: ["market"] })).toBe(0);
+  expect(listedEventMinimumAge({ title: "Rooftop Jazz (21+)", tags: ["music"] })).toBe(21);
+  expect(listedEventMinimumAge({ title: "21+ guests only", tags: ["music"] })).toBe(21);
+  expect(listedEventMinimumAge({ title: "Open to 21+ guests", tags: ["music"] })).toBe(21);
+  expect(listedEventMinimumAge({ title: "18+ guests welcome", tags: ["music"] })).toBe(18);
+  expect(listedEventMinimumAge({ title: "21+ drinks specials, ID required", tags: ["music"] })).toBe(21);
+  expect(listedEventMinimumAge({ title: "Rooftop Jazz — 21+ drinks", tags: ["music"] })).toBe(21);
+  expect(listedEventMinimumAge({ title: "18+ drinks specials", tags: ["music"] })).toBe(18);
+  expect(listedEventMinimumAge({ title: "21 plus drinks specials", tags: ["music"] })).toBe(21);
+  expect(listedEventMinimumAge({ title: "Street Fair with 21 plus guests expected", tags: ["market"] })).toBe(0);
+  expect(listedEventMinimumAge({ title: "Late Lounge — No one under 21 admitted", tags: ["nightlife"] })).toBe(21);
+  expect(listedEventMinimumAge({ title: "Open Mic — Nobody under 18", tags: ["comedy"] })).toBe(18);
+  expect(listedEventMinimumAge({ title: "Gallery Late", tags: ["art", "Guests under 21 will not be admitted"] })).toBe(21);
+  expect(listedEventMinimumAge({ title: "Trivia Night", tags: ["games", "Under 21 not allowed"] })).toBe(21);
+  expect(listedEventMinimumAge({ title: "Community Dinner — No one under 21 admitted free", tags: ["food"] })).toBe(0);
+  expect(listedEventMinimumAge({ title: "Community Dinner — No one under 21 admitted for free", tags: ["food"] })).toBe(0);
+  expect(listedEventMinimumAge({ title: "Community Dinner — No one under 21 gets in free", tags: ["food"] })).toBe(0);
+  expect(listedEventMinimumAge({ title: "Family Matinee — Under 21 welcome", tags: ["film"] })).toBe(0);
+  expect(listedEventMinimumAge({ title: "Cinema Late — Under 21 will never be admitted", tags: ["film"] })).toBe(21);
+  expect(listedEventMinimumAge({ title: "Community Dinner — Under 21 not admitted free", tags: ["food"] })).toBe(0);
+  expect(listedEventMinimumAge({ title: "Community Dinner — Under 21 not admitted for free", tags: ["food"] })).toBe(0);
+  expect(listedEventMinimumAge({ title: "Roller Coaster — No one under 48 inches allowed", tags: ["park"] })).toBe(0);
+  expect(listedEventMinimumAge({ title: "Zip Line — No one under 5 feet allowed", tags: ["park"] })).toBe(0);
+});
+
+test("listedEventMinimumAge reads must-be-over and to-get-in forms", () => {
+  const cases: [string, number][] = [
+    ["Must be over 21", 21],
+    ["must be over 21 to get in", 21],
+    ["must be over 21 to enter", 21],
+    ["you must be 21 to get in", 21],
+    ["must be at least 21 to get in", 21],
+    ["Guests must be over 18 to attend", 18],
+    ["Must be over 18", 18],
+    ["must be above 21 to enter", 21],
+    ["Must be over 21, ID required", 21],
+    ["Must be over 21 years old", 21],
+  ];
+  for (const [title, want] of cases) {
+    expect(listedEventMinimumAge({ title, tags: [] })).toBe(want);
+  }
+  expect(listedEventMinimumAge({ title: "Must be 21 to enter", tags: [] })).toBe(21);
+  expect(listedEventMinimumAge({ title: "Over 21 people expected", tags: [] })).toBe(0);
+  expect(listedEventMinimumAge({ title: "Must be over 21 people", tags: [] })).toBe(0);
+  expect(listedEventMinimumAge({ title: "Must be 21 characters", tags: [] })).toBe(0);
+  expect(listedEventMinimumAge({ title: "Must be over 50%", tags: [] })).toBe(0);
+  expect(listedEventMinimumAge({ title: "Temperature must be above 60 degrees", tags: [] })).toBe(0);
+  expect(listedEventMinimumAge({ title: "Must be over 10 miles", tags: [] })).toBe(0);
 });

@@ -98,11 +98,19 @@ export class PhotoPages {
     const keep = link.purpose === "view" ? fresh ?? cookie : fresh !== cookie ? fresh : null;
     const lifetime = link.purpose === "view" ? `; Max-Age=${PHOTO_VIEW_COOKIE_MAX_AGE_S}` : "";
     const extra: Record<string, string> = keep ? { "set-cookie": `${PHOTO_PAGE_COOKIE}=${keep}; Path=/; Secure; HttpOnly; SameSite=Strict${lifetime}` } : {};
+    let viewOpen: { count: number; senderMemberId: string } | undefined;
     const bound = await this.o.sql.begin(async (tx: SQL): Promise<"bound" | "other_device" | "expired"> => {
       const locked = await this.o.relay.lockLink(tx, link.id);
       if (!locked || (fresh ? locked.deviceHash !== null : locked.deviceHash !== deviceHash)) return "other_device";
       if (locked.purpose === "view" && await this.live(locked, deviceHash, tx) !== "live") return "expired";
       if (fresh && !(await this.o.relay.bindDevice(tx, link.id, this.o.relay.deviceId(fresh)))) return "other_device";
+      if (locked.purpose === "view") {
+        const offer = await this.o.relay.offer(locked.offerId!, tx);
+        const items = offer && offer.phase === "ready" ? await this.o.relay.viewItems(offer, tx) : [];
+        if (!offer || !items.length) return "expired";
+        await this.o.relay.snapshotView(tx, link.id, items.map(i => i.id));
+        viewOpen = { count: items.length, senderMemberId: offer.senderMemberId };
+      }
       return "bound";
     });
     if (bound === "other_device") return fail(403, "other_device");
@@ -123,12 +131,10 @@ export class PhotoPages {
       const photos = await this.o.relay.holdings(link.personId, link.app, this.timeZone);
       return privateJson(200, { ok: true, purpose: "mine", photos: photos.map(p => ({ n: p.n, label: p.label, addedOn: p.addedOn, access: p.access })), until }, extra);
     }
-    const offer = await this.o.relay.offer(link.offerId!);
-    if (!offer || offer.phase !== "ready") return fail(410, "link_expired");
-    const items = await this.o.relay.viewItems(offer);
-    const fromFirstName = await this.o.relay.firstName(link.app, offer.senderMemberId);
+    if (!viewOpen) return fail(410, "link_expired");
+    const fromFirstName = await this.o.relay.firstName(link.app, viewOpen.senderMemberId);
     if (await this.live(link, deviceHash) !== "live") return fail(410, "link_expired");
-    return privateJson(200, { ok: true, purpose: "view", fromFirstName, count: items.length }, extra);
+    return privateJson(200, { ok: true, purpose: "view", fromFirstName, count: viewOpen.count }, extra);
   }
 
   private async image(link: PhotoPageLink, deviceHash: string, n: number): Promise<Response> {
@@ -139,7 +145,7 @@ export class PhotoPages {
     let value: { bytes: Uint8Array; contentType: string } | undefined;
     if (link.purpose === "view") {
       const offer = await this.o.relay.offer(link.offerId!);
-      value = offer && offer.phase === "ready" ? await this.o.relay.viewBytes(offer, n) : undefined;
+      value = offer && offer.phase === "ready" ? await this.o.relay.viewBytes(offer, n, link.viewItemIds) : undefined;
       if (await this.live(link, deviceHash) !== "live") return fail(410, "link_expired");
     } else value = await this.o.relay.ownBytes(link.personId, link.app, n, draft?.photoSetSha);
     if (!value) return fail(404, "not_found");

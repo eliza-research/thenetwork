@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { SimClock } from "../../../packages/core/src/clock.ts";
 import { SQL } from "../../../packages/core/src/runtime/postgres.ts";
 import { findExecutable } from "../../../packages/core/src/runtime/process.ts";
-import { applySchema, DEV_PG_PORT, devPgUp } from "../../../packages/db/dev-pg.ts";
+import { cloneTestDb, DEV_PG_PORT } from "../../../packages/db/dev-pg.ts";
 import { applyAttributionToBandit } from "../src/bandit.ts";
 import { BdPipelineEngine } from "../src/bd-engine.ts";
 import { createNetworkCoreBridge } from "../src/network-bridge.ts";
@@ -56,12 +56,7 @@ describe.skipIf(!pgAvailable)("MemoryMarketingStore vs PgMarketingStore 1:1 pari
   const baseEpoch = Date.parse("2026-11-28T16:00:00.000Z");
 
   beforeAll(async () => {
-    await devPgUp();
-    await runAdmin(async (admin) => {
-      await admin.unsafe(`drop database if exists ${DB_NAME} with (force)`);
-      await admin.unsafe(`create database ${DB_NAME}`);
-    });
-    await applySchema(DB_URL, { reset: true, lockTimeout: "5s" });
+    await cloneTestDb(DB_NAME);
     sql = new SQL({ url: DB_URL, max: 4 });
     memClock = new SimClock(baseEpoch);
     pgClock = new SimClock(baseEpoch);

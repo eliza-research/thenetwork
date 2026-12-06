@@ -2732,7 +2732,7 @@ export class NetworkRuntime {
       const tz = CITY_TZ[isCity(this.city) ? this.city : "nyc"];
       const dayFmt = new Intl.DateTimeFormat("en-US", { timeZone: tz, month: "short", day: "numeric" });
       const live = this.net.relayLiveMatches(memberId as MemberId).map(x => ({ ...x,
-        day: `${x.meeting ? "meeting" : "introduced"} ${dayFmt.format(x.match.at)}` }));
+        day: `${x.meeting ? "meeting" : "introduced"} ${dayFmt.format(x.dayAt)}` }));
       const shown = live.flatMap(({ match, otherFirstName, day }) => {
         const sameName = live.filter(x => x.otherFirstName.toLowerCase() === otherFirstName.toLowerCase());
         const label = contextItemLabel(sameName.length, sameName.filter(x => x.day === day).length);
@@ -2748,9 +2748,10 @@ export class NetworkRuntime {
         if (!this.net.teenItemListed(opp.id, ageEligible) || !turnBaseSafe(opp.id)) continue;
         const statusEntry = opp.status.find(([id]) => id === memberId);
         const probeSentAt = opp.sentAt?.[memberId as MemberId];
+        const probeSent = probeSentAt !== undefined || opp.probeDelivery?.[memberId as MemberId] !== undefined;
         const probeOpen = probeSentAt === undefined
           || snapshot.now < probeSentAt + probeResponseMs(isDatingDomain(this.app.id), opp.plan === undefined && (opp.timeRetry?.includes(memberId as MemberId) ?? false));
-        if (opp.stage === "probing" && opp.contacted.includes(memberId as MemberId) && statusEntry?.[1] === "probing" && probeOpen) {
+        if (opp.stage === "probing" && opp.contacted.includes(memberId as MemberId) && statusEntry?.[1] === "probing" && probeSent && probeOpen) {
           const summary = "Pending introduction waiting for your reply";
           if (safe(summary)) {
             shown.push({ id: opp.id, kind: "probe", summary });
@@ -2795,7 +2796,7 @@ export class NetworkRuntime {
     };
     for (let i = 0; i < snapshot.members.length; i++) {
       const m = snapshot.members[i]!;
-      mix(m.id); mix("|"); mix(m.name); mix("\n");
+      mix(m.id); mix("|"); mix(m.name); mix("|"); mix(m.homeCity ?? ""); mix("\n");
     }
     for (let i = 0; i < snapshot.facets.length; i++) {
       const f = snapshot.facets[i]!;

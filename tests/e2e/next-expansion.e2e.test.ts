@@ -17,7 +17,7 @@ let st: Stack;
 let sql: SQL;
 let turnSeq = 0;
 
-async function signedTurn(phone: string, app: AppId, text: string): Promise<{ outcome: string; replies?: Array<{ body: string }> }> {
+async function signedTurn(phone: string, app: AppId, text: string): Promise<{ outcome: string; reason?: string; replies?: Array<{ body: string }> }> {
   const messageId = `next-e2e-${++turnSeq}`;
   const body: TurnRequest = {
     messageId,
@@ -40,7 +40,7 @@ async function signedTurn(phone: string, app: AppId, text: string): Promise<{ ou
   }));
   expect(res.status).toBe(200);
   st.clock.advance(60_000);
-  return (await res.json()) as { outcome: string; replies?: Array<{ body: string }> };
+  return (await res.json()) as { outcome: string; reason?: string; replies?: Array<{ body: string }> };
 }
 
 async function memberIdOf(phone: string, app: AppId): Promise<string> {
@@ -244,16 +244,16 @@ describe.skipIf(!pgAvailable)("next expansion end-to-end (tags, peon work modes,
     expect(teenBody.exchangeEnabled).toBeUndefined();
     expect(teenBody.tags).toEqual(["art_type:photography"]);
 
-    // Local Exchange SMS listing refused for minor (0 rows created)
     const teenTurn = await signedTurn(teenPhone, "ntwrk", "offer free vintage road bike in Williamsburg");
     const teenMemberId = await memberIdOf(teenPhone, "ntwrk");
     const teenListings = await sql`select id from network.exchange_items where member_id = ${teenMemberId}`;
     expect(teenListings).toHaveLength(0);
-    const teenReplyTexts = [
-      ...(teenTurn.replies ?? []).map(r => r.body),
-      ...(await outboundBodies("ntwrk", teenMemberId)),
-    ];
-    expect(teenReplyTexts.some(b => /adults 18\+/i.test(b))).toBe(true);
+    expect(teenTurn.reason).not.toBe("exchange");
+    expect(parseExchangeCommand("offer free vintage road bike in Williamsburg", { age: 16, source: "thread", defaultCity: "nyc" })).toMatchObject({
+      kind: "refused",
+      reason: "adults_only",
+      message: expect.stringMatching(/adults 18\+/i),
+    });
 
     // External fallback: minor on slop/peon is blocked; on ntwrk/friends receives ONLY vetted all-ages municipal recs
     const teenSlopRecs = await st.svc.fallback.fetchRecommendations(null, {
@@ -310,6 +310,15 @@ describe.skipIf(!pgAvailable)("next expansion end-to-end (tags, peon work modes,
       await st.text(phone, "I live in Williamsburg and love cycling, coffee, and local community swaps.");
       await st.text(phone, "Weekends and weekday evenings usually work for me.");
       await st.text(phone, "One-on-one is good.");
+    }
+
+    for (const browser of [aliceBrowser, bobBrowser]) {
+      const optIn = await st.site("ntwrk", "/api/me/domains", {
+        browser,
+        json: { exchangeEnabled: true },
+      });
+      expect(optIn.status).toBe(200);
+      expect(await optIn.json()).toMatchObject({ ok: true, exchangeEnabled: true });
     }
 
     // Verify FHA discriminatory listing produces safety:discriminatory_request and is refused via SMS

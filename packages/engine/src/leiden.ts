@@ -95,9 +95,8 @@ export function buildAdultCsrGraph(
       const u = group[i]!;
       for (let step = 1; step <= maxStep; step++) {
         const j = i + step;
-        if (j >= len && len <= RING_K + 1) break;
-        const v = group[j % len]!;
-        if (u < v) addUndirected(u, v, w);
+        if (j >= len && len - step <= RING_K) continue;
+        addUndirected(u, group[j % len]!, w);
       }
     }
   }

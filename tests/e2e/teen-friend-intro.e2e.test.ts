@@ -384,7 +384,7 @@ describe.skipIf(!pgAvailable)("spec/teenIntroSwitch.md and spec/friendIntroAge.m
     if (!blocker || !blockedPerson) throw new Error("Both verified teens must retain their platform identities");
     await st.svc.people.block(blocker.id, blockedPerson.id, "ntwrk", st.clock.now());
     try {
-      expect(await rt.readState(n => n.relayMatch(t16, oppId)?.id)).toBe(oppId);
+      expect(await rt.readState(n => n.relayMatch(t16, oppId))).toBeUndefined();
       expect(await signedRelay(blocked)).toMatchObject({ decision: "block", delivered: false, replayed: false });
       expect(classifications).toBe(1);
       expect(await relayDeliveries()).toEqual(delivered);

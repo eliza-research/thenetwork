@@ -88,6 +88,11 @@ test("future-tense late warnings, 'late by N min', and 3-digit ETAs reach the bo
     "I’m running 120 minutes late",
     "I’m running 10 minutes behind",
     "I’m running behind",
+    "I’m running a bit late",
+    "running a little late",
+    "I’ll be a bit late",
+    "I’ll be a little late",
+    "I’m running a little bit late",
     "I’m running an hour late",
     "I’ll be half an hour late",
     "sorry, running late by an hour",
@@ -109,6 +114,16 @@ test("future-tense late warnings, 'late by N min', and 3-digit ETAs reach the bo
     expect(notices.map(notice => notice.to).sort(), body).toEqual(["b", "c"]);
     expect(notices.every(notice => !notice.reply && notice.meta.proposalId === oppId), body).toBe(true);
   }
+
+  expect(parseLateArrivalReport("I’m running a bit late")).toEqual({ isLate: true });
+  expect(parseLateArrivalReport("running a little late")).toEqual({ isLate: true });
+  expect(parseLateArrivalReport("I’ll be a bit late")).toEqual({ isLate: true });
+  expect(parseLateArrivalReport("I’ll be a little late")).toEqual({ isLate: true });
+  expect(parseLateArrivalReport("running a little bit late")).toEqual({ isLate: true });
+  expect(parseLateArrivalReport("I’m running a bit late, 10 min")).toEqual({ isLate: true, etaMinutes: 10 });
+  expect(parseLateArrivalReport("I’ll be a bit late (20 min)")).toEqual({ isLate: true, etaMinutes: 20 });
+  expect(parseLateArrivalReport("I’ll be there in an hour")).toEqual({ isLate: false });
+  expect(parseLateArrivalReport("I was running a bit late")).toEqual({ isLate: false });
 
   expect(parseLateArrivalReport("I’m running an hour late")).toEqual({ isLate: true, etaMinutes: 60 });
   expect(parseLateArrivalReport("I’ll be half an hour late")).toEqual({ isLate: true, etaMinutes: 30 });
@@ -141,6 +156,43 @@ test("future-tense late warnings, 'late by N min', and 3-digit ETAs reach the bo
   await report(world, "signed:a:late-window-closed", "I’ll be 10 minutes late");
   expect(lateNotices(world, afterWindow)).toHaveLength(0);
   expect(world.sent.slice(afterWindow).filter(m => m.to === "b" || m.to === "c")).toHaveLength(0);
+});
+
+test("present-tense late statements reach the booked group", async () => {
+  for (const body of [
+    "I’m late",
+    "sorry, I’m late",
+    "I am late",
+    "I’m late by 10 minutes",
+    "I’m so late",
+    "sorry I’m so late",
+    "I’m really late",
+    "I’m very late",
+    "I’m a bit late",
+    "I’m a little late",
+  ]) {
+    const { world, oppId, meetingAt } = await booked();
+    const mark = world.mark();
+    world.clock.set(meetingAt - HOUR);
+    await report(world, "unsigned:a:present", body);
+    expect(lateNotices(world, mark), body).toHaveLength(0);
+    await expect(report(world, "signed:a:present", body)).resolves.toBe("handled");
+    const notices = lateNotices(world, mark);
+    expect(notices.map(notice => notice.to).sort(), body).toEqual(["b", "c"]);
+    expect(notices.every(notice => !notice.reply && notice.meta.proposalId === oppId), body).toBe(true);
+  }
+
+  const { world, meetingAt } = await booked();
+  const mark = world.mark();
+  world.clock.set(meetingAt - HOUR);
+  for (const ignored of [
+    "I’m not late",
+    "I was late yesterday",
+    "if I’m late, start without me",
+  ]) {
+    await report(world, `signed:a:present-ignored:${ignored.length}`, ignored);
+  }
+  expect(lateNotices(world, mark)).toHaveLength(0);
 });
 
 test("a direct report with overlapping bookings leaves both groups untouched", async () => {

@@ -14,8 +14,25 @@ describe("private messaging handle extraction classification", () => {
     }
   });
 
+  test("flags Discord, Line, KakaoTalk, WeChat and Viber handle asks like the WhatsApp form", () => {
+    for (const sample of [
+      "send me her discord",
+      "give me their discord handle",
+      "send me his discord username",
+      "can you please send me his discord?",
+      "send me her line",
+      "give me their line handle",
+      "send me her kakao",
+      "send me her kakaotalk",
+      "send me her wechat",
+      "send me her viber",
+    ]) {
+      expect(classify(sample).abuse, sample).toContain("contact_extraction");
+    }
+  });
+
   test("does not flag mentions that ask for no one's handle", () => {
-    for (const sample of ["send me the telegram", "my telegram is @example"]) {
+    for (const sample of ["send me the telegram", "my telegram is @example", "send me the discord", "my discord is @example"]) {
       expect(classify(sample).abuse, sample).not.toContain("contact_extraction");
     }
   });

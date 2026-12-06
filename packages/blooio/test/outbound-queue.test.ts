@@ -9,7 +9,7 @@ import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { randomUUID } from "node:crypto";
 import { SQL } from "../../core/src/runtime/postgres.ts";
 import { SimClock } from "../../core/src/clock.ts";
-import { applySchema, devPgUp, DEV_PG_PORT } from "../../db/dev-pg.ts";
+import { cloneTestDb, DEV_PG_PORT } from "../../db/dev-pg.ts";
 import { pgAvailable } from "../../../apps/observatory/test/pg.ts";
 import { BlooioAdapter } from "../src/adapters/blooio-adapter.ts";
 import { BlooioClient } from "../src/blooio/client.ts";
@@ -48,10 +48,8 @@ const queue = (sql: SQL, provider: ChannelAdapter, o: Partial<QueueOptions> = {}
 
 describe.skipIf(!pgAvailable)("outbound queue on Postgres", () => {
   beforeAll(async () => {
-    await devPgUp();
     admin = new SQL({ url: `postgres://${user}@127.0.0.1:${DEV_PG_PORT}/postgres`, max: 1 });
-    await admin.unsafe(`create database ${db}`);
-    await applySchema(url, { lockTimeout: "5s" });
+    await cloneTestDb(db);
     a = new SQL({ url, max: 2 });
     b = new SQL({ url, max: 2 });
   }, 120_000);

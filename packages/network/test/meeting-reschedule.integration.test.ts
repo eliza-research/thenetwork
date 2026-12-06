@@ -11,7 +11,7 @@ import { dropDb, migratedDb, pgAvailable } from "../../platform/test/pg.ts";
 import { BlooioAdapter } from "../service/channel.ts";
 import { NetworkService } from "../service/service.ts";
 import { PLAN_VENUES, planVenuesForCity } from "../src/plans.ts";
-import { describeBookingStart, localBookingStart, parseNaturalReschedule, rescheduleNoticeCurrent, rescheduleOfferKey, rescheduleUpdateKey } from "../src/rescheduling.ts";
+import { describeBookingStart, localBookingStart, parseNaturalReschedule, parseRescheduleCommand, rescheduleNoticeCurrent, rescheduleOfferKey, rescheduleUpdateKey } from "../src/rescheduling.ts";
 import { Mini, START } from "./mini.ts";
 
 const ids = ["a", "b", "c"];
@@ -617,4 +617,12 @@ test("a bare hour after the day is read as a 12-hour time, not dropped", () => {
     .toEqual({ kind: "request", originalAt: morningOriginal, proposedAt: Date.UTC(2026, 9, 10, 12) });
   expect(parseNaturalReschedule("move it to Saturday at 7 or 8", { nowMs, tz: "America/New_York", originalAt }))
     .toEqual({ kind: "request", originalAt, proposedAt: Date.UTC(2026, 9, 10, 22) });
+});
+
+test("reschedule votes accept a single trailing period or exclamation mark but reject questions", () => {
+  const ref = "abcdefghijklmnop";
+  expect(parseRescheduleCommand(`RESCHEDULE YES ${ref}.`)).toEqual({ kind: "vote", accepted: true, ref });
+  expect(parseRescheduleCommand(`RESCHEDULE NO ${ref}!`)).toEqual({ kind: "vote", accepted: false, ref });
+  expect(parseRescheduleCommand(`RESCHEDULE YES ${ref}`)).toEqual({ kind: "vote", accepted: true, ref });
+  expect(parseRescheduleCommand(`RESCHEDULE YES ${ref}?`)?.kind).not.toBe("vote");
 });

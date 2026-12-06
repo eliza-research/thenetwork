@@ -522,6 +522,12 @@ export async function peonSeatsBlock(b: Block): Promise<void> {
     const storedPosting = () => undefined;
     const d = parsePosting(POST);
     expect(d).toMatchObject({ title: "data analyst", openings: 2, payMin: 90, payMax: 120, mode: "hybrid", area: "brooklyn", seniority: 2, must: [{ skill: "sql", level: 2 }] });
+    expect(parsePosting("We're hiring a senior data analyst, $120k-$150k, onsite in Mid-Wilshire")).toMatchObject({ area: "mid_wilshire", seniority: 3 });
+    expect(parsePosting("We're hiring a staff engineer, $180k-$220k, hybrid in Mid Beach")).toMatchObject({ area: "mid_beach", seniority: 4 });
+    expect(parsePosting("We're hiring a mid-level designer, $80k-$90k, job site: mid-beach")).toMatchObject({ area: "mid_beach", seniority: 2 });
+    expect(parsePosting("We're hiring a mid designer, level 4, $80k-$90k, onsite in Mid-Wilshire").seniority).toBe(4);
+    expect(parsePosting("We're hiring a senior host for the Mid-Beach team, $50k-$60k, onsite in Mid-Beach")).toMatchObject({ area: "mid_beach", seniority: 3 });
+    for (const site of ["Mid-Wilshire", "mid-wilshire", "Mid-Beach", "Mid Beach", "mid beach"]) expect(parsePosting(site).seniority).toBeUndefined();
     const step = readPostingText(POST, { postings: [], newId: "p-new", storedPosting })!;
     expect(step.ready).toBe(true);
     expect(step.text).toMatch(/Reply yes to post it/);

@@ -1548,9 +1548,9 @@ function findNeighborhoodInIndex(idx: CityIndex, area: string): CityNeighborhood
   if (hit) return hit;
   for (let i = 0; i < idx.substringEntries.length; i++) {
     const entry = idx.substringEntries[i]!;
-    if (entry.normName && q.includes(entry.normName)) return entry.neighborhood;
+    if (entry.normName && new RegExp(`\\b${entry.normName}\\b`).test(q)) return entry.neighborhood;
     for (let j = 0; j < entry.normAliases.length; j++) {
-      if (q.includes(entry.normAliases[j]!)) return entry.neighborhood;
+      if (new RegExp(`\\b${entry.normAliases[j]!}\\b`).test(q)) return entry.neighborhood;
     }
   }
   return undefined;
