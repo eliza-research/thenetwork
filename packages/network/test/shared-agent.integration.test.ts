@@ -30,6 +30,7 @@ import { importPublicEvents } from "../service/import-public-events.ts";
 import { readPublicEvents } from "../service/public-events.ts";
 import { applyBaseProfileGrants } from "../service/base-profile-share.ts";
 import { brandOf, copyFor } from "../src/copy.ts";
+import { resolveConsent } from "../../platform/src/consent.ts";
 
 const db = `network_signed_turn_${randomUUID().replaceAll("-", "")}`;
 const admin = new SQL({url:`postgres://${process.env.USER ?? "postgres"}@127.0.0.1:${DEV_PG_PORT}/postgres`, max:1});
@@ -2657,5 +2658,43 @@ test("a member who turns Local Exchange off on the lanes page leaves exchange ma
   await lenaRow("ntwrk", { exchangeEnabled: true, publicTags: [] });
   expect(await lenaListed()).toEqual(["free desk lamp, pickup in Astoria"]);
   expect(await matched()).toEqual(["a bookshelf in Astoria", "free bookshelf, pickup in Astoria"]);
+  expect(escaped).toBe(before);
+}, 60_000);
+
+// spec/carrierConsent.md, "A global STOP beats an older or simultaneous app opt-in"
+test("a lanes page save after STOP does not opt the member back in", async () => {
+  const phone = "+12125550291", before = escaped;
+  const api = (path: string, body: unknown, cookie?: string) => fetchWithHost(new URL(path, server.url), {
+    method: "POST", headers: { host: "localhost:5101", "content-type": "application/json", ...(cookie ? { cookie } : {}) }, body: JSON.stringify(body),
+  });
+  const say = async (id: string, text: string) => {
+    clock.advance(MINUTE);
+    const response = await post(turn(`${phone}-${id}`, phone, text));
+    expect(response.status).toBe(200);
+    return response.json() as Promise<any>;
+  };
+  await say("start", "hello");
+  expect(await say("join", "Rhea, 33")).toMatchObject({ app: "ntwrk", reason: "joined" });
+  await say("apps", "friends");
+  await say("stop", "STOP");
+  const person = (await service.accounts.personFor(phone))!;
+  const state = async () => ({
+    memberships: (await service.people.memberships(person.id)).map(m => `${m.app}:${m.state}`).sort(),
+    consent: await Promise.all((["ntwrk", "friends", "slop", "peon"] as const).map(async app => resolveConsent(await service.people.lastConsent(phone, app)))),
+    members: (await sql`select app_id, opted_out from network.members where person_id=${person.id} order by app_id`).map(r => `${r.app_id}:${r.opted_out}`),
+  });
+  const stopped = await state();
+  expect(stopped).toEqual({ memberships: ["friends:paused", "ntwrk:paused"], consent: Array(4).fill("opted_out"), members: ["friends:true", "ntwrk:true"] });
+  expect((await api("/api/auth/otp/start", { phone })).status).toBe(200);
+  const login = await api("/api/auth/otp/verify", { phone, code });
+  expect(login.status).toBe(200);
+  const cookie = login.headers.get("set-cookie")!.split(";")[0]!;
+  for (const lanes of [{ enable: ["dating", "business"] }, { disable: ["friendship"] }]) {
+    clock.advance(MINUTE);
+    const saved = await api("/api/me/domains", lanes, cookie);
+    expect(saved.status).toBe(403);
+    expect(await saved.json()).toMatchObject({ ok: false, error: "stopped" });
+    expect(await state()).toEqual(stopped);
+  }
   expect(escaped).toBe(before);
 }, 60_000);
