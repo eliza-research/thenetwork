@@ -396,6 +396,7 @@ export interface MarketingServerOptions {
   daemonIntervalMs?: number;
   apiRateLimitPerMin?: number;
   apiRateLimitBurst?: number;
+  slopCashConfigEnabled?: boolean;
 }
 
 export type NycSeedResult = CitySeedResult;
@@ -1471,7 +1472,7 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
     store: opts.store,
     clock,
     env,
-    configEnabled: false,
+    configEnabled: opts.slopCashConfigEnabled === true,
   });
   const antiFraud = new AntiFraudEngine({ clock });
   const bdEngine = new BdPipelineEngine({ clock, store: opts.store, env });
@@ -10697,15 +10698,36 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
             issueNumber: body.issueNumber,
             vaultChain: body.vaultChain,
           });
+          let updatedTask = task;
+          if (!res.settled && task.status !== "paid" && task.status !== "cancelled" && task.status !== "pending_settlement") {
+            updatedTask = await opts.store.updateTask(task.id, {
+              status: "pending_settlement",
+              slopCashEnvEnabled: slopCashBridge.isEnabled(),
+            });
+          }
+          const auditAction = res.settled ? "slop_cash_settled" : "slop_cash_pending_settlement";
           await opts.store.recordOperatorAudit({
             actor: "operator",
-            action: "slop_cash_settled",
+            action: auditAction,
             targetType: "task",
             targetId: task.id,
-            detail: { campaignId: campaign.id },
+            detail: {
+              campaignId: campaign.id,
+              settled: res.settled,
+              settlementStatus: res.settlementStatus,
+              hookState: res.hook.hookState,
+              externalTxHash: res.hook.externalTxHash,
+              taskStatus: updatedTask.status,
+            },
           });
-          eventHub.publish("task", { action: "slop_cash_settled", taskId: task.id });
-          return jsonResponse(res);
+          eventHub.publish("task", {
+            action: auditAction,
+            taskId: task.id,
+            settled: res.settled,
+            settlementStatus: res.settlementStatus,
+            taskStatus: updatedTask.status,
+          });
+          return jsonResponse({ ...res, task: updatedTask });
         }
 
         // Daemon & Autopilot

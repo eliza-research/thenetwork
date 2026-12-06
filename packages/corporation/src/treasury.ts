@@ -1,0 +1,859 @@
+import { DAY, RealClock, type Clock } from "../../core/src/clock.ts";
+import {
+  assemblyVoterEligible,
+  canCastAssemblyVote,
+  canCloseOffering,
+  canCompleteRule152Cooldown,
+  canDisbursePayout,
+  canIssuePoolUnits,
+  canMeterCashflow,
+  canSpendTreasury,
+  canStartOffering,
+  enabled as treasuryEnabled,
+  initial as initialTreasuryState,
+  inv as treasuryInv,
+  maxEntityVoteBps,
+  maxHumanVoteBps,
+  maxPoolShareBps,
+  minAssemblyTenureDays,
+  payoutRailAllowed,
+  pbcSpendAllowed,
+  purposeTrustClausesIntact,
+  rule152ConcurrentAllowed,
+  rule152CooldownDays,
+  step as stepTreasury,
+  surplusPerMauCents,
+  totalAuthorizedPoolBps,
+  voteWeightAllowed,
+  type Event as TreasuryEvent,
+  type HolderKind,
+  type OfferingTrack,
+  type PayoutRail,
+  type PoolSide,
+  type TreasurySpendKind,
+  type TreasuryState,
+} from "../../core/src/generated/corpTreasury.ts";
+import { AgeAuthority, type AgeEvidence } from "./age-authority.ts";
+import {
+  corpServiceRequest,
+  type CorpHttpClientOptions,
+  type CorpHttpResponse,
+  type CorpPaginationParams,
+  type CorpRequestOptions,
+} from "./http.ts";
+
+export {
+  assemblyVoterEligible,
+  maxEntityVoteBps,
+  maxHumanVoteBps,
+  maxPoolShareBps,
+  minAssemblyTenureDays,
+  payoutRailAllowed,
+  pbcSpendAllowed,
+  purposeTrustClausesIntact,
+  rule152ConcurrentAllowed,
+  rule152CooldownDays,
+  surplusPerMauCents,
+  totalAuthorizedPoolBps,
+  treasuryInv,
+  voteWeightAllowed,
+  type HolderKind,
+  type OfferingTrack,
+  type PayoutRail,
+  type PoolSide,
+  type TreasuryEvent,
+  type TreasurySpendKind,
+  type TreasuryState,
+};
+
+export interface PurposeTrustClauses {
+  freeConsumerBelonging: boolean;
+  zeroPayToRank: boolean;
+  minorCommercialWallIntact: boolean;
+  zeroRawPiiSale: boolean;
+}
+
+export const DEFAULT_PURPOSE_TRUST_CLAUSES: PurposeTrustClauses = {
+  freeConsumerBelonging: true,
+  zeroPayToRank: true,
+  minorCommercialWallIntact: true,
+  zeroRawPiiSale: true,
+};
+
+export interface TreasuryEngineOptions {
+  clock?: Clock;
+  ageAuthority?: AgeAuthority;
+  initialState?: TreasuryState;
+}
+
+export interface CashflowMetrics {
+  revenueCents: number;
+  infraCostCents: number;
+  activeMau: number;
+  netDeltaCents: number;
+  arpuCents: number;
+  cogsPerMauCents: number;
+  surplusPerMauCents: number;
+  cashCents: number;
+  atMs: number;
+}
+
+export interface RunwayScenarioProjection {
+  label: "bear" | "base" | "bull";
+  monthlyMauGrowthPct: number;
+  monthlyNetCents: number;
+  selfSustaining: boolean;
+  runwayMonths: number | null;
+  projectedCash12mCents: number;
+}
+
+export interface RunwayProjection {
+  asOfMs: number;
+  currentCashCents: number;
+  currentMau: number;
+  bear: RunwayScenarioProjection;
+  base: RunwayScenarioProjection;
+  bull: RunwayScenarioProjection;
+}
+
+export interface RunwayProjectionInput {
+  arpuCents: number;
+  cogsPerMauCents: number;
+  fixedMonthlyBurnCents: number;
+  bearGrowthPct?: number;
+  baseGrowthPct?: number;
+  bullGrowthPct?: number;
+}
+
+export interface PoolUnitGrantInput {
+  holderId: string;
+  poolSide: PoolSide;
+  holderKind: HolderKind;
+  holderAge: number;
+  ageEvidence?: AgeEvidence;
+  grantBps: number;
+}
+
+export interface HolderPosition {
+  holderId: string;
+  holderKind: HolderKind;
+  patronPoolBps: number;
+  capitalPoolBps: number;
+  totalVoteBps: number;
+}
+
+export interface TreasurySpendOptions {
+  memo?: string;
+  boardApproved?: boolean;
+  purposeTrustClear?: boolean;
+  purposeTrustClauses?: PurposeTrustClauses;
+}
+
+export interface DisbursePayoutInput {
+  payoutId?: string;
+  recipientId: string;
+  recipientAge: number;
+  ageEvidence?: AgeEvidence;
+  amountCents: number;
+  rail: PayoutRail;
+  isUsResident: boolean;
+  isOssContractor: boolean;
+  explicitOptIn: boolean;
+  memo?: string;
+}
+
+export interface PayoutDisbursementRecord {
+  payoutId: string;
+  recipientId: string;
+  amountCents: number;
+  rail: PayoutRail;
+  currency: "USD" | "USDC";
+  isUsResident: boolean;
+  isOssContractor: boolean;
+  explicitOptIn: boolean;
+  memo: string;
+  atMs: number;
+}
+
+export interface CastAssemblyVoteInput {
+  voteId?: string;
+  proposalId: string;
+  voterId: string;
+  voterAge: number;
+  ageEvidence?: AgeEvidence;
+  tenureDays: number;
+  hasVerifiedIrlOrWork: boolean;
+  delegatedVoteBps: number;
+  choice: "for" | "against" | "abstain";
+}
+
+export interface AssemblyVoteRecord {
+  voteId: string;
+  proposalId: string;
+  voterId: string;
+  choice: "for" | "against" | "abstain";
+  delegatedVoteBps: number;
+  tenureDays: number;
+  atMs: number;
+}
+
+export interface DoubleEntryLedgerItem {
+  entryId: string;
+  debitAccount: string;
+  creditAccount: string;
+  amountCents: number;
+  currency: "USD" | "USDC";
+  balanceAfterCents: number;
+  memo: string;
+  atMs: number;
+}
+
+export interface TreasuryAuditEntry {
+  atMs: number;
+  action: string;
+  accepted: boolean;
+  code?: string;
+  details: Record<string, unknown>;
+}
+
+export type TreasuryResult<T> =
+  | ({ ok: true; state: TreasuryState } & T)
+  | { ok: false; code: string; reason: string; state: TreasuryState };
+
+export class TreasuryEngine {
+  private readonly clock: Clock;
+  private readonly ageAuthority: AgeAuthority;
+  private state: TreasuryState;
+  private readonly holders = new Map<string, HolderPosition>();
+  private readonly cashflowHistory: CashflowMetrics[] = [];
+  private readonly payouts: PayoutDisbursementRecord[] = [];
+  private readonly assemblyVotes: AssemblyVoteRecord[] = [];
+  private readonly assemblyVoteIndex = new Set<string>();
+  private readonly ledgerEntries: DoubleEntryLedgerItem[] = [];
+  private readonly auditLog: TreasuryAuditEntry[] = [];
+  private offeringClosedAtMs: number | null = null;
+  private seq = 0;
+
+  constructor(opts: TreasuryEngineOptions = {}) {
+    this.clock = opts.clock ?? new RealClock();
+    this.ageAuthority = opts.ageAuthority ?? new AgeAuthority({ clock: this.clock });
+    this.state = opts.initialState ? { ...opts.initialState } : { ...initialTreasuryState };
+    if (!treasuryInv(this.state)) {
+      throw new Error("TreasuryEngine initialState violates corpTreasury invariants");
+    }
+  }
+
+  private nextId(prefix: string): string {
+    this.seq += 1;
+    return `${prefix}_${this.seq}`;
+  }
+
+  getState(): TreasuryState {
+    return { ...this.state };
+  }
+
+  verifyInvariants(): boolean {
+    return treasuryInv(this.state);
+  }
+
+  getHolder(holderId: string): HolderPosition | undefined {
+    const pos = this.holders.get(holderId);
+    return pos ? { ...pos } : undefined;
+  }
+
+  listHolders(): HolderPosition[] {
+    return [...this.holders.values()].map((h) => ({ ...h }));
+  }
+
+  getCashflowHistory(): readonly CashflowMetrics[] {
+    return this.cashflowHistory;
+  }
+
+  getPayouts(): readonly PayoutDisbursementRecord[] {
+    return this.payouts;
+  }
+
+  getAssemblyVotes(proposalId?: string): readonly AssemblyVoteRecord[] {
+    return proposalId ? this.assemblyVotes.filter((v) => v.proposalId === proposalId) : this.assemblyVotes;
+  }
+
+  getLedgerEntries(): readonly DoubleEntryLedgerItem[] {
+    return this.ledgerEntries;
+  }
+
+  getAuditLog(): readonly TreasuryAuditEntry[] {
+    return this.auditLog;
+  }
+
+  private recordAudit(action: string, accepted: boolean, details: Record<string, unknown>, code?: string): void {
+    this.auditLog.push({
+      atMs: this.clock.now(),
+      action,
+      accepted,
+      ...(code ? { code } : {}),
+      details,
+    });
+  }
+
+  private recordLedger(
+    debitAccount: string,
+    creditAccount: string,
+    amountCents: number,
+    currency: "USD" | "USDC",
+    memo: string,
+  ): void {
+    if (amountCents <= 0) return;
+    this.ledgerEntries.push({
+      entryId: this.nextId("tr_led"),
+      debitAccount,
+      creditAccount,
+      amountCents,
+      currency,
+      balanceAfterCents: this.state.cashCents,
+      memo,
+      atMs: this.clock.now(),
+    });
+  }
+
+  meterCashflow(
+    revenueCents: number,
+    infraCostCents: number,
+    activeMau: number,
+  ): TreasuryResult<{ metrics: CashflowMetrics }> {
+    const rev = Math.trunc(revenueCents);
+    const cost = Math.trunc(infraCostCents);
+    const mau = Math.trunc(activeMau);
+    const ev: TreasuryEvent = {
+      type: "meterCashflow",
+      revenueCents: rev,
+      infraCostCents: cost,
+      activeMau: mau,
+    };
+
+    if (!canMeterCashflow(this.state, rev, cost, mau) || !treasuryEnabled(this.state, ev)) {
+      const code = rev < 0 || cost < 0 || mau < 0 ? "INVALID_CASHFLOW_INPUT" : "INSOLVENCY_BLOCKED";
+      const reason =
+        code === "INVALID_CASHFLOW_INPUT"
+          ? "Revenue, infra cost, and active MAU must be non-negative."
+          : `Infra cost (${cost}c) exceeds available cash + revenue (${this.state.cashCents + rev}c).`;
+      this.recordAudit("meterCashflow", false, { revenueCents: rev, infraCostCents: cost, activeMau: mau }, code);
+      return { ok: false, code, reason, state: this.getState() };
+    }
+
+    this.state = stepTreasury(this.state, ev);
+    if (rev > 0) this.recordLedger("pbc_operating_cash", "operating_revenue", rev, "USD", "Metered operating revenue");
+    if (cost > 0) this.recordLedger("infra_cogs_expense", "pbc_operating_cash", cost, "USD", "Metered infra COGS");
+
+    const metrics: CashflowMetrics = {
+      revenueCents: rev,
+      infraCostCents: cost,
+      activeMau: mau,
+      netDeltaCents: rev - cost,
+      arpuCents: mau > 0 ? Math.trunc(rev / mau) : 0,
+      cogsPerMauCents: mau > 0 ? Math.trunc(cost / mau) : 0,
+      surplusPerMauCents: surplusPerMauCents(rev, cost, mau),
+      cashCents: this.state.cashCents,
+      atMs: this.clock.now(),
+    };
+    this.cashflowHistory.push(metrics);
+    this.recordAudit("meterCashflow", true, { ...metrics });
+    return { ok: true, state: this.getState(), metrics };
+  }
+
+  /**
+   * Spend from the DE PBC operating treasury subject to the 4-clause Perpetual Purpose Trust
+   * Golden Share veto (`purposeTrustClausesIntact`) and Board approval for `PbcCashDividend`.
+   */
+  spend(
+    amountCents: number,
+    spendKind: TreasurySpendKind,
+    optsOrMemo: string | TreasurySpendOptions = {},
+  ): TreasuryResult<{ spentCents: number }> {
+    const opts: TreasurySpendOptions = typeof optsOrMemo === "string" ? { memo: optsOrMemo } : optsOrMemo;
+    const memo = opts.memo ?? "";
+    const amount = Math.trunc(amountCents);
+    const clauses = opts.purposeTrustClauses ?? DEFAULT_PURPOSE_TRUST_CLAUSES;
+    const clausesOk = purposeTrustClausesIntact(
+      clauses.freeConsumerBelonging,
+      clauses.zeroPayToRank,
+      clauses.minorCommercialWallIntact,
+      clauses.zeroRawPiiSale,
+    );
+    const purposeTrustClear = (opts.purposeTrustClear ?? true) && clausesOk;
+    const boardApproved = opts.boardApproved ?? (spendKind !== "PbcCashDividend");
+
+    if (!purposeTrustClear) {
+      const reason =
+        "Perpetual Purpose Trust 4-clause Golden Share veto blocked treasury spend (belonging, zero pay-to-rank, minor commercial wall, or zero PII sale breached).";
+      this.recordAudit("spendTreasury", false, { amountCents: amount, spendKind, memo, clauses }, "PURPOSE_TRUST_VETO");
+      return { ok: false, code: "PURPOSE_TRUST_VETO", reason, state: this.getState() };
+    }
+
+    if (!pbcSpendAllowed(spendKind, boardApproved, purposeTrustClear)) {
+      const reason = "DE PBC cash dividend requires explicit PBC Board approval and clear Purpose Trust Golden Share.";
+      this.recordAudit(
+        "spendTreasury",
+        false,
+        { amountCents: amount, spendKind, boardApproved, purposeTrustClear, memo },
+        "PBC_BOARD_APPROVAL_REQUIRED",
+      );
+      return { ok: false, code: "PBC_BOARD_APPROVAL_REQUIRED", reason, state: this.getState() };
+    }
+
+    const ev: TreasuryEvent = {
+      type: "spendTreasury",
+      amountCents: amount,
+      spendKind,
+      boardApproved,
+      purposeTrustClear,
+    };
+    if (!canSpendTreasury(this.state, amount, spendKind, boardApproved, purposeTrustClear) || !treasuryEnabled(this.state, ev)) {
+      const code = amount <= 0 ? "INVALID_SPEND_AMOUNT" : "INSUFFICIENT_TREASURY_CASH";
+      const reason =
+        code === "INVALID_SPEND_AMOUNT"
+          ? "Spend amount must be positive."
+          : `Requested spend (${amount}c) exceeds treasury cash (${this.state.cashCents}c).`;
+      this.recordAudit("spendTreasury", false, { amountCents: amount, spendKind, memo }, code);
+      return { ok: false, code, reason, state: this.getState() };
+    }
+
+    this.state = stepTreasury(this.state, ev);
+    this.recordLedger(`spend_${spendKind.toLowerCase()}`, "pbc_operating_cash", amount, "USD", memo || spendKind);
+    this.recordAudit("spendTreasury", true, {
+      amountCents: amount,
+      spendKind,
+      boardApproved,
+      purposeTrustClear,
+      memo,
+      remainingCashCents: this.state.cashCents,
+    });
+    return { ok: true, state: this.getState(), spentCents: amount };
+  }
+
+  /**
+   * Minimal-Crypto Fiat-First disbursement rail (`StripeConnect | ACH | Tremendous`), with
+   * `IntlOssStablecoinOptIn` strictly gated to non-US open-source contractors with explicit opt-in.
+   */
+  disbursePayout(input: DisbursePayoutInput): TreasuryResult<{ payout: PayoutDisbursementRecord }> {
+    const ageCheck = this.ageAuthority.assertAdult(
+      {
+        personId: input.recipientId,
+        statedAge: input.recipientAge,
+        ...input.ageEvidence,
+      },
+      "Treasury payout",
+    );
+    if (!ageCheck.ok) {
+      this.recordAudit("disbursePayout", false, { recipientId: input.recipientId, rail: input.rail }, ageCheck.code);
+      return { ok: false, code: ageCheck.code, reason: ageCheck.reason, state: this.getState() };
+    }
+
+    const amount = Math.trunc(input.amountCents);
+    if (!payoutRailAllowed(input.isUsResident, input.isOssContractor, input.explicitOptIn, input.rail)) {
+      const reason =
+        "Minimal-Crypto rail policy: US residents and normal members always settle via fiat (StripeConnect, ACH, Tremendous); IntlOssStablecoinOptIn is strictly restricted to non-US OSS contractors with explicit opt-in.";
+      this.recordAudit(
+        "disbursePayout",
+        false,
+        {
+          recipientId: input.recipientId,
+          rail: input.rail,
+          isUsResident: input.isUsResident,
+          isOssContractor: input.isOssContractor,
+          explicitOptIn: input.explicitOptIn,
+        },
+        "CRYPTO_RAIL_PROHIBITED",
+      );
+      return { ok: false, code: "CRYPTO_RAIL_PROHIBITED", reason, state: this.getState() };
+    }
+
+    const ev: TreasuryEvent = {
+      type: "disbursePayout",
+      amountCents: amount,
+      rail: input.rail,
+      isUsResident: input.isUsResident,
+      isOssContractor: input.isOssContractor,
+      explicitOptIn: input.explicitOptIn,
+    };
+    if (
+      !canDisbursePayout(this.state, amount, input.rail, input.isUsResident, input.isOssContractor, input.explicitOptIn) ||
+      !treasuryEnabled(this.state, ev)
+    ) {
+      const code = amount <= 0 ? "INVALID_PAYOUT_AMOUNT" : "INSUFFICIENT_TREASURY_CASH";
+      const reason =
+        code === "INVALID_PAYOUT_AMOUNT"
+          ? "Payout amount must be positive."
+          : `Payout (${amount}c) exceeds available treasury cash (${this.state.cashCents}c).`;
+      this.recordAudit("disbursePayout", false, { recipientId: input.recipientId, amountCents: amount, rail: input.rail }, code);
+      return { ok: false, code, reason, state: this.getState() };
+    }
+
+    this.state = stepTreasury(this.state, ev);
+    const currency: "USD" | "USDC" = input.rail === "IntlOssStablecoinOptIn" ? "USDC" : "USD";
+    const payout: PayoutDisbursementRecord = {
+      payoutId: input.payoutId ?? this.nextId("tr_pay"),
+      recipientId: input.recipientId,
+      amountCents: amount,
+      rail: input.rail,
+      currency,
+      isUsResident: input.isUsResident,
+      isOssContractor: input.isOssContractor,
+      explicitOptIn: input.explicitOptIn,
+      memo: input.memo ?? "",
+      atMs: this.clock.now(),
+    };
+    this.payouts.push(payout);
+    this.recordLedger(
+      `payout_${input.rail.toLowerCase()}`,
+      "pbc_operating_cash",
+      amount,
+      currency,
+      input.memo || `Payout to ${input.recipientId}`,
+    );
+    this.recordAudit("disbursePayout", true, { payout });
+    return { ok: true, state: this.getState(), payout: { ...payout } };
+  }
+
+  /**
+   * Digital Member Assembly governance vote: 1-adult-1-vote, >= 60d tenure, verified IRL/work
+   * Sybil anchor, and hard 50 bps (0.5%) delegated vote weight cap.
+   */
+  castAssemblyVote(input: CastAssemblyVoteInput): TreasuryResult<{ vote: AssemblyVoteRecord }> {
+    const ageCheck = this.ageAuthority.assertAdult(
+      {
+        personId: input.voterId,
+        statedAge: input.voterAge,
+        ...input.ageEvidence,
+      },
+      "Digital Member Assembly vote",
+    );
+    if (!ageCheck.ok) {
+      this.recordAudit("castAssemblyVote", false, { proposalId: input.proposalId, voterId: input.voterId }, ageCheck.code);
+      return { ok: false, code: ageCheck.code, reason: ageCheck.reason, state: this.getState() };
+    }
+
+    const dedupKey = `${input.proposalId}::${input.voterId}`;
+    if (this.assemblyVoteIndex.has(dedupKey)) {
+      const reason = `Voter '${input.voterId}' has already voted on proposal '${input.proposalId}'.`;
+      this.recordAudit("castAssemblyVote", false, { proposalId: input.proposalId, voterId: input.voterId }, "ALREADY_VOTED");
+      return { ok: false, code: "ALREADY_VOTED", reason, state: this.getState() };
+    }
+
+    const tenureDays = Math.trunc(input.tenureDays);
+    const delegatedVoteBps = Math.trunc(input.delegatedVoteBps);
+
+    if (!assemblyVoterEligible(ageCheck.age, tenureDays, input.hasVerifiedIrlOrWork)) {
+      const code = tenureDays < minAssemblyTenureDays ? "TENURE_NOT_MET" : "SYBIL_ANCHOR_REQUIRED";
+      const reason =
+        code === "TENURE_NOT_MET"
+          ? `Assembly voting requires >= ${minAssemblyTenureDays} days tenure (got ${tenureDays}).`
+          : "Assembly voting requires a verified IRL check-in or contributor work record.";
+      this.recordAudit("castAssemblyVote", false, { proposalId: input.proposalId, voterId: input.voterId, tenureDays }, code);
+      return { ok: false, code, reason, state: this.getState() };
+    }
+
+    const ev: TreasuryEvent = {
+      type: "castAssemblyVote",
+      voterAge: ageCheck.age,
+      tenureDays,
+      hasVerifiedIrlOrWork: input.hasVerifiedIrlOrWork,
+      delegatedVoteBps,
+    };
+    if (
+      !canCastAssemblyVote(this.state, ageCheck.age, tenureDays, input.hasVerifiedIrlOrWork, delegatedVoteBps) ||
+      !treasuryEnabled(this.state, ev)
+    ) {
+      const reason = `Delegated vote weight (${delegatedVoteBps} bps) must be in [1, ${maxHumanVoteBps}] bps.`;
+      this.recordAudit(
+        "castAssemblyVote",
+        false,
+        { proposalId: input.proposalId, voterId: input.voterId, delegatedVoteBps },
+        "VOTE_CAP_EXCEEDED",
+      );
+      return { ok: false, code: "VOTE_CAP_EXCEEDED", reason, state: this.getState() };
+    }
+
+    this.state = stepTreasury(this.state, ev);
+    const vote: AssemblyVoteRecord = {
+      voteId: input.voteId ?? this.nextId("asm_vote"),
+      proposalId: input.proposalId,
+      voterId: input.voterId,
+      choice: input.choice,
+      delegatedVoteBps,
+      tenureDays,
+      atMs: this.clock.now(),
+    };
+    this.assemblyVoteIndex.add(dedupKey);
+    this.assemblyVotes.push(vote);
+    this.recordAudit("castAssemblyVote", true, { vote });
+    return { ok: true, state: this.getState(), vote: { ...vote } };
+  }
+
+  issueUnits(input: PoolUnitGrantInput): TreasuryResult<{ holder: HolderPosition }> {
+    const grantBps = Math.trunc(input.grantBps);
+    const ageCheck = this.ageAuthority.assertAdult(
+      {
+        personId: input.holderId,
+        statedAge: input.holderAge,
+        ...input.ageEvidence,
+      },
+      "Treasury ownership unit grant",
+    );
+    if (!ageCheck.ok) {
+      const code = ageCheck.code === "MINOR_EXCLUDED" ? "MINOR_OWNERSHIP_PROHIBITED" : ageCheck.code;
+      this.recordAudit("issuePoolUnits", false, { holderId: input.holderId, poolSide: input.poolSide }, code);
+      return { ok: false, code, reason: ageCheck.reason, state: this.getState() };
+    }
+
+    const existing = this.holders.get(input.holderId);
+    if (existing && existing.holderKind !== input.holderKind) {
+      const reason = `Holder '${input.holderId}' is registered as ${existing.holderKind}, not ${input.holderKind}.`;
+      this.recordAudit("issuePoolUnits", false, { holderId: input.holderId }, "HOLDER_KIND_MISMATCH");
+      return { ok: false, code: "HOLDER_KIND_MISMATCH", reason, state: this.getState() };
+    }
+
+    const resultingVoteBps = (existing?.totalVoteBps ?? 0) + grantBps;
+    if (!voteWeightAllowed(input.holderKind, resultingVoteBps)) {
+      const cap = input.holderKind === "HumanHolder" ? maxHumanVoteBps : maxEntityVoteBps;
+      const reason = `${input.holderKind} resulting vote weight (${resultingVoteBps} bps) exceeds cap (${cap} bps).`;
+      this.recordAudit("issuePoolUnits", false, { holderId: input.holderId, resultingVoteBps }, "VOTE_CAP_EXCEEDED");
+      return { ok: false, code: "VOTE_CAP_EXCEEDED", reason, state: this.getState() };
+    }
+
+    const ev: TreasuryEvent = {
+      type: "issuePoolUnits",
+      poolSide: input.poolSide,
+      holderKind: input.holderKind,
+      holderAge: ageCheck.age,
+      grantBps,
+      resultingVoteBps,
+    };
+    if (!canIssuePoolUnits(this.state, input.poolSide, input.holderKind, ageCheck.age, grantBps, resultingVoteBps)) {
+      const reason = `Pool issuance of ${grantBps} bps on ${input.poolSide} would exceed 50/50 cap (${maxPoolShareBps} bps).`;
+      this.recordAudit("issuePoolUnits", false, { holderId: input.holderId, resultingVoteBps }, "POOL_CAP_EXCEEDED");
+      return { ok: false, code: "POOL_CAP_EXCEEDED", reason, state: this.getState() };
+    }
+
+    this.state = stepTreasury(this.state, ev);
+    const updated: HolderPosition = {
+      holderId: input.holderId,
+      holderKind: input.holderKind,
+      patronPoolBps: (existing?.patronPoolBps ?? 0) + (input.poolSide === "PatronPool" ? grantBps : 0),
+      capitalPoolBps: (existing?.capitalPoolBps ?? 0) + (input.poolSide === "CapitalPool" ? grantBps : 0),
+      totalVoteBps: resultingVoteBps,
+    };
+    this.holders.set(input.holderId, updated);
+    this.recordAudit("issuePoolUnits", true, { holder: updated, poolSide: input.poolSide, grantBps });
+    return { ok: true, state: this.getState(), holder: { ...updated } };
+  }
+
+  startOffering(track: OfferingTrack): TreasuryResult<{ track: OfferingTrack }> {
+    if (track === "OfferingIdle") {
+      return { ok: false, code: "INVALID_OFFERING_TRACK", reason: "Cannot start OfferingIdle.", state: this.getState() };
+    }
+    if (!rule152ConcurrentAllowed(this.state.offering, track)) {
+      const reason = `SEC Rule 152 forbids starting ${track} while ${this.state.offering} is active.`;
+      this.recordAudit("startOffering", false, { active: this.state.offering, requested: track }, "RULE_152_CONCURRENT_OFFERING");
+      return { ok: false, code: "RULE_152_CONCURRENT_OFFERING", reason, state: this.getState() };
+    }
+    const ev: TreasuryEvent = { type: "startOffering", track };
+    if (!canStartOffering(this.state, track) || !treasuryEnabled(this.state, ev)) {
+      const reason = `SEC Rule 152 30-day cooldown must complete before starting ${track}.`;
+      this.recordAudit("startOffering", false, { requested: track, cooldownClear: this.state.cooldownClear }, "RULE_152_COOLDOWN_ACTIVE");
+      return { ok: false, code: "RULE_152_COOLDOWN_ACTIVE", reason, state: this.getState() };
+    }
+    this.state = stepTreasury(this.state, ev);
+    this.offeringClosedAtMs = null;
+    this.recordAudit("startOffering", true, { track });
+    return { ok: true, state: this.getState(), track };
+  }
+
+  closeOffering(): TreasuryResult<{ closedAtMs: number }> {
+    const ev: TreasuryEvent = { type: "closeOffering" };
+    if (!canCloseOffering(this.state) || !treasuryEnabled(this.state, ev)) {
+      const reason = "No active offering to close.";
+      this.recordAudit("closeOffering", false, {}, "NO_ACTIVE_OFFERING");
+      return { ok: false, code: "NO_ACTIVE_OFFERING", reason, state: this.getState() };
+    }
+    const previous = this.state.offering;
+    this.state = stepTreasury(this.state, ev);
+    this.offeringClosedAtMs = this.clock.now();
+    this.recordAudit("closeOffering", true, { closedTrack: previous, closedAtMs: this.offeringClosedAtMs });
+    return { ok: true, state: this.getState(), closedAtMs: this.offeringClosedAtMs };
+  }
+
+  completeCooldown(explicitElapsedDays?: number): TreasuryResult<{ elapsedDays: number }> {
+    const elapsedDays =
+      explicitElapsedDays !== undefined
+        ? Math.trunc(explicitElapsedDays)
+        : this.offeringClosedAtMs !== null
+          ? Math.floor(Math.max(0, this.clock.now() - this.offeringClosedAtMs) / DAY)
+          : 0;
+    const ev: TreasuryEvent = { type: "completeRule152Cooldown", elapsedDays };
+    if (!canCompleteRule152Cooldown(this.state, elapsedDays) || !treasuryEnabled(this.state, ev)) {
+      const code = this.state.offering !== "OfferingIdle" ? "OFFERING_STILL_ACTIVE" : "RULE_152_COOLDOWN_INCOMPLETE";
+      const reason =
+        code === "OFFERING_STILL_ACTIVE"
+          ? "Close the active offering before completing Rule 152 cooldown."
+          : `Elapsed days (${elapsedDays}) is below Rule 152 minimum cooldown (${rule152CooldownDays} days).`;
+      this.recordAudit("completeRule152Cooldown", false, { elapsedDays }, code);
+      return { ok: false, code, reason, state: this.getState() };
+    }
+    this.state = stepTreasury(this.state, ev);
+    this.recordAudit("completeRule152Cooldown", true, { elapsedDays });
+    return { ok: true, state: this.getState(), elapsedDays };
+  }
+
+  projectRunway(input: RunwayProjectionInput): RunwayProjection {
+    const asOfMs = this.clock.now();
+    const cash = this.state.cashCents;
+    const mau = this.state.mauCount;
+
+    const project = (
+      label: "bear" | "base" | "bull",
+      monthlyMauGrowthPct: number,
+      arpuMultiplier: number,
+      cogsMultiplier: number,
+    ): RunwayScenarioProjection => {
+      const effArpu = Math.round(input.arpuCents * arpuMultiplier);
+      const effCogs = Math.round(input.cogsPerMauCents * cogsMultiplier);
+      const unitMargin = effArpu - effCogs;
+      const month1Net = mau * unitMargin - Math.trunc(input.fixedMonthlyBurnCents);
+
+      let simCash = cash;
+      let simMau = mau;
+      let runwayMonths: number | null = null;
+      for (let m = 1; m <= 12; m += 1) {
+        if (m > 1) {
+          simMau = Math.max(0, Math.round(simMau * (1 + monthlyMauGrowthPct / 100)));
+        }
+        const net = simMau * unitMargin - Math.trunc(input.fixedMonthlyBurnCents);
+        simCash += net;
+        if (simCash <= 0 && runwayMonths === null) {
+          runwayMonths = m;
+        }
+      }
+
+      if (runwayMonths === null && month1Net < 0) {
+        runwayMonths = Math.max(1, Math.floor(cash / Math.abs(month1Net)));
+      }
+
+      return {
+        label,
+        monthlyMauGrowthPct,
+        monthlyNetCents: month1Net,
+        selfSustaining: month1Net >= 0 && simCash > 0,
+        runwayMonths: month1Net >= 0 && simCash > 0 ? null : runwayMonths,
+        projectedCash12mCents: simCash,
+      };
+    };
+
+    return {
+      asOfMs,
+      currentCashCents: cash,
+      currentMau: mau,
+      bear: project("bear", input.bearGrowthPct ?? -5, 0.85, 1.15),
+      base: project("base", input.baseGrowthPct ?? 8, 1.0, 1.0),
+      bull: project("bull", input.bullGrowthPct ?? 20, 1.15, 0.9),
+    };
+  }
+}
+
+/** Env-bound client for `/mock/corp/treasury/*` (`CORP_TREASURY_BASE_URL`). */
+export class TreasuryHttpClient {
+  private readonly opts: CorpHttpClientOptions;
+
+  constructor(opts: CorpHttpClientOptions = {}) {
+    this.opts = opts;
+  }
+
+  listAccounts(pagination?: CorpPaginationParams): Promise<CorpHttpResponse> {
+    return corpServiceRequest("treasury", this.opts, "GET", "/accounts", undefined, pagination);
+  }
+
+  createTransfer(
+    payload: {
+      recipientId: string;
+      recipientKind: "contractor" | "member" | "vendor";
+      recipientCountry: string;
+      rail: "stripe_connect_express" | "ach" | "mercury_treasury" | "intl_oss_stablecoin_opt_in";
+      amountCents: number;
+      contractorOptIn?: boolean;
+      ossBounty?: boolean;
+      memo?: string;
+    },
+    reqOpts?: CorpRequestOptions,
+  ): Promise<CorpHttpResponse> {
+    return corpServiceRequest("treasury", this.opts, "POST", "/transfers", payload, reqOpts);
+  }
+
+  listTransfers(pagination?: CorpPaginationParams): Promise<CorpHttpResponse> {
+    return corpServiceRequest("treasury", this.opts, "GET", "/transfers", undefined, pagination);
+  }
+
+  postLedgerEntry(
+    payload:
+      | { amountCents: number; memo?: string }
+      | {
+          kind: string;
+          lines: readonly { account: string; debitCents: number; creditCents: number }[];
+          memo?: string;
+        },
+    reqOpts?: CorpRequestOptions,
+  ): Promise<CorpHttpResponse> {
+    return corpServiceRequest("treasury", this.opts, "POST", "/ledger/entries", payload as Record<string, unknown>, reqOpts);
+  }
+
+  getLedger(pagination?: CorpPaginationParams): Promise<CorpHttpResponse> {
+    return corpServiceRequest("treasury", this.opts, "GET", "/ledger", undefined, pagination);
+  }
+
+  createAssemblyProposal(payload: { title: string; summary?: string }, reqOpts?: CorpRequestOptions): Promise<CorpHttpResponse> {
+    return corpServiceRequest("treasury", this.opts, "POST", "/assembly/proposals", payload, reqOpts);
+  }
+
+  listAssemblyProposals(pagination?: CorpPaginationParams): Promise<CorpHttpResponse> {
+    return corpServiceRequest("treasury", this.opts, "GET", "/assembly/proposals", undefined, pagination);
+  }
+
+  castAssemblyVote(
+    proposalId: string,
+    payload: { memberId: string; memberAge: number; weightBps?: number; choice: "yes" | "no" | "abstain" },
+    reqOpts?: CorpRequestOptions,
+  ): Promise<CorpHttpResponse> {
+    return corpServiceRequest(
+      "treasury",
+      this.opts,
+      "POST",
+      `/assembly/proposals/${encodeURIComponent(proposalId)}/vote`,
+      payload,
+      reqOpts,
+    );
+  }
+
+  openOffering(
+    payload: { offeringType: "reg_d_506b" | "reg_d_506c" | "reg_cf" | "reg_a_plus"; title?: string },
+    reqOpts?: CorpRequestOptions,
+  ): Promise<CorpHttpResponse> {
+    return corpServiceRequest("treasury", this.opts, "POST", "/offerings", payload, reqOpts);
+  }
+
+  listOfferings(pagination?: CorpPaginationParams): Promise<CorpHttpResponse> {
+    return corpServiceRequest("treasury", this.opts, "GET", "/offerings", undefined, pagination);
+  }
+
+  closeOffering(offeringId: string, reqOpts?: CorpRequestOptions): Promise<CorpHttpResponse> {
+    return corpServiceRequest("treasury", this.opts, "POST", `/offerings/${encodeURIComponent(offeringId)}/close`, {}, reqOpts);
+  }
+
+  registerW9(
+    payload: { recipientId: string; legalName: string; tinLast4: string },
+    reqOpts?: CorpRequestOptions,
+  ): Promise<CorpHttpResponse> {
+    return corpServiceRequest("treasury", this.opts, "POST", "/tax/w9", payload, reqOpts);
+  }
+
+  get1099NecReport(): Promise<CorpHttpResponse> {
+    return corpServiceRequest("treasury", this.opts, "GET", "/tax/1099-nec");
+  }
+}

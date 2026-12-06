@@ -123,48 +123,69 @@ describe("proof payout anti-fraud gate", () => {
     expect(after?.status).toBe("paid");
   });
 
-  // The task tier is the spend-authorization tier, not the anti-fraud
-  // vesting tier. A wage payout is a contractor payout (vesting tier 4),
-  // so the $20 lifetime cap for consumer referral bonuses (spec
-  // marketingPolicy: tiers below 4) must not block it.
-  test("tier-1 wage payout above the consumer bonus cap still pays", async () => {
+  // Tier 1-3 tasks must NEVER bypass anti-fraud vesting holds or the $20 consumer lifetime cap;
+  // only Tier 4 contractor/wage tasks are exempt from the consumer referral lifetime cap.
+  test("tier-1 payout enforces the $20 consumer lifetime cap and D7/D14 vesting hold (no tier: 4 bypass)", async () => {
     const { store, engine, task } = await setupWorker("postpaid", "approved", {
       tier: 1,
       amountCents: 2_500,
     });
     const res = await engine.submitAndEvaluateProof({ taskId: task.id, ...inventedProof });
     expect(res.approved).toBe(true);
-    expect(res.payoutAuthorized).toBe(true);
+    expect(res.payoutAuthorized).toBe(false);
+    expect(res.payoutError ?? "").toContain("lifetime_person_cap_exceeded_2000c");
     const after = await store.getTask(task.id);
-    expect(after?.status).toBe("paid");
+    expect(after?.status).not.toBe("paid");
   });
 
-  test("tier-3 wage payout of 33,000 cents still pays", async () => {
-    const { store, engine, task } = await setupWorker("postpaid", "approved", {
+  test("tier-3 payout above $20 consumer cap is blocked while tier-4 contractor wage pays", async () => {
+    const t3 = await setupWorker("postpaid", "approved", {
       tier: 3,
       amountCents: 33_000,
     });
-    const res = await engine.submitAndEvaluateProof({ taskId: task.id, ...inventedProof });
-    expect(res.approved).toBe(true);
-    expect(res.payoutAuthorized).toBe(true);
-    const after = await store.getTask(task.id);
-    expect(after?.status).toBe("paid");
+    const t3Res = await t3.engine.submitAndEvaluateProof({ taskId: t3.task.id, ...inventedProof });
+    expect(t3Res.approved).toBe(true);
+    expect(t3Res.payoutAuthorized).toBe(false);
+    expect(t3Res.payoutError ?? "").toContain("lifetime_person_cap_exceeded_2000c");
+    expect((await t3.store.getTask(t3.task.id))?.status).not.toBe("paid");
+
+    const t4 = await setupWorker("postpaid", "approved", {
+      tier: 4,
+      amountCents: 33_000,
+    });
+    const t4Res = await t4.engine.submitAndEvaluateProof({ taskId: t4.task.id, ...inventedProof });
+    expect(t4Res.approved).toBe(true);
+    expect(t4Res.payoutAuthorized).toBe(true);
+    expect((await t4.store.getTask(t4.task.id))?.status).toBe("paid");
   });
 
-  test("prior consumer-bonus lifetime total does not cap a wage payout", async () => {
-    const { store, engine, task } = await setupWorker("postpaid", "approved", {
+  test("prior consumer-bonus lifetime total enforces the $20 cap on tier-1..3 tasks but not tier-4 contractor wages", async () => {
+    const t1 = await setupWorker("postpaid", "approved", {
       tier: 1,
+      amountCents: 1_500,
+      extraClaims: [
+        { amountCents: 1_000, status: "approved" },
+        { amountCents: 500, status: "vesting" },
+      ],
+    });
+    const t1Res = await t1.engine.submitAndEvaluateProof({ taskId: t1.task.id, ...inventedProof });
+    expect(t1Res.approved).toBe(true);
+    expect(t1Res.payoutAuthorized).toBe(false);
+    expect(t1Res.payoutError ?? "").toContain("lifetime_person_cap_exceeded_2000c");
+    expect((await t1.store.getTask(t1.task.id))?.status).not.toBe("paid");
+
+    const t4 = await setupWorker("postpaid", "approved", {
+      tier: 4,
       amountCents: 2_500,
       extraClaims: [
         { amountCents: 3_000, status: "approved" },
         { amountCents: 2_000, status: "vesting" },
       ],
     });
-    const res = await engine.submitAndEvaluateProof({ taskId: task.id, ...inventedProof });
-    expect(res.approved).toBe(true);
-    expect(res.payoutAuthorized).toBe(true);
-    const after = await store.getTask(task.id);
-    expect(after?.status).toBe("paid");
+    const t4Res = await t4.engine.submitAndEvaluateProof({ taskId: t4.task.id, ...inventedProof });
+    expect(t4Res.approved).toBe(true);
+    expect(t4Res.payoutAuthorized).toBe(true);
+    expect((await t4.store.getTask(t4.task.id))?.status).toBe("paid");
   });
 
   test("worker over the W-9 annual threshold requires W-9 verification before paying", async () => {

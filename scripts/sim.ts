@@ -83,9 +83,11 @@ const BLOCKS: Record<string, (b: Block, o: Opts) => Promise<void>> = {
   marketing: async (b, o) => (await import("./sim/marketing.ts")).marketingBlock(b, o),
   journeys: async (b, o) => (await import("./sim/journeys.ts")).journeysBlock(b, o),
   "full-app": async (b, o) => (await import("./sim/full-app.ts")).fullAppBlock(b, o),
+  corp: async (b, o) => (await import("./sim/corp.ts")).corpBlock(b, o),
+  "age-liar": async (b, o) => (await import("./sim/corp.ts")).ageLiarBlock(b, o),
   capital: async (b, o) => (await import("./sim/capital.ts")).capitalBlock(b, o),
 };
-const DEFAULT = ["evals", "onboard", "network", "matching", "slop", "relay", "peon", "peon-seats", "exchange", "fallback", "friends", "meetup", "clef", "five-city", "safety", "ops", "pipeline", "pipeline-slop", "audit", "marketing", "journeys", "full-app"];
+const DEFAULT = ["evals", "onboard", "network", "matching", "slop", "relay", "peon", "peon-seats", "exchange", "fallback", "friends", "meetup", "clef", "five-city", "safety", "ops", "pipeline", "pipeline-slop", "audit", "marketing", "journeys", "full-app", "corp", "age-liar"];
 const DISPATCH_WEIGHT: Readonly<Record<string, number>> = {
   capital: 100,
   "matching:ntwrk": 95,
@@ -106,7 +108,9 @@ const DISPATCH_WEIGHT: Readonly<Record<string, number>> = {
   "five-city": 25,
   "full-app": 24,
   marketing: 22,
+  corp: 20,
   onboard: 20,
+  "age-liar": 15,
   relay: 15,
   "peon-seats": 12,
   exchange: 12,

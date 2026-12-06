@@ -202,7 +202,21 @@ export interface ClientOptions {
 export const OPENAI_PRICES: Record<string, { input: number; cachedInput: number; cacheWrite: number; output: number }> = {
   "gpt-6-luna": { input: 0.10, cachedInput: 0.01, cacheWrite: 0.125, output: 0.50 },
   "gpt-6.1-sol": { input: 2.00, cachedInput: 0.10, cacheWrite: 2.50, output: 10.00 },
+  // Amortized self-hosted open-weight inference estimates (USD per 1M tokens).
+  "qwen3-32b-open": { input: 0.04, cachedInput: 0.01, cacheWrite: 0.05, output: 0.12 },
+  "qwen3-32b": { input: 0.04, cachedInput: 0.01, cacheWrite: 0.05, output: 0.12 },
+  "llama-3.3-70b-instruct": { input: 0.06, cachedInput: 0.015, cacheWrite: 0.075, output: 0.18 },
+  "deepseek-r1-distill-32b": { input: 0.04, cachedInput: 0.01, cacheWrite: 0.05, output: 0.12 },
+  "gemma-3-27b-it": { input: 0.03, cachedInput: 0.008, cacheWrite: 0.04, output: 0.09 },
 };
+
+/** Frontier models permitted for minor-safety review judgments (never downgraded to self-hosted). */
+export const FRONTIER_REVIEW_MODELS: ReadonlySet<string> = new Set(["gpt-6-luna", "gpt-6.1-sol"]);
+
+export function isFrontierReviewModel(model: string | undefined | null): boolean {
+  if (typeof model !== "string" || !model.trim()) return false;
+  return FRONTIER_REVIEW_MODELS.has(normalizeModelId(model));
+}
 
 /** Base model id for pricing: lowercased, without a provider prefix or a dated snapshot suffix. */
 export function normalizeModelId(model: string): string {
@@ -603,6 +617,43 @@ function canonicalJson(v: unknown): string {
 export const DEFAULT_SURPLUS_BASE_URL = "https://api.surplusintelligence.ai/v1";
 export const DEFAULT_OPENAI_BASE_URL = "https://api.openai.com/v1";
 
+export type LlmBaseUrlEnv = DevLoopbackEnv & {
+  LLM_SELF_HOSTED_ALLOWLIST?: string;
+};
+
+const BLOCKED_SELF_HOSTED_HOST_RE = /^(?:0\.0\.0\.0|169\.254\.\d{1,3}\.\d{1,3}|\[?::\]?|\[?fe80:)/i;
+
+/**
+ * Parse comma- or whitespace-separated host entries from `LLM_SELF_HOSTED_ALLOWLIST`.
+ * Wildcards, schemes, paths, credentials, and link-local/metadata addresses are rejected.
+ */
+export function parseSelfHostedAllowlist(raw: string | undefined): Set<string> {
+  const out = new Set<string>();
+  if (!raw) return out;
+  for (const part of raw.split(/[\s,]+/)) {
+    const entry = part.trim().toLowerCase();
+    if (!entry || entry.includes("*") || entry.includes("/") || entry.includes("@") || entry.includes("?") || entry.includes("#")) continue;
+    if (BLOCKED_SELF_HOSTED_HOST_RE.test(entry)) continue;
+    out.add(entry);
+  }
+  return out;
+}
+
+function isSelfHostedAllowed(parsed: URL, env: LlmBaseUrlEnv): boolean {
+  const allowlist = parseSelfHostedAllowlist(env.LLM_SELF_HOSTED_ALLOWLIST);
+  if (allowlist.size === 0) return false;
+  const hostname = parsed.hostname.toLowerCase();
+  const host = parsed.host.toLowerCase();
+  if (BLOCKED_SELF_HOSTED_HOST_RE.test(hostname)) return false;
+  if (parsed.protocol === "https:") {
+    return allowlist.has(host) || (parsed.port === "" && allowlist.has(hostname));
+  }
+  if (parsed.protocol === "http:" && isLoopbackHostname(hostname) && llmLoopbackAllowed(env)) {
+    return allowlist.has(host) || allowlist.has(hostname);
+  }
+  return false;
+}
+
 function llmLoopbackAllowed(env: DevLoopbackEnv): boolean {
   if (isDevLoopbackAllowed(env)) return true;
   const deployedValues = [env.PLATFORM_ENV, env.MARKETING_ENV, env.NETWORK_ENV, env.NODE_ENV]
@@ -621,14 +672,15 @@ function llmLoopbackAllowed(env: DevLoopbackEnv): boolean {
 }
 
 /**
- * Validate an env-supplied LLM base URL override (`SURPLUS_BASE_URL` / `OPENAI_BASE_URL`).
- * Allows only the default HTTPS host (default port, no credentials/query/hash) or a loopback
- * twin URL in dev/test environments. Any other host or scheme falls back to `defaultUrl`.
+ * Validate an env-supplied LLM base URL override (`SURPLUS_BASE_URL` / `OPENAI_BASE_URL` / `SELF_HOSTED_LLM_BASE_URL`).
+ * Allows only the default HTTPS host (default port, no credentials/query/hash), an opt-in allowlisted
+ * HTTPS host from `LLM_SELF_HOSTED_ALLOWLIST`, or a loopback twin URL in dev/test environments.
+ * Any other host or scheme falls back to `defaultUrl`.
  */
 export function resolveLlmBaseUrl(
   override: string | undefined,
   defaultUrl: string,
-  env: DevLoopbackEnv = process.env,
+  env: LlmBaseUrlEnv = process.env,
 ): string {
   const trimmed = override?.trim();
   if (!trimmed) return defaultUrl;
@@ -642,12 +694,17 @@ export function resolveLlmBaseUrl(
     return defaultUrl;
   }
   const normalized = parsed.href.replace(/\/+$/, "");
-  const defaultHost = new URL(defaultUrl).hostname.toLowerCase();
-  if (
-    parsed.protocol === "https:" &&
-    parsed.port === "" &&
-    parsed.hostname.toLowerCase() === defaultHost
-  ) {
+  if (defaultUrl) {
+    const defaultHost = new URL(defaultUrl).hostname.toLowerCase();
+    if (
+      parsed.protocol === "https:" &&
+      parsed.port === "" &&
+      parsed.hostname.toLowerCase() === defaultHost
+    ) {
+      return normalized;
+    }
+  }
+  if (isSelfHostedAllowed(parsed, env)) {
     return normalized;
   }
   if (
@@ -707,8 +764,14 @@ export class OpenAILLM implements LLM {
   }
 }
 
-export type Provider = "openai" | "surplus";
-export const PROVIDERS: readonly Provider[] = ["surplus", "openai"];
+export type Provider = "openai" | "surplus" | "self_hosted";
+export const PROVIDERS: readonly Provider[] = ["surplus", "openai", "self_hosted"];
+export const FRONTIER_PROVIDERS: readonly Provider[] = ["surplus", "openai"];
+
+export function isFrontierProvider(name: Provider | string | undefined | null): boolean {
+  const p = providerOf(name);
+  return p === "surplus" || p === "openai";
+}
 
 /** Validate a provider name case-insensitively ("Surplus" -> "surplus"). Throws on anything unknown. */
 export function parseProvider(name: string | undefined | null): Provider {
@@ -733,11 +796,18 @@ export function cloudflareAiToken(env: Record<string, string | undefined> = proc
 /**
  * Endpoints with a key for a provider, in the order to try them. "surplus" is Surplus, then OpenAI:
  * OpenAI is used alone when SURPLUS_API_KEY is unset, and as the fallback on 429 / 5xx / timeouts.
- * Provider names are
- * validated case-insensitively; unknown names throw.
+ * "self_hosted" is opt-in and requires an allowlisted base URL (via `LLM_SELF_HOSTED_ALLOWLIST` or
+ * dev loopback) and `SELF_HOSTED_LLM_API_KEY`.
+ * Provider names are validated case-insensitively; unknown names throw.
  */
 export function endpointsFor(providerName: Provider | string, env: Record<string, string | undefined> = process.env): Endpoint[] {
   const provider = parseProvider(providerName);
+  if (provider === "self_hosted") {
+    const rawBaseUrl = env.SELF_HOSTED_LLM_BASE_URL ?? env.LLM_SELF_HOSTED_BASE_URL;
+    const baseUrl = resolveLlmBaseUrl(rawBaseUrl, "", env);
+    const apiKey = (env.SELF_HOSTED_LLM_API_KEY ?? env.LLM_SELF_HOSTED_API_KEY)?.trim() ?? "";
+    return baseUrl && apiKey ? [{ baseUrl, apiKey }] : [];
+  }
   const surplus = { baseUrl: resolveLlmBaseUrl(env.SURPLUS_BASE_URL, DEFAULT_SURPLUS_BASE_URL, env), apiKey: env.SURPLUS_API_KEY?.trim() ?? "" };
   const openai = { baseUrl: resolveLlmBaseUrl(env.OPENAI_BASE_URL, DEFAULT_OPENAI_BASE_URL, env), apiKey: env.OPENAI_API_KEY?.trim() ?? "" };
   const order = provider === "surplus" ? [surplus, openai] : [openai];
@@ -763,7 +833,9 @@ export function llmFor(providerName: Provider | string, model: string, hooks: Cl
   if (!first) {
     throw new Error(provider === "surplus"
       ? "SURPLUS_API_KEY or OPENAI_API_KEY missing (see .env.example)"
-      : `${provider.toUpperCase()}_API_KEY missing (see .env.example)`);
+      : provider === "self_hosted"
+        ? "SELF_HOSTED_LLM_BASE_URL (allowlisted via LLM_SELF_HOSTED_ALLOWLIST) and SELF_HOSTED_LLM_API_KEY missing"
+        : `${provider.toUpperCase()}_API_KEY missing (see .env.example)`);
   }
   return new OpenAILLM(first.apiKey, model, first.baseUrl, hooks, fallbacks);
 }
@@ -780,6 +852,22 @@ export const judgeModelOf = (env: Record<string, string | undefined>): string =>
 export function judgeLLM(hooks: ClientOptions = {}): LLM {
   const env = hooks.env ?? process.env;
   return llmFor(parseProvider(env.JUDGE_PROVIDER || DEFAULT_PROVIDER), judgeModelOf(env), hooks);
+}
+
+/**
+ * Frontier-locked Judge LLM for minor-safety rubric judgments.
+ * Never uses `self_hosted` or a non-frontier model even if `JUDGE_PROVIDER` / `JUDGE_MODEL` is overridden.
+ */
+export function frontierJudgeLLM(hooks: ClientOptions = {}, env: Record<string, string | undefined> = process.env): LLM {
+  const configuredProvider = parseProvider(env.JUDGE_PROVIDER || DEFAULT_PROVIDER);
+  const provider: Provider = isFrontierProvider(configuredProvider) ? configuredProvider : DEFAULT_PROVIDER;
+  const configuredModel = judgeModelOf(env);
+  const model = isFrontierReviewModel(configuredModel) ? configuredModel : DEFAULT_MODEL;
+  const [first, ...fallbacks] = endpointsFor(provider, env);
+  if (!first) {
+    throw new Error("SURPLUS_API_KEY or OPENAI_API_KEY missing for frontier minor-safety review judge");
+  }
+  return new OpenAILLM(first.apiKey, model, first.baseUrl, hooks, fallbacks);
 }
 
 /** Recommender LLM (engine judge for top-K configurations) per .env (RECOMMENDER_PROVIDER / RECOMMENDER_MODEL), default Surplus gpt-6-luna. */

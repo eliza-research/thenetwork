@@ -373,6 +373,7 @@ export interface AccountHooks {
   onStop?(ctx: Omit<MemberHookContext, "memberId"> & { memberId?: string }): Promise<void> | void;
   onForget?(ctx: MemberHookContext, reason: MemberForgetReason): Promise<void> | void;
   onEraseAccount?(personId: string): Promise<void> | void;
+  onPersonErased?: (personId: string) => Promise<void> | void;
   onExport?(ctx: MemberHookContext): Promise<unknown> | unknown;
   onAgeLowered?(ctx: { personId: string; age: number }): Promise<void> | void;
   profileAges?(text: string): number[];
@@ -582,7 +583,14 @@ export class Accounts {
   private readonly memReliabilityByPerson = new Map<string, StoredMemberReliability>();
   constructor(
     readonly store: PeopleStore,
-    private readonly opts: { hashKey: string; now?: () => number; hooks?: AccountHooks; apps: (id: AppId) => AppInfo; sql?: SQL },
+    private readonly opts: {
+      hashKey: string;
+      now?: () => number;
+      hooks?: AccountHooks;
+      apps: (id: AppId) => AppInfo;
+      sql?: SQL;
+      onPersonErased?: (personId: string) => Promise<void> | void;
+    },
   ) {}
   private now() { return (this.opts.now ?? Date.now)(); }
   private get hooks() { return this.opts.hooks ?? {}; }
@@ -672,6 +680,10 @@ export class Accounts {
 
   private async runEraseHooks(personId: string): Promise<void> {
     await this.hooks.onEraseAccount?.(personId);
+    await this.hooks.onPersonErased?.(personId);
+    if (this.opts.onPersonErased && this.opts.onPersonErased !== this.hooks.onPersonErased) {
+      await this.opts.onPersonErased(personId);
+    }
     for (const fn of this.eraseListeners) {
       await Promise.resolve().then(() => fn(personId)).catch(() => {});
     }

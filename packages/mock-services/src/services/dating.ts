@@ -1,3 +1,4 @@
+import { ADULT_AGE } from "@thenetwork/core";
 import {
   jsonResponse,
   parseJsonBody,
@@ -173,7 +174,7 @@ export async function processDatingChatTurn(
   let reply: SeedDatingMatch["messages"][number] | null = null;
   const webhookIds: string[] = [];
 
-  if (autoReply && profile && profile.age >= 18) {
+  if (autoReply && profile && profile.age >= ADULT_AGE) {
     const agentTurns = match.messages.filter((m) => m.sender === "agent").length;
     const decision = deterministicProspectReply(profile, citizen, app, text, agentTurns);
     if (decision.shouldUnmatch) {

@@ -1,4 +1,4 @@
-import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from "node:crypto";
+import { createCipheriv, createDecipheriv, createHash, hkdfSync, randomBytes } from "node:crypto";
 import type { Clock } from "../clock.ts";
 import type { SQL } from "../runtime/postgres.ts";
 import type { DekResolution, DekSubject, TrajectoryKeyRing } from "./types.ts";
@@ -10,6 +10,10 @@ const DEK_BYTES = 32;
 const KEK_INFO = Buffer.from("thenetwork-trajectory-kek-v1");
 const SYS_KEY_PREFIX = "sys:";
 const PERSON_KEY_PREFIX = "person:";
+
+export function trajectoryTombstoneHash(personId: string): string {
+  return createHash("sha256").update(personId.trim().toLowerCase(), "utf8").digest("hex");
+}
 
 export function deriveMasterKek(masterKey: string): Buffer {
   if (Buffer.byteLength(masterKey, "utf8") < MIN_MASTER_KEY_BYTES) {
@@ -89,7 +93,8 @@ export class MemoryTrajectoryKeyRing implements TrajectoryKeyRing {
       const dekRef = `${SYS_KEY_PREFIX}${subject.dayKey}`;
       return { dekRef, key: deriveSystemDayKey(this.kek, subject.dayKey) };
     }
-    if (this.shredded.has(subject.personId)) return "redacted";
+    const hash = trajectoryTombstoneHash(subject.personId);
+    if (this.shredded.has(hash)) return "redacted";
     let entry = this.wrappedDeks.get(subject.personId);
     if (!entry) {
       const dek = randomBytes(DEK_BYTES);
@@ -110,15 +115,21 @@ export class MemoryTrajectoryKeyRing implements TrajectoryKeyRing {
       return dayKey ? deriveSystemDayKey(this.kek, dayKey) : undefined;
     }
     const parsed = parsePersonRef(dekRef);
-    if (!parsed || this.shredded.has(parsed.personId)) return undefined;
+    if (!parsed || this.shredded.has(trajectoryTombstoneHash(parsed.personId))) return undefined;
     const entry = this.wrappedDeks.get(parsed.personId);
     if (!entry || entry.version !== parsed.version) return undefined;
     return unwrapDek(entry.wrapped, this.kek, parsed.personId);
   }
 
   async shredPerson(personId: string): Promise<void> {
+    const existing = this.wrappedDeks.get(personId);
+    if (existing) existing.wrapped.fill(0);
     this.wrappedDeks.delete(personId);
-    this.shredded.add(personId);
+    this.shredded.add(trajectoryTombstoneHash(personId));
+  }
+
+  isShredded(personId: string): boolean {
+    return this.shredded.has(trajectoryTombstoneHash(personId));
   }
 
   hasPersonDek(personId: string): boolean {
@@ -130,11 +141,33 @@ export class PgTrajectoryKeyRing implements TrajectoryKeyRing {
   private readonly sql: SQL;
   private readonly kek: Buffer;
   private readonly clock: Clock;
+  private readonly shredded = new Set<string>();
 
   constructor(options: { sql: SQL; masterKey: string; clock: Clock }) {
     this.sql = options.sql;
     this.kek = deriveMasterKek(options.masterKey);
     this.clock = options.clock;
+  }
+
+  private async isTombstoned(personId: string): Promise<boolean> {
+    const hash = trajectoryTombstoneHash(personId);
+    if (this.shredded.has(hash)) return true;
+    try {
+      const rows = await this.sql<{ hit: number }[]>`
+        select 1 as hit from analytics.trajectory_dek_tombstones
+        where person_id_hash = ${hash} limit 1`;
+      if (rows.length > 0) {
+        this.shredded.add(hash);
+        return true;
+      }
+    } catch (err) {
+      if ((err as { code?: string })?.code !== "42P01") throw err;
+    }
+    return false;
+  }
+
+  async isShredded(personId: string): Promise<boolean> {
+    return this.isTombstoned(personId);
   }
 
   async getOrCreateDek(subject: DekSubject): Promise<DekResolution> {
@@ -143,6 +176,7 @@ export class PgTrajectoryKeyRing implements TrajectoryKeyRing {
       const dekRef = `${SYS_KEY_PREFIX}${subject.dayKey}`;
       return { dekRef, key: deriveSystemDayKey(this.kek, subject.dayKey) };
     }
+    if (await this.isTombstoned(subject.personId)) return "redacted";
     const existing = await this.sql<{ key_version: number; wrapped_dek: Uint8Array }[]>`
       select key_version, wrapped_dek from analytics.trajectory_deks where person_id = ${subject.personId}::uuid`;
     const found = existing[0];
@@ -160,10 +194,16 @@ export class PgTrajectoryKeyRing implements TrajectoryKeyRing {
       on conflict (person_id) do nothing
       returning key_version, wrapped_dek`;
     if (inserted.length === 1) {
+      if (await this.isTombstoned(subject.personId)) {
+        freshDek.fill(0);
+        await this.sql`delete from analytics.trajectory_deks where person_id = ${subject.personId}::uuid`;
+        return "redacted";
+      }
       const version = Number(inserted[0]!.key_version);
       return { dekRef: `${PERSON_KEY_PREFIX}${subject.personId}:v${version}`, key: freshDek };
     }
     freshDek.fill(0);
+    if (await this.isTombstoned(subject.personId)) return "redacted";
     const raced = await this.sql<{ key_version: number; wrapped_dek: Uint8Array }[]>`
       select key_version, wrapped_dek from analytics.trajectory_deks where person_id = ${subject.personId}::uuid`;
     const row = raced[0];
@@ -181,6 +221,7 @@ export class PgTrajectoryKeyRing implements TrajectoryKeyRing {
     }
     const parsed = parsePersonRef(dekRef);
     if (!parsed) return undefined;
+    if (await this.isTombstoned(parsed.personId)) return undefined;
     const rows = await this.sql<{ key_version: number; wrapped_dek: Uint8Array }[]>`
       select key_version, wrapped_dek from analytics.trajectory_deks
       where person_id = ${parsed.personId}::uuid and key_version = ${parsed.version}`;
@@ -190,6 +231,17 @@ export class PgTrajectoryKeyRing implements TrajectoryKeyRing {
   }
 
   async shredPerson(personId: string): Promise<void> {
+    const hash = trajectoryTombstoneHash(personId);
+    this.shredded.add(hash);
+    const shreddedAt = new Date(this.clock.now());
+    try {
+      await this.sql`
+        insert into analytics.trajectory_dek_tombstones (person_id_hash, shredded_at)
+        values (${hash}, ${shreddedAt})
+        on conflict (person_id_hash) do nothing`;
+    } catch (err) {
+      if ((err as { code?: string })?.code !== "42P01") throw err;
+    }
     await this.sql`delete from analytics.trajectory_deks where person_id = ${personId}::uuid`;
   }
 }
