@@ -7744,6 +7744,9 @@ export class ConsentNetwork implements NetworkUnderTest {
       const answer = consentOf(body).answer;
       if ((answer === "yes" || answer === "no") && !inviteVouchEvidence(body)) return false;
     }
+    // An answer to the pending meeting feedback question wins over the open +1 draft when the feedback handler
+    // reads it as feedback. Vouch evidence stays private.
+    if (competing === "feedback" && classify(body).kind === "feedback_like" && !inviteVouchEvidence(body)) return false;
     return true;
   }
 
