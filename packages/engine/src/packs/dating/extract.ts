@@ -442,7 +442,7 @@ function readSeeks(t0: string, asked?: OnboardField): SeekReading {
     }
     for (const m of all(/\b(?:cis(?:gender)? only|only cis(?:gender)?|(?:no|not into|not open to|not interested in|rather not date|(?:don'?t|wouldn'?t|won'?t) date) trans(?:gender)?(?: people| folks| partners)?)\b/, s.text)) transAt(cand("not_open" as const, s, m, 0.95));
     if (asked === "transOpenness") {
-      const bare = /^\s*(?:(?<declined>rather not say|i'?d rather not(?= say|\s*[,.!?]|\s*$)|prefer not to say|skip|pass|no comment|not saying)|(?<only>only (?:trans|other trans)|just trans|trans only|only t4t|t4t)|(?<indifferent>no preference|doesn'?t matter|does not matter|don'?t mind|do not mind|either way)|(?<notOpen>no|nah|nope|never|not really|not open|not for me|i'?m not|im not|i am not)|(?<open>yes|yeah|yep|yup|ya|sure|of course|absolutely|definitely|totally|open|i am|i'?m open))\b/.exec(s.text);
+      const bare = /^\s*(?:(?<declined>rather not say|i'?d rather not(?= say|\s*[,.!?]|\s*$)|prefer not to say|skip|pass|no comment|not saying)|(?<only>only (?:trans|other trans)|just trans|trans only|only t4t|t4t)|(?<indifferent>(?:honestly[,\s]+)?(?:(?:it|i)\s+)?(?:(?:have )?no pref(?:erence)?|(?:don'?t|do not) have a pref(?:erence)?|doesn'?t matter|does not matter|don'?t mind|do not mind|either way))|(?<notOpen>no|nah|nope|never|not really|not open|not for me|i'?m not|im not|i am not)|(?<open>yes|yeah|yep|yup|ya|sure|of course|absolutely|definitely|totally|open|i am|i'?m open))\b/.exec(s.text);
       const g = bare?.groups;
       if (g) transAt(cand(g.declined ? "declined" as const : g.only ? "only" as const : g.open || g.indifferent ? "open" as const : "not_open" as const, s, bare!, 0.9));
     }
