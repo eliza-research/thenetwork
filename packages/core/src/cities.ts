@@ -5,7 +5,7 @@
 
 import { km } from "./geo.ts";
 import { fairMidpointCostScaled, fairMidpointNetCostScaled, isValidMidpoint } from "./generated/venueSelection.ts";
-import { registerCityTimezone } from "./time.ts";
+import { registerCityTimezone, resetCityTimezones, unregisterCityTimezone } from "./time.ts";
 import type { CityBarrier, CityId, CityNeighborhood, CitySpec, CityZone, LaunchCity, NeighborhoodSpec, VenueCategory, VenueHoursSlot, VenuePersonaPrior, VenueRecord } from "./types.ts";
 
 export type { CityBarrier, CityId, CityNeighborhood, CitySpec, CityZone, LaunchCity, NeighborhoodSpec };
@@ -1469,6 +1469,14 @@ const globalNeighborhoodOwner = new Map<string, CityId | null>();
 const allSeedVenuesBacking: VenueRecord[] = [];
 const cityIdsBacking: CityId[] = [];
 
+const BUILTIN_CITY_SPECS: Readonly<Record<LaunchCity, CitySpec>> = {
+  sf: SF_SPEC,
+  nyc: NYC_SPEC,
+  la: LA_SPEC,
+  chicago: CHICAGO_SPEC,
+  miami: MIAMI_SPEC,
+};
+
 export const CITIES: Record<LaunchCity, CitySpec> = {
   sf: SF_SPEC,
   nyc: NYC_SPEC,
@@ -1478,6 +1486,7 @@ export const CITIES: Record<LaunchCity, CitySpec> = {
 };
 
 export const CITY_IDS: readonly LaunchCity[] = ["sf", "nyc", "la", "chicago", "miami"];
+const BUILTIN_CITY_ID_SET: ReadonlySet<string> = new Set<string>(CITY_IDS);
 
 function getCityIndex(id: CityId): CityIndex | undefined {
   return indexRegistry.get(id) ?? indexRegistry.get(id.trim().toLowerCase());
@@ -1519,8 +1528,42 @@ export function registerCity(spec: CitySpec): void {
   rebuildDerivedRegistryCaches();
 }
 
-for (const spec of [SF_SPEC, NYC_SPEC, LA_SPEC, CHICAGO_SPEC, MIAMI_SPEC]) {
-  registerCity(spec);
+/**
+ * Unregister a dynamically registered non-built-in city and rebuild derived caches.
+ * Built-in launch cities (CITY_IDS) cannot be removed; returns false without mutating them.
+ */
+export function unregisterCity(id: CityId): boolean {
+  const key = id.trim().toLowerCase();
+  if (!key || BUILTIN_CITY_ID_SET.has(key)) return false;
+  const existed = registry.delete(key);
+  indexRegistry.delete(key);
+  const hadCitiesEntry = Object.prototype.hasOwnProperty.call(CITIES, key);
+  if (hadCitiesEntry) delete (CITIES as Record<string, CitySpec>)[key];
+  const tzExisted = unregisterCityTimezone(key);
+  if (existed) rebuildDerivedRegistryCaches();
+  return existed || hadCitiesEntry || tzExisted;
+}
+
+/** Remove all dynamically registered cities and restore the 5 built-in launch cities cleanly. */
+export function resetRegisteredCities(): void {
+  for (const key of new Set([...registry.keys(), ...Object.keys(CITIES)])) {
+    if (BUILTIN_CITY_ID_SET.has(key)) continue;
+    registry.delete(key);
+    indexRegistry.delete(key);
+    delete (CITIES as Record<string, CitySpec>)[key];
+  }
+  resetCityTimezones();
+  for (const id of CITY_IDS) {
+    const spec = BUILTIN_CITY_SPECS[id];
+    registry.set(id, spec);
+    indexRegistry.set(id, buildCityIndex(spec));
+    (CITIES as Record<string, CitySpec>)[id] = spec;
+  }
+  rebuildDerivedRegistryCaches();
+}
+
+for (const id of CITY_IDS) {
+  registerCity(BUILTIN_CITY_SPECS[id]);
 }
 
 export function getCity(id: CityId): CitySpec | undefined {

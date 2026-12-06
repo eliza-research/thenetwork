@@ -55,10 +55,14 @@ function computeScores(v: VenueRecord): { groupScore: number; dateScore: number 
 
 export async function upsertSeedVenues(sql: SQL, venues: readonly VenueRecord[] = ALL_SEED_VENUES): Promise<number> {
   if (venues.length === 0) return 0;
-  await sql.begin(async tx => {
+  return await sql.begin(async tx => {
+    const cityRows = await tx<{ id: string }[]>`select id from platform.cities`;
+    const seededCities = new Set(cityRows.map(r => r.id));
+    const eligible = venues.filter(v => seededCities.has(v.city));
+    if (eligible.length === 0) return 0;
     const chunkSize = 50;
-    for (let i = 0; i < venues.length; i += chunkSize) {
-      const rows = venues.slice(i, i + chunkSize).map(v => {
+    for (let i = 0; i < eligible.length; i += chunkSize) {
+      const rows = eligible.slice(i, i + chunkSize).map(v => {
         const { groupScore, dateScore } = computeScores(v);
         const isAlcoholCentric = v.isAlcoholCentric ?? v.isBarOnly;
         const ageMin = v.ageMin ?? (v.isBarOnly || isAlcoholCentric ? 21 : 0);
@@ -162,8 +166,8 @@ export async function upsertSeedVenues(sql: SQL, venues: readonly VenueRecord[] 
           updated_at = now()
       `;
     }
+    return eligible.length;
   });
-  return venues.length;
 }
 
 export async function seedFromSim(url: string, opts: { days: number; seed: number; personas?: number; engine?: "engine-v1" | "random" | "off"; city?: City | "all" }) {
@@ -247,14 +251,17 @@ export interface FiveCitiesCounts {
   };
 }
 
+const LAUNCH_CITY_SET = new Set<string>(CITY_IDS);
+
 export async function seedFiveCities(url: string, opts: { seed?: number; truncate?: boolean } = {}): Promise<FiveCitiesCounts> {
   const truncate = opts.truncate ?? true;
   const now = Date.now();
   const sql = new SQL(url);
-  const venuesCount = await upsertSeedVenues(sql, ALL_SEED_VENUES);
+  const launchVenues = ALL_SEED_VENUES.filter(v => LAUNCH_CITY_SET.has(v.city));
+  const venuesCount = await upsertSeedVenues(sql, launchVenues);
 
   const venueMetrics = new Map<string, { visits: number; likes: number; dislikes: number; stats: Record<string, { alpha: number; beta: number }> }>();
-  for (const v of ALL_SEED_VENUES) {
+  for (const v of launchVenues) {
     venueMetrics.set(v.id, {
       visits: 0, likes: 0, dislikes: 0,
       stats: JSON.parse(JSON.stringify(v.personaPriors ?? { default: { alpha: 8, beta: 2 } })),
