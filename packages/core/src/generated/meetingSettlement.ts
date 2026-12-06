@@ -334,22 +334,48 @@ export function meetingFeedbackWindow(elapsedMs: number): boolean {
 
 /** Story: Ask for feedback and close attendance once / Send feedback requests during the open attendance period (spec/meetingSettlement.md) */
 //@ pure
-export function queuedMeetingFeedbackClaim(completeAndOpen: boolean, acceptedSeat: boolean, exactRequest: boolean, elapsedMs: number, receivedBooking: boolean, receiptMayArrive: boolean): MeetingFeedbackClaim {
-  return !(completeAndOpen && acceptedSeat && exactRequest && meetingFeedbackWindow(elapsedMs)) ? "RefuseMeetingFeedback" : (receivedBooking ? "SendMeetingFeedback" : (receiptMayArrive ? "WaitForMeetingBookingReceipt" : "RefuseMeetingFeedback"));
+export function workIntroOutcomeWindow(elapsedMs: number): boolean {
+  return elapsedMs >= 0 && elapsedMs < settlementDelayMs;
 }
 
 /** Story: Ask for feedback and close attendance once / Send feedback requests during the open attendance period (spec/meetingSettlement.md) */
 //@ pure
-export function lawFeedbackClaimNeedsBookingReceipt(completeAndOpen: boolean, acceptedSeat: boolean, exactRequest: boolean, elapsedMs: number, receiptMayArrive: boolean): boolean {
-  //@ ensures \result === true
-  return queuedMeetingFeedbackClaim(completeAndOpen, acceptedSeat, exactRequest, elapsedMs, false, receiptMayArrive) !== "SendMeetingFeedback";
+export function feedbackClaimWindow(workIntro: boolean, elapsedMs: number): boolean {
+  return workIntro ? workIntroOutcomeWindow(elapsedMs) : meetingFeedbackWindow(elapsedMs);
 }
 
 /** Story: Ask for feedback and close attendance once / Send feedback requests during the open attendance period (spec/meetingSettlement.md) */
 //@ pure
-export function lawClosedAttendanceStopsFeedbackClaim(acceptedSeat: boolean, exactRequest: boolean, elapsedMs: number, receivedBooking: boolean, receiptMayArrive: boolean): boolean {
+export function queuedMeetingFeedbackClaim(completeAndOpen: boolean, acceptedSeat: boolean, exactRequest: boolean, workIntro: boolean, elapsedMs: number, receivedBooking: boolean, receiptMayArrive: boolean): MeetingFeedbackClaim {
+  return !(completeAndOpen && acceptedSeat && exactRequest && feedbackClaimWindow(workIntro, elapsedMs)) ? "RefuseMeetingFeedback" : (receivedBooking ? "SendMeetingFeedback" : (receiptMayArrive ? "WaitForMeetingBookingReceipt" : "RefuseMeetingFeedback"));
+}
+
+/** Story: Ask for feedback and close attendance once / Send feedback requests during the open attendance period (spec/meetingSettlement.md) */
+//@ pure
+export function lawFeedbackClaimNeedsBookingReceipt(completeAndOpen: boolean, acceptedSeat: boolean, exactRequest: boolean, workIntro: boolean, elapsedMs: number, receiptMayArrive: boolean): boolean {
   //@ ensures \result === true
-  return queuedMeetingFeedbackClaim(false, acceptedSeat, exactRequest, elapsedMs, receivedBooking, receiptMayArrive) === "RefuseMeetingFeedback";
+  return queuedMeetingFeedbackClaim(completeAndOpen, acceptedSeat, exactRequest, workIntro, elapsedMs, false, receiptMayArrive) !== "SendMeetingFeedback";
+}
+
+/** Story: Ask for feedback and close attendance once / Send feedback requests during the open attendance period (spec/meetingSettlement.md) */
+//@ pure
+export function lawClosedAttendanceStopsFeedbackClaim(acceptedSeat: boolean, exactRequest: boolean, workIntro: boolean, elapsedMs: number, receivedBooking: boolean, receiptMayArrive: boolean): boolean {
+  //@ ensures \result === true
+  return queuedMeetingFeedbackClaim(false, acceptedSeat, exactRequest, workIntro, elapsedMs, receivedBooking, receiptMayArrive) === "RefuseMeetingFeedback";
+}
+
+/** Story: Ask for feedback and close attendance once / Send feedback requests during the open attendance period (spec/meetingSettlement.md) */
+//@ pure
+export function lawMeetingFeedbackClaimKeepsMeetingWindow(elapsedMs: number): boolean {
+  //@ ensures \result === true
+  return feedbackClaimWindow(false, elapsedMs) === meetingFeedbackWindow(elapsedMs);
+}
+
+/** Story: Ask for feedback and close attendance once / Send feedback requests during the open attendance period (spec/meetingSettlement.md) */
+//@ pure
+export function lawWorkIntroOutcomeClaimEndsWithAttendance(elapsedMs: number): boolean {
+  //@ ensures \result === true
+  return !(elapsedMs >= settlementDelayMs) || !feedbackClaimWindow(true, elapsedMs);
 }
 
 /** Story: Ask for feedback and close attendance once / A feedback reply needs receipt of its exact prompt (spec/meetingSettlement.md) */

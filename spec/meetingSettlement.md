@@ -216,7 +216,7 @@ pure def sometimesResolvesAttendance(s: MeetingSettlement): bool = s.phase == Se
 
 ### Send feedback requests during the open attendance period
 
-Completion opens the period when a feedback request can go out. Assign one request per opportunity, schedule revision and participant. Before delivery, verify the exact stored request, the completed opportunity, the participant's accepted seat and receipt of the current booked schedule. The participant must not have answered, and attendance must still be open. If a booking notice already went to a carrier or signed gateway and its result is unresolved, retry the same request while the period remains open. A queued booking notice that never left the service is insufficient. Keep consent, quiet hours and text safety in effect.
+Completion opens the period when a feedback request can go out. Assign one request per opportunity, schedule revision and participant. Before delivery, verify the exact stored request, the completed opportunity, the participant's accepted seat and receipt of the current booked schedule. The participant must not have answered, and attendance must still be open. If a booking notice already went to a carrier or signed gateway and its result is unresolved, retry the same request while the period remains open. A queued booking notice that never left the service is insufficient. Keep consent, quiet hours and text safety in effect. A work introduction (warm email, video or relay share) has no meeting that the Network booked. Its outcome check-in goes out at the seven-day follow-up time, so its period starts at that follow-up time and lasts four days.
 
 ```quint
 type MeetingFeedbackClaim = SendMeetingFeedback | WaitForMeetingBookingReceipt | RefuseMeetingFeedback
@@ -227,17 +227,29 @@ pure val settlementDelayMs = settlementDelayDays * 86400000
 pure def meetingFeedbackWindow(elapsedMs: int): bool =
   elapsedMs >= feedbackDelayMs and elapsedMs < settlementDelayMs
 
-pure def queuedMeetingFeedbackClaim(completeAndOpen: bool, acceptedSeat: bool, exactRequest: bool, elapsedMs: int, receivedBooking: bool, receiptMayArrive: bool): MeetingFeedbackClaim =
-  if (not(completeAndOpen and acceptedSeat and exactRequest and meetingFeedbackWindow(elapsedMs))) RefuseMeetingFeedback
+pure def workIntroOutcomeWindow(elapsedMs: int): bool =
+  elapsedMs >= 0 and elapsedMs < settlementDelayMs
+
+pure def feedbackClaimWindow(workIntro: bool, elapsedMs: int): bool =
+  if (workIntro) workIntroOutcomeWindow(elapsedMs) else meetingFeedbackWindow(elapsedMs)
+
+pure def queuedMeetingFeedbackClaim(completeAndOpen: bool, acceptedSeat: bool, exactRequest: bool, workIntro: bool, elapsedMs: int, receivedBooking: bool, receiptMayArrive: bool): MeetingFeedbackClaim =
+  if (not(completeAndOpen and acceptedSeat and exactRequest and feedbackClaimWindow(workIntro, elapsedMs))) RefuseMeetingFeedback
   else if (receivedBooking) SendMeetingFeedback
   else if (receiptMayArrive) WaitForMeetingBookingReceipt
   else RefuseMeetingFeedback
 
-pure def lawFeedbackClaimNeedsBookingReceipt(completeAndOpen: bool, acceptedSeat: bool, exactRequest: bool, elapsedMs: int, receiptMayArrive: bool): bool =
-  queuedMeetingFeedbackClaim(completeAndOpen, acceptedSeat, exactRequest, elapsedMs, false, receiptMayArrive) != SendMeetingFeedback
+pure def lawFeedbackClaimNeedsBookingReceipt(completeAndOpen: bool, acceptedSeat: bool, exactRequest: bool, workIntro: bool, elapsedMs: int, receiptMayArrive: bool): bool =
+  queuedMeetingFeedbackClaim(completeAndOpen, acceptedSeat, exactRequest, workIntro, elapsedMs, false, receiptMayArrive) != SendMeetingFeedback
 
-pure def lawClosedAttendanceStopsFeedbackClaim(acceptedSeat: bool, exactRequest: bool, elapsedMs: int, receivedBooking: bool, receiptMayArrive: bool): bool =
-  queuedMeetingFeedbackClaim(false, acceptedSeat, exactRequest, elapsedMs, receivedBooking, receiptMayArrive) == RefuseMeetingFeedback
+pure def lawClosedAttendanceStopsFeedbackClaim(acceptedSeat: bool, exactRequest: bool, workIntro: bool, elapsedMs: int, receivedBooking: bool, receiptMayArrive: bool): bool =
+  queuedMeetingFeedbackClaim(false, acceptedSeat, exactRequest, workIntro, elapsedMs, receivedBooking, receiptMayArrive) == RefuseMeetingFeedback
+
+pure def lawMeetingFeedbackClaimKeepsMeetingWindow(elapsedMs: int): bool =
+  feedbackClaimWindow(false, elapsedMs) == meetingFeedbackWindow(elapsedMs)
+
+pure def lawWorkIntroOutcomeClaimEndsWithAttendance(elapsedMs: int): bool =
+  elapsedMs >= settlementDelayMs implies not(feedbackClaimWindow(true, elapsedMs))
 ```
 
 ### A feedback reply needs receipt of its exact prompt
