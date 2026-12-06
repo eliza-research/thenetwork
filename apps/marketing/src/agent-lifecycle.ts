@@ -52,9 +52,10 @@ import {
 } from "./llm-cache.ts";
 import { checkLinkedHumanContactFence, recordHumanOptOut, type NetworkCoreBridge } from "./network-bridge.ts";
 import {
-  CANONICAL_OUTREACH_PLATFORMS,
+  EXTENDED_OUTREACH_PLATFORMS,
   evaluateReportRisk,
   type CanonicalOutreachPlatform,
+  type OutreachPlaybookPlatform,
 } from "./platform-playbooks.ts";
 import {
   createMarketingLeakGuard,
@@ -64,6 +65,7 @@ import {
 } from "./policy.ts";
 import type { LlmBudgetReservation, MarketingStore, UpsertAgentInput } from "./store.ts";
 import { canTransitionVideoStage } from "./video-factory.ts";
+import { transitionVipStatus } from "./vip-engine.ts";
 import type {
   AgentAuthMode,
   AppId,
@@ -234,7 +236,12 @@ export interface DispatchTurnOptions {
   estimatedOutputTokens?: number;
 }
 
-export type AgentStructuredActionKind = "draft_outreach" | "lint_video" | "triage_vip";
+export type AgentStructuredActionKind =
+  | "draft_outreach"
+  | "draft_bd_pitch"
+  | "draft_playbook_reply"
+  | "lint_video"
+  | "triage_vip";
 
 export interface AgentExecutedAction {
   readonly kind: AgentStructuredActionKind;
@@ -1908,6 +1915,34 @@ export class AgentLifecycleManager {
       return undefined;
     };
 
+    const [openBdDeals, openVips] = await Promise.all([
+      typeof this.store.listBdDeals === "function"
+        ? this.store.listBdDeals({ campaignId: campaign.id, limit: 12 })
+        : Promise.resolve([]),
+      typeof this.store.listVipProspects === "function"
+        ? this.store.listVipProspects({ campaignId: campaign.id, limit: 12 })
+        : Promise.resolve([]),
+    ]);
+    const actionableDeals = openBdDeals
+      .filter((d) => d.stage === "prospect" || d.stage === "enriched")
+      .slice(0, 4);
+    const actionableVips = openVips
+      .filter((v) => v.status === "discovered" || v.status === "scored")
+      .slice(0, 4);
+    const idleContextLines: string[] = [];
+    if (actionableDeals.length > 0) {
+      idleContextLines.push(
+        `Open BD deals: ${actionableDeals.map((d) => `${d.id}(${maskPii(d.venueName)},${d.vertical},${d.stage})`).join("; ")}`,
+      );
+    }
+    if (actionableVips.length > 0) {
+      idleContextLines.push(
+        `Open VIPs: ${actionableVips.map((v) => `${v.id}(${maskPii(v.name)},${v.archetype},${v.status})`).join("; ")}`,
+      );
+    }
+    const idleEntityContext =
+      idleContextLines.length > 0 ? ` ${idleContextLines.join(" | ")}.` : "";
+
     const workItems = await Promise.all(
       healthyHeartbeats.map(async (hb) => {
         const task = pickTaskForAgent(hb.agent);
@@ -1915,10 +1950,10 @@ export class AgentLifecycleManager {
           ? `\n\n${fenceUntrusted(maskPii(task.briefText.trim()), "task_brief")}`
           : "";
         const actionSchemaNote =
-          'Return strict JSON: {"actions":[{"action":"draft_outreach","channel":"gmail_local","subject":"...","body":"..."}|{"action":"lint_video","script":"..."}|{"action":"triage_vip","vipId":"...","status":"scored"|"drafted"|"declined"}],"summary":"..."}.';
+          'Return strict JSON: {"actions":[{"action":"draft_outreach","channel":"gmail_local","subject":"...","body":"..."}|{"action":"draft_bd_pitch","dealId":"...","subject":"...","body":"..."}|{"action":"draft_playbook_reply","platform":"reddit","contactIdentifier":"...","body":"..."}|{"action":"lint_video","script":"..."}|{"action":"triage_vip","vipId":"...","status":"scored"|"drafted"|"declined"}],"summary":"..."}.';
         const prompt = task
           ? `${UNTRUSTED_NOTE}\n\n[Campaign ${campaign.slug} | ${campaign.city}] Advance task (${task.taskKind}, status=${task.status}, hasAssignee=${task.assigneeHumanId ? "yes" : "no"}) while obeying 18+, FTC #Ad, and STOP rules. ${actionSchemaNote}\n\n${fenceUntrusted(maskPii(task.title), "task_title")}${briefBlock}`
-          : `[Campaign ${campaign.slug} | ${campaign.city}] Prepare next ${hb.agent.displayName} (${hb.agent.appId}) zero-cost ${campaign.city.toUpperCase()} discovery and outreach draft. ${actionSchemaNote}`;
+          : `[Campaign ${campaign.slug} | ${campaign.city}] Prepare next ${hb.agent.displayName} (${hb.agent.appId}) zero-cost ${campaign.city.toUpperCase()} discovery, VIP triage, BD pitch, or playbook reply draft.${idleEntityContext} ${actionSchemaNote}`;
         const targetHuman = task?.assigneeHumanId
           ? await this.store.getHuman(task.assigneeHumanId)
           : null;
@@ -2154,13 +2189,16 @@ export class AgentLifecycleManager {
           "bumble",
           "hinge",
           "meetup",
+          "luma",
+          "eventbrite",
+          "partiful",
         ]);
         const channel: OutreachChannel = allowedChannels.has(channelRaw as OutreachChannel)
           ? (channelRaw as OutreachChannel)
           : "gmail_local";
-        if ((CANONICAL_OUTREACH_PLATFORMS as readonly string[]).includes(channel)) {
+        if ((EXTENDED_OUTREACH_PLATFORMS as readonly string[]).includes(channel)) {
           const risk = evaluateReportRisk({
-            platform: channel as CanonicalOutreachPlatform,
+            platform: channel as OutreachPlaybookPlatform,
             text: body,
             ...(subject ? { subject } : {}),
             leakGuard: this.leakGuard,
@@ -2260,6 +2298,201 @@ export class AgentLifecycleManager {
           entityId: videoId,
           details: { ok: lintPassed, pass: lintPassed, issues: lintIssues },
         });
+      } else if (action === "draft_bd_pitch") {
+        const dealId = typeof raw.dealId === "string" ? raw.dealId.trim() : "";
+        const subject = typeof raw.subject === "string" ? raw.subject.trim() : "";
+        const body = typeof raw.body === "string" ? raw.body.trim() : "";
+        if (!dealId || !body) {
+          results.push({
+            kind: "draft_bd_pitch",
+            executed: false,
+            reason: !dealId ? "missing_deal_id" : "empty_body",
+            entityId: dealId || undefined,
+          });
+          continue;
+        }
+        const combined = `${subject}\n${body}`;
+        const leakReasons = this.leakGuard.check(combined);
+        if (leakReasons.length > 0) {
+          results.push({
+            kind: "draft_bd_pitch",
+            executed: false,
+            reason: `leak_guard_blocked:${leakReasons.join(",")}`,
+            entityId: dealId,
+          });
+          continue;
+        }
+        if (hasForbiddenSlopCash(combined)) {
+          results.push({
+            kind: "draft_bd_pitch",
+            executed: false,
+            reason: "slop_cash_forbidden",
+            entityId: dealId,
+          });
+          continue;
+        }
+        const crossAppConflict = checkAgentCrossBrandBleed(agent, combined);
+        if (crossAppConflict) {
+          this.onSafetyEvent?.("cross_app_leak");
+          results.push({
+            kind: "draft_bd_pitch",
+            executed: false,
+            reason: crossAppConflict,
+            entityId: dealId,
+          });
+          continue;
+        }
+        if (detectUnderageText(combined).isMinor) {
+          this.onSafetyEvent?.("teen_violation");
+          results.push({
+            kind: "draft_bd_pitch",
+            executed: false,
+            reason: "draft_underage_cue",
+            entityId: dealId,
+          });
+          continue;
+        }
+        if (
+          typeof this.store.getBdDeal !== "function" ||
+          typeof this.store.updateBdDeal !== "function"
+        ) {
+          results.push({ kind: "draft_bd_pitch", executed: false, reason: "store_unsupported", entityId: dealId });
+          continue;
+        }
+        const deal = await this.store.getBdDeal(dealId);
+        if (!deal) {
+          results.push({ kind: "draft_bd_pitch", executed: false, reason: "bd_deal_not_found", entityId: dealId });
+          continue;
+        }
+        if (deal.contactEmail && typeof this.store.isContactSuppressed === "function") {
+          const emailHash = keyedContactHash("email", deal.contactEmail, this.env);
+          const suppression = emailHash ? await this.store.isContactSuppressed(emailHash) : null;
+          if (suppression) {
+            if (suppression.isMinor) this.onSafetyEvent?.("teen_violation");
+            results.push({
+              kind: "draft_bd_pitch",
+              executed: false,
+              reason: `recipient_suppressed:${suppression.reason}`,
+              entityId: dealId,
+            });
+            continue;
+          }
+        }
+        const pitchMarker = `[bd_pitch_draft:${agent.id}] ${subject ? `${subject} — ` : ""}${body.slice(0, 320)}`;
+        const nextNotes = [deal.notes, pitchMarker].filter(Boolean).join(" | ").slice(0, 2000);
+        const updatedDeal = await this.store.updateBdDeal(deal.id, { notes: nextNotes });
+        results.push({
+          kind: "draft_bd_pitch",
+          executed: true,
+          entityId: updatedDeal.id,
+          details: { stage: updatedDeal.stage, subject: subject || null },
+        });
+      } else if (action === "draft_playbook_reply") {
+        const platformRaw = typeof raw.platform === "string" ? raw.platform.trim().toLowerCase() : "";
+        const body = typeof raw.body === "string" ? raw.body.trim() : "";
+        const subject = typeof raw.subject === "string" ? raw.subject.trim() : undefined;
+        const contactIdentifier =
+          typeof raw.contactIdentifier === "string" && raw.contactIdentifier.trim()
+            ? raw.contactIdentifier.trim()
+            : `draft:${agent.id}:${this.clock.now()}`;
+        if (platformRaw === "craigslist") {
+          results.push({
+            kind: "draft_playbook_reply",
+            executed: false,
+            reason: "craigslist_outbound_forbidden",
+          });
+          continue;
+        }
+        if (!body || !(EXTENDED_OUTREACH_PLATFORMS as readonly string[]).includes(platformRaw)) {
+          results.push({
+            kind: "draft_playbook_reply",
+            executed: false,
+            reason: !body ? "empty_body" : "unsupported_playbook_platform",
+          });
+          continue;
+        }
+        const combined = `${subject ?? ""}\n${body}`;
+        const leakReasons = this.leakGuard.check(combined);
+        if (leakReasons.length > 0) {
+          results.push({
+            kind: "draft_playbook_reply",
+            executed: false,
+            reason: `leak_guard_blocked:${leakReasons.join(",")}`,
+          });
+          continue;
+        }
+        const crossAppConflict = checkAgentCrossBrandBleed(agent, combined);
+        if (crossAppConflict) {
+          this.onSafetyEvent?.("cross_app_leak");
+          results.push({
+            kind: "draft_playbook_reply",
+            executed: false,
+            reason: crossAppConflict,
+          });
+          continue;
+        }
+        if (detectUnderageText(combined).isMinor) {
+          this.onSafetyEvent?.("teen_violation");
+          results.push({
+            kind: "draft_playbook_reply",
+            executed: false,
+            reason: "draft_underage_cue",
+          });
+          continue;
+        }
+        const risk = evaluateReportRisk({
+          platform: platformRaw as OutreachPlaybookPlatform,
+          text: body,
+          ...(subject ? { subject } : {}),
+          leakGuard: this.leakGuard,
+        });
+        if (!risk.pass) {
+          results.push({
+            kind: "draft_playbook_reply",
+            executed: false,
+            reason: `report_risk_blocked:${risk.flags.join(",")}`,
+          });
+          continue;
+        }
+        const contactHash =
+          keyedContactHash("handle", contactIdentifier, this.env) ??
+          hashPromptText(platformRaw, contactIdentifier);
+        if (typeof this.store.isContactSuppressed === "function") {
+          const suppression = await this.store.isContactSuppressed(contactHash);
+          if (suppression) {
+            if (suppression.isMinor) this.onSafetyEvent?.("teen_violation");
+            results.push({
+              kind: "draft_playbook_reply",
+              executed: false,
+              reason: `recipient_suppressed:${suppression.reason}`,
+            });
+            continue;
+          }
+        }
+        if (typeof this.store.recordPlatformInteraction !== "function") {
+          results.push({
+            kind: "draft_playbook_reply",
+            executed: false,
+            reason: "store_unsupported",
+          });
+          continue;
+        }
+        const interaction = await this.store.recordPlatformInteraction({
+          campaignId: campaign.id,
+          platform: platformRaw as CanonicalOutreachPlatform,
+          channelAccountId: agent.id,
+          contactHash,
+          direction: "outbound",
+          interactionKind: "playbook_reply_draft",
+          reportRiskScore: risk.score,
+          outcome: "dry_run",
+        });
+        results.push({
+          kind: "draft_playbook_reply",
+          executed: true,
+          entityId: interaction.id,
+          details: { platform: platformRaw, riskScore: risk.score },
+        });
       } else if (action === "triage_vip") {
         const vipId = typeof raw.vipId === "string" ? raw.vipId.trim() : "";
         const nextStatus = typeof raw.status === "string" ? raw.status.trim() : "";
@@ -2276,6 +2509,33 @@ export class AgentLifecycleManager {
         if (typeof this.store.updateVipProspect !== "function") {
           results.push({ kind: "triage_vip", executed: false, reason: "store_unsupported" });
           continue;
+        }
+        if (typeof this.store.getVipProspect === "function") {
+          const existingVip = await this.store.getVipProspect(vipId);
+          if (!existingVip) {
+            results.push({
+              kind: "triage_vip",
+              executed: false,
+              reason: "vip_not_found",
+              entityId: vipId,
+            });
+            continue;
+          }
+          const fsm = transitionVipStatus(
+            existingVip,
+            nextStatus as "scored" | "drafted" | "declined",
+            { clock: this.clock },
+          );
+          if (!fsm.allowed) {
+            results.push({
+              kind: "triage_vip",
+              executed: false,
+              reason: fsm.reason ?? "illegal_vip_status_transition",
+              entityId: vipId,
+              details: { currentStatus: existingVip.status, attemptedStatus: nextStatus },
+            });
+            continue;
+          }
         }
         const updated = await this.store.updateVipProspect(vipId, {
           status: nextStatus as "scored" | "drafted" | "declined",

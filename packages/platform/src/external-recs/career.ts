@@ -1092,6 +1092,720 @@ export class TaskRabbitThumbtackGigProvider implements ExternalRecProvider {
   }
 }
 
+const HN_SEEKING_STORY_RE = /who\s+wants\s+to\s+be\s+hired/i;
+const HN_SEEKING_COMMENT_RE = /\b(?:location:|remote:|technologies:|willing\s+to\s+relocate|seeking\s+work|open\s+to\s+(?:roles|work|cofounder)|freelance|available\s+for)\b/i;
+
+/**
+ * RentAHuman bounties & local task provider (MCP JSON-RPC 2.0 or REST fallback).
+ * Strictly 18+ adults only, zero PII egress, capped response reads.
+ */
+export class RentAHumanBountiesProvider implements ExternalRecProvider {
+  readonly id: ExternalRecProviderId = "rentahuman";
+  readonly supportedDomains: readonly ExternalRecDomain[] = ["business", "exchange"];
+  readonly supportedKinds: readonly ExternalRecKind[] = ["ExtJobOrGig", "ExtClassifiedExchange"];
+  readonly allowsMinors = false;
+  readonly pacing: ExternalRecProviderPacing = {
+    complianceMode: "official_api_opt_in",
+    cacheTtlMs: 2 * 3_600_000,
+    staleWhileRevalidateMs: 8 * 3_600_000,
+    providerLimitPerHour: 100,
+    cityLimitPerHour: 30,
+    burst: 4,
+    maxConcurrency: 2,
+    maxResponseBytes: 256 * 1024,
+    timeoutMs: 6_000,
+  };
+
+  private resolveEndpoint(env: Record<string, string | undefined>): string | null {
+    const mockBase = resolveLoopbackMockBase(env);
+    const fallback = mockBase ? `${mockBase}/ops/rentahuman/api/mcp` : "";
+    return resolveDevLoopbackUrl(env.RENTAHUMAN_API_BASE_URL, fallback, env) || null;
+  }
+
+  isConfigured(env: Record<string, string | undefined>): boolean {
+    return Boolean(this.resolveEndpoint(env));
+  }
+
+  async fetchCandidates(
+    query: SanitizedExternalQuery,
+    ctx: ExternalRecFetchContext,
+  ): Promise<ExternalRecProviderResult> {
+    if (query.audienceCeiling === "AudienceAllAges") {
+      return { ok: true, provider: this.id, candidates: [], status: 200 };
+    }
+    if (!ctx.allowLiveNetwork && !ctx.fetchImpl) {
+      return { ok: false, provider: this.id, candidates: [], status: 0, errorReason: "live_network_disabled" };
+    }
+    const endpoint = this.resolveEndpoint(ctx.env);
+    if (!endpoint) {
+      return { ok: false, provider: this.id, candidates: [], status: 0, errorReason: "not_configured" };
+    }
+    const citySpec = getCity(query.city);
+    const keywords = buildKeywords(query);
+    const fetchFn = ctx.fetchImpl ?? fetch;
+    const token = ctx.env.RENTAHUMAN_API_TOKEN?.trim();
+    const isMcp = /\/mcp\/?$/i.test(endpoint);
+    const headers: Record<string, string> = {
+      accept: "application/json",
+      "user-agent": ctx.userAgent,
+      ...(token ? { authorization: `Bearer ${token}` } : {}),
+    };
+    const res = isMcp
+      ? await fetchFn(endpoint, {
+          method: "POST",
+          redirect: "error",
+          headers: { ...headers, "content-type": "application/json" },
+          body: JSON.stringify({
+            jsonrpc: "2.0",
+            id: "bounties-1",
+            method: "tools/call",
+            params: {
+              name: "list_bounties",
+              arguments: {
+                city: citySpec?.name ?? query.city,
+                ...(keywords ? { keywords } : {}),
+                limit: Math.min(query.limit, 15),
+              },
+            },
+          }),
+          signal: AbortSignal.timeout(Math.min(ctx.timeoutMs, this.pacing.timeoutMs)),
+        })
+      : await fetchFn(
+          (() => {
+            const url = new URL(endpoint.endsWith("/bounties") ? endpoint : `${endpoint.replace(/\/+$/, "")}/bounties`);
+            url.searchParams.set("city", query.city);
+            if (keywords) url.searchParams.set("q", keywords);
+            url.searchParams.set("limit", String(Math.min(query.limit, 15)));
+            return url.toString();
+          })(),
+          {
+            method: "GET",
+            redirect: "error",
+            headers,
+            signal: AbortSignal.timeout(Math.min(ctx.timeoutMs, this.pacing.timeoutMs)),
+          },
+        );
+
+    const body = await readCappedUtf8(res, Math.min(ctx.maxResponseBytes, this.pacing.maxResponseBytes));
+    if (body === "too_large") {
+      return { ok: false, provider: this.id, candidates: [], status: res.status, errorReason: "response_too_large" };
+    }
+    if (!res.ok || looksLikeCaptchaOrBlock(res.status, body)) {
+      return {
+        ok: false,
+        provider: this.id,
+        candidates: [],
+        status: res.status,
+        retryAfterHeader: res.headers.get("retry-after"),
+        captchaOrBlockDetected: looksLikeCaptchaOrBlock(res.status, body),
+        errorReason: `rentahuman_http_${res.status}`,
+      };
+    }
+
+    let parsed: Record<string, unknown>;
+    try {
+      parsed = JSON.parse(body) as Record<string, unknown>;
+    } catch {
+      return { ok: false, provider: this.id, candidates: [], status: res.status, errorReason: "invalid_json" };
+    }
+
+    const resultObj = parsed.result && typeof parsed.result === "object"
+      ? (parsed.result as Record<string, unknown>)
+      : parsed;
+    let rows: Array<Record<string, unknown>> = [];
+    if (Array.isArray(resultObj.bounties)) rows = resultObj.bounties as Array<Record<string, unknown>>;
+    else if (Array.isArray(resultObj.tasks)) rows = resultObj.tasks as Array<Record<string, unknown>>;
+    else if (Array.isArray(resultObj.items)) rows = resultObj.items as Array<Record<string, unknown>>;
+    else if (Array.isArray(resultObj.content)) {
+      const textItem = (resultObj.content as Array<Record<string, unknown>>).find(c => typeof c.text === "string");
+      if (textItem && typeof textItem.text === "string") {
+        try {
+          const inner = JSON.parse(textItem.text) as Record<string, unknown>;
+          if (Array.isArray(inner.bounties)) rows = inner.bounties as Array<Record<string, unknown>>;
+          else if (Array.isArray(inner.tasks)) rows = inner.tasks as Array<Record<string, unknown>>;
+          else if (Array.isArray(inner)) rows = inner as unknown as Array<Record<string, unknown>>;
+        } catch {
+          // Ignore non-JSON MCP text content.
+        }
+      }
+    }
+
+    const candidates: RawExternalCandidate[] = [];
+    for (const row of rows) {
+      const rawId = String(row.id ?? row.bountyId ?? "").replace(/[^a-zA-Z0-9_-]/g, "");
+      const title = stripInlineContacts(cleanExternalSnippet(row.title ?? row.name ?? "", 120));
+      const desc = stripInlineContacts(cleanExternalSnippet(row.summary ?? row.description ?? "", 220));
+      const location = stripInlineContacts(cleanExternalSnippet(row.location ?? row.city ?? "", 80));
+      if (!rawId || !title) continue;
+      if (location && !matchesCityOrRemote(location, query.city)) continue;
+      const budgetCents = typeof row.budgetCents === "number" && Number.isFinite(row.budgetCents)
+        ? Math.round(row.budgetCents)
+        : typeof row.rewardCents === "number" && Number.isFinite(row.rewardCents)
+          ? Math.round(row.rewardCents)
+          : typeof row.priceCents === "number" && Number.isFinite(row.priceCents)
+            ? Math.round(row.priceCents)
+            : parseCompensationCents(`${title} ${desc}`);
+      candidates.push({
+        id: `rentahuman:${query.city}:${rawId}`,
+        provider: this.id,
+        kind: query.kind,
+        domain: query.domain,
+        category: "gigs",
+        title,
+        summary: desc || `Paid local task bounty in ${citySpec?.name ?? query.city} via RentAHuman.`,
+        url: `https://rentahuman.ai/bounties/${rawId}`,
+        ...(budgetCents !== undefined ? { priceCents: budgetCents } : {}),
+        tags: [...new Set([...extractCareerTags([title, desc, location], "rentahuman", "Gig"), "gig", "bounty"])],
+        vettedAllAges: false,
+        ttlMs: this.pacing.cacheTtlMs,
+      });
+      if (candidates.length >= query.limit) break;
+    }
+
+    return { ok: true, provider: this.id, candidates, status: res.status };
+  }
+}
+
+/**
+ * Upwork freelance & contract gig search provider (official partner API or Digital Twin).
+ * Strictly 18+ adults only, zero PII egress, capped response reads.
+ */
+export class UpworkGigProvider implements ExternalRecProvider {
+  readonly id: ExternalRecProviderId = "upwork";
+  readonly supportedDomains: readonly ExternalRecDomain[] = ["business", "exchange"];
+  readonly supportedKinds: readonly ExternalRecKind[] = ["ExtJobOrGig", "ExtClassifiedExchange"];
+  readonly allowsMinors = false;
+  readonly pacing: ExternalRecProviderPacing = {
+    complianceMode: "official_api_opt_in",
+    cacheTtlMs: 3 * 3_600_000,
+    staleWhileRevalidateMs: 12 * 3_600_000,
+    providerLimitPerHour: 100,
+    cityLimitPerHour: 30,
+    burst: 4,
+    maxConcurrency: 2,
+    maxResponseBytes: 256 * 1024,
+    timeoutMs: 6_000,
+  };
+
+  private resolveEndpoint(env: Record<string, string | undefined>): string | null {
+    const mockBase = resolveLoopbackMockBase(env);
+    const fallback = mockBase ? `${mockBase}/exchange/upwork/jobs` : "";
+    return resolveDevLoopbackUrl(env.UPWORK_API_BASE_URL, fallback, env) || null;
+  }
+
+  isConfigured(env: Record<string, string | undefined>): boolean {
+    return Boolean(this.resolveEndpoint(env));
+  }
+
+  async fetchCandidates(
+    query: SanitizedExternalQuery,
+    ctx: ExternalRecFetchContext,
+  ): Promise<ExternalRecProviderResult> {
+    if (query.audienceCeiling === "AudienceAllAges") {
+      return { ok: true, provider: this.id, candidates: [], status: 200 };
+    }
+    if (!ctx.allowLiveNetwork && !ctx.fetchImpl) {
+      return { ok: false, provider: this.id, candidates: [], status: 0, errorReason: "live_network_disabled" };
+    }
+    const base = this.resolveEndpoint(ctx.env);
+    if (!base) {
+      return { ok: false, provider: this.id, candidates: [], status: 0, errorReason: "not_configured" };
+    }
+    const keywords = buildKeywords(query) || "freelance";
+    const url = new URL(base.endsWith("/jobs") ? base : `${base.replace(/\/+$/, "")}/jobs`);
+    url.searchParams.set("city", query.city);
+    url.searchParams.set("q", keywords);
+    url.searchParams.set("limit", String(Math.min(query.limit, 15)));
+
+    const token = ctx.env.UPWORK_API_TOKEN?.trim();
+    const fetchFn = ctx.fetchImpl ?? fetch;
+    const res = await fetchFn(url.toString(), {
+      method: "GET",
+      redirect: "error",
+      headers: {
+        accept: "application/json",
+        ...(token ? { authorization: `Bearer ${token}` } : {}),
+        "user-agent": ctx.userAgent,
+      },
+      signal: AbortSignal.timeout(Math.min(ctx.timeoutMs, this.pacing.timeoutMs)),
+    });
+    const body = await readCappedUtf8(res, Math.min(ctx.maxResponseBytes, this.pacing.maxResponseBytes));
+    if (body === "too_large") {
+      return { ok: false, provider: this.id, candidates: [], status: res.status, errorReason: "response_too_large" };
+    }
+    if (!res.ok || looksLikeCaptchaOrBlock(res.status, body)) {
+      return {
+        ok: false,
+        provider: this.id,
+        candidates: [],
+        status: res.status,
+        retryAfterHeader: res.headers.get("retry-after"),
+        captchaOrBlockDetected: looksLikeCaptchaOrBlock(res.status, body),
+        errorReason: `upwork_http_${res.status}`,
+      };
+    }
+
+    let parsed: { jobs?: Array<Record<string, unknown>>; results?: Array<Record<string, unknown>>; items?: Array<Record<string, unknown>> };
+    try {
+      parsed = JSON.parse(body) as typeof parsed;
+    } catch {
+      return { ok: false, provider: this.id, candidates: [], status: res.status, errorReason: "invalid_json" };
+    }
+
+    const candidates: RawExternalCandidate[] = [];
+    for (const row of parsed.jobs ?? parsed.results ?? parsed.items ?? []) {
+      const rawId = String(row.id ?? row.jobId ?? "").replace(/[^a-zA-Z0-9_-]/g, "");
+      const title = stripInlineContacts(cleanExternalSnippet(row.title ?? "", 120));
+      const desc = stripInlineContacts(cleanExternalSnippet(row.summary ?? row.description ?? "", 220));
+      const client = stripInlineContacts(cleanExternalSnippet(row.clientName ?? row.company ?? "", 80));
+      if (!rawId || !title) continue;
+      const priceCents = typeof row.budgetCents === "number" && Number.isFinite(row.budgetCents)
+        ? Math.round(row.budgetCents)
+        : typeof row.hourlyRateCents === "number" && Number.isFinite(row.hourlyRateCents)
+          ? Math.round(row.hourlyRateCents)
+          : parseCompensationCents(`${title} ${desc}`);
+      candidates.push({
+        id: `upwork:${rawId}`,
+        provider: this.id,
+        kind: query.kind,
+        domain: query.domain,
+        category: "gigs",
+        title: client ? `${title} — ${client}` : title,
+        summary: desc || `Paid freelance contract on Upwork.`,
+        url: `https://www.upwork.com/jobs/${rawId}`,
+        ...(client ? { venue: client } : {}),
+        ...(priceCents !== undefined ? { priceCents } : {}),
+        tags: [...new Set([...extractCareerTags([title, desc, client], "upwork", "Gig"), "gig", "freelance"])],
+        vettedAllAges: false,
+        ttlMs: this.pacing.cacheTtlMs,
+      });
+      if (candidates.length >= query.limit) break;
+    }
+
+    return { ok: true, provider: this.id, candidates, status: res.status };
+  }
+}
+
+/**
+ * YC Work at a Startup & Co-Founder Matching provider (official API / Digital Twin).
+ * Strictly 18+ adults only, zero PII egress, ADEA-clean, Slop-firewalled.
+ */
+export class YcCofounderAndStartupProvider implements ExternalRecProvider {
+  readonly id: ExternalRecProviderId = "yc_cofounder";
+  readonly supportedDomains: readonly ExternalRecDomain[] = ["business"];
+  readonly supportedKinds: readonly ExternalRecKind[] = ["ExtJobOrGig"];
+  readonly allowsMinors = false;
+  readonly pacing: ExternalRecProviderPacing = {
+    complianceMode: "official_api_opt_in",
+    cacheTtlMs: 6 * 3_600_000,
+    staleWhileRevalidateMs: 24 * 3_600_000,
+    providerLimitPerHour: 100,
+    cityLimitPerHour: 30,
+    burst: 4,
+    maxConcurrency: 2,
+    maxResponseBytes: 512 * 1024,
+    timeoutMs: 6_000,
+  };
+
+  private resolveBase(env: Record<string, string | undefined>): string | null {
+    const mockBase = resolveLoopbackMockBase(env);
+    const fallback = mockBase ? `${mockBase}/jobs/yc` : "";
+    return resolveDevLoopbackUrl(env.YC_API_BASE_URL, fallback, env) || null;
+  }
+
+  isConfigured(env: Record<string, string | undefined>): boolean {
+    return Boolean(this.resolveBase(env));
+  }
+
+  async fetchCandidates(
+    query: SanitizedExternalQuery,
+    ctx: ExternalRecFetchContext,
+  ): Promise<ExternalRecProviderResult> {
+    if (query.audienceCeiling === "AudienceAllAges") {
+      return { ok: true, provider: this.id, candidates: [], status: 200 };
+    }
+    if (!ctx.allowLiveNetwork && !ctx.fetchImpl) {
+      return { ok: false, provider: this.id, candidates: [], status: 0, errorReason: "live_network_disabled" };
+    }
+    const base = this.resolveBase(ctx.env);
+    if (!base) {
+      return { ok: false, provider: this.id, candidates: [], status: 0, errorReason: "not_configured" };
+    }
+
+    const fetchFn = ctx.fetchImpl ?? fetch;
+    const keywords = buildKeywords(query);
+    const token = ctx.env.YC_API_TOKEN?.trim();
+    const headers: Record<string, string> = {
+      accept: "application/json",
+      ...(token ? { authorization: `Bearer ${token}` } : {}),
+      "user-agent": ctx.userAgent,
+    };
+    const trimmedBase = base.replace(/\/+$/, "");
+    const candidates: RawExternalCandidate[] = [];
+    let lastStatus = 200;
+
+    // 1. YC Co-Founder Matching profiles/opportunities
+    const cfUrl = new URL(`${trimmedBase}/cofounders`);
+    cfUrl.searchParams.set("city", query.city);
+    if (keywords) cfUrl.searchParams.set("q", keywords);
+    const cfRes = await fetchFn(cfUrl.toString(), {
+      method: "GET",
+      redirect: "error",
+      headers,
+      signal: AbortSignal.timeout(Math.min(ctx.timeoutMs, this.pacing.timeoutMs)),
+    });
+    lastStatus = cfRes.status;
+    const cfBody = await readCappedUtf8(cfRes, Math.min(ctx.maxResponseBytes, this.pacing.maxResponseBytes));
+    if (cfBody !== "too_large") {
+      if (looksLikeCaptchaOrBlock(cfRes.status, cfBody)) {
+        return {
+          ok: false,
+          provider: this.id,
+          candidates: [],
+          status: cfRes.status,
+          retryAfterHeader: cfRes.headers.get("retry-after"),
+          captchaOrBlockDetected: true,
+          errorReason: `yc_cofounders_http_${cfRes.status}`,
+        };
+      }
+      if (cfRes.ok) {
+        try {
+          const parsed = JSON.parse(cfBody) as { cofounders?: Array<Record<string, unknown>>; items?: Array<Record<string, unknown>> };
+          for (const row of parsed.cofounders ?? parsed.items ?? []) {
+            const rawId = String(row.id ?? "").replace(/[^a-zA-Z0-9_-]/g, "");
+            const title = stripInlineContacts(cleanExternalSnippet(row.title ?? row.headline ?? row.role ?? "", 120));
+            const desc = stripInlineContacts(cleanExternalSnippet(row.summary ?? row.idea ?? row.bio ?? "", 220));
+            const location = stripInlineContacts(cleanExternalSnippet(row.location ?? row.city ?? "", 80));
+            if (!rawId || !title) continue;
+            if (location && !matchesCityOrRemote(location, query.city)) continue;
+            candidates.push({
+              id: `yc-cofounder:${rawId}`,
+              provider: this.id,
+              kind: "ExtJobOrGig",
+              domain: "business",
+              title,
+              summary: desc || "YC Co-Founder Matching opportunity.",
+              url: `https://www.ycombinator.com/cofounder-matching`,
+              tags: [...new Set([...extractCareerTags([title, desc, location], "yc_cofounder", "Hire"), "cofounder", "startup"])],
+              vettedAllAges: false,
+              ttlMs: this.pacing.cacheTtlMs,
+            });
+            if (candidates.length >= query.limit) break;
+          }
+        } catch {
+          // Ignore malformed JSON.
+        }
+      }
+    }
+
+    // 2. YC Work at a Startup roles
+    if (candidates.length < query.limit) {
+      const jobsUrl = new URL(`${trimmedBase}/jobs`);
+      jobsUrl.searchParams.set("city", query.city);
+      if (keywords) jobsUrl.searchParams.set("q", keywords);
+      const jobsRes = await fetchFn(jobsUrl.toString(), {
+        method: "GET",
+        redirect: "error",
+        headers,
+        signal: AbortSignal.timeout(Math.min(ctx.timeoutMs, this.pacing.timeoutMs)),
+      });
+      lastStatus = jobsRes.status;
+      const jobsBody = await readCappedUtf8(jobsRes, Math.min(ctx.maxResponseBytes, this.pacing.maxResponseBytes));
+      if (jobsBody !== "too_large") {
+        if (looksLikeCaptchaOrBlock(jobsRes.status, jobsBody)) {
+          return {
+            ok: false,
+            provider: this.id,
+            candidates: [],
+            status: jobsRes.status,
+            retryAfterHeader: jobsRes.headers.get("retry-after"),
+            captchaOrBlockDetected: true,
+            errorReason: `yc_jobs_http_${jobsRes.status}`,
+          };
+        }
+        if (jobsRes.ok) {
+          try {
+            const parsed = JSON.parse(jobsBody) as { jobs?: Array<Record<string, unknown>>; items?: Array<Record<string, unknown>> };
+            for (const row of parsed.jobs ?? parsed.items ?? []) {
+              const rawId = String(row.id ?? "").replace(/[^a-zA-Z0-9_-]/g, "");
+              const title = stripInlineContacts(cleanExternalSnippet(row.title ?? "", 120));
+              const company = stripInlineContacts(cleanExternalSnippet(row.company ?? row.companyName ?? "", 80));
+              const desc = stripInlineContacts(cleanExternalSnippet(row.summary ?? row.description ?? "", 220));
+              const location = stripInlineContacts(cleanExternalSnippet(row.location ?? row.city ?? "", 80));
+              if (!rawId || !title) continue;
+              if (location && !matchesCityOrRemote(location, query.city)) continue;
+              const priceCents = typeof row.salaryMaxCents === "number" && Number.isFinite(row.salaryMaxCents)
+                ? Math.round(row.salaryMaxCents)
+                : typeof row.salaryMinCents === "number" && Number.isFinite(row.salaryMinCents)
+                  ? Math.round(row.salaryMinCents)
+                  : parseCompensationCents(`${title} ${desc}`);
+              candidates.push({
+                id: `yc-job:${rawId}`,
+                provider: this.id,
+                kind: "ExtJobOrGig",
+                domain: "business",
+                title: company ? `${title} at ${company}` : title,
+                summary: desc || `YC startup role${company ? ` at ${company}` : ""}.`,
+                url: `https://www.workatastartup.com/jobs/${rawId}`,
+                ...(company ? { venue: company } : {}),
+                ...(priceCents !== undefined ? { priceCents } : {}),
+                tags: [...new Set([...extractCareerTags([title, company, desc, location], "yc_cofounder", "Hire"), "startup"])],
+                vettedAllAges: false,
+                ttlMs: this.pacing.cacheTtlMs,
+              });
+              if (candidates.length >= query.limit) break;
+            }
+          } catch {
+            // Ignore malformed JSON.
+          }
+        }
+      }
+    }
+
+    return { ok: true, provider: this.id, candidates, status: lastStatus };
+  }
+}
+
+/**
+ * GitHub public opt-in talent scouting provider (`is:hireable` profiles via official GitHub API or Digital Twin).
+ * Strictly 18+ adults only, zero private email harvesting, strips inline contacts.
+ */
+export class GithubPublicTalentProvider implements ExternalRecProvider {
+  readonly id: ExternalRecProviderId = "github_talent";
+  readonly supportedDomains: readonly ExternalRecDomain[] = ["business"];
+  readonly supportedKinds: readonly ExternalRecKind[] = ["ExtJobOrGig"];
+  readonly allowsMinors = false;
+  readonly pacing: ExternalRecProviderPacing = {
+    complianceMode: "official_api_opt_in",
+    cacheTtlMs: 6 * 3_600_000,
+    staleWhileRevalidateMs: 24 * 3_600_000,
+    providerLimitPerHour: 60,
+    cityLimitPerHour: 20,
+    burst: 2,
+    maxConcurrency: 2,
+    maxResponseBytes: 256 * 1024,
+    timeoutMs: 6_000,
+  };
+
+  private resolveBase(env: Record<string, string | undefined>): string | null {
+    const mockBase = resolveLoopbackMockBase(env);
+    const hasToken = Boolean(env.GITHUB_TOKEN?.trim());
+    const fallback = mockBase ? `${mockBase}/discovery/github` : hasToken ? "https://api.github.com" : "";
+    return resolveDevLoopbackUrl(env.GITHUB_API_BASE_URL, fallback, env) || null;
+  }
+
+  isConfigured(env: Record<string, string | undefined>): boolean {
+    return Boolean(this.resolveBase(env));
+  }
+
+  async fetchCandidates(
+    query: SanitizedExternalQuery,
+    ctx: ExternalRecFetchContext,
+  ): Promise<ExternalRecProviderResult> {
+    if (query.audienceCeiling === "AudienceAllAges") {
+      return { ok: true, provider: this.id, candidates: [], status: 200 };
+    }
+    if (!ctx.allowLiveNetwork && !ctx.fetchImpl) {
+      return { ok: false, provider: this.id, candidates: [], status: 0, errorReason: "live_network_disabled" };
+    }
+    const base = this.resolveBase(ctx.env);
+    if (!base) {
+      return { ok: false, provider: this.id, candidates: [], status: 0, errorReason: "not_configured" };
+    }
+    const citySpec = getCity(query.city);
+    const keywords = buildKeywords(query);
+    const qParts = [
+      keywords || "engineer",
+      `location:"${citySpec?.shortName ?? query.city}"`,
+      "is:hireable",
+    ].filter(Boolean);
+    const trimmedBase = base.replace(/\/+$/, "");
+    const url = new URL(trimmedBase.endsWith("/search/users") ? trimmedBase : `${trimmedBase}/search/users`);
+    url.searchParams.set("q", qParts.join(" "));
+    url.searchParams.set("per_page", String(Math.min(query.limit, 15)));
+
+    const token = ctx.env.GITHUB_TOKEN?.trim();
+    const fetchFn = ctx.fetchImpl ?? fetch;
+    const res = await fetchFn(url.toString(), {
+      method: "GET",
+      redirect: "error",
+      headers: {
+        accept: "application/vnd.github+json",
+        ...(token ? { authorization: `Bearer ${token}` } : {}),
+        "user-agent": ctx.userAgent,
+      },
+      signal: AbortSignal.timeout(Math.min(ctx.timeoutMs, this.pacing.timeoutMs)),
+    });
+    const body = await readCappedUtf8(res, Math.min(ctx.maxResponseBytes, this.pacing.maxResponseBytes));
+    if (body === "too_large") {
+      return { ok: false, provider: this.id, candidates: [], status: res.status, errorReason: "response_too_large" };
+    }
+    if (!res.ok || looksLikeCaptchaOrBlock(res.status, body)) {
+      return {
+        ok: false,
+        provider: this.id,
+        candidates: [],
+        status: res.status,
+        retryAfterHeader: res.headers.get("retry-after"),
+        captchaOrBlockDetected: looksLikeCaptchaOrBlock(res.status, body),
+        errorReason: `github_http_${res.status}`,
+      };
+    }
+
+    let parsed: { items?: Array<Record<string, unknown>>; users?: Array<Record<string, unknown>> };
+    try {
+      parsed = JSON.parse(body) as typeof parsed;
+    } catch {
+      return { ok: false, provider: this.id, candidates: [], status: res.status, errorReason: "invalid_json" };
+    }
+
+    const candidates: RawExternalCandidate[] = [];
+    for (const row of parsed.items ?? parsed.users ?? []) {
+      const login = String(row.login ?? "").trim();
+      if (!/^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,37}[a-zA-Z0-9])?$/.test(login)) continue;
+      if (row.hireable === false) continue;
+      const displayName = stripInlineContacts(cleanExternalSnippet(row.name ?? login, 80));
+      const bio = stripInlineContacts(cleanExternalSnippet(row.bio ?? row.summary ?? "", 220));
+      const company = stripInlineContacts(cleanExternalSnippet(row.company ?? "", 80));
+      const location = stripInlineContacts(cleanExternalSnippet(row.location ?? "", 80));
+      candidates.push({
+        id: `github:${login.toLowerCase()}`,
+        provider: this.id,
+        kind: "ExtJobOrGig",
+        domain: "business",
+        title: `${displayName} (@${login}) — Open to Work on GitHub`,
+        summary: bio || `Public opt-in GitHub profile (${location || (citySpec?.name ?? query.city)}).`,
+        url: `https://github.com/${login}`,
+        ...(company ? { venue: company } : {}),
+        tags: [...new Set([...extractCareerTags([displayName, bio, company, location], "github_talent", "Hire"), "talent", "engineering"])],
+        vettedAllAges: false,
+        ttlMs: this.pacing.cacheTtlMs,
+      });
+      if (candidates.length >= query.limit) break;
+    }
+
+    return { ok: true, provider: this.id, candidates, status: res.status };
+  }
+}
+
+/**
+ * Hacker News "Who wants to be hired?" public Algolia search provider for talent & cofounder scouting.
+ * Strictly 18+ adults only, strips all inline emails/phones/handles before returning.
+ */
+export class HnSeekingWorkProvider implements ExternalRecProvider {
+  readonly id: ExternalRecProviderId = "hn_seeking";
+  readonly supportedDomains: readonly ExternalRecDomain[] = ["business"];
+  readonly supportedKinds: readonly ExternalRecKind[] = ["ExtJobOrGig"];
+  readonly allowsMinors = false;
+  readonly pacing: ExternalRecProviderPacing = {
+    complianceMode: "public_open_data",
+    cacheTtlMs: 6 * 3_600_000,
+    staleWhileRevalidateMs: 24 * 3_600_000,
+    providerLimitPerHour: 120,
+    cityLimitPerHour: 30,
+    burst: 4,
+    maxConcurrency: 2,
+    maxResponseBytes: 256 * 1024,
+    timeoutMs: 6_000,
+  };
+
+  isConfigured(): boolean {
+    return true;
+  }
+
+  async fetchCandidates(
+    query: SanitizedExternalQuery,
+    ctx: ExternalRecFetchContext,
+  ): Promise<ExternalRecProviderResult> {
+    if (query.audienceCeiling === "AudienceAllAges") {
+      return { ok: true, provider: this.id, candidates: [], status: 200 };
+    }
+    if (!ctx.allowLiveNetwork && !ctx.fetchImpl) {
+      return { ok: false, provider: this.id, candidates: [], status: 0, errorReason: "live_network_disabled" };
+    }
+    const citySpec = getCity(query.city);
+    const terms = [citySpec?.shortName ?? query.city, "Who wants to be hired", buildKeywords(query)].filter(Boolean).join(" ");
+    const mockBase = resolveLoopbackMockBase(ctx.env);
+    const baseUrl = resolveDevLoopbackUrl(
+      ctx.env.HN_ALGOLIA_BASE_URL,
+      mockBase ? `${mockBase}/discovery/hn` : HN_ALGOLIA_SEARCH_URL,
+      ctx.env,
+    );
+    const nowMs = ctx.clock.now();
+    const minCreatedSec = Math.max(0, Math.floor((nowMs - HN_MAX_RECENCY_MS) / 1000));
+    const url = new URL(baseUrl);
+    url.searchParams.set("tags", "comment");
+    url.searchParams.set("query", terms);
+    url.searchParams.set("numericFilters", `created_at_i>${minCreatedSec}`);
+    url.searchParams.set("hitsPerPage", String(Math.min(Math.max(query.limit * 2, 10), 25)));
+
+    const fetchFn = ctx.fetchImpl ?? fetch;
+    const res = await fetchFn(url.toString(), {
+      method: "GET",
+      redirect: "error",
+      headers: { accept: "application/json", "user-agent": ctx.userAgent },
+      signal: AbortSignal.timeout(Math.min(ctx.timeoutMs, this.pacing.timeoutMs)),
+    });
+    const body = await readCappedUtf8(res, Math.min(ctx.maxResponseBytes, this.pacing.maxResponseBytes));
+    if (body === "too_large") {
+      return { ok: false, provider: this.id, candidates: [], status: res.status, errorReason: "response_too_large" };
+    }
+    if (!res.ok || looksLikeCaptchaOrBlock(res.status, body)) {
+      return {
+        ok: false,
+        provider: this.id,
+        candidates: [],
+        status: res.status,
+        retryAfterHeader: res.headers.get("retry-after"),
+        captchaOrBlockDetected: looksLikeCaptchaOrBlock(res.status, body),
+        errorReason: `http_${res.status}`,
+      };
+    }
+
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(body);
+    } catch {
+      return { ok: false, provider: this.id, candidates: [], status: res.status, errorReason: "invalid_json" };
+    }
+    const hits = Array.isArray((parsed as { hits?: unknown }).hits)
+      ? ((parsed as { hits: Array<Record<string, unknown>> }).hits)
+      : [];
+    const candidates: RawExternalCandidate[] = [];
+    for (const hit of hits) {
+      const objectId = String(hit.objectID ?? "").replace(/[^0-9]/g, "");
+      const comment = stripInlineContacts(cleanExternalSnippet(hit.comment_text ?? "", 260));
+      if (!objectId || !comment) continue;
+      const createdAtMs = parseTimestampMs(hit.created_at_i ?? hit.created_at);
+      if (createdAtMs !== undefined && (nowMs - createdAtMs > HN_MAX_RECENCY_MS || createdAtMs > nowMs + DAY)) {
+        continue;
+      }
+      const storyTitle = typeof hit.story_title === "string" ? hit.story_title.trim() : "";
+      if (storyTitle) {
+        if (!HN_SEEKING_STORY_RE.test(storyTitle)) continue;
+      } else if (!HN_SEEKING_COMMENT_RE.test(comment)) {
+        continue;
+      }
+      const firstLine = comment.split("|").slice(0, 2).join(" | ").slice(0, 110).trim();
+      candidates.push({
+        id: `hn-seeking:${objectId}`,
+        provider: this.id,
+        kind: "ExtJobOrGig",
+        domain: "business",
+        title: firstLine || `HN Who Wants to Be Hired (${citySpec?.shortName ?? query.city})`,
+        summary: comment,
+        url: `https://news.ycombinator.com/item?id=${objectId}`,
+        tags: [...new Set([...extractCareerTags([firstLine, comment], "hn_seeking", "Hire"), "talent", "cofounder"])],
+        vettedAllAges: false,
+        ttlMs: this.pacing.cacheTtlMs,
+      });
+      if (candidates.length >= query.limit) break;
+    }
+
+    return { ok: true, provider: this.id, candidates, status: res.status };
+  }
+}
+
 export function createCareerExternalProviders(
   opts: { readonly atsBoards?: readonly AtsBoardConfig[] } = {},
 ): readonly ExternalRecProvider[] {
@@ -1099,6 +1813,11 @@ export function createCareerExternalProviders(
     new PublicAtsJobsProvider(opts.atsBoards),
     new IndeedMcpJobsProvider(),
     new HnHiringProvider(),
+    new HnSeekingWorkProvider(),
     new TaskRabbitThumbtackGigProvider(),
+    new RentAHumanBountiesProvider(),
+    new UpworkGigProvider(),
+    new YcCofounderAndStartupProvider(),
+    new GithubPublicTalentProvider(),
   ];
 }

@@ -11,7 +11,7 @@ import {
   type GigRateUnitSlug,
 } from "../../engine/src/packs/business/schema.ts";
 import type { Accounts } from "../../platform/src/accounts.ts";
-import { detectGigScam } from "../src/gigs.ts";
+import { detectGigScam, parseNaturalGigIntent } from "../src/gigs.ts";
 import { memberCommandOwner, type MemberCommandOwner } from "./member-command.ts";
 import { currentStaffHold } from "./staff-safety-holds.ts";
 
@@ -104,6 +104,40 @@ function gigFieldsOf(text: string): GigSearchTerms | undefined {
   };
 }
 
+function naturalGigSearchTerms(rawText: string, normalized: string): GigSearchTerms | undefined {
+  const intent = parseNaturalGigIntent(rawText);
+  if (!intent) return undefined;
+  const category: GigCategory = intent.category && isGigCategory(intent.category) ? intent.category : "general_task";
+  const areas = peonSearchAreas.filter(area => {
+    const spaced = area.replaceAll("_", " ");
+    return normalized.includes(spaced) || normalized.includes(area);
+  }).slice(0, 3);
+  const modes: string[] = [];
+  if (intent.mode && peonSearchModes.includes(intent.mode)) {
+    if (intent.mode === "remote" || areas.length > 0) modes.push(intent.mode);
+  }
+  if (modes.length === 0) {
+    modes.push(...(areas.length > 0 ? ["onsite", "remote"] : ["remote"]));
+  }
+  let rateUnit = intent.rateUnit;
+  let floorCents = intent.rateMinCents;
+  if (rateUnit && floorCents !== undefined && !gigRateAllowed(RATE_UNIT_TO_SPEC[rateUnit], floorCents)) {
+    rateUnit = undefined;
+    floorCents = undefined;
+  }
+  const skills = intent.skills
+    .map(idOf)
+    .filter(s => /^[a-z0-9_]{1,40}$/.test(s))
+    .slice(0, 8);
+  return {
+    categories: [category],
+    ...(rateUnit && floorCents !== undefined ? { rateUnit, floorCents } : {}),
+    modes,
+    areas,
+    skills,
+  };
+}
+
 export function peonGigSearchCommand(text: string): GigSearchCommand | undefined {
   const normalized = text.normalize("NFKC").trim().toLowerCase().replaceAll(/\s+/g, " ")
     .replace(/^((?:confirm |cancel )?)peon gig search(?=\s|$)/, "$1gig search");
@@ -111,6 +145,8 @@ export function peonGigSearchCommand(text: string): GigSearchCommand | undefined
   if (action) return { kind: action[1] === "confirm" ? "confirm" : "cancel", reference: action[2]! };
   if (normalized === "gig search") return { kind: "draft" };
   if (normalized.startsWith("gig search ")) return { kind: "draft", terms: gigFieldsOf(normalized.slice("gig search ".length)) };
+  const natural = naturalGigSearchTerms(text, normalized);
+  if (natural) return { kind: "draft", terms: natural };
   return undefined;
 }
 

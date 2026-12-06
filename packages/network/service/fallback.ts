@@ -22,12 +22,13 @@ import {
 import type { SQL } from "../../core/src/runtime/postgres.ts";
 import {
   CompositeExternalRecProvider,
-  CraigslistProvider,
   createCareerExternalProviders,
   EventbriteEventsProvider,
+  LocalExchangeDeepLinkProvider,
   LumaEventsProvider,
   MeetupEventsProvider,
   MunicipalOpenDataProvider,
+  PartifulMemberEventsProvider,
   SimulatedExternalProvider,
   SinglesCuratedEventsProvider,
   type ExternalRecProvider,
@@ -51,7 +52,8 @@ export function createDefaultExternalRecProvider(cfg: FallbackProviderConfig): C
           new MeetupEventsProvider(),
           new LumaEventsProvider(),
           new EventbriteEventsProvider(),
-          new CraigslistProvider(),
+          new PartifulMemberEventsProvider(),
+          new LocalExchangeDeepLinkProvider(),
           new SinglesCuratedEventsProvider(),
           ...createCareerExternalProviders(),
         ]
@@ -142,7 +144,8 @@ export interface SupplyGapPocketSignal {
 function desireLaneForSupplyGap(appId: AppId | undefined, domain: ExternalRecDomain): string {
   if (domain === "dating" || appId === "slop") return "soulmate_dating";
   if (domain === "business" || appId === "peon") return "money_work";
-  if (domain === "exchange") return "local_exchange";
+  if (domain === "exchange") return "local_services";
+  if (appId === "ntwrk") return "elite_serendipity";
   return "ideal_friends";
 }
 
@@ -477,6 +480,123 @@ export class ExternalFallbackOrchestrator {
     return true;
   }
 
+  async hasActiveSessionAsync(
+    tx: SQL | null,
+    appId: AppId,
+    memberId: MemberId,
+    maxAgeMs = FALLBACK_SMS_SESSION_TTL_MS,
+  ): Promise<boolean> {
+    if (this.hasActiveSession(appId, memberId, maxAgeMs)) return true;
+    const loaded = await this.loadSession(tx, appId, memberId, maxAgeMs);
+    return Boolean(loaded && loaded.lastShown.length > 0);
+  }
+
+  private async loadSession(
+    tx: SQL | null,
+    appId: AppId,
+    memberId: MemberId,
+    maxAgeMs = FALLBACK_SMS_SESSION_TTL_MS,
+  ): Promise<MemberFallbackSession | undefined> {
+    const key = this.sessionKey(appId, memberId);
+    const mem = this.sessions.get(key);
+    const now = this.clock.now();
+    if (mem) {
+      const age = now - mem.updatedAt;
+      if (age >= 0 && age <= maxAgeMs && mem.lastShown.length > 0) return mem;
+      this.sessions.delete(key);
+    }
+    if (!tx) return undefined;
+    try {
+      const [row] = await tx<{
+        city: City;
+        domain: ExternalRecDomain;
+        kind: ExternalRecKind;
+        candidate_tags: string[] | null;
+        category: string | null;
+        shown_ids: string[] | null;
+        last_shown: unknown;
+        session_offset: number;
+        updated_at: Date | string;
+        expires_at: Date | string;
+      }[]>`
+        select city, domain, kind, candidate_tags, category, shown_ids, last_shown, session_offset, updated_at, expires_at
+        from network.external_fallback_sessions
+        where app_id = ${appId} and member_id = ${memberId}
+          and expires_at > ${new Date(now)}
+        limit 1`;
+      if (!row) return undefined;
+      const updatedAt = row.updated_at instanceof Date ? row.updated_at.getTime() : Date.parse(String(row.updated_at));
+      if (!Number.isFinite(updatedAt) || now - updatedAt > maxAgeMs) return undefined;
+      const rawLast = typeof row.last_shown === "string"
+        ? JSON.parse(row.last_shown) as ExternalRecommendation[]
+        : Array.isArray(row.last_shown)
+          ? row.last_shown as ExternalRecommendation[]
+          : [];
+      if (rawLast.length === 0) return undefined;
+      const hydrated: MemberFallbackSession = {
+        appId,
+        city: row.city,
+        domain: row.domain,
+        kind: row.kind,
+        candidateTags: Array.isArray(row.candidate_tags) ? row.candidate_tags : [],
+        ...(row.category ? { category: row.category } : {}),
+        shownIds: new Set(Array.isArray(row.shown_ids) ? row.shown_ids : []),
+        lastShown: rawLast,
+        offset: Number(row.session_offset ?? 0),
+        updatedAt,
+      };
+      this.sessions.set(key, hydrated);
+      return hydrated;
+    } catch (err) {
+      if (isMissingRelation(err)) return undefined;
+      throw err;
+    }
+  }
+
+  private async saveSession(tx: SQL | null, memberId: MemberId, session: MemberFallbackSession): Promise<void> {
+    this.sessions.set(this.sessionKey(session.appId, memberId), session);
+    if (!tx) return;
+    try {
+      const updatedAt = new Date(session.updatedAt);
+      const expiresAt = new Date(session.updatedAt + FALLBACK_SMS_SESSION_TTL_MS);
+      await tx`
+        insert into network.external_fallback_sessions (
+          app_id, member_id, city, domain, kind, candidate_tags, category,
+          shown_ids, last_shown, session_offset, updated_at, expires_at
+        ) values (
+          ${session.appId}, ${memberId}, ${session.city}, ${session.domain}, ${session.kind},
+          ${tx.array([...session.candidateTags], "TEXT")}, ${session.category ?? null},
+          ${tx.array([...session.shownIds], "TEXT")}, ${JSON.stringify(session.lastShown)}::jsonb,
+          ${session.offset}, ${updatedAt}, ${expiresAt}
+        )
+        on conflict (app_id, member_id) do update set
+          city = excluded.city,
+          domain = excluded.domain,
+          kind = excluded.kind,
+          candidate_tags = excluded.candidate_tags,
+          category = excluded.category,
+          shown_ids = excluded.shown_ids,
+          last_shown = excluded.last_shown,
+          session_offset = excluded.session_offset,
+          updated_at = excluded.updated_at,
+          expires_at = excluded.expires_at`;
+    } catch (err) {
+      if (!isMissingRelation(err)) throw err;
+    }
+  }
+
+  async deletePersistedSession(tx: SQL | null, appId: AppId, memberId: MemberId): Promise<void> {
+    this.sessions.delete(this.sessionKey(appId, memberId));
+    if (!tx) return;
+    try {
+      await tx`
+        delete from network.external_fallback_sessions
+        where app_id = ${appId} and member_id = ${memberId}`;
+    } catch (err) {
+      if (!isMissingRelation(err)) throw err;
+    }
+  }
+
   invalidateOnNewerMemberProbe(appId: AppId, memberId: MemberId, probeSentAt: number): void {
     const key = this.sessionKey(appId, memberId);
     const s = this.sessions.get(key);
@@ -577,7 +697,7 @@ export class ExternalFallbackOrchestrator {
       return { triggered: false, blockedReason: res.blockedReason ?? "provider_unavailable", recs: [], publicLinks: [] };
     }
 
-    const session = this.sessions.get(this.sessionKey(input.appId, input.memberId));
+    const session = await this.loadSession(tx, input.appId, input.memberId);
     const excludeShownBeforeMs = input.replay
       ? Math.min(now, (input.replayReceivedAt ?? now)) - 1
       : undefined;
@@ -619,7 +739,7 @@ export class ExternalFallbackOrchestrator {
 
       const shownIds = new Set(session?.shownIds ?? []);
       for (const rec of page) shownIds.add(rec.id);
-      this.sessions.set(this.sessionKey(input.appId, input.memberId), {
+      await this.saveSession(tx, input.memberId, {
         appId: input.appId,
         city: input.city,
         domain,
@@ -640,6 +760,54 @@ export class ExternalFallbackOrchestrator {
       publicLinks: formatted.publicLinks,
       body: formatted.body,
     };
+  }
+
+  async estimateBestExternalRecScore(
+    input: Omit<ExternalFallbackFetchInput, "inNetworkCount" | "hoursWaited" | "replay" | "replayReceivedAt" | "offset">,
+  ): Promise<number> {
+    const isMinor = !canBeMatched(input.memberAge);
+    const domain: ExternalRecDomain = isMinor ? "friendship" : input.domain;
+    const kind: ExternalRecKind = isMinor
+      ? "ExtPublicMunicipalEvent"
+      : (input.kind ?? defaultKindForDomain(domain, false));
+    if (!externalRecAllowedInApp(input.appId, kind)) return 0;
+    if (isMinor && !externalRecAllowedForAge(kind, "AudienceAllAges", true, input.memberAge)) return 0;
+    const res = await this.provider.query({
+      appId: input.appId,
+      city: input.city,
+      domain,
+      kind,
+      memberAge: input.memberAge,
+      candidateTags: input.candidateTags,
+      ...(input.category ? { category: input.category } : {}),
+      limit: Math.max(1, Math.min(6, input.limit ?? 3)),
+      ...(input.memberName ? { memberName: input.memberName } : {}),
+      ...(input.memberPhone ? { memberPhone: input.memberPhone } : {}),
+      ...(input.memberEmail ? { memberEmail: input.memberEmail } : {}),
+      ...(input.memberNeighborhood ? { memberNeighborhood: input.memberNeighborhood } : {}),
+      ...(input.privateFacts ? { privateFacts: input.privateFacts } : {}),
+      ...(input.excludedEmployers ? { excludedEmployers: input.excludedEmployers } : {}),
+      ...(input.redLines ? { redLines: input.redLines } : {}),
+      ...(input.maxBudgetCents !== undefined ? { maxBudgetCents: input.maxBudgetCents } : {}),
+    }).catch(() => ({ ok: false as const, items: [] as ExternalRecommendation[] }));
+    if (!res.ok || res.items.length === 0) return 0;
+    const wanted = new Set(input.candidateTags.map((t) => t.trim().toLowerCase()).filter(Boolean));
+    const now = this.clock.now();
+    let best = 0;
+    for (const item of res.items) {
+      let score = 600;
+      let tagHits = 0;
+      for (const t of item.tags) {
+        if (wanted.has(t.trim().toLowerCase())) tagHits += 1;
+      }
+      score += Math.min(240, tagHits * 120);
+      if (item.startsAt !== undefined && item.startsAt >= now && item.startsAt <= now + 14 * DAY) {
+        score += 60;
+      }
+      if (item.venue) score += 50;
+      if (score > best) best = score;
+    }
+    return Math.min(950, best);
   }
 
   private async memberHiddenRecIds(
@@ -822,8 +990,7 @@ export class ExternalFallbackOrchestrator {
       readonly command: FallbackSmsCommand;
     },
   ): Promise<{ readonly body: string; readonly publicLinks: readonly string[] } | undefined> {
-    if (!this.hasActiveSession(opts.appId, opts.memberId)) return undefined;
-    const session = this.sessions.get(this.sessionKey(opts.appId, opts.memberId));
+    const session = await this.loadSession(tx, opts.appId, opts.memberId);
     if (!session || session.lastShown.length === 0) return undefined;
     const now = this.clock.now();
 
@@ -843,7 +1010,7 @@ export class ExternalFallbackOrchestrator {
           now,
         });
       }
-      this.clearMemberSession(opts.appId, opts.memberId);
+      await this.deletePersistedSession(tx, opts.appId, opts.memberId);
       return { body: "Got it — skipped those external picks. I'll keep looking inside The Network.", publicLinks: [] };
     }
 
@@ -909,14 +1076,22 @@ export class ExternalFallbackOrchestrator {
 }
 
 export async function purgeExpiredExternalRecCache(tx: SQL, now: number): Promise<number> {
+  let purged = 0;
   try {
     const rows = await tx<{ cache_key: string }[]>`
       delete from platform.external_rec_cache
       where expires_at <= ${new Date(now)}
       returning cache_key`;
-    return rows.length;
+    purged += rows.length;
   } catch (err) {
-    if (isMissingRelation(err)) return 0;
-    throw err;
+    if (!isMissingRelation(err)) throw err;
   }
+  try {
+    await tx`
+      delete from network.external_fallback_sessions
+      where expires_at <= ${new Date(now)}`;
+  } catch (err) {
+    if (!isMissingRelation(err)) throw err;
+  }
+  return purged;
 }

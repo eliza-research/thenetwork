@@ -291,6 +291,56 @@ export interface UpsertChannelAccountInput {
   status?: ChannelAccount["status"];
 }
 
+export interface HumanPartnerRecord extends HumanPartner {
+  w9Verified?: boolean;
+  w9VerifiedAt?: string | null;
+}
+
+export interface BdDealRecord extends BdDeal {
+  auditDueAt?: string | null;
+}
+
+export interface VideoAssetRecord extends VideoAsset {
+  sponsored?: boolean;
+}
+
+export interface UpsertDiscoveredLeadInput {
+  id?: string;
+  city: string;
+  dedupeKey: string;
+  source: string;
+  category: string;
+  title: string;
+  url?: string | null;
+  desireLane?: DesireLaneId | null;
+  vertical?: BrandAppId;
+  payload?: Record<string, unknown>;
+  convertedEntityId?: string | null;
+}
+
+export interface PersistedDiscoveredLead {
+  id: string;
+  city: string;
+  dedupeKey: string;
+  source: string;
+  category: string;
+  title: string;
+  url: string | null;
+  desireLane: DesireLaneId | null;
+  vertical: BrandAppId;
+  payload: Record<string, unknown>;
+  firstSeenAt: string;
+  lastSeenAt: string;
+  convertedEntityId: string | null;
+}
+
+export interface DesireLaneOverrideRecord {
+  id: string;
+  spec: Record<string, unknown>;
+  enabled: boolean;
+  updatedAt: string;
+}
+
 export interface UpsertHumanInput {
   id?: string;
   handleOrEmailHmac: string;
@@ -302,6 +352,8 @@ export interface UpsertHumanInput {
   role: HumanRole;
   city?: string;
   lowestAge?: number | null;
+  w9Verified?: boolean;
+  w9VerifiedAt?: string | null;
   stopped?: boolean;
   unstop?: boolean;
   banned?: boolean;
@@ -511,6 +563,7 @@ export interface CreateBdDealInput {
   contractHash?: string | null;
   qrBatchId?: string | null;
   notes?: string | null;
+  auditDueAt?: string | null;
 }
 
 export interface UpdateBdDealInput {
@@ -525,6 +578,7 @@ export interface UpdateBdDealInput {
   contractHash?: string | null;
   qrBatchId?: string | null;
   notes?: string | null;
+  auditDueAt?: string | null;
 }
 
 export interface CreateQrBatchInput {
@@ -594,6 +648,7 @@ export interface CreateVideoAssetInput {
   retention3sPct?: number;
   signups?: number;
   ftcDisclosed?: boolean;
+  sponsored?: boolean;
 }
 
 export interface UpdateVideoAssetInput {
@@ -609,6 +664,7 @@ export interface UpdateVideoAssetInput {
   retention3sPct?: number;
   signups?: number;
   ftcDisclosed?: boolean;
+  sponsored?: boolean;
 }
 
 type LlmTurnEstimate = Omit<LlmBudgetPolicyInput, "tokensUsedToday" | "costMicrosToday">;
@@ -884,9 +940,9 @@ export interface MarketingStore {
     filter?: { agentId?: string; channel?: OutreachChannel } & PaginationFilter,
   ): Promise<ChannelAccount[]>;
 
-  upsertHuman(input: UpsertHumanInput): Promise<HumanPartner>;
-  getHuman(id: string): Promise<HumanPartner | null>;
-  getHumanByHmac(handleOrEmailHmac: string): Promise<HumanPartner | null>;
+  upsertHuman(input: UpsertHumanInput): Promise<HumanPartnerRecord>;
+  getHuman(id: string): Promise<HumanPartnerRecord | null>;
+  getHumanByHmac(handleOrEmailHmac: string): Promise<HumanPartnerRecord | null>;
   getHumanPhoneHash?(id: string): Promise<string | null>;
   getHumanPlatformPhoneHash(id: string): Promise<string | null>;
   listPlatformPhoneHashesForEmail(normalizedEmail: string): Promise<readonly string[]>;
@@ -894,11 +950,13 @@ export interface MarketingStore {
   isPhoneHashSuppressed?(phoneHash: string): Promise<boolean>;
   listHumans(
     filter?: { city?: string; role?: HumanRole; stopped?: boolean } & PaginationFilter,
-  ): Promise<HumanPartner[]>;
+  ): Promise<HumanPartnerRecord[]>;
   runContactStop<T>(run: (db?: SQL) => Promise<T>): Promise<T>;
-  markHumanStopped(id: string, reason: string, db?: SQL): Promise<{ human: HumanPartner; platformPhoneHash: string | null }>;
-  markHumanBanned(id: string, reason: string): Promise<HumanPartner>;
-  recordHumanAge(id: string, age: number): Promise<HumanPartner>;
+  markHumanStopped(id: string, reason: string, db?: SQL): Promise<{ human: HumanPartnerRecord; platformPhoneHash: string | null }>;
+  markHumanBanned(id: string, reason: string): Promise<HumanPartnerRecord>;
+  recordHumanAge(id: string, age: number): Promise<HumanPartnerRecord>;
+  markHumanW9Verified(id: string, verified: boolean, verifiedAt?: string | null): Promise<HumanPartnerRecord>;
+  isHumanW9Verified(id: string): Promise<boolean>;
 
   createTask(input: CreateTaskInput): Promise<MarketingTask>;
   getTask(id: string): Promise<MarketingTask | null>;
@@ -987,12 +1045,16 @@ export interface MarketingStore {
   ): Promise<BanditArm[]>;
   updateBanditArm(id: string, patch: UpdateBanditArmInput): Promise<BanditArm>;
 
-  createBdDeal(input: CreateBdDealInput): Promise<BdDeal>;
-  getBdDeal(id: string): Promise<BdDeal | null>;
+  createBdDeal(input: CreateBdDealInput): Promise<BdDealRecord>;
+  getBdDeal(id: string): Promise<BdDealRecord | null>;
   listBdDeals(
     filter?: { campaignId?: string; city?: string; stage?: BdDealStage } & PaginationFilter,
-  ): Promise<BdDeal[]>;
-  updateBdDeal(id: string, patch: UpdateBdDealInput): Promise<BdDeal>;
+  ): Promise<BdDealRecord[]>;
+  updateBdDeal(id: string, patch: UpdateBdDealInput): Promise<BdDealRecord>;
+  listDueBdAudits(
+    nowIso?: string,
+    filter?: { campaignId?: string; city?: string } & PaginationFilter,
+  ): Promise<BdDealRecord[]>;
 
   createQrBatch(input: CreateQrBatchInput): Promise<QrBatch>;
   getQrBatch(id: string): Promise<QrBatch | null>;
@@ -1018,12 +1080,12 @@ export interface MarketingStore {
   ): Promise<VipProspect[]>;
   updateVipProspect(id: string, patch: UpdateVipProspectInput): Promise<VipProspect>;
 
-  createVideoAsset(input: CreateVideoAssetInput): Promise<VideoAsset>;
-  getVideoAsset(id: string): Promise<VideoAsset | null>;
+  createVideoAsset(input: CreateVideoAssetInput): Promise<VideoAssetRecord>;
+  getVideoAsset(id: string): Promise<VideoAssetRecord | null>;
   listVideoAssets(
     filter?: { campaignId?: string; agentId?: string; stage?: VideoAssetStage } & PaginationFilter,
-  ): Promise<VideoAsset[]>;
-  updateVideoAsset(id: string, patch: UpdateVideoAssetInput): Promise<VideoAsset>;
+  ): Promise<VideoAssetRecord[]>;
+  updateVideoAsset(id: string, patch: UpdateVideoAssetInput): Promise<VideoAssetRecord>;
 
   createAntiFraudClaim(input: CreateAntiFraudClaimInput): Promise<AntiFraudClaim>;
   getAntiFraudClaim(id: string): Promise<AntiFraudClaim | null>;
@@ -1079,6 +1141,22 @@ export interface MarketingStore {
     config: Record<string, unknown>,
   ): Promise<CityPackOverride>;
   listCityPacksOverrides(): Promise<CityPackOverride[]>;
+  upsertDiscoveredLead(input: UpsertDiscoveredLeadInput): Promise<PersistedDiscoveredLead>;
+  listDiscoveredLeads(
+    filter?: {
+      city?: string;
+      category?: string;
+      desireLane?: string;
+      vertical?: BrandAppId;
+      unconvertedOnly?: boolean;
+    } & PaginationFilter,
+  ): Promise<PersistedDiscoveredLead[]>;
+  upsertDesireLaneOverride(
+    id: string,
+    spec: Record<string, unknown>,
+    enabled?: boolean,
+  ): Promise<DesireLaneOverrideRecord>;
+  listDesireLaneOverrides(filter?: { enabledOnly?: boolean }): Promise<DesireLaneOverrideRecord[]>;
 
   cancelPendingOutreachForContact(opts: {
     humanIds?: readonly string[];
@@ -1681,7 +1759,7 @@ export class MemoryMarketingStore implements MarketingStore {
   private readonly agents = new Map<string, MarketingAgent>();
   private readonly devices = new Map<string, StoredDeviceNode>();
   private readonly channels = new Map<string, ChannelAccount>();
-  private readonly humans = new Map<string, HumanPartner>();
+  private readonly humans = new Map<string, HumanPartnerRecord>();
   private readonly humanPhoneHashes = new Map<string, string>();
   private readonly humanPlatformPhoneHashes = new Map<string, string>();
   private readonly tasks = new Map<string, MarketingTask>();
@@ -1694,10 +1772,10 @@ export class MemoryMarketingStore implements MarketingStore {
   private readonly campaignDailyResetAt = new Map<string, number>();
   private readonly slopCashHooks = new Map<string, SlopCashHook>();
   private readonly banditArms = new Map<string, BanditArm>();
-  private readonly bdDeals = new Map<string, BdDeal>();
+  private readonly bdDeals = new Map<string, BdDealRecord>();
   private readonly qrBatches = new Map<string, QrBatch>();
   private readonly vipProspects = new Map<string, VipProspect>();
-  private readonly videoAssets = new Map<string, VideoAsset>();
+  private readonly videoAssets = new Map<string, VideoAssetRecord>();
   private readonly antifraudClaims = new Map<string, AntiFraudClaim>();
   private readonly llmTrajectories: LlmTrajectoryRecord[] = [];
   private readonly llmBudgetReservations = new Map<string, { day: string; tokens: number; costMicros: number }>();
@@ -1705,6 +1783,8 @@ export class MemoryMarketingStore implements MarketingStore {
   private readonly minorWorkerPhonesByContact = new Map<string, string>();
   private readonly contactTouchpoints: ContactTouchpoint[] = [];
   private readonly cityPackOverrides = new Map<string, CityPackOverride>();
+  private readonly discoveredLeads = new Map<string, PersistedDiscoveredLead>();
+  private readonly desireLaneOverrides = new Map<string, DesireLaneOverrideRecord>();
   private readonly operatorAudit: OperatorAuditEntry[] = [];
   private readonly enrichmentCache = new Map<string, EnrichmentCacheEntry>();
   private readonly apolloCreditLedger: ApolloCreditLedgerEntry[] = [];
@@ -2264,8 +2344,8 @@ export class MemoryMarketingStore implements MarketingStore {
     return Promise.resolve(paginateArray(list, filter));
   }
 
-  upsertHuman(input: UpsertHumanInput): Promise<HumanPartner> {
-    let existing: HumanPartner | undefined;
+  upsertHuman(input: UpsertHumanInput): Promise<HumanPartnerRecord> {
+    let existing: HumanPartnerRecord | undefined;
     if (input.id) existing = this.humans.get(input.id);
     if (!existing) {
       for (const h of this.humans.values()) {
@@ -2278,7 +2358,14 @@ export class MemoryMarketingStore implements MarketingStore {
     const lowestAge = minAgeReading(existing?.lowestAge, validPersistableAge(input.lowestAge));
     const stopped = input.unstop === true ? false : Boolean(existing?.stopped || input.stopped);
     const banned = Boolean(existing?.banned || input.banned);
-    const human: HumanPartner = {
+    const w9Verified = input.w9Verified !== undefined ? Boolean(input.w9Verified) : Boolean(existing?.w9Verified);
+    const w9VerifiedAt =
+      input.w9VerifiedAt !== undefined
+        ? input.w9VerifiedAt
+        : w9Verified
+          ? (existing?.w9VerifiedAt ?? isoNow(this.clock))
+          : null;
+    const human: HumanPartnerRecord = {
       id: existing?.id ?? input.id ?? this.idGen(),
       handleOrEmailHmac: input.handleOrEmailHmac,
       contactEmail:
@@ -2290,6 +2377,8 @@ export class MemoryMarketingStore implements MarketingStore {
       role: input.role,
       city: input.city ?? existing?.city ?? "nyc",
       lowestAge,
+      w9Verified,
+      w9VerifiedAt,
       stopped,
       banned,
       stopReason:
@@ -2318,12 +2407,12 @@ export class MemoryMarketingStore implements MarketingStore {
     return Promise.resolve({ ...human });
   }
 
-  getHuman(id: string): Promise<HumanPartner | null> {
+  getHuman(id: string): Promise<HumanPartnerRecord | null> {
     const h = this.humans.get(id);
     return Promise.resolve(h ? { ...h } : null);
   }
 
-  getHumanByHmac(handleOrEmailHmac: string): Promise<HumanPartner | null> {
+  getHumanByHmac(handleOrEmailHmac: string): Promise<HumanPartnerRecord | null> {
     for (const h of this.humans.values()) {
       if (h.handleOrEmailHmac === handleOrEmailHmac) return Promise.resolve({ ...h });
     }
@@ -2427,16 +2516,32 @@ export class MemoryMarketingStore implements MarketingStore {
     return Promise.resolve({ ...next });
   }
 
-  recordHumanAge(id: string, age: number): Promise<HumanPartner> {
+  recordHumanAge(id: string, age: number): Promise<HumanPartnerRecord> {
     const existing = this.humans.get(id);
     if (!existing) return Promise.reject(new Error(`Human not found: ${id}`));
     const validAge = validPersistableAge(age);
-    const next: HumanPartner = {
+    const next: HumanPartnerRecord = {
       ...existing,
       lowestAge: minAgeReading(existing.lowestAge, validAge),
     };
     this.humans.set(id, next);
     return Promise.resolve({ ...next });
+  }
+
+  markHumanW9Verified(id: string, verified: boolean, verifiedAt?: string | null): Promise<HumanPartnerRecord> {
+    const existing = this.humans.get(id);
+    if (!existing) return Promise.reject(new Error(`Human not found: ${id}`));
+    const next: HumanPartnerRecord = {
+      ...existing,
+      w9Verified: Boolean(verified),
+      w9VerifiedAt: verified ? (verifiedAt ?? isoNow(this.clock)) : null,
+    };
+    this.humans.set(id, next);
+    return Promise.resolve({ ...next });
+  }
+
+  isHumanW9Verified(id: string): Promise<boolean> {
+    return Promise.resolve(Boolean(this.humans.get(id)?.w9Verified));
   }
 
   private hasMinorWorkerDecision(human: HumanPartner | null): boolean {
@@ -3421,11 +3526,11 @@ export class MemoryMarketingStore implements MarketingStore {
     return Promise.resolve({ ...next });
   }
 
-  createBdDeal(input: CreateBdDealInput): Promise<BdDeal> {
+  createBdDeal(input: CreateBdDealInput): Promise<BdDealRecord> {
     const campaign = this.campaigns.get(input.campaignId);
     if (!campaign) return Promise.reject(new Error(`Campaign not found: ${input.campaignId}`));
     const now = isoNow(this.clock);
-    const deal: BdDeal = {
+    const deal: BdDealRecord = {
       id: input.id ?? this.idGen(),
       campaignId: input.campaignId,
       city: input.city ?? campaign.city,
@@ -3440,6 +3545,7 @@ export class MemoryMarketingStore implements MarketingStore {
       contractHash: input.contractHash ?? null,
       qrBatchId: input.qrBatchId ?? null,
       notes: input.notes ?? null,
+      auditDueAt: input.auditDueAt ?? null,
       createdAt: now,
       updatedAt: now,
     };
@@ -3447,14 +3553,14 @@ export class MemoryMarketingStore implements MarketingStore {
     return Promise.resolve({ ...deal });
   }
 
-  getBdDeal(id: string): Promise<BdDeal | null> {
+  getBdDeal(id: string): Promise<BdDealRecord | null> {
     const d = this.bdDeals.get(id);
     return Promise.resolve(d ? { ...d } : null);
   }
 
   listBdDeals(
     filter?: { campaignId?: string; city?: string; stage?: BdDealStage } & PaginationFilter,
-  ): Promise<BdDeal[]> {
+  ): Promise<BdDealRecord[]> {
     const list = [...this.bdDeals.values()]
       .filter((d) => !filter?.campaignId || d.campaignId === filter.campaignId)
       .filter((d) => !filter?.city || d.city === filter.city)
@@ -3464,10 +3570,10 @@ export class MemoryMarketingStore implements MarketingStore {
     return Promise.resolve(paginateArray(list, filter));
   }
 
-  updateBdDeal(id: string, patch: UpdateBdDealInput): Promise<BdDeal> {
+  updateBdDeal(id: string, patch: UpdateBdDealInput): Promise<BdDealRecord> {
     const existing = this.bdDeals.get(id);
     if (!existing) return Promise.reject(new Error(`BD deal not found: ${id}`));
-    const next: BdDeal = {
+    const next: BdDealRecord = {
       ...existing,
       desireLane:
         patch.desireLane !== undefined ? patch.desireLane : (existing.desireLane ?? null),
@@ -3482,10 +3588,30 @@ export class MemoryMarketingStore implements MarketingStore {
       contractHash: patch.contractHash !== undefined ? patch.contractHash : existing.contractHash,
       qrBatchId: patch.qrBatchId !== undefined ? patch.qrBatchId : existing.qrBatchId,
       notes: patch.notes !== undefined ? patch.notes : existing.notes,
+      auditDueAt: patch.auditDueAt !== undefined ? patch.auditDueAt : (existing.auditDueAt ?? null),
       updatedAt: isoNow(this.clock),
     };
     this.bdDeals.set(id, next);
     return Promise.resolve({ ...next });
+  }
+
+  listDueBdAudits(
+    nowIso?: string,
+    filter?: { campaignId?: string; city?: string } & PaginationFilter,
+  ): Promise<BdDealRecord[]> {
+    const cutoffMs = Date.parse(nowIso ?? isoNow(this.clock));
+    const list = [...this.bdDeals.values()]
+      .filter((d) => d.stage === "kit_shipped" || d.stage === "live")
+      .filter((d) => !filter?.campaignId || d.campaignId === filter.campaignId)
+      .filter((d) => !filter?.city || d.city === filter.city)
+      .filter((d) => {
+        if (!d.auditDueAt) return false;
+        const dueMs = Date.parse(d.auditDueAt);
+        return Number.isFinite(dueMs) && dueMs <= cutoffMs;
+      })
+      .sort((a, b) => (a.auditDueAt ?? "").localeCompare(b.auditDueAt ?? ""))
+      .map((d) => ({ ...d }));
+    return Promise.resolve(paginateArray(list, filter));
   }
 
   createQrBatch(input: CreateQrBatchInput): Promise<QrBatch> {
@@ -3630,13 +3756,13 @@ export class MemoryMarketingStore implements MarketingStore {
     return Promise.resolve({ ...next });
   }
 
-  createVideoAsset(input: CreateVideoAssetInput): Promise<VideoAsset> {
+  createVideoAsset(input: CreateVideoAssetInput): Promise<VideoAssetRecord> {
     const campaign = this.campaigns.get(input.campaignId);
     if (!campaign) {
       return Promise.reject(new Error(`Campaign not found: ${input.campaignId}`));
     }
     const now = isoNow(this.clock);
-    const asset: VideoAsset = {
+    const asset: VideoAssetRecord = {
       id: input.id ?? this.idGen(),
       campaignId: input.campaignId,
       agentId: input.agentId ?? null,
@@ -3651,6 +3777,7 @@ export class MemoryMarketingStore implements MarketingStore {
       retention3sPct: input.retention3sPct ?? 0,
       signups: input.signups ?? 0,
       ftcDisclosed: input.ftcDisclosed ?? false,
+      sponsored: input.sponsored ?? true,
       createdAt: now,
       updatedAt: now,
     };
@@ -3658,14 +3785,14 @@ export class MemoryMarketingStore implements MarketingStore {
     return Promise.resolve({ ...asset });
   }
 
-  getVideoAsset(id: string): Promise<VideoAsset | null> {
+  getVideoAsset(id: string): Promise<VideoAssetRecord | null> {
     const v = this.videoAssets.get(id);
     return Promise.resolve(v ? { ...v } : null);
   }
 
   listVideoAssets(
     filter?: { campaignId?: string; agentId?: string; stage?: VideoAssetStage } & PaginationFilter,
-  ): Promise<VideoAsset[]> {
+  ): Promise<VideoAssetRecord[]> {
     const list = [...this.videoAssets.values()]
       .filter((v) => !filter?.campaignId || v.campaignId === filter.campaignId)
       .filter((v) => !filter?.agentId || v.agentId === filter.agentId)
@@ -3675,10 +3802,10 @@ export class MemoryMarketingStore implements MarketingStore {
     return Promise.resolve(paginateArray(list, filter));
   }
 
-  updateVideoAsset(id: string, patch: UpdateVideoAssetInput): Promise<VideoAsset> {
+  updateVideoAsset(id: string, patch: UpdateVideoAssetInput): Promise<VideoAssetRecord> {
     const existing = this.videoAssets.get(id);
     if (!existing) return Promise.reject(new Error(`Video asset not found: ${id}`));
-    const next: VideoAsset = {
+    const next: VideoAssetRecord = {
       ...existing,
       agentId: patch.agentId !== undefined ? patch.agentId : existing.agentId,
       desireLane:
@@ -3693,6 +3820,7 @@ export class MemoryMarketingStore implements MarketingStore {
       retention3sPct: patch.retention3sPct ?? existing.retention3sPct,
       signups: patch.signups ?? existing.signups,
       ftcDisclosed: patch.ftcDisclosed ?? existing.ftcDisclosed,
+      sponsored: patch.sponsored !== undefined ? patch.sponsored : (existing.sponsored ?? true),
       updatedAt: isoNow(this.clock),
     };
     this.videoAssets.set(id, next);
@@ -4213,6 +4341,80 @@ export class MemoryMarketingStore implements MarketingStore {
       [...this.cityPackOverrides.values()]
         .sort((a, b) => a.code.localeCompare(b.code))
         .map((c) => ({ ...c, config: { ...c.config } })),
+    );
+  }
+
+  upsertDiscoveredLead(input: UpsertDiscoveredLeadInput): Promise<PersistedDiscoveredLead> {
+    const city = input.city.trim().toLowerCase() || "nyc";
+    const dedupeKey = input.dedupeKey.trim();
+    const composite = `${city}:${dedupeKey}`;
+    const existing = this.discoveredLeads.get(composite);
+    const now = isoNow(this.clock);
+    const record: PersistedDiscoveredLead = {
+      id: existing?.id ?? input.id ?? this.idGen(),
+      city,
+      dedupeKey,
+      source: input.source,
+      category: input.category,
+      title: input.title,
+      url: input.url !== undefined ? input.url : (existing?.url ?? null),
+      desireLane: input.desireLane !== undefined ? input.desireLane : (existing?.desireLane ?? null),
+      vertical: input.vertical ?? existing?.vertical ?? "ntwrk",
+      payload: input.payload ? { ...input.payload } : { ...(existing?.payload ?? {}) },
+      firstSeenAt: existing?.firstSeenAt ?? now,
+      lastSeenAt: now,
+      convertedEntityId:
+        input.convertedEntityId !== undefined
+          ? input.convertedEntityId
+          : (existing?.convertedEntityId ?? null),
+    };
+    this.discoveredLeads.set(composite, record);
+    return Promise.resolve({ ...record, payload: { ...record.payload } });
+  }
+
+  listDiscoveredLeads(
+    filter?: {
+      city?: string;
+      category?: string;
+      desireLane?: string;
+      vertical?: BrandAppId;
+      unconvertedOnly?: boolean;
+    } & PaginationFilter,
+  ): Promise<PersistedDiscoveredLead[]> {
+    const cityNorm = filter?.city?.trim().toLowerCase();
+    const list = [...this.discoveredLeads.values()]
+      .filter((l) => !cityNorm || l.city === cityNorm)
+      .filter((l) => !filter?.category || l.category === filter.category)
+      .filter((l) => !filter?.desireLane || l.desireLane === filter.desireLane)
+      .filter((l) => !filter?.vertical || l.vertical === filter.vertical)
+      .filter((l) => !filter?.unconvertedOnly || !l.convertedEntityId)
+      .sort((a, b) => b.lastSeenAt.localeCompare(a.lastSeenAt))
+      .map((l) => ({ ...l, payload: { ...l.payload } }));
+    return Promise.resolve(paginateArray(list, filter));
+  }
+
+  upsertDesireLaneOverride(
+    id: string,
+    spec: Record<string, unknown>,
+    enabled = true,
+  ): Promise<DesireLaneOverrideRecord> {
+    const key = id.trim();
+    const record: DesireLaneOverrideRecord = {
+      id: key,
+      spec: { ...spec },
+      enabled: Boolean(enabled),
+      updatedAt: isoNow(this.clock),
+    };
+    this.desireLaneOverrides.set(key, record);
+    return Promise.resolve({ ...record, spec: { ...record.spec } });
+  }
+
+  listDesireLaneOverrides(filter?: { enabledOnly?: boolean }): Promise<DesireLaneOverrideRecord[]> {
+    return Promise.resolve(
+      [...this.desireLaneOverrides.values()]
+        .filter((d) => !filter?.enabledOnly || d.enabled)
+        .sort((a, b) => a.id.localeCompare(b.id))
+        .map((d) => ({ ...d, spec: { ...d.spec } })),
     );
   }
 
@@ -5376,7 +5578,7 @@ export class PgMarketingStore implements MarketingStore {
     };
   }
 
-  private mapHuman(r: Row): HumanPartner {
+  private mapHuman(r: Row): HumanPartnerRecord {
     const meta = toJsonObj(r.metadata);
     const rawRole = asStr(r.role, "applicant");
     const role = (
@@ -5397,6 +5599,8 @@ export class PgMarketingStore implements MarketingStore {
       role,
       city: asStr(r.city, "nyc"),
       lowestAge: asOptNum(r.age_years),
+      w9Verified: asBool(r.w9_verified),
+      w9VerifiedAt: toIsoOrNull(r.w9_verified_at),
       stopped: asBool(r.stopped),
       banned: asBool(r.banned),
       stopReason: asOptStr(r.stop_reason),
@@ -5562,7 +5766,7 @@ export class PgMarketingStore implements MarketingStore {
     };
   }
 
-  private mapBdDeal(r: Row): BdDeal {
+  private mapBdDeal(r: Row): BdDealRecord {
     return {
       id: asStr(r.id),
       campaignId: asStr(r.campaign_id),
@@ -5578,6 +5782,7 @@ export class PgMarketingStore implements MarketingStore {
       contractHash: asOptStr(r.contract_hash),
       qrBatchId: asOptStr(r.qr_batch_id),
       notes: asOptStr(r.notes),
+      auditDueAt: toIsoOrNull(r.audit_due_at),
       createdAt: toIso(r.created_at),
       updatedAt: toIso(r.updated_at),
     };
@@ -5620,7 +5825,7 @@ export class PgMarketingStore implements MarketingStore {
     };
   }
 
-  private mapVideoAsset(r: Row): VideoAsset {
+  private mapVideoAsset(r: Row): VideoAssetRecord {
     return {
       id: asStr(r.id),
       campaignId: asStr(r.campaign_id),
@@ -5636,6 +5841,7 @@ export class PgMarketingStore implements MarketingStore {
       retention3sPct: asNum(r.retention_3s_pct),
       signups: asNum(r.signups),
       ftcDisclosed: asBool(r.ftc_disclosed),
+      sponsored: r.sponsored === undefined || r.sponsored === null ? true : asBool(r.sponsored),
       createdAt: toIso(r.created_at),
       updatedAt: toIso(r.updated_at),
     };
@@ -6320,7 +6526,7 @@ export class PgMarketingStore implements MarketingStore {
     return allRows(rows).map((r) => this.mapChannelAccount(r));
   }
 
-  async upsertHuman(input: UpsertHumanInput): Promise<HumanPartner> {
+  async upsertHuman(input: UpsertHumanInput): Promise<HumanPartnerRecord> {
     const now = new Date(this.clock.now());
     const id = input.id ?? this.idGen();
     const incomingAge = validPersistableAge(input.lowestAge);
@@ -6332,6 +6538,14 @@ export class PgMarketingStore implements MarketingStore {
     const hasDailySends = input.dailySendsToday !== undefined;
     const hasLastContactedAt = input.lastContactedAt !== undefined;
     const hasStopReason = input.stopReason !== undefined;
+    const hasW9Verified = input.w9Verified !== undefined;
+    const incomingW9Verified = Boolean(input.w9Verified);
+    const incomingW9VerifiedAt =
+      input.w9VerifiedAt !== undefined
+        ? (input.w9VerifiedAt ? new Date(input.w9VerifiedAt) : null)
+        : incomingW9Verified
+          ? now
+          : null;
     const phoneHash = resolveHumanPhoneHash(input, this.hashKey);
     const platformHash = input.phoneE164 ? platformPhoneHash(input.phoneE164, this.hashKey ?? process.env.PLATFORM_HASH_KEY) : null;
     const meta = JSON.stringify({ channel: input.channel });
@@ -6340,12 +6554,13 @@ export class PgMarketingStore implements MarketingStore {
     const rows = await this.sql`
       insert into marketing.humans (
         id, contact_key, contact_email, display_name, role, source_channel, city, phone_hash, platform_phone_hash,
-        age_years, age_verified, stopped, stopped_at, stop_reason, banned,
+        age_years, age_verified, w9_verified, w9_verified_at, stopped, stopped_at, stop_reason, banned,
         daily_sends_today, last_contacted_at, metadata, created_at, updated_at
       ) values (
         ${id}, ${input.handleOrEmailHmac}, ${input.contactEmail ?? null}, ${input.displayLabel},
         ${input.role}, ${input.channel}, ${input.city ?? "nyc"}, ${phoneHash}, ${platformHash},
         ${incomingAge}, ${isAdultReading(incomingAge)},
+        ${incomingW9Verified}, ${incomingW9VerifiedAt},
         ${incomingStopped}, ${incomingStopped ? now : null}, ${unstop ? null : (input.stopReason ?? null)}, ${incomingBanned},
         ${input.dailySendsToday ?? 0},
         ${input.lastContactedAt ? new Date(input.lastContactedAt) : null},
@@ -6375,6 +6590,15 @@ export class PgMarketingStore implements MarketingStore {
           end between 18 and 120,
           false
         ),
+        w9_verified = case
+          when ${hasW9Verified} then excluded.w9_verified
+          else marketing.humans.w9_verified
+        end,
+        w9_verified_at = case
+          when ${hasW9Verified} and excluded.w9_verified then coalesce(excluded.w9_verified_at, marketing.humans.w9_verified_at, ${now})
+          when ${hasW9Verified} and not excluded.w9_verified then null
+          else marketing.humans.w9_verified_at
+        end,
         stopped = case
           when ${unstop} then false
           else (marketing.humans.stopped or excluded.stopped)
@@ -6516,7 +6740,7 @@ export class PgMarketingStore implements MarketingStore {
     return this.mapHuman(r);
   }
 
-  async recordHumanAge(id: string, age: number): Promise<HumanPartner> {
+  async recordHumanAge(id: string, age: number): Promise<HumanPartnerRecord> {
     const validAge = validPersistableAge(age);
     const now = new Date(this.clock.now());
     // Atomic youngest-reading-wins update.
@@ -6542,6 +6766,31 @@ export class PgMarketingStore implements MarketingStore {
     const r = firstRow(rows);
     if (!r) throw new Error(`Human not found: ${id}`);
     return this.mapHuman(r);
+  }
+
+  async markHumanW9Verified(
+    id: string,
+    verified: boolean,
+    verifiedAt?: string | null,
+  ): Promise<HumanPartnerRecord> {
+    const now = new Date(this.clock.now());
+    const at = verified ? (verifiedAt ? new Date(verifiedAt) : now) : null;
+    const rows = await this.sql`
+      update marketing.humans set
+        w9_verified = ${Boolean(verified)},
+        w9_verified_at = ${at},
+        updated_at = ${now}
+      where id = ${id}
+      returning *
+    `;
+    const r = firstRow(rows);
+    if (!r) throw new Error(`Human not found: ${id}`);
+    return this.mapHuman(r);
+  }
+
+  async isHumanW9Verified(id: string): Promise<boolean> {
+    const rows = await this.sql`select w9_verified from marketing.humans where id = ${id}`;
+    return asBool(firstRow(rows)?.w9_verified);
   }
 
   async createTask(input: CreateTaskInput): Promise<MarketingTask> {
@@ -7076,7 +7325,8 @@ export class PgMarketingStore implements MarketingStore {
       `);
       const annualCommitted = asNum(annualRow?.annual_paid_cents);
       const pendingHeld = asNum(annualRow?.pending_held_cents);
-      if (annualCommitted + pendingHeld + task.amountCents > w9AnnualThresholdCents) {
+      const w9Verified = asBool(workerRow.w9_verified);
+      if (!w9Verified && annualCommitted + pendingHeld + task.amountCents > w9AnnualThresholdCents) {
         return { kind: "blocked", reason: "FIAT_PAYOUT_W9_REQUIRED" };
       }
       const claim: FiatPayoutClaim = {
@@ -7931,28 +8181,29 @@ export class PgMarketingStore implements MarketingStore {
     });
   }
 
-  async createBdDeal(input: CreateBdDealInput): Promise<BdDeal> {
+  async createBdDeal(input: CreateBdDealInput): Promise<BdDealRecord> {
     const campaign = await this.getCampaign(input.campaignId);
     if (!campaign) throw new Error(`Campaign not found: ${input.campaignId}`);
     const id = input.id ?? this.idGen();
     const now = new Date(this.clock.now());
+    const auditDueAt = input.auditDueAt ? new Date(input.auditDueAt) : null;
     const rows = await this.sql`
       insert into marketing.bd_deals (
         id, campaign_id, city, desire_lane, venue_name, vertical, contact_email, business_phone,
         stage, offered_cents, phone_callback_verified, contract_hash, qr_batch_id,
-        notes, created_at, updated_at
+        notes, audit_due_at, created_at, updated_at
       ) values (
         ${id}, ${input.campaignId}, ${input.city ?? campaign.city}, ${input.desireLane ?? campaign.desireLane ?? null},
         ${input.venueName}, ${input.vertical}, ${input.contactEmail ?? null}, ${input.businessPhone ?? null},
         ${input.stage ?? "prospect"}, ${input.offeredCents ?? 0},
         ${input.phoneCallbackVerified ?? false}, ${input.contractHash ?? null},
-        ${input.qrBatchId ?? null}, ${input.notes ?? null}, ${now}, ${now}
+        ${input.qrBatchId ?? null}, ${input.notes ?? null}, ${auditDueAt}, ${now}, ${now}
       ) returning *
     `;
     return this.mapBdDeal(firstRow(rows)!);
   }
 
-  async getBdDeal(id: string): Promise<BdDeal | null> {
+  async getBdDeal(id: string): Promise<BdDealRecord | null> {
     const rows = await this.sql`select * from marketing.bd_deals where id = ${id}`;
     const r = firstRow(rows);
     return r ? this.mapBdDeal(r) : null;
@@ -7960,7 +8211,7 @@ export class PgMarketingStore implements MarketingStore {
 
   async listBdDeals(
     filter?: { campaignId?: string; city?: string; stage?: BdDealStage } & PaginationFilter,
-  ): Promise<BdDeal[]> {
+  ): Promise<BdDealRecord[]> {
     const { limit, offset } = normalizePagination(filter);
     const rows = await this.sql`
       select * from marketing.bd_deals
@@ -7973,7 +8224,7 @@ export class PgMarketingStore implements MarketingStore {
     return allRows(rows).map((r) => this.mapBdDeal(r));
   }
 
-  async updateBdDeal(id: string, patch: UpdateBdDealInput): Promise<BdDeal> {
+  async updateBdDeal(id: string, patch: UpdateBdDealInput): Promise<BdDealRecord> {
     return this.sql.begin(async (tx) => {
       const existingRow = firstRow(
         await tx`select * from marketing.bd_deals where id = ${id} for update`,
@@ -7981,6 +8232,10 @@ export class PgMarketingStore implements MarketingStore {
       if (!existingRow) throw new Error(`BD deal not found: ${id}`);
       const existing = this.mapBdDeal(existingRow);
       const now = new Date(this.clock.now());
+      const nextAuditDueAt =
+        patch.auditDueAt !== undefined
+          ? (patch.auditDueAt ? new Date(patch.auditDueAt) : null)
+          : (existing.auditDueAt ? new Date(existing.auditDueAt) : null);
       const rows = await tx`
         update marketing.bd_deals set
           desire_lane = ${patch.desireLane !== undefined ? patch.desireLane : (existing.desireLane ?? null)},
@@ -7994,12 +8249,32 @@ export class PgMarketingStore implements MarketingStore {
           contract_hash = ${patch.contractHash !== undefined ? patch.contractHash : existing.contractHash},
           qr_batch_id = ${patch.qrBatchId !== undefined ? patch.qrBatchId : existing.qrBatchId},
           notes = ${patch.notes !== undefined ? patch.notes : existing.notes},
+          audit_due_at = ${nextAuditDueAt},
           updated_at = ${now}
         where id = ${id}
         returning *
       `;
       return this.mapBdDeal(firstRow(rows)!);
     });
+  }
+
+  async listDueBdAudits(
+    nowIso?: string,
+    filter?: { campaignId?: string; city?: string } & PaginationFilter,
+  ): Promise<BdDealRecord[]> {
+    const cutoff = new Date(nowIso ?? isoNow(this.clock));
+    const { limit, offset } = normalizePagination(filter);
+    const rows = await this.sql`
+      select * from marketing.bd_deals
+      where stage in ('kit_shipped', 'live')
+        and audit_due_at is not null
+        and audit_due_at <= ${cutoff}
+        and (${filter?.campaignId ?? null}::text is null or campaign_id = ${filter?.campaignId ?? null})
+        and (${filter?.city ?? null}::text is null or city = ${filter?.city ?? null})
+      order by audit_due_at asc
+      limit ${limit} offset ${offset}
+    `;
+    return allRows(rows).map((r) => this.mapBdDeal(r));
   }
 
   async createQrBatch(input: CreateQrBatchInput): Promise<QrBatch> {
@@ -8150,7 +8425,7 @@ export class PgMarketingStore implements MarketingStore {
     });
   }
 
-  async createVideoAsset(input: CreateVideoAssetInput): Promise<VideoAsset> {
+  async createVideoAsset(input: CreateVideoAssetInput): Promise<VideoAssetRecord> {
     const campaign = await this.getCampaign(input.campaignId);
     if (!campaign) throw new Error(`Campaign not found: ${input.campaignId}`);
     const id = input.id ?? this.idGen();
@@ -8158,20 +8433,20 @@ export class PgMarketingStore implements MarketingStore {
     const rows = await this.sql`
       insert into marketing.video_assets (
         id, campaign_id, agent_id, desire_lane, title, hook, script, stage, video_url,
-        platform, views, retention_3s_pct, signups, ftc_disclosed,
+        platform, views, retention_3s_pct, signups, ftc_disclosed, sponsored,
         created_at, updated_at
       ) values (
         ${id}, ${input.campaignId}, ${input.agentId ?? null}, ${input.desireLane ?? campaign.desireLane ?? null},
         ${input.title}, ${input.hook}, ${input.script}, ${input.stage ?? "trend"},
         ${input.videoUrl ?? null}, ${input.platform ?? null},
         ${input.views ?? 0}, ${input.retention3sPct ?? 0}, ${input.signups ?? 0},
-        ${input.ftcDisclosed ?? false}, ${now}, ${now}
+        ${input.ftcDisclosed ?? false}, ${input.sponsored ?? true}, ${now}, ${now}
       ) returning *
     `;
     return this.mapVideoAsset(firstRow(rows)!);
   }
 
-  async getVideoAsset(id: string): Promise<VideoAsset | null> {
+  async getVideoAsset(id: string): Promise<VideoAssetRecord | null> {
     const rows = await this.sql`select * from marketing.video_assets where id = ${id}`;
     const r = firstRow(rows);
     return r ? this.mapVideoAsset(r) : null;
@@ -8179,7 +8454,7 @@ export class PgMarketingStore implements MarketingStore {
 
   async listVideoAssets(
     filter?: { campaignId?: string; agentId?: string; stage?: VideoAssetStage } & PaginationFilter,
-  ): Promise<VideoAsset[]> {
+  ): Promise<VideoAssetRecord[]> {
     const { limit, offset } = normalizePagination(filter);
     const rows = await this.sql`
       select * from marketing.video_assets
@@ -8192,7 +8467,7 @@ export class PgMarketingStore implements MarketingStore {
     return allRows(rows).map((r) => this.mapVideoAsset(r));
   }
 
-  async updateVideoAsset(id: string, patch: UpdateVideoAssetInput): Promise<VideoAsset> {
+  async updateVideoAsset(id: string, patch: UpdateVideoAssetInput): Promise<VideoAssetRecord> {
     return this.sql.begin(async (tx) => {
       const existingRow = firstRow(
         await tx`select * from marketing.video_assets where id = ${id} for update`,
@@ -8214,6 +8489,7 @@ export class PgMarketingStore implements MarketingStore {
           retention_3s_pct = ${patch.retention3sPct ?? existing.retention3sPct},
           signups = ${patch.signups ?? existing.signups},
           ftc_disclosed = ${patch.ftcDisclosed ?? existing.ftcDisclosed},
+          sponsored = ${patch.sponsored !== undefined ? patch.sponsored : (existing.sponsored ?? true)},
           updated_at = ${now}
         where id = ${id}
         returning *
@@ -9076,6 +9352,121 @@ export class PgMarketingStore implements MarketingStore {
       order by code asc
     `;
     return allRows(rows).map((r) => this.mapCityPackOverride(r));
+  }
+
+  private mapDiscoveredLead(r: Row): PersistedDiscoveredLead {
+    return {
+      id: asStr(r.id),
+      city: asStr(r.city, "nyc"),
+      dedupeKey: asStr(r.dedupe_key),
+      source: asStr(r.source),
+      category: asStr(r.category),
+      title: asStr(r.title),
+      url: asOptStr(r.url),
+      desireLane: asOptStr(r.desire_lane),
+      vertical: asStr(r.vertical, "ntwrk") as BrandAppId,
+      payload: toJsonObj(r.payload),
+      firstSeenAt: toIso(r.first_seen_at),
+      lastSeenAt: toIso(r.last_seen_at),
+      convertedEntityId: asOptStr(r.converted_entity_id),
+    };
+  }
+
+  async upsertDiscoveredLead(input: UpsertDiscoveredLeadInput): Promise<PersistedDiscoveredLead> {
+    const id = input.id ?? this.idGen();
+    const city = input.city.trim().toLowerCase() || "nyc";
+    const dedupeKey = input.dedupeKey.trim();
+    const now = new Date(this.clock.now());
+    const payloadJson = JSON.stringify(input.payload ?? {});
+    const hasUrl = input.url !== undefined;
+    const hasDesireLane = input.desireLane !== undefined;
+    const hasConverted = input.convertedEntityId !== undefined;
+    const rows = await this.sql`
+      insert into marketing.discovered_leads (
+        id, city, dedupe_key, source, category, title, url, desire_lane, vertical,
+        payload, first_seen_at, last_seen_at, converted_entity_id
+      ) values (
+        ${id}, ${city}, ${dedupeKey}, ${input.source}, ${input.category}, ${input.title},
+        ${input.url ?? null}, ${input.desireLane ?? null}, ${input.vertical ?? "ntwrk"},
+        ${payloadJson}::text::jsonb, ${now}, ${now}, ${input.convertedEntityId ?? null}
+      )
+      on conflict (city, dedupe_key) do update set
+        source = excluded.source,
+        category = excluded.category,
+        title = excluded.title,
+        url = case when ${hasUrl} then excluded.url else marketing.discovered_leads.url end,
+        desire_lane = case when ${hasDesireLane} then excluded.desire_lane else marketing.discovered_leads.desire_lane end,
+        vertical = excluded.vertical,
+        payload = marketing.discovered_leads.payload || excluded.payload,
+        last_seen_at = excluded.last_seen_at,
+        converted_entity_id = case when ${hasConverted} then excluded.converted_entity_id else marketing.discovered_leads.converted_entity_id end
+      returning *
+    `;
+    return this.mapDiscoveredLead(firstRow(rows)!);
+  }
+
+  async listDiscoveredLeads(
+    filter?: {
+      city?: string;
+      category?: string;
+      desireLane?: string;
+      vertical?: BrandAppId;
+      unconvertedOnly?: boolean;
+    } & PaginationFilter,
+  ): Promise<PersistedDiscoveredLead[]> {
+    const { limit, offset } = normalizePagination(filter);
+    const cityNorm = filter?.city?.trim().toLowerCase() || null;
+    const unconvertedOnly = Boolean(filter?.unconvertedOnly);
+    const rows = await this.sql`
+      select * from marketing.discovered_leads
+      where (${cityNorm}::text is null or city = ${cityNorm})
+        and (${filter?.category ?? null}::text is null or category = ${filter?.category ?? null})
+        and (${filter?.desireLane ?? null}::text is null or desire_lane = ${filter?.desireLane ?? null})
+        and (${filter?.vertical ?? null}::text is null or vertical = ${filter?.vertical ?? null})
+        and (not ${unconvertedOnly} or converted_entity_id is null)
+      order by last_seen_at desc
+      limit ${limit} offset ${offset}
+    `;
+    return allRows(rows).map((r) => this.mapDiscoveredLead(r));
+  }
+
+  private mapDesireLaneOverride(r: Row): DesireLaneOverrideRecord {
+    return {
+      id: asStr(r.id),
+      spec: toJsonObj(r.spec),
+      enabled: asBool(r.enabled),
+      updatedAt: toIso(r.updated_at),
+    };
+  }
+
+  async upsertDesireLaneOverride(
+    id: string,
+    spec: Record<string, unknown>,
+    enabled = true,
+  ): Promise<DesireLaneOverrideRecord> {
+    const key = id.trim();
+    const now = new Date(this.clock.now());
+    const payload = JSON.stringify(spec);
+    const rows = await this.sql`
+      insert into marketing.desire_lanes (id, spec, enabled, updated_at)
+      values (${key}, ${payload}::text::jsonb, ${Boolean(enabled)}, ${now})
+      on conflict (id) do update set
+        spec = excluded.spec,
+        enabled = excluded.enabled,
+        updated_at = excluded.updated_at
+      returning *
+    `;
+    return this.mapDesireLaneOverride(firstRow(rows)!);
+  }
+
+  async listDesireLaneOverrides(filter?: { enabledOnly?: boolean }): Promise<DesireLaneOverrideRecord[]> {
+    const enabledOnly = Boolean(filter?.enabledOnly);
+    const rows = await this.sql`
+      select * from marketing.desire_lanes
+      where (not ${enabledOnly} or enabled = true)
+      order by id asc
+    `;
+    return allRows(rows).map((r) => this.mapDesireLaneOverride(r));
   }
 
   async cancelPendingOutreachForContact(opts: {

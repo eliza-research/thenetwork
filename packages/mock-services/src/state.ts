@@ -7,6 +7,7 @@ export type MockServiceName =
   | "reddit"
   | "linkedin"
   | "discord"
+  | "youtube_shorts"
   | "blooio"
   | "twilio"
   | "resend"
@@ -30,6 +31,7 @@ export type MockServiceName =
   | "wda"
   | "ops"
   | "discovery"
+  | "public_events"
   | "turnstile"
   | "workers_ai"
   | "venues"
@@ -38,6 +40,8 @@ export type MockServiceName =
   | "cf_access"
   | "devices"
   | "jobs"
+  | "upwork"
+  | "yc"
   | "dating"
   | "events"
   | "exchange"
@@ -51,7 +55,7 @@ export type MockServiceName =
 export type MockServiceGroupName = "social" | "email" | "ads";
 
 export const MOCK_SERVICE_GROUPS: Readonly<Record<MockServiceGroupName, readonly MockServiceName[]>> = {
-  social: ["x", "instagram", "tiktok", "reddit", "linkedin", "discord"],
+  social: ["x", "instagram", "tiktok", "reddit", "linkedin", "discord", "youtube_shorts"],
   email: ["resend", "sendgrid", "postmark", "agentmail", "smtp", "gmail_web"],
   ads: ["meta_ads", "google_ads", "tiktok_ads", "reddit_ads", "x_ads"],
 };
@@ -79,7 +83,7 @@ export function mockServiceMatches(filter: string, target: string): boolean {
   return false;
 }
 
-export type SocialPlatform = "x" | "instagram" | "tiktok" | "reddit" | "linkedin" | "discord";
+export type SocialPlatform = "x" | "instagram" | "tiktok" | "reddit" | "linkedin" | "discord" | "youtube_shorts";
 
 export interface SocialAccountState {
   platform: SocialPlatform;
@@ -282,8 +286,17 @@ export interface WebhookSubscription {
     | "reddit"
     | "linkedin"
     | "discord"
+    | "youtube_shorts"
     | "rentahuman"
-    | "tremendous";
+    | "tremendous"
+    | "work_comms"
+    | "dating"
+    | "exchange"
+    | "events"
+    | "jobs"
+    | "upwork"
+    | "yc"
+    | "ads";
   url: string;
   secret: string;
   events: string[];
@@ -579,6 +592,7 @@ export interface MockSessionState {
   opsIdempotency: Map<string, OpsIdempotencyEntry>;
   stripeBalanceCents: number;
   stripeTransfers: Map<string, StripeTransferRecord>;
+  tremendousBalanceCents: number;
   rentahumanBounties: Map<string, RentAHumanBountyRecord>;
   gmailWeb: GmailWebState;
   apollo: ApolloState;
@@ -744,6 +758,7 @@ export function createSessionState(sessionId: string, seed: number, startMs: num
     opsIdempotency: new Map(),
     stripeBalanceCents: 2_500_000,
     stripeTransfers: new Map(),
+    tremendousBalanceCents: 500_000,
     rentahumanBounties: new Map(),
     gmailWeb: createDefaultGmailWebState(),
     apollo: createDefaultApolloState(),

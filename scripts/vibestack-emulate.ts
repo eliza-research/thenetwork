@@ -83,11 +83,18 @@ const SERVICE_ALIASES: Readonly<Record<string, string>> = {
   "meetup-oauth": "meetup",
   "meetup-graphql": "meetup",
   "rentahuman-mcp": "rentahuman",
+  "rentahuman-api": "rentahuman",
   "eventbrite-api": "eventbrite",
   "eventbrite-web": "eventbrite",
   eventbriteapi: "eventbrite",
   "www-eventbrite-co-uk": "eventbrite",
   "partiful-web": "partiful",
+  "upwork-api": "upwork",
+  contra: "upwork",
+  "yc-api": "ycombinator",
+  yc: "ycombinator",
+  workatastartup: "ycombinator",
+  "github-api": "github",
   "yelp-api": "yelp",
   "yelp-mcp": "yelp",
   "ats-greenhouse": "greenhouse",
@@ -212,9 +219,6 @@ function shouldIgnoreReference(ref: ExternalServiceReference): boolean {
   if (file.startsWith("packages/core/src/generated/")) return true;
   if (file.startsWith("packages/mock-services/") || file.startsWith("packages/sim/")) return true;
   if (NON_API_CATALOG_FILES.has(file)) return true;
-  if (file === "packages/platform/src/external-recs/career.ts" && ref.service === "ycombinator" && ref.kind === "url") {
-    return true;
-  }
   if (IGNORED_SERVICES.has(ref.service)) return true;
   return false;
 }
@@ -235,6 +239,8 @@ function canonicalizeService(ref: ExternalServiceReference): string {
     if (lower.includes("r2.cloudflarestorage.com")) return "r2";
     if (lower.includes("openstreetmap.org")) return "openstreetmap";
     if (lower.includes("api.daily.co")) return "work-comms";
+    if (lower.includes("upwork.com") || lower.includes("contra.com")) return "upwork";
+    if (lower.includes("ycombinator.com") || lower.includes("workatastartup.com")) return "ycombinator";
   }
   return SERVICE_ALIASES[ref.service] ?? ref.service;
 }

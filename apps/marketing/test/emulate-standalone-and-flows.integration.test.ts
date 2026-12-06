@@ -927,4 +927,392 @@ describe("Marketing standalone emulate mode, control plane, and inbound/outbound
     ).text();
     expect(doneHtml).toContain('<a href="mailto:ops@ntwrk.party">ops@ntwrk.party</a>');
   });
+
+  test("Wave 2 Track 3: bridge supply-deficits, W-9 verification, BD venue sync, dogfood caps, T3 attribution, Luma intake, YouTube Shorts + retention bandit, and STOP arm attribution", async () => {
+    // 1. Bridge supply-deficits + core-pressure shape
+    const deficitsRes = await fetch(`${server.url}/api/bridge/supply-deficits?city=nyc`, { headers: authHeaders });
+    expect(deficitsRes.status).toBe(200);
+    const deficitsJson = (await deficitsRes.json()) as {
+      ok: boolean;
+      deficits: unknown[];
+      demandMultipliers: Record<string, number>;
+      sourcingDemand: unknown[];
+    };
+    expect(deficitsJson.ok).toBe(true);
+    expect(Array.isArray(deficitsJson.deficits)).toBe(true);
+    expect(typeof deficitsJson.demandMultipliers).toBe("object");
+
+    const pressureRes = await fetch(`${server.url}/api/core-pressure`, { headers: authHeaders });
+    expect(pressureRes.status).toBe(200);
+    const pressureJson = (await pressureRes.json()) as { supplyDeficits?: unknown[]; demandMultipliers?: Record<string, number> };
+    expect(Array.isArray(pressureJson.supplyDeficits)).toBe(true);
+    expect(typeof pressureJson.demandMultipliers).toBe("object");
+
+    // 2. Human W-9 verification endpoint
+    const worker = await store.upsertHuman({
+      handleOrEmailHmac: "w9-worker-hmac-1",
+      displayLabel: "W9 Street Worker",
+      channel: "email",
+      role: "street_worker",
+      city: "nyc",
+      lowestAge: 26,
+      contactEmail: "w9worker@example.com",
+    });
+    expect(await store.isHumanW9Verified(worker.id)).toBe(false);
+    const w9Res = await fetch(`${server.url}/api/humans/${encodeURIComponent(worker.id)}/w9`, {
+      method: "POST",
+      headers: authHeaders,
+      body: JSON.stringify({ verified: true }),
+    });
+    expect(w9Res.status).toBe(200);
+    const w9Json = (await w9Res.json()) as { ok: boolean; human: { w9Verified?: boolean; w9VerifiedAt?: string | null } };
+    expect(w9Json.ok).toBe(true);
+    expect(w9Json.human.w9Verified).toBe(true);
+    expect(w9Json.human.w9VerifiedAt).toBeTruthy();
+    expect(await store.isHumanW9Verified(worker.id)).toBe(true);
+
+    // 3. BD venue sync endpoint (unverified deal rejected with 400; verified deal builds candidate cleanly)
+    const unverifiedDeal = await store.createBdDeal({
+      campaignId,
+      city: "nyc",
+      venueName: "Unverified Coffee",
+      vertical: "friends",
+      stage: "prospect",
+    });
+    const unverifiedSyncRes = await fetch(`${server.url}/api/bd/${encodeURIComponent(unverifiedDeal.id)}/sync-venue`, {
+      method: "POST",
+      headers: authHeaders,
+      body: JSON.stringify({}),
+    });
+    expect(unverifiedSyncRes.status).toBe(400);
+
+    const verifiedDeal = await store.createBdDeal({
+      campaignId,
+      city: "nyc",
+      venueName: "West Village Supper Club",
+      vertical: "friends",
+      stage: "live",
+      phoneCallbackVerified: true,
+      contractHash: "sha256:verified-contract-hash-1",
+    });
+    const verifiedSyncRes = await fetch(`${server.url}/api/bd/${encodeURIComponent(verifiedDeal.id)}/sync-venue`, {
+      method: "POST",
+      headers: authHeaders,
+      body: JSON.stringify({ neighborhood: "West Village", category: "restaurant" }),
+    });
+    expect(verifiedSyncRes.status).toBe(200);
+    const verifiedSyncJson = (await verifiedSyncRes.json()) as { skipped: boolean; data?: { candidate?: { id: string; name: string } } };
+    expect(verifiedSyncJson.skipped).toBe(true);
+    expect(verifiedSyncJson.data?.candidate?.name).toBe("West Village Supper Club");
+
+    // 4. Safe Self-Dogfooding endpoints & 3-per-city cap enforcement
+    const peonDogfoodOk = await fetch(`${server.url}/api/dogfood/peon-role`, {
+      method: "POST",
+      headers: authHeaders,
+      body: JSON.stringify({
+        city: "nyc",
+        role: "event_host",
+        ownerId: "mem-ops-peon-1",
+        hourlyRateUsd: 40,
+        shiftHours: 3,
+      }),
+    });
+    expect(peonDogfoodOk.status).toBe(200);
+    const peonOkJson = (await peonDogfoodOk.json()) as { plan: { allowed: boolean; disclosure: string } };
+    expect(peonOkJson.plan.allowed).toBe(true);
+    expect(peonOkJson.plan.disclosure).toContain("The Network (official)");
+
+    const peonDogfoodCap = await fetch(`${server.url}/api/dogfood/peon-role`, {
+      method: "POST",
+      headers: authHeaders,
+      body: JSON.stringify({
+        city: "nyc",
+        role: "event_host",
+        ownerId: "mem-ops-peon-1",
+        hourlyRateUsd: 40,
+        shiftHours: 3,
+        existingActiveOpsTasksInCity: 3,
+      }),
+    });
+    expect(peonDogfoodCap.status).toBe(409);
+
+    const exchangeDogfoodCap = await fetch(`${server.url}/api/dogfood/exchange-task`, {
+      method: "POST",
+      headers: authHeaders,
+      body: JSON.stringify({
+        city: "nyc",
+        kind: "cohost_dinner",
+        memberId: "mem-ops-ntwrk-1",
+        dateLabel: "Friday 7pm",
+        existingActiveOpsTasksInCity: 3,
+      }),
+    });
+    expect(exchangeDogfoodCap.status).toBe(409);
+
+    // 5. T3 lifecycle attribution webhooks + external_prospect_converted + referral K-factor
+    for (const eventKind of [
+      "onboarding_completed",
+      "first_match_accepted",
+      "irl_meeting_confirmed",
+      "second_meetup_retained",
+      "external_prospect_converted",
+    ]) {
+      const rawBody = JSON.stringify({
+        isAdultVerified: true,
+        eventKind,
+        app: "friends",
+        city: "nyc",
+        memberId: "member-t3-lifecycle-1",
+        attribution: {
+          utmCampaign: campaignId,
+          utmSource: "friend_referral",
+          entrySurface: "referral",
+          invitedByFriend: true,
+        },
+      });
+      const res = await fetch(`${server.url}/api/webhooks/network-attribution`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-network-attribution-signature": signHmacHex(webhookSecret, rawBody),
+        },
+        body: rawBody,
+      });
+      expect(res.status).toBe(200);
+      const bodyJson = (await res.json()) as { ok: boolean; recorded: boolean; eventKind: string; banditApplied: boolean };
+      expect(bodyJson.ok).toBe(true);
+      expect(bodyJson.recorded).toBe(true);
+      expect(bodyJson.eventKind).toBe(eventKind);
+    }
+
+    // 6. Luma webhook warm RSVP -> IntakeBridge candidate capture
+    const lumaRaw = JSON.stringify({
+      id: "luma-rsvp-intake-1",
+      city: "nyc",
+      appId: "friends",
+      campaignId,
+      event_api_id: "evt-launch-salon-1",
+      event_title: "Brooklyn Supper Club",
+      user_email: "guest.warm@example.com",
+      statedAge: 29,
+      note: "Excited to meet local founders and runners!",
+    });
+    const lumaRes = await fetch(`${server.url}/api/webhooks/luma`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-luma-signature": signHmacHex(webhookSecret, lumaRaw),
+      },
+      body: lumaRaw,
+    });
+    expect(lumaRes.status).toBe(200);
+    const lumaJson = (await lumaRes.json()) as { ok: boolean; intakeCandidateId?: string };
+    expect(lumaJson.ok).toBe(true);
+    expect(lumaJson.intakeCandidateId).toBeTruthy();
+
+    // 7. YouTube Shorts publish stage + video retention metrics -> bandit update
+    const ytAsset = await store.createVideoAsset({
+      campaignId,
+      title: "Why NYC small tables beat giant mixers",
+      hook: "We hosted 12 curated dinners in Brooklyn to test how fast founders connect. #ad",
+      script: "Curated small-table introductions in Brooklyn for builders and creatives. Paid partnership with The Network — ntwrk.party #ad",
+      stage: "qa",
+      platform: "youtube_shorts",
+      ftcDisclosed: true,
+      sponsored: true,
+    });
+    const ytStageRes = await fetch(`${server.url}/api/videos/${encodeURIComponent(ytAsset.id)}/stage`, {
+      method: "POST",
+      headers: authHeaders,
+      body: JSON.stringify({
+        stage: "published",
+        personaId: "operator",
+        qaApproved: true,
+        safetyLintPass: true,
+        visualBeats: ["Brooklyn supper table — #ad"],
+        ftcDisclosureText: "Paid partnership with The Network #ad",
+      }),
+    });
+    expect(ytStageRes.status).toBe(200);
+
+    const ytMetricsRes = await fetch(`${server.url}/api/videos/${encodeURIComponent(ytAsset.id)}/metrics`, {
+      method: "POST",
+      headers: authHeaders,
+      body: JSON.stringify({ views: 4500, retention3sPct: 78, signups: 12 }),
+    });
+    expect(ytMetricsRes.status).toBe(200);
+    const ytMetricsJson = (await ytMetricsRes.json()) as {
+      ok: boolean;
+      evaluation: { verdict: string };
+      banditUpdate?: { updated: boolean; armId: string | null };
+    };
+    expect(ytMetricsJson.ok).toBe(true);
+    expect(ytMetricsJson.evaluation.verdict).toBe("scale");
+    expect(ytMetricsJson.banditUpdate?.updated).toBe(true);
+
+    // 8. STOP arm attribution via /api/unsubscribe routes to originating email arm
+    const emailArm = await store.upsertBanditArm({
+      campaignId,
+      armKey: "cold_email_nyc_test",
+      label: "Cold Email NYC",
+      track: "cold_email",
+      weight: 0.1,
+    });
+    const beforeStops = emailArm.stopEvents;
+    const stopEmail = "arm-stop-attribution@example.com";
+    const stopHuman = await store.upsertHuman({
+      handleOrEmailHmac: stopEmail,
+      displayLabel: "Arm Stop Target",
+      channel: "email",
+      role: "vip",
+      city: "nyc",
+      contactEmail: stopEmail,
+    });
+    const agents = await store.listAgents({ limit: 5 });
+    const firstAgent = agents[0];
+    if (!firstAgent) throw new Error("expected seeded agent");
+    await store.createOutreachMessage({
+      campaignId,
+      agentId: firstAgent.id,
+      humanId: stopHuman.id,
+      channel: "email",
+      tier: 1,
+      subject: "Quick NYC intro",
+      bodySummary: "Quick intro note",
+      leakCheckPass: true,
+      desiredStatus: "sent",
+    });
+    const armUnsubToken = server.compliance.signUnsubscribeToken(stopEmail, "email", "ntwrk");
+    const armUnsubRes = await fetch(`${server.url}/api/unsubscribe`, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ token: armUnsubToken }).toString(),
+    });
+    expect(armUnsubRes.status).toBe(200);
+    const emailArmAfter = await store.getBanditArm(emailArm.id);
+    expect(emailArmAfter?.stopEvents).toBe(beforeStops + 1);
+
+    // 9. Organic video (sponsored: false, ftcDisclosed: false) advances cleanly through qa -> published
+    const organicAsset = await store.createVideoAsset({
+      campaignId,
+      title: "Brooklyn builders coffee meetup recap",
+      hook: "Six founders met for coffee in Williamsburg this morning.",
+      script: "Curated small-table introductions in Brooklyn for builders and creatives. ntwrk.party",
+      stage: "qa",
+      platform: "youtube_shorts",
+      ftcDisclosed: false,
+      sponsored: false,
+    });
+    const organicStageRes = await fetch(`${server.url}/api/videos/${encodeURIComponent(organicAsset.id)}/stage`, {
+      method: "POST",
+      headers: authHeaders,
+      body: JSON.stringify({
+        stage: "published",
+        personaId: "operator",
+        qaApproved: true,
+        safetyLintPass: true,
+      }),
+    });
+    expect(organicStageRes.status).toBe(200);
+
+    // 10. Wave 3 newly wired routes: discovery leads, weekly drop, bring-a-friend QR, ambassador packet, intake promote+deliver, and proof reverse-classifieds intake
+    await store.upsertDiscoveredLead({
+      city: "nyc",
+      dedupeKey: "reddit:nyc:coffee-founders-1",
+      source: "reddit",
+      category: "community",
+      title: "Looking for NYC founder coffee circle",
+      url: "https://reddit.com/r/nyc/comments/coffee1",
+      desireLane: "ideal_friends",
+      vertical: "friends",
+      payload: { score: 82 },
+    });
+    const leadsRes = await fetch(`${server.url}/api/discovery/leads?city=nyc`, { headers: authHeaders });
+    expect(leadsRes.status).toBe(200);
+    const leadsJson = (await leadsRes.json()) as { ok: boolean; leads: Array<{ dedupeKey: string }> };
+    expect(leadsJson.ok).toBe(true);
+    expect(leadsJson.leads.some((l) => l.dedupeKey === "reddit:nyc:coffee-founders-1")).toBe(true);
+
+    const dropRes = await fetch(`${server.url}/api/discovery/weekly-drop?city=nyc`, { headers: authHeaders });
+    expect(dropRes.status).toBe(200);
+    const dropJson = (await dropRes.json()) as { ok: boolean; digest: { city: string; headline: string } };
+    expect(dropJson.ok).toBe(true);
+    expect(dropJson.digest.city).toBe("nyc");
+
+    const bafRes = await fetch(`${server.url}/api/qr-batches/bring-a-friend`, {
+      method: "POST",
+      headers: authHeaders,
+      body: JSON.stringify({ city: "nyc", appId: "friends", campaignId, neighborhood: "Williamsburg" }),
+    });
+    expect(bafRes.status).toBe(201);
+    const bafJson = (await bafRes.json()) as { ok: boolean; plan: { loopKind: string; batchCode: string }; batch?: { id: string } };
+    expect(bafJson.ok).toBe(true);
+    expect(bafJson.plan.loopKind).toBe("three_plus_three_table");
+    expect(bafJson.batch?.id).toBeTruthy();
+
+    const ambRes = await fetch(`${server.url}/api/ambassadors/packet`, {
+      method: "POST",
+      headers: authHeaders,
+      body: JSON.stringify({ city: "nyc", appId: "friends", campaignId, sequenceNumber: 1 }),
+    });
+    expect(ambRes.status).toBe(201);
+    const ambJson = (await ambRes.json()) as { ok: boolean; packet: { batchCode: string; referralUrl: string } };
+    expect(ambJson.ok).toBe(true);
+    expect(ambJson.packet.batchCode).toContain("NYC-AMB-FRIENDS");
+
+    const promoteRes = await fetch(`${server.url}/api/intake/${encodeURIComponent(lumaJson.intakeCandidateId ?? "")}/promote`, {
+      method: "POST",
+      headers: authHeaders,
+      body: JSON.stringify({
+        deliver: true,
+        recipientAddress: "guest.warm@example.com",
+        dryRun: true,
+        valueDelivered: true,
+        explicitPositiveSignal: true,
+        includeAgentSkillUrl: true,
+      }),
+    });
+    expect(promoteRes.status).toBe(200);
+    const promoteJson = (await promoteRes.json()) as { allowed: boolean; dualOnboardingText?: string; delivery?: { ok: boolean } };
+    expect(promoteJson.allowed).toBe(true);
+    expect(promoteJson.dualOnboardingText).toContain("SKILL.md");
+    expect(promoteJson.delivery?.ok).toBe(true);
+
+    const proofTask = await store.createTask({
+      campaignId,
+      tier: 3,
+      taskKind: "event_activation",
+      city: "nyc",
+      title: "Launch dinner host shift",
+      briefText: "Host verified adult launch table in Williamsburg.",
+      vendorChannel: "rentahuman",
+      assigneeHumanId: worker.id,
+      assigneeAgeYears: 26,
+      amountCents: 0,
+      payoutRail: "none",
+      status: "shift_active",
+    });
+    const proofRes = await fetch(`${server.url}/api/proofs`, {
+      method: "POST",
+      headers: authHeaders,
+      body: JSON.stringify({
+        taskId: proofTask.id,
+        proofKind: "event_checkin",
+        evidenceUrl: "https://evidence.example.com/checkin-1.jpg",
+        checkinMediaHashes: ["sha256:unique-checkin-hash-wave3"],
+        qrScansCount: 6,
+        verifiedSignupsCount: 3,
+        ftcDisclosed: true,
+        geoTimeValid: true,
+        likenessReleaseOk: true,
+        proposeMemberIntake: true,
+        intakeTargetApp: "friends",
+      }),
+    });
+    expect(proofRes.status).toBe(201);
+    const proofJson = (await proofRes.json()) as { approved: boolean; workerToMemberIntake?: { eligible: boolean; candidateId?: string | null } };
+    expect(proofJson.approved).toBe(true);
+    expect(proofJson.workerToMemberIntake?.eligible).toBe(true);
+    expect(proofJson.workerToMemberIntake?.candidateId).toBeTruthy();
+  });
 });

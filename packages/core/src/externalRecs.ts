@@ -83,7 +83,12 @@ export type ExternalRecProviderId =
   | "indeed_mcp"
   | "adzuna"
   | "hn_hiring"
+  | "hn_seeking"
   | "taskrabbit_thumbtack"
+  | "rentahuman"
+  | "upwork"
+  | "yc_cofounder"
+  | "github_talent"
   | "singles_curated"
   | "simulated";
 
@@ -364,6 +369,23 @@ export const ALLOWED_EXTERNAL_RULES: readonly ExternalUrlRule[] = [
     host: /^(?:www\.)?linkedin\.com$/i,
     pathPrefix: /^\/jobs\/view\/[a-z0-9_-]+(?:\/|$)/i,
   },
+  // Gig, Bounty, Freelance & Public Opt-In Talent Discovery (path-locked, no auth/settings)
+  {
+    host: /^(?:www\.)?rentahuman\.ai$/i,
+    pathPrefix: /^\/(?:bounties|tasks|gigs|jobs)(?:\/|$)/i,
+  },
+  {
+    host: /^(?:www\.)?upwork\.com$/i,
+    pathPrefix: /^\/(?:nx\/search\/jobs|jobs|freelance-jobs)(?:\/|$)/i,
+  },
+  {
+    host: /^(?:www\.)?contra\.com$/i,
+    pathPrefix: /^\/(?:discover|opportunities|projects)(?:\/|$)/i,
+  },
+  {
+    host: /^(?:www\.)?github\.com$/i,
+    pathPrefix: /^\/(?!(?:login|signup|settings|sessions|account|password_reset|orgs\/[^/]+\/settings)(?:\/|$))[a-z0-9][a-z0-9_.-]*(?:\/[a-z0-9_.-]+)?(?:\/|$)/i,
+  },
   // Venue Reservation Deep-Links Only (zero scraping)
   {
     host: /^(?:www\.)?resy\.com$/i,
@@ -635,7 +657,8 @@ export interface RankedExternalRec {
 const PROVIDER_TAGS: ReadonlySet<string> = new Set([
   "municipal_opendata", "meetup", "luma", "eventbrite", "partiful_member",
   "local_exchange_deeplink", "craigslist", "public_ats", "indeed_mcp",
-  "adzuna", "hn_hiring", "taskrabbit_thumbtack", "singles_curated", "simulated",
+  "adzuna", "hn_hiring", "hn_seeking", "taskrabbit_thumbtack", "rentahuman",
+  "upwork", "yc_cofounder", "github_talent", "singles_curated", "simulated",
 ]);
 
 const REC_ALCOHOL_RE = /\b(?:bar\s*crawl|wine\s*bar|cocktail|brewery|taproom|happy\s*hour|pub\s*crawl|beer\s*tasting|whiskey|vodka|spirits|drinks\s+mixer|open\s+bar)\b/i;

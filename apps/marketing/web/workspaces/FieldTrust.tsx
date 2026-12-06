@@ -839,6 +839,38 @@ export function FieldTrustWorkspace() {
                           <StatusMark tone="destructive" label="STOP" showLabel />
                         ) : (
                           <>
+                            <StatusMark
+                              tone={Reflect.get(human, "w9Verified") === true ? "ok" : "warn"}
+                              label={Reflect.get(human, "w9Verified") === true ? "W-9" : "No W-9"}
+                              showLabel
+                            />
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              loading={busy === `w9-${human.id}`}
+                              onClick={() => {
+                                void (async () => {
+                                  const nextVerified = Reflect.get(human, "w9Verified") !== true;
+                                  setBusy(`w9-${human.id}`);
+                                  try {
+                                    await marketingStore.api.setHumanW9(human.id, nextVerified);
+                                    marketingStore.pushToast(
+                                      "ok",
+                                      nextVerified
+                                        ? `Verified W-9 for ${human.displayLabel}`
+                                        : `Revoked W-9 for ${human.displayLabel}`,
+                                    );
+                                    await marketingStore.loadWorkspaceData("trust");
+                                  } catch (err) {
+                                    marketingStore.pushToast("destructive", err instanceof Error ? err.message : "W-9 update failed");
+                                  } finally {
+                                    setBusy(null);
+                                  }
+                                })();
+                              }}
+                            >
+                              {Reflect.get(human, "w9Verified") === true ? "Revoke W-9" : "Verify W-9"}
+                            </Button>
                             <Button
                               variant="outline"
                               size="sm"

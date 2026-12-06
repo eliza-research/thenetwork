@@ -1193,7 +1193,7 @@ describe("Marketing security hardening regressions (#1, #4, #5a, #9)", () => {
       expect(badScriptRes.status).toBe(400);
       expect(await badScriptRes.json()).toMatchObject({ code: "VIDEO_LINT_FAILED" });
 
-      // youtube_shorts rejected with 400 on publish instead of silently routing to tiktok
+      // youtube_shorts now publishes natively to youtube_shorts instead of falling back to tiktok
       const vidYtRes = await fetch(`${srv.url}/api/videos`, {
         method: "POST",
         headers: auth,
@@ -1223,8 +1223,29 @@ describe("Marketing security hardening regressions (#1, #4, #5a, #9)", () => {
         headers: auth,
         body: JSON.stringify({ stage: "published", personaId: "operator", qaApproved: true }),
       });
-      expect(ytPubRes.status).toBe(400);
-      expect(await ytPubRes.json()).toMatchObject({ code: "UNSUPPORTED_PUBLISH_PLATFORM" });
+      expect(ytPubRes.status).toBe(200);
+      expect(await ytPubRes.json()).toMatchObject({
+        asset: { stage: "published" },
+        publishReceipt: { platform: "youtube_shorts" },
+      });
+
+      // Unsupported publish platform (e.g. snapchat) fails closed with 400 instead of silently routing to tiktok
+      const unsupportedAsset = await store.createVideoAsset({
+        campaignId: camp.id,
+        title: "NYC Coffee Snap",
+        platform: "snapchat",
+        hook: "Small local coffee tables #Ad",
+        script: "Meet 5 real adults over coffee in SoHo via ntwrk.party #Ad",
+        ftcDisclosed: true,
+        stage: "qa",
+      });
+      const unsupportedPubRes = await fetch(`${srv.url}/api/videos/${unsupportedAsset.id}/stage`, {
+        method: "POST",
+        headers: auth,
+        body: JSON.stringify({ stage: "published", personaId: "operator", qaApproved: true }),
+      });
+      expect(unsupportedPubRes.status).toBe(400);
+      expect(await unsupportedPubRes.json()).toMatchObject({ code: "UNSUPPORTED_PUBLISH_PLATFORM" });
     } finally {
       await srv.stop();
     }

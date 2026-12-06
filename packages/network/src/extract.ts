@@ -23,6 +23,14 @@ export interface UnderstoodWork {
   remoteOk?: boolean;
 }
 
+export interface UnderstoodExchange {
+  side?: "offering" | "seeking" | "swap";
+  category?: "housing" | "items" | "services" | "rentals" | "community_adult" | "gigs";
+  priceCents?: number;
+}
+
+export type UnderstoodDatingGoal = "long_term" | "casual" | "unsure";
+
 export interface Understood {
   consent?: "yes" | "no" | "unclear";
   times?: string[];
@@ -31,12 +39,16 @@ export interface Understood {
   interests: string[];
   skills: string[];
   area?: string;
+  targetCity?: string;
   selfAge?: number;
   redLines?: string[];
   spendTier?: string;
   transitions?: string[];
   guilds?: string[];
   work?: UnderstoodWork;
+  exchange?: UnderstoodExchange;
+  datingGoal?: UnderstoodDatingGoal;
+  eventAsk?: boolean;
   structuredTags?: readonly StructuredTagRecord[];
 }
 export interface UnderstandContext { awaiting?: string; options?: readonly TimeOption[]; city?: City }
@@ -116,6 +128,7 @@ function cloneUnderstood(value: Understood): Understood {
     ...(value.transitions ? { transitions: [...value.transitions] } : {}),
     ...(value.guilds ? { guilds: [...value.guilds] } : {}),
     ...(value.work ? { work: { ...value.work } } : {}),
+    ...(value.exchange ? { exchange: { ...value.exchange } } : {}),
     ...(value.structuredTags ? { structuredTags: value.structuredTags.map(t => ({ ...t })) } : {}),
   };
 }
@@ -182,12 +195,17 @@ const SYSTEM_PREFIX_STATIC = [
   "wants: what the member asks for or wants now. notWanted: what they say they do not want.",
   "interests and skills: only the member's own, said in the first person. A skill they look for in someone else is a want, not a skill.",
   "area: the member's own neighborhood, exactly as listed, or null. Never pick a neighborhood they did not name.",
+  "targetCity: a city outside the launch neighborhoods that the member explicitly says they moved to or want events in (e.g. \"Austin\"), or null.",
   "selfAge: an age the member states about themselves now, as a number, or null.",
   "redLines: venue or safety red-line ids the member states for themselves (e.g. strict_sober, halal, kosher, wheelchair, low_noise, daytime_only).",
   "spendTier: the member's stated hangout spend comfort tier from Spend tiers, or null.",
   "transitions: active life transitions from Life transitions the member states for themselves.",
   "guilds: craft/hobby guild ids from Craft guilds the member wants to join or participates in.",
-  "Reply with only this JSON object: {\"consent\": \"yes\"|\"no\"|\"unclear\"|null, \"times\": [], \"wants\": [], \"notWanted\": [], \"interests\": [], \"skills\": [], \"area\": string|null, \"selfAge\": number|null, \"redLines\": [], \"spendTier\": string|null, \"transitions\": [], \"guilds\": []}",
+  "work: structured work/hiring/gig/cofounder intent when stated ({ mode: \"jobs\"|\"gigs\"|\"cofounder\", side: \"seeking\"|\"offering\"|\"both\", role: \"technical\"|\"product\"|\"design\"|\"gtm\"|\"ops\"|\"business\", commitment: \"full_time\"|\"nights_and_weekends\"|\"exploring\", stage: \"idea\"|\"prototype\"|\"launched\"|\"revenue\", remoteOk: boolean }), or null.",
+  "exchange: structured local exchange or paid service intent when stated ({ side: \"offering\"|\"seeking\"|\"swap\", category: \"housing\"|\"items\"|\"services\"|\"rentals\"|\"community_adult\"|\"gigs\", priceCents: number }), or null.",
+  "datingGoal: \"long_term\" (spouse/marriage/soulmate/serious) | \"casual\" | \"unsure\" | null when dating intent is stated.",
+  "eventAsk: true when the member explicitly asks for cool/local events or things to do, else false/null.",
+  "Reply with only this JSON object: {\"consent\": \"yes\"|\"no\"|\"unclear\"|null, \"times\": [], \"wants\": [], \"notWanted\": [], \"interests\": [], \"skills\": [], \"area\": string|null, \"targetCity\": string|null, \"selfAge\": number|null, \"redLines\": [], \"spendTier\": string|null, \"transitions\": [], \"guilds\": [], \"work\": object|null, \"exchange\": object|null, \"datingGoal\": \"long_term\"|\"casual\"|\"unsure\"|null, \"eventAsk\": boolean|null}",
   ...STATIC_VOCAB_LINES,
 ].join("\n");
 const SYSTEM_BY_CITY = new Map<string, string>();
@@ -261,12 +279,38 @@ function validateWork(raw: unknown): UnderstoodWork | undefined {
   return Object.keys(out).length > 0 ? out : undefined;
 }
 
+const EXCHANGE_SIDES = new Set(["offering", "seeking", "swap"]);
+const EXCHANGE_CATEGORIES = new Set(["housing", "items", "services", "rentals", "community_adult", "gigs"]);
+const DATING_GOALS = new Set(["long_term", "casual", "unsure"]);
+
+function validateExchange(raw: unknown): UnderstoodExchange | undefined {
+  if (raw === null || raw === undefined) return undefined;
+  if (typeof raw !== "object" || Array.isArray(raw)) throw new Error("bad_exchange");
+  const e = raw as Record<string, unknown>;
+  const out: UnderstoodExchange = {};
+  if (e.side !== undefined && e.side !== null) {
+    if (typeof e.side !== "string" || !EXCHANGE_SIDES.has(e.side)) throw new Error("bad_exchange_side");
+    out.side = e.side as UnderstoodExchange["side"];
+  }
+  if (e.category !== undefined && e.category !== null) {
+    if (typeof e.category !== "string" || !EXCHANGE_CATEGORIES.has(e.category)) throw new Error("bad_exchange_category");
+    out.category = e.category as UnderstoodExchange["category"];
+  }
+  if (e.priceCents !== undefined && e.priceCents !== null) {
+    if (typeof e.priceCents !== "number" || !Number.isInteger(e.priceCents) || e.priceCents < 0 || e.priceCents > 100_000_000) {
+      throw new Error("bad_exchange_price");
+    }
+    out.priceCents = e.priceCents;
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
 export function validateUnderstood(raw: unknown, ctx: UnderstandContext = {}): Understood {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new Error("not_object");
   const r = raw as Record<string, unknown>;
   const allowed = new Set([
-    "consent", "times", "wants", "notWanted", "interests", "skills", "area", "selfAge",
-    "redLines", "spendTier", "transitions", "guilds", "work",
+    "consent", "times", "wants", "notWanted", "interests", "skills", "area", "targetCity", "selfAge",
+    "redLines", "spendTier", "transitions", "guilds", "work", "exchange", "datingGoal", "eventAsk",
   ]);
   for (const k of Object.keys(r)) if (!allowed.has(k)) throw new Error(`unknown_key:${k}`);
   const list = (k: string, vocab: Set<string>): string[] => {
@@ -286,16 +330,34 @@ export function validateUnderstood(raw: unknown, ctx: UnderstandContext = {}): U
     resolvedArea = resolveKnownArea(areaRaw, ctx.city);
     if (!resolvedArea) throw new Error("bad_area");
   }
+  let targetCity: string | undefined;
+  if (r.targetCity !== null && r.targetCity !== undefined) {
+    if (typeof r.targetCity !== "string") throw new Error("bad_target_city");
+    const cleaned = r.targetCity.trim();
+    if (cleaned.length > 60 || (cleaned.length > 0 && !/^[A-Za-z][A-Za-z .'-]{1,59}$/.test(cleaned))) {
+      throw new Error("bad_target_city");
+    }
+    if (cleaned) targetCity = cleaned;
+  }
   const age = r.selfAge;
   if (age !== null && age !== undefined && (typeof age !== "number" || !Number.isInteger(age) || age < 1 || age > 120)) throw new Error("bad_age");
   const spendTier = r.spendTier;
   if (spendTier !== null && spendTier !== undefined && (typeof spendTier !== "string" || !SPEND_TIER_SET.has(spendTier))) {
     throw new Error("bad_spend_tier");
   }
+  const datingGoal = r.datingGoal;
+  if (datingGoal !== null && datingGoal !== undefined && (typeof datingGoal !== "string" || !DATING_GOALS.has(datingGoal))) {
+    throw new Error("bad_dating_goal");
+  }
+  const eventAsk = r.eventAsk;
+  if (eventAsk !== null && eventAsk !== undefined && typeof eventAsk !== "boolean") {
+    throw new Error("bad_event_ask");
+  }
   const redLines = list("redLines", RED_LINE_SET);
   const transitions = list("transitions", TRANSITION_SET);
   const guilds = list("guilds", GUILD_SET);
   const work = validateWork(r.work);
+  const exchange = validateExchange(r.exchange);
   return {
     ...(consent ? { consent: consent as Understood["consent"] } : {}),
     ...(times.length && consent === "yes" ? { times } : {}),
@@ -304,12 +366,16 @@ export function validateUnderstood(raw: unknown, ctx: UnderstandContext = {}): U
     interests: list("interests", INTEREST_TAGS),
     skills: list("skills", SKILL_TAGS),
     ...(resolvedArea ? { area: resolvedArea } : {}),
+    ...(targetCity ? { targetCity } : {}),
     ...(typeof age === "number" ? { selfAge: age } : {}),
     ...(redLines.length ? { redLines } : {}),
     ...(typeof spendTier === "string" ? { spendTier } : {}),
     ...(transitions.length ? { transitions } : {}),
     ...(guilds.length ? { guilds } : {}),
     ...(work ? { work } : {}),
+    ...(exchange ? { exchange } : {}),
+    ...(typeof datingGoal === "string" ? { datingGoal: datingGoal as UnderstoodDatingGoal } : {}),
+    ...(eventAsk === true ? { eventAsk: true } : {}),
   };
 }
 

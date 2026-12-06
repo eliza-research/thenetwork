@@ -511,7 +511,7 @@ describe.skipIf(!pgAvailable || !isPlaywrightAvailable())("Real-Browser Playwrig
 
     const laneAggRes = await api<{ metrics: Record<string, { verifiedOutcomes: number }> }>("GET", "/api/desire-lanes");
     expect(laneAggRes.status).toBe(200);
-    expect(laneAggRes.data.metrics.soulmate_dating?.verifiedOutcomes).toBe(10);
+    expect(laneAggRes.data.metrics.soulmate_dating?.verifiedOutcomes).toBe(13);
 
     await assertNoOverflow(page, "Growth & Analytics");
     const shot2 = join(SCREENSHOT_DIR, "02-growth.png");

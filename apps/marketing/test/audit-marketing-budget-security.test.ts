@@ -793,7 +793,7 @@ describe("Marketing audit P0/P1 budget & security regressions (#3, #4, #5, #16, 
             dryRun: false,
           }),
         });
-        expect(crossOriginPlaybook.status).toBe(200);
+        expect(crossOriginPlaybook.status).toBe(403);
         expect(driverCalls).toBe(0);
 
         // Same-origin local POST /api/playbooks/dispatch (localOperator === true) DOES invoke gmailLocal

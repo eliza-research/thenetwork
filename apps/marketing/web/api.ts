@@ -10,6 +10,7 @@ import type {
   CompliancePayload,
   CoreCohortMatrix,
   DirectoryPayload,
+  DiscoveredLeadRecordDto,
   EmulatorFaultRule,
   EmulatorManifestPayload,
   EmulatorRequestEntry,
@@ -25,11 +26,13 @@ import type {
   PlaybookHealthItem,
   SimStateApiPayload,
   SliceResult,
+  SupplyDeficitsPayload,
   SupplyDemandCell,
   TimeSeriesApiPayload,
   TrajectoriesApiPayload,
   TrajectoryDetailPayload,
   VideoLintResult,
+  WeeklyCityDropPayload,
 } from "./types.ts";
 
 export class ApiError extends Error {
@@ -388,10 +391,19 @@ export function createApiClient(getToken: () => string) {
       script: string;
       platform?: string | null;
       ftcDisclosed?: boolean;
+      sponsored?: boolean;
     }) => request<{ asset: unknown }>("POST", "/api/videos", payload),
     updateVideo: (
       id: string,
-      patch: { title?: string; hook?: string; script?: string; ftcDisclosed?: boolean; platform?: string | null; videoUrl?: string | null },
+      patch: {
+        title?: string;
+        hook?: string;
+        script?: string;
+        ftcDisclosed?: boolean;
+        sponsored?: boolean;
+        platform?: string | null;
+        videoUrl?: string | null;
+      },
     ) => request<{ asset: unknown }>("PATCH", `/api/videos/${encodeURIComponent(id)}`, patch),
     recordVideoMetrics: (id: string, payload: { views: number; retention3sPct: number; signups: number }) =>
       request<Record<string, unknown>>("POST", `/api/videos/${encodeURIComponent(id)}/metrics`, payload),
@@ -857,6 +869,73 @@ export function createApiClient(getToken: () => string) {
       adCopy: string;
       tier?: 3 | 4;
     }) => request<Record<string, unknown>>("POST", "/api/ads/launch", payload),
+
+    getSupplyDeficits: (city?: string) =>
+      requestOptional<SupplyDeficitsPayload>(
+        "GET",
+        city && city !== "all"
+          ? `/api/bridge/supply-deficits?city=${encodeURIComponent(city)}`
+          : "/api/bridge/supply-deficits",
+      ),
+    setHumanW9: (id: string, verified: boolean) =>
+      request<{ ok: boolean; human?: unknown }>("POST", `/api/humans/${encodeURIComponent(id)}/w9`, {
+        verified,
+      }),
+    syncBdVenue: (id: string) =>
+      request<Record<string, unknown>>("POST", `/api/bd/${encodeURIComponent(id)}/sync-venue`, {}),
+    postDogfoodPeonRole: (payload: {
+      city: string;
+      role: "venue_scout" | "event_host" | "flyer_captain" | "video_shooter";
+      ownerId: string;
+      neighborhood?: string;
+      hourlyRateUsd?: number;
+      shiftHours?: number;
+    }) => request<Record<string, unknown>>("POST", "/api/dogfood/peon-role", payload),
+    postDogfoodExchangeTask: (payload: {
+      city: string;
+      kind: "cohost_dinner" | "venue_scouting" | "table_setup";
+      memberId: string;
+      neighborhood?: string;
+      dateLabel?: string;
+    }) => request<Record<string, unknown>>("POST", "/api/dogfood/exchange-task", payload),
+    postDogfoodLaunchEvent: (payload: {
+      campaignId?: string;
+      city: string;
+      title: string;
+      description: string;
+      venueName?: string;
+      startIso: string;
+      capacity?: number;
+    }) => request<Record<string, unknown>>("POST", "/api/dogfood/launch-event", payload),
+    getDiscoveredLeads: (city?: string, limit = 30) => {
+      const qs = new URLSearchParams({ limit: String(limit) });
+      if (city && city !== "all") qs.set("city", city);
+      return requestOptional<{ leads?: DiscoveredLeadRecordDto[] }>(
+        "GET",
+        `/api/discovery/leads?${qs.toString()}`,
+      );
+    },
+    getWeeklyCityDrop: (city?: string) =>
+      requestOptional<WeeklyCityDropPayload>(
+        "GET",
+        city && city !== "all"
+          ? `/api/discovery/weekly-drop?city=${encodeURIComponent(city)}`
+          : "/api/discovery/weekly-drop",
+      ),
+    createBringAFriendQrBatch: (payload: {
+      campaignId: string;
+      city: string;
+      appId: "slop" | "friends";
+      sequenceNumber?: number;
+      neighborhood?: string;
+    }) => request<Record<string, unknown>>("POST", "/api/qr-batches/bring-a-friend", payload),
+    createAmbassadorPacket: (payload: {
+      campaignId: string;
+      city: string;
+      appId: "friends" | "peon" | "ntwrk" | "slop";
+      sequenceNumber?: number;
+      ambassadorLabel?: string;
+    }) => request<Record<string, unknown>>("POST", "/api/ambassadors/packet", payload),
   };
 }
 

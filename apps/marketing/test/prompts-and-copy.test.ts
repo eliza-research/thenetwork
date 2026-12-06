@@ -18,6 +18,7 @@ import {
   BdPipelineEngine,
   buildBdVenuePitch,
   dispatchBdEmail,
+  dispatchDueMysteryAudit,
   prepareBdKitShipment,
 } from "../src/bd-engine.ts";
 import {
@@ -390,6 +391,34 @@ describe("Marketing prompts, copy, compliance, and deterministic router regressi
     expect(shipment.auditPayload.params.description).not.toContain(shipment.qrBatch.id);
     expect(shipment.auditPayload.params.payoutUsd).toBe(15);
     expect(shipment.auditPayload.params.totalEscrowUsd).toBe(17.7);
+    expect(shipment.auditPayload.params.pay).toEqual({ type: "fixed", amount: 1_500, estimatedHours: 1 });
+    expect(shipment.auditPayload.params.category).toBe("labor-gigs");
+    expect(shipment.auditPayload.params.dryRun).toBe(true);
+    expect(shipment.auditScheduledFor).toBe(shipment.auditPayload.auditDueAtIso);
+    expect(executedBounties).toHaveLength(0);
+
+    clock.advance(14 * 86_400_000 + 60_000);
+    const dueResult = await dispatchDueMysteryAudit({
+      deal: shipment.deal,
+      store,
+      engine,
+      clock,
+      workerPayoutCents: 1_500,
+      paidAdapters: {
+        execute(
+          tool: string,
+          payload: Record<string, unknown>,
+          ctx: { spend: { amountCents: number } },
+        ) {
+          if (tool === "rentahuman") {
+            executedBounties.push({ payload, spendAmountCents: ctx.spend.amountCents });
+            return Promise.resolve({ ok: true, data: { id: "bounty-1" } });
+          }
+          return Promise.resolve({ ok: true, data: { id: "dub-1" } });
+        },
+      },
+    });
+    expect(dueResult.dispatched).toBe(true);
     expect(executedBounties).toHaveLength(1);
     expect(executedBounties[0]?.spendAmountCents).toBe(1770);
     expect(executedBounties[0]?.payload.totalEscrowUsd).toBe(17.7);

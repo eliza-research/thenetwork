@@ -9,6 +9,7 @@ const PLATFORM_RATE_LIMITS: Record<SocialPlatform, RateLimitConfig> = {
   reddit: { limit: 60, windowMs: 10 * 60_000 },
   linkedin: { limit: 45, windowMs: 60 * 60_000 },
   discord: { limit: 50, windowMs: 60_000 },
+  youtube_shorts: { limit: 30, windowMs: 60 * 60_000 },
 };
 
 function getOrCreateAccount(
@@ -280,10 +281,10 @@ export async function handleSocialRequest(
   url: URL,
 ): Promise<ServiceResult | null> {
   const path = url.pathname.replace(/\/+$/, "") || "/";
-  const match = /^\/social\/(x|instagram|tiktok|reddit|linkedin|discord)(\/.*)?$/.exec(path);
+  const match = /^\/social\/(x|instagram|tiktok|reddit|linkedin|discord|youtube_shorts|youtube)(\/.*)?$/.exec(path);
   if (!match) return null;
 
-  const platform = match[1] as SocialPlatform;
+  const platform: SocialPlatform = match[1] === "youtube" ? "youtube_shorts" : (match[1] as SocialPlatform);
   const subPath = match[2] ?? "/";
   const nowMs = ctx.registry.clock.now();
 
@@ -770,6 +771,59 @@ export async function handleSocialRequest(
     if (req.method === "POST" && threadMatch) {
       const threadId = ctx.registry.nextId(ctx.state, "dc_thr");
       return { service: "discord", response: jsonResponse({ id: threadId, parent_id: threadMatch[1], name: strField(body, "name", "thread") }, 201, rateHeaders), rateLimit: rateMeta };
+    }
+  }
+
+  if (platform === "youtube_shorts") {
+    if (req.method === "POST" && (subPath === "/v3/videos" || subPath === "/videos" || subPath === "/publish")) {
+      const snippet =
+        body.snippet && typeof body.snippet === "object" && !Array.isArray(body.snippet)
+          ? (body.snippet as Record<string, unknown>)
+          : {};
+      const title = strField(snippet, "title") || strField(body, "title", "Network Short");
+      const description = strField(snippet, "description") || strField(body, "description") || strField(body, "caption", title);
+      const post = createPost(ctx, "youtube_shorts", acc, `${title} — ${description}`, accountGuard.shadowbanned, accountGuard.reachMultiplier, "shorts");
+      return {
+        service: "youtube_shorts",
+        response: jsonResponse(
+          {
+            kind: "youtube#video",
+            id: post.id,
+            url: `https://www.youtube.com/shorts/${post.id}`,
+            snippet: {
+              title,
+              description,
+              channelTitle: acc.handle,
+              publishedAt: new Date(post.createdAtMs).toISOString(),
+            },
+            status: {
+              uploadStatus: "processed",
+              privacyStatus: strField(body, "privacyStatus", "public"),
+            },
+          },
+          201,
+          rateHeaders,
+        ),
+        responseSummary: { id: post.id, shadowbanned: post.shadowbanned },
+        rateLimit: rateMeta,
+        chaosApplied: accountGuard.chaosRuleId,
+      };
+    }
+    if (req.method === "GET" && (subPath === "/v3/videos" || subPath === "/videos")) {
+      const items = [...ctx.state.socialPosts.values()]
+        .filter((p) => p.platform === "youtube_shorts")
+        .map((p) => ({
+          kind: "youtube#video",
+          id: p.id,
+          url: `https://www.youtube.com/shorts/${p.id}`,
+          snippet: { title: p.text, publishedAt: new Date(p.createdAtMs).toISOString() },
+          statistics: { viewCount: String(p.impressions), likeCount: String(p.likes), commentCount: String(p.replies) },
+        }));
+      return {
+        service: "youtube_shorts",
+        response: jsonResponse({ kind: "youtube#videoListResponse", items }, 200, rateHeaders),
+        rateLimit: rateMeta,
+      };
     }
   }
 

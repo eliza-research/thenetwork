@@ -1,0 +1,365 @@
+import { describe, expect, test } from "vitest";
+import { validateExternalUrl, type Clock, type SanitizedExternalQuery } from "@thenetwork/core";
+import {
+  CompositeExternalRecProvider,
+  createCareerExternalProviders,
+  GithubPublicTalentProvider,
+  HnSeekingWorkProvider,
+  isSinglesEventCandidate,
+  LocalExchangeDeepLinkProvider,
+  RentAHumanBountiesProvider,
+  SinglesCuratedEventsProvider,
+  UpworkGigProvider,
+  YcCofounderAndStartupProvider,
+  type ExternalRecFetchContext,
+  type ExternalRecProvider,
+} from "../src/external-recs/index.ts";
+
+const NOW = Date.UTC(2026, 11, 5, 16, 0, 0);
+const fixedClock: Clock = { now: () => NOW };
+
+function makeCtx(
+  fetchImpl?: typeof fetch,
+  env: Record<string, string | undefined> = {},
+): ExternalRecFetchContext {
+  return {
+    clock: fixedClock,
+    env: { PLATFORM_ENV: "dev", MARKETING_MOCK_BASE_URL: "http://127.0.0.1:4999", ...env },
+    userAgent: "TheNetworkTest/1.0",
+    timeoutMs: 5_000,
+    maxResponseBytes: 256 * 1024,
+    allowLiveNetwork: false,
+    ...(fetchImpl ? { fetchImpl } : {}),
+  };
+}
+
+function makeQuery(overrides: Partial<SanitizedExternalQuery> = {}): SanitizedExternalQuery {
+  return {
+    city: "nyc",
+    domain: "business",
+    kind: "ExtJobOrGig",
+    audienceCeiling: "AudienceAdult18",
+    publicTags: ["react", "typescript"],
+    limit: 6,
+    ...overrides,
+  };
+}
+
+describe("SinglesCuratedEventsProvider strict singles filter", () => {
+  test("filters out generic tech/running meetups and retains real singles events only", async () => {
+    expect(isSinglesEventCandidate({ title: "NYC Singles Speed Dating Night", summary: "Meet singles in SoHo", tags: [] })).toBe(true);
+    expect(isSinglesEventCandidate({ title: "NYC React & TypeScript Builders Meetup", summary: "Lightning talks", tags: ["tech"] })).toBe(false);
+
+    const backing: ExternalRecProvider = {
+      id: "luma",
+      supportedDomains: ["dating", "friendship"],
+      supportedKinds: ["ExtDatingSingles", "ExtPublicEvent"],
+      allowsMinors: false,
+      pacing: {
+        complianceMode: "official_api_opt_in",
+        cacheTtlMs: 3_600_000,
+        staleWhileRevalidateMs: 7_200_000,
+        providerLimitPerHour: 60,
+        cityLimitPerHour: 15,
+        burst: 2,
+        maxConcurrency: 2,
+        maxResponseBytes: 256 * 1024,
+        timeoutMs: 5_000,
+      },
+      isConfigured: () => true,
+      async fetchCandidates() {
+        return {
+          ok: true,
+          provider: "luma",
+          status: 200,
+          candidates: [
+            {
+              id: "luma:tech-1",
+              provider: "luma",
+              kind: "ExtPublicEvent",
+              domain: "friendship",
+              title: "AI Founders Demo Day",
+              summary: "Demo your LLM apps in SoHo",
+              url: "https://lu.ma/ai-demo-day",
+              tags: ["ai", "startups"],
+              vettedAllAges: false,
+            },
+            {
+              id: "luma:singles-1",
+              provider: "luma",
+              kind: "ExtPublicEvent",
+              domain: "friendship",
+              title: "Williamsburg Singles Mixer & Pitch-a-Friend",
+              summary: "Curated singles night for 20s and 30s",
+              url: "https://lu.ma/wburg-singles",
+              tags: ["singles"],
+              vettedAllAges: false,
+            },
+          ],
+        };
+      },
+    };
+
+    const provider = new SinglesCuratedEventsProvider({ backingProviders: [backing] });
+    const res = await provider.fetchCandidates(
+      makeQuery({ domain: "dating", kind: "ExtDatingSingles" }),
+      makeCtx(),
+    );
+    expect(res.ok).toBe(true);
+    expect(res.candidates).toHaveLength(1);
+    expect(res.candidates[0]!.title).toContain("Singles Mixer");
+    expect(res.candidates[0]!.kind).toBe("ExtDatingSingles");
+
+    // Minors always receive empty results.
+    const minorRes = await provider.fetchCandidates(
+      makeQuery({ domain: "dating", kind: "ExtDatingSingles", audienceCeiling: "AudienceAllAges" }),
+      makeCtx(),
+    );
+    expect(minorRes.candidates).toEqual([]);
+  });
+});
+
+describe("LocalExchangeDeepLinkProvider gigs & earning categories", () => {
+  test("emits strictly allowlisted read-only Craigslist ggg/crg/cpg + Upwork + Contra deep-links (adults only)", async () => {
+    const provider = new LocalExchangeDeepLinkProvider();
+    for (const [cat, expectedClCode] of [
+      ["gigs", "ggg"],
+      ["earning", "ggg"],
+      ["freelance", "ggg"],
+      ["gigs_creative", "crg"],
+      ["gigs_computer", "cpg"],
+      ["gigs_event", "evg"],
+    ] as const) {
+      const res = await provider.fetchCandidates(
+        makeQuery({ domain: "exchange", kind: "ExtClassifiedExchange", category: cat, publicTags: ["portraits"] }),
+        makeCtx(),
+      );
+      expect(res.ok).toBe(true);
+      expect(res.candidates.length).toBe(3);
+      expect(res.candidates[0]!.url).toContain(`newyork.craigslist.org/search/${expectedClCode}`);
+      expect(res.candidates.some(c => c.url.includes("upwork.com/nx/search/jobs/"))).toBe(true);
+      expect(res.candidates.some(c => c.url.includes("contra.com/discover/projects"))).toBe(true);
+      for (const c of res.candidates) {
+        expect(validateExternalUrl(c.url)).not.toBeNull();
+      }
+    }
+
+    // Minors are strictly refused.
+    const minorRes = await provider.fetchCandidates(
+      makeQuery({ domain: "exchange", kind: "ExtClassifiedExchange", category: "gigs", audienceCeiling: "AudienceAllAges" }),
+      makeCtx(),
+    );
+    expect(minorRes.ok).toBe(false);
+    expect(minorRes.candidates).toEqual([]);
+  });
+});
+
+describe("5 new adult-only OON career/gig/cofounder/talent providers", () => {
+  test("createCareerExternalProviders registers all 9 providers", () => {
+    const ids = createCareerExternalProviders().map(p => p.id);
+    expect(ids).toEqual(expect.arrayContaining([
+      "public_ats",
+      "indeed_mcp",
+      "hn_hiring",
+      "hn_seeking",
+      "taskrabbit_thumbtack",
+      "rentahuman",
+      "upwork",
+      "yc_cofounder",
+      "github_talent",
+    ]));
+  });
+
+  test("RentAHumanBountiesProvider fetches MCP bounties, strips inline contacts, validates URL, blocks minors", async () => {
+    const provider = new RentAHumanBountiesProvider();
+    const fetchMock: typeof fetch = async (input) => {
+      expect(String(input)).toBe("http://127.0.0.1:4999/ops/rentahuman/api/mcp");
+      return new Response(JSON.stringify({
+        jsonrpc: "2.0",
+        id: "bounties-1",
+        result: {
+          bounties: [
+            {
+              id: "bnty-42",
+              title: "Weekend Event Photographer",
+              description: "Shoot portraits in Brooklyn. Email secret@example.com or 212-555-0199",
+              location: "New York, NY",
+              budgetCents: 55_000,
+            },
+          ],
+        },
+      }), { status: 200, headers: { "content-type": "application/json" } });
+    };
+
+    const res = await provider.fetchCandidates(makeQuery({ publicTags: ["photography"] }), makeCtx(fetchMock));
+    expect(res.ok).toBe(true);
+    expect(res.candidates).toHaveLength(1);
+    const c = res.candidates[0]!;
+    expect(c.url).toBe("https://rentahuman.ai/bounties/bnty-42");
+    expect(validateExternalUrl(c.url)).toBe(c.url);
+    expect(c.priceCents).toBe(55_000);
+    expect(c.summary).not.toContain("secret@example.com");
+    expect(c.summary).not.toContain("212-555-0199");
+
+    const minorRes = await provider.fetchCandidates(makeQuery({ audienceCeiling: "AudienceAllAges" }), makeCtx(fetchMock));
+    expect(minorRes.candidates).toEqual([]);
+  });
+
+  test("UpworkGigProvider fetches freelance jobs, strips contacts, and detects CAPTCHA blocks", async () => {
+    const provider = new UpworkGigProvider();
+    const fetchMock: typeof fetch = async (input) => {
+      expect(String(input)).toContain("http://127.0.0.1:4999/exchange/upwork/jobs");
+      return new Response(JSON.stringify({
+        jobs: [
+          {
+            id: "upw_101",
+            title: "Build React Landing Page",
+            description: "Need fast TypeScript work. DM @badhandle or call 415-555-0111.",
+            clientName: "Acme Labs",
+            budgetCents: 75_000,
+          },
+        ],
+      }), { status: 200 });
+    };
+
+    const res = await provider.fetchCandidates(makeQuery(), makeCtx(fetchMock));
+    expect(res.ok).toBe(true);
+    expect(res.candidates).toHaveLength(1);
+    expect(res.candidates[0]!.url).toBe("https://www.upwork.com/jobs/upw_101");
+    expect(validateExternalUrl(res.candidates[0]!.url)).toBe("https://www.upwork.com/jobs/upw_101");
+    expect(res.candidates[0]!.summary).not.toContain("415-555-0111");
+
+    const captchaMock: typeof fetch = async () => new Response("Just a moment... cf-chl-opt captcha", { status: 403 });
+    const blocked = await provider.fetchCandidates(makeQuery(), makeCtx(captchaMock));
+    expect(blocked.ok).toBe(false);
+    expect(blocked.captchaOrBlockDetected).toBe(true);
+  });
+
+  test("YcCofounderAndStartupProvider fetches cofounders and Work at a Startup jobs with allowlisted URLs", async () => {
+    const provider = new YcCofounderAndStartupProvider();
+    const fetchMock: typeof fetch = async (input) => {
+      const url = String(input);
+      if (url.includes("/cofounders")) {
+        return new Response(JSON.stringify({
+          cofounders: [
+            { id: "cf-1", title: "Technical Co-Founder for DevTools", summary: "Building distributed builds in NYC", location: "NYC" },
+          ],
+        }), { status: 200 });
+      }
+      return new Response(JSON.stringify({
+        jobs: [
+          { id: "waas-9", title: "Founding React Engineer", company: "OrbitAI", description: "Remote friendly $180k", location: "Remote" },
+        ],
+      }), { status: 200 });
+    };
+
+    const res = await provider.fetchCandidates(makeQuery(), makeCtx(fetchMock));
+    expect(res.ok).toBe(true);
+    expect(res.candidates).toHaveLength(2);
+    expect(res.candidates[0]!.url).toBe("https://www.ycombinator.com/cofounder-matching");
+    expect(res.candidates[1]!.url).toBe("https://www.workatastartup.com/jobs/waas-9");
+    for (const c of res.candidates) {
+      expect(validateExternalUrl(c.url)).toBe(c.url);
+    }
+  });
+
+  test("GithubPublicTalentProvider scouts opt-in hireable profiles and strips PII", async () => {
+    const provider = new GithubPublicTalentProvider();
+    const fetchMock: typeof fetch = async (input) => {
+      expect(String(input)).toContain("is%3Ahireable");
+      return new Response(JSON.stringify({
+        items: [
+          { login: "janedev", name: "Jane Dev", bio: "Staff React & TS engineer. jane@private.io", company: "OpenLab", location: "New York", hireable: true },
+          { login: "notopen", name: "Closed Dev", bio: "Not looking", hireable: false },
+        ],
+      }), { status: 200 });
+    };
+
+    const res = await provider.fetchCandidates(makeQuery(), makeCtx(fetchMock));
+    expect(res.ok).toBe(true);
+    expect(res.candidates).toHaveLength(1);
+    expect(res.candidates[0]!.url).toBe("https://github.com/janedev");
+    expect(validateExternalUrl(res.candidates[0]!.url)).toBe("https://github.com/janedev");
+    expect(res.candidates[0]!.summary).not.toContain("jane@private.io");
+    // Auth/settings GitHub paths remain blocked by allowlist.
+    expect(validateExternalUrl("https://github.com/settings/profile")).toBeNull();
+    expect(validateExternalUrl("https://github.com/login")).toBeNull();
+  });
+
+  test("HnSeekingWorkProvider fetches 'Who wants to be hired?' talent and strips contacts", async () => {
+    const provider = new HnSeekingWorkProvider();
+    const fetchMock: typeof fetch = async (input) => {
+      expect(String(input)).toContain("Who+wants+to+be+hired");
+      return new Response(JSON.stringify({
+        hits: [
+          {
+            objectID: "42009911",
+            story_title: "Ask HN: Who wants to be hired? (December 2026)",
+            created_at_i: Math.floor((NOW - 3_600_000) / 1000),
+            comment_text: "Location: NYC | Remote: Yes | Technologies: React, TypeScript | Email: candidate@hidden.com",
+          },
+          {
+            objectID: "42009912",
+            story_title: "Show HN: Unrelated Thread",
+            created_at_i: Math.floor((NOW - 3_600_000) / 1000),
+            comment_text: "Random comment",
+          },
+        ],
+      }), { status: 200 });
+    };
+
+    const res = await provider.fetchCandidates(makeQuery(), makeCtx(fetchMock));
+    expect(res.ok).toBe(true);
+    expect(res.candidates).toHaveLength(1);
+    expect(res.candidates[0]!.url).toBe("https://news.ycombinator.com/item?id=42009911");
+    expect(validateExternalUrl(res.candidates[0]!.url)).toBe("https://news.ycombinator.com/item?id=42009911");
+    expect(res.candidates[0]!.summary).not.toContain("candidate@hidden.com");
+  });
+
+  test("CompositeExternalRecProvider enforces excludedEmployers and minor age gates across new providers", async () => {
+    const clock = fixedClock;
+    const fetchMock: typeof fetch = async (input) => {
+      const url = String(input);
+      if (url.includes("/exchange/upwork/jobs")) {
+        return new Response(JSON.stringify({
+          jobs: [
+            { id: "j1", title: "React Contract", clientName: "CurrentCorp", description: "React frontend work", budgetCents: 90_000 },
+            { id: "j2", title: "TypeScript Contract", clientName: "FreshCo", description: "TypeScript API work", budgetCents: 95_000 },
+          ],
+        }), { status: 200 });
+      }
+      return new Response(JSON.stringify({ jobs: [], cofounders: [], bounties: [], items: [], hits: [] }), { status: 200 });
+    };
+
+    const composite = new CompositeExternalRecProvider({
+      clock,
+      providers: [new UpworkGigProvider()],
+      env: { PLATFORM_ENV: "dev", MARKETING_MOCK_BASE_URL: "http://127.0.0.1:4999" },
+      fetchImpl: fetchMock,
+      allowLiveNetwork: true,
+    });
+
+    const adult = await composite.query({
+      appId: "peon",
+      memberAge: 28,
+      city: "nyc",
+      domain: "business",
+      kind: "ExtJobOrGig",
+      candidateTags: ["react", "typescript"],
+      excludedEmployers: ["CurrentCorp"],
+      limit: 5,
+    });
+    expect(adult.items.map(i => i.title)).toEqual(["TypeScript Contract — FreshCo"]);
+
+    const minor = await composite.query({
+      appId: "peon",
+      memberAge: 16,
+      city: "nyc",
+      domain: "business",
+      kind: "ExtJobOrGig",
+      candidateTags: ["react"],
+      limit: 5,
+    });
+    expect(minor.items).toEqual([]);
+  });
+});

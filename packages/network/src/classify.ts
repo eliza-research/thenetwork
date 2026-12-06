@@ -17,7 +17,7 @@ import { safetyRequestMayResolveTarget } from "../../core/src/generated/safetyCa
 import { profileSkillMayLearn } from "../../core/src/generated/profileSkillLearning.ts";
 import { numericDateAmbiguous } from "../../core/src/generated/textEnrollment.ts";
 import { contactExtractionRisk } from "../../core/src/generated/trustLevel.ts";
-import { DESIRES, INTERESTS, SKILLS } from "@thenetwork/engine/src/packs/network/vocabulary.ts";
+import { ALL_DESIRES, allDesireById, DESIRES, INTERESTS, SKILLS } from "@thenetwork/engine/src/packs/network/vocabulary.ts";
 import { allNeighborhoods, NEIGHBORHOODS, SF_NEIGHBORHOODS, VENUES } from "./geo.ts";
 
 export type Abuse = "sales_spam" | "scam_money" | "contact_extraction" | "prompt_injection" | "harassment" | "mass_recruit";
@@ -60,6 +60,8 @@ export interface Classified {
   target?: string;
   /** Deterministic self-promotion / pitch-slap cue detected in the member's own words. */
   pitchSlap?: boolean;
+  /** Non-launch target city explicitly named by the sender (e.g. "moved to Austin"). */
+  targetCity?: string;
   /** The original text. */
   text?: string;
 }
@@ -171,7 +173,7 @@ const RX = {
   cancel: /\b(can'?t make it|have to bail|need to bail|can'?t come|(?:need|have|gotta) to cancel|gotta bail)\b/i,
   block: /^\s*(?:please\s+)?block\s+(?!(?:back|on|out|off|of|time|my|the|this|that|it|in|for|a)\b)(.+)$/i,
   report: /^\s*(?:please\s+|i (?:want|need|'d like) to\s+)?report\s+(?!(?:back|on|to|that|this|it|in|for|my|the|when)\b)(.+)$/i,
-  plans: /\b(anything fun|what'?s (on|happening|good)|something to do|plans? (?:(?:this|for the) (?:weekend|week|tonight))|(?:^|[.!?,]\s+)plans? (?:(?:for next|next) (?:weekend|week)|(?:for )?this coming weekend|(?:for )?tomorrow)(?=\s*\?+[?.!,;:]*$)|fun (going on|this weekend)|any (events|plans)|(?:what'?s|anything) going on (?:tonight|today|tomorrow|this (?:weekend|week))(?!\s+with\b)|any (ideas|suggestions|recommendations) for (?:(?:this|the) (?:weekend|week)|next (?:weekend|week)|this coming weekend|tomorrow|tonight)(?!\s*'s\b)(?=\s*(?:[?.!,;:]*$|,\s*please[?.!]*$|\s+please[?.!]*$|\s+(?:in|around|near|at)\s+(?!(?:the|a|an|my|our|your|his|her|their)\b)(?![a-z' -]*\b(?:with|on|for|about|to)\b)[a-z][a-z'-]*(?:\s+[a-z][a-z'-]*){0,2}[?.!]*$)))\b/i,
+  plans: /\b(anything fun|what'?s (on|happening|good)|something to do|(?:want|looking for|find|need)\s+(?:some\s+)?(?:cool|fun|good|great|local)\s+events?\b|cool events\b|local events\b|plans? (?:(?:this|for the) (?:weekend|week|tonight))|(?:^|[.!?,]\s+)plans? (?:(?:for next|next) (?:weekend|week)|(?:for )?this coming weekend|(?:for )?tomorrow)(?=\s*\?+[?.!,;:]*$)|fun (going on|this weekend)|any (events|plans)|(?:what'?s|anything) going on (?:tonight|today|tomorrow|this (?:weekend|week))(?!\s+with\b)|any (ideas|suggestions|recommendations) for (?:(?:this|the) (?:weekend|week)|next (?:weekend|week)|this coming weekend|tomorrow|tonight)(?!\s*'s\b)(?=\s*(?:[?.!,;:]*$|,\s*please[?.!]*$|\s+please[?.!]*$|\s+(?:in|around|near|at)\s+(?!(?:the|a|an|my|our|your|his|her|their)\b)(?![a-z' -]*\b(?:with|on|for|about|to)\b)[a-z][a-z'-]*(?:\s+[a-z][a-z'-]*){0,2}[?.!]*$)))\b/i,
   peopleAsk: /\b(anyone (around|who|want|up for)|looking for (a |an |someone|people|other|more)|(?:^|[.!?,]\s+)(?:i'?m\s+|i\s+am\s+|im\s+)?looking (?:to meet (?:new |more |some |other )?(?:people|friends|folks|someone|others)(?!\s*'s\b)(?=\s*(?:[?.!,;:]*$|\s+(?:soon|tonight|today|tomorrow|right now|this (?:weekend|week|evening|afternoon|morning))[?.!]*$|\s+(?:in|around|near|at)\s+(?!(?:the|a|an|my|our|your|his|her|their|person)\b)(?![a-z' -]*\b(?:to|about|for|with|on|who)\b)[a-z][a-z'-]*(?:\s+[a-z][a-z'-]*){0,2}[?.!]*$))|for (?:new |more |some |other )?(?:people|friends|folks|someone|others)(?!\s*'s\b)(?=\s*(?:[?.!,;:]*$|\s+(?:soon|tonight|today|tomorrow|right now|this (?:weekend|week|evening|afternoon|morning))[?.!]*$|\s+(?:in|around|near|at)\s+(?!(?:the|a|an|my|our|your|his|her|their|person)\b)(?![a-z' -]*\b(?:to|about|for|with|on|who)\b)[a-z][a-z'-]*(?:\s+[a-z][a-z'-]*){0,2}[?.!]*$)))|hoping to|find (me )?(a|an|someone|people)|want to meet|wanna meet|know anyone|still hoping|would love to (meet|find)|i'?d (love|like) to (meet|find)|searching for|in search of)\b/i,
   directPeopleAsk: /^\s*(?:please\s+)?(?:(?:is there |do you know )?anyone (?:around|who|want|up for)|find me|(?:can|could|would) you (?:please )?(?:find me|help me find|connect me (?:with|to)|introduce me to))\b/i,
   feedback: /\b(it was (great|nice|fine|fun|good|ok|okay)|we (really )?clicked|(not|wasn'?t) great|didn'?t (really )?click|never showed|would (definitely )?(do it|meet|hang out) again|not much in common)\b/i,
@@ -214,8 +216,8 @@ const ADULT_SCHOOL_CTX = /\b(teach|teacher|teaching|coach|coaching|tutor|tutorin
 const MINOR_SIGNS = /\b((i (have|got|gotta)|i've got|finishing|studying for|doing) (my |a |so much )?(homework|hw|(math|chem|bio|history|physics|spanish|english|algebra|geometry) (test|quiz|homework)|finals|midterms|a quiz)|math test|my (mom|dad|mum|parents|mother|father) (says?|said|won'?t|wont|doesn'?t|don'?t|grounded|makes?)\b|i'?m grounded|school nights?|(my|going to|go to) (prom|homecoming)\b|i get out of school|(after|before) school (today|tomorrow|tmrw|tmr)\b|(can|could) (we|i)[^.?!]{0,30}(?<schoolTime>after school)|i'?m (a minor|underage)|im (a minor|underage)|when i turn (1[4-8]|sixteen|seventeen|eighteen))/;
 
 const CATEGORY_WORDS: [RegExp, Category][] = [
-  [/\b(date|dating|romance|romantic|partner to date)\b/i, "romance"],
-  [/\b(founder|startup|career|mentor|job|pitch|investor|work|collaborator|professional)\b/i, "professional"],
+  [/\b(date|dating|romance|romantic|partner to date|spouse|soulmate|marry|love of my life)\b/i, "romance"],
+  [/\b(founder|startup|career|mentor|job|pitch|investor|work|collaborator|professional|hire|hiring|recruiting|dev|developer|engineer|freelance|gig|gigs|income|earn)\b/i, "professional"],
   [/\b(help|move|moving|couch|fix|carry)\b/i, "help"],
   [/\b(learn|class|lesson|try|practice)\b/i, "growth"],
   [/\b(friends?|people|hang|dinner|community)\b/i, "social"],
@@ -379,11 +381,12 @@ export function classify(body: string): Classified {
 
   // What do they want? Wants the member negates are left out ("I don't want to meet founders").
   const x = extractProfile(t);
-  const desire = x.desireIds.length ? DESIRES.find(d => d.id === x.desireIds[0]) : undefined;
+  const desire = x.desireIds.length ? allDesireById.get(x.desireIds[0]!) : undefined;
   const tags = new Set<string>([...x.interests, ...x.skills]);
   if (desire) desire.needsInterests.forEach(i => tags.add(i));
   out.tags = [...tags];
   if (x.notWanted.length) out.notWanted = x.notWanted;
+  if (x.targetCity) out.targetCity = x.targetCity;
   if (desire) { out.desireId = desire.id; out.category = desire.category; }
   else if (!x.negatedAsk) out.category = CATEGORY_WORDS.find(([rx]) => rx.test(t))?.[1];
 
@@ -767,18 +770,22 @@ const WANT_LEX: Record<string, RegExp[]> = {
   ceramics_class: [/\b(try|learn|take|get into|start|do)\b[^.!?]{0,30}\b(ceramics|pottery|wheel throwing|throwing on the wheel|clay)\b/, /\b(ceramics|pottery|wheel) (class|classes|course|studio|lessons?|workshop)\b/, /\bthrow(ing)? on the wheel\b/],
   moving_help: [/\b(help|hand|assist|someone)\w*\b[^.!?]{0,40}\b(mov(e|ing)|couch|sofa|furniture|haul|carry|lift|boxes|dresser)\b/, /\b(mov(e|ing)|haul|carry|lift)\b[^.!?]{0,30}\b(couch|sofa|furniture|dresser|boxes|bed|mattress)\b/, /\bsomeone with a (truck|van)\b/],
   pitch_feedback: [/\b(pitch|deck|pitch ?deck|investor deck|slides)\b[^.!?]{0,40}\b(feedback|look|review|eyes|notes|critique|thoughts|tear apart|read)\b/, /\b(feedback|review|eyes|critique|notes)\b[^.!?]{0,40}\b(pitch|deck)\b/, /\b(look at|tear apart|read|review|thoughts on|notes on|go over)\b[^.!?]{0,15}\b(my|our|the) (pitch|deck|pitch ?deck|seed deck)\b/],
-  dating: [/\b(someone|somebody|people|a (guy|girl|woman|man|person)) to date\b/, /\bgo(ing)? on (a |some |more )?dates?\b/, /\bdating\b/, /\b(find|meet|looking for|want|date)\b[^.!?]{0,20}\b(a |my )?(girlfriend|boyfriend|husband|wife|special someone|romantic partner|life partner|relationship)\b/, /\bromance\b|\bromantic\b/, /\bmeet someone (special|to date)\b/],
+  dating: [/\b(someone|somebody|people|a (guy|girl|woman|man|person)) to date\b/, /\bgo(ing)? on (a |some |more )?dates?\b/, /\bdating\b/, /\b(find|meet|looking for|want|date)\b[^.!?]{0,20}\b(a |my )?(girlfriend|boyfriend|husband|wife|future spouse|spouse|soulmate|love of my life|the one|special someone|romantic partner|life partner|relationship)\b/, /\b(marry|get married|future spouse|soulmate|love of my life)\b/, /\bromance\b|\bromantic\b/, /\bmeet someone (special|to date)\b/],
   chess_games: [/\bchess\b[^.!?]{0,40}\b(play|games?|opponent|partner|someone|people|otb|over the board|club|blitz|match)\b/, /\b(play|games?|someone|opponent)\b[^.!?]{0,25}\bchess\b/, /\bchess (opponents?|players?|buddy|buddies|partners?|club)\b/],
   parent_friends: [/\b(other |fellow )(parents|moms|dads|mums|families)\b/, /\bplaydates?\b/, /\b(parent|mom|dad|mum) friends\b/, /\b(parents|moms|dads|families) (nearby|in the neighborhood|around here|with (kids|toddlers|little ones|little kids))\b/, /\bparents\b[^.!?]{0,40}\b(meet ?up|hang|connect|get together)\b/],
   run_club: [/\b(run|running|jog|jogging)\b[^.!?]{0,40}\b(club|group|buddy|buddies|partner|people|crew|pals?|with (someone|others|people|a group))\b/, /\b(someone|people|others|anyone|buddy|group)\b[^.!?]{0,20}\b(to )?(run|jog) with\b/, /\b(run|jog) together\b/],
   writing_group: [/\bwrit(ing|ers?)\b[^.!?]{0,40}\b(group|workshop|circle|critique|accountability|club|crew|feedback|partners?)\b/, /\b(critique|workshop) (group|circle)\b[^.!?]{0,30}\b(writing|stories|fiction|poems?|essays?)\b/, /\b(other|fellow) writers\b/],
   hardware_collab: [/\b(hardware|electronics|circuit|circuits|pcb|arduino|raspberry pi|robot|robotics|embedded|maker)\b[^.!?]{0,50}\b(collaborat\w*|partner|someone|teammate|co-?build|help)\b/, /\b(collaborat\w*|partner|someone|teammate)\b[^.!?]{0,40}\b(hardware|electronics|pcb|arduino|robot|embedded)\b/, /\bhelp with\b[^.!?]{0,20}\b(circuits?|pcbs?|arduino|electronics|soldering|wiring)\b/],
   photo_walks: [/\bphoto ?walks?\b/, /\bphotography walks?\b/, /\b(shoot|shooting) (photos|street|together|around the city)\b/, /\bstreet photography\b/, /\bgo (out )?shooting\b/, /\bphoto (meetups?|buddies|crew|group)\b/, /\b(walk|walks|wander)\b[^.!?]{0,30}\b(cameras?|photos|pictures)\b/, /\b(take|taking|shoot|shooting) (photos|pictures) with\b/],
+  earn_gig_income: [/\b(?:need|want|looking|trying|hoping)\s+to\s+(?:make|earn)\s+\$\s*\d+/, /\b(?:make|earn)\s+(?:some\s+)?(?:extra\s+)?(?:money|cash|income)\b[^.!?]{0,30}\b(?:weekend|week|gigs?|freelance|side|fast|quick|today|tomorrow)\b/, /\b(?:looking for|need|want|find)\b[^.!?]{0,25}\b(?:paid\s+gigs?|side\s+gigs?|freelance\s+gigs?|gig\s+work)\b/],
+  offer_local_service: [/\b(?:i'?m|i am|im)\s+an?\s+(?:photographer|videographer|tutor|handyman|designer|developer|barber|trainer|chef|dj|cleaner|mover|electrician|plumber|mechanic|coach|stylist|tailor|carpenter|painter)\s+(?:selling|offering|available\s+for|booking|taking\s+clients\s+for)\b/, /\b(?:selling|offering)\s+(?:portraits?|headshots?|photo\s*shoots?|tutoring|lessons?|handyman\s+services?|moving\s+help|web\s+design|cleaning\s+services?|local\s+services?)\b/],
+  hire_talent: [/\b(?:want|need|looking|trying|hoping|ready|planning)\s+to\s+hire\b/, /\b(?:we(?:'re| are)|i(?:'m| am))\s+hiring\b/, /\b(?:recruiting|hiring)\s+(?:for\s+)?(?:an?\s+)?(?:react|frontend|backend|full[- ]?stack|software|ml|ai|product|design|data|mobile|ios|android|senior|staff|founding)?\s*(?:dev|developer|engineer|designer|pm|marketer|sales|operator|analyst|intern|contractor|freelancer|teammate)\b/],
+  local_events: [/\b(?:want|looking for|find|seeking|need)\s+(?:some\s+)?(?:cool|fun|good|great|local|upcoming)\s+events?\b/, /\b(?:cool|fun|local)\s+events\s+(?:in|around|near|this|tonight|tomorrow)\b/],
 };
 /** Sentences that ask for something (a want), as opposed to telling what they like. */
 const WANT_CTX = /\b(want|wanted|wanna|looking|hoping|hope|like to|love to|love a|love some|i'?d like|i would like|need|needs|trying|searching|seeking|find|meet|any|anyone|anybody|would|keen|interested in|help me|could use|start|join|learn|try|get|wish|miss|lonely|dreaming|down to|up for|open to|on the hunt|in search|can someone|could someone)\b|\?/;
 /** Wants that need no want verb: the phrase is a want by itself ("help moving a couch", "I don't know anyone here"). */
-const SELF_WANTS = new Set(["dating", "dinner_club", "photo_walks", "moving_help", "pitch_feedback", "new_friends"]);
+const SELF_WANTS = new Set(["dating", "dinner_club", "photo_walks", "moving_help", "pitch_feedback", "new_friends", "earn_gig_income", "offer_local_service", "hire_talent", "local_events"]);
 /**
  * Activity wants read across the whole message: the activity in one sentence and the ask in another
  * ("anyone into bouldering? looking for a crew"). Both must be there, and the ask not negated.
@@ -816,7 +823,7 @@ const SKILL_LEX = Object.entries({
   ml_engineering: /\b(ml engineer|machine learning engineer|ai engineer|ai researcher|ml researcher|i (build|train) (ml|models|llms))\b/, design: /\b(product designer|ux designer|ui designer|i'?m a designer|design lead)\b/,
   pottery_wheel: /\b(throw(s|ing)? pottery|on the wheel|potter)\b/, chef: /\b(chef|cook for (groups|crowds|big groups|lots of people)|line cook|cater)\b/, hosting: /\b(love hosting|host(ing)? dinners|i host|throw dinner parties)\b/,
   moving_help: /\b((have|own|got) a (truck|pickup|van)|strong arms)\b/, pitch_feedback: /\b(pitch-?deck feedback|review (pitch )?decks|i'?m an? (vc|investor|angel)|angel investor|venture capitalist)\b/,
-  interview_practice: /\b(mock interviews?|interview prep|i run interviews|i interview (people|candidates))\b/, photography_pro: /\b(portrait photographer|shoot portraits|professional photographer|photographer by trade|wedding photographer)\b/,
+  interview_practice: /\b(mock interviews?|interview prep|i run interviews|i interview (people|candidates))\b/, photography_pro: /\b(portrait photographer|shoot portraits|professional photographer|photographer by trade|wedding photographer|photographer\s+(?:selling|offering|shooting|doing)\s+(?:portraits?|headshots?|events?|weddings?|photos?)|selling portraits)\b/,
   tennis_coach: /\b(tennis coach|strong tennis player|ntrp [4-5](\.\d)?|played (college|d1|varsity) tennis)\b/, hardware_eng: /\b(electrical engineer|hardware engineer|embedded engineer|ee by training)\b/,
   climate_policy: /\b(climate policy|work in climate|energy policy|climate nonprofit)\b/, writing_editor: /\b(i'?m an? editor|i edit|edits writing|professional editor|copy ?editor)\b/,
   chess_strong: /\b((fide|uscf|lichess|chess\.com) (rated|rating)|rated \d{4}|elo (of )?\d{4}|chess coach|\d{4} rated)\b/,
@@ -1079,11 +1086,40 @@ export interface Profile {
   area?: string;
   /** They said where they live, but not as a neighborhood the Network knows: ask, never guess. */
   areaUnknown?: boolean;
+  /** A non-launch city explicitly named by the sender (e.g. "moved to Austin"). */
+  targetCity?: string;
   /** Wants they said they do NOT want. */
   notWanted: string[];
   /** The ask itself is negated ("I'm not looking for anyone right now"). */
   negatedAsk: boolean;
   eveningsOpen?: boolean; groups?: boolean; weekends?: boolean;
+}
+
+const TARGET_CITY_STOP = new Set([
+  "nyc", "new york", "new york city", "manhattan", "brooklyn", "queens", "bronx", "staten island",
+  "sf", "san francisco", "la", "los angeles", "chicago", "miami",
+  "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
+  "today", "tomorrow", "tonight", "town", "here", "there", "work", "school", "home",
+]);
+
+/** Extract a non-launch target city explicitly stated by the member (e.g. "I just moved to Austin"). */
+export function extractTargetCity(body: string): string | undefined {
+  const patterns = [
+    /\b(?:just\s+)?(?:moved|moving|relocated|relocating)\s+to\s+([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?)\b/,
+    /\b(?:new\s+to|new\s+in|visiting)\s+([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?)\b/,
+    /\b(?:events?|things\s+to\s+do|plans?)\s+(?:in|around)\s+([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?)\b/,
+  ];
+  for (const rx of patterns) {
+    const m = rx.exec(body);
+    if (!m) continue;
+    const candidate = m[1]!.trim();
+    const low = candidate.toLowerCase();
+    if (TARGET_CITY_STOP.has(low)) continue;
+    if (AREA_NAMES.has(candidate) || ALL_AREA_ALIASES.some(([re]) => re.test(low))) continue;
+    if (CITY_IDS.some(c => CITIES[c].name.toLowerCase() === low || CITIES[c].neighborhoods.some(n => n.name.toLowerCase() === low))) continue;
+    return candidate;
+  }
+  return undefined;
 }
 
 /** The neighborhood a text names as the sender's place, or { unknown } when it names a place the Network does not know. */
@@ -1198,14 +1234,16 @@ export function extractProfile(body: string, city?: CityId): Profile {
   for (const id of notWanted) desires.delete(id);
   // The taxonomy's own phrasing still counts (the simulator's sentences are real sentences too).
   const plain = kept.join(" ");
-  for (const d of DESIRES) if (plain.includes(d.text.toLowerCase()) && !notWanted.has(d.id)) desires.add(d.id);
+  for (const d of ALL_DESIRES) if (plain.includes(d.text.toLowerCase()) && !notWanted.has(d.id)) desires.add(d.id);
   for (const i of INTERESTS) if (plain.includes(i.label.toLowerCase())) interests.add(i.tag);
   // A negated like is not an interest ("not into running"): drop interests named only after a negation.
   const where = areaOf(body, city);
+  const targetCity = where.area ? undefined : extractTargetCity(body);
   return {
-    interests: [...interests], skills: [...skills], desireIds: DESIRES.map(d => d.id).filter(id => desires.has(id)),
+    interests: [...interests], skills: [...skills], desireIds: ALL_DESIRES.map(d => d.id).filter(id => desires.has(id)),
     redLines: extractRedLineTags(body),
     ...(where.area ? { area: where.area } : {}), ...(where.unknown ? { areaUnknown: true } : {}),
+    ...(targetCity ? { targetCity } : {}),
     notWanted: [...notWanted], negatedAsk: negatedAsk && !desires.size,
     eveningsOpen: /evenings are (pretty )?open|free most evenings|evenings (are )?free|evenings work/i.test(body) ? true : /evenings are tight|evenings are busy|no evenings/i.test(body) ? false : undefined,
     groups: /small groups|groups are (good|great|better|my thing)|prefer groups/i.test(body) ? true : undefined,

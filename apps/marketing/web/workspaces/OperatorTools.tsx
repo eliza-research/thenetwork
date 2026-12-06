@@ -13,7 +13,7 @@ import {
 } from "@thenetwork/ui";
 import { formatUsdCents, humanize } from "../format.ts";
 import { marketingStore, useMarketingStore } from "../store.ts";
-import type { AdPlatform } from "../types.ts";
+import type { AdPlatform, DiscoveredLeadRecordDto, WeeklyCityDropPayload } from "../types.ts";
 
 function asRecord(v: unknown): Record<string, unknown> | null {
   return v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
@@ -201,6 +201,18 @@ export function OutreachOperatorTools() {
   const [adCopy, setAdCopy] = useState("Meet small public activity groups in New York City.");
   const [adBudgetCents, setAdBudgetCents] = useState("2500");
 
+  const [dogfoodRole, setDogfoodRole] = useState<"venue_scout" | "event_host" | "flyer_captain" | "video_shooter">("venue_scout");
+  const [dogfoodExchangeKind, setDogfoodExchangeKind] = useState<"cohost_dinner" | "venue_scouting" | "table_setup">("cohost_dinner");
+  const [dogfoodEventTitle, setDogfoodEventTitle] = useState("Neighborhood Launch Mixer");
+  const [dogfoodSummary, setDogfoodSummary] = useState<string | null>(null);
+
+  const [leads, setLeads] = useState<DiscoveredLeadRecordDto[]>([]);
+  const [weeklyDrop, setWeeklyDrop] = useState<WeeklyCityDropPayload["digest"] | null>(null);
+
+  const [viralAppId, setViralAppId] = useState<"slop" | "friends">("friends");
+  const [ambassadorLabel, setAmbassadorLabel] = useState("Campus Ambassador");
+  const [viralSummary, setViralSummary] = useState<string | null>(null);
+
   const city = s.selectedCity && s.selectedCity !== "all" ? s.selectedCity : "nyc";
   const campaignId = s.selectedCampaignId || s.datasets.campaigns[0]?.id || undefined;
 
@@ -366,6 +378,143 @@ export function OutreachOperatorTools() {
     }
   }
 
+  async function runDogfoodPeon() {
+    setBusy("dogfood-peon");
+    try {
+      const res = await marketingStore.api.postDogfoodPeonRole({
+        city,
+        role: dogfoodRole,
+        ownerId: "mkt_ops_dogfood",
+      });
+      const rec = asRecord(res.result) ?? res;
+      const w2Flag = rec.requiresW2Agency ? " · W-2 agency required" : "";
+      const summary = `Peon ${humanize(dogfoodRole)}: ${asStr(rec.status, res.ok ? "posted" : "blocked")}${w2Flag}`;
+      setDogfoodSummary(summary);
+      marketingStore.pushToast(res.ok === false ? "info" : "ok", summary);
+    } catch (err) {
+      marketingStore.pushToast("destructive", err instanceof Error ? err.message : "Peon dogfood failed");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function runDogfoodExchange() {
+    setBusy("dogfood-exchange");
+    try {
+      const res = await marketingStore.api.postDogfoodExchangeTask({
+        city,
+        kind: dogfoodExchangeKind,
+        memberId: "mkt_ops_member",
+      });
+      const rec = asRecord(res.result) ?? res;
+      const summary = `Exchange ${humanize(dogfoodExchangeKind)}: ${asStr(rec.status, res.ok ? "posted" : "blocked")}`;
+      setDogfoodSummary(summary);
+      marketingStore.pushToast("ok", summary);
+    } catch (err) {
+      marketingStore.pushToast("destructive", err instanceof Error ? err.message : "Exchange dogfood failed");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function runDogfoodEvent() {
+    setBusy("dogfood-event");
+    try {
+      const res = await marketingStore.api.postDogfoodLaunchEvent({
+        campaignId,
+        city,
+        title: dogfoodEventTitle.trim() || "Neighborhood Launch Mixer",
+        description: "Adult public city launch gathering.",
+        startIso: marketingStore.nowIso(),
+      });
+      const rec = asRecord(res.result) ?? res;
+      const summary = `Launch event: ${asStr(rec.status, res.ok ? "posted" : "blocked")}`;
+      setDogfoodSummary(summary);
+      marketingStore.pushToast("ok", summary);
+    } catch (err) {
+      marketingStore.pushToast("destructive", err instanceof Error ? err.message : "Launch event dogfood failed");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function loadDiscoveredLeads() {
+    setBusy("discovery-leads");
+    try {
+      const res = await marketingStore.api.getDiscoveredLeads(city, 12);
+      const next = res?.leads ?? [];
+      setLeads(next);
+      marketingStore.pushToast("ok", `Loaded ${next.length} discovered lead(s) for ${city.toUpperCase()}`);
+    } catch (err) {
+      marketingStore.pushToast("destructive", err instanceof Error ? err.message : "Failed to load discovered leads");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function loadWeeklyDrop() {
+    setBusy("weekly-drop");
+    try {
+      const res = await marketingStore.api.getWeeklyCityDrop(city);
+      setWeeklyDrop(res?.digest ?? null);
+      marketingStore.pushToast("ok", res?.digest ? `Loaded weekly drop (${res.digest.items.length} pockets)` : "No k≥5 weekly drop yet");
+    } catch (err) {
+      marketingStore.pushToast("destructive", err instanceof Error ? err.message : "Failed to load weekly city drop");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function runBringAFriendQr() {
+    if (!campaignId) {
+      marketingStore.pushToast("info", "Select a campaign first");
+      return;
+    }
+    setBusy("baf-qr");
+    try {
+      const res = await marketingStore.api.createBringAFriendQrBatch({
+        campaignId,
+        city,
+        appId: viralAppId,
+      });
+      const batch = asRecord(res.batch);
+      const code = asStr(batch?.batchCode ?? res.batchCode, "created");
+      const url = asStr(batch?.destinationUrl ?? res.shortUrlPreview, "");
+      setViralSummary(`Bring-a-Friend QR: ${code}${url ? ` · ${url}` : ""}`);
+      marketingStore.pushToast("ok", `Created Bring-a-Friend QR batch (${code})`);
+      await marketingStore.loadWorkspaceData("outreach");
+    } catch (err) {
+      marketingStore.pushToast("destructive", err instanceof Error ? err.message : "Failed to create Bring-a-Friend QR");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function runAmbassadorPacket() {
+    if (!campaignId) {
+      marketingStore.pushToast("info", "Select a campaign first");
+      return;
+    }
+    setBusy("ambassador-packet");
+    try {
+      const res = await marketingStore.api.createAmbassadorPacket({
+        campaignId,
+        city,
+        appId: viralAppId,
+        ambassadorLabel: ambassadorLabel.trim() || "City Ambassador",
+      });
+      const packet = asRecord(res.packet);
+      const code = asStr(packet?.batchCode ?? res.batchCode, "ready");
+      const link = asStr(packet?.shortUrlPreview ?? packet?.destinationUrl ?? res.shortUrlPreview, "");
+      setViralSummary(`Ambassador packet (${code})${link ? ` · ${link}` : ""}`);
+      marketingStore.pushToast("ok", `Generated ambassador packet (${code})`);
+    } catch (err) {
+      marketingStore.pushToast("destructive", err instanceof Error ? err.message : "Failed to create ambassador packet");
+    } finally {
+      setBusy(null);
+    }
+  }
+
   return (
     <section
       aria-label="Outreach Operator Tools"
@@ -427,6 +576,100 @@ export function OutreachOperatorTools() {
           <Input aria-label="Direct ad copy" value={adCopy} onChange={(e) => setAdCopy(e.target.value)} className="h-8 w-full min-w-0 text-xs" placeholder="Ad copy" />
           <Button type="submit" variant="outline" size="sm" loading={busy === "ads-launch"}>Launch Ad</Button>
         </form>
+      </div>
+
+      <div className="grid min-w-0 gap-3 lg:grid-cols-3">
+        <div className="flex min-w-0 flex-col gap-2 rounded-md border border-border bg-muted/40 p-2.5">
+          <h3 className="text-xs font-semibold text-foreground">Self-Dogfooding (Peon, Exchange & Launch Event)</h3>
+          <div className="grid min-w-0 grid-cols-2 gap-1.5">
+            <Select
+              aria-label="Dogfood Peon role"
+              value={dogfoodRole}
+              onValueChange={(v) => setDogfoodRole(v as typeof dogfoodRole)}
+              className="h-8 w-full min-w-0 text-xs"
+            >
+              {(["venue_scout", "event_host", "flyer_captain", "video_shooter"] as const).map((r) => (
+                <SelectItem key={r} value={r}>{humanize(r)}</SelectItem>
+              ))}
+            </Select>
+            <Select
+              aria-label="Dogfood Exchange kind"
+              value={dogfoodExchangeKind}
+              onValueChange={(v) => setDogfoodExchangeKind(v as typeof dogfoodExchangeKind)}
+              className="h-8 w-full min-w-0 text-xs"
+            >
+              {(["cohost_dinner", "venue_scouting", "table_setup"] as const).map((k) => (
+                <SelectItem key={k} value={k}>{humanize(k)}</SelectItem>
+              ))}
+            </Select>
+          </div>
+          <Input
+            aria-label="Dogfood launch event title"
+            value={dogfoodEventTitle}
+            onChange={(e) => setDogfoodEventTitle(e.target.value)}
+            className="h-8 w-full min-w-0 text-xs"
+            placeholder="Launch event title"
+          />
+          <div className="flex flex-wrap gap-1.5">
+            <Button variant="outline" size="sm" loading={busy === "dogfood-peon"} onClick={() => void runDogfoodPeon()}>Post Peon Role</Button>
+            <Button variant="outline" size="sm" loading={busy === "dogfood-exchange"} onClick={() => void runDogfoodExchange()}>Post Exchange</Button>
+            <Button variant="outline" size="sm" loading={busy === "dogfood-event"} onClick={() => void runDogfoodEvent()}>Post Event</Button>
+          </div>
+          {dogfoodSummary ? <p className="text-xs text-muted-foreground">{dogfoodSummary}</p> : null}
+        </div>
+
+        <div className="flex min-w-0 flex-col gap-2 rounded-md border border-border bg-muted/40 p-2.5">
+          <h3 className="text-xs font-semibold text-foreground">Intent Leads & Weekly City Drop (k ≥ 5)</h3>
+          <div className="flex flex-wrap gap-1.5">
+            <Button variant="outline" size="sm" loading={busy === "discovery-leads"} onClick={() => void loadDiscoveredLeads()}>Load Intent Leads</Button>
+            <Button variant="outline" size="sm" loading={busy === "weekly-drop"} onClick={() => void loadWeeklyDrop()}>Weekly City Drop</Button>
+          </div>
+          {leads.length > 0 ? (
+            <ul className="flex max-h-28 flex-col gap-1 overflow-y-auto text-xs">
+              {leads.slice(0, 6).map((lead) => {
+                const sig = lead.payload?.intentSignal;
+                return (
+                  <li key={lead.dedupeKey} className="flex min-w-0 flex-wrap items-center justify-between gap-1 rounded border border-border bg-card px-2 py-1">
+                    <span className="truncate font-medium text-foreground">{lead.title}</span>
+                    {sig?.kind ? <StatusMark tone="primary" label={humanize(sig.kind)} showLabel /> : null}
+                  </li>
+                );
+              })}
+            </ul>
+          ) : null}
+          {weeklyDrop ? (
+            <p className="line-clamp-4 whitespace-pre-line rounded border border-border bg-card p-2 text-xs text-muted-foreground">
+              {weeklyDrop.digestText}
+            </p>
+          ) : null}
+        </div>
+
+        <div className="flex min-w-0 flex-col gap-2 rounded-md border border-border bg-muted/40 p-2.5">
+          <h3 className="text-xs font-semibold text-foreground">Bring-a-Friend QR & Ambassador Kit</h3>
+          <div className="grid min-w-0 grid-cols-2 gap-1.5">
+            <Select
+              aria-label="Viral kit app"
+              value={viralAppId}
+              onValueChange={(v) => setViralAppId(v as "slop" | "friends")}
+              className="h-8 w-full min-w-0 text-xs"
+            >
+              <SelectItem value="friends">friends.help</SelectItem>
+              <SelectItem value="slop">slop.date</SelectItem>
+            </Select>
+            <Input
+              aria-label="Ambassador label"
+              value={ambassadorLabel}
+              onChange={(e) => setAmbassadorLabel(e.target.value)}
+              className="h-8 w-full min-w-0 text-xs"
+              placeholder="Ambassador label"
+            />
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            <Button variant="outline" size="sm" loading={busy === "baf-qr"} onClick={() => void runBringAFriendQr()}>Bring-a-Friend QR</Button>
+            <Button variant="outline" size="sm" loading={busy === "ambassador-packet"} onClick={() => void runAmbassadorPacket()}>Ambassador Packet</Button>
+          </div>
+          {viralSummary ? <p className="break-all text-xs text-muted-foreground">{viralSummary}</p> : null}
+        </div>
       </div>
     </section>
   );

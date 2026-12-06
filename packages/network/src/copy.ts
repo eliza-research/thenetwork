@@ -412,6 +412,42 @@ export function formatCrossDomainBridge(
   );
 }
 
+export interface BringAFriendInviteCopyOpts {
+  readonly planLabel?: string;
+  readonly friendName?: string;
+  readonly adultAllowed?: boolean;
+  readonly canInvite?: boolean;
+  readonly inviteLink?: string;
+}
+
+/** LeakGuard-safe, adult-only copy for +1 Bring a Friend invites on confirmed plans or hosted events. */
+export function buildBringAFriendInviteCopy(opts: BringAFriendInviteCopyOpts = {}): string {
+  if (opts.adultAllowed === false) {
+    return "Bringing a +1 friend through an invite link is for adults 18+. I can still help you join all-ages public plans.";
+  }
+  if (opts.canInvite === false) {
+    return "You don't have an open invite spot right now, so I can't issue a +1 invite link yet.";
+  }
+  const plan = opts.planLabel ? ` for ${cleanPhrase(opts.planLabel)}` : "";
+  const friend = opts.friendName ? cleanPhrase(opts.friendName) : undefined;
+  if (friend && opts.inviteLink) {
+    return clampSms(
+      `Here is a personal +1 invite link for ${friend}${plan}: ${opts.inviteLink}`,
+      `Here is a +1 invite link for ${friend}: ${opts.inviteLink}`,
+    );
+  }
+  if (friend) {
+    return clampSms(
+      `Love that — to send a +1 invite link for ${friend}${plan}, tell me how long and how well you've known them.`,
+      `To send a +1 invite link for ${friend}, tell me how long and how well you've known them.`,
+    );
+  }
+  return clampSms(
+    `Want to bring a +1${plan}? Reply with your friend's first name (for example, "Invite my friend Maya") and I'll start a personal vouch link.`,
+    `Want to bring a +1? Reply with your friend's first name to start a personal vouch link.`,
+  );
+}
+
 export function isSpanishText(text: string): boolean {
   const t = text.trim();
   if (!t) return false;

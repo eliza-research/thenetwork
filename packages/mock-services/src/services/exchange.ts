@@ -18,6 +18,8 @@ function normalizeCity(raw: string): SeedCity | "" {
   if (s === "nyc" || s.includes("new york") || s.includes("brooklyn") || s.includes("manhattan")) return "nyc";
   if (s === "sf" || s.includes("san francisco") || s.includes("sfbay")) return "sf";
   if (s === "la" || s.includes("los angeles")) return "la";
+  if (s === "chicago" || s === "chi") return "chicago";
+  if (s === "miami" || s === "mia") return "miami";
   return "";
 }
 
@@ -122,12 +124,20 @@ export async function handleExchangeRequest(
       fromEmail: strField(body, "email", "renter@ntwrk.local"),
       message: strField(body, "message", "Interested in scheduling a tour."),
       createdAtMs: nowMs,
+      status: "sent",
+      updatedAtMs: nowMs,
     };
     l2.exchangeActions.push(action);
+    const deliveries = await ctx.webhooks.dispatch(ctx.state, "exchange", "exchange.inquiry", {
+      type: "exchange.inquiry",
+      site: "streeteasy",
+      action,
+    });
     return {
       service: "exchange",
       response: jsonResponse({ ok: true, inquiry: action }, 201),
       requestSummary: { site: "streeteasy", op: "inquiry", listingId: action.listingId },
+      ...(deliveries.length ? { webhookTriggered: deliveries.map((d) => d.deliveryId) } : {}),
     };
   }
 
@@ -272,12 +282,20 @@ export async function handleExchangeRequest(
       fromEmail: strField(body, "email", "host@ntwrk.local"),
       message: strField(body, "message", "Space booking request"),
       createdAtMs: nowMs,
+      status: "pending_host_approval",
+      updatedAtMs: nowMs,
     };
     l2.exchangeActions.push(action);
+    const deliveries = await ctx.webhooks.dispatch(ctx.state, "exchange", "exchange.booking", {
+      type: "exchange.booking",
+      site: "peerspace",
+      action,
+    });
     return {
       service: "exchange",
-      response: jsonResponse({ ok: true, booking: action, status: "pending_host_approval" }, 201),
+      response: jsonResponse({ ok: true, booking: action, status: action.status }, 201),
       requestSummary: { site: "peerspace", op: "booking", listingId: action.listingId },
+      ...(deliveries.length ? { webhookTriggered: deliveries.map((d) => d.deliveryId) } : {}),
     };
   }
 
@@ -328,10 +346,99 @@ export async function handleExchangeRequest(
       fromEmail: strField(body, "email", "applicant@ntwrk.local"),
       message: strField(body, "message", "Hello, replying to your Craigslist post."),
     });
+    const deliveries = await ctx.webhooks.dispatch(ctx.state, "exchange", "exchange.reply", {
+      type: "exchange.reply",
+      site: "craigslist",
+      listingId,
+      emailId,
+      action,
+    });
     return {
       service: "exchange",
       response: jsonResponse({ ok: true, reply: action, relayEmailId: emailId, to: listing.contactEmail }, 201),
       requestSummary: { site: "craigslist", op: "reply", listingId, emailId },
+      ...(deliveries.length ? { webhookTriggered: deliveries.map((d) => d.deliveryId) } : {}),
+    };
+  }
+
+  const genericPostMatch = /^\/exchange\/(streeteasy|zillow|spareroom|fb-marketplace|offerup|peerspace|leasebreak|listingsproject|furnishedfinder)\/v1\/listings\/?$/.exec(path);
+  if (genericPostMatch && method === "POST") {
+    const site = genericPostMatch[1] as SeedExchangeListing["site"];
+    const body = await parseJsonBody(req);
+    const city = normalizeCity(strField(body, "city", "nyc")) || "nyc";
+    const id = ctx.registry.nextId(ctx.state, `${site.slice(0, 3)}_${city}`);
+    const created: SeedExchangeListing = {
+      id,
+      site,
+      city,
+      category: (strField(body, "category", "items") as SeedExchangeListing["category"]),
+      title: strField(body, "title", `${site} Listing`),
+      summary: strField(body, "summary", "") || strField(body, "body", "Listing details"),
+      neighborhood: strField(body, "neighborhood", "Downtown"),
+      priceCents: numField(body, "priceCents", 0),
+      contactEmail: strField(body, "contactEmail", `${id}@${site}.local`),
+      url: `${ctx.baseUrl}/web/exchange/${site}/item/${id}`,
+      postedAtMs: nowMs,
+      tags: Array.isArray(body.tags) ? body.tags.map(String) : [site, city],
+    };
+    l2.exchangeListings.set(id, created);
+    return {
+      service: "exchange",
+      response: jsonResponse({ ok: true, listing: created }, 201),
+      requestSummary: { site, op: "post_listing", city, id },
+    };
+  }
+
+  const actionUpdateMatch = /^\/exchange\/([^/]+)\/v1\/(?:actions|bookings|inquiries)\/([^/]+)(?:\/(cancel|reply|accept|complete))?\/?$/.exec(path);
+  if (actionUpdateMatch && (method === "PATCH" || method === "POST")) {
+    const site = decodeURIComponent(actionUpdateMatch[1]!) as SeedExchangeListing["site"];
+    const actionId = decodeURIComponent(actionUpdateMatch[2]!);
+    const verb = actionUpdateMatch[3];
+    const existing = l2.exchangeActions.find((a) => a.id === actionId);
+    if (!existing) {
+      return {
+        service: "exchange",
+        response: jsonResponse({ error: "action_not_found", actionId }, 404),
+      };
+    }
+    const body = await parseJsonBody(req);
+    const requestedStatus = verb === "cancel"
+      ? "cancelled"
+      : verb === "accept"
+        ? "accepted"
+        : verb === "complete"
+          ? "completed"
+          : strField(body, "status", existing.status ?? "accepted");
+    if (
+      requestedStatus === "requested" ||
+      requestedStatus === "sent" ||
+      requestedStatus === "accepted" ||
+      requestedStatus === "completed" ||
+      requestedStatus === "cancelled" ||
+      requestedStatus === "pending_host_approval"
+    ) {
+      existing.status = requestedStatus;
+    }
+    const replyText = strField(body, "replyText", "") || strField(body, "message", "");
+    if (replyText) {
+      existing.replyText = replyText;
+    }
+    existing.updatedAtMs = nowMs;
+    const eventType = verb === "cancel" || existing.status === "cancelled"
+      ? "exchange.booking.cancelled"
+      : replyText
+        ? "exchange.reply"
+        : `exchange.action.${existing.status ?? "updated"}`;
+    const deliveries = await ctx.webhooks.dispatch(ctx.state, "exchange", eventType, {
+      type: eventType,
+      site,
+      action: existing,
+    });
+    return {
+      service: "exchange",
+      response: jsonResponse({ ok: true, action: existing, status: existing.status }, 200),
+      requestSummary: { site, op: verb ?? "update_action", actionId },
+      ...(deliveries.length ? { webhookTriggered: deliveries.map((d) => d.deliveryId) } : {}),
     };
   }
 

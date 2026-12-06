@@ -372,17 +372,34 @@ export async function handleDiscoveryRequest(
         ? filter.city.trim()
         : url.searchParams.get("city") ?? "nyc"
     ).toLowerCase();
+    const l2 = getLayer2State(ctx.state);
+    const meetupEvents = [...l2.events.values()]
+      .filter((e) => e.site === "meetup" && (!city || e.city === city))
+      .slice(0, limit);
+    const fallbackEvents =
+      meetupEvents.length > 0
+        ? meetupEvents
+        : Array.from({ length: Math.min(limit, 3) }, (_, i) => ({
+            id: `meetup_${ctx.state.seed}_${i + 1}`,
+            city,
+            title: `${city.toUpperCase()} Neighborhood Founders & Coffee Meetup #${i + 1}`,
+            url: `https://www.meetup.com/${city}-builders/events/${100_000 + i}/`,
+            startsAtMs: nowMs + (i + 2) * 86_400_000,
+            description: `Weekly small-group public meetup in ${city.toUpperCase()} for builders and friends.`,
+            venueName: `Local Roasters #${i + 1}`,
+            guests: [],
+          }));
     if (queryStr.includes("eventSearch")) {
-      const edges = Array.from({ length: Math.min(limit, 3) }, (_, i) => ({
+      const edges = fallbackEvents.map((e, i) => ({
         node: {
-          id: `meetup_${ctx.state.seed}_${i + 1}`,
-          title: `${city.toUpperCase()} Neighborhood Founders & Coffee Meetup #${i + 1}`,
-          eventUrl: `https://www.meetup.com/${city}-builders/events/${100_000 + i}/`,
-          dateTime: new Date(nowMs + (i + 2) * 86_400_000).toISOString(),
-          description: `Weekly small-group public meetup in ${city.toUpperCase()} for builders and friends.`,
-          rsvps: { totalCount: 18 + i * 6 },
+          id: e.id,
+          title: e.title,
+          eventUrl: e.url,
+          dateTime: new Date(e.startsAtMs).toISOString(),
+          description: e.description,
+          rsvps: { totalCount: Math.max(e.guests.length, 18 + i * 6) },
           group: { name: `${city.toUpperCase()} Builders Club`, urlname: `${city}-builders` },
-          venue: { name: `Local Roasters #${i + 1}` },
+          venue: { name: e.venueName },
         },
       }));
       return {
@@ -391,17 +408,17 @@ export async function handleDiscoveryRequest(
         rateLimit: rateMeta,
       };
     }
-    const edges = Array.from({ length: Math.min(limit, 3) }, (_, i) => ({
+    const edges = fallbackEvents.map((e, i) => ({
       node: {
         result: {
-          id: `meetup_${ctx.state.seed}_${i + 1}`,
-          title: `${city.toUpperCase()} Neighborhood Founders & Coffee Meetup #${i + 1}`,
-          eventUrl: `https://www.meetup.com/${city}-builders/events/${100_000 + i}/`,
-          dateTime: new Date(nowMs + (i + 2) * 86_400_000).toISOString(),
-          description: `Weekly small-group public meetup in ${city.toUpperCase()} for builders and friends.`,
-          going: 18 + i * 6,
+          id: e.id,
+          title: e.title,
+          eventUrl: e.url,
+          dateTime: new Date(e.startsAtMs).toISOString(),
+          description: e.description,
+          going: Math.max(e.guests.length, 18 + i * 6),
           group: { name: `${city.toUpperCase()} Builders Club`, urlname: `${city}-builders`, city },
-          venue: { name: `Local Roasters #${i + 1}`, city },
+          venue: { name: e.venueName, city },
         },
       },
     }));
@@ -416,28 +433,74 @@ export async function handleDiscoveryRequest(
     return { service: "discovery", response: jsonResponse({ error: "method_not_allowed" }, 405, rateHeaders), rateLimit: rateMeta };
   }
 
-  if (path === "/discovery/hn") {
-    const query = url.searchParams.get("query") ?? "nyc";
-    const hits = Array.from({ length: Math.min(limit, 5) }, (_, i) => ({
-      objectID: `hn_${ctx.state.seed}_${i + 1}`,
-      title: `${query} builders meetup & local community thread #${i + 1}`,
-      author: `builder_${ctx.state.seed}_${i + 1}`,
-      url: `https://news.ycombinator.com/item?id=${40_000_000 + i}`,
-      points: 45 + i * 18,
-      created_at: new Date(nowMs - (i + 1) * 3_600_000).toISOString(),
+  if (
+    path === "/discovery/hn" ||
+    path === "/discovery/hn/api/v1/search" ||
+    path === "/discovery/hn/api/v1/search_by_date"
+  ) {
+    const query = (url.searchParams.get("query") ?? "").trim();
+    const hitsPerPage = Math.max(1, Math.min(50, Number(url.searchParams.get("hitsPerPage") ?? limit) || limit));
+    const qLower = query.toLowerCase();
+    const l2 = getLayer2State(ctx.state);
+    const wantsSeeking = qLower.includes("wants to be hired") || qLower.includes("seeking");
+    const wantsHiring = qLower.includes("who is hiring") || qLower.includes("hiring");
+    const tokens = qLower
+      .replace(/who(?:'s| is)? hiring|who wants to be hired/g, " ")
+      .split(/[\s,]+/)
+      .filter((t) => t.length >= 2);
+    const allComments = [...l2.hnComments.values()];
+    const byKind = wantsSeeking
+      ? allComments.filter((c) => c.threadKind === "seeking")
+      : wantsHiring
+        ? allComments.filter((c) => c.threadKind === "hiring")
+        : allComments;
+    const matched = byKind.filter((c) => {
+      if (tokens.length === 0) return true;
+      const hay = `${c.city} ${c.title} ${c.commentText} ${c.storyTitle} ${c.author}`.toLowerCase();
+      return tokens.some((t) => hay.includes(t));
+    });
+    const chosen = (matched.length > 0 ? matched : byKind).slice(0, hitsPerPage);
+    const hits = chosen.map((c) => ({
+      objectID: c.objectID,
+      story_id: c.storyId,
+      story_title: c.storyTitle,
+      title: c.title,
+      author: c.author,
+      comment_text: c.commentText,
+      url: c.url,
+      points: c.points,
+      created_at_i: Math.floor(c.createdAtMs / 1000),
+      created_at: new Date(c.createdAtMs).toISOString(),
     }));
-    return { service: "discovery", response: jsonResponse({ hits }, 200, rateHeaders), rateLimit: rateMeta };
+    return {
+      service: "discovery",
+      response: jsonResponse({ hits, nbHits: hits.length, page: 0, nbPages: 1 }, 200, rateHeaders),
+      rateLimit: rateMeta,
+    };
   }
 
-  if (path === "/discovery/github") {
-    const q = url.searchParams.get("q") ?? "location:NYC";
-    const items = Array.from({ length: Math.min(limit, 5) }, (_, i) => ({
-      id: 1000 + i,
-      login: `oss_maintainer_${ctx.state.seed}_${i + 1}`,
-      html_url: `https://github.com/oss_maintainer_${ctx.state.seed}_${i + 1}`,
-      bio: `Principal engineer in ${q}`,
-      followers: 240 + i * 85,
-      public_repos: 18 + i * 4,
+  if (path === "/discovery/github" || path === "/discovery/github/search/users") {
+    const q = (url.searchParams.get("q") ?? "").trim().toLowerCase();
+    const l2 = getLayer2State(ctx.state);
+    const allUsers = [...l2.githubUsers.values()];
+    const cleaned = q.replace(/location:|language:|is:|type:/g, " ").split(/[\s,+]+/).filter((t) => t.length >= 2);
+    const matched = allUsers.filter((u) => {
+      if (cleaned.length === 0) return true;
+      const hay = `${u.city} ${u.location} ${u.bio} ${u.skills.join(" ")} ${u.login}`.toLowerCase();
+      return cleaned.some((t) => hay.includes(t));
+    });
+    const chosen = (matched.length > 0 ? matched : allUsers).slice(0, limit);
+    const items = chosen.map((u) => ({
+      id: u.id,
+      login: u.login,
+      name: u.name,
+      location: u.location,
+      hireable: u.hireable,
+      html_url: u.html_url,
+      bio: u.bio,
+      followers: u.followers,
+      public_repos: u.public_repos,
+      skills: [...u.skills],
     }));
     return { service: "discovery", response: jsonResponse({ total_count: items.length, items }, 200, rateHeaders), rateLimit: rateMeta };
   }
@@ -445,6 +508,32 @@ export async function handleDiscoveryRequest(
   const ghUserMatch = /^\/discovery\/github\/users\/([^/]+)$/.exec(path);
   if (ghUserMatch) {
     const login = decodeURIComponent(ghUserMatch[1]!);
+    const l2 = getLayer2State(ctx.state);
+    const found = l2.githubUsers.get(login);
+    if (found) {
+      return {
+        service: "discovery",
+        response: jsonResponse(
+          {
+            id: found.id,
+            login: found.login,
+            name: found.name,
+            company: found.company,
+            blog: found.blog,
+            location: found.location,
+            email: found.email,
+            bio: found.bio,
+            hireable: found.hireable,
+            followers: found.followers,
+            public_repos: found.public_repos,
+            html_url: found.html_url,
+          },
+          200,
+          rateHeaders,
+        ),
+        rateLimit: rateMeta,
+      };
+    }
     return {
       service: "discovery",
       response: jsonResponse(
@@ -457,6 +546,7 @@ export async function handleDiscoveryRequest(
           location: "New York, NY",
           email: `${login}@meridian.example`,
           bio: "Open-source maintainer and local NYC builder.",
+          hireable: true,
           followers: 420,
           public_repos: 34,
           html_url: `https://github.com/${login}`,
@@ -489,18 +579,55 @@ export async function handleDiscoveryRequest(
   const redditMatch = /^\/discovery\/reddit\/r\/([^/]+)\/new\.json$/.exec(path);
   if (redditMatch) {
     const sub = redditMatch[1]!;
-    const children = Array.from({ length: Math.min(limit, 4) }, (_, i) => ({
+    const subLower = sub.toLowerCase();
+    const statefulPosts = [...ctx.state.socialPosts.values()]
+      .filter((p) => p.platform === "reddit" && (!p.channelOrSubreddit || p.channelOrSubreddit.toLowerCase() === subLower))
+      .map((p) => ({
+        kind: "t3",
+        data: {
+          id: p.id,
+          subreddit: sub,
+          title: p.text.slice(0, 120),
+          selftext: p.text,
+          author: p.authorHandle,
+          created_utc: Math.floor(p.createdAtMs / 1000),
+          permalink: `/r/${sub}/comments/${p.id}/post/`,
+        },
+      }));
+    const intentDefaults = [
+      {
+        title: `Just moved here — looking for weekend coffee & running friends in r/${sub}`,
+        selftext: "Just moved to the neighborhood and looking for a small dinner group or run club.",
+        author: "newcomer_local_1",
+      },
+      {
+        title: `Hiring a founding React/TypeScript engineer locally (r/${sub})`,
+        selftext: "Looking for a senior React engineer or technical cofounder to meet for coffee this week.",
+        author: "startup_founder_2",
+      },
+      {
+        title: `Looking for freelance portrait photographer / weekend gig work in r/${sub}`,
+        selftext: "Available for freelance photography and local weekend gigs.",
+        author: "local_creator_3",
+      },
+      {
+        title: `Looking for a reliable roommate & cool local events in r/${sub}`,
+        selftext: "Seeking a quiet roommate and recommendations for small local events.",
+        author: "neighbor_seeker_4",
+      },
+    ].map((item, i) => ({
       kind: "t3",
       data: {
         id: `disc_rd_${ctx.state.seed}_${i + 1}`,
         subreddit: sub,
-        title: `Looking for weekend coffee & running friends in r/${sub} #${i + 1}`,
-        selftext: "Moved here recently and want to meet people offline.",
-        author: `local_redditor_${i + 1}`,
+        title: item.title,
+        selftext: item.selftext,
+        author: item.author,
         created_utc: Math.floor((nowMs - (i + 1) * 7_200_000) / 1000),
-        permalink: `/r/${sub}/comments/disc_rd_${i + 1}/post/`,
+        permalink: `/r/${sub}/comments/disc_rd_${ctx.state.seed}_${i + 1}/post/`,
       },
     }));
+    const children = [...statefulPosts, ...intentDefaults].slice(0, limit);
     return { service: "discovery", response: jsonResponse({ kind: "Listing", data: { children } }, 200, rateHeaders), rateLimit: rateMeta };
   }
 
@@ -515,7 +642,7 @@ export async function handleDiscoveryRequest(
   if (municipalMatch) {
     const city = decodeURIComponent(municipalMatch[1]!).toLowerCase();
     const rows = buildSocrataParkRows(ctx, city, limit, nowMs);
-    return { service: "discovery", response: jsonResponse(rows, 200, rateHeaders), rateLimit: rateMeta };
+    return { service: "public_events", response: jsonResponse(rows, 200, rateHeaders), rateLimit: rateMeta };
   }
 
   if (
@@ -525,7 +652,11 @@ export async function handleDiscoveryRequest(
     path === "/public-events/resource/w3wp-dpdi.json"
   ) {
     const parks = buildSocrataParkRows(ctx, "nyc", limit, nowMs);
-    return { service: "discovery", response: jsonResponse(parks, 200, rateHeaders), rateLimit: rateMeta };
+    return {
+      service: path.startsWith("/public-events/") ? "public_events" : "discovery",
+      response: jsonResponse(parks, 200, rateHeaders),
+      rateLimit: rateMeta,
+    };
   }
 
   if (
@@ -591,16 +722,21 @@ export async function handleDiscoveryRequest(
 
   if (path === "/discovery/partiful" || path.startsWith("/discovery/partiful/")) {
     const slug = path.replace(/^\/discovery\/partiful\/?/, "") || "demo-event";
+    const l2 = getLayer2State(ctx.state);
+    const matched =
+      l2.events.get(slug) ??
+      [...l2.events.values()].find((e) => e.site === "partiful" && (e.url.endsWith(`/${slug}`) || e.city === slug)) ??
+      [...l2.events.values()].find((e) => e.site === "partiful");
     const jsonLd = JSON.stringify({
       "@context": "https://schema.org",
       "@type": "Event",
-      name: `Neighborhood Coffee & Walk (${slug})`,
-      startDate: new Date(nowMs + 2 * 86_400_000).toISOString(),
-      location: { "@type": "Place", name: "West Village Public Cafe" },
+      name: matched?.title ?? `Neighborhood Coffee & Walk (${slug})`,
+      startDate: new Date(matched?.startsAtMs ?? nowMs + 2 * 86_400_000).toISOString(),
+      location: { "@type": "Place", name: matched?.venueName ?? "West Village Public Cafe" },
       organizer: { "@type": "Person", name: "Maya Host" },
-      description: "Small 18+ local coffee meetup in West Village.",
+      description: matched?.description ?? "Small 18+ local coffee meetup in West Village.",
     });
-    const html = `<!doctype html><html><head><title>Partiful Event</title><script type="application/ld+json">${jsonLd}</script></head><body></body></html>`;
+    const html = `<!doctype html><html><head><title>${matched?.title ?? "Partiful Event"}</title><script type="application/ld+json">${jsonLd}</script></head><body></body></html>`;
     return {
       service: "discovery",
       response: new Response(html, {
@@ -667,7 +803,7 @@ export async function handleDiscoveryRequest(
 
   const evtMatch = /^\/discovery\/(luma|eventbrite)(?:\/(.*))?$/.exec(path);
   if (evtMatch) {
-    const source = evtMatch[1]!;
+    const source = evtMatch[1] as "luma" | "eventbrite";
     const rawTail = (evtMatch[2] ?? "nyc").toLowerCase();
     const city = rawTail.includes("san-francisco") || rawTail === "sf"
       ? "sf"
@@ -684,20 +820,27 @@ export async function handleDiscoveryRequest(
                 : rawTail.includes("new-york") || rawTail === "nyc"
                   ? "nyc"
                   : rawTail.split("/")[0] || "nyc";
-    return {
-      service: "discovery",
-      response: jsonResponse(
-        {
-          source,
-          city,
-          events: [
+    const l2 = getLayer2State(ctx.state);
+    const stored = [...l2.events.values()]
+      .filter((e) => e.site === source && e.city === city)
+      .slice(0, limit)
+      .map((e) => ({
+        id: e.id,
+        name: e.title,
+        start_at: new Date(e.startsAtMs).toISOString(),
+        url: e.url,
+        guests_count: e.guests.length,
+      }));
+    const events =
+      stored.length > 0
+        ? stored
+        : [
             { id: `${source}_${city}_1`, name: `${city.toUpperCase()} Founders & Creators Salon`, start_at: new Date(nowMs + 2 * 86_400_000).toISOString() },
             { id: `${source}_${city}_2`, name: `${city.toUpperCase()} Sunday Coffee Run`, start_at: new Date(nowMs + 3 * 86_400_000).toISOString() },
-          ],
-        },
-        200,
-        rateHeaders,
-      ),
+          ];
+    return {
+      service: "discovery",
+      response: jsonResponse({ source, city, events }, 200, rateHeaders),
       rateLimit: rateMeta,
     };
   }

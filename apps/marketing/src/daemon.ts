@@ -79,6 +79,9 @@ export type DaemonEventType =
   | "gmail_inbox_polled"
   | "venue_closures_synced"
   | "supply_deficits_synced"
+  | "fiat_payouts_reconciled"
+  | "discovery_run"
+  | "bd_audits_dispatched"
   | "tick_error";
 
 export interface DaemonEvent {
@@ -136,10 +139,18 @@ export interface MarketingAutopilotDaemonOptions {
   readonly followUpDays?: number;
   readonly gmailPollIntervalMs?: number;
   readonly venueClosureSyncIntervalMs?: number;
+  readonly banditRebalanceIntervalMs?: number;
+  readonly banditMinObservationDelta?: number;
+  readonly fiatPayoutReconcileIntervalMs?: number;
+  readonly discoveryIntervalMs?: number;
+  readonly bdAuditIntervalMs?: number;
   readonly runCampaignTick?: (campaign: Campaign) => Promise<void>;
   readonly onFollowUpDue?: (item: DaemonFollowUpItem) => Promise<void>;
   readonly pollGmailInbox?: () => Promise<unknown>;
   readonly syncVenueClosures?: () => Promise<unknown>;
+  readonly reconcileFiatPayouts?: () => Promise<unknown>;
+  readonly runScheduledDiscovery?: () => Promise<unknown>;
+  readonly dispatchDueBdAudits?: () => Promise<unknown>;
   readonly onEvent?: (event: DaemonEvent) => void;
 }
 
@@ -148,9 +159,15 @@ const DEFAULT_MIN_STOP_SAMPLES = 20;
 const DEFAULT_HYSTERESIS_RESUME_RATIO = 0.8;
 const DEFAULT_FOLLOW_UP_DAYS = 14;
 const DEFAULT_GMAIL_POLL_INTERVAL_MS = 5 * 60_000;
+const DEFAULT_BANDIT_REBALANCE_INTERVAL_MS = 6 * 60 * 60_000;
+const DEFAULT_BANDIT_MIN_OBS_DELTA = 5;
+const DEFAULT_FIAT_RECONCILE_INTERVAL_MS = 10 * 60_000;
+const DEFAULT_DISCOVERY_INTERVAL_MS = 6 * 60 * 60_000;
+const DEFAULT_BD_AUDIT_INTERVAL_MS = 60 * 60_000;
 const STATE_KEY_PAUSED_QUEUES = "daemon:paused_queues";
 const STATE_KEY_LAST_RESET_DAY = "daemon:last_reset_utc_day";
 const STATE_KEY_EMITTED_FOLLOWUPS = "daemon:emitted_followups";
+const STATE_KEY_BANDIT_CADENCE = "daemon:bandit_cadence";
 const ALL_BRAND_APPS: readonly BrandAppId[] = ["slop", "peon", "friends", "ntwrk"];
 
 function utcDayFromMs(ms: number): string {
@@ -174,10 +191,18 @@ export class MarketingAutopilotDaemon {
   private readonly followUpDays: number;
   private readonly gmailPollIntervalMs: number;
   private readonly venueClosureSyncIntervalMs: number;
+  private readonly banditRebalanceIntervalMs: number;
+  private readonly banditMinObservationDelta: number;
+  private readonly fiatPayoutReconcileIntervalMs: number;
+  private readonly discoveryIntervalMs: number;
+  private readonly bdAuditIntervalMs: number;
   private readonly runCampaignTick?: (campaign: Campaign) => Promise<void>;
   private readonly onFollowUpDue?: (item: DaemonFollowUpItem) => Promise<void>;
   private readonly pollGmailInbox?: () => Promise<unknown>;
   private readonly syncVenueClosures?: () => Promise<unknown>;
+  private readonly reconcileFiatPayouts?: () => Promise<unknown>;
+  private readonly runScheduledDiscovery?: () => Promise<unknown>;
+  private readonly dispatchDueBdAudits?: () => Promise<unknown>;
   private readonly onEvent?: (event: DaemonEvent) => void;
 
   private running = false;
@@ -188,12 +213,16 @@ export class MarketingAutopilotDaemon {
   private lastResetUtcDay: string | null = null;
   private lastGmailPollMs: number | null = null;
   private lastVenueClosureSyncMs: number | null = null;
+  private lastFiatReconcileMs: number | null = null;
+  private lastDiscoveryRunMs: number | null = null;
+  private lastBdAuditRunMs: number | null = null;
   private runtimeStateHydrated = false;
   private startedAt: string | null = null;
   private lastTickAt: string | null = null;
   private lastTickReport: DaemonTickReport | null = null;
   private readonly pausedQueues = new Map<string, string>();
   private readonly emittedFollowUps = new Map<string, string>();
+  private readonly banditRebalanceState = new Map<string, { lastMs: number; obsTotal: number }>();
   private latestSupplyDeficits: SupplyDeficitSignal[] = [];
   private latestDemandMultipliers: Readonly<Record<string, number>> = {};
 
@@ -225,10 +254,33 @@ export class MarketingAutopilotDaemon {
       1_000,
       Math.floor(opts.venueClosureSyncIntervalMs ?? 15 * 60_000),
     );
+    this.banditRebalanceIntervalMs = Math.max(
+      0,
+      Math.floor(opts.banditRebalanceIntervalMs ?? DEFAULT_BANDIT_REBALANCE_INTERVAL_MS),
+    );
+    this.banditMinObservationDelta = Math.max(
+      1,
+      Math.floor(opts.banditMinObservationDelta ?? DEFAULT_BANDIT_MIN_OBS_DELTA),
+    );
+    this.fiatPayoutReconcileIntervalMs = Math.max(
+      1_000,
+      Math.floor(opts.fiatPayoutReconcileIntervalMs ?? DEFAULT_FIAT_RECONCILE_INTERVAL_MS),
+    );
+    this.discoveryIntervalMs = Math.max(
+      1_000,
+      Math.floor(opts.discoveryIntervalMs ?? DEFAULT_DISCOVERY_INTERVAL_MS),
+    );
+    this.bdAuditIntervalMs = Math.max(
+      1_000,
+      Math.floor(opts.bdAuditIntervalMs ?? DEFAULT_BD_AUDIT_INTERVAL_MS),
+    );
     this.runCampaignTick = opts.runCampaignTick;
     this.onFollowUpDue = opts.onFollowUpDue;
     this.pollGmailInbox = opts.pollGmailInbox;
     this.syncVenueClosures = opts.syncVenueClosures;
+    this.reconcileFiatPayouts = opts.reconcileFiatPayouts;
+    this.runScheduledDiscovery = opts.runScheduledDiscovery;
+    this.dispatchDueBdAudits = opts.dispatchDueBdAudits;
     this.onEvent = opts.onEvent;
   }
 
@@ -404,6 +456,22 @@ export class MarketingAutopilotDaemon {
           }
         }
       }
+      const persistedBandit = await this.store.getRuntimeState<Record<string, unknown>>(
+        STATE_KEY_BANDIT_CADENCE,
+      );
+      if (persistedBandit && typeof persistedBandit === "object") {
+        for (const [k, v] of Object.entries(persistedBandit)) {
+          if (v && typeof v === "object") {
+            const rec = v as { lastMs?: unknown; obsTotal?: unknown };
+            if (typeof rec.lastMs === "number" && Number.isFinite(rec.lastMs)) {
+              this.banditRebalanceState.set(k, {
+                lastMs: rec.lastMs,
+                obsTotal: typeof rec.obsTotal === "number" && Number.isFinite(rec.obsTotal) ? rec.obsTotal : 0,
+              });
+            }
+          }
+        }
+      }
       this.runtimeStateHydrated = true;
     } catch (err) {
       errors.push(`hydrate_state: ${err instanceof Error ? err.message : String(err)}`);
@@ -560,6 +628,48 @@ export class MarketingAutopilotDaemon {
       }
     }
 
+    if (
+      this.reconcileFiatPayouts &&
+      (this.lastFiatReconcileMs === null ||
+        startMs - this.lastFiatReconcileMs >= this.fiatPayoutReconcileIntervalMs)
+    ) {
+      try {
+        const result = await this.reconcileFiatPayouts();
+        this.lastFiatReconcileMs = startMs;
+        this.emit("fiat_payouts_reconciled", { result: result ?? null });
+      } catch (err) {
+        errors.push(`fiat_payouts_reconcile: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
+
+    if (
+      this.runScheduledDiscovery &&
+      (this.lastDiscoveryRunMs === null ||
+        startMs - this.lastDiscoveryRunMs >= this.discoveryIntervalMs)
+    ) {
+      try {
+        const result = await this.runScheduledDiscovery();
+        this.lastDiscoveryRunMs = startMs;
+        this.emit("discovery_run", { result: result ?? null });
+      } catch (err) {
+        errors.push(`scheduled_discovery: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
+
+    if (
+      this.dispatchDueBdAudits &&
+      (this.lastBdAuditRunMs === null ||
+        startMs - this.lastBdAuditRunMs >= this.bdAuditIntervalMs)
+    ) {
+      try {
+        const result = await this.dispatchDueBdAudits();
+        this.lastBdAuditRunMs = startMs;
+        this.emit("bd_audits_dispatched", { result: result ?? null });
+      } catch (err) {
+        errors.push(`bd_audits_dispatch: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
+
     try {
       if (typeof this.store.sweepExpiredDeviceLeases === "function") {
         const swept = await this.store.sweepExpiredDeviceLeases();
@@ -663,9 +773,13 @@ export class MarketingAutopilotDaemon {
         m.status === "replied" ||
         m.status === "blocked_stop",
     );
+    const campaignHumanIds = new Set(
+      messages.map((m) => m.humanId).filter((id): id is string => Boolean(id)),
+    );
+    const campaignHumans = humans.filter((h) => campaignHumanIds.has(h.id));
     const stoppedMessages = messages.filter((m) => m.status === "blocked_stop").length;
-    const stoppedHumans = humans.filter((h) => h.stopped).length;
-    const denominator = Math.max(sentOrBlocked.length, humans.length);
+    const stoppedHumans = campaignHumans.filter((h) => h.stopped).length;
+    const denominator = Math.max(sentOrBlocked.length, campaignHumans.length);
     const numerator = Math.max(stoppedMessages, stoppedHumans);
     return {
       contactedHumans: denominator,
@@ -721,7 +835,19 @@ export class MarketingAutopilotDaemon {
     ) {
       try {
         const storedArms = await this.store.listBanditArms(campaign.id);
-        if (storedArms.length > 0) {
+        const nowMs = this.clock.now();
+        const obsTotal = storedArms.reduce(
+          (sum, arm) => sum + arm.totalContacts + arm.signups + arm.stopEvents,
+          0,
+        );
+        const prevCadence = this.banditRebalanceState.get(campaign.id);
+        const shouldRebalance =
+          storedArms.length > 0 &&
+          (prevCadence === undefined ||
+            applyWeeklyDecay ||
+            nowMs - prevCadence.lastMs >= this.banditRebalanceIntervalMs ||
+            Math.abs(obsTotal - prevCadence.obsTotal) >= this.banditMinObservationDelta);
+        if (shouldRebalance) {
           const allocatorArms = storedArms.map((arm) =>
             toAllocatorBanditArm(arm, currentCampaign),
           );
@@ -731,7 +857,6 @@ export class MarketingAutopilotDaemon {
               currentCampaign.spentCents -
               currentCampaign.reservedCents,
           );
-          const nowMs = this.clock.now();
           const createdMs = Date.parse(currentCampaign.createdAt);
           const dayOfCampaign = Number.isFinite(createdMs)
             ? Math.max(1, Math.floor((nowMs - createdMs) / 86_400_000) + 1)
@@ -829,6 +954,13 @@ export class MarketingAutopilotDaemon {
           if (batchUpdates.length > 0 && this.store.updateBanditArmsBatch) {
             await this.store.updateBanditArmsBatch(batchUpdates);
           }
+
+          this.banditRebalanceState.set(campaign.id, { lastMs: nowMs, obsTotal });
+          await this.persistRuntimeState(
+            STATE_KEY_BANDIT_CADENCE,
+            Object.fromEntries(this.banditRebalanceState.entries()),
+            errors,
+          );
 
           this.emit("bandit_rebalanced", {
             campaignId: campaign.id,

@@ -100,6 +100,7 @@ export interface IntakePromoteInput {
   readonly senderName?: string;
   readonly valueDelivered?: boolean;
   readonly explicitPositiveSignal?: boolean;
+  readonly includeAgentSkillUrl?: boolean;
   readonly channel?: CanonicalOutreachPlatform | "email" | "gmail_local" | "discord";
 }
 
@@ -108,8 +109,60 @@ export interface IntakePromoteResult {
   readonly blockedReason?: string;
   readonly candidate: IntakeCandidateRecord | null;
   readonly inviteText: string | null;
+  readonly dualOnboardingText?: string | null;
   readonly entryUrl: string | null;
   readonly skillUrl: string | null;
+}
+
+export interface LumaRsvpWarmCaptureInput {
+  readonly campaignId?: string | null;
+  readonly city: string;
+  readonly targetAppId?: BrandAppId;
+  readonly desireLane?: DesireLaneId | null;
+  readonly sourcePlatform?: "luma" | "meetup" | "eventbrite" | "partiful";
+  readonly contactIdentifier: string;
+  readonly identifierKind?: "email" | "phone" | "handle";
+  readonly statedAge: number | null;
+  readonly eventTitle: string;
+  readonly rsvpNote?: string | null;
+  readonly checkedIn?: boolean;
+  readonly verifiedWorkEmail?: boolean;
+  readonly explicitPositiveSignal?: boolean;
+  readonly persist?: boolean;
+}
+
+export interface IntakePromoteAndDeliverInput extends IntakePromoteInput {
+  readonly recipientAddress: string;
+  readonly dryRun?: boolean;
+  readonly gmailLocal?: {
+    dispatch(req: {
+      to: string;
+      subject: string;
+      text: string;
+      mode?: "draft" | "send";
+      campaignId?: string;
+      city?: string;
+      isCold?: boolean;
+    }): Promise<{ ok: boolean; externalRef?: string | null; messageId?: string; draftId?: string; reason?: string; error?: string }>;
+  };
+  readonly socialDispatch?: (req: {
+    platform: string;
+    recipientHandle: string;
+    text: string;
+    subject?: string;
+    isDm: boolean;
+    hasRecordedConsent: boolean;
+    campaignId?: string | null;
+  }) => Promise<{ ok: boolean; externalRef?: string | null; error?: string }>;
+}
+
+export interface IntakePromoteAndDeliverResult extends IntakePromoteResult {
+  readonly delivery?: {
+    readonly ok: boolean;
+    readonly mode: "dry_run" | "gmail_local" | "social" | "blocked";
+    readonly externalRef?: string | null;
+    readonly error?: string;
+  };
 }
 
 export interface IntakeBridgeOptions {
@@ -466,21 +519,24 @@ export class IntakeBridge {
     })();
     const greeting = input.recipientName?.trim() ? `Hey ${input.recipientName.trim()}, ` : "";
     const signOff = input.senderName?.trim() ? ` — ${input.senderName.trim()}` : "";
-    const includeSkillInCopy = candidate.targetAppId === "peon";
+    const includeSkillInCopy = input.includeAgentSkillUrl ?? candidate.targetAppId === "peon";
     const agentTail = includeSkillInCopy ? ` (or point your agent to ${skillUrl})` : "";
     let inviteText = `${greeting}glad that intro worked out. Since you asked how to stay in the loop for future ${cityLabel} intros, you can join anytime at ${entryUrl}${agentTail}. No pressure either way${signOff}.`;
+    let dualOnboardingText = `${greeting}glad that intro worked out. Since you asked how to stay in the loop for future ${cityLabel} intros, you can join anytime at ${entryUrl} (or point your agent to ${skillUrl}). No pressure either way${signOff}.`;
 
     if (input.channel === "partiful" || candidate.sourcePlatform === "partiful") {
       inviteText = scrubPartifulTelecomCopy(inviteText).text;
+      dualOnboardingText = scrubPartifulTelecomCopy(dualOnboardingText).text;
     }
 
-    const leaks = this.leakGuard.check(inviteText);
+    const leaks = this.leakGuard.check(`${inviteText}\n${dualOnboardingText}`);
     if (leaks.length > 0) {
       return {
         allowed: false,
         blockedReason: `leak_guard_blocked:${leaks[0]}`,
         candidate,
         inviteText: null,
+        dualOnboardingText: null,
         entryUrl: null,
         skillUrl: null,
       };
@@ -499,6 +555,7 @@ export class IntakeBridge {
         blockedReason,
         candidate: current,
         inviteText: null,
+        dualOnboardingText: null,
         entryUrl: null,
         skillUrl: null,
       };
@@ -508,10 +565,123 @@ export class IntakeBridge {
       allowed: true,
       candidate: updated,
       inviteText,
+      dualOnboardingText,
       entryUrl,
       skillUrl,
     };
   }
+
+  async scoreLumaRsvpCandidate(input: LumaRsvpWarmCaptureInput): Promise<IntakeScoreResult> {
+    const targetAppId: BrandAppId = input.targetAppId ?? "friends";
+    const noteText = input.rsvpNote?.trim();
+    const replyOrBioText = noteText
+      ? `${noteText} (Confirmed for ${input.eventTitle} in ${input.city})`
+      : `Confirmed RSVP and attended ${input.eventTitle} in ${input.city} this week.`;
+    return this.scoreAndRecordCandidate({
+      campaignId: input.campaignId ?? null,
+      city: input.city,
+      targetAppId,
+      desireLane: input.desireLane ?? (targetAppId === "friends" ? "ideal_friends" : "elite_serendipity"),
+      sourcePlatform: input.sourcePlatform ?? "luma",
+      contactIdentifier: input.contactIdentifier,
+      identifierKind: input.identifierKind ?? (input.contactIdentifier.includes("@") ? "email" : "handle"),
+      statedAge: input.statedAge,
+      replyOrBioText,
+      verifiedWorkEmail: input.verifiedWorkEmail ?? input.contactIdentifier.includes("@"),
+      attendedIrlEvent: input.checkedIn !== false,
+      confirmedTimeWithin24h: true,
+      valueDelivered: true,
+      explicitPositiveSignal: Boolean(input.explicitPositiveSignal),
+      persist: input.persist !== false,
+    });
+  }
+
+  async promoteAndDeliverCandidate(
+    candidateId: string,
+    input: IntakePromoteAndDeliverInput,
+  ): Promise<IntakePromoteAndDeliverResult> {
+    const promoted = await this.promoteCandidate(candidateId, {
+      ...input,
+      includeAgentSkillUrl: input.includeAgentSkillUrl ?? true,
+    });
+    if (!promoted.allowed || !promoted.inviteText || !promoted.candidate) {
+      return promoted;
+    }
+    const isDryRun = input.dryRun !== false;
+    if (isDryRun) {
+      return {
+        ...promoted,
+        delivery: {
+          ok: true,
+          mode: "dry_run",
+          externalRef: `dryrun:intake:${promoted.candidate.id}`,
+        },
+      };
+    }
+    const channel = input.channel ?? (input.recipientAddress.includes("@") ? "gmail_local" : "luma");
+    if ((channel === "email" || channel === "gmail_local") && input.gmailLocal) {
+      const res = await input.gmailLocal.dispatch({
+        to: input.recipientAddress,
+        subject: `Staying in the loop (${promoted.candidate.city.toUpperCase()})`,
+        text: promoted.inviteText,
+        mode: "send",
+        campaignId: promoted.candidate.campaignId ?? undefined,
+        city: promoted.candidate.city,
+        isCold: false,
+      });
+      return {
+        ...promoted,
+        delivery: {
+          ok: res.ok,
+          mode: "gmail_local",
+          externalRef: res.externalRef ?? res.messageId ?? res.draftId ?? null,
+          ...(res.ok ? {} : { error: res.reason ?? res.error ?? "gmail_dispatch_failed" }),
+        },
+      };
+    }
+    if (input.socialDispatch) {
+      const res = await input.socialDispatch({
+        platform: channel,
+        recipientHandle: input.recipientAddress,
+        text: promoted.inviteText,
+        isDm: true,
+        hasRecordedConsent: true,
+        campaignId: promoted.candidate.campaignId ?? null,
+      });
+      return {
+        ...promoted,
+        delivery: {
+          ok: res.ok,
+          mode: "social",
+          externalRef: res.externalRef ?? null,
+          ...(res.ok ? {} : { error: res.error ?? "social_dispatch_failed" }),
+        },
+      };
+    }
+    return {
+      ...promoted,
+      delivery: {
+        ok: false,
+        mode: "blocked",
+        error: "no_delivery_transport_configured",
+      },
+    };
+  }
+}
+
+export function scoreLumaRsvpCandidate(
+  bridge: IntakeBridge,
+  input: LumaRsvpWarmCaptureInput,
+): Promise<IntakeScoreResult> {
+  return bridge.scoreLumaRsvpCandidate(input);
+}
+
+export function promoteAndDeliverCandidate(
+  bridge: IntakeBridge,
+  candidateId: string,
+  input: IntakePromoteAndDeliverInput,
+): Promise<IntakePromoteAndDeliverResult> {
+  return bridge.promoteAndDeliverCandidate(candidateId, input);
 }
 
 export function createIntakeBridge(opts: IntakeBridgeOptions): IntakeBridge {

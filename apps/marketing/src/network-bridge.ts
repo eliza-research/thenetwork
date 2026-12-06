@@ -24,6 +24,7 @@ import type {
   BrandAppId,
   CityAppDemandSignal,
   ContactFenceVerdict,
+  FetchFn,
   HumanPartner,
   NetworkSupplyDemandSnapshot,
 } from "./types.ts";
@@ -1086,9 +1087,10 @@ export class PgNetworkCoreBridge implements NetworkCoreBridge {
       const rows = (await this.sql`
         select
           to_regprocedure('marketing.contact_fence(text,text,date)') as fence_fn,
-          to_regprocedure('marketing.supply_demand_k5(text)') as supply_fn
-      `) as Array<{ fence_fn: string | null; supply_fn: string | null }>;
-      return Boolean(rows[0]?.fence_fn && rows[0]?.supply_fn);
+          to_regprocedure('marketing.supply_demand_k5(text)') as supply_fn,
+          to_regprocedure('marketing.supply_deficit_k5(text)') as deficit_fn
+      `) as Array<{ fence_fn: string | null; supply_fn: string | null; deficit_fn: string | null }>;
+      return Boolean(rows[0]?.fence_fn && rows[0]?.supply_fn && rows[0]?.deficit_fn);
     } catch {
       return false;
     }
@@ -1132,4 +1134,356 @@ export function createNetworkCoreBridge(
     reviewBacklogLimit: options.reviewBacklogLimit,
     outboundBacklogLimit: options.outboundBacklogLimit,
   });
+}
+
+// ============================================================================
+// Network Service HTTP Bridge Helpers (BD venues, hosted events, dogfooding,
+// and anonymized sourcing demand)
+// ============================================================================
+
+export interface CoreBridgeHttpOptions {
+  baseUrl?: string;
+  adminToken?: string;
+  internalToken?: string;
+  fetchFn?: FetchFn;
+  env?: Record<string, string | undefined>;
+  timeoutMs?: number;
+}
+
+export interface CoreBridgeHttpResult<T = Record<string, unknown>> {
+  ok: boolean;
+  status: number;
+  skipped?: boolean;
+  data?: T;
+  error?: string;
+}
+
+export interface RegisterHostedEventCoreInput {
+  id?: string;
+  appId: BrandAppId;
+  provider?: string;
+  externalEventId: string;
+  title: string;
+  city: string;
+  neighborhood?: string | null;
+  venueName?: string | null;
+  url: string;
+  startsAt: string | number;
+  endsAt?: string | number | null;
+  tags?: readonly string[];
+  capacity?: number | null;
+  allAges?: boolean;
+  hostedByNetwork?: boolean;
+  status?: "pending_review" | "approved" | "published";
+}
+
+export interface DogfoodPeonRoleInput {
+  kind?: "job" | "gig";
+  ownerId: string;
+  title: string;
+  city: string;
+  area?: string;
+  mode?: "onsite" | "hybrid" | "remote";
+  skills?: readonly string[];
+  niceSkills?: readonly string[];
+  payMin?: number;
+  payMax?: number;
+  rateUnit?: string;
+  rateMinCents?: number;
+  rateMaxCents?: number;
+  category?: string;
+  jobType?: string;
+  slots?: number;
+  openings?: number;
+  family?: string;
+}
+
+export interface DogfoodExchangeTaskInput {
+  memberId: string;
+  city: string;
+  neighborhood?: string | null;
+  side?: "offering" | "seeking";
+  category?: "housing" | "items" | "services" | "rentals" | "community_adult";
+  subCategory: string;
+  mode?: "free" | "swap" | "paid_in_person" | "split_cost" | "iso";
+  title: string;
+  summary: string;
+  priceCents?: number | null;
+  tags?: readonly string[];
+}
+
+export interface AnonymizedSourcingDemandRow {
+  city: string;
+  appId: string;
+  lane: string;
+  openTicketCount: number;
+  topTags: readonly string[];
+}
+
+function resolveCoreServiceBaseUrl(opts: CoreBridgeHttpOptions): string | null {
+  const env = opts.env ?? process.env;
+  const raw = (opts.baseUrl ?? env.NETWORK_SERVICE_URL ?? env.NETWORK_INTERNAL_URL ?? "").trim();
+  if (!raw) return null;
+  return raw.replace(/\/+$/, "");
+}
+
+function resolveCoreAuthHeaders(
+  opts: CoreBridgeHttpOptions,
+  kind: "admin" | "internal",
+): Record<string, string> {
+  const env = opts.env ?? process.env;
+  const headers: Record<string, string> = {
+    "content-type": "application/json",
+    accept: "application/json",
+  };
+  if (kind === "internal") {
+    const token = (
+      opts.internalToken
+      ?? env.NETWORK_INTERNAL_TOKEN
+      ?? opts.adminToken
+      ?? env.NETWORK_ADMIN_TOKEN
+      ?? env.NETWORK_STAFF_TOKEN
+      ?? ""
+    ).trim();
+    if (token) headers.authorization = `Bearer ${token}`;
+  } else {
+    const token = (
+      opts.adminToken
+      ?? env.NETWORK_ADMIN_TOKEN
+      ?? env.NETWORK_STAFF_TOKEN
+      ?? env.NETWORK_INTERNAL_TOKEN
+      ?? ""
+    ).trim();
+    if (token) headers.authorization = `Bearer ${token}`;
+  }
+  return headers;
+}
+
+async function callCoreServiceJson<T>(
+  method: "GET" | "POST",
+  path: string,
+  body: unknown,
+  opts: CoreBridgeHttpOptions,
+  authKind: "admin" | "internal" = "admin",
+): Promise<CoreBridgeHttpResult<T>> {
+  const baseUrl = resolveCoreServiceBaseUrl(opts);
+  if (!baseUrl) {
+    return { ok: false, status: 0, skipped: true, error: "network_service_url_unconfigured" };
+  }
+  const fetchFn = opts.fetchFn ?? fetch;
+  const controller = new AbortController();
+  const timeoutMs = Math.max(1000, Math.min(30_000, opts.timeoutMs ?? 8_000));
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetchFn(`${baseUrl}${path}`, {
+      method,
+      headers: resolveCoreAuthHeaders(opts, authKind),
+      ...(method === "POST" ? { body: JSON.stringify(body) } : {}),
+      signal: controller.signal,
+    });
+    const text = await res.text();
+    let parsed: Record<string, unknown> | undefined;
+    try {
+      parsed = text ? (JSON.parse(text) as Record<string, unknown>) : undefined;
+    } catch {
+      parsed = undefined;
+    }
+    if (!res.ok) {
+      const errMsg =
+        typeof parsed?.error === "string"
+          ? parsed.error
+          : typeof parsed?.reason === "string"
+            ? parsed.reason
+            : `http_${res.status}`;
+      return { ok: false, status: res.status, data: parsed as T | undefined, error: errMsg };
+    }
+    return { ok: true, status: res.status, data: parsed as T | undefined };
+  } catch (err) {
+    return {
+      ok: false,
+      status: 0,
+      error: err instanceof Error ? err.message : String(err),
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export async function syncVerifiedBdVenueToCore(
+  deal: BdDeal,
+  opts: BdVenueCandidateOptions & CoreBridgeHttpOptions = {},
+): Promise<CoreBridgeHttpResult<{ venue?: Record<string, unknown>; candidate?: BdVenueCandidate }>> {
+  const candidate = buildBdVenueCandidate(deal, opts);
+  if (!candidate) {
+    return { ok: false, status: 400, error: "bd_deal_not_eligible_for_venue_sync" };
+  }
+  const res = await callCoreServiceJson<{ venue?: Record<string, unknown> }>(
+    "POST",
+    "/venues",
+    {
+      id: candidate.id,
+      city: candidate.city,
+      neighborhood: candidate.neighborhood,
+      name: candidate.name,
+      address: candidate.address,
+      category: candidate.category,
+      isPublic: candidate.isPublic,
+      allAges: candidate.allAges,
+      ageMin: candidate.ageMin,
+      isBarOnly: candidate.isBarOnly,
+      isAlcoholCentric: candidate.isAlcoholCentric,
+      alcoholOptional: candidate.alcoholOptional,
+      groupScore: candidate.groupScore,
+      dateScore: candidate.dateScore,
+      source: candidate.source,
+      status: "active",
+    },
+    opts,
+    "admin",
+  );
+  return {
+    ...res,
+    data: { ...(res.data ?? {}), candidate },
+  };
+}
+
+export async function registerHostedEventInCore(
+  input: RegisterHostedEventCoreInput,
+  opts: CoreBridgeHttpOptions = {},
+): Promise<CoreBridgeHttpResult<{ event?: Record<string, unknown> }>> {
+  if (!VALID_BRAND_APPS.has(input.appId)) {
+    return { ok: false, status: 400, error: "invalid_app_id" };
+  }
+  const startsAtMs = typeof input.startsAt === "number" ? input.startsAt : Date.parse(input.startsAt);
+  if (!Number.isFinite(startsAtMs)) {
+    return { ok: false, status: 400, error: "invalid_starts_at" };
+  }
+  const endsAtMs =
+    input.endsAt == null
+      ? undefined
+      : typeof input.endsAt === "number"
+        ? input.endsAt
+        : Date.parse(input.endsAt);
+  const tags = [...new Set([...(input.tags ?? []), "official_network_event", "adult_18plus"])];
+  return callCoreServiceJson<{ event?: Record<string, unknown> }>(
+    "POST",
+    `/apps/${encodeURIComponent(input.appId)}/external-events`,
+    {
+      ...(input.id ? { id: input.id } : {}),
+      provider: input.provider ?? "luma",
+      externalEventId: input.externalEventId,
+      title: input.title,
+      city: input.city.trim().toLowerCase(),
+      neighborhood: input.neighborhood ?? undefined,
+      venueName: input.venueName ?? undefined,
+      url: input.url,
+      startsAt: startsAtMs,
+      ...(endsAtMs && Number.isFinite(endsAtMs) ? { endsAt: endsAtMs } : {}),
+      tags,
+      capacity: input.capacity ?? undefined,
+      allAges: input.allAges === true ? true : false,
+      adultOnly: true,
+      hostedByNetwork: input.hostedByNetwork ?? true,
+      status: input.status ?? "approved",
+    },
+    opts,
+    "admin",
+  );
+}
+
+export async function postDogfoodPeonRole(
+  input: DogfoodPeonRoleInput,
+  opts: CoreBridgeHttpOptions = {},
+): Promise<CoreBridgeHttpResult<{ posting?: Record<string, unknown>; gig?: Record<string, unknown> }>> {
+  const kind = input.kind ?? "gig";
+  const city = input.city.trim().toLowerCase();
+  if (!input.ownerId.trim() || !input.title.trim() || !city) {
+    return { ok: false, status: 400, error: "invalid_dogfood_peon_role" };
+  }
+  if (kind === "job") {
+    const must = [...new Set([...(input.skills ?? ["growth_ops"]), "official_network_role"])].slice(0, 8);
+    return callCoreServiceJson<{ posting?: Record<string, unknown> }>(
+      "POST",
+      "/apps/peon/postings",
+      {
+        managerId: input.ownerId,
+        title: input.title,
+        family: input.family ?? "growth_operations",
+        jobType: input.jobType ?? "contract",
+        mode: input.mode ?? "hybrid",
+        area: input.area ?? city,
+        openings: input.openings ?? 1,
+        payMin: input.payMin ?? 45,
+        payMax: input.payMax ?? Math.max(input.payMin ?? 45, 75),
+        must,
+        nice: [...(input.niceSkills ?? [])],
+      },
+      opts,
+      "admin",
+    );
+  }
+  const skills = [...new Set([...(input.skills ?? ["field_marketing"]), "official_network_role"])].slice(0, 8);
+  return callCoreServiceJson<{ gig?: Record<string, unknown> }>(
+    "POST",
+    "/apps/peon/gigs",
+    {
+      ownerId: input.ownerId,
+      title: input.title,
+      category: input.category ?? "event_staff",
+      rateUnit: input.rateUnit ?? "hour",
+      rateMinCents: input.rateMinCents ?? 2500,
+      rateMaxCents: input.rateMaxCents ?? Math.max(input.rateMinCents ?? 2500, 4000),
+      mode: input.mode ?? "onsite",
+      city,
+      area: input.area ?? city,
+      skills,
+      slots: input.slots ?? 1,
+    },
+    opts,
+    "admin",
+  );
+}
+
+export async function postDogfoodExchangeTask(
+  input: DogfoodExchangeTaskInput,
+  opts: CoreBridgeHttpOptions = {},
+): Promise<CoreBridgeHttpResult<{ item?: Record<string, unknown>; wakeupCandidateCount?: number }>> {
+  const city = input.city.trim().toLowerCase();
+  if (!input.memberId.trim() || !input.title.trim() || !input.summary.trim() || !city) {
+    return { ok: false, status: 400, error: "invalid_dogfood_exchange_task" };
+  }
+  const tags = [...new Set([...(input.tags ?? []), "official_network_task"])].slice(0, 8);
+  return callCoreServiceJson<{ item?: Record<string, unknown>; wakeupCandidateCount?: number }>(
+    "POST",
+    "/apps/ntwrk/exchange",
+    {
+      memberId: input.memberId,
+      city,
+      neighborhood: input.neighborhood ?? undefined,
+      side: input.side ?? "seeking",
+      category: input.category ?? "services",
+      subCategory: input.subCategory,
+      mode: input.mode ?? "paid_in_person",
+      title: input.title,
+      summary: input.summary,
+      priceCents: input.priceCents ?? undefined,
+      tags,
+    },
+    opts,
+    "admin",
+  );
+}
+
+export async function fetchAnonymizedSourcingDemand(
+  city?: string | null,
+  opts: CoreBridgeHttpOptions = {},
+): Promise<CoreBridgeHttpResult<{ demand: AnonymizedSourcingDemandRow[] }>> {
+  const qs = city?.trim() ? `?city=${encodeURIComponent(city.trim().toLowerCase())}` : "";
+  return callCoreServiceJson<{ demand: AnonymizedSourcingDemandRow[] }>(
+    "GET",
+    `/internal/sourcing-demand${qs}`,
+    undefined,
+    opts,
+    "internal",
+  );
 }

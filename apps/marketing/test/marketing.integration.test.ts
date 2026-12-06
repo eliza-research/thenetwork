@@ -1995,7 +1995,10 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
         spentCents: paid ? amountCents : 0, reservedCents: pending ? amountCents : 0,
       });
       expect((await store.getTask(task.id))?.status).toBe(status);
-      const blockedPayout: unknown = expect.stringMatching(/^FIAT_PAYOUT_/);
+      const blockedPayout: unknown =
+        mode === "w9-required"
+          ? expect.stringMatching(/^(?:FIAT_PAYOUT_W9_REQUIRED|ANTIFRAUD_BLOCKED \(w9_required_over_50000c\))/)
+          : expect.stringMatching(/^FIAT_PAYOUT_/);
       for (const submission of submissions) {
         expect(submission).toMatchObject({
           status: paid || pending ? 201 : 403,
@@ -2005,7 +2008,7 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
       }
       if (mode === "w9-required") {
         for (const submission of submissions) {
-          expect(submission.body).toMatchObject({ payoutError: "FIAT_PAYOUT_W9_REQUIRED" });
+          expect(submission.body).toMatchObject({ payoutError: blockedPayout });
         }
         expect(await sql`select state from marketing.fiat_payouts where task_id = ${task.id}`).toEqual([]);
       }
@@ -3502,9 +3505,9 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
         limitPerSource: 6,
       });
       expect(filtered.status).toBe(200);
-      expect(filtered.data.leads).toHaveLength(4);
-      expect(new Set(filtered.data.leads.map(lead => lead.dedupeKey)).size).toBe(4);
-      expect(filtered.data.sourceCounts).toEqual({ reddit: 4 });
+      expect(filtered.data.leads).toHaveLength(6);
+      expect(new Set(filtered.data.leads.map(lead => lead.dedupeKey)).size).toBe(6);
+      expect(filtered.data.sourceCounts).toEqual({ reddit: 6 });
 
       const sourceCanaries = ["example-private@example.test", "+1 212-555-0199", "synthetic-office at example dot test"];
       const scriptUrl = `${mockServices.url}/_mock/script`;

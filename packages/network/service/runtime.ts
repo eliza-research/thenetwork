@@ -210,6 +210,21 @@ export interface Unit {
 type StatedAge = { memberId: MemberId; age: number; birthDate?: number };
 const newUnit = (): Unit => ({ standingIntents: [], sends: [], events: [], blocks: [], runs: [], capital: [], optOut: new Map(), forget: new Set(), collected: new Set(), postings: [], gigPostings: [], structuredTags: [], ages: [], minorSignals: [], teenBars: [], teenPairs: [], venueVisits: [], venueRejections: [], venueHolds: [], meetupArrivals: [], reliability: [], pendingWorkIntros: [], pendingVenueHoldPivots: [] });
 
+export type LifecycleMilestoneKind =
+  | "onboarding_completed"
+  | "first_proposal_received"
+  | "first_match_accepted"
+  | "irl_meeting_confirmed"
+  | "second_meetup_retained";
+
+export interface LifecycleMilestoneEvent {
+  readonly kind: LifecycleMilestoneKind;
+  readonly memberId: MemberId;
+  readonly city: string;
+  readonly at: number;
+  readonly dedupeKey: string;
+}
+
 export interface RuntimeHost {
   sql: SQL;
   meetup?: PgMeetupStore;
@@ -246,6 +261,8 @@ export interface RuntimeHost {
   notificationClaimCurrent?(tx: SQL, row: QueueRow): Promise<boolean>;
   /** After a tick that ran on this instance (the review SLA alerts, the weekly bias monitor). Errors are logged; the tick still counts. */
   afterTick?(rt: NetworkRuntime): Promise<void>;
+  /** After a committed unit produces adult T3 lifecycle milestones (hashed attribution webhook). */
+  onLifecycleMilestone?(rt: NetworkRuntime, event: LifecycleMilestoneEvent): Promise<void>;
 }
 
 export interface RuntimeOptions {
@@ -335,6 +352,8 @@ export class NetworkRuntime {
   private flushingWorkIntros = false;
   private pendingVenueHoldPivots: Array<{ oppId: string; failedVenueId: string; backupVenueId: string }> = [];
   private flushingVenueHoldPivots = false;
+  private pendingLifecycleMilestones: LifecycleMilestoneEvent[] = [];
+  private flushingLifecycleMilestones = false;
   private coldStartLinks = new Map<string, readonly string[]>();
   lastTick?: { at: number; ran: boolean };
 
@@ -1964,6 +1983,68 @@ export class NetworkRuntime {
       app_id: app, id: e.id, type: e.type, member_id: (e as { member?: string }).member ?? null, t: new Date(e.t), event: e,
     }));
     for (let i = 0; i < capital.length; i += 500) await tx`insert into network.capital_events ${tx(capital.slice(i, i + 500))} on conflict (app_id, id) do nothing`;
+    if (this.host.onLifecycleMilestone) {
+      const adultEligible = (id: MemberId): boolean => {
+        if (!ok(id)) return false;
+        try {
+          const m = this.net.member(id);
+          return Boolean(m && !this.net.ageInDoubt(id) && (m.age === undefined || m.age >= 18));
+        } catch {
+          return false;
+        }
+      };
+      for (const ev of u.capital) {
+        if (ev.type === "member_activated" && adultEligible(ev.member)) {
+          this.pendingLifecycleMilestones.push({
+            kind: "onboarding_completed",
+            memberId: ev.member,
+            city: this.city,
+            at: ev.t,
+            dedupeKey: `t3:onboarding:${app}:${ev.member}`,
+          });
+        } else if (ev.type === "plan_accepted" && adultEligible(ev.member)) {
+          this.pendingLifecycleMilestones.push({
+            kind: "first_match_accepted",
+            memberId: ev.member,
+            city: this.city,
+            at: ev.t,
+            dedupeKey: `t3:accepted:${app}:${ev.member}:${ev.planId}`,
+          });
+        } else if (ev.type === "plan_attended" && adultEligible(ev.member)) {
+          const attendedCount = this.capital.ledger.internalEntries(ev.member).filter(e => e.category === "attendance").length;
+          const kind: LifecycleMilestoneKind = attendedCount >= 2 ? "second_meetup_retained" : "irl_meeting_confirmed";
+          this.pendingLifecycleMilestones.push({
+            kind,
+            memberId: ev.member,
+            city: this.city,
+            at: ev.t,
+            dedupeKey: `t3:${kind}:${app}:${ev.member}:${ev.planId}`,
+          });
+        }
+      }
+      for (const ev of u.events) {
+        if (ev.type === "proposal") {
+          const p = (ev.payload as { proposal?: { id?: string; participants?: string[] }; participants?: string[] } | undefined);
+          const participants = Array.isArray(p?.proposal?.participants)
+            ? p.proposal.participants
+            : Array.isArray(p?.participants)
+              ? p.participants
+              : [];
+          const evAtMs = typeof ev.at === "number" ? ev.at : new Date(ev.at).getTime();
+          for (const pid of participants) {
+            if (adultEligible(pid as MemberId)) {
+              this.pendingLifecycleMilestones.push({
+                kind: "first_proposal_received",
+                memberId: pid as MemberId,
+                city: this.city,
+                at: evAtMs,
+                dedupeKey: `t3:proposal:${app}:${pid}:${p?.proposal?.id ?? ev.object_id ?? evAtMs}`,
+              });
+            }
+          }
+        }
+      }
+    }
     const blocks = u.blocks.filter(([from, to]) => ok(from) && ok(to));
     if (blocks.length) {
       // Queue claims lock the same canonical people before reading pair safety.
@@ -2622,7 +2703,25 @@ export class NetworkRuntime {
     await this.deliver().catch(e => this.host.log(`[deliver] delivery after a committed unit failed (${this.id}): ${(e as Error).message}`));
     await this.flushPendingWorkIntros().catch(e => this.host.log(`[work-comms] dispatch after unit failed (${this.id}): ${(e as Error).message}`));
     await this.flushPendingVenueHoldPivots().catch(e => this.host.log(`[meetup] backup hold pivot after unit failed (${this.id}): ${(e as Error).message}`));
+    await this.flushPendingLifecycleMilestones().catch(e => this.host.log(`[attribution] lifecycle flush failed (${this.id}): ${(e as Error).message}`));
     return out;
+  }
+
+  private async flushPendingLifecycleMilestones(): Promise<void> {
+    if (this.flushingLifecycleMilestones || !this.host.onLifecycleMilestone || this.pendingLifecycleMilestones.length === 0) return;
+    this.flushingLifecycleMilestones = true;
+    try {
+      while (this.pendingLifecycleMilestones.length > 0) {
+        const batch = this.pendingLifecycleMilestones.splice(0, 25);
+        for (const ev of batch) {
+          await this.host.onLifecycleMilestone(this, ev).catch(e =>
+            this.host.log(`[attribution] lifecycle milestone webhook skipped (${this.id} ${ev.kind}): ${(e as Error).message}`),
+          );
+        }
+      }
+    } finally {
+      this.flushingLifecycleMilestones = false;
+    }
   }
 
   async reviewUnitOfWork(fn: (n: ConsentNetwork) => ActionResult, scheduling?: Extract<CalendarSchedulingTarget, { kind: "review" }>): Promise<ActionResult> {

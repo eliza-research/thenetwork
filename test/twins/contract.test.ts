@@ -111,10 +111,15 @@ import {
   PartifulMemberEventsProvider,
 } from "../../packages/platform/src/external-recs/events.ts";
 import {
+  GithubPublicTalentProvider,
   HnHiringProvider,
+  HnSeekingWorkProvider,
   IndeedMcpJobsProvider,
   PublicAtsJobsProvider,
+  RentAHumanBountiesProvider,
   TaskRabbitThumbtackGigProvider,
+  UpworkGigProvider,
+  YcCofounderAndStartupProvider,
 } from "../../packages/platform/src/external-recs/career.ts";
 import { MunicipalOpenDataProvider } from "../../packages/platform/src/external-recs/municipal.ts";
 import { dropDb, migratedDb, pgAvailable } from "../../packages/platform/test/pg.ts";
@@ -1492,6 +1497,87 @@ describe("External Service Digital Twin Fleet contract fidelity", () => {
     expect(gigsRes.ok).toBe(true);
     expect(gigsRes.candidates).toHaveLength(2);
     expect(gigsRes.candidates.map((c) => c.id)).toEqual(["taskrabbit:nyc:tr_nyc_101", "thumbtack:nyc:tt_nyc_202"]);
+
+    const hnSeekingRes = await new HnSeekingWorkProvider().fetchCandidates(
+      { city: "sf", domain: "business", kind: "ExtJobOrGig", publicTags: ["skill:typescript"], audienceCeiling: "AudienceAdult18", limit: 5 },
+      makeCtx(),
+    );
+    expect(hnSeekingRes.ok).toBe(true);
+    expect(hnSeekingRes.candidates).toHaveLength(1);
+    expect(hnSeekingRes.candidates[0]!.url).toBe("https://news.ycombinator.com/item?id=43001989");
+
+    const rahRes = await new RentAHumanBountiesProvider().fetchCandidates(
+      { city: "nyc", domain: "business", kind: "ExtJobOrGig", publicTags: ["venue"], audienceCeiling: "AudienceAdult18", limit: 5 },
+      makeCtx({ RENTAHUMAN_API_BASE_URL: fleet.externalRecs.rentahumanMcpUrl }),
+    );
+    expect(rahRes.ok).toBe(true);
+    expect(rahRes.candidates).toHaveLength(1);
+    expect(rahRes.candidates[0]!.id).toBe("rentahuman:nyc:rah_twin_nyc_01");
+    expect(rahRes.candidates[0]!.priceCents).toBe(9_500);
+
+    const rahCreate = await fetch(fleet.externalRecs.rentahumanMcpUrl, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: "create-1",
+        method: "tools/call",
+        params: {
+          name: "create_bounty",
+          arguments: { city: "sf", title: "SF Poster Run", description: "Deliver flyers in Mission.", budgetCents: 11_000 },
+        },
+      }),
+    });
+    expect(rahCreate.status).toBe(200);
+    const rahCreatedBody = (await rahCreate.json()) as { result: { bounty_id: string; status: string } };
+    expect(rahCreatedBody.result.status).toBe("open");
+    const rahClaim = await fetch(fleet.externalRecs.rentahumanMcpUrl, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: "claim-1",
+        method: "tools/call",
+        params: { name: "claim_bounty", arguments: { bounty_id: rahCreatedBody.result.bounty_id, worker_id: "wrk_sf_1" } },
+      }),
+    });
+    expect(((await rahClaim.json()) as { result: { status: string } }).result.status).toBe("claimed");
+
+    const upworkRes = await new UpworkGigProvider().fetchCandidates(
+      { city: "chicago", domain: "exchange", kind: "ExtClassifiedExchange", publicTags: ["skill:typescript"], audienceCeiling: "AudienceAdult18", limit: 5 },
+      makeCtx({ UPWORK_API_BASE_URL: fleet.externalRecs.upworkBaseUrl }),
+    );
+    expect(upworkRes.ok).toBe(true);
+    expect(upworkRes.candidates.length).toBeGreaterThanOrEqual(1);
+    expect(upworkRes.candidates[0]!.id).toBe("upwork:upw_twin_chicago_01");
+    const upworkPost = await fetch(`${fleet.externalRecs.upworkBaseUrl}/jobs`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ city: "miami", title: "Miami Event Landing Page", budgetCents: 85_000 }),
+    });
+    expect(upworkPost.status).toBe(201);
+
+    const ycRes = await new YcCofounderAndStartupProvider().fetchCandidates(
+      { city: "sf", domain: "business", kind: "ExtJobOrGig", publicTags: ["skill:typescript"], audienceCeiling: "AudienceAdult18", limit: 5 },
+      makeCtx({ YC_API_BASE_URL: fleet.externalRecs.ycBaseUrl }),
+    );
+    expect(ycRes.ok).toBe(true);
+    expect(ycRes.candidates.map((c) => c.id)).toEqual(["yc-cofounder:yc_cf_twin_sf_01", "yc-job:yc_job_twin_sf_01"]);
+    const ycIntroPost = await fetch(`${fleet.externalRecs.ycBaseUrl}/intros`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ targetKind: "cofounder", targetId: "yc_cf_twin_sf_01", senderName: "Maya Founder" }),
+    });
+    expect(ycIntroPost.status).toBe(201);
+
+    const ghRes = await new GithubPublicTalentProvider().fetchCandidates(
+      { city: "nyc", domain: "business", kind: "ExtJobOrGig", publicTags: ["skill:typescript"], audienceCeiling: "AudienceAdult18", limit: 5 },
+      makeCtx({ GITHUB_API_BASE_URL: fleet.externalRecs.githubBaseUrl }),
+    );
+    expect(ghRes.ok).toBe(true);
+    expect(ghRes.candidates).toHaveLength(1);
+    expect(ghRes.candidates[0]!.id).toBe("github:builder-nyc-oss");
+    expect(ghRes.candidates.some((c) => c.id.includes("closed-profile"))).toBe(false);
 
     const muni = new MunicipalOpenDataProvider();
     for (const city of ["nyc", "sf", "la", "chicago", "miami"] as const) {

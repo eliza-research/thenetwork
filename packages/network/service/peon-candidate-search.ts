@@ -85,6 +85,56 @@ function fieldsOf(text: string): CandidateTerms | undefined {
     ...(sponsorText !== undefined ? { sponsor: sponsorText === "yes" } : {}), ...(start !== undefined ? { startWeeks: start } : {}) };
 }
 
+const NATURAL_CANDIDATE_SEEK_RE = /\b(?:(?:i(?:'m| am)|we(?:'re| are))?\s*(?:looking|searching|hunting)\s+for|need|want|find\s+me|seeking)\b[^.!?]{0,60}\b(?:job|role|position|work)\b/i;
+const NATURAL_HIRING_GUARD_RE = /\b(?:hire|hiring|recruit(?:ing)?|post(?:ing)?\s+(?:a\s+)?job)\b/i;
+const NATURAL_ROLE_HINTS: readonly [RegExp, string][] = [
+  [/\b(?:software\s+engineer|frontend|backend|full[- ]?stack|react\s+dev|engineer|developer|swe)\b/i, "software_engineer"],
+  [/\b(?:data\s+analyst|analytics|business\s+analyst|bi\s+analyst)\b/i, "data_analyst"],
+  [/\b(?:accountant|accounting|cpa|bookkeeper|controller)\b/i, "accountant"],
+  [/\b(?:registered\s+nurse|nurse|rn)\b/i, "registered_nurse"],
+  [/\b(?:customer\s+support|support\s+(?:rep|specialist|engineer)|help\s*desk)\b/i, "customer_support"],
+  [/\b(?:sales\s+rep|account\s+executive|sdr|bdr|sales)\b/i, "sales_rep"],
+  [/\b(?:warehouse|logistics|supply\s+chain|fulfillment)\b/i, "warehouse_logistics"],
+];
+
+function naturalCandidateTerms(normalized: string): CandidateTerms | undefined {
+  if (!NATURAL_CANDIDATE_SEEK_RE.test(normalized) || NATURAL_HIRING_GUARD_RE.test(normalized)) return undefined;
+  const role = NATURAL_ROLE_HINTS.find(([rx]) => rx.test(normalized))?.[1];
+  if (!role || !peonSearchRoles.includes(role)) return undefined;
+  let level = 3;
+  if (/\b(?:intern|entry|junior|jr)\b/i.test(normalized)) level = 1;
+  else if (/\b(?:mid[- ]?level|associate)\b/i.test(normalized)) level = 2;
+  else if (/\b(?:senior|sr)\b/i.test(normalized)) level = 4;
+  else if (/\b(?:staff|principal|lead|director)\b/i.test(normalized)) level = 5;
+
+  const payHit = /(\$\d{1,6}(?:,\d{3})*(?:\.\d{1,3})?k?)\b/i.exec(normalized);
+  const floorCents = payHit ? (annualPayFloorCents(payHit[1]!) ?? 0) : 0;
+
+  const modes: string[] = [];
+  if (/\bremote\b/i.test(normalized)) modes.push("remote");
+  if (/\bhybrid\b/i.test(normalized)) modes.push("hybrid");
+  if (/\b(?:on-?site|in[- ]?office|in[- ]?person)\b/i.test(normalized)) modes.push("onsite");
+  const areas = peonSearchAreas.filter(area => {
+    const spaced = area.replaceAll("_", " ");
+    return normalized.includes(spaced) || normalized.includes(area);
+  }).slice(0, 3);
+  if (modes.length === 0) modes.push(areas.length > 0 ? "hybrid" : "remote");
+  if (modes.some(m => m !== "remote") && areas.length === 0) {
+    modes.length = 0;
+    modes.push("remote");
+  }
+  const skills: Skill[] = peonSearchSkills
+    .filter(skill => new RegExp(`\\b${skill.replaceAll("_", "[ _]")}\\b`, "i").test(normalized))
+    .slice(0, 6)
+    .map(id => ({ id, level: 3 }));
+  if (/\breact\b|\btypescript\b/i.test(normalized) && !skills.some(s => s.id === "javascript") && skills.length < 6) {
+    skills.push({ id: "javascript", level: 3 });
+  }
+  if (!peonSearchTermsAllowed(peonSearchRoles.includes(role), level, floorCents, modes.length > 0,
+    modes.some(mode => mode !== "remote"), areas.length > 0)) return undefined;
+  return { role, level, floorCents, modes, areas, skills, exclude: [] };
+}
+
 /** The profile supplied by a connected assistant is never a job-search approval. */
 export function peonSearchCommand(text: string): SearchCommand | undefined {
   const normalized = text.normalize("NFKC").trim().toLowerCase().replaceAll(/\s+/g, " ")
@@ -93,6 +143,8 @@ export function peonSearchCommand(text: string): SearchCommand | undefined {
   if (action) return { kind: action[1] === "confirm" ? "confirm" : "cancel", reference: action[2]! };
   if (normalized === "job search") return { kind: "draft" };
   if (normalized.startsWith("job search ")) return { kind: "draft", terms: fieldsOf(normalized.slice("job search ".length)) };
+  const natural = naturalCandidateTerms(normalized);
+  if (natural) return { kind: "draft", terms: natural };
 }
 
 /** The shared line recognizes the app name only as part of an explicit Peon command. */

@@ -90,6 +90,68 @@ export type SupplyDemandCell = {
   suppressed: boolean;
 };
 
+export type SupplyDeficitDto = {
+  appId: string;
+  city: string;
+  domain: string;
+  desireLane: string;
+  activeAdultBucket: number;
+  unmetAdultBucket: number;
+  deficitRatioBps: number;
+  topTags: string[];
+  signalSource: string;
+  urgencyScore: number;
+};
+
+export type SupplyDeficitsPayload = {
+  ok: boolean;
+  city: string | null;
+  deficits: SupplyDeficitDto[];
+  demandMultipliers: Record<string, number>;
+  sourcingDemand?: Array<Record<string, unknown>>;
+};
+
+export type DiscoveredLeadRecordDto = {
+  id?: string;
+  city: string;
+  dedupeKey: string;
+  source: string;
+  category: string;
+  title: string;
+  url?: string | null;
+  desireLane?: string | null;
+  vertical?: string | null;
+  payload?: {
+    score?: number;
+    contactHint?: string | null;
+    intentSignal?: {
+      kind?: string;
+      desireLane?: string;
+      side?: string;
+      suggestedOfferKind?: string;
+      summaryPhrase?: string;
+    } | null;
+    [key: string]: unknown;
+  };
+};
+
+export type WeeklyCityDropPayload = {
+  ok?: boolean;
+  digest?: {
+    city: string;
+    cityLabel: string;
+    kAnonymityFloor: number;
+    items: Array<{
+      appId: string;
+      desireLane: string;
+      headline: string;
+      anonymizedDemandBucket: number;
+      topThemes: string[];
+    }>;
+    digestText: string;
+  };
+};
+
 export type AnalyticsOverviewPayload = {
   supplyDemandCells?: SupplyDemandCell[];
   kFloor?: number;
