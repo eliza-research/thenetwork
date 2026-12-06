@@ -3026,6 +3026,10 @@ export class ConsentNetwork implements NetworkUnderTest {
       if (o.probeAbout) { const { [id]: _, ...rest } = o.probeAbout; o.probeAbout = rest; }
       if (o.probeDelivery) { const { [id]: _, ...rest } = o.probeDelivery; o.probeDelivery = rest; }
       if (o.review?.judgedRosters) o.review.judgedRosters = o.review.judgedRosters.filter(roster => !roster.split("|").includes(id));
+      // A kept engine booking also names them as the first probed, by role and by their own intent anchor.
+      if (o.first === id) o.first = undefined;
+      if (o.roles) delete o.roles[id];
+      if (o.anchor?.id.split(":").includes(id)) o.anchor = undefined;
       // Every per-member map and list too (network-consent-16): only declinedIds may keep the id.
       for (const k of ["offered", "picks", "turnAt", "sentAt", "bookedAt", "post", "feedbackPromptedAt", "lateArrivalReported", "settledAttendance", "seatProbeReplies"] as const) if (o[k]) delete (o[k] as Record<string, unknown>)[id];
       for (const k of ["explicit", "confirmed", "bookedTold", "dayBeforeReminded", "deferLogged", "timeRetry", "noShowCounted", "provisionalStrikeMembers", "noAnswer"] as const) if (o[k]) o[k] = o[k]!.filter(x => x !== id);

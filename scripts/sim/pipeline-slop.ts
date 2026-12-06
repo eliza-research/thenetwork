@@ -536,7 +536,8 @@ async function gates(b: Block, w: World) {
     const leave = plan.leave!;
     const st = await slopState(w);
     expect((st.members ?? []).some((m: any) => m.id === leave.memberId)).toBe(false);
-    expect((st.opps ?? []).some((o: any) => o.id === leave.oppId || o.participants?.includes(leave.memberId))).toBe(false);
+    // A future booking the others were told about stays without them (#1612); no opportunity names them.
+    expect((st.opps ?? []).filter((o: any) => JSON.stringify(o).includes(leave.memberId)).map((o: any) => o.id)).toEqual([]);
     const after = deliveredRows.filter(r => r.to_address === leave.phone && new Date(r.sent_at).getTime() > leave.at && r.kind !== "compliance");
     expect(after.map(r => `${r.id}:${r.kind}`)).toEqual([]);
   });
