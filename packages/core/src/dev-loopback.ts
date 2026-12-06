@@ -129,6 +129,8 @@ export function isPrivateOrLoopbackHost(hostname: string): boolean {
     const h = parseIpv6Hextets(unbracketed);
     if (!h) return true; // Fail closed on malformed IPv6 literal.
     const [h0, h1, h2, h3, h4, h5, h6, h7] = h as [number, number, number, number, number, number, number, number];
+    // Outside global unicast 2000::/3: reserved, SRv6 SIDs (5f00::/16) and other non-public blocks.
+    if ((h0 & 0xe000) !== 0x2000) return true;
     // ::/128, ::1/128, ::/96 (IPv4-compatible)
     if (h0 === 0 && h1 === 0 && h2 === 0 && h3 === 0 && h4 === 0 && h5 === 0) return true;
     // ::ffff:0:0/96 (IPv4-mapped) and ::ffff:0:0:0/96 (SIIT)
