@@ -159,6 +159,8 @@ export function getGlobalTrajectoryRecorder(): TrajectorySpanRecorder | undefine
 }
 
 export interface ClientOptions {
+  /** Optional environment map override (defaults to process.env). Keeps tests/sims isolated without mutating process.env. */
+  env?: Record<string, string | undefined>;
   /** Extra JSON body params merged into every request (e.g. { reasoning_effort: "medium" }). */
   extraBody?: Record<string, unknown>;
   /** Called after every HTTP attempt, successful or not. Exceptions thrown here are ignored. */
@@ -266,17 +268,17 @@ const hostOf = (baseUrl: string): string => {
   try { return new URL(baseUrl).host; } catch { return baseUrl || "llm"; }
 };
 
-const envInt = (name: string): number | undefined => {
-  const v = process.env[name];
+const envInt = (name: string, env: Record<string, string | undefined> = process.env): number | undefined => {
+  const v = env[name];
   if (v === undefined || v.trim() === "") return undefined;
   const n = Number(v);
   return Number.isFinite(n) && n >= 0 ? Math.floor(n) : undefined;
 };
 /** Effective per-request timeout: hook, else LLM_TIMEOUT_MS, else 60 s. 0 means no timeout. */
-export const timeoutFor = (hooks: ClientOptions): number => hooks.timeoutMs ?? envInt("LLM_TIMEOUT_MS") ?? DEFAULT_TIMEOUT_MS;
+export const timeoutFor = (hooks: ClientOptions): number => hooks.timeoutMs ?? envInt("LLM_TIMEOUT_MS", hooks.env) ?? DEFAULT_TIMEOUT_MS;
 /** Effective total deadline per chat() call: hook, else LLM_DEADLINE_MS, else 3x the timeout. 0 means none. */
 export const deadlineFor = (hooks: ClientOptions): number =>
-  hooks.deadlineMs ?? envInt("LLM_DEADLINE_MS") ?? DEFAULT_DEADLINE_TIMEOUTS * timeoutFor(hooks);
+  hooks.deadlineMs ?? envInt("LLM_DEADLINE_MS", hooks.env) ?? DEFAULT_DEADLINE_TIMEOUTS * timeoutFor(hooks);
 function defaultUnitRandom(): number {
   const buf = new Uint32Array(1);
   globalThis.crypto.getRandomValues(buf);
@@ -357,7 +359,7 @@ async function chatCompletions(
   bodyFor: BodyFor, defaultMax: number, maxCap: number, hooks: ClientOptions,
 ): Promise<string> {
   const doFetch = hooks.fetch ?? ((url: string, init: RequestInit) => fetch(url, init));
-  const maxRetries = opts.singleRequest ? 0 : hooks.maxRetries ?? envInt("LLM_MAX_RETRIES") ?? DEFAULT_MAX_RETRIES;
+  const maxRetries = opts.singleRequest ? 0 : hooks.maxRetries ?? envInt("LLM_MAX_RETRIES", hooks.env) ?? DEFAULT_MAX_RETRIES;
   const timeoutMs = timeoutFor(hooks);
   const clock = hooks.clock ?? realClock;
   const deadlineMs = opts.deadlineMs ?? deadlineFor(hooks);
@@ -609,6 +611,7 @@ function llmLoopbackAllowed(env: DevLoopbackEnv): boolean {
   if (deployedValues.some(v => v === "production" || v === "prod" || v === "staging" || v === "stage")) {
     return false;
   }
+  if (env.SIMULATION_MODE?.trim() === "1") return true;
   if (env.NODE_ENV?.trim().toLowerCase() === "test") return true;
   return (
     deployedValues.length === 0 &&
@@ -668,15 +671,19 @@ export class OpenAILLM implements LLM {
   private baseUrl: string;
   private fallbacks: Endpoint[];
   constructor(
-    apiKey = process.env.OPENAI_API_KEY ?? "",
-    model = nonEmpty(process.env.JUDGE_MODEL, DEFAULT_MODEL),
-    baseUrl = resolveLlmBaseUrl(process.env.OPENAI_BASE_URL, DEFAULT_OPENAI_BASE_URL, process.env),
+    apiKey?: string,
+    model?: string,
+    baseUrl?: string,
     private hooks: ClientOptions = {},
     fallbacks: Endpoint[] = [],
   ) {
-    this.apiKey = apiKey.trim();
-    this.model = nonEmpty(model, DEFAULT_MODEL);
-    this.baseUrl = normalizeBaseUrl(baseUrl, DEFAULT_OPENAI_BASE_URL);
+    const env = hooks.env ?? process.env;
+    const resolvedApiKey = apiKey ?? env.OPENAI_API_KEY ?? "";
+    const resolvedModel = model ?? nonEmpty(env.JUDGE_MODEL, DEFAULT_MODEL);
+    const resolvedBaseUrl = baseUrl ?? resolveLlmBaseUrl(env.OPENAI_BASE_URL, DEFAULT_OPENAI_BASE_URL, env);
+    this.apiKey = resolvedApiKey.trim();
+    this.model = nonEmpty(resolvedModel, DEFAULT_MODEL);
+    this.baseUrl = normalizeBaseUrl(resolvedBaseUrl, DEFAULT_OPENAI_BASE_URL);
     this.fallbacks = fallbacks.map(f => ({
       baseUrl: normalizeBaseUrl(f.baseUrl, DEFAULT_OPENAI_BASE_URL),
       apiKey: f.apiKey.trim(),
@@ -748,10 +755,11 @@ export function providerKeyPresent(env: Record<string, string | undefined>, name
   return endpointsFor(provider, env).length > 0 ? "present" : "missing";
 }
 
-/** Any OpenAI-compatible provider by name. `hooks` are optional (extra body params, usage/cost callback, transport). */
+/** Any OpenAI-compatible provider by name. `hooks` are optional (env override, extra body params, usage/cost callback, transport). */
 export function llmFor(providerName: Provider | string, model: string, hooks: ClientOptions = {}): LLM {
   const provider = parseProvider(providerName);
-  const [first, ...fallbacks] = endpointsFor(provider);
+  const env = hooks.env ?? process.env;
+  const [first, ...fallbacks] = endpointsFor(provider, env);
   if (!first) {
     throw new Error(provider === "surplus"
       ? "SURPLUS_API_KEY or OPENAI_API_KEY missing (see .env.example)"
@@ -762,19 +770,22 @@ export function llmFor(providerName: Provider | string, model: string, hooks: Cl
 
 /** Default LLM for any use per .env (DEFAULT_LLM_PROVIDER / DEFAULT_LLM_MODEL), default Surplus gpt-6-luna. */
 export function defaultLLM(hooks: ClientOptions = {}): LLM {
-  return llmFor(parseProvider(process.env.DEFAULT_LLM_PROVIDER || DEFAULT_PROVIDER), nonEmpty(process.env.DEFAULT_LLM_MODEL, DEFAULT_MODEL), hooks);
+  const env = hooks.env ?? process.env;
+  return llmFor(parseProvider(env.DEFAULT_LLM_PROVIDER || DEFAULT_PROVIDER), nonEmpty(env.DEFAULT_LLM_MODEL, DEFAULT_MODEL), hooks);
 }
 
 export const judgeModelOf = (env: Record<string, string | undefined>): string => nonEmpty(env.JUDGE_MODEL, DEFAULT_MODEL);
 
 /** Judge LLM per .env (JUDGE_PROVIDER / JUDGE_MODEL), default Surplus gpt-6-luna. */
 export function judgeLLM(hooks: ClientOptions = {}): LLM {
-  return llmFor(parseProvider(process.env.JUDGE_PROVIDER || DEFAULT_PROVIDER), judgeModelOf(process.env), hooks);
+  const env = hooks.env ?? process.env;
+  return llmFor(parseProvider(env.JUDGE_PROVIDER || DEFAULT_PROVIDER), judgeModelOf(env), hooks);
 }
 
 /** Recommender LLM (engine judge for top-K configurations) per .env (RECOMMENDER_PROVIDER / RECOMMENDER_MODEL), default Surplus gpt-6-luna. */
 export function recommenderLLM(hooks: ClientOptions = {}): LLM {
-  return llmFor(parseProvider(process.env.RECOMMENDER_PROVIDER || DEFAULT_PROVIDER), nonEmpty(process.env.RECOMMENDER_MODEL, DEFAULT_MODEL), hooks);
+  const env = hooks.env ?? process.env;
+  return llmFor(parseProvider(env.RECOMMENDER_PROVIDER || DEFAULT_PROVIDER), nonEmpty(env.RECOMMENDER_MODEL, DEFAULT_MODEL), hooks);
 }
 
 export {

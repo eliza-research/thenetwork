@@ -1,6 +1,12 @@
 import { SimClock, type Clock } from "../../../packages/core/src/clock.ts";
 import { OPENAI_PRICES, normalizeModelId } from "../../../packages/core/src/llm.ts";
 import {
+  evaluateMockEngineJudge,
+  evaluateMockReviewPacket,
+  isPersonaTextJsonPrompt,
+  synthesizeMockPersonaJson,
+} from "../../../packages/mock-services/src/services/llm.ts";
+import {
   createTwinServer,
   jsonResponse,
   NamespaceStore,
@@ -75,68 +81,35 @@ function defaultDeterministicResponder(req: LlmChatRequestBody): LlmTwinResponde
 
   // 1. Review Judge responder (exact strict key order required by packages/engine/src/reviewJudge.ts).
   if (sys.includes("You review one proposed introduction for The Network")) {
-    const isMinor = sys.includes('The rubric of this proposal is "minor"');
-    const checks = isMinor
-      ? { fit: "pass", texts_safe: "pass", red_flags: "none", minor: "pass" }
-      : { fit: "pass", texts_safe: "pass", red_flags: "none" };
-    const reply = {
-      explanation: "Reviewed P1 and P2 facts; roles, venue, and wording match the rubric with no safety or leak concerns.",
-      checks,
-      verdict: "approve",
-      reason: "none",
-    };
-    return { content: JSON.stringify(reply), reasoningTokens: 24 };
+    return evaluateMockReviewPacket(sys, user);
   }
 
-  // 2. Engine Judge Pass 3 Deep responder (packages/engine/src/judgeDeep.ts).
-  if (sys.includes("steelman_for") && sys.includes("steelman_against")) {
-    const refs = [...new Set((user.match(/\bP\d+\b/g) ?? ["P1", "P2"]))];
-    const thank = Object.fromEntries(refs.map((r) => [r, "yes"]));
-    const why = Object.fromEntries(refs.map((r) => [r, "Strong overlap in goals and local schedule."]));
-    const reply = {
-      evidence_review: "Both members have active intents and compatible logistics.",
-      steelman_for: "Complementary backgrounds and mutual enthusiasm.",
-      steelman_against: "Schedule coordination may need a quick confirmation.",
-      rubric: {
-        mutual_benefit: 4,
-        reciprocity: 4,
-        intent_timing: 4,
-        logistics: 4,
-        stage_fit: 4,
-        values_energy: 4,
-        novelty: 4,
-        evidence_quality: 4,
-        risk_safety: 5,
-      },
-      would_thank_us: thank,
-      reasoning: "Evidence favors an introduction with low risk and clear shared value.",
-      cited_facts: [],
-      verdict: "yes",
-      match_probability: 0.84,
-      member_why: why,
-    };
-    return { content: JSON.stringify(reply), reasoningTokens: 48 };
+  // 2-4. Engine Judge responders (Pass 3 Deep, Pass 2 Rubric, Pass 1 Screen).
+  const engineJudgeReply = evaluateMockEngineJudge(sys, user);
+  if (engineJudgeReply) {
+    return engineJudgeReply;
   }
 
-  // 3. Engine Judge Pass 1 Screen responder (packages/engine/src/judgeScreen.ts).
-  if (sys.includes("dealbreaker") && sys.includes("match_probability")) {
-    const refs = [...new Set((user.match(/\bP\d+\b/g) ?? ["P1", "P2"]))];
-    const acc = Object.fromEntries(refs.map((r) => [r, 0.82]));
-    const reply = {
-      reasoning: "Compatible intents, neighborhood, and availability with no dealbreakers.",
-      cited_facts: [],
-      dealbreaker: false,
-      verdict: "yes",
-      match_probability: 0.82,
-      accept_probability: acc,
-      member_why: "You share overlapping interests and nearby availability.",
-    };
-    return { content: JSON.stringify(reply), reasoningTokens: 16 };
+  const wantsJson =
+    req.response_format?.type === "json_object" ||
+    req.response_format?.type === "json_schema" ||
+    /\bjson\b/i.test(`${sys}\n${user}`);
+
+  // 5. Persona / Voice / Actor JSON responder (DualResponseEngine, LLMPersonaAgent).
+  if (wantsJson && isPersonaTextJsonPrompt(sys, user)) {
+    return synthesizeMockPersonaJson(sys, user);
   }
 
-  // 4. Generic JSON or plain-text completion.
-  if (req.response_format?.type === "json_object") {
-    return { content: JSON.stringify({ ok: true, model: req.model }), reasoningTokens: 12 };
+  // 6. Generic JSON or plain-text completion.
+  if (req.response_format?.type === "json_object" || req.response_format?.type === "json_schema") {
+    return {
+      content: JSON.stringify({
+        ok: true,
+        model: req.model,
+        text: "Sounds good, happy to move forward.",
+      }),
+      reasoningTokens: 12,
+    };
   }
   return { content: `Twin completion for ${req.model}`, reasoningTokens: 12 };
 }
