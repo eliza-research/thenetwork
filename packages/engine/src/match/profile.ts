@@ -107,12 +107,34 @@ export function wholeNumber(value: number, what: string): number {
 const clamp = (value: number, ceiling: number): number => (value < 0 ? 0 : value > ceiling ? ceiling : value);
 
 interface TagInterner { readonly size: number; tagSet(tags: readonly string[]): TagSet }
-function internTags(tags: Iterable<string>): TagInterner {
-  const sorted = [...new Set(tags)].sort(compareText);
-  const ids = new Map(sorted.map((tag, id) => [tag, id] as const));
+function internTags(tagSet: ReadonlySet<string>): TagInterner {
+  const sorted = [...tagSet].sort(compareText);
+  const ids = new Map<string, number>();
+  for (let i = 0; i < sorted.length; i++) ids.set(sorted[i]!, i);
+  const EMPTY: TagSet = [];
   return {
     size: sorted.length,
-    tagSet: list => [...new Set(list.flatMap(tag => { const id = ids.get(tag); return id === undefined ? [] : [id]; }))].sort((x, y) => x - y),
+    tagSet: list => {
+      const len = list.length;
+      if (len === 0) return EMPTY;
+      if (len === 1) {
+        const id = ids.get(list[0]!);
+        return id === undefined ? EMPTY : [id];
+      }
+      const out: number[] = [];
+      for (let i = 0; i < len; i++) {
+        const id = ids.get(list[i]!);
+        if (id !== undefined) out.push(id);
+      }
+      if (out.length <= 1) return out;
+      out.sort((x, y) => x - y);
+      let write = 1;
+      for (let i = 1; i < out.length; i++) {
+        if (out[i] !== out[write - 1]) out[write++] = out[i]!;
+      }
+      if (write < out.length) out.length = write;
+      return out;
+    },
   };
 }
 
@@ -271,7 +293,14 @@ export function buildProfiles(w: World, standingUpdates?: MemberStandingRow[], m
       });
     }
   }
-  const interner = internTags(drafts.flatMap(d => [...d.tags.offers, ...d.tags.seeks, ...d.tags.interests]));
+  const allTagStrings = new Set<string>();
+  for (let i = 0; i < drafts.length; i++) {
+    const t = drafts[i]!.tags;
+    for (let j = 0; j < t.offers.length; j++) allTagStrings.add(t.offers[j]!);
+    for (let j = 0; j < t.seeks.length; j++) allTagStrings.add(t.seeks[j]!);
+    for (let j = 0; j < t.interests.length; j++) allTagStrings.add(t.interests[j]!);
+  }
+  const interner = internTags(allTagStrings);
   drafts.sort((x, y) => compareText(x.key, y.key) || compareText(x.id, y.id));
   const observe = standingObservations(w, standingUpdates);
   let ordinal = 0;

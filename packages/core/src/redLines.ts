@@ -142,68 +142,93 @@ export interface MemberRedLines {
   readonly hasVenueRedLines: boolean;
 }
 
-function matchesTokenSet(allTokens: ReadonlySet<string>, needles: ReadonlySet<string>): boolean {
-  for (const needle of needles) {
-    if (allTokens.has(needle)) return true;
+const BIT_STRICT_SOBER = 1 << 0;
+const BIT_NON_DRINKER = 1 << 1;
+const BIT_ALCOHOL_OPTIONAL = 1 << 2;
+const BIT_VEGETARIAN = 1 << 3;
+const BIT_VEGAN = 1 << 4;
+const BIT_HALAL = 1 << 5;
+const BIT_KOSHER = 1 << 6;
+const BIT_GLUTEN_FREE = 1 << 7;
+const BIT_SEVERE_ALLERGEN = 1 << 8;
+const BIT_WHEELCHAIR = 1 << 9;
+const BIT_LOW_WALKING = 1 << 10;
+const BIT_SMOKE_FREE = 1 << 11;
+const BIT_LOW_NOISE = 1 << 12;
+const BIT_DAYTIME_ONLY = 1 << 13;
+const BIT_WOMEN_ONLY = 1 << 14;
+const BIT_ALL_AGES = 1 << 15;
+
+const RED_LINE_TOKEN_BITS = new Map<string, number>();
+for (const [tokens, bit] of [
+  [STRICT_SOBER_TOKENS, BIT_STRICT_SOBER],
+  [NON_DRINKER_TOKENS, BIT_NON_DRINKER],
+  [ALCOHOL_OPTIONAL_TOKENS, BIT_ALCOHOL_OPTIONAL],
+  [VEGETARIAN_TOKENS, BIT_VEGETARIAN],
+  [VEGAN_TOKENS, BIT_VEGAN],
+  [HALAL_TOKENS, BIT_HALAL],
+  [KOSHER_TOKENS, BIT_KOSHER],
+  [GLUTEN_FREE_TOKENS, BIT_GLUTEN_FREE],
+  [SEVERE_ALLERGEN_TOKENS, BIT_SEVERE_ALLERGEN],
+  [WHEELCHAIR_TOKENS, BIT_WHEELCHAIR],
+  [LOW_WALKING_TOKENS, BIT_LOW_WALKING],
+  [SMOKE_FREE_TOKENS, BIT_SMOKE_FREE],
+  [LOW_NOISE_TOKENS, BIT_LOW_NOISE],
+  [DAYTIME_ONLY_TOKENS, BIT_DAYTIME_ONLY],
+  [WOMEN_ONLY_TOKENS, BIT_WOMEN_ONLY],
+  [ALL_AGES_TOKENS, BIT_ALL_AGES],
+] as const) {
+  for (const token of tokens) {
+    RED_LINE_TOKEN_BITS.set(token, (RED_LINE_TOKEN_BITS.get(token) ?? 0) | bit);
   }
-  for (const token of allTokens) {
-    const colon = token.lastIndexOf(":");
-    if (colon >= 0 && needles.has(token.slice(colon + 1))) return true;
+}
+
+function tokenBits(raw: string): number {
+  const low = raw.trim().toLowerCase();
+  if (!low) return 0;
+  let bits = RED_LINE_TOKEN_BITS.get(low) ?? 0;
+  const colon = low.lastIndexOf(":");
+  if (colon >= 0) {
+    const suffix = RED_LINE_TOKEN_BITS.get(low.slice(colon + 1));
+    if (suffix !== undefined) bits |= suffix;
   }
-  return false;
+  return bits;
 }
 
 export function extractMemberRedLines(
   facets: readonly Pick<Facet, "tags" | "value">[],
   extraTokens: readonly string[] = [],
 ): MemberRedLines {
-  const allTokens = new Set<string>();
-  for (const f of facets) {
-    for (const t of f.tags) {
-      const low = t.trim().toLowerCase();
-      if (low) allTokens.add(low);
+  let mask = 0;
+  for (let i = 0; i < facets.length; i++) {
+    const f = facets[i]!;
+    const tags = f.tags;
+    for (let j = 0; j < tags.length; j++) {
+      mask |= tokenBits(tags[j]!);
     }
-    const v = f.value.trim().toLowerCase();
-    if (v) allTokens.add(v);
+    if (f.value) mask |= tokenBits(f.value);
   }
-  for (const raw of extraTokens) {
-    const low = raw.trim().toLowerCase();
-    if (low) allTokens.add(low);
+  for (let i = 0; i < extraTokens.length; i++) {
+    mask |= tokenBits(extraTokens[i]!);
   }
 
-  const strictSober = matchesTokenSet(allTokens, STRICT_SOBER_TOKENS);
-  const nonDrinker = strictSober || matchesTokenSet(allTokens, NON_DRINKER_TOKENS);
-  const alcoholOptional = nonDrinker || matchesTokenSet(allTokens, ALCOHOL_OPTIONAL_TOKENS);
-  const vegetarian = matchesTokenSet(allTokens, VEGETARIAN_TOKENS);
-  const vegan = matchesTokenSet(allTokens, VEGAN_TOKENS);
-  const halal = matchesTokenSet(allTokens, HALAL_TOKENS);
-  const kosher = matchesTokenSet(allTokens, KOSHER_TOKENS);
-  const glutenFree = matchesTokenSet(allTokens, GLUTEN_FREE_TOKENS);
-  const severeAllergen = matchesTokenSet(allTokens, SEVERE_ALLERGEN_TOKENS);
-  const wheelchairNeeded = matchesTokenSet(allTokens, WHEELCHAIR_TOKENS);
-  const lowWalking = wheelchairNeeded || matchesTokenSet(allTokens, LOW_WALKING_TOKENS);
-  const smokeFree = matchesTokenSet(allTokens, SMOKE_FREE_TOKENS);
-  const lowNoiseRequired = matchesTokenSet(allTokens, LOW_NOISE_TOKENS);
-  const daytimeOnly = matchesTokenSet(allTokens, DAYTIME_ONLY_TOKENS);
-  const womenOnly = matchesTokenSet(allTokens, WOMEN_ONLY_TOKENS);
-  const allAgesOnly = matchesTokenSet(allTokens, ALL_AGES_TOKENS);
-  const hasVenueRedLines =
-    strictSober
-    || nonDrinker
-    || alcoholOptional
-    || vegetarian
-    || vegan
-    || halal
-    || kosher
-    || glutenFree
-    || severeAllergen
-    || wheelchairNeeded
-    || lowWalking
-    || smokeFree
-    || lowNoiseRequired
-    || daytimeOnly
-    || womenOnly
-    || allAgesOnly;
+  const strictSober = (mask & BIT_STRICT_SOBER) !== 0;
+  const nonDrinker = strictSober || (mask & BIT_NON_DRINKER) !== 0;
+  const alcoholOptional = nonDrinker || (mask & BIT_ALCOHOL_OPTIONAL) !== 0;
+  const vegetarian = (mask & BIT_VEGETARIAN) !== 0;
+  const vegan = (mask & BIT_VEGAN) !== 0;
+  const halal = (mask & BIT_HALAL) !== 0;
+  const kosher = (mask & BIT_KOSHER) !== 0;
+  const glutenFree = (mask & BIT_GLUTEN_FREE) !== 0;
+  const severeAllergen = (mask & BIT_SEVERE_ALLERGEN) !== 0;
+  const wheelchairNeeded = (mask & BIT_WHEELCHAIR) !== 0;
+  const lowWalking = wheelchairNeeded || (mask & BIT_LOW_WALKING) !== 0;
+  const smokeFree = (mask & BIT_SMOKE_FREE) !== 0;
+  const lowNoiseRequired = (mask & BIT_LOW_NOISE) !== 0;
+  const daytimeOnly = (mask & BIT_DAYTIME_ONLY) !== 0;
+  const womenOnly = (mask & BIT_WOMEN_ONLY) !== 0;
+  const allAgesOnly = (mask & BIT_ALL_AGES) !== 0;
+  const hasVenueRedLines = mask !== 0;
 
   return {
     strictSober,

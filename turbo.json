@@ -1,5 +1,6 @@
 {
   "$schema": "https://turborepo.dev/schema.json",
+  "cacheDir": ".cache/turbo",
   "globalPassThroughEnv": [
     "CI",
     "NODE_OPTIONS",
@@ -57,8 +58,10 @@
         "scripts/relay-clef-lib.ts",
         "scripts/review-eval.ts",
         "scripts/journey-eval.ts",
+        "scripts/ci-hash.ts",
         "scripts/ci-plan.ts",
         "scripts/ci-triggers.ts",
+        "scripts/vitest-shard.ts",
         "scripts/typecheck.ts",
         "scripts/check-verdict.ts",
         "scripts/quint-check.ts",
@@ -82,7 +85,7 @@
         "packages/**/*.ts",
         "sites/tsconfig.json"
       ],
-      "outputs": []
+      "outputs": [".cache/typecheck/sites.tsbuildinfo"]
     },
     "//#typecheck:observatory": {
       "inputs": [
@@ -140,7 +143,7 @@
         "packages/design-system/**",
         "eslint.config.js"
       ],
-      "outputs": []
+      "outputs": [".cache/eslint/.eslintcache"]
     },
     "//#sites:build": {
       "dependsOn": ["@thenetwork/design-system#build"],

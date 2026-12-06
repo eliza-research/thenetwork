@@ -55,7 +55,11 @@ const WEEKDAY_INDEX: Record<string, number> = {
   Sun: 6,
 };
 const fmtCache = new Map<string, Intl.DateTimeFormat>();
-export function localParts(ts: number, tz: string): LocalParts {
+const QUARTER_HOUR = 15 * MINUTE;
+const OFFSET_CACHE_LIMIT = 4096;
+const offsetCache = new Map<string, Map<number, number>>();
+
+function formatLocalParts(ts: number, tz: string): LocalParts {
   let f = fmtCache.get(tz);
   if (!f) {
     f = new Intl.DateTimeFormat("en-US", { timeZone: tz, hourCycle: "h23", year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric", weekday: "short" });
@@ -80,6 +84,33 @@ export function localParts(ts: number, tz: string): LocalParts {
     }
   }
   return { year, month, day, hour, minute, weekday };
+}
+
+export function localParts(ts: number, tz: string): LocalParts {
+  if (!Number.isFinite(ts) || ts < 0) return formatLocalParts(ts, tz);
+  const bucket = Math.floor(ts / QUARTER_HOUR);
+  let tzMap = offsetCache.get(tz);
+  if (!tzMap) {
+    tzMap = new Map();
+    offsetCache.set(tz, tzMap);
+  }
+  let offset = tzMap.get(bucket);
+  if (offset === undefined) {
+    const baseTs = bucket * QUARTER_HOUR;
+    const p = formatLocalParts(baseTs, tz);
+    offset = Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute) - baseTs;
+    if (tzMap.size >= OFFSET_CACHE_LIMIT) tzMap.clear();
+    tzMap.set(bucket, offset);
+  }
+  const local = new Date(ts + offset);
+  return {
+    year: local.getUTCFullYear(),
+    month: local.getUTCMonth() + 1,
+    day: local.getUTCDate(),
+    hour: local.getUTCHours(),
+    minute: local.getUTCMinutes(),
+    weekday: (local.getUTCDay() + 6) % 7,
+  };
 }
 
 /** Resolve a local wall-clock hour to UTC. Round fractional hours to minutes before applying the zone offset. */

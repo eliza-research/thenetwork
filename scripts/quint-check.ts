@@ -4,7 +4,7 @@ import { spawnProcess } from "../packages/core/src/runtime/process.ts";
 import { serve } from "../tools/vibestack/vibestack/run.ts";
 import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync, existsSync } from "node:fs";
-import { availableParallelism, cpus, tmpdir } from "node:os";
+import { availableParallelism, tmpdir } from "node:os";
 import { basename, join } from "node:path";
 
 const ROOT = join(import.meta.dirname, "..");
@@ -20,7 +20,7 @@ const SIMULATOR_OWNER = {};
 const SEED = "0x5eed";
 
 function rustThreadsFor(jobs: number): string {
-  return String(Math.max(1, Math.floor(cpus().length / Math.max(1, jobs))));
+  return String(Math.max(1, Math.floor(availableParallelism() / Math.max(1, jobs))));
 }
 
 function quintVersionKey(): string {
@@ -218,7 +218,7 @@ function stepsFor(file: string, text: string, verify: boolean, safetyCap: number
   return { steps, problems };
 }
 
-async function checkModel(file: string, verify: boolean, typecheckOnly: boolean, safetyCap: number, run: ReturnType<typeof pool>, streamProgress: boolean, rustThreads: string, cacheDir?: string): Promise<string[]> {
+async function checkModel(file: string, verify: boolean, typecheckOnly: boolean, safetyCap: number, run: ReturnType<typeof pool>, streamProgress: boolean, rustThreads: string, cacheDir?: string, dedicatedSafetyThreads?: string): Promise<string[]> {
   const text = readFileSync(join(ROOT, file), "utf8");
   const cacheKey = cacheDir ? modelCacheKey(text, verify, typecheckOnly, safetyCap) : undefined;
   const cacheFile = cacheDir && cacheKey ? join(cacheDir, `${basename(file, ".qnt")}-${cacheKey}.json`) : undefined;
@@ -263,29 +263,29 @@ async function checkModel(file: string, verify: boolean, typecheckOnly: boolean,
       record("typecheck", r.code === 0, r.out, performance.now() - t0);
     });
     if (!failures.length && !typecheckOnly) {
-      const exec = (step: Step) => run(async () => {
+      const exec = (step: Step, threads = rustThreads) => run(async () => {
         const t0 = performance.now();
-        progress("start", `${step.name} (${compiled && step.simulation ? "compiled evaluator" : "Quint CLI"})`);
-        const simulated = compiled && step.simulation ? await compiledSimulation(file, step.simulation, compiled, rustThreads) : undefined;
+        progress("start", `${step.name} (${compiled && step.simulation ? `compiled evaluator, ${threads} threads` : "Quint CLI"})`);
+        const simulated = compiled && step.simulation ? await compiledSimulation(file, step.simulation, compiled, threads) : undefined;
         if (simulated === (step.expectViolation ? "violation" : "safe")) {
           record(step.name, true, "", performance.now() - t0);
           return;
         }
-        // Use the same CLI result and diagnostics on errors, safety failures and unreached witnesses.
         if (compiled && step.simulation) progress("fallback", `${step.name} (Quint CLI)`);
         const r = await command([QUINT, ...step.args]);
         const ok = step.expectViolation ? r.code !== 0 && /invariant violated/i.test(r.out)
           : r.code === 0 && (step.expectRun === undefined || r.out.includes(`${step.expectRun} passed 1 test(s)`));
-        // A diagnostic retry cannot erase a counterexample the evaluator already found.
         const disagreement = ok && !step.expectViolation && simulated === "violation";
         const out = disagreement ? `Invariant violated in the compiled simulation. The CLI retry did not reproduce it.\n${r.out}` : r.out;
         record(step.name, ok && !disagreement, out, performance.now() - t0);
       });
       const { steps, problems } = stepsFor(file, text, verify, safetyCap);
       failures.push(...problems);
-      // Apalache runs one at a time per model after the simulator steps, so that it does not starve them.
       const verifySteps = steps.filter((s) => s.name === "verify safety");
-      await Promise.all(steps.filter((s) => s.name !== "verify safety").map(exec));
+      const dedicatedSafety = dedicatedSafetyThreads ? steps.find((s) => s.name === "safety") : undefined;
+      const parallelSteps = steps.filter((s) => s.name !== "verify safety" && s !== dedicatedSafety);
+      await Promise.all(parallelSteps.map((s) => exec(s)));
+      if (dedicatedSafety) await exec(dedicatedSafety, dedicatedSafetyThreads);
       for (const s of verifySteps) await exec(s);
     }
   } finally {
@@ -338,10 +338,11 @@ if (import.meta.main) {
   const typecheckOnly = argv.includes("--typecheck-only");
   const t0 = performance.now();
   const run = pool(jobs);
-  const rustThreads = rustThreadsFor(jobs);
+  const rustThreads = rustThreadsFor(Math.min(jobs, files.length === 1 ? jobs : files.length));
+  const dedicatedSafetyThreads = files.length === 1 ? String(Math.max(1, availableParallelism())) : undefined;
   const streamProgress = files.length === 1;
-  const failures = (await Promise.all(files.map((f) => checkModel(f, verify, typecheckOnly, safetyCap, run, streamProgress, rustThreads, cacheDir)))).flat();
-  console.log(`\n${files.length} models, ${failures.length} failures, ${jobs} jobs (${rustThreads} rust threads/job), ${((performance.now() - t0) / 1000).toFixed(0)}s`);
+  const failures = (await Promise.all(files.map((f) => checkModel(f, verify, typecheckOnly, safetyCap, run, streamProgress, rustThreads, cacheDir, dedicatedSafetyThreads)))).flat();
+  console.log(`\n${files.length} models, ${failures.length} failures, ${jobs} jobs (${dedicatedSafetyThreads ?? rustThreads} rust threads), ${((performance.now() - t0) / 1000).toFixed(0)}s`);
   for (const f of failures) console.log(`  ${f}`);
   process.exitCode = failures.length ? 1 : 0;
 }
