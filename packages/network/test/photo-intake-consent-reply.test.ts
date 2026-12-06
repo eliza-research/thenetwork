@@ -46,15 +46,17 @@ describe("photo consent reply", () => {
   });
 
   test("a direct consent answer with a courtesy word records consent and sends the upload link", async () => {
-    for (const text of ["YES PHOTOS please", "Yes photos, thanks", "yes photos thank you", "YES PHOTOS pls"]) {
+    for (const text of ["YES PHOTOS please", "Yes photos, thanks", "yes photos thank you", "YES PHOTOS pls", "please YES PHOTOS", "pls yes photos", "Please, yes photos"]) {
       const { intake: flow, replies, consented } = intake();
       expect(await flow.consentAnswer("+12125550101", text, "r2"), text).toBe(true);
       expect(consented(), text).toBe(true);
       expect(replies.join(" "), text).toContain(LINK);
     }
-    const declined = intake();
-    expect(await declined.intake.consentAnswer("+12125550101", "NO PHOTOS please", "r3")).toBe(true);
-    expect(declined.replies.join(" ")).toContain("I will not keep your photos");
+    for (const text of ["NO PHOTOS please", "please NO PHOTOS"]) {
+      const declined = intake();
+      expect(await declined.intake.consentAnswer("+12125550101", text, "r3"), text).toBe(true);
+      expect(declined.replies.join(" "), text).toContain("I will not keep your photos");
+    }
   });
 
   test("a question, a quote or a bare yes is not a consent answer", async () => {
