@@ -1851,7 +1851,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     this.noteHandledReply(member);
   }
 
-  photoMemberHeard(id: MemberId): void {
+  signedMemberHeard(id: MemberId): void {
     if (!this.record(id) || this.declinedIds.has(id)) return;
     const member = this.member(id);
     if (member.optedOut || member.account) return;

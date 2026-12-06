@@ -6529,6 +6529,12 @@ export class NetworkService implements RuntimeHost {
           .catch(() => this.log(`[gathering] preference engagement waits (${rt.id})`));
         await this.lineAdapter()?.engaged?.(input.from);
       }
+      if (outcome === "participation_controls" && collected.length > 0 && accountEligible && rt && turn.memberId && binding?.membership.memberId === turn.memberId) {
+        const memberId = turn.memberId;
+        await rt.unitOfWork(net => net.signedMemberHeard(memberId))
+          .catch(() => this.log(`[participation] settings engagement waits (${rt.id})`));
+        await this.lineAdapter()?.engaged?.(input.from);
+      }
       if (outcome !== "standing_intents" && outcome !== "travel_presence" && outcome !== "solo_events" && outcome !== "contribution_history" && outcome !== "profile_fact_edit" && outcome !== "participation_controls" && outcome !== "calendar_invite" && outcome !== "gathering_rsvp" && outcome !== "gathering_followup" && outcome !== "peon_candidate_search" && accountEligible && binding && binding.membership.memberId === turn.memberId) {
         await this.lineAdapter()?.engaged?.(input.from);
       }
