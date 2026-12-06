@@ -93,10 +93,14 @@ export function detectGaming(entries: readonly LedgerEntry[], now: number, cfg: 
     // judged there (stagedRepeat), so honest close friends are not flagged twice. A pair still
     // counts here on its other credits (help, needs).
     const relevant = ringRelevant(m, confirmed, recipConfirmers.size === 1);
+    const relevantRecipConfirmers = new Set<MemberId>();
+    for (const e of relevant) {
+      for (const c of e.provenance.confirmedBy) if (back.has(c)) relevantRecipConfirmers.add(c);
+    }
     const recip = relevant.filter(e => e.provenance.confirmedBy.some(c => back.has(c))).length;
     const share = relevant.length ? recip / relevant.length : 0;
-    if (share >= d.ringShare && recipConfirmers.size <= d.ringMaxSize && relevant.length >= d.ringMinCredits) {
-      add({ kind: "reciprocal_ring", members: [m, ...recipConfirmers], t: now, evidence: { confirmedCredits: relevant.length, reciprocalShare: round(share), ringSize: recipConfirmers.size + 1 } });
+    if (share >= d.ringShare && relevantRecipConfirmers.size > 0 && relevantRecipConfirmers.size <= d.ringMaxSize && relevant.length >= d.ringMinCredits) {
+      add({ kind: "reciprocal_ring", members: [m, ...relevantRecipConfirmers], t: now, evidence: { confirmedCredits: relevant.length, reciprocalShare: round(share), ringSize: relevantRecipConfirmers.size + 1 } });
     }
   }
 
