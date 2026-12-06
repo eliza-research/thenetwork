@@ -44,6 +44,7 @@ describe.skipIf(!pgAvailable)("home-help consent card transport (Postgres)", () 
     expect(await queue.statusOf(outboundId)).toBe("sent");
     expect(sent).toHaveLength(1);
     expect(sent[0]?.to).toBe(message.to);
+    expect(sent[0]?.text).toContain("Please reply by Tue, Oct 6, 2026, 12:00 AM EDT.");
 
     const commands = sent[0]?.text.split("\n").map(boundedHomeHelpConsentCommand).filter(Boolean);
     expect(commands).toEqual(["accept", "decline", "withdraw"].map(decision => ({
