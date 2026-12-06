@@ -48,6 +48,7 @@ test.each([
   "around New Years", "around NYE", "around Memorial Day", "around Labor Day weekend", "around Valentine's Day", "around Valentines Day",
   "in Jan", "in Feb", "in Apr", "in Jun", "in Jul", "in Aug", "in Sep", "in Sept", "in Oct", "in Nov", "in Dec",
   "in the AM", "in the PM",
+  "around Mon", "around Tue", "around Tues", "around Wed", "around Thu", "around Thur", "around Thurs", "around Fri", "around Sat", "around Sun",
 ])("a holiday or a short month or time of day is not a place (%s)", async suffix => {
   const messages = await ideas(`Any plans ${suffix}?`);
   expect(messages.find(reply => reply.meta.type === "concierge")?.body).toContain("Central Park, Sheep Meadow");
