@@ -445,6 +445,40 @@ describe("invite vouch confirm and cancel accept a final mark", () => {
     await w.say("rae", "CONFIRM INVITE!");
     expect(requests).toHaveLength(1);
   });
+
+  test("a cancel naming the invite with a determiner clears the draft", async () => {
+    const { w, requests } = inviteWorld();
+    await w.onboard("rae");
+    await w.say("rae", "Invite my friend Ana");
+    await w.say("rae", "2 years, well");
+    const from = w.mark();
+    await w.say("rae", "cancel the invite");
+    expect(w.to("rae", from).some(message => message.body === "I cleared your invitation request.")).toBe(true);
+    await w.say("rae", "CONFIRM INVITE");
+    expect(requests).toHaveLength(0);
+  });
+
+  test("a cancel naming my invitation clears the draft", async () => {
+    const { w, requests } = inviteWorld();
+    await w.onboard("rae");
+    await w.say("rae", "Invite my friend Ana");
+    await w.say("rae", "2 years, well");
+    const from = w.mark();
+    await w.say("rae", "cancel my invitation");
+    expect(w.to("rae", from).some(message => message.body === "I cleared your invitation request.")).toBe(true);
+    await w.say("rae", "CONFIRM INVITE");
+    expect(requests).toHaveLength(0);
+  });
+
+  test("a determiner cancel that ends with a question stays uncancelled", async () => {
+    const { w, requests } = inviteWorld();
+    await w.onboard("rae");
+    await w.say("rae", "Invite my friend Ana");
+    await w.say("rae", "2 years, well");
+    await w.say("rae", "cancel the invite?");
+    await w.say("rae", "CONFIRM INVITE");
+    expect(requests).toHaveLength(1);
+  });
 });
 
 test("a direct vouch naming a colleague or housemate starts the invite draft", async () => {

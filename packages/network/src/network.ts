@@ -7730,7 +7730,7 @@ export class ConsentNetwork implements NetworkUnderTest {
   private isPrivateInviteTurn(msg: InboundMessage): boolean {
     if (!this.opts.issueMemberInvite || msg.keyword || msg.source === "mcp") return false;
     const body = msg.body.trim();
-    if (directInviteVouch(body) || /^(?:confirm|cancel) invite\s*[.!]?$/i.test(body)) return true;
+    if (directInviteVouch(body) || /^confirm invite\s*[.!]?$/i.test(body) || /^cancel\s+(?:the\s+|my\s+|that\s+)?(?:invite|invitation)\s*[.!]?$/i.test(body)) return true;
     const bring = parseBringAFriendCommand(body);
     if (bring?.friendName) return true;
     const m = this.members.get(msg.memberId);
@@ -7787,7 +7787,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       if (this.inviteVouchReply(m, question) === "sent") m.pendingInviteDraft = draft;
       return;
     }
-    if (/^cancel invite\s*[.!]?$/i.test(body)) {
+    if (/^cancel\s+(?:the\s+|my\s+|that\s+)?(?:invite|invitation)\s*[.!]?$/i.test(body)) {
       m.pendingInviteDraft = undefined;
       this.inviteVouchReply(m, this.copy.inviteCancelled);
       return;
