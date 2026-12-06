@@ -101,6 +101,18 @@ describe("Local Exchange contraband, childcare & rideshare safe boundaries", () 
     expect(checkExchangeContraband("Selling my puppy's bed").ok).toBe(true);
     expect(checkExchangeContraband("Selling puppy pads").ok).toBe(true);
     expect(checkExchangeContraband("Send Zelle deposit to hold apartment before viewing").reasons).toContain("financial_scam");
+    expect(checkExchangeContraband("Fake passport for sale $200").reasons).toContain("stolen_or_counterfeit");
+    expect(checkExchangeContraband("Fake license for sale $50").reasons).toContain("stolen_or_counterfeit");
+    expect(checkExchangeContraband("Fake passports for sale $200").reasons).toContain("stolen_or_counterfeit");
+    expect(checkExchangeContraband("Fake licenses for sale $50").reasons).toContain("stolen_or_counterfeit");
+    expect(checkExchangeContraband("Fake ids for sale $50").reasons).toContain("stolen_or_counterfeit");
+    expect(checkExchangeContraband("Forged passports for sale $200").reasons).toContain("stolen_or_counterfeit");
+    expect(checkExchangeContraband("Fake licence for sale $50").reasons).toContain("stolen_or_counterfeit");
+    expect(checkExchangeContraband("Forged licences for sale $50").reasons).toContain("stolen_or_counterfeit");
+    expect(checkExchangeContraband("Fake driver's license for sale $50").reasons).toContain("stolen_or_counterfeit");
+    expect(checkExchangeContraband("Passport holder for sale $15").ok).toBe(true);
+    expect(checkExchangeContraband("License plate frame for sale $10").ok).toBe(true);
+    expect(checkExchangeContraband("Fake leather wallet for sale $20").ok).toBe(true);
     expect(checkExchangeContraband("Clean road bike 56cm aluminum frame, cash in person").ok).toBe(true);
   });
 
