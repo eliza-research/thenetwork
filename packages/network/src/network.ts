@@ -13382,7 +13382,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     });
   }
 
-  private backupVenueEligible(opp: Opp, backup: VenueRecord, nowMs: number): boolean {
+  private backupVenueEligible(opp: Opp, backup: VenueRecord, nowMs: number, holdsRoster = false): boolean {
     if (backup.status !== "active" || isNameOnlyVenueListing(backup)) return false;
     const going = opp.participants.filter(id => opp.status.get(id) === "yes");
     const roster = going.length ? going : opp.participants;
@@ -13391,7 +13391,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     if (anyMinor && !isVenueAllAges(backup)) return false;
     const tz = opp.meetingTimeZone ?? this.cityTz();
     if (backup.hours.length > 0 && !isVenueOpenAt(backup, tz, nowMs, 60).open) return false;
-    const concurrentHeadcount = this.venueRuntimeCtx.concurrentHeadcountByVenue?.[backup.id] ?? 0;
+    const concurrentHeadcount = Math.max(0, (this.venueRuntimeCtx.concurrentHeadcountByVenue?.[backup.id] ?? 0) - (holdsRoster ? roster.length : 0));
     if (concurrentHeadcount + Math.max(1, roster.length) > backup.walkInGroupCapacity) return false;
     const parts = localParts(nowMs, tz);
     const isAfterDark = parts.hour >= 19 || parts.hour < 7;
@@ -13490,7 +13490,7 @@ export class ConsentNetwork implements NetworkUnderTest {
         : ALL_SEED_VENUES;
     const backup = this.venueForPivot(backupVenueId, pool.find(v => v.id === backupVenueId));
     const now = this.now();
-    if (!backup || !this.backupVenueEligible(opp, backup, now)) return false;
+    if (!backup || !this.backupVenueEligible(opp, backup, now, true)) return false;
     const going = opp.participants.filter(id => opp.status.get(id) === "yes");
     if (!going.length) return false;
     this.syncBookedVenue(opp, backup);
