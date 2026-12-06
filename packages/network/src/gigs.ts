@@ -119,8 +119,8 @@ const SKILL_HINTS: readonly [RegExp, string][] = [
   [/\bdesign(?:er)?\b/i, "design"],
 ];
 
-const START_GIG = /^\s*(?:please\s+)?(?:post(?:ing)?\s+(?:a\s+)?(?:new\s+)?gig\b|new\s+gig\b|gig\s+post(?:ing)?\s*:|(?:need|looking\s+for|seeking)\s+(?:a|an|\d+)\s+(?:freelance\s+)?(?:photographer|videographer|mover|movers|bartender|tutor|designer|developer|handyman|dj|event\s+staff|assistant)\b|hiring\s+(?:a\s+)?freelance\b)/i;
-const CLOSE_GIG = /^\s*(?:please\s+)?(?:close|take\s+down|remove|cancel)\s+(?:my|our|the)\s+(.*?)\bgig(?:\s+post(?:ing)?)?\b(?=\s*,?\s*(?:(?:please|thanks|thank\s+you)\b\s*)?[.!]*\s*$)/i;
+const START_GIG = /^\s*(?:(?:could|can|would)\s+you\s+(?:please\s+)?post\s+(?:a\s+)?(?:new\s+)?gig\b(?![^.!?\n]*\?)|(?:please\s*,?\s+)?(?:post(?:ing)?\s+(?:a\s+)?(?:new\s+)?gig\b|new\s+gig\b|gig\s+post(?:ing)?\s*:|(?:need|looking\s+for|seeking)\s+(?:a|an|\d+)\s+(?:freelance\s+)?(?:photographer|videographer|mover|movers|bartender|tutor|designer|developer|handyman|dj|event\s+staff|assistant)\b|hiring\s+(?:a\s+)?freelance\b))/i;
+const CLOSE_GIG = /^\s*(?:(?:could|can|would)\s+you\s+(?:please\s+)?|please\s*,?\s+)?(?:close|take\s+down|remove|cancel)\s+(?:my|our|the)\s+(.*?)\bgig(?:\s+post(?:ing)?)?\b(?=\s*,?\s*(?:(?:please|thanks|thank\s+you)\b\s*)?[.!]*\s*$)/i;
 
 export interface NaturalGigIntent {
   readonly side: "seeking" | "offering";
