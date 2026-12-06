@@ -1,4 +1,5 @@
 import { describe, expect, test } from "vitest";
+import { SimClock } from "../../core/src/clock.ts";
 import { BlooioClient } from "../src/blooio/client.ts";
 import { ChannelSendError } from "../src/types.ts";
 import { isAllowedMediaUrl, parseBlooioWebhook } from "../src/blooio/webhook.ts";
@@ -56,20 +57,46 @@ describe("Blooio inbound media URL SSRF guard", () => {
   });
 
   test("a 429 with an HTTP-date Retry-After is retryable, not blocked", async () => {
-    const retryAt = new Date(Date.now() + 120_000).toUTCString();
-    const client = new BlooioClient({
-      apiKey: "synthetic-test-key",
-      fetch: async () => new Response(JSON.stringify({ error: { code: "rate_limited", message: "slow down" } }), {
-        status: 429,
-        headers: { "content-type": "application/json", "retry-after": retryAt },
-      }),
-    });
-    const err = await client.send({ to: "+12125550101", text: "hi", idempotencyKey: "retry-after-date" }).catch((e: unknown) => e);
-    expect(err).toBeInstanceOf(ChannelSendError);
-    if (err instanceof ChannelSendError) {
-      expect(err.failure).toBe("retryable");
-      expect(err.retryAfterMs).toBeGreaterThan(100_000);
-      expect(err.retryAfterMs).toBeLessThanOrEqual(120_000);
+    const nowMs = Date.UTC(2026, 11, 6, 9, 0, 0);
+    const clock = new SimClock(nowMs);
+    const sendWith = async (retryAfter: string) => {
+      const client = new BlooioClient({
+        apiKey: "synthetic-test-key",
+        clock,
+        fetch: async () => new Response(JSON.stringify({ error: { code: "rate_limited", message: "slow down" } }), {
+          status: 429,
+          headers: { "content-type": "application/json", "retry-after": retryAfter },
+        }),
+      });
+      return client.send({ to: "+12125550101", text: "hi", idempotencyKey: `retry-after-${retryAfter}` }).catch((e: unknown) => e);
+    };
+
+    const future = await sendWith(new Date(nowMs + 120_000).toUTCString());
+    expect(future).toBeInstanceOf(ChannelSendError);
+    if (future instanceof ChannelSendError) {
+      expect(future.failure).toBe("retryable");
+      expect(future.retryAfterMs).toBe(120_000);
+    }
+
+    const past = await sendWith(new Date(nowMs - 10_000).toUTCString());
+    expect(past).toBeInstanceOf(ChannelSendError);
+    if (past instanceof ChannelSendError) {
+      expect(past.failure).toBe("retryable");
+      expect(past.retryAfterMs).toBe(0);
+    }
+
+    const asctime = await sendWith("Sun Dec  6 09:02:00 2026");
+    expect(asctime).toBeInstanceOf(ChannelSendError);
+    if (asctime instanceof ChannelSendError) {
+      expect(asctime.failure).toBe("retryable");
+      expect(asctime.retryAfterMs).toBe(120_000);
+    }
+
+    const invalid = await sendWith("foo 1 GMT");
+    expect(invalid).toBeInstanceOf(ChannelSendError);
+    if (invalid instanceof ChannelSendError) {
+      expect(invalid.failure).toBe("blocked");
+      expect(invalid.retryAfterMs).toBeUndefined();
     }
   });
 });
