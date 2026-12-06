@@ -135,6 +135,7 @@ import {
   handleWebhooksSinkRequest as handleOpsWebhooksSinkRequest,
   mintCfAccessJwt,
   rotateCfAccessKey,
+  summarizeCfAccessKeyring,
   type MockCfAccessMintOptions,
 } from "./services/ops.ts";
 import {
@@ -184,7 +185,9 @@ import {
   signTremendousPayload,
   signTwilioSignature,
   WebhookDispatcher,
+  type DispatchedWebhookResult,
 } from "./webhooks.ts";
+import type { ExternalDisposition, LivingWorldEngineOptions } from "./world/index.ts";
 
 export * from "./state.ts";
 export * from "./chaos.ts";
@@ -193,6 +196,7 @@ export * from "./webhooks.ts";
 export * from "./twin-fetch.ts";
 export * from "./twin-env.ts";
 export * from "./sim-mode.ts";
+export * from "./world/index.ts";
 export {
   getLayer2State,
   seedLayer2State,
@@ -260,6 +264,13 @@ export {
 };
 export { getCfAccessJwks, mintCfAccessJwt, rotateCfAccessKey, type MockCfAccessMintOptions };
 
+export interface LivingWorldWebhookTarget {
+  service: WebhookSubscription["service"];
+  url: string;
+  secret?: string;
+  events?: string[];
+}
+
 export interface MockServicesOptions {
   port?: number;
   hostname?: string;
@@ -272,6 +283,10 @@ export interface MockServicesOptions {
   webhookFetch?: typeof fetch;
   /** Test-only opt-in to keep raw Authorization header in legacy `/_mock/state/requests` (default: false — redacted via `redactHeaders`). */
   exposeRawAuthInCapturedRequests?: boolean;
+  /** Opt-in Living External World Engine options (strictly disabled by default). */
+  livingWorld?: LivingWorldEngineOptions & {
+    webhookTargets?: readonly LivingWorldWebhookTarget[];
+  };
 }
 
 export interface MockHandlerRuntime {
@@ -476,7 +491,7 @@ function summarizeServiceState(state: MockSessionState, service: string): Record
   if (service === "workers_ai" || service === "workers-ai") return summarizeWorkersAiState(state);
   if (service === "venues") return { ...summarizeVenuesState(state), layer2: summarizeLayer2State(state, "venues") };
   if (service === "cloud_auth" || service === "cloud-auth") return summarizeCloudAuthState(state);
-  if (service === "cf_access" || service === "cf-access") return summarizeCfAccessState(state);
+  if (service === "cf_access" || service === "cf-access") return summarizeCfAccessKeyring(state);
   if (service === "webhooks_sink" || service === "webhooks-sink") {
     return {
       ...summarizeWebhooksSinkState(state),
@@ -961,7 +976,22 @@ export function createMockHandler(opts: MockServicesOptions = {}): MockHandlerRu
     startMs: opts.startMs ?? DEFAULT_MOCK_EPOCH_MS,
     clock: opts.clock,
     s3Dir: opts.s3Dir,
+    livingWorld: opts.livingWorld,
   });
+  if (opts.livingWorld?.webhookTargets && opts.livingWorld.webhookTargets.length > 0) {
+    const defState = registry.session("default");
+    for (const target of opts.livingWorld.webhookTargets) {
+      const id = registry.nextId(defState, "wh_lw");
+      defState.webhooks.set(id, {
+        id,
+        service: target.service,
+        url: target.url,
+        secret: target.secret ?? "mock-webhook-secret",
+        events: target.events && target.events.length > 0 ? [...target.events] : ["*"],
+        active: true,
+      });
+    }
+  }
   const chaos = new ChaosEngine();
   const traffic = new TrafficLog(opts.maxTrafficEntries ?? 10_000);
   const webhooks = new WebhookDispatcher(registry.clock, opts.webhookFetch);
@@ -1482,6 +1512,268 @@ export function createMockHandler(opts: MockServicesOptions = {}): MockHandlerRu
       const payload = (body.payload && typeof body.payload === "object" ? body.payload : body) as Record<string, unknown>;
       const results = await webhooks.dispatch(ctx.state, service, eventType, payload);
       return jsonResponse({ ok: true, results });
+    }
+
+    if (path === "/_mock/world/enable" && req.method === "POST") {
+      const body = await parseJsonBody(req);
+      const cities = Array.isArray(body.cities)
+        ? body.cities
+            .map((c) => String(c).trim().toLowerCase())
+            .filter((c): c is SeedCity => c === "nyc" || c === "sf" || c === "la" || c === "chicago" || c === "miami")
+        : undefined;
+      const mode =
+        body.mode === "realtime" || body.mode === "accelerated" ? body.mode : undefined;
+      const config = ctx.state.livingWorld.enable({
+        ...(mode ? { mode } : {}),
+        ...(typeof body.seed === "number" && Number.isFinite(body.seed) ? { seed: Math.floor(body.seed) } : {}),
+        ...(typeof body.startMs === "number" && Number.isFinite(body.startMs) ? { startMs: body.startMs } : {}),
+        ...(cities && cities.length > 0 ? { cities } : {}),
+        ...(typeof body.timeScale === "number" && Number.isFinite(body.timeScale) ? { timeScale: body.timeScale } : {}),
+        ...(typeof body.autoConvertToSignup === "boolean" ? { autoConvertToSignup: body.autoConvertToSignup } : {}),
+        ...(typeof body.maxEventsPerDrain === "number" ? { maxEventsPerDrain: body.maxEventsPerDrain } : {}),
+      });
+      if (Array.isArray(body.webhookTargets)) {
+        for (const rawTarget of body.webhookTargets) {
+          if (!rawTarget || typeof rawTarget !== "object" || Array.isArray(rawTarget)) continue;
+          const t = rawTarget as Record<string, unknown>;
+          const svc = strField(t, "service") as WebhookSubscription["service"];
+          const targetUrl = strField(t, "url");
+          if (!svc || !targetUrl) continue;
+          const id = strField(t, "id") || registry.nextId(ctx.state, "wh_lw");
+          ctx.state.webhooks.set(id, {
+            id,
+            service: svc,
+            url: targetUrl,
+            secret: strField(t, "secret", "mock-webhook-secret"),
+            events: Array.isArray(t.events) ? t.events.map(String) : ["*"],
+            active: t.active !== false,
+          });
+        }
+      }
+      // Refresh Apollo cache so Unified ExternalWorldRegistry people are visible immediately
+      ctx.state.apollo.people.clear();
+      return jsonResponse({
+        ok: true,
+        config,
+        status: ctx.state.livingWorld.getStatus(registry.clock.now()),
+      });
+    }
+
+    if (path === "/_mock/world/disable" && req.method === "POST") {
+      const config = ctx.state.livingWorld.disable();
+      return jsonResponse({
+        ok: true,
+        config,
+        status: ctx.state.livingWorld.getStatus(registry.clock.now()),
+      });
+    }
+
+    if (path === "/_mock/world/status" && req.method === "GET") {
+      return jsonResponse({
+        ok: true,
+        ...ctx.state.livingWorld.getStatus(registry.clock.now()),
+      });
+    }
+
+    if (path === "/_mock/world/people" && req.method === "GET") {
+      const pop = ctx.state.livingWorld.getPopulation();
+      const cityRaw = (url.searchParams.get("city") ?? "").trim().toLowerCase();
+      const city =
+        cityRaw === "nyc" || cityRaw === "sf" || cityRaw === "la" || cityRaw === "chicago" || cityRaw === "miami"
+          ? cityRaw
+          : undefined;
+      const disp = (url.searchParams.get("disposition") ?? "").trim() as ExternalDisposition | "";
+      const q = (url.searchParams.get("q") ?? "").trim().toLowerCase();
+      const limit = Math.max(1, Math.min(500, Number(url.searchParams.get("limit") ?? "200") || 200));
+      let list = disp ? pop.listByDisposition(disp, city) : pop.listByCity(city);
+      if (q) {
+        list = list.filter((p) =>
+          `${p.id} ${p.name} ${p.city} ${p.disposition} ${p.linkedin.handle} ${p.apollo.email} ${p.apollo.phone}`
+            .toLowerCase()
+            .includes(q),
+        );
+      }
+      const people = list.slice(0, limit).map((p) => ({
+        id: p.id,
+        city: p.city,
+        neighborhood: p.neighborhood,
+        name: p.name,
+        age: p.age,
+        disposition: p.disposition,
+        primaryApp: p.primaryApp,
+        linkedin: { ...p.linkedin },
+        apollo: { ...p.apollo },
+        social: { ...p.social },
+        suppressed: p.suppressed,
+        ...(p.suppressedReason ? { suppressedReason: p.suppressedReason } : {}),
+        ...(p.convertedMemberId ? { convertedMemberId: p.convertedMemberId } : {}),
+        ...(p.bdVenue ? { bdVenue: { ...p.bdVenue } } : {}),
+        ...(p.vip ? { vip: { ...p.vip } } : {}),
+      }));
+      return jsonResponse({
+        ok: true,
+        total: list.length,
+        people,
+      });
+    }
+
+    if (path === "/_mock/world/tick" && req.method === "POST") {
+      const body = await parseJsonBody(req);
+      const advanceMsRaw = typeof body.advanceMs === "number" && Number.isFinite(body.advanceMs)
+        ? Math.max(0, Math.round(body.advanceMs))
+        : typeof body.hours === "number" && Number.isFinite(body.hours)
+          ? Math.max(0, Math.round(body.hours * 3_600_000))
+          : 0;
+      if (advanceMsRaw > 0 && body.advanceClock !== false) {
+        registry.clock.advance(advanceMsRaw);
+      }
+      const nowMs = registry.clock.now();
+      const summary = ctx.state.livingWorld.drainDue(nowMs);
+      const pop = ctx.state.livingWorld.getPopulation();
+      const l2 = getLayer2State(ctx.state);
+
+      // 1. Sync LinkedIn invitation & connection state from world population
+      for (const inv of ctx.state.linkedinInvitations.values()) {
+        const invHandle = inv.handle ?? inv.toHandle ?? "";
+        const invInvitee = inv.invitee ?? (invHandle ? `urn:li:person:${invHandle}` : "");
+        const person =
+          (invHandle ? pop.resolveByAnyIdentifier(invHandle) : undefined) ??
+          (invInvitee ? pop.resolveByAnyIdentifier(invInvitee) : undefined);
+        if (person && person.linkedin.connectionStatus !== "none") {
+          inv.status = person.linkedin.connectionStatus;
+          if (person.linkedin.respondedAtMs) {
+            inv.updatedAtMs = Math.max(inv.updatedAtMs, person.linkedin.respondedAtMs);
+          }
+          if (inv.status === "accepted" && invHandle) {
+            ctx.state.linkedinConnections.set(invHandle, {
+              id: inv.id,
+              handle: invHandle,
+              invitee: invInvitee,
+              status: "accepted",
+              updatedAtMs: inv.updatedAtMs,
+            });
+          }
+        }
+      }
+
+      // 2. Mirror Gmail inbox rows & email replies/bounces into gmailWeb + emailMessages
+      for (const row of summary.gmailInboxRows) {
+        const rowId = registry.nextId(ctx.state, "gmr");
+        ctx.state.gmailWeb.rows.push({
+          id: rowId,
+          bucket: row.bucket,
+          fromEmail: row.fromEmail,
+          fromName: row.fromName,
+          subject: row.subject,
+          snippet: row.snippet,
+          threadId: row.threadId ?? registry.nextId(ctx.state, "thr"),
+          receivedLabel: new Date(row.atMs).toUTCString(),
+          ...(row.bouncedRecipient ? { bouncedRecipient: row.bouncedRecipient } : {}),
+          kind: row.kind,
+          createdAtMs: row.atMs,
+        });
+        const emlId = registry.nextId(ctx.state, "lw_eml");
+        ctx.state.emailMessages.set(emlId, {
+          id: emlId,
+          provider: "resend",
+          from: row.fromEmail,
+          to: ["ops@ntwrk.party"],
+          subject: row.subject,
+          text: row.snippet,
+          status: row.kind === "bounce" ? "bounced" : row.kind === "stop" ? "unsubscribed" : "delivered",
+          opened: true,
+          clicked: false,
+          createdAtMs: row.atMs,
+        });
+      }
+
+      // 3. Apply per-surface twin state mutations & dispatch real signed HTTP webhooks
+      const dispatchedWebhooks: DispatchedWebhookResult[] = [];
+      for (const em of summary.webhooks) {
+        if (
+          SOCIAL_PLATFORMS.includes(em.service as SocialPlatform) &&
+          (em.eventType === "dm_reply" || em.eventType === "stop" || em.eventType === "spam_report") &&
+          typeof em.payload.body === "string"
+        ) {
+          const senderHandle =
+            typeof em.payload.senderHandle === "string"
+              ? em.payload.senderHandle
+              : typeof em.payload.from_handle === "string"
+                ? em.payload.from_handle
+                : em.personId;
+          ctx.state.socialDms.push({
+            id: registry.nextId(ctx.state, `${em.service}_in`),
+            platform: em.service as SocialPlatform,
+            fromHandle: senderHandle,
+            toHandle: "ntwrk_official",
+            text: em.payload.body,
+            createdAtMs: em.atMs,
+            delivered: true,
+          });
+        } else if (em.service === "dating") {
+          const matchId = typeof em.payload.matchId === "string" ? em.payload.matchId : "";
+          const match = matchId ? l2.datingMatches.get(matchId) : undefined;
+          if (match) {
+            if (em.eventType === "message.received" && typeof em.payload.text === "string") {
+              match.messages.push({
+                id: registry.nextId(ctx.state, "dmsg"),
+                sender: "prospect",
+                text: em.payload.text,
+                sentAtMs: em.atMs,
+              });
+            } else if (em.eventType === "match.reported") {
+              l2.datingMatches.set(matchId, { ...match, reported: true });
+            } else if (em.eventType === "match.expired") {
+              l2.datingMatches.set(matchId, { ...match, unmatched: true });
+            }
+          }
+        } else if (em.service === "twilio" && em.format === "form" && em.formParams) {
+          const fromPhone = em.formParams.From ?? "";
+          const smsBody = em.formParams.Body ?? "";
+          if (fromPhone && (em.formParams.OptOutType === "STOP" || /^\s*(stop|unsubscribe|cancel|end|quit)\b/i.test(smsBody))) {
+            ctx.state.twilioOptedOut.add(fromPhone);
+          }
+          if (smsBody) {
+            ctx.state.twilioMessages.push({
+              sid: em.formParams.MessageSid ?? registry.nextId(ctx.state, "SM"),
+              account_sid: em.formParams.AccountSid ?? "ACmock",
+              from: fromPhone,
+              to: em.formParams.To ?? "+14155550100",
+              body: smsBody,
+              direction: "inbound",
+              status: "received",
+              date_created: new Date(em.atMs).toUTCString(),
+            });
+          }
+        } else if (em.service === "dub" && em.eventType === "link.clicked") {
+          const slug = typeof em.payload.key === "string" ? em.payload.key : typeof em.payload.slug === "string" ? em.payload.slug : "";
+          const linkId = slug ? ctx.state.dubBySlug.get(slug) : undefined;
+          const link = linkId ? ctx.state.dubLinks.get(linkId) : undefined;
+          if (link) {
+            link.clicks += 1;
+            link.updatedAtMs = em.atMs;
+          }
+        }
+
+        const results =
+          em.format === "form"
+            ? await webhooks.dispatchForm(
+                ctx.state,
+                em.service,
+                em.eventType,
+                em.formParams ?? {},
+                em.callbackUrl,
+              )
+            : await webhooks.dispatch(ctx.state, em.service, em.eventType, em.payload);
+        for (const r of results) dispatchedWebhooks.push(r);
+      }
+
+      return jsonResponse({
+        ok: true,
+        ...summary,
+        iso: registry.clock.iso(),
+        dispatchedWebhooks,
+      });
     }
 
     if (path === "/_mock/tick" && req.method === "POST") {

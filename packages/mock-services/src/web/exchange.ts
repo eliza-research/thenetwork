@@ -182,7 +182,7 @@ export async function handleExchangeWeb(
   }
 
   // ── Listing Detail + Inquiry / Reply Form (/item/:id or /:city/:clCode/:id)
-  const itemMatch = /^(?:item\/([^/]+)|(?:nyc|sf|la)\/[^/]+\/([^/]+))$/.exec(sub);
+  const itemMatch = /^(?:item\/([^/]+)|(?:nyc|sf|la|chicago|miami)\/[^/]+\/([^/]+))$/.exec(sub);
   if (itemMatch) {
     const id = decodeURIComponent(itemMatch[1] || itemMatch[2]!);
     const listing = l2.exchangeListings.get(id);
@@ -307,6 +307,8 @@ export async function handleExchangeWeb(
               <option value="nyc"${city === "nyc" ? " selected" : ""}>NYC</option>
               <option value="sf"${city === "sf" ? " selected" : ""}>SF</option>
               <option value="la"${city === "la" ? " selected" : ""}>LA</option>
+              <option value="chicago"${city === "chicago" ? " selected" : ""}>Chicago</option>
+              <option value="miami"${city === "miami" ? " selected" : ""}>Miami</option>
             </select></label>
             <label>Max price (USD) <input name="maxPrice" type="number" value="${maxPriceDollars || ""}" /></label>
             <label><input type="checkbox" name="noFee" value="true"${noFee ? " checked" : ""} /> No fee only</label>

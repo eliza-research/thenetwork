@@ -1,6 +1,7 @@
 import type { RateLimitConfig } from "../chaos.ts";
 import { jsonResponse, parseFormBody, parseJsonBody, strField, type ServiceContext, type ServiceResult } from "../http-helpers.ts";
 import type { LinkedInInvitationRecord, SocialAccountState, SocialPlatform, SocialPostRecord } from "../state.ts";
+import { normalizeLinkedInSlug } from "../world/population.ts";
 import { getCitizensRegistry, onCitizenOutboundTouch, resolveCitizen, triggerCitizenEvent } from "./citizens.ts";
 
 const PLATFORM_RATE_LIMITS: Record<SocialPlatform, RateLimitConfig> = {
@@ -581,6 +582,15 @@ export async function handleSocialRequest(
         delivered: !accountGuard.shadowbanned,
         requestStatus: reqStatus,
       });
+      if (ctx.state.livingWorld.isEnabled() && !accountGuard.shadowbanned) {
+        ctx.state.livingWorld.onSocialDm({
+          platform: "x",
+          toHandle,
+          text,
+          campaignId: strField(body, "campaignId") || undefined,
+          nowMs,
+        });
+      }
       if (targetCitizen && !accountGuard.shadowbanned) {
         onCitizenOutboundTouch(ctx, {
           surface: "social_dm",
@@ -706,17 +716,27 @@ export async function handleSocialRequest(
       const recipientStr = typeof recipient === "string" ? recipient : "ig_recipient";
       const msgObj = body.message as Record<string, unknown> | undefined;
       const text = strField(msgObj ?? body, "text");
+      const toHandle = typeof recipient === "string" ? recipient : "ig_recipient";
       const dmId = ctx.registry.nextId(ctx.state, "ig_dm");
       const citizen = resolveCitizen(ctx.state, { platform: "instagram", handle: recipientStr, citizenId: recipientStr });
       ctx.state.socialDms.push({
         id: dmId,
         platform: "instagram",
         fromHandle: acc.handle,
-        toHandle: citizen?.identities.igHandle ?? recipientStr,
+        toHandle: citizen?.identities.igHandle ?? toHandle,
         text,
         createdAtMs: nowMs,
         delivered: !accountGuard.shadowbanned,
       });
+      if (ctx.state.livingWorld.isEnabled() && !accountGuard.shadowbanned) {
+        ctx.state.livingWorld.onSocialDm({
+          platform: "instagram",
+          toHandle,
+          text,
+          campaignId: strField(body, "campaignId") || undefined,
+          nowMs,
+        });
+      }
       if (citizen && !accountGuard.shadowbanned) {
         onCitizenOutboundTouch(ctx, {
           surface: "social_dm",
@@ -839,6 +859,30 @@ export async function handleSocialRequest(
       }
       return { service: "tiktok", response: jsonResponse({ data: { comment_id: replyId }, error: { code: "ok", message: "" } }, 200, rateHeaders), rateLimit: rateMeta };
     }
+    if (req.method === "POST" && (subPath === "/v2/direct/message/send" || subPath === "/v2/dm/send")) {
+      const toHandle = strField(body, "recipient_open_id") || strField(body, "to_handle") || strField(body, "to", "tt_recipient");
+      const text = strField(body, "text") || strField(body, "message");
+      const dmId = ctx.registry.nextId(ctx.state, "tt_dm");
+      ctx.state.socialDms.push({
+        id: dmId,
+        platform: "tiktok",
+        fromHandle: acc.handle,
+        toHandle,
+        text,
+        createdAtMs: nowMs,
+        delivered: !accountGuard.shadowbanned,
+      });
+      if (ctx.state.livingWorld.isEnabled() && !accountGuard.shadowbanned) {
+        ctx.state.livingWorld.onSocialDm({
+          platform: "tiktok",
+          toHandle,
+          text,
+          campaignId: strField(body, "campaignId") || undefined,
+          nowMs,
+        });
+      }
+      return { service: "tiktok", response: jsonResponse({ data: { message_id: dmId }, error: { code: "ok", message: "" } }, 200, rateHeaders), rateLimit: rateMeta };
+    }
   }
 
   if (platform === "reddit") {
@@ -902,6 +946,15 @@ export async function handleSocialRequest(
       const dmId = ctx.registry.nextId(ctx.state, "rd_dm");
       const citizen = resolveCitizen(ctx.state, { platform: "reddit", handle: to, citizenId: to });
       ctx.state.socialDms.push({ id: dmId, platform: "reddit", fromHandle: acc.handle, toHandle: citizen?.identities.redditHandle ?? to, text, createdAtMs: nowMs, delivered: !accountGuard.shadowbanned });
+      if (ctx.state.livingWorld.isEnabled() && !accountGuard.shadowbanned) {
+        ctx.state.livingWorld.onSocialDm({
+          platform: "reddit",
+          toHandle: to,
+          text,
+          campaignId: strField(body, "campaignId") || undefined,
+          nowMs,
+        });
+      }
       if (citizen && !accountGuard.shadowbanned) {
         onCitizenOutboundTouch(ctx, {
           surface: "social_dm",
@@ -1042,18 +1095,39 @@ export async function handleSocialRequest(
         };
       }
       const invId = ctx.registry.nextId(ctx.state, "li_inv");
-      const toHandle = citizen?.identities.linkedinHandle ?? rawTarget.replace(/^@/, "");
+      const pop = ctx.state.livingWorld.getPopulation();
+      const matchedPerson = pop.resolveByAnyIdentifier(rawTarget) ?? pop.resolveByAnyIdentifier(strField(body, "handle"));
+      const toHandle =
+        citizen?.identities.linkedinHandle ??
+        matchedPerson?.linkedin.handle ??
+        normalizeLinkedInSlug(rawTarget.replace(/^@/, ""));
+      const invitee = strField(body, "invitee") || matchedPerson?.linkedin.urn || `urn:li:person:${toHandle}`;
+      const campaignId = strField(body, "campaignId") || undefined;
       const inv: LinkedInInvitationRecord = {
         id: invId,
         fromHandle: acc.handle,
         toHandle,
+        handle: toHandle,
+        invitee,
         ...(citizen ? { toCitizenId: citizen.citizenId } : {}),
         note,
+        ...(note ? { message: note } : {}),
+        ...(campaignId ? { campaignId } : {}),
         status: "pending",
         createdAtMs: nowMs,
         updatedAtMs: nowMs,
       };
       ctx.state.linkedinInvitations.set(invId, inv);
+      if (ctx.state.livingWorld.isEnabled() && !accountGuard.shadowbanned) {
+        ctx.state.livingWorld.onLinkedInInvite({
+          invitee,
+          handle: toHandle,
+          message: note || undefined,
+          invitationId: invId,
+          campaignId,
+          nowMs,
+        });
+      }
       if (citizen) {
         citizen.state.linkedinConnection = "pending";
         onCitizenOutboundTouch(ctx, {
@@ -1070,28 +1144,56 @@ export async function handleSocialRequest(
         response: jsonResponse(
           {
             id: inv.id,
+            invitee,
+            handle: toHandle,
             status: inv.status,
-            toHandle: inv.toHandle,
+            toHandle,
             toCitizenId: inv.toCitizenId ?? null,
             linkedinConnection: citizen?.state.linkedinConnection ?? "pending",
+            createdAt: new Date(nowMs).toISOString(),
             invitation: inv,
           },
           201,
-          rateHeaders,
+          { ...rateHeaders, "x-restli-id": inv.id },
         ),
-        requestSummary: { toHandle, hasNote: note.length > 0 },
-        responseSummary: { id: inv.id, status: inv.status },
+        requestSummary: { toHandle, invitee, hasNote: note.length > 0 },
+        responseSummary: { id: inv.id, handle: toHandle, status: inv.status },
         rateLimit: rateMeta,
+        chaosApplied: accountGuard.chaosRuleId,
       };
     }
-    if (req.method === "GET" && subPath === "/v2/invitations") {
+    if (req.method === "GET" && (subPath === "/v2/invitations" || subPath === "/rest/invitations")) {
+      const pop = ctx.state.livingWorld.getPopulation();
       const statusFilter = (url.searchParams.get("status") ?? "").trim().toLowerCase();
-      const elements = [...ctx.state.linkedinInvitations.values()].filter(
-        (inv) => !statusFilter || inv.status === statusFilter,
-      );
+      const handleFilter = normalizeLinkedInSlug(url.searchParams.get("handle") ?? "");
+      const elements = [...ctx.state.linkedinInvitations.values()]
+        .map((inv) => {
+          const invHandle = inv.handle ?? inv.toHandle ?? "";
+          const invInvitee = inv.invitee ?? (invHandle ? `urn:li:person:${invHandle}` : "");
+          const person = pop.resolveByAnyIdentifier(invHandle) ?? pop.resolveByAnyIdentifier(invInvitee);
+          if (ctx.state.livingWorld.isEnabled() && person && person.linkedin.connectionStatus !== "none") {
+            inv.status = person.linkedin.connectionStatus;
+            if (person.linkedin.respondedAtMs) {
+              inv.updatedAtMs = Math.max(inv.updatedAtMs, person.linkedin.respondedAtMs);
+            }
+          }
+          return {
+            ...inv,
+            handle: invHandle,
+            invitee: invInvitee,
+            createdAt: new Date(inv.createdAtMs).toISOString(),
+            updatedAt: new Date(inv.updatedAtMs).toISOString(),
+          };
+        })
+        .filter(
+          (el) =>
+            (!statusFilter || el.status === statusFilter) &&
+            (!handleFilter || normalizeLinkedInSlug(el.handle) === handleFilter),
+        );
       return {
         service: "linkedin",
         response: jsonResponse({ elements, total: elements.length }, 200, rateHeaders),
+        responseSummary: { count: elements.length },
         rateLimit: rateMeta,
       };
     }
@@ -1152,7 +1254,7 @@ export async function handleSocialRequest(
       inv.updatedAtMs = nowMs;
       return { service: "linkedin", response: jsonResponse({ ok: true, id: inv.id, status: inv.status, invitation: inv }, 200, rateHeaders), rateLimit: rateMeta };
     }
-    if (req.method === "GET" && subPath === "/v2/connections") {
+    if (req.method === "GET" && (subPath === "/v2/connections" || subPath === "/rest/connections")) {
       const target = (url.searchParams.get("target") ?? "").trim();
       if (target) {
         const c = resolveCitizen(ctx.state, { citizenId: target, linkedinHandle: target, linkedinUrl: target, email: target });
@@ -1167,25 +1269,60 @@ export async function handleSocialRequest(
           rateLimit: rateMeta,
         };
       }
+      const pop = ctx.state.livingWorld.getPopulation();
+      const byHandle = new Map<string, Record<string, unknown>>();
       const reg = getCitizensRegistry(ctx.state);
-      const elements = [...reg.citizens.values()]
-        .filter((c) => c.state.linkedinConnection === "1st")
-        .map((c) => ({
-          citizenId: c.citizenId,
-          handle: c.identities.linkedinHandle,
-          linkedinUrl: c.identities.linkedinUrl,
-          name: c.name,
-          role: c.role,
-          company: c.company,
-          status: "1st",
-        }));
+      for (const c of reg.citizens.values()) {
+        if (c.state.linkedinConnection === "1st") {
+          byHandle.set(c.identities.linkedinHandle, {
+            citizenId: c.citizenId,
+            handle: c.identities.linkedinHandle,
+            linkedinUrl: c.identities.linkedinUrl,
+            name: c.name,
+            role: c.role,
+            company: c.company,
+            status: "1st",
+          });
+        }
+      }
+      for (const conn of ctx.state.linkedinConnections.values()) {
+        if (!byHandle.has(conn.handle)) {
+          byHandle.set(conn.handle, {
+            id: conn.id,
+            handle: conn.handle,
+            invitee: conn.invitee,
+            status: "accepted",
+            updatedAt: new Date(conn.updatedAtMs).toISOString(),
+          });
+        }
+      }
+      for (const inv of ctx.state.linkedinInvitations.values()) {
+        const invHandle = inv.handle ?? inv.toHandle ?? "";
+        const invInvitee = inv.invitee ?? (invHandle ? `urn:li:person:${invHandle}` : "");
+        const person = pop.resolveByAnyIdentifier(invHandle) ?? pop.resolveByAnyIdentifier(invInvitee);
+        if (ctx.state.livingWorld.isEnabled() && person && person.linkedin.connectionStatus !== "none") {
+          inv.status = person.linkedin.connectionStatus;
+          if (person.linkedin.respondedAtMs) inv.updatedAtMs = Math.max(inv.updatedAtMs, person.linkedin.respondedAtMs);
+        }
+        if (inv.status === "accepted" && invHandle && !byHandle.has(invHandle)) {
+          byHandle.set(invHandle, {
+            id: inv.id,
+            handle: invHandle,
+            invitee: invInvitee,
+            status: "accepted",
+            updatedAt: new Date(inv.updatedAtMs).toISOString(),
+          });
+        }
+      }
+      const elements = [...byHandle.values()];
       return {
         service: "linkedin",
         response: jsonResponse({ elements, total: elements.length }, 200, rateHeaders),
+        responseSummary: { count: elements.length },
         rateLimit: rateMeta,
       };
     }
-    if (req.method === "POST" && (subPath === "/v2/rest/posts" || subPath === "/rest/posts")) {
+    if (req.method === "POST" && (subPath === "/v2/rest/posts" || subPath === "/rest/posts" || subPath === "/v2/ugcPosts")) {
       const text = strField(body, "commentary") || strField(body, "text");
       const post = createPost(ctx, "linkedin", acc, text, accountGuard.shadowbanned, accountGuard.reachMultiplier);
       const urn = `urn:li:share:${post.id}`;
@@ -1197,12 +1334,39 @@ export async function handleSocialRequest(
         chaosApplied: accountGuard.chaosRuleId,
       };
     }
+    if (req.method === "GET" && subPath === "/v2/messages") {
+      const withFilter = normalizeLinkedInSlug(url.searchParams.get("with") ?? url.searchParams.get("handle") ?? "");
+      const elements = ctx.state.socialDms
+        .filter((d) => d.platform === "linkedin")
+        .filter(
+          (d) =>
+            !withFilter ||
+            normalizeLinkedInSlug(d.fromHandle) === withFilter ||
+            normalizeLinkedInSlug(d.toHandle) === withFilter,
+        )
+        .map((d) => ({
+          id: d.id,
+          fromHandle: d.fromHandle,
+          toHandle: d.toHandle,
+          body: d.text,
+          text: d.text,
+          delivered: d.delivered,
+          createdAt: new Date(d.createdAtMs).toISOString(),
+        }));
+      return {
+        service: "linkedin",
+        response: jsonResponse({ elements }, 200, rateHeaders),
+        responseSummary: { count: elements.length },
+        rateLimit: rateMeta,
+      };
+    }
     if (req.method === "POST" && subPath === "/v2/messages") {
       const rawRecipients = Array.isArray(body.recipients)
         ? body.recipients.map((r) => (typeof r === "string" ? r : strField(r as Record<string, unknown>, "urn") || strField(r as Record<string, unknown>, "id"))).filter(Boolean)
         : [];
-      const recipients = rawRecipients.length > 0 ? rawRecipients : [strField(body, "recipient") || "li_member"];
+      const recipients = rawRecipients.length > 0 ? rawRecipients : [strField(body, "recipient") || strField(body, "handle") || "li_member"];
       const text = strField(body, "body") || strField(body, "text");
+      const campaignId = strField(body, "campaignId") || undefined;
       const isInmail = body.inmail === true || strField(body, "messageType").toUpperCase() === "INMAIL";
       const dmIds: string[] = [];
       for (const to of recipients) {
@@ -1260,6 +1424,14 @@ export async function handleSocialRequest(
           delivered: !accountGuard.shadowbanned,
           ...(isInmail ? { inmail: true } : {}),
         });
+        if (ctx.state.livingWorld.isEnabled() && !accountGuard.shadowbanned) {
+          ctx.state.livingWorld.onLinkedInDm({
+            toHandle: to,
+            text,
+            campaignId,
+            nowMs,
+          });
+        }
         if (citizen && !accountGuard.shadowbanned) {
           onCitizenOutboundTouch(ctx, {
             surface: "linkedin_dm",
@@ -1342,6 +1514,15 @@ export async function handleSocialRequest(
             createdAtMs: nowMs,
             delivered: !accountGuard.shadowbanned,
           });
+          if (ctx.state.livingWorld.isEnabled() && !accountGuard.shadowbanned) {
+            ctx.state.livingWorld.onSocialDm({
+              platform: "discord",
+              toHandle: recipientId,
+              text: content,
+              campaignId: strField(body, "campaignId") || undefined,
+              nowMs,
+            });
+          }
           if (citizen && !accountGuard.shadowbanned) {
             onCitizenOutboundTouch(ctx, {
               surface: "social_dm",
@@ -1361,10 +1542,43 @@ export async function handleSocialRequest(
         };
       }
       if (req.method === "GET") {
-        const msgs = [...ctx.state.socialPosts.values()]
-          .filter((p) => p.platform === "discord" && p.channelOrSubreddit === channelId)
-          .slice(-50)
-          .map((p) => ({ id: p.id, channel_id: channelId, content: p.text, timestamp: new Date(p.createdAtMs).toISOString() }));
+        const dmChan = ctx.state.socialDmChannels.get(channelId);
+        const dmTarget = dmChan?.recipientId ?? (channelId.startsWith("dm_") ? channelId.slice(3) : undefined);
+        const seen = new Set<string>();
+        const combined: Array<{ id: string; channel_id: string; content: string; author?: string; createdAtMs: number; timestamp: string }> = [];
+        for (const p of ctx.state.socialPosts.values()) {
+          if (p.platform === "discord" && p.channelOrSubreddit === channelId) {
+            seen.add(p.id);
+            combined.push({
+              id: p.id,
+              channel_id: channelId,
+              content: p.text,
+              author: p.authorHandle,
+              createdAtMs: p.createdAtMs,
+              timestamp: new Date(p.createdAtMs).toISOString(),
+            });
+          }
+        }
+        for (const d of ctx.state.socialDms) {
+          if (d.platform !== "discord" || seen.has(d.id)) continue;
+          const matchesChannel =
+            d.toHandle === channelId ||
+            d.fromHandle === channelId ||
+            (dmTarget !== undefined && (d.fromHandle === dmTarget || d.toHandle === dmTarget));
+          if (matchesChannel) {
+            seen.add(d.id);
+            combined.push({
+              id: d.id,
+              channel_id: channelId,
+              content: d.text,
+              author: d.fromHandle,
+              createdAtMs: d.createdAtMs,
+              timestamp: new Date(d.createdAtMs).toISOString(),
+            });
+          }
+        }
+        combined.sort((a, b) => a.createdAtMs - b.createdAtMs);
+        const msgs = combined.slice(-50).map(({ createdAtMs: _ts, ...rest }) => rest);
         return { service: "discord", response: jsonResponse(msgs, 200, rateHeaders), rateLimit: rateMeta };
       }
     }
@@ -1387,7 +1601,15 @@ export async function handleSocialRequest(
   }
 
   if (platform === "youtube_shorts") {
-    if (req.method === "POST" && (subPath === "/v3/videos" || subPath === "/videos" || subPath === "/publish")) {
+    if (
+      req.method === "POST" &&
+      (subPath === "/v3/videos" ||
+        subPath === "/videos" ||
+        subPath === "/publish" ||
+        subPath === "/shorts" ||
+        subPath === "/youtube/v3/videos" ||
+        subPath === "/upload/youtube/v3/videos")
+    ) {
       const snippet =
         body.snippet && typeof body.snippet === "object" && !Array.isArray(body.snippet)
           ? (body.snippet as Record<string, unknown>)
@@ -1421,7 +1643,10 @@ export async function handleSocialRequest(
         chaosApplied: accountGuard.chaosRuleId,
       };
     }
-    if (req.method === "GET" && (subPath === "/v3/videos" || subPath === "/videos")) {
+    if (
+      req.method === "GET" &&
+      (subPath === "/v3/videos" || subPath === "/videos" || subPath === "/shorts" || subPath === "/youtube/v3/videos")
+    ) {
       const items = [...ctx.state.socialPosts.values()]
         .filter((p) => p.platform === "youtube_shorts")
         .map((p) => ({

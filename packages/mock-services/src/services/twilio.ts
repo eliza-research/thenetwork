@@ -154,6 +154,12 @@ export async function triggerTwilioInboundSms(
   const to = input.to ?? "+14155550100";
   const accountSid = input.accountSid ?? "ACmock";
   const optOut = /^\s*(stop|unsubscribe|cancel|end|quit)\b/i.test(input.body);
+  const optIn = /^\s*(start|unstop|yes)\b/i.test(input.body);
+  if (optOut) {
+    ctx.state.twilioOptedOut.add(input.from);
+  } else if (optIn) {
+    ctx.state.twilioOptedOut.delete(input.from);
+  }
 
   ctx.state.twilioMessages.push({
     sid,
@@ -464,7 +470,14 @@ export async function handleTwilioRequest(
   const lookupMatch = /^\/twilio\/lookups\/v2\/PhoneNumbers\/([^/]+)$/.exec(path);
   if (req.method === "GET" && lookupMatch) {
     const phone = decodeURIComponent(lookupMatch[1]!);
-    const info = classifyPhoneLine(phone);
+    const worldPerson = ctx.state.livingWorld.getPopulation().resolveByAnyIdentifier(phone);
+    const info = worldPerson
+      ? {
+          lineType: worldPerson.apollo.phoneLineType,
+          carrierName: worldPerson.apollo.carrierName,
+          riskScore: worldPerson.apollo.smsPumpingRiskScore,
+        }
+      : classifyPhoneLine(phone);
     const body = {
       phone_number: phone,
       valid: /^\+[1-9]\d{6,14}$/.test(phone),
@@ -498,6 +511,24 @@ export async function handleTwilioRequest(
     if (!to || !from) {
       return { service: "twilio", response: jsonResponse({ code: 21211, message: "To and From are required" }, 400, headers), rateLimit: rateMeta };
     }
+    if (ctx.state.twilioOptedOut.has(to)) {
+      return {
+        service: "twilio",
+        response: jsonResponse(
+          {
+            code: 21610,
+            message: "Attempt to send to unsubscribed recipient",
+            more_info: "https://www.twilio.com/docs/errors/21610",
+            status: 400,
+          },
+          400,
+          headers,
+        ),
+        requestSummary: { to, from, optedOut: true },
+        responseSummary: { code: 21610 },
+        rateLimit: rateMeta,
+      };
+    }
     const sid = ctx.registry.nextId(ctx.state, "SM");
     const rec = {
       sid,
@@ -506,7 +537,7 @@ export async function handleTwilioRequest(
       from,
       body: bodyText,
       direction: "outbound-api",
-      status: "queued",
+      status: form.StatusCallback ? "delivered" : "queued",
       ...(form.StatusCallback ? { status_callback: form.StatusCallback } : {}),
       date_created: new Date(nowMs).toUTCString(),
     };
@@ -521,12 +552,22 @@ export async function handleTwilioRequest(
           MessageSid: sid,
           AccountSid: msgMatch[1] ?? "ACmock",
           MessageStatus: "delivered",
+          SmsStatus: "delivered",
           To: to,
           From: from,
         },
         form.StatusCallback,
       );
       for (const d of deliveries) webhookIds.push(d.deliveryId);
+    }
+    if (ctx.state.livingWorld.isEnabled()) {
+      ctx.state.livingWorld.onTwilioSmsSent({
+        messageSid: sid,
+        to,
+        from,
+        body: bodyText,
+        nowMs,
+      });
     }
     onCitizenOutboundTouch(ctx, {
       surface: "twilio_sms",
@@ -537,7 +578,7 @@ export async function handleTwilioRequest(
       service: "twilio",
       response: jsonResponse(rec, 201, headers),
       requestSummary: { to, from, bodyLen: bodyText.length },
-      responseSummary: { sid, status: "queued" },
+      responseSummary: { sid, status: rec.status },
       rateLimit: rateMeta,
       ...(webhookIds.length ? { webhookTriggered: webhookIds } : {}),
     };
@@ -579,6 +620,17 @@ export async function handleTwilioRequest(
       date_created: new Date(nowMs).toUTCString(),
     };
     ctx.state.twilioCalls.push(rec);
+    if (ctx.state.livingWorld.isEnabled()) {
+      ctx.state.livingWorld.onTwilioVoiceCall({
+        callSid: sid,
+        to,
+        from,
+        dealId: form.DealId || undefined,
+        expectedPin: form.ExpectedPin || undefined,
+        callbackUrl: gather.action || form.StatusCallback || undefined,
+        nowMs,
+      });
+    }
     const webhookIds: string[] = [];
     if (form.StatusCallback) {
       const deliveries = await ctx.webhooks.dispatchForm(

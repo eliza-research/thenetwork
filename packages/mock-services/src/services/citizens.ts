@@ -1465,7 +1465,8 @@ export async function triggerCitizenEvent(
   const resolveInvitation = () => {
     if (input.invitationId) return ctx.state.linkedinInvitations.get(input.invitationId);
     for (const inv of ctx.state.linkedinInvitations.values()) {
-      if (inv.toCitizenId === citizen.citizenId || normalizeHandle(inv.toHandle) === citizen.identities.linkedinHandle) {
+      const invToHandle = inv.toHandle ?? inv.handle ?? "";
+      if (inv.toCitizenId === citizen.citizenId || (invToHandle && normalizeHandle(invToHandle) === citizen.identities.linkedinHandle)) {
         return inv;
       }
     }

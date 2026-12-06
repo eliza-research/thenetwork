@@ -721,6 +721,19 @@ export async function handleGmailWebRequest(
       receivedLabel: new Date(nowMs).toUTCString(),
       createdAtMs: nowMs,
     });
+    if (ctx.state.livingWorld.isEnabled()) {
+      for (const recipient of to) {
+        ctx.state.livingWorld.onEmailSent({
+          provider: "gmail_web",
+          to: recipient,
+          from: account,
+          subject,
+          text: bodyText || bodyHtml || subject,
+          emailId: threadId,
+          nowMs,
+        });
+      }
+    }
     const webhookIds: string[] = [];
     for (const addr of to) {
       const citizen = resolveCitizen(ctx.state, { email: addr });

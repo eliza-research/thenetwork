@@ -68,6 +68,22 @@ const PERSONA_SPECS: readonly PersonaSeedSpec[] = [
   { city: "la", neighborhood: "Koreatown", firstName: "Daniel", lastName: "Shin", age: 28, gender: "man", role: "Full-Stack Engineer", archetype: "builder", company: "Marigold AI", tags: ["skill:typescript", "interest:cooking"] },
   { city: "la", neighborhood: "Pasadena", firstName: "Farah", lastName: "Nasser", age: 33, gender: "woman", role: "Research Scientist", archetype: "researcher", tags: ["skill:robotics", "interest:hiking"], redLines: { halal: true } },
   { city: "la", neighborhood: "Mid-City", firstName: "Gabe", lastName: "Ross", age: 27, gender: "man", role: "Event Photographer", archetype: "creator", tags: ["art_type:photography", "interest:board_games"] },
+
+  // Chicago (6)
+  { city: "chicago", neighborhood: "West Loop", firstName: "Samir", lastName: "Patel", age: 32, gender: "man", role: "Staff Platform Engineer", archetype: "cofounder", company: "Lakefront Clearing", tags: ["skill:distributed_systems", "interest:coffee"] },
+  { city: "chicago", neighborhood: "Logan Square", firstName: "Hannah", lastName: "Brooks", age: 29, gender: "woman", role: "Community Director", archetype: "community_host", company: "Logan Square Hearth", tags: ["interest:running", "interest:books"] },
+  { city: "chicago", neighborhood: "Fulton Market", firstName: "Marcus", lastName: "Lindholm", age: 35, gender: "man", role: "Founder & CTO", archetype: "founder", company: "Prairie Freight AI", tags: ["work:founder", "skill:typescript"] },
+  { city: "chicago", neighborhood: "Wicker Park", firstName: "Priya", lastName: "Desai", age: 27, gender: "woman", role: "Product Designer", archetype: "creative", company: "Fulton AI", tags: ["art_type:design", "interest:board_games"], redLines: { strictSober: true } },
+  { city: "chicago", neighborhood: "Lincoln Park", firstName: "Owen", lastName: "Kowalski", age: 31, gender: "man", role: "Engineering Manager", archetype: "hiring_manager", company: "Midwest Ventures", tags: ["skill:python", "interest:running"] },
+  { city: "chicago", neighborhood: "Hyde Park", firstName: "Amina", lastName: "Farouk", age: 28, gender: "woman", role: "ML Researcher", archetype: "researcher", company: "Fulton AI", tags: ["skill:machine_learning", "interest:tea"], redLines: { halal: true } },
+
+  // Miami (6)
+  { city: "miami", neighborhood: "Wynwood", firstName: "Valeria", lastName: "Ortiz", age: 29, gender: "woman", role: "Partnerships Director", archetype: "hospitality_vip", company: "Wynwood Courtyard Roasters", tags: ["art_type:design", "interest:coffee"] },
+  { city: "miami", neighborhood: "Brickell", firstName: "Diego", lastName: "Navarro", age: 33, gender: "man", role: "Founder", archetype: "founder", company: "Biscayne Treasury", tags: ["work:founder", "skill:typescript"] },
+  { city: "miami", neighborhood: "Coconut Grove", firstName: "Camila", lastName: "Herrera", age: 28, gender: "woman", role: "Staff Backend Engineer", archetype: "cofounder", company: "CoralPay", tags: ["skill:postgres", "interest:running"] },
+  { city: "miami", neighborhood: "Coral Gables", firstName: "Mateo", lastName: "Delgado", age: 31, gender: "man", role: "Product Lead", archetype: "builder", company: "Wynwood Labs", tags: ["skill:product", "interest:cooking"] },
+  { city: "miami", neighborhood: "Design District", firstName: "Sofia", lastName: "Reyes", age: 26, gender: "woman", role: "Gallery Curator", archetype: "creative", company: "Grove Arts", tags: ["art_type:fine_art", "interest:books"] },
+  { city: "miami", neighborhood: "Edgewater", firstName: "Lucas", lastName: "Moreno", age: 34, gender: "man", role: "Seed Investor", archetype: "investor", company: "Atlantic Seed", tags: ["work:investor", "interest:cycling"] },
 ];
 
 export function buildSeedPersonas(cities: readonly SeedCity[]): SeedPersona[] {

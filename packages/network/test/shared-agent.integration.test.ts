@@ -646,6 +646,40 @@ test("a Network member's list command shows the standing list and posts no Local
   expect(escaped).toBe(before);
 }, 60_000);
 
+test("a Network member's delete or cancel text closes their own Local Exchange listing", async () => {
+  const phone = "+12125550362", before = escaped;
+  const say = async (id: string, text: string) => {
+    clock.advance(MINUTE);
+    const response = await post(turn(id, phone, text));
+    expect(response.status).toBe(200);
+    return response.json() as Promise<any>;
+  };
+  expect(await say("exchange-delete-start", "hello")).toMatchObject({ app: "ntwrk", reason: "onboarding_asked" });
+  const joined = await say("exchange-delete-join", "Remy, 33");
+  expect(joined).toMatchObject({ app: "ntwrk", reason: "joined" });
+  const person = (await service.accounts.personFor(phone))!;
+  const membership = (await service.people.getMembership(person.id, "ntwrk"))!;
+  await service.people.putMembership({ ...membership, profile: { ...membership.profile, lanesPreferences: { exchangeEnabled: true, publicTags: [] } } });
+  const status = (ref: string) => sql`select status from network.exchange_items where member_id=${joined.memberId} and ref=${ref}`;
+  const closes: [string, (ref: string) => string][] = [
+    ["natural-delete", () => "delete my commuter bike listing"],
+    ["natural-cancel", () => "Cancel my commuter bike listing please"],
+    ["ref-delete", ref => `delete ${ref}`],
+    ["ref-cancel", ref => `cancel listing ${ref}.`],
+    ["index-delete", () => "delete 1"],
+  ];
+  for (const [id, close] of closes) {
+    const posted = await say(`exchange-delete-post-${id}`, "Sell commuter bike $300 in Brooklyn");
+    expect(posted).toMatchObject({ reason: "exchange", replies: [expect.stringMatching(/^Posted EX-/)] });
+    const ref = /^Posted (EX-[A-P]{12})/.exec(posted.replies[0])![1]!;
+    expect(await status(ref)).toEqual([{ status: "active" }]);
+    expect(await say(`exchange-delete-${id}`, close(ref)), id).toMatchObject({ reason: "exchange", replies: [`Updated ${ref} (Sell commuter bike $300 in Brooklyn) to closed.`] });
+    expect(await status(ref), id).toEqual([{ status: "closed" }]);
+  }
+  expect(await say("exchange-delete-question", "delete my commuter bike listing?")).not.toMatchObject({ reason: "exchange" });
+  expect(escaped).toBe(before);
+}, 60_000);
+
 // spec/soloConcierge.md, "Story: Get ideas for my own time"
 test("signed solo concierge offers current public listings without recruiting another member", async () => {
   await server.stop(true);

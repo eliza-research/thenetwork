@@ -416,6 +416,20 @@ export async function handleBlooioRequest(
     const effectiveLineStatus = safetyChaos ? safetyChaos.fault.action : line.status;
     const conv = getOrCreateConversation(ctx, to, to);
 
+    if (conv.optedOut) {
+      return {
+        service: "blooio",
+        response: jsonResponse(
+          { error: { code: "recipient_opted_out", message: `Recipient ${to} has opted out via STOP` } },
+          403,
+          rateHeaders,
+        ),
+        requestSummary: { to, optedOut: true },
+        responseSummary: { code: "recipient_opted_out" },
+        rateLimit: rateMeta,
+      };
+    }
+
     if (line.planKind === "inbound" && conv.lastInboundAtMs === undefined) {
       return {
         service: "blooio",

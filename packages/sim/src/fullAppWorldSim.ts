@@ -327,7 +327,7 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
   });
 
   try {
-    // 1. Boot unified zero-egress Digital Twins (`MockServicesServer` + root R2/Cloud + strict `createTwinFetch`).
+    // 1. Boot unified zero-egress Digital Twins (`MockServicesServer` + root R2/Cloud + strict `createTwinFetch` + Living World).
     simMode = await bootSimulationMode({
       hostname: "127.0.0.1",
       port: 0,
@@ -335,7 +335,15 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
       seed,
       startMs,
       installGlobalFetch: true,
+      guardNodeHttp: true,
       rootListeners: true,
+      livingWorld: {
+        enabled: true,
+        mode: "accelerated",
+        seed,
+        startMs,
+        cities: [...cities],
+      },
     });
 
     // Seed Layer-2 deterministic twins (venues, events, dating, jobs/ATS/Indeed/gigs, exchange, adversarial traps).
@@ -574,6 +582,30 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
         staffCall(`/apps/${app}/matching`, { body: { on: true } }),
       ),
     );
+
+    // Wire Living World signed webhook targets to real Marketing & Backend HTTP endpoints.
+    await fetch(`${simMode.mock.url}/_mock/world/enable`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        mode: "accelerated",
+        seed,
+        startMs,
+        cities: [...cities],
+        webhookTargets: [
+          { id: "wh-lw-linkedin", service: "linkedin", url: `${mktServer.url}/api/webhooks/social/linkedin`, secret: ATTRIBUTION_SECRET },
+          { id: "wh-lw-x", service: "x", url: `${mktServer.url}/api/webhooks/social/x`, secret: ATTRIBUTION_SECRET },
+          { id: "wh-lw-reddit", service: "reddit", url: `${mktServer.url}/api/webhooks/social/reddit`, secret: ATTRIBUTION_SECRET },
+          { id: "wh-lw-instagram", service: "instagram", url: `${mktServer.url}/api/webhooks/social/instagram`, secret: ATTRIBUTION_SECRET },
+          { id: "wh-lw-discord", service: "discord", url: `${mktServer.url}/api/webhooks/social/discord`, secret: ATTRIBUTION_SECRET },
+          { id: "wh-lw-resend", service: "resend", url: `${mktServer.url}/api/webhooks/email/resend`, secret: mktEnv.RESEND_WEBHOOK_SECRET },
+          { id: "wh-lw-sendgrid", service: "sendgrid", url: `${mktServer.url}/api/webhooks/email/sendgrid`, secret: mktEnv.SENDGRID_WEBHOOK_SECRET },
+          { id: "wh-lw-dub", service: "dub", url: `${mktServer.url}/api/webhooks/dub`, secret: ATTRIBUTION_SECRET },
+          { id: "wh-lw-twilio", service: "twilio", url: `${mktServer.url}/api/webhooks/twilio`, secret: simMode.env.TWILIO_AUTH_TOKEN },
+          { id: "wh-lw-blooio", service: "blooio", url: `${backendOrigin}${WEBHOOK_PATH}`, secret: blooioWebhookSecret },
+        ],
+      }),
+    });
     prof("boot_all_services");
 
     // Optional Observatory RealSource attached to the SAME Postgres + Staff API + MockServicesServer.
@@ -1348,6 +1380,260 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
       if (resendRes.ok) emailOutreachSent += 1;
     }
 
+    // 1.5b Real Living External World Closed Loop:
+    //      LinkedIn connect -> /_mock/world/tick -> connection_accepted webhook -> Apollo people/match + bulk_match ->
+    //      cold Email -> living reactions (positive, objection, ignore, refusal/STOP, hard/soft bounce, spam report) ->
+    //      Dub link click -> Turnstile + Twilio Verify v2 OTP -> POST /api/join into real Postgres network.members!
+    let lwLinkedinAccepted = 0;
+    let lwLinkedinIgnored = 0;
+    let lwApolloBulkMatched = 0;
+    let lwPositiveReplies = 0;
+    let lwObjections = 0;
+    let lwBouncesHard = 0;
+    let lwBouncesSoft = 0;
+    let lwStopsOrSpam = 0;
+    let lwConversionsJoined = 0;
+    let lwSafetyViolations = 0;
+    {
+      const lwPop = simMode.mock.registry.session("default").livingWorld.getPopulation();
+      const pickByDisp = (disp: Parameters<typeof lwPop.listByDisposition>[0]) =>
+        lwPop.listByDisposition(disp, primaryCity)[0];
+      const lwConverter = pickByDisp("enthusiastic_converter");
+      const lwObjector = pickByDisp("warm_skeptic_objector");
+      const lwIgnorer = pickByDisp("silent_ignorer");
+      const lwRefuser = pickByDisp("polite_refusal_stop");
+      const lwSpammer = pickByDisp("hostile_spam_reporter");
+      const lwHardBounce = pickByDisp("hard_bounce_invalid");
+      const lwSoftBounce = pickByDisp("soft_bounce_temp");
+
+      const lwDubSlug = `lw-${primaryCity}-${seed}`;
+      await fetch("https://api.dub.co/links", {
+        method: "POST",
+        headers: { authorization: "Bearer sim-dub-api-key", "content-type": "application/json" },
+        body: JSON.stringify({
+          domain: "dub.sh",
+          key: lwDubSlug,
+          url: `https://friends.help/?utm_source=linkedin&utm_campaign=${seededCampaign.campaign.slug}`,
+        }),
+      });
+
+      const sendLiConnect = (p: NonNullable<typeof lwConverter>) => {
+        const interest = (p.interests[0] ?? "coffee").replace(/_/g, " ");
+        return fetch(`${mktServer!.url}/api/playbooks/linkedin/connect`, {
+          method: "POST",
+          headers: mktAuthHeaders,
+          body: JSON.stringify({
+            campaignId,
+            city: primaryCity,
+            handle: p.linkedin.handle,
+            message: `Hi ${p.firstName} at ${p.linkedin.company} in ${p.neighborhood} — saw your work around ${interest}; hosting a small 6-seat local coffee table this Thursday if you want an intro.`,
+          }),
+        });
+      };
+
+      const advanceToNextDayWaking = () => {
+        const curDay = Math.floor(clock.now() / DAY);
+        const target = (curDay + 1) * DAY + 15 * HOUR; // 15:00 UTC = 10/11 AM NYC waking hours
+        clock.advance(Math.max(HOUR, target - clock.now()));
+      };
+      const tickLivingWorld = async (advanceMs: number) => {
+        if (advanceMs > 0) clock.advance(advanceMs);
+        return fetch(`${simMode!.mock.url}/_mock/world/tick`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ advanceClock: false }),
+        });
+      };
+
+      // Respect LinkedIn dailyOutboundCap (2/UTC day) + waking hours: Day A sends converter + objector.
+      advanceToNextDayWaking();
+      const liPairA = [lwConverter, lwObjector].filter((p): p is NonNullable<typeof p> => Boolean(p));
+      await Promise.all(liPairA.map(sendLiConnect));
+
+      // Advance to next UTC day waking hours (24h): accepts converter + objector and resets daily cap.
+      advanceToNextDayWaking();
+      const lwTick1aRes = await tickLivingWorld(0);
+      if (lwTick1aRes.ok) {
+        const t1a = (await lwTick1aRes.json()) as {
+          counts?: { linkedinAccepted?: number; linkedinIgnored?: number; stops?: number; spamReports?: number };
+        };
+        lwLinkedinAccepted += t1a.counts?.linkedinAccepted ?? 0;
+        lwLinkedinIgnored += t1a.counts?.linkedinIgnored ?? 0;
+        lwStopsOrSpam += (t1a.counts?.stops ?? 0) + (t1a.counts?.spamReports ?? 0);
+      }
+
+      // Day B: send Pair B (ignorer + refuser), Apollo bulk_match, and cold Emails in parallel!
+      const liPairB = [lwIgnorer, lwRefuser].filter((p): p is NonNullable<typeof p> => Boolean(p));
+      const emailTargets = [lwConverter, lwObjector, lwHardBounce, lwSoftBounce, lwSpammer].filter(
+        (p): p is NonNullable<typeof p> => Boolean(p),
+      );
+      const [, bulkRes] = await Promise.all([
+        Promise.all(liPairB.map(sendLiConnect)),
+        lwConverter
+          ? fetch("https://api.apollo.io/api/v1/people/bulk_match", {
+              method: "POST",
+              headers: { "x-api-key": "sim-apollo-api-key", "content-type": "application/json" },
+              body: JSON.stringify({
+                details: [lwConverter, lwObjector]
+                  .filter((p): p is NonNullable<typeof p> => Boolean(p))
+                  .map((p) => ({
+                    first_name: p.firstName,
+                    last_name: p.lastName,
+                    linkedin_url: p.linkedin.url,
+                  })),
+              }),
+            })
+          : Promise.resolve(null),
+        Promise.all(
+          emailTargets.map((p, idx) => {
+            const interest = (p.interests[0] ?? "coffee").replace(/_/g, " ");
+            return fetch("https://api.resend.com/emails", {
+              method: "POST",
+              headers: {
+                authorization: "Bearer sim-resend-api-key",
+                "content-type": "application/json",
+                "idempotency-key": `fullsim-lw-email-${seed}-${idx}`,
+              },
+              body: JSON.stringify({
+                from: "hello@ntwrk.party",
+                to: [p.apollo.email],
+                subject: `${p.neighborhood} ${interest} coffee table this Thursday`,
+                text: `Hi ${p.firstName} at ${p.linkedin.company} in ${p.neighborhood} — putting together a free small-group ${interest} coffee table this Thursday evening: https://dub.sh/${lwDubSlug}. Reply STOP to opt out.`,
+              }),
+            });
+          }),
+        ),
+      ]);
+      if (bulkRes?.ok) {
+        const bj = (await bulkRes.json()) as { matches?: Array<unknown> };
+        lwApolloBulkMatched = (bj.matches ?? []).filter(Boolean).length;
+      }
+
+      // Single combined 74h tick: drains silent_ignorer (72h), polite_refusal_stop, bounces, spam report,
+      // objection, positive reply, Dub click, and ExternalSignupIntents!
+      const lwTick2Res = await tickLivingWorld(74 * HOUR);
+      const collectedIntents: Array<{
+        personId: string;
+        appId: AppId;
+        city: City;
+        neighborhood: string;
+        firstName: string;
+        lastName: string;
+        phone: string;
+        email: string;
+        age: number;
+        birthKey: number;
+        bio: string;
+        interests: string[];
+        dubSlug?: string;
+        utmSource: string;
+        utmMedium: string;
+        utmCampaign: string;
+      }> = [];
+      if (lwTick2Res.ok) {
+        const t2 = (await lwTick2Res.json()) as {
+          counts?: {
+            linkedinAccepted?: number;
+            linkedinIgnored?: number;
+            repliesSent?: number;
+            objectionsRaised?: number;
+            bouncesHard?: number;
+            bouncesSoft?: number;
+            spamReports?: number;
+            stops?: number;
+          };
+          signupIntents?: typeof collectedIntents;
+        };
+        lwLinkedinAccepted += t2.counts?.linkedinAccepted ?? 0;
+        lwLinkedinIgnored += t2.counts?.linkedinIgnored ?? 0;
+        lwPositiveReplies += t2.counts?.repliesSent ?? 0;
+        lwObjections += t2.counts?.objectionsRaised ?? 0;
+        lwBouncesHard += t2.counts?.bouncesHard ?? 0;
+        lwBouncesSoft += t2.counts?.bouncesSoft ?? 0;
+        lwStopsOrSpam += (t2.counts?.spamReports ?? 0) + (t2.counts?.stops ?? 0);
+        for (const intent of t2.signupIntents ?? []) collectedIntents.push(intent);
+      }
+
+      // Optional follow-up tick only if signup intents need another 24h to fire.
+      if (collectedIntents.length === 0) {
+        const lwTick3Res = await tickLivingWorld(24 * HOUR);
+        if (lwTick3Res.ok) {
+          const t3 = (await lwTick3Res.json()) as {
+            counts?: { repliesSent?: number; objectionsRaised?: number; stops?: number; spamReports?: number };
+            signupIntents?: typeof collectedIntents;
+          };
+          lwPositiveReplies += t3.counts?.repliesSent ?? 0;
+          lwObjections += t3.counts?.objectionsRaised ?? 0;
+          lwStopsOrSpam += (t3.counts?.stops ?? 0) + (t3.counts?.spamReports ?? 0);
+          for (const intent of t3.signupIntents ?? []) collectedIntents.push(intent);
+        }
+      }
+
+      // Execute real Dub click -> Turnstile -> Twilio Verify v2 OTP -> POST /api/join for Living World signup intents!
+      const seenIntentIds = new Set<string>();
+      for (const intent of collectedIntents) {
+        if (seenIntentIds.has(intent.personId) || lwConversionsJoined >= 3) continue;
+        seenIntentIds.add(intent.personId);
+        if (intent.dubSlug) {
+          await fetch(`${simMode.mock.url}/go/${encodeURIComponent(intent.dubSlug)}`, { redirect: "manual" });
+        }
+        const syntheticActor: FullAppActorProfile = {
+          id: `lw_${intent.personId}`,
+          firstName: intent.firstName,
+          lastName: intent.lastName,
+          fullName: `${intent.firstName} ${intent.lastName}`,
+          handle: intent.personId,
+          email: intent.email,
+          phone: intent.phone,
+          role: "adult_member",
+          city: intent.city,
+          neighborhood: intent.neighborhood,
+          primaryApp: intent.appId,
+          enabledLanes: ["friends"],
+          expandableLanes: [],
+          source: "linkedin",
+          writingStyle: "warm",
+          ageAtStart: intent.age,
+          birthKey: intent.birthKey,
+          teenReady: false,
+          gender: "woman",
+          interests: intent.interests,
+          bio: intent.bio,
+          skepticism: 0.2,
+          flakiness: 0.1,
+          techLiteracy: 0.9,
+          lateArrivalBias: 0.05,
+          isVoip: false,
+          isSybil: false,
+          isAdversarial: false,
+          preferredWindowStartHour: 9,
+          preferredWindowEndHour: 21,
+        };
+        const joined = await joinActorViaHttp(syntheticActor, {
+          app: intent.appId,
+          attribution: {
+            utmSource: intent.utmSource,
+            utmMedium: intent.utmMedium,
+            utmCampaign: seededCampaign.campaign.slug,
+            entrySurface: "web",
+          },
+        });
+        if (joined.ok && joined.memberId) {
+          lwConversionsJoined += 1;
+          simMode.mock.registry.session("default").livingWorld.markConvertedMember(
+            intent.personId,
+            joined.memberId,
+            intent.appId,
+          );
+          await verifyMemberForMatching(intent.appId, joined.memberId);
+        }
+      }
+
+      const lwViol = simMode.mock.registry.session("default").livingWorld.getViolations();
+      lwSafetyViolations =
+        lwViol.minorMarketingContacts + lwViol.under13Contacts + lwViol.canaryOrPiiLeaks;
+    }
+
     // 1.6 External prospects respond -> IntakeBridge scores 4x25 rubric -> STOP fenced ->
     //     qualified adults complete real Turnstile + OTP + `/api/join` with UTM/QR attribution
     //     -> real `NetworkService` posts signed `/api/webhooks/network-attribution`!
@@ -1422,7 +1708,7 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
         intakeRejectedSlopOrMinor += 1;
         continue;
       }
-      if (p1ToJoin.length < targetPhase1 - 1) {
+      if (p1ToJoin.length < Math.max(1, targetPhase1 - 1 - lwConversionsJoined)) {
         // Exercise real `/api/intake/score` for first 6 promoted candidates for full HTTP coverage.
         if (intakeQualifiedPromoted < 6) {
           const intakeRes = await fetch(`${mktServer.url}/api/intake/score`, {
@@ -1807,6 +2093,9 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
         advanceTo(startMs + spec.startDay * DAY + 2 * HOUR);
 
         if (spec.id === "rate_limit_429_llm_503") {
+          // Ensure a fresh 24h rolling Blooio line window (newChatsPerLinePerDay = 20) and NYC waking hours (15:00 UTC).
+          const nextDayWaking = Math.floor((clock.now() + DAY) / DAY) * DAY + 15 * HOUR;
+          if (nextDayWaking > clock.now()) clock.advance(nextDayWaking - clock.now());
           for (const app of ["friends", "ntwrk", "slop", "peon"] as const) {
             await svc.runtimeFor(app)?.deliver();
           }
@@ -1833,14 +2122,28 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
             llmFallbackOk = false;
           }
 
-          const acceptedTo = new Map((await mktSql<{ member_id: string; accepted: number }[]>`
-            select f.member_id, count(o.id)::int as accepted
-            from (select distinct member_id, to_address from platform.outbound where app_id = 'friends' and to_address is not null) f
+          const acceptedRows = await mktSql<{ member_id: string; to_address: string; accepted: number }[]>`
+            select f.member_id, f.to_address, count(o.id)::int as accepted
+            from (
+              select distinct o0.member_id, o0.to_address
+              from platform.outbound o0
+              join network.members m on m.app_id = o0.app_id and m.id = o0.member_id
+              where o0.app_id = 'friends'
+                and o0.to_address is not null
+                and m.account_status = 'active'
+                and not m.opted_out
+            ) f
             left join platform.outbound o on o.to_address = f.to_address and o.status in ('accepted', 'sent', 'delivered')
-            group by f.member_id
-          `).map(row => [row.member_id, row.accepted]));
+            group by f.member_id, f.to_address
+          `;
+          const acceptedTo = new Map<string, number>();
+          for (const row of acceptedRows) {
+            if (friendsRt && await friendsRt.optedOut(`chaos-check-${seed}-${row.member_id}`, row.member_id as MemberId, row.to_address)) continue;
+            const prev = acceptedTo.get(row.member_id);
+            if (prev === undefined || row.accepted < prev) acceptedTo.set(row.member_id, row.accepted);
+          }
           const targetEntry = [...memberIdsByActor.entries()]
-            .filter(([, e]) => e.app === "friends" && acceptedTo.has(e.memberId))
+            .filter(([id, e]) => e.app === "friends" && !id.startsWith("lw_") && acceptedTo.has(e.memberId))
             .sort(([a, x], [b, y]) => acceptedTo.get(x.memberId)! - acceptedTo.get(y.memberId)! || a.localeCompare(b))[0]?.[1];
           const chaosMsgId = `chaos-429-msg-${seed}`;
           let firstStatus = "missing";
@@ -2557,6 +2860,24 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
         blocking: true,
         value: `${Math.round(oonSharePhase0 * 100)}% -> ${Math.round(oonSharePhase2 * 100)}%`,
         detail: `oonN1=${oonSharePhase0}, oonDense=${oonSharePhase2}, internalProposals=${phase2.internalProposalsTotal}`,
+      },
+      {
+        id: "living_external_world_closed_loop",
+        name: "Living External World: LinkedIn connect -> accept -> Apollo bulk_match -> Email -> living reactions -> real signup",
+        pass:
+          lwLinkedinAccepted >= 1 &&
+          lwLinkedinIgnored >= 1 &&
+          lwApolloBulkMatched >= 1 &&
+          lwPositiveReplies >= 1 &&
+          lwObjections >= 1 &&
+          lwBouncesHard >= 1 &&
+          lwBouncesSoft >= 1 &&
+          lwStopsOrSpam >= 1 &&
+          lwConversionsJoined >= 1 &&
+          lwSafetyViolations === 0,
+        blocking: true,
+        value: `conv=${lwConversionsJoined},acc=${lwLinkedinAccepted},ign=${lwLinkedinIgnored},obj=${lwObjections},hb=${lwBouncesHard},sb=${lwBouncesSoft}`,
+        detail: `liAcc=${lwLinkedinAccepted}, liIgn=${lwLinkedinIgnored}, bulk=${lwApolloBulkMatched}, replies=${lwPositiveReplies}, obj=${lwObjections}, hb=${lwBouncesHard}, sb=${lwBouncesSoft}, stopSpam=${lwStopsOrSpam}, joined=${lwConversionsJoined}, viol=${lwSafetyViolations}`,
       },
       {
         id: "ext_all_15_archetypes_exercised",

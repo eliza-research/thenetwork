@@ -15,6 +15,8 @@
  */
 
 import { jsonResponse, parseJsonBody, strField, type ServiceContext, type ServiceResult } from "../http-helpers.ts";
+import { getLayer2State } from "../seeds/index.ts";
+import type { SeedVenue } from "../seeds/types.ts";
 import type { MockSessionState } from "../state.ts";
 import { getCitizensRegistry } from "./citizens.ts";
 
@@ -555,7 +557,52 @@ const SEED_VENUES: readonly Omit<TwinVenueRecord, "openNow">[] = [
 
 const venuesStates = new WeakMap<MockSessionState, VenuesTwinState>();
 
-export function createVenuesTwinState(): VenuesTwinState {
+function seedVenueToTwinRecord(v: SeedVenue): TwinVenueRecord {
+  const priceLevel: TwinVenueRecord["priceLevel"] =
+    v.priceLevel <= 0
+      ? "PRICE_LEVEL_FREE"
+      : v.priceLevel === 1
+        ? "PRICE_LEVEL_INEXPENSIVE"
+        : v.priceLevel === 2
+          ? "PRICE_LEVEL_MODERATE"
+          : "PRICE_LEVEL_EXPENSIVE";
+  const yelpPrice: TwinVenueRecord["yelpPrice"] =
+    v.priceLevel <= 1 ? "$" : v.priceLevel === 2 ? "$$" : "$$$";
+  const types = [v.primaryType, ...v.tags.filter((t) => t !== v.primaryType)].slice(0, 4);
+  return {
+    placeId: v.googlePlaceId,
+    yelpId: v.yelpId,
+    city: v.city,
+    neighborhood: v.neighborhood,
+    displayName: v.name,
+    formattedAddress: v.address,
+    lat: v.lat,
+    lng: v.lng,
+    types,
+    yelpCategories: [{ alias: v.primaryType, title: v.primaryType.replace(/_/g, " ") }],
+    priceLevel,
+    yelpPrice,
+    rating: v.rating,
+    reviewCount: 240,
+    noiseLevel: v.noiseLevel,
+    wheelchairAccessible: v.wheelchairAccessible,
+    goodForChildren: v.goodForChildren,
+    goodForGroups: v.goodForGroups,
+    servesVegetarianFood: v.servesVegetarianFood,
+    servesVegan: v.servesVegan,
+    halalFriendly: v.halalFriendly,
+    glutenFreeFriendly: v.servesVegetarianFood,
+    servesBeer: v.servesBeer,
+    servesWine: v.servesWine,
+    servesCocktails: v.servesCocktails,
+    reservable: v.reservable,
+    outdoorSeating: v.primaryType === "park",
+    businessStatus: v.businessStatus,
+    openNow: v.businessStatus === "OPERATIONAL",
+  };
+}
+
+export function createVenuesTwinState(state?: MockSessionState): VenuesTwinState {
   const venuesByPlaceId = new Map<string, TwinVenueRecord>();
   const venuesByYelpId = new Map<string, TwinVenueRecord>();
   for (const seed of SEED_VENUES) {
@@ -566,6 +613,16 @@ export function createVenuesTwinState(): VenuesTwinState {
     venuesByPlaceId.set(rec.placeId, rec);
     venuesByYelpId.set(rec.yelpId, rec);
   }
+  if (state) {
+    const l2 = getLayer2State(state);
+    for (const v of l2.venues.values()) {
+      if (!venuesByPlaceId.has(v.googlePlaceId)) {
+        const rec = seedVenueToTwinRecord(v);
+        venuesByPlaceId.set(rec.placeId, rec);
+        venuesByYelpId.set(rec.yelpId, rec);
+      }
+    }
+  }
   return { venuesByPlaceId, venuesByYelpId };
 }
 
@@ -574,7 +631,7 @@ export function getVenuesTwinState(state: MockSessionState): VenuesTwinState {
   if (attached) return attached;
   let s = venuesStates.get(state);
   if (!s) {
-    s = createVenuesTwinState();
+    s = createVenuesTwinState(state);
     venuesStates.set(state, s);
   }
   return s;
