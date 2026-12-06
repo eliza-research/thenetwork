@@ -176,7 +176,6 @@ async function respond(w: World, row: { id: string; body: string; type: string; 
   if (row.type === "scheduling" || row.type === "plan_probe") { await say(w, who.p, "Yes, the first time works."); return; }
 }
 
-/** Whether a record names a member anywhere, Map and Set values included (JSON.stringify writes them as {}). */
 function namesMember(record: unknown, memberId: string): boolean {
   return JSON.stringify(record, (_key, value) => value instanceof Map ? [...value] : value instanceof Set ? [...value] : value).includes(memberId);
 }
@@ -540,7 +539,6 @@ async function gates(b: Block, w: World) {
     const leave = plan.leave!;
     const st = await slopState(w);
     expect((st.members ?? []).some((m: any) => m.id === leave.memberId)).toBe(false);
-    // A future booking the others were told about stays without them (#1612); no opportunity names them.
     expect((st.opps ?? []).filter((o: any) => namesMember(o, leave.memberId)).map((o: any) => o.id)).toEqual([]);
     const after = deliveredRows.filter(r => r.to_address === leave.phone && new Date(r.sent_at).getTime() > leave.at && r.kind !== "compliance");
     expect(after.map(r => `${r.id}:${r.kind}`)).toEqual([]);
