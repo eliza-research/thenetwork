@@ -153,3 +153,23 @@ test("listedEventMinimumAge reads must-be-over and to-get-in forms", () => {
   expect(listedEventMinimumAge({ title: "Temperature must be above 60 degrees", tags: [] })).toBe(0);
   expect(listedEventMinimumAge({ title: "Must be over 10 miles", tags: [] })).toBe(0);
 });
+
+test("listedEventMinimumAge reads must-be-at-least minimum ages without a to-enter tail", () => {
+  expect(listedEventMinimumAge({ title: "Rooftop Jazz (21 & over)", tags: ["music"] })).toBe(21);
+  expect(listedEventMinimumAge({ title: "Late Lounge", tags: ["nightlife", "Must be at least 21 to enter"] })).toBe(21);
+  expect(listedEventMinimumAge({ title: "Open Mic", tags: ["comedy", "Must be at least 18 years old to attend"] })).toBe(18);
+  expect(listedEventMinimumAge({ title: "Rooftop Jazz", tags: ["music", "Must be at least 21 years old"] })).toBe(21);
+  expect(listedEventMinimumAge({ title: "Gallery Late — Guests must be at least 21 years old.", tags: ["art"] })).toBe(21);
+  expect(listedEventMinimumAge({ title: "Open Mic", tags: ["comedy", "Must be at least 18"] })).toBe(18);
+  expect(listedEventMinimumAge({ title: "Trivia Night — You must be at least 21 years of age", tags: ["games"] })).toBe(21);
+  expect(listedEventMinimumAge({ title: "Supper Club", tags: ["food", "Attendees must be 21 years old"] })).toBe(21);
+  expect(listedEventMinimumAge({ title: "Vinyl Listening Room", tags: ["music", "must be 21 years of age"] })).toBe(21);
+  expect(listedEventMinimumAge({ title: "Group booking must be at least 10 people", tags: ["food"] })).toBe(0);
+  expect(listedEventMinimumAge({ title: "Must be at least 18 characters", tags: ["games"] })).toBe(0);
+  expect(listedEventMinimumAge({ title: "Must be at least 50% full", tags: ["market"] })).toBe(0);
+  expect(listedEventMinimumAge({ title: "Must be at least 21 years of experience", tags: ["work"] })).toBe(0);
+  expect(listedEventMinimumAge({ title: "Must be at least 21 days old", tags: ["market"] })).toBe(0);
+  expect(listedEventMinimumAge({ title: "Trivia Night", tags: ["games", "Your team must be at least 4"] })).toBe(0);
+  expect(listedEventMinimumAge({ title: "Birthday Social", tags: ["social", "Party must be at least 8"] })).toBe(0);
+  expect(listedEventMinimumAge({ title: "Pickup Game", tags: ["sports", "Must be at least 5 players"] })).toBe(0);
+});
