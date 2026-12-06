@@ -21,6 +21,21 @@
 {"text":"Would love to, can we find another time?","answer":"yes","keys":[]}
 {"text":"Yes if work permits","answer":"unclear","keys":[]}
 {"text":"Sure, pending the result","answer":"unclear","keys":[]}
+{"text":"really not sure","answer":"unclear","keys":[]}
+{"text":"I'm really not sure yet","answer":"unclear","keys":[]}
+{"text":"really not certain","answer":"unclear","keys":[]}
+{"text":"really not at all sure","answer":"unclear","keys":[]}
+{"text":"definitely not at all certain","answer":"unclear","keys":[]}
+{"text":"really not too sure","answer":"unclear","keys":[]}
+{"text":"not really sure","answer":"unclear","keys":[]}
+{"text":"not really certain","answer":"unclear","keys":[]}
+{"text":"not so sure","answer":"unclear","keys":[]}
+{"text":"I'm not too sure about this one","answer":"unclear","keys":[]}
+{"text":"not entirely sure","answer":"unclear","keys":[]}
+{"text":"really not","answer":"no","keys":[]}
+{"text":"not really","answer":"no","keys":[]}
+{"text":"really not interested","answer":"no","keys":[]}
+{"text":"really not sure, I'll pass","answer":"no","keys":[]}
 {"text":"Yes, I'm free after work","answer":"yes","keys":["a","b","c"]}
 {"text":"Yes, I get out of work at 6pm","answer":"yes","keys":["a","b","c"]}
 {"text":"A or B","answer":"yes","keys":["a","b"]}
