@@ -631,6 +631,26 @@ describe("peon postings: bare hiring intake (Mini)", () => {
     expect(saved.at(-1)).toMatchObject({ title: "data analyst", openings: 2, payMin: 90, payMax: 120, mode: "remote", status: "active" });
   });
 
+  test("a leading please still reads a job posting command", () => {
+    for (const valid of [
+      "please post a job for a barista",
+      "please, post a job for a barista",
+      "please post a job",
+      "please post a new job for a barista $25/hr",
+      "please, we're hiring a barista $20/hr",
+      "please I want to hire a barista",
+      "please, close my data analyst posting",
+    ]) {
+      expect(isPostingCommand(valid), valid).toBe(true);
+    }
+    for (const nonPost of [
+      "please hiring a barista",
+      "please, are you hiring a data analyst?",
+    ]) {
+      expect(isPostingCommand(nonPost), nonPost).toBe(false);
+    }
+  });
+
   test("change and edit update a job posting while non-job posts and idioms stay unhandled", () => {
     const stored: JobPosting = {
       id: "job-1", managerId: "mgr", title: "data analyst", family: "data_analyst",
