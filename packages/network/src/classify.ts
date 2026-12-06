@@ -2971,7 +2971,7 @@ export function parseProbeReply(
   return neg.size || pos.size ? { ...unclear, why: "slot", ...(refusedKeys.length ? { refusedKeys } : {}) } : unclear;
 }
 
-const AVAILABILITY_EXCLUSION = new RegExp(String.raw`\b(?:(${NAMED_EXCLUSION_RANGE} )but|${NAMED_EXCLUSION_PHRASES})\s+`, "g");
+const AVAILABILITY_EXCLUSION = new RegExp(String.raw`\b(?:((?:${NAMED_EXCLUSION_RANGE}|(?:any|every|each|all|most) (?:morning|afternoon|evening|night)s?) )but|${NAMED_EXCLUSION_PHRASES})\s+`, "g");
 const AVAILABILITY_TIME = new RegExp(`^(?:on\\s+)?(?:${DAY_WORDS.map(([re]) => re.source).join("|")}|\\b(?:weekdays?|weekends?|weeknights?|mornings?|afternoons?|lunch|evenings?|nights?|after work)\\b)`);
 
 /**
@@ -3102,7 +3102,7 @@ export function availabilityTags(body: string, now?: number, tz: string = "Ameri
   // Do not replace an explicitly offered but fully refused group with default weekdays.
   // The default also must not restore a weekday or group the member just refused.
   const bareDaypartGeneral = lead.length > 0 && (
-    /\b(most|any|all|every)\b/.test(t)
+    /\b(most|any|all|every|each)\b/.test(t)
     || /\b(?:mornings?|afternoons?|evenings?|nights?)\s+(?:work|works|are\s+(?:good|best|open|free|great|fine))\b/.test(t)
     || /^\s*(?:usually\s+|generally\s+)?(?:mornings|afternoons|evenings|nights)[.!]*\s*$/.test(t)
   );
