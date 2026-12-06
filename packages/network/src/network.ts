@@ -7737,7 +7737,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     if (m?.awaiting?.kind === "growth" && growthFriendFromReply(body)) return true;
     const draft = m?.pendingInviteDraft;
     if (!draft || !memberInviteDraftCurrent(this.now() - draft.at)) return false;
-    if ((isLateArrivalReport(body) || this.rescheduleRequestTurn(m, msg, body)) && !inviteVouchEvidence(body)) return false;
+    if ((isLateArrivalReport(body) || this.rescheduleRequestTurn(m, msg, body) || this.venueChangeTurn(m, msg, body)) && !inviteVouchEvidence(body)) return false;
     if (explicitBookingCancellation(body) && !inviteVouchEvidence(body)) return false;
     const competing = m.awaiting?.kind;
     if (competing === "probe" || competing === "booked" || competing === "crew") {
@@ -7757,6 +7757,31 @@ export class ConsentNetwork implements NetworkUnderTest {
     const command = parseNamedRescheduleRequest(body, { now, receivedAt: msg.signedReceivedAt ?? now, tz, bookings })
       ?? parseNaturalReschedule(body, { nowMs: now, tz, originalAt: bookings.length === 1 ? bookings[0]!.meetingAt : undefined });
     return command?.kind === "request";
+  }
+
+  private venueChangeTurn(m: MemberState, msg: InboundMessage, body: string): boolean {
+    if (msg.reaction || !inboundMayCommand(msg.source ?? "thread")) return false;
+    if (explicitBookingCancellation(body)) return false;
+    const now = this.now();
+    const venueObj = bookedVenueObjection(body, consentOf(body).answer);
+    const explicitSwap = venueSwapIntent(body);
+    if (!venueObj && !explicitSwap) return false;
+    if (!venueObj && CANCEL_INTENT_OVERRIDE_RX.test(body)) return false;
+    const eligible = (o: Opp) => o.meetingAt !== undefined && Number.isFinite(o.meetingAt)
+      && upcomingCancellationEligible(opportunityLifecycle(o), o.participants.includes(m.id), o.status.get(m.id) === "yes", true, o.meetingAt, now)
+      && !o.workIntro && !o.seat && !o.publicEventRevision && !o.plan?.eventId;
+    const aw = m.awaiting;
+    if (aw?.kind === "booked") {
+      const o = this.opps.get(aw.oppId!);
+      return !!o && eligible(o) && (venueObj !== undefined || (!o.plan && explicitSwap));
+    }
+    if (aw || this.askOpen(m, now) || CANCEL_INTENT_OVERRIDE_RX.test(body)) return false;
+    const kind = classify(body).kind;
+    if (kind === "people_request" || kind === "plans_request" || kind === "invite_friend" || kind === "feedback_like") return false;
+    const placeRef = /\b(?:that|this|the)\s+(?:place|spot|venue|cafe|bar|restaurant|location)\b/i.test(body);
+    const effectiveObj = explicitSwap || placeRef ? venueObj : undefined;
+    if (!effectiveObj && !explicitSwap) return false;
+    return [...this.opps.values()].filter(o => eligible(o) && (effectiveObj !== undefined || !o.plan)).length === 1;
   }
 
   private inviteVouchReply(m: MemberState, body: string, memberInviteReviewReference?: string): SendResult {
