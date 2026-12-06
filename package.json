@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "prepare": "node packages/eliza-harness/src/cli.ts --link",
+    "prepare": "node packages/eliza-harness/src/cli.ts --link && node packages/design-system/build.ts build && node --import tsx packages/mcp/src/pages/build-css.ts",
     "eliza": "pnpm --filter @thenetwork/eliza-harness eliza",
     "eliza:pin": "node packages/eliza-harness/src/cli.ts --pin",
     "spec:setup": "cd tools/vibestack && corepack pnpm@10.24.0 install --frozen-lockfile --ignore-scripts",
