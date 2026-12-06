@@ -20,14 +20,14 @@ The held routes `/api/held` and `/api/held/:id/photo` ask `staffStepAdmitted` (`
 
 The matching switch: the registry row of the network ([runtime unit](../runtimeUnit.md)) alone decides whether matching may run. The service refuses "on" and the tick does not run outside it, the real source sends every press to the service, and the overview says "locked" when the service's `/health` says `matchingAllowed: false`; with no service, or a failed `/health`, the stored switch decides, and no stored state reads as off (`inv_consoleShowsGate`, `inv_tickRunImpliesRegistry`; upstream SD-122, which replaces peon-r29-2). Changed (owner decision D6 of 2026-11-22): the launch scope and its inputs `production` and `peonLive` are removed, because every app is approved for live sends.
 
-Open code defects (the `*Code` action follows the code, and the run test shows the rule fail):
+Fixed in `apps/observatory/web` (the `*Code` actions remain in the model as regression witnesses):
 
-- SD-247 (`inv_revealShownTruly`, `unrevealWithCode`): `store.ts` `unreveal` removes the client reveal whatever the DELETE answer is, so after a 403, a 503 or a network error the server still serves the revealed data while the badge is gone.
-- SD-068 (`inv_actionTargetsSelectedPerson`, `switchAppCode`): `SafetyCases` in `admin.tsx` has no `key={s.app}`, and `useFetch` keeps the old answer until the new one comes. For that time the rows of the old app stay, and "Close case" sends the old row's case id to the new app.
-- SD-246 (`inv_confirmMatchesApp`, `switchAppCode`): `Config` in `admin.tsx` has no `key={s.app}`. An armed switch survives an app switch until the config read answers, and the confirm sends `on: !c.matchingEnabled` of the old app to the new app.
-- SD-466 (`pollSafetyCode`, `failedPollTest`): `useFetch` replaces the data with a failed answer, so the case and report rows unmount and a typed note goes.
-- SD-070 (`pressHoldCode`, `holdScopeTextTest`): `reportAction` always says "Person held on every app" (and "Minor signal cleared on every app"). The service answer carries `reach` (`app` or `all`, `staffSafetyActionReach` in [staffSafetyService](../staffSafetyService.md)), and `ServiceClient.act` and `/api/safety` pass it on, but the console page does not read it.
-- SD-470 (`clientAnswerCode`, `late401Test`): `Store.api` sets `authNeeded` on any 401, also the late 401 of a replaced token.
+- SD-247 (`inv_revealShownTruly`, `unrevealWithCode`): `store.ts` `unreveal` ends the badge only on HTTP 200 or 404 (keeping it on 403, 5xx or network error) and bumps `revealEpoch`; `loadReveals` ignores stale `revealEpoch` or load generation answers and keeps `reveals` on a failed GET.
+- SD-068 (`inv_actionTargetsSelectedPerson`, `switchAppCode`): `SafetyCases` mounts with `key={s.app}` in `drawer.tsx`, includes `s.app` in its `useFetch` scope key, and `useFetch` clears stale data immediately on scope-key changes.
+- SD-246 (`inv_confirmMatchesApp`, `switchAppCode`): `Config` mounts with `key={s.app}` in `drawer.tsx`, includes `s.app` in its `useFetch` scope key, and clears any armed switch on app change.
+- SD-466 (`pollSafetyCode`, `failedPollTest`): `useFetch` in `admin.tsx` preserves prior `data` for the same scope key when a background poll fails transiently (non-401/403), keeping case and report rows mounted and typed notes intact.
+- SD-070 (`pressHoldCode`, `holdScopeTextTest`): `reportAction` in `admin.tsx` reads `res.data.reach` (`"app"` vs `"all"`) to toast `"Person held on this app"` / `"Person held on every app"` and `"Minor signal cleared on this app"` / `"Minor signal cleared on every app"`.
+- SD-470 (`clientAnswerCode`, `late401Test`): `Store.api` in `store.ts` captures `this.authEpoch` before `fetch` and sets `authNeeded` on 401 only when `epoch === this.authEpoch`.
 
 SD-282 (`inv_declinedMeansDeclined`, `openConsoleDecisions`) is not in `safety`: it needs a privacy and data-retention decision, and no intended action is settled.
 
