@@ -46,11 +46,13 @@ describe("ics bounds and calendar URL hardening", () => {
     expect(() => buildMeetupIcs({ ...invite, leakOptions: { ...leakOptions, exact: [videoUrl] } })).toThrow(MeetupIcsLeakError);
   });
 
-  it("rejects userinfo credentials and empty domains in isOwnCalendarIcsUrl", () => {
+  it("rejects userinfo credentials, non-default ports and empty domains in isOwnCalendarIcsUrl", () => {
     expect(isOwnCalendarIcsUrl("https://slop.date/cal/abc.def.ics", "slop.date")).toBe(true);
     expect(isOwnCalendarIcsUrl("https://app.slop.date/cal/abc.def.ics", "slop.date")).toBe(true);
     expect(isOwnCalendarIcsUrl("https://attacker@slop.date/cal/abc.def.ics", "slop.date")).toBe(false);
     expect(isOwnCalendarIcsUrl("https://attacker:pw@slop.date/cal/abc.def.ics", "slop.date")).toBe(false);
+    expect(isOwnCalendarIcsUrl("https://slop.date:8443/cal/abc.def.ics", "slop.date")).toBe(false);
+    expect(isOwnCalendarIcsUrl("https://slop.date:443/cal/abc.def.ics", "slop.date")).toBe(true);
     expect(isOwnCalendarIcsUrl("https://slop.date/cal/abc.def.ics", "")).toBe(false);
     expect(isOwnCalendarIcsUrl("https://slop.date/cal/abc.def.ics", "   ")).toBe(false);
   });
