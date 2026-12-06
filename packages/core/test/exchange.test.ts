@@ -10,6 +10,7 @@ import {
   exchangeCommandAllowed,
   exchangeContactRequiresReview,
   exchangeGenderPrefAllowed,
+  exchangeHousingPricePlausible,
   exchangeListingAllowedForTier,
   exchangePriceAllowed,
   exchangeRenewalAllowed,
@@ -50,6 +51,24 @@ describe("Local Exchange Fair Housing (FHA) compliance", () => {
     const sharedRace = checkFhaCompliance("Shared 2BR, white only", "housing_room_shared");
     expect(sharedRace.ok).toBe(false);
     expect(sharedRace.violations).toContain("fha_race_or_national_origin");
+  });
+});
+
+describe("Local Exchange housing price floor", () => {
+  test("applies the monthly floor to offering roommate listings without changing ISO budgets", () => {
+    const offeringRoommate = {
+      category: "housing",
+      subCategory: "housing_roommate_search",
+      mode: "paid_in_person",
+      side: "offering",
+      city: "nyc",
+    } as const;
+
+    expect(exchangeHousingPricePlausible({ ...offeringRoommate, priceCents: 20_000 })).toBe(false);
+    expect(exchangeHousingPricePlausible({ ...offeringRoommate, priceCents: null })).toBe(false);
+    expect(exchangeHousingPricePlausible({ ...offeringRoommate, priceCents: 70_000 })).toBe(true);
+    expect(exchangeHousingPricePlausible({ ...offeringRoommate, side: "seeking", priceCents: 20_000 })).toBe(true);
+    expect(exchangeHousingPricePlausible({ ...offeringRoommate, mode: "iso", side: "seeking", priceCents: 20_000 })).toBe(true);
   });
 });
 

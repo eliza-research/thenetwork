@@ -509,7 +509,7 @@ export function parseExchangeCommand(text: string, ctx: ExchangeParseContext): E
   }
 
   const { city, neighborhood } = inferCityAndNeighborhood(raw, ctx.defaultCity);
-  if (!exchangeHousingPricePlausible({ category, subCategory, mode, city, priceCents })) {
+  if (!exchangeHousingPricePlausible({ category, subCategory, mode, side, city, priceCents })) {
     return {
       kind: "refused",
       reason: "price_outlier_scam",
