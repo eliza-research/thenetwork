@@ -297,7 +297,7 @@ export function detectAnomalies(
 
 function sanitizeCsvCell(raw: unknown): string {
   const text = maskPii(String(raw ?? ""));
-  const formulaSafe = /^[=+\-@\t\r]/.test(text) ? `'${text}` : text;
+  const formulaSafe = /^(?:\s*[=+\-@]|[\t\r])/.test(text) ? `'${text}` : text;
   if (/[",\n\r]/.test(formulaSafe)) {
     return `"${formulaSafe.replaceAll('"', '""')}"`;
   }
