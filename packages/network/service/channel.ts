@@ -7,7 +7,7 @@ import { noShowPingLateMin } from "../../core/src/generated/meetupArrival.ts";
 import { interruptionFeedbackPrefix } from "../src/interruption-feedback.ts";
 import { canBeMatched } from "../../core/src/policy.ts";
 import { cleanPhrase } from "../../core/src/smsCopy.ts";
-import { RESCHEDULE_QUEUE_PREFIX, rescheduleNoticeCurrent, rescheduleOfferKey, rescheduleUpdateKey, rescheduleUpdatePrefix, venueSwapUpdateKey } from "../src/rescheduling.ts";
+import { RESCHEDULE_QUEUE_PREFIX, rescheduleNoticeCurrent, rescheduleOfferKey, rescheduleUpdateKey, rescheduleUpdatePrefix, VENUE_SWAP_PREFIX, venueSwapUpdateKey } from "../src/rescheduling.ts";
 import { OutboundQueue, WAITING, type AppChecks, type ClaimCheck, type MessageKind, type QueueRow, type RecipientCheck } from "../../blooio/src/outbound-queue.ts";
 import { ChannelSendError, type Clock, type ChannelAdapter as ProviderAdapter, type StatusUpdate } from "../../blooio/src/types.ts";
 import type { NetworkRuntime } from "./runtime.ts";
@@ -1059,6 +1059,7 @@ function lineQueue(rt: NetworkRuntime, o: LineQueueOptions): OutboundQueue {
       if (row.id.startsWith(cofounderDeliveryIdPrefix)) {
         const authority = await rt.cofounderAdmission(tx, row);
         const prefix = `${cofounderDeliveryIdPrefix}reveal:`;
+        if (authority.ok && row.id.startsWith(`${prefix}${VENUE_SWAP_PREFIX}`)) return venueSwapNoticeAdmission(tx, row, rt.pg.id);
         if (!authority.ok || !row.id.startsWith(`${prefix}${RESCHEDULE_QUEUE_PREFIX}`)) return authority;
         return rescheduleAdmission(tx, { ...row, id: row.id.slice(prefix.length) }, rt.pg.id, o.clock.now());
       }
