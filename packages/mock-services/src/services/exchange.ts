@@ -12,6 +12,7 @@ import {
   type SeedExchangeAction,
   type SeedExchangeListing,
 } from "../seeds/index.ts";
+import { onCitizenOutboundTouch, resolveCitizen } from "./citizens.ts";
 
 function normalizeCity(raw: string): SeedCity | "" {
   const s = raw.trim().toLowerCase();
@@ -153,25 +154,36 @@ export async function handleExchangeRequest(
   }
   if (path === "/exchange/zillow/v1/contact" && method === "POST") {
     const body = await parseJsonBody(req);
+    const listingId = strField(body, "listingId", "");
     const action: SeedExchangeAction = {
       id: ctx.registry.nextId(ctx.state, "zil_msg"),
-      listingId: strField(body, "listingId", ""),
+      listingId,
       site: "zillow",
       kind: "inquiry",
       fromName: strField(body, "name", "Renter"),
       fromEmail: strField(body, "email", "renter@ntwrk.local"),
       message: strField(body, "message", "Requesting tour availability."),
       createdAtMs: nowMs,
+      status: "sent",
+      updatedAtMs: nowMs,
     };
     l2.exchangeActions.push(action);
+    const listing = l2.exchangeListings.get(listingId);
+    const owner = listing ? resolveCitizen(ctx.state, { email: listing.contactEmail }) : undefined;
+    if (owner) onCitizenOutboundTouch(ctx, { surface: "email", citizen: owner, text: action.message });
+    const deliveries = await ctx.webhooks.dispatch(ctx.state, "exchange", "exchange.inquiry", {
+      type: "exchange.inquiry",
+      site: "zillow",
+      action,
+    });
     return {
       service: "exchange",
       response: jsonResponse({ ok: true, contact: action }, 201),
       requestSummary: { site: "zillow", op: "contact", listingId: action.listingId },
+      ...(deliveries.length ? { webhookTriggered: deliveries.map((d) => d.deliveryId) } : {}),
     };
   }
 
-  // ── 3. SpareRoom ────────────────────────────────────────────────────────
   if (path === "/exchange/spareroom/v1/rooms" && method === "GET") {
     const rooms = filterListings(l2.exchangeListings.values(), "spareroom", url);
     return {
@@ -183,25 +195,36 @@ export async function handleExchangeRequest(
   }
   if (path === "/exchange/spareroom/v1/inquiries" && method === "POST") {
     const body = await parseJsonBody(req);
+    const listingId = strField(body, "listingId", "");
     const action: SeedExchangeAction = {
       id: ctx.registry.nextId(ctx.state, "sr_inq"),
-      listingId: strField(body, "listingId", ""),
+      listingId,
       site: "spareroom",
       kind: "inquiry",
       fromName: strField(body, "name", "Roommate Seeker"),
       fromEmail: strField(body, "email", "seeker@ntwrk.local"),
       message: strField(body, "message", "Hi, would love to view the room."),
       createdAtMs: nowMs,
+      status: "sent",
+      updatedAtMs: nowMs,
     };
     l2.exchangeActions.push(action);
+    const listing = l2.exchangeListings.get(listingId);
+    const owner = listing ? resolveCitizen(ctx.state, { email: listing.contactEmail }) : undefined;
+    if (owner) onCitizenOutboundTouch(ctx, { surface: "email", citizen: owner, text: action.message });
+    const deliveries = await ctx.webhooks.dispatch(ctx.state, "exchange", "exchange.inquiry", {
+      type: "exchange.inquiry",
+      site: "spareroom",
+      action,
+    });
     return {
       service: "exchange",
       response: jsonResponse({ ok: true, inquiry: action }, 201),
       requestSummary: { site: "spareroom", op: "inquiry", listingId: action.listingId },
+      ...(deliveries.length ? { webhookTriggered: deliveries.map((d) => d.deliveryId) } : {}),
     };
   }
 
-  // ── 4. Facebook Marketplace ─────────────────────────────────────────────
   if (path === "/exchange/fb-marketplace/v1/items" && method === "GET") {
     const items = filterListings(l2.exchangeListings.values(), "fb-marketplace", url);
     return {
@@ -213,25 +236,36 @@ export async function handleExchangeRequest(
   }
   if (path === "/exchange/fb-marketplace/v1/messages" && method === "POST") {
     const body = await parseJsonBody(req);
+    const listingId = strField(body, "listingId", "");
     const action: SeedExchangeAction = {
       id: ctx.registry.nextId(ctx.state, "fbm_msg"),
-      listingId: strField(body, "listingId", ""),
+      listingId,
       site: "fb-marketplace",
       kind: "message",
       fromName: strField(body, "name", "Buyer"),
       fromEmail: strField(body, "email", "buyer@ntwrk.local"),
       message: strField(body, "message", "Is this still available?"),
       createdAtMs: nowMs,
+      status: "sent",
+      updatedAtMs: nowMs,
     };
     l2.exchangeActions.push(action);
+    const listing = l2.exchangeListings.get(listingId);
+    const owner = listing ? resolveCitizen(ctx.state, { email: listing.contactEmail }) : undefined;
+    if (owner) onCitizenOutboundTouch(ctx, { surface: "email", citizen: owner, text: action.message });
+    const deliveries = await ctx.webhooks.dispatch(ctx.state, "exchange", "exchange.message", {
+      type: "exchange.message",
+      site: "fb-marketplace",
+      action,
+    });
     return {
       service: "exchange",
       response: jsonResponse({ ok: true, message: action }, 201),
       requestSummary: { site: "fb-marketplace", op: "message", listingId: action.listingId },
+      ...(deliveries.length ? { webhookTriggered: deliveries.map((d) => d.deliveryId) } : {}),
     };
   }
 
-  // ── 5. OfferUp ──────────────────────────────────────────────────────────
   if (path === "/exchange/offerup/v1/items" && method === "GET") {
     const items = filterListings(l2.exchangeListings.values(), "offerup", url);
     return {
@@ -243,21 +277,33 @@ export async function handleExchangeRequest(
   }
   if (path === "/exchange/offerup/v1/offers" && method === "POST") {
     const body = await parseJsonBody(req);
+    const listingId = strField(body, "listingId", "");
     const action: SeedExchangeAction = {
       id: ctx.registry.nextId(ctx.state, "ou_offer"),
-      listingId: strField(body, "listingId", ""),
+      listingId,
       site: "offerup",
       kind: "offer",
       fromName: strField(body, "name", "Buyer"),
       fromEmail: strField(body, "email", "buyer@ntwrk.local"),
       message: strField(body, "message", `Offer $${Math.round(numField(body, "offerCents", 0) / 100)}`),
       createdAtMs: nowMs,
+      status: "sent",
+      updatedAtMs: nowMs,
     };
     l2.exchangeActions.push(action);
+    const listing = l2.exchangeListings.get(listingId);
+    const owner = listing ? resolveCitizen(ctx.state, { email: listing.contactEmail }) : undefined;
+    if (owner) onCitizenOutboundTouch(ctx, { surface: "email", citizen: owner, text: action.message });
+    const deliveries = await ctx.webhooks.dispatch(ctx.state, "exchange", "exchange.offer", {
+      type: "exchange.offer",
+      site: "offerup",
+      action,
+    });
     return {
       service: "exchange",
       response: jsonResponse({ ok: true, offer: action }, 201),
       requestSummary: { site: "offerup", op: "offer", listingId: action.listingId },
+      ...(deliveries.length ? { webhookTriggered: deliveries.map((d) => d.deliveryId) } : {}),
     };
   }
 

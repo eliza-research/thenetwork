@@ -13,12 +13,12 @@ import { BiasMonitor, Growth, Scorecard } from "./admin.tsx";
 import { CostPanel, panelStaffOf } from "./ops.tsx";
 import {
   DAY, originLabel, originOf, store, useStore,
-  type AnalyticsAnomaliesResponse, type AnalyticsTimeseriesResponse, type EmulateControlFault, type EmulateControlRequestEntry,
+  type AnalyticsAnomaliesResponse, type AnalyticsTimeseriesResponse, type EmulateControlCitizen, type EmulateControlFault, type EmulateControlRequestEntry,
   type EmulatorManifestResponse, type MockChaosRule, type MockTrafficResponse, type TrajectoriesListResponse, type TrajectoryDetailResponse,
 } from "./store.ts";
 import { downloadTextFile, dur, humanize, num, pct, stamp } from "./ui.tsx";
 
-type AnalyticsSubTab = "overview" | "cohorts" | "heatmap" | "trajectories" | "explorer";
+type AnalyticsSubTab = "overview" | "cohorts" | "heatmap" | "trajectories" | "explorer" | "emulators";
 
 function useThrottledVersion(version: number, delayMs = 1500): number {
   const [settled, setSettled] = useState(version);
@@ -144,13 +144,15 @@ export function PipelineFunnel() {
 export function AnalyticsWorkspace() {
   const s = useStore();
   const [sub, setSub] = useState<AnalyticsSubTab>("overview");
+  const hasEmulators = Boolean(s.env?.mockBaseUrl) && s.canSim();
   if (!s.stats) return null;
+  const activeSub: AnalyticsSubTab = sub === "emulators" && !hasEmulators ? "overview" : sub;
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <Segments
           aria-label="Analytics view"
-          value={sub}
+          value={activeSub}
           onValueChange={v => setSub(v as AnalyticsSubTab)}
           options={[
             { value: "overview", label: "Overview & Trends" },
@@ -158,14 +160,16 @@ export function AnalyticsWorkspace() {
             { value: "heatmap", label: "Demand & Heatmap" },
             { value: "trajectories", label: "Trajectories" },
             { value: "explorer", label: "Explorer" },
+            ...(hasEmulators ? [{ value: "emulators", label: "Emulators & Citizens" }] : []),
           ]}
         />
       </div>
-      {sub === "overview" && <OverviewTrends />}
-      {sub === "cohorts" && <CohortsView />}
-      {sub === "heatmap" && <DemandHeatmapView />}
-      {sub === "trajectories" && <TrajectoriesView />}
-      {sub === "explorer" && <ExplorerView />}
+      {activeSub === "overview" && <OverviewTrends />}
+      {activeSub === "cohorts" && <CohortsView />}
+      {activeSub === "heatmap" && <DemandHeatmapView />}
+      {activeSub === "trajectories" && <TrajectoriesView />}
+      {activeSub === "explorer" && <ExplorerView />}
+      {activeSub === "emulators" && <MockTrafficPanel />}
     </div>
   );
 }
@@ -776,8 +780,47 @@ const STATE_SLICE_OPTIONS = [
   "exchange",
   "rentahuman",
   "webhooks_sink",
+  "citizens",
   "layer2",
 ] as const;
+
+const CITIZEN_ARCHETYPE_OPTIONS = [
+  "enthusiastic_responder",
+  "skeptical_objector",
+  "slow_ghoster",
+  "permanent_ignorer",
+  "hard_stop_optout",
+  "hostile_spam_reporter",
+  "hard_bounce_invalid",
+  "soft_bounce_then_deliver",
+  "out_of_office_auto",
+  "underage_minor_13_17",
+  "catfish_sybil_fraud",
+  "already_member_or_stopped",
+  "busy_founder_hiring",
+  "freelancer_gig_seeker",
+  "venue_owner_event_host",
+  "dating_prospect_connector",
+] as const;
+
+const CITIZEN_TRIGGER_ACTIONS = [
+  { action: "accept_linkedin", label: "Accept LI" },
+  { action: "reply_positive", label: "Reply+" },
+  { action: "reply_stop", label: "STOP" },
+  { action: "reply_ooo", label: "OOO" },
+  { action: "bounce_hard", label: "Bounce" },
+  { action: "click_dub", label: "Click Dub" },
+] as const;
+
+const citizenColumns: DataColumn[] = [
+  { key: "name", label: "Citizen" },
+  { key: "city", label: "City" },
+  { key: "archetype", label: "Archetype" },
+  { key: "linkedin", label: "LinkedIn" },
+  { key: "email", label: "Apollo Email" },
+  { key: "activity", label: "Touches / Replies", numeric: true },
+  { key: "member", label: "Member" },
+];
 
 const FAULT_SERVICE_PATHS: Record<string, string> = {
   "*": "*",
@@ -800,8 +843,19 @@ const FAULT_SERVICE_PATHS: Record<string, string> = {
   ops: "/ops/*",
 };
 
-type EmulateSubTab = "traffic" | "requests" | "state" | "manifest";
+type EmulateSubTab = "traffic" | "requests" | "citizens" | "state" | "manifest";
 type FaultMode = "429" | "500" | "503" | "latency" | "stall";
+
+function citizenIdOf(c: EmulateControlCitizen): string {
+  return c.citizenId ?? c.id ?? c.name;
+}
+
+function citizenToneOf(c: EmulateControlCitizen): "ok" | "warn" | "destructive" | "neutral" {
+  if (c.state?.convertedMemberId) return "ok";
+  if (c.state?.stopped || c.state?.bounced || c.state?.spamReported) return "destructive";
+  if ((c.state?.repliesSent ?? 0) > 0 || c.state?.linkedinConnection === "1st") return "warn";
+  return "neutral";
+}
 
 export function MockTrafficPanel() {
   const s = useStore();
@@ -814,6 +868,13 @@ export function MockTrafficPanel() {
   const [controlReqs, setControlReqs] = useState<EmulateControlRequestEntry[]>([]);
   const [controlReqsTotal, setControlReqsTotal] = useState<number | null>(null);
   const [selectedReqKey, setSelectedReqKey] = useState<string | null>(null);
+  const [citizens, setCitizens] = useState<EmulateControlCitizen[]>([]);
+  const [citizensTotal, setCitizensTotal] = useState<number | null>(null);
+  const [citizenCity, setCitizenCity] = useState("all");
+  const [citizenArchetype, setCitizenArchetype] = useState("all");
+  const [citizenQuery, setCitizenQuery] = useState("");
+  const [selectedCitizenId, setSelectedCitizenId] = useState<string | null>(null);
+  const [selectedCitizenDetail, setSelectedCitizenDetail] = useState<EmulateControlCitizen | null>(null);
   const [controlState, setControlState] = useState<unknown>(null);
   const [stateSlice, setStateSlice] = useState("all");
   const [armedFaults, setArmedFaults] = useState<EmulateControlFault[]>([]);
@@ -867,12 +928,42 @@ export function MockTrafficPanel() {
           setControlReqsTotal(typeof r.data.total === "number" ? r.data.total : r.data.requests.length);
         }
       });
+    } else if (subTab === "citizens") {
+      void store.mockControlCitizens(
+        {
+          city: citizenCity !== "all" ? citizenCity : undefined,
+          archetype: citizenArchetype !== "all" ? citizenArchetype : undefined,
+          q: citizenQuery.trim() || undefined,
+          limit: 120,
+        },
+        signal,
+      ).then(r => {
+        if (!signal.aborted && r.data) {
+          const list = Array.isArray(r.data.citizens) ? r.data.citizens : [];
+          setCitizens(list);
+          setCitizensTotal(typeof r.data.total === "number" ? r.data.total : list.length);
+        }
+      });
     } else if (subTab === "state") {
       void store.mockControlState({ service: stateSlice }, signal).then(r => {
         if (!signal.aborted && r.data) setControlState(r.data.state ?? r.data);
       });
     }
-  }, [service, subTab, stateSlice]);
+  }, [service, subTab, stateSlice, citizenCity, citizenArchetype, citizenQuery]);
+
+  useEffect(() => {
+    if (!selectedCitizenId || subTab !== "citizens") {
+      setSelectedCitizenDetail(null);
+      return;
+    }
+    const controller = new AbortController();
+    void store.mockControlCitizen(selectedCitizenId, controller.signal).then(r => {
+      if (!controller.signal.aborted && r.data?.citizen) {
+        setSelectedCitizenDetail(r.data.citizen);
+      }
+    });
+    return () => { controller.abort(); };
+  }, [selectedCitizenId, subTab, citizens]);
 
   useEffect(() => {
     if (forbidden) return;
@@ -972,6 +1063,46 @@ export function MockTrafficPanel() {
       } else {
         setError("");
         store.toast("Cleared all armed faults and chaos rules", "good");
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleTickCitizens = async (advanceMs?: number) => {
+    setBusy(true);
+    try {
+      const r = await store.tickMockCitizens(advanceMs ? { advanceMs } : {});
+      if (r.error) {
+        setError(r.error);
+        store.toast(r.error, "bad");
+      } else {
+        setError("");
+        load();
+        const count = typeof r.data?.executedCount === "number"
+          ? r.data.executedCount
+          : Array.isArray(r.data?.executed)
+            ? r.data.executed.length
+            : 0;
+        store.toast(`Ticked citizens (${count} reactions)`, "good");
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleTriggerCitizen = async (cid: string, action: string) => {
+    setBusy(true);
+    try {
+      const r = await store.triggerMockCitizen(cid, { action });
+      if (r.error) {
+        setError(r.error);
+        store.toast(r.error, "bad");
+      } else {
+        setError("");
+        if (r.data?.citizen) setSelectedCitizenDetail(r.data.citizen);
+        load();
+        store.toast(`Triggered ${action} on ${cid}`, "good");
       }
     } finally {
       setBusy(false);
@@ -1140,6 +1271,7 @@ export function MockTrafficPanel() {
           options={[
             { value: "traffic", label: `Traffic (${total})` },
             { value: "requests", label: `Control Requests (${controlReqsTotal ?? controlReqs.length})` },
+            { value: "citizens", label: `Citizens (${citizensTotal ?? citizens.length})` },
             { value: "state", label: "Twin State" },
             { value: "manifest", label: `Manifest (${manifest?.summary.total ?? 0})` },
           ]}
@@ -1199,6 +1331,136 @@ export function MockTrafficPanel() {
             )}
           </div>
         )}
+
+        {subTab === "citizens" && (() => {
+          const activeCitizen = selectedCitizenDetail
+            ?? (selectedCitizenId ? citizens.find(c => citizenIdOf(c) === selectedCitizenId) ?? null : null);
+          const timeline = activeCitizen?.state?.timeline ?? [];
+          return (
+            <div className="flex min-w-0 flex-col gap-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <Select className="h-8 w-28" aria-label="Citizen city filter" value={citizenCity} onValueChange={setCitizenCity}>
+                  <SelectItem value="all">All cities</SelectItem>
+                  <SelectItem value="nyc">NYC</SelectItem>
+                  <SelectItem value="sf">SF</SelectItem>
+                  <SelectItem value="la">LA</SelectItem>
+                  <SelectItem value="chicago">Chicago</SelectItem>
+                  <SelectItem value="miami">Miami</SelectItem>
+                </Select>
+                <Select className="h-8 w-48" aria-label="Citizen archetype filter" value={citizenArchetype} onValueChange={setCitizenArchetype}>
+                  <SelectItem value="all">All archetypes</SelectItem>
+                  {CITIZEN_ARCHETYPE_OPTIONS.map(a => <SelectItem key={a} value={a}>{humanize(a)}</SelectItem>)}
+                </Select>
+                <Input
+                  className="h-8 w-48"
+                  aria-label="Search citizens"
+                  placeholder="Name, handle, email…"
+                  value={citizenQuery}
+                  onChange={e => setCitizenQuery(e.target.value)}
+                />
+                {canWriteMocks && (
+                  <>
+                    <Button variant="primary" size="sm" disabled={busy} onClick={() => void handleTickCitizens(3_600_000)}>
+                      Tick Citizens
+                    </Button>
+                    <Button variant="outline" size="sm" disabled={busy} onClick={() => void handleTickCitizens(24 * 3_600_000)}>
+                      +24h
+                    </Button>
+                  </>
+                )}
+              </div>
+              <div className="overflow-x-auto">
+                <DataTable columns={citizenColumns} empty="No external citizens loaded.">
+                  {citizens.slice(0, 80).map(c => {
+                    const cid = citizenIdOf(c);
+                    const liState = c.state?.linkedinConnection ?? "none";
+                    const emailStatus = c.identities?.emailStatus ?? "–";
+                    const touches = c.state?.touchesReceived ?? 0;
+                    const replies = c.state?.repliesSent ?? 0;
+                    const memberId = c.state?.convertedMemberId;
+                    return (
+                      <TableRow
+                        key={cid}
+                        className={selectedCitizenId === cid ? "bg-accent" : "cursor-pointer"}
+                        onClick={() => setSelectedCitizenId(prev => (prev === cid ? null : cid))}
+                      >
+                        <DataCell>
+                          <div className="flex items-center gap-1.5">
+                            <StatusMark tone={citizenToneOf(c)} label={c.archetype} />
+                            <span className="font-medium">{c.name}</span>
+                          </div>
+                        </DataCell>
+                        <DataCell muted>{c.city.toUpperCase()}</DataCell>
+                        <DataCell className="font-mono text-xs">{c.archetype}</DataCell>
+                        <DataCell muted>{liState}</DataCell>
+                        <DataCell className="font-mono text-xs">
+                          {c.identities?.email ? `${c.identities.email} (${emailStatus})` : emailStatus}
+                        </DataCell>
+                        <DataCell numeric>{`${touches} / ${replies}`}</DataCell>
+                        <DataCell className="font-mono text-xs">
+                          {memberId ? (
+                            <StatusMark tone="ok" label={memberId} showLabel />
+                          ) : c.state?.stopped ? (
+                            <StatusMark tone="destructive" label="STOP" showLabel />
+                          ) : c.state?.bounced ? (
+                            <StatusMark tone="destructive" label="bounced" showLabel />
+                          ) : c.state?.spamReported ? (
+                            <StatusMark tone="destructive" label="spam" showLabel />
+                          ) : (
+                            <span className="text-muted-foreground">–</span>
+                          )}
+                        </DataCell>
+                      </TableRow>
+                    );
+                  })}
+                </DataTable>
+              </div>
+              {activeCitizen && (
+                <div className="flex min-w-0 flex-col gap-2.5 rounded-md border border-border bg-muted/30 p-3 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-medium text-foreground">{activeCitizen.name}</span>
+                      <span className="font-mono text-muted-foreground">{citizenIdOf(activeCitizen)}</span>
+                      <span className="text-muted-foreground">{activeCitizen.role ?? ""}{activeCitizen.company ? ` · ${activeCitizen.company}` : ""}</span>
+                    </div>
+                    {canWriteMocks && (
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {CITIZEN_TRIGGER_ACTIONS.map(t => (
+                          <Button
+                            key={t.action}
+                            variant="outline"
+                            size="sm"
+                            disabled={busy}
+                            onClick={() => void handleTriggerCitizen(citizenIdOf(activeCitizen), t.action)}
+                          >
+                            {t.label}
+                          </Button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                  <div className="flex flex-col gap-1">
+                    {timeline.length === 0 ? (
+                      <span className="text-muted-foreground">No cross-surface events yet.</span>
+                    ) : (
+                      timeline.slice(-20).reverse().map((ev, idx) => {
+                        const at = ev.atMs ?? ev.ts;
+                        return (
+                          <div key={`${at ?? idx}-${ev.surface ?? "s"}-${idx}`} className="flex flex-wrap items-center gap-2 font-mono">
+                            <span className="text-muted-foreground">{at ? stamp(at) : "–"}</span>
+                            <span className="text-foreground">{ev.surface ?? "world"}</span>
+                            <span>{ev.kind ?? ev.action ?? "event"}</span>
+                            {ev.text ? <span className="truncate text-muted-foreground">{ev.text}</span> : null}
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+          );
+        })()}
 
         {subTab === "state" && (
           <div className="flex flex-col gap-2">

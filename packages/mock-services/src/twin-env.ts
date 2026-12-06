@@ -82,8 +82,15 @@ export function buildMockServicesEnv(
   const trajectories = opts.trajectoriesBucket ?? DEFAULT_SIM_R2_BUCKETS.trajectories;
 
   return {
-    // Unified Simulation Mode flags (non-deployed loopback gates)
     SIMULATION_MODE: "1",
+    NETWORK_EMULATE: "1",
+    MARKETING_EMULATE: "1",
+    NETWORK_EXTERNAL_FALLBACK_LIVE: "1",
+    OTP_PROVIDER: "twilio",
+    PHOTO_STORAGE: "r2",
+    JUDGE_PROVIDER: "surplus",
+    JUDGE_MODEL: "gpt-6-luna",
+    NETWORK_CLOUD_AUTH_MODE: "staging-local",
     PLATFORM_ENV: "dev",
     MARKETING_ENV: "dev",
     NETWORK_ENV: "dev",
@@ -206,6 +213,14 @@ export function buildMockServicesEnv(
     SMTP_RELAY_URL: `${base}/email/smtp/send`,
     RESEND_API_KEY: "sim-resend-api-key",
     RESEND_WEBHOOK_SECRET: "whsec_sim_resend_webhook_secret",
+    SENDGRID_WEBHOOK_SECRET: "sim-sendgrid-webhook-secret",
+    ELEVENLABS_API_KEY: "sim-elevenlabs-api-key",
+    HEDRA_API_KEY: "sim-hedra-api-key",
+    PRINTFUL_API_KEY: "sim-printful-api-key",
+    MARKETING_WEBHOOK_SECRET: "sim-marketing-webhook-secret",
+    MARKETING_UNSUBSCRIBE_SECRET: "sim-marketing-unsubscribe-secret",
+    MARKETING_ATTRIBUTION_SECRET: "sim-marketing-attribution-secret",
+    MARKETING_ATTRIBUTION_TOKEN: "sim-marketing-attribution-token",
     APOLLO_API_KEY: "sim-apollo-api-key",
     DUB_API_KEY: "sim-dub-api-key",
     DUB_WEBHOOK_SECRET: "sim-dub-webhook-secret",

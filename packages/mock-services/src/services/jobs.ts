@@ -6,7 +6,8 @@ import {
   type ServiceContext,
   type ServiceResult,
 } from "../http-helpers.ts";
-import { getLayer2State, type SeedJob } from "../seeds/index.ts";
+import { getLayer2State, type SeedCity, type SeedJob } from "../seeds/index.ts";
+import { onCitizenOutboundTouch, resolveCitizen } from "./citizens.ts";
 
 function matchesQuery(haystack: string, q: string): boolean {
   if (!q.trim()) return true;
@@ -405,6 +406,41 @@ export async function handleJobsRequest(
       responseSummary: { count: jobs.length },
     };
   }
+  if (ghMatch && method === "POST") {
+    const slug = decodeURIComponent(ghMatch[1]!).toLowerCase();
+    const body = await parseJsonBody(req);
+    const id = ctx.registry.nextId(ctx.state, "job_gh");
+    const cityNorm = normalizeCityParam(strField(body, "city", "nyc"));
+    const city: SeedCity =
+      cityNorm === "sf" || cityNorm === "la" || cityNorm === "chicago" || cityNorm === "miami" ? cityNorm : "nyc";
+    const created: SeedJob = {
+      id,
+      platform: "greenhouse",
+      boardSlug: slug,
+      company: strField(body, "company", slug),
+      title: strField(body, "title", "Software Engineer"),
+      team: strField(body, "team", "Engineering"),
+      city,
+      location: strField(body, "location", city.toUpperCase()),
+      remote: body.remote === true,
+      compensation: strField(body, "compensation") || undefined,
+      description: strField(body, "description", "Open role posted via Greenhouse."),
+      url: `${ctx.baseUrl}/ats/greenhouse/v1/boards/${slug}/jobs/${id}`,
+      postedAtMs: nowMs,
+      tags: Array.isArray(body.tags) ? body.tags.map(String) : ["greenhouse", city],
+    };
+    l2.jobs.set(id, created);
+    const deliveries = await ctx.webhooks.dispatch(ctx.state, "jobs", "job.created", {
+      platform: "greenhouse",
+      job: created,
+    });
+    return {
+      service: "jobs",
+      response: jsonResponse({ ok: true, id, job: formatMcpJob(created) }, 201),
+      requestSummary: { ats: "greenhouse", op: "create_job", slug },
+      ...(deliveries.length ? { webhookTriggered: deliveries.map((d) => d.deliveryId) } : {}),
+    };
+  }
 
   const leverMatch = /^\/ats\/lever\/v0\/postings\/([^/]+)\/?$/.exec(path);
   if (leverMatch && method === "GET") {
@@ -441,6 +477,41 @@ export async function handleJobsRequest(
       response: jsonResponse(postings),
       requestSummary: { ats: "lever", slug },
       responseSummary: { count: postings.length },
+    };
+  }
+  if (leverMatch && method === "POST") {
+    const slug = decodeURIComponent(leverMatch[1]!).toLowerCase();
+    const body = await parseJsonBody(req);
+    const id = ctx.registry.nextId(ctx.state, "job_lv");
+    const cityNorm = normalizeCityParam(strField(body, "city", "sf"));
+    const city: SeedCity =
+      cityNorm === "sf" || cityNorm === "la" || cityNorm === "chicago" || cityNorm === "miami" ? cityNorm : "nyc";
+    const created: SeedJob = {
+      id,
+      platform: "lever",
+      boardSlug: slug,
+      company: strField(body, "company", slug),
+      title: strField(body, "title") || strField(body, "text", "Product Engineer"),
+      team: strField(body, "team", "Product"),
+      city,
+      location: strField(body, "location", city.toUpperCase()),
+      remote: body.remote === true,
+      compensation: strField(body, "compensation") || undefined,
+      description: strField(body, "description") || strField(body, "descriptionPlain", "Open role posted via Lever."),
+      url: `${ctx.baseUrl}/ats/lever/v0/postings/${slug}/${id}`,
+      postedAtMs: nowMs,
+      tags: Array.isArray(body.tags) ? body.tags.map(String) : ["lever", city],
+    };
+    l2.jobs.set(id, created);
+    const deliveries = await ctx.webhooks.dispatch(ctx.state, "jobs", "job.created", {
+      platform: "lever",
+      job: created,
+    });
+    return {
+      service: "jobs",
+      response: jsonResponse({ ok: true, id, posting: formatMcpJob(created) }, 201),
+      requestSummary: { ats: "lever", op: "create_job", slug },
+      ...(deliveries.length ? { webhookTriggered: deliveries.map((d) => d.deliveryId) } : {}),
     };
   }
 
@@ -492,6 +563,42 @@ export async function handleJobsRequest(
       response: jsonResponse({ apiVersion: "1", jobs }),
       requestSummary: { ats: "ashby", slug, includeComp },
       responseSummary: { count: jobs.length },
+    };
+  }
+  if ((ashbyMatch || path === "/ats/ashby/posting-api/jobs") && method === "POST") {
+    const slug = ashbyMatch ? decodeURIComponent(ashbyMatch[1]!).toLowerCase() : "default";
+    const body = await parseJsonBody(req);
+    const boardSlug = strField(body, "boardSlug", slug);
+    const id = ctx.registry.nextId(ctx.state, "job_ash");
+    const cityNorm = normalizeCityParam(strField(body, "city", "nyc"));
+    const city: SeedCity =
+      cityNorm === "sf" || cityNorm === "la" || cityNorm === "chicago" || cityNorm === "miami" ? cityNorm : "nyc";
+    const created: SeedJob = {
+      id,
+      platform: "ashby",
+      boardSlug,
+      company: strField(body, "company", boardSlug),
+      title: strField(body, "title", "Staff Engineer"),
+      team: strField(body, "department") || strField(body, "team", "Engineering"),
+      city,
+      location: strField(body, "location", city.toUpperCase()),
+      remote: body.isRemote === true || body.remote === true,
+      compensation: strField(body, "compensation") || undefined,
+      description: strField(body, "description") || strField(body, "descriptionPlain", "Open role posted via Ashby."),
+      url: `${ctx.baseUrl}/ats/ashby/posting-api/job-board/${boardSlug}#${id}`,
+      postedAtMs: nowMs,
+      tags: Array.isArray(body.tags) ? body.tags.map(String) : ["ashby", city],
+    };
+    l2.jobs.set(id, created);
+    const deliveries = await ctx.webhooks.dispatch(ctx.state, "jobs", "job.created", {
+      platform: "ashby",
+      job: created,
+    });
+    return {
+      service: "jobs",
+      response: jsonResponse({ success: true, id, job: formatMcpJob(created) }, 201),
+      requestSummary: { ats: "ashby", op: "create_job", boardSlug },
+      ...(deliveries.length ? { webhookTriggered: deliveries.map((d) => d.deliveryId) } : {}),
     };
   }
 
@@ -569,6 +676,46 @@ export async function handleJobsRequest(
       response: jsonResponse({ data: { jobs } }),
       requestSummary: { provider: "wellfound", op: "jobs", city },
       responseSummary: { count: jobs.length },
+    };
+  }
+
+  if (path === "/jobs/wellfound/intros" && method === "POST") {
+    const body = await parseJsonBody(req);
+    const targetId = strField(body, "targetId") || strField(body, "citizenId") || strField(body, "handle");
+    const note = strField(body, "note") || strField(body, "message", "Interested in connecting on Wellfound.");
+    const introId = ctx.registry.nextId(ctx.state, "wf_intro");
+    const citizen = targetId
+      ? resolveCitizen(ctx.state, { citizenId: targetId, handle: targetId, email: targetId })
+      : undefined;
+    if (citizen) {
+      onCitizenOutboundTouch(ctx, {
+        surface: "job_outreach",
+        citizen,
+        text: note,
+      });
+    }
+    const action = {
+      id: introId,
+      listingId: targetId || "wellfound_target",
+      site: "wellfound" as const,
+      kind: "intro" as const,
+      fromName: strField(body, "fromName", "Candidate"),
+      fromEmail: strField(body, "fromEmail", "candidate@ntwrk.local"),
+      message: note,
+      createdAtMs: nowMs,
+      status: "sent" as const,
+      updatedAtMs: nowMs,
+    };
+    const deliveries = await ctx.webhooks.dispatch(ctx.state, "jobs", "intro.requested", {
+      provider: "wellfound",
+      intro: action,
+      ...(citizen ? { citizenId: citizen.citizenId } : {}),
+    });
+    return {
+      service: "jobs",
+      response: jsonResponse({ ok: true, id: introId, intro: action }, 201),
+      requestSummary: { provider: "wellfound", op: "intro", targetId },
+      ...(deliveries.length ? { webhookTriggered: deliveries.map((d) => d.deliveryId) } : {}),
     };
   }
 

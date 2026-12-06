@@ -68,7 +68,14 @@ export type DiscoverySource =
   | "sec_form_d"
   | "openalex"
   | "irs_990"
-  | "clinical_trials";
+  | "clinical_trials"
+  | "linkedin"
+  | "x"
+  | "instagram"
+  | "tiktok"
+  | "discord"
+  | "yc"
+  | "dating";
 
 export type DiscoverySourceTrust = "official_api" | "public_filing" | "public_html";
 
@@ -2424,6 +2431,339 @@ export async function fetchClinicalTrialsPis(
   return parseClinicalTrialsPis(data, discoveredAt, profile.code);
 }
 
+function asStr(value: unknown, fallback = ""): string {
+  if (typeof value === "string") return value;
+  if (typeof value === "number" || typeof value === "boolean") return String(value);
+  return fallback;
+}
+
+async function fetchOptionalJson(
+  fetchImpl: FetchLike,
+  url: string,
+  init?: RequestInit,
+): Promise<Record<string, unknown> | null> {
+  try {
+    const res = await fetchImpl(url, {
+      ...init,
+      headers: {
+        accept: "application/json",
+        ...(init?.headers ?? {}),
+      },
+    });
+    if (!res.ok) return null;
+    const parsed: unknown = await res.json();
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function fetchLinkedInPeopleLeads(
+  opts: Pick<DiscoveryOptions, "fetchImpl" | "clock" | "city" | "limitPerSource" | "env">,
+): Promise<DiscoveredLead[]> {
+  const mockBase = resolveMockBaseUrl(opts.env ?? process.env);
+  if (!mockBase) return [];
+  const fetchImpl = opts.fetchImpl ?? fetch;
+  const discoveredAt = readClockIso(opts.clock);
+  const profile = resolveCityProfile(opts.city);
+  const limit = clampLimit(opts.limitPerSource, 15);
+  const data = await fetchOptionalJson(
+    fetchImpl,
+    `${mockBase}/social/linkedin/v2/people?city=${encodeURIComponent(profile.code)}&limit=${limit}`,
+  );
+  const rows = Array.isArray(data?.people)
+    ? data.people
+    : Array.isArray(data?.elements)
+      ? data.elements
+      : [];
+  const out: DiscoveredLead[] = [];
+  for (const raw of rows.slice(0, limit)) {
+    if (!raw || typeof raw !== "object") continue;
+    const p = raw as Record<string, unknown>;
+    const age = typeof p.age === "number" ? p.age : 28;
+    if (age < 18) continue;
+    const name = cleanText(asStr(p.name ?? p.fullName));
+    const handle = cleanText(asStr(p.linkedinHandle ?? p.handle ?? p.id));
+    if (!name && !handle) continue;
+    const role = cleanText(asStr(p.role ?? p.title, "Founder"));
+    const company = cleanText(asStr(p.company ?? p.organization));
+    const url =
+      typeof p.linkedinUrl === "string" && p.linkedinUrl
+        ? p.linkedinUrl
+        : `https://www.linkedin.com/in/${encodeURIComponent(handle || slugPart(name))}`;
+    const desires = resolveDesireTagging(`${role} ${company} linkedin`, "peon");
+    out.push({
+      dedupeKey: `linkedin:${slugPart(handle || name)}`,
+      city: profile.code,
+      vertical: "peon",
+      category: "vip",
+      source: "linkedin",
+      sourceTrust: "official_api",
+      title: name || handle,
+      summary: cleanText(`${role}${company ? ` at ${company}` : ""} (LinkedIn)`),
+      sourceUrl: url,
+      contactHint: handle || name,
+      handleOrContact: handle || url,
+      score: clampScore(82),
+      discoveredAt,
+      desireLane: desires.desireLane,
+      desireLanes: desires.desireLanes,
+      tags: ["linkedin", "vip", profile.code],
+      rawMeta: { ...p, linkedinUrl: url, linkedinHandle: handle },
+    });
+  }
+  return out;
+}
+
+export async function fetchSocialCitizenLeads(
+  platform: "x" | "instagram" | "tiktok" | "discord",
+  opts: Pick<DiscoveryOptions, "fetchImpl" | "clock" | "city" | "limitPerSource" | "env">,
+): Promise<DiscoveredLead[]> {
+  const mockBase = resolveMockBaseUrl(opts.env ?? process.env);
+  if (!mockBase) return [];
+  const fetchImpl = opts.fetchImpl ?? fetch;
+  const discoveredAt = readClockIso(opts.clock);
+  const profile = resolveCityProfile(opts.city);
+  const limit = clampLimit(opts.limitPerSource, 15);
+  const data = await fetchOptionalJson(
+    fetchImpl,
+    `${mockBase}/__control/citizens?city=${encodeURIComponent(profile.code)}`,
+  );
+  const citizens = Array.isArray(data?.citizens) ? data.citizens : [];
+  const handleField =
+    platform === "x"
+      ? "xHandle"
+      : platform === "instagram"
+        ? "igHandle"
+        : platform === "tiktok"
+          ? "tiktokHandle"
+          : "discordHandle";
+  const out: DiscoveredLead[] = [];
+  for (const raw of citizens) {
+    if (out.length >= limit) break;
+    if (!raw || typeof raw !== "object") continue;
+    const c = raw as Record<string, unknown>;
+    const age = typeof c.age === "number" ? c.age : 25;
+    if (age < 18) continue;
+    const identities =
+      c.identities && typeof c.identities === "object"
+        ? (c.identities as Record<string, unknown>)
+        : {};
+    const handle = cleanText(asStr(identities[handleField]));
+    if (!handle) continue;
+    const name = cleanText(asStr(c.name, handle));
+    const role = cleanText(asStr(c.role));
+    const vertical: BrandAppId =
+      platform === "discord" ? "friends" : platform === "x" ? "ntwrk" : "slop";
+    const desires = resolveDesireTagging(`${role} ${platform}`, vertical);
+    out.push({
+      dedupeKey: `${platform}:${slugPart(handle)}`,
+      city: profile.code,
+      vertical,
+      category: platform === "discord" ? "community" : "creator",
+      source: platform,
+      sourceTrust: "official_api",
+      title: name,
+      summary: cleanText(`${name} (@${handle.replace(/^@/, "")})${role ? ` — ${role}` : ""}`),
+      sourceUrl: `https://${platform === "x" ? "x.com" : `${platform}.com`}/${encodeURIComponent(handle.replace(/^@/, ""))}`,
+      contactHint: handle,
+      handleOrContact: handle,
+      score: clampScore(76),
+      discoveredAt,
+      desireLane: desires.desireLane,
+      desireLanes: desires.desireLanes,
+      tags: [platform, profile.code],
+      rawMeta: { citizenId: c.citizenId, archetype: c.archetype, handle },
+    });
+  }
+  return out;
+}
+
+export async function fetchYcDiscoveryLeads(
+  opts: Pick<DiscoveryOptions, "fetchImpl" | "clock" | "city" | "limitPerSource" | "env">,
+): Promise<DiscoveredLead[]> {
+  const mockBase = resolveMockBaseUrl(opts.env ?? process.env);
+  if (!mockBase) return [];
+  const fetchImpl = opts.fetchImpl ?? fetch;
+  const discoveredAt = readClockIso(opts.clock);
+  const profile = resolveCityProfile(opts.city);
+  const limit = clampLimit(opts.limitPerSource, 15);
+  const [cofoundersRes, jobsRes] = await Promise.all([
+    fetchOptionalJson(fetchImpl, `${mockBase}/jobs/yc/cofounders?city=${encodeURIComponent(profile.code)}`),
+    fetchOptionalJson(fetchImpl, `${mockBase}/jobs/yc/jobs?city=${encodeURIComponent(profile.code)}`),
+  ]);
+  const cofoundersList: unknown[] = Array.isArray(cofoundersRes?.cofounders)
+    ? (cofoundersRes.cofounders as unknown[])
+    : Array.isArray(cofoundersRes?.profiles)
+      ? (cofoundersRes.profiles as unknown[])
+      : [];
+  const jobsList: unknown[] = Array.isArray(jobsRes?.jobs) ? (jobsRes.jobs as unknown[]) : [];
+  const items: unknown[] = [...cofoundersList, ...jobsList];
+  const out: DiscoveredLead[] = [];
+  for (const raw of items.slice(0, limit)) {
+    if (!raw || typeof raw !== "object") continue;
+    const item = raw as Record<string, unknown>;
+    const name = cleanText(asStr(item.name ?? item.title ?? item.company));
+    if (!name) continue;
+    const id = cleanText(asStr(item.id, slugPart(name)));
+    const company = cleanText(asStr(item.company ?? item.startup));
+    const contact = cleanText(asStr(item.email ?? item.linkedinHandle ?? item.handle, name));
+    const desires = resolveDesireTagging(`${name} ${company} yc founder hiring`, "peon");
+    out.push({
+      dedupeKey: `yc:${slugPart(id)}`,
+      city: profile.code,
+      vertical: "peon",
+      category: "vip",
+      source: "yc",
+      sourceTrust: "official_api",
+      title: name,
+      summary: cleanText(`YC ${company ? `${company} — ` : ""}${asStr(item.summary ?? item.role, "Founder/Hiring")}`),
+      sourceUrl:
+        typeof item.url === "string" && item.url
+          ? item.url
+          : `https://www.workatastartup.com/companies/${encodeURIComponent(slugPart(company || id))}`,
+      contactHint: contact || null,
+      handleOrContact: contact || undefined,
+      score: clampScore(85),
+      discoveredAt,
+      desireLane: desires.desireLane,
+      desireLanes: desires.desireLanes,
+      tags: ["yc", "founder", "hiring", profile.code],
+      rawMeta: { ...item },
+    });
+  }
+  return out;
+}
+
+export async function fetchDatingDiscoveryLeads(
+  opts: Pick<DiscoveryOptions, "fetchImpl" | "clock" | "city" | "limitPerSource" | "env">,
+): Promise<DiscoveredLead[]> {
+  const mockBase = resolveMockBaseUrl(opts.env ?? process.env);
+  if (!mockBase) return [];
+  const fetchImpl = opts.fetchImpl ?? fetch;
+  const discoveredAt = readClockIso(opts.clock);
+  const profile = resolveCityProfile(opts.city);
+  const limit = clampLimit(opts.limitPerSource, 12);
+  const apps = ["hinge", "bumble", "tinder", "bumble-bff"] as const;
+  const feeds = await Promise.all(
+    apps.map(async (app) => ({
+      app,
+      data: await fetchOptionalJson(
+        fetchImpl,
+        `${mockBase}/dating/${app}/v1/feed?city=${encodeURIComponent(profile.code)}&limit=${limit}`,
+      ),
+    })),
+  );
+  const out: DiscoveredLead[] = [];
+  for (const { app, data } of feeds) {
+    const profiles = Array.isArray(data?.profiles)
+      ? data.profiles
+      : Array.isArray(data?.results)
+        ? data.results
+        : [];
+    for (const raw of profiles) {
+      if (out.length >= limit) break;
+      if (!raw || typeof raw !== "object") continue;
+      const p = raw as Record<string, unknown>;
+      const age = typeof p.age === "number" ? p.age : 26;
+      if (age < 18) continue;
+      const id = cleanText(asStr(p.id ?? p.profileId));
+      const name = cleanText(asStr(p.name ?? p.displayName, id));
+      if (!name) continue;
+      const vertical: BrandAppId = app === "bumble-bff" ? "friends" : "slop";
+      const desires = resolveDesireTagging(`${name} ${asStr(p.bio)} ${app}`, vertical);
+      out.push({
+        dedupeKey: `dating:${app}:${slugPart(id || name)}`,
+        city: profile.code,
+        vertical,
+        category: "community",
+        source: "dating",
+        sourceTrust: "official_api",
+        title: `${name} (${app})`,
+        summary: cleanText(asStr(p.bio ?? p.prompt, `${app} profile in ${profile.code}`)),
+        sourceUrl: `https://${app}.local/profile/${encodeURIComponent(id || slugPart(name))}`,
+        contactHint: id || name,
+        handleOrContact: id || name,
+        score: clampScore(78),
+        discoveredAt,
+        desireLane: desires.desireLane,
+        desireLanes: desires.desireLanes,
+        tags: ["dating", app, profile.code],
+        rawMeta: { ...p, datingApp: app },
+      });
+    }
+  }
+  return out;
+}
+
+export async function fetchApolloSearchLeads(
+  opts: Pick<DiscoveryOptions, "fetchImpl" | "clock" | "city" | "limitPerSource" | "env">,
+): Promise<DiscoveredLead[]> {
+  const env = opts.env ?? process.env;
+  const mockBase = resolveMockBaseUrl(env);
+  const apiKey = env.APOLLO_API_KEY?.trim();
+  if (!mockBase && !apiKey) return [];
+  const fetchImpl = opts.fetchImpl ?? fetch;
+  const discoveredAt = readClockIso(opts.clock);
+  const profile = resolveCityProfile(opts.city);
+  const limit = clampLimit(opts.limitPerSource, 15);
+  const url = mockBase
+    ? `${mockBase}/ops/apollo/v1/mixed_people/api_search`
+    : "https://api.apollo.io/api/v1/mixed_people/api_search";
+  const data = await fetchOptionalJson(fetchImpl, url, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "x-api-key": apiKey || "mock-apollo-key",
+    },
+    body: JSON.stringify({
+      person_locations: [profile.displayName],
+      per_page: limit,
+      page: 1,
+    }),
+  });
+  const people = Array.isArray(data?.people) ? data.people : [];
+  const out: DiscoveredLead[] = [];
+  for (const raw of people.slice(0, limit)) {
+    if (!raw || typeof raw !== "object") continue;
+    const p = raw as Record<string, unknown>;
+    const name = cleanText(
+      asStr(p.name) || [asStr(p.first_name), asStr(p.last_name)].filter(Boolean).join(" "),
+    );
+    if (!name) continue;
+    const id = cleanText(asStr(p.id, slugPart(name)));
+    const title = cleanText(asStr(p.title, "Executive"));
+    const org =
+      p.organization && typeof p.organization === "object"
+        ? cleanText(asStr((p.organization as Record<string, unknown>).name))
+        : cleanText(asStr(p.organization_name));
+    const linkedinUrl = typeof p.linkedin_url === "string" ? p.linkedin_url : "";
+    const desires = resolveDesireTagging(`${title} ${org} apollo vip`, "ntwrk");
+    out.push({
+      dedupeKey: `apollo_search:${slugPart(id)}`,
+      city: profile.code,
+      vertical: "ntwrk",
+      category: "vip",
+      source: "apollo_search",
+      sourceTrust: "official_api",
+      title: name,
+      summary: cleanText(`${title}${org ? ` at ${org}` : ""} (Apollo Search)`),
+      sourceUrl: linkedinUrl || `https://app.apollo.io/#/people/${encodeURIComponent(id)}`,
+      contactHint: linkedinUrl || name,
+      handleOrContact: linkedinUrl || id,
+      score: clampScore(84),
+      discoveredAt,
+      desireLane: desires.desireLane,
+      desireLanes: desires.desireLanes,
+      tags: ["apollo_search", "vip", profile.code],
+      rawMeta: { ...p },
+    });
+  }
+  return out;
+}
+
 export function deduplicateAndRankLeads(leads: readonly DiscoveredLead[]): DiscoveredLead[] {
   const byKey = new Map<string, DiscoveredLead>();
   for (const lead of leads) {
@@ -2670,6 +3010,49 @@ export async function discoverCityLeads(options: DiscoveryOptions): Promise<Disc
   addSingle("clinical_trials", PUBLIC_DISCOVERY_ENDPOINTS.clinicalTrialsBase, () =>
     fetchClinicalTrialsPis({ ...opts, city }),
   );
+  const mockBaseForDiscovery = resolveMockBaseUrl(effectiveEnv);
+  if (enabled.has("linkedin") || (!opts.includeSources && Boolean(mockBaseForDiscovery))) {
+    jobs.push({
+      source: "linkedin",
+      url: mockBaseForDiscovery ? `${mockBaseForDiscovery}/social/linkedin/v2/people` : "https://api.linkedin.com/v2/people",
+      run: async () => ({ leads: await fetchLinkedInPeopleLeads({ ...opts, city, env: effectiveEnv }), errors: [] }),
+    });
+  }
+  for (const socialSrc of ["x", "instagram", "tiktok", "discord"] as const) {
+    if (enabled.has(socialSrc)) {
+      jobs.push({
+        source: socialSrc,
+        url: mockBaseForDiscovery ? `${mockBaseForDiscovery}/__control/citizens` : `https://${socialSrc}.com`,
+        run: async () => ({
+          leads: await fetchSocialCitizenLeads(socialSrc, { ...opts, city, env: effectiveEnv }),
+          errors: [],
+        }),
+      });
+    }
+  }
+  if (enabled.has("yc") || (!opts.includeSources && Boolean(mockBaseForDiscovery))) {
+    jobs.push({
+      source: "yc",
+      url: mockBaseForDiscovery ? `${mockBaseForDiscovery}/jobs/yc/cofounders` : "https://www.workatastartup.com",
+      run: async () => ({ leads: await fetchYcDiscoveryLeads({ ...opts, city, env: effectiveEnv }), errors: [] }),
+    });
+  }
+  if (enabled.has("dating") || (!opts.includeSources && Boolean(mockBaseForDiscovery))) {
+    jobs.push({
+      source: "dating",
+      url: mockBaseForDiscovery ? `${mockBaseForDiscovery}/dating/hinge/v1/feed` : "https://hinge.co",
+      run: async () => ({ leads: await fetchDatingDiscoveryLeads({ ...opts, city, env: effectiveEnv }), errors: [] }),
+    });
+  }
+  if (enabled.has("apollo_search") || (!opts.includeSources && Boolean(mockBaseForDiscovery))) {
+    jobs.push({
+      source: "apollo_search",
+      url: mockBaseForDiscovery
+        ? `${mockBaseForDiscovery}/ops/apollo/v1/mixed_people/api_search`
+        : "https://api.apollo.io/api/v1/mixed_people/api_search",
+      run: async () => ({ leads: await fetchApolloSearchLeads({ ...opts, city, env: effectiveEnv }), errors: [] }),
+    });
+  }
 
   const collected: DiscoveredLead[] = [];
   const errors: DiscoverySourceError[] = [];

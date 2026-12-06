@@ -163,6 +163,55 @@ export interface EmulateControlFault {
   body?: unknown;
 }
 
+export interface EmulateCitizenTimelineItem {
+  atMs?: number;
+  ts?: number;
+  surface?: string;
+  kind?: string;
+  action?: string;
+  text?: string;
+  detail?: unknown;
+}
+
+export interface EmulateControlCitizen {
+  citizenId?: string;
+  id?: string;
+  name: string;
+  city: string;
+  age?: number;
+  archetype: string;
+  role?: string;
+  company?: string;
+  identities?: {
+    email?: string;
+    emailStatus?: string;
+    phone?: string;
+    phoneLineType?: string;
+    linkedinHandle?: string;
+    linkedinUrl?: string;
+    xHandle?: string;
+  };
+  state?: {
+    linkedinConnection?: string;
+    touchesReceived?: number;
+    repliesSent?: number;
+    stopped?: boolean;
+    bounced?: boolean;
+    spamReported?: boolean;
+    convertedMemberId?: string | null;
+    lastTouchAt?: number | null;
+    timeline?: EmulateCitizenTimelineItem[];
+  };
+}
+
+export interface EmulateControlCitizensResponse {
+  ok?: boolean;
+  total?: number;
+  citizens?: EmulateControlCitizen[];
+  summary?: Record<string, unknown>;
+  baseUrl?: string;
+}
+
 export interface JudgedReviewRow {
   oppId?: string;
   opportunityId?: string;
@@ -1146,6 +1195,20 @@ class ObsStore {
   }
   resetMockControl(body: { namespace?: string; all?: boolean } = { all: true }) {
     return this.fetch<{ ok?: boolean; reset?: boolean; namespace?: string; error?: string }>("/api/mocks/control/reset", body);
+  }
+  mockControlCitizens(params: { city?: string; archetype?: string; converted?: string; q?: string; limit?: number } = {}, signal?: AbortSignal) {
+    const p = new URLSearchParams();
+    for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== "" && v !== "all") p.set(k, String(v));
+    return this.fetch<EmulateControlCitizensResponse>(`/api/mocks/control/citizens${p.size ? `?${p}` : ""}`, undefined, signal);
+  }
+  mockControlCitizen(id: string, signal?: AbortSignal) {
+    return this.fetch<{ ok?: boolean; citizen?: EmulateControlCitizen; baseUrl?: string }>(`/api/mocks/control/citizens/${encodeURIComponent(id)}`, undefined, signal);
+  }
+  tickMockCitizens(body: { advanceMs?: number; hours?: number; nowMs?: number } = {}) {
+    return this.fetch<{ ok?: boolean; executedCount?: number; executed?: unknown[]; nowMs?: number; error?: string }>("/api/mocks/control/citizens/tick", body);
+  }
+  triggerMockCitizen(id: string, body: { action: string; text?: string; slug?: string; memberId?: string }) {
+    return this.fetch<{ ok?: boolean; citizen?: EmulateControlCitizen; error?: string }>(`/api/mocks/control/citizens/${encodeURIComponent(id)}/trigger`, body);
   }
   safety() { return this.fetch<SafetyInfo>(this.withDomains("/api/safety")); }
   safetyAction(a: SafetyAction) {

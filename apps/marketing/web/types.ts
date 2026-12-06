@@ -767,6 +767,54 @@ export type EmulatorStatusPayload = {
   webhooks: Array<{ id: string; service: string; url: string; active?: boolean }>;
 };
 
+export type EmulatorCitizenTimelineItem = {
+  atMs?: number;
+  ts?: number;
+  surface?: string;
+  kind?: string;
+  action?: string;
+  text?: string;
+  detail?: unknown;
+};
+
+export type EmulatorCitizenRecord = {
+  citizenId?: string;
+  id?: string;
+  name: string;
+  city: string;
+  age?: number;
+  archetype: string;
+  role?: string;
+  company?: string;
+  identities?: {
+    email?: string;
+    emailStatus?: string;
+    phone?: string;
+    phoneLineType?: string;
+    linkedinHandle?: string;
+    linkedinUrl?: string;
+    xHandle?: string;
+  };
+  state?: {
+    linkedinConnection?: string;
+    touchesReceived?: number;
+    repliesSent?: number;
+    stopped?: boolean;
+    bounced?: boolean;
+    spamReported?: boolean;
+    convertedMemberId?: string | null;
+    lastTouchAt?: number | null;
+    timeline?: EmulatorCitizenTimelineItem[];
+  };
+};
+
+export type EmulatorCitizensPayload = {
+  ok?: boolean;
+  total?: number;
+  citizens?: EmulatorCitizenRecord[];
+  summary?: Record<string, unknown>;
+};
+
 export type WorkspaceDatasets = {
   campaigns: Campaign[];
   agents: MarketingAgent[];

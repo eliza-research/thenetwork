@@ -45,6 +45,39 @@ function devLogger(verbose: boolean): Logger {
 }
 
 async function main() {
+  if (process.argv.includes("--emulate") || process.env.NETWORK_EMULATE === "1") {
+    const { bootEmulateStack } = await import("./lib/emulate-stack.ts");
+    const stack = await bootEmulateStack({
+      ephemeral: false,
+      withSites: !process.argv.includes("--no-sites"),
+      withMarketing: !process.argv.includes("--no-marketing"),
+      withObservatory: !process.argv.includes("--no-observatory"),
+      verbose: process.argv.includes("--verbose"),
+    });
+    const siteLines = Object.values(stack.sites).map(
+      (s) => `  ${s.domain.padEnd(13)} ${s.origin}   MCP: ${s.origin}/mcp`,
+    );
+    console.log(
+      [
+        "",
+        "platform:dev --emulate is up (zero external egress, zero live API keys)",
+        `  mock services ${stack.mockUrl}  (citizens: /__control/citizens)`,
+        `  platform API  ${stack.apiUrl}  (/api/*, /webhooks/*, /mcp, /oauth/*)`,
+        `  staff API     ${stack.staffUrl}  (Authorization: Bearer ${stack.tokens.admin})`,
+        ...(stack.marketingUrl ? [`  marketing     ${stack.marketingUrl}/#token=${encodeURIComponent(stack.tokens.marketing)}`] : []),
+        ...(stack.observatoryOpenUrl ? [`  observatory   ${stack.observatoryOpenUrl}`] : []),
+        ...siteLines,
+        "",
+      ].join("\n"),
+    );
+    const stopEmulate = async () => {
+      await stack.stop();
+      process.exit(0);
+    };
+    process.on("SIGINT", () => void stopEmulate());
+    process.on("SIGTERM", () => void stopEmulate());
+    return;
+  }
   if (isProduction()) throw new Error("platform:dev is for local development only (NODE_ENV/PLATFORM_ENV is production)");
   // The dev shortcuts (console OTP codes, the dev hash key, no Turnstile, http issuers) need a declared dev environment.
   process.env.PLATFORM_ENV ??= "dev";
@@ -105,7 +138,12 @@ async function main() {
   if (!process.argv.includes("--no-sites")) {
     sites = spawnProcess([process.execPath, "--import", "tsx", "scripts/sites-dev.ts"], {
       cwd: REPO, stdout: "inherit", stderr: "inherit",
-      env: { ...process.env, PLATFORM_API_ORIGIN: `http://${HOST}:${pub.port}` },
+      env: {
+        ...process.env,
+        PLATFORM_API_ORIGIN: `http://${HOST}:${pub.port}`,
+        ...(process.env.MOCK_SERVICES_URL ? { MOCK_SERVICES_URL: process.env.MOCK_SERVICES_URL } : {}),
+        ...(process.env.TELEMETRY_SINK_URL ? { TELEMETRY_SINK_URL: process.env.TELEMETRY_SINK_URL } : {}),
+      },
     });
   }
   console.log([

@@ -16,6 +16,7 @@
 
 import { jsonResponse, parseJsonBody, strField, type ServiceContext, type ServiceResult } from "../http-helpers.ts";
 import type { MockSessionState } from "../state.ts";
+import { getCitizensRegistry } from "./citizens.ts";
 
 export type TwinGoogleBusinessStatus = "OPERATIONAL" | "CLOSED_TEMPORARILY" | "CLOSED_PERMANENTLY";
 
@@ -597,18 +598,30 @@ export function setTwinVenueStatus(
   return found;
 }
 
+function findVenueOwnerCitizenId(state: MockSessionState, placeId: string): string | undefined {
+  const reg = getCitizensRegistry(state);
+  for (const c of reg.citizens.values()) {
+    if (c.identities.venuePlaceId === placeId) return c.citizenId;
+  }
+  return undefined;
+}
+
 export function summarizeVenuesState(state: MockSessionState): Record<string, unknown> {
   const vs = getVenuesTwinState(state);
   return {
     count: vs.venuesByPlaceId.size,
-    venues: [...vs.venuesByPlaceId.values()].map((v) => ({
-      placeId: v.placeId,
-      yelpId: v.yelpId,
-      city: v.city,
-      displayName: v.displayName,
-      businessStatus: v.businessStatus,
-      openNow: v.openNow,
-    })),
+    venues: [...vs.venuesByPlaceId.values()].map((v) => {
+      const ownerCitizenId = findVenueOwnerCitizenId(state, v.placeId);
+      return {
+        placeId: v.placeId,
+        yelpId: v.yelpId,
+        city: v.city,
+        displayName: v.displayName,
+        businessStatus: v.businessStatus,
+        openNow: v.openNow,
+        ...(ownerCitizenId ? { ownerCitizenId } : {}),
+      };
+    }),
   };
 }
 

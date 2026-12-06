@@ -1,6 +1,6 @@
 import { parseFormBody, type ServiceContext, type ServiceResult } from "../http-helpers.ts";
 import { getLayer2State, type SeedDatingMatch } from "../seeds/index.ts";
-import { isBumbleMatchExpired } from "../services/dating.ts";
+import { isBumbleMatchExpired, processDatingChatTurn } from "../services/dating.ts";
 import {
   checkWebCaptcha,
   createWebSession,
@@ -287,20 +287,7 @@ export async function handleDatingWeb(
       const form = await parseFormBody(req);
       const text = (form.text || "").trim();
       if (text) {
-        match.messages.push({
-          id: ctx.registry.nextId(ctx.state, "dmsg"),
-          sender: "agent",
-          text,
-          sentAtMs: nowMs,
-        });
-        if (profile && profile.age >= 18) {
-          match.messages.push({
-            id: ctx.registry.nextId(ctx.state, "dmsg"),
-            sender: "prospect",
-            text: `Thanks for writing! Would love to chat more around ${profile.neighborhood}.`,
-            sentAtMs: nowMs + 60_000,
-          });
-        }
+        await processDatingChatTurn(ctx, match, profile, app, text, true);
         banner = "Message sent.";
       }
     }
